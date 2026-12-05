@@ -1,0 +1,163 @@
+// PR « Articles à grouper sur les onglets à deux niveaux » (rang 4 sur 4, 05/12/2026) : tests logiques, sans serveur ni navigateur.
+//  G1 le jeton (stable, relisible) et les adresses ; G2 la coque lit « Nouvel article » et le sous-onglet « Rapprochement » de l'article ; G3 fermerSous ; G4 la mémoire d'origine (Annuler revient à la bonne liste) ;
+//  G5 les restants (groupes, pas articles) et les textes ; G6 verrous de code (fenêtre gardée en repli, aucun prénom, aucune couleur en dur, crochet verrouillé, pas de .catch qui avale).
+import { test, describe } from 'node:test';
+import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+import { fileURLToPath } from 'node:url';
+import { dirname, join } from 'node:path';
+import { jetonDeRapprochement, idsDeJeton, adresseRapprochement, adresseRapprochementDeArticle, posteDeRapprochement, TYPE_POSTE_A_CREER, TITRE_NOUVEL_ARTICLE, ETIQUETTE_A_CREER } from '../js/modules/achatscommun/onglet-rapprochement-liens.js';
+import { posteDeArticle } from '../js/modules/achatscommun/onglet-article-liens.js';
+import { posteDeChose } from '../js/os/postes-coque.js';
+import { cleDeChose } from '../js/os/postes.js';
+import { noterOrigine, cibleDeRetour, ORIGINE_PAR_DEFAUT } from '../js/modules/achatsarticles/origine-rapprochement.js';
+import { libelleSuivant, groupesRestants, DUREE_MESSAGE_SUIVANT_MS } from '../js/modules/achatsarticles/rapprochement-logique.js';
+
+const RACINE = join(dirname(fileURLToPath(import.meta.url)), '..');
+const lire = (f) => readFileSync(join(RACINE, f), 'utf8');
+const sansComm = (t) => t.replace(/\/\*[\s\S]*?\*\//g, '').replace(/^\s*\/\/.*$/gm, '').replace(/\s\/\/ .*$/gm, '');
+const lienDe = (r) => `#/${r}`;
+
+describe('G1 le jeton et les adresses', () => {
+  test('G1 le même ensemble d’articles donne le même jeton, quel que soit l’ordre ou les doublons', () => {
+    assert.equal(jetonDeRapprochement(['b', 'a', 'c']), 'a.b.c');
+    assert.equal(jetonDeRapprochement(['c', 'a', 'b', 'a']), jetonDeRapprochement(['a', 'b', 'c']));
+    assert.equal(jetonDeRapprochement([]), '');
+    assert.equal(jetonDeRapprochement(null), '');
+    assert.equal(jetonDeRapprochement(['a', '', null, undefined, 'b']), 'a.b');
+  });
+  test('G1 le jeton se relit : une adresse ouverte à froid retrouve ses articles', () => {
+    assert.deepEqual(idsDeJeton('a.b.c'), ['a', 'b', 'c']);
+    assert.deepEqual(idsDeJeton(''), []);
+    assert.deepEqual(idsDeJeton(null), []);
+    assert.deepEqual(idsDeJeton(jetonDeRapprochement(['x2', 'x1'])), ['x1', 'x2']);
+  });
+  test('G1 les deux adresses : « Nouvel article » et sous-onglet de l’article', () => {
+    assert.equal(adresseRapprochement('a.b'), 'achatsarticles/rapprochement/a.b');
+    assert.equal(adresseRapprochementDeArticle('r1', 'a.b'), 'achatsarticles/rapprochement/r1/a.b');
+    assert.equal(adresseRapprochementDeArticle('r 1', 'a.b'), 'achatsarticles/rapprochement/r%201/a.b');
+  });
+  test('G1 le poste « Nouvel article » : une clé par rapprochement, null sans jeton', () => {
+    const p = posteDeRapprochement('a.b');
+    assert.deepEqual([p.type, p.titre, p.adresse], [TYPE_POSTE_A_CREER, TITRE_NOUVEL_ARTICLE, 'achatsarticles/rapprochement/a.b']);
+    assert.equal(p.cle, cleDeChose(TYPE_POSTE_A_CREER, 'a.b'));
+    assert.notEqual(p.cle, posteDeRapprochement('a.c').cle);
+    assert.equal(posteDeRapprochement(''), null);
+    assert.equal(posteDeRapprochement(null), null);
+  });
+  test('G1 le poste de l’article porte l’adresse du rapprochement quand on la demande, et reste inchangé sinon', () => {
+    const avec = posteDeArticle('r1', 'Ciment', { rapprochement: 'a.b' });
+    assert.equal(avec.adresse, 'achatsarticles/rapprochement/r1/a.b');
+    const sans = posteDeArticle('r1', 'Ciment');
+    assert.equal(sans.adresse, 'achatsarticles/article/r1');
+    assert.equal(avec.cle, sans.cle);
+  });
+});
+
+describe('G2 la coque lit les deux adresses', () => {
+  test('G2 un jeton seul : onglet « Nouvel article », étiquette « à créer », fiche « Rapprochement », pas de sous-onglet', () => {
+    const c = posteDeChose('achatsarticles/rapprochement/a.b', lienDe);
+    assert.equal(c.type, TYPE_POSTE_A_CREER);
+    assert.equal(c.titre, TITRE_NOUVEL_ARTICLE);
+    assert.equal(c.etiquette, ETIQUETTE_A_CREER);
+    assert.equal(c.fiche.titre, 'Rapprochement');
+    assert.equal(c.sous, null);
+    assert.equal(c.cle, cleDeChose(TYPE_POSTE_A_CREER, 'a.b'));
+  });
+  test('G2 article + jeton : MÊME onglet que la fiche de l’article, sous-onglet « Rapprochement »', () => {
+    const fiche = posteDeChose('achatsarticles/article/r1', lienDe);
+    const rap = posteDeChose('achatsarticles/rapprochement/r1/a.b', lienDe);
+    assert.equal(rap.cle, fiche.cle);
+    assert.equal(rap.type, 'article');
+    assert.equal(rap.sous.cle, 'rapprochement:a.b');
+    assert.equal(rap.sous.titre, 'Rapprochement');
+  });
+  test('G2 adresses mal formées : rien (la règle ordinaire s’applique)', () => {
+    assert.equal(posteDeChose('achatsarticles/rapprochement', lienDe), null);
+    assert.equal(posteDeChose('achatsarticles/rapprochement//a.b', lienDe), null);
+    assert.equal(posteDeChose('achatsarticles/rapprochement/r1/a.b/x', lienDe), null);
+  });
+  test('G2 les autres familles de l’article sont inchangées', () => {
+    assert.equal(posteDeChose('achatsarticles/article/r1', lienDe).sous, null);
+    assert.equal(posteDeChose('achatsarticles/lu/r1/a1', lienDe).sous.cle, 'lu:a1');
+    assert.equal(posteDeChose('achatsfactures/article/r1/f9', lienDe).sous.cle, 'facture:f9');
+  });
+});
+
+describe('G4 la mémoire d’origine', () => {
+  test('G4 sans mémoire : « Articles à grouper »', () => {
+    const c = cibleDeRetour('inconnu');
+    assert.equal(c.type, ORIGINE_PAR_DEFAUT.type);
+    assert.equal(c.titre, 'Articles à grouper');
+    assert.equal(c.adresse, c.type);
+  });
+  test('G4 le rapprochement lancé depuis « Tous les articles » revient à « Tous les articles »', () => {
+    noterOrigine('j1', { type: 'achatsarticles/liste', titre: 'Tous les articles' });
+    const c = cibleDeRetour('j1');
+    assert.deepEqual([c.type, c.titre], ['achatsarticles/liste', 'Tous les articles']);
+  });
+  test('G4 un onglet qui n’est pas une liste d’articles est ignoré', () => {
+    noterOrigine('j2', { type: 'devis/liste', titre: 'Devis' });
+    assert.equal(cibleDeRetour('j2').type, ORIGINE_PAR_DEFAUT.type);
+    noterOrigine('', { type: 'achatsarticles/liste', titre: 'x' });
+    noterOrigine('j3', null);
+    assert.equal(cibleDeRetour('j3').type, ORIGINE_PAR_DEFAUT.type);
+  });
+  test('G4 la mémoire ne grossit pas sans fin', () => {
+    for (let i = 0; i < 80; i += 1) noterOrigine(`m${i}`, { type: 'achatsarticles/liste', titre: 'Tous les articles' });
+    assert.equal(cibleDeRetour('m0').type, ORIGINE_PAR_DEFAUT.type);
+    assert.equal(cibleDeRetour('m79').titre, 'Tous les articles');
+  });
+});
+
+describe('G5 les restants et les textes', () => {
+  test('G5 « Suivant (N restants) » : pluriel seulement à partir de 2', () => {
+    assert.equal(libelleSuivant(1), 'Suivant (1 restant)');
+    assert.equal(libelleSuivant(4), 'Suivant (4 restants)');
+    assert.ok(DUREE_MESSAGE_SUIVANT_MS >= 10000);
+  });
+  test('G5 les restants comptent des GROUPES de suggestions (2 articles ou plus), pas des articles', () => {
+    const x = (id, refId, etat = 'suggere') => ({ article: { id }, etat, rapprochement: { id: `r${id}` }, reference: { id: refId, nom: `Réf ${refId}` } });
+    assert.deepEqual(groupesRestants([]), []);
+    // 5 articles suggérés : un groupe de 3, un groupe de 2, et un article seul (pas un groupe) = 2 groupes restants, alors que le menu compterait 6 articles
+    const liste = [x('1', 'A'), x('2', 'A'), x('3', 'A'), x('4', 'B'), x('5', 'B'), x('6', 'C'), x('7', 'D', 'valide'), x('8', 'D', 'valide')];
+    const groupes = groupesRestants(liste);
+    assert.equal(groupes.length, 2);
+    assert.deepEqual(groupes.map((g) => g.lignes.length), [3, 2]);
+  });
+});
+
+describe('G6 verrous de code', () => {
+  const fichiers = ['js/modules/achatsarticles/rapprochement.js', 'js/modules/achatsarticles/origine-rapprochement.js', 'js/modules/achatscommun/onglet-rapprochement-liens.js', 'js/modules/achatsarticles/sorties.js'];
+  test('G6 aucun prénom, aucun .catch qui avale, aucun réseau direct dans le code du rang 4', () => {
+    for (const f of fichiers) {
+      const code = sansComm(lire(f));
+      assert.doesNotMatch(code, /Chevalier|Jérôme|Jerome|Charles|Hermes/, f);
+      assert.doesNotMatch(code, /\.catch\(\s*\(\)\s*=>\s*\{\s*\}\s*\)/, f);
+      assert.doesNotMatch(code, /\bfetch\s*\(|XMLHttpRequest|https?:\/\//, f);
+    }
+  });
+  test('G6 le crochet de l’ancienne fenêtre ne coupe que la décision du clic, verrouillé par MODE_EMULATEURS', () => {
+    const ecrans = lire('js/modules/achatsarticles/ecrans.js');
+    assert.match(ecrans, /MODE_EMULATEURS && window\.__rapprochementAncien === true/);
+    for (const f of ['js/modules/achatsarticles/ecran.js', 'js/modules/achatsarticles/rapprochement.js', 'js/modules/achatsarticles/ecran-association.js']) {
+      assert.doesNotMatch(sansComm(lire(f)), /__rapprochementAncien/, f);
+    }
+  });
+  test('G6 la fenêtre « Association » reste le repli (ouvrirAssociation), l’onglet monte le même corps (monterAssociation)', () => {
+    const assoc = sansComm(lire('js/modules/achatsarticles/ecran-association.js'));
+    assert.match(assoc, /export function ouvrirAssociation/);
+    assert.match(assoc, /export function monterAssociation/);
+    const liste = sansComm(lire('js/modules/achatsarticles/ecran.js'));
+    assert.match(liste, /ouvrirLaFenetre/);
+  });
+  test('G6 aucune couleur écrite en dur dans le CSS du rang 4', () => {
+    const css = lire('css/achatsarticles.css');
+    const bloc = css.slice(css.indexOf('.page-rapprochement-onglet'));
+    assert.doesNotMatch(bloc, /#[0-9a-fA-F]{3,8}\b|rgba?\(/);
+  });
+  test('G6 la ligne test:logique de tests/package.json contient ce test, avec une espace avant et après', () => {
+    const ligne = lire('tests/package.json').split('\n').find((l) => l.includes('"test:logique"'));
+    assert.match(ligne, / a-grouper-onglets-logique\.test\.js( |")/);
+  });
+});

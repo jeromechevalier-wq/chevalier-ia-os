@@ -1,12 +1,13 @@
 // ÉCRANS du module (étape 4B du temps de chargement, 05/12/2026) : tout ce qui dessine. Ce fichier est chargé à la demande par index.js (léger), au premier affichage
 // d'un écran du module ou de ses réglages (js/os/ecrans-differes.js). La suite de cet en-tête décrit le module.
 // Module Achats « Articles » : relier les articles des fournisseurs à ses articles internes (rapprochements, coefficients, suggestions de l'IA).
-// Réservé à un seul compte (`seulJerome`, js/os/registre.js). Routes : achatsarticles/liste, achatsarticles/article/<id> (la fiche d'un article interne, onglets à deux niveaux) et achatsarticles/lu/<id>/<article du fournisseur>. Lecture par js/os/acces-base.js (donnees.js), écritures par les actions métier (actions.js).
+// Réservé à un seul compte (`seulJerome`, js/os/registre.js). Routes : achatsarticles/liste, achatsarticles/article/<id> (la fiche d'un article interne, onglets à deux niveaux), achatsarticles/lu/<id>/<article du fournisseur> et achatsarticles/rapprochement/[<id>/]<jeton> (le sous-onglet « Rapprochement »). Lecture par js/os/acces-base.js (donnees.js), écritures par les actions métier (actions.js).
 // Réglages > Achats > « Sauvegarde » : export de tous les articles (règle du 27/10/2026). Aucun autre module n'est importé (seuls le code commun des Achats et la barre de liste commune).
 import { naviguer } from '../../os/router.js';
 import { MODE_EMULATEURS } from '../../os/firebase.js';
 import { rendreEcran } from './ecran.js';
 import { rendreFicheArticle, rendreArticleLu } from './fiche-article.js';
+import { rendreRapprochement } from './rapprochement.js';
 import { FILTRE_SUGGESTIONS } from './compteur-menu.js';
 import { lireDonnees } from './donnees.js';
 import { reglagesExportArticles, fichierArticles } from './export.js';
@@ -51,6 +52,17 @@ export function afficher(conteneur, segs, ctx = {}) {
   // Le crochet ne coupe QUE la décision du clic de ligne (ongletArticle:false) : `poste` reste donné, la liste garde son état (recherche, filtres, tri, défilement) comme en production.
   const ongletArticle = !(MODE_EMULATEURS && window.__articlesAncienne === true);
   const poste = ctx?.poste ?? null;
+  // Même crochet pour le rang 4 : `window.__rapprochementAncien = true` rejoue l'ANCIENNE façon (« Rapprocher ces N articles » ouvre la fenêtre « Association »). Il ne coupe QUE la décision du clic.
+  const ongletRapprochement = !(MODE_EMULATEURS && window.__rapprochementAncien === true);
+  // Un rapprochement d'articles : achatsarticles/rapprochement/<jeton> (« Nouvel article », sous-onglet fixe « Rapprochement ») ou achatsarticles/rapprochement/<article interne>/<jeton> (sous-onglet de l'onglet de l'article).
+  if (segs[0] === 'rapprochement' && (segs.length === 2 || segs.length === 3) && segs.slice(1).every((s) => s !== '')) {
+    quitter();
+    ajouterFeuille(); ajouterFeuilleFiche();
+    const [refId, jeton] = segs.length === 3 ? [segs[1], segs[2]] : [null, segs[1]];
+    montee = rendreRapprochement(conteneur, { refId, jeton, poste });
+    conteneur.scrollTop = 0;
+    return quitter;
+  }
   // La fiche d'un article interne : achatsarticles/article/<id> ; un article lu : achatsarticles/lu/<article interne>/<article du fournisseur> (plus long ou segment vide = adresse inconnue : la liste).
   if (segs[0] === 'article' && segs.length === 2 && segs[1] !== '') {
     quitter();
@@ -73,7 +85,7 @@ export function afficher(conteneur, segs, ctx = {}) {
   // `liste/groupe/<article interne>` (« Modifier » de la fiche d'un article) : la liste s'ouvre avec la fenêtre « Groupe » de cet article, puis redevient `liste`.
   const groupe = segs[1] === 'groupe' && segs.length === 3 && segs[2] !== '' ? segs[2] : null;
   const seul = !groupe && segs[1] && segs[1] !== FILTRE_SUGGESTIONS && segs[1] !== 'groupe' ? segs[1] : null;
-  montee = rendreEcran(conteneur, { filtre: seul || groupe ? null : (segs[1] ?? null), seul, poste, ouvrirGroupe: groupe, ongletArticle });
+  montee = rendreEcran(conteneur, { filtre: seul || groupe ? null : (segs[1] ?? null), seul, poste, ouvrirGroupe: groupe, ongletArticle, ongletRapprochement });
   conteneur.scrollTop = 0;
   return quitter;
 }
