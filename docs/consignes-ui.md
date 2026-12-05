@@ -376,6 +376,15 @@ Décision de Jérôme (captures de ses écrans Devis et Projets) : tous les écr
 - **Où il vit** : le composant est commun à tous les écrans de liste, mais son fichier est rangé dans le dossier d'un module (`js/modules/crm/barre-liste.js`) et ses classes CSS s'appellent encore `.barre-affaires` (`css/crm.css`) : ces noms sont hérités, ils ne veulent pas dire « réservé aux Affaires ». Les renommer n'est pas fait.
 - **Tout nouveau module de liste utilise ce composant**, sauf décision écrite de Jérôme. Le test `tests/barre-liste.test.js` échoue si un écran de liste pose un champ `type: 'search'` ou ses boutons de vue à la main.
 
+## Pages à vues allumées : Factures, Négociations, Prix et hausses (05/12/2026)
+
+Les trois interrupteurs `LISTE_FACTURES_A_VUES` (`js/modules/achatsfactures/vues.js`), `NEGOCIATIONS_A_VUES` (`js/modules/tableauachats/vues-negociations.js`) et `HAUSSES_A_VUES` (`js/modules/tableauachats/vues-hausses.js`) sont **allumés** : la page à vues est LA page. Retour arrière en une ligne par module (remettre l'interrupteur à `false`) ; le code des anciennes pages reste en sommeil.
+- **« Vue » et non « filtre »** : le titre est le nom de la vue (« À contrôler ▾ », « Toutes les factures », « En cours »…) ; le bouton « Vue ▾ » change de vue ; la phrase sous le titre dit ce que montre la liste (nombre, tri, vue, recherche, filtres ajoutés).
+- **Plus de Kanban | Liste | Archives sur Factures** (décision D5 : les factures ne passent pas d'une colonne à l'autre ; « Archivées » est une vue). Négociations et Prix et hausses n'avaient pas ces boutons.
+- **Adresses** : `achatsfactures/liste` = « Toutes les factures », `achatsfactures/liste/a-examiner` = « À contrôler », `achatsfactures/liste/<vue>` ; `tableauachats/negociations[/<vue>]` ; `tableauachats/tableau/hausses[/<vue>]`. Les adresses `…/dev/<vue>` (essais) sont des alias : elles sont remplacées par l'adresse canonique, sans entrée d'historique.
+- **Clic sur une ligne** : l'onglet du fournisseur (ou de la facture seule) de la barre d'onglets ; vue, recherche, filtres et tri sont gardés quand on revient sur l'onglet.
+- **Tests des anciennes pages** : les crochets `window.__facturesAncienne`, `window.__negociationsAncienne` et `window.__haussesAncienne` (émulateurs seulement, ignorés ailleurs) rejouent l'ancienne page pour que ses tests continuent de couvrir le code en sommeil.
+
 ## Devis archivé : lisible sur l'affaire (06/11/2026, PR 540)
 - L'onglet « Devis » de la fiche d'affaire montre aussi les devis **archivés**, avec l'étiquette **« Archivé »** ; le compteur de l'onglet les compte. Sous le montant : « Devis DEV-…, finalisé, archivé ». La pastille de la carte Kanban dit « Devis : Finalisé (archivé) ». « Voir le devis » ouvre le devis le plus récent, archivé ou non.
 - **Un devis archivé compte toujours dans le montant** (aucun calcul ne change) : l'écran doit le dire, d'où l'étiquette. Pour le retirer du calcul : « Refusé » ou la suppression.

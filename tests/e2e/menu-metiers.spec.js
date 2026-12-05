@@ -124,7 +124,7 @@ test('5 le bloc « Achats » a quatre rubriques titrées, dans l\'ordre du dessi
   await expect(entree(page, 'tableauachats/tableau')).toHaveAttribute('aria-current', 'page');
 });
 
-test('1 « Factures à contrôler » : nombre jaune des factures à examiner ; le clic ouvre la liste avec « Statut : À valider » ; la pastille l\'éteint et l\'adresse suit ; retour arrière', async ({ page }, info) => {
+test('1 « Factures à contrôler » : nombre jaune des factures à examiner ; le clic ouvre la liste sur la vue « À contrôler » ; « Vue ▾ » → « Toutes les factures » change l\'adresse sans entrée d\'historique ; retour arrière', async ({ page }, info) => {
   await poserBase(page);
   await ouvrir(page);
   const c = compteur(page, 'achatsfactures/liste/a-examiner');
@@ -133,38 +133,40 @@ test('1 « Factures à contrôler » : nombre jaune des factures à examiner ; l
   await capturer(page, info, '1-nombre-factures');
   await entree(page, 'achatsfactures/liste/a-examiner').click();
   await expect(page).toHaveURL(/#\/achatsfactures\/liste\/a-examiner$/);
-  await expect(page.getByRole('heading', { name: 'Factures', level: 1 })).toBeVisible();
-  const pastille = page.locator('.pastille-filtre', { hasText: 'Statut : À valider' });
-  await expect(pastille).toBeVisible();
-  await expect(page.locator('[data-colonne="acceptee"] article')).toHaveCount(0);
+  const titre = page.getByRole('heading', { level: 1 });
+  await expect(titre).toContainText('À contrôler');
+  await expect(page.locator('.kanban')).toHaveCount(0); // la page à vues : pas de Kanban (D5)
+  await expect(page.locator('[data-phase="acceptee"], [data-colonne="acceptee"]')).toHaveCount(0);
   await ouvrirMenu(page);
   await expect(entree(page, 'achatsfactures/liste/a-examiner')).toHaveAttribute('aria-current', 'page');
   await expect(entree(page, 'achatsfactures/liste')).not.toHaveAttribute('aria-current', 'page'); // une seule entrée allumée : la plus précise
   await capturer(page, info, '1-factures-filtre');
   if (estTelephone(page)) await page.keyboard.press('Escape');
-  await pastille.getByRole('button', { name: /Retirer le filtre/ }).click();
-  await expect(pastille).toHaveCount(0);
+  await page.locator('[data-action="ouvrir-vues"]').click();
+  await page.locator('.menu-pop').getByRole('menuitem', { name: 'Toutes les factures' }).click();
+  await expect(titre).toContainText('Toutes les factures');
   await expect(page).toHaveURL(/#\/achatsfactures\/liste$/);
   await allumee(page, 'achatsfactures/liste', 'achatsfactures/liste/a-examiner');
-  // le raccourci rallume le filtre (le menu n'est pas resté sur l'ancienne adresse)
+  // le raccourci rallume la vue « À contrôler » (le menu n'est pas resté sur l'ancienne adresse)
   await ouvrirMenu(page);
   await entree(page, 'achatsfactures/liste/a-examiner').click();
   await expect(page).toHaveURL(/#\/achatsfactures\/liste\/a-examiner$/);
-  await expect(pastille).toBeVisible();
+  await expect(titre).toContainText('À contrôler');
   if (estTelephone(page)) await page.keyboard.press('Escape');
-  await pastille.getByRole('button', { name: /Retirer le filtre/ }).click();
+  await page.locator('[data-action="ouvrir-vues"]').click();
+  await page.locator('.menu-pop').getByRole('menuitem', { name: 'Toutes les factures' }).click();
   await expect(page).toHaveURL(/#\/achatsfactures\/liste$/);
-  // Retour arrière : une entrée d'historique par clic du menu, jamais une de plus pour la pastille (l'entrée remplacée garde l'adresse sans filtre).
+  // Retour arrière : une entrée d'historique par clic du menu, jamais une de plus pour le choix de la vue (l'entrée remplacée garde l'adresse de la vue).
   await page.goBack();
   await expect(page).toHaveURL(/#\/achatsfactures\/liste$/);
   await page.goBack();
   await expect(page).toHaveURL(/#\/achatsfournisseurs\/liste$/);
 });
 
-test('1 une adresse avec filtre collée dans un autre onglet ouvre le même état', async ({ page }) => {
+test('1 une adresse de vue collée dans un autre onglet ouvre le même état (vue « À contrôler »)', async ({ page }) => {
   await poserBase(page);
   await connecter(page, undefined, { route: 'achatsfactures/liste/a-examiner' });
-  await expect(page.locator('.pastille-filtre', { hasText: 'Statut : À valider' })).toBeVisible();
+  await expect(page.getByRole('heading', { level: 1 })).toContainText('À contrôler');
 });
 
 test('2 « BL et factures à rapprocher » : grisé, « bientôt », sans adresse (ce n\'est pas un lien)', async ({ page }, info) => {
@@ -196,17 +198,20 @@ test('3 C8-3 « Hausses de prix » : le nombre seul des hausses à traiter (comp
   await entree(page, 'tableauachats/tableau/hausses').click();
   await expect(page).toHaveURL(/#\/tableauachats\/tableau\/hausses$/);
   await expect(page.locator('.ta-onglets [data-onglet="prix"]')).toHaveAttribute('aria-pressed', 'true');
-  await expect(page.locator('[data-role="a-traiter"]')).toHaveAttribute('aria-pressed', 'true');
-  await expect(page.locator('[data-role="a-traiter"]')).toHaveText('À traiter2');
-  await expect(page.locator('[data-role="hausses"]')).toHaveAttribute('aria-pressed', 'false');
-  await expect(page.locator('[data-role="articles"] tbody tr')).toHaveCount(2);
+  const prix = page.locator('.ta-grille[data-onglet="prix"]');
+  const boutonVue = prix.locator('[data-action="ouvrir-vues"]');
+  await expect(boutonVue).toContainText('À traiter'); // la page à vues : la vue « À traiter » est celle de l'adresse du menu
+  await expect(prix.locator('tr[data-groupe]')).toHaveCount(2);
   await ouvrirMenu(page);
   await expect(c).toHaveText(/^2/); // la visite ne change rien : le nombre baisse quand une décision est prise
   await capturer(page, info, 'C8-3-prix-a-traiter');
   if (estTelephone(page)) await page.keyboard.press('Escape');
-  await page.locator('[data-role="a-traiter"]').click();
-  await expect(page).toHaveURL(/#\/tableauachats\/tableau$/);
-  await allumee(page, 'tableauachats/tableau', 'tableauachats/tableau/hausses');
+  await boutonVue.click();
+  await page.locator('#menu-vues').getByRole('menuitem', { name: 'Tous les prix', exact: true }).click();
+  await expect(boutonVue).toContainText('Tous les prix');
+  await expect(page).toHaveURL(/#\/tableauachats\/tableau\/hausses\/tous$/);
+  await ouvrirMenu(page);
+  await expect(entree(page, 'tableauachats/tableau/hausses')).toHaveAttribute('aria-current', 'page'); // la vue reste dans la famille « Hausses de prix »
   await page.reload();
   await expect(page.locator('.coquille')).toBeVisible();
   await ouvrirMenu(page);

@@ -86,9 +86,11 @@ describe('P6.9 adresses canoniques, alias et vues inconnues', () => {
     assert.equal(adresseDeVue('archivees', true), 'achatsfactures/liste/archivees');
     for (const [adresse, id] of Object.entries(ANCIENNES_ADRESSES)) assert.equal(adresseDeVue(id, true), `achatsfactures/${adresse}`);
   });
-  test('P6.19 interrupteur FAUX (livré) : les adresses restent dev/<vue>, comme avant', () => {
-    assert.equal(LISTE_FACTURES_A_VUES, false);
-    for (const id of ['a-controler', 'toutes', 'archivees']) assert.equal(adresseDeVue(id), `achatsfactures/dev/${id}`);
+  test('P6.19 interrupteur VRAI (livré) : les adresses canoniques de la liste', () => {
+    assert.equal(LISTE_FACTURES_A_VUES, true);
+    assert.equal(adresseDeVue('a-controler'), 'achatsfactures/liste/a-examiner');
+    assert.equal(adresseDeVue('toutes'), 'achatsfactures/liste');
+    assert.equal(adresseDeVue('archivees'), 'achatsfactures/liste/archivees');
     assert.equal(adresseDeVue('toutes', false), 'achatsfactures/dev/toutes');
   });
   test('P6.9 vueDeSegments (vrai) : adresses canoniques gardées ; alias et dev/… remplacés ; vue inconnue : vue par défaut de la famille et avis', () => {
@@ -156,14 +158,14 @@ describe('P6.4 Q5 : l’état gardé de l’onglet à l’ouverture', () => {
 });
 
 describe('P6.11 interrupteur, crochet de test et statique', () => {
-  test('P6.11 LISTE_FACTURES_A_VUES vaut false (l’ancienne page reste pendant l’essai) ; index.js ne lit le crochet __facturesVues que derrière MODE_EMULATEURS', () => {
-    assert.equal(LISTE_FACTURES_A_VUES, false);
+  test('P6.11 LISTE_FACTURES_A_VUES vaut true (la page à vues est LA liste) ; index.js ne lit le crochet __facturesVues que derrière MODE_EMULATEURS', () => {
+    assert.equal(LISTE_FACTURES_A_VUES, true);
     const code = sansComm(lire('js/modules/achatsfactures/index.js'));
-    assert.match(code, /LISTE_FACTURES_A_VUES \|\| \(MODE_EMULATEURS && window\.__facturesVues === true\)/);
+    assert.match(code, /\(LISTE_FACTURES_A_VUES && !\(MODE_EMULATEURS && window\.__facturesAncienne === true\)\) \|\| \(MODE_EMULATEURS && window\.__facturesVues === true\)/);
     assert.equal(code.match(/__facturesVues/g).length, 1);
-    assert.doesNotMatch(code, /__facturesAncienne/);
+    assert.equal(code.match(/__facturesAncienne/g).length, 1, 'le crochet de l’ancienne page : une seule citation, derrière MODE_EMULATEURS');
   });
-  test('P6.11 l’ancienne page reste branchée (liste et liste/<filtre> sans le crochet) et le Kanban reste dans ecran.js, en sommeil', () => {
+  test('P6.11 le code de l’ancienne page reste dans index.js et son Kanban dans ecran.js, en sommeil (retour arrière : LISTE_FACTURES_A_VUES = false)', () => {
     const code = sansComm(lire('js/modules/achatsfactures/index.js'));
     assert.match(code, /rendreEcran\(conteneur, \{ filtre: segs\[1\] \?\? null \}\)/);
     assert.match(lire('js/modules/achatsfactures/ecran.js'), /Kanban/);

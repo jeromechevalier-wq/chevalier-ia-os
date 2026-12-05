@@ -62,9 +62,9 @@ const pileOuverte = () => PILE_FACTURES_ACTIVE || (MODE_EMULATEURS && window.__p
 // Le même crochet de test (émulateurs seulement) rouvre l'appli gardée en entier (pile et ces deux vues), pour que ses tests tournent encore.
 const vuesAppliOuvertes = () => VUES_APPLI_FACTURES_BRANCHEES || (MODE_EMULATEURS && window.__pileFactures === true);
 
-// Page à vues (P6) : l'interrupteur LISTE_FACTURES_A_VUES (vues.js) la met à la place de l'ancienne liste. Crochet de test (émulateurs seulement, comme window.__pileFactures) :
-// `window.__facturesVues = true` joue la page à vues comme liste ; hors émulateurs il est ignoré.
-const listeAVues = () => LISTE_FACTURES_A_VUES || (MODE_EMULATEURS && window.__facturesVues === true);
+// Page à vues (P6) : l'interrupteur LISTE_FACTURES_A_VUES (vues.js, allumé) la met à la place de l'ancienne liste. Crochets de test (émulateurs seulement, comme window.__pileFactures) :
+// `window.__facturesVues = true` joue la page à vues comme liste ; `window.__facturesAncienne = true` rejoue l'ANCIENNE page (Kanban, code gardé en sommeil) pour ses tests ; hors émulateurs ils sont ignorés.
+const listeAVues = () => (LISTE_FACTURES_A_VUES && !(MODE_EMULATEURS && window.__facturesAncienne === true)) || (MODE_EMULATEURS && window.__facturesVues === true);
 
 /** Ce que fait l'ouverture d'une ligne de la page à vues : l'onglet du fournisseur (ou de la facture seule) par la coque ; sans coque ou sans onglet possible, la page Examiner comme avant. */
 function ouvrirLigneDe(poste) {
