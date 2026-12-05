@@ -662,3 +662,16 @@ th[aria-sort='ascending'] .tri, th[aria-sort='descending'] .tri { color: var(--t
 .phrase-retrait:hover { background: var(--survol); color: var(--texte); }
 .menu-vue-illisible { display: flex; align-items: center; gap: var(--esp-2); }
 .menu-vue-illisible .menu-pop-entree { flex: 1 1 auto; }
+/* PR P8 : « Mes vues » (une vue de la personne et sa corbeille), bouton « Colonnes » et fenêtre « Colonnes » : nouvelles classes seulement. */
+.menu-vue-perso { display: flex; align-items: center; gap: var(--esp-2); }
+.menu-vue-perso .menu-pop-entree { flex: 1 1 auto; min-width: 0; }
+.menu-vue-retirer { flex: none; color: var(--texte2); }
+.bouton-colonnes { display: inline-flex; align-items: center; gap: var(--esp-2); }
+.bouton-colonnes-info:empty { display: none; }
+.dialogue-colonnes { width: min(460px, 100%); }
+.colonnes-liste { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: var(--esp-1); }
+.colonnes-ligne { display: flex; align-items: center; justify-content: space-between; gap: var(--esp-4); padding: var(--esp-1) var(--esp-2); border-radius: var(--rayon-petit); }
+.colonnes-ligne:hover { background: var(--survol); }
+.colonnes-ligne .case { flex: 1 1 auto; min-width: 0; }
+.colonnes-fleches { display: inline-flex; gap: var(--esp-1); flex: none; }
+.dialogue-nouvelle-vue { width: min(460px, 100%); }

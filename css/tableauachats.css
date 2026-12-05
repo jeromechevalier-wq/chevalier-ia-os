@@ -131,6 +131,9 @@
 .page-tableauachats .ta-lignes-groupes:empty { display: none; }
 .page-tableauachats .ta-prix-outils { display: flex; flex-wrap: wrap; align-items: center; gap: var(--esp-4) var(--esp-6); }
 .page-tableauachats .ta-prix-recherche { flex: 1 1 260px; max-width: 420px; }
+/* PR P8 : le bouton « Colonnes » de la page à vues prend la taille des boutons voisins de l'onglet (« Fournisseur »), pas celle des boutons des listes. */
+.page-tableauachats .ta-prix-outils .bouton-colonnes .bouton { min-height: var(--h-ctrl-petit); padding: 0 var(--esp-6); border: 1px solid var(--bordure-champ); border-radius: var(--rayon); background: transparent; font-size: var(--fs-menu); font-weight: inherit; }
+.page-tableauachats .ta-prix-outils .bouton-colonnes .bouton:hover { background: var(--survol); border-color: var(--accent-trait); }
 .page-tableauachats .ta-prix-case { display: inline-flex; align-items: center; gap: var(--esp-3); font-size: var(--fs-menu); cursor: pointer; white-space: nowrap; }
 .page-tableauachats .ta-prix-case input { width: 18px; height: 18px; accent-color: var(--accent-trait); }
 .page-tableauachats .ta-lignes-total { margin: 0; }
