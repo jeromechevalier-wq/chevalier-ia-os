@@ -26,11 +26,12 @@ const SURCOUT = {
   mois: [['2026-09', 60], ['2026-10', 100], ['2026-11', 80]].map(([m, v]) => ({ fournisseur_id: 'fo1', fournisseur: 'Point Q Matériaux', article_fournisseur_id: 'ar1', article_reference_id: 'r1', mois: m, nb_achats: 1, quantite: 10, unite: 'sac', ecart_unitaire: v / 10, ecart_unitaire_moyen: v / 20, surcout_mois: v, surcout_mois_moyen: v / 2, periode_mois: 12, mois_couverts: 3 })),
 };
 
-async function demarrer(page, options = {}, { essai = false, theme = null, sansHistorique = false, negociationEnPanne = false } = {}) {
+async function demarrer(page, options = {}, { essai = false, theme = null, sansHistorique = false, negociationEnPanne = false, deuxAgences = false } = {}) {
   await page.setViewportSize({ width: 1280, height: 800 });
   await ecrireDocument('base_parametres/connexion', FICHE());
   await poserFauxReseau(page, { toutesAValider: true, negociation: NEGOCIATION, surcout: SURCOUT, ...options });
   if (essai) await page.addInitScript(() => { window.__faux.fournisseurs[0].essai = true; });
+  if (deuxAgences) await page.addInitScript(() => { window.__faux.agences.push({ id: 'ag2', fournisseur_id: 'fo1', siret: null, nom_agence: 'Agence Sud', ville: 'Port-des-Essais', actif: true, fusionne_dans: null }); });
   if (sansHistorique) await page.addInitScript(() => { window.__faux.ibans = []; }); // aucune vérification d'IBAN : pas de bloc « Historique des IBAN »
   if (negociationEnPanne) { // la lecture des négociations échoue vraiment (réponse 500) : le cadre dit « pas disponible » avec « Réessayer »
     await page.addInitScript(() => { const f = window.__accesBase.fetchImpl; window.__accesBase.fetchImpl = (url, init) => (String(url).includes('/rest/v1/v_negociations') ? Promise.resolve(new Response('{"message":"panne"}', { status: 500, headers: { 'Content-Type': 'application/json' } })) : f(url, init)); });
@@ -192,6 +193,18 @@ test('H7 Agence(s) : la ville de l’agence reste écrite avec son crayon (« Mo
   await capture(page, 'H7-agence-crayon');
 });
 
+test('H7b deux agences : les deux se lisent dans le Résumé, chacune avec son crayon, « + Ajouter » reste sous la dernière', async ({ page }) => {
+  await demarrer(page, {}, { deuxAgences: true });
+  await expect(resume(page).locator('[data-role="agences"] .af-agence')).toHaveCount(2);
+  await expect(resume(page).locator('[data-action="modifier-agence"]')).toHaveCount(2);
+  await expect(resume(page).locator('[data-action="ajouter-agence"]')).toHaveCount(1);
+  const dernier = await resume(page).locator('[data-role="agences"] .af-agence').last().boundingBox();
+  const ajouter = await resume(page).locator('[data-action="ajouter-agence"]').boundingBox();
+  expect(ajouter.y).toBeGreaterThan(dernier.y); // le lien est sous les agences
+  expect(dedans(await resume(page).locator('[data-ligne="agences"]').boundingBox(), await resume(page).boundingBox())).toBe(true);
+  await capture(page, 'H7b-deux-agences', { clip: { x: 0, y: 100, width: 640, height: 520 } });
+});
+
 test('H8 « + Ajouter » : lien jaune sous les agences (classe commune des « + Ajouter » de l’organisation), il ouvre la fenêtre « Nouvelle agence » (réponse 2)', async ({ page }) => {
   await demarrer(page);
   const lien = resume(page).locator('[data-action="ajouter-agence"]');
@@ -308,6 +321,15 @@ test('H14b écart 4 : sans entrée possible (compte qui n’est pas titulaire), 
   await page.evaluate(() => { location.hash = '#/achatsfactures/fournisseur/fo1'; });
   await expect(tete(page).locator('[data-action="modifier-fiche"]')).toBeVisible();
   await expect(tete(page).locator('[data-action="menu-fiche"]')).toHaveCount(0);
+});
+
+test('H14c double clic sur la case « Fournisseur de test » : un seul envoi à la porte', async ({ page }) => {
+  await demarrer(page, {}, { essai: true });
+  await tete(page).locator('[data-action="menu-fiche"]').click();
+  await page.getByRole('menuitemcheckbox', { name: 'Fournisseur de test' }).evaluate((e) => { e.click(); e.click(); }); // deux clics dans la même milliseconde
+  await expect.poll(() => appels(page, '/action/modifier_fournisseur')).toHaveLength(1);
+  await page.waitForTimeout(500);
+  expect(await appels(page, '/action/modifier_fournisseur')).toHaveLength(1);
 });
 
 test('H15 « À négocier chez ce fournisseur » est dans la colonne de droite, OUVERT au départ (réponse 6), avec ses articles', async ({ page }) => {
