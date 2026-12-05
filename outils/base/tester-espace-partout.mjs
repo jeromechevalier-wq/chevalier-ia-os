@@ -282,6 +282,9 @@ function principal() {
       const nouvelles = apresSuite[e].filter((l) => l.startsWith('table|') && !tablesAvant.has(l.split('|')[1])).map((l) => l.split('|')[1]);
       // Une table nouvelle est une table d'aujourd'hui (elle existe aussi dans la base B neuve), jamais une table sortie d'ailleurs.
       for (const t of nouvelles) egal(sql('base_b', `select to_regclass('public.${t}') is not null`), 't', `${e} : table nouvelle ${t} connue de la base neuve`);
+      // Une ligne de journal NOUVELLE ne parle que d'une table nouvelle (ex. les étiquettes de départ du Courrier) : une migration d'après 050 n'écrit pas dans une table d'avant.
+      const avantSuite = new Set(apres[e]);
+      for (const l of apresSuite[e]) if (l.startsWith('journal|') && !avantSuite.has(l) && !nouvelles.includes(l.split('|')[2])) throw new Error(`${e} : ligne de journal nouvelle sur une table d'avant : ${l}`);
       const journal = (x) => x.filter((l) => l.startsWith('journal|')).length;
       if (e === ESPACES[0]) console.log(`     (${nouvelles.length} table(s) nouvelle(s), ${journal(apresSuite[e]) - journal(apres[e])} ligne(s) de journal en plus dans ${e})`);
     }
@@ -315,7 +318,7 @@ function principal() {
     const av = new Set(empreinteAvant.split('\n')); const ap = new Set(empreinteA.split('\n'));
     const genre = (l) => l.split('|')[0];
     const compte = (lignes) => Object.entries(lignes.reduce((m, l) => ({ ...m, [genre(l)]: (m[genre(l)] ?? 0) + 1 }), {})).map(([g, n]) => `${g} ${n}`).join(', ');
-    console.log(`Empreinte avant → après 050 : lignes disparues : ${compte([...av].filter((l) => l && !ap.has(l)))} ; lignes nouvelles : ${compte([...ap].filter((l) => l && !av.has(l)))}`);
+    console.log(`Empreinte avant → base à jour : lignes disparues : ${compte([...av].filter((l) => l && !ap.has(l)))} ; lignes nouvelles : ${compte([...ap].filter((l) => l && !av.has(l)))}`);
   }
 
   verifier('E12 l\'installation suivante rejouée sur la base A à jour : même schéma, mêmes données, mêmes lignes de structure (modèle et espaces)', () => {

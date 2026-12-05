@@ -75,8 +75,10 @@ function verifier(nom, fn) {
   try { fn(); console.log(`ok   ${nom}`); } catch (e) { echecs += 1; console.log(`ÉCHEC ${nom} : ${e.message}`); }
 }
 // ÉCART CONNU (trouvé au ménage du 05/12/2026, à corriger par une migration suivante, voir .github/A-FAIRE.md) : 007 donne à `indicateurs` le droit
-// de lancer TOUTES les fonctions qui existent au moment où elle passe. Les deux fonctions de déclencheur ci-dessous (027 et 036) sont créées
-// APRÈS 007 et ne retirent pas ce droit à `indicateurs` (les autres migrations le font : « revoke … from indicateurs », voir 028). Résultat :
+// de lancer TOUTES les fonctions qui existent au moment où elle passe. Les deux fonctions de déclencheur ci-dessous sont créées APRÈS 007 :
+// 027 et 036 ne nomment pas `indicateurs` dans leur `grant`, alors que les autres fonctions de déclencheur le lui donnent (019, 020, 024, 028,
+// 048, 052). À corriger par une migration suivante : soit deux `grant execute … to indicateurs` (usage du dépôt), soit deux `revoke` ; à
+// trancher à ce moment-là. A2 bis échouera dans les deux cas, comme prévu. Résultat aujourd'hui :
 // après UN seul passage des migrations, `indicateurs` n'a pas ce droit (f) ; dès le passage suivant (rejeu, ou base neuve jouée deux fois), il
 // l'a (t). Sans effet réel : une fonction de déclencheur ne se lance pas à la main. Ces deux lignes de l'empreinte, et elles seules, sont
 // comparées à part (A2 bis les vérifie dans les deux sens : le jour où une migration corrige l'écart, A2 bis échoue et cette exception se retire).
@@ -330,7 +332,7 @@ function principal() {
   sql('base_a', 'grant porte, robot_reflets, indicateurs, robot_courrier, robot_lecture to current_user with set true, inherit false');
   const dossierTests = path.join(ICI, 'tests');
   const tests = fs.readdirSync(dossierTests).filter((f) => f.endsWith('.sql') && !f.startsWith('15_') && !f.startsWith('51_')).sort();   // 51 part d'une base sans aucun espace
-  verifier(`A5.4 les ${tests.length} fichiers de tests d'aujourd'hui (00 à 20, sauf 15) passent sur la base A installée`, () => {
+  verifier(`A5.4 les ${tests.length} fichiers de tests d'aujourd'hui (sauf 15 et 51) passent sur la base A installée`, () => {
     const rates = [];
     tests.forEach((f, i) => {
       const nom = `essai_t${i}`;
