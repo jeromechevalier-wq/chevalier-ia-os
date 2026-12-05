@@ -4,7 +4,7 @@
 // Tous les tests posent window.__negociationsVues = true (crochet des émulateurs : la page à vues est LA page), sauf P7.19 (l'interrupteur livré : faux). Noms inventés ; aucun prénom, aucune vraie donnée.
 import { fileURLToPath } from 'node:url';
 import { readFile } from 'node:fs/promises';
-import { test, expect, connecter } from './outils.js';
+import { test, expect, connecter, cocherFiltre } from './outils.js';
 import { poserBase, jeuNegociations, ligneNeg } from './_faux-reseau-negociations.js';
 
 const DOSSIER = fileURLToPath(new URL('./captures/negociations-vues/', import.meta.url));
@@ -174,7 +174,7 @@ test('P7.10 filtres : la fenêtre « Filtres » garde ses groupes ; un filtre Fo
   await expect(fenetre.locator('legend, .etiquette').filter({ hasText: /^(Article|Fournisseur|Prix facturé|Prix convenu|Depuis|État)$/ })).toHaveCount(6);
   const lettre = (await ecran(page).locator('.neg-legende-item').filter({ hasText: NOM_BETON }).first().getAttribute('data-lettre')) ?? '';
   expect(lettre).toMatch(/^[A-Z]$/);
-  await fenetre.locator('input[data-cle="fournisseurs"][data-valeur="f-beton"]').check();
+  await cocherFiltre(fenetre.locator('input[data-cle="fournisseurs"][data-valeur="f-beton"]'));
   await page.getByRole('button', { name: 'Appliquer' }).click();
   await expect(lignes(page)).toHaveCount(2); // Sable et Gravier
   await expect(phrase(page)).toHaveText(`2 négociations · ${PHRASE_A_TRAITER} + ton filtre : Fournisseur = ${lettre}`, { useInnerText: true });
@@ -188,7 +188,7 @@ test('P7.10 filtres : la fenêtre « Filtres » garde ses groupes ; un filtre Fo
   // le filtre État ajouté à la vue « À traiter » : intersection vide
   await ecran(page).locator('[data-action="filtres"]').click();
   await page.locator('.dialogue-filtres [data-groupe="etat"] .liste-a-cases-bouton').click();
-  await page.locator('.dialogue-filtres input[data-cle="etats"][data-valeur="terminee"]').check();
+  await cocherFiltre(page.locator('.dialogue-filtres input[data-cle="etats"][data-valeur="terminee"]'));
   await page.getByRole('button', { name: 'Appliquer' }).click();
   await expect(phrase(page)).toContainText('0 négociation avec ton filtre dans cette vue.');
   await phrase(page).getByRole('button', { name: 'Enlever le filtre' }).click();

@@ -86,7 +86,7 @@ export function dessinerEtatAcces(zone, etat, relancer) {
 async function fenetreFiltres(criteres, valeurs, listes, magasin, groupe = null, testsLus = false) {
   let brouillon = { ...CRITERES_VIDES, ...criteres, fournisseurs: [...criteres.fournisseurs], chantiers: [...criteres.chantiers], statuts: [...(criteres.statuts ?? [])] };
   const erreurFavori = h('p', { class: 'erreur favori-erreur', role: 'alert', hidden: true });
-  // Règle du 29/11/2026 (A38) : aucune boîte qui défile dans la fenêtre. 8 valeurs ou moins : cases en ligne ; plus de 8 : liste déroulante à cases avec « Rechercher » (js/os/liste-a-cases.js).
+  // Règle du 29/11/2026 (A38) : aucune boîte qui défile dans la fenêtre. 3 valeurs ou moins : cases en ligne ; plus de 3 : liste déroulante à cases avec « Rechercher » (js/os/liste-a-cases.js).
   // Dans les deux cas, les favoris d'abord (avec leur étoile), puis les autres ; un trait fin les sépare dans la liste déroulante.
   const groupeFavoris = (colonne, cle, titre, toutes, favori, genre) => {
     const ordre = () => ordonnerAvecFavoris(toutes, (v) => favori.peut(v) && favori.est(v));
@@ -121,7 +121,7 @@ async function fenetreFiltres(criteres, valeurs, listes, magasin, groupe = null,
   };
   const fournisseurs = groupeFavoris('fournisseur', 'fournisseurs', 'Fournisseur', valeurs.fournisseurs, listes.fournisseur, GENRE_ENTREPRISE);
   const chantiers = groupeFavoris('chantier', 'chantiers', 'Chantier', valeurs.chantiers, listes.chantier, GENRE_CHANTIER);
-  // Statut : trois valeurs (8 ou moins) : cases en ligne.
+  // Statut : trois valeurs (3 au plus) : cases en ligne.
   const statuts = h('fieldset', { class: 'bloc-champ groupe-cases', dataset: { filtre: 'statuts', groupe: 'statut', type: 'valeurs' } }, h('legend', { class: 'etiquette' }, 'Statut'),
     h('div', { class: 'cases' }, STATUTS.map((st) => h('label', { class: 'case' },
       h('input', { type: 'checkbox', checked: brouillon.statuts.includes(st.id), dataset: { cle: 'statuts', valeur: st.id },

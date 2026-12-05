@@ -1,7 +1,7 @@
 // Barre de recherche compacte (demande de Jérôme, 25/10/2026) : sur Personnes, Organisations, Affaires et Projets, le champ a la largeur de celui de Devis
 // et les boutons sont collés à sa droite. Un test par point (le nom commence par le numéro). Captures dans tests/e2e/captures/recherche-compacte/.
 // Cas vide : la barre reste la même sans aucune fiche. Cas d'erreur : aucun (rien n'est écrit).
-import { test, expect, connecter, attendreCalme, estTelephone, JEROME } from './outils.js';
+import { test, expect, connecter, attendreCalme, estTelephone, JEROME, cocherFiltre } from './outils.js';
 
 const DOSSIER = 'e2e/captures/recherche-compacte';
 const capture = (page, nom) => page.screenshot({ path: `${DOSSIER}/${nom}${estTelephone(page) ? '-telephone' : '-ordinateur'}.png`, animations: 'disabled' });
@@ -83,7 +83,7 @@ test('6 aucune page ne déborde en largeur', async ({ page }) => {
 async function activerFiltres(page, combien) {
   await page.locator('[data-action="filtres"]').click();
   const cases = page.getByRole('dialog').locator('input[type="checkbox"]');
-  for (let i = 0; i < combien; i++) await cases.nth(i).check();
+  for (let i = 0; i < combien; i++) await cocherFiltre(cases.nth(i));
   await page.getByRole('dialog').getByRole('button', { name: 'Appliquer' }).click();
   await expect(page.getByRole('dialog')).toHaveCount(0);
 }
