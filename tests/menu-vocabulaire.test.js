@@ -157,7 +157,7 @@ describe('1 et 2 registre', () => {
     assert.ok(!projets.ecrans.some((e) => e.route === 'projets/archives'));
     assert.ok(!GROUPES_MENU[0].ordreMenu.includes('projets/archives'));
     assert.equal(moduleDeRoute('projets').id, 'projets');
-    const index = readFileSync(join(RACINE, 'js/modules/projets/index.js'), 'utf8');
+    const index = readFileSync(join(RACINE, 'js/modules/projets/index.js'), 'utf8') + readFileSync(join(RACINE, 'js/modules/projets/ecrans.js'), 'utf8');
     assert.match(index, /archives/, 'le module garde son écran archives');
   });
   test('2 le groupe garde l’id « crm » mais s’appelle « Affaires et projets »', () => {

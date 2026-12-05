@@ -88,7 +88,7 @@ describe('page d\'information : logique', () => {
     assert.deepEqual(Object.keys(PROFIL_PAR_ROLE).sort(), Object.keys(ROLES).sort());
   });
   test('la page ne règle rien : aucune écriture Firestore dans le module', () => {
-    for (const f of ['donnees.js', 'ecran.js', 'index.js', 'logique.js']) assert.doesNotMatch(lire(`js/modules/mcp/${f}`), /\b(setDoc|updateDoc|deleteDoc|addDoc|writeBatch|runTransaction|httpsCallable)\b/, f);
+    for (const f of ['donnees.js', 'ecran.js', 'index.js', 'ecrans.js', 'logique.js']) assert.doesNotMatch(lire(`js/modules/mcp/${f}`), /\b(setDoc|updateDoc|deleteDoc|addDoc|writeBatch|runTransaction|httpsCallable)\b/, f);
   });
 });
 
@@ -177,7 +177,7 @@ describe('Retour (01/11/2026) : « Vocabulaire » et « Connecter mon ChatGPT »
     assert.match(sansCommentaires('js/os/shell.js'), /libelle: 'Connecter mon ChatGPT'/);
   });
   test('R3 (mot « ChatGPT », 01/11/2026) l’outil connecté s’appelle ChatGPT à l’écran : plus de « ton IA », « l’IA » ni « IA (MCP) » dans les textes visibles', () => {
-    for (const f of ['js/modules/mcp/ecran.js', 'js/modules/mcp/index.js', 'js/modules/mcp/logique.js', 'js/modules/devis/vocabulaire-ecran.js', 'js/modules/devis/deploiement.js', 'js/os/journal.js', 'js/os/deploiement.js', 'js/os/registre.js']) {
+    for (const f of ['js/modules/mcp/ecran.js', 'js/modules/mcp/index.js', 'js/modules/mcp/ecrans.js', 'js/modules/mcp/logique.js', 'js/modules/devis/vocabulaire-ecran.js', 'js/modules/devis/deploiement.js', 'js/os/journal.js', 'js/os/deploiement.js', 'js/os/registre.js']) {
       assert.doesNotMatch(sansCommentaires(f).replaceAll('Chevalier IA', ''), /\bIA\b/, f);
     }
   });

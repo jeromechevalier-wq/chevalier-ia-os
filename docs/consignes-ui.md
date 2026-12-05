@@ -80,6 +80,14 @@ Constat qui a fait naître la règle : dans l'espace pilote, la page Fournisseur
 ## Écran de tri : le gabarit « document → étiquettes » (03/12/2026, PR G)
 - Tout écran où une personne valide ou corrige ce que la machine propose pour UN document (Courrier, plus tard l'écran d'une facture) utilise le gabarit commun `js/modules/achatscommun/document-etiquettes.js` (feuille `css/document-etiquettes.css`) : le document à gauche (rendu par un « lecteur » donné), à droite « Proposé : » + l'étiquette et sa raison (ou « Pas de proposition »), « Valider » (le seul bouton jaune, grisé tant qu'il n'y a rien à valider) et « Corriger ▾ » (menu des étiquettes données, jamais écrites en dur, sans « Autre… »), le navigateur « ‹ N sur M › » (touches ← →), les états chargement, vide et erreur avec « Réessayer ». **Aucune note chiffrée de fiabilité** (décision du 02/12/2026). Le gabarit n'écrit rien : « Valider » et le journal sont des rappels donnés par l'écran qui le branche. Branché sur aucun module à sa création (le Courrier le branche à la PR 8).
 
+## Écran qui arrive : le rond, puis l'écran (05/12/2026, étape 4B du temps de chargement)
+- Le code d'un écran n'est chargé qu'à son ouverture (`js/os/ecrans-differes.js`). Pendant qu'il arrive, **la zone de l'écran** montre le rond de chargement habituel (`rond-chargement`, annoncé « Chargement » aux lecteurs d'écran) ; le menu, la barre du haut et les onglets restent utilisables. Dès que le fichier est là (les fois suivantes), l'écran s'affiche tout de suite, sans rond.
+- Si l'on change d'écran pendant l'attente, **seul le dernier écran demandé s'affiche** (jamais de mélange).
+- Si le fichier n'arrive pas (réseau coupé) : dans la zone de l'écran, « Cet écran n'a pas pu se charger. » et un bouton **Réessayer** (il recharge la page à la même adresse, connexion gardée) ; jamais de page blanche, et les autres écrans restent ouverts. Même règle que l'échec du montage au démarrage (« Impossible de charger cette partie de l'application. » + « Réessayer »).
+- La page **Réglages** d'un module suit la même règle : le rond dans la partie droite, puis toutes les sections d'un coup, toujours dans l'ordre du registre.
+- Une action du « + » (ou un bouton posé par un module sur l'écran d'un autre) dont le fichier n'arrive pas montre le message « Impossible d'ouvrir cet écran pour le moment. Réessaie. »
+- Aucun texte, bouton, menu ni adresse ne change pour l'utilisateur : seule l'attente change de place (elle ne bloque plus l'accueil).
+
 ## Même comportement partout
 - Affaire et projet fonctionnent pareil (même ordre des blocs, mêmes boutons, mêmes listes déroulantes). Livrable et activité (bloc « À faire ») aussi : clic sur le texte = modifier sur place ; clic sur la date = changer la date ; rond = terminer ; menu « … » = actions rares seulement. Peu de clics. *(2026-10-17)*
 - Une liste déroulante change l'étape ou la phase ; la bande en haut est un simple indicateur. *(2026-10-17)*
