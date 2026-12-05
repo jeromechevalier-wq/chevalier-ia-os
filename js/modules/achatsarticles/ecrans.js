@@ -1,10 +1,12 @@
 // ÉCRANS du module (étape 4B du temps de chargement, 05/12/2026) : tout ce qui dessine. Ce fichier est chargé à la demande par index.js (léger), au premier affichage
 // d'un écran du module ou de ses réglages (js/os/ecrans-differes.js). La suite de cet en-tête décrit le module.
 // Module Achats « Articles » : relier les articles des fournisseurs à ses articles internes (rapprochements, coefficients, suggestions de l'IA).
-// Réservé à un seul compte (`seulJerome`, js/os/registre.js). Route : achatsarticles/liste. Lecture par js/os/acces-base.js (donnees.js), écritures par les actions métier (actions.js).
+// Réservé à un seul compte (`seulJerome`, js/os/registre.js). Routes : achatsarticles/liste, achatsarticles/article/<id> (la fiche d'un article interne, onglets à deux niveaux) et achatsarticles/lu/<id>/<article du fournisseur>. Lecture par js/os/acces-base.js (donnees.js), écritures par les actions métier (actions.js).
 // Réglages > Achats > « Sauvegarde » : export de tous les articles (règle du 27/10/2026). Aucun autre module n'est importé (seuls le code commun des Achats et la barre de liste commune).
 import { naviguer } from '../../os/router.js';
+import { MODE_EMULATEURS } from '../../os/firebase.js';
 import { rendreEcran } from './ecran.js';
+import { rendreFicheArticle, rendreArticleLu } from './fiche-article.js';
 import { FILTRE_SUGGESTIONS } from './compteur-menu.js';
 import { lireDonnees } from './donnees.js';
 import { reglagesExportArticles, fichierArticles } from './export.js';
@@ -34,13 +36,42 @@ export function reglages(page, ctx) {
 let montee = null;
 const quitter = () => { montee?.(); montee = null; };
 
-export function afficher(conteneur, segs) {
+/** Feuille de style de la fiche : la mise en page commune des fiches des Achats (af-… et ff-…), avec la marque de CE module. */
+function ajouterFeuilleFiche() {
+  if (document.querySelector('link[data-achatsarticles-fiche]')) return;
+  const f = document.createElement('link');
+  f.rel = 'stylesheet';
+  f.href = new URL('../../../css/achatsfactures-appli.css', import.meta.url).href;
+  f.dataset.achatsarticlesFiche = '1';
+  document.head.append(f);
+}
+
+export function afficher(conteneur, segs, ctx = {}) {
+  // Crochet de test (émulateurs seulement, comme window.__chantiersAncienne) : `window.__articlesAncienne = true` rejoue l'ANCIENNE façon (un clic de ligne ouvre la fenêtre « Groupe ») pour ses tests.
+  const poste = MODE_EMULATEURS && window.__articlesAncienne === true ? null : (ctx?.poste ?? null);
+  // La fiche d'un article interne : achatsarticles/article/<id> ; un article lu : achatsarticles/lu/<article interne>/<article du fournisseur> (plus long ou segment vide = adresse inconnue : la liste).
+  if (segs[0] === 'article' && segs.length === 2 && segs[1] !== '') {
+    quitter();
+    ajouterFeuille(); ajouterFeuilleFiche();
+    montee = rendreFicheArticle(conteneur, { refId: segs[1], poste });
+    conteneur.scrollTop = 0;
+    return quitter;
+  }
+  if (segs[0] === 'lu' && segs.length === 3 && segs[1] !== '' && segs[2] !== '') {
+    quitter();
+    ajouterFeuille(); ajouterFeuilleFiche();
+    montee = rendreArticleLu(conteneur, { refId: segs[1], articleId: segs[2], poste });
+    conteneur.scrollTop = 0;
+    return quitter;
+  }
   if (segs[0] !== 'liste') { naviguer('achatsarticles/liste', { remplacer: true }); return quitter; }
   ajouterFeuille();
   quitter();
   // A21 : liste/suggestions = filtre « Suggestions IA à valider » allumé. H5 (décision 12) : liste/<identifiant d'article> = cette seule ligne (clic sur un résultat de la recherche globale).
-  const seul = segs[1] && segs[1] !== FILTRE_SUGGESTIONS ? segs[1] : null;
-  montee = rendreEcran(conteneur, { filtre: seul ? null : (segs[1] ?? null), seul });
+  // `liste/groupe/<article interne>` (« Modifier » de la fiche d'un article) : la liste s'ouvre avec la fenêtre « Groupe » de cet article, puis redevient `liste`.
+  const groupe = segs[1] === 'groupe' && segs.length === 3 && segs[2] !== '' ? segs[2] : null;
+  const seul = !groupe && segs[1] && segs[1] !== FILTRE_SUGGESTIONS && segs[1] !== 'groupe' ? segs[1] : null;
+  montee = rendreEcran(conteneur, { filtre: seul || groupe ? null : (segs[1] ?? null), seul, poste, ouvrirGroupe: groupe });
   conteneur.scrollTop = 0;
   return quitter;
 }

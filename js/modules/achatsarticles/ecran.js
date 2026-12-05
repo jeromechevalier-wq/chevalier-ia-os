@@ -37,6 +37,8 @@ import { lireCalculsSurcout, lireDetailSurcout } from '../achatscommun/calcul-su
 import { TEXTE_CHARGEMENT_ARTICLES } from './logique.js';
 import { annulerRefusSuggestion, oublierRefus, creerArticleReference, defaireGroupe, demanderSuggestions, dissocierRapprochement, marquerSansEquivalent, refuserSuggestion, renommerReference, validerRapprochement } from './actions.js';
 import { ouvrirAssociation } from './ecran-association.js';
+import { posteDeArticle } from '../achatscommun/onglet-article-liens.js';
+import { estLienValide } from './association.js';
 import { ouvrirFiltres } from './filtres.js';
 import { exporterListe } from './export.js';
 import { ecritRefusOublie, ecritRepris, ecritSansEquivalent, ecritsEnchaines, ecritSortis, ecritValides, relireJusquaVoir } from './relecture.js';
@@ -97,10 +99,24 @@ function carteEtat(zone, etat, relancer) {
     etat === 'illisible' ? bouton('Réessayer') : null));
 }
 
+/**
+ * L'état gardé dans l'onglet de la liste, relu avec prudence : { criteres, tri, defilement } ou null (rien de gardé, ou illisible : le départ habituel). Jamais d'exception.
+ */
+export function departGarde(etat) {
+  try {
+    if (!etat || typeof etat !== 'object' || !etat.criteres || typeof etat.criteres !== 'object') return null;
+    const criteres = { ...CRITERES_ARTICLES_VIDES, ...JSON.parse(JSON.stringify(etat.criteres)) };
+    const t = etat.tri && CRITERES_TRI_ARTICLES.some((c) => c.id === etat.tri.critere) && ['asc', 'desc'].includes(etat.tri.sens) ? { critere: etat.tri.critere, sens: etat.tri.sens } : null;
+    return { criteres, tri: t, defilement: Number.isFinite(etat.defilement) ? etat.defilement : 0 };
+  } catch { return null; }
+}
+
 /** Monte l'écran dans `conteneur`. Rend la fonction d'arrêt (une réponse tardive d'un écran quitté est ignorée). */
 /** `seul` (H5, décision 12 du 05/12/2026) : identifiant d'un article (adresse `achatsarticles/liste/<id>`, ouverte depuis un résultat de la recherche globale) : la liste ne montre que cette ligne, sans filtre ni départ « Poids € », avec une pastille qui ramène à toute la liste. */
+/** `poste` : l'onglet de travail donné par la coque (onglets à deux niveaux) : un clic de ligne d'un article groupé ouvre l'ONGLET de l'article ; sans lui, la fenêtre « Groupe » comme avant (repli). Il garde aussi la recherche, les filtres, le tri et le défilement de la liste (`poste.garder`).
+ *  `ouvrirGroupe` : identifiant d'un article interne (adresse `achatsarticles/liste/groupe/<id>`, « Modifier » de la fiche) : la fenêtre « Groupe » s'ouvre dès la première lecture, puis l'adresse redevient celle de la liste. */
 /** `filtre` (A21) : dernier segment de l'adresse (`suggestions` = filtre « Suggestions IA à valider » déjà allumé, ouvert depuis « Articles à grouper » du menu). */
-export function rendreEcran(conteneur, { lire: lireTout = lireDonnees, lireLePoids = lirePoids, lireLesVilles = lireVilles, lireLesPrix = lirePrixArticles, lireLesSurcouts = lireSurcoutsArticles, lireLesCalculs = lireCalculsSurcout, lireLeDetail = lireDetailSurcout, chargerEcharts, filtre = null, seul = null } = {}) {
+export function rendreEcran(conteneur, { lire: lireTout = lireDonnees, lireLePoids = lirePoids, lireLesVilles = lireVilles, lireLesPrix = lirePrixArticles, lireLesSurcouts = lireSurcoutsArticles, lireLesCalculs = lireCalculsSurcout, lireLeDetail = lireDetailSurcout, chargerEcharts, filtre = null, seul = null, poste = null, ouvrirGroupe = null } = {}) {
   let vivant = true;
   // Toutes les lectures de l'écran (premier chargement, relectures après une action, fenêtre « Association ») SANS la vue lente du « Poids € » :
   // elle est lue à part (chargerPoids), une fois, et ses chiffres sont gardés (le poids ne change que quand des factures sont acceptées).
@@ -112,9 +128,13 @@ export function rendreEcran(conteneur, { lire: lireTout = lireDonnees, lireLePoi
   let donnees = null;
   let chargement = true;
   let erreur = null;
-  let criteres = filtre === FILTRE_SUGGESTIONS ? appliquerFiltreRapide(CRITERES_ARTICLES_VIDES, 'suggere') : CRITERES_ARTICLES_VIDES;
+  // Onglets à deux niveaux : la recherche, les filtres, le tri et le défilement sont gardés dans l'onglet de la liste et repris au retour (un état illisible = départ habituel).
+  const gardeDepart = filtre === null && seul === null ? departGarde(poste?.etat) : null; // « liste/groupe/<id> » n'est qu'une adresse de passage : la liste reprend quand même son état
+  let defilementRepris = false;
+  let dernierDefilement = Number.isFinite(gardeDepart?.defilement) ? gardeDepart.defilement : 0; // la DERNIÈRE position vue : garderEtat ne réécrit jamais celle du montage
+  let criteres = gardeDepart ? gardeDepart.criteres : filtre === FILTRE_SUGGESTIONS ? appliquerFiltreRapide(CRITERES_ARTICLES_VIDES, 'suggere') : CRITERES_ARTICLES_VIDES;
   let filtreAdresse = filtreEncorePose(criteres); // filtre venu de l'adresse : éteint, l'adresse redevient celle de la liste sans filtre
-  let tri = TRI_ARTICLES_DEFAUT;
+  let tri = gardeDepart?.tri ?? TRI_ARTICLES_DEFAUT;
   let selection = [];
   let verrou = false; // garde-fou immédiat (double clic avant que l'écran ne se mette à jour)
   let suggestionsEnCours = false;
@@ -127,9 +147,15 @@ export function rendreEcran(conteneur, { lire: lireTout = lireDonnees, lireLePoi
   let departPose = false;
   /** Vrai dès que la personne touche à la recherche, aux filtres (en un clic, fenêtre, pastilles, « Tout effacer », « Tout afficher », Poids €) ou au tri :
    *  le départ « Poids € » ne se pose plus (un booléen, pas une comparaison d'objets : « Tout afficher » remet le même objet vide). */
+  // Garde l'état de la liste dans son onglet (recherche, filtres, tri, défilement) ; la vue d'un seul article ou l'ouverture d'un groupe (adresses de passage) n'écrasent jamais l'état de la liste.
+  const garderEtat = (avecDefilement = false) => {
+    if (seul !== null || ouvrirGroupe !== null || !poste?.garder) return;
+    if (avecDefilement) dernierDefilement = Math.max(0, Math.round(conteneur.scrollTop));
+    try { poste.garder({ criteres: JSON.parse(JSON.stringify(criteres)), tri: { critere: tri.critere, sens: tri.sens }, defilement: dernierDefilement }); } catch { /* l'état de l'onglet n'est pas gardé : la liste marche quand même */ }
+  };
   // Mode « seul » (ouvert depuis la recherche globale) : un geste sur la recherche ou sur un filtre rend la liste entière (l'adresse redevient celle de la liste), sans remonter l'écran.
   const sortirDuSeul = () => { if (seul === null) return; seul = null; remplacerAdresse(ROUTE_LISTE); };
-  let utilisateurAChange = filtreAdresse || seul !== null; // A21 : un filtre venu de l'adresse est un choix ; le départ « Poids € » ne le remplace pas
+  let utilisateurAChange = filtreAdresse || seul !== null || gardeDepart !== null; // A21 : un filtre venu de l'adresse est un choix ; le départ « Poids € » ne le remplace pas
 
   // ---------------------------------------------------------------- éléments fixes
   const compteur = h('span', { class: 'compteur-liste', 'aria-live': 'polite' });
@@ -157,7 +183,7 @@ export function rendreEcran(conteneur, { lire: lireTout = lireDonnees, lireLePoi
     onchange: (e) => { const c = CRITERES_TRI_ARTICLES.find((x) => x.id === e.target.value); if (c) { utilisateurAChange = true; tri = { critere: c.id, sens: c.sens }; maj(); } } });
   const boutonSens = h('button', { type: 'button', class: 'bouton-icone bouton-tri-sens', dataset: { action: 'sens-tri' }, onclick: () => { utilisateurAChange = true; tri = { critere: tri.critere, sens: tri.sens === 'asc' ? 'desc' : 'asc' }; maj(); } });
   const barre = barreListe({
-    recherche: { placeholder: 'Rechercher un article', libelleAria: 'Rechercher un article', surSaisie: (v) => { sortirDuSeul(); utilisateurAChange = true; criteres = { ...criteres, recherche: v }; maj(); } },
+    recherche: { placeholder: 'Rechercher un article', libelleAria: 'Rechercher un article', valeur: criteres.recherche, surSaisie: (v) => { sortirDuSeul(); utilisateurAChange = true; criteres = { ...criteres, recherche: v }; maj(); } },
     elements: { filtres: boutonFiltres, vues: vuesEtPoids, pastilles: zonePastilles },
     tri: h('div', { class: 'selecteur-tri' }, selecteurTri, boutonSens),
   });
@@ -246,6 +272,8 @@ export function rendreEcran(conteneur, { lire: lireTout = lireDonnees, lireLePoi
     else if (parAssociation) remplir(zoneTableau, tableauAssociations(associations, toute));
     else remplir(zoneTableau, tableauArticles(lignes, toute));
     majBarreAction();
+    garderEtat();
+    if (!defilementRepris) { defilementRepris = true; const d = gardeDepart?.defilement; if (Number.isFinite(d) && d > 0) conteneur.scrollTop = d; } // position de défilement reprise une seule fois
   }
 
   /**
@@ -356,10 +384,20 @@ export function rendreEcran(conteneur, { lire: lireTout = lireDonnees, lireLePoi
    * Clic sur la ligne, le nom ou la pastille : un article déjà en association ouvre SON association (tous ses articles) ; un article libre (A36) ouvre sa fiche,
    * la fenêtre « Association » avec lui seul (fournisseur, villes, référence, prix). Pour le rapprocher : sa case à cocher, puis « Rapprocher ces N articles ».
    */
+  /**
+   * Onglets à deux niveaux : un article GROUPÉ (au moins un lien validé vers un article interne) ouvre l'ONGLET de cet article interne (le même quel que soit l'écran d'arrivée) ; la fenêtre « Groupe » reste derrière
+   * « Modifier » de la fiche. Un article libre ou une simple suggestion de l'IA n'a pas (encore) d'article interne validé : la fenêtre s'ouvre comme avant, c'est elle qui valide. Sans coque d'onglets, ou en
+   * cas d'erreur de la coque : la fenêtre comme avant (repli, rien ne se perd).
+   */
+  function ouvrirOngletArticle(reference) {
+    if (!poste?.ouvrirOnglet || !reference) return false;
+    try { garderEtat(true); poste.ouvrirOnglet(posteDeArticle(reference.id, reference.nom)); return true; } catch (e) { console.warn('Articles : onglet non ouvert', e?.message); return false; }
+  }
   function ouvrir(x) {
     erreurAction = '';
     if (aUnRapprochement(x) && x.reference) {
       const ref = x.reference;
+      if (estLienValide(x, ref.id) && ouvrirOngletArticle(ref)) { blocErreurAction.hidden = true; return; }
       ouvrirLaFenetre(ref, liste().filter((y) => aUnRapprochement(y) && y.reference?.id === ref.id));
     } else ouvrirLaFenetre(null, [x]);
     blocErreurAction.hidden = true;
@@ -367,7 +405,10 @@ export function rendreEcran(conteneur, { lire: lireTout = lireDonnees, lireLePoi
   function ouvrirLigneAssociation(l, toute) {
     erreurAction = ''; blocErreurAction.hidden = true;
     const ref = l.articles[0]?.reference;
-    if (ref) ouvrirLaFenetre(ref, toute.filter((y) => aUnRapprochement(y) && y.reference?.id === ref.id));
+    if (ref) {
+      if (l.articles.some((x) => estLienValide(x, ref.id)) && ouvrirOngletArticle(ref)) return;
+      ouvrirLaFenetre(ref, toute.filter((y) => aUnRapprochement(y) && y.reference?.id === ref.id));
+    }
   }
   /** Les deux gestes de la barre : « Rapprocher ces N articles » (création) et « Ajouter au groupe » (l'association existante + les articles libres cochés). */
   function ouvrirDepuisBarre(analyse) {
@@ -698,7 +739,20 @@ export function rendreEcran(conteneur, { lire: lireTout = lireDonnees, lireLePoi
     try { moi = String((await obtenirBadge())?.claims?.email ?? ''); } catch { moi = ''; }
     if (!vivant) return;
     await charger();
+    // « Modifier » de la fiche d'un article : la fenêtre « Groupe » s'ouvre dès que la liste est lue, puis l'adresse redevient celle de la liste (jamais un onglet piégé sur l'adresse de passage).
+    if (ouvrirGroupe !== null && vivant) {
+      const ref = ouvrirGroupe;
+      ouvrirGroupe = null;
+      remplacerAdresse(ROUTE_LISTE);
+      const membres = donnees ? liste().filter((y) => aUnRapprochement(y) && y.reference?.id === ref) : [];
+      if (membres.length > 0) ouvrirLaFenetre(membres[0].reference, membres);
+      garderEtat();
+    }
   }
   void demarrer(false);
-  return () => { vivant = false; fenetre?.fermer(); fenetre = null; };
+  // La position de défilement est gardée dans l'onglet (au plus une fois par image) pour être reprise au retour.
+  let imageDefilement = 0;
+  const surDefilement = () => { if (!poste || imageDefilement) return; imageDefilement = requestAnimationFrame(() => { imageDefilement = 0; if (vivant) garderEtat(true); }); };
+  if (poste) conteneur.addEventListener('scroll', surDefilement, { passive: true });
+  return () => { vivant = false; fenetre?.fermer(); fenetre = null; conteneur.removeEventListener('scroll', surDefilement); if (imageDefilement) cancelAnimationFrame(imageDefilement); };
 }

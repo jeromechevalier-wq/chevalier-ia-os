@@ -179,3 +179,16 @@ body:has(.avec-barre) .toasts { bottom: 7.5em; }
   .barre-action-articles { padding: var(--esp-4) var(--esp-5); padding-bottom: calc(var(--esp-4) + env(safe-area-inset-bottom, 0px)); }
   .barre-action-articles .bouton { min-height: 44px; flex: 1 1 auto; justify-content: center; }
 }
+
+/* Fiche d'un article interne et article lu (onglets à deux niveaux, rang 3, 05/12/2026). Mise en page de base : css/achatsfactures-appli.css (af-…, ff-…). Aucune couleur écrite en dur : les variables du thème. */
+.fa-haut { display: flex; flex-direction: column; gap: var(--esp-4); margin-bottom: var(--esp-4); }
+.fa-conclusion { margin: 0; display: flex; align-items: center; gap: var(--esp-3); flex-wrap: wrap; padding: var(--esp-3) var(--esp-4); border: 1px solid var(--bordure); border-radius: var(--rayon); background: var(--panneau2); color: var(--texte); }
+.fa-lettre { flex: none; display: inline-grid; place-items: center; width: 22px; height: 22px; border-radius: 50%; border: 1px solid var(--fa-couleur, var(--bordure-forte)); background: color-mix(in srgb, var(--fa-couleur, var(--texte2)) 28%, var(--panneau2)); color: var(--texte); font-size: var(--fs-petit); font-weight: var(--poids-moyen); }
+.fa-fournisseur { display: inline-flex; align-items: center; gap: var(--esp-3); flex-wrap: wrap; }
+.fa-table th, .fa-table td { padding: var(--esp-2) var(--esp-3); text-align: left; }
+.fa-table td.montant, .fa-table th.montant { text-align: right; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.fa-table tr.ligne-liste[tabindex]:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
+.fa-table tr.ligne-liste:not([tabindex]) { cursor: default; }
+.fa-ecart { display: inline-flex; padding: 1px var(--esp-3); border-radius: 999px; border: 1px solid var(--bordure-forte); font-size: var(--fs-petit); color: var(--texte); white-space: nowrap; }
+.fa-ecart-fort { font-weight: var(--poids-moyen); border-color: var(--retard); background: color-mix(in srgb, var(--retard) 18%, var(--panneau)); }
+.fa-bloc-courbe { min-width: 0; }
