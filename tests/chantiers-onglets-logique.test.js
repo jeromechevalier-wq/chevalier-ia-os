@@ -159,6 +159,26 @@ describe('Chantiers sur les onglets', () => {
     assert.doesNotMatch(donnees, /creer_\w+_chantier_facture|nouvelle_action/);
   });
 
+  test('A9 facture de chantier ouverte à froid : l’onglet prend le nom du chantier lu, l’adresse sans facture mène à la fiche, le défilement gardé est le dernier vu', () => {
+    const ecrans = sansComm(lire('js/modules/achatsfactures/ecrans.js'));
+    assert.match(ecrans, /surFactureLue/);
+    assert.match(ecrans, /poste\.titre === TITRE_CHANTIER_PAR_DEFAUT/);
+    assert.match(ecrans, /naviguer\(adresseChantier\(decodeURIComponent\(segs\[1\]\)\), \{ remplacer: true \}\)/);
+    assert.match(sansComm(lire('js/modules/achatsfactures/onglet-facture-sous.js')), /surFactureLue\?\.\(f\)/);
+    const ecran = sansComm(lire('js/modules/achatschantiers/ecran.js'));
+    assert.match(ecran, /let dernierDefilement/);
+    assert.match(ecran, /defilement: dernierDefilement/);
+    for (const f of ['js/modules/achatsfournisseurs/ecran.js', 'js/modules/achatsfournisseurs/ecrans.js']) assert.match(sansComm(lire(f)), /from '\.\.\/achatscommun\/onglets-possibles\.js'/);
+  });
+
+  test('A2 la note du Résumé, le cadenas du code et la bulle « sans budget » sont sur la fiche', () => {
+    assert.equal(F.NOTE_RESUME, 'Budget d’achats (accepté = factures d’achat acceptées).');
+    assert.match(F.BULLES_FICHE.sansBudgetCalcul, /Reste et part du budget ne se calculent pas sans budget/);
+    const fiche = sansComm(lire('js/modules/achatschantiers/fiche-chantier.js'));
+    assert.match(fiche, /note: NOTE_RESUME/);
+    assert.match(fiche, /bulleCadenas\(PHRASE_CODE_CHANTIER/);
+  });
+
   test('aucun prénom dans les fichiers de la fiche (règle « jamais de prénom »)', () => {
     for (const f of ['js/modules/achatschantiers/fiche-chantier.js', 'js/modules/achatschantiers/fiche-logique.js', 'js/modules/achatscommun/onglet-chantier-liens.js']) assert.doesNotMatch(lire(f), /Jérôme|Charles|Ingrid|Sandrine/);
   });

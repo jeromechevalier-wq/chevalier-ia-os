@@ -95,7 +95,9 @@ function reprendreSous(magasin, ancien, chose, route, lienDe) {
   const t = POSTES_DE_CHOSE.find((x) => x.type === chose.type);
   if (!t?.element || !chose.fiche) return;
   magasin.poserFiche(chose.cle, { titre: chose.fiche.titre, adresse: chose.fiche.adresse, etiquette: chose.etiquette, icone: chose.fiche.icone });
-  const idChose = route.split('/')[t.segments.length]; // la route est décodée : le segment qui suit le début de l'adresse est l'identifiant
+  const morceaux = route.split('/');
+  const fam = famillesDe(t).find((f) => f.segments.every((m, i) => morceaux[i] === m)) ?? { segments: t.segments }; // la famille RECONNUE (fiche ou éléments) : leur début d'adresse peut avoir des longueurs différentes
+  const idChose = morceaux[fam.segments.length]; // la route est décodée : le segment qui suit le début de l'adresse est l'identifiant
   for (const s of ancien.sous) {
     const prefixe = `${t.element.type}:`;
     if (!s.cle.startsWith(prefixe)) continue;

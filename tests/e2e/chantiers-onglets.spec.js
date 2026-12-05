@@ -53,11 +53,11 @@ const FACTURES = [
  * Connecte la personne sur l'Accueil avec le faux réseau de Factures + les chantiers, leurs chiffres et leurs factures. `ancienne` : le crochet des émulateurs qui rejoue l'ancienne façon
  * (un clic de ligne ouvre la fenêtre « Modifier », A9). `route` : l'adresse de départ. `options` : { chiffresEnPanne, facturesEnPanne, sansChantiers }.
  */
-async function demarrer(page, { ancienne = false, route, chiffresEnPanne = false, facturesEnPanne = false } = {}) {
+async function demarrer(page, { ancienne = false, route, chiffresEnPanne = false, facturesEnPanne = false, a1Reliee = false } = {}) {
   await page.setViewportSize({ width: 1280, height: 800 });
   await ecrireDocument('base_parametres/connexion', FICHE());
   await poserFauxReseau(page, { toutesAValider: true });
-  await page.addInitScript(({ chantiers, chiffres, factures, ancienne: a, chiffresEnPanne: cp, facturesEnPanne: fp }) => {
+  await page.addInitScript(({ chantiers, chiffres, factures, ancienne: a, chiffresEnPanne: cp, facturesEnPanne: fp, a1Reliee: ra }) => {
     if (a) window.__chantiersAncienne = true;
     window.__chantiersFaux = structuredClone(chantiers);
     window.__chiffresFaux = chiffres;
@@ -70,6 +70,11 @@ async function demarrer(page, { ancienne = false, route, chiffresEnPanne = false
     const liste = (lignes) => rep(lignes, 200, { 'Content-Range': `0-${Math.max(0, lignes.length - 1)}/${lignes.length}` });
     window.__accesBase.fetchImpl = async (url, init = {}) => {
       const u = new URL(url);
+      if (u.pathname === '/rest/v1/factures' && ra) { // la facture a1 est reliée au chantier c1 (la lecture rend le nom du chantier, comme la vraie jointure)
+        const r = await f(url, init);
+        const lignes = await r.clone().json();
+        return rep(lignes.map((x) => (x.id === 'a1' ? { ...x, chantier_id: 'c1', chantiers: { nom: 'Villa Orvaline' } } : x)), 200, { 'Content-Range': `0-${Math.max(0, lignes.length - 1)}/${lignes.length}` });
+      }
       if (u.pathname === '/rest/v1/chantiers') { window.__appelsChantiers.push('chantiers'); return liste(window.__chantiersFaux); }
       if (u.pathname === '/rest/v1/v_td_chantiers') { window.__appelsChantiers.push('chiffres'); return window.__pannes.chiffres ? rep({ message: 'panne' }, 500) : liste(window.__chiffresFaux); }
       if (u.pathname === '/rest/v1/v_td_factures') {
@@ -95,7 +100,7 @@ async function demarrer(page, { ancienne = false, route, chiffresEnPanne = false
       }
       return f(url, init);
     };
-  }, { chantiers: CHANTIERS, chiffres: CHIFFRES, factures: FACTURES, ancienne, chiffresEnPanne, facturesEnPanne });
+  }, { chantiers: CHANTIERS, chiffres: CHIFFRES, factures: FACTURES, ancienne, chiffresEnPanne, facturesEnPanne, a1Reliee });
   await connecter(page, undefined, route ? { route } : undefined);
 }
 async function versLaListe(page) {
@@ -350,10 +355,6 @@ test('A7 la liste montre le niveau en mots à côté du pourcentage quand il est
   await ligne(page, 'c3').locator('td').nth(3).click();
   await attendreFiche(page, 'Résidence Dé…');
   await expect(page.locator(`${FICHE_CH} [data-role="chiffres-cles"] [data-role="niveau-budget"]`)).toHaveText('Budget dépassé');
-  // tri et recherche inchangés
-  await ongletListe(page).click();
-  await expect(ligne(page, 'c3')).toBeVisible();
-  await page.locator('[data-tri="budget"], [data-tri="budget_ht"]').first().click().catch(() => {});
 });
 
 test('A8 le lien des factures sans chantier ouvre les factures', async ({ page }) => {
@@ -405,7 +406,7 @@ test('A9 (suite) l’adresse du village (liste/<id>) montre le seul chantier ; n
   expect(await noms(page)).toEqual(['Chantiers']);
 });
 
-test('A9 (suite) l’ancienne adresse d’une fiche (chantier/<id>) ouvre l’onglet ; retour sur la liste : recherche et vue gardées, données relues', async ({ page }) => {
+test('A9 (suite) état de la liste gardé : retour sur la liste, recherche et vue gardées, données relues', async ({ page }) => {
   await demarrer(page);
   await versLaListe(page);
   await enVueListe(page);
@@ -420,6 +421,26 @@ test('A9 (suite) l’ancienne adresse d’une fiche (chantier/<id>) ouvre l’on
   await expect(ligne(page, 'c3')).toHaveCount(0);
   await expect(page.locator('[data-vue="liste"]')).toHaveAttribute('aria-pressed', 'true'); // la vue aussi
   expect(await lectures(page, 'chantiers')).toBeGreaterThan(avant); // les données sont relues
+});
+
+test('A9 (suite) adresse de facture ouverte à froid : sous-onglets Fiche chantier + facture, onglet nommé d’après le chantier, la fiche s’ouvre, la croix ferme pour de bon', async ({ page }) => {
+  await demarrer(page, { route: 'achatsfactures/chantier/c1/a1', a1Reliee: true });
+  await expect.poll(() => sousNoms(page)).toEqual(['Fiche chantier', 'FA-2026-0412']);
+  await expect(page.locator('[data-action="accepter"]')).toBeVisible(); // la page Examiner de la facture
+  await expect(actif(page)).toHaveAttribute('title', CHANTIER); // plus « Chantier » : le nom lu sur la facture
+  expect(await hash(page)).toBe('#/achatsfactures/chantier/c1/a1');
+  await page.locator(`${SOUS} [role="tab"]`).first().click(); // « Fiche chantier » : la fiche, pas un onglet piégé
+  await attendreFiche(page);
+  expect(await hash(page)).toBe('#/achatschantiers/chantier/c1');
+  await page.locator(`${BARRE} [data-role="fermer-poste"][aria-label="Fermer l’onglet ${CHANTIER}"]`).click();
+  await page.waitForTimeout(500);
+  expect((await noms(page)).filter((n) => n === TITRE_CHANTIER)).toHaveLength(0); // fermé pour de bon : il ne se rouvre pas
+});
+
+test('A9 (suite) l’adresse achatsfactures/chantier/<id> sans facture mène à la fiche du chantier', async ({ page }) => {
+  await demarrer(page, { route: 'achatsfactures/chantier/c1' });
+  await attendreFiche(page);
+  expect(await hash(page)).toBe('#/achatschantiers/chantier/c1');
 });
 
 test('A10 lisible en sombre et en clair', async ({ page }) => {

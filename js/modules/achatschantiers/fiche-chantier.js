@@ -12,6 +12,8 @@ import { lien, naviguer } from '../../os/router.js';
 import { clientBase, actionsBase, verifierAcces } from '../../os/acces-base.js';
 import { CODES_A_RECHARGER } from '../../os/actions-metier.js';
 import { creerFiche } from '../achatscommun/fiche.js';
+import { bulleCadenas } from '../achatscommun/cadenas.js';
+import { PHRASE_CODE_CHANTIER } from '../achatscommun/cles-metier.js';
 import { initiales } from '../achatscommun/fiche-fournisseur-logique.js';
 import { texteAcces, TEXTE_CHARGEMENT } from '../achatscommun/etat.js';
 import { varCouleur } from '../achatscommun/courbe-groupe.js';
@@ -26,7 +28,7 @@ import {
 } from './logique.js';
 import {
   BULLES_FICHE, TEXTE_AUCUNE_FACTURE, TEXTE_AUCUNE_DEPENSE, TEXTE_FACTURES_ILLISIBLES, STATUT_A_VALIDER, depensesParMois, facturesReliees, hauteurBarre, legendeFournisseurs, libelleMois, lignesDetails,
-  lignesResume, motNiveau, niveauMauvais, nomChantier, phraseNiveau, resumeFactures, texteResteSiAccepte, totalDepenses,
+  lignesResume, NOTE_RESUME, motNiveau, niveauMauvais, nomChantier, phraseNiveau, resumeFactures, texteResteSiAccepte, totalDepenses,
 } from './fiche-logique.js';
 
 export const ECRAN_FICHE_CHANTIER = 'fiche-chantier';
@@ -171,7 +173,7 @@ export function rendreFicheChantier(conteneur, { chantierId, poste = null } = {}
 
   function blocFactures() {
     const bloc = creerBlocRepliable({ ecran: ECRAN_FICHE_CHANTIER, cle: 'factures', titre: 'Factures reliées', ouvertParDefaut: true, role: 'bloc-factures-reliees', classe: 'ff-bloc' });
-    const info = iconeInfo('Les factures « à valider » et « acceptées » reliées à ce chantier, « à valider » d’abord. Un clic ouvre la facture dans un sous-onglet.', 'Factures reliées');
+    const info = iconeInfo(`Les factures « à valider » et « acceptées » reliées à ce chantier, « à valider » d’abord.${sousOngletsPossibles() ? ' Un clic ouvre la facture dans un sous-onglet.' : ''}`, 'Factures reliées');
     if (factures === null) {
       bloc.mettre({ info, resume: valeurManquante(BULLES_FICHE.factures, 'Factures reliées'), corps: [
         h('p', { class: 'aide', role: 'status', dataset: { role: 'factures-illisibles' } }, TEXTE_FACTURES_ILLISIBLES),
@@ -263,7 +265,8 @@ export function rendreFicheChantier(conteneur, { chantierId, poste = null } = {}
     nommer(nomChantier(c));
     const ligneChiffres = chiffres?.get(c.id) ?? null;
     const fiche = creerFiche({
-      lignes: [...lignesDuResume(ligneChiffres), ...lignesDetails(c)],
+      lignes: [...lignesDuResume(ligneChiffres), ...lignesDetails(c).map((l) => (l.cle === 'code' && c.code ? { ...l, valeur: h('span', {}, c.code, ' ', bulleCadenas(PHRASE_CODE_CHANTIER, 'Code', 'code')) } : l))], // le code est gelé : cadenas, comme dans la fenêtre
+      note: NOTE_RESUME,
       actionsLecture: boutonsLecture(c),
       disposition: {
         ecran: ECRAN_FICHE_CHANTIER,

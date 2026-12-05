@@ -5,7 +5,8 @@
 import { vider } from '../../os/ui.js';
 import { naviguer, remplacerAdresse } from '../../os/router.js';
 import { MODE_EMULATEURS } from '../../os/firebase.js';
-import { rendreEcran, ongletsPossibles, ROUTE_LISTE } from './ecran.js';
+import { rendreEcran, ROUTE_LISTE } from './ecran.js';
+import { ongletsPossibles } from '../achatscommun/onglets-possibles.js';
 import { reglagesExportFournisseurs, fichierFournisseurs } from './export.js';
 import { zoneSauvegardesAchats } from '../achatscommun/sauvegarde.js';
 import { posteDeFournisseur } from '../achatscommun/onglet-fournisseur-liens.js';

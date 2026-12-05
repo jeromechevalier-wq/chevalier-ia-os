@@ -21,7 +21,7 @@ export { libelleNiveau as phraseNiveau } from './logique.js';
 /** Les bulles « – ⓘ » de la FICHE : on est hors de la fenêtre, le champ se saisit avec « Modifier ». */
 export const BULLES_FICHE = Object.freeze({
   budget: 'Budget non renseigné : saisis-le avec « Modifier ».',
-  sansBudgetCalcul: 'Non calculable sans budget : saisis le budget avec « Modifier ».',
+  sansBudgetCalcul: 'Reste et part du budget ne se calculent pas sans budget : saisis le budget avec « Modifier ».',
   pasDisponible: BULLES_CHANTIER.pasDisponible,
   niveau: 'Niveau non calculable sans budget : saisis le budget avec « Modifier ».',
   factures: 'Les factures de ce chantier n’ont pas pu être lues. Réessaie plus tard.',
@@ -31,6 +31,8 @@ export const BULLES_FICHE = Object.freeze({
   date: BULLES_CHANTIER.date,
   code: BULLES_CHANTIER.code,
 });
+/** La note sous « Résumé » : de quel budget et de quel « accepté » on parle (dessin D2). */
+export const NOTE_RESUME = 'Budget d’achats (accepté = factures d’achat acceptées).';
 export const TEXTE_AUCUNE_FACTURE = 'Aucune facture reliée à ce chantier';
 export const TEXTE_AUCUNE_DEPENSE = 'Aucune dépense acceptée sur ce chantier';
 export const TEXTE_FACTURES_ILLISIBLES = 'Les factures n’ont pas pu être lues.';

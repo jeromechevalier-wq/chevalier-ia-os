@@ -46,6 +46,7 @@ import { posteDeFournisseur } from '../achatscommun/onglet-fournisseur-liens.js'
 import { DUREE_MESSAGE } from '../achatscommun/dates.js';
 import { exporterLignes } from './export.js';
 import { TEXTE_RIEN_A_EXPORTER } from './csv.js';
+import { ongletsPossibles } from '../achatscommun/onglets-possibles.js';
 
 export const TITRE = 'Fournisseurs';
 export const AIDE = 'Les fournisseurs de l’espace et leurs IBAN, lus dans la base.';
@@ -169,8 +170,7 @@ async function fenetreFiltres(criteres, { groupe = null, fournisseurs = [] } = {
   return null;
 }
 
-/** Les onglets de fournisseur passent par l'écran Factures (c'est lui qui les monte) : sans le module Factures dans le menu, la liste garde l'ancienne fiche dans la page (repli). */
-export const ongletsPossibles = () => !!document.querySelector('.menu a.menu-entree[data-chemin^="achatsfactures/"]');
+// `ongletsPossibles` (achatscommun/onglets-possibles.js) : les onglets de fournisseur passent par l'écran Factures ; sans lui dans le menu, la liste garde l'ancienne fiche dans la page (repli).
 
 /** Les critères de départ : ceux gardés dans l'onglet de la liste (formes vérifiées une à une), sinon vides. */
 function criteresDepart(etat) {

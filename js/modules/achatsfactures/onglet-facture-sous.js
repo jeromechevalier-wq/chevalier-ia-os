@@ -6,12 +6,16 @@ import { titreSousFacture } from './onglets-liens.js';
 
 /**
  * Monte la page Examiner de `factureId` dans `conteneur`. `poste` : le contexte de l'onglet donné par la coque (ou null : l'écran marche sans, le sous-onglet garde son titre provisoire) ;
- * `surAgenceCreee` : crochet facultatif (fournisseur sans fiche : « Créer la fiche » depuis la page Examiner). Renvoie la fonction d'arrêt de la page.
+ * `surAgenceCreee` : crochet facultatif (fournisseur sans fiche : « Créer la fiche » depuis la page Examiner) ; `surFactureLue(f)` : crochet facultatif appelé quand la facture est lue (la route du chantier en tire le nom du chantier pour l'onglet du haut). Renvoie la fonction d'arrêt de la page.
  */
-export function monterFactureSous(conteneur, { factureId, poste = null, surAgenceCreee = null } = {}) {
+export function monterFactureSous(conteneur, { factureId, poste = null, surAgenceCreee = null, surFactureLue = null } = {}) {
   return rendreExaminer(conteneur, String(factureId), {
     sansRetour: true,
-    surRendu: ({ etat: e, f }) => { if (e === 'ok' && f) { try { poste?.nommerSous?.(titreSousFacture(f)); } catch (err) { console.warn('Onglet : titre de la facture non changé', err?.message); } } },
+    surRendu: ({ etat: e, f }) => {
+      if (e !== 'ok' || !f) return;
+      try { poste?.nommerSous?.(titreSousFacture(f)); } catch (err) { console.warn('Onglet : titre de la facture non changé', err?.message); }
+      try { surFactureLue?.(f); } catch (err) { console.warn('Onglet : facture lue, crochet en erreur', err?.message); }
+    },
     surAgenceCreee,
   });
 }

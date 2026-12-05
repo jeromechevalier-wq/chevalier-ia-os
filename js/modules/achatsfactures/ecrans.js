@@ -21,7 +21,7 @@ import { rendreOngletFournisseur } from './onglet-fournisseur.js';
 import { monterFactureSous } from './onglet-facture-sous.js';
 import { posteDeLigne, adresseFacture, titreFactureDansOnglet, TYPE_POSTE_FACTURE } from './onglets-liens.js';
 import { ouManque } from '../achatscommun/donnee-manquante.js';
-
+import { adresseChantier, TITRE_CHANTIER_PAR_DEFAUT } from '../achatscommun/onglet-chantier-liens.js';
 // Feuille de style propre au module, ajoutée au premier affichage (index.html reste inchangé).
 function ajouterFeuille() {
   if (document.querySelector('link[data-achatsfactures]')) return;
@@ -90,6 +90,8 @@ export function afficher(conteneur, segs, ctx = {}) {
   const fournisseur = (segs[0] === 'fournisseur' && bonneForme) || sansFiche;
   // Facture ouverte dans l'onglet d'un CHANTIER (rang 2) : achatsfactures/chantier/<id>/<facture>. La fiche du chantier est montée par le module Chantiers ; ici seulement le sous-onglet de la facture.
   const dansChantier = segs[0] === 'chantier' && segs.length === 3 && segs.slice(1).every((x) => x !== '');
+  // `achatsfactures/chantier/<id>` sans facture (adresse tapée, signet) : la fiche du chantier, montée par le module Chantiers.
+  if (segs[0] === 'chantier' && segs.length === 2 && segs[1] !== '') { naviguer(adresseChantier(decodeURIComponent(segs[1])), { remplacer: true }); return quitter; }
   // Page à vues : `dev` et `dev/<vue>` (essais, signets) toujours ; `liste` et `liste/<vue>` seulement quand l'interrupteur la met à la place de l'ancienne liste.
   const aVues = listeAVues();
   const vuesPage = segs[0] === 'dev' || (segs[0] === 'liste' && aVues);
@@ -97,7 +99,9 @@ export function afficher(conteneur, segs, ctx = {}) {
   quitter();
   ajouterFeuille();
   if (dansChantier) {
-    montee = monterFactureSous(conteneur, { factureId: segs[2], poste });
+    // Ouverte à froid, l'onglet du haut s'appelle « Chantier » : la facture lue donne le nom du chantier (si le titre est encore provisoire).
+    const surFactureLue = (f) => { const nom = f?.chantiers?.nom; if (nom && poste?.nommer && poste.titre === TITRE_CHANTIER_PAR_DEFAUT) poste.nommer(nom); };
+    montee = monterFactureSous(conteneur, { factureId: segs[2], poste, surFactureLue });
     conteneur.scrollTop = 0;
     return quitter;
   }

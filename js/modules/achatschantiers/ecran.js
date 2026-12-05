@@ -130,12 +130,14 @@ export function rendreEcran(conteneur, { seul = null, poste = null } = {}) {
   let criteres = seul === null ? criteresDepart(poste?.etat) : { ...CRITERES_CHANTIERS_VIDES };
   let vue = ['kanban', 'liste', 'archives'].includes(poste?.etat?.vue) && seul === null ? poste.etat.vue : lireVueChantiers(lirePreference('vue.achatschantiers', ''));
   let defilementRepris = false;
+  let dernierDefilement = Number.isFinite(poste?.etat?.defilement) ? poste.etat.defilement : 0; // la DERNIÈRE position vue : garderEtat ne réécrit jamais celle du montage
   // Un clic de ligne ouvre l'ONGLET du chantier avec la coque d'onglets ET le module Factures dans le menu ; sinon la fenêtre « Modifier » comme avant (repli : rien ne se perd).
   const ongletsActifs = () => Boolean(poste?.ouvrirOnglet) && ongletsPossibles();
   const garderEtat = (avecDefilement = false) => {
     if (seul !== null) return; // la vue d'un seul chantier (village de l'accueil) n'écrase pas l'état de la liste
+    if (avecDefilement) dernierDefilement = Math.max(0, Math.round(conteneur.scrollTop));
     try {
-      poste?.garder?.({ criteres: JSON.parse(JSON.stringify(criteres)), vue, defilement: avecDefilement ? Math.max(0, Math.round(conteneur.scrollTop)) : (poste?.etat?.defilement ?? 0) });
+      poste?.garder?.({ criteres: JSON.parse(JSON.stringify(criteres)), vue, defilement: dernierDefilement });
     } catch { /* l'état de l'onglet n'est pas gardé : la liste marche quand même */ }
   };
   let tri = lireTriChantiers(lirePreference('tri.achatschantiers', ''));
