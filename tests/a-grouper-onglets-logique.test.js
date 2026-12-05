@@ -10,8 +10,9 @@ import { jetonDeRapprochement, idsDeJeton, adresseRapprochement, adresseRapproch
 import { posteDeArticle } from '../js/modules/achatscommun/onglet-article-liens.js';
 import { posteDeChose } from '../js/os/postes-coque.js';
 import { cleDeChose } from '../js/os/postes.js';
-import { noterOrigine, cibleDeRetour, ORIGINE_PAR_DEFAUT } from '../js/modules/achatsarticles/origine-rapprochement.js';
-import { libelleSuivant, groupesRestants, DUREE_MESSAGE_SUIVANT_MS } from '../js/modules/achatsarticles/rapprochement-logique.js';
+import { noterOrigine, cibleDeRetour, ORIGINE_PAR_DEFAUT, ORIGINE_MANUELLE_PAR_DEFAUT } from '../js/modules/achatsarticles/origine-rapprochement.js';
+import { libelleSuivant, libelleVoirLaListe, groupesRestants, suivantOuvrable, cibleDeRapprochement, DUREE_MESSAGE_SUIVANT_MS } from '../js/modules/achatsarticles/rapprochement-logique.js';
+import { DUREE_ANNULATION_MS } from '../js/modules/achatsarticles/logique.js';
 
 const RACINE = join(dirname(fileURLToPath(import.meta.url)), '..');
 const lire = (f) => readFileSync(join(RACINE, f), 'utf8');
@@ -96,6 +97,11 @@ describe('G4 la mémoire d’origine', () => {
     const c = cibleDeRetour('j1');
     assert.deepEqual([c.type, c.titre], ['achatsarticles/liste', 'Tous les articles']);
   });
+  test('G4 sans mémoire, un rapprochement fait à la main (aucune suggestion) revient à « Tous les articles »', () => {
+    const c = cibleDeRetour('inconnu-main', { suggestion: false });
+    assert.deepEqual([c.type, c.titre], [ORIGINE_MANUELLE_PAR_DEFAUT.type, 'Tous les articles']);
+    assert.equal(cibleDeRetour('inconnu-main', { suggestion: true }).type, ORIGINE_PAR_DEFAUT.type);
+  });
   test('G4 un onglet qui n’est pas une liste d’articles est ignoré', () => {
     noterOrigine('j2', { type: 'devis/liste', titre: 'Devis' });
     assert.equal(cibleDeRetour('j2').type, ORIGINE_PAR_DEFAUT.type);
@@ -116,14 +122,42 @@ describe('G5 les restants et les textes', () => {
     assert.equal(libelleSuivant(4), 'Suivant (4 restants)');
     assert.ok(DUREE_MESSAGE_SUIVANT_MS >= 10000);
   });
-  test('G5 les restants comptent des GROUPES de suggestions (2 articles ou plus), pas des articles', () => {
-    const x = (id, refId, etat = 'suggere') => ({ article: { id }, etat, rapprochement: { id: `r${id}` }, reference: { id: refId, nom: `Réf ${refId}` } });
+  const x = (id, refId, etat = 'suggere', valide = false) => ({ article: { id }, etat, rapprochement: { id: `r${id}`, article_reference_id: refId, valide_le: valide ? '2026-12-01' : null }, reference: { id: refId, nom: `Réf ${refId}` } });
+  test('G5 les restants comptent UN rapprochement par article interne qui a une suggestion, même isolée (jamais moins que le menu ne montre)', () => {
     assert.deepEqual(groupesRestants([]), []);
-    // 5 articles suggérés : un groupe de 3, un groupe de 2, et un article seul (pas un groupe) = 2 groupes restants, alors que le menu compterait 6 articles
-    const liste = [x('1', 'A'), x('2', 'A'), x('3', 'A'), x('4', 'B'), x('5', 'B'), x('6', 'C'), x('7', 'D', 'valide'), x('8', 'D', 'valide')];
+    // 6 articles suggérés : un groupe de 3, un groupe de 2, un article seul = 3 restants ; deux articles déjà validés ne comptent pas
+    const liste = [x('1', 'A'), x('2', 'A'), x('3', 'A'), x('4', 'B'), x('5', 'B'), x('6', 'C'), x('7', 'D', 'valide', true), x('8', 'D', 'valide', true)];
     const groupes = groupesRestants(liste);
-    assert.equal(groupes.length, 2);
-    assert.deepEqual(groupes.map((g) => g.lignes.length), [3, 2]);
+    assert.equal(groupes.length, 3);
+    assert.deepEqual(groupes.map((g) => g.lignes.length), [3, 2, 1]);
+  });
+  test('G5 une suggestion isolée compte : « plus aucune suggestion » n’est dit que si le menu est à zéro', () => {
+    assert.equal(groupesRestants([x('1', 'A'), x('2', 'B', 'valide', true)]).length, 1);
+    assert.equal(groupesRestants([x('2', 'B', 'valide', true), x('3', 'B', 'valide', true)]).length, 0);
+  });
+  test('G5 un groupe déjà validé qui reçoit une nouvelle suggestion reprend TOUTES ses lignes (comme le clic de la liste)', () => {
+    const g = groupesRestants([x('1', 'A', 'valide', true), x('2', 'A', 'valide', true), x('3', 'A')]);
+    assert.equal(g.length, 1);
+    assert.deepEqual(g[0].lignes.map((l) => l.article.id), ['1', '2', '3']);
+  });
+  test('G5 la cible d’un rapprochement : UNE fonction pour la liste et « Suivant » (même jeton, onglet de l’article si un lien est validé)', () => {
+    const libres = [x('b', 'A'), x('a', 'A')];
+    const c = cibleDeRapprochement({ id: 'A', nom: 'Réf A' }, libres);
+    assert.equal(c.jeton, 'a.b');
+    assert.equal(c.groupeValide, false);
+    assert.equal(c.cible.type, TYPE_POSTE_A_CREER);
+    const v = cibleDeRapprochement({ id: 'A', nom: 'Réf A' }, [x('a', 'A', 'valide', true), x('b', 'A')]);
+    assert.equal(v.groupeValide, true);
+    assert.equal(v.cible.adresse, adresseRapprochementDeArticle('A', 'a.b'));
+    assert.equal(cibleDeRapprochement(null, [x('a', 'A')]), null); // un seul article : pas d'onglet (la fenêtre prend le relais)
+    // « Suivant » prend le premier groupe qui s'ouvre en onglet ; une suggestion isolée seule n'en a pas
+    const s = suivantOuvrable(groupesRestants([x('1', 'C'), x('2', 'A'), x('3', 'A')]));
+    assert.equal(s.jeton, '2.3');
+    assert.equal(suivantOuvrable(groupesRestants([x('1', 'C')])), null);
+    assert.equal(libelleVoirLaListe(1), 'Voir la liste (1 restant)');
+  });
+  test('G5 le message d’annulation d’un refus dure 8 s (délai testé, pas supposé)', () => {
+    assert.equal(DUREE_ANNULATION_MS, 8000);
   });
 });
 

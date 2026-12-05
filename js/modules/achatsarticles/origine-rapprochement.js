@@ -4,6 +4,8 @@
 import { cleDeListe } from '../../os/postes.js';
 
 export const ORIGINE_PAR_DEFAUT = Object.freeze({ type: 'achatsarticles/liste/suggestions', titre: 'Articles à grouper' });
+/** Sans mémoire, un rapprochement FAIT À LA MAIN (aucune suggestion de l'IA dedans) revient à « Tous les articles » : c'est de là qu'on le fait ; une suggestion revient à « Articles à grouper ». */
+export const ORIGINE_MANUELLE_PAR_DEFAUT = Object.freeze({ type: 'achatsarticles/liste', titre: 'Tous les articles' });
 const PREFIXE = 'achatsarticles/liste';
 const origines = new Map();
 
@@ -15,7 +17,7 @@ export function noterOrigine(jeton, poste) {
 }
 
 /** L'onglet de la liste où revenir : { cle, type, titre, adresse } (l'adresse d'une liste est son type). */
-export function cibleDeRetour(jeton) {
-  const o = origines.get(jeton) ?? ORIGINE_PAR_DEFAUT;
+export function cibleDeRetour(jeton, { suggestion = true } = {}) {
+  const o = origines.get(jeton) ?? (suggestion ? ORIGINE_PAR_DEFAUT : ORIGINE_MANUELLE_PAR_DEFAUT);
   return { cle: cleDeListe(o.type), type: o.type, titre: o.titre, adresse: o.type };
 }

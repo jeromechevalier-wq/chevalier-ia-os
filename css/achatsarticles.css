@@ -207,6 +207,15 @@ body:has(.avec-barre) .toasts { bottom: 7.5em; }
 .dg-alerte-ecart[hidden], .dg-consequence[hidden] { display: none; }
 .dg-consequence { margin: 0; }
 .dg-details { display: flex; flex-direction: column; gap: var(--esp-2); padding: var(--esp-4); border: 1px solid var(--bordure); border-radius: var(--rayon); background: var(--panneau2); }
+/* Dessins 9 à 11 : le sous-onglet est sur DEUX colonnes (ordinateur seulement ; gauche : « Ranger dans » et « Détails », droite : « Articles à rapprocher » et la courbe). Chaque bloc se replie (<details>). */
+.dg-grille-onglet { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: var(--esp-4) var(--esp-6); align-items: start; min-width: 0; }
+.dg-colonne { display: flex; flex-direction: column; gap: var(--esp-4); min-width: 0; }
+.dg-repliable { display: flex; flex-direction: column; padding: var(--esp-4); border: 1px solid var(--bordure); border-radius: var(--rayon); background: var(--panneau2); min-width: 0; }
+.dg-repliable > summary { cursor: pointer; list-style: none; display: flex; align-items: center; gap: var(--esp-2); }
+.dg-repliable > summary::-webkit-details-marker { display: none; }
+.dg-repliable > summary::before { content: '▾'; display: inline-block; width: 1em; color: var(--texte2); }
+.dg-repliable:not([open]) > summary::before { content: '▸'; }
+.dg-repliable > .dg-repliable-corps { display: flex; flex-direction: column; gap: var(--esp-3); margin-top: var(--esp-3); min-width: 0; }
 .dg-details-liste { margin: 0; display: grid; gap: var(--esp-2); }
 .dg-details-liste > div { display: flex; align-items: center; gap: var(--esp-4); flex-wrap: wrap; }
 .dg-details-liste dt { min-width: 8em; color: var(--texte2); }

@@ -122,10 +122,9 @@ test('C1 adresse ouverte à froid sur « Nouvel article » : aucun onglet piég�
   // la croix de l'onglet « Nouvel article » le ferme vraiment
   await page.locator(`${BARRE} [data-role="fermer-poste"][aria-label^="Fermer l’onglet Nouvel"]`).click();
   await expect(page.locator(PAGE)).toHaveCount(0);
-  await page.waitForTimeout(400);
   await expect(ongletNouveau(page)).toHaveCount(0);
   // démarré à froid, il n'y a pas d'onglet de liste : l'onglet qui reste (Accueil) est actif et marche, la page n'est pas piégée sur l'adresse du rapprochement
-  expect(await noms(page)).toEqual(['Accueil']);
+  await expect.poll(() => noms(page)).toEqual(['Accueil']); // attente d'un ÉTAT (l'onglet disparu), pas d'un délai
   await expect(actif(page)).toHaveText('Accueil');
   expect(await hash(page)).not.toContain('rapprochement');
   // une fois la liste ouverte par le menu, le rapprochement rouvert à la main puis fermé par « Annuler » ramène à la liste « Articles à grouper »
@@ -149,10 +148,23 @@ test('C2 « Ranger dans », phrase « Une fois groupés », alerte d’écart d�
   await expect(alerte).toContainText('Écart'); // le mot, pas seulement la couleur
   await expect(alerte).toContainText('8');
   await expect(page.locator(`${PAGE} [data-role="details-rapprochement"]`)).toContainText('écart élevé');
+  // Dessins 9 à 11 : DEUX colonnes (« Ranger dans » et « Détails » à gauche, « Articles à rapprocher » et la courbe à droite), l'alerte dans « Détails », chaque bloc se replie
+  const boite = async (role) => (await page.locator(`${PAGE} [data-role="${role}"]`).boundingBox());
+  const [ranger, details, articles, courbe] = [await boite('ranger-dans-bloc'), await boite('details-rapprochement'), await boite('articles-a-rapprocher'), await boite('courbe-prix')];
+  expect(articles.x).toBeGreaterThan(ranger.x + ranger.width - 2);
+  expect(courbe.x).toBeGreaterThan(details.x + details.width - 2);
+  expect(details.y).toBeGreaterThan(ranger.y);
+  expect(courbe.y).toBeGreaterThan(articles.y);
+  await expect(page.locator(`${PAGE} [data-role="details-rapprochement"] [data-role="alerte-ecart"]`)).toBeVisible();
+  await page.locator(`${PAGE} [data-role="details-rapprochement"] > summary`).click();
+  await expect(page.locator(`${PAGE} [data-role="details-rapprochement"] [data-role="alerte-ecart"]`)).toBeHidden();
+  await page.locator(`${PAGE} [data-role="details-rapprochement"] > summary`).click();
+  await expect(page.locator(`${PAGE} [data-role="bandeau-suggestion-ia"]`)).toHaveCount(0); // un rapprochement fait à la main n'a pas de bandeau de l'IA
   await capture(page, 'C2-rapprochement-ordinateur', 1100);
   // 4 % : pas d'alerte
   await annuler(page).click();
   await expect(page.locator(PAGE)).toHaveCount(0);
+  await page.locator('[data-action="tout-decocher"]').click(); // les cases cochées reviennent avec la liste : on les décoche pour le second essai
   await rapprocher(page, 'a11', 'a12');
   await expect(page.locator(`${PAGE} [data-role="consequence"]`)).toContainText('Une fois groupés');
   await expect(page.locator(`${PAGE} [data-role="ecart-groupe"]`)).toBeVisible();
@@ -179,6 +191,7 @@ test('C4 « Enregistrer » remplace l’onglet par celui de l’article, « Rapp
   const message = page.locator('#toasts');
   await expect(message).toContainText('Rapprochement enregistré');
   await expect(message).toContainText('Suivant (1 restant)');
+  await expect(message.locator('[data-action="toast-action"]')).toHaveCount(1); // UN seul message après « Enregistrer » (pas deux)
   expect(await appels(page)).toEqual(['valider_rapprochement', 'valider_rapprochement', 'valider_rapprochement']);
   await expect(onglets(page).filter({ hasText: /^Ciment gris/ })).toHaveCount(1);
   await expect(ongletNouveau(page)).toHaveCount(0);
@@ -190,7 +203,7 @@ test('C4 « Enregistrer » remplace l’onglet par celui de l’article, « Rapp
   await expect(page.locator(`${PAGE} [data-role="rapprochement-titre"]`)).toHaveText('Nouvel article');
   expect(await hash(page)).toBe('#/achatsarticles/rapprochement/a4.a5');
   await enregistrer(page).click();
-  await expect(page.locator('#toasts')).toContainText('plus aucune suggestion');
+  await expect(page.locator('#toasts')).toContainText(/plus aucune suggestion/i);
   await expect(page.locator(PAGE)).toHaveCount(0);
   await expect(ongletNouveau(page)).toHaveCount(0);
   await expect(ongletListe(page)).toHaveCount(1); // retour à la liste « Articles à grouper » : plus aucune suggestion, la liste le dit
@@ -274,3 +287,91 @@ for (const mode of ['dark', 'light']) {
     await capture(page, `C8-${mode === 'dark' ? 'sombre' : 'clair'}-ordinateur`, 1100);
   });
 }
+
+// ---- Corrections de la relecture (11 points) : sortie partielle, sous-onglet d'un article, refus en échec, adresse triée.
+const CONFIRMER = async (page) => {
+  // « Enregistrer » avec une sortie demande une confirmation, qui ne s'accepte qu'après un court délai : on réessaie jusqu'à voir le message de fin (attente d'un état).
+  await enregistrer(page).click();
+  await expect(async () => {
+    if (await page.locator(`${PAGE} .avertissement-fort[role="alert"]`).isVisible()) await enregistrer(page).click();
+    await expect(page.locator('#toasts')).toContainText('Rapprochement enregistré', { timeout: 400 });
+  }).toPass({ timeout: 8000 });
+};
+test('C9 décocher 1 article sur 3 puis « Enregistrer » : 2 rapprochés + 1 refusé, l’onglet est remplacé, « Annuler » du refus remet la suggestion', async ({ page }) => {
+  await demarrer(page, { hauteur: 1100 });
+  await ouvrirSuggestion(page);
+  await page.locator(`${PAGE} li[data-article="a3"] input[type=checkbox]`).uncheck();
+  await CONFIRMER(page);
+  const a = await appels(page);
+  expect(a.filter((x) => x === 'valider_rapprochement')).toHaveLength(2);
+  expect(a.filter((x) => x === 'refuser_suggestion')).toHaveLength(1);
+  await expect(ongletNouveau(page)).toHaveCount(0);
+  await expect(onglets(page).filter({ hasText: /^Ciment gris/ })).toHaveCount(1);
+  await expect(page.locator('#toasts')).toContainText('Suggestion refusée');
+  await capture(page, 'C9-sortie-partielle-ordinateur', 1100);
+  const annulerRefus = page.locator('#toasts [data-action="toast-action"]', { hasText: 'Annuler' });
+  await annulerRefus.click();
+  await expect.poll(async () => (await appels(page)).filter((x) => x === 'annuler_refus_suggestion').length).toBe(1);
+  await ongletListe(page).click();
+  await expect(ligne(page, 'a3')).toBeVisible();
+});
+
+test('C9 « Enregistrer » depuis le sous-onglet d’un article qui existe : UN appel, le sous-onglet « Rapprochement » disparaît, la fiche est active, un seul message', async ({ page }) => {
+  await demarrer(page, { route: 'achatsarticles/liste' });
+  await expect(ligne(page, 'a8')).toBeVisible();
+  await ligne(page, 'a8').locator('input[type=checkbox]').check();
+  await ligne(page, 'a10').locator('input[type=checkbox]').check();
+  await page.locator('[data-action="ouvrir-association"]').click();
+  await expect(page.locator(`${PAGE} [data-role="rapprochement-titre"]`)).toHaveText('Colle à bois');
+  await CONFIRMER(page); // ajout à un groupe déjà validé : une confirmation (« Oui, ajouter »)
+  await expect.poll(() => sousNoms(page)).toEqual(['Fiche de l’article']);
+  expect((await appels(page)).filter((x) => x === 'valider_rapprochement')).toHaveLength(1);
+  await expect(actif(page)).toHaveAttribute('title', 'Colle à bois');
+  await expect(page.locator('[data-role="onglet-article"]').first()).toBeVisible();
+  await expect(page.locator('#toasts [data-action="toast-action"]')).toHaveCount(1);
+  expect(await hash(page)).toBe('#/achatsarticles/article/r3');
+});
+
+test('C9 « Refuser la suggestion » en échec : le message est dit dans l’onglet, l’onglet reste, « Enregistrer » et « Annuler » reprennent la main', async ({ page }) => {
+  await demarrer(page, { refus: { refuser_suggestion: 'Refus d’essai du serveur.' } });
+  await ouvrirSuggestion(page);
+  await page.locator(`${PAGE} [data-action="refuser-suggestion"]`).click();
+  await page.locator(`${PAGE} [data-action="refus-confirmer"]`).click();
+  await expect(page.locator(`${PAGE} [data-role="refus-erreur"]`)).toContainText('Refus d’essai du serveur');
+  await expect(page.locator(`${PAGE} [data-role="rapprochement-titre"]`)).toHaveText('Nouvel article');
+  await expect(enregistrer(page)).toBeEnabled();
+  await expect(annuler(page)).toBeEnabled();
+  await expect(page.locator(`${PAGE} [data-action="refuser-suggestion"]`)).toBeEnabled();
+});
+
+test('C9 « Refuser » et « Enregistrer » n’écrivent jamais en même temps : pendant un refus, Enregistrer et Annuler sont grisés', async ({ page }) => {
+  await demarrer(page);
+  await ouvrirSuggestion(page);
+  // Les écritures (POST) prennent 1,5 s : le temps de voir les boutons grisés.
+  await page.evaluate(() => { const f = window.__accesBase.fetchImpl; window.__accesBase.fetchImpl = async (...a) => { if ((a[1]?.method ?? 'GET') === 'POST') await new Promise((r) => { setTimeout(r, 1500); }); return f(...a); }; });
+  await page.locator(`${PAGE} [data-action="refuser-suggestion"]`).click();
+  await page.locator(`${PAGE} [data-action="refus-confirmer"]`).click();
+  await expect(enregistrer(page)).toBeDisabled();
+  await expect(annuler(page)).toBeDisabled();
+  await expect(page.locator(PAGE)).toHaveCount(0); // le refus fini, l'onglet cède sa place à la liste
+});
+
+test('C9 adresse écrite avec les articles dans un autre ordre : l’onglet est remplacé par celui de l’adresse triée, jamais deux onglets', async ({ page }) => {
+  await demarrer(page, { route: 'achatsarticles/rapprochement/a3.a2.a1' });
+  await expect(page.locator(`${PAGE} [data-role="rapprochement-titre"]`)).toHaveText('Nouvel article');
+  await expect.poll(() => hash(page)).toBe('#/achatsarticles/rapprochement/a1.a2.a3');
+  await expect(ongletNouveau(page)).toHaveCount(1);
+});
+
+test('C9 les cases cochées de la liste reviennent au retour du rapprochement', async ({ page }) => {
+  await demarrer(page, { route: 'achatsarticles/liste' });
+  await expect(ligne(page, 'a6')).toBeVisible();
+  await ligne(page, 'a6').locator('input[type=checkbox]').check();
+  await ligne(page, 'a7').locator('input[type=checkbox]').check();
+  await ligne(page, 'a11').locator('input[type=checkbox]').check();
+  await page.locator('[data-action="ouvrir-association"]').click();
+  await expect(page.locator(`${PAGE} [data-role="rapprochement-titre"]`)).toBeVisible();
+  await annuler(page).click();
+  await expect(ligne(page, 'a6')).toBeVisible();
+  for (const id of ['a6', 'a7', 'a11']) await expect(ligne(page, id).locator('input[type=checkbox]')).toBeChecked();
+});
