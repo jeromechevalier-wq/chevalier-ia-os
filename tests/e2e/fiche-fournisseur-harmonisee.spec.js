@@ -25,7 +25,6 @@ const SURCOUT = {
   fournisseurs: [{ fournisseur_id: 'fo1', fournisseur: 'Point Q Matériaux', nb_articles: 2, nb_articles_groupe: 2, nb_articles_compares: 2, nb_plus_chers: 1, nb_plus_chers_moyen: 1, surcout_periode: 240, surcout_an: 240, surcout_periode_moyen: 120, surcout_an_moyen: 120, periode_mois: 12, mois_couverts: 3 }],
   mois: [['2026-09', 60], ['2026-10', 100], ['2026-11', 80]].map(([m, v]) => ({ fournisseur_id: 'fo1', fournisseur: 'Point Q Matériaux', article_fournisseur_id: 'ar1', article_reference_id: 'r1', mois: m, nb_achats: 1, quantite: 10, unite: 'sac', ecart_unitaire: v / 10, ecart_unitaire_moyen: v / 20, surcout_mois: v, surcout_mois_moyen: v / 2, periode_mois: 12, mois_couverts: 3 })),
 };
-const BULLE_INDISPONIBLE = 'Le calcul n’est pas disponible pour l’instant.';
 
 async function demarrer(page, options = {}, { essai = false, theme = null, sansHistorique = false, negociationEnPanne = false } = {}) {
   await page.setViewportSize({ width: 1280, height: 800 });
@@ -109,6 +108,17 @@ test('H2 « Modifier » est en haut à droite (bouton jaune) ; en modification, 
   await capture(page, 'H2-modifier', { clip: { x: 0, y: 0, width: 1280, height: 560 } });
   await tete(page).locator('[data-action="annuler-fiche"]').click();
   await expect(tete(page).locator('[data-action="modifier-fiche"]')).toBeFocused();
+});
+
+test('H2c « Modifier » avec le Résumé replié : le bloc s’ouvre, les champs ne restent jamais cachés et « Nom » prend le focus', async ({ page }) => {
+  await demarrer(page);
+  await resume(page).locator('[data-action="basculer-bloc"]').click();
+  await expect(resume(page)).toHaveAttribute('data-ouvert', '0');
+  await tete(page).locator('[data-action="modifier-fiche"]').click();
+  await expect(resume(page)).toHaveAttribute('data-ouvert', '1');
+  await expect(resume(page).locator('input[data-champ="nom"]')).toBeVisible();
+  await expect(resume(page).locator('input[data-champ="nom"]')).toBeFocused();
+  await capture(page, 'H2c-resume-ouvert-par-modifier', { clip: { x: 0, y: 0, width: 1280, height: 560 } });
 });
 
 test('H2b « Modifier » grisé avec sa bulle « Pas encore possible avec cette base. » (même grisé, même bulle, en haut à droite)', async ({ page }) => {
@@ -288,6 +298,18 @@ test('H14 la case « Fournisseur de test » est dans le menu « … » (réponse
   await expect(tete(page).locator('[data-badge="test"]')).toHaveCount(0);
 });
 
+test('H14b écart 4 : sans entrée possible (compte qui n’est pas titulaire), il n’y a PAS de bouton « … » vide', async ({ page }) => {
+  await demarrer(page, {}, { essai: true });
+  await expect(tete(page).locator('[data-action="menu-fiche"]')).toHaveCount(1); // titulaire : le menu existe
+  // Le compte retenu par le module devient un compte qui n'est pas titulaire ; la fiche est refermée puis rouverte (l'en-tête est refait).
+  await page.evaluate(async () => { (await import('./js/modules/achatscommun/essai.js')).retenirCompteEssai({ email: 'autre.compte@exemple.example' }); });
+  await page.evaluate(() => { location.hash = '#/achatsfactures/fournisseurs'; });
+  await expect(page.locator('[data-role="fiche"]')).toHaveCount(0);
+  await page.evaluate(() => { location.hash = '#/achatsfactures/fournisseur/fo1'; });
+  await expect(tete(page).locator('[data-action="modifier-fiche"]')).toBeVisible();
+  await expect(tete(page).locator('[data-action="menu-fiche"]')).toHaveCount(0);
+});
+
 test('H15 « À négocier chez ce fournisseur » est dans la colonne de droite, OUVERT au départ (réponse 6), avec ses articles', async ({ page }) => {
   await demarrer(page);
   const b = bloc(page, 'negociation-fiche');
@@ -337,29 +359,44 @@ test('R1 à R6 en un coup d’œil : chaque réponse de Jérôme est dans la fic
   await capture(page, 'R-fiche-complete');
 });
 
-test('N1 « Le calcul n’est pas disponible pour l’instant » est NEUTRE : texte secondaire, ⓘ, pas de triangle d’alerte ni de rouge ; « Réessayer » reste ; même règle pour « À négocier »', async ({ page }) => {
+test('N1 vraie erreur de lecture (le faux réseau renvoie 500 / refuse) : style ERREUR (rouge, role alert, ⚠), texte « n’a pas pu être lu » (jamais « pas disponible »), « Réessayer » gardé ; même règle pour « À négocier »', async ({ page }) => {
   await demarrer(page, { surcout: null }, { negociationEnPanne: true });
   const b = bloc(page, 'surcout-fiche');
   await expect(b).toHaveAttribute('data-etat', 'echec');
   await b.locator('[data-action="basculer-bloc"]').click();
   const message = b.locator('[data-role="surcout-erreur"]');
-  await expect(message).toContainText(BULLE_INDISPONIBLE);
-  await expect(message).not.toContainText('⚠');
-  await expect(message.locator('svg')).toHaveCount(0);
+  await expect(message).toContainText('Le calcul n’a pas pu être lu.');
+  await expect(message).not.toContainText('pas disponible');
+  await expect(message).toContainText('⚠'); // la couleur n'est jamais seule à porter le sens
+  await expect(message).toHaveAttribute('role', 'alert');
+  await expect(message).toHaveClass(/cs-erreur/);
+  const negMessage = bloc(page, 'negociation-fiche').locator('[data-role="negociation-erreur"]');
+  await expect(negMessage).toContainText('Les négociations n’ont pas pu être lues.');
+  await expect(negMessage).toHaveAttribute('role', 'alert');
   const couleurs = await page.evaluate(() => {
-    const lire = (sel) => { const e = document.querySelector(sel); const c = getComputedStyle(e); return { texte: c.color, pseudo: getComputedStyle(e, '::before').content, avant: getComputedStyle(e, '::before').color }; };
-    const ref = document.createElement('p'); ref.className = 'aide'; document.body.append(ref); const secondaire = getComputedStyle(ref).color; ref.remove();
+    const lire = (sel) => getComputedStyle(document.querySelector(sel)).color;
     const r = document.createElement('p'); r.style.color = 'var(--retard)'; document.body.append(r); const rouge = getComputedStyle(r).color; r.remove();
-    return { surcout: lire('[data-role="surcout-erreur"]'), negociation: lire('[data-role="negociation-erreur"]'), secondaire, rouge };
+    return { surcout: lire('[data-role="surcout-erreur"]'), negociation: lire('[data-role="negociation-erreur"]'), rouge };
   });
-  expect(couleurs.surcout.texte).not.toBe(couleurs.rouge);
-  expect(couleurs.negociation.texte).not.toBe(couleurs.rouge);
-  expect(couleurs.surcout.pseudo).toContain('ⓘ');
-  expect(couleurs.negociation.pseudo).toContain('ⓘ');
+  expect(couleurs.surcout).toBe(couleurs.rouge);
+  expect(couleurs.negociation).toBe(couleurs.rouge);
   await expect(b.locator('[data-action="reessayer-surcout"]')).toBeVisible();
   await expect(bloc(page, 'negociation-fiche').locator('[data-action="reessayer-negociation"]')).toBeVisible();
   await bloc(page, 'negociation-fiche').locator('[data-role="negociation-erreur"]').scrollIntoViewIfNeeded();
-  await capture(page, 'N1-pas-disponible-neutre');
+  await capture(page, 'N1-erreur-de-lecture-rouge');
+});
+
+test('N2 pas assez de données (le serveur répond, mais rien à calculer) : message NEUTRE, texte secondaire, jamais rouge ni role alert, aucun « n’a pas pu être lu »', async ({ page }) => {
+  await demarrer(page, { surcout: { fournisseurs: [], mois: [] }, negociation: NEGOCIATION_VIDE });
+  const b = bloc(page, 'surcout-fiche');
+  await expect(b).toHaveAttribute('data-etat', 'ok');
+  await expect(b.locator('.cs-erreur')).toHaveCount(0);
+  await expect(b.locator('[role="alert"]')).toHaveCount(0);
+  await expect(bloc(page, 'negociation-fiche').locator('.cs-erreur')).toHaveCount(0);
+  await expect(b).not.toContainText('n’a pas pu être lu');
+  await b.locator('[data-action="basculer-bloc"]').click();
+  await expect(b.locator('[data-role="surcout-phrase"], [data-role="donnee-manquante"]').first()).toBeVisible(); // la ligne reste et dit pourquoi (« – ⓘ » ou la phrase)
+  await capture(page, 'N2-pas-assez-de-donnees-neutre');
 });
 
 for (const theme of ['sombre', 'clair']) {
@@ -387,6 +424,9 @@ test('E fiche étroite (volet de Factures) : une seule colonne, les blocs de dro
   const d = await droite(page).boundingBox();
   expect(Math.round(d.x)).toBe(Math.round(g.x)); // même colonne
   expect(d.y).toBeGreaterThan(g.y + g.height - 2);
+  const dernierGauche = await gauche(page).locator(':scope > section').last().boundingBox();
+  const espace = (await bloc(page, 'negociation-fiche').boundingBox()).y - (dernierGauche.y + dernierGauche.height);
+  expect(Math.round(espace)).toBe(30); // une colonne : entre le dernier bloc de gauche et « À négocier », l'espace commun des blocs (jeton --espace-blocs), pas un double
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= document.documentElement.clientWidth + 1)).toBe(true);
   const cadre = await fiche(page).boundingBox();
   for (const loc of [tete(page).locator('.ff-actions'), resume(page), details(page), bloc(page, 'negociation-fiche')]) expect(dedans(await loc.boundingBox(), cadre)).toBe(true);

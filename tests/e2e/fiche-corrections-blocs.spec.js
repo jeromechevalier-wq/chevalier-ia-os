@@ -23,7 +23,6 @@ const SURCOUT = {
   fournisseurs: [{ fournisseur_id: 'fo1', fournisseur: 'Point Q Matériaux', nb_articles: 2, nb_articles_groupe: 2, nb_articles_compares: 2, nb_plus_chers: 1, nb_plus_chers_moyen: 1, surcout_periode: 240, surcout_an: 240, surcout_periode_moyen: 120, surcout_an_moyen: 120, periode_mois: 12, mois_couverts: 3 }],
   mois: [['2026-09', 60], ['2026-10', 100], ['2026-11', 80]].map(([m, v]) => ({ fournisseur_id: 'fo1', fournisseur: 'Point Q Matériaux', article_fournisseur_id: 'ar1', article_reference_id: 'r1', mois: m, nb_achats: 1, quantite: 10, unite: 'sac', ecart_unitaire: v / 10, ecart_unitaire_moyen: v / 20, surcout_mois: v, surcout_mois_moyen: v / 2, periode_mois: 12, mois_couverts: 3 })),
 };
-const BULLE_INDISPONIBLE = 'Le calcul n’est pas disponible pour l’instant.';
 
 async function demarrer(page, options = {}, { route = 'achatsfactures/fournisseur/fo1', attendre = '[data-role="fiche"]' } = {}) {
   await page.setViewportSize({ width: 1280, height: 800 });
@@ -107,7 +106,7 @@ test('3 le même espace (30 px) entre deux blocs d’une même colonne : « À n
   await capture(page, '3-espaces');
 });
 
-test('4 cas d’erreur : le message « Le calcul n’est pas disponible pour l’instant. » (neutre : ⓘ, pas de triangle) et « Réessayer » sont DANS le cadre du bloc', async ({ page }) => {
+test('4 cas d’erreur : une vraie erreur de lecture dit « Le calcul n’a pas pu être lu. » (rouge, role alert, ⚠) et « Réessayer » ; les deux sont DANS le cadre du bloc', async ({ page }) => {
   await demarrer(page, { surcout: null });
   await attendreBlocs(page);
   const b = bloc(page, SUR);
@@ -115,9 +114,10 @@ test('4 cas d’erreur : le message « Le calcul n’est pas disponible pour l�
   await b.locator('[data-action="basculer-bloc"]').click();
   const erreur = b.locator('[data-role="surcout-erreur"]');
   await expect(erreur).toBeVisible();
-  await expect(erreur).toContainText(BULLE_INDISPONIBLE);
-  await expect(erreur).not.toContainText('⚠'); // 05/12/2026 : plus de triangle d'alerte, ce n'est pas une erreur ; le ⓘ (avant le texte) porte le sens, la couleur est celle du texte secondaire
-  expect(await erreur.evaluate((e) => getComputedStyle(e, '::before').content)).toContain('ⓘ');
+  await expect(erreur).toContainText('Le calcul n’a pas pu être lu.'); // décision de Jérôme du 05/12/2026 : une vraie erreur de lecture n'est jamais dite « pas disponible »
+  await expect(erreur).not.toContainText('pas disponible');
+  await expect(erreur).toContainText('⚠'); // la couleur n'est jamais seule à porter le sens
+  await expect(erreur).toHaveAttribute('role', 'alert');
   const reessayer = b.locator('[data-action="reessayer-surcout"]');
   await expect(reessayer).toBeVisible();
   const cadre = await b.boundingBox();
@@ -153,19 +153,17 @@ test('5 la pastille « À valider » de l’en-tête de la facture a la taille d
   await capture(page, '5-pastille-entete');
 });
 
-test('6 boutons de la fiche : déjà cohérents, rien n’est changé (même style secondaire à contour et principal jaune, même hauteur)', async ({ page }) => {
+test('6 boutons de la fiche (en haut à droite, dans l’en-tête) : même hauteur, « Modifier » en principal jaune, les autres en secondaire à contour', async ({ page }) => {
   await demarrer(page);
   await attendreBlocs(page);
-  const fiche = page.locator('[data-role="fiche"]');
-  const boutons = fiche.locator('[data-action="ajouter-agence"], [data-action="iban-change"]');
+  const boutons = page.locator('[data-role="fiche"] .ff-tete .bouton');
   await expect(boutons.first()).toBeVisible();
-  const modifier = page.locator('[data-role="fiche"] .bouton-principal, [data-role="fiche"] [data-action="modifier"]').first();
-  const hauteurs = await page.locator('[data-role="fiche"] .bouton:visible').evaluateAll((els) => els.filter((e) => !e.classList.contains('bouton-petit')).map((e) => Math.round(e.getBoundingClientRect().height)));
+  const hauteurs = await boutons.evaluateAll((els) => els.filter((e) => !e.classList.contains('bouton-petit')).map((e) => Math.round(e.getBoundingClientRect().height)));
   expect(hauteurs.length).toBeGreaterThanOrEqual(2);
   expect(new Set(hauteurs).size).toBe(1); // tous les boutons de la rangée ont la même hauteur
-  await expect(boutons.first()).toHaveClass(/bouton-secondaire/);
-  expect(await modifier.count()).toBeGreaterThanOrEqual(0);
-  await capture(page, '6-boutons', { clip: { x: 64, y: 500, width: 1216, height: 160 } });
+  await expect(page.locator('[data-role="fiche"] .ff-tete [data-action="modifier-fiche"]')).toHaveClass(/bouton-principal/);
+  await expect(page.locator('[data-role="fiche"] .ff-tete [data-action="iban-change"]')).toHaveClass(/bouton-secondaire/);
+  await capture(page, '6-boutons', { clip: { x: 0, y: 0, width: 1280, height: 330 } });
 });
 
 test('B1 départ : la fiche est ouverte, « À négocier » est ouvert et « Payé en trop » replié avec son résumé (« · 240 € ») (réponse 6)', async ({ page }) => {
@@ -248,7 +246,7 @@ test('B4 donnée manquante : le résumé du bloc replié dit « – ⓘ » et la
   const manque = b.locator('[data-role="bloc-resume"] [data-role="donnee-manquante"]');
   await expect(manque).toHaveCount(1);
   await expect(manque).toHaveText('–', { useInnerText: true });
-  await expect(manque.locator('[role="tooltip"]')).toHaveText(BULLE_INDISPONIBLE);
+  await expect(manque.locator('[role="tooltip"]')).toHaveText('Le calcul n’a pas pu être lu.');
   await manque.locator('button[data-role="info"]').click();
   await expect(manque.locator('[role="tooltip"]')).toBeVisible();
   await expect(b).toHaveAttribute('data-ouvert', '0'); // le clic sur le ⓘ ne déplie pas

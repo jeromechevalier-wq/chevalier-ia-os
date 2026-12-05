@@ -134,7 +134,7 @@ export function creerBlocNegociation({ ecran = null, ouvertParDefaut = false } =
     try { dessinerCadre(p); } catch (e) {
       console.warn('Négociations : le cadre n’a pas pu être dessiné', e?.message);
       element.dataset.etat = 'echec';
-      poser(null, [h('p', { class: 'cs-indispo', role: 'status', dataset: { role: 'negociation-erreur' } }, TEXTES.indisponible, ' ', reessayer(p))], resumeManque());
+      poser(null, [h('p', { class: 'cs-erreur', role: 'alert', dataset: { role: 'negociation-erreur' } }, h('span', { 'aria-hidden': 'true' }, '⚠'), ' ', TEXTES.erreurCadre, ' ', reessayer(p))], resumeManque());
     }
   }
   function dessinerCadre(p) {
@@ -142,7 +142,7 @@ export function creerBlocNegociation({ ecran = null, ouvertParDefaut = false } =
     const info = boutonVoirCalcul({ role: 'voir-aide-negociation', contenu: [h('p', { class: 'cs-note' }, TEXTES.aideCadre)] });
     if (p.etat === 'lecture') { poser(info, [h('p', { class: 'nf-lecture', role: 'status', dataset: { role: 'negociation-lecture' } }, TEXTES.lectureCadre)], '…'); return; }
     if (p.etat !== 'ok' || !p.modele) {
-      poser(info, [h('p', { class: 'cs-indispo', role: 'status', dataset: { role: 'negociation-erreur' } }, TEXTES.erreurCadre, ' ', reessayer(p))], resumeManque());
+      poser(info, [h('p', { class: 'cs-erreur', role: 'alert', dataset: { role: 'negociation-erreur' } }, h('span', { 'aria-hidden': 'true' }, '⚠'), ' ', TEXTES.erreurCadre, ' ', reessayer(p))], resumeManque());
       return;
     }
     const m = p.modele;

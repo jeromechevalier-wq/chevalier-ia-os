@@ -118,6 +118,8 @@ export function creerFiche({ lignes, surEnregistrer = null, surAnnuler = null, m
   function modifier() {
     if (modification || !modifiables.length || modifierBloque) return;
     modification = true; montrerErreur(null); dessiner();
+    // Un bloc replié qui porte un champ à modifier s'ouvre : jamais de champs cachés (relecture du 05/12/2026).
+    if (groupes) for (const g of groupes) if (lignes.some((l) => l.modifiable && g.lignes.includes(l.cle))) g.bloc.ouvrir();
     champs.values().next().value?.focus();
   }
 

@@ -93,10 +93,11 @@
 .cs-table tfoot th, .cs-table tfoot td { color: var(--texte); font-weight: var(--poids-moyen); border-block-end: 0; }
 .cs-table .cs-droite { text-align: right; }
 .cs-an { margin: 0; }
-/* « Pas disponible pour l'instant » / « n'a pas pu être lu » (05/12/2026, Jérôme) : le plus souvent ce n'est PAS une erreur (donnée absente, fonction pas installée) : texte neutre, ⓘ, jamais de triangle ni de rouge.
-   Le rouge reste réservé aux vraies erreurs (IBAN suspect ou faux, prix dépassé…). « Réessayer » reste. */
+/* Deux cas distincts (décision de Jérôme du 05/12/2026) : (1) PAS ASSEZ DE DONNÉES = texte neutre (.cs-note, .cs-indispo : texte secondaire, icône « info »), ce n'est pas une erreur ;
+   (2) VRAIE ERREUR DE LECTURE (réseau, serveur) = .cs-erreur : rouge, role « alert », texte « n'a pas pu être lu », « Réessayer » gardé. */
+.cs-erreur { margin: 0; display: flex; flex-wrap: wrap; align-items: center; gap: var(--esp-3); color: var(--retard); }
 .cs-indispo { margin: 0; display: flex; flex-wrap: wrap; align-items: center; gap: var(--esp-3); color: var(--texte2); }
-.cs-indispo::before { content: 'ⓘ'; flex: none; color: var(--texte2); }
+.cs-indispo > .icone { flex: none; }
 /* Fenêtre « Groupe » : la boîte jaune ouverte par le ⓘ de la bande (Q1 bis), en euros exacts (Q12). */
 .cs-boite-groupe > summary { display: none; }
 .cs-boite-groupe[open] { display: block; padding: var(--esp-4); border-radius: var(--rayon); color: var(--attention); background: color-mix(in srgb, var(--attention) 14%, transparent); }

@@ -175,7 +175,7 @@
 .ff-actions .af-fiche-bas { min-height: 0; gap: var(--esp-3); }
 .ff-grille { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--esp-6); align-items: start; }
 .ff-gauche, .ff-droite { min-width: 0; display: flex; flex-direction: column; }
-.ff-gauche > .bloc-repliable:first-of-type, .ff-droite > .bloc-repliable:first-child { margin-block-start: 0; } /* les deux colonnes commencent à la même hauteur ; entre deux blocs : l'espace commun (--espace-blocs) */
+.ff-gauche > .bloc-repliable:first-of-type { margin-block-start: 0; } /* entre deux blocs : l'espace commun (--espace-blocs) ; la colonne de droite ne perd sa marge du haut qu'en deux colonnes (ci-dessous) */
 .ff-bloc .af-fiche-dl { border: 0; border-radius: 0; overflow: visible; }
 .ff .af-fiche-ligne { grid-template-columns: 96px minmax(0, 1fr); padding-inline: 0; }
 .ff-note { padding: var(--esp-4) var(--esp-5); border: 1px solid var(--bordure); border-radius: var(--rayon); background: var(--panneau2); }
@@ -190,8 +190,10 @@
 .ff-menu-case[aria-checked='true'] .ff-case { background: var(--accent); border-color: var(--accent); color: var(--sur-accent); }
 @container (min-width: 760px) {
   .ff-grille { grid-template-columns: minmax(0, 5fr) minmax(0, 6fr); gap: var(--esp-8); }
+  .ff-droite > .bloc-repliable:first-child { margin-block-start: 0; } /* les deux colonnes commencent à la même hauteur */
 }
 @container (max-width: 759px) {
+  .ff-grille { row-gap: 0; } /* une colonne : l'espace entre la colonne de gauche et « À négocier » est celui des blocs (30 px), pas un double */
   .ff-titre h2 { font-size: var(--fs-section); }
   .ff-actions { width: 100%; margin-inline-start: 0; justify-content: flex-start; }
 }

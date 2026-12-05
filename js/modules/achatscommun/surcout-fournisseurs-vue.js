@@ -7,7 +7,7 @@
 // Règle « on ne cache jamais une ligne » (01/12/2026) : un montant absent garde sa place et dit pourquoi (F1 à F5) ; pendant la lecture : « … ».
 // Règle du 02/12/2026 (« – » suivi d'un ⓘ) : un montant qui MANQUE (F2 pas de comparaison, F3 aucun achat, F4 pas disponible) s'écrit « – ⓘ », sa raison dans la bulle ;
 // une valeur connue (F1 « 0 € (le moins cher) », F5 « moins de 1 € ») reste écrite dans la case.
-import { h, valeurManquante } from '../../os/ui.js';
+import { h, icone, valeurManquante } from '../../os/ui.js';
 import { creerBlocRepliable } from '../../os/bloc-repliable.js';
 import { estUnManque, manqueDeRaison, BULLE_NON_LUE } from './donnee-manquante.js';
 import { feuilleCommune } from './fenetre-iban.js';
@@ -67,7 +67,7 @@ const jourFichier = (quand = new Date()) => `${quand.getFullYear()}-${String(qua
 function contenuBulle({ ligne, lignesMois, detail, nomFournisseur, jour }) {
   const { noms, articles, legendes } = lettresDuDetail(detail);
   const e = etapesSurcoutFournisseur(ligne, lignesMois, detail.calculs, { noms, articles });
-  if (!e) return [h('p', { class: 'cs-note' }, TEXTE_INDISPONIBLE)];
+  if (!e) return [h('p', { class: 'cs-indispo', dataset: { role: 'calcul-indisponible' } }, icone('info', { taille: 14 }), TEXTE_INDISPONIBLE)]; // pas assez de données : neutre, ce n'est pas une erreur de lecture
   const [e1, e2, e3] = e.etapes;
   const lignesTexte = (lignes) => lignes.map((t) => h('p', { class: 'sf-etape-ligne' }, t));
   const totalMois = e2.lignes.at(-1);
@@ -110,7 +110,7 @@ function infoBloc({ ligne, lignesMois, lireDetail, nomFournisseur, jour }) {
     } catch (e) {
       console.warn('Surcoût par fournisseur : détail illisible', e?.code ?? e?.message);
       etat = 'erreur';
-      corps.replaceChildren(h('p', { class: 'cs-indispo', role: 'status', dataset: { role: 'calcul-erreur' } }, TEXTE_CALCUL_ILLISIBLE, ' ',
+      corps.replaceChildren(h('p', { class: 'cs-erreur', role: 'alert', dataset: { role: 'calcul-erreur' } }, h('span', { 'aria-hidden': 'true' }, '⚠'), ' ', TEXTE_CALCUL_ILLISIBLE, ' ',
         h('button', { type: 'button', class: 'bouton bouton-secondaire bouton-petit', dataset: { action: 'reessayer-calcul-surcout' }, onclick: () => { void lire(); } }, 'Réessayer')));
     }
   };
@@ -165,9 +165,9 @@ export function creerBlocSurcout({ ecran = null, ouvertParDefaut = false } = {})
     }
     if (p.etat !== 'ok') {
       // Point 4 des dessins du 05/12 : le message et « Réessayer » restent DANS le cadre du bloc.
-      poser(infoGenerique(), [sous, h('p', { class: 'cs-indispo', role: 'status', dataset: { role: 'surcout-erreur' } }, TEXTE_INDISPONIBLE, ' ',
+      poser(infoGenerique(), [sous, h('p', { class: 'cs-erreur', role: 'alert', dataset: { role: 'surcout-erreur' } }, h('span', { 'aria-hidden': 'true' }, '⚠'), ' ', TEXTE_CALCUL_ILLISIBLE, ' ',
         h('button', { type: 'button', class: 'bouton bouton-secondaire bouton-petit', dataset: { action: 'reessayer-surcout' }, onclick: () => p.surReessayer?.() }, 'Réessayer'))],
-      valeurManquante(TEXTE_INDISPONIBLE, TITRE_BLOC));
+      valeurManquante(TEXTE_CALCUL_ILLISIBLE, TITRE_BLOC));
       return;
     }
     const periodeMois = p.periodeMois ?? periodeAchats();

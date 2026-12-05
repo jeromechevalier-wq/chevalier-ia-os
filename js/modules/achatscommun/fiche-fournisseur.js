@@ -308,15 +308,20 @@ export function creerFicheFournisseur({ donnees, rechargerFournisseurs, dessiner
     cadres.clear();
   }
 
+  let essaiEnCours = false; // double clic sur la case : un seul envoi (le second clic ne repart pas avant la fin du premier)
   async function cocherEssai(fo) {
+    if (essaiEnCours) return;
+    essaiEnCours = true;
     const voulu = fo.essai !== true;
     let change;
     try {
       change = await donnees().enregistrerEssai(fo, voulu);
     } catch (e) {
+      essaiEnCours = false;
       toast(e?.message || 'La case n’a pas pu être enregistrée.', { type: 'erreur' });
       return;
     }
+    essaiEnCours = false;
     if (!vivant()) return;
     // Relecture Fable (PR 830) : le message seulement si la valeur a vraiment changé (enregistrerEssai renvoie false quand la case valait déjà cela).
     if (change !== false) toast(voulu ? 'Fournisseur marqué « test »' : 'Fournisseur remis en fournisseur normal', { duree: DUREE_MESSAGE });

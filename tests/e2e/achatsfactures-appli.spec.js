@@ -2052,7 +2052,8 @@ test('V10 base Supabase (maison de Jérôme) : « Modifier » grisé avec sa bul
 });
 
 test('V10 base sans la migration 021 (colonne e-mail absente) : la liste et la fiche se lisent sans erreur ; « Modifier » grisé avec sa bulle', async ({ page }, info) => {
-  await ouvrirAppli(page, { emailAbsent: true });
+  // Les deux blocs de droite se lisent (sans données) : une lecture qui échoue vraiment s'affiche désormais en erreur (rouge, role alert), ce que ce test ne cherche pas.
+  await ouvrirAppli(page, { emailAbsent: true, negociation: { negociations: [], totaux: [], calculs: [], factures: [] }, surcout: { fournisseurs: [], mois: [] } });
   await attendreFacture(page, 'FA-2026-0412');
   await ouvrirFicheFournisseur(page);
   await expect(fiche(page).locator('[data-ligne="nb"] dd')).toHaveText('3');
