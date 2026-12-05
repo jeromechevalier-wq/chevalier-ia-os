@@ -1519,6 +1519,28 @@ describe('048 : noter le résultat d’une négociation par la porte (écran, as
     assert.equal(traduireErreurAchats(erreurPg('decision_changee'), 'decider_hausse').code, 'refus_base');
   });
 
+  test('NG-P4 bis prix_pas_plus_bas et date_fin_passee (refus d’une base sans 052) : une phrase en français simple, avec les mots de l’écran, jamais le code brut', () => {
+    const phrases = {
+      prix_pas_plus_bas: 'Le prix convenu doit être plus bas que le prix de la décision : sinon, choisis « Le fournisseur refuse ».',
+      date_fin_passee: 'La date de fin est déjà passée : choisis une date à venir, ou laisse-la vide.',
+    };
+    for (const [code, phrase] of Object.entries(phrases)) {
+      const e = traduireErreurAchats(erreurPg(code), 'noter_resultat_decision');
+      assert.deepEqual([e.statut, e.code, e.message], [409, code, phrase], code);
+      // Ni le code brut, ni le refus générique, ni le texte interne de la base, ni un mot de programme dans la phrase.
+      assert.notEqual(e.message, MESSAGE_REFUS_BASE, code);
+      assert.ok(!/_|secrète|pg|P0001/.test(e.message), code);
+      assert.ok(!e.message.includes(code), code);
+      // Les mots de l'écran d'aujourd'hui (« prix convenu », « Le fournisseur refuse ») : plus « prix obtenu » ni « Refusé ».
+      assert.ok(!/prix obtenu|« Refusé »/.test(e.message), code);
+    }
+    // Propres à ce geste : une autre action ne les traduit pas (refus générique, toujours une phrase).
+    for (const code of Object.keys(phrases)) {
+      const e = traduireErreurAchats(erreurPg(code), 'decider_hausse');
+      assert.deepEqual([e.code, e.message], ['refus_base', MESSAGE_REFUS_BASE], code);
+    }
+  });
+
   test('NG-P5 les lectures : les 4 vues de 048 à l’écran ; v_negociations et v_negociations_totaux pour l’assistant ; la table jamais en direct', () => {
     for (const v of ['v_negociations', 'v_negociations_a_traiter', 'v_negociations_totaux', 'v_resultats_decisions']) assert.ok(LECTURES_NAVIGATEUR.includes(v), v);
     for (const v of ['v_negociations', 'v_negociations_totaux']) assert.ok(LECTURES_ASSISTANT.includes(v), v);

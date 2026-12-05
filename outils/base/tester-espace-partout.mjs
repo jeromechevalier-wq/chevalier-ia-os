@@ -4,8 +4,11 @@
 //   1. base A = les migrations d'AVANT 050 (lues dans l'historique Git : git show <sha>:outils/base/migrations/…), jouées deux fois, puis des
 //      lignes d'essai dans DEUX espaces (peupler() des aides d'avant : référentiels, factures, scans, décisions, journal) ;
 //   2. gardes : 001 et 013 réécrites refusent de se jouer sur la base A (« jouer d'abord 050 ») ;
-//   3. le FLUX D'INSTALLATION, celui de la vraie base : un fichier pilote « begin; 050-avant ; 050 ; 001 … dernière ; 050-apres dans chaque
-//      espace ; commit; », lancé par psql -X -v ON_ERROR_STOP=1 avec lock_timeout=5s ; d'abord une répétition à blanc (rollback) ;
+//   3. le FLUX D'INSTALLATION de 050, celui de la vraie base : un fichier pilote « begin; 050-avant ; 050 ; 001 … 050 ; 050-apres dans chaque
+//      espace ; commit; », lancé par psql -X -v ON_ERROR_STOP=1 avec lock_timeout=5s ; d'abord une répétition à blanc (rollback).
+//      « 001 … 050 » : les migrations qui existaient le jour de l'installation de 050, PAS celles d'après (ménage du 05/12/2026). La comparaison
+//      050-apres refuse, à raison, un rejeu qui apporte d'autres migrations que 050 (leurs lignes de registre sont « en trop » : en-tête de
+//      scripts/050-avant.sql, point 0). Les migrations d'après 050 s'installent ensuite, comme sur la vraie base : point 6 bis ;
 //   4. données : aucune ligne d'un espace perdue ni changée (mêmes comptes, mêmes id, journal compris : 050 n'écrit rien dans un espace hors
 //      registre et mode d'emploi) ; les lignes d'avant du registre et du mode d'emploi sont au modèle, MÊMES identifiants ; chaque espace a sa
 //      copie exacte, lue sous le rôle porte ; déclencheurs actifs, sécurité par ligne forcée partout ;
@@ -13,9 +16,12 @@
 //      de la colonne espace_id dans les trois tables converties (ajoutée en dernier ; sur une base neuve elle vient avant les colonnes
 //      ajoutées par les migrations suivantes). Le rang des colonnes de ces trois tables est mis de côté, rien d'autre ;
 //   6. le flux rejoué sur la base A installée ne change rien ;
+//   6 bis. les migrations d'APRÈS 050, par le flux d'une installation suivante (rejeu complet 001 … dernière, une transaction) : aucune ligne
+//      d'avant perdue ni changée, journal en ajout seul, les lignes d'avant du modèle gardent leur identifiant ; rejoué : rien ne change ;
 //   7. les fichiers de tests d'aujourd'hui passent sur une copie de la base A installée (sauf 15, qui rejoue 010 à sa façon, et 51, qui part
 //      d'une base sans aucun espace) ;
-//   8. RETOUR ARRIÈRE sur une copie : 050-revenir puis les migrations d'avant, en une transaction : empreinte du schéma (script d'avant)
+//   8. RETOUR ARRIÈRE sur une copie de la base A juste après 050 (avant les migrations suivantes : 050-revenir ne défait que 050) :
+//      050-revenir puis les migrations d'avant, en une transaction : empreinte du schéma (script d'avant)
 //      IDENTIQUE à celle de la base A d'origine, mêmes données, mêmes lignes de structure (mêmes identifiants).
 // Lit l'historique Git : PAS dans la coche des tests (lancé à la main, comme tester-renommage.mjs et tester-porte.mjs) :
 //   node outils/base/tester-espace-partout.mjs [--depuis <sha>] [--garder]
@@ -135,7 +141,11 @@ function principal() {
   const neuves = fs.readdirSync(dossierNeuf).filter((f) => f.endsWith('.sql')).sort();
   const n050 = neuves.find((f) => f.startsWith('050'));
   if (!n050) throw new Error('050 introuvable dans outils/base/migrations');
-  console.log(`Base A : ${anciennes.length} migrations de ${DEPUIS} ; base B : ${neuves.length} migrations d'aujourd'hui.`);
+  // Les migrations du jour de l'installation de 050 (001 à 050) : celles que le flux de 050 rejoue. Celles d'après s'installent ensuite (rejeu complet).
+  const jusqua050 = neuves.filter((f) => f.slice(0, 3) <= '050');
+  const dApres050 = neuves.filter((f) => f.slice(0, 3) > '050');
+  if (jusqua050.at(-1) !== n050) throw new Error('la dernière migration du flux de 050 devrait être 050');
+  console.log(`Base A : ${anciennes.length} migrations de ${DEPUIS} ; base B : ${neuves.length} migrations d'aujourd'hui (flux de 050 : 001 à 050 ; puis ${dApres050.length} migration(s) d'après 050).`);
 
   // ———— Serveur jetable et compte d'administration « comme Cloud SQL ».
   exiger(lancer('initdb', ['-D', D, '-U', 'plan_admin', '--auth=trust', '-E', 'UTF8', '--locale=C', '--no-instructions']), 'initdb');
@@ -182,7 +192,7 @@ function principal() {
   const pilote = (fin) => {
     const lignes = ['\\set ON_ERROR_STOP on', 'begin;',
       `\\i ${path.join(ICI, 'scripts', '050-avant.sql')}`,
-      `\\i ${path.join(dossierNeuf, n050)}`, ...neuves.map((f) => `\\i ${path.join(dossierNeuf, f)}`),
+      `\\i ${path.join(dossierNeuf, n050)}`, ...jusqua050.map((f) => `\\i ${path.join(dossierNeuf, f)}`),
       ...[MODELE, ...ESPACES].flatMap((e) => [`select set_config('app.espace_id', '${e}', true);`, `\\i ${path.join(ICI, 'scripts', '050-apres.sql')}`]),
       "select set_config('app.espace_id', '', true);",
       "select 'VERROU|' || mode || '|' || count(*) from pg_locks where pid = pg_backend_pid() and locktype = 'relation' group by mode order by mode;",
@@ -190,6 +200,12 @@ function principal() {
       `${fin};`];
     const p = path.join(racine, `pilote-${fin}.sql`);
     fs.writeFileSync(p, `${lignes.join('\n')}\n`);
+    return p;
+  };
+  // Une installation SUIVANTE (les migrations d'après 050) : le rejeu complet, de 001 à la dernière, en une transaction (« tout rejeu va jusqu'à la dernière »).
+  const piloteSuite = () => {
+    const p = path.join(racine, 'pilote-suite.sql');
+    fs.writeFileSync(p, `${['\\set ON_ERROR_STOP on', 'begin;', ...neuves.map((f) => `\\i ${path.join(dossierNeuf, f)}`), 'commit;'].join('\n')}\n`);
     return p;
   };
   const OPTIONS = { PGOPTIONS: '-c client_min_messages=warning -c lock_timeout=5s' };
@@ -238,7 +254,49 @@ function principal() {
     egal(sql('base_a', "select coalesce(string_agg(c.relname, ','), '') from pg_class c where c.relnamespace = 'public'::regnamespace and c.relkind in ('r', 'p') and not (c.relrowsecurity and c.relforcerowsecurity and exists (select 1 from pg_attribute a where a.attrelid = c.oid and a.attname = 'espace_id' and a.attnotnull and not a.attisdropped))"), '', 'tables sans espace ou sans sécurité forcée');
   });
 
-  // ———— Même schéma par les deux chemins (au rang des colonnes des trois tables converties près).
+  // ———— Le même flux rejoué sur la base déjà installée ne change rien (état « juste après 050 »).
+  const empreinte050 = exiger(psql('base_a', ['-At', '-f', path.join(ICI, 'empreinte-schema.sql')]), 'empreinte A après 050');
+  verifier('E8 le flux rejoué sur la base A déjà installée : même schéma, mêmes données, mêmes lignes de structure (modèle et espaces), aucune ligne de journal', () => {
+    const copieAvant = Object.fromEntries(ESPACES.map((e) => [e, ids(structure('base_a', e))]));
+    exiger(psql('base_a', ['-At', '-f', pilote('commit')], OPTIONS), 'second flux');
+    egal(exiger(psql('base_a', ['-At', '-f', path.join(ICI, 'empreinte-schema.sql')]), 'empreinte A bis'), empreinte050, 'schéma');
+    for (const e of ESPACES) { egal(releve('base_a', e), apres[e], `${e} : données`); egal(ids(structure('base_a', e)), copieAvant[e], `${e} : mêmes lignes de structure`); }
+    egal(structure('base_a', MODELE), modeleApres, 'modèle');
+  });
+
+  // ———— La base A « juste après 050 » est mise de côté pour le retour arrière (E10) : 050-revenir ne défait que 050, pas les migrations d'après.
+  copier('base_a', 'base_a_050');
+
+  // ———— Les migrations d'APRÈS 050, par le flux d'une installation suivante (rejeu complet, une transaction).
+  let apresSuite = null; let modeleSuite = null;
+  verifier(`E11 les ${dApres050.length} migration(s) d'après 050 (rejeu complet 001 → dernière, une transaction) : aucune ligne d'avant perdue ni changée, journal en ajout seul, les lignes d'avant du modèle gardent leur identifiant`, () => {
+    exiger(psql('base_a', ['-At', '-f', piloteSuite()], OPTIONS), 'installation des migrations d\'après 050');
+    apresSuite = Object.fromEntries(ESPACES.map((e) => [e, releve('base_a', e)]));
+    for (const e of ESPACES) {
+      const la = new Set(apresSuite[e]);
+      // Chaque table d'avant est là, avec les mêmes lignes (mêmes id, même « modifié le ») ; chaque ligne du journal d'avant est là, inchangée.
+      // Les tables et les lignes de journal NOUVELLES (celles des migrations d'après 050) ne sont pas une perte : elles sont seulement comptées.
+      // (La ligne de compte du journal lui-même est mise de côté : le journal grossit, c'est attendu ; ses lignes d'avant sont vérifiées une à une.)
+      for (const l of apres[e]) if (!l.startsWith('table|journal_modifications|') && !la.has(l)) throw new Error(`${e} : ligne perdue ou changée par une migration d'après 050 : ${l}`);
+      const tablesAvant = new Set(apres[e].filter((l) => l.startsWith('table|')).map((l) => l.split('|')[1]));
+      const nouvelles = apresSuite[e].filter((l) => l.startsWith('table|') && !tablesAvant.has(l.split('|')[1])).map((l) => l.split('|')[1]);
+      // Une table nouvelle est une table d'aujourd'hui (elle existe aussi dans la base B neuve), jamais une table sortie d'ailleurs.
+      for (const t of nouvelles) egal(sql('base_b', `select to_regclass('public.${t}') is not null`), 't', `${e} : table nouvelle ${t} connue de la base neuve`);
+      const journal = (x) => x.filter((l) => l.startsWith('journal|')).length;
+      if (e === ESPACES[0]) console.log(`     (${nouvelles.length} table(s) nouvelle(s), ${journal(apresSuite[e]) - journal(apres[e])} ligne(s) de journal en plus dans ${e})`);
+    }
+    modeleSuite = structure('base_a', MODELE);
+    const idsSuite = new Set(ids(modeleSuite));
+    for (const l of ids(modeleApres)) if (!idsSuite.has(l)) throw new Error(`ligne du modèle perdue (ou identifiant changé) par une migration d'après 050 : ${l}`);
+    sql('base_a', 'grant porte, robot_reflets, indicateurs to current_user with set true, inherit false');
+    for (const e of ESPACES) egal(sansId(structure('base_a', e, 'porte')), sansId(modeleSuite), `${e} : copie = modèle, après les migrations d'après 050`);
+  });
+  verifier('E6 bis après les migrations d\'après 050 : tous les déclencheurs actifs ; sécurité par ligne forcée et espace_id obligatoire sur TOUTES les tables', () => {
+    egal(sql('base_a', "select count(*) from pg_trigger g join pg_class c on c.oid = g.tgrelid where c.relnamespace = 'public'::regnamespace and not g.tgisinternal and g.tgenabled <> 'O'"), '0', 'déclencheurs coupés');
+    egal(sql('base_a', "select coalesce(string_agg(c.relname, ','), '') from pg_class c where c.relnamespace = 'public'::regnamespace and c.relkind in ('r', 'p') and not (c.relrowsecurity and c.relforcerowsecurity and exists (select 1 from pg_attribute a where a.attrelid = c.oid and a.attname = 'espace_id' and a.attnotnull and not a.attisdropped))"), '', 'tables sans espace ou sans sécurité forcée');
+  });
+
+  // ———— Même schéma par les deux chemins : la base A à jour (050, puis les migrations d'après) et la base B neuve (au rang des colonnes des trois tables converties près).
   const empreinteA = exiger(psql('base_a', ['-At', '-f', path.join(ICI, 'empreinte-schema.sql')]), 'empreinte A');
   verifier(`E7 empreinte du schéma : base A installée par le flux = base B neuve (${empreinteB.split('\n').length - 1} lignes), au rang des colonnes des trois tables converties près`, () => {
     const brut = empreinteA.split('\n').filter((l) => !empreinteB.split('\n').includes(l));
@@ -260,16 +318,18 @@ function principal() {
     console.log(`Empreinte avant → après 050 : lignes disparues : ${compte([...av].filter((l) => l && !ap.has(l)))} ; lignes nouvelles : ${compte([...ap].filter((l) => l && !av.has(l)))}`);
   }
 
-  // ———— Le même flux rejoué sur la base déjà installée ne change rien.
-  verifier('E8 le flux rejoué sur la base A déjà installée : même schéma, mêmes données, mêmes lignes de structure (modèle et espaces), aucune ligne de journal', () => {
+  verifier('E12 l\'installation suivante rejouée sur la base A à jour : même schéma, mêmes données, mêmes lignes de structure (modèle et espaces)', () => {
+    if (!apresSuite) throw new Error('E11 n\'a pas abouti');
     const copieAvant = Object.fromEntries(ESPACES.map((e) => [e, ids(structure('base_a', e))]));
-    exiger(psql('base_a', ['-At', '-f', pilote('commit')], OPTIONS), 'second flux');
-    egal(exiger(psql('base_a', ['-At', '-f', path.join(ICI, 'empreinte-schema.sql')]), 'empreinte A bis'), empreinteA, 'schéma');
-    for (const e of ESPACES) { egal(releve('base_a', e), apres[e], `${e} : données`); egal(ids(structure('base_a', e)), copieAvant[e], `${e} : mêmes lignes de structure`); }
-    egal(structure('base_a', MODELE), modeleApres, 'modèle');
+    exiger(psql('base_a', ['-At', '-f', piloteSuite()], OPTIONS), 'second rejeu complet');
+    egal(exiger(psql('base_a', ['-At', '-f', path.join(ICI, 'empreinte-schema.sql')]), 'empreinte A ter'), empreinteA, 'schéma');
+    for (const e of ESPACES) { egal(releve('base_a', e), apresSuite[e], `${e} : données`); egal(ids(structure('base_a', e)), copieAvant[e], `${e} : mêmes lignes de structure`); }
+    egal(structure('base_a', MODELE), modeleSuite, 'modèle');
   });
 
   // ———— Les tests d'aujourd'hui sur une copie de la base A installée.
+  // Comme tester.js et tester-renommage.mjs : le compte qui joue les tests peut prendre les cinq rôles (robot_courrier : 054 ; robot_lecture : 058).
+  sql('base_a', 'grant porte, robot_reflets, indicateurs, robot_courrier, robot_lecture to current_user with set true, inherit false');
   const dossierTests = path.join(ICI, 'tests');
   const tests = fs.readdirSync(dossierTests).filter((f) => f.endsWith('.sql') && !f.startsWith('15_') && !f.startsWith('51_')).sort();
   verifier(`E9 les ${tests.length} fichiers de tests d'aujourd'hui (sauf 15 et 51) passent sur la base A installée`, () => {
@@ -286,7 +346,7 @@ function principal() {
 
   // ———— Retour arrière, sur une copie : 050-revenir puis les migrations d'avant, en une transaction.
   verifier('E10 retour arrière (050-revenir puis les migrations d\'avant, une transaction) : schéma IDENTIQUE à la base A d\'origine, mêmes données, mêmes lignes de structure', () => {
-    copier('base_a', 'base_a_retour');
+    copier('base_a_050', 'base_a_retour');   // l'état juste après 050 : 050-revenir ne défait que 050
     const p = path.join(racine, 'pilote-retour.sql');
     fs.writeFileSync(p, `${['\\set ON_ERROR_STOP on', 'begin;', `\\i ${path.join(ICI, 'scripts', '050-revenir.sql')}`,
       ...anciennes.map((f) => `\\i ${path.join(ANCIEN, 'migrations', f)}`), 'commit;'].join('\n')}\n`);
@@ -301,7 +361,7 @@ function principal() {
     egal(sansId(structure('base_a_retour', null)), sansId(structureAvant), 'contenu de la structure');
     // Et l'on peut réinstaller ensuite (le flux d'installation repasse sur la base revenue en arrière).
     exiger(psql('base_a_retour', ['-At', '-f', pilote('commit')], OPTIONS), 'réinstallation après le retour');
-    egal(sansRang(exiger(psql('base_a_retour', ['-At', '-f', path.join(ICI, 'empreinte-schema.sql')]), 'empreinte réinstallée')), sansRang(empreinteA), 'schéma réinstallé');
+    egal(sansRang(exiger(psql('base_a_retour', ['-At', '-f', path.join(ICI, 'empreinte-schema.sql')]), 'empreinte réinstallée')), sansRang(empreinte050), 'schéma réinstallé');
   });
   console.log(`Durée totale de l'essai : ${Math.round((Date.now() - debutTotal) / 1000)} s.`);
 }
