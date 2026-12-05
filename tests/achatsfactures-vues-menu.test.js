@@ -118,7 +118,7 @@ test('P3.6 adresses : vueDeAdresse lit les anciennes et les nouvelles ; les anci
   for (const r of ['achatsfactures/dev/zzz', 'achatsfactures/examiner/abc', '', 'autre/liste', undefined]) assert.equal(vueDeAdresse(r), null, String(r));
   assert.ok(Object.isFrozen(ANCIENNES_ADRESSES));
   for (const id of Object.values(ANCIENNES_ADRESSES)) assert.ok(vueParId(id));
-  const index = sansComm(lire('js/modules/achatsfactures/index.js'));
+  const index = sansComm((lire('js/modules/achatsfactures/index.js') + lire('js/modules/achatsfactures/ecrans.js')));
   assert.ok(/liste/.test(index) && /examiner/.test(index));
 });
 

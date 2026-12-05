@@ -2,7 +2,7 @@
 // ce que le module pose sur les affaires (pastille, mot d'état, bouton), la recherche, le « + » et le contrôle du déploiement. Tout ce qui dessine (les six écrans, les réglages,
 // le contenu de l'onglet « Devis » d'une affaire) est dans ecrans.js, chargé quand on l'ouvre (js/os/ecrans-differes.js). Les routes sont décrites en tête d'ecrans.js.
 // Le module lit le CRM (étapes des affaires) : le socle commun démarre avant lui (le module Devis ne dépend d'aucun autre module ; le CRM complet tourne si Affaires est actif).
-import { h, toast } from '../../os/ui.js';
+import { h } from '../../os/ui.js';
 import { naviguer } from '../../os/router.js';
 import { creerEcransDifferes } from '../../os/ecrans-differes.js';
 import * as D from './donnees.js';
@@ -18,13 +18,11 @@ import { attendreQue } from '../../os/deploiement.js';
 
 // Les écrans (ecrans.js) : chargés au premier affichage d'un écran du module, de ses réglages, de l'onglet « Devis » d'une affaire ou d'une action.
 const E = creerEcransDifferes(() => import('./ecrans.js'));
-export const { afficher, reglages, preparerReglages } = E;
+export const afficher = E.afficher;
+export const reglages = E.reglages;
+export const preparerReglages = E.preparerReglages; // la page Réglages l'attend avant de ranger les sections (js/os/reglages.js)
 
-/** Une action qui a besoin des écrans : elle les fait venir puis s'exécute ; fichier introuvable (réseau coupé) : un message, jamais une erreur muette. */
-const avecEcrans = (action) => () => E.charger().then(action, (e) => {
-  console.warn('Chargement des écrans du module Devis impossible', e);
-  toast('Impossible d’ouvrir cet écran pour le moment. Réessaie.', { type: 'erreur' });
-});
+const avecEcrans = E.action; // une action qui a besoin des écrans : elle les fait venir puis s'exécute (fichier introuvable : un message)
 
 // Feuille de style propre au module, ajoutée au démarrage (index.html reste inchangé).
 function ajouterFeuille() {

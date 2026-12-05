@@ -82,7 +82,7 @@ describe('V4 déclaration, réglages et export', () => {
     assert.deepEqual(achats.sections.map((s) => s.id), ['reglages-sauvegarde-achats', 'reglages-periode-achatsarticles', 'reglages-export-achatsarticles']);
   });
   test('V4 l’index du module respecte le contrat et appelle l’export des réglages', () => {
-    const i = lire(`${DOSSIER}/index.js`);
+    const i = (lire(`${DOSSIER}/index.js`) + lire(`${DOSSIER}/ecrans.js`));
     for (const nom of ['demarrer', 'arreter', 'afficher', 'reglages', 'rechercher']) assert.match(i, new RegExp(`export function ${nom}\\(`));
     assert.match(i, /export const actionsRapides = \[\]/);
     assert.match(i, /reglagesExportArticles/);

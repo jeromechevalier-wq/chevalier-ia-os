@@ -25,7 +25,7 @@ describe('EX.7 le lien « Voir la facture → »', () => {
   test('EX.7b la route rendue par la porte d\'Achats est acceptée par Courrier et affichée par Achats', () => {
     const porte = lire('functions/src/base/achats-pont-courrier.js');
     assert.match(porte, /`achatsfactures\/examiner\/\$\{[^}]+\}`/, 'la porte construit achatsfactures/examiner/<id de la fiche>');
-    assert.match(lire('js/modules/achatsfactures/index.js'), /segs\[0\] === 'examiner'/, 'Achats sait afficher examiner/<id>');
+    assert.match((lire('js/modules/achatsfactures/index.js') + lire('js/modules/achatsfactures/ecrans.js')), /segs\[0\] === 'examiner'/, 'Achats sait afficher examiner/<id>');
     const route = `achatsfactures/examiner/${UUID}`;
     assert.equal(routeInterne(route), route);
     assert.equal(routeInterne(`#/${route}`), route, 'avec ou sans le # du routeur');

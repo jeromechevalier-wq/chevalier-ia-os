@@ -1,60 +1,23 @@
-// Module Veille (étape 1) : ce que la veille a détecté (contenus), ses résumés et les sources suivies, en lecture seule.
-// Routes : veille/contenus, veille/sources. Chez Jérôme, les données sont à la racine de la base (veille_sources, veille_contenus, veille_resumes).
-import { vider } from '../../os/ui.js';
-import { naviguer } from '../../os/router.js';
+// Module Veille (étape 1) : montage LÉGER (étape 4B du temps de chargement, 05/12/2026) : les données seulement.
+// Tout ce qui dessine (veille/contenus, veille/sources, les réglages) est dans ecrans.js, chargé quand on l'ouvre (js/os/ecrans-differes.js).
+// Chez Jérôme, les données sont à la racine de la base (veille_sources, veille_contenus, veille_resumes).
+import { creerEcransDifferes } from '../../os/ecrans-differes.js';
 import * as D from './donnees.js';
-import { rendreContenus, rendreSources } from './ecran.js';
-import { reglagesExportVeille } from './export.js';
 
-// Feuille de style propre au module, ajoutée au premier affichage (index.html reste inchangé).
-function ajouterFeuille() {
-  if (document.querySelector('link[data-veille]')) return;
-  const l = document.createElement('link');
-  l.rel = 'stylesheet';
-  l.href = new URL('../../../css/veille.css', import.meta.url).href;
-  l.dataset.veille = '1';
-  document.head.append(l);
-}
+const E = creerEcransDifferes(() => import('./ecrans.js'));
+export const afficher = E.afficher;
+export const reglages = E.reglages;
+export const preparerReglages = E.preparerReglages; // la page Réglages l'attend avant de ranger les sections (js/os/reglages.js)
 
 export const actionsRapides = []; // rien à créer depuis l'écran : la veille se lit
-
-/** Réglages du module : une seule section, « Sauvegarde » (export des données). */
-export function reglages(page) {
-  reglagesExportVeille(page);
-}
-
-let montee = null;
-let ecranMonte = '';
 
 export function demarrer({ compte, cheminBase = '' } = {}) {
   D.demarrer(compte, cheminBase);
 }
 
 export function arreter() {
-  quitter();
+  E.charges()?.arreterEcrans(); // l'écran monté ; rien à arrêter si aucun écran n'a été ouvert
   D.arreter();
-}
-
-function quitter() {
-  montee?.quitter?.();
-  montee = null;
-  ecranMonte = '';
-}
-
-export function afficher(conteneur, segs) {
-  const ecran = segs[0];
-  if (ecran !== 'contenus' && ecran !== 'sources') {
-    naviguer('veille/contenus', { remplacer: true });
-    return quitter;
-  }
-  if (montee && ecranMonte === ecran && conteneur.firstChild) return quitter;
-  ajouterFeuille();
-  quitter();
-  vider(conteneur);
-  montee = { quitter: (ecran === 'contenus' ? rendreContenus : rendreSources)(conteneur) };
-  ecranMonte = ecran;
-  conteneur.scrollTop = 0;
-  return quitter;
 }
 
 /** Pas de recherche globale pour ce module. */

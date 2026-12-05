@@ -2,7 +2,7 @@
 // Chaque module a un `index.js` léger (données, compteurs, recherche, « + ») monté à l'ouverture de la session, et un `ecrans.js` (tout ce qui dessine)
 // que ce fichier fait venir au premier affichage d'un écran du module, ou de ses réglages. Même code chez Jérôme et chez les clients.
 // Mode d'emploi : docs/creer-un-module.md (« index.js léger + ecrans.js »). État de chargement et d'erreur : docs/consignes-ui.md.
-import { h, remplir, vider } from './ui.js';
+import { h, remplir, vider, toast } from './ui.js';
 
 export const MESSAGE_ECHEC_ECRAN = 'Cet écran n’a pas pu se charger.';
 
@@ -30,7 +30,8 @@ export function blocEchecEcran(reessayer = () => location.reload()) {
  *    puis l'écran quand le fichier arrive ; si l'utilisateur est parti entre-temps (autre écran, autre module), rien n'est monté. Renvoie toujours `quitter`.
  *  - `reglages(page, ctx)` : les sections du module dans la page Réglages, si le fichier est là (la page attend `preparerReglages()` avant de l'appeler).
  *  - `preparerReglages()` : null si le fichier d'écrans est déjà là, sinon sa promesse (js/os/reglages.js l'attend avant de ranger les sections).
- *  - `charger()` : promesse du fichier d'écrans (pour une action du « + » ou un bouton posé ailleurs par le module).
+ *  - `action((ecrans, ...args) => …)` : une fonction pour le « + » ou un bouton posé ailleurs par le module, qui fait venir les écrans puis agit.
+ *  - `charger()` : promesse du fichier d'écrans.
  *  - `charges()` : le fichier d'écrans s'il est arrivé, sinon null (pour `arreter()` : rien à arrêter si aucun écran n'a été ouvert).
  */
 export function creerEcransDifferes(importer) {
@@ -63,11 +64,19 @@ export function creerEcransDifferes(importer) {
     return () => { parti = true; quitterEcran?.(); };
   }
 
+  /** Une action qui a besoin des écrans (« + », bouton posé ailleurs) : elle les fait venir puis s'exécute ; fichier introuvable : un message, jamais une erreur muette. */
+  const action = (faire) => (...args) => charger().then((m) => faire(m, ...args), (e) => {
+    console.warn('Chargement de l’écran impossible', e);
+    toast('Impossible d’ouvrir cet écran pour le moment. Réessaie.', { type: 'erreur' });
+  });
+
   return {
     afficher,
+    action,
     reglages: (page, ctx) => ecrans?.reglages?.(page, ctx),
     preparerReglages: () => (ecrans ? null : charger()),
     charger,
     charges: () => ecrans,
+    enCours: () => !ecrans && attente !== null, // le fichier a été demandé et n'est pas encore là
   };
 }

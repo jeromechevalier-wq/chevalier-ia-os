@@ -276,7 +276,7 @@ describe('A4 plein écran et A9 contrôles statiques', () => {
     const t = lire('js/modules/pilotage/ecran.js');
     assert.match(t, /from '\.\.\/\.\.\/os\/onglets\.js'/);
     assert.doesNotMatch(t + lire('js/modules/pilotage/blocs.js'), /tablist/);
-    assert.match(lire('js/modules/pilotage/index.js'), /segs\[1\]/);
+    assert.match((lire('js/modules/pilotage/index.js') + lire('js/modules/pilotage/ecrans.js')), /segs\[1\]/);
   });
 });
 
