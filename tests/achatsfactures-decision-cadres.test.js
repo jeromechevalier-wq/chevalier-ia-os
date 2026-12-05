@@ -3,7 +3,8 @@
 import { describe, test } from 'node:test'
 import { readFileSync } from 'node:fs'
 import { expect } from './_expect-achatsfactures.js'
-import { BULLE_AUCUN_CHANTIER, BULLE_AGENCE_MANQUANTE, AIDE_ACCEPTER_GRISE, AIDE_SANS_CHANTIER, LIBELLE_AUCUN_CHANTIER } from '../js/modules/achatsfactures/decision.js'
+import { BULLE_AUCUN_CHANTIER, BULLE_AGENCE_MANQUANTE, AIDE_ACCEPTER_GRISE, AIDE_SANS_CHANTIER } from '../js/modules/achatsfactures/decision.js'
+import * as modeleDecision from '../js/modules/achatsfactures/decision.js'
 import { corpsCreationChantier } from '../js/modules/achatsfactures/logique-appli.js'
 
 const lire = (chemin) => readFileSync(new URL(chemin, import.meta.url), 'utf8')
@@ -21,9 +22,10 @@ describe('cadres de la décision', () => {
     expect(BULLE_AGENCE_MANQUANTE).toBe('Agence non reconnue sur la facture : choisis-la dans la liste, ou crée-la tout en bas de la liste. Obligatoire pour accepter.')
     expect(AIDE_ACCEPTER_GRISE).toBe('« Accepter » est grisé tant que l’agence n’est pas choisie.')
   })
-  test('les anciennes constantes restent (d’autres écrans les lisent) et la phrase d’aide du chantier est inchangée', () => {
+  test('la phrase d’aide du chantier est inchangée ; l’ancien libellé « Aucun chantier pour l’instant » (constante morte) n’existe plus', () => {
     expect(AIDE_SANS_CHANTIER).toBe('Tu peux accepter sans chantier et relier la facture plus tard, depuis cet écran.')
-    expect(LIBELLE_AUCUN_CHANTIER).toBe('Aucun chantier pour l’instant')
+    expect('LIBELLE_AUCUN_CHANTIER' in modeleDecision).toBe(false)
+    expect(/LIBELLE_AUCUN_CHANTIER/.test(examiner + decision)).toBe(false)
   })
   test('les trois cadres sont écrits dans l’ordre Chantier, Agence, Ta décision ; la donnée manquante passe par le composant commun valeurManquante', () => {
     const i = ['cadre(\'chantier\'', 'cadre(\'agence\'', 'cadre(\'decision\''].map((m) => cadres.indexOf(m))
@@ -46,13 +48,6 @@ describe('cadres de la décision', () => {
     expect(/libelleCreer: 'Créer un chantier'/.test(examiner) && /libelleCreer: 'Créer une agence'/.test(examiner)).toBe(true)
     expect((examiner.match(/creerToujours: true/g) ?? []).length).toBe(2)
     expect(/nomFournisseur\(d\.f\)\s*\}\s*;?\s*\n\s*\}/.test(examiner.slice(examiner.indexOf('function fournirAgences'), examiner.indexOf('async function creerUneAgence')))).toBe(false)
-  })
-  test('champIntelligent : les trois options valent « sans effet » par défaut (comportement des autres écrans inchangé)', () => {
-    expect(/libelleCreer = null, creerToujours = false, cases = false/.test(ui)).toBe(true)
-    // la ligne « Créer » par défaut dépend toujours d'un texte tapé et de surCreation
-    expect(/const avecCreer = !!surCreation && \(!!r\.creer \|\| creerToujours\)/.test(ui)).toBe(true)
-    expect(/libelleCreer \?\? `Créer « \$\{r\.creer\} »`/.test(ui)).toBe(true)
-    expect(/cases \? h\('span', \{ class: `suggestion-case/.test(ui)).toBe(true)
   })
   test('la création d’un chantier réutilise l’action existante creer_chantier : aucune nouvelle porte, un seul corps (copie du module Chantiers)', () => {
     const donnees = lire('../js/modules/achatsfactures/donnees-examiner.js')

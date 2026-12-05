@@ -44,7 +44,6 @@ export function alerteNomFournisseur(nomFacture, nomEnregistre) {
 
 // ------------------------------------------------------------------ relier plus tard une facture acceptée à un chantier
 export const AUCUN_CHANTIER = '__aucun_chantier__';
-export const LIBELLE_AUCUN_CHANTIER = 'Aucun chantier pour l’instant';
 export const AIDE_SANS_CHANTIER = 'Tu peux accepter sans chantier et relier la facture plus tard, depuis cet écran.';
 // 05/12/2026 : cadres de la décision (dessin validé le 05/12/2026) : textes des bulles « – ⓘ » (donnée manquante) et phrase d'aide du bouton « Accepter » éteint.
 export const BULLE_AUCUN_CHANTIER = 'Aucun chantier relié : choisis-en un dans la liste, ou crée-le tout en bas de la liste.';

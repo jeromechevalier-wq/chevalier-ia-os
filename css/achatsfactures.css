@@ -97,13 +97,14 @@
 .champ-avec-manque { position: relative; display: block; min-width: 0; }
 .champ-avec-manque .champ-manque { position: absolute; left: 36px; top: 0; bottom: 0; display: flex; align-items: center; z-index: 2; pointer-events: none; color: var(--texte2); } /* pas de transform : la bulle (position fixe) s'y accrocherait */
 .champ-avec-manque .champ-manque .bouton-info { pointer-events: auto; }
-.champ-avec-manque:has(.champ-intelligent-saisie:focus) .champ-manque { display: none; }
+.champ-avec-manque:has(.champ-intelligent-saisie:focus) .champ-manque, .champ-avec-manque:has(.champ-intelligent-saisie:not(:placeholder-shown)) .champ-manque { display: none; }
 .champ-avec-manque.sans-choix:not(:has(.champ-intelligent-saisie:focus)) .champ-intelligent-saisie::placeholder { color: transparent; }
 .alertes-decision { padding: var(--esp-3) var(--esp-4); border-left: 3px solid var(--accent-trait); border-radius: var(--rayon); background: var(--panneau2); color: var(--texte); }
 .alertes-decision .alertes-phrase { display: flex; align-items: flex-start; gap: var(--esp-3); margin: 0; color: var(--texte); }
 .alertes-decision .alertes-icone { flex: none; margin-top: 2px; color: var(--texte2); }
 .alertes-decision ul { margin: var(--esp-2) 0 0; padding-left: var(--esp-8); }
-.cadre-decision textarea.champ { width: 100%; box-sizing: border-box; resize: vertical; }
+.cadre-decision textarea.champ { width: 100%; box-sizing: border-box; resize: vertical; min-height: var(--h-ctrl); }
+.cadre-decision .bouton-principal:disabled { background: var(--gris); border-color: var(--gris); color: var(--sur-gris); opacity: 1; } /* « Accepter » éteint = gris plein (règle du 22/11/2026) */
 .dialogue-formulaire textarea.champ { width: 100%; box-sizing: border-box; }
 /* A80 : fenêtre rouge « IBAN déclaré faux ailleurs » (proposition A du dessin du 30/11/2026). */
 .dialogue.dialogue-iban-faux-ailleurs { border-color: var(--retard); }

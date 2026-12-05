@@ -94,16 +94,24 @@ const CHAMPS_CHANTIER = [['nom', 'Nom du chantier', 'Nom du chantier'], ['code',
 
 /**
  * Créer un chantier depuis la page Examiner : mêmes champs et mêmes contrôles que le « + Chantier » du volet (nom obligatoire, code facultatif, client, adresse ; statut « en préparation » ;
- * le budget et les dates se règlent dans l'écran Chantiers). `executer(champs)` renvoie la réponse du serveur (`chantier_id`). La fenêtre reste ouverte si le serveur refuse (règle commune de fenetreAction).
+ * le budget et les dates se règlent dans l'écran Chantiers). `fournirClient` (facultatif) : les clients déjà écrits sur les chantiers, proposés dès 3 lettres dans « Client » (texte libre). `executer(champs)` renvoie la réponse du serveur (`chantier_id`). La fenêtre reste ouverte si le serveur refuse (règle commune de fenetreAction).
  */
-export function fenetreNouveauChantier({ executer }) {
+export function fenetreNouveauChantier({ executer, fournirClient = null }) {
   const saisies = {};
   return fenetreAction({
     titre: 'Nouveau chantier', libelle: 'Créer le chantier',
     contenu: () => [
       h('p', { class: 'aide' }, 'Le chantier sera créé « En préparation », puis choisi pour cette facture. Le budget et les dates se règlent dans l’écran Chantiers.'),
-      CHAMPS_CHANTIER.map(([cle, etiquette, indice]) => h('label', { class: 'bloc-champ' }, h('span', { class: 'etiquette' }, etiquette),
-        saisies[cle] = h('input', { class: 'champ', type: 'text', placeholder: indice, autocomplete: 'off', dataset: { champ: cle } })))],
+      CHAMPS_CHANTIER.map(([cle, etiquette, indice]) => {
+        if (cle === 'client' && fournirClient) { // texte libre avec suggestions (comme le « + Chantier » du volet)
+          const ci = champIntelligent({ etiquette, placeholder: indice, libre: true, fournir: fournirClient });
+          ci.entree.dataset.champ = cle;
+          saisies[cle] = ci.entree;
+          return h('div', { class: 'bloc-champ' }, h('span', { class: 'etiquette' }, etiquette), ci.element);
+        }
+        return h('label', { class: 'bloc-champ' }, h('span', { class: 'etiquette' }, etiquette),
+          saisies[cle] = h('input', { class: 'champ', type: 'text', placeholder: indice, autocomplete: 'off', dataset: { champ: cle } }));
+      })],
     executer: () => {
       const champs = Object.fromEntries(CHAMPS_CHANTIER.map(([cle]) => [cle, saisies[cle].value]));
       const probleme = verifierChantierCreation(champs);

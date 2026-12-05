@@ -8,6 +8,7 @@ import { clientBase, actionsBase, verifierAcces, obtenirBadge } from '../../os/a
 import { CODES_A_RECHARGER } from '../../os/actions-metier.js';
 import { annoncer } from '../../os/bonnes-nouvelles.js';
 import { annoncerCompteur } from '../../os/badges.js';
+import { fournirClients } from '../achatscommun/clients-chantiers.js';
 import { relireApresDecision } from './compteur-menu.js';
 import { creerDonnees } from './donnees.js';
 import { enteteListe } from '../crm/barre-liste.js';
@@ -381,6 +382,7 @@ export function rendreExaminer(conteneur, factureId, options = {}) {
   async function creerUnChantier() {
     let saisi = null;
     const r = await fenetreNouveauChantier({
+      fournirClient: fournirClients(() => d.chantiers ?? []),
       executer: async (champs) => {
         saisi = champs;
         try { return await donnees().creerChantier(champs); } catch (e) { if (CODES_A_RECHARGER.has(e?.code)) void charger(true); throw e; }
@@ -391,13 +393,16 @@ export function rendreExaminer(conteneur, factureId, options = {}) {
     const id = r.resultat?.chantier_id;
     const c = id !== undefined && id !== null ? d.chantiers?.find((x) => String(x.id) === String(id)) : d.chantiers?.find((x) => x.nom === saisi?.nom?.trim());
     if (!c) { void charger(true); return null; } // créé mais introuvable dans la liste relue : l'écran est relu, rien n'est choisi à tort
+    if (vivant) toast(`Chantier ajouté : ${c.nom ?? saisi?.nom ?? ''}`.trim(), { duree: DUREE_MESSAGE }); // comme le « + Chantier » du volet
     return { id: c.id, libelle: libelleChantier(c) };
   }
 
   /** Cadre d'un champ à choisir : « – ⓘ » (donnée manquante : la bulle dit pourquoi) posé sur le champ tant que rien n'est choisi et que le champ est fermé. */
   function avecManque(champ, choisi, raison, nom) {
+    const idManque = `manque-${Math.random().toString(36).slice(2, 8)}`;
+    if (!choisi) champ.entree.setAttribute('aria-describedby', idManque); // la raison est lue avec le champ
     return h('div', { class: `champ-avec-manque${choisi ? '' : ' sans-choix'}`, dataset: { role: 'champ-cadre' } },
-      champ.element, choisi ? null : h('span', { class: 'champ-manque' }, valeurManquante(raison, nom)));
+      champ.element, choisi ? null : h('span', { class: 'champ-manque', id: idManque }, valeurManquante(raison, nom)));
   }
 
   function fournirAgences(saisie) {
@@ -454,7 +459,8 @@ export function rendreExaminer(conteneur, factureId, options = {}) {
       surCreation: creerUneAgence, messageVide: messageTrop, cases: true, creerToujours: true, libelleCreer: 'Créer une agence',
       surChoix: (el) => { choixAgence = el ? { id: el.id, libelle: el.libelle } : null; agenceDevinee = false; erreurDecision = ''; majDecision(); },
     });
-    const champCh = champChantier(true);
+    const champCh = champChantier(listesPretes);
+    if (!listesPretes) champAgence.entree.disabled = true; // listes illisibles : rien à choisir (message + Réessayer au-dessus)
     const doublon = controles.find((c) => c.id === 'doublon' && (c.etat === 'anomalie' || c.etat === 'alerte'));
     const fauxAilleurs = controles.some((c) => c.confirmation === CONFIRMATION_IBAN_FAUX_AILLEURS); // A80
     const cadre = (cle, titre, badge, ...enfants) => h('section', { class: 'carte-section examiner-bloc cadre-decision', dataset: { cadre: cle } },
@@ -464,11 +470,11 @@ export function rendreExaminer(conteneur, factureId, options = {}) {
         h('button', { type: 'button', class: 'bouton bouton-secondaire', onclick: () => charger(true) }, icone('refresh-cw', { taille: 16 }), 'Réessayer')),
       // A : Chantier (facultatif)
       cadre('chantier', 'Chantier', 'facultatif',
-        h('div', { class: 'bloc-champ' }, avecManque(champCh, choixChantier, BULLE_AUCUN_CHANTIER, 'Chantier')),
+        h('div', { class: 'bloc-champ' }, avecManque(champCh, choixChantier || !listesPretes, BULLE_AUCUN_CHANTIER, 'Chantier')),
         chantierFerme ? h('p', { class: 'erreur', role: 'alert' }, chantierFerme) : (choixChantier ? null : h('p', { class: 'aide' }, AIDE_SANS_CHANTIER))),
       // B : Agence du fournisseur (obligatoire)
       cadre('agence', 'Agence du fournisseur', 'obligatoire',
-        h('div', { class: 'bloc-champ' }, avecManque(champAgence, choixAgence, BULLE_AGENCE_MANQUANTE, 'Agence du fournisseur')),
+        h('div', { class: 'bloc-champ' }, avecManque(champAgence, choixAgence || !listesPretes, BULLE_AGENCE_MANQUANTE, 'Agence du fournisseur')),
         agenceDevinee && choixAgence ? h('p', { class: 'aide', dataset: { role: 'agence-suggeree' } }, 'Agence proposée d’après la facture : vérifie qu’elle est bonne.') : null),
       // C : Ta décision (points d'attention, motif, boutons)
       cadre('decision', 'Ta décision',

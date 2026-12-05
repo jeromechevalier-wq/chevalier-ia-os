@@ -459,7 +459,7 @@ export function champIntelligent({
     let href = null;
     try { href = lienDe ? lienDe(el) : null; } catch { href = null; }
     if (!href) {
-      const li = h('li', { class: `suggestion${cases ? ' avec-case' : ''}${coche ? ' coche' : ''}`, role: 'option', id: `${idListe}-${k}`, 'aria-selected': 'false',
+      const li = h('li', { class: `suggestion${cases ? ' avec-case' : ''}${coche ? ' coche' : ''}`, role: 'option', id: `${idListe}-${k}`, 'aria-selected': 'false', 'aria-checked': cases ? String(!!coche) : null,
         onmousedown: (e) => e.preventDefault(), onclick: () => choisir(k) }, ...contenu);
       return { ligne: li, option: li };
     }
@@ -552,11 +552,13 @@ export function champIntelligent({
   entree.addEventListener('focus', () => clearTimeout(minuteurBlur));
   entree.addEventListener('input', () => {
     clearTimeout(minuteurBlur);
-    if (!multiple && choix && entree.value !== choix.libelle) { choix = null; effacer.hidden = true; racine.classList.remove('a-un-choix'); surChoix(null); }
+    // `cases` (liste à cocher) : taper filtre seulement ; le choix reste (case cochée) jusqu'à un autre choix ou la croix.
+    if (!multiple && !cases && choix && entree.value !== choix.libelle) { choix = null; effacer.hidden = true; racine.classList.remove('a-un-choix'); surChoix(null); }
     surSaisie(entree.value);
     ouvrir();
   });
   entree.addEventListener('focus', () => {
+    if (cases && !multiple && choix) entree.value = ''; // le placeholder (« Chercher ») invite à taper ; le choix reste coché dans la liste
     if (ouvrirAuFocus && !multiple) { entree.select?.(); ouvrir(true); } else if (entree.value && !choix && !multiple) ouvrir();
   });
   if (ouvrirAuFocus && !multiple) entree.addEventListener('click', () => { if (liste.hidden) ouvrir(true); });
@@ -582,7 +584,7 @@ export function champIntelligent({
   // La liste se ferme un instant après la perte du focus (le clic sur une suggestion a le temps d'aboutir) ;
   // si on revient dans le champ entre temps, cette fermeture différée est annulée.
   let minuteurBlur = null;
-  entree.addEventListener('blur', () => { minuteurBlur = setTimeout(fermerListe, 120); });
+  entree.addEventListener('blur', () => { minuteurBlur = setTimeout(() => { fermerListe(); if (cases && !multiple && choix) synchroniser(); }, 120); }); // `cases` : sans nouveau choix, le champ redit le choix courant
 
   if (texteInitial) entree.value = texteInitial;
   synchroniser();

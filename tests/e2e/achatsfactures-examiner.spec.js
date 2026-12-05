@@ -140,6 +140,7 @@ async function poserFauxReseau(page, options = {}) {
       if (u.pathname === '/actions') {
         if (corps.action === 'rouvrir') { ecrire(() => Object.assign(f, { statut: 'a_valider', date_decision: null, decide_par: null, chantier_id: null })); return rep({ ok: true }); }
         if (corps.action === 'relier_chantier') { ecrire(() => { f.chantier_id = corps.chantier_id; }); return rep({ ok: true }); }
+        if (corps.action === 'creer_chantier' && faux.refusCreationChantier) return rep({ ok: false, erreur: faux.refusCreationChantier }, 400);
         if (corps.action === 'creer_chantier') { faux.chantiers.push({ id: 'ch-neuf', nom: corps.nom, client: corps.client ?? null, adresse: corps.adresse ?? null, statut: corps.statut ?? 'en_preparation', code: corps.code ?? 'CH-9', archive: false }); return rep({ ok: true, chantier_id: 'ch-neuf' }); }
         if (corps.action === 'creer_agence') { faux.agences.push({ id: 'ag-neuve', fournisseur_id: 'fo1', siret: corps.siret ?? null, nom_agence: corps.nom_agence ?? null, ville: corps.ville ?? null, actif: true, fusionne_dans: null }); return rep({ ok: true, agence_id: 'ag-neuve', fournisseur_id: 'fo1', existait: false }); }
       }
@@ -1052,6 +1053,7 @@ test('5.4 la dernière ligne de chaque liste ouverte est « Créer … » ; aucu
   await fenetre.getByRole('button', { name: 'Créer le chantier' }).click();
   await expect(page.getByRole('dialog')).toHaveCount(0);
   await expect(champCh).toHaveValue(/École des essais/);
+  await expect(page.locator('.toast')).toContainText('Chantier ajouté : École des essais'); // comme le « + Chantier » du volet
   expect((await gestesPorte(page)).filter((g) => g.action === 'creer_chantier')).toEqual([{ nom: 'École des essais', statut: 'en_preparation', action: 'creer_chantier' }]);
   await bloc(page, 'decision').locator('[data-action="accepter"]').click();
   await expect(page.locator('[data-role="statut"]')).toHaveText('Acceptée');
@@ -1060,7 +1062,8 @@ test('5.4 la dernière ligne de chaque liste ouverte est « Créer … » ; aucu
 
 test('5.4b agence : la dernière ligne de la liste est « Créer une agence » (texte fixe) ; elle reste seule quand la recherche ne trouve rien', async ({ page }, info) => {
   test.skip(estTelephone(page), 'ordinateur seulement');
-  await ouvrirExaminer(page, 'a3'); // aucune agence devinée : taper dans le champ ne redessine pas les cadres (taper efface un choix, et l'effacement redessine)
+  await ouvrirExaminer(page, 'a1');
+  await expect(cadre(page, 'agence').locator('[data-role="agence-suggeree"]')).toBeVisible();
   const champ = cadre(page, 'agence').getByRole('combobox', { name: 'Agence du fournisseur' });
   await champ.click();
   await expect(cadre(page, 'agence').getByRole('option').last()).toHaveText('Créer une agence');
@@ -1091,19 +1094,98 @@ test('5.5 la liste affiche une case par ligne, cochée sur le choix courant ; «
   await expect(champ).toHaveValue(/Loxbel Location/);
 });
 
-test('5.5b taper dans la liste filtre ; « Créer » reste en dernier', async ({ page }, info) => {
+test('5.5c taper dans un champ déjà rempli filtre sans effacer le choix : la liste reste ouverte, la case reste cochée, le champ redit le choix en quittant', async ({ page }, info) => {
   test.skip(estTelephone(page), 'ordinateur seulement');
-  await ouvrirExaminer(page, 'a3');
+  await ouvrirExaminer(page, 'a1');
+  await expect(cadre(page, 'agence').locator('[data-role="agence-suggeree"]')).toBeVisible();
   const champ = cadre(page, 'agence').getByRole('combobox', { name: 'Agence du fournisseur' });
-  await champ.click();
   const liste = cadre(page, 'agence').locator('.suggestions');
-  await expect(liste.locator('.suggestion:not(.suggestion-creer)')).toHaveCount(2);
-  await expect(liste.locator('.suggestion-case.cochee')).toHaveCount(0); // rien de choisi : aucune case cochée
-  await champ.fill('Loxbel');
+  await champ.click();
+  await expect(champ).toHaveValue(''); // le placeholder « Chercher » invite à taper
+  await expect(champ).toHaveAttribute('placeholder', 'Chercher');
+  await champ.pressSequentially('Lox');
+  await expect(liste).toBeVisible();
   await expect(liste.locator('.suggestion:not(.suggestion-creer)')).toHaveCount(1);
   await expect(liste.locator('.suggestion').last()).toHaveClass(/suggestion-creer/);
+  await expect(cadre(page, 'agence').locator('[data-role="agence-suggeree"]')).toBeVisible(); // le choix n'a pas été effacé
+  await expect(bloc(page, 'decision').locator('[data-action="accepter"]')).toBeEnabled();
+  await champ.fill('');
+  await expect(liste.locator('.suggestion-case.cochee')).toHaveCount(1); // la case de l'agence choisie est cochée
+  await expect(liste.locator('.suggestion.coche')).toContainText('Point Q Matériaux');
+  await champ.fill('Lox');
+  await page.locator('h1').click(); // quitter le champ sans choisir
+  await expect(champ).toHaveValue(/Point Q Matériaux/); // il redit le choix courant
+  await expect(liste).toBeHidden();
+  await champ.click();
+  await champ.fill('Lox');
   await liste.locator('.suggestion:not(.suggestion-creer)').click();
   await expect(champ).toHaveValue(/Loxbel Location/);
+});
+
+test('5.9 options de champIntelligent sans effet par défaut (comportement) : ni case, ni « Créer » sans texte, libellé « Créer « texte » » conservé', async ({ page }) => {
+  test.skip(estTelephone(page), 'ordinateur seulement');
+  await ouvrirExaminer(page, 'a1');
+  const r = await page.evaluate(async () => {
+    const { champIntelligent } = await import('/js/os/ui.js');
+    const fournir = (saisie) => ({ resultats: [{ id: '1', libelle: 'Alpha', segments: [{ texte: 'Alpha', fort: false }] }], creer: saisie.length > 2 ? saisie : undefined });
+    const dessiner = (options) => { const c = champIntelligent({ etiquette: 'Essai', fournir, valeur: { id: '1', libelle: 'Alpha' }, ...options }); document.body.append(c.element); return c; };
+    const lire = (c, texte) => { c.entree.value = texte; c.entree.dispatchEvent(new Event('input')); const l = c.element.querySelector('.suggestions'); return { cases: l.querySelectorAll('.suggestion-case').length, creer: [...l.querySelectorAll('.suggestion-creer')].map((e) => e.textContent.trim()), fixe: l.querySelectorAll('.creer-fixe').length, effaceChoix: !c.choix() }; };
+    const defaut = dessiner({ surCreation: async () => null });
+    const sansTexte = lire(defaut, 'A');
+    const avecTexte = lire(defaut, 'Zeta');
+    const sansCreation = lire(dessiner({}), 'Zeta');
+    return { sansTexte, avecTexte, sansCreation };
+  });
+  expect(r.sansTexte).toEqual({ cases: 0, creer: [], fixe: 0, effaceChoix: true }); // défaut : taper efface le choix (comportement des autres écrans)
+  expect(r.avecTexte.creer).toEqual(['Créer « Zeta »']);
+  expect(r.avecTexte.cases + r.avecTexte.fixe).toBe(0);
+  expect(r.sansCreation.creer).toEqual([]);
+});
+
+test('5.10 refus du serveur à la création d’un chantier : la fenêtre reste ouverte avec le message, rien n’est choisi ni annoncé', async ({ page }) => {
+  test.skip(estTelephone(page), 'ordinateur seulement');
+  await ouvrirExaminer(page, 'a1');
+  await expect(cadre(page, 'agence').locator('[data-role="agence-suggeree"]')).toBeVisible();
+  await page.evaluate(() => { window.__faux.refusCreationChantier = 'Création refusée : chantier en double.'; });
+  await cadre(page, 'chantier').getByRole('combobox').click();
+  await cadre(page, 'chantier').getByRole('option').last().click();
+  const fenetre = page.getByRole('dialog');
+  await fenetre.locator('[data-champ="nom"]').fill('Chantier refusé');
+  await fenetre.getByRole('button', { name: 'Créer le chantier' }).click();
+  await expect(fenetre.locator('[data-erreur="fenetre"]')).toContainText('Création refusée : chantier en double.');
+  await expect(fenetre).toBeVisible();
+  await expect(fenetre.locator('[data-champ="nom"]')).toHaveValue('Chantier refusé'); // la saisie est gardée
+  await expect(page.locator('.toast')).toHaveCount(0);
+  await fenetre.getByRole('button', { name: 'Annuler' }).click();
+  await expect(cadre(page, 'chantier').locator('[data-role="donnee-manquante"]')).toHaveCount(1); // toujours aucun chantier
+});
+
+test('5.11 au clavier : flèches bas puis Entrée sur « Créer un chantier » ouvre la fenêtre ; clients déjà connus proposés dans « Client »', async ({ page }) => {
+  test.skip(estTelephone(page), 'ordinateur seulement');
+  await ouvrirExaminer(page, 'a1');
+  await expect(cadre(page, 'agence').locator('[data-role="agence-suggeree"]')).toBeVisible();
+  const champ = cadre(page, 'chantier').getByRole('combobox', { name: 'Chantier' });
+  await champ.click();
+  await page.keyboard.press('ArrowDown', { delay: 20 }); await page.keyboard.press('ArrowDown'); await page.keyboard.press('ArrowDown'); // 2 chantiers, puis la ligne « Créer »
+  await expect(cadre(page, 'chantier').locator('.suggestion-creer.actif')).toHaveText('Créer un chantier');
+  await page.keyboard.press('Enter');
+  const fenetre = page.getByRole('dialog');
+  await expect(fenetre.getByRole('heading', { name: 'Nouveau chantier' })).toBeVisible();
+  await fenetre.locator('[data-champ="client"]').fill('Client fic');
+  await expect(fenetre.getByRole('option', { name: 'Client fictif' })).toBeVisible(); // client d'un chantier existant
+});
+
+test('5.12 listes illisibles : les champs sont éteints, pas de « – ⓘ » trompeur, message et « Réessayer » inchangés', async ({ page }) => {
+  test.skip(estTelephone(page), 'ordinateur seulement');
+  await ouvrirListe(page);
+  await page.evaluate(() => { window.__faux.listesEnPanne = true; });
+  await page.locator('article[data-facture="a1"], tr[data-facture="a1"]').first().click();
+  await expect(page.locator('[data-role="examiner"] [data-etat="chargement"]')).toHaveCount(0);
+  await expect(bloc(page, 'decision').locator('[data-etat="listes-illisibles"]')).toBeVisible();
+  await expect(cadre(page, 'chantier').getByRole('combobox')).toBeDisabled();
+  await expect(cadre(page, 'agence').getByRole('combobox')).toBeDisabled();
+  await expect(bloc(page, 'decision').locator('[data-role="donnee-manquante"]')).toHaveCount(0);
+  await expect(bloc(page, 'decision').locator('[data-action="accepter"]')).toBeDisabled();
 });
 
 test('5.6 avec des alertes : bloc gris à barre jaune, sans orange, « N points d’attention », jamais le mot « avertissement »', async ({ page }, info) => {
