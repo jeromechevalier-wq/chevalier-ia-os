@@ -85,6 +85,7 @@ function jeu(x = {}) {
  * `window.__modeMois` / `window.__modeDetail` : 'panne' fait échouer la lecture des mois (bloc de la fiche) / du détail (ⓘ) ; `window.__lectures` compte les lectures par vue.
  */
 async function poserBase(page, donnees = jeu(), modeSurcout = 'ok') {
+  await page.addInitScript(() => { window.__fournisseursAncienne = true; }); // ces tests décrivent l'ancienne fiche dans la page (repli sans onglets) : crochet des émulateurs
   await ecrireDocument('base_parametres/connexion', CONNEXION());
   await page.addInitScript(([d, mode]) => {
     const etat = JSON.parse(JSON.stringify(d));
