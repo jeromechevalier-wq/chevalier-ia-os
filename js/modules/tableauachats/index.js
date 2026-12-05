@@ -16,6 +16,9 @@ import { NEGOCIATIONS_A_VUES, adresseDeVue, vueDeSegments } from './vues-negocia
 import { etatDepartDuPoste, etatApresChangementDeVue, etatValide } from './etat-negociations.js';
 import { negociationsAVues } from '../achatscommun/negociations-vues-branche.js';
 import { posteDeFournisseur } from '../achatscommun/onglet-fournisseur-liens.js';
+import { HAUSSES_A_VUES, adresseDeVue as adresseDeVueHausses, vueDeSegments as vueDeSegmentsHausses } from './vues-hausses.js';
+import { etatDepartDuPoste as etatDepartHausses } from './etat-hausses.js';
+import { haussesAVues } from '../achatscommun/hausses-vues-branche.js';
 
 // Feuille de style propre au module, ajoutée au premier affichage (index.html reste inchangé).
 function ajouterFeuille() {
@@ -29,6 +32,8 @@ function ajouterFeuille() {
 
 // Page à vues de « Négociations » (PR P7) : l'interrupteur et le crochet de test (émulateurs seulement) sont dans achatscommun/negociations-vues-branche.js.
 const listeAVues = () => negociationsAVues(NEGOCIATIONS_A_VUES);
+// Page à vues de « Prix et hausses » (PR P9) : l'interrupteur et le crochet de test (émulateurs seulement) sont dans achatscommun/hausses-vues-branche.js.
+const listeHaussesAVues = () => haussesAVues(HAUSSES_A_VUES);
 const AVIS_VUE_INCONNUE = 'Cette vue n’existe pas : la vue « À traiter » est affichée.';
 
 /** Ce que fait un clic sur une ligne : ouvrir (ou retrouver) l'onglet de son fournisseur. Une erreur de la coque ne bloque jamais l'écran. */
@@ -119,7 +124,21 @@ export function afficher(conteneur, segs, ctx = {}) {
     nombreDeLEcran = promesse;
     promesse.then(() => { if (nombreDeLEcran === promesse) nombreDeLEcran = null; });
   };
-  montee = rendreEcran(conteneur, { hausses: segs[1] === FILTRE_HAUSSES, surPremierNombre });
+  const surHausses = segs[1] === FILTRE_HAUSSES;
+  const aVuesHausses = listeHaussesAVues();
+  const devHausses = surHausses && segs[2] === 'dev';
+  // Interrupteur faux et adresse qui n'est pas `hausses/dev…` : l'ANCIENNE page, strictement inchangée.
+  if (!aVuesHausses && !devHausses) {
+    montee = rendreEcran(conteneur, { hausses: surHausses, surPremierNombre });
+  } else {
+    // B1 : la page à vues reste dans la famille d'adresses où elle a été montée (la clé du poste ne change pas, l'état gardé survit). Sur `hausses…` : la vue de l'adresse ; sur `tableau` : aucune vue d'adresse.
+    const famille = surHausses ? vueDeSegmentsHausses(segs.slice(2), aVuesHausses) : null;
+    if (famille && !famille.canonique) remplacerAdresse(adresseDeVueHausses(famille.vue, aVuesHausses)); // alias ou vue inconnue : adresse canonique, sans entrée d'historique
+    const etatDepart = etatDepartHausses(poste?.etat ?? null, famille ? famille.vue : null);
+    montee = rendreEcran(conteneur, { hausses: surHausses, surPremierNombre, vues: {
+      aVues: aVuesHausses, vueId: famille ? famille.vue : (etatDepart?.vue ?? null), surHausses, avis: famille?.inconnue ? AVIS_VUE_INCONNUE : null, etatDepart, surEtat: poste ? garderDe(poste) : null,
+    } });
+  }
   conteneur.scrollTop = 0;
   return quitter;
 }

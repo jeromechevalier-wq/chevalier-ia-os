@@ -25,6 +25,7 @@
 .page-tableauachats .ta-tuile { background: var(--panneau); border: 1px solid var(--bordure); border-radius: var(--rayon-carte); padding: var(--esp-7) var(--esp-8); min-width: 0; display: flex; flex-direction: column; gap: var(--esp-4); }
 .page-tableauachats .ta-quart { grid-column: span 3; } .page-tableauachats .ta-tiers { grid-column: span 4; } .page-tableauachats .ta-moitie { grid-column: span 6; } .page-tableauachats .ta-pleine { grid-column: 1 / -1; }
 .page-tableauachats .ta-tuile h3 { margin: 0; font-size: var(--fs-menu); font-weight: var(--poids-moyen); display: flex; align-items: center; gap: var(--esp-3); overflow-wrap: anywhere; }
+.page-tableauachats .ta-tuile-tete { display: flex; align-items: center; gap: var(--esp-3); flex-wrap: wrap; }
 .page-tableauachats .ta-chiffre { margin: 0; font-size: calc(var(--fs-chiffre) * 1.2); font-weight: var(--poids-moyen); line-height: 1.15; font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
 .page-tableauachats .ta-sous, .page-tableauachats .ta-variation, .page-tableauachats .ta-tuile-vide { margin: 0; color: var(--texte2); font-size: var(--fs-texte); overflow-wrap: anywhere; }
 .page-tableauachats .ta-phrase { margin: 0; color: var(--texte); font-size: var(--fs-texte); line-height: 1.5; overflow-wrap: anywhere; }

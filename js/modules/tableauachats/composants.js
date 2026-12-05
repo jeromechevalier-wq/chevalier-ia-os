@@ -23,9 +23,12 @@ export function lireCouleurs(racine = document.documentElement) {
 export { graphique } from '../achatscommun/graphique.js';
 
 // ------------------------------------------------------------------ cartes et chiffres
-/** Carte d'une tuile : titre, « i » d'aide (texte simple), contenu. `large` : quart | tiers | moitie | pleine. */
-export function carte({ titre, aide = '', large = 'moitie', role = '' }, ...enfants) {
-  return h('section', { class: `ta-tuile ta-${large}`, 'aria-label': titre, dataset: role ? { role } : {} }, h('h3', {}, titre, iconeInfo(aide, titre)), ...enfants);
+/** Carte d'une tuile : titre, « i » d'aide (texte simple), contenu. `large` : quart | tiers | moitie | pleine. `apres` : un nœud à droite du titre (facultatif). */
+export function carte({ titre, aide = '', large = 'moitie', role = '', apres = null }, ...enfants) {
+  const section = h('section', { class: `ta-tuile ta-${large}`, 'aria-label': titre, dataset: role ? { role } : {} }, h('h3', {}, titre, iconeInfo(aide, titre)), ...enfants);
+  // `apres` (PR P9) : un nœud posé à droite du titre, dans la même rangée (le bouton « Vue ▾ » de Prix et hausses). Sans lui, le balisage est celui d'avant.
+  if (apres) section.prepend(h('div', { class: 'ta-tuile-tete' }, section.firstElementChild, apres));
+  return section;
 }
 export const vide = (filtre) => h('p', { class: 'ta-tuile-vide', role: 'status', dataset: { role: 'tuile-vide' } }, filtre ? 'Aucun résultat avec ces filtres.' : 'Pas encore de données.');
 export const alerte = (texte) => h('p', { class: 'ta-alerte', role: 'status', style: { gridColumn: '1 / -1' } }, texte);

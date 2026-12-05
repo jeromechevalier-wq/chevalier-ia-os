@@ -1,0 +1,5 @@
+// Page à vues de « Prix et hausses » : ce fichier dit si elle est LA page. Réponse : l'interrupteur (passé par l'appelant), ou le crochet de test `window.__haussesVues = true`
+// en mode émulateurs SEULEMENT (comme le portail). Hors émulateurs, le crochet est ignoré.
+import { MODE_EMULATEURS } from '../../os/firebase.js';
+
+export const haussesAVues = (interrupteur) => interrupteur === true || (MODE_EMULATEURS && window.__haussesVues === true);
