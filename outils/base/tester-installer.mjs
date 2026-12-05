@@ -339,6 +339,83 @@ try {
     }
   });
 
+  // ---------------------------------------------------------------- 5 bis. Instance PARTAGÉE avec une vraie base (--voisine-reelle, choix M1 du 05/12/2026)
+  // Ici « achats » est créée dans l'instance jetable d'essai : une voisine témoin, que le programme ne doit jamais joindre ni changer.
+  const appartenances = () => sql('postgres', "select coalesce(string_agg(x, ',' order by x), '') from (select roleid::regrole || '>' || member::regrole || '/' || grantor::regrole || ':' || admin_option || inherit_option || set_option as x from pg_auth_members) t");
+  const voisineIntacte = (quand) => {
+    assert.equal(sql('achats', 'select v from temoin'), 'intact', `${quand} : témoin d'achats`);
+    assert.equal(sql('achats', "select count(*) from pg_tables where schemaname = 'public'"), '1', `${quand} : achats n'a aucune table en plus`);
+  };
+  verifier('I-14 --voisine-reelle : refusée sans l\'option ; refusée si la voisine est absente, mal écrite, « postgres », une base d\'essai ou la cible ; refusée si une AUTRE vraie base existe', () => {
+    sql('postgres', 'create database achats');
+    sql('achats', "create table temoin (v text); insert into temoin values ('intact')");
+    const avant = appartenances();
+    for (const plus of [[], ['--pour-de-bon'], ['--pour-de-bon', '--creer']]) {
+      const x = installer([...COMMUN, ...plus]);
+      assert.equal(x.status, 2, `sans option ${plus.join(' ')} : code ${x.status}\n${x.stdout}${x.stderr}`);
+      assert.match(x.stdout, /Refus : cette instance contient une base applicative/);
+    }
+    for (const n of ['postgres', 'template1', 'achats ', 'achats\n', 'achats; drop database achats', "achats' or '1'='1", 'Achats', '', BASE, 'chevalier_ia_autreessai_db']) {
+      const x = installer([...COMMUN, '--voisine-reelle', n, '--pour-de-bon']);
+      assert.equal(x.status, 2, `voisine « ${n} » : code ${x.status}\n${x.stdout}${x.stderr}`);
+      assert.match(x.stderr, /^Refus/, `voisine « ${n} »`);
+    }
+    // Un nom de bonne forme mais absent de l'instance (faute de frappe) : refus avant tout geste.
+    const absent = installer([...COMMUN, '--voisine-reelle', 'chevalier_ia_absente_db', '--pour-de-bon']);
+    assert.equal(absent.status, 2, absent.stdout + absent.stderr);
+    assert.match(absent.stdout, /n'existe pas dans cette instance/);
+    // La cible ne peut pas être la voisine.
+    assert.equal(installer(['--base', 'achats', '--espace', ESPACE, '--voisine-reelle', 'achats', '--pour-de-bon']).status, 2);
+    // Une SECONDE vraie base dans l'instance : l'exception ne couvre que la base nommée, pas celle-là.
+    sql('postgres', 'create database chevalier_ia_autre_db');
+    for (const plus of [[], ['--pour-de-bon']]) {
+      const x = installer([...COMMUN, '--voisine-reelle', 'achats', ...plus]);
+      assert.equal(x.status, 2, `autre vraie base : code ${x.status}\n${x.stdout}${x.stderr}`);
+      assert.match(x.stdout, /Refus : cette instance contient une base applicative/);
+    }
+    sql('postgres', 'drop database chevalier_ia_autre_db');
+    assert.equal(appartenances(), avant, 'aucune appartenance changée par un refus');
+    voisineIntacte('après les refus');
+  });
+
+  verifier('I-15 --voisine-reelle achats : répétition à blanc puis installation, la voisine et les appartenances sont intactes ; rien n\'est joint à « achats »', () => {
+    const avant = appartenances();
+    const a = installer([...COMMUN, '--voisine-reelle', 'achats']);
+    assert.equal(a.status, 0, a.stdout + a.stderr);
+    assert.match(a.stdout, /instance PARTAGÉE avec la VRAIE base « achats »/);
+    assert.match(a.stdout, /Répétition à blanc réussie : RIEN n'a été écrit/);
+    assert.equal(appartenances(), avant);
+    // --pour-de-bon passe d'abord par la répétition à blanc.
+    const x = installer([...COMMUN, '--voisine-reelle', 'achats', '--pour-de-bon']);
+    assert.equal(x.status, 0, x.stdout + x.stderr);
+    assert.match(x.stdout, /répétition à blanc[\s\S]*terminée par « commit »/);
+    assert.equal(appartenances(), avant, 'mêmes appartenances, mêmes options, avant et après');
+    voisineIntacte('après l\'installation');
+    assert.equal(sql('achats', "select count(*) from pg_stat_activity where datname = 'achats' and application_name = 'installer-base-essai'"), '0', 'le programme ne se connecte pas à achats');
+    // Un rejeu complet reste sans effet sur la voisine.
+    assert.equal(installer([...COMMUN, '--voisine-reelle', 'achats', '--pour-de-bon']).status, 0);
+    assert.equal(appartenances(), avant);
+    voisineIntacte('après le rejeu');
+  });
+
+  verifier('I-16 --voisine-reelle : une appartenance qui existe et dont les options changeraient est REFUSÉE (rien n\'est changé, ni à blanc ni pour de bon)', () => {
+    // La vraie porte hérite des droits de « porte » (inherit true) : l'installation (inherit false, set true) la changerait. Elle doit s'arrêter.
+    sql('postgres', `grant porte to ${COMPTE} with inherit true, set true`);
+    const avant = appartenances();
+    for (const plus of [[], ['--pour-de-bon']]) {
+      const x = installer([...COMMUN, '--voisine-reelle', 'achats', ...plus]);
+      assert.equal(x.status, 1, `${plus.join(' ')} : code ${x.status}\n${x.stdout}${x.stderr}`);
+      assert.match(x.stdout, /une appartenance de rôle qui existait a changé/);
+      assert.doesNotMatch(x.stdout, /terminée par « commit »/);
+    }
+    assert.equal(appartenances(), avant, 'les options n\'ont pas été touchées');
+    assert.equal(sql('postgres', `select pg_has_role('${COMPTE}', 'porte', 'usage')`), 't');
+    voisineIntacte('après le refus d\'appartenance');
+    sql('postgres', `grant porte to ${COMPTE} with inherit false, set true`);   // retour à l'état d'avant l'essai
+    assert.equal(installer([...COMMUN, '--voisine-reelle', 'achats', '--pour-de-bon']).status, 0, 'état rétabli : l\'installation repasse');
+    sql('postgres', 'drop database achats with (force)');
+  });
+
   // ---------------------------------------------------------------- 6. Le secret
   verifier('I-13 le mot de passe n\'apparaît dans aucune sortie, ni dans les arguments de psql', () => {
     assert.ok(sorties.length > 50, `${sorties.length} sorties lues`);

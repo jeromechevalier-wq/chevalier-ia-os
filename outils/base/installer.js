@@ -10,6 +10,11 @@
 //
 //   Après la connexion : une instance qui contient une base applicative qui n'est pas une base d'essai (« achats », « chevalier_ia_…_db » sans « essai ») est
 //   refusée (code 2) : les rôles sont ceux de l'instance. Et le compte de --compte est refusé s'il a un pouvoir d'administration ou s'il est le compte qui installe.
+//   SEULE EXCEPTION, nommée (décision de Jérôme du 05/12/2026, choix « M1 » : la base d'essai d'un client dans l'instance partagée avec sa vraie base) :
+//   --voisine-reelle <nom exact> exempte CETTE base et aucune autre, seulement si elle existe dans l'instance. Le nom passe par une liste blanche de forme
+//   (« achats » ou chevalier_ia_<…>_db ; ni « postgres », ni une base d'essai, ni la cible) puis par une variable de psql, jamais collé dans du SQL. Le programme
+//   ne se connecte JAMAIS à cette base. En contrepartie, la transaction (à blanc comme pour de bon) relève les appartenances de rôles (pg_auth_members) avant la
+//   première migration et s'arrête si l'une d'elles, existante, a changé d'options (admin, inherit, set) : c'est ce qui protège la vraie base voisine.
 //
 // CE QU'IL FAIT :
 //   1. une RÉPÉTITION À BLANC, toujours : toutes les migrations dans UNE transaction (lock_timeout 5 s), puis preparer_espace(<espace>),
@@ -31,6 +36,7 @@
 // Utilisation :
 //   node outils/base/installer.js --base chevalier_ia_<espace>essai_db --espace <espace>essai [--compte <compte de connexion>]                 (à blanc)
 //   node outils/base/installer.js --base … --espace … [--compte …] --pour-de-bon [--creer]
+//   node outils/base/installer.js --base … --espace … [--compte …] --voisine-reelle <nom exact de la vraie base de l'instance> [--pour-de-bon]   (instance partagée seulement)
 //   node outils/base/installer.js --base … --espace … [--compte …] --pour-de-bon --remise-a-zero --confirmer chevalier_ia_<espace>essai_db
 // Essai sur une base jetable du Mac : node outils/base/tester-installer.mjs   (ce programme n'est jamais essayé sur une vraie base).
 // Binaires : psql de ~/Applications/Postgres.app/Contents/Versions/17/bin, ou le dossier donné par PG_BIN.
@@ -67,6 +73,21 @@ function verifierNomBase(nom) {
   return m[1];
 }
 
+/**
+ * La seule base non d'essai que l'instance a le droit de contenir (--voisine-reelle). Liste blanche de forme : « achats » ou chevalier_ia_<minuscules, chiffres, _>_db,
+ * 63 caractères au plus ; jamais « postgres » ni une base de service, jamais une base d'essai, jamais la cible de l'installation. Rend le nom ou lève un Refus.
+ */
+function verifierVoisine(voisine, base) {
+  if (voisine === undefined) return undefined;
+  if (typeof voisine !== 'string' || voisine.length > 63 || !/^(achats|chevalier_ia_[a-z0-9_]+_db)$/.test(voisine)) {
+    throw new Refus('Refus : --voisine-reelle attend le nom exact d\'une vraie base de l\'instance (« achats » ou chevalier_ia_<espace>_db, minuscules, chiffres et « _ » seulement).');
+  }
+  if (FORME_BASE_ESSAI.test(voisine) || voisine === base) {
+    throw new Refus('Refus : --voisine-reelle ne peut être ni une base d\'essai ni la base à installer.');
+  }
+  return voisine;
+}
+
 /** L'espace donné doit être EXACTEMENT celui du nom de la base (égalité stricte : un espace d'essai n'a ni tiret ni autre écriture). */
 function verifierEspace(espace, espaceDuNom) {
   if (typeof espace !== 'string' || !/^[a-z0-9]{8,16}$/.test(espace)) {
@@ -91,7 +112,7 @@ function verifierCompte(compte) {
 
 /** Lit les arguments. Rend { base, espace, compte, pourDeBon, creer, remiseAZero, confirmer, couper, connexionFichier }. */
 function lireArguments(argv) {
-  const avecValeur = { '--base': 'base', '--espace': 'espace', '--compte': 'compte', '--confirmer': 'confirmer', '--connexion': 'connexionFichier' };
+  const avecValeur = { '--base': 'base', '--espace': 'espace', '--compte': 'compte', '--confirmer': 'confirmer', '--connexion': 'connexionFichier', '--voisine-reelle': 'voisineReelle' };
   const sansValeur = { '--pour-de-bon': 'pourDeBon', '--creer': 'creer', '--remise-a-zero': 'remiseAZero', '--couper-les-connexions': 'couper' };
   const o = {};
   for (let i = 0; i < argv.length; i += 1) {
@@ -104,7 +125,7 @@ function lireArguments(argv) {
       o[sansValeur[a]] = true;
     } else {
       // Un argument inconnu n'est jamais ignoré (une faute de frappe sur --pour-de-bon ne doit pas devenir autre chose en silence).
-      throw new Refus('Refus : argument inconnu. Arguments : --base, --espace, --compte, --connexion, --pour-de-bon, --creer, --remise-a-zero, --confirmer, --couper-les-connexions.');
+      throw new Refus('Refus : argument inconnu. Arguments : --base, --espace, --compte, --connexion, --voisine-reelle, --pour-de-bon, --creer, --remise-a-zero, --confirmer, --couper-les-connexions.');
     }
   }
   return o;
@@ -116,6 +137,7 @@ function preparerPlan(argv) {
   const espaceDuNom = verifierNomBase(o.base);
   const espace = verifierEspace(o.espace, espaceDuNom);
   const compte = verifierCompte(o.compte);
+  const voisineReelle = verifierVoisine(o.voisineReelle, o.base);
   if (o.remiseAZero) {
     if (!o.pourDeBon) throw new Refus('Refus : --remise-a-zero supprime la base d\'essai : il exige aussi --pour-de-bon.');
     if (o.confirmer !== o.base) {
@@ -126,7 +148,7 @@ function preparerPlan(argv) {
     if (o.couper) throw new Refus('Refus : --couper-les-connexions ne sert qu\'avec --remise-a-zero.');
   }
   if (o.creer && !o.pourDeBon) throw new Refus('Refus : --creer ne sert qu\'avec --pour-de-bon (une répétition à blanc ne crée rien).');
-  return { base: o.base, espace, compte, pourDeBon: !!o.pourDeBon, creer: !!o.creer, remiseAZero: !!o.remiseAZero, couper: !!o.couper, connexionFichier: o.connexionFichier };
+  return { base: o.base, espace, compte, pourDeBon: !!o.pourDeBon, creer: !!o.creer, remiseAZero: !!o.remiseAZero, couper: !!o.couper, connexionFichier: o.connexionFichier, voisineReelle };
 }
 
 function estDansLeDepot(fichier) {
@@ -178,7 +200,7 @@ const entreApostrophes = (chemin) => `'${chemin.replace(/\\/g, '\\\\').replace(/
  * Le script joué par psql : UNE transaction. Les valeurs (espace, compte) n'y sont jamais collées : elles arrivent par des variables de psql
  * (:'espace', :'compte'), que psql met lui-même entre apostrophes. `fin` = 'rollback' (à blanc) ou 'commit'.
  */
-function ecrireScript(migrations, { avecCompte, fin }) {
+function ecrireScript(migrations, { avecCompte, fin, protegerAppartenances = false }) {
   if (fin !== 'rollback' && fin !== 'commit') throw new Error('fin invalide');
   const l = [];
   l.push('\\set ON_ERROR_STOP 1');
@@ -210,6 +232,11 @@ begin
   end if;
 end $$;`);
   }
+  if (protegerAppartenances) {
+    // Instance partagée avec une vraie base (--voisine-reelle) : les appartenances de rôles sont celles de l'instance. Instantané AVANT la première migration,
+    // comparé après le geste « grant » (voir plus bas). La table temporaire disparaît avec la transaction (commit comme rollback).
+    l.push('create temp table installer_appartenances_avant on commit drop as select roleid, member, grantor, admin_option, inherit_option, set_option from pg_catalog.pg_auth_members;');
+  }
   for (const f of migrations) l.push(`\\i ${entreApostrophes(f)}`);
   // Les gestes d'installation d'un espace (compte propriétaire) : 050 (registre et mode d'emploi), 055 (étiquettes de départ du Courrier).
   l.push("select public.preparer_espace(:'espace');");
@@ -223,6 +250,25 @@ begin
   foreach v_role in array array[${ROLES_DU_COMPTE.map((r) => `'${r}'`).join(', ')}] loop
     execute format('grant %I to %I with inherit false, set true', v_role, v_compte);
   end loop;
+end $$;`);
+  }
+  if (protegerAppartenances) {
+    // Aucune appartenance qui existait ne doit avoir disparu ni changé d'options (ligne par ligne, puis rôle par rôle : une 2e ligne d'un autre auteur du
+    // « grant » compte aussi). Les appartenances NOUVELLES (rôles créés par l'installation) sont permises.
+    l.push(`do $$
+begin
+  if exists (select 1 from installer_appartenances_avant a
+              where not exists (select 1 from pg_catalog.pg_auth_members m
+                                 where m.roleid = a.roleid and m.member = a.member and m.grantor = a.grantor
+                                   and m.admin_option = a.admin_option and m.inherit_option = a.inherit_option and m.set_option = a.set_option)) then
+    raise exception 'installer : une appartenance de rôle qui existait a changé ou disparu (instance partagée avec une vraie base) : rien n''est fait';
+  end if;
+  if exists (select 1 from (select roleid, member, bool_or(admin_option) a, bool_or(inherit_option) i, bool_or(set_option) s from installer_appartenances_avant group by 1, 2) a
+              join (select roleid, member, bool_or(admin_option) a, bool_or(inherit_option) i, bool_or(set_option) s from pg_catalog.pg_auth_members group by 1, 2) m
+                using (roleid, member)
+             where (a.a, a.i, a.s) is distinct from (m.a, m.i, m.s)) then
+    raise exception 'installer : une appartenance de rôle qui existait a changé d''options (instance partagée avec une vraie base) : rien n''est fait';
+  end if;
 end $$;`);
   }
   // Contrôles, dans la transaction : l'espace a bien reçu sa copie du registre, du mode d'emploi et ses étiquettes ; le compte est membre.
@@ -302,13 +348,27 @@ function installer(plan, cx, { env = process.env, dire = console.log } = {}) {
 
     // Une instance d'essai ne contient QUE des bases d'essai : les rôles (porte, robot_reflets…) sont ceux de l'instance, pas de la base. Les rendre au compte
     // de connexion, ou rejouer leurs droits, toucherait aussi une vraie base voisine. Aucune option pour passer outre.
-    const voisines = psql('postgres', ['-t', '-A'],
-      `select count(*) from pg_database where not datistemplate and (datname = 'achats' or datname ~ '^chevalier_ia_.*_db$') and datname !~ '${FORME_BASE_ESSAI_SQL}';\n`);
+    // Exception nommée : --voisine-reelle (valeur déjà passée par verifierVoisine), liée par une variable de psql, jamais collée dans le SQL.
+    const argsVoisine = plan.voisineReelle ? ['-v', `voisine=${plan.voisineReelle}`] : [];
+    if (plan.voisineReelle) {
+      const v = psql('postgres', ['-t', '-A', ...argsVoisine], "select count(*) from pg_database where datname = :'voisine' and not datistemplate;\n");
+      if (v.status !== 0) return echec('la liste des bases de l\'instance n\'a pas pu être lue : rien n\'est fait', v);
+      if (v.stdout.trim() !== '1') {
+        dire('\nRefus : la base donnée par --voisine-reelle n\'existe pas dans cette instance (faute de frappe ?). Rien n\'a été fait.');
+        return 2;
+      }
+    }
+    const voisines = psql('postgres', ['-t', '-A', ...argsVoisine],
+      `select count(*) from pg_database where not datistemplate and (datname = 'achats' or datname ~ '^chevalier_ia_.*_db$') and datname !~ '${FORME_BASE_ESSAI_SQL}'${plan.voisineReelle ? " and datname <> :'voisine'" : ''};\n`);
     if (voisines.status !== 0) return echec('la liste des bases de l\'instance n\'a pas pu être lue : rien n\'est fait', voisines);
     if (voisines.stdout.trim() !== '0') {
       dire('\nRefus : cette instance contient une base applicative qui n\'est pas une base d\'essai. Une base d\'essai s\'installe dans une instance '
         + 'qui ne contient que des bases d\'essai (les rôles sont partagés par toute l\'instance). Rien n\'a été fait.');
       return 2;
+    }
+    if (plan.voisineReelle) {
+      dire(`  !!  instance PARTAGÉE avec la VRAIE base « ${plan.voisineReelle} » (exception nommée, accord de Jérôme du 05/12/2026) : le programme ne s'y connecte pas ; `
+        + 'les appartenances de rôles qui existent déjà sont comparées avant/après, et l\'installation s\'arrête si l\'une change.');
     }
 
     if (plan.remiseAZero) {
@@ -333,7 +393,7 @@ function installer(plan, cx, { env = process.env, dire = console.log } = {}) {
 
     const jouer = (fin) => {
       const script = path.join(dossier, `${fin}.sql`);
-      fs.writeFileSync(script, ecrireScript(migrations, { avecCompte: !!plan.compte, fin }), { mode: 0o600 });
+      fs.writeFileSync(script, ecrireScript(migrations, { avecCompte: !!plan.compte, fin, protegerAppartenances: !!plan.voisineReelle }), { mode: 0o600 });
       return psql(plan.base, [...variables, '-o', '/dev/null', '-f', script]);   // les résultats des « select » ne sont pas affichés ; les erreurs, si
     };
     let r = jouer('rollback');
@@ -368,6 +428,6 @@ function principal() {
   }
 }
 
-module.exports = { verifierNomBase, verifierEspace, verifierCompte, lireArguments, preparerPlan, lireConnexion, ecrireScript, installer, Refus, FORME_BASE_ESSAI, ROLES_DU_COMPTE };
+module.exports = { verifierNomBase, verifierVoisine, verifierEspace, verifierCompte, lireArguments, preparerPlan, lireConnexion, ecrireScript, installer, Refus, FORME_BASE_ESSAI, ROLES_DU_COMPTE };
 
 if (require.main === module) principal();
