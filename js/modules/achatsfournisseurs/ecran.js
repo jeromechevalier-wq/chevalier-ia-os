@@ -42,6 +42,7 @@ import { valeurSurcout, SOUS_TITRE_COLONNE, TEXTE_INFO_COLONNE } from '../achats
 import { periodeAchats } from '../achatscommun/periode.js';
 import { estEssai, etiquetteTest } from '../achatscommun/essai.js';
 import { dessinerCadreRepliable } from '../achatscommun/cadre-repliable.js';
+import { posteDeFournisseur } from '../achatscommun/onglet-fournisseur-liens.js';
 import { DUREE_MESSAGE } from '../achatscommun/dates.js';
 import { exporterLignes } from './export.js';
 import { TEXTE_RIEN_A_EXPORTER } from './csv.js';
@@ -168,18 +169,38 @@ async function fenetreFiltres(criteres, { groupe = null, fournisseurs = [] } = {
   return null;
 }
 
+/** Les critères de départ : ceux gardés dans l'onglet de la liste (formes vérifiées une à une), sinon vides. */
+function criteresDepart(etat) {
+  const c = etat?.criteres;
+  if (!c || typeof c !== 'object') return { ...CRITERES_FOURNISSEURS_VIDES };
+  const r = { ...CRITERES_FOURNISSEURS_VIDES };
+  for (const cle of Object.keys(CRITERES_FOURNISSEURS_VIDES)) {
+    if (Array.isArray(CRITERES_FOURNISSEURS_VIDES[cle])) r[cle] = Array.isArray(c[cle]) ? c[cle].filter((x) => typeof x === 'string') : [];
+    else r[cle] = typeof c[cle] === 'string' ? c[cle] : '';
+  }
+  return r;
+}
+
 /**
  * Monte l'écran dans `conteneur`. Renvoie la fonction d'arrêt (la réponse tardive d'un écran quitté est ignorée).
  * `lire`, `surcout` (idée 33 : promesse de la Map des surcoûts, ou null), `gestes` (promesse des gestes IBAN : { possibilites, exact, faux }), `verifier`, `fiche` (promesse des données de la fiche, A53) se remplacent dans les tests.
  */
-export function rendreEcran(conteneur, { lire = lireFournisseurs, gestes = gestesIban, gestesCreation = gestesFournisseur, verifier = verifierAcces, surcout = lireSurcouts, fiche = donneesFiche, ficheInitiale = null, aller = allerParAdresse } = {}) {
+export function rendreEcran(conteneur, { lire = lireFournisseurs, gestes = gestesIban, gestesCreation = gestesFournisseur, verifier = verifierAcces, surcout = lireSurcouts, fiche = donneesFiche, ficheInitiale = null, aller: allerInjecte = null, poste = null } = {}) {
+  // Onglets à deux niveaux : avec un onglet de travail (`poste`), ouvrir un fournisseur = ouvrir SON onglet (même clé que depuis Factures) ; erreur ou sans onglet : la fiche dans la page (repli).
+  const aller = allerInjecte ?? ((id, options) => {
+    if (id != null && poste?.ouvrirOnglet) {
+      try { poste.ouvrirOnglet(posteDeFournisseur(id, toutes.find((x) => String(x.fournisseurId) === String(id))?.nom)); return; } catch (e) { console.warn('Fournisseurs : onglet non ouvert', e?.message); }
+    }
+    allerParAdresse(id, options);
+  });
   const page = h('div', { class: 'page page-liste page-fournisseurs', dataset: { module: 'achats' } });
   vider(conteneur);
   conteneur.append(page);
   let vivant = true;
   let toutes = [];
   let essais = null; // A41 : fournisseurs d'essai ({ ids, sirens }) ou null
-  let criteres = { ...CRITERES_FOURNISSEURS_VIDES };
+  // Onglets : les critères (recherche, filtres) sont gardés dans l'onglet de la liste (`poste.garder`) et repris au retour ; le tri a déjà sa préférence. Un état illisible = critères vides.
+  let criteres = criteresDepart(poste?.etat);
   let tri = lireTriFournisseurs(lirePreference(PREFERENCE_TRI, ''));
   const deplies = new Set(); // fournisseurs dont « + N autres » est déplié (gardé d'une relecture à l'autre)
   let cadreDeplie = false; // A34 : le cadre « IBAN suspects » est replié par défaut ; son état est gardé d'une relecture à l'autre
@@ -285,6 +306,7 @@ export function rendreEcran(conteneur, { lire = lireFournisseurs, gestes = geste
     fenetreOuverte = true;
     try {
       const r = await fenetreNouveauFournisseur({ gestes: creation, ouvrirExistant: (id) => {
+        if (poste?.ouvrirOnglet) { aller(id); return; } // avec les onglets : « Ouvrir sa fiche » ouvre l'onglet du fournisseur
         const f = toutes.find((x) => x.fournisseurId === id);
         criteres = { ...CRITERES_FOURNISSEURS_VIDES, recherche: f ? (f.siren ?? f.nom ?? '') : '' };
         if (champRecherche) champRecherche.value = criteres.recherche;
@@ -373,6 +395,7 @@ export function rendreEcran(conteneur, { lire = lireFournisseurs, gestes = geste
   /** Redessine ce qui dépend des critères : cadre, compteur, bouton d'export, pastilles et tableau (la barre de recherche, elle, n'est pas recréée : on garde le curseur). */
   function dessinerZone() {
     if (!zone) return;
+    try { poste?.garder?.({ criteres: JSON.parse(JSON.stringify(criteres)) }); } catch { /* l'état de l'onglet n'est pas gardé : la liste marche quand même */ }
     const visibles = trierFournisseurs(filtrerFournisseurs(toutes, criteres, valeurSurcoutDe), tri, valeurSurcoutDe);
     dessinerCadre();
     compteur.textContent = toutes.length ? texteCompteur(toutes, visibles.length) : '';
