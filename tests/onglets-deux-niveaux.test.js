@@ -322,8 +322,17 @@ describe('6 adresses, signets, bouton Retour', () => {
   });
   test('6 le routeur ne change pas : js/os/router.js est intact et le mécanisme est une ligne de table (POSTES_DE_CHOSE)', () => {
     assert.doesNotMatch(sansComm(lire('js/os/router.js')), /sous-onglet|fournisseur-sans-fiche/);
-    assert.equal(POSTES_DE_CHOSE.filter((t) => t.fiche).length, 2);
+    assert.equal(POSTES_DE_CHOSE.filter((t) => t.fiche).length, 3); // deux lignes de fournisseur + une ligne de chantier (05/12/2026)
     assert.equal(posteDeChose('achatsfactures/liste', lienDe), null);
+  });
+  test('6 un chantier : une ligne de table, fiche dans un module et factures dans un autre, UN onglet père de type chantier', () => {
+    const fiche = posteDeRoute('achatschantiers/chantier/c1', CTX());
+    const facture = posteDeRoute('achatsfactures/chantier/c1/f9', CTX());
+    assert.equal(fiche.type, 'chantier');
+    assert.equal(facture.cle, fiche.cle);
+    assert.equal(fiche.fiche.titre, 'Fiche chantier');
+    assert.equal(facture.sous.cle, 'facture:f9');
+    assert.equal(facture.fiche.adresse, fiche.fiche.adresse);
   });
   test('6 adresses mal formées (segment vide, trop long) : jamais d’exception, règle ordinaire', () => {
     for (const route of ['achatsfactures/fournisseur-sans-fiche', 'achatsfactures/fournisseur-sans-fiche//f1', 'achatsfactures/fournisseur-sans-fiche/a/b/c', 'achatsfactures/fournisseur-sans-fiche/ ']) {
@@ -356,7 +365,7 @@ describe('7 style et règles de la maison', () => {
       assert.doesNotMatch(code, /innerHTML|localStorage|sessionStorage|facture|fournisseur/i, f);
     }
     const coque = sansComm(lire('js/os/postes-coque.js'));
-    assert.equal((coque.match(/achatsfactures/g) ?? []).length, 4, 'les seules adresses de module de la coque sont les lignes de la table POSTES_DE_CHOSE');
+    assert.equal((coque.match(/achatsfactures/g) ?? []).length, 5, 'les seules adresses de module de la coque sont les lignes de la table POSTES_DE_CHOSE');
     for (const f of ['js/os/barre-sous-postes.js', 'js/modules/achatsfactures/onglet-fournisseur.js']) assert.doesNotMatch(sansComm(lire(f)), /\b(Jérôme|Ingrid|Charles|Sandrine)\b/, f);
   });
 });
