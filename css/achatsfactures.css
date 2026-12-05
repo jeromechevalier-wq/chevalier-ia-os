@@ -136,3 +136,8 @@
 /* Le PDF est sous la fiche et non plus seul sur la page : pas de collant, il défile avec la page. */
 .onglet-fournisseur .examiner-pdf { position: static; }
 .onglet-fournisseur-facture > .page { padding: 0; max-width: none; }
+
+/* Point 5 des corrections graphiques de la fiche (dessin validé le 05/12/2026) : la pastille de statut sous le titre de la facture (« À valider ») a la taille des autres pastilles de l'application
+   (celles de .pastille-statut, css/crm.css : texte --fs-petit, marge --esp-4), et non plus une taille minuscule. */
+.page-examiner .compteur-liste { display: flex; align-items: center; gap: var(--esp-3); }
+.page-examiner .compteur-liste .badge { padding: 2px var(--esp-4); font-size: var(--fs-petit); }

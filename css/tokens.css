@@ -66,6 +66,7 @@
 
   /* Espacements : l'ancienne échelle (4, 6, 8, 10, 12, 14, 16, 20, 24 px) réduite d'environ 15 % */
   --esp-1: 3px; --esp-2: 5px; --esp-3: 7px; --esp-4: 9px; --esp-5: 10px; --esp-6: 12px; --esp-7: 14px; --esp-8: 17px; --esp-9: 20px;
+  --espace-blocs: 30px; /* l'espace entre deux blocs d'une fiche ou d'un écran (blocs repliables, décision de Jérôme du 05/12/2026 : le même partout) */
 
   /* Hauteurs des zones de clic (ordinateur ; le téléphone les agrandit plus bas) */
   --h-ctrl: 34px;       /* bouton, champ, entrée du menu utilisateur */

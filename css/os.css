@@ -1161,3 +1161,21 @@ body.page-espace { background: #241b2e; color: #fff; }
   .console-conformite-detail td { border-radius: var(--rayon); margin-top: var(--esp-2); }
   .console-conformite-ligne .bouton { min-height: 44px; }
 }
+
+/* ---- Blocs repliables (gabarit commun, dessins validés par Jérôme le 05/12/2026, js/os/bloc-repliable.js) : le même cadre arrondi, le même titre (taille et poids), le même espace entre deux blocs, la flèche ▸ / ▾,
+   le résumé (chiffre clé) sur la ligne du titre. Que des jetons : aucune taille ni couleur écrite en dur. */
+.bloc-repliable { position: relative; display: flex; flex-direction: column; gap: var(--esp-6); min-width: 0; margin-block-start: var(--espace-blocs); padding: var(--esp-7); border: 1px solid var(--bordure); border-radius: var(--rayon-carte); background: var(--panneau); }
+.bloc-repliable-entete { display: flex; flex-wrap: wrap; align-items: center; gap: var(--esp-2) var(--esp-3); cursor: pointer; }
+.bloc-repliable-titre { margin: 0; font-size: var(--fs-section); font-weight: var(--poids-moyen); }
+.bloc-repliable-bouton { display: inline-flex; align-items: center; gap: var(--esp-3); margin: 0; padding: 0; border: 0; border-radius: var(--rayon-petit); background: transparent; color: inherit; font: inherit; text-align: left; cursor: pointer; }
+.bloc-repliable-bouton:focus-visible { outline: 2px solid var(--accent-trait); outline-offset: 2px; }
+.bloc-repliable-fleche { display: inline-flex; color: var(--texte2); transition: transform 0.12s ease; }
+.bloc-repliable[data-ouvert="1"] > .bloc-repliable-entete .bloc-repliable-fleche { transform: rotate(90deg); }
+.bloc-repliable-info { display: inline-flex; align-items: center; }
+.bloc-repliable-info:empty { display: none; }
+.bloc-repliable-resume { display: inline-flex; flex-wrap: wrap; align-items: center; gap: var(--esp-2); color: var(--attention); font-size: var(--fs-texte); font-weight: var(--poids-moyen); font-variant-numeric: tabular-nums; }
+.bloc-repliable-resume[hidden] { display: none; }
+.bloc-repliable-corps { display: flex; flex-direction: column; gap: var(--esp-6); min-width: 0; }
+.bloc-repliable-corps[hidden] { display: none; }
+/* Une bulle ouverte (ⓘ du titre) flotte au-dessus de la suite, dans la largeur du cadre. */
+.bloc-repliable .cs-bulle { position: absolute; z-index: 5; inset-inline-start: var(--esp-7); inline-size: calc(100% - 2 * var(--esp-7)); box-sizing: border-box; max-block-size: 70vh; overflow: auto; box-shadow: 0 6px 24px rgb(0 0 0 / 0.25); }
