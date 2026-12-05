@@ -399,7 +399,7 @@ export function ouvrirMenu(ancre, items, { placement = 'bas', id = null } = {}) 
 export function champIntelligent({
   etiquette = '', placeholder = '', icone: nomIcone = null, multiple = false, fournir, surChoix = () => {},
   surCreation = null, valeur = null, texteInitial = '', libre = false, surSaisie = () => {}, autofocus = false, id = null,
-  classe = '', ariaDescription = null, ouvrirAuFocus = false, messageVide = null, lienDe = null, libelleCreer = null, creerToujours = false, cases = false,
+  classe = '', ariaDescription = null, ouvrirAuFocus = false, messageVide = null, lienDe = null, libelleCreer = null, creerToujours = false, cases = false, pied = null,
 } = {}) {
   const idListe = `sug-${Math.random().toString(36).slice(2, 8)}`;
   let choix = multiple ? [...(valeur || [])] : (valeur || null);
@@ -451,21 +451,24 @@ export function champIntelligent({
   function ligne(el, k) {
     const lib = el.segments ? el.segments.map((s) => (s.fort ? h('strong', {}, s.texte) : s.texte)) : el.libelle;
     const coche = cases && !multiple && choix && choix.id === el.id;
+    // `el.icone` (recherche globale : l'icône du type, posée par le groupe), `el.touches` (touches rappelées dans le pied) : sans effet pour les autres champs.
     const contenu = [
       cases ? h('span', { class: `suggestion-case${coche ? ' cochee' : ''}`, 'aria-hidden': 'true', dataset: { role: 'case' } }, coche ? icone('check', { taille: 12 }) : null) : null,
       el.couleur ? h('span', { class: 'puce-couleur', style: { background: el.couleur } }) : null,
+      el.icone ? h('span', { class: 'suggestion-icone' }, icone(el.icone, { taille: 16 })) : null,
       h('span', { class: 'suggestion-texte' }, h('span', { class: 'suggestion-libelle' }, lib), el.sousTitre ? h('span', { class: 'suggestion-sous' }, el.sousTitre) : null),
+      el.touches ? h('span', { class: 'suggestion-touches', 'aria-hidden': 'true' }, ...['↑', '↓', 'Échap'].map((t) => h('kbd', {}, t))) : null,
     ];
     let href = null;
     try { href = lienDe ? lienDe(el) : null; } catch { href = null; }
     if (!href) {
-      const li = h('li', { class: `suggestion${cases ? ' avec-case' : ''}${coche ? ' coche' : ''}`, role: 'option', id: `${idListe}-${k}`, 'aria-selected': 'false', 'aria-checked': cases ? String(!!coche) : null,
+      const li = h('li', { class: `suggestion${cases ? ' avec-case' : ''}${coche ? ' coche' : ''}${el.classe ? ` ${el.classe}` : ''}`, role: 'option', id: `${idListe}-${k}`, 'aria-selected': 'false', 'aria-checked': cases ? String(!!coche) : null,
         onmousedown: (e) => e.preventDefault(), onclick: () => choisir(k) }, ...contenu);
       return { ligne: li, option: li };
     }
     // Vrai lien : l'option est le <a> (rôle option), posé dans un <li> neutre pour que la liste reste valide.
     // Clic simple : comportement habituel ; Cmd/Ctrl/Maj/Alt ou clic molette : le navigateur ouvre l'onglet, la recherche reste.
-    const a = h('a', { class: 'suggestion suggestion-lien', role: 'option', id: `${idListe}-${k}`, 'aria-selected': 'false', href, tabindex: '-1',
+    const a = h('a', { class: `suggestion suggestion-lien${el.classe ? ` ${el.classe}` : ''}`, role: 'option', id: `${idListe}-${k}`, 'aria-selected': 'false', href, tabindex: '-1',
       onmousedown: (e) => e.preventDefault(),
       onclick: (e) => {
         if (e.button !== 0 || e.metaKey || e.ctrlKey || e.shiftKey) return;
@@ -473,6 +476,20 @@ export function champIntelligent({
         choisir(k);
       } }, ...contenu);
     return { ligne: h('li', { role: 'presentation', class: 'suggestion-ligne' }, a), option: a };
+  }
+  /** Une ligne d'état de la recherche : `erreur` (rouge doux + « Réessayer ») ou `indisponible` (grise, avec un ⓘ qui dit pourquoi). Jamais la couleur seule : le texte dit l'état. */
+  function ligneStatut(st) {
+    const erreur = st.etat === 'erreur';
+    return h('li', { class: `suggestion-statut ${erreur ? 'erreur' : 'indisponible'}`, role: 'presentation', dataset: { role: 'statut-recherche', etat: erreur ? 'erreur' : 'indisponible' },
+      onmousedown: (e) => {
+        // Un clic sur le ⓘ ne ferme plus la liste : le ⓘ prend le focus (sinon le champ le perd et la liste se ferme avant que la bulle ne s'ouvre).
+        e.preventDefault();
+        const info = e.target.closest?.('.bouton-info');
+        if (info) info.focus({ preventScroll: true });
+      } },
+    h('span', { class: 'suggestion-statut-texte' }, st.texte),
+    !erreur && st.info ? iconeInfo(st.info, 'recherche') : null,
+    erreur && st.reessayer ? h('button', { type: 'button', class: 'bouton bouton-secondaire bouton-petit', dataset: { role: 'reessayer-recherche' }, onmousedown: (e) => e.preventDefault(), onclick: () => { ouvrir(); entree.focus(); } }, 'Réessayer') : null);
   }
   function ouvrir(depuisFocus = false) {
     const saisie = depuisFocus && choix && !multiple ? '' : entree.value;
@@ -484,7 +501,8 @@ export function champIntelligent({
     for (const g of groupes) {
       if (!g.resultats.length) continue;
       if (g.titre) liste.append(h('li', { class: 'suggestion-groupe', role: 'presentation' }, g.titre));
-      for (const el of g.resultats) {
+      for (const el0 of g.resultats) {
+        const el = g.icone && !el0.icone ? { ...el0, icone: g.icone } : el0;
         const k = donnees.length;
         donnees.push(el);
         const { ligne: li, option } = ligne(el, k);
@@ -507,7 +525,19 @@ export function champIntelligent({
       options.push(li);
       liste.append(li);
     }
-    const aucun = !options.length && !vide;
+    // Recherche globale (décision 14) : un type qui n'a pas pu être cherché, ou pas encore branché, est DIT sous les résultats (jamais ignoré en silence).
+    const statuts = r.statuts || [];
+    for (const st of statuts) liste.append(ligneStatut(st));
+    // Pied de liste (« Voir tous les résultats pour … ») : une vraie option (flèches, Entrée, lien), seulement s'il y a au moins un résultat.
+    const piedEl = pied && options.length ? pied(saisie) : null;
+    if (piedEl) {
+      const k = donnees.length;
+      donnees.push(piedEl);
+      const { ligne: li, option } = ligne({ ...piedEl, classe: 'suggestion-pied', touches: true }, k);
+      options.push(option);
+      liste.append(li);
+    }
+    const aucun = !options.length && !vide && !statuts.length;
     liste.hidden = aucun;
     entree.setAttribute('aria-expanded', String(!aucun));
     actif = -1;
@@ -584,6 +614,9 @@ export function champIntelligent({
   // La liste se ferme un instant après la perte du focus (le clic sur une suggestion a le temps d'aboutir) ;
   // si on revient dans le champ entre temps, cette fermeture différée est annulée.
   let minuteurBlur = null;
+  // Le focus peut passer sur un ⓘ ou « Réessayer » de la liste : elle reste ouverte tant que le focus est dans le champ ou dans elle.
+  liste.addEventListener('focusin', () => clearTimeout(minuteurBlur));
+  liste.addEventListener('focusout', (e) => { if (!racine.contains(e.relatedTarget)) minuteurBlur = setTimeout(() => fermerListe(), 120); });
   entree.addEventListener('blur', () => { minuteurBlur = setTimeout(() => { fermerListe(); if (cases && !multiple && choix) synchroniser(); }, 120); }); // `cases` : sans nouveau choix, le champ redit le choix courant
 
   if (texteInitial) entree.value = texteInitial;

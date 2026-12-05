@@ -1,0 +1,157 @@
+// Recherche globale H5, partie écran (décisions de Jérôme du 05/12/2026 : 7, 9, 11, 14 ; 8 et 12 sont verrouillées par tests/recherche-globale-logique.test.js : les trois adresses d'une
+// « application de module » sont débranchées, et l'article/chantier seul demande la base des achats, absente des émulateurs).
+// Un test par critère (le nom commence par le numéro). Captures rognées (données fictives) dans tests/e2e/captures/recherche-globale/.
+// Cas vide : « zzzzzz » ; cas d'erreur : un module dont les données sont abîmées (point 14). Ordinateur seulement (pas de version téléphone, décision du 01/12/2026).
+import { test, expect, connecter, ecrireDocument, creerPersonne, creerOrganisation, creerAffaire, JEROME } from './outils.js';
+
+const CAPTURES = 'e2e/captures/recherche-globale';
+const capture = (nom, cible) => cible.screenshot({ path: `${CAPTURES}/${nom}.png`, animations: 'disabled' });
+const aller = (page, hash) => page.evaluate((h) => { location.hash = h; }, hash);
+const liste = (page) => page.locator('ul.suggestions[aria-label="Suggestions : Rechercher"]');
+const champ = (page) => page.locator('[data-role="recherche-globale"]');
+const BARRE = '[data-role="barre-postes"]';
+
+async function semer() {
+  await creerOrganisation('o1', { nom: 'Point Q Matériaux', ville: 'Manosque' });
+  for (let i = 1; i <= 5; i += 1) await creerPersonne(`p${i}`, { nom: `Point Q Contact ${i}`, organisationId: 'o1', emails: [{ valeur: `contact${i}@pointq.fr`, type: 'travail' }] });
+  await creerAffaire('a1', { titre: 'Atelier pour Point Q', personneId: 'p1', organisationId: 'o1' });
+}
+
+test('7 le champ est visible sur toutes les pages (Achats et Veille compris), centré, avec « / » écrit dedans', async ({ page }) => {
+  await connecter(page, JEROME);
+  for (const hash of ['#/crm/accueil', '#/veille/contenus', '#/automatisations/historique', '#/reglages', '#/achatsfactures/liste']) {
+    await aller(page, hash);
+    await expect(champ(page), hash).toBeVisible();
+    await expect(page.locator('[data-role="bouton-plus"]'), hash).toBeVisible();
+  }
+  await aller(page, '#/achatsfactures/liste');
+  await expect(champ(page)).toHaveAttribute('placeholder', 'Rechercher (/)');
+  const barre = await page.locator('.barre-outils').boundingBox();
+  const boite = await page.locator('.recherche-globale').boundingBox();
+  expect(boite.width).toBeLessThanOrEqual(561);
+  expect(Math.abs((boite.x + boite.width / 2) - (barre.x + barre.width / 2))).toBeLessThan(2); // centré dans la barre
+  const plus = await page.locator('[data-role="bouton-plus"]').boundingBox();
+  expect(plus.x).toBeGreaterThan(boite.x + boite.width); // le « + » reste à droite
+  // La touche « / » place le curseur dans le champ, même sur une page d'Achats.
+  await page.keyboard.press('/');
+  await expect(champ(page)).toBeFocused();
+  await capture('7-barre-sur-achats', page.locator('.barre-outils'));
+});
+
+test('9 trois résultats par groupe, puis « Voir tous les résultats pour … » en pied de liste', async ({ page }) => {
+  await semer();
+  await connecter(page, JEROME);
+  await champ(page).fill('point q');
+  const groupes = await liste(page).locator('.suggestion-groupe').allTextContents();
+  expect(groupes).toContain('Personnes');
+  await expect(liste(page).locator('a.suggestion:not(.suggestion-pied)')).toHaveCount(3 + 1 + 1 + 0, { timeout: 5000 }); // 3 personnes (sur 5), 1 organisation, 1 affaire
+  const pied = liste(page).locator('a.suggestion-pied');
+  await expect(pied).toHaveText(/Voir tous les résultats pour « point q »/);
+  await expect(pied).toHaveAttribute('href', /#\/recherche\/resultats\/point%20q$/);
+  await expect(pied.locator('kbd')).toHaveText(['↑', '↓', 'Échap']);
+  await capture('9-liste-3-par-groupe', liste(page));
+  // Une saisie sans résultat n'a pas de pied.
+  await champ(page).fill('zzzzzz');
+  await expect(liste(page).locator('a.suggestion-pied')).toHaveCount(0);
+});
+
+test('11 « Voir tous les résultats » ouvre la page Résultats dans un onglet de travail, types à gauche avec compteurs, types à 0 en bas', async ({ page }) => {
+  await semer();
+  await connecter(page, JEROME);
+  await champ(page).fill('point q');
+  await liste(page).locator('a.suggestion-pied').click();
+  await expect(page).toHaveURL(/#\/recherche\/resultats\/point%20q$/);
+  const onglet = page.locator(`${BARRE} [role="tab"][aria-selected="true"]`);
+  await expect(onglet).toContainText('Résultats : point q');
+  await expect(page.locator(`${BARRE} [role="tab"]`)).toHaveCount(2); // l'accueil reste ouvert à côté
+  const p = page.locator('[data-role="page-resultats"]');
+  await expect(p.locator('[data-role="titre-resultats"]')).toContainText('« point q » · 7 résultats'); // 5 personnes + 1 organisation + 1 affaire
+  const types = await p.locator('[data-role="type-resultats"]').allTextContents();
+  expect(types[0]).toMatch(/^Tout\s*7$/);
+  expect(types.some((t) => /^Personnes\s*5$/.test(t))).toBe(true);
+  // Les types à 0 (ou indisponibles) sont après ceux qui ont des résultats.
+  const dernierAvecResultat = Math.max(...types.map((t, i) => (/\s[1-9]\d*$/.test(t) ? i : -1)));
+  const premierSans = types.findIndex((t) => /\s0$/.test(t) || /–/.test(t));
+  if (premierSans >= 0) expect(premierSans).toBeGreaterThan(dernierAvecResultat);
+  await expect(p.locator('[data-role="groupe-resultats"][data-type="Personnes"] [data-role="resultat"]')).toHaveCount(5); // la page montre TOUT (la liste n'en montrait que 3)
+  await capture('11-page-resultats', p);
+  // Choisir un type limite la liste.
+  await p.locator('[data-role="type-resultats"][data-type="Affaires"] button').click();
+  await expect(p.locator('[data-role="groupe-resultats"]')).toHaveCount(1);
+  // Un résultat s'ouvre dans SON onglet : la page Résultats reste là.
+  await p.locator('[data-role="type-resultats"][data-type="tout"] button').click();
+  await p.locator('[data-role="groupe-resultats"][data-type="Organisations"] [data-role="resultat"]').first().click();
+  await expect(page).toHaveURL(/#\/crm\/organisations\/o1$/);
+  await expect(page.locator(`${BARRE} [role="tab"]`).filter({ hasText: 'Résultats : point q' })).toHaveCount(1);
+  await page.locator(`${BARRE} [role="tab"]`).filter({ hasText: 'Résultats : point q' }).click();
+  await expect(page.locator('[data-role="titre-resultats"]')).toContainText('7 résultats'); // on y revient sans refaire la recherche
+});
+
+test('14 un type qui échoue est dit avec « Réessayer » ; un type pas encore branché est dit en gris, avec un ⓘ, sans rouge', async ({ page }) => {
+  await semer();
+  // Une personne aux données abîmées : le module des personnes échoue, les autres répondent quand même.
+  await ecrireDocument('crm_personnes/p9', { nom: 'Point Cassé', emails: 'pas-une-liste', telephones: 12, organisationId: 'fantome', archive: false, proprietaire: JEROME, creeLe: new Date(), modifieLe: new Date() });
+  await connecter(page, JEROME);
+  await champ(page).fill('point');
+  const erreur = liste(page).locator('[data-role="statut-recherche"][data-etat="erreur"]');
+  await expect(erreur).toContainText('n\'ont pas pu être cherchées');
+  await expect(erreur.locator('[data-role="reessayer-recherche"]')).toBeVisible();
+  const gris = liste(page).locator('[data-role="statut-recherche"][data-etat="indisponible"]');
+  await expect(gris).toHaveCount(1); // une seule ligne pour les quatre modules Achats
+  await expect(gris).toContainText('pas encore cherchables');
+  await expect(gris.locator('[data-role="info"]')).toBeVisible();
+  // Un clic sur le ⓘ ouvre sa bulle SANS fermer la liste (le champ perdait le focus et la liste se refermait).
+  await gris.locator('[data-role="info"]').click();
+  await expect(gris.locator('[data-role="bulle-info"]')).toBeVisible();
+  await expect(liste(page)).toBeVisible();
+  // La couleur n'est jamais seule : le texte dit l'état ; le gris n'est pas rouge (fond de l'état « erreur » différent).
+  const fonds = await Promise.all([erreur, gris].map((l) => l.evaluate((n) => getComputedStyle(n).backgroundColor)));
+  expect(fonds[0]).not.toBe(fonds[1]);
+  await capture('14-erreur-et-indisponible', liste(page));
+  // « Réessayer » relance la recherche (le même état revient : la donnée est toujours abîmée) sans casser la liste.
+  await erreur.locator('[data-role="reessayer-recherche"]').click();
+  await expect(erreur).toHaveCount(1);
+  await expect(champ(page)).toHaveValue('point');
+  // Même chose dans la page Résultats : « – ⓘ » à la place du compteur des types indisponibles, et « Réessayer ».
+  await champ(page).evaluate((n) => n.blur()); // la liste d'en haut se ferme : la capture montre seulement la page
+  await aller(page, '#/recherche/resultats/point');
+  const p = page.locator('[data-role="page-resultats"]');
+  await expect(p.locator('[data-role="statut-recherche"][data-etat="erreur"] [data-role="reessayer-recherche"]')).toBeVisible();
+  await expect(p.locator('[data-role="type-resultats"][data-type="Factures"] [data-role="donnee-manquante"]')).toBeVisible();
+  await capture('14-page-resultats-statuts', p);
+});
+
+test('cas vide : moins de 2 lettres ne cherche rien, la page Résultats le dit', async ({ page }) => {
+  await connecter(page, JEROME);
+  await champ(page).fill('p');
+  await expect(liste(page)).toBeHidden();
+  await aller(page, '#/recherche/resultats/p');
+  await expect(page.locator('[data-role="moins-de-2-lettres"]')).toHaveText('Tape au moins 2 lettres.');
+  await aller(page, '#/recherche/resultats/zzzzzz');
+  await expect(page.locator('[data-role="aucun-resultat"]')).toContainText('Aucun résultat pour « zzzzzz ».');
+  await capture('cas-vide-page-resultats', page.locator('[data-role="page-resultats"]'));
+});
+
+test('1 (relecture) la page Résultats rechargée (F5) attend les données au lieu de dire « 0 résultat », puis les montre', async ({ page }) => {
+  await semer();
+  await connecter(page, JEROME);
+  await aller(page, '#/recherche/resultats/point%20q');
+  await page.reload();
+  const p = page.locator('[data-role="page-resultats"]');
+  await expect(p.locator('[data-role="titre-resultats"]')).toContainText('« point q » · 7 résultats', { timeout: 15000 });
+  await expect(p.locator('[data-role="aucun-resultat"]')).toHaveCount(0);
+  await capture('1-page-resultats-rechargee', p);
+});
+
+test('2 (relecture) un résultat choisi dans la liste s\'ouvre dans son onglet : la page Résultats reste ouverte à côté', async ({ page }) => {
+  await semer();
+  await connecter(page, JEROME);
+  await champ(page).fill('point q');
+  await liste(page).locator('a.suggestion-pied').click();
+  await expect(page.locator(`${BARRE} [role="tab"]`)).toHaveCount(2);
+  await champ(page).fill('contact 1');
+  await liste(page).locator('a.suggestion:not(.suggestion-pied)').first().click();
+  await expect(page.locator(`${BARRE} [role="tab"]`)).toHaveCount(3); // accueil, Résultats, la fiche
+  await expect(page.locator(`${BARRE} [role="tab"]`).filter({ hasText: 'Résultats : point q' })).toHaveCount(1);
+  await capture('2-onglets-gardes', page.locator(BARRE));
+});

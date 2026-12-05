@@ -25,7 +25,7 @@ export function creerBarrePostes({ surFermer, surChoixCache }) {
     const actif = p.cle === cleActive;
     const lienPoste = h('a', {
       class: 'poste', role: 'tab', 'aria-selected': actif ? 'true' : 'false', href: p.adresse, title: p.titre, dataset: { poste: p.cle },
-    }, nomAffiche(p.titre.trim() === '' ? 'Sans titre' : p.titre),
+    }, nomAffiche(p.titre.trim() === '' ? 'Sans titre' : p.titre, p.type === 'recherche' ? 36 : undefined),
     // Deux niveaux : un petit texte à côté du nom (« fiche à créer »), texte brut ; absent pour un onglet ordinaire.
     p.etiquette ? h('span', { class: 'poste-etiquette', dataset: { role: 'poste-etiquette' } }, p.etiquette) : null);
     const croix = croixVisible(postes, p)

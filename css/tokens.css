@@ -78,6 +78,7 @@
   --h-menu-compte: 42px;
   --h-barre-postes: 38px; /* barre des onglets de travail (coque, P5) : tout en haut de la zone, une seule ligne */
   --h-sous-postes: 34px; /* rangée des sous-onglets d'un onglet à deux niveaux (coque) : sous la barre du haut, une seule ligne */
+  --h-barre-outils: 60px; /* hauteur de la barre collante recherche + « + » en haut de la page (0 sans barre : `.coquille.sans-outils`, `.coquille.outils-defilent`, css/os.css) ; les éléments collants et les hauteurs « plein écran » la retirent */
   --h-barres-postes: var(--h-barre-postes); /* hauteur prise en haut par les barres d'onglets : la barre du haut seule, ou avec la rangée des sous-onglets (`.coquille.avec-sous-postes`, css/os.css) */
 
   --rayon-petit: 6px;  /* petits éléments, pastilles carrées */

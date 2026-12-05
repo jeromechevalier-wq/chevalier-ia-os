@@ -307,7 +307,7 @@ html.avec-bandeau-ordinateur body { padding-top: var(--h-bandeau-ordinateur); }
 html.avec-bandeau-ordinateur .menu { top: var(--h-bandeau-ordinateur); }
 /* Barres collantes (position: sticky ; top: 0) : elles s'arrêtent sous le bandeau au défilement (liste tenue à jour : git grep -n "sticky" -- css). */
 html.avec-bandeau-ordinateur :is(.barre-outils, .barre-devis, .af-haut, .af-focus-haut, .tableau th, .barre-haut) { top: var(--h-bandeau-ordinateur); }
-html.avec-bandeau-ordinateur .examiner-pdf { top: calc(var(--h-bandeau-ordinateur) + var(--esp-4)); }
+html.avec-bandeau-ordinateur .examiner-pdf { top: calc(var(--h-bandeau-ordinateur) + var(--h-barre-outils) + var(--esp-4)); }
 html.avec-bandeau-ordinateur :is(.coquille, .zone) { min-height: calc(100dvh - var(--h-bandeau-ordinateur)); }
 .menu-compte { position: relative; display: flex; align-items: center; gap: var(--esp-4); width: 100%; padding: var(--esp-2); min-height: var(--h-menu-compte); white-space: nowrap; border: 0; border-radius: var(--rayon); background: transparent; color: var(--texte); cursor: pointer; text-align: left; font: inherit; }
 .menu-compte { -webkit-tap-highlight-color: transparent; }
@@ -422,7 +422,7 @@ html.avec-bandeau-ordinateur :is(.coquille, .zone) { min-height: calc(100dvh - v
 .page-reglages-menu { max-width: 1120px; }
 .page-tete-reglages { margin-bottom: var(--esp-1); }
 .reglages-corps { display: grid; grid-template-columns: 220px minmax(0, 1fr); gap: var(--esp-9); align-items: start; }
-.reglages-menu { position: sticky; top: 16px; display: flex; flex-direction: column; gap: var(--esp-1); }
+.reglages-menu { position: sticky; top: calc(var(--h-barre-outils) + 16px); display: flex; flex-direction: column; gap: var(--esp-1); }
 .reglages-menu-bouton { display: none; }
 .reglages-menu-liste { display: flex; flex-direction: column; gap: 2px; }
 .reglages-menu-titre { margin: var(--esp-6) 0 var(--esp-1); padding: 0 var(--esp-4); font-size: var(--fs-micro); font-weight: var(--poids-moyen); letter-spacing: .06em; text-transform: uppercase; color: var(--texte2); }
@@ -677,6 +677,8 @@ html.avec-bandeau-ordinateur :is(.coquille, .zone) { min-height: calc(100dvh - v
 /* Éditeur de devis : la recherche défile avec la page (elle n'est pas collée), pour laisser la place à la barre d'actions du devis (classe posée par activer() dans shell.js). */
 .coquille.outils-defilent .barre-outils { position: static; }
 /* Hors Accueil, Personnes, Organisations, Affaires et Projets : ni recherche ni « + » en haut (classe posée par activer() dans shell.js ; après les règles ci-dessus pour l'emporter). */
+.coquille.sans-outils, .coquille.outils-defilent { --h-barre-outils: 0px; }
+@media (max-width: 767px) { .coquille { --h-barre-outils: 0px; } }
 .coquille.sans-outils .barre-outils, .coquille.sans-outils .bouton-plus-mobile, .coquille.sans-outils .bouton-recherche-mobile { display: none; }
 
 /* ---------------------------------------------------------------- barre des onglets de travail (P5, spec vues-listes-onglets, dessins 6 à 8) */
@@ -1173,6 +1175,51 @@ body.page-espace { background: #241b2e; color: #fff; }
   .console-conformite-detail td { border-radius: var(--rayon); margin-top: var(--esp-2); }
   .console-conformite-ligne .bouton { min-height: 44px; }
 }
+
+/* ---------------------------------------------------------------- recherche globale (H5, décisions du 05/12/2026) : barre centrée, liste déroulante, page « Résultats » */
+/* Ordinateur : le champ est centré (560 px au plus), le « + » reste à droite (dessin validé page 6). Le téléphone garde ses règles d'avant (barre repliée, bouton loupe). */
+@media (min-width: 768px) {
+  .barre-outils { display: grid; grid-template-columns: 1fr minmax(0, 560px) 1fr; }
+  .barre-outils::before { content: ''; }
+  .barre-outils .recherche-globale { flex: none; width: 100%; }
+  .barre-outils .bouton-plus { justify-self: end; }
+  .recherche-globale .suggestions { max-height: min(520px, 70vh); }
+}
+.suggestion-icone { display: inline-grid; place-items: center; flex: none; color: var(--texte2); }
+.suggestion-pied { position: sticky; bottom: calc(-1 * var(--esp-2)); margin-top: var(--esp-2); border-top: 1px solid var(--bordure); border-radius: 0 0 var(--rayon) var(--rayon); background: var(--panneau); color: var(--texte2); font-size: var(--fs-petit); }
+.suggestion-pied .suggestion-texte { flex: 1; }
+.suggestion-touches { display: inline-flex; gap: var(--esp-2); margin-left: auto; }
+.suggestion-touches kbd { padding: 0 6px; border: 1px solid var(--bordure-forte); border-radius: 4px; font: inherit; font-size: var(--fs-micro); color: var(--texte2); }
+.suggestion-statut { display: flex; align-items: center; gap: var(--esp-3); margin-top: var(--esp-2); padding: var(--esp-3) var(--esp-4); border-radius: var(--rayon); font-size: var(--fs-petit); color: var(--texte2); background: var(--panneau2); }
+.suggestion-statut.erreur { color: var(--texte); background: var(--retard-fond); border: 1px solid var(--retard); }
+.suggestion-statut-texte { flex: 1; overflow-wrap: anywhere; }
+.suggestion-statut .bouton-info { flex: none; }
+
+.resultats-recherche { padding: var(--esp-6) var(--esp-6) var(--esp-8); max-width: 1100px; }
+.resultats-sur-titre { margin: 0; color: var(--texte2); font-size: var(--fs-petit); }
+.resultats-titre { margin: var(--esp-1) 0 var(--esp-5); }
+.resultats-corps { display: grid; grid-template-columns: 220px minmax(0, 1fr); gap: var(--esp-6); align-items: start; }
+.resultats-types { display: flex; flex-direction: column; gap: 2px; }
+.resultats-type { display: flex; align-items: center; gap: var(--esp-3); padding-right: var(--esp-4); border-radius: var(--rayon); border-left: 3px solid transparent; }
+.resultats-type:hover { background: var(--survol); }
+.resultats-type.actif { background: var(--survol); border-left-color: var(--accent-trait); font-weight: var(--poids-moyen); }
+.resultats-type.grise { color: var(--texte2); }
+.resultats-type-nom { flex: 1; text-align: left; padding: var(--esp-3) var(--esp-4); border: 0; background: transparent; color: inherit; font: inherit; cursor: pointer; }
+.resultats-compteur { color: var(--texte2); font-variant-numeric: tabular-nums; }
+.resultats-type.actif .resultats-compteur { color: var(--texte); }
+.resultats-groupe { margin-bottom: var(--esp-5); }
+.resultats-groupe-titre { margin: 0 0 var(--esp-2); font-size: var(--fs-menu); font-weight: var(--poids-moyen); }
+.resultats-lignes { display: flex; flex-direction: column; border-top: 1px solid var(--bordure); }
+.resultat-ligne { display: flex; align-items: center; gap: var(--esp-4); min-height: var(--h-liste); padding: var(--esp-2) var(--esp-3); border-bottom: 1px solid var(--bordure); color: inherit; text-decoration: none; }
+.resultat-ligne:hover { background: var(--survol); }
+.resultat-icone { display: inline-grid; place-items: center; flex: none; color: var(--texte2); }
+.resultat-libelle { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+.resultat-libelle strong { color: var(--accent-trait); font-weight: var(--poids-moyen); }
+:root[data-theme='clair'] .resultat-libelle strong { color: var(--lien); }
+.resultat-sous { color: var(--texte2); font-size: var(--fs-petit); text-align: right; overflow-wrap: anywhere; }
+.resultats-statut { display: flex; align-items: center; gap: var(--esp-3); margin-bottom: var(--esp-3); padding: var(--esp-3) var(--esp-4); border-radius: var(--rayon); font-size: var(--fs-petit); color: var(--texte2); background: var(--panneau2); }
+.resultats-statut.erreur { color: var(--texte); background: var(--retard-fond); border: 1px solid var(--retard); }
+.resultats-vide p { margin: var(--esp-1) 0 0; }
 
 /* ---- Blocs repliables (gabarit commun, dessins validés par Jérôme le 05/12/2026, js/os/bloc-repliable.js) : le même cadre arrondi, le même titre (taille et poids), le même espace entre deux blocs, la flèche ▸ / ▾,
    le résumé (chiffre clé) sur la ligne du titre. Que des jetons : aucune taille ni couleur écrite en dur. */
