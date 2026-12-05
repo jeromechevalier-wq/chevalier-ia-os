@@ -169,6 +169,9 @@ async function fenetreFiltres(criteres, { groupe = null, fournisseurs = [] } = {
   return null;
 }
 
+/** Les onglets de fournisseur passent par l'écran Factures (c'est lui qui les monte) : sans le module Factures dans le menu, la liste garde l'ancienne fiche dans la page (repli). */
+export const ongletsPossibles = () => !!document.querySelector('.menu a.menu-entree[data-chemin^="achatsfactures/"]');
+
 /** Les critères de départ : ceux gardés dans l'onglet de la liste (formes vérifiées une à une), sinon vides. */
 function criteresDepart(etat) {
   const c = etat?.criteres;
@@ -188,11 +191,16 @@ function criteresDepart(etat) {
 export function rendreEcran(conteneur, { lire = lireFournisseurs, gestes = gestesIban, gestesCreation = gestesFournisseur, verifier = verifierAcces, surcout = lireSurcouts, fiche = donneesFiche, ficheInitiale = null, aller: allerInjecte = null, poste = null } = {}) {
   // Onglets à deux niveaux : avec un onglet de travail (`poste`), ouvrir un fournisseur = ouvrir SON onglet (même clé que depuis Factures) ; erreur ou sans onglet : la fiche dans la page (repli).
   const aller = allerInjecte ?? ((id, options) => {
-    if (id != null && poste?.ouvrirOnglet) {
-      try { poste.ouvrirOnglet(posteDeFournisseur(id, toutes.find((x) => String(x.fournisseurId) === String(id))?.nom)); return; } catch (e) { console.warn('Fournisseurs : onglet non ouvert', e?.message); }
+    if (id != null && poste?.ouvrirOnglet && ongletsPossibles()) {
+      try { garderEtat(true); poste.ouvrirOnglet(posteDeFournisseur(id, toutes.find((x) => String(x.fournisseurId) === String(id))?.nom)); return; } catch (e) { console.warn('Fournisseurs : onglet non ouvert', e?.message); }
     }
     allerParAdresse(id, options);
   });
+  const garderEtat = (avecDefilement = false) => {
+    try {
+      poste?.garder?.({ criteres: JSON.parse(JSON.stringify(criteres)), deplies: [...deplies], cadreDeplie, defilement: avecDefilement ? Math.max(0, Math.round(conteneur.scrollTop)) : (poste?.etat?.defilement ?? 0) });
+    } catch { /* l'état de l'onglet n'est pas gardé : la liste marche quand même */ }
+  };
   const page = h('div', { class: 'page page-liste page-fournisseurs', dataset: { module: 'achats' } });
   vider(conteneur);
   conteneur.append(page);
@@ -202,8 +210,10 @@ export function rendreEcran(conteneur, { lire = lireFournisseurs, gestes = geste
   // Onglets : les critères (recherche, filtres) sont gardés dans l'onglet de la liste (`poste.garder`) et repris au retour ; le tri a déjà sa préférence. Un état illisible = critères vides.
   let criteres = criteresDepart(poste?.etat);
   let tri = lireTriFournisseurs(lirePreference(PREFERENCE_TRI, ''));
-  const deplies = new Set(); // fournisseurs dont « + N autres » est déplié (gardé d'une relecture à l'autre)
-  let cadreDeplie = false; // A34 : le cadre « IBAN suspects » est replié par défaut ; son état est gardé d'une relecture à l'autre
+  const deplies = new Set(Array.isArray(poste?.etat?.deplies) ? poste.etat.deplies.filter((x) => typeof x === 'string') : []); // fournisseurs dont « + N autres » est déplié (gardé d'une relecture à l'autre, et dans l'onglet)
+  let cadreDeplie = poste?.etat?.cadreDeplie === true; // (repris dans l'onglet)
+  let defilementRepris = false;
+  // A34 : le cadre « IBAN suspects » est replié par défaut ; son état est gardé d'une relecture à l'autre
   let fenetreOuverte = false;
   let creation = null; // A49 : les gestes de « + Fournisseur » (lus après l'accès) ; null = pas encore lus ou illisibles (bouton grisé)
   let rafraichissement = 0; // numéro de la dernière lecture : une lecture plus ancienne qui arrive après est ignorée
@@ -306,7 +316,7 @@ export function rendreEcran(conteneur, { lire = lireFournisseurs, gestes = geste
     fenetreOuverte = true;
     try {
       const r = await fenetreNouveauFournisseur({ gestes: creation, ouvrirExistant: (id) => {
-        if (poste?.ouvrirOnglet) { aller(id); return; } // avec les onglets : « Ouvrir sa fiche » ouvre l'onglet du fournisseur
+        if (poste?.ouvrirOnglet && ongletsPossibles()) { aller(id); return; } // avec les onglets : « Ouvrir sa fiche » ouvre l'onglet du fournisseur
         const f = toutes.find((x) => x.fournisseurId === id);
         criteres = { ...CRITERES_FOURNISSEURS_VIDES, recherche: f ? (f.siren ?? f.nom ?? '') : '' };
         if (champRecherche) champRecherche.value = criteres.recherche;
@@ -382,7 +392,7 @@ export function rendreEcran(conteneur, { lire = lireFournisseurs, gestes = geste
     cadre.hidden = suspects.length === 0;
     if (!suspects.length) { vider(cadre); return; }
     dessinerCadreRepliable(cadre, {
-      texteResume: texteResumeSuspects(suspects.length, cadreDeplie), deplie: cadreDeplie, surBascule: () => { cadreDeplie = !cadreDeplie; dessinerCadre(); }, idListe: 'liste-iban-suspects',
+      texteResume: texteResumeSuspects(suspects.length, cadreDeplie), deplie: cadreDeplie, surBascule: () => { cadreDeplie = !cadreDeplie; dessinerCadre(); garderEtat(); }, idListe: 'liste-iban-suspects',
       lignes: suspects.map(({ fournisseur: f, ligne: l }) => h('li', { dataset: { cle: f.cle, iban: l.iban } },
         h('div', { class: 'cadre-suspects-texte' },
           h('p', {}, h('strong', {}, f.nom ?? 'Fournisseur sans nom'), estEssai(essais, { siren: f.siren }) ? [' ', etiquetteTest()] : null, f.siren ? ` · SIREN ${f.siren}` : ''),
@@ -395,7 +405,7 @@ export function rendreEcran(conteneur, { lire = lireFournisseurs, gestes = geste
   /** Redessine ce qui dépend des critères : cadre, compteur, bouton d'export, pastilles et tableau (la barre de recherche, elle, n'est pas recréée : on garde le curseur). */
   function dessinerZone() {
     if (!zone) return;
-    try { poste?.garder?.({ criteres: JSON.parse(JSON.stringify(criteres)) }); } catch { /* l'état de l'onglet n'est pas gardé : la liste marche quand même */ }
+    garderEtat();
     const visibles = trierFournisseurs(filtrerFournisseurs(toutes, criteres, valeurSurcoutDe), tri, valeurSurcoutDe);
     dessinerCadre();
     compteur.textContent = toutes.length ? texteCompteur(toutes, visibles.length) : '';
@@ -443,6 +453,7 @@ export function rendreEcran(conteneur, { lire = lireFournisseurs, gestes = geste
     vueFiche = h('section', { class: 'vue-fiche-fournisseur', 'aria-label': 'Fiche du fournisseur', hidden: true, dataset: { role: 'fiche-fournisseur' } });
     remplir(page, entete(compteur, [boutonExport, blocPlus()]), avis, cadre, barre, zone, vueFiche);
     dessinerZone();
+    if (!defilementRepris) { defilementRepris = true; const d = poste?.etat?.defilement; if (Number.isFinite(d) && d > 0) conteneur.scrollTop = d; } // position de défilement reprise une seule fois
     lancerSurcouts(); // idée 33 : la liste est affichée ; le surcoût se lit maintenant, à part
     if (ficheVoulue !== null) void ouvrirFiche(ficheVoulue); // A67 : l'adresse demande une fiche (rechargement, lien) : elle s'ouvre dès que la liste est là
   }
@@ -587,8 +598,12 @@ export function rendreEcran(conteneur, { lire = lireFournisseurs, gestes = geste
     nom?.focus();
   }
 
+  // La position de défilement est gardée dans l'onglet (au plus une fois par image) pour être reprise au retour.
+  let imageDefilement = 0;
+  const surDefilement = () => { if (!poste || imageDefilement) return; imageDefilement = requestAnimationFrame(() => { imageDefilement = 0; if (vivant) garderEtat(true); }); };
+  if (poste) conteneur.addEventListener('scroll', surDefilement, { passive: true });
   demarrer(false);
-  const arreter = () => { vivant = false; ficheFournisseur.liberer(); };
+  const arreter = () => { vivant = false; conteneur.removeEventListener('scroll', surDefilement); if (imageDefilement) cancelAnimationFrame(imageDefilement); ficheFournisseur.liberer(); };
   arreter.page = page; // A67 : index.js sait si l'écran est encore monté…
   arreter.montrerFiche = montrerFiche; // …et lui passe l'adresse sans le redessiner
   return arreter;

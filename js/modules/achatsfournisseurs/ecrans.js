@@ -3,12 +3,12 @@
 // Module Achats « Fournisseurs » (24/11/2026) : réservé à un seul compte (`seulJerome`, js/os/registre.js). Les fournisseurs et leurs IBAN sont LUS dans la base de l'espace ;
 // confirmer ou révoquer un IBAN passe par les actions métier (ticket à usage unique). Routes : achatsfournisseurs/liste, et achatsfournisseurs/liste/<identifiant> pour la fiche d'un fournisseur (A67). Aucune donnée dans Firebase.
 import { vider } from '../../os/ui.js';
-import { naviguer } from '../../os/router.js';
+import { naviguer, remplacerAdresse } from '../../os/router.js';
 import { MODE_EMULATEURS } from '../../os/firebase.js';
-import { rendreEcran } from './ecran.js';
+import { rendreEcran, ongletsPossibles, ROUTE_LISTE } from './ecran.js';
 import { reglagesExportFournisseurs, fichierFournisseurs } from './export.js';
 import { zoneSauvegardesAchats } from '../achatscommun/sauvegarde.js';
-import { adresseFournisseur } from '../achatscommun/onglet-fournisseur-liens.js';
+import { posteDeFournisseur } from '../achatscommun/onglet-fournisseur-liens.js';
 
 // Feuille de style propre au module, ajoutée au premier affichage (index.html reste inchangé).
 // A53 (29/11/2026) : la fiche d'un fournisseur est LA fiche commune des Achats ; sa mise en page (classes af-…) est dans css/achatsfactures-appli.css, chargée ici aussi
@@ -48,9 +48,20 @@ export function afficher(conteneur, segs, ctx = {}) {
     return quitter;
   }
   const fiche = segs[1] || null;
-  if (fiche && poste?.ouvrirOnglet) {
+  if (fiche && poste?.ouvrirOnglet && ongletsPossibles()) {
+    // Ancienne adresse d'une fiche avec la coque : la liste se monte ici, l'adresse redevient celle de la liste, PUIS l'onglet du fournisseur s'ouvre (jamais de redirection d'un module à l'autre
+    // pendant l'affichage : elle laissait un onglet « Fournisseurs » piégé et écrasait la fonction d'arrêt de l'écran).
     quitter();
-    naviguer(adresseFournisseur(fiche), { remplacer: true });
+    vider(conteneur);
+    ajouterFeuille();
+    const monte = rendreEcran(conteneur, { poste });
+    montee = monte;
+    remplacerAdresse(ROUTE_LISTE);
+    setTimeout(() => {
+      if (montee !== monte) return; // l'écran a déjà été quitté
+      try { poste.ouvrirOnglet(posteDeFournisseur(fiche, null)); } catch (e) { console.warn('Fournisseurs : onglet non ouvert', e?.message); }
+    }, 0);
+    conteneur.scrollTop = 0;
     return quitter;
   }
   if (montee?.montrerFiche && montee.page && conteneur.firstChild === montee.page) {

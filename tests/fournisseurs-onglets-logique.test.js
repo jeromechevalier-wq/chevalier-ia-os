@@ -33,15 +33,18 @@ describe('Fournisseurs sur les onglets', () => {
     assert.match(ecrans, /export function afficher\(conteneur, segs, ctx = \{\}\)/);
     assert.match(ecrans, /ctx\?\.poste/);
     assert.match(ecrans, /rendreEcran\(conteneur, \{ ficheInitiale: fiche, poste \}\)/);
-    assert.match(ecrans, /naviguer\(adresseFournisseur\(fiche\), \{ remplacer: true \}\)/);
-    assert.match(ecrans, /import \{ adresseFournisseur \} from '\.\.\/achatscommun\/onglet-fournisseur-liens\.js'/);
+    assert.match(ecrans, /remplacerAdresse\(ROUTE_LISTE\)/); // la liste se monte, l'adresse redevient celle de la liste…
+    assert.match(ecrans, /poste\.ouvrirOnglet\(posteDeFournisseur\(fiche, null\)\)/); // …puis l'onglet s'ouvre, jamais de redirection d'un module à l'autre pendant l'affichage
+    assert.doesNotMatch(ecrans, /naviguer\(adresseFournisseur/);
+    assert.match(ecrans, /ongletsPossibles\(\)/); // seulement si Factures est actif
   });
 
   test('P1 le clic de ligne, le clic du nom et « Ouvrir sa fiche » passent par poste.ouvrirOnglet avec posteDeFournisseur', () => {
     const ecran = sansComm(lire('js/modules/achatsfournisseurs/ecran.js'));
     assert.match(ecran, /poste\.ouvrirOnglet\(posteDeFournisseur\(id,/);
     assert.match(ecran, /import \{ posteDeFournisseur \} from '\.\.\/achatscommun\/onglet-fournisseur-liens\.js'/);
-    assert.match(ecran, /if \(poste\?\.ouvrirOnglet\) \{ aller\(id\); return; \}/); // « Ouvrir sa fiche »
+    assert.match(ecran, /if \(poste\?\.ouvrirOnglet && ongletsPossibles\(\)\) \{ aller\(id\); return; \}/); // « Ouvrir sa fiche »
+    assert.match(ecran, /poste\?\.ouvrirOnglet && ongletsPossibles\(\)/);
     assert.equal((ecran.match(/aller\(f\.fournisseurId\)/g) ?? []).length, 2); // ligne + nom
   });
 
@@ -56,7 +59,7 @@ describe('Fournisseurs sur les onglets', () => {
   test('P5 les critères (recherche, filtres) sont gardés dans l’onglet et repris au retour', () => {
     const ecran = sansComm(lire('js/modules/achatsfournisseurs/ecran.js'));
     assert.match(ecran, /let criteres = criteresDepart\(poste\?\.etat\)/);
-    assert.match(ecran, /poste\?\.garder\?\.\(\{ criteres: JSON\.parse\(JSON\.stringify\(criteres\)\) \}\)/);
+    assert.match(ecran, /criteres: JSON\.parse\(JSON\.stringify\(criteres\)\), deplies: \[\.\.\.deplies\], cadreDeplie, defilement/);
   });
 
   test('le crochet de l’ancienne fiche ne marche qu’avec les émulateurs', () => {

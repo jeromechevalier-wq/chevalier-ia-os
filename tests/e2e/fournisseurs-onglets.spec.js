@@ -3,7 +3,7 @@
 // ordinateur seulement, UNE capture par critère dans captures/fournisseurs-onglets/. Faux réseau : celui de Factures (_faux-reseau-factures-onglets.js) + la liste des fournisseurs lue ici.
 // Les noms sont inventés (« Point Q Matériaux ») ; aucun prénom, aucune vraie donnée.
 import { fileURLToPath } from 'node:url';
-import { test, expect, connecter, ecrireDocument } from './outils.js';
+import { test, expect, connecter, ecrireDocument, cocherFiltre } from './outils.js';
 import { FICHE, poserFauxReseau, SIREN_PP } from './_faux-reseau-factures-onglets.js';
 
 const DOSSIER = fileURLToPath(new URL('./captures/fournisseurs-onglets/', import.meta.url));
@@ -152,19 +152,30 @@ test('P4 une facture du fournisseur s’ouvre en sous-onglet à côté de la fic
   expect(await sousNoms(page)).toEqual(['Fiche fournisseur']);
 });
 
-test('P5 retour sur la liste : filtres gardés, données relues', async ({ page }) => {
+test('P5 retour sur la liste : recherche, filtre d’état, « + N autres » déplié, cadre « IBAN suspects » ouvert et position gardés ; données relues', async ({ page }) => {
   await demarrer(page);
   await versLaListe(page);
   await page.getByLabel('Rechercher un fournisseur').fill('Point');
+  await page.locator('[data-action="filtres"]').click();
+  await cocherFiltre(page.getByRole('dialog').getByRole('checkbox', { name: 'IBAN suspect' }));
+  await page.getByRole('dialog').getByRole('button', { name: 'Appliquer' }).click();
   await expect(page.locator('tr.ligne-liste')).toHaveCount(1); // seule la ligne de Point Q Matériaux reste
   await expect(nomBouton(page, 'fo2')).toHaveCount(0);
+  await ligneListe(page, 'fo1').locator('[data-action="autres-iban"]').click(); // « + 1 autre » déplié
+  await expect(page.locator('tr.ligne-ibans')).toBeVisible();
+  const cadre = page.locator('[data-action="deplier-suspects"]').first();
+  await cadre.click(); // cadre « IBAN suspects » ouvert
+  await expect(cadre).toHaveAttribute('aria-expanded', 'true');
   const lectures = await lecturesListe(page);
   await nomBouton(page, 'fo1').first().click();
   await attendreFiche(page);
   await ongletListe(page).click();
   await expect(page.locator('tr.ligne-liste').first()).toBeVisible();
   await expect(page.getByLabel('Rechercher un fournisseur')).toHaveValue('Point'); // la recherche est gardée
-  await expect(nomBouton(page, 'fo2')).toHaveCount(0); // le filtre aussi
+  await expect(page.locator('.pastille-filtre')).toContainText('IBAN suspect'); // le filtre d'état aussi
+  await expect(nomBouton(page, 'fo2')).toHaveCount(0);
+  await expect(page.locator('tr.ligne-ibans')).toBeVisible(); // « + 1 autre » reste déplié
+  await expect(page.locator('[data-action="deplier-suspects"]').first()).toHaveAttribute('aria-expanded', 'true');
   expect(await lecturesListe(page)).toBeGreaterThan(lectures); // les données sont relues
   await capturerHaut(page, 'P5-retour-liste-ordinateur');
 });
@@ -173,13 +184,29 @@ test('P6 l’ancienne adresse d’une fiche ouvre l’onglet ; une adresse incon
   await demarrer(page, { route: 'achatsfournisseurs/liste/fo1' });
   await attendreFiche(page);
   expect(await hash(page)).toBe('#/achatsfactures/fournisseur/fo1');
-  expect(await noms(page)).toEqual(['Fournisseurs', TITRE_FOURNISSEUR]); // la route de départ avait ouvert la liste avant la redirection
+  expect(await noms(page)).toEqual(['Fournisseurs', TITRE_FOURNISSEUR]); // la liste d'abord (route de départ), puis l'onglet du fournisseur
   await capturerHaut(page, 'P6-ancienne-adresse-ordinateur');
   // inconnue : l'onglet s'ouvre, sa fiche dit qu'elle est introuvable (cas « fournisseur supprimé entre-temps ») ; la barre garde l'onglet
   await page.evaluate(() => { location.hash = '#/achatsfournisseurs/liste/inconnu'; });
   await expect(page.locator('[data-role="onglet-fournisseur-fiche"]')).toContainText('Cette fiche est introuvable');
   await expect(actif(page)).toHaveText('Fournisseur');
   await versLaListe(page); // la liste, elle, marche
+});
+
+test('P6 (suite) adresse ouverte à froid : l’onglet « Fournisseurs » n’est pas piégé (clic = la liste) et la croix de l’onglet du fournisseur le ferme vraiment', async ({ page }) => {
+  await demarrer(page, { route: 'achatsfournisseurs/liste/fo1' });
+  await attendreFiche(page);
+  await ongletListe(page).click();
+  await expect(page.locator('tr.ligne-liste').first()).toBeVisible(); // la liste, pas une redirection vers le fournisseur
+  expect(await hash(page)).toBe('#/achatsfournisseurs/liste');
+  expect(await noms(page)).toEqual(['Fournisseurs', TITRE_FOURNISSEUR]);
+  await onglets(page).filter({ hasText: TITRE_FOURNISSEUR }).click();
+  await attendreFiche(page);
+  await page.locator(`${BARRE} [data-role="fermer-poste"][aria-label="Fermer l’onglet ${FOURNISSEUR}"]`).click();
+  await expect(actif(page)).toHaveText('Fournisseurs');
+  await expect(page.locator('tr.ligne-liste').first()).toBeVisible();
+  await page.waitForTimeout(500);
+  expect(await noms(page)).toEqual(['Fournisseurs']); // fermé pour de bon : il ne se rouvre pas
 });
 
 test('P7 sans coque d’onglets, la fiche s’ouvre dans la page comme avant', async ({ page }) => {
@@ -210,6 +237,12 @@ test('P8 les gestes de la fiche marchent dans l’onglet', async ({ page }) => {
   await page.keyboard.press('Escape');
   await fiche.locator('[data-action="modifier-fiche"]').click();
   await expect(fiche.locator('input').first()).toBeVisible(); // la fiche passe en saisie
+  await fiche.locator('[data-champ="nom"]').fill('Point Q Matériaux Sud');
+  await capturerHaut(page, 'P8-gestes-fiche-ordinateur');
+  await fiche.locator('[data-action="enregistrer-fiche"]').click(); // un geste qui écrit : l'action de la porte part, la fiche montre le nouveau nom
+  await expect(page.locator('.toast').filter({ hasText: 'Fournisseur enregistré' })).toBeVisible();
+  await expect(fiche.locator('[data-role="fiche-titre"]')).toContainText('Point Q Matériaux Sud');
+  await expect(page.locator('[data-role="onglet-fournisseur-fiche"] [data-mode="lecture"]')).toBeVisible();
   await capturerHaut(page, 'P8-gestes-fiche-ordinateur');
 });
 
