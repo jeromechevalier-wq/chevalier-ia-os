@@ -315,7 +315,10 @@ export function rendrePrix(ctx, donnees, filtres) {
     const n = lignesAffichees.reduce((t, g) => t + dansVue(g), 0);
     // M7 : « À négocier » et « En discussion » ont besoin des négociations, lues APRÈS l'affichage : sans ligne et sans elles, jamais « 0 ✓ ».
     if (n === 0 && !baseVide && donnees.negociations === undefined && (etat.vue === 'a-negocier' || etat.discussion)) {
-      return h('p', { class: 'phrase-liste', role: 'status', dataset: { role: 'phrase-chargement' } }, 'Chargement des négociations…');
+      const chargement = phraseListe({ parties: [{ texte: 'Chargement des négociations…' }] });
+      chargement.setAttribute('role', 'status');
+      chargement.dataset.role = 'phrase-chargement';
+      return chargement;
     }
     const retirer = (f) => {
       if (f.cle === 'fournisseur') delete etat.locaux.fournisseur; else if (f.cle === 'poids') etat.poids = []; else if (f.cle === 'etat') etat.filtreEtat = null; else if (f.cle === 'hausses') etat.hausses = false; else if (f.cle === 'discussion') etat.discussion = false;
