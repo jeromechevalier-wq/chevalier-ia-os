@@ -154,7 +154,8 @@ describe('7 8 la barre est sur toutes les pages sauf les applications de module'
   test('7.1 plus de liste blanche de pages : seule la route d’une application de module cache la barre', () => {
     const shell = lire('js/os/shell.js');
     assert.doesNotMatch(shell, /PAGES_AVEC_OUTILS/);
-    assert.match(shell, /const avecOutils = !modeAppli;/);
+    assert.match(shell, /const avecOutils = !modeAppli && !ROUTES_SANS_BARRE\.includes\(route\);/);
+    assert.match(shell, /const ROUTES_SANS_BARRE = \['accueil'\];/); // exception gardée : le village d'une maison (verrous V11 et V21 de maison-village.spec.js)
     assert.match(shell, /export const PAGES_APPLICATION = \[/);
   });
   test('7.2 le champ est centré, 560 px au plus (CSS), et « / » écrit toujours dans le champ (placeholder)', () => {

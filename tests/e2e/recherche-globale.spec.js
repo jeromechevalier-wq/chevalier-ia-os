@@ -109,6 +109,7 @@ test('14 un type qui échoue est dit avec « Réessayer » ; un type pas encore 
   await expect(erreur).toHaveCount(1);
   await expect(champ(page)).toHaveValue('point');
   // Même chose dans la page Résultats : « – ⓘ » à la place du compteur des types indisponibles, et « Réessayer ».
+  await champ(page).evaluate((n) => n.blur()); // la liste d'en haut se ferme : la capture montre seulement la page
   await aller(page, '#/recherche/resultats/point');
   const p = page.locator('[data-role="page-resultats"]');
   await expect(p.locator('[data-role="statut-recherche"][data-etat="erreur"] [data-role="reessayer-recherche"]')).toBeVisible();

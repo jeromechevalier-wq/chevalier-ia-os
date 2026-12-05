@@ -19,6 +19,9 @@ import { saisieAssezLongue, limiterGroupes, fusionnerStatuts, texteErreurModule,
 /** Écrans d'une « application de module » (règle générale du 27/11/2026, docs/consignes-ui.md) : pas de menu à gauche ni de barre du haut de la coque ; l'écran porte son propre en-tête
  *  (maison › nom de l'appli à gauche, statistiques puis roue dentée à droite). La maison de l'en-tête ramène à l'accueil de l'espace, où le menu revient. */
 export const PAGES_APPLICATION = ['achatsfactures/pile', 'achatsfactures/tableau', 'achatsfactures/reglages'];
+/** Exception gardée (Décision prise seul, 05/12/2026) : l'accueil « village » d'une maison (ROUTE_VILLAGE de maison-village.js) tient entier dans la fenêtre sans défilement (verrou V21) et n'a jamais eu de barre (V11) :
+ *  la barre de 60 px le ferait défiler. À confirmer par Jérôme. */
+const ROUTES_SANS_BARRE = ['accueil'];
 const ROUTES_SOUS_ENTREE = [['projets/archives', 'projets/projets'], ['projets/modeles', 'projets/projets'], ['crm/organisations', 'crm/personnes']]; // dernière : dans le portail devis seul, les organisations n'ont pas d'entrée, « Clients » s'allume ; le menu complet a sa propre entrée Organisations (entrée exacte gagnante)
 
 // ---------------------------------------------------------------- thème
@@ -581,7 +584,7 @@ export function monterCoquille(racine, compte, { surDeconnexion, apis = new Map(
   function activer(route) {
     // Décisions 7 et 8 (05/12/2026) : la recherche du haut et le « + » sont sur TOUTES les pages ; seules les « applications de module » (en-tête à elles) n'ont pas la barre.
     const modeAppli = PAGES_APPLICATION.includes(route);
-    const avecOutils = !modeAppli;
+    const avecOutils = !modeAppli && !ROUTES_SANS_BARRE.includes(route);
     coquille.classList.toggle('sans-outils', !avecOutils);
     coquille.classList.toggle('mode-appli', modeAppli);
     if (modeAppli) ouvrirMobile(false);

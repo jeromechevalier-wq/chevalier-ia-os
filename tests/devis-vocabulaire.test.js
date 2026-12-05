@@ -724,7 +724,7 @@ describe('E écran Vocabulaire : plans, filtres, tri, CSV', async () => {
     assert.match(lire('js/os/registre.js'), /route: 'devis\/vocabulaire', libelle: 'Vocabulaire'/);
     assert.match((lire('js/modules/devis/index.js') + lire('js/modules/devis/ecrans.js')), /vocabulaire: \(conteneur\) => rendreVocabulaire\(conteneur\)/);
     // Barre du haut gardée : depuis la décision 7 du 05/12/2026 (recherche globale H5) la barre est sur TOUTES les pages, sauf les « applications de module » (la liste blanche n'existe plus).
-    assert.match(lire('js/os/shell.js'), /const avecOutils = !modeAppli;/);
+    assert.match(lire('js/os/shell.js'), /const avecOutils = !modeAppli/);
     assert.doesNotMatch(lire('js/os/shell.js'), /PAGES_APPLICATION = \[[^\]]*devis\/vocabulaire/);
     assert.match(lire('js/modules/devis/liste-ecran.js'), /ouvrir-vocabulaire/);
     const visible = lire('js/modules/devis/vocabulaire-ecran.js').replace(/\/\/.*$/gm, '');
