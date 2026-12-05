@@ -6,6 +6,12 @@
 > - **P1 (identifiant d'espace partout) : faite.** PR 904 fusionnée le 02/12/2026, migration 050 installée dans l'espace pilote le 02/12/2026 (chapitre 7.4).
 > - **Dessins des étapes P2, P5, P6 et P9 : prêts, à valider par Jérôme** (avec leurs 15 questions). Ils ne sont pas dans le dépôt.
 > - **P2 à P10 : rien n'est codé.**
+>
+> **Ajout du 05/12/2026 (PR « P8 suite »)** : la partie écran de P8 (bouton « Colonnes », « + Enregistrer comme nouvelle vue… », groupe « Mes vues ») et les règles P10 (`docs/consignes-ui.md`, « Listes à vues ») sont codées sur les trois pages à vues (Factures, Négociations, Prix et hausses), toujours derrière leurs interrupteurs. Choix pris pendant le codage, à valider par Jérôme :
+> 1. La fenêtre « Colonnes » permet aussi de changer l'**ordre** des colonnes (deux flèches) ; la colonne « Action » des Négociations n'est pas au choix (toujours en dernier).
+> 2. Les vues fournies d'une liste partagent le même choix de colonnes (D8) ; une vue de « Mes vues » garde les siennes (champ V7).
+> 3. Une vue enregistrée = sa vue fournie de départ + les filtres ajoutés + le tri + les colonnes. À l'ouverture, ses filtres sont posés comme des **filtres ajoutés** (la phrase les écrit après « + ton filtre », le « ✕ » les retire) : écart au chapitre 5.2, choisi pour que la phrase dise toujours exactement ce qui est affiché, de la même façon sur les trois listes.
+> 4. Une vue enregistrée n'a pas d'adresse : l'adresse reste celle de sa vue fournie de départ ; au retour sur l'onglet, les filtres et le tri sont repris, le titre redevient celui de la vue fournie.
 
 Écrite le 02/12/2026 après le « go » de Jérôme. **Hors P1, document seulement : rien n'est codé.**
 Code lu sur `origin/main` (commit `9803be45` du 02/12/2026). Les numéros de ce document (D, F, N, H, V, P, M, Q) ne changent plus.

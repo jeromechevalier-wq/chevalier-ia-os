@@ -2,6 +2,7 @@
 // (window.__pileFactures) ; une option en plus : `toutesAValider` (les 8 factures à valider de tests/_donnees-achatsfactures.js). Le crochet `window.__accesBase` ne marche qu'avec les émulateurs.
 // Fausses données inventées (dépôt public) : tests/_donnees-achatsfactures.js ; fournisseur de la fiche : « Point Q Matériaux » (a1 et a14 sont reconnues par son SIREN, les autres sont sans fournisseur reconnu).
 import { listeComplete } from '../_donnees-achatsfactures.js';
+import { poserFauxPreferences } from './_faux-preferences.js';
 
 export const https = (hote, chemin = '') => `${['https', ''].join(':')}//${hote}${chemin}`;
 export const FICHE = (adresseBase = https('base.exemple.test')) => ({ adresseBase, clePublique: 'cle-publique-fictive', espace: 'espace-essai',
@@ -48,6 +49,7 @@ const lignesTable = ({ sansAValider = false, retouches = {}, toutesAValider = fa
  * Pendant le test : `window.__faux.fournisseursEnPanne` / `chantiersEnPanne` (pannes), et `retenir` / `lacher` (une réponse retenue le temps de regarder l'écran qui attend).
  */
 export async function poserFauxReseau(page, options = {}) {
+  await poserFauxPreferences(page); // PR P8 : la fausse porte des préférences (aucune préférence enregistrée)
   await page.addInitScript(({ factures, chantiers, agences, fournisseurs, articles, ibans, ibansFaux, lignesA1, decideesCeMois, fournisseursEnPanne, modeEmploi, references, emailAbsent, ibansSaisis, etatsSaisis, surcout }) => {
     const maintenant = () => new Date().toISOString();
     const faux = { factures: structuredClone(factures), chantiers: structuredClone(chantiers), agences: structuredClone(agences), fournisseurs: structuredClone(fournisseurs), articles, ibans: structuredClone(ibans), ibansFaux: ibansFaux ? structuredClone(ibansFaux) : null, references: structuredClone(references), fournisseursEnPanne, chantiersEnPanne: false, attentes: [], ibansSaisis: structuredClone(ibansSaisis ?? []), etatsSaisis: etatsSaisis ? structuredClone(etatsSaisis) : null, surcout: surcout ? structuredClone(surcout) : null };
@@ -69,6 +71,8 @@ export async function poserFauxReseau(page, options = {}) {
     const trier = (lignes, u) => (u.searchParams.get('order')?.startsWith('created_at.asc') ? [...lignes].sort((a, b) => String(a.created_at).localeCompare(String(b.created_at))) : lignes);
     const fetchImpl = async (url, init = {}) => {
       const u = new URL(url);
+      const pref = window.__fauxPreferences?.traiter(u, init);
+      if (pref) return pref;
       const corps = init.body && typeof init.body === 'string' ? JSON.parse(init.body) : null;
       if (!init.interne) window.__appels.push({ methode: init.method, chemin: u.pathname, corps, id: u.searchParams.get('id') });
       // PR A1 (29/11/2026) : les gestes des Achats passent par la porte (POST /action/<nom>, sans ticket ni webhook). Le faux réseau leur applique la règle de

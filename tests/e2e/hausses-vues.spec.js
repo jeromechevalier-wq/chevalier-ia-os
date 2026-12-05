@@ -98,9 +98,9 @@ test('P9.8 « Vue ▾ » : 3 vues, coche sur la courante, adresse remplacée san
   await boutonVue(page).click();
   const menu = page.locator('#menu-vues');
   await expect(menu).toContainText('Vues fournies');
-  await expect(menu.getByRole('menuitem')).toHaveText(['À traiter', 'À négocier', 'Tous les prix']);
+  await expect(menu.getByRole('menuitem')).toHaveText(['À traiter', 'À négocier', 'Tous les prix', 'Enregistrer comme nouvelle vue…']); // PR P8 : l'entrée « + Enregistrer… » est arrivée, en dernier
   await expect(menu.getByRole('menuitem', { name: 'À traiter' })).toBeVisible();
-  await expect(menu).not.toContainText('Enregistrer comme nouvelle vue');
+  await expect(menu.locator('.menu-pop-separateur + [data-action="enregistrer-vue"]')).toBeVisible();
   await capture(page, 'P9.8-menu-vue');
   const avant = await page.evaluate(() => history.length);
   await menu.getByRole('menuitem', { name: 'Tous les prix', exact: true }).click();

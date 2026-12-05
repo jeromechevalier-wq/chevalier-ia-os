@@ -97,10 +97,10 @@ test('P7.8 « Vue ▾ » : 4 vues fournies, coche sur la vue courante ; « Ferm�
   await boutonVue(page).click();
   const menu = page.locator('#menu-vues');
   await expect(menu.locator('.menu-pop-texte')).toHaveText(['Vues fournies']);
-  await expect(menu.getByRole('menuitem')).toHaveText(['À traiter', 'En cours', 'Toutes', 'Fermées']);
+  await expect(menu.getByRole('menuitem')).toHaveText(['À traiter', 'En cours', 'Toutes', 'Fermées', 'Enregistrer comme nouvelle vue…']); // PR P8 : l'entrée « + Enregistrer… » est arrivée, en dernier
   await expect(menu.getByRole('menuitem', { name: 'À traiter', exact: true }).locator('svg')).toHaveCount(1); // la coche
   await expect(menu.getByRole('menuitem', { name: 'Fermées', exact: true }).locator('svg')).toHaveCount(0);
-  await expect(menu.getByText('Enregistrer comme nouvelle vue')).toHaveCount(0);
+  await expect(menu.locator('.menu-pop-separateur + [data-action="enregistrer-vue"]')).toBeVisible();
   await capture(page, 'P7.8-menu-vue');
   const historique = await page.evaluate(() => history.length);
   await menu.getByRole('menuitem', { name: 'Fermées', exact: true }).click();

@@ -1,6 +1,7 @@
 // Faux réseau du module Achats « Factures » pour les tests de la page facture-dev (PR P2) : copie fidèle de celui de achatsfactures.spec.js (qui n'est pas modifié), exportée.
 // La base et le webhook sont un faux réseau posé par le crochet de test `window.__accesBase` (émulateurs seulement). Données inventées : tests/_donnees-achatsfactures.js. Dépôt public.
 import { listeComplete } from '../_donnees-achatsfactures.js';
+import { poserFauxPreferences } from './_faux-preferences.js';
 export const https = (hote, chemin = '') => `${['https', ''].join(':')}//${hote}${chemin}`;
 export const FICHE = (adresseBase = https('base.exemple.test')) => ({ adresseBase, clePublique: 'cle-publique-fictive', espace: 'espace-essai', webhooks: { actions: https('hooks.exemple.test', '/actions') } });
 // Lignes de la table `factures` (les colonnes de la base, sans les jointures : le module les rattache lui-même).
@@ -16,11 +17,15 @@ export const CHANTIERS = [{ id: 'c1', nom: 'Villa Orvaline' }, { id: 'c2', nom: 
 export const NB_LIGNES = { a1: 3, a12: 1 };
 
 /**
- * Faux réseau + badge simulé, posés AVANT le chargement de la page. `options` : { factures, favoris, lectureEnPanne, analysesEnPanne, refus, tronque }.
+ * Faux réseau + badge simulé, posés AVANT le chargement de la page. `options` : { factures, favoris, lectureEnPanne, analysesEnPanne, refus, tronque, preferences }.
+ * `preferences` (PR P8) : les options de la fausse porte des préférences (_faux-preferences.js) ; sans elle, aucune préférence enregistrée.
  * Les appels reçus sont gardés dans window.__appels ; les données vivent dans window.__faux (les actions les modifient comme le ferait n8n).
  */
 export async function poserFauxReseau(page, options = {}) {
   await page.addInitScript(() => { window.__facturesAncienne = true; }); // ce fichier teste la page facture-dev (`dev/<vue>`) à côté de l'ANCIENNE page (`liste`) : l'interrupteur livré (page à vues = liste) est testé dans factures-onglets.spec.js
+  const { preferences = {}, ...reste } = options;
+  options = reste;
+  await poserFauxPreferences(page, preferences);
   await page.addInitScript(({ factures, chantiers, nbLignes, favoris, lectureEnPanne, analysesEnPanne, refus, tronque, agences, fiches, testsFactures, refusTest, ibansFaux }) => {
     const faux = { factures: structuredClone(factures), chantiers, favoris: [...favoris], lectureEnPanne, analysesEnPanne, refus, tests: testsFactures ? structuredClone(testsFactures) : null, refusTest, ibansFaux };
     window.__faux = faux;
@@ -29,6 +34,8 @@ export async function poserFauxReseau(page, options = {}) {
     const liste = (lignes, plus = 0) => rep(lignes, 200, { 'Content-Range': `0-${Math.max(0, lignes.length - 1)}/${lignes.length + plus}` });
     const fetchImpl = async (url, init = {}) => {
       const u = new URL(url);
+      const pref = window.__fauxPreferences?.traiter(u, init);
+      if (pref) return pref;
       const corps = init.body ? JSON.parse(init.body) : null;
       window.__appels.push({ methode: init.method, hote: u.hostname, chemin: u.pathname, select: u.searchParams.get('select'), corps });
       if (u.pathname === '/rest/v1/factures') {
