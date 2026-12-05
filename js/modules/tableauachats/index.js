@@ -1,7 +1,7 @@
 // Module Achats « Tableau de bord 2 » (25/11/2026) : réservé à un seul compte (`seulJerome`, js/os/registre.js). Six onglets de graphiques et de tableaux LUS dans la base de l'espace (lecture seule, rien n'est écrit).
 // Route : tableauachats/tableau. Aucune donnée dans Firebase. Réglages : une section « Sauvegarde » (export des factures lues ; 043 : et des décisions sur les hausses).
 import { vider } from '../../os/ui.js';
-import { naviguer } from '../../os/router.js';
+import { naviguer, remplacerAdresse } from '../../os/router.js';
 import { rendreEcran } from './ecran.js';
 import { reglagesExportTableauAchats, fichierSauvegarde, fichierSauvegardeDecisions, fichierSauvegardeResultats, fichierSauvegardeContestations, fichierSauvegardeResultatsContestations } from './export.js';
 import { zoneSauvegardesAchats } from '../achatscommun/sauvegarde.js';
@@ -12,6 +12,10 @@ import { annoncerCompteur } from '../../os/badges.js';
 import { compterNegociations } from '../achatscommun/negociations-donnees.js';
 import { rendreNegociations } from './negociations.js';
 import { decisionDuLien } from './negociations-logique.js';
+import { NEGOCIATIONS_A_VUES, adresseDeVue, vueDeSegments } from './vues-negociations.js';
+import { etatDepartDuPoste, etatApresChangementDeVue, etatValide } from './etat-negociations.js';
+import { negociationsAVues } from '../achatscommun/negociations-vues-branche.js';
+import { posteDeFournisseur } from '../achatscommun/onglet-fournisseur-liens.js';
 
 // Feuille de style propre au module, ajoutée au premier affichage (index.html reste inchangé).
 function ajouterFeuille() {
@@ -21,6 +25,21 @@ function ajouterFeuille() {
   l.href = new URL('../../../css/tableauachats.css', import.meta.url).href;
   l.dataset.tableauachats = '1';
   document.head.append(l);
+}
+
+// Page à vues de « Négociations » (PR P7) : l'interrupteur et le crochet de test (émulateurs seulement) sont dans achatscommun/negociations-vues-branche.js.
+const listeAVues = () => negociationsAVues(NEGOCIATIONS_A_VUES);
+const AVIS_VUE_INCONNUE = 'Cette vue n’existe pas : la vue « À traiter » est affichée.';
+
+/** Ce que fait un clic sur une ligne : ouvrir (ou retrouver) l'onglet de son fournisseur. Une erreur de la coque ne bloque jamais l'écran. */
+function ouvrirLigneDe(poste) {
+  return (ligne) => {
+    try { poste.ouvrirOnglet(posteDeFournisseur(ligne.fournisseur_id, ligne.fournisseur)); } catch { /* la navigation ne dépend pas de l'onglet */ }
+  };
+}
+/** Le garde de l'état de l'onglet : une erreur du magasin ne bloque jamais l'écran. */
+function garderDe(poste) {
+  return (etat) => { try { poste.garder(etat); } catch { /* l'état n'est pas gardé, l'écran marche */ } };
 }
 
 export const actionsRapides = []; // rien à créer depuis l'écran
@@ -55,7 +74,8 @@ function quitter() {
   nombreDeLEcran = null;
 }
 
-export function afficher(conteneur, segs) {
+export function afficher(conteneur, segs, ctx = {}) {
+  const poste = ctx?.poste ?? null;
   // Décision de Jérôme du 02/12/2026 : la fiche d'appel imprimable est retirée. Un ancien lien tableauachats/appel/<fournisseur> tombe sur « Prix et hausses » (jamais une page vide).
   if (segs[0] === 'appel') {
     quitter();
@@ -67,7 +87,23 @@ export function afficher(conteneur, segs) {
     quitter();
     vider(conteneur);
     ajouterFeuille();
-    montee = rendreNegociations(conteneur, { decision: decisionDuLien(segs) });
+    const aVues = listeAVues();
+    const decision = decisionDuLien(segs);
+    // `decision/<id>` n'est pas une vue (la vue « Toutes » montre la ligne seule) ; `decision` sans identifiant vaut `negociations` seul.
+    const famille = decision ? { vue: 'toutes', canonique: true, inconnue: false } : vueDeSegments(segs[1] === 'decision' ? [segs[0]] : segs, aVues);
+    // Interrupteur faux et adresse qui n'est pas `dev…` : l'ANCIENNE page, strictement inchangée.
+    if (!aVues && segs[1] !== 'dev') {
+      montee = rendreNegociations(conteneur, { decision });
+    } else {
+      if (!decision && (segs[1] === 'decision' || !famille.canonique)) remplacerAdresse(adresseDeVue(famille.vue, aVues)); // alias ou vue inconnue : adresse canonique, sans entrée d'historique
+      const etatGarde = poste?.etat ?? null;
+      // La ligne seule d'une carte est TOUJOURS remontrée : on ne reprend que le tri de l'état gardé.
+      const etatDepart = decision ? (etatValide(etatGarde) ? etatApresChangementDeVue(etatGarde, 'toutes') : null) : etatDepartDuPoste(etatGarde, famille.vue);
+      montee = rendreNegociations(conteneur, { decision, vues: {
+        vueId: famille.vue, aVues, avis: famille.inconnue ? AVIS_VUE_INCONNUE : null, etatDepart,
+        surEtat: poste ? garderDe(poste) : null, ouvrirLigne: poste ? ouvrirLigneDe(poste) : null,
+      } });
+    }
     conteneur.scrollTop = 0;
     return quitter;
   }

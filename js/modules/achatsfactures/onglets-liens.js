@@ -3,16 +3,15 @@
 // « Poste » est le nom de code d'un onglet de travail ; à l'écran, le mot est « Onglets ». Rien ici ne touche à js/os/onglets.js (barre d'onglets d'un module).
 import { cleDeChose } from '../../os/postes.js';
 import { dateFr } from './logique.js';
+import { TYPE_POSTE_FOURNISSEUR, adresseFournisseur } from '../achatscommun/onglet-fournisseur-liens.js';
 
-export const TYPE_POSTE_FOURNISSEUR = 'fournisseur';
+// Déplacés dans achatscommun/onglet-fournisseur-liens.js (P7 : Négociations ouvre le même onglet) ; réexportés ici, mêmes fonctions.
+export { TYPE_POSTE_FOURNISSEUR, adresseFournisseur };
 export const TYPE_POSTE_FACTURE = 'facture';
 
 /** Le numéro d'une facture en texte (un nombre devient du texte), ou '' : un seul calcul pour les deux titres. */
 const numeroDe = (f) => (typeof f?.numero === 'string' ? f.numero.trim() : (typeof f?.numero === 'number' ? String(f.numero) : ''));
 const encoder = (id) => encodeURIComponent(String(id));
-
-/** L'adresse (sans « # ») de l'onglet d'un fournisseur, avec en plus sa facture ouverte dessous quand `factureId` est donné. Les identifiants passent par `encodeURIComponent`. */
-export const adresseFournisseur = (fournisseurId, factureId = null) => `achatsfactures/fournisseur/${encoder(fournisseurId)}${factureId === null || factureId === undefined || factureId === '' ? '' : `/${encoder(factureId)}`}`;
 
 /** L'adresse de la page Examiner d'une facture : elle ne change pas (liens du village, de Négociations, de Courrier, signets). */
 export const adresseFacture = (factureId) => `achatsfactures/examiner/${encoder(factureId)}`;
