@@ -92,7 +92,7 @@ export function rattacher(factures, chantiers, agences, fiches = []) {
 export function creerDonnees({ client, actions }) {
   /**
    * Toutes les factures (archivées comprises : l'écran sépare les vues), avec le nom du chantier et le SIRET de l'agence, puis les analyses des factures « à valider ».
-   * Renvoie { liste, complete, analysesLues, message }. `complete` = false si le plafond de lecture est atteint (la liste est dite incomplète à l'écran) ;
+   * Renvoie { liste, complete, analysesLues, message, fichesLues }. `complete` = false si le plafond de lecture est atteint (la liste est dite incomplète à l'écran) ;
    * `analysesLues` = false si la 2e lecture (analyses) échoue : la liste reste utilisable, les pastilles des factures à valider restent grises.
    * A64 : `testsLus` = true si la vue des factures de test (036) a été lue : le menu « Marquer comme test » et le filtre « Tests » n'existent qu'alors.
    * Une lecture des tests en échec ne casse jamais la liste.
@@ -102,10 +102,12 @@ export function creerDonnees({ client, actions }) {
     const lue = await c.lire(TABLE_FACTURES, { colonnes: COLONNES_FACTURES, tri: [{ col: 'created_at', asc: false }, 'id'] });
     const chantiers = await c.lire(TABLE_CHANTIERS, { colonnes: COLONNES_CHANTIERS, tri: ['id'] }); // une erreur ici est celle de la liste : on ne montre pas des factures sans leur chantier
     let agences = [];
-    try { agences = (await c.lire(TABLE_AGENCES, { colonnes: COLONNES_AGENCES, tri: ['id'] })).lignes; } catch { agences = []; } // seulement pour l'étoile des fournisseurs : sans elle, la clé vient du SIREN de la facture
+    let agencesLues = false; // P6 : faux si la lecture des agences échoue ou est coupée
+    try { const ag = await c.lire(TABLE_AGENCES, { colonnes: COLONNES_AGENCES, tri: ['id'] }); agences = ag.lignes; agencesLues = !ag.tronque; } catch { agences = []; } // seulement pour l'étoile des fournisseurs : sans elle, la clé vient du SIREN de la facture
     // Fiches fournisseurs : seulement pour regrouper le filtre « Fournisseur » (A38). Illisibles ou coupées : le filtre garde le nom lu sur chaque facture, comme avant.
     let fiches = [];
-    try { const fo = await c.lire(TABLE_FICHES_FOURNISSEURS, { colonnes: COLONNES_FICHES_FOURNISSEURS, tri: ['id'] }); fiches = fo.tronque ? [] : fo.lignes; } catch { fiches = []; }
+    let fichesLues = false; // P6 : faux quand la lecture des fiches échoue ou est coupée (une panne n'est pas « aucun fournisseur reconnu » : le clic d'une ligne le sait)
+    try { const fo = await c.lire(TABLE_FICHES_FOURNISSEURS, { colonnes: COLONNES_FICHES_FOURNISSEURS, tri: ['id'] }); fiches = fo.tronque ? [] : fo.lignes; fichesLues = !fo.tronque; } catch { fiches = []; }
     const complete = !lue.tronque && lue.lignes.length < MAXIMUM_FACTURES;
     const liste = rattacher(lue.lignes, chantiers.lignes, agences, fiches);
     const message = [lue.message, chantiers.message].filter(Boolean).join(' ');
@@ -118,9 +120,9 @@ export function creerDonnees({ client, actions }) {
       if (a.tronque) throw new Error('Lecture des analyses incomplète');
       const par = {};
       for (const l of a.lignes) par[l.id] = l.extraction;
-      return { liste: marquerTests(fusionnerExtractions(liste, par), tests, essais), complete, analysesLues: true, testsLus, message };
+      return { liste: marquerTests(fusionnerExtractions(liste, par), tests, essais), complete, analysesLues: true, testsLus, message, fichesLues: fichesLues && agencesLues };
     } catch {
-      return { liste: marquerTests(liste, tests, essais), complete, analysesLues: false, testsLus, message };
+      return { liste: marquerTests(liste, tests, essais), complete, analysesLues: false, testsLus, message, fichesLues: fichesLues && agencesLues };
     }
   }
 

@@ -330,7 +330,7 @@ function afficherRoute(route) {
     if (!m) { naviguer(ROUTE_DEFAUT, { remplacer: true }); return; }
     cle = `module:${m.id}`;
     const api = apis.get(m.id);
-    afficher = () => api.afficher(coquille.contenu, segs.slice(1), { compte: session.compte });
+    afficher = () => api.afficher(coquille.contenu, segs.slice(1), { compte: session.compte, poste: coquille.posteDeEcran?.(segs.join('/')) ?? null });
   }
   if (session.vue?.cle !== cle) {
     session.vue?.quitter?.();

@@ -2,13 +2,34 @@
 // À partir d'une route, de la liste des entrées du menu, de l'accueil et du magasin des postes (js/os/postes.js), elle décide quel poste ouvrir, retrouver ou remplacer.
 // « Poste » est le nom de code d'un onglet de travail ; à l'écran, le mot est « Onglets ». Ne pas confondre avec `js/os/onglets.js` (barre d'onglets d'un module).
 // Rien n'est écrit nulle part : tout vit en mémoire, dans le magasin créé par la coque.
-import { cleDeListe } from './postes.js';
+import { cleDeListe, cleDeChose } from './postes.js';
 
 // Deux entrées du menu qui sont deux raccourcis d'UNE MÊME liste partagent un poste (O6) : la vue change dans l'onglet.
 export const POSTES_PARTAGES = Object.freeze({
   'achatsfactures/liste': Object.freeze({ type: 'factures', titre: 'Factures' }),
   'achatsfactures/liste/a-examiner': Object.freeze({ type: 'factures', titre: 'Factures' }),
 });
+
+// Postes de CHOSE (P6) : des adresses qui désignent une chose parente (un fournisseur) et non une liste. Elles passent AVANT la règle de l'entrée du menu.
+// `segments` : le début de l'adresse ; `rangs` : combien de segments après lui (identifiant, puis éventuellement une facture) ; l'identifiant est le segment SUIVANT, pris tel quel
+// (le routeur l'a déjà décodé : on ne décode pas une seconde fois ; un identifiant qui contient « / » n'est pas géré, les identifiants sont des UUID).
+// Titre provisoire : l'écran apprend le vrai nom et appelle `nommer` ; un poste qui existe déjà garde son vrai titre (voir `appliquerRoute`).
+export const POSTES_DE_CHOSE = Object.freeze([
+  Object.freeze({ segments: Object.freeze(['achatsfactures', 'fournisseur']), type: 'fournisseur', titreProvisoire: 'Fournisseur', rangs: Object.freeze([1, 2]) }),
+]);
+
+/** Le poste de chose d'une route, ou null (adresse mal formée, segment vide : jamais d'exception, la règle ordinaire s'applique). */
+function posteDeChose(route, lienDe) {
+  const morceaux = route.split('/');
+  for (const t of POSTES_DE_CHOSE) {
+    const n = t.segments.length;
+    if (!t.segments.every((m, i) => morceaux[i] === m)) continue;
+    if (!t.rangs.includes(morceaux.length - n) || morceaux.slice(n).some((m) => m === '')) continue;
+    const id = morceaux[n];
+    return { cle: cleDeChose(t.type, id), type: t.type, titre: t.titreProvisoire, adresse: lienDe(route), titreProvisoire: true };
+  }
+  return null;
+}
 
 // Routes sans entrée de menu qui ont un nom connu : [début de route, type, titre].
 export const POSTES_FIXES = Object.freeze([
@@ -57,6 +78,8 @@ function posteAccueil(accueil, lienDe, entrees = []) {
 export function posteDeRoute(route, { entrees = [], sousEntree = [], accueil = null, lienDe, nomDeModule = null } = {}) {
   if (typeof route !== 'string' || route === '') return null;
   if (accueil && route === accueil) return posteAccueil(accueil, lienDe, entrees);
+  const chose = posteDeChose(route, lienDe);
+  if (chose) return chose;
   const allumees = entreesAllumees(route, entrees, sousEntree);
   const i = allumees.indexOf(true);
   if (i >= 0) {
@@ -75,23 +98,58 @@ export function posteDeRoute(route, { entrees = [], sousEntree = [], accueil = n
   return { cle: cleDeListe(segment), type: segment, titre, adresse: lienDe(route) };
 }
 
+// Deux adresses sont-elles la même ? Le navigateur peut encoder l'adresse : on compare les deux côtés décodés (comme `adresseActuelle` de la coque).
+const memeAdresse = (a, b) => { try { return decodeURIComponent(a) === decodeURIComponent(b); } catch { return a === b; } };
+
+/**
+ * Une « demande de poste » (`{ poste: { cle, type, titre }, adresse }`, posée par un écran qui sait mieux que la route ce qu'est son poste : le clic sur une ligne) vise-t-elle cette route ?
+ * Oui quand l'adresse de la demande est celle de la route reçue ; sinon l'écran a redirigé et la demande est abandonnée par l'appelant.
+ */
+export const demandeCorrespond = (demande, route, lienDe) => Boolean(demande?.poste && typeof demande.adresse === 'string' && memeAdresse(demande.adresse, lienDe(route)));
+
+/**
+ * Le poste qui portera cette route : EXACTEMENT la décision de `appliquerRoute`, sans effet sur le magasin (P6 : l'écran qui se monte veut savoir où ranger son état avant `activer`).
+ * Dans l'ordre : route vide = le poste actif (ou null) ; la demande de poste si elle correspond ; le poste qui porte déjà cette adresse ; sinon le poste de `posteDeRoute`.
+ * Rend { cle, type, titre, adresse, titreProvisoire? } ou null.
+ */
+export function posteVise(magasin, route, ctx, demande = null) {
+  const { lienDe } = ctx;
+  if (typeof route !== 'string' || route === '') {
+    const a = magasin.actif();
+    return a ? { cle: a.cle, type: a.type, titre: a.titre, adresse: a.adresse } : null;
+  }
+  if (demandeCorrespond(demande, route, lienDe)) return { ...demande.poste, adresse: lienDe(route) };
+  const existant = magasin.trouverParAdresse(lienDe(route));
+  if (existant) return { cle: existant.cle, type: existant.type, titre: existant.titre, adresse: existant.adresse };
+  return posteDeRoute(route, ctx);
+}
+
 /**
  * La règle de `activer(route)` (la coque l'appelle après chaque affichage d'écran). Dans l'ordre :
  *  (a) route vide : rien ne change (sauf si aucun poste n'existe : le poste Accueil s'ouvre, la barre n'est jamais vide) ;
+ *  (demande) une demande de poste (`ctx.demande`) qui correspond à la route : ouvre ou retrouve CE poste (l'adresse rangée est toujours celle de la route reçue) ;
  *  (b) un poste porte déjà cette adresse : il devient actif (bouton Retour) ;
+ *  (e) une route de chose (P6 : un fournisseur) ouvre ou retrouve SON onglet, sauf si l'onglet actif porte déjà cette clé (alors seuls l'adresse et le titre changent) ;
  *  (c) la navigation vient du menu (`depuisMenu`) : ouvre ou retrouve le poste de la route ;
  *  (d) sinon l'adresse s'ouvre DANS LE POSTE ACTIF (même place) ; sans poste actif, un poste est créé.
- * Rend { action: 'rien' | 'active' | 'ouvert' | 'remplace', poste }.
+ * Un titre provisoire ne remplace jamais le vrai titre d'un poste qui existe déjà (M2). Rend { action: 'rien' | 'active' | 'ouvert' | 'remplace', poste }.
  */
 export function appliquerRoute(magasin, route, ctx) {
-  const { accueil = null, lienDe, depuisMenu = false } = ctx;
+  const { accueil = null, lienDe, depuisMenu = false, demande = null } = ctx;
   if (typeof route !== 'string' || route === '') {
     if (accueil && magasin.liste().length === 0) return { action: 'ouvert', poste: magasin.ouvrir(posteAccueil(accueil, lienDe, ctx.entrees)) };
     return { action: 'rien', poste: magasin.actif() };
   }
+  if (demandeCorrespond(demande, route, lienDe)) {
+    const { cle, type, titre } = demande.poste;
+    return { action: 'ouvert', poste: magasin.ouvrir({ cle, type, titre, adresse: lienDe(route) }) };
+  }
   const existant = magasin.trouverParAdresse(lienDe(route));
   if (existant) { magasin.activer(existant.cle); return { action: 'active', poste: magasin.actif() }; }
-  const poste = posteDeRoute(route, ctx);
+  const { titreProvisoire = false, ...description } = posteDeRoute(route, ctx);
+  const poste = description;
+  if (titreProvisoire) { const deja = magasin.trouver(poste.cle); if (deja) poste.titre = deja.titre; }
+  if (titreProvisoire && magasin.actif()?.cle !== poste.cle) return { action: 'ouvert', poste: magasin.ouvrir(poste) };
   if (depuisMenu || !magasin.actif()) return { action: 'ouvert', poste: magasin.ouvrir(poste) };
   return { action: 'remplace', poste: magasin.remplacerActif(poste) };
 }
@@ -103,6 +161,61 @@ export function appliquerRouteSure(magasin, route, ctx) {
   } catch (e) {
     return { action: 'erreur', poste: null, message: String(e?.message ?? e).slice(0, 200) };
   }
+}
+
+/**
+ * Ce qu'un écran de module sait de SON onglet (P6), en logique pure : la coque lui passe ses gestes (rien d'autre n'est touché ici). Deux petites mémoires, SANS minuteur :
+ *  - la « demande de poste » (un écran dit « ouvre CET onglet puis va à cette adresse ») : consommée par le PREMIER `activer` qui suit (`prendreDemande`), effacée par `effacer` ;
+ *  - l'« état en attente » (l'écran se monte AVANT `activer` : son poste n'existe pas encore) : rangé APRÈS `activer` par `rangerEtatEnAttente`, seulement si le poste actif est bien
+ *    celui qu'il visait, sinon abandonné ; une seule entrée à la fois (la dernière).
+ *  dep : { magasin, contexte(vientDuMenu, demande) (le contexte de `appliquerRoute`), lien(route), naviguer(route), adresseActuelle(adresse), redessiner(), appliquer(route) (l'`activer`
+ *  de la coque, utilisé quand `naviguer` ne change rien), avertir(message) }. Aucune erreur ne sort : l'écran marche sans onglet.
+ */
+export function creerPostesDeEcran({ magasin, contexte, lien, naviguer, adresseActuelle, redessiner, appliquer, avertir = () => {} }) {
+  let demande = null; // { poste: { cle, type, titre }, adresse }
+  let attente = null; // { cle, etat }
+  const message = (e) => String(e?.message ?? e).slice(0, 200); // jamais de donnée personnelle dans les messages
+  return {
+    prendreDemande() { const d = demande; demande = null; return d; },
+    effacer() { demande = null; attente = null; },
+    rangerEtatEnAttente() {
+      const a = attente;
+      attente = null;
+      if (!a) return;
+      try { if (magasin.actif()?.cle === a.cle) magasin.garderEtat(a.cle, a.etat); } catch (e) { avertir(`onglets : état non gardé (${message(e)})`); }
+    },
+    posteDeEcran(route) {
+      attente = null; // un nouvel affichage : l'attente d'un écran précédent n'a plus de sens
+      try {
+        const vise = posteVise(magasin, route, contexte(false, demande), demande);
+        if (!vise) return null;
+        const { cle, type } = vise;
+        const existant = magasin.trouver(cle);
+        const etat = existant?.etat && Object.keys(existant.etat).length > 0 ? existant.etat : null; // `{}` n'est pas un état : jamais rendu
+        return {
+          cle, type, etat,
+          garder(nouvelEtat) {
+            try {
+              if (magasin.trouver(cle)) magasin.garderEtat(cle, nouvelEtat); // l'existence se regarde ICI : pendant un alias, `activer` peut avoir créé le poste au milieu du montage
+              else attente = { cle, etat: nouvelEtat };
+            } catch (e) { avertir(`onglets : état non gardé (${message(e)})`); }
+          },
+          ouvrirOnglet({ cle: c, type: t, titre, adresse } = {}) {
+            try {
+              const cible = lien(adresse);
+              demande = { poste: { cle: c, type: t, titre }, adresse: cible };
+              const dejaLa = adresseActuelle(cible);
+              naviguer(adresse);
+              if (dejaLa && demande) { try { appliquer(decodeURIComponent(adresse)); } catch { appliquer(adresse); } } // naviguer n'a rien fait : la demande s'applique tout de suite
+            } catch (e) { demande = null; avertir(`onglets : onglet non ouvert (${message(e)})`); naviguer(adresse); }
+          },
+          nommer(titre) {
+            try { magasin.renommer(cle, titre); redessiner(); } catch (e) { avertir(`onglets : titre non changé (${message(e)})`); }
+          },
+        };
+      } catch (e) { avertir(`onglets : contexte de l’écran indisponible (${message(e)})`); return null; }
+    },
+  };
 }
 
 /** Le poste Accueil porte-t-il une croix ? Non quand il est le seul poste (la barre n'est jamais vide). */

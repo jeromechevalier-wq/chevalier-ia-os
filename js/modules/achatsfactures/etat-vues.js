@@ -2,7 +2,7 @@
 // Un objet SIMPLE (textes, nombres, tableaux, null, rien d'autre : jamais une fonction) : le magasin des postes de travail le copie en profondeur et refuse tout état avec une fonction.
 // L'écran sait se dessiner à partir de cet état et le rend quand on le quitte. Logique PURE : aucune des fonctions ne modifie l'état reçu.
 import { CRITERES_VIDES, CRITERES_TRI, TRI_DEFAUT } from './logique.js';
-import { TYPE_LISTE_FACTURES, VUE_PAR_DEFAUT, vueParId } from './vues.js';
+import { TYPE_LISTE_FACTURES, VUE_PAR_DEFAUT, vueParId, vueDeSegments, LISTE_FACTURES_A_VUES } from './vues.js';
 
 const CLES_ETAT = ['typeListe', 'vue', 'filtresAjoutes', 'recherche', 'tri', 'page', 'ligneOuverte'];
 
@@ -54,11 +54,24 @@ export function etatValide(etat) {
   } catch { return false; }
 }
 
-/** L'état de départ d'une adresse « achatsfactures/dev[/<vue>] » (segments après « achatsfactures ») : une vue absente ou inconnue ouvre la vue par défaut. */
-export function etatDepuisAdresse(segments) {
-  const id = Array.isArray(segments) && segments[0] === 'dev' ? segments[1] : null;
-  return etatInitial(id ?? VUE_PAR_DEFAUT);
+/**
+ * L'état de départ d'une adresse de la page à vues (segments après « achatsfactures » : `dev[/<vue>]` ou `liste[/<vue>]`) : une vue absente ou inconnue ouvre la vue par défaut de la famille.
+ * `aVues` : l'interrupteur de la page à vues (vues.js, LISTE_FACTURES_A_VUES) ; il ne change pas la vue, seulement ce que `vueDeSegments` dit de l'adresse.
+ */
+export function etatDepuisAdresse(segments, aVues = LISTE_FACTURES_A_VUES) {
+  return etatInitial(vueDeSegments(segments, aVues).vue);
 }
 
 /** Vrai quand l'adresse nomme une vue qui n'existe pas (l'écran le dit et remplace l'adresse). */
-export const vueDeAdresseInconnue = (segments) => Array.isArray(segments) && segments[0] === 'dev' && !!segments[1] && !vueParId(segments[1]);
+export const vueDeAdresseInconnue = (segments, aVues = LISTE_FACTURES_A_VUES) => Array.isArray(segments) && segments.length > 1 && vueDeSegments(segments, aVues).inconnue;
+
+/**
+ * Q5 (P6) : l'état avec lequel la liste s'ouvre quand le poste en gardait un. L'adresse décide TOUJOURS de la vue : état valide de la même vue = repris tel quel (filtres ajoutés,
+ * recherche, tri) ; état valide d'une AUTRE vue (arrivée par une autre entrée du menu) = `etatApresChangementDeVue` (filtres et recherche retirés, tri gardé) ; état absent ou
+ * invalide : null (l'écran repart de l'adresse et de ses préférences). Ne modifie pas l'état reçu.
+ */
+export function etatDepartDuPoste(etatGarde, vueDeLAdresse) {
+  if (!etatValide(etatGarde)) return null;
+  if (etatGarde.vue === vueDeLAdresse) return JSON.parse(JSON.stringify(etatGarde));
+  return etatApresChangementDeVue(etatGarde, vueDeLAdresse);
+}

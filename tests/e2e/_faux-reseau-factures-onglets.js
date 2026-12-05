@@ -1,0 +1,194 @@
+// Faux réseau du module Achats « Factures » pour les tests des onglets (PR P6) : copie fidèle de celui de achatsfactures-appli.spec.js (qui n'est pas modifié), exportée, SANS le crochet de la pile
+// (window.__pileFactures) ; une option en plus : `toutesAValider` (les 8 factures à valider de tests/_donnees-achatsfactures.js). Le crochet `window.__accesBase` ne marche qu'avec les émulateurs.
+// Fausses données inventées (dépôt public) : tests/_donnees-achatsfactures.js ; fournisseur de la fiche : « Point Q Matériaux » (a1 et a14 sont reconnues par son SIREN, les autres sont sans fournisseur reconnu).
+import { listeComplete } from '../_donnees-achatsfactures.js';
+
+export const https = (hote, chemin = '') => `${['https', ''].join(':')}//${hote}${chemin}`;
+export const FICHE = (adresseBase = https('base.exemple.test')) => ({ adresseBase, clePublique: 'cle-publique-fictive', espace: 'espace-essai',
+  webhooks: { actions: https('hooks.exemple.test', '/actions'), validation: https('hooks.exemple.test', '/validation'), ajoutFacture: https('hooks.exemple.test', '/ajout'), suggestions: https('hooks.exemple.test', '/suggestions') } });
+
+/** Un petit PDF d'une page, fabriqué ici (décalages calculés). */
+function pdfFictif() {
+  const objets = ['<< /Type /Catalog /Pages 2 0 R >>', '<< /Type /Pages /Kids [3 0 R] /Count 1 >>',
+    '<< /Type /Page /Parent 2 0 R /MediaBox [0 0 300 400] /Contents 4 0 R /Resources << >> >>', null];
+  const flux = '0.9 g 20 20 260 360 re f';
+  objets[3] = `<< /Length ${flux.length} >>\nstream\n${flux}\nendstream`;
+  let texte = '%PDF-1.4\n';
+  const decalages = [];
+  objets.forEach((o, i) => { decalages.push(texte.length); texte += `${i + 1} 0 obj\n${o}\nendobj\n`; });
+  const xref = texte.length;
+  texte += `xref\n0 ${objets.length + 1}\n0000000000 65535 f \n${decalages.map((d) => `${String(d).padStart(10, '0')} 00000 n \n`).join('')}trailer\n<< /Size ${objets.length + 1} /Root 1 0 R >>\nstartxref\n${xref}\n%%EOF\n`;
+  return Buffer.from(texte, 'latin1');
+}
+
+// Numéros inventés mais valides (clé de l'IBAN) : aucune vraie donnée.
+const SIRET_PP = '50000000500008';
+export const SIREN_PP = SIRET_PP.slice(0, 9);
+const IBAN_CONFIRME = 'FR7830004000010000012345678';
+const IBAN_NOUVEAU = 'FR4810278000010002000000001';
+const AGENCES = [{ id: 'ag1', fournisseur_id: 'fo1', siret: SIRET_PP, nom_agence: 'Agence Nord', ville: 'Valmoran', actif: true, fusionne_dans: null }];
+export const FOURNISSEURS = [{ id: 'fo1', siren: SIREN_PP, nom: 'Point Q Matériaux', statut: 'actif' }];
+const CHANTIERS = [{ id: 'c1', nom: 'Villa Orvaline', client: 'Client fictif', adresse: '1 rue des essais 75000 Valmoran', statut: 'en_cours', code: 'CH-1', archive: false }];
+const REFERENCES = [{ id: 'r1', nom: 'Ciment gris 35 kg', unite_reference: 'sac', actif: true }, { id: 'r2', nom: 'Sable fin', unite_reference: 't', actif: true }];
+const ARTICLES = [{ id: 'ar1', fournisseur_id: 'fo1', reference: 'REF-1', designation: 'Ciment fictif 35 kg', unite: 'sac' }];
+const LIGNES_A1 = [1, 2, 3].map((p) => ({ position: p, reference_fournisseur: `REF-${p}`, designation: `Article fictif ${p}`, quantite: p, unite: 'u', prix_unitaire_ht: 100, remise_pct: 0, montant_ht: 100 * p, taux_tva: 20 }));
+const IBANS = [{ id: 'ib1', fournisseur_id: 'fo1', siren: SIREN_PP, iban: IBAN_CONFIRME, facture_id: 'h9', moyen_verification: 'Appel au numéro connu', confirme_par: 'test@exemple.example', confirme_le: '2026-06-01T08:00:00Z', revoque_le: null, motif_revocation: null }];
+
+/** Trois factures à valider : a1 (Point Q Matériaux, fournisseur connu), a14 (Point Q Matériaux, doublon), a12 (Ferronnerie du Verdon, fournisseur INCONNU de la table). Les factures décidées sont anciennes. */
+const ARRIVEES = { a1: '2026-11-18T08:00:00Z', a14: '2026-11-19T08:00:00Z', a12: '2026-11-20T08:00:00Z' };
+const lignesTable = ({ sansAValider = false, retouches = {}, toutesAValider = false } = {}) => listeComplete()
+  .filter((f) => (f.statut === 'a_valider' ? !sansAValider && (toutesAValider || f.id in ARRIVEES) : true))
+  .map((f) => { const { chantiers, etablissements_fournisseur, ...r } = { ...f, ...(retouches[f.id] ?? {}) };
+    return { ...r, created_at: ARRIVEES[f.id] ?? '2025-03-01T08:00:00Z', date_decision: r.date_decision ? '2025-03-03T08:00:00Z' : null, chantier_id: null, etablissement_id: r.etablissement_id ?? null, fichier_path: `espace-essai/${f.id}.pdf`, courriel_id: null, email_message_id: null, alertes_a_la_decision: null, motif_acceptation: null, archivee_par: null }; });
+
+/**
+ * Faux réseau posé AVANT le chargement : lectures filtrées comme le ferait la base, stockage, tickets, webhook de validation et actions métier (rouvrir, revoquer_iban, creer_agence, modifier_chantier, creer_chantier),
+ * et la porte de la base (/action/iban_exact, /action/iban_faux, /action/iban_change : les gestes IBAN, PR A15-2). `ibansFaux` : la table des IBAN faux (absente par défaut : 404).
+ * `options` : { toutesAValider (les 8 factures « à valider » de la liste, pas seulement 3), sansAValider, decideesCeMois (h1 acceptée et h2 refusée « maintenant »), fournisseursEnPanne, retouches ({ idFacture: champs remplacés }), ibans }. Les décisions sont datées de l'instant du test (bilan du jour).
+ * Pendant le test : `window.__faux.fournisseursEnPanne` / `chantiersEnPanne` (pannes), et `retenir` / `lacher` (une réponse retenue le temps de regarder l'écran qui attend).
+ */
+export async function poserFauxReseau(page, options = {}) {
+  await page.addInitScript(({ factures, chantiers, agences, fournisseurs, articles, ibans, ibansFaux, lignesA1, decideesCeMois, fournisseursEnPanne, modeEmploi, references, emailAbsent, ibansSaisis, etatsSaisis, surcout }) => {
+    const maintenant = () => new Date().toISOString();
+    const faux = { factures: structuredClone(factures), chantiers: structuredClone(chantiers), agences: structuredClone(agences), fournisseurs: structuredClone(fournisseurs), articles, ibans: structuredClone(ibans), ibansFaux: ibansFaux ? structuredClone(ibansFaux) : null, references: structuredClone(references), fournisseursEnPanne, chantiersEnPanne: false, attentes: [], ibansSaisis: structuredClone(ibansSaisis ?? []), etatsSaisis: etatsSaisis ? structuredClone(etatsSaisis) : null, surcout: surcout ? structuredClone(surcout) : null };
+    if (decideesCeMois) for (const f of faux.factures) {
+      if (f.id === 'h1') Object.assign(f, { date_decision: maintenant(), created_at: new Date(Date.now() - 24 * 3600 * 1000).toISOString() });
+      if (f.id === 'h2') Object.assign(f, { date_decision: maintenant(), archivee_le: null });
+    }
+    window.__faux = faux;
+    window.__appels = [];
+    const rep = (corps, statut = 200, entetes = {}) => new Response(JSON.stringify(corps), { status: statut, headers: { 'Content-Type': 'application/json', ...entetes } });
+    const liste = (lignes) => rep(lignes, 200, { 'Content-Range': `0-${Math.max(0, lignes.length - 1)}/${lignes.length}` });
+    const filtre = (lignes, u, cles) => lignes.filter((l) => cles.every((k) => {
+      const v = u.searchParams.get(k);
+      if (!v) return true;
+      if (v.startsWith('eq.')) return String(l[k]) === v.slice(3);
+      if (v.startsWith('neq.')) return String(l[k]) !== v.slice(4);
+      return true;
+    }));
+    const trier = (lignes, u) => (u.searchParams.get('order')?.startsWith('created_at.asc') ? [...lignes].sort((a, b) => String(a.created_at).localeCompare(String(b.created_at))) : lignes);
+    const fetchImpl = async (url, init = {}) => {
+      const u = new URL(url);
+      const corps = init.body && typeof init.body === 'string' ? JSON.parse(init.body) : null;
+      if (!init.interne) window.__appels.push({ methode: init.method, chemin: u.pathname, corps, id: u.searchParams.get('id') });
+      // PR A1 (29/11/2026) : les gestes des Achats passent par la porte (POST /action/<nom>, sans ticket ni webhook). Le faux réseau leur applique la règle de
+      // l'ancien webhook (appel interne, jamais noté dans __appels) et rend un refus sous la forme de la porte ({ code, message }).
+      const geste = /^\/action\/(accepter_facture|refuser_facture|rouvrir_facture|relier_chantier|creer_agence|creer_chantier|modifier_chantier|valider_rapprochement|refuser_suggestion|reprendre_suggestion|dissocier_rapprochement)$/.exec(u.pathname);
+      if (geste && init.method === 'POST' && !init.interne) {
+        const decision = { accepter_facture: 'accepter', refuser_facture: 'refuser' }[geste[1]];
+        const ancien = decision ? ['/validation', { ...corps, decision }] : ['/actions', { ...corps, action: geste[1] === 'rouvrir_facture' ? 'rouvrir' : geste[1] }];
+        const r = await fetchImpl(`${u.origin}${ancien[0]}`, { method: 'POST', body: JSON.stringify(ancien[1]), interne: true });
+        if (r.ok) return r;
+        const j = await r.json().catch(() => ({}));
+        return rep({ code: j.code ?? 'refus_essai', message: j.erreur ?? j.message ?? (j.code === 'deja_traitee' ? 'Cette facture a déjà été traitée.' : 'Refusé.') }, r.status);
+      }
+      for (const a of [...faux.attentes]) if (a.chemin === u.pathname && (!a.id || u.searchParams.get('id') === `eq.${a.id}`) && (!a.factureId || corps?.facture_id === a.factureId)) await a.promesse; // réponse retenue par le test
+      if (u.pathname === '/rest/v1/factures') {
+        const select = u.searchParams.get('select') ?? '';
+        if (select === 'id,extraction') return liste(faux.factures.filter((f) => f.statut === 'a_valider').map((f) => ({ id: f.id, extraction: f.extraction })));
+        return liste(trier(filtre(faux.factures, u, ['id', 'statut', 'fournisseur_siren', 'iban_normalise']), u).map(({ extraction, ...r }) => (select.includes('extraction') ? { extraction, ...r } : r)));
+      }
+      if (u.pathname === '/rest/v1/chantiers') return faux.chantiersEnPanne ? rep({ message: 'panne' }, 500) : liste(filtre(faux.chantiers, u, ['id']));
+      if (u.pathname === '/rest/v1/etablissements_fournisseur') return liste(faux.agences);
+      if (u.pathname === '/rest/v1/fournisseurs') {
+        if (faux.fournisseursEnPanne) return rep({ message: 'panne' }, 500);
+        // PR A18 : `emailAbsent` : base sans la migration 021, la colonne email n'existe pas (la porte refuse la lecture de cette colonne).
+        if (emailAbsent && (u.searchParams.get('select') ?? '').split(',').includes('email')) return rep({ code: 'colonne_inconnue', message: 'Colonne inconnue.' }, 400);
+        return liste(faux.fournisseurs);
+      }
+      if (u.pathname === '/rest/v1/articles_reference') return faux.referencesEnPanne ? rep({ message: 'panne' }, 500) : liste(faux.references); // `faux.referencesEnPanne` : liste illisible
+      if (u.pathname === '/rest/v1/articles_fournisseur') return liste(faux.articles);
+      if (u.pathname === '/rest/v1/courriels_recus') return liste([]);
+      if (u.pathname === '/rest/v1/lignes_facture') return liste(u.searchParams.get('facture_id') === 'eq.a1' ? lignesA1 : []);
+      if (u.pathname === '/rest/v1/ibans_confirmes') return liste(faux.ibans);
+      if (u.pathname === '/rest/v1/ibans_saisis') return liste(faux.ibansSaisis); // A48 (028)
+      // A71 (033) : l'état des IBAN saisis écrit par la base (`etatsSaisis`) ; sans lui, la vue n'existe pas (404) et l'écran garde son calcul.
+      if (u.pathname === '/rest/v1/v_ibans_saisis_etat') return faux.etatsSaisis ? liste(faux.etatsSaisis) : rep({ code: 'relation_inconnue', message: 'Table ou vue inconnue.' }, 404);
+      if (u.pathname === '/rest/v1/rpc/lister_favoris_os') return rep([]);
+      // Mode d'emploi de la base (PR 2b) : absent par défaut (ancienne base : relation inconnue), 'refusee' (porte pas republiée : 403), ou { objets, champs }.
+      if (u.pathname === '/rest/v1/mode_emploi_objets' || u.pathname === '/rest/v1/mode_emploi_champs') {
+        if (modeEmploi === 'refusee') return rep({ message: 'Lecture refusée pour cette table.' }, 403);
+        if (!modeEmploi || typeof modeEmploi !== 'object') return rep({ code: '42P01', message: 'relation inconnue' }, 404);
+        return liste(u.pathname.endsWith('objets') ? modeEmploi.objets : modeEmploi.champs);
+      }
+      if (u.pathname === '/rest/v1/rpc/demander_ticket_n8n') return rep('ticket-essai');
+      if (u.pathname.startsWith('/storage/v1/object/sign/')) return rep({ signedURL: '/object/sign/factures/fichier.pdf?token=essai' });
+      const f = corps ? faux.factures.find((x) => x.id === corps.facture_id) : null;
+      if (u.pathname === '/validation') {
+        if (corps.decision === 'accepter') Object.assign(f, { statut: 'acceptee', etablissement_id: corps.etablissement_id, date_decision: maintenant(), decide_par: 'test@exemple.example' });
+        else Object.assign(f, { statut: 'refusee', motif_refus: corps.motif, date_decision: maintenant(), decide_par: 'test@exemple.example' });
+        return rep({ ok: true });
+      }
+      if (u.pathname === '/actions') {
+        if (corps.action === 'rouvrir') { Object.assign(f, { statut: 'a_valider', date_decision: null, decide_par: null, motif_refus: null }); return rep({ ok: true }); }
+        if (corps.action === 'revoquer_iban') { Object.assign(faux.ibans.find((x) => x.id === corps.id), { revoque_le: maintenant(), motif_revocation: corps.motif }); return rep({ ok: true }); }
+        if (corps.action === 'confirmer_iban') { faux.ibans.unshift({ id: `ib-${faux.ibans.length + 1}`, fournisseur_id: corps.fournisseur_id, siren: (faux.fournisseurs.find((x) => x.id === corps.fournisseur_id) || {}).siren, iban: corps.iban, facture_id: corps.facture_id, moyen_verification: corps.moyen_verification, confirme_par: 'test@exemple.example', confirme_le: maintenant(), revoque_le: null, motif_revocation: null }); return rep({ ok: true, existait: false }); }
+        if (corps.action === 'modifier_chantier') { Object.assign(faux.chantiers.find((x) => x.id === corps.id), corps.champs); return rep({ ok: true }); }
+        if (corps.action === 'creer_chantier') { // modèle : tests/e2e/achatschantiers.spec.js ; `faux.refusChantier` : la base refuse (message du serveur)
+          if (faux.refusChantier) return rep({ ok: false, code: 'refus_essai', erreur: faux.refusChantier }, 400);
+          const n = faux.chantiers.length + 1;
+          faux.chantiers.push({ id: `c${n}`, code: corps.code ?? `CH-000${n}`, client: null, adresse: null, archive: false, ...corps });
+          return rep(faux.sansIdChantier ? { ok: true } : { ok: true, chantier_id: `c${n}` }); // `faux.sansIdChantier` : une réponse sans identifiant
+        }
+        if (corps.action === 'creer_agence') {
+          const siren = corps.siren ?? (corps.siret ? corps.siret.slice(0, 9) : null);
+          faux.fournisseurs.push({ id: 'fo-nouveau', siren, nom: corps.nom_fournisseur, statut: 'actif' });
+          faux.agences.push({ id: 'ag-nouvelle', fournisseur_id: 'fo-nouveau', siret: corps.siret ?? null, nom_agence: corps.nom_agence ?? null, ville: corps.ville ?? null, actif: true, fusionne_dans: null });
+          return rep({ ok: true, agence_id: 'ag-nouvelle' });
+        }
+        // PR A18 : chez Supabase, les articles de référence passent par le webhook (comme l'écran Articles).
+        if (corps.action === 'creer_article_reference') { const id = `r${faux.references.length + 1}`; faux.references.push({ id, nom: corps.nom, unite_reference: corps.unite_reference, actif: true }); return rep({ ok: true, article_reference_id: id }); }
+        if (corps.action === 'renommer_reference') { Object.assign(faux.references.find((x) => x.id === corps.article_reference_id), { nom: corps.nom }); return rep({ ok: true }); }
+      }
+      // Les gestes IBAN par la porte de la base (comme les vraies actions de la migration 019).
+      if (u.pathname === '/action/iban_change') { Object.assign(faux.ibans.find((x) => x.id === corps.id), { revoque_le: maintenant(), motif_revocation: corps.motif, motif_revocation_type: 'iban_change' }); return rep({ ok: true }); }
+      if (u.pathname === '/action/iban_exact' && faux.refusIbanExact) return rep({ ok: false, ...faux.refusIbanExact }, 409); // A71 : la porte refuse (code et phrase)
+      if (u.pathname === '/action/iban_exact') { faux.ibans.unshift({ id: `ib-${faux.ibans.length + 1}`, fournisseur_id: corps.fournisseur_id, siren: (faux.fournisseurs.find((x) => x.id === corps.fournisseur_id) || {}).siren, iban: corps.iban, facture_id: corps.facture_id, moyen_verification: corps.reponse, confirme_par: 'test@exemple.example', confirme_le: maintenant(), revoque_le: null, motif_revocation: null }); return rep({ ok: true, existait: false }); }
+      if (u.pathname === '/action/iban_faux') { (faux.ibansFaux = faux.ibansFaux || []).unshift({ id: `if-${Date.now()}`, fournisseur_id: corps.fournisseur_id, siren: (faux.fournisseurs.find((x) => x.id === corps.fournisseur_id) || {}).siren, iban: corps.iban, reponse: corps.reponse, declare_par: 'test@exemple.example', declare_le: maintenant() }); return rep({ ok: true }); }
+      // PR A18 (migration 021) : fiches fournisseur et agence, articles de référence, par la porte. `faux.refusPorte` : la base refuse (code et message de la porte).
+      if (u.pathname.startsWith('/action/') && faux.refusPorte) return rep({ ok: false, ...faux.refusPorte }, 400);
+      if (u.pathname === '/action/modifier_fournisseur') { Object.assign(faux.fournisseurs.find((x) => x.id === corps.id), corps.champs); return rep({ ok: true }); }
+      if (u.pathname === '/action/modifier_agence') { Object.assign(faux.agences.find((x) => x.id === corps.id), corps.champs); return rep({ ok: true }); }
+      if (u.pathname === '/action/ajouter_agence') { const id = `ag${faux.agences.length + 1}`; faux.agences.push({ id, fournisseur_id: corps.fournisseur_id, siret: corps.siret ?? null, nom_agence: corps.nom_agence ?? null, ville: corps.ville ?? null, actif: true, fusionne_dans: null }); return rep({ ok: true, agence_id: id }); }
+      if (u.pathname === '/action/creer_article_reference') { // comme la base : un nom déjà pris rend l'identifiant existant, sans erreur
+        const deja = faux.references.find((x) => x.nom.toLowerCase() === corps.nom.toLowerCase());
+        if (deja) return rep({ ok: true, article_reference_id: deja.id });
+        const id = `r${faux.references.length + 1}`; faux.references.push({ id, nom: corps.nom, unite_reference: corps.unite_reference, actif: true }); return rep({ ok: true, article_reference_id: id });
+      }
+      if (u.pathname === '/action/renommer_reference') { Object.assign(faux.references.find((x) => x.id === corps.id), { nom: corps.nom }); return rep({ ok: true }); }
+      // A48 et A49 (028), comme les vraies fonctions : un IBAN saisi n'est jamais vérifié d'office ; « suspect » s'il est vérifié pour un autre fournisseur ;
+      // la case « Je viens de le vérifier avec lui au téléphone » trace une vérification ; un SIREN déjà connu est refusé avec l'identifiant de sa fiche.
+      const sirenDe = (id) => (faux.fournisseurs.find((x) => x.id === id) || {}).siren;
+      const etatSaisi = (iban, siren) => (faux.ibans.some((c) => c.iban === iban && !c.revoque_le && c.siren !== siren) ? 'suspect' : 'a_verifier');
+      if (u.pathname === '/action/saisir_iban') {
+        const siren = sirenDe(corps.fournisseur_id);
+        faux.ibansSaisis.unshift({ id: `s-${faux.ibansSaisis.length + 1}`, fournisseur_id: corps.fournisseur_id, siren, iban: corps.iban, origine: 'fiche', saisi_le: maintenant() });
+        return rep({ ok: true, existait: false, etat: etatSaisi(corps.iban, siren) });
+      }
+      if (u.pathname === '/action/chercher_entreprise') return rep({ ok: true, disponible: true, trouve: true, nom: 'MATERIAUX ESSAI', ville: 'VALMORAN', actif: true });
+      if (u.pathname === '/action/creer_fournisseur') {
+        const siren = corps.siren.slice(0, 9);
+        const existe = faux.fournisseurs.find((x) => x.siren === siren);
+        if (existe) return rep({ code: 'fournisseur_existe', message: 'Ce fournisseur existe déjà (même SIREN) : ouvre sa fiche.', details: existe.id, hint: null }, 409);
+        const id = `fo-cree-${faux.fournisseurs.length + 1}`;
+        faux.fournisseurs.push({ id, siren, nom: corps.nom, statut: 'a_verifier' });
+        faux.agences.push({ id: `ag-${id}`, fournisseur_id: id, siret: corps.siren.length === 14 ? corps.siren : null, nom_agence: corps.siren.length === 14 ? null : corps.ville ?? null, ville: corps.ville ?? null, actif: true, fusionne_dans: null });
+        let etat = null;
+        if (corps.iban) {
+          faux.ibansSaisis.unshift({ id: `s-${faux.ibansSaisis.length + 1}`, fournisseur_id: id, siren, iban: corps.iban, origine: 'creation', saisi_le: maintenant() });
+          etat = etatSaisi(corps.iban, siren);
+          if (corps.verifie_au_telephone && etat === 'a_verifier') { faux.ibans.unshift({ id: `ib-${faux.ibans.length + 1}`, fournisseur_id: id, siren, iban: corps.iban, facture_id: null, moyen_verification: 'vérifié par téléphone à la création', confirme_par: 'test@exemple.example', confirme_le: maintenant(), revoque_le: null, motif_revocation: null }); etat = 'verifie'; }
+        }
+        return rep({ ok: true, fournisseur_id: id, agence_id: `ag-${id}`, etat_iban: etat });
+      }
+      // IBAN faux : sans `ibansFaux`, la table n'existe pas (019 pas installée) : la porte répond 404 avec le code relation_inconnue (seul cas, avec 403 lecture_refusee, lu comme « liste vide »).
+      if (u.pathname === '/rest/v1/ibans_faux') return faux.ibansFaux ? liste(faux.ibansFaux) : rep({ code: 'relation_inconnue', message: 'Table ou vue inconnue.' }, 404);
+      // Idée 33 (PR B) : les vues du surcoût par fournisseur (049), seulement si le test en pose ; sinon la vue manque (404) et le bloc dit « pas disponible pour l'instant ».
+      if (faux.surcout && u.pathname === '/rest/v1/v_hausses_surcout_fournisseurs') return liste(faux.surcout.fournisseurs.filter((x) => !u.searchParams.get('fournisseur_id') || `eq.${x.fournisseur_id}` === u.searchParams.get('fournisseur_id')));
+      if (faux.surcout && u.pathname === '/rest/v1/v_hausses_surcout_mois') return liste(faux.surcout.mois.filter((x) => `eq.${x.fournisseur_id}` === u.searchParams.get('fournisseur_id')));
+      return rep({ message: 'inconnu' }, 404);
+    };
+    window.__accesBase = { fetchImpl, jeton: 'jeton-fictif', claims: { role: 'authenticated', espace_base: 'espace-essai' } };
+  }, { factures: lignesTable(options), chantiers: CHANTIERS, agences: AGENCES, fournisseurs: FOURNISSEURS, articles: ARTICLES, ibans: IBANS, ibansFaux: null, lignesA1: LIGNES_A1, decideesCeMois: false, fournisseursEnPanne: false, modeEmploi: null, references: REFERENCES, emailAbsent: false, ibansSaisis: [], etatsSaisis: null, surcout: null, ...options });
+  await page.route('**/storage/v1/object/sign/**', (route) => route.fulfill({ status: 200, contentType: 'application/pdf', headers: { 'access-control-allow-origin': '*' }, body: pdfFictif() }));
+}
