@@ -36,9 +36,10 @@ export { ouvrirCreationProjet };
 export function arreterEcrans() { quitter(); }
 
 function quitter() {
+  const avait = montee;
   montee?.quitter?.();
   montee = null;
-  document.querySelector('.menu-pop')?.remove();
+  if (avait) document.querySelector('.menu-pop')?.remove(); // seulement en quittant un écran monté : au premier montage (fichier arrivé après coup), un menu que l'utilisateur vient d'ouvrir reste ouvert
 }
 
 export function afficher(conteneur, segs) {

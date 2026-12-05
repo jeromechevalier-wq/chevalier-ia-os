@@ -147,6 +147,20 @@ test('P le « + » de la barre du haut fait venir les écrans du module : « Per
 
 // ---------------------------------------------------------------- correctifs de la relecture (05/12/2026)
 
+test('U un menu ouvert pendant que l’écran arrive (menu du compte) reste ouvert quand l’écran se monte ; le rond porte data-etat="chargement"', async ({ page }) => {
+  let arrive = false;
+  await page.route('**/js/modules/crm/ecrans.js', async (route) => { await new Promise((r) => { setTimeout(r, 900); }); arrive = true; await route.continue(); });
+  await connecter(page, JEROME, { attendreAccueil: false });
+  await expect(page.locator('.coquille')).toBeVisible();
+  await expect(page.locator('[data-etat="chargement"]', { hasText: 'Chargement' }).first()).toBeVisible(); // l'indicateur, dès le menu affiché
+  await page.locator('.menu-compte').click();
+  await expect(page.locator('.menu-pop')).toBeVisible();
+  expect(arrive, 'le menu est ouvert avant l’arrivée du fichier').toBe(false);
+  await expect(page.locator('.grille-objectifs .objectif')).toHaveCount(5); // l'accueil s'est monté
+  await expect(page.locator('.menu-pop')).toBeVisible();
+  await expect(page.locator('.menu-pop').getByRole('menuitem', { name: 'Réglages' })).toBeVisible();
+});
+
 test('P2 double déclenchement pendant que le fichier arrive : deux fois « n » de suite n’ouvrent qu’UNE fenêtre « Personne »', async ({ page }) => {
   let arrive = false;
   await page.route('**/js/modules/crm/ecrans.js', async (route) => { await new Promise((r) => { setTimeout(r, 700); }); arrive = true; await route.continue(); });

@@ -26,9 +26,10 @@ export { ouvrirCreationOrganisation } from '../crm/organisations.js';
 let montee = null; // { cle, quitter }
 
 function quitter() {
+  const avait = montee;
   montee?.quitter?.();
   montee = null;
-  document.querySelector('.menu-pop')?.remove();
+  if (avait) document.querySelector('.menu-pop')?.remove(); // seulement en quittant un écran monté : au premier montage (fichier arrivé après coup), un menu que l'utilisateur vient d'ouvrir reste ouvert
 }
 
 /** Arrêt du module (index.js, `arreter`) : l'écran monté, les attentes de PDF, les onglets des affaires et l'origine de la flèche « Retour ». */

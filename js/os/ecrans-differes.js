@@ -6,9 +6,12 @@ import { h, remplir, vider, toast } from './ui.js';
 
 export const MESSAGE_ECHEC_ECRAN = 'Cet écran n’a pas pu se charger.';
 
-/** Le rond qui tourne, dans la zone de l'écran (jamais toute la page : le menu reste utilisable). */
+/**
+ * Le rond qui tourne, dans la zone de l'écran (jamais toute la page : le menu reste utilisable). Il porte `data-etat="chargement"`, comme les indicateurs de chargement
+ * des écrans eux-mêmes (Mon espace, onglet Devis…) : sur un réseau lent, « un indicateur pendant le chargement » est visible dès le clic, avant même l'arrivée du fichier.
+ */
 export function blocChargementEcran() {
-  return h('div', { class: 'chargement-bloc', role: 'status', dataset: { role: 'chargement-ecran' } },
+  return h('div', { class: 'chargement-bloc', role: 'status', dataset: { role: 'chargement-ecran', etat: 'chargement' } },
     h('span', { class: 'rond-chargement' }), h('span', { class: 'sr-only' }, 'Chargement'));
 }
 
