@@ -262,3 +262,27 @@ describe('P5.19 remplacerActif (le poste actif change de liste, à la même plac
     assert.deepEqual(vide.liste(), []);
   });
 });
+
+// ───────────────────────────── P6 : renommer
+describe('P6.13 renommer (le titre d\u2019un onglet qui apprend le vrai nom de sa chose)', () => {
+  test('P6.13 change le titre seulement : la place, l\u2019état et l\u2019actif restent', () => {
+    const m = creerMagasinPostes();
+    m.ouvrir({ cle: cleDeListe('a'), type: 'a', titre: 'A', adresse: '#/a' });
+    m.ouvrir({ cle: cleDeChose('fournisseur', 'fo1'), type: 'fournisseur', titre: 'Fournisseur', adresse: '#/f' });
+    m.ouvrir({ cle: cleDeListe('b'), type: 'b', titre: 'B', adresse: '#/b' });
+    m.garderEtat(cleDeChose('fournisseur', 'fo1'), { vue: 'x' });
+    const copie = m.renommer(cleDeChose('fournisseur', 'fo1'), 'Point Q Matériaux');
+    assert.equal(copie.titre, 'Point Q Matériaux');
+    assert.deepEqual(m.liste().map((p) => p.titre), ['A', 'Point Q Matériaux', 'B']);
+    assert.deepEqual(m.trouver(cleDeChose('fournisseur', 'fo1')).etat, { vue: 'x' });
+    assert.equal(m.actif().cle, cleDeListe('b'));
+  });
+  test('P6.13 refuse un titre vide ou un poste inconnu sans rien modifier ; le titre reste du texte brut', () => {
+    const m = creerMagasinPostes();
+    m.ouvrir({ cle: cleDeListe('a'), type: 'a', titre: 'A', adresse: '#/a' });
+    for (const titre of ['', '   ', null, undefined, 3]) assert.throws(() => m.renommer(cleDeListe('a'), titre), /postes : /);
+    assert.throws(() => m.renommer('chose:x:y', 'Z'), /postes : poste inconnu/);
+    assert.equal(m.trouver(cleDeListe('a')).titre, 'A');
+    assert.equal(m.renommer(cleDeListe('a'), '<img src=x onerror=alert(1)>').titre, '<img src=x onerror=alert(1)>');
+  });
+});

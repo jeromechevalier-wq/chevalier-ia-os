@@ -122,3 +122,12 @@
 
 /* Page des vues (PR P2) : la pastille grise des contrôles non lus, son mot « inconnu » et son ⓘ sur une même ligne. */
 .controles-inconnus { display: inline-flex; align-items: center; gap: var(--esp-2); }
+
+/* Onglet d'un fournisseur (P6, dessins 10 et 11) : la fiche en pleine largeur en haut, puis la facture dessous. Aucune couleur ni taille en dur : seulement les variables de tokens.css. */
+.onglet-fournisseur { display: flex; flex-direction: column; gap: var(--esp-7); min-width: 0; }
+.onglet-fournisseur-fiche { width: 100%; min-width: 0; }
+.onglet-fournisseur-facture { min-width: 0; }
+.onglet-fournisseur-facture[hidden] { display: none; }
+/* Le PDF est sous la fiche et non plus seul sur la page : pas de collant, il défile avec la page. */
+.onglet-fournisseur .examiner-pdf { position: static; }
+.onglet-fournisseur-facture > .page { padding: 0; max-width: none; }

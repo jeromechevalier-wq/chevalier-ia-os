@@ -147,6 +147,15 @@ export function creerMagasinPostes() {
     return copierPoste(postes[i]).etat;
   }
 
+  // P6 : un écran qui apprend le vrai nom de sa chose (le nom d'un fournisseur lu) change le titre du poste, sans toucher à sa place, à son état ni au poste actif.
+  function renommer(cle, titre) {
+    texteNonVide(titre, 'le titre');
+    const i = index(cle);
+    if (i < 0) throw erreur(`poste inconnu : ${String(cle)}`);
+    postes[i].titre = titre;
+    return copierPoste(postes[i]);
+  }
+
   // Résultat : { resultat: 'ferme' | 'inconnu', retourAccueil: boolean, actif: poste ou null }
   function fermer(cle) {
     const i = index(cle);
@@ -161,5 +170,5 @@ export function creerMagasinPostes() {
     return { resultat: 'ferme', retourAccueil: false, actif: actif() };
   }
 
-  return { ouvrir, remplacerActif, trouver, trouverParAdresse, actif, liste, activer, garderEtat, fermer };
+  return { ouvrir, remplacerActif, trouver, trouverParAdresse, actif, liste, activer, garderEtat, renommer, fermer };
 }

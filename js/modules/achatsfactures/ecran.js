@@ -155,8 +155,9 @@ async function fenetreFiltres(criteres, valeurs, listes, magasin, groupe = null,
 
 /** Monte l'écran dans `conteneur`. Renvoie la fonction d'arrêt (la réponse tardive d'un écran quitté est ignorée). */
 /** `filtre` (A21) : dernier segment de l'adresse (`a-examiner` = « Statut : À valider » déjà posé, ouvert depuis « Factures à contrôler » du menu).
- * `vues` (PR P2, page facture-dev) : { vueId, etatDepart = null, surEtat = null, avis = null } allume le mode « vues » : le titre est le bouton « Vue ▾ », la phrase remplace le compteur,
- * pas de Kanban ni de pastilles de filtres. `etatDepart` redessine l'écran à l'identique (objet d'état O1) ; `surEtat(etat)` reçoit l'état après chaque geste ; `avis` : une ligne d'avis. `vues = null` : l'écran d'avant. */
+ * `vues` (PR P2, page facture-dev ; P6 : la liste elle-même) : { vueId, etatDepart = null, surEtat = null, avis = null, aVues, ouvrirLigne = null } allume le mode « vues » : le titre est le bouton « Vue ▾ », la phrase remplace le compteur,
+ * pas de Kanban ni de pastilles de filtres. `etatDepart` redessine l'écran à l'identique (objet d'état O1) ; `surEtat(etat)` reçoit l'état après chaque geste ; `avis` : une ligne d'avis ;
+ * `aVues` : l'interrupteur de la page à vues (adresses canoniques, vues.js) ; `ouvrirLigne(f, { fichesLues })` : ce que fait l'ouverture d'une ligne. `vues = null` : l'écran d'avant. */
 export function rendreEcran(conteneur, { filtre = null, vues = null } = {}) {
   const dev = vues !== null;
   const depart = dev && vues.etatDepart && etatValide(vues.etatDepart) ? vues.etatDepart : null;
@@ -167,6 +168,7 @@ export function rendreEcran(conteneur, { filtre = null, vues = null } = {}) {
   let analysesLues = true;
   let pastilles = {}; // identifiant de facture -> pastille de contrôles
   let essais = null; // A41 : fournisseurs de test ({ ids, sirens }) ou null (contrôle SIRET)
+  let fichesLues = false; // P6 : les fiches fournisseurs ont été lues en entier (sinon un clic de ligne ne sait pas dans quel onglet ranger la facture)
   let testsLus = false; // A64 : la vue des factures de test (036) a été lue : menu « Marquer comme test » et filtre « Tests »
   let favorisDispo = false;
   let lecture = 'chargement'; // chargement | ok | erreur
@@ -241,6 +243,7 @@ export function rendreEcran(conteneur, { filtre = null, vues = null } = {}) {
     if (!vivant || numero !== numeroLecture) return;
     toutes = lue.liste; complete = lue.complete; analysesLues = lue.analysesLues; messageLecture = lue.complete ? '' : lue.message;
     testsLus = lue.testsLus === true;
+    fichesLues = lue.fichesLues === true;
     if (!testsLus && criteres.tests) criteres = { ...criteres, tests: '' }; // filtre impossible sans la vue : jamais de liste vidée par un filtre invisible
     lecture = 'ok'; peutEtreAncienne = false;
     essais = es.status === 'fulfilled' ? es.value : null;
@@ -254,7 +257,9 @@ export function rendreEcran(conteneur, { filtre = null, vues = null } = {}) {
   }
 
   // ------------------------------------------------------------ dessin
-  const ouvrirExaminer = (f) => naviguer(`achatsfactures/examiner/${f.id}`);
+  // Page à vues (P6) : l'ouverture d'une ligne (clic, Entrée, « Examiner » du menu « … » : UN seul chemin) est confiée à `vues.ouvrirLigne` (l'onglet du fournisseur, ou de la facture seule) ;
+  // sans elle (autre appelant, tests unitaires) et dans l'ancienne page : la page Examiner, comme avant.
+  const ouvrirExaminer = (f) => { if (dev && typeof vues.ouvrirLigne === 'function') vues.ouvrirLigne(f, { fichesLues }); else naviguer(`achatsfactures/examiner/${f.id}`); };
   const surOuverture = (f) => (e) => { if (e.type === 'click' ? !e.target.closest('a, button') : (e.key === 'Enter' && e.target === e.currentTarget)) ouvrirExaminer(f); };
 
   function boutonMenu(f) {
@@ -391,7 +396,7 @@ export function rendreEcran(conteneur, { filtre = null, vues = null } = {}) {
     const e = etatApresChangementDeVue(etatCourant(), id); // Q5 : les filtres ajoutés et la recherche sont retirés, le tri est gardé
     vueId = e.vue; criteres = { ...CRITERES_VIDES };
     majChampRecherche(); montrerErreurAction(null);
-    remplacerAdresse(adresseDeVue(id)); // aucune entrée d'historique en plus ; l'écran se redessine lui-même
+    remplacerAdresse(adresseDeVue(id, vues.aVues)); // aucune entrée d'historique en plus ; l'écran se redessine lui-même
     majTitre(); rendre();
     zoneTitre.querySelector('button')?.focus();
   }

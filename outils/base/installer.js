@@ -8,9 +8,13 @@
 //   - un espace qui n'est pas celui du nom de la base ; un compte de connexion au nom douteux ; une connexion incomplète.
 // Et la base se revérifie elle-même : la première instruction de la transaction relit current_database() et s'arrête si le nom n'est pas celui d'une base d'essai.
 //
+//   Après la connexion : une instance qui contient une base applicative qui n'est pas une base d'essai (« achats », « chevalier_ia_…_db » sans « essai ») est
+//   refusée (code 2) : les rôles sont ceux de l'instance. Et le compte de --compte est refusé s'il a un pouvoir d'administration ou s'il est le compte qui installe.
+//
 // CE QU'IL FAIT :
 //   1. une RÉPÉTITION À BLANC, toujours : toutes les migrations dans UNE transaction (lock_timeout 5 s), puis preparer_espace(<espace>),
-//      courrier_preparer_espace(<espace>), les gestes hors migration (compte de connexion membre des rôles de la porte), des contrôles, et « rollback » ;
+//      courrier_preparer_espace(<espace>), le geste hors migration (le compte de connexion peut endosser les rôles de la porte : « with inherit false, set true »),
+//      des contrôles, et « rollback » ;
 //   2. seulement avec --pour-de-bon, et seulement si la répétition a réussi : la même séquence terminée par « commit ».
 //   --creer            crée la base si elle n'existe pas encore (vide ; le nom est déjà contrôlé).
 //   --remise-a-zero    SUPPRIME la base d'essai, la recrée vide et rejoue tout. Exige --pour-de-bon ET --confirmer <nom exact de la base>.
@@ -20,7 +24,7 @@
 // existe, car 010 réécrirait les lignes « robot:courrier »). Sans elle, 010 ne réécrit rien. Ce programme n'a aucune option pour la donner.
 //
 // LA CONNEXION ne vient jamais du dépôt ni de la ligne de commande : variables d'environnement INSTALLER_HOTE, INSTALLER_PORT (5432 par défaut),
-// INSTALLER_UTILISATEUR, INSTALLER_MOT_DE_PASSE (facultatif : prise locale), INSTALLER_SSLMODE (facultatif) ; ou --connexion <fichier> (mêmes clés, « CLE=valeur »,
+// INSTALLER_UTILISATEUR, INSTALLER_MOT_DE_PASSE (facultatif : prise locale), INSTALLER_SSLMODE (exigé hors hôte local : require, verify-ca ou verify-full) ; ou --connexion <fichier> (mêmes clés, « CLE=valeur »,
 // fichier HORS du dépôt, droits 600). Le mot de passe passe à psql par son environnement (PGPASSWORD), jamais par ses arguments, et n'est jamais affiché.
 // Les variables PG* du terminal (PGHOST, PGDATABASE…) sont ignorées : psql reçoit un environnement propre.
 //
@@ -48,6 +52,7 @@ const FORME_BASE_ESSAI_SQL = '^chevalier_ia_[a-z0-9]{3,11}essai_db$';
 // Les rôles que la porte endosse (ROLES de functions/src/base/porte-base.js) : le compte de connexion doit en être membre (geste hors migration).
 const ROLES_DU_COMPTE = ['porte', 'robot_reflets', 'robot_courrier', 'robot_lecture'];
 const SSLMODES = ['disable', 'allow', 'prefer', 'require', 'verify-ca', 'verify-full'];
+const SSLMODES_CHIFFRES = ['require', 'verify-ca', 'verify-full'];
 
 class Refus extends Error {}
 
@@ -62,12 +67,12 @@ function verifierNomBase(nom) {
   return m[1];
 }
 
-/** L'espace donné doit être celui du nom de la base (un ancien identifiant à tirets est accepté : sans ses tirets, il doit donner le même nom). */
+/** L'espace donné doit être EXACTEMENT celui du nom de la base (égalité stricte : un espace d'essai n'a ni tiret ni autre écriture). */
 function verifierEspace(espace, espaceDuNom) {
-  if (typeof espace !== 'string' || !/^[a-z0-9][a-z0-9-]{1,39}$/.test(espace)) {
-    throw new Refus('Refus : --espace manquant ou invalide (lettres minuscules, chiffres, tiret).');
+  if (typeof espace !== 'string' || !/^[a-z0-9]{8,16}$/.test(espace)) {
+    throw new Refus('Refus : --espace manquant ou invalide (lettres minuscules et chiffres, fini par « essai »).');
   }
-  if (espace.replace(/-/g, '') !== espaceDuNom) {
+  if (espace !== espaceDuNom) {
     throw new Refus(`Refus : l'espace donné n'est pas celui de la base (attendu : ${espaceDuNom}).`);
   }
   return espace;
@@ -138,7 +143,7 @@ function lireConnexion(env, fichier) {
     if (estDansLeDepot(fichier)) throw new Refus('Refus : le fichier de connexion est DANS le dépôt (public). Le ranger hors du dépôt (ex. ~/.<nom>, droits 600).');
     if ((fs.statSync(fichier).mode & 0o077) !== 0) throw new Refus('Refus : le fichier de connexion est lisible par d\'autres comptes. Faire : chmod 600 <fichier>.');
     source = {};
-    for (const ligne of fs.readFileSync(fichier, 'utf8').split('\n')) {
+    for (const ligne of fs.readFileSync(fichier, 'utf8').split(/\r?\n/)) {
       const m = /^\s*(INSTALLER_[A-Z_]+)\s*=(.*)$/.exec(ligne);
       if (m) source[m[1]] = m[2].trim();
     }
@@ -155,6 +160,11 @@ function lireConnexion(env, fichier) {
   if (!/^[A-Za-z_][A-Za-z0-9_.@-]{0,62}$/.test(utilisateur)) throw new Refus('Refus : INSTALLER_UTILISATEUR invalide.');
   if (!/^[0-9]{1,5}$/.test(port)) throw new Refus('Refus : INSTALLER_PORT invalide.');
   if (sslmode && !SSLMODES.includes(sslmode)) throw new Refus('Refus : INSTALLER_SSLMODE invalide.');
+  // Hôte local = une prise locale (chemin) ou la boucle locale (dont un proxy lancé sur le Mac). Tout autre hôte : chiffrement exigé.
+  const local = hote.startsWith('/') || ['localhost', '127.0.0.1', '::1'].includes(hote);
+  if (!local && !SSLMODES_CHIFFRES.includes(sslmode)) {
+    throw new Refus('Refus : l\'hôte n\'est pas local : INSTALLER_SSLMODE doit valoir require, verify-ca ou verify-full.');
+  }
   return { hote, port, utilisateur, motDePasse: source.INSTALLER_MOT_DE_PASSE || '', sslmode };
 }
 
@@ -181,24 +191,37 @@ function ecrireScript(migrations, { avecCompte, fin }) {
   l.push('\\else');
   l.push("do $$ begin raise exception 'installer : la base jointe n''est pas celle demandée : rien n''est fait'; end $$;");
   l.push('\\endif');
+  if (avecCompte) {
+    // Le compte de connexion est contrôlé AVANT la première migration (échec rapide, rien n'est joué) : il existe, il peut se connecter, il n'a aucun
+    // pouvoir d'administration, et ce n'est pas le compte qui joue l'installation (le propriétaire des tables ne doit jamais être le compte de la porte).
+    l.push("select set_config('installer.compte', :'compte', true);");
+    l.push(`do $$
+declare v_compte text := current_setting('installer.compte'); r record;
+begin
+  select * into r from pg_roles where rolname = v_compte;
+  if not found or not r.rolcanlogin then
+    raise exception 'installer : le compte de connexion donné n''existe pas dans cette instance (ou ne peut pas se connecter) : le créer d''abord';
+  end if;
+  if v_compte = current_user or v_compte = session_user then
+    raise exception 'installer : le compte de connexion donné est le compte qui joue l''installation : la porte doit avoir son propre compte';
+  end if;
+  if r.rolsuper or r.rolbypassrls or r.rolcreaterole or r.rolcreatedb or r.rolreplication then
+    raise exception 'installer : le compte de connexion donné a un pouvoir d''administration (superutilisateur, BYPASSRLS, CREATEROLE, CREATEDB ou REPLICATION) : ce n''est pas un compte pour la porte';
+  end if;
+end $$;`);
+  }
   for (const f of migrations) l.push(`\\i ${entreApostrophes(f)}`);
   // Les gestes d'installation d'un espace (compte propriétaire) : 050 (registre et mode d'emploi), 055 (étiquettes de départ du Courrier).
   l.push("select public.preparer_espace(:'espace');");
   l.push("select public.courrier_preparer_espace(:'espace');");
   if (avecCompte) {
-    // Geste hors migration (054, 058, et les rôles d'avant) : le compte de connexion devient membre des rôles que la porte endosse. Rejouable.
-    l.push("select set_config('installer.compte', :'compte', true);");
+    // Geste hors migration (054, 058, et les rôles d'avant) : le compte de connexion peut ENDOSSER les rôles de la porte (set true) sans HÉRITER de leurs
+    // droits (inherit false), comme 058 et tester.js : sans « set role », il ne lit rien. Rejouable (un rejeu remet ces deux options).
     l.push(`do $$
 declare v_compte text := current_setting('installer.compte'); v_role text;
 begin
-  if not exists (select 1 from pg_roles where rolname = v_compte and rolcanlogin) then
-    raise exception 'installer : le compte de connexion donné n''existe pas dans cette instance (ou ne peut pas se connecter) : le créer d''abord';
-  end if;
-  if exists (select 1 from pg_roles where rolname = v_compte and (rolsuper or rolbypassrls)) then
-    raise exception 'installer : le compte de connexion donné est superutilisateur ou passe outre la sécurité par ligne : ce n''est pas un compte pour la porte';
-  end if;
   foreach v_role in array array[${ROLES_DU_COMPTE.map((r) => `'${r}'`).join(', ')}] loop
-    execute format('grant %I to %I', v_role, v_compte);
+    execute format('grant %I to %I with inherit false, set true', v_role, v_compte);
   end loop;
 end $$;`);
   }
@@ -215,7 +238,8 @@ begin
   if v_n < 3 then raise exception 'installer : % étiquette(s) de départ du Courrier au lieu de 3 au moins', v_n; end if;
   if v_compte <> '' then
     foreach v_role in array array[${ROLES_DU_COMPTE.map((r) => `'${r}'`).join(', ')}] loop
-      if not pg_has_role(v_compte, v_role, 'member') then raise exception 'installer : le compte de connexion n''est pas membre de %', v_role; end if;
+      if not pg_has_role(v_compte, v_role, 'set') then raise exception 'installer : le compte de connexion ne peut pas endosser %', v_role; end if;
+      if pg_has_role(v_compte, v_role, 'usage') then raise exception 'installer : le compte de connexion hérite des droits de % (attendu : inherit false)', v_role; end if;
     end loop;
   end if;
 end $$;`);
@@ -273,8 +297,19 @@ function installer(plan, cx, { env = process.env, dire = console.log } = {}) {
       if (r.status !== 0) return { erreur: r };
       return { oui: r.stdout.trim() === '1' };
     };
-    let e = existe();
+    const e = existe();
     if (e.erreur) return echec('connexion impossible (hôte, compte ou mot de passe : vérifier INSTALLER_* ou le fichier de connexion)', e.erreur);
+
+    // Une instance d'essai ne contient QUE des bases d'essai : les rôles (porte, robot_reflets…) sont ceux de l'instance, pas de la base. Les rendre au compte
+    // de connexion, ou rejouer leurs droits, toucherait aussi une vraie base voisine. Aucune option pour passer outre.
+    const voisines = psql('postgres', ['-t', '-A'],
+      `select count(*) from pg_database where not datistemplate and (datname = 'achats' or datname ~ '^chevalier_ia_.*_db$') and datname !~ '${FORME_BASE_ESSAI_SQL}';\n`);
+    if (voisines.status !== 0) return echec('la liste des bases de l\'instance n\'a pas pu être lue : rien n\'est fait', voisines);
+    if (voisines.stdout.trim() !== '0') {
+      dire('\nRefus : cette instance contient une base applicative qui n\'est pas une base d\'essai. Une base d\'essai s\'installe dans une instance '
+        + 'qui ne contient que des bases d\'essai (les rôles sont partagés par toute l\'instance). Rien n\'a été fait.');
+      return 2;
+    }
 
     if (plan.remiseAZero) {
       verifierNomBase(plan.base);   // juste avant le seul « drop database » de ce programme
@@ -302,14 +337,14 @@ function installer(plan, cx, { env = process.env, dire = console.log } = {}) {
       return psql(plan.base, [...variables, '-o', '/dev/null', '-f', script]);   // les résultats des « select » ne sont pas affichés ; les erreurs, si
     };
     let r = jouer('rollback');
-    if (r.status !== 0) return echec('la répétition à blanc a échoué : rien n\'a été installé (transaction annulée).', r);
+    if (r.status !== 0) return echec(`la répétition à blanc a échoué : rien n'a été installé (transaction annulée).${plan.remiseAZero ? ' La base d\'essai est VIDE (remise à zéro faite) : corriger, puis relancer la même commande.' : ''}`, r);
     dire('  ok  répétition à blanc (une transaction, terminée par « rollback »)');
     if (!plan.pourDeBon) {
       dire('\nRépétition à blanc réussie : RIEN n\'a été écrit. Pour installer : la même commande avec --pour-de-bon.');
       return 0;
     }
     r = jouer('commit');
-    if (r.status !== 0) return echec('l\'installation a échoué : rien n\'a été installé (transaction annulée). Si « lock timeout », relancer un peu plus tard.', r);
+    if (r.status !== 0) return echec(`l'installation a échoué alors que la répétition avait réussi : la transaction a dû être annulée, mais VÉRIFIER L'ÉTAT DE LA BASE avant de continuer (relancer une répétition à blanc). Si « lock timeout », relancer un peu plus tard.${plan.remiseAZero ? ' La base d\'essai est peut-être VIDE (remise à zéro faite).' : ''}`, r);
     dire('  ok  installation (une transaction, terminée par « commit »)');
     dire(`  ok  espace ${plan.espace} préparé (registre, mode d'emploi, étiquettes du Courrier)`);
     if (plan.compte) dire(`  ok  ${plan.compte} membre de ${ROLES_DU_COMPTE.join(', ')}`);

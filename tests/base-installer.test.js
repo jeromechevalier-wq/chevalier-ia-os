@@ -32,9 +32,9 @@ describe('installer.js : seulement une base d\'essai', () => {
   test('BI-3 le plan : espace de la base, répétition à blanc par défaut, aucun argument inconnu', () => {
     assert.deepEqual(preparerPlan(['--base', BASE, '--espace', 'demoessai']),
       { base: BASE, espace: 'demoessai', compte: undefined, pourDeBon: false, creer: false, remiseAZero: false, couper: false, connexionFichier: undefined });
-    assert.equal(preparerPlan(['--base', BASE, '--espace', 'demo-essai', '--pour-de-bon']).pourDeBon, true);   // ancien identifiant à tirets
+    assert.equal(preparerPlan(['--base', BASE, '--espace', 'demoessai', '--pour-de-bon']).pourDeBon, true);
     for (const args of [
-      ['--espace', 'demoessai'], ['--base', BASE], ['--base', BASE, '--espace', 'demo'], ['--base', BASE, '--espace', 'maison01'], ['--base', BASE, '--espace', 'DEMOESSAI'],
+      ['--espace', 'demoessai'], ['--base', BASE], ['--base', BASE, '--espace', 'demo'], ['--base', BASE, '--espace', 'maison01'], ['--base', BASE, '--espace', 'DEMOESSAI'], ['--base', BASE, '--espace', 'demo-essai'], ['--base', BASE, '--espace', 'demoessai '], ['--base', BASE, '--espace', 'demoessai\n'],
       ['--base', BASE, '--espace', "demoessai'; --"], ['--base', BASE, '--espace', 'demoessai', '--base', 'achats'], ['--base', BASE, '--espace', 'demoessai', '--pourdebon'],
       ['--base', BASE, '--espace', 'demoessai', '--pour-de-bon=1'], ['--base', BASE, '--espace', 'demoessai', '--force'], ['--base', BASE, '--espace', 'demoessai', 'achats'],
       ['--base', BASE, '--espace', 'demoessai', '--compte', 'porte'], ['--base', BASE, '--espace', 'demoessai', '--compte', 'robot_lecture'],
@@ -65,6 +65,15 @@ describe('installer.js : seulement une base d\'essai', () => {
     assert.throws(() => lireConnexion({ INSTALLER_HOTE: 'h', INSTALLER_UTILISATEUR: 'admin', INSTALLER_PORT: '5432 -d achats' }), Refus);
     assert.throws(() => lireConnexion({ INSTALLER_HOTE: 'h', INSTALLER_UTILISATEUR: '-d' }), Refus);
     assert.throws(() => lireConnexion({ INSTALLER_HOTE: 'h', INSTALLER_UTILISATEUR: 'admin', INSTALLER_SSLMODE: 'non' }), Refus);
+    // Hôte qui n'est pas local : chiffrement exigé (require ou verify-*).
+    for (const sslmode of [undefined, '', 'disable', 'allow', 'prefer']) {
+      assert.throws(() => lireConnexion({ INSTALLER_HOTE: 'base.exemple.test', INSTALLER_UTILISATEUR: 'admin', INSTALLER_SSLMODE: sslmode }), Refus, String(sslmode));
+      assert.throws(() => lireConnexion({ INSTALLER_HOTE: '10.0.0.5', INSTALLER_UTILISATEUR: 'admin', INSTALLER_SSLMODE: sslmode }), Refus, String(sslmode));
+    }
+    for (const sslmode of ['require', 'verify-ca', 'verify-full']) {
+      assert.equal(lireConnexion({ INSTALLER_HOTE: 'base.exemple.test', INSTALLER_UTILISATEUR: 'admin', INSTALLER_SSLMODE: sslmode }).sslmode, sslmode);
+    }
+    for (const hote of ['/tmp/prise', 'localhost', '127.0.0.1', '::1']) assert.equal(lireConnexion({ INSTALLER_HOTE: hote, INSTALLER_UTILISATEUR: 'admin' }).hote, hote);
     assert.throws(() => lireConnexion({}, new URL('../outils/base/REGLES.md', import.meta.url).pathname), /DANS le dépôt/);
     // Un refus ne répète jamais une valeur reçue (ni hôte, ni compte, ni mot de passe).
     try { lireConnexion({ INSTALLER_HOTE: 'h', INSTALLER_UTILISATEUR: 'mauvais compte', INSTALLER_MOT_DE_PASSE: 'FAUX-secret-1234' }); assert.fail('accepté'); } catch (e) {
@@ -85,7 +94,11 @@ describe('installer.js : seulement une base d\'essai', () => {
       assert.ok(garde > 0 && garde < s.indexOf('\\i '), 'la garde du nom passe avant la première migration');
       assert.deepEqual([...s.matchAll(/^\\i '(.*)'$/gm)].map((m) => m[1]), migrations, 'toutes les migrations, dans l\'ordre');
       assert.match(s, /select public\.preparer_espace\(:'espace'\);\nselect public\.courrier_preparer_espace\(:'espace'\);/);
-      assert.match(s, /grant %I to %I/);
+      assert.match(s, /grant %I to %I with inherit false, set true/);
+      // Le compte est contrôlé AVANT la première migration (pouvoirs d'administration, compte qui installe).
+      const controle = s.indexOf('r.rolsuper or r.rolbypassrls or r.rolcreaterole or r.rolcreatedb or r.rolreplication');
+      assert.ok(controle > 0 && controle < s.indexOf('\\i '), 'contrôle du compte avant les migrations');
+      assert.ok(s.indexOf('v_compte = current_user or v_compte = session_user') < s.indexOf('\\i '));
       assert.doesNotMatch(s, /email_jerome|drop\s+(database|table|schema|role)|truncate|delete\s+from/i);
     }
     assert.doesNotMatch(ecrireScript(migrations, { avecCompte: false, fin: 'rollback' }), /grant %I to %I/);
@@ -100,6 +113,6 @@ describe('installer.js : seulement une base d\'essai', () => {
     assert.match(code, /envPsql\.PGPASSWORD = cx\.motDePasse/);
     assert.doesNotMatch(code, /['"`]-W['"`]|--password|postgres(ql)?:\/\/|process\.env\.PG(HOST|DATABASE|USER|PASSWORD)/);
     // Aucun nom d'infrastructure ni de client (dépôt public) : seulement des formes génériques.
-    assert.doesNotMatch(SOURCE, /cloudsql\.|\.run\.app|googleapis|\d+\.\d+\.\d+\.\d+/i);
+    assert.doesNotMatch(SOURCE.replaceAll('127.0.0.1', 'boucle-locale'), /cloudsql\.|\.run\.app|googleapis|\d+\.\d+\.\d+\.\d+/i);
   });
 });

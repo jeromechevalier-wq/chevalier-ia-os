@@ -10,6 +10,7 @@ import { spawnSync } from 'node:child_process';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
+import { createRequire } from 'node:module';
 import { fileURLToPath } from 'node:url';
 
 if (process.env.PGHOST || process.env.PGHOSTADDR || process.env.DATABASE_URL) {
@@ -23,9 +24,14 @@ for (const n of ['initdb', 'pg_ctl', 'psql']) if (!fs.existsSync(path.join(BIN, 
 const ENV = { PATH: process.env.PATH || '/usr/bin:/bin', HOME: os.homedir(), TMPDIR: os.tmpdir(), LC_ALL: 'C' };
 const lancer = (n, a) => spawnSync(path.join(BIN, n), a, { encoding: 'utf8', env: ENV });
 
+// DEUX serveurs jetables : l'instance d'ESSAI (elle ne contient que des bases d'essai, comme l'exige installer.js) et une instance « VOISINE » qui porte
+// des bases témoins qui ne sont PAS des bases d'essai (« achats », « chevalier_ia_demo_db »…) : rien ne doit jamais y être touché.
 const racine = fs.mkdtempSync(path.join(os.tmpdir(), 'pi-'));
 const D = path.join(racine, 'd');
-const port = 55001 + Math.floor(Math.random() * 4900);
+const port = 55001 + Math.floor(Math.random() * 2400);
+const racineT = fs.mkdtempSync(path.join(os.tmpdir(), 'pt-'));
+const portT = port + 2450;
+const { ecrireScript } = createRequire(import.meta.url)('./installer.js');
 const ADMIN = 'admin_cloudsql';
 const BASE = 'chevalier_ia_demoessai_db';
 const ESPACE = 'demoessai';
@@ -33,6 +39,7 @@ const COMPTE = 'porte_fn';
 // Un faux mot de passe, reconnaissable : il ne doit apparaître dans AUCUNE sortie (l'authentification locale est « trust », il n'ouvre rien).
 const FAUX_SECRET = 'FAUX-mot-de-passe-7f3a9c1e';
 let demarre = false;
+let demarreT = false;
 let echecs = 0;
 const sorties = [];
 
@@ -46,25 +53,45 @@ try {
   r = lancer('pg_ctl', ['start', '-D', D, '-w', '-l', path.join(racine, 'log'), '-o', `-k "${racine}" -p ${port} -c listen_addresses='' -c fsync=off`]);
   if (r.status) throw new Error(r.stderr);
   demarre = true;
-  const psqlEn = (qui, base, args) => lancer('psql', ['-X', '-q', '-t', '-A', '-v', 'ON_ERROR_STOP=1', '-h', racine, '-p', String(port), '-U', qui, '-d', base, ...args]);
-  const sql = (base, texte, qui = ADMIN) => {
-    const x = psqlEn(qui, base, ['-c', texte]);
+  r = lancer('initdb', ['-D', path.join(racineT, 'd'), '-U', 'plan_admin', '--auth=trust', '-E', 'UTF8', '--locale=C', '--no-instructions']);
+  if (r.status) throw new Error(r.stderr);
+  r = lancer('pg_ctl', ['start', '-D', path.join(racineT, 'd'), '-w', '-l', path.join(racineT, 'log'), '-o', `-k "${racineT}" -p ${portT} -c listen_addresses='' -c fsync=off`]);
+  if (r.status) throw new Error(r.stderr);
+  demarreT = true;
+  const psqlSur = (ou, p) => (qui, base, args) => lancer('psql', ['-X', '-q', '-t', '-A', '-v', 'ON_ERROR_STOP=1', '-h', ou, '-p', String(p), '-U', qui, '-d', base, ...args]);
+  const psqlEn = psqlSur(racine, port);
+  const psqlEnT = psqlSur(racineT, portT);
+  const sqlPar = (outil) => (base, texte, qui = ADMIN) => {
+    const x = outil(qui, base, ['-c', texte]);
     if (x.status) throw new Error(`${texte}\n${x.stderr}`);
     return x.stdout.trim();
   };
-  // Le compte d'administration « comme Cloud SQL », et le compte de connexion de la porte (créé par lui, sans aucun droit propre).
-  sql('postgres', `create role ${ADMIN} login createrole createdb nosuperuser nobypassrls noreplication`, 'plan_admin');
-  sql('postgres', `create role ${COMPTE} login noinherit`);
-  // Trois bases qui NE SONT PAS des bases d'essai, avec un témoin : aucune ne doit être touchée, quoi qu'on demande.
+  const sql = sqlPar(psqlEn);
+  const sqlT = sqlPar(psqlEnT);
+  // Le compte d'administration « comme Cloud SQL », et le compte de connexion de la porte : un compte ordinaire, SANS « noinherit » (c'est le « grant … with
+  // inherit false » d'installer.js qui doit l'empêcher d'hériter), sans aucun droit propre. Les mêmes comptes dans l'instance voisine.
+  for (const outil of [sql, sqlT]) {
+    outil('postgres', `create role ${ADMIN} login createrole createdb nosuperuser nobypassrls noreplication`, 'plan_admin');
+    outil('postgres', `create role ${COMPTE} login`, 'plan_admin');
+  }
+  // Des comptes qui ne sont PAS des comptes pour la porte (refus attendus, essai I-6b).
+  for (const [nom, pouvoir] of [['c_super', 'superuser'], ['c_bypass', 'bypassrls'], ['c_createrole', 'createrole'], ['c_createdb', 'createdb'], ['c_replication', 'replication'], ['c_sans_connexion', 'nologin']]) {
+    sql('postgres', `create role ${nom} ${pouvoir === 'nologin' ? 'nologin' : `login ${pouvoir}`}`, 'plan_admin');
+  }
+  // Dans l'instance VOISINE : trois bases qui NE SONT PAS des bases d'essai, avec un témoin : aucune ne doit être touchée, quoi qu'on demande.
   const INTERDITES = ['achats', 'chevalier_ia_demo_db', 'chevalier_ia_demoessai'];
-  for (const b of INTERDITES) { sql('postgres', `create database ${b}`); sql(b, "create table temoin (v text); insert into temoin values ('intact')"); }
+  for (const b of INTERDITES) { sqlT('postgres', `create database ${b}`); sqlT(b, "create table temoin (v text); insert into temoin values ('intact')"); }
   const temoinsIntacts = () => {
     for (const b of INTERDITES) {
-      assert.equal(sql(b, 'select v from temoin'), 'intact', `témoin de ${b}`);
-      assert.equal(sql(b, "select count(*) from pg_tables where schemaname = 'public'"), '1', `${b} : aucune table en plus`);
+      assert.equal(sqlT(b, 'select v from temoin'), 'intact', `témoin de ${b}`);
+      assert.equal(sqlT(b, "select count(*) from pg_tables where schemaname = 'public'"), '1', `${b} : aucune table en plus`);
     }
-    assert.equal(sql('postgres', "select count(*) from pg_tables where schemaname = 'public'"), '0', 'postgres : aucune table');
+    assert.equal(sqlT('postgres', "select count(*) from pg_tables where schemaname = 'public'"), '0', 'postgres (voisine) : aucune table');
+    assert.equal(sqlT('postgres', "select count(*) from pg_database where datname ~ 'essai_db$'"), '0', 'aucune base d\'essai créée dans l\'instance voisine');
+    assert.equal(sqlT('postgres', "select count(*) from pg_roles where rolname in ('porte', 'robot_reflets', 'indicateurs', 'robot_courrier', 'robot_lecture')"), '0', 'aucun rôle créé dans l\'instance voisine');
+    assert.equal(sqlT('postgres', `select count(*) from pg_auth_members m join pg_roles r on r.oid = m.member where r.rolname = '${COMPTE}'`), '0', 'le compte n\'est membre de rien dans l\'instance voisine');
   };
+  const ENV_VOISINE = { ...ENV, PG_BIN: BIN, INSTALLER_HOTE: racineT, INSTALLER_PORT: String(portT), INSTALLER_UTILISATEUR: ADMIN, INSTALLER_MOT_DE_PASSE: FAUX_SECRET };
 
   const ENV_INSTALLER = { ...ENV, PG_BIN: BIN, INSTALLER_HOTE: racine, INSTALLER_PORT: String(port), INSTALLER_UTILISATEUR: ADMIN, INSTALLER_MOT_DE_PASSE: FAUX_SECRET };
   const installer = (args, env = ENV_INSTALLER) => {
@@ -85,13 +112,24 @@ try {
       'chevalier_ia_demoessai_db_essai_db_x', '../chevalier_ia_demoessai_db'];
     for (const n of noms) {
       for (const plus of [[], ['--pour-de-bon'], ['--pour-de-bon', '--creer'], ['--pour-de-bon', '--remise-a-zero', '--confirmer', n, '--couper-les-connexions']]) {
-        const x = installer(['--base', n, '--espace', ESPACE, ...plus]);
+        const x = installer(['--base', n, '--espace', ESPACE, ...plus], ENV_VOISINE);   // l'instance où ces bases existent vraiment
         assert.equal(x.status, 2, `« ${n} » ${plus.join(' ')} : code ${x.status}\n${x.stderr}`);
         assert.match(x.stderr, /^Refus/, `« ${n} »`);
       }
     }
     temoinsIntacts();
     assert.equal(sql('postgres', `select count(*) from pg_database where datname = '${BASE}'`), '0', 'la base d\'essai n\'a pas été créée par un refus');
+  });
+
+  verifier('I-1b une instance qui contient une base applicative hors essai est refusée (code 2), même pour un bon nom de base d\'essai', () => {
+    for (const plus of [[], ['--pour-de-bon'], ['--pour-de-bon', '--creer'], ['--pour-de-bon', '--remise-a-zero', '--confirmer', BASE, '--couper-les-connexions']]) {
+      for (const debut of [COMMUN, COMMUN.slice(0, 4)]) {
+        const x = installer([...debut, ...plus], ENV_VOISINE);
+        assert.equal(x.status, 2, `${plus.join(' ')} : code ${x.status}\n${x.stdout}${x.stderr}`);
+        assert.match(x.stdout, /Refus : cette instance contient une base applicative/);
+      }
+    }
+    temoinsIntacts();
   });
 
   verifier('I-2 refus : espace d\'une autre base, compte douteux, argument inconnu, base donnée deux fois', () => {
@@ -108,7 +146,9 @@ try {
   verifier('I-3 refus : connexion incomplète ; fichier de connexion dans le dépôt ou lisible par d\'autres', () => {
     assert.equal(installer(COMMUN, { ...ENV, PG_BIN: BIN }).status, 2, 'sans INSTALLER_*');
     // Les variables PG* du terminal ne remplacent jamais INSTALLER_* (elles sont ignorées).
-    assert.equal(installer(COMMUN, { ...ENV, PG_BIN: BIN, PGHOST: racine, PGPORT: String(port), PGUSER: ADMIN, PGDATABASE: 'achats' }).status, 2, 'PG* seules');
+    assert.equal(installer(COMMUN, { ...ENV, PG_BIN: BIN, PGHOST: racineT, PGPORT: String(portT), PGUSER: ADMIN, PGDATABASE: 'achats' }).status, 2, 'PG* seules');
+    assert.equal(installer(COMMUN, { ...ENV_INSTALLER, INSTALLER_HOTE: 'base.exemple.test' }).status, 2, 'hôte distant sans INSTALLER_SSLMODE');
+    assert.equal(installer(COMMUN, { ...ENV_INSTALLER, INSTALLER_HOTE: 'base.exemple.test', INSTALLER_SSLMODE: 'prefer' }).status, 2, 'hôte distant, sslmode trop faible');
     assert.equal(installer([...COMMUN, '--connexion', path.join(ICI, 'REGLES.md')]).status, 2, 'fichier dans le dépôt');
     const f = path.join(racine, 'connexion');
     fs.writeFileSync(f, `INSTALLER_HOTE=${racine}\nINSTALLER_PORT=${port}\nINSTALLER_UTILISATEUR=${ADMIN}\nINSTALLER_MOT_DE_PASSE=${FAUX_SECRET}\n`, { mode: 0o644 });
@@ -129,7 +169,7 @@ try {
   sql('postgres', `create database ${BASE}`);
   verifier('I-5 à blanc (fichier de connexion privé, hors dépôt, 600) : réussit et ne laisse RIEN (ni table, ni rôle, ni membre)', () => {
     const f = path.join(racine, 'connexion-600');
-    fs.writeFileSync(f, `# essai\nINSTALLER_HOTE=${racine}\nINSTALLER_PORT=${port}\nINSTALLER_UTILISATEUR=${ADMIN}\nINSTALLER_MOT_DE_PASSE=${FAUX_SECRET}\n`, { mode: 0o600 });
+    fs.writeFileSync(f, `# essai\r\nINSTALLER_HOTE=${racine}\r\nINSTALLER_PORT=${port}\r\nINSTALLER_UTILISATEUR=${ADMIN}\r\nINSTALLER_MOT_DE_PASSE=${FAUX_SECRET}\r\n`, { mode: 0o600 });   // fins de ligne Windows comprises
     const x = installer([...COMMUN, '--connexion', f], { ...ENV, PG_BIN: BIN });
     assert.equal(x.status, 0, x.stdout + x.stderr);
     assert.match(x.stdout, /Répétition à blanc réussie : RIEN n'a été écrit/);
@@ -143,6 +183,40 @@ try {
     assert.match(x.stdout, /répétition à blanc a échoué/);
     assert.doesNotMatch(x.stdout, /terminée par « commit »/);
     assert.equal(nbTables(BASE), '0');
+    assert.equal(roleExiste('porte'), false);
+  });
+
+  verifier('I-6b comptes refusés pour la porte (avant la première migration) : superutilisateur, BYPASSRLS, CREATEROLE, CREATEDB, REPLICATION, sans connexion, le compte qui installe', () => {
+    for (const [compte, motif] of [['c_super', /pouvoir d'administration/], ['c_bypass', /pouvoir d'administration/], ['c_createrole', /pouvoir d'administration/],
+      ['c_createdb', /pouvoir d'administration/], ['c_replication', /pouvoir d'administration/], ['c_sans_connexion', /ne peut pas se connecter/], [ADMIN, /compte qui joue l'installation/]]) {
+      const x = installer(['--base', BASE, '--espace', ESPACE, '--compte', compte, '--pour-de-bon']);
+      assert.equal(x.status, 1, `${compte} : code ${x.status}\n${x.stdout}${x.stderr}`);
+      assert.match(x.stdout, motif, compte);
+      assert.match(x.stdout, /répétition à blanc a échoué/, compte);
+      assert.doesNotMatch(x.stdout, /001_socle/, `${compte} : refusé avant la première migration`);
+    }
+    assert.equal(nbTables(BASE), '0');
+    assert.equal(roleExiste('porte'), false);
+  });
+
+  verifier('I-6c la garde du script est jouée pour de vrai : le script d\'ecrireScript refuse une base qui n\'est pas d\'essai, et une base d\'essai qui n\'est pas celle demandée', () => {
+    const migrations = fs.readdirSync(path.join(ICI, 'migrations')).filter((x) => x.endsWith('.sql')).sort().map((f) => path.join(ICI, 'migrations', f));
+    const script = path.join(racine, 'garde.sql');
+    fs.writeFileSync(script, ecrireScript(migrations, { avecCompte: true, fin: 'commit' }));
+    // (a) joué directement, sans installer.js, sur des bases de l'instance voisine qui ne sont pas des bases d'essai : arrêt à la première instruction.
+    for (const b of ['achats', 'chevalier_ia_demo_db', 'chevalier_ia_demoessai', 'postgres']) {
+      const x = psqlEnT(ADMIN, b, ['-v', `base=${b}`, '-v', `espace=${ESPACE}`, '-v', `compte=${COMPTE}`, '-f', script]);
+      assert.notEqual(x.status, 0, `${b} : le script aurait dû échouer`);
+      assert.match(x.stderr, /n'est pas une base d'essai/, b);
+      assert.doesNotMatch(x.stderr, /001_socle/, `${b} : arrêt avant la première migration`);
+    }
+    temoinsIntacts();
+    // (b) une base d'essai, mais pas celle demandée : arrêt aussi.
+    sql('postgres', 'create database chevalier_ia_autreessai_db');
+    const y = psqlEn(ADMIN, 'chevalier_ia_autreessai_db', ['-v', `base=${BASE}`, '-v', `espace=${ESPACE}`, '-v', `compte=${COMPTE}`, '-f', script]);
+    assert.notEqual(y.status, 0);
+    assert.match(y.stderr, /n'est pas celle demandée/);
+    assert.equal(nbTables('chevalier_ia_autreessai_db'), '0');
     assert.equal(roleExiste('porte'), false);
   });
 
@@ -171,7 +245,17 @@ try {
     assert.equal(lire('courrier_etiquettes'), '3', 'étiquettes de départ du Courrier');
     for (const role of ['porte', 'robot_reflets', 'robot_courrier', 'robot_lecture']) assert.equal(membre(role), true, `membre de ${role}`);
     assert.equal(membre('indicateurs'), false, 'pas membre de indicateurs');
-    // Le compte de connexion peut endosser le rôle de la porte et lire SON espace ; aucune ligne « n8n » réécrite (010 jouée sans e-mail).
+    // « with inherit false, set true » : le compte (créé SANS noinherit) n'hérite d'aucun droit ; sans « set role », il ne lit rien.
+    assert.equal(sql('postgres', `select rolinherit from pg_roles where rolname = '${COMPTE}'`), 't', 'le compte lui-même hérite par défaut (la preuve porte sur le grant)');
+    for (const role of ['porte', 'robot_reflets', 'robot_courrier', 'robot_lecture']) {
+      assert.equal(sql('postgres', `select pg_has_role('${COMPTE}', '${role}', 'usage')::text || pg_has_role('${COMPTE}', '${role}', 'set')::text`), 'falsetrue', `${role} : inherit false, set true`);
+    }
+    for (const lecture of ['select count(*) from public.registre_tables', 'select count(*) from public.fournisseurs', 'select count(*) from public.journal_modifications']) {
+      const sans = psqlEn(COMPTE, BASE, ['-c', `begin; select set_config('app.espace_id', '${ESPACE}', true); ${lecture}; commit;`]);
+      assert.notEqual(sans.status, 0, `sans set role, « ${lecture} » aurait dû être refusé`);
+      assert.match(sans.stderr, /permission denied/, lecture);
+    }
+    // Avec « set role », il lit SON espace.
     assert.equal(sql(BASE, `begin; set local role porte; select set_config('app.espace_id', '${ESPACE}', true); select count(*) > 0 from public.registre_tables; commit;`, COMPTE).split('\n').pop(), 't');
     empreinteInstallee = empreinte(BASE);
   });
@@ -201,6 +285,18 @@ try {
     memeEmpreinte(empreinte(BASE), empreinte('plan'), 'après rejeu, contre un rejeu fichier par fichier');
   });
 
+  verifier('I-9b variables PG* hostiles dans le terminal (autre instance, autre base, service, lecture seule) : ignorées, l\'installation vise la bonne base', () => {
+    const hostile = { ...ENV_INSTALLER, PGHOST: racineT, PGHOSTADDR: '203.0.113.1', PGPORT: String(portT), PGUSER: 'plan_admin', PGDATABASE: 'achats', PGSERVICE: 'service_inconnu',
+      PGSERVICEFILE: '/nexiste/pas', PGPASSFILE: '/nexiste/pas', PGPASSWORD: 'autre', PGOPTIONS: '-c default_transaction_read_only=on -c search_path=pg_temp', PGSSLMODE: 'verify-full',
+      PGAPPNAME: 'hostile', DATABASE_URL: `postgresql://plan_admin@localhost:${portT}/achats` };
+    sql(BASE, "update temoin.temoin_essai set v = 'avant hostile'");
+    const x = installer([...COMMUN, '--pour-de-bon'], hostile);
+    assert.equal(x.status, 0, x.stdout + x.stderr);
+    assert.match(x.stdout, /terminée par « commit »/);
+    assert.equal(sql(BASE, 'select v from temoin.temoin_essai'), 'avant hostile');
+    temoinsIntacts();
+  });
+
   // ---------------------------------------------------------------- 5. Remise à zéro
   verifier('I-10 --remise-a-zero refusée sans confirmation exacte, sans --pour-de-bon, ou sur une autre base : rien n\'est supprimé', () => {
     sql(BASE, "update temoin.temoin_essai set v = 'avant remise à zéro'");
@@ -220,7 +316,9 @@ try {
     assert.equal(x.status, 0, x.stdout + x.stderr);
     assert.equal(sql(BASE, "select count(*) from pg_tables where tablename = 'temoin_essai'"), '0', 'le témoin a disparu avec l\'ancienne base');
     memeEmpreinte(empreinte(BASE), empreinteInstallee, 'après remise à zéro');
-    for (const role of ['porte', 'robot_reflets', 'robot_courrier', 'robot_lecture']) assert.equal(membre(role), true, `membre de ${role}`);
+    for (const role of ['porte', 'robot_reflets', 'robot_courrier', 'robot_lecture']) {
+      assert.equal(sql('postgres', `select pg_has_role('${COMPTE}', '${role}', 'usage')::text || pg_has_role('${COMPTE}', '${role}', 'set')::text`), 'falsetrue', `${role} : inherit false, set true`);
+    }
     temoinsIntacts();
   });
 
@@ -253,10 +351,11 @@ try {
   echecs += 1;
   console.error(`\n${e.stack || e.message}`);
 } finally {
-  if (demarre) {
-    const a = lancer('pg_ctl', ['stop', '-D', D, '-m', 'fast', '-w']);
-    if (a.status !== 0) { console.error(`Arrêt difficile : ${a.stderr}`); echecs += 1; console.log(`Dossier gardé : ${racine}`); } else fs.rmSync(racine, { recursive: true, force: true });
-  } else fs.rmSync(racine, { recursive: true, force: true });   // seulement le dossier temporaire créé ci-dessus
+  // Arrêt des DEUX serveurs jetables (pg_ctl stop -D, jamais de kill) puis effacement des seuls dossiers temporaires créés ci-dessus.
+  for (const [ou, vivant] of [[racine, demarre], [racineT, demarreT]]) {
+    const a = vivant ? lancer('pg_ctl', ['stop', '-D', path.join(ou, 'd'), '-m', 'fast', '-w']) : { status: 0 };
+    if (a.status !== 0) { console.error(`Arrêt difficile : ${a.stderr}`); echecs += 1; console.log(`Dossier gardé : ${ou}`); } else fs.rmSync(ou, { recursive: true, force: true });
+  }
 }
 console.log(echecs ? `\n${echecs} ÉCHEC(S)` : '\nTout est vert : installer.js (base d\'essai) sur base jetable, comme Cloud SQL.');
 process.exit(echecs ? 1 : 0);

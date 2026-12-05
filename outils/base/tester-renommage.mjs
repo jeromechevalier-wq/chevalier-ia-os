@@ -16,6 +16,9 @@
 //   5. A2 : empreinte du schéma (outils/base/empreinte-schema.sql) IDENTIQUE à celle d'une base B neuve (migrations d'aujourd'hui, deux passages),
 //      au rang des colonnes des trois tables converties par 050 près (espace_id y est ajoutée en dernier ; voir tester-espace-partout.mjs) ;
 //   6. A5 : le flux rejoué sur la base A déjà installée ne change rien (même empreinte du schéma, mêmes données) ;
+//      Ménage du 05/12/2026 : (a) « aucune ligne perdue » se lit sur les tables d'AVANT (les migrations d'après 018 ajoutent des tables : ce
+//      n'est pas une perte ; une table nouvelle doit exister aussi dans la base B neuve) ; (b) UN écart connu entre « un seul passage » et
+//      « rejoué » (DROITS_AU_REJEU plus bas) : il est nommé, vérifié dans les deux sens, et rien d'autre n'est toléré ;
 //   7. tous les fichiers de tests d'aujourd'hui (sauf 15, qui rejoue 010 à sa façon) passent sur une copie de la base A installée.
 // Lit l'historique Git : PAS dans la coche des tests (lancé à la main, comme tester-porte.mjs et tester-devisbase.mjs) :
 //   node outils/base/tester-renommage.mjs [--depuis <sha>] [--garder]
@@ -71,6 +74,18 @@ const copier = (modele, nom) => sql('postgres', `create database ${nom} template
 function verifier(nom, fn) {
   try { fn(); console.log(`ok   ${nom}`); } catch (e) { echecs += 1; console.log(`ÉCHEC ${nom} : ${e.message}`); }
 }
+// ÉCART CONNU (trouvé au ménage du 05/12/2026, à corriger par une migration suivante, voir .github/A-FAIRE.md) : 007 donne à `indicateurs` le droit
+// de lancer TOUTES les fonctions qui existent au moment où elle passe. Les deux fonctions de déclencheur ci-dessous sont créées APRÈS 007 :
+// 027 et 036 ne nomment pas `indicateurs` dans leur `grant`, alors que les autres fonctions de déclencheur le lui donnent (019, 020, 024, 028,
+// 048, 052). À corriger par une migration suivante : soit deux `grant execute … to indicateurs` (usage du dépôt), soit deux `revoke` ; à
+// trancher à ce moment-là. A2 bis échouera dans les deux cas, comme prévu. Résultat aujourd'hui :
+// après UN seul passage des migrations, `indicateurs` n'a pas ce droit (f) ; dès le passage suivant (rejeu, ou base neuve jouée deux fois), il
+// l'a (t). Sans effet réel : une fonction de déclencheur ne se lance pas à la main. Ces deux lignes de l'empreinte, et elles seules, sont
+// comparées à part (A2 bis les vérifie dans les deux sens : le jour où une migration corrige l'écart, A2 bis échoue et cette exception se retire).
+const DROITS_AU_REJEU = ['droit_fonction|essai_garde()|indicateurs|', 'droit_fonction|test_facture_garde()|indicateurs|'];
+const estDroitAuRejeu = (l) => DROITS_AU_REJEU.some((d) => l.startsWith(d));
+const sansDroitsAuRejeu = (empreinte) => empreinte.split('\n').filter((l) => !estDroitAuRejeu(l)).join('\n');
+const droitsAuRejeu = (empreinte) => empreinte.split('\n').filter(estDroitAuRejeu).sort();
 const egal = (trouve, attendu, quoi) => { if (JSON.stringify(trouve) !== JSON.stringify(attendu)) throw new Error(`${quoi} : attendu ${JSON.stringify(attendu)}, trouvé ${JSON.stringify(trouve)}`); };
 
 // Les lignes d'essai de la base A, écrites avec les ANCIENS noms (ouvrages_composants, ouvrage_id, types « fourniture »…), par les chemins
@@ -244,7 +259,10 @@ function principal() {
     for (const e of ESPACES) {
       const tables = (x) => Object.fromEntries(x.filter((l) => l.startsWith('table|')).map((l) => { const [, t, n, h] = l.split('|'); return [t, [n, h]]; }));
       const ta = tables(avant[e]); const tb = tables(apres[e]);
-      egal(Object.keys(tb).sort(), Object.keys(ta).sort(), `${e} : mêmes tables`);
+      // Les tables d'AVANT sont toutes là (aucune perdue) ; les migrations d'après 018 en ajoutent (Achats, Courrier, préférences…) : une table
+      // nouvelle doit être une table d'aujourd'hui (elle existe aussi dans la base B neuve), jamais une table sortie d'ailleurs.
+      egal(Object.keys(ta).filter((t) => !Object.hasOwn(tb, t)), [], `${e} : tables d'avant disparues`);
+      for (const t of Object.keys(tb).filter((x) => !Object.hasOwn(ta, x))) egal(sql('base_b', `select to_regclass('public.${t}') is not null`), 't', `${e} : table nouvelle ${t} connue de la base neuve`);
       // 050 : le registre et le mode d'emploi, communs avant, sont devenus une copie par espace (autres lignes, autres id) : vérifiés par tester-espace-partout.mjs.
       for (const t of Object.keys(ta)) if (t !== 'journal_modifications' && !STRUCTURE.includes(t)) egal(tb[t], ta[t], `${e} : ${t}`);
     }
@@ -286,16 +304,27 @@ function principal() {
   // ———— A2 : même schéma par les deux chemins.
   const empreinteA = exiger(psql('base_a', ['-At', '-f', path.join(ICI, 'empreinte-schema.sql')]), 'empreinte A');
   verifier(`A2 empreinte du schéma identique : base A installée par le flux = base B neuve (${empreinteB.split('\n').length - 1} lignes)`, () => {
-    if (sansRang(empreinteA) === sansRang(empreinteB)) return;
-    const a = new Set(sansRang(empreinteA).split('\n')); const b = new Set(sansRang(empreinteB).split('\n'));
+    if (sansRang(sansDroitsAuRejeu(empreinteA)) === sansRang(sansDroitsAuRejeu(empreinteB))) return;
+    const a = new Set(sansRang(sansDroitsAuRejeu(empreinteA)).split('\n')); const b = new Set(sansRang(sansDroitsAuRejeu(empreinteB)).split('\n'));
     const seulA = [...a].filter((l) => !b.has(l)).slice(0, 15); const seulB = [...b].filter((l) => !a.has(l)).slice(0, 15);
     throw new Error(`différences\n  seulement dans A : ${seulA.join('\n    ')}\n  seulement dans B : ${seulB.join('\n    ')}`);
+  });
+
+  verifier('A2 bis l\'écart connu des droits au rejeu : après UN passage, indicateurs ne peut pas lancer essai_garde() ni test_facture_garde() (f) ; dans la base B neuve (deux passages), si (t) ; rien d\'autre', () => {
+    egal(droitsAuRejeu(empreinteA), DROITS_AU_REJEU.map((d) => `${d}f`).sort(), 'base A après un passage');
+    egal(droitsAuRejeu(empreinteB), DROITS_AU_REJEU.map((d) => `${d}t`).sort(), 'base B neuve (deux passages)');
   });
 
   // ———— A5 : le même flux rejoué sur la base déjà installée ne change rien.
   verifier('A5.3 le flux rejoué sur la base A déjà installée : même schéma, mêmes données, aucune ligne de journal', () => {
     exiger(psql('base_a', ['-At', '-f', pilote('commit')], { PGOPTIONS: '-c client_min_messages=warning -c lock_timeout=5s' }), 'second flux');
-    egal(exiger(psql('base_a', ['-At', '-f', path.join(ICI, 'empreinte-schema.sql')]), 'empreinte A bis'), empreinteA, 'schéma');
+    const bis = exiger(psql('base_a', ['-At', '-f', path.join(ICI, 'empreinte-schema.sql')]), 'empreinte A bis');
+    egal(sansDroitsAuRejeu(bis), sansDroitsAuRejeu(empreinteA), 'schéma (à l\'écart connu des droits au rejeu près)');
+    // Après ce rejeu, la base A a exactement le schéma de la base B neuve, écart connu compris (les deux ont vu passer 007 après 027 et 036).
+    egal(sansRang(bis), sansRang(empreinteB), 'schéma après le rejeu = base B neuve');
+    // Et un rejeu de plus ne change plus RIEN, sans aucune exception.
+    exiger(psql('base_a', ['-At', '-f', pilote('commit')], { PGOPTIONS: '-c client_min_messages=warning -c lock_timeout=5s' }), 'troisième flux');
+    egal(exiger(psql('base_a', ['-At', '-f', path.join(ICI, 'empreinte-schema.sql')]), 'empreinte A ter'), bis, 'schéma au troisième passage');
     for (const e of ESPACES) egal(releve('base_a', e, false), apres[e], `${e} : données`);
   });
 
@@ -303,7 +332,7 @@ function principal() {
   sql('base_a', 'grant porte, robot_reflets, indicateurs, robot_courrier, robot_lecture to current_user with set true, inherit false');
   const dossierTests = path.join(ICI, 'tests');
   const tests = fs.readdirSync(dossierTests).filter((f) => f.endsWith('.sql') && !f.startsWith('15_') && !f.startsWith('51_')).sort();   // 51 part d'une base sans aucun espace
-  verifier(`A5.4 les ${tests.length} fichiers de tests d'aujourd'hui (00 à 20, sauf 15) passent sur la base A installée`, () => {
+  verifier(`A5.4 les ${tests.length} fichiers de tests d'aujourd'hui (sauf 15 et 51) passent sur la base A installée`, () => {
     const rates = [];
     tests.forEach((f, i) => {
       const nom = `essai_t${i}`;

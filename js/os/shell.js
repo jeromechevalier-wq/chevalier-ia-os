@@ -6,7 +6,7 @@ import { badgeDe, definirBadge, surBadge, texteBadge, phraseBadge, compteurDe, c
 import { naviguer, lien, surAdresseRemplacee, surNavigationAnnulee } from './router.js';
 import { creerMagasinPostes } from './postes.js';
 import { creerBarrePostes } from './barre-postes.js';
-import { entreesAllumees, appliquerRouteSure, cibleDeFermeture } from './postes-coque.js';
+import { entreesAllumees, appliquerRouteSure, cibleDeFermeture, creerPostesDeEcran } from './postes-coque.js';
 import { modulesDuPortail, PORTAIL_DEVIS_ACTIF } from './portail.js';
 import { modeTestAllume, definirModeTest, surModeTest } from './mode-test.js';
 import { connexionNeutre, maisonNeutre, nomAfficheMaison, logoMaison } from './identite-maison.js';
@@ -495,6 +495,13 @@ export function monterCoquille(racine, compte, { surDeconnexion, apis = new Map(
   marqueHaut.addEventListener('click', surClicLogo, true);
   const arretCaptures = () => { nav.removeEventListener('click', surClicMenu, true); marqueNom.removeEventListener('click', surClicLogo, true); marqueHaut.removeEventListener('click', surClicLogo, true); };
   const arretAnnulation = surNavigationAnnulee(() => { fermetureEnAttente = null; depuisMenu = false; }); // « Rester » dans la garde de sortie : rien n'a bougé
+  // P6 : ce qu'un écran de module sait de son onglet (demande de poste, état en attente) : logique pure dans postes-coque.js, sans minuteur ; la coque lui passe ses gestes.
+  // Une navigation annulée (« Rester » dans la garde de sortie) efface la demande et l'attente : second abonnement, le premier garde son texte.
+  const postesDeEcran = creerPostesDeEcran({
+    magasin: magasinPostes, contexte: (vientDuMenu, laDemande) => contexteDePostes(vientDuMenu, laDemande), lien: (x) => lien(x), naviguer: (x) => naviguer(x), adresseActuelle,
+    redessiner: dessinerPostes, appliquer: (route) => activerPostes(route), avertir: (m) => console.warn(m),
+  });
+  const arretAnnulationDemande = surNavigationAnnulee(() => postesDeEcran.effacer());
 
   const ignorerTouche = (e) => {
     const cible = e.target;
@@ -546,18 +553,21 @@ export function monterCoquille(racine, compte, { surDeconnexion, apis = new Map(
     activerPostes(route);
   }
   const descriptionsEntrees = () => entrees.map((a) => ({ chemin: a.dataset.chemin, prefixe: a.dataset.prefixe, libelle: a.dataset.infobulle }));
+  const contexteDePostes = (vientDuMenu, laDemande) => ({
+    entrees: descriptionsEntrees(), sousEntree: ROUTES_SOUS_ENTREE, accueil: accueil || null, lienDe: (x) => lien(x), depuisMenu: vientDuMenu, demande: laDemande,
+    nomDeModule: (segment) => moduleDeRoute(segment)?.nom ?? null,
+  });
   /** Met la barre des onglets à jour pour cette route (P5). Une erreur n'empêche ni l'écran ni la navigation : la barre garde son dernier état. */
   function activerPostes(route) {
     const vientDuMenu = depuisMenu;
     depuisMenu = false;
+    const laDemande = postesDeEcran.prendreDemande(); // consommée par CE premier `activer` : appliquée si la route est celle de la demande, abandonnée sinon (l'écran a redirigé)
     try {
       if (fermetureEnAttente) { const cle = fermetureEnAttente; fermetureEnAttente = null; magasinPostes.fermer(cle); }
-      const r = appliquerRouteSure(magasinPostes, route, {
-        entrees: descriptionsEntrees(), sousEntree: ROUTES_SOUS_ENTREE, accueil: accueil || null, lienDe: (x) => lien(x), depuisMenu: vientDuMenu,
-        nomDeModule: (segment) => moduleDeRoute(segment)?.nom ?? null,
-      });
+      const r = appliquerRouteSure(magasinPostes, route, contexteDePostes(vientDuMenu, laDemande));
       if (r.action === 'erreur') console.warn('onglets : règle non appliquée', r.message);
     } catch (e) { console.warn('onglets : erreur', e?.message); }
+    postesDeEcran.rangerEtatEnAttente();
     dessinerPostes();
   }
   /** Nouveau nom et nouveau logo de l'espace (un éditeur vient de les enregistrer chez un client) dans le menu et la barre du haut, sans recharger la page. */
@@ -568,5 +578,5 @@ export function monterCoquille(racine, compte, { surDeconnexion, apis = new Map(
   }
   // Un écran qui éteint le filtre de son adresse (remplacerAdresse, A21) ne recharge rien : le menu rallume quand même l'entrée de la nouvelle adresse.
   const arretRemplacement = surAdresseRemplacee((route) => activer(route));
-  return { contenu, activer, majClient, arreter: () => { arretRemplacement(); arretAnnulation(); arretCaptures(); barrePostes.arreter(); arretsEcoutes.forEach((f) => { try { f?.(); } catch { /* déjà arrêtée */ } }); arretAffichageBadges(); for (const { entree } of entreesBadge) definirBadge(entree.module, 0); compteursVivants = false; clearTimeout(minuteurCompteurs); arretAffichageCompteurs(); for (const { entree } of entreesCompteur) annoncerCompteur(entree.compteur.cle, null); document.removeEventListener('keydown', surTouche); document.removeEventListener('keydown', surToucheTiroir); document.removeEventListener('keydown', surToucheRepli); window.removeEventListener('resize', surRedimension); surBascule.removeEventListener?.('change', majRepli); } };
+  return { contenu, activer, posteDeEcran: (route) => postesDeEcran.posteDeEcran(route), majClient, arreter: () => { arretRemplacement(); arretAnnulation(); arretAnnulationDemande(); arretCaptures(); barrePostes.arreter(); arretsEcoutes.forEach((f) => { try { f?.(); } catch { /* déjà arrêtée */ } }); arretAffichageBadges(); for (const { entree } of entreesBadge) definirBadge(entree.module, 0); compteursVivants = false; clearTimeout(minuteurCompteurs); arretAffichageCompteurs(); for (const { entree } of entreesCompteur) annoncerCompteur(entree.compteur.cle, null); document.removeEventListener('keydown', surTouche); document.removeEventListener('keydown', surToucheTiroir); document.removeEventListener('keydown', surToucheRepli); window.removeEventListener('resize', surRedimension); surBascule.removeEventListener?.('change', majRepli); } };
 }
