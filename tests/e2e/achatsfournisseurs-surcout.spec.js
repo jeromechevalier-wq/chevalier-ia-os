@@ -85,6 +85,7 @@ function jeu(x = {}) {
  * `window.__modeMois` / `window.__modeDetail` : 'panne' fait échouer la lecture des mois (bloc de la fiche) / du détail (ⓘ) ; `window.__lectures` compte les lectures par vue.
  */
 async function poserBase(page, donnees = jeu(), modeSurcout = 'ok') {
+  await page.addInitScript(() => { window.__fournisseursAncienne = true; }); // ces tests décrivent l'ancienne fiche dans la page (repli sans onglets) : crochet des émulateurs
   await ecrireDocument('base_parametres/connexion', CONNEXION());
   await page.addInitScript(([d, mode]) => {
     const etat = JSON.parse(JSON.stringify(d));
@@ -258,7 +259,7 @@ test('S33-6 fiche : la lecture des mois échoue, le bloc le dit avec « Réessay
   await ouvrir(page);
   await page.evaluate(() => { window.__modeMois = 'panne'; });
   await ouvrirFiche(page, 'Aciers Exemple');
-  await expect(blocFiche(page)).toContainText('pas disponible pour l’instant');
+  await expect(blocFiche(page)).toContainText('n’a pas pu être lu'); // vraie erreur de lecture : style erreur, jamais « pas disponible » (décision du 05/12/2026)
   await expect(page.locator('[data-role="fiche-titre"]')).toHaveText('Aciers Exemple');
   await capturer(page, info, '6-fiche-lecture-impossible');
   await page.evaluate(() => { window.__modeMois = 'ok'; });

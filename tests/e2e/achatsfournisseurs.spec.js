@@ -23,6 +23,7 @@ const etatDe = (page, cle) => ligne(page, cle).locator('.col-etat [data-role="pa
 
 /** Pose la connexion (réglages enregistrés) et le faux réseau de la base AVANT l'ouverture de l'appli. `jeu` : { file, confirmations, fournisseurs, faux? } ; sans `faux`, la table des IBAN faux n'existe pas (404). */
 async function poserBase(page, jeu = jeuDemo(), claims = { role: 'authenticated', espace_base: 'espace-essai' }, fiche = FICHE()) {
+  await page.addInitScript(() => { window.__fournisseursAncienne = true; }); // ces tests décrivent l'ancienne fiche dans la page (repli sans onglets) : crochet des émulateurs
   await ecrireDocument('base_parametres/connexion', fiche);
   await page.addInitScript(([donnees, c]) => {
     const etat = JSON.parse(JSON.stringify(donnees));

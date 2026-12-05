@@ -311,6 +311,8 @@ Tailles : **estimations non mesurées** (petite, moyenne, grosse). À noter dans
 | P9 | Hausses | Vues H, état du groupe ouvert gardé | grosse | oui | `tableauachats.spec.js`, `tableauachats-negociations.spec.js`, `menu-metiers.spec.js` | H5 et H11. Dessin d'abord. |
 | P10 | Règles écrites | `docs/consignes-ui.md` : « Vue » au lieu de « filtre », règle Archives (D4), barre commune. Dans la PR de code du même sujet, pas à part. | petite | non | – | – |
 
+**Ajout du 05/12/2026 (Fournisseurs, rang 1 sur 4 des listes d'Achats sur le gabarit à deux niveaux)** : un clic sur une ligne de la liste Fournisseurs (ou sur le nom) ouvre l'onglet du fournisseur, le même que depuis Factures ou Négociations (une seule clé par fournisseur) ; l'ancienne adresse `achatsfournisseurs/liste/<id>` y mène aussi ; la recherche et les filtres de la liste sont gardés dans son onglet. Sans coque d'onglets, l'ancienne fiche dans la page reste en repli (crochet de test `window.__fournisseursAncienne`, émulateurs seulement). Tests : `tests/e2e/fournisseurs-onglets.spec.js`, `tests/fournisseurs-onglets-logique.test.js`.
+
 Avant P2, P5 et P9 : un dessin validé par Jérôme (avant / après), joint au brief (au 03/12/2026 : dessins de P2, P5, P6 et P9 prêts, pas encore validés). Chaque brief est relu par Fable et vérifié contre le code.
 Ordre : P1 peut avancer à côté. P2 avant P4-P5 (un onglet n'a rien à garder sans l'objet d'état).
 
