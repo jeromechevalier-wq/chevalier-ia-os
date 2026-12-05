@@ -218,7 +218,7 @@ function ecrireScript(migrations, { avecCompte, fin, protegerAppartenances = fal
     // pouvoir d'administration, et ce n'est pas le compte qui joue l'installation (le propriétaire des tables ne doit jamais être le compte de la porte).
     l.push("select set_config('installer.compte', :'compte', true);");
     l.push(`do $$
-declare v_compte text := current_setting('installer.compte'); r record;
+declare v_compte text := current_setting('installer.compte'); r record; v_admin text;
 begin
   select * into r from pg_roles where rolname = v_compte;
   if not found or not r.rolcanlogin then
@@ -230,12 +230,31 @@ begin
   if r.rolsuper or r.rolbypassrls or r.rolcreaterole or r.rolcreatedb or r.rolreplication then
     raise exception 'installer : le compte de connexion donné a un pouvoir d''administration (superutilisateur, BYPASSRLS, CREATEROLE, CREATEDB ou REPLICATION) : ce n''est pas un compte pour la porte';
   end if;
+  -- Un pouvoir d'administration PRÊTÉ par un rôle (instance gérée, lecture ou écriture de toutes les données) compte autant qu'un attribut du compte.
+  select string_agg(rolname, ', ') into v_admin from pg_roles where rolname in ('cloudsqlsuperuser', 'pg_read_all_data', 'pg_write_all_data') and pg_has_role(v_compte, oid, 'member');
+  if v_admin is not null then
+    raise exception 'installer : le compte de connexion donné est membre d''un rôle d''administration de l''instance (%) : ce n''est pas un compte pour la porte', v_admin;
+  end if;
 end $$;`);
   }
   if (protegerAppartenances) {
-    // Instance partagée avec une vraie base (--voisine-reelle) : les appartenances de rôles sont celles de l'instance. Instantané AVANT la première migration,
-    // comparé après le geste « grant » (voir plus bas). La table temporaire disparaît avec la transaction (commit comme rollback).
+    // Instance partagée avec une vraie base (--voisine-reelle) : les rôles et leurs appartenances sont ceux de l'instance. Instantanés AVANT la première
+    // migration (appartenances, rôles et leurs attributs, réglages de rôle), comparés après le geste « grant » (voir plus bas). Les tables temporaires
+    // disparaissent avec la transaction (commit comme rollback). Les mots de passe ne sont pas lisibles sans être superutilisateur : non comparés.
     l.push('create temp table installer_appartenances_avant on commit drop as select roleid, member, grantor, admin_option, inherit_option, set_option from pg_catalog.pg_auth_members;');
+    l.push('create temp table installer_roles_avant on commit drop as select oid as roleoid, rolname, rolsuper, rolinherit, rolcreaterole, rolcreatedb, rolcanlogin, rolreplication, rolbypassrls, rolconnlimit, rolvaliduntil, rolconfig from pg_catalog.pg_roles;');
+    l.push('create temp table installer_reglages_avant on commit drop as select setdatabase, setrole, setconfig from pg_catalog.pg_db_role_setting where setdatabase <> (select oid from pg_catalog.pg_database where datname = current_database());');
+    if (avecCompte) {
+      // Le compte de connexion DOIT déjà être membre de « porte » : sinon l'installation lui donnerait, dans une instance qui porte une vraie base, l'accès
+      // à ses données. (L'essai à part, sans voisine, peut au contraire donner ces rôles à un compte neuf.)
+      l.push(`do $$
+begin
+  if not exists (select 1 from installer_appartenances_avant a join pg_catalog.pg_roles r on r.oid = a.roleid and r.rolname = 'porte'
+                   join pg_catalog.pg_roles c on c.oid = a.member and c.rolname = current_setting('installer.compte')) then
+    raise exception 'installer : le compte de connexion donné n''est pas déjà membre du rôle porte : avec une vraie base dans l''instance, on ne lui donne pas ces rôles : rien n''est fait';
+  end if;
+end $$;`);
+    }
   }
   for (const f of migrations) l.push(`\\i ${entreApostrophes(f)}`);
   // Les gestes d'installation d'un espace (compte propriétaire) : 050 (registre et mode d'emploi), 055 (étiquettes de départ du Courrier).
@@ -254,8 +273,10 @@ end $$;`);
   }
   if (protegerAppartenances) {
     // Aucune appartenance qui existait ne doit avoir disparu ni changé d'options (ligne par ligne, puis rôle par rôle : une 2e ligne d'un autre auteur du
-    // « grant » compte aussi). Les appartenances NOUVELLES (rôles créés par l'installation) sont permises.
+    // « grant » compte aussi). Une appartenance NOUVELLE n'est permise que si le rôle ou le membre a été créé dans la transaction, ou si c'est exactement le
+    // geste du compte (un rôle de la porte, le compte en membre, sans admin ni héritage). Les attributs et réglages des rôles existants ne changent pas.
     l.push(`do $$
+declare v_compte text := coalesce(current_setting('installer.compte', true), '');
 begin
   if exists (select 1 from installer_appartenances_avant a
               where not exists (select 1 from pg_catalog.pg_auth_members m
@@ -268,6 +289,29 @@ begin
                 using (roleid, member)
              where (a.a, a.i, a.s) is distinct from (m.a, m.i, m.s)) then
     raise exception 'installer : une appartenance de rôle qui existait a changé d''options (instance partagée avec une vraie base) : rien n''est fait';
+  end if;
+  if exists (select 1 from pg_catalog.pg_auth_members m
+              where not exists (select 1 from installer_appartenances_avant a where a.roleid = m.roleid and a.member = m.member and a.grantor = m.grantor)
+                and m.roleid in (select roleoid from installer_roles_avant) and m.member in (select roleoid from installer_roles_avant)
+                and not (v_compte <> '' and not m.admin_option and not m.inherit_option
+                         and m.roleid in (select oid from pg_catalog.pg_roles where rolname = any(array[${ROLES_DU_COMPTE.map((r) => `'${r}'`).join(', ')}]))
+                         and m.member = (select oid from pg_catalog.pg_roles where rolname = v_compte))) then
+    raise exception 'installer : une appartenance de rôle NOUVELLE entre des rôles qui existaient déjà (instance partagée avec une vraie base) : rien n''est fait';
+  end if;
+  if exists (select 1 from installer_roles_avant a join pg_catalog.pg_roles r on r.oid = a.roleoid
+              where (a.rolname, a.rolsuper, a.rolinherit, a.rolcreaterole, a.rolcreatedb, a.rolcanlogin, a.rolreplication, a.rolbypassrls, a.rolconnlimit, a.rolvaliduntil, a.rolconfig)
+                    is distinct from (r.rolname, r.rolsuper, r.rolinherit, r.rolcreaterole, r.rolcreatedb, r.rolcanlogin, r.rolreplication, r.rolbypassrls, r.rolconnlimit, r.rolvaliduntil, r.rolconfig)
+                 or not exists (select 1 from pg_catalog.pg_roles x where x.oid = a.roleoid)) then
+    raise exception 'installer : un rôle qui existait a changé d''attributs (instance partagée avec une vraie base) : rien n''est fait';
+  end if;
+  if exists (select 1 from installer_roles_avant a where not exists (select 1 from pg_catalog.pg_roles x where x.oid = a.roleoid)) then
+    raise exception 'installer : un rôle qui existait a disparu (instance partagée avec une vraie base) : rien n''est fait';
+  end if;
+  if exists ((select setdatabase, setrole, setconfig from installer_reglages_avant except select setdatabase, setrole, setconfig from pg_catalog.pg_db_role_setting)
+             union all
+             (select setdatabase, setrole, setconfig from pg_catalog.pg_db_role_setting where setdatabase <> (select oid from pg_catalog.pg_database where datname = current_database())
+              except select setdatabase, setrole, setconfig from installer_reglages_avant)) then
+    raise exception 'installer : un réglage de rôle ou de base (ALTER ROLE / ALTER DATABASE … SET) a changé (instance partagée avec une vraie base) : rien n''est fait';
   end if;
 end $$;`);
   }
@@ -366,8 +410,18 @@ function installer(plan, cx, { env = process.env, dire = console.log } = {}) {
         + 'qui ne contient que des bases d\'essai (les rôles sont partagés par toute l\'instance). Rien n\'a été fait.');
       return 2;
     }
+    if (plan.voisineReelle && plan.compte) {
+      // Avant toute création : le compte doit DÉJÀ être membre de « porte » (le script le revérifie dans la transaction).
+      const m = psql('postgres', ['-t', '-A', '-v', `compte=${plan.compte}`],
+        "select count(*) from pg_auth_members m join pg_roles r on r.oid = m.roleid join pg_roles c on c.oid = m.member where r.rolname = 'porte' and c.rolname = :'compte';\n");
+      if (m.status !== 0) return echec('les appartenances de rôles de l\'instance n\'ont pas pu être lues : rien n\'est fait', m);
+      if (Number(m.stdout.trim()) < 1) {
+        dire('\nRefus : avec une vraie base dans l\'instance, le compte de connexion doit DÉJÀ être membre du rôle porte (on ne lui donne pas ces rôles ici). Rien n\'a été fait.');
+        return 2;
+      }
+    }
     if (plan.voisineReelle) {
-      dire(`  !!  instance PARTAGÉE avec la VRAIE base « ${plan.voisineReelle} » (exception nommée, accord de Jérôme du 05/12/2026) : le programme ne s'y connecte pas ; `
+      dire(`  !!  instance PARTAGÉE avec la VRAIE base « ${plan.voisineReelle} » (exception nommée ; accord de Jérôme requis) : le programme ne s'y connecte pas ; `
         + 'les appartenances de rôles qui existent déjà sont comparées avant/après, et l\'installation s\'arrête si l\'une change.');
     }
 

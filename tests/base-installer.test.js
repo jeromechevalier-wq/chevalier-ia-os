@@ -150,6 +150,13 @@ describe('installer.js : seulement une base d\'essai', () => {
       assert.ok(controle > s.lastIndexOf('\\i '), 'comparaison après les migrations');
       if (avecCompte) assert.ok(controle > s.indexOf('grant %I to %I with inherit false, set true'), 'comparaison après le geste « grant »');
       assert.ok(controle < s.indexOf('set constraints all immediate;'), 'comparaison avant la fin');
+      for (const table of ['installer_roles_avant', 'installer_reglages_avant']) assert.ok(s.indexOf(`create temp table ${table}`) > 0 && s.indexOf(`create temp table ${table}`) < s.indexOf('\\i '), table);
+      for (const mot of ['rolsuper', 'rolcreaterole', 'rolcreatedb', 'rolcanlogin', 'rolreplication', 'rolbypassrls', 'rolconnlimit', 'rolvaliduntil', 'rolconfig', 'pg_db_role_setting', 'NOUVELLE']) assert.ok(s.includes(mot), mot);
+      // Le compte doit déjà être membre de porte, vérifié avant la première migration (seulement avec un compte).
+      const exige = s.indexOf("n''est pas déjà membre du rôle porte");
+      assert.equal(exige > 0, avecCompte);
+      if (avecCompte) assert.ok(exige < s.indexOf('\\i '));
+      assert.equal(s.includes("'cloudsqlsuperuser', 'pg_read_all_data', 'pg_write_all_data'"), avecCompte);
       for (const col of ['admin_option', 'inherit_option', 'set_option']) assert.match(s, new RegExp(col));
       assert.equal((s.match(/^(begin|commit|rollback);$/gm) || []).length, 2, 'toujours une seule transaction');
     }
