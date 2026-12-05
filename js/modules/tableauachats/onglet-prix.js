@@ -30,6 +30,8 @@ import { boutonVue, phraseListe } from '../crm/barre-liste.js';
 import { remplacerAdresse } from '../../os/router.js';
 import { VUES_HAUSSES, VUE_DE_L_ONGLET, vueParId, vueLisible, idsDeLaVue, phraseHausses, adresseDeVue, BULLE_VUE_ILLISIBLE, MOTS_EFFACER } from './vues-hausses.js';
 import { etatInitial, etatValide, etatApresChangementDeVue } from './etat-hausses.js';
+import { creerPreferencesListe } from '../achatscommun/preferences-listes-ecran.js';
+import { estIdDeVuePerso } from '../achatscommun/preferences-listes.js';
 
 const COLONNES = [
   { cle: 'nom', titre: 'Article interne' }, { cle: 'depense', titre: 'Dépense', droite: true },
@@ -265,10 +267,27 @@ export function rendrePrix(ctx, donnees, filtres) {
   // Plan C8 (dessin validé, point 1) : ouvert depuis « Hausses de prix » du menu, la pastille « À traiter » est allumée au départ (avant : « Hausses seulement »).
   const etat = ctx.etatOnglet('prix', () => vues ? memoireDepuisEtat(depart) : ({ recherche: '', locaux: {}, hausses: false, traiter: ctx.aTraiterAuDepart === true, traiterParLeMenu: ctx.aTraiterAuDepart === true, negocier: false, discussion: false, filtreEtat: null, poids: null, tri: TRI_GROUPES_DEFAUT, page: 0, choisi: null, masques: {} }));
   if (!etat.masques) etat.masques = {};
+  // PR P8 (page à vues seulement) : les colonnes choisies et les vues enregistrées de la personne. L'objet vit aussi longtemps que l'écran (l'onglet se redessine entier à chaque changement) ;
+  // la lecture est facultative et l'onglet ne l'attend pas.
+  let prefs = null;
+  let dessinPret = false; // vrai une fois le tableau prêt à être redessiné sur place (jamais dans le cas « aucun achat »)
+  if (vues) {
+    if (!vues.prefs) {
+      vues.prefs = creerPreferencesListe({ typeListe: 'hausse', colonnes: COLONNES.map((c) => ({ id: c.cle, libelle: c.titre })), etatValide, nomsFournis: VUES_HAUSSES.map((v) => v.nom), lireEtat: () => vues.lireEtat(), raisonIllisible: BULLE_VUE_ILLISIBLE });
+      ctx.surArret?.(() => vues.prefs.arreter());
+      void vues.prefs.charger();
+    }
+    prefs = vues.prefs;
+    vues.lireEtat = () => etatCourant();
+    // Les préférences arrivées ou changées : le titre et le tableau sont refaits SUR PLACE (pas de redessin entier de l'onglet : l'avis d'une vue illisible, le détail ouvert et le focus restent).
+    prefs.ecouter(() => { if (!racine.isConnected) return; majBoutonVue(); if (dessinPret) dessiner(false); });
+  }
+  /** Les colonnes du tableau : toutes dans l'ancien onglet ; dans la page à vues, celles que la personne a choisies, dans son ordre. */
+  const colonnesAffichees = () => (prefs ? prefs.ids().map((id) => COLONNES.find((c) => c.cle === id)).filter(Boolean) : COLONNES);
   // M8 : la vue de l'état gardé ne peut pas s'afficher (vue de la base absente ou en panne) : « Tous les prix » est affichée, l'adresse ne change pas, un avis le dit (jamais « 0 ✓ »).
   if (vues && !vueLisible(etat.vue, donnees)) {
     vues.avis = `La vue « ${vueParId(etat.vue)?.nom ?? ''} » ne peut pas s’afficher pour le moment : la vue « ${vueParId(VUE_DE_L_ONGLET).nom} » est affichée.`;
-    etat.vue = VUE_DE_L_ONGLET; etat.choisi = null; etat.page = 0; vues.avisIllisible = true;
+    etat.vue = VUE_DE_L_ONGLET; etat.choisi = null; etat.page = 0; vues.avisIllisible = true; prefs.activer(null);
   } else if (vues?.avisIllisible) { vues.avis = null; vues.avisIllisible = false; } // l'avis M8 s'efface quand la vue est redevenue lisible (après « Actualiser »)
   const lirePoidsCourant = () => (ctx.poids ? ctx.poids() : { etat: 'absent', classes: null });
   const etats = donnees.etats ?? null;
@@ -294,17 +313,37 @@ export function rendrePrix(ctx, donnees, filtres) {
     };
   }
   function notifierEtat() { if (vues && typeof vues.surEtat === 'function') { try { vues.surEtat(etatCourant()); } catch { /* l'état n'est pas gardé, l'écran marche */ } } }
-  const groupesDeVues = () => [{ titre: 'Vues fournies', vues: VUES_HAUSSES.map((v) => ({ id: v.id, nom: v.nom, lisible: vueLisible(v, donnees), raison: BULLE_VUE_ILLISIBLE })) }];
+  const groupesDeVues = () => [{ titre: 'Vues fournies', vues: VUES_HAUSSES.map((v) => ({ id: v.id, nom: v.nom, lisible: vueLisible(v, donnees), raison: BULLE_VUE_ILLISIBLE })) }, prefs.groupeMesVues()];
+  const focusBoutonVue = () => document.querySelector('.ta-grille[data-onglet="prix"] [data-action="ouvrir-vues"]')?.focus();
+  /** PR P8 : une vue de la personne = sa vue fournie de départ, ses filtres (posés comme filtres ajoutés : la phrase les dit, le « ✕ » les retire), son tri et ses colonnes. */
+  function ouvrirVuePerso(id) {
+    const v = prefs.vuePerso(id);
+    if (!v || prefs.active()?.id === id) return;
+    prefs.activer(v);
+    Object.assign(etat, memoireDepuisEtat({ ...v.etat, masques: etatCourant().masques }));
+    vues.avis = null;
+    if (vues.surHausses) remplacerAdresse(adresseDeVue(etat.vue, vues.aVues)); // l'adresse reste celle de la vue fournie de départ (une vue de la personne n'a pas d'adresse)
+    notifierEtat();
+    vues.surVue();
+    focusBoutonVue();
+  }
   function changerVue(id) {
-    if (!vueParId(id) || id === etat.vue) return;
+    if (estIdDeVuePerso(id)) { ouvrirVuePerso(id); return; }
+    if (!vueParId(id) || (id === etat.vue && !prefs.active())) return;
+    prefs.activer(null);
     Object.assign(etat, memoireDepuisEtat(etatApresChangementDeVue(etatCourant(), id))); // Q5 : filtres ajoutés, recherche et groupe ouvert retirés, tri gardé
     vues.avis = null;
     if (vues.surHausses) remplacerAdresse(adresseDeVue(id, vues.aVues)); // aucune entrée d'historique en plus ; même famille d'adresses, même poste
     notifierEtat();
     vues.surVue();
-    document.querySelector('.ta-grille[data-onglet="prix"] [data-action="ouvrir-vues"]')?.focus();
+    focusBoutonVue();
   }
-  const zoneBoutonVue = vues ? h('span', { class: 'ta-bouton-vue', dataset: { role: 'bouton-vue' } }, boutonVue({ nom: vueParId(etat.vue)?.nom ?? '', groupes: groupesDeVues(), courante: etat.vue, surChoix: changerVue }).querySelector('button')) : null;
+  const zoneBoutonVue = vues ? h('span', { class: 'ta-bouton-vue', dataset: { role: 'bouton-vue' } }) : null;
+  function majBoutonVue() {
+    remplir(zoneBoutonVue, boutonVue({ nom: prefs.active()?.nom ?? vueParId(etat.vue)?.nom ?? '', groupes: groupesDeVues(), courante: prefs.active()?.id ?? etat.vue, surChoix: changerVue,
+      surEnregistrer: () => { void prefs.enregistrerNouvelle(); }, surRetirer: (id) => { void prefs.retirer(id); } }).querySelector('button'));
+  }
+  if (vues) majBoutonVue();
   const avisVue = vues ? h('p', { class: 'ta-sous', role: 'status', hidden: !vues.avis, dataset: { role: 'vue-avis' } }, vues.avis ?? '') : null;
   const zonePhrase = vues ? h('div', { class: 'ta-phrase-vue', dataset: { role: 'zone-phrase' } }) : null;
   /** La phrase sous le titre. Les lignes comptées sont celles AFFICHÉES (la liste ne se redessine pas après une décision : le nombre baisse, la ligne reste). */
@@ -508,25 +547,28 @@ export function rendrePrix(ctx, donnees, filtres) {
       const defs = [{ id: 'fournisseur', libelle: 'Fournisseur', type: 'liste', options: valeursDistinctes(lignes.filter((l) => l.article_fournisseur_id).map((l) => l.fournisseur)) }];
       remplir(zoneOutils, champRecherche,
         filtresBarre({ defs, valeurs: etat.locaux, modifie: false, surReinit: () => {}, surChangement: (v) => { etat.locaux = v; etat.page = 0; dessiner(); }, sansRepli: true, etiquette: 'Filtre fournisseur' }),
-        zonePastilles);
+        prefs?.bouton ?? null, zonePastilles);
     }
     dessinerPastilles();
     boutonTout.style.display = filtreLocal ? '' : 'none';
     remplir(zoneTable, groupes.length === 0 ? (vues ? null : h('p', { class: 'ta-tuile-vide', role: 'status', dataset: { role: 'tuile-vide' } }, 'Aucun article avec ces filtres.')) : h('div', {},
       h('div', { class: 'ta-defile' }, h('table', { class: 'ta-tableau ta-prix-tableau', dataset: { role: 'articles' } },
-        h('thead', {}, h('tr', {}, COLONNES.map((col) => h('th', { scope: 'col', class: col.droite ? 'ta-droite' : '', 'aria-sort': etat.tri.cle === col.cle ? (etat.tri.sens === 'asc' ? 'ascending' : 'descending') : 'none' },
+        h('thead', {}, h('tr', {}, colonnesAffichees().map((col) => h('th', { scope: 'col', class: col.droite ? 'ta-droite' : '', 'aria-sort': etat.tri.cle === col.cle ? (etat.tri.sens === 'asc' ? 'ascending' : 'descending') : 'none' },
           h('button', { type: 'button', onclick: () => { etat.page = 0; etat.tri = triSuivant(etat.tri, col); dessiner(false); } }, `${col.titre}${etat.tri.cle === col.cle ? (etat.tri.sens === 'asc' ? ' ▲' : ' ▼') : ''}`))))),
         h('tbody', {}, groupes.slice(etat.page * PAR_PAGE, (etat.page + 1) * PAR_PAGE).map((g) => {
           const ouvert = g.cle === etat.choisi;
-          return h('tr', { class: `ta-ligne-cliquable${ouvert ? ' ta-ligne-choisie' : ''}`, dataset: { groupe: g.cle }, onclick: () => { etat.choisi = ouvert ? null : g.cle; dessiner(false); if (etat.choisi) zoneDetail.scrollIntoView?.({ block: 'nearest' }); } },
-            h('td', { class: 'ta-prix-designation', dataset: { libelle: 'Article interne' } }, h('button', { type: 'button', class: 'ta-lien-ligne', 'aria-expanded': String(ouvert), title: ouvert ? 'Fermer le détail' : 'Voir la courbe et le détail des achats' }, g.nom), h('small', { class: 'ta-prix-date' }, nbArticles(g)),
+          const cases = {
+            nom: h('td', { class: 'ta-prix-designation', dataset: { libelle: 'Article interne' } }, h('button', { type: 'button', class: 'ta-lien-ligne', 'aria-expanded': String(ouvert), title: ouvert ? 'Fermer le détail' : 'Voir la courbe et le détail des achats' }, g.nom), h('small', { class: 'ta-prix-date' }, nbArticles(g)),
               g.peu_de_donnees ? badgeAvecBulle('Peu de données', TEXTE_PEU_DE_DONNEES, { classe: 'ta-badge-peu', role: 'badge-peu' }) : null),
-            h('td', { class: 'ta-droite', dataset: { libelle: 'Dépense' } }, formater(g.depense, 'euros0')),
-            h('td', { class: 'ta-droite ta-prix-cellule', dataset: { libelle: 'Moins cher', role: 'moins-cher' } }, cellulePrix(g.moins_cher, RAISONS_VIDE[g.raison_vide] ?? RAISONS_VIDE.unites, 'Moins cher')),
-            h('td', { class: 'ta-droite ta-prix-cellule', dataset: { libelle: 'Plus cher', role: 'plus-cher' } }, cellulePrix(g.plus_cher, RAISONS_VIDE[g.raison_vide] ?? RAISONS_VIDE.seul, 'Plus cher')),
-            h('td', { class: 'ta-droite', dataset: { libelle: 'Écart', role: 'ecart' } }, celluleEcart(g)),
-            h('td', { class: 'ta-droite', dataset: { libelle: 'Var.' } }, variation(g.variation_pct)),
-            h('td', { class: 'ta-prix-etat', dataset: { libelle: 'État', role: 'etat' } }, pastilleEtatLigne(etatDuGroupe(g))));
+            depense: h('td', { class: 'ta-droite', dataset: { libelle: 'Dépense' } }, formater(g.depense, 'euros0')),
+            prix_min: h('td', { class: 'ta-droite ta-prix-cellule', dataset: { libelle: 'Moins cher', role: 'moins-cher' } }, cellulePrix(g.moins_cher, RAISONS_VIDE[g.raison_vide] ?? RAISONS_VIDE.unites, 'Moins cher')),
+            prix_max: h('td', { class: 'ta-droite ta-prix-cellule', dataset: { libelle: 'Plus cher', role: 'plus-cher' } }, cellulePrix(g.plus_cher, RAISONS_VIDE[g.raison_vide] ?? RAISONS_VIDE.seul, 'Plus cher')),
+            ecart_pct: h('td', { class: 'ta-droite', dataset: { libelle: 'Écart', role: 'ecart' } }, celluleEcart(g)),
+            variation_pct: h('td', { class: 'ta-droite', dataset: { libelle: 'Var.' } }, variation(g.variation_pct)),
+            etat_rang: h('td', { class: 'ta-prix-etat', dataset: { libelle: 'État', role: 'etat' } }, pastilleEtatLigne(etatDuGroupe(g))),
+          };
+          return h('tr', { class: `ta-ligne-cliquable${ouvert ? ' ta-ligne-choisie' : ''}`, dataset: { groupe: g.cle }, onclick: () => { etat.choisi = ouvert ? null : g.cle; dessiner(false); if (etat.choisi) zoneDetail.scrollIntoView?.({ block: 'nearest' }); } },
+            colonnesAffichees().map((col) => cases[col.cle]));
         })))),
       h('div', { class: 'ta-pied-tableau' }, h('span', {}, `${groupes.length} ${groupes.length === 1 ? 'ligne' : 'lignes'}${sansArticle > 0 ? ` · ${sansArticle} ${sansArticle === 1 ? 'ligne de facture sans article n’est pas comptée' : 'lignes de facture sans article ne sont pas comptées'}` : ''}`), pagination(etat.page, pages, (n) => { etat.page = n; dessiner(false); }))));
     if (vues) { remplir(zonePhrase, phraseDeLaVue(groupes)); signatureDessinee = signatureDeLAffichage(groupes); notifierEtat(); }
@@ -553,6 +595,7 @@ export function rendrePrix(ctx, donnees, filtres) {
   remplir(racine, incomplet, zoneAvisPoids, carte({ titre: 'Prix et hausses', aide: `Une ligne par article interne (les articles rapprochés ensemble) ; un article sans groupe garde sa ligne. Factures acceptées seulement, hors avoirs. Premier et dernier prix net de la période choisie ; la variation les compare (pour un groupe : moyenne des variations de ses articles, pondérée par leur dépense). Clique sur une ligne pour voir la courbe de ses articles et le détail des achats. Dans le détail, les prix des cartes et la courbe portent sur les ${periodeAchats()} derniers mois (la période de l’espace).`, large: 'pleine', apres: zoneBoutonVue },
     ...(vues ? [avisVue, zonePhrase] : [h('p', { class: 'ta-phrase', dataset: { role: 'resume' } }, `${tousGroupes.length} ${tousGroupes.length === 1 ? 'ligne' : 'lignes'} sur la sélection (articles internes et articles sans groupe), dont ${nbHausses} en hausse.`)]), zoneOutils,
     corps, zoneDessous));
+  dessinPret = true;
   dessiner();
   return racine;
 }

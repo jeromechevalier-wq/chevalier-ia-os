@@ -1,0 +1,147 @@
+// Préférences d'une personne pour une liste à vues (spec vues, listes et onglets, PR P8 ; décisions D8 et D14) : les colonnes choisies et les vues enregistrées (« Mes vues »).
+// Logique PURE : aucun import, aucun réseau, aucun écran (testée par node, tests/preferences-listes.test.js). Les lignes viennent de la table des préférences par personne (migration 059),
+// lues et écrites par la porte (preferences-listes-ecran.js). Une préférence qui cite une colonne ou un critère disparu est ignorée ou grisée, jamais une erreur (spec 7.1).
+
+export const GENRE_COLONNES = 'colonnes';
+export const GENRE_VUE = 'vue';
+/** La clé de la seule préférence de colonnes d'une liste (contrainte de la table). */
+export const CLE_COLONNES = 'defaut';
+/** Dans le bouton « Vue ▾ », l'identifiant d'une vue enregistrée : ce préfixe suivi de son nom (une vue fournie n'a jamais de « : » dans son identifiant). */
+export const PREFIXE_VUE_PERSO = 'perso:';
+export const TITRE_MES_VUES = 'Mes vues';
+/** Taille du contenu au plus (la base refuse au-delà de 4 000 caractères ; marge gardée pour l'écriture JSON de la base). */
+export const TAILLE_MAX_CONTENU = 3800;
+export const LONGUEUR_MAX_NOM = 64;
+
+/** M8 : bulle du ⓘ à côté du bouton « Colonnes » quand les préférences n'ont pas pu être lues. */
+export const BULLE_COLONNES_ILLISIBLES = 'Tes colonnes n’ont pas pu être lues : voici les colonnes par défaut.';
+export const TEXTES_PREFERENCES = Object.freeze({
+  colonnesNonEnregistrees: 'Tes colonnes n’ont pas pu être enregistrées : elles restent ainsi sur cet écran, mais ne seront pas gardées. Réessaie plus tard.',
+  vueNonEnregistree: 'La vue n’a pas pu être enregistrée. Vérifie ta connexion, puis réessaie.',
+  vueTropGrosse: 'Cette vue a trop de filtres pour être enregistrée : retire des filtres, puis réessaie.',
+  vueEnregistree: 'Vue enregistrée : elle est dans « Mes vues ».',
+  vueNonRetiree: 'La vue n’a pas pu être retirée. Vérifie ta connexion, puis réessaie.',
+  vueRetiree: 'Vue retirée.',
+  nomVide: 'Donne un nom à la vue.',
+  nomTropLong: `Le nom fait ${LONGUEUR_MAX_NOM} caractères au plus.`,
+  nomInterdit: 'Ce nom contient un caractère qui ne peut pas être enregistré.',
+  nomFourni: 'Une vue fournie porte déjà ce nom : choisis un autre nom.',
+  nomDejaPris: 'Tu as déjà une vue à ce nom : choisis un autre nom, ou retire d’abord l’ancienne.',
+});
+
+const estTexte = (v) => typeof v === 'string';
+const estObjet = (v) => Boolean(v) && typeof v === 'object' && !Array.isArray(v);
+const sansCasse = (t) => String(t ?? '').trim().toLocaleLowerCase('fr');
+
+/** Les identifiants de toutes les colonnes d'une liste, dans l'ordre de départ. `colonnes` : [{ id, libelle }] ; la PREMIÈRE est le nom de la chose (elle ne se décoche pas et reste en tête). */
+export const idsParDefaut = (colonnes) => colonnes.map((c) => c.id);
+
+/**
+ * Les colonnes à afficher, dans l'ordre (nouvelle liste d'identifiants). `choix` : { colonnes: [ids visibles, dans l'ordre], connues: [ids connus au moment du choix] } ou null.
+ * Règles : sans choix lisible, toutes les colonnes ; un identifiant disparu est ignoré ; la première colonne est toujours là, en tête ; une colonne ajoutée à la liste APRÈS le choix
+ * (absente de `connues`) est montrée à sa place de départ ; jamais une liste vide. Ne lève jamais.
+ */
+export function colonnesVisibles(colonnes, choix) {
+  const toutes = idsParDefaut(colonnes);
+  if (toutes.length === 0) return [];
+  const voulues = estObjet(choix) && Array.isArray(choix.colonnes) ? choix.colonnes.filter(estTexte) : null;
+  if (!voulues) return [...toutes];
+  const premiere = toutes[0];
+  const ordre = [premiere];
+  for (const id of voulues) if (toutes.includes(id) && !ordre.includes(id)) ordre.push(id);
+  if (Array.isArray(choix.connues)) {
+    for (const id of toutes) {
+      if (ordre.includes(id) || choix.connues.includes(id)) continue;
+      // colonne nouvelle : juste après la colonne affichée qui la précède dans l'ordre de départ
+      const avant = toutes.slice(0, toutes.indexOf(id)).reverse().find((x) => ordre.includes(x));
+      ordre.splice(ordre.indexOf(avant) + 1, 0, id);
+    }
+  }
+  return ordre;
+}
+
+/** Le contenu rangé pour un choix de colonnes : les colonnes visibles (dans l'ordre) et toutes celles connues ce jour-là. */
+export const contenuColonnes = (colonnes, ids) => ({ colonnes: colonnesVisibles(colonnes, { colonnes: ids }), connues: idsParDefaut(colonnes) });
+
+/** Vrai quand le choix est celui de départ (toutes les colonnes, dans l'ordre). */
+export const estChoixParDefaut = (colonnes, ids) => JSON.stringify(colonnesVisibles(colonnes, { colonnes: ids })) === JSON.stringify(idsParDefaut(colonnes));
+
+/**
+ * L'ordre montré dans la fenêtre « Colonnes » : les colonnes affichées (dans leur ordre), puis les cachées (dans l'ordre de départ). [{ id, libelle, visible, fixe }] ; `fixe` : la première.
+ */
+export function lignesFenetreColonnes(colonnes, ids) {
+  const visibles = colonnesVisibles(colonnes, { colonnes: ids });
+  const parId = new Map(colonnes.map((c) => [c.id, c]));
+  const cachees = idsParDefaut(colonnes).filter((id) => !visibles.includes(id));
+  return [...visibles.map((id) => ({ id, visible: true })), ...cachees.map((id) => ({ id, visible: false }))]
+    .map((l, i) => ({ ...l, libelle: parId.get(l.id).libelle, fixe: i === 0 }));
+}
+
+/** Déplace la ligne `id` d'un cran (`sens` : -1 monte, +1 descend) sans jamais passer au-dessus de la première (fixe). Nouvelle liste ; la liste reçue n'est pas modifiée. */
+export function deplacerLigne(lignes, id, sens) {
+  const i = lignes.findIndex((l) => l.id === id);
+  const j = i + (sens < 0 ? -1 : 1);
+  if (i <= 0 || j <= 0 || j >= lignes.length) return lignes.map((l) => ({ ...l }));
+  const copie = lignes.map((l) => ({ ...l }));
+  [copie[i], copie[j]] = [copie[j], copie[i]];
+  return copie;
+}
+
+/** L'état rangé dans une vue enregistrée : l'état de la liste SANS la recherche (couche temporaire, spec 5.4), sans page ni ligne ouverte ni courbes masquées. Copie ; l'état reçu n'est pas modifié. */
+export function etatDeVue(etat) {
+  const e = JSON.parse(JSON.stringify(etat));
+  e.recherche = '';
+  if ('page' in e) e.page = typeof e.page === 'number' ? 0 : null;
+  if ('ligneOuverte' in e) e.ligneOuverte = null;
+  if ('masques' in e) e.masques = {};
+  return e;
+}
+
+/** Le contenu rangé pour une vue enregistrée. */
+export const contenuVue = ({ etat, colonnes, ids }) => ({ etat: etatDeVue(etat), ...contenuColonnes(colonnes, ids) });
+
+/** Vrai quand le contenu dépasse ce que la base accepte. */
+export const contenuTropGros = (contenu) => JSON.stringify(contenu).length > TAILLE_MAX_CONTENU;
+
+/** Le nom d'une vue tel qu'il sera rangé (sans espace au début ni à la fin, espaces en double réduits). */
+export const nomPropre = (nom) => String(nom ?? '').replace(/\s+/g, ' ').trim();
+
+/** Le message qui refuse un nom de vue, ou null s'il convient. `nomsFournis` : noms des vues fournies ; `nomsPerso` : noms des vues déjà enregistrées par la personne. */
+export function verifierNomVue(nom, { nomsFournis = [], nomsPerso = [] } = {}) {
+  const n = nomPropre(nom);
+  if (n === '') return TEXTES_PREFERENCES.nomVide;
+  if (n.length > LONGUEUR_MAX_NOM) return TEXTES_PREFERENCES.nomTropLong;
+  // eslint-disable-next-line no-control-regex
+  if (/[\x00-\x1f\x7f]/.test(n)) return TEXTES_PREFERENCES.nomInterdit;
+  if (nomsFournis.some((x) => sansCasse(x) === sansCasse(n))) return TEXTES_PREFERENCES.nomFourni;
+  if (nomsPerso.some((x) => sansCasse(x) === sansCasse(n))) return TEXTES_PREFERENCES.nomDejaPris;
+  return null;
+}
+
+export const idDeVuePerso = (nom) => `${PREFIXE_VUE_PERSO}${nom}`;
+export const estIdDeVuePerso = (id) => estTexte(id) && id.startsWith(PREFIXE_VUE_PERSO);
+
+/**
+ * Les préférences lues dans la réponse de la base ([{ genre, type_liste, cle, contenu }]) pour UN type de liste : { colonnes: choix | null, vues: [{ id, nom, etat, choix, lisible }] }.
+ * Une ligne d'un autre type de liste, d'un genre inconnu ou mal formée est ignorée. Une vue dont l'état n'est plus valable (`etatValide` de la liste dit faux : critère ou vue disparus)
+ * reste dans la liste, `lisible: false` (elle sera grisée avec son ⓘ, M9). Une réponse qui n'est pas une liste rend des préférences vides. Ne lève jamais.
+ */
+export function preferencesDeReponse(reponse, { typeListe, etatValide = () => true } = {}) {
+  const vide = { colonnes: null, vues: [] };
+  if (!Array.isArray(reponse)) return vide;
+  const resultat = { colonnes: null, vues: [] };
+  for (const l of reponse) {
+    try {
+      if (!estObjet(l) || l.type_liste !== typeListe || !estTexte(l.cle) || !estObjet(l.contenu)) continue;
+      if (l.genre === GENRE_COLONNES && l.cle === CLE_COLONNES && Array.isArray(l.contenu.colonnes)) {
+        resultat.colonnes = { colonnes: l.contenu.colonnes.filter(estTexte), connues: Array.isArray(l.contenu.connues) ? l.contenu.connues.filter(estTexte) : null };
+      } else if (l.genre === GENRE_VUE && nomPropre(l.cle) !== '') {
+        let lisible = false;
+        try { lisible = estObjet(l.contenu.etat) && etatValide(l.contenu.etat) === true; } catch { lisible = false; }
+        const choix = Array.isArray(l.contenu.colonnes) ? { colonnes: l.contenu.colonnes.filter(estTexte), connues: Array.isArray(l.contenu.connues) ? l.contenu.connues.filter(estTexte) : null } : null;
+        resultat.vues = [...resultat.vues.filter((v) => v.nom !== l.cle), { id: idDeVuePerso(l.cle), nom: l.cle, etat: lisible ? JSON.parse(JSON.stringify(l.contenu.etat)) : null, choix, lisible }];
+      }
+    } catch { /* ligne ignorée */ }
+  }
+  return resultat;
+}
