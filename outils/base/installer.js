@@ -14,7 +14,8 @@
 //   --voisine-reelle <nom exact> exempte CETTE base et aucune autre, seulement si elle existe dans l'instance. Le nom passe par une liste blanche de forme
 //   (« achats » ou chevalier_ia_<…>_db ; ni « postgres », ni une base d'essai, ni la cible) puis par une variable de psql, jamais collé dans du SQL. Le programme
 //   ne se connecte JAMAIS à cette base. En contrepartie, la transaction (à blanc comme pour de bon) relève les appartenances de rôles (pg_auth_members) avant la
-//   première migration et s'arrête si l'une d'elles, existante, a changé d'options (admin, inherit, set) : c'est ce qui protège la vraie base voisine.
+//   première migration et s'arrête si l'une d'elles, existante, a disparu ou changé (migration) ; le geste du compte, lui, saute les appartenances préexistantes (I-19)
+//   et crée seulement les manquantes (inherit false, set true), globales à l'instance : c'est ce qui protège la vraie base voisine.
 //
 // CE QU'IL FAIT :
 //   1. une RÉPÉTITION À BLANC, toujours : toutes les migrations dans UNE transaction (lock_timeout 5 s), puis preparer_espace(<espace>),
