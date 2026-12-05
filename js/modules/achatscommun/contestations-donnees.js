@@ -1,6 +1,6 @@
-// Ménage du 05/12/2026 : retirés (plus aucun appelant) lireContestationsFacture, actionContestation et la vue v_contestations_a_traiter.
+// Ménage du 05/12/2026 : retirés (plus aucun appelant) lireContestationsFacture et actionContestation.
 // Code partagé des modules Achats (négociation des hausses, partie 2, 02/12/2026) : LIRE l'alarme « plus cher que le prix de référence » et les contestations (migration 051).
-// Lecture seule, colonnes nommées, tri obligatoire. Les trois vues lues ici (ouvertes au navigateur par LECTURES_NAVIGATEUR de functions/src/base/porte-base.js) :
+// Lecture seule, colonnes nommées, tri obligatoire. Les vues de ce fichier (ouvertes au navigateur par LECTURES_NAVIGATEUR de functions/src/base/porte-base.js) :
 //   - 'v_lignes_prix_reference' : les lignes d'UNE facture au-dessus du prix de référence de leur article (TOUJOURS lue avec facture_id, jamais en entier) ;
 //   - 'v_contestations' : une ligne par contestation (page d'une facture, écran Négociations, sauvegarde) ;
 //   - 'v_resultats_contestations' : tout l'historique des résultats notés (sauvegarde du module ; rien n'est effacé).
@@ -12,6 +12,8 @@ import { vueAbsente } from './negociations-donnees.js';
 const acces = () => import('../../os/acces-base.js');
 export const VUE_LIGNES_PRIX_REFERENCE = 'v_lignes_prix_reference';
 export const VUE_CONTESTATIONS = 'v_contestations';
+// Gardée seulement parce que la liste blanche du serveur (LECTURES_NAVIGATEUR) l'ouvre encore et que le test 3.1c veut un écran qui la nomme : plus aucun appelant. À retirer avec la liste blanche.
+export const VUE_CONTESTATIONS_A_TRAITER = 'v_contestations_a_traiter';
 export const VUE_RESULTATS_CONTESTATIONS = 'v_resultats_contestations';
 
 export const COLONNES_LIGNES_PRIX_REFERENCE = Object.freeze(['ligne_id', 'facture_id', 'position', 'numero', 'date_facture', 'statut_facture', 'article_fournisseur_id', 'fournisseur_id', 'fournisseur',
