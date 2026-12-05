@@ -156,6 +156,7 @@ test('4 une longue liste défile dans la fenêtre : l’en-tête « Filtres » e
   await ouvrirFiltres(page);
   const corps = dialogue(page).locator('.dialogue-corps');
   expect(await corps.evaluate((el) => el.scrollHeight > el.clientHeight)).toBe(true);
+  await expect(dialogue(page).locator('input').first()).toBeFocused(); // la fenêtre prend le focus à l'image suivante (ce qui la remonte en haut) : on défile après
   await corps.evaluate((el) => { el.scrollTop = el.scrollHeight; });
   await expect(dialogue(page).getByRole('heading', { name: 'Filtres' })).toBeInViewport();
   await expect(dialogue(page).getByRole('button', { name: 'Appliquer' })).toBeInViewport();

@@ -216,7 +216,7 @@ Cette fiche reprend, en plus court et vérifiée contre le code, la spec « À n
 - aucune donnée n'a été convertie : les décisions déjà prises restent lisibles telles quelles ;
 - chez les clients : comme le reste des modules Achats, tant que la porte de la base n'est pas ouverte, le module n'existe que dans l'espace pilote.
 
-**Écarts constatés entre la spec et le code.** (1) `functions/src/base/achats-base.js` garde encore les textes d'erreur `prix_pas_plus_bas` et `date_fin_passee` pour `noter_resultat_decision` : depuis 052 la base ne les lève plus, ils ne servent plus (reste de 048, à retirer au ménage). (2) La spec ne parle pas de la note de suivi (053), ajoutée après : elle est décrite ici d'après la migration et le code.
+**Écarts constatés entre la spec et le code.** (1) `functions/src/base/achats-base.js` garde les textes d'erreur `prix_pas_plus_bas` et `date_fin_passee` pour `noter_resultat_decision` : depuis 052 la base ne les lève plus, mais ils servent encore si le serveur parle à une base SANS 052 ; ils sont donc gardés volontairement (leurs phrases reprennent les mots de l'écran d'aujourd'hui, PR 947), à ne pas retirer. (2) La spec ne parle pas de la note de suivi (053), ajoutée après : elle est décrite ici d'après la migration et le code.
 
 ## Nuit du 01/12/2026
 

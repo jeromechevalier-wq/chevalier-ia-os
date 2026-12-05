@@ -71,12 +71,12 @@ const CHAMPS_AGENCE = [
 ];
 
 /** Créer l'agence du fournisseur (champs pré-remplis avec ce que la lecture a vu). `executer(champs)` renvoie la réponse du serveur (l'agence créée). */
-export function fenetreAgence({ champsInitiaux, executer }) {
+export function fenetreAgence({ champsInitiaux, executer, consigne = 'L’agence n’existe pas encore pour ce fournisseur : elle sera créée, puis choisie pour cette facture.' }) {
   const saisies = {};
   return fenetreAction({
     titre: 'Créer l’agence du fournisseur', libelle: 'Créer l’agence',
     contenu: () => [
-      h('p', { class: 'aide' }, 'L’agence n’existe pas encore pour ce fournisseur : elle sera créée, puis choisie pour cette facture.'),
+      h('p', { class: 'aide' }, consigne),
       CHAMPS_AGENCE.map(([cle, etiquette, type]) => h('label', { class: 'bloc-champ' }, h('span', { class: 'etiquette' }, etiquette),
         saisies[cle] = h('input', { class: 'champ', type, value: champsInitiaux[cle] ?? '', dataset: { champ: cle }, autocomplete: 'off' })))],
     executer: () => {

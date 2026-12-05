@@ -59,12 +59,12 @@ describe('D pile débranchée (30/11/2026)', () => {
     expect(PILE_FACTURES_ACTIVE).toBe(false);
     const lire = (f) => readFileSync(new URL(`../js/modules/achatsfactures/${f}`, import.meta.url), 'utf8');
     expect(/PILE_FACTURES_ACTIVE \? null|!PILE_FACTURES_ACTIVE \? null/.test(lire('ecran.js'))).toBe(true);
-    expect(/segs\[0\] === 'pile' && !pileOuverte\(\)\) \{ naviguer\('achatsfactures\/liste'/.test(lire('index.js'))).toBe(true);
-    expect(/PILE_FACTURES_ACTIVE \|\| \(MODE_EMULATEURS && window\.__pileFactures === true\)/.test(lire('index.js'))).toBe(true); // crochet de test : émulateurs seulement
+    expect(/segs\[0\] === 'pile' && !pileOuverte\(\)\) \{ naviguer\('achatsfactures\/liste'/.test((lire('index.js') + lire('ecrans.js')))).toBe(true);
+    expect(/PILE_FACTURES_ACTIVE \|\| \(MODE_EMULATEURS && window\.__pileFactures === true\)/.test((lire('index.js') + lire('ecrans.js')))).toBe(true); // crochet de test : émulateurs seulement
     expect(/__pileFactures/.test(lire('ecran.js'))).toBe(false); // le crochet ne remet jamais le bouton
     // « Tableau de bord des factures » et « Réglages des factures » débranchées le 01/12/2026 (Q62, Q63) : même crochet de test, émulateurs seulement ; leurs adresses ouvrent la liste.
-    expect(/VUES_APPLI_FACTURES_BRANCHEES \|\| \(MODE_EMULATEURS && window\.__pileFactures === true\)/.test(lire('index.js'))).toBe(true);
-    expect(/\(segs\[0\] === 'tableau' \|\| segs\[0\] === 'reglages'\) && !vuesAppliOuvertes\(\)\) \{ naviguer\('achatsfactures\/liste'/.test(lire('index.js'))).toBe(true);
+    expect(/VUES_APPLI_FACTURES_BRANCHEES \|\| \(MODE_EMULATEURS && window\.__pileFactures === true\)/.test((lire('index.js') + lire('ecrans.js')))).toBe(true);
+    expect(/\(segs\[0\] === 'tableau' \|\| segs\[0\] === 'reglages'\) && !vuesAppliOuvertes\(\)\) \{ naviguer\('achatsfactures\/liste'/.test((lire('index.js') + lire('ecrans.js')))).toBe(true);
     expect(/DÉBRANCHÉ le 30\/11\/2026/.test(lire('pile.js'))).toBe(true);
   });
 });

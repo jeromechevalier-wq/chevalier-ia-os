@@ -164,7 +164,7 @@ describe('P9.19 interrupteur livré et crochet (node)', () => {
     assert.match(branche, /MODE_EMULATEURS && window\.__haussesVues === true/);
     assert.doesNotMatch(lire('js/modules/achatscommun/hausses-vues-branche.js'), /essai/i);
     assert.doesNotMatch(branche, /tableauachats/);
-    const index = sansComm(lire('js/modules/tableauachats/index.js'));
+    const index = sansComm((lire('js/modules/tableauachats/index.js') + lire('js/modules/tableauachats/ecrans.js')));
     assert.doesNotMatch(index, /firebase|__haussesVues/);
     assert.match(index, /vues: \{/);
     for (const f of readdirSyncJs()) if (f !== 'js/modules/achatscommun/hausses-vues-branche.js') assert.doesNotMatch(lire(f), /__haussesVues/);
@@ -202,7 +202,7 @@ describe('P9.22 verrous statiques', () => {
   });
   test('P9.22 le menu ne change pas ; index.js passe `vues`', () => {
     assert.doesNotMatch(lire('js/os/registre.js'), /hausses\/dev|hausses\/tous|hausses\/a-negocier/);
-    assert.match(lire('js/modules/tableauachats/index.js'), /rendreEcran\(conteneur, \{ hausses: surHausses, surPremierNombre, vues: \{/);
+    assert.match((lire('js/modules/tableauachats/index.js') + lire('js/modules/tableauachats/ecrans.js')), /rendreEcran\(conteneur, \{ hausses: surHausses, surPremierNombre, vues: \{/);
   });
   test('P9.22 le tri : les paires cle / titre d’onglet-prix.js sont celles de TRIS_HAUSSES', () => {
     const t = lire('js/modules/tableauachats/onglet-prix.js');

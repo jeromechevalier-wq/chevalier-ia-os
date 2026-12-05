@@ -69,7 +69,7 @@ describe('règles du dépôt appliquées au module', () => {
     for (const f of fichiers) assert.doesNotMatch(sansCommentaires(lire(`${DOSSIER}/${f}`)), /proprietaire/, f);
   });
   test('le module exporte demarrer, arreter, afficher (la coque les appelle)', () => {
-    const t = lire(`${DOSSIER}/index.js`);
+    const t = (lire(`${DOSSIER}/index.js`) + lire(`${DOSSIER}/ecrans.js`));
     for (const nom of ['demarrer', 'arreter', 'afficher']) assert.match(t, new RegExp(`export function ${nom}\\b`));
   });
   test('aucun mot d\'identité propre à Jérôme dans le module (tests/identite-client.test.js)', () => {
@@ -103,10 +103,10 @@ describe('R1 branchement dans la coque', () => {
     assert.deepEqual(bloc.entrees.filter((e) => e.horsMenu), [], 'aucun écran déclaré hors menu : un seul écran');
     assert.equal(ongletsDuModule('tableaudebord').length, 1, 'un seul écran déclaré : pas de barre d\'onglets');
     // Les routes de signets restent SERVIES par le module même si le registre n'en déclare qu\'une : elles ouvrent le même écran.
-    assert.match(lire(`${DOSSIER}/index.js`), /const ECRANS = \['general', 'technique', 'finance', 'stocks', 'historique'\]/);
+    assert.match((lire(`${DOSSIER}/index.js`) + lire(`${DOSSIER}/ecrans.js`)), /const ECRANS = \['general', 'technique', 'finance', 'stocks', 'historique'\]/);
     assert.doesNotMatch(lire(`${DOSSIER}/ecran.js`), /barreOnglets|onglets\.js|td-onglet|td-segment|aria-pressed/, 'ni barre d\'onglets ni segment « Tout voir / À traiter » dans l\'écran');
   });
   test('R1 la feuille de style est chargée au premier affichage, comme Automatisations', () => {
-    assert.match(lire(`${DOSSIER}/index.js`), /css\/tableaudebord\.css/);
+    assert.match((lire(`${DOSSIER}/index.js`) + lire(`${DOSSIER}/ecrans.js`)), /css\/tableaudebord\.css/);
   });
 });

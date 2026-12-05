@@ -1,26 +1,44 @@
-// L'onglet d'un fournisseur (spec vues-listes-onglets, PR P6, dessins 10 et 11) : la fiche du fournisseur EN PLEINE LARGEUR en haut, et dessous, quand l'adresse en nomme une, la facture
-// ouverte (la page Examiner, montée telle quelle dans un sous-conteneur). Adresses : achatsfactures/fournisseur/<id> et achatsfactures/fournisseur/<id>/<facture>.
+// L'onglet d'un fournisseur, à DEUX NIVEAUX (gabarit « onglets à deux niveaux », dessin validé le 05/12/2026, modèle Salesforce) : l'onglet du haut est le fournisseur (la chose
+// parente), la rangée de sous-onglets dessous (dessinée par la coque, js/os/barre-sous-postes.js) a « Fiche fournisseur » en premier, puis une facture par sous-onglet. Cet écran ne dessine
+// qu'UN sous-onglet à la fois, celui que dit l'adresse :
+//  - achatsfactures/fournisseur/<id>                 : la fiche du fournisseur EN PLEINE LARGEUR (fiche + « À négocier » + « Payé en trop »), seule ;
+//  - achatsfactures/fournisseur/<id>/<facture>       : la facture, qui occupe TOUTE la page (la page Examiner montée telle quelle) ;
+//  - achatsfactures/fournisseur-sans-fiche/<nom>[/<facture>] : même chose pour une facture dont le fournisseur n'a pas de fiche (nom lu sur la facture, ou « _inconnu ») : le sous-onglet
+//    « Fiche fournisseur » dit « pas de fiche pour l'instant » et propose « Créer la fiche » (la même fenêtre et la même action `creer_agence` que la page Examiner : aucune porte nouvelle).
 // La fiche est LA fiche commune des Achats (achatscommun/fiche-fournisseur.js) : on ne copie rien d'achatsfournisseurs ; les deux textes d'erreur sont recopiés ici (aucun module Achats
 // n'en importe un autre). Aucune lecture ni écriture nouvelle : les lectures de la fiche et de la facture sont celles qui existent, rien n'est gardé dans le navigateur.
-// Le poste (l'onglet de travail) vient de la coque : `poste.nommer(nom)` donne à l'onglet le vrai nom du fournisseur dès que la fiche est lue.
+// Le poste (l'onglet de travail) vient de la coque : `poste.nommer(nom)` donne à l'onglet du haut le vrai nom du fournisseur, `poste.nommerSous(titre)` à la facture son titre de sous-onglet.
 import { h, icone, remplir } from '../../os/ui.js';
 import { naviguer } from '../../os/router.js';
+import { normaliserIdentifiant } from '../../os/postes.js';
 import { clientBase, actionsBase, verifierAcces } from '../../os/acces-base.js';
 import { creerFicheFournisseur } from '../achatscommun/fiche-fournisseur.js';
 import { fournisseursDuVolet } from '../achatscommun/fiche-fournisseur-logique.js';
 import { TEXTE_CHARGEMENT } from '../achatscommun/etat.js';
+import { ouManque } from '../achatscommun/donnee-manquante.js';
 import { creerDonneesAppli } from './donnees-appli.js';
 import { rendreExaminer } from './examiner.js';
-import { adresseFournisseur, titreFactureDansOnglet } from './onglets-liens.js';
+import { fenetreAgence } from './fenetres.js';
+import { titreSousFacture, noterFicheCreee, SANS_NOM_LISIBLE, TITRE_SANS_NOM_LISIBLE } from './onglets-liens.js';
+import { posteDeFournisseur, adresseFournisseur } from '../achatscommun/onglet-fournisseur-liens.js';
+import { creerDonneesExaminer } from './donnees-examiner.js';
+import { champsAgenceDepuis } from './agences.js';
 
 export const TEXTE_FICHE_ILLISIBLE = 'Impossible de lire les fournisseurs. Vérifie ta connexion, puis réessaie.';
 export const TEXTE_FICHE_INTROUVABLE = 'Cette fiche est introuvable : elle a peut-être été retirée.';
+export const TEXTE_SANS_FICHE = 'Nom lu sur la facture, pas de fiche pour l’instant.';
+export const TEXTE_SANS_FICHE_INCONNU = 'Pas de fiche.';
+export const BULLE_NOM_ILLISIBLE = 'Aucun nom de fournisseur n’a pu être lu sur la facture : crée la fiche pour le saisir.';
+export const CONSIGNE_CREER_AVEC_SIREN = 'La fiche du fournisseur et son agence seront créées. Les factures de ce fournisseur la retrouveront grâce au SIREN lu sur la facture.';
+export const CONSIGNE_CREER_SANS_SIREN = 'La fiche du fournisseur et son agence seront créées. Aucun SIREN n’a été lu sur la facture : elle reste à rattacher à cette fiche, depuis sa page.';
+export const TEXTE_FICHE_CREEE_SANS_ONGLET = 'La fiche est créée. Retrouve-la dans la liste des fournisseurs.';
 
 /**
- * Monte l'onglet dans `conteneur`. `fournisseurId` : l'identifiant lu dans l'adresse (déjà décodé par le routeur) ; `factureId` : la facture ouverte dessous, ou null ;
- * `poste` : le contexte de l'onglet donné par la coque (ou null : l'écran marche sans, le titre reste celui de l'adresse). Renvoie la fonction d'arrêt (fiche ET facture).
+ * Monte l'écran dans `conteneur`. `fournisseurId` : l'identifiant lu dans l'adresse (déjà décodé par le routeur), ou, avec `sansFiche`, le NOM lu sur la facture (`_inconnu` : aucun nom) ;
+ * `factureId` : la facture ouverte (son sous-onglet), ou null (la fiche) ; `poste` : le contexte de l'onglet donné par la coque (ou null : l'écran marche sans, le titre reste celui de l'adresse).
+ * Renvoie la fonction d'arrêt.
  */
-export function rendreOngletFournisseur(conteneur, { fournisseurId, factureId = null, poste = null } = {}) {
+export function rendreOngletFournisseur(conteneur, { fournisseurId, factureId = null, poste = null, sansFiche = false } = {}) {
   const id = String(fournisseurId);
   let vivant = true;
   let etat = { etat: 'chargement', lignes: [] }; // etat : chargement | ok | erreur
@@ -30,26 +48,13 @@ export function rendreOngletFournisseur(conteneur, { fournisseurId, factureId = 
   let modeEmploiDemande = false;
   let arretFacture = null;
   let nomPose = null;
+  let ficheFournisseur = null;
   const donnees = () => {
     if (!donneesFiche) donneesFiche = creerDonneesAppli({ client: () => clientBase(), actions: () => actionsBase() });
     return donneesFiche;
   };
 
-  const corpsFiche = h('div', { class: 'onglet-fournisseur-fiche', dataset: { role: 'onglet-fournisseur-fiche' } });
-  const zoneFacture = h('div', { class: 'onglet-fournisseur-facture', dataset: { role: 'onglet-fournisseur-facture' }, hidden: !factureId });
-  conteneur.replaceChildren(h('div', { class: 'page onglet-fournisseur', dataset: { role: 'onglet-fournisseur', module: 'achats' } }, corpsFiche, zoneFacture));
-
-  const ficheFournisseur = creerFicheFournisseur({
-    donnees, // la fiche appelle `donnees()` elle-même
-    rechargerFournisseurs: async () => { if (lecture) await lecture; return lireFiche(); }, // après une écriture : toujours une lecture NEUVE
-    dessiner: () => dessinerFiche(),
-    surEcriture: () => {},
-    vivant: () => vivant,
-    lireModeEmploi: () => modeEmploi,
-    racine: () => corpsFiche,
-  });
-
-  /** Donne à l'onglet le vrai nom du fournisseur (une seule fois par nom) ; une erreur de la coque ne gêne jamais l'écran. */
+  /** Donne à l'onglet du haut le vrai nom du fournisseur (une seule fois par nom) ; une erreur de la coque ne gêne jamais l'écran. */
   function nommer(nom) {
     const n = typeof nom === 'string' ? nom.trim() : '';
     if (!n || n === nomPose || !poste?.nommer) return;
@@ -76,6 +81,103 @@ export function rendreOngletFournisseur(conteneur, { fournisseurId, factureId = 
     return lecture;
   }
 
+  /** Le titre de l'onglet est-il encore provisoire (« Fournisseur ») ? Alors seulement on relit les fiches pour lui donner son vrai nom. */
+  function etatTitreProvisoire() {
+    try { const t = typeof poste?.titre === 'string' ? poste.titre : null; return t === null || t === 'Fournisseur'; } catch { return true; }
+  }
+
+  /** La fiche qui vient d'être créée (retrouvée par son agence, sinon par son nom), ou null. Ne lève jamais. */
+  async function retrouverFiche(agenceId, nom) {
+    try {
+      const lignes = fournisseursDuVolet(await donnees().lireFournisseurs());
+      return lignes.find((l) => agenceId && l.agences.some((a) => a.id === agenceId)) ?? lignes.find((l) => nom && normaliserIdentifiant(l.nom) === normaliserIdentifiant(nom)) ?? null;
+    } catch (e) { console.warn('Onglet fournisseur : fiche créée mais non retrouvée', e?.message); return null; }
+  }
+
+  /** Fiche créée : l'onglet du nom lu cède sa place, à la même place, à l'onglet de la fiche ; ses factures ouvertes sont reprises. `factureId` : la facture qui reste affichée (sinon la fiche). Rend false si la fiche n'a pas été retrouvée. */
+  async function basculerVersFiche(agenceId, factureId = null) {
+    const nomLu = id === SANS_NOM_LISIBLE ? '' : id.trim();
+    const fiche = await retrouverFiche(agenceId, nomLu);
+    if (!fiche) return false;
+    noterFicheCreee(nomLu, fiche); // rouvrir une facture de ce nom retrouve l'onglet de la fiche, pas un onglet provisoire
+    const cible = { ...posteDeFournisseur(fiche.id, fiche.nom), adresse: adresseFournisseur(fiche.id, factureId) };
+    if (poste?.ouvrirOnglet) poste.ouvrirOnglet({ ...cible, remplacerParCelui: true });
+    else naviguer(cible.adresse);
+    return true;
+  }
+
+  const arreter = () => {
+    vivant = false;
+    try { if (ficheFournisseur) ficheFournisseur.liberer(); } catch (e) { console.warn('Onglet fournisseur : libération de la fiche', e?.message); }
+    try { arretFacture?.(); } catch (e) { console.warn('Onglet fournisseur : arrêt de la facture', e?.message); }
+    arretFacture = null;
+  };
+
+  // ---------------------------------------------------------------- sous-onglet d'une facture : la facture a TOUTE la page
+  if (factureId) {
+    // « Fermer la facture » n'existe plus en bouton : la croix du sous-onglet fait la même chose (ramène à la fiche, ou à la facture voisine).
+    arretFacture = rendreExaminer(conteneur, String(factureId), {
+      sansRetour: true,
+      surRendu: ({ etat: e, f }) => { if (e === 'ok' && f) { try { poste?.nommerSous?.(titreSousFacture(f)); } catch (err) { console.warn('Onglet fournisseur : titre de la facture non changé', err?.message); } } },
+      // Fiche créée par la page Examiner dans l'onglet d'un nom lu : l'onglet du haut devient celui de la fiche (plus d'étiquette, plus de bouton), cette facture reste ouverte.
+      surAgenceCreee: sansFiche ? ({ agenceId }) => { void basculerVersFiche(agenceId, String(factureId)); } : null,
+    });
+    // L'onglet du haut doit porter le vrai nom même quand l'adresse est ouverte directement sur la facture (signet) : une lecture des fiches, sans rien dessiner.
+    if (!sansFiche && etatTitreProvisoire()) void lireFiche().then(() => { if (vivant) nommer(etat.lignes.find((l) => String(l.id) === id)?.nom); }); // pas de relecture si l'onglet porte déjà son vrai nom
+    return arreter;
+  }
+
+  // ---------------------------------------------------------------- sous-onglet « Fiche fournisseur »
+  const corpsFiche = h('div', { class: 'onglet-fournisseur-fiche', dataset: { role: 'onglet-fournisseur-fiche' } });
+  conteneur.replaceChildren(h('div', { class: 'page onglet-fournisseur', dataset: { role: 'onglet-fournisseur', module: 'achats' } }, corpsFiche));
+
+  const blocEtat = (role, valeur, ...contenu) => h('div', { class: 'etat-vide carte-section', role, dataset: { etat: valeur } }, ...contenu);
+
+  // Fournisseur sans fiche : le nom lu sur la facture, « Créer la fiche » (petit bouton jaune, à droite du nom : dessin validé le 05/12/2026). Fiche créée : l'onglet devient celui de la fiche
+  // (même place, étiquette partie), ses factures ouvertes sont reprises. Pas de menu « Plus » : il n'y a pas d'autre action pour l'instant.
+  if (sansFiche) {
+    const sansNom = id === SANS_NOM_LISIBLE;
+    const nom = sansNom ? '' : id.trim();
+    const creer = async () => {
+      // Ce que la lecture a vu sur la facture d'où l'on vient (la 1re ouverte dans cet onglet) : nom, SIRET, SIREN, ville ; sans lecture, seulement le nom lu.
+      let champs = { nom_fournisseur: nom, siret: '', siren: '', nom_agence: '', ville: '' };
+      const origine = (poste?.sousOuverts?.() ?? []).find((s) => typeof s.cle === 'string' && s.cle.startsWith('facture:'));
+      if (origine) {
+        try {
+          const f = await creerDonneesExaminer({ client: () => clientBase(), actions: () => actionsBase() }).lireFacture(origine.cle.slice('facture:'.length));
+          if (f) { const lu = champsAgenceDepuis(f.extraction); champs = { ...lu, nom_fournisseur: lu.nom_fournisseur || nom }; }
+        } catch (e) { console.warn('Onglet fournisseur : facture d’origine non lue', e?.message); }
+      }
+      if (!vivant) return;
+      const r = await fenetreAgence({
+        champsInitiaux: champs,
+        consigne: champs.siren || champs.siret ? CONSIGNE_CREER_AVEC_SIREN : CONSIGNE_CREER_SANS_SIREN,
+        executer: (saisis) => donnees().creerFournisseur(saisis),
+      });
+      if (!r?.ok || !vivant) return;
+      const ok = await basculerVersFiche(r.resultat?.agence_id, null);
+      if (!ok && vivant) remplir(corpsFiche, blocEtat('status', 'fiche-creee', h('p', {}, TEXTE_FICHE_CREEE_SANS_ONGLET)));
+    };
+    remplir(corpsFiche, h('section', { class: 'carte-section sans-fiche', dataset: { role: 'sans-fiche', etat: sansNom ? 'sans-nom' : 'nom-lu' } },
+      h('div', { class: 'sans-fiche-tete' },
+        h('div', { class: 'sans-fiche-titre' },
+          h('span', { class: 'sans-fiche-legende' }, 'Fournisseur'),
+          h('p', { class: 'sans-fiche-nom' }, h('b', {}, sansNom ? TITRE_SANS_NOM_LISIBLE : nom), ' ', sansNom ? null : h('span', { class: 'poste-etiquette' }, 'fiche à créer'))),
+        h('div', { class: 'sans-fiche-actions' }, h('button', { type: 'button', class: 'bouton bouton-principal', dataset: { action: 'creer-fiche' }, onclick: () => { void creer(); } }, 'Créer la fiche'))),
+      h('p', { class: 'aide' }, sansNom ? [TEXTE_SANS_FICHE_INCONNU, ' Nom lu sur la facture : ', ouManque(null, BULLE_NOM_ILLISIBLE, 'Nom lu sur la facture')] : TEXTE_SANS_FICHE)));
+    return arreter;
+  }
+
+  ficheFournisseur = creerFicheFournisseur({
+    donnees, // la fiche appelle `donnees()` elle-même
+    rechargerFournisseurs: async () => { if (lecture) await lecture; return lireFiche(); }, // après une écriture : toujours une lecture NEUVE
+    dessiner: () => dessinerFiche(),
+    surEcriture: () => {},
+    vivant: () => vivant,
+    lireModeEmploi: () => modeEmploi,
+    racine: () => corpsFiche,
+  });
+
   /** Le mode d'emploi de la base, lu une fois, après le premier dessin (une fiche en cours de modification n'est pas redessinée). */
   async function lireModeEmploiFiche() {
     if (modeEmploiDemande || !vivant) return;
@@ -87,8 +189,6 @@ export function rendreOngletFournisseur(conteneur, { fournisseurId, factureId = 
       if (!corpsFiche.querySelector('[data-role="fiche"][data-mode="modification"]')) dessinerFiche();
     } catch (e) { console.warn('Onglet fournisseur : mode d’emploi illisible', e?.message); }
   }
-
-  const blocEtat = (role, valeur, ...contenu) => h('div', { class: 'etat-vide carte-section', role, dataset: { etat: valeur } }, ...contenu);
 
   function dessinerFiche() {
     if (!vivant) return;
@@ -107,25 +207,7 @@ export function rendreOngletFournisseur(conteneur, { fournisseurId, factureId = 
     }
   }
 
-  // Dessous : la facture, par la page Examiner telle quelle (sans flèche de retour ni « N sur M » : ils mèneraient hors de l'onglet). « Fermer la facture » garde l'onglet.
-  function montrerFacture() {
-    if (!factureId) return;
-    const fermer = h('button', { type: 'button', class: 'bouton bouton-secondaire', dataset: { action: 'fermer-facture' }, onclick: () => naviguer(adresseFournisseur(id)) }, icone('x', { taille: 16 }), 'Fermer la facture');
-    arretFacture = rendreExaminer(zoneFacture, String(factureId), {
-      sansRetour: true,
-      actionsTete: [fermer],
-      titreTete: (f) => titreFactureDansOnglet(f),
-    });
-  }
-
   dessinerFiche();
-  montrerFacture();
   void lireFiche().then(dessinerFiche);
-
-  return () => {
-    vivant = false;
-    try { ficheFournisseur.liberer(); } catch (e) { console.warn('Onglet fournisseur : libération de la fiche', e?.message); }
-    try { arretFacture?.(); } catch (e) { console.warn('Onglet fournisseur : arrêt de la facture', e?.message); }
-    arretFacture = null;
-  };
+  return arreter;
 }

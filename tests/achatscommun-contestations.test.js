@@ -185,11 +185,11 @@ test('E10 (X5, réécrit PR 3a : « prix de référence » au lieu de « prix n�
 
 // ------------------------------------------------------------------ E11 : la sauvegarde du module
 test('E11 la sauvegarde : deux tables de plus, « Contestations » et « Résultats des contestations » (le module passe de 3 à 5 tables, la sauvegarde complète de 7 à 9)', () => {
-  const index = readFileSync(new URL('../js/modules/tableauachats/index.js', import.meta.url), 'utf8');
+  const index = (readFileSync(new URL('../js/modules/tableauachats/index.js', import.meta.url), 'utf8') + readFileSync(new URL('../js/modules/tableauachats/ecrans.js', import.meta.url), 'utf8'));
   const tables = [...index.matchAll(/zoneSauvegardesAchats\(page, \{ module: 'tableauachats', table: '([^']+)'/g)].map((m) => m[1]);
   assert.deepEqual(tables, ['Tableau de bord', 'Décisions sur les hausses', 'Résultats des négociations', 'Contestations', 'Résultats des contestations']);
   const toutes = ['achatschantiers', 'achatsfournisseurs', 'achatsarticles', 'achatsfactures', 'tableauachats']
-    .flatMap((m) => [...readFileSync(new URL(`../js/modules/${m}/index.js`, import.meta.url), 'utf8').matchAll(/zoneSauvegardesAchats\(page, \{ module: '\w+', table: '([^']+)'/g)].map((x) => x[1]));
+    .flatMap((m) => [...(readFileSync(new URL(`../js/modules/${m}/index.js`, import.meta.url), 'utf8') + readFileSync(new URL(`../js/modules/${m}/ecrans.js`, import.meta.url), 'utf8')).matchAll(/zoneSauvegardesAchats\(page, \{ module: '\w+', table: '([^']+)'/g)].map((x) => x[1]));
   assert.equal(toutes.length, 9, toutes.join(', '));
   const f = fichierContestations([{ ...brute(), ...TREILLIS }]);
   assert.equal(f.nom, 'contestations');

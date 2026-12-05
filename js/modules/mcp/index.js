@@ -1,60 +1,23 @@
-// Module « Accès MCP » : page d'information (lecture seule) sur la connexion d'un assistant (Claude, ChatGPT) à l'espace du client.
-// Route : mcp/infos. Présent chez Jérôme (racine) comme chez les clients ; à la racine la page ne lit rien dans Firestore.
-import { vider, h, icone } from '../../os/ui.js';
-import { naviguer, lien } from '../../os/router.js';
+// Module « Accès MCP » : montage LÉGER (étape 4B du temps de chargement, 05/12/2026) : les données seulement.
+// Tout ce qui dessine (mcp/infos, la section des réglages) est dans ecrans.js, chargé quand on l'ouvre (js/os/ecrans-differes.js).
+// Présent chez Jérôme (racine) comme chez les clients ; à la racine la page ne lit rien dans Firestore.
+import { creerEcransDifferes } from '../../os/ecrans-differes.js';
 import * as D from './donnees.js';
-import { rendreInfos } from './ecran.js';
-import { maisonNeutre } from '../../os/identite-maison.js';
 
-// Feuille de style propre au module, ajoutée au premier affichage.
-function ajouterFeuille() {
-  if (document.querySelector('link[data-mcp]')) return;
-  const l = document.createElement('link');
-  l.rel = 'stylesheet';
-  l.href = new URL('../../../css/mcp.css', import.meta.url).href;
-  l.dataset.mcp = '1';
-  document.head.append(l);
-}
+const E = creerEcransDifferes(() => import('./ecrans.js'));
+export const afficher = E.afficher;
+export const reglages = E.reglages;
+export const preparerReglages = E.preparerReglages; // la page Réglages l'attend avant de ranger les sections (js/os/reglages.js)
 
 export const actionsRapides = [];
-
-let montee = null;
 
 export function demarrer({ compte, cheminBase = '' } = {}) {
   D.demarrer(compte, cheminBase); // '' = racine (Jérôme) : aucune lecture dans la base
 }
 
 export function arreter() {
-  quitter();
+  E.charges()?.arreterEcrans(); // l'écran monté ; rien à arrêter si aucun écran n'a été ouvert
   D.arreter();
-}
-
-function quitter() {
-  montee?.quitter?.();
-  montee = null;
-}
-
-export function afficher(conteneur, segs) {
-  if (segs[0] !== 'infos') {
-    naviguer('mcp/infos', { remplacer: true });
-    return quitter;
-  }
-  if (montee && conteneur.firstChild) return quitter;
-  ajouterFeuille();
-  quitter();
-  vider(conteneur);
-  montee = { quitter: rendreInfos(conteneur) };
-  conteneur.scrollTop = 0;
-  return quitter;
-}
-
-/** Réglages > Accès MCP : rien à régler, un renvoi vers la page d'information (lien de connexion, mode d'emploi, membres). */
-export function reglages(page, { chezClient = true } = {}) {
-  page.append(h('section', { class: 'carte-section', id: 'reglages-mcp' },
-    h('h2', {}, icone('link', { taille: 18 }), 'Connexion de ChatGPT'),
-    h('p', { class: 'aide' }, 'Ce module n’a pas de réglage à toi : il s’allume ou s’éteint pour ton espace. ' + (chezClient ? 'Le lien de connexion, le mode d’emploi et la liste des membres autorisés sont sur la page Connexion.' : 'L’adresse de connexion et le mode d’emploi sont sur la page Connexion ; les comptes autorisés sont fixés par ' + (maisonNeutre() ? 'l’administrateur.' : 'Jérôme.'))),
-    h('a', { class: 'bouton bouton-secondaire', href: lien('mcp/infos') }, icone('link', { taille: 16 }), 'Ouvrir la page Connexion')));
-  return null;
 }
 
 /** Pas de recherche globale pour ce module. */

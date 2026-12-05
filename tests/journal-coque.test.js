@@ -113,7 +113,7 @@ describe('journal commun : écran et routes (A3, A4, A5)', () => {
     assert.match(lire('js/os/espace-modules.js'), /demarrerJournal\(compte, base\)/);
   });
   test('A3 la route #/crm/journal est toujours servie par le module Affaires et affiche l’écran de la coque', () => {
-    const index = lire('js/modules/crm/index.js');
+    const index = (lire('js/modules/crm/index.js') + lire('js/modules/crm/ecrans.js'));
     assert.ok(index.includes("import { rendreJournal } from '../../os/journal.js';"));
     assert.match(index, /journal: \(conteneur\) => rendreJournal\(conteneur\)/);
   });
