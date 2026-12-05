@@ -454,13 +454,13 @@ test('A38-1 la fenêtre « Filtres » n\'a aucune boîte qui défile : chaque gr
   await expect(page.getByRole('dialog')).toBeVisible();
   expect(await boitesQuiDefilent(page)).toEqual([]);
   await page.locator('[data-filtre="fournisseurs"] [data-action="ouvrir-liste-a-cases"]').click();
-  await expect(page.locator('[data-filtre="fournisseurs"] .liste-a-cases-options .case')).toHaveCount(10); // 10 fournisseurs hors archives (plus de 8)
+  await expect(page.locator('[data-filtre="fournisseurs"] .liste-a-cases-options .case')).toHaveCount(10); // 10 fournisseurs hors archives (plus de 3)
   for (const c of await page.locator('[data-filtre="fournisseurs"] .liste-a-cases-options .case').all()) await expect(c).toBeVisible(); // toutes là, aucune cachée dans une boîte
   expect(await boitesQuiDefilent(page)).toEqual([]);
   await capturer(page, info, 'A38-1-filtres-sans-defilement');
 });
 
-test('A38-2 un groupe de 8 valeurs ou moins (Chantier : 3) : cases en ligne, côte à côte, sans liste déroulante', async ({ page }, info) => {
+test('A38-2 un groupe de 3 valeurs ou moins (Chantier : 3) : cases en ligne, côte à côte, sans liste déroulante', async ({ page }, info) => {
   await ouvrir(page);
   await page.locator('[data-action="filtres"]').click();
   const chantiers = page.locator('[data-filtre="chantiers"]');
@@ -473,7 +473,32 @@ test('A38-2 un groupe de 8 valeurs ou moins (Chantier : 3) : cases en ligne, cô
   await capturer(page, info, 'A38-2-cases-en-ligne');
 });
 
-test('A38-3 un groupe de plus de 8 valeurs (Fournisseur : 10) : liste « Toutes ▾ », « Rechercher » en haut, plusieurs choix', async ({ page }, info) => {
+test('L1 règle « plus de 3 choix = liste à cocher » : fournisseur fermé (Toutes), ouvert avec recherche « Ferro », un fournisseur coché, résultat ; étoiles favoris gardées ; Statut (3 choix) reste en cases', async ({ page }, info) => {
+  await ouvrir(page);
+  await page.getByRole('button', { name: 'Liste' }).click();
+  await page.locator('[data-action="filtres"]').click();
+  const groupe = page.locator('[data-filtre="fournisseurs"]');
+  await expect(groupe.locator('.liste-a-cases')).toHaveCount(1);
+  await expect(groupe.locator('[data-action="ouvrir-liste-a-cases"]')).toHaveText('Toutes');
+  await expect(groupe.locator('.liste-a-cases-panneau')).toBeHidden(); // fermée : une seule ligne, plus de cases sur plusieurs lignes
+  await expect(page.locator('[data-groupe="statut"] .liste-a-cases')).toHaveCount(0); // 3 choix : cases en ligne
+  await capturer(page, info, 'L1-1-liste-fermee');
+  await groupe.locator('[data-action="ouvrir-liste-a-cases"]').click();
+  const recherche = groupe.getByRole('searchbox', { name: 'Rechercher : Fournisseur' });
+  await recherche.fill('Ferro');
+  await expect(groupe.locator('.liste-a-cases-options .case:visible')).toHaveCount(1);
+  await expect(groupe.locator('.liste-a-cases-options .ligne-favori:visible .bouton-etoile')).toHaveCount(1); // l'étoile favori est gardée
+  await capturer(page, info, 'L1-2-liste-ouverte-recherche');
+  await groupe.getByRole('checkbox', { name: 'Ferronnerie du Verdon' }).check();
+  await expect(groupe.locator('[data-action="ouvrir-liste-a-cases"]')).toHaveText('Ferronnerie du Verdon');
+  await capturer(page, info, 'L1-3-fournisseur-coche');
+  await page.getByRole('dialog').getByRole('button', { name: 'Appliquer' }).click();
+  await expect(page.locator('tr[data-facture]')).toHaveCount(2);
+  await expect(page.locator('.pastille-filtre')).toHaveCount(1); // la puce du filtre actif sous la barre
+  await capturer(page, info, 'L1-4-resultat');
+});
+
+test('A38-3 un groupe de plus de 3 valeurs (Fournisseur : 10) : liste « Toutes ▾ », « Rechercher » en haut, plusieurs choix', async ({ page }, info) => {
   await ouvrir(page);
   await page.getByRole('button', { name: 'Liste' }).click();
   await page.locator('[data-action="filtres"]').click();

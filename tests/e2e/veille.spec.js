@@ -1,6 +1,6 @@
 // Module Veille (étape 1), dans le navigateur, sur les émulateurs et avec les règles du CRM de Jérôme (base 1) : écrans Contenus et Sources en lecture.
 // Les trois tables n'existent qu'à la première écriture : ce test les crée dans l'émulateur avec des données fictives.
-import { test, expect, connecter, ecrireDocument, estTelephone } from './outils.js';
+import { test, expect, connecter, ecrireDocument, estTelephone, cocherFiltre } from './outils.js';
 
 const MIN = 60000;
 const il_y_a = (ms) => new Date(Date.now() - ms);
@@ -75,7 +75,7 @@ test('Veille : contenus, filtres, liens sûrs, coût visible chez Jérôme, sour
   // Filtres : bouton commun « Filtres » (fenêtre à cases à cocher) ; chaque essai se termine par « Tout effacer ».
   const unFiltre = async (cle, valeur, attendu) => {
     await page.locator('[data-action="filtres"]').click();
-    await page.getByRole('dialog').locator(`input[data-cle="${cle}"][data-valeur="${valeur}"]`).check();
+    await cocherFiltre(page.getByRole('dialog').locator(`input[data-cle="${cle}"][data-valeur="${valeur}"]`));
     await page.getByRole('dialog').getByRole('button', { name: 'Appliquer' }).click();
     await expect(page.locator('.veille-ligne')).toHaveCount(attendu);
     await page.locator('[data-action="filtres"]').click();

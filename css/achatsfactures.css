@@ -43,7 +43,7 @@
 .carte-pied .pastille-controles { margin-left: auto; }
 .pastille-tiret { display: block; width: 10px; height: 2px; border-radius: 2px; background: currentColor; }
 
-/* Fenêtre « Filtres » : cases avec étoile de favori (en ligne jusqu’à 8 valeurs, liste déroulante à cases au-delà : js/os/liste-a-cases.js), trait fin entre favoris et autres, période. */
+/* Fenêtre « Filtres » : cases avec étoile de favori (en ligne jusqu’à 3 valeurs, liste déroulante à cases au-delà : js/os/liste-a-cases.js), trait fin entre favoris et autres, période. */
 .cases-favoris .ligne-favori .case { flex: none; }
 .filtre-periode { display: grid; grid-template-columns: 1fr 1fr; gap: var(--esp-5); }
 .favori-sep { list-style: none; margin: var(--esp-1) 0; padding: 0; border: 0; border-top: 1px solid var(--bordure); height: 0; }

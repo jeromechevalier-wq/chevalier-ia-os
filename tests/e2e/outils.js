@@ -424,7 +424,7 @@ export async function filtrerHistorique(page, ...ids) {
   const types = ids.filter((id) => id !== 'tous');
   if (!types.length) return;
   await page.locator('.historique [data-action="filtres"]').click();
-  for (const id of types) await dialogue.locator(`input[data-cle="types"][data-valeur="${id}"]`).check();
+  for (const id of types) await cocherFiltre(dialogue.locator(`input[data-cle="types"][data-valeur="${id}"]`));
   await dialogue.getByRole('button', { name: 'Appliquer' }).click();
 }
 
@@ -455,3 +455,16 @@ export async function poserDebutEtDuree(page) {
 }
 
 export { expect };
+
+/**
+ * Coche (ou décoche, `etat = false`) une case de la fenêtre « Filtres » : si la case est dans une liste déroulante à cases encore fermée (plus de 3 choix, règle du 01/12/2026),
+ * la liste est d'abord ouverte, comme le ferait l'utilisateur. Une case déjà visible (cases en ligne, liste ouverte) est cochée directement.
+ */
+export async function cocherFiltre(case_, etat = true) {
+  if (!(await case_.isVisible())) {
+    // Les listes encore fermées de la fenêtre ouverte : on les ouvre une à une jusqu'à voir la case (un getByRole ne trouve pas une case cachée, d'où la recherche par fenêtre).
+    const fermees = case_.page().locator('[role="dialog"], .voile-dialogue, .dialogue-filtres').locator('[data-action="ouvrir-liste-a-cases"][aria-expanded="false"]');
+    for (let n = await fermees.count(); n > 0 && !(await case_.isVisible()); n -= 1) await fermees.first().click();
+  }
+  if (etat) await case_.check(); else await case_.uncheck();
+}

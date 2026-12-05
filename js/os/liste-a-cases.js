@@ -1,13 +1,13 @@
-// Liste déroulante à cases des fenêtres « Filtres » (règle de Jérôme du 29/11/2026, A38) : un groupe de PLUS DE 8 valeurs ne s'affiche plus en cases côte à côte
+// Liste déroulante à cases des fenêtres « Filtres » (règle de Jérôme du 29/11/2026, A38) : un groupe de PLUS DE 3 valeurs ne s'affiche plus en cases côte à côte
 // ni dans une petite boîte qui défile, mais dans un champ « Toutes ▾ » qui s'ouvre sur un champ « Rechercher » et toutes les cases (plusieurs choix possibles).
-// La liste s'ouvre DANS la fenêtre, en entier (aucune boîte qui défile à l'intérieur) : seule la fenêtre défile. 8 valeurs ou moins : cases en ligne, comme avant.
+// La liste s'ouvre DANS la fenêtre, en entier (aucune boîte qui défile à l'intérieur) : seule la fenêtre défile. 3 valeurs ou moins : cases en ligne (règle du 01/12/2026 : tout ce qui ne tient pas sur une ligne).
 // Utilisée par la fenêtre commune (js/modules/crm/filtres.js) et par les fenêtres propres aux modules Achats (Factures, Articles).
 import { h, icone, remplir } from './ui.js';
 
 /** Au-delà de ce nombre de valeurs, un groupe de cases devient une liste déroulante à cases. */
-export const SEUIL_LISTE_A_CASES = 8;
+export const SEUIL_LISTE_A_CASES = 3;
 
-/** Vrai quand un groupe de `n` valeurs doit s'afficher en liste déroulante à cases (plus de 8). */
+/** Vrai quand un groupe de `n` valeurs doit s'afficher en liste déroulante à cases (plus de 3). */
 export const enListeDeroulante = (n) => n > SEUIL_LISTE_A_CASES;
 
 /** Minuscules, sans accents : la recherche trouve « Électro » en tapant « electro ». */

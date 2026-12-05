@@ -1,7 +1,7 @@
 // Module Réseaux sociaux, écran « Relations » (nuit du 11/11/2026), chez Jérôme (racine, Affaires actif). Un test par critère du cahier (F1 à F7), nom commençant par son numéro,
 // UNE capture chacun dans tests/e2e/captures/reseauxsociaux-relations/ (« -telephone » sur téléphone). Données fictives uniquement.
 // Le même écran chez un client sans Affaires : tests/e2e/reseauxsociaux-relations-client.spec.js. Les règles pures : tests/reseauxsociaux-relations.test.js.
-import { test, expect, connecter, creerPersonne, creerActivite, ecrireDocument, lireDocument, listerDocuments, jour, estTelephone, attendreCalme, FIRESTORE, PROJET } from './outils.js';
+import { test, expect, connecter, creerPersonne, creerActivite, ecrireDocument, lireDocument, listerDocuments, jour, estTelephone, attendreCalme, FIRESTORE, PROJET, cocherFiltre } from './outils.js';
 
 const CAPTURES = 'e2e/captures/reseauxsociaux-relations';
 const capture = (page, nom) => page.screenshot({ path: `${CAPTURES}/${nom}${estTelephone(page) ? '-telephone' : ''}.png`, animations: 'disabled' });
@@ -117,7 +117,7 @@ test('F4 le filtre « À relancer seulement » ne garde que les cartes à badge 
   await creerPersonne('rel-7', { nom: 'Emmanuel Exemple', etiquettes: ['partenaire'] });
   await echange('rel-a7', 'rel-7', 10);
   await ouvrir(page);
-  await poserFiltres(page, (dialogue) => dialogue.getByLabel('À relancer seulement').check());
+  await poserFiltres(page, (dialogue) => cocherFiltre(dialogue.getByLabel('À relancer seulement')));
   await expect(page.locator('.carte-relation')).toHaveCount(2);
   await expect(page.locator('.carte-relation [data-badge="relancer"]')).toHaveCount(2);
   await expect(page.locator('.pastilles-actives')).toContainText('À relancer seulement');
@@ -137,10 +137,10 @@ test('F4 le filtre « À relancer seulement » ne garde que les cartes à badge 
 test('F4 le filtre « Catégorie » : Partenaire garde Farid, « Sans catégorie » garde ceux qui n’en ont pas', async ({ page }) => {
   await jeuDeSix();
   await ouvrir(page);
-  await poserFiltres(page, (dialogue) => dialogue.getByLabel('Partenaire').check());
+  await poserFiltres(page, (dialogue) => cocherFiltre(dialogue.getByLabel('Partenaire')));
   await expect(page.locator('.carte-relation')).toHaveCount(1);
   await expect(carte(page, 'rel-6')).toBeVisible();
-  await poserFiltres(page, async (dialogue) => { await dialogue.getByLabel('Partenaire').uncheck(); await dialogue.getByLabel('Sans catégorie').check(); });
+  await poserFiltres(page, async (dialogue) => { await cocherFiltre(dialogue.getByLabel('Partenaire'), false); await cocherFiltre(dialogue.getByLabel('Sans catégorie')); });
   await expect(page.locator('.carte-relation')).toHaveCount(5);
   await expect(carte(page, 'rel-6')).toHaveCount(0);
 });

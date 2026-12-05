@@ -3,7 +3,7 @@
 // Faux réseau : _faux-reseau-factures.js et la fausse porte des préférences (_faux-preferences.js : les trois fonctions de la migration 059). Noms inventés ; aucun prénom, aucune vraie donnée.
 import { fileURLToPath } from 'node:url';
 import { readFile } from 'node:fs/promises';
-import { test, expect, connecter, ecrireDocument } from './outils.js';
+import { test, expect, connecter, ecrireDocument, cocherFiltre } from './outils.js';
 import { FICHE, poserFauxReseau } from './_faux-reseau-factures.js';
 import { appelsPreferences, lignesPreferences } from './_faux-preferences.js';
 
@@ -41,7 +41,7 @@ async function enregistrerVue(page, nom) {
 }
 const filtrerFournisseur = async (page, nom) => {
   await page.locator('[data-action="filtres"]').click();
-  await fenetre(page).getByRole('checkbox', { name: nom }).check();
+  await cocherFiltre(fenetre(page).getByRole('checkbox', { name: nom }));
   await appliquer(page);
 };
 
@@ -115,7 +115,7 @@ test('P8.10 une colonne cachée reste filtrable par « Filtres » et reste dans 
   expect(await colonnes(page)).not.toContain('chantier');
   await page.locator('[data-action="filtres"]').click();
   await expect(fenetre(page).locator('[data-groupe="chantier"]')).toBeVisible();
-  await fenetre(page).getByRole('checkbox', { name: 'Villa Orvaline' }).check();
+  await cocherFiltre(fenetre(page).getByRole('checkbox', { name: 'Villa Orvaline' }));
   await appliquer(page);
   expect(await texteDe(phrase(page))).toContain('+ ton filtre : Chantier = Villa Orvaline');
   await capturer(page, 'P8.10-colonne-cachee-filtree');

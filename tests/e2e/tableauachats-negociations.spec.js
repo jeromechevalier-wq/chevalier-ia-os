@@ -5,7 +5,7 @@
 // Captures : par défaut tests/e2e/captures/tableauachats-negociations/ (non commitées) ; la variable CAPTURES_NEGOCIATION les range ailleurs.
 import { fileURLToPath } from 'node:url';
 import { readFile } from 'node:fs/promises';
-import { test, expect, connecter, ecrireDocument, attendreCalme, jour, ouvrirSectionReglages } from './outils.js';
+import { test, expect, connecter, ecrireDocument, attendreCalme, jour, ouvrirSectionReglages, cocherFiltre } from './outils.js';
 import { jeuTableauAchats } from '../fixtures/achats/tableauachats.js';
 
 const DOSSIER = process.env.CAPTURES_NEGOCIATION ? `${process.env.CAPTURES_NEGOCIATION.replace(/\/?$/, '/')}` : fileURLToPath(new URL('./captures/tableauachats-negociations/', import.meta.url));
@@ -534,9 +534,9 @@ test('N3 les lignes fermées se voient en cochant leurs états : une refusée ga
   const fenetre = page.locator('.dialogue-filtres');
   await expect(fenetre).toBeVisible();
   await fenetre.locator('[data-groupe="etat"] .liste-a-cases-bouton').click();
-  for (const e of ['a_negocier', 'en_discussion', 'accord']) await fenetre.locator(`input[data-cle="etats"][data-valeur="${e}"]`).uncheck();
-  await fenetre.locator('input[data-cle="etats"][data-valeur="terminee"]').check();
-  await fenetre.locator('input[data-cle="etats"][data-valeur="refusee"]').check();
+  for (const e of ['a_negocier', 'en_discussion', 'accord']) await cocherFiltre(fenetre.locator(`input[data-cle="etats"][data-valeur="${e}"]`), false);
+  await cocherFiltre(fenetre.locator('input[data-cle="etats"][data-valeur="terminee"]'));
+  await cocherFiltre(fenetre.locator('input[data-cle="etats"][data-valeur="refusee"]'));
   await capturer(page, info, 'N3-filtres');
   await page.getByRole('button', { name: 'Appliquer' }).click();
   await expect(lignes(page)).toHaveCount(2);
@@ -683,7 +683,7 @@ test('R-cde restes de la PR 909 : « Terminée sans résultat » dit le même te
   await ecran(page).locator('[data-action="filtres"]').click();
   const fenetre = page.locator('.dialogue-filtres');
   await fenetre.locator('[data-groupe="etat"] .liste-a-cases-bouton').click();
-  await fenetre.locator('input[data-cle="etats"][data-valeur="terminee"]').check();
+  await cocherFiltre(fenetre.locator('input[data-cle="etats"][data-valeur="terminee"]'));
   await page.getByRole('button', { name: 'Appliquer' }).click();
   const sr = ligne(page, 'dn-sans-resultat');
   for (const role of ['prix-obtenu', 'en-jeu', 'en-jeu-moyen']) await attendreManque(sr.locator(`td[data-role="${role}"]`), BULLES.sansResultat);
@@ -1334,7 +1334,7 @@ test('C2 une ligne « Terminée » ne montre plus de prix de référence actuel 
   await ecran(page).locator('[data-action="filtres"]').click();
   const fenetre = page.locator('.dialogue-filtres');
   await fenetre.locator('[data-groupe="etat"] .liste-a-cases-bouton').click();
-  await fenetre.locator('input[data-cle="etats"][data-valeur="terminee"]').check();
+  await cocherFiltre(fenetre.locator('input[data-cle="etats"][data-valeur="terminee"]'));
   await page.getByRole('button', { name: 'Appliquer' }).click();
   const cellule = ligne(page, 'dn-gravillon').locator('td[data-role="prix-reference"]');
   await attendreManque(cellule, 'Remplacée par une décision plus récente : regarde la ligne en cours.');
