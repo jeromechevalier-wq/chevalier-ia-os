@@ -10,6 +10,7 @@
 import { h, icone, vider, remplir, toast } from './ui.js';
 import { lien, naviguer } from './router.js';
 import { boutonTheme } from './shell.js';
+import { blocChargementEcran, blocEchecEcran } from './ecrans-differes.js';
 import { sectionMonEspace, sectionMembresEditable } from './mon-espace.js';
 import { sectionDeploiement } from './deploiement-ecran.js';
 import { sectionMesTests } from './mes-tests-ecran.js';
@@ -310,7 +311,22 @@ export function monterReglages(conteneur, segs, ctx) {
     const rendu = SECTIONS_ESPACE_RENDU[cible.id](c, etat);
     contenu.append(...rendu);
   } else {
-    contenu.append(...contenuModule(items.find((m) => m.id === cible.id), c, arrets).filter(Boolean));
+    // Les sections d'un module sont dans son fichier d'écrans, chargé à la demande (js/os/ecrans-differes.js) : on l'attend AVANT de ranger les sections (l'ordre du registre
+    // ne dépend jamais de l'ordre d'arrivée des fichiers). Déjà là, ou module sans fichier d'écrans : affichage immédiat, comme avant.
+    const item = items.find((m) => m.id === cible.id);
+    const poser = () => {
+      remplir(contenu, ...contenuModule(item, c, arrets).filter(Boolean));
+      if (segs[2]) setTimeout(() => amenerSection(contenu.querySelector(`[id="${CSS.escape(segs[2])}"]`), { block: 'start' }), 0); // adresse #/reglages/<module>/<id d'une section>
+    };
+    const attentes = item.modules.map((id) => c.apis.get(id)?.preparerReglages?.()).filter(Boolean); // null = fichier déjà là
+    if (!attentes.length) poser();
+    else {
+      contenu.append(blocChargementEcran());
+      Promise.all(attentes).then(() => { if (etat.vivant) poser(); }, (e) => {
+        console.warn('Chargement des réglages du module impossible', e);
+        if (etat.vivant) remplir(contenu, blocEchecEcran());
+      });
+    }
   }
 
   const lienMenu = (id, libelle, nomIcone, type) => h('a', {
@@ -333,10 +349,6 @@ export function monterReglages(conteneur, segs, ctx) {
     c.retourVillage ? h('a', { class: 'bouton bouton-discret reglages-retour-village', href: lien(c.retourVillage), dataset: { action: 'retour-village' } }, icone('chevron-left', { taille: 16 }), 'Retour au village') : null,
     h('header', { class: 'page-tete page-tete-reglages' }, h('div', {}, h('p', { class: 'etiquette', dataset: { nomEspace: '' } }, c.nomEspace), h('h1', {}, 'Réglages'))),
     h('div', { class: 'reglages-corps' }, menu, contenu)));
-
-  // Adresse #/reglages/<module>/<id d'une section> : on amène cette section à l'écran (même défilement que les raccourcis).
-  const versSection = cible.type === 'module' ? segs[2] : null;
-  if (versSection) setTimeout(() => amenerSection(contenu.querySelector(`[id="${CSS.escape(versSection)}"]`), { block: 'start' }), 0);
 
   courant = { arreter: () => { arrets.forEach((f) => f()); } };
   return arreterCourant;

@@ -1,0 +1,73 @@
+// Écrans d'un module chargés quand on les ouvre (étape 4B du temps de chargement, 05/12/2026).
+// Chaque module a un `index.js` léger (données, compteurs, recherche, « + ») monté à l'ouverture de la session, et un `ecrans.js` (tout ce qui dessine)
+// que ce fichier fait venir au premier affichage d'un écran du module, ou de ses réglages. Même code chez Jérôme et chez les clients.
+// Mode d'emploi : docs/creer-un-module.md (« index.js léger + ecrans.js »). État de chargement et d'erreur : docs/consignes-ui.md.
+import { h, remplir, vider } from './ui.js';
+
+export const MESSAGE_ECHEC_ECRAN = 'Cet écran n’a pas pu se charger.';
+
+/** Le rond qui tourne, dans la zone de l'écran (jamais toute la page : le menu reste utilisable). */
+export function blocChargementEcran() {
+  return h('div', { class: 'chargement-bloc', role: 'status', dataset: { role: 'chargement-ecran' } },
+    h('span', { class: 'rond-chargement' }), h('span', { class: 'sr-only' }, 'Chargement'));
+}
+
+/**
+ * Le message d'échec et son bouton « Réessayer », dans la zone de l'écran. « Réessayer » recharge la page, comme l'échec du montage (js/os/montage.js) :
+ * le navigateur retient l'échec d'un fichier importé tant que la page vit (un second `import()` échoue aussitôt, sans rien redemander). L'adresse et la
+ * connexion sont gardées : on revient au même écran.
+ */
+export function blocEchecEcran(reessayer = () => location.reload()) {
+  return h('div', { class: 'chargement-bloc echec-ecran', role: 'alert', dataset: { role: 'echec-ecran' } },
+    h('p', { class: 'erreur' }, MESSAGE_ECHEC_ECRAN),
+    h('button', { type: 'button', class: 'bouton', onclick: reessayer }, 'Réessayer'));
+}
+
+/**
+ * Les écrans d'un module, chargés à la demande. `importer` : `() => import('./ecrans.js')` (écrit dans le module, pour que l'adresse soit relative à lui).
+ * Renvoie :
+ *  - `afficher(conteneur, segs, ctx)` : même contrat que celui d'un module. Fichier déjà là : appel direct (rien ne change). Sinon : le rond de chargement,
+ *    puis l'écran quand le fichier arrive ; si l'utilisateur est parti entre-temps (autre écran, autre module), rien n'est monté. Renvoie toujours `quitter`.
+ *  - `reglages(page, ctx)` : les sections du module dans la page Réglages, si le fichier est là (la page attend `preparerReglages()` avant de l'appeler).
+ *  - `preparerReglages()` : null si le fichier d'écrans est déjà là, sinon sa promesse (js/os/reglages.js l'attend avant de ranger les sections).
+ *  - `charger()` : promesse du fichier d'écrans (pour une action du « + » ou un bouton posé ailleurs par le module).
+ *  - `charges()` : le fichier d'écrans s'il est arrivé, sinon null (pour `arreter()` : rien à arrêter si aucun écran n'a été ouvert).
+ */
+export function creerEcransDifferes(importer) {
+  let ecrans = null;
+  let attente = null;
+  let tour = 0; // +1 à chaque affichage demandé avant l'arrivée du fichier : seul le dernier monte son écran
+
+  function charger() {
+    if (ecrans) return Promise.resolve(ecrans);
+    attente ??= Promise.resolve().then(importer).then((m) => { ecrans = m; return m; }, (e) => { attente = null; throw e; });
+    return attente;
+  }
+
+  function afficher(conteneur, segs, ctx) {
+    if (ecrans) return ecrans.afficher(conteneur, segs, ctx);
+    const moi = ++tour;
+    let parti = false;
+    let quitterEcran = null;
+    remplir(conteneur, blocChargementEcran());
+    charger().then((m) => {
+      if (parti || moi !== tour) return; // l'utilisateur est déjà ailleurs
+      vider(conteneur);
+      const q = m.afficher(conteneur, segs, ctx);
+      if (typeof q === 'function') quitterEcran = q;
+    }, (e) => {
+      console.warn('Chargement de l’écran impossible', e);
+      if (parti || moi !== tour) return;
+      remplir(conteneur, blocEchecEcran());
+    });
+    return () => { parti = true; quitterEcran?.(); };
+  }
+
+  return {
+    afficher,
+    reglages: (page, ctx) => ecrans?.reglages?.(page, ctx),
+    preparerReglages: () => (ecrans ? null : charger()),
+    charger,
+    charges: () => ecrans,
+  };
+}
