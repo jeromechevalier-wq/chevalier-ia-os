@@ -267,7 +267,12 @@ end $$;`);
 declare v_compte text := current_setting('installer.compte'); v_role text;
 begin
   foreach v_role in array array[${ROLES_DU_COMPTE.map((r) => `'${r}'`).join(', ')}] loop
-    execute format('grant %I to %I with inherit false, set true', v_role, v_compte);
+    ${protegerAppartenances
+    // Instance partagée : une appartenance qui existe déjà (celle de la vraie porte) n'est JAMAIS regrantée ni changée ; seules les manquantes sont créées.
+    ? `if exists (select 1 from installer_appartenances_avant a join pg_catalog.pg_roles r on r.oid = a.roleid and r.rolname = v_role
+                  join pg_catalog.pg_roles c on c.oid = a.member and c.rolname = v_compte) then continue; end if;
+    `
+    : ''}execute format('grant %I to %I with inherit false, set true', v_role, v_compte);
   end loop;
 end $$;`);
   }
@@ -329,7 +334,11 @@ begin
   if v_compte <> '' then
     foreach v_role in array array[${ROLES_DU_COMPTE.map((r) => `'${r}'`).join(', ')}] loop
       if not pg_has_role(v_compte, v_role, 'set') then raise exception 'installer : le compte de connexion ne peut pas endosser %', v_role; end if;
-      if pg_has_role(v_compte, v_role, 'usage') then raise exception 'installer : le compte de connexion hérite des droits de % (attendu : inherit false)', v_role; end if;
+      ${protegerAppartenances
+    // Instance partagée : une appartenance préexistante peut hériter (c'est celle de la vraie porte) ; seule celle que le script vient de créer doit être inherit false.
+    ? `if pg_has_role(v_compte, v_role, 'usage') and not exists (select 1 from installer_appartenances_avant a join pg_catalog.pg_roles r on r.oid = a.roleid and r.rolname = v_role
+                                                                join pg_catalog.pg_roles c on c.oid = a.member and c.rolname = v_compte) then`
+    : "if pg_has_role(v_compte, v_role, 'usage') then"} raise exception 'installer : le compte de connexion hérite des droits de % (attendu : inherit false)', v_role; end if;
     end loop;
   end if;
 end $$;`);
