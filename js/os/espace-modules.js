@@ -8,7 +8,7 @@ import { cheminBaseClient } from './chemins.js';
 import { moduleAccessible, premiereRoute, routeModernisee, devisSansAffaires } from './registre.js';
 import { definirPrefixe, routeCourante, routeDepuisHash, segments, surChangementRoute, naviguer, lien, suivreLiensDuPrefixe } from './router.js';
 import { monterCoquille } from './shell.js';
-import { monterReglages } from './reglages.js';
+import { monterReglages } from './reglages-differe.js'; // la page Réglages n'est chargée qu'à son ouverture (étape 4B du temps de chargement)
 import { rendreJournal } from './journal.js';
 import { demarrerJournal, arreterJournal } from './journal-donnees.js';
 import { definirChezClient, definirLogoEspace } from './contexte.js';

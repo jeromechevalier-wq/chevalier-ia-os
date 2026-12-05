@@ -1,7 +1,9 @@
 // Étape 4A du temps de chargement (04/12/2026) : préchargement du noyau (index.html, scripts/prechargement.js) et montage parallèle des modules (js/os/montage.js).
 // Un test par critère de la spec (le nom commence par son numéro). Ordinateur seulement. Données d'exemple neutres, aucun réseau réel.
-//  C1 (partiel) nombre de fichiers JS de l'appli demandés entre l'ouverture de la page et l'accueil affiché : point de départ MESURÉ, gardé par un plafond ;
-//     la PR A ne retire aucun fichier (elle les fait demander plus tôt et en même temps) : la baisse de 35 % est l'objet de la PR B, qui abaissera ces plafonds.
+// Étape 4B (05/12/2026) : les écrans de chaque module sont chargés à l'ouverture (js/os/ecrans-differes.js) : les plafonds de C1 sont abaissés ici ; C2, C3, C6 à C8 des écrans
+// sont dans chargement-ecrans.spec.js.
+//  C1 nombre de fichiers JS de l'appli demandés entre l'ouverture de la page et l'accueil affiché, gardé par un plafond. La PR A n'en retirait aucun (elle les fait demander
+//     plus tôt et en même temps) ; la PR B les fait baisser d'au moins 35 % chez Jérôme (398 mesurés avant elle : au plus 258).
 //  C4 dans le navigateur : chaque fichier du noyau est demandé une seule fois (le préchargement ne double aucune demande), avant toute connexion.
 //  C6 un module dont le fichier ne se charge pas : message et « Réessayer », jamais de page blanche ni de session à moitié ouverte.
 //  C7 clic rapide : écran A puis tout de suite écran B n'affiche que B.
@@ -11,10 +13,13 @@ import { readFile } from 'node:fs/promises';
 import { fileURLToPath } from 'node:url';
 import { test, expect, connecter, connecterCompte, ecrireDocument, creerPersonne, JEROME, PROJET, FIRESTORE, URL_APP } from './outils.js';
 
-// Plafonds = valeur mesurée le 04/12/2026 sur cette branche + une marge de 25 fichiers (les PR en cours ajoutent des fichiers ; une vraie dérive fait échouer le test).
-// Mesuré : 386 fichiers chez Jérôme (compte d'essai, tous les modules de la racine), 178 chez un client (Affaires + Projets).
-const PLAFOND_JEROME = 411;
-const PLAFOND_CLIENT = 203;
+// Plafonds = valeur mesurée le 05/12/2026 (PR B, compte d'essai, accueil #/crm/accueil) + une marge d'une vingtaine de fichiers (une vraie dérive fait échouer le test).
+// Mesuré avant la PR B (main du 05/12/2026) : 398 fichiers chez Jérôme (tous les modules de la racine), 181 chez un client (Affaires + Projets).
+// Mesuré après : 206 chez Jérôme (moins 48 % ; le critère C1 demande au plus 258, soit moins 35 %), 164 chez un client, compté jusqu'à l'accueil AFFICHÉ comme chez Jérôme
+// (moins 9 % : son accueil EST un écran du module Affaires, dont les fiches importent les écrans des Projets ; chez lui, seule la page Réglages et quelques fichiers quittent
+// le démarrage). Le plafond de Jérôme reste sous 258 ; celui du client reste sous les 181 d'avant (marge courte, 8 fichiers : un chantier qui en ajoute le dit dans sa PR).
+const PLAFOND_JEROME = 228;
+const PLAFOND_CLIENT = 172;
 const ALICE = 'alice@exemple.test';
 const MESSAGE = 'Impossible de charger cette partie de l’application.';
 // Le noyau = l'entrée et les fichiers préchargés par index.html (liste tenue à jour par scripts/prechargement.js, vérifiée par tests/prechargement.test.js).
@@ -117,6 +122,7 @@ test.describe('chez un client de la plateforme', () => {
     await expect(page.locator('.coquille')).toBeVisible();
     await expect(page.locator('.menu').getByRole('link', { name: 'Personnes', exact: true })).toBeVisible();
     await expect(page.locator('.menu').getByRole('link', { name: 'Projets', exact: true })).toBeVisible();
+    await expect(page.locator('.page-accueil')).toBeVisible(); // comme chez Jérôme : on compte jusqu'à l'accueil AFFICHÉ (son fichier d'écrans est arrivé), pas jusqu'au menu
     info.annotations.push({ type: 'mesure', description: `${scripts.length} fichiers JS jusqu'à l'accueil du client` });
     console.log(`@@MESURE chargement-accueil client : ${scripts.length} fichiers JS`);
     expect(doubles(scripts), 'fichiers demandés deux fois').toEqual([]);

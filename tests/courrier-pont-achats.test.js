@@ -134,7 +134,7 @@ describe('Courrier PR 4 : liste fermée, voies, lectures', () => {
     try { const m = monter(); await m.trier(m.piece, 'facture'); await m.trier(monter().piece, 'sans_suite').catch(() => {}); } finally { globalThis.fetch = avant; }
     assert.equal(appels.length, 0);
     assert.deepEqual([...DOSSIERS], ['factures', 'courrier']);
-    for (const f of ['js/modules/achatsfactures']) assert.ok(!/courrier/i.test(lire(`${f}/index.js`)), 'l\'écran des Factures ne connaît pas Courrier');
+    for (const f of ['js/modules/achatsfactures']) for (const n of ['index.js', 'ecrans.js']) assert.ok(!/courrier/i.test(lire(`${f}/${n}`)), `l'écran des Factures ne connaît pas Courrier (${n})`);
   });
 });
 

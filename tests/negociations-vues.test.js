@@ -275,14 +275,14 @@ describe('P7.19 (node) interrupteur livré et crochet', () => {
     assert.equal((branche.match(/__negociationsVues/g) ?? []).length, 1);
     assert.match(branche, /MODE_EMULATEURS && window\.__negociationsVues === true/);
     assert.ok(!/essai/i.test(lire('js/modules/achatscommun/negociations-vues-branche.js')), 'le mot « essai » est verrouillé ailleurs (A64-1)');
-    const index = sansComm(lire('js/modules/tableauachats/index.js'));
+    const index = sansComm((lire('js/modules/tableauachats/index.js') + lire('js/modules/tableauachats/ecrans.js')));
     assert.ok(!/firebase/i.test(index) && !/__negociationsVues/.test(index));
     assert.match(index, /negociationsAVues\(NEGOCIATIONS_A_VUES\)/);
     const ecrans = [lire('js/modules/tableauachats/negociations.js'), ...VUES_FICHIERS.map(lire)].map(sansComm).join('\n');
     assert.ok(!/__negociationsVues/.test(ecrans), 'le choix est transmis à l’écran par option, jamais lu sur window');
   });
   test('P7.19 tableauachats/index.js passe `poste` à l’écran et lit le ctx de la coque ; les deux appelants de la coque le donnent', () => {
-    const index = sansComm(lire('js/modules/tableauachats/index.js'));
+    const index = sansComm((lire('js/modules/tableauachats/index.js') + lire('js/modules/tableauachats/ecrans.js')));
     assert.match(index, /afficher\(conteneur, segs, ctx = \{\}\)/);
     assert.match(index, /ctx\?\.poste/);
     assert.match(sansComm(lire('js/main.js')), /poste/);

@@ -289,7 +289,7 @@ describe('Classement des posts et catégories (règles pures)', () => {
 
 describe('D8 journal : libellés des tables du module', () => {
   test('D8 le `demarrer` du module déclare les libellés au Journal commun, et ils nomment « classement de post »', () => {
-    const index = lire('js/modules/reseauxsociaux/index.js');
+    const index = (lire('js/modules/reseauxsociaux/index.js') + lire('js/modules/reseauxsociaux/ecrans.js'));
     assert.match(index, /import \{ declarerLibellesJournal \} from '\.\.\/\.\.\/os\/journal\.js';/);
     const demarrer = index.slice(index.indexOf('export function demarrer'), index.indexOf('export function arreter'));
     assert.match(demarrer, /declarerLibellesJournal\(LIBELLES_JOURNAL\)/);
@@ -313,7 +313,7 @@ describe('Catégories : creerCategories (source)', () => {
   });
 
   test('le module ne lit jamais les activités ni les étiquettes de l\'état du CRM (vides quand Affaires est éteint) : il écoute les siennes', () => {
-    for (const f of ['donnees.js', 'aujourdhui.js', 'commun.js', 'index.js']) {
+    for (const f of ['donnees.js', 'aujourdhui.js', 'commun.js', 'index.js', 'ecrans.js']) {
       assert.doesNotMatch(sansCommentaires(lire(`js/modules/reseauxsociaux/${f}`)), /etatCrm\.(activites|etiquettes)\b|CRM\.etat\.(activites|etiquettes)\b/, f);
     }
     assert.match(d, /where\('type', '==', 'linkedin'\)/);

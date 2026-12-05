@@ -41,7 +41,7 @@ describe('PDF devis : règles du navigateur', () => {
 
   test('S4 la page « PDF » n’existe plus : plus de fichier, plus de route, l’ancienne adresse redirige ; les écrans n’écrivent jamais le champ pdf', () => {
     assert.equal(existsSync(fileURLToPath(new URL('../js/modules/devis/pdf-ecran.js', import.meta.url))), false);
-    const index = lire('js/modules/devis/index.js').replace(/\/\/.*$/gm, '');
+    const index = (lire('js/modules/devis/index.js') + lire('js/modules/devis/ecrans.js')).replace(/\/\/.*$/gm, '');
     assert.ok(!/pdf-ecran|rendrePdfDevis|memoriserOrigine|pdf: \(conteneur/.test(index));
     assert.match(index, /vue === 'pdf' && segs\[1\]/);
     assert.match(index, /naviguer\(routeApresPdfSupprime\(segs\[1\]\), \{ remplacer: true \}\)/); // remplacer : « retour » ne reboucle pas sur l'ancienne adresse
@@ -68,7 +68,7 @@ describe('PDF devis : plus aucune copie dans le Drive (décision du 27/10/2026)'
     assert.match(t, /Ouvrir le PDF/);
   });
   test('2 le module Devis ne s’inscrit plus au dossier de travail, et les fichiers de la copie n’existent plus', () => {
-    const index = code('js/modules/devis/index.js');
+    const index = code('js/modules/devis/index.js') + code('js/modules/devis/ecrans.js');
     assert.ok(!/DossierAffaire|apresDossierDeTravail|retirerCrochetDossier|essaiCors|firebaseConfig/.test(index));
     for (const f of ['js/modules/devis/drive-copie.js', 'js/modules/devis/dossier-travail.js', 'js/modules/crm/dossier-externe.js']) assert.equal(existsSync(fileURLToPath(new URL(`../${f}`, import.meta.url))), false, f);
     const lanceurs = code('js/modules/crm/lanceurs.js');
