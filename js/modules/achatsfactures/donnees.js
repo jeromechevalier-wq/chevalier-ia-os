@@ -175,8 +175,15 @@ export function creerDonnees({ client, actions }) {
    * Même lecture que la liste (table `factures`, colonnes nommées) ; renvoie null si la lecture est incomplète (jamais de chiffre inventé). Une erreur de lecture est levée.
    */
   async function compterFacturesAValider() {
-    const lue = await valeur(client).lire(TABLE_FACTURES, { colonnes: ['id'], filtres: filtresBaseDeLaVue(vueParId('a-controler')), tri: ['id'] });
-    return lue.tronque ? null : lue.lignes.length;
+    const vue = vueParId('a-controler');
+    const filtres = filtresBaseDeLaVue(vue);
+    if (filtres) { // cas normal : la base filtre, le nombre = les lignes lues
+      const lue = await valeur(client).lire(TABLE_FACTURES, { colonnes: ['id'], filtres, tri: ['id'] });
+      return lue.tronque ? null : lue.lignes.length;
+    }
+    // Garde-fou « filtres null » : la base ne sait pas filtrer cette vue (ou elle est absente) : jamais `filtres: null`, on lit sans filtre et la vue est appliquée ici.
+    const lue = await valeur(client).lire(TABLE_FACTURES, { colonnes: ['id', 'statut', 'archivee_le'], filtres: [], tri: ['id'] });
+    return lue.tronque || !vue ? null : appliquerVue(lue.lignes, vue).length;
   }
 
   /** Fiche rendue par « + Facture » (statut, date d'ajout, archivage) : sert à reconnaître une facture déjà ajoutée. null si elle est introuvable. */
@@ -195,7 +202,7 @@ export function creerDonnees({ client, actions }) {
    * Renvoie { ids, complete } ; `complete` = false si le plafond de lecture est atteint (le compteur dit alors « au moins »).
    */
   async function listerAValider() {
-    const r = await valeur(client).lire(TABLE_FACTURES, { colonnes: COLONNES_PILE, filtres: filtresBaseDeLaVue(vueParId('a-controler')), tri: [{ col: 'created_at', asc: true }, 'id'] });
+    const r = await valeur(client).lire(TABLE_FACTURES, { colonnes: COLONNES_PILE, filtres: filtresBaseDeLaVue(vueParId('a-controler')) ?? [] /* garde-fou : jamais `filtres: null` (la vue est ré-appliquée ensuite) */, tri: [{ col: 'created_at', asc: true }, 'id'] });
     return { ids: appliquerVue(r.lignes, vueParId('a-controler')).map((f) => f.id), complete: !r.tronque };
   }
 

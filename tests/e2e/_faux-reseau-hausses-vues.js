@@ -3,6 +3,7 @@
 // (v_negociations, v_discussions, comme tests/e2e/tableauachats-negociations.spec.js), un mode `negociationsLentes` (la réponse attend `window.__libererNegociations()`), un mode `plafondPrix`
 // (v_td_prix_lignes plafonnée) et un jeu qui contient tous les cas de la page à vues. Aucun crochet d'autres écrans. Données inventées (dépôt public) : fournisseurs de fixtures/achats/tableauachats.js.
 import { ecrireDocument, jour } from './outils.js';
+import { poserFauxPreferences } from './_faux-preferences.js';
 import { jeuTableauAchats, haussesLigne } from '../fixtures/achats/tableauachats.js';
 import { FICHE, ligneNeg, discussionDe } from './_faux-reseau-negociations.js';
 
@@ -70,6 +71,7 @@ function articlesDeLaPageAVues() {
  */
 export async function poserBase(page, modes = {}) {
   await ecrireDocument('base_parametres/connexion', FICHE());
+  await poserFauxPreferences(page, modes.preferences ?? {}); // PR P8 : la fausse porte des préférences (aucune préférence par défaut)
   const jeu = jeuTableauAchats(jour);
   const m = { ...modesDeLaPageAVues(), ...modes };
   await page.addInitScript(([donnees, m]) => {
@@ -82,6 +84,8 @@ export async function poserBase(page, modes = {}) {
       claims: { role: 'authenticated', espace_base: 'espace-essai', email: 'gestion@exemple.fr' },
       fetchImpl: async (url, init = {}) => {
         const u = new URL(url);
+        const pref = window.__fauxPreferences?.traiter(u, init);
+        if (pref) return pref;
         window.__requetes.push({ hote: u.hostname, chemin: u.pathname, requete: Object.fromEntries(u.searchParams), methode: init.method, autorisation: (init.headers || {}).Authorization });
         if (u.pathname.startsWith('/action/')) {
           const corps = JSON.parse(init.body || '{}');

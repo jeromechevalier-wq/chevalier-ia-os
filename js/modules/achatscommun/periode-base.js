@@ -51,16 +51,48 @@ export async function recompterHaussesATraiter({ c = null, annoncer = null } = {
   }
 }
 
+/** Une lecture réussie du nombre « Négociations » reste partagée 5 s : le menu (au premier affichage) et l'écran qui s'ouvre ensemble ne lisent la base qu'une fois. */
+export const GARDE_LECTURE_NEGOCIATIONS = 5000;
+let lectureNegociations = null;
+let lectureNegociationsFinie = 0;
+let lectureNegociationsConsommee = false; // l'écran a déjà pris cette lecture : un retour sur l'onglet doit relire pour de vrai
+/** Même promesse pour les appels simultanés ou rapprochés (5 s) ; une erreur n'est jamais gardée ; `maintenant` se remplace dans les tests. */
+export function lireNegociationsPartage(lire, maintenant = Date.now) {
+  if (lectureNegociations && (lectureNegociationsFinie === 0 || maintenant() - lectureNegociationsFinie < GARDE_LECTURE_NEGOCIATIONS)) return lectureNegociations;
+  const p = Promise.resolve().then(lire);
+  lectureNegociations = p;
+  lectureNegociationsFinie = 0;
+  lectureNegociationsConsommee = false;
+  p.then(() => { if (lectureNegociations === p) lectureNegociationsFinie = maintenant(); }, () => { if (lectureNegociations === p) lectureNegociations = null; });
+  return p;
+}
+/** Oublie la lecture partagée : après un geste (accepter, noter, contacter), le nombre se relit pour de vrai. */
+export function oublierLectureNegociations() { lectureNegociations = null; lectureNegociationsFinie = 0; lectureNegociationsConsommee = false; }
+/**
+ * Lecture de l'ÉCRAN : il prend la lecture partagée seulement si le menu l'a faite (≤ 5 s) et si l'écran ne l'a pas déjà prise ; sinon (retour sur l'onglet, deuxième passage)
+ * il lit pour de vrai, et le menu peut ensuite reprendre cette lecture neuve.
+ */
+export function lireNegociationsPourEcran(lire, maintenant = Date.now) {
+  const valide = lectureNegociations && (lectureNegociationsFinie === 0 || maintenant() - lectureNegociationsFinie < GARDE_LECTURE_NEGOCIATIONS);
+  if (valide && !lectureNegociationsConsommee) { lectureNegociationsConsommee = true; return lectureNegociations; }
+  oublierLectureNegociations();
+  const p = lireNegociationsPartage(lire, maintenant);
+  lectureNegociationsConsommee = true;
+  return p;
+}
+
 /**
  * Négociation des hausses : après avoir noté un résultat, cliqué « À négocier », contacté le fournisseur, le nombre « Négociations » du menu est recompté par la base. Vue absente (base sans 048) ou
  * lecture en échec : compteur inconnu (le menu n'affiche rien, jamais un faux 0). `c` et `annoncer` se remplacent dans les tests.
  */
-export async function recompterNegociations({ c = null, annoncer = null } = {}) {
+export async function recompterNegociations({ c = null, annoncer = null, partage = false } = {}) {
   const dire = annoncer ?? (await import('../../os/badges.js')).annoncerCompteur;
+  if (!partage) oublierLectureNegociations();
   try {
     if (!c) { const a = await acces(); await a.connexionPrete(); c = a.clientBase(); }
     // Partie 2 (02/12/2026) : UN seul calcul du nombre (négociations à négocier et en discussion), celui de compterNegociations (negociations-donnees.js).
-    dire(CLE_COMPTEUR_NEGOCIATIONS, await compterNegociations(c));
+    // `partage` : lecture partagée avec le menu (voir lireNegociationsPartage) ; sans lui (après un geste), toujours une lecture neuve.
+    dire(CLE_COMPTEUR_NEGOCIATIONS, partage ? await lireNegociationsPourEcran(() => compterNegociations(c)) : await compterNegociations(c));
   } catch (e) {
     console.warn('Négociations à traiter : compteur non relu', e?.code ?? e?.message);
     dire(CLE_COMPTEUR_NEGOCIATIONS, null);

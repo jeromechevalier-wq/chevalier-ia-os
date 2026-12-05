@@ -35,6 +35,11 @@ import {
 } from './negociations-logique.js';
 import { VUES_NEGOCIATIONS, VUE_PAR_DEFAUT, vueParId, vueLisible, appliquerVue, phraseNegociations, adresseDeVue, BULLE_VUE_ILLISIBLE, MOTS_EFFACER } from './vues-negociations.js';
 import { etatApresChangementDeVue, etatValide, filtresAjoutesVides } from './etat-negociations.js';
+import { creerPreferencesListe } from '../achatscommun/preferences-listes-ecran.js';
+import { estIdDeVuePerso } from '../achatscommun/preferences-listes.js';
+
+/** PR P8 : les colonnes que la personne peut cacher ou déplacer : toutes sauf « Action » (ses boutons restent toujours là, en dernière colonne). */
+const COLONNES_AU_CHOIX = COLONNES.filter((c) => c.id !== 'action');
 
 const CLE_TRI = 'tri.negociations';
 const TEXTES_VUES = Object.freeze({ fournisseurInconnu: 'Fournisseur non reconnu sur cette négociation : sa fiche ne peut pas s’ouvrir.' });
@@ -128,6 +133,10 @@ export function rendreNegociations(conteneur, { lire = lireEcranNegociations, ve
   const ouverts = new Set(); // lignes (clé : la décision) dont « voir tout » est ouvert
   let numeroLecture = 0;
   let affiches = [];
+  // PR P8 (page à vues seulement) : les colonnes choisies et les vues enregistrées de la personne (lecture facultative, la liste ne l'attend pas).
+  const prefs = dev ? creerPreferencesListe({ typeListe: 'negociation', colonnes: COLONNES_AU_CHOIX, etatValide, nomsFournis: VUES_NEGOCIATIONS.map((v) => v.nom), lireEtat: () => etatCourant(), raisonIllisible: BULLE_VUE_ILLISIBLE, colonneTriee: () => tri.critere }) : null;
+  /** Les colonnes du tableau : toutes dans l'ancienne page ; dans la page à vues, celles que la personne a choisies, dans son ordre, puis « Action ». */
+  const colonnesAffichees = () => (prefs ? [...prefs.ids().map((id) => COLONNES.find((c) => c.id === id)).filter(Boolean), COLONNES.find((c) => c.id === 'action')] : COLONNES);
 
   const compteur = dev ? h('div', { class: 'zone-phrase', 'aria-live': 'polite', dataset: { role: 'neg-compteur' } }) : h('span', { class: 'compteur-liste', 'aria-live': 'polite', dataset: { role: 'neg-compteur' } });
   const zoneTitre = dev ? h('div', { class: 'zone-titre-vue' }) : null;
@@ -144,7 +153,7 @@ export function rendreNegociations(conteneur, { lire = lireEcranNegociations, ve
   const choixTri = selecteurTri({ options: CRITERES_TRI, valeur: tri.critere, sens: tri.sens, surChangement: (t) => changerTri(t) });
   const barre = barreListe({
     recherche: { placeholder: 'Rechercher un article', libelleAria: 'Rechercher un article', valeur: criteres.recherche, surSaisie: (v) => { criteres = { ...criteres, recherche: v }; rendre(); } },
-    elements: { filtres: boutonFiltres, pastilles: dev ? null : zonePastilles }, tri: choixTri.element,
+    elements: { filtres: boutonFiltres, colonnes: prefs?.bouton ?? null, pastilles: dev ? null : zonePastilles }, tri: choixTri.element,
   });
   barre.element.hidden = true;
   boutonExport.disabled = true;
@@ -169,12 +178,29 @@ export function rendreNegociations(conteneur, { lire = lireEcranNegociations, ve
     const filtresAjoutes = Object.fromEntries(Object.keys(modele).map((k) => [k, Array.isArray(modele[k]) ? [...(ajoutes[k] ?? [])] : (ajoutes[k] ?? '')]));
     return { typeListe: 'negociation', vue: vueId, filtresAjoutes, recherche: recherche ?? '', tri: { critere: tri.critere, sens: tri.sens }, page: null, ligneOuverte: null };
   }
-  const groupesDeVues = () => [{ titre: 'Vues fournies', vues: VUES_NEGOCIATIONS.map((v) => ({ id: v.id, nom: v.nom, lisible: vueLisible(v), raison: BULLE_VUE_ILLISIBLE })) }];
+  const groupesDeVues = () => [{ titre: 'Vues fournies', vues: VUES_NEGOCIATIONS.map((v) => ({ id: v.id, nom: v.nom, lisible: vueLisible(v), raison: BULLE_VUE_ILLISIBLE })) }, prefs.groupeMesVues()];
   function majTitre() {
-    remplir(zoneTitre, boutonVue({ nom: vueParId(vueId)?.nom ?? '', groupes: groupesDeVues(), courante: vueId, surChoix: changerVueListe }), iconeInfo(EXPLICATION, TITRE));
+    const perso = prefs.active();
+    remplir(zoneTitre, boutonVue({ nom: perso?.nom ?? vueParId(vueId)?.nom ?? '', groupes: groupesDeVues(), courante: perso?.id ?? vueId, surChoix: changerVueListe,
+      surEnregistrer: () => { void prefs.enregistrerNouvelle(); }, surRetirer: (id) => { void prefs.retirer(id); } }), iconeInfo(EXPLICATION, TITRE));
+  }
+  /** PR P8 : une vue de la personne = sa vue fournie de départ, ses filtres (posés comme filtres ajoutés : la phrase les dit, le « ✕ » les retire), son tri et ses colonnes. */
+  function ouvrirVuePerso(id) {
+    const v = prefs.vuePerso(id);
+    if (!v || (prefs.active()?.id === id && !ligneSeuleActive())) return;
+    prefs.activer(v);
+    const f = JSON.parse(JSON.stringify(v.etat.filtresAjoutes));
+    vueId = v.etat.vue; criteres = { ...CRITERES_VIDES, ...f, recherche: '' }; tri = { ...v.etat.tri };
+    majChampRecherche();
+    avisVue.hidden = true; avisVue.textContent = '';
+    remplacerAdresse(adresseDeVue(vueId, vues.aVues)); // l'adresse reste celle de la vue fournie de départ (une vue de la personne n'a pas d'adresse)
+    majTitre(); rendre();
+    zoneTitre.querySelector('button')?.focus();
   }
   function changerVueListe(id) {
-    if (!vueParId(id) || (id === vueId && !ligneSeuleActive())) return;
+    if (estIdDeVuePerso(id)) { ouvrirVuePerso(id); return; }
+    if (!vueParId(id) || (id === vueId && !ligneSeuleActive() && !prefs.active())) return;
+    prefs.activer(null);
     const e = etatApresChangementDeVue(etatCourant(), id); // Q5 : les filtres ajoutés et la recherche sont retirés, le tri est gardé
     vueId = e.vue; criteres = { ...CRITERES_VIDES };
     majChampRecherche();
@@ -195,6 +221,8 @@ export function rendreNegociations(conteneur, { lire = lireEcranNegociations, ve
   /** Clic ou touche Entrée sur une ligne : l'onglet du fournisseur (un seul chemin : `vues.ouvrirLigne`), sauf sur ses boutons et liens. */
   const surOuverture = (l) => (e) => { if (e.type === 'click' ? !e.target.closest('a, button') : (e.key === 'Enter' && e.target === e.currentTarget)) vues.ouvrirLigne(l); };
   const ouvrable = (l) => dev && typeof vues.ouvrirLigne === 'function' && Boolean(l.fournisseur_id);
+  // PR P8 : les préférences arrivées (ou changées) redessinent le titre et le tableau ; la liste ne les a pas attendues.
+  prefs?.ecouter(() => { if (!vivant) return; majTitre(); rendre(); });
   if (dev) majTitre();
 
   // ------------------------------------------------------------ lecture
@@ -204,7 +232,7 @@ export function rendreNegociations(conteneur, { lire = lireEcranNegociations, ve
     try { etat = (await verifier(forcer)).etat; } catch (e) { console.warn('Accès à la base : vérification impossible', e?.code ?? e?.message); }
     if (!vivant) return;
     etatAcces = etat;
-    if (etat === 'connecte') await charger(false); else rendre();
+    if (etat === 'connecte') { void prefs?.charger(); await charger(false); } else rendre();
   }
   /** Lit les négociations (obligatoire) et les dépenses des fournisseurs (facultatif : sans elles, les lettres suivent l'ordre alphabétique et l'écran le dit). */
   async function charger(silencieux) {
@@ -221,7 +249,7 @@ export function rendreNegociations(conteneur, { lire = lireEcranNegociations, ve
       lettres = r.factures === null ? lettresSecours(lignes)
         : lettresFournisseurs(r.factures, fenetrePeriode(), lignes.map((l) => ({ fournisseur_id: l.fournisseur_id, fournisseur: l.fournisseur })).filter((p) => p.fournisseur_id));
       lecture = 'ok';
-      if (dev && !silencieux) void (recompter ?? recompterNegociations)(); // le chiffre du menu suit la liste revenue (nécessaire au retour sur l'onglet : la coque ne relit pas) 
+      if (dev && !silencieux) void (recompter ?? (() => recompterNegociations({ partage: true })))(); // partage = prend la lecture du menu une seule fois (voir lireNegociationsPourEcran) // le chiffre du menu suit la liste revenue (nécessaire au retour sur l'onglet : la coque ne relit pas) 
     } catch (e) {
       if (!vivant || numero !== numeroLecture) return true;
       if (e?.code === 'reconnexion') { etatAcces = 'reconnexion'; rendre(); return false; }
@@ -324,34 +352,39 @@ export function rendreNegociations(conteneur, { lire = lireEcranNegociations, ve
     const obtenu = textesPrixObtenu(l);
     const refActuel = prixReferenceActuel(l);
     const clic = ouvrable(l) ? { tabIndex: 0, 'aria-label': `Ouvrir la fiche du fournisseur : ${l.fournisseur || 'Fournisseur'}`, onclick: surOuverture(l), onkeydown: surOuverture(l) } : {};
-    const tr = h('tr', { class: `ligne-liste neg-ligne${estEnRetard(l) ? ' neg-retard' : ''}`, dataset: { decision: l.decision_id, etat: l.etat_discussion }, ...clic },
-      h('td', { dataset: { libelle: 'Article', role: 'article' } }, texteCoupe(l, nomArticle(l), 'article-nom'), l.reference_fournisseur && l.designation ? h('span', { class: 'neg-sous' }, `réf. ${l.reference_fournisseur}`) : null,
+    // PR P8 : une case par colonne (clé = identifiant de COLONNES) ; la ligne montre les colonnes choisies, dans l'ordre choisi.
+    const cases = {
+      article: h('td', { dataset: { libelle: 'Article', role: 'article' } }, texteCoupe(l, nomArticle(l), 'article-nom'), l.reference_fournisseur && l.designation ? h('span', { class: 'neg-sous' }, `réf. ${l.reference_fournisseur}`) : null,
         l.facture_origine_id ? h('a', { class: 'ta-lien neg-sous neg-facture', href: lien(`achatsfactures/examiner/${l.facture_origine_id}`), dataset: { role: 'neg-facture' } }, texteFacture(l)) : null),
-      h('td', { dataset: { libelle: 'Fournisseur', role: 'fournisseur' } }, h('span', { class: 'cg-lettre', title: l.fournisseur, dataset: { role: 'lettre' } }, lettreDe(l)), dev && !l.fournisseur_id ? iconeInfo(TEXTES_VUES.fournisseurInconnu, 'Fournisseur') : null),
-      h('td', { class: 'neg-droite', dataset: { libelle: 'Prix de référence', role: 'prix-reference' } }, caseNouvelle(l, refActuel.montant !== null ? prixDe(refActuel.montant) : null, l.etat_discussion === 'terminee' ? BULLES_NEGOCIATION.prixReferenceVide : BULLES_NEGOCIATION.prixReferenceActuelVide, 'Prix de référence', 'prix-reference-valeur'),
+      fournisseur: h('td', { dataset: { libelle: 'Fournisseur', role: 'fournisseur' } }, h('span', { class: 'cg-lettre', title: l.fournisseur, dataset: { role: 'lettre' } }, lettreDe(l)), dev && !l.fournisseur_id ? iconeInfo(TEXTES_VUES.fournisseurInconnu, 'Fournisseur') : null),
+      prix_reference: h('td', { class: 'neg-droite', dataset: { libelle: 'Prix de référence', role: 'prix-reference' } }, caseNouvelle(l, refActuel.montant !== null ? prixDe(refActuel.montant) : null, l.etat_discussion === 'terminee' ? BULLES_NEGOCIATION.prixReferenceVide : BULLES_NEGOCIATION.prixReferenceActuelVide, 'Prix de référence', 'prix-reference-valeur'),
         refActuel.avant !== null ? h('span', { class: 'neg-sous', dataset: { role: 'prix-reference-avant' } }, `avant : ${prixDe(refActuel.avant)}`) : null),
-      h('td', { class: 'neg-droite', dataset: { libelle: 'Prix facturé', role: 'prix-avant' } }, prixOuManque(l.prix_avant !== null, avant.dernier, BULLES_NEGOCIATION.dernierPrixInconnu, 'Prix facturé', 'dernier-prix-manquant'), avant.quand ? h('span', { class: 'neg-sous' }, avant.quand) : null,
+      prix_avant: h('td', { class: 'neg-droite', dataset: { libelle: 'Prix facturé', role: 'prix-avant' } }, prixOuManque(l.prix_avant !== null, avant.dernier, BULLES_NEGOCIATION.dernierPrixInconnu, 'Prix facturé', 'dernier-prix-manquant'), avant.quand ? h('span', { class: 'neg-sous' }, avant.quand) : null,
         avant.moyen ? [h('span', { class: 'neg-prix' }, avant.moyen), h('span', { class: 'neg-sous' }, avant.libelleMoyen)] : prixOuManque(false, '', BULLES_NEGOCIATION.prixMoyenInconnu, 'Prix moyen', 'prix-moyen-manquant')),
-      h('td', { class: 'neg-droite', dataset: { libelle: 'Prix convenu', role: 'prix-obtenu' } }, obtenu.montant ? [h('span', { class: 'neg-prix' }, obtenu.montant), obtenu.suite ? h('span', { class: 'neg-sous' }, obtenu.suite) : null] : obtenuSansMontant(l, obtenu)),
-      h('td', { class: 'neg-droite', dataset: { libelle: 'Somme remboursée', role: 'somme-remboursee' } }, l.somme_remboursee > 0 ? h('span', { class: 'neg-prix', dataset: { role: 'somme-valeur' } }, prixDe(l.somme_remboursee))
+      prix_obtenu: h('td', { class: 'neg-droite', dataset: { libelle: 'Prix convenu', role: 'prix-obtenu' } }, obtenu.montant ? [h('span', { class: 'neg-prix' }, obtenu.montant), obtenu.suite ? h('span', { class: 'neg-sous' }, obtenu.suite) : null] : obtenuSansMontant(l, obtenu)),
+      somme_remboursee: h('td', { class: 'neg-droite', dataset: { libelle: 'Somme remboursée', role: 'somme-remboursee' } }, l.somme_remboursee > 0 ? h('span', { class: 'neg-prix', dataset: { role: 'somme-valeur' } }, prixDe(l.somme_remboursee))
         : h('span', { class: 'neg-prix', dataset: { role: 'somme-manquante' } }, valeurManquante(bulleCaseNouvelle(l, aBoutonNoter(l) ? bullePasEncoreDeResultat(l) : BULLES_NEGOCIATION.sommeVide), 'Somme remboursée'))),
-      celluleJeu(l, false), celluleJeu(l, true),
-      h('td', { dataset: { libelle: 'Depuis', role: 'depuis' } }, depuisDe(l), l.jours_depuis !== null ? h('span', { class: 'neg-sous' }, texteJours(l.jours_depuis)) : null),
-      h('td', { dataset: { libelle: 'État', role: 'etat' } },
+      en_jeu: celluleJeu(l, false),
+      en_jeu_moyen: celluleJeu(l, true),
+      depuis: h('td', { dataset: { libelle: 'Depuis', role: 'depuis' } }, depuisDe(l), l.jours_depuis !== null ? h('span', { class: 'neg-sous' }, texteJours(l.jours_depuis)) : null),
+      etat: h('td', { dataset: { libelle: 'État', role: 'etat' } },
         h('span', { class: `ta-hausse-pastille ${p.classe}`, dataset: { role: 'neg-pastille' } }, p.libelle),
         sous ? h('span', { class: `neg-sous${sous.retard ? ' neg-sous-retard' : ''}`, dataset: { role: 'neg-sous-pastille' } }, sous.texte) : null,
         fin ? h('span', { class: 'neg-sous', dataset: { role: 'neg-fin' } }, fin) : null,
         l.note ? texteCoupe(l, `Note : ${l.note}`, 'note', 'neg-sous neg-note') : null,
         // Note de suivi (053) : écrite sans résultat ; la même présentation que la note d'un résultat, et seulement tant qu'aucun résultat n'est noté (jamais les deux).
         noteSuiviVisible(l) ? texteCoupe(l, `Note : ${noteSuiviVisible(l)}`, 'note-suivi', 'neg-sous neg-note') : null),
-      celluleAction(l));
+      action: celluleAction(l),
+    };
+    const tr = h('tr', { class: `ligne-liste neg-ligne${estEnRetard(l) ? ' neg-retard' : ''}`, dataset: { decision: l.decision_id, etat: l.etat_discussion }, ...clic },
+      colonnesAffichees().map((c) => cases[c.id]));
     if (!ouverts.has(l.cle)) return [tr];
     // La ligne ouverte : le texte entier sur toute la largeur, sous un titre en petites capitales, puis « réduire ». La raison d'une case « – ⓘ » est dans sa bulle, plus ici ; restent l'article,
     // la note, et le texte entier d'une information écrite dans la case (jamais « – ⓘ »).
     const jeu = [[false, 'En jeu sur un an, au dernier prix'], [true, 'En jeu sur un an, au prix moyen']].map(([m, titre]) => ({ titre, e: enJeuDe(l, m), bulle: bulleEnJeu(l, m) ?? zeroEnJeu(l, m)?.bulle })).filter((x) => !x.e.montant && !x.bulle);
     const bloc = (titre, contenu, role) => h('div', { class: 'neg-detail-bloc', dataset: { role } }, h('p', { class: 'neg-detail-titre' }, titre), h('p', { class: 'neg-detail-texte' }, contenu));
     const detail = h('tr', { class: 'neg-detail', dataset: { role: 'neg-detail', decision: l.decision_id } },
-      h('td', { colspan: String(COLONNES.length), class: 'neg-detail-cellule' },
+      h('td', { colspan: String(colonnesAffichees().length), class: 'neg-detail-cellule' },
         bloc('Article (texte entier)', `${nomArticle(l)}${l.reference_fournisseur && l.designation ? ` · réf. ${l.reference_fournisseur}` : ''}`, 'article-entier'),
         l.note ? bloc('Note de la négociation (texte entier)', l.note, 'note-entiere') : null,
         noteSuiviVisible(l) ? bloc('Note de suivi (texte entier)', noteSuiviVisible(l), 'note-suivi-entiere') : null,
@@ -374,7 +407,7 @@ export function rendreNegociations(conteneur, { lire = lireEcranNegociations, ve
   }
   function tableau(liste) {
     return h('div', { class: 'zone-tableau' }, h('table', { class: 'tableau tableau-negociations', dataset: { role: 'tableau-negociations' } },
-      h('thead', {}, h('tr', {}, COLONNES.map((c) => enteteColonne(c)))),
+      h('thead', {}, h('tr', {}, colonnesAffichees().map((c) => enteteColonne(c)))),
       h('tbody', {}, liste.flatMap(ligneDe))));
   }
   function legende(liste) {
@@ -469,5 +502,5 @@ export function rendreNegociations(conteneur, { lire = lireEcranNegociations, ve
   void document.fonts?.ready?.then(remesurer);
   rendre();
   void verifierPuisLire(false);
-  return () => { vivant = false; window.removeEventListener('resize', remesurer); };
+  return () => { vivant = false; window.removeEventListener('resize', remesurer); prefs?.arreter(); };
 }

@@ -2,6 +2,7 @@
 // plus la lecture des fiches des fournisseurs (table `fournisseurs`, lue par l'onglet du fournisseur) et une panne simulée `fournisseursEnPanne`. Aucun crochet de Factures (`__pileFactures`, `__facturesVues`).
 // Fausses données inventées (dépôt public) : fournisseurs f-aciers, f-beton, f-quinc.
 import { ecrireDocument, jour } from './outils.js';
+import { poserFauxPreferences } from './_faux-preferences.js';
 import { jeuTableauAchats } from '../fixtures/achats/tableauachats.js';
 
 export const https = (hote, chemin = '') => `${['https', ''].join(':')}//${hote}${chemin}`;
@@ -61,6 +62,7 @@ export const discussionDe = (n) => ({
  */
 export async function poserBase(page, modes = {}) {
   await ecrireDocument('base_parametres/connexion', FICHE());
+  await poserFauxPreferences(page, modes.preferences ?? {}); // PR P8 : la fausse porte des préférences (aucune préférence par défaut)
   const jeu = jeuTableauAchats(jour);
   const m = { negociations: jeuNegociations(), fournisseurs: FOURNISSEURS_FICHES(), ...modes };
   if (!('discussions' in modes) && Array.isArray(m.negociations)) m.discussions = m.negociations.map(discussionDe); // 052 : déduites des négociations, comme le ferait la base
@@ -75,6 +77,8 @@ export async function poserBase(page, modes = {}) {
       claims: { role: 'authenticated', espace_base: 'espace-essai', email: moi },
       fetchImpl: async (url, init = {}) => {
         const u = new URL(url);
+        const pref = window.__fauxPreferences?.traiter(u, init);
+        if (pref) return pref;
         window.__requetes.push({ chemin: u.pathname, requete: Object.fromEntries(u.searchParams), methode: init.method });
         if (u.pathname.startsWith('/action/')) {
           const corps = JSON.parse(init.body || '{}');
