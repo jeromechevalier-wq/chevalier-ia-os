@@ -63,6 +63,7 @@ const discussionDe = (n) => ({
  * (POST /action/noter_contact_decision) passe la discussion « en_discussion ». Puis la relecture le montre.
  */
 async function poserBase(page, modes = {}) {
+  await page.addInitScript(() => { window.__negociationsAncienne = true; window.__haussesAncienne = true; }); // ce fichier teste les ANCIENNES pages Négociations et Prix et hausses (code gardé en sommeil) : les pages livrées sont les pages à vues
   await ecrireDocument('base_parametres/connexion', FICHE());
   const jeu = jeuTableauAchats(jour);
   const m = { negociations: jeuNegociations(), ...modes };

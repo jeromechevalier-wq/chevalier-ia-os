@@ -111,7 +111,7 @@ export function phraseHausses({ vue: v, articles, groupes, tri, filtresAjoutes, 
  * Interrupteur de la page à vues. Faux : `tableauachats/tableau/hausses` ouvre l'ANCIENNE page et la page à vues n'est joignable que par `…/hausses/dev/<vue>` ; vrai : la page à vues est LA page
  * (adresses canoniques). Retour arrière en une ligne. Passer à vrai seulement après l'essai par le propriétaire, et aligner alors les tests de l'inventaire de la PR.
  */
-export const HAUSSES_A_VUES = false;
+export const HAUSSES_A_VUES = true;
 const BASE = 'tableauachats/tableau/hausses';
 
 /** L'adresse (sans « # ») d'une vue. `aVues` faux : `…/hausses/dev/<id>` ; vrai : `a-traiter` = `tableauachats/tableau/hausses` (l'adresse du menu), les autres `…/hausses/<id>`. */

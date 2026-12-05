@@ -113,7 +113,7 @@ describe('P9.4 adresses', () => {
     assert.equal(vueDeSegments(['zzz'], true).inconnue, true);
     assert.equal(vueDeSegments(['tous', 'x'], true).inconnue, true);
     for (const x of [[], null, undefined, 'x', [''], 12]) assert.doesNotThrow(() => vueDeSegments(x, true));
-    assert.equal(HAUSSES_A_VUES, false);
+    assert.equal(HAUSSES_A_VUES, true);
   });
 });
 
@@ -157,8 +157,8 @@ describe('P9.5 l’état gardé', () => {
 });
 
 describe('P9.19 interrupteur livré et crochet (node)', () => {
-  test('P9.19 faux ; crochet unique derrière MODE_EMULATEURS ; index.js ne cite ni firebase ni le crochet', () => {
-    assert.equal(HAUSSES_A_VUES, false);
+  test('P9.19 allumé ; crochet unique derrière MODE_EMULATEURS ; index.js ne cite ni firebase ni le crochet', () => {
+    assert.equal(HAUSSES_A_VUES, true);
     const branche = sansComm(lire('js/modules/achatscommun/hausses-vues-branche.js'));
     assert.equal(branche.match(/__haussesVues/g).length, 1);
     assert.match(branche, /MODE_EMULATEURS && window\.__haussesVues === true/);

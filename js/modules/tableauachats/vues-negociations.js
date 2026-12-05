@@ -91,7 +91,7 @@ export function phraseNegociations({ vue: v, affichees, lignesVue, tri, filtresA
  * joignable que par `negociations/dev/<vue>` ; vrai : la page à vues est LA page (adresses canoniques). Retour arrière en une ligne. Passer à vrai seulement après l'essai par le
  * propriétaire, et aligner alors les tests de l'inventaire de la PR.
  */
-export const NEGOCIATIONS_A_VUES = false;
+export const NEGOCIATIONS_A_VUES = true;
 
 /** L'adresse (sans « # ») d'une vue. `aVues` faux : `tableauachats/negociations/dev/<id>` ; vrai : l'adresse canonique (`a-traiter` = `tableauachats/negociations`, les autres `…/negociations/<id>`). */
 export const adresseDeVue = (id, aVues = NEGOCIATIONS_A_VUES) => (aVues ? (id === VUE_PAR_DEFAUT ? 'tableauachats/negociations' : `tableauachats/negociations/${id}`) : `tableauachats/negociations/dev/${id}`);
