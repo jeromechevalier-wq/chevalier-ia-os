@@ -57,9 +57,10 @@ const blocErreur = (texte, reessayer) => h('div', { class: 'etat-vide carte-sect
  * `lireLaPeriode` (plan C8) : la période de l'espace (12 ou 24 mois), lue une fois avant le premier affichage ; 12 sans la vue.
  * `surPremierNombre` (optimisation du chargement, étape 3) : seulement pour un écran ouvert par tableau/hausses ; reçoit, dès le montage, une promesse du nombre « à traiter » de la
  * PREMIÈRE lecture des prix (null : lecture échouée, vue absente, liste coupée, accès non réglé ou écran quitté avant la fin). Le menu s'en sert au lieu de relire la même vue.
+ * `vues` (PR P9) : { aVues, vueId, surHausses, avis, etatDepart, surEtat } allume la page à vues de « Prix et hausses » (bouton « Vue ▾ », phrase, état gardé) ; null = l'écran d'avant, à l'identique.
  * `lireLesCalculs` (C12, suite de la PR 892) : le calcul du surcoût en deux montants (vue 047), lu APRÈS l'affichage des prix ; ne lève jamais (null en échec).
  */
-export function rendreEcran(conteneur, { lire = lireDonnees, lireLesPrix = lirePrix, lireLePoids = lirePoids, lireLesCalculs = lireCalculsPrix, lireLesFournisseurs = lireFournisseurs, verifier = verifierAcces, chargerEcharts, hausses = false, lireLaPeriode = lirePeriodeAchats, compterATraiter = compterHaussesATraiter, lireLesNegociations = lireNegociationsPourCartes, compterLesNegociations = recompterNegociations, surPremierNombre = null } = {}) {
+export function rendreEcran(conteneur, { lire = lireDonnees, lireLesPrix = lirePrix, lireLePoids = lirePoids, lireLesCalculs = lireCalculsPrix, lireLesFournisseurs = lireFournisseurs, verifier = verifierAcces, chargerEcharts, hausses = false, lireLaPeriode = lirePeriodeAchats, compterATraiter = compterHaussesATraiter, lireLesNegociations = lireNegociationsPourCartes, compterLesNegociations = recompterNegociations, surPremierNombre = null, vues = null } = {}) {
   const page = h('div', { class: 'page page-liste page-tableauachats', dataset: { module: 'achats' } });
   vider(conteneur);
   conteneur.append(page);
@@ -70,7 +71,7 @@ export function rendreEcran(conteneur, { lire = lireDonnees, lireLesPrix = lireP
   let pret = false; // faux tant que la période n'est pas lue : rien ne se dessine avant (les filtres par défaut et le dessin lisent periodeAchats())
   let chargerLance = false; // « charger() » (factures et chantiers) ne part qu'une fois, au bon moment (voir lancerCharger)
   let onglet = hausses ? 'prix' : 'dirigeant';
-  let filtreAdresse = hausses; // filtre venu de l'adresse : quand « À traiter » est éteinte ou l'onglet quitté, l'adresse redevient celle du tableau de bord
+  let filtreAdresse = hausses && !vues; // filtre venu de l'adresse : quand « À traiter » est éteinte ou l'onglet quitté, l'adresse redevient celle du tableau de bord
   let memoire = memoireParDefaut(); // une mémoire de filtres par onglet ; Période et Chantier restent communs
   let donnees = null, erreur = null, enCours = false; // factures et chantiers
   let prix = { donnees: null, erreur: null, chargement: false };
@@ -98,7 +99,8 @@ export function rendreEcran(conteneur, { lire = lireDonnees, lireLesPrix = lireP
     surArret(fonction) { if (typeof fonction === 'function') aLiberer.push(fonction); },
     libererGraphiques() { for (const g of graphiques.splice(0)) g.dispose(); },
     relirePrix: () => chargerLesPrix(),
-    aTraiterAuDepart: hausses, // plan C8 : l'onglet « Prix et hausses » démarre avec la pastille « À traiter » allumée
+    vues: vues ? { ...vues, surVue: () => majContenu() } : null, // PR P9 : la page à vues (l'onglet « Prix et hausses » se redessine entier quand la vue change)
+    aTraiterAuDepart: hausses && !vues, // plan C8 : l'onglet « Prix et hausses » démarre avec la pastille « À traiter » allumée
     surATraiter(v) { if (!v) quitterFiltreAdresse(); }, // la pastille « À traiter » vient de changer
     // Plan C8 : après une décision sur une hausse, le compteur du menu est recompté par la base (une erreur : le compteur garde son nombre).
     recompterMenu() { compterATraiter().then((n) => { if (vivant) annoncerCompteur(CLE_COMPTEUR_HAUSSES, n); }).catch((e) => console.warn('Hausses à traiter : compteur non relu', e?.code ?? e?.message)); },

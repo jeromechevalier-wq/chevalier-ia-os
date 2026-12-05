@@ -8,8 +8,8 @@ import { h, icone, remplir, dialogue, iconeInfo, valeurManquante, toast, lirePre
 import { lireIdentiteLegale } from '../../os/identite-legale-donnees.js';
 import { groupeContient, groupeIntervalle, amenerGroupe, entonnoirColonne } from '../../os/filtres-colonnes.js';
 import { listeACases } from '../../os/liste-a-cases.js';
-import { lien } from '../../os/router.js';
-import { enteteListe, barreListe } from '../crm/barre-liste.js';
+import { lien, remplacerAdresse } from '../../os/router.js';
+import { enteteListe, barreListe, boutonVue, phraseListe } from '../crm/barre-liste.js';
 import { texteAcces } from '../achatscommun/etat.js';
 import { fenetrePeriode } from '../achatscommun/courbe-prix.js';
 import { formater } from '../achatscommun/formats-prix.js';
@@ -33,8 +33,11 @@ import {
   fichierNegociations, filtrerNegociations, lettresSecours, legendeFournisseurs, libelleMoyenCourt, lireTri, moisDeLaListe, nombreFiltres, nomArticle, pastilleEtat, pastillesFiltres,
   actionDe, aBoutonNoter, estEnRetard, etatsDansLOrdre, phraseFinNegociation, retirerCritere, sousPastille, texteCompteur, texteDepense, texteFermeesCachees, texteJours, textePied, textesPrixAvant, textesPrixObtenu, zeroEnJeu, texteLignesFermees, titreLegende, trierNegociations, triApresClic, texteFacture,
 } from './negociations-logique.js';
+import { VUES_NEGOCIATIONS, VUE_PAR_DEFAUT, vueParId, vueLisible, appliquerVue, phraseNegociations, adresseDeVue, BULLE_VUE_ILLISIBLE, MOTS_EFFACER } from './vues-negociations.js';
+import { etatApresChangementDeVue, etatValide, filtresAjoutesVides } from './etat-negociations.js';
 
 const CLE_TRI = 'tri.negociations';
+const TEXTES_VUES = Object.freeze({ fournisseurInconnu: 'Fournisseur non reconnu sur cette négociation : sa fiche ne peut pas s’ouvrir.' });
 // Dessin validé : cinq états, les trois « en cours » d'abord, un trait, puis les deux fermés.
 const NOTES_ETATS = Object.freeze([{ valeur: 'a_negocier', libelle: LIBELLES_ETAT_DISCUSSION.a_negocier }, { valeur: 'en_discussion', libelle: LIBELLES_ETAT_DISCUSSION.en_discussion }, { valeur: 'accord', libelle: LIBELLES_ETAT_DISCUSSION.accord },
   { separateur: true }, { valeur: 'refusee', libelle: LIBELLES_ETAT_DISCUSSION.refusee }, { valeur: 'terminee', libelle: LIBELLES_ETAT_DISCUSSION.terminee }]);
@@ -99,8 +102,11 @@ async function fenetreFiltres(criteres, { groupe = null, legende = [] } = {}) {
 /**
  * Monte l'écran dans `conteneur`. Renvoie la fonction d'arrêt (la réponse tardive d'un écran quitté est ignorée).
  * `lire`, `verifier`, `ouvrirResultat` et `recompter` se remplacent dans les tests.
+ * `vues` (PR P7) : { vueId, aVues, avis = null, etatDepart = null, surEtat = null, ouvrirLigne = null } allume le mode « vues » : le titre est le bouton « Vue ▾ » (avec le ⓘ d'explication à côté), la phrase remplace
+ * le compteur, les pastilles de filtres et le pied de tableau, et un clic sur une ligne ouvre l'onglet du fournisseur (`ouvrirLigne(ligne)`). `etatDepart` redessine l'écran à l'identique (objet d'état O1) ;
+ * `surEtat(etat)` reçoit l'état après chaque geste. `vues = null` : l'écran d'avant, à l'identique.
  */
-export function rendreNegociations(conteneur, { lire = lireEcranNegociations, verifier = verifierAccesNegociations, ouvrirResultat = ouvrirResultatLigne, ouvrirContact = fenetreContact, lireAgence = lireAgenceFacture, lireHausse = lireHausseArticle, recompter = null, lireLaPeriode = lirePeriodeAchats, decision = '' } = {}) {
+export function rendreNegociations(conteneur, { lire = lireEcranNegociations, verifier = verifierAccesNegociations, ouvrirResultat = ouvrirResultatLigne, ouvrirContact = fenetreContact, lireAgence = lireAgenceFacture, lireHausse = lireHausseArticle, recompter = null, lireLaPeriode = lirePeriodeAchats, decision = '', vues = null } = {}) {
   feuilleCommune(); // la pastille de la lettre du fournisseur (.cg-lettre) vit dans la feuille commune des Achats
   let vivant = true;
   let etatAcces = 'chargement'; // chargement | connecte | non-regle | reconnexion | illisible
@@ -110,15 +116,22 @@ export function rendreNegociations(conteneur, { lire = lireEcranNegociations, ve
   let lettresSecoursActif = false;
   let lectureDiscussions = 'ok'; // 'ok' | 'absente' | 'panne' : sans v_discussions, les états sont déduits de v_negociations et l'écran le dit
   // Arrivée par « Voir dans les négociations » d'une carte (R1, C3) : la table montre CETTE ligne seule (l'identifiant de la décision est dans l'adresse), les cinq états cochés ; dès qu'un critère change, la table redevient normale.
+  const dev = vues !== null;
+  const depart = dev && vues.etatDepart && etatValide(vues.etatDepart) ? vues.etatDepart : null;
   const decisionDepart = String(decision ?? '').trim();
-  let criteres = decisionDepart ? { ...criteresDeDepart(), etats: [...ETATS_DISCUSSION] } : criteresDeDepart();
+  let vueId = dev ? (decisionDepart ? 'toutes' : (depart?.vue ?? (vueParId(vues.vueId) ? vues.vueId : VUE_PAR_DEFAUT))) : null;
+  // Mode « vues » : la vue fournit l'état, le critère État de l'écran est un filtre AJOUTÉ (vide au départ) ; le lien d'une carte montre la ligne seule dans la vue « Toutes ».
+  let criteres = dev ? (decisionDepart ? { ...CRITERES_VIDES } : { ...CRITERES_VIDES, ...(depart ? { ...depart.filtresAjoutes, fournisseurs: [...depart.filtresAjoutes.fournisseurs], etats: [...depart.filtresAjoutes.etats] } : {}), recherche: depart?.recherche ?? '' })
+    : (decisionDepart ? { ...criteresDeDepart(), etats: [...ETATS_DISCUSSION] } : criteresDeDepart());
   const criteresDeLaCarte = decisionDepart ? criteres : null;
-  let tri = lireTri(lirePreference(CLE_TRI, ''));
+  let tri = depart ? { ...depart.tri } : lireTri(lirePreference(CLE_TRI, ''));
   const ouverts = new Set(); // lignes (clé : la décision) dont « voir tout » est ouvert
   let numeroLecture = 0;
   let affiches = [];
 
-  const compteur = h('span', { class: 'compteur-liste', 'aria-live': 'polite', dataset: { role: 'neg-compteur' } });
+  const compteur = dev ? h('div', { class: 'zone-phrase', 'aria-live': 'polite', dataset: { role: 'neg-compteur' } }) : h('span', { class: 'compteur-liste', 'aria-live': 'polite', dataset: { role: 'neg-compteur' } });
+  const zoneTitre = dev ? h('div', { class: 'zone-titre-vue' }) : null;
+  const avisVue = dev ? h('p', { class: 'aide', role: 'status', hidden: !vues.avis, dataset: { role: 'vue-avis' } }, vues.avis ?? '') : null;
   const boutonExport = h('button', { type: 'button', class: 'bouton bouton-secondaire', dataset: { action: 'exporter-negociations' }, onclick: () => exporter() }, icone('download', { taille: 16 }), 'Exporter');
   const zone = h('div', { class: 'zone-affaires', dataset: { role: 'neg-zone' } });
   const zonePastilles = h('div', { class: 'pastilles-actives' });
@@ -131,13 +144,13 @@ export function rendreNegociations(conteneur, { lire = lireEcranNegociations, ve
   const choixTri = selecteurTri({ options: CRITERES_TRI, valeur: tri.critere, sens: tri.sens, surChangement: (t) => changerTri(t) });
   const barre = barreListe({
     recherche: { placeholder: 'Rechercher un article', libelleAria: 'Rechercher un article', valeur: criteres.recherche, surSaisie: (v) => { criteres = { ...criteres, recherche: v }; rendre(); } },
-    elements: { filtres: boutonFiltres, pastilles: zonePastilles }, tri: choixTri.element,
+    elements: { filtres: boutonFiltres, pastilles: dev ? null : zonePastilles }, tri: choixTri.element,
   });
   barre.element.hidden = true;
   boutonExport.disabled = true;
-  conteneur.replaceChildren(h('div', { class: 'page page-liste page-tableauachats page-negociations', dataset: { module: 'achats', ecran: 'negociations' } },
-    enteteListe({ titre: h('h1', {}, TITRE, iconeInfo(EXPLICATION, TITRE)), compteur, actions: [boutonExport] }),
-    barre.element, avis, avisEtats, avisDecision, zone));
+  conteneur.replaceChildren(h('div', { class: 'page page-liste page-tableauachats page-negociations' + (dev ? ' page-a-vues' : ''), dataset: { module: 'achats', ecran: 'negociations' } },
+    enteteListe({ titre: dev ? zoneTitre : h('h1', {}, TITRE, iconeInfo(EXPLICATION, TITRE)), compteur, actions: [boutonExport] }),
+    avisVue, barre.element, avis, avisEtats, avisDecision, zone));
 
   const majChampRecherche = () => { if (barre.champ.value !== criteres.recherche) barre.champ.value = criteres.recherche; };
   function changerTri(t) { tri = { critere: t.critere, sens: t.sens }; ecrirePreference(CLE_TRI, `${tri.critere}:${tri.sens}`); rendre(); }
@@ -145,6 +158,44 @@ export function rendreNegociations(conteneur, { lire = lireEcranNegociations, ve
     const r = await fenetreFiltres(criteres, { groupe: typeof groupe === 'string' ? groupe : null, legende: legendeFournisseurs(lignes, lettres) });
     if (r && vivant) { criteres = r; majChampRecherche(); rendre(); }
   }
+
+  // ------------------------------------------------------------ mode « vues » (PR P7) : bouton « Vue ▾ », phrase sous le titre, objet d'état O1
+  /** La ligne seule (lien « Voir dans les négociations » d'une carte) est affichée tant qu'aucun critère n'a changé. */
+  const ligneSeuleActive = () => decisionDepart !== '' && criteres === criteresDeLaCarte;
+  /** L'objet d'état O1 de ce qu'on voit : un objet simple (jamais une fonction), copié, qui survit à JSON. */
+  function etatCourant() {
+    const { recherche, ...ajoutes } = criteres;
+    const modele = filtresAjoutesVides();
+    const filtresAjoutes = Object.fromEntries(Object.keys(modele).map((k) => [k, Array.isArray(modele[k]) ? [...(ajoutes[k] ?? [])] : (ajoutes[k] ?? '')]));
+    return { typeListe: 'negociation', vue: vueId, filtresAjoutes, recherche: recherche ?? '', tri: { critere: tri.critere, sens: tri.sens }, page: null, ligneOuverte: null };
+  }
+  const groupesDeVues = () => [{ titre: 'Vues fournies', vues: VUES_NEGOCIATIONS.map((v) => ({ id: v.id, nom: v.nom, lisible: vueLisible(v), raison: BULLE_VUE_ILLISIBLE })) }];
+  function majTitre() {
+    remplir(zoneTitre, boutonVue({ nom: vueParId(vueId)?.nom ?? '', groupes: groupesDeVues(), courante: vueId, surChoix: changerVueListe }), iconeInfo(EXPLICATION, TITRE));
+  }
+  function changerVueListe(id) {
+    if (!vueParId(id) || (id === vueId && !ligneSeuleActive())) return;
+    const e = etatApresChangementDeVue(etatCourant(), id); // Q5 : les filtres ajoutés et la recherche sont retirés, le tri est gardé
+    vueId = e.vue; criteres = { ...CRITERES_VIDES };
+    majChampRecherche();
+    avisVue.hidden = true; avisVue.textContent = '';
+    remplacerAdresse(adresseDeVue(id, vues.aVues)); // aucune entrée d'historique en plus ; l'écran se redessine lui-même (la ligne seule d'une carte est quittée)
+    majTitre(); rendre();
+    zoneTitre.querySelector('button')?.focus();
+  }
+  function effacerPhrase(quoi) {
+    if (quoi === 'recherche') criteres = { ...criteres, recherche: '' };
+    else if (quoi === 'filtre') criteres = { ...CRITERES_VIDES, recherche: criteres.recherche };
+    else criteres = { ...CRITERES_VIDES };
+    majChampRecherche(); rendre();
+  }
+  const phraseDe = (affichees, nombreDansLaVue) => phraseListe(
+    phraseNegociations({ vue: vueParId(vueId), affichees, lignesVue: nombreDansLaVue, tri, filtresAjoutes: criteres, lettres, recherche: criteres.recherche, baseVide: lignes.length === 0 }),
+    { surRetirer: (fl) => { criteres = retirerCritere(criteres, fl.cle); rendre(); }, surBouton: effacerPhrase, motsBouton: MOTS_EFFACER });
+  /** Clic ou touche Entrée sur une ligne : l'onglet du fournisseur (un seul chemin : `vues.ouvrirLigne`), sauf sur ses boutons et liens. */
+  const surOuverture = (l) => (e) => { if (e.type === 'click' ? !e.target.closest('a, button') : (e.key === 'Enter' && e.target === e.currentTarget)) vues.ouvrirLigne(l); };
+  const ouvrable = (l) => dev && typeof vues.ouvrirLigne === 'function' && Boolean(l.fournisseur_id);
+  if (dev) majTitre();
 
   // ------------------------------------------------------------ lecture
   async function verifierPuisLire(forcer = false) {
@@ -170,6 +221,7 @@ export function rendreNegociations(conteneur, { lire = lireEcranNegociations, ve
       lettres = r.factures === null ? lettresSecours(lignes)
         : lettresFournisseurs(r.factures, fenetrePeriode(), lignes.map((l) => ({ fournisseur_id: l.fournisseur_id, fournisseur: l.fournisseur })).filter((p) => p.fournisseur_id));
       lecture = 'ok';
+      if (dev && !silencieux) void (recompter ?? recompterNegociations)(); // le chiffre du menu suit la liste revenue (nécessaire au retour sur l'onglet : la coque ne relit pas) 
     } catch (e) {
       if (!vivant || numero !== numeroLecture) return true;
       if (e?.code === 'reconnexion') { etatAcces = 'reconnexion'; rendre(); return false; }
@@ -271,10 +323,11 @@ export function rendreNegociations(conteneur, { lire = lireEcranNegociations, ve
     const avant = textesPrixAvant(l);
     const obtenu = textesPrixObtenu(l);
     const refActuel = prixReferenceActuel(l);
-    const tr = h('tr', { class: `ligne-liste neg-ligne${estEnRetard(l) ? ' neg-retard' : ''}`, dataset: { decision: l.decision_id, etat: l.etat_discussion } },
+    const clic = ouvrable(l) ? { tabIndex: 0, 'aria-label': `Ouvrir la fiche du fournisseur : ${l.fournisseur || 'Fournisseur'}`, onclick: surOuverture(l), onkeydown: surOuverture(l) } : {};
+    const tr = h('tr', { class: `ligne-liste neg-ligne${estEnRetard(l) ? ' neg-retard' : ''}`, dataset: { decision: l.decision_id, etat: l.etat_discussion }, ...clic },
       h('td', { dataset: { libelle: 'Article', role: 'article' } }, texteCoupe(l, nomArticle(l), 'article-nom'), l.reference_fournisseur && l.designation ? h('span', { class: 'neg-sous' }, `réf. ${l.reference_fournisseur}`) : null,
         l.facture_origine_id ? h('a', { class: 'ta-lien neg-sous neg-facture', href: lien(`achatsfactures/examiner/${l.facture_origine_id}`), dataset: { role: 'neg-facture' } }, texteFacture(l)) : null),
-      h('td', { dataset: { libelle: 'Fournisseur', role: 'fournisseur' } }, h('span', { class: 'cg-lettre', title: l.fournisseur, dataset: { role: 'lettre' } }, lettreDe(l))),
+      h('td', { dataset: { libelle: 'Fournisseur', role: 'fournisseur' } }, h('span', { class: 'cg-lettre', title: l.fournisseur, dataset: { role: 'lettre' } }, lettreDe(l)), dev && !l.fournisseur_id ? iconeInfo(TEXTES_VUES.fournisseurInconnu, 'Fournisseur') : null),
       h('td', { class: 'neg-droite', dataset: { libelle: 'Prix de référence', role: 'prix-reference' } }, caseNouvelle(l, refActuel.montant !== null ? prixDe(refActuel.montant) : null, l.etat_discussion === 'terminee' ? BULLES_NEGOCIATION.prixReferenceVide : BULLES_NEGOCIATION.prixReferenceActuelVide, 'Prix de référence', 'prix-reference-valeur'),
         refActuel.avant !== null ? h('span', { class: 'neg-sous', dataset: { role: 'prix-reference-avant' } }, `avant : ${prixDe(refActuel.avant)}`) : null),
       h('td', { class: 'neg-droite', dataset: { libelle: 'Prix facturé', role: 'prix-avant' } }, prixOuManque(l.prix_avant !== null, avant.dernier, BULLES_NEGOCIATION.dernierPrixInconnu, 'Prix facturé', 'dernier-prix-manquant'), avant.quand ? h('span', { class: 'neg-sous' }, avant.quand) : null,
@@ -340,6 +393,7 @@ export function rendreNegociations(conteneur, { lire = lireEcranNegociations, ve
   }
   function rendre() {
     if (!vivant) return;
+    if (dev && !ligneSeuleActive()) vues.surEtat?.(etatCourant()); // un retour sur l'onglet ne rouvre jamais une ligne seule
     const pret = etatAcces === 'connecte' && lecture === 'ok';
     barre.element.hidden = !(pret && lignes.length > 0);
     avisEtats.hidden = !(pret && lectureDiscussions !== 'ok');
@@ -356,14 +410,22 @@ export function rendreNegociations(conteneur, { lire = lireEcranNegociations, ve
         h('button', { type: 'button', class: 'bouton bouton-secondaire', dataset: { action: 'reessayer' }, onclick: () => { void charger(false); } }, icone('refresh-cw', { taille: 16 }), 'Réessayer')));
       return;
     }
-    remplir(compteur, texteCompteur(compteursListe(lignes)));
+    if (!dev) remplir(compteur, texteCompteur(compteursListe(lignes)));
+    if (lignes.length === 0 && dev) {
+      // Base entièrement vide : « 0 ✓ · Aucune négociation pour l’instant. » ET le bloc d'aide actuel reste sous la phrase (aucune fonction perdue).
+      remplir(compteur, phraseDe([], 0));
+      remplir(zone, h('div', { class: 'etat-vide carte-section', role: 'status', dataset: { etat: 'vide' } }, h('p', { class: 'aide' }, TEXTES.videAide),
+        h('a', { class: 'bouton bouton-secondaire', href: lien(ROUTE_HAUSSES), dataset: { action: 'ouvrir-hausses' } }, icone('arrow-up', { taille: 16 }), TEXTES.videBouton)));
+      return;
+    }
     if (lignes.length === 0) {
       remplir(zone, h('div', { class: 'etat-vide carte-section', role: 'status', dataset: { etat: 'vide' } }, h('p', {}, TEXTES.vide), h('p', { class: 'aide' }, TEXTES.videAide),
         h('a', { class: 'bouton bouton-secondaire', href: lien(ROUTE_HAUSSES), dataset: { action: 'ouvrir-hausses' } }, icone('arrow-up', { taille: 16 }), TEXTES.videBouton)));
       return;
     }
     const modeDecision = decisionDepart && criteres === criteresDeLaCarte ? (lignes.some((x) => String(x.decision_id) === decisionDepart) ? 'seule' : 'introuvable') : null;
-    affiches = modeDecision === 'seule' ? lignes.filter((x) => String(x.decision_id) === decisionDepart) : trierNegociations(filtrerNegociations(lignes, criteres, lettres), tri, lettres);
+    const dansLaVue = dev ? appliquerVue(lignes, vueParId(vueId)) : lignes;
+    affiches = modeDecision === 'seule' ? lignes.filter((x) => String(x.decision_id) === decisionDepart) : trierNegociations(filtrerNegociations(dansLaVue, criteres, lettres), tri, lettres);
     if (modeDecision) {
       avisDecision.hidden = false;
       avisDecision.replaceChildren(modeDecision === 'seule' ? TEXTES.decisionDepuisCarte : TEXTES.decisionIntrouvable, ' ',
@@ -372,15 +434,17 @@ export function rendreNegociations(conteneur, { lire = lireEcranNegociations, ve
     majCompteFiltres(nombreFiltres(criteres));
     choixTri.maj(tri.critere, tri.sens);
     const retirer = (cle) => { criteres = retirerCritere(criteres, cle); rendre(); };
-    remplir(zonePastilles,
+    if (dev && modeDecision !== 'seule') remplir(compteur, phraseDe(affiches, dansLaVue.length));
+    if (!dev) remplir(zonePastilles,
       pastillesFiltres(criteres, lettres).map((p) => h('span', { class: 'pastille-filtre', dataset: { cle: p.cle } }, p.libelle,
         h('button', { type: 'button', class: 'pastille-retrait', 'aria-label': `Retirer le filtre : ${p.libelle}`, onclick: () => retirer(p.cle) }, icone('x', { taille: 12 })))),
       modeDecision !== 'seule' && criteresPoses(criteres) && affiches.length < lignes.length // C7 : dès qu'UN filtre cache des lignes (le filtre État de départ compris)
         ? h('button', { type: 'button', class: 'bouton bouton-discret bouton-petit', dataset: { action: 'tout-effacer' }, title: 'Retire les filtres et montre toutes les lignes', onclick: () => { criteres = { ...CRITERES_VIDES }; majChampRecherche(); rendre(); } }, 'Voir toutes les lignes') : null);
-    const fermees = texteLignesFermees(criteres, affiches.length);
+    const fermees = dev ? null : texteLignesFermees(criteres, affiches.length);
     if (fermees) remplir(compteur, fermees);
     boutonExport.disabled = affiches.length === 0;
     boutonExport.title = affiches.length === 0 ? TEXTES.rienAExporter : 'Télécharger ce qui est affiché (fichier pour tableur)';
+    if (dev && affiches.length === 0) { remplir(zone, ''); return; } // la phrase dit « 0 ✓ … » ou « 0 négociation pour « … » dans cette vue. » avec son bouton
     if (affiches.length === 0) {
       const seulementEnCours = etatsEnCours(criteres.etats) && nombreFiltres(criteres) === 1 && String(criteres.recherche).trim() === '';
       remplir(zone, h('div', { class: 'etat-vide carte-section', role: 'status', dataset: { etat: 'vide', filtre: seulementEnCours ? 'en-cours' : 'recherche' } },
@@ -390,7 +454,7 @@ export function rendreNegociations(conteneur, { lire = lireEcranNegociations, ve
         seulementEnCours ? null : h('p', { class: 'neg-pied', dataset: { role: 'neg-pied' } }, textePied(lignes.length, 0, criteres))));
       return;
     }
-    remplir(zone, legende(affiches), tableau(affiches), h('p', { class: 'neg-pied', dataset: { role: 'neg-pied' } }, textePied(lignes.length, affiches.length, criteres, modeDecision === 'seule')));
+    remplir(zone, legende(affiches), tableau(affiches), dev ? null : h('p', { class: 'neg-pied', dataset: { role: 'neg-pied' } }, textePied(lignes.length, affiches.length, criteres, modeDecision === 'seule')));
     mesurer();
   }
 

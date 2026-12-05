@@ -1,0 +1,17 @@
+// Lien vers l'onglet de travail d'un fournisseur (spec vues-listes-onglets, PR P7) : LOGIQUE PURE, sans écran, partagée par Factures et Négociations
+// (un module Achats n'en importe pas un autre : le format de l'adresse est écrit ICI, à un seul endroit côté modules, et lu à UN seul endroit côté coque, js/os/postes-coque.js, POSTES_DE_CHOSE).
+// « Poste » est le nom de code d'un onglet de travail ; à l'écran, le mot est « Onglets ».
+import { cleDeChose } from '../../os/postes.js';
+
+export const TYPE_POSTE_FOURNISSEUR = 'fournisseur';
+
+const encoder = (id) => encodeURIComponent(String(id));
+
+/** L'adresse (sans « # ») de l'onglet d'un fournisseur, avec en plus sa facture ouverte dessous quand `factureId` est donné. Les identifiants passent par `encodeURIComponent`. */
+export const adresseFournisseur = (fournisseurId, factureId = null) => `achatsfactures/fournisseur/${encoder(fournisseurId)}${factureId === null || factureId === undefined || factureId === '' ? '' : `/${encoder(factureId)}`}`;
+
+/** Le poste de l'onglet d'un fournisseur, sans facture : { cle, type, titre, adresse }. Titre = le nom nettoyé, sinon « Fournisseur » (jamais vide ; texte brut, jamais interprété). */
+export function posteDeFournisseur(id, nom) {
+  const titre = typeof nom === 'string' && nom.trim() ? nom.trim() : 'Fournisseur';
+  return { cle: cleDeChose(TYPE_POSTE_FOURNISSEUR, String(id)), type: TYPE_POSTE_FOURNISSEUR, titre, adresse: adresseFournisseur(id) };
+}
