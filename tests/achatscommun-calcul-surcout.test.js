@@ -299,7 +299,7 @@ describe('N3-B la vue transforme une raison de manque en « – ⓘ » ; une val
   test('B3-5 surcoût par fournisseur (cellule de la liste et totaux de la fiche) : même règle, par une seule fonction ; plus de « — »', () => {
     const vue = sansCommentaires(lireSource('surcout-fournisseurs-vue.js'));
     assert.match(vue, /const raisonOuManque = \(raison, libelle\) => \(!raison \? valeurManquante\(BULLE_NON_LUE, libelle\) : estUnManque\(raison\) \? manqueDeRaison\(raison, libelle\) : raison\.texte\);/);
-    assert.equal(vue.match(/raisonOuManque\(/g).length, 3); // la cellule à une raison, la cellule à deux montants, le tableau des totaux
+    assert.equal(vue.match(/raisonOuManque\(/g).length, 4); // la cellule à une raison, la cellule à deux montants, le tableau des totaux, le résumé du bloc replié (05/12/2026)
     assert.doesNotMatch(vue, /'[—–]'/);
   });
   test('B2-1 cartes d’article (Prix et hausses ET fenêtre « Groupe ») : Dépense, Premier, Dernier et Variation absents sont « – ⓘ », avec les mêmes bulles dans les deux écrans', async () => {

@@ -347,6 +347,11 @@ export const test = base.extend({
   erreursConsole: [async ({ page, context }, use, testInfo) => {
     // Avant le chargement de l'appli : projet et ports de ce worker (lus par js/os/firebase.js en mode test).
     await context.addInitScript((e) => { window.__emulateurs = e; }, EMULATEURS_APPLI);
+    // Blocs repliables (05/12/2026) : « À négocier » et « Payé en trop » de la fiche d'un fournisseur démarrent REPLIÉS pour une vraie personne. Les parcours qui lisent leur contenu les
+    // trouvent ouverts : la mémoire locale est préparée comme si la personne les avait ouverts (seulement si rien n'est retenu). fiche-corrections-blocs.spec.js la vide pour tester le départ.
+    await context.addInitScript(() => {
+      try { if (localStorage.getItem('blocs-repliables:v1') === null) localStorage.setItem('blocs-repliables:v1', JSON.stringify({ 'fiche-fournisseur': { negociation: true, surcout: true } })); } catch { /* pas de mémoire locale : les blocs démarrent repliés */ }
+    });
     // Le SDK Firebase 12.19.0 est chargé depuis gstatic dans l'appli ; pendant les tests, il est servi
     // depuis node_modules (même version) pour ne pas dépendre du réseau.
     await context.route('https://www.gstatic.com/firebasejs/12.19.0/**', async (route) => {
