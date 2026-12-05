@@ -8,7 +8,7 @@ import { fileURLToPath } from 'node:url';
 import {
   GENRE_COLONNES, GENRE_VUE, CLE_COLONNES, PREFIXE_VUE_PERSO, TAILLE_MAX_CONTENU, BULLE_COLONNES_ILLISIBLES, TEXTES_PREFERENCES,
   colonnesVisibles, contenuColonnes, contenuVue, contenuTropGros, deplacerLigne, estChoixParDefaut, estIdDeVuePerso, etatDeVue, idDeVuePerso, idsParDefaut,
-  lignesFenetreColonnes, nomPropre, preferencesDeReponse, verifierNomVue,
+  lignesFenetreColonnes, nomPropre, preferencesDeReponse, verifierNomVue, tailleEnBase, texteTriCache, DETAIL_CONTENU_TROP_GROS,
 } from '../js/modules/achatscommun/preferences-listes.js';
 import { etatInitial as etatFactures, etatValide as etatFacturesValide } from '../js/modules/achatsfactures/etat-vues.js';
 import { etatInitial as etatNegociations, etatValide as etatNegociationsValide } from '../js/modules/tableauachats/etat-negociations.js';
@@ -110,7 +110,7 @@ test('P8.5 ce qu\'une vue enregistrée garde, pour les trois listes : filtres aj
   assert.equal(etatNegociationsValide(rangeN), true);
   const h = { ...etatHausses('a-traiter'), recherche: 'rond', page: 3, ligneOuverte: 'ref:x', masques: { 'ref:x': ['a'] } };
   h.filtresAjoutes.hausses = true;
-  const rangeH = etatDeVue(h);
+  const rangeH = etatDeVue(h, { pageDeDepart: 0 });
   assert.deepEqual([rangeH.recherche, rangeH.page, rangeH.ligneOuverte, rangeH.masques], ['', 0, null, {}]);
   assert.equal(rangeH.filtresAjoutes.hausses, true);
   assert.equal(etatHaussesValide(rangeH), true);
@@ -147,7 +147,7 @@ test('P8.6 la barre commune : « Colonnes » et « Enregistrer comme nouvelle vu
 
 test('P8.7 la porte existante seulement : les trois fonctions de la migration 059, aucune autre écriture, aucune adresse ; textes sans prénom ; M8 mot pour mot', () => {
   const ecran = sansComm(lire('js/modules/achatscommun/preferences-listes-ecran.js'));
-  const appels = [...ecran.matchAll(/\.appeler\('([a-z_]+)'/g)].map((m) => m[1]);
+  const appels = [...ecran.matchAll(/(?:\.appeler|ecrire)\('([a-z_]+)'/g)].map((m) => m[1]);
   assert.deepEqual([...new Set(appels)].sort(), ['enregistrer_preference_personne', 'lister_preferences_personnes', 'retirer_preference_personne']);
   const porte = lire('functions/src/base/porte-base.js');
   for (const f of new Set(appels)) assert.ok(porte.includes(`'${f}'`), `${f} est une fonction de la porte`);
@@ -162,4 +162,42 @@ test('P8.7 la porte existante seulement : les trois fonctions de la migration 05
   assert.equal(BULLE_COLONNES_ILLISIBLES, 'Tes colonnes n’ont pas pu être lues : voici les colonnes par défaut.');
   // aucune nouvelle migration ni nouvelle porte dans cette PR : la 059 reste la dernière à parler des préférences
   assert.match(lire('outils/base/migrations/059_preferences_personnes.sql'), /create or replace function public\.lister_preferences_personnes\(p_type_liste text\)/);
+});
+
+// ── Correctifs de la relecture de la PR 950 (un test par correctif ; les correctifs d'écran sont dans tests/e2e/*-colonnes.spec.js, P8.21 à P8.25) ──
+
+test('P8.26 la taille est comptée comme la base l\'écrit : une espace après chaque « : » et chaque « , » de structure, pas après ceux qui sont dans un texte ; le refus de la base a son mot', () => {
+  assert.equal(tailleEnBase({}), 2);
+  assert.equal(tailleEnBase({ a: 1 }), '{"a": 1}'.length);
+  assert.equal(tailleEnBase({ a: 1, b: [1, 2, 3] }), '{"a": 1, "b": [1, 2, 3]}'.length);
+  assert.equal(tailleEnBase({ a: { b: ['x', 'y'], c: null }, d: [] }), '{"a": {"b": ["x", "y"], "c": null}, "d": []}'.length);
+  assert.equal(tailleEnBase({ a: 'x: y, z' }), '{"a": "x: y, z"}'.length, 'les « : » et « , » d\'un texte ne comptent pas en plus');
+  assert.equal(tailleEnBase({ a: 1, b: undefined }), '{"a": 1}'.length, 'une clé sans valeur n\'est pas écrite');
+  // un contenu sous la limite en écriture serrée mais au-dessus une fois écrit par la base est refusé avant l'envoi
+  const fournisseurs = Array.from({ length: 480 }, (_, i) => `F${String(i).padStart(4, '0')}`);
+  const contenu = { etat: { filtresAjoutes: { fournisseurs } }, colonnes: ['nom'], connues: ['nom'] };
+  assert.ok(JSON.stringify(contenu).length < TAILLE_MAX_CONTENU, 'serré : sous la limite');
+  assert.ok(tailleEnBase(contenu) > 4000, 'écrit par la base : au-dessus de 4 000');
+  assert.equal(contenuTropGros(contenu), true);
+  assert.ok(TAILLE_MAX_CONTENU <= 4000 && TAILLE_MAX_CONTENU >= 3900);
+  assert.equal(DETAIL_CONTENU_TROP_GROS, 'preference_contenu_trop_gros');
+  assert.match(lire('outils/base/migrations/059_preferences_personnes.sql'), /detail = 'preference_contenu_trop_gros'/);
+  assert.match(sansComm(lire('js/modules/achatscommun/preferences-listes-ecran.js')), /tropGros\(e\) \? TEXTES_PREFERENCES\.vueTropGrosse : TEXTES_PREFERENCES\.vueNonEnregistree/);
+});
+
+test('P8.27 la page rangée dans une vue : jamais un 0 pour Factures et Négociations (null), 0 pour Prix et hausses ; l\'état rangé est toujours valable pour sa liste', () => {
+  const f = { ...etatFactures('toutes'), page: 3 };
+  assert.equal(etatFacturesValide(f), true);
+  assert.equal(etatDeVue(f).page, null);
+  assert.equal(etatFacturesValide(etatDeVue(f)), true);
+  assert.equal(etatFacturesValide({ ...f, page: 0 }), false, 'une page 0 n\'est pas valable pour les Factures : elle ne doit jamais être rangée');
+  const n = { ...etatNegociations('toutes'), page: 2 };
+  assert.equal(etatDeVue(n).page, null);
+  assert.equal(etatNegociationsValide(etatDeVue(n)), true);
+  const h = { ...etatHausses('tous'), page: 4 };
+  assert.equal(etatDeVue(h, { pageDeDepart: 0 }).page, 0);
+  assert.equal(etatHaussesValide(etatDeVue(h, { pageDeDepart: 0 })), true);
+  assert.match(sansComm(lire('js/modules/tableauachats/onglet-prix.js')), /creerPreferencesListe\(\{ typeListe: 'hausse'[^\n]*pageDeDepart: 0/);
+  assert.doesNotMatch(sansComm(lire('js/modules/achatsfactures/ecran.js')), /pageDeDepart/);
+  assert.equal(texteTriCache('Var.'), 'Le tri porte sur une colonne cachée (« Var. ») : il continue de s’appliquer.');
 });

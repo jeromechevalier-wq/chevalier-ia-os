@@ -4,7 +4,7 @@
 // Les lignes vivent dans sessionStorage : elles survivent à un rechargement de la page (comme la vraie base), pas d'un test à l'autre. Données inventées. Dépôt public.
 
 /**
- * `options` : { preferences: lignes de départ [{ genre, type_liste, cle, contenu }], panne: 'lecture' | 'ecriture' | 'tout' | null, lent: vrai = la lecture attend window.__libererPreferences() }.
+ * `options` : { preferences: lignes de départ [{ genre, type_liste, cle, contenu }], panne: 'lecture' | 'ecriture' | 'tout' | 'trop-gros' (la base refuse l'enregistrement : contenu trop gros) | null, lent: vrai = la lecture attend window.__libererPreferences() }.
  * Dans la page : window.__fauxPreferences.panne se change en cours de test ; window.__appelsPreferences garde les appels reçus ({ fonction, corps }).
  */
 export async function poserFauxPreferences(page, options = {}) {
@@ -30,6 +30,7 @@ export async function poserFauxPreferences(page, options = {}) {
           return lent ? new Promise((fin) => { window.__libererPreferences = () => fin(reponse()); }) : reponse();
         }
         if (enPanne === 'ecriture' || enPanne === 'tout') return rep(500, { message: 'panne simulée' });
+        if (enPanne === 'trop-gros' && m[1] === 'enregistrer_preference_personne') return rep(400, { code: 'P0001', message: 'Préférence : le contenu est trop gros (4 000 caractères au plus)', details: 'preference_contenu_trop_gros', hint: null });
         const meme = (l) => l.genre === corps.p_genre && l.type_liste === corps.p_type_liste && l.cle === corps.p_cle;
         if (m[1] === 'enregistrer_preference_personne') {
           ecrire([...lire().filter((l) => !meme(l)), { genre: corps.p_genre, type_liste: corps.p_type_liste, cle: corps.p_cle, contenu: corps.p_contenu }]);

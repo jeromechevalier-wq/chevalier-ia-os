@@ -9,8 +9,10 @@ export const CLE_COLONNES = 'defaut';
 /** Dans le bouton « Vue ▾ », l'identifiant d'une vue enregistrée : ce préfixe suivi de son nom (une vue fournie n'a jamais de « : » dans son identifiant). */
 export const PREFIXE_VUE_PERSO = 'perso:';
 export const TITRE_MES_VUES = 'Mes vues';
-/** Taille du contenu au plus (la base refuse au-delà de 4 000 caractères ; marge gardée pour l'écriture JSON de la base). */
-export const TAILLE_MAX_CONTENU = 3800;
+/** Taille du contenu au plus, comptée comme la base l'écrit (`tailleEnBase`) : elle refuse au-delà de 4 000 caractères ; une petite marge est gardée. */
+export const TAILLE_MAX_CONTENU = 3950;
+/** Le « details » du refus de la base quand le contenu est trop gros (migration 059). */
+export const DETAIL_CONTENU_TROP_GROS = 'preference_contenu_trop_gros';
 export const LONGUEUR_MAX_NOM = 64;
 
 /** M8 : bulle du ⓘ à côté du bouton « Colonnes » quand les préférences n'ont pas pu être lues. */
@@ -18,6 +20,7 @@ export const BULLE_COLONNES_ILLISIBLES = 'Tes colonnes n’ont pas pu être lues
 export const TEXTES_PREFERENCES = Object.freeze({
   colonnesNonEnregistrees: 'Tes colonnes n’ont pas pu être enregistrées : elles restent ainsi sur cet écran, mais ne seront pas gardées. Réessaie plus tard.',
   vueNonEnregistree: 'La vue n’a pas pu être enregistrée. Vérifie ta connexion, puis réessaie.',
+  vuesNonLues: 'Tes vues n’ont pas pu être lues : la vue n’est pas enregistrée, pour ne pas en remplacer une autre. Vérifie ta connexion, puis réessaie.',
   vueTropGrosse: 'Cette vue a trop de filtres pour être enregistrée : retire des filtres, puis réessaie.',
   vueEnregistree: 'Vue enregistrée : elle est dans « Mes vues ».',
   vueNonRetiree: 'La vue n’a pas pu être retirée. Vérifie ta connexion, puis réessaie.',
@@ -87,21 +90,41 @@ export function deplacerLigne(lignes, id, sens) {
   return copie;
 }
 
-/** L'état rangé dans une vue enregistrée : l'état de la liste SANS la recherche (couche temporaire, spec 5.4), sans page ni ligne ouverte ni courbes masquées. Copie ; l'état reçu n'est pas modifié. */
-export function etatDeVue(etat) {
+/**
+ * L'état rangé dans une vue enregistrée : l'état de la liste SANS la recherche (couche temporaire, spec 5.4), sans page ni ligne ouverte ni courbes masquées. Copie ; l'état reçu n'est pas modifié.
+ * `pageDeDepart` : la page d'une liste qui s'ouvre (null pour Factures et Négociations, dont une page numérique vaut au moins 1 ; 0 pour Prix et hausses, dont les pages se comptent à partir de 0) :
+ * jamais un 0 dans un état qui ne l'accepte pas.
+ */
+export function etatDeVue(etat, { pageDeDepart = null } = {}) {
   const e = JSON.parse(JSON.stringify(etat));
   e.recherche = '';
-  if ('page' in e) e.page = typeof e.page === 'number' ? 0 : null;
+  if ('page' in e) e.page = pageDeDepart;
   if ('ligneOuverte' in e) e.ligneOuverte = null;
   if ('masques' in e) e.masques = {};
   return e;
 }
 
 /** Le contenu rangé pour une vue enregistrée. */
-export const contenuVue = ({ etat, colonnes, ids }) => ({ etat: etatDeVue(etat), ...contenuColonnes(colonnes, ids) });
+export const contenuVue = ({ etat, colonnes, ids, pageDeDepart = null }) => ({ etat: etatDeVue(etat, { pageDeDepart }), ...contenuColonnes(colonnes, ids) });
+
+/**
+ * Le nombre de caractères du contenu tel que la base le compte (`char_length(contenu::text)`) : l'écriture JSON, plus UNE espace après chaque « : » et chaque « , » de structure
+ * (la base écrit `{"a": 1, "b": [1, 2]}`). Les « : » et « , » qui sont DANS un texte ne comptent pas en plus.
+ */
+export function tailleEnBase(contenu) {
+  const espaces = (v) => {
+    if (Array.isArray(v)) return Math.max(0, v.length - 1) + v.reduce((t, x) => t + espaces(x), 0);
+    if (v && typeof v === 'object') { const cles = Object.keys(v).filter((k) => v[k] !== undefined); return cles.length + Math.max(0, cles.length - 1) + cles.reduce((t, k) => t + espaces(v[k]), 0); }
+    return 0;
+  };
+  return JSON.stringify(contenu).length + espaces(contenu);
+}
 
 /** Vrai quand le contenu dépasse ce que la base accepte. */
-export const contenuTropGros = (contenu) => JSON.stringify(contenu).length > TAILLE_MAX_CONTENU;
+export const contenuTropGros = (contenu) => tailleEnBase(contenu) > TAILLE_MAX_CONTENU;
+
+/** L'avertissement de la fenêtre « Colonnes » quand la colonne du tri en cours est cachée (mêmes mots sur toutes les listes). */
+export const texteTriCache = (libelle) => `Le tri porte sur une colonne cachée (« ${libelle} ») : il continue de s’appliquer.`;
 
 /** Le nom d'une vue tel qu'il sera rangé (sans espace au début ni à la fin, espaces en double réduits). */
 export const nomPropre = (nom) => String(nom ?? '').replace(/\s+/g, ' ').trim();

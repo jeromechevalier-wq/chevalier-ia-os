@@ -250,17 +250,18 @@ test('P8.14 cas d’erreur de la porte : lecture en panne = colonnes par défaut
   await boutonColonnes(page).click();
   await caseDe(page, 'Statut').uncheck();
   await appliquer(page);
-  expect(await colonnes(page)).not.toContain('statut');
+  await expect.poll(() => colonnes(page)).not.toContain('statut');
   const toast = page.locator('.toast-erreur');
   await expect(toast).toContainText('Tes colonnes n’ont pas pu être enregistrées : elles restent ainsi sur cet écran, mais ne seront pas gardées. Réessaie plus tard.');
   await capturer(page, 'P8.14-ecriture-en-panne');
   await expect(lignes(page)).toHaveCount(8);
+  expect((await appelsPreferences(page)).filter((a) => a.fonction !== 'lister_preferences_personnes')).toEqual([]); // jamais d'écriture sans lecture réussie
   // enregistrer une vue pendant la panne : le message est dans la fenêtre, qui reste ouverte ; la liste derrière n'a pas changé
   await boutonVue(page).click();
   await menuVues(page).locator('[data-action="enregistrer-vue"]').click();
   await fenetre(page).getByLabel('Nom de la vue').fill('Vue en panne');
   await fenetre(page).getByRole('button', { name: 'Enregistrer' }).click();
-  await expect(fenetre(page).locator('[data-erreur="nom-vue"]')).toHaveText('La vue n’a pas pu être enregistrée. Vérifie ta connexion, puis réessaie.');
+  await expect(fenetre(page).locator('[data-erreur="nom-vue"]')).toHaveText('Tes vues n’ont pas pu être lues : la vue n’est pas enregistrée, pour ne pas en remplacer une autre. Vérifie ta connexion, puis réessaie.');
   await expect(fenetre(page)).toBeVisible();
   // la panne finie : le même clic réussit
   await page.evaluate(() => { window.__fauxPreferences.panne = null; });
@@ -305,4 +306,95 @@ test('P8.16 interrupteur éteint : l’ancienne page des Factures ne change pas 
   await expect(boutonColonnes(page)).toHaveCount(0);
   await capturer(page, 'P8.16-ancienne-page');
   expect(await appelsPreferences(page)).toEqual([]);
+});
+
+// ── Correctifs de la relecture de la PR 950 (un test par correctif) ──
+const ETAT_TOUTES = { typeListe: 'facture', vue: 'toutes', filtresAjoutes: { fournisseurs: [], chantiers: [], statuts: [], numero: '', du: '', au: '', montantDe: '', montantA: '', decideeDu: '', decideeAu: '', controles: '', tests: '' }, recherche: '', tri: { critere: 'date', sens: 'desc' }, page: null, ligneOuverte: null };
+const VUE_EXISTANTE = { genre: 'vue', type_liste: 'facture', cle: 'Mes urgences', contenu: { etat: ETAT_TOUTES, colonnes: TOUTES, connues: TOUTES } };
+const SANS_CHANTIER = TOUTES.filter((c) => c !== 'chantier');
+const COLONNES_EXISTANTES = { genre: 'colonnes', type_liste: 'facture', cle: 'defaut', contenu: { colonnes: SANS_CHANTIER, connues: TOUTES } };
+const ecritures = async (page) => (await appelsPreferences(page)).filter((a) => a.fonction !== 'lister_preferences_personnes');
+
+test('P8.21 enregistrer une vue sans avoir pu lire « Mes vues » : rien n’est écrit ; la lecture revenue, « Mes vues » est relue d’abord et un nom déjà pris est refusé (la vue existante n’est pas remplacée)', async ({ page }) => {
+  await ouvrir(page, { preferences: { preferences: [VUE_EXISTANTE], panne: 'lecture' } });
+  await expect(page.locator('[data-role="colonnes-info"] [role="tooltip"]')).toHaveText(BULLE_M8);
+  await boutonVue(page).click();
+  await expect(menuVues(page).locator('.menu-pop-texte')).toHaveText(['Vues fournies']); // « Mes vues » n'a pas pu être lue
+  await menuVues(page).locator('[data-action="enregistrer-vue"]').click();
+  const erreur = fenetre(page).locator('[data-erreur="nom-vue"]');
+  await fenetre(page).getByLabel('Nom de la vue').fill('Mes urgences');
+  await fenetre(page).getByRole('button', { name: 'Enregistrer' }).click();
+  await expect(erreur).toHaveText('Tes vues n’ont pas pu être lues : la vue n’est pas enregistrée, pour ne pas en remplacer une autre. Vérifie ta connexion, puis réessaie.');
+  expect(await ecritures(page)).toEqual([]);
+  await capturer(page, 'P8.21-vues-non-lues');
+  // la lecture revient : le même clic relit d'abord, et découvre que le nom est pris
+  await page.evaluate(() => { window.__fauxPreferences.panne = null; });
+  await fenetre(page).getByRole('button', { name: 'Enregistrer' }).click();
+  await expect(erreur).toHaveText('Tu as déjà une vue à ce nom : choisis un autre nom, ou retire d’abord l’ancienne.');
+  expect(await ecritures(page)).toEqual([]);
+  expect((await lignesPreferences(page))[0].contenu.etat.vue).toBe('toutes'); // la vue existante est intacte
+  await fenetre(page).getByLabel('Nom de la vue').fill('Autre vue');
+  await fenetre(page).getByRole('button', { name: 'Enregistrer' }).click();
+  await expect(titre(page)).toContainText('Autre vue');
+  await expect(page.locator('[data-role="colonnes-info"] [role="tooltip"]')).toHaveCount(0); // les préférences sont lues : le ⓘ est parti
+  await boutonVue(page).click();
+  await expect(menuVues(page).locator('.menu-vue-perso .menu-pop-entree')).toHaveText(['Mes urgences', 'Autre vue']);
+});
+
+test('P8.22 « Colonnes » après un échec de lecture : « Appliquer » ne retire ni ne remplace la préférence non lue ; la lecture revenue, on relit avant d’écrire', async ({ page }) => {
+  await ouvrir(page, { preferences: { preferences: [COLONNES_EXISTANTES], panne: 'lecture' } });
+  expect(await colonnes(page)).toEqual(TOUTES); // préférence non lue : colonnes par défaut et ⓘ
+  await boutonColonnes(page).click();
+  await appliquer(page); // les colonnes par défaut, telles quelles
+  await expect(page.locator('.toast-erreur')).toContainText('Tes colonnes n’ont pas pu être enregistrées');
+  expect(await ecritures(page)).toEqual([]); // surtout pas de « retirer »
+  expect(await lignesPreferences(page)).toEqual([COLONNES_EXISTANTES]);
+  await capturer(page, 'P8.22-pas-d-ecriture-sans-lecture');
+  // la lecture revient : le choix de la personne est écrit après une relecture
+  await page.evaluate(() => { window.__fauxPreferences.panne = null; });
+  await boutonColonnes(page).click();
+  await caseDe(page, 'Statut').uncheck();
+  await appliquer(page);
+  const voulu = TOUTES.filter((c) => c !== 'statut');
+  await expect.poll(() => colonnes(page)).toEqual(voulu);
+  await expect.poll(async () => (await lignesPreferences(page))[0].contenu.colonnes).toEqual(voulu);
+  const appels = (await appelsPreferences(page)).map((a) => a.fonction);
+  expect(appels.slice(-2)).toEqual(['lister_preferences_personnes', 'enregistrer_preference_personne']); // relu, puis écrit
+  await expect(page.locator('[data-role="colonnes-info"] [role="tooltip"]')).toHaveCount(0);
+});
+
+test('P8.23 une lecture lente ne remplace pas un choix fait pendant qu’elle court : l’écriture attend la lecture, puis le choix de la personne gagne, à l’écran et dans la base', async ({ page }) => {
+  await ouvrir(page, { preferences: { preferences: [COLONNES_EXISTANTES], lent: true } });
+  expect(await colonnes(page)).toEqual(TOUTES); // la lecture n'a pas répondu
+  await boutonColonnes(page).click();
+  await caseDe(page, 'Statut').uncheck();
+  await appliquer(page);
+  expect(await ecritures(page)).toEqual([]); // rien n'est écrit tant que la lecture court
+  await page.evaluate(() => window.__libererPreferences());
+  const voulu = TOUTES.filter((c) => c !== 'statut');
+  await expect.poll(() => colonnes(page)).toEqual(voulu); // pas l'ancienne préférence (sans « Chantier ») : le choix fait entre-temps
+  await expect.poll(async () => (await lignesPreferences(page))[0].contenu.colonnes).toEqual(voulu);
+  await capturer(page, 'P8.23-lecture-lente');
+});
+
+test('P8.24 la base refuse un contenu trop gros : le message dit « trop de filtres », pas « vérifie ta connexion » (vue neuve, et colonnes changées dans une de mes vues)', async ({ page }) => {
+  await ouvrir(page, { preferences: { preferences: [VUE_EXISTANTE] } });
+  await page.evaluate(() => { window.__fauxPreferences.panne = 'trop-gros'; });
+  await boutonVue(page).click();
+  await menuVues(page).locator('[data-action="enregistrer-vue"]').click();
+  await fenetre(page).getByLabel('Nom de la vue').fill('Vue trop grosse');
+  await fenetre(page).getByRole('button', { name: 'Enregistrer' }).click();
+  await expect(fenetre(page).locator('[data-erreur="nom-vue"]')).toHaveText('Cette vue a trop de filtres pour être enregistrée : retire des filtres, puis réessaie.');
+  await capturer(page, 'P8.24-trop-gros');
+  await fenetre(page).getByRole('button', { name: 'Annuler' }).click();
+  // les colonnes changées dans une de mes vues réenregistrent la vue : même message si la base refuse
+  await boutonVue(page).click();
+  await menuVues(page).getByRole('menuitem', { name: 'Mes urgences', exact: true }).click();
+  await expect(titre(page)).toContainText('Mes urgences');
+  await boutonColonnes(page).click();
+  await caseDe(page, 'Statut').uncheck();
+  await appliquer(page);
+  await expect(page.locator('.toast-erreur')).toContainText('Cette vue a trop de filtres pour être enregistrée : retire des filtres, puis réessaie.');
+  expect(await colonnes(page)).not.toContain('statut'); // le choix reste à l'écran
+  expect((await lignesPreferences(page))[0].contenu.colonnes).toEqual(TOUTES); // rien n'a été remplacé
 });

@@ -134,7 +134,7 @@ export function rendreNegociations(conteneur, { lire = lireEcranNegociations, ve
   let numeroLecture = 0;
   let affiches = [];
   // PR P8 (page à vues seulement) : les colonnes choisies et les vues enregistrées de la personne (lecture facultative, la liste ne l'attend pas).
-  const prefs = dev ? creerPreferencesListe({ typeListe: 'negociation', colonnes: COLONNES_AU_CHOIX, etatValide, nomsFournis: VUES_NEGOCIATIONS.map((v) => v.nom), lireEtat: () => etatCourant(), raisonIllisible: BULLE_VUE_ILLISIBLE }) : null;
+  const prefs = dev ? creerPreferencesListe({ typeListe: 'negociation', colonnes: COLONNES_AU_CHOIX, etatValide, nomsFournis: VUES_NEGOCIATIONS.map((v) => v.nom), lireEtat: () => etatCourant(), raisonIllisible: BULLE_VUE_ILLISIBLE, colonneTriee: () => tri.critere }) : null;
   /** Les colonnes du tableau : toutes dans l'ancienne page ; dans la page à vues, celles que la personne a choisies, dans son ordre, puis « Action ». */
   const colonnesAffichees = () => (prefs ? [...prefs.ids().map((id) => COLONNES.find((c) => c.id === id)).filter(Boolean), COLONNES.find((c) => c.id === 'action')] : COLONNES);
 

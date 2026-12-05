@@ -100,16 +100,20 @@ export function boutonColonnes({ auClic }) {
 /**
  * Fenêtre « Colonnes » : une case par colonne (cochée = affichée), deux flèches pour monter ou descendre une colonne, « Revenir aux colonnes par défaut » en bas.
  * `lignes` : [{ id, libelle, visible, fixe }] dans l'ordre montré (la première, `fixe`, est le nom de la chose : elle ne se décoche pas et ne bouge pas) ; `parDefaut()` rend les lignes de départ ;
- * `deplacer(lignes, id, sens)` rend la liste après un déplacement (logique pure donnée par l'écran). Renvoie les identifiants des colonnes cochées, dans l'ordre, ou null si on ferme sans appliquer.
+ * `deplacer(lignes, id, sens)` rend la liste après un déplacement (logique pure donnée par l'écran) ; `avertir(idsVisibles)` (facultatif) rend une phrase d'avertissement, ou '' (ex. le tri
+ * porte sur une colonne cachée) : elle suit les cases, sous la liste. Renvoie les identifiants des colonnes cochées, dans l'ordre, ou null si on ferme sans appliquer.
  */
-export async function fenetreColonnes({ lignes, parDefaut, deplacer }) {
+export async function fenetreColonnes({ lignes, parDefaut, deplacer, avertir = () => '' }) {
   let brouillon = lignes.map((l) => ({ ...l }));
   const liste = h('ol', { class: 'colonnes-liste', dataset: { role: 'colonnes-liste' } });
+  const avis = h('p', { class: 'aide', role: 'status', hidden: true, dataset: { role: 'colonnes-avis' } });
+  const majAvis = () => { const t = avertir(brouillon.filter((l) => l.visible).map((l) => l.id)) || ''; avis.textContent = t; avis.hidden = !t; };
   const dessiner = (focus = null) => {
+    majAvis();
     remplir(liste, brouillon.map((l, i) => h('li', { class: 'colonnes-ligne', dataset: { colonne: l.id } },
       h('label', { class: 'case' },
         h('input', { type: 'checkbox', checked: l.visible, disabled: l.fixe, dataset: { colonne: l.id },
-          onchange: (e) => { brouillon = brouillon.map((x) => (x.id === l.id ? { ...x, visible: e.target.checked } : x)); } }),
+          onchange: (e) => { brouillon = brouillon.map((x) => (x.id === l.id ? { ...x, visible: e.target.checked } : x)); majAvis(); } }),
         l.libelle, l.fixe ? h('span', { class: 'aide' }, ' (toujours affichée)') : null),
       l.fixe ? null : h('span', { class: 'colonnes-fleches' },
         h('button', { type: 'button', class: 'bouton-icone', 'aria-label': `Monter la colonne : ${l.libelle}`, title: 'Monter', disabled: i <= 1, dataset: { action: 'monter-colonne' }, onclick: () => { brouillon = deplacer(brouillon, l.id, -1); dessiner([l.id, 'monter-colonne']); } }, icone('arrow-up', { taille: 14 })),
@@ -121,7 +125,7 @@ export async function fenetreColonnes({ lignes, parDefaut, deplacer }) {
     }
   };
   dessiner();
-  const corps = h('div', { class: 'pile' }, h('p', { class: 'aide' }, 'Coche les colonnes à afficher. Les flèches changent leur ordre. Une colonne cachée reste dans « Filtres » et dans l’export.'), liste);
+  const corps = h('div', { class: 'pile' }, h('p', { class: 'aide' }, 'Coche les colonnes à afficher. Les flèches changent leur ordre. Une colonne cachée reste dans « Filtres » et dans l’export.'), liste, avis);
   const r = await dialogue({
     titre: 'Colonnes', classe: 'dialogue-formulaire dialogue-colonnes', contenu: corps,
     boutons: [{ libelle: 'Revenir aux colonnes par défaut', valeur: 'defaut', avantFermeture: () => { brouillon = parDefaut().map((l) => ({ ...l })); dessiner(); return false; } }, { libelle: 'Appliquer', valeur: 'appliquer', style: 'principal' }],

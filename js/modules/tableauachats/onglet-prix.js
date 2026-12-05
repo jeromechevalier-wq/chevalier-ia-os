@@ -273,7 +273,7 @@ export function rendrePrix(ctx, donnees, filtres) {
   let dessinPret = false; // vrai une fois le tableau prêt à être redessiné sur place (jamais dans le cas « aucun achat »)
   if (vues) {
     if (!vues.prefs) {
-      vues.prefs = creerPreferencesListe({ typeListe: 'hausse', colonnes: COLONNES.map((c) => ({ id: c.cle, libelle: c.titre })), etatValide, nomsFournis: VUES_HAUSSES.map((v) => v.nom), lireEtat: () => vues.lireEtat(), raisonIllisible: BULLE_VUE_ILLISIBLE });
+      vues.prefs = creerPreferencesListe({ typeListe: 'hausse', colonnes: COLONNES.map((c) => ({ id: c.cle, libelle: c.titre })), etatValide, nomsFournis: VUES_HAUSSES.map((v) => v.nom), lireEtat: () => vues.lireEtat(), raisonIllisible: BULLE_VUE_ILLISIBLE, pageDeDepart: 0, colonneTriee: () => vues.lireEtat().tri.critere });
       ctx.surArret?.(() => vues.prefs.arreter());
       void vues.prefs.charger();
     }

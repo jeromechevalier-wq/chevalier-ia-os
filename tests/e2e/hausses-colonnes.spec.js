@@ -96,3 +96,26 @@ test('P8.20 Prix et hausses, interrupteur éteint : l’ancienne page ne change 
   expect(await entetes(page)).toEqual(TOUTES);
   await expect(prix(page).locator('[data-role="colonnes-info"] [role="tooltip"]')).toHaveText('Tes colonnes n’ont pas pu être lues : voici les colonnes par défaut.');
 });
+
+// ── Correctif de la relecture de la PR 950 ──
+test('P8.25 Prix et hausses : cacher la colonne du tri en cours affiche un avertissement dans la fenêtre « Colonnes » ; la recocher l’enlève ; le tri continue de s’appliquer', async ({ page }) => {
+  await ouvrir(page, 'tableauachats/tableau/hausses/dev/tous');
+  await prix(page).locator('thead th button', { hasText: 'Var.' }).click();
+  await expect(phrase(page)).toContainText('trié par Var.');
+  const ordre = await lignes(page).evaluateAll((els) => els.map((e) => e.dataset.groupe));
+  await boutonColonnes(page).click();
+  const avis = fenetre(page).locator('[data-role="colonnes-avis"]');
+  await expect(avis).toBeHidden(); // rien tant que la colonne du tri est affichée
+  await fenetre(page).locator('li[data-colonne="depense"] input').uncheck();
+  await expect(avis).toBeHidden(); // une autre colonne cachée : pas d'avertissement
+  await fenetre(page).locator('li[data-colonne="variation_pct"] input').uncheck();
+  await expect(avis).toHaveText('Le tri porte sur une colonne cachée (« Var. ») : il continue de s’appliquer.');
+  await capture(page, 'P8.25-tri-colonne-cachee');
+  await fenetre(page).locator('li[data-colonne="variation_pct"] input').check();
+  await expect(avis).toBeHidden();
+  await fenetre(page).locator('li[data-colonne="variation_pct"] input').uncheck();
+  await fenetre(page).getByRole('button', { name: 'Appliquer' }).click();
+  await expect.poll(() => entetes(page)).toEqual(['Articleinterne', 'Moinscher', 'Pluscher', 'Écart', 'État']);
+  await expect(phrase(page)).toContainText('trié par Var.'); // la phrase le dit toujours
+  expect(await lignes(page).evaluateAll((els) => els.map((e) => e.dataset.groupe))).toEqual(ordre);
+});
