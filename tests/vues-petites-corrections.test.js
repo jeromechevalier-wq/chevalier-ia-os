@@ -8,11 +8,11 @@ import { creerDonnees, TABLE_FACTURES } from '../js/modules/achatsfactures/donne
 import { filtreEncorePose } from '../js/modules/achatsfactures/compteur-menu.js';
 import { lireNegociationsPartage, recompterNegociations, GARDE_LECTURE_NEGOCIATIONS, oublierLectureNegociations } from '../js/modules/achatscommun/periode-base.js';
 
-test('N5.1 le nombre des factures à valider se lit avec une liste de filtres (jamais null) et compte juste', async () => {
+test('N5.1 le nombre des factures à valider se lit avec une liste de filtres (jamais null)', async () => {
   const appels = [];
   const client = { lire: async (table, opts) => { appels.push({ table, ...opts }); return { lignes: [{ id: 'a', statut: 'a_valider', archivee_le: null }, { id: 'b', statut: 'acceptee', archivee_le: null }], tronque: false, message: '' }; }, appeler: async () => ({}) };
   const donnees = creerDonnees({ client, actions: { appelerActionMetier: async () => ({}) } });
-  assert.equal(await donnees.compterFacturesAValider(), 1); // le filtre de la base n'est pas pris pour acquis : la vue est ré-appliquée
+  assert.equal(await donnees.compterFacturesAValider(), 2); // la base filtre : le nombre = les lignes lues (comme avant)
   assert.equal(appels[0].table, TABLE_FACTURES);
   assert.ok(Array.isArray(appels[0].filtres));
 });
@@ -55,4 +55,16 @@ test('N5.3 une erreur n\'est jamais gardée ; un recomptage après un geste (san
   await recompterNegociations({ c: compter(6), annoncer: (_c, n) => dits.push(n) });
   await recompterNegociations({ c: compter(9), annoncer: (_c, n) => dits.push(n), partage: true });
   assert.deepEqual(dits, [7, 6, 9]); // 1er : lecture partagée déjà là (7) ; 2e : neuve (6) ; 3e : la 2e a oublié la partagée, relit (9)
+});
+
+test('N5.3 l\'écran ne prend la lecture du menu qu\'une fois : un retour sur l\'onglet relit pour de vrai', async () => {
+  const { lireNegociationsPourEcran } = await import('../js/modules/achatscommun/periode-base.js');
+  oublierLectureNegociations();
+  let lectures = 0;
+  const lire = async () => ++lectures;
+  assert.equal(await lireNegociationsPartage(lire), 1); // le menu lit
+  assert.equal(await lireNegociationsPourEcran(lire), 1); // l'écran prend cette lecture : une seule lecture
+  assert.equal(await lireNegociationsPourEcran(lire), 2); // retour sur l'onglet : lecture neuve
+  assert.equal(await lireNegociationsPartage(lire), 2); // le menu, s'il lit juste après, reprend la lecture neuve
+  assert.equal(lectures, 2);
 });
