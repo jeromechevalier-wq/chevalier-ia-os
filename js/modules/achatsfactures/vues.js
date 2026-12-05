@@ -115,7 +115,7 @@ export const ANCIENNES_ADRESSES = Object.freeze({ 'liste/a-examiner': 'a-control
  * (Kanban compris, son code reste en sommeil dans ecran.js) et la page à vues n'est joignable que par `dev/<vue>` ; vrai : la page à vues est LA liste (adresses canoniques `liste…`).
  * Retour arrière en une ligne. Passer à vrai seulement après l'essai de la page par le propriétaire, et aligner alors les tests de l'inventaire de la PR (modèle : PILE_FACTURES_ACTIVE, logique-appli.js).
  */
-export const LISTE_FACTURES_A_VUES = false;
+export const LISTE_FACTURES_A_VUES = true;
 
 const ADRESSE_CANONIQUE = Object.freeze(Object.fromEntries(Object.entries(ANCIENNES_ADRESSES).map(([adresse, id]) => [id, adresse])));
 /**

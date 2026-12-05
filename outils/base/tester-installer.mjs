@@ -50,7 +50,7 @@ function verifier(nom, fn) {
 try {
   let r = lancer('initdb', ['-D', D, '-U', 'plan_admin', '--auth=trust', '-E', 'UTF8', '--locale=C', '--no-instructions']);
   if (r.status) throw new Error(r.stderr);
-  r = lancer('pg_ctl', ['start', '-D', D, '-w', '-l', path.join(racine, 'log'), '-o', `-k "${racine}" -p ${port} -c listen_addresses='' -c fsync=off`]);
+  r = lancer('pg_ctl', ['start', '-D', D, '-w', '-l', path.join(racine, 'log'), '-o', `-k "${racine}" -p ${port} -c listen_addresses='' -c fsync=off -c log_connections=on`]);
   if (r.status) throw new Error(r.stderr);
   demarre = true;
   r = lancer('initdb', ['-D', path.join(racineT, 'd'), '-U', 'plan_admin', '--auth=trust', '-E', 'UTF8', '--locale=C', '--no-instructions']);
@@ -77,6 +77,12 @@ try {
   // Des comptes qui ne sont PAS des comptes pour la porte (refus attendus, essai I-6b).
   for (const [nom, pouvoir] of [['c_super', 'superuser'], ['c_bypass', 'bypassrls'], ['c_createrole', 'createrole'], ['c_createdb', 'createdb'], ['c_replication', 'replication'], ['c_sans_connexion', 'nologin']]) {
     sql('postgres', `create role ${nom} ${pouvoir === 'nologin' ? 'nologin' : `login ${pouvoir}`}`, 'plan_admin');
+  }
+  // Des comptes ordinaires qui ont un pouvoir d'administration PRÊTÉ par un rôle (le rôle de l'instance gérée existe ici sous le même nom, sans pouvoir réel).
+  sql('postgres', 'create role cloudsqlsuperuser nologin', 'plan_admin');
+  for (const [nom, role] of [['c_lit_tout', 'pg_read_all_data'], ['c_ecrit_tout', 'pg_write_all_data'], ['c_cloud', 'cloudsqlsuperuser']]) {
+    sql('postgres', `create role ${nom} login`, 'plan_admin');
+    sql('postgres', `grant ${role} to ${nom}`, 'plan_admin');
   }
   // Dans l'instance VOISINE : trois bases qui NE SONT PAS des bases d'essai, avec un témoin : aucune ne doit être touchée, quoi qu'on demande.
   const INTERDITES = ['achats', 'chevalier_ia_demo_db', 'chevalier_ia_demoessai'];
@@ -188,7 +194,8 @@ try {
 
   verifier('I-6b comptes refusés pour la porte (avant la première migration) : superutilisateur, BYPASSRLS, CREATEROLE, CREATEDB, REPLICATION, sans connexion, le compte qui installe', () => {
     for (const [compte, motif] of [['c_super', /pouvoir d'administration/], ['c_bypass', /pouvoir d'administration/], ['c_createrole', /pouvoir d'administration/],
-      ['c_createdb', /pouvoir d'administration/], ['c_replication', /pouvoir d'administration/], ['c_sans_connexion', /ne peut pas se connecter/], [ADMIN, /compte qui joue l'installation/]]) {
+      ['c_createdb', /pouvoir d'administration/], ['c_replication', /pouvoir d'administration/], ['c_sans_connexion', /ne peut pas se connecter/],
+      ['c_lit_tout', /rôle d'administration de l'instance/], ['c_ecrit_tout', /rôle d'administration de l'instance/], ['c_cloud', /rôle d'administration de l'instance/], [ADMIN, /compte qui joue l'installation/]]) {
       const x = installer(['--base', BASE, '--espace', ESPACE, '--compte', compte, '--pour-de-bon']);
       assert.equal(x.status, 1, `${compte} : code ${x.status}\n${x.stdout}${x.stderr}`);
       assert.match(x.stdout, motif, compte);
@@ -337,6 +344,182 @@ try {
       // La connexion tenue vise la base jetable ; si elle vit encore, c'est le serveur jetable qui la ferme à l'arrêt (pg_ctl stop -m fast).
       void tenue;
     }
+  });
+
+  // ---------------------------------------------------------------- 5 bis. Instance PARTAGÉE avec une vraie base (--voisine-reelle, choix M1 du 05/12/2026)
+  // Ici « achats » est créée dans l'instance jetable d'essai : une voisine témoin, que le programme ne doit jamais joindre ni changer.
+  const appartenances = () => sql('postgres', "select coalesce(string_agg(x, ',' order by x), '') from (select roleid::regrole || '>' || member::regrole || '/' || grantor::regrole || ':' || admin_option || inherit_option || set_option as x from pg_auth_members) t");
+  const voisineIntacte = (quand) => {
+    assert.equal(sql('achats', 'select v from temoin'), 'intact', `${quand} : témoin d'achats`);
+    assert.equal(sql('achats', "select count(*) from pg_tables where schemaname = 'public'"), '1', `${quand} : achats n'a aucune table en plus`);
+  };
+  verifier('I-14 --voisine-reelle : refusée sans l\'option ; refusée si la voisine est absente, mal écrite, « postgres », une base d\'essai ou la cible ; refusée si une AUTRE vraie base existe', () => {
+    sql('postgres', 'create database achats');
+    sql('achats', "create table temoin (v text); insert into temoin values ('intact')");
+    const avant = appartenances();
+    for (const plus of [[], ['--pour-de-bon'], ['--pour-de-bon', '--creer']]) {
+      const x = installer([...COMMUN, ...plus]);
+      assert.equal(x.status, 2, `sans option ${plus.join(' ')} : code ${x.status}\n${x.stdout}${x.stderr}`);
+      assert.match(x.stdout, /Refus : cette instance contient une base applicative/);
+    }
+    for (const n of ['postgres', 'template1', 'achats ', 'achats\n', 'achats; drop database achats', "achats' or '1'='1", 'Achats', '', BASE, 'chevalier_ia_autreessai_db']) {
+      const x = installer([...COMMUN, '--voisine-reelle', n, '--pour-de-bon']);
+      assert.equal(x.status, 2, `voisine « ${n} » : code ${x.status}\n${x.stdout}${x.stderr}`);
+      assert.match(x.stderr, /^Refus/, `voisine « ${n} »`);
+    }
+    // Un nom de bonne forme mais absent de l'instance (faute de frappe) : refus avant tout geste.
+    const absent = installer([...COMMUN, '--voisine-reelle', 'chevalier_ia_absente_db', '--pour-de-bon']);
+    assert.equal(absent.status, 2, absent.stdout + absent.stderr);
+    assert.match(absent.stdout, /n'existe pas dans cette instance/);
+    // La cible ne peut pas être la voisine.
+    assert.equal(installer(['--base', 'achats', '--espace', ESPACE, '--voisine-reelle', 'achats', '--pour-de-bon']).status, 2);
+    // Une SECONDE vraie base dans l'instance : l'exception ne couvre que la base nommée, pas celle-là.
+    sql('postgres', 'create database chevalier_ia_autre_db');
+    for (const plus of [[], ['--pour-de-bon']]) {
+      const x = installer([...COMMUN, '--voisine-reelle', 'achats', ...plus]);
+      assert.equal(x.status, 2, `autre vraie base : code ${x.status}\n${x.stdout}${x.stderr}`);
+      assert.match(x.stdout, /Refus : cette instance contient une base applicative/);
+    }
+    sql('postgres', 'drop database chevalier_ia_autre_db');
+    assert.equal(appartenances(), avant, 'aucune appartenance changée par un refus');
+    voisineIntacte('après les refus');
+  });
+
+  verifier('I-15 --voisine-reelle achats : répétition à blanc puis installation, la voisine et les appartenances sont intactes ; rien n\'est joint à « achats »', () => {
+    const avant = appartenances();
+    const a = installer([...COMMUN, '--voisine-reelle', 'achats']);
+    assert.equal(a.status, 0, a.stdout + a.stderr);
+    assert.match(a.stdout, /instance PARTAGÉE avec la VRAIE base « achats »/);
+    assert.match(a.stdout, /Répétition à blanc réussie : RIEN n'a été écrit/);
+    assert.equal(appartenances(), avant);
+    // --pour-de-bon passe d'abord par la répétition à blanc.
+    const x = installer([...COMMUN, '--voisine-reelle', 'achats', '--pour-de-bon']);
+    assert.equal(x.status, 0, x.stdout + x.stderr);
+    assert.match(x.stdout, /répétition à blanc[\s\S]*terminée par « commit »/);
+    assert.equal(appartenances(), avant, 'mêmes appartenances, mêmes options, avant et après');
+    voisineIntacte('après l\'installation');
+    // Un rejeu complet reste sans effet sur la voisine.
+    assert.equal(installer([...COMMUN, '--voisine-reelle', 'achats', '--pour-de-bon']).status, 0);
+    assert.equal(appartenances(), avant);
+    voisineIntacte('après le rejeu');
+    // Le journal du serveur (log_connections) : le programme (application_name installer-base-essai) s'est connecté à la base d'essai et à « postgres », JAMAIS à « achats ».
+    const journal = fs.readFileSync(path.join(racine, 'log'), 'utf8').split('\n').filter((l) => /connection authorized/.test(l) && /installer-base-essai/.test(l));
+    assert.ok(journal.some((l) => l.includes(`database=${BASE}`)), 'témoin : les connexions du programme sont bien journalisées');
+    assert.ok(journal.length > 10, `${journal.length} connexions du programme lues`);
+    assert.deepEqual(journal.filter((l) => /database=achats/.test(l)), [], 'aucune connexion du programme à achats');
+  });
+
+  verifier('I-16 --voisine-reelle : une appartenance préexistante qui hérite (celle de la vraie porte) n\'est PAS touchée : ni refus, ni regrant, options inchangées', () => {
+    sql('postgres', `grant porte to ${COMPTE} with inherit true, set true`);
+    const avant = appartenances();
+    for (const plus of [[], ['--pour-de-bon']]) {
+      const x = installer([...COMMUN, '--voisine-reelle', 'achats', ...plus]);
+      assert.equal(x.status, 0, `${plus.join(' ')} : code ${x.status}\n${x.stdout}${x.stderr}`);
+    }
+    assert.equal(appartenances(), avant, 'les options n\'ont pas été touchées');
+    assert.equal(sql('postgres', `select pg_has_role('${COMPTE}', 'porte', 'usage')`), 't');
+    voisineIntacte('après la préservation');
+    sql('postgres', `grant porte to ${COMPTE} with inherit false, set true`);   // retour à l'état d'avant l'essai
+  });
+
+  // Les cas qu'on ne peut pas provoquer par installer.js (un geste ajouté à la fin des migrations) : le MÊME script que celui d'installer.js, joué à blanc,
+  // avec un fichier de plus après les vraies migrations.
+  const jouerAvecEnPlus = (sqlEnPlus, { avecCompte }) => {
+    const migrations = fs.readdirSync(path.join(ICI, 'migrations')).filter((x) => x.endsWith('.sql')).sort().map((f) => path.join(ICI, 'migrations', f));
+    if (sqlEnPlus) { const en = path.join(racine, 'z-en-plus.sql'); fs.writeFileSync(en, sqlEnPlus); migrations.push(en); }
+    const script = path.join(racine, 'avec-en-plus.sql');
+    fs.writeFileSync(script, ecrireScript(migrations, { avecCompte, fin: 'rollback', protegerAppartenances: true }));
+    return psqlEn(ADMIN, BASE, ['-v', `base=${BASE}`, '-v', `espace=${ESPACE}`, '-v', `compte=${COMPTE}`, '-f', script]);
+  };
+
+  verifier('I-16b appartenance posée par un AUTRE auteur du grant : respectée, sans doublon ; appartenance DISPARUE : refusée', () => {
+    const lignes = () => sql('postgres', `select count(*) from pg_auth_members m join pg_roles r on r.oid = m.roleid join pg_roles c on c.oid = m.member where r.rolname = 'porte' and c.rolname = '${COMPTE}'`);
+    sql('postgres', `revoke porte from ${COMPTE}`);   // la ligne de l'installateur
+    sql('postgres', `grant porte to ${COMPTE} with inherit false, set true`, 'plan_admin');   // une ligne d'un autre auteur (le compte est déjà membre)
+    assert.equal(lignes(), '1');
+    const x = installer([...COMMUN, '--voisine-reelle', 'achats', '--pour-de-bon']);
+    assert.equal(x.status, 0, x.stdout + x.stderr);
+    assert.equal(lignes(), '1', 'la ligne de l\'autre auteur existe déjà : l\'installateur n\'en ajoute pas, et ne la change pas');
+    sql('postgres', `grant porte to ${COMPTE} with inherit false, set true`);   // retour à l'état d'avant l'essai : la ligne de l'installateur
+    sql('postgres', `revoke porte from ${COMPTE}`, 'plan_admin');
+    assert.equal(lignes(), '1');
+    // Une appartenance qui DISPARAÎT pendant l'installation (sans --compte : rien ne la remet).
+    assert.equal(jouerAvecEnPlus(null, { avecCompte: false }).status, 0, 'le même script sans geste en plus passe');
+    const y = jouerAvecEnPlus(`revoke robot_courrier from ${COMPTE};`, { avecCompte: false });
+    assert.notEqual(y.status, 0);
+    assert.match(y.stderr, /a changé ou disparu/);
+  });
+
+  verifier('I-17 --voisine-reelle : un compte qui n\'est PAS déjà membre de « porte » est refusé (code 2), aucune appartenance créée ; le script le refuse aussi', () => {
+    sql('postgres', 'create role compte_neuf login', 'plan_admin');
+    const avant = appartenances();
+    for (const plus of [[], ['--pour-de-bon']]) {
+      const x = installer(['--base', BASE, '--espace', ESPACE, '--compte', 'compte_neuf', '--voisine-reelle', 'achats', ...plus]);
+      assert.equal(x.status, 2, `${plus.join(' ')} : code ${x.status}\n${x.stdout}${x.stderr}`);
+      assert.match(x.stdout, /DÉJÀ être membre du rôle porte/);
+    }
+    assert.equal(appartenances(), avant, 'aucune appartenance créée');
+    // Le script lui-même se protège (au cas où le contrôle de installer.js serait contourné) : exception avant la première migration.
+    const migrations = fs.readdirSync(path.join(ICI, 'migrations')).filter((x) => x.endsWith('.sql')).sort().map((f) => path.join(ICI, 'migrations', f));
+    const script = path.join(racine, 'compte-neuf.sql');
+    fs.writeFileSync(script, ecrireScript(migrations, { avecCompte: true, fin: 'commit', protegerAppartenances: true }));
+    const y = psqlEn(ADMIN, BASE, ['-v', `base=${BASE}`, '-v', `espace=${ESPACE}`, '-v', 'compte=compte_neuf', '-f', script]);
+    assert.notEqual(y.status, 0);
+    assert.match(y.stderr, /n'est pas déjà membre du rôle porte/);
+    assert.doesNotMatch(y.stderr, /001_socle/);
+    assert.equal(appartenances(), avant);
+    voisineIntacte('après le refus du compte neuf');
+  });
+
+  verifier('I-18 --voisine-reelle : appartenance nouvelle entre rôles existants, attribut ou réglage de rôle modifié = refus ; rôle créé dans la transaction (comme 058) = permis', () => {
+    const refus = (gestes, motif) => {
+      const x = jouerAvecEnPlus(gestes, { avecCompte: true });
+      assert.notEqual(x.status, 0, gestes);
+      assert.match(x.stderr, motif, gestes + ' => ' + x.stderr.split('\n').filter((l) => /ERROR/.test(l)).join(' ').slice(0, 300));
+    };
+    { const t = jouerAvecEnPlus(null, { avecCompte: true }); assert.equal(t.status, 0, 'témoin : le même script sans geste en plus passe ' + t.stderr.split('\n').filter((l) => /ERROR/.test(l)).join(' ')); }
+    refus('grant robot_courrier to robot_reflets with inherit true, set true;', /NOUVELLE/);
+    refus('grant porte to robot_reflets with inherit false, set false;', /NOUVELLE/);
+    refus(`grant porte to ${COMPTE} with inherit true, set true;`, /a changé/);   // un geste d'une migration qui changerait une appartenance existante
+    refus('alter role porte connection limit 5;', /changé d'attributs/);
+    refus('alter role robot_lecture login;', /changé d'attributs/);
+    refus("alter role robot_reflets set work_mem = '8MB';", /changé d'attributs/);
+    // Un rôle créé dans la transaction peut recevoir des appartenances (c'est le cas de 058 : robot_reflets vers robot_lecture).
+    assert.equal(jouerAvecEnPlus('create role r_neuf nologin; grant porte to r_neuf; grant r_neuf to robot_reflets with inherit false, set false;', { avecCompte: true }).status, 0);
+    // Cas réel de 058 : robot_lecture n'existe plus, la réinstallation le recrée avec son appartenance (sans héritage ni set) : permis.
+    for (const b of [BASE, 'plan']) sql(b, 'drop owned by robot_lecture', 'plan_admin');
+    sql('postgres', 'drop role robot_lecture', 'plan_admin');
+    assert.equal(roleExiste('robot_lecture'), false);
+    const x = installer([...COMMUN, '--voisine-reelle', 'achats', '--pour-de-bon']);
+    assert.equal(x.status, 0, x.stdout + x.stderr);
+    assert.equal(sql('postgres', "select pg_has_role('robot_lecture', 'robot_reflets', 'member')"), 't', '058 : robot_reflets reste membre de robot_lecture');
+    assert.equal(sql('postgres', "select inherit_option::text || set_option::text from pg_auth_members m join pg_roles r on r.oid = m.roleid join pg_roles c on c.oid = m.member where r.rolname = 'robot_reflets' and c.rolname = 'robot_lecture'"), 'falsefalse');
+    voisineIntacte('après 058 rejouée');
+  });
+
+  verifier('I-19 --voisine-reelle sur l\'état RÉEL de la vraie porte : le compte hérite déjà de porte et robot_reflets (inherit true) : ces appartenances ne sont pas touchées, les deux manquantes sont créées', () => {
+    const ligne = (role) => sql('postgres', `select coalesce(string_agg(admin_option::text || inherit_option::text || set_option::text, ','), 'absent') from pg_auth_members m join pg_roles r on r.oid = m.roleid join pg_roles c on c.oid = m.member where r.rolname = '${role}' and c.rolname = '${COMPTE}'`);
+    // L'état mesuré sur l'instance partagée : porte et robot_reflets avec inherit true, set true ; ni robot_courrier ni robot_lecture ; robot_lecture vers robot_reflets sans héritage ni set.
+    for (const role of ['porte', 'robot_reflets', 'robot_courrier', 'robot_lecture']) sql('postgres', `revoke ${role} from ${COMPTE}`);
+    for (const role of ['porte', 'robot_reflets']) sql('postgres', `grant ${role} to ${COMPTE} with inherit true, set true`);
+    sql('postgres', 'revoke robot_reflets from robot_lecture; grant robot_reflets to robot_lecture with inherit false, set false');
+    assert.deepEqual(['porte', 'robot_reflets', 'robot_courrier', 'robot_lecture'].map(ligne), ['falsetruetrue', 'falsetruetrue', 'absent', 'absent']);
+    const lectureRobot = () => sql('postgres', "select inherit_option::text || set_option::text from pg_auth_members m join pg_roles r on r.oid = m.roleid join pg_roles c on c.oid = m.member where r.rolname = 'robot_reflets' and c.rolname = 'robot_lecture'");
+    const avant = appartenances();
+    const a = installer([...COMMUN, '--voisine-reelle', 'achats']);
+    assert.equal(a.status, 0, a.stdout + a.stderr);
+    assert.equal(appartenances(), avant, 'à blanc : rien n\'est écrit');
+    const x = installer([...COMMUN, '--voisine-reelle', 'achats', '--pour-de-bon']);
+    assert.equal(x.status, 0, x.stdout + x.stderr);
+    assert.deepEqual(['porte', 'robot_reflets'].map(ligne), ['falsetruetrue', 'falsetruetrue'], 'les options préexistantes sont inchangées (inherit reste true)');
+    assert.deepEqual(['robot_courrier', 'robot_lecture'].map(ligne), ['falsefalsetrue', 'falsefalsetrue'], 'les deux manquantes sont créées : inherit false, set true');
+    assert.equal(lectureRobot(), 'falsefalse', 'robot_lecture vers robot_reflets : inchangé');
+    voisineIntacte('après l\'état réel');
+    // Un rejeu ne change plus rien.
+    const apres = appartenances();
+    assert.equal(installer([...COMMUN, '--voisine-reelle', 'achats', '--pour-de-bon']).status, 0);
+    assert.equal(appartenances(), apres);
+    sql('postgres', 'drop database achats with (force)');
   });
 
   // ---------------------------------------------------------------- 6. Le secret
