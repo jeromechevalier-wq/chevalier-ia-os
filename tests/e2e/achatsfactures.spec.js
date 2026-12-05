@@ -825,8 +825,8 @@ test('A64-4 facture d’un fournisseur de test : « Ce n’est plus un test » g
   await carte(page, 'h9').locator('[data-action="menu-facture"]').click();
   const entree = page.getByRole('menuitem', { name: 'Ce n’est plus un test' });
   await expect(entree).toBeDisabled();
-  await expect(entree).toHaveAttribute('title', 'Facture d’un fournisseur de test : décoche « Fournisseur de test » sur sa fiche.');
-  await expect(page.locator('.menu-pop .menu-pop-texte')).toHaveText('Facture d’un fournisseur de test : décoche « Fournisseur de test » sur sa fiche.');
+  await expect(entree).toHaveAttribute('title', 'Facture d’un fournisseur de test : décoche « Fournisseur de test » dans le menu « … » de sa fiche.');
+  await expect(page.locator('.menu-pop .menu-pop-texte')).toHaveText('Facture d’un fournisseur de test : décoche « Fournisseur de test » dans le menu « … » de sa fiche.');
   await expect(page.locator('.menu-pop .icone-info, .menu-pop [data-role="info"]')).toHaveCount(0);
   expect(await itemsMenu(page)).toEqual(['Examiner', 'Ce n’est plus un test', 'Archiver']);
   await capturer(page, info, 'A64-4-entree-grisee');
@@ -839,7 +839,7 @@ test('A64-4 facture marquée à la main ET d’un fournisseur de test (« + Fact
   await carte(page, 'h9').locator('[data-action="menu-facture"]').click();
   const entree = page.getByRole('menuitem', { name: 'Ce n’est plus un test' });
   await expect(entree).toBeDisabled();
-  await expect(page.locator('.menu-pop .menu-pop-texte')).toHaveText('Facture d’un fournisseur de test : décoche « Fournisseur de test » sur sa fiche.');
+  await expect(page.locator('.menu-pop .menu-pop-texte')).toHaveText('Facture d’un fournisseur de test : décoche « Fournisseur de test » dans le menu « … » de sa fiche.');
   await capturer(page, info, 'A64-4-marquee-et-fournisseur-grisee');
   await entree.click({ force: true });
   expect(await appelsPorte(page)).toEqual([]);

@@ -73,7 +73,7 @@ Règle décidée par Jérôme le 28/11/2026. Elle vaut partout (case, interrupte
 
 ## Fiche et vue table : les mêmes gestes (règle de Jérôme du 29/11/2026, commune à toutes les applis)
 
-Tout ce qu'on peut faire depuis la fiche d'un élément (panneau latéral, volet, page « Examiner ») DOIT être possible depuis la vue table de la liste du même élément : ouvrir la fiche en cliquant le nom, et les gestes de la fiche (« + Agence », « J'ai vérifié / J'ai appelé », « Modifier »…) atteignables depuis la ligne ou depuis la fiche ouverte par la ligne. Jamais de fiche qu'on n'atteint que par un seul chemin caché.
+Tout ce qu'on peut faire depuis la fiche d'un élément (panneau latéral, volet, page « Examiner ») DOIT être possible depuis la vue table de la liste du même élément : ouvrir la fiche en cliquant le nom, et les gestes de la fiche (« + Ajouter » sous les agences, « J'ai vérifié / J'ai appelé », « Modifier »…) atteignables depuis la ligne ou depuis la fiche ouverte par la ligne. Jamais de fiche qu'on n'atteint que par un seul chemin caché.
 
 Constat qui a fait naître la règle : dans l'espace pilote, la page Fournisseurs ne permettait pas d'ouvrir la fiche d'un fournisseur ni de créer une agence ; il fallait passer par Factures > « Valider à la suite » > « Fournisseurs, Chantiers, Articles » (A35 de la fiche des actions). Tout nouvel écran de liste respecte cette règle ; les écarts existants sont à lister et corriger (audit à faire).
 
@@ -361,6 +361,14 @@ Indicateurs : une ligne basse par indicateur, l'explication « Comment c'est cal
 - **Case « Cacher la gestion des déchets » d'un devis** : cache AUSSI le bloc dans l'éditeur (plus seulement sur le document imprimé). Décochée, le bloc revient avec ses données.
 - **Cas vide** : devis sans déchets = « Aucune information sur les déchets » + « Définir » (inchangé). **Cas d'erreur** : une écriture refusée de l'enregistrement des réglages affiche le message habituel de l'écran ; rien n'est modifié.
 - Le PDF officiel (serveur) applique seulement le réglage global ; les cases Options de chaque devis ne s'y appliquent pas (comportement d'avant, confirmé par Jérôme le 22/11/2026 : le réglage global seul gouverne le PDF officiel).
+
+## Fiche fournisseur : le gabarit de la fiche Organisation (05/12/2026, dessins validés par Jérôme)
+
+La fiche fournisseur des Achats est UNE fiche commune (`js/modules/achatscommun/fiche-fournisseur.js`) : écran Fournisseurs, onglet d'un fournisseur de Factures et volet de Factures montrent la même.
+- **En-tête** : pastille d'organisation de 52 px (classes `avatar-initiales avatar-organisation`), nom, sous-titre « Fiche fournisseur », étiquette « Test » ; les boutons (« Modifier », « Saisir l'IBAN », « J'ai vérifié / J'ai appelé », « Le fournisseur a changé d'IBAN ») sont en haut à droite, plus un menu « … » (case « Fournisseur de test », compte titulaire) qui n'existe que s'il a une entrée.
+- **Deux colonnes** quand la fiche est assez large (container query, 760 px), une seule colonne dans le volet. Colonne de gauche : blocs repliables Résumé, Détails, puis Historique des IBAN (replié, seulement s'il existe). Colonne de droite : « À négocier » (ouvert au départ) et « Payé en trop » (replié). Espace entre deux blocs : jeton `--espace-blocs` (30 px), même en une colonne.
+- « Modifier » ouvre le bloc qui porte les champs s'il était replié. L'ajout d'une agence est le lien jaune « + Ajouter » sous les agences (classe commune `prop-vide`).
+- **Deux cas distincts pour un bloc qui ne peut pas montrer son calcul (décision de Jérôme du 05/12/2026)** : (1) PAS ASSEZ DE DONNÉES (le serveur répond, rien à calculer) = message neutre, classe `.cs-indispo` (texte secondaire, icône commune « info », jamais rouge) qui dit pourquoi ; (2) VRAIE ERREUR DE LECTURE (réseau, erreur du serveur) = classe `.cs-erreur` (rouge, `role="alert"`, ⚠ en plus de la couleur), texte « … n'a pas pu être lu » (jamais « pas disponible »), « Réessayer » gardé. Même règle pour tout nouveau bloc de calcul.
 
 ## Familles d'articles : renommer et désactiver les sept familles (01/11/2026)
 - Réglages > Devis > « Familles d'articles » : chacune des sept familles de premier niveau a, comme ses sous-familles, un champ pour la **renommer** et un bouton « Désactiver » / « Réactiver ». Leur identifiant (`famille-1` à `famille-7`) et leur type d'article ne changent jamais : le nom et l'état actif sont de simples réglages par-dessus, sans migration (document `devis_parametres/familles`).

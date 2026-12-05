@@ -97,7 +97,7 @@ Ils sont détaillés dans « Mots à vérifier » plus bas.
 | **Désactiver « nom de l'article » ?** | titre de la fenêtre de confirmation, avec le vrai nom (M9) | « Désactiver cet article ? » | à valider par Jérôme (texte encore modifiable) | idem |
 | Messages IBAN après un geste, dates, compteur, bulle du cadenas | écrans IBAN | — | à valider par Jérôme | PR 808 (« Mots proposés ») |
 | **Articles de référence** · **Articles des fournisseurs** | onglet Articles du volet Achats | — | à valider par Jérôme | PR 809 |
-| **+ Agence** | fiche fournisseur du volet | — | à valider par Jérôme | PR 809 |
+| **+ Ajouter** (sous les agences) | fiche fournisseur (écran, onglet, volet) | + Agence | validé par Jérôme le 05/12/2026 | PR fiche fournisseur harmonisée |
 | **(lu sur la dernière facture)** | e-mail d'un fournisseur non saisi | — | à valider par Jérôme | PR 809 |
 | **Pas encore possible avec cette base.** | bulle d'un bouton grisé dans la maison de Jérôme | — | à valider par Jérôme | PR 808, PR 809 |
 
@@ -132,7 +132,7 @@ Pour chaque mot : le mot actuel, des propositions numérotées et l'écran où i
 | V23 | bulle du cadenas : « L'IBAN ne se tape pas ici : il est lu sur les factures, puis vérifié avec « J'ai vérifié / J'ai appelé » (…) » | 1. garder cette bulle | Achats, fiche fournisseur, ligne IBAN | capture à faire |
 | V24 | « Cet IBAN est déjà vérifié. » ; « Les factures de ce fournisseur n'ont pas pu être lues : rouvre la fiche pour réessayer. » | 1. garder ces phrases | Achats, fenêtre « J'ai vérifié / J'ai appelé » | capture à faire |
 | V25 | « Articles de référence » · « Articles des fournisseurs » | 1. garder ces deux titres | Achats, volet, onglet Articles | capture à faire |
-| V26 | « + Agence » | 1. garder « + Agence » | Achats, fiche fournisseur du volet | capture à faire |
+| V26 | « + Agence » devenu « + Ajouter » (05/12/2026) | 1. lien jaune « + Ajouter » sous les agences | Achats, fiche fournisseur du volet | capture à faire |
 | V27 | « (lu sur la dernière facture) » | 1. garder cette mention | Achats, fiche fournisseur (e-mail) | capture à faire |
 | V28 | « Pas encore possible avec cette base. » | 1. garder cette bulle | Achats, maison de Jérôme (bouton grisé) | capture à faire |
 

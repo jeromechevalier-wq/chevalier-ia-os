@@ -197,7 +197,9 @@ export function corpsExact(cible, reponse, { malgreAlerte = false } = {}) {
 }
 
 // A48 (028) : « Saisir l'IBAN (RIB reçu à part) ». L'IBAN saisi n'est jamais vérifié d'office : il arrive « IBAN à vérifier » (ou « IBAN suspect »).
-export const LIBELLE_SAISIR = 'Saisir l’IBAN (RIB reçu à part)';
+// Réponse 3 de Jérôme (05/12/2026) : le bouton de la fiche est court ; « RIB reçu à part » se dit dans la fenêtre qui s'ouvre (titre `TITRE_SAISIR`).
+export const LIBELLE_SAISIR = 'Saisir l’IBAN';
+export const TITRE_SAISIR = 'Saisir l’IBAN (RIB reçu à part)';
 export const MESSAGE_IBAN_SAISI_INVALIDE = 'Cet IBAN n\'est pas valide : vérifie-le chiffre par chiffre.';
 export const MENTION_SAISI = 'saisi à la main';
 /** Corps de `saisir_iban` (porte seulement) ; lève le message français si l'IBAN est vide ou sa clé fausse (rien n'est envoyé). */

@@ -258,7 +258,7 @@ test('S33-6 fiche : la lecture des mois échoue, le bloc le dit avec « Réessay
   await ouvrir(page);
   await page.evaluate(() => { window.__modeMois = 'panne'; });
   await ouvrirFiche(page, 'Aciers Exemple');
-  await expect(blocFiche(page)).toContainText('pas disponible pour l’instant');
+  await expect(blocFiche(page)).toContainText('n’a pas pu être lu'); // vraie erreur de lecture : style erreur, jamais « pas disponible » (décision du 05/12/2026)
   await expect(page.locator('[data-role="fiche-titre"]')).toHaveText('Aciers Exemple');
   await capturer(page, info, '6-fiche-lecture-impossible');
   await page.evaluate(() => { window.__modeMois = 'ok'; });
