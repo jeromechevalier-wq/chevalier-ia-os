@@ -703,9 +703,36 @@ html.avec-bandeau-ordinateur :is(.coquille, .zone) { min-height: calc(100dvh - v
 }
 .barre-postes-autres[hidden] { display: none; }
 .barre-postes-autres:hover { background: var(--survol); }
+/* Petit texte à côté du nom d'un onglet (« fiche à créer ») : le mot porte le sens, la couleur seulement l'accompagne. */
+.poste-etiquette { margin-left: var(--esp-3); padding: 0 var(--esp-3); border: 1px solid var(--accent-trait); border-radius: 999px; font-size: var(--fs-micro); line-height: 16px; font-weight: var(--poids-normal); color: var(--texte); }
+/* Rangée des SOUS-ONGLETS (gabarit à deux niveaux, 05/12/2026) : sous la barre du haut, plus claire ; actif = trait jaune au-dessus + fond plus clair + texte plus marqué, comme la barre du haut. */
+.barre-sous-postes-cadre {
+  display: flex; align-items: stretch; box-sizing: border-box; height: var(--h-sous-postes); flex: none; padding: 0 var(--esp-6); overflow: hidden;
+  background: var(--panneau2); border-bottom: 1px solid var(--bordure);
+}
+.barre-sous-postes-cadre[hidden] { display: none; }
+.barre-sous-postes { display: flex; flex-wrap: nowrap; flex: 0 1 auto; min-width: 0; align-items: stretch; }
+.sous-poste-cadre { display: flex; align-items: stretch; flex: none; box-sizing: border-box; border-top: 2px solid transparent; color: var(--texte2); font-size: var(--fs-menu); font-weight: var(--poids-normal); }
+.sous-poste-cadre[hidden] { display: none; }
+.sous-poste-cadre.actif { border-top-color: var(--accent-trait); background: var(--panneau); color: var(--texte); font-weight: var(--poids-moyen); }
+.sous-poste { display: flex; align-items: center; gap: var(--esp-3); padding: 0 var(--esp-5); color: inherit; text-decoration: none; white-space: nowrap; }
+.sous-poste-cadre:has(.sous-poste-fermer) .sous-poste { padding-right: var(--esp-3); }
+.sous-poste:hover { color: var(--texte); }
+.sous-poste-icone { flex: none; }
+.sous-poste:focus-visible, .sous-poste-fermer:focus-visible, .barre-sous-postes-autres:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
+.sous-poste-fermer {
+  display: inline-grid; place-items: center; width: var(--h-ctrl-petit); min-height: var(--h-ctrl-petit); padding: 0; border: 0; background: transparent; color: inherit; cursor: pointer; border-radius: var(--rayon-petit); align-self: center;
+}
+.sous-poste-fermer:hover { background: var(--survol); color: var(--texte); }
+.barre-sous-postes-autres {
+  flex: none; align-self: center; margin-left: var(--esp-3); min-height: var(--h-ctrl-petit); padding: 0 var(--esp-5); border: 1px solid var(--bordure-champ); border-radius: var(--rayon);
+  background: transparent; color: var(--texte); font: inherit; font-size: var(--fs-menu); cursor: pointer; white-space: nowrap;
+}
+.barre-sous-postes-autres[hidden] { display: none; }
+.barre-sous-postes-autres:hover { background: var(--survol); }
+.coquille.avec-sous-postes:not(.mode-appli) { --h-barres-postes: calc(var(--h-barre-postes) + var(--h-sous-postes)); }
 /* Application de module (mode-appli) : écran en pleine hauteur, la barre est cachée (le magasin continue de suivre les adresses). */
-.coquille.mode-appli .barre-postes-cadre { display: none; }
-
+.coquille.mode-appli .barre-postes-cadre, .coquille.mode-appli .barre-sous-postes-cadre { display: none; }
 /* ---------------------------------------------------------------- champ intelligent */
 
 .champ-intelligent { position: relative; display: block; min-width: 0; flex: 1 1 auto; }
@@ -896,7 +923,7 @@ body.page-espace { background: #241b2e; color: #fff; }
 /* Accueil « village » d'une maison (26/11/2026, js/os/village-ecran.js) : un terrain de 4 parcelles qui tient dans l'écran (ordinateur 1440 x 900 : sans défilement), coins rognés. */
 .page-village { display: flex; flex-direction: column; flex: 1; background: #DCE7BC; }
 .village-cadre { position: relative; flex: 1; display: flex; flex-direction: column; min-height: 0; }
-.village-scene { display: block; width: 100%; height: calc(100vh - var(--h-barre-postes)); height: calc(100dvh - var(--h-barre-postes)); min-height: 320px; background: #DCE7BC; }
+.village-scene { display: block; width: 100%; height: calc(100vh - var(--h-barres-postes)); height: calc(100dvh - var(--h-barres-postes)); min-height: 320px; background: #DCE7BC; }
 .village-batiment, .village-lien-etiquette { cursor: pointer; outline: none; }
 .village-batiment .village-lever { transition: transform .28s cubic-bezier(.3, 1.4, .5, 1); transform-box: fill-box; transform-origin: 50% 100%; }
 .village-batiment .village-halo { opacity: 0; transition: opacity .25s; }
@@ -1134,3 +1161,21 @@ body.page-espace { background: #241b2e; color: #fff; }
   .console-conformite-detail td { border-radius: var(--rayon); margin-top: var(--esp-2); }
   .console-conformite-ligne .bouton { min-height: 44px; }
 }
+
+/* ---- Blocs repliables (gabarit commun, dessins validés par Jérôme le 05/12/2026, js/os/bloc-repliable.js) : le même cadre arrondi, le même titre (taille et poids), le même espace entre deux blocs, la flèche ▸ / ▾,
+   le résumé (chiffre clé) sur la ligne du titre. Que des jetons : aucune taille ni couleur écrite en dur. */
+.bloc-repliable { position: relative; display: flex; flex-direction: column; gap: var(--esp-6); min-width: 0; margin-block-start: var(--espace-blocs); padding: var(--esp-7); border: 1px solid var(--bordure); border-radius: var(--rayon-carte); background: var(--panneau); }
+.bloc-repliable-entete { display: flex; flex-wrap: wrap; align-items: center; gap: var(--esp-2) var(--esp-3); cursor: pointer; }
+.bloc-repliable-titre { margin: 0; font-size: var(--fs-section); font-weight: var(--poids-moyen); }
+.bloc-repliable-bouton { display: inline-flex; align-items: center; gap: var(--esp-3); margin: 0; padding: 0; border: 0; border-radius: var(--rayon-petit); background: transparent; color: inherit; font: inherit; text-align: left; cursor: pointer; }
+.bloc-repliable-bouton:focus-visible { outline: 2px solid var(--accent-trait); outline-offset: 2px; }
+.bloc-repliable-fleche { display: inline-flex; color: var(--texte2); transition: transform 0.12s ease; }
+.bloc-repliable[data-ouvert="1"] > .bloc-repliable-entete .bloc-repliable-fleche { transform: rotate(90deg); }
+.bloc-repliable-info { display: inline-flex; align-items: center; }
+.bloc-repliable-info:empty { display: none; }
+.bloc-repliable-resume { display: inline-flex; flex-wrap: wrap; align-items: center; gap: var(--esp-2); color: var(--attention); font-size: var(--fs-texte); font-weight: var(--poids-moyen); font-variant-numeric: tabular-nums; }
+.bloc-repliable-resume[hidden] { display: none; }
+.bloc-repliable-corps { display: flex; flex-direction: column; gap: var(--esp-6); min-width: 0; }
+.bloc-repliable-corps[hidden] { display: none; }
+/* Une bulle ouverte (ⓘ du titre) flotte au-dessus de la suite, dans la largeur du cadre. */
+.bloc-repliable .cs-bulle { position: absolute; z-index: 5; inset-inline-start: var(--esp-7); inline-size: calc(100% - 2 * var(--esp-7)); box-sizing: border-box; max-block-size: 70vh; overflow: auto; box-shadow: 0 6px 24px rgb(0 0 0 / 0.25); }

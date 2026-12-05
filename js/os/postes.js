@@ -39,8 +39,30 @@ function copierEtat(valeur, chemin = 'etat', vus = []) {
   return copie;
 }
 
+function copierSous(s) {
+  const c = { cle: s.cle, titre: s.titre, adresse: s.adresse };
+  if (s.icone) c.icone = s.icone; // nom d'une icône de js/os/ui.js (facultatif)
+  return c;
+}
+
+// Un poste à DEUX NIVEAUX (onglet principal = une chose parente ; dessous une rangée de sous-onglets : sa fiche d'abord, puis chaque élément ouvert) porte en plus
+// `fiche` ({ titre, adresse }), `sous` (les éléments ouverts, dans l'ordre d'ouverture), `sousActif` (clé de l'élément affiché, null = la fiche) et `etiquette` (texte ou null).
+// Un poste ordinaire n'a aucun de ces champs : sa copie est identique à celle d'avant.
 function copierPoste(p) {
-  return { cle: p.cle, type: p.type, titre: p.titre, adresse: p.adresse, etat: copierEtat(p.etat) };
+  const copie = { cle: p.cle, type: p.type, titre: p.titre, adresse: p.adresse, etat: copierEtat(p.etat) };
+  if (p.fiche) {
+    copie.fiche = { titre: p.fiche.titre, adresse: p.fiche.adresse, ...(p.fiche.icone ? { icone: p.fiche.icone } : {}) };
+    copie.sous = p.sous.map(copierSous);
+    copie.sousActif = p.sousActif;
+    copie.etiquette = p.etiquette;
+  }
+  return copie;
+}
+
+// Texte d'identité d'une chose : même forme quel que soit l'écrit (casse, espaces, accents composés). Sert à la clé d'une chose connue seulement par son NOM
+// (ex. un fournisseur lu sur une facture, sans fiche) : le module qui ouvre l'onglet et la coque qui lit l'adresse calculent la même clé.
+export function normaliserIdentifiant(texte) {
+  return String(texte ?? '').normalize('NFC').replace(/\s+/g, ' ').trim().toLowerCase();
 }
 
 // Clé d'un poste de liste : un poste par type de liste.
@@ -88,6 +110,30 @@ export function creerMagasinPostes() {
     postes = postes.concat([poste]);
     cleActive = cle;
     return copierPoste(poste);
+  }
+
+  // Remplace UN poste (pas forcément l'actif) par un autre À LA MÊME PLACE de la barre (« Créer la fiche » : l'onglet du nom lu devient celui de la fiche créée). Le nouveau poste est actif et a un état vide.
+  // Si la clé du nouveau existe déjà ailleurs : l'ancien disparaît et celui qui existe est retrouvé (jamais deux postes de même clé). Rend la copie du poste devenu actif.
+  function remplacerEnPlace(cleAncienne, { cle, type, titre, adresse } = {}) {
+    texteNonVide(cle, 'la clé');
+    texteNonVide(type, 'le type');
+    texte(titre, 'le titre');
+    texte(adresse, 'l\'adresse');
+    const i = index(cleAncienne);
+    if (i < 0) throw erreur(`poste inconnu : ${String(cleAncienne)}`);
+    const iNouveau = index(cle);
+    if (iNouveau >= 0 && iNouveau !== i) {
+      postes[iNouveau].titre = titre;
+      postes[iNouveau].adresse = adresse;
+      postes = postes.filter((p) => p.cle !== cleAncienne);
+    } else if (iNouveau === i) {
+      postes[i].titre = titre;
+      postes[i].adresse = adresse;
+    } else {
+      postes = postes.map((p, k) => (k === i ? { cle, type, titre, adresse, etat: {} } : p));
+    }
+    cleActive = cle;
+    return copierPoste(postes[index(cle)]);
   }
 
   // Remplace le poste ACTIF par une autre liste en gardant sa place (P5 : une adresse ouverte dans l'onglet en cours).
@@ -156,6 +202,101 @@ export function creerMagasinPostes() {
     return copierPoste(postes[i]);
   }
 
+  // ---- Deux niveaux : sous-onglets d'une chose parente (gabarit générique, rien ici ne parle de facture ni de fournisseur).
+  const posteDeuxNiveaux = (cle) => {
+    const i = index(cle);
+    if (i < 0) throw erreur(`poste inconnu : ${String(cle)}`);
+    return postes[i];
+  };
+
+  // Déclare (ou met à jour) la fiche du poste : le 1er sous-onglet, toujours présent, sans croix. `etiquette` : petit texte à côté du nom (ou null).
+  function poserFiche(cle, { titre, adresse, etiquette = null, icone = null } = {}) {
+    texteNonVide(titre, 'le titre de la fiche');
+    texteNonVide(adresse, 'l\'adresse de la fiche');
+    if (etiquette !== null) texte(etiquette, 'l\'étiquette');
+    const p = posteDeuxNiveaux(cle);
+    p.fiche = { titre, adresse, ...(icone ? { icone } : {}) };
+    p.etiquette = etiquette === '' ? null : etiquette;
+    if (!Array.isArray(p.sous)) p.sous = [];
+    if (p.sousActif === undefined) p.sousActif = null;
+    return copierPoste(p);
+  }
+
+  // Affiche la fiche : le sous-onglet actif devient la fiche, l'adresse du poste (celle qu'ouvre son onglet du haut) aussi.
+  function activerFiche(cle) {
+    const p = posteDeuxNiveaux(cle);
+    if (!p.fiche) throw erreur('ce poste n\'a pas de sous-onglets');
+    p.sousActif = null;
+    p.adresse = p.fiche.adresse;
+    return copierPoste(p);
+  }
+
+  // Ouvre un élément en sous-onglet ou le retrouve (jamais deux sous-onglets de même clé : son titre et son adresse sont mis à jour), et l'active.
+  function ouvrirSous(cle, { cle: cleSous, titre, adresse, icone = null } = {}) {
+    texteNonVide(cleSous, 'la clé du sous-onglet');
+    texte(titre, 'le titre du sous-onglet');
+    texteNonVide(adresse, 'l\'adresse du sous-onglet');
+    const p = posteDeuxNiveaux(cle);
+    if (!p.fiche) throw erreur('ce poste n\'a pas de sous-onglets');
+    const s = p.sous.find((x) => x.cle === cleSous);
+    if (s) { s.titre = titre; s.adresse = adresse; if (icone) s.icone = icone; } else p.sous = p.sous.concat([{ cle: cleSous, titre, adresse, ...(icone ? { icone } : {}) }]);
+    p.sousActif = cleSous;
+    p.adresse = adresse;
+    return copierPoste(p);
+  }
+
+  // Active un sous-onglet DÉJÀ ouvert sans toucher à son titre (retour du navigateur, clic sur une facture déjà ouverte). Rend false s'il n'existe pas.
+  function activerSous(cle, cleSous) {
+    const p = posteDeuxNiveaux(cle);
+    const s = p.sous?.find((x) => x.cle === cleSous);
+    if (!s) return false;
+    p.sousActif = cleSous;
+    p.adresse = s.adresse;
+    return true;
+  }
+
+  // Un élément qui apprend son vrai nom : titre changé, ni place ni sous-onglet actif touchés.
+  function renommerSous(cle, cleSous, titre) {
+    texteNonVide(titre, 'le titre');
+    const p = posteDeuxNiveaux(cle);
+    const s = p.sous?.find((x) => x.cle === cleSous);
+    if (!s) throw erreur(`sous-onglet inconnu : ${String(cleSous)}`);
+    s.titre = titre;
+    return copierPoste(p);
+  }
+
+  // Où aller quand on ferme ce sous-onglet ? Un voisin (celui de gauche, sinon celui de droite), sinon la fiche. Sans toucher au magasin. Rend { adresse } ou null (sous-onglet inconnu).
+  function cibleFermetureSous(cle, cleSous) {
+    const p = posteDeuxNiveaux(cle);
+    const i = p.sous?.findIndex((x) => x.cle === cleSous) ?? -1;
+    if (i < 0) return null;
+    const voisin = i > 0 ? p.sous[i - 1] : p.sous[i + 1];
+    return { adresse: (voisin ?? p.fiche).adresse, cle: voisin ? voisin.cle : null };
+  }
+
+  // Ferme un sous-onglet, sans confirmation (décision de Jérôme, 05/12/2026). S'il était actif, le voisin (ou la fiche) devient actif. Rend { resultat: 'ferme' | 'inconnu', actif: sous-onglet actif ou null (la fiche) }.
+  function fermerSous(cle, cleSous) {
+    const p = posteDeuxNiveaux(cle);
+    const i = p.sous?.findIndex((x) => x.cle === cleSous) ?? -1;
+    if (i < 0) return { resultat: 'inconnu', actif: p.sousActif };
+    const cible = p.sousActif === cleSous ? cibleFermetureSous(cle, cleSous) : null;
+    p.sous = p.sous.filter((x) => x.cle !== cleSous);
+    if (cible) { p.sousActif = cible.cle; p.adresse = cible.adresse; }
+    return { resultat: 'ferme', actif: p.sousActif };
+  }
+
+  // Le poste (et son sous-onglet) qui porte cette adresse : { cle, cleSous } (cleSous null = la fiche), ou null. Les postes ordinaires ne sont pas concernés.
+  function trouverSousParAdresse(adresse) {
+    if (typeof adresse !== 'string') return null;
+    for (const p of postes) {
+      if (!p.fiche) continue;
+      if (p.fiche.adresse === adresse) return { cle: p.cle, cleSous: null };
+      const s = p.sous.find((x) => x.adresse === adresse);
+      if (s) return { cle: p.cle, cleSous: s.cle };
+    }
+    return null;
+  }
+
   // Résultat : { resultat: 'ferme' | 'inconnu', retourAccueil: boolean, actif: poste ou null }
   function fermer(cle) {
     const i = index(cle);
@@ -170,5 +311,5 @@ export function creerMagasinPostes() {
     return { resultat: 'ferme', retourAccueil: false, actif: actif() };
   }
 
-  return { ouvrir, remplacerActif, trouver, trouverParAdresse, actif, liste, activer, garderEtat, renommer, fermer };
+  return { ouvrir, remplacerActif, remplacerEnPlace, trouver, trouverParAdresse, actif, liste, activer, garderEtat, renommer, fermer, poserFiche, activerFiche, ouvrirSous, activerSous, renommerSous, cibleFermetureSous, fermerSous, trouverSousParAdresse };
 }
