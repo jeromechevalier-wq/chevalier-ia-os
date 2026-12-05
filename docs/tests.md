@@ -21,6 +21,8 @@ Pendant le travail, Claude ne lance que les tests du module qu'il touche (`npm r
 
 **La nuit est découpée comme les PR (28/10/2026)** : le job unique de la nuit dépassait 89 minutes et GitHub l'annulait (le délai était de 45 minutes depuis le 25/10 : sept nuits rouges sans que personne le voie, 27/10/2026). Maintenant « Tests de nuit » lance 7 jobs en parallèle : `Nuit navigateur ordinateur 1/6` à `6/6` (décalages 1, 3, 4, 5, 6, 8) et `Nuit sans navigateur` (décalage 9). Les 6 jobs `Nuit navigateur telephone` sont retirés le 01/12/2026 (pas de version téléphone). Chaque job garde ses captures et son rapport dans un artefact : `tests-nuit-navigateur-ordinateur-<n>` ou `tests-nuit-sans-navigateur`. Le navigateur de test est gardé en cache. Un job a au plus 30 minutes. Une seule nuit tourne à la fois (`concurrency`). **L'alerte** (issue GitHub, e-mail) s'ouvre si un job est rouge **ou annulé** : avant, une annulation passait sans bruit. Un run lancé à la main (Actions > « Tests de nuit » > « Run workflow ») tourne toujours. `--nuit` dans `tests/lancer-tout.js` ne sert plus que pour lancer toute la nuit en local ; sur GitHub, ce sont les parties ci-dessus.
 
+**Règle C4 (05/12/2026)** : avant toute PR qui touche des fichiers js chargés par l'index (écrans, coque, composants), lancer aussi `npm run precharger -- --verifier` (dans `tests/`) ; il doit être vert.
+
 ## Où lire le résultat
 
 - Sur une PR : en bas de la page de la PR, la ligne **« Tests »** : coche verte = tout va bien, croix rouge = quelque chose a échoué. Clique « Details » pour voir lequel.
