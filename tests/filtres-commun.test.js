@@ -37,11 +37,11 @@ describe('A39 fenêtre « Filtres » commune : types contient, montant, date, ou
 });
 
 // A38 (29/11/2026) : règle de Jérôme pour la fenêtre « Filtres » commune.
-describe('A38 fenêtre « Filtres » : pas de boîte qui défile, liste à cases au-delà de 8 valeurs', () => {
-  test('A38-2 8 valeurs ou moins : cases en ligne ; A38-3 plus de 8 : liste déroulante à cases', () => {
-    assert.equal(SEUIL_LISTE_A_CASES, 8);
-    assert.equal(enListeDeroulante(8), false);
-    assert.equal(enListeDeroulante(9), true);
+describe('A38 fenêtre « Filtres » : pas de boîte qui défile, liste à cases au-delà de 3 valeurs', () => {
+  test('A38-2 3 valeurs ou moins : cases en ligne ; A38-3 plus de 3 : liste déroulante à cases', () => {
+    assert.equal(SEUIL_LISTE_A_CASES, 3);
+    assert.equal(enListeDeroulante(3), false);
+    assert.equal(enListeDeroulante(4), true);
     assert.equal(resumeChoix([]), 'Toutes');
     assert.equal(resumeChoix(['Béton X']), 'Béton X');
     assert.equal(resumeChoix(['a', 'b', 'c']), '3 choisies');

@@ -6,6 +6,7 @@
 import { h, icone, iconeInfo, remplir, champIntelligent, valeurManquante } from '../../os/ui.js';
 import { bulleCadenas } from '../achatscommun/cadenas.js';
 import { valeurVide } from './cles-metier.js';
+import { creerBlocRepliable } from '../../os/bloc-repliable.js';
 
 /** Le cadenas d'une ligne : le composant commun des Achats (bulle d'explication avec un cadenas à la place du « i »). */
 const cadenasDe = (l) => bulleCadenas(l.cadenas, l.libelle, l.cle);
@@ -21,9 +22,14 @@ const MESSAGE_PAR_DEFAUT = 'Une erreur est survenue, réessaie dans un instant.'
  * `actionsLecture` : boutons montrés en bas de la fiche en lecture, avant « Modifier » (par exemple « Le fournisseur a changé d'IBAN »).
  * `modifierBloque` (PR A18) : une phrase ; « Modifier » est alors GRISÉ, suivi de la bulle qui dit pourquoi (ex. « Pas encore possible avec cette base. »). Rien ne s'ouvre.
  * Clavier : « Modifier » pose le focus dans le premier champ ; « Annuler » le rend au bouton « Modifier ».
+ * `disposition` (05/12/2026, fiche fournisseur harmonisée sur la fiche Organisation ; dessins validés) : sans elle, la fiche est celle d'avant (un tableau, la rangée de boutons dessous).
+ *   Avec elle, la fiche est tout le gabarit à deux colonnes : { ecran, groupes: [{ cle, titre, lignes: [clés des lignes] }] (blocs repliables ouverts au départ, le premier porte la note),
+ *   entete(barre) (le nœud du haut : titre et boutons ; `barre` est la rangée « boutons de lecture + Modifier » ou « Annuler / Enregistrer », à poser en haut à droite),
+ *   bandeau (nœud sous le titre, pleine largeur), gauche (nœuds sous les blocs de lignes), droite (nœuds de la colonne de droite) }.
+ *   La fiche garde son `data-role="fiche"` et son `data-mode` : c'est elle qui contient tout, boutons compris.
  * Renvoie { element, modifier(), enModification() }.
  */
-export function creerFiche({ lignes, surEnregistrer = null, surAnnuler = null, mode = 'lecture', note = null, libelleEnregistrer = 'Enregistrer', actionsLecture = [], modifierBloque = null }) {
+export function creerFiche({ lignes, surEnregistrer = null, surAnnuler = null, mode = 'lecture', note = null, libelleEnregistrer = 'Enregistrer', actionsLecture = [], modifierBloque = null, disposition = null }) {
   const creation = mode === 'creation';
   let modification = creation;
   let occupe = false;
@@ -31,7 +37,21 @@ export function creerFiche({ lignes, surEnregistrer = null, surAnnuler = null, m
   const dl = h('dl', { class: 'af-fiche-dl' });
   const erreur = h('p', { class: 'erreur', role: 'alert', hidden: true, dataset: { erreur: 'fiche' } });
   const bas = h('div', { class: 'af-fiche-bas' });
-  const element = h('div', { class: 'af-fiche', dataset: { role: 'fiche', mode: modification ? 'modification' : 'lecture' } }, dl, note ? h('p', { class: 'aide af-fiche-note' }, note) : null, erreur, bas);
+  // Disposition à deux colonnes : une liste `dl` par groupe (Résumé, Détails), chacune dans son bloc repliable ; sans disposition, la liste unique d'avant.
+  const groupes = disposition ? disposition.groupes.map((g, i) => {
+    const liste = h('dl', { class: 'af-fiche-dl' });
+    const bloc = creerBlocRepliable({ ecran: disposition.ecran, cle: g.cle, titre: g.titre, ouvertParDefaut: true, role: `fiche-bloc-${g.cle}`, classe: 'ff-bloc' });
+    bloc.mettre({ corps: [liste, i === 0 && note ? h('p', { class: 'aide af-fiche-note ff-note' }, note) : null] });
+    return { ...g, liste, bloc };
+  }) : null;
+  const listes = groupes ? groupes.map((g) => g.liste) : [dl];
+  const element = disposition
+    ? h('div', { class: 'af-fiche ff', dataset: { role: 'fiche', mode: modification ? 'modification' : 'lecture' } },
+      disposition.entete(bas), disposition.bandeau ?? null,
+      h('div', { class: 'ff-grille' },
+        h('div', { class: 'ff-gauche' }, erreur, ...groupes.map((g) => g.bloc.element), ...(disposition.gauche ?? [])),
+        h('div', { class: 'ff-droite' }, ...(disposition.droite ?? []))))
+    : h('div', { class: 'af-fiche', dataset: { role: 'fiche', mode: modification ? 'modification' : 'lecture' } }, dl, note ? h('p', { class: 'aide af-fiche-note' }, note) : null, erreur, bas);
   let champs = new Map();
 
   /** La valeur lue tient-elle sur plusieurs lignes ? On mesure le TEXTE (pas la boîte, qui garde la hauteur d'un champ même pour 2 lignes courtes sur téléphone). */
@@ -45,10 +65,10 @@ export function creerFiche({ lignes, surEnregistrer = null, surAnnuler = null, m
   function dessiner() {
     // Texte long (règle commune du 27/11/2026) : une valeur lue qui tient sur plusieurs lignes devient, en modification, un champ sur plusieurs lignes de la MÊME hauteur
     // (la mise en page ne bouge pas) ; une valeur sur une ligne garde le champ d'une ligne. Hauteurs mesurées juste avant de passer en modification.
-    const longues = new Map(modification ? [...dl.querySelectorAll('.af-valeur[data-valeur]')].filter(surPlusieursLignes).map((e) => [e.dataset.valeur, e.getBoundingClientRect().height]) : []);
+    const longues = new Map(modification ? listes.flatMap((l) => [...l.querySelectorAll('.af-valeur[data-valeur]')]).filter(surPlusieursLignes).map((e) => [e.dataset.valeur, e.getBoundingClientRect().height]) : []);
     element.dataset.mode = modification ? 'modification' : 'lecture';
     champs = new Map();
-    remplir(dl, lignes.map((l) => {
+    const construireLigne = (l) => {
       let case_;
       if (modification && l.modifiable) {
         const hauteur = longues.get(l.cle) ?? 0;
@@ -76,7 +96,9 @@ export function creerFiche({ lignes, surEnregistrer = null, surAnnuler = null, m
       // Champ cadenassé par le mode d'emploi de la base (PR 2b) : un cadenas après la valeur ; sa phrase s'affiche comme toute explication (composant commun bulleCadenas : survol, focus, toucher).
       const cadenas = l.cadenas ? cadenasDe(l) : null;
       return h('div', { class: 'af-fiche-ligne', dataset: { ligne: l.cle } }, h('dt', {}, l.libelle), h('dd', { class: cadenas ? 'af-avec-cadenas' : null }, case_, cadenas));
-    }));
+    };
+    if (groupes) for (const g of groupes) remplir(g.liste, lignes.filter((l) => g.lignes.includes(l.cle)).map(construireLigne));
+    else remplir(dl, lignes.map(construireLigne));
     if (modification) {
       remplir(bas,
         h('button', { type: 'button', class: 'bouton bouton-secondaire', disabled: occupe, dataset: { action: 'annuler-fiche' }, onclick: annuler }, 'Annuler'),
@@ -96,6 +118,8 @@ export function creerFiche({ lignes, surEnregistrer = null, surAnnuler = null, m
   function modifier() {
     if (modification || !modifiables.length || modifierBloque) return;
     modification = true; montrerErreur(null); dessiner();
+    // Un bloc replié qui porte un champ à modifier s'ouvre : jamais de champs cachés (relecture du 05/12/2026).
+    if (groupes) for (const g of groupes) if (lignes.some((l) => l.modifiable && g.lignes.includes(l.cle))) g.bloc.ouvrir();
     champs.values().next().value?.focus();
   }
 

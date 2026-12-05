@@ -20,6 +20,7 @@
   --warm: #efeee9;
   --ligne: #dcdcd6;
   --gris: #69696d;
+  --sur-gris: #fff; /* texte sur fond --gris plein (bouton éteint) */
   --corail: #fd6455; /* couleur de Charles, relevée sur charles-portrait.png */
   --vert: #3fbf7f;
   --gris-lilas: #b9adc9;

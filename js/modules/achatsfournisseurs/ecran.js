@@ -128,7 +128,7 @@ const COLONNES = [
 ];
 
 /**
- * Fenêtre « Filtres » (vue table, A39) : un groupe par colonne, dans l'ordre des colonnes. Fournisseur : valeurs (8 ou moins : cases en ligne ; plus : liste à cases
+ * Fenêtre « Filtres » (vue table, A39) : un groupe par colonne, dans l'ordre des colonnes. Fournisseur : valeurs (3 ou moins : cases en ligne ; plus : liste à cases
  * avec « Rechercher ») ; IBAN : contient ; État : valeurs (le filtre d'avant, inchangé) ; Factures : nombre de … à …. La recherche garde son propre champ.
  * `groupe` : colonne sur laquelle ouvrir la fenêtre (clic sur l'entonnoir de son en-tête). Renvoie les nouveaux critères, ou null si on ferme sans choisir.
  */
@@ -153,7 +153,10 @@ async function fenetreFiltres(criteres, { groupe = null, fournisseurs = [] } = {
     h('fieldset', { class: 'bloc-champ groupe-cases', dataset: { groupe: 'fournisseur', type: 'valeurs' } }, h('legend', { class: 'etiquette' }, 'Fournisseur'), corpsFournisseurs),
     groupeContient({ cle: 'iban', libelle: 'IBAN', valeur: brouillon.iban, surChange: (v) => { brouillon = { ...brouillon, iban: v }; } }),
     h('fieldset', { class: 'bloc-champ groupe-cases', dataset: { groupe: 'etat', type: 'valeurs' } }, h('legend', { class: 'etiquette' }, 'État'),
-      h('div', { class: 'cases' }, ETATS_FOURNISSEUR.map((e) => caseValeur('etats', e, LIBELLE_ETAT_FOURNISSEUR[e])))),
+      enListeDeroulante(ETATS_FOURNISSEUR.length)
+        ? listeACases({ libelle: 'État', cle: 'etats', options: ETATS_FOURNISSEUR.map((e) => ({ valeur: e, libelle: LIBELLE_ETAT_FOURNISSEUR[e] })), choisis: brouillon.etats, libelleTout: 'Tous',
+          surChange: (valeurs) => { brouillon = { ...brouillon, etats: [...valeurs] }; } }).element
+        : h('div', { class: 'cases' }, ETATS_FOURNISSEUR.map((e) => caseValeur('etats', e, LIBELLE_ETAT_FOURNISSEUR[e])))),
     factures, surcout);
   const r = await dialogue({
     titre: 'Filtres', classe: 'dialogue-formulaire dialogue-filtres', contenu: corps,

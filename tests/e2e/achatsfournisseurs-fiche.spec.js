@@ -1,7 +1,7 @@
 // A53 (29/11/2026, règle « fiche = vue table ») : sur l'écran Fournisseurs, un clic sur le nom ouvre LA fiche commune des Achats (la même que dans le volet de
 // l'application Factures : js/modules/achatscommun/fiche-fournisseur.js). Un test par critère (le nom commence par son numéro), une capture par point,
 // en format ordinateur ET téléphone (`--project=telephone`).
-//  A53-1 un clic sur le nom ouvre la fiche (Modifier, crayon d'agence, « + Agence », « Le fournisseur a changé d'IBAN », adresse sous l'agence) ; « ← Fournisseurs » ramène à la liste ;
+//  A53-1 un clic sur le nom ouvre la fiche (Modifier, crayon d'agence, « + Ajouter » sous les agences, « Le fournisseur a changé d'IBAN », adresse sous l'agence) ; « ← Fournisseurs » ramène à la liste ;
 //  A53-2 « Modifier » marche depuis cette page, et la liste se met à jour ;
 //  A53-3 « + Agence » et le crayon d'agence marchent depuis cette fiche ;
 //  A53-4 cas d'erreur : la fiche illisible le dit, avec « Réessayer » ;
@@ -11,7 +11,7 @@
 //  A67-3 recharger l'adresse d'une fiche la rouvre (« ← Fournisseurs » mène alors à la liste) ; A67-4 une adresse de fiche inconnue revient à la liste avec un petit message.
 // Le réseau est SIMULÉ par le crochet d'émulateurs (window.__accesBase) : aucun appel réseau réel, base « porte » (Cloud SQL). Données inventées.
 import { fileURLToPath } from 'node:url';
-import { test, expect, connecter, ecrireDocument, estTelephone } from './outils.js';
+import { test, expect, connecter, ecrireDocument, estTelephone, cocherFiltre } from './outils.js';
 import { IBAN, IBAN_NL, IBAN_BE } from '../fixtures/achats/fournisseurs.js';
 
 const DOSSIER = fileURLToPath(new URL('./captures/achatsfournisseurs/', import.meta.url));
@@ -112,7 +112,7 @@ test('A53-1 un clic sur le nom ouvre la fiche du fournisseur : la même que dans
   await expect(page.locator('table.tableau-fournisseurs')).toBeHidden(); // la fiche prend la place de la liste
   await expect(vueFiche(page).locator('[data-role="fiche-titre"]')).toHaveText('Quincaillerie Fictive');
   await expect(vueFiche(page).locator('[data-role="fiche-titre"]')).toBeFocused();
-  await expect(vueFiche(page).locator('.af-fiche-nom .aide')).toHaveText('Fiche fournisseur');
+  await expect(vueFiche(page).locator('.ff-titre .aide')).toHaveText('Fiche fournisseur');
   await expect(fiche(page).locator('[data-ligne="siren"] .af-valeur')).toHaveText('900000004');
   await expect(fiche(page).locator('[data-role="agences"]')).toContainText('Agence Nord · Valmoran');
   await expect(fiche(page).locator('[data-role="adresse-agence"]')).toHaveText('12 rue Fictive, 04000 Valmoran'); // A46 : l'adresse sous l'agence
@@ -121,7 +121,7 @@ test('A53-1 un clic sur le nom ouvre la fiche du fournisseur : la même que dans
   await expect(fiche(page).locator('[data-ligne="email"] dd [data-role="donnee-manquante"]')).toHaveText('–', { useInnerText: true });
   await expect(fiche(page).locator('[data-ligne="email"] dd [role="tooltip"]')).toHaveText('Aucun e-mail saisi : ajoute-le à la main dans la fiche du fournisseur.');
   await expect(fiche(page).locator('[data-action="modifier-agence"][data-agence="ag-1"]')).toBeVisible();
-  await expect(fiche(page).locator('[data-action="ajouter-agence"]')).toHaveText('Agence');
+  await expect(fiche(page).locator('[data-action="ajouter-agence"]')).toHaveText('Ajouter'); // 05/12/2026 : le lien jaune « + Ajouter » sous les agences
   await expect(fiche(page).locator('[data-action="iban-change"]')).toHaveText('Le fournisseur a changé d’IBAN');
   await expect(fiche(page).locator('[data-action="modifier-fiche"]')).toBeEnabled();
   await expect(fiche(page).locator('[data-role="iban-montre"]')).toHaveText('NL91 •••• 4300');
@@ -310,7 +310,7 @@ test('A67-2 le bouton « retour » du navigateur referme la fiche et revient à 
   const etat = await ligneDe(page, 'Quincaillerie Fictive').getAttribute('data-etat'); // le filtre suit l'état réel de la ligne
   await recherche(page).fill('Quinc');
   await page.locator('[data-action="filtres"]').click();
-  await page.getByRole('dialog').getByLabel(MOTS[etat], { exact: true }).check();
+  await cocherFiltre(page.getByRole('dialog').getByLabel(MOTS[etat], { exact: true }));
   await page.getByRole('dialog').getByRole('button', { name: 'Appliquer' }).click();
   await expect(page.locator('tr.ligne-liste')).toHaveCount(1);
   await expect(page.locator('.pastille-filtre')).toHaveCount(1);

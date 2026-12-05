@@ -1,10 +1,10 @@
 // PR P7 (vues, listes et onglets) : « Négociations » en page à vues : les 4 vues « Vue ▾ », la phrase sous le titre, l'état gardé et les données relues au retour, le clic sur une ligne qui ouvre l'onglet
 // du fournisseur, le menu « Négociations » qui ouvre « À traiter ». Un test par critère (le nom commence par son numéro P7.7 à P7.21), ordinateur seulement, UNE capture par critère dans captures/negociations-vues/.
 // Chez Jérôme seulement (le module Tableau de bord 2 lui est réservé). Faux réseau : _faux-reseau-negociations.js (copie fidèle de celui de tableauachats-negociations.spec.js, plus la table `fournisseurs`).
-// Tous les tests posent window.__negociationsVues = true (crochet des émulateurs : la page à vues est LA page), sauf P7.19 (l'interrupteur livré : faux). Noms inventés ; aucun prénom, aucune vraie donnée.
+// Tous les tests posent window.__negociationsVues = true (crochet des émulateurs : la page à vues est LA page), sauf P7.19 (l'interrupteur livré : allumé, sans crochet). Noms inventés ; aucun prénom, aucune vraie donnée.
 import { fileURLToPath } from 'node:url';
 import { readFile } from 'node:fs/promises';
-import { test, expect, connecter } from './outils.js';
+import { test, expect, connecter, cocherFiltre } from './outils.js';
 import { poserBase, jeuNegociations, ligneNeg } from './_faux-reseau-negociations.js';
 
 const DOSSIER = fileURLToPath(new URL('./captures/negociations-vues/', import.meta.url));
@@ -41,9 +41,10 @@ async function clicMenu(page, chemin) {
   await expect(actif(page)).toHaveAttribute('href', href);
 }
 /** Prépare le faux réseau et connecte sur l'Accueil. `crochet` : false = sans window.__negociationsVues (l'interrupteur livré) ; `route` : ouvre directement cette adresse. */
-async function demarrer(page, { modes = {}, crochet = true, route } = {}) {
+async function demarrer(page, { modes = {}, crochet = true, route, ancienne = false } = {}) {
   await page.setViewportSize({ width: 1280, height: 800 });
   await poserBase(page, modes);
+  if (ancienne) await page.addInitScript(() => { window.__negociationsAncienne = true; }); // retour arrière : l'ANCIENNE page (code gardé en sommeil)
   if (crochet) await page.addInitScript(() => { window.__negociationsVues = true; });
   await connecter(page, undefined, route ? { route } : undefined);
 }
@@ -174,7 +175,7 @@ test('P7.10 filtres : la fenêtre « Filtres » garde ses groupes ; un filtre Fo
   await expect(fenetre.locator('legend, .etiquette').filter({ hasText: /^(Article|Fournisseur|Prix facturé|Prix convenu|Depuis|État)$/ })).toHaveCount(6);
   const lettre = (await ecran(page).locator('.neg-legende-item').filter({ hasText: NOM_BETON }).first().getAttribute('data-lettre')) ?? '';
   expect(lettre).toMatch(/^[A-Z]$/);
-  await fenetre.locator('input[data-cle="fournisseurs"][data-valeur="f-beton"]').check();
+  await cocherFiltre(fenetre.locator('input[data-cle="fournisseurs"][data-valeur="f-beton"]'));
   await page.getByRole('button', { name: 'Appliquer' }).click();
   await expect(lignes(page)).toHaveCount(2); // Sable et Gravier
   await expect(phrase(page)).toHaveText(`2 négociations · ${PHRASE_A_TRAITER} + ton filtre : Fournisseur = ${lettre}`, { useInnerText: true });
@@ -188,7 +189,7 @@ test('P7.10 filtres : la fenêtre « Filtres » garde ses groupes ; un filtre Fo
   // le filtre État ajouté à la vue « À traiter » : intersection vide
   await ecran(page).locator('[data-action="filtres"]').click();
   await page.locator('.dialogue-filtres [data-groupe="etat"] .liste-a-cases-bouton').click();
-  await page.locator('.dialogue-filtres input[data-cle="etats"][data-valeur="terminee"]').check();
+  await cocherFiltre(page.locator('.dialogue-filtres input[data-cle="etats"][data-valeur="terminee"]'));
   await page.getByRole('button', { name: 'Appliquer' }).click();
   await expect(phrase(page)).toContainText('0 négociation avec ton filtre dans cette vue.');
   await phrase(page).getByRole('button', { name: 'Enlever le filtre' }).click();
@@ -398,8 +399,32 @@ test('P7.18 gestes inchangés : « Noter le résultat » passe par la porte, la 
   await capture(page, 'P7.18-ligne-sortie');
 });
 
-test('P7.19 interrupteur livré (faux), SANS crochet : l’ANCIENNE page à `negociations` ; `negociations/dev/en-cours` = la page à vues, adresse inchangée ; filtre puis clic de ligne = onglet du fournisseur ; Retour revient sur dev/en-cours avec le filtre', async ({ page }) => {
+test('P7.19 interrupteur livré (allumé), SANS crochet : la page à vues est la page à `negociations` ; `negociations/dev/en-cours` est un alias remplacé ; filtre puis clic de ligne = onglet du fournisseur ; Retour revient sur la vue avec la recherche', async ({ page }) => {
   await demarrer(page, { crochet: false });
+  await clicMenu(page, MENU_NEG);
+  await expect(lignes(page).first()).toBeVisible();
+  await expect(boutonVue(page)).toBeVisible();
+  expect(await hash(page)).toBe('#/tableauachats/negociations');
+  await capture(page, 'P7.19-page-livree');
+  await page.evaluate(() => { location.hash = '#/tableauachats/negociations/dev/en-cours'; });
+  await expect(titre(page)).toHaveText(/En cours/);
+  await expect.poll(() => hash(page)).toBe('#/tableauachats/negociations/en-cours');
+  await ecran(page).getByLabel('Rechercher un article').fill('sable');
+  await expect(lignes(page)).toHaveCount(1);
+  await cliquerLigne(page, 'dn-sable');
+  await attendreFiche(page, NOM_BETON);
+  await page.goBack();
+  expect(await hash(page)).toBe('#/tableauachats/negociations/en-cours');
+  await expect(ecran(page).getByLabel('Rechercher un article')).toHaveValue('sable');
+  await choisirVue(page, 'Fermées');
+  expect(await hash(page)).toBe('#/tableauachats/negociations/fermees');
+  // le lien d'une carte ouvre la page à vues, sur la ligne seule
+  await page.evaluate(() => { location.hash = '#/tableauachats/negociations/decision/dn-sable'; });
+  await expect(boutonVue(page)).toBeVisible();
+});
+
+test('P7.19 (retour arrière) avec le crochet `__negociationsAncienne` : l’ANCIENNE page à `negociations` (code gardé en sommeil) ; `negociations/dev/<vue>` reste la page à vues', async ({ page }) => {
+  await demarrer(page, { crochet: false, ancienne: true });
   await clicMenu(page, MENU_NEG);
   await expect(page.locator('.page-negociations [data-role="neg-compteur"]')).toHaveText('3 à traiter · 4 en cours');
   await expect(page.locator('.pastille-filtre')).toContainText('État : en cours');
@@ -409,16 +434,6 @@ test('P7.19 interrupteur livré (faux), SANS crochet : l’ANCIENNE page à `neg
   await page.evaluate(() => { location.hash = '#/tableauachats/negociations/dev/en-cours'; });
   await expect(titre(page)).toHaveText(/En cours/);
   expect(await hash(page)).toBe('#/tableauachats/negociations/dev/en-cours');
-  await ecran(page).getByLabel('Rechercher un article').fill('sable');
-  await expect(lignes(page)).toHaveCount(1);
-  await cliquerLigne(page, 'dn-sable');
-  await attendreFiche(page, NOM_BETON);
-  await page.goBack();
-  expect(await hash(page)).toBe('#/tableauachats/negociations/dev/en-cours');
-  await expect(ecran(page).getByLabel('Rechercher un article')).toHaveValue('sable');
-  await choisirVue(page, 'Fermées');
-  expect(await hash(page)).toBe('#/tableauachats/negociations/dev/fermees');
-  // le lien d'une carte garde l'ancienne page quand l'interrupteur est faux
   await page.evaluate(() => { location.hash = '#/tableauachats/negociations/decision/dn-sable'; });
   await expect(page.locator('[data-role="neg-compteur"]')).toBeVisible();
   await expect(boutonVue(page)).toHaveCount(0);

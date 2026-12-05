@@ -66,6 +66,7 @@ const lignesTable = ({ sansAValider = false, retouches = {} } = {}) => listeComp
  * Pendant le test : `window.__faux.fournisseursEnPanne` / `chantiersEnPanne` (pannes), et `retenir` / `lacher` (une réponse retenue le temps de regarder l'écran qui attend).
  */
 async function poserFauxReseau(page, options = {}) {
+  await page.addInitScript(() => { window.__facturesAncienne = true; }); // ce fichier teste l'ANCIENNE page Factures (Kanban, code gardé en sommeil) : la liste livrée est la page à vues
   await page.addInitScript(() => { window.__pileFactures = true; }); // pile débranchée le 30/11/2026 : crochet de test (émulateurs seulement), l'appli gardée reste testée
   await page.addInitScript(({ factures, chantiers, agences, fournisseurs, articles, ibans, ibansFaux, lignesA1, decideesCeMois, fournisseursEnPanne, modeEmploi, references, emailAbsent, ibansSaisis, etatsSaisis, surcout }) => {
     const maintenant = () => new Date().toISOString();
@@ -449,7 +450,7 @@ test('5 cliquer sur le nom du fournisseur d\'une facture ouvre directement sa fi
   await volet(page).evaluate((e) => Promise.all(e.getAnimations().map((a) => a.finished)));
   await expect(volet(page).locator('[data-role="volet-onglets"]')).toHaveCount(0); // la fiche, pas la liste
   await expect(fiche(page).locator('[data-ligne="siren"] .af-valeur')).toHaveText(SIREN_PP); // A17 : le SIREN rempli porte son cadenas dans la même case
-  await expect(fiche(page).locator('[data-ligne="agences"] dd')).toHaveText('Agence Nord · Valmoran');
+  await expect(fiche(page).locator('[data-ligne="agences"] [data-role="agences"]')).toHaveText('Agence Nord · Valmoran');
   await expect(fiche(page).locator('[data-ligne="nb"] dd')).toHaveText('3'); // a1, a14 et h9
   await expect(numero(page)).toContainText('FA-2026-0412'); // la facture reste derrière
   await capturer(page, info, '5-fiche-depuis-la-facture');
@@ -460,7 +461,7 @@ test('6 / I13 fiche fournisseur : en lecture seule, l\'IBAN masqué avec sa past
   await attendreFacture(page, 'FA-2026-0412');
   await ouvrirFicheFournisseur(page);
   await expect(fiche(page)).toHaveAttribute('data-mode', 'lecture');
-  await expect(fiche(page).locator('dt')).toHaveText(['Nom', 'SIREN', 'Agence(s)', 'SIRET', 'E-mail', 'IBAN', 'Nombre de factures', 'Dernière facture']); // A46 : plus de ligne « Adresse »
+  await expect(fiche(page).locator('dt')).toHaveText(['Nom', 'SIREN', 'SIRET', 'Agence(s)', 'E-mail', 'IBAN', 'Nombre de factures', 'Dernière facture']); // A46 : plus de ligne « Adresse » ; 05/12/2026 : le SIRET avant les agences (dessins de la fiche harmonisée)
   await expect(fiche(page).locator('[data-ligne="iban"] [data-role="iban-montre"]')).toHaveText('FR78 •••• 5678'); // jamais l'IBAN entier
   await expect(fiche(page).locator('[data-ligne="iban"] .af-iban-montre [data-role="pastille-iban"]')).toHaveText('IBAN vérifié');
   await expect(fiche(page).locator('[data-ligne="iban"] [data-role="cadenas"]')).toHaveCount(1); // l'IBAN ne se tape pas ici (phrase vue par I13 cadenas)
@@ -1931,7 +1932,7 @@ test('V7 agences : le crayon ouvre la fenêtre (SIRET rempli sous cadenas, non m
   await f.locator('[data-champ="ville-agence"]').fill('Valmoran Est');
   await f.getByRole('button', { name: 'Enregistrer' }).click();
   await expect(fenetre(page)).toHaveCount(0);
-  await expect(fiche(page).locator('[data-ligne="agences"] dd')).toHaveText('Agence Nord · Valmoran Est');
+  await expect(fiche(page).locator('[data-ligne="agences"] [data-role="agences"]')).toHaveText('Agence Nord · Valmoran Est');
   expect(await appelsPorte(page)).toEqual([{ action: 'modifier_agence', corps: { id: 'ag1', champs: { ville: 'Valmoran Est' } } }]);
   // « + Agence » : SIRET mal formé refusé dans la fenêtre (rien n'est envoyé), puis ajout.
   await fiche(page).locator('[data-action="ajouter-agence"]').click();
@@ -2051,7 +2052,8 @@ test('V10 base Supabase (maison de Jérôme) : « Modifier » grisé avec sa bul
 });
 
 test('V10 base sans la migration 021 (colonne e-mail absente) : la liste et la fiche se lisent sans erreur ; « Modifier » grisé avec sa bulle', async ({ page }, info) => {
-  await ouvrirAppli(page, { emailAbsent: true });
+  // Les deux blocs de droite se lisent (sans données) : une lecture qui échoue vraiment s'affiche désormais en erreur (rouge, role alert), ce que ce test ne cherche pas.
+  await ouvrirAppli(page, { emailAbsent: true, negociation: { negociations: [], totaux: [], calculs: [], factures: [] }, surcout: { fournisseurs: [], mois: [] } });
   await attendreFacture(page, 'FA-2026-0412');
   await ouvrirFicheFournisseur(page);
   await expect(fiche(page).locator('[data-ligne="nb"] dd')).toHaveText('3');
@@ -2138,7 +2140,7 @@ test('A46-1 sans adresse lue sur ses factures, rien ne s’écrit sous l’agenc
   await attendreFacture(page, 'FA-2026-0412');
   await ouvrirFicheFournisseur(page);
   await expect(fiche(page).locator('[data-role="adresse-agence"]')).toHaveCount(0);
-  await expect(fiche(page).locator('[data-ligne="agences"] dd')).toHaveText('Agence Nord · Valmoran');
+  await expect(fiche(page).locator('[data-ligne="agences"] [data-role="agences"]')).toHaveText('Agence Nord · Valmoran');
 });
 
 // ---------------------------------------------------------------- A47 (29/11/2026) : fenêtre « Nouvel IBAN » courte, fiche sans phrase sur le SIREN
@@ -2187,12 +2189,13 @@ test('A48-A49 volet : « + Fournisseur » (annuaire, sans IBAN), puis « Saisir 
   await expect(volet(page).locator('[data-role="fiche-titre"]')).toHaveText('MATERIAUX ESSAI');
   await expect(fiche(page).locator('[data-role="agences"]')).toHaveText('VALMORAN'); // sans SIRET, la ville sert de nom à l'agence : écrite une seule fois
   const saisir = fiche(page).locator('[data-action="saisir-iban"]');
-  await expect(saisir).toHaveText('Saisir l’IBAN (RIB reçu à part)');
+  await expect(saisir).toHaveText('Saisir l’IBAN'); // 05/12/2026 (réponse 3 de Jérôme) : bouton court ; « RIB reçu à part » est dans le titre de la fenêtre (vérifié plus bas)
   await expect(saisir).toBeEnabled();
   await capturer(page, info, 'A48-fiche-sans-iban');
   // Clé fausse : refusée dans la fenêtre, rien n'est envoyé.
   await saisir.click();
   const f = fenetre(page);
+  await expect(f).toContainText('Saisir l’IBAN (RIB reçu à part)');
   await f.locator('[data-champ="iban-saisi"]').fill('FR76 1990 1000 0100 0000 0000 114');
   await f.getByRole('button', { name: 'Enregistrer l’IBAN' }).click();
   await expect(f.locator('[data-erreur="fenetre"]')).toHaveText('Cet IBAN n\'est pas valide : vérifie-le chiffre par chiffre.');
@@ -2318,16 +2321,21 @@ test('A41-2 A64-2 fournisseur de test : étiquette [TEST] sur la facture (Examin
   await ouvrirFicheFournisseur(page);
   await expect(volet(page).locator('[data-role="fiche-titre"]')).toHaveText('Point Q Matériaux');
   await expect(volet(page).locator('[data-badge="test"]')).toHaveCount(1); // l'étiquette sous le titre de la fiche
-  const caseEssai = volet(page).locator('[data-role="case-essai"] input[type="checkbox"]');
-  await expect(caseEssai).toBeChecked();
-  await expect(volet(page).locator('[data-role="case-essai"]')).toContainText('Fournisseur de test');
+  // 05/12/2026 (réponse 5 de Jérôme) : la case « Fournisseur de test » est dans le menu « … » de la fiche (entrée à cocher), plus dans le corps de la fiche.
+  await expect(volet(page).locator('.ff-grille [data-role="case-essai"]')).toHaveCount(0);
+  await volet(page).locator('[data-action="menu-fiche"]').click();
+  const caseEssai = page.getByRole('menuitemcheckbox', { name: 'Fournisseur de test' });
+  await expect(caseEssai).toHaveAttribute('aria-checked', 'true');
+  await expect(page.locator('.menu-pop')).toContainText('Fournisseur fictif, pour les tests');
   await expect(volet(page)).not.toContainText(/\bessais?\b|ESSAI|d’essai/);
   expect(await sansDefilementHorizontal(page)).toBe(true);
   await capturer(page, info, 'a41-fournisseur-essai');
-  await caseEssai.uncheck();
+  await caseEssai.click();
   await expect.poll(() => appelsVers(page, '/action/modifier_fournisseur')).toEqual([{ id: 'fo1', champs: { essai: false } }]);
   await expect(volet(page).locator('[data-badge="test"]')).toHaveCount(0);
-  await expect(volet(page).locator('[data-role="case-essai"] input[type="checkbox"]')).not.toBeChecked();
+  await volet(page).locator('[data-action="menu-fiche"]').click();
+  await expect(page.getByRole('menuitemcheckbox', { name: 'Fournisseur de test' })).toHaveAttribute('aria-checked', 'false');
+  await page.keyboard.press('Escape');
   await capturer(page, info, 'A64-2-fournisseur-decoche');
 });
 

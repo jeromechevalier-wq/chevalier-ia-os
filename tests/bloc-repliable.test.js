@@ -47,7 +47,7 @@ describe('bloc repliable : verrous de source', () => {
     const fiche = lire('js/modules/achatscommun/fiche-fournisseur.js');
     assert.match(fiche, /export const ECRAN_FICHE = 'fiche-fournisseur';/);
     assert.match(fiche, /creerBlocSurcout\(\{ ecran: ECRAN_FICHE \}\)/);
-    assert.match(fiche, /creerCadreNegociation\(\{[^}]*ecran: ECRAN_FICHE \}\)/);
+    assert.match(fiche, /creerCadreNegociation\(\{[^}]*ecran: ECRAN_FICHE(, ouvertParDefaut: true)? \}\)/);
   });
   test('B1 les deux blocs sont bâtis sur le gabarit commun ; le détail du Tableau de bord (sans ecran) garde son cadre d’avant', () => {
     assert.match(lire('js/modules/achatscommun/negociation-fournisseur-vue.js'), /creerBlocRepliable\(\{ ecran, cle: 'negociation'/);

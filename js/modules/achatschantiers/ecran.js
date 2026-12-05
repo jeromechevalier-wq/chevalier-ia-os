@@ -8,6 +8,7 @@
 // filtrée) ; chaque colonne se trie ; la ligne ouvre la fenêtre du chantier. Le Kanban, la Liste et les Archives ont les mêmes filtres.
 import { h, icone, remplir, dialogue, confirmer, toast, ouvrirMenu, lirePreference, ecrirePreference, valeurManquante } from '../../os/ui.js';
 import { groupeContient, groupeIntervalle, amenerGroupe, entonnoirColonne } from '../../os/filtres-colonnes.js';
+import { listeACases, enListeDeroulante } from '../../os/liste-a-cases.js';
 import { lien, naviguer } from '../../os/router.js';
 import { clientBase, actionsBase, verifierAcces } from '../../os/acces-base.js';
 import { CODES_A_RECHARGER } from '../../os/actions-metier.js';
@@ -55,7 +56,7 @@ const COLONNES = [
 
 /**
  * Fenêtre « Filtres » (vue table, A39) : un groupe par colonne, dans l'ordre des colonnes du tableau. Code et Chantier : contient (et, sous Chantier, Client : contient, le
- * filtre d'avant) ; Statut : valeurs (4, cases en ligne) ; Budget HT et Part du budget : de … à … ; Début et Fin prévue : du … au …. La recherche garde son propre champ.
+ * filtre d'avant) ; Statut : valeurs (4 : liste à cases) ; Budget HT et Part du budget : de … à … ; Début et Fin prévue : du … au …. La recherche garde son propre champ.
  * `groupe` : colonne sur laquelle ouvrir la fenêtre (clic sur l'entonnoir de son en-tête). `chiffresDisponibles` : faux quand la vue des chiffres n'a pas pu être lue.
  * Renvoie les nouveaux critères, ou null si on ferme sans choisir.
  */
@@ -63,10 +64,14 @@ async function fenetreFiltres(criteres, { groupe = null, chiffresDisponibles = t
   let brouillon = { ...CRITERES_CHANTIERS_VIDES, ...criteres, statuts: [...(criteres.statuts ?? [])] };
   const champ = (cle) => (v) => { brouillon = { ...brouillon, [cle]: v }; };
   const bornes = (de, a) => ({ de: x, a: y }) => { brouillon = { ...brouillon, [de]: x, [a]: y }; };
-  const statuts = h('fieldset', { class: 'bloc-champ groupe-cases', dataset: { groupe: 'statut', type: 'valeurs' } }, h('legend', { class: 'etiquette' }, 'Statut'),
-    h('div', { class: 'cases' }, STATUTS_CHANTIER.map((s) => h('label', { class: 'case' },
+  // Règle du 01/12/2026 : plus de 3 choix = liste déroulante à cases avec « Rechercher » (js/os/liste-a-cases.js) ; 3 au plus = cases en ligne.
+  const changerStatuts = (valeurs) => { brouillon = { ...brouillon, statuts: [...valeurs] }; };
+  const corpsStatuts = enListeDeroulante(STATUTS_CHANTIER.length)
+    ? listeACases({ libelle: 'Statut', cle: 'statuts', options: STATUTS_CHANTIER.map((s) => ({ valeur: s.id, libelle: s.libelle })), choisis: brouillon.statuts, libelleTout: 'Tous', surChange: changerStatuts }).element
+    : h('div', { class: 'cases' }, STATUTS_CHANTIER.map((s) => h('label', { class: 'case' },
       h('input', { type: 'checkbox', checked: brouillon.statuts.includes(s.id), dataset: { cle: 'statuts', valeur: s.id },
-        onchange: (e) => { brouillon = { ...brouillon, statuts: e.target.checked ? [...brouillon.statuts, s.id] : brouillon.statuts.filter((x) => x !== s.id) }; } }), s.libelle))));
+        onchange: (e) => { brouillon = { ...brouillon, statuts: e.target.checked ? [...brouillon.statuts, s.id] : brouillon.statuts.filter((x) => x !== s.id) }; } }), s.libelle)));
+  const statuts = h('fieldset', { class: 'bloc-champ groupe-cases', dataset: { groupe: 'statut', type: 'valeurs' } }, h('legend', { class: 'etiquette' }, 'Statut'), corpsStatuts);
   // Part du budget : un pourcentage (le groupe commun « de … à … » écrit « € » : on le remplace par « % »).
   const part = groupeIntervalle({ type: 'montant', cle: 'part', libelle: 'Part du budget', de: brouillon.partDe, a: brouillon.partA, cles: { de: 'partDe', a: 'partA' }, surChange: bornes('partDe', 'partA') });
   for (const u of part.querySelectorAll('.filtre-unite')) u.textContent = '%';

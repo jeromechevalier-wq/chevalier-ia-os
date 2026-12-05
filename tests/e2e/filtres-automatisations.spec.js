@@ -2,7 +2,7 @@
 // Tests AF1 à AF5 (une capture chacun dans tests/e2e/captures/filtres-automatisations/). Les fonctions du serveur sont simulées, comme dans automatisations.spec.js.
 import { readFile } from 'node:fs/promises';
 import { fileURLToPath } from 'node:url';
-import { test, expect, ecrireDocument, estTelephone, PROJET, FIRESTORE, URL_APP, connecterCompte } from './outils.js';
+import { test, expect, ecrireDocument, estTelephone, PROJET, FIRESTORE, URL_APP, connecterCompte, cocherFiltre } from './outils.js';
 
 const ALICE = 'alice@exemple.test';
 const CAPTURES = 'e2e/captures/filtres-automatisations';
@@ -91,8 +91,8 @@ test('AF1b cas vide : sans aucune exécution, le bouton « Filtres » ne s\'affi
   await expect(bouton(page)).toBeHidden();
   await ouvrir(page, 'cabinet');
   await bouton(page).click();
-  await caseA(page, 'workflowIds', 'wf1').check();
-  await caseA(page, 'etats', 'running').check();
+  await cocherFiltre(caseA(page, 'workflowIds', 'wf1'));
+  await cocherFiltre(caseA(page, 'etats', 'running'));
   await appliquer(page);
   await expect(lignes(page)).toHaveCount(0);
   await expect(page.locator('.autom-aucun-resultat')).toContainText('Rien à afficher avec ces filtres. Décoche un filtre.');
@@ -105,12 +105,12 @@ test('AF1b cas vide : sans aucune exécution, le bouton « Filtres » ne s\'affi
 test('AF2 plusieurs cases : « OU » dans un groupe (En erreur + Terminées = 3), « ET » entre groupes (+ Lire une fiche = 2)', async ({ page }) => {
   await ouvrir(page, 'cabinet');
   await bouton(page).click();
-  await caseA(page, 'etats', 'error').check();
-  await caseA(page, 'etats', 'success').check();
+  await cocherFiltre(caseA(page, 'etats', 'error'));
+  await cocherFiltre(caseA(page, 'etats', 'success'));
   await appliquer(page);
   await expect(lignes(page)).toHaveCount(3);
   await bouton(page).click();
-  await caseA(page, 'workflowIds', 'wf1').check();
+  await cocherFiltre(caseA(page, 'workflowIds', 'wf1'));
   await capture(page, 'AF2-cases');
   await appliquer(page);
   await expect(lignes(page)).toHaveCount(2);
@@ -122,9 +122,9 @@ test('AF3 la pastille compte les cases cochées ; « Tout effacer » remet tout 
   await ouvrir(page, 'cabinet');
   await expect(compte(page)).toHaveCount(0);
   await bouton(page).click();
-  await caseA(page, 'workflowIds', 'wf2').check();
-  await caseA(page, 'etats', 'running').check();
-  await caseA(page, 'etats', 'stale').check();
+  await cocherFiltre(caseA(page, 'workflowIds', 'wf2'));
+  await cocherFiltre(caseA(page, 'etats', 'running'));
+  await cocherFiltre(caseA(page, 'etats', 'stale'));
   await appliquer(page);
   await expect(compte(page)).toHaveText('3');
   await expect(lignes(page)).toHaveCount(2);
@@ -140,7 +140,7 @@ test('AF3 la pastille compte les cases cochées ; « Tout effacer » remet tout 
 test('AF4 les cases cochées restent quand on change d\'écran et qu\'on revient ; elles disparaissent au rechargement de la page', async ({ page }) => {
   await ouvrir(page, 'cabinet');
   await bouton(page).click();
-  await caseA(page, 'etats', 'error').check();
+  await cocherFiltre(caseA(page, 'etats', 'error'));
   await appliquer(page);
   await expect(lignes(page)).toHaveCount(1);
   await page.evaluate(() => { location.hash = '#/espace/cabinet/zz-introuvable'; });
@@ -167,7 +167,7 @@ test('AF5 téléphone et ordinateur : le bouton « Filtres » et la fenêtre tie
   const fenetre = await dialogue(page).boundingBox();
   expect(fenetre.x).toBeGreaterThanOrEqual(0);
   expect(fenetre.x + fenetre.width).toBeLessThanOrEqual(largeur);
-  await caseA(page, 'etats', 'error').check();
+  await cocherFiltre(caseA(page, 'etats', 'error'));
   await capture(page, 'AF5-fenetre');
   await appliquer(page);
   await expect(compte(page)).toHaveText('1');

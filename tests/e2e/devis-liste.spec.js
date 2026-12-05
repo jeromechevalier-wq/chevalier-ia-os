@@ -1,7 +1,7 @@
 // Module Devis, écran « Devis » (liste des devis). Chez Jérôme (racine). Captures dans tests/e2e/captures/devis-liste/ (ordinateur et téléphone : la mise en page change).
 // Les fonctions du serveur (devisFinaliser, devisChangerStatut…) n'existent pas dans l'émulateur du navigateur : elles sont SIMULÉES par page.route.
 import { fileURLToPath } from 'node:url';
-import { test, expect, connecter, attendreCalme, ecrireDocument, creerOrganisation, creerAffaire, JEROME } from './outils.js';
+import { test, expect, connecter, attendreCalme, ecrireDocument, creerOrganisation, creerAffaire, JEROME, cocherFiltre } from './outils.js';
 
 const DOSSIER = fileURLToPath(new URL('./captures/devis-liste/', import.meta.url));
 async function capturer(page, info, nom) {
@@ -231,7 +231,7 @@ test('E4 recherche et filtre de statut ; cas vide « Aucun devis pour l’instan
   await expect(page.locator('.etat-vide')).toContainText('Aucun devis ne correspond.');
   await page.getByRole('searchbox', { name: 'Rechercher un devis' }).fill('');
   await page.locator('[data-action="filtres"]').click();
-  await page.getByRole('dialog').locator('input[data-cle="statuts"][data-valeur="brouillon"]').check();
+  await cocherFiltre(page.getByRole('dialog').locator('input[data-cle="statuts"][data-valeur="brouillon"]'));
   await page.getByRole('dialog').getByRole('button', { name: 'Appliquer' }).click();
   await expect(lignes(page)).toHaveCount(1);
   await expect(lignes(page).first()).toHaveAttribute('data-id', 'd2');
@@ -320,11 +320,14 @@ test('E6 le filtre Statut : « Expiré » et « Remplacé » absents en vue Tabl
   await tableau4();
   await ouvrir(page);
   await page.getByRole('button', { name: /Filtres/ }).click();
+  await page.locator('[data-groupe="statuts"] [data-action="ouvrir-liste-a-cases"]').click(); // 7 statuts (plus de 3) : liste à cases, ouverte d'abord
   await expect(page.getByRole('checkbox', { name: 'Expiré' })).toBeVisible();
   await expect(page.getByRole('checkbox', { name: 'Devis remplacé' })).toBeVisible();
-  await page.keyboard.press('Escape');
+  await page.keyboard.press('Escape'); // referme la liste
+  await page.keyboard.press('Escape'); // puis la fenêtre
   await page.locator('[data-vue="tableau"]').click();
   await page.getByRole('button', { name: /Filtres/ }).click();
+  await page.locator('[data-groupe="statuts"] [data-action="ouvrir-liste-a-cases"]').click();
   await expect(page.getByRole('checkbox', { name: 'Brouillon' })).toBeVisible();
   await expect(page.getByRole('checkbox', { name: 'Expiré' })).toHaveCount(0);
   await expect(page.getByRole('checkbox', { name: 'Devis remplacé' })).toHaveCount(0);

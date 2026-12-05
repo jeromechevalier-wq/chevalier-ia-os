@@ -227,7 +227,7 @@ test('4 fiche créée par la page Examiner de la facture (menu de l’agence) : 
   await versLaListe(page);
   await cliquerLigne(page, 'a12');
   await attendreFacture(page, 'FQ-100');
-  const champ = page.locator('[data-action="accepter"]').locator('xpath=ancestor::*[@data-bloc="decision"]').getByPlaceholder('Chercher une agence');
+  const champ = page.locator('[data-action="accepter"]').locator('xpath=ancestor::*[@data-bloc="decision"]').getByRole('combobox', { name: 'Agence du fournisseur' }); // 05/12/2026 : le placeholder « Chercher une agence » est devenu « Chercher » (cadres de la décision)
   await champ.click();
   await champ.fill('Ferronnerie du Verdon');
   await page.getByText(/^Créer/).first().click();

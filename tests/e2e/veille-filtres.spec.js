@@ -1,6 +1,6 @@
 // Veille : même bouton « Filtres » et même fenêtre à cases à cocher que les autres listes (nuit du 22 au 23/10/2026, sujet filtres-veille).
 // Un test par critère (nom commençant par le numéro), UNE capture par critère dans tests/e2e/captures/veille-filtres/ (suffixe -telephone sur téléphone).
-import { test, expect, attendreCalme, connecter, choisirDansMenuUtilisateur, ecrireDocument, estTelephone, JEROME, connecterCompte } from './outils.js';
+import { test, expect, attendreCalme, connecter, choisirDansMenuUtilisateur, ecrireDocument, estTelephone, JEROME, connecterCompte, cocherFiltre } from './outils.js';
 
 const CAPTURES = 'e2e/captures/veille-filtres';
 const capture = (page, nom) => page.screenshot({ path: `${CAPTURES}/${nom}${estTelephone(page) ? '-telephone' : ''}.png`, animations: 'disabled' });
@@ -57,19 +57,19 @@ test('I2 plusieurs cases combinées : OU dans un groupe, ET entre groupes', asyn
   await connecter(page);
   await aller(page, '#/veille/contenus');
   await bouton(page).click();
-  await case_(page, 'types', 'Podcast').check();
-  await case_(page, 'types', 'Newsletter').check();
+  await cocherFiltre(case_(page, 'types', 'Podcast'));
+  await cocherFiltre(case_(page, 'types', 'Newsletter'));
   await expect(lignes(page)).toHaveCount(5); // rien n'est appliqué avant « Appliquer »
   await appliquer(page);
   await expect(lignes(page)).toHaveCount(3); // c2, c3 (Podcast) et c5 (Newsletter)
   await bouton(page).click();
-  await case_(page, 'etats', 'nouveau').check();
-  await case_(page, 'etats', 'echec').check();
+  await cocherFiltre(case_(page, 'etats', 'nouveau'));
+  await cocherFiltre(case_(page, 'etats', 'echec'));
   await appliquer(page);
   await expect(lignes(page)).toHaveCount(3); // les 3 sont « nouveau » ou « échec »
   await bouton(page).click();
-  await case_(page, 'etats', 'nouveau').uncheck();
-  await case_(page, 'sources', 's-pme').check();
+  await cocherFiltre(case_(page, 'etats', 'nouveau'), false);
+  await cocherFiltre(case_(page, 'sources', 's-pme'));
   await appliquer(page);
   await expect(lignes(page)).toHaveCount(1); // Podcast ou Newsletter, ET échec, ET source Podcast PME : c3
   await expect(lignes(page).first()).toHaveAttribute('data-id', 'c3');
@@ -84,9 +84,9 @@ test('I3 la pastille compte les cases cochées ; « Tout effacer » remet tout �
   await expect(lignes(page)).toHaveCount(5);
   await expect(compte(page)).toHaveCount(0);
   await bouton(page).click();
-  await case_(page, 'types', 'YouTube').check();
-  await case_(page, 'types', 'Podcast').check();
-  await case_(page, 'etats', 'nouveau').check();
+  await cocherFiltre(case_(page, 'types', 'YouTube'));
+  await cocherFiltre(case_(page, 'types', 'Podcast'));
+  await cocherFiltre(case_(page, 'etats', 'nouveau'));
   await appliquer(page);
   await expect(compte(page)).toHaveText('3');
   await expect(lignes(page)).toHaveCount(1); // « Un épisode nouveau »
@@ -107,8 +107,8 @@ test('I4 les filtres restent quand on change d\'écran et revient, disparaissent
   await connecter(page);
   await aller(page, '#/veille/contenus');
   await bouton(page).click();
-  await case_(page, 'types', 'Podcast').check();
-  await case_(page, 'etats', 'echec').check();
+  await cocherFiltre(case_(page, 'types', 'Podcast'));
+  await cocherFiltre(case_(page, 'etats', 'echec'));
   await appliquer(page);
   await expect(lignes(page)).toHaveCount(1);
   await page.getByLabel('Chercher dans les titres').fill('épisode'); // la recherche est mémorisée avec les filtres
@@ -128,7 +128,7 @@ test('I4 les filtres restent quand on change d\'écran et revient, disparaissent
   await expect(compte(page)).toHaveCount(0);
   // Déconnexion puis connexion dans le même onglet : le filtre ne passe pas d'une session à l'autre.
   await bouton(page).click();
-  await case_(page, 'types', 'Podcast').check();
+  await cocherFiltre(case_(page, 'types', 'Podcast'));
   await appliquer(page);
   await expect(lignes(page)).toHaveCount(2);
   await choisirDansMenuUtilisateur(page, 'Se déconnecter');
@@ -149,9 +149,9 @@ test('I5 sur téléphone comme sur ordinateur : bouton, fenêtre, pastille et «
   const largeur = page.viewportSize().width;
   expect(boite.x + boite.width).toBeLessThanOrEqual(largeur);
   await bouton(page).click();
-  await case_(page, 'sources', 's-alpha').check();
-  await case_(page, 'etats', 'nouveau').check();
-  await case_(page, 'etats', 'en_cours').check();
+  await cocherFiltre(case_(page, 'sources', 's-alpha'));
+  await cocherFiltre(case_(page, 'etats', 'nouveau'));
+  await cocherFiltre(case_(page, 'etats', 'en_cours'));
   await capture(page, 'I5-fenetre');
   await appliquer(page);
   await expect(compte(page)).toHaveText('3');
@@ -169,8 +169,8 @@ test('I1 cas vide : des filtres sans résultat disent « Rien à afficher avec c
   await connecter(page);
   await aller(page, '#/veille/contenus');
   await bouton(page).click();
-  await case_(page, 'sources', 's-pme').check();
-  await case_(page, 'etats', 'resume').check();
+  await cocherFiltre(case_(page, 'sources', 's-pme'));
+  await cocherFiltre(case_(page, 'etats', 'resume'));
   await appliquer(page);
   await expect(lignes(page)).toHaveCount(0);
   await expect(page.locator('.veille-vide')).toHaveText('Rien à afficher avec ces filtres. Décoche un filtre.');

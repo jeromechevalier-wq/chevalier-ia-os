@@ -5,7 +5,7 @@
 //  C10 connexion non réglée ; C11 refus du serveur dans la fenêtre ; C12 Réglages > Achats > Sauvegarde des chantiers ; C13 pas de défilement horizontal.
 // Captures dans tests/e2e/captures/achatschantiers/ (non commitées), une par état, nommée avec le projet : ordinateur ou telephone.
 import { fileURLToPath } from 'node:url';
-import { test, expect, connecter, ecrireDocument, attendreCalme, estTelephone, ouvrirSectionReglages, basculerThemeParMenu } from './outils.js';
+import { test, expect, connecter, ecrireDocument, attendreCalme, estTelephone, ouvrirSectionReglages, basculerThemeParMenu, cocherFiltre } from './outils.js';
 
 const DOSSIER = fileURLToPath(new URL('./captures/achatschantiers/', import.meta.url));
 async function capturer(page, info, nom) {
@@ -136,7 +136,7 @@ test('C2 vue Liste : le tableau, la recherche sans accents, le tri par budget et
   await expect(page.locator('tr[data-chantier]').first()).toHaveAttribute('data-chantier', 'c1'); // 100 000 d'abord, le budget vide en dernier
   await expect(page.locator('tr[data-chantier]').last()).toHaveAttribute('data-chantier', 'c2');
   await page.locator('[data-action="filtres"]').click();
-  await page.locator('[data-cle="statuts"][data-valeur="termine"]').check();
+  await cocherFiltre(page.locator('[data-cle="statuts"][data-valeur="termine"]'));
   await page.getByRole('button', { name: 'Appliquer' }).click();
   await expect(page.locator('tr[data-chantier]')).toHaveCount(1);
   await expect(page.locator('.pastille-filtre')).toContainText('Statut : Terminé');
@@ -507,7 +507,8 @@ test('A39-2-2 « Filtres » : un groupe par colonne, dans l\'ordre, chacun du bo
   await page.locator('[data-action="filtres"]').click();
   const groupes = await fenetre(page).locator('[data-groupe]').evaluateAll((els) => els.map((e) => `${e.dataset.groupe}:${e.dataset.type}`));
   expect(groupes).toEqual(['code:contient', 'nom:contient', 'client:contient', 'statut:valeurs', 'budget:montant', 'part:montant', 'debut:date', 'fin:date']);
-  await expect(fenetre(page).locator('[data-groupe="statut"] .cases input[type="checkbox"]')).toHaveCount(4); // 4 valeurs : cases en ligne
+  await expect(fenetre(page).locator('[data-groupe="statut"] .liste-a-cases')).toHaveCount(1); // 4 valeurs (plus de 3) : liste déroulante à cases
+  await expect(fenetre(page).locator('[data-groupe="statut"] input[type="checkbox"]')).toHaveCount(4);
   await expect(fenetre(page).locator('[data-groupe="part"] .filtre-unite').first()).toHaveText('%');
   await capturer(page, info, 'A39-2-2-filtres-par-colonne');
   await page.keyboard.press('Escape');
@@ -580,7 +581,7 @@ test('A39-2-6 le filtre suit d\'une vue à l\'autre ; au Kanban, les colonnes ex
   await ouvrir(page);
   await enListe(page);
   await entonnoir(page, 'statut').click();
-  await fenetre(page).locator('[data-cle="statuts"][data-valeur="termine"]').check();
+  await cocherFiltre(fenetre(page).locator('[data-cle="statuts"][data-valeur="termine"]'));
   await appliquer(page);
   await expect(lignes(page)).toHaveCount(1);
   await page.getByRole('button', { name: 'Kanban' }).click();

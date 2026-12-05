@@ -1,6 +1,6 @@
 // Filtres (nuit du 21/10/2026) : I9 (bouton « Filtres » de l'Historique des fiches, le même que celui des listes) et I15 (même bouton partout où c'est petit et sûr).
 // Un test par critère (nom commençant par le numéro) et UNE capture par critère dans tests/e2e/captures/filtres/.
-import { test, expect, attendreCalme, connecter, allerA, creerPersonne, creerProjet, creerActivite, ecrireDocument, estTelephone, JEROME } from './outils.js';
+import { test, expect, attendreCalme, connecter, allerA, creerPersonne, creerProjet, creerActivite, ecrireDocument, estTelephone, JEROME, cocherFiltre } from './outils.js';
 
 const CAPTURES = 'e2e/captures/filtres';
 const capture = (page, nom) => page.screenshot({ path: `${CAPTURES}/${nom}${estTelephone(page) ? '-telephone' : ''}.png`, animations: 'disabled' });
@@ -35,7 +35,7 @@ test('I9 le bouton « Filtres » est à côté du titre « Historique », avec l
   await boutonHistorique(page).click();
   await expect(dialogue(page)).toBeVisible();
   await expect(dialogue(page).locator('input[data-cle="types"]')).toHaveCount(5);
-  await expect(dialogue(page).locator('label.case')).toHaveText(['Activités', 'Notes', 'Documents', 'Affaires', 'Événements']); // plus de « Tous » : rien de coché = tout
+  await expect(dialogue(page).locator('label.case')).toHaveText(['Activités', 'Notes', 'Documents', 'Affaires', 'Événements']); // (liste à cases : texte lu même fermée) // plus de « Tous » : rien de coché = tout
   await capture(page, 'I9-ouvert');
   await page.keyboard.press('Escape'); // fermeture comme la liste : rien ne change
   await expect(dialogue(page)).toHaveCount(0);
@@ -48,7 +48,7 @@ test('I9 choisir un filtre puis « Appliquer » filtre l’historique et montre 
   await aller(page, '#/crm/personnes/p1');
   await expect(lignes(page)).toHaveCount(3);
   await boutonHistorique(page).click();
-  await dialogue(page).locator('input[data-cle="types"][data-valeur="notes"]').check();
+  await cocherFiltre(dialogue(page).locator('input[data-cle="types"][data-valeur="notes"]'));
   await expect(dialogue(page).locator('input[data-cle="types"][data-valeur="notes"]')).toBeChecked();
   await expect(lignes(page)).toHaveCount(3); // rien n'est appliqué avant « Appliquer »
   await dialogue(page).getByRole('button', { name: 'Appliquer' }).click();
@@ -64,7 +64,7 @@ test('I9 choisir un filtre puis « Appliquer » filtre l’historique et montre 
   await expect(page.locator('.historique .compteur-filtres')).toHaveCount(0);
   // la croix de la pastille retire aussi le filtre
   await boutonHistorique(page).click();
-  await dialogue(page).locator('input[data-cle="types"][data-valeur="activites"]').check();
+  await cocherFiltre(dialogue(page).locator('input[data-cle="types"][data-valeur="activites"]'));
   await dialogue(page).getByRole('button', { name: 'Appliquer' }).click();
   await expect(lignes(page)).toHaveCount(1);
   await page.getByRole('button', { name: 'Retirer le filtre : Activités' }).click();
@@ -76,7 +76,7 @@ test('I9 cas vide : un filtre sans résultat dit « Rien à afficher avec ces fi
   await connecter(page);
   await aller(page, '#/crm/personnes/p1');
   await boutonHistorique(page).click();
-  await dialogue(page).locator('input[data-cle="types"][data-valeur="documents"]').check();
+  await cocherFiltre(dialogue(page).locator('input[data-cle="types"][data-valeur="documents"]'));
   await dialogue(page).getByRole('button', { name: 'Appliquer' }).click();
   await expect(lignes(page)).toHaveCount(0);
   await expect(page.locator('.historique')).toContainText('Rien à afficher avec ces filtres. Décoche un filtre.');
@@ -102,7 +102,7 @@ test('I9 téléphone et ordinateur : la fenêtre des filtres de l’historique t
   expect(boite.x).toBeGreaterThanOrEqual(0);
   expect(boite.x + boite.width).toBeLessThanOrEqual(vue.width + 1);
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
-  for (const b of await dialogue(page).locator('label.case').all()) expect((await b.boundingBox()).height).toBeGreaterThanOrEqual(estTelephone(page) ? 43 : 31); // 44 et 32 px nominaux, moins l’arrondi du navigateur
+  for (const b of await dialogue(page).locator('label.case:visible').all()) expect((await b.boundingBox()).height).toBeGreaterThanOrEqual(estTelephone(page) ? 43 : 31); // 44 et 32 px nominaux, moins l’arrondi du navigateur
   await expect(dialogue(page).getByRole('button', { name: 'Appliquer' })).toBeVisible();
   await expect(dialogue(page).getByRole('button', { name: 'Tout effacer' })).toBeVisible();
   await capture(page, 'I9-fenetre');
@@ -134,7 +134,7 @@ test('I9 clavier : après « Appliquer », le focus revient sur le bouton « Fil
   await connecter(page);
   await aller(page, '#/crm/personnes/p1');
   await boutonHistorique(page).click();
-  await dialogue(page).locator('input[data-cle="types"][data-valeur="notes"]').check();
+  await cocherFiltre(dialogue(page).locator('input[data-cle="types"][data-valeur="notes"]'));
   await dialogue(page).getByRole('button', { name: 'Appliquer' }).click();
   await expect(dialogue(page)).toHaveCount(0);
   await expect(boutonHistorique(page)).toBeFocused();

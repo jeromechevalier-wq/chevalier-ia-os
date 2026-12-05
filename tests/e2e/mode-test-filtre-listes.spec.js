@@ -4,6 +4,7 @@ import { fileURLToPath } from 'node:url';
 import {
   test, expect, connecter, allerA, creerPersonne, creerOrganisation, creerAffaire, creerProjet, ecrireDocument, lireDocument, attendreCalme,
   ouvrirMenuUtilisateur, JEROME,
+  cocherFiltre,
 } from './outils.js';
 
 const DOSSIER = fileURLToPath(new URL('./captures/mode-test-filtre-listes/', import.meta.url));
@@ -180,7 +181,7 @@ test('7 les filtres se combinent (ET) : recherche + Étape + Tests ; « Tout eff
   await allerA(page, 'Affaires');
   await page.locator('[data-role="recherche-liste"], .barre-filtres input[type="search"], .barre-filtres input').first().fill('Audit');
   await page.locator('[data-action="filtres"]').click();
-  await dialogue(page).getByLabel(/Rendez.vous fixé/).check();
+  await cocherFiltre(dialogue(page).getByLabel(/Rendez.vous fixé/));
   await selectTests(page).selectOption('exclure');
   await dialogue(page).getByRole('button', { name: 'Appliquer' }).click();
   await expect(page.locator('.carte-affaire')).toHaveCount(2);
