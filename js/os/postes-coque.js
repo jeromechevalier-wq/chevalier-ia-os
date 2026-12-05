@@ -21,11 +21,11 @@ export const POSTES_PARTAGES = Object.freeze({
 export const POSTES_DE_CHOSE = Object.freeze([
   Object.freeze({
     segments: Object.freeze(['achatsfactures', 'fournisseur']), type: 'fournisseur', titreProvisoire: 'Fournisseur', rangs: Object.freeze([1, 2]),
-    fiche: Object.freeze({ titre: 'Fiche fournisseur' }), element: Object.freeze({ type: 'facture', titreProvisoire: 'Facture' }),
+    fiche: Object.freeze({ titre: 'Fiche fournisseur', icone: 'building-2' }), element: Object.freeze({ type: 'facture', titreProvisoire: 'Facture', icone: 'file-text' }),
   }),
   Object.freeze({
     segments: Object.freeze(['achatsfactures', 'fournisseur-sans-fiche']), type: 'fournisseur-sans-fiche', titreProvisoire: 'Fournisseur inconnu', rangs: Object.freeze([1, 2]),
-    fiche: Object.freeze({ titre: 'Fiche fournisseur' }), element: Object.freeze({ type: 'facture', titreProvisoire: 'Facture' }),
+    fiche: Object.freeze({ titre: 'Fiche fournisseur', icone: 'building-2' }), element: Object.freeze({ type: 'facture', titreProvisoire: 'Facture', icone: 'file-text' }),
     etiquette: 'fiche à créer', identifiantEstNom: true, sansNom: '_inconnu', titreSansNom: 'Fournisseur inconnu',
   }),
 ]);
@@ -42,12 +42,14 @@ export function posteDeChose(route, lienDe) {
     const identifiant = t.identifiantEstNom && !sansNom ? normaliserIdentifiant(id) : id;
     if (identifiant === '') continue; // un nom fait seulement d'espaces : adresse mal formée
     const titre = t.identifiantEstNom ? (sansNom ? t.titreSansNom : id.trim()) : t.titreProvisoire;
-    const chose = { cle: cleDeChose(t.type, identifiant), type: t.type, titre, adresse: lienDe(route), titreProvisoire: !t.identifiantEstNom, chose: true };
+    // La route arrive DÉCODÉE (le routeur l'a décodée une fois) : chaque adresse rangée est refaite en RÉ-ENCODANT chaque segment (un nom qui contient « % » ne casse pas le lien).
+    const lienEncode = (segs) => lienDe(segs.map(encodeURIComponent).join('/'));
+    const chose = { cle: cleDeChose(t.type, identifiant), type: t.type, titre, adresse: lienEncode(morceaux), titreProvisoire: !t.identifiantEstNom, chose: true };
     if (t.fiche) {
-      chose.fiche = { titre: t.fiche.titre, adresse: lienDe(morceaux.slice(0, n + 1).join('/')) };
+      chose.fiche = { titre: t.fiche.titre, adresse: lienEncode(morceaux.slice(0, n + 1)), icone: t.fiche.icone ?? null };
       chose.etiquette = t.etiquette && !sansNom ? t.etiquette : null;
       chose.sous = morceaux.length - n === 2 && t.element
-        ? { cle: `${t.element.type}:${morceaux[n + 1]}`, titre: t.element.titreProvisoire, adresse: lienDe(route) }
+        ? { cle: `${t.element.type}:${morceaux[n + 1]}`, titre: t.element.titreProvisoire, adresse: lienEncode(morceaux), icone: t.element.icone ?? null }
         : null;
     }
     return chose;
@@ -58,9 +60,23 @@ export function posteDeChose(route, lienDe) {
 /** Pose, sur le poste de chose rangé dans le magasin, sa fiche, son étiquette et son sous-onglet actif (celui que dit la route). Sans effet pour un poste sans sous-onglets. */
 function poserDeuxNiveaux(magasin, chose) {
   if (!chose?.fiche || !magasin.trouver(chose.cle)) return;
-  magasin.poserFiche(chose.cle, { titre: chose.fiche.titre, adresse: chose.fiche.adresse, etiquette: chose.etiquette });
+  magasin.poserFiche(chose.cle, { titre: chose.fiche.titre, adresse: chose.fiche.adresse, etiquette: chose.etiquette, icone: chose.fiche.icone });
   if (!chose.sous) magasin.activerFiche(chose.cle);
   else if (!magasin.activerSous(chose.cle, chose.sous.cle)) magasin.ouvrirSous(chose.cle, chose.sous); // déjà ouvert : on garde son vrai titre
+}
+
+/** Reprend dans le poste `chose` (déjà rangé) les sous-onglets de `ancien` : même éléments, même titres, même ordre, adresses refaites pour la nouvelle chose parente. Aucun n'est actif à la fin (l'appelant active celui de la route). */
+function reprendreSous(magasin, ancien, chose, route, lienDe) {
+  const t = POSTES_DE_CHOSE.find((x) => x.type === chose.type);
+  if (!t?.element || !chose.fiche) return;
+  magasin.poserFiche(chose.cle, { titre: chose.fiche.titre, adresse: chose.fiche.adresse, etiquette: chose.etiquette, icone: chose.fiche.icone });
+  const idChose = route.split('/')[t.segments.length]; // la route est décodée : le segment qui suit le début de l'adresse est l'identifiant
+  for (const s of ancien.sous) {
+    const prefixe = `${t.element.type}:`;
+    if (!s.cle.startsWith(prefixe)) continue;
+    const neuf = posteDeChose([...t.segments, idChose, s.cle.slice(prefixe.length)].join('/'), lienDe)?.sous;
+    if (neuf) magasin.ouvrirSous(chose.cle, { ...neuf, titre: s.titre });
+  }
 }
 
 // Routes sans entrée de menu qui ont un nom connu : [début de route, type, titre].
@@ -131,7 +147,8 @@ export function posteDeRoute(route, { entrees = [], sousEntree = [], accueil = n
 }
 
 // Deux adresses sont-elles la même ? Le navigateur peut encoder l'adresse : on compare les deux côtés décodés (comme `adresseActuelle` de la coque).
-const memeAdresse = (a, b) => { try { return decodeURIComponent(a) === decodeURIComponent(b); } catch { return a === b; } };
+const decoder = (x) => { try { return decodeURIComponent(x); } catch { return x; } }; // une adresse mal encodée (« % » seul) se lit telle quelle
+const memeAdresse = (a, b) => decoder(a) === decoder(b);
 
 /**
  * Une « demande de poste » (`{ poste: { cle, type, titre }, adresse }`, posée par un écran qui sait mieux que la route ce qu'est son poste : le clic sur une ligne) vise-t-elle cette route ?
@@ -150,9 +167,11 @@ export function posteVise(magasin, route, ctx, demande = null) {
     const a = magasin.actif();
     return a ? { cle: a.cle, type: a.type, titre: a.titre, adresse: a.adresse } : null;
   }
-  if (demandeCorrespond(demande, route, lienDe)) return { ...demande.poste, adresse: lienDe(route) };
-  const sousTrouve = posteDeChose(route, lienDe) ? magasin.trouverSousParAdresse(lienDe(route)) : null;
-  const existant = magasin.trouverParAdresse(lienDe(route)) ?? (sousTrouve ? magasin.trouver(sousTrouve.cle) : null);
+  const choseVisee = posteDeChose(route, lienDe);
+  const adr = choseVisee ? choseVisee.adresse : lienDe(route); // une route de chose : l'adresse RÉ-ENCODÉE, celle qui est rangée dans le magasin
+  if (demandeCorrespond(demande, route, lienDe)) return { ...demande.poste, adresse: adr };
+  const sousTrouve = choseVisee ? magasin.trouverSousParAdresse(adr) : null;
+  const existant = magasin.trouverParAdresse(adr) ?? (sousTrouve ? magasin.trouver(sousTrouve.cle) : null);
   if (existant) return { cle: existant.cle, type: existant.type, titre: existant.titre, adresse: existant.adresse };
   return posteDeRoute(route, ctx);
 }
@@ -176,12 +195,19 @@ export function appliquerRoute(magasin, route, ctx) {
   const chose = posteDeChose(route, lienDe); // deux niveaux : la route dit aussi quel sous-onglet est actif
   if (demandeCorrespond(demande, route, lienDe)) {
     const { cle, type, titre } = demande.poste;
-    const ouvert = magasin.ouvrir({ cle, type, titre, adresse: lienDe(route) });
-    if (demande.fermer && demande.fermer !== cle) magasin.fermer(demande.fermer); // « Créer la fiche » : l'onglet provisoire cède la place à l'onglet de la fiche créée
-    if (chose?.cle === cle) { poserDeuxNiveaux(magasin, chose); return { action: 'ouvert', poste: magasin.trouver(cle) }; }
+    const nouveau = { cle, type, titre, adresse: chose ? chose.adresse : lienDe(route) };
+    // « Créer la fiche » : l'onglet du nom lu (`demande.remplacer`) cède sa place À LA MÊME PLACE à l'onglet de la fiche créée, et ses sous-onglets (les factures ouvertes) sont repris.
+    const ancien = demande.remplacer && demande.remplacer !== cle ? magasin.trouver(demande.remplacer) : null;
+    const ouvert = ancien ? magasin.remplacerEnPlace(ancien.cle, nouveau) : magasin.ouvrir(nouveau);
+    if (chose?.cle === cle) {
+      if (ancien?.sous?.length) reprendreSous(magasin, ancien, chose, route, lienDe);
+      poserDeuxNiveaux(magasin, chose);
+      return { action: 'ouvert', poste: magasin.trouver(cle) };
+    }
     return { action: 'ouvert', poste: ouvert };
   }
-  const existant = magasin.trouverParAdresse(lienDe(route)) ?? (chose ? magasin.trouverSousParAdresse(lienDe(route)) : null);
+  const adr = chose ? chose.adresse : lienDe(route); // route de chose : adresse ré-encodée (voir posteDeChose)
+  const existant = magasin.trouverParAdresse(adr) ?? (chose ? magasin.trouverSousParAdresse(adr) : null);
   if (existant) {
     magasin.activer(existant.cle);
     if (chose?.cle === existant.cle) poserDeuxNiveaux(magasin, chose);
@@ -191,7 +217,7 @@ export function appliquerRoute(magasin, route, ctx) {
   const { titreProvisoire = false } = decrit;
   const estChose = decrit.chose === true;
   const poste = { cle: decrit.cle, type: decrit.type, titre: decrit.titre, adresse: decrit.adresse };
-  if (titreProvisoire) { const deja = magasin.trouver(poste.cle); if (deja) poste.titre = deja.titre; }
+  if (titreProvisoire || estChose) { const deja = magasin.trouver(poste.cle); if (deja) poste.titre = deja.titre; } // un onglet qui existe garde son titre (« ACME » reste « ACME » pour « acme »)
   const fin = (action, rendu) => { if (estChose) { poserDeuxNiveaux(magasin, decrit); return { action, poste: magasin.trouver(poste.cle) }; } return { action, poste: rendu }; };
   if (estChose && magasin.actif()?.cle !== poste.cle) return fin('ouvert', magasin.ouvrir(poste));
   if (depuisMenu || !magasin.actif()) return fin('ouvert', magasin.ouvrir(poste));
@@ -235,11 +261,11 @@ export function creerPostesDeEcran({ magasin, contexte, lien, naviguer, adresseA
         const vise = posteVise(magasin, route, ctx, demande);
         if (!vise) return null;
         const chose = typeof route === 'string' && route !== '' ? posteDeChose(route, ctx.lienDe) : null;
-        const { cle, type } = vise;
+        const { cle, type, titre: titreVise } = vise;
         const existant = magasin.trouver(cle);
         const etat = existant?.etat && Object.keys(existant.etat).length > 0 ? existant.etat : null; // `{}` n'est pas un état : jamais rendu
         return {
-          cle, type, etat,
+          cle, type, etat, titre: titreVise, // le titre déjà posé (« Fournisseur » tant que l'onglet n'a pas appris le vrai nom)
           garder(nouvelEtat) {
             try {
               if (magasin.trouver(cle)) magasin.garderEtat(cle, nouvelEtat); // l'existence se regarde ICI : pendant un alias, `activer` peut avoir créé le poste au milieu du montage
@@ -258,12 +284,14 @@ export function creerPostesDeEcran({ magasin, contexte, lien, naviguer, adresseA
           ouvrirOnglet({ cle: c, type: t, titre, adresse, remplacerParCelui = false } = {}) {
             try {
               const cible = lien(adresse);
-              demande = { poste: { cle: c, type: t, titre }, adresse: cible, ...(remplacerParCelui ? { fermer: cle } : {}) };
+              demande = { poste: { cle: c, type: t, titre }, adresse: cible, ...(remplacerParCelui ? { remplacer: cle } : {}) };
               const dejaLa = adresseActuelle(cible);
               naviguer(adresse);
               if (dejaLa && demande) { try { appliquer(decodeURIComponent(adresse)); } catch { appliquer(adresse); } } // naviguer n'a rien fait : la demande s'applique tout de suite
             } catch (e) { demande = null; avertir(`onglets : onglet non ouvert (${message(e)})`); naviguer(adresse); }
           },
+          // Les sous-onglets ouverts dans CET onglet (copie : { cle, titre, adresse }) : l'écran « fournisseur sans fiche » en tire la facture d'où l'on vient.
+          sousOuverts() { try { return (magasin.trouver(cle)?.sous ?? []).map((s) => ({ ...s })); } catch { return []; } },
           nommer(titre) {
             try { magasin.renommer(cle, titre); redessiner(); } catch (e) { avertir(`onglets : titre non changé (${message(e)})`); }
           },

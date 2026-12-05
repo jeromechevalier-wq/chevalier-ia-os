@@ -68,7 +68,7 @@ async function attendreFiche(page, nom = TITRE_FOURNISSEUR) {
   await expect(page.locator('[data-role="onglet-fournisseur-fiche"] [data-role="fiche"]')).toBeVisible();
 }
 const SOUS = '[data-role="barre-sous-postes"]';
-const sousNoms = (page) => page.locator(`${SOUS} [role="tab"]:visible`).evaluateAll((els) => els.map((e) => e.textContent.trim()));
+const sousNoms = (page) => page.locator(`${SOUS} [role="tab"]:visible`).evaluateAll((els) => els.map((e) => (e.querySelector('.sous-poste-texte') ?? e).textContent.trim()));
 const sousOnglet = (page, nom) => page.locator(`${SOUS} [role="tab"]`).filter({ hasText: nom });
 
 test('P6.1 clic sur une ligne d’une facture d’un fournisseur reconnu : l’onglet du fournisseur (nom coupé à 12, nom complet au survol), la facture en sous-onglet sur toute la page, la fiche dans le sous-onglet « Fiche fournisseur »', async ({ page }) => {
@@ -79,7 +79,7 @@ test('P6.1 clic sur une ligne d’une facture d’un fournisseur reconnu : l’o
   expect(await noms(page)).toEqual(['Accueil', 'Factures', TITRE_FOURNISSEUR]);
   await expect(actif(page)).toHaveAttribute('title', FOURNISSEUR);
   expect(await hash(page)).toBe('#/achatsfactures/fournisseur/fo1/a1');
-  expect(await sousNoms(page)).toEqual(['Fiche fournisseur', 'Facture FA-2026-0412']);
+  expect(await sousNoms(page)).toEqual(['Fiche fournisseur', 'FA-2026-0412']);
   const contenu = await page.locator('#contenu').boundingBox();
   const grille = await page.locator('[data-role="examiner-grille"]').boundingBox();
   expect(grille.width).toBeGreaterThanOrEqual(contenu.width * 0.85); // la facture a TOUTE la page
@@ -112,7 +112,7 @@ test('P6.2 deux factures du même fournisseur = UN seul onglet : un sous-onglet 
   expect(await hash(page)).toBe('#/achatsfactures/fournisseur/fo1/a14');
   await expect(actif(page)).toHaveAttribute('title', FOURNISSEUR);
   await expect(page.locator('#contenu')).toContainText('FA-2026-0300');
-  expect(await sousNoms(page)).toEqual(['Fiche fournisseur', 'Facture FA-2026-0412', 'Facture FA-2026-0300']);
+  expect(await sousNoms(page)).toEqual(['Fiche fournisseur', 'FA-2026-0412', 'FA-2026-0300']);
   await capture(page, 'P6.2-un-seul-onglet');
 });
 
@@ -176,7 +176,7 @@ test('P6.5 facture sans fournisseur reconnu : l’onglet du NOM LU sur la factur
   await expect(actif(page).locator('[data-role="poste-etiquette"]')).toHaveText('fiche à créer');
   await expect(page.locator('[data-action="accepter"]')).toBeVisible();
   expect(await hash(page)).toBe('#/achatsfactures/fournisseur-sans-fiche/Ferronnerie%20du%20Verdon/a12');
-  expect(await sousNoms(page)).toEqual(['Fiche fournisseur', 'Facture FQ-100']);
+  expect(await sousNoms(page)).toEqual(['Fiche fournisseur', 'FQ-100']);
   await expect(page.locator('[data-action="retour-liste"]')).toHaveCount(0); // ni flèche de retour ni « N sur M » : ils mèneraient hors de l'onglet
   await expect(page.locator('[data-role="navigateur-documents"]')).toHaveCount(0);
   await capture(page, 'P6.5-facture-seule');
@@ -184,14 +184,14 @@ test('P6.5 facture sans fournisseur reconnu : l’onglet du NOM LU sur la factur
   await expect(lignes(page).first()).toBeVisible();
   await cliquerLigne(page, 'a12');
   await expect(actif(page)).toHaveAttribute('title', 'Ferronnerie du Verdon');
-  expect(await noms(page)).toHaveLength(3); // pas de doublon
-  expect(await sousNoms(page)).toEqual(['Fiche fournisseur', 'Facture FQ-100']);
+  expect(await noms(page)).toEqual(['Accueil', 'Factures', 'Ferronnerie …fiche à créer']); // pas de doublon
+  expect(await sousNoms(page)).toEqual(['Fiche fournisseur', 'FQ-100']);
   // sans nom lisible : « Fournisseur inconnu »
   await ongletFactures(page).click();
   await cliquerLigne(page, 'a3');
   await expect(actif(page)).toHaveAttribute('title', 'Fournisseur inconnu');
-  expect(await noms(page)).toHaveLength(4);
-  expect(await sousNoms(page)).toEqual(['Fiche fournisseur', 'Facture du 20/11/2026']);
+  expect(await noms(page)).toEqual(['Accueil', 'Factures', 'Ferronnerie …fiche à créer', 'Fournisseur …']);
+  expect(await sousNoms(page)).toEqual(['Fiche fournisseur', '20/11/2026']);
 });
 
 test('P6.6 un seul chemin pour ouvrir : le menu « … » > Examiner et la touche Entrée donnent le même onglet que le clic ; le bouton « … » lui-même n’ouvre rien', async ({ page }) => {

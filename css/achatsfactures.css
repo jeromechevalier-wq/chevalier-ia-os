@@ -126,6 +126,11 @@
 /* Onglet d'un fournisseur (P6, dessins 10 et 11) : la fiche en pleine largeur en haut, puis la facture dessous. Aucune couleur ni taille en dur : seulement les variables de tokens.css. */
 .onglet-fournisseur { display: flex; flex-direction: column; gap: var(--esp-7); min-width: 0; }
 .onglet-fournisseur-fiche { width: 100%; min-width: 0; }
+.sans-fiche-tete { display: flex; align-items: center; justify-content: space-between; gap: var(--esp-7); flex-wrap: wrap; }
+.sans-fiche-titre { display: flex; flex-direction: column; gap: var(--esp-1); min-width: 0; }
+.sans-fiche-legende { color: var(--texte2); font-size: var(--fs-micro); }
+.sans-fiche-nom { margin: 0; font-size: var(--fs-section); }
+.sans-fiche-actions { display: flex; gap: var(--esp-4); flex: none; }
 .onglet-fournisseur-facture { min-width: 0; }
 .onglet-fournisseur-facture[hidden] { display: none; }
 /* Le PDF est sous la fiche et non plus seul sur la page : pas de collant, il défile avec la page. */

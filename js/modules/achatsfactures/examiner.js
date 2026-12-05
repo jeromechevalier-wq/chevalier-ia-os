@@ -93,7 +93,7 @@ const nombre = (n) => (typeof n === 'number' && Number.isFinite(n) ? n.toLocaleS
  * La fonction d'arrêt renvoyée porte aussi `relire()` : une relecture silencieuse de la facture (voir en bas du fichier).
  */
 export function rendreExaminer(conteneur, factureId, options = {}) {
-  const { actionsTete = [], navigateur = null, surDecision = null, surOccupation = null, surPerimee = null, sansRetour = false, titreTete = null, surRendu = null } = options;
+  const { actionsTete = [], navigateur = null, surDecision = null, surOccupation = null, surPerimee = null, sansRetour = false, titreTete = null, surRendu = null, surAgenceCreee = null } = options;
   let focusAPoser = !!options.focusTitre;
   let vivant = true;
   let etatAcces = 'chargement'; // chargement | connecte | non-regle | reconnexion | illisible
@@ -392,6 +392,7 @@ export function rendreExaminer(conteneur, factureId, options = {}) {
     if (!r?.ok) return null;
     const id = r.resultat?.agence_id;
     if (!id) return null;
+    if (surAgenceCreee) { try { surAgenceCreee({ agenceId: id }); } catch (e) { console.warn('Examiner : suite de la création de l’agence', e?.message); } } // l'onglet d'un fournisseur sans fiche devient celui de la fiche
     try { d.agences = await donnees().listerAgences(); } catch { /* la liste sera relue à la prochaine lecture */ }
     const a = d.agences?.find((x) => x.id === id);
     agenceDevinee = false;

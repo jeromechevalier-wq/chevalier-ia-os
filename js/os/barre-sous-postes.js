@@ -1,7 +1,7 @@
 // Rangée des SOUS-ONGLETS d'un onglet de travail à deux niveaux (gabarit « onglets à deux niveaux », dessin validé le 05/12/2026) : DOM seulement, sous la barre du haut.
 // Elle reçoit le poste actif (avec `fiche`, `sous`, `sousActif`) et ne décide rien : la logique est dans js/os/postes.js et js/os/postes-coque.js. Générique : aucun mot propre à un module.
 // Le 1er sous-onglet est la fiche de la chose parente : toujours là, sans croix. Chaque élément ouvert a le sien, avec sa croix. Une croix ferme sans confirmation (décision de Jérôme).
-// Tout tient sur UNE ligne : si la rangée est pleine, les noms des éléments sont coupés à 12 caractères suivis de « … » (même règle que la barre du haut, nom complet au survol) et ceux qui ne
+// Chaque sous-onglet peut porter une petite icône à gauche (`icone`, nom d'une icône de js/os/ui.js). Tout tient sur UNE ligne : si la rangée est pleine, les noms des éléments sont coupés à 12 caractères suivis de « … » (même règle que la barre du haut, nom complet au survol ET entiers dans « ▾ N autres ») et ceux qui ne
 // tiennent toujours pas vont dans « ▾ N autres » ; le sous-onglet actif reste toujours visible. Chaque sous-onglet est un vrai lien (signet, clic droit). Textes bruts, jamais interprétés.
 // N'emploie ni la classe `onglet` ni `data-onglet` (js/os/onglets.js) ni les classes de la barre du haut.
 import { h, icone, ouvrirMenu } from './ui.js';
@@ -23,7 +23,7 @@ export function creerBarreSousPostes({ surFermer }) {
   let caches = [];
   let noeuds = []; // un nœud par sous-onglet, dans l'ordre : la fiche, puis les éléments
 
-  const elements = () => [{ cle: CLE_FICHE, titre: poste.fiche.titre, adresse: poste.fiche.adresse, fiche: true }, ...poste.sous.map((s) => ({ ...s, fiche: false }))];
+  const elements = () => [{ cle: CLE_FICHE, titre: poste.fiche.titre, adresse: poste.fiche.adresse, icone: poste.fiche.icone, fiche: true }, ...poste.sous.map((s) => ({ ...s, fiche: false }))];
   const estActif = (s) => (s.fiche ? poste.sousActif === null : poste.sousActif === s.cle);
 
   function fabriquer(s, abrege) {
@@ -31,7 +31,7 @@ export function creerBarreSousPostes({ surFermer }) {
     const complet = s.titre.trim() === '' ? 'Sans titre' : s.titre;
     const lienSous = h('a', {
       class: 'sous-poste', role: 'tab', 'aria-selected': actif ? 'true' : 'false', href: s.adresse, title: complet, dataset: { sous: s.cle },
-    }, abrege && !s.fiche ? nomAffiche(complet) : complet);
+    }, s.icone ? icone(s.icone, { taille: 14, classe: 'sous-poste-icone' }) : null, h('span', { class: 'sous-poste-texte' }, abrege && !s.fiche ? nomAffiche(complet) : complet));
     const croix = s.fiche ? null
       : h('button', { type: 'button', class: 'sous-poste-fermer', 'aria-label': `Fermer l’onglet ${complet}`, dataset: { role: 'fermer-sous-poste', sous: s.cle }, onclick: () => surFermer(poste.cle, s.cle) }, icone('x', { taille: 12 }));
     return h('div', { class: `sous-poste-cadre${actif ? ' actif' : ''}`, role: 'presentation', dataset: { cadreSous: s.cle } }, lienSous, croix);
@@ -81,7 +81,7 @@ export function creerBarreSousPostes({ surFermer }) {
 
   autres.addEventListener('click', () => {
     if (autres.getAttribute('aria-expanded') === 'true') { fermerMenu?.(); return; }
-    const items = caches.map((i) => elements()[i]).filter(Boolean).map((s) => ({ libelle: nomAffiche(s.titre.trim() === '' ? 'Sans titre' : s.titre), action: () => { if (location.hash !== s.adresse) location.hash = s.adresse; } }));
+    const items = caches.map((i) => elements()[i]).filter(Boolean).map((s) => ({ libelle: s.titre.trim() === '' ? 'Sans titre' : s.titre, icone: s.icone, action: () => { if (location.hash !== s.adresse) location.hash = s.adresse; } }));
     autres.setAttribute('aria-expanded', 'true');
     fermerMenu = ouvrirMenu(autres, items, { placement: 'bas', id: 'menu-sous-postes-autres' });
   });

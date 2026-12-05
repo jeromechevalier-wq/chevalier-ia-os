@@ -8,7 +8,8 @@ import { fileURLToPath } from 'node:url';
 import { dirname, join } from 'node:path';
 import { creerMagasinPostes, cleDeChose, nomAffiche, normaliserIdentifiant } from '../js/os/postes.js';
 import { appliquerRoute, posteDeRoute, posteDeChose, repartir, creerPostesDeEcran, POSTES_DE_CHOSE } from '../js/os/postes-coque.js';
-import { posteDeLigne, adresseFournisseur, adresseSansFiche, nomLuPourAdresse } from '../js/modules/achatsfactures/onglets-liens.js';
+import { routeDepuisHash } from '../js/os/router.js';
+import { posteDeLigne, adresseFournisseur, adresseSansFiche, nomLuPourAdresse, noterFicheCreee, titreSousFacture } from '../js/modules/achatsfactures/onglets-liens.js';
 
 const RACINE = join(dirname(fileURLToPath(import.meta.url)), '..');
 const lire = (f) => readFileSync(join(RACINE, f), 'utf8');
@@ -37,8 +38,8 @@ describe('1 clic sur une ligne : onglet du fournisseur, sous-onglet de la factur
     assert.deepEqual(m.liste().map((p) => p.cle), ['liste:factures', cleDeChose('fournisseur', 'fo1')]);
     const a = m.actif();
     assert.equal(a.titre, 'Négoce Matériaux du Verdon');
-    assert.deepEqual(a.fiche, { titre: 'Fiche fournisseur', adresse: '#/achatsfactures/fournisseur/fo1' });
-    assert.deepEqual(a.sous, [{ cle: 'facture:f1', titre: 'Facture', adresse: '#/achatsfactures/fournisseur/fo1/f1' }]);
+    assert.deepEqual(a.fiche, { titre: 'Fiche fournisseur', adresse: '#/achatsfactures/fournisseur/fo1', icone: 'building-2' });
+    assert.deepEqual(a.sous, [{ cle: 'facture:f1', titre: 'Facture', adresse: '#/achatsfactures/fournisseur/fo1/f1', icone: 'file-text' }]);
     assert.equal(a.sousActif, 'facture:f1');
     assert.equal(a.adresse, '#/achatsfactures/fournisseur/fo1/f1');
     assert.equal(a.etiquette, null);
@@ -140,17 +141,54 @@ describe('4 facture sans fiche fournisseur', () => {
       assert.equal(c.titre, nomLuPourAdresse(nom));
     }
   });
-  test('4 fiche créée : l’onglet du nom lu cède la place (même place dans la barre) à l’onglet normal de la fiche, sans étiquette', () => {
+  test('4 fiche créée : l’onglet du nom lu cède sa place EXACTE (une autre fiche reste après lui), ses 3 factures sont reprises dans le même ordre avec leurs titres, étiquette partie', () => {
     const m = avecListe();
+    for (const id of ['f9', 'f10', 'f11']) cliquer(m, { ...SANS, id, numero: `FQ-${id}` });
+    for (const id of ['f9', 'f10', 'f11']) m.renommerSous(m.actif().cle, `facture:${id}`, `FQ-${id}`);
+    const cleAncienne = m.actif().cle;
+    cliquer(m, LIGNE('f1')); // un autre onglet, APRÈS le provisoire
+    assert.deepEqual(m.liste().map((x) => x.cle), ['liste:factures', cleAncienne, cleDeChose('fournisseur', 'fo1')]);
+    const p = { cle: cleDeChose('fournisseur', 'fo9'), type: 'fournisseur', titre: 'TEST Matériaux Essai SARL', adresse: 'achatsfactures/fournisseur/fo9' };
+    appliquerRoute(m, p.adresse, CTX({ demande: { poste: { cle: p.cle, type: p.type, titre: p.titre }, adresse: lienDe(p.adresse), remplacer: cleAncienne } }));
+    assert.deepEqual(m.liste().map((x) => x.cle), ['liste:factures', p.cle, cleDeChose('fournisseur', 'fo1')], 'même place : avant l’autre fiche, pas en fin de barre');
+    const a = m.actif();
+    assert.equal(a.cle, p.cle);
+    assert.equal(a.etiquette, null);
+    assert.equal(a.sousActif, null, 'la fiche est affichée');
+    assert.deepEqual(a.sous.map((x) => [x.cle, x.titre, x.adresse]), ['f9', 'f10', 'f11'].map((id) => [`facture:${id}`, `FQ-${id}`, `#/achatsfactures/fournisseur/fo9/${id}`]));
+    assert.equal(m.trouver(cleAncienne), null);
+  });
+  test('4 fiche créée depuis une facture ouverte (page Examiner) : la facture reste affichée, les autres sont reprises', () => {
+    const m = avecListe();
+    for (const id of ['f9', 'f10']) cliquer(m, { ...SANS, id });
+    const cleAncienne = m.actif().cle;
+    const p = { cle: cleDeChose('fournisseur', 'fo9'), type: 'fournisseur', titre: 'TEST Matériaux Essai SARL', adresse: 'achatsfactures/fournisseur/fo9/f10' };
+    appliquerRoute(m, p.adresse, CTX({ demande: { poste: { cle: p.cle, type: p.type, titre: p.titre }, adresse: lienDe(p.adresse), remplacer: cleAncienne } }));
+    assert.equal(m.actif().sousActif, 'facture:f10');
+    assert.deepEqual(m.actif().sous.map((x) => x.cle), ['facture:f9', 'facture:f10']);
+    assert.equal(m.actif().etiquette, null);
+  });
+  test('4 fiche déjà ouverte ailleurs : l’onglet du nom lu se ferme, l’onglet existant est retrouvé avec les factures reprises', () => {
+    const m = avecListe();
+    cliquer(m, LIGNE('f1', { id: 'fo9', nom: 'TEST Matériaux Essai SARL' }));
     cliquer(m, SANS);
     const cleAncienne = m.actif().cle;
     const p = { cle: cleDeChose('fournisseur', 'fo9'), type: 'fournisseur', titre: 'TEST Matériaux Essai SARL', adresse: 'achatsfactures/fournisseur/fo9' };
-    appliquerRoute(m, p.adresse, CTX({ demande: { poste: { cle: p.cle, type: p.type, titre: p.titre }, adresse: lienDe(p.adresse), fermer: cleAncienne } }));
+    appliquerRoute(m, p.adresse, CTX({ demande: { poste: { cle: p.cle, type: p.type, titre: p.titre }, adresse: lienDe(p.adresse), remplacer: cleAncienne } }));
     assert.deepEqual(m.liste().map((x) => x.cle), ['liste:factures', p.cle]);
-    assert.equal(m.actif().etiquette, null);
-    assert.equal(m.trouver(cleAncienne), null);
+    assert.deepEqual(m.actif().sous.map((x) => x.cle), ['facture:f1', 'facture:f9']);
   });
-  test('4 le geste passe par l’écran : `ouvrirOnglet({ remplacerParCelui })` pose la demande avec l’onglet à fermer', () => {
+  test('4 rouvrir une facture du nom lu après la création retrouve l’onglet de la fiche (la liste affichée garde ses anciennes données)', () => {
+    const m = avecListe();
+    cliquer(m, SANS);
+    noterFicheCreee(SANS.fournisseur, { id: 'fo9', nom: 'TEST Matériaux Essai SARL' });
+    const p = posteDeLigne({ ...SANS, id: 'f12' });
+    assert.equal(p.type, 'fournisseur');
+    assert.equal(p.cle, cleDeChose('fournisseur', 'fo9'));
+    assert.equal(p.adresse, 'achatsfactures/fournisseur/fo9/f12');
+    assert.equal(posteDeLigne({ ...SANS, id: 'f13', fournisseur: 'Autre nom' }).type, 'fournisseur-sans-fiche');
+  });
+  test('4 le geste passe par l’écran : `ouvrirOnglet({ remplacerParCelui })` pose la demande avec l’onglet à remplacer ; `sousOuverts` donne les factures de l’onglet', () => {
     const m = avecListe();
     cliquer(m, SANS);
     let dernier = null;
@@ -158,13 +196,21 @@ describe('4 facture sans fiche fournisseur', () => {
       magasin: m, contexte: (v, d) => CTX({ depuisMenu: v, demande: d }), lien: lienDe, naviguer: (x) => { dernier = x; }, adresseActuelle: () => false, redessiner: () => {}, appliquer: () => {},
     });
     const poste = ecran.posteDeEcran(decodeURIComponent(posteDeLigne(SANS).adresse));
+    assert.deepEqual(poste.sousOuverts().map((x) => x.cle), ['facture:f9']);
     poste.ouvrirOnglet({ cle: cleDeChose('fournisseur', 'fo9'), type: 'fournisseur', titre: 'X', adresse: 'achatsfactures/fournisseur/fo9', remplacerParCelui: true });
     assert.equal(dernier, 'achatsfactures/fournisseur/fo9');
-    assert.equal(ecran.prendreDemande().fermer, m.actif().cle);
+    assert.equal(ecran.prendreDemande().remplacer, m.actif().cle);
+  });
+  test('4 une adresse déjà ouverte avec une autre casse garde le titre posé (« ACME » reste « ACME » pour « acme »)', () => {
+    const m = avecListe();
+    appliquerRoute(m, 'achatsfactures/fournisseur-sans-fiche/ACME/f1', CTX());
+    appliquerRoute(m, 'achatsfactures/fournisseur-sans-fiche/acme/f2', CTX());
+    assert.equal(m.liste().length, 2);
+    assert.equal(m.actif().titre, 'ACME');
   });
   test('4 « Créer la fiche » réutilise la porte existante : aucune action métier nouvelle, `creer_agence` seulement', () => {
     const ecran = sansComm(lire('js/modules/achatsfactures/onglet-fournisseur.js'));
-    assert.match(ecran, /creerFournisseur\(champs\)/);
+    assert.match(ecran, /creerFournisseur\(saisis\)/);
     assert.match(ecran, /fenetreAgence\(/);
     assert.doesNotMatch(ecran, /appelerActionMetier/);
     assert.match(sansComm(lire('js/modules/achatsfactures/donnees-appli.js')), /appelerActionMetier\('creer_agence'/);
@@ -217,6 +263,39 @@ describe('5 fermetures sans confirmation', () => {
 });
 
 describe('6 adresses, signets, bouton Retour', () => {
+  test('6 les adresses rangées par la coque sont REJOUÉES comme le fait le navigateur (décodage du routeur) : même clé, même onglet, aucun nouvel onglet — noms « ACME 100% », « A%2FB », « %41CME »', () => {
+    for (const nom of ['ACME 100%', 'A%2FB', '%41CME', 'Ça & Là #1', '50 % ? oui']) {
+      const route = `achatsfactures/fournisseur-sans-fiche/${nom}/f1`;
+      const c = posteDeChose(route, lienDe);
+      assert.ok(c, nom);
+      const m = avecListe();
+      appliquerRoute(m, route, CTX());
+      for (const adresse of [c.adresse, c.fiche.adresse, c.sous.adresse]) {
+        const rejouee = routeDepuisHash(adresse); // ne lève jamais : l'adresse est bien encodée
+        const c2 = posteDeChose(rejouee, lienDe);
+        assert.equal(c2?.cle, c.cle, `${nom} : ${adresse}`);
+        const avant = m.liste().length;
+        appliquerRoute(m, rejouee, CTX());
+        assert.equal(m.liste().length, avant, `${nom} : aucun nouvel onglet`);
+      }
+    }
+  });
+  test('6 le module ne fabrique jamais de « % » ni de caractère de contrôle ou d’inversion de sens dans le nom d’une adresse', () => {
+    assert.equal(nomLuPourAdresse('ACME 100%'), 'ACME 100');
+    assert.equal(nomLuPourAdresse('A%2FB'), 'A2FB');
+    assert.equal(nomLuPourAdresse('Ab\u202ecd\u0007e'), 'Ab cd e');
+  });
+  test('B le sous-onglet d’une facture s’appelle son NUMÉRO seul (la petite icône facture remplace le mot) ; sans numéro la date, sinon « Facture »', () => {
+    assert.equal(titreSousFacture({ numero: 'FA-2026-0412' }), 'FA-2026-0412');
+    assert.equal(titreSousFacture({ numero: '  ', date_facture: '2026-11-20' }), '20/11/2026');
+    assert.equal(titreSousFacture({}), 'Facture');
+    const t = POSTES_DE_CHOSE.find((x) => x.type === 'fournisseur');
+    assert.equal(t.fiche.icone, 'building-2');
+    assert.equal(t.element.icone, 'file-text');
+    const barre = sansComm(lire('js/os/barre-sous-postes.js'));
+    assert.match(barre, /icone\(s\.icone/);
+    assert.match(barre, /libelle: s\.titre\.trim\(\) === '' \? 'Sans titre' : s\.titre/, 'les noms sont entiers dans « ▾ N autres »');
+  });
   test('6 chaque sous-onglet a une adresse normale ; l’ancienne adresse fournisseur/<id>/<facture> ouvre le bon onglet principal ET le bon sous-onglet', () => {
     const m = creerMagasinPostes();
     appliquerRoute(m, 'achatsfactures/fournisseur/fo1/f7', CTX());

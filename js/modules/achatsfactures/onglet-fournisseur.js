@@ -19,14 +19,18 @@ import { ouManque } from '../achatscommun/donnee-manquante.js';
 import { creerDonneesAppli } from './donnees-appli.js';
 import { rendreExaminer } from './examiner.js';
 import { fenetreAgence } from './fenetres.js';
-import { titreOngletFacture, SANS_NOM_LISIBLE, TITRE_SANS_NOM_LISIBLE } from './onglets-liens.js';
-import { posteDeFournisseur } from '../achatscommun/onglet-fournisseur-liens.js';
+import { titreSousFacture, noterFicheCreee, SANS_NOM_LISIBLE, TITRE_SANS_NOM_LISIBLE } from './onglets-liens.js';
+import { posteDeFournisseur, adresseFournisseur } from '../achatscommun/onglet-fournisseur-liens.js';
+import { creerDonneesExaminer } from './donnees-examiner.js';
+import { champsAgenceDepuis } from './agences.js';
 
 export const TEXTE_FICHE_ILLISIBLE = 'Impossible de lire les fournisseurs. Vérifie ta connexion, puis réessaie.';
 export const TEXTE_FICHE_INTROUVABLE = 'Cette fiche est introuvable : elle a peut-être été retirée.';
 export const TEXTE_SANS_FICHE = 'Nom lu sur la facture, pas de fiche pour l’instant.';
 export const TEXTE_SANS_FICHE_INCONNU = 'Pas de fiche.';
 export const BULLE_NOM_ILLISIBLE = 'Aucun nom de fournisseur n’a pu être lu sur la facture : crée la fiche pour le saisir.';
+export const CONSIGNE_CREER_AVEC_SIREN = 'La fiche du fournisseur et son agence seront créées. Les factures de ce fournisseur la retrouveront grâce au SIREN lu sur la facture.';
+export const CONSIGNE_CREER_SANS_SIREN = 'La fiche du fournisseur et son agence seront créées. Aucun SIREN n’a été lu sur la facture : elle reste à rattacher à cette fiche, depuis sa page.';
 export const TEXTE_FICHE_CREEE_SANS_ONGLET = 'La fiche est créée. Retrouve-la dans la liste des fournisseurs.';
 
 /**
@@ -77,6 +81,31 @@ export function rendreOngletFournisseur(conteneur, { fournisseurId, factureId = 
     return lecture;
   }
 
+  /** Le titre de l'onglet est-il encore provisoire (« Fournisseur ») ? Alors seulement on relit les fiches pour lui donner son vrai nom. */
+  function etatTitreProvisoire() {
+    try { const t = typeof poste?.titre === 'string' ? poste.titre : null; return t === null || t === 'Fournisseur'; } catch { return true; }
+  }
+
+  /** La fiche qui vient d'être créée (retrouvée par son agence, sinon par son nom), ou null. Ne lève jamais. */
+  async function retrouverFiche(agenceId, nom) {
+    try {
+      const lignes = fournisseursDuVolet(await donnees().lireFournisseurs());
+      return lignes.find((l) => agenceId && l.agences.some((a) => a.id === agenceId)) ?? lignes.find((l) => nom && normaliserIdentifiant(l.nom) === normaliserIdentifiant(nom)) ?? null;
+    } catch (e) { console.warn('Onglet fournisseur : fiche créée mais non retrouvée', e?.message); return null; }
+  }
+
+  /** Fiche créée : l'onglet du nom lu cède sa place, à la même place, à l'onglet de la fiche ; ses factures ouvertes sont reprises. `factureId` : la facture qui reste affichée (sinon la fiche). Rend false si la fiche n'a pas été retrouvée. */
+  async function basculerVersFiche(agenceId, factureId = null) {
+    const nomLu = id === SANS_NOM_LISIBLE ? '' : id.trim();
+    const fiche = await retrouverFiche(agenceId, nomLu);
+    if (!fiche) return false;
+    noterFicheCreee(nomLu, fiche); // rouvrir une facture de ce nom retrouve l'onglet de la fiche, pas un onglet provisoire
+    const cible = { ...posteDeFournisseur(fiche.id, fiche.nom), adresse: adresseFournisseur(fiche.id, factureId) };
+    if (poste?.ouvrirOnglet) poste.ouvrirOnglet({ ...cible, remplacerParCelui: true });
+    else naviguer(cible.adresse);
+    return true;
+  }
+
   const arreter = () => {
     vivant = false;
     try { if (ficheFournisseur) ficheFournisseur.liberer(); } catch (e) { console.warn('Onglet fournisseur : libération de la fiche', e?.message); }
@@ -89,10 +118,12 @@ export function rendreOngletFournisseur(conteneur, { fournisseurId, factureId = 
     // « Fermer la facture » n'existe plus en bouton : la croix du sous-onglet fait la même chose (ramène à la fiche, ou à la facture voisine).
     arretFacture = rendreExaminer(conteneur, String(factureId), {
       sansRetour: true,
-      surRendu: ({ etat: e, f }) => { if (e === 'ok' && f) { try { poste?.nommerSous?.(titreOngletFacture(f)); } catch (err) { console.warn('Onglet fournisseur : titre de la facture non changé', err?.message); } } },
+      surRendu: ({ etat: e, f }) => { if (e === 'ok' && f) { try { poste?.nommerSous?.(titreSousFacture(f)); } catch (err) { console.warn('Onglet fournisseur : titre de la facture non changé', err?.message); } } },
+      // Fiche créée par la page Examiner dans l'onglet d'un nom lu : l'onglet du haut devient celui de la fiche (plus d'étiquette, plus de bouton), cette facture reste ouverte.
+      surAgenceCreee: sansFiche ? ({ agenceId }) => { void basculerVersFiche(agenceId, String(factureId)); } : null,
     });
     // L'onglet du haut doit porter le vrai nom même quand l'adresse est ouverte directement sur la facture (signet) : une lecture des fiches, sans rien dessiner.
-    if (!sansFiche) void lireFiche().then(() => { if (vivant) nommer(etat.lignes.find((l) => String(l.id) === id)?.nom); });
+    if (!sansFiche && etatTitreProvisoire()) void lireFiche().then(() => { if (vivant) nommer(etat.lignes.find((l) => String(l.id) === id)?.nom); }); // pas de relecture si l'onglet porte déjà son vrai nom
     return arreter;
   }
 
@@ -102,33 +133,38 @@ export function rendreOngletFournisseur(conteneur, { fournisseurId, factureId = 
 
   const blocEtat = (role, valeur, ...contenu) => h('div', { class: 'etat-vide carte-section', role, dataset: { etat: valeur } }, ...contenu);
 
-  // Fournisseur sans fiche : le nom lu sur la facture, « Créer la fiche ». Fiche créée : l'onglet devient celui de la fiche (même place), l'étiquette disparaît.
+  // Fournisseur sans fiche : le nom lu sur la facture, « Créer la fiche » (petit bouton jaune, à droite du nom : dessin validé le 05/12/2026). Fiche créée : l'onglet devient celui de la fiche
+  // (même place, étiquette partie), ses factures ouvertes sont reprises. Pas de menu « Plus » : il n'y a pas d'autre action pour l'instant.
   if (sansFiche) {
     const sansNom = id === SANS_NOM_LISIBLE;
     const nom = sansNom ? '' : id.trim();
     const creer = async () => {
+      // Ce que la lecture a vu sur la facture d'où l'on vient (la 1re ouverte dans cet onglet) : nom, SIRET, SIREN, ville ; sans lecture, seulement le nom lu.
+      let champs = { nom_fournisseur: nom, siret: '', siren: '', nom_agence: '', ville: '' };
+      const origine = (poste?.sousOuverts?.() ?? []).find((s) => typeof s.cle === 'string' && s.cle.startsWith('facture:'));
+      if (origine) {
+        try {
+          const f = await creerDonneesExaminer({ client: () => clientBase(), actions: () => actionsBase() }).lireFacture(origine.cle.slice('facture:'.length));
+          if (f) { const lu = champsAgenceDepuis(f.extraction); champs = { ...lu, nom_fournisseur: lu.nom_fournisseur || nom }; }
+        } catch (e) { console.warn('Onglet fournisseur : facture d’origine non lue', e?.message); }
+      }
+      if (!vivant) return;
       const r = await fenetreAgence({
-        champsInitiaux: { nom_fournisseur: nom, siret: '', siren: '', nom_agence: '', ville: '' },
-        executer: (champs) => donnees().creerFournisseur(champs),
+        champsInitiaux: champs,
+        consigne: champs.siren || champs.siret ? CONSIGNE_CREER_AVEC_SIREN : CONSIGNE_CREER_SANS_SIREN,
+        executer: (saisis) => donnees().creerFournisseur(saisis),
       });
       if (!r?.ok || !vivant) return;
-      const agenceId = r.resultat?.agence_id;
-      let fiche = null;
-      try {
-        const lu = await donnees().lireFournisseurs();
-        const lignes = fournisseursDuVolet(lu);
-        fiche = lignes.find((l) => agenceId && l.agences.some((a) => a.id === agenceId)) ?? lignes.find((l) => nom && normaliserIdentifiant(l.nom) === normaliserIdentifiant(nom)) ?? null;
-      } catch (e) { console.warn('Onglet fournisseur : fiche créée mais non retrouvée', e?.message); }
-      if (!vivant) return;
-      if (!fiche) { remplir(corpsFiche, blocEtat('status', 'fiche-creee', h('p', {}, TEXTE_FICHE_CREEE_SANS_ONGLET))); return; }
-      const cible = posteDeFournisseur(fiche.id, fiche.nom);
-      if (poste?.ouvrirOnglet) poste.ouvrirOnglet({ ...cible, remplacerParCelui: true });
-      else naviguer(cible.adresse);
+      const ok = await basculerVersFiche(r.resultat?.agence_id, null);
+      if (!ok && vivant) remplir(corpsFiche, blocEtat('status', 'fiche-creee', h('p', {}, TEXTE_FICHE_CREEE_SANS_ONGLET)));
     };
-    remplir(corpsFiche, h('section', { class: 'carte-section', dataset: { role: 'sans-fiche', etat: sansNom ? 'sans-nom' : 'nom-lu' } },
-      h('p', { class: 'sans-fiche-nom' }, h('b', {}, sansNom ? TITRE_SANS_NOM_LISIBLE : nom), ' ', sansNom ? null : h('span', { class: 'poste-etiquette' }, 'fiche à créer')),
-      h('p', { class: 'aide' }, sansNom ? [TEXTE_SANS_FICHE_INCONNU, ' Nom lu sur la facture : ', ouManque(null, BULLE_NOM_ILLISIBLE, 'Nom lu sur la facture')] : TEXTE_SANS_FICHE),
-      h('button', { type: 'button', class: 'bouton bouton-secondaire', dataset: { action: 'creer-fiche' }, onclick: () => { void creer(); } }, 'Créer la fiche')));
+    remplir(corpsFiche, h('section', { class: 'carte-section sans-fiche', dataset: { role: 'sans-fiche', etat: sansNom ? 'sans-nom' : 'nom-lu' } },
+      h('div', { class: 'sans-fiche-tete' },
+        h('div', { class: 'sans-fiche-titre' },
+          h('span', { class: 'sans-fiche-legende' }, 'Fournisseur'),
+          h('p', { class: 'sans-fiche-nom' }, h('b', {}, sansNom ? TITRE_SANS_NOM_LISIBLE : nom), ' ', sansNom ? null : h('span', { class: 'poste-etiquette' }, 'fiche à créer'))),
+        h('div', { class: 'sans-fiche-actions' }, h('button', { type: 'button', class: 'bouton bouton-principal', dataset: { action: 'creer-fiche' }, onclick: () => { void creer(); } }, 'Créer la fiche'))),
+      h('p', { class: 'aide' }, sansNom ? [TEXTE_SANS_FICHE_INCONNU, ' Nom lu sur la facture : ', ouManque(null, BULLE_NOM_ILLISIBLE, 'Nom lu sur la facture')] : TEXTE_SANS_FICHE)));
     return arreter;
   }
 
