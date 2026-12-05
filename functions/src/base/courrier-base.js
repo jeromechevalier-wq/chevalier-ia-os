@@ -17,7 +17,7 @@
 //     fois. Un e-mail sans pièce n'a ni pièce ni proposition. Aucun appel à une IA.
 // Absent chez les clients, comme la porte de la base : functions/src/base/ n'est pas copié dans functions-plateforme/ (pas de Cloud SQL sur la plateforme des clients).
 import { createHash, randomUUID } from 'node:crypto';
-import { creerAccesBase, rangerFichierCourrier, typeRangeable, UTILISATEUR_ROBOT_COURRIER } from './porte-base.js';
+import { creerAccesBase, rangerFichierCourrier, typeRangeable, UTILISATEUR_ROBOT_COURRIER, refusEssaiABlancImpossible } from './porte-base.js';
 import { ErreurPorte } from './porte-requetes.js';
 import { moduleDeclare } from '../../partage/registre.js';
 import { choisirProposition, cleVerrouRegles } from './courrier-regles.js';
@@ -136,7 +136,10 @@ export function creerServiceCourrier({ ouvrirConnexion, lireConfiguration, lireM
   const acces = creerAccesBase({ ouvrirConnexion, maintenant });
   const appelant = Object.freeze({ voie: 'robot_courrier', utilisateur: UTILISATEUR_ROBOT_COURRIER });
 
-  async function deposer(codeBoite, courriel) {
+  async function deposer(codeBoite, courriel, { aBlanc = false } = {}) {
+    // Essai à blanc (04/12/2026) : REFUSÉ. Le dépôt ouvre deux transactions et écrit des fichiers entre les deux : un rollback ne les annulerait pas. Toute valeur autre que
+    // « pas demandé » refuse (jamais un dépôt réel à la place d'un essai). Refus avant la configuration, la base et les fichiers.
+    if (aBlanc !== false && aBlanc !== undefined) throw refusEssaiABlancImpossible();
     if (!CODE_BOITE.test(String(codeBoite ?? ''))) throw new ErreurPorte(400, 'boite_invalide', MESSAGE_BOITE_INCONNUE);
     const c = courriel ?? {};
     const config = await lireConfiguration();

@@ -22,7 +22,7 @@
 // Ouvrages (PR 3c-2, table articles_vente_composants de 015) : lire_ouvrage, ajouter_composant, modifier_composant, retirer_composant ; le prix d'un ouvrage se calcule ICI
 // (calculerPrixCompose, avec calculerOuvrage de Devis 0.1.0) et les refus (boucle, quantité, doublon, plafond, concurrence) sont contrôlés ICI avant d'écrire.
 // Ce fichier n'importe ni `pg` ni le connecteur Cloud SQL (seul base/cloudsql.js les charge).
-import { creerAccesBase, ConfigurationAbsente } from './porte-base.js';
+import { creerAccesBase, ConfigurationAbsente, essaiABlancPermis, comptesEssaiABlancPropres, MESSAGE_ESSAI_A_BLANC_REFUSE, MESSAGE_ESSAI_A_BLANC_IMPOSSIBLE } from './porte-base.js';
 import { ErreurPorte, analyserRequete, sqlLecture, sqlCompte, sqlInsertion, sqlMiseAJour, sqlRpc, resultatRpc, LIMITE_MAX } from './porte-requetes.js';
 import { ErreurConnexionBase } from './cloudsql.js';
 import { validerArticle, TYPE_TEXTE, lireNombre } from '../../partage/devis-articles.js';
@@ -103,6 +103,18 @@ export const ECRITURES_DEVISBASE = Object.freeze(['articles_vente', 'familles_ar
 /** Les seules fonctions de la base appelées (014). */
 export const RPC_DEVISBASE = Object.freeze(['liste_unites_vente', 'normaliser_unite_vente']);
 /** Une action par appel. Aucune suppression : un article ou une famille se désactive. */
+/**
+ * Essai à blanc (04/12/2026, porte-base.js) : liste FERMÉE, écrite nom par nom, des actions qui tiennent en UNE transaction de la base et rien d'autre (le signal d'écriture est coupé
+ * à blanc). Une action nouvelle n'est JAMAIS faisable à blanc par défaut : il faut la ranger ici ou dans la liste « refusée » (un test vérifie que toute action est dans l'une des deux).
+ */
+export const ACTIONS_DEVISBASE_A_BLANC = Object.freeze([
+  'lister_articles', 'lire_article', 'creer_article', 'modifier_article', 'activer_article', 'lister_familles',
+  'creer_famille', 'renommer_famille', 'activer_famille', 'lister_unites', 'poser_familles_depart', 'rechercher_articles',
+  'interpreter_phrase', 'lister_references', 'lire_prix_reel', 'lier_reference', 'modifier_lien', 'delier_reference',
+  'lister_liens', 'lire_ouvrage', 'ajouter_composant', 'modifier_composant', 'retirer_composant', 'lire_journal_catalogue',
+  'restaurer_article',
+]);
+export const ACTIONS_DEVISBASE_REFUSEES_A_BLANC = Object.freeze([]);
 export const ACTIONS_DEVISBASE = Object.freeze([
   'lister_articles', 'lire_article', 'creer_article', 'modifier_article', 'activer_article',
   'lister_familles', 'creer_famille', 'renommer_famille', 'activer_famille', 'lister_unites', 'poser_familles_depart',
@@ -628,11 +640,16 @@ const nullSiVide = (v) => (vide(v) ? null : v);
  *  - estCompteAutorise(email) : async → vrai si l'e-mail (minuscules) est un compte autorisé de la maison (PR 4, voies d'assistant ; absent = refus, fermé par défaut).
  *  - lireReglagesMarge() : async → le document devis_parametres/reglages de l'espace (Firestore) ou null (A50-E1) ; seuls marge et modeMarge sont gardés
  *    (reglagesMargeDe) ; absent, illisible ou en erreur : 20 % en majoration, comme Devis 0.1.0.
- * Rend `{ executer(appelant, demande), droitsDe }` ; `appelant` = { voie, email, mentions, avantEcriture } (mentions : celles du jeton Firebase, voie navigateur ;
+ *  - comptesEssaiABlanc : les comptes qui peuvent faire un essai à blanc (porte-base.js ; vide par défaut = personne).
+ * Rend `{ executer(appelant, demande), droitsDe }` ; `appelant` = { voie, email, mentions, avantEcriture, aBlanc } (mentions : celles du jeton Firebase, voie navigateur ;
  * avantEcriture : async, facultatif, appelé pour une écriture APRÈS les contrôles de la demande et AVANT d'ouvrir la base : plafonds du jeton de l'assistant).
+ * Essai à blanc (`aBlanc: true`, posé par la fonction appelable d'après un EN-TÊTE, jamais lu dans la demande) : l'unique transaction est annulée (rollback), le signal d'écriture n'est
+ * PAS envoyé (rien n'a changé), la réponse porte `a_blanc: true`. Refusé (code `essai_a_blanc_refuse`) avant la base si le secret n'a pas `essai_a_blanc: true`, si la voie n'est pas
+ * celle de l'écran ou si le compte n'est pas dans la liste.
  */
-export function creerDevisBase({ lireConfiguration, ouvrirConnexion, signaler = async () => {}, maintenant = Date.now, journal = () => {}, delaiSignalMs = DELAI_SIGNAL_MS, estCompteAutorise = null, lireReglagesMarge = async () => null }) {
-  const acces = creerAccesBase({ ouvrirConnexion, maintenant });
+export function creerDevisBase({ lireConfiguration, ouvrirConnexion, signaler = async () => {}, maintenant = Date.now, journal = () => {}, delaiSignalMs = DELAI_SIGNAL_MS, estCompteAutorise = null, lireReglagesMarge = async () => null, comptesEssaiABlanc = [] }) {
+  const titulairesABlanc = comptesEssaiABlancPropres(comptesEssaiABlanc);
+  const acces = creerAccesBase({ ouvrirConnexion, maintenant, comptesEssaiABlanc: titulairesABlanc });
 
   /**
    * Réglages de marge de L'APPEL (A50-E1) portés par le lecteur de la transaction : `lecteurDevisBase` rend une fonction neuve à chaque appel, donc deux appels
@@ -1402,6 +1419,9 @@ export function creerDevisBase({ lireConfiguration, ouvrirConnexion, signaler = 
     if (!action) echouer(new ErreurDevisBase('demande_invalide', MESSAGE_DEMANDE_INVALIDE));
     const email = typeof appelant.email === 'string' ? appelant.email.trim().toLowerCase() : '';
     if (!email) echouer(new ErreurDevisBase('acces_refuse', MESSAGE_ACCES_REFUSE));
+    // Essai à blanc : seulement une action de la liste fermée ; refus AVANT la configuration et la base.
+    const aBlanc = appelant.aBlanc === true;
+    if (aBlanc && !ACTIONS_DEVISBASE_A_BLANC.includes(action)) echouer(new ErreurDevisBase('essai_a_blanc_impossible', MESSAGE_ESSAI_A_BLANC_IMPOSSIBLE));
     // Voies d'assistant (PR 4) : compte autorisé de la maison exigé, AVANT de lire la configuration et d'ouvrir la base. Fermé par défaut : sans estCompteAutorise,
     // ou s'il lève, c'est non. (La voie navigateur est contrôlée par la fonction appelable, exigerCompteAutorise, puis par les mentions ci-dessous.)
     if (estVoieAssistant(appelant.voie)) {
@@ -1412,13 +1432,15 @@ export function creerDevisBase({ lireConfiguration, ouvrirConnexion, signaler = 
     }
     let config;
     try { config = await configuration(); } catch (e) { echouer(e); }
+    // Essai à blanc : les deux verrous (champ du secret ; voie de l'écran + compte de la liste), AVANT d'ouvrir la base. `dansTransaction` les refait.
+    if (aBlanc && !essaiABlancPermis(config, { voie: appelant.voie, utilisateur: email }, titulairesABlanc)) echouer(new ErreurDevisBase('essai_a_blanc_refuse', MESSAGE_ESSAI_A_BLANC_REFUSE));
     // Mentions posées par baseAccorderAcces (comme la porte navigateur) : sans elles, ce compte n'a pas la base de CET espace.
     if (appelant.voie === 'navigateur' && (appelant.mentions?.role !== 'authenticated' || appelant.mentions?.espace_base !== config.espace)) echouer(new ErreurDevisBase('acces_refuse', MESSAGE_ACCES_REFUSE));
     // Limite 9 : l'aperçu d'une restauration (défaut) est une LECTURE (transaction en lecture seule, aucun plafond d'écriture consommé).
     const lecture = ACTIONS_LECTURE.includes(action) || (action === 'restaurer_article' && d.apercu !== false);
     if (droitsDe(email)[lecture ? 'lire' : 'ecrire'] !== true) echouer(new ErreurDevisBase('acces_refuse', MESSAGE_ACCES_REFUSE));
     const avant = controlerDemande(action, d);
-    if (avant) { noter('refus', avant.code ?? 'saisie'); return avant; }
+    if (avant) { noter('refus', avant.code ?? 'saisie'); return aBlanc ? { ...avant, a_blanc: true } : avant; }   // à blanc : rien n'a été ouvert, rien n'est écrit
     // Plafonds d'écriture du jeton de l'assistant (PR 4) : après les contrôles (un refus ne consomme rien), avant d'ouvrir la base. Une ErreurLimite remonte telle quelle.
     if (!lecture && typeof appelant.avantEcriture === 'function') {
       try { await appelant.avantEcriture(); } catch (e) { noter('refus', 'limite'); throw e; }
@@ -1430,16 +1452,18 @@ export function creerDevisBase({ lireConfiguration, ouvrirConnexion, signaler = 
     try { reglages = reglagesMargeDe(await lireReglagesMarge()); } catch { reglages = null; }
     let resultat;
     try {
-      resultat = await acces.dansTransaction(config, { voie: appelant.voie, utilisateur: email }, lecture,
+      resultat = await acces.dansTransaction(config, { voie: appelant.voie, utilisateur: email, ...(aBlanc ? { aBlanc: true } : {}) }, lecture,
         (cx, cat) => ACTIONS[action](avecMarge(lecteurDevisBase(cx, cat), reglages), ecrivainDevisBase(cx, cat), d, ctx, chercheurDevisBase(cx, cat)));
     } catch (e) {
       const t = traduire(e, ctx);
-      if (t.reponse) { noter('refus', t.code); return t.reponse; }
+      if (t.reponse) { noter('refus', t.code); return aBlanc ? { ...t.reponse, a_blanc: true } : t.reponse; }   // à blanc ou non : la transaction a été annulée
       noter(t.erreur.code === 'base' ? 'erreur' : 'refus', t.code);
       throw t.erreur;
     }
-    if (!resultat.ok) { noter('refus', resultat.code ?? 'saisie'); return resultat; }
+    if (!resultat.ok) { noter('refus', resultat.code ?? 'saisie'); return aBlanc ? { ...resultat, a_blanc: true } : resultat; }
     const { ecrit, ...reponse } = resultat;
+    // À blanc : rien n'a été écrit (rollback), donc AUCUN signal (il sort de la transaction : il ne s'annulerait pas et ferait recharger les écrans pour rien).
+    if (aBlanc) { noter('ok', 'a_blanc'); return { ...reponse, a_blanc: true }; }
     if (ecrit && !(await envoyerSignal(config.espace, ecrit))) noter('signal_echec');
     noter('ok');
     return reponse;
