@@ -12,6 +12,7 @@ import { HttpsError } from 'firebase-functions/v2/https';
 import { exigerCompteAutorise } from './devis-appel.js';
 import { modulesActifsMaison } from './mcp/outils-maison.js';
 import { ErreurDevisBase } from './base/devis-base.js';
+import { demandeEssaiABlanc, MESSAGE_ESSAI_A_BLANC_INVALIDE } from './base/porte-base.js';
 import { devisSurSql } from '../partage/maison-modules.js';
 
 export const MODULE_DEVISBASE = 'devisbase';
@@ -42,7 +43,7 @@ export function devisBaseAllume(reglage, { actifs = modulesActifsMaison } = {}) 
 const CODES_APPEL = Object.freeze({
   acces_refuse: 'permission-denied', voie_refusee: 'permission-denied', acces_base: 'permission-denied',
   pas_branchee: 'failed-precondition', pas_branchee_secret: 'failed-precondition', pas_installe: 'failed-precondition',
-  demande_invalide: 'invalid-argument', base: 'unavailable',
+  demande_invalide: 'invalid-argument', base: 'unavailable', essai_a_blanc_refuse: 'permission-denied', essai_a_blanc_impossible: 'failed-precondition',
 });
 export function enErreurAppelDevisBase(e) {
   if (!(e instanceof ErreurDevisBase)) return null;
@@ -69,9 +70,13 @@ export function creerAppelDevisBase({ service, lireReglage, comptes, allume = de
     // Module « devis » en mode SQL : la source ne compte que si `modules` est présent (etat `present`). Fermé par défaut.
     const ouvert = allume(reglage) || (reglage?.etat === 'present' && devisSurSql({ modules: reglage.brut, source: reglage.source }));
     if (!ouvert) { noter('refus', 'module_eteint'); throw new HttpsError('permission-denied', MESSAGE_ETEINT); }
+    // Essai à blanc (04/12/2026, base/porte-base.js) : demandé par l'EN-TÊTE de la requête HTTP seulement (jamais par `data`). Une valeur autre que « true » est refusée :
+    // un essai mal demandé n'est jamais fait pour de vrai. Les deux verrous (champ du secret, compte) sont contrôlés par le service, côté serveur.
+    let aBlanc;
+    try { aBlanc = demandeEssaiABlanc((nom) => requete?.rawRequest?.headers?.[nom]); } catch { noter('refus', 'essai_a_blanc_invalide'); throw new HttpsError('invalid-argument', MESSAGE_ESSAI_A_BLANC_INVALIDE); }
     try {
       // La voie est écrite ici, jamais lue dans la demande ; les mentions sont celles du jeton vérifié par onCall.
-      return await service.executer({ voie: 'navigateur', email: jeton.email, mentions: jeton }, demande);
+      return await service.executer({ voie: 'navigateur', email: jeton.email, mentions: jeton, ...(aBlanc ? { aBlanc: true } : {}) }, demande);
     } catch (e) {
       const erreur = enErreurAppelDevisBase(e);
       if (erreur) throw erreur; // déjà noté par le service

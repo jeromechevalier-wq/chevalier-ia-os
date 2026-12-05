@@ -19,6 +19,7 @@ import { PORTAILS, portailDeRoute, modulesDuPortail, cleEntreeDe, ecranSocleDeRo
 import { actionsDuPortail } from './portail-actions.js';
 import { blocIntrouvablePortail } from './portail-introuvable.js';
 import { h, icone, vider, remplir } from './ui.js';
+import { monterModules } from './montage.js';
 import { demarrer as demarrerSocle, arreter as arreterSocle } from '../modules/crm/donnees.js';
 
 /**
@@ -27,8 +28,7 @@ import { demarrer as demarrerSocle, arreter as arreterSocle } from '../modules/c
  */
 export async function ouvrirEspaceModules(racine, { client, marque, compte, actifs, equipe = null, fiche = null, surDeconnexion }) {
   const modules = MODULES_CLIENT.filter((m) => actifs.includes(m.id)); // ordre de démarrage du registre (affaires avant projets)
-  const apis = new Map();
-  for (const m of modules) apis.set(m.id, await m.monter());
+  const apis = await monterModules(modules); // tous en même temps, Map dans l'ordre du registre ; un échec jette EchecMontage (js/os/espace.js affiche « Réessayer ») : rien n'est démarré
   const base = cheminBaseClient(client);
   // Portail devis seul (js/os/portail.js) : #/espace/<client>/portail-devis. Mêmes modules montés et démarrés, mais menu, « + » et recherche réduits.
   const entree = cleEntreeDe(routeDepuisHash(location.hash));

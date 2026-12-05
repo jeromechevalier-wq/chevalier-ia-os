@@ -1,0 +1,141 @@
+// Étape 4A du temps de chargement (04/12/2026) : préchargement du noyau (index.html, scripts/prechargement.js) et montage parallèle des modules (js/os/montage.js).
+// Un test par critère de la spec (le nom commence par son numéro). Ordinateur seulement. Données d'exemple neutres, aucun réseau réel.
+//  C1 (partiel) nombre de fichiers JS de l'appli demandés entre l'ouverture de la page et l'accueil affiché : point de départ MESURÉ, gardé par un plafond ;
+//     la PR A ne retire aucun fichier (elle les fait demander plus tôt et en même temps) : la baisse de 35 % est l'objet de la PR B, qui abaissera ces plafonds.
+//  C4 dans le navigateur : chaque fichier du noyau est demandé une seule fois (le préchargement ne double aucune demande), avant toute connexion.
+//  C6 un module dont le fichier ne se charge pas : message et « Réessayer », jamais de page blanche ni de session à moitié ouverte.
+//  C7 clic rapide : écran A puis tout de suite écran B n'affiche que B.
+//  C9 même code chez un client de la plateforme : mêmes C1 (plafond propre) et C6.
+import { readFileSync } from 'node:fs';
+import { readFile } from 'node:fs/promises';
+import { fileURLToPath } from 'node:url';
+import { test, expect, connecter, connecterCompte, ecrireDocument, creerPersonne, JEROME, PROJET, FIRESTORE, URL_APP } from './outils.js';
+
+// Plafonds = valeur mesurée le 04/12/2026 sur cette branche + une marge de 25 fichiers (les PR en cours ajoutent des fichiers ; une vraie dérive fait échouer le test).
+// Mesuré : 386 fichiers chez Jérôme (compte d'essai, tous les modules de la racine), 178 chez un client (Affaires + Projets).
+const PLAFOND_JEROME = 411;
+const PLAFOND_CLIENT = 203;
+const ALICE = 'alice@exemple.test';
+const MESSAGE = 'Impossible de charger cette partie de l’application.';
+// Le noyau = l'entrée et les fichiers préchargés par index.html (liste tenue à jour par scripts/prechargement.js, vérifiée par tests/prechargement.test.js).
+const NOYAU = ['/js/main.js', ...[...readFileSync(fileURLToPath(new URL('../../index.html', import.meta.url)), 'utf8').matchAll(/<link rel="modulepreload" href="([^"]+)">/g)].map((m) => `/${m[1]}`)];
+
+/** Note chaque fichier JS de l'appli demandé par la page (adresse sans le site). */
+function suivreScripts(page) {
+  const scripts = [];
+  page.on('request', (r) => { const u = new URL(r.url()); if (u.pathname.startsWith('/js/') && u.pathname.endsWith('.js')) scripts.push(u.pathname); });
+  return scripts;
+}
+const doubles = (liste) => [...new Set(liste.filter((s, i) => liste.indexOf(s) !== i))];
+
+async function chargerRegles(fichier) {
+  const contenu = await readFile(fileURLToPath(new URL(`../../${fichier}`, import.meta.url)), 'utf8');
+  const r = await fetch(`${FIRESTORE}/emulator/v1/projects/${PROJET}:securityRules`, {
+    method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ rules: { files: [{ name: fichier, content: contenu }] } }),
+  });
+  if (!r.ok) throw new Error(`Règles non chargées (${fichier}) : ${await r.text()}`);
+}
+
+test.describe('chez Jérôme (racine)', () => {
+  test('C4 avant toute connexion, chaque fichier du noyau est demandé une seule fois : le préchargement ne double aucune demande', async ({ page }) => {
+    const scripts = suivreScripts(page);
+    await page.goto(`${URL_APP}#/crm/accueil`);
+    await expect(page.getByRole('button', { name: 'Se connecter avec Google' })).toBeVisible();
+    await page.waitForFunction(() => !!window.__chevalierTest);
+    expect(await page.locator('link[rel="modulepreload"]').count()).toBe(NOYAU.length - 1);
+    expect(NOYAU.filter((f) => !scripts.includes(f)), 'fichiers du noyau non demandés').toEqual([]);
+    expect(doubles(scripts), 'fichiers demandés deux fois').toEqual([]);
+  });
+
+  test('C1 nombre de fichiers JS demandés jusqu’à l’accueil affiché : sous le plafond, aucun demandé deux fois', async ({ page }, info) => {
+    const scripts = suivreScripts(page);
+    await connecter(page); // ouvre #/crm/accueil, connecte le compte d'essai et attend l'accueil (les 5 objectifs)
+    info.annotations.push({ type: 'mesure', description: `${scripts.length} fichiers JS jusqu'à l'accueil` });
+    console.log(`@@MESURE chargement-accueil racine : ${scripts.length} fichiers JS`);
+    expect(doubles(scripts), 'fichiers demandés deux fois').toEqual([]);
+    expect(scripts.length).toBeGreaterThan(NOYAU.length); // le noyau puis les modules
+    expect(scripts.length, `plafond ${PLAFOND_JEROME} : si un chantier ajoute des fichiers au démarrage, le dire dans sa PR avant de relever le plafond`).toBeLessThanOrEqual(PLAFOND_JEROME);
+  });
+
+  test('C6 un module dont le fichier ne se charge pas : message et « Réessayer » ; aucune session à moitié ouverte ; « Réessayer » ouvre la session quand le fichier revient', async ({ page }) => {
+    test.info().annotations.push({ type: 'erreurs-reseau-attendues', description: 'le fichier d’un module est bloqué exprès' });
+    let bloque = true;
+    await page.route('**/js/modules/rdv/index.js', (route) => (bloque ? route.abort('failed') : route.continue()));
+    await connecter(page, JEROME, { attendreAccueil: false });
+    const echec = page.locator('[data-role="echec-montage"]');
+    await expect(echec).toBeVisible();
+    await expect(echec).toHaveAttribute('role', 'alert');
+    await expect(echec.locator('p')).toHaveText(MESSAGE);
+    await expect(page.locator('.coquille')).toHaveCount(0); // ni menu ni écran d'une session à moitié montée
+    await expect(page.locator('#app > .chargement')).toHaveCount(0); // plus de rond qui tourne sans fin
+    // Toujours bloqué : « Réessayer » recharge la page (même adresse, compte toujours connecté) et retombe sur le même message (jamais de page blanche).
+    await echec.getByRole('button', { name: 'Réessayer' }).click();
+    await expect(page.locator('[data-role="echec-montage"]')).toBeVisible();
+    await expect(page.locator('.coquille')).toHaveCount(0);
+    // Le fichier revient : « Réessayer » ouvre la session, accueil complet.
+    bloque = false;
+    await page.locator('[data-role="echec-montage"]').getByRole('button', { name: 'Réessayer' }).click();
+    await expect(page.locator('.coquille')).toBeVisible();
+    await expect(page).toHaveURL(/#\/crm\/accueil$/); // même écran qu'avant l'échec
+    await expect(page.locator('.grille-objectifs .objectif')).toHaveCount(5);
+    await expect(page.locator('[data-role="echec-montage"]')).toHaveCount(0);
+    await expect(page.locator('.menu').getByRole('link', { name: 'Personnes', exact: true })).toBeVisible();
+  });
+
+  test('C7 clic rapide : ouvrir Devis puis tout de suite Personnes n’affiche que Personnes', async ({ page }) => {
+    await creerPersonne('p1', { nom: 'Camille Exemple' });
+    await connecter(page);
+    await page.evaluate(() => { location.hash = '#/devis/liste'; location.hash = '#/crm/personnes'; });
+    await expect(page.locator('.tableau-personnes')).toContainText('Camille Exemple');
+    await expect(page).toHaveURL(/#\/crm\/personnes$/);
+    await expect(page.getByRole('heading', { name: 'Devis', level: 1 })).toHaveCount(0);
+    // Et dans l'autre sens, par deux clics de menu à la suite.
+    await page.locator('.menu').getByRole('link', { name: 'Personnes', exact: true }).click();
+    await page.evaluate(() => { location.hash = '#/crm/personnes'; location.hash = '#/devis/liste'; });
+    await expect(page.getByRole('heading', { name: 'Devis', level: 1 })).toBeVisible();
+    await expect(page.locator('.tableau-personnes')).toHaveCount(0);
+  });
+});
+
+test.describe('chez un client de la plateforme', () => {
+  test.beforeAll(() => chargerRegles('firestore.plateforme.rules'));
+  test.afterAll(() => chargerRegles('firestore.rules'));
+  test.beforeEach(async () => {
+    await ecrireDocument('marques/studio', { actif: true, nom: 'Studio Exemple', couleur: '#336699', accueil: 'Bienvenue.' });
+    await ecrireDocument(`clients/studio/membres/${ALICE}`, { role: 'editeur' });
+    await ecrireDocument('clients/studio', { modules: { affaires: true, projets: true }, equipe: [{ email: ALICE, role: 'editeur' }] });
+  });
+  const ouvrir = async (page) => {
+    await page.goto(`${URL_APP}#/espace/studio`);
+    await page.waitForFunction(() => !!window.__chevalierTest);
+    await connecterCompte(page, ALICE);
+  };
+
+  test('C9 même code chez un client : l’accueil s’affiche, fichiers JS sous le plafond du client, aucun demandé deux fois', async ({ page }, info) => {
+    const scripts = suivreScripts(page);
+    await ouvrir(page);
+    await expect(page.locator('.coquille')).toBeVisible();
+    await expect(page.locator('.menu').getByRole('link', { name: 'Personnes', exact: true })).toBeVisible();
+    await expect(page.locator('.menu').getByRole('link', { name: 'Projets', exact: true })).toBeVisible();
+    info.annotations.push({ type: 'mesure', description: `${scripts.length} fichiers JS jusqu'à l'accueil du client` });
+    console.log(`@@MESURE chargement-accueil client : ${scripts.length} fichiers JS`);
+    expect(doubles(scripts), 'fichiers demandés deux fois').toEqual([]);
+    expect(scripts.length).toBeLessThanOrEqual(PLAFOND_CLIENT);
+  });
+
+  test('C9 chez un client aussi, un module qui ne se charge pas affiche le message et « Réessayer », puis l’espace s’ouvre quand le fichier revient', async ({ page }) => {
+    test.info().annotations.push({ type: 'erreurs-reseau-attendues', description: 'le fichier d’un module est bloqué exprès' });
+    let bloque = true;
+    await page.route('**/js/modules/projets/index.js', (route) => (bloque ? route.abort('failed') : route.continue()));
+    await ouvrir(page);
+    const echec = page.locator('[data-role="echec-montage"]');
+    await expect(echec).toBeVisible();
+    await expect(echec.locator('p')).toHaveText(MESSAGE);
+    await expect(page.locator('.coquille')).toHaveCount(0);
+    bloque = false;
+    await echec.getByRole('button', { name: 'Réessayer' }).click();
+    await expect(page.locator('.coquille')).toBeVisible();
+    await expect(page.locator('.menu').getByRole('link', { name: 'Projets', exact: true })).toBeVisible();
+    await expect(page.locator('[data-role="echec-montage"]')).toHaveCount(0);
+  });
+});
