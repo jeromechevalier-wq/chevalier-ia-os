@@ -1,43 +1,30 @@
-// Module CRM (version 2.0) : montage, routes, actions rapides et recherche globale.
+// Module CRM (version 2.0) : montage LÉGER (étape 4B du temps de chargement, 05/12/2026) : données, calculs des objectifs, « + », recherche globale et contrôle du déploiement.
+// Tout ce qui dessine (accueil, listes, fiches, réglages) est dans ecrans.js, chargé quand on l'ouvre (js/os/ecrans-differes.js).
 // Routes : crm/accueil, crm/personnes[/id], crm/organisations[/id], crm/affaires[/id], crm/journal.
-import { vider, h, icone } from '../../os/ui.js';
-import { naviguer } from '../../os/router.js';
-import { enregistrerCalculs, definirConfigObjectifs, signalerChangement, surObjectifs, estPret as objectifsPrets, tousLesObjectifs, majObjectif, rendreReglagesObjectifs } from '../../os/objectifs.js';
+import { enregistrerCalculs, definirConfigObjectifs, signalerChangement, surObjectifs, estPret as objectifsPrets, tousLesObjectifs, majObjectif } from '../../os/objectifs.js';
+import { creerEcransDifferes } from '../../os/ecrans-differes.js';
 import * as D from './donnees.js';
 import * as PD from '../projets/donnees.js';
 import * as L from './logique.js';
-import { rendreAccueil } from './accueil.js';
-import { rendrePersonnes, ouvrirCreationPersonne } from './personnes.js';
-import { rendreOrganisations, ouvrirCreationOrganisation } from './organisations.js';
-import { rendreAffaires, ouvrirCreationAffaire } from './affaires.js';
-import { rendreFichePersonne } from './fiche-personne.js';
-import { rendreFicheOrganisation } from './fiche-organisation.js';
-import { rendreFicheAffaire } from './fiche-affaire.js';
-import { rendreReglagesCrm } from './reglages.js';
-import { rendreJournal } from '../../os/journal.js';
 import { ETAPES_DEPLOIEMENT_AFFAIRES, controlerDeploiementAffaires } from './deploiement.js';
 import { attendreQue } from '../../os/deploiement.js';
 
-const VUES = {
-  accueil: (conteneur, _id, ctx) => rendreAccueil(conteneur, ctx),
-  personnes: (conteneur, id) => (id ? rendreFichePersonne(conteneur, id) : rendrePersonnes(conteneur)),
-  organisations: (conteneur, id) => (id ? rendreFicheOrganisation(conteneur, id) : rendreOrganisations(conteneur)),
-  affaires: (conteneur, id) => (id ? rendreFicheAffaire(conteneur, id) : rendreAffaires(conteneur)),
-  journal: (conteneur) => rendreJournal(conteneur), // l'écran vit dans la coque (js/os/journal.js) ; cette route reste servie ici : aucun signet ne casse
-};
+const E = creerEcransDifferes(() => import('./ecrans.js'));
+export const afficher = E.afficher;
+export const reglages = E.reglages;
+export const preparerReglages = E.preparerReglages; // la page Réglages l'attend avant de ranger les sections (js/os/reglages.js)
 
 /** Objectifs de départ fournis à l'OS (créés au premier lancement de la base de Jérôme ; un nouvel espace part des objectifs neutres : L.objectifsDepart(config)). */
 export const objectifsDepart = L.OBJECTIFS_JEROME;
 
 /** Entrées du bouton "+" de la barre supérieure. */
 export const actionsRapides = [
-  { id: 'personne', libelle: 'Personne', icone: 'user-plus', raccourci: 'n', action: () => ouvrirCreationPersonne() },
-  { id: 'organisation', libelle: 'Organisation', icone: 'building-2', action: () => ouvrirCreationOrganisation() },
-  { id: 'affaire', libelle: 'Affaire', icone: 'briefcase', action: () => ouvrirCreationAffaire() },
+  { id: 'personne', libelle: 'Personne', icone: 'user-plus', raccourci: 'n', action: E.action((m) => m.ouvrirCreationPersonne()) },
+  { id: 'organisation', libelle: 'Organisation', icone: 'building-2', action: E.action((m) => m.ouvrirCreationOrganisation()) },
+  { id: 'affaire', libelle: 'Affaire', icone: 'briefcase', action: E.action((m) => m.ouvrirCreationAffaire()) },
 ];
 
 let arretSignal = null;
-let montee = null; // { cle, quitter }
 
 export function demarrer({ compte, cheminBase = '', equipe = null, nomEspace = '' }) {
   D.demarrer(compte, cheminBase, { equipe, nomEspace });
@@ -74,49 +61,11 @@ export function demarrer({ compte, cheminBase = '', equipe = null, nomEspace = '
 }
 
 export function arreter() {
-  quitter();
+  E.charges()?.arreterEcrans(); // l'écran monté ; rien à arrêter si aucun écran n'a été ouvert
+  document.querySelector('.menu-pop')?.remove();
   arretSignal?.();
   arretSignal = null;
   D.arreter();
-}
-
-function quitter() {
-  montee?.quitter?.();
-  montee = null;
-  document.querySelector('.menu-pop')?.remove();
-}
-
-export function afficher(conteneur, segs, ctx) {
-  const [vue, id] = segs;
-  if (!VUES[vue]) {
-    naviguer('crm/accueil', { remplacer: true });
-    return quitter;
-  }
-  const cle = `${vue}/${id || ''}`;
-  if (montee?.cle === cle && conteneur.firstChild) return quitter;
-  quitter();
-  vider(conteneur);
-  const arret = VUES[vue](conteneur, id, ctx);
-  montee = { cle, quitter: typeof arret === 'function' ? arret : null };
-  conteneur.scrollTop = 0;
-  window.scrollTo?.(0, 0);
-  return quitter;
-}
-
-/**
- * Réglages du CRM (page Réglages > CRM, sections déclarées dans registre.js). Les objectifs du mois sont ceux de la racine (chez un client l'accueil n'en montre pas) :
- * la section n'est donc ajoutée que là. Rien n'est stocké ailleurs qu'avant.
- */
-export function reglages(page, ctx = {}) {
-  const arrets = [rendreReglagesCrm(page, ctx)];
-  if (!ctx.chezClient) {
-    const sectionObjectifs = h('section', { class: 'carte-section', id: 'reglages-objectifs' },
-      h('h2', {}, icone('target', { taille: 18 }), 'Indicateurs'),
-      h('p', { class: 'aide' }, 'Cibles, couleurs, ordre et affichage. Chaque indicateur calculé explique comment il est calculé ; tu peux en ajouter (chiffre d’affaires signé, facturé, encaissé, passages à une étape…) et créer des objectifs manuels.'));
-    arrets.push(rendreReglagesObjectifs(sectionObjectifs));
-    page.append(sectionObjectifs);
-  }
-  return () => arrets.forEach((f) => typeof f === 'function' && f());
 }
 
 /** Page Réglages > Déploiement : les lignes du module et leur contrôle (réglages déjà lus par le module ; on attend au plus 6 secondes qu'ils le soient). */

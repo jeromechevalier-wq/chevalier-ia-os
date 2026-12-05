@@ -158,13 +158,13 @@ describe('P6.4 Q5 : l’état gardé de l’onglet à l’ouverture', () => {
 describe('P6.11 interrupteur, crochet de test et statique', () => {
   test('P6.11 LISTE_FACTURES_A_VUES vaut false (l’ancienne page reste pendant l’essai) ; index.js ne lit le crochet __facturesVues que derrière MODE_EMULATEURS', () => {
     assert.equal(LISTE_FACTURES_A_VUES, false);
-    const code = sansComm(lire('js/modules/achatsfactures/index.js'));
+    const code = sansComm((lire('js/modules/achatsfactures/index.js') + lire('js/modules/achatsfactures/ecrans.js')));
     assert.match(code, /LISTE_FACTURES_A_VUES \|\| \(MODE_EMULATEURS && window\.__facturesVues === true\)/);
     assert.equal(code.match(/__facturesVues/g).length, 1);
     assert.doesNotMatch(code, /__facturesAncienne/);
   });
   test('P6.11 l’ancienne page reste branchée (liste et liste/<filtre> sans le crochet) et le Kanban reste dans ecran.js, en sommeil', () => {
-    const code = sansComm(lire('js/modules/achatsfactures/index.js'));
+    const code = sansComm((lire('js/modules/achatsfactures/index.js') + lire('js/modules/achatsfactures/ecrans.js')));
     assert.match(code, /rendreEcran\(conteneur, \{ filtre: segs\[1\] \?\? null \}\)/);
     assert.match(lire('js/modules/achatsfactures/ecran.js'), /Kanban/);
   });
@@ -182,7 +182,7 @@ describe('P6.11 interrupteur, crochet de test et statique', () => {
     assert.doesNotMatch(liens, /\bdocument\b|\bwindow\b/);
   });
   test('P6.12 le module Achats n’importe pas un autre module Achats (la fiche commune vient d’achatscommun)', () => {
-    for (const f of ['js/modules/achatsfactures/onglet-fournisseur.js', 'js/modules/achatsfactures/index.js']) assert.doesNotMatch(lire(f), /from '\.\.\/achatsfournisseurs\//, f);
+    for (const f of ['js/modules/achatsfactures/onglet-fournisseur.js', 'js/modules/achatsfactures/index.js', 'js/modules/achatsfactures/ecrans.js']) assert.doesNotMatch(lire(f), /from '\.\.\/achatsfournisseurs\//, f);
     assert.match(lire('js/modules/achatsfactures/onglet-fournisseur.js'), /achatscommun\/fiche-fournisseur-logique\.js/);
   });
 });

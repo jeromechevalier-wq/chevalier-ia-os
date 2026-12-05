@@ -301,7 +301,7 @@ describe('B8 règles Firestore : déclaration (les parcours sont dans regles-pla
     const r = lire('firestore.rules');
     assert.match(r, /match \/devis_articles\/\{id\} \{\s+allow read, create, update: if compteAutorise\(\);\s+allow delete: if false;/); // ni suppression, même depuis la console du navigateur
     assert.doesNotMatch(r, /devis_parametres/);
-    const ecrans = ['bordereau.js', 'donnees.js', 'reglages.js', 'index.js', 'articles.js'].map((f) => lire(`js/modules/devis/${f}`)).join('\n').replace(/\/\/.*$/gm, '');
+    const ecrans = ['bordereau.js', 'donnees.js', 'reglages.js', 'index.js', 'ecrans.js', 'articles.js'].map((f) => lire(`js/modules/devis/${f}`)).join('\n').replace(/\/\/.*$/gm, '');
     assert.doesNotMatch(ecrans, /deleteDoc|lot\.delete|ecritureSupprimer|type: 'supprimer'/, 'un article ne se supprime jamais');
     assert.doesNotMatch(lire('functions/src/mcp/outils/ecriture.js') + lire('functions/src/mcp/outils/suppression.js'), /supprimer_article/);
   });

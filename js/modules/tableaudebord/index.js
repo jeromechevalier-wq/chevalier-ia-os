@@ -1,67 +1,23 @@
-// Module Maintenance (id technique « tableaudebord ») : UN SEUL écran (saisie d'une date ou d'une valeur par la fonction du serveur, bloc replié « Historique des saisies »),
-// état des indicateurs de surveillance (clés, sauvegardes, plus tard finances, stocks).
-// Routes servies : tableaudebord/general, technique, finance, stocks, historique : elles ouvrent toutes le même écran (signets, liens existants) et descendent au bloc concerné. Présent à la racine et chez les clients qui l'ont activé ; les données se lisent sous le chemin de base de la coque.
-import { vider } from '../../os/ui.js';
-import { naviguer } from '../../os/router.js';
+// Module Maintenance (id technique « tableaudebord ») : montage LÉGER (étape 4B du temps de chargement, 05/12/2026) : les données seulement.
+// Tout ce qui dessine (l'écran unique servi par tableaudebord/general, technique, finance, stocks, historique, et les réglages) est dans ecrans.js,
+// chargé quand on l'ouvre (js/os/ecrans-differes.js).
+import { creerEcransDifferes } from '../../os/ecrans-differes.js';
 import * as D from './donnees.js';
-import { rendreTableau } from './ecran.js';
-import { reglagesExportMaintenance } from './export.js';
 
-const ECRANS = ['general', 'technique', 'finance', 'stocks', 'historique'];
-
-// Feuille de style propre au module, ajoutée au premier affichage (index.html reste inchangé).
-function ajouterFeuille() {
-  if (document.querySelector('link[data-tableaudebord]')) return;
-  const l = document.createElement('link');
-  l.rel = 'stylesheet';
-  l.href = new URL('../../../css/tableaudebord.css', import.meta.url).href;
-  l.dataset.tableaudebord = '1';
-  document.head.append(l);
-}
+const E = creerEcransDifferes(() => import('./ecrans.js'));
+export const afficher = E.afficher;
+export const reglages = E.reglages;
+export const preparerReglages = E.preparerReglages; // la page Réglages l'attend avant de ranger les sections (js/os/reglages.js)
 
 export const actionsRapides = []; // rien à créer depuis l'écran : le tableau de bord se lit
-
-/** Réglages du module : seulement « Sauvegarde » (aucun autre réglage pour l'instant). */
-export function reglages(page) {
-  reglagesExportMaintenance(page);
-}
-
-let montee = null;
-let ecranMonte = '';
 
 export function demarrer({ compte, cheminBase = '' } = {}) {
   D.demarrer(compte, cheminBase);
 }
 
 export function arreter() {
-  quitter();
+  E.charges()?.arreterEcrans(); // l'écran monté ; rien à arrêter si aucun écran n'a été ouvert
   D.arreter();
-}
-
-function quitter() {
-  montee?.quitter?.();
-  montee = null;
-  ecranMonte = '';
-}
-
-export function afficher(conteneur, segs) {
-  const ecran = segs[0];
-  if (!ECRANS.includes(ecran)) {
-    naviguer('tableaudebord/general', { remplacer: true });
-    return quitter;
-  }
-  if (montee && conteneur.firstChild) { // déjà monté : un seul écran, on change seulement de bloc
-    ecranMonte = ecran;
-    montee.quitter.aller?.(ecran);
-    return quitter;
-  }
-  ajouterFeuille();
-  quitter();
-  vider(conteneur);
-  montee = { quitter: rendreTableau(conteneur, ecran) };
-  ecranMonte = ecran;
-  conteneur.scrollTop = 0;
-  return quitter;
 }
 
 /** Pas de recherche globale pour ce module. */

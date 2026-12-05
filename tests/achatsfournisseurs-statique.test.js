@@ -58,7 +58,7 @@ test('F1 l\'écran utilise la barre commune des écrans de liste et la carte d\'
 });
 
 test('F10 le module exporte « reglages » et déclare sa section de sauvegarde dans le registre', () => {
-  assert.match(lire(`${DOSSIER}/index.js`), /export (function|const) reglages/);
+  assert.match((lire(`${DOSSIER}/index.js`) + lire(`${DOSSIER}/ecrans.js`)), /export (function|const) reglages/);
   const reg = lire('js/os/registre.js');
   assert.match(reg, /reglages-export-achatsfournisseurs/);
   assert.match(lire(`${DOSSIER}/export.js`), /id:\s*'reglages-export-achatsfournisseurs'/);

@@ -147,7 +147,7 @@ describe('Z1, Z3, Z4 : verrous sur le code', () => {
 
   test('Z1 chaque module inscrit SON fichier (celui de son bouton) ; le bouton de module le réutilise (même contenu)', () => {
     for (const [m, fonction] of Object.entries(MODULES)) {
-      const index = lire(`js/modules/${m}/index.js`);
+      const index = (lire(`js/modules/${m}/index.js`) + lire(`js/modules/${m}/ecrans.js`));
       assert.match(index, new RegExp(`zoneSauvegardesAchats\\(page, \\{ module: '${m}'`), m);
       assert.match(index, new RegExp(`fabriquer: \\(\\) => ${fonction}\\(`), m);
       assert.match(lire(`js/modules/${m}/export.js`), new RegExp(`export async function ${fonction}\\(`), m);

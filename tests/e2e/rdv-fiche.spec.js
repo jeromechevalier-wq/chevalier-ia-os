@@ -1,6 +1,6 @@
 // Module Rendez-vous, PR 3 (14/11/2026) : fiche d'un rendez-vous (tableau « qui peut quand », bandeaux, saisie à la place, confirmer, nouvelle série, annuler, pluie, historique en bulles).
 // Un test par consigne de Jérôme (5, 6, 7, 8, 13), nom commençant par son numéro, UNE capture chacun dans tests/e2e/captures/rdv-fiche/ (« -telephone » sur téléphone). Données fictives.
-import { test, expect, connecter, allerA, listerDocuments, lireDocument, ecrireDocument, estTelephone } from './outils.js';
+import { test, expect, connecter, allerA, listerDocuments, lireDocument, ecrireDocument, estTelephone, attendreCalme } from './outils.js';
 
 const CAPTURES = 'e2e/captures/rdv-fiche';
 const capture = (page, nom) => page.screenshot({ path: `${CAPTURES}/${nom}${estTelephone(page) ? '-telephone' : ''}.png`, animations: 'disabled' });
@@ -484,6 +484,7 @@ test('Q5 historique : chaque SMS envoyé dit « à <nom> » (participant retrouv
   await expect(pieds.nth(2)).toContainText('à un participant supprimé');
   await expect(page.locator('[data-role="historique"]')).not.toContainText('+33');
   await page.locator('[data-role="historique"]').scrollIntoViewIfNeeded();
+  await attendreCalme(page); // la fiche se redessine à chaque lot de données : la capture attend que l'historique ne bouge plus
   await page.locator('[data-role="historique"]').screenshot({ path: `${CAPTURES}/Q5-historique-destinataire${estTelephone(page) ? '-telephone' : ''}.png`, animations: 'disabled' });
 });
 
@@ -626,5 +627,6 @@ test('D2-3a un SMS que STOP a empêché de partir apparaît dans l’historique 
   await expect(page.locator('[data-role="historique"] .bulle')).toHaveCount(0);
   await expect(page.locator('[data-role="historique-vide"]')).toHaveCount(0);
   await page.locator('[data-role="historique"]').scrollIntoViewIfNeeded();
+  await attendreCalme(page); // la fiche se redessine à chaque lot de données : la capture attend que l'historique ne bouge plus
   await page.locator('[data-role="historique"]').screenshot({ path: `${CAPTURES}/D2-3a-historique-bloque${estTelephone(page) ? '-telephone' : ''}.png`, animations: 'disabled' });
 });

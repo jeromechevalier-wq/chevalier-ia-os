@@ -22,7 +22,7 @@ import { MODULES as MODULES_TOUS } from './os/modules.js';
 import { peutVoirConsole } from './modules/console/acces.js';
 import { pagesTechniquesCachees } from './os/acces-reserve.js';
 import { demarrerObjectifs, arreterObjectifs } from './os/objectifs.js';
-import { monterReglages } from './os/reglages.js';
+import { monterReglages } from './os/reglages-differe.js'; // la page Réglages n'est chargée qu'à son ouverture (étape 4B du temps de chargement)
 import { rendreJournal } from './os/journal.js';
 import { oublierSourcesJournal } from './os/sources-journal.js';
 import { demarrerJournal, arreterJournal } from './os/journal-donnees.js';
