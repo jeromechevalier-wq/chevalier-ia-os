@@ -90,3 +90,23 @@ export async function lireSurcouts() {
     return null;
   }
 }
+
+// Colonne « Total dépensé » : les factures ACCEPTÉES de tous les fournisseurs (avoirs en négatif), la MÊME vue que « Dépensé » des autres écrans Achats (Négociations, lettres A, B, C).
+export const VUE_FACTURES_DEPENSE = 'v_td_fournisseurs_factures';
+export const COLONNES_FACTURES_DEPENSE = ['facture_id', 'fournisseur_id', 'date_ref', 'montant_ht'];
+
+/**
+ * Les factures acceptées { facture_id, fournisseur_id, date_ref, montant_ht } de tous les fournisseurs ; null si la lecture échoue ou est coupée par le plafond de pages (jamais un total
+ * faux présenté comme complet : la colonne dit « Montants non lus : réessaie »). Lue À PART, après l'affichage de la liste ; la période se choisit ensuite à l'écran (aucune relecture).
+ * Ne lève JAMAIS d'erreur.
+ */
+export async function lireFacturesDepense() {
+  try {
+    await connexionPrete();
+    const r = await clientBase().lire(VUE_FACTURES_DEPENSE, { colonnes: COLONNES_FACTURES_DEPENSE, tri: [{ col: 'date_ref', asc: false }, 'facture_id'] });
+    return r.tronque ? null : (r.lignes ?? []);
+  } catch (e) {
+    console.warn('Fournisseurs : total dépensé indisponible', e?.code ?? e?.message);
+    return null;
+  }
+}

@@ -1,0 +1,177 @@
+// Colonne « Total dépensé » de l'écran Fournisseurs (liste #/achatsfournisseurs/liste). Un test par point (le nom commence par son numéro), une capture par point.
+//  TO1 la colonne : montants HT des factures acceptées, avoirs retirés, euros ; sous l'en-tête « toutes les factures » ; la liste s'affiche d'abord (« … » pendant la lecture) ;
+//  TO2 tri par l'en-tête (plus grand d'abord, puis l'inverse), le tri d'avant inchangé tant qu'on ne clique pas ; TO3 la période du filtre (« du … au … ») recalcule les totaux et se lit sous l'en-tête ;
+//  TO4 donnée manquante : fournisseur sans facture « 0 € », lecture en échec « – ⓘ » avec sa raison, montant illisible « – ⓘ » ; la ligne ne disparaît jamais ; TO5 le fichier exporté porte la colonne.
+// Réseau SIMULÉ (window.__accesBase), aucun appel réel. Fournisseurs et montants inventés. Ordinateur seulement (pas de version téléphone, décision du 01/12/2026).
+import { fileURLToPath } from 'node:url';
+import { readFile } from 'node:fs/promises';
+import { test, expect, connecter, ecrireDocument } from './outils.js';
+import { IBAN, IBAN2 } from '../fixtures/achats/fournisseurs.js';
+
+const DOSSIER = fileURLToPath(new URL('./captures/achatsfournisseurs/', import.meta.url));
+async function capturer(page, info, nom) {
+  await page.screenshot({ path: `${DOSSIER}TO-${nom}-${info.project.name}.png`, fullPage: false, animations: 'disabled' });
+}
+const https = (hote, chemin = '') => `${['https', ''].join(':')}//${hote}${chemin}`;
+const CONNEXION = () => ({ adresseBase: https('base.exemple.test'), clePublique: 'cle-publique-fictive', espace: 'espace-essai', webhooks: { actions: https('hook.exemple.test', '/actions') } });
+const ROUTE = 'achatsfournisseurs/liste';
+
+const fourn = (id, nom, siren, iban) => ({ fournisseur_id: id, siren, nom, iban, nb_factures: 2, derniere_facture_le: '2026-11-20T09:00:00Z', a_une_facture_acceptee: true, vu_seulement_sur_refusee: false,
+  facture_a_confirmer: null, revoque_le: null, motif_revocation: null, confirme_pour_autre_siren: false, vu_chez_autre_siren: false });
+const facture = (id, fournisseur, date, montant) => ({ facture_id: id, fournisseur_id: fournisseur, date_ref: date, montant_ht: montant });
+
+/** Quatre fournisseurs : Aciers (1 000 + 250,50 - un avoir de 100 = 1 150,50 €), Béton (40 € en 2025 + 60 € en 2026), Chaux (aucune facture : 0 €), Dalle (un montant illisible). */
+function jeu(x = {}) {
+  return {
+    file: [fourn('f-aciers', 'Aciers Exemple', '900000001', IBAN), fourn('f-beton', 'Béton Démo', '900000002', IBAN2), fourn('f-chaux', 'Chaux Seule', '900000003', IBAN), fourn('f-dalle', 'Dalle Fictive', '900000004', IBAN2)],
+    confirmations: [],
+    fournisseurs: [['f-aciers', 'Aciers Exemple', '900000001'], ['f-beton', 'Béton Démo', '900000002'], ['f-chaux', 'Chaux Seule', '900000003'], ['f-dalle', 'Dalle Fictive', '900000004']]
+      .map(([id, nom, siren]) => ({ id, siren, nom, statut: 'actif' })),
+    factures: [facture('1', 'f-aciers', '2026-01-10', 1000), facture('2', 'f-aciers', '2026-03-05', '250.50'), facture('3', 'f-aciers', '2026-03-06', -100),
+      facture('4', 'f-beton', '2025-11-01', 40), facture('5', 'f-beton', '2026-06-30', 60), facture('6', 'f-dalle', '2026-02-02', null)],
+    ...x,
+  };
+}
+
+/** `mode` : 'ok' | 'panne' (la vue des factures répond 500) | 'retenue' (elle ne répond qu'après `window.__libererFactures()`). */
+async function poserBase(page, donnees = jeu(), mode = 'ok') {
+  await page.addInitScript(() => { window.__fournisseursAncienne = true; }); // ces tests décrivent l'ancienne fiche dans la page (repli sans onglets) : crochet des émulateurs
+  await ecrireDocument('base_parametres/connexion', CONNEXION());
+  await page.addInitScript(([d, m]) => {
+    const etat = JSON.parse(JSON.stringify(d));
+    let liberer = () => {};
+    const barriere = new Promise((r) => { liberer = r; });
+    window.__libererFactures = () => liberer();
+    window.__lectures = {};
+    const rep = (statut, data, entetes = {}) => new Response(JSON.stringify(data), { status: statut, headers: { 'Content-Type': 'application/json', ...entetes } });
+    const liste = (lignes) => rep(200, lignes, { 'Content-Range': lignes.length ? `0-${lignes.length - 1}/${lignes.length}` : '*/0' });
+    window.__accesBase = {
+      jeton: 'jeton-fictif',
+      claims: { role: 'authenticated', espace_base: 'espace-essai' },
+      fetchImpl: async (url) => {
+        const u = new URL(url);
+        const vue = u.pathname.replace('/rest/v1/', '');
+        if (u.pathname === '/rest/v1/rpc/demander_ticket_n8n') return rep(200, 'ticket-1');
+        if (u.pathname.startsWith('/rest/v1/')) window.__lectures[vue] = (window.__lectures[vue] ?? 0) + 1;
+        if (u.pathname === '/rest/v1/fournisseurs_a_verifier') return liste(etat.file);
+        if (u.pathname === '/rest/v1/ibans_confirmes') return liste(etat.confirmations);
+        if (u.pathname === '/rest/v1/fournisseurs') return liste(etat.fournisseurs);
+        if (u.pathname === '/rest/v1/etablissements_fournisseur') return liste([]);
+        if (u.pathname === '/rest/v1/factures') return liste([]);
+        if (u.pathname === '/rest/v1/ibans_faux') return rep(404, { code: 'relation_inconnue', message: 'Table ou vue inconnue.' });
+        if (u.pathname === '/rest/v1/v_td_fournisseurs_factures') {
+          if (m === 'panne') return rep(500, { message: 'panne simulée' });
+          if (m === 'retenue') await barriere;
+          return liste(etat.factures);
+        }
+        return rep(404, { code: 'relation_inconnue', message: 'Table ou vue inconnue.' });
+      },
+    };
+  }, [donnees, mode]);
+}
+const ouvrir = async (page) => { await connecter(page, undefined, { route: ROUTE }); await expect(page.locator('tr.ligne-liste').first()).toBeVisible(); };
+const celluleDe = (page, cle) => page.locator(`tr.ligne-liste[data-cle="${cle}"] td.col-total`);
+const noms = (page) => page.locator('tr.ligne-liste [data-action="ouvrir-fiche"]').allTextContents();
+const espaces = (t) => t.replace(/[\s ]+/g, ' ');
+const sousTitre = (page) => page.locator('th[data-colonne="total"] [data-role="total-sous-titre"]');
+
+test('TO1 la colonne « Total dépensé » montre la somme HT des factures acceptées, avoirs retirés, en euros ; la liste s’affiche d’abord (« … ») ; « toutes les factures » sous l’en-tête', async ({ page }, info) => {
+  await poserBase(page, jeu(), 'retenue');
+  await ouvrir(page);
+  const entete = page.locator('th[data-colonne="total"]');
+  await expect(entete).toContainText('Total dépensé');
+  await expect(sousTitre(page)).toHaveText('toutes les factures');
+  await expect(celluleDe(page, 'f-aciers').locator('[data-role="total-lecture"]')).toHaveText('…'); // la liste est là, la vue n'a pas répondu
+  await expect(page.locator('tr.ligne-liste')).toHaveCount(4);
+  await page.evaluate(() => window.__libererFactures());
+  await expect(celluleDe(page, 'f-aciers')).toBeVisible();
+  expect(espaces(await celluleDe(page, 'f-aciers').innerText())).toBe('1 150,50 €'); // 1 000 + 250,50 - 100 (l'avoir)
+  expect(espaces(await celluleDe(page, 'f-beton').innerText())).toBe('100,00 €');
+  await expect(page.locator('[data-role="total-lecture"]')).toHaveCount(0);
+  // l'ordre des colonnes : Factures, puis Total dépensé, puis Surcoût sur un an
+  expect(await page.locator('thead th[data-colonne]').evaluateAll((e) => e.map((x) => x.dataset.colonne))).toEqual(['fournisseur', 'iban', 'etat', 'factures', 'total', 'surcout']);
+  await capturer(page, info, '1-colonne-total');
+});
+
+test('TO2 le clic sur l’en-tête trie du plus grand total au plus petit, le second clic inverse ; le tri d’avant est inchangé tant qu’on ne clique pas', async ({ page }, info) => {
+  await poserBase(page);
+  await ouvrir(page);
+  await expect(celluleDe(page, 'f-aciers').locator('[data-role="total-montant"]')).toBeVisible();
+  const avant = await noms(page);
+  expect(avant.length).toBe(4);
+  await expect(page.locator('th[data-colonne="total"]')).toHaveAttribute('aria-sort', 'none');
+  await page.locator('[data-tri="total"]').click();
+  await expect(page.locator('th[data-colonne="total"]')).toHaveAttribute('aria-sort', 'descending');
+  // Dalle (montant illisible) est toujours en dernier ; Chaux (0 €) est un vrai zéro et passe après Béton.
+  expect(await noms(page)).toEqual(['Aciers Exemple', 'Béton Démo', 'Chaux Seule', 'Dalle Fictive']);
+  await capturer(page, info, '2-tri-decroissant');
+  await page.locator('[data-tri="total"]').click();
+  await expect(page.locator('th[data-colonne="total"]')).toHaveAttribute('aria-sort', 'ascending');
+  expect(await noms(page)).toEqual(['Chaux Seule', 'Béton Démo', 'Aciers Exemple', 'Dalle Fictive']);
+});
+
+test('TO3 la période du filtre (« Factures : du … au … ») recalcule les totaux et s’écrit sous l’en-tête', async ({ page }, info) => {
+  await poserBase(page);
+  await ouvrir(page);
+  await expect(celluleDe(page, 'f-aciers').locator('[data-role="total-montant"]')).toBeVisible();
+  const lecturesAvant = await page.evaluate(() => window.__lectures.v_td_fournisseurs_factures);
+  await page.locator('[data-action="filtrer-colonne"][data-colonne="total"]').click();
+  const fenetre = page.getByRole('dialog');
+  await expect(fenetre.locator('[data-groupe="total"]')).toBeVisible();
+  await fenetre.locator('[data-groupe="total"] input[data-cle="periodeDe"]').fill('2026-03-05');
+  await fenetre.locator('[data-groupe="total"] input[data-cle="periodeA"]').fill('2026-12-06');
+  await fenetre.getByRole('button', { name: 'Appliquer' }).click();
+  await expect(sousTitre(page)).toHaveText('du 05/03/2026 au 06/12/2026');
+  expect(espaces(await celluleDe(page, 'f-aciers').innerText())).toBe('150,50 €'); // 250,50 - 100 : la facture de janvier est avant la période
+  expect(espaces(await celluleDe(page, 'f-beton').innerText())).toBe('60,00 €'); // celle de novembre 2025 aussi
+  expect(espaces(await celluleDe(page, 'f-chaux').innerText())).toBe('0,00 €');
+  await expect(page.getByText('Factures à partir du 05/03/2026')).toBeVisible();
+  expect(await page.evaluate(() => window.__lectures.v_td_fournisseurs_factures)).toBe(lecturesAvant); // la période ne relit rien
+  await capturer(page, info, '3-periode');
+  await page.getByRole('button', { name: /Tout effacer|Effacer/ }).first().click().catch(() => {});
+});
+
+test('TO4 donnée manquante : « 0 € » sans facture, « – ⓘ » et sa raison quand les montants ne sont pas lus ou qu’un montant est illisible ; aucune ligne ne disparaît', async ({ page }, info) => {
+  await poserBase(page);
+  await ouvrir(page);
+  await expect(celluleDe(page, 'f-aciers').locator('[data-role="total-montant"]')).toBeVisible();
+  expect(espaces(await celluleDe(page, 'f-chaux').innerText())).toBe('0,00 €');
+  const dalle = celluleDe(page, 'f-dalle').locator('[data-role="donnee-manquante"]');
+  await expect(dalle).toHaveText('–', { useInnerText: true });
+  await expect(dalle.locator('button[data-role="info"] [role="tooltip"]')).toHaveText('Montant d’une facture illisible : le total ne peut pas être calculé. Réessaie.');
+  await expect(page.locator('tr.ligne-liste')).toHaveCount(4);
+  await capturer(page, info, '4-montant-illisible');
+});
+
+test('TO4b lecture des factures en échec : chaque case dit « – ⓘ » « Montants non lus : réessaie. », la liste reste entière, l’export attend puis part avec la colonne vide', async ({ page }, info) => {
+  await poserBase(page, jeu(), 'panne');
+  await ouvrir(page);
+  await expect(page.locator('td.col-total [data-role="donnee-manquante"]')).toHaveCount(4);
+  await expect(page.locator('tr.ligne-liste')).toHaveCount(4);
+  const manques = page.locator('td.col-total [data-role="donnee-manquante"]');
+  for (let i = 0; i < 4; i += 1) await expect(manques.nth(i).locator('button[data-role="info"] [role="tooltip"]')).toHaveText('Montants non lus : réessaie.');
+  await capturer(page, info, '4-montants-non-lus');
+  await page.locator('[data-action="exporter-fournisseurs"]').click({ trial: true }).catch(() => {});
+  const attente = page.waitForEvent('download');
+  await page.locator('[data-action="exporter-fournisseurs"]').click();
+  const contenu = await readFile(await (await attente).path(), 'utf8');
+  expect(contenu).toContain('Total dépensé HT (€)');
+  expect(contenu).toMatch(/Aciers Exemple;[^\r\n]*Total dépensé : pas disponible pour l’instant/);
+});
+
+test('TO5 « Exporter » grisé pendant la lecture, puis le fichier porte la colonne « Total dépensé HT (€) » (montant exact, période écrite dans « Remarque »)', async ({ page }) => {
+  await poserBase(page, jeu(), 'retenue');
+  await ouvrir(page);
+  const bouton = page.locator('[data-action="exporter-fournisseurs"]');
+  await expect(bouton).toBeDisabled();
+  await page.evaluate(() => window.__libererFactures());
+  await expect(bouton).toBeEnabled();
+  const attente = page.waitForEvent('download');
+  await bouton.click();
+  const contenu = await readFile(await (await attente).path(), 'utf8');
+  expect(contenu).toContain('Dernière facture;Total dépensé HT (€);Surcoût sur un an au dernier prix (€)');
+  expect(contenu).toMatch(/Aciers Exemple;[^\r\n]*;1150,50;/);
+  expect(contenu).toMatch(/Chaux Seule;[^\r\n]*;0,00;/);
+  expect(contenu).toMatch(/Dalle Fictive;[^\r\n]*Total dépensé : pas disponible pour l’instant/);
+  expect(contenu).not.toMatch(/FR\d\d|DE\d\d|NL\d\d|BE\d\d/);
+});

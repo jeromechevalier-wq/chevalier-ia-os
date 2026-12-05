@@ -31,7 +31,7 @@ test('F2 les lectures nomment leurs colonnes (jamais d\'étoile) et ne visent qu
   const src = lire(`${DOSSIER}/donnees.js`);
   assert.doesNotMatch(src, /'\*'|"\*"|select\s*=\s*\*/);
   const tables = [...src.matchAll(/\.lire\(\s*([A-Z_]+)/g)].map((m) => m[1]);
-  assert.deepEqual([...new Set(tables)].sort(), ['TABLE_CONFIRMATIONS', 'TABLE_FOURNISSEURS', 'VUE_A_VERIFIER']);
+  assert.deepEqual([...new Set(tables)].sort(), ['TABLE_CONFIRMATIONS', 'TABLE_FOURNISSEURS', 'VUE_A_VERIFIER', 'VUE_FACTURES_DEPENSE']);
   assert.match(src, /import \{ avecTypeRetrait, estBaseSupabase, lireIbansFaux \} from '\.\.\/achatscommun\/ibans-faux\.js';/);
   assert.doesNotMatch(src, /async function lireIbansFaux/, 'pas de copie du lecteur des IBAN faux');
   assert.match(src, /VUE_A_VERIFIER\s*=\s*'fournisseurs_a_verifier'/);

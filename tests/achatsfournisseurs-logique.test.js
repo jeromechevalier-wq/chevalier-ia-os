@@ -273,13 +273,13 @@ describe('I18. export des fournisseurs : une ligne par IBAN, sans l’IBAN', () 
   const rangs = csv.replace(BOM, '').split('\r\n').filter(Boolean);
   test('I18a. en-têtes (N3-B : « Remarque » en dernière colonne) ; une ligne par IBAN (le fournisseur à deux IBAN a deux lignes)', () => {
     assert.equal(rangs[0], ENTETES_FOURNISSEURS.join(';'));
-    assert.deepEqual([...ENTETES_FOURNISSEURS], ['Fournisseur', 'SIREN', 'État', 'Nombre de factures', 'Dernière facture', 'Surcoût sur un an au dernier prix (€)', 'Surcoût sur un an au prix moyen (€)', 'Remarque']);
+    assert.deepEqual([...ENTETES_FOURNISSEURS], ['Fournisseur', 'SIREN', 'État', 'Nombre de factures', 'Dernière facture', 'Total dépensé HT (€)', 'Surcoût sur un an au dernier prix (€)', 'Surcoût sur un an au prix moyen (€)', 'Remarque']);
     assert.equal(rangs.length, 1 + 4);
   });
   test('I18b. l’état en mots du lexique ; nombre de factures vide pour un IBAN connu seulement par sa vérification', () => {
     assert.ok(csv.includes(';IBAN vérifié;3;18/11/2026')); assert.ok(csv.includes(';IBAN suspect;1;19/11/2026'));
     // N3-B (cas 3 du 02/12/2026) : sans lecture du surcoût (F4), les deux colonnes de chiffres restent vides et « Remarque » dit pourquoi, une seule fois.
-    assert.match(csv, /Chaux;552100554;IBAN vérifié;;;;;Surcoût : pas disponible pour l’instant\r\n/);
+    assert.match(csv, /Chaux;552100554;IBAN vérifié;;;;;;Surcoût : pas disponible pour l’instant\r\n/);
   });
   test('I18c. échappement des « ; », guillemets, retours à la ligne et formules ; aucun IBAN dans le fichier', () => {
     assert.ok(csv.includes('"A;B ""chez"" lui\nligne"')); assert.ok(csv.includes("'=CMD()"));
@@ -362,7 +362,7 @@ describe('A35. les fournisseurs sans IBAN sont aussi dans la liste', () => {
     assert.deepEqual(trierFournisseurs(r, { critere: 'factures', sens: 'desc' }).map((f) => f.cle), ['fo', 'fo-sans']); // nombre inconnu : en dernier
     const lignesCsv = fournisseursCsv(r).split('\r\n').filter(Boolean);
     assert.equal(lignesCsv.length, 3);
-    assert.equal(lignesCsv[2], 'Bois Sans Iban;900000009;;;;;;Surcoût : pas disponible pour l’instant');
+    assert.equal(lignesCsv[2], 'Bois Sans Iban;900000009;;;;;;;Surcoût : pas disponible pour l’instant');
   });
 });
 
