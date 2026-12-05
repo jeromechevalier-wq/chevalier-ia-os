@@ -180,10 +180,14 @@ describe('magasin de postes', () => {
     for (const mot of ['document', 'window', 'localStorage', 'sessionStorage', 'fetch']) {
       assert.doesNotMatch(code, new RegExp(`\\b${mot}\\b`), mot);
     }
-    // À retirer par P5, qui branche le magasin dans la coque.
-    for (const f of ['js/os/shell.js', 'js/main.js', 'js/os/router.js']) {
-      assert.doesNotMatch(readFileSync(join(RACINE, f), 'utf8'), /postes\.js|creerMagasinPostes/, f);
+    // P5 branche le magasin dans la coque : seul shell.js crée le magasin ; main.js, router.js et espace-modules.js ne le connaissent pas.
+    for (const f of ['js/main.js', 'js/os/router.js', 'js/os/espace-modules.js']) {
+      const t = readFileSync(join(RACINE, f), 'utf8');
+      assert.doesNotMatch(t, /['"][^'"]*\/postes\.js['"]/, f);
+      assert.doesNotMatch(t, /creerMagasinPostes/, f);
     }
+    const appelants = ['js/os/shell.js', 'js/os/barre-postes.js', 'js/os/postes-coque.js'].filter((f) => /creerMagasinPostes\(/.test(sansComm(readFileSync(join(RACINE, f), 'utf8'))));
+    assert.deepEqual(appelants, ['js/os/shell.js']);
     const scripts = JSON.parse(readFileSync(join(RACINE, 'tests/package.json'), 'utf8')).scripts;
     assert.match(scripts['test:logique'], /(^|\s)postes\.test\.js(\s|$)/);
   });
@@ -198,5 +202,63 @@ describe('magasin de postes', () => {
     m2.garderEtat('liste:a', { vue: 'z' });
     assert.deepEqual(m1.trouver('liste:a').etat, ETAT());
     assert.equal(m1.trouver('liste:a').titre, 'Titre liste:a');
+  });
+});
+
+describe('P5.19 remplacerActif (le poste actif change de liste, à la même place)', () => {
+  const nouveau = (cle, extra = {}) => ({ cle, type: 'liste', titre: `Titre ${cle}`, adresse: `#/${cle}`, ...extra });
+  const trois = () => {
+    const m = creerMagasinPostes();
+    m.ouvrir(poste('liste:a'));
+    m.ouvrir(poste('liste:b'));
+    m.ouvrir(poste('liste:c'));
+    m.garderEtat('liste:b', ETAT());
+    m.activer('liste:b');
+    return m;
+  };
+
+  test('P5.19 garde la place et remet l\'état à vide quand la clé change', () => {
+    const m = trois();
+    const r = m.remplacerActif(nouveau('liste:z'));
+    assert.deepEqual(m.liste().map((p) => p.cle), ['liste:a', 'liste:z', 'liste:c']);
+    assert.equal(m.actif().cle, 'liste:z');
+    assert.deepEqual(r.etat, {});
+    assert.equal(r.adresse, '#/liste:z');
+    assert.equal(r.titre, 'Titre liste:z');
+    assert.equal(m.trouver('liste:b'), null);
+  });
+
+  test('P5.19 même clé que le poste actif : titre et adresse changent, place et état gardé sont conservés', () => {
+    const m = trois();
+    const r = m.remplacerActif(nouveau('liste:b', { titre: 'Autre titre', adresse: '#/liste:b/sous-page' }));
+    assert.deepEqual(m.liste().map((p) => p.cle), ['liste:a', 'liste:b', 'liste:c']);
+    assert.equal(r.titre, 'Autre titre');
+    assert.equal(r.adresse, '#/liste:b/sous-page');
+    assert.deepEqual(r.etat, ETAT());
+  });
+
+  test('P5.19 collision avec un AUTRE poste : il devient actif et prend adresse et titre ; l\'actif d\'avant reste tel quel', () => {
+    const m = trois();
+    const avant = m.trouver('liste:b');
+    const r = m.remplacerActif(nouveau('liste:c', { titre: 'Neuf', adresse: '#/liste:c/neuf' }));
+    assert.equal(m.actif().cle, 'liste:c');
+    assert.equal(r.titre, 'Neuf');
+    assert.equal(r.adresse, '#/liste:c/neuf');
+    assert.deepEqual(m.trouver('liste:b'), avant);
+    assert.equal(m.liste().length, 3);
+  });
+
+  test('P5.19 entrées invalides refusées sans rien modifier ; aucun poste actif = refus clair', () => {
+    const m = trois();
+    const avant = JSON.stringify(m.liste());
+    const cleAvant = m.actif().cle;
+    for (const mauvais of [undefined, {}, nouveau(''), nouveau('liste:z', { type: '' }), nouveau('liste:z', { titre: 12 }), nouveau('liste:z', { adresse: null })]) {
+      assert.throws(() => m.remplacerActif(mauvais), /postes/);
+    }
+    assert.equal(JSON.stringify(m.liste()), avant);
+    assert.equal(m.actif().cle, cleAvant);
+    const vide = creerMagasinPostes();
+    assert.throws(() => vide.remplacerActif(nouveau('liste:z')), /aucun poste actif/);
+    assert.deepEqual(vide.liste(), []);
   });
 });

@@ -58,7 +58,7 @@
 .page-examiner .retour-liste { margin-right: var(--esp-2); vertical-align: middle; }
 .page-examiner .page-tete h1 { display: inline; }
 .examiner { display: grid; grid-template-columns: var(--part-facture, 60%) 12px minmax(0, 1fr); align-items: start; min-width: 0; }
-.examiner-pdf { min-width: 0; position: sticky; top: var(--esp-4); height: calc(100vh - 160px); min-height: 360px; border: 1px solid var(--bordure); border-radius: var(--rayon); background: var(--panneau2); overflow: hidden; }
+.examiner-pdf { min-width: 0; position: sticky; top: var(--esp-4); height: calc(100vh - 160px - var(--h-barre-postes)); min-height: 360px; border: 1px solid var(--bordure); border-radius: var(--rayon); background: var(--panneau2); overflow: hidden; }
 .examiner-separateur { align-self: stretch; cursor: col-resize; position: relative; touch-action: none; }
 .examiner-separateur::after { content: ''; position: absolute; top: 0; bottom: 0; left: 5px; width: 2px; border-radius: 2px; background: var(--bordure-forte); }
 .examiner-separateur:hover::after, .examiner-separateur:focus-visible::after { background: var(--accent-trait); }
@@ -113,7 +113,7 @@
   .examiner-onglet { flex: 1; min-height: var(--h-ctrl); border: 1px solid var(--bordure); border-radius: var(--rayon); background: var(--panneau); color: var(--texte); font: inherit; cursor: pointer; }
   .examiner-onglet.actif { background: var(--accent); border-color: var(--accent); color: var(--sur-accent); font-weight: var(--poids-moyen); }
   .examiner[data-onglet='facture'] .examiner-panneau, .examiner[data-onglet='verifications'] .examiner-pdf { display: none; }
-  .examiner-pdf { position: static; height: calc(100vh - 220px); min-height: 320px; }
+  .examiner-pdf { position: static; height: calc(100vh - 220px - var(--h-barre-postes)); min-height: 320px; }
   .champs-lus { grid-template-columns: 1fr; }
   .page-examiner { overflow-x: clip; }
 }

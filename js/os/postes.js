@@ -1,7 +1,7 @@
 // Magasin des « postes » de travail : logique pure, en mémoire, sans écran (spec vues-listes-onglets, O3, O4, O8, O10, O11).
 // Un « poste » est le NOM DE CODE d'un onglet de travail (décision Q8) : à l'écran, le mot sera « Onglets ».
 // Ne pas confondre avec `js/os/onglets.js`, qui sert la barre d'onglets d'un module : c'est autre chose.
-// Cette PR ne branche rien (la barre, la coque, le routage et le bouton Retour viennent avec la PR suivante).
+// La coque (js/os/shell.js) crée un magasin par session et le branche sur la barre (js/os/barre-postes.js) par la logique de js/os/postes-coque.js (P5).
 // Rien n'est gardé au rechargement (O12) et aucun état global de module : chaque magasin est indépendant.
 // Les textes (titre, adresse) sont gardés tels quels, bruts : c'est l'écran qui les échappera.
 
@@ -90,6 +90,29 @@ export function creerMagasinPostes() {
     return copierPoste(poste);
   }
 
+  // Remplace le poste ACTIF par une autre liste en gardant sa place (P5 : une adresse ouverte dans l'onglet en cours).
+  //  - clé égale à celle du poste actif : seuls le titre et l'adresse changent, la place et l'état gardé sont conservés ;
+  //  - la clé existe déjà sur un AUTRE poste : celui-ci devient actif et prend la nouvelle adresse et le nouveau titre (jamais deux postes de même clé), le poste actif d'avant reste tel quel ;
+  //  - sinon : le poste actif devient ce nouveau poste, à la même place, avec un état vide (l'écran n'est pas le même).
+  function remplacerActif({ cle, type, titre, adresse } = {}) {
+    texteNonVide(cle, 'la clé');
+    texteNonVide(type, 'le type');
+    texte(titre, 'le titre');
+    texte(adresse, 'l\'adresse');
+    const iActif = cleActive === null ? -1 : index(cleActive);
+    if (iActif < 0) throw erreur('aucun poste actif à remplacer');
+    const iCle = index(cle);
+    if (iCle >= 0) {
+      postes[iCle].titre = titre;
+      postes[iCle].adresse = adresse;
+      cleActive = cle;
+      return copierPoste(postes[iCle]);
+    }
+    postes = postes.map((p, i) => (i === iActif ? { cle, type, titre, adresse, etat: {} } : p));
+    cleActive = cle;
+    return copierPoste(postes[iActif]);
+  }
+
   function trouver(cle) {
     const i = index(cle);
     return i < 0 ? null : copierPoste(postes[i]);
@@ -138,5 +161,5 @@ export function creerMagasinPostes() {
     return { resultat: 'ferme', retourAccueil: false, actif: actif() };
   }
 
-  return { ouvrir, trouver, trouverParAdresse, actif, liste, activer, garderEtat, fermer };
+  return { ouvrir, remplacerActif, trouver, trouverParAdresse, actif, liste, activer, garderEtat, fermer };
 }

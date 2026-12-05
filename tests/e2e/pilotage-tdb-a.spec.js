@@ -113,7 +113,7 @@ test('A1 sections : titre et intro visibles, pastilles de navigation rapide qui 
   await expect(page.locator('.pilotage-section .pilotage-intro').first()).toHaveText('Cinq exemples de réglage.');
   const pastilles = page.locator('nav.pilotage-pastilles button');
   await expect(pastilles).toHaveText(['Les graphiques', 'Tendances']);
-  await expect(page.locator('[role="tablist"]')).toHaveCount(0);
+  await expect(page.locator('#contenu [role="tablist"]')).toHaveCount(0);
   const avant = await page.url();
   const haut = () => page.locator('[data-section-bloc="tendances"]').evaluate((e) => e.getBoundingClientRect().top);
   const avantClic = await haut();
