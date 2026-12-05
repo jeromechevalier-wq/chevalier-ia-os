@@ -50,6 +50,7 @@ function jeu() {
 
 /** Pose la connexion et le faux réseau AVANT l'ouverture de l'appli. `window.__mode.ficheEnPanne` : la lecture de la fiche (table des fournisseurs avec `statut`) échoue. */
 async function poserBase(page, donnees = jeu()) {
+  await page.addInitScript(() => { window.__fournisseursAncienne = true; }); // ces tests décrivent l'ancienne fiche dans la page (repli sans onglets) : crochet des émulateurs
   await ecrireDocument('base_parametres/connexion', CONNEXION());
   await page.addInitScript((d) => {
     const etat = JSON.parse(JSON.stringify(d));
