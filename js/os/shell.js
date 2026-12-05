@@ -6,6 +6,7 @@ import { badgeDe, definirBadge, surBadge, texteBadge, phraseBadge, compteurDe, c
 import { naviguer, lien, surAdresseRemplacee, surNavigationAnnulee } from './router.js';
 import { creerMagasinPostes } from './postes.js';
 import { creerBarrePostes } from './barre-postes.js';
+import { creerBarreSousPostes } from './barre-sous-postes.js';
 import { entreesAllumees, appliquerRouteSure, cibleDeFermeture, creerPostesDeEcran } from './postes-coque.js';
 import { modulesDuPortail, PORTAIL_DEVIS_ACTIF } from './portail.js';
 import { modeTestAllume, definirModeTest, surModeTest } from './mode-test.js';
@@ -442,7 +443,30 @@ export function monterCoquille(racine, compte, { surDeconnexion, apis = new Map(
   let depuisMenu = false; // la navigation en cours vient du menu, du menu du compte ou du logo : elle ouvre un onglet au lieu de remplacer l'onglet actif
   const adresseActuelle = (adresse) => { try { return decodeURIComponent(adresse) === decodeURIComponent(location.hash); } catch { return adresse === location.hash; } }; // le navigateur peut encoder l'adresse
   const marquerMenu = (adresse) => { if (!adresseActuelle(adresse)) depuisMenu = true; };
-  const dessinerPostes = () => { try { barrePostes.maj(magasinPostes.liste(), magasinPostes.actif()?.cle ?? null); } catch (e) { console.warn('onglets : barre non mise à jour', e?.message); } };
+  let fermetureSousEnAttente = null; // { cle, cleSous } : le sous-onglet actif qu'on ferme ne disparaît qu'à l'arrivée de l'adresse voisine (comme la fermeture d'un onglet du haut)
+  const dessinerPostes = () => {
+    try { barrePostes.maj(magasinPostes.liste(), magasinPostes.actif()?.cle ?? null); } catch (e) { console.warn('onglets : barre non mise à jour', e?.message); }
+    try { // deuxième niveau : la rangée des sous-onglets de l'onglet actif (cachée pour un onglet ordinaire)
+      const a = magasinPostes.actif();
+      barreSousPostes.maj(a?.fiche ? a : null);
+      coquille?.classList.toggle('avec-sous-postes', Boolean(a?.fiche));
+    } catch (e) { console.warn('onglets : sous-onglets non mis à jour', e?.message); }
+  };
+  const barreSousPostes = creerBarreSousPostes({
+    // Fermer un sous-onglet : aucune confirmation (décision de Jérôme du 05/12/2026). Actif : on va au voisin ou à la fiche ; sinon il disparaît, l'adresse ne change pas.
+    surFermer(cle, cleSous) {
+      try {
+        const a = magasinPostes.actif();
+        if (!a || a.cle !== cle || !a.fiche) return;
+        if (a.sousActif !== cleSous) { magasinPostes.fermerSous(cle, cleSous); dessinerPostes(); return; }
+        const cible = magasinPostes.cibleFermetureSous(cle, cleSous);
+        if (!cible) return;
+        if (adresseActuelle(cible.adresse)) { magasinPostes.fermerSous(cle, cleSous); dessinerPostes(); return; } // naviguer ne ferait rien
+        fermetureSousEnAttente = { cle, cleSous };
+        location.hash = cible.adresse;
+      } catch (e) { console.warn('onglets : fermeture du sous-onglet impossible', e?.message); }
+    },
+  });
   const barrePostes = creerBarrePostes({
     surFermer(cle) {
       try {
@@ -458,7 +482,7 @@ export function monterCoquille(racine, compte, { surDeconnexion, apis = new Map(
     },
     surChoixCache(poste) { if (!adresseActuelle(poste.adresse)) location.hash = poste.adresse; },
   });
-  const zone = h('div', { class: 'zone' }, barrePostes.element, bandeauTest, barreOutils, contenu);
+  const zone = h('div', { class: 'zone' }, barrePostes.element, barreSousPostes.element, bandeauTest, barreOutils, contenu);
   const coquille = h('div', { class: 'coquille', dataset: { menu: elargi ? 'elargi' : 'replie' } }, barreHaut, menu, voile, zone);
   racine.append(coquille);
 
@@ -502,6 +526,7 @@ export function monterCoquille(racine, compte, { surDeconnexion, apis = new Map(
     redessiner: dessinerPostes, appliquer: (route) => activerPostes(route), avertir: (m) => console.warn(m),
   });
   const arretAnnulationDemande = surNavigationAnnulee(() => postesDeEcran.effacer());
+  const arretAnnulationSous = surNavigationAnnulee(() => { fermetureSousEnAttente = null; }); // « Rester » : le sous-onglet qu'on voulait fermer reste ouvert
 
   const ignorerTouche = (e) => {
     const cible = e.target;
@@ -564,6 +589,7 @@ export function monterCoquille(racine, compte, { surDeconnexion, apis = new Map(
     const laDemande = postesDeEcran.prendreDemande(); // consommée par CE premier `activer` : appliquée si la route est celle de la demande, abandonnée sinon (l'écran a redirigé)
     try {
       if (fermetureEnAttente) { const cle = fermetureEnAttente; fermetureEnAttente = null; magasinPostes.fermer(cle); }
+      if (fermetureSousEnAttente) { const { cle, cleSous } = fermetureSousEnAttente; fermetureSousEnAttente = null; try { magasinPostes.fermerSous(cle, cleSous); } catch (e) { console.warn('onglets : sous-onglet non fermé', e?.message); } }
       const r = appliquerRouteSure(magasinPostes, route, contexteDePostes(vientDuMenu, laDemande));
       if (r.action === 'erreur') console.warn('onglets : règle non appliquée', r.message);
     } catch (e) { console.warn('onglets : erreur', e?.message); }
@@ -578,5 +604,5 @@ export function monterCoquille(racine, compte, { surDeconnexion, apis = new Map(
   }
   // Un écran qui éteint le filtre de son adresse (remplacerAdresse, A21) ne recharge rien : le menu rallume quand même l'entrée de la nouvelle adresse.
   const arretRemplacement = surAdresseRemplacee((route) => activer(route));
-  return { contenu, activer, posteDeEcran: (route) => postesDeEcran.posteDeEcran(route), majClient, arreter: () => { arretRemplacement(); arretAnnulation(); arretAnnulationDemande(); arretCaptures(); barrePostes.arreter(); arretsEcoutes.forEach((f) => { try { f?.(); } catch { /* déjà arrêtée */ } }); arretAffichageBadges(); for (const { entree } of entreesBadge) definirBadge(entree.module, 0); compteursVivants = false; clearTimeout(minuteurCompteurs); arretAffichageCompteurs(); for (const { entree } of entreesCompteur) annoncerCompteur(entree.compteur.cle, null); document.removeEventListener('keydown', surTouche); document.removeEventListener('keydown', surToucheTiroir); document.removeEventListener('keydown', surToucheRepli); window.removeEventListener('resize', surRedimension); surBascule.removeEventListener?.('change', majRepli); } };
+  return { contenu, activer, posteDeEcran: (route) => postesDeEcran.posteDeEcran(route), majClient, arreter: () => { arretRemplacement(); arretAnnulation(); arretAnnulationDemande(); arretAnnulationSous(); arretCaptures(); barrePostes.arreter(); barreSousPostes.arreter(); arretsEcoutes.forEach((f) => { try { f?.(); } catch { /* déjà arrêtée */ } }); arretAffichageBadges(); for (const { entree } of entreesBadge) definirBadge(entree.module, 0); compteursVivants = false; clearTimeout(minuteurCompteurs); arretAffichageCompteurs(); for (const { entree } of entreesCompteur) annoncerCompteur(entree.compteur.cle, null); document.removeEventListener('keydown', surTouche); document.removeEventListener('keydown', surToucheTiroir); document.removeEventListener('keydown', surToucheRepli); window.removeEventListener('resize', surRedimension); surBascule.removeEventListener?.('change', majRepli); } };
 }

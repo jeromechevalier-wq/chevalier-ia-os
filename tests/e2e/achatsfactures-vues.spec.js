@@ -333,7 +333,11 @@ test('P2.18 lignes et menu « … » conservés : malgré alerte, Avoir, test, m
   await page.locator('[data-action="toast-action"]').click();
   await expect(ligne(page, 'h1')).toBeVisible();
   await ligne(page, 'a1').click({ position: { x: 20, y: 20 } });
-  await expect(page).toHaveURL(/achatsfactures\/examiner\/a1$/);
+  // Gabarit à deux niveaux (05/12/2026) : la ligne ouvre l'onglet du fournisseur (ici sans fiche : nom lu sur la facture), la page Examiner de a1 est AFFICHÉE dans le sous-onglet de la facture.
+  await expect(page).toHaveURL(/achatsfactures\/fournisseur-sans-fiche\/[^/]+\/a1$/);
+  await expect(page.locator('[data-role="examiner"]')).toBeVisible();
+  await expect(page.locator('[data-action="accepter"]')).toBeVisible();
+  await expect(page.locator('[data-role="barre-sous-postes"] [role="tab"][aria-selected="true"]')).toContainText('FA-2026-0412');
 });
 
 test('P2.19 états conservés : accès non réglé, erreur avec « Réessayer », liste vide, messages d’avertissement ; le chiffre du menu suit la liste ; aucune écriture hors des actions connues ; O1 : l’état de départ redessine à l’identique', async ({ page }) => {

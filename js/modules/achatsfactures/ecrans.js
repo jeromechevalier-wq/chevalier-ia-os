@@ -1,7 +1,7 @@
 // Module Achats « Factures » : tout ce qui DESSINE (étape 4B du temps de chargement, 05/12/2026). Chargé à l'ouverture d'un écran du module ou de ses réglages :
 // index.js (léger) le fait venir par js/os/ecrans-differes.js. Liste et Kanban des factures lus dans la base de l'espace, pastilles de contrôle, archivage et désarchivage
 // (par les actions métier), favoris, export, « + Facture », et la page « Examiner » d'une facture (PDF, contrôles, décision).
-// Routes : achatsfactures/liste, achatsfactures/examiner/<id>, achatsfactures/dev[/<vue>] (page à vues) et achatsfactures/fournisseur/<id>[/<facture>] (onglet d'un fournisseur, P6), et « l'application Factures » (appli.js, 27/11/2026) :
+// Routes : achatsfactures/liste, achatsfactures/examiner/<id>, achatsfactures/dev[/<vue>] (page à vues) et achatsfactures/fournisseur/<id>[/<facture>] (onglet d'un fournisseur, P6), achatsfactures/fournisseur-sans-fiche/<nom>[/<facture>] (fournisseur lu sur la facture, sans fiche : même gabarit à deux niveaux), et « l'application Factures » (appli.js, 27/11/2026) :
 // achatsfactures/tableau (tableau de bord des factures) et achatsfactures/reglages (réglages des factures).
 import { naviguer, remplacerAdresse } from '../../os/router.js';
 import { VUES_APPLI_FACTURES_BRANCHEES } from '../../os/registre.js';
@@ -83,7 +83,10 @@ export function afficher(conteneur, segs, ctx = {}) {
   if (segs[0] === 'pile' && !pileOuverte()) { naviguer('achatsfactures/liste', { remplacer: true }); return quitter; }
   if ((segs[0] === 'tableau' || segs[0] === 'reglages') && !vuesAppliOuvertes()) { naviguer('achatsfactures/liste', { remplacer: true }); return quitter; }
   // Onglet d'un fournisseur (P6) : achatsfactures/fournisseur/<id>[/<facture>] ; plus long ou segment vide = adresse inconnue.
-  const fournisseur = segs[0] === 'fournisseur' && (segs.length === 2 || segs.length === 3) && segs.slice(1).every((x) => x !== '');
+  // Fournisseur sans fiche (gabarit à deux niveaux) : achatsfactures/fournisseur-sans-fiche/<nom lu sur la facture, ou _inconnu>[/<facture>].
+  const bonneForme = (segs.length === 2 || segs.length === 3) && segs.slice(1).every((x) => x !== '');
+  const sansFiche = segs[0] === 'fournisseur-sans-fiche' && bonneForme;
+  const fournisseur = (segs[0] === 'fournisseur' && bonneForme) || sansFiche;
   // Page à vues : `dev` et `dev/<vue>` (essais, signets) toujours ; `liste` et `liste/<vue>` seulement quand l'interrupteur la met à la place de l'ancienne liste.
   const aVues = listeAVues();
   const vuesPage = segs[0] === 'dev' || (segs[0] === 'liste' && aVues);
@@ -91,7 +94,7 @@ export function afficher(conteneur, segs, ctx = {}) {
   quitter();
   ajouterFeuille();
   if (fournisseur) {
-    montee = rendreOngletFournisseur(conteneur, { fournisseurId: segs[1], factureId: segs[2] ?? null, poste });
+    montee = rendreOngletFournisseur(conteneur, { fournisseurId: segs[1], factureId: segs[2] ?? null, poste, sansFiche });
     conteneur.scrollTop = 0;
     return quitter;
   }

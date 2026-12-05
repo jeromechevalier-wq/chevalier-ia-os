@@ -25,7 +25,9 @@ export function creerBarrePostes({ surFermer, surChoixCache }) {
     const actif = p.cle === cleActive;
     const lienPoste = h('a', {
       class: 'poste', role: 'tab', 'aria-selected': actif ? 'true' : 'false', href: p.adresse, title: p.titre, dataset: { poste: p.cle },
-    }, nomAffiche(p.titre.trim() === '' ? 'Sans titre' : p.titre));
+    }, nomAffiche(p.titre.trim() === '' ? 'Sans titre' : p.titre),
+    // Deux niveaux : un petit texte à côté du nom (« fiche à créer »), texte brut ; absent pour un onglet ordinaire.
+    p.etiquette ? h('span', { class: 'poste-etiquette', dataset: { role: 'poste-etiquette' } }, p.etiquette) : null);
     const croix = croixVisible(postes, p)
       ? h('button', { type: 'button', class: 'poste-fermer', 'aria-label': `Fermer l’onglet ${p.titre}`, dataset: { role: 'fermer-poste', poste: p.cle }, onclick: () => surFermer(p.cle) }, icone('x', { taille: 12 }))
       : null;
