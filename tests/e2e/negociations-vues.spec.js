@@ -173,7 +173,7 @@ test('P7.10 filtres : la fenêtre « Filtres » garde ses groupes ; un filtre Fo
   await ecran(page).locator('[data-action="filtres"]').click();
   const fenetre = page.locator('.dialogue-filtres');
   await expect(fenetre.locator('[data-groupe]')).toHaveCount(8);
-  await expect(fenetre.locator('legend, .etiquette').filter({ hasText: /^(Article|Fournisseur|Prix facturé|Prix convenu|Depuis|État)$/ })).toHaveCount(6);
+  await expect(fenetre.locator('legend, .etiquette').filter({ hasText: /^(Article fournisseur|Fournisseur|Prix facturé|Prix convenu|Depuis|État)$/ })).toHaveCount(6);
   const lettre = (await ecran(page).locator('.neg-legende-item').filter({ hasText: NOM_BETON }).first().getAttribute('data-lettre')) ?? '';
   expect(lettre).toMatch(/^[A-Z]$/);
   await cocherFiltre(fenetre.locator('input[data-cle="fournisseurs"][data-valeur="f-beton"]'));
@@ -288,14 +288,14 @@ test('P7.13 retour sur la page Négociations (« Retour » du navigateur, deux f
 test('P7.14 le menu depuis une autre vue : « Négociations » n’ouvre aucun onglet, ouvre « À traiter » (recherche et filtres retirés), garde le tri ; un clic sur l’entrée déjà sur sa vue ne crée rien', async ({ page }) => {
   await demarrer(page);
   await versLaListe(page);
-  await ecran(page).locator('select.champ-tri').selectOption({ label: 'Trier par : Article' });
+  await ecran(page).locator('select.champ-tri').selectOption({ label: 'Trier par : Article fournisseur' });
   await choisirVue(page, 'Fermées');
   await ecran(page).getByLabel('Rechercher un article').fill('enduit');
   await expect(lignes(page)).toHaveCount(1);
   await clicMenu(page, MENU_NEG);
   await expect(titre(page)).toHaveText(/À traiter/);
   await expect(ecran(page).getByLabel('Rechercher un article')).toHaveValue('');
-  await expect(phrase(page)).toContainText('trié par Article ↑ · vue : État = À négocier ou En discussion');
+  await expect(phrase(page)).toContainText('trié par Article fournisseur ↑ · vue : État = À négocier ou En discussion');
   expect(await noms(page)).toEqual([]);
   expect(await hash(page)).toBe('#/tableauachats/negociations');
   await capture(page, 'P7.14-menu-ouvre-a-traiter');
