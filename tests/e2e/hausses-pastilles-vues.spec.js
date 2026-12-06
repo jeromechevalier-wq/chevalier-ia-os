@@ -1,0 +1,134 @@
+// PR « pastilles en vues » (06/12/2026, dessin validé dessins-pastilles/pastilles-avant-apres.png, décisions de Jérôme du 06/12) : « Prix et hausses », page à vues.
+// 1 le bouton « À traiter ▾ » donne trois vues (À traiter, À négocier, En discussion) + « Tous les prix », chacune avec son chiffre ; 2 une seule vue à la fois, jamais de retrait en silence ;
+// 3 la phrase dit la vue ; 4 les pastilles tiennent sur UNE ligne, le trop-plein va dans « Plus de filtres ▾ » (liste à cocher) ; 5 donnée manquante : « – ⓘ » avec sa bulle ; 6 une vue enregistrée avec l'ancienne
+// pastille « En discussion » s'ouvre sur la vue. Un test par point (le nom commence par le numéro), UNE capture par point dans captures/hausses-pastilles-vues/. Ordinateur seulement. Données inventées.
+import { fileURLToPath } from 'node:url';
+import { test, expect, connecter } from './outils.js';
+import { poserBase, articlesEnPlus } from './_faux-reseau-hausses-vues.js';
+
+const DOSSIER = fileURLToPath(new URL('./captures/hausses-pastilles-vues/', import.meta.url));
+/** La carte « Prix et hausses » (avec de la place dessous pour un menu ouvert) : de quoi comparer au dessin, élément par élément. */
+async function capture(page, nom, { bas = 120 } = {}) {
+  const b = await prix(page).boundingBox();
+  const x = Math.max(0, b.x - 8), y = Math.max(0, b.y - 8);
+  await page.screenshot({ path: `${DOSSIER}${nom}.png`, animations: 'disabled', clip: { x, y, width: Math.min(page.viewportSize().width - x, b.width + 16), height: Math.min(page.viewportSize().height - y, b.height + 16 + bas) } });
+}
+const prix = (page) => page.locator('.ta-grille[data-onglet="prix"]');
+const phrase = (page) => prix(page).locator('[data-role="phrase-liste"]');
+const boutonVue = (page) => prix(page).locator('[data-action="ouvrir-vues"]');
+const pastilles = (page) => prix(page).locator('[data-role="pastilles-prix"]');
+const plus = (page) => prix(page).locator('[data-role="plus-de-filtres"]');
+const cles = (page) => prix(page).locator('tr[data-groupe]').evaluateAll((els) => els.map((e) => e.dataset.groupe));
+const texte = async (loc) => (await loc.innerText()).replace(/[  ]/g, ' ').replace(/\s+/g, ' ').trim();
+
+async function ouvrir(page, { modes = {}, largeur = 1280 } = {}) {
+  await page.setViewportSize({ width: largeur, height: 800 });
+  await poserBase(page, modes);
+  await page.addInitScript(() => { window.__haussesVues = true; });
+  await connecter(page, undefined, { route: 'tableauachats/tableau/hausses' });
+  await expect(prix(page)).toBeVisible();
+  await expect(page.locator('[data-etat="chargement"]')).toHaveCount(0);
+  await expect(phrase(page)).toBeVisible();
+}
+const choisirVue = async (page, nom) => { await boutonVue(page).click(); await page.locator('#menu-vues').getByRole('menuitem', { name: new RegExp(`^${nom}(\\s*(\\d+|…))?$`) }).click(); };
+/** Vrai si tous les éléments visibles de la rangée sont sur la même ligne (centres verticaux alignés). */
+const surUneLigne = (loc) => loc.evaluate((z) => { const c = [...z.children].filter((e) => e.offsetParent !== null).map((e) => { const r = e.getBoundingClientRect(); return r.top + r.height / 2; }); return Math.max(...c) - Math.min(...c) < 10; });
+
+test('1 le bouton « À traiter ▾ » à côté du titre donne À traiter 2, À négocier 1, En discussion 1 et Tous les prix ; la vue active est cochée ; « En discussion » n’est plus une pastille', async ({ page }) => {
+  await ouvrir(page);
+  await expect(prix(page).locator('h2, h3').first()).toContainText('Prix et hausses');
+  await expect(boutonVue(page)).toContainText('À traiter');
+  await expect(prix(page).locator('[data-filtre="en-discussion"]')).toHaveCount(0);
+  await expect(prix(page).locator('[data-filtre="a-negocier"], [data-filtre="a-traiter"]')).toHaveCount(0);
+  await boutonVue(page).click();
+  const menu = page.locator('#menu-vues');
+  await expect(menu.getByRole('menuitem')).toHaveText(['À traiter2', 'À négocier1', 'En discussion1', 'Tous les prix', 'Enregistrer comme nouvelle vue…']);
+  await expect(menu.getByRole('menuitem', { name: /^À traiter/ }).locator('svg')).toHaveCount(1); // la coche de la vue active
+  await expect(menu.getByRole('menuitem', { name: /^À négocier/ }).locator('svg')).toHaveCount(0);
+  await capture(page, '1-menu-des-vues');
+  await menu.getByRole('menuitem', { name: /^En discussion/ }).click();
+  await expect(boutonVue(page)).toContainText('En discussion');
+  expect(await cles(page)).toEqual(['art:art-vis']);
+});
+
+test('2 une seule vue à la fois : en changer retire ce qui était ajouté et le dit (avis), jamais en silence ; la période ou le chantier du haut qui vide une vue est expliqué', async ({ page }) => {
+  await ouvrir(page);
+  await prix(page).locator('[data-filtre="hausses"]').click();
+  await prix(page).locator('[data-role="recherche"]').fill('rond');
+  await expect(phrase(page)).toContainText('+ ton filtre : Hausses seulement');
+  await choisirVue(page, 'À négocier');
+  const avis = prix(page).locator('[data-role="vue-avis"]');
+  await expect(avis).toBeVisible();
+  await expect(avis).toHaveText('Une seule vue à la fois : en changeant de vue, ce qui était ajouté a été retiré (Hausses seulement, recherche « rond »).');
+  await expect(phrase(page)).not.toContainText('ton filtre');
+  expect(await cles(page)).toEqual(['art:art-treillis']);
+  await capture(page, '2-avis-changement-de-vue');
+  await choisirVue(page, 'En discussion');
+  await expect(avis).toBeHidden(); // rien n'était ajouté : pas d'avis
+  expect(await cles(page)).toEqual(['art:art-vis']);
+});
+
+test('3 la phrase dit la vue, sans « dont N en hausse » : « N articles dans M groupes · trié par … · vue : … »', async ({ page }) => {
+  await ouvrir(page);
+  await expect(phrase(page)).toHaveText('2 articles dans 1 groupe · trié par Dépense ↓ · vue : hausses à traiter (Poids € A, sans décision à jour)', { useInnerText: true });
+  await choisirVue(page, 'En discussion');
+  await expect(phrase(page)).toHaveText('1 article dans 1 groupe · trié par Dépense ↓ · vue : hausses en discussion (fournisseur contacté, réponse attendue)', { useInnerText: true });
+  expect(await texte(prix(page))).not.toMatch(/dont \d+ en hausse/);
+  await capture(page, '3-phrase-de-la-vue');
+});
+
+test('4 les pastilles tiennent sur UNE ligne : à large, tout est visible ; à étroit, les pastilles d’état passent dans « Plus de filtres ▾ » (cases à cocher, compteur) et « Hausses seulement » reste visible', async ({ page }) => {
+  await ouvrir(page, { largeur: 1440 });
+  await expect(plus(page)).toBeHidden();
+  const noms = await pastilles(page).locator('button.filtre-rapide:visible').evaluateAll((els) => els.map((e) => e.textContent.replace(/\s+/g, ' ').trim()));
+  expect(noms.join(' | ')).toMatch(/À rapprocher.*Suggestions IA à valider.*Rapprochés.*Hausses seulement/);
+  expect(await surUneLigne(pastilles(page))).toBe(true);
+  await capture(page, '4a-pastilles-large');
+  // Plus étroit : le calcul se refait seul (largeur réelle, pas un nombre fixe).
+  await page.setViewportSize({ width: 800, height: 800 });
+  await expect(plus(page)).toBeVisible();
+  expect(await surUneLigne(pastilles(page))).toBe(true);
+  await expect(prix(page).locator('[data-filtre="hausses"]')).toBeVisible();
+  await plus(page).click();
+  const menu = page.locator('#menu-plus-de-filtres');
+  const lignes = menu.getByRole('menuitemcheckbox');
+  expect(await lignes.count()).toBeGreaterThan(0);
+  await expect(lignes.first()).toHaveAttribute('aria-checked', 'false');
+  await expect(plus(page).locator('[data-role="plus-nombre"]')).toHaveText('');
+  await lignes.first().click();
+  await expect(menu.locator('[role="menuitemcheckbox"][aria-checked="true"]')).toHaveCount(1);
+  await expect(plus(page).locator('[data-role="plus-nombre"]')).toHaveText('1');
+  await capture(page, '4b-plus-de-filtres', { bas: 160 });
+  await menu.locator('[role="menuitemcheckbox"][aria-checked="true"]').click(); // la même case décochée (la liste a été refaite quand « Voir toutes les lignes » a pris de la place)
+  await expect(plus(page).locator('[data-role="plus-nombre"]')).toHaveText('');
+  await page.keyboard.press('Escape');
+  await page.setViewportSize({ width: 1440, height: 800 });
+  await expect(plus(page)).toBeHidden(); // la largeur revient : tout revient sur la rangée
+});
+
+test('5 donnée manquante : la ligne reste, « – ⓘ » avec sa bulle qui dit pourquoi (un seul prix : rien à comparer)', async ({ page }) => {
+  await ouvrir(page, { modes: articlesEnPlus(3) });
+  await choisirVue(page, 'Tous les prix');
+  const ligne = prix(page).locator('tr[data-groupe="art:art-p-01"]');
+  await expect(ligne).toHaveCount(1);
+  for (const role of ['plus-cher', 'ecart']) {
+    const cellule = ligne.locator(`td[data-role="${role}"]`);
+    await expect(cellule.locator('[data-role="donnee-manquante"]')).toHaveText('–', { useInnerText: true });
+    await expect(cellule.locator('button.bouton-info')).toHaveCount(1);
+  }
+  await ligne.locator('td[data-role="plus-cher"] button.bouton-info').click();
+  await expect(ligne.locator('td[data-role="plus-cher"] .bulle-info')).toBeVisible();
+  await expect(ligne.locator('td[data-role="plus-cher"] .bulle-info')).toHaveText('Un seul prix : rien à comparer.');
+  await capture(page, '5-donnee-manquante');
+});
+
+test('6 rien ne se perd : une vue enregistrée avec l’ancienne pastille « En discussion » s’ouvre sur la vue « En discussion », avec un avis', async ({ page }) => {
+  await ouvrir(page);
+  // Une vue de la personne enregistrée AVANT ce changement : filtres ajoutés avec « discussion: true ».
+  const ancien = { typeListe: 'hausse', vue: 'a-traiter', filtresAjoutes: { fournisseurs: [], poids: [], etat: null, hausses: false, discussion: true }, recherche: '', tri: { critere: 'depense', sens: 'desc' }, page: 0, ligneOuverte: null, masques: {} };
+  const r = await page.evaluate(async (e) => {
+    const m = await import('/js/modules/tableauachats/etat-hausses.js');
+    return { valide: m.etatValide(e), converti: m.etatSansPastilleDiscussion(e).converti, vue: m.etatSansPastilleDiscussion(e).etat.vue };
+  }, ancien);
+  expect(r).toEqual({ valide: true, converti: true, vue: 'en-discussion' });
+});
