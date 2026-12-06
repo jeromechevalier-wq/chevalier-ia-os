@@ -21,20 +21,22 @@ export const POSTES_PARTAGES = Object.freeze({
 // `element.segments` (facultatif) : le début d'adresse des ÉLÉMENTS quand un autre module que celui de la fiche les monte ; `element.rangs` (par défaut [2] : identifiant puis élément).
 // `elements` (facultatif, liste) : PLUSIEURS types d'éléments dans le même onglet père (un article : des factures ET des articles lus) ; chacun a sa forme `element` (avec ou sans `segments`). Sans `elements`,
 // `element` seul : le comportement d'avant, à l'identique.
+// `entreeMenu` (facultatif) : le chemin de l'entrée du menu de gauche que la chose ouverte ALLUME (décision de Jérôme du 06/12/2026) : un fournisseur, une facture ouverte dans son onglet, un chantier ou un article
+// allument l'écran de leur chose parente, pas celui d'où l'on vient. Lu par `entreesAllumees` ; sans cette entrée dans le menu de l'espace (module absent), la règle ordinaire s'applique, rien ne casse.
 // Ajouter un type de liste à deux niveaux = ajouter une ligne ici ; rien d'autre dans js/os/ ne parle de facture, de fournisseur, de chantier ni d'article.
 export const POSTES_DE_CHOSE = Object.freeze([
   Object.freeze({
-    segments: Object.freeze(['achatsfactures', 'fournisseur']), type: 'fournisseur', titreProvisoire: 'Fournisseur', rangs: Object.freeze([1, 2]),
+    segments: Object.freeze(['achatsfactures', 'fournisseur']), type: 'fournisseur', titreProvisoire: 'Fournisseur', rangs: Object.freeze([1, 2]), entreeMenu: 'achatsfournisseurs/liste',
     fiche: Object.freeze({ titre: 'Fiche fournisseur', icone: 'building-2' }), element: Object.freeze({ type: 'facture', titreProvisoire: 'Facture', icone: 'file-text' }),
   }),
   Object.freeze({
-    segments: Object.freeze(['achatsfactures', 'fournisseur-sans-fiche']), type: 'fournisseur-sans-fiche', titreProvisoire: 'Fournisseur inconnu', rangs: Object.freeze([1, 2]),
+    segments: Object.freeze(['achatsfactures', 'fournisseur-sans-fiche']), type: 'fournisseur-sans-fiche', titreProvisoire: 'Fournisseur inconnu', rangs: Object.freeze([1, 2]), entreeMenu: 'achatsfournisseurs/liste',
     fiche: Object.freeze({ titre: 'Fiche fournisseur', icone: 'building-2' }), element: Object.freeze({ type: 'facture', titreProvisoire: 'Facture', icone: 'file-text' }),
     etiquette: 'fiche à créer', identifiantEstNom: true, sansNom: '_inconnu', titreSansNom: 'Fournisseur inconnu',
   }),
   // Un chantier : la fiche (budget, factures reliées, dépenses par mois) est montée par le module Chantiers, chaque facture ouverte par le module Factures (page Examiner), dans le MÊME onglet père.
   Object.freeze({
-    segments: Object.freeze(['achatschantiers', 'chantier']), type: 'chantier', titreProvisoire: 'Chantier', rangs: Object.freeze([1]),
+    segments: Object.freeze(['achatschantiers', 'chantier']), type: 'chantier', titreProvisoire: 'Chantier', rangs: Object.freeze([1]), entreeMenu: 'achatschantiers/liste',
     fiche: Object.freeze({ titre: 'Fiche chantier', icone: 'folder-kanban' }),
     element: Object.freeze({ type: 'facture', titreProvisoire: 'Facture', icone: 'file-text', segments: Object.freeze(['achatsfactures', 'chantier']), rangs: Object.freeze([2]) }),
   }),
@@ -42,13 +44,13 @@ export const POSTES_DE_CHOSE = Object.freeze([
   // remplacé par celui de l'article (`remplacerParCelui`). Quand l'article interne existe déjà, le rapprochement est un sous-onglet de SON onglet (élément `rapprochement` de la ligne `article`, plus bas).
   // Placée AVANT la ligne `article` : les deux partagent le début d'adresse `achatsarticles/rapprochement`, mais pas le nombre de segments (1 contre 2 après lui).
   Object.freeze({
-    segments: Object.freeze(['achatsarticles', 'rapprochement']), type: 'article-a-creer', titreProvisoire: 'Nouvel article', rangs: Object.freeze([1]),
+    segments: Object.freeze(['achatsarticles', 'rapprochement']), type: 'article-a-creer', titreProvisoire: 'Nouvel article', rangs: Object.freeze([1]), entreeMenu: 'achatsarticles/liste',
     fiche: Object.freeze({ titre: 'Rapprochement', icone: 'link' }), etiquette: 'à créer',
   }),
   // Un article interne : la fiche (comparaison des fournisseurs) est montée par le module Articles ; un article lu (ligne d'un fournisseur) est monté par le module Articles aussi, chaque facture par le module Factures ;
   // un rapprochement vers CET article (ajout au groupe) est un sous-onglet monté par le module Articles (`achatsarticles/rapprochement/<article>/<jeton>`).
   Object.freeze({
-    segments: Object.freeze(['achatsarticles', 'article']), type: 'article', titreProvisoire: 'Article', rangs: Object.freeze([1]),
+    segments: Object.freeze(['achatsarticles', 'article']), type: 'article', titreProvisoire: 'Article', rangs: Object.freeze([1]), entreeMenu: 'achatsarticles/liste',
     fiche: Object.freeze({ titre: 'Fiche de l’article', icone: 'package' }),
     elements: Object.freeze([
       Object.freeze({ type: 'lu', titreProvisoire: 'Article lu', icone: 'file-search', segments: Object.freeze(['achatsarticles', 'lu']), rangs: Object.freeze([2]) }),
@@ -137,6 +139,13 @@ export const POSTES_FIXES = Object.freeze([
 
 const estSousRoute = (route, prefixe) => route === prefixe || route.startsWith(`${prefixe}/`);
 
+/** L'entrée du menu que désigne une route de CHOSE (`entreeMenu` de sa ligne de POSTES_DE_CHOSE, fiche ou élément), ou null. Logique pure, appuyée sur `posteDeChose`. */
+export function entreeMenuDeChose(route) {
+  // Une seule lecture d'adresse : celle de `posteDeChose` (identifiant vide ou fait d'espaces rejeté, adresse mal formée rejetée). Le type de la chose retrouve sa ligne.
+  const chose = typeof route === 'string' && route !== '' ? posteDeChose(route, (x) => x) : null;
+  return (chose && POSTES_DE_CHOSE.find((t) => t.type === chose.type)?.entreeMenu) || null;
+}
+
 /**
  * Quelles entrées du menu sont allumées pour cette route ? Une valeur vrai/faux par entrée, dans l'ordre. C'est LA règle de la surbrillance du menu ET du rattachement
  * d'un poste à une entrée (une seule copie, règle de cohérence entre écrans).
@@ -144,6 +153,9 @@ const estSousRoute = (route, prefixe) => route === prefixe || route.startsWith(`
  *  sousEntree   : [[préfixe de route, chemin de l'entrée allumée à sa place]] (routes sans entrée de menu).
  */
 export function entreesAllumees(route, entrees, sousEntree = []) {
+  // Une chose ouverte dans son onglet (fournisseur, chantier, article, avec ses factures) allume l'écran de sa chose parente, si le menu de l'espace l'a ; sinon la règle ci-dessous, inchangée.
+  const parente = entreeMenuDeChose(route);
+  if (parente && entrees.some((e) => e.chemin === parente)) return entrees.map((e) => e.chemin === parente);
   // Une entrée dont le chemin est exactement la route l'emporte : le préfixe d'un module n'allume pas « Devis » sur devis/relances quand « Relances » est au menu.
   const direct = (e) => route === e.chemin || route.startsWith(`${e.chemin}/`);
   const exacte = entrees.some(direct);

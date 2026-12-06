@@ -516,3 +516,17 @@ test('A10 lisible en sombre et en clair', async ({ page }) => {
     await capture(page, `A10-${nom}-ordinateur`, { clip: { x: 0, y: 0, width: 1280, height: 640 } });
   }
 });
+
+// Menu de gauche allumé sur la chose parente (décision de Jérôme du 06/12/2026, Q4).
+test('M2 l’onglet d’un chantier, et une facture ouverte dedans, allument « Chantiers » au menu', async ({ page }) => {
+  await demarrer(page);
+  await versLaListe(page);
+  await carte(page, 'c1').locator('.carte-titre').click();
+  await attendreFiche(page);
+  await expect(entree(page, 'achatschantiers/liste')).toHaveAttribute('aria-current', 'page');
+  await expect(page.locator('.menu a.menu-entree[aria-current="page"]')).toHaveCount(1);
+  await page.evaluate(() => { location.hash = '#/achatsfactures/chantier/c1/a1'; });
+  await expect(page.locator('[data-action="accepter"], [data-role="facture"]').first()).toBeVisible();
+  await expect(entree(page, 'achatschantiers/liste')).toHaveAttribute('aria-current', 'page');
+  await expect(entree(page, 'achatsfactures/liste')).not.toHaveAttribute('aria-current', 'page');
+});
