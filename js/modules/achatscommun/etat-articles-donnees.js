@@ -1,0 +1,60 @@
+// Module Achats (commun) : LIRE l'état (Prix et hausses) d'un petit ensemble d'articles, pour la fiche de l'article (une pastille par fournisseur, PR « pastilles par fournisseur », 06/12/2026).
+// Trois lectures existantes, filtrées sur les articles de la fiche, l'une APRÈS l'autre (jamais plus de lectures en même temps) : v_hausses_etat (la décision et la hausse), v_negociations et v_discussions.
+// AUCUNE migration, aucune vue nouvelle, aucune écriture. La règle d'état n'est pas ici (etat-articles.js), seulement la lecture.
+// Contrat : { hausses: [] | null, negociations: [] | null }. Vue absente (base sans 043, 048 ou 052) = [] (jamais null : sinon un espace sans la migration afficherait « – ⓘ » partout). Lecture
+// tronquée ou en panne = null. Une reconnexion à faire remonte (comme les autres lectures de la fiche) ; tout le reste est attrapé : cette fonction ne lève jamais d'autre erreur.
+import { VUE_HAUSSES, COLONNES_HAUSSES, enEtatHausse } from './hausses-etat-lecture.js';
+import { lireNegociations, vueAbsente } from './negociations-donnees.js';
+import { lireDiscussionsArticles } from './a-negocier-donnees.js';
+import { lignesEcran } from './negociations-lignes.js';
+
+const acces = () => import('../../os/acces-base.js');
+const propres = (ids) => [...new Set((ids ?? []).filter((x) => x !== null && x !== undefined && String(x).trim() !== '').map(String))];
+
+/** Les lignes de v_hausses_etat des articles donnés (en données sûres). Vue absente : []. Tronquée ou en panne : null. */
+async function lireHausses(ids, c) {
+  try {
+    const r = await c.lire(VUE_HAUSSES, { colonnes: [...COLONNES_HAUSSES], filtres: [['article_fournisseur_id', 'in', ids]], tri: ['article_fournisseur_id'] });
+    if (!r || r.tronque) return null;
+    return (r.lignes ?? []).map(enEtatHausse);
+  } catch (e) {
+    if (e?.code === 'reconnexion') throw e;
+    if (vueAbsente(e)) return [];
+    console.warn('Fiche article : état des hausses illisible', e?.code ?? e?.message);
+    return null;
+  }
+}
+
+/** Les négociations des articles donnés, jointes à leurs états (v_negociations + v_discussions, par decision_id). Vue des négociations absente : []. Panne : null. Discussions illisibles : l'état se déduit de v_negociations. */
+async function lireNegociationsJointes(ids, c) {
+  try {
+    const n = await lireNegociations({ articles: ids }, c); // vue absente : [] ; panne ou lecture tronquée : lève
+    let lignes = [];
+    let lecture = 'ok';
+    try {
+      const d = await lireDiscussionsArticles(ids, c);
+      lignes = d.lignes;
+      lecture = d.absente ? 'absente' : 'ok';
+    } catch (e) {
+      if (e?.code === 'reconnexion') throw e;
+      console.warn('Fiche article : états des négociations illisibles (v_discussions)', e?.code ?? e?.message);
+      lecture = 'panne';
+    }
+    return lignesEcran(n, lignes, lecture);
+  } catch (e) {
+    if (e?.code === 'reconnexion') throw e;
+    console.warn('Fiche article : négociations illisibles', e?.code ?? e?.message);
+    return null;
+  }
+}
+
+/** `ids` : les articles de la fiche (identifiants d'articles du fournisseur). `client` : la couche d'accès (tests) ; sinon celle de la coque. */
+export async function lireEtatsArticles(ids, client) {
+  const liste = propres(ids);
+  if (!liste.length) return { hausses: [], negociations: [] };
+  let c = client;
+  if (!c) { const a = await acces(); await a.connexionPrete(); c = a.clientBase(); }
+  const hausses = await lireHausses(liste, c);
+  const negociations = await lireNegociationsJointes(liste, c);
+  return { hausses, negociations };
+}
