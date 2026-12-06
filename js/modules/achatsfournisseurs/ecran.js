@@ -34,8 +34,8 @@ import { creerFicheFournisseur } from '../achatscommun/fiche-fournisseur.js';
 import { fournisseursDuVolet } from '../achatscommun/fiche-fournisseur-logique.js';
 import {
   CRITERES_FOURNISSEURS_VIDES, CRITERES_TRI_FOURNISSEURS, cibleDe, colonneFiltreeFournisseur, criteresFournisseursActifs, triApresClicColonneFournisseur, valeursFournisseurs, ETATS_FOURNISSEUR, filtrerFournisseurs, fournisseursDepuis, ibanLisible, ibansSuspects, texteResumeSuspects,
-  lignesIban, lireTriFournisseurs, LIBELLE_ETAT_FOURNISSEUR, nombreFiltresFournisseurs, pastillesFournisseurs, retirerCritereFournisseur, texteAutres, texteCompteur, trierFournisseurs, dateFr,
-  totauxDepenses, celluleTotal, valeurTotal, textePeriodeTotal, TEXTE_INFO_TOTAL, BULLE_TOTAL_NON_LU, BULLE_TOTAL_NON_CALCULABLE, BULLE_TOTAL_TROP, BULLE_TOTAL_BORNES, TEXTE_BORNES_TOTAL, TEXTE_TOTAL_EN_LECTURE, TEXTE_TOTAL_PANNE, periodeInversee,
+  lignesIban, lireTriFournisseurs, LIBELLE_ETAT_FOURNISSEUR, nombreFiltresFournisseurs, pastillesFournisseurs, retirerCritereFournisseur, texteAutres, texteCompteur, trierFournisseurs, dateFr, jourSaisi, dateJourFichier,
+  totauxPeriode, celluleTotal, valeurTotal, textePeriodeTotal, bulleNonComptees, TEXTE_12_MOIS, TEXTE_INFO_TOTAL, BULLE_TOTAL_NON_LU, BULLE_TOTAL_NON_CALCULABLE, BULLE_TOTAL_TROP, BULLE_TOTAL_BORNES, TEXTE_BORNES_TOTAL, TEXTE_TOTAL_EN_LECTURE, TEXTE_TOTAL_PANNE, periodeInversee,
 } from './logique.js';
 import { lireFournisseurs, lireSurcouts, lireFacturesDepense, gestesIban, gestesFournisseur, donneesFiche } from './donnees.js';
 import { celluleSurcout } from '../achatscommun/surcout-fournisseurs-vue.js';
@@ -152,10 +152,26 @@ async function fenetreFiltres(criteres, { groupe = null, fournisseurs = [] } = {
     surChange: ({ de, a }) => { brouillon = { ...brouillon, facturesDe: de, facturesA: a }; } });
   for (const u of factures.querySelectorAll('.filtre-unite')) u.remove();
   for (const c of factures.querySelectorAll('input')) c.step = '1';
-  // Total dépensé : le filtre de la colonne est la PÉRIODE des factures comptées (du … au …, bornes comprises) ; sans date, toutes les factures.
+  // Total dépensé : le filtre de la colonne est la PÉRIODE des factures comptées. Par défaut, les 12 derniers mois glissants ; « Toutes les factures » est un choix explicite ; des dates (du … au …, bornes comprises) remplacent les deux.
   const total = groupeIntervalle({ type: 'date', cle: 'total', libelle: 'Total dépensé : période des factures', de: brouillon.periodeDe, a: brouillon.periodeA, cles: { de: 'periodeDe', a: 'periodeA' },
-    surChange: ({ de, a }) => { brouillon = { ...brouillon, periodeDe: de, periodeA: a }; avertissementPeriode.hidden = !periodeInversee(brouillon); } });
+    surChange: ({ de, a }) => { brouillon = { ...brouillon, periodeDe: de, periodeA: a, periodeToutes: (de || a) ? false : brouillon.periodeToutes }; avertissementPeriode.hidden = !periodeInversee(brouillon); syncModes(); } });
+  const modeCourant = () => (jourSaisi(brouillon.periodeDe) || jourSaisi(brouillon.periodeA) ? 'dates' : brouillon.periodeToutes === true ? 'toutes' : 'defaut');
+  const radio = (valeur, libelle) => h('label', { class: 'case' }, h('input', { type: 'radio', name: 'periode-mode', value: valeur, dataset: { mode: valeur },
+    onchange: () => {
+      if (valeur === 'dates') return;
+      brouillon = { ...brouillon, periodeDe: '', periodeA: '', periodeToutes: valeur === 'toutes' };
+      const champs = [...total.querySelectorAll('input[type="date"]')];
+      for (const i of champs) i.value = ''; // vidés AVANT les `change` : le groupe commun relit les deux champs, aucun ne doit rester rempli
+      for (const i of champs) i.dispatchEvent(new Event('change'));
+      brouillon = { ...brouillon, periodeDe: '', periodeA: '', periodeToutes: valeur === 'toutes' }; // posé en dernier : rien ne le défait
+      avertissementPeriode.hidden = true;
+      syncModes();
+    } }), libelle);
+  const radios = h('div', { class: 'cases', dataset: { role: 'periode-modes' } }, radio('defaut', `${TEXTE_12_MOIS[0].toUpperCase()}${TEXTE_12_MOIS.slice(1)} (par défaut)`), radio('toutes', 'Toutes les factures'), radio('dates', 'Dates choisies ci-dessous'));
+  const syncModes = () => { for (const r of radios.querySelectorAll('input')) r.checked = r.value === modeCourant(); radios.querySelector('[value="dates"]').disabled = modeCourant() !== 'dates'; };
+  syncModes();
   const avertissementPeriode = h('p', { class: 'aide filtre-bornes-inversees', role: 'status', dataset: { role: 'periode-inversee' }, hidden: !periodeInversee(brouillon) }, TEXTE_BORNES_TOTAL, ' : le total est alors affiché « – ».');
+  total.insertBefore(radios, total.children[1] ?? null);
   total.append(h('p', { class: 'aide' }, 'Ne change que la colonne « Total dépensé » ; les fournisseurs listés restent les mêmes.'), avertissementPeriode);
   // Surcoût sur un an (idée 33) : un montant en euros, « de … à … € », sur le montant au dernier prix.
   const surcout = groupeIntervalle({ type: 'montant', cle: 'surcout', libelle: 'Surcoût sur un an', de: brouillon.surcoutDe, a: brouillon.surcoutA, cles: { de: 'surcoutDe', a: 'surcoutA' },
@@ -187,7 +203,8 @@ function criteresDepart(etat) {
   if (!c || typeof c !== 'object') return { ...CRITERES_FOURNISSEURS_VIDES };
   const r = { ...CRITERES_FOURNISSEURS_VIDES };
   for (const cle of Object.keys(CRITERES_FOURNISSEURS_VIDES)) {
-    if (Array.isArray(CRITERES_FOURNISSEURS_VIDES[cle])) r[cle] = Array.isArray(c[cle]) ? c[cle].filter((x) => typeof x === 'string') : [];
+    if (typeof CRITERES_FOURNISSEURS_VIDES[cle] === 'boolean') r[cle] = c[cle] === true;
+    else if (Array.isArray(CRITERES_FOURNISSEURS_VIDES[cle])) r[cle] = Array.isArray(c[cle]) ? c[cle].filter((x) => typeof x === 'string') : [];
     else r[cle] = typeof c[cle] === 'string' ? c[cle] : '';
   }
   return r;
@@ -236,8 +253,8 @@ export function rendreEcran(conteneur, { lire = lireFournisseurs, gestes = geste
   const totaux = () => {
     if (!Array.isArray(facturesDepense)) return facturesDepense; // undefined (en lecture), 'panne' ou 'trop'
     if (periodeInversee(criteres)) return 'bornes';
-    const cle = `${criteres.periodeDe}|${criteres.periodeA}`;
-    if (totauxCache?.cle !== cle || totauxCache.source !== facturesDepense) totauxCache = { cle, source: facturesDepense, valeur: totauxDepenses(facturesDepense, criteres) };
+    const cle = `${criteres.periodeDe}|${criteres.periodeA}|${criteres.periodeToutes === true}|${dateJourFichier()}`; // le jour change la fenêtre des 12 mois glissants
+    if (totauxCache?.cle !== cle || totauxCache.source !== facturesDepense) totauxCache = { cle, source: facturesDepense, valeur: totauxPeriode(facturesDepense, criteres) };
     return totauxCache.valeur;
   };
   const valeurTotalDe = (f) => valeurTotal(totaux(), f.fournisseurId);
@@ -380,7 +397,8 @@ export function rendreEcran(conteneur, { lire = lireFournisseurs, gestes = geste
     if (c.etat === 'lecture') return h('span', { class: 'sf-lecture', role: 'status', title: TEXTE_TOTAL_EN_LECTURE, dataset: { role: 'total-lecture' } }, '…');
     const bulle = { 'non-lu': BULLE_TOTAL_NON_LU, trop: BULLE_TOTAL_TROP, bornes: BULLE_TOTAL_BORNES, 'non-calculable': BULLE_TOTAL_NON_CALCULABLE }[c.etat];
     if (bulle) return valeurManquante(bulle, 'Total dépensé');
-    return h('span', { dataset: { role: 'total-montant' } }, formater(c.montant, 'euros2'));
+    const montant = h('span', { dataset: { role: 'total-montant' } }, formater(c.montant, 'euros2'));
+    return c.sansDate > 0 || c.apres > 0 ? [montant, ' ', h('span', { dataset: { role: 'total-sans-date' } }, iconeInfo(bulleNonComptees(c), 'Total dépensé : factures non comptées'))] : montant;
   }
 
   function ligneTableau(f) {
@@ -480,7 +498,7 @@ export function rendreEcran(conteneur, { lire = lireFournisseurs, gestes = geste
       if (surcouts === undefined || facturesDepense === undefined) return; // gardé aussi ici : un clic ne part jamais pendant la lecture (le bouton est grisé)
       if (!vivant) return;
       const visibles = trierFournisseurs(filtrerFournisseurs(toutes, criteres, valeurSurcoutDe), tri, valeurSurcoutDe, valeurTotalDe);
-      if (exporterLignes(visibles, { lues: surcouts instanceof Map, ligneDe: ligneSurcout, periodeMois: periodeAchats() }, { lus: totaux() instanceof Map, valeurDe: valeurTotalDe, periode: textePeriodeTotal(criteres) })) toast('Liste téléchargée');
+      if (exporterLignes(visibles, { lues: surcouts instanceof Map, ligneDe: ligneSurcout, periodeMois: periodeAchats() }, { lus: totaux() instanceof Map, valeurDe: valeurTotalDe, periode: textePeriodeTotal(criteres), sansDateDe: (x) => celluleTotal(totaux(), x.fournisseurId).sansDate ?? 0, apresDe: (x) => celluleTotal(totaux(), x.fournisseurId).apres ?? 0 })) toast('Liste téléchargée');
     } }, icone('download', { taille: 16 }), etiquetteExport = h('span', {}, 'Exporter'));
     boutonFiltres = h('button', { type: 'button', class: 'bouton bouton-secondaire', dataset: { action: 'filtres' }, onclick: () => { void ouvrirFiltres(null); } });
     zonePastilles = h('div', { class: 'pastilles-actives' });
