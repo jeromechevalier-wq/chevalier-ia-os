@@ -53,7 +53,7 @@ describe('3 la phrase dit la vue ; un vide dû au haut est expliqué', () => {
   const base = { vue: 'en-discussion', articles: 1, groupes: 1, tri: { critere: 'depense', sens: 'desc' }, filtresAjoutes: etatInitial().filtresAjoutes, recherche: '', lignesVue: 1 };
   test('3 « vue : hausses en discussion », jamais « dont N en hausse »', () => {
     const t = phraseHausses(base).texte;
-    assert.equal(t, '1 article dans 1 groupe · trié par Dépense ↓ · vue : hausses en discussion (fournisseur contacté, réponse attendue)');
+    assert.equal(t, '1 article fournisseur dans 1 article interne · trié par Dépense ↓ · vue : hausses en discussion (fournisseur contacté, réponse attendue)');
     assert.doesNotMatch(t, /dont|en hausse/);
   });
   test('3 vue vide à cause de la période ou du chantier du haut : phrase explicite, pas de coche, pas « rien à traiter »', () => {

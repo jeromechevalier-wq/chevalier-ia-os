@@ -80,9 +80,9 @@ test('2 une seule vue à la fois : en changer retire ce qui était ajouté et le
 
 test('3 la phrase dit la vue, sans « dont N en hausse » : « N articles dans M groupes · trié par … · vue : … »', async ({ page }) => {
   await ouvrir(page);
-  await expect(phrase(page)).toHaveText('2 articles dans 1 groupe · trié par Dépense ↓ · vue : hausses à traiter (Poids € A, sans décision à jour)', { useInnerText: true });
+  await expect(phrase(page)).toHaveText('2 articles fournisseurs dans 1 article interne · trié par Dépense ↓ · vue : hausses à traiter (Poids € A, sans décision à jour)', { useInnerText: true });
   await choisirVue(page, 'En discussion');
-  await expect(phrase(page)).toHaveText('1 article dans 1 groupe · trié par Dépense ↓ · vue : hausses en discussion (fournisseur contacté, réponse attendue)', { useInnerText: true });
+  await expect(phrase(page)).toHaveText('1 article fournisseur dans 1 article interne · trié par Dépense ↓ · vue : hausses en discussion (fournisseur contacté, réponse attendue)', { useInnerText: true });
   expect(await texte(prix(page))).not.toMatch(/dont \d+ en hausse/);
   await capture(page, '3-phrase-de-la-vue');
 });
