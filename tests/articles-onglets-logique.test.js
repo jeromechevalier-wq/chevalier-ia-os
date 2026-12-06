@@ -50,7 +50,7 @@ describe('Tous les articles sur les onglets', () => {
   test('B1 la liste vise le poste de l’article interne : une clé par article, l’adresse de la fiche, un titre jamais vide', () => {
     const p = posteDeArticle('r1', 'Ciment gris');
     assert.deepEqual([p.cle, p.type, p.titre, p.adresse], [cleDeChose('article', 'r1'), 'article', 'Ciment gris', 'achatsarticles/article/r1']);
-    for (const nom of [null, undefined, '', '   ', 12]) assert.equal(posteDeArticle('r1', nom).titre, 'Article');
+    for (const nom of [null, undefined, '', '   ', 12]) assert.equal(posteDeArticle('r1', nom).titre, 'Article interne');
     assert.equal(posteDeArticle(null, 'x'), null);
     assert.notEqual(posteDeArticle('r1', 'x').cle, posteDeArticle('r2', 'x').cle);
     assert.equal(adresseArticle('a/b c'), 'achatsarticles/article/a%2Fb%20c');
@@ -71,14 +71,14 @@ describe('Tous les articles sur les onglets', () => {
   test('B6 le titre d’un sous-onglet lu : « A · désignation », jamais vide', () => {
     assert.equal(titreSousLu('A', 'Ciment sac'), 'A · Ciment sac');
     assert.equal(titreSousLu('', 'Ciment sac'), 'Ciment sac');
-    assert.equal(titreSousLu('A', ''), 'A · Article lu');
-    assert.equal(titreSousLu(null, null), 'Article lu');
+    assert.equal(titreSousLu('A', ''), 'A · Article fournisseur');
+    assert.equal(titreSousLu(null, null), 'Article fournisseur');
   });
 
   test('B9 la coque lit les trois familles d’adresses de l’article ; fournisseur et chantier sont inchangés', () => {
     const fiche = posteDeChose('achatsarticles/article/r1', lienDe);
     assert.deepEqual([fiche.cle, fiche.chose, fiche.sous], [cleDeChose('article', 'r1'), true, null]);
-    assert.equal(fiche.fiche.titre, 'Fiche de l’article');
+    assert.equal(fiche.fiche.titre, 'Fiche de l’article interne');
     const lu = posteDeChose('achatsarticles/lu/r1/a1', lienDe);
     assert.equal(lu.cle, fiche.cle);
     assert.equal(lu.sous.cle, 'lu:a1');

@@ -53,7 +53,7 @@ test('SU1 la colonne « Surcoût sur un an » : « … » pendant la lecture, pu
   await montantVisible(page, 'a2');
   expect(espaces(await caseSurcout(page, 'a2').innerText())).toBe('≈ 250 €');
   expect(await caseSurcout(page, 'a2').innerText()).toContain('≈ '); // espace insécable après « ≈ »
-  expect(espaces(await caseSurcout(page, 'a1').innerText())).toBe('0 €'); // le moins cher du groupe ne coûte rien en trop
+  expect(espaces(await caseSurcout(page, 'a1').innerText())).toBe('0 €'); // le moins cher de l’article interne ne coûte rien en trop
   expect(await ordre(page)).toEqual(avant); // lire le surcoût ne bouge aucune ligne
   await capturer(page, info, '1-colonne');
 });

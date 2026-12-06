@@ -134,7 +134,7 @@ test('E3 la fenêtre « Contester » : titre, champs dans l’ordre du dessin, d
   const a = alarme();
   assert.equal(titreContester(a), 'Contester la facture FA-1042');
   const champs = champsContester(a, { lettre: 'A', agence: 'Agence Nord · Ville-A', expediteur: 'factures@marchand-materiaux.example' }); // un ancien appelant peut encore passer `expediteur` : il est ignoré
-  assert.deepEqual(champs.map((c) => c.libelle), ['Fournisseur', 'Agence', 'Article', 'Prix négocié', 'Prix facturé', 'Écart']);
+  assert.deepEqual(champs.map((c) => c.libelle), ['Fournisseur', 'Agence', 'Article fournisseur', 'Prix négocié', 'Prix facturé', 'Écart']);
   assert.deepEqual(champs.map((c) => sp(c.valeur)), [`A · ${A}`, 'Agence Nord · Ville-A', 'Ciment CEM II 35 kg (réf. CIM35)', '95,00 € HT le 02/12/2026', '100,00 € HT',
     '+5,00 € × 10 palettes = +50,00 € HT']);
   assert.equal(champs.find((c) => c.cle === 'prix-facture').attention, true);

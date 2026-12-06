@@ -247,7 +247,7 @@ test('P2.15 une vue illisible (M9) : grisée, non cliquable, avec un ⓘ dont la
   });
   await page.locator('#zone-essai-vue [data-action="ouvrir-vues"]').click();
   const menu = page.locator('.menu-pop');
-  await expect(menu.locator('.menu-pop-texte')).toHaveText(['Vues fournies']); // un groupe vide n'est pas montré
+  await expect(menu.locator('.menu-pop-texte')).toHaveText(['Vues fournies']); // un article interne vide n'est pas montré
   const grise = menu.locator('.menu-vue-illisible');
   await expect(grise.locator('button[disabled]')).toHaveText('Acceptées malgré alerte');
   expect(await infos(grise)).toEqual(['Cette vue ne peut pas s’afficher pour le moment.']);

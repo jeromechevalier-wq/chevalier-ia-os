@@ -147,7 +147,7 @@ describe('A.5 l’expéditeur n’est jamais utilisé côté Factures', () => {
   test('A.5 la fenêtre « Contester » n’a plus « Envoyée par » ni le texte sansExpediteur ; la bulle expediteur d’Examiner n’existe plus', () => {
     const a = { fournisseur: 'Fournisseur Essai', designation: 'Ciment', prix_reference: 95, prix_facture: 100, ecart_unitaire: 5, ecart_montant: 50, quantite: 10, unite_prix: 'palette', nbLignes: 1, memePrix: true };
     const champs = champsContester(a, { lettre: 'A', agence: 'Agence Nord', expediteur: 'factures@exemple.test' });
-    assert.deepEqual(champs.map((c) => c.libelle), ['Fournisseur', 'Agence', 'Article', 'Prix négocié', 'Prix facturé', 'Écart']);
+    assert.deepEqual(champs.map((c) => c.libelle), ['Fournisseur', 'Agence', 'Article fournisseur', 'Prix négocié', 'Prix facturé', 'Écart']);
     assert.ok(!champs.some((c) => c.cle === 'expediteur'));
     assert.equal(TEXTES_CONTESTATION.sansExpediteur, undefined);
     assert.equal(BULLES_FACTURE.expediteur, undefined);

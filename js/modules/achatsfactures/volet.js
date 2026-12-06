@@ -33,15 +33,15 @@ export const ONGLETS = Object.freeze([['fournisseurs', 'Fournisseurs', 'building
 const TITRE = Object.fromEntries(ONGLETS.map(([id, libelle]) => [id, libelle]));
 const VIDE_SANS_PLUS = { fournisseurs: 'Aucun fournisseur pour l’instant. Ils naissent des factures lues.', chantiers: 'Aucun chantier pour l’instant.' };
 /** Le bouton « + » de chaque liste : [data-action, libellé]. PR A18 : « + Article » crée un article de référence (fenêtre). */
-const PLUS = { fournisseurs: ['nouveau-fournisseur', 'Fournisseur'], chantiers: ['nouveau-chantier', 'Chantier'], articles: ['nouvel-article', 'Article'] };
-const VIDE = { fournisseurs: 'Aucun fournisseur pour l’instant. Ils naissent des factures lues, ou du bouton « + Fournisseur ».', chantiers: 'Aucun chantier pour l’instant. Ajoute le premier avec le bouton « + Chantier ».', articles: 'Aucun article des fournisseurs pour l’instant. Ils naissent des lignes des factures.', references: 'Aucun article de référence pour l’instant. Ajoute le premier avec le bouton « + Article ».' };
-const ERREUR = { fournisseurs: 'Impossible de lire les fournisseurs. Vérifie ta connexion, puis réessaie.', chantiers: 'Impossible de lire les chantiers. Vérifie ta connexion, puis réessaie.', articles: 'Impossible de lire les articles. Vérifie ta connexion, puis réessaie.', references: 'Impossible de lire les articles de référence. Vérifie ta connexion, puis réessaie.' };
+const PLUS = { fournisseurs: ['nouveau-fournisseur', 'Fournisseur'], chantiers: ['nouveau-chantier', 'Chantier'], articles: ['nouvel-article', 'Article interne'] };
+const VIDE = { fournisseurs: 'Aucun fournisseur pour l’instant. Ils naissent des factures lues, ou du bouton « + Fournisseur ».', chantiers: 'Aucun chantier pour l’instant. Ajoute le premier avec le bouton « + Chantier ».', articles: 'Aucun article des fournisseurs pour l’instant. Ils naissent des lignes des factures.', references: 'Aucun article interne pour l’instant. Ajoute le premier avec le bouton « + Article ».' };
+const ERREUR = { fournisseurs: 'Impossible de lire les fournisseurs. Vérifie ta connexion, puis réessaie.', chantiers: 'Impossible de lire les chantiers. Vérifie ta connexion, puis réessaie.', articles: 'Impossible de lire les articles. Vérifie ta connexion, puis réessaie.', references: 'Impossible de lire les articles internes. Vérifie ta connexion, puis réessaie.' };
 const PHRASE_UNITE = 'L’unité de référence se choisit à la création.';
 /** Le détail d'une ligne de liste quand il n'y a rien à dire (la ligne est un bouton : pas de ⓘ dedans, la raison en toutes lettres, jamais un tiret seul). */
 export const TEXTES_SANS_DETAIL = Object.freeze({ reference: 'Unité non renseignée', chantier: 'Statut et client non renseignés', article: 'Fournisseur et référence non lus' });
 /** Règle du 02/12/2026 (« – » suivi d'un ⓘ) : le texte de la bulle des lignes sans valeur des fiches du volet (lignes qui ne se modifient pas ici). */
 export const BULLES_VOLET = Object.freeze({
-  unite: 'Unité de référence non renseignée : elle se choisit à la création de l’article de référence.',
+  unite: 'Unité de référence non renseignée : elle se choisit à la création de l’article interne.',
   article: 'Non lu sur les factures de cet article.',
   code: 'Code non renseigné : la base l’attribue à la création du chantier.',
   statut: 'Statut non renseigné : il se règle dans l’écran Chantiers.',
@@ -67,7 +67,7 @@ export function creerVolet({ donnees, etatFournisseurs, rechargerFournisseurs, s
   let recherche = '';
   const numeros = { chantiers: 0, articles: 0, references: 0 }; // un compteur PAR liste : la lecture d'une liste ne rend jamais caduque celle de l'autre (sinon sa roue tourne sans fin)
   const cache = { chantiers: { etat: 'vide', lignes: [], perime: false }, articles: { etat: 'vide', lignes: [], perime: false }, references: { etat: 'vide', lignes: [], perime: false } }; // etat : vide | chargement | ok | erreur ; perime : la dernière relecture a échoué, les anciennes lignes sont gardées
-  let ficheReference = false; // PR A18 : la fiche ouverte dans l'onglet Articles est celle d'un article de référence (sinon, d'un article du fournisseur)
+  let ficheReference = false; // PR A18 : la fiche ouverte dans l'onglet Articles est celle d'un article interne (sinon, d'un article fournisseur)
   let origine = null; // l'élément qui avait le focus à l'ouverture : il le retrouve à la fermeture
   let origineAction = null; // son `data-action`, pour le retrouver s'il a été redessiné entre-temps
   // Mode d'emploi de la base (PR 2b) : lu dès la création du volet (avant qu'on l'ouvre, en général) ; null tant qu'il n'est pas lu ou s'il n'existe pas (l'écran reste alors comme avant).
@@ -203,8 +203,8 @@ export function creerVolet({ donnees, etatFournisseurs, rechargerFournisseurs, s
     if (onglet === 'articles') {
       // PR A18 : deux parties, chacune avec ses états (chargement, erreur + Réessayer, vide, sans résultat) ; la recherche filtre les deux.
       const parties = () => [
-        h('section', { class: 'af-partie', dataset: { role: 'partie-references' } }, h('h3', { class: 'af-titre-sec' }, 'Articles de référence'), notePerimee('references'), blocListe('references')),
-        h('section', { class: 'af-partie', dataset: { role: 'partie-articles' } }, h('h3', { class: 'af-titre-sec' }, 'Articles des fournisseurs',
+        h('section', { class: 'af-partie', dataset: { role: 'partie-references' } }, h('h3', { class: 'af-titre-sec' }, 'Articles internes'), notePerimee('references'), blocListe('references')),
+        h('section', { class: 'af-partie', dataset: { role: 'partie-articles' } }, h('h3', { class: 'af-titre-sec' }, 'Articles fournisseurs',
           bulleCadenas(PHRASE_ARTICLE_FOURNISSEUR, 'Articles', 'articles')), notePerimee('articles'), blocListe('articles')), // A17 : la bulle des articles lus sur les factures
       ];
       remplir(corps, outils, zone);
@@ -243,7 +243,7 @@ export function creerVolet({ donnees, etatFournisseurs, rechargerFournisseurs, s
   function ligne(x, quoi = onglet) {
     let contenu; let titre; let detail;
     if (quoi === 'references') {
-      titre = x.nom ?? 'Article sans nom';
+      titre = x.nom ?? 'Article interne sans nom';
       // Une ligne de liste est un bouton : pas de ⓘ dedans (cas 6 et 7) ; la raison est écrite en toutes lettres, jamais un tiret seul.
       detail = [x.unite_reference ? `Unité : ${x.unite_reference}` : null, x.actif === false ? 'mis de côté' : null].filter(Boolean).join(' · ') || TEXTES_SANS_DETAIL.reference;
       contenu = [pastille(icone('bookmark', { taille: 16 })), textes(titre, detail)];
@@ -256,7 +256,7 @@ export function creerVolet({ donnees, etatFournisseurs, rechargerFournisseurs, s
       detail = [LIBELLE_STATUT_CHANTIER[x.statut] ?? x.statut, x.client].filter(Boolean).join(' · ') || TEXTES_SANS_DETAIL.chantier;
       contenu = [pastille(icone('folder-kanban', { taille: 16 })), textes(titre, detail), x.code ? h('span', { class: 'aide' }, x.code) : null];
     } else {
-      titre = x.designation?.trim() || x.reference || 'Article sans nom';
+      titre = x.designation?.trim() || x.reference || 'Article fournisseur sans nom';
       detail = [x.fournisseur, x.reference ? `Réf. ${x.reference}` : null].filter(Boolean).join(' · ') || TEXTES_SANS_DETAIL.article;
       contenu = [pastille(icone('tag', { taille: 16 })), textes(titre, detail), x.unite ? h('span', { class: 'aide' }, x.unite) : null];
     }
@@ -294,12 +294,12 @@ export function creerVolet({ donnees, etatFournisseurs, rechargerFournisseurs, s
         await donnees().renommerReference(x.id, nom);
         if (!vivant) return;
         x.nom = nomRange(nom); // l'enregistrement a réussi : la fiche montre tout de suite le nouveau nom, même si la relecture qui suit échoue
-        toast('Article de référence enregistré', { duree: DUREE_MESSAGE });
+        toast('Article interne enregistré', { duree: DUREE_MESSAGE });
         await charger('references', true);
         if (vivant) dessiner();
       },
     });
-    remplir(corps, titreFiche(x.nom ?? 'Article sans nom', 'Article de référence', icone('bookmark', { taille: 18 })), notePerimee('references'), fiche.element);
+    remplir(corps, titreFiche(x.nom ?? 'Article interne sans nom', 'Article interne', icone('bookmark', { taille: 18 })), notePerimee('references'), fiche.element);
   }
 
   /** « + Article » : une fenêtre (nom, unité de référence), mêmes règles et textes que l'écran Articles. Nom déjà pris : le message, rien n'est créé. Après : la fiche du nouvel article. */
@@ -312,7 +312,7 @@ export function creerVolet({ donnees, etatFournisseurs, rechargerFournisseurs, s
       const nom = h('input', { type: 'text', class: 'champ', maxLength: LIMITES_FICHES.reference, placeholder: 'Par exemple « Ciment gris 35 kg »', 'aria-label': 'Nom', autocomplete: 'off', dataset: { champ: 'nom-reference' } });
       const unite = h('input', { type: 'text', class: 'champ', maxLength: LIMITES_FICHES.unite, placeholder: 'sac, kg, m2 ou u', 'aria-label': 'Unité de référence', autocomplete: 'off', dataset: { champ: 'unite-reference' } });
       const r = await fenetreAction({
-        titre: 'Nouvel article de référence', libelle: 'Enregistrer',
+        titre: 'Nouvel article interne', libelle: 'Enregistrer',
         contenu: () => [
           h('label', { class: 'bloc-champ' }, h('span', { class: 'etiquette' }, 'Nom'), nom),
           h('label', { class: 'bloc-champ' }, h('span', { class: 'etiquette' }, 'Unité de référence'), unite),
@@ -332,7 +332,7 @@ export function creerVolet({ donnees, etatFournisseurs, rechargerFournisseurs, s
         },
       });
       if (!r?.ok || !vivant) { if (vivant && relues && onglet === 'articles' && vue === 'liste') dessiner(); return; } // fenêtre fermée : la liste relue est montrée
-      toast(`Article de référence ajouté : ${nomRange(nom.value)}`, { duree: DUREE_MESSAGE });
+      toast(`Article interne ajouté : ${nomRange(nom.value)}`, { duree: DUREE_MESSAGE });
       if (relues) { if (onglet === 'articles' && !saisieEnCours()) dessiner(); } else await charger('references', true);
       if (!vivant || !ouvert || onglet !== 'articles') return;
       const id = r.resultat?.article_reference_id;
@@ -348,7 +348,7 @@ export function creerVolet({ donnees, etatFournisseurs, rechargerFournisseurs, s
     const x = cache[onglet].lignes.find((l) => l.id === cle);
     if (!x) { const etat = cache[onglet].etat; if (etat === 'chargement' || etat === 'vide') remplir(corps, roue()); else if (etat === 'erreur') ficheIllisible(onglet); else introuvable(onglet); return; }
     if (onglet === 'articles') {
-      remplir(corps, titreFiche(x.designation?.trim() || x.reference || 'Article sans nom', 'Fiche article', icone('tag', { taille: 18 })),
+      remplir(corps, titreFiche(x.designation?.trim() || x.reference || 'Article fournisseur sans nom', 'Fiche article fournisseur', icone('tag', { taille: 18 })),
         creerFiche({ lignes: selonBase('articles', [
           { cle: 'fournisseur', champBase: 'fournisseur_id', libelle: 'Fournisseur', valeur: x.fournisseur ?? '—', manque: BULLES_VOLET.article }, { cle: 'reference', champBase: 'reference', libelle: 'Référence', valeur: x.reference ?? '—', manque: BULLES_VOLET.article },
           { cle: 'designation', champBase: 'designation', libelle: 'Désignation', valeur: x.designation ?? '—', manque: BULLES_VOLET.article }, { cle: 'unite', champBase: 'unite', libelle: 'Unité', valeur: x.unite ?? '—', manque: BULLES_VOLET.article },

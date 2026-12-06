@@ -96,7 +96,7 @@ export const lienNegociationDecision = (id) => `tableauachats/negociations/decis
 export const decisionDuLien = (segs) => (segs?.[1] === 'decision' ? String((segs ?? []).slice(2).join('/')).trim() : '');
 
 /** Le nom d'un article pour l'écran : la désignation, sinon la référence du fournisseur (jamais une case vide). */
-export const nomArticle = (l) => l.designation ?? l.reference_fournisseur ?? 'Article sans nom';
+export const nomArticle = (l) => l.designation ?? l.reference_fournisseur ?? 'Article fournisseur sans nom';
 
 /**
  * La négociation en cours d'un article, pour sa carte de Prix et hausses : la ligne dont la décision n'est pas remplacée (decision_archivee_le vide), la plus récente.
@@ -357,7 +357,7 @@ export function pastillesFiltres(criteres, lettres = new Map()) {
     const noms = ETATS_DISCUSSION.filter((e) => c.etats.includes(e)).map((e) => LIBELLES_ETAT_DISCUSSION[e]);
     sortie.push({ cle: 'etats', libelle: etatsEnCours(c.etats) ? `État : en cours (${noms.join(', ')})` : `État : ${noms.join(', ')}` });
   }
-  if (c.article.trim()) sortie.push({ cle: 'article', libelle: `Article : contient « ${c.article.trim()} »` });
+  if (c.article.trim()) sortie.push({ cle: 'article', libelle: `Article fournisseur : contient « ${c.article.trim()} »` });
   if (c.fournisseurs.length) sortie.push({ cle: 'fournisseurs', libelle: `Fournisseur : ${c.fournisseurs.map((id) => lettres.get(id)?.lettre ?? '?').sort().join(', ')}` });
   if (c.depuisDu || c.depuisAu) sortie.push({ cle: 'depuis', libelle: `Depuis : ${intervalleDates(c.depuisDu, c.depuisAu)}` });
   if (c.avantDe || c.avantA) sortie.push({ cle: 'avant', libelle: `Prix facturé : ${intervalle(c.avantDe, c.avantA, ' €')}` });
@@ -385,7 +385,7 @@ export function retirerCritere(criteres, cle) {
 // ------------------------------------------------------------------ Le tri
 /** Les colonnes du tableau (id = tri et groupe de la fenêtre « Filtres »). Les deux « En jeu » ont chacune leur en-tête (plus de sur-titre, retouche du 03/12/2026). */
 export const COLONNES = Object.freeze([
-  Object.freeze({ id: 'article', libelle: 'Article' }), Object.freeze({ id: 'fournisseur', libelle: 'Fourn.' }),
+  Object.freeze({ id: 'article', libelle: 'Article fournisseur' }), Object.freeze({ id: 'fournisseur', libelle: 'Fourn.' }),
   Object.freeze({ id: 'prix_reference', libelle: 'Prix de réf.', droite: true, sansTri: true, sansFiltre: true }), Object.freeze({ id: 'prix_avant', libelle: 'Prix facturé', droite: true }),
   Object.freeze({ id: 'prix_obtenu', libelle: MOTS.prixConvenu, droite: true }), Object.freeze({ id: 'somme_remboursee', libelle: MOTS.sommeRemboursee, droite: true, sansTri: true, sansFiltre: true }),
   Object.freeze({ id: 'en_jeu', libelle: 'En jeu / an (dernier prix)', titre: 'En jeu / an', sous: 'dernier prix', droite: true }), Object.freeze({ id: 'en_jeu_moyen', libelle: 'En jeu / an (prix moyen)', titre: 'En jeu / an', sous: 'prix moyen', droite: true }),
@@ -394,7 +394,7 @@ export const COLONNES = Object.freeze([
 /** Les critères du menu « Trier par » (le critère de départ d'abord) : id, libellé, sens de départ. */
 export const CRITERES_TRI = Object.freeze([
   Object.freeze({ id: 'en_jeu', libelle: 'En jeu au dernier prix', sens: 'desc' }), Object.freeze({ id: 'en_jeu_moyen', libelle: 'En jeu au prix moyen', sens: 'desc' }),
-  Object.freeze({ id: 'depuis', libelle: 'Depuis', sens: 'asc' }), Object.freeze({ id: 'article', libelle: 'Article', sens: 'asc' }), Object.freeze({ id: 'fournisseur', libelle: 'Fournisseur', sens: 'asc' }),
+  Object.freeze({ id: 'depuis', libelle: 'Depuis', sens: 'asc' }), Object.freeze({ id: 'article', libelle: 'Article fournisseur', sens: 'asc' }), Object.freeze({ id: 'fournisseur', libelle: 'Fournisseur', sens: 'asc' }),
   Object.freeze({ id: 'etat', libelle: 'État', sens: 'asc' }), Object.freeze({ id: 'prix_avant', libelle: 'Prix facturé', sens: 'desc' }), Object.freeze({ id: 'prix_obtenu', libelle: 'Prix convenu', sens: 'asc' }),
 ]);
 export const TRI_DEFAUT = Object.freeze({ critere: 'en_jeu', sens: 'desc' });
@@ -500,7 +500,7 @@ export function fichierNegociations(lignes, lettres = new Map(), jour = '') {
   return {
     nom: 'negociations',
     // Les colonnes nouvelles sont aux places des six colonnes « contestation » d'avant (« Type » est retirée) ; « Quantité », « Contacté le » et « Contacté par » sont à la fin.
-    entetes: ['Article', 'Référence', 'Fournisseur (lettre)', 'Fournisseur', 'État', 'Depuis', 'Résultat noté le', 'Noté par', 'Dernier prix facturé', 'Date du dernier prix facturé', 'Prix moyen sur 12 mois', 'Mois couverts',
+    entetes: ['Article fournisseur', 'Référence', 'Fournisseur (lettre)', 'Fournisseur', 'État', 'Depuis', 'Résultat noté le', 'Noté par', 'Dernier prix facturé', 'Date du dernier prix facturé', 'Prix moyen sur 12 mois', 'Mois couverts',
       'Prix convenu', 'Accord valable jusqu’au', 'Note', 'En jeu sur un an : au dernier prix', 'En jeu sur un an : au prix moyen', 'En jeu : nature', 'Remarque',
       'Facture d’origine', 'Date de la facture', 'Prix de référence', 'Prix facturé sur la facture d’origine', 'Écart demandé', 'Somme remboursée', 'Quantité', 'Contacté le', 'Contacté par', 'Prix de référence avant la négociation', 'Note de suivi'],
     lignes: (lignes ?? []).map((l) => [nomArticle(l), l.reference_fournisseur ?? '', lettres.get(l.fournisseur_id)?.lettre ?? '', l.fournisseur, LIBELLES_ETAT_DISCUSSION[l.etat_discussion] ?? l.etat_discussion, date(l.depuis),

@@ -221,28 +221,28 @@ describe('critère 7 : refuser une suggestion, corriger un validé', () => {
     expect(avertissementAvantValidation('a_rapprocher')).toBeNull()
   })
   it('7 : résultat « tout est passé » : groupes, articles, articles sans jumeau qui restent à rapprocher', () => {
-    expect(phraseSuggestions({ suggestions: 95, groupes: 30, ignorees: 0, articles_envoyes: 166 })).toBe('L’IA a proposé 30 groupes (95 articles). 71 articles n’ont trouvé aucun équivalent et restent à rapprocher. Vérifie-les avant de valider.')
-    expect(phraseSuggestions({ suggestions: 2, groupes: 1, articles_envoyes: 3 })).toBe('L’IA a proposé 1 groupe (2 articles). 1 article n’a trouvé aucun équivalent et reste à rapprocher. Vérifie-les avant de valider.')
-    expect(phraseSuggestions({ suggestions: 2, groupes: 1, articles_envoyes: 2 })).toBe('L’IA a proposé 1 groupe (2 articles). Vérifie-les avant de valider.')
-    expect(phraseSuggestions({ suggestions: 0, groupes: 0, articles_envoyes: 40 })).toBe('L’IA n’a trouvé aucun groupe : aucun des 40 articles à rapprocher n’a trouvé d’équivalent.')
-    expect(phraseSuggestions({ suggestions: 0, groupes: 0, ignorees: 0 })).toBe('Aucun nouveau groupe d’articles à rapprocher.')
+    expect(phraseSuggestions({ suggestions: 95, groupes: 30, ignorees: 0, articles_envoyes: 166 })).toBe('L’IA a proposé 30 articles internes (95 articles fournisseurs). 71 articles fournisseurs n’ont trouvé aucun équivalent et restent à rapprocher. Vérifie-les avant de valider.')
+    expect(phraseSuggestions({ suggestions: 2, groupes: 1, articles_envoyes: 3 })).toBe('L’IA a proposé 1 article interne (2 articles fournisseurs). 1 article fournisseur n’a trouvé aucun équivalent et reste à rapprocher. Vérifie-les avant de valider.')
+    expect(phraseSuggestions({ suggestions: 2, groupes: 1, articles_envoyes: 2 })).toBe('L’IA a proposé 1 article interne (2 articles fournisseurs). Vérifie-les avant de valider.')
+    expect(phraseSuggestions({ suggestions: 0, groupes: 0, articles_envoyes: 40 })).toBe('L’IA n’a trouvé aucun article interne : aucun des 40 articles fournisseurs à rapprocher n’a trouvé d’équivalent.')
+    expect(phraseSuggestions({ suggestions: 0, groupes: 0, ignorees: 0 })).toBe('Aucun nouvel article interne à rapprocher.')
   })
   it('20 : l’IA s’est arrêtée avant la fin : groupes gardés, reste approximatif, « Clique encore pour continuer »', () => {
-    expect(phraseSuggestions({ suggestions: 9, groupes: 4, ignorees: 0, partiel: true, reste: 52 })).toBe('L’IA s’est arrêtée avant la fin (limite atteinte). 4 groupes ont été proposés; il reste environ 52 articles à traiter. Clique encore pour continuer.')
-    expect(phraseSuggestions({ suggestions: 2, groupes: 1, partiel: true, reste: 1 })).toBe('L’IA s’est arrêtée avant la fin (limite atteinte). 1 groupe a été proposé; il reste environ 1 article à traiter. Clique encore pour continuer.')
-    expect(phraseSuggestions({ suggestions: 2, groupes: 1, partiel: true, reste: 0 })).toBe('L’IA s’est arrêtée avant la fin (limite atteinte). 1 groupe a été proposé. Clique encore pour continuer.')
+    expect(phraseSuggestions({ suggestions: 9, groupes: 4, ignorees: 0, partiel: true, reste: 52 })).toBe('L’IA s’est arrêtée avant la fin (limite atteinte). 4 articles internes ont été proposés; il reste environ 52 articles fournisseurs à traiter. Clique encore pour continuer.')
+    expect(phraseSuggestions({ suggestions: 2, groupes: 1, partiel: true, reste: 1 })).toBe('L’IA s’est arrêtée avant la fin (limite atteinte). 1 article interne a été proposé; il reste environ 1 article fournisseur à traiter. Clique encore pour continuer.')
+    expect(phraseSuggestions({ suggestions: 2, groupes: 1, partiel: true, reste: 0 })).toBe('L’IA s’est arrêtée avant la fin (limite atteinte). 1 article interne a été proposé. Clique encore pour continuer.')
   })
   it('21 : arrêt de l’IA sans aucun groupe : phrase claire ; partiel absent ou faux : phrase habituelle', () => {
-    expect(phraseSuggestions({ suggestions: 0, groupes: 0, partiel: true, reste: 80 })).toBe('L’IA s’est arrêtée avant la fin (limite atteinte) sans avoir pu proposer de groupe. Clique encore pour réessayer.')
-    expect(phraseSuggestions({ suggestions: 4, groupes: 2, ignorees: 0, partiel: false })).toBe('L’IA a proposé 2 groupes (4 articles). Vérifie-les avant de valider.')
-    expect(phraseSuggestions({ suggestions: 0, groupes: 0, ignorees: 0, partiel: false })).toBe('Aucun nouveau groupe d’articles à rapprocher.')
+    expect(phraseSuggestions({ suggestions: 0, groupes: 0, partiel: true, reste: 80 })).toBe('L’IA s’est arrêtée avant la fin (limite atteinte) sans avoir pu proposer d’article interne. Clique encore pour réessayer.')
+    expect(phraseSuggestions({ suggestions: 4, groupes: 2, ignorees: 0, partiel: false })).toBe('L’IA a proposé 2 articles internes (4 articles fournisseurs). Vérifie-les avant de valider.')
+    expect(phraseSuggestions({ suggestions: 0, groupes: 0, ignorees: 0, partiel: false })).toBe('Aucun nouvel article interne à rapprocher.')
   })
   it('26 : un seul article libre : phrase au singulier, sans dire que l’IA a cherché', () => {
-    expect(phraseSuggestions({ suggestions: 0, groupes: 0, ignorees: 0, articles_envoyes: 1 })).toBe('Il ne reste qu’un article à rapprocher : pas de groupe possible.')
+    expect(phraseSuggestions({ suggestions: 0, groupes: 0, ignorees: 0, articles_envoyes: 1 })).toBe('Il ne reste qu’un article fournisseur à rapprocher : pas d’article interne possible.')
   })
   it('25 : « sans jumeau » seulement si rien n’a été écarté ; « au moins » quand le catalogue est plein (400)', () => {
-    expect(phraseSuggestions({ suggestions: 4, groupes: 2, ignorees: 3, articles_envoyes: 20 })).toBe('L’IA a proposé 2 groupes (4 articles). 16 articles restent à rapprocher (certains n’ont trouvé aucun équivalent, d’autres ont été écartés). Vérifie-les avant de valider.')
-    expect(phraseSuggestions({ suggestions: 0, groupes: 0, ignorees: 0, lignes_ignorees: 2, articles_envoyes: 20 })).toBe('L’IA n’a proposé aucun groupe utilisable : une partie de sa réponse était hors format ou refusée. Les 20 articles restent à rapprocher.')
+    expect(phraseSuggestions({ suggestions: 4, groupes: 2, ignorees: 3, articles_envoyes: 20 })).toBe('L’IA a proposé 2 articles internes (4 articles fournisseurs). 16 articles fournisseurs restent à rapprocher (certains n’ont trouvé aucun équivalent, d’autres ont été écartés). Vérifie-les avant de valider.')
+    expect(phraseSuggestions({ suggestions: 0, groupes: 0, ignorees: 0, lignes_ignorees: 2, articles_envoyes: 20 })).toBe('L’IA n’a proposé aucun article interne utilisable : une partie de sa réponse était hors format ou refusée. Les 20 articles fournisseurs restent à rapprocher.')
     expect(phraseSuggestions({ suggestions: 4, groupes: 2, partiel: true, reste: 300, articles_envoyes: 400 })).toMatch(/il reste au moins 300 articles/)
   })
   it('22 : erreur sans rien écrit (délai, pas de réponse) : phrase claire sans terme technique ; autre code : phrase habituelle', () => {
@@ -280,7 +280,7 @@ describe('critère 8 : cas vide et cas d’erreur', () => {
     expect(messageServeur(400, { erreur: 'Le coefficient doit être un nombre plus grand que zéro' })).toMatch(/coefficient/)
     expect(messageServeur(500, { erreur: 'détail technique' })).toBe(MESSAGE_GENERIQUE)
     expect(messageServeur(503, { erreur: 'L’IA n’a pas répondu.' })).toBe(MESSAGE_GENERIQUE)
-    expect(messageErreur(new ErreurDecision('Cet article ou cet article de référence n’existe pas (ou plus) : recharge la liste puis réessaie.', 'article_introuvable'))).toMatch(/n’existe pas/)
+    expect(messageErreur(new ErreurDecision('Cet article ou cet article interne n’existe pas (ou plus) : recharge la liste puis réessaie.', 'article_introuvable'))).toMatch(/n’existe pas/)
     expect(messageErreur('pas une erreur')).toBe(MESSAGE_GENERIQUE)
     expect(messageErreur(new Error('  '))).toBe(MESSAGE_GENERIQUE)
   })
@@ -370,9 +370,9 @@ describe('A57 : refuser une suggestion rend l’article libre, plus d’état «
   it('031 : dissociation : corps sans identité, erreurs relues, textes en français simple tutoyés', () => {
     expect(corpsDissociation('a1')).toEqual({ article_fournisseur_id: 'a1' })
     for (const c of ['rapprochement_introuvable', 'rapprochement_non_valide']) expect(CODES_A_RELIRE).toContain(c)
-    expect(TEXTE_CONFIRMATION_DISSOCIATION).toBe('Sortir cet article du groupe ? Les prix de l’historique de cet article ne seront plus ramenés à l’article interne. Il redeviendra à rapprocher.')
-    expect(TEXTE_DISSOCIE_ANNULABLE).toBe('Sorti du groupe.')
-    expect(messageDissociationImpossible(new Error('Panne.'))).toBe('La sortie du groupe n’a pas pu être faite : Panne.')
+    expect(TEXTE_CONFIRMATION_DISSOCIATION).toBe('Sortir cet article de l’article interne ? Les prix de l’historique de cet article ne seront plus ramenés à l’article interne. Il redeviendra à rapprocher.')
+    expect(TEXTE_DISSOCIE_ANNULABLE).toBe('Sorti de l’article interne.')
+    expect(messageDissociationImpossible(new Error('Panne.'))).toBe('La sortie de l’article interne n’a pas pu être faite : Panne.')
     expect(messageAnnulationDissociationImpossible(null)).toMatch(/pas pu être annulée/)
   })
   it('A43b-4 : défaire le groupe : un seul appel pour les liens validés d’une même référence quand le groupe est défait ; sinon la série d’avant', () => {
@@ -385,7 +385,7 @@ describe('A57 : refuser une suggestion rend l’article libre, plus d’état «
     expect(p.referenceId).toBe('r1')
     expect(p.dissocies.map((x) => x.x.article.id)).toEqual(['a1', 'a3'])
     expect(p.reste.map((x) => x.x.article.id)).toEqual(['a2'])
-    expect(planDefaireGroupe(tous, false)).toBeNull()                                         // groupe de 3 ou plus qui perd un article : la série
+    expect(planDefaireGroupe(tous, false)).toBeNull()                                         // article interne de 3 ou plus qui perd un article : la série
     expect(planDefaireGroupe([s('a1', 'dissocier'), s('a2', 'refuser')], true)).toBeNull()      // un seul lien validé : dissocier suffit
     expect(planDefaireGroupe([s('a1', 'dissocier'), s('a2', 'dissocier', 'r2')], true)).toBeNull() // deux références : jamais un seul appel
     // Relecture Fable : une ligne sans rapprochement relu prend la référence de la fenêtre (jamais null, sinon la série d'avant et « défais tout le groupe » en boucle).
@@ -458,13 +458,13 @@ describe('A39-2 vue table (29/11/2026) : un filtre par colonne du tableau affich
     expect(noms({ article: 'inox' })).toEqual([])
     expect(noms({ tailles: ['groupe'] })).toEqual(['Sac de ciment 25 kg'])
     expect(noms({ tailles: ['seul'] })).toEqual(['Vis à bois 5x50'])
-    expect(noms({ prixDe: '10', prixA: '20' })).toEqual(['Sac de ciment 25 kg']) // 12 € est dans le groupe
+    expect(noms({ prixDe: '10', prixA: '20' })).toEqual(['Sac de ciment 25 kg']) // 12 € est dans l’article interne
     expect(lignesAssociations(liste, { ...CRITERES_ARTICLES_VIDES, etats: ['valide'] }, { critere: 'etat', sens: 'desc' }).map((l) => l.nb)).toEqual([2, 1])
   })
   it('A39-2-2c compte, pastilles, retrait, entonnoir en couleur ; « Groupe / Sans équivalent » n’existe que dans l’onglet « Rapprochés »', () => {
     const c = { ...CRITERES_ARTICLES_VIDES, article: 'vis', prixDe: '1', prixA: '', tailles: ['seul'], fournisseurs: ['ALPHA'] }
     expect(nombreFiltresArticles(c)).toBe(4)
-    expect(pastillesArticles(c).map((p) => sansEspaces(p.libelle))).toEqual(['ALPHA', 'Article contient « vis »', 'Prix à partir de 1,00 €'])
+    expect(pastillesArticles(c).map((p) => sansEspaces(p.libelle))).toEqual(['ALPHA', 'Article fournisseur contient « vis »', 'Prix à partir de 1,00 €'])
     expect(pastillesArticles(c, true).map((p) => p.libelle).at(-1)).toBe('Rapprochement : Sans équivalent') // A75 : « Seul » renommé
     expect(pastillesArticles(c, true).reduce((x, p) => retirerPastille(x, p), c)).toEqual(CRITERES_ARTICLES_VIDES)
     expect(colonneFiltreeArticle(c, 'article')).toBe(true)

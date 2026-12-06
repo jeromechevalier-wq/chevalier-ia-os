@@ -564,7 +564,7 @@ export const GROUPES_MENU = geler([
         { module: 'tableauachats', chemin: 'tableauachats/tableau/hausses', libelle: 'Hausses de prix', icone: 'arrow-up', compteur: { cle: 'achats.hausses-a-traiter', couleur: 'jaune', texte: 'hausses à traiter' } },
         // Négociation des hausses (dessin validé le 01/12/2026, v3b 1a-1b) : l'écran « Négociations » ; le nombre jaune = les négociations à traiter (« À négocier » sans résultat), compté par la base.
         { module: 'tableauachats', chemin: 'tableauachats/negociations', libelle: 'Négociations', icone: 'handshake', compteur: { cle: 'achats.negociations-a-traiter', couleur: 'jaune', texte: 'négociations à traiter' } },
-        { module: 'achatsarticles', chemin: 'achatsarticles/liste/suggestions', libelle: 'Articles à grouper', icone: 'tag', compteur: { cle: 'achats.articles-suggestions', couleur: 'gris' } },
+        { module: 'achatsarticles', chemin: 'achatsarticles/liste/suggestions', libelle: 'Articles à rapprocher', icone: 'tag', compteur: { cle: 'achats.articles-suggestions', couleur: 'gris' } },
       ] },
       { titre: 'Références', entrees: [
         { module: 'achatsfournisseurs', chemin: 'achatsfournisseurs/liste', libelle: 'Fournisseurs', icone: 'building-2', prefixe: 'achatsfournisseurs' },

@@ -1,4 +1,4 @@
-// PR « Articles à grouper sur les onglets à deux niveaux » (rang 4 sur 4, 05/12/2026) : tests logiques, sans serveur ni navigateur.
+// PR « Articles à rapprocher sur les onglets à deux niveaux » (rang 4 sur 4, 05/12/2026) : tests logiques, sans serveur ni navigateur.
 //  G1 le jeton (stable, relisible) et les adresses ; G2 la coque lit « Nouvel article » et le sous-onglet « Rapprochement » de l'article ; G3 fermerSous ; G4 la mémoire d'origine (Annuler revient à la bonne liste) ;
 //  G5 les restants (groupes, pas articles) et les textes ; G6 verrous de code (fenêtre gardée en repli, aucun prénom, aucune couleur en dur, crochet verrouillé, pas de .catch qui avale).
 import { test, describe } from 'node:test';
@@ -86,10 +86,10 @@ describe('G2 la coque lit les deux adresses', () => {
 });
 
 describe('G4 la mémoire d’origine', () => {
-  test('G4 sans mémoire : « Articles à grouper »', () => {
+  test('G4 sans mémoire : « Articles à rapprocher »', () => {
     const c = cibleDeRetour('inconnu');
     assert.equal(c.type, ORIGINE_PAR_DEFAUT.type);
-    assert.equal(c.titre, 'Articles à grouper');
+    assert.equal(c.titre, 'Articles à rapprocher');
     assert.equal(c.adresse, c.type);
   });
   test('G4 le rapprochement lancé depuis « Tous les articles » revient à « Tous les articles »', () => {

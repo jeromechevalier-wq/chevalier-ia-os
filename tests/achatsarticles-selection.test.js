@@ -29,8 +29,8 @@ describe('1 : une seule liste plate, pastille de rapprochement, filtres en un cl
     expect(filtrerArticles(liste, CRITERES_ARTICLES_VIDES)).toHaveLength(10)
     const t = taillesGroupes(liste), ts = taillesAvecSuggestions(liste)
     expect(pastilleLigne(de('l1'), t).texte).toBe('À rapprocher')
-    expect(pastilleLigne(de('s1'), t, ts).texte).toBe('À valider · groupe de 3')
-    expect(pastilleLigne(de('c1'), t).texte).toBe('Groupe « Ciment » · 2')
+    expect(pastilleLigne(de('s1'), t, ts).texte).toBe('À valider · article interne de 3')
+    expect(pastilleLigne(de('c1'), t).texte).toBe('Article interne « Ciment » · 2')
     expect(pastilleLigne(de('s1'), t, ts).etincelle).toBe(true)
     expect(pastilleLigne(de('c1'), t).etincelle).toBe(false)
     // Un groupe rapproché qui avait été proposé par l'IA : infobulle avec le nom de la personne.
@@ -68,7 +68,7 @@ describe('1 : une seule liste plate, pastille de rapprochement, filtres en un cl
 
 describe('3 : la barre d’action : un seul bouton, dont le nom dépend de la sélection', () => {
   it('3 : la phrase dit combien d’articles sont cochés, déjà en groupe et libres', () => {
-    expect(analyserSelection(liste, ['c1', 'l1', 'l2']).phrase).toBe('3 articles cochés : 1 déjà en groupe, 2 libres')
+    expect(analyserSelection(liste, ['c1', 'l1', 'l2']).phrase).toBe('3 articles cochés : 1 déjà dans un article interne, 2 libres')
     expect(phraseSelection(1, 0)).toBe('1 article coché : 1 libre')
     expect(analyserSelection(liste, []).type).toBe('aucune')
   })
@@ -85,7 +85,7 @@ describe('3 : la barre d’action : un seul bouton, dont le nom dépend de la s�
   it('3b : un groupe + des articles libres → « Ajouter au groupe « nom » » (le duo devient trio) ; les membres gardent leur coefficient', () => {
     const a = analyserSelection(liste, ['c1', 'l1'])
     expect(a.type).toBe('ajouter')
-    expect(a.libelle).toBe('Ajouter au groupe « Ciment »')
+    expect(a.libelle).toBe('Ajouter à l’article interne « Ciment »')
     expect(a.groupes[0].membres.map((m) => m.article.id)).toEqual(['c1', 'c2'])
     // Seul l'article libre demande un coefficient ; les membres sont montrés sans changement.
     expect(lignesDeRegroupement(a).map((l) => l.x.article.id)).toEqual(['l1'])
@@ -102,7 +102,7 @@ describe('3 : la barre d’action : un seul bouton, dont le nom dépend de la s�
       expect(a.aide).toBe(TEXTE_DEUX_GROUPES)
     }
     expect(TEXTE_DEUX_GROUPES).toMatch(/décoche ses articles et clique sur « Enregistrer »/)
-    expect(TEXTE_DEUX_GROUPES).toMatch(/Ajouter au groupe/)
+    expect(TEXTE_DEUX_GROUPES).toMatch(/Ajouter à l’article interne/)
     expect(TEXTE_DEUX_GROUPES).not.toMatch(/fusion/i)
   })
   it('3c : après la sortie (décocher puis « Enregistrer »), les articles redeviennent « À rapprocher » et se cochent avec l’autre groupe pour « Ajouter au groupe »', () => {
@@ -113,7 +113,7 @@ describe('3 : la barre d’action : un seul bouton, dont le nom dépend de la s�
     expect(pastilleLigne(de2('c1'), taillesGroupes(apres)).texte).toBe('À rapprocher')
     const a = analyserSelection(apres, ['c1', 'c2', 'k1'])
     expect(a.type).toBe('ajouter')
-    expect(a.libelle).toBe('Ajouter au groupe « Colle »')
+    expect(a.libelle).toBe('Ajouter à l’article interne « Colle »')
     expect(lignesDeRegroupement(a).map((l) => l.x.article.id)).toEqual(['c1', 'c2'])
   })
   it('3d : sélection impossible (un seul article en groupe, ou deux du même groupe) : pas de bouton, un texte d’aide ; A75 : un seul libre = « Sans équivalent »', () => {
@@ -170,7 +170,7 @@ describe('« Valider le groupe » montre aussi les articles déjà validés de l
   const arts = [art('b1', 'Béton cellulaire 60x25x20'), art('b2', 'Chausson béton cellulaire 60x25x20', 'BETA')]
   const l2 = construireListe(arts, [rap('b1', 'R-beton', 1, true), rap('b2', 'R-beton', 1, false)], [ref('R-beton', 'Béton cellulaire')], new Map())
   it('un groupe de 2 = 2 articles visibles : le suggéré à valider + le validé en lecture seule ; le « groupe de N » compte validés + suggérés', () => {
-    expect(pastilleLigne(l2[1], taillesGroupes(l2), taillesAvecSuggestions(l2)).texte).toBe('À valider · groupe de 2')
+    expect(pastilleLigne(l2[1], taillesGroupes(l2), taillesAvecSuggestions(l2)).texte).toBe('À valider · article interne de 2')
     expect(dejaValidesDeReference(l2, 'R-beton', ['b2']).map((x) => x.article.id)).toEqual(['b1'])
     // Les articles de la fenêtre ne sont pas comptés deux fois ; une autre référence n'est pas mélangée.
     expect(dejaValidesDeReference(l2, 'R-beton', ['b1', 'b2'])).toEqual([])
@@ -205,17 +205,17 @@ describe('A43a : un rapprochement à un seul article affiche « Sans équivalent
     expect(analyserSelection(ls, ['m1', 'l1']).phrase).toBe('2 articles cochés : 1 sans équivalent, 1 libre')
     expect(analyserSelection(ls, ['m1', 'l1']).libelle).toBe('Rapprocher de « Murs en agglo 20 cm, main-d’œuvre »')
     expect(analyserSelection(ls, ['m1']).aide).toBe(TEXTE_COCHE_UN_LIBRE_SEUL)
-    for (const x of ls) expect(pastilleLigne(x, t, taillesAvecSuggestions(ls)).texte).not.toMatch(/· 1$|groupe de 1/)
+    for (const x of ls) expect(pastilleLigne(x, t, taillesAvecSuggestions(ls)).texte).not.toMatch(/· 1$|article interne de 1/)
   })
 
   it('A43a-2 : un groupe de 2 articles affiche toujours « Groupe « nom » · 2 » (vert) et « Groupe · 2 »', () => {
-    expect(pastilleLigne(d('c1'), t).texte).toBe('Groupe « Ciment » · 2')
+    expect(pastilleLigne(d('c1'), t).texte).toBe('Article interne « Ciment » · 2')
     expect(pastilleLigne(d('c1'), t).badge).toBe('badge-succes')
     const ciment = lignesAssociations(ls, { ...CRITERES_ARTICLES_VIDES, etats: ['valide'] }, TRI_ARTICLES_DEFAUT).find((l) => l.referenceId === 'R-ciment')
-    expect(textePastilleAssociation(ciment)).toBe('Groupe · 2')
+    expect(textePastilleAssociation(ciment)).toBe('Article interne · 2')
     expect(badgePastilleAssociation(ciment)).toBe('badge-succes')
-    expect(analyserSelection(ls, ['c1', 'l1']).phrase).toBe('2 articles cochés : 1 déjà en groupe, 1 libre')
-    expect(analyserSelection(ls, ['c1', 'l1']).libelle).toBe('Ajouter au groupe « Ciment »')
+    expect(analyserSelection(ls, ['c1', 'l1']).phrase).toBe('2 articles cochés : 1 déjà dans un article interne, 1 libre')
+    expect(analyserSelection(ls, ['c1', 'l1']).libelle).toBe('Ajouter à l’article interne « Ciment »')
   })
 
   it('A43a-3 : le filtre « Rapprochés » et le compteur restent cohérents : un « Sans équivalent » validé y reste compté comme un article rapproché (comptage inchangé)', () => {
@@ -241,7 +241,7 @@ describe('A58 : une suggestion de l’IA n’est jamais comptée comme un rappro
   const t = taillesGroupes(ls), ts = taillesAvecSuggestions(ls)
 
   it('A58-1 : un article « À valider · groupe de 4 » + un article refusé = 2 articles libres, le bandeau propose « Rapprocher ces 2 articles »', () => {
-    expect(pastilleLigne(d('s1'), t, ts).texte).toBe('À valider · groupe de 4')
+    expect(pastilleLigne(d('s1'), t, ts).texte).toBe('À valider · article interne de 4')
     expect(pastilleLigne(d('z1'), t, ts).texte).toBe('À rapprocher') // A57 : un ancien refus (5e argument, ignoré) laisse l'article libre
     const a = analyserSelection(ls, ['z1', 's1'])
     expect(a.libres.map((x) => x.article.id)).toEqual(['s1', 'z1'])
@@ -255,8 +255,8 @@ describe('A58 : une suggestion de l’IA n’est jamais comptée comme un rappro
   })
   it('A58-2 : un article vraiment groupé (rapprochement validé) reste « déjà en groupe » ; la suggestion cochée avec lui est libre', () => {
     const a = analyserSelection(ls, ['c1', 's1'])
-    expect(a.phrase).toBe('2 articles cochés : 1 déjà en groupe, 1 libre')
-    expect(a.libelle).toBe('Ajouter au groupe « Ciment »')
+    expect(a.phrase).toBe('2 articles cochés : 1 déjà dans un article interne, 1 libre')
+    expect(a.libelle).toBe('Ajouter à l’article interne « Ciment »')
     // Les membres du groupe sont les 3 articles VALIDÉS (la suggestion x1 pour ce groupe n'en fait pas partie).
     expect(a.groupes[0].membres.map((m) => m.article.id)).toEqual(['c1', 'c2', 'c3'])
     // Deux groupes VALIDÉS cochés : toujours interdit.
@@ -274,15 +274,15 @@ describe('A58 : une suggestion de l’IA n’est jamais comptée comme un rappro
   })
   it('A58-5 : taille d’un groupe : groupe validé de 3 + 1 suggestion = « · 3 » (pastille de la ligne) ; la suggestion garde « À valider · groupe de 4 »', () => {
     expect(t.get('R-ciment')).toBe(3)
-    expect(pastilleLigne(d('c1'), t, ts).texte).toBe('Groupe « Ciment » · 3')
-    expect(pastilleLigne(d('x1'), t, ts).texte).toBe('À valider · groupe de 4')
+    expect(pastilleLigne(d('c1'), t, ts).texte).toBe('Article interne « Ciment » · 3')
+    expect(pastilleLigne(d('x1'), t, ts).texte).toBe('À valider · article interne de 4')
     expect(pastilleLigne(d('x1'), t, ts).etincelle).toBe(true)
     // Un groupe seulement suggéré n'a aucun article validé.
     expect(t.has('R-sable')).toBe(false)
     // A75-2.2 : la 1re pastille reste « · 3 » (validés seulement) ; une 2e dit qu'il reste 1 suggestion. La suggestion n'a qu'UNE pastille.
     expect(pastillesLigne(d('c1'), t, ts).map((p) => [p.sorte, p.texte, p.badge, p.etincelle])).toEqual([
-      ['groupe', 'Groupe « Ciment » · 3', 'badge-succes', false], ['suggestions', '1 suggestion', 'badge-attention', true]])
-    expect(pastillesLigne(d('x1'), t, ts).map((p) => p.texte)).toEqual(['À valider · groupe de 4'])
+      ['groupe', 'Article interne « Ciment » · 3', 'badge-succes', false], ['suggestions', '1 suggestion', 'badge-attention', true]])
+    expect(pastillesLigne(d('x1'), t, ts).map((p) => p.texte)).toEqual(['À valider · article interne de 4'])
   })
   it('A58-6 : les articles internes déjà pris (nom refusé à la création, « existe déjà avec N articles ») comptent toujours les suggestions', () => {
     expect(ts.get('R-ciment')).toBe(4)
@@ -292,10 +292,10 @@ describe('A58 : une suggestion de l’IA n’est jamais comptée comme un rappro
     const l = lignesAssociations(ls, { ...CRITERES_ARTICLES_VIDES, etats: ['valide'] }, TRI_ARTICLES_DEFAUT).find((x) => x.referenceId === 'R-ciment')
     expect(l.nb).toBe(3)
     expect(l.articles.map((x) => x.article.id)).toEqual(['c1', 'c2', 'c3'])
-    expect(textePastilleAssociation(l)).toBe('Groupe · 3')
+    expect(textePastilleAssociation(l)).toBe('Article interne · 3')
     // A75-2.2 : la ligne « Rapprochés » a aussi sa 2e pastille (suggestions comptées dans toute la liste).
     expect(l.nbSuggeres).toBe(1)
-    expect(pastillesReference({ nom: l.nom, nbValides: l.nb, nbSuggeres: l.nbSuggeres, avecNom: false }).map((p) => p.texte)).toEqual(['Groupe · 3', '1 suggestion'])
+    expect(pastillesReference({ nom: l.nom, nbValides: l.nb, nbSuggeres: l.nbSuggeres, avecNom: false }).map((p) => p.texte)).toEqual(['Article interne · 3', '1 suggestion'])
     expect(l.prixMin).toBe(10)
     // Les compteurs et le filtre « Rapprochés » ne comptaient déjà que les validés (état de chaque article) : inchangés.
     expect(comptesFiltres(ls)).toEqual({ a_rapprocher: 2, suggere: 5, valide: 4 }) // A57 : z1 (ancien refus) est libre
@@ -366,7 +366,7 @@ describe('A75 : mêmes pastilles partout, « Sans équivalent »', () => {
     expect(p.map((x) => [x.sorte, x.texte, x.badge, x.etincelle])).toEqual([['sans_equivalent', 'Sans équivalent', 'badge-seul', false], ['suggestions', '1 suggestion', 'badge-attention', true]])
     expect(p[1].infobulle).toBe('1 suggestion de l’IA à valider pour « Vis »')
     expect(p[0].infobulle).toBe('sans équivalent pour l’instant (article interne « Vis »)')
-    expect(textes('v2')).toEqual(['À valider · groupe de 2'])
+    expect(textes('v2')).toEqual(['À valider · article interne de 2'])
     expect(pastilleLigne(d('v1'), t, ts).texte).toBe('Sans équivalent') // la 1re, pour les appelants d'avant
     // Même règle avec une recherche (les tailles se calculent sur toute la liste).
     const cherche = filtrerArticles(ls, { ...CRITERES_ARTICLES_VIDES, recherche: 'vis 5x50' })
@@ -377,11 +377,11 @@ describe('A75 : mêmes pastilles partout, « Sans équivalent »', () => {
     expect(pastillesReference({ nom: vis.nom, nbValides: vis.nb, nbSuggeres: vis.nbSuggeres, avecNom: false }).map((x) => x.texte)).toEqual(['Sans équivalent', '1 suggestion'])
   })
   it('A75-2.2 groupe validé de 3 + 2 suggestions : « Groupe « Colle » · 3 » PUIS « ✨ 2 suggestions » ; ligne « Rapprochés » : « Groupe · 3 » PUIS « ✨ 2 suggestions »', () => {
-    for (const id of ['k1', 'k2', 'k3']) expect(textes(id)).toEqual(['Groupe « Colle » · 3', '2 suggestions'])
-    for (const id of ['k4', 'k5']) expect(textes(id)).toEqual(['À valider · groupe de 5'])
+    for (const id of ['k1', 'k2', 'k3']) expect(textes(id)).toEqual(['Article interne « Colle » · 3', '2 suggestions'])
+    for (const id of ['k4', 'k5']) expect(textes(id)).toEqual(['À valider · article interne de 5'])
     const colle = rapproches().find((l) => l.referenceId === 'R-colle')
     expect(colle.nbSuggeres).toBe(2)
-    expect(pastillesReference({ nom: colle.nom, nbValides: colle.nb, nbSuggeres: colle.nbSuggeres, avecNom: false }).map((x) => x.texte)).toEqual(['Groupe · 3', '2 suggestions'])
+    expect(pastillesReference({ nom: colle.nom, nbValides: colle.nb, nbSuggeres: colle.nbSuggeres, avecNom: false }).map((x) => x.texte)).toEqual(['Article interne · 3', '2 suggestions'])
   })
   it('A75-2.3 rien d’autre ne bouge : sans suggestion, UNE pastille ; nombres des filtres, phrase de la barre, filtre « Groupe / Sans équivalent »', () => {
     expect(textes('m1')).toEqual(['Sans équivalent'])
@@ -398,7 +398,7 @@ describe('A75 : mêmes pastilles partout, « Sans équivalent »', () => {
   })
   it('A75-4.3 UN article libre coché : « Sans équivalent » ; deux cochés, ou une suggestion seule, ou un validé seul : pas ce bouton', () => {
     const a = analyserSelection(ls, ['l1'])
-    expect([a.type, a.libelle, a.aide]).toEqual(['sans_equivalent', 'Sans équivalent', 'Coche un autre article pour le rapprocher, ou marque celui-ci sans équivalent.'])
+    expect([a.type, a.libelle, a.aide]).toEqual(['sans_equivalent', 'Sans équivalent', 'Coche un autre article fournisseur pour le rapprocher, ou marque celui-ci sans équivalent.'])
     expect(analyserSelection(ls, ['l1', 'l2']).type).toBe('rapprocher')
     expect(analyserSelection(ls, ['v2']).type).toBe('impossible')
     expect(analyserSelection(ls, ['m1']).type).toBe('impossible')
