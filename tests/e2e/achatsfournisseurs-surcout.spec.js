@@ -112,6 +112,7 @@ async function poserBase(page, donnees = jeu(), modeSurcout = 'ok') {
         if (u.pathname === '/rest/v1/fournisseurs') return liste(etat.fournisseurs);
         if (u.pathname === '/rest/v1/etablissements_fournisseur') return liste([]);
         if (u.pathname === '/rest/v1/factures') return liste([]);
+        if (u.pathname === '/rest/v1/v_td_fournisseurs_factures') return liste([]); // colonne « Total dépensé » : voir achatsfournisseurs-total.spec.js
         if (u.pathname === '/rest/v1/ibans_faux') return rep(404, { code: 'relation_inconnue', message: 'Table ou vue inconnue.' });
         if (u.pathname === '/rest/v1/v_hausses_surcout_fournisseurs') {
           if (mode === 'absente') return rep(404, { code: 'relation_inconnue', message: 'Table ou vue inconnue.' });

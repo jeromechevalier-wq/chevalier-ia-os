@@ -35,11 +35,13 @@ import { fournisseursDuVolet } from '../achatscommun/fiche-fournisseur-logique.j
 import {
   CRITERES_FOURNISSEURS_VIDES, CRITERES_TRI_FOURNISSEURS, cibleDe, colonneFiltreeFournisseur, criteresFournisseursActifs, triApresClicColonneFournisseur, valeursFournisseurs, ETATS_FOURNISSEUR, filtrerFournisseurs, fournisseursDepuis, ibanLisible, ibansSuspects, texteResumeSuspects,
   lignesIban, lireTriFournisseurs, LIBELLE_ETAT_FOURNISSEUR, nombreFiltresFournisseurs, pastillesFournisseurs, retirerCritereFournisseur, texteAutres, texteCompteur, trierFournisseurs, dateFr,
+  totauxDepenses, celluleTotal, valeurTotal, textePeriodeTotal, TEXTE_INFO_TOTAL, BULLE_TOTAL_NON_LU, BULLE_TOTAL_NON_CALCULABLE, BULLE_TOTAL_TROP, BULLE_TOTAL_BORNES, TEXTE_BORNES_TOTAL, TEXTE_TOTAL_EN_LECTURE, TEXTE_TOTAL_PANNE, periodeInversee,
 } from './logique.js';
-import { lireFournisseurs, lireSurcouts, gestesIban, gestesFournisseur, donneesFiche } from './donnees.js';
+import { lireFournisseurs, lireSurcouts, lireFacturesDepense, gestesIban, gestesFournisseur, donneesFiche } from './donnees.js';
 import { celluleSurcout } from '../achatscommun/surcout-fournisseurs-vue.js';
 import { valeurSurcout, SOUS_TITRE_COLONNE, TEXTE_INFO_COLONNE } from '../achatscommun/surcout-fournisseurs-detail.js';
 import { periodeAchats } from '../achatscommun/periode.js';
+import { formater } from '../achatscommun/formats-prix.js';
 import { estEssai, etiquetteTest } from '../achatscommun/essai.js';
 import { dessinerCadreRepliable } from '../achatscommun/cadre-repliable.js';
 import { posteDeFournisseur } from '../achatscommun/onglet-fournisseur-liens.js';
@@ -65,6 +67,7 @@ export const TEXTE_SANS_RESULTAT = 'Aucun fournisseur ne correspond à ta recher
 /** Idée 33 : un filtre sur le surcoût posé alors que le surcoût n'est pas lu (en cours, ou en échec) : on le dit, ce n'est pas « aucun fournisseur ne correspond ». */
 export const TEXTE_SURCOUT_PAS_ENCORE_LU = 'Le surcoût n’est pas encore lu : le filtre s’appliquera dans un instant.';
 export const TEXTE_EXPORT_ATTENTE = 'Le surcoût est en cours de lecture : l’export sera possible dans un instant.';
+export const TEXTE_EXPORT_ATTENTE_TOTAL = 'Le total dépensé est en cours de lecture : l’export sera possible dans un instant.';
 export const TEXTE_EXPLICATION = '« IBAN vérifié » : quelqu’un a contrôlé cet IBAN (par téléphone, RIB papier). Un nouvel IBAN reste « à vérifier ».';
 export const TITRE_SUSPECTS = 'IBAN suspects';
 // Messages courts après un geste (mots du lexique IBAN) : communs aux Achats (achatscommun/gestes-iban.js).
@@ -79,7 +82,7 @@ export const routeFiche = (id) => `${ROUTE_LISTE}/${encodeURIComponent(String(id
 export const TEXTE_ADRESSE_INCONNUE = 'Ce fournisseur est introuvable : retour à la liste.';
 /** A67 : change l'adresse (fiche `id`, ou la liste si `id` est null) ; l'écran suit l'adresse (index.js → montrerFiche). */
 const allerParAdresse = (id, options) => naviguer(id == null ? ROUTE_LISTE : routeFiche(id), options);
-const NB_COLONNES = 6;
+const NB_COLONNES = 7;
 
 /** Carte d'état d'accès : mêmes attributs que l'écran d'état commun (data-role « achats-etat », bouton « Revérifier » ou « Réessayer »). */
 function carteAcces(etat, relancer) {
@@ -126,6 +129,7 @@ function selecteurTri({ options, valeur, sens, surChangement }) {
 const COLONNES = [
   { id: 'fournisseur', libelle: 'Fournisseur', tri: 'nom' }, { id: 'iban', libelle: 'IBAN', tri: 'iban' },
   { id: 'etat', libelle: 'État', tri: 'etat' }, { id: 'factures', libelle: 'Factures', tri: 'factures' },
+  { id: 'total', libelle: 'Total dépensé', tri: 'total' }, // total dépensé : factures acceptées, avoirs retirés, sur la période choisie dans « Filtres », lu après l'affichage de la liste
   { id: 'surcout', libelle: 'Surcoût sur un an', tri: 'surcout' }, // idée 33 : deux montants (au dernier prix, au prix moyen), lus après l'affichage de la liste
 ];
 
@@ -148,6 +152,11 @@ async function fenetreFiltres(criteres, { groupe = null, fournisseurs = [] } = {
     surChange: ({ de, a }) => { brouillon = { ...brouillon, facturesDe: de, facturesA: a }; } });
   for (const u of factures.querySelectorAll('.filtre-unite')) u.remove();
   for (const c of factures.querySelectorAll('input')) c.step = '1';
+  // Total dépensé : le filtre de la colonne est la PÉRIODE des factures comptées (du … au …, bornes comprises) ; sans date, toutes les factures.
+  const total = groupeIntervalle({ type: 'date', cle: 'total', libelle: 'Total dépensé : période des factures', de: brouillon.periodeDe, a: brouillon.periodeA, cles: { de: 'periodeDe', a: 'periodeA' },
+    surChange: ({ de, a }) => { brouillon = { ...brouillon, periodeDe: de, periodeA: a }; avertissementPeriode.hidden = !periodeInversee(brouillon); } });
+  const avertissementPeriode = h('p', { class: 'aide filtre-bornes-inversees', role: 'status', dataset: { role: 'periode-inversee' }, hidden: !periodeInversee(brouillon) }, TEXTE_BORNES_TOTAL, ' : le total est alors affiché « – ».');
+  total.append(h('p', { class: 'aide' }, 'Ne change que la colonne « Total dépensé » ; les fournisseurs listés restent les mêmes.'), avertissementPeriode);
   // Surcoût sur un an (idée 33) : un montant en euros, « de … à … € », sur le montant au dernier prix.
   const surcout = groupeIntervalle({ type: 'montant', cle: 'surcout', libelle: 'Surcoût sur un an', de: brouillon.surcoutDe, a: brouillon.surcoutA, cles: { de: 'surcoutDe', a: 'surcoutA' },
     surChange: ({ de, a }) => { brouillon = { ...brouillon, surcoutDe: de, surcoutA: a }; } });
@@ -159,7 +168,7 @@ async function fenetreFiltres(criteres, { groupe = null, fournisseurs = [] } = {
         ? listeACases({ libelle: 'État', cle: 'etats', options: ETATS_FOURNISSEUR.map((e) => ({ valeur: e, libelle: LIBELLE_ETAT_FOURNISSEUR[e] })), choisis: brouillon.etats, libelleTout: 'Tous',
           surChange: (valeurs) => { brouillon = { ...brouillon, etats: [...valeurs] }; } }).element
         : h('div', { class: 'cases' }, ETATS_FOURNISSEUR.map((e) => caseValeur('etats', e, LIBELLE_ETAT_FOURNISSEUR[e])))),
-    factures, surcout);
+    factures, total, surcout);
   const r = await dialogue({
     titre: 'Filtres', classe: 'dialogue-formulaire dialogue-filtres', contenu: corps,
     boutons: [{ libelle: 'Tout effacer', valeur: 'effacer' }, { libelle: 'Appliquer', valeur: 'appliquer', style: 'principal' }],
@@ -186,9 +195,9 @@ function criteresDepart(etat) {
 
 /**
  * Monte l'écran dans `conteneur`. Renvoie la fonction d'arrêt (la réponse tardive d'un écran quitté est ignorée).
- * `lire`, `surcout` (idée 33 : promesse de la Map des surcoûts, ou null), `gestes` (promesse des gestes IBAN : { possibilites, exact, faux }), `verifier`, `fiche` (promesse des données de la fiche, A53) se remplacent dans les tests.
+ * `lire`, `surcout` (idée 33 : promesse de la Map des surcoûts, ou null), `depenses` (promesse des factures acceptées pour le total dépensé, ou null), `gestes` (promesse des gestes IBAN : { possibilites, exact, faux }), `verifier`, `fiche` (promesse des données de la fiche, A53) se remplacent dans les tests.
  */
-export function rendreEcran(conteneur, { lire = lireFournisseurs, gestes = gestesIban, gestesCreation = gestesFournisseur, verifier = verifierAcces, surcout = lireSurcouts, fiche = donneesFiche, ficheInitiale = null, aller: allerInjecte = null, poste = null } = {}) {
+export function rendreEcran(conteneur, { lire = lireFournisseurs, gestes = gestesIban, gestesCreation = gestesFournisseur, verifier = verifierAcces, surcout = lireSurcouts, depenses = lireFacturesDepense, fiche = donneesFiche, ficheInitiale = null, aller: allerInjecte = null, poste = null } = {}) {
   // Onglets à deux niveaux : avec un onglet de travail (`poste`), ouvrir un fournisseur = ouvrir SON onglet (même clé que depuis Factures) ; erreur ou sans onglet : la fiche dans la page (repli).
   const aller = allerInjecte ?? ((id, options) => {
     if (id != null && poste?.ouvrirOnglet && ongletsPossibles()) {
@@ -222,6 +231,27 @@ export function rendreEcran(conteneur, { lire = lireFournisseurs, gestes = geste
   let surcouts; let lectureSurcouts = null; let numeroSurcouts = 0;
   const ligneSurcout = (f) => (surcouts instanceof Map ? surcouts.get(String(f.fournisseurId)) ?? null : null);
   const valeurSurcoutDe = (f) => valeurSurcout(ligneSurcout(f));
+  // Total dépensé : les factures acceptées sont lues À PART, après l'affichage de la liste (`undefined` = en lecture, `null` = échec) ; la période du filtre est appliquée ici, sans relecture.
+  let facturesDepense; let numeroDepenses = 0; let totauxCache = null;
+  const totaux = () => {
+    if (!Array.isArray(facturesDepense)) return facturesDepense; // undefined (en lecture), 'panne' ou 'trop'
+    if (periodeInversee(criteres)) return 'bornes';
+    const cle = `${criteres.periodeDe}|${criteres.periodeA}`;
+    if (totauxCache?.cle !== cle || totauxCache.source !== facturesDepense) totauxCache = { cle, source: facturesDepense, valeur: totauxDepenses(facturesDepense, criteres) };
+    return totauxCache.valeur;
+  };
+  const valeurTotalDe = (f) => valeurTotal(totaux(), f.fournisseurId);
+  function lancerDepenses() {
+    const numero = ++numeroDepenses;
+    facturesDepense = undefined;
+    void (async () => {
+      let r = null;
+      try { r = await depenses(); } catch { r = null; }
+      if (!vivant || numero !== numeroDepenses) return;
+      facturesDepense = Array.isArray(r) || r === 'trop' ? r : 'panne';
+      dessinerZone();
+    })();
+  }
   function lancerSurcouts() {
     const numero = ++numeroSurcouts;
     surcouts = undefined;
@@ -344,6 +374,15 @@ export function rendreEcran(conteneur, { lire = lireFournisseurs, gestes = geste
   const cellEtat = (etat, raison) => [pastilleIban(etat),
     raison ? h('span', { class: `detail-etat${etat === 'suspect' || etat === 'faux' ? ' erreur' : ''}`, dataset: { role: 'raison' } }, raison) : null];
 
+  /** Total dépensé : « … » pendant la lecture, « 0 € » sans facture sur la période, « – ⓘ » avec sa raison quand le montant n'est pas lu ou pas calculable. */
+  function celluleTotalDepense(f) {
+    const c = celluleTotal(totaux(), f.fournisseurId);
+    if (c.etat === 'lecture') return h('span', { class: 'sf-lecture', role: 'status', title: TEXTE_TOTAL_EN_LECTURE, dataset: { role: 'total-lecture' } }, '…');
+    const bulle = { 'non-lu': BULLE_TOTAL_NON_LU, trop: BULLE_TOTAL_TROP, bornes: BULLE_TOTAL_BORNES, 'non-calculable': BULLE_TOTAL_NON_CALCULABLE }[c.etat];
+    if (bulle) return valeurManquante(bulle, 'Total dépensé');
+    return h('span', { dataset: { role: 'total-montant' } }, formater(c.montant, 'euros2'));
+  }
+
   function ligneTableau(f) {
     const deplie = deplies.has(f.cle);
     const autres = f.autres > 0 ? h('button', {
@@ -370,6 +409,7 @@ export function rendreEcran(conteneur, { lire = lireFournisseurs, gestes = geste
         : h('span', { class: 'aide', dataset: { role: 'sans-iban' } }, TEXTE_SANS_IBAN, ' ', iconeInfo(BULLES_LISTE_FOURNISSEURS.sansIban, 'IBAN'))),
       h('td', { class: 'col-etat', dataset: { libelle: 'État' } }, f.etat ? cellEtat(f.etat, f.raison) : valeurManquante(BULLES_LISTE_FOURNISSEURS.sansEtat, 'État')),
       h('td', { class: 'col-factures', dataset: { libelle: 'Factures' } }, factures),
+      h('td', { class: 'col-total', dataset: { libelle: 'Total dépensé', role: 'total-fournisseur' } }, celluleTotalDepense(f)),
       h('td', { class: 'col-surcout', dataset: { libelle: 'Surcoût sur un an', role: 'surcout-fournisseur' } },
         celluleSurcout({ lecture: surcouts === undefined, vueLue: surcouts instanceof Map, ligne: ligneSurcout(f), periodeMois: periodeAchats() })),
       h('td', { class: 'col-actions' }, cible ? boutonVerifier(f, cible) : null))];
@@ -406,13 +446,13 @@ export function rendreEcran(conteneur, { lire = lireFournisseurs, gestes = geste
   function dessinerZone() {
     if (!zone) return;
     garderEtat();
-    const visibles = trierFournisseurs(filtrerFournisseurs(toutes, criteres, valeurSurcoutDe), tri, valeurSurcoutDe);
+    const visibles = trierFournisseurs(filtrerFournisseurs(toutes, criteres, valeurSurcoutDe), tri, valeurSurcoutDe, valeurTotalDe);
     dessinerCadre();
     compteur.textContent = toutes.length ? texteCompteur(toutes, visibles.length) : '';
     barre.style.display = toutes.length ? '' : 'none';
-    const exportEnAttente = surcouts === undefined && toutes.length > 0; // pas deux fichiers pour deux clics : l'export attend la fin de la lecture du surcoût
+    const exportEnAttente = (surcouts === undefined || facturesDepense === undefined) && toutes.length > 0; // pas deux fichiers pour deux clics : l'export attend la fin de la lecture du surcoût
     boutonExport.disabled = visibles.length === 0 || exportEnAttente;
-    boutonExport.title = visibles.length === 0 ? TEXTE_RIEN_A_EXPORTER : exportEnAttente ? TEXTE_EXPORT_ATTENTE : '';
+    boutonExport.title = visibles.length === 0 ? TEXTE_RIEN_A_EXPORTER : exportEnAttente ? (surcouts === undefined ? TEXTE_EXPORT_ATTENTE : TEXTE_EXPORT_ATTENTE_TOTAL) : '';
     boutonExport.dataset.attente = exportEnAttente ? 'oui' : 'non';
     if (etiquetteExport) etiquetteExport.textContent = exportEnAttente ? 'Exporter …' : 'Exporter';
     boutonExport.hidden = toutes.length === 0;
@@ -424,7 +464,11 @@ export function rendreEcran(conteneur, { lire = lireFournisseurs, gestes = geste
         criteresFournisseursActifs(criteres) ? h('button', { type: 'button', class: 'bouton bouton-secondaire', dataset: { action: 'tout-effacer' }, onclick: () => { criteres = { ...CRITERES_FOURNISSEURS_VIDES }; if (champRecherche) champRecherche.value = ''; dessinerZone(); } }, 'Tout effacer') : null));
       return;
     }
-    remplir(zone, h('div', { class: 'zone-tableau' }, h('table', { class: 'tableau tableau-fournisseurs' },
+    // Lecture des totaux en échec : un vrai bouton « Réessayer » relance cette seule lecture (la liste reste affichée).
+    const bandeauTotal = facturesDepense === 'panne' ? h('div', { class: 'ligne-boutons', role: 'status', dataset: { role: 'total-panne' } },
+      h('span', { class: 'aide' }, TEXTE_TOTAL_PANNE),
+      h('button', { type: 'button', class: 'bouton bouton-secondaire', dataset: { action: 'reessayer-total' }, onclick: () => { lancerDepenses(); dessinerZone(); } }, icone('refresh-cw', { taille: 16 }), 'Réessayer')) : null;
+    remplir(zone, bandeauTotal, h('div', { class: 'zone-tableau' }, h('table', { class: 'tableau tableau-fournisseurs' },
       h('thead', {}, h('tr', {}, entetes(), h('th', { scope: 'col', class: 'col-actions' }, h('span', { class: 'sr-only' }, 'Actions')))),
       h('tbody', {}, visibles.flatMap(ligneTableau)))));
   }
@@ -433,10 +477,10 @@ export function rendreEcran(conteneur, { lire = lireFournisseurs, gestes = geste
     compteur = h('span', { class: 'compteur-liste', 'aria-live': 'polite' });
     boutonExport = h('button', { type: 'button', class: 'bouton bouton-secondaire', dataset: { action: 'exporter-fournisseurs' }, onclick: async () => {
       // Idée 33 : l'export attend la lecture du surcoût si elle est en cours (le fichier porte les deux montants) ; en échec, les colonnes disent « pas disponible pour l'instant ».
-      if (surcouts === undefined) return; // gardé aussi ici : un clic ne part jamais pendant la lecture (le bouton est grisé)
+      if (surcouts === undefined || facturesDepense === undefined) return; // gardé aussi ici : un clic ne part jamais pendant la lecture (le bouton est grisé)
       if (!vivant) return;
-      const visibles = trierFournisseurs(filtrerFournisseurs(toutes, criteres, valeurSurcoutDe), tri, valeurSurcoutDe);
-      if (exporterLignes(visibles, { lues: surcouts instanceof Map, ligneDe: ligneSurcout, periodeMois: periodeAchats() })) toast('Liste téléchargée');
+      const visibles = trierFournisseurs(filtrerFournisseurs(toutes, criteres, valeurSurcoutDe), tri, valeurSurcoutDe, valeurTotalDe);
+      if (exporterLignes(visibles, { lues: surcouts instanceof Map, ligneDe: ligneSurcout, periodeMois: periodeAchats() }, { lus: totaux() instanceof Map, valeurDe: valeurTotalDe, periode: textePeriodeTotal(criteres) })) toast('Liste téléchargée');
     } }, icone('download', { taille: 16 }), etiquetteExport = h('span', {}, 'Exporter'));
     boutonFiltres = h('button', { type: 'button', class: 'bouton bouton-secondaire', dataset: { action: 'filtres' }, onclick: () => { void ouvrirFiltres(null); } });
     zonePastilles = h('div', { class: 'pastilles-actives' });
@@ -454,6 +498,7 @@ export function rendreEcran(conteneur, { lire = lireFournisseurs, gestes = geste
     remplir(page, entete(compteur, [boutonExport, blocPlus()]), avis, cadre, barre, zone, vueFiche);
     dessinerZone();
     if (!defilementRepris) { defilementRepris = true; const d = poste?.etat?.defilement; if (Number.isFinite(d) && d > 0) conteneur.scrollTop = d; } // position de défilement reprise une seule fois
+    lancerDepenses(); // total dépensé : lu à part, comme le surcoût
     lancerSurcouts(); // idée 33 : la liste est affichée ; le surcoût se lit maintenant, à part
     if (ficheVoulue !== null) void ouvrirFiche(ficheVoulue); // A67 : l'adresse demande une fiche (rechargement, lien) : elle s'ouvre dès que la liste est là
   }
@@ -471,14 +516,15 @@ export function rendreEcran(conteneur, { lire = lireFournisseurs, gestes = geste
     if (c && vivant) { criteres = c; dessinerZone(); }
   }
   /** Chaque en-tête : le bouton de tri (clic = trier, re-clic = sens inverse) et, à côté, l'entonnoir qui ouvre « Filtres » sur le groupe de la colonne. */
-  const entetes = () => COLONNES.map((c) => h('th', { scope: 'col', class: c.id === 'surcout' ? 'col-surcout' : '', dataset: { colonne: c.id }, 'aria-sort': tri.critere === c.tri ? (tri.sens === 'asc' ? 'ascending' : 'descending') : 'none' },
+  const entetes = () => COLONNES.map((c) => h('th', { scope: 'col', class: c.id === 'surcout' ? 'col-surcout' : c.id === 'total' ? 'col-total' : '', dataset: { colonne: c.id }, 'aria-sort': tri.critere === c.tri ? (tri.sens === 'asc' ? 'ascending' : 'descending') : 'none' },
     h('div', { class: 'entete-colonne' },
       h('button', { type: 'button', class: 'tri', dataset: { tri: c.tri }, onclick: () => changerTri(triApresClicColonneFournisseur(tri, c.tri)) },
         c.libelle, tri.critere === c.tri ? icone(tri.sens === 'asc' ? 'arrow-up' : 'arrow-down', { taille: 12 }) : null),
       entonnoirColonne({ colonne: c.id, libelle: c.libelle, filtree: colonneFiltreeFournisseur(criteres, c.id), auClic: (colonne) => { void ouvrirFiltres(colonne); } }),
       // Idée 33 : l'ⓘ de la colonne dit en une phrase ce que veut dire le chiffre ; le sous-titre gris dit l'ordre des deux montants.
-      c.id === 'surcout' ? iconeInfo(TEXTE_INFO_COLONNE, c.libelle) : null),
-    c.id === 'surcout' ? h('span', { class: 'aide entete-sous', dataset: { role: 'surcout-sous-titre' } }, SOUS_TITRE_COLONNE) : null));
+      c.id === 'surcout' ? iconeInfo(TEXTE_INFO_COLONNE, c.libelle) : c.id === 'total' ? iconeInfo(TEXTE_INFO_TOTAL, c.libelle) : null),
+    c.id === 'surcout' ? h('span', { class: 'aide entete-sous', dataset: { role: 'surcout-sous-titre' } }, SOUS_TITRE_COLONNE)
+      : c.id === 'total' ? h('span', { class: 'aide entete-sous', dataset: { role: 'total-sous-titre' } }, textePeriodeTotal(criteres)) : null));
 
   // ---- A53 : la fiche d'un fournisseur, ouverte par un clic sur son nom. C'est LA fiche commune des Achats (achatscommun/fiche-fournisseur.js), branchée ici sur
   // ses propres lectures (achatscommun/fiche-fournisseur-donnees.js, par ./donnees.js). Trois cas : chargement, erreur (« Réessayer »), fiche introuvable.
