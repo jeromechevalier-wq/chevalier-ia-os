@@ -1,73 +1,108 @@
 // Colonne « Surcoût sur un an » de la liste « Tous les articles » : logique PURE (aucune lecture, aucun écran).
-// Le montant vient de la base, sans nouveau calcul : `surcout_an` de la carte de l'article (v_hausses_cartes, la même valeur que « Surcoût par an » de la fiche d'un article).
-//  - Une ligne ARTICLE : le surcoût de cet article. Le moins cher d'un groupe (désigné comme tel par la carte d'un autre article) coûte 0 € en trop.
-//  - Une ligne GROUPE (vue « Rapprochés ») : la SOMME des surcoûts de ses articles validés ; si un seul membre n'a pas de chiffre, pas de total (jamais un total partiel).
-//  - Rien ne disparaît : une ligne sans chiffre garde sa place et dit pourquoi (« – ⓘ »). Le tri met toujours les valeurs absentes en dernier.
+// Aucun calcul nouveau : les mêmes règles et les mêmes garde-fous que la fenêtre « Groupe » et la fiche d'un article (règle « une même information s'affiche pareil partout »).
+//  - Une ligne ARTICLE : comme la colonne « En trop par an » de la fiche : 0 € pour un article au prix du moins cher (ou si tous les prix sont égaux), sinon `surcout_an` de sa carte
+//    (v_hausses_cartes) à condition que la base compare le MÊME groupe, le MÊME moins cher et la MÊME période que la comparaison de prix ; sinon « – ⓘ » avec la raison de la fiche.
+//  - Une ligne GROUPE (vue « Rapprochés ») : le total du groupe de bilanSurcoutGroupe (celui de la fenêtre et de la fiche) ; somme incomplète : « au moins ≈ X € » et un ⓘ qui nomme
+//    les fournisseurs sans chiffre ; aucun chiffre du tout : « – ⓘ ».
+//  - Rien ne disparaît : une ligne sans chiffre garde sa place et dit pourquoi. Le tri met toujours les valeurs absentes en dernier.
 import { arrondiSurcout } from '../achatscommun/ecarts.js';
+import { eurosCalcul, RAISONS_SURCOUT } from '../achatscommun/calcul-surcout.js';
+import { bilanSurcoutGroupe, comparerPrix, estLienValide, RAISONS_GROUPE } from './association.js';
+import { BULLES_FICHE_ARTICLE } from './fiche-article-logique.js';
 
+const NBSP = '\u00a0';
 export const TEXTE_INFO_SURCOUT = 'Ce que l’article coûte en trop sur un an : l’écart entre son prix et celui du moins cher du groupe, multiplié par la quantité achetée. Pour un groupe : la somme de ses articles. Le moins cher du groupe : 0 €.';
 export const TEXTE_SURCOUT_EN_LECTURE = 'Surcoût en cours de lecture';
 export const TEXTE_SURCOUT_PANNE = 'Les surcoûts n’ont pas pu être lus.';
+const majuscule = (t) => `${t.charAt(0).toUpperCase()}${t.slice(1)}`;
 export const BULLES_SURCOUT = Object.freeze({
   'non-lu': 'Surcoût non lu : réessaie.',
   trop: 'Surcoût non affiché : la liste est trop longue pour être lue en entier. Aucun total partiel n’est montré.',
   'non-groupe': 'Pas de comparaison : cet article n’est pas rapproché d’un autre article. Rapproche-le pour voir ce qu’il coûte en trop.',
-  incomplet: 'Pas assez de données pour calculer le surcoût : il manque un prix, une quantité achetée ou un autre article du groupe.',
-  'incomplet-groupe': 'Pas assez de données pour calculer le surcoût du groupe : au moins un de ses articles n’a pas de chiffre.',
+  seul: 'Pas de comparaison : ce groupe n’a qu’un article validé, rien à comparer.',
+  comparaison: BULLES_FICHE_ARTICLE.conclusion, // la même phrase que la fiche
+  article: BULLES_FICHE_ARTICLE.surcout, // la même phrase que la colonne « En trop par an » de la fiche
+  G2: majuscule(RAISONS_GROUPE.G2.court),
+  G3: majuscule(RAISONS_GROUPE.G3.court),
+  G4: majuscule(RAISONS_GROUPE.G4.court),
 });
-
-/** Range la Map lue (id → ligne de carte) : { lignes, moinsChers } ; `moinsChers` = les articles désignés comme « moins cher » par une carte (ils coûtent 0 € en trop). */
-export function preparerSurcouts(map) {
-  const lignes = map instanceof Map ? map : new Map();
-  const moinsChers = new Set();
-  for (const c of lignes.values()) if (c?.article_moins_cher_id) moinsChers.add(String(c.article_moins_cher_id));
-  return { lignes, moinsChers };
-}
+const ETAT_VIDE = { aEnvoyer: [], sortants: [], coefficientsChanges: [] };
+const manque = (bulle) => ({ etat: 'manque', bulle });
+const montant = (m, extra = {}) => ({ etat: 'montant', montant: m, partiel: false, ...extra });
 
 /**
- * Case d'un ARTICLE. `lus` : undefined (en lecture) | 'panne' | 'trop' | résultat de preparerSurcouts.
- * Rend { etat, montant } : etat = 'lecture' | 'non-lu' | 'trop' | 'non-groupe' | 'incomplet' | 'montant' ; `montant` = le montant exact (euros), seulement pour 'montant'.
+ * Calcule les cases de la colonne pour toute la liste. `liste` : la liste construite (construireListe) ; `lus` : undefined (en lecture) | 'panne' | 'trop' | Map (id → carte lue par
+ * lireTousSurcoutsArticles) ; `periode` : la période de l'espace en mois. Rend { article(x), groupe(l) } : chacun une case
+ * { etat: 'lecture' | 'non-lu' | 'trop' } | { etat: 'manque', bulle } | { etat: 'montant', montant (exact), partiel, bulle (si partiel) }.
  */
-export function surcoutArticle(x, lus) {
-  if (lus === undefined) return { etat: 'lecture' };
-  if (lus === 'panne') return { etat: 'non-lu' };
-  if (lus === 'trop') return { etat: 'trop' };
-  if (x?.etat !== 'valide') return { etat: 'non-groupe' };
-  const id = String(x.article.id);
-  const c = lus.lignes.get(id);
-  const v = c && c.surcout_an !== null && c.surcout_an !== undefined ? Number(c.surcout_an) : NaN;
-  if (Number.isFinite(v)) return { etat: 'montant', montant: Math.max(0, v) };
-  if (lus.moinsChers.has(id)) return { etat: 'montant', montant: 0 };
-  return { etat: 'incomplet' };
-}
-
-/** Case d'une ligne GROUPE (`l.articles` : ses articles validés) : la somme, ou la raison si un membre n'a pas de chiffre. */
-export function surcoutGroupe(l, lus) {
-  if (lus === undefined || lus === 'panne' || lus === 'trop') return surcoutArticle(null, lus);
-  const membres = l?.articles ?? [];
-  if (membres.length === 0) return { etat: 'incomplet-groupe' };
-  let somme = 0;
-  for (const x of membres) {
-    const s = surcoutArticle(x, lus);
-    if (s.etat !== 'montant') return { etat: 'incomplet-groupe' };
-    somme += s.montant;
+export function calculerSurcouts(liste, lus, periode) {
+  if (!(lus instanceof Map)) {
+    const etat = lus === undefined ? 'lecture' : lus === 'trop' ? 'trop' : 'non-lu';
+    return { article: () => ({ etat }), groupe: () => ({ etat }) };
   }
-  return { etat: 'montant', montant: Math.round(somme * 100) / 100 };
+  const parRef = new Map();
+  for (const x of liste ?? []) {
+    const refId = x.reference?.id;
+    if (!refId || !estLienValide(x, refId)) continue;
+    if (!parRef.has(refId)) parRef.set(refId, []);
+    parRef.get(refId).push(x);
+  }
+  const groupes = new Map();
+  for (const [refId, membres] of parRef) {
+    const saisies = Object.fromEntries(membres.map((x) => [x.article.id, { coche: true, coefficient: String(x.rapprochement.coefficient) }]));
+    // Comme la fiche : le dernier prix de la CARTE quand il est lu, sinon le dernier prix connu de la liste (comparerPrix).
+    const derniersNets = new Map(membres.map((x) => { const p = Number(lus.get(String(x.article.id))?.prix_dernier); return [x.article.id, Number.isFinite(p) && p > 0 ? p : null]; }));
+    const comparaison = comparerPrix(membres, saisies, derniersNets);
+    const bilan = comparaison ? bilanSurcoutGroupe({ comparaison, cartes: lus, etat: ETAT_VIDE, xs: membres, saisies, refId, periode }) : null;
+    groupes.set(refId, { membres, comparaison, bilan });
+  }
+  const sansComparaison = (g) => manque(g.membres.length < 2 ? BULLES_SURCOUT.seul : BULLES_SURCOUT.comparaison);
+  function article(x) {
+    const refId = x?.reference?.id;
+    if (x?.etat !== 'valide' || !refId || !groupes.has(refId)) return manque(BULLES_SURCOUT['non-groupe']);
+    const g = groupes.get(refId);
+    const c = g.comparaison;
+    if (!c) return sansComparaison(g);
+    const id = x.article.id;
+    if (c.egal || c.moinsChers.includes(id)) return montant(0); // au prix du moins cher (ou tous au même prix) : rien en trop
+    if (!c.ids.includes(id)) return manque(BULLES_SURCOUT.article);
+    const k = lus.get(String(id));
+    // Les garde-fous de la fiche : même groupe, même moins cher, même période.
+    if (k && k.article_moins_cher_id === c.idMin && k.article_reference_id === refId && k.periode_mois === periode && Number.isFinite(k.surcout_an)) return montant(Math.max(0, k.surcout_an));
+    return manque(BULLES_SURCOUT.article);
+  }
+  function groupe(l) {
+    const g = groupes.get(l?.referenceId);
+    if (!g) return manque(BULLES_SURCOUT.seul);
+    if (!g.comparaison) return sansComparaison(g);
+    const b = g.bilan;
+    if (b.raison === null || b.raison === 'G5') {
+      const plusChers = g.comparaison.ids.filter((id) => !g.comparaison.moinsChers.includes(id));
+      const retenus = new Set(b.retenus ?? []);
+      const sans = g.comparaison.egal ? [] : plusChers.filter((id) => !retenus.has(String(id)));
+      if (sans.length === 0) return montant(b.total ?? 0);
+      const noms = sans.map((id) => g.membres.find((x) => x.article.id === id)?.fournisseur).filter(Boolean);
+      return montant(b.total ?? 0, { partiel: true, bulle: `Total incomplet : ${RAISONS_GROUPE.G4.court}${noms.length ? ` pour ${noms.join(', ')}` : ''}. Le vrai surcoût est au moins ce montant.` });
+    }
+    return manque(BULLES_SURCOUT[b.raison] ?? BULLES_SURCOUT.G4);
+  }
+  return { article, groupe };
 }
 
-/** La valeur de tri d'une case : le montant, ou null (absent : toujours en dernier). */
+/** La valeur de tri d'une case : le montant (partiel compris), ou null (absent : toujours en dernier). */
 export const valeurTriSurcout = (c) => (c?.etat === 'montant' ? c.montant : null);
 
-/** Texte affiché d'un montant : arrondi comme la fiche (à l'euro sous 100 €, à la dizaine sous 1 000 €, à la centaine au-delà), « 0 € » pour zéro, « ≈ 250 € » sinon. */
-export function texteMontantSurcout(montant) {
-  const a = arrondiSurcout(montant);
-  const t = new Intl.NumberFormat('fr-FR', { style: 'currency', currency: 'EUR', maximumFractionDigits: 0 }).format(a);
-  return a === 0 ? t : `≈ ${t}`;
+/** Texte affiché d'un montant : « 0 € » pour zéro, « moins de 1 € » sous 0,50 € (mot de l'écran Fournisseurs), sinon « ≈ 250 € » arrondi comme la fiche, « au moins ≈ 250 € » si partiel. */
+export function texteMontantSurcout(m, partiel = false) {
+  if (m === 0) return eurosCalcul(0);
+  const a = arrondiSurcout(m);
+  if (a === 0) return `${partiel ? 'au moins ' : ''}${RAISONS_SURCOUT.C2b.texte}`;
+  return `${partiel ? 'au moins ' : ''}≈${NBSP}${eurosCalcul(a)}`;
 }
 
-/** Texte d'une case pour l'export : le montant (nombre, arrondi comme l'écran) ou null ; la remarque dit pourquoi il manque. */
+/** Une case pour le fichier exporté : { valeur: nombre exact au centime ou null, remarque }. */
 export function celluleExportSurcout(c) {
-  if (c?.etat === 'montant') return { valeur: arrondiSurcout(c.montant), remarque: '' };
-  const raison = BULLES_SURCOUT[c?.etat];
-  return { valeur: null, remarque: raison ?? 'Surcoût en cours de lecture' };
+  if (c?.etat === 'montant') return { valeur: Math.round(c.montant * 100) / 100, remarque: c.partiel ? c.bulle : '' };
+  if (c?.etat === 'manque') return { valeur: null, remarque: c.bulle };
+  return { valeur: null, remarque: BULLES_SURCOUT[c?.etat] ?? 'Surcoût en cours de lecture' };
 }

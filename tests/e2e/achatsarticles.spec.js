@@ -1860,16 +1860,20 @@ test('C9-2 article seul ou groupe de suggestions de l’IA : la vue du surcoût 
   await ouvrirEcran(page, { tables: { ...DONNEES_COURBE(), v_hausses_cartes: CARTES_BASE() } });
   // La colonne « Surcoût sur un an » de la liste lit les cartes UNE fois, à l'ouverture de l'écran : ce que la fenêtre ne doit pas faire, c'est une lecture de plus.
   await expect.poll(() => lecturesDe(page, 'v_hausses_cartes')).toBe(1);
+  let attendu = 1;
   await ligne(page, 'a3').getByRole('button', { name: 'Ouvrir : Vis inox 4x40 boîte' }).click();
   await courbePrete(page);
   await page.waitForTimeout(500);
-  expect(await lecturesDe(page, 'v_hausses_cartes')).toBe(1);
+  expect(await lecturesDe(page, 'v_hausses_cartes')).toBe(attendu);
   await page.locator('[data-action="assoc-retour"]').click();
   await expect(fenetre(page)).toHaveCount(0);
+  // La fermeture de la fenêtre relit la liste, donc les surcoûts de la colonne (une lecture de plus, voulue) : on repart de ce nouveau nombre.
+  await expect.poll(() => lecturesDe(page, 'v_hausses_cartes')).toBe(2);
+  attendu = 2;
   await ligne(page, 'a5').locator('.pastille-rapprochement').click();
   await expect(fenetre(page).locator('.cg-courbe-corps')).not.toHaveAttribute('data-etat', 'chargement');
   await page.waitForTimeout(500);
-  expect(await lecturesDe(page, 'v_hausses_cartes')).toBe(1);
+  expect(await lecturesDe(page, 'v_hausses_cartes')).toBe(attendu);
 });
 
 test('C9-3 une seule phrase au-dessus des boutons (« En enregistrant : 2 suggestions de l’IA seront validées. »), plus de petite ligne sous chaque carte ; toujours juste au-dessus des boutons, même dans une longue fenêtre sur téléphone', async ({ page }, info) => {

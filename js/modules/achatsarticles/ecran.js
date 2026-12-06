@@ -33,7 +33,8 @@ import { messageAnnulationPartielle, messageSortieInterrompue, retirerDesBandeau
 import { euros } from './formats.js';
 import { libelleAchete } from '../achatscommun/periode.js';
 import { lireDonnees, lirePoids, lirePrixArticles, lireSurcoutsArticles, lireTousSurcoutsArticles, lireVilles, messageLecture } from './donnees.js';
-import { BULLES_SURCOUT, preparerSurcouts, surcoutArticle, surcoutGroupe, TEXTE_INFO_SURCOUT, TEXTE_SURCOUT_EN_LECTURE, TEXTE_SURCOUT_PANNE, texteMontantSurcout, valeurTriSurcout, celluleExportSurcout } from './surcout-liste.js';
+import { BULLES_SURCOUT, calculerSurcouts, TEXTE_INFO_SURCOUT, TEXTE_SURCOUT_EN_LECTURE, TEXTE_SURCOUT_PANNE, texteMontantSurcout, valeurTriSurcout, celluleExportSurcout } from './surcout-liste.js';
+import { periodeAchats } from '../achatscommun/periode.js';
 import { lireCalculsSurcout, lireDetailSurcout } from '../achatscommun/calcul-surcout-donnees.js';
 import { TEXTE_CHARGEMENT_ARTICLES } from './logique.js';
 import { annulerRefusSuggestion, oublierRefus, creerArticleReference, demanderSuggestions, dissocierRapprochement, marquerSansEquivalent, renommerReference, validerRapprochement } from './actions.js';
@@ -131,21 +132,32 @@ export function rendreEcran(conteneur, { lire: lireTout = lireDonnees, lireLePoi
   /** « Poids € » : null (pas encore lu) | 'calcul' | 'ok' | 'absent' (la vue n'existe pas pour cette base) | 'erreur' (panne passagère, « Réessayer »). */
   let poidsEtat = null;
   let poidsLu = { poids: null, tronque: false };
-  // Colonne « Surcoût sur un an » : UNE lecture de toutes les cartes, après l'affichage de la liste. undefined = en lecture | 'panne' | 'trop' | résultat de preparerSurcouts.
+  // Colonne « Surcoût sur un an » : UNE lecture de toutes les cartes, après l'affichage de la liste (puis après chaque écriture qui relit la liste). undefined = en lecture | 'panne' | 'trop' | Map.
   let surcoutsLus;
   let numeroSurcouts = 0;
-  const caseSurcoutArticle = (x) => surcoutArticle(x, surcoutsLus);
-  const caseSurcoutGroupe = (l) => surcoutGroupe(l, surcoutsLus);
+  // Les cases sont calculées une fois pour toute la liste (mêmes règles que la fenêtre « Groupe » et la fiche) et gardées tant que la liste, les cartes et la période ne changent pas.
+  let casesSurcout = null;
+  function cases() {
+    const periode = periodeAchats();
+    if (casesSurcout && casesSurcout.donnees === donnees && casesSurcout.lus === surcoutsLus && casesSurcout.periode === periode && casesSurcout.poids === poidsEtat) return casesSurcout.valeur;
+    casesSurcout = { donnees, lus: surcoutsLus, periode, poids: poidsEtat, valeur: calculerSurcouts(liste(), surcoutsLus, periode) };
+    return casesSurcout.valeur;
+  }
+  const caseSurcoutArticle = (x) => cases().article(x);
+  const caseSurcoutGroupe = (l) => cases().groupe(l);
   const valeurSurcoutArticle = (x) => valeurTriSurcout(caseSurcoutArticle(x));
   const valeurSurcoutGroupe = (l) => valeurTriSurcout(caseSurcoutGroupe(l));
-  /** Lit les cartes (une seule fois par chargement de l'écran, ou à « Réessayer ») ; ne lève jamais d'erreur. */
-  async function chargerSurcouts() {
+  /**
+   * Lit les cartes. Au départ (et à « Réessayer ») : « … » le temps de la lecture ; relecture silencieuse après une écriture : les anciens chiffres restent affichés
+   * jusqu'à l'arrivée des nouveaux. Ne lève jamais d'erreur.
+   */
+  async function chargerSurcouts(silencieux = false) {
     const mien = ++numeroSurcouts;
-    surcoutsLus = undefined; maj();
+    if (!silencieux || surcoutsLus === undefined) { surcoutsLus = undefined; maj(); }
     let r;
     try { r = await lireTousLesSurcouts(); } catch { r = 'panne'; }
     if (!vivant || mien !== numeroSurcouts) return;
-    surcoutsLus = r instanceof Map ? preparerSurcouts(r) : (r === 'trop' ? 'trop' : 'panne');
+    surcoutsLus = r instanceof Map ? r : (r === 'trop' ? 'trop' : 'panne');
     maj();
   }
   // ---------------------------------------------------------------- état
@@ -216,7 +228,7 @@ export function rendreEcran(conteneur, { lire: lireTout = lireDonnees, lireLePoi
     tri: h('div', { class: 'selecteur-tri' }, selecteurTri, boutonSens),
   });
   // Surcoût non lu (panne, ou liste trop longue) : la liste reste affichée, un vrai bouton « Réessayer » relance cette seule lecture.
-  const blocSurcouts = h('div', { class: 'ligne-boutons', role: 'status', hidden: true, dataset: { role: 'surcout-panne' } });
+  const blocSurcouts = h('div', { class: 'bandeau-surcout', role: 'status', hidden: true, dataset: { role: 'surcout-panne' } });
   const zoneContenu = h('div', { dataset: { role: 'zone-contenu' }, hidden: true }, barre.element, blocSurcouts, zoneVide, zoneTableau, barreAction);
 
   page.append(entete,
@@ -252,8 +264,9 @@ export function rendreEcran(conteneur, { lire: lireTout = lireDonnees, lireLePoi
     blocErreurAction.hidden = !erreurAction; blocErreurAction.textContent = erreurAction;
     const surcoutManque = typeof surcoutsLus === 'string';
     blocSurcouts.hidden = !surcoutManque;
+    // « Réessayer » seulement quand une nouvelle lecture peut aider (panne) ; liste trop longue : rien à réessayer (même règle que Fournisseurs).
     if (surcoutManque) remplir(blocSurcouts, h('span', { class: 'aide' }, surcoutsLus === 'trop' ? BULLES_SURCOUT.trop : TEXTE_SURCOUT_PANNE),
-      h('button', { type: 'button', class: 'bouton bouton-secondaire', dataset: { action: 'reessayer-surcout' }, onclick: () => { void chargerSurcouts(); } }, icone('refresh-cw', { taille: 16 }), 'Réessayer'));
+      surcoutsLus === 'panne' ? h('button', { type: 'button', class: 'bouton bouton-secondaire', dataset: { action: 'reessayer-surcout' }, onclick: () => { void chargerSurcouts(); } }, icone('refresh-cw', { taille: 16 }), 'Réessayer') : null);
     blocTronque.hidden = !(donnees?.tronque || (poidsEtat === 'ok' && poidsLu.tronque));
 
     // Chargement, erreur ou liste vide : un message à la place du contenu.
@@ -319,7 +332,7 @@ export function rendreEcran(conteneur, { lire: lireTout = lireDonnees, lireLePoi
       h('div', { class: 'entete-colonne' },
         h('button', { type: 'button', class: 'tri', dataset: { tri: c.tri }, onclick: () => { utilisateurAChange = true; tri = triApresClicColonneArticle(tri, c.tri); maj(); } },
           c.libelle, tri.critere === c.tri ? icone(tri.sens === 'asc' ? 'arrow-up' : 'arrow-down', { taille: 12 }) : null),
-        c.id === 'surcout' ? iconeInfo(TEXTE_INFO_SURCOUT, c.libelle)
+        c.id === 'surcout' ? [iconeInfo(TEXTE_INFO_SURCOUT, c.libelle), h('span', { class: 'sr-only', role: 'status', dataset: { role: 'surcout-statut' } }, surcoutsLus === undefined ? TEXTE_SURCOUT_EN_LECTURE : '')]
           : entonnoirColonne({ colonne: c.id, libelle: c.libelle, filtree: colonneFiltreeArticle(criteres, c.id, parAssociation), auClic: (colonne) => { void ouvrirLesFiltres(colonne); } }))));
   }
 
@@ -358,11 +371,16 @@ export function rendreEcran(conteneur, { lire: lireTout = lireDonnees, lireLePoi
     return m.attente ? h('span', { class: 'aide', role: 'status', title: 'Lecture du « Poids € »…', dataset: { role: 'achete-lecture' } }, '…') : ouManque('—', m.bulle, libelleAchete());
   }
 
-  /** « Surcoût sur un an » : « … » pendant la lecture, « ≈ 250 € » (« 0 € » pour le moins cher), sinon « – ⓘ » dont la bulle dit pourquoi. */
+  /**
+   * « Surcoût sur un an » : « … » pendant la lecture ; « 0 € » (le moins cher) ; « ≈ 250 € » (« au moins ≈ 250 € » + ⓘ quand un fournisseur du groupe n'a pas de chiffre) ;
+   * « moins de 1 € » ; sinon « – ⓘ » dont la bulle dit pourquoi.
+   */
   function celluleSurcout(c) {
-    if (c.etat === 'lecture') return h('span', { class: 'aide', role: 'status', title: TEXTE_SURCOUT_EN_LECTURE, dataset: { role: 'surcout-lecture' } }, '…');
-    if (c.etat === 'montant') return h('span', { dataset: { role: 'surcout-montant' } }, texteMontantSurcout(c.montant));
-    return valeurManquante(BULLES_SURCOUT[c.etat], 'Surcoût sur un an');
+    if (c.etat === 'lecture') return h('span', { class: 'aide', title: TEXTE_SURCOUT_EN_LECTURE, dataset: { role: 'surcout-lecture' } }, '…');
+    if (c.etat === 'montant') {
+      return h('span', { dataset: { role: 'surcout-montant', partiel: c.partiel ? 'oui' : 'non' } }, texteMontantSurcout(c.montant, c.partiel), c.partiel ? [' ', iconeInfo(c.bulle, 'Surcoût sur un an')] : null);
+    }
+    return valeurManquante(c.etat === 'manque' ? c.bulle : BULLES_SURCOUT[c.etat], 'Surcoût sur un an');
   }
 
   function tableauAssociations(associations, toute) {
@@ -512,6 +530,7 @@ export function rendreEcran(conteneur, { lire: lireTout = lireDonnees, lireLePoi
     chargement = false;
     if (reconnexion) { donnees = null; carteEtat(zoneEtat, 'reconnexion', demarrer); }
     maj();
+    if (silencieux && !reconnexion) void chargerSurcouts(true); // relecture après une écriture : les surcoûts suivent (anciens chiffres gardés pendant la lecture)
   }
 
   /**
@@ -564,6 +583,7 @@ export function rendreEcran(conteneur, { lire: lireTout = lireDonnees, lireLePoi
     }
     chargement = false;
     maj();
+    void chargerSurcouts(true); // les surcoûts suivent la liste relue (anciens chiffres gardés pendant la lecture)
   }
 
   async function demander() {
