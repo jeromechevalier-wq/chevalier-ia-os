@@ -35,7 +35,7 @@ import { fournisseursDuVolet } from '../achatscommun/fiche-fournisseur-logique.j
 import {
   CRITERES_FOURNISSEURS_VIDES, CRITERES_TRI_FOURNISSEURS, cibleDe, colonneFiltreeFournisseur, criteresFournisseursActifs, triApresClicColonneFournisseur, valeursFournisseurs, ETATS_FOURNISSEUR, filtrerFournisseurs, fournisseursDepuis, ibanLisible, ibansSuspects, texteResumeSuspects,
   lignesIban, lireTriFournisseurs, LIBELLE_ETAT_FOURNISSEUR, nombreFiltresFournisseurs, pastillesFournisseurs, retirerCritereFournisseur, texteAutres, texteCompteur, trierFournisseurs, dateFr,
-  totauxDepenses, celluleTotal, valeurTotal, textePeriodeTotal, TEXTE_INFO_TOTAL, TEXTE_SOUS_TITRE_TOTAL, BULLE_TOTAL_NON_LU, BULLE_TOTAL_NON_CALCULABLE, BULLE_TOTAL_TROP, BULLE_TOTAL_BORNES, TEXTE_BORNES_TOTAL, TEXTE_TOTAL_EN_LECTURE, TEXTE_TOTAL_PANNE, periodeInversee,
+  totauxDepenses, celluleTotal, valeurTotal, textePeriodeTotal, TEXTE_INFO_TOTAL, BULLE_TOTAL_NON_LU, BULLE_TOTAL_NON_CALCULABLE, BULLE_TOTAL_TROP, BULLE_TOTAL_BORNES, TEXTE_BORNES_TOTAL, TEXTE_TOTAL_EN_LECTURE, TEXTE_TOTAL_PANNE, periodeInversee,
 } from './logique.js';
 import { lireFournisseurs, lireSurcouts, lireFacturesDepense, gestesIban, gestesFournisseur, donneesFiche } from './donnees.js';
 import { celluleSurcout } from '../achatscommun/surcout-fournisseurs-vue.js';
@@ -524,7 +524,7 @@ export function rendreEcran(conteneur, { lire = lireFournisseurs, gestes = geste
       // Idée 33 : l'ⓘ de la colonne dit en une phrase ce que veut dire le chiffre ; le sous-titre gris dit l'ordre des deux montants.
       c.id === 'surcout' ? iconeInfo(TEXTE_INFO_COLONNE, c.libelle) : c.id === 'total' ? iconeInfo(TEXTE_INFO_TOTAL, c.libelle) : null),
     c.id === 'surcout' ? h('span', { class: 'aide entete-sous', dataset: { role: 'surcout-sous-titre' } }, SOUS_TITRE_COLONNE)
-      : c.id === 'total' ? h('span', { class: 'aide entete-sous', dataset: { role: 'total-sous-titre' } }, colonneFiltreeFournisseur(criteres, 'total') ? textePeriodeTotal(criteres) : TEXTE_SOUS_TITRE_TOTAL) : null));
+      : c.id === 'total' ? h('span', { class: 'aide entete-sous', dataset: { role: 'total-sous-titre' } }, textePeriodeTotal(criteres)) : null));
 
   // ---- A53 : la fiche d'un fournisseur, ouverte par un clic sur son nom. C'est LA fiche commune des Achats (achatscommun/fiche-fournisseur.js), branchée ici sur
   // ses propres lectures (achatscommun/fiche-fournisseur-donnees.js, par ./donnees.js). Trois cas : chargement, erreur (« Réessayer »), fiche introuvable.

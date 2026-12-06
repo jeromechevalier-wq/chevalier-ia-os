@@ -3,6 +3,7 @@
 // Les adresses sont écrites ICI, à un seul endroit côté modules (un module Achats n'en importe pas un autre), et lues à UN seul endroit côté coque : js/os/postes-coque.js, POSTES_DE_CHOSE (ligne `article`).
 // « Poste » est le nom de code d'un onglet de travail ; à l'écran, le mot est « Onglets ».
 import { cleDeChose } from '../../os/postes.js';
+import { adresseRapprochementDeArticle } from './onglet-rapprochement-liens.js';
 
 export const TYPE_POSTE_ARTICLE = 'article';
 export const TITRE_ARTICLE_PAR_DEFAUT = 'Article';
@@ -22,7 +23,7 @@ export const adresseFactureDeArticle = (articleId, factureId) => `achatsfactures
 
 /**
  * Le poste de l'onglet d'un article interne : { cle, type, titre, adresse }. Titre = le nom nettoyé, sinon « Article » (jamais vide ; texte brut, jamais interprété). Sans identifiant : null.
- * `cible` : null (la fiche), { lu: <article du fournisseur> } ou { facture: <facture> }.
+ * `cible` : null (la fiche), { lu: <article du fournisseur> }, { facture: <facture> } ou { rapprochement: <jeton> } (le sous-onglet « Rapprochement » d'un article qui existe déjà).
  */
 export function posteDeArticle(id, nom, cible = null) {
   if (vide(id)) return null;
@@ -30,6 +31,7 @@ export function posteDeArticle(id, nom, cible = null) {
   let adresse = adresseArticle(id);
   if (cible && !vide(cible.lu)) adresse = adresseLueDeArticle(id, cible.lu);
   else if (cible && !vide(cible.facture)) adresse = adresseFactureDeArticle(id, cible.facture);
+  else if (cible && !vide(cible.rapprochement)) adresse = adresseRapprochementDeArticle(id, cible.rapprochement);
   return { cle: cleDeChose(TYPE_POSTE_ARTICLE, String(id)), type: TYPE_POSTE_ARTICLE, titre, adresse };
 }
 

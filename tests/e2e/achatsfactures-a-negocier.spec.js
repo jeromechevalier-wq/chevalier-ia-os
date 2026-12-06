@@ -379,7 +379,8 @@ test('F5 « Contrôle du prix en cours… » garde la place du bandeau (une lign
   await expect(bandeaux(page)).toHaveCount(0);
   const attente = page.locator('[data-role="controle-prix-en-cours"]');
   await expect(attente).toHaveText('Contrôle du prix en cours…');
-  expect((await attente.boundingBox()).height).toBeLessThan(40);
+  // La boîte peut être redessinée (nouvel élément) entre deux lectures : on attend une mesure ; la hauteur reste bornée à 40 px.
+  await expect.poll(async () => (await attente.boundingBox())?.height ?? Infinity).toBeLessThan(40);
   await capturer(page, info, 'F5-controle-du-prix-en-cours');
   await page.evaluate(() => window.__lacherPrix());
   await expect.poll(() => page.evaluate(() => (window.__attentesPrix ?? []).length)).toBeLessThanOrEqual(1);
@@ -709,7 +710,8 @@ test('R4 le contrôle du prix part dès que la facture est lue, sans attendre le
   await expect(page.locator('[data-bloc="lignes"] tbody tr')).toHaveCount(2);
   const attente = page.locator('[data-role="controle-prix-en-cours"]');
   await expect(attente).toHaveText('Contrôle du prix en cours…');
-  expect((await attente.boundingBox()).height).toBeLessThan(40);
+  // La boîte peut être redessinée (nouvel élément) entre deux lectures : on attend une mesure ; la hauteur reste bornée à 40 px.
+  await expect.poll(async () => (await attente.boundingBox())?.height ?? Infinity).toBeLessThan(40);
   await page.evaluate(() => window.__lacherPrix());
   await expect(bandeaux(page)).toHaveAttribute('data-genre', 'rouge');
   await expect(attente).toHaveCount(0);

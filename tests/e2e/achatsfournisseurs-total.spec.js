@@ -1,5 +1,5 @@
 // Colonne « Total dépensé » de l'écran Fournisseurs (liste #/achatsfournisseurs/liste). Un test par point (le nom commence par son numéro), une capture par point.
-//  TO1 la colonne : montants HT des factures acceptées, avoirs déduits, euros ; sous l'en-tête « toutes les factures, pas seulement les 12 derniers mois » ; la liste s'affiche d'abord (« … » pendant la lecture) ;
+//  TO1 la colonne : montants HT des factures acceptées, avoirs déduits, euros ; sous l'en-tête « toutes les factures » (l'explication des 12 mois est dans le ⓘ) ; la liste s'affiche d'abord (« … » pendant la lecture) ;
 //  TO2 tri par l'en-tête (plus grand d'abord, puis l'inverse), le tri d'avant inchangé tant qu'on ne clique pas ; TO3 la période du filtre (« du … au … ») recalcule les totaux et se lit sous l'en-tête ;
 //  TO4 donnée manquante : fournisseur sans facture « 0,00 € », montant manquant « – ⓘ » ; TO4b lecture en échec : « – ⓘ » et bouton « Réessayer » ; TO4c plafond de pages ; TO3b période à l'envers ;
 //  la ligne ne disparaît jamais ; TO5 le fichier exporté porte la colonne (total sur la première ligne d'IBAN seulement).
@@ -82,8 +82,9 @@ test('TO1 la colonne « Total dépensé » montre la somme HT des factures accep
   await ouvrir(page);
   const entete = page.locator('th[data-colonne="total"]');
   await expect(entete).toContainText('Total dépensé');
-  await expect(sousTitre(page)).toHaveText('toutes les factures, pas seulement les 12 derniers mois : choisis des dates dans l’entonnoir');
+  await expect(sousTitre(page)).toHaveText('toutes les factures');
   await expect(page.locator('th[data-colonne="total"] button[data-role="info"] [role="tooltip"]')).toContainText('Les factures non reliées à une fiche fournisseur ne sont pas comptées');
+  await expect(page.locator('th[data-colonne="total"] button[data-role="info"] [role="tooltip"]')).toContainText('pas seulement les 12 derniers mois : choisis des dates dans l’entonnoir');
   await expect(celluleDe(page, 'f-aciers').locator('[data-role="total-lecture"]')).toHaveText('…'); // la liste est là, la vue n'a pas répondu
   await expect(page.locator('tr.ligne-liste')).toHaveCount(4);
   await page.evaluate(() => window.__libererFactures());

@@ -22,7 +22,7 @@ import { obtenirBadge, verifierAcces } from '../../os/acces-base.js';
 import { barreListe, enteteListe } from '../crm/barre-liste.js';
 import { texteAcces, TEXTE_CHARGEMENT } from '../achatscommun/etat.js';
 import {
-  CODES_A_RELIRE, colonneFiltreeArticle, construireListe, CRITERES_ARTICLES_VIDES, triApresClicColonneArticle, CRITERES_TRI_ARTICLES, DUREE_ANNULATION_MS, erreurEtatChange, estDefaireGroupeIndisponible, executerEnSerie, planDefaireGroupe, filtrerArticles, fournisseursDe, lignesAssociations,
+  CODES_A_RELIRE, colonneFiltreeArticle, construireListe, CRITERES_ARTICLES_VIDES, triApresClicColonneArticle, CRITERES_TRI_ARTICLES, DUREE_ANNULATION_MS, erreurEtatChange, executerEnSerie, filtrerArticles, fournisseursDe, lignesAssociations,
   messageAnnulationDissociationImpossible, messageAnnulationGroupe, messageErreur, messageRefusAnnule, nombreFiltresArticles, pastillesArticles, resultatClic, retirerPastille,
   statistiquesLignes, texteAucunResultat, TEXTE_ANNULATION_DISSOCIATION_CHANGE, TEXTE_DISSOCIE_ANNULABLE, TEXTE_TRONQUE, TEXTE_VIDE, MESSAGE_DISSOCIATION_ANNULEE,
   texteCompteur, texteRefusAnnulable, textePrixAssociation, texteReferencesAssociation, trierArticles, TRI_ARTICLES_DEFAUT, vueAssociationsActive,
@@ -35,7 +35,11 @@ import { libelleAchete } from '../achatscommun/periode.js';
 import { lireDonnees, lirePoids, lirePrixArticles, lireSurcoutsArticles, lireVilles, messageLecture } from './donnees.js';
 import { lireCalculsSurcout, lireDetailSurcout } from '../achatscommun/calcul-surcout-donnees.js';
 import { TEXTE_CHARGEMENT_ARTICLES } from './logique.js';
-import { annulerRefusSuggestion, oublierRefus, creerArticleReference, defaireGroupe, demanderSuggestions, dissocierRapprochement, marquerSansEquivalent, refuserSuggestion, renommerReference, validerRapprochement } from './actions.js';
+import { annulerRefusSuggestion, oublierRefus, creerArticleReference, demanderSuggestions, dissocierRapprochement, marquerSansEquivalent, renommerReference, validerRapprochement } from './actions.js';
+import { remettreDissocie, remettreRefus, resultatDeSortie, sortirArticles } from './sorties.js';
+import { cibleDeRapprochement } from './rapprochement-logique.js';
+import { surArticlesModifies } from './articles-modifies.js';
+import { noterOrigine } from './origine-rapprochement.js';
 import { ouvrirAssociation } from './ecran-association.js';
 import { posteDeArticle } from '../achatscommun/onglet-article-liens.js';
 import { estLienValide } from './association.js';
@@ -107,7 +111,7 @@ export function departGarde(etat) {
     if (!etat || typeof etat !== 'object' || !etat.criteres || typeof etat.criteres !== 'object') return null;
     const criteres = { ...CRITERES_ARTICLES_VIDES, ...JSON.parse(JSON.stringify(etat.criteres)) };
     const t = etat.tri && CRITERES_TRI_ARTICLES.some((c) => c.id === etat.tri.critere) && ['asc', 'desc'].includes(etat.tri.sens) ? { critere: etat.tri.critere, sens: etat.tri.sens } : null;
-    return { criteres, tri: t, defilement: Number.isFinite(etat.defilement) ? etat.defilement : 0 };
+    return { criteres, tri: t, defilement: Number.isFinite(etat.defilement) ? etat.defilement : 0, selection: Array.isArray(etat.selection) ? etat.selection.filter((i) => typeof i === 'string' || typeof i === 'number').slice(0, 500) : [] };
   } catch { return null; }
 }
 
@@ -116,7 +120,7 @@ export function departGarde(etat) {
 /** `poste` : l'onglet de travail donné par la coque (onglets à deux niveaux) : un clic de ligne d'un article groupé ouvre l'ONGLET de l'article ; sans lui, la fenêtre « Groupe » comme avant (repli). Il garde aussi la recherche, les filtres, le tri et le défilement de la liste (`poste.garder`).
  *  `ouvrirGroupe` : identifiant d'un article interne (adresse `achatsarticles/liste/groupe/<id>`, « Modifier » de la fiche) : la fenêtre « Groupe » s'ouvre dès la première lecture, puis l'adresse redevient celle de la liste. */
 /** `filtre` (A21) : dernier segment de l'adresse (`suggestions` = filtre « Suggestions IA à valider » déjà allumé, ouvert depuis « Articles à grouper » du menu). */
-export function rendreEcran(conteneur, { lire: lireTout = lireDonnees, lireLePoids = lirePoids, lireLesVilles = lireVilles, lireLesPrix = lirePrixArticles, lireLesSurcouts = lireSurcoutsArticles, lireLesCalculs = lireCalculsSurcout, lireLeDetail = lireDetailSurcout, chargerEcharts, filtre = null, seul = null, poste = null, ouvrirGroupe = null, ongletArticle = true } = {}) {
+export function rendreEcran(conteneur, { lire: lireTout = lireDonnees, lireLePoids = lirePoids, lireLesVilles = lireVilles, lireLesPrix = lirePrixArticles, lireLesSurcouts = lireSurcoutsArticles, lireLesCalculs = lireCalculsSurcout, lireLeDetail = lireDetailSurcout, chargerEcharts, filtre = null, seul = null, poste = null, ouvrirGroupe = null, ongletArticle = true, ongletRapprochement = true } = {}) {
   let vivant = true;
   // Toutes les lectures de l'écran (premier chargement, relectures après une action, fenêtre « Association ») SANS la vue lente du « Poids € » :
   // elle est lue à part (chargerPoids), une fois, et ses chiffres sont gardés (le poids ne change que quand des factures sont acceptées).
@@ -129,14 +133,17 @@ export function rendreEcran(conteneur, { lire: lireTout = lireDonnees, lireLePoi
   let chargement = true;
   let erreur = null;
   // Onglets à deux niveaux : la recherche, les filtres, le tri et le défilement sont gardés dans l'onglet de la liste et repris au retour (un état illisible = départ habituel).
-  const gardeDepart = filtre === null && seul === null ? departGarde(poste?.etat) : null; // « liste/groupe/<id> » n'est qu'une adresse de passage : la liste reprend quand même son état
+  // « liste/groupe/<id> » n'est qu'une adresse de passage : la liste reprend quand même son état. Rang 4 : « liste/suggestions » (Articles à grouper) reprend le sien aussi (recherche, filtres, tri, défilement,
+  // départ « Poids € » déjà posé) au retour d'un onglet de rapprochement, tant que le filtre « Suggestions IA à valider » que l'adresse demande est encore allumé dans l'état gardé (sinon l'adresse l'emporte).
+  const gardeBrute = seul === null ? departGarde(poste?.etat) : null;
+  const gardeDepart = gardeBrute && (filtre === null || (filtre === FILTRE_SUGGESTIONS && filtreEncorePose(gardeBrute.criteres))) ? gardeBrute : null;
   let defilementRepris = false;
   let retourVersArticle = null; // { id, nom } : la fenêtre « Groupe » a été ouverte par « Modifier » d'une fiche d'article ; sa fermeture ramène à cet onglet
   let dernierDefilement = Number.isFinite(gardeDepart?.defilement) ? gardeDepart.defilement : 0; // la DERNIÈRE position vue : garderEtat ne réécrit jamais celle du montage
   let criteres = gardeDepart ? gardeDepart.criteres : filtre === FILTRE_SUGGESTIONS ? appliquerFiltreRapide(CRITERES_ARTICLES_VIDES, 'suggere') : CRITERES_ARTICLES_VIDES;
   let filtreAdresse = filtreEncorePose(criteres); // filtre venu de l'adresse : éteint, l'adresse redevient celle de la liste sans filtre
   let tri = gardeDepart?.tri ?? TRI_ARTICLES_DEFAUT;
-  let selection = [];
+  let selection = gardeDepart?.selection ? [...gardeDepart.selection] : []; // les cases cochées reviennent avec la liste (rang 4) ; celles d'articles déjà rapprochés sont retirées au premier chargement
   let verrou = false; // garde-fou immédiat (double clic avant que l'écran ne se mette à jour)
   let suggestionsEnCours = false;
   let erreurAction = '';
@@ -152,7 +159,7 @@ export function rendreEcran(conteneur, { lire: lireTout = lireDonnees, lireLePoi
   const garderEtat = (avecDefilement = false) => {
     if (seul !== null || ouvrirGroupe !== null || !poste?.garder) return;
     if (avecDefilement) dernierDefilement = Math.max(0, Math.round(conteneur.scrollTop));
-    try { poste.garder({ criteres: JSON.parse(JSON.stringify(criteres)), tri: { critere: tri.critere, sens: tri.sens }, defilement: dernierDefilement }); } catch { /* l'état de l'onglet n'est pas gardé : la liste marche quand même */ }
+    try { poste.garder({ criteres: JSON.parse(JSON.stringify(criteres)), tri: { critere: tri.critere, sens: tri.sens }, defilement: dernierDefilement, selection: [...selection] }); } catch { /* l'état de l'onglet n'est pas gardé : la liste marche quand même */ }
   };
   // Mode « seul » (ouvert depuis la recherche globale) : un geste sur la recherche ou sur un filtre rend la liste entière (l'adresse redevient celle de la liste), sans remonter l'écran.
   const sortirDuSeul = () => { if (seul === null) return; seul = null; remplacerAdresse(ROUTE_LISTE); };
@@ -399,9 +406,25 @@ export function rendreEcran(conteneur, { lire: lireTout = lireDonnees, lireLePoi
     if (aUnRapprochement(x) && x.reference) {
       const ref = x.reference;
       if (estLienValide(x, ref.id) && ouvrirOngletArticle(ref)) { blocErreurAction.hidden = true; return; }
-      ouvrirLaFenetre(ref, liste().filter((y) => aUnRapprochement(y) && y.reference?.id === ref.id));
+      ouvrirRapprochement(ref, liste().filter((y) => aUnRapprochement(y) && y.reference?.id === ref.id));
     } else ouvrirLaFenetre(null, [x]);
     blocErreurAction.hidden = true;
+  }
+  /**
+   * Rang 4 des onglets à deux niveaux : un RAPPROCHEMENT de plusieurs articles (« Rapprocher ces N articles », « Ajouter au groupe », une suggestion de l'IA) ouvre son onglet, un seul par groupe d'articles :
+   * l'onglet de l'article interne quand son groupe est déjà validé (sous-onglet « Rapprochement » en plus de sa fiche), sinon un onglet « Nouvel article » (étiquette « à créer »). Un article seul, ou sans coque
+   * d'onglets (ou en cas d'erreur de la coque, ou avec le crochet de test de l'ancienne façon) : la fenêtre « Association » comme avant (repli, rien ne se perd).
+   */
+  function ouvrirRapprochement(reference, depart) {
+    if (!ongletRapprochement || !poste?.ouvrirOnglet) { ouvrirLaFenetre(reference, depart); return; }
+    try {
+      // La MÊME fonction que « Suivant » (rapprochement-logique.js) : mêmes lignes, même jeton, onglet de l'article quand un lien est validé.
+      const c = cibleDeRapprochement(reference, depart);
+      if (!c) { ouvrirLaFenetre(reference, depart); return; }
+      garderEtat(true);
+      noterOrigine(c.jeton, poste); // « Annuler » et la fin du travail ramènent à CETTE liste (Articles à grouper ou Tous les articles)
+      poste.ouvrirOnglet(c.cible);
+    } catch (e) { console.warn('Articles : onglet du rapprochement non ouvert', e?.message); ouvrirLaFenetre(reference, depart); }
   }
   function ouvrirLigneAssociation(l, toute) {
     erreurAction = ''; blocErreurAction.hidden = true;
@@ -414,8 +437,8 @@ export function rendreEcran(conteneur, { lire: lireTout = lireDonnees, lireLePoi
   /** Les deux gestes de la barre : « Rapprocher ces N articles » (création) et « Ajouter au groupe » (l'association existante + les articles libres cochés). */
   function ouvrirDepuisBarre(analyse) {
     erreurAction = ''; blocErreurAction.hidden = true;
-    if (analyse.type === 'ajouter') ouvrirLaFenetre(analyse.groupes[0].reference, [...analyse.groupes[0].membres, ...analyse.libres]);
-    else if (analyse.type === 'rapprocher') ouvrirLaFenetre(null, analyse.libres);
+    if (analyse.type === 'ajouter') ouvrirRapprochement(analyse.groupes[0].reference, [...analyse.groupes[0].membres, ...analyse.libres]);
+    else if (analyse.type === 'rapprocher') ouvrirRapprochement(null, analyse.libres);
   }
 
   async function ouvrirLesFiltres(groupe = null) {
@@ -442,6 +465,7 @@ export function rendreEcran(conteneur, { lire: lireTout = lireDonnees, lireLePoi
     let reconnexion = false;
     try {
       const lues = await lire(); if (mien !== numeroLecture || !vivant) return; donnees = lues; erreur = null;
+      if (selection.length > 0) { const connus = new Set((lues.articles ?? []).map((a) => String(a.id))); selection = selection.filter((i) => connus.has(String(i))); } // un article disparu ne reste pas coché
       poserDepart();
     } catch (e) {
       if (mien !== numeroLecture || !vivant) return;
@@ -554,18 +578,12 @@ export function rendreEcran(conteneur, { lire: lireTout = lireDonnees, lireLePoi
     if (!vivant) return null;
     // Articles déjà validés pendant ce même « Enregistrer » : plus rien à annuler pour eux dans un ancien bandeau, et le message final est dit.
     if (apres) { retirerDuBandeau(apres.ids); if (apres.message && r.echecs.length === 0) toast(apres.message, { duree: 6000 }); }
+    const { dissocies: lignesDissociees, refuses: lignesRefusees, sortis } = resultatDeSortie(r.faits); // UNE copie, partagée avec le sous-onglet « Rapprochement » (sorties.js)
     const dissocies = r.faits.filter((s) => s.action === 'dissocier');
     const refuses = r.faits.filter((s) => s.action === 'refuser');
-    if (dissocies.length > 0) {
-      bandeauDissocie({ libelle: dissocies[0].x.reference?.nom ?? dissocies[0].x.article.designation,
-        items: dissocies.filter((s) => s.x.rapprochement).map((s) => ({ id: s.x.article.id, referenceId: s.x.rapprochement?.article_reference_id ?? '', coefficient: Number(s.x.rapprochement?.coefficient ?? 0) })) });
-    }
+    if (dissocies.length > 0) bandeauDissocie({ libelle: dissocies[0].x.reference?.nom ?? dissocies[0].x.article.designation, items: lignesDissociees });
     // A57 : la suggestion lue JUSTE AVANT le refus (même article interne, même coefficient) : c'est elle que « Annuler » remet (la base ne garde plus de refus).
-    if (refuses.length > 0) {
-      bandeauRefus({ libelle: refuses[0].x.reference?.nom ?? refuses[0].x.article.designation,
-        items: refuses.filter((s) => s.x.rapprochement).map((s) => ({ id: s.x.article.id, referenceId: s.x.rapprochement.article_reference_id, coefficient: Number(s.x.rapprochement.coefficient) })) });
-    }
-    const sortis = r.faits.map((s) => ({ id: s.x.article.id, action: s.action, referenceId: s.x.rapprochement?.article_reference_id ?? null, coefficient: s.x.rapprochement ? Number(s.x.rapprochement.coefficient) : null }));
+    if (refuses.length > 0) bandeauRefus({ libelle: refuses[0].x.reference?.nom ?? refuses[0].x.article.designation, items: lignesRefusees });
     if (r.echecs.length === 0) selection = [];
     void chargerApres(ecritsEnchaines(apres?.ecrit ?? null, sortis.length > 0 ? ecritSortis(sortis) : null));
     if (r.echecs.length > 0) {
@@ -574,25 +592,6 @@ export function rendreEcran(conteneur, { lire: lireTout = lireDonnees, lireLePoi
     }
     fenetre?.fermer(); fenetre = null; selection = []; maj();
     return null;
-  }
-
-  /** Les écritures de sortir() : { faits, echecs, nonTentes }, comme executerEnSerie (jamais d'exception). */
-  async function sortirArticles(items, defaite) {
-    const unParUn = (s) => (s.action === 'dissocier' ? dissocierRapprochement(s.x.article.id) : refuserSuggestion(s.x.article.id));
-    const groupe = planDefaireGroupe(items, defaite);
-    if (!groupe) return executerEnSerie(items, unParUn, erreurEtatChange);
-    try {
-      await defaireGroupe(groupe.referenceId, groupe.dissocies.map((s) => s.x.article.id));
-    } catch (erreur) {
-      if (estDefaireGroupeIndisponible(erreur)) return executerEnSerie(items, unParUn, erreurEtatChange);
-      // Refus ou panne : AUCUN lien du groupe n'est sorti (une seule transaction). La liste a changé : on refuse quand même les suggestions ; sinon on s'arrête.
-      const echec = { element: groupe.dissocies[0], erreur };
-      if (!erreurEtatChange(erreur)) return { faits: [], echecs: [echec], nonTentes: [...groupe.dissocies.slice(1), ...groupe.reste] };
-      const suite = await executerEnSerie(groupe.reste, unParUn, erreurEtatChange);
-      return { faits: suite.faits, echecs: [echec, ...suite.echecs], nonTentes: suite.nonTentes };
-    }
-    const suite = await executerEnSerie(groupe.reste, unParUn, erreurEtatChange);
-    return { faits: [...groupe.dissocies, ...suite.faits], echecs: suite.echecs, nonTentes: suite.nonTentes };
   }
 
   /** Bandeau « Suggestion refusée : l'article est libre. [Annuler] » (8 s) : les articles refusés d'un seul geste (un article, ou tout un groupe), avec la suggestion lue avant. */
@@ -611,18 +610,16 @@ export function rendreEcran(conteneur, { lire: lireTout = lireDonnees, lireLePoi
    */
   async function annulerRefus(a) {
     ecrireErreurAction('');
-    const r = await executerEnSerie(a.items, (i) => annulerRefusSuggestion(i.id, i.referenceId, i.coefficient), () => true);
+    const r = await remettreRefus(a.items); // UNE copie, partagée avec le sous-onglet « Rapprochement » (sorties.js) : ce que le serveur a confirmé revient dans `r.ecrit`
     if (!vivant) return;
-    if (r.echecs.length === 0) toast(messageRefusAnnule(a.items.length), { duree: 6000 });
+    if (!r.erreur) toast(r.texte, { duree: 6000 });
     else {
       // Une ligne dont l'état a changé (rapprochée entre-temps) n'est pas réessayée ; les autres reviennent dans le bandeau (nouveau minuteur de 8 s).
-      const aReessayer = r.echecs.filter((e) => !erreurEtatChange(e.erreur)).map((e) => e.element);
       // Règle de Jérôme (A45) : aucun message ne parle du bandeau « Annuler ».
-      ecrireErreurAction(messageAnnulationGroupe(r));
-      if (aReessayer.length > 0) bandeauRefus({ items: aReessayer, libelle: a.libelle });
+      ecrireErreurAction(r.texte);
+      if (r.aReessayer.length > 0) bandeauRefus({ items: r.aReessayer, libelle: a.libelle });
     }
-    const revenus = r.faits.map((i) => ({ article_fournisseur_id: i.id, article_reference_id: i.referenceId, coefficient: i.coefficient }));
-    void chargerApres(revenus.length > 0 ? ecritRepris(revenus) : null);
+    void chargerApres(r.ecrit);
   }
 
 
@@ -637,15 +634,10 @@ export function rendreEcran(conteneur, { lire: lireTout = lireDonnees, lireLePoi
     ecrireErreurAction('');
     let ecrit = null;
     try {
-      let fraiches;
-      // Relecture impossible : on n'envoie rien (on ne sait pas si un article a un nouveau rapprochement) et on le dit.
-      try { fraiches = await relireLignes(d.items.map((i) => i.id)); } catch (e) { if (vivant) ecrireErreurAction(messageAnnulationDissociationImpossible(e)); return; }
-      if (fraiches.some((x) => x.rapprochement)) { ecrireErreurAction(TEXTE_ANNULATION_DISSOCIATION_CHANGE); return; }
-      const r = await executerEnSerie(d.items, (i) => validerRapprochement(i.id, i.referenceId, i.coefficient));
-      if (r.faits.length > 0) ecrit = ecritValides(r.faits.map((i) => ({ id: i.id, referenceId: i.referenceId, coefficient: i.coefficient })));
-      if (vivant) { if (r.echecs.length === 0) toast(MESSAGE_DISSOCIATION_ANNULEE, { duree: 6000 }); else ecrireErreurAction(messageAnnulationPartielle(r.faits.length, d.items.length, messageErreur(r.echecs[0].erreur))); }
-    } catch (e) {
-      if (vivant) { ecrireErreurAction(messageAnnulationDissociationImpossible(e)); relireSiBesoin(e); }
+      // Relecture impossible : rien n'est envoyé (on ne sait pas si un article a un nouveau rapprochement) et on le dit ; une liste qui a changé : rien n'est écrasé (sorties.js, commun avec le sous-onglet).
+      const r = await remettreDissocie(d.items, relireLignes);
+      ecrit = r.ecrit;
+      if (vivant) { if (!r.erreur) toast(r.texte, { duree: 6000 }); else { ecrireErreurAction(r.texte); relireSiBesoin(r.erreurBrute); } }
     } finally {
       verrou = false;
     }
@@ -765,5 +757,12 @@ export function rendreEcran(conteneur, { lire: lireTout = lireDonnees, lireLePoi
   let imageDefilement = 0;
   const surDefilement = () => { if (!poste || imageDefilement) return; imageDefilement = requestAnimationFrame(() => { imageDefilement = 0; if (vivant) garderEtat(true); }); };
   if (poste) conteneur.addEventListener('scroll', surDefilement, { passive: true });
-  return () => { vivant = false; fenetre?.fermer(); fenetre = null; conteneur.removeEventListener('scroll', surDefilement); if (imageDefilement) cancelAnimationFrame(imageDefilement); };
+  // Rang 4 : le sous-onglet « Rapprochement » (autre onglet, qui peut rester ouvert) écrit, refuse ou annule un refus, puis le dit par le signal « articles modifiés » : la liste se relit (sans cela elle resterait
+  // périmée jusqu'au prochain rechargement) et décoche les articles qui viennent d'être traités.
+  const arretCompteur = surArticlesModifies((ids) => {
+    if (!vivant) return;
+    if (ids.length > 0) selection = selection.filter((i) => !ids.includes(String(i)));
+    void charger(true);
+  });
+  return () => { vivant = false; arretCompteur(); fenetre?.fermer(); fenetre = null; conteneur.removeEventListener('scroll', surDefilement); if (imageDefilement) cancelAnimationFrame(imageDefilement); };
 }
