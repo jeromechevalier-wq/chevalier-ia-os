@@ -115,11 +115,11 @@ describe('P3 la porte de test ne touche à rien de la production', () => {
   const CLE_TEST = 't'.repeat(64);
   const CLE_PROD = 'p'.repeat(64);
   const config = JSON.stringify({ instance: 'projet-essai:europe-west9:base', base: 'base_test', utilisateur: 'compte_test', mot_de_passe: 'mdp-essai', espace: 'espace-test', bucket: 'reserve-test', cle_liens: 'k'.repeat(48), origines: [SITE_TEST] });
-  const JETON = { email: 'lea@exemple.fr', email_verified: true, role: 'authenticated', espace_base: 'espace-test' };
-  function monter() {
+  const JETON = { email: 'compte@exemple.test', email_verified: true, role: 'authenticated', espace_base: 'espace-test' };
+  function monter(texteConfig = config) {
     const demandes = [];
     const requetesSql = [];
-    const lireSecret = async (nom) => { demandes.push(nom); if (nom === 'BASE_PORTE_TEST') return config; if (nom === 'BASE_PORTE_N8N_TEST') return CLE_TEST; throw new Error(`secret refusé : ${nom}`); };
+    const lireSecret = async (nom) => { demandes.push(nom); if (nom === 'BASE_PORTE_TEST') return texteConfig; if (nom === 'BASE_PORTE_N8N_TEST') return CLE_TEST; throw new Error(`secret refusé : ${nom}`); };
     const ouvrirConnexion = async () => ({
       async interroger(sql) {
         requetesSql.push(sql);
@@ -131,8 +131,8 @@ describe('P3 la porte de test ne touche à rien de la production', () => {
     });
     const gestionnaire = creerGestionnaireBasePorteTest({
       verifierJeton: async (j) => { if (j !== 'bon') throw new Error('jeton invalide'); return JETON; },
-      estCompteAutorise: async (e) => e === 'lea@exemple.fr',
-      comptesBase: ['lea@exemple.fr'],
+      estCompteAutorise: async (e) => e === 'compte@exemple.test',
+      comptesBase: ['compte@exemple.test'],
       lireModulesActifs: async () => [],
       lireSecret, ouvrirConnexion, stockage: { async ecrire() {}, async lire() { return null; } },
     });
@@ -151,7 +151,7 @@ describe('P3 la porte de test ne touche à rien de la production', () => {
     for (const nom of p.demandes) assert.ok(['BASE_PORTE_TEST', 'BASE_PORTE_N8N_TEST'].includes(nom), `secret demandé : ${nom}`);
     assert.ok(p.requetesSql.some((q) => /factures/.test(q)));
   });
-  test('P3.7 contrôle inverse : depuis le site de PRODUCTION, la porte de test refuse (origine absente du secret de test), et la clé n8n de production n\'ouvre rien', async () => {
+  test('P3.7 contrôle inverse : depuis le site de PRODUCTION, la porte de test ne renvoie aucun en-tête CORS (origine absente du secret de test) et la clé n8n de production n\'ouvre rien', async () => {
     const p = monter();
     const prefl = await appeler(p, 'OPTIONS', '/base-porte/rest/v1/factures', { Origin: SITE_PROD });
     assert.equal(prefl.statut, 403);
@@ -160,6 +160,15 @@ describe('P3 la porte de test ne touche à rien de la production', () => {
     const n8n = await appeler(p, 'GET', '/base-porte/rest/v1/factures?select=id', { 'X-Porte-Cle': CLE_PROD });
     assert.equal(n8n.statut, 401);
     assert.deepEqual(p.requetesSql.filter((q) => /from\s+"?factures/i.test(q)), [], 'aucune requête de lecture de données n\'est partie');
+  });
+  test('P3.7b garde-fou : une configuration dont la base n\'a pas de marque de test (« essai » ou « test ») est refusée, aucune requête SQL ne part', async () => {
+    const p = monter(config.replace('"base":"base_test"', '"base":"base_metier"'));
+    assert.ok(p.demandes.length === 0);
+    const r = await appeler(p, 'GET', '/base-porte/rest/v1/factures?select=id&order=id.asc', { Authorization: 'Bearer bon', Origin: SITE_TEST });
+    assert.ok(r.statut >= 400, `statut ${r.statut}`);
+    assert.deepEqual(p.requetesSql.filter((q) => /factures/i.test(q)), []);
+    const bon = monter();
+    assert.equal((await appeler(bon, 'GET', '/base-porte/rest/v1/factures?select=id&order=id.asc', { Authorization: 'Bearer bon', Origin: SITE_TEST })).statut, 200);
   });
   test('P3.8 la lecture automatique des factures par l\'IA est refusée sur le test (aucun service branché), sans écrire', async () => {
     const p = monter();

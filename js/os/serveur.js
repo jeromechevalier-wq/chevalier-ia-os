@@ -63,6 +63,21 @@ export function accueilDuServeurTest(modules) {
   return premier ? premier.entrees[0].chemin : 'reglages';
 }
 
+/** Besoins du village retenus pour ce serveur : aucun sur le test (le réglage `besoins` est celui de Firestore, partagé avec la production). */
+export function besoinsDuServeur(besoins, serveur) {
+  return serveur === SERVEUR_TEST ? [] : besoins;
+}
+
+/**
+ * Le compte, en lecture seule (`ecrit: false`) : sur le serveur de test, Firestore est partagé avec la production, donc rien ne doit s'y écrire au démarrage
+ * (paramètres de départ, conversion des rôles, objectifs de départ : js/modules/crm/donnees.js, js/os/objectifs.js regardent déjà `compte.ecrit`). Le compte d'origine n'est pas modifié.
+ * Serveur de production : le compte est rendu tel quel.
+ */
+export function compteDuServeur(compte, serveur) {
+  if (serveur !== SERVEUR_TEST || !compte) return compte;
+  return Object.assign(Object.create(compte), { ecrit: false });
+}
+
 // ---------------------------------------------------------------- connexion propre au site
 
 const texte = (v) => (typeof v === 'string' ? v.trim() : '');

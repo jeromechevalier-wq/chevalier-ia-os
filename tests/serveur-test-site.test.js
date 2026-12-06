@@ -5,7 +5,7 @@ import { test, describe, beforeEach } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import {
-  serveurDepuisHote, serveurDuNavigateur, estServeurTest, modulesDuServeur, accueilDuServeurTest, MODULES_SERVEUR_TEST, connexionDuSiteTest, lireConnexionDuSite,
+  serveurDepuisHote, serveurDuNavigateur, estServeurTest, modulesDuServeur, accueilDuServeurTest, MODULES_SERVEUR_TEST, compteDuServeur, besoinsDuServeur, connexionDuSiteTest, lireConnexionDuSite,
   CHEMIN_CONNEXION_SITE, MESSAGE_CONNEXION_TEST_ILLISIBLE, SERVEUR_TEST, SERVEUR_PRODUCTION, TEXTE_BANDEAU_SERVEUR_TEST,
 } from '../js/os/serveur.js';
 import { definirConnexion, lireConnexion, MESSAGE_NON_REGLEE, PREFIXE_PORTE_SITE } from '../js/os/base-reglages.js';
@@ -13,6 +13,7 @@ import { creerClient } from '../js/os/supabase.js';
 import { afficherBandeauServeurTest } from '../js/os/bandeau-serveur-test.js';
 import { MODULES } from '../js/os/modules.js';
 import { sectionsEspaceVisibles } from '../js/os/registre.js';
+import { besoinsServis } from '../js/os/village-damier.js';
 
 const lire = (f) => readFileSync(new URL(`../${f}`, import.meta.url), 'utf8');
 const https = (hote, chemin = '') => `${['https', ''].join(':')}//${hote}${chemin}`;
@@ -137,11 +138,38 @@ describe('S4 le test ne lit jamais la connexion de Firestore (partagée avec la 
     const main = lire('js/main.js');
     assert.match(main, /const serveurTest = serveurDuNavigateur\(\) === SERVEUR_TEST;/);
     assert.match(main, /choix\.modules = modulesDuServeur\(choix\.modules, SERVEUR_TEST\); choix\.accueil = accueilDuServeurTest\(choix\.modules\);/);
-    assert.match(main, /besoinsVillage = serveurTest \? \[\] : village\.besoins;/);
+    assert.match(main, /besoinsServis\(besoinsDuServeur\(village\.besoins, serveurTest \? SERVEUR_TEST : SERVEUR_PRODUCTION\)/, 'main.js passe par besoinsDuServeur, sans réécriture de la valeur ensuite');
+    assert.doesNotMatch(main, /besoinsVillage = besoinsServis\(village\.besoins/);
     const or = lire('js/os/village-or.js');
     const corps = or.slice(or.indexOf('export function activerOr'));
     assert.ok(corps.indexOf('if (estServeurTest()) return () => {};') > 0 && corps.indexOf('if (estServeurTest()) return () => {};') < corps.indexOf('ecouter('), 'l\'or n\'écoute rien sur le test');
     assert.match(lire('js/os/reglages.js'), /\.\.\.\(estServeurTest\(\) \? \{ accueil: null \} : \{\}\)/);
+  });
+});
+
+describe('S4b comportement du démarrage sur le test', () => {
+  const BESOINS = [{ id: 'b1', module: 'achatsfactures' }];
+  test('S4.4 besoinsDuServeur : aucun village sur le test, même si Firestore en réclame un ; la production garde les siens', () => {
+    assert.deepEqual(besoinsDuServeur(BESOINS, SERVEUR_TEST), []);
+    assert.deepEqual(besoinsDuServeur(BESOINS, SERVEUR_PRODUCTION), BESOINS);
+    assert.deepEqual(besoinsServis(besoinsDuServeur(BESOINS, SERVEUR_TEST), ['achatsfactures', 'reglages']), []);
+  });
+  test('S4.5 compteDuServeur : sur le test le compte est en lecture seule (ecrit === false), identité conservée, compte d\'origine intact ; production : le même compte', () => {
+    const compte = { uid: 'u1', email: 'compte@exemple.test' };
+    const lecture = compteDuServeur(compte, SERVEUR_TEST);
+    assert.equal(lecture.ecrit, false);
+    assert.equal(lecture.uid, 'u1');
+    assert.equal(lecture.email, 'compte@exemple.test');
+    assert.equal('ecrit' in compte, false, 'le compte d\'origine n\'est pas modifié');
+    assert.equal(compteDuServeur(compte, SERVEUR_PRODUCTION), compte);
+    assert.equal(compteDuServeur(null, SERVEUR_TEST), null);
+  });
+  test('S4.6 les démarrages qui écrivaient dans Firestore regardent `compte.ecrit` (socle et objectifs) et main.js leur donne le compte en lecture seule', () => {
+    assert.match(lire('js/modules/crm/donnees.js'), /compte\?\.ecrit !== false\) initialiserParametres/);
+    assert.match(lire('js/modules/crm/donnees.js'), /compte\?\.ecrit !== false\) \{ migrationRolesLancee/);
+    assert.match(lire('js/os/objectifs.js'), /compte\?\.ecrit === false\) return;/);
+    const main = lire('js/main.js');
+    for (const f of ['demarrerObjectifs', 'demarrerJournal', 'demarrerSocle']) assert.match(main, new RegExp(`${f}\\(compteDemarrage`), f);
   });
 });
 
