@@ -7,6 +7,7 @@ import { adresseFournisseur } from '../js/modules/achatscommun/onglet-fournisseu
 import { adresseChantier, adresseFactureDeChantier } from '../js/modules/achatscommun/onglet-chantier-liens.js';
 import { adresseArticle, adresseLueDeArticle, adresseFactureDeArticle } from '../js/modules/achatscommun/onglet-article-liens.js';
 import { adresseRapprochement, adresseRapprochementDeArticle } from '../js/modules/achatscommun/onglet-rapprochement-liens.js';
+import { GROUPES_MENU } from '../js/os/registre.js';
 import { adresseSansFiche, adresseFacture } from '../js/modules/achatsfactures/onglets-liens.js';
 
 const MENU = [
@@ -58,6 +59,8 @@ describe('M5 sans coque d’onglets (routes qui ne sont pas des choses) : compor
     assert.equal(entreeMenuDeChose('achatsfactures/liste'), null);
     assert.equal(entreeMenuDeChose(''), null);
     assert.equal(entreeMenuDeChose('achatsfactures/fournisseur/'), null); // adresse mal formée : jamais d'exception
+    assert.equal(entreeMenuDeChose('achatsfactures/fournisseur-sans-fiche/  '), null); // identifiant fait d'espaces : même rejet que posteDeChose
+    assert.equal(entreeMenuDeChose('achatsfactures/fournisseur-sans-fiche/%20'.replace('%20', ' ')), null);
   });
 });
 
@@ -70,5 +73,12 @@ describe('M6 un module sans l’entrée parente ne casse rien', () => {
   test('M6 chaque ligne de POSTES_DE_CHOSE qui nomme une entrée la nomme sous forme de chemin de menu (module/écran), jamais vide', () => {
     for (const t of POSTES_DE_CHOSE.filter((x) => x.entreeMenu)) assert.match(t.entreeMenu, /^[a-z]+\/[a-z-]+$/, t.type);
     assert.ok(POSTES_DE_CHOSE.filter((x) => x.entreeMenu).length >= 5);
+  });
+});
+
+describe('M7 chaque entrée désignée existe dans le menu du registre', () => {
+  test('M7 chaque `entreeMenu` de POSTES_DE_CHOSE est le chemin d\u2019une entrée des rubriques du registre (un renommage ne passe pas en silence)', () => {
+    const chemins = new Set(GROUPES_MENU.flatMap((g) => (g.rubriques ?? []).flatMap((r) => r.entrees.map((e) => e.chemin))).filter(Boolean));
+    for (const t of POSTES_DE_CHOSE.filter((x) => x.entreeMenu)) assert.ok(chemins.has(t.entreeMenu), `${t.type} : ${t.entreeMenu}`);
   });
 });

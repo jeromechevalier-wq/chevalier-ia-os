@@ -139,16 +139,11 @@ export const POSTES_FIXES = Object.freeze([
 
 const estSousRoute = (route, prefixe) => route === prefixe || route.startsWith(`${prefixe}/`);
 
-/** L'entrée du menu que désigne une route de CHOSE (`entreeMenu` de sa ligne de POSTES_DE_CHOSE, fiche ou élément), ou null. Logique pure : même lecture d'adresse que `posteDeChose`. */
+/** L'entrée du menu que désigne une route de CHOSE (`entreeMenu` de sa ligne de POSTES_DE_CHOSE, fiche ou élément), ou null. Logique pure, appuyée sur `posteDeChose`. */
 export function entreeMenuDeChose(route) {
-  if (typeof route !== 'string' || route === '') return null;
-  const morceaux = route.split('/');
-  for (const t of POSTES_DE_CHOSE) {
-    if (!t.entreeMenu) continue;
-    const fam = famillesDe(t).find((f) => f.segments.every((m, i) => morceaux[i] === m) && f.rangs.includes(morceaux.length - f.segments.length) && !morceaux.slice(f.segments.length).some((m) => m === ''));
-    if (fam) return t.entreeMenu;
-  }
-  return null;
+  // Une seule lecture d'adresse : celle de `posteDeChose` (identifiant vide ou fait d'espaces rejeté, adresse mal formée rejetée). Le type de la chose retrouve sa ligne.
+  const chose = typeof route === 'string' && route !== '' ? posteDeChose(route, (x) => x) : null;
+  return (chose && POSTES_DE_CHOSE.find((t) => t.type === chose.type)?.entreeMenu) || null;
 }
 
 /**
