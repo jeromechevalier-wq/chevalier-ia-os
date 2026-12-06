@@ -1,0 +1,108 @@
+# Serveur de production - Déploiement (manuel) : publie la PRODUCTION de l'espace client, uniquement à la main
+# (GitHub > Actions > « Serveur de production - Déploiement (manuel) » > « Run workflow »). Jamais automatique, jamais lancé par Claude :
+# c'est Jérôme qui le lance (règle : aucun déploiement vers un client sans lui). Le déploiement du TEST est un autre workflow (serveur-test-deploiement.yml).
+#
+# Le job tourne dans l'environnement GitHub « serveur-production » (branche autorisée : main, relecteur obligatoire) ; la clé est rangée DANS cet environnement.
+# Après une mise en production : relancer le workflow de test (« Serveur de test - Déploiement ») pour remettre les fonctions de test à jour
+# (« --force » de la production ne touche que les fonctions du code du commit publié). Retour arrière : voir .github/A-FAIRE.md (« Serveur de test d'un espace client »).
+# Garde-fous : (1) il faut taper la phrase de confirmation ; (2) le commit à publier doit être sur main ET le serveur de test doit avoir RÉELLEMENT publié ce commit (étape de publication réussie, pas « sautée ») ; (3) la clé de déploiement ne doit PAS être celle du test ; (4) il n'utilise jamais firebase.serveur-test.json.
+# Dépôt public : aucun nom de projet ici. Valeurs lues dans GitHub : variable SERVEUR_PROJET_FIREBASE, secret SERVEUR_PROD_COMPTE_DE_SERVICE.
+# ATTENTION photos de connexion : elles vivent sur le Mac de Jérôme, hors du dépôt (docs/etude-une-maison-par-client.md). Un déploiement de l'hébergement
+# depuis GitHub publie donc la page de connexion SANS photos et retire celles qui y sont. Il faut répondre « oui » à la question dédiée pour l'accepter.
+name: Serveur de production - Déploiement (manuel)
+on:
+  workflow_dispatch:
+    inputs:
+      commit:
+        description: "Le commit à publier (40 caractères), celui déjà essayé sur le serveur de test"
+        type: string
+        required: true
+      elements:
+        description: "Que publier ? (fonctions = les fonctions de l'espace ; hosting = les écrans ; tout = les deux)"
+        type: choice
+        default: fonctions
+        options:
+          - fonctions
+          - hosting
+          - tout
+      hosting_sans_photos:
+        description: "Si tu publies hosting ou tout : la page de connexion sera publiée SANS les photos du Mac. D'accord ? (oui / non)"
+        type: choice
+        default: non
+        options:
+          - non
+          - oui
+      confirmation:
+        description: "Pour confirmer, tape exactement : JE POUSSE EN PRODUCTION"
+        type: string
+        required: true
+permissions:
+  contents: read
+  actions: read
+concurrency:
+  group: serveur-deploiement
+  cancel-in-progress: false
+jobs:
+  deployer-production:
+    runs-on: ubuntu-latest
+    environment: serveur-production
+    env:
+      PROJET_FIREBASE: ${{ vars.SERVEUR_PROJET_FIREBASE }}
+      COMMIT: ${{ inputs.commit }}
+      ELEMENTS: ${{ inputs.elements }}
+      SANS_PHOTOS: ${{ inputs.hosting_sans_photos }}
+      CONFIRMATION: ${{ inputs.confirmation }}
+    steps:
+      - name: Confirmation et choix
+        run: |
+          if [ "$CONFIRMATION" != "JE POUSSE EN PRODUCTION" ]; then echo "Phrase de confirmation incorrecte : rien n'est publié."; exit 1; fi
+          if [[ ! "$COMMIT" =~ ^[0-9a-f]{40}$ ]]; then echo "Le commit doit faire 40 caractères hexadécimaux."; exit 1; fi
+          if [ -z "$PROJET_FIREBASE" ]; then echo "La variable SERVEUR_PROJET_FIREBASE n'existe pas dans GitHub."; exit 1; fi
+          case "$ELEMENTS" in
+            fonctions) ;;
+            hosting|tout) if [ "$SANS_PHOTOS" != "oui" ]; then echo "Publier l'hébergement depuis GitHub retire les photos de la page de connexion (elles sont sur le Mac). Relance en répondant « oui » à la question des photos, ou publie depuis le Mac."; exit 1; fi ;;
+            *) echo "Choix inconnu : $ELEMENTS"; exit 1 ;;
+          esac
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ inputs.commit }}
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Le commit est sur main et le serveur de test l'a RÉELLEMENT publié
+        env:
+          GH_TOKEN: ${{ github.token }}
+          DEPOT: ${{ github.repository }}
+        run: |
+          git fetch --quiet origin main
+          if ! git merge-base --is-ancestor "$COMMIT" origin/main; then echo "Ce commit n'est pas dans main : refusé."; exit 1; fi
+          ok=non
+          for id in $(gh api "repos/$DEPOT/actions/workflows/serveur-test-deploiement.yml/runs?head_sha=$COMMIT&status=success" --jq '.workflow_runs[].id'); do
+            if gh api "repos/$DEPOT/actions/runs/$id/jobs" | node scripts/serveur-test-verrou.js etape-publiee; then ok=oui; break; fi
+          done
+          if [ "$ok" != "oui" ]; then
+            echo "Le serveur de test n'a pas publié ce commit. Il faut un run RÉUSSI du workflow « Serveur de test - Déploiement » dont l'étape de publication a vraiment tourné (pas sautée) sur CE commit exact."
+            echo "Cas refusés : commit sauté par le filtre des fusions de docs seules ; run annulé ou remplacé par un run plus récent ; commit d'avant la mise en place du serveur de test ; test pas branché. Remède : lancer le workflow de test à la main depuis main sur ce commit (si c'est le dernier de main), ou choisir le dernier commit publié sur le test."
+            exit 1
+          fi
+          echo "Commit vérifié : sur main, publié pour de vrai sur le serveur de test."
+      - name: Installer les dépendances des fonctions (versions figées par package-lock.json)
+        run: npm ci --prefix functions
+      - name: Publier en production (le fichier firebase.json, jamais celui du test)
+        env:
+          COMPTE_DE_SERVICE: ${{ secrets.SERVEUR_PROD_COMPTE_DE_SERVICE }}
+        run: |
+          if [ -z "$COMPTE_DE_SERVICE" ]; then echo "Le secret SERVEUR_PROD_COMPTE_DE_SERVICE n'existe pas dans GitHub."; exit 1; fi
+          # Verrou : la clé fournie ne doit PAS être celle du compte de test (adresse seulement, jamais la clé).
+          node -e 'const a=(()=>{try{return JSON.parse(process.env.COMPTE_DE_SERVICE).client_email}catch{return ""}})(); import("./scripts/serveur-test-verrou.js").then(m=>{const p=m.problemeCompte(a,{attendu:"production"}); if(p){console.error(p);process.exit(1)} console.log("Compte de déploiement : clé de production reconnue (pas celle du test).")})'
+          case "$ELEMENTS" in
+            fonctions) cible="functions" ;;
+            hosting)   cible="hosting" ;;
+            tout)      cible="functions,hosting" ;;
+          esac
+          fichier="$RUNNER_TEMP/compte-de-service.json"
+          (umask 077; printf '%s' "$COMPTE_DE_SERVICE" > "$fichier")
+          trap 'rm -f "$fichier"' EXIT
+          GOOGLE_APPLICATION_CREDENTIALS="$fichier" npx --yes firebase-tools@15.32.0 deploy --only "$cible" --config firebase.json --project "$PROJET_FIREBASE" --non-interactive --force
