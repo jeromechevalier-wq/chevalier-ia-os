@@ -65,6 +65,8 @@ export const TEXTES_MANQUANTS = Object.freeze({
   // Le surcoût d'une ligne « à négocier » ou « refusée » qui n'en a pas (règle du 01/12/2026 : jamais un montant vide sans raison).
   nonRapproche: 'pas assez de données pour le calculer (article pas rapproché d’un article de référence : rien à comparer)',
   decisionRemplacee: 'décision remplacée : le surcoût n’est plus compté',
+  // 060 (« À négocier » sur tout article) : un article négocié alors que son prix n'est pas en hausse (stable ou en baisse sur la période) n'a pas de surcoût à récupérer.
+  pasEnHausse: 'pas de surcoût : le prix n’est pas en hausse sur la période',
   // Une contestation porte sur UNE facture : elle n'a pas de montant « sur un an » (dessin v3b 2b).
   contestationPasSurUnAn: 'contestation : pas sur un an',
   // Un accord dont le prix convenu n'est pas plus bas que le prix en hausse qui a ouvert la ligne : rien n'est compté (jamais d'économie négative).
@@ -97,6 +99,7 @@ export function raisonEnJeu(ligne, moyen = false) {
   if (ligne.etat === 'a_negocier' || ligne.etat === 'refusee') {
     if (montant !== null) return null;
     if (ligne.etat === 'refusee' && ligne.decision_archivee_le) return TEXTES_MANQUANTS.decisionRemplacee;
+    if (ligne.en_hausse === false) return TEXTES_MANQUANTS.pasEnHausse; // 060 : `en_hausse` vient de v_hausses_etat (null quand la lecture manque : la raison d'avant)
     if (!ligne.reference_decision_id) return TEXTES_MANQUANTS.nonRapproche;
     if (!moyen) return RAISONS_SURCOUT.C1.texte;
     return nombre(ligne.prix_moyen_avant) === null ? RAISONS_SURCOUT.C4.texte : RAISONS_SURCOUT.C3.texte;

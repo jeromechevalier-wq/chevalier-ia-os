@@ -782,7 +782,7 @@ test('H-1 Prix et hausses : un article en hausse sans décision a deux boutons (
   await allerPrixTout(page); // A87 : « Poids € » part sur A ; le treillis (C) n'est visible qu'avec « Voir toutes les lignes »
   await ouvrirGroupe(page, 'ref:ref-rond');
   await expect(zoneHausse(page, 'art-rond').locator('[data-action="decider-hausse"]')).toHaveText(['✓ Accepter le nouveau prix', 'À négocier']); // C8-14 : « Changer de fournisseur » retiré à la demande de Jérôme
-  await expect(zoneHausse(page, 'art-rond-negoce')).toHaveCount(0); // en baisse, sans ligne dans la vue : ni boutons ni pastille
+  await expect(zoneHausse(page, 'art-rond-negoce')).toHaveAttribute('data-etat', 'sans_achat'); // 060 : sans ligne dans la vue (aucun achat) : la zone reste, bouton grisé et « – ⓘ » (test 6)
   expect(await sansDefilementHorizontal(page)).toBe(true);
   await capturer(page, info, 'H-1-deux-boutons');
   await ouvrirGroupe(page, 'art:art-treillis');
@@ -792,7 +792,7 @@ test('H-1 Prix et hausses : un article en hausse sans décision a deux boutons (
   await expect(zoneHausse(page, 'art-treillis').locator('[data-action="decider-hausse"]')).toHaveCount(0);
   await capturer(page, info, 'H-1-decision-autre-personne');
   await ouvrirGroupe(page, 'art:art-beton');
-  await expect(zoneHausse(page, 'art-beton')).toBeHidden(); // la base dit « pas en hausse » : rien
+  await expect(zoneHausse(page, 'art-beton')).toHaveAttribute('data-etat', 'negocier_seul'); // 060 : la base dit « pas en hausse » : « À négocier » seul, sans « Accepter le nouveau prix » (test 2)
   const puce = page.locator('[data-role="a-negocier"]');
   await expect(puce).toHaveText('À négocier1');
   await puce.click();
@@ -801,6 +801,92 @@ test('H-1 Prix et hausses : un article en hausse sans décision a deux boutons (
   await capturer(page, info, 'H-1-puce-a-negocier');
   await page.getByRole('button', { name: 'Voir toutes les lignes' }).click();
   await expect(panneau(page, 'prix').locator('[data-role="articles"] tbody tr')).toHaveCount(4);
+});
+
+// ---- 060 (« À négocier » sur TOUT article, décision ferme de Jérôme du 06/12/2026) : le numéro de chaque test est celui du point du brief (2 la carte, 6 la donnée manquante).
+// Captures de la carte seule (rognée) : tests/e2e/captures/tableauachats/NT-*.png (non commitées).
+const capturerCarte = async (page, info, id, nom) => {
+  await page.waitForTimeout(500);
+  await carteArticle(page, id).screenshot({ path: `${DOSSIER}NT-${nom}-${info.project.name}.png`, animations: 'disabled' });
+};
+
+test('2 Prix et hausses : un article en baisse a le bouton « À négocier » seul et un avertissement qui ne bloque pas ; « Accepter le nouveau prix » n\'y est pas ; un clic décide par la porte', async ({ page }, info) => {
+  await poserBase(page);
+  await ouvrir(page);
+  await allerPrixTout(page);
+  await ouvrirGroupe(page, 'art:art-beton');
+  const zone = zoneHausse(page, 'art-beton');
+  await expect(zone).toHaveAttribute('data-etat', 'negocier_seul');
+  await expect(zone.locator('[data-action="decider-hausse"]')).toHaveText(['À négocier']);
+  await expect(zone.locator('[data-decision="acceptee"]')).toHaveCount(0); // « Accepter le nouveau prix » reste réservé aux hausses
+  await expect(zone.locator('[data-role="hausse-avertissement"]')).toHaveText('Le logiciel ne l’a pas classé en hausse (prix stable ou en baisse sur la période). Tu peux quand même le négocier.');
+  await expect(zone.locator('[data-decision="a_negocier"]')).toBeEnabled();
+  expect(await sansDefilementHorizontal(page)).toBe(true);
+  await sombre(page);
+  await capturerCarte(page, info, 'art-beton', '2-baisse-bouton-seul-sombre');
+  await clair(page);
+  await capturerCarte(page, info, 'art-beton', '2-baisse-bouton-seul-clair');
+  await sombre(page);
+  await zone.locator('[data-decision="a_negocier"]').click();
+  await expect(zone.locator('[data-role="hausse-pastille"]')).toHaveText(`À négocier · par toi le ${jjmm(jour(0))}`);
+  await expect(zone.locator('[data-role="hausse-pastille"]')).toHaveClass(/ta-hausse-negocier/);
+  const actions = await page.evaluate(() => window.__actions);
+  expect(actions).toHaveLength(1);
+  expect(actions[0].action).toBe('decider_hausse');
+  expect(actions[0].corps).toEqual({ article_fournisseur_id: 'art-beton', decision: 'a_negocier', date_prix_dernier: jour(-40), prix_dernier: 100 });
+  await expect(page.locator('[data-role="a-negocier"]')).toHaveText('À négocier2'); // le compteur suit : l'article en baisse compte comme les autres
+  await capturerCarte(page, info, 'art-beton', '2-baisse-apres-clic');
+  // « changer » rouvre le bouton seul, marqué comme choisi.
+  await zone.locator('[data-action="hausse-changer"]').click();
+  await expect(zone.locator('[data-decision="a_negocier"]')).toHaveAttribute('aria-pressed', 'true');
+  await expect(zone.locator('[data-decision]')).toHaveCount(1);
+});
+
+test('2 Prix et hausses : un article en hausse garde ses deux boutons (rien de perdu) ; un refus de la base sur un article en baisse s\'affiche et rend le bouton', async ({ page }) => {
+  await poserBase(page, { refusHausse: { code: 'prix_change', message: 'Le prix a changé depuis l’affichage : relis-le.' } });
+  await ouvrir(page);
+  await allerPrixTout(page);
+  await ouvrirGroupe(page, 'ref:ref-rond');
+  await expect(zoneHausse(page, 'art-rond').locator('[data-action="decider-hausse"]')).toHaveText(['✓ Accepter le nouveau prix', 'À négocier']);
+  await ouvrirGroupe(page, 'art:art-beton');
+  const zone = zoneHausse(page, 'art-beton');
+  await zone.locator('[data-decision="a_negocier"]').click();
+  await expect(page.locator('.toast').filter({ hasText: 'Le prix a changé depuis l’affichage : relis-le.' })).toBeVisible();
+  await expect(zone.locator('[data-decision="a_negocier"]')).toBeEnabled();
+});
+
+test('6 Prix et hausses : un article sans aucun achat sur la période garde sa zone : bouton « À négocier » grisé, « – ⓘ » et sa bulle (jamais une zone qui disparaît)', async ({ page }, info) => {
+  await poserBase(page);
+  await ouvrir(page);
+  await allerPrixTout(page);
+  await ouvrirGroupe(page, 'ref:ref-rond');
+  const zone = zoneHausse(page, 'art-rond-negoce');
+  await expect(zone).toBeVisible();
+  await expect(zone).toHaveAttribute('data-etat', 'sans_achat');
+  await expect(zone.locator('[data-decision="a_negocier"]')).toBeDisabled();
+  const manque = zone.locator('[data-role="donnee-manquante"]');
+  await expect(manque).toHaveCount(1);
+  await expect(manque).toHaveText('–', { useInnerText: true });
+  await expect(manque.locator('button[data-role="info"] [role="tooltip"]')).toHaveText('Aucun achat de cet article sur la période de l’espace : il n’y a pas de prix à négocier pour l’instant.');
+  await expect(zone.locator('[data-decision="acceptee"]')).toHaveCount(0);
+  expect(await sansDefilementHorizontal(page)).toBe(true);
+  expect(await page.evaluate(() => window.__actions ?? [])).toHaveLength(0);
+  await manque.locator('button[data-role="info"]').click();
+  await sombre(page);
+  await capturerCarte(page, info, 'art-rond-negoce', '6-sans-achat-sombre');
+  await clair(page);
+  await capturerCarte(page, info, 'art-rond-negoce', '6-sans-achat-clair');
+});
+
+test('2 Prix et hausses : un filtre Chantier empêche aussi de décider sur un article en baisse : « Retire les filtres pour décider », aucun bouton (même règle que les hausses)', async ({ page }) => {
+  await poserBase(page);
+  await ouvrir(page);
+  await allerPrixTout(page);
+  await choisirDansFiltre(page, 'chantier', ['Garage Démo']);
+  await ouvrirGroupe(page, 'art:art-beton');
+  const zone = zoneHausse(page, 'art-beton');
+  await expect(zone.locator('[data-role="hausse-filtres"]')).toHaveText('Retire les filtres pour décider');
+  await expect(zone.locator('[data-action="decider-hausse"]')).toHaveCount(0);
 });
 
 test('H-2 Prix et hausses : un clic décide par la porte (ce que la personne a vu, jamais son identité) ; pastille « par toi » de la bonne couleur ; « changer » rouvre les boutons', async ({ page }, info) => {

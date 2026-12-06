@@ -51,7 +51,7 @@ describe('S1 lecture seule : tout passe par la couche d\'accès, rien n\'est éc
       assert.doesNotMatch(code, /acces-base|clientBase/, `${f} ne lit pas la base`);
     }
     const d = sansComm(lire(`${DOSSIER}/donnees.js`));
-    assert.deepEqual([...d.matchAll(/base\.(\w+)\(/g)].map((m) => m[1]), Array(15).fill('lire'), '10 lectures (A87 comprise) + 043 : état des hausses et historique des décisions + 044 : cartes et hausses à traiter + 048 : les dépenses des fournisseurs de l\'écran Négociations');
+    assert.deepEqual([...d.matchAll(/base\.(\w+)\(/g)].map((m) => m[1]), Array(16).fill('lire'), '10 lectures (A87 comprise) + 060 : l\'état « en hausse » pour « En jeu sur un an » + 043 : état des hausses et historique des décisions + 044 : cartes et hausses à traiter + 048 : les dépenses des fournisseurs de l\'écran Négociations');
     // 044 (plan C8) : le compteur du menu COMPTE les hausses à traiter, sans lire les lignes (une seule fois, par la couche d'accès).
     assert.deepEqual([...d.matchAll(/clientBase\(\)\.(\w+)\(/g)].map((m) => m[1]), ['compter']);
     // C12 (047) : le calcul du surcoût en deux montants est lu par la lecture commune des modules Achats (achatscommun/calcul-surcout-donnees.js, même couche d'accès).
@@ -96,7 +96,7 @@ describe('S2 les lectures : vues et colonnes nommées, tri stable, plafond dit �
   });
   test('S2 les tris sont donnés (la base le demande pour paginer sans doublon) ; les lignes d\'achat : plus récentes d\'abord', () => {
     const d = lire(`${DOSSIER}/donnees.js`);
-    assert.equal([...d.matchAll(/tri: /g)].length, 15); // 10 (A87 comprise) + 043 : état des hausses et historique des décisions + 044 : cartes et hausses à traiter + 048 : les dépenses des fournisseurs de l'écran Négociations
+    assert.equal([...d.matchAll(/tri: /g)].length, 16); // 10 (A87 comprise) + 060 : l'état « en hausse » pour « En jeu sur un an » + 043 : état des hausses et historique des décisions + 044 : cartes et hausses à traiter + 048 : les dépenses des fournisseurs de l'écran Négociations
     assert.deepEqual(ORDRE_PRIX_LIGNES, [{ col: 'date_prix', asc: false }, { col: 'ligne_id', asc: true }]);
     assert.doesNotMatch(d, /filtres: \[/, 'aucun filtre « ou » : la couche d\'accès n\'en a pas, le tri des refusées archivées se fait ici');
   });

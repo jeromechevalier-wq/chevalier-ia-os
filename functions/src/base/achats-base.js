@@ -615,6 +615,8 @@ const DETAILS_PAR_ACTION = Object.freeze({
   // 043 (idée 13) : décider d'une hausse. Le prix a bougé entre l'affichage et le clic : la personne relit avant de décider.
   decider_hausse: Object.freeze({
     pas_en_hausse: [409, 'Ce prix n’est plus en hausse sur la période : recharge la page.'],
+    // 060 : « À négocier » se décide sur tout article acheté ; sans aucun achat sur la période, il n'y a pas de prix à négocier.
+    aucun_achat: [409, 'Aucun achat de cet article sur la période : il n’y a pas de prix à négocier.'],
     prix_change: [409, 'Le prix a changé depuis l’affichage : relis-le.'],
     article_introuvable: [404, 'Cet article n’existe pas (ou plus) : recharge la page.'],
     decision_inconnue: [400, 'Décision inconnue : Acceptée ou À négocier.'],
