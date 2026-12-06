@@ -252,6 +252,23 @@ test('N30-colonne-retard : trait et mot « en retard » seulement chez le fourni
   await capturer(page, 'N30-colonne');
 });
 
+test('N30-largeur : à 1440 px, menu ouvert comme replié, toutes les colonnes et le bouton de la ligne tiennent dans le tableau', async ({ page }) => {
+  await poserBase(page);
+  await ouvrir(page); // menu ouvert
+  await expect(lignes(page)).toHaveCount(3);
+  // Le bord visible = le plus étroit des cadres qui entourent le tableau (la page, moins sa marge, et tout cadre qui rogne).
+  const depasse = () => page.locator('table.tableau-fournisseurs').evaluate((t) => {
+    const p = t.closest('.page-fournisseurs');
+    let bord = p.getBoundingClientRect().right - parseFloat(getComputedStyle(p).paddingRight);
+    for (let a = t.parentElement; a && a !== document.body; a = a.parentElement) if (getComputedStyle(a).overflowX !== 'visible') bord = Math.min(bord, a.getBoundingClientRect().left + a.clientLeft + a.clientWidth);
+    return Math.ceil(Math.max(...[...t.querySelectorAll('thead th, td.col-actions .bouton')].map((x) => x.getBoundingClientRect().right)) - bord - 0.5);
+  });
+  await expect.poll(depasse).toBeLessThanOrEqual(0);
+  await expect(page.locator('td.col-actions .bouton').first()).toContainText('J’ai vérifié / J’ai appelé');
+  await page.getByRole('button', { name: 'Replier le menu' }).click();
+  await expect.poll(depasse).toBeLessThanOrEqual(0);
+});
+
 for (const theme of ['sombre', 'clair']) {
   test(`N16-${theme} : la colonne (nombre, « en retard », « – ⓘ ») se lit en mode ${theme}`, async ({ page }) => {
     await poserBase(page);
