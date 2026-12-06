@@ -274,7 +274,7 @@ function monter(conteneur, { refId, articleId = null, poste = null, mode, charge
     let dico = null;
     let enEdition = false;
     const raison = () => (dico?.supabase ? RAISON_NOM_COURT_SUPABASE : dico?.articlesAbsent ? RAISON_NOM_COURT_ABSENT : null);
-    const fournisseurDe = (aid) => modele?.membres.find((x) => x.id === aid)?.fournisseurId ?? null;
+    const fournisseurDe = (aid) => modele?.membres.find((x) => x.id === aid)?.fournisseurId ?? dico?.articleFournisseur?.get(aid) ?? null; // un article hors du groupe : son fournisseur est lu avec le dictionnaire
     function lecture() {
       enEdition = false;
       const pourquoi = raison();

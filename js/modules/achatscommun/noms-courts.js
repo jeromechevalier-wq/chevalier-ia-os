@@ -22,7 +22,7 @@ export const normaliserNom = sansAccents;
 
 /** Un dictionnaire vide (rien à appliquer : tous les écrans montrent les vrais noms). */
 export const dictionnaireVide = () => ({
-  fournisseurs: new Map(), articles: new Map(), parSiren: new Map(), parAgence: new Map(), parNom: new Map(), definitif: false, supabase: false,
+  fournisseurs: new Map(), articles: new Map(), articleFournisseur: new Map(), parSiren: new Map(), parAgence: new Map(), parNom: new Map(), definitif: false, supabase: false,
   fournisseursAbsent: false, articlesAbsent: false, // la colonne n'existe pas (400, 403, 404) : le champ « Nom court » de la fiche est grisé
 });
 
@@ -51,7 +51,7 @@ export function construireDictionnaire({ fournisseurs = [], articles = [], agenc
   }
   for (const a of articles) {
     const court = texteOuNul(a?.nom_court);
-    if (a?.id && court) d.articles.set(a.id, court);
+    if (a?.id && court) { d.articles.set(a.id, court); if (a.fournisseur_id) d.articleFournisseur.set(a.id, a.fournisseur_id) }
   }
   return d;
 }
@@ -126,7 +126,7 @@ export async function lireNomsCourts(client) {
   if (estBaseSupabase(client)) return { ...dictionnaireVide(), definitif: true, supabase: true, fournisseursAbsent: true, articlesAbsent: true };
   const [f, a] = await Promise.all([
     lireUne(client, 'fournisseurs', ['id', 'siren', 'nom', 'nom_court']),
-    lireUne(client, 'articles_fournisseur', ['id', 'nom_court']),
+    lireUne(client, 'articles_fournisseur', ['id', 'fournisseur_id', 'nom_court']),
   ]);
   // Pas de lecture des agences ici (une lecture de plus dans chaque écran) : les écrans qui ont déjà leurs agences passent par le SIREN ou par `construireDictionnaire({ agences })`.
   const agences = [];

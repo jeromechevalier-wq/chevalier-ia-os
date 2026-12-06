@@ -107,11 +107,12 @@ describe('NC-10 la lecture est tolérante : dictionnaire vide, jamais d’except
   test('lecture normale : fournisseurs et articles (deux lectures seulement)', async () => {
     const d = await nc.lireNomsCourts(client({
       fournisseurs: { lignes: [{ id: F1, siren: '123456789', nom: 'Vrai', nom_court: 'Court' }], tronque: false },
-      articles_fournisseur: { lignes: [{ id: 'a1', nom_court: 'Art' }], tronque: false },
+      articles_fournisseur: { lignes: [{ id: 'a1', fournisseur_id: F1, nom_court: 'Art' }], tronque: false },
       etablissements_fournisseur: { lignes: [{ id: 'ag1', fournisseur_id: F1 }], tronque: false },
     }));
     assert.equal(d.fournisseurs.get(F1), 'Court');
     assert.equal(d.articles.get('a1'), 'Art');
+    assert.equal(d.articleFournisseur.get('a1'), F1); // le fournisseur d'un article hors du groupe (avertissement de doublon)
     assert.equal(d.parSiren.get('123456789'), 'Court'); // pas de lecture des agences : le SIREN fait le lien
     assert.equal(d.definitif, false);
   });
