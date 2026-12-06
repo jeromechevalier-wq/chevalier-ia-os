@@ -98,7 +98,7 @@ describe('K10 (logique) l’écran figé : cadenas avec ou sans mode d’emploi'
     assert.match(lire('js/modules/achatscommun/fiche-fournisseur.js'), /lignesSelonModeEmploi\(modeEmploi, 'etablissements_fournisseur'/);
     assert.match(volet, /creerFicheFournisseur\(\{ donnees, rechargerFournisseurs, dessiner: \(\) => dessiner\(\), surEcriture: \(\) => surEcriture\(\), vivant: \(\) => vivant, lireModeEmploi: \(\) => modeEmploi, racine: \(\) => corps \}\)/);
     // PR A18 : la bulle est sur le titre de la partie « Articles des fournisseurs » (l'onglet Articles a deux parties).
-    assert.match(volet, /dataset: \{ role: 'partie-articles' \} \}, h\('h3', \{ class: 'af-titre-sec' \}, 'Articles des fournisseurs',\s*bulleCadenas\(PHRASE_ARTICLE_FOURNISSEUR, 'Articles', 'articles'\)/);
+    assert.match(volet, /dataset: \{ role: 'partie-articles' \} \}, h\('h3', \{ class: 'af-titre-sec' \}, 'Articles fournisseurs',\s*bulleCadenas\(PHRASE_ARTICLE_FOURNISSEUR, 'Articles', 'articles'\)/);
     assert.match(volet, /\{ cle: 'fournisseur', champBase: 'fournisseur_id', libelle: 'Fournisseur'/);
     assert.match(volet, /libelle: 'Désignation', valeur: x\.designation/);
     const fiche = lire('js/modules/achatscommun/fiche.js'); // A53 : fiche.js est déplacée dans achatscommun (la même sur l'écran Fournisseurs)

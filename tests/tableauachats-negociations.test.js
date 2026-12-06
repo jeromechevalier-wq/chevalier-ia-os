@@ -142,7 +142,7 @@ test('M8 bulles du tableau : « Prix obtenu » sans résultat et « En jeu » sa
   // « En jeu » : la raison ENTIÈRE de la base, écrite comme une phrase (majuscule, point), mêmes mots.
   const nonRapproche = base({ en_jeu_an: null, en_jeu_an_moyen: null, reference_decision_id: null });
   assert.equal(enJeuDe(nonRapproche).montant, null);
-  assert.equal(bulleEnJeu(nonRapproche), 'Pas assez de données pour le calculer (article pas rapproché d’un article de référence : rien à comparer).');
+  assert.equal(bulleEnJeu(nonRapproche), 'Pas assez de données pour le calculer (article pas rapproché d’un article interne : rien à comparer).');
   assert.equal(bulleEnJeu(nonRapproche, true), bulleEnJeu(nonRapproche));
   assert.equal(bulleEnJeu(base({ en_jeu_an: 1200, genre_en_jeu: 'surcout' })), null); // un montant : pas de bulle
   assert.equal(bulleEnJeu(base({ en_jeu_an: 0.4, genre_en_jeu: 'surcout' })), null); // « moins de 1 € » : une valeur connue, elle reste écrite

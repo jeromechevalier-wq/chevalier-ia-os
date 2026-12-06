@@ -218,7 +218,7 @@ test('B8-1 liste des Articles : « Dernier prix HT » (lignes d’ARTICLES et de
   assert.deepEqual(L.manqueAchete('absent', TEXTE_POIDS_INDISPONIBLE), { attente: false, bulle: 'Pas encore possible avec cette base.' });
   assert.deepEqual(L.manqueAchete('erreur', TEXTE_POIDS_INDISPONIBLE), { attente: false, bulle: 'Pas disponible pour l’instant : le « Poids € » n’a pas pu être lu.' });
   assert.equal(L.BULLES_ARTICLES.prix, 'Pas encore de prix : aucune ligne de facture acceptée pour cet article.');
-  assert.equal(L.BULLES_ARTICLES.prixGroupe, 'Pas encore de prix : aucune ligne de facture acceptée pour les articles de ce groupe.'); // un groupe n'est pas « cet article »
+  assert.equal(L.BULLES_ARTICLES.prixGroupe, 'Pas encore de prix : aucune ligne de facture acceptée pour les articles fournisseurs de cet article interne.'); // un groupe n'est pas « cet article »
 });
 test('B8-2 fenêtre « Groupe » : le surcoût qui manque (G2, G3, G4) = « Surcoût sur un an : – ⓘ » ; lecture en échec : « … n’a pas pu être lu » ; « se calculera après « Enregistrer » » (G1) et « 0 € » (G5) restent écrits', async () => {
   const { RAISONS_MANQUE_GROUPE, LIBELLE_SURCOUT_GROUPE, RAISONS_GROUPE } = await import('../js/modules/achatsarticles/association.js');

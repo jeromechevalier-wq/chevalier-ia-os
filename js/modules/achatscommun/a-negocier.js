@@ -186,7 +186,7 @@ export function mentionLigne(d, ligne = {}) {
 export const TITRE_ACCEPTER_PRIX = 'Accepter le nouveau prix';
 export const confirmationAccepter = (a) => `${prix(a.prix_facture)} devient le prix de référence de cet article, à la place de ${prix(a.prix_reference)}. Tu seras prévenu si une facture le dépasse.`;
 export const messagePrixAccepte = (a) => `Nouveau prix de référence : ${prix(a.prix_facture)}`;
-export const MESSAGE_A_NEGOCIER = 'Article mis à négocier';
+export const MESSAGE_A_NEGOCIER = 'Article fournisseur mis à négocier';
 export const MESSAGE_DEJA_A_NEGOCIER = 'Cet article est déjà dans les négociations.';
 /** Corps de `mettre_a_negocier_ligne` et `accepter_prix_ligne` : la ligne la plus chère de l'article et SON prix, lus dans la base (jamais d'identité). */
 export const corpsLigne = (a) => ({ ligne_id: a.ligne.ligne_id, prix_facture: Math.round(a.ligne.prix_facture * 10000) / 10000 });
@@ -348,7 +348,7 @@ export function champsContact(l, { lettre = '', agence = { texte: null, raison: 
   if (bouts) {
     const champs = [
       { cle: 'fournisseur', libelle: 'Fournisseur', valeur: lettre ? `${lettre} · ${l.fournisseur}` : l.fournisseur || null, pourquoi: 'Le nom du fournisseur n’a pas été lu.' },
-      { cle: 'article', libelle: 'Article', valeur: articleAvecReference(l) },
+      { cle: 'article', libelle: 'Article fournisseur', valeur: articleAvecReference(l) },
       { cle: 'premier-prix', libelle: TEXTES_CONTACT.libellePremier, valeur: `${euroHt(bouts.premier, l.unite_prix)} (${formater(bouts.datePremier, 'mois_annee')})`, pourquoi: '' },
       { cle: 'dernier-prix', libelle: TEXTES_CONTACT.libelleDernier, valeur: `${euroHt(bouts.dernier, l.unite_prix)} (${formater(bouts.dateDernier, 'mois_annee')})`, pourquoi: '', attention: true },
       { cle: 'hausse', libelle: TEXTES_CONTACT.libelleHausse, valeur: pourcentSigne(bouts.pct), pourquoi: '', attention: true },
@@ -360,7 +360,7 @@ export function champsContact(l, { lettre = '', agence = { texte: null, raison: 
   return [
     { cle: 'fournisseur', libelle: 'Fournisseur', valeur: lettre ? `${lettre} · ${l.fournisseur}` : l.fournisseur || null, pourquoi: 'Le nom du fournisseur n’a pas été lu.' },
     { cle: 'agence', libelle: 'Agence', valeur: agence?.texte ?? null, pourquoi: agence?.raison ?? TEXTES_CONTACT.agenceIllisible },
-    { cle: 'article', libelle: 'Article', valeur: articleAvecReference(l) },
+    { cle: 'article', libelle: 'Article fournisseur', valeur: articleAvecReference(l) },
     { cle: 'facture', libelle: 'Facture d’origine', valeur: avecFacture ? factureDe(l) : null, pourquoi: TEXTES_CONTACT.sansFacture },
     { cle: 'prix-reference', libelle: 'Prix de référence', valeur: prixReferenceActuel(l).montant !== null ? euroHt(prixReferenceActuel(l).montant, l.unite_prix) : null, pourquoi: TEXTES_CONTACT.sansReference },
     { cle: 'prix-facture', libelle: 'Prix facturé', valeur: facturé !== null && facturé !== undefined ? euroHt(facturé, l.unite_prix) : null, pourquoi: TEXTES_CONTACT.prixInconnu, attention: true },

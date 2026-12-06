@@ -34,7 +34,7 @@ export function enLigneAchat(l, attributs) {
     quantite: l.quantite, unite: texte(l.unite), prix_net: l.quantite > 0 ? l.montant_ht / l.quantite : null, montant_ht: l.montant_ht,
     origine: l.rapproche ? l.origine_rapprochement : null, rapprochement: rapprochementDe(l.rapproche ? l.origine_rapprochement : null),
     cle_article: cleArticle(l), nom_article: (parReference ? texte(l.libelle_reference) : texte(fiche?.designation)) || designation || SANS_DESIGNATION,
-    reference_article: parReference ? 'Article de référence' : texte(fiche?.reference_fournisseur) || texte(l.reference_fournisseur),
+    reference_article: parReference ? 'Article interne' : texte(fiche?.reference_fournisseur) || texte(l.reference_fournisseur),
     article_reference_id: parReference ? l.article_reference_id : null, libelle_reference: parReference ? texte(l.libelle_reference) : '', unite_reference: parReference ? texte(l.unite_reference) : '',
     coefficient: parReference && l.coefficient !== null && l.coefficient > 0 ? l.coefficient : null,
   }

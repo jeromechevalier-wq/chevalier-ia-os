@@ -387,14 +387,14 @@ describe('7 style et règles de la maison', () => {
   });
 });
 
-describe('8 rang 4 : le rapprochement d’articles (onglet « Nouvel article » et sous-onglet de l’article)', () => {
+describe('8 rang 4 : le rapprochement d’articles (onglet « Nouvel article interne » et sous-onglet de l’article)', () => {
   const ECRAN = (m, redessine = []) => creerPostesDeEcran({ magasin: m, contexte: (v, d) => CTX({ depuisMenu: v, demande: d }), lien: lienDe, naviguer: () => {}, adresseActuelle: () => false, redessiner: () => redessine.push(1), appliquer: () => {} });
-  test('8 l’adresse d’un nouvel article ouvre « Nouvel article » (étiquette « à créer », fiche « Rapprochement »), sans sous-onglet', () => {
+  test('8 l’adresse d’un nouvel article ouvre « Nouvel article interne » (étiquette « à créer », fiche « Rapprochement »), sans sous-onglet', () => {
     const m = avecListe();
     appliquerRoute(m, 'achatsarticles/rapprochement/a1.a2', CTX());
     const a = m.actif();
     assert.equal(a.type, 'article-a-creer');
-    assert.equal(a.titre, 'Nouvel article');
+    assert.equal(a.titre, 'Nouvel article interne');
     assert.equal(a.fiche.titre, 'Rapprochement');
     assert.equal(a.etiquette, 'à créer');
     assert.deepEqual(a.sous, []);
@@ -413,7 +413,7 @@ describe('8 rang 4 : le rapprochement d’articles (onglet « Nouvel article » 
     assert.equal(redessine.length, 1);
     poste.fermerSous(); // déjà fermé : sans effet, sans erreur
   });
-  test('8 fermerSous sur l’onglet « Nouvel article » (sans sous-onglet) ne fait rien et ne lève rien', () => {
+  test('8 fermerSous sur l’onglet « Nouvel article interne » (sans sous-onglet) ne fait rien et ne lève rien', () => {
     const m = avecListe();
     appliquerRoute(m, 'achatsarticles/rapprochement/a1.a2', CTX());
     const poste = ECRAN(m).posteDeEcran('achatsarticles/rapprochement/a1.a2');

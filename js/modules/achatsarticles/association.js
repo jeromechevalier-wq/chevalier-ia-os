@@ -46,21 +46,19 @@ export function uniteDeCreation(xs) {
 }
 
 export const TEXTE_SUGGESTIONS_REFUSEES = ' Les suggestions de l’IA décochées sont refusées.'
-export const messageDecoches = (reste) => `Les articles décochés sortent du groupe. Il reste ${reste} articles.`
-export const TEXTE_COCHE_DEUX = 'Coche au moins deux articles pour faire un groupe.'
+export const messageDecoches = (reste) => `Les articles fournisseurs décochés sortent de l’article interne. Il reste ${reste} articles fournisseurs.`
+export const TEXTE_COCHE_DEUX = 'Coche au moins deux articles fournisseurs pour faire un article interne.'
 /** A36 (29/11/2026) : fiche d'un article libre ouverte au clic sur sa ligne (lui seul dans la fenêtre) : comment le rapprocher. */
 // 30/11/2026 (Jérôme) : texte court (20 mots au plus).
 export const TEXTE_ARTICLE_LIBRE_SEUL = 'Seul pour l’instant : coche-le avec un autre article dans la liste, ou marque-le « Sans équivalent ».'
 /** A45 (29/11/2026) : phrase dite SOUS le bouton « Enregistrer » grisé quand il n'y a rien à écrire (association inchangée, ou articles déjà rapprochés entre-temps). */
-export const TEXTE_RIEN_A_ENREGISTRER = 'Ces articles sont déjà rapprochés : rien à enregistrer.'
+export const TEXTE_RIEN_A_ENREGISTRER = 'Ces articles fournisseurs sont déjà rapprochés : rien à enregistrer.'
 export const TEXTE_ACTION_EN_COURS = 'Un instant : l’action précédente se termine. Réessaie dans quelques secondes.'
 /** Confirmation d'un simple ajout à une association déjà validée (vocabulaire de la fenêtre : association, article interne). */
-export const TEXTE_AJOUT_A_ASSOCIATION_VALIDEE = 'Ce groupe est déjà validé : y ajouter des articles le modifie. Les prix de l’historique des articles ajoutés seront ramenés à l’unité de l’article interne.'
+export const TEXTE_AJOUT_A_ASSOCIATION_VALIDEE = 'Cet article interne est déjà validé : y ajouter des articles le modifie. Les prix de l’historique des articles ajoutés seront ramenés à l’unité de l’article interne.'
 export const TEXTE_CORRECTION_PRIX = 'Ça change les prix de tout l’historique de cet article.'
 export const TEXTE_CORRECTION_PRIX_PLURIEL = 'Ça change les prix de tout l’historique de ces articles.'
 export const TEXTE_REFERENCE_ENREGISTREE_RELECTURE = 'L’article interne est enregistré, mais la liste n’a pas pu être relue. Vérifie ta connexion, puis réessaie.'
-/** Texte venu des fonctions communes (« article de référence ») remis au vocabulaire de la fenêtre (« article interne »). */
-export const vocabulaireAssociation = (t) => (t === null ? null : t.replace(/article de référence/g, 'article interne').replace(/Article de référence/g, 'Article interne'))
 
 /**
  * L'état de la fenêtre à partir des cases et des coefficients.
@@ -147,14 +145,14 @@ export function texteConfirmationEnregistrement(sortants, defaite, suggestionsVa
   const libres = sortants.length - refus
   const phraseLibres = (n) => (n > 1 ? `${n} articles redeviennent à rapprocher` : '1 article redevient à rapprocher')
   const phraseRefus = (n) => (n > 1 ? `${n} suggestions de l’IA sont refusées` : '1 suggestion de l’IA est refusée')
-  const phraseSorties = (n) => (n > 1 ? `${n} articles sortent du groupe` : '1 article sort du groupe')
+  const phraseSorties = (n) => (n > 1 ? `${n} articles fournisseurs sortent de l’article interne` : '1 article fournisseur sort de l’article interne')
   let t
   // 30/11/2026 (Jérôme) : un article « Sans équivalent » (association d'UN seul article validé, sans suggestion) n'est pas « un groupe » : on dit ce qu'il devient.
   if (estSansEquivalentDefait(sortants, defaite)) t = TEXTE_SANS_EQUIVALENT_DEFAIT
   // A45 : « Le groupe sera défait : 2 articles redeviennent à rapprocher. » (avec le vrai nombre ; 30/11/2026 : « à rapprocher » au lieu de « libres »).
-  else if (defaite && refus === 0) t = `Le groupe sera défait : ${phraseLibres(libres)}.`
-  else if (defaite && libres === 0) t = `Le groupe sera défait : ${refus > 1 ? `les ${refus} suggestions de l’IA sont refusées` : '1 suggestion de l’IA est refusée'}.`
-  else if (defaite) t = `Le groupe sera défait : ${phraseLibres(libres)}, ${phraseRefus(refus)}.`
+  else if (defaite && refus === 0) t = `L’article interne sera défait : ${phraseLibres(libres)}.`
+  else if (defaite && libres === 0) t = `L’article interne sera défait : ${refus > 1 ? `les ${refus} suggestions de l’IA sont refusées` : '1 suggestion de l’IA est refusée'}.`
+  else if (defaite) t = `L’article interne sera défait : ${phraseLibres(libres)}, ${phraseRefus(refus)}.`
   else t = `${[libres > 0 ? phraseSorties(libres) : '', refus > 0 ? (refus > 1 ? `${refus} suggestions de l’IA décochées sont refusées` : '1 suggestion de l’IA décochée est refusée') : ''].filter(Boolean).join(' ; ')}.`.replace(/^./, (c) => c.toUpperCase())
   if (suggestionsValidees > 0) t += suggestionsValidees > 1 ? ` ${suggestionsValidees} suggestions cochées sont validées.` : ' 1 suggestion cochée est validée.'
   return t
@@ -168,7 +166,7 @@ export function texteConfirmationEnregistrement(sortants, defaite, suggestionsVa
 export function texteResultatEnregistrement(etat) {
   // 30/11/2026 (Jérôme) : association défaite : plus de « l’association est défaite. » devant « Le groupe sera défait : … » (ça se répétait) ; la phrase de confirmation suffit.
   if (etat.defaite) return ''
-  return `Après « Enregistrer » : groupe de ${etat.nbCoches}.`
+  return `Après « Enregistrer » : article interne de ${etat.nbCoches} articles fournisseurs.`
 }
 
 /** A75 (point 6) : étiquettes d'effet, lues dans le résultat de etatAssociation (aucune règle nouvelle). */
@@ -196,7 +194,7 @@ export function effetsDesCases(etat) {
 export function resumeDejaFait(renomme, nbValides, nom) {
   const parts = []
   if (renomme) parts.push(messageReferenceRenommee(nom))
-  if (nbValides > 0) parts.push(nbValides > 1 ? `${nbValides} articles sont validés.` : '1 article est validé.')
+  if (nbValides > 0) parts.push(nbValides > 1 ? `${nbValides} articles fournisseurs sont validés.` : '1 article fournisseur est validé.')
   return parts.join(' ')
 }
 
@@ -220,16 +218,16 @@ export const texteReferenceExistante = (existante, nbArticles) => (nbArticles > 
   : `« ${existante.nom} » existe déjà, sans article : il sera réutilisé (unité : ${existante.unite_reference}).`)
 /** « Annuler » de la dissociation interrompu en route : ce qui est revenu, ce qui ne l'est pas. */
 export const messageAnnulationPartielle = (faits, total, raison) =>
-  `${faits === 0 ? 'La sortie du groupe n’a pas pu être annulée' : `${faits} article${faits > 1 ? 's sont revenus' : ' est revenu'} sur ${total}, les autres non`} (${raison.replace(/\s*\.$/, '')}). Regarde la liste à jour : un article peut être resté seul.`
+  `${faits === 0 ? 'La sortie de l’article interne n’a pas pu être annulée' : `${faits} article${faits > 1 ? 's sont revenus' : ' est revenu'} sur ${total}, les autres non`} (${raison.replace(/\s*\.$/, '')}). Regarde la liste à jour : un article peut être resté seul.`
 
 /** Message quand la sortie s'arrête en route : ce qui est fait le reste. */
 export function messageSortieInterrompue(faits, total, designationEnEchec, raison, dejaFait = '') {
-  const sorti = `${faits} article${faits > 1 ? 's' : ''} sur ${total} ${faits > 1 ? 'sont sortis' : 'est sorti'} du groupe.`
-  const tete = faits === 0 ? (dejaFait ? `${dejaFait} Aucun article n’est sorti du groupe.` : 'Rien n’a été fait.') : `${dejaFait ? `${dejaFait} ` : ''}${sorti}`
-  return `${tete} « ${designationEnEchec} » n’a pas pu sortir (${raison.replace(/\s*\.$/, '')}). Regarde la liste à jour${faits > 0 ? ' : un article peut être resté seul dans le groupe' : ''}, puis réessaie.`
+  const sorti = `${faits} article${faits > 1 ? 's' : ''} sur ${total} ${faits > 1 ? 'sont sortis' : 'est sorti'} de l’article interne.`
+  const tete = faits === 0 ? (dejaFait ? `${dejaFait} Aucun article n’est sorti de l’article interne.` : 'Rien n’a été fait.') : `${dejaFait ? `${dejaFait} ` : ''}${sorti}`
+  return `${tete} « ${designationEnEchec} » n’a pas pu sortir (${raison.replace(/\s*\.$/, '')}). Regarde la liste à jour${faits > 0 ? ' : un article peut être resté seul dans l’article interne' : ''}, puis réessaie.`
 }
 
-export const MESSAGE_ASSOCIATION_ENREGISTREE = 'Groupe enregistré.'
+export const MESSAGE_ASSOCIATION_ENREGISTREE = 'Article interne enregistré.'
 
 /**
  * Retire des articles des bandeaux « Annuler » encore en mémoire (articles validés ou repris entre-temps). Deux sortes de bandeaux (défaut A37 du 29/11/2026) :
@@ -337,7 +335,7 @@ export const RAISONS_GROUPE = Object.freeze({
   G3: Object.freeze({ code: 'G3', texte: 'Surcoût sur un an : pas assez de données pour le calculer (période différente)', court: 'pas assez de données pour le calculer (période différente)' }),
   G4: Object.freeze({ code: 'G4', texte: 'Surcoût sur un an : pas assez de données pour le calculer', court: 'pas assez de données pour le calculer' }),
   G5: Object.freeze({ code: 'G5', texte: 'Surcoût sur un an : 0 €', court: '0 €' }),
-  G6: Object.freeze({ code: 'G6', texte: 'pas assez de données pour le calculer (moins cher hors du groupe)', court: 'pas assez de données pour le calculer (moins cher hors du groupe)' }),
+  G6: Object.freeze({ code: 'G6', texte: 'pas assez de données pour le calculer (moins cher hors de l’article interne)', court: 'pas assez de données pour le calculer (moins cher hors de l’article interne)' }),
   lecture: Object.freeze({ code: 'lecture', texte: TEXTE_SURCOUT_LECTURE, court: '…' }), // même texte que la carte de Prix et hausses (Q65)
 })
 

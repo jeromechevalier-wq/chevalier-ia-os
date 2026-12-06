@@ -432,7 +432,7 @@ describe('« + Chantier » dans le volet (PC1 à PC5)', () => {
   });
 
   test('PC1 / V8 le « + » suit la liste active : « + Fournisseur », « + Chantier », « + Article » (A18 : un article de référence, par une fenêtre) ; vrai sans mode d’emploi ; la phrase de la base quand elle dit non', () => {
-    assert.match(volet, /const PLUS = \{ fournisseurs: \['nouveau-fournisseur', 'Fournisseur'\], chantiers: \['nouveau-chantier', 'Chantier'\], articles: \['nouvel-article', 'Article'\] \};/);
+    assert.match(volet, /const PLUS = \{ fournisseurs: \['nouveau-fournisseur', 'Fournisseur'\], chantiers: \['nouveau-chantier', 'Chantier'\], articles: \['nouvel-article', 'Article interne'\] \};/);
     assert.match(volet, /plusSelonModeEmploi\(modeEmploi, OBJET_DU_VOLET\[quoi\], !!PLUS\[quoi\]\)/);
     assert.match(volet, /const sansPlus = \(quoi\) => \{ if \(!PLUS\[quoi\]\) return null;/);
     // A49 : « + Fournisseur » ouvre la fenêtre commune derrière la porte ; chez Supabase, le formulaire d'avant.
@@ -691,9 +691,9 @@ describe('V6 V7 V8 V10 A18 : logique et lectures des fiches modifiables', async 
   });
   test('V8 articles de référence : mêmes textes que l’écran Articles ; nom déjà pris (sans accents ni majuscules) ; sa propre fiche ne compte pas', () => {
     const refs = [{ id: 'r1', nom: 'Ciment gris 35 kg' }, { id: 'r2', nom: 'Sable' }];
-    assert.equal(L.verifierNouvelleReference({ nom: ' ', unite: 'sac' }, refs), 'Écris un nom pour l’article de référence.');
+    assert.equal(L.verifierNouvelleReference({ nom: ' ', unite: 'sac' }, refs), 'Écris un nom pour l’article interne.');
     assert.equal(L.verifierNouvelleReference({ nom: 'Gravier', unite: ' ' }, refs), 'Indique l’unité de référence (par exemple sac, kg, m2 ou u).');
-    assert.equal(L.verifierNouvelleReference({ nom: 'CIMENT  gris 35 KG', unite: 'sac' }, refs), 'Ce nom est déjà pris par un autre article de référence.');
+    assert.equal(L.verifierNouvelleReference({ nom: 'CIMENT  gris 35 KG', unite: 'sac' }, refs), 'Ce nom est déjà pris par un autre article interne.');
     assert.equal(L.verifierNouvelleReference({ nom: 'Ciment gris 35 kg' }, refs, 'r1'), null);
     assert.equal(L.verifierNouvelleReference({ nom: 'Gravier', unite: 't' }, refs), null);
   });

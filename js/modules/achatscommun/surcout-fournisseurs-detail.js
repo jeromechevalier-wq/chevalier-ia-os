@@ -141,7 +141,7 @@ export function lettresDuDetail({ calculs = [], cartes = [], articles = [] } = {
       .sort((x, y) => x.rang - y.rang);
     for (const x of liste) noms.set(x.id, x.lettre);
     const propre = cs.find((c) => String(c.groupe) === g);
-    legendes.push({ groupe: g, nom: libelle || designations.get(String(propre?.id)) || 'Groupe', membres: liste.map(({ id, lettre, fournisseur, ceFournisseur }) => ({ id, lettre, fournisseur, ceFournisseur })) });
+    legendes.push({ groupe: g, nom: libelle || designations.get(String(propre?.id)) || 'Article interne', membres: liste.map(({ id, lettre, fournisseur, ceFournisseur }) => ({ id, lettre, fournisseur, ceFournisseur })) });
   }
   return { noms, articles: designations, legendes };
 }
@@ -149,7 +149,7 @@ export function lettresDuDetail({ calculs = [], cartes = [], articles = [] } = {
 export const texteLegende = (l) => `${l.nom} : ${l.membres.map((m) => `${m.lettre} = ${m.fournisseur || 'fournisseur sans nom'}${m.ceFournisseur ? ' (ce fournisseur)' : ''}`).join(', ')}`;
 
 // ------------------------------------------------------------------ « Exporter le détail (Excel) »
-export const ENTETES_DETAIL_FOURNISSEUR = Object.freeze(['Mois', 'Article', 'Lettre', 'Quantité', 'Unité', 'Écart au dernier prix (€)', 'Payé en trop au dernier prix (€)',
+export const ENTETES_DETAIL_FOURNISSEUR = Object.freeze(['Mois', 'Article fournisseur', 'Lettre', 'Quantité', 'Unité', 'Écart au dernier prix (€)', 'Payé en trop au dernier prix (€)',
   'Écart au prix moyen (€)', 'Payé en trop au prix moyen (€)', 'Moins cher au dernier prix (fournisseur)', 'Moins cher au prix moyen (fournisseur)', 'Remarque']);
 /** Cas 3 tranché par Jérôme (02/12/2026) : dans un fichier, pas de texte dans une colonne de chiffres ; la raison d'un montant absent va dans « Remarque », en toutes lettres. */
 export const TEXTE_MONTANT_NON_LU = 'pas disponible pour l’instant';

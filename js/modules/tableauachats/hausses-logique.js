@@ -153,7 +153,7 @@ export function phraseSurcout(carteBase, { lettre = '', fournisseurCarte = '', j
   const pct = Math.round(c.ecart_moins_cher_pct);
   if (pct < 1) return null;
   const memeFournisseur = Boolean(c.fournisseur_moins_cher) && String(c.fournisseur_moins_cher).trim().toLowerCase() === String(fournisseurCarte ?? '').trim().toLowerCase();
-  const qui = lettre || (memeFournisseur ? `ton autre article chez ${c.fournisseur_moins_cher}` : c.fournisseur_moins_cher || 'un autre article du groupe');
+  const qui = lettre || (memeFournisseur ? `ton autre article chez ${c.fournisseur_moins_cher}` : c.fournisseur_moins_cher || 'un autre article de l’article interne');
   const vieux = c.date_moins_cher && c.date_moins_cher < moisAvant(jour, 1);
   const quand = vieux ? ` le ${formater(c.date_moins_cher, 'date')}` : '';
   const debut = `Aujourd’hui ${formater(pct, 'pourcent0')} plus cher que ${qui} (${formater(c.prix_dernier, 'prix')} contre ${formater(c.prix_moins_cher, 'prix')}${quand}).`;

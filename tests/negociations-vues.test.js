@@ -135,7 +135,7 @@ describe('P7.3 textes des critères et phrase', () => {
     const q = phrase({ lettres, filtresAjoutes: { ...filtresAjoutesVides(), avantDe: '10', avantA: '20' } });
     assert.ok(q.texte.includes('Prix facturé = de 10 € à 20 €'), q.texte);
     const r = phrase({ lettres, filtresAjoutes: { ...filtresAjoutesVides(), article: 'sable' } });
-    assert.ok(r.texte.includes('Article : contient « sable »'), r.texte);
+    assert.ok(r.texte.includes('Article fournisseur : contient « sable »'), r.texte);
     const e = phrase({ lettres, filtresAjoutes: { ...filtresAjoutesVides(), etats: ['terminee'] } });
     assert.ok(e.texte.includes('État = Terminée'), e.texte);
     assert.equal(texteFiltreAjoute({ libelle: 'Depuis : à partir du 01/01/2026' }), 'Depuis : à partir du 01/01/2026');

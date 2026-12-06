@@ -47,11 +47,11 @@ export const texteSuggestions = (n) => `${n} suggestion${n > 1 ? 's' : ''}`
 export function pastillesReference({ nom, nbValides, nbSuggeres = 0, estSuggestion = false, avecNom = true, validation = null }) {
   if (estSuggestion) {
     const ns = nbValides + nbSuggeres
-    return [{ sorte: 'a_valider', texte: ns > 1 ? `À valider · groupe de ${ns}` : 'À valider', badge: BADGE.suggere, etincelle: true, infobulle: undefined }]
+    return [{ sorte: 'a_valider', texte: ns > 1 ? `À valider · article interne de ${ns}` : 'À valider', badge: BADGE.suggere, etincelle: true, infobulle: undefined }]
   }
   const par = validation?.valide_par?.trim()
   const premiere = nbValides >= 2
-    ? { sorte: 'groupe', texte: avecNom ? `Groupe « ${nom} » · ${nbValides}` : `Groupe · ${nbValides}`, badge: BADGE.valide, etincelle: false,
+    ? { sorte: 'groupe', texte: avecNom ? `Article interne « ${nom} » · ${nbValides}` : `Article interne · ${nbValides}`, badge: BADGE.valide, etincelle: false,
       infobulle: validation?.suggere_par_ia ? `proposé par l’IA, validé par ${par || 'une personne'}` : undefined }
     : { sorte: 'sans_equivalent', texte: TEXTE_SEUL, badge: BADGE_SEUL, etincelle: false, infobulle: `sans équivalent pour l’instant (article interne « ${nom} »)` }
   if (!(nbSuggeres > 0)) return [premiere]
@@ -130,20 +130,20 @@ export function appliquerFiltreRapide(c, id) {
 // ------------------------------------------------------------------ sélection : quel bouton proposer
 
 export const TEXTE_COCHE_UN_AUTRE = 'Coche au moins un autre article.'
-export const TEXTE_MEME_GROUPE = 'Ces articles sont déjà dans le même groupe : coche un article libre pour l’y ajouter.'
+export const TEXTE_MEME_GROUPE = 'Ces articles fournisseurs sont déjà dans le même article interne : coche un article fournisseur libre pour l’y ajouter.'
 /** Deux groupes ou plus cochés : la fusion est interdite (décision du 24/11/2026, cas très rare) ; on dissocie puis on ajoute. */
-export const TEXTE_DEUX_GROUPES = 'Tu as coché plusieurs groupes. Pour les réunir : ouvre l’un des groupes, décoche ses articles et clique sur « Enregistrer », puis coche-les avec l’autre groupe et clique sur « Ajouter au groupe ».'
-export const TEXTE_COCHE_UN_LIBRE = 'Coche au moins un article libre pour l’ajouter à ce groupe.'
+export const TEXTE_DEUX_GROUPES = 'Tu as coché plusieurs articles internes. Pour les réunir : ouvre l’un des articles internes, décoche ses articles et clique sur « Enregistrer », puis coche-les avec l’autre article interne et clique sur « Ajouter à l’article interne ».'
+export const TEXTE_COCHE_UN_LIBRE = 'Coche au moins un article fournisseur libre pour l’ajouter à cet article interne.'
 export const TEXTE_COCHE_UN_LIBRE_SEUL = 'Coche au moins un article libre pour le rapprocher de cet article.'
 /** A75 : UN article libre coché (aucun rapprochement, ni validé ni suggéré) : le bouton « Sans équivalent » et ce texte. */
 export const LIBELLE_SANS_EQUIVALENT = 'Sans équivalent'
-export const TEXTE_AIDE_SANS_EQUIVALENT = 'Coche un autre article pour le rapprocher, ou marque celui-ci sans équivalent.'
+export const TEXTE_AIDE_SANS_EQUIVALENT = 'Coche un autre article fournisseur pour le rapprocher, ou marque celui-ci sans équivalent.'
 
 const pluriel = (n, mot, motPluriel = `${mot}s`) => `${n} ${n > 1 ? motPluriel : mot}`
 export function phraseSelection(nbLibres, nbEnGroupe, nbSeuls = 0) {
   const n = nbLibres + nbEnGroupe + nbSeuls
   const parts = []
-  if (nbEnGroupe > 0) parts.push(`${nbEnGroupe} déjà en groupe`)
+  if (nbEnGroupe > 0) parts.push(`${nbEnGroupe} déjà dans un article interne`)
   // A75 : « 1 rapproché seul » devient « 1 sans équivalent » (pluriel identique).
   if (nbSeuls > 0) parts.push(`${nbSeuls} sans équivalent`)
   if (nbLibres > 0) parts.push(`${pluriel(nbLibres, 'libre')}`)
@@ -182,7 +182,7 @@ export function analyserSelection(liste, ids) {
   if (groupes.length >= 2) return { ...base, type: 'impossible', libelle: '', aide: TEXTE_DEUX_GROUPES }
   if (groupes.length === 1) {
     const seul = groupes[0].membres.length <= 1
-    if (libres.length >= 1) return { ...base, type: 'ajouter', libelle: seul ? `Rapprocher de « ${groupes[0].reference.nom} »` : `Ajouter au groupe « ${groupes[0].reference.nom} »`, aide: '' }
+    if (libres.length >= 1) return { ...base, type: 'ajouter', libelle: seul ? `Rapprocher de « ${groupes[0].reference.nom} »` : `Ajouter à l’article interne « ${groupes[0].reference.nom} »`, aide: '' }
     return { ...base, type: 'impossible', libelle: '', aide: coches.length >= 2 ? TEXTE_MEME_GROUPE : seul ? TEXTE_COCHE_UN_LIBRE_SEUL : TEXTE_COCHE_UN_LIBRE }
   }
   if (libres.length >= 2) return { ...base, type: 'rapprocher', libelle: `Rapprocher ces ${libres.length} articles`, aide: '' }
@@ -205,7 +205,7 @@ export function lignesDeRegroupement(a) {
 /** Vrai si l'action modifie un groupe qui contient au moins un article VALIDÉ : une confirmation est alors demandée (même règle que « Corriger » un rapprochement validé). */
 export const modifieUnGroupeValide = (a) => a.type === 'ajouter' && a.groupes.some((g) => g.valide)
 
-export const TEXTE_CONFIRMER_AJOUT_VALIDE = 'Ce groupe est déjà validé : ajouter des articles le modifie. Les prix de l’historique des articles ajoutés seront ramenés à l’unité de référence.'
+export const TEXTE_CONFIRMER_AJOUT_VALIDE = 'Cet article interne est déjà validé : ajouter des articles le modifie. Les prix de l’historique des articles ajoutés seront ramenés à l’unité de référence.'
 
 /**
  * Prépare l'envoi : chaque article envoyé a un coefficient valide. Un article qui est DÉJÀ dans la référence gardée avec le MÊME coefficient n'est pas renvoyé
@@ -249,7 +249,7 @@ export function relectureApresEchec(vus, fraiches, faits) {
 }
 export const TEXTE_RELECTURE_IMPOSSIBLE ='La liste n’a pas pu être relue : rien n’a été enregistré. Vérifie ta connexion, puis réessaie.'
 export const messageRegroupementTermine = (type, n) =>
-  type === 'ajouter' ? `${pluriel(n, 'article ajouté', 'articles ajoutés')} au groupe.` : `Rapprochement validé (${pluriel(n, 'article')}).`
+  type === 'ajouter' ? `${pluriel(n, 'article fournisseur ajouté', 'articles fournisseurs ajoutés')} à l’article interne.` : `Rapprochement validé (${pluriel(n, 'article fournisseur', 'articles fournisseurs')}).`
 /** Message quand l'enregistrement s'arrête en route : ce qui est fait le reste, ce qui reste à faire est dit. */
 export function messageRegroupementInterrompu(faits, total, designationEnEchec, raison) {
   const tete = faits === 0 ? 'Rien n’a été enregistré.' : `${faits} article${faits > 1 ? 's' : ''} sur ${total} ${faits > 1 ? 'sont enregistrés, et ils le restent' : 'est enregistré, et il le reste'}.`

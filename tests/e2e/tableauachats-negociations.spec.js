@@ -156,7 +156,7 @@ const sansDefilementHorizontal = (page) => page.evaluate(() => document.document
 const jjmm = (d) => `${d.slice(8, 10)}/${d.slice(5, 7)}`;
 // N3-A (règle de Jérôme du 02/12/2026) : une case sans valeur montre « – » suivi du ⓘ commun ; la bulle dit pourquoi (jamais de phrase dans la case).
 const BULLES = {
-  nonRapproche: 'Pas assez de données pour le calculer (article pas rapproché d’un article de référence : rien à comparer).',
+  nonRapproche: 'Pas assez de données pour le calculer (article pas rapproché d’un article interne : rien à comparer).',
   // Reste c de la PR 909 : la bulle cite le VRAI nom du bouton de la ligne ; aucun bouton cité quand la ligne n'en a pas.
   pasEncore: 'Pas encore de résultat : note-le avec le bouton « Noter le résultat ».',
   pasEncoreSansBouton: 'Pas encore de résultat : aucun prix convenu n’est noté pour l’instant.',
@@ -264,7 +264,7 @@ test('A3 colonnes (ordre validé) : Article, Fourn., Prix de réf., Prix factur�
   const entetes = await ecran(page).locator('thead th[data-colonne]').evaluateAll((els) => els.map((e) => e.dataset.colonne));
   expect(entetes).toEqual(['article', 'fournisseur', 'prix_reference', 'prix_avant', 'prix_obtenu', 'somme_remboursee', 'en_jeu', 'en_jeu_moyen', 'depuis', 'etat', 'action']);
   const titres = await ecran(page).locator('thead th .tri').allInnerTexts();
-  expect(titres.map((x) => x.replace(/\s+/g, ' ').trim().toLowerCase())).toEqual(['Article', 'Fourn.', 'Prix de réf.', 'Prix facturé', 'Prix convenu', 'Somme remboursée', 'En jeu / an dernier prix', 'En jeu / an prix moyen', 'Depuis', 'État', 'Action'].map((x) => x.toLowerCase()));
+  expect(titres.map((x) => x.replace(/\s+/g, ' ').trim().toLowerCase())).toEqual(['Article fournisseur', 'Fourn.', 'Prix de réf.', 'Prix facturé', 'Prix convenu', 'Somme remboursée', 'En jeu / an dernier prix', 'En jeu / an prix moyen', 'Depuis', 'État', 'Action'].map((x) => x.toLowerCase()));
   await expect(ecran(page).locator('th[data-colonne="type"]')).toHaveCount(0);
   // La facture d'origine : sous le nom de l'article, en lien vers la facture ; une ligne venue de Prix et hausses n'en a pas.
   const facture = ligne(page, 'dn-sable').locator('[data-role="neg-facture"]');

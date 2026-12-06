@@ -49,7 +49,7 @@ export function rendreRapprochement(conteneur, { refId = null, jeton, poste = nu
   let donnees = null;
   let moi = '';
   let verrou = false;
-  let avecSuggestion = true; // l'IA a proposé ce groupe ? (sans mémoire d'origine : « Articles à grouper » ; fait à la main : « Tous les articles »)
+  let avecSuggestion = true; // l'IA a proposé cet article interne ? (sans mémoire d'origine : « Articles à grouper » ; fait à la main : « Tous les articles »)
   const corps = h('div', { class: 'page page-rapprochement', dataset: { role: 'rapprochement-corps', module: 'achats' } });
   conteneur.replaceChildren(corps);
 
@@ -223,7 +223,7 @@ export function rendreRapprochement(conteneur, { refId = null, jeton, poste = nu
     const suggestion = depart.some((x) => x.etat === 'suggere');
     const tailles = taillesAvecSuggestions(liste());
     montage = monter(corps, {
-      titre: groupeValide && reference ? reference.nom : 'Nouvel article', suggestion,
+      titre: groupeValide && reference ? reference.nom : 'Nouvel article interne', suggestion,
       refuser: suggestion ? () => refuserLaSuggestion(depart) : null,
       depart, reference, occupees: [...tailles.keys()], references: donnees.references,
       nbArticlesDe: (id) => taillesAvecSuggestions(liste()).get(id) ?? 0,

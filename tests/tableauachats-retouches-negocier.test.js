@@ -114,15 +114,15 @@ test('R3 premier prix inconnu ou égal au dernier : la phrase d’avant est gard
 
 test('R3 les cases : « Premier prix », « Dernier prix » (avec leur date) et « Hausse » à la place de Agence, Facture d’origine, Écart ; « Prix de référence » seulement s’il existe', () => {
   const sans = champsContact(LIGNE, { hausse: HAUSSE, lettre: 'A' });
-  assert.deepEqual(sans.map((c) => c.libelle), ['Fournisseur', 'Article', 'Premier prix', 'Dernier prix', 'Hausse']);
+  assert.deepEqual(sans.map((c) => c.libelle), ['Fournisseur', 'Article fournisseur', 'Premier prix', 'Dernier prix', 'Hausse']);
   assert.equal(plat(sans.find((c) => c.cle === 'premier-prix').valeur), '118,00 € HT le jour (novembre 2025)');
   assert.equal(plat(sans.find((c) => c.cle === 'dernier-prix').valeur), '128,00 € HT le jour (novembre 2026)');
   assert.equal(plat(sans.find((c) => c.cle === 'hausse').valeur), '+8,5 %');
   assert.ok(sans.every((c) => c.valeur !== null), 'plus aucune case « – ⓘ »');
   const avecRef = champsContact({ ...LIGNE, prix_reference_garde: 118 }, { hausse: HAUSSE });
-  assert.deepEqual(avecRef.map((c) => c.libelle), ['Fournisseur', 'Article', 'Premier prix', 'Dernier prix', 'Hausse', 'Prix de référence']);
+  assert.deepEqual(avecRef.map((c) => c.libelle), ['Fournisseur', 'Article fournisseur', 'Premier prix', 'Dernier prix', 'Hausse', 'Prix de référence']);
   // Sans hausse lue : les sept cases d'avant.
-  assert.deepEqual(champsContact(LIGNE).map((c) => c.libelle), ['Fournisseur', 'Agence', 'Article', 'Facture d’origine', 'Prix de référence', 'Prix facturé', 'Écart']);
+  assert.deepEqual(champsContact(LIGNE).map((c) => c.libelle), ['Fournisseur', 'Agence', 'Article fournisseur', 'Facture d’origine', 'Prix de référence', 'Prix facturé', 'Écart']);
 });
 
 test('R3 la hauteur de la zone de texte : 6 lignes au moins, 12 au plus, celle du texte entre les deux', () => {

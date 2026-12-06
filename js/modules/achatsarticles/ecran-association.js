@@ -26,7 +26,7 @@ import { articlesChanges, messageArticlesChanges, messageRegroupementInterrompu,
 import {
   bandeEcartForte, bilanSurcoutGroupe, calculsDuGroupe, comparerPrix, effetsDesCases, estLienValide, phraseEnregistrement, RAISONS_GROUPE, RAISONS_MANQUE_GROUPE, LIBELLE_SURCOUT_GROUPE, BULLE_SURCOUT_GROUPE_NON_LU, estMembre, etatAssociation, texteComparaison, texteResultatEnregistrement, messageFinal, nomPropose, renommerSiBesoin, saisiesDepart, planEnregistrement,
   resumeDejaFait, texteConfirmationEnregistrement, estSansEquivalentDefait, BOUTON_SANS_EQUIVALENT_DEFAIT, TEXTE_PRIX_VILLES_INDISPONIBLES, TEXTE_AJOUT_A_ASSOCIATION_VALIDEE, TEXTE_CORRECTION_PRIX, TEXTE_CORRECTION_PRIX_PLURIEL,
-  TEXTE_REFERENCE_ENREGISTREE_RELECTURE, TEXTE_RIEN_A_ENREGISTRER, texteReferenceExistante, uniteDeCreation, vocabulaireAssociation,
+  TEXTE_REFERENCE_ENREGISTREE_RELECTURE, TEXTE_RIEN_A_ENREGISTRER, texteReferenceExistante, uniteDeCreation,
 } from './association.js';
 import { ecritValides } from './relecture.js';
 import { villesParArticle } from './association.js';
@@ -44,9 +44,9 @@ import { TEXTE_VOIR_CALCUL, TITRE_DEUX_MONTANTS_GROUPE, detailAchats, lignesDeux
 
 let compteur = 0;
 export const TEXTE_COURBE_SANS_COEF = 'Courbe masquée : coefficient manquant';
-export const TEXTE_ECART_DECOCHE = 'Article décoché : il ne compte pas dans la comparaison.';
+export const TEXTE_ECART_DECOCHE = 'Article fournisseur décoché : il ne compte pas dans la comparaison.';
 export const TEXTE_EN_TROP_SANS_ACHAT = 'Pas d’achat : pas de surcoût calculable.';
-export const TEXTE_EN_TROP_APRES_ENREGISTRER = 'Se calculera après « Enregistrer » : le groupe n’est pas encore enregistré tel quel.';
+export const TEXTE_EN_TROP_APRES_ENREGISTRER = 'Se calculera après « Enregistrer » : l’article interne n’est pas encore enregistré tel quel.';
 /** D12 (rang 4 des onglets) : les textes ajoutés au corps PARTAGÉ (fenêtre « Association » ET sous-onglet « Rapprochement » : une seule copie, cohérence entre écrans). Exemples chiffrés à 100 €. */
 export const TITRE_RANGER_DANS = 'Ranger dans';
 export const TEXTE_CONSEQUENCE = 'Une fois groupés, tu verras qui est le moins cher et ce que ça coûte par an.';
@@ -125,7 +125,7 @@ function construireAssociation({ depart, reference, occupees, nbArticlesDe, refe
   let etaitEnConfirmation = false;
   let fermerFenetre = () => {};
   let titreFenetre = null;
-  const titreDeLaFenetre = () => (photo.length === 1 && !reference ? `Article : ${photo[0].article.designation}` : `Groupe : ${nom.trim() || reference?.nom || ''}`);
+  const titreDeLaFenetre = () => (photo.length === 1 && !reference ? `Article fournisseur : ${photo[0].article.designation}` : `Article interne : ${nom.trim() || reference?.nom || ''}`);
 
   // ---------------------------------------------------------------- éléments (construits une fois)
   const champNom = h('input', { class: 'champ', type: 'text', autocomplete: 'off', maxlength: 200, value: nom, 'aria-describedby': `${uid}-nom-message`, dataset: { role: 'assoc-nom' },
@@ -165,7 +165,7 @@ function construireAssociation({ depart, reference, occupees, nbArticlesDe, refe
     return d;
   };
   const blocDetails = enOnglet ? blocRepliable('details-rapprochement', 'Détails',
-    h('dl', { class: 'dg-details-liste' }, h('div', {}, h('dt', {}, 'Articles'), detailArticles), h('div', {}, h('dt', {}, 'Fournisseurs'), detailFournisseurs), h('div', {}, h('dt', {}, 'Écart de prix'), detailEcart)), blocAlerteEcart) : null;
+    h('dl', { class: 'dg-details-liste' }, h('div', {}, h('dt', {}, 'Articles fournisseurs'), detailArticles), h('div', {}, h('dt', {}, 'Fournisseurs'), detailFournisseurs), h('div', {}, h('dt', {}, 'Écart de prix'), detailEcart)), blocAlerteEcart) : null;
   // C9 (point 3) : UNE phrase au-dessus des boutons dit ce que fera « Enregistrer » (à la place des petites lignes « sera validé » de chaque carte).
   // Relecture Fable : dans le pied de la fenêtre (comme blocRien), sur sa propre ligne : toujours juste au-dessus des boutons, aussi sur téléphone (pied fixe).
   const blocEnregistrement = h('p', { class: 'aide dg-phrase-enregistrer', role: 'status', hidden: true, dataset: { role: 'phrase-enregistrer' }, style: { flexBasis: '100%', margin: '0' } });
@@ -187,7 +187,7 @@ function construireAssociation({ depart, reference, occupees, nbArticlesDe, refe
   const majSaisie = (id, morceau) => { erreur = null; info = null; confirmer = false; saisies = { ...saisies, [id]: { ...(saisies[id] ?? { coche: true, coefficient: '' }), ...morceau } }; actualiser(); };
   for (const x of photo) {
     const id = x.article.id;
-    const coche = h('input', { type: 'checkbox', checked: true, 'aria-label': `Garder dans le groupe : ${qui(x)}`, dataset: { role: 'assoc-coche' }, onchange: (e) => majSaisie(id, { coche: e.target.checked }) });
+    const coche = h('input', { type: 'checkbox', checked: true, 'aria-label': `Garder dans l’article interne : ${qui(x)}`, dataset: { role: 'assoc-coche' }, onchange: (e) => majSaisie(id, { coche: e.target.checked }) });
     const coef = h('input', { class: 'champ champ-court', type: 'text', inputmode: 'decimal', autocomplete: 'off', 'aria-label': `Coefficient de : ${qui(x)}`, 'aria-describedby': `${uid}-err-${id}`, value: saisies[id].coefficient, dataset: { role: 'assoc-coef' }, oninput: (e) => majSaisie(id, { coefficient: e.target.value }) });
     const etiquetteCoef = h('label', { class: 'dg-champ' }, coef);
     const lieu = h('span', { class: 'aide dg-lieu' });
@@ -246,10 +246,10 @@ function construireAssociation({ depart, reference, occupees, nbArticlesDe, refe
   const courbe = zoneCourbe({ surReessayer: () => { void lireLesPrix(); }, charger: chargerEcharts, enEuro: true, sansTitre: true }); // la courbe EN EUROS à l'unité, comme la fiche d'un article (Q3 du 06/12/2026)
   courbe.chargement();
   const uniteInfo = reference?.unite_reference ?? uniteOuverture ?? '';
-  const tableau = tableauComparaison({ classe: 'dg-lignes', role: 'tableau-groupe', etiquette: photo.length === 1 ? 'Article' : 'Articles du groupe', corps: liste,
+  const tableau = tableauComparaison({ classe: 'dg-lignes', role: 'tableau-groupe', etiquette: photo.length === 1 ? 'Article fournisseur' : 'Articles fournisseurs', corps: liste,
     entete: enTeteComparaison({ avant: [h('th', { scope: 'col', class: 'dg-col-case' }, 'Garder')], apres: [h('th', { scope: 'col', class: 'dg-col-coef' }, 'Coef.')] }) });
   // Les deux blocs sont le composant commun (js/os/bloc-repliable.js), comme la fiche d'un article : ⓘ et résumé sur la ligne du titre, état ouvert / replié retenu.
-  const blocTableauCommun = creerBlocRepliable({ ecran: 'groupe-articles', cle: 'comparaison', titre: enOnglet ? 'Articles à rapprocher' : photo.length === 1 ? 'Article' : 'Comparaison des fournisseurs', ouvertParDefaut: true,
+  const blocTableauCommun = creerBlocRepliable({ ecran: 'groupe-articles', cle: 'comparaison', titre: enOnglet ? 'Articles à rapprocher' : photo.length === 1 ? 'Article fournisseur' : 'Comparaison des fournisseurs', ouvertParDefaut: true,
     role: enOnglet ? 'articles-a-rapprocher' : 'comparaison-groupe', classe: 'ff-bloc' });
   blocTableauCommun.mettre({ info: iconeInfoComparaison(uniteInfo), corps: tableau });
   const blocTableau = blocTableauCommun.element;
@@ -285,14 +285,14 @@ function construireAssociation({ depart, reference, occupees, nbArticlesDe, refe
     // sans achat sur la période (ou avant la lecture des prix), le dernier prix connu de la liste, comme avant.
     const derniersNets = prix && prix !== 'erreur' ? new Map([...prix.chiffres].map(([id, ch]) => [id, ch.prix_dernier])) : null;
     const comparaison = villes === 'erreur' ? null : comparerPrix(photo, saisies, derniersNets);
-    const erreurNom = vocabulaireAssociation(verifierNomReferenceGroupe(nom));
+    const erreurNom = verifierNomReferenceGroupe(nom);
     const nomPris = nomRefuse !== null && memeNom(nomRefuse, nom);
     // Création : nom déjà porté par un article interne qui a des articles = refusé ; porté par un article interne sans article = réutilisé (son unité fait foi).
     const verifNouvelle = !reference && !idCree ? verifierNouvelleReference(nom, unite, refs) : null;
     const existante = verifNouvelle?.existante ?? null;
     const nbExistante = existante ? articlesDe(existante.id) : 0;
     const existantePrise = !!existante && nbExistante > 0;
-    const problemeCreation = vocabulaireAssociation(verifNouvelle?.erreur ?? (existantePrise ? TEXTE_NOM_DEJA_PRIS : null));
+    const problemeCreation = verifNouvelle?.erreur ?? (existantePrise ? TEXTE_NOM_DEJA_PRIS : null);
     const uniteRef = reference?.unite_reference ?? existante?.unite_reference ?? (idCree ? refs.find((r) => r.id === idCree)?.unite_reference : undefined) ?? unite.trim();
     const uniteEditable = !reference && !idCree && !existante && !depuisCreation.commune;
     // D16 : courbes et chiffres des cartes au prix ramené par le coefficient TAPÉ (prix net × coefficient, la formule de la base et de « prixRamene »), en unité de l'article interne.
@@ -468,7 +468,7 @@ function construireAssociation({ depart, reference, occupees, nbArticlesDe, refe
     boutonEnregistrer.disabled = !c.peutEnregistrer || autreGeste;
     boutonEnregistrer.className = `bouton ${c.enConfirmation && c.sortie ? 'bouton-danger' : 'bouton-principal'}`;
     if (enCours || relecture === 'en_cours') boutonEnregistrer.setAttribute('aria-busy', 'true'); else boutonEnregistrer.removeAttribute('aria-busy');
-    boutonEnregistrer.textContent = enCours ? 'Enregistrement…' : relecture === 'en_cours' ? 'Relecture…' : c.enConfirmation ? (c.sortie ? (etat.defaite ? (estSansEquivalentDefait(etat.sortants, etat.defaite) ? BOUTON_SANS_EQUIVALENT_DEFAIT : 'Oui, défaire le groupe') : 'Oui, enregistrer') : etat.coefficientsChanges.length > 0 ? 'Oui, corriger' : 'Oui, ajouter') : libelleEnregistrer;
+    boutonEnregistrer.textContent = enCours ? 'Enregistrement…' : relecture === 'en_cours' ? 'Relecture…' : c.enConfirmation ? (c.sortie ? (etat.defaite ? (estSansEquivalentDefait(etat.sortants, etat.defaite) ? BOUTON_SANS_EQUIVALENT_DEFAIT : 'Oui, défaire l’article interne') : 'Oui, enregistrer') : etat.coefficientsChanges.length > 0 ? 'Oui, corriger' : 'Oui, ajouter') : libelleEnregistrer;
     // Focus : pendant la confirmation le bouton cliqué change de rôle ; le focus va sur « Retour », puis revient sur « Enregistrer ».
     if (c.enConfirmation && !etaitEnConfirmation) { etaitEnConfirmation = true; boutonRetour.focus(); }
     else if (!c.enConfirmation && etaitEnConfirmation) { etaitEnConfirmation = false; boutonEnregistrer.focus(); }
@@ -634,13 +634,13 @@ function construireAssociation({ depart, reference, occupees, nbArticlesDe, refe
     // Relecture Fable de la PR 892 : pas de lecture : rien à attendre (jamais « … » qui resterait affiché).
     if (!reference || photo.length < 2 || !photo.every((x) => estLienValide(x, reference.id))) { cartesBase = null; actualiser(); return; }
     try { const m = await lireSurcouts(ids); if (actif) { cartesBase = m instanceof Map ? m : null; surcoutEnEchec = !(m instanceof Map); actualiser(); } } catch (e) {
-      console.warn('Groupe : surcoût de la base indisponible', e?.code ?? e?.message);
+      console.warn('Article interne : surcoût de la base indisponible', e?.code ?? e?.message);
       if (actif) { cartesBase = null; surcoutEnEchec = true; actualiser(); }
     }
     // C12 : les chiffres des deux montants (047), APRÈS le surcoût (A37 : une lecture à la fois) ; en échec ou sans la vue : pas de ⓘ, rien d'autre ne change.
     if (!actif || !lireCalculs || !(cartesBase instanceof Map)) return;
     try { const m = await lireCalculs(ids); if (actif) { calculsBase = m instanceof Map ? m : null; actualiser(); } } catch (e) {
-      console.warn('Groupe : calcul du surcoût en deux montants indisponible', e?.code ?? e?.message);
+      console.warn('Article interne : calcul du surcoût en deux montants indisponible', e?.code ?? e?.message);
     }
   }
 

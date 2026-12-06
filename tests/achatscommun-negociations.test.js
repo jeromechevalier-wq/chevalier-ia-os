@@ -40,7 +40,7 @@ describe('048 : les mots des négociations (fichier pur, copié pour l’assista
     assert.equal(raisonEnJeu({ ...neg, prix_moyen_avant: null, en_jeu_an_moyen: null }, true), TEXTES_MANQUANTS.economiesSansPrixMoyen);
     assert.equal(raisonEnJeu({ ...neg, en_jeu_an_moyen: '0' }, true), TEXTES_MANQUANTS.economiesMoyenZero);
     assert.equal(raisonEnJeu({ ...neg, mois_couverts: null, en_jeu_an: null }), TEXTES_MANQUANTS.moisInconnus);
-    assert.match(TEXTES_MANQUANTS.moisInconnus, /pas assez de données pour le calculer \(aucun groupe d’articles comparé pour l’instant\)/);
+    assert.match(TEXTES_MANQUANTS.moisInconnus, /pas assez de données pour le calculer \(aucun article interne comparé pour l’instant\)/);
     assert.equal(raisonEnJeu({ etat: 'terminee', fin_le: '2026-11-30' }), 'plus comptées depuis le 30/11');
     assert.equal(raisonEnJeu({ etat: 'terminee', terminee_sans_resultat: true, fin_le: '2026-11-30' }), 'terminée sans résultat');
     assert.equal(raisonEnJeu({ etat: 'terminee' }), 'plus comptées');

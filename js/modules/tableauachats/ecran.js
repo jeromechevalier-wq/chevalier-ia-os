@@ -26,7 +26,7 @@ export const EXPLICATION = 'Tes chiffres d’achats et de chantiers, tirés de t
 export const AIDE = 'Les tableaux de bord de tes achats et de tes chantiers, lus dans la base.';
 export const ONGLETS = [
   { cle: 'dirigeant', libelle: 'Dirigeant' }, { cle: 'pilotage', libelle: 'Pilotage' }, { cle: 'liste', libelle: 'Liste des factures' },
-  { cle: 'prix', libelle: 'Prix et hausses' }, { cle: 'lignes', libelle: 'Lignes et articles' }, { cle: 'fournisseurs', libelle: 'Fournisseurs et agences' },
+  { cle: 'prix', libelle: 'Prix et hausses' }, { cle: 'lignes', libelle: 'Lignes et articles fournisseurs' }, { cle: 'fournisseurs', libelle: 'Fournisseurs et agences' },
 ];
 const ONGLETS_FACTURES = ['dirigeant', 'pilotage', 'liste']; // les onglets qui affichent les factures et les chantiers
 const STATUTS = [STATUT_A_VALIDER, 'Acceptée', 'Refusée'];

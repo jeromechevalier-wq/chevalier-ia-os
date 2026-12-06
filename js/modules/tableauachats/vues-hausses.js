@@ -95,8 +95,8 @@ export function filtresAjoutesEnListe(f = {}) {
 export function phraseHausses({ vue: v, articles, groupes, tri, filtresAjoutes, recherche, lignesVue, complete = true, baseVide = false }) {
   const n = Number(articles) || 0;
   const m = Number(groupes) || 0;
-  const dans = n > 0 ? ` dans ${m} ${m > 1 ? 'groupes' : 'groupe'}` : '';
-  const nom = { un: `article${dans}`, plusieurs: `articles${dans}` };
+  const dans = n > 0 ? ` dans ${m} ${m > 1 ? 'articles internes' : 'article interne'}` : '';
+  const nom = { un: `article fournisseur${dans}`, plusieurs: `articles fournisseurs${dans}` };
   const vv = enVue(v) ?? VUES_HAUSSES[0];
   return construirePhrase({
     nom, nombre: n, nombreTest: 0,
