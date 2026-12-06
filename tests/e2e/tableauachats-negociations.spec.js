@@ -863,7 +863,7 @@ test('B3 carte : après un résultat noté, « Résultat enregistré » ; si la 
   await capturer(page, info, 'B3-relecture-echec');
 });
 
-test('B2 carte : l\'article revient « à traiter » parce que le dernier prix dépasse le prix de référence ; la phrase le dit en tête, les deux boutons sont là', async ({ page }, info) => {
+test('B2 carte : l\'article revient « à décider » parce que le dernier prix dépasse le prix de référence ; la phrase le dit en tête, les deux boutons sont là', async ({ page }, info) => {
   const jeu = jeuTableauAchats(jour);
   const hausses = jeu.v_hausses_etat.map((x) => (x.decision_id === 'dec-treillis' ? { ...x, a_traiter: true } : x));
   await poserBase(page, { hausses, negociations: [negTreillis({ etat: 'negociee', resultat: 'obtenu', prix_obtenu: 66, saisi_par: 'gestion@exemple.fr', saisi_le: `${jour(-12)}T10:00:00Z` })] });
@@ -1173,7 +1173,7 @@ test('R3 fenêtre « Contacter le fournisseur » SANS facture d’origine : text
   await expect(f.locator('[data-champ="premier-prix"]')).toHaveCount(0);
 });
 
-test('R2 liste de « Prix et hausses » : une colonne « État » à droite de « Var. », pastille avec un mot (À traiter, À négocier…) ; case vide sans hausse ni décision ; rien ne déborde ; le tri par État met le plus urgent d’abord', async ({ page }, info) => {
+test('R2 liste de « Prix et hausses » : une colonne « État » à droite de « Var. », pastille avec un mot (À décider, À négocier…) ; case vide sans hausse ni décision ; rien ne déborde ; le tri par État met le plus urgent d’abord', async ({ page }, info) => {
   await poserBase(page, { negociations: [negTreillis()] });
   await ouvrir(page, 'tableauachats/tableau/hausses');
   await page.getByRole('button', { name: 'Voir toutes les lignes' }).click();
@@ -1183,7 +1183,7 @@ test('R2 liste de « Prix et hausses » : une colonne « État » à droite de �
   expect(entetes.map((x) => x.replace(/[▲▼]/g, '').trim()).slice(-2)).toEqual(['Var.', 'État']);
   const etats = await table.locator('tbody tr').evaluateAll((trs) => trs.map((tr) => ({ nom: tr.querySelector('td')?.textContent ?? '', etat: tr.querySelector('td[data-role="etat"]')?.textContent.trim() ?? null })));
   expect(etats.find((x) => /Treillis/.test(x.nom)).etat).toBe('À négocier');
-  expect(etats.some((x) => x.etat === 'À traiter')).toBe(true);
+  expect(etats.some((x) => x.etat === 'À décider')).toBe(true);
   expect(etats.some((x) => x.etat === '')).toBe(true); // article sans hausse ni décision : case vide, jamais « – »
   expect(etats.every((x) => x.etat === null || x.etat.length <= 15)).toBe(true);
   await expect(table.locator('td[data-role="etat"] [data-etat="a_negocier"]')).toHaveClass(/ta-hausse-negocier/);
@@ -1271,7 +1271,7 @@ test('C4 colonne « État » : avec le filtre Fournisseur posé, la case compte 
   await ouvrirPrix(page);
   await page.getByRole('button', { name: 'Voir toutes les lignes' }).click();
   const ligneRond = page.locator('.ta-prix-tableau tbody tr[data-groupe]').filter({ hasText: 'Rond à béton 10 mm' });
-  await expect(ligneRond.locator('td[data-role="etat"]')).toContainText('+1'); // groupe entier : « À traiter +1 »
+  await expect(ligneRond.locator('td[data-role="etat"]')).toContainText('+1'); // groupe entier : « À décider +1 »
   await page.locator('.ta-grille[data-onglet="prix"] .ta-fb-item[data-filtre="fournisseur"] .ta-fb-bouton').first().click();
   await page.locator('.ta-fb-menu').getByLabel('Négoce Imaginaire', { exact: true }).check();
   await page.locator('.ta-fb-menu .ta-fb-valider').click();

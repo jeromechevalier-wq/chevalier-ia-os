@@ -66,7 +66,7 @@ describe('C8-2 les cartes lues dans la base', () => {
   });
 });
 
-describe('C8-4 la pastille « À traiter »', () => {
+describe('C8-4 la pastille « À décider »', () => {
   test('C8-4 les articles de v_hausses_a_traiter, moins ceux décidés depuis la lecture ; vue illisible : rien', () => {
     const ids = new Set(['a1', 'a2', 'a3']);
     assert.deepEqual([...aTraiter(ids, [{ article_fournisseur_id: 'a1', a_traiter: true }, { article_fournisseur_id: 'a2', a_traiter: false }])].sort(), ['a1', 'a3']);

@@ -43,9 +43,9 @@ async function lireHausses(base) {
 }
 
 /**
- * 044 (plan C8) : par article, les volumes de la période, le moins cher du groupe et le surcoût (v_hausses_cartes), en Map article → ligne ; et les articles à traiter
+ * 044 (plan C8) : par article, les volumes de la période, le moins cher du groupe et le surcoût (v_hausses_cartes), en Map article → ligne ; et les articles à décider
  * (v_hausses_a_traiter, Poids € A) en Set. Lectures DE SECOURS : sans la vue (base en 043, Supabase) ou en cas d'échec, `null` (cartes calculées comme avant, pas de phrase
- * du surcoût, pas de pastille « À traiter »).
+ * du surcoût, pas de pastille « À décider »).
  */
 async function lireCartes(base) {
   try {
@@ -77,7 +77,7 @@ async function lireATraiter(base) {
     const r = await base.lire(VUE_A_TRAITER, { colonnes: COLONNES_A_TRAITER, tri: ['article_fournisseur_id'] });
     return r.tronque ? null : new Set((r.lignes ?? []).map((x) => String(x.article_fournisseur_id)));
   } catch (e) {
-    console.warn('Prix et hausses : hausses à traiter indisponibles', e?.code ?? e?.message);
+    console.warn('Prix et hausses : hausses à décider indisponibles', e?.code ?? e?.message);
     return null;
   }
 }
@@ -92,7 +92,7 @@ export async function compterHaussesATraiter() {
 }
 
 /**
- * Lignes d'achat (les plus récentes d'abord), fiches des articles, ponts automatiques, (043) état des hausses et (044) cartes et hausses à traiter. Renvoie
+ * Lignes d'achat (les plus récentes d'abord), fiches des articles, ponts automatiques, (043) état des hausses et (044) cartes et hausses à décider. Renvoie
  * { lignes, attributs, ponts, etats, etatsTronques, hausses, cartes, aTraiter, calculs, tronque, message }. C12 : `calculs` vaut `undefined` ici (« en lecture ») ;
  * l'écran lit ensuite la vue 047 à part (lireCalculsPrix) et pose le résultat sur ce même objet (Map article → ligne de v_hausses_calcul_surcout, ou null en échec).
  * A87 : `etats` = Map article → 'valide' | 'suggere' (règle de l'écran Articles, etatsRapprochements ; un article absent est « à rapprocher »), ou null si cette

@@ -9,10 +9,10 @@ import { negociationDe } from './negociations-lignes.js';
 export const ORDRE_ETATS = Object.freeze(['a_traiter', 'a_negocier', 'en_discussion', 'refusee', 'accord', 'accepte']);
 /** Les mots (15 caractères au plus ; jamais la couleur seule). */
 export const MOTS_ETATS = Object.freeze({
-  a_traiter: 'À traiter', accepte: 'Prix accepté',
+  a_traiter: 'À décider', accepte: 'Prix accepté',
   a_negocier: LIBELLES_ETAT_DISCUSSION.a_negocier, en_discussion: LIBELLES_ETAT_DISCUSSION.en_discussion, accord: LIBELLES_ETAT_DISCUSSION.accord, refusee: LIBELLES_ETAT_DISCUSSION.refusee,
 });
-/** Les couleurs : celles de la table (À négocier et Refusée orange, En discussion bleu, Accord obtenu vert) ; « À traiter » et « Prix accepté » neutres. */
+/** Les couleurs : celles de la table (À négocier et Refusée orange, En discussion bleu, Accord obtenu vert) ; « À décider » et « Prix accepté » neutres. */
 export const CLASSES_ETATS = Object.freeze({
   a_traiter: 'ta-etat-neutre', accepte: 'ta-etat-neutre', a_negocier: 'ta-hausse-negocier', en_discussion: 'ct-pastille-discussion', accord: 'ta-hausse-acceptee', refusee: 'ta-hausse-negocier',
 });
@@ -21,7 +21,7 @@ export const TITRE_COLONNE_ETAT = 'État';
 
 /**
  * L'état d'UN article. `hausse` : sa ligne de v_hausses_etat (ou rien) ; `neg` : sa négociation en cours (negociationDe), ou rien.
- *  1. en hausse et à traiter (aucune décision à jour) : « À traiter » ;
+ *  1. en hausse et à décider (aucune décision à jour) : « À décider » ;
  *  2. une négociation lisible (À négocier, En discussion, Accord obtenu, Refusée) : son état, même si l'article n'est plus en hausse (la carte garde alors sa pastille de résultat) ;
  *  3. une décision : « Prix accepté » (article en hausse) ou « À négocier » (en hausse ou non, 060) (base sans la migration 052 : pas de négociation lue, la décision de la carte suffit) ;
  *  4. sinon rien (pas de hausse, pas de décision : case vide, ce n'est pas une donnée manquante).
@@ -35,7 +35,7 @@ export function etatArticle(hausse, neg) {
   return null;
 }
 
-/** « 2 à traiter · 1 à négocier » : les comptes par état, du plus urgent au moins urgent, en minuscules. */
+/** « 2 à décider · 1 à négocier » : les comptes par état, du plus urgent au moins urgent, en minuscules. */
 export const detailEtats = (comptes) => ORDRE_ETATS.filter((e) => comptes[e] > 0).map((e) => `${comptes[e]} ${MOTS_ETATS[e].charAt(0).toLowerCase()}${MOTS_ETATS[e].slice(1)}`).join(' · ');
 
 /**

@@ -57,7 +57,7 @@ test('3 C8-3 « Hausses de prix » : le nombre de hausses À TRAITER (compté pa
   assert.equal(e.compteur.apresUn, undefined);
   assert.equal(texteCompteur(20, e.compteur), '20');
   assert.equal(texteCompteur(0, e.compteur), '✓');
-  assert.equal(e.compteur.texte, 'hausses à traiter');
+  assert.equal(e.compteur.texte, 'hausses à décider');
 });
 
 test('3b « Négociations » (négociation des hausses, PR B1) : sous « Hausses de prix », nombre jaune des négociations à traiter (compté par la base), route exacte, coche verte à 0', () => {

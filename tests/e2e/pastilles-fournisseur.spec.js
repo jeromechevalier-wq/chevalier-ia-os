@@ -1,7 +1,7 @@
 // PR « pastilles par fournisseur » (06/12/2026, dessins validés pastilles-diapo-1 à 4 du second cerveau, specs/pastilles-fournisseur) : sur la fiche d'un article interne, le tableau « Comparaison des fournisseurs »
 // montre sous le nom de chaque fournisseur UNE pastille : l'état de cet article dans Prix et hausses (même règle, mêmes mots, mêmes couleurs que la colonne « État »). Un test par critère (le nom
 // commence par son numéro P1 à P13), ordinateur seulement, UNE capture par critère dans captures/pastilles-fournisseur/ (jamais commitée). Faux réseau : celui des onglets des articles (Factures) + les vues
-// d'état (v_hausses_etat, v_negociations, v_discussions). Exemple des dessins : A (105 €, à traiter), B (110 €, à négocier), C (100 €, le moins cher, aucun état). Noms inventés, aucun prénom.
+// d'état (v_hausses_etat, v_negociations, v_discussions). Exemple des dessins : A (105 €, à décider), B (110 €, à négocier), C (100 €, le moins cher, aucun état). Noms inventés, aucun prénom.
 import { fileURLToPath } from 'node:url';
 import { test, expect, connecter, ecrireDocument } from './outils.js';
 import { FICHE, poserFauxReseau } from './_faux-reseau-factures-onglets.js';
@@ -140,14 +140,14 @@ const hausse = (id, o = {}) => ({ article_fournisseur_id: id, nb_dates: 2, date_
   en_hausse: false, a_traiter: false, decision_id: null, decision: null, prix_decision: null, date_prix_decision: null, reference_decision: null, coefficient_decision: null, decide_par: null, decide_le: null, ...o });
 const neg = (id, decision, etat, o = {}) => ({ decision_id: decision, article_fournisseur_id: id, fournisseur_id: 'f1', fournisseur: 'Fournisseur de test', designation: 'Ciment', etat, decide_le: '2026-12-01T09:00:00Z', decision_archivee_le: null, ...o });
 const disc = (id, decision, etat, o = {}) => ({ decision_id: decision, article_fournisseur_id: id, etat, decision_archivee_le: null, decide_le: '2026-12-01T09:00:00Z', ...o });
-/** Le scénario des dessins : A en hausse sans décision (À traiter), B décidé « à négocier », C sans hausse ni décision (aucune pastille). */
+/** Le scénario des dessins : A en hausse sans décision (À décider), B décidé « à négocier », C sans hausse ni décision (aucune pastille). */
 const DESSIN = () => ({ v_hausses_etat: [hausse('a1', { en_hausse: true, a_traiter: true }), hausse('a2', { en_hausse: true, a_traiter: false, decision_id: 'd2', decision: 'a_negocier', decide_le: '2026-12-01T09:00:00Z' }), hausse('a3')] });
 
-test('P1 une ligne en hausse sans décision porte « À traiter » (neutre), sur une ligne sous le nom', async ({ page }) => {
+test('P1 une ligne en hausse sans décision porte « À décider » (neutre), sur une ligne sous le nom', async ({ page }) => {
   await demarrer(page, { etats: DESSIN() });
   await ouvrirFiche(page);
   const p = pastilleDe(page, 'a1');
-  await expect(p).toHaveText('À traiter');
+  await expect(p).toHaveText('À décider');
   await expect(p).toHaveAttribute('data-etat', 'a_traiter');
   await expect(p).toHaveClass(/ta-etat-neutre/);
   const nom = await rang(page, 'a1').locator('.fa-fournisseur > span').nth(1).boundingBox();
@@ -206,7 +206,7 @@ test('P5 un état « +N » avec son ⓘ cliquable : le plus urgent, les autres c
   await demarrer(page, { etats: DESSIN() });
   await ouvrirFiche(page);
   await expect(pastilleDe(page, 'a1')).toBeVisible();
-  // Le composant reçoit le résultat d'etatLigne d'une ligne de quatre articles : ciment à traiter, sable et chaux en discussion, brique sans état (diapo 3).
+  // Le composant reçoit le résultat d'etatLigne d'une ligne de quatre articles : ciment à décider, sable et chaux en discussion, brique sans état (diapo 3).
   await page.evaluate(async () => {
     const { etatLigne } = await import('/js/modules/achatscommun/etat-articles.js');
     const { pastilleEtat } = await import('/js/modules/achatscommun/pastille-etat.js');
@@ -220,10 +220,10 @@ test('P5 un état « +N » avec son ⓘ cliquable : le plus urgent, les autres c
     document.querySelector('[data-role="onglet-article"]').prepend(boite);
   });
   const boite = page.locator('[data-role="essai-plus-n"]');
-  await expect(boite.locator('[data-role="etat-fournisseur"]')).toHaveText('À traiter +2');
+  await expect(boite.locator('[data-role="etat-fournisseur"]')).toHaveText('À décider +2');
   await expect(boite.locator('[data-role="etat-fournisseur"]')).toHaveAttribute('data-plus', '2');
   await boite.locator('button.bouton-info').hover();
-  await expect(boite.locator('.bulle-info')).toHaveText('1 à traiter · 2 en discussion');
+  await expect(boite.locator('.bulle-info')).toHaveText('1 à décider · 2 en discussion');
   await expect(boite.locator('.bulle-info')).toBeVisible();
   await boite.screenshot({ path: `${DOSSIER}P5-plus-n.png`, animations: 'disabled' });
 });
@@ -251,7 +251,7 @@ test('P7 (suite) hausses en panne mais une négociation lisible : la pastille de
 test('P7b négociations illisibles, hausses lues : la pastille se déduit des hausses ; la bulle du bloc dit que les négociations n’ont pas pu être lues', async ({ page }) => {
   await demarrer(page, { etats: DESSIN(), pannes: ['v_negociations'] });
   await ouvrirFiche(page);
-  await expect(pastilleDe(page, 'a1')).toHaveText('À traiter');
+  await expect(pastilleDe(page, 'a1')).toHaveText('À décider');
   await expect(pastilleDe(page, 'a2')).toHaveText('À négocier');
   await page.locator(`${BLOC} button.bouton-info`).first().hover();
   const bulle = page.locator(`${BLOC} [data-role="info-comparaison"]`);
@@ -329,7 +329,7 @@ test('P10 six pastilles lisibles en clair ET en sombre : le mot est écrit, le f
     document.querySelector('[data-role="onglet-article"]').prepend(boite);
   });
   const six = page.locator('[data-role="essai-six"]');
-  await expect(six.locator('[data-role="etat-essai"]')).toHaveText(['À traiter', 'À négocier', 'En discussion', 'Refusée', 'Accord obtenu', 'Prix accepté']);
+  await expect(six.locator('[data-role="etat-essai"]')).toHaveText(['À décider', 'À négocier', 'En discussion', 'Refusée', 'Accord obtenu', 'Prix accepté']);
   for (const theme of ['clair', 'sombre']) {
     await page.evaluate((t) => { document.documentElement.dataset.theme = t; }, theme);
     await expect(page.locator('html')).toHaveAttribute('data-theme', theme);
@@ -342,7 +342,7 @@ test('P10 six pastilles lisibles en clair ET en sombre : le mot est écrit, le f
 // ------------------------------------------------------------------ Prix et hausses inchangée
 test('P8 Prix et hausses garde sa colonne « État » (mots, classes, title, data-role) et ses cartes ; les couleurs existent sur une PAGE NEUVE, en clair et en sombre', async ({ page }) => {
   await page.setViewportSize({ width: 1280, height: 800 });
-  // Le jeu de la page à vues, avec le rond du Négoce décidé « à négocier » : le groupe « Rond à béton » a un article à traiter et un à négocier : « À traiter +1 ».
+  // Le jeu de la page à vues, avec le rond du Négoce décidé « à négocier » : le groupe « Rond à béton » a un article à décider et un à négocier : « À décider +1 ».
   const m = modesDeLaPageAVues();
   m.hausses = m.hausses.map((x) => (x.article_fournisseur_id === 'art-rond-negoce' ? { ...x, a_traiter: false, decision_id: 'dec-rn', decision: 'a_negocier', decide_le: '2026-12-02T09:00:00Z' } : x));
   await poserBase(page, m);
@@ -360,7 +360,7 @@ test('P8 Prix et hausses garde sa colonne « État » (mots, classes, title, dat
   expect(lues.map((l) => l.mot)).toEqual(expect.arrayContaining(['À négocier', 'En discussion']));
   const groupe = lues.find((l) => l.plus === '1');
   expect(groupe).toBeTruthy();
-  expect([groupe.mot, groupe.cle, groupe.title]).toEqual(['À traiter +1', 'a_traiter', '1 à traiter · 1 à négocier']); // la bulle (title) détaille, comme avant
+  expect([groupe.mot, groupe.cle, groupe.title]).toEqual(['À décider +1', 'a_traiter', '1 à décider · 1 à négocier']); // la bulle (title) détaille, comme avant
   for (const l of lues.filter((x) => x.plus === '0')) expect(l.title).toBeNull(); // sans « +N » : pas de bulle
   // Une CARTE (zone de décision du treillis, « À négocier » décidé) : sa pastille a ses couleurs aussi (ligne ouverte par un clic).
   await prix.locator('tr[data-groupe="art:art-treillis"]').click();
@@ -398,6 +398,6 @@ test('S2 module Prix et hausses présent : les pastilles sont inchangées', asyn
   await demarrer(page, { etats: DESSIN() });
   await ouvrirFiche(page);
   await etatsLus(page);
-  await expect(pastilleDe(page, 'a1')).toHaveText('À traiter');
+  await expect(pastilleDe(page, 'a1')).toHaveText('À décider');
   expect(await page.evaluate(() => window.__appelsEtats.length)).toBeGreaterThan(0);
 });

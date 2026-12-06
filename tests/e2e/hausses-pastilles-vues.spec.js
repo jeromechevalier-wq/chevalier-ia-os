@@ -1,5 +1,5 @@
 // PR « pastilles en vues » (06/12/2026, dessin validé dessins-pastilles/pastilles-avant-apres.png, décisions de Jérôme du 06/12) : « Prix et hausses », page à vues.
-// 1 le bouton « À traiter ▾ » donne trois vues (À traiter, À négocier, En discussion) + « Tous les prix », chacune avec son chiffre ; 2 une seule vue à la fois, jamais de retrait en silence ;
+// 1 le bouton « À décider ▾ » donne trois vues (À décider, À négocier, En discussion) + « Tous les prix », chacune avec son chiffre ; 2 une seule vue à la fois, jamais de retrait en silence ;
 // 3 la phrase dit la vue ; 4 les pastilles tiennent sur UNE ligne, le trop-plein va dans « Plus de filtres ▾ » (liste à cocher) ; 5 donnée manquante : « – ⓘ » avec sa bulle ; 6 une vue enregistrée avec l'ancienne
 // pastille « En discussion » s'ouvre sur la vue. Un test par point (le nom commence par le numéro), UNE capture par point dans captures/hausses-pastilles-vues/. Ordinateur seulement. Données inventées.
 import { fileURLToPath } from 'node:url';
@@ -34,16 +34,16 @@ const choisirVue = async (page, nom) => { await boutonVue(page).click(); await p
 /** Vrai si tous les éléments visibles de la rangée sont sur la même ligne (centres verticaux alignés). */
 const surUneLigne = (loc) => loc.evaluate((z) => { const c = [...z.children].filter((e) => e.offsetParent !== null).map((e) => { const r = e.getBoundingClientRect(); return r.top + r.height / 2; }); return Math.max(...c) - Math.min(...c) < 10; });
 
-test('1 le bouton « À traiter ▾ » à côté du titre donne À traiter 2, À négocier 1, En discussion 1 et Tous les prix ; la vue active est cochée ; « En discussion » n’est plus une pastille', async ({ page }) => {
+test('1 le bouton « À décider ▾ » à côté du titre donne À décider 2, À négocier 1, En discussion 1 et Tous les prix ; la vue active est cochée ; « En discussion » n’est plus une pastille', async ({ page }) => {
   await ouvrir(page);
   await expect(prix(page).locator('h2, h3').first()).toContainText('Prix et hausses');
-  await expect(boutonVue(page)).toContainText('À traiter');
+  await expect(boutonVue(page)).toContainText('À décider');
   await expect(prix(page).locator('[data-filtre="en-discussion"]')).toHaveCount(0);
   await expect(prix(page).locator('[data-filtre="a-negocier"], [data-filtre="a-traiter"]')).toHaveCount(0);
   await boutonVue(page).click();
   const menu = page.locator('#menu-vues');
-  await expect(menu.getByRole('menuitem')).toHaveText(['À traiter2', 'À négocier1', 'En discussion1', 'Tous les prix', 'Enregistrer comme nouvelle vue…']);
-  await expect(menu.getByRole('menuitem', { name: /^À traiter/ }).locator('svg')).toHaveCount(1); // la coche de la vue active
+  await expect(menu.getByRole('menuitem')).toHaveText(['À décider2', 'À négocier1', 'En discussion1', 'Tous les prix', 'Enregistrer comme nouvelle vue…']);
+  await expect(menu.getByRole('menuitem', { name: /^À décider/ }).locator('svg')).toHaveCount(1); // la coche de la vue active
   await expect(menu.getByRole('menuitem', { name: /^À négocier/ }).locator('svg')).toHaveCount(0);
   await capture(page, '1-menu-des-vues');
   await menu.getByRole('menuitem', { name: /^En discussion/ }).click();
@@ -74,16 +74,16 @@ test('2 une seule vue à la fois : en changer retire ce qui était ajouté et le
   await avis.getByRole('button', { name: 'Fermer l’avis' }).click();
   await expect(avis).toBeHidden();
   expect(await cles(page)).toEqual(['art:art-vis']);
-  await choisirVue(page, 'À traiter');
+  await choisirVue(page, 'À décider');
   await expect(avis).toBeHidden(); // rien n'était ajouté : pas d'avis
-  // La période du haut qui vide la vue (il n'y a là que la vis, achetée il y a 30 jours) est dite en toutes lettres (jamais « 0 ✓ rien à traiter »).
+  // La période du haut qui vide la vue (il n'y a là que la vis, achetée il y a 30 jours) est dite en toutes lettres (jamais « 0 ✓ rien à décider »).
   await page.locator('.ta-fb-item[data-filtre="periode"] .ta-fb-bouton').first().click();
   await page.locator('.ta-fb-menu').getByRole('button', { name: 'Plage de dates fixe…' }).click();
   await page.locator('.ta-fb-menu input[type="date"]').first().fill(jour(-35));
   await page.locator('.ta-fb-menu input[type="date"]').nth(1).fill(jour(-28));
   await page.locator('.ta-fb-menu .ta-fb-valider').click();
-  await expect(phrase(page)).toHaveText('0 article fournisseur dans la vue « À traiter » avec la période ou le chantier choisis en haut. Élargis-les : il y en a peut-être d’autres.', { useInnerText: true });
-  await expect(phrase(page)).not.toContainText('rien à traiter');
+  await expect(phrase(page)).toHaveText('0 article fournisseur dans la vue « À décider » avec la période ou le chantier choisis en haut. Élargis-les : il y en a peut-être d’autres.', { useInnerText: true });
+  await expect(phrase(page)).not.toContainText('rien à décider');
 });
 
 test('2b « Actualiser » efface l’avis de changement de vue', async ({ page }) => {
@@ -98,7 +98,7 @@ test('2b « Actualiser » efface l’avis de changement de vue', async ({ page }
 
 test('3 la phrase dit la vue, sans « dont N en hausse » : « N articles fournisseurs dans M articles internes · trié par … · vue : … »', async ({ page }) => {
   await ouvrir(page);
-  await expect(phrase(page)).toHaveText('2 articles fournisseurs dans 1 article interne · trié par Dépense ↓ · vue : hausses à traiter (Poids € A, sans décision à jour)', { useInnerText: true });
+  await expect(phrase(page)).toHaveText('2 articles fournisseurs dans 1 article interne · trié par Dépense ↓ · vue : hausses à décider (Poids € A, sans décision à jour)', { useInnerText: true });
   await choisirVue(page, 'En discussion');
   await expect(phrase(page)).toHaveText('1 article fournisseur dans 1 article interne · trié par Dépense ↓ · vue : hausses en discussion (fournisseur contacté, réponse attendue)', { useInnerText: true });
   expect(await texte(prix(page))).not.toMatch(/dont \d+ en hausse/);

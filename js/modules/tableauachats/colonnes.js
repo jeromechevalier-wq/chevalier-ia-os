@@ -12,7 +12,7 @@ export const VUE_FOURN_FICHES = 'v_td_fournisseurs_fiches';
 export const VUE_FOURN_AGENCES = 'v_td_fournisseurs_agences';
 export const VUE_FOURN_FACTURES = 'v_td_fournisseurs_factures';
 export const VUE_DECISIONS_HAUSSES = 'v_decisions_hausses';
-// 044 (plan C8) : les hausses à traiter (Poids € A, sans décision à jour : compteur du menu et pastille « À traiter ») et, par article, les volumes de la période,
+// 044 (plan C8) : les hausses à décider (Poids € A, sans décision à jour : compteur du menu et pastille « À décider ») et, par article, les volumes de la période,
 // le moins cher de son groupe et le surcoût sur un an (phrase sous la carte), calculés par la base.
 export const VUE_A_TRAITER = 'v_hausses_a_traiter';
 export const VUE_CARTES_HAUSSES = 'v_hausses_cartes';
@@ -33,7 +33,7 @@ export const COLONNES_FOURN_AGENCES = ['etablissement_id', 'fournisseur_id', 'no
 export const COLONNES_POIDS = ['article_fournisseur_id', 'poids'];
 export const COLONNES_RAPPROCHEMENTS = ['article_fournisseur_id', 'article_reference_id', 'valide_le'];
 export const COLONNES_FOURN_FACTURES = ['facture_id', 'numero', 'date_ref', 'fournisseur_id', 'fournisseur', 'siren', 'etablissement_id', 'chantier', 'type_document', 'montant_ht', 'nb_lignes'];
-// 044 : une colonne suffit pour le compteur du menu et la pastille « À traiter ».
+// 044 : une colonne suffit pour le compteur du menu et la pastille « À décider ».
 export const COLONNES_A_TRAITER = ['article_fournisseur_id'];
 export const COLONNES_CARTES_HAUSSES = ['article_fournisseur_id', 'periode_mois', 'prix_dernier', 'date_dernier', 'montant_periode', 'nb_achats_periode', 'article_moins_cher_id',
   'fournisseur_moins_cher', 'prix_moins_cher', 'date_moins_cher', 'ecart_moins_cher_pct', 'surcout_an'];

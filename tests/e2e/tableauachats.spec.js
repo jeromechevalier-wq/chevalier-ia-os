@@ -156,7 +156,7 @@ test('T2 lecture seule : que des lectures (GET) de vues v_td_* (et, A87, de la t
   const vues = new Set(ecran.map((x) => x.chemin.replace('/rest/v1/', '')));
   // Négociation (B7) : la case « Économies obtenues » du Dirigeant lit v_negociations et v_negociations_totaux (lectures seules).
   // 043 : l'onglet Prix lit aussi l'état des hausses (v_hausses_etat), calculé par la base ; ouvrir les onglets n'écrit toujours rien.
-  // Plan C8 (044) : la période de l'espace (v_reglages_achats), les chiffres des cartes (v_hausses_cartes) et les hausses à traiter (v_hausses_a_traiter, aussi comptées pour le menu).
+  // Plan C8 (044) : la période de l'espace (v_reglages_achats), les chiffres des cartes (v_hausses_cartes) et les hausses à décider (v_hausses_a_traiter, aussi comptées pour le menu).
   // Note de suivi (053) : les notes sont lues dans v_discussions_suivi, en parallèle de v_discussions (lecture seule, absente ou en panne : la page se lit sans note).
   // Négociation des hausses (048, B1) : les négociations (v_negociations, lues après l'affichage pour les cartes) et le nombre du menu (v_negociations_a_traiter) : des lectures.
   // C12 (047) : la vue des deux montants (v_hausses_calcul_surcout) est lue avec les autres ; celle des achats du calcul seulement au clic sur « Voir les achats ».
@@ -1005,7 +1005,7 @@ test('H-5 Prix et hausses : un refus de la porte s\'affiche et rend les boutons 
   await capturer(page, info, 'H-5-export-decisions');
 });
 
-// Plan C8 (migration 044, dessin validé par Jérôme le 30/11/2026) : la période de l'espace (24 mois), les chiffres des cartes lus dans la base, la pastille « À traiter »,
+// Plan C8 (migration 044, dessin validé par Jérôme le 30/11/2026) : la période de l'espace (24 mois), les chiffres des cartes lus dans la base, la pastille « À décider »,
 // la phrase du surcoût, le ⓘ de la courbe, la colonne de prix, le bouton jaune, les ronds et le filtre « 24 mois glissants ». Un test par point (le nom commence par C8-N).
 // L'espace est réglé sur 24 mois ; le rond (A, Aciers) est en hausse et plus cher que le rond du Négoce (B) ; le Négoce, le moins cher, n'a pas de phrase.
 const dateFr = (d) => { const [a, m, j] = d.split('-'); return `${j}/${m}/${a}`; };
@@ -1141,12 +1141,12 @@ test('C8-5 cas d\'erreur P6b : v_hausses_cartes en panne mais la vue de calcul a
   await capturerZone(page, info, carteDe(page, BLOC.bleu), 'P6b-cartes-en-panne-calcul-lu');
 });
 
-test('C8-4 « À traiter 1 » juste après « Hausses seulement » : un clic ne garde que les hausses à traiter ; base en 043 : pas de pastille', async ({ page }, info) => {
+test('C8-4 « À décider 1 » juste après « Hausses seulement » : un clic ne garde que les hausses à décider ; base en 043 : pas de pastille', async ({ page }, info) => {
   await poserBase(page, { c8: C8() });
   await ouvrir(page);
   await allerPrixTout(page);
   const zone = panneau(page, 'prix').locator('[data-role="pastilles-prix"]');
-  await expect(zone.locator('.filtre-rapide:not([hidden])')).toHaveText(['À rapprocher3', 'Suggestions IA à valider1', 'Rapprochés1', '▲Hausses seulement2', 'À traiter1', 'À négocier1']);
+  await expect(zone.locator('.filtre-rapide:not([hidden])')).toHaveText(['À rapprocher3', 'Suggestions IA à valider1', 'Rapprochés1', '▲Hausses seulement2', 'À décider1', 'À négocier1']);
   await pastille(page, 'a-traiter').click();
   await expect(pastille(page, 'a-traiter')).toHaveAttribute('aria-pressed', 'true');
   await expect(panneau(page, 'prix').locator('[data-role="articles"] tbody tr')).toHaveCount(1);
@@ -1154,7 +1154,7 @@ test('C8-4 « À traiter 1 » juste après « Hausses seulement » : un clic ne 
   await capturer(page, info, 'C8-4-a-traiter');
 });
 
-test('C8-4 base en 043 (v_hausses_a_traiter absente) : pas de pastille « À traiter » du tout, les autres pastilles restent', async ({ page }) => {
+test('C8-4 base en 043 (v_hausses_a_traiter absente) : pas de pastille « À décider » du tout, les autres pastilles restent', async ({ page }) => {
   await poserBase(page);
   await ouvrir(page);
   await allerPrixTout(page);
@@ -1223,7 +1223,7 @@ test('C8-8 bouton « À négocier » : contour jaune, fond transparent', async (
   await capturer(page, info, 'C8-8-bouton-jaune');
 });
 
-test('C8-13 ouvert depuis le menu « Hausses de prix » : « À traiter » allumée ET « Poids € : A » (le filtre posé par le menu n\'est pas un choix de la personne)', async ({ page }, info) => {
+test('C8-13 ouvert depuis le menu « Hausses de prix » : « À décider » allumée ET « Poids € : A » (le filtre posé par le menu n\'est pas un choix de la personne)', async ({ page }, info) => {
   await poserBase(page, { c8: C8() });
   await connecter(page, undefined, { route: `${ROUTE}/hausses` });
   await expect(onglet(page, 'prix')).toHaveAttribute('aria-pressed', 'true');
@@ -1231,7 +1231,7 @@ test('C8-13 ouvert depuis le menu « Hausses de prix » : « À traiter » allum
   await expect(panneau(page, 'prix').locator('[data-action="ouvrir-poids"]')).toContainText('Poids € : A');
   await expect(panneau(page, 'prix').locator('[data-role="articles"] tbody tr')).toHaveCount(1);
   await capturer(page, info, 'C8-13-menu-poids-a');
-  // Un clic de la personne sur « À traiter » reste son choix : l'éteindre puis la rallumer garde le Poids € choisi.
+  // Un clic de la personne sur « À décider » reste son choix : l'éteindre puis la rallumer garde le Poids € choisi.
   await pastille(page, 'a-traiter').click();
   await expect(pastille(page, 'a-traiter')).toHaveAttribute('aria-pressed', 'false');
   await expect(panneau(page, 'prix').locator('[data-action="ouvrir-poids"]')).toContainText('Poids € : A');

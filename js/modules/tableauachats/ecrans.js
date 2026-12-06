@@ -32,6 +32,7 @@ const listeAVues = () => negociationsAVues(NEGOCIATIONS_A_VUES);
 // Page à vues de « Prix et hausses » (PR P9) : l'interrupteur et le crochet de test (émulateurs seulement) sont dans achatscommun/hausses-vues-branche.js.
 const listeHaussesAVues = () => haussesAVues(HAUSSES_A_VUES);
 const AVIS_VUE_INCONNUE = 'Cette vue n’existe pas : la vue « À traiter » est affichée.';
+const AVIS_VUE_INCONNUE_HAUSSES = 'Cette vue n’existe pas : la vue « À décider » est affichée.';
 
 /** Ce que fait un clic sur une ligne : ouvrir (ou retrouver) l'onglet de son fournisseur. Une erreur de la coque ne bloque jamais l'écran. */
 function ouvrirLigneDe(poste) {
@@ -58,7 +59,7 @@ export function reglages(page, ctx) {
 }
 
 let montee = null;
-// Étape 3 : le nombre « à traiter » de la première lecture des prix de l'écran ouvert par tableau/hausses (promesse posée par l'écran, vidée dès qu'elle est réglée ou que l'écran est quitté).
+// Étape 3 : le nombre « à décider » de la première lecture des prix de l'écran ouvert par tableau/hausses (promesse posée par l'écran, vidée dès qu'elle est réglée ou que l'écran est quitté).
 let nombreDeLEcran = null;
 /** Pour le compteur du menu (index.js, `lireCompteurMenu`) : la promesse du nombre posée par l'écran ouvert, ou null. */
 export const nombreAttenduDeLEcran = () => nombreDeLEcran;
@@ -112,7 +113,7 @@ export function afficher(conteneur, segs, ctx = {}) {
   quitter();
   vider(conteneur);
   ajouterFeuille();
-  // A21 et plan C8 : tableau/hausses = onglet « Prix et hausses » avec la pastille « À traiter » allumée.
+  // A21 et plan C8 : tableau/hausses = onglet « Prix et hausses » avec la pastille « À décider » allumée.
   const surPremierNombre = (promesse) => {
     nombreDeLEcran = promesse;
     promesse.then(() => { if (nombreDeLEcran === promesse) nombreDeLEcran = null; });
@@ -137,7 +138,7 @@ export function afficher(conteneur, segs, ctx = {}) {
     if (convertirIci) { vueAdresse = 'en-discussion'; remplacerAdresse(adresseDeVueHausses('en-discussion', aVuesHausses)); }
     const etatDepart = etatDepartHausses(conversion.converti && famille && !convertirIci ? gardeBrute : conversion.etat, vueAdresse);
     montee = rendreEcran(conteneur, { hausses: surHausses, surPremierNombre, vues: {
-      aVues: aVuesHausses, vueId: vueAdresse ?? (etatDepart?.vue ?? null), surHausses, avis: conversion.converti && (!famille || convertirIci) ? AVIS_DISCUSSION_EN_VUE : famille?.inconnue ? AVIS_VUE_INCONNUE : null, etatDepart, surEtat: poste ? garderDe(poste) : null,
+      aVues: aVuesHausses, vueId: vueAdresse ?? (etatDepart?.vue ?? null), surHausses, avis: conversion.converti && (!famille || convertirIci) ? AVIS_DISCUSSION_EN_VUE : famille?.inconnue ? AVIS_VUE_INCONNUE_HAUSSES : null, etatDepart, surEtat: poste ? garderDe(poste) : null,
     } });
   }
   conteneur.scrollTop = 0;
