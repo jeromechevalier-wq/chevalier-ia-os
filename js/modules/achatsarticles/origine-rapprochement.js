@@ -1,7 +1,6 @@
-// D'où vient un rapprochement (rang 4 des onglets à deux niveaux) : LOGIQUE PURE, sans écran. Quand la liste ouvre l'onglet d'un rapprochement, elle note l'onglet de la liste d'où l'on vient
+// D'où vient un rapprochement (rang 4 des onglets à deux niveaux) : LOGIQUE PURE, sans écran. Quand la liste ouvre l'onglet d'un rapprochement, elle note la PAGE de la liste d'où l'on vient
 // (« Articles à grouper » ou « Tous les articles »), pour qu'« Annuler » ou la fin du travail ramène à CETTE liste et pas à une autre. Sans mémoire (adresse ouverte à froid, page rechargée) :
 // « Articles à grouper ». La mémoire ne garde que la clé, le type et le titre de l'onglet de la liste (aucune donnée).
-import { cleDeListe } from '../../os/postes.js';
 
 export const ORIGINE_PAR_DEFAUT = Object.freeze({ type: 'achatsarticles/liste/suggestions', titre: 'Articles à rapprocher' });
 /** Sans mémoire, un rapprochement FAIT À LA MAIN (aucune suggestion de l'IA dedans) revient à « Tous les articles » : c'est de là qu'on le fait ; une suggestion revient à « Articles à grouper ». */
@@ -16,8 +15,8 @@ export function noterOrigine(jeton, poste) {
   if (origines.size > 50) origines.delete(origines.keys().next().value); // la mémoire ne grossit pas sans fin
 }
 
-/** L'onglet de la liste où revenir : { cle, type, titre, adresse } (l'adresse d'une liste est son type). */
+/** La PAGE de la liste où revenir : { type, titre, adresse } (l'adresse d'une liste est son type). Pas de clé d'onglet : le menu = une page, une liste n'a jamais d'onglet (06/12/2026). */
 export function cibleDeRetour(jeton, { suggestion = true } = {}) {
   const o = origines.get(jeton) ?? (suggestion ? ORIGINE_PAR_DEFAUT : ORIGINE_MANUELLE_PAR_DEFAUT);
-  return { cle: cleDeListe(o.type), type: o.type, titre: o.titre, adresse: o.type };
+  return { type: o.type, titre: o.titre, adresse: o.type };
 }

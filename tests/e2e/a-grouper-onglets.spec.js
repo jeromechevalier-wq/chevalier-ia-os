@@ -16,7 +16,8 @@ const actif = (page) => page.locator(`${BARRE} [role="tab"][aria-selected="true"
 const sousNoms = (page) => page.locator(`${SOUS} [role="tab"]:visible`).evaluateAll((els) => els.map((e) => (e.querySelector('.sous-poste-texte') ?? e).textContent.trim()));
 const hash = (page) => page.evaluate(() => location.hash);
 const ligne = (page, id) => page.locator(`tr[data-article="${id}"]`);
-const ongletListe = (page) => onglets(page).filter({ hasText: /^(Articles à|Tous les art)/ });
+// La liste n'a plus d'onglet (le menu = une page, 06/12/2026) : on y revient par le menu (« Articles à rapprocher »), son état est gardé dans la mémoire de page.
+const ongletListe = (page) => page.locator('.menu a.menu-entree[data-chemin="achatsarticles/liste/suggestions"]');
 const ongletNouveau = (page) => onglets(page).filter({ hasText: /^Nouvel/ });
 const appels = (page) => page.evaluate(() => window.__appels.map((a) => a.action));
 const PAGE = '[data-role="onglet-rapprochement"]';
@@ -80,7 +81,7 @@ test('C1 le rapprochement ouvre son onglet, un seul par groupe d’articles ; la
   await page.getByRole('searchbox', { name: 'Rechercher un article' }).fill('ciment');
   await ligne(page, 'a1').locator('td').nth(2).click();
   await expect(page.locator(`${PAGE} [data-role="rapprochement-titre"]`)).toHaveText('Nouvel article interne');
-  expect((await noms(page)).length).toBe(2);
+  expect((await noms(page)).length).toBe(1); // la liste est une page : seul l'onglet « Nouvel article interne »
   await expect(actif(page)).toContainText('Nouvel');
   await expect(actif(page)).toContainText('à créer');
   expect(await sousNoms(page)).toEqual(['Rapprochement']);
@@ -94,7 +95,7 @@ test('C1 le rapprochement ouvre son onglet, un seul par groupe d’articles ; la
   await ligne(page, 'a2').locator('td').nth(2).click();
   await expect(page.locator(`${PAGE} [data-role="rapprochement-titre"]`)).toBeVisible();
   await expect(ongletNouveau(page)).toHaveCount(1);
-  expect((await noms(page)).length).toBe(2);
+  expect((await noms(page)).length).toBe(1);
 });
 
 test('C1 « Ajouter au groupe » : l’onglet de l’article interne s’ouvre avec « Rapprochement » en plus de sa fiche ; adresse ouverte à froid : onglet père nommé d’après l’article', async ({ page }) => {
@@ -123,9 +124,9 @@ test('C1 adresse ouverte à froid sur « Nouvel article » : aucun onglet piég�
   await page.locator(`${BARRE} [data-role="fermer-poste"][aria-label^="Fermer l’onglet Nouvel"]`).click();
   await expect(page.locator(PAGE)).toHaveCount(0);
   await expect(ongletNouveau(page)).toHaveCount(0);
-  // démarré à froid, il n'y a pas d'onglet de liste : l'onglet qui reste (Accueil) est actif et marche, la page n'est pas piégée sur l'adresse du rapprochement
-  await expect.poll(() => noms(page)).toEqual(['Accueil']); // attente d'un ÉTAT (l'onglet disparu), pas d'un délai
-  await expect(actif(page)).toHaveText('Accueil');
+  // démarré à froid : plus aucun onglet, une page s'affiche (la dernière vue, sinon la liste par défaut des articles), la page n'est pas piégée sur l'adresse du rapprochement
+  await expect.poll(() => noms(page)).toEqual([]); // attente d'un ÉTAT (l'onglet disparu), pas d'un délai
+  await expect(actif(page)).toHaveCount(0);
   expect(await hash(page)).not.toContain('rapprochement');
   // une fois la liste ouverte par le menu, le rapprochement rouvert à la main puis fermé par « Annuler » ramène à la liste « Articles à rapprocher »
   await page.evaluate(() => { location.hash = '#/achatsarticles/rapprochement/a1.a2.a3'; });
@@ -133,7 +134,8 @@ test('C1 adresse ouverte à froid sur « Nouvel article » : aucun onglet piég�
   await annuler(page).click();
   await expect(page.locator(PAGE)).toHaveCount(0);
   await expect(ligne(page, 'a1')).toBeVisible();
-  await expect(ongletListe(page)).toHaveCount(1);
+  await expect.poll(() => hash(page)).toBe('#/achatsarticles/liste/suggestions'); // la PAGE « Articles à rapprocher », sans onglet de liste
+  expect(await noms(page)).toEqual([]);
 });
 
 test('C2 « Ranger dans », phrase « Une fois groupés », alerte d’écart dès 5 % (100 € et 108 € : alerte ; 100 € et 104 € : pas d’alerte)', async ({ page }) => {
@@ -182,7 +184,7 @@ test('C3 « Annuler » ferme l’onglet sans rien écrire et sans refuser la sug
   await attendreListe(page);
   expect(await appels(page)).toEqual([]); // aucune écriture, aucun refus
   await expect(ligne(page, 'a1')).toContainText(/suggestion|Suggestion|À valider|à valider/);
-  expect(await noms(page)).toHaveLength(1); // « Nouvel article interne » a cédé sa place à la liste
+  expect(await noms(page)).toHaveLength(0); // « Nouvel article interne » est fermé, la liste s'affiche en page (B1, 06/12/2026)
 });
 
 test('C4 « Enregistrer » remplace l’onglet par celui de l’article, « Rapprochement » disparaît, « Suivant (N restants) » ouvre le groupe suivant, 0 restant : retour à la liste', async ({ page }) => {
@@ -207,8 +209,8 @@ test('C4 « Enregistrer » remplace l’onglet par celui de l’article, « Rapp
   await expect(page.locator('#toasts')).toContainText(/plus aucune suggestion/i);
   await expect(page.locator(PAGE)).toHaveCount(0);
   await expect(ongletNouveau(page)).toHaveCount(0);
-  await expect(ongletListe(page)).toHaveCount(1); // retour à la liste « Articles à rapprocher » : plus aucune suggestion, la liste le dit
-  await expect(actif(page)).toContainText('Articles à');
+  await expect.poll(() => hash(page)).toBe('#/achatsarticles/liste/suggestions'); // retour à la PAGE « Articles à rapprocher » : plus aucune suggestion, la liste le dit
+  await expect(actif(page)).toHaveCount(0);
   await expect(page.locator('.etat-vide, [data-etat="vide"]').first()).toContainText('Aucun article');
 });
 
@@ -263,7 +265,7 @@ test('C7 repli : avec l’ancienne façon, la fenêtre « Association » s’ouv
   await expect(fenetre).toContainText('Ranger dans');
   await expect(fenetre.locator('[data-role="alerte-ecart"]')).toBeVisible();
   await expect(fenetre.locator('[data-role="consequence"]')).toContainText('Une fois groupés');
-  expect(await noms(page)).toHaveLength(1); // aucun onglet de plus
+  expect(await noms(page)).toHaveLength(0); // aucun onglet (la liste est une page)
   await capture(page, 'C7-repli-ordinateur', 1100);
   await page.keyboard.press('Escape');
   await expect(fenetre).toHaveCount(0);
