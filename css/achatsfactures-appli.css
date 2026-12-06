@@ -305,7 +305,9 @@
 .af-liste-ibans li { display: flex; flex-wrap: wrap; align-items: center; gap: var(--esp-2) var(--esp-3); padding-top: var(--esp-2); border-top: 1px solid var(--bordure); }
 
 /* PR A18 : fiche fournisseur modifiable (crayon de chaque agence, « Modifier » grisé avec sa bulle) et onglet Articles en deux parties. */
-.af-agences { display: inline; overflow-wrap: anywhere; }
+.af-agences { display: flex; flex-direction: column; gap: var(--esp-1); min-width: 0; overflow-wrap: break-word; } /* une agence par ligne ; un mot n'est coupé que s'il est plus long que la ligne */
+.af-agence { display: block; }
+.af-libelle-suite { display: block; margin-top: 2px; color: var(--texte2); font-size: var(--fs-petit, 12px); overflow-wrap: break-word; }
 .af-crayon { display: inline-flex; align-items: center; justify-content: center; width: 28px; height: 28px; margin-left: var(--esp-1); padding: 0; border: 0; border-radius: var(--rayon-petit); background: none; color: var(--texte2); vertical-align: middle; cursor: pointer; }
 .af-crayon:hover, .af-crayon:focus-visible { color: var(--texte); background: var(--survol); }
 .af-fiche[data-mode='modification'] .af-crayon { visibility: hidden; } /* en modification, la mise en page ne bouge pas : le crayon garde sa place, invisible */

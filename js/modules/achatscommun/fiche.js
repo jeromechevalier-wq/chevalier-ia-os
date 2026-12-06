@@ -9,6 +9,8 @@ import { valeurVide } from './cles-metier.js';
 import { creerBlocRepliable } from '../../os/bloc-repliable.js';
 
 /** Le cadenas d'une ligne : le composant commun des Achats (bulle d'explication avec un cadenas à la place du « i »). */
+/** Petit texte gris sous un libellé (ex. le nom de l'agence sous « SIRET »), pour que le libellé reste court dans la colonne étroite. */
+const libelleSuite = (l) => (l.libelleSuite ? h('small', { class: 'af-libelle-suite', dataset: { role: 'libelle-suite' } }, l.libelleSuite) : null);
 const cadenasDe = (l) => bulleCadenas(l.cadenas, l.libelle, l.cle);
 
 const MESSAGE_PAR_DEFAUT = 'Une erreur est survenue, réessaie dans un instant.';
@@ -79,7 +81,7 @@ export function creerFiche({ lignes, surEnregistrer = null, surAnnuler = null, m
           ci.entree.dataset.champ = l.cle;
           ci.entree.addEventListener('keydown', (e) => { if (e.key === 'Enter' && !e.isComposing && !e.defaultPrevented) { e.preventDefault(); void enregistrer(); } }); // Entrée sur une suggestion la choisit ; sinon elle enregistre
           champs.set(l.cle, ci.entree);
-          return h('div', { class: 'af-fiche-ligne', dataset: { ligne: l.cle } }, h('dt', {}, l.libelle), h('dd', { class: l.cadenas ? 'af-avec-cadenas' : null }, ci.element, l.cadenas ? cadenasDe(l) : null));
+          return h('div', { class: 'af-fiche-ligne', dataset: { ligne: l.cle } }, h('dt', {}, l.libelle, libelleSuite(l)), h('dd', { class: l.cadenas ? 'af-avec-cadenas' : null }, ci.element, l.cadenas ? cadenasDe(l) : null));
         }
         const champ = h(long ? 'textarea' : 'input', { type: long ? null : 'text', class: `af-champ-fiche${long ? ' af-champ-long' : ''}${l.classe ? ` ${l.classe}` : ''}`, value: l.saisie ?? (l.valeur === '—' ? '' : l.valeur), placeholder: l.placeholder ?? '', 'aria-label': l.libelle, autocomplete: 'off', spellcheck: false, dataset: { champ: l.cle },
           style: long ? { height: `${hauteur}px` } : null,
@@ -95,7 +97,7 @@ export function creerFiche({ lignes, surEnregistrer = null, surAnnuler = null, m
       }
       // Champ cadenassé par le mode d'emploi de la base (PR 2b) : un cadenas après la valeur ; sa phrase s'affiche comme toute explication (composant commun bulleCadenas : survol, focus, toucher).
       const cadenas = l.cadenas ? cadenasDe(l) : null;
-      return h('div', { class: 'af-fiche-ligne', dataset: { ligne: l.cle } }, h('dt', {}, l.libelle), h('dd', { class: cadenas ? 'af-avec-cadenas' : null }, case_, cadenas));
+      return h('div', { class: 'af-fiche-ligne', dataset: { ligne: l.cle } }, h('dt', {}, l.libelle, libelleSuite(l)), h('dd', { class: cadenas ? 'af-avec-cadenas' : null }, case_, cadenas));
     };
     if (groupes) for (const g of groupes) remplir(g.liste, lignes.filter((l) => g.lignes.includes(l.cle)).map(construireLigne));
     else remplir(dl, lignes.map(construireLigne));

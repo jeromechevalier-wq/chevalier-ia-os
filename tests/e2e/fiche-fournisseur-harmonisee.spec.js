@@ -205,6 +205,29 @@ test('H7b deux agences : les deux se lisent dans le Résumé, chacune avec son c
   await capture(page, 'H7b-deux-agences', { clip: { x: 0, y: 100, width: 640, height: 520 } });
 });
 
+test('H7c deux agences : le libellé « SIRET » reste court (une ligne) avec le nom de l’agence en petit texte dessous, et chaque agence est sur sa ligne sans mot coupé', async ({ page }) => {
+  await demarrer(page, {}, { deuxAgences: true });
+  const lignesSiret = resume(page).locator('[data-ligne^="siret"]');
+  await expect(lignesSiret).toHaveCount(2);
+  for (let i = 0; i < 2; i++) {
+    const dt = lignesSiret.nth(i).locator('dt');
+    const libelle = await dt.evaluate((n) => n.firstChild.textContent);
+    expect(libelle).toBe('SIRET'); // libellé seul, sans parenthèse
+    const suite = dt.locator('[data-role="libelle-suite"]');
+    await expect(suite).toHaveText(i === 0 ? 'Agence Nord · Valmoran' : 'Agence Sud · Port-des-Essais');
+    const taille = await suite.evaluate((n) => parseFloat(getComputedStyle(n).fontSize));
+    const tailleDt = await dt.evaluate((n) => parseFloat(getComputedStyle(n).fontSize));
+    expect(taille).toBeLessThan(tailleDt); // petit texte
+  }
+  const agences = resume(page).locator('[data-role="agences"] .af-agence');
+  const haut = (await agences.nth(0).boundingBox()).y;
+  expect((await agences.nth(1).boundingBox()).y).toBeGreaterThan(haut); // une agence par ligne
+  // aucun mot coupé : le texte d'une agence tient sur une seule ligne de hauteur de texte (pas de retour au milieu de « Port-des-Essais »)
+  const lignes = await agences.nth(1).evaluate((n) => { const r = document.createRange(); r.selectNodeContents(n.firstChild); return new Set([...r.getClientRects()].map((c) => Math.round(c.top))).size; });
+  expect(lignes).toBe(1);
+  await capture(page, 'H7c-libelles-deux-agences', { clip: { x: 0, y: 100, width: 640, height: 520 } });
+});
+
 test('H8 « + Ajouter » : lien jaune sous les agences (classe commune des « + Ajouter » de l’organisation), il ouvre la fenêtre « Nouvelle agence » (réponse 2)', async ({ page }) => {
   await demarrer(page);
   const lien = resume(page).locator('[data-action="ajouter-agence"]');

@@ -77,7 +77,7 @@ export function creerFicheFournisseur({ donnees, rechargerFournisseurs, dessiner
     const modeEmploi = lireModeEmploi();
     return lignesSelonModeEmploi(modeEmploi, 'etablissements_fournisseur', agencesDuFournisseur.map((a) => ({
       cle: `siret-${a.id}`, champBase: 'siret', valeur: a.siret ?? '—',
-      libelle: plusieurs ? `SIRET (${[a.nom_agence, a.ville].filter(Boolean).join(' · ') || 'Agence'})` : 'SIRET',
+      libelle: 'SIRET', libelleSuite: plusieurs ? ([a.nom_agence, a.ville].filter(Boolean).join(' · ') || 'Agence') : null, // le nom de l'agence en petit texte sous « SIRET » (colonne de 96 px)
     })));
   }
 
@@ -135,7 +135,6 @@ export function creerFicheFournisseur({ donnees, rechargerFournisseurs, dessiner
     const agencesLues = fo.agences.length ? h('span', { class: 'af-agences', dataset: { role: 'agences' } }, fo.agences.map((a, i) => h('span', { class: 'af-agence', dataset: { agence: a.id } },
       libelleAgence(a), peut ? h('button', { type: 'button', class: 'af-crayon', 'aria-label': `Modifier l’agence ${libelleAgence(a)}`, title: 'Modifier l’agence',
         dataset: { action: 'modifier-agence', agence: a.id }, onclick: () => { void fenetreAgence(fo, a); } }, icone('pencil', { taille: 14 })) : null,
-      i < fo.agences.length - 1 && !a.adresseLue ? ' ; ' : null,
       // A46 : l'adresse appartient à l'agence ; elle s'écrit sous elle, seulement si elle a été lue sur une de ses factures.
       a.adresseLue ? h('span', { class: 'af-adresse-agence aide', dataset: { role: 'adresse-agence' } }, a.adresseLue) : null))) : null;
     // Réponse 2 de Jérôme (05/12/2026) : « + Agence » (bouton de la rangée du bas) devient le lien jaune « + Ajouter » SOUS les agences, comme « + Ajouter » des adresses de l'organisation (même classe `prop-vide`).
