@@ -1,6 +1,8 @@
 // Module Achats « Tableau de bord 2 » : noms des vues et des colonnes lues, et conversion des lignes lues en données sûres. LOGIQUE PURE (aucun réseau, aucun import de la couche d'accès), testée par node.
 import { nombre } from './formats.js';
 
+// PR « pastilles par fournisseur » (06/12/2026) : la lecture de l'état des hausses vit dans le commun (la fiche de l'article la lit aussi) ; relais, rien ne change pour les écrans.
+export { VUE_HAUSSES, COLONNES_HAUSSES, enEtatHausse } from '../achatscommun/hausses-etat-lecture.js';
 export const VUE_FACTURES = 'v_td_factures';
 export const VUE_CHANTIERS = 'v_td_chantiers';
 export const VUE_PRIX_LIGNES = 'v_td_prix_lignes';
@@ -9,8 +11,6 @@ export const VUE_PRIX_PONTS = 'v_td_prix_ponts';
 export const VUE_FOURN_FICHES = 'v_td_fournisseurs_fiches';
 export const VUE_FOURN_AGENCES = 'v_td_fournisseurs_agences';
 export const VUE_FOURN_FACTURES = 'v_td_fournisseurs_factures';
-// 043 (idée 13) : l'état des hausses calculé par la base (prix, en hausse, décision en cours, à traiter), pour la zone de décision des cartes de « Prix et hausses ».
-export const VUE_HAUSSES = 'v_hausses_etat';
 export const VUE_DECISIONS_HAUSSES = 'v_decisions_hausses';
 // 044 (plan C8) : les hausses à traiter (Poids € A, sans décision à jour : compteur du menu et pastille « À traiter ») et, par article, les volumes de la période,
 // le moins cher de son groupe et le surcoût sur un an (phrase sous la carte), calculés par la base.
@@ -33,9 +33,6 @@ export const COLONNES_FOURN_AGENCES = ['etablissement_id', 'fournisseur_id', 'no
 export const COLONNES_POIDS = ['article_fournisseur_id', 'poids'];
 export const COLONNES_RAPPROCHEMENTS = ['article_fournisseur_id', 'article_reference_id', 'valide_le'];
 export const COLONNES_FOURN_FACTURES = ['facture_id', 'numero', 'date_ref', 'fournisseur_id', 'fournisseur', 'siren', 'etablissement_id', 'chantier', 'type_document', 'montant_ht', 'nb_lignes'];
-// 043 : decide_par est une adresse e-mail (seule exception de cet écran) : elle ne sert qu'à écrire « par toi » ou « par <prénom> », jamais affichée en entier.
-export const COLONNES_HAUSSES = ['article_fournisseur_id', 'nb_dates', 'date_premier', 'date_dernier', 'prix_premier', 'prix_dernier', 'variation_pct', 'article_reference_id', 'coefficient',
-  'en_hausse', 'a_traiter', 'decision_id', 'decision', 'prix_decision', 'date_prix_decision', 'reference_decision', 'coefficient_decision', 'decide_par', 'decide_le'];
 // 044 : une colonne suffit pour le compteur du menu et la pastille « À traiter ».
 export const COLONNES_A_TRAITER = ['article_fournisseur_id'];
 export const COLONNES_CARTES_HAUSSES = ['article_fournisseur_id', 'periode_mois', 'prix_dernier', 'date_dernier', 'montant_periode', 'nb_achats_periode', 'article_moins_cher_id',
@@ -70,14 +67,6 @@ export const enAttributs = (x) => ({
 });
 /** 043 : une ligne de v_decisions_hausses (export), en données sûres. */
 export const enDecisionHausse = (x) => Object.fromEntries(COLONNES_DECISIONS_HAUSSES.map((c) => [c, ['prix_decision', 'coefficient_decision'].includes(c) ? nombre(x[c]) : texte(x[c])]));
-/** 043 : une ligne de v_hausses_etat, en données sûres (nombres, booléens, textes). */
-export const enEtatHausse = (x) => ({
-  article_fournisseur_id: String(x.article_fournisseur_id), nb_dates: nombre(x.nb_dates) ?? 0, date_premier: texte(x.date_premier), date_dernier: texte(x.date_dernier),
-  prix_premier: nombre(x.prix_premier), prix_dernier: nombre(x.prix_dernier), variation_pct: nombre(x.variation_pct), article_reference_id: texte(x.article_reference_id),
-  coefficient: nombre(x.coefficient), en_hausse: x.en_hausse === true, a_traiter: x.a_traiter === true, decision_id: texte(x.decision_id), decision: texte(x.decision),
-  prix_decision: nombre(x.prix_decision), date_prix_decision: texte(x.date_prix_decision), reference_decision: texte(x.reference_decision),
-  coefficient_decision: nombre(x.coefficient_decision), decide_par: texte(x.decide_par), decide_le: texte(x.decide_le),
-});
 /** 044 : une ligne de v_hausses_cartes, en données sûres. */
 export const enCarteHausse = (x) => ({
   article_fournisseur_id: String(x.article_fournisseur_id), periode_mois: nombre(x.periode_mois), prix_dernier: nombre(x.prix_dernier), date_dernier: texte(x.date_dernier),
