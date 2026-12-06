@@ -15,7 +15,8 @@ import { zoneSauvegardesAchats } from '../achatscommun/sauvegarde.js';
 import { clientBase, actionsBase } from '../../os/acces-base.js';
 import { creerDonnees } from './donnees.js';
 import { lireNavigationFactures } from './navigateur.js';
-import { etatDepartDuPoste } from './etat-vues.js';
+import { etatDepartDuPoste, etatDepartAvecDemande } from './etat-vues.js';
+import { prendreFiltreFacturesDemande } from '../achatscommun/filtre-factures-demande.js';
 import { adresseDeVue, vueParId, vueDeSegments, LISTE_FACTURES_A_VUES } from './vues.js';
 import { rendreOngletFournisseur } from './onglet-fournisseur.js';
 import { monterFactureSous } from './onglet-facture-sous.js';
@@ -129,7 +130,7 @@ export function afficher(conteneur, segs, ctx = {}) {
     if (!v.canonique || v.inconnue) remplacerAdresse(adresseDeVue(v.vue, aVues)); // alias ou vue inconnue : l'adresse canonique, sans entrée d'historique
     montee = rendreEcran(conteneur, { vues: {
       vueId: v.vue, aVues, avis: v.inconnue ? `Cette vue n’existe pas : la vue « ${vueParId(v.vue).nom} » est affichée.` : null,
-      etatDepart: etatDepartDuPoste(poste?.etat ?? null, v.vue), // Q5 : l'état gardé de l'onglet si c'est la même vue, sinon sans filtres ni recherche (tri gardé)
+      etatDepart: etatDepartAvecDemande(etatDepartDuPoste(poste?.etat ?? null, v.vue), v.vue, prendreFiltreFacturesDemande()), // Q6 : filtre demandé par un autre écran (fiche chantier) ; Q5 : l'état gardé de l'onglet si c'est la même vue, sinon sans filtres ni recherche (tri gardé)
       surEtat: poste ? (etat) => poste.garder(etat) : null,
       ouvrirLigne: ouvrirLigneDe(poste),
     } });
