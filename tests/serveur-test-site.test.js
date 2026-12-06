@@ -260,7 +260,7 @@ describe('S7 Réglages en lecture seule sur le test (J7)', () => {
 });
 
 describe('S8 fichiers de configuration du site de test (C4, C8)', () => {
-  const test_ = JSON.parse(lire('outils/serveur-test/firebase.serveur-test.json'));
+  const test_ = JSON.parse(lire('firebase.serveur-test.json'));
   const prod = JSON.parse(lire('firebase.json'));
   const index = lire('functions/src/index.js');
   const exportsProd = [...index.matchAll(/^export const (\w+)\s*=/gm)].map(([, n]) => n.toLowerCase()).filter((n) => n !== 'baseportetest');
@@ -286,8 +286,8 @@ describe('S8 fichiers de configuration du site de test (C4, C8)', () => {
     assert.equal(test_.hosting.public, prod.hosting.public);
     assert.deepEqual(test_.hosting.headers, prod.hosting.headers);
     for (const motif of prod.hosting.ignore) assert.ok(test_.hosting.ignore.includes(motif), `${motif} : ignoré en production, il doit l'être sur le test`);
-    assert.ok(test_.hosting.ignore.includes('firebase.serveur-test.json'));
-    assert.ok(test_.hosting.ignore.includes('connexion-base.exemple.json'));
+    assert.ok(test_.hosting.ignore.includes('firebase.*.json'), 'firebase.serveur-test.json est couvert par firebase.*.json');
+    assert.ok(test_.hosting.ignore.includes('outils/**'), 'connexion-base.exemple.json est couvert par outils/**');
     assert.equal(test_.functions, undefined, 'le fichier de test ne déploie aucune fonction');
     assert.equal(test_.firestore, undefined);
   });
@@ -296,11 +296,12 @@ describe('S8 fichiers de configuration du site de test (C4, C8)', () => {
     for (const motif of ['baseportetest', 'base-porte', 'serveur-test', 'connexion-base', '"site"', '"target"']) assert.ok(!texte.includes(motif), `${motif} ne doit pas entrer dans firebase.json`);
     assert.deepEqual(prod.hosting.rewrites.map((x) => x.source), ['/espace/**', '/mcp', '/.well-known/oauth-protected-resource', '/.well-known/oauth-protected-resource/mcp', '/.well-known/oauth-authorization-server', '/oauth/**', '/porte', '/depot/**', '/tableau-de-bord']);
   });
-  test('S8.5b les deux fichiers de configuration vivent dans outils/serveur-test/ (dossier non publié par Hosting) : la racine du dépôt, donc la liste de ce que la production publie, ne change pas', () => {
-    for (const f of ['firebase.serveur-test.json', 'connexion-base.exemple.json']) {
-      assert.throws(() => lire(f), /ENOENT/, `${f} ne doit pas être à la racine (la publication du test le copie à la racine le temps du déploiement)`);
-    }
+  test('S8.5b la configuration du site de test est à la racine (firebase.serveur-test.json, jamais publiée : firebase.*.json est ignoré par la production ET par le test) ; l\'exemple de connexion vit dans outils/serveur-test/ (dossier non publié) ; aucun connexion-base.json réel dans le dépôt', () => {
+    assert.ok(prod.hosting.ignore.includes('firebase.*.json'));
     assert.ok(prod.hosting.ignore.includes('outils/**'));
+    assert.throws(() => lire('outils/serveur-test/firebase.serveur-test.json'), /ENOENT/, 'une seule copie de la configuration, à la racine');
+    for (const f of ['connexion-base.json', 'outils/serveur-test/connexion-base.json']) assert.throws(() => lire(f), /ENOENT/, `${f} ne doit jamais être commité`);
+    assert.doesNotThrow(() => lire('outils/serveur-test/connexion-base.exemple.json'));
   });
   test('S8.5 le fichier de connexion du site n\'est jamais commité (adresse, clé et espace de CE site) ; seul un exemple vide de valeurs vit dans le dépôt', () => {
     assert.match(lire('.gitignore'), /^connexion-base\.json$/m);
