@@ -148,13 +148,14 @@ test('C2 « Ranger dans », phrase « Une fois groupés », alerte d’écart d�
   await expect(alerte).toContainText('Écart'); // le mot, pas seulement la couleur
   await expect(alerte).toContainText('8');
   await expect(page.locator(`${PAGE} [data-role="details-rapprochement"]`)).toContainText('écart élevé');
-  // Dessins 9 à 11 : DEUX colonnes (« Ranger dans » et « Détails » à gauche, « Articles à rapprocher » et la courbe à droite), l'alerte dans « Détails », chaque bloc se replie
+  // Dessins 9 à 11 (modifiés par Q3 du 06/12 : le tableau passe au-dessus, pleine largeur) : « Ranger dans » et « Détails » à gauche, la courbe à droite, l'alerte dans « Détails », chaque bloc se replie
   const boite = async (role) => (await page.locator(`${PAGE} [data-role="${role}"]`).boundingBox());
   const [ranger, details, articles, courbe] = [await boite('ranger-dans-bloc'), await boite('details-rapprochement'), await boite('articles-a-rapprocher'), await boite('courbe-prix')];
-  expect(articles.x).toBeGreaterThan(ranger.x + ranger.width - 2);
+  // Q3 (06/12/2026) : le tableau « Articles à rapprocher » est celui de la fiche (sept colonnes) : il prend toute la largeur AU-DESSUS ; dessous, « Ranger dans » et « Détails » à gauche, la courbe à droite.
+  expect(articles.y + articles.height).toBeLessThanOrEqual(ranger.y + 2);
+  expect(courbe.x).toBeGreaterThan(ranger.x + ranger.width - 2);
   expect(courbe.x).toBeGreaterThan(details.x + details.width - 2);
   expect(details.y).toBeGreaterThan(ranger.y);
-  expect(courbe.y).toBeGreaterThan(articles.y);
   await expect(page.locator(`${PAGE} [data-role="details-rapprochement"] [data-role="alerte-ecart"]`)).toBeVisible();
   await page.locator(`${PAGE} [data-role="details-rapprochement"] > summary`).click();
   await expect(page.locator(`${PAGE} [data-role="details-rapprochement"] [data-role="alerte-ecart"]`)).toBeHidden();
@@ -300,7 +301,7 @@ const CONFIRMER = async (page) => {
 test('C9 décocher 1 article sur 3 puis « Enregistrer » : 2 rapprochés + 1 refusé, l’onglet est remplacé, « Annuler » du refus remet la suggestion', async ({ page }) => {
   await demarrer(page, { hauteur: 1100 });
   await ouvrirSuggestion(page);
-  await page.locator(`${PAGE} li[data-article="a3"] input[type=checkbox]`).uncheck();
+  await page.locator(`${PAGE} tr[data-article="a3"] input[type=checkbox]`).uncheck();
   await CONFIRMER(page);
   const a = await appels(page);
   expect(a.filter((x) => x === 'valider_rapprochement')).toHaveLength(2);

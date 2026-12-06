@@ -8,7 +8,7 @@
 //  - surcoût TOTAL du groupe (conclusion ET Résumé) : UN SEUL calcul, `bilanSurcoutGroupe` (la même fonction que la fenêtre « Groupe ») ; somme incomplète : « au moins ≈ X € » ; impossible : « – ⓘ » ;
 //  - prix moyen : dépense de la période ÷ quantité de la période en unité de l'article interne (quantité ÷ coefficient, ou montant ÷ prix en unité de référence de la base).
 import { estLienValide, comparerPrix, bilanSurcoutGroupe } from './association.js';
-import { arrondiSurcout, ecartFort } from '../achatscommun/ecarts.js';
+import { ecartDe, enTropDe } from './comparaison-groupe-logique.js';
 import { lettresDuGroupe } from '../achatscommun/lettres.js';
 import { chiffresPrix, seriesGroupe } from '../achatscommun/courbe-prix.js';
 import { formater } from '../achatscommun/formats-prix.js';
@@ -73,18 +73,9 @@ export function modeleFiche({ liste, refId, lignes = [], surcouts = null, fenetr
     const p = prixDe(x);
     const compare = !!comparaison && comparaison.ids.includes(id);
     const moinsCher = !!comparaison && comparaison.moinsChers.includes(id);
-    let ecart = null;
-    if (compare && !moinsCher && prixMin > 0) {
-      const pct = Math.round(((p - prixMin) / prixMin) * 1000) / 10;
-      ecart = { euros: p - prixMin, pct, fort: ecartFort(pct) };
-    }
-    // « En trop / an » : la base compare-t-elle le même moins cher ? Le moins cher lui-même : 0 €.
-    let enTrop = { manque: true, lecture: cartes === null };
-    if (moinsCher) enTrop = { valeur: 0 };
-    else if (compare) {
-      const c = cartes?.get(id);
-      if (c && c.article_moins_cher_id === comparaison.idMin && c.article_reference_id === refId && c.periode_mois === periodeMois && Number.isFinite(c.surcout_an)) enTrop = { valeur: arrondiSurcout(c.surcout_an), brut: c.surcout_an };
-    }
+    const ecart = compare && !moinsCher ? ecartDe(p, prixMin) : null;
+    // « En trop / an » : la base compare-t-elle le même moins cher ? Le moins cher lui-même : 0 € (enTropDe, le MÊME calcul que la fenêtre « Groupe »).
+    const enTrop = enTropDe({ id, moinsCher, compare, comparaison, cartes, refId, periodeMois });
     return {
       id, lettre: l.lettre, rang: l.rang, fournisseur: x.fournisseur, designation: x.article.designation, reference: x.article.reference ?? null, unite: x.article.unite ?? null,
       coefficient: x.rapprochement.coefficient, prixNet: net(x) ?? null, prix: p, ecart, moinsCher, depense: siennes.length ? n2(siennes.reduce((t, y) => t + y.montant_ht, 0)) : null,
