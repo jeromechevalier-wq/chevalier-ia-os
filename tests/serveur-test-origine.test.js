@@ -60,7 +60,7 @@ describe('O2 · les lecteurs de la porte lisent le secret qu\'on leur désigne',
 
 describe('O3 · reconnaître l\'origine du site de test', () => {
   test('O3.1 le site de test et son domaine jumeau sont reconnus, casse et barre finale comprises', () => {
-    for (const o of [SITE_TEST, `https://${PROJET}-test.firebaseapp.com`, SITE_TEST.toUpperCase(), `${SITE_TEST}/`, `https://${PROJET}-test.web.app:443`]) assert.equal(estOrigineServeurTest(o, PROJET), true, o);
+    for (const o of [SITE_TEST, `https://${PROJET}-test.firebaseapp.com`, SITE_TEST.toUpperCase(), `${SITE_TEST}/`, `https://${PROJET}-test.web.app:443`, `https://${PROJET}-test.web.app.`]) assert.equal(estOrigineServeurTest(o, PROJET), true, o);
   });
   test('O3.2 un canal de prévisualisation du site de test est reconnu aussi', () => {
     assert.equal(estOrigineServeurTest(`https://${PROJET}-test--essai-ab12.web.app`, PROJET), true);

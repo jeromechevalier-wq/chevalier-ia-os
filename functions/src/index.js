@@ -83,7 +83,8 @@ import { creerConnecteurPostgres } from './pilotage/postgres.js';
 // Serveur de test (PR 1, 06/12/2026, spec « environnement-test » C1) : TOUTE fonction appelable de production passe par cette fabrique (aucun appel direct à onCall dans ce fichier : un test le verrouille).
 // Elle refuse, avant tout le reste, un appel venu du site de test (en-tête Origin) ; les basePorte et depotdocument HTTP font de même par `avecOrigineProductionHttp`.
 // Ce n'est qu'une barrière de navigateur : les vraies barrières sont les droits des comptes de service et CONNECT sur la base (securite/environnements.js).
-const journalOrigine = (e) => process.stdout.write(`${JSON.stringify(e)}\n`);
+// `K_SERVICE` : nom du service Cloud Run de la fonction qui refuse (jamais une valeur de la demande).
+const journalOrigine = (e) => process.stdout.write(`${JSON.stringify({ ...e, fonction: process.env.K_SERVICE ?? null })}\n`);
 const onCallProduction = (options, gestionnaire) => onCall(options, avecOrigineProduction(gestionnaire, { journal: journalOrigine }));
 
 const magasin = creerMagasin({ lire: lireSecretJetons() });

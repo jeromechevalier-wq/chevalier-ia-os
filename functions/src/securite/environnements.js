@@ -48,7 +48,7 @@ export function estOrigineServeurTest(origine, projet = projetConnu()) {
   try { url = new URL(origine.trim()); } catch { return false; }
   if (url.protocol !== 'https:') return false;
   const base = projet ? echapper(`${projet}${SUFFIXE_SITE_TEST}`) : `[a-z0-9-]+${echapper(SUFFIXE_SITE_TEST)}`;
-  return new RegExp(`^${base}(?:--[a-z0-9-]+)?\\.${DOMAINES}$`).test(url.hostname.toLowerCase());
+  return new RegExp(`^${base}(?:--[a-z0-9-]+)?\\.${DOMAINES}$`).test(url.hostname.toLowerCase().replace(/\.$/, ''));
 }
 
 export const MESSAGE_ORIGINE_TEST_REFUSEE = 'Cette fonction de production n\'est pas ouverte depuis le serveur de test. Rien n\'a été fait.';
