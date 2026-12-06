@@ -48,3 +48,34 @@
 .chantier-barre-remplie { display: block; height: 100%; border-radius: 999px; background: var(--succes); }
 .chantier-barre-remplie.niveau-a_surveiller { background: var(--attention); }
 .chantier-barre-remplie.niveau-depasse { background: var(--retard); }
+
+/* Fiche d'un chantier (onglets à deux niveaux, 05/12/2026) : la ligne des chiffres clés, le niveau du budget en mots, la légende A B C, les factures reliées et les dépenses par mois.
+   Seulement des variables de tokens.css (thèmes clair et sombre) ; la couleur n'est jamais seule : le mot du niveau, la lettre et le statut sont écrits. */
+.page-fiche-chantier { display: flex; flex-direction: column; gap: var(--esp-4); }
+.page-fiche-chantier > .erreur { margin: 0; }
+.fc-bandeau { display: flex; flex-direction: column; gap: var(--esp-3); padding: var(--esp-4) var(--esp-5); border: 1px solid var(--bordure); border-radius: var(--rayon); background: var(--panneau2); margin-block: var(--esp-4); }
+.fc-chiffres { margin: 0; font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
+.fc-chiffres .aide { font-size: var(--fs-petit); }
+.fc-niveau-ligne { display: flex; align-items: center; gap: var(--esp-3); }
+.fc-niveau, .fc-niveau-manque { display: inline-flex; align-items: center; padding: 2px var(--esp-3); border-radius: 999px; border: 1px solid var(--bordure-forte); font-size: var(--fs-petit); color: var(--texte); background: var(--panneau); white-space: nowrap; }
+.fc-niveau-manque { border: 0; background: transparent; padding-inline: 0; color: var(--texte2); gap: var(--esp-2); }
+.fc-niveau.niveau-ok { border-color: var(--succes); background: color-mix(in srgb, var(--succes) 18%, var(--panneau)); }
+.fc-niveau.niveau-a_surveiller { border-color: var(--attention); background: color-mix(in srgb, var(--attention) 18%, var(--panneau)); }
+.fc-niveau.niveau-depasse { border-color: var(--retard); background: color-mix(in srgb, var(--retard) 18%, var(--panneau)); }
+.fc-pct { display: inline-flex; align-items: center; gap: var(--esp-3); flex-wrap: wrap; }
+.fc-sous { display: block; font-size: var(--fs-petit); }
+.fc-lettre { flex: none; display: inline-grid; place-items: center; width: 22px; height: 22px; border-radius: 50%; border: 1px solid var(--fc-couleur, var(--bordure-forte)); background: color-mix(in srgb, var(--fc-couleur, var(--texte2)) 28%, var(--panneau2)); color: var(--texte); font-size: var(--fs-petit); font-weight: var(--poids-moyen); }
+.fc-legende { list-style: none; margin: 0 0 var(--esp-4); padding: var(--esp-3) var(--esp-4); display: flex; flex-direction: column; gap: var(--esp-2); border: 1px solid var(--bordure); border-radius: var(--rayon); background: var(--panneau2); }
+.fc-legende li { display: flex; align-items: center; gap: var(--esp-3); flex-wrap: wrap; }
+.fc-table th, .fc-table td { padding: var(--esp-2) var(--esp-3); text-align: left; }
+.fc-table td.montant, .fc-table th.montant { text-align: right; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.fc-table tr.ligne-liste[tabindex]:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
+.fc-table tr.ligne-liste:not([tabindex]) { cursor: default; }
+.fc-table tr.ligne-liste:not([tabindex]):hover { background: transparent; }
+.fc-lien { display: inline-block; margin-top: var(--esp-3); color: var(--lien); text-decoration: underline; }
+.fc-barres { display: flex; align-items: flex-end; gap: var(--esp-5); flex-wrap: wrap; padding-block: var(--esp-3); }
+.fc-barre-mois { display: flex; flex-direction: column; align-items: center; gap: var(--esp-1); min-width: 56px; }
+.fc-barre-colonne { height: 120px; width: 28px; display: flex; align-items: flex-end; border-bottom: 1px solid var(--bordure-forte); }
+.fc-barre-haut { display: block; width: 100%; background: var(--info); border-radius: var(--rayon-petit) var(--rayon-petit) 0 0; }
+.fc-barre-mois-nom { font-size: var(--fs-petit); color: var(--texte); }
+.fc-barre-montant { font-size: var(--fs-petit); white-space: nowrap; }

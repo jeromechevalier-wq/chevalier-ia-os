@@ -79,11 +79,12 @@ export function cleDeChose(typeChose, identifiant) {
 }
 
 // Nom raccourci à l'écran (O11) : 12 caractères au plus puis « … ». On compte des caractères (points de code, forme NFC).
-export function nomAffiche(nom) {
+// `limite` (facultative) : l'onglet « Résultats : point q » de la recherche globale en a une plus longue (dessin validé le 05/12/2026 : le texte s'y lit en entier).
+export function nomAffiche(nom, limite = LIMITE_NOM) {
   texteNonVide(nom, 'le nom');
   const signes = Array.from(nom.normalize('NFC'));
-  if (signes.length <= LIMITE_NOM) return signes.join('');
-  return `${signes.slice(0, LIMITE_NOM).join('')}…`;
+  if (signes.length <= limite) return signes.join('');
+  return `${signes.slice(0, limite).join('')}…`;
 }
 
 export function creerMagasinPostes() {

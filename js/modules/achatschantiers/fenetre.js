@@ -34,9 +34,10 @@ export function blocChiffres({ chiffres, disponible }) {
 /**
  * Ouvre la fenêtre. `chantier` : null = création. Renvoie une promesse : true si le chantier a été enregistré, sinon false (fermée).
  * `chantiers` (A42) : les chantiers déjà chargés par l'écran ; leurs clients sont proposés dans le champ « Client » dès 3 lettres (aucune lecture en plus).
- * @param {{ chantier: object | null, chiffres?: object | null, chiffresDisponibles?: boolean, chantiers?: object[], enregistrer: (champs: object) => Promise<void> }} p
+ * `sansChiffres` : n'affiche pas le bloc des chiffres (ils sont sur la fiche de l'onglet du chantier) ; sans coque d'onglets, la fenêtre garde son bloc comme avant (repli : rien ne se perd).
+ * @param {{ chantier: object | null, chiffres?: object | null, chiffresDisponibles?: boolean, chantiers?: object[], enregistrer: (champs: object) => Promise<void>, sansChiffres?: boolean }} p
  */
-export async function fenetreChantier({ chantier, chiffres = null, chiffresDisponibles = false, chantiers = [], enregistrer }) {
+export async function fenetreChantier({ chantier, chiffres = null, chiffresDisponibles = false, chantiers = [], enregistrer, sansChiffres = false }) {
   const creation = chantier === null;
   const c = { ...(creation ? CHAMPS_VIDES : champsDepuis(chantier)) };
   let enCours = false;
@@ -81,7 +82,7 @@ export async function fenetreChantier({ chantier, chiffres = null, chiffresDispo
     STATUTS_CHANTIER.map((s) => h('option', { value: s.id, selected: s.id === c.statut }, s.libelle)));
 
   const formulaire = h('form', { class: 'formulaire-chantier', dataset: { role: 'formulaire-chantier' }, onsubmit: (e) => { e.preventDefault(); bouton?.click(); } },
-    creation ? null : blocChiffres({ chiffres, disponible: chiffresDisponibles }),
+    creation || sansChiffres ? null : blocChiffres({ chiffres, disponible: chiffresDisponibles }), // `sansChiffres` : avec les onglets, les chiffres sont sur la fiche du chantier (dessin D1 du 05/12/2026)
     champ('nom', 'Nom du chantier', {}, true),
     h('div', { class: 'groupe-deux' },
       champCode,

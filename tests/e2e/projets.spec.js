@@ -383,7 +383,7 @@ test('C29 liste, filtres, recherche et recherche globale', async ({ page }) => {
   await page.locator('[data-role="recherche-globale"]').fill('carrel');
   const globaleListe = page.locator('.recherche-globale .suggestions');
   await expect(globaleListe).toContainText('Projets');
-  await expect(globaleListe.locator('.suggestion')).toHaveCount(2);
+  await expect(globaleListe.locator('.suggestion:not(.suggestion-pied)')).toHaveCount(2); // le pied « Voir tous les résultats » (H5, 05/12/2026) n'est pas un résultat
   await page.locator('[data-role="recherche-globale"]').fill('ancien chantier');
   await expect(globaleListe.locator('.suggestion')).toHaveCount(0);
 });

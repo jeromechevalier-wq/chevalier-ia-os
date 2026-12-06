@@ -79,7 +79,11 @@ export function controlesDeploiement() {
 // ---------------------------------------------------------------- recherche globale
 
 /** Résultats groupés pour la recherche de la barre supérieure : { groupes: [{ titre, resultats }] }. */
-export function rechercher(saisie) {
+/** Types que ce module cherche (la page « Résultats » les montre même à 0 ; un échec de la recherche les nomme). */
+export const typesRecherche = ['Personnes', 'Organisations', 'Affaires'];
+
+/** `tout` : la page « Résultats » (tous les résultats, types vides compris) ; sinon la liste déroulante du haut (8 au plus par type, types vides absents). */
+export function rechercher(saisie, { tout = false } = {}) {
   const personnes = D.etat.personnes.filter((p) => !p.archive).map((p) => {
     const o = D.organisation(p.organisationId);
     return { id: p.id, libelle: L.libelleAvecTest(p.nom, p.test), sousTitre: o?.nom || L.premierEmail(p), extra: [o?.nom, ...(p.emails || []).map((e) => e.valeur)].filter(Boolean).concat(L.estTest(p) ? ['test'] : []), chemin: `crm/personnes/${p.id}` };
@@ -90,6 +94,7 @@ export function rechercher(saisie) {
     const o = D.organisation(a.organisationId);
     return { id: a.id, libelle: L.libelleAvecTest(a.titre, a.test), sousTitre: [o?.nom, p?.nom].filter(Boolean).join(' · '), extra: [o?.nom, p?.nom].filter(Boolean).concat(L.estTest(a) ? ['test'] : []), chemin: `crm/affaires/${a.id}` };
   });
-  const groupe = (titre, elements) => ({ titre, resultats: L.rechercherSuggestions(saisie, elements, {}).resultats });
-  return { groupes: [groupe('Personnes', personnes), groupe('Organisations', organisations), groupe('Affaires', affaires)].filter((g) => g.resultats.length) };
+  const groupe = (titre, elements) => ({ titre, resultats: L.rechercherSuggestions(saisie, elements, tout ? { max: Infinity } : {}).resultats });
+  const groupes = [groupe('Personnes', personnes), groupe('Organisations', organisations), groupe('Affaires', affaires)];
+  return { groupes: tout ? groupes : groupes.filter((g) => g.resultats.length) };
 }

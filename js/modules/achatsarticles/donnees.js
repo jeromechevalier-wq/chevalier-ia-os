@@ -177,6 +177,25 @@ export async function lirePrixArticles(ids, client) {
 }
 
 /**
+ * Fiche d'un article interne (onglets à deux niveaux, rang 3, 05/12/2026) : les mêmes lignes d'achat que la courbe du groupe (v_td_prix_lignes, rien de nouveau dans la base), avec en plus la facture,
+ * son numéro et le chantier de chaque ligne (colonnes déjà lues par Statistiques > Prix et hausses : COLONNES_PRIX_LIGNES de tableauachats/colonnes.js). Lève une erreur si la lecture échoue ou est coupée par le plafond.
+ */
+export const COLONNES_LIGNES_FICHE = Object.freeze([...COLONNES_PRIX_ARTICLES, 'facture_id', 'numero', 'chantier_id', 'chantier']);
+export async function lireLignesFiche(ids, client) {
+  if (!ids || ids.length === 0) return [];
+  if (!client) client = await clientParDefaut();
+  const r = await client.lire('v_td_prix_lignes', { colonnes: COLONNES_LIGNES_FICHE, filtres: [['article_fournisseur_id', 'in', ids]], tri: [{ col: 'date_prix', asc: false }, { col: 'ligne_id', asc: true }] });
+  if (r.tronque) throw new Error('Lecture des achats de la fiche incomplète');
+  const n = (v) => { if (v === null || v === undefined || v === '') return null; const x = Number(v); return Number.isFinite(x) ? x : null; };
+  const t = (v) => (v === null || v === undefined || v === '' ? null : String(v));
+  return r.lignes.map((x) => ({
+    ligne_id: String(x.ligne_id), article_fournisseur_id: t(x.article_fournisseur_id), date_prix: String(x.date_prix ?? ''), fournisseur: t(x.fournisseur), nom_agence: t(x.nom_agence), ville: t(x.ville),
+    unite: t(x.unite), quantite: n(x.quantite) ?? 0, montant_ht: n(x.montant_ht) ?? 0, unite_reference: t(x.unite_reference), prix_unite_reference: n(x.prix_unite_reference),
+    facture_id: t(x.facture_id), numero: t(x.numero), chantier_id: t(x.chantier_id), chantier: t(x.chantier),
+  }));
+}
+
+/**
  * C9 (30/11/2026) : le surcoût sur un an calculé par la base (vue `v_hausses_cartes`, migration 044) pour les articles de la fenêtre « Groupe », en Map id → ligne.
  * Lecture seule, filtrée sur ces articles. Lève une erreur si la lecture échoue (vue absente : base en 043 ; panne) : la fenêtre ne montre alors pas la ligne du surcoût.
  */

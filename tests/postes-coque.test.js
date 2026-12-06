@@ -355,6 +355,37 @@ describe('P6.13c postes de chose (adresses de fournisseur)', () => {
   });
 });
 
+describe('B1 postes de chose (adresses de chantier : fiche et factures dans deux modules, UN onglet père)', () => {
+  test('B1 la fiche (achatschantiers/chantier/<id>) et une facture (achatsfactures/chantier/<id>/<facture>) désignent le MÊME onglet, de type chantier', () => {
+    for (const route of ['achatschantiers/chantier/c1', 'achatsfactures/chantier/c1/f9']) {
+      const p = posteDeRoute(route, CTX());
+      assert.deepEqual([p.cle, p.type, p.titre, p.titreProvisoire], [cleDeChose('chantier', 'c1'), 'chantier', 'Chantier', true], route);
+      assert.equal(p.adresse, lienDe(route), route);
+    }
+    assert.equal(posteDeRoute('achatsfactures/chantier/c1/f9', CTX()).fiche.adresse, lienDe('achatschantiers/chantier/c1')); // la fiche est TOUJOURS celle du module Chantiers
+    assert.equal(posteDeRoute('achatschantiers/chantier/c1', CTX()).sous, null); // la fiche seule : pas de sous-onglet d'élément
+    assert.equal(posteDeRoute('achatsfactures/chantier/c1/f9', CTX()).sous.cle, 'facture:f9');
+  });
+  test('B1 adresses mal formées ou d\u2019une autre famille : jamais d\u2019exception, jamais un onglet de chantier', () => {
+    for (const route of ['achatschantiers/chantier', 'achatschantiers/chantier/', 'achatschantiers/chantier/c1/f9', 'achatsfactures/chantier/c1', 'achatsfactures/chantier/c1/', 'achatsfactures/chantier//f9', 'achatschantiers/liste/c1', 'achatschantiers/chantiers/c1']) {
+      let p = null;
+      assert.doesNotThrow(() => { p = posteDeRoute(route, CTX()); }, route);
+      assert.notEqual(p?.type, 'chantier', route);
+    }
+  });
+  test('B1 deux ouvertures du même chantier (fiche, puis facture) : UN seul onglet ; le vrai nom est gardé ; les fournisseurs ne sont pas touchés', () => {
+    const m = creerMagasinPostes();
+    appliquerRoute(m, 'achatschantiers/chantier/c1', CTX());
+    m.renommer(cleDeChose('chantier', 'c1'), 'Villa Orvaline');
+    const r = appliquerRoute(m, 'achatsfactures/chantier/c1/f9', CTX());
+    assert.equal(r.poste.titre, 'Villa Orvaline');
+    assert.equal(m.liste().filter((p) => p.type === 'chantier').length, 1);
+    const f = posteDeRoute('achatsfactures/fournisseur/fo1/f1', CTX());
+    assert.equal(f.type, 'fournisseur');
+    assert.equal(f.fiche.adresse, lienDe('achatsfactures/fournisseur/fo1'));
+  });
+});
+
 describe('P6.13d file d\u2019attente de l\u2019état et gestes de l\u2019écran (creerPostesDeEcran)', () => {
   function monter({ adresseCourante = '' } = {}) {
     const magasin = creerMagasinPostes();

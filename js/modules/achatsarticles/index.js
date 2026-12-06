@@ -1,6 +1,7 @@
 // Module Achats « Articles » : montage LÉGER (étape 4B du temps de chargement, 05/12/2026). Réservé à un seul compte (`seulJerome`, js/os/registre.js).
 // Ce fichier ne garde que le compteur du menu (suggestions de l'IA à valider). Tout ce qui dessine (l'écran achatsarticles/liste, les réglages) est dans ecrans.js,
 // chargé quand on l'ouvre (js/os/ecrans-differes.js). Aucun autre module n'est importé (seul le code commun des Achats).
+import { rechercherAchats } from '../achatscommun/recherche-achats.js';
 import { creerEcransDifferes } from '../../os/ecrans-differes.js';
 import { compterSuggestions } from './donnees.js';
 import { CLE_COMPTEUR_ARTICLES, MOTS_COMPTEUR_ARTICLES } from './compteur-menu.js';
@@ -29,7 +30,9 @@ export function motsCompteurMenu(cle) {
   return cle === CLE_COMPTEUR_ARTICLES ? MOTS_COMPTEUR_ARTICLES : null;
 }
 
-/** Pas de recherche globale pour ce module. */
-export function rechercher() {
-  return { groupes: [] };
+export const typesRecherche = ['Articles'];
+
+/** Recherche globale (H5) : les résultats viendront d'une porte du serveur, pas encore ouverte : en attendant, une ligne grise dit « pas encore disponible » (js/modules/achatscommun/recherche-achats.js). */
+export function rechercher(saisie, options) {
+  return rechercherAchats('Articles', saisie, options);
 }
