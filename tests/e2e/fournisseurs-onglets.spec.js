@@ -264,3 +264,29 @@ test('P9 lisible en sombre et en clair', async ({ page }) => {
   }
   expect(fonds[0]).not.toBe(fonds[1]); // les deux thèmes sont bien différents
 });
+
+// Menu de gauche allumé sur la chose parente (décision de Jérôme du 06/12/2026, Q4).
+test('M1 l’onglet d’un fournisseur allume « Fournisseurs » au menu ; au changement d’onglet, l’entrée suit l’onglet actif', async ({ page }) => {
+  await demarrer(page);
+  await versLaListe(page);
+  await ligneListe(page, 'fo1').locator('td').nth(3).click();
+  await attendreFiche(page);
+  await expect(entree(page, 'achatsfournisseurs/liste')).toHaveAttribute('aria-current', 'page');
+  await expect(entree(page, 'achatsfactures/liste')).not.toHaveAttribute('aria-current', 'page');
+  await expect(page.locator('.menu a.menu-entree[aria-current="page"]')).toHaveCount(1);
+  await entree(page, 'achatsfournisseurs/liste').scrollIntoViewIfNeeded();
+  await capture(page, 'M1-menu-allume-fournisseur-ordinateur', { clip: { x: 0, y: 0, width: 640, height: 800 } });
+  // un autre onglet (l'Accueil) : Fournisseurs s'éteint ; on revient au fournisseur : il se rallume
+  await onglets(page).filter({ hasText: /^Accueil$/ }).click();
+  await expect(entree(page, 'achatsfournisseurs/liste')).not.toHaveAttribute('aria-current', 'page');
+  await onglets(page).filter({ hasText: TITRE_FOURNISSEUR }).click();
+  await attendreFiche(page);
+  await expect(entree(page, 'achatsfournisseurs/liste')).toHaveAttribute('aria-current', 'page');
+});
+
+test('M5 sans onglet de chose (liste des factures, page Examiner) : le menu s’allume comme avant', async ({ page }) => {
+  await demarrer(page);
+  await versFactures(page);
+  await expect(entree(page, 'achatsfactures/liste/a-examiner')).toHaveAttribute('aria-current', 'page');
+  await expect(entree(page, 'achatsfournisseurs/liste')).not.toHaveAttribute('aria-current', 'page');
+});
