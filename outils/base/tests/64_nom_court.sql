@@ -22,6 +22,16 @@ begin
   v_email := (select email from public.fournisseurs where id = v_four);
   perform public.modifier_fournisseur(v_four, '{"nom_court": "  Mat.   Sud  "}', 'alice-marqa@exemple.test');
   perform pg_temp.egal((select nom_court from public.fournisseurs where id = v_four), 'Mat. Sud', 'NC2 : nom court écrit (espaces rangés)');
+  -- NC2b : l'espace insécable (U+00A0) est rangé comme une espace ordinaire AVANT btrim (fournisseur)
+  perform public.modifier_fournisseur(v_four, jsonb_build_object('nom_court', chr(160) || 'Mat.' || chr(160) || chr(160) || 'Nord' || chr(160)), 'alice-marqa@exemple.test');
+  perform pg_temp.egal((select nom_court from public.fournisseurs where id = v_four), 'Mat. Nord', 'NC2b : espaces insécables rangés (fournisseur)');
+  perform public.modifier_fournisseur(v_four, jsonb_build_object('nom_court', chr(160) || chr(160)), 'alice-marqa@exemple.test');
+  perform pg_temp.egal((select nom_court from public.fournisseurs where id = v_four), null::text, 'NC2b : un nom court fait seulement d''espaces insécables = retour au vrai nom');
+  perform public.modifier_fournisseur(v_four, '{"nom_court": "Mat. Sud"}', 'alice-marqa@exemple.test');
+  begin
+    update public.fournisseurs set nom_court = 'Mat.' || chr(160) || 'Sud' where id = v_four;
+    perform pg_temp.egal(1, 0, 'NC2b : la contrainte doit refuser une espace insécable');
+  exception when check_violation then null; end;
   perform pg_temp.egal((select nom from public.fournisseurs where id = v_four), v_nom, 'NC4 : le vrai nom est inchangé');
   perform pg_temp.egal((select email from public.fournisseurs where id = v_four), v_email, 'NC2 : un appel {nom_court} seul laisse l''e-mail intact');
   perform pg_temp.egal((select essai from public.fournisseurs where id = v_four), false, 'NC2 : ... et la case essai');
@@ -79,6 +89,13 @@ begin
   select designation, reference, unite into v_des, v_ref, v_unite from public.articles_fournisseur where id = v_art;
   perform public.modifier_article_fournisseur(v_art, '{"nom_court": "  Ciment   25 kg "}', 'alice-marqa@exemple.test');
   perform pg_temp.egal((select nom_court from public.articles_fournisseur where id = v_art), 'Ciment 25 kg', 'NC3 : nom court écrit (espaces rangés)');
+  perform public.modifier_article_fournisseur(v_art, jsonb_build_object('nom_court', chr(160) || 'Ciment' || chr(160) || '25' || chr(160)), 'alice-marqa@exemple.test');
+  perform pg_temp.egal((select nom_court from public.articles_fournisseur where id = v_art), 'Ciment 25', 'NC3b : espaces insécables rangés (article)');
+  perform public.modifier_article_fournisseur(v_art, '{"nom_court": "Ciment 25 kg"}', 'alice-marqa@exemple.test');
+  begin
+    update public.articles_fournisseur set nom_court = 'Ciment' || chr(160) || '25' where id = v_art;
+    perform pg_temp.egal(1, 0, 'NC3b : la contrainte doit refuser une espace insécable');
+  exception when check_violation then null; end;
   perform pg_temp.egal((select designation || '|' || reference || '|' || unite from public.articles_fournisseur where id = v_art), v_des || '|' || v_ref || '|' || v_unite,
                        'NC4 : désignation, référence et unité inchangées');
   perform pg_temp.egal((select avant::text || '|' || apres::text || '|' || par_ou from public.journal_modifications

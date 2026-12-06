@@ -13,6 +13,10 @@
 --      particulier) = champ_non_modifiable ; article introuvable = article_introuvable ; pas de garde d'archivage (comme modifier_fournisseur).
 --   4. Le mode d'emploi : nom_court « oui » sans phrase (comme nom et e-mail).
 -- Refus : errcode P0001 et un code dans « detail » (le service des Achats le traduit en français, carte fermée).
+-- L'espace insécable (U+00A0) est remplacé par une espace ordinaire AVANT btrim (fonctions de rangement), et la contrainte le refuse.
+-- AVANT D'INSTALLER OU DE SAISIR : ne pas saisir de nom court avant la PR de suite qui branche Prix et hausses, Négociations et les autres onglets (cohérence entre écrans).
+-- Écrans NON branchés par cette PR : Tableau des achats (Prix et hausses, Négociations, Contestations, Fournisseurs, Chantiers, courbes, surcoût, bandeau), Tous les articles (arbre), exports d'articles et du Tableau des achats, assistants.
+--
 -- Aucune vue recréée (le nom court est lu à part par l'application). Rejouable. Retour arrière : scripts/062-revenir.sql. Prouvée par le test 64_nom_court.sql.
 
 do $$ begin perform set_config('app.utilisateur', 'migration', false); end $$;
@@ -44,11 +48,11 @@ do $$ begin
   end if;
   if not exists (select 1 from pg_constraint where conrelid = 'public.fournisseurs'::regclass and conname = 'fournisseurs_nom_court_valide') then
     alter table public.fournisseurs add constraint fournisseurs_nom_court_valide
-      check (nom_court is null or (char_length(nom_court) between 1 and 14 and nom_court = btrim(nom_court)));
+      check (nom_court is null or (char_length(nom_court) between 1 and 14 and nom_court = btrim(nom_court) and position(chr(160) in nom_court) = 0));
   end if;
   if not exists (select 1 from pg_constraint where conrelid = 'public.articles_fournisseur'::regclass and conname = 'articles_fournisseur_nom_court_valide') then
     alter table public.articles_fournisseur add constraint articles_fournisseur_nom_court_valide
-      check (nom_court is null or (char_length(nom_court) between 1 and 24 and nom_court = btrim(nom_court)));
+      check (nom_court is null or (char_length(nom_court) between 1 and 24 and nom_court = btrim(nom_court) and position(chr(160) in nom_court) = 0));
   end if;
 end $$;
 
@@ -115,7 +119,7 @@ begin
     if jsonb_typeof(p_champs -> 'nom_court') not in ('string', 'null') then
       raise exception 'Fournisseur : le nom court doit être un texte' using errcode = 'P0001', detail = 'champs_invalides';
     end if;
-    v_court := nullif(btrim(regexp_replace(coalesce(p_champs ->> 'nom_court', ''), '\s+', ' ', 'g')), '');
+    v_court := nullif(btrim(regexp_replace(replace(coalesce(p_champs ->> 'nom_court', ''), chr(160), ' '), '\s+', ' ', 'g')), '');
     if char_length(v_court) > 14 then
       raise exception 'Fournisseur : le nom court est trop long (14 caractères au plus)' using errcode = 'P0001', detail = 'nom_court_trop_long';
     end if;
@@ -169,7 +173,7 @@ begin
     if jsonb_typeof(p_champs -> 'nom_court') not in ('string', 'null') then
       raise exception 'Article fournisseur : le nom court doit être un texte' using errcode = 'P0001', detail = 'champs_invalides';
     end if;
-    v_court := nullif(btrim(regexp_replace(coalesce(p_champs ->> 'nom_court', ''), '\s+', ' ', 'g')), '');
+    v_court := nullif(btrim(regexp_replace(replace(coalesce(p_champs ->> 'nom_court', ''), chr(160), ' '), '\s+', ' ', 'g')), '');
     if char_length(v_court) > 24 then
       raise exception 'Article fournisseur : le nom court est trop long (24 caractères au plus)' using errcode = 'P0001', detail = 'nom_court_trop_long';
     end if;

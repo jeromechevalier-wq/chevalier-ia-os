@@ -28,6 +28,7 @@ import { boutonVoirCalcul, bulleCalcul, detailAchats, lignesDeuxMontants, lectur
 import { badgeAvecBulle } from '../achatscommun/donnee-manquante.js';
 import { boutonVue, phraseListe } from '../crm/barre-liste.js';
 import { remplacerAdresse } from '../../os/router.js';
+import { feuilleCommune } from '../achatscommun/fenetre-iban.js';
 import { VUES_HAUSSES, VUE_DE_L_ONGLET, vueParId, vueLisible, idsDeLaVue, phraseHausses, adresseDeVue, filtresAjoutesEnListe, BULLE_VUE_ILLISIBLE, MOTS_EFFACER } from './vues-hausses.js';
 import { etatInitial, etatValide, etatApresChangementDeVue, etatSansPastilleDiscussion, AVIS_DISCUSSION_EN_VUE } from './etat-hausses.js';
 import { creerPreferencesListe } from '../achatscommun/preferences-listes-ecran.js';
@@ -589,7 +590,7 @@ export function rendrePrix(ctx, donnees, filtres) {
     detailOuvert?.majNegociations(); majEtatsColonne(); majPuce(); if (vues) majPhrase();
   });
   /** La pastille de la colonne « État » : un mot (jamais la couleur seule), « +N » si la ligne regroupe des articles dans un autre état, la bulle (title) qui détaille ; case vide sans état. */
-  const pastilleEtatLigne = (e) => (e ? h('span', { class: `ta-hausse-pastille ${e.classe}`, title: e.bulle || null, dataset: { role: 'etat-pastille', etat: e.cle, plus: String(e.plus) } }, e.libelle) : null);
+  const pastilleEtatLigne = (e) => (e ? (feuilleCommune(), h('span', { class: `ta-hausse-pastille ${e.classe}`, title: e.bulle || null, dataset: { role: 'etat-pastille', etat: e.cle, plus: String(e.plus) } }, e.libelle)) : null);
   /** Remet à jour les cases « État » SANS redessiner la liste (le détail ouvert, la courbe et le focus restent) : après une décision, un résultat, ou l'arrivée des négociations lues après l'affichage. */
   function majEtatsColonne() {
     // C4 : les articles de la LIGNE AFFICHÉE (le groupe filtré, comme au premier dessin), jamais ceux du groupe entier : même résultat avant et après l'arrivée des négociations, filtre Fournisseur posé.

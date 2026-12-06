@@ -83,6 +83,8 @@ describe('saisie et compteur', () => {
     assert.equal(nc.normaliserSaisieNomCourt('  Mat.   Sud '), 'Mat. Sud');
     assert.equal(nc.normaliserSaisieNomCourt('   '), null);
     assert.equal(nc.normaliserSaisieNomCourt(null), null);
+    assert.equal(nc.normaliserSaisieNomCourt('\u00a0Mat.\u00a0\u00a0Sud\u00a0'), 'Mat. Sud'); // espace insécable = espace
+    assert.equal(nc.normaliserSaisieNomCourt('\u00a0\u00a0'), null);
     assert.equal(nc.compteurNomCourt('Mat. Sud', nc.LIMITE_NOM_COURT_FOURNISSEUR), '8 / 14');
     assert.equal(nc.compteurNomCourt('', nc.LIMITE_NOM_COURT_ARTICLE), '0 / 24');
     assert.equal(nc.LIMITE_NOM_COURT_FOURNISSEUR, 14);
@@ -189,4 +191,10 @@ describe('NC-4 fiche fournisseur : seul le nom court change ; vider envoie null'
     assert.equal(pose(nc.construireDictionnaire({ fournisseurs: [{ id: 'f1', nom: 'N', nom_court: 'C' }] })).nomCourt, 'C');
     assert.equal(pose(null).nom, 'N', 'le vrai nom reste celui de l’en-tête');
   });
+});
+test('062 : l\'espace insécable est remplacée AVANT btrim dans la migration (rangement et contrainte)', async () => {
+  const { readFileSync } = await import('node:fs');
+  const sql = readFileSync(new URL('../outils/base/migrations/062_nom_court.sql', import.meta.url), 'utf8');
+  assert.equal((sql.match(/replace\(coalesce\(p_champs ->> 'nom_court', ''\), chr\(160\), ' '\)/g) ?? []).length, 2);
+  assert.equal((sql.match(/position\(chr\(160\) in nom_court\) = 0/g) ?? []).length, 2);
 });

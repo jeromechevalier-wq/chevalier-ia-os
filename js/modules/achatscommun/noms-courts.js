@@ -102,7 +102,7 @@ export function nomCourtArticlePris(court, idCourant, fournisseurId, dico, fourn
 }
 
 /** Saisie → valeur envoyée : espaces rangés ; vide = null (retour au vrai nom). */
-export const normaliserSaisieNomCourt = (saisie) => texteOuNul(String(saisie ?? '').replace(/\s+/g, ' '));
+export const normaliserSaisieNomCourt = (saisie) => texteOuNul(String(saisie ?? '').replace(/[\u00a0\s]+/g, ' '));
 /** Compteur visible dans le champ : « 9 / 14 ». */
 export const compteurNomCourt = (saisie, limite) => `${[...String(saisie ?? '')].length} / ${limite}`;
 
