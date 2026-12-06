@@ -19,6 +19,7 @@ import { db, app, MODE_EMULATEURS } from './firebase.js';
 import { cheminCollection } from './chemins.js';
 import { ecouter } from './bonnes-nouvelles.js';
 import { feterOr } from './village-fete.js';
+import { estServeurTest } from './serveur.js';
 
 const SOURCES = ['facture-validee', 'facture-payee', 'devis-signe'];
 let actif = null; // { base, uid, arret }
@@ -88,6 +89,7 @@ async function recevoir(detail, moi) {
 
 /** Branche l'écoute des bonnes nouvelles (une seule fois par session). Rend la fonction qui l'arrête. */
 export function activerOr({ base = '', uid, visible = true }) {
+  if (estServeurTest()) return () => {}; // serveur de test (06/12/2026) : l'or du village est écrit dans Firestore, partagé avec la production : jamais compté ici (la fonction `villageOr` de production refuse aussi ce site)
   if (actif && actif.base === base && actif.uid === uid) { actif.visible = visible; return actif.arret; }
   actif?.arret();
   const moi = { base, uid, visible, arret: null };
