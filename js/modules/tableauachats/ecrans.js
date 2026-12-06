@@ -132,10 +132,12 @@ export function afficher(conteneur, segs, ctx = {}) {
     const gardeBrute = etatGardeDeTest() || poste?.etat || null;
     const conversion = etatSansPastilleDiscussion(gardeBrute);
     let vueAdresse = famille ? famille.vue : null;
-    if (conversion.converti && famille) { vueAdresse = 'en-discussion'; remplacerAdresse(adresseDeVueHausses('en-discussion', aVuesHausses)); }
-    const etatDepart = etatDepartHausses(conversion.etat, vueAdresse);
+    // L'adresse gagne (comme avant) : la conversion ne vaut que si l'adresse n'a pas de vue ou dit la même vue que l'état gardé ; sinon la vue de l'adresse s'applique normalement (etatDepartDuPoste).
+    const convertirIci = conversion.converti && famille && (!famille.vue || famille.vue === gardeBrute?.vue);
+    if (convertirIci) { vueAdresse = 'en-discussion'; remplacerAdresse(adresseDeVueHausses('en-discussion', aVuesHausses)); }
+    const etatDepart = etatDepartHausses(conversion.converti && famille && !convertirIci ? gardeBrute : conversion.etat, vueAdresse);
     montee = rendreEcran(conteneur, { hausses: surHausses, surPremierNombre, vues: {
-      aVues: aVuesHausses, vueId: vueAdresse ?? (etatDepart?.vue ?? null), surHausses, avis: conversion.converti ? AVIS_DISCUSSION_EN_VUE : famille?.inconnue ? AVIS_VUE_INCONNUE : null, etatDepart, surEtat: poste ? garderDe(poste) : null,
+      aVues: aVuesHausses, vueId: vueAdresse ?? (etatDepart?.vue ?? null), surHausses, avis: conversion.converti && (!famille || convertirIci) ? AVIS_DISCUSSION_EN_VUE : famille?.inconnue ? AVIS_VUE_INCONNUE : null, etatDepart, surEtat: poste ? garderDe(poste) : null,
     } });
   }
   conteneur.scrollTop = 0;

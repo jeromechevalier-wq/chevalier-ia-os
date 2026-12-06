@@ -288,7 +288,7 @@ export function rendreEcran(conteneur, { lire = lireDonnees, lireLesPrix = lireP
     majBarre(); majFiltres(); majContenu();
   }
   function actualiser() {
-    if (vues && vues.avis && !vues.avisIllisible) vues.avis = null; // l'avis de la page à vues (changement de vue, conversion) ne survit pas à « Actualiser »
+    if (ctx.vues?.avis && !ctx.vues.avisIllisible) ctx.vues.avis = null; // l'avis de la page à vues (changement de vue, conversion) ne survit pas à « Actualiser »
     // Négociation (PR 899, mineur 5 et 6) : « Actualiser » relit aussi le cadre du fournisseur ouvert et la case « Économies obtenues ».
     if (onglet === 'fournisseurs') { oublierCadreFournisseur(); chargerLesFournisseurs(); chargerLesPrix(); } else if (onglet === 'prix' || onglet === 'lignes') chargerLesPrix(); else { etats.economies?.rafraichir?.(); charger(); }
   }

@@ -103,7 +103,7 @@ export function phraseHausses({ vue: v, articles, groupes, tri, filtresAjoutes, 
   const vv = enVue(v) ?? VUES_HAUSSES[0];
   // 06/12/2026 (« un filtre qui contredit la vue est expliqué ») : la période ou le chantier choisis en haut peuvent vider une vue qui, sur toute la période, a des lignes : jamais « 0 ✓ rien à traiter ».
   if (filtreHaut && !baseVide && complete && n === 0 && (Number(lignesVue ?? n) || 0) === 0) {
-    const parties = [{ texte: '0', gras: true }, { texte: ` article dans la vue « ${vv.nom} » avec la période ou le chantier choisis en haut. Élargis-les : il y en a peut-être d’autres.` }];
+    const parties = [{ texte: '0', gras: true }, { texte: ` article fournisseur dans la vue « ${vv.nom} » avec la période ou le chantier choisis en haut. Élargis-les : il y en a peut-être d’autres.` }];
     return { texte: parties.map((p) => p.texte).join(''), parties, coche: false, bouton: null };
   }
   return construirePhrase({

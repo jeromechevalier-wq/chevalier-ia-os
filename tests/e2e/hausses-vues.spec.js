@@ -172,6 +172,12 @@ test('P9.10 filtres : « Hausses seulement », « Voir toutes les lignes » ; «
   await expect(phrase(page)).not.toContainText('ton filtre');
   await expect(prix(page).getByRole('button', { name: 'Voir toutes les lignes' })).toBeHidden();
   await expect(page.locator('.ta-zone-filtres')).toBeVisible();
+  // Un SEUL filtre ajouté qui vide la vue : la phrase le dit, et « Enlever le filtre » le retire.
+  await choisirVue(page, 'En discussion');
+  await prix(page).locator('[data-filtre="valide"]').click();
+  await expect(phrase(page)).toContainText('avec ton filtre dans cette vue');
+  await phrase(page).getByRole('button', { name: 'Enlever le filtre' }).click();
+  await expect(phrase(page)).not.toContainText('ton filtre');
 });
 
 test('P9.11 clic sur une ligne : ouvre et ferme le détail, aucun poste, aucune lecture de plus ; Entrée sur le nom aussi', async ({ page }) => {

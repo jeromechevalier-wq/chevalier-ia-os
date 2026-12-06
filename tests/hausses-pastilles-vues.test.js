@@ -58,7 +58,7 @@ describe('3 la phrase dit la vue ; un vide dû au haut est expliqué', () => {
   });
   test('3 vue vide à cause de la période ou du chantier du haut : phrase explicite, pas de coche, pas « rien à traiter »', () => {
     const p = phraseHausses({ ...base, vue: 'a-traiter', articles: 0, groupes: 0, lignesVue: 0, filtreHaut: true });
-    assert.equal(p.texte, '0 article dans la vue « À traiter » avec la période ou le chantier choisis en haut. Élargis-les : il y en a peut-être d’autres.');
+    assert.equal(p.texte, '0 article fournisseur dans la vue « À traiter » avec la période ou le chantier choisis en haut. Élargis-les : il y en a peut-être d’autres.');
     assert.equal(p.coche, false);
     const sans = phraseHausses({ ...base, vue: 'a-traiter', articles: 0, groupes: 0, lignesVue: 0, filtreHaut: false });
     assert.equal(sans.texte, '0 ✓ · Rien à traiter : aucune hausse n’attend de décision.');
