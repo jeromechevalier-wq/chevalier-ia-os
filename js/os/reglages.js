@@ -23,6 +23,7 @@ import { carteIdentiteLegale } from './identite-legale-ecran.js';
 import { modulesEcranBrut, modulesMasquesEcranBrut } from './comptes-maison.js';
 import { lireModulesMaison, lireModulesMasques } from './maison-modules.js';
 import { defauts as defautsAccueil, apresClic } from './village-preferences-logique.js';
+import { estServeurTest } from './serveur.js';
 import { reglagesDesModules, sectionsEspaceVisibles, interrupteursDuClient, interrupteursDeLaMaison, cibleReglages, moduleDeclare } from './registre.js';
 
 const LIBELLES_ROLE = Object.freeze({ editeur: 'Éditeur : consulte et modifie', lecteur: 'Lecteur : consulte seulement' });
@@ -287,8 +288,9 @@ function contenuModule(item, ctx, arrets) {
  */
 export function monterReglages(conteneur, segs, ctx) {
   arreterCourant();
-  const editeur = ctx.editeur !== false && compteEcrit(ctx.compte);
-  const c = { ...ctx, editeur, nomEspace: ctx.chezClient ? ctx.nomEspace : nomEspaceRacine(ctx.nomEspace) }; // maison d'un client : son nom, jamais « Chevalier IA OS »
+  // Serveur de test (J7, 06/12/2026) : les réglages (Firestore) sont PARTAGÉS avec la production ; sur le site de test, personne ne les modifie (même affichage qu'un compte en lecture seule).
+  const editeur = ctx.editeur !== false && compteEcrit(ctx.compte) && !estServeurTest();
+  const c = { ...ctx, editeur, ...(estServeurTest() ? { accueil: null } : {}), nomEspace: ctx.chezClient ? ctx.nomEspace : nomEspaceRacine(ctx.nomEspace) }; // maison d'un client : son nom, jamais « Chevalier IA OS »
   const items = reglagesDesModules(c.actifs, { masques: modulesCaches(c).masques });
   // « Connexion à la base » : Jérôme seul, à la racine. Maison d'un client, compte non titulaire : ni Déploiement, ni Mes tests, ni Connexion à la base (« Modules actifs » reste visible : ses seuls modules allumés)
   // (une adresse cachée tapée à la main ramène à « Mon espace », comme toute section inconnue). Plateforme des clients (chezClient) : inchangé.

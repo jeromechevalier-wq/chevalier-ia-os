@@ -20,6 +20,13 @@ export function nomsSecretsPorte(environnement = 'production') {
   return { porte: e.secretPorte, n8n: e.secretN8n };
 }
 
+/**
+ * Le serveur de test n'est DÉCLARÉ (fonction `basePorteTest` de index.js) que dans le projet dont le fichier d'environnement (`functions/.env.<projet>`, posé par la PR qui crée l'infrastructure)
+ * contient SERVEUR_TEST_ACTIF=oui. Ailleurs (CRM de Jérôme, plateforme des clients, tout autre projet), la fonction n'existe pas : rien n'est déployé et aucun compte de service `porte-test`
+ * n'est exigé (un compte de service absent fait ÉCHOUER le déploiement : même précaution que AUTOMATISATIONS_EN_SERVICE). PR 2 du serveur de test, 06/12/2026.
+ */
+export const SERVEUR_TEST_EN_SERVICE = process.env.SERVEUR_TEST_ACTIF === 'oui';
+
 /** Suffixe de l'identifiant du site Hosting de test : `<projet>-test` (décision de Jérôme du 06/12/2026 : le nom du projet suivi de « -test »). */
 export const SUFFIXE_SITE_TEST = '-test';
 

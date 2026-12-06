@@ -126,9 +126,11 @@ describe('O6 · index.js : chaque fonction de production passe par l\'enveloppe'
     assert.match(INDEX, /export const basePorte = onRequest\([\s\S]*?avecOrigineProductionHttp\(creerGestionnaireBasePorte\(/);
     assert.match(INDEX, /export const depotdocument = onRequest\([\s\S]*?avecOrigineProductionHttp\(\(req, res\) =>/);
   });
-  test('O6.3 aucune fonction de production ne lit les secrets de test ni ne tourne sous le compte de test', () => {
-    for (const interdit of ['BASE_PORTE_TEST', 'BASE_PORTE_N8N_TEST', 'porte-test']) assert.ok(!INDEX.includes(interdit), interdit);
-    assert.ok(!/compteDeService\('porte-test'\)/.test(INDEX), 'basePorteTest viendra dans une PR à part, avec son propre fichier');
+  test('O6.3 aucune fonction de production ne lit les secrets de test ni ne tourne sous le compte de test ; seule la déclaration de basePorteTest nomme ce compte (PR 2 : un seul endroit, le reste est dans base/porte-serveur-test.js)', () => {
+    for (const interdit of ['BASE_PORTE_TEST', 'BASE_PORTE_N8N_TEST']) assert.ok(!INDEX.includes(interdit), interdit);
+    assert.equal(INDEX.split('porte-test').length - 1, 1, 'le compte de test n\'est écrit qu\'une fois : dans la déclaration de basePorteTest');
+    const decl = INDEX.slice(INDEX.indexOf('export const basePorteTest ='));
+    assert.ok(decl.includes("compteDeService('porte-test')"), 'le compte de test n\'est nommé que dans la déclaration de basePorteTest');
     assert.ok(!/lireSecret\(\s*['"]BASE_PORTE_(N8N_)?TEST/.test(INDEX));
   });
   test('O6.4 les listes de fonctions des deux index (ecarts-fonctions) voient toujours les fonctions enveloppées', () => {

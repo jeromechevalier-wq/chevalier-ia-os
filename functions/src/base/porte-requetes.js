@@ -41,10 +41,14 @@ export function nomSql(nom, genre = 'nom') {
 
 // ————— Chemins —————
 
-/** Retire le préfixe « /basePorte » (adresse cloudfunctions.net) s'il est présent ; l'adresse Cloud Run directe n'en a pas. */
+/**
+ * Retire le préfixe d'adresse s'il est présent : « /basePorte » (adresse cloudfunctions.net) ; « /basePorteTest » (même forme, porte de test) ; « /base-porte » (réécriture Hosting
+ * du serveur de test, PR 2 du 06/12/2026 : Hosting garde le chemin complet de la demande). L'adresse Cloud Run directe n'en a pas. Un seul préfixe est retiré, jamais deux de suite.
+ * Le préfixe doit être suivi d'une barre oblique ou de la fin : « /base-porteur » n'est pas un préfixe.
+ */
 export function normaliserChemin(chemin) {
   const c = typeof chemin === 'string' && chemin.startsWith('/') ? chemin : '/';
-  return c.replace(/^\/baseporte(?=\/|$)/i, '') || '/';
+  return c.replace(/^\/(?:baseporte(?:test)?|base-porte)(?=\/|$)/i, '') || '/';
 }
 
 /** Un chemin d'objet de stockage (après le dossier) : segments décodés, jamais vides, jamais « . » ni « .. », sans barre oblique inverse ni caractère de contrôle. */
