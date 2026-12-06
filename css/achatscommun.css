@@ -150,6 +150,9 @@
 .nf-montant { display: flex; flex-wrap: wrap; align-items: baseline; gap: var(--esp-2); }
 .nf-chiffre { font-weight: var(--poids-moyen); font-variant-numeric: tabular-nums; }
 .nf-economies .nf-chiffre { color: var(--succes); }
+.nf-historique { display: grid; gap: var(--esp-2); }
+.nf-historique p { margin: 0; }
+.nf-historique-liste { margin: var(--esp-1) 0 0; padding-left: var(--esp-5); color: var(--texte2); overflow-wrap: anywhere; }
 .nf-libelle, .nf-sous, .nf-raison { color: var(--texte2); font-size: var(--fs-petit); }
 .nf-sous { display: block; }
 .nf-raison { overflow-wrap: anywhere; }

@@ -18,6 +18,7 @@
 \ir aides.inc
 -- 053 (note de suivi, 03/12/2026) refait la garde : ce test prouve 052 SEULE (X1 compare la garde, X3 joue 052-revenir, qui refuse tant que 053 est là) ; on repart donc de la base de 052 (le comportement avec 053 est prouvé par le test 54).
 -- 060 (« À négocier » sur tout article, 06/12/2026) a refait decider_hausse : 060-revenir d'abord, pour repartir de la base d'avant 060.
+\ir ../scripts/063-revenir.sql
 \ir ../scripts/060-revenir.sql
 \ir ../scripts/053-revenir.sql
 set lock_timeout = '20s';

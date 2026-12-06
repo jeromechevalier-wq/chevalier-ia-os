@@ -39,6 +39,7 @@
 -- 052 (« À négocier », 03/12/2026) refait trois vues, decider_hausse, la garde et noter_resultat_decision : ce test prouve 051 SEULE, on repart donc de la base de 051 (le comportement avec 052 est prouvé par le test 53).
 -- 053 (note de suivi, 03/12/2026) a refait la garde de decisions_hausses : 053-revenir d'abord (052-revenir refuse tant que 053 est là).
 -- 060 (« À négocier » sur tout article, 06/12/2026) a refait decider_hausse : 060-revenir d'abord, pour repartir de la base d'avant 060.
+\ir ../scripts/063-revenir.sql
 \ir ../scripts/060-revenir.sql
 \ir ../scripts/053-revenir.sql
 \ir ../scripts/052-revenir.sql
