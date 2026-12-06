@@ -29,33 +29,34 @@ const onglets = (page) => page.locator(`${BARRE} [role="tab"]`);
 const noms = (page) => onglets(page).evaluateAll((els) => els.map((e) => e.textContent.trim()));
 const actif = (page) => page.locator(`${BARRE} [role="tab"][aria-selected="true"]`);
 
-test('P5.13 chez un client : la barre est là, ouvre et retrouve par le menu, ferme, et garde le préfixe espace/<client> dans chaque adresse', async ({ page }) => {
+test('P5.13 chez un client : le menu = une page (aucun onglet), la rangée est masquée ; un onglet de travail (Résultats) garde le préfixe espace/<client>, sa croix ramène à la dernière page avec le préfixe', async ({ page }) => {
   await page.setViewportSize({ width: 1280, height: 800 });
   await page.goto('about:blank');
   await page.goto(`${URL_APP}#/espace/seul`);
   await page.waitForFunction(() => !!window.__chevalierTest);
   await connecterCompte(page, ALICE);
   await expect(page.locator('.coquille')).toBeVisible();
-  await expect(page.locator(BARRE)).toBeVisible();
-  await expect(actif(page)).toHaveText('Accueil');
-  await expect(page.locator(`${BARRE} [data-role="fermer-poste"]`)).toHaveCount(0);
+  await expect(onglets(page)).toHaveCount(0); // plus d'onglet « Accueil » (06/12/2026)
+  await expect(page.locator('.barre-postes-cadre')).toBeHidden();
   const clic = async (chemin) => {
     const l = page.locator(`.menu a.menu-entree[data-chemin="${chemin}"]`);
     const href = await l.getAttribute('href');
+    expect(href).toMatch(/^#\/espace\/seul\//);
     await l.click();
-    await expect(actif(page)).toHaveAttribute('href', href);
+    await expect.poll(() => page.evaluate(() => location.hash)).toBe(href);
+    await expect(l).toHaveAttribute('aria-current', 'page');
   };
   await clic('crm/personnes');
   await clic('crm/affaires');
-  expect(await noms(page)).toEqual(['Accueil', 'Personnes', 'Affaires']);
-  await clic('crm/personnes'); // retrouve, sans doublon
-  expect(await noms(page)).toEqual(['Accueil', 'Personnes', 'Affaires']);
+  await clic('crm/personnes');
+  expect(await noms(page)).toEqual([]); // le menu n'ajoute aucun onglet
+  // un onglet de travail (famille « Recherche ») : son adresse garde le préfixe de l'espace
+  await page.evaluate(() => { location.hash = '#/espace/seul/recherche/resultats/point'; });
+  await expect(actif(page)).toContainText('Résultats : point');
   for (const href of await onglets(page).evaluateAll((els) => els.map((e) => e.getAttribute('href')))) expect(href).toMatch(/^#\/espace\/seul\//);
-  expect(await page.evaluate(() => location.hash)).toBe('#/espace/seul/crm/personnes');
-  // fermer l'actif : le voisin de gauche, avec son préfixe
-  await page.locator(`${BARRE} [data-role="fermer-poste"][aria-label="Fermer l’onglet Personnes"]`).click();
-  await expect(actif(page)).toHaveText('Accueil');
-  expect(await page.evaluate(() => location.hash)).toMatch(/^#\/espace\/seul\/crm\/accueil$/);
-  expect(await noms(page)).toEqual(['Accueil', 'Affaires']);
   await page.screenshot({ path: `${DOSSIER}P5.13-chez-un-client.png`, animations: 'disabled' });
+  // la croix : plus d'onglet, retour à la dernière page affichée, avec son préfixe
+  await page.locator(`${BARRE} [data-role="fermer-poste"]`).click();
+  await expect.poll(() => page.evaluate(() => location.hash)).toBe('#/espace/seul/crm/personnes');
+  await expect(onglets(page)).toHaveCount(0);
 });

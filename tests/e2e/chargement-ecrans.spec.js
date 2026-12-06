@@ -10,8 +10,6 @@
 //  P  le « + » de la barre du haut fait venir les écrans du module avant d'agir.
 import { test, expect, connecter, creerPersonne, creerAffaire, ecrireDocument, lireDocument, attendreCalme, JEROME } from './outils.js';
 
-// Titres attendus des onglets de travail après un ancien lien (tests « L ») : ceux que la coque donne à l'adresse d'arrivée.
-const TITRES = { devis: 'Devis', crm: 'Accueil', factures: 'Factures' };
 
 const MODULES = ['crm', 'projets', 'devis', 'veille', 'reseauxsociaux', 'rdv', 'automatisations', 'pilotage', 'tableaudebord', 'mcp', 'console', 'achatsfournisseurs', 'achatschantiers', 'achatsarticles', 'achatsfactures', 'tableauachats'];
 // Gros fichiers d'écran qui ne doivent jamais partir avant l'ouverture de leur écran (liste fixée : spec, critère C2).
@@ -218,11 +216,11 @@ test('O l’onglet « Devis » d’une affaire quand le fichier d’écrans n’
 
 // Un ancien lien ouvert à froid : l'écran redirige pendant son montage, qui arrive maintenant APRÈS l'activation de la coque sur l'ancienne adresse.
 for (const cas of [
-  { nom: 'devis/fiche/<id>', route: 'devis/fiche/inconnu', arrivee: /#\/devis\/voir\/inconnu$/, titre: TITRES.devis },
-  { nom: '#/crm', route: 'crm', arrivee: /#\/crm\/accueil$/, titre: TITRES.crm },
-  { nom: 'achatsfactures/pile', route: 'achatsfactures/pile', arrivee: /#\/achatsfactures\/liste$/, titre: TITRES.factures },
+  { nom: 'devis/fiche/<id>', route: 'devis/fiche/inconnu', arrivee: /#\/devis\/voir\/inconnu$/ },
+  { nom: '#/crm', route: 'crm', arrivee: /#\/crm\/accueil$/ },
+  { nom: 'achatsfactures/pile', route: 'achatsfactures/pile', arrivee: /#\/achatsfactures\/liste$/ },
 ]) {
-  test(`L ancien lien ouvert à froid (${cas.nom}) : l’adresse d’arrivée, UN seul onglet de travail, au bon titre`, async ({ page }) => {
+  test(`L ancien lien ouvert à froid (${cas.nom}) : l’adresse d’arrivée, AUCUN onglet de travail (une page, le menu = une page, 06/12/2026)`, async ({ page }) => {
     test.info().annotations.push({ type: 'erreurs-reseau-attendues', description: 'l’écran des Factures n’a pas de base ici : il affiche son propre message' });
     await connecter(page, JEROME, { route: cas.route, attendreAccueil: false });
     await expect(page.locator('.coquille')).toBeVisible();
@@ -231,8 +229,7 @@ for (const cas of [
     await attendreCalme(page);
     const onglets = page.locator('[data-role="barre-postes"] .poste');
     console.log(`@@ONGLETS ${cas.nom} : ${JSON.stringify(await onglets.allTextContents())}`);
-    await expect(onglets).toHaveCount(1);
-    await expect(onglets.first()).toHaveText(cas.titre);
-    await expect(onglets.first()).toHaveAttribute('aria-selected', 'true');
+    await expect(onglets).toHaveCount(0);
+    await expect(page.locator('.coquille')).toHaveClass(/sans-postes/); // la rangée est masquée, pas de bande vide
   });
 }
