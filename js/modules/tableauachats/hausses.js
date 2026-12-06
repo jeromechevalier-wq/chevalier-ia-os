@@ -9,6 +9,7 @@ import { BOUTONS_DECISION, TEXTE_CHANGER, TEXTE_EN_COURS, TEXTE_NOTER, TEXTE_RET
 import { MESSAGE_PAS_INSTALLE, MESSAGE_SUIVI_PAS_INSTALLE } from '../achatscommun/a-negocier-donnees.js';
 import { ouvrirResultatLigne } from './resultat-ligne.js';
 import { lien } from '../../os/router.js';
+import { feuilleCommune } from '../achatscommun/fenetre-iban.js';
 import { MOTS_ETATS, CLASSES_ETATS } from './etat-articles.js';
 import { nomArticle, lienNegociationDecision } from './negociations-logique.js';
 import { TEXTES as TEXTES_NEGOCIER, noteSuiviVisible } from '../achatscommun/a-negocier.js';
@@ -63,6 +64,7 @@ export function zoneDecision({ articleId, carte, hausses, filtres, surDecision =
   // Vue absente ou illisible (043 pas installée, panne) : pas de zone, comme avant. Vue lue mais article sans ligne (aucun achat sur la période) : la zone reste, « – ⓘ » (060).
   if (!Array.isArray(hausses)) return null;
   const racine = h('div', { class: 'ta-hausse', dataset: { role: 'hausse', article: articleId } });
+  feuilleCommune(); // les couleurs des pastilles d'état vivent dans la feuille commune des Achats (PR « pastilles par fournisseur », 06/12/2026)
   let ouvert = false;
   function dessiner() {
     const hausse = hausses[index()] ?? null;

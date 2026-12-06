@@ -26,6 +26,9 @@ import { libelleAchete, periodeAchats } from '../achatscommun/periode.js';
 import { posteDeArticle, titreSousLu } from '../achatscommun/onglet-article-liens.js';
 import { ongletsPossibles, prixEtHaussesPossible } from '../achatscommun/onglets-possibles.js';
 import { lireDonnees, lireLignesFiche, lireSurcoutsArticles } from './donnees.js';
+import { lireEtatsArticles } from '../achatscommun/etat-articles-donnees.js';
+import { etatLigne } from '../achatscommun/etat-articles.js';
+import { pastilleEtat } from '../achatscommun/pastille-etat.js';
 import { construireListe, statistiquesLignes } from './logique.js';
 import { dateFr, nombreFr } from './formats.js';
 import { ROUTE_LISTE } from './compteur-menu.js';
@@ -61,7 +64,7 @@ export async function chargerFiche(refId, { lire = () => lireDonnees(undefined, 
  * Monte la fiche ou l'article lu. `mode` : 'fiche' | 'lu' ; `articleId` : l'article du fournisseur (mode 'lu'). `poste` : le contexte de l'onglet donné par la coque (ou null : l'écran marche sans, les
  * lignes ne s'ouvrent pas en sous-onglets). Renvoie la fonction d'arrêt (une réponse tardive d'un écran quitté est ignorée). `charger` se remplace dans les tests.
  */
-function monter(conteneur, { refId, articleId = null, poste = null, mode, chargerDonnees = chargerFiche }) {
+function monter(conteneur, { refId, articleId = null, poste = null, mode, chargerDonnees = chargerFiche, lireEtats = lireEtatsArticles }) {
   const id = String(refId);
   let vivant = true;
   let etat = 'chargement'; // chargement | acces | erreur | introuvable | ok
@@ -69,6 +72,10 @@ function monter(conteneur, { refId, articleId = null, poste = null, mode, charge
   let lu = null; // { liste, lignes, surcouts }
   let modele = null;
   let numeroLecture = 0;
+  let etats = null; // { hausses, negociations } : l'état (Prix et hausses) des articles de la fiche, lu APRÈS le premier dessin (jamais avant : la fiche ne l'attend pas) ; null tant qu'il n'est pas lu
+  let numeroEtats = 0;
+  let blocCmp = null;
+  let contenuCmp = null;
   let nomPose = null;
   let courbe = null;
   const corps = h('div', { class: mode === 'fiche' ? 'fiche-article' : 'fiche-article article-lu', dataset: { role: mode === 'fiche' ? 'fiche-article-corps' : 'article-lu-corps' } });
@@ -103,6 +110,18 @@ function monter(conteneur, { refId, articleId = null, poste = null, mode, charge
     modele = modeleFiche({ liste: lu.liste, refId: id, lignes: lu.lignes ?? [], surcouts: lu.surcouts, fenetre: fenetrePeriode(), periodeMois: periodeAchats() });
     etat = modele ? 'ok' : 'introuvable';
     dessiner();
+    if (modele && mode === 'fiche') void chargerEtats();
+  }
+
+  /** L'état de chaque fournisseur (Prix et hausses), lu après le premier dessin : le tableau se remplit en place à l'arrivée. Une lecture lente ou en panne ne bloque jamais la fiche ; ne lève jamais. */
+  async function chargerEtats() {
+    const numero = ++numeroEtats;
+    const ids = (modele?.membres ?? []).map((m) => m.id);
+    let r = null;
+    try { r = await lireEtats(ids); } catch (e) { r = (e?.code === 'reconnexion') ? null : { hausses: null, negociations: null }; if (e?.code !== 'reconnexion') console.warn('Fiche article : états illisibles', e?.code ?? e?.message); }
+    if (!vivant || numero !== numeroEtats || !r) return;
+    etats = r;
+    if (blocCmp?.element?.isConnected && contenuCmp) blocCmp.mettre(contenuCmp());
   }
 
   // ------------------------------------------------------------ pièces communes
@@ -138,22 +157,35 @@ function monter(conteneur, { refId, articleId = null, poste = null, mode, charge
   function blocComparaison() {
     const bloc = creerBlocRepliable({ ecran: ECRAN_FICHE_ARTICLE, cle: 'comparaison', titre: 'Comparaison des fournisseurs', ouvertParDefaut: true, role: 'bloc-comparaison', classe: 'ff-bloc' });
     const ouvrable = Boolean(poste?.ouvrirOnglet);
-    const info = iconeInfoComparaison(modele.unite, ouvrable);
-    // Le moins cher en premier (dessin B2), puis par prix croissant ; sans prix, à la fin (l'ordre des lettres reste celui de la dépense).
-    const lignes = ordreComparaison(modele.membres).map((r) => {
-      const ouvrir = () => ouvrirDansOnglet({ lu: r.id });
-      return h('tr', { class: `ligne-liste${r.moinsCher ? ' fa-ligne-moins-cher' : ''}`, dataset: { membre: r.id, lettre: r.lettre, moinsCher: r.moinsCher ? '1' : '0' },
-        ...(ouvrable ? { tabIndex: 0, 'aria-label': `Ouvrir l’article lu : ${r.designation}, ${r.fournisseur}`, onclick: surLigne(ouvrir), onkeydown: surLigne(ouvrir) } : {}) },
-      h('td', {}, contenuFournisseur(r)),
-      h('td', {}, r.designation),
-      h('td', { class: 'montant' }, contenuPrix(r, BULLES.prix)),
-      h('td', { class: 'montant' }, contenuEcart(r, BULLES.ecart)),
-      h('td', { class: 'montant' }, contenuDepense(r, BULLES.depense)),
-      h('td', { class: 'montant' }, contenuEnTrop(r, { lecture: BULLES.surcoutNonLu, manque: BULLES.surcout })));
-    });
-    bloc.mettre({ info, corps: [
-      tableauComparaison({ entete: enTeteComparaison(), corps: h('tbody', {}, lignes) }),
-      h('p', { class: 'aide' }, ouvrable ? 'Un clic sur une ligne ouvre l’article lu du fournisseur.' : '')] });
+    /** Sous le nom : UNE pastille, l'état de l'article dans Prix et hausses (même règle, mêmes mots, mêmes couleurs : achatscommun/etat-articles.js) ; rien sans état (ce n'est pas une donnée manquante) ;
+     *  « – ⓘ » seulement quand la lecture des hausses a échoué et qu'aucune négociation ne dit l'état. Pas encore lu : rien (la fiche est déjà affichée). */
+    const pastilleDe = (r) => {
+      if (!etats) return [];
+      const e = etatLigne([r.id], etats.hausses ?? [], etats.negociations ?? []);
+      if (e) return [h('span', { class: 'fa-etat' }, pastilleEtat(e))];
+      if (etats.hausses === null) return [h('span', { class: 'fa-etat' }, h('span', { dataset: { role: 'etat-fournisseur-manquant' } }, valeurManquante(BULLES.etatIllisible, 'État')))];
+      return [];
+    };
+    contenuCmp = () => {
+      const info = iconeInfoComparaison(modele.unite, ouvrable, { avecEtats: true, etatsNonLus: Boolean(etats) && etats.negociations === null });
+      // Le moins cher en premier (dessin B2), puis par prix croissant ; sans prix, à la fin (l'ordre des lettres reste celui de la dépense).
+      const lignes = ordreComparaison(modele.membres).map((r) => {
+        const ouvrir = () => ouvrirDansOnglet({ lu: r.id });
+        return h('tr', { class: `ligne-liste${r.moinsCher ? ' fa-ligne-moins-cher' : ''}`, dataset: { membre: r.id, lettre: r.lettre, moinsCher: r.moinsCher ? '1' : '0' },
+          ...(ouvrable ? { tabIndex: 0, 'aria-label': `Ouvrir l’article lu : ${r.designation}, ${r.fournisseur}`, onclick: surLigne(ouvrir), onkeydown: surLigne(ouvrir) } : {}) },
+        h('td', {}, contenuFournisseur(r, pastilleDe(r))),
+        h('td', {}, r.designation),
+        h('td', { class: 'montant' }, contenuPrix(r, BULLES.prix)),
+        h('td', { class: 'montant' }, contenuEcart(r, BULLES.ecart)),
+        h('td', { class: 'montant' }, contenuDepense(r, BULLES.depense)),
+        h('td', { class: 'montant' }, contenuEnTrop(r, { lecture: BULLES.surcoutNonLu, manque: BULLES.surcout })));
+      });
+      return { info, corps: [
+        tableauComparaison({ entete: enTeteComparaison(), corps: h('tbody', {}, lignes) }),
+        h('p', { class: 'aide' }, ouvrable ? 'Un clic sur une ligne ouvre l’article lu du fournisseur.' : '')] };
+    };
+    bloc.mettre(contenuCmp());
+    blocCmp = bloc;
     return bloc.element;
   }
 
@@ -319,6 +351,6 @@ function monter(conteneur, { refId, articleId = null, poste = null, mode, charge
 }
 
 /** Le sous-onglet fixe « Fiche de l'article » (route achatsarticles/article/<id>). */
-export const rendreFicheArticle = (conteneur, { refId, poste = null, chargerDonnees } = {}) => monter(conteneur, { refId, poste, mode: 'fiche', chargerDonnees });
+export const rendreFicheArticle = (conteneur, { refId, poste = null, chargerDonnees, lireEtats } = {}) => monter(conteneur, { refId, poste, mode: 'fiche', chargerDonnees, lireEtats });
 /** Le sous-onglet d'un article lu (route achatsarticles/lu/<article interne>/<article du fournisseur>). */
 export const rendreArticleLu = (conteneur, { refId, articleId, poste = null, chargerDonnees } = {}) => monter(conteneur, { refId, articleId: String(articleId), poste, mode: 'lu', chargerDonnees });

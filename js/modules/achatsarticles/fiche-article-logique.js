@@ -28,6 +28,7 @@ export const BULLES_FICHE_ARTICLE = Object.freeze({
   prixSansQuantite: 'Prix non calculable : quantité absente ou nulle sur la facture (avoir ?).',
   surcoutNonLu: 'Pas disponible pour l’instant : le surcoût n’a pas pu être lu.',
   moyen: 'Prix moyen non calculable : aucun achat sur la période.',
+  etatIllisible: 'L’état de cet article n’a pas pu être lu pour l’instant. Recharge la fiche.',
   quantite: 'Quantité non lue sur la facture.',
   chantier: 'Facture sans chantier : relie-la à un chantier depuis la page de la facture.',
   referenceLue: 'Lu sur la facture, ne se modifie pas.',
