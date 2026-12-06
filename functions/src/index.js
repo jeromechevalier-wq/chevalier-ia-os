@@ -62,7 +62,8 @@ import { creerConnexionSms } from './coeur/connexion-sms.js';
 import { creerEcrivainSecrets } from './securite/ecrire-secret.js';
 import { creerAppelRdvConnexion } from './rdv-connexion-appel.js';
 import { creerLecteurSecrets } from './securite/secrets.js';
-import { avecOrigineProduction, avecOrigineProductionHttp } from './securite/environnements.js';
+import { avecOrigineProduction, avecOrigineProductionHttp, SERVEUR_TEST_EN_SERVICE } from './securite/environnements.js';
+import { creerGestionnaireBasePorteTest } from './base/porte-serveur-test.js';
 import { convertirHtmlEnPdf } from './devis/chromium.js';
 import { copieInterne, administrateur, Refus } from './automatisations/appels.js';
 import { creerLecteurN8n } from '../partage/automatisations/n8n.js';
@@ -260,6 +261,29 @@ export const basePorte = onRequest(
     journal: (e) => process.stdout.write(`${ligneDeJournalPorte(e)}\n`),
   }), { journal: journalOrigine }),
 );
+
+// `basePorteTest` (serveur de test, PR 2, 06/12/2026, spec « environnement-test ») : la porte de la base de TEST, servie par la réécriture « /base-porte/ » du site de test (firebase.serveur-test.json).
+// Tout ce qui la distingue de `basePorte` (ses secrets, son lecteur, son connecteur, ses services, aucune lecture des factures par l'IA) est dans base/porte-serveur-test.js ; ici, seulement sa déclaration :
+//  - compte de service dédié (securite/environnements.js), `maxInstances: 1` (C13), `timeoutSeconds: 60` = la coupure de Hosting (C7b : la fonction ne vit pas plus longtemps que la réécriture) ;
+//  - JAMAIS enveloppée par `avecOrigineProductionHttp` : c'est la porte du site de test ;
+//  - déclarée SEULEMENT si SERVEUR_TEST_ACTIF=oui (securite/environnements.js) : absente de tout autre projet. Réservée à la maison qui a la base (RESERVEES_JEROME, .github/A-FAIRE.md).
+export const basePorteTest = SERVEUR_TEST_EN_SERVICE ? onRequest(
+  {
+    region: 'europe-west9',
+    maxInstances: 1,
+    memory: '512MiB',
+    timeoutSeconds: 60,
+    invoker: 'public',
+    cors: false, // CORS géré par la porte elle-même : seulement les origines du secret de TEST, jamais « * »
+    serviceAccount: compteDeService('porte-test'), // = ENVIRONNEMENTS.test.compteDeService (un test le vérifie) ; en clair ici : le contrôle maison-verrou exige un nom écrit
+  },
+  creerGestionnaireBasePorteTest({
+    verifierJeton: (jeton) => { if (!getApps().length) initializeApp(); return getAuth().verifyIdToken(jeton, true); },
+    estCompteAutorise: (email) => emailDans(comptesAutorises, email, 'minuscules'),
+    comptesBase: COMPTES_BASE,
+    lireModulesActifs: lireModulesActifsCourrier,
+  }),
+) : undefined;
 
 // Service des achats d'une maison pour l'assistant (outils MCP *_facture_achat, et dépôt d'une facture par lien d'envoi) : il ouvre lui-même la base (rôle `porte`, voie interne,
 // même configuration que la porte ci-dessus) et passe par n8n pour les autres écritures (ticket neuf, webhooks de base_parametres/connexion sur l'hôte de n8n_url) ; archiver

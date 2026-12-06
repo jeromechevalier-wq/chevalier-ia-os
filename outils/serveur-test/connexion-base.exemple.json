@@ -1,0 +1,5 @@
+{
+  "adresseBase": "/base-porte",
+  "clePublique": "<clé publique de la porte de test : posée à la publication, jamais dans le dépôt>",
+  "espace": "<nom court de l'espace de la base de test : posé à la publication>"
+}
