@@ -250,6 +250,8 @@ export function rendreEcran(conteneur, { seul = null, poste = null } = {}) {
   const libelleOuverture = () => (ongletsActifs() ? 'Ouvrir le chantier' : 'Modifier le chantier');
   /** Ouvre l'onglet du chantier (le même quel que soit l'écran d'arrivée) ; sans onglet possible ou en cas d'erreur de la coque, la fenêtre « Modifier » comme avant. */
   function ouvrirChantier(c) {
+    // Q5 (06/12/2026) : un chantier ARCHIVÉ ouvre sa fiche dans l'onglet (lecture seule, mention « Chantier archivé ») ; sans onglet possible il n'ouvre rien (la fenêtre « Modifier » ne sert pas à un archivé).
+    if (estArchive(c) && !ongletsActifs()) return;
     if (ongletsActifs()) {
       try { garderEtat(true); poste.ouvrirOnglet(posteDeChantier(c.id, c.nom)); return; } catch (e) { console.warn('Chantiers : onglet non ouvert', e?.message); }
     }
@@ -286,9 +288,9 @@ export function rendreEcran(conteneur, { seul = null, poste = null } = {}) {
   }
 
   function rendreTableau(liste) {
-    // A36 (règle « fiche = vue table » du 29/11/2026) : la ligne ouvre la même fiche que la carte du Kanban. Un chantier archivé ne se modifie pas (son menu
-    // ne propose que « Désarchiver ») : sa ligne n'ouvre rien.
-    const ouvrable = (c) => (estArchive(c) ? {} : { tabIndex: 0, 'aria-label': `${libelleOuverture()} : ${libelleChantier(c)}`, onclick: surOuverture(c), onkeydown: surOuverture(c) });
+    // A36 (règle « fiche = vue table » du 29/11/2026) : la ligne ouvre la même fiche que la carte du Kanban. Un chantier archivé ne se modifie pas (son menu ne propose que « Désarchiver ») :
+    // avec les onglets (Q5, 06/12/2026) sa ligne ouvre sa fiche en lecture seule ; sans onglets, elle n'ouvre rien.
+    const ouvrable = (c) => (estArchive(c) && !ongletsActifs() ? {} : { tabIndex: 0, 'aria-label': `${libelleOuverture()} : ${libelleChantier(c)}`, onclick: surOuverture(c), onkeydown: surOuverture(c) });
     // A39 : chaque en-tête porte le bouton de tri (clic = trier, re-clic = sens inverse) et, à côté, l'entonnoir qui ouvre « Filtres » sur le groupe de la colonne.
     const entetes = COLONNES.map((c) => h('th', { scope: 'col', class: c.classe ?? '', dataset: { colonne: c.id }, 'aria-sort': tri.critere === c.id ? (tri.sens === 'asc' ? 'ascending' : 'descending') : 'none' },
       h('div', { class: 'entete-colonne' },

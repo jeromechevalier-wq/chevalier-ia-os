@@ -75,3 +75,15 @@ export function etatDepartDuPoste(etatGarde, vueDeLAdresse) {
   if (etatGarde.vue === vueDeLAdresse) return JSON.parse(JSON.stringify(etatGarde));
   return etatApresChangementDeVue(etatGarde, vueDeLAdresse);
 }
+
+/**
+ * Q6 (06/12/2026) : l'état de départ quand un autre écran a demandé un filtre (`demande` : { chantiers: [...] }, achatscommun/filtre-factures-demande.js). On part de l'état gardé de l'onglet s'il est
+ * valide pour cette vue (le tri est gardé), sinon d'un état neuf de la vue ; les filtres ajoutés et la recherche sont REMPLACÉS par la demande (ce que l'autre écran annonce, rien d'ancien en plus).
+ * Sans demande valide : `etatDepart` tel quel. Ne modifie pas l'état reçu.
+ */
+export function etatDepartAvecDemande(etatDepart, vueId, demande) {
+  const chantiers = demande?.chantiers;
+  if (!Array.isArray(chantiers) || chantiers.length === 0 || !chantiers.every(estTexte)) return etatDepart;
+  const base = etatValide(etatDepart) ? etatApresChangementDeVue(etatDepart, vueId) : etatInitial(vueId);
+  return { ...base, filtresAjoutes: { ...base.filtresAjoutes, chantiers: [...chantiers] } };
+}
