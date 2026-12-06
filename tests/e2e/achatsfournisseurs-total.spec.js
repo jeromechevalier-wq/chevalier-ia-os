@@ -84,7 +84,7 @@ test('TO1 la colonne « Total dépensé » montre la somme HT des factures accep
   await expect(entete).toContainText('Total dépensé');
   await expect(sousTitre(page)).toHaveText('toutes les factures');
   await expect(page.locator('th[data-colonne="total"] button[data-role="info"] [role="tooltip"]')).toContainText('Les factures non reliées à une fiche fournisseur ne sont pas comptées');
-  await expect(page.locator('th[data-colonne="total"] button[data-role="info"] [role="tooltip"]')).toContainText('pas seulement les 12 derniers mois : choisis des dates dans l’entonnoir');
+  await expect(page.locator('th[data-colonne="total"] button[data-role="info"] [role="tooltip"]')).toContainText('pas seulement les 12 derniers mois ; choisis des dates dans l’entonnoir');
   await expect(celluleDe(page, 'f-aciers').locator('[data-role="total-lecture"]')).toHaveText('…'); // la liste est là, la vue n'a pas répondu
   await expect(page.locator('tr.ligne-liste')).toHaveCount(4);
   await page.evaluate(() => window.__libererFactures());
