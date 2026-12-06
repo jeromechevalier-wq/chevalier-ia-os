@@ -1,5 +1,5 @@
-// Vues de la liste « Prix et hausses » (spec vues, listes et onglets, PR P9) : LA définition des 3 vues fournies (À traiter, À négocier, Tous les prix), à un seul endroit. Logique PURE
-// (testée par node, tests/hausses-vues.test.js) : aucun écran, aucun réseau. Modèle : vues-negociations.js. Les règles d'état sont celles du code (R9) : « À traiter » = hausses.js / hausses-logique.js,
+// Vues de la liste « Prix et hausses » (spec vues, listes et onglets, PR P9) : LA définition des 3 vues fournies (À décider, À négocier, Tous les prix), à un seul endroit. Logique PURE
+// (testée par node, tests/hausses-vues.test.js) : aucun écran, aucun réseau. Modèle : vues-negociations.js. Les règles d'état sont celles du code (R9) : « À décider » = hausses.js / hausses-logique.js,
 // « À négocier » et « En discussion » = l'ÉTAT de la négociation (etat-articles.js) ; rien n'est recalculé autrement ici.
 import { CLE_COMPTEUR_HAUSSES } from './compteur-hausses.js';
 import { aTraiter } from './hausses-logique.js';
@@ -14,7 +14,7 @@ export const TEXTE_BASE_VIDE = 'Aucun achat sur cette sélection.';
 
 /** Texte d'une vue sans aucune ligne (la base sans achat a le sien : TEXTE_BASE_VIDE, aussi celui de « Tous les prix »). */
 export const TEXTES_VIDE_VUE = Object.freeze({
-  'a-traiter': 'Rien à traiter : aucune hausse n’attend de décision.',
+  'a-traiter': 'Rien à décider : aucune hausse n’attend de décision.',
   'a-negocier': 'Aucune hausse à négocier.',
   'en-discussion': 'Aucune hausse en discussion.',
   tous: TEXTE_BASE_VIDE,
@@ -22,9 +22,9 @@ export const TEXTES_VIDE_VUE = Object.freeze({
 
 const vue = (v) => Object.freeze({ ...v, criteres: Object.freeze({ ...v.criteres }), compteur: v.compteur ? Object.freeze({ ...v.compteur }) : null });
 
-/** Les 4 vues fournies (06/12/2026 : « En discussion » n'est plus une pastille mais une vue), dans l'ordre du bouton « Vue ▾ ». `tri: null` = le tri de la personne ; `compteur` : seulement « À traiter » (D9), la clé du chiffre du menu « Hausses de prix ». */
+/** Les 4 vues fournies (06/12/2026 : « En discussion » n'est plus une pastille mais une vue), dans l'ordre du bouton « Vue ▾ ». `tri: null` = le tri de la personne ; `compteur` : seulement « À décider » (D9), la clé du chiffre du menu « Hausses de prix ». */
 export const VUES_HAUSSES = Object.freeze([
-  vue({ id: 'a-traiter', nom: MOTS_ETATS.a_traiter, libelleMenu: 'Hausses de prix', typeListe: TYPE_LISTE_HAUSSES, origine: 'fournie', criteres: { etat: 'a_traiter', texte: 'hausses à traiter (Poids € A, sans décision à jour)' }, tri: null, compteur: { cle: CLE_COMPTEUR_HAUSSES }, texteVide: TEXTES_VIDE_VUE['a-traiter'] }),
+  vue({ id: 'a-traiter', nom: MOTS_ETATS.a_traiter, libelleMenu: 'Hausses de prix', typeListe: TYPE_LISTE_HAUSSES, origine: 'fournie', criteres: { etat: 'a_traiter', texte: 'hausses à décider (Poids € A, sans décision à jour)' }, tri: null, compteur: { cle: CLE_COMPTEUR_HAUSSES }, texteVide: TEXTES_VIDE_VUE['a-traiter'] }),
   vue({ id: 'a-negocier', nom: MOTS_ETATS.a_negocier, libelleMenu: null, typeListe: TYPE_LISTE_HAUSSES, origine: 'fournie', criteres: { etat: 'a_negocier', texte: 'hausses à négocier (fournisseur pas encore contacté)' }, tri: null, compteur: null, texteVide: TEXTES_VIDE_VUE['a-negocier'] }),
   vue({ id: 'en-discussion', nom: MOTS_ETATS.en_discussion, libelleMenu: null, typeListe: TYPE_LISTE_HAUSSES, origine: 'fournie', criteres: { etat: 'en_discussion', texte: 'hausses en discussion (fournisseur contacté, réponse attendue)' }, tri: null, compteur: null, texteVide: TEXTES_VIDE_VUE['en-discussion'] }),
   vue({ id: 'tous', nom: 'Tous les prix', libelleMenu: null, typeListe: TYPE_LISTE_HAUSSES, origine: 'fournie', criteres: { etat: null, texte: 'tous les prix' }, tri: null, compteur: null, texteVide: TEXTES_VIDE_VUE.tous }),
@@ -55,7 +55,7 @@ export function idsDeLaVue(v, ids, lectures = {}) {
   } catch { return new Set(); }
 }
 
-/** M9 : la vue peut-elle s'afficher ? « À traiter » a besoin de v_hausses_a_traiter, « À négocier » et « En discussion » de v_hausses_etat. Jamais d'exception. */
+/** M9 : la vue peut-elle s'afficher ? « À décider » a besoin de v_hausses_a_traiter, « À négocier » et « En discussion » de v_hausses_etat. Jamais d'exception. */
 export function vueLisible(v, donnees) {
   try {
     const vv = enVue(v);
@@ -101,7 +101,7 @@ export function phraseHausses({ vue: v, articles, groupes, tri, filtresAjoutes, 
   const dans = n > 0 ? ` dans ${m} ${m > 1 ? 'articles internes' : 'article interne'}` : '';
   const nom = { un: `article fournisseur${dans}`, plusieurs: `articles fournisseurs${dans}` };
   const vv = enVue(v) ?? VUES_HAUSSES[0];
-  // 06/12/2026 (« un filtre qui contredit la vue est expliqué ») : la période ou le chantier choisis en haut peuvent vider une vue qui, sur toute la période, a des lignes : jamais « 0 ✓ rien à traiter ».
+  // 06/12/2026 (« un filtre qui contredit la vue est expliqué ») : la période ou le chantier choisis en haut peuvent vider une vue qui, sur toute la période, a des lignes : jamais « 0 ✓ rien à décider ».
   if (filtreHaut && !baseVide && complete && n === 0 && (Number(lignesVue ?? n) || 0) === 0) {
     const parties = [{ texte: '0', gras: true }, { texte: ` article fournisseur dans la vue « ${vv.nom} » avec la période ou le chantier choisis en haut. Élargis-les : il y en a peut-être d’autres.` }];
     return { texte: parties.map((p) => p.texte).join(''), parties, coche: false, bouton: null };

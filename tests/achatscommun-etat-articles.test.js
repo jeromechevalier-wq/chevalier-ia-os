@@ -28,7 +28,7 @@ const sans = (e) => (e ? { cle: e.cle, libelle: e.libelle, classe: e.classe, plu
 const ATTENDU_LIGNES = {
  "a1": {
   "cle": "a_traiter",
-  "libelle": "À traiter",
+  "libelle": "À décider",
   "classe": "ta-etat-neutre",
   "plus": 0,
   "bulle": "",
@@ -101,10 +101,10 @@ const ATTENDU_LIGNES = {
  "zz": null,
  "b": {
   "cle": "a_traiter",
-  "libelle": "À traiter +2",
+  "libelle": "À décider +2",
   "classe": "ta-etat-neutre",
   "plus": 2,
-  "bulle": "1 à traiter · 2 en discussion",
+  "bulle": "1 à décider · 2 en discussion",
   "comptes": {
    "a_traiter": 1,
    "en_discussion": 2
@@ -112,10 +112,10 @@ const ATTENDU_LIGNES = {
  },
  "b2": {
   "cle": "a_traiter",
-  "libelle": "À traiter +2",
+  "libelle": "À décider +2",
   "classe": "ta-etat-neutre",
   "plus": 2,
-  "bulle": "1 à traiter · 2 en discussion",
+  "bulle": "1 à décider · 2 en discussion",
   "comptes": {
    "en_discussion": 2,
    "a_traiter": 1
@@ -126,13 +126,13 @@ const ATTENDU_LIGNES = {
 };
 const ATTENDU_JOINTURES = {"l":[{"cle":"d1","decision_id":"d1","article_fournisseur_id":"x","fournisseur_id":null,"fournisseur":"","designation":null,"reference_fournisseur":null,"unite_prix":null,"decide_par":null,"decide_le":null,"decision_archivee_le":null,"resultat_id":null,"resultat":null,"prix_obtenu":null,"date_fin":"2026-12-01","note":null,"saisi_par":null,"saisi_le":null,"etat":"a_negocier","terminee_sans_resultat":false,"fin_le":null,"depuis":null,"jours_depuis":3,"en_retard":true,"prix_avant":null,"date_avant":null,"prix_moyen_avant":null,"mois_couverts_avant":null,"quantite_periode":null,"mois_couverts":null,"quantite_an":null,"surcout_an":null,"surcout_an_moyen":null,"economies_an":null,"economies_an_moyen":null,"en_jeu_an":null,"en_jeu_an_moyen":null,"genre_en_jeu":null,"reference_decision_id":null,"discussion":{"decision_id":"d1","article_fournisseur_id":"x","etat":"accord","decision_archivee_le":null,"decide_par":null,"decide_le":null,"prix_decision":null,"contacte_le":null,"contacte_par":null,"facture_origine_id":"f1","facture_origine_numero":null,"facture_origine_date":null,"ligne_origine_id":null,"prix_facture_origine":null,"quantite_origine":null,"ecart_demande":null,"prix_reference_garde":null,"resultat_id":null,"resultat":null,"prix_obtenu":null,"somme_remboursee":null,"note_suivi":null,"note_suivi_le":null,"note_suivi_par":null},"etat_discussion":"accord","manque_discussion":null,"facture_origine_id":"f1","facture_origine_numero":null,"facture_origine_date":null,"prix_facture_origine":null,"quantite_origine":null,"ecart_demande":null,"prix_reference_garde":null,"somme_remboursee":null,"contacte_le":null,"contacte_par":null,"note_suivi":null,"note_suivi_le":null,"note_suivi_par":null},{"cle":"d2","decision_id":"d2","article_fournisseur_id":"x","fournisseur_id":null,"fournisseur":"","designation":null,"reference_fournisseur":null,"unite_prix":null,"decide_par":null,"decide_le":"2026-12-03","decision_archivee_le":null,"resultat_id":null,"resultat":null,"prix_obtenu":null,"date_fin":null,"note":null,"saisi_par":null,"saisi_le":null,"etat":"a_negocier","terminee_sans_resultat":false,"fin_le":null,"depuis":null,"jours_depuis":null,"en_retard":false,"prix_avant":null,"date_avant":null,"prix_moyen_avant":null,"mois_couverts_avant":null,"quantite_periode":null,"mois_couverts":null,"quantite_an":null,"surcout_an":null,"surcout_an_moyen":null,"economies_an":null,"economies_an_moyen":null,"en_jeu_an":null,"en_jeu_an_moyen":null,"genre_en_jeu":null,"reference_decision_id":null,"discussion":null,"etat_discussion":"a_negocier","manque_discussion":"panne","facture_origine_id":null,"facture_origine_numero":null,"facture_origine_date":null,"prix_facture_origine":null,"quantite_origine":null,"ecart_demande":null,"prix_reference_garde":null,"somme_remboursee":null,"contacte_le":null,"contacte_par":null,"note_suivi":null,"note_suivi_le":null,"note_suivi_par":null}],"l2":[{"cle":"d1","decision_id":"d1","article_fournisseur_id":"x","fournisseur_id":null,"fournisseur":"","designation":null,"reference_fournisseur":null,"unite_prix":null,"decide_par":null,"decide_le":null,"decision_archivee_le":null,"resultat_id":null,"resultat":null,"prix_obtenu":null,"date_fin":"2026-12-01","note":null,"saisi_par":null,"saisi_le":null,"etat":"a_negocier","terminee_sans_resultat":false,"fin_le":null,"depuis":null,"jours_depuis":3,"en_retard":true,"prix_avant":null,"date_avant":null,"prix_moyen_avant":null,"mois_couverts_avant":null,"quantite_periode":null,"mois_couverts":null,"quantite_an":null,"surcout_an":null,"surcout_an_moyen":null,"economies_an":null,"economies_an_moyen":null,"en_jeu_an":null,"en_jeu_an_moyen":null,"genre_en_jeu":null,"reference_decision_id":null,"discussion":null,"etat_discussion":"a_negocier","manque_discussion":"panne","facture_origine_id":null,"facture_origine_numero":null,"facture_origine_date":null,"prix_facture_origine":null,"quantite_origine":null,"ecart_demande":null,"prix_reference_garde":null,"somme_remboursee":null,"contacte_le":null,"contacte_par":null,"note_suivi":null,"note_suivi_le":null,"note_suivi_par":null},{"cle":"d2","decision_id":"d2","article_fournisseur_id":"x","fournisseur_id":null,"fournisseur":"","designation":null,"reference_fournisseur":null,"unite_prix":null,"decide_par":null,"decide_le":"2026-12-03","decision_archivee_le":null,"resultat_id":null,"resultat":null,"prix_obtenu":null,"date_fin":null,"note":null,"saisi_par":null,"saisi_le":null,"etat":"a_negocier","terminee_sans_resultat":false,"fin_le":null,"depuis":null,"jours_depuis":null,"en_retard":false,"prix_avant":null,"date_avant":null,"prix_moyen_avant":null,"mois_couverts_avant":null,"quantite_periode":null,"mois_couverts":null,"quantite_an":null,"surcout_an":null,"surcout_an_moyen":null,"economies_an":null,"economies_an_moyen":null,"en_jeu_an":null,"en_jeu_an_moyen":null,"genre_en_jeu":null,"reference_decision_id":null,"discussion":null,"etat_discussion":"a_negocier","manque_discussion":"panne","facture_origine_id":null,"facture_origine_numero":null,"facture_origine_date":null,"prix_facture_origine":null,"quantite_origine":null,"ecart_demande":null,"prix_reference_garde":null,"somme_remboursee":null,"contacte_le":null,"contacte_par":null,"note_suivi":null,"note_suivi_le":null,"note_suivi_par":null}],"l3":[{"cle":"d1","decision_id":"d1","article_fournisseur_id":"x","fournisseur_id":null,"fournisseur":"","designation":null,"reference_fournisseur":null,"unite_prix":null,"decide_par":null,"decide_le":null,"decision_archivee_le":null,"resultat_id":null,"resultat":null,"prix_obtenu":null,"date_fin":"2026-12-01","note":null,"saisi_par":null,"saisi_le":null,"etat":"a_negocier","terminee_sans_resultat":false,"fin_le":null,"depuis":null,"jours_depuis":3,"en_retard":true,"prix_avant":null,"date_avant":null,"prix_moyen_avant":null,"mois_couverts_avant":null,"quantite_periode":null,"mois_couverts":null,"quantite_an":null,"surcout_an":null,"surcout_an_moyen":null,"economies_an":null,"economies_an_moyen":null,"en_jeu_an":null,"en_jeu_an_moyen":null,"genre_en_jeu":null,"reference_decision_id":null,"discussion":null,"etat_discussion":"a_negocier","manque_discussion":"absente","facture_origine_id":null,"facture_origine_numero":null,"facture_origine_date":null,"prix_facture_origine":null,"quantite_origine":null,"ecart_demande":null,"prix_reference_garde":null,"somme_remboursee":null,"contacte_le":null,"contacte_par":null,"note_suivi":null,"note_suivi_le":null,"note_suivi_par":null},{"cle":"d2","decision_id":"d2","article_fournisseur_id":"x","fournisseur_id":null,"fournisseur":"","designation":null,"reference_fournisseur":null,"unite_prix":null,"decide_par":null,"decide_le":"2026-12-03","decision_archivee_le":null,"resultat_id":null,"resultat":null,"prix_obtenu":null,"date_fin":null,"note":null,"saisi_par":null,"saisi_le":null,"etat":"a_negocier","terminee_sans_resultat":false,"fin_le":null,"depuis":null,"jours_depuis":null,"en_retard":false,"prix_avant":null,"date_avant":null,"prix_moyen_avant":null,"mois_couverts_avant":null,"quantite_periode":null,"mois_couverts":null,"quantite_an":null,"surcout_an":null,"surcout_an_moyen":null,"economies_an":null,"economies_an_moyen":null,"en_jeu_an":null,"en_jeu_an_moyen":null,"genre_en_jeu":null,"reference_decision_id":null,"discussion":null,"etat_discussion":"a_negocier","manque_discussion":"absente","facture_origine_id":null,"facture_origine_numero":null,"facture_origine_date":null,"prix_facture_origine":null,"quantite_origine":null,"ecart_demande":null,"prix_reference_garde":null,"somme_remboursee":null,"contacte_le":null,"contacte_par":null,"note_suivi":null,"note_suivi_le":null,"note_suivi_par":null}],"nd":{"cle":"d2","decision_id":"d2","article_fournisseur_id":"x","fournisseur_id":null,"fournisseur":"","designation":null,"reference_fournisseur":null,"unite_prix":null,"decide_par":null,"decide_le":"2026-12-03","decision_archivee_le":null,"resultat_id":null,"resultat":null,"prix_obtenu":null,"date_fin":null,"note":null,"saisi_par":null,"saisi_le":null,"etat":"a_negocier","terminee_sans_resultat":false,"fin_le":null,"depuis":null,"jours_depuis":null,"en_retard":false,"prix_avant":null,"date_avant":null,"prix_moyen_avant":null,"mois_couverts_avant":null,"quantite_periode":null,"mois_couverts":null,"quantite_an":null,"surcout_an":null,"surcout_an_moyen":null,"economies_an":null,"economies_an_moyen":null,"en_jeu_an":null,"en_jeu_an_moyen":null,"genre_en_jeu":null,"reference_decision_id":null,"discussion":null,"etat_discussion":"a_negocier","manque_discussion":"panne","facture_origine_id":null,"facture_origine_numero":null,"facture_origine_date":null,"prix_facture_origine":null,"quantite_origine":null,"ecart_demande":null,"prix_reference_garde":null,"somme_remboursee":null,"contacte_le":null,"contacte_par":null,"note_suivi":null,"note_suivi_le":null,"note_suivi_par":null},"nd2":{"cle":"d1","decision_id":"d1","article_fournisseur_id":"x","fournisseur_id":null,"fournisseur":"","designation":null,"reference_fournisseur":null,"unite_prix":null,"decide_par":null,"decide_le":null,"decision_archivee_le":null,"resultat_id":null,"resultat":null,"prix_obtenu":null,"date_fin":"2026-12-01","note":null,"saisi_par":null,"saisi_le":null,"etat":"a_negocier","terminee_sans_resultat":false,"fin_le":null,"depuis":null,"jours_depuis":3,"en_retard":true,"prix_avant":null,"date_avant":null,"prix_moyen_avant":null,"mois_couverts_avant":null,"quantite_periode":null,"mois_couverts":null,"quantite_an":null,"surcout_an":null,"surcout_an_moyen":null,"economies_an":null,"economies_an_moyen":null,"en_jeu_an":null,"en_jeu_an_moyen":null,"genre_en_jeu":null,"reference_decision_id":null,"discussion":{"decision_id":"d1","article_fournisseur_id":"x","etat":"accord","decision_archivee_le":null,"decide_par":null,"decide_le":null,"prix_decision":null,"contacte_le":null,"contacte_par":null,"facture_origine_id":"f1","facture_origine_numero":null,"facture_origine_date":null,"ligne_origine_id":null,"prix_facture_origine":null,"quantite_origine":null,"ecart_demande":null,"prix_reference_garde":null,"resultat_id":null,"resultat":null,"prix_obtenu":null,"somme_remboursee":null,"note_suivi":null,"note_suivi_le":null,"note_suivi_par":null},"etat_discussion":"accord","manque_discussion":null,"facture_origine_id":"f1","facture_origine_numero":null,"facture_origine_date":null,"prix_facture_origine":null,"quantite_origine":null,"ecart_demande":null,"prix_reference_garde":null,"somme_remboursee":null,"contacte_le":null,"contacte_par":null,"note_suivi":null,"note_suivi_le":null,"note_suivi_par":null},"nn":null,"jd":null,"eh":{"article_fournisseur_id":"5","nb_dates":3,"date_premier":null,"date_dernier":null,"prix_premier":null,"prix_dernier":null,"variation_pct":null,"article_reference_id":null,"coefficient":null,"en_hausse":true,"a_traiter":false,"decision_id":null,"decision":"","prix_decision":null,"date_prix_decision":null,"reference_decision":null,"coefficient_decision":null,"decide_par":"  ","decide_le":null},"VUE_HAUSSES":"v_hausses_etat","nb":19};
 
-test('P6 l’ordre de priorité est À traiter, À négocier, En discussion, Refusée, Accord obtenu, Prix accepté ; mots et classes figés', () => {
+test('P6 l’ordre de priorité est À décider, À négocier, En discussion, Refusée, Accord obtenu, Prix accepté ; mots et classes figés', () => {
   assert.deepEqual([...ORDRE_ETATS], ['a_traiter', 'a_negocier', 'en_discussion', 'refusee', 'accord', 'accepte']);
-  assert.deepEqual({ ...MOTS_ETATS }, { a_traiter: 'À traiter', accepte: 'Prix accepté', a_negocier: 'À négocier', en_discussion: 'En discussion', accord: 'Accord obtenu', refusee: 'Refusée' });
+  assert.deepEqual({ ...MOTS_ETATS }, { a_traiter: 'À décider', accepte: 'Prix accepté', a_negocier: 'À négocier', en_discussion: 'En discussion', accord: 'Accord obtenu', refusee: 'Refusée' });
   assert.deepEqual({ ...CLASSES_ETATS }, { a_traiter: 'ta-etat-neutre', accepte: 'ta-etat-neutre', a_negocier: 'ta-hausse-negocier', en_discussion: 'ct-pastille-discussion', accord: 'ta-hausse-acceptee', refusee: 'ta-hausse-negocier' });
   assert.equal(TITRE_COLONNE_ETAT, 'État');
   for (const m of Object.values(MOTS_ETATS)) assert.ok(m.length <= 15, m);
-  assert.equal(detailEtats({ a_traiter: 1, en_discussion: 2 }), '1 à traiter · 2 en discussion');
+  assert.equal(detailEtats({ a_traiter: 1, en_discussion: 2 }), '1 à décider · 2 en discussion');
 });
 
 test('P8 équivalence : etatLigne rend, pour chaque cas, EXACTEMENT les valeurs calculées avant le déplacement (le relais de tableauachats aussi)', () => {
@@ -146,7 +146,7 @@ test('P8 équivalence : etatLigne rend, pour chaque cas, EXACTEMENT les valeurs 
 
 test('P1 à P4 les six états : un article par état, le bon mot et la bonne classe ; pas d’état = rien', () => {
   const mot = (id) => etatLigne([id], hausses, negs)?.libelle ?? null;
-  assert.equal(mot('a1'), 'À traiter');
+  assert.equal(mot('a1'), 'À décider');
   assert.equal(mot('a3'), 'À négocier');
   assert.equal(mot('a4'), 'En discussion');
   assert.equal(mot('a6'), 'Refusée');
@@ -160,14 +160,14 @@ test('P1 à P4 les six états : un article par état, le bon mot et la bonne cla
 });
 
 test('P5 plusieurs articles d’états différents : le plus urgent + « +N » ; les articles sans état ne comptent pas ; la bulle détaille', () => {
-  // Ciment à traiter, sable et chaux en discussion, brique sans état (diapo 3 du dessin).
+  // Ciment à décider, sable et chaux en discussion, brique sans état (diapo 3 du dessin).
   const h = [H('ciment', { en_hausse: true, a_traiter: true }), H('brique')];
   const n = [N('sable', 's', 'en_discussion'), N('chaux', 'c', 'en_discussion')];
   const e = etatLigne(['ciment', 'sable', 'chaux', 'brique'], h, n);
   assert.equal(e.cle, 'a_traiter');
-  assert.equal(e.libelle, 'À traiter +2');
+  assert.equal(e.libelle, 'À décider +2');
   assert.equal(e.plus, 2);
-  assert.equal(e.bulle, '1 à traiter · 2 en discussion');
+  assert.equal(e.bulle, '1 à décider · 2 en discussion');
   const seul = etatLigne(['sable', 'chaux', 'brique'], h, n);
   assert.deepEqual([seul.libelle, seul.plus, seul.bulle], ['En discussion', 0, '']);
 });
@@ -201,7 +201,7 @@ test('P9 verrous de code : achatscommun et achatsarticles n’importent pas tabl
   // Aucun mot d’état écrit en dur dans la fiche de l’article (hors phrase d’aide qui les cite).
   for (const f of ['achatsarticles/fiche-article.js', 'achatsarticles/tableau-groupe.js']) {
     const sansAide = lire(f).split('\n').filter((l) => !/texteInfoComparaison|etatsNonLus/.test(l)).join('\n');
-    assert.doesNotMatch(sansAide, /'(À traiter|À négocier|En discussion|Refusée|Accord obtenu|Prix accepté)'/, f);
+    assert.doesNotMatch(sansAide, /'(À décider|À négocier|En discussion|Refusée|Accord obtenu|Prix accepté)'/, f);
   }
 });
 

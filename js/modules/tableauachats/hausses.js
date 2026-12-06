@@ -69,7 +69,7 @@ export function zoneDecision({ articleId, carte, hausses, filtres, surDecision =
   function dessiner() {
     const hausse = hausses[index()] ?? null;
     // Négociation des hausses (048, PR B1) : l'état vient de v_negociations (lue après l'affichage), jamais recalculé ici. `neg` : la négociation de la décision en cours ;
-    // `res` : sa pastille de résultat (Négocié, Refusé, Terminé), sinon null. Partie 2 : `neg` sert aussi à la phrase du retour « à traiter » (prix négocié dépassé).
+    // `res` : sa pastille de résultat (Négocié, Refusé, Terminé), sinon null. Partie 2 : `neg` sert aussi à la phrase du retour « à décider » (prix négocié dépassé).
     const neg = hausse ? negociation(articleId, hausse.decision_id ?? null) : null;
     const e = etatZone({ hausse, carte, filtres, moi, ouvert, negociation: neg });
     const res = pastilleResultat(neg, moi);

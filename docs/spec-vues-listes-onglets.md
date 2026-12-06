@@ -41,7 +41,7 @@ Tous les chiffres de taille sont des **estimations non mesurées**.
 | D4 | Bouton « Archives » seulement sur les écrans Kanban (Affaires, Projets, Devis s'il garde son Kanban). Ailleurs : une vue « Archivées ». |
 | D5 | Kanban seulement là où les fiches avancent par étapes. Celui des Factures est retiré quand facture-dev remplace Factures, après essai de Jérôme. L'ancienne page reste pendant l'essai. |
 | D6 | Le menu « Négociations » ouvre la vue « À traiter » : chiffre du menu = nombre de lignes. |
-| D7 | Hausses : on garde l'écran, on ajoute le bouton Vue. Les pastilles « À traiter » et « À négocier » deviennent des vues. |
+| D7 | Hausses : on garde l'écran, on ajoute le bouton Vue. Les pastilles « À décider » et « À négocier » deviennent des vues. |
 | D8 | Mêmes colonnes pour toutes les vues d'une liste. En plus : un bouton « Colonnes » (cocher / décocher, gardé par personne). |
 | D9 | Chiffre au menu seulement pour les vues « à traiter ». |
 | D10 | Extension au CRM : décidée après le pilote. |
@@ -127,15 +127,15 @@ Lecture : **Présente** = gardée telle quelle. **Différente** = gardée mais c
 |---|---|---|---|---|
 | H1 | Onglet du Tableau de bord des achats, lignes = groupes d'articles | `ecran.js` l.27, l.64 | Présente | L'écran est gardé (D7). |
 | H2 | Pastilles combinables : « À rapprocher », « Suggestions IA à valider », « Rapprochés », « Poids € », « Hausses seulement » | l.287-305 ; `prix.js` l.120-124 | Présente | Restent des pastilles. |
-| H3 | Pastille « À traiter N » (allumée par le menu) | l.312-316 | Différente | Devient la vue « À traiter » (D7). |
+| H3 | Pastille « À décider N » (allumée par le menu) | l.312-316 | Différente | Devient la vue « À décider » (D7). |
 | H4 | Pastille « À négocier N » | l.307-310 | Différente | Devient la vue « À négocier » (D7). |
-| H5 | « À traiter » et « À négocier » peuvent être allumées ensemble | l.307-316 | À vérifier | Deux vues ne se cumulent pas. Voir Q3. |
+| H5 | « À décider » et « À négocier » peuvent être allumées ensemble | l.307-316 | À vérifier | Deux vues ne se cumulent pas. Voir Q3. |
 | H6 | Détail du groupe choisi, sous le tableau : cartes, courbe, décision | l.92-190, l.264 | Présente | Le groupe ouvert fait partie de l'état gardé. |
 | H7 | Boutons « Accepter le nouveau prix », « Prévoir une négociation » ; « Retire les filtres pour décider » | `hausses-logique.js` l.12-20, l.57 | Présente | Une vue fournie ne bloque pas la décision ; un filtre Période ou Chantier ajouté la bloque comme aujourd'hui. |
 | H8 | Filtres communs Période et Chantier, recherche, tri, pagination | `ecran.js` l.66 ; l.239 | Présente | – |
-| H9 | Adresse `tableauachats/tableau/hausses` ; elle redevient celle du tableau quand « À traiter » est éteinte | `ecran.js` l.65, l.109 | Différente | L'adresse désigne la vue ; l'ancienne reste servie. |
-| H10 | Pastille « À traiter » cachée si la base ne répond pas | l.330 | Différente | La vue reste dans la liste, grisée, avec ⓘ (chapitre 9, M9). |
-| H11 | Chiffre du menu = articles à traiter comptés par la base | `donnees.js` l.85-88 | À vérifier | Le chiffre compte des articles, l'écran montre des groupes. Voir Q4. |
+| H9 | Adresse `tableauachats/tableau/hausses` ; elle redevient celle du tableau quand « À décider » est éteinte | `ecran.js` l.65, l.109 | Différente | L'adresse désigne la vue ; l'ancienne reste servie. |
+| H10 | Pastille « À décider » cachée si la base ne répond pas | l.330 | Différente | La vue reste dans la liste, grisée, avec ⓘ (chapitre 9, M9). |
+| H11 | Chiffre du menu = articles à décider comptés par la base | `donnees.js` l.85-88 | À vérifier | Le chiffre compte des articles, l'écran montre des groupes. Voir Q4. |
 
 ---
 
@@ -180,7 +180,7 @@ Ce que ce test remplace : aujourd'hui « facture à contrôler » est écrit à 
 | Négociations | En cours | État = À négocier ou Négociée | non |
 | Négociations | Toutes | aucun | non |
 | Négociations | Fermées | État = Terminée ou Refusée | non |
-| Hausses | À traiter | hausses à traiter (Poids € A, sans décision à jour) | oui |
+| Hausses | À décider | hausses à décider (Poids € A, sans décision à jour) | oui |
 | Hausses | À négocier | décision en cours = À négocier | non |
 | Hausses | Tous les prix | aucun | non |
 
@@ -356,7 +356,7 @@ M1 à M4 changent l'affichage d'aujourd'hui (« Fournisseur inconnu », « Chant
 |---|---|---|---|
 | Q1 | Les pastilles de filtres actifs (F8) disparaissent-elles au profit de la phrase sous le titre ? | Oui | Deux affichages de la même chose embrouillent. |
 | Q2 | Les totaux « avec / sans factures de test » (F19) vivent dans les têtes du Kanban : où vont-ils quand le Kanban part ? | Dans la phrase sous le titre (« dont N de test ») | Ne pas perdre l'information. |
-| Q3 | Hausses : « À traiter » et « À négocier » pouvaient s'allumer ensemble (H5). On accepte de perdre ce cumul ? | Oui | Les deux listes ne se recoupent pas (une hausse à négocier n'est plus « à traiter », `hausses-logique.js` l.119). À confirmer à l'essai. |
+| Q3 | Hausses : « À décider » et « À négocier » pouvaient s'allumer ensemble (H5). On accepte de perdre ce cumul ? | Oui | Les deux listes ne se recoupent pas (une hausse à négocier n'est plus « à décider », `hausses-logique.js` l.119). À confirmer à l'essai. |
 | Q4 | Hausses : le chiffre du menu compte des articles, l'écran montre des groupes (H11). Quel nombre fait foi ? | Le nombre d'articles, écrit tel quel dans la phrase (« N articles dans M groupes ») | Garder le chiffre que tu connais. |
 | Q5 | Changer de vue retire-t-il les filtres ajoutés ? | Oui, la recherche aussi | Une vue = un point de départ propre. |
 | Q6 | Une colonne décochée reste-t-elle dans l'export ? | Oui | L'export sert à tout sauvegarder. |

@@ -560,8 +560,8 @@ export const GROUPES_MENU = geler([
         { module: 'achatsfactures', libelle: 'BL et factures à rapprocher', icone: 'arrow-right-left', bientot: true },
       ] },
       { titre: 'Surveiller les prix', entrees: [
-        // Plan C8 (dessin validé le 30/11/2026, point 1) : le nombre de hausses à traiter (Poids € A, sans décision), compté par la base ; le nombre seul dans le badge (« 20 »).
-        { module: 'tableauachats', chemin: 'tableauachats/tableau/hausses', libelle: 'Hausses de prix', icone: 'arrow-up', compteur: { cle: 'achats.hausses-a-traiter', couleur: 'jaune', texte: 'hausses à traiter' } },
+        // Plan C8 (dessin validé le 30/11/2026, point 1) : le nombre de hausses à décider (Poids € A, sans décision), compté par la base ; le nombre seul dans le badge (« 20 »).
+        { module: 'tableauachats', chemin: 'tableauachats/tableau/hausses', libelle: 'Hausses de prix', icone: 'arrow-up', compteur: { cle: 'achats.hausses-a-traiter', couleur: 'jaune', texte: 'hausses à décider' } },
         // Négociation des hausses (dessin validé le 01/12/2026, v3b 1a-1b) : l'écran « Négociations » ; le nombre jaune = les négociations à traiter (« À négocier » sans résultat), compté par la base.
         { module: 'tableauachats', chemin: 'tableauachats/negociations', libelle: 'Négociations', icone: 'handshake', compteur: { cle: 'achats.negociations-a-traiter', couleur: 'jaune', texte: 'négociations à traiter' } },
         { module: 'achatsarticles', chemin: 'achatsarticles/liste/suggestions', libelle: 'Articles à rapprocher', icone: 'tag', compteur: { cle: 'achats.articles-suggestions', couleur: 'gris' } },

@@ -1,6 +1,6 @@
 // Module Achats « Tableau de bord 2 », onglet « Prix et hausses » (043, idée 13, proposition A validée par Jérôme le 30/11/2026) : LOGIQUE PURE de la zone de décision
 // d'une carte (boutons « Accepter le nouveau prix », « À négocier » ; pastilles d'état « Prix accepté », « À négocier » ; « Changer de fournisseur » retiré à la demande de Jérôme le 30/11/2026 : on gère des achats, pas des commandes). Aucun réseau, aucun écran : testée par node. L'écriture est dans hausses.js (seul fichier qui écrit).
-// La règle (« en hausse », « à traiter ») est celle de la base (v_hausses_etat, migration 043) : ce fichier ne la recalcule pas, il dit quoi montrer.
+// La règle (« en hausse », « à décider ») est celle de la base (v_hausses_etat, migration 043) : ce fichier ne la recalcule pas, il dit quoi montrer.
 import { formater } from './formats.js';
 import { filtresParDefaut, dateJourFichier } from './filtrage.js';
 import { moisAvant, periodeAchats } from '../achatscommun/periode.js';
@@ -44,13 +44,13 @@ export function filtresBloquent(filtres, t = undefined) {
 
 const prix = (v, unite) => `${formater(v, 'prix')}${unite ? ` / ${unite}` : ''}`;
 /**
- * La phrase au-dessus des boutons quand une décision existe mais que l'article est de nouveau « à traiter » : le prix a remonté (dessin validé), sinon le
+ * La phrase au-dessus des boutons quand une décision existe mais que l'article est de nouveau « à décider » : le prix a remonté (dessin validé), sinon le
  * rapprochement a changé (autre référence ou autre coefficient), sinon la décision parle d'un prix sorti de la période de l'espace. Avant elles (partie 2) : le dernier prix
  * dépasse le prix de référence (« Le dernier prix (100,00 € / palette) dépasse le prix de référence du 02/12 (95,00 €) »).
  */
 export function phraseRetour(hausse, unite = '', negociation = null) {
   if (!hausse || !hausse.decision || !hausse.a_traiter) return null;
-  // Partie 2 (règle unique du 02/12/2026) : le prix NÉGOCIÉ est le prix de référence ; un dernier prix au-dessus (au centime, comme la base) fait revenir l'article « à traiter ».
+  // Partie 2 (règle unique du 02/12/2026) : le prix NÉGOCIÉ est le prix de référence ; un dernier prix au-dessus (au centime, comme la base) fait revenir l'article « à décider ».
   // `negociation` : la ligne de v_negociations de la décision en cours (facultative).
   // Correction C3 (02/12/2026) : les MÊMES conditions que la base (v_hausses_etat, 051) : le dernier achat est daté APRÈS le jour (Paris) du résultat, et le
   // rapprochement d'aujourd'hui est celui de la décision (même article de référence, même coefficient). Sinon cette phrase serait fausse (un vieux prix d'avant la
@@ -119,7 +119,7 @@ export const corpsDecision = (hausse, decision) => ({
   article_fournisseur_id: hausse.article_fournisseur_id, decision, date_prix_dernier: hausse.date_dernier, prix_dernier: prixEnvoye(hausse.prix_dernier),
 });
 
-/** L'état de l'article après une décision réussie (sans relire la base) : décision en cours, plus « à traiter ». */
+/** L'état de l'article après une décision réussie (sans relire la base) : décision en cours, plus « à décider ». */
 export const apresDecision = (hausse, decision, { moi = '', id = null, maintenant = new Date() } = {}) => ({
   ...hausse, a_traiter: false, decision, decision_id: id ?? hausse.decision_id ?? null, prix_decision: hausse.prix_dernier, date_prix_decision: hausse.date_dernier,
   reference_decision: hausse.article_reference_id, coefficient_decision: hausse.coefficient, decide_par: moi || hausse.decide_par, decide_le: maintenant.toISOString(),
@@ -130,8 +130,8 @@ export const apresDecision = (hausse, decision, { moi = '', id = null, maintenan
 export const aNegocier = (hausses) => new Set((hausses ?? []).filter((x) => !x.a_traiter && x.decision === 'a_negocier').map((x) => x.article_fournisseur_id));
 
 /**
- * Plan C8 (dessin validé, point 1) : « À traiter » (pastille de la barre) : les articles de v_hausses_a_traiter (en hausse, sans décision à jour, Poids € A : le MÊME
- * nombre que le compteur du menu), moins ceux décidés depuis la lecture (leur ligne de v_hausses_etat n'est plus « à traiter »). `ids` : null si la vue est illisible.
+ * Plan C8 (dessin validé, point 1) : « À décider » (pastille de la barre) : les articles de v_hausses_a_traiter (en hausse, sans décision à jour, Poids € A : le MÊME
+ * nombre que le compteur du menu), moins ceux décidés depuis la lecture (leur ligne de v_hausses_etat n'est plus « à décider »). `ids` : null si la vue est illisible.
  */
 export function aTraiter(ids, hausses) {
   if (!ids) return new Set();

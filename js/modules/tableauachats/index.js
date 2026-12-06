@@ -23,11 +23,11 @@ export function arreter() {
   E.charges()?.arreterEcrans(); // l'écran monté ; rien à arrêter si aucun écran n'a été ouvert
 }
 
-/** Compteur du menu par métiers (A21, plan C8) : nombre de hausses à traiter, compté par la base. Une erreur de lecture est levée (la coque n'affiche rien). */
+/** Compteur du menu par métiers (A21, plan C8) : nombre de hausses à décider, compté par la base. Une erreur de lecture est levée (la coque n'affiche rien). */
 export async function lireCompteurMenu(cle) {
   if (cle === CLE_COMPTEUR_NEGOCIATIONS) return lireNegociationsPartage(() => compterNegociations()); // « Négociations » : compté par la base, null si la vue n'existe pas encore (jamais un faux 0)
   if (cle !== CLE_COMPTEUR_HAUSSES) return null;
-  // Étape 3 : écran ouvert par tableau/hausses et première lecture des prix en cours : il annonce lui-même ce nombre (même vue que la pastille « À traiter »), pas de seconde lecture.
+  // Étape 3 : écran ouvert par tableau/hausses et première lecture des prix en cours : il annonce lui-même ce nombre (même vue que la pastille « À décider »), pas de seconde lecture.
   // Au moindre doute (lecture ratée, vue absente, liste coupée, accès non réglé, écran quitté avant la fin) : on compte comme avant, et on annonce le résultat (le menu a peut-être abandonné entre-temps).
   // Un écran du module est en train d'arriver (ecrans.js demandé, pas encore là : page rechargée sur tableau/hausses) : on l'attend, c'est lui qui pose le nombre.
   if (E.enCours()) await E.charger().catch(() => null);

@@ -2108,7 +2108,7 @@ test('C8-12 Réglages > Achats : « Période de comparaison des prix » 24 mois 
   await expect(choix).toBeEnabled();
   await expect(choix).toHaveValue('24');
   expect(await choix.locator('option').allTextContents()).toEqual(['24 mois', '12 mois']);
-  await expect(section.locator('[data-role="periode-aide"]')).toHaveText('Changer la période recalcule le Poids € et les hausses à traiter.');
+  await expect(section.locator('[data-role="periode-aide"]')).toHaveText('Changer la période recalcule le Poids € et les hausses à décider.');
   expect(await sansDefilementHorizontal(page)).toBe(true);
   await capturer(page, info, 'C8-12-reglage-24');
   const comptes = () => page.evaluate(() => window.__base.etat.lectures.filter((t) => t === 'v_hausses_a_traiter').length);
