@@ -59,6 +59,7 @@ function jeu(x = {}) {
 
 /** Pose la connexion et le faux réseau. `window.__mode` : negociations ('panne' | 'absente'), calculs ('panne' | 'absente'), factures ('panne'), totaux ('panne') ; `window.__lectures` compte les lectures par vue. */
 async function poserBase(page, donnees = jeu(), modes = {}) {
+  await page.addInitScript(() => { window.__fournisseursAncienne = true; }); // ces tests décrivent l'ancienne fiche dans la page (repli sans onglets) : crochet des émulateurs
   await ecrireDocument('base_parametres/connexion', CONNEXION());
   await page.addInitScript(([d, m]) => {
     const etat = JSON.parse(JSON.stringify(d));
@@ -250,7 +251,7 @@ test('B4-6 la liste et la fiche s’affichent d’abord : le cadre dit « Lectur
   expect(lectures.v_negociations).toBe(1);
   expect(lectures.v_negociations_totaux).toBe(1);
   expect(lectures.v_hausses_calcul_surcout).toBe(1);
-  expect(lectures.v_td_fournisseurs_factures).toBe(1);
+  expect(lectures.v_td_fournisseurs_factures).toBe(2); // une pour la colonne « Total dépensé » de la liste, une pour les lettres du cadre de la fiche
   await capturer(page, info, 'B4-6-lecture-puis-cadre');
 });
 

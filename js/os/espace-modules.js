@@ -20,6 +20,7 @@ import { actionsDuPortail } from './portail-actions.js';
 import { blocIntrouvablePortail } from './portail-introuvable.js';
 import { h, icone, vider, remplir } from './ui.js';
 import { monterModules } from './montage.js';
+import { saisieDeRoute } from './recherche-logique.js';
 import { demarrer as demarrerSocle, arreter as arreterSocle } from '../modules/crm/donnees.js';
 
 /**
@@ -71,6 +72,22 @@ export async function ouvrirEspaceModules(racine, { client, marque, compte, acti
         vue = { cle: 'reglages', quitter: null };
       }
       vue.quitter = monterReglages(coquille.contenu, segs, { apis, actifs, chezClient: true, client, nomEspace: marque.nom, marque, fiche, compte, surMarque, surDeconnexion });
+      coquille.activer(segs.join('/'));
+      return;
+    }
+    const saisieRecherche = saisieDeRoute(segs.join('/')); // page « Résultats » de la recherche globale (H5, décision 11) : écran de la coque, servi quels que soient les modules actifs
+    if (saisieRecherche !== null) {
+      const cleRecherche = `recherche:${saisieRecherche}`;
+      if (vue?.cle !== cleRecherche) { vue?.quitter?.(); vider(coquille.contenu); vue = { cle: cleRecherche, quitter: null }; }
+      import('./recherche-resultats.js').then((mod) => {
+        if (vue?.cle !== cleRecherche) return;
+        vider(coquille.contenu);
+        vue.quitter?.();
+        vue.quitter = mod.monterResultats(coquille.contenu, { saisie: saisieRecherche, chercher: coquille.rechercherTout, ouvrir: coquille.ouvrirDansOnglet });
+      }).catch((e) => {
+        console.warn(e);
+        if (vue?.cle === cleRecherche) { vider(coquille.contenu); coquille.contenu.append(h('p', { class: 'erreur', role: 'alert' }, 'Impossible d’ouvrir cet écran pour le moment. Réessaie.')); }
+      });
       coquille.activer(segs.join('/'));
       return;
     }

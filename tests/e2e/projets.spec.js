@@ -6,6 +6,7 @@ import { fileURLToPath } from 'node:url';
 import {
   test, expect, connecter, allerA, allerAuxReglagesCrm, creerPersonne, creerOrganisation, creerAffaire, creerProjet, creerTacheProjet, creerActivite, lireDocument, listerDocuments, ecrireDocument,
   jour, estTelephone, valeurObjectif, JEROME, ouvrirDocuments,
+  cocherFiltre,
 } from './outils.js';
 
 // Les scénarios de ce fichier sont indépendants (chacun repart d'une base vide) : ils se répartissent sur plusieurs workers.
@@ -354,14 +355,14 @@ test('C29 liste, filtres, recherche et recherche globale', async ({ page }) => {
   // filtres : une pastille par filtre, retirable
   await page.locator('[data-action="filtres"]').click();
   await expect(dialogue(page).getByText('Nature', { exact: true })).toHaveCount(0); // plus de filtre « Nature »
-  await dialogue(page).getByLabel('Terminé').check();
+  await cocherFiltre(dialogue(page).getByLabel('Terminé'));
   await dialogue(page).getByRole('button', { name: 'Appliquer' }).click();
   await expect(page.locator('.carte-projet')).toHaveCount(1);
   await expect(page.locator('.pastille-filtre')).toContainText('Statut : Terminé');
   await page.getByRole('button', { name: /Retirer le filtre/ }).click();
   await expect(page.locator('.carte-projet')).toHaveCount(3);
   await page.locator('[data-action="filtres"]').click();
-  await dialogue(page).getByLabel('En retard').check();
+  await cocherFiltre(dialogue(page).getByLabel('En retard'));
   await dialogue(page).getByRole('button', { name: 'Appliquer' }).click();
   await expect(page.locator('.carte-projet')).toHaveCount(1);
   await expect(page.locator('.carte-projet[data-projet="pr2"]')).toBeVisible();
@@ -382,7 +383,7 @@ test('C29 liste, filtres, recherche et recherche globale', async ({ page }) => {
   await page.locator('[data-role="recherche-globale"]').fill('carrel');
   const globaleListe = page.locator('.recherche-globale .suggestions');
   await expect(globaleListe).toContainText('Projets');
-  await expect(globaleListe.locator('.suggestion')).toHaveCount(2);
+  await expect(globaleListe.locator('.suggestion:not(.suggestion-pied)')).toHaveCount(2); // le pied « Voir tous les résultats » (H5, 05/12/2026) n'est pas un résultat
   await page.locator('[data-role="recherche-globale"]').fill('ancien chantier');
   await expect(globaleListe.locator('.suggestion')).toHaveCount(0);
 });
@@ -400,8 +401,8 @@ test('C29 filtres enregistrés : enregistrer, effacer puis réappliquer, renomme
   await page.keyboard.press('Escape');
   // poser deux filtres puis les enregistrer
   await page.locator('[data-action="filtres"]').click();
-  await dialogue(page).getByLabel('Terminé').check();
-  await dialogue(page).getByLabel('Découverte').check();
+  await cocherFiltre(dialogue(page).getByLabel('Terminé'));
+  await cocherFiltre(dialogue(page).getByLabel('Découverte'));
   await dialogue(page).getByRole('button', { name: 'Appliquer' }).click();
   await expect(page.locator('.carte-projet')).toHaveCount(1);
   await page.locator('[data-action="filtres-enregistres"]').click();
@@ -855,7 +856,7 @@ test('C31 le retard d’une tâche rend le projet « en retard » : badge, pasti
   await expect(page.locator('.carte-projet[data-projet="pr2"] .badge-retard')).toHaveCount(0);
   await expect(page.locator('.carte-projet[data-projet="pr2"] .pastille-activite.verte')).toBeVisible();
   await page.locator('[data-action="filtres"]').click();
-  await dialogue(page).getByLabel('En retard').check();
+  await cocherFiltre(dialogue(page).getByLabel('En retard'));
   await dialogue(page).getByRole('button', { name: 'Appliquer' }).click();
   await expect(page.locator('.carte-projet')).toHaveCount(1);
   await expect(page.locator('.carte-projet[data-projet="pr1"]')).toBeVisible();

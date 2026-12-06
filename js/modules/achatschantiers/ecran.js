@@ -8,6 +8,7 @@
 // filtrée) ; chaque colonne se trie ; la ligne ouvre la fenêtre du chantier. Le Kanban, la Liste et les Archives ont les mêmes filtres.
 import { h, icone, remplir, dialogue, confirmer, toast, ouvrirMenu, lirePreference, ecrirePreference, valeurManquante } from '../../os/ui.js';
 import { groupeContient, groupeIntervalle, amenerGroupe, entonnoirColonne } from '../../os/filtres-colonnes.js';
+import { listeACases, enListeDeroulante } from '../../os/liste-a-cases.js';
 import { lien, naviguer } from '../../os/router.js';
 import { clientBase, actionsBase, verifierAcces } from '../../os/acces-base.js';
 import { CODES_A_RECHARGER } from '../../os/actions-metier.js';
@@ -15,6 +16,9 @@ import { enteteListe, barreListe, basculeVues } from '../crm/barre-liste.js';
 import { texteAcces } from '../achatscommun/etat.js';
 import { creerDonnees } from './donnees.js';
 import { creerMagasinFavoris, GENRE_CHANTIER } from './favoris.js';
+import { posteDeChantier } from '../achatscommun/onglet-chantier-liens.js';
+import { ongletsPossibles } from '../achatscommun/onglets-possibles.js';
+import { motNiveau, niveauMauvais } from './fiche-logique.js';
 import { chantiersCsv, nomFichierExport, TEXTE_RIEN_A_EXPORTER } from './export-csv.js';
 import { fenetreChantier } from './fenetre.js';
 import { boutonEtoile, selecteurTri, boutonFiltres, etatVide, etatErreur, chargement, telechargerTexte } from './composants.js';
@@ -55,7 +59,7 @@ const COLONNES = [
 
 /**
  * Fenêtre « Filtres » (vue table, A39) : un groupe par colonne, dans l'ordre des colonnes du tableau. Code et Chantier : contient (et, sous Chantier, Client : contient, le
- * filtre d'avant) ; Statut : valeurs (4, cases en ligne) ; Budget HT et Part du budget : de … à … ; Début et Fin prévue : du … au …. La recherche garde son propre champ.
+ * filtre d'avant) ; Statut : valeurs (4 : liste à cases) ; Budget HT et Part du budget : de … à … ; Début et Fin prévue : du … au …. La recherche garde son propre champ.
  * `groupe` : colonne sur laquelle ouvrir la fenêtre (clic sur l'entonnoir de son en-tête). `chiffresDisponibles` : faux quand la vue des chiffres n'a pas pu être lue.
  * Renvoie les nouveaux critères, ou null si on ferme sans choisir.
  */
@@ -63,10 +67,14 @@ async function fenetreFiltres(criteres, { groupe = null, chiffresDisponibles = t
   let brouillon = { ...CRITERES_CHANTIERS_VIDES, ...criteres, statuts: [...(criteres.statuts ?? [])] };
   const champ = (cle) => (v) => { brouillon = { ...brouillon, [cle]: v }; };
   const bornes = (de, a) => ({ de: x, a: y }) => { brouillon = { ...brouillon, [de]: x, [a]: y }; };
-  const statuts = h('fieldset', { class: 'bloc-champ groupe-cases', dataset: { groupe: 'statut', type: 'valeurs' } }, h('legend', { class: 'etiquette' }, 'Statut'),
-    h('div', { class: 'cases' }, STATUTS_CHANTIER.map((s) => h('label', { class: 'case' },
+  // Règle du 01/12/2026 : plus de 3 choix = liste déroulante à cases avec « Rechercher » (js/os/liste-a-cases.js) ; 3 au plus = cases en ligne.
+  const changerStatuts = (valeurs) => { brouillon = { ...brouillon, statuts: [...valeurs] }; };
+  const corpsStatuts = enListeDeroulante(STATUTS_CHANTIER.length)
+    ? listeACases({ libelle: 'Statut', cle: 'statuts', options: STATUTS_CHANTIER.map((s) => ({ valeur: s.id, libelle: s.libelle })), choisis: brouillon.statuts, libelleTout: 'Tous', surChange: changerStatuts }).element
+    : h('div', { class: 'cases' }, STATUTS_CHANTIER.map((s) => h('label', { class: 'case' },
       h('input', { type: 'checkbox', checked: brouillon.statuts.includes(s.id), dataset: { cle: 'statuts', valeur: s.id },
-        onchange: (e) => { brouillon = { ...brouillon, statuts: e.target.checked ? [...brouillon.statuts, s.id] : brouillon.statuts.filter((x) => x !== s.id) }; } }), s.libelle))));
+        onchange: (e) => { brouillon = { ...brouillon, statuts: e.target.checked ? [...brouillon.statuts, s.id] : brouillon.statuts.filter((x) => x !== s.id) }; } }), s.libelle)));
+  const statuts = h('fieldset', { class: 'bloc-champ groupe-cases', dataset: { groupe: 'statut', type: 'valeurs' } }, h('legend', { class: 'etiquette' }, 'Statut'), corpsStatuts);
   // Part du budget : un pourcentage (le groupe commun « de … à … » écrit « € » : on le remplace par « % »).
   const part = groupeIntervalle({ type: 'montant', cle: 'part', libelle: 'Part du budget', de: brouillon.partDe, a: brouillon.partA, cles: { de: 'partDe', a: 'partA' }, surChange: bornes('partDe', 'partA') });
   for (const u of part.querySelectorAll('.filtre-unite')) u.textContent = '%';
@@ -90,12 +98,25 @@ async function fenetreFiltres(criteres, { groupe = null, chiffresDisponibles = t
   return null;
 }
 
+/** Les critères de départ : ceux gardés dans l'onglet de la liste (formes vérifiées une à une), sinon vides. */
+function criteresDepart(etat) {
+  const c = etat?.criteres;
+  const r = { ...CRITERES_CHANTIERS_VIDES, statuts: [] };
+  if (!c || typeof c !== 'object') return r;
+  for (const cle of Object.keys(CRITERES_CHANTIERS_VIDES)) {
+    if (Array.isArray(CRITERES_CHANTIERS_VIDES[cle])) r[cle] = Array.isArray(c[cle]) ? c[cle].filter((x) => typeof x === 'string') : [];
+    else r[cle] = typeof c[cle] === 'string' ? c[cle] : '';
+  }
+  return r;
+}
+
 /**
  * Monte l'écran dans `conteneur`. Renvoie la fonction d'arrêt (la réponse tardive d'un écran quitté est ignorée).
+ * `poste` : l'onglet de travail donné par la coque (onglets à deux niveaux) ; sans lui, la liste fait ce qu'elle faisait avant (la ligne ouvre la fenêtre « Modifier »).
  * `seul` : identifiant d'un chantier (adresse « achatschantiers/liste/<id> », ouverte par une petite maison du village de l'accueil) : l'écran ne montre que lui,
  * archivé ou non, quelle que soit la vue, avec une pastille « Chantier : … » dont la croix ramène à la liste complète. Absent de la liste : un état vide calme.
  */
-export function rendreEcran(conteneur, { seul = null } = {}) {
+export function rendreEcran(conteneur, { seul = null, poste = null } = {}) {
   let vivant = true;
   let etatAcces = 'chargement'; // chargement | connecte | non-regle | reconnexion | illisible
   let chantiers = [];
@@ -105,8 +126,20 @@ export function rendreEcran(conteneur, { seul = null } = {}) {
   let avertissement = '';
   let occupe = false;
   let numeroLecture = 0;
-  let criteres = { ...CRITERES_CHANTIERS_VIDES };
-  let vue = lireVueChantiers(lirePreference('vue.achatschantiers', ''));
+  // Onglets à deux niveaux : la recherche, les filtres et la vue sont gardés dans l'onglet de la liste (`poste.garder`) et repris au retour ; un état illisible = critères vides.
+  let criteres = seul === null ? criteresDepart(poste?.etat) : { ...CRITERES_CHANTIERS_VIDES };
+  let vue = ['kanban', 'liste', 'archives'].includes(poste?.etat?.vue) && seul === null ? poste.etat.vue : lireVueChantiers(lirePreference('vue.achatschantiers', ''));
+  let defilementRepris = false;
+  let dernierDefilement = Number.isFinite(poste?.etat?.defilement) ? poste.etat.defilement : 0; // la DERNIÈRE position vue : garderEtat ne réécrit jamais celle du montage
+  // Un clic de ligne ouvre l'ONGLET du chantier avec la coque d'onglets ET le module Factures dans le menu ; sinon la fenêtre « Modifier » comme avant (repli : rien ne se perd).
+  const ongletsActifs = () => Boolean(poste?.ouvrirOnglet) && ongletsPossibles();
+  const garderEtat = (avecDefilement = false) => {
+    if (seul !== null) return; // la vue d'un seul chantier (village de l'accueil) n'écrase pas l'état de la liste
+    if (avecDefilement) dernierDefilement = Math.max(0, Math.round(conteneur.scrollTop));
+    try {
+      poste?.garder?.({ criteres: JSON.parse(JSON.stringify(criteres)), vue, defilement: dernierDefilement });
+    } catch { /* l'état de l'onglet n'est pas gardé : la liste marche quand même */ }
+  };
   let tri = lireTriChantiers(lirePreference('tri.achatschantiers', ''));
   const donnees = () => creerDonnees({ client: clientBase(), actions: actionsBase() });
   const favoris = creerMagasinFavoris((genre, cle) => donnees().basculerFavori(genre, cle));
@@ -204,19 +237,32 @@ export function rendreEcran(conteneur, { seul = null } = {}) {
   const cellulePart = (c) => {
     const pct = pourcentage(c);
     if (pct === null) return manque(BULLES_CHANTIER.sansBudgetCalcul, 'Part du budget');
-    return pct === TEXTE_PAS_DISPONIBLE ? manque(BULLES_CHANTIER.pasDisponible, 'Part du budget') : pct;
+    if (pct === TEXTE_PAS_DISPONIBLE) return manque(BULLES_CHANTIER.pasDisponible, 'Part du budget');
+    // D5 (05/12/2026) : le niveau EN MOTS à côté du pourcentage quand il est mauvais (le même mot que la fiche) ; sinon rien de plus. La couleur n'est jamais seule.
+    const niveau = chiffres?.get(c.id)?.niveau;
+    return niveauMauvais(niveau) ? [pct, ' · ', h('span', { class: `fc-niveau niveau-${niveau}`, dataset: { role: 'niveau-budget', niveau } }, motNiveau(niveau))] : pct;
   };
   const dateOuManque = (v, libelle) => (v ? dateFr(v) : manque(BULLES_CHANTIER.date, libelle));
 
   /** Ouvre la fiche (la fenêtre « Modifier ») au clic, ou avec Entrée sur l'élément qui a le focus ; même chemin pour la carte du Kanban et la ligne de la Liste.
    *  Un clic sur un bouton ou un lien de l'élément (étoile, menu « … ») ne l'ouvre pas. */
-  const surOuverture = (c) => (e) => { if (e.type === 'click' ? !e.target.closest('a, button') : (e.key === 'Enter' && e.target === e.currentTarget)) ouvrirFenetre(c); };
+  const surOuverture = (c) => (e) => { if (e.type === 'click' ? !e.target.closest('a, button') : (e.key === 'Enter' && e.target === e.currentTarget)) ouvrirChantier(c); };
+  const libelleOuverture = () => (ongletsActifs() ? 'Ouvrir le chantier' : 'Modifier le chantier');
+  /** Ouvre l'onglet du chantier (le même quel que soit l'écran d'arrivée) ; sans onglet possible ou en cas d'erreur de la coque, la fenêtre « Modifier » comme avant. */
+  function ouvrirChantier(c) {
+    // Q5 (06/12/2026) : un chantier ARCHIVÉ ouvre sa fiche dans l'onglet (lecture seule, mention « Chantier archivé ») ; sans onglet possible il n'ouvre rien (la fenêtre « Modifier » ne sert pas à un archivé).
+    if (estArchive(c) && !ongletsActifs()) return;
+    if (ongletsActifs()) {
+      try { garderEtat(true); poste.ouvrirOnglet(posteDeChantier(c.id, c.nom)); return; } catch (e) { console.warn('Chantiers : onglet non ouvert', e?.message); }
+    }
+    void ouvrirFenetre(c);
+  }
 
   function carte(c) {
     const titre = libelleChantier(c);
     const pct = pourcentage(c);
     return h('article', {
-      class: 'carte-affaire', tabIndex: 0, dataset: { chantier: c.id }, 'aria-label': `Modifier le chantier : ${titre}`,
+      class: 'carte-affaire', tabIndex: 0, dataset: { chantier: c.id }, 'aria-label': `${libelleOuverture()} : ${titre}`,
       onclick: surOuverture(c), onkeydown: surOuverture(c),
     },
     h('div', { class: 'carte-ligne' }, h('strong', { class: 'carte-titre' }, titre), etoile(c), boutonMenu(c)),
@@ -242,9 +288,9 @@ export function rendreEcran(conteneur, { seul = null } = {}) {
   }
 
   function rendreTableau(liste) {
-    // A36 (règle « fiche = vue table » du 29/11/2026) : la ligne ouvre la même fiche que la carte du Kanban. Un chantier archivé ne se modifie pas (son menu
-    // ne propose que « Désarchiver ») : sa ligne n'ouvre rien.
-    const ouvrable = (c) => (estArchive(c) ? {} : { tabIndex: 0, 'aria-label': `Modifier le chantier : ${libelleChantier(c)}`, onclick: surOuverture(c), onkeydown: surOuverture(c) });
+    // A36 (règle « fiche = vue table » du 29/11/2026) : la ligne ouvre la même fiche que la carte du Kanban. Un chantier archivé ne se modifie pas (son menu ne propose que « Désarchiver ») :
+    // avec les onglets (Q5, 06/12/2026) sa ligne ouvre sa fiche en lecture seule ; sans onglets, elle n'ouvre rien.
+    const ouvrable = (c) => (estArchive(c) && !ongletsActifs() ? {} : { tabIndex: 0, 'aria-label': `${libelleOuverture()} : ${libelleChantier(c)}`, onclick: surOuverture(c), onkeydown: surOuverture(c) });
     // A39 : chaque en-tête porte le bouton de tri (clic = trier, re-clic = sens inverse) et, à côté, l'entonnoir qui ouvre « Filtres » sur le groupe de la colonne.
     const entetes = COLONNES.map((c) => h('th', { scope: 'col', class: c.classe ?? '', dataset: { colonne: c.id }, 'aria-sort': tri.critere === c.id ? (tri.sens === 'asc' ? 'ascending' : 'descending') : 'none' },
       h('div', { class: 'entete-colonne' },
@@ -314,6 +360,8 @@ export function rendreEcran(conteneur, { seul = null } = {}) {
     }
     // un seul chantier archivé : le Kanban ne montre jamais les archivés, il est donc montré en tableau
     remplir(zone, vue === 'kanban' && !unSeul?.some((c) => c.archive === true) ? rendreKanban(affiches) : rendreTableau(affiches));
+    garderEtat();
+    if (!defilementRepris) { defilementRepris = true; const d = poste?.etat?.defilement; if (Number.isFinite(d) && d > 0) conteneur.scrollTop = d; } // position de défilement reprise une seule fois
   }
   const majChampRecherche = () => { if (barre.champ.value !== criteres.recherche) barre.champ.value = criteres.recherche; };
 
@@ -335,6 +383,7 @@ export function rendreEcran(conteneur, { seul = null } = {}) {
     let message = '';
     const ok = await fenetreChantier({
       chantier: c, chiffres: c ? chiffres?.get(c.id) ?? null : null, chiffresDisponibles: chiffres !== null, chantiers,
+      sansChiffres: ongletsActifs(), // avec les onglets, les chiffres sont sur la fiche du chantier (dessin D1) ; sans, la fenêtre garde son bloc
       enregistrer: async (champs) => {
         const d = donnees();
         try {
@@ -389,7 +438,11 @@ export function rendreEcran(conteneur, { seul = null } = {}) {
 
   // Une étoile qui change redessine la liste tout de suite ; un échec d'enregistrement du favori est dit à l'endroit habituel des erreurs.
   const arreterFavoris = favoris.abonner(() => { const e = favoris.lireErreur(); if (e) montrerErreurAction(e.message); rendre(); });
+  // La position de défilement est gardée dans l'onglet (au plus une fois par image) pour être reprise au retour.
+  let imageDefilement = 0;
+  const surDefilement = () => { if (!poste || imageDefilement) return; imageDefilement = requestAnimationFrame(() => { imageDefilement = 0; if (vivant) garderEtat(true); }); };
+  if (poste) conteneur.addEventListener('scroll', surDefilement, { passive: true });
   rendre();
   void verifier(false);
-  return () => { vivant = false; arreterFavoris(); };
+  return () => { vivant = false; arreterFavoris(); conteneur.removeEventListener('scroll', surDefilement); if (imageDefilement) cancelAnimationFrame(imageDefilement); };
 }

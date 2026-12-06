@@ -42,6 +42,7 @@ const lignesTable = () => listeComplete().map((f) => { const { chantiers, etabli
 
 /** Faux réseau posé AVANT le chargement : lectures filtrées comme le ferait la base, stockage, tickets et webhooks. `options` : { lectureEnPanne, refusValidation, pdfIllisible, listesEnPanne }. */
 async function poserFauxReseau(page, options = {}) {
+  await page.addInitScript(() => { window.__facturesAncienne = true; }); // ce fichier teste l'ANCIENNE page Factures (Kanban, code gardé en sommeil) : la liste livrée est la page à vues
   await page.addInitScript(({ factures, chantiers, agences, fournisseurs, courriel, lignesA1, lectureEnPanne, refusValidation, listesEnPanne, reponseAjout, retardEcriture, refusChangement, marquageTest, ibansFaux, fauxApresClic, ibansFauxEnPanne }) => {
     const faux = { factures: structuredClone(factures), chantiers, agences, fournisseurs, refusValidation, lectureEnPanne, listesEnPanne, retardEcriture, refusChangement, ibansFaux, fauxApresClic, ibansFauxEnPanne };
     // A30 : `retardEcriture` (ms) = le service répond « ok » tout de suite, mais la base ne montre le changement qu'après ce délai (une relecture immédiate voit l'ancienne facture).

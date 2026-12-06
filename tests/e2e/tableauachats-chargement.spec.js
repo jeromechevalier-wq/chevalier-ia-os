@@ -21,6 +21,7 @@ const CARTES = () => [
  * Période de l'espace : 24 mois (v_reglages_achats). Chaque demande est notée : { chemin, requete }.
  */
 async function poserBase(page, modes = {}) {
+  await page.addInitScript(() => { window.__negociationsAncienne = true; window.__haussesAncienne = true; }); // ce fichier teste les ANCIENNES pages Négociations et Prix et hausses (code gardé en sommeil) : les pages livrées sont les pages à vues
   await ecrireDocument('base_parametres/connexion', FICHE());
   const jeu = jeuTableauAchats(jour);
   await page.addInitScript(([donnees, m, cartes, aTraiter]) => {

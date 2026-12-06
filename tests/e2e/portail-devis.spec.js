@@ -3,7 +3,7 @@
 // Le nom d'un test commence par le numéro du critère (5 à 10 et 13 à 18 ici ; 1 à 4, 11 et 12 : tests/portail-devis.test.js). Captures dans tests/e2e/captures/portail-devis/.
 import { readFile } from 'node:fs/promises';
 import { fileURLToPath } from 'node:url';
-import { test, expect, listerDocuments, connecter, ecrireDocument, estTelephone, attendreCalme, ouvrirMenuUtilisateur, choisirDansMenuUtilisateur, CHANTIER_ESSAI, JEROME, PROJET, FIRESTORE, URL_APP, connecterCompte } from './outils.js';
+import { test, expect, listerDocuments, connecter, ecrireDocument, estTelephone, attendreCalme, ouvrirMenuUtilisateur, choisirDansMenuUtilisateur, CHANTIER_ESSAI, JEROME, PROJET, FIRESTORE, URL_APP, connecterCompte, cocherFiltre } from './outils.js';
 
 const DOSSIER = fileURLToPath(new URL('./captures/portail-devis/', import.meta.url));
 const DOSSIER_RETOUCHES = fileURLToPath(new URL('./captures/a-traiter-retouches/', import.meta.url));
@@ -194,7 +194,7 @@ test.describe('« À traiter » dans la liste', () => {
     await expect(page.getByText(PHRASE_VIDE)).toHaveCount(0);
     await poserFiltres(page, { aTraiter: 'tout', tests: 'inclure' });
     await page.getByRole('button', { name: /Filtres/ }).click();
-    await page.locator('.voile-dialogue').getByRole('checkbox', { name: 'Devis refusé', exact: true }).check();
+    await cocherFiltre(page.locator('.voile-dialogue').getByRole('checkbox', { name: 'Devis refusé', exact: true }));
     await page.locator('.voile-dialogue').getByRole('button', { name: 'Appliquer' }).click();
     await expect(page.locator('.etat-vide')).toHaveText('Aucun devis ne correspond.'); // vide sans « tests + à traiter » : phrase habituelle
   });
@@ -217,7 +217,7 @@ test.describe('« À traiter » dans la liste', () => {
     await expect(lignes(page)).toHaveCount(5);
     // combiné : À traiter + Envoyé = d1 seul
     await page.getByRole('button', { name: /Filtres/ }).click();
-    await page.locator('.voile-dialogue').getByRole('checkbox', { name: 'Envoyé', exact: true }).check();
+    await cocherFiltre(page.locator('.voile-dialogue').getByRole('checkbox', { name: 'Envoyé', exact: true }));
     await page.locator('.voile-dialogue select[data-cle="aTraiter"]').selectOption('seulement');
     await page.locator('.voile-dialogue').getByRole('button', { name: 'Appliquer' }).click();
     await expect(lignes(page)).toHaveCount(1);

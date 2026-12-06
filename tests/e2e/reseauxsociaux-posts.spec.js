@@ -1,7 +1,7 @@
 // Module Réseaux sociaux, écran Posts (11/11/2026), chez Jérôme (racine, règles du CRM). Un test par critère du cahier (E1 à E10), nom commençant par son numéro,
 // UNE capture chacun dans tests/e2e/captures/reseauxsociaux-posts/ (« -telephone » sur téléphone). Données fictives uniquement ; Buffer est simulé dans le navigateur (aucun serveur réel).
 // Le même écran chez un client (Buffer non branché, E9) : tests/e2e/reseauxsociaux-posts-client.spec.js. Les règles pures (colonnes, moyenne, équilibre, contrôles) : tests/reseauxsociaux-posts-logique.test.js.
-import { test, expect, connecter, allerA, attendreCalme, listerDocuments, lireDocument, ecrireDocument, estTelephone } from './outils.js';
+import { test, expect, connecter, allerA, attendreCalme, listerDocuments, lireDocument, ecrireDocument, estTelephone, cocherFiltre } from './outils.js';
 
 const CAPTURES = 'e2e/captures/reseauxsociaux-posts';
 const capture = (page, nom) => page.screenshot({ path: `${CAPTURES}/${nom}${estTelephone(page) ? '-telephone' : ''}.png`, animations: 'disabled' });
@@ -58,7 +58,7 @@ async function classer(page, id, { pilier, format, services = [] }) {
   await expect(fenetre(page)).toBeVisible();
   if (pilier) await fenetre(page).locator('[data-champ="pilier"]').selectOption({ label: pilier });
   if (format) await fenetre(page).locator('[data-champ="format"]').selectOption({ label: format });
-  for (const s of services) await fenetre(page).getByLabel(s, { exact: true }).check();
+  for (const s of services) await cocherFiltre(fenetre(page).getByLabel(s, { exact: true }));
   await enregistrer(page).click();
 }
 
@@ -133,7 +133,7 @@ test('E3 cliquer une carte, pilier « Cas concrets », format « Vidéo 9:16 »,
   await expect(enregistrer(page)).toBeDisabled();
   await fenetre(page).locator('[data-champ="pilier"]').selectOption({ label: 'Cas concrets' });
   await fenetre(page).locator('[data-champ="format"]').selectOption({ label: 'Vidéo 9:16' });
-  await fenetre(page).getByLabel('Production', { exact: true }).check();
+  await cocherFiltre(fenetre(page).getByLabel('Production', { exact: true }));
   await enregistrer(page).click();
   await expect(fenetre(page)).toHaveCount(0);
   await expect(page.locator('.toast')).toContainText('Classement enregistré');
@@ -425,7 +425,7 @@ test('E8 filtres : « Non classés seulement » montre les posts sans classement
   ]));
   await expect(page.locator('.carte-post')).toHaveCount(4);
   await page.locator('[data-action="filtres"]').click();
-  await page.getByRole('dialog', { name: 'Filtres' }).getByLabel('Non classés seulement').check();
+  await cocherFiltre(page.getByRole('dialog', { name: 'Filtres' }).getByLabel('Non classés seulement'));
   await page.getByRole('dialog', { name: 'Filtres' }).getByRole('button', { name: 'Appliquer' }).click();
   expect(await page.locator('.carte-post').evaluateAll((l) => l.map((c) => c.dataset.post).sort())).toEqual(['c', 'd']);
   await expect(page.locator('.compteur-liste')).toHaveText('2 posts sur 4');
@@ -439,7 +439,7 @@ test('E8 filtres : « Non classés seulement » montre les posts sans classement
   await page.getByRole('searchbox', { name: 'Rechercher un post' }).fill('');
   // Filtre par pilier.
   await page.locator('[data-action="filtres"]').click();
-  await page.getByRole('dialog', { name: 'Filtres' }).getByLabel('Cas concrets').check();
+  await cocherFiltre(page.getByRole('dialog', { name: 'Filtres' }).getByLabel('Cas concrets'));
   await page.getByRole('dialog', { name: 'Filtres' }).getByRole('button', { name: 'Appliquer' }).click();
   expect(await page.locator('.carte-post').evaluateAll((l) => l.map((c) => c.dataset.post))).toEqual(['a']);
 });

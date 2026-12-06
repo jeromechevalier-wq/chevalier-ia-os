@@ -9,36 +9,51 @@
 // NE PAS ÉCRASER LE TRAVAIL D'UN COLLÈGUE : la liste est relue à l'ouverture et juste avant chaque écriture ; si un article n'est plus celui que la personne a vu, rien n'est envoyé.
 // Panne en route : la fenêtre reste ouverte, ce qui est écrit le reste et n'est jamais renvoyé. Entrée n'envoie jamais rien (seuls les boutons agissent).
 //
-// D16 (30/11/2026) : la fenêtre s'appelle « Groupe : <article interne> » (« Article : <désignation> » pour un article seul) ; sur ordinateur, les articles à gauche et la courbe
-// de leurs prix en base 100 à droite (sur téléphone, la courbe sous la liste), le même composant que Statistiques > Prix et hausses (achatscommun/courbe-groupe.js).
-// Chaque article a sa couleur et sa lettre (ordre : dépense sur la période de l'espace, 12 ou 24 mois, du plus gros au plus petit) et ses chiffres (dépense, premier, dernier prix, variation).
-// Décocher un article retire tout de suite sa courbe et recalcule le 100 (rien n'est enregistré pour autant). Les prix se lisent à l'ouverture, avec les villes (une seule lecture).
+// D16 (30/11/2026), refait le 06/12/2026 (décision de Jérôme, Q3) : la fenêtre s'appelle « Groupe : <article interne> » (« Article : <désignation> » pour un article seul) ; elle reprend la présentation de la
+// fiche d'un article : UN tableau de comparaison (tableau-groupe.js : lettre A, B, C, « Le moins cher », dernier prix, écart rouge dès 5 %, dépensé, en trop par an, plus la case « Garder » et le « Coef. »)
+// puis la courbe des prix EN EUROS à l'unité (achatscommun/courbe-groupe.js), dans un bloc qui se replie. Les calculs sont ceux de la fiche (comparaison-groupe-logique.js, association.js).
+// Chaque article a sa couleur et sa lettre (ordre : dépense sur la période de l'espace, 12 ou 24 mois, du plus gros au plus petit).
+// Décocher un article retire tout de suite sa courbe et recalcule le moins cher et l'écart (rien n'est enregistré pour autant). Les prix se lisent à l'ouverture, avec les villes (une seule lecture).
 //
 // La fenêtre est construite UNE fois ; `actualiser()` met à jour les textes, les états grisés et les libellés sans refaire les champs (le focus ne saute jamais).
-import { h, icone, dialogue, toast, valeurManquante } from '../../os/ui.js';
+import { h, icone, iconeInfo, dialogue, toast, valeurManquante } from '../../os/ui.js';
 import { phraseBulle } from '../achatscommun/donnee-manquante.js';
 import {
   confirmationPrete, LIBELLE_OUBLIER_REFUS, ligneRefus, TEXTE_REFUS_OUBLIE, executerEnSerie, prixRamene, verifierCoefficient, memeNom, messageErreur, nomPropre, normaliserUnite, TEXTE_NOM_DEJA_PRIS, UNITES_PROPOSEES,
-  verifierNomReferenceGroupe, verifierNouvelleReference,
+  verifierNomReferenceGroupe, verifierNouvelleReference, pourcentFr,
 } from './logique.js';
 import { articlesChanges, messageArticlesChanges, messageRegroupementInterrompu, relectureApresEchec, TEXTE_RELECTURE_IMPOSSIBLE } from './selection.js';
 import {
-  bandeEcartForte, bilanSurcoutGroupe, calculsDuGroupe, comparerPrix, effetsDesCases, estLienValide, phraseEnregistrement, RAISONS_GROUPE, RAISONS_MANQUE_GROUPE, LIBELLE_SURCOUT_GROUPE, BULLE_SURCOUT_GROUPE_NON_LU, estMembre, etatAssociation, texteComparaison, texteResultatEnregistrement, TEXTE_BADGE_MOINS_CHER, messageFinal, nomPropose, renommerSiBesoin, saisiesDepart, planEnregistrement,
+  bandeEcartForte, bilanSurcoutGroupe, calculsDuGroupe, comparerPrix, effetsDesCases, estLienValide, phraseEnregistrement, RAISONS_GROUPE, RAISONS_MANQUE_GROUPE, LIBELLE_SURCOUT_GROUPE, BULLE_SURCOUT_GROUPE_NON_LU, estMembre, etatAssociation, texteComparaison, texteResultatEnregistrement, messageFinal, nomPropose, renommerSiBesoin, saisiesDepart, planEnregistrement,
   resumeDejaFait, texteConfirmationEnregistrement, estSansEquivalentDefait, BOUTON_SANS_EQUIVALENT_DEFAIT, TEXTE_PRIX_VILLES_INDISPONIBLES, TEXTE_AJOUT_A_ASSOCIATION_VALIDEE, TEXTE_CORRECTION_PRIX, TEXTE_CORRECTION_PRIX_PLURIEL,
   TEXTE_REFERENCE_ENREGISTREE_RELECTURE, TEXTE_RIEN_A_ENREGISTRER, texteReferenceExistante, uniteDeCreation, vocabulaireAssociation,
 } from './association.js';
 import { ecritValides } from './relecture.js';
 import { villesParArticle } from './association.js';
-import { chiffresCourbe, chiffresPrix, fenetrePeriode, seriesGroupe, lettreArticle } from '../achatscommun/courbe-prix.js';
-import { chiffresArticle, teteArticle, varCouleur, zoneCourbe } from '../achatscommun/courbe-groupe.js';
+import { premierDernier } from './comparaison-groupe-logique.js';
+import { chiffresPrix, fenetrePeriode, seriesGroupe, lettreArticle } from '../achatscommun/courbe-prix.js';
+import { BULLES_CHIFFRES, varCouleur, zoneCourbe } from '../achatscommun/courbe-groupe.js';
+import { BULLES_FICHE_ARTICLE as BULLES_TABLEAU } from './fiche-article-logique.js';
+import { creerBlocRepliable } from '../../os/bloc-repliable.js';
+import { lignePremierDernier, texteInfoCourbe, contenuDepense, contenuEcart, contenuEnTrop, contenuFournisseur, contenuPrix, ecartDe, enTeteComparaison, enTropDe, iconeInfoComparaison, tableauComparaison } from './tableau-groupe.js';
 import { periodeAchats } from '../achatscommun/periode.js';
 import { lettresDuGroupe } from '../achatscommun/lettres.js';
-import { RAISONS_SURCOUT, eurosCalcul, etapesCalculSurcoutGroupe, lireCalcul, moisLibelle, phraseCalcul } from '../achatscommun/calcul-surcout.js';
+import { RAISONS_SURCOUT, lireCalcul, moisLibelle, phraseCalcul } from '../achatscommun/calcul-surcout.js';
+import { resumeGroupe as resumeDuGroupe } from './surcout-groupe.js';
 import { TEXTE_VOIR_CALCUL, TITRE_DEUX_MONTANTS_GROUPE, detailAchats, lignesDeuxMontants } from '../achatscommun/calcul-surcout-vue.js';
 
 let compteur = 0;
 export const TEXTE_COURBE_SANS_COEF = 'Courbe masquée : coefficient manquant';
-const SANS_COURBE = Object.freeze({ prix_premier: null, prix_dernier: null, variation_pct: null, unite: '' });
+export const TEXTE_ECART_DECOCHE = 'Article décoché : il ne compte pas dans la comparaison.';
+export const TEXTE_EN_TROP_SANS_ACHAT = 'Pas d’achat : pas de surcoût calculable.';
+export const TEXTE_EN_TROP_APRES_ENREGISTRER = 'Se calculera après « Enregistrer » : le groupe n’est pas encore enregistré tel quel.';
+/** D12 (rang 4 des onglets) : les textes ajoutés au corps PARTAGÉ (fenêtre « Association » ET sous-onglet « Rapprochement » : une seule copie, cohérence entre écrans). Exemples chiffrés à 100 €. */
+export const TITRE_RANGER_DANS = 'Ranger dans';
+export const TEXTE_CONSEQUENCE = 'Une fois groupés, tu verras qui est le moins cher et ce que ça coûte par an.';
+export const texteAlerteEcart = (pourcent) => `Écart de ${pourcentFr(pourcent)} : vérifie que c’est le même produit et la même quantité par unité avant d’enregistrer.`;
+export const LIBELLE_ECART_ELEVE = 'écart élevé';
+export const BULLE_ECART_MANQUE = 'Il faut au moins deux articles cochés avec un prix et un coefficient pour comparer. Exemple : 100 € et 108 € donnent un écart de 8 %.';
+export const BULLE_FOURNISSEURS_MANQUE = 'Aucun article n’est coché : coche au moins un article pour voir son fournisseur.';
 /** Attente avant le second essai d'une lecture de l'ouverture (relecture de la liste, villes d'achat). */
 export const ATTENTE_NOUVEL_ESSAI_MS = 1500;
 
@@ -54,17 +69,21 @@ export const ATTENTE_NOUVEL_ESSAI_MS = 1500;
  *  lirePrix(ids) -> lignes d'achat de v_td_prix_lignes (D16 : la courbe et les chiffres ; les villes en sont tirées, une seule lecture ; absent = lireVilles seul, sans courbe ni chiffres) ;
  *  chargerEcharts : remplace le chargement d'ECharts dans les tests ; creerReference(nom, unite) -> id, relireReferences() -> références, valider(id, refId, coefficient) ;
  *  sortir(sortants, apres) : fait sortir les articles (dissocier / refuser) puis ferme ; renvoie un message si une sortie a échoué (la fenêtre reste ouverte) ;
- *  surFerme()  : la fenêtre est fermée sans tout enregistrer ; surTermine(message, ids, ecrit) : tout est enregistré (`ecrit` = ce que le serveur a confirmé, relecture.js) ;
+ *  surFerme()  : la fenêtre est fermée sans tout enregistrer ; surTermine(message, ids, ecrit, suite) : tout est enregistré (`ecrit` = ce que le serveur a confirmé, relecture.js ; `suite` = { referenceId, nom } de l'article interne écrit) ;
  *  refus       : 040, les refus en cours ({ parArticle, moi, membres, references }, voir pastilleRefus de selection.js) ; null = aucun ;
  *  oublierRefus(articleId, referenceId) : 040, « Oublier ce refus » (agit tout de suite, sans attendre « Enregistrer ») ; null = pas de bouton (base Supabase) ;
  *  lireSurcouts(ids) : C9, Map id → ligne de v_hausses_cartes (le surcoût calculé par la base), lue APRÈS les prix ; absent ou en échec : la ligne du surcoût dit
  *                      « pas assez de données pour le calculer » (C12, cas G4 : on ne cache jamais une ligne) ;
  *  lireCalculs(ids) : C12, Map id → ligne de v_hausses_calcul_surcout (047), lue APRÈS le surcoût ; absente ou en échec : pas de ⓘ ;
  *  lireDetail(ids) : C12, les achats de v_hausses_surcout_lignes, lus au clic sur « Voir les achats → » seulement.
+ *  mode        : 'fenetre' (défaut : la fenêtre « Association ») ou 'onglet' (le sous-onglet « Rapprochement » : même corps, monté dans une page, voir `monterAssociation`) ;
+ *  libelleEnregistrer : le texte du bouton « Enregistrer » au repos (défaut « Enregistrer ») ; titreCorps : titre de l'en-tête du sous-onglet ;
+ *  bloque()    : (sous-onglet) vrai tant qu'un AUTRE geste de l'onglet écrit (« Refuser la suggestion ») : « Enregistrer » et « Annuler » sont alors grisés et ne font rien ; surEtat() : appelé à chaque mise à jour de l'écran (le bouton « Refuser » suit).
  * @returns {{ fermer: () => void }}
  */
-export function ouvrirAssociation({ depart, reference, occupees, nbArticlesDe, references, relire, lireVilles, lirePrix, chargerEcharts, renommer, creerReference, relireReferences, valider, sortir, surFerme, surTermine,
-  refus = null, oublierRefus = null, lireSurcouts = null, lireCalculs = null, lireDetail = null }) {
+function construireAssociation({ depart, reference, occupees, nbArticlesDe, references, relire, lireVilles, lirePrix, chargerEcharts, renommer, creerReference, relireReferences, valider, sortir, surFerme, surTermine,
+  refus = null, oublierRefus = null, lireSurcouts = null, lireCalculs = null, lireDetail = null, mode = 'fenetre', libelleEnregistrer = 'Enregistrer', bloque = () => false, surEtat = null }) {
+  const enOnglet = mode === 'onglet';
   const uid = `assoc${compteur += 1}`;
   const photo = depart; // la fenêtre travaille sur CETTE photo (la liste derrière peut se relire)
   const ids = photo.map((x) => x.article.id);
@@ -91,6 +110,7 @@ export function ouvrirAssociation({ depart, reference, occupees, nbArticlesDe, r
   let confirmer = false;
   let perime = false;
   let relecture = 'en_cours'; // 'en_cours' | 'faite' | 'echec'
+  let confirmationVue = false; let erreurVue = null;
   let villes = null; // null (en cours) | 'erreur' | { id: [villes] }
   let prix = null; // D16 : null (en cours) | 'erreur' | { lignes, chiffres: Map(id -> chiffres sur la période), ordre: [ids] }
   let surcoutEnEchec = false; // la lecture du surcoût de la base a ÉCHOUÉ (la bulle dit « n'a pas pu être lu », pas « pas assez de données »)
@@ -130,6 +150,22 @@ export function ouvrirAssociation({ depart, reference, occupees, nbArticlesDe, r
   const montantsGroupe = h('div', { dataset: { role: 'surcout-groupe-montants' }, hidden: true });
   const ligneSurcout = h('span', { class: 'bandeau-ligne', dataset: { role: 'surcout-groupe' }, hidden: true }, texteSurcout, ' ', infoGroupe, montantsGroupe);
   const blocComparaison = h('div', { class: 'bandeau-comparaison', role: 'status', hidden: true }, ligneEcart, ligneSurcout);
+  // D12 (rang 4) : l'ALERTE d'écart (mot « Écart » et symbole, jamais la couleur seule) dès SEUIL_ECART_FORT (5 %, la même règle que la bande) et la phrase de conséquence « Une fois groupés, … » :
+  // dans le corps partagé, donc aussi dans la fenêtre (cohérence entre écrans).
+  const blocAlerteEcart = h('p', { class: 'dg-alerte-ecart', role: 'alert', hidden: true, dataset: { role: 'alerte-ecart' } });
+  const blocConsequence = h('p', { class: 'aide dg-consequence', hidden: true, dataset: { role: 'consequence' } }, TEXTE_CONSEQUENCE);
+  // Sous-onglet seulement (dessin C2) : le bloc « Détails » (nombre d'articles, fournisseurs en lettres, écart de prix avec « écart élevé »).
+  const detailArticles = h('dd', { dataset: { role: 'detail-articles' } });
+  const detailFournisseurs = h('dd', { dataset: { role: 'detail-fournisseurs' } });
+  const detailEcart = h('dd', { dataset: { role: 'detail-ecart' } });
+  // Dessins 9 à 11 : chaque bloc du sous-onglet se replie (<details>, HTML natif, ouvert au départ) ; l'alerte d'écart est DANS « Détails ».
+  const blocRepliable = (role, titreBloc, ...contenu) => {
+    const d = h('details', { class: 'dg-repliable', dataset: { role } }, h('summary', { class: 'etiquette dg-titre-section' }, titreBloc), h('div', { class: 'dg-repliable-corps' }, ...contenu));
+    d.open = true;
+    return d;
+  };
+  const blocDetails = enOnglet ? blocRepliable('details-rapprochement', 'Détails',
+    h('dl', { class: 'dg-details-liste' }, h('div', {}, h('dt', {}, 'Articles'), detailArticles), h('div', {}, h('dt', {}, 'Fournisseurs'), detailFournisseurs), h('div', {}, h('dt', {}, 'Écart de prix'), detailEcart)), blocAlerteEcart) : null;
   // C9 (point 3) : UNE phrase au-dessus des boutons dit ce que fera « Enregistrer » (à la place des petites lignes « sera validé » de chaque carte).
   // Relecture Fable : dans le pied de la fenêtre (comme blocRien), sur sa propre ligne : toujours juste au-dessus des boutons, aussi sur téléphone (pied fixe).
   const blocEnregistrement = h('p', { class: 'aide dg-phrase-enregistrer', role: 'status', hidden: true, dataset: { role: 'phrase-enregistrer' }, style: { flexBasis: '100%', margin: '0' } });
@@ -141,8 +177,8 @@ export function ouvrirAssociation({ depart, reference, occupees, nbArticlesDe, r
   const blocErreur = h('p', { class: 'erreur', role: 'alert', hidden: true });
   // A45 : pourquoi « Enregistrer » est grisé quand il n'y a rien à écrire, dit SOUS le bouton (pied de la fenêtre, sur toute la largeur).
   const blocRien = h('p', { class: 'aide', role: 'status', hidden: true, dataset: { role: 'assoc-rien' }, style: { flexBasis: '100%', margin: '0', textAlign: 'right' } }, TEXTE_RIEN_A_ENREGISTRER);
-  const boutonRetour = h('button', { type: 'button', class: 'bouton bouton-secondaire', dataset: { action: 'assoc-retour' }, onclick: () => { if (confirmer) { confirmer = false; actualiser(); } else fermerFenetre(); } }, 'Annuler');
-  const boutonEnregistrer = h('button', { type: 'button', class: 'bouton bouton-principal', dataset: { action: 'assoc-enregistrer' }, onclick: () => { void enregistrer(); } }, 'Enregistrer');
+  const boutonRetour = h('button', { type: 'button', class: 'bouton bouton-secondaire', dataset: { action: 'assoc-retour' }, onclick: () => { if (bloque() === true) return; if (confirmer) { confirmer = false; actualiser(); } else fermerFenetre(); } }, 'Annuler');
+  const boutonEnregistrer = h('button', { type: 'button', class: 'bouton bouton-principal', dataset: { action: 'assoc-enregistrer' }, onclick: () => { void enregistrer(); } }, libelleEnregistrer);
 
   const refusRestants = new Map([...(refus?.parArticle ?? new Map()).entries()].map(([k, v]) => [k, [...v]]));
   const lignes = new Map();
@@ -152,26 +188,28 @@ export function ouvrirAssociation({ depart, reference, occupees, nbArticlesDe, r
   for (const x of photo) {
     const id = x.article.id;
     const coche = h('input', { type: 'checkbox', checked: true, 'aria-label': `Garder dans le groupe : ${qui(x)}`, dataset: { role: 'assoc-coche' }, onchange: (e) => majSaisie(id, { coche: e.target.checked }) });
-    const coef = h('input', { class: 'champ champ-court', type: 'text', inputmode: 'decimal', autocomplete: 'off', 'aria-label': `Coefficient de : ${qui(x)}`, value: saisies[id].coefficient, dataset: { role: 'assoc-coef' }, oninput: (e) => majSaisie(id, { coefficient: e.target.value }) });
-    const etiquetteCoef = h('label', { class: 'dg-champ' }, h('span', { class: 'etiquette' }, 'Coef.'), coef);
+    const coef = h('input', { class: 'champ champ-court', type: 'text', inputmode: 'decimal', autocomplete: 'off', 'aria-label': `Coefficient de : ${qui(x)}`, 'aria-describedby': `${uid}-err-${id}`, value: saisies[id].coefficient, dataset: { role: 'assoc-coef' }, oninput: (e) => majSaisie(id, { coefficient: e.target.value }) });
+    const etiquetteCoef = h('label', { class: 'dg-champ' }, coef);
     const lieu = h('span', { class: 'aide dg-lieu' });
     const etats = h('span', { class: 'dg-etats' });
     const blocCoef = h('div', { class: 'dg-prix' });
-    const chiffres = h('div', { class: 'dg-chiffres' });
-    const err = h('span', { class: 'erreur', role: 'alert', hidden: true });
+    const err = h('span', { class: 'erreur dg-erreur-coef', id: `${uid}-err-${id}`, role: 'alert', hidden: true });
     // 040 : les refus en cours d'un article NON MEMBRE (article libre) : une ligne par refus, et « Oublier ce refus ».
     const blocRefus = h('div', { class: 'dg-refus', hidden: true });
     // Fable 10 : courbe masquée quand son prix n'est pas dans l'unité de l'article interne (coefficient manquant, aucun prix en unité de référence).
     const noteCourbe = h('span', { class: 'aide dg-note-courbe', dataset: { role: 'courbe-masquee' }, hidden: true }, TEXTE_COURBE_SANS_COEF);
-    // D16 : case, pastille de couleur, lettre, fournisseur (avec ses villes et ses badges) ; puis « Réf. … · « désignation » », les chiffres, le coefficient et l'effet de la case.
-    const tete = teteArticle({ coche: h('label', { class: 'dg-coche' }, coche), index: rangInitial, lettre: lettreArticle(rangInitial), fournisseur: x.fournisseur, apres: [lieu, etats] });
-    tete.querySelector('.cg-fournisseur').classList.add('dg-fournisseur');
-    const li = h('li', { class: 'dg-ligne', dataset: { article: id } },
-      h('div', { class: 'dg-corps' },
-        tete,
-        h('span', { class: 'cg-ref dg-refe', title: 'Référence et texte écrits par le fournisseur sur sa facture' }, [x.article.reference ? `Réf. ${x.article.reference}` : 'Sans référence', `« ${x.article.designation} »`].join(' · ')),
-        chiffres, blocCoef, noteCourbe, blocRefus, err));
-    lignes.set(id, { x, li, coche, coef, etiquetteCoef, lieu, etats, blocCoef, chiffres, tete, err, noteCourbe });
+    // 06/12/2026 (Q3) : UNE ligne du tableau commun avec la fiche d'un article (tableau-groupe.js) : la case, puis les cellules de la fiche (fournisseur et sa lettre, désignation, dernier prix, écart,
+    // dépensé, en trop par an), puis le coefficient. Les cellules se redessinent à chaque mise à jour (`actualiser`) ; la case et le champ du coefficient ne sont jamais refaits (le focus ne saute pas).
+    const cFourn = h('td', {});
+    const cDesig = h('td', { class: 'dg-col-designation' });
+    const cPrix = h('td', { class: 'montant', dataset: { role: 'cellule-prix' } });
+    const cEcart = h('td', { class: 'montant', dataset: { role: 'cellule-ecart' } });
+    const cDepense = h('td', { class: 'montant', dataset: { role: 'cellule-depense' } });
+    const cEnTrop = h('td', { class: 'montant', dataset: { role: 'cellule-en-trop' } });
+    const refe = h('span', { class: 'cg-ref dg-refe', title: 'Référence et texte écrits par le fournisseur sur sa facture' }, [x.article.reference ? `Réf. ${x.article.reference}` : 'Sans référence', `« ${x.article.designation} »`].join(' · '));
+    cDesig.append(refe, noteCourbe, blocRefus);
+    const li = h('tr', { class: 'dg-ligne', dataset: { article: id } }, h('td', { class: 'dg-col-case' }, h('label', { class: 'dg-coche' }, coche)), cFourn, cDesig, cPrix, cEcart, cDepense, cEnTrop, h('td', { class: 'dg-col-coef' }, blocCoef, err)); // le message d'erreur du coefficient est SOUS son champ (et lu avec lui : aria-describedby)
+    lignes.set(id, { x, li, coche, coef, etiquetteCoef, lieu, etats, blocCoef, err, noteCourbe, cFourn, cPrix, cEcart, cDepense, cEnTrop, lettre: lettreArticle(rangInitial), rang: rangInitial });
     if (!x.rapprochement) rendreRefus(id, blocRefus);
     rangInitial += 1;
   }
@@ -204,22 +242,40 @@ export function ouvrirAssociation({ depart, reference, occupees, nbArticlesDe, r
       return h('p', { class: 'dg-refus-ligne', dataset: { refus: r.article_reference_id } }, h('span', { class: 'aide' }, ligneRefus(r, refus)), bouton, message);
     }));
   }
-  const liste = h('ul', { class: 'dg-lignes', 'aria-label': photo.length === 1 ? 'Article' : 'Articles du groupe' }, [...lignes.values()].map((l) => l.li));
-  const courbe = zoneCourbe({ surReessayer: () => { void lireLesPrix(); }, charger: chargerEcharts, noteDansInfo: true });
+  const liste = h('tbody', {}, [...lignes.values()].map((l) => l.li));
+  const courbe = zoneCourbe({ surReessayer: () => { void lireLesPrix(); }, charger: chargerEcharts, enEuro: true, sansTitre: true }); // la courbe EN EUROS à l'unité, comme la fiche d'un article (Q3 du 06/12/2026)
   courbe.chargement();
-  courbe.racine.hidden = !lirePrix; // sans lecture des prix (appel d'avant D16), pas de courbe
+  const uniteInfo = reference?.unite_reference ?? uniteOuverture ?? '';
+  const tableau = tableauComparaison({ classe: 'dg-lignes', role: 'tableau-groupe', etiquette: photo.length === 1 ? 'Article' : 'Articles du groupe', corps: liste,
+    entete: enTeteComparaison({ avant: [h('th', { scope: 'col', class: 'dg-col-case' }, 'Garder')], apres: [h('th', { scope: 'col', class: 'dg-col-coef' }, 'Coef.')] }) });
+  // Les deux blocs sont le composant commun (js/os/bloc-repliable.js), comme la fiche d'un article : ⓘ et résumé sur la ligne du titre, état ouvert / replié retenu.
+  const blocTableauCommun = creerBlocRepliable({ ecran: 'groupe-articles', cle: 'comparaison', titre: enOnglet ? 'Articles à rapprocher' : photo.length === 1 ? 'Article' : 'Comparaison des fournisseurs', ouvertParDefaut: true,
+    role: enOnglet ? 'articles-a-rapprocher' : 'comparaison-groupe', classe: 'ff-bloc' });
+  blocTableauCommun.mettre({ info: iconeInfoComparaison(uniteInfo), corps: tableau });
+  const blocTableau = blocTableauCommun.element;
+  const blocCourbeCommun = creerBlocRepliable({ ecran: 'groupe-articles', cle: 'courbe', titre: enOnglet ? 'Courbe des prix' : 'Évolution des prix', ouvertParDefaut: true, role: 'courbe-prix', classe: 'ff-bloc' });
+  // Le ⓘ de la courbe : le MÊME texte que le bloc « Évolution des prix » de la fiche d'un article.
+  blocCourbeCommun.mettre({ info: iconeInfo(texteInfoCourbe(uniteInfo), 'Évolution des prix'), corps: courbe.racine });
+  const blocCourbe = blocCourbeCommun.element;
+  blocCourbe.hidden = !lirePrix; // sans lecture des prix (appel d'avant D16), pas de courbe
+  // « Premier → dernier prix (± x %) » par lettre : TOUJOURS visible, hors du bloc repliable de la courbe (rien ne se perd : c'étaient les chiffres des anciennes cartes).
+  const zonePremierDernier = h('div', { dataset: { role: 'zone-premier-dernier' } });
 
-  champs.append(
-    h('div', { class: 'dg-nom' },
-      h('div', { class: 'groupe-deux' }, h('label', { class: 'dg-champ-nom' }, h('span', { class: 'etiquette' }, 'Nom de l’article interne'), champNom), blocUnite),
-      messageNom, messageExistante),
-    h('div', { class: 'dg-deux' },
-      h('div', { class: 'dg-gauche' }, h('span', { class: 'etiquette dg-titre-section' }, photo.length === 1 ? 'Article' : 'Articles du groupe'), liste),
-      h('div', { class: 'dg-droite' }, courbe.racine)));
+  const contenuRanger = [h('div', { class: 'groupe-deux' }, h('label', { class: 'dg-champ-nom' }, h('span', { class: 'etiquette' }, 'Nom de l’article interne'), champNom), blocUnite), messageNom, messageExistante];
+  if (!enOnglet) {
+    champs.append(h('div', { class: 'dg-nom' }, h('span', { class: 'etiquette dg-titre-section', dataset: { role: 'ranger-dans' } }, TITRE_RANGER_DANS), ...contenuRanger), blocTableau, zonePremierDernier);
+  } else {
+    // Sous-onglet (dessins 9 à 11) : à gauche « Ranger dans » puis « Détails » ; à droite la courbe ; le tableau commun avec la fiche prend toute la largeur au-dessus (06/12/2026, Q3 : sept colonnes ne tiennent pas dans une demi-colonne).
+    const rangerDans = blocRepliable('ranger-dans-bloc', TITRE_RANGER_DANS, ...contenuRanger);
+    rangerDans.querySelector('summary').dataset.role = 'ranger-dans';
+    champs.append(blocTableau, zonePremierDernier, h('div', { class: 'dg-grille-onglet', dataset: { role: 'grille-rapprochement' } },
+      h('div', { class: 'dg-colonne dg-colonne-gauche' }, rangerDans, blocDetails),
+      h('div', { class: 'dg-colonne dg-colonne-droite' }, blocCourbe)));
+  }
   const formulaire = h('form', { class: 'fenetre-association formulaire-rapprochement', onsubmit: (e) => e.preventDefault(),
     // Entrée n'envoie JAMAIS rien : pas de bouton d'envoi dans le formulaire, et l'envoi implicite est neutralisé. Seuls les boutons agissent.
     onkeydown: (e) => { if (e.key === 'Enter' && e.target.tagName === 'INPUT') e.preventDefault(); } },
-  champs, blocComparaison, boiteGroupe, blocVilles, blocMessage, blocConfirmation, blocRelecture, blocInfo, blocErreur);
+  champs, blocComparaison, ...(enOnglet ? [] : [blocAlerteEcart]), blocConsequence, boiteGroupe, blocVilles, blocMessage, blocConfirmation, blocRelecture, blocInfo, blocErreur, ...(enOnglet ? [] : [blocCourbe])); // la courbe passe EN DERNIER (la bande, l'alerte, la confirmation et les erreurs restent sous le tableau)
 
   // ---------------------------------------------------------------- calculs (reprennent ceux du code d'origine)
   function calculer() {
@@ -284,19 +340,34 @@ export function ouvrirAssociation({ depart, reference, occupees, nbArticlesDe, r
     // A58 : « validé » / « suggéré par l'IA » seulement pour un lien vers l'article interne de CETTE fenêtre (déjà rapprochés à l'ouverture : celui de la liste relue).
     const refBadges = dejaRapproches ? undefined : c.refId ?? null;
     const effets = effetsDesCases(etat);
+    // 06/12/2026 (Q3) : le prix de chaque article ramené par le coefficient TAPÉ (prix net × coefficient, la formule de la base et de « prixRamene »), puis le moins cher, l'écart et le « en trop » :
+    // les MÊMES calculs et les mêmes cellules que la fiche d'un article (comparaison-groupe-logique.js et tableau-groupe.js).
+    const lectureEnCours = prix === null && !!lirePrix;
+    const prixLus = prix && prix !== 'erreur';
+    const prixDe = new Map();
+    for (const [id, l] of lignes) {
+      const k = coefficientTape(id);
+      const net = prixLus ? prix.chiffres.get(id)?.prix_dernier ?? l.x.stats.dernierPrix : l.x.stats.dernierPrix; // la règle de comparerPrix : le dernier prix de la période, sinon celui de la liste
+      prixDe.set(id, { k, p: k === null || net === null || net === undefined ? null : prixRamene(net, k), net: net ?? null });
+    }
+    const prixMin = comparaison ? Math.min(...comparaison.ids.map((id) => prixDe.get(id)?.p ?? Infinity)) : null;
     for (const [id, l] of lignes) {
       const s = saisies[id] ?? { coche: true, coefficient: '' };
       const fait = faits.includes(id);
       const xv = vus.find((v) => v.article.id === id) ?? l.x; // état relu : un article rapproché entre-temps se montre « validé »
       const err = etat.erreurs[id];
       const lieux = villes && villes !== 'erreur' ? villes[id] : undefined;
+      const ls = lettresGroupe?.get(id);
+      l.lettre = ls?.lettre ?? l.lettre; l.rang = ls?.rang ?? l.rang;
+      const moinsCher = !!comparaison?.moinsChers.includes(id);
+      const compare = !!comparaison?.ids.includes(id);
       l.li.classList.toggle('sortie', !s.coche);
-      l.li.classList.toggle('moins-cher', !!comparaison?.moinsChers.includes(id));
+      l.li.classList.toggle('fa-ligne-moins-cher', moinsCher);
       l.coche.checked = !!s.coche;
       l.coche.disabled = enCours || fait || perime;
       l.lieu.textContent = lieux && lieux.length > 0 ? ` · ${lieux.join(', ')}` : '';
+      // A58 : « Enregistré » / « validé » / « suggéré par l'IA » (« Le moins cher » est dans la cellule commune avec la fiche).
       l.etats.replaceChildren(...[
-        comparaison?.moinsChers.includes(id) ? h('span', { class: 'badge badge-succes dg-etat' }, TEXTE_BADGE_MOINS_CHER) : null,
         fait ? h('span', { class: 'badge badge-succes dg-etat' }, 'Enregistré')
           : estLienValide(xv, refBadges) ? h('span', { class: 'badge badge-succes dg-etat' }, 'validé')
             : estMembre(xv, refBadges) ? h('span', { class: 'badge badge-attention dg-etat' }, icone('sparkles', { taille: 12 }), 'suggéré par l’IA') : null,
@@ -304,15 +375,27 @@ export function ouvrirAssociation({ depart, reference, occupees, nbArticlesDe, r
       // C9 (point 3) : l'effet de la case n'est plus écrit sur la carte (une seule phrase au-dessus des boutons) ; il reste lisible sur la ligne (data-effet) pour les tests.
       const ef = fait ? null : effets.get(id) ?? null;
       if (ef) l.li.dataset.effet = ef.sorte; else delete l.li.dataset.effet;
-      // D16 : les chiffres sur la période (« … » pendant la lecture) ; le dernier prix connu de la liste sert tant que les prix ne sont pas lus, ou s'ils sont illisibles.
-      // Secours : le dernier prix de la liste, ramené par le coefficient tapé comme la courbe (sinon le prix net, dans l'unité de l'article).
-      const k = coefficientTape(id);
-      const secours = k === null ? { prix: l.x.stats.dernierPrix, unite: l.x.article.unite ?? '' } : { prix: prixRamene(l.x.stats.dernierPrix, k), unite: c.uniteRef ?? '' };
-      const net = prix && prix !== 'erreur' ? prix.chiffres.get(id) ?? null : null;
-      const serie = c.series?.find((x) => x.id === id) ?? null;
-      const cartes = prix === null ? null : { depense: net?.depense ?? null, ...(chiffresCourbe(serie, fenetrePeriode()) ?? SANS_COURBE) };
-      // Pendant la lecture : « … » ; lus (ou illisibles) mais sans achat sur la période : « — » (le dernier prix de secours dans « Dernier »).
-      if (lirePrix) l.chiffres.replaceChildren(chiffresArticle(cartes, { dernierDeSecours: secours, nonLu: prix === 'erreur' }));
+      // Les cellules de la fiche. Pendant la lecture : « … » ; sans coefficient, le prix net dans l'unité de l'article du fournisseur (comme avant) ; une donnée absente : « – ⓘ » avec sa raison.
+      const { p, net, k } = prixDe.get(id);
+      const nonLu = prix === 'erreur';
+      const chiffre = prixLus ? prix.chiffres.get(id) ?? null : null;
+      const rangee = { lettre: l.lettre, rang: l.rang, fournisseur: l.x.fournisseur, designation: l.x.article.designation, moinsCher, prix: p ?? (k === null ? net : null) };
+      rangee.ecart = compare && !moinsCher ? ecartDe(p, prixMin) : null;
+      rangee.depense = chiffre?.depense ?? null;
+      let enTrop;
+      if (cartesBase === undefined && lireSurcouts && compare && !moinsCher) enTrop = null;
+      else if (c.surcout?.raison === 'G1' && !moinsCher) enTrop = { manque: true, lecture: false, g1: true };
+      else enTrop = enTropDe({ id, moinsCher, compare, comparaison, cartes: cartesBase ?? null, refId: c.refId ?? null, periodeMois: periodeAchats() });
+      rangee.enTrop = enTrop ?? { manque: true, lecture: false };
+      // « n'a pas pu être lu » seulement si la lecture a VRAIMENT échoué (surcoutEnEchec ou prix en erreur) ; sinon la bulle dit pourquoi la donnée manque.
+      if (rangee.enTrop.manque) rangee.enTrop = { ...rangee.enTrop, lecture: !!(rangee.enTrop.lecture && surcoutEnEchec) || nonLu };
+      l.cFourn.replaceChildren(contenuFournisseur(rangee, [l.etats], [l.lieu]));
+      if (lectureEnCours && rangee.prix === null) l.cPrix.replaceChildren('…');
+      else l.cPrix.replaceChildren(...[contenuPrix(rangee, nonLu ? BULLES_CHIFFRES.nonLu : BULLES_TABLEAU.prix), k === null && rangee.prix !== null && l.x.article.unite ? h('span', { class: 'aide dg-unite-fournisseur' }, ` /${l.x.article.unite}`) : null].filter(Boolean));
+      l.cEcart.replaceChildren(!s.coche ? valeurManquante(TEXTE_ECART_DECOCHE, 'Écart') : contenuEcart(rangee, nonLu ? BULLES_CHIFFRES.nonLu : comparaison ? BULLES_TABLEAU.ecart : BULLE_ECART_MANQUE));
+      l.cDepense.replaceChildren(lectureEnCours ? '…' : !lirePrix ? valeurManquante(BULLES_CHIFFRES.nonLu, 'Dépensé') : contenuDepense(rangee, nonLu ? BULLES_CHIFFRES.nonLu : BULLES_TABLEAU.depense));
+      l.cEnTrop.replaceChildren(enTrop === null ? '…' : !s.coche ? valeurManquante(TEXTE_ECART_DECOCHE, 'En trop par an')
+        : contenuEnTrop(rangee, { lecture: nonLu ? BULLES_CHIFFRES.nonLu : surcoutEnEchec ? BULLE_SURCOUT_GROUPE_NON_LU : BULLES_TABLEAU.surcoutNonLu, manque: rangee.enTrop.g1 ? (rangee.prix === null ? TEXTE_EN_TROP_SANS_ACHAT : TEXTE_EN_TROP_APRES_ENREGISTRER) : (comparaison ? BULLES_TABLEAU.surcout : BULLE_ECART_MANQUE) }));
       // Fable 8 : le champ du coefficient n'est retiré et remis que s'il doit changer (le remettre à chaque redessin lui faisait perdre le focus).
       if ((l.blocCoef.firstChild === l.etiquetteCoef) === fait) l.blocCoef.replaceChildren(...[fait ? null : l.etiquetteCoef].filter(Boolean));
       l.blocCoef.hidden = fait;
@@ -325,12 +408,31 @@ export function ouvrirAssociation({ depart, reference, occupees, nbArticlesDe, r
     }
 
     // D16 : la courbe suit les cases (décocher retire la courbe et recalcule le 100, sans rien enregistrer).
-    if (c.series) courbe.dessiner(c.series, [...photo.filter((x) => !(saisies[x.article.id] ?? { coche: true }).coche).map((x) => x.article.id), ...c.sansCoef]);
+    const masques = [...photo.filter((x) => !(saisies[x.article.id] ?? { coche: true }).coche).map((x) => x.article.id), ...c.sansCoef];
+    if (c.series) courbe.dessiner(c.series, masques);
+    // « Premier → dernier prix » par lettre : toujours visible, suit les cases et les coefficients comme la courbe.
+    zonePremierDernier.replaceChildren(lignePremierDernier(c.series ? premierDernier(c.series, fenetrePeriode(), masques) : [], { lecture: lirePrix && prix === null, nonLu: prix === 'erreur' || (!lirePrix) }));
     // Fable 11 : le titre suit le nom tapé dans la fenêtre.
     if (titreFenetre) titreFenetre.textContent = titreDeLaFenetre();
     blocComparaison.hidden = !comparaison;
     blocComparaison.classList.toggle('bandeau-comparaison-fort', bandeEcartForte(comparaison));
     ligneEcart.textContent = comparaison ? texteComparaison(comparaison, c.uniteRef) : '';
+    // D12 : l'alerte d'écart (même règle que la bande : 5 % affichés ou plus) et la phrase de conséquence (tant que le groupe n'est pas validé).
+    const ecartEleve = bandeEcartForte(comparaison);
+    blocAlerteEcart.hidden = !ecartEleve;
+    blocAlerteEcart.replaceChildren(...(ecartEleve ? [icone('triangle-alert', { taille: 16 }), texteAlerteEcart(comparaison.pourcent)] : []));
+    blocConsequence.hidden = photo.every((x) => estLienValide(x, c.refId ?? null)) && !!c.refId;
+    if (blocDetails) {
+      const gardes = photo.filter((x) => (saisies[x.article.id] ?? { coche: true }).coche);
+      detailArticles.textContent = String(gardes.length);
+      detailFournisseurs.replaceChildren(...(gardes.length === 0 ? [valeurManquante(BULLE_FOURNISSEURS_MANQUE, 'Fournisseurs')]
+        : gardes.map((x) => {
+          const { lettre: l, rang } = lignes.get(x.article.id); // la même lettre et le même rang que sur la ligne de l'article
+          return h('span', { class: 'fa-lettre', style: { '--fa-couleur': varCouleur(rang) }, 'aria-label': `Fournisseur ${l}`, dataset: { role: 'lettre-detail', lettre: l } }, l);
+        })));
+      detailEcart.replaceChildren(...(comparaison ? [pourcentFr(comparaison.pourcent), ...(ecartEleve ? [' ', h('span', { class: 'badge badge-retard', dataset: { role: 'badge-ecart-eleve' } }, LIBELLE_ECART_ELEVE)] : [])]
+        : [valeurManquante(BULLE_ECART_MANQUE, 'Écart de prix')]));
+    }
     ligneSurcout.hidden = c.surcout === null;
     // Règle du 02/12/2026 : le surcoût qui MANQUE (G2, G3, G4 : pas assez de données) s'écrit « Surcoût sur un an : – ⓘ », la raison dans la bulle ; « se calculera
     // après « Enregistrer » » (G1) et « 0 € » (G5) sont des informations : elles restent écrites.
@@ -343,7 +445,7 @@ export function ouvrirAssociation({ depart, reference, occupees, nbArticlesDe, r
     actualiserBoite(c);
     // C9 (point 3) : la phrase de « Enregistrer » (lettres des cartes) ; cachée pendant l'envoi, et pendant la confirmation d'une SORTIE (l'encadré dit déjà tout, A45) ;
     // gardée pendant une confirmation sans sortie (coefficient corrigé, ajout à un groupe validé), où l'encadré ne parle pas des suggestions validées.
-    const phrase = (c.enConfirmation && c.sortie) || enCours ? '' : phraseEnregistrement(effets, (id) => lignes.get(id)?.tete.querySelector('.cg-lettre')?.textContent ?? '', faits);
+    const phrase = (c.enConfirmation && c.sortie) || enCours ? '' : phraseEnregistrement(effets, (id) => lignes.get(id)?.lettre ?? '', faits);
     blocEnregistrement.hidden = !phrase;
     blocEnregistrement.textContent = phrase;
     blocVilles.hidden = villes !== 'erreur';
@@ -355,16 +457,22 @@ export function ouvrirAssociation({ depart, reference, occupees, nbArticlesDe, r
     blocRelecture.hidden = !(relecture === 'echec' && !erreur);
     blocInfo.hidden = !info; blocInfo.textContent = info ?? '';
     blocErreur.hidden = !erreur; blocErreur.textContent = erreur ?? '';
+    // La courbe est en dernier : la confirmation ou une erreur qui apparaît reste visible sans défiler.
+    if (c.enConfirmation && !confirmationVue) blocConfirmation.scrollIntoView?.({ block: 'nearest' });
+    if (erreur && erreur !== erreurVue) blocErreur.scrollIntoView?.({ block: 'nearest' });
+    confirmationVue = !!c.enConfirmation; erreurVue = erreur ?? null;
 
-    boutonRetour.disabled = enCours;
+    const autreGeste = bloque() === true; // « Refuser la suggestion » écrit : rien d'autre ne part en même temps
+    boutonRetour.disabled = enCours || autreGeste;
     boutonRetour.textContent = c.enConfirmation ? 'Retour' : faits.length > 0 ? 'Fermer' : 'Annuler';
-    boutonEnregistrer.disabled = !c.peutEnregistrer;
+    boutonEnregistrer.disabled = !c.peutEnregistrer || autreGeste;
     boutonEnregistrer.className = `bouton ${c.enConfirmation && c.sortie ? 'bouton-danger' : 'bouton-principal'}`;
     if (enCours || relecture === 'en_cours') boutonEnregistrer.setAttribute('aria-busy', 'true'); else boutonEnregistrer.removeAttribute('aria-busy');
-    boutonEnregistrer.textContent = enCours ? 'Enregistrement…' : relecture === 'en_cours' ? 'Relecture…' : c.enConfirmation ? (c.sortie ? (etat.defaite ? (estSansEquivalentDefait(etat.sortants, etat.defaite) ? BOUTON_SANS_EQUIVALENT_DEFAIT : 'Oui, défaire le groupe') : 'Oui, enregistrer') : etat.coefficientsChanges.length > 0 ? 'Oui, corriger' : 'Oui, ajouter') : 'Enregistrer';
+    boutonEnregistrer.textContent = enCours ? 'Enregistrement…' : relecture === 'en_cours' ? 'Relecture…' : c.enConfirmation ? (c.sortie ? (etat.defaite ? (estSansEquivalentDefait(etat.sortants, etat.defaite) ? BOUTON_SANS_EQUIVALENT_DEFAIT : 'Oui, défaire le groupe') : 'Oui, enregistrer') : etat.coefficientsChanges.length > 0 ? 'Oui, corriger' : 'Oui, ajouter') : libelleEnregistrer;
     // Focus : pendant la confirmation le bouton cliqué change de rôle ; le focus va sur « Retour », puis revient sur « Enregistrer ».
     if (c.enConfirmation && !etaitEnConfirmation) { etaitEnConfirmation = true; boutonRetour.focus(); }
     else if (!c.enConfirmation && etaitEnConfirmation) { etaitEnConfirmation = false; boutonEnregistrer.focus(); }
+    try { surEtat?.(); } catch { /* le bouton « Refuser » se corrigera à la prochaine mise à jour */ }
   }
 
   /** Relit juste avant d'écrire : renvoie false (et dit pourquoi) si un article a changé. */
@@ -379,7 +487,7 @@ export function ouvrirAssociation({ depart, reference, occupees, nbArticlesDe, r
 
   async function enregistrer() {
     const c0 = calculer();
-    if (!c0.peutEnregistrer || envoi) return;
+    if (!c0.peutEnregistrer || envoi || bloque() === true) return;
     if (c0.confirmationRequise && !confirmer) { depuis = Date.now(); confirmer = true; actualiser(); return; }
     if (c0.confirmationRequise && !confirmationPrete(depuis, Date.now())) return;
     envoi = true;
@@ -442,7 +550,7 @@ export function ouvrirAssociation({ depart, reference, occupees, nbArticlesDe, r
       // (c) EN DERNIER, la sortie des articles décochés (la fenêtre se ferme, les bandeaux « Annuler » prennent le relais).
       if (plan.sortir.length > 0) {
         faits = tousFaits;
-        const echec = await sortir(plan.sortir, { message, ids: tousFaits, dejaFait: resumeDejaFait(renomme, nbEcrits, nom), ecrit: plan.defaite ? null : ecritConfirme(), defaite: plan.defaite });
+        const echec = await sortir(plan.sortir, { message, ids: tousFaits, dejaFait: resumeDejaFait(renomme, nbEcrits, nom), ecrit: plan.defaite ? null : ecritConfirme(), defaite: plan.defaite, referenceId: plan.defaite ? null : refFinale ?? null, nomReference: nomEnregistre });
         if (echec !== null && actif) {
           confirmer = false; erreur = echec;
           // Certains articles sont sortis : on repart de l'état relu.
@@ -452,7 +560,7 @@ export function ouvrirAssociation({ depart, reference, occupees, nbArticlesDe, r
       }
       actif = false;
       fermerFenetre(true);
-      surTermine(messageFinal(renomme, nom, nbEcrits, c0.etat.nbCoches), tousFaits, ecritConfirme());
+      surTermine(messageFinal(renomme, nom, nbEcrits, c0.etat.nbCoches), tousFaits, ecritConfirme(), { referenceId: refFinale ?? null, nom: nomEnregistre }); // 4e argument : l'article interne écrit (le sous-onglet « Rapprochement » ouvre son onglet)
     } catch (e) {
       if (actif) { erreur = messageErreur(e); confirmer = false; }
     } finally {
@@ -463,19 +571,25 @@ export function ouvrirAssociation({ depart, reference, occupees, nbArticlesDe, r
 
   // ---------------------------------------------------------------- ouverture
   const pied = [blocEnregistrement, boutonRetour, boutonEnregistrer, blocRien];
-  dialogue({
-    titre: titreDeLaFenetre(),
-    contenu: formulaire,
-    boutons: [],
-    classe: 'dialogue-formulaire dialogue-association',
-    peutFermer: () => !enCours,
-    auMontage: ({ boite, fermer }) => {
-      fermerFenetre = (force = false) => fermer(null, force);
-      titreFenetre = boite.querySelector('h2');
-      boite.querySelector('.dialogue-pied').append(...pied);
-      actualiser();
-    },
-  }).then(() => { const encore = actif; actif = false; courbe.liberer(); if (encore) surFerme?.(); });
+  if (!enOnglet) {
+    dialogue({
+      titre: titreDeLaFenetre(),
+      contenu: formulaire,
+      boutons: [],
+      classe: 'dialogue-formulaire dialogue-association',
+      peutFermer: () => !enCours,
+      auMontage: ({ boite, fermer }) => {
+        fermerFenetre = (force = false) => fermer(null, force);
+        titreFenetre = boite.querySelector('h2');
+        boite.querySelector('.dialogue-pied').append(...pied);
+        actualiser();
+      },
+    }).then(() => { const encore = actif; actif = false; courbe.liberer(); if (encore) surFerme?.(); });
+  } else {
+    // Sous-onglet : pas de fenêtre ; « Annuler » (sans `force`) referme l'onglet par `surFerme`, la fin d'« Enregistrer » (`force`) laisse `surTermine` faire la suite. Le montage dans la page est fait par `monterAssociation`.
+    fermerFenetre = (force = false) => { const encore = actif; actif = false; courbe.liberer(); if (encore && !force) surFerme?.(); };
+    actualiser();
+  }
 
   // Lectures de l'ouverture (défaut A37 du 29/11/2026) : l'une APRÈS l'autre (jamais toutes les lectures en même temps vers la base), et chacune réessayée UNE fois
   // après un court délai avant de dire « Villes indisponibles » ou « La liste n'a pas pu être relue ». Un échec reste dit : on ne le cache pas.
@@ -504,7 +618,6 @@ export function ouvrirAssociation({ depart, reference, occupees, nbArticlesDe, r
         for (const id of prix.ordre) liste.append(lignes.get(id).li);
         if (focus && focus !== document.activeElement && focus.isConnected) focus.focus({ preventScroll: true });
       }
-      for (const [rang, id] of prix.ordre.entries()) majLettre(lignes.get(id), rang);
     } catch (e) {
       console.warn('Association : prix illisibles', e?.code ?? e?.message);
       if (!actif) return;
@@ -565,29 +678,8 @@ export function ouvrirAssociation({ depart, reference, occupees, nbArticlesDe, r
     cleBoite = cle;
     boiteGroupe.replaceChildren(boiteGroupe.firstChild, contenuBoite(liste, horsDernier, horsMoyen, lettres, r));
   }
-  /** Les deux montants du groupe : { g (etapesCalculSurcoutGroupe), montants, raisons, suites } ; euros arrondis comme la carte, détail par lettre exact. */
-  function resumeGroupe(liste, horsDernier, horsMoyen, lettres) {
-    const g = etapesCalculSurcoutGroupe(liste, { lettres });
-    const dansFenetre = new Set(photo.map((x) => x.article.id));
-    const lettreDe = (id) => lettres.get(id)?.lettre ?? '';
-    const montant = (b) => (b && b.total !== null ? { exact: b.total, arrondi: b.arrondi } : null);
-    // « sans … pas assez de données » : seulement les vraies données manquantes (C4 de etapesCalculSurcoutGroupe, G6 : moins cher hors du groupe). Un article au
-    // prix du moins cher (C2, C3b) compte 0 € (relecture Fable de la PR 892).
-    const sansDe = (b, hors) => [...new Set([...(b?.sans ?? []), ...[...hors].filter((id) => dansFenetre.has(id)).map(lettreDe)])].sort();
-    const suite = (b, hors) => {
-      if (!b || b.total === null) return '';
-      const termes = b.lignes.filter((l) => l.montant !== undefined).map((l) => `${lettreDe(l.id)} ${eurosCalcul(l.montant)}`);
-      const sans = sansDe(b, hors);
-      return `(${termes.join(' + ')}${sans.length ? ` ; sans ${sans.join(', ')} : pas assez de données` : ''})`;
-    };
-    // Aucun montant : « pas assez de données » s'il manque des données, sinon « 0 € » (tous au prix du moins cher).
-    const raisonVide = (b, hors) => (b && b.total === null ? (sansDe(b, hors).length ? { code: 'G4', texte: RAISONS_GROUPE.G4.court } : { code: 'G5', texte: RAISONS_GROUPE.G5.court }) : null);
-    return {
-      g, montants: { dernier: montant(g.dernier), moyen: montant(g.moyen) },
-      raisons: { dernier: raisonVide(g.dernier, horsDernier), moyen: raisonVide(g.moyen, horsMoyen) },
-      suites: { dernier: suite(g.dernier, horsDernier), moyen: suite(g.moyen, horsMoyen) },
-    };
-  }
+  /** Les deux montants du groupe (calcul partagé avec la fiche d'un article : surcout-groupe.js). */
+  const resumeGroupe = (liste, horsDernier, horsMoyen, lettres) => resumeDuGroupe(liste, horsDernier, horsMoyen, lettres, new Set(photo.map((x) => x.article.id)));
   function contenuBoite(liste, horsDernier, horsMoyen, lettres, r) {
     const g = r.g;
     const dansFenetre = new Set(photo.map((x) => x.article.id));
@@ -632,11 +724,6 @@ export function ouvrirAssociation({ depart, reference, occupees, nbArticlesDe, r
     const v = saisies[id] ? verifierCoefficient(saisies[id].coefficient).valeur : undefined;
     return v === undefined || v === null || !(v > 0) ? null : v;
   }
-  function majLettre(x, rang) {
-    const lettre = x.tete.querySelector('.cg-lettre'); if (lettre) lettre.textContent = lettresGroupe?.get(x.x.article.id)?.lettre ?? lettreArticle(rang);
-    const pastille = x.tete.querySelector('.cg-pastille'); if (pastille) pastille.style.background = varCouleur(rang);
-  }
-
   void (async () => {
     try {
       const fraiches = await unNouvelEssai(() => relire(ids));
@@ -667,5 +754,67 @@ export function ouvrirAssociation({ depart, reference, occupees, nbArticlesDe, r
     }
   })();
 
-  return { fermer: () => { if (actif) { actif = false; fermerFenetre(true); } } };
+  return {
+    fermer: () => { if (actif) { actif = false; fermerFenetre(true); } },
+    // Pour le montage dans une page (sous-onglet) : le corps, les éléments du pied, et l'arrêt sans appeler `surFerme` (la page est quittée).
+    formulaire, pied, titre: titreDeLaFenetre,
+    // Vrai tant qu'« Enregistrer » écrit ou relit : « Refuser la suggestion » est alors grisé.
+    occupe: () => enCours || envoi,
+    actualiser: () => actualiser(),
+    arreter: () => { if (actif) { actif = false; courbe.liberer(); } },
+  };
+}
+
+/** La fenêtre « Association » (elle reste : repli sans onglets, et ouverte depuis la fenêtre « Groupe » / « Modifier »). Même corps que le sous-onglet « Rapprochement » (`monterAssociation`). */
+export function ouvrirAssociation(options) {
+  const a = construireAssociation({ ...options, mode: 'fenetre' });
+  return { fermer: a.fermer };
+}
+
+/**
+ * Le sous-onglet « Rapprochement » (rang 4 des onglets à deux niveaux, dessins C2 / C2b / C3) : le MÊME corps que la fenêtre (mêmes lectures, mêmes écritures, mêmes textes), monté dans `conteneur` au lieu d'une fenêtre.
+ * `options` : celles de `ouvrirAssociation` plus
+ *  titre        : le titre de l'en-tête (« Nouvel article » ou le nom de l'article interne) ; sousTitre : « Rapprochement · suggestion de l'IA » ;
+ *  suggestion   : vrai si l'IA a proposé ce groupe (bandeau bleu + « Refuser la suggestion » ; sinon un seul « Annuler », pas de bandeau) ;
+ *  refuser()    : « Refuser la suggestion » confirmé : rend une promesse, ne lève jamais d'exception de contrôle (une panne est dite dans l'onglet, rien n'est perdu) ;
+ *  surFerme()   : « Annuler » (rien n'est écrit, aucune suggestion refusée).
+ * Rend { arreter } (la page est quittée : une réponse tardive est ignorée).
+ */
+export function monterAssociation(conteneur, { titre, sousTitre = 'Rapprochement', suggestion = false, refuser = null, ...options }) {
+  let confirmation = false;
+  let refusEnCours = false;
+  let pret = false;
+  // « Refuser » et « Enregistrer » n'écrivent jamais en même temps : l'un grise l'autre (et « Annuler ») tant qu'il travaille.
+  const a = construireAssociation({ ...options, mode: 'onglet', libelleEnregistrer: 'Enregistrer le rapprochement', bloque: () => refusEnCours, surEtat: () => { if (pret) majRefus(); } });
+  const [blocEnregistrement, boutonRetour, boutonEnregistrer, blocRien] = a.pied;
+  const avatar = h('span', { class: 'avatar-initiales avatar-organisation ff-avatar', style: { '--taille': '52px' }, 'aria-hidden': 'true' }, '+');
+  const messageRefus = h('p', { class: 'erreur', role: 'alert', hidden: true, dataset: { role: 'refus-erreur' } });
+  const boutonRefuser = suggestion && refuser ? h('button', { type: 'button', class: 'bouton bouton-secondaire', dataset: { action: 'refuser-suggestion' }, onclick: () => { confirmation = true; majRefus(); } }, 'Refuser la suggestion') : null;
+  const nbArticles = options.depart.length;
+  const blocConfirmationRefus = h('div', { class: 'avertissement avertissement-fort dg-refus-confirmation', role: 'alertdialog', 'aria-label': 'Refuser cette suggestion', hidden: true, dataset: { role: 'refus-confirmation' } },
+    h('b', {}, 'Refuser cette suggestion ?'), ` Les ${nbArticles} articles resteront dans la liste. `,
+    h('button', { type: 'button', class: 'bouton bouton-secondaire bouton-petit', dataset: { action: 'refus-annuler' }, onclick: () => { confirmation = false; majRefus(); } }, 'Annuler'),
+    h('button', { type: 'button', class: 'bouton bouton-principal bouton-petit', dataset: { action: 'refus-confirmer' }, onclick: () => { void faireRefuser(); } }, 'Refuser'));
+  function majRefus() {
+    blocConfirmationRefus.hidden = !confirmation;
+    const occupe = refusEnCours || a.occupe();
+    if (boutonRefuser) boutonRefuser.disabled = occupe;
+    for (const b of blocConfirmationRefus.querySelectorAll('button')) b.disabled = occupe;
+  }
+  async function faireRefuser() {
+    if (refusEnCours || !refuser) return;
+    if (a.occupe()) return; // « Enregistrer » écrit : on ne refuse pas en même temps
+    refusEnCours = true; messageRefus.hidden = true; majRefus(); a.actualiser();
+    try { await refuser(); } catch (e) { messageRefus.hidden = false; messageRefus.textContent = messageErreur(e); confirmation = false; } finally { refusEnCours = false; majRefus(); a.actualiser(); }
+  }
+  const bandeauIA = suggestion ? h('p', { class: 'dg-bandeau-ia', role: 'status', dataset: { role: 'bandeau-suggestion-ia' } }, icone('sparkles', { taille: 16 }), h('b', {}, 'Suggestion de l’IA : '), `ces ${nbArticles} articles semblent être le même produit. Vérifie, puis enregistre ou refuse.`) : null;
+  const entete = h('header', { class: 'ff-tete dg-entete-onglet' }, avatar,
+    h('div', { class: 'ff-titre' }, h('h2', { tabIndex: -1, dataset: { role: 'rapprochement-titre' } }, titre), h('p', { class: 'aide', dataset: { role: 'rapprochement-sous-titre' } }, `${sousTitre} · ${suggestion ? 'suggestion de l’IA' : 'choisi par toi'}`)),
+    h('div', { class: 'ff-actions dg-actions-onglet' }, boutonRefuser, boutonRetour, boutonEnregistrer));
+  const page = h('div', { class: 'page page-rapprochement-onglet', dataset: { role: 'onglet-rapprochement', module: 'achats' } },
+    entete, bandeauIA, blocConfirmationRefus, messageRefus, a.formulaire, h('div', { class: 'dg-pied-onglet' }, blocEnregistrement, blocRien));
+  conteneur.replaceChildren(page);
+  pret = true;
+  majRefus();
+  return { arreter: a.arreter, fermer: a.fermer };
 }

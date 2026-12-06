@@ -10,6 +10,7 @@ import { creerGestesFournisseur } from '../achatscommun/nouveau-fournisseur.js';
 import { creerDonneesFiche, lecturesFiche } from '../achatscommun/fiche-fournisseur-donnees.js';
 import { lireEssais } from '../achatscommun/essai.js';
 import { lireSurcoutFournisseurs } from '../achatscommun/surcout-fournisseurs-donnees.js';
+import { VUE_FACTURES_FOURNISSEURS } from '../achatscommun/negociation-fournisseur-donnees.js';
 
 export const VUE_A_VERIFIER = 'fournisseurs_a_verifier';
 export const TABLE_CONFIRMATIONS = 'ibans_confirmes';
@@ -88,5 +89,24 @@ export async function lireSurcouts() {
   } catch (e) {
     console.warn('Fournisseurs : surcoût sur un an indisponible', e?.code ?? e?.message);
     return null;
+  }
+}
+
+// Colonne « Total dépensé » : les factures ACCEPTÉES de tous les fournisseurs (avoirs en négatif), la MÊME vue que « Dépensé » des autres écrans Achats (Négociations, lettres A, B, C).
+export const COLONNES_FACTURES_DEPENSE = ['facture_id', 'fournisseur_id', 'date_ref', 'montant_ht'];
+
+/**
+ * Les factures acceptées { facture_id, fournisseur_id, date_ref, montant_ht } de tous les fournisseurs ; 'panne' si la lecture échoue, 'trop' si elle est coupée par le plafond de pages
+ * (20 pages de 1 000 lignes : jamais un total faux présenté comme complet). Lue À PART, après l'affichage de la liste ; la période se choisit ensuite à l'écran (aucune relecture).
+ * Ne lève JAMAIS d'erreur.
+ */
+export async function lireFacturesDepense() {
+  try {
+    await connexionPrete();
+    const r = await clientBase().lire(VUE_FACTURES_FOURNISSEURS, { colonnes: COLONNES_FACTURES_DEPENSE, tri: [{ col: 'date_ref', asc: false }, 'facture_id'] });
+    return r.tronque ? 'trop' : (r.lignes ?? []);
+  } catch (e) {
+    console.warn('Fournisseurs : total dépensé indisponible', e?.code ?? e?.message);
+    return 'panne';
   }
 }

@@ -1,6 +1,6 @@
 // Écran Journal des modifications : même bouton « Filtres » et même fenêtre à cases que les autres listes (nuit du 22 au 23/10/2026, sujet filtres-journal).
 // Un test par critère (H1 à H5, nom commençant par le numéro), UNE capture par critère dans tests/e2e/captures/filtres-journal/.
-import { test, expect, attendreCalme, connecter, allerA, ecrireDocument, estTelephone } from './outils.js';
+import { test, expect, attendreCalme, connecter, allerA, ecrireDocument, estTelephone, cocherFiltre } from './outils.js';
 
 const CAPTURES = 'e2e/captures/filtres-journal';
 const capture = (page, nom) => page.screenshot({ path: `${CAPTURES}/${nom}${estTelephone(page) ? '-telephone' : ''}.png`, animations: 'disabled' });
@@ -69,7 +69,7 @@ test('H2 plusieurs cases : OU dans le groupe Canal (Appli + MCP = tout), ET avec
   await cocherEtAppliquer(page, ['aVerifier']);
   await expect(lignes(page)).toHaveCount(2); // ET entre groupes : (Appli ou MCP) et à vérifier
   await bouton(page).click();
-  await dialogue(page).locator('input[data-cle="canaux"][data-valeur="ecran"]').uncheck();
+  await cocherFiltre(dialogue(page).locator('input[data-cle="canaux"][data-valeur="ecran"]'), false);
   await dialogue(page).getByRole('button', { name: 'Appliquer' }).click();
   await expect(lignes(page)).toHaveCount(1); // MCP et à vérifier
   await expect(lignes(page).first()).toContainText('MCP');
@@ -122,7 +122,7 @@ test('H5 la même fenêtre s’ouvre dans l’écran (téléphone comme ordinate
   const vue = page.viewportSize();
   expect(boite.x).toBeGreaterThanOrEqual(0);
   expect(boite.x + boite.width).toBeLessThanOrEqual(vue.width + 1);
-  await dialogue(page).locator('input[data-cle="canaux"][data-valeur="mcp"]').check();
+  await cocherFiltre(dialogue(page).locator('input[data-cle="canaux"][data-valeur="mcp"]'));
   await capture(page, 'H5-fenetre');
   await dialogue(page).getByRole('button', { name: 'Appliquer' }).click();
   await expect(lignes(page)).toHaveCount(2);

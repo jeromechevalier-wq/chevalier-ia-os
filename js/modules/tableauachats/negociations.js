@@ -7,7 +7,7 @@
 import { h, icone, remplir, dialogue, iconeInfo, valeurManquante, toast, lirePreference, ecrirePreference } from '../../os/ui.js';
 import { lireIdentiteLegale } from '../../os/identite-legale-donnees.js';
 import { groupeContient, groupeIntervalle, amenerGroupe, entonnoirColonne } from '../../os/filtres-colonnes.js';
-import { listeACases } from '../../os/liste-a-cases.js';
+import { listeACases, enListeDeroulante } from '../../os/liste-a-cases.js';
 import { lien, remplacerAdresse } from '../../os/router.js';
 import { enteteListe, barreListe, boutonVue, phraseListe } from '../crm/barre-liste.js';
 import { texteAcces } from '../achatscommun/etat.js';
@@ -79,10 +79,15 @@ async function fenetreFiltres(criteres, { groupe = null, legende = [] } = {}) {
   const champ = (cle) => (v) => { brouillon = { ...brouillon, [cle]: v }; };
   const bornes = (de, a) => ({ de: x, a: y }) => { brouillon = { ...brouillon, [de]: x, [a]: y }; };
   // Les listes de cases sont redessinées à chaque changement : on garde les choix dans `brouillon` et on lit sa valeur courante.
-  const fournisseurs = h('fieldset', { class: 'bloc-champ groupe-cases groupe-colonne', dataset: { groupe: 'fournisseur', type: 'valeurs' } }, h('legend', { class: 'etiquette' }, 'Fournisseur'),
-    h('div', { class: 'cases' }, legende.map((f) => h('label', { class: 'case' },
+  const changerFournisseurs = (valeurs) => { brouillon = { ...brouillon, fournisseurs: [...valeurs] }; };
+  // Règle du 01/12/2026 : plus de 3 fournisseurs = liste déroulante à cases avec « Rechercher » ; chaque ligne garde sa lettre de la légende.
+  const corpsFournisseurs = enListeDeroulante(legende.length)
+    ? listeACases({ libelle: 'Fournisseur', cle: 'fournisseurs', options: legende.map((f) => ({ valeur: f.id, libelle: `${f.lettre} · ${f.nom}` })), choisis: brouillon.fournisseurs, libelleTout: 'Tous',
+      resume: (libelles) => (libelles.length > 0 && libelles.length <= 2 ? libelles.join(', ') : libelles.length > 2 ? `${libelles.length} fournisseurs` : null), surChange: changerFournisseurs }).element
+    : h('div', { class: 'cases' }, legende.map((f) => h('label', { class: 'case' },
       h('input', { type: 'checkbox', checked: brouillon.fournisseurs.includes(f.id), dataset: { cle: 'fournisseurs', valeur: f.id },
-        onchange: (e) => { brouillon = { ...brouillon, fournisseurs: e.target.checked ? [...brouillon.fournisseurs.filter((v) => v !== f.id), f.id] : brouillon.fournisseurs.filter((v) => v !== f.id) }; } }), `${f.lettre} · ${f.nom}`))));
+        onchange: (e) => { brouillon = { ...brouillon, fournisseurs: e.target.checked ? [...brouillon.fournisseurs.filter((v) => v !== f.id), f.id] : brouillon.fournisseurs.filter((v) => v !== f.id) }; } }), `${f.lettre} · ${f.nom}`)));
+  const fournisseurs = h('fieldset', { class: 'bloc-champ groupe-cases groupe-colonne', dataset: { groupe: 'fournisseur', type: 'valeurs' } }, h('legend', { class: 'etiquette' }, 'Fournisseur'), corpsFournisseurs);
   const etats = listeACases({ libelle: 'État', cle: 'etats', options: NOTES_ETATS, choisis: brouillon.etats, libelleTout: 'Tous les états', resume: (libelles, valeurs) => (etatsEnCours(valeurs) ? `En cours (${valeurs.length} choisis)` : null), surChange: (v) => { brouillon = { ...brouillon, etats: v }; } });
   const groupeEtat = h('fieldset', { class: 'bloc-champ groupe-cases groupe-colonne', dataset: { groupe: 'etat', type: 'valeurs' } }, h('legend', { class: 'etiquette' }, 'État'), etats.element);
   const corps = h('div', { class: 'pile filtres-corps' },

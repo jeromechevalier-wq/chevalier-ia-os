@@ -320,10 +320,36 @@ describe('6 adresses, signets, bouton Retour', () => {
     assert.equal(m.actif().sousActif, null);
     assert.equal(m.liste().length, 2);
   });
+  test('6 un article : une ligne de table à DEUX éléments (article lu, facture), UN onglet père de type article ; les autres lignes sont inchangées', () => {
+    const fiche = posteDeRoute('achatsarticles/article/r1', CTX());
+    const lu = posteDeRoute('achatsarticles/lu/r1/a1', CTX());
+    const facture = posteDeRoute('achatsfactures/article/r1/f9', CTX());
+    assert.equal(fiche.type, 'article');
+    assert.equal(lu.cle, fiche.cle);
+    assert.equal(facture.cle, fiche.cle);
+    assert.equal(posteDeChose('achatsarticles/lu/r1/a1', lienDe).sous.cle, 'lu:a1');
+    assert.equal(posteDeChose('achatsfactures/article/r1/f9', lienDe).sous.cle, 'facture:f9');
+    const m = creerMagasinPostes();
+    appliquerRoute(m, 'achatsarticles/article/r1', CTX());
+    appliquerRoute(m, 'achatsarticles/lu/r1/a1', CTX());
+    appliquerRoute(m, 'achatsfactures/article/r1/f9', CTX());
+    assert.equal(m.liste().filter((p) => p.cle === fiche.cle).length, 1, 'un seul onglet père');
+    assert.deepEqual(m.trouver(fiche.cle).sous.map((s) => s.cle), ['lu:a1', 'facture:f9']);
+    assert.equal(m.actif().sousActif, 'facture:f9');
+  });
   test('6 le routeur ne change pas : js/os/router.js est intact et le mécanisme est une ligne de table (POSTES_DE_CHOSE)', () => {
     assert.doesNotMatch(sansComm(lire('js/os/router.js')), /sous-onglet|fournisseur-sans-fiche/);
-    assert.equal(POSTES_DE_CHOSE.filter((t) => t.fiche).length, 2);
+    assert.equal(POSTES_DE_CHOSE.filter((t) => t.fiche).length, 5); // deux lignes de fournisseur + une ligne de chantier + une ligne d'article + la ligne « Nouvel article » du rapprochement (rang 4, 05/12/2026)
     assert.equal(posteDeChose('achatsfactures/liste', lienDe), null);
+  });
+  test('6 un chantier : une ligne de table, fiche dans un module et factures dans un autre, UN onglet père de type chantier', () => {
+    const fiche = posteDeRoute('achatschantiers/chantier/c1', CTX());
+    const facture = posteDeRoute('achatsfactures/chantier/c1/f9', CTX());
+    assert.equal(fiche.type, 'chantier');
+    assert.equal(facture.cle, fiche.cle);
+    assert.equal(fiche.fiche.titre, 'Fiche chantier');
+    assert.equal(facture.sous.cle, 'facture:f9');
+    assert.equal(facture.fiche.adresse, fiche.fiche.adresse);
   });
   test('6 adresses mal formées (segment vide, trop long) : jamais d’exception, règle ordinaire', () => {
     for (const route of ['achatsfactures/fournisseur-sans-fiche', 'achatsfactures/fournisseur-sans-fiche//f1', 'achatsfactures/fournisseur-sans-fiche/a/b/c', 'achatsfactures/fournisseur-sans-fiche/ ']) {
@@ -356,7 +382,42 @@ describe('7 style et règles de la maison', () => {
       assert.doesNotMatch(code, /innerHTML|localStorage|sessionStorage|facture|fournisseur/i, f);
     }
     const coque = sansComm(lire('js/os/postes-coque.js'));
-    assert.equal((coque.match(/achatsfactures/g) ?? []).length, 4, 'les seules adresses de module de la coque sont les lignes de la table POSTES_DE_CHOSE');
+    assert.equal((coque.match(/achatsfactures/g) ?? []).length, 6, 'les seules adresses de module de la coque sont les lignes de la table POSTES_DE_CHOSE');
     for (const f of ['js/os/barre-sous-postes.js', 'js/modules/achatsfactures/onglet-fournisseur.js']) assert.doesNotMatch(sansComm(lire(f)), /\b(Jérôme|Ingrid|Charles|Sandrine)\b/, f);
+  });
+});
+
+describe('8 rang 4 : le rapprochement d’articles (onglet « Nouvel article » et sous-onglet de l’article)', () => {
+  const ECRAN = (m, redessine = []) => creerPostesDeEcran({ magasin: m, contexte: (v, d) => CTX({ depuisMenu: v, demande: d }), lien: lienDe, naviguer: () => {}, adresseActuelle: () => false, redessiner: () => redessine.push(1), appliquer: () => {} });
+  test('8 l’adresse d’un nouvel article ouvre « Nouvel article » (étiquette « à créer », fiche « Rapprochement »), sans sous-onglet', () => {
+    const m = avecListe();
+    appliquerRoute(m, 'achatsarticles/rapprochement/a1.a2', CTX());
+    const a = m.actif();
+    assert.equal(a.type, 'article-a-creer');
+    assert.equal(a.titre, 'Nouvel article');
+    assert.equal(a.fiche.titre, 'Rapprochement');
+    assert.equal(a.etiquette, 'à créer');
+    assert.deepEqual(a.sous, []);
+  });
+  test('8 l’adresse d’un rapprochement vers un article ouvre l’onglet de l’article, sous-onglet « Rapprochement » actif ; fermerSous le retire et laisse la fiche', () => {
+    const m = avecListe();
+    appliquerRoute(m, 'achatsarticles/article/r1', CTX());
+    appliquerRoute(m, 'achatsarticles/rapprochement/r1/a1.a2', CTX());
+    assert.equal(m.liste().filter((p) => p.type === 'article').length, 1); // le même onglet, pas un doublon
+    assert.deepEqual(m.actif().sous.map((s) => s.cle), ['rapprochement:a1.a2']);
+    assert.equal(m.actif().sousActif, 'rapprochement:a1.a2');
+    const redessine = [];
+    const poste = ECRAN(m, redessine).posteDeEcran('achatsarticles/rapprochement/r1/a1.a2');
+    poste.fermerSous();
+    assert.deepEqual(m.liste().find((p) => p.type === 'article').sous, []);
+    assert.equal(redessine.length, 1);
+    poste.fermerSous(); // déjà fermé : sans effet, sans erreur
+  });
+  test('8 fermerSous sur l’onglet « Nouvel article » (sans sous-onglet) ne fait rien et ne lève rien', () => {
+    const m = avecListe();
+    appliquerRoute(m, 'achatsarticles/rapprochement/a1.a2', CTX());
+    const poste = ECRAN(m).posteDeEcran('achatsarticles/rapprochement/a1.a2');
+    poste.fermerSous();
+    assert.equal(m.actif().type, 'article-a-creer');
   });
 });

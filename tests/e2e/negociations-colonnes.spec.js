@@ -2,7 +2,7 @@
 // s'essaie par #/tableauachats/negociations/dev/<vue> (aucun crochet posé ici). Un test par critère (P8.17 et P8.18), ordinateur seulement, UNE capture par critère dans
 // captures/negociations-colonnes/ (non commitées). Faux réseau : _faux-reseau-negociations.js et la fausse porte des préférences. Noms inventés ; aucun prénom, aucune vraie donnée.
 import { fileURLToPath } from 'node:url';
-import { test, expect, connecter } from './outils.js';
+import { test, expect, connecter, cocherFiltre } from './outils.js';
 import { poserBase } from './_faux-reseau-negociations.js';
 import { appelsPreferences, lignesPreferences } from './_faux-preferences.js';
 
@@ -52,7 +52,7 @@ test('P8.17 Négociations (page à vues) : « Colonnes » cache et déplace les 
   // un filtre ajouté (État = Refusée) et un tri, puis « + Enregistrer comme nouvelle vue… »
   await ecran(page).locator('[data-action="filtres"]').click();
   await page.locator('.dialogue-filtres [data-groupe="etat"] .liste-a-cases-bouton').click();
-  await page.locator('.dialogue-filtres input[data-cle="etats"][data-valeur="refusee"]').check();
+  await cocherFiltre(page.locator('.dialogue-filtres input[data-cle="etats"][data-valeur="refusee"]'));
   await page.getByRole('button', { name: 'Appliquer' }).click();
   await ecran(page).locator('th[data-colonne="prix_avant"] button.tri').click();
   const phraseVoulue = await texteDe(phrase(page));
@@ -80,10 +80,11 @@ test('P8.17 Négociations (page à vues) : « Colonnes » cache et déplace les 
   expect(await texteDe(phrase(page))).toBe(phraseVoulue);
   await expect(lignes(page)).toHaveCount(nombre);
   expect(await colonnes(page)).toEqual([...choisies, 'action']);
-  expect(await page.evaluate(() => location.hash)).toBe('#/tableauachats/negociations/dev/toutes'); // l'adresse de la vue fournie de départ
+  expect(await page.evaluate(() => location.hash)).toBe('#/tableauachats/negociations/toutes'); // l'adresse de la vue fournie de départ (adresse canonique : « dev/ » est remplacé, interrupteur allumé)
 });
 
 test('P8.18 Négociations, interrupteur éteint : l’ancienne page ne change pas (ni « Colonnes », ni « Vue ▾ », aucun appel aux préférences) ; préférences en panne sur la page à vues = ⓘ et liste utilisable', async ({ page }) => {
+  await page.addInitScript(() => { window.__negociationsAncienne = true; }); // interrupteur allumé (05/12) : le crochet rejoue l'ancienne page
   await ouvrir(page, 'tableauachats/negociations');
   await expect(ecran(page).getByRole('heading', { name: 'Négociations', level: 1 })).toBeVisible();
   await expect(boutonColonnes(page)).toHaveCount(0);
@@ -92,7 +93,7 @@ test('P8.18 Négociations, interrupteur éteint : l’ancienne page ne change pa
   expect(await appelsPreferences(page)).toEqual([]);
   await capture(page, 'P8.18-ancienne-page');
   // la page à vues, porte des préférences en panne : colonnes par défaut, ⓘ à côté du bouton, la liste marche
-  await page.evaluate(() => { window.__fauxPreferences.panne = 'tout'; location.hash = '#/tableauachats/negociations/dev/en-cours'; });
+  await page.evaluate(() => { window.__negociationsAncienne = false; window.__fauxPreferences.panne = 'tout'; location.hash = '#/tableauachats/negociations/dev/en-cours'; });
   await expect(titre(page)).toContainText('En cours');
   await expect(lignes(page).first()).toBeVisible();
   expect(await colonnes(page)).toEqual(TOUTES);

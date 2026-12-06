@@ -1,5 +1,5 @@
 // Fenêtre « Filtres » de l'écran Articles, « Tout effacer » et « Appliquer ». La recherche garde son champ dans la barre.
-// Règle du 29/11/2026 (A38) : aucune boîte qui défile dans la fenêtre ; 8 valeurs ou moins = cases en ligne ; plus de 8 = liste déroulante à cases avec « Rechercher » (js/os/liste-a-cases.js).
+// Règle du 29/11/2026 (A38) : aucune boîte qui défile dans la fenêtre ; 3 valeurs ou moins = cases en ligne ; plus de 3 = liste déroulante à cases avec « Rechercher » (js/os/liste-a-cases.js).
 // Vue table (A39, partie 2, règles validées le 29/11/2026) : un groupe par colonne du tableau affiché, dans l'ordre des colonnes (types communs de js/os/filtres-colonnes.js).
 //  - une ligne par article : Article du fournisseur (contient), Fournisseur (valeurs), Dernier prix HT (de … à …), Acheté (N mois, la période de l'espace) (de … à …, A75), Rapprochement (valeurs : les cases d'état d'avant) ;
 //  - onglet « Rapprochés » : Article interne (contient), Fournisseurs (valeurs), Dernier prix HT (de … à …), Acheté (12 mois), Rapprochement (Groupe / Sans équivalent), puis les cases d'état d'avant (gardées).

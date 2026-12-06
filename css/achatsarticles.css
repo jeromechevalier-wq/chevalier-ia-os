@@ -33,6 +33,8 @@
 
 /* ---- Fenêtre « Association » (vérifier, créer ou modifier une association) */
 .dialogue-association { width: min(1080px, 100%); overflow: auto; }
+/* Les boutons (et la phrase qui dit ce que fera « Enregistrer ») restent visibles même quand la fenêtre est plus haute que l'écran (alerte d'écart et phrase de conséquence en plus) : le pied colle au bas de la fenêtre. */
+.dialogue-association .dialogue-pied { position: sticky; bottom: 0; background: var(--panneau); padding-top: var(--esp-3); z-index: 1; }
 .fenetre-association { display: flex; flex-direction: column; gap: var(--esp-4); min-width: 0; }
 .fenetre-association .aide, .fenetre-association .erreur { margin: 0; }
 .fenetre-association [hidden] { display: none; }
@@ -44,15 +46,8 @@
 .dg-nom .champ { inline-size: 100%; }
 .dg-nom p { margin: 0; }
 /* D16 (30/11/2026) : la fenêtre « Groupe » : les articles à gauche, la courbe à droite (sur téléphone, la courbe sous la liste) ; une carte par article. */
-.dg-deux { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: var(--esp-6) var(--esp-8); align-items: start; min-width: 0; }
-.dg-gauche, .dg-droite { display: flex; flex-direction: column; gap: var(--esp-3); min-width: 0; }
-.dg-lignes { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: var(--esp-3); }
-.dg-ligne { display: block; padding: var(--esp-4) var(--esp-6); border: 1px solid var(--bordure); border-radius: var(--rayon); }
 .dg-coche { display: inline-grid; place-items: center; min-height: 32px; cursor: pointer; }
-.dg-ligne .cg-ref { padding-left: calc(1.4em + var(--esp-3)); }
-.dg-chiffres:empty { display: none; }
 .dg-coche input { inline-size: 1.4em; block-size: 1.4em; accent-color: var(--accent); margin: 0; }
-.dg-corps { min-width: 0; display: flex; flex-direction: column; gap: var(--esp-3); }
 .dg-haut { display: flex; flex-wrap: wrap; align-items: flex-start; justify-content: space-between; gap: var(--esp-3) var(--esp-6); }
 .dg-id { min-width: 0; flex: 1 1 14em; display: flex; flex-direction: column; gap: var(--esp-1); }
 .dg-fournisseur { font-weight: var(--poids-moyen); font-size: var(--fs-section); overflow-wrap: anywhere; }
@@ -66,10 +61,17 @@
 .dg-prix-fourn b { font-weight: var(--poids-moyen); }
 .dg-etat { margin-left: var(--esp-3); }
 .dg-champ { display: inline-flex; align-items: center; gap: var(--esp-3); }
+/* Fenêtre « Groupe » (06/12/2026, Q3) : le tableau est celui de la fiche d'un article (.fa-table) ; seules les colonnes de saisie (case, coefficient) et l'état « décoché » sont propres à la fenêtre. */
 .dg-ligne.sortie { background: var(--fond); }
-.dg-ligne.sortie .cg-tete, .dg-ligne.sortie .cg-ref, .dg-ligne.sortie .dg-chiffres { opacity: .5; }
+.dg-ligne.sortie > td { opacity: .5; }
+.dg-ligne.sortie > td.dg-col-case, .dg-ligne.sortie > td.dg-col-coef { opacity: 1; }
+.dg-lignes th.dg-col-case, .dg-lignes td.dg-col-case, .dg-lignes th.dg-col-coef, .dg-lignes td.dg-col-coef { text-align: center; white-space: nowrap; }
+.dg-lignes td { vertical-align: top; }
+.dg-lignes .dg-col-designation { min-width: 14em; overflow-wrap: anywhere; }
+.dg-lignes .dg-prix { align-items: center; }
+.dg-info-ligne { display: flex; justify-content: flex-end; }
+.dg-unite-fournisseur { white-space: nowrap; }
 /* Comparaison des prix : liseré vert discret sur la ligne la moins chère, bandeau de synthèse sous la liste. */
-.dg-ligne.moins-cher { box-shadow: inset 3px 0 0 var(--succes); }
 .bandeau-comparaison { margin: 0; padding: var(--esp-4); border-radius: var(--rayon); background: color-mix(in srgb, var(--succes) 14%, transparent); color: var(--succes); font-weight: var(--poids-moyen); overflow-wrap: anywhere; }
 /* C9 (dessin validé, points 1 et 2) : rouge à partir de 5 % d'écart (même seuil que la colonne « Écart » de Prix et hausses) ; le surcoût sur un an sur sa propre ligne. */
 .bandeau-comparaison.bandeau-comparaison-fort { background: color-mix(in srgb, var(--retard) 14%, transparent); color: var(--retard); }
@@ -132,6 +134,7 @@ body:has(.avec-barre) .toasts { bottom: 7.5em; }
   .page-rapprochements .tableau-liste-unique col[data-largeur='fournisseur'] { inline-size: 17%; }
   .page-rapprochements .tableau-liste-unique col[data-largeur='prix'] { inline-size: 13%; }
   .page-rapprochements .tableau-liste-unique col[data-largeur='achete'] { inline-size: 14%; }
+  .page-rapprochements .tableau-liste-unique col[data-largeur='surcout'] { inline-size: 12%; }
   .page-rapprochements .tableau-liste-unique col[data-largeur='rapprochement'] { inline-size: 24%; }
   .page-rapprochements .tableau-liste-unique th, .page-rapprochements .tableau-liste-unique th .tri { white-space: normal; }
   .page-rapprochements .tableau-liste-unique th.col-montant .tri { text-align: right; }
@@ -154,11 +157,9 @@ body:has(.avec-barre) .toasts { bottom: 7.5em; }
   .actions-article .bouton { min-height: 44px; flex: 1 1 auto; }
   .formulaire-rapprochement .groupe-deux { grid-template-columns: 1fr; }
   .formulaire-rapprochement .champ { width: 100%; max-width: 100%; }
-  .dg-deux { grid-template-columns: minmax(0, 1fr); }
   .dg-coche { min-height: 44px; min-width: 44px; margin: calc(-1 * var(--esp-4)) 0 calc(-1 * var(--esp-4)) calc(-1 * var(--esp-4)); }
   .dg-champ .champ { min-height: 44px; }
   .dg-champ .champ-court { inline-size: 6.5em; max-width: 100%; }
-  .dg-ligne { padding: var(--esp-4); }
   .tableau-liste-unique tr.ligne-liste { display: grid; grid-template-columns: 44px minmax(0, 1fr); align-items: start; }
   .tableau-liste-unique .cellule-coche { grid-row: 1 / span 5; inline-size: auto; padding: 0; }
   .tableau-liste-unique td:not(.cellule-coche) { grid-column: 2; min-width: 0; text-align: left; }
@@ -179,3 +180,53 @@ body:has(.avec-barre) .toasts { bottom: 7.5em; }
   .barre-action-articles { padding: var(--esp-4) var(--esp-5); padding-bottom: calc(var(--esp-4) + env(safe-area-inset-bottom, 0px)); }
   .barre-action-articles .bouton { min-height: 44px; flex: 1 1 auto; justify-content: center; }
 }
+
+/* Fiche d'un article interne et article lu (onglets à deux niveaux, rang 3, 05/12/2026). Mise en page de base : css/achatsfactures-appli.css (af-…, ff-…). Aucune couleur écrite en dur : les variables du thème. */
+.fa-haut { display: flex; flex-direction: column; gap: var(--esp-4); margin-bottom: var(--esp-4); }
+.fa-conclusion { margin: 0; display: flex; align-items: center; gap: var(--esp-3); flex-wrap: wrap; padding: var(--esp-3) var(--esp-4); border: 1px solid var(--bordure); border-radius: var(--rayon); background: var(--panneau2); color: var(--texte); }
+.fa-lettre { flex: none; display: inline-grid; place-items: center; width: 22px; height: 22px; border-radius: 50%; border: 1px solid var(--fa-couleur, var(--bordure-forte)); background: color-mix(in srgb, var(--fa-couleur, var(--texte2)) 28%, var(--panneau2)); color: var(--texte); font-size: var(--fs-petit); font-weight: var(--poids-moyen); }
+.fa-fournisseur { display: inline-flex; align-items: center; gap: var(--esp-3); flex-wrap: wrap; }
+.fa-table th, .fa-table td { padding: var(--esp-2) var(--esp-3); text-align: left; }
+.fa-table td.montant, .fa-table th.montant { text-align: right; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.fa-table tr.ligne-liste[tabindex]:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
+.fa-table tr.ligne-liste:not([tabindex]) { cursor: default; }
+.fa-ecart { display: inline-flex; padding: 1px var(--esp-3); border-radius: 999px; border: 1px solid var(--bordure-forte); font-size: var(--fs-petit); color: var(--texte); white-space: nowrap; }
+.fa-ecart-fort { font-weight: var(--poids-moyen); border-color: var(--retard); background: color-mix(in srgb, var(--retard) 18%, var(--panneau)); }
+.fa-bloc-courbe { min-width: 0; }
+.fa-table tr.fa-ligne-moins-cher { background: color-mix(in srgb, var(--succes) 12%, transparent); box-shadow: inset 3px 0 0 var(--succes); }
+.fa-surcout { display: grid; gap: var(--esp-2); min-width: 0; }
+.fa-surcout .cs-montants { margin: 0; }
+
+/* Sous-onglet « Rapprochement » (onglets à deux niveaux, rang 4, 05/12/2026) et alerte d'écart du corps partagé (fenêtre « Association » aussi). Aucune couleur écrite en dur : les variables du thème ;
+   la couleur n'est jamais seule (le mot « Écart » et le symbole accompagnent l'alerte, le mot « écart élevé » la pastille). */
+.page-rapprochement-onglet { display: flex; flex-direction: column; gap: var(--esp-4); }
+.page-rapprochement-onglet .dg-entete-onglet { justify-content: space-between; }
+.page-rapprochement-onglet .dg-actions-onglet { display: flex; align-items: center; gap: var(--esp-3); flex-wrap: wrap; margin-left: auto; }
+.dg-bandeau-ia { margin: 0; display: flex; align-items: center; gap: var(--esp-3); padding: var(--esp-3) var(--esp-4); border: 1px solid var(--info); border-radius: var(--rayon); background: color-mix(in srgb, var(--info) 14%, transparent); color: var(--texte); }
+.dg-refus-confirmation { display: flex; align-items: center; flex-wrap: wrap; gap: var(--esp-3); margin: 0; background: var(--panneau2); color: var(--texte); }
+.dg-alerte-ecart { margin: 0; display: flex; align-items: flex-start; gap: var(--esp-3); padding: var(--esp-4); border: 1px solid var(--retard); border-radius: var(--rayon); background: var(--retard-fond); color: var(--texte); }
+.dg-alerte-ecart[hidden], .dg-consequence[hidden] { display: none; }
+.dg-consequence { margin: 0; }
+.dg-details { display: flex; flex-direction: column; gap: var(--esp-2); padding: var(--esp-4); border: 1px solid var(--bordure); border-radius: var(--rayon); background: var(--panneau2); }
+/* Dessins 9 à 11 : le sous-onglet est sur DEUX colonnes (ordinateur seulement ; gauche : « Ranger dans » et « Détails », droite : « Articles à rapprocher » et la courbe). Chaque bloc se replie (<details>). */
+.dg-grille-onglet { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: var(--esp-4) var(--esp-6); align-items: start; min-width: 0; }
+.dg-colonne { display: flex; flex-direction: column; gap: var(--esp-4); min-width: 0; }
+.dg-repliable { display: flex; flex-direction: column; padding: var(--esp-4); border: 1px solid var(--bordure); border-radius: var(--rayon); background: var(--panneau2); min-width: 0; }
+.dg-repliable > summary { cursor: pointer; list-style: none; display: flex; align-items: center; gap: var(--esp-2); }
+.dg-repliable > summary::-webkit-details-marker { display: none; }
+.dg-repliable > summary::before { content: '▾'; display: inline-block; width: 1em; color: var(--texte2); }
+.dg-repliable:not([open]) > summary::before { content: '▸'; }
+.dg-repliable > .dg-repliable-corps { display: flex; flex-direction: column; gap: var(--esp-3); margin-top: var(--esp-3); min-width: 0; }
+.dg-details-liste { margin: 0; display: grid; gap: var(--esp-2); }
+.dg-details-liste > div { display: flex; align-items: center; gap: var(--esp-4); flex-wrap: wrap; }
+.dg-details-liste dt { min-width: 8em; color: var(--texte2); }
+.dg-details-liste dd { margin: 0; display: inline-flex; align-items: center; gap: var(--esp-2); flex-wrap: wrap; }
+.dg-pied-onglet { display: flex; flex-direction: column; gap: var(--esp-2); }
+.dg-pied-onglet .aide { margin: 0; }
+
+/* Bandeau « surcoût non lu » : le texte et le bouton alignés sur la même ligne. */
+.bandeau-surcout { display: flex; flex-wrap: wrap; align-items: center; gap: var(--esp-3); margin: var(--esp-3) 0; }
+.bandeau-surcout .aide { margin: 0; }
+
+/* Colonne « Surcoût sur un an » : chiffres alignés à droite ; la bulle ⓘ de l'en-tête reste à côté du libellé. */
+.tableau-articles td.col-surcout { text-align: right; font-variant-numeric: tabular-nums; }

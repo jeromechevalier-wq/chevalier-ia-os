@@ -163,7 +163,7 @@ describe('P7.4 adresses et interrupteur', () => {
     assert.equal(adresseDeVue('a-traiter', true), 'tableauachats/negociations');
     for (const id of ['en-cours', 'toutes', 'fermees']) assert.equal(adresseDeVue(id, true), `tableauachats/negociations/${id}`);
     for (const v of VUES_NEGOCIATIONS) assert.equal(adresseDeVue(v.id, false), `tableauachats/negociations/dev/${v.id}`);
-    assert.equal(adresseDeVue('fermees'), 'tableauachats/negociations/dev/fermees', 'par défaut : l’interrupteur livré');
+    assert.equal(adresseDeVue('fermees'), 'tableauachats/negociations/fermees', 'par défaut : l’interrupteur livré (allumé)');
   });
   test('P7.4 vueDeSegments, interrupteur faux : dev et dev/<vue> sont canoniques ; interrupteur vrai : ce sont des alias', () => {
     assert.deepEqual(vueDeSegments(['negociations', 'dev'], false), { vue: 'a-traiter', canonique: true, inconnue: false });
@@ -190,7 +190,7 @@ describe('P7.4 adresses et interrupteur', () => {
     }
     assert.equal(vueDeSegments(['negociations', 'dev', ''], false).inconnue, false);
   });
-  test('P7.4 l’interrupteur est exporté et vaut false', () => { assert.equal(NEGOCIATIONS_A_VUES, false); });
+  test('P7.4 l’interrupteur est exporté et vaut true (allumé)', () => { assert.equal(NEGOCIATIONS_A_VUES, true); });
 });
 
 describe('P7.5 l’état de l’onglet', () => {
@@ -269,8 +269,8 @@ describe('P7.6 le lien vers l’onglet du fournisseur', () => {
 });
 
 describe('P7.19 (node) interrupteur livré et crochet', () => {
-  test('P7.19 NEGOCIATIONS_A_VUES vaut false ; __negociationsVues n’est cité que dans le fichier commun, une fois, derrière MODE_EMULATEURS ; index.js ne cite ni firebase ni le crochet', () => {
-    assert.equal(NEGOCIATIONS_A_VUES, false);
+  test('P7.19 NEGOCIATIONS_A_VUES vaut true ; __negociationsVues n’est cité que dans le fichier commun, une fois, derrière MODE_EMULATEURS ; index.js ne cite ni firebase ni le crochet', () => {
+    assert.equal(NEGOCIATIONS_A_VUES, true);
     const branche = sansComm(lire('js/modules/achatscommun/negociations-vues-branche.js'));
     assert.equal((branche.match(/__negociationsVues/g) ?? []).length, 1);
     assert.match(branche, /MODE_EMULATEURS && window\.__negociationsVues === true/);

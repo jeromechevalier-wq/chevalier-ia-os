@@ -4,7 +4,7 @@
 //  - « montant » : « de … à … » (deux champs en euros) ;
 //  - « date » : « du … au … » (deux champs de date) ;
 //  - « oui/non » : Tous / Oui / Non.
-// Les valeurs (8 ou moins : cases en ligne ; plus de 8 : js/os/liste-a-cases.js) restent dans chaque fenêtre. Chaque groupe porte `data-groupe` (sa clé) et `data-type`.
+// Les valeurs (3 ou moins : cases en ligne ; plus de 3 : js/os/liste-a-cases.js) restent dans chaque fenêtre. Chaque groupe porte `data-groupe` (sa clé) et `data-type`.
 // Utilisé par la fenêtre commune (js/modules/crm/filtres.js) et par les fenêtres propres aux modules Achats (qui n'importent pas le CRM). Aucun appel réseau ici.
 import { h, icone } from './ui.js';
 
