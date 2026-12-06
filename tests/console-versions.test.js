@@ -105,7 +105,7 @@ describe('V7 consoleVersions : Jérôme seul (même contrôle que consoleEtat)',
   });
   test('V7 index.js : consoleVersions tourne avec le compte des automatisations (constante), réservée à Jérôme', () => {
     const s = lire('functions/src/index.js');
-    assert.match(s, /^export const consoleVersions = onCall\(\n {2}\{ region: 'europe-west9', [^\n]*serviceAccount: COMPTE_AUTOMATISATIONS \}/m);
+    assert.match(s, /^export const consoleVersions = onCallProduction\(\n {2}\{ region: 'europe-west9', [^\n]*serviceAccount: COMPTE_AUTOMATISATIONS \}/m);
     assert.ok(!lire('functions-plateforme/src/index.js').includes('consoleVersions'), 'absente de l\'immeuble');
     assert.match(lire('tests/ecarts-fonctions.test.js'), /consoleVersions: 'normal/);
     assert.match(lire('.github/A-FAIRE.md'), /consoleVersions/);

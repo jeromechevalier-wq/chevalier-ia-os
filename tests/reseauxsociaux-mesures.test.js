@@ -288,7 +288,7 @@ describe('M6 branchement du serveur', () => {
     assert.match(index, /export const reseauxsociauxMesuresHebdo = onSchedule\([^]*?retryCount: 3/);
     assert.match(index, /relever: \(\) => releverMaintenant\(\{ ecraser: false \}\)/, 'le relevé à la main ne remplace rien');
     assert.match(index, /releverMaintenant\(\{ ecraser: true \}\)/, 'le relevé planifié remplace la semaine');
-    assert.match(index, /export const reseauxsociauxReleverMesures = onCall\(\s*\{[^}]*secrets: \[CLE_BUFFER\]/);
+    assert.match(index, /export const reseauxsociauxReleverMesures = onCallProduction\(\s*\{[^}]*secrets: \[CLE_BUFFER\]/);
     assert.equal((index.match(/defineSecret\('BUFFER_API_KEY'\)/g) ?? []).length, 1, 'un seul secret, déjà créé');
   });
   test('M6 règles Firestore : reseauxsociaux_mesures lecture seule et sortie du joker', () => {
