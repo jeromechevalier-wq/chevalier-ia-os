@@ -1969,7 +1969,7 @@ describe('044 (plan C8) : la période des Achats, réglée par l’écran seulem
     }
   });
 
-  test('PE-P5 les refus de la base ont des phrases claires ; les lectures ouvertes (écran : cartes, réglage, à traiter ; assistant : cartes, réglage)', () => {
+  test('PE-P5 les refus de la base ont des phrases claires ; les lectures ouvertes (écran : cartes, réglage, à décider ; assistant : cartes, réglage)', () => {
     const e1 = traduireErreurAchats(erreurPg('periode_inconnue'), 'regler_periode_achats');
     assert.deepEqual([e1.statut, e1.code, e1.message], [400, 'periode_inconnue', MESSAGE_PERIODE_INCONNUE]);
     for (const code of ['reglage_par_ecran', 'reglage_par_fonction']) {
