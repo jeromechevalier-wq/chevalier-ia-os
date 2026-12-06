@@ -1,5 +1,5 @@
 // P5 « Onglets PR2 » : la logique pure de la barre des onglets de travail dans la coque (js/os/postes-coque.js), sans serveur ni navigateur.
-// P5.17 la règle de `activer` (cas a à d, collision, accueil, table de partage Factures, titres de repli) et la surbrillance du menu extraite ; P5.16 l'erreur du magasin ne sort pas ;
+// P5.17 la règle de `activer` (réécrite le 06/12/2026 : le menu = une page, une chose = son onglet ; table de partage Factures = une mémoire de page ; titres de repli) et la surbrillance du menu extraite ; P5.16 l'erreur du magasin ne sort pas ;
 // P5.18 le bloc de CSS (aucune couleur en dur, aucune règle téléphone) ; répartition de la ligne (Q7) ; fermeture (O8) ; statique (fichiers purs, branchés dans shell.js seulement).
 import { test, describe } from 'node:test';
 import assert from 'node:assert/strict';
@@ -7,7 +7,7 @@ import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { dirname, join } from 'node:path';
 import { creerMagasinPostes, cleDeListe } from '../js/os/postes.js';
-import { entreesAllumees, posteDeRoute, appliquerRoute, appliquerRouteSure, cibleDeFermeture, croixVisible, repartir, POSTES_PARTAGES, posteVise, demandeCorrespond, creerPostesDeEcran } from '../js/os/postes-coque.js';
+import { entreesAllumees, posteDeRoute, appliquerRoute, appliquerRouteSure, cibleDeFermeture, repartir, POSTES_PARTAGES, posteVise, demandeCorrespond, creerPostesDeEcran } from '../js/os/postes-coque.js';
 import { cleDeChose } from '../js/os/postes.js';
 
 const RACINE = join(dirname(fileURLToPath(import.meta.url)), '..');
@@ -110,92 +110,71 @@ describe('P5.17 posteDeRoute : clé, type et titre', () => {
   });
 });
 
-describe('P5.17 la règle de activer(route) : cas (a) à (d) et collision', () => {
+describe('06/12 la règle de activer(route) : le menu = une page, une chose = son onglet', () => {
   const nouveauMagasin = () => creerMagasinPostes();
   const aller = (m, route, extra = {}) => appliquerRoute(m, route, CTX(extra));
 
-  test('P5.17 (a) route vide : rien ne change ; sans poste, le poste Accueil s\'ouvre (la barre n\'est jamais vide) ; sans accueil, rien', () => {
+  test('1 (a) route vide : rien ne change ; magasin vide : aucun onglet « Accueil » n\'est créé', () => {
     const m = nouveauMagasin();
-    aller(m, 'tableauachats/negociations');
+    aller(m, 'achatschantiers/chantier/c1');
     const avant = JSON.stringify(m.liste());
     assert.equal(aller(m, '').action, 'rien');
     assert.equal(JSON.stringify(m.liste()), avant);
     const vide = nouveauMagasin();
-    assert.equal(aller(vide, '').action, 'ouvert');
-    assert.deepEqual(vide.liste().map((p) => p.cle), ['liste:accueil']);
-    const sans = nouveauMagasin();
-    assert.equal(aller(sans, '', { accueil: null }).action, 'rien');
-    assert.deepEqual(sans.liste(), []);
+    assert.equal(aller(vide, '').action, 'rien');
+    assert.deepEqual(vide.liste(), []);
   });
-  test('P5.17 (b) un poste porte déjà cette adresse : il devient actif, rien n\'est créé ni remplacé', () => {
+  test('1 une entrée du menu, l\'accueil, Réglages, Journal ou une page de module : AUCUN onglet créé ni remplacé, plus d\'onglet actif, la page est notée', () => {
     const m = nouveauMagasin();
-    aller(m, 'achatsfactures/liste');
-    aller(m, 'tableauachats/negociations', { depuisMenu: true });
-    const r = aller(m, 'achatsfactures/liste');
+    for (const route of ['crm/accueil', 'crm/personnes', 'tableauachats/negociations', 'achatsfactures/liste', 'achatsfactures/liste/a-examiner', 'achatsfactures/examiner/f1', 'reglages', 'journal', 'devis/liste']) {
+      const r = aller(m, route);
+      assert.equal(r.action, 'page', route);
+      assert.deepEqual(m.liste(), [], route);
+      assert.equal(m.dernierePage(), route);
+    }
+    aller(m, 'achatschantiers/chantier/c1');
+    assert.equal(m.actif().cle, cleDeChose('chantier', 'c1'));
+    aller(m, 'devis/liste');
+    assert.equal(m.actif(), null); // la page s'affiche, l'onglet du chantier est gardé
+    assert.deepEqual(m.liste().map((p) => p.cle), [cleDeChose('chantier', 'c1')]);
+  });
+  test('2 (b) un poste porte déjà cette adresse : il devient actif, rien n\'est créé', () => {
+    const m = nouveauMagasin();
+    aller(m, 'achatschantiers/chantier/c1');
+    aller(m, 'achatschantiers/chantier/c2');
+    aller(m, 'achatschantiers/liste');
+    const r = aller(m, 'achatschantiers/chantier/c1');
     assert.equal(r.action, 'active');
-    assert.equal(m.actif().cle, 'liste:factures');
-    assert.deepEqual(m.liste().map((p) => p.titre), ['Factures', 'Négociations']);
-  });
-  test('P5.17 (c) depuis le menu : ouvre un poste à droite, retrouve celui de la même clé (une entrée de la table change son adresse), sans remplacer l\'actif', () => {
-    const m = nouveauMagasin();
-    aller(m, 'crm/personnes');
-    assert.equal(aller(m, 'tableauachats/negociations', { depuisMenu: true }).action, 'ouvert');
-    assert.equal(aller(m, 'achatsfactures/liste', { depuisMenu: true }).action, 'ouvert');
-    assert.equal(aller(m, 'achatsfactures/liste/a-examiner', { depuisMenu: true }).action, 'ouvert'); // même clé : retrouvé, pas doublé
-    assert.deepEqual(m.liste().map((p) => p.titre), ['Personnes', 'Négociations', 'Factures']);
-    assert.equal(m.actif().adresse, '#/achatsfactures/liste/a-examiner');
-    aller(m, 'crm/personnes', { depuisMenu: true });
-    assert.equal(m.actif().cle, 'liste:crm/personnes');
-    assert.equal(m.liste().length, 3);
-  });
-  test('P5.17 (d) sinon (lien, Retour sans onglet, signet) : dans le poste ACTIF, même place, clé, titre et adresse changent ; sans poste actif, un poste est créé', () => {
-    const m = nouveauMagasin();
-    assert.equal(aller(m, 'crm/personnes').action, 'ouvert'); // premier affichage (O12)
-    aller(m, 'tableauachats/negociations', { depuisMenu: true });
-    aller(m, 'crm/affaires', { depuisMenu: true });
-    aller(m, 'crm/personnes'); // l'adresse d'un autre onglet : il s'active (b)
-    const r = aller(m, 'devis/relances');
-    assert.equal(r.action, 'remplace');
-    assert.deepEqual(m.liste().map((p) => p.titre), ['Relances', 'Négociations', 'Affaires']); // l'actif était Personnes, en première place
-    assert.equal(m.actif().cle, 'liste:devis/relances');
-  });
-  test('P5.17 collision : la clé calculée existe déjà sur un AUTRE poste = c\'est lui qui s\'active, l\'actif d\'avant reste tel quel', () => {
-    const m = nouveauMagasin();
-    aller(m, 'achatsfactures/liste');
-    aller(m, 'crm/personnes', { depuisMenu: true });
-    const avant = m.trouver('liste:crm/personnes');
-    const r = aller(m, 'achatsfactures/examiner/f1'); // clé « factures », portée par le premier poste
-    assert.equal(r.action, 'remplace');
-    assert.equal(m.actif().cle, 'liste:factures');
-    assert.equal(m.actif().adresse, '#/achatsfactures/examiner/f1');
-    assert.deepEqual(m.trouver('liste:crm/personnes'), avant);
+    assert.equal(m.actif().cle, cleDeChose('chantier', 'c1'));
     assert.equal(m.liste().length, 2);
   });
   test('P5.16 une erreur du magasin ne sort pas : appliquerRouteSure rend « erreur » sans lever, et le magasin reste cohérent', () => {
-    const casse = { liste: () => [], actif: () => ({ cle: 'liste:x' }), trouverParAdresse: () => null, remplacerActif: () => { throw new Error('panne simulée'); }, ouvrir: () => { throw new Error('panne simulée'); } };
-    const r = appliquerRouteSure(casse, 'crm/personnes', CTX());
-    assert.equal(r.action, 'erreur');
-    assert.match(r.message, /panne simulée/);
+    const casse = { liste: () => [], actif: () => null, trouver: () => null, trouverParAdresse: () => null, trouverSousParAdresse: () => null, aucunActif: () => { throw new Error('panne simulée'); }, ouvrir: () => { throw new Error('panne simulée'); } };
+    for (const route of ['crm/personnes', 'achatschantiers/chantier/c1']) {
+      const r = appliquerRouteSure(casse, route, CTX());
+      assert.equal(r.action, 'erreur');
+      assert.match(r.message, /panne simulée/);
+    }
     assert.doesNotThrow(() => appliquerRouteSure(null, 'crm/personnes', CTX()));
   });
 });
 
-describe('fermeture (O8) et croix de l\'Accueil', () => {
+describe('fermeture (O8) : voisin de la famille, sinon la dernière page, sinon la page par défaut', () => {
   const postes = (...cles) => cles.map((c) => ({ cle: c, adresse: `#/${c}` }));
-  test('P5.5 voisin de gauche, sinon de droite, sinon l\'accueil, sinon rien ; sans toucher au magasin', () => {
+  test('P5.5 voisin de gauche, sinon de droite ; dernier : la dernière page, sinon la page par défaut, sinon l\'accueil ; sans toucher à la liste', () => {
     const l = postes('a', 'b', 'c');
-    assert.deepEqual(cibleDeFermeture(l, 'b', 'crm/accueil'), { adresse: '#/a' });
-    assert.deepEqual(cibleDeFermeture(l, 'a', 'crm/accueil'), { adresse: '#/b' });
-    assert.deepEqual(cibleDeFermeture(postes('a'), 'a', 'crm/accueil'), { accueil: true });
-    assert.equal(cibleDeFermeture(postes('a'), 'a', null), null);
-    assert.equal(cibleDeFermeture(l, 'inconnu', 'crm/accueil'), null);
+    assert.deepEqual(cibleDeFermeture(l, 'b'), { adresse: '#/a' });
+    assert.deepEqual(cibleDeFermeture(l, 'a'), { adresse: '#/b' });
+    assert.deepEqual(cibleDeFermeture(postes('a'), 'a', { dernierePage: 'achatsfournisseurs/liste', pageDefaut: 'achatsfactures/liste' }), { route: 'achatsfournisseurs/liste' });
+    assert.deepEqual(cibleDeFermeture(postes('a'), 'a', { pageDefaut: 'achatsfactures/liste' }), { route: 'achatsfactures/liste' });
+    assert.deepEqual(cibleDeFermeture(postes('a'), 'a'), { accueil: true });
+    assert.equal(cibleDeFermeture(l, 'inconnu'), null);
     assert.equal(l.length, 3);
   });
-  test('P5.6 l\'Accueil n\'a pas de croix quand il est seul, et en a une dès qu\'il y a un autre onglet', () => {
-    const accueil = { cle: 'liste:accueil' };
-    assert.equal(croixVisible([accueil], accueil), false);
-    assert.equal(croixVisible([accueil, { cle: 'liste:x' }], accueil), true);
-    assert.equal(croixVisible([{ cle: 'liste:x' }], { cle: 'liste:x' }), true);
+  test('6 chaque onglet porte sa croix : plus d\'exception pour l\'Accueil (la barre peut être vide)', () => {
+    const barre = sansComm(lire('js/os/barre-postes.js'));
+    assert.doesNotMatch(barre, /croixVisible/);
+    assert.doesNotMatch(sansComm(lire('js/os/postes-coque.js')), /croixVisible|posteAccueil\(accueil, lienDe, ctx/);
   });
 });
 
@@ -249,72 +228,77 @@ describe('P5.18 statique : fichiers purs, CSS sans couleur en dur ni règle tél
     for (const f of ['js/main.js', 'js/os/router.js', 'js/os/espace-modules.js']) assert.doesNotMatch(lire(f), /barre-postes|postes-coque|creerMagasinPostes/, f);
     assert.doesNotMatch(sansComm(lire('js/os/barre-postes.js')), /data-onglet|class: 'onglet|dataset: \{ onglet/);
   });
-  test('P5.17 le drapeau « vient du menu » : posé par clic simple (pas Ctrl, Cmd, Maj, Alt) sur le menu et le logo et par le menu du compte, effacé par une navigation annulée, jamais de minuteur', () => {
+  test('1 le menu = une page : plus de drapeau « vient du menu » (ni clic du menu, ni logo, ni menu du compte) ; une navigation annulée vide la liste des fermetures en attente ; jamais de minuteur', () => {
     const shell = sansComm(lire('js/os/shell.js'));
-    assert.match(shell, /clicSimple = \(e\) => e\.button === 0 && !e\.ctrlKey && !e\.metaKey && !e\.shiftKey && !e\.altKey/);
-    assert.match(shell, /nav\.addEventListener\('click', surClicMenu, true\)/);
-    assert.match(shell, /marqueNom\.addEventListener\('click', surClicLogo, true\)/);
-    assert.match(shell, /marqueHaut\.addEventListener\('click', surClicLogo, true\)/);
-    assert.match(shell, /allerDepuisMenu = \(route\) => \(\) => \{[^}]*marquerMenu\(lien\(route\)\)/);
-    assert.match(shell, /surNavigationAnnulee\(\(\) => \{ fermetureEnAttente = null; depuisMenu = false; \}\)/);
+    assert.doesNotMatch(shell, /depuisMenu|marquerMenu|surClicMenu|surClicLogo|arretCaptures/);
+    assert.match(shell, /allerDepuisMenu = \(route\) => \(\) => \{[^}]*naviguer\(route\); \}/);
+    assert.match(shell, /surNavigationAnnulee\(\(\) => \{ fermetureEnAttente = \[\]; \}\)/);
     const bloc = shell.slice(shell.indexOf('function activerPostes'), shell.indexOf('/** Nouveau nom et nouveau logo'));
     assert.doesNotMatch(bloc, /setTimeout|requestAnimationFrame/);
   });
 });
 
 // ───────────────────────────── P6 : contexte de la coque pour l'écran (posteVise, demande de poste, postes de chose, file d'attente de l'état)
-describe('P6.13 posteVise : la même décision qu\u2019appliquerRoute', () => {
-  const faire = () => { const m = creerMagasinPostes(); appliquerRoute(m, 'crm/accueil', CTX({ depuisMenu: true })); return m; };
-  test('P6.13a route vide : le poste actif ; (b) un poste porte déjà l\u2019adresse : lui ; (c) menu et (d) onglet actif : la clé de posteDeRoute', () => {
-    const m = faire();
-    assert.equal(posteVise(m, '', CTX()).cle, cleDeListe('accueil'));
-    assert.equal(posteVise(creerMagasinPostes(), '', CTX()), null);
-    appliquerRoute(m, 'crm/personnes', CTX({ depuisMenu: true }));
-    assert.equal(posteVise(m, 'crm/personnes', CTX()).cle, cleDeListe('crm/personnes')); // (b) l'adresse existe
-    const attendu = posteDeRoute('crm/affaires', CTX());
-    assert.equal(posteVise(m, 'crm/affaires', CTX()).cle, attendu.cle); // (c) et (d) : même clé que celle qu'`appliquerRoute` utilisera
-    const r = appliquerRoute(m, 'crm/affaires', CTX());
-    assert.equal(r.poste.cle, attendu.cle);
-  });
-  test('P6.13a collision : la vue d\u2019un poste existant rend la clé de ce poste, et appliquerRoute active le même', () => {
+describe('P6.13 posteVise : la même décision qu’appliquerRoute', () => {
+  test('P6.13a route vide : le poste actif ; une page : sa clé de mémoire (`page: true`) ; une chose déjà ouverte : son onglet', () => {
     const m = creerMagasinPostes();
-    appliquerRoute(m, 'achatsfactures/liste', CTX({ depuisMenu: true }));
-    const vise = posteVise(m, 'achatsfactures/liste/a-examiner', CTX());
-    assert.equal(vise.cle, cleDeListe('factures'));
-    assert.equal(appliquerRoute(m, 'achatsfactures/liste/a-examiner', CTX({ depuisMenu: true })).poste.cle, vise.cle);
-    assert.equal(m.liste().length, 1);
+    assert.equal(posteVise(m, '', CTX()), null);
+    appliquerRoute(m, 'achatschantiers/chantier/c1', CTX());
+    assert.equal(posteVise(m, '', CTX()).cle, cleDeChose('chantier', 'c1'));
+    const p = posteVise(m, 'crm/affaires', CTX());
+    assert.deepEqual([p.cle, p.page], [posteDeRoute('crm/affaires', CTX()).cle, true]);
+    assert.equal(posteVise(m, 'achatsfactures/liste/a-examiner', CTX()).cle, cleDeListe('factures')); // deux entrées, une mémoire
+    assert.equal(posteVise(m, 'achatsfactures/chantier/c1/f9', CTX()).cle, cleDeChose('chantier', 'c1'));
+    assert.equal(appliquerRoute(m, 'achatsfactures/chantier/c1/f9', CTX()).poste.cle, cleDeChose('chantier', 'c1'));
   });
 });
 
 describe('P6.13b demande de poste', () => {
   const DEMANDE = { poste: { cle: cleDeChose('fournisseur', 'fo1'), type: 'fournisseur', titre: 'Point Q Matériaux' }, adresse: '#/achatsfactures/fournisseur/fo1/f1' };
-  test('P6.13b une demande qui correspond à la route : l\u2019onglet est ouvert, l\u2019adresse rangée est celle de la route reçue (jamais celle de l\u2019écran)', () => {
+  test('P6.13b une demande qui correspond à la route : l’onglet est ouvert dans sa famille, l’adresse rangée est celle de la route reçue', () => {
     const m = creerMagasinPostes();
-    appliquerRoute(m, 'achatsfactures/liste', CTX({ depuisMenu: true }));
+    appliquerRoute(m, 'achatsfactures/liste', CTX());
     const vise = posteVise(m, 'achatsfactures/fournisseur/fo1/f1', CTX(), DEMANDE);
     assert.equal(vise.cle, DEMANDE.poste.cle);
     const r = appliquerRoute(m, 'achatsfactures/fournisseur/fo1/f1', CTX({ demande: DEMANDE }));
-    assert.deepEqual([r.action, r.poste.cle, r.poste.titre, r.poste.adresse], ['ouvert', DEMANDE.poste.cle, 'Point Q Matériaux', '#/achatsfactures/fournisseur/fo1/f1']);
-    assert.deepEqual(m.liste().map((p) => p.cle), [cleDeListe('factures'), DEMANDE.poste.cle]);
+    assert.deepEqual([r.action, r.poste.cle, r.poste.titre, r.poste.adresse, r.poste.famille], ['ouvert', DEMANDE.poste.cle, 'Point Q Matériaux', '#/achatsfactures/fournisseur/fo1/f1', 'fournisseurs']);
+    assert.deepEqual(m.liste().map((p) => p.cle), [DEMANDE.poste.cle]);
   });
-  test('P6.13b adresse comparée décodée des deux côtés ; une demande d\u2019une AUTRE route est abandonnée : la règle ordinaire s\u2019applique', () => {
+  test('P6.13b adresse comparée décodée des deux côtés ; une demande d’une AUTRE route est abandonnée : la règle ordinaire s’applique', () => {
     assert.equal(demandeCorrespond({ poste: DEMANDE.poste, adresse: '#/achatsfactures/fournisseur/a%20b' }, 'achatsfactures/fournisseur/a b', lienDe), true);
     assert.equal(demandeCorrespond(DEMANDE, 'achatsfactures/liste', lienDe), false);
     assert.equal(demandeCorrespond(null, 'achatsfactures/liste', lienDe), false);
     const m = creerMagasinPostes();
-    appliquerRoute(m, 'achatsfactures/liste', CTX({ depuisMenu: true }));
     const r = appliquerRoute(m, 'achatsfactures/liste/archivees', CTX({ demande: DEMANDE }));
-    assert.equal(r.action, 'remplace');
-    assert.equal(m.liste().length, 1);
+    assert.equal(r.action, 'page');
+    assert.equal(m.liste().length, 0);
   });
-  test('P6.13b deux clics sur le même fournisseur : UN seul onglet, l\u2019adresse et la facture changent', () => {
+  test('P6.13b deux clics sur le même fournisseur : UN seul onglet, l’adresse et la facture changent', () => {
     const m = creerMagasinPostes();
-    appliquerRoute(m, 'achatsfactures/liste', CTX({ depuisMenu: true }));
+    appliquerRoute(m, 'achatsfactures/liste', CTX());
     appliquerRoute(m, 'achatsfactures/fournisseur/fo1/f1', CTX({ demande: DEMANDE }));
     appliquerRoute(m, 'achatsfactures/liste', CTX());
     appliquerRoute(m, 'achatsfactures/fournisseur/fo1/f2', CTX({ demande: { ...DEMANDE, adresse: '#/achatsfactures/fournisseur/fo1/f2' } }));
-    assert.equal(m.liste().length, 2);
+    assert.equal(m.liste().length, 1);
     assert.equal(m.actif().adresse, '#/achatsfactures/fournisseur/fo1/f2');
+  });
+  test('B1 une demande vers une route qui n’est PAS une chose ne crée jamais d’onglet ; avec `remplacer`, l’onglet à remplacer est FERMÉ', () => {
+    const m = creerMagasinPostes();
+    appliquerRoute(m, 'achatsarticles/rapprochement/a1.a2', CTX());
+    const cleNouvel = cleDeChose('article-a-creer', 'a1.a2');
+    assert.ok(m.trouver(cleNouvel));
+    const demande = { poste: { cle: undefined, type: 'achatsarticles/liste/suggestions', titre: 'Articles à grouper' }, adresse: '#/achatsarticles/liste/suggestions', remplacer: cleNouvel };
+    const r = appliquerRoute(m, 'achatsarticles/liste/suggestions', CTX({ demande }));
+    assert.equal(r.action, 'page');
+    assert.deepEqual(m.liste(), []);
+    assert.ok(!m.liste().some((p) => p.cle.startsWith('liste:')));
+  });
+  test('C3 un type d’onglet sans famille n’ouvre jamais d’onglet : page simple', () => {
+    const m = creerMagasinPostes();
+    const demande = { poste: { cle: 'chose:inconnu:x', type: 'inconnu', titre: 'X' }, adresse: '#/achatsfactures/fournisseur/fo1' };
+    const avant = console.warn; console.warn = () => {};
+    try { assert.equal(appliquerRoute(m, 'achatsfactures/fournisseur/fo1', CTX({ demande })).action, 'page'); } finally { console.warn = avant; }
+    assert.deepEqual(m.liste(), []);
   });
 });
 
@@ -334,14 +318,13 @@ describe('P6.13c postes de chose (adresses de fournisseur)', () => {
       assert.notEqual(p?.titreProvisoire, true, route);
     }
   });
-  test('P6.13c « Examiner » reste dans l\u2019onglet Factures (M4 de P5) ; B5 : une route de fournisseur ouvre TOUJOURS son onglet, même sans passer par le menu', () => {
+  test('P6.13c « Examiner » est une page (mémoire « Factures ») ; B5 : une route de fournisseur ouvre TOUJOURS son onglet', () => {
     assert.equal(posteDeRoute('achatsfactures/examiner/f1', CTX()).cle, cleDeListe('factures'));
     const m = creerMagasinPostes();
-    appliquerRoute(m, 'achatsfactures/liste', CTX({ depuisMenu: true }));
-    const r = appliquerRoute(m, 'achatsfactures/fournisseur/fo1/f1', CTX({ depuisMenu: false }));
+    appliquerRoute(m, 'achatsfactures/liste', CTX());
+    const r = appliquerRoute(m, 'achatsfactures/fournisseur/fo1/f1', CTX());
     assert.equal(r.action, 'ouvert');
-    assert.deepEqual(m.liste().map((p) => p.cle), [cleDeListe('factures'), cleDeChose('fournisseur', 'fo1')]);
-    assert.equal(m.liste().length, 2); // l'onglet Factures n'a pas été remplacé
+    assert.deepEqual(m.liste().map((p) => p.cle), [cleDeChose('fournisseur', 'fo1')]);
   });
   test('P6.13c M2 : le titre provisoire garde le vrai nom d\u2019un onglet existant (la fermeture de la facture ne change que l\u2019adresse) ; sans onglet, « Fournisseur »', () => {
     const m = creerMagasinPostes();
@@ -386,70 +369,96 @@ describe('B1 postes de chose (adresses de chantier : fiche et factures dans deux
   });
 });
 
-describe('P6.13d file d\u2019attente de l\u2019état et gestes de l\u2019écran (creerPostesDeEcran)', () => {
+describe('P6.13d mémoire de page, file d’attente de l’état d’un onglet et gestes de l’écran (creerPostesDeEcran)', () => {
   function monter({ adresseCourante = '' } = {}) {
     const magasin = creerMagasinPostes();
     const appels = { naviguer: [], appliquer: [], avertir: [], redessiner: 0 };
     let courante = adresseCourante;
-    const ctx = (vientDuMenu, demande) => CTX({ depuisMenu: vientDuMenu, demande });
+    const ctx = (demande) => CTX({ demande });
     const g = creerPostesDeEcran({
       magasin, contexte: ctx, lien: lienDe, naviguer: (r) => { appels.naviguer.push(r); }, adresseActuelle: (a) => a === courante,
-      redessiner: () => { appels.redessiner += 1; }, appliquer: (r) => { appels.appliquer.push(r); const d = g.prendreDemande(); appliquerRoute(magasin, r, ctx(false, d)); }, avertir: (m) => appels.avertir.push(m),
+      redessiner: () => { appels.redessiner += 1; }, appliquer: (r) => { appels.appliquer.push(r); const d = g.prendreDemande(); appliquerRoute(magasin, r, ctx(d)); }, avertir: (m) => appels.avertir.push(m),
     });
     return { magasin, g, appels, ctx, poser: (a) => { courante = a; } };
   }
   const ETAT = { typeListe: 'facture', vue: 'toutes', filtresAjoutes: {}, recherche: 'x', tri: { critere: 'date', sens: 'desc' }, page: null, ligneOuverte: null };
-  test('P6.13d écran monté avant activer : l\u2019état est mis en attente puis rangé APRÈS activer pour le bon poste', () => {
-    const { magasin, g, ctx } = monter();
+  test('7 une PAGE range son état tout de suite dans la mémoire de page, sans onglet ; les deux entrées Factures partagent la même mémoire ; une autre page a la sienne', () => {
+    const { magasin, g } = monter();
     const poste = g.posteDeEcran('achatsfactures/liste');
-    assert.equal(poste.cle, cleDeListe('factures'));
-    assert.equal(poste.etat, null);
+    assert.deepEqual([poste.cle, poste.page, poste.etat], [cleDeListe('factures'), true, null]);
     poste.garder(ETAT);
-    assert.equal(magasin.trouver(cleDeListe('factures')), null); // pas encore de poste
-    appliquerRoute(magasin, 'achatsfactures/liste', ctx(true, g.prendreDemande()));
-    g.rangerEtatEnAttente();
-    assert.deepEqual(magasin.trouver(cleDeListe('factures')).etat, ETAT);
-    // l'écran qui revient reçoit une copie de l'état gardé ; un état `{}` est rendu null (M3)
-    assert.deepEqual(g.posteDeEcran('achatsfactures/liste').etat, ETAT);
-    appliquerRoute(magasin, 'crm/personnes', ctx(true, null));
+    assert.deepEqual(magasin.lirePage(cleDeListe('factures')), ETAT);
+    assert.deepEqual(magasin.liste(), []); // aucun onglet
+    assert.deepEqual(g.posteDeEcran('achatsfactures/liste/a-examiner').etat, ETAT);
     assert.equal(g.posteDeEcran('crm/personnes').etat, null);
   });
-  test('P6.13d l\u2019attente est abandonnée si le poste actif n\u2019est pas celui visé, effacée par un nouvel affichage et par une navigation annulée', () => {
+  test('C5 une PAGE a `cle`, `type`, `titre` et `ouvrirOnglet` ; `nommer`, `nommerSous` et `fermerSous` y sont sans effet ET sans avertissement', () => {
+    const { magasin, g, appels } = monter();
+    const p = g.posteDeEcran('tableauachats/negociations');
+    assert.deepEqual([p.cle, p.type, p.titre], [cleDeListe('tableauachats/negociations'), 'tableauachats/negociations', 'Négociations']);
+    assert.equal(typeof p.ouvrirOnglet, 'function');
+    p.nommer('X'); p.nommerSous('Y'); p.fermerSous();
+    assert.deepEqual(appels.avertir, []);
+    assert.equal(appels.redessiner, 0);
+    assert.deepEqual(magasin.liste(), []);
+    assert.deepEqual(p.sousOuverts(), []);
+  });
+  test('P6.13d un ONGLET monté avant activer : l’état est mis en attente puis rangé APRÈS activer pour le bon poste', () => {
     const { magasin, g, ctx } = monter();
-    g.posteDeEcran('achatsfactures/liste').garder(ETAT);
-    appliquerRoute(magasin, 'crm/personnes', ctx(true, null)); // l'écran a redirigé : un autre poste est actif
+    const route = 'achatsfactures/fournisseur/fo1';
+    const cle = cleDeChose('fournisseur', 'fo1');
+    const poste = g.posteDeEcran(route);
+    assert.equal(poste.cle, cle);
+    poste.garder(ETAT);
+    assert.equal(magasin.trouver(cle), null); // pas encore de poste
+    appliquerRoute(magasin, route, ctx(g.prendreDemande()));
     g.rangerEtatEnAttente();
-    assert.equal(magasin.trouver(cleDeListe('factures')), null);
-    g.posteDeEcran('achatsfactures/liste').garder(ETAT);
+    assert.deepEqual(magasin.trouver(cle).etat, ETAT);
+    assert.deepEqual(g.posteDeEcran(route).etat, ETAT);
+  });
+  test('P6.13d l’attente est abandonnée si le poste actif n’est pas celui visé, effacée par un nouvel affichage et par une navigation annulée', () => {
+    const { magasin, g, ctx } = monter();
+    const route = 'achatsfactures/fournisseur/fo1';
+    const cle = cleDeChose('fournisseur', 'fo1');
+    g.posteDeEcran(route).garder(ETAT);
+    appliquerRoute(magasin, 'achatschantiers/chantier/c1', ctx(null)); // l'écran a redirigé : un autre poste est actif
+    g.rangerEtatEnAttente();
+    assert.equal(magasin.trouver(cle), null);
+    g.posteDeEcran(route).garder(ETAT);
     g.posteDeEcran('crm/personnes'); // nouvel affichage : l'attente d'avant est oubliée
-    appliquerRoute(magasin, 'achatsfactures/liste', ctx(true, null));
+    appliquerRoute(magasin, route, ctx(null));
     g.rangerEtatEnAttente();
-    assert.deepEqual(magasin.trouver(cleDeListe('factures')).etat, {});
-    g.posteDeEcran('crm/affaires').garder(ETAT); // un poste qui n'existe pas encore : l'état est en attente
+    assert.deepEqual(magasin.trouver(cle).etat, {});
+    g.posteDeEcran('achatschantiers/chantier/c2').garder(ETAT);
     g.effacer(); // navigation annulée
-    appliquerRoute(magasin, 'crm/affaires', ctx(true, null));
+    appliquerRoute(magasin, 'achatschantiers/chantier/c2', ctx(null));
     g.rangerEtatEnAttente();
-    assert.deepEqual(magasin.trouver(cleDeListe('crm/affaires')).etat, {});
+    assert.deepEqual(magasin.trouver(cleDeChose('chantier', 'c2')).etat, {});
   });
-  test('P6.13d M4 : l\u2019existence du poste se regarde au moment de `garder` (un alias crée le poste au milieu du montage)', () => {
+  test('P6.13d M4 : l’existence du poste se regarde au moment de `garder` (un alias crée le poste au milieu du montage)', () => {
     const { magasin, g, ctx } = monter();
-    const poste = g.posteDeEcran('achatsfactures/liste');
-    appliquerRoute(magasin, 'achatsfactures/liste', ctx(true, null)); // activer pendant le montage
+    const poste = g.posteDeEcran('achatsfactures/fournisseur/fo1');
+    appliquerRoute(magasin, 'achatsfactures/fournisseur/fo1', ctx(null)); // activer pendant le montage
     poste.garder(ETAT);
-    assert.deepEqual(magasin.trouver(cleDeListe('factures')).etat, ETAT);
+    assert.deepEqual(magasin.trouver(cleDeChose('fournisseur', 'fo1')).etat, ETAT);
   });
-  test('P6.13d un état refusé (fonction) ne sort jamais : avertissement sans donnée, l\u2019ancien état reste', () => {
+  test('P6.13d un état refusé (fonction) ne sort jamais : avertissement sans donnée, l’ancien état reste (page et onglet)', () => {
     const { magasin, g, appels, ctx } = monter();
-    appliquerRoute(magasin, 'achatsfactures/liste', ctx(true, null));
-    const poste = g.posteDeEcran('achatsfactures/liste');
-    poste.garder(ETAT);
-    assert.doesNotThrow(() => poste.garder({ ...ETAT, recherche: () => 1 }));
+    const page = g.posteDeEcran('achatsfactures/liste');
+    page.garder(ETAT);
+    assert.doesNotThrow(() => page.garder({ ...ETAT, recherche: () => 1 }));
     assert.equal(appels.avertir.length, 1);
-    assert.deepEqual(magasin.trouver(cleDeListe('factures')).etat, ETAT);
+    assert.deepEqual(magasin.lirePage(cleDeListe('factures')), ETAT);
+    appliquerRoute(magasin, 'achatsfactures/fournisseur/fo1', ctx(null));
+    const onglet = g.posteDeEcran('achatsfactures/fournisseur/fo1');
+    onglet.garder(ETAT);
+    assert.doesNotThrow(() => onglet.garder({ ...ETAT, recherche: () => 1 }));
+    assert.equal(appels.avertir.length, 2);
+    assert.deepEqual(magasin.trouver(cleDeChose('fournisseur', 'fo1')).etat, ETAT);
   });
-  test('P6.13d ouvrirOnglet : pose la demande puis navigue ; la demande est consommée par le premier activer ; naviguer sans effet : elle s\u2019applique tout de suite', () => {
+  test('P6.13d ouvrirOnglet : pose la demande puis navigue ; la demande est consommée par le premier activer ; naviguer sans effet : elle s’applique tout de suite', () => {
     const { magasin, g, appels, ctx } = monter();
-    appliquerRoute(magasin, 'achatsfactures/liste', ctx(true, null));
+    appliquerRoute(magasin, 'achatsfactures/liste', ctx(null));
     const cible = { cle: cleDeChose('fournisseur', 'fo1'), type: 'fournisseur', titre: 'Point Q Matériaux', adresse: 'achatsfactures/fournisseur/fo1/f1' };
     g.posteDeEcran('achatsfactures/liste').ouvrirOnglet(cible);
     assert.deepEqual(appels.naviguer, [cible.adresse]);
@@ -459,23 +468,23 @@ describe('P6.13d file d\u2019attente de l\u2019état et gestes de l\u2019écran 
     assert.equal(g.prendreDemande(), null); // consommée une fois
     // adresse déjà courante
     const b = monter({ adresseCourante: '#/achatsfactures/fournisseur/fo1/f1' });
-    appliquerRoute(b.magasin, 'achatsfactures/liste', b.ctx(true, null));
+    appliquerRoute(b.magasin, 'achatsfactures/liste', b.ctx(null));
     b.g.posteDeEcran('achatsfactures/liste').ouvrirOnglet(cible);
     assert.deepEqual(b.appels.appliquer, [cible.adresse]);
     assert.equal(b.magasin.actif().cle, cible.cle);
   });
-  test('P6.13d « Rester » (navigation annulée) : la demande est effacée, aucun onglet n\u2019est créé', () => {
+  test('P6.13d « Rester » (navigation annulée) : la demande est effacée, aucun onglet n’est créé', () => {
     const { magasin, g, ctx } = monter();
-    appliquerRoute(magasin, 'achatsfactures/liste', ctx(true, null));
-    g.posteDeEcran('achatsfactures/liste').ouvrirOnglet({ cle: cleDeChose('facture', 'f1'), type: 'facture', titre: 'Facture', adresse: 'achatsfactures/examiner/f1' });
+    appliquerRoute(magasin, 'achatsfactures/liste', ctx(null));
+    g.posteDeEcran('achatsfactures/liste').ouvrirOnglet({ cle: cleDeChose('fournisseur', 'fo1'), type: 'fournisseur', titre: 'Fournisseur', adresse: 'achatsfactures/fournisseur/fo1' });
     g.effacer();
     assert.equal(g.prendreDemande(), null);
-    appliquerRoute(magasin, 'achatsfactures/liste', ctx(false, g.prendreDemande()));
-    assert.equal(magasin.liste().length, 1);
+    appliquerRoute(magasin, 'achatsfactures/liste', ctx(g.prendreDemande()));
+    assert.equal(magasin.liste().length, 0);
   });
-  test('P6.13d nommer change le titre sans toucher à la place ; poste inconnu ou titre vide : avertissement, jamais d\u2019exception', () => {
+  test('P6.13d nommer change le titre sans toucher à la place ; poste inconnu ou titre vide : avertissement, jamais d’exception', () => {
     const { magasin, g, appels, ctx } = monter();
-    appliquerRoute(magasin, 'achatsfactures/fournisseur/fo1', ctx(true, null));
+    appliquerRoute(magasin, 'achatsfactures/fournisseur/fo1', ctx(null));
     const poste = g.posteDeEcran('achatsfactures/fournisseur/fo1');
     poste.nommer('Point Q Matériaux');
     assert.equal(magasin.trouver(cleDeChose('fournisseur', 'fo1')).titre, 'Point Q Matériaux');
@@ -502,7 +511,7 @@ describe('P6.13 statique : main.js ET espace-modules.js passent `poste` au modul
   });
   test('P6.13 le garde de sortie : la demande et l\u2019attente sont effacées par un SECOND abonnement (le premier garde son texte), sans minuteur', () => {
     const shell = sansComm(lire('js/os/shell.js'));
-    assert.match(shell, /surNavigationAnnulee\(\(\) => \{ fermetureEnAttente = null; depuisMenu = false; \}\)/);
+    assert.match(shell, /surNavigationAnnulee\(\(\) => \{ fermetureEnAttente = \[\]; \}\)/);
     assert.match(shell, /surNavigationAnnulee\(\(\) => postesDeEcran\.effacer\(\)\)/);
     assert.doesNotMatch(sansComm(lire('js/os/postes-coque.js')), /setTimeout|requestAnimationFrame/);
   });

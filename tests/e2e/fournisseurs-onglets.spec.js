@@ -57,17 +57,20 @@ async function versLaListe(page) {
   const lien = entree(page, 'achatsfournisseurs/liste');
   const href = await lien.getAttribute('href');
   await lien.click();
-  await expect(actif(page)).toHaveAttribute('href', href);
+  await expect.poll(() => hash(page)).toBe(href); // le menu = une page : aucun onglet (06/12/2026)
+  await expect(actif(page)).toHaveCount(0);
   await expect(page.locator('tr.ligne-liste').first()).toBeVisible();
 }
 async function versFactures(page) {
   const lien = entree(page, 'achatsfactures/liste/a-examiner');
   const href = await lien.getAttribute('href');
   await lien.click();
-  await expect(actif(page)).toHaveAttribute('href', href);
+  await expect.poll(() => hash(page)).toBe(href); // le menu = une page : aucun onglet (06/12/2026)
+  await expect(actif(page)).toHaveCount(0);
   await expect(page.locator('tbody tr[data-facture]').first()).toBeVisible();
 }
-const ongletListe = (page) => onglets(page).filter({ hasText: /^Fournisseurs$/ });
+// La liste n'a plus d'onglet (le menu = une page, 06/12/2026) : on y revient par le menu, son état est gardé dans la mémoire de page.
+const ongletListe = (page) => entree(page, 'achatsfournisseurs/liste');
 async function attendreFiche(page) {
   await expect(actif(page)).toHaveText(TITRE_FOURNISSEUR);
   await expect(page.locator('[data-role="onglet-fournisseur-fiche"] [data-role="fiche"]')).toBeVisible();
@@ -81,7 +84,7 @@ test('P1 clic sur une ligne ouvre l’onglet du fournisseur avec sa fiche', asyn
   await versLaListe(page);
   await ligneListe(page, 'fo1').locator('td').nth(3).click(); // la case « Factures » : jamais un bouton ni un lien
   await attendreFiche(page);
-  expect(await noms(page)).toEqual(['Accueil', 'Fournisseurs', TITRE_FOURNISSEUR]);
+  expect(await noms(page)).toEqual([TITRE_FOURNISSEUR]);
   await expect(actif(page)).toHaveAttribute('title', FOURNISSEUR);
   expect(await sousNoms(page)).toEqual(['Fiche fournisseur']);
   expect(await hash(page)).toBe('#/achatsfactures/fournisseur/fo1');
@@ -102,11 +105,11 @@ test('P2 le nom et Entrée ouvrent l’onglet ; les boutons de la ligne gardent 
   // « + 1 autre » : déplie les IBAN, n'ouvre rien
   await ligneListe(page, 'fo1').locator('[data-action="autres-iban"]').click();
   await expect(page.locator('tr.ligne-ibans')).toBeVisible();
-  expect(await noms(page)).toEqual(['Accueil', 'Fournisseurs']);
+  expect(await noms(page)).toEqual([]);
   // « J'ai vérifié / J'ai appelé » : ouvre sa fenêtre, n'ouvre pas d'onglet
   await ligneListe(page, 'fo1').locator('[data-action="verifier-iban"]').click();
   await expect(page.locator('.voile-dialogue .dialogue')).toBeVisible();
-  expect(await noms(page)).toEqual(['Accueil', 'Fournisseurs']);
+  expect(await noms(page)).toEqual([]);
   await capture(page, 'P2-nom-ou-bouton-ordinateur', { clip: { x: 0, y: 0, width: 1280, height: 700 } });
   await page.keyboard.press('Escape');
   await expect(page.locator('.voile-dialogue')).toHaveCount(0);
@@ -114,13 +117,13 @@ test('P2 le nom et Entrée ouvrent l’onglet ; les boutons de la ligne gardent 
   await nomBouton(page, 'fo1').focus();
   await page.keyboard.press('Enter');
   await attendreFiche(page);
-  expect(await noms(page)).toEqual(['Accueil', 'Fournisseurs', TITRE_FOURNISSEUR]);
+  expect(await noms(page)).toEqual([TITRE_FOURNISSEUR]);
   // un clic sur le nom, depuis la liste
   await ongletListe(page).click();
   await expect(page.locator('tr.ligne-liste').first()).toBeVisible();
   await nomBouton(page, 'fo2').click();
   await expect(actif(page)).toHaveAttribute('title', 'Aciers Exemple');
-  expect(await noms(page)).toEqual(['Accueil', 'Fournisseurs', TITRE_FOURNISSEUR, 'Aciers Exemp…']);
+  expect(await noms(page)).toEqual([TITRE_FOURNISSEUR, 'Aciers Exemp…']);
 });
 
 test('P3 un seul onglet pour un fournisseur, quel que soit l’écran d’arrivée', async ({ page }) => {
@@ -131,7 +134,7 @@ test('P3 un seul onglet pour un fournisseur, quel que soit l’écran d’arriv�
   await versFactures(page);
   await page.locator('tbody tr[data-facture="a1"] td[data-role="date"]').click(); // facture de Point Q Matériaux, reconnu par son SIREN
   await expect(actif(page)).toHaveAttribute('title', FOURNISSEUR);
-  expect(await noms(page)).toEqual(['Accueil', 'Fournisseurs', TITRE_FOURNISSEUR, 'Factures']); // pas un second onglet du fournisseur
+  expect(await noms(page)).toEqual([TITRE_FOURNISSEUR]); // pas un second onglet du fournisseur
   expect((await noms(page)).filter((n) => n === TITRE_FOURNISSEUR)).toHaveLength(1);
   expect(await hash(page)).toBe('#/achatsfactures/fournisseur/fo1/a1');
   await capturerHaut(page, 'P3-un-seul-onglet-ordinateur');
@@ -184,7 +187,7 @@ test('P6 l’ancienne adresse d’une fiche ouvre l’onglet ; une adresse incon
   await demarrer(page, { route: 'achatsfournisseurs/liste/fo1' });
   await attendreFiche(page);
   expect(await hash(page)).toBe('#/achatsfactures/fournisseur/fo1');
-  expect(await noms(page)).toEqual(['Fournisseurs', TITRE_FOURNISSEUR]); // la liste d'abord (route de départ), puis l'onglet du fournisseur
+  expect(await noms(page)).toEqual([TITRE_FOURNISSEUR]); // la liste d'abord (route de départ), puis l'onglet du fournisseur
   await capturerHaut(page, 'P6-ancienne-adresse-ordinateur');
   // inconnue : l'onglet s'ouvre, sa fiche dit qu'elle est introuvable (cas « fournisseur supprimé entre-temps ») ; la barre garde l'onglet
   await page.evaluate(() => { location.hash = '#/achatsfournisseurs/liste/inconnu'; });
@@ -193,20 +196,21 @@ test('P6 l’ancienne adresse d’une fiche ouvre l’onglet ; une adresse incon
   await versLaListe(page); // la liste, elle, marche
 });
 
-test('P6 (suite) adresse ouverte à froid : l’onglet « Fournisseurs » n’est pas piégé (clic = la liste) et la croix de l’onglet du fournisseur le ferme vraiment', async ({ page }) => {
+test('P6 (suite) adresse ouverte à froid : l’entrée « Fournisseurs » du menu n’est pas piégée (clic = la liste) et la croix de l’onglet du fournisseur le ferme vraiment', async ({ page }) => {
   await demarrer(page, { route: 'achatsfournisseurs/liste/fo1' });
   await attendreFiche(page);
   await ongletListe(page).click();
   await expect(page.locator('tr.ligne-liste').first()).toBeVisible(); // la liste, pas une redirection vers le fournisseur
   expect(await hash(page)).toBe('#/achatsfournisseurs/liste');
-  expect(await noms(page)).toEqual(['Fournisseurs', TITRE_FOURNISSEUR]);
+  expect(await noms(page)).toEqual([TITRE_FOURNISSEUR]);
   await onglets(page).filter({ hasText: TITRE_FOURNISSEUR }).click();
   await attendreFiche(page);
   await page.locator(`${BARRE} [data-role="fermer-poste"][aria-label="Fermer l’onglet ${FOURNISSEUR}"]`).click();
-  await expect(actif(page)).toHaveText('Fournisseurs');
+  await expect(actif(page)).toHaveCount(0); // plus d'onglet : la dernière page affichée (la liste)
+  expect(await hash(page)).toBe('#/achatsfournisseurs/liste');
   await expect(page.locator('tr.ligne-liste').first()).toBeVisible();
   await page.waitForTimeout(500);
-  expect(await noms(page)).toEqual(['Fournisseurs']); // fermé pour de bon : il ne se rouvre pas
+  expect(await noms(page)).toEqual([]); // fermé pour de bon : il ne se rouvre pas
 });
 
 test('P7 sans coque d’onglets, la fiche s’ouvre dans la page comme avant', async ({ page }) => {
@@ -216,7 +220,7 @@ test('P7 sans coque d’onglets, la fiche s’ouvre dans la page comme avant', a
   await expect(page.locator('[data-role="fiche-fournisseur"]')).toBeVisible();
   await expect(page.locator('[data-action="retour-liste"]')).toBeVisible();
   expect(await hash(page)).toBe('#/achatsfournisseurs/liste/fo1');
-  expect(await noms(page)).toEqual(['Accueil', 'Fournisseurs']); // aucun onglet de fournisseur
+  expect(await noms(page)).toEqual([]); // aucun onglet de fournisseur
   await capturerHaut(page, 'P7-repli-ordinateur');
   await page.locator('[data-action="retour-liste"]').click();
   await expect(page.locator('tr.ligne-liste').first()).toBeVisible();
@@ -279,13 +283,13 @@ test('M1 l’onglet d’un fournisseur allume « Fournisseurs » au menu ; au ch
   await page.waitForTimeout(800); // la barre latérale s'anime : on photographie la mise en page finie
   await entree(page, 'achatsfournisseurs/liste').scrollIntoViewIfNeeded();
   await capture(page, 'M1-menu-allume-fournisseur-ordinateur', { clip: { x: 0, y: 0, width: 900, height: 800 } });
-  // un autre onglet (l'Accueil) : Fournisseurs s'éteint ; on revient au fournisseur : il se rallume
-  await onglets(page).filter({ hasText: /^Accueil$/ }).click();
+  // une autre page de la même famille (Factures à contrôler) : Fournisseurs s'éteint ; on revient au fournisseur par son onglet : il se rallume
+  await entree(page, 'achatsfactures/liste/a-examiner').click();
   await expect(entree(page, 'achatsfournisseurs/liste')).not.toHaveAttribute('aria-current', 'page');
   await onglets(page).filter({ hasText: TITRE_FOURNISSEUR }).click();
   await attendreFiche(page);
   await expect(entree(page, 'achatsfournisseurs/liste')).toHaveAttribute('aria-current', 'page');
-  // retour du navigateur : l'entrée allumée suit (Accueil, puis de nouveau le fournisseur)
+  // retour du navigateur : l'entrée allumée suit (Factures à contrôler, puis de nouveau le fournisseur)
   await page.goBack();
   await expect(entree(page, 'achatsfournisseurs/liste')).not.toHaveAttribute('aria-current', 'page');
   await page.goForward();

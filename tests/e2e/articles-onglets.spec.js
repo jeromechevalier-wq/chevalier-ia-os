@@ -18,12 +18,13 @@ const actif = (page) => page.locator(`${BARRE} [role="tab"][aria-selected="true"
 const sousNoms = (page) => page.locator(`${SOUS} [role="tab"]:visible`).evaluateAll((els) => els.map((e) => (e.querySelector('.sous-poste-texte') ?? e).textContent.trim()));
 const hash = (page) => page.evaluate(() => location.hash);
 const ligne = (page, id) => page.locator(`tr[data-article="${id}"]`);
-const ongletListe = (page) => onglets(page).filter({ hasText: /^Tous les art/ });
+// La liste n'a plus d'onglet (le menu = une page, 06/12/2026) : on y revient par le menu, son état est gardé dans la mémoire de page.
+const ongletListe = (page) => page.locator('.menu a.menu-entree[data-chemin="achatsarticles/liste"]');
 const ongletArticle = (page) => onglets(page).filter({ hasText: /^Ciment gris/ });
 const lectures = (page, nom) => page.evaluate((n) => window.__appelsArticles.filter((a) => a === n).length, nom);
 
 const ARTICLE = 'Ciment gris 35 kg';
-const TL = 'Tous les art…'; // les titres d'onglet sont raccourcis à 12 caractères (le nom entier est dans le title) ; démarrer à froid sur une adresse : pas d'onglet Accueil
+// Les titres d'onglet sont raccourcis à 12 caractères (le nom entier est dans le title). La liste « Tous les articles » est une PAGE, sans onglet (06/12/2026).
 const TA = 'Ciment gris …';
 const FICHE_AR = '[data-role="onglet-article"]';
 const LU_AR = '[data-role="onglet-article-lu"]';
@@ -141,12 +142,12 @@ async function ouvrirFiche(page) {
 test('B1 un clic sur une ligne d’article groupé ouvre l’onglet de l’article, un seul par article ; la liste garde sa recherche', async ({ page }) => {
   await demarrer(page);
   await attendreListe(page);
-  expect(await noms(page)).toEqual([TL]);
+  expect(await noms(page)).toEqual([]);
   await page.getByRole('searchbox', { name: 'Rechercher un article' }).fill('ciment');
   await expect(ligne(page, 'a9')).toHaveCount(0);
   await ligne(page, 'a1').locator('td').nth(2).click();
   await attendreFiche(page);
-  expect(await noms(page)).toEqual([TL, TA]);
+  expect(await noms(page)).toEqual([TA]);
   await expect(actif(page)).toHaveAttribute('title', ARTICLE);
   expect(await sousNoms(page)).toEqual(['Fiche de l’article']);
   expect(await hash(page)).toBe('#/achatsarticles/article/r1');
@@ -159,21 +160,21 @@ test('B1 un clic sur une ligne d’article groupé ouvre l’onglet de l’artic
   await expect(ligne(page, 'a9')).toHaveCount(0);
   await ligne(page, 'a2').locator('td').nth(2).click();
   await attendreFiche(page);
-  expect(await noms(page)).toEqual([TL, TA]);
+  expect(await noms(page)).toEqual([TA]);
   // un article libre (aucun article interne) garde la fenêtre comme avant
   await ongletListe(page).click();
   await page.getByRole('searchbox', { name: 'Rechercher un article' }).fill('');
   await ligne(page, 'a9').locator('td').nth(2).click();
   await expect(page.locator('.dialogue-association')).toBeVisible();
-  expect(await noms(page)).toEqual([TL, TA]);
+  expect(await noms(page)).toEqual([TA]);
   await page.keyboard.press('Escape');
   // la croix de l'onglet de l'article le ferme vraiment
   await onglets(page).filter({ hasText: /^Ciment gris/ }).click();
   await attendreFiche(page);
   await page.locator(FERMER_ARTICLE).click();
-  await expect(actif(page)).toHaveText(TL);
+  await expect(actif(page)).toHaveCount(0); // plus d'onglet : la dernière page affichée (la liste)
   await page.waitForTimeout(500);
-  expect(await noms(page)).toEqual([TL]);
+  expect(await noms(page)).toEqual([]);
 });
 
 test('B2 la phrase de conclusion dit le moins cher (en lettre) et le trop-payé par an', async ({ page }) => {
@@ -272,7 +273,7 @@ test('B6 un clic sur une ligne du tableau ouvre l’article lu en sous-onglet «
   await page.locator(`${FICHE_AR} tr[data-membre="a1"] td`).nth(1).click();
   await expect(page.locator(`${LU_AR} [data-role="fiche-titre"]`)).toBeVisible();
   expect(await sousNoms(page)).toEqual(['Fiche de l’article', 'A · Ciment gris sac 35 kg']);
-  expect(await noms(page)).toEqual([TL, TA]); // pas de second onglet
+  expect(await noms(page)).toEqual([TA]); // pas de second onglet
   expect(await hash(page)).toBe('#/achatsarticles/lu/r1/a1');
   const lu = page.locator(LU_AR);
   await expect(lu.locator('[data-ligne="designation"]')).toContainText('Ciment gris sac 35 kg');
@@ -292,7 +293,7 @@ test('B6 un clic sur une ligne du tableau ouvre l’article lu en sous-onglet «
   await lignes.first().locator('td').nth(1).click();
   await expect.poll(() => sousNoms(page)).toEqual(['Fiche de l’article', 'A · Ciment gris sac 35 kg', 'FA-2026-0300']);
   expect(await hash(page)).toBe('#/achatsfactures/article/r1/h9');
-  expect(await noms(page)).toEqual([TL, TA]);
+  expect(await noms(page)).toEqual([TA]);
   // retour à la fiche par le premier sous-onglet ; la croix de la facture ramène à l'article lu
   await page.locator(`${SOUS} [role="tab"]`).first().click();
   await attendreFiche(page);
@@ -306,7 +307,7 @@ test('B7 « Modifier » ouvre la même fenêtre « Groupe » qu’avant, sans on
   await expect(page.locator('.dialogue-association')).toBeVisible();
   await expect(page.locator('.dialogue-association')).toContainText(ARTICLE);
   await expect.poll(() => hash(page)).toBe('#/achatsarticles/liste'); // l'adresse de passage (liste/groupe/<id>) est remplacée
-  expect(await noms(page)).toEqual([TL, TA]);
+  expect(await noms(page)).toEqual([TA]);
   await capture(page, 'B7-modifier-groupe-ordinateur', { clip: { x: 0, y: 0, width: 1280, height: 800 } });
   await page.keyboard.press('Escape');
   await expect(page.locator('.dialogue-association')).toHaveCount(0);
@@ -340,7 +341,7 @@ test('B8 repli sans la coque d’onglets : un clic de ligne ouvre la fenêtre «
   await attendreListe(page);
   await ligne(page, 'a1').locator('td').nth(2).click();
   await expect(page.locator('.dialogue-association')).toBeVisible();
-  expect(await noms(page)).toEqual([TL]); // aucun onglet d'article ; `poste` reste donné (le crochet ne coupe que la décision du clic)
+  expect(await noms(page)).toEqual([]); // aucun onglet d'article ; `poste` reste donné (le crochet ne coupe que la décision du clic)
   await capture(page, 'B8-repli-ordinateur', { clip: { x: 0, y: 0, width: 1280, height: 800 } });
   await page.keyboard.press('Escape');
 });
@@ -401,9 +402,9 @@ test('B9 (suite) l’adresse de la liste ouverte à froid ne piège pas d’ongl
   await onglets(page).filter({ hasText: /^Ciment gris/ }).click();
   await attendreFiche(page);
   await page.locator(FERMER_ARTICLE).click();
-  await expect(actif(page)).toHaveText(TL);
+  await expect(actif(page)).toHaveCount(0); // plus d'onglet : la dernière page affichée (la liste)
   await page.waitForTimeout(500);
-  expect(await noms(page)).toEqual([TL]);
+  expect(await noms(page)).toEqual([]);
 });
 
 test('B9 (suite) la liste relit ses données au retour de l’onglet', async ({ page }) => {

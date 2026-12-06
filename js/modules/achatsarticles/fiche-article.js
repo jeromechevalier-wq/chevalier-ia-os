@@ -8,7 +8,6 @@
 import { surArticlesModifies } from './articles-modifies.js';
 import { h, icone, iconeInfo, remplir, valeurManquante } from '../../os/ui.js';
 import { creerBlocRepliable } from '../../os/bloc-repliable.js';
-import { cleDeListe } from '../../os/postes.js';
 import { lien, naviguer } from '../../os/router.js';
 import { verifierAcces } from '../../os/acces-base.js';
 import { creerFiche } from '../achatscommun/fiche.js';
@@ -116,11 +115,7 @@ function monter(conteneur, { refId, articleId = null, poste = null, mode, charge
 
   /** « Modifier » : la liste s'ouvre avec la fenêtre « Groupe » de cet article interne (la fenêtre est celle d'avant, avec toutes ses fonctions) ; la fiche se relit au retour. */
   function modifierGroupe() {
-    const adresse = adresseModifierGroupe(id);
-    try {
-      if (poste?.ouvrirOnglet) { poste.ouvrirOnglet({ cle: cleDeListe(ROUTE_LISTE), type: ROUTE_LISTE, titre: 'Tous les articles', adresse }); return; }
-    } catch (e) { console.warn('Fiche article : liste non ouverte', e?.message); }
-    naviguer(adresse);
+    naviguer(adresseModifierGroupe(id)); // une PAGE (la liste avec sa fenêtre « Groupe ») : aucun onglet n'est créé pour une liste (décision du 06/12/2026)
   }
   const boutonModifier = () => h('button', { type: 'button', class: 'bouton bouton-principal', dataset: { action: 'modifier-groupe' }, onclick: modifierGroupe }, icone('pencil', { taille: 16 }), 'Modifier');
 

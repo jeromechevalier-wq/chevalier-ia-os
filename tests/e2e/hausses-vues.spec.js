@@ -35,7 +35,8 @@ async function clicMenu(page, chemin) {
   const lien = entree(page, chemin);
   const href = await lien.getAttribute('href');
   await lien.click();
-  await expect(actif(page)).toHaveAttribute('href', href);
+  await expect.poll(() => hash(page)).toBe(href); // le menu = une page : aucun onglet (06/12/2026)
+  await expect(actif(page)).toHaveCount(0);
 }
 async function demarrer(page, { modes = {}, crochet = true, route, ancienne = false } = {}) {
   await page.setViewportSize({ width: 1280, height: 800 });
@@ -53,11 +54,11 @@ async function versHausses(page) {
 const choisirVue = async (page, nom) => { await boutonVue(page).click(); await page.locator('#menu-vues').getByRole('menuitem', { name: nom, exact: true }).click(); };
 const ROND = 'tr[data-groupe="ref:ref-rond"]';
 
-test('P9.6 le menu « Hausses de prix » ouvre « À traiter » : un poste, onglet « Prix et hausses », bouton dans la carte, phrase, aucune pastille À traiter ni À négocier ; le chiffre du menu = les articles', { tag: '@smoke' }, async ({ page }) => {
+test('P9.6 le menu « Hausses de prix » ouvre « À traiter » : aucun onglet (le menu = une page), onglet « Prix et hausses », bouton dans la carte, phrase, aucune pastille À traiter ni À négocier ; le chiffre du menu = les articles', { tag: '@smoke' }, async ({ page }) => {
   await demarrer(page);
   await versHausses(page);
   expect(await hash(page)).toBe('#/tableauachats/tableau/hausses');
-  expect(await noms(page)).toEqual(['Accueil', 'Hausses de prix']);
+  expect(await noms(page)).toEqual([]);
   await expect(onglet(page, 'prix')).toHaveAttribute('aria-pressed', 'true');
   await expect(prix(page).locator('.ta-tuile-tete h3')).toContainText('Prix et hausses');
   await expect(prix(page).locator('.ta-tuile-tete [data-action="ouvrir-vues"]')).toContainText('À traiter');
@@ -194,7 +195,7 @@ test('P9.11 clic sur une ligne : ouvre et ferme le détail, aucun poste, aucune 
   expect((await noms(page)).length).toBe(postes);
 });
 
-test('P9.12 l’état est gardé (vue, recherche, tri, page, groupe ouvert, courbe masquée), même après Dirigeant puis retour', async ({ page }) => {
+test('P9.12 l’état est gardé (vue, recherche, tri, page, groupe ouvert, courbe masquée), même après Dirigeant puis retour (« Retour » du navigateur : la page n’a plus d’onglet)', async ({ page }) => {
   await demarrer(page, { modes: articlesEnPlus(22) });
   await versHausses(page);
   await choisirVue(page, 'Tous les prix');
@@ -211,10 +212,9 @@ test('P9.12 l’état est gardé (vue, recherche, tri, page, groupe ouvert, cour
   await onglet(page, 'dirigeant').click();
   await onglet(page, 'prix').click();
   await clicMenu(page, MENU_NEG);
-  await page.locator(`${BARRE} [role="tab"][title="Hausses de prix"]`).click(); // retour par l'onglet du poste : son état est repris ; le MENU, lui, ouvre « À traiter » (P9.15)
+  await page.goBack(); // retour à la page (le menu = une page, 06/12/2026) : son état est repris par la mémoire de page ; le MENU, lui, ouvre « À traiter » (P9.15)
   await expect(prix(page)).toBeVisible();
-  const noms1 = await noms(page);
-  expect(noms1).toEqual(['Accueil', 'Hausses de prix', 'Négociations']);
+  expect(await noms(page)).toEqual([]); // page hors famille : aucun onglet
   await expect(boutonVue(page)).toContainText('Tous les prix');
   await expect(prix(page).locator('[data-role="recherche"]')).toHaveValue('rond');
   await expect(prix(page).locator('thead th[aria-sort]:not([aria-sort="none"])')).toContainText('Écart');
@@ -225,7 +225,7 @@ test('P9.12 l’état est gardé (vue, recherche, tri, page, groupe ouvert, cour
   await prix(page).locator('[data-role="recherche"]').fill('');
   await prix(page).locator('.ta-pages button[aria-label="Page suivante"]').click();
   await clicMenu(page, MENU_NEG);
-  await page.locator(`${BARRE} [role="tab"][title="Hausses de prix"]`).click();
+  await page.goBack();
   await expect(prix(page).locator('.ta-pages')).toContainText('Page 2 sur 2');
 });
 
@@ -271,7 +271,7 @@ test('P9.15 le menu depuis « Tous les prix » : un poste, « À traiter », rec
   await expect(boutonVue(page)).toContainText('À traiter');
   await expect(prix(page).locator('[data-role="recherche"]')).toHaveValue('');
   await expect(prix(page).locator('thead th[aria-sort]:not([aria-sort="none"])')).toContainText('Écart');
-  expect((await noms(page)).filter((n) => n === 'Hausses de prix')).toHaveLength(1);
+  expect(await noms(page)).toEqual([]); // le menu = une page : aucun onglet « Hausses de prix »
   await onglet(page, 'dirigeant').click();
   expect(await hash(page)).toBe('#/tableauachats/tableau/hausses');
   await onglet(page, 'prix').click();
@@ -290,7 +290,7 @@ test('P9.15 écran ouvert par « Tableau de bord des achats » : « Prix et haus
   expect(await hash(page)).toBe('#/tableauachats/tableau');
   await onglet(page, 'prix').click();
   await expect(boutonVue(page)).toContainText('À négocier');
-  expect((await noms(page)).length).toBe(1);
+  expect((await noms(page)).length).toBe(0); // aucun onglet (page hors famille)
 });
 
 test('P9.16 navigateur : Retour sans poste en plus ni en moins ; rechargement sur « tous » = un poste, rien dans le stockage', async ({ page }) => {
@@ -299,12 +299,12 @@ test('P9.16 navigateur : Retour sans poste en plus ni en moins ; rechargement su
   await clicMenu(page, MENU_NEG);
   await page.goBack();
   await expect(boutonVue(page)).toBeVisible();
-  expect((await noms(page)).filter((n) => n === 'Hausses de prix')).toHaveLength(1);
+  expect(await noms(page)).toEqual([]); // le menu = une page : aucun onglet « Hausses de prix »
   await choisirVue(page, 'Tous les prix');
   await page.reload();
   await expect(boutonVue(page)).toContainText('Tous les prix');
   expect(await hash(page)).toBe('#/tableauachats/tableau/hausses/tous');
-  expect((await noms(page)).filter((n) => n === 'Hausses de prix')).toHaveLength(1);
+  expect(await noms(page)).toEqual([]); // le menu = une page : aucun onglet « Hausses de prix »
   const stock = await page.evaluate(() => [...Object.keys(localStorage), ...Object.keys(sessionStorage)].filter((k) => /poste|onglet|hausse|vue/i.test(k)));
   expect(stock).toEqual([]);
   await capture(page, 'P9.16-rechargement');
@@ -511,7 +511,7 @@ test('P9.15 (suite) écran ouvert par « Tableau de bord des achats » : aller-r
   await choisirVue(page, 'À négocier');
   await prix(page).locator('[data-role="recherche"]').fill('trei');
   await clicMenu(page, MENU_NEG);
-  await page.locator(`${BARRE} [role="tab"]:not([title="Accueil"]):not([title="Négociations"])`).click();
+  await page.goBack(); // la page n'a plus d'onglet : « Retour » du navigateur, la mémoire de page reprend l'état
   await onglet(page, 'prix').click();
   await expect(boutonVue(page)).toContainText('À négocier');
   await expect(prix(page).locator('[data-role="recherche"]')).toHaveValue('trei');
