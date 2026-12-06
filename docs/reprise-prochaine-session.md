@@ -36,7 +36,7 @@ Ce qui est écrit « rapporté par la session » n'a pas pu être vérifié dans
 4. Pastilles « en hausse / à négocier » (Q2) : version mini avec mini dessin avant/après à valider.
 
 ### Ce qui n'a pas pu être vérifié
-- Volume réel de `v_hausses_cartes` et de `v_td_fournisseurs_factures` chez SCAB 04 (colonnes lues en entier après l'affichage) : à mesurer.
+- Volume réel de `v_hausses_cartes` et de `v_td_fournisseurs_factures` chez le client d'essai (colonnes lues en entier après l'affichage) : à mesurer.
 - Mode clair : captures en mode sombre seulement.
 - Tests fragiles en CI, sans lien avec les PR : Négociations (bouton « voir tout », dépend des polices) et menu de tri uniforme (test 6) ; ils repassent au relancement.
 
