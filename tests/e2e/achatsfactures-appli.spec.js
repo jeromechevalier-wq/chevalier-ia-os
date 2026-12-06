@@ -1959,7 +1959,7 @@ test('V7 agences : le crayon ouvre la fenêtre (SIRET rempli sous cadenas, non m
   expect(await sansDefilementHorizontal(page)).toBe(true);
 });
 
-test('V8 onglet Articles : « Articles de référence » puis « Articles des fournisseurs » ; « + Article » (nom déjà pris : le message, rien n\'est créé) ; la fiche créée : unité sous cadenas, le nom se modifie', async ({ page }, info) => {
+test('V8 onglet Articles : « Articles internes » puis « Articles fournisseurs » ; « + Article » (nom déjà pris : le message, rien n\'est créé) ; la fiche créée : unité sous cadenas, le nom se modifie', async ({ page }, info) => {
   await ouvrirAppli(page);
   await attendreFacture(page, 'FA-2026-0412');
   await ouvrirVolet(page);

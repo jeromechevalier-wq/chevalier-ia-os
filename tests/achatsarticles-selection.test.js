@@ -24,7 +24,7 @@ const liste = construireListe(articles, raps, refs, new Map())
 const de = (id) => liste.find((x) => x.article.id === id)
 
 describe('1 : une seule liste plate, pastille de rapprochement, filtres en un clic', () => {
-  it('1 : tous les articles sont dans la liste (aucun regroupé en carte), la pastille dit À rapprocher / ✦ À valider · groupe de N / Groupe « nom » · N', () => {
+  it('1 : tous les articles sont dans la liste (aucun regroupé en carte), la pastille dit À rapprocher / ✦ À valider · groupe de N / Article interne « nom » · N', () => {
     expect(liste).toHaveLength(10)
     expect(filtrerArticles(liste, CRITERES_ARTICLES_VIDES)).toHaveLength(10)
     const t = taillesGroupes(liste), ts = taillesAvecSuggestions(liste)
@@ -166,7 +166,7 @@ describe('5 : un groupe validé ne se modifie qu’après confirmation ; une sug
 })
 
 describe('« Valider le groupe » montre aussi les articles déjà validés de la référence', () => {
-  // Groupe « Béton » : b1 déjà validé, b2 suggéré par l'IA → « À valider · groupe de 2 ».
+  // Article interne « Béton » : b1 déjà validé, b2 suggéré par l'IA → « À valider · groupe de 2 ».
   const arts = [art('b1', 'Béton cellulaire 60x25x20'), art('b2', 'Chausson béton cellulaire 60x25x20', 'BETA')]
   const l2 = construireListe(arts, [rap('b1', 'R-beton', 1, true), rap('b2', 'R-beton', 1, false)], [ref('R-beton', 'Béton cellulaire')], new Map())
   it('un groupe de 2 = 2 articles visibles : le suggéré à valider + le validé en lecture seule ; le « groupe de N » compte validés + suggérés', () => {
@@ -178,7 +178,7 @@ describe('« Valider le groupe » montre aussi les articles déjà validés de l
   })
 })
 
-// A43 (a) : « un groupe, c'est 2 éléments minimum » (Jérôme). Un rapprochement à un seul article dit « Sans équivalent » (A75, avant « Seul »), jamais « Groupe · 1 ». Les données ne changent pas.
+// A43 (a) : « un groupe, c'est 2 éléments minimum » (Jérôme). Un rapprochement à un seul article dit « Sans équivalent » (A75, avant « Seul »), jamais « Article interne · 1 ». Les données ne changent pas.
 describe('A43a : un rapprochement à un seul article affiche « Sans équivalent »', () => {
   const arts = [...articles, art('m1', 'Murs en agglo 20 cm'), art('m2', 'Enduit', 'BETA')]
   const rs = [...refs, ref('R-murs', 'Murs en agglo 20 cm, main-d’œuvre'), ref('R-enduit', 'Enduit')]
@@ -186,7 +186,7 @@ describe('A43a : un rapprochement à un seul article affiche « Sans équivalent
   const d = (id) => ls.find((x) => x.article.id === id)
   const t = taillesGroupes(ls)
 
-  it('A43a-1 / A75-3.1 : un rapprochement validé à 1 article affiche une pastille grise « Sans équivalent », pas « Groupe · 1 » (liste, ligne d’association, barre d’action)', () => {
+  it('A43a-1 / A75-3.1 : un rapprochement validé à 1 article affiche une pastille grise « Sans équivalent », pas « Article interne · 1 » (liste, ligne d’association, barre d’action)', () => {
     const p = pastilleLigne(d('m1'), t)
     expect(p.texte).toBe(TEXTE_SEUL)
     expect(p.texte).toBe('Sans équivalent')
@@ -208,7 +208,7 @@ describe('A43a : un rapprochement à un seul article affiche « Sans équivalent
     for (const x of ls) expect(pastilleLigne(x, t, taillesAvecSuggestions(ls)).texte).not.toMatch(/· 1$|article interne de 1/)
   })
 
-  it('A43a-2 : un groupe de 2 articles affiche toujours « Groupe « nom » · 2 » (vert) et « Groupe · 2 »', () => {
+  it('A43a-2 : un groupe de 2 articles affiche toujours « Article interne « nom » · 2 » (vert) et « Article interne · 2 »', () => {
     expect(pastilleLigne(d('c1'), t).texte).toBe('Article interne « Ciment » · 2')
     expect(pastilleLigne(d('c1'), t).badge).toBe('badge-succes')
     const ciment = lignesAssociations(ls, { ...CRITERES_ARTICLES_VIDES, etats: ['valide'] }, TRI_ARTICLES_DEFAUT).find((l) => l.referenceId === 'R-ciment')
@@ -288,7 +288,7 @@ describe('A58 : une suggestion de l’IA n’est jamais comptée comme un rappro
     expect(ts.get('R-ciment')).toBe(4)
     expect(ts.get('R-sable')).toBe(4)
   })
-  it('A58-7 : vue « Rapprochés » (une ligne par association) : « Groupe · 3 », et le prix de la suggestion n’entre pas dans la fourchette', () => {
+  it('A58-7 : vue « Rapprochés » (une ligne par association) : « Article interne · 3 », et le prix de la suggestion n’entre pas dans la fourchette', () => {
     const l = lignesAssociations(ls, { ...CRITERES_ARTICLES_VIDES, etats: ['valide'] }, TRI_ARTICLES_DEFAUT).find((x) => x.referenceId === 'R-ciment')
     expect(l.nb).toBe(3)
     expect(l.articles.map((x) => x.article.id)).toEqual(['c1', 'c2', 'c3'])
@@ -376,7 +376,7 @@ describe('A75 : mêmes pastilles partout, « Sans équivalent »', () => {
     expect([vis.nb, vis.nbSuggeres, vis.prixMin, vis.prixMax]).toEqual([1, 1, 10, 10])
     expect(pastillesReference({ nom: vis.nom, nbValides: vis.nb, nbSuggeres: vis.nbSuggeres, avecNom: false }).map((x) => x.texte)).toEqual(['Sans équivalent', '1 suggestion'])
   })
-  it('A75-2.2 groupe validé de 3 + 2 suggestions : « Groupe « Colle » · 3 » PUIS « ✨ 2 suggestions » ; ligne « Rapprochés » : « Groupe · 3 » PUIS « ✨ 2 suggestions »', () => {
+  it('A75-2.2 groupe validé de 3 + 2 suggestions : « Article interne « Colle » · 3 » PUIS « ✨ 2 suggestions » ; ligne « Rapprochés » : « Article interne · 3 » PUIS « ✨ 2 suggestions »', () => {
     for (const id of ['k1', 'k2', 'k3']) expect(textes(id)).toEqual(['Article interne « Colle » · 3', '2 suggestions'])
     for (const id of ['k4', 'k5']) expect(textes(id)).toEqual(['À valider · article interne de 5'])
     const colle = rapproches().find((l) => l.referenceId === 'R-colle')

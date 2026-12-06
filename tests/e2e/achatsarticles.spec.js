@@ -501,7 +501,7 @@ test('A44 « Coef. » pré-rempli à l\'ouverture de la fenêtre Association : c
   expect(corps).toEqual([['a4', 1], ['a7', 0.2]]);
 });
 
-// A43 (a) : « un groupe, c'est 2 éléments minimum » (Jérôme). Un rapprochement validé à UN SEUL article affiche une pastille grise « Sans équivalent » (A75, avant « Seul »), jamais « Groupe · 1 ».
+// A43 (a) : « un groupe, c'est 2 éléments minimum » (Jérôme). Un rapprochement validé à UN SEUL article affiche une pastille grise « Sans équivalent » (A75, avant « Seul »), jamais « Article interne · 1 ».
 const DONNEES_SEUL = () => {
   const t = DONNEES();
   t.articles_fournisseur.push({ id: 'a8', fournisseur_id: 'f3', reference: 'AGG20', designation: 'Agglo 20 cm', unite: 'u', created_at: T0 });
@@ -509,7 +509,7 @@ const DONNEES_SEUL = () => {
   t.rapprochements_articles.push({ article_fournisseur_id: 'a8', article_reference_id: 'r3', coefficient: 1, valide_le: T0, valide_par: 'Essai', suggere_par_ia: false });
   return t;
 };
-test('A43a / A75-3.1 un rapprochement à un seul article affiche « Sans équivalent » (gris), un groupe de 2 garde « Groupe · 2 », le filtre « Rapprochés » le compte toujours', async ({ page }, info) => {
+test('A43a / A75-3.1 un rapprochement à un seul article affiche « Sans équivalent » (gris), un groupe de 2 garde « Article interne · 2 », le filtre « Rapprochés » le compte toujours', async ({ page }, info) => {
   await ouvrirEcran(page, { tables: DONNEES_SEUL() });
   // A43a-1 : liste, recherche « agglo » : « Sans équivalent », pas « Groupe … · 1 ».
   await page.getByRole('searchbox', { name: 'Rechercher un article' }).fill('agglo');
@@ -523,7 +523,7 @@ test('A43a / A75-3.1 un rapprochement à un seul article affiche « Sans équiva
   await page.getByRole('searchbox', { name: 'Rechercher un article' }).fill('');
   // A43a-2 : le groupe de 2 garde sa pastille verte.
   await expect(ligne(page, 'a1').locator('.pastille-rapprochement')).toContainText('Article interne « Planche sapin 27 » · 2');
-  // A43a-3 : le filtre « Rapprochés » compte l'article seul (3 articles rapprochés) ; vue par association : « Sans équivalent » et « Groupe · 2 ».
+  // A43a-3 : le filtre « Rapprochés » compte l'article seul (3 articles rapprochés) ; vue par association : « Sans équivalent » et « Article interne · 2 ».
   await expect(page.locator('[data-filtre="valide"] .filtre-rapide-nombre')).toHaveText('3');
   await page.locator('[data-filtre="valide"]').click();
   await expect(page.locator('tr[data-association]')).toHaveCount(2);
@@ -1354,7 +1354,7 @@ test('A75-6.2 association défaite (2 validés + 1 suggestion : un validé et la
   await capturer(page, info, 'A75-6.2-defaite');
 });
 
-test('A75-7.1 groupe de 3 + 1 suggestion, 2 validés décochés : l’encadré commence par « Après « Enregistrer » : groupe de 2. » ; valider_rapprochement PUIS 2 dissocier_rapprochement ; « Groupe · 2 »', async ({ page }, info) => {
+test('A75-7.1 groupe de 3 + 1 suggestion, 2 validés décochés : l’encadré commence par « Après « Enregistrer » : groupe de 2. » ; valider_rapprochement PUIS 2 dissocier_rapprochement ; « Article interne · 2 »', async ({ page }, info) => {
   await ouvrirEcran(page, { tables: DONNEES_FENETRE() });
   await ligne(page, 'w1').locator('.pastille-rapprochement').click();
   await caseFenetre(page, 'w1').uncheck();

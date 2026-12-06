@@ -443,7 +443,7 @@ describe('A39-2 vue table (29/11/2026) : un filtre par colonne du tableau affich
   ], [rap('b1', 'r1', 1, true), rap('b2', 'r1', 1, true), rap('b3', 'r2', 1, true), rap('b4', 'r2', 1, false)], [REF_CIMENT, REF_VIS],
   statistiquesLignes([ligne('l1', 'b1', 1, 8), ligne('l2', 'b2', 1, 12), ligne('l3', 'b3', 1, 100), ligne('l4', 'b4', 1, 3)]))
   const ids = (c) => filtrerArticles(liste, { ...CRITERES_ARTICLES_VIDES, ...c }).map((x) => x.article.id).sort()
-  it('A39-2-2a une ligne par article : Article du fournisseur (contient), Dernier prix HT (de … à …, sans prix : ne passe pas)', () => {
+  it('A39-2-2a une ligne par article : Article fournisseur (contient), Dernier prix HT (de … à …, sans prix : ne passe pas)', () => {
     expect(ids({ article: 'ciment' })).toEqual(['b1', 'b2'])
     expect(ids({ article: 'c-35' })).toEqual(['b1']) // la référence fait partie de la colonne
     expect(ids({ prixDe: '8', prixA: '12' })).toEqual(['b1', 'b2'])
