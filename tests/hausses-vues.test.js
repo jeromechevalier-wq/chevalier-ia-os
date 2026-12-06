@@ -18,19 +18,20 @@ const RACINE = join(dirname(fileURLToPath(import.meta.url)), '..');
 const lire = (f) => readFileSync(join(RACINE, f), 'utf8');
 const sansComm = (t) => t.replace(/\/\*[\s\S]*?\*\//g, '').replace(/^\s*\/\/.*$/gm, '').replace(/\s\/\/ .*$/gm, '');
 
-describe('P9.1 les 3 vues fournies', () => {
+describe('P9.1 les 4 vues fournies', () => {
   test('P9.1 ordre, noms, critères, textes, compteur, gel', () => {
-    assert.deepEqual(VUES_HAUSSES.map((v) => v.id), ['a-traiter', 'a-negocier', 'tous']);
-    assert.deepEqual(VUES_HAUSSES.map((v) => v.nom), ['À traiter', 'À négocier', 'Tous les prix']);
+    assert.deepEqual(VUES_HAUSSES.map((v) => v.id), ['a-traiter', 'a-negocier', 'en-discussion', 'tous']);
+    assert.deepEqual(VUES_HAUSSES.map((v) => v.nom), ['À traiter', 'À négocier', 'En discussion', 'Tous les prix']);
     assert.equal(VUES_HAUSSES[0].nom, MOTS_ETATS.a_traiter);
     assert.equal(VUES_HAUSSES[1].nom, MOTS_ETATS.a_negocier);
     for (const v of VUES_HAUSSES) { assert.equal(v.typeListe, 'hausse'); assert.equal(v.origine, 'fournie'); assert.equal(v.tri, null); assert.ok(Object.isFrozen(v)); assert.ok(!/dev|hausses/.test(v.id)); }
     assert.equal(texteCriteres('a-traiter'), 'hausses à traiter (Poids € A, sans décision à jour)');
     assert.equal(texteCriteres('a-negocier'), 'hausses à négocier (fournisseur pas encore contacté)');
+    assert.equal(texteCriteres('en-discussion'), 'hausses en discussion (fournisseur contacté, réponse attendue)');
     assert.equal(texteCriteres('tous'), 'tous les prix');
     assert.equal(TEXTES_VIDE_VUE['a-traiter'], 'Rien à traiter : aucune hausse n’attend de décision.');
     assert.equal(TEXTES_VIDE_VUE['a-negocier'], 'Aucune hausse à négocier.');
-    assert.deepEqual(VUES_HAUSSES.map((v) => v.compteur?.cle ?? null), [CLE_COMPTEUR_HAUSSES, null, null]);
+    assert.deepEqual(VUES_HAUSSES.map((v) => v.compteur?.cle ?? null), [CLE_COMPTEUR_HAUSSES, null, null, null]);
     const registre = lire('js/os/registre.js');
     assert.ok(registre.includes(`chemin: 'tableauachats/tableau/hausses', libelle: 'Hausses de prix'`));
     assert.ok(registre.includes(`cle: '${CLE_COMPTEUR_HAUSSES}'`));
@@ -59,6 +60,7 @@ describe('P9.2 idsDeLaVue', () => {
     const avant = JSON.stringify([ids, hausses, negociations]);
     assert.deepEqual([...idsDeLaVue('a-traiter', ids, lectures)], ['a']);
     assert.deepEqual([...idsDeLaVue('a-negocier', ids, lectures)], ['b']);
+    assert.deepEqual([...idsDeLaVue('en-discussion', ids, lectures)], ['c']); // 06/12/2026 : « En discussion » est une vue (l'état de la négociation, comme la colonne « État »)
     assert.equal(idsDeLaVue('tous', ids, lectures).size, 6);
     assert.equal(JSON.stringify([ids, hausses, negociations]), avant);
     assert.equal(idsDeLaVue('zzz', ids, lectures).size, 0);

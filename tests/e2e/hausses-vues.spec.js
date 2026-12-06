@@ -51,7 +51,8 @@ async function versHausses(page) {
   await expect(page.locator('[data-etat="chargement"]')).toHaveCount(0);
   await expect(phrase(page)).toBeVisible();
 }
-const choisirVue = async (page, nom) => { await boutonVue(page).click(); await page.locator('#menu-vues').getByRole('menuitem', { name: nom, exact: true }).click(); };
+// Le menu écrit le chiffre de la vue à droite de son nom (« À négocier 1 ») : le nom se cherche avec ou sans chiffre.
+const choisirVue = async (page, nom) => { await boutonVue(page).click(); await page.locator('#menu-vues').getByRole('menuitem', { name: new RegExp(`^${nom}(\\s*(\\d+|…))?$`) }).click(); };
 const ROND = 'tr[data-groupe="ref:ref-rond"]';
 
 test('P9.6 le menu « Hausses de prix » ouvre « À traiter » : aucun onglet (le menu = une page), onglet « Prix et hausses », bouton dans la carte, phrase, aucune pastille À traiter ni À négocier ; le chiffre du menu = les articles', { tag: '@smoke' }, async ({ page }) => {
@@ -89,7 +90,7 @@ test('P9.7 un seul h1 sur la page ; les autres cartes gardent leur balisage', as
   await capture(page, 'P9.7-un-seul-h1');
 });
 
-test('P9.8 « Vue ▾ » : 3 vues, coche sur la courante, adresse remplacée sans historique, recherche et groupe ouvert retirés, tri gardé, une seule vue à la fois', async ({ page }) => {
+test('P9.8 « Vue ▾ » : 4 vues, coche sur la courante, adresse remplacée sans historique, recherche et groupe ouvert retirés, tri gardé, une seule vue à la fois', async ({ page }) => {
   await demarrer(page);
   await versHausses(page);
   await prix(page).locator('[data-role="recherche"]').fill('rond');
@@ -99,8 +100,8 @@ test('P9.8 « Vue ▾ » : 3 vues, coche sur la courante, adresse remplacée san
   await boutonVue(page).click();
   const menu = page.locator('#menu-vues');
   await expect(menu).toContainText('Vues fournies');
-  await expect(menu.getByRole('menuitem')).toHaveText(['À traiter', 'À négocier', 'Tous les prix', 'Enregistrer comme nouvelle vue…']); // PR P8 : l'entrée « + Enregistrer… » est arrivée, en dernier
-  await expect(menu.getByRole('menuitem', { name: 'À traiter' })).toBeVisible();
+  await expect(menu.getByRole('menuitem')).toHaveText(['À traiter2', 'À négocier1', 'En discussion1', 'Tous les prix', 'Enregistrer comme nouvelle vue…']); // PR P8 : l'entrée « + Enregistrer… » est arrivée, en dernier
+  await expect(menu.getByRole('menuitem', { name: /^À traiter/ })).toBeVisible();
   await expect(menu.locator('.menu-pop-separateur + [data-action="enregistrer-vue"]')).toBeVisible();
   await capture(page, 'P9.8-menu-vue');
   const avant = await page.evaluate(() => history.length);
@@ -151,18 +152,19 @@ test('P9.9 panne des vues de prix : le bloc d’erreur, « Réessayer », jamais
   await capture(page, 'P9.9-panne');
 });
 
-test('P9.10 filtres : fournisseur, « Hausses seulement », « En discussion », « Voir toutes les lignes » ; Période du haut hors « ton filtre »', async ({ page }) => {
+test('P9.10 filtres : « Hausses seulement », « Voir toutes les lignes » ; « En discussion » n’est plus une pastille mais une vue ; Période du haut hors « ton filtre »', async ({ page }) => {
   await demarrer(page);
   await versHausses(page);
   await prix(page).locator('[data-filtre="hausses"]').click();
   await expect(phrase(page)).toHaveText(`2 articles fournisseurs dans 1 article interne · ${T_A_TRAITER} + ton filtre : Hausses seulement`, { useInnerText: true });
   expect(await hash(page)).toBe('#/tableauachats/tableau/hausses');
   await expect(boutonVue(page)).toContainText('À traiter');
-  await prix(page).locator('[data-filtre="en-discussion"]').click();
-  await expect(phrase(page)).toContainText('0 article fournisseur avec ton filtre dans cette vue.');
-  await expect(phrase(page).getByRole('button', { name: 'Enlever le filtre' })).toBeVisible();
+  await expect(prix(page).locator('[data-filtre="en-discussion"]')).toHaveCount(0);
+  await prix(page).locator('[data-role="recherche"]').fill('zzz');
+  await expect(phrase(page)).toContainText('0 article fournisseur pour « zzz » avec ton filtre dans cette vue.');
+  await expect(phrase(page).getByRole('button', { name: 'Tout effacer' })).toBeVisible();
   await capture(page, 'P9.10-filtres');
-  await phrase(page).getByRole('button', { name: 'Enlever le filtre' }).click();
+  await phrase(page).getByRole('button', { name: 'Tout effacer' }).click();
   await expect(phrase(page)).toHaveText(`2 articles fournisseurs dans 1 article interne · ${T_A_TRAITER}`, { useInnerText: true });
   await prix(page).locator('[data-filtre="hausses"]').click();
   await prix(page).getByRole('button', { name: 'Voir toutes les lignes' }).click();
@@ -170,6 +172,12 @@ test('P9.10 filtres : fournisseur, « Hausses seulement », « En discussion »,
   await expect(phrase(page)).not.toContainText('ton filtre');
   await expect(prix(page).getByRole('button', { name: 'Voir toutes les lignes' })).toBeHidden();
   await expect(page.locator('.ta-zone-filtres')).toBeVisible();
+  // Un SEUL filtre ajouté qui vide la vue : la phrase le dit, et « Enlever le filtre » le retire.
+  await choisirVue(page, 'En discussion');
+  await prix(page).locator('[data-filtre="valide"]').click();
+  await expect(phrase(page)).toContainText('avec ton filtre dans cette vue');
+  await phrase(page).getByRole('button', { name: 'Enlever le filtre' }).click();
+  await expect(phrase(page)).not.toContainText('ton filtre');
 });
 
 test('P9.11 clic sur une ligne : ouvre et ferme le détail, aucun poste, aucune lecture de plus ; Entrée sur le nom aussi', async ({ page }) => {
@@ -488,8 +496,7 @@ test('P9.14 (suite) lignes inchangées : le détail ouvert et le focus restent',
 test('P9.18 (suite) un résultat noté : la carte reste avec son nouvel état, la ligne ne sort qu’au prochain dessin', async ({ page }) => {
   await demarrer(page);
   await versHausses(page);
-  await choisirVue(page, 'Tous les prix');
-  await prix(page).locator('[data-filtre="en-discussion"]').click();
+  await choisirVue(page, 'En discussion');
   await expect(phrase(page)).toContainText('1 article fournisseur dans 1 article interne');
   await page.locator('tr[data-groupe="art:art-vis"]').click();
   const carte = prix(page).locator('.ta-prix-carte[data-article="art-vis"]');
@@ -499,7 +506,7 @@ test('P9.18 (suite) un résultat noté : la carte reste avec son nouvel état, l
   await f.getByRole('button', { name: '✓ Enregistrer', exact: true }).click();
   await expect(f).toBeHidden();
   await expect.poll(() => page.evaluate(() => window.__actions.map((a) => a.action))).toContain('noter_resultat_decision');
-  await expect(phrase(page)).toContainText('1 article fournisseur dans 1 article interne'); // la phrase compte les lignes affichées : la ligne reste jusqu'au prochain dessin
+  await expect(phrase(page)).toContainText('0 ✓ · Aucune hausse en discussion.'); // comme « À traiter » : « En discussion » est une vue, le nombre baisse tout de suite (le refus la sort de la vue), la ligne reste jusqu'au prochain dessin
   await expect(carte).toBeVisible();
   await expect(carte).toContainText('Refusée');
   await expect(prix(page).locator('tr[data-groupe="art:art-vis"]')).toHaveCount(1);
