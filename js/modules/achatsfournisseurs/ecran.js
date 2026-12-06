@@ -26,6 +26,7 @@ import { lien, naviguer, routePrecedente } from '../../os/router.js';
 import { verifierAcces } from '../../os/acces-base.js';
 import { enteteListe, barreListe } from '../crm/barre-liste.js';
 import { texteAcces, TEXTE_CHARGEMENT } from '../achatscommun/etat.js';
+import { libelleAvecSurvol } from '../achatscommun/noms-courts.js';
 import { fenetreIban, pastilleIban, feuilleCommune } from '../achatscommun/fenetre-iban.js';
 import { LIBELLE_FENETRE, MENTION_SAISI, RAISON_SUPABASE, avecBouton, messageApres } from '../achatscommun/gestes-iban.js';
 import { fenetreNouveauFournisseur } from '../achatscommun/fenetre-fournisseur.js';
@@ -318,7 +319,7 @@ export function rendreEcran(conteneur, { lire = lireFournisseurs, gestes = geste
     if (!vivant || numero !== rafraichissement) return;
     if (!creation) { try { creation = await gestesCreation(); } catch { creation = null; } }
     if (!vivant || numero !== rafraichissement) return;
-    toutes = fournisseursDepuis(lignesIban(r.file, r.confirmations, r.faux, r.saisis), r.fournisseurs);
+    toutes = fournisseursDepuis(lignesIban(r.file, r.confirmations, r.faux, r.saisis), r.fournisseurs, r.nomsCourts ?? null);
     essais = r.essais ?? null;
     if (silencieux && zone) { avis.textContent = r.message; avis.hidden = !r.message; dessinerZone(); return; }
     dessinerPage(r.message);
@@ -420,7 +421,7 @@ export function rendreEcran(conteneur, { lire = lireFournisseurs, gestes = geste
       h('td', { dataset: { libelle: 'Fournisseur' } }, h('button', {
         type: 'button', class: 'cellule-nom lien-fiche', dataset: { action: 'ouvrir-fiche', fournisseur: f.fournisseurId }, title: 'Ouvrir la fiche',
         'aria-label': `Ouvrir la fiche de ${f.nom ?? 'ce fournisseur'}`, onclick: () => { if (f.fournisseurId) aller(f.fournisseurId); },
-      }, f.nom ?? '—'), estEssai(essais, { siren: f.siren }) ? [' ', etiquetteTest()] : null, h('span', { class: 'aide', dataset: { role: 'siren' } }, ' · SIREN ', f.siren ?? valeurManquante(BULLES_LISTE_FOURNISSEURS.siren, 'SIREN'))),
+      }, h('span', { title: libelleAvecSurvol(f.nomCourt, f.nom ?? '').titre || null }, f.nomCourt || (f.nom ?? '—'))), estEssai(essais, { siren: f.siren }) ? [' ', etiquetteTest()] : null, h('span', { class: 'aide', dataset: { role: 'siren' } }, ' · SIREN ', f.siren ?? valeurManquante(BULLES_LISTE_FOURNISSEURS.siren, 'SIREN'))),
       h('td', { class: 'col-iban', dataset: { libelle: 'IBAN' } }, f.montre
         ? [h('span', { class: 'iban-complet', dataset: { role: 'iban-montre' } }, ibanLisible(f.montre.iban)), f.montre.saisi ? h('span', { class: 'mention-saisi', dataset: { role: 'iban-saisi' } }, ` ${MENTION_SAISI}`) : null, autres]
         // « Aucun IBAN lu » reste ÉCRIT (décision A35 : un signal de vigilance se voit sans passer sur un ⓘ) ; le ⓘ qui suit dit pourquoi.

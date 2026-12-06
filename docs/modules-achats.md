@@ -226,6 +226,10 @@ Cette fiche reprend, en plus court et vérifiée contre le code, la spec « À n
 - Comme 043, 044 et 047 : **absents chez les clients** (la porte de la base n'existe que chez l'espace pilote).
 - Installées dans l'espace pilote le 01/12/2026 ; la porte du serveur est à redéployer (voir `docs/reprise-prochaine-session.md`).
 
+## Nom court du fournisseur et de l'article fournisseur (06/12/2026)
+
+Un nom court (14 caractères au plus pour un fournisseur, 24 pour un article fournisseur) s'affiche dans les tableaux à la place du nom complet, qui reste en infobulle, dans la fiche, dans la recherche et dans les exports (colonne « Nom court » en dernier). Il se règle dans la fiche (compteur « N / max », avertissement non bloquant en cas de doublon). Le dictionnaire des noms courts est lu à part (tolérant, 3 s au plus, 60 s de cache) : si la migration 062 n'est pas installée, les écrans montrent les vrais noms. Le nom affiché n'est jamais une clé de regroupement. Porte : `modifier_article_fournisseur` (écran et assistant, jamais n8n). Absent chez les clients : sans objet, le code est commun. Pas encore branché : prix et négociations du Tableau des achats, courbes, chantiers, exports d'articles.
+
 ## Ce qui n'est PAS fait
 
 Liste vivante : `.github/A-FAIRE.md` (parties « modules Achats »). En bref :

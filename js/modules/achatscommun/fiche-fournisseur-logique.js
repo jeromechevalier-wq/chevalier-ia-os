@@ -2,6 +2,7 @@
 // pour que l'écran Fournisseurs ouvre LA MÊME fiche que le volet de l'application Factures (règle A5 : un module Achats n'importe pas un autre module ; achatscommun est permis).
 // Aucun import de la coque, aucun réseau, aucun écran. Testée par tests/achatsfactures-appli.test.js (par logique-appli.js) et tests/achats-fiche-fournisseur.test.js.
 import { etatIban, normaliserIban } from '../achatsfactures/controles.js';
+import { LIMITE_NOM_COURT_FOURNISSEUR, RAISON_NOM_COURT_ABSENT, RAISON_NOM_COURT_SUPABASE, normaliserSaisieNomCourt } from './noms-courts.js';
 import { dateFr } from './dates.js';
 import { champSousCadenas, cadenasFerme } from './cles-metier.js';
 import { etatAvecBase, etatBaseConnu } from './ibans-saisis.js';
@@ -134,7 +135,7 @@ export function adresseLueDeLAgence(id, factures) {
   return avec[0] ? avec[0].extraction.fournisseur.adresse.trim().replace(/\s*\n\s*/g, ', ') : null;
 }
 
-export function fournisseursDuVolet({ fournisseurs = [], agences = [], agencesLues = true, ibans = null, faux = [], factures = null, emailsLus = false, saisis = [], essais = null }, maintenant = new Date()) {
+export function fournisseursDuVolet({ fournisseurs = [], agences = [], agencesLues = true, ibans = null, faux = [], factures = null, emailsLus = false, saisis = [], essais = null, nomsCourts = null }, maintenant = new Date()) {
   return fournisseurs.map((fo) => {
     // A46 (29/11/2026) : une adresse appartient à une agence. `adresseLue` : l'adresse du fournisseur lue sur la facture la plus récente reliée à CETTE agence
     // (seules les factures dont l'analyse est lue la portent, c'est-à-dire celles à valider) ; null s'il n'y en a pas (la fiche n'écrit alors rien).
@@ -169,6 +170,10 @@ export function fournisseursDuVolet({ fournisseurs = [], agences = [], agencesLu
       // A41 : la case « fournisseur d'essai » ; `essaiLu` faux = colonne absente (027 pas installée) ou illisible : la case ne se montre pas.
       essai: !!essais && essais.ids.has(fo.id),
       essaiLu: !!essais,
+      // 062 (nom court) : le nom court réglé (ou null), pourquoi le champ est grisé (colonne absente ou base Supabase : définitif ; une panne passagère ne grise rien), et le dictionnaire pour l'avertissement de doublon.
+      nomCourt: nomsCourts?.fournisseurs?.get(fo.id) ?? null,
+      nomCourtRaison: nomsCourts?.supabase ? RAISON_NOM_COURT_SUPABASE : nomsCourts?.fournisseursAbsent ? RAISON_NOM_COURT_ABSENT : null,
+      nomsCourts,
       changement: changementDansConfirmations(mesIbans, maintenant), // `mesIbans` sont déjà les siennes (par sa fiche ou par son SIREN) : un fournisseur sans SIREN garde son alerte
     };
   }).sort((a, b) => a.nom.localeCompare(b.nom, 'fr'));
@@ -193,17 +198,18 @@ export function texteHistoriqueIban(c) {
 
 export const MESSAGE_IBAN_RETIRE = 'Ancien IBAN noté : le nouveau sera à vérifier à sa prochaine facture';
 
-export const LIMITES_FICHES = Object.freeze({ nom: 200, email: 254, agence: 200, reference: 200, unite: 40 });
+export const LIMITES_FICHES = Object.freeze({ nom: 200, email: 254, agence: 200, reference: 200, unite: 40, nomCourt: LIMITE_NOM_COURT_FOURNISSEUR });
 /** Espaces du bord retirés, espaces multiples réduits à un. */
 export const nomRange = (s) => String(s ?? '').replace(/\s+/g, ' ').trim();
 const EMAIL = /^[^@\s]+@[^@\s]+\.[^@\s]+$/;
 /** Contrôle de forme de la fiche fournisseur (la base refait les mêmes, avec public.est_email). Phrase française, ou null. */
-export function verifierFournisseurFiche({ nom, email }) {
+export function verifierFournisseurFiche({ nom, email, nom_court: court }) {
   const n = nomRange(nom);
   if (!n) return 'Le nom est obligatoire.';
   if (n.length > LIMITES_FICHES.nom) return `Le nom est trop long (${LIMITES_FICHES.nom} caractères au maximum).`;
   const e = String(email ?? '').trim();
   if (e && (e.length > LIMITES_FICHES.email || !EMAIL.test(e))) return 'Cette adresse e-mail n’est pas valide.';
+  if (nomRange(court).length > LIMITES_FICHES.nomCourt) return `Le nom court est trop long (${LIMITES_FICHES.nomCourt} caractères au maximum).`;
   return null;
 }
 /** `champs` de `modifier_fournisseur` : SEULEMENT ce qui a changé ; l'e-mail compare la valeur SAISIE (pas celle de la facture) ; e-mail vidé = null. */
@@ -213,6 +219,11 @@ export function champsFournisseurModifies(origine, saisie) {
   if (saisie.email !== undefined) {
     const e = String(saisie.email ?? '').trim();
     if (e !== String(origine.emailSaisi ?? '').trim()) r.email = e || null;
+  }
+  // 062 : le nom court ; vide ou espaces = null (retour au vrai nom).
+  if (saisie.nom_court !== undefined) {
+    const c = normaliserSaisieNomCourt(saisie.nom_court);
+    if (c !== (origine.nomCourt ?? null)) r.nom_court = c;
   }
   return r;
 }

@@ -33,6 +33,7 @@ const FONCTIONS = [
   { nom: 'declarer_iban_faux', ensemble: false, composite: false, vide: false, noms: ['p_fournisseur_id', 'p_iban', 'p_facture_id', 'p_reponse', 'p_qui', 'p_qui_id'], modes: [], types: ['uuid', 'text', 'uuid', 'text', 'text', 'uuid'] },
   { nom: 'revoquer_iban_type', ensemble: false, composite: false, vide: true, noms: ['p_id', 'p_motif', 'p_type', 'p_qui', 'p_qui_id'], modes: [], types: ['uuid', 'text', 'text', 'text', 'uuid'] },
   { nom: 'modifier_fournisseur', ensemble: false, composite: false, vide: true, noms: ['p_id', 'p_champs', 'p_qui', 'p_qui_id'], modes: [], types: ['uuid', 'jsonb', 'text', 'uuid'] },
+  { nom: 'modifier_article_fournisseur', ensemble: false, composite: false, vide: true, noms: ['p_id', 'p_champs', 'p_qui', 'p_qui_id'], modes: [], types: ['uuid', 'jsonb', 'text', 'uuid'] },
   { nom: 'modifier_agence', ensemble: false, composite: false, vide: true, noms: ['p_id', 'p_champs', 'p_qui', 'p_qui_id'], modes: [], types: ['uuid', 'jsonb', 'text', 'uuid'] },
   { nom: 'ajouter_agence', ensemble: false, composite: false, vide: false, noms: ['p_fournisseur_id', 'p_siret', 'p_nom_agence', 'p_ville', 'p_qui', 'p_qui_id'], modes: [], types: ['uuid', 'text', 'text', 'text', 'text', 'uuid'] },
   { nom: 'creer_article_reference', ensemble: false, composite: false, vide: false, noms: ['p_nom', 'p_unite_reference', 'p_qui', 'p_qui_id'], modes: [], types: ['text', 'text', 'text', 'uuid'] },
@@ -252,12 +253,12 @@ describe('A6 route /action de la porte (écran et n8n)', () => {
     assert.deepEqual(analyserRoute('POST', '/basePorte/action/desarchiver_facture'), { type: 'action', nom: 'desarchiver_facture' });
     for (const c of ['/action', '/action/', '/action/a-b', '/action/x/y', `/action/${'a'.repeat(61)}`]) assert.deepEqual(analyserRoute('POST', c), { type: 'inconnu' }, c);
     assert.deepEqual([...ACTIONS_ACHATSBASE], ['archiver_facture', 'desarchiver_facture', 'iban_exact', 'saisir_iban', 'creer_fournisseur', 'chercher_entreprise', 'iban_faux', 'iban_change',
-      'modifier_fournisseur', 'modifier_agence', 'ajouter_agence', 'creer_article_reference', 'renommer_reference',
+      'modifier_fournisseur', 'modifier_article_fournisseur', 'modifier_agence', 'ajouter_agence', 'creer_article_reference', 'renommer_reference',
       'accepter_facture', 'refuser_facture', 'rouvrir_facture', 'relier_chantier', 'changer_chantier', 'creer_agence', 'creer_chantier', 'modifier_chantier',
       'valider_rapprochement', 'refuser_suggestion', 'reprendre_suggestion', 'dissocier_rapprochement', 'defaire_groupe', 'annuler_refus_suggestion', 'oublier_refus_suggestion',
       'marquer_test_facture', 'demarquer_test_facture', 'marquer_sans_equivalent', 'decider_hausse', 'noter_resultat_decision',
       'mettre_a_negocier_ligne', 'noter_contact_decision', 'noter_suivi_decision',
-      'contester_prix_ligne', 'noter_resultat_contestation', 'accepter_prix_ligne', 'regler_periode_achats', 'regler_lecture_factures_moteur'], 'liste fermée : ajouter une action = une ligne + ses tests (PR 7b : regler_lecture_factures_moteur ; A18 : V5 ; A1 ; A32 ; A43 b ; A57 ; 040 ; A75 ; A64 ; 043 : H-P1 à H-P5 ; 048 : NG-P1 à NG-P5 ; 051 : S9 et S10 ; 044 : PE-P1 à PE-P5 ; 052 : AN-P1 à AN-P6)');
+      'contester_prix_ligne', 'noter_resultat_contestation', 'accepter_prix_ligne', 'regler_periode_achats', 'regler_lecture_factures_moteur'], 'liste fermée : ajouter une action = une ligne + ses tests (PR 7b : regler_lecture_factures_moteur ; A18 : V5 ; 062 : NC-3 ; A1 ; A32 ; A43 b ; A57 ; 040 ; A75 ; A64 ; 043 : H-P1 à H-P5 ; 048 : NG-P1 à NG-P5 ; 051 : S9 et S10 ; 044 : PE-P1 à PE-P5 ; 052 : AN-P1 à AN-P6)');
   });
 
   test('A6-7b porte pas branchée (secret absent) → 503 « pas branchée », rien n’est ouvert', async () => {
@@ -721,6 +722,39 @@ describe('V5 A18 : les 5 actions par la porte (écran, assistant, n8n)', () => {
     const p = monter({ base: baseQuiRend() });
     const ancien = await appeler(p, 'POST', '/rest/v1/rpc/creer_article_reference', { entetes: N8N, corps: { p_nom: 'Ciment', p_unite_reference: 'sac', p_qui: 'n8n' } });
     assert.equal(ancien.statut, 200, ancien.corps);
+  });
+
+  test('NC-3 (062) nom court d\u2019un article fournisseur : l\u2019écran l\u2019écrit (rôle porte, ecran) ; n8n est REFUSÉ par /action (personne_obligatoire) et par /rpc ; demande mal formée refusée avant la base', async () => {
+    const corps = { id: ID, champs: { nom_court: 'Planche 27' } };
+    const p = monter({ base: baseQuiRend() });
+    const r = await appeler(p, 'POST', '/action/modifier_article_fournisseur', { entetes: NAV, corps });
+    assert.equal(r.statut, 200, r.corps);
+    assert.equal(p.base.sqls()[1], 'set local role porte');
+    assert.deepEqual([p.base.reglages()[1], p.base.reglages()[4]], ['lea@exemple.fr', 'ecran']);
+    const appel = p.base.journal.find((j) => j.sql.includes('"modifier_article_fournisseur"'));
+    assert.match(appel.sql, /^select public\."modifier_article_fournisseur"\("p_id" => \$1::uuid, "p_champs" => \$2::jsonb, "p_qui" => \$3::text\)$/);
+    assert.equal(appel.valeurs[1], JSON.stringify(corps.champs));
+    // n8n : refusé avant la base, par la route des actions comme par /rpc.
+    const n = monter({ base: baseQuiRend() });
+    const rn = await appeler(n, 'POST', '/action/modifier_article_fournisseur', { entetes: N8N, corps });
+    assert.deepEqual([rn.statut, rn.json().code], [403, 'personne_obligatoire']);
+    assert.equal(n.base.ouvertures.n, 0, 'n8n : la base n\u2019est jamais ouverte');
+    assert.ok(RPC_INTERDITES_N8N.includes('modifier_article_fournisseur'));
+    const rr = await appeler(monter(), 'POST', '/rest/v1/rpc/modifier_article_fournisseur', { entetes: N8N, corps: { p_id: ID } });
+    assert.equal(rr.statut, 403);
+    // L\u2019assistant (même compte autorisé) passe par la même porte : la règle n\u2019est écrite qu\u2019à un endroit.
+    for (const mauvais of [{ id: ID, champs: {} }, { id: ID, champs: { nom_court: 42 } }, { id: ID, champs: { nom_court: 'x'.repeat(301) } }, { id: 'x', champs: { nom_court: 'x' } }]) {
+      const q = monter();
+      assert.equal((await appeler(q, 'POST', '/action/modifier_article_fournisseur', { entetes: NAV, corps: mauvais })).statut, 400, JSON.stringify(mauvais));
+      assert.equal(q.base.ouvertures.n, 0);
+    }
+    // Le nom court d\u2019un fournisseur passe par modifier_fournisseur existante (texte ou null pour effacer).
+    for (const champs of [{ nom_court: 'Mat. Sud' }, { nom_court: null }]) {
+      const f = monter({ base: baseQuiRend() });
+      assert.equal((await appeler(f, 'POST', '/action/modifier_fournisseur', { entetes: NAV, corps: { id: ID, champs } })).statut, 200, JSON.stringify(champs));
+    }
+    // Les refus de la base ont une phrase française.
+    assert.ok(MESSAGES_FICHES.nom_court_trop_long[1].includes('14') && MESSAGES_FICHES.nom_court_trop_long[1].includes('24'));
   });
 
   test('V5 assistant : mêmes actions, qui = e-mail de la connexion, par où = assistant:claude', async () => {

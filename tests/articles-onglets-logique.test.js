@@ -275,7 +275,8 @@ describe('verrous de code', () => {
   });
   test('aucune écriture dans la fiche : seulement des lectures (donnees.js), aucune porte, aucun appel direct à la base', () => {
     for (const f of ['js/modules/achatsarticles/fiche-article.js', 'js/modules/achatsarticles/fiche-article-logique.js']) {
-      const t = sansComm(lire(f));
+      // 062 : la SEULE écriture de la fiche est la ligne « Nom court » (modifierNomCourtArticle, porte modifier_article_fournisseur) ; aucune autre action n'est importée.
+      const t = sansComm(lire(f)).replace("import { modifierNomCourtArticle } from './actions.js';", '');
       assert.doesNotMatch(t, /\.ecrire\(|\/action\/|fetch\(|appelerPorte|\.rpc\(|from '\.\/actions\.js'/, f);
     }
   });

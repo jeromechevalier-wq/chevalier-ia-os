@@ -279,6 +279,9 @@ export function construireListe(articles, rapprochements, references, stats, poi
     return {
       article: a,
       fournisseur: a.fournisseurs?.nom?.trim() || SANS_FOURNISSEUR,
+      // 062 (nom court) : ce que les tableaux AFFICHENT (nom court sinon vrai nom) ; `fournisseur` et `article.designation` restent les vrais noms (clés, envois, exports).
+      fournisseurAffiche: a.fournisseurs?.nom_court?.trim() || a.fournisseurs?.nom?.trim() || SANS_FOURNISSEUR,
+      designationAffichee: a.nom_court?.trim() || a.designation,
       etat,
       rapprochement: r ? { ...r, coefficient: Number(r.coefficient) } : null,
       reference: r ? parId.get(r.article_reference_id) ?? null : null,
@@ -379,13 +382,13 @@ export function filtrerArticles(liste, criteres) {
     if (c.etats?.length && !c.etats.includes(x.etat)) return false
     if (c.fournisseurs?.length && !c.fournisseurs.includes(x.fournisseur)) return false
     // A39 : colonne « Article du fournisseur » (désignation, référence, unité) et colonne « Dernier prix HT ».
-    if (article && !normaliser(`${x.article.designation} ${x.article.reference ?? ''} ${x.article.unite ?? ''}`).includes(article)) return false
+    if (article && !normaliser(`${x.article.designation} ${x.article.nom_court ?? ''} ${x.article.reference ?? ''} ${x.article.unite ?? ''}`).includes(article)) return false
     if (!prixDansBornes(x.stats.dernierPrix, c)) return false
     // A75 : classes « Poids € » et colonne « Acheté (12 mois) ».
     if (!passeClasse(x, c)) return false
     if (bornesAchete(c) && !acheteDansBornes(x.poids?.achete ?? null, c)) return false
     if (!mots.length) return true
-    const texte = normaliser(`${x.fournisseur} ${x.article.designation} ${x.article.reference ?? ''} ${x.article.unite ?? ''} ${x.reference?.nom ?? ''}`)
+    const texte = normaliser(`${x.fournisseur} ${x.article.fournisseurs?.nom_court ?? ''} ${x.article.designation} ${x.article.nom_court ?? ''} ${x.article.reference ?? ''} ${x.article.unite ?? ''} ${x.reference?.nom ?? ''}`)
     if (!bornes) return mots.every((m) => texte.includes(m))
     const mn = ` ${normaliserNom(texte)} `
     return mots.every((m, i) => {
@@ -443,15 +446,17 @@ const RANG_ETAT = { valide: 0, a_rapprocher: 1, suggere: 2 }
 export function trierArticles(liste, tri, valeurSurcout = () => null) {
   const s = tri.sens === 'asc' ? 1 : -1
   const texte = (a, b) => normaliser(a).localeCompare(normaliser(b), 'fr')
-  const departage = (a, b) => texte(a.fournisseur, b.fournisseur) || texte(a.article.designation, b.article.designation) || a.article.id.localeCompare(b.article.id)
+  // 062 : le tri d'une liste suit ce qu'on VOIT (nom court sinon vrai nom) ; les lettres A, B, C ne sont pas triées ici (elles restent classées sur le vrai nom, achatscommun/lettres.js).
+  const four = (x) => x.fournisseurAffiche ?? x.fournisseur, desi = (x) => x.designationAffichee ?? x.article.designation
+  const departage = (a, b) => texte(four(a), four(b)) || texte(desi(a), desi(b)) || a.article.id.localeCompare(b.article.id)
   return [...liste].sort((a, b) => {
     switch (tri.critere) {
       case 'etat': return s * (RANG_ETAT[a.etat] - RANG_ETAT[b.etat]) || departage(a, b)
-      case 'fournisseur': return s * texte(a.fournisseur, b.fournisseur) || texte(a.article.designation, b.article.designation)
-      case 'designation': return s * texte(a.article.designation, b.article.designation) || texte(a.fournisseur, b.fournisseur)
+      case 'fournisseur': return s * texte(four(a), four(b)) || texte(desi(a), desi(b))
+      case 'designation': return s * texte(desi(a), desi(b)) || texte(four(a), four(b))
       case 'lignes': return s * (a.stats.nbLignes - b.stats.nbLignes) || departage(a, b)
       // A75 : à égalité, désignation puis fournisseur puis identifiant.
-      case 'achete': return s * (acheteDe(a) - acheteDe(b)) || texte(a.article.designation, b.article.designation) || texte(a.fournisseur, b.fournisseur) || a.article.id.localeCompare(b.article.id)
+      case 'achete': return s * (acheteDe(a) - acheteDe(b)) || texte(desi(a), desi(b)) || texte(four(a), four(b)) || a.article.id.localeCompare(b.article.id)
       case 'surcout': { // un surcoût absent (pas lu, pas groupé, pas de chiffre) est toujours en dernier, dans les deux sens
         const va = valeurSurcout(a), vb = valeurSurcout(b)
         if (va === null && vb === null) return departage(a, b)

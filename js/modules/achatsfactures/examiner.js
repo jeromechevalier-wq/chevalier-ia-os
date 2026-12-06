@@ -33,7 +33,7 @@ import { fenetreControles, fenetreMotif, fenetreAgence, fenetreNouveauChantier, 
 import { partDepuisPosition, bornerPart, lirePartMemorisee, PAS_CLAVIER, PART_MIN, PART_MAX, CLE_STOCKAGE } from './separateur.js';
 import { dessinerEtatAcces } from './ecran.js';
 import { navigateurDocuments } from '../achatscommun/navigateur-documents.js';
-import { LIBELLE_STATUT, actionArchivage, textesArchivage, euros, eurosFacture, dateFr, dateHeureFr, estAvoir, nomFournisseur, DUREE_MESSAGE, BULLES_FACTURE } from './logique.js';
+import { LIBELLE_STATUT, actionArchivage, textesArchivage, euros, eurosFacture, dateFr, dateHeureFr, estAvoir, nomFournisseur, nomFournisseurAffiche, DUREE_MESSAGE, BULLES_FACTURE } from './logique.js';
 
 const CLASSE_STATUT = { a_valider: 'badge-attention', acceptee: 'badge-succes', refusee: 'badge-retard' };
 const MESSAGE_LECTURE = 'Impossible de charger cette facture. Vérifie ta connexion, puis réessaie.';
@@ -424,7 +424,7 @@ export function rendreExaminer(conteneur, factureId, options = {}) {
     try { d.agences = await donnees().listerAgences(); } catch { /* la liste sera relue à la prochaine lecture */ }
     const a = d.agences?.find((x) => x.id === id);
     agenceDevinee = false;
-    return { id, libelle: a ? libelleAgence(a) : nomFournisseur(d.f) };
+    return { id, libelle: a ? libelleAgence(a) : nomFournisseurAffiche(d.f) };
   }
 
   /** Alertes à déclarer à l'acceptation : celles des contrôles, plus celle du nom du fournisseur s'il diffère de l'entreprise de l'agence choisie. */
@@ -772,7 +772,7 @@ export function rendreExaminer(conteneur, factureId, options = {}) {
   }
 
   function dessiner() {
-    const titre = d ? nomFournisseur(d.f) : 'Facture';
+    const titre = d ? nomFournisseurAffiche(d.f) : 'Facture';
     const tete = enteteListe({ titre: h('h1', options.focusTitre ? { tabIndex: -1, dataset: { role: 'titre-facture' } } : {}, d && titreTete ? titreTete(d.f) : titre), retour, actions: [...actionsTete, ...(navFactures ? [navFactures.element] : [])],
       compteur: d ? h('span', { class: 'compteur-liste' }, h('span', { class: `badge ${CLASSE_STATUT[d.f.statut] ?? ''}`, dataset: { role: 'statut' } }, LIBELLE_STATUT[d.f.statut] ?? d.f.statut), d.f.numero ? ` N° ${d.f.numero}` : '') : null });
     if (etatAcces === 'chargement' || (etatAcces === 'connecte' && lecture === 'chargement')) { remplir(racine, tete, chargementListe()); return; }

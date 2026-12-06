@@ -22,7 +22,7 @@ export const pastilleLettre = (lettre, rang) => h('span', { class: 'fa-lettre', 
 export const badgeMoinsCher = () => h('span', { class: 'badge badge-succes', dataset: { role: 'moins-cher' } }, TEXTE_BADGE_MOINS_CHER);
 
 /** Le contenu de la cellule « Fournisseur » : la lettre, le nom, `entre` (les villes d'achat, fenêtre seulement), « Le moins cher », puis `apres` (« validé »…). */
-export const contenuFournisseur = (r, apres = [], entre = []) => h('span', { class: 'fa-fournisseur' }, pastilleLettre(r.lettre, r.rang), h('span', {}, r.fournisseur), ...entre, r.moinsCher ? badgeMoinsCher() : null, ...apres);
+export const contenuFournisseur = (r, apres = [], entre = []) => h('span', { class: 'fa-fournisseur' }, pastilleLettre(r.lettre, r.rang), h('span', { title: r.fournisseurAffiche && r.fournisseurAffiche !== r.fournisseur ? r.fournisseur : null }, r.fournisseurAffiche ?? r.fournisseur), ...entre, r.moinsCher ? badgeMoinsCher() : null, ...apres);
 
 /** « Dernier prix » : le prix ramené à l'unité, ou « – ⓘ » (`bulle` : pourquoi). */
 export const contenuPrix = (r, bulle = BULLES.prix) => (r.prix === null || r.prix === undefined ? valeurManquante(bulle, 'Dernier prix') : eurosPrix(r.prix));

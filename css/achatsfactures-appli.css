@@ -317,3 +317,12 @@
 .af-siret-fige { display: inline-flex; align-items: center; gap: var(--esp-2); overflow-wrap: anywhere; }
 /* A46 : l'adresse d'une agence (lue sur une de ses factures), sous son nom ; rien quand elle n'est pas connue. */
 .af-adresse-agence { display: block; margin: 2px 0 var(--esp-2); font-size: var(--fs-petit); font-weight: var(--poids-normal); overflow-wrap: anywhere; }
+
+/* 062 (nom court, 06/12/2026) : champ à longueur limitée de la fiche : compteur « N / max » DANS le champ, aide, avertissement non bloquant, champ grisé avec sa raison. Couleurs par variables. */
+.af-champ-groupe { display: block; }
+.af-champ-avec-compteur { position: relative; display: block; }
+.af-champ-avec-compteur .af-champ-fiche { padding-right: 4.5rem; }
+.af-champ-compteur { position: absolute; right: var(--esp-4); top: 50%; transform: translateY(-50%); font-size: var(--fs-petit); color: var(--texte2); pointer-events: none; }
+.af-champ-aide, .af-champ-avertissement { display: block; margin-top: var(--esp-2); font-size: var(--fs-petit); }
+.af-champ-avertissement { padding: var(--esp-2) var(--esp-3); border-radius: var(--rayon); border: 1px solid var(--bordure-champ); background: var(--panneau2); color: var(--texte); }
+.af-champ-fiche:disabled { opacity: .7; cursor: not-allowed; }

@@ -25,6 +25,7 @@ import { periodeAchats } from './periode.js';
 import { PHRASE_IBAN, LIBELLE_FENETRE, LIBELLE_FAUX, LIBELLE_CHANGE, RAISON_SUPABASE, cibleIban, messageApres, LIBELLE_SAISIR, TITRE_SAISIR, MENTION_SAISI, messageSaisie } from './gestes-iban.js';
 import { dateFr, DUREE_MESSAGE } from './dates.js';
 import { etiquetteTest, peutCocherEssai, LIBELLE_CASE_ESSAI, AIDE_ESSAI } from './essai.js';
+import { LIMITE_NOM_COURT_FOURNISSEUR, TEXTE_PAS_DE_NOM_COURT, AIDE_NOM_COURT, AVERTISSEMENT_DOUBLON_FOURNISSEUR, nomCourtFournisseurPris, normaliserSaisieNomCourt } from './noms-courts.js';
 import { initiales, masquerIban, motifChangementIban, texteHistoriqueIban, MESSAGE_IBAN_RETIRE, lignesSelonModeEmploi, saisieSelonModeEmploi, verifierFournisseurFiche, verifierAgence, LIMITES_FICHES,
   ibanDuBouton, ibanFauxDeLaFiche, autresIbans } from './fiche-fournisseur-logique.js';
 
@@ -165,6 +166,13 @@ export function creerFicheFournisseur({ donnees, rechargerFournisseurs, dessiner
       { cle: 'agences', libelle: 'Agence(s)', valeur: agences, manque: bulleLigneFiche(fo, 'agences') },
       { cle: 'email', champBase: 'email', libelle: 'E-mail', valeur: valeurEmail, saisie: fo.emailSaisi ?? '', modifiable: true, placeholder: 'compta@fournisseur.fr' },
     ];
+    // 062 (nom court, dessins validés du 06/12/2026) : « Nom court » juste sous « Nom » ; en lecture, la valeur ou « – ⓘ » ; l'en-tête garde le VRAI nom ; grisé avec sa raison
+    // quand la colonne n'existe pas (définitif) ; 14 caractères au plus avec compteur ; un doublon avertit sans bloquer.
+    lignesFournisseur.splice(1, 0, {
+      cle: 'nom_court', champBase: 'nom_court', libelle: 'Nom court', valeur: fo.nomCourt ?? valeurManquante(TEXTE_PAS_DE_NOM_COURT, 'Nom court'), saisie: fo.nomCourt ?? '', modifiable: true,
+      placeholder: 'Sans nom court', maxlength: LIMITE_NOM_COURT_FOURNISSEUR, aide: AIDE_NOM_COURT, desactive: fo.nomCourtRaison ?? null,
+      avertir: (v) => (nomCourtFournisseurPris(normaliserSaisieNomCourt(v), fo.id, fo.nomsCourts) ? AVERTISSEMENT_DOUBLON_FOURNISSEUR : null),
+    });
     const lignesFiche = lignesSelonModeEmploi(lireModeEmploi(), 'fournisseurs', [
       ...lignesFournisseur,
       { cle: 'iban', libelle: 'IBAN', valeur: valeurIban(fo, liste), cadenas: PHRASE_IBAN, manque: bulleLigneFiche(fo, 'iban') },
@@ -202,7 +210,7 @@ export function creerFicheFournisseur({ donnees, rechargerFournisseurs, dessiner
       surEnregistrer: peut ? async (brute) => {
         // Un champ cadenassé par le mode d'emploi n'est jamais envoyé ; seuls les champs saisis sont vérifiés.
         const saisis = saisieSelonModeEmploi(lireModeEmploi(), 'fournisseurs', lignesFournisseur, brute);
-        const probleme = verifierFournisseurFiche({ nom: saisis.nom ?? fo.nom, email: saisis.email ?? '' });
+        const probleme = verifierFournisseurFiche({ nom: saisis.nom ?? fo.nom, email: saisis.email ?? '', nom_court: saisis.nom_court ?? '' });
         if (probleme) throw new Error(probleme);
         const change = await donnees().enregistrerFournisseur(fo, saisis);
         if (!vivant()) return;

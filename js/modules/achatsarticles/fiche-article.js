@@ -25,7 +25,9 @@ import { resumeGroupe } from './surcout-groupe.js';
 import { libelleAchete, periodeAchats } from '../achatscommun/periode.js';
 import { posteDeArticle, titreSousLu } from '../achatscommun/onglet-article-liens.js';
 import { ongletsPossibles, prixEtHaussesPossible } from '../achatscommun/onglets-possibles.js';
-import { lireDonnees, lireLignesFiche, lireSurcoutsArticles } from './donnees.js';
+import { lireDonnees, lireLignesFiche, lireSurcoutsArticles, dictionnaireNomsCourts } from './donnees.js';
+import { modifierNomCourtArticle } from './actions.js';
+import { LIMITE_NOM_COURT_ARTICLE, TEXTE_PAS_DE_NOM_COURT, AIDE_NOM_COURT, AVERTISSEMENT_DOUBLON_ARTICLE, RAISON_NOM_COURT_ABSENT, RAISON_NOM_COURT_SUPABASE, nomCourtArticlePris, normaliserSaisieNomCourt, compteurNomCourt } from '../achatscommun/noms-courts.js';
 import { construireListe, statistiquesLignes } from './logique.js';
 import { dateFr, nombreFr } from './formats.js';
 import { ROUTE_LISTE } from './compteur-menu.js';
@@ -228,6 +230,64 @@ function monter(conteneur, { refId, articleId = null, poste = null, mode, charge
     nommer(modele.nom);
   }
 
+  // ------------------------------------------------------------ 062 : la ligne « Nom court » de l'article fournisseur (seule ligne modifiable : la désignation, la référence et l'unité gardent leur cadenas)
+  /** Lecture : la valeur ou « – ⓘ » ; « Modifier le nom court » ouvre le champ (24 caractères, compteur, aide, doublon dans le MÊME fournisseur) ; grisé avec sa raison si la base n'a pas la colonne. */
+  function ligneNomCourt(m) {
+    const dd = h('dd', { dataset: { role: 'nom-court-article' } });
+    const ligneEl = h('div', { class: 'af-fiche-ligne', dataset: { ligne: 'nom-court' } }, h('dt', {}, 'Nom court'), dd);
+    let dico = null;
+    let enEdition = false;
+    const raison = () => (dico?.supabase ? RAISON_NOM_COURT_SUPABASE : dico?.articlesAbsent ? RAISON_NOM_COURT_ABSENT : null);
+    const fournisseurDe = (aid) => modele?.membres.find((x) => x.id === aid)?.fournisseurId ?? null;
+    function lecture() {
+      enEdition = false;
+      const pourquoi = raison();
+      const crayon = h('button', { type: 'button', class: 'af-crayon', 'aria-label': 'Modifier le nom court', title: pourquoi ?? 'Modifier le nom court', disabled: Boolean(pourquoi), dataset: { action: 'modifier-nom-court' }, onclick: edition }, icone('pencil', { taille: 14 }));
+      remplir(dd, m.nomCourt ? h('span', { class: 'af-valeur', dataset: { valeur: 'nom-court' } }, m.nomCourt) : valeurManquante(TEXTE_PAS_DE_NOM_COURT, 'Nom court'), crayon,
+        pourquoi ? h('small', { class: 'aide af-champ-aide', dataset: { role: 'raison-nom-court' } }, pourquoi) : null);
+    }
+    function edition() {
+      enEdition = true;
+      const champ = h('input', { type: 'text', class: 'af-champ-fiche', value: m.nomCourt ?? '', placeholder: 'Sans nom court', maxLength: LIMITE_NOM_COURT_ARTICLE, 'aria-label': 'Nom court', autocomplete: 'off', spellcheck: false, dataset: { champ: 'nom-court' } });
+      const compteur = h('span', { class: 'af-champ-compteur', 'aria-hidden': 'true', dataset: { role: 'compteur-nom-court' } });
+      const avertissement = h('small', { class: 'af-champ-avertissement', role: 'status', hidden: true, dataset: { role: 'avertissement-nom-court' } });
+      const erreur = h('p', { class: 'erreur', role: 'alert', hidden: true, dataset: { erreur: 'nom-court' } });
+      const maj = () => {
+        compteur.textContent = compteurNomCourt(champ.value, LIMITE_NOM_COURT_ARTICLE);
+        const pris = nomCourtArticlePris(normaliserSaisieNomCourt(champ.value), m.id, m.fournisseurId, dico, fournisseurDe);
+        avertissement.textContent = pris ? `Attention : ${AVERTISSEMENT_DOUBLON_ARTICLE.charAt(0).toLowerCase()}${AVERTISSEMENT_DOUBLON_ARTICLE.slice(1)}` : '';
+        avertissement.hidden = !pris;
+      };
+      champ.addEventListener('input', maj); maj();
+      let occupe = false;
+      const enregistrer = async () => {
+        if (occupe) return;
+        const valeur = normaliserSaisieNomCourt(champ.value);
+        if (valeur === (m.nomCourt ?? null)) { lecture(); return; }
+        occupe = true; champ.disabled = true; erreur.hidden = true;
+        try {
+          await modifierNomCourtArticle(m.id, valeur);
+          if (!vivant) return;
+          m.nomCourt = valeur;
+          void charger(true); // la fiche se relit : titres et tableaux montrent le nouveau nom
+        } catch (e) {
+          occupe = false; champ.disabled = false;
+          erreur.textContent = e instanceof Error && e.message ? e.message : 'Le nom court n’a pas été enregistré. Réessaie dans un instant.'; erreur.hidden = false;
+        }
+      };
+      champ.addEventListener('keydown', (e) => { if (e.key === 'Enter' && !e.isComposing) { e.preventDefault(); void enregistrer(); } if (e.key === 'Escape') lecture(); });
+      remplir(dd, h('span', { class: 'af-champ-groupe' }, h('span', { class: 'af-champ-avec-compteur' }, champ, compteur),
+        h('small', { class: 'aide af-champ-aide', dataset: { role: 'aide-nom-court' } }, AIDE_NOM_COURT), avertissement, erreur,
+        h('span', { class: 'groupe-boutons' },
+          h('button', { type: 'button', class: 'bouton bouton-secondaire', dataset: { action: 'annuler-nom-court' }, onclick: lecture }, 'Annuler'),
+          h('button', { type: 'button', class: 'bouton bouton-principal', dataset: { action: 'enregistrer-nom-court' }, onclick: () => { void enregistrer(); } }, 'Enregistrer'))));
+      champ.focus();
+    }
+    lecture();
+    void dictionnaireNomsCourts().then((d) => { dico = d; if (vivant && !enEdition) lecture(); });
+    return ligneEl;
+  }
+
   // ------------------------------------------------------------ l'article lu
   function dessinerLu() {
     const m = modele.membres.find((x) => x.id === articleId);
@@ -242,8 +302,8 @@ function monter(conteneur, { refId, articleId = null, poste = null, mode, charge
       h('dd', { class: cad ? 'af-avec-cadenas' : null }, valeur === null || valeur === '' ? valeurManquante(NON_LU[cle] ?? `${libelle} non lu sur la facture.`, libelle) : h('span', { class: 'af-valeur' }, valeur), cad ? cadenas(cle, libelle) : null));
     const resume = creerBlocRepliable({ ecran: ECRAN_ARTICLE_LU, cle: 'resume', titre: 'Résumé', ouvertParDefaut: true, role: 'bloc-resume-lu', classe: 'ff-bloc' });
     resume.mettre({ corps: h('dl', { class: 'af-fiche-dl' },
-      ligne('designation', 'Désignation', m.designation, true), ligne('reference', 'Référence', m.reference, true), ligne('unite', 'Unité', m.unite, true),
-      ligne('fournisseur', 'Fournisseur', h('span', { class: 'fa-fournisseur' }, pastilleLettre(m.lettre, m.rang), h('span', {}, m.fournisseur))),
+      ligne('designation', 'Désignation', m.designation, true), ligneNomCourt(m), ligne('reference', 'Référence', m.reference, true), ligne('unite', 'Unité', m.unite, true),
+      ligne('fournisseur', 'Fournisseur', h('span', { class: 'fa-fournisseur' }, pastilleLettre(m.lettre, m.rang), h('span', { title: m.fournisseurAffiche !== m.fournisseur ? m.fournisseur : null }, m.fournisseurAffiche ?? m.fournisseur))),
       ligne('article-interne', 'Article interne', `${modele.nom} · coef ${nombreFr(m.coefficient, 6)}`)) });
     const prix = creerBlocRepliable({ ecran: ECRAN_ARTICLE_LU, cle: 'prix', titre: 'Prix', ouvertParDefaut: true, role: 'bloc-prix-lu', classe: 'ff-bloc' });
     const plusCher = m.ecart && !m.moinsCher ? modele.membres.find((y) => y.moinsCher) : null;
@@ -281,13 +341,13 @@ function monter(conteneur, { refId, articleId = null, poste = null, mode, charge
       disposition: {
         ecran: ECRAN_ARTICLE_LU, groupes: [],
         entete: () => h('header', { class: 'ff-tete' }, avatar(`${m.lettre} ${m.designation}`),
-          h('div', { class: 'ff-titre' }, h('h2', { tabIndex: -1, dataset: { role: 'fiche-titre' } }, pastilleLettre(m.lettre, m.rang), ' ', m.designation), h('p', { class: 'aide' }, `Article fournisseur sur les factures de ${m.fournisseur}`)),
+          h('div', { class: 'ff-titre' }, h('h2', { tabIndex: -1, dataset: { role: 'fiche-titre' } }, pastilleLettre(m.lettre, m.rang), ' ', m.designation), h('p', { class: 'aide' }, `Article fournisseur sur les factures de ${m.fournisseurAffiche ?? m.fournisseur}`)), // l'en-tête garde la VRAIE désignation (nom court en dessous, dans la fiche)
           h('div', { class: 'ff-actions' })),
         bandeau: null, gauche: [resume.element], droite: [prix.element, factures.element],
       },
     });
     remplir(corps, fiche.element);
-    nommer(modele.nom, titreSousLu(m.lettre, m.designation));
+    nommer(modele.nom, titreSousLu(m.lettre, m.designationAffichee ?? m.designation)); // le titre de l'onglet montre le nom court (jamais l'adresse de l'onglet)
   }
 
   function dessiner() {

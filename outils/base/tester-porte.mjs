@@ -656,6 +656,25 @@ try {
     assert.deepEqual([encore.statut, encore.json.code, encore.json.message], [409, 'agence_en_double', 'Cette agence existe déjà.']);
     for (const f of ['modifier_fournisseur', 'modifier_agence', 'ajouter_agence']) assert.equal((await appel('POST', `/rest/v1/rpc/${f}`, N, { p_id: i6.four })).statut, 403, f);
   });
+  await verifier('NC-3/NC-6 (062) nom court : fournisseur et article fournisseur par l’écran (journal : avant/après et ecran) ; la désignation reste refusée ; n8n REFUSÉ sur /action/modifier_article_fournisseur (403 personne_obligatoire)', async () => {
+    const art = admin(`select id from public.articles_fournisseur where fournisseur_id = '${i6.four}' order by cree_le, id limit 1`);
+    const f = await appel('POST', '/action/modifier_fournisseur', NAV('lea'), { id: i6.four, champs: { nom_court: 'Court V5' } });
+    assert.equal(f.statut, 200, JSON.stringify(f.json));
+    assert.equal(admin(`select nom_court from public.fournisseurs where id = '${i6.four}'`), 'Court V5');
+    assert.match(dernierJournal('fournisseurs', i6.four), /^modification\|/);
+    const a = await appel('POST', '/action/modifier_article_fournisseur', NAV('lea'), { id: art, champs: { nom_court: 'Article V5' } });
+    assert.equal(a.statut, 200, JSON.stringify(a.json));
+    assert.equal(admin(`select nom_court from public.articles_fournisseur where id = '${art}'`), 'Article V5');
+    assert.equal(dernierJournal('articles_fournisseur', art), 'modification|lea@exemple.fr|ecran');
+    const des = await appel('POST', '/action/modifier_article_fournisseur', NAV('lea'), { id: art, champs: { designation: 'Autre' } });
+    assert.equal(des.statut, 409, JSON.stringify(des.json));
+    const long = await appel('POST', '/action/modifier_article_fournisseur', NAV('lea'), { id: art, champs: { nom_court: 'x'.repeat(25) } });
+    assert.deepEqual([long.statut, long.json.code], [400, 'nom_court_trop_long']);
+    const n = await appel('POST', '/action/modifier_article_fournisseur', N, { id: art, champs: { nom_court: 'Intrus' } });
+    assert.deepEqual([n.statut, n.json.code], [403, 'personne_obligatoire']);
+    assert.equal(admin(`select nom_court from public.articles_fournisseur where id = '${art}'`), 'Article V5');
+    assert.equal((await appel('POST', '/rest/v1/rpc/modifier_article_fournisseur', N, { p_id: art })).statut, 403);
+  });
   await verifier('V5-3 assistant Claude : modifier_agence (ville, SIRET encore vide) → par_ou = assistant:claude ; SIRET rempli ensuite → 409 « Ce champ ne change plus après sa création. »', async () => {
     const siren = admin(`select siren from public.fournisseurs where id = '${i6.four}'`);
     assert.deepEqual(await achats.executer({ voie: 'assistant_claude', email: 'Lea@Exemple.fr' }, { action: 'modifier_agence', id: agV5, champs: { ville: 'Ville V5 bis', siret: `${siren}00099` } }), { ok: true });

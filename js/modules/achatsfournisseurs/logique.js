@@ -125,7 +125,7 @@ const ordreIbans = (a, b) => rangEtat(a.etat) - rangEtat(b.etat) || instant(b.vu
  * etat null, ibans [], montre null (l'écran écrit « Aucun IBAN lu »). Il est rangé après tous les autres dans l'ordre par défaut.
  * Défaut d'affichage : le plus à risque d'abord, puis la dernière facture la plus récente, puis le nom.
  */
-export function fournisseursDepuis(lignes, fiches = []) {
+export function fournisseursDepuis(lignes, fiches = [], nomsCourts = null) {
   const parFournisseur = new Map();
   for (const l of lignes) {
     if (!parFournisseur.has(l.fournisseurId)) parFournisseur.set(l.fournisseurId, []);
@@ -137,7 +137,7 @@ export function fournisseursDepuis(lignes, fiches = []) {
     const montre = verifies[0] ?? [...ibans].sort((a, b) => instant(b.vuLe) - instant(a.vuLe) || a.iban.localeCompare(b.iban))[0];
     const comptes = ibans.filter((x) => x.nbFactures !== null);
     return {
-      cle: fournisseurId, fournisseurId, nom: ibans.find((x) => x.nom)?.nom ?? null, siren: ibans[0].siren,
+      cle: fournisseurId, fournisseurId, nom: ibans.find((x) => x.nom)?.nom ?? null, siren: ibans[0].siren, nomCourt: nomsCourts?.fournisseurs?.get(fournisseurId) ?? null, // 062 : à côté du vrai nom
       etat: tries[0].etat, raison: tries[0].raison, ibans: tries, montre, autres: ibans.length - 1,
       aVerifier: tries.filter((x) => aVerifier(x.etat)),
       nbFactures: comptes.length ? comptes.reduce((s, x) => s + x.nbFactures, 0) : null,
@@ -147,7 +147,7 @@ export function fournisseursDepuis(lignes, fiches = []) {
   for (const fiche of fiches ?? []) {
     if (fiche?.id === undefined || fiche.id === null || parFournisseur.has(fiche.id)) continue;
     resultat.push({
-      cle: fiche.id, fournisseurId: fiche.id, nom: fiche.nom ?? null, siren: fiche.siren ?? null,
+      cle: fiche.id, fournisseurId: fiche.id, nom: fiche.nom ?? null, siren: fiche.siren ?? null, nomCourt: nomsCourts?.fournisseurs?.get(fiche.id) ?? null,
       etat: null, raison: null, ibans: [], montre: null, autres: 0, aVerifier: [], nbFactures: null, derniere: null,
     });
   }
@@ -218,7 +218,7 @@ export function correspondRechercheFournisseur(f, recherche) {
   if (!q) return true;
   const ibans = f.ibans.map((x) => x.iban);
   if (sansEspaces(recherche).length >= 2 && ibans.some((i) => sansEspaces(i).includes(sansEspaces(recherche)))) return true;
-  const texte = normaliser(`${f.nom ?? ''} ${f.siren ?? ''} ${ibans.join(' ')}`);
+  const texte = normaliser(`${f.nom ?? ''} ${f.nomCourt ?? ''} ${f.siren ?? ''} ${ibans.join(' ')}`); // 062 : on trouve par le nom court ET par le vrai nom
   return q.split(/\s+/).filter(Boolean).every((m) => texte.includes(m));
 }
 
@@ -309,7 +309,7 @@ export function trierFournisseurs(lignes, tri, valeurSurcout = () => null, valeu
   const signe = tri.sens === 'asc' ? 1 : -1;
   const cle = (l) => {
     switch (tri.critere) {
-      case 'nom': return l.nom?.trim() ? normaliser(l.nom) : null;
+      case 'nom': return (l.nomCourt || l.nom)?.trim() ? normaliser(l.nomCourt || l.nom) : null; // 062 : le tri suit ce qu'on voit
       case 'factures': return l.nbFactures;
       case 'derniere': return l.derniere;
       case 'surcout': return valeurSurcout(l) ?? null; // sans montant (F1 à F4) : en dernier

@@ -9,6 +9,7 @@ import { lireIbansSaisis } from '../achatscommun/ibans-saisis.js';
 import { creerGestesFournisseur } from '../achatscommun/nouveau-fournisseur.js';
 import { creerDonneesFiche, lecturesFiche } from '../achatscommun/fiche-fournisseur-donnees.js';
 import { lireEssais } from '../achatscommun/essai.js';
+import { attendreNomsCourts } from '../achatscommun/noms-courts.js';
 import { lireSurcoutFournisseurs } from '../achatscommun/surcout-fournisseurs-donnees.js';
 import { VUE_FACTURES_FOURNISSEURS } from '../achatscommun/negociation-fournisseur-donnees.js';
 
@@ -33,13 +34,14 @@ export async function lireFournisseurs() {
   const base = clientBase();
   // Le type du retrait d'une vérification (019) n'existe pas chez Supabase : jamais demandé à cette base.
   const colonnes = avecTypeRetrait(base, COLONNES_CONFIRMATION);
-  const [file, confirmations, noms, faux, saisis, essais] = await Promise.all([
+  const [file, confirmations, noms, faux, saisis, essais, nomsCourts] = await Promise.all([
     base.lire(VUE_A_VERIFIER, { colonnes: COLONNES_A_VERIFIER, tri: ['fournisseur_id', 'iban'] }),
     base.lire(TABLE_CONFIRMATIONS, { colonnes, tri: [{ col: 'confirme_le', asc: false }, 'id'] }),
     base.lire(TABLE_FOURNISSEURS, { colonnes: COLONNES_FOURNISSEUR, tri: ['id'] }),
     lireIbansFaux(base),
     lireIbansSaisis(base), // A48 (028) : [] chez Supabase et sans 028 ; null (illisible) = aucun montré (jamais vérifiés d'office)
     lireEssais(base), // A41 : jamais en échec (null = aucun fournisseur d'essai connu)
+    attendreNomsCourts(base), // 062 : le dictionnaire des noms courts (lu en parallèle ; jamais d'exception ; vrais noms après un délai court)
   ]);
   // Une liste des IBAN faux illisible (panne) : la lecture échoue (« Réessayer ») ; jamais un IBAN montré « vérifié » alors qu'il a peut-être été déclaré faux.
   if (faux === null) throw new Error('Lecture des IBAN faux impossible.');
@@ -51,6 +53,7 @@ export async function lireFournisseurs() {
     fournisseurs: noms.lignes,
     saisis: (saisis ?? []).map((x) => ({ ...x, nom: nomDe.get(x.fournisseur_id) ?? null })),
     essais,
+    nomsCourts,
     message: [...new Set([file, confirmations, noms].map((r) => r.message).filter(Boolean))].join(' '),
   };
 }

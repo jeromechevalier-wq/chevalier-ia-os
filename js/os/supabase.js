@@ -240,7 +240,12 @@ export function creerClient({ lireConnexion, obtenirBadge, fetchImpl, modeEmulat
     try { return estConnexionSupabase(lireConnexion()); } catch { return false; }
   }
 
-  return { lire, compter, appeler, lienPdf, demanderTicket, tester, action, estSupabase };
+  /** 062 : une clé STABLE de la base visée (adresse et espace), pour qu'un cache partagé par les écrans (noms courts) reconnaisse la même base quand chaque écran fabrique son propre client. Jamais de secret ; null si non réglée. */
+  function cleBase() {
+    try { const c = lireConnexion(); return `${c.adresseBase}|${c.espace ?? ''}`; } catch { return null; }
+  }
+
+  return { lire, compter, appeler, lienPdf, demanderTicket, tester, action, estSupabase, cleBase };
 }
 
 function messageBase(statut, corps) {
