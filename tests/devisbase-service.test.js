@@ -830,7 +830,7 @@ describe('S16 branchement', () => {
   const sansCommentaires = (t) => t.replace(/\/\*[\s\S]*?\*\//g, '').replace(/\/\/.*$/gm, '');
   const index = sansCommentaires(readFileSync(new URL('../functions/src/index.js', import.meta.url), 'utf8'));
   test('S16.1 index.js exporte devisBase en onCall avec les options des devis (Paris, compte porte-serveur), sans defineSecret ni nom de secret', () => {
-    assert.match(index, /export const devisBase = onCall\(OPTIONS_DEVIS, /);
+    assert.match(index, /export const devisBase = onCallProduction\(OPTIONS_DEVIS, /);
     assert.match(index, /const OPTIONS_DEVIS = \{ region: 'europe-west9', maxInstances: 3, memory: '256MiB', timeoutSeconds: 60, serviceAccount: compteDeService\('porte-serveur'\) \}/);
     const bloc = index.slice(index.indexOf('const serviceDevisBase'), index.indexOf('export const devisPreparerEmail'));
     assert.ok(!/defineSecret|BASE_PORTE/.test(bloc));

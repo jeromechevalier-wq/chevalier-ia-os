@@ -335,7 +335,7 @@ describe('déclaration et déploiement', () => {
     assert.ok(i > 0 && j > i, 'après tableaudebordSaisir');
     assert.ok(j > t.indexOf('export const porte = onRequest') && t.indexOf('export const porte = onRequest') < i);
     const bloc = t.slice(j, t.indexOf('\n);', j));
-    assert.match(bloc, /onCall\(/);
+    assert.match(bloc, /onCallProduction\(/);
     assert.match(bloc, /region: 'europe-west9'/);
     assert.match(bloc, /maxInstances: 3/);
     assert.match(bloc, /serviceAccount: compteDeService\('porte-serveur'\)/);

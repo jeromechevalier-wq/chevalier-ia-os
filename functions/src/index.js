@@ -62,6 +62,7 @@ import { creerConnexionSms } from './coeur/connexion-sms.js';
 import { creerEcrivainSecrets } from './securite/ecrire-secret.js';
 import { creerAppelRdvConnexion } from './rdv-connexion-appel.js';
 import { creerLecteurSecrets } from './securite/secrets.js';
+import { avecOrigineProduction, avecOrigineProductionHttp } from './securite/environnements.js';
 import { convertirHtmlEnPdf } from './devis/chromium.js';
 import { copieInterne, administrateur, Refus } from './automatisations/appels.js';
 import { creerLecteurN8n } from '../partage/automatisations/n8n.js';
@@ -78,6 +79,12 @@ import { creerAppelPilotageLire, creerAppelPilotageEnregistrer, ligneDeJournalPi
 import { creerServicePilotage } from './pilotage/service.js';
 import { creerAssistantPilotage } from './pilotage/assistant.js';
 import { creerConnecteurPostgres } from './pilotage/postgres.js';
+
+// Serveur de test (PR 1, 06/12/2026, spec « environnement-test » C1) : TOUTE fonction appelable de production passe par cette fabrique (aucun appel direct à onCall dans ce fichier : un test le verrouille).
+// Elle refuse, avant tout le reste, un appel venu du site de test (en-tête Origin) ; les basePorte et depotdocument HTTP font de même par `avecOrigineProductionHttp`.
+// Ce n'est qu'une barrière de navigateur : les vraies barrières sont les droits des comptes de service et CONNECT sur la base (securite/environnements.js).
+const journalOrigine = (e) => process.stdout.write(`${JSON.stringify(e)}\n`);
+const onCallProduction = (options, gestionnaire) => onCall(options, avecOrigineProduction(gestionnaire, { journal: journalOrigine }));
 
 const magasin = creerMagasin({ lire: lireSecretJetons() });
 const donnees = creerAccesFirestore();
@@ -137,7 +144,7 @@ export const tableaudebord = onRequest(
 
 // `tableaudebordSaisir` : appelée par l'écran Tableau de bord (saisir une date d'échéance ou une valeur). Contrôle l'appelant (mêmes comptes que `veille`), puis écrit
 // l'indicateur ET la ligne d'historique en un seul lot. Même région et mêmes limites que `veille` ; même compte de service que la porte (il a déjà les droits Firestore, aucun secret lu).
-export const tableaudebordSaisir = onCall(
+export const tableaudebordSaisir = onCallProduction(
   { region: 'europe-west9', maxInstances: 3, memory: '256MiB', timeoutSeconds: 60, serviceAccount: compteDeService('porte-serveur') },
   (requete) => {
     if (!getApps().length) initializeApp();
@@ -148,7 +155,7 @@ export const tableaudebordSaisir = onCall(
 // `consoleEtat` : appelée par la Console (module réservé à Jérôme, exception du 16/11/2026). Contrôle l'identité à chaque appel (un seul compte) ; phase 0 : ne lit aucune base ni aucun secret.
 // Absente de la plateforme (RESERVEES_JEROME). Compte de service de la porte pour l'instant : un compte dédié en lecture seule prendra le relais en phase 1, avec l'autorisation de
 // déploiement à lui donner en même temps.
-export const consoleEtat = onCall(
+export const consoleEtat = onCallProduction(
   { region: 'europe-west9', maxInstances: 2, memory: '256MiB', timeoutSeconds: 30, serviceAccount: compteDeService('porte-serveur') },
   (requete) => creerAppelConsole({ version: VERSION_SERVEUR, journal: (e) => process.stdout.write(`${ligneDeJournalConsole(e)}\n`) })(requete),
 );
@@ -166,7 +173,7 @@ export const tamponVersion = onSchedule(
 // `baseAccorderAcces` : appelée par Réglages > Connexion à la base (Jérôme seul). Pose ou retire, pour UN compte, les deux mentions Firebase (`role`, `espace_base`) qui ouvrent la base d'un espace.
 // Absente de la plateforme (RESERVEES_JEROME). Compte de service DÉDIÉ `base-acces` (accord de Jérôme du 25/11/2026) : un rôle sur mesure avec seulement
 // `firebaseauth.users.get` et `firebaseauth.users.update`, rien d'autre (le journal ne passe que par la sortie standard). `porte-serveur` n'a pas ce droit et ne le reçoit pas.
-export const baseAccorderAcces = onCall(
+export const baseAccorderAcces = onCallProduction(
   { region: 'europe-west9', maxInstances: 2, memory: '256MiB', timeoutSeconds: 30, serviceAccount: compteDeService('base-acces') },
   (requete) => {
     if (!getApps().length) initializeApp();
@@ -237,7 +244,7 @@ export const basePorte = onRequest(
     cors: false, // CORS géré par la porte elle-même : seulement les origines du secret, jamais « * »
     serviceAccount: compteDeService('porte-serveur'),
   },
-  creerGestionnaireBasePorte({
+  avecOrigineProductionHttp(creerGestionnaireBasePorte({
     lireConfiguration: creerLecteurConfiguration({ lireSecret: lecteurSecretsPorte }),
     lireCleN8n: creerLecteurCleN8n({ lireSecret: lecteurSecretsPorte }),
     verifierJeton: (jeton) => { if (!getApps().length) initializeApp(); return getAuth().verifyIdToken(jeton, true); },
@@ -250,7 +257,7 @@ export const basePorte = onRequest(
     // Essai à blanc (04/12/2026, en-tête X-Porte-Essai-A-Blanc) : le compte de Jérôme seul, par l'écran, et seulement dans une maison dont le secret porte `essai_a_blanc: true`.
     comptesEssaiABlanc: COMPTES_BASE,
     journal: (e) => process.stdout.write(`${ligneDeJournalPorte(e)}\n`),
-  }),
+  }), { journal: journalOrigine }),
 );
 
 // Service des achats d'une maison pour l'assistant (outils MCP *_facture_achat, et dépôt d'une facture par lien d'envoi) : il ouvre lui-même la base (rôle `porte`, voie interne,
@@ -282,7 +289,7 @@ const assistantCourrier = creerAssistantCourrier({
 // `automatisationsDecider` : appelée par l'écran « À valider » du module Automatisations (valider, refuser ou relancer une proposition). Contrôle l'appelant (mêmes comptes que `veille`),
 // puis décide en une lecture-modification-écriture atomique (functions/src/coeur/propositions.js, le même code que les outils MCP). Même région, mêmes limites et même compte
 // de service que `tableaudebordSaisir` : aucun droit de plus, aucun secret lu, rien de nouveau à créer avant le déploiement.
-export const automatisationsDecider = onCall(
+export const automatisationsDecider = onCallProduction(
   { region: 'europe-west9', maxInstances: 3, memory: '256MiB', timeoutSeconds: 60, serviceAccount: compteDeService('porte-serveur') },
   (requete) => {
     if (!getApps().length) initializeApp();
@@ -292,7 +299,7 @@ export const automatisationsDecider = onCall(
 
 // `automatisationsRenommer` : icône « Renommer » du module Automatisations chez Jérôme (même nom que la fonction de la plateforme, même code de contrôle du nom : partage/automatisations/libelle.js).
 // Écrit le seul champ « libelle » d'un document de la collection racine `workflows` ; contrôle de l'appelant comme `automatisationsDecider` ; mêmes région, limites et compte de service ; aucun secret, n8n n'est pas appelé.
-export const automatisationsRenommer = onCall(
+export const automatisationsRenommer = onCallProduction(
   { region: 'europe-west9', maxInstances: 3, memory: '256MiB', timeoutSeconds: 60, serviceAccount: compteDeService('porte-serveur') },
   (requete) => {
     if (!getApps().length) initializeApp();
@@ -303,7 +310,7 @@ export const automatisationsRenommer = onCall(
 // Module Devis (24/10/2026) : les quatre transitions d'un devis se font ICI, jamais depuis le navigateur (les règles Firestore ne laissent écrire qu'un brouillon).
 // Contrôle de l'appelant comme `automatisationsDecider` ; mêmes région, limites et compte de service ; aucun secret, aucun appel à n8n dans cette version.
 const OPTIONS_DEVIS = { region: 'europe-west9', maxInstances: 3, memory: '256MiB', timeoutSeconds: 60, serviceAccount: compteDeService('porte-serveur') };
-const appelDevis = (operation) => onCall(OPTIONS_DEVIS, (requete) => {
+const appelDevis = (operation) => onCallProduction(OPTIONS_DEVIS, (requete) => {
   if (!getApps().length) initializeApp();
   return creerAppelDevis(operation, { donnees: () => creerAccesFirestore(), journal: (e) => process.stdout.write(`${ligneDeJournalDevis(e)}\n`) })(requete);
 });
@@ -322,7 +329,7 @@ export const devisMarquerTest = appelDevis('marquerTest'); // marquer ou démarq
 // Même compte de service que les devis (`porte-serveur`) ; la base des achats est lue en LECTURE SEULE quand la maison en a une (secret de la porte lu à l'exécution, jamais defineSecret) :
 // sans base, la fonction se déploie et marche pour les deux autres sources. Dans une maison qui a la base, `porte-serveur` a déjà « Client Cloud SQL » et l'accès au secret de la porte (voir basePorte).
 const verifierAchatVillage = creerVerificateurAchat({ lireConfiguration: creerLecteurConfiguration({ lireSecret: lecteurSecretsPorte }), ouvrirConnexion: creerOuvreurCloudSql() });
-export const villageOr = onCall(OPTIONS_DEVIS, (requete) => {
+export const villageOr = onCallProduction(OPTIONS_DEVIS, (requete) => {
   if (!getApps().length) initializeApp();
   return creerAppelVillage({
     service: (email) => creerVillageOr({ db: getFirestore(), verifierAchat: (id) => verifierAchatVillage(id, email), horodatage: (ms) => Timestamp.fromMillis(ms) }),
@@ -350,7 +357,7 @@ const serviceDevisBase = creerDevisBase({
   },
   journal: (e) => process.stdout.write(`${ligneDeJournalDevisBase(e)}\n`),
 });
-export const devisBase = onCall(OPTIONS_DEVIS, (requete) => {
+export const devisBase = onCallProduction(OPTIONS_DEVIS, (requete) => {
   if (!getApps().length) initializeApp();
   return creerAppelDevisBase({
     service: serviceDevisBase,
@@ -363,11 +370,11 @@ export const devisBase = onCall(OPTIONS_DEVIS, (requete) => {
 // L'adresse du webhook et son secret sont lus dans Secret Manager au moment de l'appel (N8N_DEVIS_EMAIL_URL, N8N_DEVIS_EMAIL_SECRET), jamais liés au déploiement : s'ils manquent,
 // la fonction répond « pas encore branchée » et l'écran masque le bouton (devisPreparerEmailEtat). Le compte de service doit avoir « Accesseur de secrets » sur ces deux secrets (docs/ajouter-un-bouton-workflow.md).
 // Le seul fichier qui fait le POST vers n8n est coeur/n8n-sortie.js (un test le borne). Le résultat revient par la porte (devis.lireEmail, devis.noterEmailPrepare).
-export const devisPreparerEmail = onCall(OPTIONS_DEVIS, (requete) => {
+export const devisPreparerEmail = onCallProduction(OPTIONS_DEVIS, (requete) => {
   if (!getApps().length) initializeApp();
   return creerAppelPreparerEmail({ donnees: () => creerAccesFirestore(), sortie: sortieN8nDevis, journal: (e) => process.stdout.write(`${ligneDeJournalDevis(e)}\n`) })(requete);
 });
-export const devisPreparerEmailEtat = onCall(OPTIONS_DEVIS, (requete) => {
+export const devisPreparerEmailEtat = onCallProduction(OPTIONS_DEVIS, (requete) => {
   if (!getApps().length) initializeApp();
   return creerAppelEtatPreparerEmail({ sortie: sortieN8nDevis })(requete);
 });
@@ -380,11 +387,11 @@ const smsDirect = creerSmsDirect({
   baseLien: baseLienMaison, // (calculé à l'appel) lien du rendez-vous dans les alertes « un créneau convient à tous » / « aucun créneau commun » (jamais de secret dedans)
 });
 const journalRdv = (e) => process.stdout.write(`${JSON.stringify({ fonction: 'rdv', ...e })}\n`);
-export const rdvEtat = onCall(OPTIONS_DEVIS, (requete) => {
+export const rdvEtat = onCallProduction(OPTIONS_DEVIS, (requete) => {
   if (!getApps().length) initializeApp();
   return creerAppelRdvEtat({ sortie: smsDirect })(requete);
 });
-export const rdvEnvoyer = onCall({ ...OPTIONS_DEVIS, timeoutSeconds: 120 }, (requete) => {
+export const rdvEnvoyer = onCallProduction({ ...OPTIONS_DEVIS, timeoutSeconds: 120 }, (requete) => {
   if (!getApps().length) initializeApp();
   return creerAppelRdvEnvoyer({ donnees: () => creerAccesFirestore(), sortie: smsDirect, journal: journalRdv })(requete);
 });
@@ -396,7 +403,7 @@ const connexionSms = creerConnexionSms({
   verifier: verifierConnexion,
   adresseDe: (espace, jeton) => `${adresseFonction('rdvReponseSms')}/${jeton}`,
 });
-export const rdvConnexionSms = onCall(OPTIONS_DEVIS, (requete) => {
+export const rdvConnexionSms = onCallProduction(OPTIONS_DEVIS, (requete) => {
   if (!getApps().length) initializeApp();
   return creerAppelRdvConnexion({ connexion: connexionSms, journal: journalRdv })(requete);
 });
@@ -412,11 +419,11 @@ const servicePilotage = creerServicePilotage({
 // Les outils MCP du Tableau de bord (lecture seule, super admin) lisent ce MÊME service ; `mcp` a son propre cache de 60 s (par processus) : un écart de 60 s au plus avec l'écran est normal.
 const assistantPilotage = creerAssistantPilotage({ service: servicePilotage });
 const OPTIONS_PILOTAGE = { ...OPTIONS_DEVIS, maxInstances: 2 };
-export const pilotageLire = onCall(OPTIONS_PILOTAGE, (requete) => {
+export const pilotageLire = onCallProduction(OPTIONS_PILOTAGE, (requete) => {
   if (!getApps().length) initializeApp();
   return creerAppelPilotageLire({ service: servicePilotage, journal: journalPilotage })(requete);
 });
-export const pilotageEnregistrerReglages = onCall(OPTIONS_PILOTAGE, (requete) => {
+export const pilotageEnregistrerReglages = onCallProduction(OPTIONS_PILOTAGE, (requete) => {
   if (!getApps().length) initializeApp();
   return creerAppelPilotageEnregistrer({ service: servicePilotage, journal: journalPilotage })(requete);
 });
@@ -445,12 +452,12 @@ const limiteurPdf = creerLimiteur({ donnees: null }); // seul `requete` (compteu
 const journalPdf = (e) => process.stdout.write(`${ligneDeJournalDevisPdf(e)}\n`);
 
 // Réessai à la demande (icône d'avertissement, rattrapage des devis déjà finalisés) ou PDF « brouillon » filigrané : `devisPdf({ devisId, brouillon? })`.
-export const devisPdf = onCall(OPTIONS_PDF, (requete) => {
+export const devisPdf = onCallProduction(OPTIONS_PDF, (requete) => {
   if (!getApps().length) initializeApp();
   return creerAppelDevisPdf({ donnees: () => creerAccesFirestore(), baseLien: baseLienDevis(), stockage: stockageDevis, journal: journalPdf, limiteur: limiteurPdf })(requete);
 });
 // Lien de lecture signé de 5 minutes : c'est ce que l'application appelle quand on clique sur le document « DEV-… v1 – Objet.pdf » de l'affaire.
-export const devisPdfLien = onCall(OPTIONS_DEVIS, (requete) => {
+export const devisPdfLien = onCallProduction(OPTIONS_DEVIS, (requete) => {
   if (!getApps().length) initializeApp();
   return creerAppelDevisPdfLien({ donnees: () => creerAccesFirestore(), stockage: stockageDevis, journal: journalPdf })(requete);
 });
@@ -471,7 +478,7 @@ export const devisPdfAuto = onDocumentUpdated(
 // signé de 5 minutes). Même compte de service que les PDF. Le dépôt reçoit le fichier en base64 (corps d'appel ~32 Mo au plus : 20 Mo de fichier) : il lui faut plus de mémoire et de temps que les devis.
 const OPTIONS_DOCUMENT_DEPOT = { ...OPTIONS_DEVIS, memory: '1GiB', timeoutSeconds: 300, concurrency: 2, maxInstances: 2 };
 const journalDocuments = (e) => process.stdout.write(`${ligneDeJournalDocuments(e)}\n`);
-const appelDocument = (operation, options) => onCall(options, (requete) => {
+const appelDocument = (operation, options) => onCallProduction(options, (requete) => {
   if (!getApps().length) initializeApp();
   return creerAppelDocument(operation, { donnees: () => creerAccesFirestore(), stockage: stockageDevis, journal: journalDocuments })(requete);
 });
@@ -485,19 +492,19 @@ export const documentSupprimer = appelDocument('supprimer', OPTIONS_DEVIS);
 let gestionnaireDepot = null;
 export const depotdocument = onRequest(
   { ...OPTIONS_DOCUMENT_DEPOT, invoker: 'public', cors: false },
-  (req, res) => {
+  avecOrigineProductionHttp((req, res) => {
     if (!getApps().length) initializeApp();
     gestionnaireDepot ??= creerGestionnaireDepot({
       donnees: () => creerAccesFirestore(), stockage: stockageDevis, journal: (e) => process.stdout.write(`${JSON.stringify({ evenement: 'depot_lien', ...e })}\n`),
       deposerAchat: (demande) => assistantAchats.deposerFacture(demande), // lien d'une facture d'achat (outil ajouter_facture_achat)
     });
     return gestionnaireDepot(req, res);
-  },
+  }, { journal: journalOrigine }),
 );
 
 // `deploiementVerifier` (25/10/2026) : contrôles du serveur pour la page Réglages > Déploiement (« les fonctions répondent », « les personnes autorisées »).
 // Mêmes comptes que les devis ; même région, limites et compte de service ; AUCUN secret déclaré (un secret absent ferait échouer tout le déploiement), rien n'est écrit.
-export const deploiementVerifier = onCall({ ...OPTIONS_DEVIS, timeoutSeconds: 30 }, (requete) => creerAppelDeploiement({
+export const deploiementVerifier = onCallProduction({ ...OPTIONS_DEVIS, timeoutSeconds: 30 }, (requete) => creerAppelDeploiement({
   version: VERSION_SERVEUR, journal: (e) => process.stdout.write(`${ligneDeJournalDeploiement(e)}\n`),
   // Lignes « PDF » de la page : le stockage répond ; les trois fonctions du PDF sont déclarées dans CE serveur (un serveur plus ancien ne connaît pas ces lignes : elles restent orange).
   pdf: { bucket: bucketDuProjet, fonctions: () => [devisPdf, devisPdfLien, devisPdfAuto].every((f) => f) },
@@ -506,7 +513,7 @@ export const deploiementVerifier = onCall({ ...OPTIONS_DEVIS, timeoutSeconds: 30
 // `veille` : appelée par l'appli (boutons « Ajouter » et « Résumer » du module Veille). Le jeton du bouton Résumer vit ici (Secret Manager),
 // jamais dans la page. Le secret VEILLE_JETON_RESUMER doit être créé avant le déploiement (docs/veille-ajout-et-resume.md).
 const JETON_RESUMER = defineSecret('VEILLE_JETON_RESUMER');
-export const veille = onCall(
+export const veille = onCallProduction(
   { region: 'europe-west9', maxInstances: 3, memory: '256MiB', timeoutSeconds: 60, secrets: [JETON_RESUMER] },
   (requete) => {
     if (!getApps().length) initializeApp();
@@ -518,7 +525,7 @@ export const veille = onCall(
 // `reseauxsociauxBuffer` : lecture SEULE des posts LinkedIn dans Buffer (module Réseaux sociaux), réservée aux comptes de Jérôme. La clé vit dans Secret Manager
 // (BUFFER_API_KEY, déjà créé : un secret absent ferait échouer tout le déploiement), jamais dans la page. Aucune écriture dans Buffer, aucune dans Firestore.
 const CLE_BUFFER = defineSecret('BUFFER_API_KEY');
-export const reseauxsociauxBuffer = onCall(
+export const reseauxsociauxBuffer = onCallProduction(
   { region: 'europe-west9', maxInstances: 3, memory: '256MiB', timeoutSeconds: 60, secrets: [CLE_BUFFER] },
   (requete) => {
     const service = creerServiceBuffer({ lireCle: () => CLE_BUFFER.value() });
@@ -567,7 +574,7 @@ export const reseauxsociauxMesuresHebdo = onSchedule(
     }
   },
 );
-export const reseauxsociauxReleverMesures = onCall(
+export const reseauxsociauxReleverMesures = onCallProduction(
   { region: 'europe-west9', maxInstances: 1, memory: '256MiB', timeoutSeconds: 540, secrets: [CLE_BUFFER] },
   (requete) => creerAppelReleve({ relever: () => releverMaintenant({ ecraser: false }), journal: (e) => process.stdout.write(`${JSON.stringify({ severity: 'INFO', message: 'reseauxsociauxReleverMesures', ...e })}\n`) })(requete),
 );
@@ -598,7 +605,7 @@ const dbApp = async () => {
 // `consoleVersions` (28/11/2026, Console phase 2) : lit la version tamponnée du CRM et de l'immeuble (console/versions.js). Jérôme seul, même contrôle d'identité que `consoleEtat`.
 // Absente de la plateforme (RESERVEES_JEROME). Tourne avec le compte des automatisations, seul compte qui lit l'immeuble aujourd'hui ; à remplacer par un compte dédié en lecture seule plus tard.
 const DEMARRAGE_INSTANCE = Date.now(); // heure de démarrage de cette instance : un CRM « en retard » tamponné avant elle attend son prochain tampon (moins d'une heure)
-export const consoleVersions = onCall(
+export const consoleVersions = onCallProduction(
   { region: 'europe-west9', maxInstances: 2, memory: '256MiB', timeoutSeconds: 30, serviceAccount: COMPTE_AUTOMATISATIONS },
   (requete) => creerAppelConsoleVersions({
     lireVersions: () => lireVersionsBatiments({ dbOs, dbApp, reference: versionApplication(), demarrage: DEMARRAGE_INSTANCE }),
@@ -619,7 +626,7 @@ const projetImmeubleOuNull = async () => { try { return (await texteDe('projet_p
 
 // `consoleBatiments` (28/11/2026, Console phase 2, PR 2) : le registre privé (maisons), les appartements de l'immeuble et les relevés copiés chez Jérôme (console/batiments.js).
 // Jérôme seul, même contrôle d'identité que `consoleEtat`. Absente de l'immeuble (RESERVEES_JEROME). Compte des automatisations, seul lecteur de l'immeuble aujourd'hui.
-export const consoleBatiments = onCall(
+export const consoleBatiments = onCallProduction(
   { region: 'europe-west9', maxInstances: 2, memory: '256MiB', timeoutSeconds: 30, serviceAccount: COMPTE_AUTOMATISATIONS },
   (requete) => creerAppelConsoleBatiments({
     lireBatiments: async () => lireBatimentsConsole({ dbOs, dbApp, projetCourant: projetOuNull(), projetImmeuble: await projetImmeubleOuNull() }),
@@ -629,7 +636,7 @@ export const consoleBatiments = onCall(
 
 // `consoleConformite` (28/11/2026) : Console > Conformité, le dernier passage du robot mensuel (console/conformite.js), noms résolus à la lecture.
 // Jérôme seul, même contrôle d'identité que `consoleEtat`. Lecture seule. Absente de l'immeuble (RESERVEES_JEROME). Compte des automatisations (seul lecteur de l'immeuble).
-export const consoleConformite = onCall(
+export const consoleConformite = onCallProduction(
   { region: 'europe-west9', maxInstances: 2, memory: '256MiB', timeoutSeconds: 30, serviceAccount: COMPTE_AUTOMATISATIONS },
   (requete) => creerAppelConsoleConformite({
     lireConformite: async () => lireConformite({ db: dbOs(), dbApp, projetCourant: projetOuNull(), projetImmeuble: await projetImmeubleOuNull() }),
@@ -684,7 +691,7 @@ export const automatisationsInterneHoraire = AUTOMATISATIONS_EN_SERVICE ? onSche
   async () => { await copieInterne({ db: dbOs(), dbPlateforme: await dbApp(), n8n: lecteurN8n() }); },
 ) : undefined;
 
-export const automatisationsAdmin = AUTOMATISATIONS_EN_SERVICE ? onCall(
+export const automatisationsAdmin = AUTOMATISATIONS_EN_SERVICE ? onCallProduction(
   { region: 'europe-west9', secrets: [CLE_N8N], timeoutSeconds: 120, memory: '256MiB', maxInstances: 3, serviceAccount: COMPTE_AUTOMATISATIONS },
   async (requete) => {
     try {
