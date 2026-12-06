@@ -1,5 +1,5 @@
 // Colonne « Total dépensé » de l'écran Fournisseurs (liste #/achatsfournisseurs/liste). Un test par point (le nom commence par son numéro), une capture par point.
-//  TO1 la colonne : montants HT des factures acceptées, avoirs déduits, euros ; sous l'en-tête « toutes les factures » (l'explication des 12 mois est dans le ⓘ) ; la liste s'affiche d'abord (« … » pendant la lecture) ;
+//  TO1 la colonne : montants HT des factures acceptées, avoirs déduits, euros ; sous l'en-tête « 12 derniers mois » (la période par défaut, expliquée dans le ⓘ) ; la liste s'affiche d'abord (« … » pendant la lecture) ;
 //  TO2 tri par l'en-tête (plus grand d'abord, puis l'inverse), le tri d'avant inchangé tant qu'on ne clique pas ; TO3 la période du filtre (« du … au … ») recalcule les totaux et se lit sous l'en-tête ;
 //  TO4 donnée manquante : fournisseur sans facture « 0,00 € », montant manquant « – ⓘ » ; TO4b lecture en échec : « – ⓘ » et bouton « Réessayer » ; TO4c plafond de pages ; TO3b période à l'envers ;
 //  la ligne ne disparaît jamais ; TO5 le fichier exporté porte la colonne (total sur la première ligne d'IBAN seulement).
@@ -36,6 +36,7 @@ function jeu(x = {}) {
 
 /** `mode` : 'ok' | 'panne' (la vue des factures répond 500) | 'retenue' (elle ne répond qu'après `window.__libererFactures()`) | 'trop' (elle répond toujours 1 000 lignes : plafond de 20 pages). */
 async function poserBase(page, donnees = jeu(), mode = 'ok') {
+  await page.clock.setFixedTime(new Date('2026-12-06T12:00:00+01:00')); // « aujourd'hui » : les 12 derniers mois glissants vont du 06/12/2025 au 06/12/2026
   await page.addInitScript(() => { window.__fournisseursAncienne = true; }); // ces tests décrivent l'ancienne fiche dans la page (repli sans onglets) : crochet des émulateurs
   await ecrireDocument('base_parametres/connexion', CONNEXION());
   await page.addInitScript(([d, m]) => {
@@ -77,21 +78,21 @@ const noms = (page) => page.locator('tr.ligne-liste [data-action="ouvrir-fiche"]
 const espaces = (t) => t.replace(/[\s ]+/g, ' ');
 const sousTitre = (page) => page.locator('th[data-colonne="total"] [data-role="total-sous-titre"]');
 
-test('TO1 la colonne « Total dépensé » montre la somme HT des factures acceptées, avoirs retirés, en euros ; la liste s’affiche d’abord (« … ») ; « toutes les factures » sous l’en-tête', async ({ page }, info) => {
+test('TO1 la colonne « Total dépensé » montre la somme HT des factures acceptées, avoirs retirés, en euros ; la liste s’affiche d’abord (« … ») ; « 12 derniers mois » sous l’en-tête (le défaut)', async ({ page }, info) => {
   await poserBase(page, jeu(), 'retenue');
   await ouvrir(page);
   const entete = page.locator('th[data-colonne="total"]');
   await expect(entete).toContainText('Total dépensé');
-  await expect(sousTitre(page)).toHaveText('toutes les factures');
+  await expect(sousTitre(page)).toHaveText('12 derniers mois');
   await expect(page.locator('th[data-colonne="total"] button[data-role="info"] [role="tooltip"]')).toContainText('Les factures non reliées à une fiche fournisseur ne sont pas comptées');
-  await expect(page.locator('th[data-colonne="total"] button[data-role="info"] [role="tooltip"]')).toContainText('pas seulement les 12 derniers mois ; choisis des dates dans l’entonnoir');
+  await expect(page.locator('th[data-colonne="total"] button[data-role="info"] [role="tooltip"]')).toContainText('Par défaut : les 12 derniers mois ; choisis « Toutes les factures » ou des dates dans l’entonnoir');
   await expect(celluleDe(page, 'f-aciers').locator('[data-role="total-lecture"]')).toHaveText('…'); // la liste est là, la vue n'a pas répondu
   await expect(page.locator('tr.ligne-liste')).toHaveCount(4);
   await page.evaluate(() => window.__libererFactures());
   await expect(celluleDe(page, 'f-aciers').locator('[data-role="total-montant"]')).toBeVisible();
   await expect(celluleDe(page, 'f-beton').locator('[data-role="total-montant"]')).toBeVisible();
   expect(espaces(await celluleDe(page, 'f-aciers').innerText())).toBe('1 150,50 €'); // 1 000 + 250,50 - 100 (l'avoir)
-  expect(espaces(await celluleDe(page, 'f-beton').innerText())).toBe('100,00 €');
+  expect(espaces(await celluleDe(page, 'f-beton').innerText())).toBe('60,00 €'); // la facture de 40 € de novembre 2025 a plus de 12 mois : hors fenêtre par défaut
   await expect(page.locator('[data-role="total-lecture"]')).toHaveCount(0);
   // l'ordre des colonnes : Factures, puis Total dépensé, puis Surcoût sur un an
   expect(await page.locator('thead th[data-colonne]').evaluateAll((e) => e.map((x) => x.dataset.colonne))).toEqual(['fournisseur', 'iban', 'etat', 'factures', 'total', 'surcout']);
@@ -190,7 +191,7 @@ test('TO4c plafond de pages atteint : « – ⓘ » « Trop de factures pour cal
   await expect(page.locator('[data-action="reessayer-total"]')).toHaveCount(0);
 });
 
-test('TO5 « Exporter » grisé pendant la lecture (infobulle : « Le total dépensé est en cours de lecture… »), puis le fichier porte la colonne « Total dépensé HT (€) » (montant exact, période écrite dans « Remarque »)', async ({ page }) => {
+test('TO5 « Exporter » grisé pendant la lecture (infobulle : « Le total dépensé est en cours de lecture… »), puis le fichier porte la colonne « Total dépensé HT (€) » (montant exact des 12 derniers mois, période écrite dans « Remarque »)', async ({ page }) => {
   await poserBase(page, jeu(), 'retenue');
   await ouvrir(page);
   const bouton = page.locator('[data-action="exporter-fournisseurs"]');
@@ -204,6 +205,100 @@ test('TO5 « Exporter » grisé pendant la lecture (infobulle : « Le total dép
   expect(contenu).toContain('Dernière facture;Total dépensé HT (€);Surcoût sur un an au dernier prix (€)');
   expect(contenu).toMatch(/Aciers Exemple;[^\r\n]*;1150,50;/);
   expect(contenu).toMatch(/Chaux Seule;[^\r\n]*;0,00;/);
+  expect(contenu).toMatch(/Béton Démo;[^\r\n]*;60,00;[^\r\n]*Total dépensé : factures des 12 derniers mois/); // même période que l'écran
   expect(contenu).toMatch(/Dalle Fictive;[^\r\n]*Total dépensé : pas disponible pour l’instant/);
   expect(contenu).not.toMatch(/FR\d\d|DE\d\d|NL\d\d|BE\d\d/);
+});
+
+const ouvrirFiltreTotal = async (page) => {
+  await page.locator('[data-action="filtrer-colonne"][data-colonne="total"]').click();
+  const fenetre = page.getByRole('dialog');
+  await expect(fenetre.locator('[data-groupe="total"]')).toBeVisible();
+  return fenetre;
+};
+
+test('TO6 par défaut le total porte sur les 12 derniers mois glissants ; l’entonnoir propose « 12 derniers mois » (coché) et « Toutes les factures » ; aucune pastille tant qu’on ne choisit rien', async ({ page }, info) => {
+  await poserBase(page);
+  await ouvrir(page);
+  await expect(celluleDe(page, 'f-beton').locator('[data-role="total-montant"]')).toBeVisible();
+  expect(espaces(await celluleDe(page, 'f-beton').innerText())).toBe('60,00 €');
+  await expect(sousTitre(page)).toHaveText('12 derniers mois');
+  await expect(page.locator('.pastilles-actives .pastille')).toHaveCount(0);
+  const fenetre = await ouvrirFiltreTotal(page);
+  await expect(fenetre.locator('input[data-mode="defaut"]')).toBeChecked();
+  await expect(fenetre.locator('input[data-mode="toutes"]')).not.toBeChecked();
+  await capturer(page, info, '6-entonnoir-defaut');
+});
+
+test('TO7 « Toutes les factures » (choix explicite) compte sans limite de date : sous-titre « toutes les factures », pastille, Béton passe à 100,00 € ; retirer la pastille revient aux 12 derniers mois', async ({ page }, info) => {
+  await poserBase(page);
+  await ouvrir(page);
+  await expect(celluleDe(page, 'f-aciers').locator('[data-role="total-montant"]')).toBeVisible();
+  const fenetre = await ouvrirFiltreTotal(page);
+  await fenetre.locator('input[data-mode="toutes"]').check();
+  await fenetre.getByRole('button', { name: 'Appliquer' }).click();
+  await expect(sousTitre(page)).toHaveText('toutes les factures');
+  expect(espaces(await celluleDe(page, 'f-beton').innerText())).toBe('100,00 €');
+  await expect(page.getByText('Total dépensé : toutes les factures')).toBeVisible();
+  await capturer(page, info, '7-toutes-les-factures');
+  await page.getByRole('button', { name: 'Retirer le filtre : Total dépensé : toutes les factures' }).click();
+  await expect(sousTitre(page)).toHaveText('12 derniers mois');
+  expect(espaces(await celluleDe(page, 'f-beton').innerText())).toBe('60,00 €');
+});
+
+test('TO8 des dates choisies remplacent le défaut ; revenir à « 12 derniers mois » dans l’entonnoir efface les dates', async ({ page }) => {
+  await poserBase(page);
+  await ouvrir(page);
+  await expect(celluleDe(page, 'f-aciers').locator('[data-role="total-montant"]')).toBeVisible();
+  let fenetre = await ouvrirFiltreTotal(page);
+  await fenetre.locator('[data-groupe="total"] input[data-cle="periodeDe"]').fill('2025-10-01');
+  await fenetre.locator('[data-groupe="total"] input[data-cle="periodeA"]').fill('2025-12-31');
+  await expect(fenetre.locator('input[data-mode="dates"]')).toBeChecked();
+  await fenetre.getByRole('button', { name: 'Appliquer' }).click();
+  await expect(sousTitre(page)).toHaveText('du 01/10/2025 au 31/12/2025');
+  expect(espaces(await celluleDe(page, 'f-beton').innerText())).toBe('40,00 €');
+  fenetre = await ouvrirFiltreTotal(page);
+  await fenetre.locator('input[data-mode="defaut"]').check();
+  await expect(fenetre.locator('[data-groupe="total"] input[data-cle="periodeDe"]')).toHaveValue('');
+  await fenetre.getByRole('button', { name: 'Appliquer' }).click();
+  await expect(sousTitre(page)).toHaveText('12 derniers mois');
+  expect(espaces(await celluleDe(page, 'f-beton').innerText())).toBe('60,00 €');
+});
+
+test('TO9 facture sans date lisible : non comptée dans la période, la ligne reste avec « 0,00 € » et un ⓘ qui le dit ; « Toutes les factures » la compte ; le fichier le dit dans « Remarque »', async ({ page }, info) => {
+  const donnees = jeu();
+  donnees.factures.push(facture('7', 'f-chaux', null, 75));
+  await poserBase(page, donnees);
+  await ouvrir(page);
+  const chaux = celluleDe(page, 'f-chaux');
+  await expect(chaux.locator('[data-role="total-sans-date"]')).toBeVisible();
+  expect(espaces(await chaux.locator('[data-role="total-montant"]').innerText())).toBe('0,00 €');
+  await expect(chaux.locator('[data-role="total-sans-date"] [role="tooltip"]')).toContainText('1 facture de ce fournisseur sans date lisible n’est pas comptée dans cette période');
+  await expect(page.locator('tr.ligne-liste')).toHaveCount(4);
+  await capturer(page, info, '9-facture-sans-date');
+  const attente = page.waitForEvent('download');
+  await page.locator('[data-action="exporter-fournisseurs"]').click();
+  const contenu = await readFile(await (await attente).path(), 'utf8');
+  expect(contenu).toMatch(/Chaux Seule;[^\r\n]*;0,00;[^\r\n]*1 facture sans date lisible non comptée/);
+  const fenetre = await ouvrirFiltreTotal(page);
+  await fenetre.locator('input[data-mode="toutes"]').check();
+  await fenetre.getByRole('button', { name: 'Appliquer' }).click();
+  await expect(sousTitre(page)).toHaveText('toutes les factures');
+  expect(espaces(await chaux.innerText())).toBe('75,00 €');
+  await expect(chaux.locator('[data-role="total-sans-date"]')).toHaveCount(0);
+});
+
+test('TO10 l’export suit la période de l’écran : « Toutes les factures » exporte 100,00 € pour Béton, sans remarque de période', async ({ page }) => {
+  await poserBase(page);
+  await ouvrir(page);
+  await expect(celluleDe(page, 'f-aciers').locator('[data-role="total-montant"]')).toBeVisible();
+  const fenetre = await ouvrirFiltreTotal(page);
+  await fenetre.locator('input[data-mode="toutes"]').check();
+  await fenetre.getByRole('button', { name: 'Appliquer' }).click();
+  await expect(sousTitre(page)).toHaveText('toutes les factures');
+  const attente = page.waitForEvent('download');
+  await page.locator('[data-action="exporter-fournisseurs"]').click();
+  const contenu = await readFile(await (await attente).path(), 'utf8');
+  expect(contenu).toMatch(/Béton Démo;[^\r\n]*;100,00;/);
+  expect(contenu).not.toMatch(/factures des 12 derniers mois/);
 });

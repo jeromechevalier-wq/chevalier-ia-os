@@ -64,9 +64,12 @@ export function fournisseursCsv(fournisseurs, surcouts = null, totaux = null) {
     // Le total n'est écrit que sur la PREMIÈRE ligne d'IBAN du fournisseur (une somme de la colonne dans Excel ne compte pas deux fois) ; les autres lignes le disent dans « Remarque ».
     const tot = totaux?.lus === true ? totaux.valeurDe(f) : null;
     const [dernier, moyen, remarque] = sur;
-    const periode = totaux?.lus === true && totaux.periode && totaux.periode !== 'toutes les factures' ? `Total dépensé : factures ${totaux.periode}` : '';
+    // La période comptée est toujours dite (12 derniers mois par défaut), sauf « toutes les factures » où il n'y a rien à préciser.
+    const periode = totaux?.lus === true && totaux.periode && totaux.periode !== 'toutes les factures' ? `Total dépensé : factures ${totaux.periode === '12 derniers mois' ? 'des 12 derniers mois' : totaux.periode}` : '';
+    const nSansDate = totaux?.lus === true && typeof totaux.sansDateDe === 'function' ? totaux.sansDateDe(f) : 0;
+    const sansDate = nSansDate > 0 ? `${nSansDate} facture${nSansDate > 1 ? 's' : ''} sans date lisible non comptée${nSansDate > 1 ? 's' : ''}` : '';
     const fin = (premiere) => [premiere ? tot : null, dernier, moyen,
-      [premiere ? (tot === null ? 'Total dépensé : pas disponible pour l’instant' : periode) : 'Total dépensé : voir la première ligne de ce fournisseur', remarque].filter(Boolean).join(' ; ')];
+      [premiere ? (tot === null ? 'Total dépensé : pas disponible pour l’instant' : [periode, sansDate].filter(Boolean).join(' ; ')) : 'Total dépensé : voir la première ligne de ce fournisseur', remarque].filter(Boolean).join(' ; ')];
     return f.ibans.length
       ? f.ibans.map((l, i) => [f.nom, f.siren, LIBELLE_ETAT_FOURNISSEUR[l.etat], l.nbFactures === null ? null : String(l.nbFactures), date(l.derniere), ...fin(i === 0)])
       : [[f.nom, f.siren, null, null, '', ...fin(true)]];
