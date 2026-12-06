@@ -84,8 +84,8 @@ describe('3 deux entrées, une page, une mémoire', () => {
     assert.deepEqual(g.posteDeEcran('achatsfactures/liste').etat, etat);
     assert.deepEqual(magasin.liste(), []);
   });
-  test('C6 seules les deux entrées Factures partagent une mémoire : « Articles à rapprocher » et « Tous les articles » gardent chacune la leur', () => {
-    assert.deepEqual(Object.keys(POSTES_PARTAGES).sort(), ['achatsfactures/liste', 'achatsfactures/liste/a-examiner']);
+  test('C6 seules les entrées Factures, puis Fournisseurs et Négociations, partagent une mémoire : « Articles à rapprocher » et « Tous les articles » gardent chacune la leur', () => {
+    assert.deepEqual(Object.keys(POSTES_PARTAGES).sort(), ['achatsfactures/liste', 'achatsfactures/liste/a-examiner', 'achatsfournisseurs/liste', 'achatsfournisseurs/liste/negociations']); // « Fournisseurs » et « Négociations » : une seule liste
     const { g } = ecran();
     g.posteDeEcran('achatsarticles/liste/suggestions').garder({ vue: 'a' });
     assert.equal(g.posteDeEcran('achatsarticles/liste').etat, null);

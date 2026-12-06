@@ -108,7 +108,7 @@ test('5 le bloc « Achats » a quatre rubriques titrées, dans l\'ordre du dessi
     await ouvrirMenu(page);
   }
   await expect(menu(page).locator('.menu-titre-rubrique')).toHaveText(['Contrôler ce qu’on paie', 'Surveiller les prix', 'Références', 'Pilotage']);
-  await expect(menu(page).locator('.menu-entree > .menu-texte')).toHaveText(['Factures à contrôler', 'BL et factures à rapprocher', 'Hausses de prix', 'Négociations', 'Articles à rapprocher',
+  await expect(menu(page).locator('.menu-entree > .menu-texte')).toHaveText(['Factures à contrôler', 'BL et factures à rapprocher', 'Hausses de prix', 'Négociations', 'Négociations (ancien écran)', 'Articles à rapprocher',
     'Fournisseurs', 'Chantiers', 'Tous les articles', 'Toutes les factures', 'Tableau de bord des achats']);
   await expect(menu(page)).not.toContainText('Tableau de bord 2');
   await expect(entree(page, 'achatsarticles/liste')).toHaveAttribute('href', /#\/achatsarticles\/liste$/);

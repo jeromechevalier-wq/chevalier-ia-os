@@ -32,8 +32,8 @@ describe('Fournisseurs sur les onglets', () => {
     const ecrans = sansComm(lire('js/modules/achatsfournisseurs/ecrans.js'));
     assert.match(ecrans, /export function afficher\(conteneur, segs, ctx = \{\}\)/);
     assert.match(ecrans, /ctx\?\.poste/);
-    assert.match(ecrans, /rendreEcran\(conteneur, \{ ficheInitiale: fiche, poste \}\)/);
-    assert.match(ecrans, /remplacerAdresse\(ROUTE_LISTE\)/); // la liste se monte, l'adresse redevient celle de la liste…
+    assert.match(ecrans, /rendreEcran\(conteneur, \{ ficheInitiale: fiche, poste, negociation \}\)/); // chantier « Négociations » : l'adresse donne aussi le filtre
+    assert.match(ecrans, /remplacerAdresse\(negociation \? ROUTE_NEGOCIATIONS : ROUTE_LISTE\)/); // la liste se monte, l'adresse redevient celle de la liste…
     assert.match(ecrans, /poste\.ouvrirOnglet\(posteDeFournisseur\(fiche, null\)\)/); // …puis l'onglet s'ouvre, jamais de redirection d'un module à l'autre pendant l'affichage
     assert.doesNotMatch(ecrans, /naviguer\(adresseFournisseur/);
     assert.match(ecrans, /ongletsPossibles\(\)/); // seulement si Factures est actif

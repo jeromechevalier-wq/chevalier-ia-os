@@ -16,7 +16,7 @@ const noms = (page) => onglets(page).evaluateAll((els) => els.map((e) => e.textC
 const actif = (page) => page.locator(`${BARRE} [role="tab"][aria-selected="true"]`);
 const entree = (page, chemin) => page.locator(`.menu a.menu-entree[data-chemin="${chemin}"]`);
 const MENU_NEG = 'tableauachats/negociations';
-const compteurMenu = (page) => entree(page, MENU_NEG).locator('[data-role="compteur-menu"]');
+const compteurMenu = (page) => entree(page, 'achatsfournisseurs/liste/negociations').locator('[data-role="compteur-menu"]'); // le nombre jaune est sur la nouvelle entrée « Négociations »
 /** Le chiffre jaune du menu (le texte lu par l'écran de lecture le suit : on ne compare que le chiffre). */
 const chiffreMenu = (page, n) => expect(compteurMenu(page)).toHaveText(new RegExp(`^${n}${n} négociation`));
 const hash = (page) => page.evaluate(() => location.hash);

@@ -9,6 +9,9 @@ import { saisieDeRoute, routeResultats, titreOnglet } from './recherche-logique.
 export const POSTES_PARTAGES = Object.freeze({
   'achatsfactures/liste': Object.freeze({ type: 'factures', titre: 'Factures' }),
   'achatsfactures/liste/a-examiner': Object.freeze({ type: 'factures', titre: 'Factures' }),
+  // « Fournisseurs » et « Négociations » : la même liste des fournisseurs (la seconde filtrée), donc la même mémoire (recherche, filtres, tri, défilement).
+  'achatsfournisseurs/liste': Object.freeze({ type: 'achatsfournisseurs/liste', titre: 'Fournisseurs' }),
+  'achatsfournisseurs/liste/negociations': Object.freeze({ type: 'achatsfournisseurs/liste', titre: 'Fournisseurs' }),
 });
 
 // Postes de CHOSE (P6) : des adresses qui désignent une chose parente (un fournisseur) et non une liste. Elles passent AVANT la règle de l'entrée du menu.

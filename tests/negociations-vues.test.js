@@ -51,9 +51,9 @@ describe('P7.1 les 4 vues fournies', () => {
     assert.deepEqual(VUES_NEGOCIATIONS.map((v) => v.compteur?.cle ?? null), [CLE_COMPTEUR_NEGOCIATIONS, null, null, null]);
     assert.equal(VUE_PAR_DEFAUT, 'a-traiter');
   });
-  test('P7.1 la clé du compteur de la vue est celle de l’entrée « Négociations » du menu (registre.js), qui ne change pas', () => {
+  test('P7.1 la clé du compteur de la vue est celle de l’entrée « Négociations » du menu (registre.js)', () => {
     const reg = lire('js/os/registre.js');
-    const m = reg.match(/chemin: 'tableauachats\/negociations'[^}]*compteur: \{ cle: '([^']+)'/);
+    const m = reg.match(/chemin: 'achatsfournisseurs\/liste\/negociations'[^}]*compteur: \{ cle: '([^']+)'/); // 06/12/2026 : l'entrée « Négociations » ouvre la liste des fournisseurs filtrée
     assert.ok(m, 'entrée du menu introuvable');
     assert.equal(m[1], CLE_COMPTEUR_NEGOCIATIONS);
     assert.equal(vueParId('a-traiter').compteur.cle, m[1]);
