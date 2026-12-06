@@ -2,11 +2,13 @@
 // Un nom de test commence par le numéro du critère du brief (N7, N8, N10, N30…). Fournisseurs inventés.
 import test, { describe } from 'node:test';
 import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
 import {
   CRITERES_FOURNISSEURS_VIDES, CRITERES_TRI_FOURNISSEURS, colonneFiltreeFournisseur, filtrerFournisseurs, lireAdresseFournisseurs, negociationsParFournisseur,
   nombreFiltresFournisseurs, pastillesFournisseurs, retirerCritereFournisseur, ROUTE_NEGOCIATIONS, trierFournisseurs,
 } from '../js/modules/achatsfournisseurs/logique.js';
 import { ENTETES_FOURNISSEURS, fournisseursCsv } from '../js/modules/achatsfournisseurs/csv.js';
+import { lireTotauxNegociations } from '../js/modules/achatscommun/negociations-donnees.js';
 import { entreesAllumees } from '../js/os/postes-coque.js';
 import { blocsDuMenu } from '../js/os/registre.js';
 
@@ -84,5 +86,15 @@ describe('N7 menu allumé', () => {
     assert.deepEqual(allumees('achatsfactures/fournisseur/f1'), ['Fournisseurs']);
     assert.deepEqual(allumees('tableauachats/negociations'), ['Négociations (ancien écran)']);
     assert.deepEqual(allumees('tableauachats/negociations/decision/d1'), ['Négociations (ancien écran)']);
+  });
+});
+
+describe('N5 vue absente ou refusée', () => {
+  const client = (totaux) => ({ lire: async () => { if (totaux instanceof Error) throw totaux; return { lignes: totaux }; } });
+  test('N5 sans ligne « total » (vue absente ou refusée) la colonne passe par l’échec, jamais « aucun article » ; avec elle et zéro négociation, la ligne « total » est là', async () => {
+    for (const codeServeur of ['relation_inconnue', 'lecture_refusee']) assert.equal((await lireTotauxNegociations(client(Object.assign(new Error('x'), { codeServeur })))).espace, null);
+    assert.notEqual((await lireTotauxNegociations(client([{ fournisseur_id: null, total: true, nb_a_negocier: 0 }]))).espace, null);
+    // donnees.js ne se charge pas sous Node (accès à la base) : la ligne est vérifiée dans le source, le comportement dans le navigateur (N5-vue-absente).
+    assert.match(readFileSync(new URL('../js/modules/achatsfournisseurs/donnees.js', import.meta.url), 'utf8'), /if \(totaux\.espace === null\) return null;/);
   });
 });

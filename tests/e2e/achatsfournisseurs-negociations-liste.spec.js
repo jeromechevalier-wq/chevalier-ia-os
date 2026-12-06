@@ -25,6 +25,7 @@ async function poserBase(page, mode = 'ok') {
   await ecrireDocument('base_parametres/connexion', CONNEXION());
   await page.addInitScript(([fournisseurs, negos, m]) => {
     const lignesNeg = m === 'vide' ? [] : negos;
+    window.__negos = lignesNeg;
     let liberer = () => {};
     const barriere = new Promise((r) => { liberer = r; });
     window.__liberer = () => liberer();
@@ -40,6 +41,7 @@ async function poserBase(page, mode = 'ok') {
         if (vue === 'fournisseurs') return liste(fournisseurs.map(([id, nom, siren]) => ({ id, siren, nom, statut: 'actif' })));
         if (['ibans_confirmes', 'etablissements_fournisseur', 'factures', 'v_td_fournisseurs_factures', 'v_hausses_surcout_fournisseurs'].includes(vue)) return liste([]);
         if (vue === 'v_negociations_totaux') {
+          if (m === 'absente') return rep(404, { code: 'relation_inconnue', message: 'relation inconnue' });
           if (m === 'panne') return rep(500, { message: 'panne simulée' });
           if (m === 'retenue') await barriere;
           const parF = [...new Set(lignesNeg.map((l) => l.fournisseur_id))].map((id) => ({ fournisseur_id: id, total: false, nb_a_negocier: lignesNeg.filter((l) => l.fournisseur_id === id).length }));
@@ -144,6 +146,14 @@ test('N5-lecture-echec : « – ⓘ », l’avis, et la liste complète (jamais 
   await expect(lignes(page)).toHaveCount(3);
   await expect(bulle(cellule(page, 'f-a'))).toHaveText('Pas disponible pour l’instant : les négociations n’ont pas pu être lues.');
   await capturer(page, 'N5-lecture-echec');
+});
+
+test('N5-vue-absente : base sans la vue : « – ⓘ » et l’avis, jamais « aucun article en négociation »', async ({ page }) => {
+  await poserBase(page, 'absente');
+  await ouvrir(page, MENU_NEG);
+  await expect(page.locator('[data-role="avis-negociations"]')).toBeVisible();
+  await expect(lignes(page)).toHaveCount(3);
+  await expect(bulle(cellule(page, 'f-a'))).toHaveText('Pas disponible pour l’instant : les négociations n’ont pas pu être lues.');
 });
 
 test('N6-coherence : la somme de la colonne = le chiffre jaune du menu ; la colonne se trie', async ({ page }) => {
@@ -267,6 +277,18 @@ test('N30-largeur : à 1440 px, menu ouvert comme replié, toutes les colonnes e
   await expect(page.locator('td.col-actions .bouton').first()).toContainText('J’ai vérifié / J’ai appelé');
   await page.getByRole('button', { name: 'Replier le menu' }).click();
   await expect.poll(depasse).toBeLessThanOrEqual(0);
+});
+
+test('N30-retour-fiche : sans onglets, au retour de la fiche la colonne est relue', async ({ page }) => {
+  await poserBase(page);
+  await page.addInitScript(() => { window.__fournisseursAncienne = true; });
+  await ouvrir(page);
+  await expect(cellule(page, 'f-b').locator('[data-role="negociation-nombre"]')).toHaveText('1');
+  await ligne(page, 'f-b').locator('[data-action="ouvrir-fiche"]').click();
+  await expect(page.locator('[data-role="fiche-titre"]')).toHaveText('Fournisseur de test B');
+  await page.evaluate(() => window.__negos.push({ decision_id: 'd4', fournisseur_id: 'f-b', etat: 'a_negocier', en_retard: false }));
+  await page.goBack();
+  await expect(cellule(page, 'f-b').locator('[data-role="negociation-nombre"]')).toHaveText('2');
 });
 
 for (const theme of ['sombre', 'clair']) {

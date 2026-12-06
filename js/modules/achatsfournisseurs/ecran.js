@@ -289,15 +289,20 @@ export function rendreEcran(conteneur, { lire = lireFournisseurs, gestes = geste
       dessinerZone();
     })();
   }
-  function lancerNegociations() {
+  /** `garder` : relecture au retour d'une fiche : les nombres affichés restent le temps de lire, et la table n'est redessinée que s'ils ont changé (le focus reste sur le nom). */
+  function lancerNegociations({ garder = false } = {}) {
     const numero = ++numeroNegociations;
-    negociations = undefined;
+    const avant = garder ? negociations : undefined;
+    negociations = avant;
     void (async () => {
       let r = null;
       try { r = await negociationsLues(); } catch { r = null; }
       if (!vivant || numero !== numeroNegociations) return;
       negociations = r instanceof Map ? r : null;
+      if (avant instanceof Map && negociations && JSON.stringify([...avant].sort()) === JSON.stringify([...negociations].sort())) return;
+      const nom = garder ? document.activeElement?.dataset?.fournisseur : undefined;
       dessinerZone();
+      if (nom) [...page.querySelectorAll('[data-action="ouvrir-fiche"]')].find((b) => b.dataset.fournisseur === nom)?.focus();
     })();
   }
   function lancerSurcouts() {
@@ -725,6 +730,7 @@ export function rendreEcran(conteneur, { lire = lireFournisseurs, gestes = geste
     page.classList.remove('fiche-ouverte');
     if (vueFiche) { vueFiche.hidden = true; vider(vueFiche); }
     if (sansFocus || id === null) return;
+    lancerNegociations({ garder: true }); // repli sans onglets : la fiche a pu changer une négociation, la colonne se relit
     const nom = [...page.querySelectorAll('[data-action="ouvrir-fiche"]')].find((b) => b.dataset.fournisseur === String(id));
     nom?.focus();
   }

@@ -127,6 +127,8 @@ export async function lireNegociationsFournisseurs(client) {
     await connexionPrete();
     const c = client ?? clientBase();
     const totaux = await lireTotauxNegociations(c);
+    // La vue rend toujours sa ligne « total », même sans négociation : sans elle, la vue est absente ou refusée, ce qui n'est pas « aucune négociation ».
+    if (totaux.espace === null) return null;
     let lignes = null;
     try {
       const r = await c.lire(VUE_NEGOCIATIONS, { colonnes: ['decision_id', 'fournisseur_id', 'etat', 'en_retard'], filtres: [['etat', 'eq', 'a_negocier']], tri: ['decision_id'] });
