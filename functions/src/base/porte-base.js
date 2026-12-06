@@ -89,10 +89,10 @@ export const LECTURES_NAVIGATEUR = Object.freeze([
   'v_factures_test', // A64 (036) : les factures de test (marquées, ou d'un fournisseur de test)
   'v_td_articles_poids', // A75 (035) : « Poids € » des articles (achats sur 12 mois, classe A / B / C), calculé par la base
   'v_refus_rapprochements', // 040 : les paires refusées en cours (qui, quand, par où), pour la pastille « Refusé par … » (pas pour l'assistant)
-  // 043 (idée 13) : les hausses traitées. État de chaque article (prix, en hausse, décision en cours, à traiter) pour la zone de décision des cartes de
+  // 043 (idée 13) : les hausses traitées. État de chaque article (prix, en hausse, décision en cours, à décider) pour la zone de décision des cartes de
   // « Prix et hausses » ; l'historique des décisions (export du module). v_hausses_a_traiter (compteur du menu) sera ouverte par la PR du menu, qui la lit.
   'v_hausses_etat', 'v_decisions_hausses',
-  // 044 (plan C8) : ouvertes AVANT les écrans de C8-2 (qui les liront) : le compteur du menu et la pastille « À traiter » (v_hausses_a_traiter), les chiffres
+  // 044 (plan C8) : ouvertes AVANT les écrans de C8-2 (qui les liront) : le compteur du menu et la pastille « À décider » (v_hausses_a_traiter), les chiffres
   // des cartes et le surcoût calculés par la base (v_hausses_cartes), la période des Achats de l'espace (v_reglages_achats : une ligne, 12 ou 24 mois).
   'v_hausses_a_traiter', 'v_hausses_cartes', 'v_reglages_achats',
   // 047 (C12, 01/12/2026) : « ⓘ voir le calcul » du surcoût en deux montants : les chiffres par article (carte, bulle, fenêtre du groupe) et les achats un par un
