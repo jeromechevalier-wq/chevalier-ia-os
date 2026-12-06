@@ -134,6 +134,7 @@ body:has(.avec-barre) .toasts { bottom: 7.5em; }
   .page-rapprochements .tableau-liste-unique col[data-largeur='fournisseur'] { inline-size: 17%; }
   .page-rapprochements .tableau-liste-unique col[data-largeur='prix'] { inline-size: 13%; }
   .page-rapprochements .tableau-liste-unique col[data-largeur='achete'] { inline-size: 14%; }
+  .page-rapprochements .tableau-liste-unique col[data-largeur='surcout'] { inline-size: 12%; }
   .page-rapprochements .tableau-liste-unique col[data-largeur='rapprochement'] { inline-size: 24%; }
   .page-rapprochements .tableau-liste-unique th, .page-rapprochements .tableau-liste-unique th .tri { white-space: normal; }
   .page-rapprochements .tableau-liste-unique th.col-montant .tri { text-align: right; }
@@ -224,3 +225,10 @@ body:has(.avec-barre) .toasts { bottom: 7.5em; }
 .dg-details-liste dd { margin: 0; display: inline-flex; align-items: center; gap: var(--esp-2); flex-wrap: wrap; }
 .dg-pied-onglet { display: flex; flex-direction: column; gap: var(--esp-2); }
 .dg-pied-onglet .aide { margin: 0; }
+
+/* Bandeau « surcoût non lu » : le texte et le bouton alignés sur la même ligne. */
+.bandeau-surcout { display: flex; flex-wrap: wrap; align-items: center; gap: var(--esp-3); margin: var(--esp-3) 0; }
+.bandeau-surcout .aide { margin: 0; }
+
+/* Colonne « Surcoût sur un an » : chiffres alignés à droite ; la bulle ⓘ de l'en-tête reste à côté du libellé. */
+.tableau-articles td.col-surcout { text-align: right; font-variant-numeric: tabular-nums; }

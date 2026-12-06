@@ -11,7 +11,7 @@
 // Vue table (A39, partie 2, règles validées le 29/11/2026) : chaque colonne du tableau affiché (une ligne par article, ou l'onglet « Rapprochés ») se filtre selon son type
 // dans « Filtres » (filtres.js) ; l'entonnoir de chaque en-tête ouvre la fenêtre sur le groupe de sa colonne (en couleur quand elle est filtrée) ; chaque colonne se trie
 // par son en-tête (re-clic = sens inverse). Pas de bouton « + » (table reflet, A36) : rien n'est ajouté.
-import { h, icone, remplir, vider, toast, iconeInfo } from '../../os/ui.js';
+import { h, icone, remplir, vider, toast, iconeInfo, valeurManquante } from '../../os/ui.js';
 import { ouManque } from '../achatscommun/donnee-manquante.js';
 import { entonnoirColonne } from '../../os/filtres-colonnes.js';
 import { comboPoids, comptesPoids, poidsDeDepart, TEXTE_POIDS_ERREUR, TEXTE_POIDS_INDISPONIBLE } from '../../os/poids-euros.js';
@@ -32,7 +32,9 @@ import { aUnRapprochement, analyserSelection, appliquerFiltreRapide, comptesFilt
 import { messageAnnulationPartielle, messageSortieInterrompue, retirerDesBandeaux, TEXTE_ACTION_EN_COURS } from './association.js';
 import { euros } from './formats.js';
 import { libelleAchete } from '../achatscommun/periode.js';
-import { lireDonnees, lirePoids, lirePrixArticles, lireSurcoutsArticles, lireVilles, messageLecture } from './donnees.js';
+import { lireDonnees, lirePoids, lirePrixArticles, lireSurcoutsArticles, lireTousSurcoutsArticles, lireVilles, messageLecture } from './donnees.js';
+import { BULLES_SURCOUT, calculerSurcouts, TEXTE_INFO_SURCOUT, TEXTE_SURCOUT_EN_LECTURE, TEXTE_SURCOUT_PANNE, texteMontantSurcout, valeurTriSurcout, celluleExportSurcout } from './surcout-liste.js';
+import { periodeAchats } from '../achatscommun/periode.js';
 import { lireCalculsSurcout, lireDetailSurcout } from '../achatscommun/calcul-surcout-donnees.js';
 import { TEXTE_CHARGEMENT_ARTICLES } from './logique.js';
 import { annulerRefusSuggestion, oublierRefus, creerArticleReference, demanderSuggestions, dissocierRapprochement, marquerSansEquivalent, renommerReference, validerRapprochement } from './actions.js';
@@ -61,11 +63,13 @@ const ICONES_ETAT = { connecte: 'circle-check', 'non-regle': 'link', reconnexion
 const COLONNES_ARTICLES = [
   { id: 'article', libelle: 'Article du fournisseur', tri: 'designation' }, { id: 'fournisseur', libelle: 'Fournisseur', tri: 'fournisseur' },
   { id: 'prix', libelle: 'Dernier prix HT', tri: 'prix', classe: 'col-montant' }, { id: 'achete', get libelle() { return libelleAchete(); }, tri: 'achete', classe: 'col-montant' },
+  { id: 'surcout', libelle: 'Surcoût sur un an', tri: 'surcout', classe: 'col-montant' }, // lu après l'affichage de la liste (une lecture des cartes)
   { id: 'rapprochement', libelle: 'Rapprochement', tri: 'etat' },
 ];
 const COLONNES_ASSOCIATIONS = [
   { id: 'article', libelle: 'Article interne', tri: 'designation' }, { id: 'fournisseur', libelle: 'Fournisseurs', tri: 'fournisseur' },
   { id: 'prix', libelle: 'Dernier prix HT', tri: 'prix', classe: 'col-montant' }, { id: 'achete', get libelle() { return libelleAchete(); }, tri: 'achete', classe: 'col-montant' },
+  { id: 'surcout', libelle: 'Surcoût sur un an', tri: 'surcout', classe: 'col-montant' }, // lu après l'affichage de la liste (une lecture des cartes)
   { id: 'rapprochement', libelle: 'Rapprochement', tri: 'etat' },
 ];
 /** L1 : largeurs FIXES des colonnes, les mêmes dans les trois vues et sans filtre (css/achatsarticles.css, `col[data-largeur]`) : changer de filtre ne fait plus bouger les colonnes. */
@@ -120,7 +124,7 @@ export function departGarde(etat) {
 /** `poste` : l'onglet de travail donné par la coque (onglets à deux niveaux) : un clic de ligne d'un article groupé ouvre l'ONGLET de l'article ; sans lui, la fenêtre « Groupe » comme avant (repli). Il garde aussi la recherche, les filtres, le tri et le défilement de la liste (`poste.garder`).
  *  `ouvrirGroupe` : identifiant d'un article interne (adresse `achatsarticles/liste/groupe/<id>`, « Modifier » de la fiche) : la fenêtre « Groupe » s'ouvre dès la première lecture, puis l'adresse redevient celle de la liste. */
 /** `filtre` (A21) : dernier segment de l'adresse (`suggestions` = filtre « Suggestions IA à valider » déjà allumé, ouvert depuis « Articles à grouper » du menu). */
-export function rendreEcran(conteneur, { lire: lireTout = lireDonnees, lireLePoids = lirePoids, lireLesVilles = lireVilles, lireLesPrix = lirePrixArticles, lireLesSurcouts = lireSurcoutsArticles, lireLesCalculs = lireCalculsSurcout, lireLeDetail = lireDetailSurcout, chargerEcharts, filtre = null, seul = null, poste = null, ouvrirGroupe = null, ongletArticle = true, ongletRapprochement = true } = {}) {
+export function rendreEcran(conteneur, { lire: lireTout = lireDonnees, lireLePoids = lirePoids, lireLesVilles = lireVilles, lireLesPrix = lirePrixArticles, lireLesSurcouts = lireSurcoutsArticles, lireTousLesSurcouts = lireTousSurcoutsArticles, lireLesCalculs = lireCalculsSurcout, lireLeDetail = lireDetailSurcout, chargerEcharts, filtre = null, seul = null, poste = null, ouvrirGroupe = null, ongletArticle = true, ongletRapprochement = true } = {}) {
   let vivant = true;
   // Toutes les lectures de l'écran (premier chargement, relectures après une action, fenêtre « Association ») SANS la vue lente du « Poids € » :
   // elle est lue à part (chargerPoids), une fois, et ses chiffres sont gardés (le poids ne change que quand des factures sont acceptées).
@@ -128,6 +132,34 @@ export function rendreEcran(conteneur, { lire: lireTout = lireDonnees, lireLePoi
   /** « Poids € » : null (pas encore lu) | 'calcul' | 'ok' | 'absent' (la vue n'existe pas pour cette base) | 'erreur' (panne passagère, « Réessayer »). */
   let poidsEtat = null;
   let poidsLu = { poids: null, tronque: false };
+  // Colonne « Surcoût sur un an » : UNE lecture de toutes les cartes, après l'affichage de la liste (puis après chaque écriture qui relit la liste). undefined = en lecture | 'panne' | 'trop' | Map.
+  let surcoutsLus;
+  let numeroSurcouts = 0;
+  // Les cases sont calculées une fois pour toute la liste (mêmes règles que la fenêtre « Groupe » et la fiche) et gardées tant que la liste, les cartes et la période ne changent pas.
+  let casesSurcout = null;
+  function cases() {
+    const periode = periodeAchats();
+    if (casesSurcout && casesSurcout.donnees === donnees && casesSurcout.lus === surcoutsLus && casesSurcout.periode === periode && casesSurcout.poids === poidsEtat) return casesSurcout.valeur;
+    casesSurcout = { donnees, lus: surcoutsLus, periode, poids: poidsEtat, valeur: calculerSurcouts(liste(), surcoutsLus, periode) };
+    return casesSurcout.valeur;
+  }
+  const caseSurcoutArticle = (x) => cases().article(x);
+  const caseSurcoutGroupe = (l) => cases().groupe(l);
+  const valeurSurcoutArticle = (x) => valeurTriSurcout(caseSurcoutArticle(x));
+  const valeurSurcoutGroupe = (l) => valeurTriSurcout(caseSurcoutGroupe(l));
+  /**
+   * Lit les cartes. Au départ (et à « Réessayer ») : « … » le temps de la lecture ; relecture silencieuse après une écriture : les anciens chiffres restent affichés
+   * jusqu'à l'arrivée des nouveaux. Ne lève jamais d'erreur.
+   */
+  async function chargerSurcouts(silencieux = false) {
+    const mien = ++numeroSurcouts;
+    if (!silencieux || surcoutsLus === undefined) { surcoutsLus = undefined; maj(); }
+    let r;
+    try { r = await lireTousLesSurcouts(); } catch { r = 'panne'; }
+    if (!vivant || mien !== numeroSurcouts) return;
+    surcoutsLus = r instanceof Map ? r : (r === 'trop' ? 'trop' : 'panne');
+    maj();
+  }
   // ---------------------------------------------------------------- état
   let donnees = null;
   let chargement = true;
@@ -167,7 +199,7 @@ export function rendreEcran(conteneur, { lire: lireTout = lireDonnees, lireLePoi
 
   // ---------------------------------------------------------------- éléments fixes
   const compteur = h('span', { class: 'compteur-liste', 'aria-live': 'polite' });
-  const boutonExporter = h('button', { type: 'button', class: 'bouton bouton-secondaire', disabled: true, dataset: { action: 'exporter-articles' }, onclick: () => exporterListe(affiches()) }, icone('download', { taille: 16 }), 'Exporter');
+  const boutonExporter = h('button', { type: 'button', class: 'bouton bouton-secondaire', disabled: true, dataset: { action: 'exporter-articles' }, onclick: () => exporterListe(affiches(), { surcoutDe: (x) => celluleExportSurcout(caseSurcoutArticle(x)) }) }, icone('download', { taille: 16 }), 'Exporter');
   const boutonSuggestions = h('button', { type: 'button', class: 'bouton bouton-principal', disabled: true, dataset: { action: 'demander-suggestions' }, onclick: () => { void demander(); } }, icone('sparkles', { taille: 16 }), 'Demander des suggestions à l’IA');
   // A36 (décision de Jérôme du 29/11/2026) : table reflet des factures des fournisseurs, pas de bouton « + » (on n'y crée rien à la main).
   const entete = enteteListe({ titre: h('div', { class: 'titre-avec-aide' }, h('h1', {}, TITRE), iconeInfo(EXPLICATION, 'articles')), compteur, actions: [boutonExporter, boutonSuggestions] });
@@ -195,7 +227,9 @@ export function rendreEcran(conteneur, { lire: lireTout = lireDonnees, lireLePoi
     elements: { filtres: boutonFiltres, vues: vuesEtPoids, pastilles: zonePastilles },
     tri: h('div', { class: 'selecteur-tri' }, selecteurTri, boutonSens),
   });
-  const zoneContenu = h('div', { dataset: { role: 'zone-contenu' }, hidden: true }, barre.element, zoneVide, zoneTableau, barreAction);
+  // Surcoût non lu (panne, ou liste trop longue) : la liste reste affichée, un vrai bouton « Réessayer » relance cette seule lecture.
+  const blocSurcouts = h('div', { class: 'bandeau-surcout', role: 'status', hidden: true, dataset: { role: 'surcout-panne' } });
+  const zoneContenu = h('div', { dataset: { role: 'zone-contenu' }, hidden: true }, barre.element, blocSurcouts, zoneVide, zoneTableau, barreAction);
 
   page.append(entete,
     blocSuggestions, blocIA, blocErreurAction, blocTronque, zoneEtat, zoneContenu);
@@ -210,7 +244,7 @@ export function rendreEcran(conteneur, { lire: lireTout = lireDonnees, lireLePoi
   // 040 : les refus en cours de la lecture, pour la pastille « Refusé par … » et la fenêtre Association. Les noms des membres de l'espace ne sont pas lus
   // ici (module à un seul compte, sans identifiant d'espace) : le prénom vient de l'adresse (prenomDe, repli b).
   const contexteRefus = () => ({ parArticle: refusParArticle(donnees?.refus), moi, membres: null, references: donnees?.references ?? [] });
-  const affiches = () => (seul !== null ? liste().filter((x) => String(x.article.id) === String(seul)) : trierArticles(filtrerArticles(liste(), criteres), tri));
+  const affiches = () => (seul !== null ? liste().filter((x) => String(x.article.id) === String(seul)) : trierArticles(filtrerArticles(liste(), criteres), tri, valeurSurcoutArticle));
 
   // ---------------------------------------------------------------- affichage
   function maj() {
@@ -228,6 +262,11 @@ export function rendreEcran(conteneur, { lire: lireTout = lireDonnees, lireLePoi
     blocSuggestions.hidden = !suggestionsEnCours;
     blocIA.hidden = resultatIA === null;
     blocErreurAction.hidden = !erreurAction; blocErreurAction.textContent = erreurAction;
+    const surcoutManque = typeof surcoutsLus === 'string';
+    blocSurcouts.hidden = !surcoutManque;
+    // « Réessayer » seulement quand une nouvelle lecture peut aider (panne) ; liste trop longue : rien à réessayer (même règle que Fournisseurs).
+    if (surcoutManque) remplir(blocSurcouts, h('span', { class: 'aide' }, surcoutsLus === 'trop' ? BULLES_SURCOUT.trop : TEXTE_SURCOUT_PANNE),
+      surcoutsLus === 'panne' ? h('button', { type: 'button', class: 'bouton bouton-secondaire', dataset: { action: 'reessayer-surcout' }, onclick: () => { void chargerSurcouts(); } }, icone('refresh-cw', { taille: 16 }), 'Réessayer') : null);
     blocTronque.hidden = !(donnees?.tronque || (poidsEtat === 'ok' && poidsLu.tronque));
 
     // Chargement, erreur ou liste vide : un message à la place du contenu.
@@ -272,7 +311,7 @@ export function rendreEcran(conteneur, { lire: lireTout = lireDonnees, lireLePoi
 
     // Tableau : une ligne par association (filtre « Rapprochés » seul) ou une ligne par article.
     const lignes = affiches();
-    const associations = parAssociation ? lignesAssociations(toute, criteres, tri) : [];
+    const associations = parAssociation ? lignesAssociations(toute, criteres, tri, valeurSurcoutGroupe) : [];
     const nb = parAssociation ? associations.length : lignes.length;
     zoneVide.hidden = nb > 0;
     if (nb === 0) remplir(zoneVide, h('p', {}, texteAucunResultat(criteres)), h('button', { type: 'button', class: 'bouton bouton-secondaire', dataset: { action: 'tout-afficher' }, title: 'Retire les filtres et montre toutes les lignes', onclick: () => { utilisateurAChange = true; criteres = CRITERES_ARTICLES_VIDES; maj(); } }, 'Voir toutes les lignes'));
@@ -293,7 +332,8 @@ export function rendreEcran(conteneur, { lire: lireTout = lireDonnees, lireLePoi
       h('div', { class: 'entete-colonne' },
         h('button', { type: 'button', class: 'tri', dataset: { tri: c.tri }, onclick: () => { utilisateurAChange = true; tri = triApresClicColonneArticle(tri, c.tri); maj(); } },
           c.libelle, tri.critere === c.tri ? icone(tri.sens === 'asc' ? 'arrow-up' : 'arrow-down', { taille: 12 }) : null),
-        entonnoirColonne({ colonne: c.id, libelle: c.libelle, filtree: colonneFiltreeArticle(criteres, c.id, parAssociation), auClic: (colonne) => { void ouvrirLesFiltres(colonne); } }))));
+        c.id === 'surcout' ? [iconeInfo(TEXTE_INFO_SURCOUT, c.libelle), h('span', { class: 'sr-only', role: 'status', dataset: { role: 'surcout-statut' } }, surcoutsLus === undefined ? TEXTE_SURCOUT_EN_LECTURE : '')]
+          : entonnoirColonne({ colonne: c.id, libelle: c.libelle, filtree: colonneFiltreeArticle(criteres, c.id, parAssociation), auClic: (colonne) => { void ouvrirLesFiltres(colonne); } }))));
   }
 
   function tableauArticles(lignes, toute) {
@@ -315,6 +355,7 @@ export function rendreEcran(conteneur, { lire: lireTout = lireDonnees, lireLePoi
           h('td', { dataset: { libelle: 'Fournisseur' } }, x.fournisseur),
           h('td', { class: 'montant', dataset: { libelle: 'Dernier prix HT', role: 'prix-article' } }, ouManque(euros(x.stats.dernierPrix), BULLES_ARTICLES.prix, 'Dernier prix HT')),
           h('td', { class: 'montant cellule-achete', dataset: { libelle: libelleAchete() } }, pastillePoids(x.poids?.classe ?? null), h('span', { class: 'texte-achete' }, acheteOuManque(texteAchete(x)))),
+          h('td', { class: 'montant col-surcout', dataset: { libelle: 'Surcoût sur un an', role: 'surcout-article' } }, celluleSurcout(caseSurcoutArticle(x))),
           h('td', { class: 'cellule-pastille', dataset: { libelle: 'Rapprochement' } },
             pastillesDeLigne(pastilles, { etat: x.etat, nom: x.article.designation, ouvrirFiche: () => ouvrir(x) })));
       }))));
@@ -330,6 +371,18 @@ export function rendreEcran(conteneur, { lire: lireTout = lireDonnees, lireLePoi
     return m.attente ? h('span', { class: 'aide', role: 'status', title: 'Lecture du « Poids € »…', dataset: { role: 'achete-lecture' } }, '…') : ouManque('—', m.bulle, libelleAchete());
   }
 
+  /**
+   * « Surcoût sur un an » : « … » pendant la lecture ; « 0 € » (le moins cher) ; « ≈ 250 € » (« au moins ≈ 250 € » + ⓘ quand un fournisseur du groupe n'a pas de chiffre) ;
+   * « moins de 1 € » ; sinon « – ⓘ » dont la bulle dit pourquoi.
+   */
+  function celluleSurcout(c) {
+    if (c.etat === 'lecture') return h('span', { class: 'aide', title: TEXTE_SURCOUT_EN_LECTURE, dataset: { role: 'surcout-lecture' } }, '…');
+    if (c.etat === 'montant') {
+      return h('span', { dataset: { role: 'surcout-montant', partiel: c.partiel ? 'oui' : 'non' } }, texteMontantSurcout(c.montant, c.partiel), c.partiel ? [' ', iconeInfo(c.bulle, 'Surcoût sur un an')] : null);
+    }
+    return valeurManquante(c.etat === 'manque' ? c.bulle : BULLES_SURCOUT[c.etat], 'Surcoût sur un an');
+  }
+
   function tableauAssociations(associations, toute) {
     return h('div', { class: 'zone-tableau' }, h('table', { class: 'tableau tableau-articles tableau-liste-unique tableau-associations' }, largeursColonnes(),
       h('thead', {}, h('tr', {}, h('th', { scope: 'col', class: 'col-coche' }, h('span', { class: 'sr-only' }, 'Cocher')), entetes(COLONNES_ASSOCIATIONS, true))),
@@ -342,6 +395,7 @@ export function rendreEcran(conteneur, { lire: lireTout = lireDonnees, lireLePoi
         h('td', { dataset: { libelle: 'Fournisseurs' } }, l.fournisseurs.map((f) => h('span', { class: 'association-fournisseur' }, f))),
         h('td', { class: 'montant', dataset: { libelle: 'Dernier prix HT', role: 'prix-association' } }, ouManque(textePrixAssociation(l), BULLES_ARTICLES.prixGroupe, 'Dernier prix HT')),
         h('td', { class: 'montant cellule-achete', dataset: { libelle: libelleAchete() } }, pastillePoids(l.classe ?? null), h('span', { class: 'texte-achete' }, acheteOuManque(texteAcheteAssociation(l)))),
+        h('td', { class: 'montant col-surcout', dataset: { libelle: 'Surcoût sur un an', role: 'surcout-association' } }, celluleSurcout(caseSurcoutGroupe(l))),
         // A75 : même règle que les lignes d'articles (pastillesReference) : « Groupe · N » ou « Sans équivalent », puis « ✨ N suggestions » s'il en reste.
         h('td', { class: 'cellule-pastille', dataset: { libelle: 'Rapprochement' } },
           pastillesDeLigne(pastillesReference({ nom: l.nom, nbValides: l.nb, nbSuggeres: l.nbSuggeres ?? 0, avecNom: false }),
@@ -462,6 +516,7 @@ export function rendreEcran(conteneur, { lire: lireTout = lireDonnees, lireLePoi
     if (!silencieux) { chargement = true; maj(); }
     // « Poids € » : lu EN MÊME TEMPS mais à part (la liste n'attend pas la vue lente), au premier chargement ou après une panne ; jamais aux relectures.
     if (!silencieux && (poidsEtat === null || poidsEtat === 'erreur')) void chargerPoids();
+    if (!silencieux && numeroSurcouts === 0) void chargerSurcouts(); // une seule fois ; ensuite seulement par « Réessayer »
     let reconnexion = false;
     try {
       const lues = await lire(); if (mien !== numeroLecture || !vivant) return; donnees = lues; erreur = null;
@@ -475,6 +530,7 @@ export function rendreEcran(conteneur, { lire: lireTout = lireDonnees, lireLePoi
     chargement = false;
     if (reconnexion) { donnees = null; carteEtat(zoneEtat, 'reconnexion', demarrer); }
     maj();
+    if (silencieux && !reconnexion) void chargerSurcouts(true); // relecture après une écriture : les surcoûts suivent (anciens chiffres gardés pendant la lecture)
   }
 
   /**
@@ -527,6 +583,7 @@ export function rendreEcran(conteneur, { lire: lireTout = lireDonnees, lireLePoi
     }
     chargement = false;
     maj();
+    void chargerSurcouts(true); // les surcoûts suivent la liste relue (anciens chiffres gardés pendant la lecture)
   }
 
   async function demander() {

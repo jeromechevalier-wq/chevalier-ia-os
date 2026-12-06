@@ -859,7 +859,7 @@ const colonnesTableau = (page) => page.locator('thead th[data-colonne]').evaluat
 test('A39-2-1 une ligne par article, une colonne par information, en-têtes visibles (téléphone compris) ; pas de bouton « + »', async ({ page }, info) => {
   await ouvrirEcran(page);
   await expect(lignesArticles(page)).toHaveCount(7);
-  expect(await colonnesTableau(page)).toEqual(['article', 'fournisseur', 'prix', 'achete', 'rapprochement']); // A75 : + « Acheté (12 mois) »
+  expect(await colonnesTableau(page)).toEqual(['article', 'fournisseur', 'prix', 'achete', 'surcout', 'rapprochement']); // A75 : + « Acheté (12 mois) » ; + « Surcoût sur un an »
   for (const tri of ['designation', 'fournisseur', 'prix', 'achete', 'etat']) await expect(page.locator(`[data-tri="${tri}"]`)).toBeVisible();
   await expect(page.locator('[data-action="nouvel-article"]')).toHaveCount(0);
   expect(await sansDefilementHorizontal(page)).toBe(true);
@@ -949,7 +949,7 @@ test('A39-2-6 onglet « Rapprochés » : ses propres colonnes et ses filtres (Gr
   await appliquer(page);
   await page.locator('[data-filtre="valide"]').click();
   await expect(page.locator('tr[data-association]')).toHaveCount(1);
-  expect(await colonnesTableau(page)).toEqual(['article', 'fournisseur', 'prix', 'achete', 'rapprochement']); // A75 : + « Acheté (12 mois) »
+  expect(await colonnesTableau(page)).toEqual(['article', 'fournisseur', 'prix', 'achete', 'surcout', 'rapprochement']); // A75 : + « Acheté (12 mois) » ; + « Surcoût sur un an »
   await expect(page.locator('th[data-colonne="article"]')).toContainText('Article interne');
   await expect(entonnoir(page, 'article')).toHaveAttribute('data-filtree', 'oui'); // le filtre posé suit l'onglet
   await page.locator('[data-action="ouvrir-filtres"]').click();
@@ -1564,9 +1564,9 @@ test('L1 mêmes largeurs de colonnes dans les trois vues et sans filtre ; un tex
     expect(await sansDefilementHorizontal(page)).toBe(true);
     if (!estTelephone(page)) {
       const entetes = await positionsColonnes(page);
-      expect(entetes).toHaveLength(6); // la colonne des cases garde sa place, même dans « Rapprochés »
+      expect(entetes).toHaveLength(7); // la colonne des cases garde sa place, même dans « Rapprochés »
       const cellules = await positionsCellules(page);
-      for (let i = 0; i < 6; i += 1) { expect(Math.abs(cellules[i].x - entetes[i].x)).toBeLessThanOrEqual(1); expect(Math.abs(cellules[i].l - entetes[i].l)).toBeLessThanOrEqual(1); }
+      for (let i = 0; i < 7; i += 1) { expect(Math.abs(cellules[i].x - entetes[i].x)).toBeLessThanOrEqual(1); expect(Math.abs(cellules[i].l - entetes[i].l)).toBeLessThanOrEqual(1); }
       mesures.push({ nom, entetes });
     }
     await capturer(page, info, `L1-${nom}`);
@@ -1858,16 +1858,22 @@ test('C9-2 CS-25-G4 sans la vue du surcoût (base plus ancienne) : la ligne dit 
 
 test('C9-2 article seul ou groupe de suggestions de l’IA : la vue du surcoût n’est pas lue (la base ne connaît pas ce groupe)', async ({ page }) => {
   await ouvrirEcran(page, { tables: { ...DONNEES_COURBE(), v_hausses_cartes: CARTES_BASE() } });
+  // La colonne « Surcoût sur un an » de la liste lit les cartes UNE fois, à l'ouverture de l'écran : ce que la fenêtre ne doit pas faire, c'est une lecture de plus.
+  await expect.poll(() => lecturesDe(page, 'v_hausses_cartes')).toBe(1);
+  let attendu = 1;
   await ligne(page, 'a3').getByRole('button', { name: 'Ouvrir : Vis inox 4x40 boîte' }).click();
   await courbePrete(page);
   await page.waitForTimeout(500);
-  expect(await lectures(page)).not.toContain('v_hausses_cartes');
+  expect(await lecturesDe(page, 'v_hausses_cartes')).toBe(attendu);
   await page.locator('[data-action="assoc-retour"]').click();
   await expect(fenetre(page)).toHaveCount(0);
+  // La fermeture de la fenêtre relit la liste, donc les surcoûts de la colonne (une lecture de plus, voulue) : on repart de ce nouveau nombre.
+  await expect.poll(() => lecturesDe(page, 'v_hausses_cartes')).toBe(2);
+  attendu = 2;
   await ligne(page, 'a5').locator('.pastille-rapprochement').click();
   await expect(fenetre(page).locator('.cg-courbe-corps')).not.toHaveAttribute('data-etat', 'chargement');
   await page.waitForTimeout(500);
-  expect(await lectures(page)).not.toContain('v_hausses_cartes');
+  expect(await lecturesDe(page, 'v_hausses_cartes')).toBe(attendu);
 });
 
 test('C9-3 une seule phrase au-dessus des boutons (« En enregistrant : 2 suggestions de l’IA seront validées. »), plus de petite ligne sous chaque carte ; toujours juste au-dessus des boutons, même dans une longue fenêtre sur téléphone', async ({ page }, info) => {
