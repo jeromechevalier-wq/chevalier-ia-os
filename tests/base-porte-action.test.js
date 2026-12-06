@@ -1436,6 +1436,9 @@ describe('043 (idée 13) : décider d’une hausse par la porte (écran, assista
     const e2 = traduireErreurAchats(erreurPg('pas_en_hausse'), 'decider_hausse');
     assert.deepEqual([e2.statut, e2.code, e2.message], [409, 'pas_en_hausse', 'Ce prix n’est plus en hausse sur la période : recharge la page.']);
     assert.equal(traduireErreurAchats(erreurPg('article_introuvable'), 'decider_hausse').statut, 404);
+    // 060 : « À négocier » sur tout article ; sans aucun achat sur la période, un refus clair (jamais le texte interne).
+    const e3 = traduireErreurAchats(erreurPg('aucun_achat'), 'decider_hausse');
+    assert.deepEqual([e3.statut, e3.code, e3.message], [409, 'aucun_achat', 'Aucun achat de cet article sur la période : il n’y a pas de prix à négocier.']);
     assert.equal(traduireErreurAchats(erreurPg('decision_inconnue'), 'decider_hausse').statut, 400);
     assert.equal(traduireErreurAchats(erreurPg('qui_obligatoire'), 'decider_hausse').statut, 403);
     for (const code of ['prix_change', 'pas_en_hausse', 'article_introuvable']) assert.doesNotMatch(traduireErreurAchats(erreurPg(code), 'decider_hausse').message, /secrète|pg/);

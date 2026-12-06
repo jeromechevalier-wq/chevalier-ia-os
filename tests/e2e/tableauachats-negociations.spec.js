@@ -886,11 +886,13 @@ test('B3 carte : sans la vue de 048 la carte garde son état d\'avant : pastille
   await capturer(page, info, 'B3-sans-vue-carte');
 });
 
-test('N11 carte : article en baisse SANS négociation : rien (comme avant)', async ({ page }, info) => {
+test('N11 carte : article en baisse SANS négociation : pas de pastille de résultat ; depuis 060, « À négocier » seul (jamais « Accepter le nouveau prix »)', async ({ page }, info) => {
   await poserBase(page, { negociations: undefined });
   await page.addInitScript(() => { window.__mode.negociations = undefined; });
   await ouvrirCarte(page, 'art:art-beton');
-  await expect(zoneHausse(page, 'art-beton')).toBeHidden();
+  await expect(zoneHausse(page, 'art-beton')).toHaveAttribute('data-etat', 'negocier_seul');
+  await expect(zoneHausse(page, 'art-beton').locator('[data-decision="acceptee"]')).toHaveCount(0);
+  await expect(zoneHausse(page, 'art-beton').locator('[data-action="noter-resultat"]')).toHaveCount(0);
   await page.locator('.ta-grille[data-onglet="prix"] [data-role="articles"]').first().waitFor();
   await capturer(page, info, 'N11-sans-negociation');
 });

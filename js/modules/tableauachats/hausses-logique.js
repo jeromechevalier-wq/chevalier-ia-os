@@ -20,6 +20,11 @@ export const LIBELLES_DECISION = Object.freeze({ acceptee: '✓ Prix accepté', 
 /** Une couleur par décision (jetons du thème dans css/tableauachats.css) : Prix accepté vert (--succes), À négocier orange (--attention), Changer rouge (--retard). */
 export const CLASSES_PASTILLE = Object.freeze({ acceptee: 'ta-hausse-acceptee', a_negocier: 'ta-hausse-negocier', changer_fournisseur: 'ta-hausse-changer' });
 export const TEXTE_RETIRE_FILTRES = 'Retire les filtres pour décider';
+/** « À négocier » sur TOUT article (décision ferme de Jérôme du 06/12/2026, migration 060) : l'avertissement quand la base ne classe pas l'article en hausse. Il avertit, il ne bloque pas. */
+export const TEXTE_NEGOCIER_SANS_HAUSSE = 'Le logiciel ne l’a pas classé en hausse (prix stable ou en baisse sur la période). Tu peux quand même le négocier.';
+/** Aucun achat de l'article sur la période de l'espace (aucune ligne dans v_hausses_etat) : « – ⓘ » et cette bulle ; le bouton reste visible, grisé (la base refuserait : aucun_achat). */
+export const TEXTE_SANS_ACHAT_BULLE = 'Aucun achat de cet article sur la période de l’espace : il n’y a pas de prix à négocier pour l’instant.';
+export const TEXTE_SANS_ACHAT_LIBELLE = 'Prix à négocier : ';
 export const TEXTE_CHANGER = 'changer';
 export const TEXTE_EN_COURS = 'Enregistrement…';
 
@@ -75,22 +80,34 @@ export function phraseRetour(hausse, unite = '', negociation = null) {
 /**
  * Ce que montre la zone d'une carte. `hausse` : la ligne de v_hausses_etat de l'article (ou rien) ; `carte` : les chiffres de la carte (date et prix du dernier achat) ;
  * `ouvert` : la personne a cliqué « changer » sur la pastille. Rend :
- *  - { genre: 'rien' } : pas de ligne dans la base, ou pas en hausse ;
+ *  - { genre: 'rien' } : pas en hausse ET une négociation déjà lisible (sa pastille de résultat est montrée par hausses.js) ;
+ *  - { genre: 'sans_achat' } : pas de ligne dans la base (aucun achat sur la période) : bouton « À négocier » grisé + « – ⓘ » ;
+ *  - { genre: 'negocier_seul', phrase, actuelle, pastille } : pas en hausse (stable ou en baisse), pas de négociation : le bouton « À négocier » seul et son avertissement (060) ;
  *  - { genre: 'pastille', pastille } : décision en cours, rien à revoir ;
  *  - { genre: 'filtres', phrase } : il faudrait décider, mais un filtre ou un écart entre la carte et la base l'empêche (« Retire les filtres pour décider ») ;
  *  - { genre: 'boutons', phrase, actuelle } : les trois boutons (actuelle : la décision en cours quand on change d'avis).
  */
 export function etatZone({ hausse, carte, filtres, moi = '', ouvert = false, t = undefined, negociation = null } = {}) {
-  if (!hausse || hausse.en_hausse !== true) return { genre: 'rien' };
+  // 060 : pas de ligne dans la base (aucun achat sur la période de l'espace) : la carte garde sa zone, le bouton « À négocier » grisé et « – ⓘ » (jamais une zone qui disparaît).
+  if (!hausse) return { genre: 'sans_achat' };
   const pastille = hausse.decision && Object.hasOwn(LIBELLES_DECISION, hausse.decision)
     ? { decision: hausse.decision, libelle: LIBELLES_DECISION[hausse.decision], classe: CLASSES_PASTILLE[hausse.decision], qui: parQui(hausse.decide_par, moi), quand: jjmm(hausse.decide_le) }
     : null;
+  // La carte et la base doivent voir les MÊMES deux bouts (premier et dernier prix) : sinon la carte pourrait montrer une baisse sous des boutons de hausse.
+  const memeCarte = () => !filtresBloquent(filtres, t) && carte && carte.date_dernier === hausse.date_dernier && memePrix(carte.prix_dernier, hausse.prix_dernier)
+    && carte.date_premier === hausse.date_premier && memePrix(carte.prix_premier, hausse.prix_premier);
+  if (hausse.en_hausse !== true) {
+    // 060 : « À négocier » est proposé sur tout article acheté (prix stable ou en baisse compris) ; « Accepter le nouveau prix » reste réservé aux hausses.
+    // Une négociation déjà lisible (accord, refus, terminée, en discussion) garde la zone d'avant (« rien » : la pastille de son résultat, voir hausses.js).
+    if (negociation) return { genre: 'rien' };
+    if (pastille?.decision === 'a_negocier' && !ouvert) return { genre: 'pastille', pastille };
+    const aussiAcceptee = pastille?.decision === 'a_negocier' ? null : pastille;
+    if (!memeCarte()) return { genre: 'filtres', phrase: null, pastille: aussiAcceptee };
+    return { genre: 'negocier_seul', phrase: TEXTE_NEGOCIER_SANS_HAUSSE, actuelle: pastille?.decision === 'a_negocier' ? 'a_negocier' : null, pastille: aussiAcceptee };
+  }
   if (!hausse.a_traiter && pastille && !ouvert) return { genre: 'pastille', pastille };
   const phrase = phraseRetour(hausse, carte?.unite ?? '', negociation);
-  // La carte et la base doivent voir les MÊMES deux bouts (premier et dernier prix) : sinon la carte pourrait montrer une baisse sous des boutons de hausse.
-  const pret = !filtresBloquent(filtres, t) && carte && carte.date_dernier === hausse.date_dernier && memePrix(carte.prix_dernier, hausse.prix_dernier)
-    && carte.date_premier === hausse.date_premier && memePrix(carte.prix_premier, hausse.prix_premier);
-  if (!pret) return { genre: 'filtres', phrase, pastille: hausse.a_traiter ? null : pastille };
+  if (!memeCarte()) return { genre: 'filtres', phrase, pastille: hausse.a_traiter ? null : pastille };
   return { genre: 'boutons', phrase, actuelle: hausse.a_traiter ? null : hausse.decision };
 }
 
@@ -109,7 +126,8 @@ export const apresDecision = (hausse, decision, { moi = '', id = null, maintenan
 });
 
 /** « À négocier » (pastille de la barre, règle 4 du dessin) : les articles en hausse dont la décision en cours est « À négocier » et qui ne sont pas à revoir. */
-export const aNegocier = (hausses) => new Set((hausses ?? []).filter((x) => x.en_hausse && !x.a_traiter && x.decision === 'a_negocier').map((x) => x.article_fournisseur_id));
+// 060 : « À négocier » se décide aussi sur un article qui n'est pas en hausse : il compte dans la pastille (même règle que la colonne « État », etat-articles.js).
+export const aNegocier = (hausses) => new Set((hausses ?? []).filter((x) => !x.a_traiter && x.decision === 'a_negocier').map((x) => x.article_fournisseur_id));
 
 /**
  * Plan C8 (dessin validé, point 1) : « À traiter » (pastille de la barre) : les articles de v_hausses_a_traiter (en hausse, sans décision à jour, Poids € A : le MÊME

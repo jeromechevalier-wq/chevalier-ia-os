@@ -104,6 +104,7 @@
 .page-tableauachats .ta-hausse[hidden] { display: none; }
 .page-tableauachats .ta-hausse-boutons { display: flex; flex-wrap: wrap; gap: var(--esp-3); }
 .page-tableauachats .ta-hausse-bouton { white-space: nowrap; }
+.page-tableauachats .ta-hausse-bouton:disabled { opacity: .5; cursor: not-allowed; }
 .page-tableauachats .ta-hausse-bouton.ta-hausse-actuelle { border-color: var(--accent-trait); font-weight: var(--poids-moyen); }
 /* Plan C8 (dessin validé, point 2) : bouton « ⚑ Prévoir une négociation » (ex « À négocier », C13 du 01/12/2026) contour jaune, fond transparent (les deux autres boutons ne changent pas). */
 .page-tableauachats .ta-hausse-bouton.ta-hausse-bouton-negocier { border-color: var(--accent-trait); background: transparent; }
@@ -114,6 +115,9 @@
 .page-tableauachats .ta-hausse-phrase { margin: 0; font-size: var(--fs-petit); color: var(--attention); overflow-wrap: anywhere; }
 .page-tableauachats .ta-hausse-note { margin: 0; font-size: var(--fs-petit); color: var(--texte2); overflow-wrap: anywhere; white-space: pre-line; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 3; line-clamp: 3; overflow: hidden; } /* note de suivi (053) */
 .page-tableauachats .ta-hausse-filtres { margin: 0; font-style: italic; }
+/* 060 (« À négocier » sur tout article, 06/12/2026) : l'avertissement d'un article qui n'est pas en hausse (gris, il informe, il ne bloque pas) et « Prix à négocier : – ⓘ » d'un article sans achat. */
+.page-tableauachats .ta-hausse-avertissement { margin: 0; font-size: var(--fs-petit); color: var(--texte2); overflow-wrap: anywhere; }
+.page-tableauachats .ta-hausse-sans-achat { font-size: var(--fs-petit); color: var(--texte2); }
 .page-tableauachats .ta-hausse-ligne { margin: 0; display: flex; flex-wrap: wrap; align-items: center; gap: var(--esp-3); }
 .page-tableauachats .ta-hausse-pastille { display: inline-block; padding: 2px var(--esp-4); border-radius: var(--rayon-petit); font-size: var(--fs-petit); font-weight: var(--poids-moyen); color: var(--texte); overflow-wrap: anywhere; }
 .page-tableauachats .ta-hausse-acceptee { background: color-mix(in srgb, var(--succes) 30%, var(--panneau)); border: 1px solid var(--succes); }
