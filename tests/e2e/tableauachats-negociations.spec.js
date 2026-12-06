@@ -623,29 +623,6 @@ test('N5b « voir tout » vient de la MESURE, pas d\'un nombre de caractères : 
   await detail.locator('[data-action="reduire"]').click();
 });
 
-
-// ------------------------------------------------------------------ 060 : « À négocier » sur tout article : un article dont le prix n'est pas en hausse n'a pas de surcoût à récupérer
-test('3 Négociations : un article « À négocier » dont le prix n\'est pas en hausse : « En jeu sur un an » en « – ⓘ », la bulle dit « Pas de surcoût : le prix n’est pas en hausse sur la période. »', async ({ page }, info) => {
-  // art-beton est « en baisse » dans la base (v_hausses_etat du jeu) ; aucun surcoût de groupe : les deux cases sont vides, avec la nouvelle raison.
-  const baisse = ligneNeg({ decision_id: 'dn-baisse', article_fournisseur_id: 'art-beton', designation: 'Béton prêt à l’emploi', en_jeu_an: null, en_jeu_an_moyen: null, surcout_an: null, surcout_an_moyen: null, genre_en_jeu: null, reference_decision_id: 'ref-1' });
-  await poserBase(page, { negociations: [baisse] });
-  await ouvrirEcran(page);
-  const l = ligne(page, 'dn-baisse');
-  const PAS_DE_SURCOUT = 'Pas de surcoût : le prix n’est pas en hausse sur la période.';
-  await attendreManque(l.locator('td[data-role="en-jeu"]'), PAS_DE_SURCOUT);
-  await attendreManque(l.locator('td[data-role="en-jeu-moyen"]'), PAS_DE_SURCOUT);
-  expect(await texteVisible(l.locator('td[data-role="en-jeu"]'))).toBe('–');
-  await expect(l.locator('[data-action="noter-resultat"]')).toBeVisible(); // la ligne reste entière
-  await capturer(page, info, 'NT-3-en-jeu-sans-hausse');
-});
-
-test('3 Négociations : lecture de l\'état des hausses en panne : la raison d\'avant (jamais un faux « pas en hausse »)', async ({ page }) => {
-  const sans = ligneNeg({ decision_id: 'dn-inconnu', article_fournisseur_id: 'art-inconnu-des-hausses', designation: 'Article inconnu des hausses', en_jeu_an: null, en_jeu_an_moyen: null, surcout_an: null, surcout_an_moyen: null, genre_en_jeu: null, reference_decision_id: null });
-  await poserBase(page, { negociations: [sans] });
-  await ouvrirEcran(page);
-  await attendreManque(ligne(page, 'dn-inconnu').locator('td[data-role="en-jeu"]'), BULLES.nonRapproche);
-});
-
 // ------------------------------------------------------------------ N3-A (02/12/2026) : donnée manquante = « – » suivi d'un ⓘ (docs/consignes-ui.md)
 test('M9 négociation non rapprochée : les deux cases « En jeu » en « – ⓘ », la bulle dit la raison ENTIÈRE ; le tri par « En jeu » la garde en bas dans les deux sens ; jusqu\'à 4 ⓘ sur la ligne', async ({ page }, info) => {
   const jeu = jeuNegociations().map((x) => (x.decision_id === 'dn-gravier' ? { ...x, prix_moyen_avant: null, mois_couverts_avant: null } : x));

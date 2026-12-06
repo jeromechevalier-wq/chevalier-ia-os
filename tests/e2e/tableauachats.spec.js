@@ -864,6 +864,7 @@ test('6 Prix et hausses : un article sans aucun achat sur la période garde sa z
   await expect(zone).toBeVisible();
   await expect(zone).toHaveAttribute('data-etat', 'sans_achat');
   await expect(zone.locator('[data-decision="a_negocier"]')).toBeDisabled();
+  expect(Number(await zone.locator('[data-decision="a_negocier"]').evaluate((el) => getComputedStyle(el).opacity))).toBeLessThan(1); // réellement grisé
   const manque = zone.locator('[data-role="donnee-manquante"]');
   await expect(manque).toHaveCount(1);
   await expect(manque).toHaveText('–', { useInnerText: true });

@@ -244,17 +244,13 @@ export async function lireNegociationsPourCartes() {
 export async function lireEcranNegociations() {
   await connexionPrete();
   const base = clientBase();
-  const [n, d, h, f] = await Promise.all([
+  const [n, d, f] = await Promise.all([
     lireNegociations({}, base),
     lireDiscussionsSecours(base),
-    // 060 : « en hausse » de chaque article (v_hausses_etat), pour dire pourquoi « En jeu sur un an » est vide quand le prix n'est pas en hausse. Lecture DE SECOURS : sans elle, la raison d'avant.
-    base.lire(VUE_HAUSSES, { colonnes: ['article_fournisseur_id', 'en_hausse'], tri: ['article_fournisseur_id'] })
-      .then((r) => (r.tronque ? null : new Map((r.lignes ?? []).map((x) => [x.article_fournisseur_id, x.en_hausse === true])))).catch((e) => { console.warn('Négociations : état des hausses illisible', e?.code ?? e?.message); return null; }),
     base.lire(VUE_FOURN_FACTURES, { colonnes: COLONNES_FOURN_FACTURES, tri: [{ col: 'date_ref', asc: false }, 'facture_id'] })
       .then((r) => (r.tronque ? null : (r.lignes ?? []).map(enFacture))).catch((e) => { console.warn('Négociations : dépenses des fournisseurs illisibles', e?.code ?? e?.message); return null; }),
   ]);
-  const negociations = lignesEcran(n, d.lignes, d.lecture).map((l) => ({ ...l, en_hausse: h && h.has(l.article_fournisseur_id) ? h.get(l.article_fournisseur_id) : null }));
-  return { negociations, lectureDiscussions: d.lecture, factures: f };
+  return { negociations: lignesEcran(n, d.lignes, d.lecture), lectureDiscussions: d.lecture, factures: f };
 }
 
 /** Écran « Négociations » : l'état de l'accès à la base (connecté, non réglé, à renouveler, illisible), vérifié par la couche d'accès de la coque (comme l'écran des prix). */

@@ -57,7 +57,7 @@ async function decider(hausse, decision) {
  * de l'onglet ; `carte` : les chiffres affichés sur la carte (date et prix du dernier achat) ; `filtres` : les filtres du haut. Rend null s'il n'y a rien à montrer.
  */
 /** Refus de la porte qui disent que la carte n'est plus à jour : l'écran relit alors les prix (surPerime). */
-export const CODES_PERIMES = Object.freeze(['prix_change', 'pas_en_hausse']);
+export const CODES_PERIMES = Object.freeze(['prix_change', 'pas_en_hausse', 'aucun_achat']);
 export function zoneDecision({ articleId, carte, hausses, filtres, surDecision = () => {}, surPerime = () => {}, negociation = () => null, surResultat = () => {}, libelleMoyen = () => 'prix moyen' }) {
   const index = () => (hausses ?? []).findIndex((x) => x.article_fournisseur_id === articleId);
   // Vue absente ou illisible (043 pas installée, panne) : pas de zone, comme avant. Vue lue mais article sans ligne (aucun achat sur la période) : la zone reste, « – ⓘ » (060).
@@ -88,7 +88,7 @@ export function zoneDecision({ articleId, carte, hausses, filtres, surDecision =
       if (relu === false) toast(`${message}, mais la liste n’a pas pu être relue : actualise la page pour voir la carte à jour.`, { type: 'erreur' });
     } }, icone('handshake', { taille: 16 }), TEXTE_NOTER);
     // Plus en hausse (le prix a baissé grâce à la négociation) : la pastille du résultat reste, seule ; « changer » ne propose que « Noter le résultat » (les deux boutons de
-    // décision seraient refusés par la base : pas_en_hausse). Aucune négociation : rien, comme avant.
+    // décision seraient refusés par la base : pas_en_hausse). Aucune négociation lisible : « À négocier » seul (060), ou la zone « sans achat ».
     if (e.genre === 'rien') {
       if (!res) {
         // C5 : article « À négocier » ou « En discussion » qui n'est pas en hausse sur la période mais dont la carte existe : la pastille de son état, « Noter le résultat » et le lien, comme la colonne « État ».

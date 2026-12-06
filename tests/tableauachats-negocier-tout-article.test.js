@@ -1,14 +1,12 @@
 // « À négocier » sur TOUT article (décision ferme de Jérôme du 06/12/2026, migration 060) : la logique pure de la zone de décision d'une carte (hausses-logique.js),
-// la colonne « État » (etat-articles.js), la pastille « À négocier » (aNegocier) et la raison de « En jeu sur un an » (achatscommun/negociations.js, negociations-logique.js).
-// Le nom de chaque test commence par le numéro du point du brief : 2 la carte de Prix et hausses, 3 « En jeu sur un an » de Négociations, 4 cohérence entre écrans, 6 donnée manquante
+// la colonne « État » (etat-articles.js) et la pastille « À négocier » (aNegocier).
+// Le nom de chaque test commence par le numéro du point du brief : 2 la carte de Prix et hausses, 4 cohérence entre écrans, 6 donnée manquante
 // (le point 1, la base, est prouvé par outils/base/tests/62_negocier_tout_article.sql ; le point 5, functions-plateforme, n'a rien à faire). L'écran est vu dans tests/e2e/tableauachats.spec.js (mêmes numéros).
 import assert from 'node:assert/strict';
 import { test, describe } from 'node:test';
 import { BOUTONS_DECISION, TEXTE_NEGOCIER_SANS_HAUSSE, TEXTE_SANS_ACHAT_BULLE, aNegocier, etatZone } from '../js/modules/tableauachats/hausses-logique.js';
 import { etatArticle } from '../js/modules/tableauachats/etat-articles.js';
 import { filtresParDefaut } from '../js/modules/tableauachats/filtrage.js';
-import { TEXTES_MANQUANTS, raisonEnJeu } from '../js/modules/achatscommun/negociations.js';
-import { enJeuDe, bulleEnJeu, enNegociation } from '../js/modules/tableauachats/negociations-logique.js';
 
 const MOI = 'gestion@exemple.fr';
 const DEFAUT = filtresParDefaut();
@@ -64,34 +62,6 @@ describe('6 aucun achat sur la période : la zone reste, « – ⓘ » dit pourq
     assert.equal(etatZone({ hausse: undefined, carte: null, filtres: DEFAUT }).genre, 'sans_achat');
     assert.match(TEXTE_SANS_ACHAT_BULLE, /^Aucun achat de cet article sur la période/);
     assert.ok(TEXTE_SANS_ACHAT_BULLE.length > 20);
-  });
-});
-
-describe('3 « En jeu sur un an » d\'un article sans hausse : « – ⓘ » et sa raison', () => {
-  const ligne = (x = {}) => enNegociation({
-    decision_id: 'd1', article_fournisseur_id: 'a1', fournisseur: 'Fournisseur A', designation: 'Ciment', etat: 'a_negocier', prix_avant: 90, date_avant: '2026-11-20', reference_decision_id: null,
-    en_jeu_an: null, en_jeu_an_moyen: null, genre_en_jeu: null, ...x,
-  });
-  test('3 pas en hausse et aucun surcoût du groupe : « Pas de surcoût : le prix n’est pas en hausse sur la période. », sur les deux montants', () => {
-    const l = { ...ligne(), en_hausse: false };
-    assert.equal(raisonEnJeu(l), TEXTES_MANQUANTS.pasEnHausse);
-    assert.equal(raisonEnJeu(l, true), TEXTES_MANQUANTS.pasEnHausse);
-    assert.equal(enJeuDe(l, false).montant, null);
-    assert.equal(bulleEnJeu(l, false), 'Pas de surcoût : le prix n’est pas en hausse sur la période.');
-  });
-  test('3 un article en hausse, ou dont l\'état de hausse est inconnu (lecture manquante) : les raisons d\'avant, jamais la nouvelle', () => {
-    assert.notEqual(raisonEnJeu({ ...ligne(), en_hausse: true }), TEXTES_MANQUANTS.pasEnHausse);
-    assert.equal(raisonEnJeu({ ...ligne(), en_hausse: null }), TEXTES_MANQUANTS.nonRapproche);
-    assert.equal(raisonEnJeu(ligne()), TEXTES_MANQUANTS.nonRapproche);
-  });
-  test('3 un surcoût réel du groupe (un moins cher existe) reste affiché : le montant l\'emporte sur la raison', () => {
-    const l = { ...ligne({ en_jeu_an: 1000, genre_en_jeu: 'surcout' }), en_hausse: false };
-    assert.equal(raisonEnJeu(l), null);
-    assert.match(enJeuDe(l, false).montant, /1/);
-  });
-  test('3 la raison est écrite en toutes lettres : jamais de prénom ni de nom de client', () => {
-    assert.doesNotMatch(TEXTES_MANQUANTS.pasEnHausse, /[A-Z][a-z]+ (a|est)/);
-    assert.equal(TEXTES_MANQUANTS.pasEnHausse, 'pas de surcoût : le prix n’est pas en hausse sur la période');
   });
 });
 

@@ -88,3 +88,4 @@ begin
                        'date_prix_decision', v_e.date_dernier, 'variation_pct', v_e.variation_pct, 'remplace_id', case when v_trouve then v_d.id end));
   return v_id;
 end $$;
+do $$ begin perform set_config('app.utilisateur', '', false); end $$;
