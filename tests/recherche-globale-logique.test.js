@@ -69,15 +69,16 @@ describe('11 page Résultats dans un onglet de travail, types à gauche avec com
     assert.notEqual(posteDeChose('recherche/resultats/autre', lienDe).cle, p.cle);
     assert.equal(titreOnglet('x'.repeat(40)).length, 'Résultats : '.length + 24);
   });
-  test('11.5 la route ouvre son propre onglet à côté de l’onglet actif, et le retrouve au second passage', () => {
+  test('11.5 la route ouvre son propre onglet (famille « Recherche », B3 du 06/12/2026), et le retrouve au second passage ; une page du menu n’ajoute aucun onglet', () => {
     const magasin = creerMagasinPostes();
     const ctx = { entrees: [{ chemin: 'crm/personnes', libelle: 'Personnes' }], sousEntree: [], accueil: null, lienDe };
-    appliquerRoute(magasin, 'crm/personnes', { ...ctx, depuisMenu: true });
+    appliquerRoute(magasin, 'crm/personnes', ctx);
     appliquerRoute(magasin, 'recherche/resultats/point q', ctx);
-    assert.deepEqual(magasin.liste().map((x) => x.titre), ['Personnes', 'Résultats : point q']);
-    appliquerRoute(magasin, 'crm/personnes', { ...ctx, depuisMenu: true });
+    assert.deepEqual(magasin.liste().map((x) => x.titre), ['Résultats : point q']);
+    assert.equal(magasin.actif().famille, 'recherche');
+    appliquerRoute(magasin, 'crm/personnes', ctx);
     appliquerRoute(magasin, 'recherche/resultats/point q', ctx);
-    assert.equal(magasin.liste().length, 2, 'pas de doublon');
+    assert.equal(magasin.liste().length, 1, 'pas de doublon');
     assert.equal(magasin.actif().titre, 'Résultats : point q');
   });
   test('11.6 chaque type a son icône (les mêmes dans la liste et dans la page)', () => {

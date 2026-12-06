@@ -74,8 +74,8 @@ test('3b « Négociations » (négociation des hausses, PR B1) : sous « Hausses
   assert.ok(libelles.indexOf('Négociations') === libelles.indexOf('Hausses de prix') + 1, 'juste sous « Hausses de prix »');
 });
 
-test('4 « Articles à grouper » : nombre gris des suggestions de l’IA à valider ; ouvre Articles avec la pastille « Suggestions IA à valider » allumée', async () => {
-  const e = entree('Articles à grouper');
+test('4 « Articles à rapprocher » : nombre gris des suggestions de l’IA à valider ; ouvre Articles avec la pastille « Suggestions IA à valider » allumée', async () => {
+  const e = entree('Articles à rapprocher');
   assert.equal(e.chemin, 'achatsarticles/liste/suggestions');
   assert.equal(e.compteur.couleur, 'gris');
   const articles = ['a1', 'a2', 'a3', 'a4'].map((id) => ({ id }));
@@ -113,7 +113,7 @@ test('10 compteur : 0 = coche verte, inconnu (lecture en cours ou en échec) = r
   assert.equal(texteCompteur(0), '✓');
   assert.equal(texteCompteur(null), '');
   assert.equal(texteCompteur(53), '53');
-  // Mots autour du nombre (mécanisme gardé : « IA 94 » d'Articles à grouper s'en sert ; « Hausses de prix » montre le nombre seul depuis le plan C8) ; la coche reste seule à 0.
+  // Mots autour du nombre (mécanisme gardé : « IA 94 » d'Articles à rapprocher s'en sert ; « Hausses de prix » montre le nombre seul depuis le plan C8) ; la coche reste seule à 0.
   const hausses = { apres: 'nouvelles', apresUn: 'nouvelle' };
   assert.equal(texteCompteur(3, hausses), '3 nouvelles');
   assert.equal(texteCompteur(1, hausses), '1 nouvelle');

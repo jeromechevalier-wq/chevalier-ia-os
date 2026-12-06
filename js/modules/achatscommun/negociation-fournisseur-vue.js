@@ -97,7 +97,7 @@ function ligneArticle(r) {
 function tableauCadre(modele) {
   return h('div', { class: 'cs-defile' }, h('table', { class: 'nf-table', dataset: { role: 'table-negociation' } },
     h('thead', {}, h('tr', {},
-      h('th', { scope: 'col' }, 'Article'), h('th', { scope: 'col', class: 'nf-droite' }, 'Dernier prix'), h('th', { scope: 'col', class: 'nf-droite' }, enteteMoyen(modele.mois)),
+      h('th', { scope: 'col' }, 'Article fournisseur'), h('th', { scope: 'col', class: 'nf-droite' }, 'Dernier prix'), h('th', { scope: 'col', class: 'nf-droite' }, enteteMoyen(modele.mois)),
       h('th', { scope: 'col', class: 'nf-droite' }, 'Moins cher ailleurs'), h('th', { scope: 'col', class: 'nf-droite' }, 'Surcoût sur un an'))),
     h('tbody', {}, modele.aNegocier.map(ligneArticle))));
 }

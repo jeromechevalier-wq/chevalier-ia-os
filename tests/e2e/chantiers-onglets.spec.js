@@ -20,7 +20,8 @@ const entree = (page, chemin) => page.locator(`.menu a.menu-entree[data-chemin="
 const hash = (page) => page.evaluate(() => location.hash);
 const carte = (page, id) => page.locator(`article.carte-affaire[data-chantier="${id}"]`);
 const ligne = (page, id) => page.locator(`tr.ligne-liste[data-chantier="${id}"]`);
-const ongletListe = (page) => onglets(page).filter({ hasText: /^Chantiers$/ });
+// La liste n'a plus d'onglet (le menu = une page, 06/12/2026) : on y revient par le menu, son état est gardé dans la mémoire de page.
+const ongletListe = (page) => entree(page, 'achatschantiers/liste');
 const lectures = (page, chemin) => page.evaluate((c) => window.__appelsChantiers.filter((a) => a === c).length, chemin);
 
 const CHANTIER = 'Villa Orvaline';
@@ -107,7 +108,8 @@ async function versLaListe(page) {
   const lien = entree(page, 'achatschantiers/liste');
   const href = await lien.getAttribute('href');
   await lien.click();
-  await expect(actif(page)).toHaveAttribute('href', href);
+  await expect.poll(() => hash(page)).toBe(href); // le menu = une page : aucun onglet (06/12/2026)
+  await expect(actif(page)).toHaveCount(0);
   await expect(page.locator('article.carte-affaire, tr.ligne-liste').first()).toBeVisible();
 }
 async function enVueListe(page) {
@@ -131,11 +133,11 @@ test('A1 clic de ligne ou de carte ouvre l’onglet du chantier, un seul par cha
   await versLaListe(page);
   // l'étoile (un bouton de la carte) n'ouvre rien
   await carte(page, 'c1').locator('[data-action="basculer-favori"]').click();
-  expect(await noms(page)).toEqual(['Accueil', 'Chantiers']);
+  expect(await noms(page)).toEqual([]);
   // un clic sur la carte (Kanban)
   await carte(page, 'c1').locator('.carte-titre').click();
   await attendreFiche(page);
-  expect(await noms(page)).toEqual(['Accueil', 'Chantiers', TITRE_CHANTIER]);
+  expect(await noms(page)).toEqual([TITRE_CHANTIER]);
   await expect(actif(page)).toHaveAttribute('title', CHANTIER);
   expect(await sousNoms(page)).toEqual(['Fiche chantier']);
   expect(await hash(page)).toBe('#/achatschantiers/chantier/c1');
@@ -146,22 +148,23 @@ test('A1 clic de ligne ou de carte ouvre l’onglet du chantier, un seul par cha
   await enVueListe(page);
   await ligne(page, 'c1').locator('td').nth(3).click();
   await attendreFiche(page);
-  expect(await noms(page)).toEqual(['Accueil', 'Chantiers', TITRE_CHANTIER]);
+  expect(await noms(page)).toEqual([TITRE_CHANTIER]);
   // Entrée sur la ligne ; le menu « … » et l'étoile de la ligne n'ouvrent rien
   await ongletListe(page).click();
   await expect(ligne(page, 'c2')).toBeVisible();
   await ligne(page, 'c2').locator('[data-action="basculer-favori"]').click();
-  expect(await noms(page)).toEqual(['Accueil', 'Chantiers', TITRE_CHANTIER]);
+  await expect(ligne(page, 'c2').locator('[data-action="basculer-favori"]')).toHaveClass(/est-favori/); // l'étoile a fini (elle reprend le focus après sa relecture)
+  expect(await noms(page)).toEqual([TITRE_CHANTIER]);
   await ligne(page, 'c2').focus();
   await page.keyboard.press('Enter');
   await expect(actif(page)).toHaveAttribute('title', 'Atelier Sans Budget');
-  expect(await noms(page)).toEqual(['Accueil', 'Chantiers', TITRE_CHANTIER, 'Atelier Sans…']);
+  expect(await noms(page)).toEqual([TITRE_CHANTIER, 'Atelier Sans…']);
   // un chantier archivé ouvre sa fiche en lecture seule (Q5, 06/12/2026 : avant, il n'ouvrait rien) ; le détail est dans le test Q5
   await ongletListe(page).click();
   await page.locator('[data-vue="archives"]').click();
   await ligne(page, 'c4').locator('td').nth(3).click();
   await expect(actif(page)).toHaveAttribute('title', 'Ancien hangar');
-  expect(await noms(page)).toEqual(['Accueil', 'Chantiers', TITRE_CHANTIER, 'Atelier Sans…', 'Ancien hanga…']);
+  expect(await noms(page)).toEqual([TITRE_CHANTIER, 'Atelier Sans…', 'Ancien hanga…']);
 });
 
 test('A2 la fiche chantier montre chiffres clés, niveau, Résumé, Détails, factures reliées, dépenses par mois', async ({ page }) => {
@@ -292,7 +295,7 @@ test('A5 une facture reliée s’ouvre en sous-onglet partagé', async ({ page }
   await ligneFacture.locator('td').nth(2).click();
   await expect(page.locator('[data-action="accepter"]')).toBeVisible(); // la page Examiner du module Factures
   expect(await sousNoms(page)).toEqual(['Fiche chantier', 'FA-2026-0412']);
-  expect(await noms(page)).toEqual(['Accueil', 'Chantiers', TITRE_CHANTIER]); // pas de second onglet
+  expect(await noms(page)).toEqual([TITRE_CHANTIER]); // pas de second onglet
   expect(await hash(page)).toBe('#/achatsfactures/chantier/c1/a1');
   await capturerHaut(page, 'A5-sous-onglet-facture-ordinateur', 640);
   // retour à la fiche par le premier sous-onglet, puis la MÊME facture : toujours un seul sous-onglet de facture
@@ -308,7 +311,7 @@ test('A5 une facture reliée s’ouvre en sous-onglet partagé', async ({ page }
   expect(await sousNoms(page)).toEqual(['Fiche chantier', 'FA-2026-0412', 'FA-2026-0300']);
   await page.locator(`${SOUS} [data-role="fermer-sous-poste"]`).last().click(); // la croix du sous-onglet de la facture ouverte
   await expect.poll(() => sousNoms(page)).toEqual(['Fiche chantier', 'FA-2026-0412']);
-  expect(await noms(page)).toEqual(['Accueil', 'Chantiers', TITRE_CHANTIER]);
+  expect(await noms(page)).toEqual([TITRE_CHANTIER]);
 });
 
 test('A6 Modifier ouvre la fenêtre existante et la fiche se met à jour ; Archiver garde son geste', async ({ page }) => {
@@ -367,9 +370,11 @@ test('A8 le lien des factures sans chantier ouvre les factures', async ({ page }
   await capture(page, 'A8-sans-chantier-ordinateur', { clip: { x: 0, y: 0, width: 1280, height: 700 } });
   await lien.click();
   await expect(page.locator('tbody tr[data-facture]').first()).toBeVisible();
-  await expect(actif(page)).toHaveText('Factures');
+  await expect(actif(page)).toHaveCount(0); // une page : aucun onglet de liste
   expect(await hash(page)).toBe('#/achatsfactures/liste');
-  expect(await noms(page)).toContain('Atelier Sans…'); // l'onglet du chantier reste ouvert
+  expect(await noms(page)).toEqual([]); // la barre de la famille Fournisseurs : l'onglet du chantier y est CACHÉ, pas perdu
+  await ongletListe(page).click();
+  await expect.poll(() => noms(page)).toContain('Atelier Sans…'); // de retour dans Chantiers : l'onglet du chantier est toujours là
 });
 
 test('Q5 un chantier ARCHIVÉ s\'ouvre depuis les Archives : sa fiche dans l\'onglet, lecture seule, mention « Chantier archivé »', async ({ page }) => {
@@ -395,7 +400,7 @@ test('Q5 un chantier ARCHIVÉ s\'ouvre depuis les Archives : sa fiche dans l\'on
   await ligne(page, 'c4').focus();
   await page.keyboard.press('Enter');
   await expect(actif(page)).toHaveAttribute('title', 'Ancien hangar');
-  expect(await noms(page)).toEqual(['Accueil', 'Chantiers', 'Ancien hanga…']); // un seul onglet par chantier
+  expect(await noms(page)).toEqual(['Ancien hanga…']); // un seul onglet par chantier
 });
 
 test('Q6 « Voir les factures sans chantier » pose le filtre « Chantier non affecté » dans la liste : valeur dans « Filtres », pastille effaçable', async ({ page }) => {
@@ -404,7 +409,8 @@ test('Q6 « Voir les factures sans chantier » pose le filtre « Chantier non af
   await carte(page, 'c2').locator('.carte-titre').click();
   await attendreFiche(page, 'Atelier Sans…');
   await page.locator(`${FICHE_CH} [data-action="factures-sans-chantier"]`).click();
-  await expect(actif(page)).toHaveText('Factures');
+  await expect.poll(() => hash(page)).toBe('#/achatsfactures/liste');
+  await expect(actif(page)).toHaveCount(0);
   await expect(page.locator('tbody tr[data-facture]').first()).toBeVisible();
   // le filtre est posé : la phrase de la liste le dit, la facture reliée (a1) n'y est plus, les autres y sont
   const phrase = page.locator('.zone-phrase');
@@ -430,7 +436,7 @@ test('A9 repli sans coque et adresse du village inchangée', async ({ page }) =>
   const fenetre = page.locator('.voile-dialogue .dialogue');
   await expect(fenetre).toContainText('Modifier le chantier');
   await expect(fenetre.locator('[data-role="chantier-chiffres"]')).toBeVisible(); // la fenêtre garde son bloc de chiffres
-  expect(await noms(page)).toEqual(['Accueil', 'Chantiers']); // aucun onglet de chantier
+  expect(await noms(page)).toEqual([]); // aucun onglet de chantier
   await capture(page, 'A9-repli-ordinateur', { clip: { x: 0, y: 0, width: 1280, height: 800 } });
   await page.keyboard.press('Escape');
   await expect(page.locator('.voile-dialogue')).toHaveCount(0);
@@ -443,8 +449,8 @@ test('A9 (suite) l’adresse du village (liste/<id>) montre le seul chantier ; n
   expect(await hash(page)).toBe('#/achatschantiers/liste/c1');
   await page.locator('[data-chantier="c1"]').first().click();
   await attendreFiche(page);
-  expect(await noms(page)).toEqual(['Chantiers', TITRE_CHANTIER]);
-  // le clic sur l'onglet de la liste : la liste (celle du village), pas la fiche
+  expect(await noms(page)).toEqual([TITRE_CHANTIER]);
+  // le clic sur l'entrée de la liste au menu : la liste, pas la fiche
   await ongletListe(page).click();
   await expect(page.locator('[data-chantier="c1"]').first()).toBeVisible();
   expect(await hash(page)).toMatch(/^#\/achatschantiers\/liste/);
@@ -452,9 +458,9 @@ test('A9 (suite) l’adresse du village (liste/<id>) montre le seul chantier ; n
   await attendreFiche(page);
   // la croix de l'onglet du chantier le ferme vraiment
   await page.locator(`${BARRE} [data-role="fermer-poste"][aria-label="Fermer l’onglet ${CHANTIER}"]`).click();
-  await expect(actif(page)).toHaveText('Chantiers');
+  await expect(actif(page)).toHaveCount(0); // plus d'onglet : la dernière page affichée (la liste)
   await page.waitForTimeout(500);
-  expect(await noms(page)).toEqual(['Chantiers']);
+  expect(await noms(page)).toEqual([]);
 });
 
 test('A9 (suite) état de la liste gardé : retour sur la liste, recherche et vue gardées, données relues', async ({ page }) => {

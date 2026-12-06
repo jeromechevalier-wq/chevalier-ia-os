@@ -29,7 +29,7 @@ const COLONNES_AGENCES = [
   { cle: 'total_ht', titre: 'Total HT', format: 'euros2', droite: true }, { cle: 'derniere_facture', titre: 'Dernière facture', format: 'date', droite: true },
 ];
 const COLONNES_ARTICLES = [
-  { cle: 'nom', titre: 'Article' }, { cle: 'reference', titre: 'Référence' }, { cle: 'montant_ht', titre: 'Dépense HT', format: 'euros2', droite: true },
+  { cle: 'nom', titre: 'Article fournisseur' }, { cle: 'reference', titre: 'Référence' }, { cle: 'montant_ht', titre: 'Dépense HT', format: 'euros2', droite: true },
   { cle: 'part_pct', titre: 'Part', format: 'pourcent1', droite: true }, { cle: 'nb_lignes', titre: 'Lignes', format: 'entier', droite: true },
 ];
 const TRI_DEFAUT = { cle: 'total_ht', sens: 'desc' };

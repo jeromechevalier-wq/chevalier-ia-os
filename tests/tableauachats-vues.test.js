@@ -1,4 +1,4 @@
-// Vues « Par fournisseur », « Par mois » et « Par article de référence » de l'onglet « Lignes et articles » : calculs purs.
+// Vues « Par fournisseur », « Par mois » et « Par article interne » de l'onglet « Lignes et articles » : calculs purs.
 import { describe, it } from 'node:test'
 import { expect } from './_expect-tableauachats.js'
 import { enLigneAchat, depenseParMois, regrouperParFournisseurAchats, regrouperParReference, topFournisseurs, topReferences, SANS_REFERENCE } from '../js/modules/tableauachats/lignes.js'

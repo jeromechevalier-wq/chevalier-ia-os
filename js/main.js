@@ -30,11 +30,14 @@ import { demarrer as demarrerSocle, arreter as arreterSocle } from './modules/cr
 import { objectifsDepart as objectifsNeutres, CONFIG_NEUTRE } from './modules/crm/logique.js';
 import { h, icone, lirePreference, vider, remplir, toast } from './os/ui.js';
 import { afficherBandeauOrdinateur } from './os/bandeau-ordinateur.js';
+import { afficherBandeauServeurTest } from './os/bandeau-serveur-test.js';
+import { serveurDuNavigateur, SERVEUR_TEST, SERVEUR_PRODUCTION, modulesDuServeur, accueilDuServeurTest, compteDuServeur, besoinsDuServeur } from './os/serveur.js';
 import { monterModules, blocEchecMontage, EchecMontage } from './os/montage.js';
 import { saisieDeRoute } from './os/recherche-logique.js';
 
 appliquerTheme(lirePreference('theme', 'sombre'));
 demarrerPwa();
+afficherBandeauServeurTest(); // serveur de test (PR 2, 06/12/2026) : bandeau permanent sur le site de test, jamais sur la production
 afficherBandeauOrdinateur(); // pas de version téléphone (01/12/2026) : sur un petit écran tactile, rappel « zoome avec deux doigts », chez Jérôme comme chez les clients
 
 const racine = document.getElementById('app');
@@ -132,13 +135,16 @@ async function ouvrirSession(compte) {
   const generation = ++generationSession;
   const caches = lireModulesMasques(modulesMasquesEcranBrut()); // modules cachés (A51) : montés et démarrés, hors du menu ; jamais l'accueil
   const choix = modulesDeLaMaison(MODULES_TOUS, { titulaire: peutVoirConsole(compte), brut: modulesEcranBrut(), masques: caches.masques });
+  // Serveur de test (J5, 06/12/2026) : Achats et Courrier seulement ; ni Devis, ni village, ni Console. Les réglages `modules` et `besoins` de Firestore sont ceux de la production (partagés) : ils ne décident pas ici.
+  const serveurTest = serveurDuNavigateur() === SERVEUR_TEST;
+  if (serveurTest) { choix.modules = modulesDuServeur(choix.modules, SERVEUR_TEST); choix.accueil = accueilDuServeurTest(choix.modules); }
   for (const a of [...caches.avertissements, ...choix.avertissements]) console.warn(a);
   MODULES = choix.modules;
   modulesCachesSession = caches.masques;
   const village = portail ? { besoins: [], avertissements: [] } : lireBesoinsMaison(besoinsEcranBrut());
   for (const a of village.avertissements) console.warn(a);
-  besoinsVillage = village.besoins;
-  besoinsVillage = besoinsServis(village.besoins, [...MODULES.map((m) => m.prefixe), 'reglages']); // étape 2 (27/11/2026) : un besoin dont le module n'est pas allumé pour ce compte n'a jamais de maison
+  // serveur de test : jamais de village (réglage de Firestore, partagé avec la production)
+  besoinsVillage = besoinsServis(besoinsDuServeur(village.besoins, serveurTest ? SERVEUR_TEST : SERVEUR_PRODUCTION), [...MODULES.map((m) => m.prefixe), 'reglages']); // étape 2 (27/11/2026) : un besoin dont le module n'est pas allumé pour ce compte n'a jamais de maison
   besoinsMaison = besoinsVillage;
   afficherChargement();
   // Interrupteurs « Mon accueil » : lus seulement si la maison a un village (2 s au plus ; défauts : jeu allumé chez Jérôme, éteint dans la maison d'un client ; accueil classique depuis le 28/11/2026).
@@ -162,9 +168,10 @@ async function ouvrirSession(compte) {
   accueilMaison = besoinsVillage.length ? ROUTE_VILLAGE : choix.accueil; // logo, « Retour à l'accueil » et adresse vide : le village
   // Maison d'un client (reglages_maison/ecran.configuration_crm === 'neutre') : les objectifs neutres d'un nouvel espace, jamais ceux de Jérôme (« Flyers »…).
   const objectifsDepart = configurationNeutre() ? objectifsNeutres(CONFIG_NEUTRE) : [...apis.values()].flatMap((api) => api.objectifsDepart || []);
-  demarrerObjectifs(compte, objectifsDepart);
-  demarrerJournal(compte, ''); // le journal commun démarre avant le socle et les modules : tout ce qui écrit passe par lui
-  demarrerSocle(compte, '', { noyau: true }); // socle commun, racine ; le module Affaires démarre par-dessus en complet (cinq écouteurs, aucun doublon)
+  const compteDemarrage = compteDuServeur(compte, serveurTest ? SERVEUR_TEST : SERVEUR_PRODUCTION); // serveur de test : démarrage en lecture seule (rien n'est écrit dans Firestore, partagé avec la production)
+  demarrerObjectifs(compteDemarrage, objectifsDepart);
+  demarrerJournal(compteDemarrage, ''); // le journal commun démarre avant le socle et les modules : tout ce qui écrit passe par lui
+  demarrerSocle(compteDemarrage, '', { noyau: true }); // socle commun, racine ; le module Affaires démarre par-dessus en complet (cinq écouteurs, aucun doublon)
   for (const api of apis.values()) api.demarrer({ compte, cheminBase: '' }); // '' = racine (CRM de Jérôme) ; chez un client : cheminBaseClient(client)
   // Modules cachés (A51) : retirés du menu, du « + » et de la recherche de la coque, sans être démontés ; leurs routes restent servies (afficherRoute lit MODULES).
   let { modules: modulesCoquille, apis: apisCoquille } = modulesDeLaCoquille(MODULES, apis, { masques: caches.masques });

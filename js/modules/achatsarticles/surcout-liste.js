@@ -11,7 +11,7 @@ import { bilanSurcoutGroupe, comparerPrix, estLienValide, RAISONS_GROUPE } from 
 import { BULLES_FICHE_ARTICLE } from './fiche-article-logique.js';
 
 const NBSP = '\u00a0';
-export const TEXTE_INFO_SURCOUT = 'Ce que l’article coûte en trop sur un an : l’écart entre son prix et celui du moins cher du groupe, multiplié par la quantité achetée. Pour un groupe : la somme de ses articles. Le moins cher du groupe : 0 €.';
+export const TEXTE_INFO_SURCOUT = 'Ce que l’article coûte en trop sur un an : l’écart entre son prix et celui du moins cher de l’article interne, multiplié par la quantité achetée. Pour un article interne : la somme de ses articles. Le moins cher de l’article interne : 0 €.';
 export const TEXTE_SURCOUT_EN_LECTURE = 'Surcoût en cours de lecture';
 export const TEXTE_SURCOUT_PANNE = 'Les surcoûts n’ont pas pu être lus.';
 const majuscule = (t) => `${t.charAt(0).toUpperCase()}${t.slice(1)}`;
@@ -19,7 +19,7 @@ export const BULLES_SURCOUT = Object.freeze({
   'non-lu': 'Surcoût non lu : réessaie.',
   trop: 'Surcoût non affiché : la liste est trop longue pour être lue en entier. Aucun total partiel n’est montré.',
   'non-groupe': 'Pas de comparaison : cet article n’est pas rapproché d’un autre article. Rapproche-le pour voir ce qu’il coûte en trop.',
-  seul: 'Pas de comparaison : ce groupe n’a qu’un article validé, rien à comparer.',
+  seul: 'Pas de comparaison : cet article interne n’a qu’un article validé, rien à comparer.',
   comparaison: BULLES_FICHE_ARTICLE.conclusion, // la même phrase que la fiche
   article: BULLES_FICHE_ARTICLE.surcout, // la même phrase que la colonne « En trop par an » de la fiche
   G2: majuscule(RAISONS_GROUPE.G2.court),

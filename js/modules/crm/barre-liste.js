@@ -49,7 +49,7 @@ export function groupeChoixEtTri(choixFiltre, tri = null) {
 
 /**
  * Bouton « <nom de la vue> ▾ » : il sert de TITRE de l'écran (dans un `h1`) et ouvre la liste des vues (spec vues, listes et onglets, 5.1). Aucune liste ne le fabrique à la main.
- * `groupes` : [{ titre, vues: [{ id, nom, lisible, raison, retirable }] }] (un groupe sans vue n'est pas montré) ; `courante` : id de la vue affichée (une coche devant) ; `surChoix(id)`.
+ * `groupes` : [{ titre, vues: [{ id, nom, lisible, raison, retirable, nombre }] }] (un groupe sans vue n'est pas montré ; `nombre` facultatif : le chiffre écrit à droite du nom ; une fonction qui rend ce tableau est aussi acceptée, lue à chaque ouverture du menu) ; `courante` : id de la vue affichée (une coche devant) ; `surChoix(id)`.
  * Une vue illisible est grisée, non cliquable, avec un ⓘ dont la bulle est `raison` (écrite par l'écran) ; elle n'est jamais retirée de la liste.
  * PR P8 : `surEnregistrer` (facultatif) ajoute au pied du menu « + Enregistrer comme nouvelle vue… » ; une vue `retirable` (une vue de la personne, groupe « Mes vues ») porte une
  * petite corbeille qui appelle `surRetirer(id)`. Sans ces deux fonctions, le menu est celui d'avant.
@@ -62,7 +62,7 @@ export function boutonVue({ nom, groupes = [], courante = null, surChoix, surEnr
       let fermer = () => {};
       const corbeille = (v) => (v.retirable && surRetirer ? h('button', { type: 'button', class: 'bouton-icone menu-vue-retirer', role: 'menuitem', 'aria-label': `Retirer la vue : ${v.nom}`, title: 'Retirer cette vue', dataset: { action: 'retirer-vue', vue: v.id },
         onclick: () => { fermer(); surRetirer(v.id); } }, icone('trash-2', { taille: 14 })) : null);
-      for (const g of groupes.filter((x) => x.vues?.length)) {
+      for (const g of (typeof groupes === 'function' ? groupes() : groupes).filter((x) => x.vues?.length)) {
         items.push({ texte: g.titre });
         for (const v of g.vues) {
           if (v.lisible === false) {
@@ -72,7 +72,7 @@ export function boutonVue({ nom, groupes = [], courante = null, surChoix, surEnr
             items.push({ noeud: h('div', { class: 'menu-vue-perso', role: 'none', dataset: { vue: v.id } },
               h('button', { type: 'button', class: 'menu-pop-entree', role: 'menuitem', onclick: () => { fermer(); surChoix(v.id); } }, v.id === courante ? icone('check', { taille: 16 }) : null, v.nom), corbeille(v)) });
           } else {
-            items.push({ libelle: v.nom, icone: v.id === courante ? 'check' : null, action: () => surChoix(v.id) });
+            items.push({ libelle: v.nom, nombre: v.nombre, icone: v.id === courante ? 'check' : null, action: () => surChoix(v.id) });
           }
         }
       }

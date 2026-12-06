@@ -8,7 +8,6 @@
 import { surArticlesModifies } from './articles-modifies.js';
 import { h, icone, iconeInfo, remplir, valeurManquante } from '../../os/ui.js';
 import { creerBlocRepliable } from '../../os/bloc-repliable.js';
-import { cleDeListe } from '../../os/postes.js';
 import { lien, naviguer } from '../../os/router.js';
 import { verifierAcces } from '../../os/acces-base.js';
 import { creerFiche } from '../achatscommun/fiche.js';
@@ -116,11 +115,7 @@ function monter(conteneur, { refId, articleId = null, poste = null, mode, charge
 
   /** « Modifier » : la liste s'ouvre avec la fenêtre « Groupe » de cet article interne (la fenêtre est celle d'avant, avec toutes ses fonctions) ; la fiche se relit au retour. */
   function modifierGroupe() {
-    const adresse = adresseModifierGroupe(id);
-    try {
-      if (poste?.ouvrirOnglet) { poste.ouvrirOnglet({ cle: cleDeListe(ROUTE_LISTE), type: ROUTE_LISTE, titre: 'Tous les articles', adresse }); return; }
-    } catch (e) { console.warn('Fiche article : liste non ouverte', e?.message); }
-    naviguer(adresse);
+    naviguer(adresseModifierGroupe(id)); // une PAGE (la liste avec sa fenêtre « Groupe ») : aucun onglet n'est créé pour une liste (décision du 06/12/2026)
   }
   const boutonModifier = () => h('button', { type: 'button', class: 'bouton bouton-principal', dataset: { action: 'modifier-groupe' }, onclick: modifierGroupe }, icone('pencil', { taille: 16 }), 'Modifier');
 
@@ -178,7 +173,7 @@ function monter(conteneur, { refId, articleId = null, poste = null, mode, charge
     const detail = r.g.dernier?.detail ?? null;
     const nomGroupe = modele.nom;
     return h('div', { class: 'fa-surcout', dataset: { role: 'surcout-valeur', deux: '1' } },
-      lignesDeuxMontants({ titre: s.partiel ? 'Au moins, sur un an au même volume :' : TITRE_DEUX_MONTANTS_GROUPE.replace('du groupe ', ''), montants: r.montants, mois: r.g.mois, raisons: r.raisons, suites: r.suites, info }),
+      lignesDeuxMontants({ titre: s.partiel ? 'Au moins, sur un an au même volume :' : TITRE_DEUX_MONTANTS_GROUPE.replace('de l’article interne ', ''), montants: r.montants, mois: r.g.mois, raisons: r.raisons, suites: r.suites, info }),
       detail ? h('p', { class: 'aide', dataset: { role: 'calcul-ligne' } }, `Calcul : ${detail}`) : null,
       detailAchats({ resume: 'Voir les achats →', titre: `Détail du calcul · ${nomGroupe}`, calculs: liste, lettres: modele.lettres, groupe: true, libelle: nomGroupe, jour: fenetrePeriode().au,
         articles: new Map(modele.membres.map((m) => [m.id, m.designation])),
@@ -197,7 +192,7 @@ function monter(conteneur, { refId, articleId = null, poste = null, mode, charge
     const lettreRang = (l) => modele.membres.find((m) => m.lettre === l)?.rang ?? 0;
     return [
       { cle: 'unite', libelle: 'Unité', valeur: modele.unite || '—', ...(modele.unite ? {} : { manque: 'Unité non renseignée sur l’article interne.' }) },
-      { cle: 'groupe', libelle: 'Groupe', valeur: h('span', { class: 'badge badge-succes' }, `Groupe · ${r.groupe}`) },
+      { cle: 'groupe', libelle: 'Article interne', valeur: h('span', { class: 'badge badge-succes' }, `Article interne · ${r.groupe} articles fournisseurs`) },
       { cle: 'prix-moyen', libelle: `Prix moyen ${periodeAchats()} mois`, ...(r.prixMoyen === null ? manque(lecture ? BULLES.surcoutNonLu : BULLES.moyen) : { valeur: eurosPrix(r.prixMoyen) }) },
       { cle: 'plus-bas', libelle: 'Plus bas', ...(r.plusBas ? { valeur: h('span', {}, eurosPrix(r.plusBas.prix), ' ', pastilleLettre(r.plusBas.lettre, lettreRang(r.plusBas.lettre))) } : manque(lecture ? BULLES.surcoutNonLu : BULLES.depense)) },
       { cle: 'dernier', libelle: 'Dernier prix', ...(r.dernier ? { valeur: h('span', {}, eurosPrix(r.dernier.prix), ' ', pastilleLettre(r.dernier.lettre, lettreRang(r.dernier.lettre))) } : manque(lecture ? BULLES.surcoutNonLu : BULLES.depense)) },
@@ -254,7 +249,7 @@ function monter(conteneur, { refId, articleId = null, poste = null, mode, charge
     const plusCher = m.ecart && !m.moinsCher ? modele.membres.find((y) => y.moinsCher) : null;
     prix.mettre({ corps: [
       h('p', { dataset: { role: 'dernier-prix-lu' } }, h('b', {}, 'Dernier prix'), ' ', derniere ? `${eurosPrix(derniere.prix)} · le ${dateFr(derniere.date)}` : valeurManquante(BULLES.prix, 'Dernier prix')),
-      m.moinsCher ? h('p', { class: 'aide', dataset: { role: 'ecart-lu' } }, 'C’est le moins cher du groupe.')
+      m.moinsCher ? h('p', { class: 'aide', dataset: { role: 'ecart-lu' } }, 'C’est le moins cher de l’article interne.')
         : m.ecart && plusCher ? h('p', { class: 'aide', dataset: { role: 'ecart-lu' } }, `${eurosPrix(m.ecart.euros)} de plus que le moins cher (`, pastilleLettre(plusCher.lettre, plusCher.rang), `, ${eurosPrix(plusCher.prix)}).`)
           : h('p', { class: 'aide', dataset: { role: 'ecart-lu' } }, valeurManquante(BULLES.ecart, 'Écart'))] });
     const ouvrable = sousOngletsPossibles();
@@ -266,7 +261,7 @@ function monter(conteneur, { refId, articleId = null, poste = null, mode, charge
     } else if (lignesLu.length === 0) {
       factures.mettre({ info: infoFactures, resume: valeurManquante(BULLES.depense, 'Factures'), corps: h('p', { class: 'aide', dataset: { role: 'aucune-facture-lu' } }, valeurManquante(BULLES.depense, 'Factures'), ' Aucun achat de cet article.') });
     } else {
-      const surFacture = (l) => { if (!l.facture) return null; return () => { try { poste.ouvrirOnglet(posteDeArticle(id, modele.nom, { facture: l.facture })); } catch (e) { console.warn('Article lu : facture non ouverte', e?.message); } }; };
+      const surFacture = (l) => { if (!l.facture) return null; return () => { try { poste.ouvrirOnglet(posteDeArticle(id, modele.nom, { facture: l.facture })); } catch (e) { console.warn('Article fournisseur : facture non ouverte', e?.message); } }; };
       factures.mettre({ info: infoFactures, resume: String(lignesLu.length), corps: [
         h('div', { class: 'zone-tableau' }, h('table', { class: 'tableau fa-table', dataset: { role: 'factures-lu' } },
           h('thead', {}, h('tr', {}, h('th', { scope: 'col' }, 'N°'), h('th', { scope: 'col' }, 'Date'), h('th', { scope: 'col', class: 'montant' }, 'Qté'), h('th', { scope: 'col' }, 'Chantier'), h('th', { scope: 'col', class: 'montant' }, 'Prix HT'))),
@@ -286,7 +281,7 @@ function monter(conteneur, { refId, articleId = null, poste = null, mode, charge
       disposition: {
         ecran: ECRAN_ARTICLE_LU, groupes: [],
         entete: () => h('header', { class: 'ff-tete' }, avatar(`${m.lettre} ${m.designation}`),
-          h('div', { class: 'ff-titre' }, h('h2', { tabIndex: -1, dataset: { role: 'fiche-titre' } }, pastilleLettre(m.lettre, m.rang), ' ', m.designation), h('p', { class: 'aide' }, `Article lu sur les factures de ${m.fournisseur}`)),
+          h('div', { class: 'ff-titre' }, h('h2', { tabIndex: -1, dataset: { role: 'fiche-titre' } }, pastilleLettre(m.lettre, m.rang), ' ', m.designation), h('p', { class: 'aide' }, `Article fournisseur sur les factures de ${m.fournisseur}`)),
           h('div', { class: 'ff-actions' })),
         bandeau: null, gauche: [resume.element], droite: [prix.element, factures.element],
       },

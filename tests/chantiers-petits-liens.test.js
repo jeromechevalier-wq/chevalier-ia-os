@@ -55,8 +55,8 @@ describe('Q6 filtre demandé à la liste des Factures', () => {
 
   test('Q6 le lien de la fiche pose la demande avant d\'ouvrir la liste, et la liste la lit', () => {
     const fiche = sansComm(lire('js/modules/achatschantiers/fiche-chantier.js'));
-    assert.match(fiche, /demanderFiltreFactures\(FILTRE_SANS_CHANTIER\);[\s\S]*poste\.ouvrirOnglet\(\{ cle: cleDeListe\('factures'\)/);
-    assert.match(fiche, /naviguer\(ROUTE_FACTURES\)/); // repli gardé
+    assert.match(fiche, /demanderFiltreFactures\(FILTRE_SANS_CHANTIER\);\s*naviguer\(ROUTE_FACTURES\)/); // une PAGE : aucun onglet de liste (B1 du 06/12/2026)
+    assert.doesNotMatch(fiche, /cleDeListe/);
     const ecrans = sansComm(lire('js/modules/achatsfactures/ecrans.js'));
     assert.match(ecrans, /etatDepartAvecDemande\(etatDepartDuPoste\(poste\?\.etat \?\? null, v\.vue\), v\.vue, prendreFiltreFacturesDemande\(\)\)/);
     // le module Chantiers n'importe pas le module Factures : il passe par achatscommun

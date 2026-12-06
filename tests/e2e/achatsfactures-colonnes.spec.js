@@ -234,7 +234,7 @@ test('P8.13 retirer une de mes vues : corbeille, confirmation, la vue quitte « 
   expect((await appelsPreferences(page)).at(-1)).toEqual({ fonction: 'retirer_preference_personne', corps: { p_genre: 'vue', p_type_liste: 'facture', p_cle: 'Vue à retirer' } });
   expect(await lignesPreferences(page)).toEqual([]);
   await boutonVue(page).click();
-  await expect(menuVues(page).locator('.menu-pop-texte')).toHaveText(['Vues fournies']); // le groupe vide n'est plus montré
+  await expect(menuVues(page).locator('.menu-pop-texte')).toHaveText(['Vues fournies']); // l’article interne vide n'est plus montré
 });
 
 test('P8.14 cas d’erreur de la porte : lecture en panne = colonnes par défaut et ⓘ, la liste marche ; écriture en panne = message clair, le choix reste à l’écran ; vue non enregistrée = message dans la fenêtre', async ({ page }) => {

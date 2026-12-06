@@ -26,7 +26,7 @@ export const EXPLICATION = 'Tes chiffres d’achats et de chantiers, tirés de t
 export const AIDE = 'Les tableaux de bord de tes achats et de tes chantiers, lus dans la base.';
 export const ONGLETS = [
   { cle: 'dirigeant', libelle: 'Dirigeant' }, { cle: 'pilotage', libelle: 'Pilotage' }, { cle: 'liste', libelle: 'Liste des factures' },
-  { cle: 'prix', libelle: 'Prix et hausses' }, { cle: 'lignes', libelle: 'Lignes et articles' }, { cle: 'fournisseurs', libelle: 'Fournisseurs et agences' },
+  { cle: 'prix', libelle: 'Prix et hausses' }, { cle: 'lignes', libelle: 'Lignes et articles fournisseurs' }, { cle: 'fournisseurs', libelle: 'Fournisseurs et agences' },
 ];
 const ONGLETS_FACTURES = ['dirigeant', 'pilotage', 'liste']; // les onglets qui affichent les factures et les chantiers
 const STATUTS = [STATUT_A_VALIDER, 'Acceptée', 'Refusée'];
@@ -288,6 +288,7 @@ export function rendreEcran(conteneur, { lire = lireDonnees, lireLesPrix = lireP
     majBarre(); majFiltres(); majContenu();
   }
   function actualiser() {
+    if (ctx.vues?.avis && !ctx.vues.avisIllisible) ctx.vues.avis = null; // l'avis de la page à vues (changement de vue, conversion) ne survit pas à « Actualiser »
     // Négociation (PR 899, mineur 5 et 6) : « Actualiser » relit aussi le cadre du fournisseur ouvert et la case « Économies obtenues ».
     if (onglet === 'fournisseurs') { oublierCadreFournisseur(); chargerLesFournisseurs(); chargerLesPrix(); } else if (onglet === 'prix' || onglet === 'lignes') chargerLesPrix(); else { etats.economies?.rafraichir?.(); charger(); }
   }

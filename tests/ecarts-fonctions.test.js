@@ -7,7 +7,7 @@ import { readFileSync } from 'node:fs';
 
 const lire = (chemin) => readFileSync(new URL(`../${chemin}`, import.meta.url), 'utf8');
 const exports_ = (source) => new Set([...source.matchAll(/^export const ([A-Za-z_]\w*)\s*=\s*(.*)$/gm)]
-  .filter(([, , reste]) => /^(onCall|onRequest|onSchedule|onDocument\w+|appel\w+|\w+\s*\?\s*(onCall|onSchedule))/.test(reste.trim()))
+  .filter(([, , reste]) => /^(onCall|onRequest|onSchedule|onDocument\w+|appel\w+|\w+\s*\?\s*(onCall|onRequest|onSchedule))/.test(reste.trim()))
   .map(([, nom]) => nom));
 
 const jerome = exports_(lire('functions/src/index.js'));
@@ -36,6 +36,7 @@ const RESERVEES_JEROME = {
   reseauxsociauxBuffer: 'ÉCART connu : lecture Buffer, clé personnelle de Jérôme, absente chez les clients (une clé par client demanderait un secret par client)',
   reseauxsociauxMesuresHebdo: 'ÉCART connu : relevé hebdomadaire (lundi 06:00) des chiffres des posts LinkedIn de Jérôme dans `reseauxsociaux_mesures`, même raison que `reseauxsociauxBuffer` (clé Buffer personnelle)',
   depotdocument: 'ÉCART connu (17/11/2026) : lien d\'envoi temporaire d\'un fichier par l\'assistant (outil `demander_lien_depot`), d\'abord chez Jérôme ; chez les clients il faudrait le brancher dans functions-plateforme/ avec une adresse par client (voir .github/A-FAIRE.md)',
+  basePorteTest: 'normal : porte de la base de TEST du serveur de test du premier client (PR 2 du 06/12/2026, spec « environnement-test »), seulement dans le projet d\'une maison qui a sa propre base ; la plateforme des clients n\'a ni site de test ni Cloud SQL (déclarée seulement si SERVEUR_TEST_ACTIF=oui)',
   consoleEtat: 'normal : outil d\'exploitation de Jérôme, réservé par décision du 16/11/2026 (module Console, docs/console.md)',
   consoleVersions: 'normal : outil d\'exploitation de Jérôme (versions des bâtiments, Console phase 2 du 28/11/2026), réservé par décision du 16/11/2026 (module Console, docs/console.md)',
   consoleBatiments: 'normal : outil d\'exploitation de Jérôme (registre privé des bâtiments, appartements et relevés, Console phase 2 du 28/11/2026), réservé par décision du 16/11/2026 (module Console, docs/console.md)',
