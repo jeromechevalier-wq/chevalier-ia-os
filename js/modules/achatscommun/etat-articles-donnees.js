@@ -1,5 +1,6 @@
 // Module Achats (commun) : LIRE l'état (Prix et hausses) d'un petit ensemble d'articles, pour la fiche de l'article (une pastille par fournisseur, PR « pastilles par fournisseur », 06/12/2026).
-// Trois lectures existantes, filtrées sur les articles de la fiche, l'une APRÈS l'autre (jamais plus de lectures en même temps) : v_hausses_etat (la décision et la hausse), v_negociations et v_discussions.
+// Lectures existantes, filtrées sur les articles de la fiche : v_hausses_etat (la décision et la hausse), puis v_negociations, puis (seulement s'il y a une négociation) v_discussions avec ses notes de suivi
+// (v_discussions_suivi, lue en parallèle des discussions) : jusqu'à 4 requêtes, deux seulement dans le cas courant d'un article sans négociation.
 // AUCUNE migration, aucune vue nouvelle, aucune écriture. La règle d'état n'est pas ici (etat-articles.js), seulement la lecture.
 // Contrat : { hausses: [] | null, negociations: [] | null }. Vue absente (base sans 043, 048 ou 052) = [] (jamais null : sinon un espace sans la migration afficherait « – ⓘ » partout). Lecture
 // tronquée ou en panne = null. Une reconnexion à faire remonte (comme les autres lectures de la fiche) ; tout le reste est attrapé : cette fonction ne lève jamais d'autre erreur.
@@ -29,6 +30,7 @@ async function lireHausses(ids, c) {
 async function lireNegociationsJointes(ids, c) {
   try {
     const n = await lireNegociations({ articles: ids }, c); // vue absente : [] ; panne ou lecture tronquée : lève
+    if (!n.length) return []; // aucune négociation : inutile de lire v_discussions ni v_discussions_suivi (une ligne de discussion sans négociation est ignorée par lignesEcran)
     let lignes = [];
     let lecture = 'ok';
     try {

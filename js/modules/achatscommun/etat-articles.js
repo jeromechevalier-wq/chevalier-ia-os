@@ -2,7 +2,7 @@
 // (PR « pastilles par fournisseur », 06/12/2026) pour que la fiche de l'article (module achatsarticles) montre la même pastille sans importer tableauachats : une seule règle, écrite ici.
 // Une seule règle d'état par article, celle des cartes et des pastilles-filtres (v_hausses_etat pour la décision, v_negociations jointe à v_discussions pour la négociation) :
 // rien n'est recalculé autrement. Les mots et les couleurs sont ceux de la table des négociations (LIBELLES_ETAT_DISCUSSION, mêmes classes de pastille).
-import { LIBELLES_ETAT_DISCUSSION } from '../achatscommun/negociations.js';
+import { LIBELLES_ETAT_DISCUSSION } from './negociations.js';
 import { negociationDe } from './negociations-lignes.js';
 
 /** Du plus urgent au moins urgent (décision du propriétaire du 03/12/2026) : le rang sert à choisir l'état d'une ligne de plusieurs articles ET au tri de la colonne. */

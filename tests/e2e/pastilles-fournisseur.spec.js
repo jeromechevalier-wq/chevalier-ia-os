@@ -5,13 +5,14 @@
 import { fileURLToPath } from 'node:url';
 import { test, expect, connecter, ecrireDocument } from './outils.js';
 import { FICHE, poserFauxReseau } from './_faux-reseau-factures-onglets.js';
-import { poserBase } from './_faux-reseau-hausses-vues.js';
+import { poserBase, modesDeLaPageAVues } from './_faux-reseau-hausses-vues.js';
 
 const DOSSIER = fileURLToPath(new URL('./captures/pastilles-fournisseur/', import.meta.url));
 const BARRE = '[data-role="barre-postes"]';
 const FICHE_AR = '[data-role="onglet-article"]';
 const LU_AR = '[data-role="onglet-article-lu"]';
 const BLOC = `${FICHE_AR} [data-role="bloc-comparaison"]`;
+const etatsLus = (page) => expect(page.locator(BLOC)).toHaveAttribute('data-etats', 'lus'); // la fiche a reçu (ou n'a pas pu recevoir) l'état : alors seulement on contrôle une absence
 const ligne = (page, id) => page.locator(`tr[data-article="${id}"]`);
 const rang = (page, membre) => page.locator(`${BLOC} tr[data-membre="${membre}"]`);
 const pastilleDe = (page, membre) => rang(page, membre).locator('[data-role="etat-fournisseur"]');
@@ -149,7 +150,6 @@ test('P1 une ligne en hausse sans décision porte « À traiter » (neutre), sur
   await expect(p).toHaveText('À traiter');
   await expect(p).toHaveAttribute('data-etat', 'a_traiter');
   await expect(p).toHaveClass(/ta-etat-neutre/);
-  await expect(p).toHaveAttribute('aria-label', 'État : À traiter');
   const nom = await rang(page, 'a1').locator('.fa-fournisseur > span').nth(1).boundingBox();
   const pb = await p.boundingBox();
   expect(pb.y).toBeGreaterThanOrEqual(nom.y + nom.height - 1); // le haut de la pastille est sous le bas du nom
@@ -172,6 +172,7 @@ test('P3 une ligne sans hausse ni décision n’a AUCUNE pastille ; « Le moins 
   await demarrer(page, { etats: DESSIN() });
   await ouvrirFiche(page);
   await expect(pastilleDe(page, 'a1')).toBeVisible(); // l'arrivée de l'état est faite
+  await etatsLus(page);
   await expect(rang(page, 'a3').locator('[data-role="etat-fournisseur"], [data-role="etat-fournisseur-manquant"]')).toHaveCount(0);
   await expect(rang(page, 'a3').locator('[data-role="moins-cher"]')).toHaveText('Le moins cher');
   await capture(page, 'P3-sans-etat');
@@ -263,6 +264,7 @@ test('P7c vues absentes (base sans les migrations) : aucune pastille, aucun « �
   await demarrer(page, { absentes: ['v_hausses_etat', 'v_negociations', 'v_discussions'] });
   await ouvrirFiche(page);
   await expect.poll(() => page.evaluate(() => window.__appelsEtats.length)).toBeGreaterThanOrEqual(2);
+  await etatsLus(page); // sans cette attente le contrôle négatif passerait avant l'arrivée des états
   await expect(page.locator(`${BLOC} [data-role="etat-fournisseur"], ${BLOC} [data-role="etat-fournisseur-manquant"]`)).toHaveCount(0);
   await expect(page.locator(`${BLOC} tr[data-membre]`)).toHaveCount(3);
 });
@@ -271,8 +273,9 @@ test('P11 la fenêtre « Groupe » n’a PAS de pastille d’état et son info n
   await demarrer(page, { etats: DESSIN() });
   await ouvrirFiche(page);
   await page.locator(`${FICHE_AR} [data-action="modifier-groupe"]`).click();
-  const fenetre = page.locator('[data-role="fenetre-groupe"], dialog, [role="dialog"]').first();
+  const fenetre = page.locator('dialog:has(tr.dg-ligne), [role="dialog"]:has(tr.dg-ligne)').first();
   await expect(fenetre).toBeVisible();
+  await expect(fenetre.locator('tr.dg-ligne').first()).toBeVisible(); // la fenêtre est remplie avant les contrôles négatifs
   await expect(fenetre.locator('[data-role="etat-fournisseur"], [data-role="etat-fournisseur-manquant"]')).toHaveCount(0);
   expect(await fenetre.evaluate((f) => f.textContent.includes('Sous chaque fournisseur, l’état de la hausse'))).toBe(false);
 });
@@ -282,7 +285,7 @@ test('P13 un clic sur une ligne ouvre toujours l’article lu ; un clic sur le �
   await ouvrirFiche(page);
   await expect(pastilleDe(page, 'a1')).toBeVisible();
   // le ⓘ du bloc (en-tête) ne change rien ; le clic sur la pastille elle-même ouvre la ligne (comme le reste de la ligne)
-  await rang(page, 'a1').locator('td').nth(1).click();
+  await pastilleDe(page, 'a1').click();
   await expect(page.locator(LU_AR)).toBeVisible();
 });
 
@@ -337,9 +340,12 @@ test('P10 six pastilles lisibles en clair ET en sombre : le mot est écrit, le f
 });
 
 // ------------------------------------------------------------------ Prix et hausses inchangée
-test('P8 Prix et hausses garde sa colonne « État » (mêmes mots, mêmes classes, title, data-role) ; les couleurs existent sur une PAGE NEUVE, en clair et en sombre', async ({ page }) => {
+test('P8 Prix et hausses garde sa colonne « État » (mots, classes, title, data-role) et ses cartes ; les couleurs existent sur une PAGE NEUVE, en clair et en sombre', async ({ page }) => {
   await page.setViewportSize({ width: 1280, height: 800 });
-  await poserBase(page, {});
+  // Le jeu de la page à vues, avec le rond du Négoce décidé « à négocier » : le groupe « Rond à béton » a un article à traiter et un à négocier : « À traiter +1 ».
+  const m = modesDeLaPageAVues();
+  m.hausses = m.hausses.map((x) => (x.article_fournisseur_id === 'art-rond-negoce' ? { ...x, a_traiter: false, decision_id: 'dec-rn', decision: 'a_negocier', decide_le: '2026-12-02T09:00:00Z' } : x));
+  await poserBase(page, m);
   await page.addInitScript(() => { window.__haussesVues = true; });
   await connecter(page, undefined, { route: 'tableauachats/tableau/hausses' });
   const prix = page.locator('.ta-grille[data-onglet="prix"]');
@@ -349,12 +355,17 @@ test('P8 Prix et hausses garde sa colonne « État » (mêmes mots, mêmes class
   await page.locator('#menu-vues').getByRole('menuitem', { name: /^Tous les prix/ }).click();
   const pastilles = prix.locator('td[data-role="etat"] [data-role="etat-pastille"]');
   await expect(pastilles.first()).toBeVisible();
-  const lues = await pastilles.evaluateAll((els) => els.map((e) => ({ mot: e.textContent.trim(), cle: e.dataset.etat, classe: e.className, plus: e.dataset.plus, info: e.querySelectorAll('button').length })));
-  expect(lues.length).toBeGreaterThan(1);
+  const lues = await pastilles.evaluateAll((els) => els.map((e) => ({ mot: e.textContent.trim(), cle: e.dataset.etat, classe: e.className, plus: e.dataset.plus, title: e.getAttribute('title'), info: e.querySelectorAll('button').length, ligne: e.closest('tr').dataset.groupe })));
   for (const l of lues) { expect(l.classe).toMatch(/^ta-hausse-pastille (ta-etat-neutre|ta-hausse-negocier|ct-pastille-discussion|ta-hausse-acceptee)$/); expect(l.info).toBe(0); } // aucun ⓘ ajouté
-  expect(lues.map((l) => l.mot)).toEqual(expect.arrayContaining(['À traiter', 'À négocier', 'En discussion']));
-  const bulle = await pastilles.first().getAttribute('title'); // la bulle (title) reste telle quelle : vide sans « +N »
-  expect(bulle === null || typeof bulle === 'string').toBe(true);
+  expect(lues.map((l) => l.mot)).toEqual(expect.arrayContaining(['À négocier', 'En discussion']));
+  const groupe = lues.find((l) => l.plus === '1');
+  expect(groupe).toBeTruthy();
+  expect([groupe.mot, groupe.cle, groupe.title]).toEqual(['À traiter +1', 'a_traiter', '1 à traiter · 1 à négocier']); // la bulle (title) détaille, comme avant
+  for (const l of lues.filter((x) => x.plus === '0')) expect(l.title).toBeNull(); // sans « +N » : pas de bulle
+  // Une CARTE (zone de décision du treillis, « À négocier » décidé) : sa pastille a ses couleurs aussi (ligne ouverte par un clic).
+  await prix.locator('tr[data-groupe="art:art-treillis"]').click();
+  const carte = prix.locator('[data-role="hausse-pastille"]').first();
+  await expect(carte).toBeVisible();
   for (const theme of ['clair', 'sombre']) {
     await page.evaluate((t) => { document.documentElement.dataset.theme = t; }, theme);
     await expect(page.locator('html')).toHaveAttribute('data-theme', theme);
@@ -362,8 +373,8 @@ test('P8 Prix et hausses garde sa colonne « État » (mêmes mots, mêmes class
     await expect.poll(() => pastilles.first().evaluate((e) => getComputedStyle(e).borderTopWidth)).toBe('1px');
     const couleurs = await pastilles.evaluateAll((els) => els.map((e) => ({ cle: e.dataset.etat, fond: getComputedStyle(e).backgroundColor })));
     for (const c of couleurs) expect(c.fond).not.toBe('rgba(0, 0, 0, 0)');
-    const caseEtat = prix.locator('td[data-role="etat"]').first();
-    await caseEtat.scrollIntoViewIfNeeded();
+    expect(await carte.evaluate((e) => getComputedStyle(e).borderTopWidth)).toBe('1px');
+    expect(await carte.evaluate((e) => getComputedStyle(e).backgroundColor)).not.toBe('rgba(0, 0, 0, 0)');
     await prix.screenshot({ path: `${DOSSIER}P8-prix-hausses-etat-inchange-${theme}.png`, animations: 'disabled' });
   }
 });

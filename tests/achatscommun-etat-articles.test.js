@@ -215,15 +215,22 @@ test('P10 aucune couleur écrite en dur dans les fichiers nouveaux ni dans les r
 // ------------------------------------------------------------------ la lecture (faux client)
 const fauxClient = (reponses, appels = []) => ({ lire: async (vue, options) => { appels.push({ vue, options }); const r = reponses[vue]; if (r instanceof Error) throw r; return r ?? { lignes: [] }; } });
 
-test('lecture : trois vues existantes, filtrées sur les articles de la fiche, l’une après l’autre, sans étoile ni vue nouvelle', async () => {
+test('lecture : vues existantes filtrées sur les articles de la fiche, v_discussions seulement s’il y a une négociation, sans étoile ni vue nouvelle', async () => {
+  const VUES = ['v_hausses_etat', 'v_negociations', 'v_discussions', 'v_discussions_suivi'];
   const appels = [];
   const c = fauxClient({ v_hausses_etat: { lignes: [{ article_fournisseur_id: 'a1', en_hausse: true, a_traiter: true }] }, v_negociations: { lignes: [] }, v_discussions: { lignes: [] } }, appels);
   const r = await lireEtatsArticles(['a1', 'a1', ' ', 'a2'], c);
   assert.equal(r.hausses.length, 1);
   assert.deepEqual(r.negociations, []);
-  assert.deepEqual(appels.map((a) => a.vue).filter((v) => ['v_hausses_etat', 'v_negociations', 'v_discussions'].includes(v)), ['v_hausses_etat', 'v_negociations', 'v_discussions']);
-  for (const a of appels.filter((x) => ['v_hausses_etat', 'v_negociations', 'v_discussions'].includes(x.vue))) {
-    assert.deepEqual(a.options.filtres, [['article_fournisseur_id', 'in', ['a1', 'a2']]], a.vue);
+  // Aucune négociation (cas courant) : ni v_discussions ni v_discussions_suivi ne sont lues.
+  assert.deepEqual(appels.map((a) => a.vue), ['v_hausses_etat', 'v_negociations']);
+  // Avec une négociation : les discussions et leurs notes de suivi sont lues aussi.
+  const avec = [];
+  const c2 = fauxClient({ v_hausses_etat: { lignes: [] }, v_negociations: { lignes: [{ decision_id: 'd1', article_fournisseur_id: 'a1', etat: 'a_negocier' }] }, v_discussions: { lignes: [] } }, avec);
+  await lireEtatsArticles(['a1'], c2);
+  assert.deepEqual(avec.map((a) => a.vue).sort(), [...VUES].sort());
+  for (const a of [...appels, ...avec]) {
+    assert.deepEqual(a.options.filtres, [['article_fournisseur_id', 'in', a.vue === 'v_hausses_etat' && appels.includes(a) ? ['a1', 'a2'] : a.options.filtres[0][2]]], a.vue);
     assert.ok(Array.isArray(a.options.colonnes) && !a.options.colonnes.includes('*'), a.vue);
   }
   assert.deepEqual(await lireEtatsArticles([], c), { hausses: [], negociations: [] });

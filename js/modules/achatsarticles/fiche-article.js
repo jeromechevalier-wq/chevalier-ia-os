@@ -118,7 +118,8 @@ function monter(conteneur, { refId, articleId = null, poste = null, mode, charge
     const numero = ++numeroEtats;
     const ids = (modele?.membres ?? []).map((m) => m.id);
     let r = null;
-    try { r = await lireEtats(ids); } catch (e) { r = (e?.code === 'reconnexion') ? null : { hausses: null, negociations: null }; if (e?.code !== 'reconnexion') console.warn('Fiche article : états illisibles', e?.code ?? e?.message); }
+    try { r = await lireEtats(ids); } catch (e) { r = (e?.code === 'reconnexion' && etats) ? null : { hausses: null, negociations: null }; // reconnexion : on garde les états déjà lus ; sinon « – ⓘ » (jamais un silence qui passe pour « rien à décider »)
+      if (e?.code !== 'reconnexion') console.warn('Fiche article : états illisibles', e?.code ?? e?.message); }
     if (!vivant || numero !== numeroEtats || !r) return;
     etats = r;
     if (blocCmp?.element?.isConnected && contenuCmp) blocCmp.mettre(contenuCmp());
@@ -180,6 +181,7 @@ function monter(conteneur, { refId, articleId = null, poste = null, mode, charge
         h('td', { class: 'montant' }, contenuDepense(r, BULLES.depense)),
         h('td', { class: 'montant' }, contenuEnTrop(r, { lecture: BULLES.surcoutNonLu, manque: BULLES.surcout })));
       });
+      bloc.element.dataset.etats = etats ? 'lus' : 'attente'; // les tests attendent « lus » avant de contrôler l'absence de pastille
       return { info, corps: [
         tableauComparaison({ entete: enTeteComparaison(), corps: h('tbody', {}, lignes) }),
         h('p', { class: 'aide' }, ouvrable ? 'Un clic sur une ligne ouvre l’article lu du fournisseur.' : '')] };
