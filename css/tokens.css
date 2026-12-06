@@ -60,6 +60,7 @@
   --fs-page: 20px;    /* titres de page */
   --fs-chiffre: 22px; /* grands chiffres (objectifs, montant d'une fiche) */
   /* Bandeau « Prévu pour un ordinateur » (01/12/2026) : la page de 1280 px est rétrécie à ~30 % sur un téléphone, d'où ces grandes tailles (≈ 13 px et 48 px à l'écran). */
+  --h-bandeau-serveur-test: 36px; /* bandeau « serveur de test » (js/os/bandeau-serveur-test.js, PR 2 du 06/12/2026) : ordinateur seulement */
   --fs-bandeau-ordinateur: 44px; --fs-bandeau-ordinateur-croix: 120px; --h-bandeau-ordinateur: 176px;
   --poids-normal: 400;
   --poids-moyen: 500; /* le plus lourd utilisé (plus de 600 / 700, sauf le logo) */
