@@ -95,8 +95,8 @@ describe('R2 consoleBatiments : Jérôme seul (même contrôle que consoleEtat)'
 
 describe('R3 déclarations : fonctions de Jérôme seul, compte des automatisations, aucun déclenchement au chargement', () => {
   const s = lire('functions/src/index.js');
-  test('R3 « export const consoleBatiments = onCall( » et « export const consoleReleve = onSchedule( » en début de ligne, compte des automatisations, absentes de l\'immeuble', () => {
-    assert.match(s, /^export const consoleBatiments = onCall\(\n {2}\{ region: 'europe-west9', [^\n]*serviceAccount: COMPTE_AUTOMATISATIONS \}/m);
+  test('R3 « export const consoleBatiments = onCallProduction( » et « export const consoleReleve = onSchedule( » en début de ligne, compte des automatisations, absentes de l\'immeuble', () => {
+    assert.match(s, /^export const consoleBatiments = onCallProduction\(\n {2}\{ region: 'europe-west9', [^\n]*serviceAccount: COMPTE_AUTOMATISATIONS \}/m);
     assert.match(s, /^export const consoleReleve = onSchedule\(\n {2}\{ region: 'europe-west9', schedule: '15 \* \* \* \*'[^\n]*serviceAccount: COMPTE_AUTOMATISATIONS \}/m);
     const plateforme = lire('functions-plateforme/src/index.js');
     assert.ok(!plateforme.includes('consoleBatiments') && !plateforme.includes('consoleReleve'), 'absentes de l\'immeuble');

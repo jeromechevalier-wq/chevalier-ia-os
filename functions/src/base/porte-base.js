@@ -27,11 +27,13 @@ import {
 } from './porte-requetes.js';
 import { ErreurConnexionBase } from './cloudsql.js';
 import { originesSite } from '../securite/maison.js';
+import { nomsSecretsPorte } from '../securite/environnements.js';
 
 const originesDuSite = () => originesSite();
 
-export const NOM_SECRET_PORTE = 'BASE_PORTE';
-export const NOM_SECRET_N8N = 'BASE_PORTE_N8N';
+// Noms des secrets de la porte : production par défaut (rien ne change), le serveur de test passe les siens (BASE_PORTE_TEST…, securite/environnements.js) à la fabrique du lecteur.
+export const NOM_SECRET_PORTE = nomsSecretsPorte('production').porte;
+export const NOM_SECRET_N8N = nomsSecretsPorte('production').n8n;
 export const DUREE_CACHE_CONFIG_MS = 60_000;
 export const DUREE_CACHE_CATALOGUE_MS = 300_000;
 export const DUREE_LIEN_MAX_S = 600;
@@ -360,14 +362,14 @@ export const refusEssaiABlancImpossible = () => new ErreurPorte(400, 'essai_a_bl
  * Lecteur avec cache court. `lireSecret(nom)` : async → texte. Un ÉCHEC est aussi gardé `dureeMs` (cache négatif, relecture Fable du 26/11/2026) :
  * dans une maison sans base (le secret n'existe pas), la fonction est publique et ne doit pas interroger Secret Manager à chaque requête.
  */
-export function creerLecteurConfiguration({ lireSecret, maintenant = Date.now, dureeMs = DUREE_CACHE_CONFIG_MS }) {
+export function creerLecteurConfiguration({ lireSecret, nomSecret = NOM_SECRET_PORTE, maintenant = Date.now, dureeMs = DUREE_CACHE_CONFIG_MS }) {
   let cache = null; // { valeur } ou { erreur }, avec expire
   return async function lire() {
     const t = maintenant();
     if (cache && cache.expire > t) { if (cache.erreur) throw cache.erreur; return cache.valeur; }
     try {
       let texte;
-      try { texte = await lireSecret(NOM_SECRET_PORTE); } catch { throw new ConfigurationAbsente('secret introuvable'); }
+      try { texte = await lireSecret(nomSecret); } catch { throw new ConfigurationAbsente('secret introuvable'); }
       const valeur = validerConfiguration(texte);
       cache = { valeur, expire: t + dureeMs };
       return valeur;
@@ -379,14 +381,14 @@ export function creerLecteurConfiguration({ lireSecret, maintenant = Date.now, d
   };
 }
 
-/** Clé de n8n (secret BASE_PORTE_N8N) avec le même cache. Clé absente ou trop courte : lève (n8n est alors refusé). */
-export function creerLecteurCleN8n({ lireSecret, maintenant = Date.now, dureeMs = DUREE_CACHE_CONFIG_MS }) {
+/** Clé de n8n (secret BASE_PORTE_N8N par défaut ; `nomSecret` pour la porte de test) avec le même cache. Clé absente ou trop courte : lève (n8n est alors refusé). */
+export function creerLecteurCleN8n({ lireSecret, nomSecret = NOM_SECRET_N8N, maintenant = Date.now, dureeMs = DUREE_CACHE_CONFIG_MS }) {
   let cache = null; // succès ou échec, gardé dureeMs (cache négatif)
   return async function lire() {
     const t = maintenant();
     if (cache && cache.expire > t) { if (cache.erreur) throw cache.erreur; return cache.valeur; }
     let valeur;
-    try { valeur = String(await lireSecret(NOM_SECRET_N8N)).trim(); } catch { valeur = ''; }
+    try { valeur = String(await lireSecret(nomSecret)).trim(); } catch { valeur = ''; }
     if (valeur.length < 32) {
       const erreur = new ConfigurationAbsente('clé n8n absente ou trop courte');
       cache = { erreur, expire: t + dureeMs };
