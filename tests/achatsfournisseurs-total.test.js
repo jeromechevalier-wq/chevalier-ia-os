@@ -5,7 +5,7 @@
 import { test, describe } from 'node:test';
 import assert from 'node:assert/strict';
 import { totauxDepenses, celluleTotal, valeurTotal, textePeriodeTotal, trierFournisseurs, CRITERES_FOURNISSEURS_VIDES, colonneFiltreeFournisseur, nombreFiltresFournisseurs,
-  pastillesFournisseurs, retirerCritereFournisseur, periodeInversee, triApresClicColonneFournisseur, lireTriFournisseurs, jourSaisi, totauxPeriode, periodeTotalEffective, ilYADouzeMois, bulleSansDate } from '../js/modules/achatsfournisseurs/logique.js';
+  pastillesFournisseurs, retirerCritereFournisseur, periodeInversee, triApresClicColonneFournisseur, lireTriFournisseurs, jourSaisi, totauxPeriode, periodeTotalEffective, bulleNonComptees } from '../js/modules/achatsfournisseurs/logique.js';
 import { fournisseursCsv } from '../js/modules/achatsfournisseurs/csv.js';
 
 const f = (fournisseur_id, date_ref, montant_ht) => ({ facture_id: `${fournisseur_id}-${date_ref}`, fournisseur_id, date_ref, montant_ht });
@@ -74,10 +74,10 @@ describe('T3. la case d’un fournisseur', () => {
     for (const c of [{ periodeDe: '2026-01-01', periodeA: '2026-06-01' }, { periodeDe: '2026-01-01', periodeA: '2026-01-01' }, { periodeDe: '2026-06-01' }, {}, undefined]) assert.equal(periodeInversee(c), false);
   });
   test('T3b. un fournisseur sans facture : 0 € (un zéro CONNU) ; non calculable : non-calculable ; sinon le montant', () => {
-    assert.deepEqual(celluleTotal(t, 'z'), { etat: 'montant', montant: 0, sansDate: 0 });
+    assert.deepEqual(celluleTotal(t, 'z'), { etat: 'montant', montant: 0, sansDate: 0, apres: 0 });
     assert.deepEqual(celluleTotal(t, 'c'), { etat: 'non-calculable', montant: null });
-    assert.deepEqual(celluleTotal(t, 'a'), { etat: 'montant', montant: 1150.5, sansDate: 0 });
-    assert.deepEqual(celluleTotal(t, 7), { etat: 'montant', montant: 0, sansDate: 0 });
+    assert.deepEqual(celluleTotal(t, 'a'), { etat: 'montant', montant: 1150.5, sansDate: 0, apres: 0 });
+    assert.deepEqual(celluleTotal(t, 7), { etat: 'montant', montant: 0, sansDate: 0, apres: 0 });
   });
   test('T3c. valeurTotal : un nombre, ou null quand rien n’est lu', () => {
     assert.equal(valeurTotal(t, 'a'), 1150.5);
@@ -176,7 +176,6 @@ const DONNEES_12M = [f('a', '2026-11-30', 100), f('a', '2025-12-06', 10), f('a',
 describe('T8. la fenêtre des 12 mois glissants (défaut)', () => {
   test('T8a. aujourd’hui − 12 mois à aujourd’hui, bornes comprises ; la facture d’il y a 12 mois et un jour est hors fenêtre ; le 29/02 se replie sur le 28/02', () => {
     assert.deepEqual(periodeTotalEffective(CRITERES_FOURNISSEURS_VIDES, MIDI), { mode: 'defaut', de: '2025-12-06', a: '2026-12-06' });
-    assert.equal(ilYADouzeMois('2028-02-29'), '2027-02-28');
     const t = totauxPeriode(DONNEES_12M, CRITERES_FOURNISSEURS_VIDES, MIDI);
     assert.equal(t.get('a'), 110); // 100 + 10 ; le 05/12/2025 (1 000) et 2024 (5 000) sont hors fenêtre
     assert.equal(t.has('e'), false); // rien depuis 2023 : l’écran écrit 0 €
@@ -223,7 +222,7 @@ describe('T10. facture sans date lisible', () => {
     const t = totauxPeriode(DONNEES_12M, CRITERES_FOURNISSEURS_VIDES, MIDI);
     assert.equal(t.sansDate.get('b'), 1);
     assert.equal(t.sansDate.get('d'), 1);
-    assert.deepEqual(celluleTotal(t, 'd'), { etat: 'montant', montant: 0, sansDate: 1 });
+    assert.deepEqual(celluleTotal(t, 'd'), { etat: 'montant', montant: 0, sansDate: 1, apres: 0 });
     assert.equal(celluleTotal(t, 'a').sansDate, 0);
   });
   test('T10b. avec « Toutes les factures », plus rien n’est laissé de côté : aucune mention', () => {
@@ -231,9 +230,20 @@ describe('T10. facture sans date lisible', () => {
     assert.equal(t.sansDate.size, 0);
   });
   test('T10c. la bulle dit pourquoi et quoi faire (singulier et pluriel)', () => {
-    assert.match(bulleSansDate(1), /^1 facture de ce fournisseur sans date lisible n’est pas comptée/);
-    assert.match(bulleSansDate(2), /^2 factures .* ne sont pas comptées/);
-    assert.match(bulleSansDate(1), /Toutes les factures/);
+    assert.match(bulleNonComptees({ sansDate: 1 }), /^1 facture de ce fournisseur sans date lisible n’est pas comptée/);
+    assert.match(bulleNonComptees({ sansDate: 2 }), /^2 factures .* ne sont pas comptées/);
+    assert.match(bulleNonComptees({ sansDate: 1 }), /Toutes les factures/);
+  });
+});
+
+describe('T10d. facture datée après aujourd’hui', () => {
+  test('T10d. non comptée par défaut ET signalée à part (ⓘ) ; avec « Toutes » elle est comptée, sans mention ; la bulle le dit', () => {
+    const t = totauxPeriode(DONNEES_12M, CRITERES_FOURNISSEURS_VIDES, MIDI);
+    assert.equal(t.apres.get('b'), 1);
+    assert.equal(celluleTotal(t, 'b').apres, 1);
+    assert.match(bulleNonComptees({ sansDate: 1, apres: 1 }), /sans date lisible.*datée après aujourd’hui/);
+    assert.equal(totauxPeriode(DONNEES_12M, { ...CRITERES_FOURNISSEURS_VIDES, periodeToutes: true }, MIDI).apres.size, 0);
+    assert.equal(totauxPeriode(DONNEES_12M, { ...CRITERES_FOURNISSEURS_VIDES, periodeA: '2026-06-01' }, MIDI).apres.size, 0);
   });
 });
 

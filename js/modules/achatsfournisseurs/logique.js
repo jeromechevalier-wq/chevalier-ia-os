@@ -3,6 +3,7 @@
 // « IBAN vérifié » ne veut JAMAIS dire « fournisseur sûr » : une vérification dit seulement qu'une personne a vérifié cet IBAN pour ce fournisseur.
 import { ETATS_IBAN, etatIban, ibanValide, normaliserIban } from '../achatsfactures/controles.js';
 import { aVerifier, cibleIban, nomVerifieAilleurs } from '../achatscommun/gestes-iban.js';
+import { moisAvant } from '../achatscommun/periode.js';
 import { etatAvecBase, etatBaseConnu } from '../achatscommun/ibans-saisis.js';
 
 export { ibanValide, normaliserIban };
@@ -356,18 +357,14 @@ export const TEXTE_TOTAL_EN_LECTURE = 'Montants en cours de lecture';
 export const TEXTE_12_MOIS = '12 derniers mois';
 export const TEXTE_TOUTES_FACTURES = 'toutes les factures';
 /** Bulle du ⓘ : des factures sans date lisible ne peuvent pas entrer dans une période (12 derniers mois ou dates choisies). */
-export const bulleSansDate = (n) => `${n} facture${n > 1 ? 's' : ''} de ce fournisseur sans date lisible ${n > 1 ? 'ne sont pas comptées' : 'n’est pas comptée'} dans cette période : corrige la date dans la facture, ou choisis « Toutes les factures ».`;
+const bulleSansDate = (n) => `${n} facture${n > 1 ? 's' : ''} de ce fournisseur sans date lisible ${n > 1 ? 'ne sont pas comptées' : 'n’est pas comptée'} dans cette période : corrige la date dans la facture, ou choisis « Toutes les factures ».`;
+const bulleApres = (n) => `${n} facture${n > 1 ? 's' : ''} de ce fournisseur datée${n > 1 ? 's' : ''} après aujourd’hui ${n > 1 ? 'ne sont pas comptées' : 'n’est pas comptée'} dans cette période : vérifie la date dans la facture, ou choisis « Toutes les factures ».`;
+/** Bulle du ⓘ d'une case : factures laissées de côté (sans date lisible, ou datées après aujourd'hui) ; `c` = { sansDate, apres }. */
+export const bulleNonComptees = (c) => [c.sansDate > 0 ? bulleSansDate(c.sansDate) : '', c.apres > 0 ? bulleApres(c.apres) : ''].filter(Boolean).join(' ');
 export const TEXTE_TOTAL_PANNE = 'Les totaux dépensés n’ont pas pu être lus.';
 
 /** Période du total posée à l'envers (début après fin) : aucun total n'est calculé (« – ⓘ »), jamais un 0,00 € trompeur. */
 export const periodeInversee = (c) => { const du = jourSaisi(c?.periodeDe); const au = jourSaisi(c?.periodeA); return du !== null && au !== null && du > au; };
-
-/** Jour AAAA-MM-JJ, 12 mois avant le jour donné (le 29/02 devient le 28/02 d'une année non bissextile). */
-export function ilYADouzeMois(jour) {
-  const [a, m, j] = jour.split('-').map(Number);
-  const dernier = new Date(Date.UTC(a - 1, m, 0)).getUTCDate();
-  return `${String(a - 1).padStart(4, '0')}-${String(m).padStart(2, '0')}-${String(Math.min(j, dernier)).padStart(2, '0')}`;
-}
 
 /**
  * La période réellement comptée par la colonne « Total dépensé » : { mode: 'choisie' | 'toutes' | 'defaut', de, a } (de / a : AAAA-MM-JJ ou '').
@@ -379,7 +376,7 @@ export function periodeTotalEffective(c, quand = new Date()) {
   if (du || au) return { mode: 'choisie', de: du ?? '', a: au ?? '' };
   if (c?.periodeToutes === true) return { mode: 'toutes', de: '', a: '' };
   const aujourdhui = dateJourFichier(quand);
-  return { mode: 'defaut', de: ilYADouzeMois(aujourdhui), a: aujourdhui };
+  return { mode: 'defaut', de: moisAvant(aujourdhui, 12), a: aujourdhui };
 }
 
 /** « 12 derniers mois » (défaut), « toutes les factures » (choix explicite) ou « du 01/12/2025 au 06/12/2026 » (une seule borne : « depuis le … » ou « jusqu’au … »). */
@@ -399,10 +396,11 @@ const arrondi2 = (n) => Math.round(n * 100) / 100; // même arrondi que tableaua
  * `date_ref`). Rend une Map identifiant du fournisseur (texte) → total arrondi au centime, ou null si un montant de ce fournisseur ne se lit pas (jamais un 0 inventé).
  * Un fournisseur sans facture sur la période n'est pas dans la Map (l'écran écrit alors 0 €). Sans date lisible, une facture n'entre pas dans une période posée.
  */
-export function totauxDepenses(factures, { periodeDe = '', periodeA = '' } = {}) {
+export function totauxDepenses(factures, { periodeDe = '', periodeA = '', futur = false } = {}) {
   const du = jourSaisi(periodeDe);
   const au = jourSaisi(periodeA);
   const somme = new Map();
+  const apres = new Map(); // fournisseur → nombre de factures datées après la borne de fin « aujourd'hui » (période par défaut seulement)
   const sansDate = new Map(); // fournisseur → nombre de factures laissées de côté faute de date lisible (seulement quand une période est posée)
   for (const f of factures ?? []) {
     if (f?.fournisseur_id === null || f?.fournisseur_id === undefined || f.fournisseur_id === '') continue;
@@ -410,7 +408,8 @@ export function totauxDepenses(factures, { periodeDe = '', periodeA = '' } = {})
     if (du || au) {
       const jour = /^(\d{4}-\d{2}-\d{2})/.exec(String(f.date_ref ?? ''))?.[1] ?? null;
       if (!jour) { sansDate.set(id, (sansDate.get(id) ?? 0) + 1); continue; }
-      if ((du && jour < du) || (au && jour > au)) continue;
+      if (au && jour > au) { if (futur) apres.set(id, (apres.get(id) ?? 0) + 1); continue; }
+      if (du && jour < du) continue;
     }
     const m = f.montant_ht === null || f.montant_ht === undefined || f.montant_ht === '' ? NaN : Number(f.montant_ht);
     if (!Number.isFinite(m) || somme.get(id) === null) { somme.set(id, null); continue; }
@@ -418,13 +417,14 @@ export function totauxDepenses(factures, { periodeDe = '', periodeA = '' } = {})
   }
   const rendu = new Map([...somme].map(([id, t]) => [id, t === null ? null : arrondi2(t)]));
   rendu.sansDate = sansDate;
+  rendu.apres = apres;
   return rendu;
 }
 
 /** Totaux sur la période de la colonne (voir periodeTotalEffective) : 12 derniers mois par défaut, dates choisies, ou toutes les factures. */
 export const totauxPeriode = (factures, criteres, quand = new Date()) => {
   const p = periodeTotalEffective(criteres, quand);
-  return totauxDepenses(factures, { periodeDe: p.de, periodeA: p.a });
+  return totauxDepenses(factures, { periodeDe: p.de, periodeA: p.a, futur: p.mode === 'defaut' }); // une date de fin posée par l'utilisateur n'est pas un « futur » à signaler
 };
 
 /**
@@ -436,10 +436,11 @@ export function celluleTotal(totaux, fournisseurId) {
   if (totaux === 'trop' || totaux === 'bornes') return { etat: totaux, montant: null };
   if (!(totaux instanceof Map)) return { etat: 'non-lu', montant: null };
   const id = String(fournisseurId ?? '');
+  const apres = totaux.apres?.get(id) ?? 0;
   const sansDate = totaux.sansDate?.get(id) ?? 0; // factures non comptées faute de date lisible (le ⓘ de la case le dit)
-  if (!totaux.has(id)) return { etat: 'montant', montant: 0, sansDate };
+  if (!totaux.has(id)) return { etat: 'montant', montant: 0, sansDate, apres };
   const t = totaux.get(id);
-  return t === null ? { etat: 'non-calculable', montant: null } : { etat: 'montant', montant: t, sansDate };
+  return t === null ? { etat: 'non-calculable', montant: null } : { etat: 'montant', montant: t, sansDate, apres };
 }
 
 /** Le montant d'un fournisseur pour le tri, le fichier : un nombre, ou null si non lu / non calculable / en lecture. */

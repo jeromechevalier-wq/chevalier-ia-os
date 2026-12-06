@@ -35,7 +35,7 @@ import { fournisseursDuVolet } from '../achatscommun/fiche-fournisseur-logique.j
 import {
   CRITERES_FOURNISSEURS_VIDES, CRITERES_TRI_FOURNISSEURS, cibleDe, colonneFiltreeFournisseur, criteresFournisseursActifs, triApresClicColonneFournisseur, valeursFournisseurs, ETATS_FOURNISSEUR, filtrerFournisseurs, fournisseursDepuis, ibanLisible, ibansSuspects, texteResumeSuspects,
   lignesIban, lireTriFournisseurs, LIBELLE_ETAT_FOURNISSEUR, nombreFiltresFournisseurs, pastillesFournisseurs, retirerCritereFournisseur, texteAutres, texteCompteur, trierFournisseurs, dateFr, jourSaisi, dateJourFichier,
-  totauxPeriode, celluleTotal, valeurTotal, textePeriodeTotal, bulleSansDate, TEXTE_12_MOIS, TEXTE_TOUTES_FACTURES, TEXTE_INFO_TOTAL, BULLE_TOTAL_NON_LU, BULLE_TOTAL_NON_CALCULABLE, BULLE_TOTAL_TROP, BULLE_TOTAL_BORNES, TEXTE_BORNES_TOTAL, TEXTE_TOTAL_EN_LECTURE, TEXTE_TOTAL_PANNE, periodeInversee,
+  totauxPeriode, celluleTotal, valeurTotal, textePeriodeTotal, bulleNonComptees, TEXTE_12_MOIS, TEXTE_INFO_TOTAL, BULLE_TOTAL_NON_LU, BULLE_TOTAL_NON_CALCULABLE, BULLE_TOTAL_TROP, BULLE_TOTAL_BORNES, TEXTE_BORNES_TOTAL, TEXTE_TOTAL_EN_LECTURE, TEXTE_TOTAL_PANNE, periodeInversee,
 } from './logique.js';
 import { lireFournisseurs, lireSurcouts, lireFacturesDepense, gestesIban, gestesFournisseur, donneesFiche } from './donnees.js';
 import { celluleSurcout } from '../achatscommun/surcout-fournisseurs-vue.js';
@@ -160,7 +160,10 @@ async function fenetreFiltres(criteres, { groupe = null, fournisseurs = [] } = {
     onchange: () => {
       if (valeur === 'dates') return;
       brouillon = { ...brouillon, periodeDe: '', periodeA: '', periodeToutes: valeur === 'toutes' };
-      for (const i of total.querySelectorAll('input[type="date"]')) { i.value = ''; i.dispatchEvent(new Event('change')); } // le groupe commun relit ses champs
+      const champs = [...total.querySelectorAll('input[type="date"]')];
+      for (const i of champs) i.value = ''; // vidés AVANT les `change` : le groupe commun relit les deux champs, aucun ne doit rester rempli
+      for (const i of champs) i.dispatchEvent(new Event('change'));
+      brouillon = { ...brouillon, periodeDe: '', periodeA: '', periodeToutes: valeur === 'toutes' }; // posé en dernier : rien ne le défait
       avertissementPeriode.hidden = true;
       syncModes();
     } }), libelle);
@@ -395,7 +398,7 @@ export function rendreEcran(conteneur, { lire = lireFournisseurs, gestes = geste
     const bulle = { 'non-lu': BULLE_TOTAL_NON_LU, trop: BULLE_TOTAL_TROP, bornes: BULLE_TOTAL_BORNES, 'non-calculable': BULLE_TOTAL_NON_CALCULABLE }[c.etat];
     if (bulle) return valeurManquante(bulle, 'Total dépensé');
     const montant = h('span', { dataset: { role: 'total-montant' } }, formater(c.montant, 'euros2'));
-    return c.sansDate > 0 ? [montant, ' ', h('span', { dataset: { role: 'total-sans-date' } }, iconeInfo(bulleSansDate(c.sansDate), 'Total dépensé : factures sans date'))] : montant;
+    return c.sansDate > 0 || c.apres > 0 ? [montant, ' ', h('span', { dataset: { role: 'total-sans-date' } }, iconeInfo(bulleNonComptees(c), 'Total dépensé : factures non comptées'))] : montant;
   }
 
   function ligneTableau(f) {
@@ -495,7 +498,7 @@ export function rendreEcran(conteneur, { lire = lireFournisseurs, gestes = geste
       if (surcouts === undefined || facturesDepense === undefined) return; // gardé aussi ici : un clic ne part jamais pendant la lecture (le bouton est grisé)
       if (!vivant) return;
       const visibles = trierFournisseurs(filtrerFournisseurs(toutes, criteres, valeurSurcoutDe), tri, valeurSurcoutDe, valeurTotalDe);
-      if (exporterLignes(visibles, { lues: surcouts instanceof Map, ligneDe: ligneSurcout, periodeMois: periodeAchats() }, { lus: totaux() instanceof Map, valeurDe: valeurTotalDe, periode: textePeriodeTotal(criteres), sansDateDe: (x) => celluleTotal(totaux(), x.fournisseurId).sansDate ?? 0 })) toast('Liste téléchargée');
+      if (exporterLignes(visibles, { lues: surcouts instanceof Map, ligneDe: ligneSurcout, periodeMois: periodeAchats() }, { lus: totaux() instanceof Map, valeurDe: valeurTotalDe, periode: textePeriodeTotal(criteres), sansDateDe: (x) => celluleTotal(totaux(), x.fournisseurId).sansDate ?? 0, apresDe: (x) => celluleTotal(totaux(), x.fournisseurId).apres ?? 0 })) toast('Liste téléchargée');
     } }, icone('download', { taille: 16 }), etiquetteExport = h('span', {}, 'Exporter'));
     boutonFiltres = h('button', { type: 'button', class: 'bouton bouton-secondaire', dataset: { action: 'filtres' }, onclick: () => { void ouvrirFiltres(null); } });
     zonePastilles = h('div', { class: 'pastilles-actives' });

@@ -4,7 +4,7 @@ import { dateJourFichier, fournisseursDepuis, lignesIban } from './logique.js';
 import { periodeAchats } from '../achatscommun/periode.js';
 import { fournisseursCsv, nomFichierFournisseurs, TEXTE_RIEN_A_EXPORTER } from './csv.js';
 import { lireFournisseurs, lireSurcouts, lireFacturesDepense } from './donnees.js';
-import { totauxPeriode, valeurTotal, textePeriodeTotal, CRITERES_FOURNISSEURS_VIDES } from './logique.js';
+import { totauxDepenses, valeurTotal } from './logique.js';
 
 /** Télécharge un texte comme fichier CSV (aucun envoi : le fichier est fabriqué dans le navigateur). */
 export function telechargerCsv(nom, contenu) {
@@ -31,9 +31,9 @@ export async function fichierFournisseurs({ lire = lireFournisseurs, lireSurcout
   // Idée 33 : le surcoût part avec la sauvegarde, lu À PART : un échec (vue absente, panne) ne fait jamais échouer la sauvegarde, les colonnes disent « pas disponible pour l'instant ».
   let surcouts = null;
   try { const lues = await lireSurcout(); if (lues instanceof Map) surcouts = { lues: true, ligneDe: (f) => lues.get(String(f.fournisseurId)) ?? null, periodeMois: periodeAchats() }; } catch { surcouts = null; }
-  // Total dépensé (factures acceptées des 12 derniers mois, la période par défaut de l'écran) : lu à part aussi, un échec laisse la colonne vide avec sa remarque.
+  // Total dépensé (toutes les factures acceptées, sans période : une sauvegarde est complète ; seul le CSV de l'écran suit la période de l'écran) : lu à part aussi, un échec laisse la colonne vide avec sa remarque.
   let totaux = { lus: false };
-  try { const f = await lireDepenses(); if (Array.isArray(f)) { const t = totauxPeriode(f, CRITERES_FOURNISSEURS_VIDES); totaux = { lus: true, valeurDe: (x) => valeurTotal(t, x.fournisseurId), periode: textePeriodeTotal(CRITERES_FOURNISSEURS_VIDES), sansDateDe: (x) => t.sansDate?.get(String(x.fournisseurId)) ?? 0 }; } } catch { totaux = { lus: false }; }
+  try { const f = await lireDepenses(); if (Array.isArray(f)) { const t = totauxDepenses(f); totaux = { lus: true, valeurDe: (x) => valeurTotal(t, x.fournisseurId) }; } } catch { totaux = { lus: false }; }
   return { nom: nomFichierFournisseurs(dateJourFichier()), contenu: fournisseursCsv(fournisseurs, surcouts, totaux), message: message || '', nombre: fournisseurs.length };
 }
 

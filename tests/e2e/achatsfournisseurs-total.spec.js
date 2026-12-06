@@ -288,6 +288,21 @@ test('TO9 facture sans date lisible : non comptée dans la période, la ligne re
   await expect(chaux.locator('[data-role="total-sans-date"]')).toHaveCount(0);
 });
 
+test('TO8b dates posées puis « Toutes les factures » : le choix tient (sous-titre « toutes les factures », pas de retour aux 12 mois)', async ({ page }) => {
+  await poserBase(page);
+  await ouvrir(page);
+  await expect(celluleDe(page, 'f-aciers').locator('[data-role="total-montant"]')).toBeVisible();
+  let fenetre = await ouvrirFiltreTotal(page);
+  await fenetre.locator('[data-groupe="total"] input[data-cle="periodeDe"]').fill('2025-10-01');
+  await fenetre.locator('[data-groupe="total"] input[data-cle="periodeA"]').fill('2025-12-31');
+  await fenetre.locator('input[data-mode="toutes"]').check();
+  await expect(fenetre.locator('input[data-mode="toutes"]')).toBeChecked();
+  await expect(fenetre.locator('[data-groupe="total"] input[data-cle="periodeA"]')).toHaveValue('');
+  await fenetre.getByRole('button', { name: 'Appliquer' }).click();
+  await expect(sousTitre(page)).toHaveText('toutes les factures');
+  expect(espaces(await celluleDe(page, 'f-beton').innerText())).toBe('100,00 €');
+});
+
 test('TO10 l’export suit la période de l’écran : « Toutes les factures » exporte 100,00 € pour Béton, sans remarque de période', async ({ page }) => {
   await poserBase(page);
   await ouvrir(page);
