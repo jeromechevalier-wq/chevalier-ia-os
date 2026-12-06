@@ -450,3 +450,13 @@ test('B10 lisible en sombre et en clair, sans défilement horizontal', async ({ 
   }
   expect(fonds[0]).not.toBe(fonds[1]);
 });
+
+// Menu de gauche allumé sur la chose parente (décision de Jérôme du 06/12/2026, Q4).
+test('M3 l’onglet d’un article allume « Tous les articles » au menu', async ({ page }) => {
+  await demarrer(page);
+  await attendreListe(page);
+  await ligne(page, 'a1').locator('td').nth(2).click();
+  await attendreFiche(page);
+  await expect(page.locator('.menu a.menu-entree[data-chemin="achatsarticles/liste"]')).toHaveAttribute('aria-current', 'page');
+  await expect(page.locator('.menu a.menu-entree[aria-current="page"]')).toHaveCount(1);
+});

@@ -1,0 +1,84 @@
+// Menu de gauche allumé sur la CHOSE parente ouverte (décision de Jérôme du 06/12/2026, Q4) : logique pure de js/os/postes-coque.js (`entreeMenuDeChose`, `entreesAllumees`).
+// Les adresses viennent des vrais fichiers de liens des modules Achats : si un format change, ces tests le voient. Noms inventés, aucun prénom.
+import { test, describe } from 'node:test';
+import assert from 'node:assert/strict';
+import { entreesAllumees, entreeMenuDeChose, POSTES_DE_CHOSE } from '../js/os/postes-coque.js';
+import { adresseFournisseur } from '../js/modules/achatscommun/onglet-fournisseur-liens.js';
+import { adresseChantier, adresseFactureDeChantier } from '../js/modules/achatscommun/onglet-chantier-liens.js';
+import { adresseArticle, adresseLueDeArticle, adresseFactureDeArticle } from '../js/modules/achatscommun/onglet-article-liens.js';
+import { adresseRapprochement, adresseRapprochementDeArticle } from '../js/modules/achatscommun/onglet-rapprochement-liens.js';
+import { GROUPES_MENU } from '../js/os/registre.js';
+import { adresseSansFiche, adresseFacture } from '../js/modules/achatsfactures/onglets-liens.js';
+
+const MENU = [
+  { chemin: 'achatsfactures/liste/a-examiner', prefixe: undefined },
+  { chemin: 'achatsfournisseurs/liste', prefixe: 'achatsfournisseurs' },
+  { chemin: 'achatschantiers/liste', prefixe: 'achatschantiers' },
+  { chemin: 'achatsarticles/liste', prefixe: 'achatsarticles' },
+  { chemin: 'achatsfactures/liste', prefixe: 'achatsfactures' },
+  { chemin: 'tableauachats/tableau', prefixe: 'tableauachats' },
+];
+const allumees = (route, entrees = MENU) => entreesAllumees(route, entrees, []).map((v, i) => (v ? entrees[i].chemin : null)).filter(Boolean);
+
+describe('M1 fournisseur : son onglet et ses factures allument « Fournisseurs »', () => {
+  test('M1 la fiche, une facture ouverte dedans et le fournisseur sans fiche allument Fournisseurs (pas Toutes les factures)', () => {
+    for (const a of [adresseFournisseur('fo1'), adresseFournisseur('fo1', 'f1'), adresseSansFiche('Maison Fictive'), adresseSansFiche('Maison Fictive', 'f1'), adresseSansFiche('', 'f2')]) {
+      assert.deepEqual(allumees(a), ['achatsfournisseurs/liste'], a);
+    }
+  });
+});
+
+describe('M2 chantier : sa fiche et ses factures allument « Chantiers »', () => {
+  test('M2 fiche chantier et facture ouverte dans le chantier', () => {
+    for (const a of [adresseChantier('c1'), adresseFactureDeChantier('c1', 'f1')]) assert.deepEqual(allumees(a), ['achatschantiers/liste'], a);
+  });
+});
+
+describe('M3 article : sa fiche, ses éléments et les rapprochements allument « Tous les articles »', () => {
+  test('M3 fiche article, article lu, facture de l’article, rapprochement vers l’article et vers un nouvel article', () => {
+    for (const a of [adresseArticle('a1'), adresseLueDeArticle('a1', 'l1'), adresseFactureDeArticle('a1', 'f1'), adresseRapprochementDeArticle('a1', 'j1'), adresseRapprochement('j1')]) {
+      assert.deepEqual(allumees(a), ['achatsarticles/liste'], a);
+    }
+  });
+});
+
+describe('M4 changement d’onglet : l’entrée suit l’adresse de l’onglet actif', () => {
+  test('M4 fournisseur, puis chantier, puis article, puis retour : une seule entrée allumée à chaque fois, la bonne', () => {
+    const suite = [[adresseFournisseur('fo1'), 'achatsfournisseurs/liste'], [adresseChantier('c1'), 'achatschantiers/liste'], [adresseArticle('a1'), 'achatsarticles/liste'], [adresseFournisseur('fo1', 'f1'), 'achatsfournisseurs/liste']];
+    for (const [a, entree] of suite) assert.deepEqual(allumees(a), [entree]);
+  });
+});
+
+describe('M5 sans coque d’onglets (routes qui ne sont pas des choses) : comportement inchangé', () => {
+  test('M5 listes et pages ordinaires allument les mêmes entrées qu’avant (préfixe, plus précise)', () => {
+    assert.deepEqual(allumees('achatsfactures/liste'), ['achatsfactures/liste']);
+    assert.deepEqual(allumees('achatsfactures/liste/a-examiner'), ['achatsfactures/liste/a-examiner']);
+    assert.deepEqual(allumees(adresseFacture('f1')), ['achatsfactures/liste']); // la page Examiner garde « Toutes les factures »
+    assert.deepEqual(allumees('achatsfournisseurs/liste'), ['achatsfournisseurs/liste']);
+    assert.deepEqual(allumees('tableauachats/tableau/hausses'), ['tableauachats/tableau']);
+    assert.equal(entreeMenuDeChose('achatsfactures/liste'), null);
+    assert.equal(entreeMenuDeChose(''), null);
+    assert.equal(entreeMenuDeChose('achatsfactures/fournisseur/'), null); // adresse mal formée : jamais d'exception
+    assert.equal(entreeMenuDeChose('achatsfactures/fournisseur-sans-fiche/  '), null); // identifiant fait d'espaces : même rejet que posteDeChose
+    assert.equal(entreeMenuDeChose('achatsfactures/fournisseur-sans-fiche/%20'.replace('%20', ' ')), null);
+  });
+});
+
+describe('M6 un module sans l’entrée parente ne casse rien', () => {
+  test('M6 sans « Fournisseurs » au menu, l’onglet d’un fournisseur retombe sur la règle d’avant ; menu vide : rien d’allumé', () => {
+    const sans = MENU.filter((e) => e.chemin !== 'achatsfournisseurs/liste');
+    assert.deepEqual(allumees(adresseFournisseur('fo1', 'f1'), sans), ['achatsfactures/liste']);
+    assert.deepEqual(allumees(adresseChantier('c1'), []), []);
+  });
+  test('M6 chaque ligne de POSTES_DE_CHOSE qui nomme une entrée la nomme sous forme de chemin de menu (module/écran), jamais vide', () => {
+    for (const t of POSTES_DE_CHOSE.filter((x) => x.entreeMenu)) assert.match(t.entreeMenu, /^[a-z]+\/[a-z-]+$/, t.type);
+    assert.ok(POSTES_DE_CHOSE.filter((x) => x.entreeMenu).length >= 5);
+  });
+});
+
+describe('M7 chaque entrée désignée existe dans le menu du registre', () => {
+  test('M7 chaque `entreeMenu` de POSTES_DE_CHOSE est le chemin d\u2019une entrée des rubriques du registre (un renommage ne passe pas en silence)', () => {
+    const chemins = new Set(GROUPES_MENU.flatMap((g) => (g.rubriques ?? []).flatMap((r) => r.entrees.map((e) => e.chemin))).filter(Boolean));
+    for (const t of POSTES_DE_CHOSE.filter((x) => x.entreeMenu)) assert.ok(chemins.has(t.entreeMenu), `${t.type} : ${t.entreeMenu}`);
+  });
+});
