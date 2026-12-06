@@ -77,17 +77,21 @@ export function familleDeType(type) {
   return POSTES_DE_CHOSE.find((t) => t.type === type)?.famille ?? null;
 }
 
-/** La famille d'une PAGE (route qui n'est pas une chose), par début de route ; null hors de toute famille (Devis, Réglages, Hausses de prix…) et pour l'accueil de la coque (barre vide). */
+/** La famille d'une PAGE (route qui n'est pas une chose), par début de route ; null hors de toute famille (Devis, Réglages, Hausses de prix, crm/accueil…). L'accueil d'un espace qui EST une liste
+ *  d'une famille (achatsfournisseurs/liste) garde sa famille : la barre ne disparaît pas. `accueil` : gardé pour la signature, sans effet. */
 export function familleDePage(route, accueil = null) {
-  if (typeof route !== 'string' || route === '' || (accueil && route === accueil)) return null;
+  if (typeof route !== 'string' || route === '') return null;
   return FAMILLES_DE_TRAVAIL.find((f) => f.prefixes.some((p) => route === p || route.startsWith(`${p}/`)))?.id ?? null;
 }
 
-/** La famille AFFICHÉE : celle de l'onglet actif ; sinon celle de la page (par début de route) ; sinon null (aucune barre). */
+/** La famille AFFICHÉE : celle de l'onglet actif ; sinon celle de la page (par début de route) ; sur une page hors famille, la famille « Recherche » si des onglets
+ *  « Résultats » sont ouverts (un résultat qui est une page ne cache pas la page Résultats, fonction validée le 05/12/2026) ; sinon null (aucune barre). */
 export function familleAffichee(magasin, route, accueil = null) {
   const a = magasin.actif();
   if (a) return a.famille ?? null;
-  return familleDePage(route, accueil);
+  const page = familleDePage(route, accueil);
+  if (page) return page;
+  return magasin.liste(FAMILLE_RECHERCHE).length > 0 ? FAMILLE_RECHERCHE : null;
 }
 
 /** La page de retour par défaut d'une famille, ou null. */
@@ -297,10 +301,11 @@ export function appliquerRoute(magasin, route, ctx) {
   if (!chose) return page();
   const familleChose = familleDeType(chose.type);
   if (!familleChose) { console.warn('onglets : type d’onglet sans famille, page simple'); return page(); }
-  if (correspond) {
+  // Une demande dont le type n'a pas de famille, sur une route de chose connue : elle est ignorée, la règle ordinaire (b)/(e) s'applique.
+  if (correspond && !familleDeType(demande.poste.type)) console.warn('onglets : demande d’un type sans famille ignorée');
+  if (correspond && familleDeType(demande.poste.type)) {
     const { cle, type, titre } = demande.poste;
     const famille = familleDeType(type);
-    if (!famille) { console.warn('onglets : type d’onglet sans famille, page simple'); return page(); }
     const nouveau = { cle, type, titre, adresse: chose.adresse, famille };
     // « Créer la fiche » : l'onglet du nom lu (`demande.remplacer`) cède sa place À LA MÊME PLACE à l'onglet de la fiche créée, et ses sous-onglets (les factures ouvertes) sont repris.
     const ancien = demande.remplacer && demande.remplacer !== cle ? magasin.trouver(demande.remplacer) : null;

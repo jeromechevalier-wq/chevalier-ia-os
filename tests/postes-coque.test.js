@@ -293,12 +293,15 @@ describe('P6.13b demande de poste', () => {
     assert.deepEqual(m.liste(), []);
     assert.ok(!m.liste().some((p) => p.cle.startsWith('liste:')));
   });
-  test('C3 un type d’onglet sans famille n’ouvre jamais d’onglet : page simple', () => {
+  test('C3 une demande d’un type sans famille n’ouvre jamais SON onglet : elle est ignorée, la route de chose ouvre l’onglet ordinaire (règle e)', () => {
     const m = creerMagasinPostes();
     const demande = { poste: { cle: 'chose:inconnu:x', type: 'inconnu', titre: 'X' }, adresse: '#/achatsfactures/fournisseur/fo1' };
     const avant = console.warn; console.warn = () => {};
-    try { assert.equal(appliquerRoute(m, 'achatsfactures/fournisseur/fo1', CTX({ demande })).action, 'page'); } finally { console.warn = avant; }
-    assert.deepEqual(m.liste(), []);
+    let r;
+    try { r = appliquerRoute(m, 'achatsfactures/fournisseur/fo1', CTX({ demande })); } finally { console.warn = avant; }
+    assert.equal(r.action, 'ouvert');
+    assert.deepEqual(m.liste().map((p) => [p.cle, p.famille]), [[cleDeChose('fournisseur', 'fo1'), 'fournisseurs']]);
+    assert.equal(m.trouver('chose:inconnu:x'), null);
   });
 });
 

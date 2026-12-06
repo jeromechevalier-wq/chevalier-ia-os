@@ -150,13 +150,15 @@ test('4 retour dans Chantiers : les trois onglets des chantiers sont REVENUS, ce
   await expect.poll(() => sousNoms(page)).toEqual(['Fiche fournisseur', 'FA-2026-0412']); // ses sous-onglets sont gardés
 });
 
-test('TF « Tout fermer » dans Factures : sans confirmation, même avec une saisie en cours ; barre vide (rangée masquée) ; les onglets des chantiers sont toujours là au retour', async ({ page }) => {
+test('TF « Tout fermer » dans Factures : sans confirmation propre (la garde de sortie d’un écran modifié s’applique comme pour la ✕), une saisie en cours est perdue sans question ; barre vide (rangée masquée) ; les onglets des chantiers sont toujours là au retour', async ({ page }) => {
   await demarrer(page);
   let dialogues = 0;
   page.on('dialog', async (d) => { dialogues += 1; await d.dismiss(); });
   await troisChantiers(page);
   await deuxFournisseurs(page);
-  await page.locator('#contenu input[type="text"], #contenu textarea').first().fill('saisie en cours').catch(() => {}); // une saisie quelconque de la facture, perdue sans question
+  const champ = page.locator('#contenu input[type="text"], #contenu textarea').first(); // une saisie de la page de la facture (sans garde de sortie : perdue sans question)
+  await champ.fill('saisie en cours');
+  await expect(champ).toHaveValue('saisie en cours');
   await toutFermer(page).click();
   await expect.poll(() => hash(page)).toBe('#/achatsfactures/liste/a-examiner'); // la dernière page affichée
   await expect(onglets(page)).toHaveCount(0);

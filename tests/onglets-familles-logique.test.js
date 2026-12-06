@@ -187,6 +187,24 @@ describe('6 rien d’ouvert : barre vide', () => {
     assert.equal(familleAffichee(m, ACCUEIL, ACCUEIL), null);
     assert.ok(!m.liste().some((p) => p.type === 'accueil'));
   });
+  test('6 un espace dont l’accueil EST la liste des fournisseurs : retour sur cette liste avec un onglet fournisseur ouvert = famille Fournisseurs, onglets visibles', () => {
+    const m = creerMagasinPostes();
+    const accueil = 'achatsfournisseurs/liste';
+    appliquerRoute(m, accueil, CTX({ accueil }));
+    appliquerRoute(m, 'achatsfactures/fournisseur/fo1', CTX({ accueil }));
+    appliquerRoute(m, accueil, CTX({ accueil }));
+    assert.equal(familleDePage(accueil, accueil), 'fournisseurs');
+    assert.equal(familleAffichee(m, accueil, accueil), 'fournisseurs');
+    assert.deepEqual(m.liste(familleAffichee(m, accueil, accueil)).map((p) => p.cle), [cleDeChose('fournisseur', 'fo1')]);
+  });
+  test('6 un onglet « Résultats » ouvert reste visible sur une page hors famille (une personne, une organisation) ; sans lui, aucune barre', () => {
+    const m = creerMagasinPostes();
+    assert.equal(familleAffichee(m, 'crm/personnes/p1', ACCUEIL), null);
+    appliquerRoute(m, 'recherche/resultats/point q', CTX());
+    appliquerRoute(m, 'crm/personnes/p1', CTX());
+    assert.equal(familleAffichee(m, 'crm/personnes/p1', ACCUEIL), 'recherche');
+    assert.equal(familleAffichee(m, 'achatschantiers/liste', ACCUEIL), 'chantiers'); // une page d'une famille garde SA barre
+  });
   test('6 la rangée masquée met la hauteur des barres à 0 (pas de bande vide) ; chaque onglet porte sa croix', () => {
     const css = lire('css/os.css');
     assert.match(css, /\.coquille\.sans-postes \.barre-postes-cadre \{ display: none; \}/);

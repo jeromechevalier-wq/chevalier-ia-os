@@ -78,14 +78,13 @@ test('11 « Voir tous les résultats » ouvre la page Résultats dans un onglet 
   // Choisir un type limite la liste.
   await p.locator('[data-role="type-resultats"][data-type="Affaires"] button').click();
   await expect(p.locator('[data-role="groupe-resultats"]')).toHaveCount(1);
-  // Un résultat (une page, ici une organisation) s'affiche sans onglet : l'onglet « Résultats » est CACHÉ (famille « Recherche »), pas perdu ; « Retour » y ramène.
+  // Un résultat (une page, ici une organisation) s'affiche sans onglet propre : l'onglet « Résultats » RESTE visible (famille « Recherche » sur une page hors famille), un clic y revient.
   await p.locator('[data-role="type-resultats"][data-type="tout"] button').click();
   await p.locator('[data-role="groupe-resultats"][data-type="Organisations"] [data-role="resultat"]').first().click();
   await expect(page).toHaveURL(/#\/crm\/organisations\/o1$/);
-  await expect(page.locator(`${BARRE} [role="tab"]`)).toHaveCount(0); // page hors famille : aucune barre
-  await page.goBack();
-  await expect(page.locator(`${BARRE} [role="tab"]`).filter({ hasText: 'Résultats : point q' })).toHaveCount(1);
   await expect(page.locator(`${BARRE} [role="tab"]`)).toHaveCount(1);
+  await expect(page.locator(`${BARRE} [role="tab"][aria-selected="true"]`)).toHaveCount(0); // la page affichée n'est pas l'onglet
+  await page.locator(`${BARRE} [role="tab"]`).filter({ hasText: 'Résultats : point q' }).click();
   await expect(page.locator('[data-role="titre-resultats"]')).toContainText('7 résultats'); // on y revient sans refaire la recherche
 });
 
@@ -145,7 +144,7 @@ test('1 (relecture) la page Résultats rechargée (F5) attend les données au li
   await capture('1-page-resultats-rechargee', p);
 });
 
-test('2 (relecture) un résultat choisi dans la liste s\'affiche (page sans onglet) : l\'onglet Résultats est gardé, caché, et revient avec « Retour »', async ({ page }) => {
+test('2 (relecture) un résultat choisi dans la liste s\'affiche (page sans onglet) : l\'onglet Résultats reste visible à côté', async ({ page }) => {
   await semer();
   await connecter(page, JEROME);
   await champ(page).fill('point q');
@@ -154,8 +153,7 @@ test('2 (relecture) un résultat choisi dans la liste s\'affiche (page sans ongl
   await champ(page).fill('contact 1');
   await liste(page).locator('a.suggestion:not(.suggestion-pied)').first().click();
   await expect(page).not.toHaveURL(/recherche\/resultats/);
-  await expect(page.locator(`${BARRE} [role="tab"]`)).toHaveCount(0); // la fiche d'une personne est une page hors famille : aucune barre
-  await page.goBack();
-  await expect(page.locator(`${BARRE} [role="tab"]`).filter({ hasText: 'Résultats : point q' })).toHaveCount(1); // l'onglet était gardé
+  await expect(page.locator(`${BARRE} [role="tab"]`).filter({ hasText: 'Résultats : point q' })).toHaveCount(1); // la fiche d'une personne (page hors famille) : l'onglet Résultats reste visible
+  await expect(page.locator(`${BARRE} [role="tab"]`)).toHaveCount(1);
   await capture('2-onglets-gardes', page.locator(BARRE));
 });

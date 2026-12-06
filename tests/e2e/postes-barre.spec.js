@@ -160,6 +160,8 @@ test('P5.7 barre pleine : une seule ligne, « ▾ N autres » avec le vrai N, l�
   await items.first().click();
   await expect(actif(page)).toHaveAttribute('title', premier);
   await expect(page.locator('.poste-cadre.actif')).toBeVisible();
+  const reste = await page.locator('.poste-cadre[hidden]').count();
+  await expect(bouton).toHaveText(`▾ ${reste} ${reste === 1 ? 'autre' : 'autres'}`); // le vrai N après le choix d'un onglet caché
   await page.setViewportSize({ width: 2600, height: 800 });
   await expect(bouton).toBeHidden();
   await expect(page.locator('.poste-cadre[hidden]')).toHaveCount(0);
@@ -239,12 +241,24 @@ test('P5.14 garde de sortie : « Rester » laisse la barre inchangée (croix et 
   await expect(page.locator('.voile-dialogue')).toHaveCount(0);
   await expect(actif(page)).toHaveAttribute('title', 'Beta Négoce');
   expect(await onglets(page).count()).toBe(2);
+  // un clic sur un AUTRE onglet puis « Rester » : la barre ne bouge pas
+  await onglets(page).filter({ hasText: 'Alpha' }).click();
+  await expect(page.locator('.voile-dialogue')).toBeVisible();
+  await page.locator('.voile-dialogue').getByRole('button', { name: /^(Rester|Annuler)$/ }).click();
+  await expect(page.locator('.voile-dialogue')).toHaveCount(0);
+  await expect(actif(page)).toHaveAttribute('title', 'Beta Négoce');
+  expect(await onglets(page).count()).toBe(2);
+  // la ✕ de l'actif puis « Quitter » : il est fermé pour de bon, son voisin devient actif
+  await fermer(page, 'Beta Négoce').click();
+  await page.locator('.voile-dialogue').getByRole('button', { name: /^Quitter/ }).click();
+  await expect(actif(page)).toHaveAttribute('title', 'Alpha Matériaux');
+  expect(await onglets(page).count()).toBe(1);
   // « Tout fermer » puis « Rester » : rien n'est fermé
   await toutFermer(page).click();
   await expect(page.locator('.voile-dialogue')).toBeVisible();
   await page.locator('.voile-dialogue').getByRole('button', { name: /^(Rester|Annuler)$/ }).click();
   await expect(page.locator('.voile-dialogue')).toHaveCount(0);
-  expect(await onglets(page).count()).toBe(2);
+  expect(await onglets(page).count()).toBe(1);
   // « Tout fermer » puis « Quitter » : la famille est vidée, la dernière page s'affiche
   await toutFermer(page).click();
   await page.locator('.voile-dialogue').getByRole('button', { name: /^Quitter/ }).click();
