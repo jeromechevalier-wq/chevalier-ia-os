@@ -28,3 +28,6 @@ functions/.env*
 
 # Photos de la page de connexion d'une maison, copiées avant son déploiement (scripts/copier-photos-maison.js) : jamais commitées (dépôt public)
 /maison/
+
+# Serveur de test (PR 2, 06/12/2026) : connexion propre au site de test, fabriquée à la publication (adresse, clé publique et espace de CE site) : jamais commitée.
+connexion-base.json

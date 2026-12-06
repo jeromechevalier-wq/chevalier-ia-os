@@ -30,11 +30,14 @@ import { demarrer as demarrerSocle, arreter as arreterSocle } from './modules/cr
 import { objectifsDepart as objectifsNeutres, CONFIG_NEUTRE } from './modules/crm/logique.js';
 import { h, icone, lirePreference, vider, remplir, toast } from './os/ui.js';
 import { afficherBandeauOrdinateur } from './os/bandeau-ordinateur.js';
+import { afficherBandeauServeurTest } from './os/bandeau-serveur-test.js';
+import { serveurDuNavigateur, SERVEUR_TEST, modulesDuServeur, accueilDuServeurTest } from './os/serveur.js';
 import { monterModules, blocEchecMontage, EchecMontage } from './os/montage.js';
 import { saisieDeRoute } from './os/recherche-logique.js';
 
 appliquerTheme(lirePreference('theme', 'sombre'));
 demarrerPwa();
+afficherBandeauServeurTest(); // serveur de test (PR 2, 06/12/2026) : bandeau permanent sur le site de test, jamais sur la production
 afficherBandeauOrdinateur(); // pas de version téléphone (01/12/2026) : sur un petit écran tactile, rappel « zoome avec deux doigts », chez Jérôme comme chez les clients
 
 const racine = document.getElementById('app');
@@ -132,12 +135,15 @@ async function ouvrirSession(compte) {
   const generation = ++generationSession;
   const caches = lireModulesMasques(modulesMasquesEcranBrut()); // modules cachés (A51) : montés et démarrés, hors du menu ; jamais l'accueil
   const choix = modulesDeLaMaison(MODULES_TOUS, { titulaire: peutVoirConsole(compte), brut: modulesEcranBrut(), masques: caches.masques });
+  // Serveur de test (J5, 06/12/2026) : Achats et Courrier seulement ; ni Devis, ni village, ni Console. Les réglages `modules` et `besoins` de Firestore sont ceux de la production (partagés) : ils ne décident pas ici.
+  const serveurTest = serveurDuNavigateur() === SERVEUR_TEST;
+  if (serveurTest) { choix.modules = modulesDuServeur(choix.modules, SERVEUR_TEST); choix.accueil = accueilDuServeurTest(choix.modules); }
   for (const a of [...caches.avertissements, ...choix.avertissements]) console.warn(a);
   MODULES = choix.modules;
   modulesCachesSession = caches.masques;
   const village = portail ? { besoins: [], avertissements: [] } : lireBesoinsMaison(besoinsEcranBrut());
   for (const a of village.avertissements) console.warn(a);
-  besoinsVillage = village.besoins;
+  besoinsVillage = serveurTest ? [] : village.besoins; // serveur de test : jamais de village (réglage de Firestore, partagé avec la production)
   besoinsVillage = besoinsServis(village.besoins, [...MODULES.map((m) => m.prefixe), 'reglages']); // étape 2 (27/11/2026) : un besoin dont le module n'est pas allumé pour ce compte n'a jamais de maison
   besoinsMaison = besoinsVillage;
   afficherChargement();
