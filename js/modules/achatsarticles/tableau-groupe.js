@@ -21,8 +21,8 @@ export const pastilleLettre = (lettre, rang) => h('span', { class: 'fa-lettre', 
 
 export const badgeMoinsCher = () => h('span', { class: 'badge badge-succes', dataset: { role: 'moins-cher' } }, TEXTE_BADGE_MOINS_CHER);
 
-/** Le contenu de la cellule « Fournisseur » : la lettre, le nom, « Le moins cher » ; `apres` : ce que la fenêtre ajoute (villes, « validé »). */
-export const contenuFournisseur = (r, apres = []) => h('span', { class: 'fa-fournisseur' }, pastilleLettre(r.lettre, r.rang), h('span', {}, r.fournisseur), r.moinsCher ? badgeMoinsCher() : null, ...apres);
+/** Le contenu de la cellule « Fournisseur » : la lettre, le nom, `entre` (les villes d'achat, fenêtre seulement), « Le moins cher », puis `apres` (« validé »…). */
+export const contenuFournisseur = (r, apres = [], entre = []) => h('span', { class: 'fa-fournisseur' }, pastilleLettre(r.lettre, r.rang), h('span', {}, r.fournisseur), ...entre, r.moinsCher ? badgeMoinsCher() : null, ...apres);
 
 /** « Dernier prix » : le prix ramené à l'unité, ou « – ⓘ » (`bulle` : pourquoi). */
 export const contenuPrix = (r, bulle = BULLES.prix) => (r.prix === null || r.prix === undefined ? valeurManquante(bulle, 'Dernier prix') : eurosPrix(r.prix));
@@ -46,6 +46,7 @@ export function contenuEnTrop(r, bulles = {}) {
 // ------------------------------------------------------------ tableau
 /** Le texte du ⓘ du bloc (le même pour la fiche et la fenêtre). `ouvrable` : un clic sur une ligne ouvre l'article lu (fiche seulement). */
 export const texteInfoComparaison = (unite, ouvrable = false) => `Les fournisseurs de cet article, du plus gros au plus petit achat. Les prix sont ramenés à l’unité de l’article interne (${unite || 'unité'}). L’écart passe en rouge dès 5 %.${ouvrable ? ' Un clic sur une ligne ouvre l’article lu.' : ''}`;
+export const texteInfoCourbe = (unite) => `Le prix de chaque fournisseur en euros par ${unite || 'unité'}, sur la période de l’espace. Chaque courbe porte la lettre de son fournisseur.`;
 export const iconeInfoComparaison = (unite, ouvrable = false) => iconeInfo(texteInfoComparaison(unite, ouvrable), 'Comparaison des fournisseurs');
 
 /** Les en-têtes de colonnes : ceux de la fiche ; `avant` / `apres` : les colonnes de saisie de la fenêtre (en-têtes déjà construits). */
@@ -60,4 +61,20 @@ export const ordreComparaison = (membres) => [...membres].sort((a, b) => (b.moin
 /** Le tableau : `corps` (les lignes) dans un tableau « fa-table » ; `donnees` : attributs data en plus. */
 export function tableauComparaison({ corps, entete, role = 'tableau-comparaison', classe = '', etiquette = null }) {
   return h('div', { class: 'zone-tableau' }, h('table', { class: `tableau fa-table ${classe}`.trim(), ...(etiquette ? { 'aria-label': etiquette } : {}), dataset: { role } }, entete, corps));
+}
+
+const pctSigne = (v) => `${v > 0 ? '+' : v < 0 ? '−' : ''}${pctFr(Math.abs(v))}`;
+/**
+ * La ligne « Premier → dernier prix » (toujours visible, HORS du bloc repliable de la courbe) : une puce par lettre, « A 10,00 € → 11,00 € (+10,0 %) » ; la variation absente : « – ⓘ » (une seule date d'achat).
+ * `items` : premierDernier() ; vide : « – ⓘ » (aucun achat sur la période). `nonLu` : les prix n'ont pas pu être lus. Mêmes bulles que les anciennes cartes (BULLES_CHIFFRES).
+ */
+export function lignePremierDernier(items, { nonLu = false, lecture = false } = {}) {
+  const BULLE_NON_LU = 'Pas disponible pour l’instant : les prix n’ont pas pu être lus.';
+  const base = { class: 'aide fa-premier-dernier', dataset: { role: 'premier-dernier' } };
+  const titre = h('b', {}, 'Premier → dernier prix : ');
+  if (lecture) return h('p', base, titre, '…');
+  if (nonLu) return h('p', base, titre, valeurManquante(BULLE_NON_LU, 'Premier et dernier prix'));
+  if (!items || items.length === 0) return h('p', base, titre, valeurManquante('Aucun achat de cet article sur la période.', 'Premier et dernier prix'));
+  return h('p', base, titre, ...items.flatMap((i, n) => [n > 0 ? ' · ' : '', h('span', { dataset: { role: 'premier-dernier-lettre', lettre: i.lettre } }, pastilleLettre(i.lettre, i.rang), ` ${eurosPrix(i.premier)} → ${eurosPrix(i.dernier)} `,
+    ...(i.pct === null ? ['(variation : ', valeurManquante('Variation non calculable : une seule date d’achat.', 'Variation'), ')'] : [`(${pctSigne(i.pct)})`]))]));
 }

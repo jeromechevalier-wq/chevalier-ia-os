@@ -26,3 +26,18 @@ export function enTropDe({ id, moinsCher, compare, comparaison, cartes, refId, p
   return r;
 }
 
+
+/**
+ * « Premier → dernier prix » de chaque lettre sur la période (euros à l'unité, ceux de la courbe) et la variation en % (arrondie à 0,1 %), pour la fiche ET la fenêtre « Groupe » (règle « rien ne se perd » :
+ * le premier prix et la variation des anciennes cartes de la fenêtre restent écrits). `series` : celles de seriesGroupe ({ id, lettre, rang, fournisseur, points: [{ date, prix }] }) ; `fenetre` : { du, au } ;
+ * `masques` : articles décochés ou sans courbe. Une lettre sans achat sur la période n'a pas de ligne. Variation `null` : une seule date d'achat (ou premier prix nul).
+ */
+export function premierDernier(series, fenetre, masques = []) {
+  const caches = new Set(masques);
+  const dedans = (p) => !fenetre || (p.date >= fenetre.du && p.date <= fenetre.au);
+  return (series ?? []).filter((s) => !caches.has(s.id)).map((s) => ({ s, pts: (s.points ?? []).filter(dedans).sort((a, b) => a.date.localeCompare(b.date)) })).filter((x) => x.pts.length > 0)
+    .map(({ s, pts }) => {
+      const premier = pts[0], dernier = pts[pts.length - 1];
+      return { id: s.id, lettre: s.lettre, rang: s.rang ?? 0, premier: premier.prix, dernier: dernier.prix, unite: s.unite ?? '', pct: pts.length >= 2 && premier.prix > 0 ? Math.round(((dernier.prix - premier.prix) / premier.prix) * 1000) / 10 : null };
+    });
+}

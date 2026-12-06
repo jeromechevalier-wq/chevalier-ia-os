@@ -250,7 +250,7 @@ test('B5 la courbe est en euros à l’unité (plus en base 100) ; la fiche rest
   await demarrer(page);
   await ouvrirFiche(page);
   const bloc = page.locator(`${FICHE_AR} [data-role="bloc-courbe"]`);
-  await expect(bloc).toContainText('Courbe des prix (en €)');
+  await expect(bloc).toContainText('Évolution des prix'); // un seul titre : celui du bloc (Q3 du 06/12)
   await expect(bloc.locator('[data-mode="euros"]')).toHaveCount(1);
   expect(await bloc.innerText()).not.toMatch(/base 100/i);
   await expect(bloc.locator('canvas, svg').first()).toBeVisible();

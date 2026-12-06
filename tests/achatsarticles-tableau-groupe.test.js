@@ -84,3 +84,21 @@ describe('Q3-4 UNE seule implémentation du tableau', () => {
     assert.doesNotMatch(lire('ecran-association.js'), /noteDansInfo/);
   });
 });
+
+describe('Q3-5 « Premier → dernier prix » par lettre (toujours visible, hors du bloc repliable)', () => {
+  const series = [
+    { id: 'a', lettre: 'A', rang: 0, unite: 'm', points: [{ date: '2026-01-10', prix: 10 }, { date: '2026-03-10', prix: 11 }] },
+    { id: 'b', lettre: 'B', rang: 1, unite: 'm', points: [{ date: '2026-02-10', prix: 12 }] },
+    { id: 'c', lettre: 'C', rang: 2, unite: 'm', points: [] },
+  ];
+  test('Q3-5 +10,0 % pour 10 → 11 € ; une seule date d’achat : variation absente (« – ⓘ » à l’écran) ; sans achat : pas de ligne', async () => {
+    const { premierDernier } = await import('../js/modules/achatsarticles/comparaison-groupe-logique.js');
+    const l = premierDernier(series, { du: '2026-01-01', au: '2026-12-31' });
+    assert.deepEqual(l.map((x) => [x.lettre, x.premier, x.dernier, x.pct]), [['A', 10, 11, 10], ['B', 12, 12, null]]);
+  });
+  test('Q3-5 un article masqué (décoché) disparaît, une date hors période aussi', async () => {
+    const { premierDernier } = await import('../js/modules/achatsarticles/comparaison-groupe-logique.js');
+    assert.deepEqual(premierDernier(series, { du: '2026-01-01', au: '2026-12-31' }, ['a']).map((x) => x.lettre), ['B']);
+    assert.deepEqual(premierDernier(series, { du: '2026-02-01', au: '2026-12-31' }).map((x) => [x.lettre, x.pct]), [['A', null], ['B', null]]);
+  });
+});

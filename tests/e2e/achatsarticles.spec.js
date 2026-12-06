@@ -1729,8 +1729,10 @@ test('1 2 3 4 5 6 groupe de 3 : « Groupe : <article interne> », une couleur et
   await expect(fenetre(page)).toContainText('Écart entre le moins cher et le plus cher : 2,50 € par u, soit 25,0 %');
   await expect(courbeFenetre(page).locator('.cg-courbe-corps')).toHaveAttribute('data-courbes', 'A,B,C');
   // Q3 : la courbe est celle de la fiche d'un article, en euros à l'unité (premier → dernier prix de chaque lettre dans sa note).
-  await expect(courbeFenetre(page).locator('[data-role="note-euros"]')).toContainText(/B 9,00\s€\s→\s10,00\s€/);
-  await expect(courbeFenetre(page)).toContainText('Courbe des prix (en €)');
+  await expect(fenetre(page).locator('[data-role="premier-dernier-lettre"][data-lettre="B"]')).toContainText(/9,00\s€\s→\s10,00\s€/);
+  await expect(fenetre(page).locator('[data-role="courbe-prix"] .bloc-repliable-titre')).toHaveText('Évolution des prix'); // UN seul titre : celui du bloc (la zone n'en a plus)
+  await expect(courbeFenetre(page)).not.toContainText('Courbe des prix (en €)');
+  await expect(fenetre(page).locator('[data-role="premier-dernier"]')).toContainText('Premier → dernier prix');
   await page.waitForTimeout(700); // laisse finir l'animation de la courbe (300 ms) : les points de départ sont dessinés après la ligne
   await capturer(page, info, 'D16-1-groupe-3-articles');
 });
@@ -1758,8 +1760,8 @@ test('9 décocher un article : sa courbe disparaît tout de suite et le 100 est 
   await courbePrete(page);
   await carteFenetre(page, 'a2').locator('[data-role="assoc-coche"]').uncheck();
   await expect(courbeFenetre(page).locator('.cg-courbe-corps')).toHaveAttribute('data-courbes', 'A,C');
-  await expect(courbeFenetre(page).locator('[data-role="note-euros"]')).toContainText(/A 10,00\s€/);
-  await expect(courbeFenetre(page).locator('[data-role="note-euros"]')).not.toContainText('B ');
+  await expect(fenetre(page).locator('[data-role="premier-dernier-lettre"][data-lettre="A"]')).toContainText(/10,00\s€/);
+  await expect(fenetre(page).locator('[data-role="premier-dernier-lettre"][data-lettre="B"]')).toHaveCount(0);
   await expect(carteFenetre(page, 'a2')).toHaveAttribute('data-effet', 'libre');
   await expect(fenetre(page).locator('[data-role="phrase-enregistrer"]')).toHaveText('En enregistrant : 1 article redeviendra à rapprocher (B).');
   expect(await appels(page)).toEqual([]);
@@ -1769,6 +1771,25 @@ test('9 décocher un article : sa courbe disparaît tout de suite et le 100 est 
   await expect(courbeFenetre(page).locator('.cg-courbe-corps')).toHaveAttribute('data-courbes', 'A,B,C');
 });
 
+test('9b (relecture Fable) décocher recalcule le moins cher et l’écart ; « Premier → dernier prix » reste visible hors du bloc de la courbe et perd la lettre décochée ; tout décoché : « Coche un article pour voir sa courbe. »', async ({ page }) => {
+  await ouvrirEcran(page, { tables: DONNEES_COURBE() });
+  await ouvrirGroupe(page);
+  await courbePrete(page);
+  const pd = fenetre(page).locator('[data-role="premier-dernier"]');
+  await expect(pd).toBeVisible();
+  await expect(pd.locator('[data-role="premier-dernier-lettre"]')).toHaveCount(3);
+  // hors du bloc repliable de la courbe : replier la courbe ne le cache pas
+  expect(await pd.evaluate((el) => !el.closest('[data-role="courbe-prix"]'))).toBe(true);
+  const avant = await fenetre(page).locator('[data-role="cellule-ecart"] [data-role="ecart"]').allTextContents();
+  await carteFenetre(page, 'a2').locator('[data-role="assoc-coche"]').uncheck();
+  await expect(pd.locator('[data-role="premier-dernier-lettre"]')).toHaveCount(2);
+  await expect(pd.locator('[data-role="premier-dernier-lettre"][data-lettre="B"]')).toHaveCount(0);
+  await expect(carteFenetre(page, 'a2').locator('[data-role="cellule-ecart"]')).toContainText('–');
+  expect(avant.length).toBeGreaterThan(0);
+  for (const id of ['a1', 'a8']) await carteFenetre(page, id).locator('[data-role="assoc-coche"]').uncheck();
+  await expect(courbeFenetre(page).locator('[data-role="courbe-vide"]')).toHaveText('Coche un article pour voir sa courbe.');
+});
+
 test('10 article seul : « Article : <désignation> », une seule courbe, la même fenêtre', async ({ page }, info) => {
   await ouvrirEcran(page, { tables: DONNEES_COURBE() });
   await ligne(page, 'a3').getByRole('button', { name: 'Ouvrir : Vis inox 4x40 boîte' }).click();
@@ -1776,7 +1797,7 @@ test('10 article seul : « Article : <désignation> », une seule courbe, la mê
   await expect(fenetre(page).locator('.dialogue-titre, h2').first()).toHaveText('Article : Vis inox 4x40 boîte');
   await courbePrete(page);
   await expect(courbeFenetre(page).locator('.cg-courbe-corps')).toHaveAttribute('data-courbes', 'A');
-  await expect(fenetre(page).locator('[data-role="lettre"]')).toHaveText(['A']);
+  await expect(fenetre(page).locator('.dg-lignes [data-role="lettre"]')).toHaveText(['A']);
   await page.waitForTimeout(700); // laisse finir l'animation de la courbe (300 ms) : les points de départ sont dessinés après la ligne
   await capturer(page, info, 'D16-10-article-seul');
 });
@@ -1823,6 +1844,22 @@ test('C9-1 bande de l’écart en rouge à partir de 5 % (le seuil de Prix et ha
   await capturer(page, info, 'C9-1-bande-verte');
 });
 
+test('Q3-5 cellule « Écart » : rouge à +10 %, pas rouge à +4,9 % (coefficient tapé) ; cellule « En trop / an » : le chiffre de la base, « Article décoché… » pour une ligne décochée', async ({ page }) => {
+  await ouvrirEcran(page, { tables: { ...DONNEES_COURBE(), v_hausses_cartes: CARTES_BASE() } });
+  await ouvrirGroupe(page);
+  await courbePrete(page);
+  const ecart = (id) => carteFenetre(page, id).locator('[data-role="cellule-ecart"] [data-role="ecart"]');
+  await expect(ecart('a1')).toHaveAttribute('data-fort', '1');
+  await expect(ecart('a1')).toContainText('+10,0 %');
+  await expect(carteFenetre(page, 'a1').locator('[data-role="cellule-en-trop"]')).toContainText('120 €');
+  await carteFenetre(page, 'a8').locator('[data-role="assoc-coche"]').uncheck();
+  await carteFenetre(page, 'a1').locator('[data-role="assoc-coef"]').fill('0,9536');
+  await expect(ecart('a1')).toContainText('+4,9 %');
+  await expect(ecart('a1')).toHaveAttribute('data-fort', '0');
+  await expect(carteFenetre(page, 'a8').locator('[data-role="cellule-en-trop"]')).toContainText('Article décoché');
+  await expect(carteFenetre(page, 'a8').locator('[data-role="cellule-ecart"]')).toContainText('–');
+});
+
 test('C9-2 surcoût sur un an au même volume du groupe lu dans la base (somme des articles plus chers que le moins cher) ; C12 : dès que la fenêtre ne compare plus la même chose que la base, la ligne reste et le dit (G1)', async ({ page }, info) => {
   await ouvrirEcran(page, { tables: { ...DONNEES_COURBE(), v_hausses_cartes: CARTES_BASE() } });
   await ouvrirGroupe(page);
@@ -1840,6 +1877,9 @@ test('C9-2 surcoût sur un an au même volume du groupe lu dans la base (somme d
   // Un coefficient tapé différent de celui enregistré : la base ne le connaît pas encore : G1.
   await carteFenetre(page, 'a8').locator('[data-role="assoc-coef"]').fill('2');
   await expect(texte).toHaveText('Surcoût sur un an : se calculera après « Enregistrer »');
+  // Q3-5 : la même raison dans la cellule « En trop / an » de la ligne (– ⓘ), le chiffre revient avec la base.
+  const cEnTrop = carteFenetre(page, 'a1').locator('[data-role="cellule-en-trop"]');
+  await expect(cEnTrop.locator('[data-role="info"]')).toHaveAttribute('aria-label', /Se calculera après « Enregistrer »/);
   expect(await appels(page)).toEqual([]);
 });
 
@@ -1909,13 +1949,14 @@ test('C9-4 (Q3 du 06/12/2026) la courbe est celle de la fiche d’un article : e
   await expect(courbeFenetre(page).locator('[data-role="note-100"]')).toHaveCount(0);
   await expect(courbeFenetre(page).locator('.cg-courbe-corps')).toHaveAttribute('data-mode', 'euros');
   const bloc = fenetre(page).locator('[data-role="courbe-prix"]');
-  const icone = bloc.locator('.dg-info-ligne [data-role="info"]');
+  const icone = bloc.locator('[data-role="bloc-info"] [data-role="info"]');
   await expect(icone).toBeVisible();
   await expect(icone).toHaveAttribute('aria-label', /Le prix de chaque fournisseur en euros par u/);
-  await expect(bloc).toHaveJSProperty('open', true);
-  await bloc.locator('summary').click();
-  await expect(bloc).toHaveJSProperty('open', false);
-  await bloc.locator('summary').click();
+  await expect(bloc).toHaveAttribute('data-ouvert', '1');
+  await bloc.locator('[data-action="basculer-bloc"]').click();
+  await expect(bloc).toHaveAttribute('data-ouvert', '0');
+  await expect(fenetre(page).locator('[data-role="premier-dernier"]')).toBeVisible(); // la ligne « Premier → dernier prix » reste, courbe repliée
+  await bloc.locator('[data-action="basculer-bloc"]').click();
   await expect(courbeFenetre(page)).toBeVisible();
   await page.waitForTimeout(700);
   await capturer(page, info, 'C9-4-courbe-euros');

@@ -30,10 +30,12 @@ import {
 } from './association.js';
 import { ecritValides } from './relecture.js';
 import { villesParArticle } from './association.js';
+import { premierDernier } from './comparaison-groupe-logique.js';
 import { chiffresPrix, fenetrePeriode, seriesGroupe, lettreArticle } from '../achatscommun/courbe-prix.js';
 import { BULLES_CHIFFRES, varCouleur, zoneCourbe } from '../achatscommun/courbe-groupe.js';
 import { BULLES_FICHE_ARTICLE as BULLES_TABLEAU } from './fiche-article-logique.js';
-import { contenuDepense, contenuEcart, contenuEnTrop, contenuFournisseur, contenuPrix, ecartDe, enTeteComparaison, enTropDe, iconeInfoComparaison, tableauComparaison } from './tableau-groupe.js';
+import { creerBlocRepliable } from '../../os/bloc-repliable.js';
+import { lignePremierDernier, texteInfoCourbe, contenuDepense, contenuEcart, contenuEnTrop, contenuFournisseur, contenuPrix, ecartDe, enTeteComparaison, enTropDe, iconeInfoComparaison, tableauComparaison } from './tableau-groupe.js';
 import { periodeAchats } from '../achatscommun/periode.js';
 import { lettresDuGroupe } from '../achatscommun/lettres.js';
 import { RAISONS_SURCOUT, lireCalcul, moisLibelle, phraseCalcul } from '../achatscommun/calcul-surcout.js';
@@ -43,6 +45,7 @@ import { TEXTE_VOIR_CALCUL, TITRE_DEUX_MONTANTS_GROUPE, detailAchats, lignesDeux
 let compteur = 0;
 export const TEXTE_COURBE_SANS_COEF = 'Courbe masquée : coefficient manquant';
 export const TEXTE_ECART_DECOCHE = 'Article décoché : il ne compte pas dans la comparaison.';
+export const TEXTE_EN_TROP_SANS_ACHAT = 'Pas d’achat : pas de surcoût calculable.';
 export const TEXTE_EN_TROP_APRES_ENREGISTRER = 'Se calculera après « Enregistrer » : le groupe n’est pas encore enregistré tel quel.';
 /** D12 (rang 4 des onglets) : les textes ajoutés au corps PARTAGÉ (fenêtre « Association » ET sous-onglet « Rapprochement » : une seule copie, cohérence entre écrans). Exemples chiffrés à 100 €. */
 export const TITRE_RANGER_DANS = 'Ranger dans';
@@ -107,6 +110,7 @@ function construireAssociation({ depart, reference, occupees, nbArticlesDe, refe
   let confirmer = false;
   let perime = false;
   let relecture = 'en_cours'; // 'en_cours' | 'faite' | 'echec'
+  let confirmationVue = false; let erreurVue = null;
   let villes = null; // null (en cours) | 'erreur' | { id: [villes] }
   let prix = null; // D16 : null (en cours) | 'erreur' | { lignes, chiffres: Map(id -> chiffres sur la période), ordre: [ids] }
   let surcoutEnEchec = false; // la lecture du surcoût de la base a ÉCHOUÉ (la bulle dit « n'a pas pu être lu », pas « pas assez de données »)
@@ -184,12 +188,12 @@ function construireAssociation({ depart, reference, occupees, nbArticlesDe, refe
   for (const x of photo) {
     const id = x.article.id;
     const coche = h('input', { type: 'checkbox', checked: true, 'aria-label': `Garder dans le groupe : ${qui(x)}`, dataset: { role: 'assoc-coche' }, onchange: (e) => majSaisie(id, { coche: e.target.checked }) });
-    const coef = h('input', { class: 'champ champ-court', type: 'text', inputmode: 'decimal', autocomplete: 'off', 'aria-label': `Coefficient de : ${qui(x)}`, value: saisies[id].coefficient, dataset: { role: 'assoc-coef' }, oninput: (e) => majSaisie(id, { coefficient: e.target.value }) });
+    const coef = h('input', { class: 'champ champ-court', type: 'text', inputmode: 'decimal', autocomplete: 'off', 'aria-label': `Coefficient de : ${qui(x)}`, 'aria-describedby': `${uid}-err-${id}`, value: saisies[id].coefficient, dataset: { role: 'assoc-coef' }, oninput: (e) => majSaisie(id, { coefficient: e.target.value }) });
     const etiquetteCoef = h('label', { class: 'dg-champ' }, coef);
     const lieu = h('span', { class: 'aide dg-lieu' });
     const etats = h('span', { class: 'dg-etats' });
     const blocCoef = h('div', { class: 'dg-prix' });
-    const err = h('span', { class: 'erreur', role: 'alert', hidden: true });
+    const err = h('span', { class: 'erreur dg-erreur-coef', id: `${uid}-err-${id}`, role: 'alert', hidden: true });
     // 040 : les refus en cours d'un article NON MEMBRE (article libre) : une ligne par refus, et « Oublier ce refus ».
     const blocRefus = h('div', { class: 'dg-refus', hidden: true });
     // Fable 10 : courbe masquée quand son prix n'est pas dans l'unité de l'article interne (coefficient manquant, aucun prix en unité de référence).
@@ -203,8 +207,8 @@ function construireAssociation({ depart, reference, occupees, nbArticlesDe, refe
     const cDepense = h('td', { class: 'montant', dataset: { role: 'cellule-depense' } });
     const cEnTrop = h('td', { class: 'montant', dataset: { role: 'cellule-en-trop' } });
     const refe = h('span', { class: 'cg-ref dg-refe', title: 'Référence et texte écrits par le fournisseur sur sa facture' }, [x.article.reference ? `Réf. ${x.article.reference}` : 'Sans référence', `« ${x.article.designation} »`].join(' · '));
-    cDesig.append(refe, noteCourbe, blocRefus, err);
-    const li = h('tr', { class: 'dg-ligne', dataset: { article: id } }, h('td', { class: 'dg-col-case' }, h('label', { class: 'dg-coche' }, coche)), cFourn, cDesig, cPrix, cEcart, cDepense, cEnTrop, h('td', { class: 'dg-col-coef' }, blocCoef));
+    cDesig.append(refe, noteCourbe, blocRefus);
+    const li = h('tr', { class: 'dg-ligne', dataset: { article: id } }, h('td', { class: 'dg-col-case' }, h('label', { class: 'dg-coche' }, coche)), cFourn, cDesig, cPrix, cEcart, cDepense, cEnTrop, h('td', { class: 'dg-col-coef' }, blocCoef, err)); // le message d'erreur du coefficient est SOUS son champ (et lu avec lui : aria-describedby)
     lignes.set(id, { x, li, coche, coef, etiquetteCoef, lieu, etats, blocCoef, err, noteCourbe, cFourn, cPrix, cEcart, cDepense, cEnTrop, lettre: lettreArticle(rangInitial), rang: rangInitial });
     if (!x.rapprochement) rendreRefus(id, blocRefus);
     rangInitial += 1;
@@ -239,33 +243,39 @@ function construireAssociation({ depart, reference, occupees, nbArticlesDe, refe
     }));
   }
   const liste = h('tbody', {}, [...lignes.values()].map((l) => l.li));
-  const courbe = zoneCourbe({ surReessayer: () => { void lireLesPrix(); }, charger: chargerEcharts, enEuro: true }); // la courbe EN EUROS à l'unité, comme la fiche d'un article (Q3 du 06/12/2026)
+  const courbe = zoneCourbe({ surReessayer: () => { void lireLesPrix(); }, charger: chargerEcharts, enEuro: true, sansTitre: true }); // la courbe EN EUROS à l'unité, comme la fiche d'un article (Q3 du 06/12/2026)
   courbe.chargement();
   const uniteInfo = reference?.unite_reference ?? uniteOuverture ?? '';
   const tableau = tableauComparaison({ classe: 'dg-lignes', role: 'tableau-groupe', etiquette: photo.length === 1 ? 'Article' : 'Articles du groupe', corps: liste,
     entete: enTeteComparaison({ avant: [h('th', { scope: 'col', class: 'dg-col-case' }, 'Garder')], apres: [h('th', { scope: 'col', class: 'dg-col-coef' }, 'Coef.')] }) });
-  const blocTableau = enOnglet ? blocRepliable('articles-a-rapprocher', 'Articles à rapprocher', tableau)
-    : blocRepliable('comparaison-groupe', photo.length === 1 ? 'Article' : 'Comparaison des fournisseurs', h('div', { class: 'dg-info-ligne' }, iconeInfoComparaison(uniteInfo)), tableau);
+  // Les deux blocs sont le composant commun (js/os/bloc-repliable.js), comme la fiche d'un article : ⓘ et résumé sur la ligne du titre, état ouvert / replié retenu.
+  const blocTableauCommun = creerBlocRepliable({ ecran: 'groupe-articles', cle: 'comparaison', titre: enOnglet ? 'Articles à rapprocher' : photo.length === 1 ? 'Article' : 'Comparaison des fournisseurs', ouvertParDefaut: true,
+    role: enOnglet ? 'articles-a-rapprocher' : 'comparaison-groupe', classe: 'ff-bloc' });
+  blocTableauCommun.mettre({ info: iconeInfoComparaison(uniteInfo), corps: tableau });
+  const blocTableau = blocTableauCommun.element;
+  const blocCourbeCommun = creerBlocRepliable({ ecran: 'groupe-articles', cle: 'courbe', titre: enOnglet ? 'Courbe des prix' : 'Évolution des prix', ouvertParDefaut: true, role: 'courbe-prix', classe: 'ff-bloc' });
   // Le ⓘ de la courbe : le MÊME texte que le bloc « Évolution des prix » de la fiche d'un article.
-  const infoCourbe = h('div', { class: 'dg-info-ligne' }, iconeInfo(`Le prix de chaque fournisseur en euros par ${uniteInfo || 'unité'}, sur la période de l’espace. Chaque courbe porte la lettre de son fournisseur.`, 'Évolution des prix'));
-  const blocCourbe = blocRepliable('courbe-prix', enOnglet ? 'Courbe des prix' : 'Évolution des prix', infoCourbe, courbe.racine);
+  blocCourbeCommun.mettre({ info: iconeInfo(texteInfoCourbe(uniteInfo), 'Évolution des prix'), corps: courbe.racine });
+  const blocCourbe = blocCourbeCommun.element;
   blocCourbe.hidden = !lirePrix; // sans lecture des prix (appel d'avant D16), pas de courbe
+  // « Premier → dernier prix (± x %) » par lettre : TOUJOURS visible, hors du bloc repliable de la courbe (rien ne se perd : c'étaient les chiffres des anciennes cartes).
+  const zonePremierDernier = h('div', { dataset: { role: 'zone-premier-dernier' } });
 
   const contenuRanger = [h('div', { class: 'groupe-deux' }, h('label', { class: 'dg-champ-nom' }, h('span', { class: 'etiquette' }, 'Nom de l’article interne'), champNom), blocUnite), messageNom, messageExistante];
   if (!enOnglet) {
-    champs.append(h('div', { class: 'dg-nom' }, h('span', { class: 'etiquette dg-titre-section', dataset: { role: 'ranger-dans' } }, TITRE_RANGER_DANS), ...contenuRanger), blocTableau, blocCourbe);
+    champs.append(h('div', { class: 'dg-nom' }, h('span', { class: 'etiquette dg-titre-section', dataset: { role: 'ranger-dans' } }, TITRE_RANGER_DANS), ...contenuRanger), blocTableau, zonePremierDernier);
   } else {
     // Sous-onglet (dessins 9 à 11) : à gauche « Ranger dans » puis « Détails » ; à droite la courbe ; le tableau commun avec la fiche prend toute la largeur au-dessus (06/12/2026, Q3 : sept colonnes ne tiennent pas dans une demi-colonne).
     const rangerDans = blocRepliable('ranger-dans-bloc', TITRE_RANGER_DANS, ...contenuRanger);
     rangerDans.querySelector('summary').dataset.role = 'ranger-dans';
-    champs.append(blocTableau, h('div', { class: 'dg-grille-onglet', dataset: { role: 'grille-rapprochement' } },
+    champs.append(blocTableau, zonePremierDernier, h('div', { class: 'dg-grille-onglet', dataset: { role: 'grille-rapprochement' } },
       h('div', { class: 'dg-colonne dg-colonne-gauche' }, rangerDans, blocDetails),
       h('div', { class: 'dg-colonne dg-colonne-droite' }, blocCourbe)));
   }
   const formulaire = h('form', { class: 'fenetre-association formulaire-rapprochement', onsubmit: (e) => e.preventDefault(),
     // Entrée n'envoie JAMAIS rien : pas de bouton d'envoi dans le formulaire, et l'envoi implicite est neutralisé. Seuls les boutons agissent.
     onkeydown: (e) => { if (e.key === 'Enter' && e.target.tagName === 'INPUT') e.preventDefault(); } },
-  champs, blocComparaison, ...(enOnglet ? [] : [blocAlerteEcart]), blocConsequence, boiteGroupe, blocVilles, blocMessage, blocConfirmation, blocRelecture, blocInfo, blocErreur);
+  champs, blocComparaison, ...(enOnglet ? [] : [blocAlerteEcart]), blocConsequence, boiteGroupe, blocVilles, blocMessage, blocConfirmation, blocRelecture, blocInfo, blocErreur, ...(enOnglet ? [] : [blocCourbe])); // la courbe passe EN DERNIER (la bande, l'alerte, la confirmation et les erreurs restent sous le tableau)
 
   // ---------------------------------------------------------------- calculs (reprennent ceux du code d'origine)
   function calculer() {
@@ -352,7 +362,6 @@ function construireAssociation({ depart, reference, occupees, nbArticlesDe, refe
       const moinsCher = !!comparaison?.moinsChers.includes(id);
       const compare = !!comparaison?.ids.includes(id);
       l.li.classList.toggle('sortie', !s.coche);
-      l.li.classList.toggle('moins-cher', moinsCher);
       l.li.classList.toggle('fa-ligne-moins-cher', moinsCher);
       l.coche.checked = !!s.coche;
       l.coche.disabled = enCours || fait || perime;
@@ -378,13 +387,15 @@ function construireAssociation({ depart, reference, occupees, nbArticlesDe, refe
       else if (c.surcout?.raison === 'G1' && !moinsCher) enTrop = { manque: true, lecture: false, g1: true };
       else enTrop = enTropDe({ id, moinsCher, compare, comparaison, cartes: cartesBase ?? null, refId: c.refId ?? null, periodeMois: periodeAchats() });
       rangee.enTrop = enTrop ?? { manque: true, lecture: false };
-      l.cFourn.replaceChildren(contenuFournisseur(rangee, [l.lieu, l.etats]));
+      // « n'a pas pu être lu » seulement si la lecture a VRAIMENT échoué (surcoutEnEchec ou prix en erreur) ; sinon la bulle dit pourquoi la donnée manque.
+      if (rangee.enTrop.manque) rangee.enTrop = { ...rangee.enTrop, lecture: !!(rangee.enTrop.lecture && surcoutEnEchec) || nonLu };
+      l.cFourn.replaceChildren(contenuFournisseur(rangee, [l.etats], [l.lieu]));
       if (lectureEnCours && rangee.prix === null) l.cPrix.replaceChildren('…');
       else l.cPrix.replaceChildren(...[contenuPrix(rangee, nonLu ? BULLES_CHIFFRES.nonLu : BULLES_TABLEAU.prix), k === null && rangee.prix !== null && l.x.article.unite ? h('span', { class: 'aide dg-unite-fournisseur' }, ` /${l.x.article.unite}`) : null].filter(Boolean));
-      l.cEcart.replaceChildren(!s.coche ? valeurManquante(TEXTE_ECART_DECOCHE, 'Écart') : contenuEcart(rangee, comparaison ? BULLES_TABLEAU.ecart : BULLE_ECART_MANQUE));
+      l.cEcart.replaceChildren(!s.coche ? valeurManquante(TEXTE_ECART_DECOCHE, 'Écart') : contenuEcart(rangee, nonLu ? BULLES_CHIFFRES.nonLu : comparaison ? BULLES_TABLEAU.ecart : BULLE_ECART_MANQUE));
       l.cDepense.replaceChildren(lectureEnCours ? '…' : !lirePrix ? valeurManquante(BULLES_CHIFFRES.nonLu, 'Dépensé') : contenuDepense(rangee, nonLu ? BULLES_CHIFFRES.nonLu : BULLES_TABLEAU.depense));
       l.cEnTrop.replaceChildren(enTrop === null ? '…' : !s.coche ? valeurManquante(TEXTE_ECART_DECOCHE, 'En trop par an')
-        : contenuEnTrop(rangee, { lecture: surcoutEnEchec ? BULLE_SURCOUT_GROUPE_NON_LU : BULLES_TABLEAU.surcoutNonLu, manque: rangee.enTrop.g1 ? TEXTE_EN_TROP_APRES_ENREGISTRER : (comparaison ? BULLES_TABLEAU.surcout : BULLE_ECART_MANQUE) }));
+        : contenuEnTrop(rangee, { lecture: nonLu ? BULLES_CHIFFRES.nonLu : surcoutEnEchec ? BULLE_SURCOUT_GROUPE_NON_LU : BULLES_TABLEAU.surcoutNonLu, manque: rangee.enTrop.g1 ? (rangee.prix === null ? TEXTE_EN_TROP_SANS_ACHAT : TEXTE_EN_TROP_APRES_ENREGISTRER) : (comparaison ? BULLES_TABLEAU.surcout : BULLE_ECART_MANQUE) }));
       // Fable 8 : le champ du coefficient n'est retiré et remis que s'il doit changer (le remettre à chaque redessin lui faisait perdre le focus).
       if ((l.blocCoef.firstChild === l.etiquetteCoef) === fait) l.blocCoef.replaceChildren(...[fait ? null : l.etiquetteCoef].filter(Boolean));
       l.blocCoef.hidden = fait;
@@ -397,7 +408,10 @@ function construireAssociation({ depart, reference, occupees, nbArticlesDe, refe
     }
 
     // D16 : la courbe suit les cases (décocher retire la courbe et recalcule le 100, sans rien enregistrer).
-    if (c.series) courbe.dessiner(c.series, [...photo.filter((x) => !(saisies[x.article.id] ?? { coche: true }).coche).map((x) => x.article.id), ...c.sansCoef]);
+    const masques = [...photo.filter((x) => !(saisies[x.article.id] ?? { coche: true }).coche).map((x) => x.article.id), ...c.sansCoef];
+    if (c.series) courbe.dessiner(c.series, masques);
+    // « Premier → dernier prix » par lettre : toujours visible, suit les cases et les coefficients comme la courbe.
+    zonePremierDernier.replaceChildren(lignePremierDernier(c.series ? premierDernier(c.series, fenetrePeriode(), masques) : [], { lecture: lirePrix && prix === null, nonLu: prix === 'erreur' || (!lirePrix) }));
     // Fable 11 : le titre suit le nom tapé dans la fenêtre.
     if (titreFenetre) titreFenetre.textContent = titreDeLaFenetre();
     blocComparaison.hidden = !comparaison;
@@ -443,6 +457,10 @@ function construireAssociation({ depart, reference, occupees, nbArticlesDe, refe
     blocRelecture.hidden = !(relecture === 'echec' && !erreur);
     blocInfo.hidden = !info; blocInfo.textContent = info ?? '';
     blocErreur.hidden = !erreur; blocErreur.textContent = erreur ?? '';
+    // La courbe est en dernier : la confirmation ou une erreur qui apparaît reste visible sans défiler.
+    if (c.enConfirmation && !confirmationVue) blocConfirmation.scrollIntoView?.({ block: 'nearest' });
+    if (erreur && erreur !== erreurVue) blocErreur.scrollIntoView?.({ block: 'nearest' });
+    confirmationVue = !!c.enConfirmation; erreurVue = erreur ?? null;
 
     const autreGeste = bloque() === true; // « Refuser la suggestion » écrit : rien d'autre ne part en même temps
     boutonRetour.disabled = enCours || autreGeste;

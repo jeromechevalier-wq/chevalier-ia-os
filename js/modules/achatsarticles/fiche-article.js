@@ -15,7 +15,8 @@ import { creerFiche } from '../achatscommun/fiche.js';
 import { bulleCadenas } from '../achatscommun/cadenas.js';
 import { texteAcces, TEXTE_CHARGEMENT } from '../achatscommun/etat.js';
 import { zoneCourbe } from '../achatscommun/courbe-groupe.js';
-import { contenuDepense, contenuEcart, contenuEnTrop, contenuFournisseur, contenuPrix, enTeteComparaison, euros0, eurosPrix, iconeInfoComparaison, ordreComparaison, pastilleLettre, tableauComparaison } from './tableau-groupe.js';
+import { lignePremierDernier, texteInfoCourbe, contenuDepense, contenuEcart, contenuEnTrop, contenuFournisseur, contenuPrix, enTeteComparaison, euros0, eurosPrix, iconeInfoComparaison, ordreComparaison, pastilleLettre, tableauComparaison } from './tableau-groupe.js';
+import { premierDernier } from './comparaison-groupe-logique.js';
 import { fenetrePeriode } from '../achatscommun/courbe-prix.js';
 import { lireCalculsSurcout, lireDetailSurcout } from '../achatscommun/calcul-surcout-donnees.js';
 import { lignesDeuxMontants, boutonVoirCalcul, detailAchats, TITRE_DEUX_MONTANTS_GROUPE } from '../achatscommun/calcul-surcout-vue.js';
@@ -207,11 +208,12 @@ function monter(conteneur, { refId, articleId = null, poste = null, mode, charge
 
   function dessinerFiche() {
     courbe?.liberer();
-    courbe = zoneCourbe({ surReessayer: () => { void charger(true); }, enEuro: true });
+    courbe = zoneCourbe({ surReessayer: () => { void charger(true); }, enEuro: true, sansTitre: true });
     courbe.chargement();
     // La courbe dans un bloc repliable (dessin B3) : comme les autres blocs de la fiche, ouvert au départ, l'état est gardé par la coque.
+    const zonePremierDernier = lignePremierDernier(lu.lignes === null ? [] : premierDernier(modele.series, fenetrePeriode(), []), { nonLu: lu.lignes === null });
     const blocCourbe = creerBlocRepliable({ ecran: ECRAN_FICHE_ARTICLE, cle: 'courbe', titre: 'Évolution des prix', ouvertParDefaut: true, role: 'bloc-courbe', classe: 'ff-bloc fa-bloc-courbe' });
-    blocCourbe.mettre({ info: iconeInfo(`Le prix de chaque fournisseur en euros par ${modele.unite || 'unité'}, sur la période de l’espace. Chaque courbe porte la lettre de son fournisseur.`, 'Évolution des prix'), corps: courbe.racine });
+    blocCourbe.mettre({ info: iconeInfo(texteInfoCourbe(modele.unite), 'Évolution des prix'), corps: courbe.racine });
     const fiche = creerFiche({
       lignes: lignesResume(),
       actionsLecture: [boutonModifier()],
@@ -221,7 +223,7 @@ function monter(conteneur, { refId, articleId = null, poste = null, mode, charge
         entete: (barre) => h('header', { class: 'ff-tete' }, avatar(modele.nom),
           h('div', { class: 'ff-titre' }, h('h2', { tabIndex: -1, dataset: { role: 'fiche-titre' } }, modele.nom), h('p', { class: 'aide' }, 'Fiche de l’article · article interne')),
           h('div', { class: 'ff-actions' }, barre)),
-        bandeau: h('div', { class: 'fa-haut' }, conclusion(), blocComparaison()),
+        bandeau: h('div', { class: 'fa-haut' }, conclusion(), blocComparaison(), zonePremierDernier),
         gauche: [],
         droite: [blocCourbe.element],
       },

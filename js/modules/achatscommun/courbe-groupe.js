@@ -88,7 +88,7 @@ export function chiffresArticle(a, { dernierDeSecours = null, details = false, n
  * `noteDansInfo` (C9) : la phrase « 100 % = … » va dans l'icône ⓘ (avant `info`) au lieu d'être écrite sous la courbe.
  * Rend { racine, chargement(), erreur(), dessiner(series, masques), liberer() } ; `series` : celles de seriesGroupe (prix.js), dans l'ordre des lettres.
  */
-export function zoneCourbe({ surReessayer = null, hauteur = 280, charger, info = '', noteDansInfo = false, enEuro = false } = {}) {
+export function zoneCourbe({ surReessayer = null, hauteur = 280, charger, info = '', noteDansInfo = false, enEuro = false, sansTitre = false } = {}) {
   feuilleCommune();
   const registre = [];
   const corps = h('div', { class: 'cg-courbe-corps', 'aria-live': 'polite' });
@@ -110,20 +110,25 @@ export function zoneCourbe({ surReessayer = null, hauteur = 280, charger, info =
   const titre = h('span', { class: 'cg-titre-ligne' }, h('span', { class: 'etiquette cg-titre-section', dataset: { role: 'titre-courbe' } }, enEuro ? TITRE_COURBE_EUROS : titreCourbe()),
     placeInfo ?? (info ? iconeInfo(info, 'courbe des prix', { roleTexte: 'info-courbe' }) : null));
   poserInfo();
-  const racine = h('div', { class: 'cg-courbe', dataset: { role: 'courbe-groupe' } }, titre, corps);
+  // `sansTitre` (courbe en euros dans un bloc repliable qui a déjà son titre) : un seul titre ; la ligne « premier → dernier prix » est écrite HORS du bloc (tableau-groupe.js), pas sous la courbe.
+  const racine = h('div', { class: 'cg-courbe', dataset: { role: 'courbe-groupe' } }, sansTitre ? null : titre, corps);
   let derniere = null;
   const liberer = () => { for (const g of registre.splice(0)) g.dispose(); };
   const etat = (nom, ...contenu) => { liberer(); derniere = null; corps.dataset.etat = nom; poserInfo(); remplir(corps, ...contenu); };
   // Courbe en euros à l'unité (fiche d'un article) : les vrais prix, un rond par achat ; aucun « 100 % ». Sans achat dans la fenêtre : « Aucun achat sur les N derniers mois ».
   function dessinerEuros(indexees, masques, fenetre, cle) {
     const e = enEuros(indexees, fenetre, masques);
-    if (e.series.length === 0) { etat('vide', h('p', { class: 'aide cg-etat', role: 'status', dataset: { role: 'courbe-vide' } }, texteAucunAchat())); derniere = cle; return; }
+    if (e.series.length === 0) {
+      // Tout est décoché (ou masqué) alors qu'il y a des achats : on le dit, ce n'est pas « aucun achat ».
+      const toutMasque = indexees.length > 0 && indexees.every((s) => masques.includes(s.id)) && enEuros(indexees, fenetre, []).series.length > 0;
+      etat('vide', h('p', { class: 'aide cg-etat', role: 'status', dataset: { role: 'courbe-vide' } }, toutMasque ? TEXTE_TOUT_DECOCHE : texteAucunAchat())); derniere = cle; return;
+    }
     liberer();
     corps.dataset.etat = 'courbe';
     poserInfo(`Prix en euros pour 1 ${e.series[0].unite || 'unité'} de l’article, un point par jour d’achat.`);
     remplir(corps, graphique(registre, courbeEurosOption(e.series, couleursTheme(), couleursDesLettres(e.series), fenetre), hauteur,
       `Prix sur ${periodeAchats()} mois en euros : ${e.series.map((s) => `${s.lettre}, ${s.fournisseur}`).join(' ; ')}`, charger ? { charger } : {}),
-    h('p', { class: 'aide cg-note', dataset: { role: 'note-euros' } }, `Prix en € pour 1 ${e.series[0].unite || 'unité'}, une ligne par lettre : ${e.series.map((s) => `${s.lettre} ${formater(s.points[0].prix, 'prix')} → ${formater(s.points[s.points.length - 1].prix, 'prix')}`).join(' · ')}`));
+    sansTitre ? null : h('p', { class: 'aide cg-note', dataset: { role: 'note-euros' } }, `Prix en € pour 1 ${e.series[0].unite || 'unité'}, une ligne par lettre : ${e.series.map((s) => `${s.lettre} ${formater(s.points[0].prix, 'prix')} → ${formater(s.points[s.points.length - 1].prix, 'prix')}`).join(' · ')}`));
     corps.dataset.courbes = e.series.map((s) => s.lettre).join(',');
     corps.dataset.mode = 'euros';
     derniere = cle;
