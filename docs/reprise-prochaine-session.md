@@ -1,5 +1,46 @@
 # À faire au début de la prochaine session
 
+## Rapport du 06/12/2026 (fin de la nuit du 05 au 06/12 : pile Achats en onglets, recherche globale, petites PR)
+
+Ce qui est écrit « rapporté par la session » n'a pas pu être vérifié dans le dépôt ; rien n'a été essayé avec la vraie base.
+
+### Sujets de la nuit
+
+| Sujet | PR | État |
+|---|---|---|
+| Fiche fournisseur, « Ta décision », pile des onglets | 959 à 961 | **fusionnées** |
+| Recherche globale en haut (champ centré, « + », 3 résultats par groupe) | 962 | **fusionnée** |
+| Fournisseurs, Chantiers, Tous les articles en onglets | 963, 964, 965 | **fusionnées** |
+| Articles à grouper en onglets (rapprochement en sous-onglet) | 966 | **fusionnée** |
+| Colonne « Total dépensé » triable (Fournisseurs) | 967 | **fusionnée** |
+| Colonne « Surcoût sur un an » triable (Tous les articles) | 968 | **fusionnée** |
+| Chantier archivé ouvrable (Q5) ; filtre « Chantier non affecté » (Q6) | 969 | **fusionnée** ; Q7 non fait (voir questions) |
+| Menu de gauche allumé sur la chose ouverte (Q4) | 970 | **fusionnée** |
+| Fenêtre « Groupe » = tableau unique + courbe en euros (Q3) | 971 | **fusionnée** |
+| Fiche fournisseur : libellés SIRET et agences lisibles (H5i) | 972 | **fusionnée** |
+| Réglages du Courrier | 955 | brouillon, à jour de `main` ; attend la relecture Fable et ton essai |
+| Ménage de l'ancien code de contestation | 952 | brouillon propre ; attend ton essai réel |
+
+### Décisions prises seul (à valider)
+1. Total dépensé : sans date, toutes les factures (≠ « Dépensé » et lettres, qui prennent la période de l'espace) ; nouveau groupe de filtre « période des factures » (dates), car « Factures : De / À » est un nombre ; avoirs retirés ; CSV : total sur la première ligne d'IBAN seulement ; montant manquant = « – ⓘ ».
+2. Surcoût/an dans la liste : somme des cartes pour un groupe, « au moins ≈ X € » si un membre manque (comme la fenêtre et la fiche), « 0 € » pour des prix égaux, relecture après chaque écriture.
+3. Menu allumé : la page Examiner d'une facture seule garde « Toutes les factures » ; « Nouvel article » ouvert depuis À grouper allume « Tous les articles ».
+4. Fenêtre Groupe : variation en % et premier prix gardés sur une ligne toujours visible ; lignes dans l'ordre des lettres.
+5. Écarts aux dessins validés à montrer : sous-onglet Rapprochement (tableau en pleine largeur, boutons « … » et choix « Nouvel article / Article existant » non faits) ; fenêtre Groupe plus en deux colonnes.
+6. Agence sans SIRET : « – » sans ⓘ (comme avant, à corriger à part).
+
+### Questions pour toi
+1. Seuil rouge 5 % : la fiche arrondit à 0,1 % (4,96 % rouge), Prix et hausses non : on aligne ?
+2. Période par défaut du Total dépensé : « toutes les factures » (choix actuel) ou la période de l'espace ?
+3. Q7 : la colonne « Chantier » de la liste des Factures doit-elle mener à l'onglet du chantier (le volet Chantiers n'existe que dans l'ancienne pile Factures, débranchée) ?
+4. Pastilles « en hausse / à négocier » (Q2) : version mini avec mini dessin avant/après à valider.
+
+### Ce qui n'a pas pu être vérifié
+- Volume réel de `v_hausses_cartes` et de `v_td_fournisseurs_factures` chez le client d'essai (colonnes lues en entier après l'affichage) : à mesurer.
+- Mode clair : captures en mode sombre seulement.
+- Tests fragiles en CI, sans lien avec les PR : Négociations (bouton « voir tout », dépend des polices) et menu de tri uniforme (test 6) ; ils repassent au relancement.
+
+
 ## Rapport du 05/12/2026 (fin de la nuit du 04 au 05/12 : onglets à deux niveaux, chargement, corrections graphiques)
 
 Ce qui est écrit « rapporté par la session » n'a pas pu être vérifié dans le dépôt.
