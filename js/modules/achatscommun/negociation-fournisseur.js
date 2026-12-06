@@ -68,7 +68,7 @@ export function enLigne(x) {
   };
 }
 /** Le nom d'un article : la désignation, sinon la référence du fournisseur (jamais une case vide). */
-export const nomArticle = (l) => l.designation ?? l.reference_fournisseur ?? 'Article sans nom';
+export const nomArticle = (l) => l.designation ?? l.reference_fournisseur ?? 'Article fournisseur sans nom';
 
 /** Un total ou un montant à l'euro près, « ≈ 700 € » (arrondi de Prix et hausses) ; « moins de 1 € » quand l'arrondi tombe à 0 ; null sans montant. */
 export function montantTexte(n) {

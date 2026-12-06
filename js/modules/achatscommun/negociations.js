@@ -61,9 +61,9 @@ export const TEXTES_MANQUANTS = Object.freeze({
   economiesSansAchat: 'pas d’achat sur la période : pas assez de données pour le calculer',
   economiesSansPrixMoyen: 'pas assez de données pour le calculer (prix moyen inconnu)',
   economiesMoyenZero: '0 € (le prix convenu n’est pas plus bas que le prix moyen d’avant)',
-  moisInconnus: 'pas assez de données pour le calculer (aucun groupe d’articles comparé pour l’instant)',
+  moisInconnus: 'pas assez de données pour le calculer (aucun article interne comparé pour l’instant)',
   // Le surcoût d'une ligne « à négocier » ou « refusée » qui n'en a pas (règle du 01/12/2026 : jamais un montant vide sans raison).
-  nonRapproche: 'pas assez de données pour le calculer (article pas rapproché d’un article de référence : rien à comparer)',
+  nonRapproche: 'pas assez de données pour le calculer (article pas rapproché d’un article interne : rien à comparer)',
   decisionRemplacee: 'décision remplacée : le surcoût n’est plus compté',
   // Une contestation porte sur UNE facture : elle n'a pas de montant « sur un an » (dessin v3b 2b).
   contestationPasSurUnAn: 'contestation : pas sur un an',

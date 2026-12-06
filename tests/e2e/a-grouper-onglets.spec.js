@@ -1,4 +1,4 @@
-// PR « Articles à grouper sur les onglets à deux niveaux » (rang 4 sur 4, 05/12/2026) : « Rapprocher ces N articles » (et un clic sur une suggestion de l'IA) ouvre un ONGLET au lieu de la fenêtre « Association ».
+// PR « Articles à rapprocher sur les onglets à deux niveaux » (rang 4 sur 4, 05/12/2026) : « Rapprocher ces N articles » (et un clic sur une suggestion de l'IA) ouvre un ONGLET au lieu de la fenêtre « Association ».
 // Un test par critère (le nom commence par son numéro C1 à C8), ordinateur seulement, UNE capture par critère dans captures/a-grouper-onglets/ (non commitées). Fausse base : celle de achatsarticles.spec.js
 // (_faux-base-articles.js, `ancienne: false` = les onglets). Noms inventés ; aucun prénom. Exemple chiffré à 100 € : 100 € et 108 € (écart 8 %, alerte), 100 € et 104 € (4 %, pas d'alerte).
 import { fileURLToPath } from 'node:url';
@@ -16,7 +16,7 @@ const actif = (page) => page.locator(`${BARRE} [role="tab"][aria-selected="true"
 const sousNoms = (page) => page.locator(`${SOUS} [role="tab"]:visible`).evaluateAll((els) => els.map((e) => (e.querySelector('.sous-poste-texte') ?? e).textContent.trim()));
 const hash = (page) => page.evaluate(() => location.hash);
 const ligne = (page, id) => page.locator(`tr[data-article="${id}"]`);
-// La liste n'a plus d'onglet (le menu = une page, 06/12/2026) : on y revient par le menu (« Articles à grouper »), son état est gardé dans la mémoire de page.
+// La liste n'a plus d'onglet (le menu = une page, 06/12/2026) : on y revient par le menu (« Articles à rapprocher »), son état est gardé dans la mémoire de page.
 const ongletListe = (page) => page.locator('.menu a.menu-entree[data-chemin="achatsarticles/liste/suggestions"]');
 const ongletNouveau = (page) => onglets(page).filter({ hasText: /^Nouvel/ });
 const appels = (page) => page.evaluate(() => window.__appels.map((a) => a.action));
@@ -64,7 +64,7 @@ const attendreListe = (page) => expect(ligne(page, 'a1')).toBeVisible();
 async function ouvrirSuggestion(page) {
   await attendreListe(page);
   await ligne(page, 'a1').locator('td').nth(2).click();
-  await expect(page.locator(`${PAGE} [data-role="rapprochement-titre"]`)).toHaveText('Nouvel article');
+  await expect(page.locator(`${PAGE} [data-role="rapprochement-titre"]`)).toHaveText('Nouvel article interne');
 }
 /** Coche deux articles libres et clique « Rapprocher ces 2 articles ». */
 async function rapprocher(page, a, b) {
@@ -80,8 +80,8 @@ test('C1 le rapprochement ouvre son onglet, un seul par groupe d’articles ; la
   await attendreListe(page);
   await page.getByRole('searchbox', { name: 'Rechercher un article' }).fill('ciment');
   await ligne(page, 'a1').locator('td').nth(2).click();
-  await expect(page.locator(`${PAGE} [data-role="rapprochement-titre"]`)).toHaveText('Nouvel article');
-  expect((await noms(page)).length).toBe(1); // la liste est une page : seul l'onglet « Nouvel article »
+  await expect(page.locator(`${PAGE} [data-role="rapprochement-titre"]`)).toHaveText('Nouvel article interne');
+  expect((await noms(page)).length).toBe(1); // la liste est une page : seul l'onglet « Nouvel article interne »
   await expect(actif(page)).toContainText('Nouvel');
   await expect(actif(page)).toContainText('à créer');
   expect(await sousNoms(page)).toEqual(['Rapprochement']);
@@ -103,22 +103,22 @@ test('C1 « Ajouter au groupe » : l’onglet de l’article interne s’ouvre a
   await expect(ligne(page, 'a8')).toBeVisible();
   await ligne(page, 'a8').locator('input[type=checkbox]').check();
   await ligne(page, 'a10').locator('input[type=checkbox]').check();
-  await expect(page.locator('[data-action="ouvrir-association"]')).toHaveText(/Ajouter au groupe/);
+  await expect(page.locator('[data-action="ouvrir-association"]')).toHaveText(/Ajouter à l’article interne/);
   await page.locator('[data-action="ouvrir-association"]').click();
   await expect(page.locator(`${PAGE} [data-role="rapprochement-titre"]`)).toHaveText('Colle à bois');
-  expect(await sousNoms(page)).toEqual(['Fiche de l’article', 'Rapprochement']);
+  expect(await sousNoms(page)).toEqual(['Fiche de l’article interne', 'Rapprochement']);
   expect(await hash(page)).toMatch(/^#\/achatsarticles\/rapprochement\/r3\/a10\.a8\.a9$/);
   await capture(page, 'C1-onglet-article-ordinateur');
   // à froid : on recharge l'adresse du sous-onglet
   await page.reload();
   await expect(page.locator(`${PAGE} [data-role="rapprochement-titre"]`)).toHaveText('Colle à bois');
-  expect(await sousNoms(page)).toEqual(['Fiche de l’article', 'Rapprochement']);
+  expect(await sousNoms(page)).toEqual(['Fiche de l’article interne', 'Rapprochement']);
   await expect(actif(page)).toHaveAttribute('title', 'Colle à bois');
 });
 
 test('C1 adresse ouverte à froid sur « Nouvel article » : aucun onglet piégé (clic sur la liste, croix de l’onglet)', async ({ page }) => {
   await demarrer(page, { route: 'achatsarticles/rapprochement/a1.a2.a3' });
-  await expect(page.locator(`${PAGE} [data-role="rapprochement-titre"]`)).toHaveText('Nouvel article');
+  await expect(page.locator(`${PAGE} [data-role="rapprochement-titre"]`)).toHaveText('Nouvel article interne');
   expect(await sousNoms(page)).toEqual(['Rapprochement']);
   // la croix de l'onglet « Nouvel article » le ferme vraiment
   await page.locator(`${BARRE} [data-role="fermer-poste"][aria-label^="Fermer l’onglet Nouvel"]`).click();
@@ -128,13 +128,13 @@ test('C1 adresse ouverte à froid sur « Nouvel article » : aucun onglet piég�
   await expect.poll(() => noms(page)).toEqual([]); // attente d'un ÉTAT (l'onglet disparu), pas d'un délai
   await expect(actif(page)).toHaveCount(0);
   expect(await hash(page)).not.toContain('rapprochement');
-  // une fois la liste ouverte par le menu, le rapprochement rouvert à la main puis fermé par « Annuler » ramène à la liste « Articles à grouper »
+  // une fois la liste ouverte par le menu, le rapprochement rouvert à la main puis fermé par « Annuler » ramène à la liste « Articles à rapprocher »
   await page.evaluate(() => { location.hash = '#/achatsarticles/rapprochement/a1.a2.a3'; });
   await expect(page.locator(`${PAGE} [data-role="rapprochement-titre"]`)).toBeVisible();
   await annuler(page).click();
   await expect(page.locator(PAGE)).toHaveCount(0);
   await expect(ligne(page, 'a1')).toBeVisible();
-  await expect.poll(() => hash(page)).toBe('#/achatsarticles/liste/suggestions'); // la PAGE « Articles à grouper », sans onglet de liste
+  await expect.poll(() => hash(page)).toBe('#/achatsarticles/liste/suggestions'); // la PAGE « Articles à rapprocher », sans onglet de liste
   expect(await noms(page)).toEqual([]);
 });
 
@@ -184,7 +184,7 @@ test('C3 « Annuler » ferme l’onglet sans rien écrire et sans refuser la sug
   await attendreListe(page);
   expect(await appels(page)).toEqual([]); // aucune écriture, aucun refus
   await expect(ligne(page, 'a1')).toContainText(/suggestion|Suggestion|À valider|à valider/);
-  expect(await noms(page)).toHaveLength(0); // « Nouvel article » est fermé, la liste s'affiche en page (B1, 06/12/2026)
+  expect(await noms(page)).toHaveLength(0); // « Nouvel article interne » est fermé, la liste s'affiche en page (B1, 06/12/2026)
 });
 
 test('C4 « Enregistrer » remplace l’onglet par celui de l’article, « Rapprochement » disparaît, « Suivant (N restants) » ouvre le groupe suivant, 0 restant : retour à la liste', async ({ page }) => {
@@ -199,17 +199,17 @@ test('C4 « Enregistrer » remplace l’onglet par celui de l’article, « Rapp
   await expect(onglets(page).filter({ hasText: /^Ciment gris/ })).toHaveCount(1);
   await expect(ongletNouveau(page)).toHaveCount(0);
   await expect(page.locator('[data-role="onglet-article"] [data-role="conclusion"], [data-role="onglet-article"]').first()).toBeVisible();
-  expect(await sousNoms(page)).toEqual(['Fiche de l’article']);
+  expect(await sousNoms(page)).toEqual(['Fiche de l’article interne']);
   expect(await hash(page)).toBe('#/achatsarticles/article/r1');
   await capture(page, 'C4-enregistre-ordinateur');
   await page.locator('[data-action="toast-action"]').click();
-  await expect(page.locator(`${PAGE} [data-role="rapprochement-titre"]`)).toHaveText('Nouvel article');
+  await expect(page.locator(`${PAGE} [data-role="rapprochement-titre"]`)).toHaveText('Nouvel article interne');
   expect(await hash(page)).toBe('#/achatsarticles/rapprochement/a4.a5');
   await enregistrer(page).click();
   await expect(page.locator('#toasts')).toContainText(/plus aucune suggestion/i);
   await expect(page.locator(PAGE)).toHaveCount(0);
   await expect(ongletNouveau(page)).toHaveCount(0);
-  await expect.poll(() => hash(page)).toBe('#/achatsarticles/liste/suggestions'); // retour à la PAGE « Articles à grouper » : plus aucune suggestion, la liste le dit
+  await expect.poll(() => hash(page)).toBe('#/achatsarticles/liste/suggestions'); // retour à la PAGE « Articles à rapprocher » : plus aucune suggestion, la liste le dit
   await expect(actif(page)).toHaveCount(0);
   await expect(page.locator('.etat-vide, [data-etat="vide"]').first()).toContainText('Aucun article');
 });
@@ -246,7 +246,7 @@ test('C6 écriture refusée par le serveur : le message est dit dans l’onglet,
   await ouvrirSuggestion(page);
   await enregistrer(page).click();
   await expect(page.locator(`${PAGE} .erreur[role="alert"]:not([hidden])`)).toContainText('Refus d’essai du serveur');
-  await expect(page.locator(`${PAGE} [data-role="rapprochement-titre"]`)).toHaveText('Nouvel article');
+  await expect(page.locator(`${PAGE} [data-role="rapprochement-titre"]`)).toHaveText('Nouvel article interne');
   expect(await sousNoms(page)).toEqual(['Rapprochement']);
   await capture(page, 'C6-cas-erreur-ordinateur', 1500);
   await annuler(page).click();
@@ -326,8 +326,8 @@ test('C9 « Enregistrer » depuis le sous-onglet d’un article qui existe : UN 
   await ligne(page, 'a10').locator('input[type=checkbox]').check();
   await page.locator('[data-action="ouvrir-association"]').click();
   await expect(page.locator(`${PAGE} [data-role="rapprochement-titre"]`)).toHaveText('Colle à bois');
-  await CONFIRMER(page); // ajout à un groupe déjà validé : une confirmation (« Oui, ajouter »)
-  await expect.poll(() => sousNoms(page)).toEqual(['Fiche de l’article']);
+  await CONFIRMER(page); // ajout à un article interne déjà validé : une confirmation (« Oui, ajouter »)
+  await expect.poll(() => sousNoms(page)).toEqual(['Fiche de l’article interne']);
   expect((await appels(page)).filter((x) => x === 'valider_rapprochement')).toHaveLength(1);
   await expect(actif(page)).toHaveAttribute('title', 'Colle à bois');
   await expect(page.locator('[data-role="onglet-article"]').first()).toBeVisible();
@@ -341,7 +341,7 @@ test('C9 « Refuser la suggestion » en échec : le message est dit dans l’ong
   await page.locator(`${PAGE} [data-action="refuser-suggestion"]`).click();
   await page.locator(`${PAGE} [data-action="refus-confirmer"]`).click();
   await expect(page.locator(`${PAGE} [data-role="refus-erreur"]`)).toContainText('Refus d’essai du serveur');
-  await expect(page.locator(`${PAGE} [data-role="rapprochement-titre"]`)).toHaveText('Nouvel article');
+  await expect(page.locator(`${PAGE} [data-role="rapprochement-titre"]`)).toHaveText('Nouvel article interne');
   await expect(enregistrer(page)).toBeEnabled();
   await expect(annuler(page)).toBeEnabled();
   await expect(page.locator(`${PAGE} [data-action="refuser-suggestion"]`)).toBeEnabled();
@@ -361,7 +361,7 @@ test('C9 « Refuser » et « Enregistrer » n’écrivent jamais en même temps 
 
 test('C9 adresse écrite avec les articles dans un autre ordre : l’onglet est remplacé par celui de l’adresse triée, jamais deux onglets', async ({ page }) => {
   await demarrer(page, { route: 'achatsarticles/rapprochement/a3.a2.a1' });
-  await expect(page.locator(`${PAGE} [data-role="rapprochement-titre"]`)).toHaveText('Nouvel article');
+  await expect(page.locator(`${PAGE} [data-role="rapprochement-titre"]`)).toHaveText('Nouvel article interne');
   await expect.poll(() => hash(page)).toBe('#/achatsarticles/rapprochement/a1.a2.a3');
   await expect(ongletNouveau(page)).toHaveCount(1);
 });

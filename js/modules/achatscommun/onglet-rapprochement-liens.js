@@ -6,7 +6,7 @@
 import { cleDeChose } from '../../os/postes.js';
 
 export const TYPE_POSTE_A_CREER = 'article-a-creer';
-export const TITRE_NOUVEL_ARTICLE = 'Nouvel article';
+export const TITRE_NOUVEL_ARTICLE = 'Nouvel article interne';
 export const ETIQUETTE_A_CREER = 'à créer';
 export const TITRE_SOUS_RAPPROCHEMENT = 'Rapprochement';
 

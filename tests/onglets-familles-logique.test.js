@@ -23,7 +23,7 @@ const ENTREES = [
   { chemin: 'achatsfactures/liste/a-examiner', libelle: 'Factures à contrôler' },
   { chemin: 'tableauachats/tableau/hausses', libelle: 'Hausses de prix' },
   { chemin: 'tableauachats/negociations', libelle: 'Négociations' },
-  { chemin: 'achatsarticles/liste/suggestions', libelle: 'Articles à grouper' },
+  { chemin: 'achatsarticles/liste/suggestions', libelle: 'Articles à rapprocher' },
   { chemin: 'achatsfournisseurs/liste', libelle: 'Fournisseurs', prefixe: 'achatsfournisseurs' },
   { chemin: 'achatschantiers/liste', libelle: 'Chantiers' },
   { chemin: 'achatsarticles/liste', libelle: 'Tous les articles' },
@@ -84,7 +84,7 @@ describe('3 deux entrées, une page, une mémoire', () => {
     assert.deepEqual(g.posteDeEcran('achatsfactures/liste').etat, etat);
     assert.deepEqual(magasin.liste(), []);
   });
-  test('C6 seules les deux entrées Factures partagent une mémoire : « Articles à grouper » et « Tous les articles » gardent chacune la leur', () => {
+  test('C6 seules les deux entrées Factures partagent une mémoire : « Articles à rapprocher » et « Tous les articles » gardent chacune la leur', () => {
     assert.deepEqual(Object.keys(POSTES_PARTAGES).sort(), ['achatsfactures/liste', 'achatsfactures/liste/a-examiner']);
     const { g } = ecran();
     g.posteDeEcran('achatsarticles/liste/suggestions').garder({ vue: 'a' });

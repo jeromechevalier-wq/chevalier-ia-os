@@ -2,7 +2,7 @@
 // (« Articles à grouper » ou « Tous les articles »), pour qu'« Annuler » ou la fin du travail ramène à CETTE liste et pas à une autre. Sans mémoire (adresse ouverte à froid, page rechargée) :
 // « Articles à grouper ». La mémoire ne garde que la clé, le type et le titre de l'onglet de la liste (aucune donnée).
 
-export const ORIGINE_PAR_DEFAUT = Object.freeze({ type: 'achatsarticles/liste/suggestions', titre: 'Articles à grouper' });
+export const ORIGINE_PAR_DEFAUT = Object.freeze({ type: 'achatsarticles/liste/suggestions', titre: 'Articles à rapprocher' });
 /** Sans mémoire, un rapprochement FAIT À LA MAIN (aucune suggestion de l'IA dedans) revient à « Tous les articles » : c'est de là qu'on le fait ; une suggestion revient à « Articles à grouper ». */
 export const ORIGINE_MANUELLE_PAR_DEFAUT = Object.freeze({ type: 'achatsarticles/liste', titre: 'Tous les articles' });
 const PREFIXE = 'achatsarticles/liste';

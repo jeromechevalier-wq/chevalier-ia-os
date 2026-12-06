@@ -493,3 +493,12 @@ Un devis finalisé peut exister sans affaire (PR 1, 07/11). On peut lui en chois
 - **Couleur** : « Couleur du tableau » (Réglages > Devis > Mon entreprise) est la couleur principale ; sa version éclaircie sert aux bandeaux et au total. Sans choix : violet Chevalier IA #341363 et violet clair #5B2D9E (corrigé le 21/11/2026 : le bleu marine par défaut n'était pas la charte) (`paletteDevis`).
 - **Logo** : `emetteur.logo` (Mon entreprise) s'il existe, sinon le **logo de l'espace** (Réglages > Mon espace, chez un client). Pas de logo : l'emplacement reste vide, le titre reste à droite. PDF : le serveur lit le fichier dans le stockage (`marques/<client>/…`), contrôle le type et 2 Mo, l'intègre en `data:image` ; trop lourd, SVG ou illisible : PDF **sans logo** et message clair (PDF brouillon et relance du PDF), jamais un échec. Chez Jérôme : pas de logo d'espace (décision prise seul).
 - Limite connue : si `emetteur.logo` (Mon entreprise) est une adresse https, l'écran l'affiche mais le PDF la retire (seul un `data:image` y passe) ; le logo de l'espace, lui, suit le même chemin à l'écran et dans le PDF. Le plafond de l'envoi (« Mon espace ») et celui du PDF sont la même constante (2 Mo, `LOGO_OCTETS_MAX`, verrouillée par un test). Le serveur attend au plus 6 s la lecture du logo : au-delà, PDF sans logo et message « n'a pas pu être lu ».
+
+## Achats : un mot, un sens (décision de Jérôme, 06/12/2026)
+
+- **Article fournisseur** (pluriel « articles fournisseurs ») : la ligne d'un fournisseur ; son code s'appelle « référence fournisseur ».
+- **Article interne** (pluriel « articles internes ») : l'article de l'espace qui réunit des articles fournisseurs. Ce mot REMPLACE « groupe » (au sens article interne), « article de référence » et « article commun », partout dans l'interface.
+- **Rapprochement** reste le mot du lien (« rapprocher », « rapprochés », « À rapprocher »).
+- Le mot « article » SEUL ne désigne plus l'un ou l'autre quand le contexte est ambigu : on écrit « article fournisseur » ou « article interne ». Les articles de VENTE du module Devis gardent « Article ».
+- Seuls les textes visibles changent ; les noms techniques (tables, colonnes, fonctions, adresses, clés d'état) restent.
+

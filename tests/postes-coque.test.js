@@ -287,7 +287,7 @@ describe('P6.13b demande de poste', () => {
     appliquerRoute(m, 'achatsarticles/rapprochement/a1.a2', CTX());
     const cleNouvel = cleDeChose('article-a-creer', 'a1.a2');
     assert.ok(m.trouver(cleNouvel));
-    const demande = { poste: { cle: undefined, type: 'achatsarticles/liste/suggestions', titre: 'Articles à grouper' }, adresse: '#/achatsarticles/liste/suggestions', remplacer: cleNouvel };
+    const demande = { poste: { cle: undefined, type: 'achatsarticles/liste/suggestions', titre: 'Articles à rapprocher' }, adresse: '#/achatsarticles/liste/suggestions', remplacer: cleNouvel };
     const r = appliquerRoute(m, 'achatsarticles/liste/suggestions', CTX({ demande }));
     assert.equal(r.action, 'page');
     assert.deepEqual(m.liste(), []);

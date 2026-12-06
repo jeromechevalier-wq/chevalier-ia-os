@@ -149,7 +149,7 @@ test('B1 un clic sur une ligne d’article groupé ouvre l’onglet de l’artic
   await attendreFiche(page);
   expect(await noms(page)).toEqual([TA]);
   await expect(actif(page)).toHaveAttribute('title', ARTICLE);
-  expect(await sousNoms(page)).toEqual(['Fiche de l’article']);
+  expect(await sousNoms(page)).toEqual(['Fiche de l’article interne']);
   expect(await hash(page)).toBe('#/achatsarticles/article/r1');
   await expect(page.locator('table.tableau tr[data-article]')).toHaveCount(0); // la liste n'est plus montée derrière
   await capturerHaut(page, 'B1-onglet-article-ordinateur', 900);
@@ -241,7 +241,7 @@ test('B4 la quantité est à côté de « Acheté 12 mois » ; le surcoût de l�
   await fiche.locator('[data-role="deux-montants"] [data-role="voir-calcul"] summary').click();
   await expect(fiche.locator('[data-role="phrase-grise"]')).toBeVisible();
   await fiche.locator('[data-role="deux-montants"] [data-role="voir-calcul"] summary').click();
-  expect(texte).toMatch(/Groupe · 3/);
+  expect(texte).toMatch(/Article interne · 3/);
   const resume = fiche.locator('[data-role="fiche-bloc-resume"]');
   await resume.scrollIntoViewIfNeeded();
   await resume.screenshot({ path: `${DOSSIER}B4-quantite-surcout-ordinateur.png`, animations: 'disabled' });
@@ -272,7 +272,7 @@ test('B6 un clic sur une ligne du tableau ouvre l’article lu en sous-onglet «
   await ouvrirFiche(page);
   await page.locator(`${FICHE_AR} tr[data-membre="a1"] td`).nth(1).click();
   await expect(page.locator(`${LU_AR} [data-role="fiche-titre"]`)).toBeVisible();
-  expect(await sousNoms(page)).toEqual(['Fiche de l’article', 'A · Ciment gris sac 35 kg']);
+  expect(await sousNoms(page)).toEqual(['Fiche de l’article interne', 'A · Ciment gris sac 35 kg']);
   expect(await noms(page)).toEqual([TA]); // pas de second onglet
   expect(await hash(page)).toBe('#/achatsarticles/lu/r1/a1');
   const lu = page.locator(LU_AR);
@@ -291,7 +291,7 @@ test('B6 un clic sur une ligne du tableau ouvre l’article lu en sous-onglet «
   await capturerHaut(page, 'B6-article-lu-ordinateur', 900);
   // une facture : sous-onglet (la page Examiner du module Factures), un seul par facture
   await lignes.first().locator('td').nth(1).click();
-  await expect.poll(() => sousNoms(page)).toEqual(['Fiche de l’article', 'A · Ciment gris sac 35 kg', 'FA-2026-0300']);
+  await expect.poll(() => sousNoms(page)).toEqual(['Fiche de l’article interne', 'A · Ciment gris sac 35 kg', 'FA-2026-0300']);
   expect(await hash(page)).toBe('#/achatsfactures/article/r1/h9');
   expect(await noms(page)).toEqual([TA]);
   // retour à la fiche par le premier sous-onglet ; la croix de la facture ramène à l'article lu
@@ -325,14 +325,14 @@ test('B7 « Modifier » ouvre la même fenêtre « Groupe » qu’avant, sans on
 
 test('B7 (suite) « Modifier » d’un groupe qui n’existe plus : « Groupe introuvable » (jamais un clic sans réponse), retour à l’article', async ({ page }) => {
   await demarrer(page, { route: 'achatsarticles/liste/groupe/inconnu' });
-  await expect(page.getByText(/Groupe introuvable/)).toBeVisible();
+  await expect(page.getByText(/Article interne introuvable/)).toBeVisible();
   await expect(page.locator('.dialogue-association')).toHaveCount(0);
   await attendreListe(page);
 });
 
 test('B7 (suite) « Modifier » quand la liste est illisible : « Groupe introuvable » aussi', async ({ page }) => {
   await demarrer(page, { route: 'achatsarticles/liste/groupe/r1', pannes: ['rapprochements_articles'] });
-  await expect(page.getByText(/Groupe introuvable/)).toBeVisible();
+  await expect(page.getByText(/Article interne introuvable/)).toBeVisible();
   await expect(page.locator('.dialogue-association')).toHaveCount(0);
 });
 
@@ -350,7 +350,7 @@ test('B9 adresses ouvertes à froid : fiche, article lu, facture ; la croix ferm
   await demarrer(page, { route: 'achatsarticles/article/r1' });
   await attendreFiche(page);
   await expect(actif(page)).toHaveAttribute('title', ARTICLE); // nommé d'après l'article lu
-  expect(await sousNoms(page)).toEqual(['Fiche de l’article']);
+  expect(await sousNoms(page)).toEqual(['Fiche de l’article interne']);
   await page.locator(FERMER_ARTICLE).click();
   await page.waitForTimeout(500);
   expect((await noms(page)).filter((n) => n.startsWith('Ciment'))).toHaveLength(0); // il ne se rouvre pas
@@ -359,7 +359,7 @@ test('B9 adresses ouvertes à froid : fiche, article lu, facture ; la croix ferm
 test('B9 (suite) article lu ouvert à froid : sous-onglets Fiche + « A · … », la fiche s’ouvre par le premier', async ({ page }) => {
   await demarrer(page, { route: 'achatsarticles/lu/r1/a1' });
   await expect(page.locator(`${LU_AR} [data-role="fiche-titre"]`)).toBeVisible();
-  await expect.poll(() => sousNoms(page)).toEqual(['Fiche de l’article', 'A · Ciment gris sac 35 kg']);
+  await expect.poll(() => sousNoms(page)).toEqual(['Fiche de l’article interne', 'A · Ciment gris sac 35 kg']);
   await expect(actif(page)).toHaveAttribute('title', ARTICLE);
   await page.locator(`${SOUS} [role="tab"]`).first().click();
   await attendreFiche(page);
@@ -368,7 +368,7 @@ test('B9 (suite) article lu ouvert à froid : sous-onglets Fiche + « A · … �
 
 test('B9 (suite) facture ouverte à froid depuis un article : sous-onglets Fiche + facture ; sans facture, la fiche', async ({ page }) => {
   await demarrer(page, { route: 'achatsfactures/article/r1/a1' });
-  await expect.poll(() => sousNoms(page)).toEqual(['Fiche de l’article', 'FA-2026-0412']);
+  await expect.poll(() => sousNoms(page)).toEqual(['Fiche de l’article interne', 'FA-2026-0412']);
   await expect(page.locator('[data-action="accepter"]')).toBeVisible();
   await expect(actif(page)).toHaveAttribute('title', ARTICLE); // Fable 1 : le nom de l'article interne est lu AVANT tout clic (pas « Article » en attendant d'ouvrir la fiche)
   expect(await noms(page)).toEqual([TA]);

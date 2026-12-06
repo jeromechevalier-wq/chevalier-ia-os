@@ -44,16 +44,16 @@ export const POSTES_DE_CHOSE = Object.freeze([
   // remplacé par celui de l'article (`remplacerParCelui`). Quand l'article interne existe déjà, le rapprochement est un sous-onglet de SON onglet (élément `rapprochement` de la ligne `article`, plus bas).
   // Placée AVANT la ligne `article` : les deux partagent le début d'adresse `achatsarticles/rapprochement`, mais pas le nombre de segments (1 contre 2 après lui).
   Object.freeze({
-    segments: Object.freeze(['achatsarticles', 'rapprochement']), type: 'article-a-creer', titreProvisoire: 'Nouvel article', rangs: Object.freeze([1]), entreeMenu: 'achatsarticles/liste', famille: 'articles',
+    segments: Object.freeze(['achatsarticles', 'rapprochement']), type: 'article-a-creer', titreProvisoire: 'Nouvel article interne', rangs: Object.freeze([1]), entreeMenu: 'achatsarticles/liste', famille: 'articles',
     fiche: Object.freeze({ titre: 'Rapprochement', icone: 'link' }), etiquette: 'à créer',
   }),
   // Un article interne : la fiche (comparaison des fournisseurs) est montée par le module Articles ; un article lu (ligne d'un fournisseur) est monté par le module Articles aussi, chaque facture par le module Factures ;
   // un rapprochement vers CET article (ajout au groupe) est un sous-onglet monté par le module Articles (`achatsarticles/rapprochement/<article>/<jeton>`).
   Object.freeze({
-    segments: Object.freeze(['achatsarticles', 'article']), type: 'article', titreProvisoire: 'Article', rangs: Object.freeze([1]), entreeMenu: 'achatsarticles/liste', famille: 'articles',
-    fiche: Object.freeze({ titre: 'Fiche de l’article', icone: 'package' }),
+    segments: Object.freeze(['achatsarticles', 'article']), type: 'article', titreProvisoire: 'Article interne', rangs: Object.freeze([1]), entreeMenu: 'achatsarticles/liste', famille: 'articles',
+    fiche: Object.freeze({ titre: 'Fiche de l’article interne', icone: 'package' }),
     elements: Object.freeze([
-      Object.freeze({ type: 'lu', titreProvisoire: 'Article lu', icone: 'file-search', segments: Object.freeze(['achatsarticles', 'lu']), rangs: Object.freeze([2]) }),
+      Object.freeze({ type: 'lu', titreProvisoire: 'Article fournisseur', icone: 'file-search', segments: Object.freeze(['achatsarticles', 'lu']), rangs: Object.freeze([2]) }),
       Object.freeze({ type: 'facture', titreProvisoire: 'Facture', icone: 'file-text', segments: Object.freeze(['achatsfactures', 'article']), rangs: Object.freeze([2]) }),
       Object.freeze({ type: 'rapprochement', titreProvisoire: 'Rapprochement', icone: 'link', segments: Object.freeze(['achatsarticles', 'rapprochement']), rangs: Object.freeze([2]) }),
     ]),
