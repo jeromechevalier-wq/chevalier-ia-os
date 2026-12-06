@@ -5,6 +5,7 @@
 //    apparaît (quantité, chantier) ; un clic sur une facture l'ouvre en sous-onglet (monté par le module Factures).
 // LECTURES : seulement par donnees.js (la liste des articles, les lignes d'achat de v_td_prix_lignes, le surcoût de v_hausses_cartes) ; AUCUNE écriture ici (« Modifier » ouvre la liste, qui porte la fenêtre).
 // Les calculs sont dans fiche-article-logique.js. Les cas de chaque écran : chargement, accès à la base à renouveler, lecture impossible (« Réessayer »), article introuvable, et la fiche. Une donnée manquante : « – » et le ⓘ.
+import { surArticlesModifies } from './articles-modifies.js';
 import { h, icone, iconeInfo, remplir, valeurManquante } from '../../os/ui.js';
 import { creerBlocRepliable } from '../../os/bloc-repliable.js';
 import { cleDeListe } from '../../os/postes.js';
@@ -333,7 +334,9 @@ function monter(conteneur, { refId, articleId = null, poste = null, mode, charge
 
   dessiner();
   void charger(false);
-  return () => { vivant = false; courbe?.liberer(); };
+  // Rang 4 : le sous-onglet « Rapprochement » (ou la liste) a écrit : la fiche se relit en silence (son compteur d'articles reliés change).
+  const arretModifies = surArticlesModifies(() => { if (vivant) void charger(true); });
+  return () => { vivant = false; arretModifies(); courbe?.liberer(); };
 }
 
 /** Le sous-onglet fixe « Fiche de l'article » (route achatsarticles/article/<id>). */

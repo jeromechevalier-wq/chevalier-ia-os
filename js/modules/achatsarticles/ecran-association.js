@@ -19,7 +19,7 @@ import { h, icone, dialogue, toast, valeurManquante } from '../../os/ui.js';
 import { phraseBulle } from '../achatscommun/donnee-manquante.js';
 import {
   confirmationPrete, LIBELLE_OUBLIER_REFUS, ligneRefus, TEXTE_REFUS_OUBLIE, executerEnSerie, prixRamene, verifierCoefficient, memeNom, messageErreur, nomPropre, normaliserUnite, TEXTE_NOM_DEJA_PRIS, UNITES_PROPOSEES,
-  verifierNomReferenceGroupe, verifierNouvelleReference,
+  verifierNomReferenceGroupe, verifierNouvelleReference, pourcentFr,
 } from './logique.js';
 import { articlesChanges, messageArticlesChanges, messageRegroupementInterrompu, relectureApresEchec, TEXTE_RELECTURE_IMPOSSIBLE } from './selection.js';
 import {
@@ -39,6 +39,13 @@ import { TEXTE_VOIR_CALCUL, TITRE_DEUX_MONTANTS_GROUPE, detailAchats, lignesDeux
 
 let compteur = 0;
 export const TEXTE_COURBE_SANS_COEF = 'Courbe masquée : coefficient manquant';
+/** D12 (rang 4 des onglets) : les textes ajoutés au corps PARTAGÉ (fenêtre « Association » ET sous-onglet « Rapprochement » : une seule copie, cohérence entre écrans). Exemples chiffrés à 100 €. */
+export const TITRE_RANGER_DANS = 'Ranger dans';
+export const TEXTE_CONSEQUENCE = 'Une fois groupés, tu verras qui est le moins cher et ce que ça coûte par an.';
+export const texteAlerteEcart = (pourcent) => `Écart de ${pourcentFr(pourcent)} : vérifie que c’est le même produit et la même quantité par unité avant d’enregistrer.`;
+export const LIBELLE_ECART_ELEVE = 'écart élevé';
+export const BULLE_ECART_MANQUE = 'Il faut au moins deux articles cochés avec un prix et un coefficient pour comparer. Exemple : 100 € et 108 € donnent un écart de 8 %.';
+export const BULLE_FOURNISSEURS_MANQUE = 'Aucun article n’est coché : coche au moins un article pour voir son fournisseur.';
 const SANS_COURBE = Object.freeze({ prix_premier: null, prix_dernier: null, variation_pct: null, unite: '' });
 /** Attente avant le second essai d'une lecture de l'ouverture (relecture de la liste, villes d'achat). */
 export const ATTENTE_NOUVEL_ESSAI_MS = 1500;
@@ -55,17 +62,21 @@ export const ATTENTE_NOUVEL_ESSAI_MS = 1500;
  *  lirePrix(ids) -> lignes d'achat de v_td_prix_lignes (D16 : la courbe et les chiffres ; les villes en sont tirées, une seule lecture ; absent = lireVilles seul, sans courbe ni chiffres) ;
  *  chargerEcharts : remplace le chargement d'ECharts dans les tests ; creerReference(nom, unite) -> id, relireReferences() -> références, valider(id, refId, coefficient) ;
  *  sortir(sortants, apres) : fait sortir les articles (dissocier / refuser) puis ferme ; renvoie un message si une sortie a échoué (la fenêtre reste ouverte) ;
- *  surFerme()  : la fenêtre est fermée sans tout enregistrer ; surTermine(message, ids, ecrit) : tout est enregistré (`ecrit` = ce que le serveur a confirmé, relecture.js) ;
+ *  surFerme()  : la fenêtre est fermée sans tout enregistrer ; surTermine(message, ids, ecrit, suite) : tout est enregistré (`ecrit` = ce que le serveur a confirmé, relecture.js ; `suite` = { referenceId, nom } de l'article interne écrit) ;
  *  refus       : 040, les refus en cours ({ parArticle, moi, membres, references }, voir pastilleRefus de selection.js) ; null = aucun ;
  *  oublierRefus(articleId, referenceId) : 040, « Oublier ce refus » (agit tout de suite, sans attendre « Enregistrer ») ; null = pas de bouton (base Supabase) ;
  *  lireSurcouts(ids) : C9, Map id → ligne de v_hausses_cartes (le surcoût calculé par la base), lue APRÈS les prix ; absent ou en échec : la ligne du surcoût dit
  *                      « pas assez de données pour le calculer » (C12, cas G4 : on ne cache jamais une ligne) ;
  *  lireCalculs(ids) : C12, Map id → ligne de v_hausses_calcul_surcout (047), lue APRÈS le surcoût ; absente ou en échec : pas de ⓘ ;
  *  lireDetail(ids) : C12, les achats de v_hausses_surcout_lignes, lus au clic sur « Voir les achats → » seulement.
+ *  mode        : 'fenetre' (défaut : la fenêtre « Association ») ou 'onglet' (le sous-onglet « Rapprochement » : même corps, monté dans une page, voir `monterAssociation`) ;
+ *  libelleEnregistrer : le texte du bouton « Enregistrer » au repos (défaut « Enregistrer ») ; titreCorps : titre de l'en-tête du sous-onglet ;
+ *  bloque()    : (sous-onglet) vrai tant qu'un AUTRE geste de l'onglet écrit (« Refuser la suggestion ») : « Enregistrer » et « Annuler » sont alors grisés et ne font rien ; surEtat() : appelé à chaque mise à jour de l'écran (le bouton « Refuser » suit).
  * @returns {{ fermer: () => void }}
  */
-export function ouvrirAssociation({ depart, reference, occupees, nbArticlesDe, references, relire, lireVilles, lirePrix, chargerEcharts, renommer, creerReference, relireReferences, valider, sortir, surFerme, surTermine,
-  refus = null, oublierRefus = null, lireSurcouts = null, lireCalculs = null, lireDetail = null }) {
+function construireAssociation({ depart, reference, occupees, nbArticlesDe, references, relire, lireVilles, lirePrix, chargerEcharts, renommer, creerReference, relireReferences, valider, sortir, surFerme, surTermine,
+  refus = null, oublierRefus = null, lireSurcouts = null, lireCalculs = null, lireDetail = null, mode = 'fenetre', libelleEnregistrer = 'Enregistrer', bloque = () => false, surEtat = null }) {
+  const enOnglet = mode === 'onglet';
   const uid = `assoc${compteur += 1}`;
   const photo = depart; // la fenêtre travaille sur CETTE photo (la liste derrière peut se relire)
   const ids = photo.map((x) => x.article.id);
@@ -131,6 +142,22 @@ export function ouvrirAssociation({ depart, reference, occupees, nbArticlesDe, r
   const montantsGroupe = h('div', { dataset: { role: 'surcout-groupe-montants' }, hidden: true });
   const ligneSurcout = h('span', { class: 'bandeau-ligne', dataset: { role: 'surcout-groupe' }, hidden: true }, texteSurcout, ' ', infoGroupe, montantsGroupe);
   const blocComparaison = h('div', { class: 'bandeau-comparaison', role: 'status', hidden: true }, ligneEcart, ligneSurcout);
+  // D12 (rang 4) : l'ALERTE d'écart (mot « Écart » et symbole, jamais la couleur seule) dès SEUIL_ECART_FORT (5 %, la même règle que la bande) et la phrase de conséquence « Une fois groupés, … » :
+  // dans le corps partagé, donc aussi dans la fenêtre (cohérence entre écrans).
+  const blocAlerteEcart = h('p', { class: 'dg-alerte-ecart', role: 'alert', hidden: true, dataset: { role: 'alerte-ecart' } });
+  const blocConsequence = h('p', { class: 'aide dg-consequence', hidden: true, dataset: { role: 'consequence' } }, TEXTE_CONSEQUENCE);
+  // Sous-onglet seulement (dessin C2) : le bloc « Détails » (nombre d'articles, fournisseurs en lettres, écart de prix avec « écart élevé »).
+  const detailArticles = h('dd', { dataset: { role: 'detail-articles' } });
+  const detailFournisseurs = h('dd', { dataset: { role: 'detail-fournisseurs' } });
+  const detailEcart = h('dd', { dataset: { role: 'detail-ecart' } });
+  // Dessins 9 à 11 : chaque bloc du sous-onglet se replie (<details>, HTML natif, ouvert au départ) ; l'alerte d'écart est DANS « Détails ».
+  const blocRepliable = (role, titreBloc, ...contenu) => {
+    const d = h('details', { class: 'dg-repliable', dataset: { role } }, h('summary', { class: 'etiquette dg-titre-section' }, titreBloc), h('div', { class: 'dg-repliable-corps' }, ...contenu));
+    d.open = true;
+    return d;
+  };
+  const blocDetails = enOnglet ? blocRepliable('details-rapprochement', 'Détails',
+    h('dl', { class: 'dg-details-liste' }, h('div', {}, h('dt', {}, 'Articles'), detailArticles), h('div', {}, h('dt', {}, 'Fournisseurs'), detailFournisseurs), h('div', {}, h('dt', {}, 'Écart de prix'), detailEcart)), blocAlerteEcart) : null;
   // C9 (point 3) : UNE phrase au-dessus des boutons dit ce que fera « Enregistrer » (à la place des petites lignes « sera validé » de chaque carte).
   // Relecture Fable : dans le pied de la fenêtre (comme blocRien), sur sa propre ligne : toujours juste au-dessus des boutons, aussi sur téléphone (pied fixe).
   const blocEnregistrement = h('p', { class: 'aide dg-phrase-enregistrer', role: 'status', hidden: true, dataset: { role: 'phrase-enregistrer' }, style: { flexBasis: '100%', margin: '0' } });
@@ -142,8 +169,8 @@ export function ouvrirAssociation({ depart, reference, occupees, nbArticlesDe, r
   const blocErreur = h('p', { class: 'erreur', role: 'alert', hidden: true });
   // A45 : pourquoi « Enregistrer » est grisé quand il n'y a rien à écrire, dit SOUS le bouton (pied de la fenêtre, sur toute la largeur).
   const blocRien = h('p', { class: 'aide', role: 'status', hidden: true, dataset: { role: 'assoc-rien' }, style: { flexBasis: '100%', margin: '0', textAlign: 'right' } }, TEXTE_RIEN_A_ENREGISTRER);
-  const boutonRetour = h('button', { type: 'button', class: 'bouton bouton-secondaire', dataset: { action: 'assoc-retour' }, onclick: () => { if (confirmer) { confirmer = false; actualiser(); } else fermerFenetre(); } }, 'Annuler');
-  const boutonEnregistrer = h('button', { type: 'button', class: 'bouton bouton-principal', dataset: { action: 'assoc-enregistrer' }, onclick: () => { void enregistrer(); } }, 'Enregistrer');
+  const boutonRetour = h('button', { type: 'button', class: 'bouton bouton-secondaire', dataset: { action: 'assoc-retour' }, onclick: () => { if (bloque() === true) return; if (confirmer) { confirmer = false; actualiser(); } else fermerFenetre(); } }, 'Annuler');
+  const boutonEnregistrer = h('button', { type: 'button', class: 'bouton bouton-principal', dataset: { action: 'assoc-enregistrer' }, onclick: () => { void enregistrer(); } }, libelleEnregistrer);
 
   const refusRestants = new Map([...(refus?.parArticle ?? new Map()).entries()].map(([k, v]) => [k, [...v]]));
   const lignes = new Map();
@@ -210,17 +237,25 @@ export function ouvrirAssociation({ depart, reference, occupees, nbArticlesDe, r
   courbe.chargement();
   courbe.racine.hidden = !lirePrix; // sans lecture des prix (appel d'avant D16), pas de courbe
 
-  champs.append(
-    h('div', { class: 'dg-nom' },
-      h('div', { class: 'groupe-deux' }, h('label', { class: 'dg-champ-nom' }, h('span', { class: 'etiquette' }, 'Nom de l’article interne'), champNom), blocUnite),
-      messageNom, messageExistante),
-    h('div', { class: 'dg-deux' },
-      h('div', { class: 'dg-gauche' }, h('span', { class: 'etiquette dg-titre-section' }, photo.length === 1 ? 'Article' : 'Articles du groupe'), liste),
-      h('div', { class: 'dg-droite' }, courbe.racine)));
+  const contenuRanger = [h('div', { class: 'groupe-deux' }, h('label', { class: 'dg-champ-nom' }, h('span', { class: 'etiquette' }, 'Nom de l’article interne'), champNom), blocUnite), messageNom, messageExistante];
+  if (!enOnglet) {
+    champs.append(
+      h('div', { class: 'dg-nom' }, h('span', { class: 'etiquette dg-titre-section', dataset: { role: 'ranger-dans' } }, TITRE_RANGER_DANS), ...contenuRanger),
+      h('div', { class: 'dg-deux' },
+        h('div', { class: 'dg-gauche' }, h('span', { class: 'etiquette dg-titre-section' }, photo.length === 1 ? 'Article' : 'Articles du groupe'), liste),
+        h('div', { class: 'dg-droite' }, courbe.racine)));
+  } else {
+    // Sous-onglet (dessins 9 à 11) : DEUX colonnes. À gauche « Ranger dans » puis « Détails » ; à droite « Articles à rapprocher » puis la courbe. Chaque bloc se replie.
+    const rangerDans = blocRepliable('ranger-dans-bloc', TITRE_RANGER_DANS, ...contenuRanger);
+    rangerDans.querySelector('summary').dataset.role = 'ranger-dans';
+    champs.append(h('div', { class: 'dg-grille-onglet', dataset: { role: 'grille-rapprochement' } },
+      h('div', { class: 'dg-colonne dg-colonne-gauche' }, rangerDans, blocDetails),
+      h('div', { class: 'dg-colonne dg-colonne-droite' }, blocRepliable('articles-a-rapprocher', 'Articles à rapprocher', liste), blocRepliable('courbe-prix', 'Courbe des prix', courbe.racine))));
+  }
   const formulaire = h('form', { class: 'fenetre-association formulaire-rapprochement', onsubmit: (e) => e.preventDefault(),
     // Entrée n'envoie JAMAIS rien : pas de bouton d'envoi dans le formulaire, et l'envoi implicite est neutralisé. Seuls les boutons agissent.
     onkeydown: (e) => { if (e.key === 'Enter' && e.target.tagName === 'INPUT') e.preventDefault(); } },
-  champs, blocComparaison, boiteGroupe, blocVilles, blocMessage, blocConfirmation, blocRelecture, blocInfo, blocErreur);
+  champs, blocComparaison, ...(enOnglet ? [] : [blocAlerteEcart]), blocConsequence, boiteGroupe, blocVilles, blocMessage, blocConfirmation, blocRelecture, blocInfo, blocErreur);
 
   // ---------------------------------------------------------------- calculs (reprennent ceux du code d'origine)
   function calculer() {
@@ -332,6 +367,23 @@ export function ouvrirAssociation({ depart, reference, occupees, nbArticlesDe, r
     blocComparaison.hidden = !comparaison;
     blocComparaison.classList.toggle('bandeau-comparaison-fort', bandeEcartForte(comparaison));
     ligneEcart.textContent = comparaison ? texteComparaison(comparaison, c.uniteRef) : '';
+    // D12 : l'alerte d'écart (même règle que la bande : 5 % affichés ou plus) et la phrase de conséquence (tant que le groupe n'est pas validé).
+    const ecartEleve = bandeEcartForte(comparaison);
+    blocAlerteEcart.hidden = !ecartEleve;
+    blocAlerteEcart.replaceChildren(...(ecartEleve ? [icone('triangle-alert', { taille: 16 }), texteAlerteEcart(comparaison.pourcent)] : []));
+    blocConsequence.hidden = photo.every((x) => estLienValide(x, c.refId ?? null)) && !!c.refId;
+    if (blocDetails) {
+      const gardes = photo.filter((x) => (saisies[x.article.id] ?? { coche: true }).coche);
+      detailArticles.textContent = String(gardes.length);
+      detailFournisseurs.replaceChildren(...(gardes.length === 0 ? [valeurManquante(BULLE_FOURNISSEURS_MANQUE, 'Fournisseurs')]
+        : gardes.map((x) => {
+          const l = lignes.get(x.article.id).tete.querySelector('.cg-lettre')?.textContent ?? ''; // la même lettre et le même rang que sur la carte de l'article (ordre de la liste)
+          const rang = Math.max(0, [...liste.children].findIndex((li) => li.dataset.article === x.article.id));
+          return h('span', { class: 'fa-lettre', style: { '--fa-couleur': varCouleur(rang) }, 'aria-label': `Fournisseur ${l}`, dataset: { role: 'lettre-detail', lettre: l } }, l);
+        })));
+      detailEcart.replaceChildren(...(comparaison ? [pourcentFr(comparaison.pourcent), ...(ecartEleve ? [' ', h('span', { class: 'badge badge-retard', dataset: { role: 'badge-ecart-eleve' } }, LIBELLE_ECART_ELEVE)] : [])]
+        : [valeurManquante(BULLE_ECART_MANQUE, 'Écart de prix')]));
+    }
     ligneSurcout.hidden = c.surcout === null;
     // Règle du 02/12/2026 : le surcoût qui MANQUE (G2, G3, G4 : pas assez de données) s'écrit « Surcoût sur un an : – ⓘ », la raison dans la bulle ; « se calculera
     // après « Enregistrer » » (G1) et « 0 € » (G5) sont des informations : elles restent écrites.
@@ -357,15 +409,17 @@ export function ouvrirAssociation({ depart, reference, occupees, nbArticlesDe, r
     blocInfo.hidden = !info; blocInfo.textContent = info ?? '';
     blocErreur.hidden = !erreur; blocErreur.textContent = erreur ?? '';
 
-    boutonRetour.disabled = enCours;
+    const autreGeste = bloque() === true; // « Refuser la suggestion » écrit : rien d'autre ne part en même temps
+    boutonRetour.disabled = enCours || autreGeste;
     boutonRetour.textContent = c.enConfirmation ? 'Retour' : faits.length > 0 ? 'Fermer' : 'Annuler';
-    boutonEnregistrer.disabled = !c.peutEnregistrer;
+    boutonEnregistrer.disabled = !c.peutEnregistrer || autreGeste;
     boutonEnregistrer.className = `bouton ${c.enConfirmation && c.sortie ? 'bouton-danger' : 'bouton-principal'}`;
     if (enCours || relecture === 'en_cours') boutonEnregistrer.setAttribute('aria-busy', 'true'); else boutonEnregistrer.removeAttribute('aria-busy');
-    boutonEnregistrer.textContent = enCours ? 'Enregistrement…' : relecture === 'en_cours' ? 'Relecture…' : c.enConfirmation ? (c.sortie ? (etat.defaite ? (estSansEquivalentDefait(etat.sortants, etat.defaite) ? BOUTON_SANS_EQUIVALENT_DEFAIT : 'Oui, défaire le groupe') : 'Oui, enregistrer') : etat.coefficientsChanges.length > 0 ? 'Oui, corriger' : 'Oui, ajouter') : 'Enregistrer';
+    boutonEnregistrer.textContent = enCours ? 'Enregistrement…' : relecture === 'en_cours' ? 'Relecture…' : c.enConfirmation ? (c.sortie ? (etat.defaite ? (estSansEquivalentDefait(etat.sortants, etat.defaite) ? BOUTON_SANS_EQUIVALENT_DEFAIT : 'Oui, défaire le groupe') : 'Oui, enregistrer') : etat.coefficientsChanges.length > 0 ? 'Oui, corriger' : 'Oui, ajouter') : libelleEnregistrer;
     // Focus : pendant la confirmation le bouton cliqué change de rôle ; le focus va sur « Retour », puis revient sur « Enregistrer ».
     if (c.enConfirmation && !etaitEnConfirmation) { etaitEnConfirmation = true; boutonRetour.focus(); }
     else if (!c.enConfirmation && etaitEnConfirmation) { etaitEnConfirmation = false; boutonEnregistrer.focus(); }
+    try { surEtat?.(); } catch { /* le bouton « Refuser » se corrigera à la prochaine mise à jour */ }
   }
 
   /** Relit juste avant d'écrire : renvoie false (et dit pourquoi) si un article a changé. */
@@ -380,7 +434,7 @@ export function ouvrirAssociation({ depart, reference, occupees, nbArticlesDe, r
 
   async function enregistrer() {
     const c0 = calculer();
-    if (!c0.peutEnregistrer || envoi) return;
+    if (!c0.peutEnregistrer || envoi || bloque() === true) return;
     if (c0.confirmationRequise && !confirmer) { depuis = Date.now(); confirmer = true; actualiser(); return; }
     if (c0.confirmationRequise && !confirmationPrete(depuis, Date.now())) return;
     envoi = true;
@@ -443,7 +497,7 @@ export function ouvrirAssociation({ depart, reference, occupees, nbArticlesDe, r
       // (c) EN DERNIER, la sortie des articles décochés (la fenêtre se ferme, les bandeaux « Annuler » prennent le relais).
       if (plan.sortir.length > 0) {
         faits = tousFaits;
-        const echec = await sortir(plan.sortir, { message, ids: tousFaits, dejaFait: resumeDejaFait(renomme, nbEcrits, nom), ecrit: plan.defaite ? null : ecritConfirme(), defaite: plan.defaite });
+        const echec = await sortir(plan.sortir, { message, ids: tousFaits, dejaFait: resumeDejaFait(renomme, nbEcrits, nom), ecrit: plan.defaite ? null : ecritConfirme(), defaite: plan.defaite, referenceId: plan.defaite ? null : refFinale ?? null, nomReference: nomEnregistre });
         if (echec !== null && actif) {
           confirmer = false; erreur = echec;
           // Certains articles sont sortis : on repart de l'état relu.
@@ -453,7 +507,7 @@ export function ouvrirAssociation({ depart, reference, occupees, nbArticlesDe, r
       }
       actif = false;
       fermerFenetre(true);
-      surTermine(messageFinal(renomme, nom, nbEcrits, c0.etat.nbCoches), tousFaits, ecritConfirme());
+      surTermine(messageFinal(renomme, nom, nbEcrits, c0.etat.nbCoches), tousFaits, ecritConfirme(), { referenceId: refFinale ?? null, nom: nomEnregistre }); // 4e argument : l'article interne écrit (le sous-onglet « Rapprochement » ouvre son onglet)
     } catch (e) {
       if (actif) { erreur = messageErreur(e); confirmer = false; }
     } finally {
@@ -464,19 +518,25 @@ export function ouvrirAssociation({ depart, reference, occupees, nbArticlesDe, r
 
   // ---------------------------------------------------------------- ouverture
   const pied = [blocEnregistrement, boutonRetour, boutonEnregistrer, blocRien];
-  dialogue({
-    titre: titreDeLaFenetre(),
-    contenu: formulaire,
-    boutons: [],
-    classe: 'dialogue-formulaire dialogue-association',
-    peutFermer: () => !enCours,
-    auMontage: ({ boite, fermer }) => {
-      fermerFenetre = (force = false) => fermer(null, force);
-      titreFenetre = boite.querySelector('h2');
-      boite.querySelector('.dialogue-pied').append(...pied);
-      actualiser();
-    },
-  }).then(() => { const encore = actif; actif = false; courbe.liberer(); if (encore) surFerme?.(); });
+  if (!enOnglet) {
+    dialogue({
+      titre: titreDeLaFenetre(),
+      contenu: formulaire,
+      boutons: [],
+      classe: 'dialogue-formulaire dialogue-association',
+      peutFermer: () => !enCours,
+      auMontage: ({ boite, fermer }) => {
+        fermerFenetre = (force = false) => fermer(null, force);
+        titreFenetre = boite.querySelector('h2');
+        boite.querySelector('.dialogue-pied').append(...pied);
+        actualiser();
+      },
+    }).then(() => { const encore = actif; actif = false; courbe.liberer(); if (encore) surFerme?.(); });
+  } else {
+    // Sous-onglet : pas de fenêtre ; « Annuler » (sans `force`) referme l'onglet par `surFerme`, la fin d'« Enregistrer » (`force`) laisse `surTermine` faire la suite. Le montage dans la page est fait par `monterAssociation`.
+    fermerFenetre = (force = false) => { const encore = actif; actif = false; courbe.liberer(); if (encore && !force) surFerme?.(); };
+    actualiser();
+  }
 
   // Lectures de l'ouverture (défaut A37 du 29/11/2026) : l'une APRÈS l'autre (jamais toutes les lectures en même temps vers la base), et chacune réessayée UNE fois
   // après un court délai avant de dire « Villes indisponibles » ou « La liste n'a pas pu être relue ». Un échec reste dit : on ne le cache pas.
@@ -647,5 +707,67 @@ export function ouvrirAssociation({ depart, reference, occupees, nbArticlesDe, r
     }
   })();
 
-  return { fermer: () => { if (actif) { actif = false; fermerFenetre(true); } } };
+  return {
+    fermer: () => { if (actif) { actif = false; fermerFenetre(true); } },
+    // Pour le montage dans une page (sous-onglet) : le corps, les éléments du pied, et l'arrêt sans appeler `surFerme` (la page est quittée).
+    formulaire, pied, titre: titreDeLaFenetre,
+    // Vrai tant qu'« Enregistrer » écrit ou relit : « Refuser la suggestion » est alors grisé.
+    occupe: () => enCours || envoi,
+    actualiser: () => actualiser(),
+    arreter: () => { if (actif) { actif = false; courbe.liberer(); } },
+  };
+}
+
+/** La fenêtre « Association » (elle reste : repli sans onglets, et ouverte depuis la fenêtre « Groupe » / « Modifier »). Même corps que le sous-onglet « Rapprochement » (`monterAssociation`). */
+export function ouvrirAssociation(options) {
+  const a = construireAssociation({ ...options, mode: 'fenetre' });
+  return { fermer: a.fermer };
+}
+
+/**
+ * Le sous-onglet « Rapprochement » (rang 4 des onglets à deux niveaux, dessins C2 / C2b / C3) : le MÊME corps que la fenêtre (mêmes lectures, mêmes écritures, mêmes textes), monté dans `conteneur` au lieu d'une fenêtre.
+ * `options` : celles de `ouvrirAssociation` plus
+ *  titre        : le titre de l'en-tête (« Nouvel article » ou le nom de l'article interne) ; sousTitre : « Rapprochement · suggestion de l'IA » ;
+ *  suggestion   : vrai si l'IA a proposé ce groupe (bandeau bleu + « Refuser la suggestion » ; sinon un seul « Annuler », pas de bandeau) ;
+ *  refuser()    : « Refuser la suggestion » confirmé : rend une promesse, ne lève jamais d'exception de contrôle (une panne est dite dans l'onglet, rien n'est perdu) ;
+ *  surFerme()   : « Annuler » (rien n'est écrit, aucune suggestion refusée).
+ * Rend { arreter } (la page est quittée : une réponse tardive est ignorée).
+ */
+export function monterAssociation(conteneur, { titre, sousTitre = 'Rapprochement', suggestion = false, refuser = null, ...options }) {
+  let confirmation = false;
+  let refusEnCours = false;
+  let pret = false;
+  // « Refuser » et « Enregistrer » n'écrivent jamais en même temps : l'un grise l'autre (et « Annuler ») tant qu'il travaille.
+  const a = construireAssociation({ ...options, mode: 'onglet', libelleEnregistrer: 'Enregistrer le rapprochement', bloque: () => refusEnCours, surEtat: () => { if (pret) majRefus(); } });
+  const [blocEnregistrement, boutonRetour, boutonEnregistrer, blocRien] = a.pied;
+  const avatar = h('span', { class: 'avatar-initiales avatar-organisation ff-avatar', style: { '--taille': '52px' }, 'aria-hidden': 'true' }, '+');
+  const messageRefus = h('p', { class: 'erreur', role: 'alert', hidden: true, dataset: { role: 'refus-erreur' } });
+  const boutonRefuser = suggestion && refuser ? h('button', { type: 'button', class: 'bouton bouton-secondaire', dataset: { action: 'refuser-suggestion' }, onclick: () => { confirmation = true; majRefus(); } }, 'Refuser la suggestion') : null;
+  const nbArticles = options.depart.length;
+  const blocConfirmationRefus = h('div', { class: 'avertissement avertissement-fort dg-refus-confirmation', role: 'alertdialog', 'aria-label': 'Refuser cette suggestion', hidden: true, dataset: { role: 'refus-confirmation' } },
+    h('b', {}, 'Refuser cette suggestion ?'), ` Les ${nbArticles} articles resteront dans la liste. `,
+    h('button', { type: 'button', class: 'bouton bouton-secondaire bouton-petit', dataset: { action: 'refus-annuler' }, onclick: () => { confirmation = false; majRefus(); } }, 'Annuler'),
+    h('button', { type: 'button', class: 'bouton bouton-principal bouton-petit', dataset: { action: 'refus-confirmer' }, onclick: () => { void faireRefuser(); } }, 'Refuser'));
+  function majRefus() {
+    blocConfirmationRefus.hidden = !confirmation;
+    const occupe = refusEnCours || a.occupe();
+    if (boutonRefuser) boutonRefuser.disabled = occupe;
+    for (const b of blocConfirmationRefus.querySelectorAll('button')) b.disabled = occupe;
+  }
+  async function faireRefuser() {
+    if (refusEnCours || !refuser) return;
+    if (a.occupe()) return; // « Enregistrer » écrit : on ne refuse pas en même temps
+    refusEnCours = true; messageRefus.hidden = true; majRefus(); a.actualiser();
+    try { await refuser(); } catch (e) { messageRefus.hidden = false; messageRefus.textContent = messageErreur(e); confirmation = false; } finally { refusEnCours = false; majRefus(); a.actualiser(); }
+  }
+  const bandeauIA = suggestion ? h('p', { class: 'dg-bandeau-ia', role: 'status', dataset: { role: 'bandeau-suggestion-ia' } }, icone('sparkles', { taille: 16 }), h('b', {}, 'Suggestion de l’IA : '), `ces ${nbArticles} articles semblent être le même produit. Vérifie, puis enregistre ou refuse.`) : null;
+  const entete = h('header', { class: 'ff-tete dg-entete-onglet' }, avatar,
+    h('div', { class: 'ff-titre' }, h('h2', { tabIndex: -1, dataset: { role: 'rapprochement-titre' } }, titre), h('p', { class: 'aide', dataset: { role: 'rapprochement-sous-titre' } }, `${sousTitre} · ${suggestion ? 'suggestion de l’IA' : 'choisi par toi'}`)),
+    h('div', { class: 'ff-actions dg-actions-onglet' }, boutonRefuser, boutonRetour, boutonEnregistrer));
+  const page = h('div', { class: 'page page-rapprochement-onglet', dataset: { role: 'onglet-rapprochement', module: 'achats' } },
+    entete, bandeauIA, blocConfirmationRefus, messageRefus, a.formulaire, h('div', { class: 'dg-pied-onglet' }, blocEnregistrement, blocRien));
+  conteneur.replaceChildren(page);
+  pret = true;
+  majRefus();
+  return { arreter: a.arreter, fermer: a.fermer };
 }
