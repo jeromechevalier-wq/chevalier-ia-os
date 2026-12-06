@@ -410,7 +410,7 @@ test('2.9 un besoin dont le module n’est pas allumé n’a pas de maison ; un 
   const r = rangerVillage({ besoins: [{ ...FACTURES }], batiments: new Map([['b-inconnu', { sorte: 'besoin', c: 1, l: 1 }]]) });
   assert.deepEqual(r.maisons.map((m) => `${m.id} ${m.c}-${m.l}`), ['b-achatsfactures-liste 3-3']);
   const main = lire('js/main.js');
-  assert.match(main, /besoinsVillage = besoinsServis\(village\.besoins, \[\.\.\.MODULES\.map\(\(m\) => m\.prefixe\), 'reglages'\]\);/);
+  assert.match(main, /besoinsVillage = besoinsServis\(besoinsDuServeur\(village\.besoins, serveurTest \? SERVEUR_TEST : SERVEUR_PRODUCTION\), \[\.\.\.MODULES\.map\(\(m\) => m\.prefixe\), 'reglages'\]\);/);
   assert.match(main, /donnees: creerDonneesVillage\(\{ base: '', uid: session\.compte\.uid \}\)/);
 });
 

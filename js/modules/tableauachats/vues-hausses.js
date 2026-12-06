@@ -98,8 +98,8 @@ export function filtresAjoutesEnListe(f = {}) {
 export function phraseHausses({ vue: v, articles, groupes, tri, filtresAjoutes, recherche, lignesVue, complete = true, baseVide = false, filtreHaut = false }) {
   const n = Number(articles) || 0;
   const m = Number(groupes) || 0;
-  const dans = n > 0 ? ` dans ${m} ${m > 1 ? 'groupes' : 'groupe'}` : '';
-  const nom = { un: `article${dans}`, plusieurs: `articles${dans}` };
+  const dans = n > 0 ? ` dans ${m} ${m > 1 ? 'articles internes' : 'article interne'}` : '';
+  const nom = { un: `article fournisseur${dans}`, plusieurs: `articles fournisseurs${dans}` };
   const vv = enVue(v) ?? VUES_HAUSSES[0];
   // 06/12/2026 (« un filtre qui contredit la vue est expliqué ») : la période ou le chantier choisis en haut peuvent vider une vue qui, sur toute la période, a des lignes : jamais « 0 ✓ rien à traiter ».
   if (filtreHaut && !baseVide && complete && n === 0 && (Number(lignesVue ?? n) || 0) === 0) {

@@ -69,7 +69,7 @@ export function enContestation(x) {
 }
 
 /** Le nom d'un article : la désignation, sinon la référence (jamais une case vide). */
-export const nomArticle = (x) => x?.designation ?? x?.reference_fournisseur ?? 'Article sans nom';
+export const nomArticle = (x) => x?.designation ?? x?.reference_fournisseur ?? 'Article fournisseur sans nom';
 /** « Ciment CEM II 35 kg (réf. CIM35) » ; sans référence : la désignation seule. */
 export const articleAvecReference = (x) => (x?.designation && x?.reference_fournisseur ? `${x.designation} (réf. ${x.reference_fournisseur})` : nomArticle(x));
 /** « FA-1042 », ou « sans numéro » (jamais un trou). */
@@ -199,7 +199,7 @@ export function champsContester(a, { lettre = '', agence = null } = {}) {
   return [
     { cle: 'fournisseur', libelle: 'Fournisseur', valeur: lettre ? `${lettre} · ${a.fournisseur}` : a.fournisseur || null, pourquoi: 'Le nom du fournisseur n’a pas été lu.' },
     { cle: 'agence', libelle: 'Agence', valeur: texte(agence), pourquoi: TEXTES_CONTESTATION.agencePasChoisie },
-    { cle: 'article', libelle: 'Article', valeur: articleAvecReference(a) },
+    { cle: 'article', libelle: 'Article fournisseur', valeur: articleAvecReference(a) },
     { cle: 'prix-negocie', libelle: 'Prix négocié', valeur: `${prix(a.prix_reference)} HT${a.fixe_le ? ` le ${formater(a.fixe_le, 'date')}` : ''}` },
     { cle: 'prix-facture', libelle: 'Prix facturé', valeur: `${a.nbLignes > 1 && !a.memePrix ? 'jusqu’à ' : ''}${prix(a.prix_facture)} HT`, attention: true },
     { cle: 'ecart', libelle: 'Écart', valeur: texteEcart(a) },

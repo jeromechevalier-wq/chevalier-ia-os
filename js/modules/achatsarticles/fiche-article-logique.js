@@ -16,7 +16,7 @@ import { formater } from '../achatscommun/formats-prix.js';
 export const TEXTE_ARTICLE_INTROUVABLE = 'Cet article est introuvable : il a peut-être été retiré ou n’est plus groupé.';
 export const TEXTE_LECTURE_FICHE_IMPOSSIBLE = 'Impossible de charger cet article. Vérifie ta connexion, puis réessaie.';
 export const TEXTE_CHARGEMENT_FICHE = 'Chargement de l’article…';
-export const TEXTE_LU_INTROUVABLE = 'Cet article du fournisseur est introuvable : il a peut-être été retiré du groupe.';
+export const TEXTE_LU_INTROUVABLE = 'Cet article fournisseur est introuvable : il a peut-être été retiré de l’article interne.';
 /** Les bulles « – ⓘ » de la fiche (règle du 02/12/2026) : chaque case sans valeur dit pourquoi. */
 export const BULLES_FICHE_ARTICLE = Object.freeze({
   conclusion: 'Pas assez de données pour comparer : il faut au moins deux fournisseurs avec un prix sur la période.',
@@ -43,7 +43,7 @@ const quantiteRef = (l, coef) => (l.prix_unite_reference > 0 ? l.montant_ht / l.
 export const membresValides = (liste, refId) => (liste ?? []).filter((x) => x.reference?.id === refId && estLienValide(x, refId));
 
 /** Le nom de l'article interne (jamais vide : « Article ») ; texte brut. */
-export const nomReference = (reference) => (typeof reference?.nom === 'string' && reference.nom.trim() ? reference.nom.trim() : 'Article');
+export const nomReference = (reference) => (typeof reference?.nom === 'string' && reference.nom.trim() ? reference.nom.trim() : 'Article interne');
 
 /** Une lettre et sa couleur (rang) : { lettre, rang } ; « ? » si l'article n'est pas dans le groupe. */
 export const lettreDe = (lettres, id) => lettres?.get(id) ?? { lettre: '?', rang: 0, depense: 0 };

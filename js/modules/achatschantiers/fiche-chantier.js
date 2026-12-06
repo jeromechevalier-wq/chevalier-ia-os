@@ -7,7 +7,6 @@
 // Les cas de l'écran : chargement, accès à la base à renouveler, lecture impossible (« Réessayer »), chantier introuvable (retiré), et la fiche. Une donnée manquante : « – » et le ⓘ qui dit pourquoi.
 import { h, icone, iconeInfo, remplir, toast, confirmer, ouvrirMenu, valeurManquante } from '../../os/ui.js';
 import { creerBlocRepliable } from '../../os/bloc-repliable.js';
-import { cleDeListe } from '../../os/postes.js';
 import { lien, naviguer } from '../../os/router.js';
 import { clientBase, actionsBase, verifierAcces } from '../../os/acces-base.js';
 import { CODES_A_RECHARGER } from '../../os/actions-metier.js';
@@ -166,10 +165,7 @@ export function rendreFicheChantier(conteneur, { chantierId, poste = null } = {}
     const ouvrir = (e) => {
       e.preventDefault();
       demanderFiltreFactures(FILTRE_SANS_CHANTIER); // Q6 (06/12/2026) : la liste s'ouvre avec le filtre « Chantier non affecté » (pastille effaçable, valeur dans « Filtres »)
-      try {
-        if (poste?.ouvrirOnglet) { poste.ouvrirOnglet({ cle: cleDeListe('factures'), type: 'factures', titre: 'Factures', adresse: ROUTE_FACTURES }); return; }
-      } catch (err) { console.warn('Fiche chantier : liste des factures non ouverte', err?.message); }
-      naviguer(ROUTE_FACTURES);
+      naviguer(ROUTE_FACTURES); // une PAGE : le menu = une page, aucun onglet n'est créé pour une liste (décision du 06/12/2026)
     };
     return h('a', { class: 'fc-lien', href: lien(ROUTE_FACTURES), dataset: { action: 'factures-sans-chantier' }, onclick: ouvrir }, 'Voir les factures sans chantier →');
   }

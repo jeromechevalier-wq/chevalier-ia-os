@@ -109,7 +109,7 @@ describe('journal commun : écran et routes (A3, A4, A5)', () => {
       assert.ok(t.indexOf('demarrerSocle(') < t.indexOf('api.demarrer('), `${f} : le socle démarre avant les modules`);
       assert.ok(t.indexOf('arreterSocle()') < t.indexOf('arreterJournal()'), `${f} : le journal s’arrête après le socle`);
     }
-    assert.match(lire('js/main.js'), /demarrerJournal\(compte, ''\)/);
+    assert.match(lire('js/main.js'), /demarrerJournal\(compteDemarrage, ''\)/);
     assert.match(lire('js/os/espace-modules.js'), /demarrerJournal\(compte, base\)/);
   });
   test('A3 la route #/crm/journal est toujours servie par le module Affaires et affiche l’écran de la coque', () => {

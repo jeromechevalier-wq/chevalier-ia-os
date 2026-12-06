@@ -32,7 +32,7 @@ export function ouvrirFiltres({ criteres, fournisseurs, parAssociation = false, 
   const casesEtats = () => h('div', { class: 'cases' }, ETATS.map((e) => case_(etats, e.id, e.id === 'suggere' ? icone('sparkles', { taille: 14 }) : null, libelleEtatFiltre(e.id))));
   const groupeValeurs = (cle, titre, ...contenu) => h('fieldset', { class: 'bloc-champ groupe-cases', dataset: { groupe: cle, type: 'valeurs' } }, h('legend', { class: 'etiquette' }, titre), ...contenu);
   const contenu = h('div', { class: 'pile filtres-corps' },
-    groupeContient({ cle: 'article', libelle: parAssociation ? 'Article interne' : 'Article du fournisseur', valeur: brouillon.article, surChange: (v) => { brouillon = { ...brouillon, article: v }; } }),
+    groupeContient({ cle: 'article', libelle: parAssociation ? 'Article interne' : 'Article fournisseur', valeur: brouillon.article, surChange: (v) => { brouillon = { ...brouillon, article: v }; } }),
     h('fieldset', { class: 'bloc-champ groupe-cases', dataset: { filtre: 'fournisseurs', groupe: 'fournisseur', type: 'valeurs' } },
       h('legend', { class: 'etiquette' }, parAssociation ? 'Fournisseurs' : 'Fournisseur'), groupeFournisseurs()),
     groupeIntervalle({ type: 'montant', cle: 'prix', libelle: 'Dernier prix HT', de: brouillon.prixDe, a: brouillon.prixA, cles: { de: 'prixDe', a: 'prixA' },

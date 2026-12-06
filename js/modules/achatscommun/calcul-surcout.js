@@ -19,12 +19,12 @@ const MOINS = '\u2212'; // signe moins des étapes
  * fenêtre du groupe et dans la réponse de l'assistant. `explication` : la ligne courte qui remplace les 3 étapes dans la bulle.
  */
 export const RAISONS_SURCOUT = Object.freeze({
-  C1: Object.freeze({ code: 'C1', texte: '0 € (le moins cher)', explication: 'C’est le dernier prix le plus bas du groupe : pas de surcoût.' }),
+  C1: Object.freeze({ code: 'C1', texte: '0 € (le moins cher)', explication: 'C’est le dernier prix le plus bas de l’article interne : pas de surcoût.' }),
   C2: Object.freeze({ code: 'C2', texte: '0 € (au prix du moins cher)', explication: 'Même dernier prix que le moins cher, à moins d’un centime près.' }),
   // C12 (relecture Fable de la PR 892) : un écart réel dont le montant sur un an s'arrondit à 0 € n'est pas « au prix du moins cher » (la phrase au-dessus dit
   // « 25 % plus cher ») : un texte à part. C2 et C3b restent réservés à l'écart nul.
   C2b: Object.freeze({ code: 'C2b', texte: 'moins de 1 €', explication: 'Il y a un écart de prix, mais sur un an au même volume il fait moins de 1 €.' }),
-  C3: Object.freeze({ code: 'C3', texte: '0 € (le moins cher)', explication: 'C’est le prix moyen le plus bas du groupe : pas de surcoût.' }),
+  C3: Object.freeze({ code: 'C3', texte: '0 € (le moins cher)', explication: 'C’est le prix moyen le plus bas de l’article interne : pas de surcoût.' }),
   // Décision prise seul (C12) : le prix moyen égal à celui du moins cher (égalité, ou écart arrondi à 0) suit la règle de C2.
   C3b: Object.freeze({ code: 'C3b', texte: '0 € (au prix du moins cher)', explication: 'Même prix moyen que le moins cher, à moins d’un centime près.' }),
   C4: Object.freeze({ code: 'C4', texte: 'pas assez de données pour le calculer (quantités manquantes)', explication: 'Les quantités achetées manquent : le prix moyen ne peut pas être calculé.' }),
@@ -322,7 +322,7 @@ export function totauxDetail(lignes, calculs) {
  * puis les totaux et « Ramené à un an » des deux montants (une cellule absente reste vide ; la ligne des totaux dit la raison). Écarts à 4 décimales,
  * quantités à 3, montants à 2. `libelle` : l'article ou le groupe (dans le nom du fichier) ; `jour` : AAAA-MM-JJ ; `articles` : Map identifiant → libellé.
  */
-export const ENTETES_DETAIL_SURCOUT = Object.freeze(['Lettre', 'Article', 'Fournisseur', 'Date', 'Facture', 'Quantité', 'Unité', 'Écart au dernier prix (€)',
+export const ENTETES_DETAIL_SURCOUT = Object.freeze(['Lettre', 'Article fournisseur', 'Fournisseur', 'Date', 'Facture', 'Quantité', 'Unité', 'Écart au dernier prix (€)',
   'Surcoût au dernier prix (€)', 'Écart au prix moyen (€)', 'Surcoût au prix moyen (€)']);
 const nomDeFichier = (t) => String(t ?? '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '') || 'article';
 export function fichierDetail(lignes, calculs, lettres = new Map(), { libelle = '', jour = '', articles = new Map() } = {}) {

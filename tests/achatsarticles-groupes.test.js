@@ -28,7 +28,7 @@ const ARTICLES = [
 const RAPPROCHEMENTS = [
   rap('a1', 'r-fer', 1), rap('a2', 'r-fer', 1), rap('a3', 'r-fer', 1),
   rap('t1', 'r-tube', 0.02), rap('t2', 'r-tube', 0.02),
-  rap('e1', 'r-enduit', 1), rap('e2', 'r-enduit', 1, true), // e2 déjà VALIDÉ : il ne compte pas dans un groupe de suggestions
+  rap('e1', 'r-enduit', 1), rap('e2', 'r-enduit', 1, true), // e2 déjà VALIDÉ : il ne compte pas dans un article interne de suggestions
   rap('d1', 'r-seule', 1),
 ]
 const PRIX = [prix('a1', 10.62), prix('a2', 10.21), prix('a3', 11.34), prix('t1', 96), prix('t2', 92), prix('e1', 18.51), prix('d1', 11.4)]
@@ -60,7 +60,7 @@ describe('regroupement par article de référence', () => {
     expect([...tous].sort()).toEqual(ids(filtrees).sort())
     // d1 est seul pour sa référence : ce n'est plus une suggestion (décision du 24/11/2026), il n'apparaît pas ici ; e1 rejoint e2, déjà validé.
     expect(ids(v.seuls)).toEqual(['e1'])
-    expect(texteCompteurGroupes(v)).toBe('6 suggestions affichées, dont 5 dans 2 groupes.')
+    expect(texteCompteurGroupes(v)).toBe('6 suggestions affichées, dont 5 dans 2 articles internes.')
   })
   it('G4 : tri stable des groupes par nom de référence (sans accents ni casse), quel que soit l’ordre des lignes reçues ; l’ordre des lignes dans un groupe est gardé', () => {
     const a = grouperSuggestions(liste())
@@ -98,7 +98,7 @@ describe('comparaison des prix ramenés (calculés, jamais inventés)', () => {
     const g = grouperSuggestions(liste()).groupes[1]
     expect(comparerGroupe(g).lignes.map((l) => propre(eurosPrix(l.prix)))).toEqual(['1,92 €', '1,84 €'])
     expect(propre(texteCalculLigne(g.lignes[0]))).toBe('96,00 € / couronne × 0,02')
-    expect(texteTeteGroupe(g)).toBe('unité de référence : ml · 2 articles de fournisseurs')
+    expect(texteTeteGroupe(g)).toBe('unité de référence : ml · 2 articles fournisseurs')
   })
   it('G7 : prix manquant = « pas de comparaison pour cette ligne » ; il faut deux prix connus pour désigner un moins cher', () => {
     const c = comparerPrix([10, null, 12])
@@ -304,13 +304,13 @@ describe('refuser ou valider un groupe : plusieurs appels successifs, une seule 
     expect(refuser).toHaveBeenCalledTimes(2)
     expect(r.faits).toEqual(['a1'])
     expect(r.nonTentes).toEqual(['a3'])
-    expect(messageRefusGroupe(r)).toBe('Le groupe n’a pas été refusé en entier : 1 sur 3 suggestions est refusée. 2 restent à refuser (Connexion impossible, réessaie) : réessaie avec « Refuser le groupe ». '
+    expect(messageRefusGroupe(r)).toBe('L’article interne n’a pas été refusé en entier : 1 sur 3 suggestions est refusée. 2 restent à refuser (Connexion impossible, réessaie) : réessaie avec « Refuser l’article interne ». '
       + 'Les articles dont la suggestion est refusée sont libres : tu les retrouves avec le filtre « À rapprocher ».') // A57
     const rien = await executerEnSerie(['a1', 'a2'], async () => { throw panne() }, erreurEtatChange)
-    expect(messageRefusGroupe(rien)).toBe('Le groupe n’a pas été refusé en entier : aucune des 2 suggestions n’est refusée. 2 restent à refuser (Connexion impossible, réessaie) : réessaie avec « Refuser le groupe ».')
+    expect(messageRefusGroupe(rien)).toBe('L’article interne n’a pas été refusé en entier : aucune des 2 suggestions n’est refusée. 2 restent à refuser (Connexion impossible, réessaie) : réessaie avec « Refuser l’article interne ».')
     // Mineur 3 : quand il ne reste qu'UNE ligne, elle n'est plus un groupe : son bouton s'appelle « Refuser ».
     const presque = await executerEnSerie(['a1', 'a2'], async (id) => { if (id === 'a2') throw panne() }, erreurEtatChange)
-    expect(messageRefusGroupe(presque)).toBe('Le groupe n’a pas été refusé en entier : 1 sur 2 suggestions est refusée. 1 reste à refuser (Connexion impossible, réessaie) : réessaie avec « Refuser ». '
+    expect(messageRefusGroupe(presque)).toBe('L’article interne n’a pas été refusé en entier : 1 sur 2 suggestions est refusée. 1 reste à refuser (Connexion impossible, réessaie) : réessaie avec « Refuser ». '
       + 'Les articles dont la suggestion est refusée sont libres : tu les retrouves avec le filtre « À rapprocher ».')
   })
   it('G16 : un article déjà refusé ou validé par quelqu’un d’autre pendant l’affichage est passé, les autres sont refusés', async () => {
@@ -318,7 +318,7 @@ describe('refuser ou valider un groupe : plusieurs appels successifs, une seule 
     const r = await executerEnSerie(['a1', 'a2', 'a3'], refuser, erreurEtatChange)
     expect(refuser).toHaveBeenCalledTimes(3)
     expect(r.faits).toEqual(['a2', 'a3'])
-    expect(messageRefusGroupe(r)).toBe('Le groupe n’a pas été refusé en entier : 2 sur 3 suggestions sont refusées. 1 avait changé entre-temps : pas touchée. '
+    expect(messageRefusGroupe(r)).toBe('L’article interne n’a pas été refusé en entier : 2 sur 3 suggestions sont refusées. 1 avait changé entre-temps : pas touchée. '
       + 'Les articles dont la suggestion est refusée sont libres : tu les retrouves avec le filtre « À rapprocher ».')
 
     expect(erreurEtatChange(disparue())).toBe(true)
@@ -367,7 +367,7 @@ describe('groupes déjà validés', () => {
     expect(texteFournisseursGroupe({ ...g, lignes: [g.lignes[0], { ...g.lignes[0], article: { ...g.lignes[0].article, id: 'zz' } }] })).toBe('1 fournisseur · 2 articles')
   })
   it('V4 : phrase au-dessus des cartes', () => {
-    expect(texteCompteurValides(grouperSuggestions(L, 'valide'))).toBe('1 groupe déjà rapproché, 2 articles de fournisseurs.')
+    expect(texteCompteurValides(grouperSuggestions(L, 'valide'))).toBe('1 article interne déjà rapproché, 2 articles fournisseurs.')
   })
 })
 
@@ -432,7 +432,7 @@ describe('une ligne par association', () => {
     expect(l.prixMin).toBeCloseTo(8.1); expect(l.prixMax).toBeCloseTo(8.74)
     expect(texteReferencesAssociation(l)).toBe('réf. M031 · BAR')
     expect(propre(textePrixAssociation(l))).toBe('8,10 € – 8,74 €')
-    expect(textePastilleAssociation(l)).toBe('Groupe · 3')
+    expect(textePastilleAssociation(l)).toBe('Article interne · 3')
   })
   it('coefficient différent de 1 : prix MULTIPLIÉ par le coefficient ; prix égaux = un seul montant', () => {
     const l = lignesAssociations(liste, valide, TRI_ARTICLES_DEFAUT).find((x) => x.referenceId === 'r-t2')
@@ -441,10 +441,10 @@ describe('une ligne par association', () => {
     expect(l.references).toEqual([])
     expect(texteReferencesAssociation(l)).toBe('')
   })
-  it('aucun prix : « — » ; association d’un seul article : « Sans équivalent » (A75, avant « Seul » ; jamais « Groupe · 1 ») et un fournisseur', () => {
+  it('aucun prix : « — » ; association d’un seul article : « Sans équivalent » (A75, avant « Seul » ; jamais « Article interne · 1 ») et un fournisseur', () => {
     expect(textePrixAssociation({ prixMin: null, prixMax: null })).toBe('—')
     const l = lignesAssociations(liste, valide, TRI_ARTICLES_DEFAUT).find((x) => x.referenceId === 'r-solo')
-    expect(l.nb).toBe(1); expect(l.fournisseurs).toEqual(['Verdon']); expect(textePastilleAssociation(l)).toBe('Sans équivalent') // A43 (a) : jamais « Groupe · 1 »
+    expect(l.nb).toBe(1); expect(l.fournisseurs).toEqual(['Verdon']); expect(textePastilleAssociation(l)).toBe('Sans équivalent') // A43 (a) : jamais « Article interne · 1 »
   })
   it('la recherche sur un seul membre affiche l’association entière ; le filtre fournisseur aussi', () => {
     const l = lignesAssociations(liste, { ...valide, recherche: 'HA10' }, TRI_ARTICLES_DEFAUT)

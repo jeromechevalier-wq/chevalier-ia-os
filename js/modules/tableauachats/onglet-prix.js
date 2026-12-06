@@ -1,4 +1,4 @@
-// Module Achats « Tableau de bord 2 » : onglet « Prix et hausses » : le tableau des articles achetés, une ligne par GROUPE (article interne ; un article sans groupe garde sa ligne),
+// Module Achats « Tableau de bord 2 » : onglet « Prix et hausses » : le tableau des articles achetés, une ligne par GROUPE (article interne ; un article fournisseur sans article interne garde sa ligne),
 // puis, au clic sur une ligne, à droite, la liste des articles du groupe et la courbe de leurs prix en base 100 (le même composant que la fenêtre « Groupe » des Articles,
 // js/modules/achatscommun/courbe-groupe.js), et en dessous le détail des achats. D16 (30/11/2026) : plus de courbe par agence.
 // Lecture seule, sauf la zone de décision des cartes en hausse (043, idée 13 : boutons « Accepter le nouveau prix », « À négocier »), écrite par hausses.js, le seul fichier qui écrit. Les chiffres viennent de prix.js (recalculés sur la sélection) ; cet écran ne propose aucune modification des rapprochements : ses cases masquent seulement une courbe.
@@ -46,7 +46,7 @@ export const TEXTE_POIDS_TRONQUE = 'Le « Poids € » n’a pas pu être lu en 
 /** Raison des cases vides « Plus cher » / « Écart » (relecture Fable 7). */
 export const RAISONS_VIDE = {
   seul: 'Un seul prix : rien à comparer.',
-  coefficient: 'Un seul prix comparable (coefficient manquant) : les autres articles du groupe n’ont pas de coefficient vers l’unité de l’article interne.',
+  coefficient: 'Un seul prix comparable (coefficient manquant) : les autres articles de l’article interne n’ont pas de coefficient vers l’unité de l’article interne.',
   unites: 'Prix non comparables : unités différentes et pas de coefficient.',
   sans_prix: 'Pas de dernier prix.',
 };
@@ -62,8 +62,8 @@ export const texteNoteCourbe = (m = periodeAchats()) => `Courbe en base 100 sur 
 export const texteInfoCourbe = (m = periodeAchats()) => `${TEXTE_DECOCHER_CACHE} ${texteNoteCourbe(m)}`;
 /** Plan C8 (dessin validé, point 4) : la 2e colonne de prix seulement si un prix est converti (coefficient différent de 1). */
 export const prixConverti = (achats) => achats.some((l) => Number.isFinite(l.coefficient) && l.coefficient > 0 && Math.abs(l.coefficient - 1) > 1e-9);
-const nbArticles = (g) => (g.sansGroupe ? `sans groupe${g.articles[0]?.fournisseur ? ` · ${g.articles[0].fournisseur}` : ''}`
-  : `${g.articles.length} ${g.articles.length === 1 ? 'article' : 'articles'} · ${g.nb_fournisseurs} ${g.nb_fournisseurs === 1 ? 'fournisseur' : 'fournisseurs'}`);
+const nbArticles = (g) => (g.sansGroupe ? `sans article interne${g.articles[0]?.fournisseur ? ` · ${g.articles[0].fournisseur}` : ''}`
+  : `${g.articles.length} ${g.articles.length === 1 ? 'article fournisseur' : 'articles fournisseurs'} · ${g.nb_fournisseurs} ${g.nb_fournisseurs === 1 ? 'fournisseur' : 'fournisseurs'}`);
 export const TEXTE_VARIATION_NON_CALCULABLE = 'Variation non calculable : une seule date d’achat sur la sélection.';
 /** A87 : un prix des colonnes « Moins cher » / « Plus cher » (dernier prix, avec son unité) et, dessous, le fournisseur ; vide = « – ⓘ » (règle du 02/12/2026 : la bulle dit pourquoi). */
 function cellulePrix(point, raisonVide, libelle) {
@@ -86,8 +86,8 @@ function variation(pct) {
 
 /** `court` : dans une colonne déjà nommée « Rapprochement », le badge dit seulement « Validé » ou « Automatique ». */
 export function badgeRapprochement(origine, court = false) {
-  if (origine === 'valide') return h('span', { class: 'ta-badge ta-badge-valide', title: 'Cet article est relié à un article de référence, et ce lien a été validé.' }, court ? 'Validé' : 'Rapprochement validé');
-  if (origine === 'automatique') return h('span', { class: 'ta-badge ta-badge-auto', title: 'Cet article est relié à un article de référence par un rapprochement automatique, pas encore confirmé.' }, court ? 'Automatique' : 'Rapprochement automatique');
+  if (origine === 'valide') return h('span', { class: 'ta-badge ta-badge-valide', title: 'Cet article est relié à un article interne, et ce lien a été validé.' }, court ? 'Validé' : 'Rapprochement validé');
+  if (origine === 'automatique') return h('span', { class: 'ta-badge ta-badge-auto', title: 'Cet article est relié à un article interne par un rapprochement automatique, pas encore confirmé.' }, court ? 'Automatique' : 'Rapprochement automatique');
   return null;
 }
 function signaux(a) {
@@ -131,7 +131,7 @@ function detail(ctx, g, donnees, lignes, masques, { surFermer, surMasquer, filtr
   ctx.graphiques.push({ dispose: () => courbe.liberer() });
   const deuxPrix = prixConverti(achats);
   const ponts = g.articles.map((a) => pontDe(donnees.ponts, a.article_fournisseur_id)).filter((p) => p && !p.source_rapprochee);
-  const titre = `${g.nom} · ${g.articles.length} ${g.articles.length === 1 ? 'article' : 'articles'}`;
+  const titre = `${g.nom} · ${g.articles.length} ${g.articles.length === 1 ? 'article fournisseur' : 'articles fournisseurs'}`;
   // Plan C8 (décision 2) : avec les filtres par défaut, les chiffres des cartes viennent de la base (v_hausses_etat et v_hausses_cartes) ; sinon (ou sans ligne dans
   // ces vues : base en 043) le calcul d'avant, sur les lignes et la courbe.
   const etatDe = (id) => (donnees.hausses ?? []).find((x) => x.article_fournisseur_id === id) ?? null;
@@ -223,7 +223,7 @@ function detail(ctx, g, donnees, lignes, masques, { surFermer, surMasquer, filtr
       h('caption', { class: 'ta-legende' }, `Détail des achats (${achats.length})`),
       h('thead', {}, h('tr', {}, h('th', { scope: 'col' }, 'Art.'), h('th', { scope: 'col' }, 'Date'), h('th', { scope: 'col' }, 'Agence'), h('th', { scope: 'col', class: 'ta-droite' }, 'Quantité'), h('th', { scope: 'col', class: 'ta-droite' }, deuxPrix ? 'Prix net' : 'Prix'), deuxPrix ? h('th', { scope: 'col', class: 'ta-droite' }, 'Prix en unité de référence') : null, h('th', { scope: 'col' }, 'Chantier'), h('th', { scope: 'col' }, 'Facture'))),
       h('tbody', {}, achats.map((l) => h('tr', {},
-        h('td', { dataset: { libelle: 'Article' } }, h('span', { class: 'cg-lettre' }, lettreDe.get(l.article_fournisseur_id) ?? '')),
+        h('td', { dataset: { libelle: 'Article fournisseur' } }, h('span', { class: 'cg-lettre' }, lettreDe.get(l.article_fournisseur_id) ?? '')),
         h('td', { dataset: { libelle: 'Date' } }, formater(l.date_prix, 'date')), h('td', { dataset: { libelle: 'Agence' } }, agenceDe(l)),
         h('td', { class: 'ta-droite', dataset: { libelle: 'Quantité' } }, `${formater(l.quantite, 'decimal2')}${l.unite ? ` ${l.unite}` : ''}`),
         // Plan C8 (point 4) : une seule colonne « Prix » (avec son unité) quand aucun prix n'est converti ; sinon « Prix net » et « Prix en unité de référence ».
@@ -672,8 +672,8 @@ export function rendrePrix(ctx, donnees, filtres) {
     d.dessiner();
     detailOuvert = d;
   }
-  remplir(racine, incomplet, zoneAvisPoids, carte({ titre: 'Prix et hausses', aide: `Une ligne par article interne (les articles rapprochés ensemble) ; un article sans groupe garde sa ligne. Factures acceptées seulement, hors avoirs. Premier et dernier prix net de la période choisie ; la variation les compare (pour un groupe : moyenne des variations de ses articles, pondérée par leur dépense). Clique sur une ligne pour voir la courbe de ses articles et le détail des achats. Dans le détail, les prix des cartes et la courbe portent sur les ${periodeAchats()} derniers mois (la période de l’espace).`, large: 'pleine', apres: zoneBoutonVue },
-    ...(vues ? [avisVue, zonePhrase] : [h('p', { class: 'ta-phrase', dataset: { role: 'resume' } }, `${tousGroupes.length} ${tousGroupes.length === 1 ? 'ligne' : 'lignes'} sur la sélection (articles internes et articles sans groupe), dont ${nbHausses} en hausse.`)]), zoneOutils,
+  remplir(racine, incomplet, zoneAvisPoids, carte({ titre: 'Prix et hausses', aide: `Une ligne par article interne (les articles rapprochés ensemble) ; un article fournisseur sans article interne garde sa ligne. Factures acceptées seulement, hors avoirs. Premier et dernier prix net de la période choisie ; la variation les compare (pour un article interne : moyenne des variations de ses articles, pondérée par leur dépense). Clique sur une ligne pour voir la courbe de ses articles et le détail des achats. Dans le détail, les prix des cartes et la courbe portent sur les ${periodeAchats()} derniers mois (la période de l’espace).`, large: 'pleine', apres: zoneBoutonVue },
+    ...(vues ? [avisVue, zonePhrase] : [h('p', { class: 'ta-phrase', dataset: { role: 'resume' } }, `${tousGroupes.length} ${tousGroupes.length === 1 ? 'ligne' : 'lignes'} sur la sélection (articles internes et articles fournisseurs sans article interne), dont ${nbHausses} en hausse.`)]), zoneOutils,
     corps, zoneDessous));
   dessinPret = true;
   dessiner();

@@ -22,9 +22,9 @@ describe('H-1 boutons et pastilles', () => {
     assert.equal(LIBELLES_DECISION.changer_fournisseur, '⇄ Changer de fournisseur');
     assert.deepEqual(CLASSES_PASTILLE, { acceptee: 'ta-hausse-acceptee', a_negocier: 'ta-hausse-negocier', changer_fournisseur: 'ta-hausse-changer' });
   });
-  test('H-1 pas de ligne dans la base ou pas en hausse : rien (ni boutons ni pastille)', () => {
-    assert.equal(etatZone({ hausse: null, carte: carte(), filtres: DEFAUT }).genre, 'rien');
-    assert.equal(etatZone({ hausse: base({ en_hausse: false, a_traiter: false }), carte: carte(), filtres: DEFAUT }).genre, 'rien');
+  test('H-1 (060) pas de ligne dans la base : « sans_achat » ; pas en hausse : « À négocier » seul, jamais « Accepter le nouveau prix » (voir tests/tableauachats-negocier-tout-article.test.js)', () => {
+    assert.equal(etatZone({ hausse: null, carte: carte(), filtres: DEFAUT }).genre, 'sans_achat');
+    assert.equal(etatZone({ hausse: base({ en_hausse: false, a_traiter: false }), carte: carte(), filtres: DEFAUT }).genre, 'negocier_seul');
   });
   test('H-1 en hausse sans décision : les trois boutons, sans phrase', () => {
     const e = etatZone({ hausse: base(), carte: carte(), filtres: DEFAUT, moi: MOI });

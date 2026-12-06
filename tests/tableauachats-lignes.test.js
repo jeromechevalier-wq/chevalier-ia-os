@@ -93,7 +93,7 @@ describe('Lignes et articles : calculs', () => {
     ])
     const g = regrouperAchats(ls, 'article')
     expect(g.map((x) => [x.nom, x.montant_ht, x.nb_lignes, x.nb_fournisseurs])).toEqual([['Acier HA 10', 500, 2, 2], ['Béton C25/30 livré', 450, 2, 1], ['Transport', 50, 1, 1]])
-    expect(g[0].reference).toBe('Article de référence'); expect(g[0].fournisseurs).toBe('Aciers du Sud, Négoce Démo')
+    expect(g[0].reference).toBe('Article interne'); expect(g[0].fournisseurs).toBe('Aciers du Sud, Négoce Démo')
     expect(g[1].reference).toBe('C2530') // nom = désignation de la ligne la plus récente
     expect(g.map((x) => x.part_pct)).toEqual([50, 45, 5])
     expect(g.reduce((t, x) => t + x.montant_ht, 0)).toBe(totalAchats(ls).montant_ht) // rien n'est perdu ni compté deux fois
@@ -137,7 +137,7 @@ describe('Lignes et articles : calculs', () => {
       L({ montant_ht: 100, rapproche: true, article_reference_id: 'r1', libelle_reference: 'Acier HA 10', origine_rapprochement: 'valide' }),
       L({ montant_ht: 50, article_fournisseur_id: 'a9', designation: 'Sans fiche', reference_fournisseur: 'X1' }),
     ], fiches), 'article')
-    expect(g.map((x) => [x.nom, x.reference])).toEqual([['Béton C25/30', 'C2530'], ['Acier HA 10', 'Article de référence'], ['Sans fiche', 'X1']])
+    expect(g.map((x) => [x.nom, x.reference])).toEqual([['Béton C25/30', 'C2530'], ['Acier HA 10', 'Article interne'], ['Sans fiche', 'X1']])
   })
   it('16 : colonne Fournisseurs : 3 noms au plus, puis « et N autres » ; le nombre de fournisseurs reste exact', () => {
     expect(listeFournisseurs(['Zinc', 'acier', 'Béton'])).toBe('acier, Béton, Zinc')

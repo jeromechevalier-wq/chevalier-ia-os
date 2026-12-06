@@ -138,9 +138,9 @@ describe('Chantiers sur les onglets', () => {
     assert.match(ecrans, /rendreEcran\(conteneur, \{ seul: segs\[1\] \?\? null, poste \}\)/); // la route du village (liste/<id>) garde son sens
   });
 
-  test('A8 le lien « sans chantier » ouvre la liste des Factures (onglet de la liste, sinon navigation)', () => {
+  test('A8 le lien « sans chantier » ouvre la PAGE des Factures (le menu = une page : jamais d’onglet de liste, B1 du 06/12/2026)', () => {
     const fiche = sansComm(lire('js/modules/achatschantiers/fiche-chantier.js'));
-    assert.match(fiche, /cleDeListe\('factures'\)/);
+    assert.doesNotMatch(fiche, /cleDeListe/);
     assert.match(fiche, /Voir les factures sans chantier/);
     assert.match(fiche, /naviguer\(ROUTE_FACTURES\)/);
   });

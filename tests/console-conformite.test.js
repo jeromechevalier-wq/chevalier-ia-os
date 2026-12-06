@@ -155,7 +155,7 @@ describe('K3 ordre des contrôles : jeton d\'abord, puis le garde-fou hors CRM, 
     assert.deepEqual(res.corps, { ok: false, motifs: ['espace 1 : clé absente du plan'] });
     const s = lire('functions/src/index.js');
     assert.match(s, /^export const consoleConformiteRobot = onRequest\(\n {2}\{ region: 'europe-west9', maxInstances: 2, memory: '256MiB', timeoutSeconds: 60, invoker: 'public', cors: false, serviceAccount: COMPTE_AUTOMATISATIONS \}/m);
-    assert.match(s, /^export const consoleConformite = onCall\(\n {2}\{ region: 'europe-west9', maxInstances: 2, memory: '256MiB', timeoutSeconds: 30, serviceAccount: COMPTE_AUTOMATISATIONS \}/m);
+    assert.match(s, /^export const consoleConformite = onCallProduction\(\n {2}\{ region: 'europe-west9', maxInstances: 2, memory: '256MiB', timeoutSeconds: 30, serviceAccount: COMPTE_AUTOMATISATIONS \}/m);
   });
 });
 

@@ -6,8 +6,8 @@ import { cleDeChose } from '../../os/postes.js';
 import { adresseRapprochementDeArticle } from './onglet-rapprochement-liens.js';
 
 export const TYPE_POSTE_ARTICLE = 'article';
-export const TITRE_ARTICLE_PAR_DEFAUT = 'Article';
-export const TITRE_ARTICLE_LU_PAR_DEFAUT = 'Article lu';
+export const TITRE_ARTICLE_PAR_DEFAUT = 'Article interne';
+export const TITRE_ARTICLE_LU_PAR_DEFAUT = 'Article fournisseur';
 
 const encoder = (id) => encodeURIComponent(String(id));
 const vide = (v) => v === null || v === undefined || v === '';

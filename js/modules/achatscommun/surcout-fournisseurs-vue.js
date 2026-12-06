@@ -82,7 +82,7 @@ function contenuBulle({ ligne, lignesMois, detail, nomFournisseur, jour }) {
         legendes.length ? h('div', { class: 'sf-legende', dataset: { role: 'legende-lettres' } }, legendes.map((l) => h('p', { class: 'sf-legende-ligne' }, texteLegende(l)))) : null)),
       h('li', { class: 'cs-etape', dataset: { role: 'etape-2' } }, h('div', { class: 'sf-etape-corps' }, h('p', { class: 'sf-etape-titre' }, e2.titre),
         e.lignesMois.length ? h('div', { class: 'cs-defile' }, h('table', { class: 'cs-table', dataset: { role: 'detail-mois' } },
-          h('thead', {}, h('tr', {}, ['Mois', 'Article', 'Qté'].map((t, i) => h('th', { scope: 'col', class: i === 2 ? 'cs-droite' : '' }, t)),
+          h('thead', {}, h('tr', {}, ['Mois', 'Article fournisseur', 'Qté'].map((t, i) => h('th', { scope: 'col', class: i === 2 ? 'cs-droite' : '' }, t)),
             h('th', { scope: 'col', class: 'cs-droite' }, '× écart = au dernier prix'), h('th', { scope: 'col', class: 'cs-droite' }, '× écart = au prix moyen'))),
           h('tbody', {}, e.lignesMois.map((l) => h('tr', { dataset: { mois: l.mois, article: l.id ?? '' } },
             l.cellules.map((t, i) => h('td', { class: i >= 2 ? 'cs-droite' : '' }, t))))),

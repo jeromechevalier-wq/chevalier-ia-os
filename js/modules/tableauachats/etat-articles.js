@@ -22,16 +22,15 @@ export const TITRE_COLONNE_ETAT = 'État';
  * L'état d'UN article. `hausse` : sa ligne de v_hausses_etat (ou rien) ; `neg` : sa négociation en cours (negociationDe), ou rien.
  *  1. en hausse et à traiter (aucune décision à jour) : « À traiter » ;
  *  2. une négociation lisible (À négocier, En discussion, Accord obtenu, Refusée) : son état, même si l'article n'est plus en hausse (la carte garde alors sa pastille de résultat) ;
- *  3. en hausse avec une décision : « Prix accepté » ou « À négocier » (base sans la migration 052 : pas de négociation lue, la décision de la carte suffit) ;
+ *  3. une décision : « Prix accepté » (article en hausse) ou « À négocier » (en hausse ou non, 060) (base sans la migration 052 : pas de négociation lue, la décision de la carte suffit) ;
  *  4. sinon rien (pas de hausse, pas de décision : case vide, ce n'est pas une donnée manquante).
  */
 export function etatArticle(hausse, neg) {
   if (hausse?.en_hausse === true && hausse.a_traiter === true) return 'a_traiter';
   if (neg && !neg.terminee_sans_resultat && ETATS_NEGOCIATION_VISIBLES.includes(neg.etat_discussion)) return neg.etat_discussion;
-  if (hausse?.en_hausse === true && hausse.a_traiter === false) {
-    if (hausse.decision === 'acceptee') return 'accepte';
-    if (hausse.decision === 'a_negocier') return 'a_negocier';
-  }
+  if (hausse?.en_hausse === true && hausse.a_traiter === false && hausse.decision === 'acceptee') return 'accepte';
+  // 060 : « À négocier » se décide aussi sur un article qui n'est pas en hausse (même règle que la pastille de la carte).
+  if (hausse?.a_traiter === false && hausse.decision === 'a_negocier') return 'a_negocier';
   return null;
 }
 

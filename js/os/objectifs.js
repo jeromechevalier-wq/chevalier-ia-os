@@ -158,7 +158,7 @@ export function arreterObjectifs() {
 
 let initialisationFaite = false;
 async function initialiserSiBesoin(idsExistants) {
-  if (initialisationFaite || idsExistants.length > 0) return;
+  if (initialisationFaite || idsExistants.length > 0 || compte?.ecrit === false) return; // lecteur ou serveur de test : jamais d'écriture de départ
   initialisationFaite = true;
   for (const o of objectifsDepart) {
     const ref = doc(db, nomEcriture('definitions'), o.id);

@@ -591,22 +591,22 @@ test('B2 accord né de CETTE facture alors qu’elle sonne encore : pas de « À
   await expect(b.locator('button')).toHaveText(['changer', '✓ Accepter le nouveau prix']);
   await capturer(page, info, 'B2-accord-ici-pas-de-a-negocier');
 });
-test('B2 accord né d’une AUTRE facture et cette facture sonne : « À négocier » reste ; il CLIQUE, ouvre une nouvelle ligne et dit « Article mis à négocier »', async ({ page }, info) => {
+test('B2 accord né d’une AUTRE facture et cette facture sonne : « À négocier » reste ; il CLIQUE, ouvre une nouvelle ligne et dit « Article fournisseur mis à négocier »', async ({ page }, info) => {
   await ouvrir(page, { depassements: [depassement(PRIX_97)], discussions: [discussion({ etat: 'accord', resultat: 'obtenu', prix_obtenu: 97, resultat_id: 'rd1', ...AUTRE_FACTURE })] });
   const b = bandeaux(page);
   expect(await texteDe(b.locator('[data-role="pastille-negociation"]'))).toBe('Accord obtenu · prix convenu 97,00 € · depuis la facture n° FA-0987');
   await expect(b.locator('button')).toHaveText(['changer', '✓ Accepter le nouveau prix', 'À négocier']);
   await capturer(page, info, 'B2-accord-ailleurs-a-negocier-reste');
   await b.locator('[data-action="a-negocier"]').click();
-  await expect(page.locator('.toast', { hasText: 'Article mis à négocier' })).toBeVisible();
+  await expect(page.locator('.toast', { hasText: 'Article fournisseur mis à négocier' })).toBeVisible();
   expect(await actions(page, 'mettre_a_negocier_ligne')).toEqual([{ ligne_id: 'l1', prix_facture: 100 }]);
   await expect(bandeaux(page)).toHaveAttribute('data-genre', 'orange');
 });
-test('B2 le serveur rend une décision DÉJÀ connue : jamais « Article mis à négocier », « Cet article est déjà dans les négociations. »', async ({ page }, info) => {
+test('B2 le serveur rend une décision DÉJÀ connue : jamais « Article fournisseur mis à négocier », « Cet article est déjà dans les négociations. »', async ({ page }, info) => {
   await ouvrir(page, { rendreMemeDecision: true, depassements: [depassement(PRIX_97)], discussions: [discussion({ etat: 'accord', resultat: 'obtenu', prix_obtenu: 97, resultat_id: 'rd1', ...AUTRE_FACTURE })] });
   await bandeaux(page).locator('[data-action="a-negocier"]').click();
   await expect(page.locator('.toast', { hasText: 'Cet article est déjà dans les négociations.' })).toBeVisible();
-  await expect(page.locator('.toast', { hasText: 'Article mis à négocier' })).toHaveCount(0);
+  await expect(page.locator('.toast', { hasText: 'Article fournisseur mis à négocier' })).toHaveCount(0);
   await capturer(page, info, 'B2-deja-dans-les-negociations');
 });
 test('B1 cas d’erreur : la date de fin et la note ne se lisent pas → la fenêtre le dit, « Enregistrer » est éteint, rien n’est envoyé (jamais d’ouverture vide en silence)', async ({ page }, info) => {

@@ -104,6 +104,7 @@
 .page-tableauachats .ta-hausse[hidden] { display: none; }
 .page-tableauachats .ta-hausse-boutons { display: flex; flex-wrap: wrap; gap: var(--esp-3); }
 .page-tableauachats .ta-hausse-bouton { white-space: nowrap; }
+.page-tableauachats .ta-hausse-bouton:disabled { opacity: .5; cursor: not-allowed; }
 .page-tableauachats .ta-hausse-bouton.ta-hausse-actuelle { border-color: var(--accent-trait); font-weight: var(--poids-moyen); }
 /* Plan C8 (dessin validé, point 2) : bouton « ⚑ Prévoir une négociation » (ex « À négocier », C13 du 01/12/2026) contour jaune, fond transparent (les deux autres boutons ne changent pas). */
 .page-tableauachats .ta-hausse-bouton.ta-hausse-bouton-negocier { border-color: var(--accent-trait); background: transparent; }
@@ -114,6 +115,9 @@
 .page-tableauachats .ta-hausse-phrase { margin: 0; font-size: var(--fs-petit); color: var(--attention); overflow-wrap: anywhere; }
 .page-tableauachats .ta-hausse-note { margin: 0; font-size: var(--fs-petit); color: var(--texte2); overflow-wrap: anywhere; white-space: pre-line; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 3; line-clamp: 3; overflow: hidden; } /* note de suivi (053) */
 .page-tableauachats .ta-hausse-filtres { margin: 0; font-style: italic; }
+/* 060 (« À négocier » sur tout article, 06/12/2026) : l'avertissement d'un article qui n'est pas en hausse (gris, il informe, il ne bloque pas) et « Prix à négocier : – ⓘ » d'un article sans achat. */
+.page-tableauachats .ta-hausse-avertissement { margin: 0; font-size: var(--fs-petit); color: var(--texte2); overflow-wrap: anywhere; }
+.page-tableauachats .ta-hausse-sans-achat { font-size: var(--fs-petit); color: var(--texte2); }
 .page-tableauachats .ta-hausse-ligne { margin: 0; display: flex; flex-wrap: wrap; align-items: center; gap: var(--esp-3); }
 .page-tableauachats .ta-hausse-pastille { display: inline-block; padding: 2px var(--esp-4); border-radius: var(--rayon-petit); font-size: var(--fs-petit); font-weight: var(--poids-moyen); color: var(--texte); overflow-wrap: anywhere; }
 .page-tableauachats .ta-hausse-acceptee { background: color-mix(in srgb, var(--succes) 30%, var(--panneau)); border: 1px solid var(--succes); }
@@ -233,7 +237,7 @@
 /* « À négocier » (PR 3a) : 11 colonnes dans l'ordre validé (Article, Fourn., Prix de réf., Prix facturé, Prix convenu, Somme remboursée, En jeu sur un an ×2, Depuis, État, Action) ; largeurs posées sur la première ligne d'en-têtes (10 en-têtes, dont « En jeu sur un an » sur deux colonnes, le 7e). */
 .page-negociations .tableau-negociations .ta-hausse-pastille { white-space: nowrap; }
 /* 11 colonnes, un seul étage d'en-têtes (retouche du 03/12/2026 : plus de sur-titre « En jeu sur un an ») ; total 100 % */
-.page-negociations .tableau-negociations thead tr:first-child th:nth-child(1) { width: 14%; }
+.page-negociations .tableau-negociations thead tr:first-child th:nth-child(1) { width: 15%; }
 .page-negociations .tableau-negociations thead tr:first-child th:nth-child(2) { width: 5.5%; }
 .page-negociations .tableau-negociations thead tr:first-child th:nth-child(3) { width: 6%; }
 .page-negociations .tableau-negociations thead tr:first-child th:nth-child(4) { width: 8%; }
@@ -242,8 +246,8 @@
 .page-negociations .tableau-negociations thead tr:first-child th:nth-child(7) { width: 11.5%; }
 .page-negociations .tableau-negociations thead tr:first-child th:nth-child(8) { width: 11%; }
 .page-negociations .tableau-negociations thead tr:first-child th:nth-child(9) { width: 7%; }
-.page-negociations .tableau-negociations thead tr:first-child th:nth-child(10) { width: 11%; }
-.page-negociations .tableau-negociations thead tr:first-child th:nth-child(11) { width: 9%; }
+.page-negociations .tableau-negociations thead tr:first-child th:nth-child(10) { width: 10.5%; }
+.page-negociations .tableau-negociations thead tr:first-child th:nth-child(11) { width: 8.5%; }
 .page-negociations .tableau-negociations td[data-role="prix-avant"] .neg-sous { white-space: nowrap; }
 .page-negociations .tableau-negociations td { overflow-wrap: normal; vertical-align: top; padding-left: var(--esp-3); padding-right: var(--esp-3); }
 /* En-têtes sur 2 ou 3 lignes (dessin v3b 2a), jamais coupés : le texte passe à la ligne, l'ⓘ et l'entonnoir restent visibles et cliquables. */

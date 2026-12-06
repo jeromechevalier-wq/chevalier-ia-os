@@ -61,7 +61,7 @@ const ICONES_ETAT = { connecte: 'circle-check', 'non-regle': 'link', reconnexion
 
 /** A39 : colonnes de chaque tableau (après la case à cocher), dans l'ordre : `id` = groupe de la fenêtre « Filtres », `tri` = critère de tri de l'en-tête. */
 const COLONNES_ARTICLES = [
-  { id: 'article', libelle: 'Article du fournisseur', tri: 'designation' }, { id: 'fournisseur', libelle: 'Fournisseur', tri: 'fournisseur' },
+  { id: 'article', libelle: 'Article fournisseur', tri: 'designation' }, { id: 'fournisseur', libelle: 'Fournisseur', tri: 'fournisseur' },
   { id: 'prix', libelle: 'Dernier prix HT', tri: 'prix', classe: 'col-montant' }, { id: 'achete', get libelle() { return libelleAchete(); }, tri: 'achete', classe: 'col-montant' },
   { id: 'surcout', libelle: 'Surcoût sur un an', tri: 'surcout', classe: 'col-montant' }, // lu après l'affichage de la liste (une lecture des cartes)
   { id: 'rapprochement', libelle: 'Rapprochement', tri: 'etat' },
@@ -296,7 +296,7 @@ export function rendreEcran(conteneur, { lire: lireTout = lireDonnees, lireLePoi
     const pastilles = pastillesArticles(criteres, parAssociation).filter((p) => actif === null || p.cle !== 'etats');
     const uneLigne = seul !== null ? liste().find((x) => String(x.article.id) === String(seul)) : null;
     remplir(zonePastilles,
-      seul !== null ? h('span', { class: 'pastille-filtre', dataset: { role: 'pastille-article-seul' } }, uneLigne ? `Article : ${uneLigne.article.designation}` : 'Article : introuvable',
+      seul !== null ? h('span', { class: 'pastille-filtre', dataset: { role: 'pastille-article-seul' } }, uneLigne ? `Article fournisseur : ${uneLigne.article.designation}` : 'Article fournisseur : introuvable',
         h('button', { type: 'button', class: 'pastille-retrait', 'aria-label': 'Voir tous les articles', onclick: () => naviguer(ROUTE_LISTE) }, icone('x', { taille: 12 }))) : null,
       pastilles.map((p) => h('span', { class: 'pastille-filtre', dataset: { pastille: `${p.cle}-${p.valeur}` } }, p.libelle,
       h('button', { type: 'button', class: 'pastille-retrait', 'aria-label': `Retirer le filtre : ${p.libelle}`, onclick: () => { utilisateurAChange = true; criteres = retirerPastille(criteres, p); maj(); } }, icone('x', { taille: 12 })))),
@@ -348,7 +348,7 @@ export function rendreEcran(conteneur, { lire: lireTout = lireDonnees, lireLePoi
         return h('tr', { class: `ligne-liste ligne-statique${coche ? ' ligne-cochee' : ''}`, dataset: { article: id }, tabIndex: 0, 'aria-label': `Ouvrir : ${x.article.designation}, ${x.fournisseur}`,
           onclick: surOuverture(() => ouvrir(x)), onkeydown: surOuverture(() => ouvrir(x)) },
           h('td', { class: 'cellule-coche' }, h('label', { class: 'coche-article' }, h('input', { type: 'checkbox', checked: coche, 'aria-label': `Cocher : ${x.article.designation}, ${x.fournisseur}`, onchange: () => bascule(id) }))),
-          h('td', { dataset: { libelle: 'Article du fournisseur' } },
+          h('td', { dataset: { libelle: 'Article fournisseur' } },
             h('button', { type: 'button', class: 'lien-ligne', 'aria-label': `Ouvrir : ${x.article.designation}`, onclick: () => ouvrir(x) }, h('span', { class: 'cellule-nom' }, x.article.designation)),
             x.article.reference ? h('span', { class: 'aide' }, ` · réf. ${x.article.reference}`) : null,
             x.article.unite?.trim() ? h('span', { class: 'aide' }, ` · ${x.article.unite.trim()}`) : null),
@@ -386,11 +386,11 @@ export function rendreEcran(conteneur, { lire: lireTout = lireDonnees, lireLePoi
   function tableauAssociations(associations, toute) {
     return h('div', { class: 'zone-tableau' }, h('table', { class: 'tableau tableau-articles tableau-liste-unique tableau-associations' }, largeursColonnes(),
       h('thead', {}, h('tr', {}, h('th', { scope: 'col', class: 'col-coche' }, h('span', { class: 'sr-only' }, 'Cocher')), entetes(COLONNES_ASSOCIATIONS, true))),
-      h('tbody', {}, associations.map((l) => h('tr', { class: 'ligne-liste ligne-statique ligne-association', dataset: { association: l.referenceId }, tabIndex: 0, 'aria-label': `Ouvrir le groupe : ${l.nom}`,
+      h('tbody', {}, associations.map((l) => h('tr', { class: 'ligne-liste ligne-statique ligne-association', dataset: { association: l.referenceId }, tabIndex: 0, 'aria-label': `Ouvrir l’article interne : ${l.nom}`,
         onclick: surOuverture(() => ouvrirLigneAssociation(l, toute)), onkeydown: surOuverture(() => ouvrirLigneAssociation(l, toute)) },
         h('td', { class: 'cellule-coche', 'aria-hidden': 'true' }),
         h('td', { dataset: { libelle: 'Article interne' } },
-          h('button', { type: 'button', class: 'lien-ligne', 'aria-label': `Ouvrir le groupe : ${l.nom}`, onclick: () => ouvrirLigneAssociation(l, toute) }, h('span', { class: 'cellule-nom' }, h('b', {}, l.nom))),
+          h('button', { type: 'button', class: 'lien-ligne', 'aria-label': `Ouvrir l’article interne : ${l.nom}`, onclick: () => ouvrirLigneAssociation(l, toute) }, h('span', { class: 'cellule-nom' }, h('b', {}, l.nom))),
           l.references.length > 0 ? h('span', { class: 'aide association-refs' }, texteReferencesAssociation(l)) : null),
         h('td', { dataset: { libelle: 'Fournisseurs' } }, l.fournisseurs.map((f) => h('span', { class: 'association-fournisseur' }, f))),
         h('td', { class: 'montant', dataset: { libelle: 'Dernier prix HT', role: 'prix-association' } }, ouManque(textePrixAssociation(l), BULLES_ARTICLES.prixGroupe, 'Dernier prix HT')),
@@ -399,7 +399,7 @@ export function rendreEcran(conteneur, { lire: lireTout = lireDonnees, lireLePoi
         // A75 : même règle que les lignes d'articles (pastillesReference) : « Groupe · N » ou « Sans équivalent », puis « ✨ N suggestions » s'il en reste.
         h('td', { class: 'cellule-pastille', dataset: { libelle: 'Rapprochement' } },
           pastillesDeLigne(pastillesReference({ nom: l.nom, nbValides: l.nb, nbSuggeres: l.nbSuggeres ?? 0, avecNom: false }),
-            { nom: `le groupe ${l.nom}`, ouvrirFiche: () => ouvrirLigneAssociation(l, toute) })))))));
+            { nom: `l’article interne ${l.nom}`, ouvrirFiche: () => ouvrirLigneAssociation(l, toute) })))))));
   }
 
   /** Barre d'action : seulement avec une case cochée ; un bouton (ou un texte d'aide), jamais de case grisée. */
@@ -805,7 +805,7 @@ export function rendreEcran(conteneur, { lire: lireTout = lireDonnees, lireLePoi
       const membres = donnees ? liste().filter((y) => aUnRapprochement(y) && y.reference?.id === ref) : [];
       retourVersArticle = { id: ref, nom: membres[0]?.reference?.nom ?? null };
       if (membres.length > 0) ouvrirLaFenetre(membres[0].reference, membres);
-      else { retourVersArticle = null; toast('Groupe introuvable : il a peut-être été défait ou la liste n’a pas pu être lue.', { duree: 6000 }); } // le « Modifier » de la fiche ne reste jamais sans réponse ; la liste reste là, l'onglet de l'article aussi
+      else { retourVersArticle = null; toast('Article interne introuvable : il a peut-être été défait ou la liste n’a pas pu être lue.', { duree: 6000 }); } // le « Modifier » de la fiche ne reste jamais sans réponse ; la liste reste là, l'onglet de l'article aussi
       garderEtat();
     }
   }

@@ -78,23 +78,23 @@ describe('P9.3 la phrase', () => {
   const base = { vue: 'a-traiter', articles: 2, groupes: 1, tri: { critere: 'depense', sens: 'desc' }, filtresAjoutes: etatInitial().filtresAjoutes, recherche: '', lignesVue: 2 };
   const T = 'trié par Dépense ↓ · vue : hausses à traiter (Poids € A, sans décision à jour)';
   test('P9.3 chaînes exactes', () => {
-    assert.equal(phraseHausses(base).texte, `2 articles dans 1 groupe · ${T}`);
-    assert.equal(phraseHausses({ ...base, articles: 1 }).texte, `1 article dans 1 groupe · ${T}`);
-    assert.equal(phraseHausses({ ...base, articles: 3, groupes: 2 }).texte, `3 articles dans 2 groupes · ${T}`);
+    assert.equal(phraseHausses(base).texte, `2 articles fournisseurs dans 1 article interne · ${T}`);
+    assert.equal(phraseHausses({ ...base, articles: 1 }).texte, `1 article fournisseur dans 1 article interne · ${T}`);
+    assert.equal(phraseHausses({ ...base, articles: 3, groupes: 2 }).texte, `3 articles fournisseurs dans 2 articles internes · ${T}`);
     assert.match(phraseHausses({ ...base, tri: { critere: 'depense', sens: 'asc' } }).texte, /Dépense ↑/);
     const f = { ...base.filtresAjoutes, hausses: true, poids: ['A'] };
-    assert.equal(phraseHausses({ ...base, filtresAjoutes: f }).texte, `2 articles dans 1 groupe · ${T} + ton filtre : Poids € = A · Hausses seulement`);
+    assert.equal(phraseHausses({ ...base, filtresAjoutes: f }).texte, `2 articles fournisseurs dans 1 article interne · ${T} + ton filtre : Poids € = A · Hausses seulement`);
     const g = { ...base.filtresAjoutes, fournisseurs: ['Aciers', 'Béton'], etat: 'a_rapprocher', discussion: true };
     assert.match(phraseHausses({ ...base, filtresAjoutes: g }).texte, /ton filtre : Fournisseur = Aciers, Béton · À rapprocher · En discussion$/);
     assert.equal(phraseHausses({ ...base, articles: 0, groupes: 0, lignesVue: 0 }).texte, '0 ✓ · Rien à traiter : aucune hausse n’attend de décision.');
     const r = phraseHausses({ ...base, articles: 0, groupes: 0, recherche: 'zzz' });
-    assert.equal(r.texte, '0 article pour « zzz » dans cette vue.'); assert.equal(r.bouton, 'recherche');
-    assert.equal(phraseHausses({ ...base, articles: 0, groupes: 0, filtresAjoutes: f }).texte, '0 article avec ton filtre dans cette vue.');
+    assert.equal(r.texte, '0 article fournisseur pour « zzz » dans cette vue.'); assert.equal(r.bouton, 'recherche');
+    assert.equal(phraseHausses({ ...base, articles: 0, groupes: 0, filtresAjoutes: f }).texte, '0 article fournisseur avec ton filtre dans cette vue.');
     assert.equal(phraseHausses({ ...base, articles: 0, groupes: 0, filtresAjoutes: f }).bouton, 'filtre');
     assert.equal(phraseHausses({ ...base, articles: 0, groupes: 0, filtresAjoutes: f, recherche: 'zzz' }).bouton, 'tout');
     assert.equal(phraseHausses({ ...base, articles: 0, groupes: 0, lignesVue: 0, baseVide: true }).texte, '0 ✓ · Aucun achat sur cette sélection.');
     const p = phraseHausses({ ...base, articles: 12, groupes: 3, complete: false });
-    assert.match(p.texte, /^au moins 12 articles dans 3 groupes · /); assert.ok(p.parties.some((x) => x.info));
+    assert.match(p.texte, /^au moins 12 articles fournisseurs dans 3 articles internes · /); assert.ok(p.parties.some((x) => x.info));
     for (const x of [phraseHausses(base), p]) { assert.doesNotMatch(x.texte, /de test|en hausse/); }
     assert.equal(phraseHausses({ ...base, recherche: 'abc' }).texte.includes('abc'), false);
   });

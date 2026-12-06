@@ -16,6 +16,8 @@ export const LIBELLES_WEBHOOKS = Object.freeze({
   ajoutFacture: 'Adresse « ajout de facture »',
 });
 export const MAX_ADRESSE = 500;
+/** Préfixe de la porte sur un site qui la sert par réécriture Hosting (serveur de test, PR 2 du 06/12/2026) : seul préfixe de chemin que la couche d'accès garde derrière l'adresse de la base. */
+export const PREFIXE_PORTE_SITE = '/base-porte';
 export const MAX_CLE = 2000;
 const FORME_ESPACE = /^[a-z0-9-]{1,40}$/;
 
