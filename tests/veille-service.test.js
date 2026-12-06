@@ -211,7 +211,7 @@ describe('sécurité du code', () => {
   test('le jeton n\'est écrit nulle part dans le dépôt de l\'appli (ni page, ni service) et le secret est déclaré dans la fonction', () => {
     const idx = readFileSync(new URL('../functions/src/index.js', import.meta.url), 'utf8');
     assert.match(idx, /defineSecret\('VEILLE_JETON_RESUMER'\)/);
-    assert.match(idx, /export const veille = onCall/);
+    assert.match(idx, /export const veille = onCallProduction/);
     for (const f of ['../functions/src/veille/service.js', '../functions/src/veille/appel.js', '../functions/src/index.js']) {
       assert.doesNotMatch(readFileSync(new URL(f, import.meta.url), 'utf8'), /27a9434ae485af417e6f5769cbe73ce56add5ada/, f);
     }
