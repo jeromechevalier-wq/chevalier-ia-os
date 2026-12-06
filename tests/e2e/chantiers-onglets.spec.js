@@ -156,12 +156,12 @@ test('A1 clic de ligne ou de carte ouvre l’onglet du chantier, un seul par cha
   await page.keyboard.press('Enter');
   await expect(actif(page)).toHaveAttribute('title', 'Atelier Sans Budget');
   expect(await noms(page)).toEqual(['Accueil', 'Chantiers', TITRE_CHANTIER, 'Atelier Sans…']);
-  // un chantier archivé n'ouvre rien depuis la liste
+  // un chantier archivé ouvre sa fiche en lecture seule (Q5, 06/12/2026 : avant, il n'ouvrait rien) ; le détail est dans le test Q5
   await ongletListe(page).click();
   await page.locator('[data-vue="archives"]').click();
   await ligne(page, 'c4').locator('td').nth(3).click();
-  expect(await noms(page)).toEqual(['Accueil', 'Chantiers', TITRE_CHANTIER, 'Atelier Sans…']);
-  await expect(page.locator('tr.ligne-liste[data-chantier="c4"]')).toBeVisible();
+  await expect(actif(page)).toHaveAttribute('title', 'Ancien hangar');
+  expect(await noms(page)).toEqual(['Accueil', 'Chantiers', TITRE_CHANTIER, 'Atelier Sans…', 'Ancien hanga…']);
 });
 
 test('A2 la fiche chantier montre chiffres clés, niveau, Résumé, Détails, factures reliées, dépenses par mois', async ({ page }) => {
@@ -370,6 +370,57 @@ test('A8 le lien des factures sans chantier ouvre les factures', async ({ page }
   await expect(actif(page)).toHaveText('Factures');
   expect(await hash(page)).toBe('#/achatsfactures/liste');
   expect(await noms(page)).toContain('Atelier Sans…'); // l'onglet du chantier reste ouvert
+});
+
+test('Q5 un chantier ARCHIVÉ s\'ouvre depuis les Archives : sa fiche dans l\'onglet, lecture seule, mention « Chantier archivé »', async ({ page }) => {
+  await demarrer(page);
+  await versLaListe(page);
+  await page.locator('[data-vue="archives"]').click();
+  await expect(ligne(page, 'c4')).toBeVisible();
+  await ligne(page, 'c4').locator('td').nth(3).click();
+  await expect(actif(page)).toHaveAttribute('title', 'Ancien hangar');
+  const fiche = page.locator(FICHE_CH);
+  await expect(fiche.locator('[data-role="fiche"]')).toBeVisible();
+  expect(await hash(page)).toBe('#/achatschantiers/chantier/c4');
+  await expect(fiche.locator('[data-role="mention-archive"]')).toContainText('Chantier archivé');
+  await expect(fiche.locator('[data-role="chantier-archive"]')).toBeVisible(); // la pastille « Archivé » reste
+  await expect(fiche.locator('[data-action="modifier-chantier"]')).toHaveCount(0); // lecture seule : pas de « Modifier »
+  await fiche.locator('[data-action="menu-fiche"]').click();
+  await expect(page.getByRole('menuitem')).toHaveText(['Désarchiver']); // seul geste possible
+  await page.keyboard.press('Escape');
+  await capture(page, 'Q5-chantier-archive-ordinateur', { clip: { x: 0, y: 0, width: 1280, height: 640 } });
+  // Entrée sur la ligne d'une carte de la liste ouvre aussi (clavier)
+  await ongletListe(page).click();
+  await page.locator('[data-vue="archives"]').click();
+  await ligne(page, 'c4').focus();
+  await page.keyboard.press('Enter');
+  await expect(actif(page)).toHaveAttribute('title', 'Ancien hangar');
+  expect(await noms(page)).toEqual(['Accueil', 'Chantiers', 'Ancien hanga…']); // un seul onglet par chantier
+});
+
+test('Q6 « Voir les factures sans chantier » pose le filtre « Chantier non affecté » dans la liste : valeur dans « Filtres », pastille effaçable', async ({ page }) => {
+  await demarrer(page, { a1Reliee: true });
+  await versLaListe(page);
+  await carte(page, 'c2').locator('.carte-titre').click();
+  await attendreFiche(page, 'Atelier Sans…');
+  await page.locator(`${FICHE_CH} [data-action="factures-sans-chantier"]`).click();
+  await expect(actif(page)).toHaveText('Factures');
+  await expect(page.locator('tbody tr[data-facture]').first()).toBeVisible();
+  // le filtre est posé : la phrase de la liste le dit, la facture reliée (a1) n'y est plus, les autres y sont
+  const phrase = page.locator('.zone-phrase');
+  await expect(phrase).toContainText('Chantier non affecté');
+  await expect(page.locator('tbody tr[data-facture="a1"]')).toHaveCount(0);
+  await expect(page.locator('tbody tr[data-facture="a14"]')).toBeVisible();
+  await capture(page, 'Q6-filtre-chantier-non-affecte-ordinateur', { clip: { x: 0, y: 0, width: 1280, height: 560 } });
+  // la valeur est visible (cochée) dans la fenêtre « Filtres »
+  await page.getByRole('button', { name: /Filtres/ }).click();
+  const fenetre = page.getByRole('dialog');
+  await expect(fenetre.getByLabel('Chantier non affecté')).toBeChecked();
+  await page.keyboard.press('Escape');
+  // la pastille s'efface : la facture reliée revient
+  await phrase.getByRole('button', { name: /Chantier non affecté/ }).first().click();
+  await expect(page.locator('tbody tr[data-facture="a1"]')).toBeVisible();
+  await expect(phrase).not.toContainText('Chantier non affecté');
 });
 
 test('A9 repli sans coque et adresse du village inchangée', async ({ page }) => {

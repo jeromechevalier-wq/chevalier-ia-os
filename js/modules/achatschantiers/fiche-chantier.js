@@ -19,6 +19,7 @@ import { texteAcces, TEXTE_CHARGEMENT } from '../achatscommun/etat.js';
 import { varCouleur } from '../achatscommun/courbe-groupe.js';
 import { posteDeChantier } from '../achatscommun/onglet-chantier-liens.js';
 import { ongletsPossibles } from '../achatscommun/onglets-possibles.js';
+import { demanderFiltreFactures, FILTRE_SANS_CHANTIER } from '../achatscommun/filtre-factures-demande.js';
 import { creerDonnees } from './donnees.js';
 import { creerMagasinFavoris, GENRE_CHANTIER, LIBELLE_METTRE_FAVORI, LIBELLE_RETIRER_FAVORI } from './favoris.js';
 import { fenetreChantier } from './fenetre.js';
@@ -35,6 +36,7 @@ export const ECRAN_FICHE_CHANTIER = 'fiche-chantier';
 export const TEXTE_INTROUVABLE = 'Ce chantier est introuvable : il a peut-être été retiré.';
 export const TEXTE_LECTURE_IMPOSSIBLE = 'Impossible de charger ce chantier. Vérifie ta connexion, puis réessaie.';
 export const TEXTE_CHARGEMENT_FICHE = 'Chargement du chantier…';
+export const MENTION_ARCHIVE = 'Chantier archivé : lecture seule, désarchive-le pour le modifier.'; // Q5 (06/12/2026)
 const ROUTE_FACTURES = 'achatsfactures/liste';
 
 /**
@@ -163,6 +165,7 @@ export function rendreFicheChantier(conteneur, { chantierId, poste = null } = {}
   function lienSansChantier() {
     const ouvrir = (e) => {
       e.preventDefault();
+      demanderFiltreFactures(FILTRE_SANS_CHANTIER); // Q6 (06/12/2026) : la liste s'ouvre avec le filtre « Chantier non affecté » (pastille effaçable, valeur dans « Filtres »)
       try {
         if (poste?.ouvrirOnglet) { poste.ouvrirOnglet({ cle: cleDeListe('factures'), type: 'factures', titre: 'Factures', adresse: ROUTE_FACTURES }); return; }
       } catch (err) { console.warn('Fiche chantier : liste des factures non ouverte', err?.message); }
@@ -223,7 +226,7 @@ export function rendreFicheChantier(conteneur, { chantierId, poste = null } = {}
         h('h2', { tabIndex: -1, dataset: { role: 'fiche-titre' } }, nomChantier(c), ' ',
           h('span', { class: 'pastille-statut', style: { '--couleur': COULEUR_STATUT_CHANTIER[c.statut] ?? 'var(--texte2)' }, dataset: { role: 'statut-chantier' } }, libelleStatutChantier(c.statut)),
           estArchive(c) ? [' ', h('span', { class: 'pastille-etiquette', dataset: { role: 'chantier-archive' } }, 'Archivé')] : null),
-        h('p', { class: 'aide' }, 'Fiche chantier')),
+        h('p', { class: 'aide' }, 'Fiche chantier', estArchive(c) ? h('span', { dataset: { role: 'mention-archive' } }, ` · ${MENTION_ARCHIVE}`) : null)),
       h('div', { class: 'ff-actions' }, barre, menu));
   }
 
