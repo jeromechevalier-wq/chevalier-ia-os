@@ -355,7 +355,13 @@ export function rendrePrix(ctx, donnees, filtres) {
       surEnregistrer: () => { void prefs.enregistrerNouvelle(); }, surRetirer: (id) => { void prefs.retirer(id); } }).querySelector('button'));
   }
   if (vues) majBoutonVue();
-  const avisVue = vues ? h('p', { class: 'ta-sous', role: 'status', hidden: !vues.avis, dataset: { role: 'vue-avis' } }, vues.avis ?? '') : null;
+  const texteAvis = vues ? h('span', {}, vues.avis ?? '') : null;
+  const avisVue = vues ? h('p', { class: 'ta-sous ta-avis-vue', role: 'status', hidden: !vues.avis, dataset: { role: 'vue-avis' } }, texteAvis,
+    h('button', { type: 'button', class: 'phrase-retrait', 'aria-label': 'Fermer l’avis', dataset: { action: 'fermer-avis' }, onclick: () => effacerAvis() }, icone('x', { taille: 12 }))) : null;
+  /** L'avis (changement de vue, conversion d'un ancien état) disparaît à la première action suivante (filtre, recherche, tri) ou par sa croix. « Actualiser » l'efface aussi (ecran.js). */
+  function effacerAvis() { if (!vues || !vues.avis) return; vues.avis = null; vues.avisIllisible = false; avisVue.hidden = true; texteAvis.textContent = ''; }
+  /** Un geste de la personne sur la liste : l'avis s'efface, puis la liste se redessine. */
+  function agir(refaireOutils = true) { effacerAvis(); dessiner(refaireOutils); }
   const zonePhrase = vues ? h('div', { class: 'ta-phrase-vue', dataset: { role: 'zone-phrase' } }) : null;
   /** La phrase sous le titre. Les lignes comptées sont celles AFFICHÉES (la liste ne se redessine pas après une décision : le nombre baisse, la ligne reste). */
   function phraseDeLaVue(groupes, baseVide = false) {
@@ -372,13 +378,13 @@ export function rendrePrix(ctx, donnees, filtres) {
     }
     const retirer = (f) => {
       if (f.cle === 'fournisseur') delete etat.locaux.fournisseur; else if (f.cle === 'poids') etat.poids = []; else if (f.cle === 'etat') etat.filtreEtat = null; else if (f.cle === 'hausses') etat.hausses = false; else if (f.cle === 'discussion') etat.discussion = false;
-      etat.page = 0; dessiner(f.cle === 'fournisseur');
+      etat.page = 0; agir(f.cle === 'fournisseur');
     };
     const effacer = (quoi) => {
-      if (quoi === 'recherche') { etat.recherche = ''; champRecherche.value = ''; etat.page = 0; dessiner(false); return; }
+      if (quoi === 'recherche') { etat.recherche = ''; champRecherche.value = ''; etat.page = 0; agir(false); return; }
       etat.locaux = {}; etat.hausses = false; etat.discussion = false; etat.filtreEtat = null; etat.poids = [];
       if (quoi === 'tout') { etat.recherche = ''; champRecherche.value = ''; }
-      etat.page = 0; dessiner();
+      etat.page = 0; agir();
     };
     return phraseListe(phraseHausses({ vue: etat.vue, articles: n, groupes: lignesAffichees.length, tri: { critere: etat.tri.cle, sens: etat.tri.sens }, filtresAjoutes: filtresAjoutesCourants(), recherche: etat.recherche, lignesVue: membres.size, complete: !donnees.tronque, baseVide, filtreHaut: filtresBloquent(filtres) }),
       { surRetirer: retirer, surBouton: effacer, motsBouton: MOTS_EFFACER });
@@ -411,7 +417,7 @@ export function rendrePrix(ctx, donnees, filtres) {
   // A87 (relecture Fable 10) : le tableau (six colonnes) prend toute la largeur ; le détail d'une ligne choisie s'ouvre DESSOUS, pleine largeur.
   const corps = h('div', { class: 'ta-prix-corps' }, zoneTable, zoneDetail);
   const champRecherche = h('input', { class: 'ta-fb-recherche ta-prix-recherche', type: 'search', placeholder: 'Recherche : article, référence, fournisseur', 'aria-label': 'Recherche dans les articles', value: etat.recherche, dataset: { role: 'recherche' },
-    oninput: (e) => { etat.recherche = e.target.value; etat.page = 0; dessiner(false); } });
+    oninput: (e) => { etat.recherche = e.target.value; etat.page = 0; agir(false); } });
   const fournisseursChoisis = () => (etat.locaux.fournisseur && etat.locaux.fournisseur.type === 'liste' ? etat.locaux.fournisseur.choix : []);
   const baseFiltree = () => { const f = fournisseursChoisis(); return f.length ? evolutionArticles(filtrerLignesPrix(lignes, {}, { fournisseurs: f }), donnees.attributs) : tous; };
   // Relecture Fable 4 : les filtres EFFECTIFS (une pastille dont la lecture a échoué ou n'est pas finie n'agit pas, et ne s'affiche pas comme allumée).
@@ -446,12 +452,12 @@ export function rendrePrix(ctx, donnees, filtres) {
   // Colonne « État » (R2, 03/12/2026) : l'état de chaque ligne (articles de la ligne) est posé sur le groupe avant le tri, pour que la colonne se trie comme les autres.
   const etatDuGroupe = (g) => etatLigne(g.articles.map((a) => a.article_fournisseur_id), donnees.hausses, donnees.negociations);
   const calculer = () => trierGroupes(garderNegocies(filtrerGroupes(groupesPrix(baseFiltree()), filtresLocaux()), (g) => g.articles.map((a) => a.article_fournisseur_id)).map((g) => { g.etat_rang = etatDuGroupe(g)?.rang ?? null; return g; }), etat.tri);
-  const toutEffacer = () => { etat.recherche = ''; champRecherche.value = ''; etat.locaux = {}; etat.hausses = false; etat.traiter = false; etat.traiterParLeMenu = false; etat.negocier = false; etat.discussion = false; etat.filtreEtat = null; etat.poids = []; if (!vues) ctx.surATraiter?.(false); dessiner(); };
+  const toutEffacer = () => { etat.recherche = ''; champRecherche.value = ''; etat.locaux = {}; etat.hausses = false; etat.traiter = false; etat.traiterParLeMenu = false; etat.negocier = false; etat.discussion = false; etat.filtreEtat = null; etat.poids = []; if (!vues) ctx.surATraiter?.(false); agir(); };
   const boutonTout = h('button', { type: 'button', class: 'ta-lien', dataset: { action: 'tout-afficher' }, title: 'Retire les filtres et montre toutes les lignes', onclick: toutEffacer }, 'Voir toutes les lignes');
   // A87 : la rangée des pastilles (sous la recherche, comme le dessin) : trois filtres d'état, « Poids € », « Hausses seulement ».
   const comptes = comptesEtats(tousGroupes, etats);
   const zonePastilles = h('div', { class: 'ta-prix-pastilles filtres-rapides', role: 'group', 'aria-label': 'Filtrer les lignes', dataset: { role: 'pastilles-prix' } });
-  const poids = comboPoids({ choisis: etat.poids ?? [], surChange: (classes) => { etat.poids = classes; etat.page = 0; dessiner(false); } });
+  const poids = comboPoids({ choisis: etat.poids ?? [], surChange: (classes) => { etat.poids = classes; etat.page = 0; agir(false); } });
   const comptesPoidsArticles = (p) => comptesPoids(p.classes ? tous.map((a) => classeArticle(p.classes, a.article_fournisseur_id)) : []);
   const majPoids = () => {
     const p = lirePoidsCourant();
@@ -464,12 +470,13 @@ export function rendrePrix(ctx, donnees, filtres) {
   const nombreEtat = (f) => (etats ? String(comptes[f.id]) : '–'); // le nombre d'une pastille d'état (ou « – » quand l'état des rapprochements n'a pas pu être lu : le ⓘ dit pourquoi)
   const boutonsEtat = FILTRES_ETAT.map((f) => h('button', { type: 'button', class: 'filtre-rapide', dataset: { filtre: f.id },
     'aria-disabled': etats ? 'false' : 'true', title: etats ? null : TEXTE_ETATS_INDISPONIBLES,
-    onclick: () => { if (!etats) return; etat.filtreEtat = etat.filtreEtat === f.id ? null : f.id; etat.page = 0; dessiner(false); } },
+    onclick: () => { if (!etats) return; etat.filtreEtat = etat.filtreEtat === f.id ? null : f.id; etat.page = 0; agir(false); } },
   f.etincelle ? icone('sparkles', { taille: 14 }) : null, f.libelle, h('span', { class: 'filtre-rapide-nombre' }, nombreEtat(f))));
   // Cas 7 tranché par Jérôme (02/12/2026) : pas de ⓘ dans un bouton ; UN seul ⓘ, posé après les trois boutons, dit pourquoi leurs nombres manquent.
-  const infoEtats = etats ? null : h('span', { class: 'ta-prix-info-etats', dataset: { role: 'info-etats' } }, iconeInfo(TEXTE_ETATS_INDISPONIBLES, 'Nombres des filtres'));
+  const infoIndisponible = (nom) => iconeInfo(TEXTE_ETATS_INDISPONIBLES, nom); // le ⓘ qui dit pourquoi les nombres et les cases d'état manquent
+  const infoEtats = etats ? null : h('span', { class: 'ta-prix-info-etats', dataset: { role: 'info-etats' } }, infoIndisponible('Nombres des filtres'));
   const boutonHausses = h('button', { type: 'button', class: 'filtre-rapide', dataset: { filtre: 'hausses', role: 'hausses' },
-    onclick: () => { etat.hausses = !etat.hausses; etat.page = 0; dessiner(false); } },
+    onclick: () => { etat.hausses = !etat.hausses; etat.page = 0; agir(false); } },
   h('span', { 'aria-hidden': 'true', class: 'ta-mauvais' }, '▲'), 'Hausses seulement', h('span', { class: 'filtre-rapide-nombre' }, String(nbHausses)));
   // 043 : « À négocier (N) » dans la rangée d'A87, juste après « Hausses seulement », même style que les autres pastilles ; montrée dès qu'un article est « À négocier ».
   const nombreNegocier = h('span', { class: 'filtre-rapide-nombre' }, '0');
@@ -510,29 +517,35 @@ export function rendrePrix(ctx, donnees, filtres) {
   const boutonPlus = vues ? h('button', { type: 'button', class: 'filtre-rapide', hidden: true, 'aria-haspopup': 'menu', 'aria-expanded': 'false', dataset: { filtre: 'plus', role: 'plus-de-filtres' }, title: 'Les autres filtres, en liste à cocher.', onclick: () => ouvrirPlus() },
     'Plus de filtres', nombrePlus, h('span', { 'aria-hidden': 'true' }, '▾')) : null;
   const casesPlus = new Map(); // id d'état -> { bouton, case } du menu ouvert
+  let fermerPlus = null; // ferme le menu « Plus de filtres » ouvert
   function majPlus() {
     if (!vues) return;
     const cochees = dansPlus.filter((id) => etatEffectif() === id).length;
     nombrePlus.textContent = cochees > 0 ? String(cochees) : '';
-    boutonPlus.setAttribute('aria-pressed', String(cochees > 0));
+    boutonPlus.dataset.actif = String(cochees > 0); // (pas d'aria-pressed : le bouton ouvre un menu)
     boutonPlus.hidden = dansPlus.length === 0;
     for (const [id, { bouton, caseEl }] of casesPlus) { const coche = etatEffectif() === id; bouton.setAttribute('aria-checked', String(coche)); caseEl.textContent = coche ? '✓' : ''; }
   }
   function ouvrirPlus() {
+    const focusAvant = document.querySelector('#menu-plus-de-filtres')?.contains(document.activeElement) ? document.activeElement?.dataset?.filtre : null;
     casesPlus.clear();
     const items = FILTRES_ETAT.filter((f) => dansPlus.includes(f.id)).map((f) => {
-      const caseEl = h('span', { class: 'ta-case-menu', 'aria-hidden': 'true' });
-      const bouton = h('button', { type: 'button', class: 'menu-pop-entree', role: 'menuitemcheckbox', 'aria-checked': 'false', 'aria-disabled': etats ? 'false' : 'true', title: etats ? null : TEXTE_ETATS_INDISPONIBLES, dataset: { filtre: f.id, role: 'plus-filtre' },
-        onclick: () => { if (!etats) return; etat.filtreEtat = etat.filtreEtat === f.id ? null : f.id; etat.page = 0; dessiner(false); } },
+      const caseEl = h('span', { class: 'menu-pop-case', 'aria-hidden': 'true' });
+      // Un choix unique (un seul filtre d'état à la fois) présenté en cases : role menuitemradio.
+      const bouton = h('button', { type: 'button', class: 'menu-pop-entree', role: 'menuitemradio', 'aria-checked': 'false', 'aria-disabled': etats ? 'false' : 'true', dataset: { filtre: f.id, role: 'plus-filtre' },
+        onclick: () => { if (!etats) return; etat.filtreEtat = etat.filtreEtat === f.id ? null : f.id; etat.page = 0; agir(false); } },
       caseEl, f.etincelle ? icone('sparkles', { taille: 14 }) : null, f.libelle, h('span', { class: 'menu-pop-nombre' }, nombreEtat(f)));
       casesPlus.set(f.id, { bouton, caseEl });
-      return { noeud: bouton };
+      // Entrée grisée (état des rapprochements illisible) : le ⓘ à côté dit pourquoi (pas de ⓘ dans un bouton).
+      return { noeud: etats ? bouton : h('div', { class: 'menu-vue-illisible', role: 'none' }, bouton, infoIndisponible(f.libelle)) };
     });
-    ouvrirMenu(boutonPlus, items, { id: 'menu-plus-de-filtres' });
+    fermerPlus = ouvrirMenu(boutonPlus, items, { id: 'menu-plus-de-filtres' });
     majPlus();
+    if (focusAvant) casesPlus.get(focusAvant)?.bouton.focus(); // le focus clavier reste sur la même entrée quand la liste est refaite
   }
   function ajusterPastilles() {
     if (!vues || !racine.isConnected || zonePastilles.clientWidth === 0) return;
+    const focusSurPlus = document.activeElement === boutonPlus;
     const poser = (ids) => { boutonsEtat.forEach((b, i) => { b.hidden = ids.includes(FILTRES_ETAT[i].id); }); boutonPlus.hidden = ids.length === 0; };
     const tient = () => zonePastilles.scrollWidth <= zonePastilles.clientWidth + 1;
     const dernierPremier = [...FILTRES_ETAT].reverse().map((f) => f.id);
@@ -541,8 +554,11 @@ export function rendrePrix(ctx, donnees, filtres) {
     while (!tient() && n < dernierPremier.length) { n += 1; poser(dernierPremier.slice(0, n)); }
     const avant = dansPlus.join();
     dansPlus = FILTRES_ETAT.map((f) => f.id).filter((id) => dernierPremier.slice(0, n).includes(id));
-    if (avant !== dansPlus.join() && dansPlus.length > 0 && document.getElementById('menu-plus-de-filtres')) { ouvrirPlus(); return; } // la largeur a changé menu ouvert : la liste est refaite avec les bons filtres
+    const menuOuvert = Boolean(document.getElementById('menu-plus-de-filtres'));
+    if (menuOuvert && dansPlus.length === 0) { fermerPlus?.(); } // plus rien à ranger : le menu se ferme
+    else if (menuOuvert && avant !== dansPlus.join()) { ouvrirPlus(); return; } // la largeur a changé menu ouvert : la liste est refaite avec les bons filtres, le focus reste
     majPlus();
+    if (focusSurPlus && !boutonPlus.hidden) boutonPlus.focus(); // « Plus de filtres » est redessiné : le focus clavier n'est pas perdu
   }
   if (vues && typeof ResizeObserver !== 'undefined') {
     const surveillant = new ResizeObserver(() => { if (!racine.isConnected) { surveillant.disconnect(); return; } ajusterPastilles(); });
@@ -609,15 +625,16 @@ export function rendrePrix(ctx, donnees, filtres) {
     if (refaireOutils) {
       const defs = [{ id: 'fournisseur', libelle: 'Fournisseur', type: 'liste', options: valeursDistinctes(lignes.filter((l) => l.article_fournisseur_id).map((l) => l.fournisseur)) }];
       remplir(zoneOutils, champRecherche,
-        filtresBarre({ defs, valeurs: etat.locaux, modifie: false, surReinit: () => {}, surChangement: (v) => { etat.locaux = v; etat.page = 0; dessiner(); }, sansRepli: true, etiquette: 'Filtre fournisseur' }),
+        filtresBarre({ defs, valeurs: etat.locaux, modifie: false, surReinit: () => {}, surChangement: (v) => { etat.locaux = v; etat.page = 0; agir(); }, sansRepli: true, etiquette: 'Filtre fournisseur' }),
         prefs?.bouton ?? null, ligneDesPastilles);
     }
     dessinerPastilles();
-    boutonTout.style.display = filtreLocal ? '' : 'none';
+    // Page à vues : la place du lien est gardée (visibility) : cocher une pastille ne fait ni sauter la rangée ni disparaître la pastille sous la souris.
+    if (vues) { boutonTout.style.visibility = filtreLocal ? '' : 'hidden'; boutonTout.disabled = !filtreLocal; } else boutonTout.style.display = filtreLocal ? '' : 'none';
     remplir(zoneTable, groupes.length === 0 ? (vues ? null : h('p', { class: 'ta-tuile-vide', role: 'status', dataset: { role: 'tuile-vide' } }, 'Aucun article avec ces filtres.')) : h('div', {},
       h('div', { class: 'ta-defile' }, h('table', { class: 'ta-tableau ta-prix-tableau', dataset: { role: 'articles' } },
         h('thead', {}, h('tr', {}, colonnesAffichees().map((col) => h('th', { scope: 'col', class: col.droite ? 'ta-droite' : '', 'aria-sort': etat.tri.cle === col.cle ? (etat.tri.sens === 'asc' ? 'ascending' : 'descending') : 'none' },
-          h('button', { type: 'button', onclick: () => { etat.page = 0; etat.tri = triSuivant(etat.tri, col); dessiner(false); } }, `${col.titre}${etat.tri.cle === col.cle ? (etat.tri.sens === 'asc' ? ' ▲' : ' ▼') : ''}`))))),
+          h('button', { type: 'button', onclick: () => { etat.page = 0; etat.tri = triSuivant(etat.tri, col); agir(false); } }, `${col.titre}${etat.tri.cle === col.cle ? (etat.tri.sens === 'asc' ? ' ▲' : ' ▼') : ''}`))))),
         h('tbody', {}, groupes.slice(etat.page * PAR_PAGE, (etat.page + 1) * PAR_PAGE).map((g) => {
           const ouvert = g.cle === etat.choisi;
           const cases = {

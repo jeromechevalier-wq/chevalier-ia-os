@@ -142,6 +142,8 @@
 .page-tableauachats .filtre-rapide { font-size: var(--fs-menu); }
 /* Page à vues de « Prix et hausses » (06/12/2026) : la rangée des pastilles tient sur UNE ligne ; ce qui ne tient pas passe dans « Plus de filtres ▾ » (onglet-prix.js, ajusterPastilles). */
 .page-tableauachats .ta-prix-pastilles-ligne { flex: 1 1 100%; display: flex; align-items: center; gap: var(--esp-4); min-width: 0; }
+.page-tableauachats .filtre-rapide[data-actif='true'] { background: var(--accent-a26); color: var(--texte); border-color: var(--accent-trait); }
+.page-tableauachats .ta-avis-vue { display: flex; align-items: center; gap: var(--esp-3); }
 .page-tableauachats .ta-prix-pastilles-ligne > .ta-lien { flex: none; white-space: nowrap; }
 .page-tableauachats .ta-prix-pastilles.ta-prix-pastilles-une-ligne { flex: 1 1 0; min-width: 0; flex-wrap: nowrap; }
 .page-tableauachats .ta-prix-pastilles-une-ligne > * { flex: none; white-space: nowrap; }

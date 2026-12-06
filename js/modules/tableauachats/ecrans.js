@@ -14,8 +14,8 @@ import { etatDepartDuPoste, etatApresChangementDeVue, etatValide } from './etat-
 import { negociationsAVues } from '../achatscommun/negociations-vues-branche.js';
 import { posteDeFournisseur } from '../achatscommun/onglet-fournisseur-liens.js';
 import { HAUSSES_A_VUES, adresseDeVue as adresseDeVueHausses, vueDeSegments as vueDeSegmentsHausses } from './vues-hausses.js';
-import { etatDepartDuPoste as etatDepartHausses } from './etat-hausses.js';
-import { haussesAVues } from '../achatscommun/hausses-vues-branche.js';
+import { etatDepartDuPoste as etatDepartHausses, etatSansPastilleDiscussion, AVIS_DISCUSSION_EN_VUE } from './etat-hausses.js';
+import { haussesAVues, etatGardeDeTest } from '../achatscommun/hausses-vues-branche.js';
 
 // Feuille de style propre au module, ajoutée au premier affichage (index.html reste inchangé).
 function ajouterFeuille() {
@@ -127,9 +127,15 @@ export function afficher(conteneur, segs, ctx = {}) {
     // B1 : la page à vues reste dans la famille d'adresses où elle a été montée (la clé du poste ne change pas, l'état gardé survit). Sur `hausses…` : la vue de l'adresse ; sur `tableau` : aucune vue d'adresse.
     const famille = surHausses ? vueDeSegmentsHausses(segs.slice(2), aVuesHausses) : null;
     if (famille && !famille.canonique) remplacerAdresse(adresseDeVueHausses(famille.vue, aVuesHausses)); // alias ou vue inconnue : adresse canonique, sans entrée d'historique
-    const etatDepart = etatDepartHausses(poste?.etat ?? null, famille ? famille.vue : null);
+    // 06/12/2026 : un état gardé d'avant avec la pastille « En discussion » devient la vue « En discussion » ; l'adresse suit (sinon elle dirait une autre vue, et un rechargement y reviendrait).
+    // Crochet de test (émulateurs seulement, hausses-vues-branche.js) : il peut tenir lieu d'état gardé du poste.
+    const gardeBrute = etatGardeDeTest() || poste?.etat || null;
+    const conversion = etatSansPastilleDiscussion(gardeBrute);
+    let vueAdresse = famille ? famille.vue : null;
+    if (conversion.converti && famille) { vueAdresse = 'en-discussion'; remplacerAdresse(adresseDeVueHausses('en-discussion', aVuesHausses)); }
+    const etatDepart = etatDepartHausses(conversion.etat, vueAdresse);
     montee = rendreEcran(conteneur, { hausses: surHausses, surPremierNombre, vues: {
-      aVues: aVuesHausses, vueId: famille ? famille.vue : (etatDepart?.vue ?? null), surHausses, avis: famille?.inconnue ? AVIS_VUE_INCONNUE : null, etatDepart, surEtat: poste ? garderDe(poste) : null,
+      aVues: aVuesHausses, vueId: vueAdresse ?? (etatDepart?.vue ?? null), surHausses, avis: conversion.converti ? AVIS_DISCUSSION_EN_VUE : famille?.inconnue ? AVIS_VUE_INCONNUE : null, etatDepart, surEtat: poste ? garderDe(poste) : null,
     } });
   }
   conteneur.scrollTop = 0;

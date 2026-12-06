@@ -21,11 +21,11 @@ const plus = (page) => prix(page).locator('[data-role="plus-de-filtres"]');
 const cles = (page) => prix(page).locator('tr[data-groupe]').evaluateAll((els) => els.map((e) => e.dataset.groupe));
 const texte = async (loc) => (await loc.innerText()).replace(/[  ]/g, ' ').replace(/\s+/g, ' ').trim();
 
-async function ouvrir(page, { modes = {}, largeur = 1280 } = {}) {
+async function ouvrir(page, { modes = {}, largeur = 1280, route = 'tableauachats/tableau/hausses' } = {}) {
   await page.setViewportSize({ width: largeur, height: 800 });
   await poserBase(page, modes);
   await page.addInitScript(() => { window.__haussesVues = true; });
-  await connecter(page, undefined, { route: 'tableauachats/tableau/hausses' });
+  await connecter(page, undefined, { route });
   await expect(prix(page)).toBeVisible();
   await expect(page.locator('[data-etat="chargement"]')).toHaveCount(0);
   await expect(phrase(page)).toBeVisible();
@@ -63,9 +63,19 @@ test('2 une seule vue à la fois : en changer retire ce qui était ajouté et le
   await expect(phrase(page)).not.toContainText('ton filtre');
   expect(await cles(page)).toEqual(['art:art-treillis']);
   await capture(page, '2-avis-changement-de-vue');
+  // L'avis s'efface à la première action suivante (ici une recherche) ...
+  await prix(page).locator('[data-role="recherche"]').fill('trei');
+  await expect(avis).toBeHidden();
+  await prix(page).locator('[data-role="recherche"]').fill('');
+  // ... ou par sa croix.
+  await prix(page).locator('[data-filtre="hausses"]').click();
   await choisirVue(page, 'En discussion');
-  await expect(avis).toBeHidden(); // rien n'était ajouté : pas d'avis
+  await expect(avis).toBeVisible();
+  await avis.getByRole('button', { name: 'Fermer l’avis' }).click();
+  await expect(avis).toBeHidden();
   expect(await cles(page)).toEqual(['art:art-vis']);
+  await choisirVue(page, 'À traiter');
+  await expect(avis).toBeHidden(); // rien n'était ajouté : pas d'avis
 });
 
 test('3 la phrase dit la vue, sans « dont N en hausse » : « N articles dans M groupes · trié par … · vue : … »', async ({ page }) => {
@@ -91,15 +101,22 @@ test('4 les pastilles tiennent sur UNE ligne : à large, tout est visible ; à �
   await expect(prix(page).locator('[data-filtre="hausses"]')).toBeVisible();
   await plus(page).click();
   const menu = page.locator('#menu-plus-de-filtres');
-  const lignes = menu.getByRole('menuitemcheckbox');
+  const lignes = menu.getByRole('menuitemradio');
   expect(await lignes.count()).toBeGreaterThan(0);
   await expect(lignes.first()).toHaveAttribute('aria-checked', 'false');
   await expect(plus(page).locator('[data-role="plus-nombre"]')).toHaveText('');
   await lignes.first().click();
-  await expect(menu.locator('[role="menuitemcheckbox"][aria-checked="true"]')).toHaveCount(1);
+  await expect(menu.locator('[role="menuitemradio"][aria-checked="true"]')).toHaveCount(1);
+  await expect(menu).toBeVisible(); // cocher une case ne ferme ni ne refait le menu : la case cliquée reste là, sous la souris
+  await expect(lignes).toHaveCount(3);
+  await expect(plus(page)).not.toHaveAttribute('aria-pressed', /.*/);
   await expect(plus(page).locator('[data-role="plus-nombre"]')).toHaveText('1');
   await capture(page, '4b-plus-de-filtres', { bas: 160 });
-  await menu.locator('[role="menuitemcheckbox"][aria-checked="true"]').click(); // la même case décochée (la liste a été refaite quand « Voir toutes les lignes » a pris de la place)
+  // Mode clair (même menu ouvert).
+  await page.evaluate(() => document.documentElement.setAttribute('data-theme', 'clair'));
+  await capture(page, '4c-plus-de-filtres-clair', { bas: 160 });
+  await page.evaluate(() => document.documentElement.removeAttribute('data-theme'));
+  await menu.locator('[role="menuitemradio"][aria-checked="true"]').click(); // la même case, décochée
   await expect(plus(page).locator('[data-role="plus-nombre"]')).toHaveText('');
   await page.keyboard.press('Escape');
   await page.setViewportSize({ width: 1440, height: 800 });
@@ -122,13 +139,18 @@ test('5 donnée manquante : la ligne reste, « – ⓘ » avec sa bulle qui dit 
   await capture(page, '5-donnee-manquante');
 });
 
-test('6 rien ne se perd : une vue enregistrée avec l’ancienne pastille « En discussion » s’ouvre sur la vue « En discussion », avec un avis', async ({ page }) => {
-  await ouvrir(page);
-  // Une vue de la personne enregistrée AVANT ce changement : filtres ajoutés avec « discussion: true ».
-  const ancien = { typeListe: 'hausse', vue: 'a-traiter', filtresAjoutes: { fournisseurs: [], poids: [], etat: null, hausses: false, discussion: true }, recherche: '', tri: { critere: 'depense', sens: 'desc' }, page: 0, ligneOuverte: null, masques: {} };
-  const r = await page.evaluate(async (e) => {
-    const m = await import('/js/modules/tableauachats/etat-hausses.js');
-    return { valide: m.etatValide(e), converti: m.etatSansPastilleDiscussion(e).converti, vue: m.etatSansPastilleDiscussion(e).etat.vue };
-  }, ancien);
-  expect(r).toEqual({ valide: true, converti: true, vue: 'en-discussion' });
+test('6 rien ne se perd : un état gardé du poste (« Tous les prix » + ancienne pastille « En discussion ») s’ouvre sur la vue « En discussion » avec un avis, l’adresse la dit, et un rechargement y reste', async ({ page }) => {
+  const ancien = { typeListe: 'hausse', vue: 'tous', filtresAjoutes: { fournisseurs: [], poids: [], etat: null, hausses: false, discussion: true }, recherche: '', tri: { critere: 'depense', sens: 'desc' }, page: 0, ligneOuverte: null, masques: {} };
+  await page.addInitScript((e) => { window.__etatGardeHausses = e; }, ancien); // crochet des émulateurs : l'état gardé du poste
+  await ouvrir(page, { route: 'tableauachats/tableau/hausses/tous' });
+  await expect(boutonVue(page)).toContainText('En discussion');
+  expect(await page.evaluate(() => location.hash)).toBe('#/tableauachats/tableau/hausses/en-discussion');
+  await expect(prix(page).locator('[data-role="vue-avis"]')).toHaveText('Le filtre « En discussion » est devenu une vue : la vue « En discussion » est affichée.', { useInnerText: true });
+  expect(await cles(page)).toEqual(['art:art-vis']);
+  await capture(page, '6-ancien-etat-converti');
+  await page.reload();
+  await expect(prix(page)).toBeVisible();
+  await expect(phrase(page)).toBeVisible();
+  expect(await page.evaluate(() => location.hash)).toBe('#/tableauachats/tableau/hausses/en-discussion');
+  await expect(boutonVue(page)).toContainText('En discussion');
 });

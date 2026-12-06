@@ -802,8 +802,8 @@ a.suggestion { color: inherit; text-decoration: none; }
 .menu-pop-entree:hover:not(:disabled), .menu-pop-entree:focus-visible { background: var(--survol); outline: none; }
 .menu-pop-entree:disabled { opacity: .4; cursor: not-allowed; }
 .menu-pop-nombre { margin-left: auto; padding-left: var(--esp-6); color: var(--texte2); font-variant-numeric: tabular-nums; }
-.ta-case-menu { display: inline-flex; align-items: center; justify-content: center; width: 16px; height: 16px; flex: none; border: 1px solid var(--bordure); border-radius: 3px; font-size: 12px; line-height: 1; }
-.menu-pop-entree[aria-checked='true'] .ta-case-menu { background: var(--accent-a26); border-color: var(--accent-trait); }
+.menu-pop-case { display: inline-flex; align-items: center; justify-content: center; width: 16px; height: 16px; flex: none; border: 1px solid var(--bordure); border-radius: 3px; font-size: 12px; line-height: 1; }
+.menu-pop-entree[aria-checked='true'] .menu-pop-case { background: var(--accent-a26); border-color: var(--accent-trait); }
 .menu-pop-entree.danger { color: var(--retard); }
 .menu-pop-texte { padding: var(--esp-2) var(--esp-4); font-size: var(--fs-petit); color: var(--texte2); overflow-wrap: anywhere; }
 .menu-pop-separateur { height: 1px; margin: var(--esp-1) 0; background: var(--bordure); }
