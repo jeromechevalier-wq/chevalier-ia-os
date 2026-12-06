@@ -378,3 +378,26 @@ test('P8 Prix et hausses garde sa colonne « État » (mots, classes, title, dat
     await prix.screenshot({ path: `${DOSSIER}P8-prix-hausses-etat-inchange-${theme}.png`, animations: 'disabled' });
   }
 });
+
+// PR « pastilles sans Prix et hausses » (06/12/2026) : sans ce module dans le menu de l'espace, la fiche garde son tableau (prix, écarts, surcoût) mais n'a ni pastille ni lecture de hausses.
+test('S1 module Prix et hausses absent : aucune pastille, aucune « – ⓘ » d’état, aucune lecture de hausses, le reste du tableau est là', async ({ page }) => {
+  await demarrer(page, { etats: DESSIN() });
+  await attendreListe(page);
+  await page.evaluate(() => document.querySelectorAll('.menu a.menu-entree[data-chemin^="tableauachats/"]').forEach((a) => a.remove()));
+  await ouvrirFiche(page);
+  await expect(page.locator(BLOC)).toHaveAttribute('data-etats', 'absent');
+  await expect(page.locator(`${BLOC} [data-role="etat-fournisseur"]`)).toHaveCount(0);
+  await expect(page.locator(`${BLOC} [data-role="etat-fournisseur-manquant"]`)).toHaveCount(0);
+  expect(await page.evaluate(() => window.__appelsEtats.length)).toBe(0);
+  await expect(page.locator(`${BLOC} tr[data-membre]`)).toHaveCount(3);
+  await expect(page.locator(`${BLOC} [data-role="info-comparaison"]`)).toHaveCount(0); // la phrase sur les pastilles n'est plus offerte
+  await capture(page, 'S1-module-absent');
+});
+
+test('S2 module Prix et hausses présent : les pastilles sont inchangées', async ({ page }) => {
+  await demarrer(page, { etats: DESSIN() });
+  await ouvrirFiche(page);
+  await etatsLus(page);
+  await expect(pastilleDe(page, 'a1')).toHaveText('À traiter');
+  expect(await page.evaluate(() => window.__appelsEtats.length)).toBeGreaterThan(0);
+});

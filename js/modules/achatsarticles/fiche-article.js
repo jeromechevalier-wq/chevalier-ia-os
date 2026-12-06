@@ -115,6 +115,8 @@ function monter(conteneur, { refId, articleId = null, poste = null, mode, charge
 
   /** L'état de chaque fournisseur (Prix et hausses), lu après le premier dessin : le tableau se remplit en place à l'arrivée. Une lecture lente ou en panne ne bloque jamais la fiche ; ne lève jamais. */
   async function chargerEtats() {
+    // Sans le module Prix et hausses dans l'espace (décision du 06/12/2026) : aucune pastille et aucune lecture de hausses ; ce n'est pas une donnée manquante, rien n'est écrit à la place.
+    if (!prixEtHaussesPossible()) { if (blocCmp?.element?.isConnected && contenuCmp) blocCmp.mettre(contenuCmp()); return; }
     const numero = ++numeroEtats;
     const ids = (modele?.membres ?? []).map((m) => m.id);
     let r = null;
@@ -161,14 +163,14 @@ function monter(conteneur, { refId, articleId = null, poste = null, mode, charge
     /** Sous le nom : UNE pastille, l'état de l'article dans Prix et hausses (même règle, mêmes mots, mêmes couleurs : achatscommun/etat-articles.js) ; rien sans état (ce n'est pas une donnée manquante) ;
      *  « – ⓘ » seulement quand la lecture des hausses a échoué et qu'aucune négociation ne dit l'état. Pas encore lu : rien (la fiche est déjà affichée). */
     const pastilleDe = (r) => {
-      if (!etats) return [];
+      if (!etats || !prixEtHaussesPossible()) return [];
       const e = etatLigne([r.id], etats.hausses ?? [], etats.negociations ?? []);
       if (e) return [h('span', { class: 'fa-etat' }, pastilleEtat(e))];
       if (etats.hausses === null) return [h('span', { class: 'fa-etat' }, h('span', { dataset: { role: 'etat-fournisseur-manquant' } }, valeurManquante(BULLES.etatIllisible, 'État')))];
       return [];
     };
     contenuCmp = () => {
-      const info = iconeInfoComparaison(modele.unite, ouvrable, { avecEtats: true, etatsNonLus: Boolean(etats) && etats.negociations === null });
+      const info = iconeInfoComparaison(modele.unite, ouvrable, { avecEtats: prixEtHaussesPossible(), etatsNonLus: Boolean(etats) && etats.negociations === null });
       // Le moins cher en premier (dessin B2), puis par prix croissant ; sans prix, à la fin (l'ordre des lettres reste celui de la dépense).
       const lignes = ordreComparaison(modele.membres).map((r) => {
         const ouvrir = () => ouvrirDansOnglet({ lu: r.id });
@@ -181,7 +183,7 @@ function monter(conteneur, { refId, articleId = null, poste = null, mode, charge
         h('td', { class: 'montant' }, contenuDepense(r, BULLES.depense)),
         h('td', { class: 'montant' }, contenuEnTrop(r, { lecture: BULLES.surcoutNonLu, manque: BULLES.surcout })));
       });
-      bloc.element.dataset.etats = etats ? 'lus' : 'attente'; // les tests attendent « lus » avant de contrôler l'absence de pastille
+      bloc.element.dataset.etats = !prixEtHaussesPossible() ? 'absent' : etats ? 'lus' : 'attente'; // les tests attendent « lus » avant de contrôler l'absence de pastille
       return { info, corps: [
         tableauComparaison({ entete: enTeteComparaison(), corps: h('tbody', {}, lignes) }),
         h('p', { class: 'aide' }, ouvrable ? 'Un clic sur une ligne ouvre l’article lu du fournisseur.' : '')] };
