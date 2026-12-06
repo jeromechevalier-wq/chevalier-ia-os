@@ -46,15 +46,8 @@
 .dg-nom .champ { inline-size: 100%; }
 .dg-nom p { margin: 0; }
 /* D16 (30/11/2026) : la fenêtre « Groupe » : les articles à gauche, la courbe à droite (sur téléphone, la courbe sous la liste) ; une carte par article. */
-.dg-deux { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: var(--esp-6) var(--esp-8); align-items: start; min-width: 0; }
-.dg-gauche, .dg-droite { display: flex; flex-direction: column; gap: var(--esp-3); min-width: 0; }
-.dg-lignes { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: var(--esp-3); }
-.dg-ligne { display: block; padding: var(--esp-4) var(--esp-6); border: 1px solid var(--bordure); border-radius: var(--rayon); }
 .dg-coche { display: inline-grid; place-items: center; min-height: 32px; cursor: pointer; }
-.dg-ligne .cg-ref { padding-left: calc(1.4em + var(--esp-3)); }
-.dg-chiffres:empty { display: none; }
 .dg-coche input { inline-size: 1.4em; block-size: 1.4em; accent-color: var(--accent); margin: 0; }
-.dg-corps { min-width: 0; display: flex; flex-direction: column; gap: var(--esp-3); }
 .dg-haut { display: flex; flex-wrap: wrap; align-items: flex-start; justify-content: space-between; gap: var(--esp-3) var(--esp-6); }
 .dg-id { min-width: 0; flex: 1 1 14em; display: flex; flex-direction: column; gap: var(--esp-1); }
 .dg-fournisseur { font-weight: var(--poids-moyen); font-size: var(--fs-section); overflow-wrap: anywhere; }
@@ -68,10 +61,17 @@
 .dg-prix-fourn b { font-weight: var(--poids-moyen); }
 .dg-etat { margin-left: var(--esp-3); }
 .dg-champ { display: inline-flex; align-items: center; gap: var(--esp-3); }
+/* Fenêtre « Groupe » (06/12/2026, Q3) : le tableau est celui de la fiche d'un article (.fa-table) ; seules les colonnes de saisie (case, coefficient) et l'état « décoché » sont propres à la fenêtre. */
 .dg-ligne.sortie { background: var(--fond); }
-.dg-ligne.sortie .cg-tete, .dg-ligne.sortie .cg-ref, .dg-ligne.sortie .dg-chiffres { opacity: .5; }
+.dg-ligne.sortie > td { opacity: .5; }
+.dg-ligne.sortie > td.dg-col-case, .dg-ligne.sortie > td.dg-col-coef { opacity: 1; }
+.dg-lignes th.dg-col-case, .dg-lignes td.dg-col-case, .dg-lignes th.dg-col-coef, .dg-lignes td.dg-col-coef { text-align: center; white-space: nowrap; }
+.dg-lignes td { vertical-align: top; }
+.dg-lignes .dg-col-designation { min-width: 14em; overflow-wrap: anywhere; }
+.dg-lignes .dg-prix { align-items: center; }
+.dg-info-ligne { display: flex; justify-content: flex-end; }
+.dg-unite-fournisseur { white-space: nowrap; }
 /* Comparaison des prix : liseré vert discret sur la ligne la moins chère, bandeau de synthèse sous la liste. */
-.dg-ligne.moins-cher { box-shadow: inset 3px 0 0 var(--succes); }
 .bandeau-comparaison { margin: 0; padding: var(--esp-4); border-radius: var(--rayon); background: color-mix(in srgb, var(--succes) 14%, transparent); color: var(--succes); font-weight: var(--poids-moyen); overflow-wrap: anywhere; }
 /* C9 (dessin validé, points 1 et 2) : rouge à partir de 5 % d'écart (même seuil que la colonne « Écart » de Prix et hausses) ; le surcoût sur un an sur sa propre ligne. */
 .bandeau-comparaison.bandeau-comparaison-fort { background: color-mix(in srgb, var(--retard) 14%, transparent); color: var(--retard); }
@@ -157,11 +157,9 @@ body:has(.avec-barre) .toasts { bottom: 7.5em; }
   .actions-article .bouton { min-height: 44px; flex: 1 1 auto; }
   .formulaire-rapprochement .groupe-deux { grid-template-columns: 1fr; }
   .formulaire-rapprochement .champ { width: 100%; max-width: 100%; }
-  .dg-deux { grid-template-columns: minmax(0, 1fr); }
   .dg-coche { min-height: 44px; min-width: 44px; margin: calc(-1 * var(--esp-4)) 0 calc(-1 * var(--esp-4)) calc(-1 * var(--esp-4)); }
   .dg-champ .champ { min-height: 44px; }
   .dg-champ .champ-court { inline-size: 6.5em; max-width: 100%; }
-  .dg-ligne { padding: var(--esp-4); }
   .tableau-liste-unique tr.ligne-liste { display: grid; grid-template-columns: 44px minmax(0, 1fr); align-items: start; }
   .tableau-liste-unique .cellule-coche { grid-row: 1 / span 5; inline-size: auto; padding: 0; }
   .tableau-liste-unique td:not(.cellule-coche) { grid-column: 2; min-width: 0; text-align: left; }

@@ -14,14 +14,15 @@ import { verifierAcces } from '../../os/acces-base.js';
 import { creerFiche } from '../achatscommun/fiche.js';
 import { bulleCadenas } from '../achatscommun/cadenas.js';
 import { texteAcces, TEXTE_CHARGEMENT } from '../achatscommun/etat.js';
-import { varCouleur, zoneCourbe } from '../achatscommun/courbe-groupe.js';
+import { zoneCourbe } from '../achatscommun/courbe-groupe.js';
+import { lignePremierDernier, texteInfoCourbe, contenuDepense, contenuEcart, contenuEnTrop, contenuFournisseur, contenuPrix, enTeteComparaison, euros0, eurosPrix, iconeInfoComparaison, ordreComparaison, pastilleLettre, tableauComparaison } from './tableau-groupe.js';
+import { premierDernier } from './comparaison-groupe-logique.js';
 import { fenetrePeriode } from '../achatscommun/courbe-prix.js';
 import { lireCalculsSurcout, lireDetailSurcout } from '../achatscommun/calcul-surcout-donnees.js';
 import { lignesDeuxMontants, boutonVoirCalcul, detailAchats, TITRE_DEUX_MONTANTS_GROUPE } from '../achatscommun/calcul-surcout-vue.js';
 import { moisLibelle, phraseCalcul, lireCalcul } from '../achatscommun/calcul-surcout.js';
 import { calculsDuGroupe } from './association.js';
 import { resumeGroupe } from './surcout-groupe.js';
-import { formater } from '../achatscommun/formats-prix.js';
 import { libelleAchete, periodeAchats } from '../achatscommun/periode.js';
 import { posteDeArticle, titreSousLu } from '../achatscommun/onglet-article-liens.js';
 import { ongletsPossibles, prixEtHaussesPossible } from '../achatscommun/onglets-possibles.js';
@@ -39,12 +40,8 @@ export const ECRAN_ARTICLE_LU = 'article-lu';
 /** L'adresse (sans « # ») qui ouvre la liste avec la fenêtre « Groupe » de cet article interne déjà ouverte (« Modifier » de la fiche). */
 export const adresseModifierGroupe = (refId) => `${ROUTE_LISTE}/groupe/${encodeURIComponent(String(refId))}`;
 
-const eurosPrix = (v) => formater(v, 'prix');
-const euros0 = (v) => formater(v, 'euros0');
-const pctFr = (v) => `${new Intl.NumberFormat('fr-FR', { minimumFractionDigits: 1, maximumFractionDigits: 1 }).format(v)} %`;
-
-/** La petite pastille ronde d'une lettre (A, B, C…), de la couleur de son rang ; la couleur n'est jamais seule : la lettre est écrite. */
-export const pastilleLettre = (lettre, rang) => h('span', { class: 'fa-lettre', style: { '--fa-couleur': varCouleur(rang) }, 'aria-label': `Fournisseur ${lettre}`, dataset: { role: 'lettre', lettre } }, lettre);
+// Le tableau de comparaison est celui de la fenêtre « Groupe » (tableau-groupe.js : une seule implémentation) ; `pastilleLettre` reste exportée d'ici pour les écrans qui l'importaient.
+export { pastilleLettre };
 
 /** Lecture complète d'un article interne : la liste, les lignes d'achat et le surcoût, l'une APRÈS l'autre (jamais toutes en même temps vers la base). Les lignes ou le surcoût illisibles ne bloquent pas la fiche. */
 export async function chargerFiche(refId, { lire = () => lireDonnees(undefined, { avecPoids: false }), lireLignes = lireLignesFiche, lireSurcouts = lireSurcoutsArticles, lireCalculs = lireCalculsSurcout } = {}) {
@@ -142,39 +139,25 @@ function monter(conteneur, { refId, articleId = null, poste = null, mode, charge
     return h('p', { class: 'fa-conclusion', role: 'status', 'aria-label': texteConclusion(c, modele.unite), dataset: { role: 'conclusion' } }, ...morceaux);
   }
 
-  const celluleEnTrop = (r) => {
-    if (r.enTrop.manque) return valeurManquante(r.enTrop.lecture ? BULLES.surcoutNonLu : BULLES.surcout, 'En trop par an');
-    return r.enTrop.valeur > 0 ? `≈ ${euros0(r.enTrop.valeur)}` : euros0(0);
-  };
-  const celluleEcart = (r) => {
-    if (r.moinsCher) return h('span', { class: 'aide', dataset: { role: 'ecart', ecart: 'aucun' } }, '–');
-    if (!r.ecart) return valeurManquante(BULLES.ecart, 'Écart');
-    return h('span', { class: `fa-ecart${r.ecart.fort ? ' fa-ecart-fort' : ''}`, ...(r.ecart.fort ? { title: 'Écart fort : 5 % ou plus' } : {}), dataset: { role: 'ecart', fort: r.ecart.fort ? '1' : '0', pct: String(r.ecart.pct) } }, `+${eurosPrix(r.ecart.euros)} · +${pctFr(r.ecart.pct)}`);
-  };
-
-  /** UN SEUL tableau de comparaison des fournisseurs (D8) : lettre et nom, désignation, dernier prix, écart, dépensé sur la période, en trop par an. Un clic sur une ligne ouvre l'article lu. */
+  /** UN SEUL tableau de comparaison des fournisseurs (D8), celui de la fenêtre « Groupe » (tableau-groupe.js) : lettre et nom, désignation, dernier prix, écart, dépensé sur la période, en trop par an. Un clic sur une ligne ouvre l'article lu. */
   function blocComparaison() {
     const bloc = creerBlocRepliable({ ecran: ECRAN_FICHE_ARTICLE, cle: 'comparaison', titre: 'Comparaison des fournisseurs', ouvertParDefaut: true, role: 'bloc-comparaison', classe: 'ff-bloc' });
     const ouvrable = Boolean(poste?.ouvrirOnglet);
-    const info = iconeInfo(`Les fournisseurs de cet article, du plus gros au plus petit achat. Les prix sont ramenés à l’unité de l’article interne (${modele.unite || 'unité'}). L’écart passe en rouge dès 5 %.${ouvrable ? ' Un clic sur une ligne ouvre l’article lu.' : ''}`, 'Comparaison des fournisseurs');
+    const info = iconeInfoComparaison(modele.unite, ouvrable);
     // Le moins cher en premier (dessin B2), puis par prix croissant ; sans prix, à la fin (l'ordre des lettres reste celui de la dépense).
-    const ordre = [...modele.membres].sort((a, b) => (b.moinsCher ? 1 : 0) - (a.moinsCher ? 1 : 0) || (a.prix ?? Infinity) - (b.prix ?? Infinity) || a.rang - b.rang);
-    const lignes = ordre.map((r) => {
+    const lignes = ordreComparaison(modele.membres).map((r) => {
       const ouvrir = () => ouvrirDansOnglet({ lu: r.id });
       return h('tr', { class: `ligne-liste${r.moinsCher ? ' fa-ligne-moins-cher' : ''}`, dataset: { membre: r.id, lettre: r.lettre, moinsCher: r.moinsCher ? '1' : '0' },
         ...(ouvrable ? { tabIndex: 0, 'aria-label': `Ouvrir l’article lu : ${r.designation}, ${r.fournisseur}`, onclick: surLigne(ouvrir), onkeydown: surLigne(ouvrir) } : {}) },
-      h('td', {}, h('span', { class: 'fa-fournisseur' }, pastilleLettre(r.lettre, r.rang), h('span', {}, r.fournisseur), r.moinsCher ? h('span', { class: 'badge badge-succes', dataset: { role: 'moins-cher' } }, 'Le moins cher') : null)),
+      h('td', {}, contenuFournisseur(r)),
       h('td', {}, r.designation),
-      h('td', { class: 'montant' }, r.prix === null ? valeurManquante(BULLES.prix, 'Dernier prix') : eurosPrix(r.prix)),
-      h('td', { class: 'montant' }, celluleEcart(r)),
-      h('td', { class: 'montant' }, r.depense === null ? valeurManquante(BULLES.depense, 'Dépensé') : euros0(r.depense)),
-      h('td', { class: 'montant' }, celluleEnTrop(r)));
+      h('td', { class: 'montant' }, contenuPrix(r, BULLES.prix)),
+      h('td', { class: 'montant' }, contenuEcart(r, BULLES.ecart)),
+      h('td', { class: 'montant' }, contenuDepense(r, BULLES.depense)),
+      h('td', { class: 'montant' }, contenuEnTrop(r, { lecture: BULLES.surcoutNonLu, manque: BULLES.surcout })));
     });
     bloc.mettre({ info, corps: [
-      h('div', { class: 'zone-tableau' }, h('table', { class: 'tableau fa-table', dataset: { role: 'tableau-comparaison' } },
-        h('thead', {}, h('tr', {}, h('th', { scope: 'col' }, 'Fournisseur'), h('th', { scope: 'col' }, 'Désignation'), h('th', { scope: 'col', class: 'montant' }, 'Dernier prix'), h('th', { scope: 'col', class: 'montant' }, 'Écart'),
-          h('th', { scope: 'col', class: 'montant' }, `Dépensé ${periodeAchats()} mois`), h('th', { scope: 'col', class: 'montant' }, 'En trop / an'))),
-        h('tbody', {}, lignes))),
+      tableauComparaison({ entete: enTeteComparaison(), corps: h('tbody', {}, lignes) }),
       h('p', { class: 'aide' }, ouvrable ? 'Un clic sur une ligne ouvre l’article lu du fournisseur.' : '')] });
     return bloc.element;
   }
@@ -225,11 +208,12 @@ function monter(conteneur, { refId, articleId = null, poste = null, mode, charge
 
   function dessinerFiche() {
     courbe?.liberer();
-    courbe = zoneCourbe({ surReessayer: () => { void charger(true); }, enEuro: true });
+    courbe = zoneCourbe({ surReessayer: () => { void charger(true); }, enEuro: true, sansTitre: true });
     courbe.chargement();
     // La courbe dans un bloc repliable (dessin B3) : comme les autres blocs de la fiche, ouvert au départ, l'état est gardé par la coque.
+    const zonePremierDernier = lignePremierDernier(lu.lignes === null ? [] : premierDernier(modele.series, fenetrePeriode(), []), { nonLu: lu.lignes === null });
     const blocCourbe = creerBlocRepliable({ ecran: ECRAN_FICHE_ARTICLE, cle: 'courbe', titre: 'Évolution des prix', ouvertParDefaut: true, role: 'bloc-courbe', classe: 'ff-bloc fa-bloc-courbe' });
-    blocCourbe.mettre({ info: iconeInfo(`Le prix de chaque fournisseur en euros par ${modele.unite || 'unité'}, sur la période de l’espace. Chaque courbe porte la lettre de son fournisseur.`, 'Évolution des prix'), corps: courbe.racine });
+    blocCourbe.mettre({ info: iconeInfo(texteInfoCourbe(modele.unite), 'Évolution des prix'), corps: courbe.racine });
     const fiche = creerFiche({
       lignes: lignesResume(),
       actionsLecture: [boutonModifier()],
@@ -239,7 +223,7 @@ function monter(conteneur, { refId, articleId = null, poste = null, mode, charge
         entete: (barre) => h('header', { class: 'ff-tete' }, avatar(modele.nom),
           h('div', { class: 'ff-titre' }, h('h2', { tabIndex: -1, dataset: { role: 'fiche-titre' } }, modele.nom), h('p', { class: 'aide' }, 'Fiche de l’article · article interne')),
           h('div', { class: 'ff-actions' }, barre)),
-        bandeau: h('div', { class: 'fa-haut' }, conclusion(), blocComparaison()),
+        bandeau: h('div', { class: 'fa-haut' }, conclusion(), blocComparaison(), zonePremierDernier),
         gauche: [],
         droite: [blocCourbe.element],
       },
