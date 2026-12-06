@@ -8,6 +8,7 @@ import { dateFr } from './formats.js';
 export const BOM = '\uFEFF';
 export const SEPARATEUR = ';';
 export const FIN_DE_LIGNE = '\r\n';
+export const ENTETES_SURCOUT = ['Surcoût sur un an', 'Remarque surcoût'];
 export const ENTETES = ['Fournisseur', 'Référence', 'Désignation', 'Unité', 'Dernier prix HT', 'Date du dernier prix', 'Nombre de lignes', 'Rapprochement', 'Article interne', 'Unité de l’article interne', 'Coefficient'];
 
 /** Nombre : au plus 6 décimales, virgule décimale, sans espace de milliers. */
@@ -31,7 +32,10 @@ export function ligneCsv(x) {
     x.rapprochement ? x.rapprochement.coefficient : null,
   ];
 }
-export const articlesCsv = (liste) => construireCsv(ENTETES, liste.map(ligneCsv));
+/** `surcoutDe` (facultatif, bouton de l'écran seulement) : x → { valeur, remarque } ; ajoute les colonnes « Surcoût sur un an » (chiffre arrondi comme l'écran, vide s'il manque) et « Remarque surcoût » (pourquoi il manque). */
+export const articlesCsv = (liste, surcoutDe = null) => (surcoutDe
+  ? construireCsv([...ENTETES, ...ENTETES_SURCOUT], liste.map((x) => { const s = surcoutDe(x); return [...ligneCsv(x), s.valeur, s.remarque]; }))
+  : construireCsv(ENTETES, liste.map(ligneCsv)));
 
 /** Nom du fichier : articles-AAAA-MM-JJ.csv (date de Paris). */
 export function nomFichier(maintenant = new Date()) {
@@ -52,9 +56,9 @@ export const listeDepuisDonnees = (d) => construireListe(d.articles, d.rapproche
 
 
 /** Exporte `liste` (déjà construite). Renvoie true si le fichier est parti. */
-export function exporterListe(liste, { telecharger = telechargerCsv, maintenant = new Date(), prevenir = toast } = {}) {
+export function exporterListe(liste, { telecharger = telechargerCsv, maintenant = new Date(), prevenir = toast, surcoutDe = null } = {}) {
   try {
-    telecharger(nomFichier(maintenant), articlesCsv(liste));
+    telecharger(nomFichier(maintenant), articlesCsv(liste, surcoutDe));
     prevenir(`${liste.length} article${liste.length > 1 ? 's' : ''} exporté${liste.length > 1 ? 's' : ''}`);
     return true;
   } catch (e) {

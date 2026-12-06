@@ -200,16 +200,33 @@ export async function lireLignesFiche(ids, client) {
  * Lecture seule, filtrée sur ces articles. Lève une erreur si la lecture échoue (vue absente : base en 043 ; panne) : la fenêtre ne montre alors pas la ligne du surcoût.
  */
 export const COLONNES_SURCOUTS = Object.freeze(['article_fournisseur_id', 'periode_mois', 'article_reference_id', 'article_moins_cher_id', 'surcout_an']);
+const versCarte = (x) => {
+  const t = (v) => (v === null || v === undefined || v === '' ? null : String(v));
+  const n = (v) => { if (v === null || v === undefined || v === '') return null; const k = Number(v); return Number.isFinite(k) ? k : null; };
+  return { article_fournisseur_id: String(x.article_fournisseur_id), periode_mois: n(x.periode_mois), article_reference_id: t(x.article_reference_id), article_moins_cher_id: t(x.article_moins_cher_id), surcout_an: n(x.surcout_an) };
+};
 export async function lireSurcoutsArticles(ids, client) {
   if (!ids || ids.length === 0) return new Map();
   if (!client) client = await clientParDefaut();
   const r = await client.lire('v_hausses_cartes', { colonnes: COLONNES_SURCOUTS, filtres: [['article_fournisseur_id', 'in', ids]], tri: ['article_fournisseur_id'] });
   if (r.tronque) return new Map();
-  const t = (v) => (v === null || v === undefined || v === '' ? null : String(v));
-  const n = (v) => { if (v === null || v === undefined || v === '') return null; const x = Number(v); return Number.isFinite(x) ? x : null; };
-  return new Map((r.lignes ?? []).map((x) => [String(x.article_fournisseur_id), {
-    article_fournisseur_id: String(x.article_fournisseur_id), periode_mois: n(x.periode_mois), article_reference_id: t(x.article_reference_id), article_moins_cher_id: t(x.article_moins_cher_id), surcout_an: n(x.surcout_an),
-  }]));
+  return new Map((r.lignes ?? []).map((x) => [String(x.article_fournisseur_id), versCarte(x)]));
+}
+
+/**
+ * Colonne « Surcoût sur un an » de la liste : UNE lecture de toutes les cartes (même vue, mêmes colonnes), faite après l'affichage de la liste.
+ * Rend la Map (id → carte), 'trop' si la lecture est coupée par le plafond de pages (jamais un total partiel), 'panne' si elle échoue. Ne lève JAMAIS d'erreur.
+ */
+export async function lireTousSurcoutsArticles(client) {
+  try {
+    if (!client) client = await clientParDefaut();
+    const r = await client.lire('v_hausses_cartes', { colonnes: COLONNES_SURCOUTS, tri: ['article_fournisseur_id'] });
+    if (r.tronque) return 'trop';
+    return new Map((r.lignes ?? []).map((x) => [String(x.article_fournisseur_id), versCarte(x)]));
+  } catch (e) {
+    console.warn('Articles : surcoût sur un an indisponible', e?.code ?? e?.message);
+    return 'panne';
+  }
 }
 
 /**
