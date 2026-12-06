@@ -2,7 +2,7 @@
 // sur ordinateur et téléphone. Aucun appel réseau réel : la base est un faux réseau posé par le crochet d'émulateurs `window.__accesBase` (js/os/acces-base.js). Données fictives.
 //  1 « Factures à contrôler » + nombre jaune → liste avec « Statut : À valider » ; 2 « BL et factures à rapprocher » grisé « bientôt », non cliquable ;
 //  3 « Hausses de prix » + nombre seul des hausses à traiter (plan C8 : compté par la base, v_hausses_a_traiter) → Prix et hausses, « À traiter » allumée ;
-//  4 « Articles à grouper » + nombre gris → Articles, « Suggestions IA à valider » allumé ; 5 rubriques, Références et « Tableau de bord des achats » ;
+//  4 « Articles à rapprocher » + nombre gris → Articles, « Suggestions IA à valider » allumé ; 5 rubriques, Références et « Tableau de bord des achats » ;
 //  10 nombre 0 = coche verte, lecture en échec = rien (jamais un faux 0).
 // Captures dans tests/e2e/captures/menu-metiers/ (non commitées), nommées avec le projet : ordinateur ou telephone.
 import { fileURLToPath } from 'node:url';
@@ -108,7 +108,7 @@ test('5 le bloc « Achats » a quatre rubriques titrées, dans l\'ordre du dessi
     await ouvrirMenu(page);
   }
   await expect(menu(page).locator('.menu-titre-rubrique')).toHaveText(['Contrôler ce qu’on paie', 'Surveiller les prix', 'Références', 'Pilotage']);
-  await expect(menu(page).locator('.menu-entree > .menu-texte')).toHaveText(['Factures à contrôler', 'BL et factures à rapprocher', 'Hausses de prix', 'Négociations', 'Articles à grouper',
+  await expect(menu(page).locator('.menu-entree > .menu-texte')).toHaveText(['Factures à contrôler', 'BL et factures à rapprocher', 'Hausses de prix', 'Négociations', 'Articles à rapprocher',
     'Fournisseurs', 'Chantiers', 'Tous les articles', 'Toutes les factures', 'Tableau de bord des achats']);
   await expect(menu(page)).not.toContainText('Tableau de bord 2');
   await expect(entree(page, 'achatsarticles/liste')).toHaveAttribute('href', /#\/achatsarticles\/liste$/);
@@ -234,7 +234,7 @@ test('3 C8-3 cas d’erreur : v_hausses_a_traiter absente (base en 043) : aucun 
   await capturer(page, info, 'C8-3-vue-absente');
 });
 
-test('4 « Articles à grouper » : nombre gris des suggestions de l\'IA ; le clic ouvre Articles avec « Suggestions IA à valider » allumé', async ({ page }, info) => {
+test('4 « Articles à rapprocher » : nombre gris des suggestions de l\'IA ; le clic ouvre Articles avec « Suggestions IA à valider » allumé', async ({ page }, info) => {
   await poserBase(page);
   await ouvrir(page);
   const c = compteur(page, 'achatsarticles/liste/suggestions');

@@ -91,7 +91,7 @@ async function fenetreFiltres(criteres, { groupe = null, legende = [] } = {}) {
   const etats = listeACases({ libelle: 'État', cle: 'etats', options: NOTES_ETATS, choisis: brouillon.etats, libelleTout: 'Tous les états', resume: (libelles, valeurs) => (etatsEnCours(valeurs) ? `En cours (${valeurs.length} choisis)` : null), surChange: (v) => { brouillon = { ...brouillon, etats: v }; } });
   const groupeEtat = h('fieldset', { class: 'bloc-champ groupe-cases groupe-colonne', dataset: { groupe: 'etat', type: 'valeurs' } }, h('legend', { class: 'etiquette' }, 'État'), etats.element);
   const corps = h('div', { class: 'pile filtres-corps' },
-    groupeContient({ cle: 'article', libelle: 'Article', valeur: brouillon.article, surChange: champ('article') }),
+    groupeContient({ cle: 'article', libelle: 'Article fournisseur', valeur: brouillon.article, surChange: champ('article') }),
     fournisseurs,
     groupeIntervalle({ type: 'montant', cle: 'prix_avant', libelle: 'Prix facturé', de: brouillon.avantDe, a: brouillon.avantA, cles: { de: 'avantDe', a: 'avantA' }, surChange: bornes('avantDe', 'avantA') }),
     groupeIntervalle({ type: 'montant', cle: 'prix_obtenu', libelle: 'Prix convenu', de: brouillon.obtenuDe, a: brouillon.obtenuA, cles: { de: 'obtenuDe', a: 'obtenuA' }, surChange: bornes('obtenuDe', 'obtenuA') }),
@@ -359,7 +359,7 @@ export function rendreNegociations(conteneur, { lire = lireEcranNegociations, ve
     const clic = ouvrable(l) ? { tabIndex: 0, 'aria-label': `Ouvrir la fiche du fournisseur : ${l.fournisseur || 'Fournisseur'}`, onclick: surOuverture(l), onkeydown: surOuverture(l) } : {};
     // PR P8 : une case par colonne (clé = identifiant de COLONNES) ; la ligne montre les colonnes choisies, dans l'ordre choisi.
     const cases = {
-      article: h('td', { dataset: { libelle: 'Article', role: 'article' } }, texteCoupe(l, nomArticle(l), 'article-nom'), l.reference_fournisseur && l.designation ? h('span', { class: 'neg-sous' }, `réf. ${l.reference_fournisseur}`) : null,
+      article: h('td', { dataset: { libelle: 'Article fournisseur', role: 'article' } }, texteCoupe(l, nomArticle(l), 'article-nom'), l.reference_fournisseur && l.designation ? h('span', { class: 'neg-sous' }, `réf. ${l.reference_fournisseur}`) : null,
         l.facture_origine_id ? h('a', { class: 'ta-lien neg-sous neg-facture', href: lien(`achatsfactures/examiner/${l.facture_origine_id}`), dataset: { role: 'neg-facture' } }, texteFacture(l)) : null),
       fournisseur: h('td', { dataset: { libelle: 'Fournisseur', role: 'fournisseur' } }, h('span', { class: 'cg-lettre', title: l.fournisseur, dataset: { role: 'lettre' } }, lettreDe(l)), dev && !l.fournisseur_id ? iconeInfo(TEXTES_VUES.fournisseurInconnu, 'Fournisseur') : null),
       prix_reference: h('td', { class: 'neg-droite', dataset: { libelle: 'Prix de référence', role: 'prix-reference' } }, caseNouvelle(l, refActuel.montant !== null ? prixDe(refActuel.montant) : null, l.etat_discussion === 'terminee' ? BULLES_NEGOCIATION.prixReferenceVide : BULLES_NEGOCIATION.prixReferenceActuelVide, 'Prix de référence', 'prix-reference-valeur'),
@@ -390,7 +390,7 @@ export function rendreNegociations(conteneur, { lire = lireEcranNegociations, ve
     const bloc = (titre, contenu, role) => h('div', { class: 'neg-detail-bloc', dataset: { role } }, h('p', { class: 'neg-detail-titre' }, titre), h('p', { class: 'neg-detail-texte' }, contenu));
     const detail = h('tr', { class: 'neg-detail', dataset: { role: 'neg-detail', decision: l.decision_id } },
       h('td', { colspan: String(colonnesAffichees().length), class: 'neg-detail-cellule' },
-        bloc('Article (texte entier)', `${nomArticle(l)}${l.reference_fournisseur && l.designation ? ` · réf. ${l.reference_fournisseur}` : ''}`, 'article-entier'),
+        bloc('Article fournisseur (texte entier)', `${nomArticle(l)}${l.reference_fournisseur && l.designation ? ` · réf. ${l.reference_fournisseur}` : ''}`, 'article-entier'),
         l.note ? bloc('Note de la négociation (texte entier)', l.note, 'note-entiere') : null,
         noteSuiviVisible(l) ? bloc('Note de suivi (texte entier)', noteSuiviVisible(l), 'note-suivi-entiere') : null,
         jeu.map((x) => bloc(`${x.titre} (texte entier)`, x.e.raison, 'jeu-entier')),

@@ -230,7 +230,7 @@
 /* « À négocier » (PR 3a) : 11 colonnes dans l'ordre validé (Article, Fourn., Prix de réf., Prix facturé, Prix convenu, Somme remboursée, En jeu sur un an ×2, Depuis, État, Action) ; largeurs posées sur la première ligne d'en-têtes (10 en-têtes, dont « En jeu sur un an » sur deux colonnes, le 7e). */
 .page-negociations .tableau-negociations .ta-hausse-pastille { white-space: nowrap; }
 /* 11 colonnes, un seul étage d'en-têtes (retouche du 03/12/2026 : plus de sur-titre « En jeu sur un an ») ; total 100 % */
-.page-negociations .tableau-negociations thead tr:first-child th:nth-child(1) { width: 14%; }
+.page-negociations .tableau-negociations thead tr:first-child th:nth-child(1) { width: 15%; }
 .page-negociations .tableau-negociations thead tr:first-child th:nth-child(2) { width: 5.5%; }
 .page-negociations .tableau-negociations thead tr:first-child th:nth-child(3) { width: 6%; }
 .page-negociations .tableau-negociations thead tr:first-child th:nth-child(4) { width: 8%; }
@@ -239,8 +239,8 @@
 .page-negociations .tableau-negociations thead tr:first-child th:nth-child(7) { width: 11.5%; }
 .page-negociations .tableau-negociations thead tr:first-child th:nth-child(8) { width: 11%; }
 .page-negociations .tableau-negociations thead tr:first-child th:nth-child(9) { width: 7%; }
-.page-negociations .tableau-negociations thead tr:first-child th:nth-child(10) { width: 11%; }
-.page-negociations .tableau-negociations thead tr:first-child th:nth-child(11) { width: 9%; }
+.page-negociations .tableau-negociations thead tr:first-child th:nth-child(10) { width: 10.5%; }
+.page-negociations .tableau-negociations thead tr:first-child th:nth-child(11) { width: 8.5%; }
 .page-negociations .tableau-negociations td[data-role="prix-avant"] .neg-sous { white-space: nowrap; }
 .page-negociations .tableau-negociations td { overflow-wrap: normal; vertical-align: top; padding-left: var(--esp-3); padding-right: var(--esp-3); }
 /* En-têtes sur 2 ou 3 lignes (dessin v3b 2a), jamais coupés : le texte passe à la ligne, l'ⓘ et l'entonnoir restent visibles et cliquables. */

@@ -187,7 +187,7 @@ export function etapesSurcoutFournisseur(fournisseur, lignesMois, calculs, { nom
   const f = lu(fournisseur);
   if (!f) return null;
   const cs = (calculs ?? []).map((x) => (x && 'surcoutAnMoyen' in x && 'ecart' in x ? x : lireCalcul(x))).filter(Boolean);
-  const nomArticle = (id) => nomDans(articles, id, 'Article');
+  const nomArticle = (id) => nomDans(articles, id, 'Article fournisseur');
   const m = montantsFournisseur(f);
   const r = raisonsFournisseur(f);
   const mois = f.mois !== null ? moisExacts(f.mois) : null;
@@ -233,7 +233,7 @@ export function etapesSurcoutFournisseur(fournisseur, lignesMois, calculs, { nom
     ? `${eurosCalcul(periode)} × 12 ÷ ${mois} ${environ(montant.exact)}` : raison ? raison.texte : '—');
   const totalAn = `Sur un an : ${surUnAn(m.dernier, f.surcoutPeriode, r.dernier)} · ${surUnAn(m.moyen, f.surcoutPeriodeMoyen, r.moyen)}`;
   const etapes = [
-    { titre: 'Écart d’aujourd’hui, article par article', lignes: etape1.length ? etape1 : ['Aucun article plus cher que le moins cher de son groupe.'] },
+    { titre: 'Écart d’aujourd’hui, article par article', lignes: etape1.length ? etape1 : ['Aucun article plus cher que le moins cher de son article interne.'] },
     { titre: 'Chaque mois : quantité × écart', lignes: [...tableau.map((t) => t.texte), totalMois] },
     { titre: 'Sur un an', lignes: [...parArticle.map((p) => p.texte), totalAn] },
   ];

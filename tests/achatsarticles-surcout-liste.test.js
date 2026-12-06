@@ -118,7 +118,7 @@ describe('S3. le tri', () => {
     assert.deepEqual(desc.slice(0, 3), ['R1', 'R3', 'R2']); // 120, 100 (partiel), 0
     const asc = noms({ critere: 'surcout', sens: 'asc' });
     assert.deepEqual(asc.slice(0, 3), ['R2', 'R3', 'R1']);
-    for (const r of [desc, asc]) for (const sans of ['R4', 'R5', 'R6']) assert.ok(r.indexOf(sans) >= 3, `${sans} reste après les groupes chiffrés`);
+    for (const r of [desc, asc]) for (const sans of ['R4', 'R5', 'R6']) assert.ok(r.indexOf(sans) >= 3, `${sans} reste après les articles internes chiffrés`);
   });
 });
 

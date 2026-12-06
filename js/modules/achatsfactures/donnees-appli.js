@@ -79,7 +79,7 @@ export function creerDonneesAppli({ client, actions }) {
   /** Articles de référence, par nom. Lecture coupée par le plafond : erreur (jamais une liste tronquée présentée comme complète). */
   async function lireReferences() {
     const r = await valeur(client).lire(TABLE_REFERENCES, { colonnes: COLONNES_REFERENCES, tri: ['nom', 'id'] });
-    if (r.tronque) throw new Error(r.message || 'Liste des articles de référence incomplète.');
+    if (r.tronque) throw new Error(r.message || 'Liste des articles internes incomplète.');
     return r.lignes;
   }
   /** Les mêmes actions que le module Articles (corps identiques) : webhook chez Supabase, porte ailleurs. Réponse `{ ok, article_reference_id }`. */
