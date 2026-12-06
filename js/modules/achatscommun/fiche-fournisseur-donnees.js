@@ -7,6 +7,7 @@ import { estBaseSupabase, avecTypeRetrait, lireIbansFaux } from './ibans-faux.js
 import { creerGestesIban } from './gestes-iban.js';
 import { lireIbansSaisis } from './ibans-saisis.js';
 import { lireEssais } from './essai.js';
+import { attendreNomsCourts, invaliderNomsCourts } from './noms-courts.js';
 import { lireSurcoutUnFournisseur, lireSurcoutMois, lireDetailFournisseur } from './surcout-fournisseurs-donnees.js';
 import { lireNegociationFournisseur } from './negociation-fournisseur-donnees.js';
 import { champsFournisseurModifies, champsAgenceModifies, corpsAjoutAgence, preparerModeEmploi } from './fiche-fournisseur-logique.js';
@@ -40,7 +41,7 @@ export function creerDonneesFiche({ client, actions, chargerIbansConfirmes, char
     const c = valeur(client);
     const fo = await c.lire(TABLE_FOURNISSEURS_FICHE, { colonnes: COLONNES_FOURNISSEURS_FICHE, tri: ['id'] });
     if (fo.tronque) throw new Error(fo.message || 'Liste des fournisseurs incomplète.');
-    const [ag, ib, fa, fx, em, sa, es] = await Promise.allSettled([
+    const [ag, ib, fa, fx, em, sa, es, nc] = await Promise.allSettled([
       c.lire(TABLE_AGENCES_FICHE, { colonnes: COLONNES_AGENCES_FICHE, tri: ['id'] }),
       chargerIbansConfirmes(),
       chargerFactures(),
@@ -48,6 +49,7 @@ export function creerDonneesFiche({ client, actions, chargerIbansConfirmes, char
       lireEmails(c),
       chargerIbansSaisis(), // A48 (028)
       lireEssais(c), // A41 : la case « fournisseur d'essai » (027) ; null = colonne absente ou illisible (aucune case montrée)
+      attendreNomsCourts(c), // 062 : le dictionnaire des noms courts (jamais d'exception ; vide après un délai court : vrais noms)
     ]);
     const emails = em.status === 'fulfilled' ? em.value : null; // null : base sans 021, Supabase, ou lecture en échec (la fiche garde l'e-mail de la dernière facture)
     return {
@@ -60,6 +62,7 @@ export function creerDonneesFiche({ client, actions, chargerIbansConfirmes, char
       faux: fx.status === 'fulfilled' ? fx.value : null, // [] chez Supabase (pas de table) ; null = illisible
       saisis: sa.status === 'fulfilled' && Array.isArray(sa.value) ? sa.value : [], // A48 : illisibles = aucun montré (un IBAN saisi n'est jamais vérifié d'office)
       essais: es.status === 'fulfilled' ? es.value : null,
+      nomsCourts: nc.status === 'fulfilled' ? nc.value : null,
     };
   }
 
@@ -109,6 +112,7 @@ export function creerDonneesFiche({ client, actions, chargerIbansConfirmes, char
     const champs = champsFournisseurModifies(origine, saisie);
     if (Object.keys(champs).length === 0) return false;
     await valeur(actions).appelerActionMetier('modifier_fournisseur', { id: origine.id, champs });
+    if (Object.hasOwn(champs, 'nom_court')) invaliderNomsCourts(valeur(client)); // 062 : le dictionnaire se relit, les écrans ouverts se redessinent
     return true;
   }
   /** A41 : la case « fournisseur d'essai » (porte `modifier_fournisseur`, champ `essai` ; le serveur la réserve au compte titulaire). Renvoie false si rien n'a changé. */

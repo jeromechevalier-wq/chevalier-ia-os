@@ -165,7 +165,7 @@ test('B7-1 liste des Fournisseurs : « Factures », « SIREN » et « État » s
   assert.ok(lire('js/modules/achatsfournisseurs/ecran.js').includes("factures: 'Nombre de factures inconnu : aucune facture portant un IBAN n’a été lue pour ce fournisseur.'"));
   assert.doesNotMatch(c, /n’ont pas pu être lues/);
   assert.equal(c.match(TIRET_SEUL_G()).length, 1); // le seul tiret restant : un fournisseur sans nom, DANS le bouton du nom (pas de ⓘ dans un bouton)
-  assert.match(c, /\}, f\.nom \?\? '—'\)/);
+  assert.match(c, /f\.nomCourt \|\| \(f\.nom \?\? '—'\)/); // 062 : nom court sinon vrai nom
 });
 test('B7-2 composant de fiche : une ligne NON modifiable sans valeur montre « – ⓘ » (`manque`) ; cas 9 : un champ modifiable vide ne change pas ; la sentinelle « — » des fiches reste', () => {
   const fiche = code('js/modules/achatscommun/fiche.js');

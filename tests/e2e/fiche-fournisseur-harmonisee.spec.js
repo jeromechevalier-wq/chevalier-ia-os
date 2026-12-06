@@ -158,10 +158,10 @@ test('H4 « J’ai vérifié / J’ai appelé » et « Le fournisseur a changé 
   await capture(page, 'H4-boutons-en-haut', { clip: { x: 0, y: 0, width: 1280, height: 330 } });
 });
 
-test('H5 colonne de gauche étroite : bloc Résumé (Nom, SIREN, SIRET, Agence(s), E-mail, IBAN) et bloc Détails (Nombre de factures, Dernière facture) ; mêmes lignes qu’avant', async ({ page }) => {
+test('H5 colonne de gauche étroite : bloc Résumé (Nom, Nom court, SIREN, SIRET, Agence(s), E-mail, IBAN) et bloc Détails (Nombre de factures, Dernière facture) ; mêmes lignes qu’avant, plus « Nom court » (062)', async ({ page }) => {
   await demarrer(page);
   const libelles = (loc) => loc.locator('.af-fiche-ligne dt').allTextContents();
-  expect(await libelles(resume(page))).toEqual(['Nom', 'SIREN', 'SIRET', 'Agence(s)', 'E-mail', 'IBAN']);
+  expect(await libelles(resume(page))).toEqual(['Nom', 'Nom court', 'SIREN', 'SIRET', 'Agence(s)', 'E-mail', 'IBAN']); // 062 : « Nom court » juste après « Nom »
   expect(await libelles(details(page))).toEqual(['Nombre de factures', 'Dernière facture']);
   const g = await gauche(page).boundingBox();
   const d = await droite(page).boundingBox();
@@ -387,7 +387,11 @@ test('H17 cas vide et donnée manquante : les blocs restent visibles et disent p
   await expect(surcout).toBeVisible();
   await expect(surcout.locator('[data-role="bloc-resume"] [data-role="donnee-manquante"]')).toHaveText('–', { useInnerText: true });
   await expect(resume(page).locator('[data-ligne="email"] [data-role="donnee-manquante"]')).toHaveCount(1);
-  await expect(resume(page).locator('[data-ligne]')).toHaveCount(6);
+  await expect(resume(page).locator('[data-ligne]')).toHaveCount(7); // 062 : six lignes d'avant + « Nom court »
+  // 062 : sans nom court, la ligne reste visible avec « – ⓘ » (la bulle dit pourquoi)
+  const nomCourt = resume(page).locator('.af-fiche-ligne', { has: page.locator('dt', { hasText: /^Nom court$/ }) });
+  await expect(nomCourt).toHaveCount(1);
+  await expect(nomCourt.locator('[data-role="donnee-manquante"]')).toHaveCount(1);
   await capture(page, 'H17-cas-vide');
 });
 

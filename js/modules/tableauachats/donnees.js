@@ -6,6 +6,7 @@ import { clientBase, connexionPrete, verifierAcces } from '../../os/acces-base.j
 import { nombre } from './formats.js';
 import { VUE_FACTURES, VUE_CHANTIERS, VUE_PRIX_LIGNES, VUE_PRIX_ARTICLES, VUE_PRIX_PONTS, VUE_FOURN_FICHES, VUE_FOURN_AGENCES, VUE_FOURN_FACTURES, VUE_POIDS, TABLE_RAPPROCHEMENTS, COLONNES_FACTURES, COLONNES_CHANTIERS, COLONNES_PRIX_LIGNES, COLONNES_PRIX_ARTICLES, COLONNES_PRIX_PONTS, COLONNES_FOURN_FICHES, COLONNES_FOURN_AGENCES, COLONNES_FOURN_FACTURES, COLONNES_POIDS, COLONNES_RAPPROCHEMENTS, VUE_HAUSSES, COLONNES_HAUSSES, VUE_A_TRAITER, COLONNES_A_TRAITER, VUE_CARTES_HAUSSES, COLONNES_CARTES_HAUSSES, enCarteHausse, VUE_DECISIONS_HAUSSES, COLONNES_DECISIONS_HAUSSES, factureVisible, enLignePrix, enAttributs, enPont, enEtatHausse, enDecisionHausse, enFactureTableau, etatsRapprochements, enPoids, poidsAbsentDeLaBase, messages } from './colonnes.js';
 import { ORDRE_PRIX_LIGNES } from './prix.js';
+import { attendreNomsCourts, surNomsCourtsChanges } from '../achatscommun/noms-courts.js';
 import { enAgence, enFacture, enFiche } from './fournisseurs.js';
 import { lireCalculsSurcout } from '../achatscommun/calcul-surcout-donnees.js';
 import { lireNegociations, lireTousResultatsDecisions } from '../achatscommun/negociations-donnees.js';
@@ -255,3 +256,7 @@ export async function lireEcranNegociations() {
 
 /** Écran « Négociations » : l'état de l'accès à la base (connecté, non réglé, à renouveler, illisible), vérifié par la couche d'accès de la coque (comme l'écran des prix). */
 export const verifierAccesNegociations = (forcer = false) => verifierAcces(forcer);
+
+/** 062 : le dictionnaire des noms courts (lecture à part, tolérante, 3 s au plus) ; seul ce fichier parle à la base (verrou). */
+export const lireDictionnaireNomsCourts = () => attendreNomsCourts(clientBase());
+export { surNomsCourtsChanges };

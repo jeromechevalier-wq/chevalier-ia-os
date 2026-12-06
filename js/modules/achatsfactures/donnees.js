@@ -11,6 +11,7 @@ import { vueParId, filtresBaseDeLaVue, appliquerVue } from './vues.js';
 import { MAXIMUM_FACTURES } from './pastilles.js';
 import { avecTypeRetrait, lireIbansFaux } from '../achatscommun/ibans-faux.js';
 import { lireEssais, lireFacturesTest } from '../achatscommun/essai.js';
+import { attendreNomsCourts, nomFournisseurParSiren, nomFournisseurParAgence } from '../achatscommun/noms-courts.js';
 import { factureDeFournisseurEssai } from './controles.js';
 
 export const TABLE_FACTURES = 'factures';
@@ -74,8 +75,20 @@ export function marquerTests(liste, tests, essais = null) {
   });
 }
 
+/**
+ * 062 : le nom court du fournisseur d'une facture (vues sans identifiant : par la FICHE reconnue, puis par le SIREN de l'agence, puis par l'agence ; jamais par le nom seul, jamais une fausse application).
+ * Rend { nom_court_fournisseur } seulement s'il existe : une facture sans nom court garde exactement la même forme qu'avant.
+ */
+export function nomCourtDeFacture(f, fiches, agences, nomsCourts) {
+  if (!nomsCourts || nomsCourts.fournisseurs.size === 0) return {};
+  const fiche = ficheDeFacture(f, fiches, agences);
+  const agence = f.etablissement_id ? agences.find((a) => a.id === f.etablissement_id) : null;
+  const court = (fiche && nomsCourts.fournisseurs.get(fiche.id)) || nomFournisseurParSiren(agence?.siret ?? f.fournisseur_siren, nomsCourts, '') || nomFournisseurParAgence(f.etablissement_id, nomsCourts, '');
+  return court ? { nom_court_fournisseur: court } : {};
+}
+
 /** Rattache le nom du chantier, le SIRET de l'agence et la fiche fournisseur aux factures (les jointures de l'appli d'origine), et normalise `archivee_le` / `extraction`. */
-export function rattacher(factures, chantiers, agences, fiches = []) {
+export function rattacher(factures, chantiers, agences, fiches = [], nomsCourts = null) {
   const nomDe = new Map(chantiers.map((c) => [c.id, c.nom]));
   const siretDe = new Map(agences.map((a) => [a.id, a.siret ?? null]));
   return factures.map((f) => ({
@@ -85,6 +98,7 @@ export function rattacher(factures, chantiers, agences, fiches = []) {
     chantiers: f.chantier_id && nomDe.has(f.chantier_id) ? { nom: nomDe.get(f.chantier_id) } : null,
     etablissements_fournisseur: f.etablissement_id && siretDe.has(f.etablissement_id) ? { siret: siretDe.get(f.etablissement_id) } : null,
     fiche_fournisseur: ficheDeFacture(f, fiches, agences),
+    ...nomCourtDeFacture(f, fiches, agences, nomsCourts),
   }));
 }
 
@@ -109,7 +123,8 @@ export function creerDonnees({ client, actions }) {
     let fichesLues = false; // P6 : faux quand la lecture des fiches échoue ou est coupée (une panne n'est pas « aucun fournisseur reconnu » : le clic d'une ligne le sait)
     try { const fo = await c.lire(TABLE_FICHES_FOURNISSEURS, { colonnes: COLONNES_FICHES_FOURNISSEURS, tri: ['id'] }); fiches = fo.tronque ? [] : fo.lignes; fichesLues = !fo.tronque; } catch { fiches = []; }
     const complete = !lue.tronque && lue.lignes.length < MAXIMUM_FACTURES;
-    const liste = rattacher(lue.lignes, chantiers.lignes, agences, fiches);
+    const nomsCourts = await attendreNomsCourts(c); // 062 : jamais d'exception ; vrais noms si illisible ou trop lent
+    const liste = rattacher(lue.lignes, chantiers.lignes, agences, fiches, nomsCourts);
     const message = [lue.message, chantiers.message].filter(Boolean).join(' ');
     const tests = await lireFacturesTest(c);
     const essais = tests ? null : await lireEssais(c);

@@ -30,7 +30,7 @@ export function construireCsv(entetes, lignes) {
 
 const date = (v) => (v ? dateFr(v) : '');
 
-export const ENTETES_FOURNISSEURS = Object.freeze(['Fournisseur', 'SIREN', 'État', 'Nombre de factures', 'Dernière facture', 'Total dépensé HT (€)', 'Surcoût sur un an au dernier prix (€)', 'Surcoût sur un an au prix moyen (€)', 'Remarque']);
+export const ENTETES_FOURNISSEURS = Object.freeze(['Fournisseur', 'SIREN', 'État', 'Nombre de factures', 'Dernière facture', 'Total dépensé HT (€)', 'Surcoût sur un an au dernier prix (€)', 'Surcoût sur un an au prix moyen (€)', 'Remarque', 'Nom court']); // 062 : « Nom court » À LA FIN (les colonnes déjà utilisées ne bougent pas) ; vide = pas de nom court
 
 /**
  * Idée 33 : les deux colonnes de surcoût d'un fournisseur : le montant EXACT (deux décimales, virgule). Règle du 02/12/2026 (cas 3 de docs/consignes-ui.md) : jamais de texte dans une colonne
@@ -72,8 +72,8 @@ export function fournisseursCsv(fournisseurs, surcouts = null, totaux = null) {
     const fin = (premiere) => [premiere ? tot : null, dernier, moyen,
       [premiere ? (tot === null ? 'Total dépensé : pas disponible pour l’instant' : [periode, sansDate].filter(Boolean).join(' ; ')) : 'Total dépensé : voir la première ligne de ce fournisseur', remarque].filter(Boolean).join(' ; ')];
     return f.ibans.length
-      ? f.ibans.map((l, i) => [f.nom, f.siren, LIBELLE_ETAT_FOURNISSEUR[l.etat], l.nbFactures === null ? null : String(l.nbFactures), date(l.derniere), ...fin(i === 0)])
-      : [[f.nom, f.siren, null, null, '', ...fin(true)]];
+      ? f.ibans.map((l, i) => [f.nom, f.siren, LIBELLE_ETAT_FOURNISSEUR[l.etat], l.nbFactures === null ? null : String(l.nbFactures), date(l.derniere), ...fin(i === 0), f.nomCourt ?? ''])
+      : [[f.nom, f.siren, null, null, '', ...fin(true), f.nomCourt ?? '']];
   });
   return construireCsv(ENTETES_FOURNISSEURS, lignes);
 }

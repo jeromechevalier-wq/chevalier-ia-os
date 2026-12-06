@@ -78,7 +78,9 @@ export function modeleFiche({ liste, refId, lignes = [], surcouts = null, fenetr
     // « En trop / an » : la base compare-t-elle le même moins cher ? Le moins cher lui-même : 0 € (enTropDe, le MÊME calcul que la fenêtre « Groupe »).
     const enTrop = enTropDe({ id, moinsCher, compare, comparaison, cartes, refId, periodeMois });
     return {
-      id, lettre: l.lettre, rang: l.rang, fournisseur: x.fournisseur, designation: x.article.designation, reference: x.article.reference ?? null, unite: x.article.unite ?? null,
+      id, lettre: l.lettre, rang: l.rang, fournisseur: x.fournisseur, designation: x.article.designation,
+      // 062 : ce qui s'affiche (nom court sinon vrai nom) ; `fournisseur` et `designation` restent les vrais noms.
+      fournisseurId: x.article.fournisseur_id ?? null, nomCourt: x.article.nom_court ?? null, designationAffichee: x.designationAffichee ?? x.article.designation, fournisseurAffiche: x.fournisseurAffiche ?? x.fournisseur, reference: x.article.reference ?? null, unite: x.article.unite ?? null,
       coefficient: x.rapprochement.coefficient, prixNet: net(x) ?? null, prix: p, ecart, moinsCher, depense: siennes.length ? n2(siennes.reduce((t, y) => t + y.montant_ht, 0)) : null,
       enTrop, quantite: siennes.reduce((t, y) => t + quantiteRef(y, x.rapprochement.coefficient), 0),
     };

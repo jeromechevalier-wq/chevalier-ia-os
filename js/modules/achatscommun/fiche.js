@@ -86,8 +86,26 @@ export function creerFiche({ lignes, surEnregistrer = null, surAnnuler = null, m
         const champ = h(long ? 'textarea' : 'input', { type: long ? null : 'text', class: `af-champ-fiche${long ? ' af-champ-long' : ''}${l.classe ? ` ${l.classe}` : ''}`, value: l.saisie ?? (l.valeur === '—' ? '' : l.valeur), placeholder: l.placeholder ?? '', 'aria-label': l.libelle, autocomplete: 'off', spellcheck: false, dataset: { champ: l.cle },
           style: long ? { height: `${hauteur}px` } : null,
           onkeydown: (e) => { if (e.key === 'Enter' && !e.isComposing) { e.preventDefault(); void enregistrer(); } } }); // Entrée enregistre, même dans le champ sur plusieurs lignes (il ne garde aucun retour à la ligne)
-        champs.set(l.cle, champ);
-        case_ = champ;
+        // 062 (nom court) : un champ peut porter une longueur maximale (`maxlength`) avec son compteur « N / max » DANS le champ, une aide, un avertissement non bloquant
+        // (`avertir(texte)` : une phrase ou rien) et être grisé avec sa raison (`desactive`) : un champ grisé n'est jamais envoyé.
+        if (l.desactive) {
+          champ.disabled = true; champ.placeholder = l.placeholder ?? '';
+          case_ = h('span', { class: 'af-champ-groupe' }, champ, h('small', { class: 'aide af-champ-aide', dataset: { role: `raison-${l.cle}` } }, l.desactive));
+        } else if (l.maxlength && !long) {
+          champ.maxLength = l.maxlength;
+          const compteur = h('span', { class: 'af-champ-compteur', 'aria-hidden': 'true', dataset: { role: `compteur-${l.cle}` } });
+          const avertissement = h('small', { class: 'af-champ-avertissement', role: 'status', hidden: true, dataset: { role: `avertissement-${l.cle}` } });
+          const majCompteur = () => {
+            compteur.textContent = `${[...champ.value].length} / ${l.maxlength}`;
+            const mot = l.avertir ? l.avertir(champ.value) : null;
+            avertissement.textContent = mot ? `Attention : ${mot.charAt(0).toLowerCase()}${mot.slice(1)}` : '';
+            avertissement.hidden = !mot;
+          };
+          champ.addEventListener('input', majCompteur); majCompteur();
+          champs.set(l.cle, champ);
+          case_ = h('span', { class: 'af-champ-groupe' }, h('span', { class: 'af-champ-avec-compteur' }, champ, compteur),
+            l.aide ? h('small', { class: 'aide af-champ-aide', dataset: { role: `aide-${l.cle}` } }, l.aide) : null, avertissement);
+        } else { champs.set(l.cle, champ); case_ = champ; }
       } else {
         // Règle du 02/12/2026 (« – » suivi d'un ⓘ) : une ligne qui ne se modifie pas ici et dont la valeur manque (`l.manque` : le texte de la bulle) montre « – ⓘ ».
         // Cas 9 tranché par Jérôme : un champ MODIFIABLE vide est un champ à remplir, pas une donnée manquante : son affichage ne change pas. La valeur de la ligne

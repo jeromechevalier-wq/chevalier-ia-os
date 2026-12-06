@@ -125,7 +125,7 @@ function construireAssociation({ depart, reference, occupees, nbArticlesDe, refe
   let etaitEnConfirmation = false;
   let fermerFenetre = () => {};
   let titreFenetre = null;
-  const titreDeLaFenetre = () => (photo.length === 1 && !reference ? `Article fournisseur : ${photo[0].article.designation}` : `Article interne : ${nom.trim() || reference?.nom || ''}`);
+  const titreDeLaFenetre = () => (photo.length === 1 && !reference ? `Article fournisseur : ${photo[0].designationAffichee ?? photo[0].article.designation}` : `Article interne : ${nom.trim() || reference?.nom || ''}`);
 
   // ---------------------------------------------------------------- éléments (construits une fois)
   const champNom = h('input', { class: 'champ', type: 'text', autocomplete: 'off', maxlength: 200, value: nom, 'aria-describedby': `${uid}-nom-message`, dataset: { role: 'assoc-nom' },
@@ -183,7 +183,7 @@ function construireAssociation({ depart, reference, occupees, nbArticlesDe, refe
   const refusRestants = new Map([...(refus?.parArticle ?? new Map()).entries()].map(([k, v]) => [k, [...v]]));
   const lignes = new Map();
   let rangInitial = 0;
-  const qui = (x) => `${x.article.designation}, ${x.fournisseur}`;
+  const qui = (x) => `${x.designationAffichee ?? x.article.designation}, ${x.fournisseurAffiche ?? x.fournisseur}`; // 062 : ce qu'on voit (le vrai nom reste la donnée)
   const majSaisie = (id, morceau) => { erreur = null; info = null; confirmer = false; saisies = { ...saisies, [id]: { ...(saisies[id] ?? { coche: true, coefficient: '' }), ...morceau } }; actualiser(); };
   for (const x of photo) {
     const id = x.article.id;
@@ -379,7 +379,7 @@ function construireAssociation({ depart, reference, occupees, nbArticlesDe, refe
       const { p, net, k } = prixDe.get(id);
       const nonLu = prix === 'erreur';
       const chiffre = prixLus ? prix.chiffres.get(id) ?? null : null;
-      const rangee = { lettre: l.lettre, rang: l.rang, fournisseur: l.x.fournisseur, designation: l.x.article.designation, moinsCher, prix: p ?? (k === null ? net : null) };
+      const rangee = { lettre: l.lettre, rang: l.rang, fournisseur: l.x.fournisseur, fournisseurAffiche: l.x.fournisseurAffiche ?? l.x.fournisseur, designation: l.x.article.designation, designationAffichee: l.x.designationAffichee ?? l.x.article.designation, moinsCher, prix: p ?? (k === null ? net : null) };
       rangee.ecart = compare && !moinsCher ? ecartDe(p, prixMin) : null;
       rangee.depense = chiffre?.depense ?? null;
       let enTrop;
