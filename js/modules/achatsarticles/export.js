@@ -35,11 +35,13 @@ export function ligneCsv(x) {
 /** `surcoutDe` (facultatif, bouton de l'écran seulement) : x → { valeur, remarque } ; ajoute les colonnes « Surcoût sur un an » (chiffre arrondi comme l'écran, vide s'il manque) et « Remarque surcoût » (pourquoi il manque). */
 export const ENTETES_NEGOCIATION = ['État', 'Sans nouvelles depuis (jours)'];
 /** `negociationDe` (facultatif, bouton de l'écran) : x → { etat, jours } ; ajoute les deux colonnes de négociation. */
-export const articlesCsv = (liste, surcoutDe = null, negociationDe = null) => construireCsv(
-  [...ENTETES, ...(negociationDe ? ENTETES_NEGOCIATION : []), ...(surcoutDe ? ENTETES_SURCOUT : [])],
+export const ENTETES_AVOIR = ['Avoir envisageable (€)', 'Remarque avoir'];
+/** `avoirDe` (facultatif, bouton de l'écran) : x → { valeur, remarque } ; deux colonnes à la fin. */
+export const articlesCsv = (liste, surcoutDe = null, negociationDe = null, avoirDe = null) => construireCsv(
+  [...ENTETES, ...(negociationDe ? ENTETES_NEGOCIATION : []), ...(surcoutDe ? ENTETES_SURCOUT : []), ...(avoirDe ? ENTETES_AVOIR : [])],
   liste.map((x) => {
-    const s = surcoutDe?.(x), n = negociationDe?.(x);
-    return [...ligneCsv(x), ...(n ? [n.etat, n.jours] : []), ...(s ? [s.valeur, s.remarque] : [])];
+    const s = surcoutDe?.(x), n = negociationDe?.(x), v = avoirDe?.(x);
+    return [...ligneCsv(x), ...(n ? [n.etat, n.jours] : []), ...(s ? [s.valeur, s.remarque] : []), ...(v ? [v.valeur, v.remarque] : [])];
   }));
 
 /** Nom du fichier : articles-AAAA-MM-JJ.csv (date de Paris). */
@@ -61,9 +63,9 @@ export const listeDepuisDonnees = (d) => construireListe(d.articles, d.rapproche
 
 
 /** Exporte `liste` (déjà construite). Renvoie true si le fichier est parti. */
-export function exporterListe(liste, { telecharger = telechargerCsv, maintenant = new Date(), prevenir = toast, surcoutDe = null, negociationDe = null } = {}) {
+export function exporterListe(liste, { telecharger = telechargerCsv, maintenant = new Date(), prevenir = toast, surcoutDe = null, negociationDe = null, avoirDe = null } = {}) {
   try {
-    telecharger(nomFichier(maintenant), articlesCsv(liste, surcoutDe, negociationDe));
+    telecharger(nomFichier(maintenant), articlesCsv(liste, surcoutDe, negociationDe, avoirDe));
     prevenir(`${liste.length} article${liste.length > 1 ? 's' : ''} exporté${liste.length > 1 ? 's' : ''}`);
     return true;
   } catch (e) {

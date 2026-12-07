@@ -330,6 +330,8 @@ export const CRITERES_TRI_FOURNISSEURS = Object.freeze([
   { id: 'negociation', libelle: 'Négociations', sens: 'desc', menu: false },
   // « Sans nouvelles depuis » (07/12/2026) : le silence le plus long d'abord ; sans négociation ou date illisible : en dernier, dans les deux sens.
   { id: 'nouvelles', libelle: 'Sans nouvelles depuis', sens: 'desc', menu: false },
+  // « Avoir envisageable » : le plus gros montant d'abord ; sans montant : en dernier, dans les deux sens.
+  { id: 'avoir', libelle: 'Avoir envisageable', sens: 'desc', menu: false },
   // A39 : critères de colonne seulement (absents du menu « Trier par », sauf quand ils sont le critère courant). État : le plus à risque d'abord.
   { id: 'iban', libelle: 'IBAN', sens: 'asc', menu: false },
   { id: 'etat', libelle: 'État', sens: 'asc', menu: false },
@@ -349,7 +351,7 @@ export function lireTriFournisseurs(texte) {
 }
 
 /** Tri stable. `defaut` : l'ordre de `fournisseursDepuis` (inversable). Une valeur absente est rangée en dernier dans les deux sens. */
-export function trierFournisseurs(lignes, tri, valeurSurcout = () => null, valeurTotal = () => null, valeurNegociation = () => null, valeurNouvelles = () => null) {
+export function trierFournisseurs(lignes, tri, valeurSurcout = () => null, valeurTotal = () => null, valeurNegociation = () => null, valeurNouvelles = () => null, valeurAvoir = () => null) {
   const signe = tri.sens === 'asc' ? 1 : -1;
   const cle = (l) => {
     switch (tri.critere) {
@@ -360,12 +362,13 @@ export function trierFournisseurs(lignes, tri, valeurSurcout = () => null, valeu
       case 'total': return valeurTotal(l) ?? null; // montant non lu : en dernier
       case 'negociation': { const n = valeurNegociation(l); return typeof n === 'number' && n > 0 ? n : null; } // aucun article en négociation, ou nombre inconnu : en dernier
       case 'nouvelles': return valeurNouvelles(l) ?? null; // aucune négociation, ou date illisible : en dernier
+      case 'avoir': return valeurAvoir(l) ?? null; // sans montant : en dernier
       case 'iban': return l.montre?.iban ?? null;
       case 'etat': return l.etat ? rangEtat(l.etat) : null; // sans IBAN : en dernier
       default: return null;
     }
   };
-  if (!['nom', 'factures', 'derniere', 'surcout', 'total', 'negociation', 'nouvelles', 'iban', 'etat'].includes(tri.critere)) return tri.sens === 'asc' ? [...lignes] : [...lignes].reverse();
+  if (!['nom', 'factures', 'derniere', 'surcout', 'total', 'negociation', 'nouvelles', 'avoir', 'iban', 'etat'].includes(tri.critere)) return tri.sens === 'asc' ? [...lignes] : [...lignes].reverse();
   return lignes
     .map((l, i) => ({ l, i, k: cle(l) }))
     .sort((a, b) => {

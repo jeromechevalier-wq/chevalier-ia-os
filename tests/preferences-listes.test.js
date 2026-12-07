@@ -266,3 +266,16 @@ test('CV5 le contenu lu est recopié : aucun champ inconnu n\'est perdu, ni à l
   const seul = apresChoixDeVue(COLONNES, { brut: { largeurs: 1 } }, SANS, ['nom', 'date', 'montant', 'statut']);
   assert.deepEqual(seul.contenu, { largeurs: 1 }, 'un champ inconnu seul : la ligne n\'est pas retirée');
 });
+
+test('AVL-5 colonne « sur demande » : elle n’apparaît d’elle-même que dans la vue qui la déclare, jamais dans une autre ni dans « Mes vues »', async () => {
+  const p = await import('../js/modules/achatscommun/preferences-listes.js');
+  const colonnes = [{ id: 'nom' }, { id: 'etat' }, { id: 'avoir', surDemande: true }];
+  const avant = { colonnes: ['nom', 'etat'], connues: ['nom', 'etat'] };
+  const tous = { id: 'tous' }, nego = { id: 'negociations', colonnes: ['nom', 'avoir'] };
+  assert.deepEqual(p.colonnesDeVueFournie(colonnes, {}, tous), ['nom', 'etat']);
+  assert.deepEqual(p.colonnesDeVueFournie(colonnes, {}, nego), ['nom', 'avoir']);
+  assert.deepEqual(p.colonnesDeVueFournie(colonnes, { choixListe: avant }, tous), ['nom', 'etat']);
+  assert.deepEqual(p.colonnesDeVueFournie(colonnes, { parVue: { negociations: avant } }, nego), ['nom', 'etat', 'avoir']);
+  assert.deepEqual(p.colonnesVisibles(colonnes, avant), ['nom', 'etat']); // une vue enregistrée garde ses colonnes
+  assert.deepEqual(p.colonnesDeVueFournie(colonnes, { parVue: { negociations: p.contenuColonnes(colonnes, ['nom']) } }, nego), ['nom']); // décochée : elle reste cachée
+});

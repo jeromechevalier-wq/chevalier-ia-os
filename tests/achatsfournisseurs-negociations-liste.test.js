@@ -80,13 +80,13 @@ describe('R4 phrase de la vue', () => {
 describe('N10 export', () => {
   const lignesCsv = (neg) => fournisseursCsv(liste, null, null, neg).split('\r\n').filter(Boolean);
   test('N10 « Articles en négociation » à sa place, « Articles à décider » et « Articles terminés » à la fin ; vide sans article', () => {
-    assert.deepEqual([ENTETES_FOURNISSEURS.at(-4), ...ENTETES_FOURNISSEURS.slice(-2)], ['Articles en négociation', 'Articles à décider', 'Articles terminés']);
+    assert.deepEqual([ENTETES_FOURNISSEURS.at(-5), ...ENTETES_FOURNISSEURS.slice(-3)], ['Articles en négociation', 'Articles à décider', 'Articles terminés', 'Avoir envisageable (€)']);
     const l = lignesCsv({ lues: true, valeurDe: valeur, comptesDe: (x) => comptesCsv(ligneDe(x)) });
-    assert.deepEqual(l.slice(1).map((x) => { const c = x.split(';'); return [c.at(-4), c.at(-2), c.at(-1)]; }), [['1', '', ''], ['2', '1', ''], ['', '', '1']]);
+    assert.deepEqual(l.slice(1).map((x) => { const c = x.split(';'); return [c.at(-5), c.at(-3), c.at(-2)]; }), [['1', '', ''], ['2', '1', ''], ['', '', '1']]);
   });
   test('N10 nombre non lu : colonnes vides et « Remarque » le dit', () => {
     const l = lignesCsv({ lues: false });
-    assert.ok(l.slice(1).every((x) => x.endsWith(';;;;') && x.includes('Articles en négociation, à décider et terminés : pas disponible pour l’instant')));
+    assert.ok(l.slice(1).every((x) => x.endsWith(';;;;;') && x.includes('Articles en négociation, à décider et terminés : pas disponible pour l’instant')));
   });
 });
 

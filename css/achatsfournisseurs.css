@@ -77,6 +77,7 @@
 /* Colonnes « En négociation » et « Sans nouvelles depuis » : au-delà de 30 jours, trait rouge ET les mots « à relancer » (jamais la couleur seule). */
 .tableau-fournisseurs td.col-negociation { font-variant-numeric: tabular-nums; }
 .tableau-fournisseurs td.col-nouvelles { font-variant-numeric: tabular-nums; }
+.tableau-fournisseurs td.col-avoir { font-variant-numeric: tabular-nums; }
 .tableau-fournisseurs td.col-nouvelles-relancer { box-shadow: inset 3px 0 0 var(--retard); }
 .tableau-fournisseurs .sn-jours { display: block; font-weight: var(--poids-moyen); }
 .tableau-fournisseurs .sn-relancer { color: var(--retard); }
@@ -96,6 +97,8 @@
   .tableau-fournisseurs th.col-negociation .entete-colonne { flex-wrap: wrap; max-inline-size: 11ch; row-gap: 0; }
   .tableau-fournisseurs th.col-nouvelles .entete-colonne { max-inline-size: 13ch; }
   .tableau-fournisseurs td.col-nouvelles { max-inline-size: 16ch; }
+  .tableau-fournisseurs th.col-avoir .entete-colonne { max-inline-size: 18ch; }
+  .tableau-fournisseurs td.col-avoir { max-inline-size: 16ch; }
   /* La colonne « Sans nouvelles depuis » (07/12/2026) prend sa place sur « dernière le … » (Factures), qui passe sur deux lignes. */
   .tableau-fournisseurs td.col-factures .aide { display: block; max-inline-size: 12ch; }
   /* Réserve de largeur (07/12/2026) : il ne restait qu'une dizaine de pixels, et le texte de Linux, un peu plus large, faisait dépasser. Les icônes des deux colonnes de montants peuvent passer à la ligne. */
