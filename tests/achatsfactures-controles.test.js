@@ -835,7 +835,9 @@ test('1 sans bloc destinataire : « indisponible » avec sa phrase, jamais vert'
 test('2 extraction réduite, valeurs numériques ou fournisseur absent : aucun contrôle ne plante, et un contrôle sans donnée n’est jamais « ok »', () => {
   const controles = controler(factureReduite(), [], [], [{}], []);
   const etat = Object.fromEntries(controles.map((c) => [c.id, c.etat]));
-  for (const id of ['totaux', 'siret', 'destinataire', 'iban', 'iban-historique', 'iban-partage']) expect([id, etat[id] === 'ok']).toEqual([id, false]);
+  // Les totaux de cette extraction sont lus (rangés « total_* ») : contrôlés depuis le 07/12/2026 ; les autres contrôles n'ont pas leur donnée.
+  expect(etat.totaux).toBe('ok');
+  for (const id of ['siret', 'destinataire', 'iban', 'iban-historique', 'iban-partage']) expect([id, etat[id] === 'ok']).toEqual([id, false]);
   expect(sirenDe({ fournisseur: { siret: 12345678200010 } })).toBe('123456782');
   expect(sirenDe({})).toBe(null);
   expect(numeroNormalise(12)).toBe('12');

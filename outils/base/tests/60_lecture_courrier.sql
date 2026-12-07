@@ -211,6 +211,8 @@ create or replace function pg_temp.droits_lecture_attendus() returns text langua
       'date_facture', 'montant_ht', 'montant_tva', 'montant_ttc', 'type_document', 'extraction', 'extraction_erreur']) c
     union all select 'colonne:factures_lectures_courrier.' || c || ':INSERT' from unnest(array['scan_id', 'essai', 'geste']) c
     union all select 'colonne:factures_identite.' || c || ':UPDATE' from unnest(array['fournisseur_siren', 'numero_normalise']) c
+    -- 069 : la fiche d'un document suivant du même fichier (ces deux colonnes seulement), et le repère lu par le serveur
+    union all select 'colonne:factures_identite.' || c || ':INSERT' from unnest(array['fournisseur_siren', 'numero_normalise']) c
     union all select 'colonne:' || t || '.archive_le:UPDATE' from unnest(array['lignes_facture_lues', 'lignes_facture_articles']) t
     union all select 'colonne:lignes_facture_lues.' || c || ':INSERT' from unnest(array['facture_id', 'scan_id', 'position', 'reference_fournisseur', 'designation', 'quantite', 'unite',
       'prix_unitaire_ht', 'remise_pct', 'montant_ht', 'taux_tva']) c
@@ -222,7 +224,7 @@ create or replace function pg_temp.droits_lecture_attendus() returns text langua
       'par_ou_courant()', 'socle_par_ou()', 'socle_id_fige()', 'journal_qui_verifie()', 'qui_verifie()',
       -- ce que traverse l'écriture du scan et des lignes
       'est_source_nom_valide(text)', 'cles_facture(jsonb,text)', 'luhn_valide(text)', 'cles_lues_facture(uuid)', 'factures_recaler_cles(uuid)', 'statut_de_facture(uuid)',
-      'remplacer_lignes_facture(uuid,jsonb,text,uuid)', 'normaliser_texte(text)', 'normaliser_unite(text)', 'journaliser_modification(text,uuid,text,text,uuid,jsonb,jsonb)']) f) s
+      'lecture_plusieurs_documents()', 'remplacer_lignes_facture(uuid,jsonb,text,uuid)', 'normaliser_texte(text)', 'normaliser_unite(text)', 'journaliser_modification(text,uuid,text,text,uuid,jsonb,jsonb)']) f) s
 $$;
 do $$
 declare v_en_trop text; v_manque text;
@@ -243,7 +245,7 @@ set role robot_lecture;
 do $$
 declare r record; v_essais int := 0; v_etat text;
   v_lit text[] := array['factures_scans', 'factures_lectures_courrier', 'factures_identite', 'factures_decisions', 'factures_corrections', 'lignes_facture', 'lignes_facture_lues', 'lignes_facture_articles'];
-  v_ajoute text[] := array['factures_scans', 'factures_lectures_courrier', 'couts_ia', 'lignes_facture_lues', 'journal_modifications'];
+  v_ajoute text[] := array['factures_scans', 'factures_lectures_courrier', 'couts_ia', 'lignes_facture_lues', 'journal_modifications', 'factures_identite'];  -- factures_identite : 069
 begin
   for r in select c.relname, c.relkind from pg_class c where c.relnamespace = 'public'::regnamespace and c.relkind in ('r', 'p', 'v', 'm') order by 1 loop
     begin

@@ -24,6 +24,7 @@ import { ACTION_LANCER_LECTURE } from './achats-pont-courrier.js';
 import { lireFacture, ErreurIaTransitoire, MODELE_LECTURE_FACTURES, MODELE_SECOURS_FACTURES } from './lecture-factures/moteur.js';
 import { creerClientIA, STATUTS_REFUS } from './lecture-factures/client-ia.js';
 import { dollarsEnEuros, TAUX_DOLLAR_EN_EURO, TAUX_DOLLAR_EN_EURO_DATE } from './lecture-factures/conversion.js';
+import { identiteDestinataire } from '../../partage/achats-identite.js';
 import { randomUUID } from 'node:crypto';
 
 export const MESSAGE_ACCES_REFUSE = 'Accès à la base refusé.';
@@ -69,7 +70,9 @@ const SQL_A_LIRE = 'select s.id, s.facture_id, s.fichier_path, s.piece_jointe fr
   + 'and not exists (select 1 from public.factures_scans l where l.source_nom = \'lecture:courrier\' and left(l.source_ref, 36) = s.id::text) '
   // Un scan qui attend son prochain essai ne prend pas une des 10 places.
   + `and not exists (select 1 from public.factures_lectures_courrier w where w.scan_id = s.id and ${enAttente('w')}) `
-  + 'and public.statut_de_facture(s.facture_id) = \'a_valider\' order by s.rang limit $1';
+  // Une facture déjà décidée n'est plus lue, sauf UNE fois (migration 069, aucun essai encore) pour les documents suivants de son PDF, lus par code et sans IA.
+  + 'and (public.statut_de_facture(s.facture_id) = \'a_valider\' or (to_regprocedure(\'public.lecture_plusieurs_documents()\') is not null '
+  + 'and not exists (select 1 from public.factures_lectures_courrier d where d.scan_id = s.id))) order by s.rang limit $1';
 const SQL_SCAN_DE_FICHE = 'select s.id, s.facture_id, s.fichier_path, s.piece_jointe from public.factures_scans s '
   + 'where s.facture_id = $1 and s.source_nom = \'courriel:courrier\' and s.facture_id is not null and s.fichier_path is not null order by s.rang limit 1';
 const SQL_VERROU_ESSAYE = 'select pg_try_advisory_xact_lock(hashtextextended($1, 0)) as pris';
@@ -80,6 +83,12 @@ const SQL_DERNIER_ESSAI = `select l.essai, ${enAttente('l')} as recent from publ
 const SQL_COMMENCEE = 'insert into public.factures_lectures_courrier (scan_id, essai, geste) values ($1, $2, \'commencee\')';
 const SQL_SCAN_LECTURE = 'insert into public.factures_scans (source_nom, source_ref, facture_id, fichier_path, piece_jointe, fournisseur, numero, date_facture, montant_ht, montant_tva, montant_ttc, type_document, extraction, extraction_erreur) '
   + 'values (\'lecture:courrier\', $1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12::jsonb, $13)';
+// Plusieurs documents dans un même PDF (migration 069) : sans elle, rien n'est tenté et la fiche du PDF le signale.
+const SQL_PLUSIEURS = 'select to_regprocedure(\'public.lecture_plusieurs_documents()\') is not null as ok';
+const SQL_DEJA_LA = 'select i.id from public.factures_identite i, public.cles_facture($1::jsonb, $2) k where i.fournisseur_siren = k.siren and i.numero_normalise = k.numero_normalise limit 1';
+// Le document suivant d'un PDF : sans fiche (la base la crée), référence « <scan du tri>/<essai>/<rang du document> ».
+const SQL_SCAN_SUIVANT = 'insert into public.factures_scans (source_nom, source_ref, fichier_path, piece_jointe, fournisseur, numero, date_facture, montant_ht, montant_tva, montant_ttc, type_document, extraction) '
+  + 'values (\'lecture:courrier\', $1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11::jsonb) returning facture_id';
 const SQL_LIGNES = 'select public.remplacer_lignes_facture($1, $2::jsonb, $3, null) as n';
 const SQL_COUT = 'insert into public.couts_ia (courriel_id, cle_fiche, piece_jointe, workflow, etape, declencheur, nb_elements, modele, jetons_entree, jetons_sortie, cle_openrouter, cout_eur, taux_usd_eur, date_taux, source_nom, source_ref) '
   + 'values (null, $1, $2, \'lecture-factures\', $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, \'openrouter\', $13)';
@@ -107,7 +116,7 @@ function traduire(e) {
  */
 export function creerServiceLecture({
   lireConfiguration, ouvrirConnexion, stockage, lireSecret, modele = MODELE_LECTURE_FACTURES, modeleSecours = MODELE_SECOURS_FACTURES,
-  creerClient = ({ cle }) => creerClientIA({ cle }), maintenant = Date.now, journal = () => {},
+  creerClient = ({ cle }) => creerClientIA({ cle }), maintenant = Date.now, journal = () => {}, lireIdentite = null, chercherEntreprise = null,
 }) {
   if (!stockage || typeof stockage.lire !== 'function') throw new TypeError('creerServiceLecture : stockage.lire est obligatoire');
   if (typeof lireSecret !== 'function') throw new TypeError('creerServiceLecture : lireSecret est obligatoire');
@@ -120,8 +129,13 @@ export function creerServiceLecture({
     return acces.dansTransaction(config, ROBOT, false, async (cx) => {
       if (!(await cx.interroger(SQL_VERROU_ESSAYE, [`lecture_courrier:${espace}:${scan.id}`])).rows[0]?.pris) return { etat: 'passe' };   // quelqu'un lit déjà ce scan : on passe, sans attendre
       if ((await cx.interroger(SQL_LUE, [scan.id])).rows[0]?.lue) return { etat: 'deja_lue' };
-      if ((await cx.interroger(SQL_STATUT, [scan.facture_id])).rows[0]?.statut !== 'a_valider') return { etat: 'decidee' };   // une facture décidée ne reçoit plus de lignes
+      const decidee = (await cx.interroger(SQL_STATUT, [scan.facture_id])).rows[0]?.statut !== 'a_valider';
       const dernier = (await cx.interroger(SQL_DERNIER_ESSAI, [scan.id])).rows[0] ?? null;
+      if (decidee) {   // une facture décidée ne reçoit plus de lignes ; les AUTRES documents de son PDF sont cherchés une seule fois
+        if (dernier || !(await cx.interroger(SQL_PLUSIEURS)).rows[0]?.ok) return { etat: 'decidee' };
+        await cx.interroger(SQL_COMMENCEE, [scan.id, 1]);
+        return { etat: 'reserve', essai: 1, decidee: true };
+      }
       if (dernier?.recent) return { etat: 'en_cours' };
       if (dernier && Number(dernier.essai) >= ESSAIS_MAX) {
         // 7b.15 bis : trois essais sans résultat → aucun nouvel appel à l'IA ; un scan « lecture:courrier » en erreur ferme l'affaire.
@@ -147,6 +161,67 @@ export function creerServiceLecture({
     if (appels?.length) await acces.dansTransaction(config, ROBOT, false, (cx) => ecrireCouts(cx, config, scan, essai, appels, declencheur, nbElements));
   };
 
+  const nonSaisi = (d) => ({ numero: d.numero, date: d.date_facture, total_ht: d.montant_ht, type_document: d.type_document });
+
+  /**
+   * Les documents 2, 3... d'un même PDF : une fiche chacun, dans la MÊME transaction que le premier (tout ou rien ; rejouée, la lecture est déjà là : rien de doublé).
+   * Un document dont le fournisseur et le numéro sont déjà une facture n'est pas ajouté. Sans la migration 069, aucun n'est ajouté et la première fiche les liste (jamais de perte silencieuse).
+   */
+  async function ecrireSuivants(cx, scan, essai, lu) {
+    if (!(await cx.interroger(SQL_PLUSIEURS)).rows[0]?.ok) {
+      lu.scan.extraction.avertissements = [...(lu.scan.extraction.avertissements ?? []), 'documents_non_saisis'];
+      lu.scan.extraction.documents_non_saisis = lu.autres.map(({ scan: d }) => nonSaisi(d));
+      return;
+    }
+    for (const [i, { scan: d, lignes }] of lu.autres.entries()) {
+      const extraction = JSON.stringify(d.extraction);
+      if ((await cx.interroger(SQL_DEJA_LA, [extraction, d.numero])).rows.length) continue;
+      // Un point de reprise par document : son échec ne perd ni le premier ni les essais ; il est listé « non saisi ».
+      await cx.interroger('savepoint document_suivant');
+      try {
+        const fiche = (await cx.interroger(SQL_SCAN_SUIVANT, [`${scan.id}/${essai}/${i + 2}`, scan.fichier_path, scan.piece_jointe,
+          d.fournisseur, d.numero, d.date_facture, d.montant_ht, d.montant_tva, d.montant_ttc, d.type_document, extraction])).rows[0].facture_id;
+        if (lignes.length) await cx.interroger(SQL_LIGNES, [fiche, JSON.stringify(lignes), UTILISATEUR_ROBOT_LECTURE]);
+        await cx.interroger('release savepoint document_suivant');
+      } catch (e) {
+        await cx.interroger('rollback to savepoint document_suivant');
+        journal({ action: 'lecture_planifiee', statut: 'erreur', code: `document_non_saisi:${String(e?.code ?? 'inconnu').slice(0, 10)}` });
+        const x = lu.scan.extraction;
+        x.avertissements = [...new Set([...(x.avertissements ?? []), 'documents_non_saisis'])];
+        x.documents_non_saisis = [...(x.documents_non_saisis ?? []), nonSaisi(d)];
+      }
+    }
+  }
+
+  /** L'identité de l'espace (SIREN, SIRET), pour ne jamais la prendre pour celle d'un fournisseur. Illisible : null, la lecture continue. */
+  async function identiteEspace() {
+    if (typeof lireIdentite !== 'function') return null;
+    try {
+      const { fiche, ancien } = await lireIdentite();
+      const i = identiteDestinataire(fiche, ancien);
+      return i ? { siren: i.siren ?? null, siret: i.siret ?? null } : null;
+    } catch { return null; }
+  }
+
+  /**
+   * L'annuaire officiel (le contrôle « SIRET du fournisseur » le lit dans `extraction.annuaire`) : après la lecture, hors de toute transaction, une fois par numéro. Délai court (4 s) ;
+   * une panne se range « non disponible » (contrôle « non contrôlé ») : elle ne bloque rien et n'use aucun essai.
+   */
+  async function ajouterAnnuaire(lu) {
+    if (!lu.ok || typeof chercherEntreprise !== 'function') return;
+    const vus = new Map();
+    for (const { scan: s } of [lu, ...(lu.autres ?? [])]) {
+      const f = s.extraction.fournisseur;
+      const numero = f?.siret ?? f?.siren;
+      if (!numero) continue;
+      if (!vus.has(numero)) vus.set(numero, await Promise.resolve().then(() => chercherEntreprise(numero)).catch(() => null));
+      const r = vus.get(numero);
+      s.extraction.annuaire = r?.disponible
+        ? { interroge: true, disponible: true, trouve: r.trouve === true, actif: r.actif ?? null, denomination: r.nom ?? null }
+        : { interroge: true, disponible: false };
+    }
+  }
+
   /**
    * Étape 3 : les coûts d'abord, dans LEUR transaction (payés, donc notés quoi qu'il arrive ensuite), puis le scan de lecture et les lignes.
    * Rend 'lue', 'deja_lue' (une lecture a été écrite entre-temps) ou 'decidee' (la facture n'est plus « À valider ») : dans ces deux cas ni scan ni lignes.
@@ -156,8 +231,12 @@ export function creerServiceLecture({
     return acces.dansTransaction(config, ROBOT, false, async (cx) => {
       await cx.interroger(SQL_VERROU_ATTENDU, [`lecture_courrier:${config.espace}:${scan.id}`]);
       if ((await cx.interroger(SQL_LUE, [scan.id])).rows[0]?.lue) return 'deja_lue';
-      if ((await cx.interroger(SQL_STATUT, [scan.facture_id])).rows[0]?.statut !== 'a_valider') return 'decidee';
+      if ((await cx.interroger(SQL_STATUT, [scan.facture_id])).rows[0]?.statut !== 'a_valider') {
+        if (lu.ok && lu.autres?.length) await ecrireSuivants(cx, scan, essai, lu);   // les autres documents du PDF ne sont pas perdus
+        return 'decidee';
+      }
       const s = lu.ok ? lu.scan : null;
+      if (lu.ok && lu.autres?.length) await ecrireSuivants(cx, scan, essai, lu);
       await cx.interroger(SQL_SCAN_LECTURE, [`${scan.id}/${essai}`, scan.facture_id, scan.fichier_path, scan.piece_jointe,
         s?.fournisseur ?? null, s?.numero ?? null, s?.date_facture ?? null, s?.montant_ht ?? null, s?.montant_tva ?? null, s?.montant_ttc ?? null, s?.type_document ?? 'facture',
         s ? JSON.stringify(s.extraction) : null, lu.ok ? null : String(lu.erreur).slice(0, 300)]);
@@ -193,31 +272,60 @@ export function creerServiceLecture({
     })());
   }
 
+  /** La lecture SANS IA (code d'un fournisseur, Factur-X) : { lu, ia } où `ia` dit que l'IA aurait été appelée ; null si rien ne se lit sans elle. */
+  async function lireSansIA(config, scan) {
+    try {
+      const f = await stockage.lire(config.bucket, `factures/${scan.fichier_path}`);
+      if (!f?.contenu?.length) return null;
+      let ia = false;
+      const client = { completer: async () => { ia = true; throw new Error('sans IA'); } };
+      const lu = await lireFacture({ fichier: { nom: 'facture.pdf', octets: new Uint8Array(f.contenu) }, modele, modeleSecours, client, espace: await identiteEspace() });
+      return { lu, ia };
+    } catch { return null; }
+  }
+
   /** Lit UN scan de bout en bout (étapes 1, 2, 3). `client` : le client IA. Rend { resultat }. Une erreur inattendue remonte (l'appelant l'isole). */
   async function traiter(config, scan, client, declencheur, delais = DELAIS_IA_ROUTINE, controle = controleur(config, client, delais, declencheur)) {
+    let pret = null;   // une lecture déjà faite sans IA (code ou Factur-X)
     if (await aFaire(config, scan)) {
-      const refus = await controle();
-      if (refus) return { resultat: 'refusee', statut: refus };
+      // Le code d'abord : ce qui se lit sans IA ne demande ni sonde ni clé.
+      const seul = await lireSansIA(config, scan);
+      if (seul && !seul.ia) pret = seul.lu;
+      else {
+        const refus = client ? await controle() : 'cle';
+        if (refus) {
+          if (!(seul?.lu.ok && seul.lu.scan.extraction.lecture === 'code')) return { resultat: 'refusee', statut: refus };
+          pret = seul.lu;   // IA indisponible : la lecture par code reste, avec son alerte
+        }
+      }
     }
     const r = await reserver(config, scan);
     if (r.etat !== 'reserve') return { resultat: r.etat };
+    if (r.decidee) {
+      const lu = (await lireSansIA(config, scan))?.lu;
+      if (lu?.ok && lu.autres?.length) { await ajouterAnnuaire(lu); await ecrire(config, scan, r.essai, lu, declencheur); }
+      return { resultat: 'decidee' };
+    }
     // 2. Hors de toute transaction : le fichier, puis l'IA.
     // Le coût d'un appel est noté AVANT de lancer le suivant (une fonction coupée pendant le secours ne perd pas le premier).
     let notes = 0;
     const noterAppels = async (appels) => {
       try { await noterCouts(config, scan, r.essai, appels.slice(notes), declencheur, null); notes = appels.length; } catch { journal({ action: 'lecture_planifiee', statut: 'erreur', code: 'cout_non_note' }); }
     };
-    let lu;
+    let lu = pret;
     try {
-      const f = await stockage.lire(config.bucket, `factures/${scan.fichier_path}`);
-      if (!f || !f.contenu || f.contenu.length === 0) throw new ErreurIaTransitoire('fichier introuvable', []);
-      lu = await lireFacture({ fichier: { nom: 'facture.pdf', octets: new Uint8Array(f.contenu) }, modele, modeleSecours, delais, client, noterAppels });
+      if (!lu) {
+        const f = await stockage.lire(config.bucket, `factures/${scan.fichier_path}`);
+        if (!f || !f.contenu || f.contenu.length === 0) throw new ErreurIaTransitoire('fichier introuvable', []);
+        lu = await lireFacture({ fichier: { nom: 'facture.pdf', octets: new Uint8Array(f.contenu) }, modele, modeleSecours, delais, client, espace: await identiteEspace(), noterAppels });
+      }
     } catch (e) {
       if (!(e instanceof ErreurIaTransitoire)) throw e;
       // Aucune lecture écrite : la ligne « commencée » reste, la routine fera l'essai suivant. Seul le coût d'un premier appel qui avait répondu est noté.
       await noterCouts(config, scan, r.essai, e.appels.slice(notes), declencheur, null);
       return { resultat: 'a_reessayer', statut: e.statut ?? null };
     }
+    await ajouterAnnuaire(lu);
     const ecrit = await ecrire(config, scan, r.essai, { ...lu, appels: lu.appels.slice(notes) }, declencheur);
     return { resultat: ecrit === 'lue' && !lu.ok ? 'lue_en_erreur' : ecrit, secours: lu.secours === true };
   }
@@ -249,27 +357,28 @@ export function creerServiceLecture({
       throw e;
     }
     if (!scans.length) return rien('aucun_scan');
-    let client;
+    let client = null;   // sans clé, ce qui se lit sans IA est lu quand même
     try { client = await clientPour(config); } catch {
       journal({ action: 'lecture_planifiee', statut: 'erreur', code: 'cle_ia_absente', dureeMs: maintenant() - debut });
-      return { ...bilan, restants: scans.length, erreur: 'cle_ia_absente' };
+      bilan.erreur = 'cle_ia_absente';
     }
+    let refusDit = false;
     const controle = controleur(config, client, DELAIS_IA_ROUTINE, 'planifie');
     for (const [i, scan] of scans.entries()) {
-      if (maintenant() - debut > budgetMs) { bilan.restants = scans.length - i; break; }
+      if (maintenant() - debut > budgetMs) { bilan.restants += scans.length - i; break; }
       try {
         const { resultat, statut, secours } = await traiter(config, scan, client, 'planifie', DELAIS_IA_ROUTINE, controle);
         if (resultat === 'refusee') {   // clé, crédit ou modèle refusé : rien n'est consommé, tout reste à lire
-          journal({ action: 'lecture_planifiee', statut: 'erreur', code: `ia_refuse_${statut}` });
-          bilan.restants = scans.length - i;
-          break;
+          if (client && !refusDit) { refusDit = true; journal({ action: 'lecture_planifiee', statut: 'erreur', code: `ia_refuse_${statut}` }); }
+          bilan.restants += 1;
+          continue;   // les suivants qui se lisent sans IA le sont quand même
         }
         if (secours) bilan.secours += 1;   // combien de factures ont eu besoin du modèle de secours
         if (resultat === 'lue') bilan.lus += 1; else if (resultat === 'lue_en_erreur') bilan.lus_en_erreur += 1; else if (resultat === 'a_reessayer') {
           bilan.a_reessayer += 1;
           if (STATUTS_REFUS.includes(statut)) {   // refus du service d'IA (clé, solde, modèle) : inutile d'insister avec les autres scans
             journal({ action: 'lecture_planifiee', statut: 'erreur', code: `ia_refuse_${statut}` });
-            bilan.restants = scans.length - i - 1;
+            bilan.restants += scans.length - i - 1;
             break;
           }
         }
@@ -314,8 +423,8 @@ export function creerServiceLecture({
     if (!scan) refuser(new ErreurPorte(404, 'fiche_introuvable', MESSAGE_INTROUVABLE));
 
     // 3. La lecture, sous la voie `robot_lecture` : ses propres transactions. Un scan déjà lu ou en cours : rien n'est fait, sans erreur.
-    let client;
-    try { client = await clientPour(config); } catch { refuser(new ErreurPorte(503, 'lecture_non_reglee', MESSAGE_LECTURE_NON_REGLEE)); }
+    let client = null;
+    try { client = await clientPour(config); } catch { /* sans clé : seule une lecture sans IA est possible (sinon « refusee » plus bas) */ }
     let resultat;
     try { resultat = (await traiter(config, scan, client, 'manuel', DELAIS_IA_ECRAN)).resultat; } catch (e) { refuser(traduire(e)); }
     if (resultat === 'refusee') refuser(new ErreurPorte(503, 'lecture_non_reglee', MESSAGE_LECTURE_NON_REGLEE));
