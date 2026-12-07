@@ -10,6 +10,7 @@ import { ENTETES_FOURNISSEURS, fournisseursCsv, comptesCsv } from '../js/modules
 import { lireTotauxNegociations } from '../js/modules/achatscommun/negociations-donnees.js';
 import { lireBasePartagee, oublierStatutsPartages, lireStatutsFournisseurs, nombreFournisseursEnCours, statutsParFournisseur, STATUTS_EN_COURS } from '../js/modules/achatscommun/statuts-fournisseurs.js';
 import { lignesEcran } from '../js/modules/achatscommun/negociations-lignes.js';
+import { texteVue, vueParId } from '../js/modules/achatsfournisseurs/vues.js';
 import { entreesAllumees } from '../js/os/postes-coque.js';
 import { blocsDuMenu } from '../js/os/registre.js';
 
@@ -63,6 +64,15 @@ describe('N30 statuts, nombre et silence par fournisseur', () => {
     assert.equal(nombreFournisseursEnCours(r), liste.filter((x) => filtrerFournisseurs([x], avec, undefined, (y) => r.get(y.fournisseurId)).length).length, '2 le chiffre du menu = les lignes du filtre');
     assert.equal(nombreFournisseursEnCours(null), null);
     assert.equal(statutsParFournisseur({ negociations, journal: null }, maintenant).get('a').inactivite, null);
+  });
+});
+
+describe('R4 phrase de la vue', () => {
+  test('R4 « Terminé » seul coché est dit « terminé », jamais « tous les fournisseurs »', () => {
+    const vue = vueParId('negociations');
+    assert.equal(texteVue({ statuts: ['termine'] }, vue), 'au moins un article terminé');
+    assert.equal(texteVue({ statuts: [...STATUTS_EN_COURS, 'termine'] }, vue), 'au moins un article à décider, à négocier ou en négociation');
+    assert.equal(texteVue({ statuts: [] }, vue), 'tous les fournisseurs');
   });
 });
 
