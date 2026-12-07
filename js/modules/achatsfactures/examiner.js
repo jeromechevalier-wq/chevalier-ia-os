@@ -25,9 +25,9 @@ import { dessinerBandeauxPrix } from './bandeau-prix.js';
 import { champOuTiret } from './courriel.js';
 import { ouManque } from '../achatscommun/donnee-manquante.js';
 import { alerteNomFournisseur, offreRouverture, offreLiaison, construireCorps, motifValide, MOTIF_MIN, MESSAGE_ROUVERTE, MESSAGE_RELIEE, CODES_LIAISON_PERIMEE,
-  BULLE_AUCUN_CHANTIER, BULLE_AGENCE_MANQUANTE, AIDE_ACCEPTER_GRISE, AIDE_SANS_CHANTIER, PHRASE_ARCHIVEE, PHRASE_LIAISON_ARCHIVEE, TEXTE_CONFIRMATION,
+  BULLE_AUCUN_CHANTIER, BULLE_AGENCE_MANQUANTE, MENTION_REPRISE, AIDE_ACCEPTER_GRISE, AIDE_SANS_CHANTIER, PHRASE_ARCHIVEE, PHRASE_LIAISON_ARCHIVEE, TEXTE_CONFIRMATION,
   offreChangementChantier, MESSAGE_CHANTIER_CHANGE, RAISON_CHANGEMENT_SUPABASE, PHRASE_MEME_CHANTIER, CODES_CHANGEMENT_PERIME } from './decision.js';
-import { filtrerOptions, optionsChantiers, optionsAgences, preselectionAgence, champsAgenceDepuis, decouperSurligne, libelleAgence, phraseChantierFerme, libelleChantier, LETTRES_FILTRE } from './agences.js';
+import { filtrerOptions, optionsChantiers, optionsAgences, preselectionAgence, champsAgenceDepuis, decouperSurligne, libelleAgence, repriseProposable, phraseChantierFerme, libelleChantier, LETTRES_FILTRE } from './agences.js';
 import { AVERTISSEMENT_COURT, INFO_COMPTE, BIENTOT } from './explications.js';
 import { fenetreControles, fenetreMotif, fenetreAgence, fenetreNouveauChantier, fenetreLiaison, fenetreChangementChantier, fenetreIbanFauxAilleurs, MESSAGE_PAR_DEFAUT } from './fenetres.js';
 import { partDepuisPosition, bornerPart, lirePartMemorisee, PAS_CLAVIER, PART_MIN, PART_MAX, CLE_STOCKAGE } from './separateur.js';
@@ -108,6 +108,14 @@ export function rendreExaminer(conteneur, factureId, options = {}) {
   let choixChantier = null; // { id, libelle }
   let choixAgence = null;
   let agenceDevinee = false;
+  // 068 : agence et chantier repris de la décision d'avant la réouverture (proposition : rien n'est enregistré). `repriseFaite` : la proposition n'est posée qu'une fois
+  // tant que la facture reste « à valider », et seulement quand sa lecture ET les deux listes ont réussi (sinon la relecture suivante réessaie).
+  // `agenceTouchee` / `chantierTouche` : un champ que la personne a changé ou vidé n'est jamais rempli par la reprise.
+  let agenceReprise = false;
+  let chantierRepris = false;
+  let repriseFaite = false;
+  let agenceTouchee = false;
+  let chantierTouche = false;
   let motifAccept = '';
   let erreurDecision = '';
   let zonePdf = null;
@@ -146,7 +154,7 @@ export function rendreExaminer(conteneur, factureId, options = {}) {
     const n = await navigateur();
     if (!vivant || !n) return;
     // Les flèches sont éteintes pendant une écriture ET tant qu'un choix n'est pas validé (chantier, agence choisie à la main, motif) : on ne perd jamais ce qui est saisi.
-    const choixNonValides = () => Boolean(d?.f?.statut === 'a_valider' && (choixChantier || motifAccept.trim() || (choixAgence && !agenceDevinee)));
+    const choixNonValides = () => Boolean(d?.f?.statut === 'a_valider' && ((choixChantier && !chantierRepris) || motifAccept.trim() || (choixAgence && !agenceDevinee && !agenceReprise)));
     navFactures = navigateurDocuments(n, { enCours: () => occupe || choixNonValides() });
     rendre();
   }
@@ -202,13 +210,14 @@ export function rendreExaminer(conteneur, factureId, options = {}) {
     if (!attendrePrix) void controle.then((prixLu) => appliquerPrix(prixLu, c));
     const siren = f.fournisseur_siren ?? sirenDe(f.extraction);
     const iban = f.iban_normalise ?? normaliserIban(f.extraction?.iban);
-    const [li, me, ai, ib, ch, ag, fx, es, te] = await Promise.allSettled([
+    const [li, me, ai, ib, ch, ag, fx, es, te, rp] = await Promise.allSettled([
       dn.listerLignes(f.id),
       siren ? dn.listerMemeFournisseur(siren, f.id) : Promise.resolve([]),
       siren && iban ? dn.listerMemeIbanAilleurs(iban, siren, f.id) : Promise.resolve([]),
       dn.listerIbansConfirmes(), dn.listerChantiers(), dn.listerAgences(), typeof dn.listerIbansFaux === 'function' ? dn.listerIbansFaux(iban) : Promise.resolve([]),
       typeof dn.listerEssais === 'function' ? dn.listerEssais() : Promise.resolve(null),
-      typeof dn.lireTestFacture === 'function' ? dn.lireTestFacture(f.id) : Promise.resolve(null)]);
+      typeof dn.lireTestFacture === 'function' ? dn.lireTestFacture(f.id) : Promise.resolve(null),
+      f.statut === 'a_valider' && !repriseFaite && typeof dn.lireReprise === 'function' ? dn.lireReprise(f.id) : Promise.resolve(null)]);
     if (!vivant || n !== numeroLecture) return;
     if (attendrePrix) {
       const prixLu = await controle;
@@ -219,8 +228,16 @@ export function rendreExaminer(conteneur, factureId, options = {}) {
     d = { f, lignes: val(li), meme: val(me), ailleurs: val(ai), ibans: val(ib), faux: val(fx), essais: val(es), tests: val(te), chantiers: val(ch), agences: val(ag), memeEnEchec: me.status === 'rejected' };
     lecture = 'ok'; peutEtreAncienne = false;
     // Suggestion d'agence : seulement si la personne n'a encore rien choisi (et que son choix existe encore sinon).
-    if (choixAgence && d.agences && !d.agences.some((a) => a.id === choixAgence.id)) choixAgence = null;
-    if (choixChantier && d.chantiers && !d.chantiers.some((c) => c.id === choixChantier.id)) choixChantier = null;
+    if (choixAgence && d.agences && !d.agences.some((a) => a.id === choixAgence.id)) { choixAgence = null; agenceReprise = false; }
+    if (choixChantier && d.chantiers && !d.chantiers.some((c) => c.id === choixChantier.id)) { choixChantier = null; chantierRepris = false; }
+    if (f.statut !== 'a_valider') { repriseFaite = false; agenceReprise = false; chantierRepris = false; agenceTouchee = false; chantierTouche = false; }
+    else if (!repriseFaite && rp.status === 'fulfilled' && d.agences && d.chantiers) {
+      repriseFaite = true;
+      // Lecture en échec (base sans 068, refus, panne) : la page marche comme d'habitude. Après une réouverture sur la même page, la proposition remplace les choix d'avant la décision.
+      const { agence, chantier } = repriseProposable(rp.value, d.agences, d.chantiers, f.extraction);
+      if (agence && !agenceTouchee) { choixAgence = { id: agence.id, libelle: libelleAgence(agence) }; agenceDevinee = false; agenceReprise = true; }
+      if (chantier && !chantierTouche) { choixChantier = { id: chantier.id, libelle: libelleChantier(chantier) }; chantierRepris = true; }
+    }
     if (!choixAgence && d.agences && f.statut === 'a_valider') {
       const id = preselectionAgence(f.extraction, d.agences, d.meme);
       const a = id ? d.agences.find((x) => x.id === id) : null;
@@ -372,7 +389,7 @@ export function rendreExaminer(conteneur, factureId, options = {}) {
     const champ = champIntelligent({
       etiquette: 'Chantier', placeholder: 'Chercher', icone: 'search', ouvrirAuFocus: true, valeur: choixChantier,
       fournir: fournirChantiers, messageVide: messageTrop, cases: true, creerToujours: true, libelleCreer: 'Créer un chantier', surCreation: creerUnChantier,
-      surChoix: (el) => { choixChantier = el ? { id: el.id, libelle: el.libelle } : null; erreurDecision = ''; majDecision(); },
+      surChoix: (el) => { choixChantier = el ? { id: el.id, libelle: el.libelle } : null; chantierRepris = false; chantierTouche = true; erreurDecision = ''; majDecision(); },
     });
     if (!modifiable) champ.entree.disabled = true;
     return champ;
@@ -424,6 +441,8 @@ export function rendreExaminer(conteneur, factureId, options = {}) {
     try { d.agences = await donnees().listerAgences(); } catch { /* la liste sera relue à la prochaine lecture */ }
     const a = d.agences?.find((x) => x.id === id);
     agenceDevinee = false;
+    agenceReprise = false;
+    agenceTouchee = true;
     return { id, libelle: a ? libelleAgence(a) : nomFournisseurAffiche(d.f) };
   }
 
@@ -457,7 +476,7 @@ export function rendreExaminer(conteneur, factureId, options = {}) {
     const champAgence = champIntelligent({
       etiquette: 'Agence du fournisseur', placeholder: 'Chercher', icone: 'search', ouvrirAuFocus: true, valeur: choixAgence, fournir: fournirAgences,
       surCreation: creerUneAgence, messageVide: messageTrop, cases: true, creerToujours: true, libelleCreer: 'Créer une agence',
-      surChoix: (el) => { choixAgence = el ? { id: el.id, libelle: el.libelle } : null; agenceDevinee = false; erreurDecision = ''; majDecision(); },
+      surChoix: (el) => { choixAgence = el ? { id: el.id, libelle: el.libelle } : null; agenceDevinee = false; agenceReprise = false; agenceTouchee = true; erreurDecision = ''; majDecision(); },
     });
     const champCh = champChantier(listesPretes);
     if (!listesPretes) champAgence.entree.disabled = true; // listes illisibles : rien à choisir (message + Réessayer au-dessus)
@@ -471,11 +490,13 @@ export function rendreExaminer(conteneur, factureId, options = {}) {
       // A : Chantier (facultatif)
       cadre('chantier', 'Chantier', 'facultatif',
         h('div', { class: 'bloc-champ' }, avecManque(champCh, choixChantier || !listesPretes, BULLE_AUCUN_CHANTIER, 'Chantier')),
-        chantierFerme ? h('p', { class: 'erreur', role: 'alert' }, chantierFerme) : (choixChantier ? null : h('p', { class: 'aide' }, AIDE_SANS_CHANTIER))),
+        chantierFerme ? h('p', { class: 'erreur', role: 'alert' }, chantierFerme) : (choixChantier ? null : h('p', { class: 'aide' }, AIDE_SANS_CHANTIER)),
+        chantierRepris && choixChantier && !chantierFerme ? h('p', { class: 'aide', dataset: { role: 'chantier-repris' } }, MENTION_REPRISE) : null),
       // B : Agence du fournisseur (obligatoire)
       cadre('agence', 'Agence du fournisseur', 'obligatoire',
         h('div', { class: 'bloc-champ' }, avecManque(champAgence, choixAgence || !listesPretes, BULLE_AGENCE_MANQUANTE, 'Agence du fournisseur')),
-        agenceDevinee && choixAgence ? h('p', { class: 'aide', dataset: { role: 'agence-suggeree' } }, 'Agence proposée d’après la facture : vérifie qu’elle est bonne.') : null),
+        agenceDevinee && choixAgence ? h('p', { class: 'aide', dataset: { role: 'agence-suggeree' } }, 'Agence proposée d’après la facture : vérifie qu’elle est bonne.') : null,
+        agenceReprise && choixAgence ? h('p', { class: 'aide', dataset: { role: 'agence-reprise' } }, MENTION_REPRISE) : null),
       // C : Ta décision (points d'attention, motif, boutons)
       cadre('decision', 'Ta décision',
         null,
