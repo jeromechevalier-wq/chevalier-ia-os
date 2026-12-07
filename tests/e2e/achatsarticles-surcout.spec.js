@@ -8,6 +8,7 @@ import { fileURLToPath } from 'node:url';
 import { readFile } from 'node:fs/promises';
 import { test, expect, connecter, ecrireDocument } from './outils.js';
 import { FICHE, DONNEES, T0, installerFausseBase } from './_faux-base-articles.js';
+import { deplierTout } from './_deplier.js';
 
 const DOSSIER = fileURLToPath(new URL('./captures/achatsarticles/', import.meta.url));
 async function capturer(page, info, nom) { await page.screenshot({ path: `${DOSSIER}SU-${nom}-${info.project.name}.png`, fullPage: false, animations: 'disabled' }); }
@@ -34,6 +35,7 @@ async function ouvrir(page, options = {}) {
   await installerFausseBase(page, options);
   await connecter(page, undefined, { route: ROUTE });
   await expect(page.getByRole('heading', { name: 'Articles', level: 1 })).toBeVisible();
+  await deplierTout(page);
   await expect(page.locator('tr[data-article]')).toHaveCount(7);
 }
 const ligne = (page, id) => page.locator(`tr[data-article="${id}"]`);
@@ -94,7 +96,7 @@ test('SU4 lecture en échec : « – ⓘ » partout, la liste reste, « Réessay
   test.info().annotations.push({ type: 'erreurs-reseau-attendues', description: 'la vue des surcoûts répond une erreur exprès' });
   await ouvrir(page, { tables: CARTES(), pannes: ['v_hausses_cartes'] });
   await expect(page.locator('[data-role="surcout-panne"]')).toContainText('Les surcoûts n’ont pas pu être lus.');
-  await expect(page.locator('td.col-surcout [data-role="donnee-manquante"]')).toHaveCount(7);
+  await expect(page.locator('td.col-surcout [data-role="donnee-manquante"]')).toHaveCount(9); // 7 articles + les 2 articles internes
   await expect(caseSurcout(page, 'a1').locator('button[data-role="info"] [role="tooltip"]')).toHaveText('Surcoût non lu : réessaie.');
   await expect(page.locator('tr[data-article]')).toHaveCount(7);
   await capturer(page, info, '4-surcouts-non-lus');
@@ -166,6 +168,7 @@ test('SU8 rapprocher puis enregistrer : les surcoûts sont relus sans recharger 
   await page.locator('[data-action="assoc-enregistrer"]').click();
   await expect(page.locator('.dialogue-association')).toHaveCount(0);
   await expect.poll(() => lecturesDe(page, 'v_hausses_cartes')).toBe(2); // les cartes ont été relues après l'écriture
+  await deplierTout(page); // le nouvel article interne arrive replié
   await montantVisible(page, 'a3');
   expect(espaces(await caseSurcout(page, 'a3').innerText())).toBe('≈ 300 €');
   expect(espaces(await caseSurcout(page, 'a4').innerText())).toBe('0 €');

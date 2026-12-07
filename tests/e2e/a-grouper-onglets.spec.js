@@ -4,6 +4,7 @@
 import { fileURLToPath } from 'node:url';
 import { test, expect, connecter, ecrireDocument } from './outils.js';
 import { DONNEES, FICHE, T0, installerFausseBase } from './_faux-base-articles.js';
+import { deplierTout } from './_deplier.js';
 
 const DOSSIER = fileURLToPath(new URL('./captures/a-grouper-onglets/', import.meta.url));
 const capture = (page, nom, hauteur = 900) => page.screenshot({ path: `${DOSSIER}${nom}.png`, animations: 'disabled', clip: { x: 0, y: 0, width: 1280, height: hauteur } });
@@ -100,7 +101,7 @@ test('C1 le rapprochement ouvre son onglet, un seul par groupe d’articles ; la
 
 test('C1 « Ajouter au groupe » : l’onglet de l’article interne s’ouvre avec « Rapprochement » en plus de sa fiche ; adresse ouverte à froid : onglet père nommé d’après l’article', async ({ page }) => {
   await demarrer(page, { route: 'achatsarticles/liste' });
-  await expect(ligne(page, 'a8')).toBeVisible();
+  await deplierTout(page); await expect(ligne(page, 'a8')).toBeVisible();
   await ligne(page, 'a8').locator('input[type=checkbox]').check();
   await ligne(page, 'a10').locator('input[type=checkbox]').check();
   await expect(page.locator('[data-action="ouvrir-association"]')).toHaveText(/Ajouter à l’article interne/);
@@ -321,7 +322,7 @@ test('C9 décocher 1 article sur 3 puis « Enregistrer » : 2 rapprochés + 1 re
 
 test('C9 « Enregistrer » depuis le sous-onglet d’un article qui existe : UN appel, le sous-onglet « Rapprochement » disparaît, la fiche est active, un seul message', async ({ page }) => {
   await demarrer(page, { route: 'achatsarticles/liste' });
-  await expect(ligne(page, 'a8')).toBeVisible();
+  await deplierTout(page); await expect(ligne(page, 'a8')).toBeVisible();
   await ligne(page, 'a8').locator('input[type=checkbox]').check();
   await ligne(page, 'a10').locator('input[type=checkbox]').check();
   await page.locator('[data-action="ouvrir-association"]').click();
