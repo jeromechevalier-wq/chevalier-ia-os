@@ -99,6 +99,9 @@ export function creerMagasinPostes() {
   let cleActive = null; // null = aucun onglet actif : une PAGE est affichée (le menu ne crée jamais d'onglet, décision du 06/12/2026)
   // Mémoire de PAGE (06/12/2026) : l'état d'une page de liste (filtres, tri, vue, défilement…), rangé par clé de page, sans onglet. En mémoire seulement (O12).
   const pages = new Map();
+  // Hauteur de défilement retenue (A13) : par poste, puis par adresse (la fiche et chaque sous-onglet ont la leur). Rangée à part de `etat` ; un poste fermé puis rouvert est un
+  // nouvel objet, donc repart en haut. En mémoire seulement (O12).
+  const hauteurs = new WeakMap();
   let derniere = null; // la dernière PAGE affichée (route relative) : où revenir quand on ferme le dernier onglet d'une famille
 
   const index = (cle) => postes.findIndex((p) => p.cle === cle);
@@ -237,6 +240,15 @@ export function creerMagasinPostes() {
     return copierPoste(postes[i]).etat;
   }
 
+  function noterHauteur(cle, adresse, y) {
+    const p = postes[index(cle)];
+    if (!p || typeof adresse !== 'string' || !Number.isFinite(y)) return;
+    if (!hauteurs.has(p)) hauteurs.set(p, new Map());
+    hauteurs.get(p).set(adresse, Math.max(0, Math.round(y)));
+  }
+  // La hauteur retenue de cette adresse dans ce poste, 0 (en haut) sinon.
+  const lireHauteur = (cle, adresse) => hauteurs.get(postes[index(cle)])?.get(adresse) ?? 0;
+
   // P6 : un écran qui apprend le vrai nom de sa chose (le nom d'un fournisseur lu) change le titre du poste, sans toucher à sa place, à son état ni au poste actif.
   function renommer(cle, titre) {
     texteNonVide(titre, 'le titre');
@@ -324,6 +336,7 @@ export function creerMagasinPostes() {
     const i = p.sous?.findIndex((x) => x.cle === cleSous) ?? -1;
     if (i < 0) return { resultat: 'inconnu', actif: p.sousActif };
     const cible = p.sousActif === cleSous ? cibleFermetureSous(cle, cleSous) : null;
+    hauteurs.get(p)?.delete(p.sous[i].adresse); // rouvert, il repart en haut
     p.sous = p.sous.filter((x) => x.cle !== cleSous);
     if (cible) { p.sousActif = cible.cle; p.adresse = cible.adresse; }
     return { resultat: 'ferme', actif: p.sousActif };
@@ -359,5 +372,5 @@ export function creerMagasinPostes() {
     return { resultat: 'ferme', retourAccueil: false, actif: actif() };
   }
 
-  return { ouvrir, aucunActif, fermerFamille, garderPage, lirePage, noterPage, dernierePage, remplacerActif, remplacerEnPlace, trouver, trouverParAdresse, actif, liste, activer, garderEtat, renommer, fermer, poserFiche, activerFiche, ouvrirSous, activerSous, renommerSous, cibleFermetureSous, fermerSous, trouverSousParAdresse };
+  return { ouvrir, aucunActif, fermerFamille, garderPage, lirePage, noterPage, dernierePage, remplacerActif, remplacerEnPlace, trouver, trouverParAdresse, actif, liste, activer, garderEtat, renommer, fermer, poserFiche, activerFiche, ouvrirSous, activerSous, renommerSous, cibleFermetureSous, fermerSous, trouverSousParAdresse, noterHauteur, lireHauteur };
 }

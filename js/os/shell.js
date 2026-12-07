@@ -3,7 +3,8 @@ import { h, icone, vider, remplir, lirePreference, ecrirePreference, estTelephon
 import { MODULES } from './modules.js';
 import { blocsDuMenu, routeArriveeMenu, moduleDeRoute } from './registre.js';
 import { badgeDe, definirBadge, surBadge, texteBadge, phraseBadge, compteurDe, compteurValide, annoncerCompteur, surCompteur, texteCompteur, avecDelai, DELAI_COMPTEUR_MENU } from './badges.js';
-import { naviguer, lien, surAdresseRemplacee, surNavigationAnnulee } from './router.js';
+import { naviguer, lien, surAdresseRemplacee, surNavigationAnnulee, estUnRemplacement } from './router.js';
+import { rendreHauteur } from './hauteur-retenue.js';
 import { creerMagasinPostes } from './postes.js';
 import { creerBarrePostes } from './barre-postes.js';
 import { creerBarreSousPostes } from './barre-sous-postes.js';
@@ -459,7 +460,7 @@ export function monterCoquille(racine, compte, { surDeconnexion, apis = new Map(
   const barreHaut = h('header', { class: 'barre-haut' }, boutonMobile, marqueHaut, boutonRecherche, boutonPlusMobile, initiale(30, true));
   const voile = h('div', { class: 'voile-menu', onclick: () => ouvrirMobile(false) });
   const contenu = h('main', { class: 'contenu', id: 'contenu', tabindex: '-1' });
-  // Barre des onglets de travail (P5) : tout en haut de la zone, au-dessus du bandeau « mode test ». Un magasin par coque montée (rien n'est gardé au rechargement, O12).
+  // Barre des onglets de travail (P5) : sous la recherche, collée en haut au défilement avec les sous-onglets (A13), au-dessus du bandeau « mode test ». Un magasin par coque montée (rien n'est gardé au rechargement, O12).
   const magasinPostes = creerMagasinPostes();
   let fermetureEnAttente = []; // clés des postes qu'on ferme (l'actif, ou toute une famille avec « Tout fermer ») : ils ne disparaissent qu'à l'arrivée de la route suivante (une garde de sortie peut annuler la navigation)
   let routeCourante = ''; // la route affichée : sa famille est celle de la barre quand aucun onglet n'est actif
@@ -533,7 +534,9 @@ export function monterCoquille(racine, compte, { surDeconnexion, apis = new Map(
     },
     surChoixCache(poste) { if (!adresseActuelle(poste.adresse)) location.hash = poste.adresse; },
   });
-  const zone = h('div', { class: 'zone' }, barrePostes.element, barreSousPostes.element, bandeauTest, barreOutils, contenu);
+  // A13 : la recherche part avec la page ; onglets et sous-onglets restent collés en haut, dans un seul conteneur. Le bandeau « mode test » reste hors de lui (il défile).
+  const barresCollantes = h('div', { class: 'barres-collantes' }, barrePostes.element, barreSousPostes.element);
+  const zone = h('div', { class: 'zone' }, barreOutils, barresCollantes, bandeauTest, contenu);
   const coquille = h('div', { class: 'coquille', dataset: { menu: elargi ? 'elargi' : 'replie' } }, barreHaut, menu, voile, zone);
   racine.append(coquille);
 
@@ -580,7 +583,7 @@ export function monterCoquille(racine, compte, { surDeconnexion, apis = new Map(
   function surTouche(e) {
     if (e.ctrlKey || e.metaKey || e.altKey) return;
     if (ignorerTouche(e)) return;
-    if (e.key === '/') { if (coquille.classList.contains('sans-outils')) return; e.preventDefault(); recherche.focus(); }
+    if (e.key === '/') { if (coquille.classList.contains('sans-outils')) return; e.preventDefault(); restauration?.arreter(); window.scrollTo(0, 0); recherche.focus(); } // la recherche n'est plus collée : la page remonte
     else if (e.key === 'n' && !coquille.classList.contains('sans-outils')) {
       const a = actions.find((x) => x.raccourci === 'n');
       if (a) { e.preventDefault(); a.action(); }
@@ -604,6 +607,23 @@ export function monterCoquille(racine, compte, { surDeconnexion, apis = new Map(
   document.addEventListener('keydown', surToucheTiroir);
   document.addEventListener('keydown', surToucheRepli);
 
+  // Hauteur retenue (A13) : notée en quittant un onglet, rendue quand son contenu est revenu. Onglet nouveau, page sans onglet : en haut.
+  let lieu = null; // { cle, adresse } de l'onglet affiché (null : une page)
+  let arrivee = false; // une vraie navigation attend d'être affichée (jamais une redirection, une adresse remplacée ni une relecture)
+  let restauration = null;
+  const reglageDefilement = history.scrollRestoration;
+  history.scrollRestoration = 'manual'; // le retour arrière du navigateur ne doit pas passer avant la hauteur retenue
+  // Posé avant l'écouteur qui affiche l'écran (main.js, espace-modules.js) : l'ancien contenu est encore là, la hauteur est juste.
+  const surDepart = () => {
+    if (estUnRemplacement()) return;
+    if (lieu && !restauration?.enCours()) magasinPostes.noterHauteur(lieu.cle, lieu.adresse, window.scrollY); // retour interrompu avant la fin : la hauteur retenue reste
+    restauration?.arreter();
+    lieu = null;
+    arrivee = true;
+    window.scrollTo(0, 0);
+  };
+  window.addEventListener('hashchange', surDepart);
+
   function activer(route) {
     // Décisions 7 et 8 (05/12/2026) : la recherche du haut et le « + » sont sur TOUTES les pages ; seules les « applications de module » (en-tête à elles) n'ont pas la barre.
     const modeAppli = PAGES_APPLICATION.includes(route);
@@ -620,6 +640,10 @@ export function monterCoquille(racine, compte, { surDeconnexion, apis = new Map(
       if (allumees[i]) a.setAttribute('aria-current', 'page'); else a.removeAttribute('aria-current');
     });
     activerPostes(route);
+    if (!arrivee) return;
+    arrivee = false;
+    const y = lieu ? magasinPostes.lireHauteur(lieu.cle, lieu.adresse) : 0;
+    if (y > 0) restauration = rendreHauteur(y, zone);
   }
   const descriptionsEntrees = () => entrees.map((a) => ({ chemin: a.dataset.chemin, prefixe: a.dataset.prefixe, libelle: a.dataset.infobulle }));
   const contexteDePostes = (laDemande) => ({
@@ -638,6 +662,8 @@ export function monterCoquille(racine, compte, { surDeconnexion, apis = new Map(
     } catch (e) { console.warn('onglets : erreur', e?.message); }
     postesDeEcran.rangerEtatEnAttente();
     dessinerPostes();
+    const a = magasinPostes.actif();
+    lieu = a ? { cle: a.cle, adresse: a.adresse } : null;
   }
   /** Nouveau nom et nouveau logo de l'espace (un éditeur vient de les enregistrer chez un client) dans le menu et la barre du haut, sans recharger la page. */
   function majClient(nouveau) {
@@ -647,5 +673,5 @@ export function monterCoquille(racine, compte, { surDeconnexion, apis = new Map(
   }
   // Un écran qui éteint le filtre de son adresse (remplacerAdresse, A21) ne recharge rien : le menu rallume quand même l'entrée de la nouvelle adresse.
   const arretRemplacement = surAdresseRemplacee((route) => activer(route));
-  return { contenu, activer, posteDeEcran: (route) => postesDeEcran.posteDeEcran(route), rechercherTout: (saisie) => chercher(saisie, { tout: true }), ouvrirDansOnglet, majClient, arreter: () => { arretRemplacement(); arretAnnulation(); arretAnnulationDemande(); arretAnnulationSous(); barrePostes.arreter(); barreSousPostes.arreter(); arretsEcoutes.forEach((f) => { try { f?.(); } catch { /* déjà arrêtée */ } }); arretAffichageBadges(); for (const { entree } of entreesBadge) definirBadge(entree.module, 0); compteursVivants = false; clearTimeout(minuteurCompteurs); arretAffichageCompteurs(); for (const { entree } of entreesCompteur) annoncerCompteur(entree.compteur.cle, null); document.removeEventListener('keydown', surTouche); document.removeEventListener('keydown', surToucheTiroir); document.removeEventListener('keydown', surToucheRepli); window.removeEventListener('resize', surRedimension); surBascule.removeEventListener?.('change', majRepli); } };
+  return { contenu, activer, posteDeEcran: (route) => postesDeEcran.posteDeEcran(route), rechercherTout: (saisie) => chercher(saisie, { tout: true }), ouvrirDansOnglet, majClient, arreter: () => { window.removeEventListener('hashchange', surDepart); restauration?.arreter(); history.scrollRestoration = reglageDefilement; arretRemplacement(); arretAnnulation(); arretAnnulationDemande(); arretAnnulationSous(); barrePostes.arreter(); barreSousPostes.arreter(); arretsEcoutes.forEach((f) => { try { f?.(); } catch { /* déjà arrêtée */ } }); arretAffichageBadges(); for (const { entree } of entreesBadge) definirBadge(entree.module, 0); compteursVivants = false; clearTimeout(minuteurCompteurs); arretAffichageCompteurs(); for (const { entree } of entreesCompteur) annoncerCompteur(entree.compteur.cle, null); document.removeEventListener('keydown', surTouche); document.removeEventListener('keydown', surToucheTiroir); document.removeEventListener('keydown', surToucheRepli); window.removeEventListener('resize', surRedimension); surBascule.removeEventListener?.('change', majRepli); } };
 }

@@ -493,3 +493,16 @@ test('N33 fiche de l’article : le Résumé et le tableau de comparaison disent
   await expect(fiche).not.toContainText(/Surcoût \/ an|Surcoût par an|En trop/);
   await capture(page, '../vue-negociations/N33-surcout-fiche-article', { clip: { x: 0, y: 0, width: 1280, height: 720 } });
 });
+
+test('9 (A13) après défilement, liste des articles et fiche de l’article interne : la première ligne reste entièrement visible sous les onglets collés', async ({ page }) => {
+  await demarrer(page);
+  await ouvrirFiche(page);
+  await page.evaluate(() => window.scrollTo(0, document.body.scrollHeight));
+  await premiereLigneVisible(page, page.locator(`${FICHE_AR} [data-role="tableau-comparaison"]`), 'fiche article interne');
+  await capture(page, 'A13-9-fiche-article', { clip: { x: 0, y: 0, width: 900, height: 700 } });
+  await ongletListe(page).click();
+  await attendreListe(page);
+  await page.evaluate(() => window.scrollTo(0, document.body.scrollHeight));
+  await premiereLigneVisible(page, page.locator('table.tableau-liste-unique:visible').first(), 'liste des articles, onglet ouvert');
+  await capture(page, 'A13-9-liste-articles', { clip: { x: 0, y: 0, width: 900, height: 700 } });
+});

@@ -551,3 +551,15 @@ test('M2 l’onglet d’un chantier, et une facture ouverte dedans, allument « 
   await expect(entree(page, 'achatschantiers/liste')).toHaveAttribute('aria-current', 'page');
   await expect(entree(page, 'achatsfactures/liste')).not.toHaveAttribute('aria-current', 'page');
 });
+
+test('9 (A13) après défilement, fiche chantier : la première ligne des factures reliées reste entièrement visible sous les onglets collés', async ({ page }) => {
+  await demarrer(page);
+  await versLaListe(page);
+  await carte(page, 'c1').locator('.carte-titre').click();
+  await attendreFiche(page);
+  const bloc = page.locator(`${FICHE_CH} [data-role="bloc-factures-reliees"]`);
+  await expect(bloc.locator('tbody tr[data-facture]')).toHaveCount(3);
+  await page.evaluate(() => window.scrollTo(0, document.body.scrollHeight));
+  await premiereLigneVisible(page, bloc.locator('table'), 'fiche chantier');
+  await capture(page, 'A13-9-fiche-chantier', { clip: { x: 0, y: 0, width: 900, height: 700 } });
+});
