@@ -172,6 +172,12 @@ describe('5. Lecture par code (SIMC)', () => {
     const panne = await lire(faussee, { completer: async () => { throw new Error('503'); } });
     assert.deepEqual([panne.ok, panne.lignes.length], [true, 6], 'IA en panne : rien n\'est perdu');
   });
+  test('R5 la relecture par l\'IA ne remplace pas le fournisseur reconnu par le code', async () => {
+    const faussee = [[...FACTURE_1[0]], [...FACTURE_1[2].map((r) => r.replace('106,20', '107,00'))]];
+    const relu = { fournisseur: 'Autre Nom', numero: '900000001', date: '2026-11-03', total_ht: 100, total_tva: 20, total_ttc: 120, lignes: [{ designation: 'a', total_ht: 100 }] };
+    const lu = await lire(faussee, faux(relu, relu));
+    assert.deepEqual([lu.scan.extraction.lecture, lu.scan.fournisseur], ['ia', 'MATERIAUX SIMC']);
+  });
   test('5.4 le contrôle « Lignes » dit la règle appliquée et les documents restés à saisir', () => {
     const f = { lignes_etat: 'lues', montant_ht: 1, lignes_somme_ht: 1 };
     assert.match(controleLignes({ ...f, extraction: { regle_fournisseur: 'simc', avertissements: [] } }, [{}]).phrase, /règle propre au fournisseur/);

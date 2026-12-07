@@ -86,11 +86,18 @@ export const PHRASE_SIRET_ESSAI = 'Fournisseur de test : annuaire non consulté'
 /** `essai` (A41) : le fournisseur de la facture est un fournisseur d'essai (fictif, scripts/facture-essai.js). Son SIRET (au bon format) n'est pas cherché dans l'annuaire :
  *  vert, avec PHRASE_SIRET_ESSAI, seulement quand l'annuaire a répondu « inconnu » (trouve === false). Garde-fou : jamais pour une entreprise que l'annuaire a TROUVÉE
  *  (une vraie entreprise cochée par erreur garde le contrôle normal), ni quand l'annuaire était en panne ou non interrogé (« non fait »). */
-export function controleSiret(x, essai = false) {
+export function controleSiret(x, essai = false, nomFacture = null) {
+  const a = Array.isArray(x?.avertissements) ? x.avertissements : [];
+  // « À compléter » seulement tant que la facture n'a aucun fournisseur ; sinon le contrôle normal.
+  if (a.includes('fournisseur_est_le_client') && x.fournisseur && !String(nomFacture ?? '').trim()) return { id: 'siret', titre: 'SIRET du fournisseur', etat: 'anomalie', phrase: PHRASE_FOURNISSEUR_ECARTE };
+  const c = controleNumero(x, essai);
+  const doute = a.includes('fournisseur_nom_du_client') ? 'l’entreprise qui reçoit la facture' : a.includes('fournisseur_egal_destinataire') ? 'le destinataire' : null;
+  return doute ? { ...c, etat: c.etat === 'anomalie' ? 'anomalie' : 'alerte', phrase: `${c.phrase} ; fournisseur à vérifier : même nom que ${doute}` } : c;
+}
+function controleNumero(x, essai) {
   const base = { id: 'siret', titre: 'SIRET du fournisseur' };
   if (!x) return { ...base, etat: 'indisponible', phrase: 'Facture non analysée' };
   if (!x.fournisseur) return { ...base, etat: 'indisponible', aConfirmer: true, phrase: 'Fournisseur non lu' };
-  if (x.avertissements?.includes('fournisseur_est_le_client')) return { ...base, etat: 'anomalie', phrase: PHRASE_FOURNISSEUR_ECARTE };
   const siret = String(x.fournisseur.siret ?? '').replace(/\s/g, '');
   if (!siret) {
     // La loi exige le SIREN, pas le SIRET : un SIREN valide seul est une alerte (agence pas identifiée), aucun numéro lisible est une anomalie.
@@ -462,7 +469,7 @@ export function problemeLecture(f) {
 export function controlerFacture(f, memeFournisseur, ailleursIban, lignes, ibansConfirmes, identite = null, ibansFaux = [], { fournisseurEssai = false } = {}) {
   const x = f.extraction_erreur ? null : f.extraction;
   const probleme = problemeLecture(f);
-  const liste = [controleTotaux(x, f.type_document === 'avoir'), controleSiret(x, fournisseurEssai), controleDestinataire(x, identite)];
+  const liste = [controleTotaux(x, f.type_document === 'avoir'), controleSiret(x, fournisseurEssai, f.fournisseur), controleDestinataire(x, identite)];
   const lues = probleme ? liste.map((c) => ({ ...c, phrase: probleme })) : liste;
   const doublon = controleDoublon({ id: f.id, numero: f.numero ?? null, montant_ttc: f.montant_ttc ?? null, date_facture: f.date_facture ?? null, fournisseur_siren: f.fournisseur_siren, numero_normalise: f.numero_normalise, extraction: x }, memeFournisseur);
   const e = { id: f.id, fournisseur_siren: f.fournisseur_siren, iban_normalise: f.iban_normalise, extraction: x };

@@ -105,7 +105,7 @@ export function destinataireSur(v) {
   const siren = siret ? siret.slice(0, 9) : sirenBrut.length === 9 ? sirenBrut : (siretBrut.length === 9 ? siretBrut : null);
   return { nom: texteSur(d.nom, 200), adresse: texteSur(d.adresse, 300), siren, siret };
 }
-const FORMES_JURIDIQUES = new Set(['sas', 'sasu', 'sarl', 'eurl', 'sa', 'sci', 'snc', 'scop', 'selarl', 'earl', 'gaec']);
+const FORMES_JURIDIQUES = new Set(['sas', 'sasu', 'sarl', 'eurl', 'sa', 'sci', 'snc', 'scop', 'selarl', 'earl', 'gaec', 'ei', 'eirl', 'scea', 'sca', 'scm', 'sccv', 'sel', 'selas', 'association']);
 /** Le même nom d'entreprise : accents, majuscules et ponctuation ignorés ; la forme juridique ne compte que si les deux noms en portent une différente. Jamais « à peu près » : un nom qui en contient un autre reste différent. */
 function memeNom(a, b) {
   const couper = (n) => {
@@ -115,6 +115,8 @@ function memeNom(a, b) {
   const x = couper(a); const y = couper(b);
   return x.nom !== '' && x.nom === y.nom && (!x.forme || !y.forme || x.forme === y.forme);
 }
+/** SIRET à la clé juste (Luhn ; les SIRET de La Poste n'y répondent pas). */
+const siretJuste = (s) => /^\d{14}$/.test(s) && (s.startsWith('356000000') || [...s].reverse().reduce((t, c, i) => t + (i % 2 ? (c * 2 > 9 ? c * 2 - 9 : c * 2) : Number(c)), 0) % 10 === 0);
 const arrondi = (n) => (n === null ? null : Math.round(n * 100) / 100);
 
 /**
@@ -151,16 +153,26 @@ export function mettreEnForme(lu, { typeAvoir = false, espace = null } = {}) {
   ajouterFraisPied(lignes, l.frais_pied, ht);
   const destinataire = destinataireSur(l.destinataire ?? { nom: l.client });
   // Le SIRET du fournisseur n'est jamais celui du client (destinataire) : un numéro identique est écarté (null), jamais gardé comme celui du fournisseur.
-  const sirensClient = [destinataire.siren, chiffresDe(espace?.siren) || chiffresDe(espace?.siret).slice(0, 9)].filter(Boolean);
-  // Le NOM lu comme fournisseur est celui de l'espace ou du destinataire : l'IA s'est trompée de côté. Ni nom, ni numéro, ni adresse ne sont enregistrés comme fournisseur
-  // (le second modèle est alors essayé) ; ce qui avait été lu est gardé dans `fournisseur_ecarte`, jamais perdu en silence (auto-facturation comprise).
-  const estLeClient = nomLu !== null && [destinataire.nom, ...(espace?.noms ?? [])].some((n) => memeNom(nomLu, n));
+  const sirenEspace = chiffresDe(espace?.siren) || chiffresDe(espace?.siret).slice(0, 9);
+  const sirensClient = [destinataire.siren, sirenEspace].filter(Boolean);
+  const duClient = siret.length === 14 && sirensClient.includes(siret.slice(0, 9));
+  const autreSiren = siret.length === 14 && sirensClient.length > 0 && !duClient;
+  // Le NOM lu comme fournisseur est celui de l'espace ou du destinataire. Écarté (l'IA s'est trompée de côté), SAUF : un SIRET juste d'une autre entreprise que l'espace (nom commercial), ou des noms
+  // d'espace connus dont aucun ne correspond (seul le destinataire lu est égal) : le nom est alors gardé, avec un avertissement. Écarté ou gardé, le second modèle est essayé.
+  const nomsEspace = (espace?.noms ?? []).filter(Boolean);
+  const commeEspace = nomLu !== null && nomsEspace.some((n) => memeNom(nomLu, n));
+  const commeDestinataire = nomLu !== null && memeNom(nomLu, destinataire.nom);
+  const garde = (autreSiren && sirenEspace !== '' && siretJuste(siret)) || (!commeEspace && nomsEspace.length > 0);
+  const doute = (commeEspace || commeDestinataire) && garde ? (commeEspace ? 'fournisseur_nom_du_client' : 'fournisseur_egal_destinataire') : null;
+  const estLeClient = (commeEspace || commeDestinataire) && !garde;
   const nomFournisseur = estLeClient ? null : nomLu;
   const adresseLue = texteSur(l.adresse_fournisseur, 300);
-  const siretFournisseur = !estLeClient && siret.length === 14 && !sirensClient.includes(siret.slice(0, 9)) ? siret : null;
+  // Le numéro d'une AUTRE entreprise reste, même quand le nom est écarté ; sans aucun SIREN client connu, un fournisseur écarté perd aussi son numéro.
+  const siretFournisseur = siret.length === 14 && !duClient && (!estLeClient || autreSiren) ? siret : null;
   const extraction = {
     fournisseur: { nom: nomFournisseur, siret: siretFournisseur, siren: siretFournisseur ? siretFournisseur.slice(0, 9) : null, adresse: estLeClient ? null : adresseLue },
     ...(estLeClient ? { fournisseur_ecarte: { nom: nomLu, siret: siret.length === 14 ? siret : null, adresse: adresseLue } } : {}),
+    ...(doute ? { fournisseur_doute: doute } : {}),
     destinataire,
     numero, date_facture: date, echeance: dateSur(l.echeance), iban, montant_ht: m(ht), montant_tva: m(tva), montant_ttc: m(ttc),
   };
@@ -184,7 +196,7 @@ const lignesFausses = (lignes, ht) => ht !== null && ecart(Math.abs(lignes.reduc
 export function defautsLecture({ scan, lignes }) {
   const { montant_ht: ht, montant_tva: tva, montant_ttc: ttc } = scan;
   const d = [];
-  if (!scan.fournisseur) d.push('fournisseur');
+  if (!scan.fournisseur || scan.extraction?.fournisseur_doute) d.push('fournisseur');
   if (!scan.numero) d.push('numero');
   if (!scan.date_facture) d.push('date');
   if (ttc === null && !(ht !== null && !tva)) d.push('total');
@@ -302,6 +314,7 @@ export async function lireFacture({ fichier, modele = MODELE_LECTURE_FACTURES, m
 /** F : ce que la lecture signale est rangé AVEC la facture (extraction), pour être vu à l'écran et par l'assistant. */
 function noter(forme, { avertissements, regle, lecture, ...plus }) {
   if (forme.scan.extraction.fournisseur_ecarte) avertissements.push('fournisseur_est_le_client');
+  if (forme.scan.extraction.fournisseur_doute) avertissements.push(forme.scan.extraction.fournisseur_doute);
   Object.assign(forme.scan.extraction, { lecture, regle_fournisseur: regle?.id ?? null, avertissements: [...avertissements], ...plus });
 }
 
@@ -332,11 +345,13 @@ async function lireParCode({ regle, tri, commun, modele, espace, avertissements 
       if (!relu) {
         relu = true;
         const consigne = `${consigneAvec(regle)}\nCe PDF peut contenir plusieurs documents : ne lis QUE le document numéro ${d.numero}.`;
-        const juger = (j) => { const f = mettreEnForme(j, { typeAvoir: d.avoir, espace }); return f.scan.numero === d.numero && juste(f); };
+        // Le fournisseur reconnu par le code n'est pas rejugé : l'IA ne relit que les montants et les lignes.
+        const avecFournisseur = (j) => (d.lu.fournisseur ? { ...j, fournisseur: d.lu.fournisseur, siret: d.lu.siret ?? j.siret, adresse_fournisseur: d.lu.adresse_fournisseur ?? j.adresse_fournisseur } : j);
+        const juger = (j) => { const f = mettreEnForme(avecFournisseur(j), { typeAvoir: d.avoir, espace }); return f.scan.numero === d.numero && juste(f); };
         try {
           const r = await lireAvecSecours({ ...commun, consigne, modele, juger, etape: 'lecture' });
           secours = secours || r.secours;
-          if (r.json && r.json !== COUPEE && juger(r.json)) { forme = mettreEnForme(r.json, { typeAvoir: d.avoir, espace }); lecture = 'ia'; }
+          if (r.json && r.json !== COUPEE && juger(r.json)) { forme = mettreEnForme(avecFournisseur(r.json), { typeAvoir: d.avoir, espace }); lecture = 'ia'; }
         } catch (e) {
           if (!(e instanceof ErreurIaTransitoire)) throw e;   // tout échec de l'IA (clé et crédit refusés compris) : la lecture par code reste, avec son alerte
         }
