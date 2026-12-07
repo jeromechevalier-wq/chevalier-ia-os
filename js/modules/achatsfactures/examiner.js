@@ -33,7 +33,7 @@ import { fenetreControles, fenetreMotif, fenetreAgence, fenetreNouveauChantier, 
 import { partDepuisPosition, bornerPart, lirePartMemorisee, PAS_CLAVIER, PART_MIN, PART_MAX, CLE_STOCKAGE } from './separateur.js';
 import { dessinerEtatAcces } from './ecran.js';
 import { navigateurDocuments } from '../achatscommun/navigateur-documents.js';
-import { LIBELLE_STATUT, actionArchivage, textesArchivage, euros, eurosFacture, dateFr, dateHeureFr, estAvoir, nomFournisseur, nomFournisseurAffiche, DUREE_MESSAGE, BULLES_FACTURE } from './logique.js';
+import { LIBELLE_STATUT, actionArchivage, textesArchivage, euros, eurosFacture, dateFr, dateHeureFr, estAvoir, nomFournisseur, nomFournisseurAffiche, DUREE_MESSAGE, BULLES_FACTURE, lecturePasFinie } from './logique.js';
 
 const CLASSE_STATUT = { a_valider: 'badge-attention', acceptee: 'badge-succes', refusee: 'badge-retard' };
 const MESSAGE_LECTURE = 'Impossible de charger cette facture. Vérifie ta connexion, puis réessaie.';
@@ -322,7 +322,7 @@ export function rendreExaminer(conteneur, factureId, options = {}) {
   const estFactureTest = (f) => (d?.tests ? d.tests.has(f.id) : essaiDe(f));
   const controlesDe = () => controlerFacture(d.f, d.meme, d.ailleurs, d.lignes, d.ibans, identiteEspace(), d.faux, { fournisseurEssai: essaiDe(d.f) });
   // Règle du 02/12/2026 (« – » suivi d'un ⓘ) : un champ que la lecture n'a pas trouvé montre « – ⓘ » ; `bulle` dit pourquoi (par défaut : « Non lu sur la facture. »).
-  const ligneChamp = (libelle, valeur, cle, bulle = BULLES_FACTURE.nonLu) => h('div', { class: 'champ-lu', dataset: { champ: cle } }, h('span', { class: 'etiquette' }, libelle), h('span', { class: 'valeur-lue' }, ouManque(valeur, bulle, libelle)));
+  const ligneChamp = (libelle, valeur, cle, bulle = lecturePasFinie(d?.f)?.bulle ?? BULLES_FACTURE.nonLu) => h('div', { class: 'champ-lu', dataset: { champ: cle } }, h('span', { class: 'etiquette' }, libelle), h('span', { class: 'valeur-lue' }, ouManque(valeur, bulle, libelle)));
 
   function blocChamps(f) {
     const x = f.extraction?.fournisseur ?? null;
@@ -770,7 +770,7 @@ export function rendreExaminer(conteneur, factureId, options = {}) {
     const controles = controlesDe();
     const probleme = problemeLecture(f);
     return h('div', { class: 'examiner-panneau', dataset: { role: 'panneau-verifications' } },
-      probleme ? h('p', { class: 'erreur', role: 'alert', dataset: { role: 'probleme-lecture' } }, probleme) : null,
+      probleme ? h('p', { class: lecturePasFinie(f)?.etat === 'en_cours' ? 'aide' : 'erreur', role: 'alert', dataset: { role: 'probleme-lecture' } }, probleme) : null,
       blocDecision(), blocChamps(f), blocLignes(), blocControles(controles));
   }
 

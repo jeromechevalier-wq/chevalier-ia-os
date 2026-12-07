@@ -237,7 +237,7 @@ test('B8-2 fenêtre « Groupe » : le surcoût qui manque (G2, G3, G4) = « Surc
 
 test('B9-1 page d’une facture : chaque champ lu et chaque case des lignes passe par ouManque (« Non lu sur la facture. ») ; « Remise » d’une ligne SANS remise n’est pas un manque : « — » comme avant', async () => {
   const c = code('js/modules/achatsfactures/examiner.js');
-  assert.match(c, /const ligneChamp = \(libelle, valeur, cle, bulle = BULLES_FACTURE\.nonLu\) => .*ouManque\(valeur, bulle, libelle\)/);
+  assert.match(c, /const ligneChamp = \(libelle, valeur, cle, bulle = lecturePasFinie\(d\?\.f\)\?\.bulle \?\? BULLES_FACTURE\.nonLu\) => .*ouManque\(valeur, bulle, libelle\)/);
   for (const libelle of ['Réf.', 'Désignation', 'Qté', 'Total HT', 'TVA', 'Prix unitaire HT']) assert.match(c, new RegExp(`ouManque\\([^\\n]*'${libelle.replace('.', '\\.')}'\\)`), libelle);
   assert.match(c, /dataset: \{ libelle: 'Remise' \} \}, l\.remise_pct \? `\$\{nombre\(l\.remise_pct\)\} %` : '—'\)/); // pas un ⓘ par ligne
   const { BULLES_FACTURE } = await import('../js/modules/achatsfactures/logique.js');
@@ -249,10 +249,10 @@ test('B9-1 page d’une facture : chaque champ lu et chaque case des lignes pass
 });
 test('B9-2 liste et Kanban des Factures : « N° », « Date », « Montant TTC » sans valeur = « – ⓘ » ; « Décidée le/par » d’une facture pas encore décidée est sans objet : « — » comme avant ; tuile du délai ; plus de fenêtre du courriel (PR A)', () => {
   const ecran = code('js/modules/achatsfactures/ecran.js');
-  assert.match(ecran, /ouManque\(dateFr\(f\.date_facture\), BULLES_FACTURE\.nonLu, 'Date'\)/);
-  assert.match(ecran, /f\.numero \?\? ouManque\('—', BULLES_FACTURE\.nonLu, 'N°'\)/);
-  assert.match(ecran, /'N° ', f\.numero \?\? ouManque\('—', BULLES_FACTURE\.nonLu, 'Numéro'\)/); // carte du Kanban
-  assert.match(ecran, /ouManque\(eurosFacture\(f\.montant_ttc, f\), BULLES_FACTURE\.nonLu, 'Montant TTC'\)/);
+  assert.match(ecran, /ouManque\(dateFr\(f\.date_facture\), bulleNonLue\(f\), 'Date'\)/);
+  assert.match(ecran, /f\.numero \?\? ouManque\('—', bulleNonLue\(f\), 'N°'\)/);
+  assert.match(ecran, /'N° ', f\.numero \?\? ouManque\('—', bulleNonLue\(f\), 'Numéro'\)/); // carte du Kanban
+  assert.match(ecran, /ouManque\(eurosFacture\(f\.montant_ttc, f\), bulleNonLue\(f\), 'Montant TTC'\)/);
   assert.match(ecran, /h\('span', \{ class: 'aide' \}, ` par \$\{f\.decide_par\}`\) : null\] : '—'\)/);
   assert.doesNotMatch(ecran, /sansDecision/);
   assert.match(code('js/modules/achatsfactures/appli.js'), /ouManque\(delaiLisible\(c\.delaiMoyenJours\), BULLES_FACTURE\.delai, 'Délai moyen de validation'\)/);
