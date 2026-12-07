@@ -23,7 +23,7 @@ functions-plateforme/serveur/
 # Copies de configuration générées pour les tests (ports décalés)
 tests/.config-ports/
 
-# Fichiers de paramètres locaux des fonctions (aucune étape du workflow de déploiement n'en écrit plus)
+# Fichiers de paramètres locaux des fonctions (écrits à la publication seulement : workflow de production, publier.js, garde du poste)
 functions/.env*
 
 # Photos de la page de connexion d'une maison, copiées avant son déploiement (scripts/copier-photos-maison.js) : jamais commitées (dépôt public)

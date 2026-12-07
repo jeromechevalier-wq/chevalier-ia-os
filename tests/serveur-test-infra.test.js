@@ -22,7 +22,8 @@ describe('serveur de test : firebase.serveur-test.json', () => {
     for (const interdit of ['mcp', 'oauth', 'porte"', 'depotdocument', 'tableaudebord', 'well-known', 'devisbase', 'villageor']) {
       assert.ok(!JSON.stringify(h.rewrites).includes(interdit), `réécriture interdite : ${interdit}`);
     }
-    assert.ok(!('firestore' in test_) && !('functions' in test_) && !('emulators' in test_), 'le fichier de test ne déploie que le site');
+    assert.deepEqual(test_.functions, prod.functions, 'même déclaration des fonctions que la configuration principale');
+    assert.ok(!('firestore' in test_) && !('storage' in test_) && !('emulators' in test_), 'ni règles ni émulateurs dans le fichier de test');
   });
   test('C8 le site de test passe par une cible (aucun nom de client dans le dépôt public) et ne publie pas ses propres fichiers de configuration', () => {
     assert.equal(test_.hosting.target, 'serveur-test');
