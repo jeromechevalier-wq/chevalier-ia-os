@@ -84,5 +84,7 @@
   .tableau-fournisseurs td.col-actions .bouton { white-space: normal; inline-size: 14ch; text-align: left; }
   .tableau-fournisseurs th.col-surcout .tri, .tableau-fournisseurs th.col-total .tri { text-align: right; max-inline-size: 13ch; }
   .tableau-fournisseurs th.col-negociation .entete-colonne { flex-wrap: wrap; max-inline-size: 13ch; row-gap: 0; }
+  /* Réserve de largeur (07/12/2026) : il ne restait qu'une dizaine de pixels, et le texte de Linux, un peu plus large, faisait dépasser. Les icônes des deux colonnes de montants peuvent passer à la ligne. */
+  .tableau-fournisseurs th.col-total .entete-colonne, .tableau-fournisseurs th.col-surcout .entete-colonne { flex-wrap: wrap; row-gap: 0; }
   .tableau-fournisseurs th.col-total .entete-sous, .tableau-fournisseurs th.col-surcout .entete-sous { max-inline-size: 14ch; margin-inline-start: auto; }
 }

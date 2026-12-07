@@ -267,16 +267,26 @@ test('N30-largeur : à 1440 px, menu ouvert comme replié, toutes les colonnes e
   await ouvrir(page); // menu ouvert
   await expect(lignes(page)).toHaveCount(3);
   // Le bord visible = le plus étroit des cadres qui entourent le tableau (la page, moins sa marge, et tout cadre qui rogne).
-  const depasse = () => page.locator('table.tableau-fournisseurs').evaluate((t) => {
+  const mesurer = () => page.locator('table.tableau-fournisseurs').evaluate((t) => {
     const p = t.closest('.page-fournisseurs');
     let bord = p.getBoundingClientRect().right - parseFloat(getComputedStyle(p).paddingRight);
     for (let a = t.parentElement; a && a !== document.body; a = a.parentElement) if (getComputedStyle(a).overflowX !== 'visible') bord = Math.min(bord, a.getBoundingClientRect().left + a.clientLeft + a.clientWidth);
-    return Math.ceil(Math.max(...[...t.querySelectorAll('thead th, td.col-actions .bouton')].map((x) => x.getBoundingClientRect().right)) - bord - 0.5);
+    return {
+      depasse: Math.ceil(Math.max(...[...t.querySelectorAll('thead th, td.col-actions .bouton')].map((x) => x.getBoundingClientRect().right)) - bord - 0.5),
+      tableau: Math.round(t.getBoundingClientRect().width),
+      place: t.parentElement.clientWidth,
+      colonnes: [...t.querySelectorAll('thead th')].map((x) => Math.round(x.getBoundingClientRect().width)).join(' '),
+    };
   });
-  await expect.poll(depasse).toBeLessThanOrEqual(0);
+  // En cas d'échec, le message donne les largeurs mesurées sur la machine (le texte peut être plus large sur une autre machine que sur le Mac).
+  const tient = (menu) => expect(async () => {
+    const m = await mesurer();
+    expect(m.depasse, `menu ${menu} : dépasse de ${m.depasse} px (tableau ${m.tableau} px, place ${m.place} px, colonnes ${m.colonnes})`).toBeLessThanOrEqual(0);
+  }).toPass({ timeout: 5000 });
+  await tient('ouvert');
   await expect(page.locator('td.col-actions .bouton').first()).toContainText('J’ai vérifié / J’ai appelé');
   await page.getByRole('button', { name: 'Replier le menu' }).click();
-  await expect.poll(depasse).toBeLessThanOrEqual(0);
+  await tient('replié');
 });
 
 test('N30-retour-fiche : sans onglets, au retour de la fiche la colonne est relue', async ({ page }) => {
