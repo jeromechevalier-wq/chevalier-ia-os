@@ -6,10 +6,11 @@
 # Verrous : (1) n'utilise que le fichier firebase.serveur-test.json (jamais firebase.json) ; (2) scripts/serveur-test-verrou.js refuse tout fichier
 # de configuration qui nomme autre chose que le site de test et ses fonctions de test (autre site, règles Firestore/Storage, fonction de production) ;
 # (3) la clé de déploiement doit être celle du compte de TEST (adresse contenant « test ») ; (4) « --only » nomme explicitement le site et les fonctions de test.
-# Dépôt public : aucun nom de projet ni de site ici. Valeurs lues dans GitHub (Settings > Secrets and variables > Actions) :
-#   variable SERVEUR_PROJET_FIREBASE (projet Google de l'espace), variable SERVEUR_SITE_TEST (site Hosting de test, finit par « -test »),
-#   secret SERVEUR_TEST_COMPTE_DE_SERVICE (clé du compte de déploiement limité au test).
-# Le job tourne dans l'environnement GitHub « serveur-test » (branche autorisée : main) ; la clé est rangée DANS cet environnement.
+# Dépôt public : aucun nom de projet ni de site ici, ni dans les journaux : toutes les valeurs sont des SECRETS (masqués), pas des variables :
+#   SERVEUR_PROJET_FIREBASE (projet Google de l'espace), SERVEUR_SITE_TEST (site Hosting de test, « <projet>-test »),
+#   SERVEUR_CLE_PUBLIQUE_TEST et SERVEUR_ESPACE_BADGE (contenu de connexion-base.json), SERVEUR_TEST_COMPTE_DE_SERVICE (clé du compte de publication du test).
+# Le job tourne dans l'environnement GitHub « serveur-test » (branche autorisée : main) ; les secrets sont rangés DANS cet environnement.
+# ATTENTION : le test vit dans le même projet Google que la production. Les verrous ci-dessus protègent d'une ERREUR, pas d'une clé volée ou d'un code malveillant.
 # Tant que ces valeurs ou le fichier firebase.serveur-test.json n'existent pas, une fusion sur main ne déploie rien et ne fait pas échouer main
 # (avertissement + résumé qui dit ce qui manque) ; un lancement à la main, lui, échoue pour le dire. Hors de main : refus.
 name: Serveur de test - Déploiement
@@ -35,8 +36,8 @@ jobs:
     runs-on: ubuntu-latest
     environment: serveur-test
     env:
-      PROJET_FIREBASE: ${{ vars.SERVEUR_PROJET_FIREBASE }}
-      SITE_TEST: ${{ vars.SERVEUR_SITE_TEST }}
+      PROJET_FIREBASE: ${{ secrets.SERVEUR_PROJET_FIREBASE }}
+      SITE_TEST: ${{ secrets.SERVEUR_SITE_TEST }}
     steps:
       - name: Refus hors de main
         env:
@@ -53,11 +54,15 @@ jobs:
         id: pret
         env:
           COMPTE_DE_SERVICE: ${{ secrets.SERVEUR_TEST_COMPTE_DE_SERVICE }}
+          CLE_PUBLIQUE_TEST: ${{ secrets.SERVEUR_CLE_PUBLIQUE_TEST }}
+          ESPACE_BADGE: ${{ secrets.SERVEUR_ESPACE_BADGE }}
           EVENEMENT: ${{ github.event_name }}
         run: |
           manque=""
-          [ -z "$PROJET_FIREBASE" ] && manque="$manque variable SERVEUR_PROJET_FIREBASE;"
-          [ -z "$SITE_TEST" ] && manque="$manque variable SERVEUR_SITE_TEST;"
+          [ -z "$PROJET_FIREBASE" ] && manque="$manque secret SERVEUR_PROJET_FIREBASE;"
+          [ -z "$SITE_TEST" ] && manque="$manque secret SERVEUR_SITE_TEST;"
+          [ -z "$CLE_PUBLIQUE_TEST" ] && manque="$manque secret SERVEUR_CLE_PUBLIQUE_TEST;"
+          [ -z "$ESPACE_BADGE" ] && manque="$manque secret SERVEUR_ESPACE_BADGE;"
           [ -z "$COMPTE_DE_SERVICE" ] && manque="$manque secret SERVEUR_TEST_COMPTE_DE_SERVICE;"
           [ ! -f firebase.serveur-test.json ] && manque="$manque fichier firebase.serveur-test.json (PR 2 ou 3);"
           if [ -n "$manque" ]; then
@@ -77,6 +82,15 @@ jobs:
       - name: Installer les dépendances des fonctions (versions figées par package-lock.json)
         if: ${{ steps.pret.outputs.pret == 'oui' }}
         run: npm ci --prefix functions
+      - name: Le site visé est bien le site de test
+        if: ${{ steps.pret.outputs.pret == 'oui' }}
+        run: PROJET="$PROJET_FIREBASE" node scripts/serveur-test/verifier-site.js
+      - name: Activer la porte de test et fabriquer la connexion du site de test (dans ce runner seulement)
+        if: ${{ steps.pret.outputs.pret == 'oui' }}
+        env:
+          CLE_PUBLIQUE_TEST: ${{ secrets.SERVEUR_CLE_PUBLIQUE_TEST }}
+          ESPACE_BADGE: ${{ secrets.SERVEUR_ESPACE_BADGE }}
+        run: node scripts/serveur-test-verrou.js preparer
       - name: Publier le site de test et les fonctions de test (et rien d'autre)
         if: ${{ steps.pret.outputs.pret == 'oui' }}
         env:

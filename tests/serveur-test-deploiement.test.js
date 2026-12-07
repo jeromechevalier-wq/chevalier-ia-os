@@ -2,9 +2,11 @@
 // Verrou principal : le workflow de TEST ne contient aucune cible de production ; le workflow de PRODUCTION est manuel, confirmé, et n'utilise jamais le test.
 import { test, describe } from 'node:test';
 import assert from 'node:assert/strict';
-import { readFileSync, existsSync } from 'node:fs';
+import { readFileSync, existsSync, mkdtempSync, mkdirSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { RACINE, FONCTIONS_TEST, ETAPE_PUBLICATION, problemesConfigTest, problemeCompte, valeurOnly, etapePubliee } from '../scripts/serveur-test-verrou.js';
+import { RACINE, FONCTIONS_TEST, ETAPE_PUBLICATION, SECTION_FONCTIONS_TEST, problemesConfigTest, problemesCible, problemesProjet, preparerPublication, problemeCompte, valeurOnly, etapePubliee } from '../scripts/serveur-test-verrou.js';
+import { connexionDuSiteTest } from '../js/os/serveur.js';
 
 const lire = (f) => readFileSync(join(RACINE, f), 'utf8');
 const sansCommentaires = (t) => t.replace(/^\s*#.*$/gm, '');
@@ -21,7 +23,7 @@ describe('Workflow de TEST : aucune cible de production', () => {
   });
   test('il ne lit que les valeurs du TEST : aucun secret de production, du CRM ou de la plateforme', () => {
     const secrets = [...TEST.matchAll(/secrets\.([A-Z0-9_]+)/g)].map((m) => m[1]);
-    assert.deepEqual([...new Set(secrets)], ['SERVEUR_TEST_COMPTE_DE_SERVICE']);
+    assert.deepEqual([...new Set(secrets)].sort(), ['SERVEUR_CLE_PUBLIQUE_TEST', 'SERVEUR_ESPACE_BADGE', 'SERVEUR_PROJET_FIREBASE', 'SERVEUR_SITE_TEST', 'SERVEUR_TEST_COMPTE_DE_SERVICE']);
     assert.ok(!/_PROD\b|CHEVALIER_IA_OS|CHEVALIER_IA_APP/.test(TEST));
   });
   test('chaque « firebase deploy » utilise la configuration de test, un « --only » nommé, jamais firebase.json', () => {
@@ -82,7 +84,7 @@ describe('Workflow de PRODUCTION : manuel, confirmé, jamais le test', () => {
     assert.ok(!/firebase\.serveur-test\.json|_TEST\b/.test(PROD));
     assert.match(PROD, /--config firebase\.json/);
     assert.match(PROD, /attendu:"production"/);
-    assert.deepEqual([...new Set([...PROD.matchAll(/secrets\.([A-Z0-9_]+)/g)].map((m) => m[1]))], ['SERVEUR_PROD_COMPTE_DE_SERVICE']);
+    assert.deepEqual([...new Set([...PROD.matchAll(/secrets\.([A-Z0-9_]+)/g)].map((m) => m[1]))], ['SERVEUR_PROJET_FIREBASE', 'SERVEUR_PROD_COMPTE_DE_SERVICE']);
   });
   test('« déjà publié en test » = étape de publication RÉUSSIE (un run « non branché » ou « sauté » ne compte pas)', () => {
     assert.match(PROD, /runs\/\$id\/jobs/);
@@ -104,7 +106,7 @@ describe('Workflow de PRODUCTION : manuel, confirmé, jamais le test', () => {
 });
 
 describe('Verrou du fichier de configuration de test (scripts/serveur-test-verrou.js)', () => {
-  const bon = { functions: [{ source: 'functions', codebase: 'default' }], hosting: { target: 'serveur-test', public: '.', rewrites: [{ source: '/espace/**', destination: '/espace/index.html' }, { source: '/base-porte/**', run: { serviceId: 'basePorteTest', region: 'europe-west9' } }] } };
+  const bon = { functions: [{ ...SECTION_FONCTIONS_TEST }], hosting: { target: 'serveur-test', public: '.', rewrites: [{ source: '/espace/**', destination: '/espace/index.html' }, { source: '/base-porte/**', run: { serviceId: 'basePorteTest', region: 'europe-west9' } }] } };
   test('SITE_TEST doit valoir <projet>-test et la clé est obligatoire (verifier, via le script)', async () => {
     const { execFileSync } = await import('node:child_process');
     const lancer = (env) => { try { execFileSync(process.execPath, [join(RACINE, 'scripts/serveur-test-verrou.js'), 'verifier'], { env: { PATH: process.env.PATH, ...env }, stdio: 'pipe' }); return 0; } catch (e) { return e.status; } };
@@ -138,13 +140,80 @@ describe('Verrou du fichier de configuration de test (scripts/serveur-test-verro
     assert.ok(problemeCompte('pas une adresse', { attendu: 'test' }));
   });
   test('« --only » nomme le site de test et les fonctions de test, rien de général', () => {
-    const v = valeurOnly(SITE);
+    const v = valeurOnly();
     assert.equal(v, `hosting:serveur-test,${FONCTIONS_TEST.map((f) => `functions:${f}`).join(',')}`);
     for (const f of FONCTIONS_TEST) assert.match(f, /Test$/);
   });
-  test('si firebase.serveur-test.json existe (PR 2/3), il respecte le verrou ; il ne touche pas firebase.json', () => {
-    if (!existsSync(join(RACINE, 'firebase.serveur-test.json'))) return; // absent tant que la PR qui le crée n'est pas fusionnée
+  test('le vrai firebase.serveur-test.json respecte le verrou', () => {
     const c = JSON.parse(lire('firebase.serveur-test.json'));
     assert.deepEqual(problemesConfigTest(c, { siteTest: 'un-site-test' }), []);
+  });
+});
+
+describe('A9 : le test publie vraiment la porte de test, et rien ne peut viser la production', () => {
+  const vraie = JSON.parse(lire('firebase.serveur-test.json'));
+  const PROJET = 'projet-exemple';
+  const racineTemporaire = () => {
+    const r = mkdtempSync(join(tmpdir(), 'a9-'));
+    mkdirSync(join(r, 'functions'));
+    writeFileSync(join(r, '.firebaserc'), lire('.firebaserc'));
+    return r;
+  };
+  const env = { PROJET_FIREBASE: PROJET, SITE_TEST: `${PROJET}-test`, CLE_PUBLIQUE_TEST: 'cle-publique-exemple', ESPACE_BADGE: 'exemple' };
+
+  test('A9.1 chaque cible de « --only » a sa section dans le vrai fichier de test (sinon firebase-tools l\'écarte sans erreur)', () => {
+    for (const c of valeurOnly().split(',')) assert.ok(c.split(':')[0] in vraie, c);
+  });
+  test('A9.2 le verrou refuse : sans « functions », deux ensembles de code, autre source, commande de préparation ajoutée, crochet sur le site, section inconnue', () => {
+    const refus = (c) => assert.ok(problemesConfigTest(c, { siteTest: SITE }).length, JSON.stringify(c).slice(0, 200));
+    const { functions: f, ...sans } = vraie;
+    refus(sans);
+    refus({ ...vraie, functions: [...f, { ...f[0], codebase: 'autre' }] });
+    refus({ ...vraie, functions: [{ ...f[0], source: 'functions-plateforme' }] });
+    refus({ ...vraie, functions: [{ ...f[0], codebase: 'autre' }] });
+    refus({ ...vraie, functions: [{ ...f[0], predeploy: [...f[0].predeploy, 'firebase deploy'] }] });
+    refus({ ...vraie, hosting: { ...vraie.hosting, predeploy: 'firebase deploy' } });
+    refus({ ...vraie, hosting: [vraie.hosting, vraie.hosting] });
+    refus({ ...vraie, apps: {} });
+  });
+  test('A9.3 « --only » : toute cible de production est refusée', () => {
+    assert.deepEqual(problemesCible(valeurOnly()), []);
+    for (const c of ['functions', 'hosting', 'firestore:rules', 'storage', 'functions:basePorte', 'functions:mcp', `${valeurOnly()},functions`, '']) assert.ok(problemesCible(c).length, c);
+  });
+  test('A9.4 les projets de production du dépôt (.firebaserc) sont refusés, comme un nom mal formé', () => {
+    const projets = Object.values(JSON.parse(lire('.firebaserc')).projects);
+    assert.ok(projets.length >= 2);
+    for (const p of projets) assert.ok(problemesProjet(p).length, 'projet de production accepté');
+    for (const p of ['', undefined, '../x', 'a b']) assert.ok(problemesProjet(p).length);
+    assert.deepEqual(problemesProjet(PROJET), []);
+    for (const p of projets) assert.throws(() => preparerPublication({ ...env, PROJET_FIREBASE: p, SITE_TEST: `${p}-test` }, racineTemporaire()), /Verrou/);
+  });
+  test('A9.5 la préparation active la porte de test et fabrique une connexion que la page de test accepte', () => {
+    const r = racineTemporaire();
+    preparerPublication(env, r);
+    assert.equal(readFileSync(join(r, 'functions', `.env.${PROJET}`), 'utf8'), 'SERVEUR_TEST_ACTIF=oui\n');
+    const c = JSON.parse(readFileSync(join(r, 'connexion-base.json'), 'utf8'));
+    assert.deepEqual(Object.keys(c).sort(), Object.keys(JSON.parse(lire('outils/serveur-test/connexion-base.exemple.json'))).sort());
+    assert.equal(connexionDuSiteTest(c, `https://${PROJET}-test.web.app`).ok, true);
+    assert.ok(!vraie.hosting.ignore.includes('connexion-base.json'), 'le fichier est bien publié avec le site de test');
+  });
+  test('A9.6 une valeur manquante ou un autre site : rien n\'est écrit', () => {
+    for (const mauvais of [{ CLE_PUBLIQUE_TEST: '' }, { CLE_PUBLIQUE_TEST: '{"cle_liens":"x"}' }, { ESPACE_BADGE: '' }, { SITE_TEST: PROJET }]) {
+      const r = racineTemporaire();
+      assert.throws(() => preparerPublication({ ...env, ...mauvais }, r), /Verrou/);
+      assert.ok(!existsSync(join(r, 'connexion-base.json')) && !existsSync(join(r, 'functions', `.env.${PROJET}`)));
+    }
+  });
+  test('A9.7 test : site contrôlé et préparation AVANT la publication, valeurs contrôlées par « branché ? »', () => {
+    const iDeploy = TEST.indexOf('firebase-tools@');
+    for (const s of ['verifier-site.js', 'serveur-test-verrou.js preparer']) assert.ok(TEST.indexOf(s) > 0 && TEST.indexOf(s) < iDeploy, s);
+    for (const v of ['CLE_PUBLIQUE_TEST', 'ESPACE_BADGE']) assert.match(TEST, new RegExp(`\\[ -z "\\$${v}" \\] && manque=`));
+  });
+  test('A9.8 production : la porte de test est déclarée AVANT « firebase deploy » (sinon « --force » la supprime)', () => {
+    const i = PROD.indexOf("printf 'SERVEUR_TEST_ACTIF=oui\\n' > \"functions/.env.$PROJET_FIREBASE\"");
+    assert.ok(i > 0 && i < PROD.indexOf('firebase-tools@'));
+  });
+  test('A9.9 aucune valeur d\'infrastructure en « variable » GitHub (les journaux d\'un dépôt public l\'afficheraient)', () => {
+    for (const t of [TEST, PROD]) assert.ok(!/\bvars\./.test(t));
   });
 });

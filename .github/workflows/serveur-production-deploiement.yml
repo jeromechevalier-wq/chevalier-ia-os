@@ -3,10 +3,12 @@
 # c'est Jérôme qui le lance (règle : aucun déploiement vers un client sans lui). Le déploiement du TEST est un autre workflow (serveur-test-deploiement.yml).
 #
 # Le job tourne dans l'environnement GitHub « serveur-production » (branche autorisée : main, relecteur obligatoire) ; la clé est rangée DANS cet environnement.
-# Après une mise en production : relancer le workflow de test (« Serveur de test - Déploiement ») pour remettre les fonctions de test à jour
-# (« --force » de la production ne touche que les fonctions du code du commit publié). Retour arrière : voir .github/A-FAIRE.md (« Serveur de test d'un espace client »).
+# Les fonctions de test vivent dans le même projet et le même ensemble de code : « --force » SUPPRIME toute fonction déployée que le code analysé ne déclare pas.
+# La publication écrit donc SERVEUR_TEST_ACTIF=oui : la porte de test est republiée (au commit publié) au lieu d'être effacée. Après une mise en production,
+# relancer « Serveur de test - Déploiement » pour la remettre au dernier commit. Un commit d'avant la porte de test l'efface quand même : relancer le test aussi.
+# Retour arrière : voir .github/A-FAIRE.md (« Serveur de test d'un espace client »).
 # Garde-fous : (1) il faut taper la phrase de confirmation ; (2) le commit à publier doit être sur main ET le serveur de test doit avoir RÉELLEMENT publié ce commit (étape de publication réussie, pas « sautée ») ; (3) la clé de déploiement ne doit PAS être celle du test ; (4) il n'utilise jamais firebase.serveur-test.json.
-# Dépôt public : aucun nom de projet ici. Valeurs lues dans GitHub : variable SERVEUR_PROJET_FIREBASE, secret SERVEUR_PROD_COMPTE_DE_SERVICE.
+# Dépôt public : aucun nom de projet ici ni dans les journaux. Secrets GitHub (masqués) : SERVEUR_PROJET_FIREBASE, SERVEUR_PROD_COMPTE_DE_SERVICE.
 # ATTENTION photos de connexion : elles vivent sur le Mac de Jérôme, hors du dépôt (docs/etude-une-maison-par-client.md). Un déploiement de l'hébergement
 # depuis GitHub publie donc la page de connexion SANS photos et retire celles qui y sont. Il faut répondre « oui » à la question dédiée pour l'accepter.
 name: Serveur de production - Déploiement (manuel)
@@ -47,7 +49,7 @@ jobs:
     runs-on: ubuntu-latest
     environment: serveur-production
     env:
-      PROJET_FIREBASE: ${{ vars.SERVEUR_PROJET_FIREBASE }}
+      PROJET_FIREBASE: ${{ secrets.SERVEUR_PROJET_FIREBASE }}
       COMMIT: ${{ inputs.commit }}
       ELEMENTS: ${{ inputs.elements }}
       SANS_PHOTOS: ${{ inputs.hosting_sans_photos }}
@@ -57,7 +59,7 @@ jobs:
         run: |
           if [ "$CONFIRMATION" != "JE POUSSE EN PRODUCTION" ]; then echo "Phrase de confirmation incorrecte : rien n'est publié."; exit 1; fi
           if [[ ! "$COMMIT" =~ ^[0-9a-f]{40}$ ]]; then echo "Le commit doit faire 40 caractères hexadécimaux."; exit 1; fi
-          if [ -z "$PROJET_FIREBASE" ]; then echo "La variable SERVEUR_PROJET_FIREBASE n'existe pas dans GitHub."; exit 1; fi
+          if [ -z "$PROJET_FIREBASE" ]; then echo "Le secret SERVEUR_PROJET_FIREBASE n'existe pas dans GitHub."; exit 1; fi
           case "$ELEMENTS" in
             fonctions) ;;
             hosting|tout) if [ "$SANS_PHOTOS" != "oui" ]; then echo "Publier l'hébergement depuis GitHub retire les photos de la page de connexion (elles sont sur le Mac). Relance en répondant « oui » à la question des photos, ou publie depuis le Mac."; exit 1; fi ;;
@@ -102,6 +104,8 @@ jobs:
             hosting)   cible="hosting" ;;
             tout)      cible="functions,hosting" ;;
           esac
+          # Sans cette ligne, la porte de test n'est pas déclarée et « --force » la supprimerait. Écrit ici (pas dans un script) : le commit publié peut être ancien.
+          if [ "$cible" != "hosting" ]; then printf 'SERVEUR_TEST_ACTIF=oui\n' > "functions/.env.$PROJET_FIREBASE"; fi
           fichier="$RUNNER_TEMP/compte-de-service.json"
           (umask 077; printf '%s' "$COMPTE_DE_SERVICE" > "$fichier")
           trap 'rm -f "$fichier"' EXIT
