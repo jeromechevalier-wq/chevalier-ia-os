@@ -12,8 +12,7 @@ import { lireEssais } from '../achatscommun/essai.js';
 import { attendreNomsCourts } from '../achatscommun/noms-courts.js';
 import { lireSurcoutFournisseurs } from '../achatscommun/surcout-fournisseurs-donnees.js';
 import { VUE_FACTURES_FOURNISSEURS } from '../achatscommun/negociation-fournisseur-donnees.js';
-import { moisCouverts } from './kanban.js';
-import { dateJourFichier } from './logique.js';
+import { lireDetailsHausse } from '../achatscommun/hausse-an.js';
 import { periodeAchats } from '../achatscommun/periode.js';
 import { lireStatutsFournisseurs, lireTout, lireParLots } from '../achatscommun/statuts-fournisseurs.js';
 import { VUE_NEGOCIATIONS, vueAbsente } from '../achatscommun/negociations-donnees.js';
@@ -148,40 +147,5 @@ export async function lirePoidsADecider() {
   }
 }
 
-/**
- * Kanban des négociations : de quoi calculer « € par an » et « contacté le » des articles des cartes. `statuts` : la Map de lireStatutsFournisseurs. Lecture seule, aucun calcul en base.
- * Rend { prix: Map article → { prix_premier, prix_dernier }, negos: lignes de v_negociations, contacts: Map décision → dernier contact, quantites: Map article → quantite_periode,
- * moisCouverts } ou null si les prix ou les négociations ne se lisent pas. Les quantités et les contacts manquent sans faire échouer le reste. Ne lève jamais.
- */
-export async function lireDetailsKanban(statuts) {
-  try {
-    await connexionPrete();
-    const c = clientBase();
-    const ids = [...statuts.values()].flatMap((f) => Object.values(f.statuts).flatMap((articles) => articles.map((a) => a.id)));
-    const secours = (p, repli) => p.catch((e) => { if (!vueAbsente(e)) console.warn('Fournisseurs : détail du Kanban incomplet', e?.code ?? e?.message); return repli; });
-    const [prix, negos, journal, discussions, cartes, anciens] = await Promise.all([
-      lireParLots(c, VUE_HAUSSES, 'article_fournisseur_id', ids, { colonnes: ['article_fournisseur_id', 'nb_dates', 'prix_premier', 'prix_dernier'], tri: ['article_fournisseur_id'] }),
-      lireTout(c, VUE_NEGOCIATIONS, { colonnes: ['decision_id', 'article_fournisseur_id', 'resultat', 'prix_obtenu', 'quantite_an', 'decide_le', 'decision_archivee_le'], tri: ['decision_id'] }),
-      secours(lireTout(c, 'v_journal_negociation', { colonnes: ['id', 'decision_id', 'type', 'ecrit_le'], filtres: [['type', 'in', ['contact']]], tri: ['id'] }), null),
-      secours(lireTout(c, 'v_discussions', { colonnes: ['decision_id', 'contacte_le'], tri: ['decision_id'] }), []),
-      // La quantité achetée sur la période existe pour TOUT article dans v_hausses_cartes (v_hausses_calcul_surcout, elle, n'a que les articles plus chers qu'ailleurs).
-      secours(lireParLots(c, 'v_hausses_cartes', 'article_fournisseur_id', ids, { colonnes: ['article_fournisseur_id', 'quantite_periode'], tri: ['article_fournisseur_id'] }), null),
-      // Le plus ancien achat de l'espace (une seule ligne), pour les mois couverts.
-      secours(c.lire('v_td_prix_lignes', { colonnes: ['date_prix'], tri: ['date_prix'], tailleLot: 1, pagesMax: 1 }).then((r) => r.lignes ?? []), null),
-    ]);
-    const contacts = new Map();
-    const noter = (id, le) => { if (le && !(contacts.get(String(id)) > le)) contacts.set(String(id), le); };
-    for (const d of discussions) noter(d.decision_id, d.contacte_le);
-    for (const e of journal ?? []) if (e.type === 'contact') noter(e.decision_id, e.ecrit_le);
-    return {
-      prix: new Map(prix.map((x) => [String(x.article_fournisseur_id), x])),
-      negos,
-      contacts: journal ? contacts : null,
-      quantites: cartes ? new Map(cartes.map((x) => [String(x.article_fournisseur_id), x.quantite_periode])) : null,
-      moisCouverts: anciens ? moisCouverts(anciens[0]?.date_prix, periodeAchats(), dateJourFichier()) : null,
-    };
-  } catch (e) {
-    console.warn('Fournisseurs : montants du Kanban indisponibles', e?.code ?? e?.message);
-    return null;
-  }
-}
+/** Kanban : les détails de « Hausse sur un an » (achatscommun/hausse-an.js) pour les articles des cartes. `statuts` : la Map de lireStatutsFournisseurs. */
+export const lireDetailsKanban = (statuts) => lireDetailsHausse([...statuts.values()].flatMap((f) => Object.values(f.statuts).flatMap((articles) => articles.map((a) => a.id))));

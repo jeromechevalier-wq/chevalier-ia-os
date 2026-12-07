@@ -4,6 +4,8 @@
 import { STATUTS_FOURNISSEUR, STATUTS_EN_COURS, LIBELLES_STATUT } from '../achatscommun/statuts-fournisseurs.js';
 import { BULLE_SANS_NOUVELLES_ILLISIBLE } from '../achatscommun/negociations.js';
 import { libelleAchete } from '../achatscommun/periode.js';
+import { TEXTES_AVOIR, avoirDeListe } from '../achatscommun/negociation-fournisseur-avoir.js';
+import { hausseArticle } from '../achatscommun/hausse-an.js';
 import { CRITERES_TRI_ARTICLES, trierArticles } from './logique.js';
 
 export const TYPE_LISTE = 'article';
@@ -17,10 +19,12 @@ export const COLONNES_ARTICLES = [
   { id: 'rapprochement', libelle: 'Rapprochement', tri: 'etat' },
   { id: 'negociation', libelle: 'État', tri: 'statut' },
   { id: 'nouvelles', libelle: 'Sans nouvelles depuis', tri: 'nouvelles' },
+  { id: 'hausse', libelle: 'Hausse sur un an', tri: 'hausse', classe: 'col-montant', surDemande: true }, // le même calcul que les cartes du Kanban
+  { id: 'avoir', libelle: 'Avoir envisageable', tri: 'avoir', classe: 'col-montant', surDemande: true }, // lu dans la base (066) seulement quand la colonne, le tri ou l'export en ont besoin
 ];
 export const VUES_ARTICLES = Object.freeze([
   Object.freeze({ id: VUE_TOUS, nom: 'Articles', colonnes: Object.freeze(['article', 'fournisseur', 'prix', 'achete', 'surcout', 'rapprochement']) }),
-  Object.freeze({ id: VUE_NEGOCIATIONS_ARTICLES, nom: 'Négociations', colonnes: Object.freeze(['article', 'fournisseur', 'prix', 'negociation', 'nouvelles']) }),
+  Object.freeze({ id: VUE_NEGOCIATIONS_ARTICLES, nom: 'Négociations', colonnes: Object.freeze(['article', 'fournisseur', 'prix', 'negociation', 'nouvelles', 'hausse']) }),
 ]);
 export const vueArticles = (id) => VUES_ARTICLES.find((v) => v.id === id) ?? VUES_ARTICLES[0];
 export const TEXTE_VUE_NEGOCIATIONS = 'à décider, à négocier ou en négociation';
@@ -38,6 +42,8 @@ export const CLASSES_STATUT = Object.freeze({ a_decider: 'ta-etat-neutre', a_neg
 export const CRITERES_TRI_NEGOCIATION = Object.freeze([
   Object.freeze({ id: 'nouvelles', libelle: 'Sans nouvelles depuis', sens: 'desc' }),
   Object.freeze({ id: 'statut', libelle: 'État', sens: 'asc', menu: false }),
+  Object.freeze({ id: 'avoir', libelle: 'Avoir envisageable', sens: 'desc', menu: false }),
+  Object.freeze({ id: 'hausse', libelle: 'Hausse sur un an', sens: 'desc', menu: false }),
 ]);
 export const TRI_NEGOCIATIONS = Object.freeze({ critere: 'nouvelles', sens: 'desc' });
 export const criteresDeTri = () => [...CRITERES_TRI_ARTICLES, ...CRITERES_TRI_NEGOCIATION];
@@ -84,11 +90,28 @@ export const pastillesNegociation = (c) => [
 ];
 export const retirerPastilleNegociation = (c, p) => (p.cle === 'statuts' ? { ...c, statuts: c.statuts.filter((s) => s !== p.valeur) } : { ...c, aRelancer: false });
 
+/** La case « Hausse sur un an » d'un article : la même que sa carte. `statuts` : la Map lue. */
+export const hausseDArticle = (statuts, details, x) => hausseArticle(de(statuts, x)?.statut, x.article.id, details);
+/** La case « Avoir envisageable » d'un article : seules « À négocier » et « En négociation » se calculent. `statuts` doit être la Map lue. */
+export function avoirArticle(statuts, avoirs, x) {
+  const s = de(statuts, x)?.statut;
+  const ouverte = s === 'a_negocier' || s === 'en_negociation';
+  return avoirDeListe(ouverte ? [x.article.id] : [], avoirs, s === 'a_decider' ? TEXTES_AVOIR.aDecider : TEXTES_AVOIR.sansNegociation);
+}
+/** Les deux cases « Avoir envisageable » de l'export : { valeur, remarque }. */
+export function celluleExportAvoir(statuts, avoirs, x) {
+  if (!(statuts instanceof Map)) return { valeur: null, remarque: 'Négociations non lues' };
+  const a = avoirArticle(statuts, avoirs, x);
+  return { valeur: a.total, remarque: a.total === null ? a.pourquoi : '' };
+}
+
 /** Tri : « Sans nouvelles depuis » et « État » ici (sans valeur : toujours en dernier), le reste comme avant. */
-export function trierAvecNegociation(liste, tri, statuts, valeurSurcout) {
-  if (tri.critere !== 'nouvelles' && tri.critere !== 'statut') return trierArticles(liste, tri, valeurSurcout);
+export function trierAvecNegociation(liste, tri, statuts, valeurSurcout, valeurAvoir = () => null, valeurHausse = () => null) {
+  if (tri.critere !== 'nouvelles' && tri.critere !== 'statut' && tri.critere !== 'avoir' && tri.critere !== 'hausse') return trierArticles(liste, tri, valeurSurcout);
   const s = tri.sens === 'asc' ? 1 : -1;
   const valeur = (x) => {
+    if (tri.critere === 'avoir') return valeurAvoir(x) ?? null;
+    if (tri.critere === 'hausse') return valeurHausse(x) ?? null;
     const l = de(statuts, x);
     if (tri.critere === 'nouvelles') return l?.inactivite?.jours ?? null;
     return l ? STATUTS_FOURNISSEUR.indexOf(l.statut) : null;

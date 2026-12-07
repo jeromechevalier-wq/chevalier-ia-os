@@ -43,8 +43,9 @@ export const idsParDefaut = (colonnes) => colonnes.map((c) => c.id);
  * Les colonnes à afficher, dans l'ordre (nouvelle liste d'identifiants). `choix` : { colonnes: [ids visibles, dans l'ordre], connues: [ids connus au moment du choix] } ou null.
  * Règles : sans choix lisible, toutes les colonnes ; un identifiant disparu est ignoré ; la première colonne est toujours là, en tête ; une colonne ajoutée à la liste APRÈS le choix
  * (absente de `connues`) est montrée à sa place de départ ; jamais une liste vide. Ne lève jamais.
+ * Colonne `surDemande` : elle n'apparaît d'elle-même que dans la vue fournie qui la déclare (`vue.colonnes`), jamais ailleurs.
  */
-export function colonnesVisibles(colonnes, choix) {
+export function colonnesVisibles(colonnes, choix, vue = null) {
   const toutes = idsParDefaut(colonnes);
   if (toutes.length === 0) return [];
   const voulues = estObjet(choix) && Array.isArray(choix.colonnes) ? choix.colonnes.filter(estTexte) : null;
@@ -55,6 +56,7 @@ export function colonnesVisibles(colonnes, choix) {
   if (Array.isArray(choix.connues)) {
     for (const id of toutes) {
       if (ordre.includes(id) || choix.connues.includes(id)) continue;
+      if (colonnes[toutes.indexOf(id)].surDemande && !vue?.colonnes?.includes(id)) continue;
       // colonne nouvelle : juste après la colonne affichée qui la précède dans l'ordre de départ
       const avant = toutes.slice(0, toutes.indexOf(id)).reverse().find((x) => ordre.includes(x));
       ordre.splice(ordre.indexOf(avant) + 1, 0, id);
@@ -63,8 +65,8 @@ export function colonnesVisibles(colonnes, choix) {
   return ordre;
 }
 
-/** Les colonnes par défaut d'une vue fournie : celles qu'elle déclare (`vue.colonnes`), sinon toutes. */
-export const defautDeLaVue = (colonnes, vue) => (Array.isArray(vue?.colonnes) ? colonnesVisibles(colonnes, { colonnes: vue.colonnes }) : idsParDefaut(colonnes));
+/** Les colonnes par défaut d'une vue fournie : celles qu'elle déclare (`vue.colonnes`), sinon toutes celles qui ne sont pas « sur demande ». */
+export const defautDeLaVue = (colonnes, vue) => (Array.isArray(vue?.colonnes) ? colonnesVisibles(colonnes, { colonnes: vue.colonnes }) : colonnes.filter((c) => !c.surDemande).map((c) => c.id));
 
 const choixPropre = (parVue, vue) => (estObjet(parVue) && estTexte(vue?.id) && Object.hasOwn(parVue, vue.id) ? parVue[vue.id] : null);
 
@@ -74,9 +76,9 @@ const choixPropre = (parVue, vue) => (estObjet(parVue) && estTexte(vue?.id) && O
  */
 export function colonnesDeVueFournie(colonnes, { choixListe = null, parVue = null } = {}, vue = null) {
   const propre = choixPropre(parVue, vue);
-  if (propre) return colonnesVisibles(colonnes, propre);
+  if (propre) return colonnesVisibles(colonnes, propre, vue);
   if (!choixListe) return defautDeLaVue(colonnes, vue);
-  const ids = colonnesVisibles(colonnes, choixListe);
+  const ids = colonnesVisibles(colonnes, choixListe, vue);
   const toutes = idsParDefaut(colonnes);
   for (const id of vue?.colonnesAjoutees ?? vue?.colonnes ?? []) if (toutes.includes(id) && !ids.includes(id)) ids.push(id);
   return ids;

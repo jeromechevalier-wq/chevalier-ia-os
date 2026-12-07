@@ -22,6 +22,11 @@ export const TEXTES_AVOIR = Object.freeze({
   sansLigne: 'Aucune facture au-dessus du prix d’avant n’a été trouvée depuis la hausse.',
   nonLu: 'Pas de calcul pour cet article : actualise la page.',
   detailIncomplet: 'Le détail ligne par ligne n’a pas pu être lu en entier ; le total, lui, est complet.',
+  // Colonne « Avoir envisageable » des listes (vues « Négociations ») : seules les négociations « À négocier » et « En négociation » comptent.
+  colonne: 'Ce que tu pourrais demander au fournisseur depuis la hausse, pour les négociations « À négocier » et « En négociation ». Rien ne dit qu’il l’accordera. Le détail, facture par facture, est dans la fiche du fournisseur.',
+  aDecider: 'Rien à calculer : aucune décision de négocier n’a été prise.',
+  sansNegociation: 'Aucune négociation « À négocier » ou « En négociation » sur cet article.',
+  sansNegociationFournisseur: 'Aucune négociation « À négocier » ou « En négociation » chez ce fournisseur.',
 });
 
 /**
@@ -47,6 +52,46 @@ export async function lireAvoirsFournisseur(fournisseurId, client) {
     console.warn('Négociations : détail des avoirs envisageables illisible', e?.code ?? e?.message);
     return { lecture: 'ok', totaux, lignes: [], detailComplet: false };
   }
+}
+
+/**
+ * Les totaux de TOUTES les négociations ouvertes, en une seule lecture (rang 1), pour la colonne des listes : même forme que lireAvoirsFournisseur, sans le détail. Ne lève jamais.
+ */
+export async function lireAvoirsListe(client = null) {
+  try {
+    let c = client;
+    if (!c) { const a = await import('../../os/acces-base.js'); await a.connexionPrete(); c = a.clientBase(); }
+    const r = await c.lire(VUE_AVOIRS, { colonnes: ['article_fournisseur_id', ...COLONNES_AVOIRS.slice(0, COLONNES_AVOIRS.indexOf('ligne_id'))], filtres: [['rang', 'eq', 1]], tri: ['decision_id'] });
+    if (!r || r.tronque) throw new Error('Lecture des avoirs incomplète');
+    return { lecture: 'ok', totaux: r.lignes ?? [], lignes: [], detailComplet: false };
+  } catch (e) {
+    if (vueAbsente(e)) return { lecture: 'absente', totaux: [], lignes: [], detailComplet: false };
+    console.warn('Négociations : avoirs envisageables illisibles', e?.code ?? e?.message);
+    return { lecture: 'panne', totaux: [], lignes: [], detailComplet: false };
+  }
+}
+
+/**
+ * La case d'une ligne de liste : { total (null sans rien de calculable), nbSans, pourquoi }. `ids` : les articles de la ligne dont la négociation est « À négocier » ou
+ * « En négociation » ; sans aucun, `sansOuverte` dit pourquoi. Le total est celui de modeleAvoirs (le même que dans la fiche du fournisseur).
+ */
+export function avoirDeListe(ids, avoirs, sansOuverte) {
+  if (!ids.length) return { total: null, nbSans: 0, pourquoi: sansOuverte };
+  const decisions = ids.flatMap((id) => {
+    const t = (avoirs?.totaux ?? []).filter((x) => String(x.article_fournisseur_id) === String(id));
+    return t.length ? t.map((x) => ({ id: x.decision_id })) : [{ id: `article:${id}` }];
+  });
+  const m = modeleAvoirs(decisions, avoirs);
+  return { total: m.total, nbSans: m.total === null ? 0 : m.nbSans, pourquoi: m.pourquoiTotal };
+}
+
+export const texteSansCalcul = (n) => `${n} ${n > 1 ? 'articles' : 'article'} sans calcul`;
+
+/** Le contenu de la case : le montant (et le nombre d'articles sans calcul), ou « – ⓘ » avec sa raison. */
+export function celluleAvoirListe(a) {
+  if (a.total === null) return valeurManquante(a.pourquoi, TEXTES_AVOIR.libelle);
+  return [h('span', { dataset: { role: 'avoir-montant' } }, eurosCalcul(a.total)),
+    a.nbSans ? h('span', { class: 'aide sn-detail', dataset: { role: 'avoir-sans-calcul' } }, texteSansCalcul(a.nbSans)) : null];
 }
 
 const jour = (v) => { const s = String(v ?? ''); return /^\d{4}-\d{2}-\d{2}/.test(s) ? s.slice(0, 10) : null; };

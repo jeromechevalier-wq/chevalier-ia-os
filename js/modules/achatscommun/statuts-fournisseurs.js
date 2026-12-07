@@ -107,7 +107,7 @@ export async function lireTout(c, vue, options) {
  * `aDeciderIds` ne se combine jamais avec `consommateur` (la lecture partagée est celle du poids A, celle du menu).
  * Base sans la migration 052 (v_discussions absente) : les états se déduisent exactement de v_negociations.
  */
-export async function lireStatutsFournisseurs(client = null, maintenant = new Date(), { sansJournal = false, consommateur = null, aDeciderIds = null } = {}) {
+export async function lireStatutsFournisseurs(client = null, maintenant = new Date(), { sansJournal = false, consommateur = null, aDeciderIds = null, negociationsLues = null } = {}) {
   try {
     let c = client;
     if (!c) { const a = await import('../../os/acces-base.js'); await a.connexionPrete(); c = a.clientBase(); }
@@ -128,7 +128,8 @@ export async function lireStatutsFournisseurs(client = null, maintenant = new Da
         }
       };
       const [negos, disc, aVoir] = await Promise.all([
-        lireTout(c, VUE_NEGOCIATIONS, { colonnes: ['decision_id', 'article_fournisseur_id', 'fournisseur_id', 'etat', 'depuis', 'decide_le', 'decision_archivee_le', 'terminee_sans_resultat'], tri: ['decision_id'] }),
+        // `negociationsLues` : la fiche d'UN fournisseur a déjà lu ses négociations (seule sa ligne est alors juste).
+        negociationsLues ?? lireTout(c, VUE_NEGOCIATIONS, { colonnes: ['decision_id', 'article_fournisseur_id', 'fournisseur_id', 'etat', 'depuis', 'decide_le', 'decision_archivee_le', 'terminee_sans_resultat'], tri: ['decision_id'] }),
         discussions(),
         // `aDeciderIds` (Kanban, « Poids € » autre que A) : les candidats choisis à la place de v_hausses_a_traiter, qui ne rend que le poids A.
         aDeciderIds ? aDeciderIds.map((id) => ({ article_fournisseur_id: id })) : lireTout(c, 'v_hausses_a_traiter', { colonnes: ['article_fournisseur_id'], tri: ['article_fournisseur_id'] }),
