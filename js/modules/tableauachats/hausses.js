@@ -3,16 +3,16 @@
 // La personne qui décide vient du jeton vérifié par la porte, jamais du corps. Ce que la zone montre est décidé par hausses-logique.js (testé par node).
 // Après une réussite, seule la zone de la carte est redessinée (la liste et la courbe ne bougent pas) ; une erreur s'affiche en bandeau et les boutons reviennent ;
 // un refus « prix_change » ou « pas_en_hausse » relit aussi les prix de l'onglet, pour que la carte soit à jour.
-import { h, remplir, toast, icone, valeurManquante } from '../../os/ui.js';
+import { h, remplir, toast, icone, valeurManquante, confirmer } from '../../os/ui.js';
 import { actionsBase, connexionPrete, obtenirBadge } from '../../os/acces-base.js';
-import { BOUTONS_DECISION, TEXTE_CHANGER, TEXTE_EN_COURS, TEXTE_NOTER, TEXTE_RETIRE_FILTRES, TEXTE_SANS_ACHAT_BULLE, TEXTE_SANS_ACHAT_LIBELLE, apresDecision, corpsDecision, etatZone, pastilleResultat, peutNoter, textePastille } from './hausses-logique.js';
+import { BOUTONS_DECISION, TEXTE_CHANGER, TEXTE_EN_COURS, TEXTE_NOTER, TEXTE_RETIRE_FILTRES, TEXTE_SANS_ACHAT_BULLE, TEXTE_SANS_ACHAT_LIBELLE, apresDecision, corpsDecision, etatZone, pastilleResultat, peutNoter, textePastille, clotNegociation, remplaceNegociation, confirmationCarte } from './hausses-logique.js';
 import { MESSAGE_PAS_INSTALLE, MESSAGE_SUIVI_PAS_INSTALLE } from '../achatscommun/a-negocier-donnees.js';
 import { ouvrirResultatLigne } from './resultat-ligne.js';
 import { lien } from '../../os/router.js';
 import { feuilleCommune } from '../achatscommun/fenetre-iban.js';
 import { MOTS_ETATS, CLASSES_ETATS } from './etat-articles.js';
 import { nomArticle, lienNegociationDecision } from './negociations-logique.js';
-import { TEXTES as TEXTES_NEGOCIER, noteSuiviVisible } from '../achatscommun/a-negocier.js';
+import { TEXTES as TEXTES_NEGOCIER, noteSuiviVisible, PHRASE_REMPLACEMENT, TITRE_CLORE, TITRE_REMPLACER } from '../achatscommun/a-negocier.js';
 
 let moi = '';
 /** Adresse de la personne connectée (pour « par toi ») : lue une fois dans le badge de la session ; sans badge, « par <prénom> » partout. */
@@ -135,6 +135,12 @@ export function zoneDecision({ articleId, carte, hausses, filtres, surDecision =
       type: 'button', class: `ta-fb-bouton ta-hausse-bouton${b.decision === 'a_negocier' ? ' ta-hausse-bouton-negocier' : ''}${e.actuelle === b.decision ? ' ta-hausse-actuelle' : ''}`, dataset: { action: 'decider-hausse', decision: b.decision },
       'aria-pressed': String(e.actuelle === b.decision),
       onclick: async () => {
+        // Clore est toujours explicite : on demande avant de clore une négociation ouverte, ou d'en remplacer une terminée.
+        if (b.decision === 'acceptee' && clotNegociation(hausse, neg)) {
+          if (!(await confirmer(TITRE_CLORE, confirmationCarte(hausse, carte?.unite ?? ''), { libelleOk: TITRE_CLORE }))) return;
+        } else if (b.decision === 'a_negocier' && remplaceNegociation(hausse, neg)) {
+          if (!(await confirmer(TITRE_REMPLACER, PHRASE_REMPLACEMENT, { libelleOk: TEXTES_NEGOCIER.aNegocier }))) return;
+        }
         for (const x of boutons) x.disabled = true;
         const libelle = boutons.find((x) => x.dataset.decision === b.decision);
         const avant = libelle.textContent; libelle.textContent = TEXTE_EN_COURS;
@@ -152,7 +158,7 @@ export function zoneDecision({ articleId, carte, hausses, filtres, surDecision =
           if (CODES_PERIMES.includes(err?.code)) surPerime();
         }
       },
-    }, b.libelle));
+    }, b.decision === 'acceptee' && clotNegociation(hausse, neg) ? TEXTES_NEGOCIER.boutonCloreAuPrix : b.libelle));
     // 060 : sur un article qui n'est pas en hausse, l'avertissement (gris, jamais bloquant) remplace la phrase de retour ; une décision d'avant (Prix accepté) reste lisible au-dessus.
     const avertissement = seul && e.phrase ? h('p', { class: 'ta-hausse-avertissement', dataset: { role: 'hausse-avertissement' } }, e.phrase) : null;
     const ancienne = seul && e.pastille ? h('p', { class: 'ta-hausse-ligne' }, h('span', { class: `ta-hausse-pastille ${e.pastille.classe}`, dataset: { role: 'hausse-pastille', decision: e.pastille.decision } }, textePastille(e.pastille))) : null;
