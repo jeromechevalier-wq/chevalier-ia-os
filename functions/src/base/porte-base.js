@@ -116,6 +116,9 @@ export const LECTURES_NAVIGATEUR = Object.freeze([
   'v_discussions', 'v_discussions_resultats',
   // 053 (note de suivi, 03/12/2026) : la note seule d'une ligne « à négocier » ou « en discussion » (décision, facture d'origine, note, date, personne), lue par achatscommun/a-negocier-donnees.js.
   'v_discussions_suivi',
+  // 063 (journal des négociations, 06/12/2026) : l'historique d'une négociation (contacts, notes, résultats), lu par achatscommun/negociation-fournisseur-donnees.js. La table journal_negociation
+  // n'est JAMAIS lue en direct. Pas pour l'assistant (aucun outil ne la lit).
+  'v_journal_negociation',
   // 055-056 (module Courrier, PR 2 et 3 du 03/12/2026) : les vues des écrans du Courrier (pièces avec leur proposition et leur tri, compteurs, règles et leur bilan, bandeau
   // « boîte non lue », étiquettes, e-mails sans pièce). Jamais une table courrier_* en direct (le tri et les règles passent par /action).
   'v_courrier', 'v_courrier_compteurs', 'v_courrier_regles_etat', 'v_courrier_bandeau', 'v_courrier_etiquettes', 'v_courrier_sans_piece_mois',

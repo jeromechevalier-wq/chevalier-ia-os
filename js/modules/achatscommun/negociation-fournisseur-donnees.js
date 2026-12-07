@@ -18,6 +18,25 @@ const acces = () => import('../../os/acces-base.js');
 export const VUE_FACTURES_FOURNISSEURS = 'v_td_fournisseurs_factures';
 export const COLONNES_FACTURES_LETTRES = Object.freeze(['facture_id', 'fournisseur_id', 'fournisseur', 'date_ref', 'montant_ht']);
 export const TABLE_ARTICLES = 'articles_fournisseur';
+export const VUE_JOURNAL = 'v_journal_negociation';
+export const COLONNES_JOURNAL = Object.freeze(['id', 'article_fournisseur_id', 'type', 'ecrit_le', 'auteur', 'texte', 'prix_obtenu', 'somme_remboursee', 'date_fin']);
+
+/**
+ * L'historique des négociations de ces articles (journal en ajout seul, migration 063) : { evenements, tronque }. TOUJOURS facultatif : une base sans la migration ou une panne rend un
+ * historique vide, sans erreur (le cadre se dessine comme avant).
+ */
+export async function lireJournalNegociation(articles, client) {
+  const ids = [...new Set((articles ?? []).filter(Boolean).map(String))];
+  if (!ids.length) return { evenements: [], tronque: false };
+  try {
+    const c = client ?? (await clientParDefaut());
+    const r = await c.lire(VUE_JOURNAL, { colonnes: [...COLONNES_JOURNAL], filtres: [['article_fournisseur_id', 'in', ids]], tri: [{ col: 'ecrit_le', asc: false }, { col: 'id', asc: false }] });
+    return { evenements: r.lignes ?? [], tronque: r.tronque === true };
+  } catch (e) {
+    console.warn('Négociations : historique illisible, le cadre reste sans lui', e?.code ?? e?.message);
+    return { evenements: [], tronque: false };
+  }
+}
 
 /**
  * Le fournisseur de chaque article « moins cher » (Map identifiant d'article → identifiant du fournisseur), pour écrire la lettre par l'IDENTIFIANT et non par le nom (relecture Fable de la PR 899,
@@ -81,10 +100,11 @@ export async function lireNegociationFournisseur(fournisseurId, client) {
   const nom = lignes.find((l) => l.fournisseur)?.fournisseur ?? '';
   const articles = lignes.filter((l) => l.etat === 'a_negocier').map((l) => l.article_fournisseur_id).filter(Boolean);
   await periodePrete(c);
-  const [t, k, f] = await Promise.allSettled([
+  const [t, k, f, j] = await Promise.allSettled([
     lireTotauxNegociations(c),
     articles.length ? lireCalculsSurcout(articles, c) : Promise.resolve(new Map()),
     lireLettresFournisseurs([{ fournisseur_id: id, fournisseur: nom }], c),
+    lireJournalNegociation(lignes.map((l) => l.article_fournisseur_id), c),
   ]);
   const lettres = f.status === 'fulfilled' ? f.value : { lettres: lettresFournisseurs([], null, [{ fournisseur_id: id, fournisseur: nom }]), fiables: false };
   const calculs = k.status === 'fulfilled' ? k.value : null;
@@ -94,6 +114,7 @@ export async function lireNegociationFournisseur(fournisseurId, client) {
     totaux: t.status === 'fulfilled' ? t.value.parFournisseur.get(id) ?? null : null,
     calculs,
     lettres: lettres.lettres, lettresFiables: lettres.fiables, mois: periodeAchats(),
+    journal: j.status === 'fulfilled' ? j.value : { evenements: [], tronque: false },
   };
 }
 

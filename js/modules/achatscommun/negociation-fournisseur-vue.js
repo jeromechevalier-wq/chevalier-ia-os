@@ -10,7 +10,7 @@ import { feuilleCommune } from './fenetre-iban.js';
 import { phraseBulle } from './donnee-manquante.js';
 import { boutonVoirCalcul } from './calcul-surcout-vue.js';
 import { periodeAchats } from './periode.js';
-import { TEXTES, modeleFournisseur, bullesSurcout, bullesEconomies, phraseNegociees, enteteMoyen, libelleMoyenTexte, phraseLegende } from './negociation-fournisseur.js';
+import { TEXTES, modeleFournisseur, bullesSurcout, bullesEconomies, phraseNegociees, enteteMoyen, libelleMoyenTexte, phraseLegende, modeleHistorique } from './negociation-fournisseur.js';
 
 /** La lettre d'un fournisseur en pastille (jamais la lettre seule, jamais sans la feuille de style commune). */
 export const pastilleLettre = (lettre, role = 'lettre') => { feuilleCommune(); return h('span', { class: 'cg-lettre', dataset: { role } }, lettre); };
@@ -109,6 +109,17 @@ function ligneMontant({ cle, libelle, montant, raison, bulle, role, suffixe = ''
     ' ', h('span', { class: 'nf-libelle' }, libelle), ' ', infoBulle(bulle, `voir-calcul-${role}`));
 }
 
+/** L'historique (journal 063), rangé par article ; null quand il n'y a rien (base sans la migration, panne, aucun événement) : le cadre reste comme avant. */
+function blocHistorique(groupes, tronque) {
+  if (!groupes?.length) return null;
+  return h('div', { class: 'nf-historique', dataset: { role: 'negociation-historique' } },
+    h('p', { class: 'nf-legende-titre' }, 'Historique'),
+    groupes.map((g) => h('div', { dataset: { role: 'historique-article', article: g.articleId } },
+      h('p', { class: 'nf-nom' }, g.nom),
+      h('ul', { class: 'nf-historique-liste' }, g.evenements.map((e) => h('li', { dataset: { role: 'historique-ligne', type: e.type } }, e.phrase))))),
+    tronque ? h('p', { class: 'cs-note', dataset: { role: 'historique-tronque' } }, 'Seuls les événements les plus récents sont affichés.') : null);
+}
+
 // ------------------------------------------------------------------ Le cadre
 /**
  * Crée le cadre : { element, dessiner(p), liberer() }. `element` est une <section> qui GARDE sa place ; `dessiner` la remplit sur place selon `p.etat` :
@@ -173,6 +184,7 @@ export function creerBlocNegociation({ ecran = null, ouvertParDefaut = false } =
           ligneMontant({ cle: 'moyen', libelle: libelleMoyenTexte(m.mois), montant: m.economies.moyen, raison: 'pas assez de données pour le calculer', bulle: economies.moyen, role: 'economies-moyen-total', suffixe: '/an' }))),
       h('p', { class: 'aide', dataset: { role: 'negociees-liste' } }, phraseNegociees(m)));
     }
+    enfants.push(blocHistorique(p.historique, p.historiqueTronque));
     // Le chiffre clé qui reste visible bloc replié : le nombre d'articles à négocier (rien n'est perdu en repliant).
     poser(info, enfants, m.nbANegocier === 0 ? 'aucun article' : `${m.nbANegocier} en cours`);
   }
@@ -194,7 +206,7 @@ export function creerCadreNegociation({ fournisseurId, lire, vivant = () => true
     if (!vivant() || mien !== numero) return;
     if (!r) { bloc.dessiner({ etat: 'echec', fournisseurId, surReessayer: recharger }); return; }
     const modele = modeleFournisseur({ fournisseurId, lignes: r.lignes, totaux: r.totaux, calculs: r.calculs, fournisseurDe: r.fournisseurDe ?? null, lettres: r.lettres, lettresFiables: r.lettresFiables });
-    bloc.dessiner({ etat: 'ok', modele, fournisseurId, surReessayer: recharger, periodeMois: r.mois });
+    bloc.dessiner({ etat: 'ok', modele, fournisseurId, surReessayer: recharger, periodeMois: r.mois, historique: modeleHistorique(r.journal?.evenements, r.lignes), historiqueTronque: r.journal?.tronque });
   }
   void recharger();
   return { element: bloc.element, liberer: () => { numero += 1; bloc.liberer(); }, recharger };

@@ -9,6 +9,7 @@ import { formater, nombre } from './formats-prix.js';
 import { arrondiSurcout } from './ecarts.js';
 import { eurosCalcul, quantiteCalcul, moisLibelle, moisExacts, lireCalcul, RAISONS_SURCOUT } from './calcul-surcout.js';
 import { TEXTES_MANQUANTS, raisonEnJeu, estPasDEconomie } from './negociations.js';
+import { prenomDe } from './qui-quand.js';
 
 const NBSP = ' ';
 const MOINS = '−';
@@ -354,6 +355,46 @@ export function modeleDirigeant({ lignes = [], totaux = null, lettres = null } =
     bulles: bullesEconomies(negociees, { mois, totaux: { dernier, moyen }, lettres, avecLettres: true, avecDates: false }),
     lignes: negociees,
   };
+}
+
+// ------------------------------------------------------------------ L'historique (journal en ajout seul, migration 063)
+const jjmmaaaa = (v) => { const j = jourParis(v); return j && /^\d{4}-\d{2}-\d{2}/.test(j) ? `${j.slice(8, 10)}/${j.slice(5, 7)}/${j.slice(0, 4)}` : null; };
+
+/** La phrase d'un événement du journal (v_journal_negociation), sans calcul ni mot tranchant ; l'auteur est lu dans les données ; null pour un type inconnu. */
+export function phraseEvenement(e) {
+  const auteur = texte(e?.auteur) ? prenomDe(e.auteur) : 'quelqu’un';
+  const date = jjmmaaaa(e?.ecrit_le);
+  const le = date ? ` le ${date}` : '';
+  if (e?.type === 'contact') return `${auteur} a contacté le fournisseur${le}`;
+  if (e?.type === 'suivi') return `Note de ${auteur}${le} : ${texte(e.texte) ?? 'note vide'}`;
+  if (e?.type !== 'resultat') return null;
+  const obtenu = nombre(e.prix_obtenu);
+  const rembourse = nombre(e.somme_remboursee);
+  const fin = jjmmaaaa(jourSeul(e.date_fin) ?? '');
+  const details = [
+    obtenu !== null ? `prix retenu ${prix(obtenu)}` : 'pas de nouveau prix',
+    fin ? `jusqu’au ${fin}` : null,
+    rembourse !== null && rembourse !== 0 ? `somme remboursée ${prix(rembourse)}` : null,
+    texte(e.texte) ? `note : ${texte(e.texte)}` : null,
+  ].filter(Boolean);
+  return `Résultat noté par ${auteur}${le} : ${details.join(' · ')}`;
+}
+
+/**
+ * L'historique du cadre, rangé par article : [{ articleId, nom, evenements: [{ type, phrase }] }], les événements du plus récent au plus ancien (l'ordre de la lecture),
+ * les articles rangés par leur événement le plus récent. Un journal absent ou vide rend [] : le cadre n'affiche alors rien de plus (M17).
+ */
+export function modeleHistorique(journal, lignes) {
+  const noms = new Map((lignes ?? []).filter((l) => l.article_fournisseur_id).map((l) => [l.article_fournisseur_id, nomArticle(l)]));
+  const groupes = new Map();
+  for (const e of journal ?? []) {
+    const id = texte(e?.article_fournisseur_id);
+    const phrase = phraseEvenement(e);
+    if (!id || !noms.has(id) || !phrase) continue;
+    if (!groupes.has(id)) groupes.set(id, { articleId: id, nom: noms.get(id), evenements: [] });
+    groupes.get(id).evenements.push({ type: e.type, phrase });
+  }
+  return [...groupes.values()];
 }
 
 export { RAISONS_SURCOUT };
