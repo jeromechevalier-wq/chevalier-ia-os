@@ -57,6 +57,7 @@ const MESSAGE_VIDE = 'Aucune facture pour l’instant. Elles arrivent par e-mail
 export const PHRASE_TEST_PAR_FOURNISSEUR = 'Facture d’un fournisseur de test : décoche « Fournisseur de test » dans le menu « … » de sa fiche.';
 export const TEXTE_CONFIRMER_TEST = 'Cette facture ne comptera plus dans les chiffres : tableau de bord, prix des articles, budget du chantier.';
 export const TEXTE_CONFIRMER_PLUS_TEST = 'Cette facture comptera de nouveau dans les chiffres : tableau de bord, prix des articles, budget du chantier.';
+export const MESSAGE_AJOUT_A_LIRE = 'Facture ajoutée : elle est dans « À valider », sa lecture arrive dans quelques minutes';
 export const MESSAGE_AJOUT_TEST = 'Facture de test ajoutée : elle est dans « À valider »';
 export const MESSAGE_AJOUT_TEST_IMPOSSIBLE = 'Facture ajoutée, mais pas marquée test : cette base ne sait pas encore le faire.';
 export const MESSAGE_LECTURE_A_COMPLETER = 'La lecture automatique est à compléter.';
@@ -593,6 +594,7 @@ export function rendreEcran(conteneur, { filtre = null, vues = null } = {}) {
     // Nouveau scan d'une facture « à valider » déjà connue : succès distinct (lecture mise à jour) ; la liste est rechargée dans les deux cas.
     // La lecture automatique ratée reste dite, même pour une facture de test.
     const message = r.resultat.dejaConnue ? MESSAGE_DEJA_CONNUE
+      : r.resultat.lectureEnAttente && test === null ? MESSAGE_AJOUT_A_LIRE
       : test === true ? (r.resultat.lectureReussie ? MESSAGE_AJOUT_TEST : MESSAGE_AJOUT_TEST_A_COMPLETER)
         : test === false ? (r.resultat.lectureReussie ? MESSAGE_AJOUT_TEST_IMPOSSIBLE : `${MESSAGE_AJOUT_TEST_IMPOSSIBLE} ${MESSAGE_LECTURE_A_COMPLETER}`)
           : r.resultat.lectureReussie ? 'Facture ajoutée : elle est dans « À valider »' : 'Facture ajoutée : la lecture automatique est à compléter';

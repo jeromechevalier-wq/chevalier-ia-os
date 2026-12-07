@@ -202,7 +202,18 @@ export function creerActions({ lireConnexion, demanderTicket, fetchImpl, modeEmu
   }
   const demanderSuggestions = () => appelerWebhook('suggestions', {});
   const ajouterFacture = (corps) => appelerWebhook('ajoutFacture', corps);
+  /**
+   * « + Facture » par la porte (07/12/2026) : `{ nom, contenu (base64) }`. Rend la réponse de la porte, ou null quand elle ne connaît pas ce geste
+   * (base Supabase, porte plus ancienne ou de test) : l'écran garde alors le webhook.
+   */
+  async function deposerFacture(champs) {
+    if (typeof action !== 'function' || estConnexionSupabase(lireConnexion())) return null;
+    try { return await parLaPorte('achats_ajouter_facture', champs); } catch (e) {
+      if (e?.code === 'action_inconnue') return null;
+      throw e;
+    }
+  }
 
-  return { appelerWebhook, appelerActionMetier, validerFacture, demanderSuggestions, ajouterFacture };
+  return { appelerWebhook, appelerActionMetier, validerFacture, demanderSuggestions, ajouterFacture, deposerFacture };
 }
 

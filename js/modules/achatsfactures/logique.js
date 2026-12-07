@@ -36,18 +36,22 @@ export const BULLES_FACTURE = Object.freeze({
 });
 
 // ---------------------------------------------------------------- facture venue du Courrier : « Lecture en cours » ou « Pas lue » (décision du propriétaire, 07/12/2026)
-// Une pièce triée « Facture » dans Courrier est d'abord rangée VIDE (scan `courriel:courrier`, extraction_erreur « lecture non branchée »), puis lue par l'IA côté serveur (une à deux
-// minutes, ou au passage horaire de la routine). Tant que la lecture n'a rien rendu, la vue `factures` montre ce scan d'origine : c'est lui qui porte la marque ci-dessous. Dès que la
+// Une pièce triée « Facture » dans Courrier est d'abord rangée VIDE (scan `courriel:courrier`, extraction_erreur « lecture non branchée »), puis lue par l'IA côté serveur (quelques minutes ;
+// la routine passe toutes les 2 minutes). Le même chemin sert à « + Facture » par notre moteur. Tant que la lecture n'a rien rendu, la vue `factures` montre ce scan d'origine : c'est lui qui porte la marque ci-dessous. Dès que la
 // lecture écrit son scan `lecture:courrier` (lu ou en erreur), il devient le scan affiché et la marque disparaît : l'écran n'a RIEN à lire de plus et rien ne change pour une facture
 // lue ou ajoutée par un autre chemin. « En cours » ne dure jamais pour toujours : après DELAI_LECTURE_DIFFEREE_MS, ou si la facture est déjà décidée ou archivée (le serveur ne lit plus
 // une facture décidée), l'écran dit « Pas lue ».
 export const MARQUE_LECTURE_DIFFEREE = 'lecture non branchée';
-/** 4 h : le serveur essaie au plus 3 fois, à une heure d'écart au pire (routine horaire), puis écrit un scan en erreur au passage suivant. NON MESURÉ avec le vrai service. */
-export const DELAI_LECTURE_DIFFEREE_MS = 4 * 60 * 60 * 1000;
+/** 8 h : le serveur essaie au plus 3 fois (attentes de 8 minutes, 1 heure puis 6 heures), puis écrit un scan en erreur. NON MESURÉ avec le vrai service. */
+export const DELAI_LECTURE_DIFFEREE_MS = 8 * 60 * 60 * 1000;
+/** Passé 15 minutes, on ne promet plus « une à deux minutes » : l'essai suivant peut attendre des heures. */
+export const DELAI_LECTURE_RETARDEE_MS = 15 * 60 * 1000;
 export const TEXTES_LECTURE_DIFFEREE = Object.freeze({
   enCours: 'Lecture en cours',
   pasLue: 'Pas lue',
-  bulleEnCours: 'Lecture en cours : le contenu de cette facture arrive en une à deux minutes (au plus tard à la prochaine lecture automatique, toutes les heures). Recharge la page pour le voir.',
+  bulleEnCours: 'Lecture en cours : le contenu de cette facture arrive en une à deux minutes (un peu plus si beaucoup de factures arrivent ensemble). Recharge la page pour le voir.',
+  bulleRetardee: 'Lecture en cours, mais retardée : la lecture sera retentée toute seule dans les prochaines heures.',
+  phraseRetardee: 'Lecture en cours, mais retardée : la lecture sera retentée toute seule dans les prochaines heures. Tu peux aussi regarder le PDF.',
   bullePasLue: 'Pas lue : la lecture automatique de cette facture n’a pas abouti. Regarde le PDF et complète-la à la main.',
   bullePasLueDecidee: 'Pas lue : cette facture a été décidée avant d’être lue, elle ne sera plus lue. Le PDF reste consultable.',
   phraseEnCours: 'Lecture en cours : les informations de cette facture arrivent dans une à deux minutes. Recharge la page pour les voir.',
@@ -64,6 +68,7 @@ export function lecturePasFinie(f, maintenant = Date.now()) {
   const decidee = f.statut !== 'a_valider' || !!f.archivee_le;
   const arrivee = Date.parse(f.created_at ?? '');
   const enCours = !decidee && Number.isFinite(arrivee) && maintenant - arrivee < DELAI_LECTURE_DIFFEREE_MS;
+  if (enCours && maintenant - arrivee >= DELAI_LECTURE_RETARDEE_MS) return { etat: 'en_cours', libelle: T.enCours, bulle: T.bulleRetardee, phrase: T.phraseRetardee };
   return enCours
     ? { etat: 'en_cours', libelle: T.enCours, bulle: T.bulleEnCours, phrase: T.phraseEnCours }
     : { etat: 'pas_lue', libelle: T.pasLue, bulle: decidee ? T.bullePasLueDecidee : T.bullePasLue, phrase: T.phrasePasLue };

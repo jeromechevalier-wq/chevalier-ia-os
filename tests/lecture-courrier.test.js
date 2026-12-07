@@ -73,12 +73,13 @@ describe('PR 7b : l\'action de l\'écran', () => {
     assert.ok(Object.isFrozen(ROLES) && Object.isFrozen(PAR_OU));
   });
 
-  test('7b.11 la routine est réglée sur une heure, un seul exemplaire, déclarée réservée à Jérôme ; au plus 10 scans, 3 essais', () => {
+  test('7b.11 la routine passe toutes les 2 minutes (07/12/2026 : « + Facture » passe par elle), un seul exemplaire, déclarée réservée à Jérôme ; au plus 10 scans, 3 essais', () => {
     const index = lire('functions/src/index.js');
     const m = /export const achatsLireFacturesCourrier = onSchedule\(\s*\{([^}]*)\}/.exec(index);
     assert.ok(m, 'la fonction planifiée existe');
-    assert.match(m[1], /schedule: '0 \* \* \* \*'/);
+    assert.match(m[1], /schedule: '\*\/2 \* \* \* \*'/);
     assert.match(m[1], /maxInstances: 1/);
+    assert.match(m[1], /concurrency: 1/);
     assert.match(lire('tests/ecarts-fonctions.test.js'), /achatsLireFacturesCourrier:/);
     assert.match(lire('.github/A-FAIRE.md'), /achatsLireFacturesCourrier|Courrier V1, PR 7b/);
     assert.equal(LECTURES_PAR_PASSAGE, 10);
@@ -143,13 +144,13 @@ describe('PR 7b : l\'interrupteur lecture_factures_moteur (7b.6)', () => {
     assert.match(lire('functions/src/base/porte-base.js'), /'regler_lecture_factures_moteur'\]\)/);
   });
 
-  test('7b.6 « + Facture » n\'est PAS câblé sur l\'interrupteur (bascule non câblée) : rien ne le lit, l\'écran d\'envoi est inchangé', () => {
+  test('7b.6 « + Facture » est câblé sur l\'interrupteur par le SERVEUR seul (07/12/2026) : l\'écran ne le lit pas', () => {
     assert.ok(!/lecture_factures_moteur|reglages_lecture_factures|moteur_lecture/.test(lire('js/modules/achatsfactures/upload.js')));
     const dossier = fileURLToPath(new URL('functions/src', racine));
     const lecteurs = [];
     const parcourir = (c) => { for (const e of readdirSync(c, { withFileTypes: true })) { const p = join(c, e.name); if (e.isDirectory()) parcourir(p); else if (e.name.endsWith('.js') && /lecture_factures_moteur|moteur_lecture_factures|reglages_lecture_factures/.test(readFileSync(p, 'utf8'))) lecteurs.push(p.slice(dossier.length + 1)); } };
     parcourir(dossier);
-    assert.deepEqual(lecteurs.sort(), ['base/achats-base.js', 'base/porte-base.js'], 'seule l\'action d\'écriture de l\'interrupteur le mentionne côté serveur (rien ne le lit)');
+    assert.deepEqual(lecteurs.sort(), ['base/achats-base.js', 'base/ajout-facture.js', 'base/porte-base.js'], 'son écriture, et un seul lecteur : l\'ajout direct');
     assert.ok(!/lecture_factures_moteur/.test(lire('functions/src/base/lecture-courrier.js').replace(/\/\/.*$/gm, '')), 'la lecture venue de Courrier ne dépend pas de l\'interrupteur (7b.7)');
   });
 });

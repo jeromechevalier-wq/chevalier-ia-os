@@ -24,6 +24,7 @@ import { creerGestionnaireTableauCrm } from './tableaudebord.js';
 import { creerAppelAccorderAcces, ligneDeJournalBase, COMPTES_BASE } from './base/acces-appel.js';
 import { creerGestionnaireBasePorte, creerLecteurConfiguration, creerLecteurCleN8n, creerStockageGcs, ligneDeJournalPorte } from './base/porte-base.js';
 import { creerServiceLecture, ligneDeJournalLecture } from './base/lecture-courrier.js';
+import { creerServiceAjout } from './base/ajout-facture.js';
 import { creerOuvreurCloudSql } from './base/cloudsql.js';
 import { creerAssistantAchats } from './base/assistant-achats.js';
 import { creerServiceAchatsBase, ligneDeJournalAchatsBase } from './base/achats-base.js';
@@ -230,10 +231,10 @@ const serviceLecturePorte = creerServiceLecture({
   lireSecret: lecteurSecretsPorte,
   journal: (e) => process.stdout.write(`${ligneDeJournalLecture(e)}\n`),
 });
-// Routine : TOUTES LES HEURES (D34), au plus 10 factures par passage, les plus anciennes d'abord. Sans base, sans les tables de la 058, sans modèle choisi ou sans facture à lire : elle finit sans erreur
+// Routine : TOUTES LES 2 MINUTES (07/12/2026 : « + Facture » passe par elle, elle ne coûte qu'une requête quand il n'y a rien ; « toutes les heures » avant), au plus 10 factures par passage, les plus anciennes d'abord. Sans base, sans les tables de la 058, sans modèle choisi ou sans facture à lire : elle finit sans erreur
 // (une ligne de journal « lecture : rien à lire »). Un seul exemplaire à la fois (maxInstances 1) ; l'unicité des lectures est de toute façon garantie par la base.
 export const achatsLireFacturesCourrier = onSchedule(
-  { region: 'europe-west9', schedule: '0 * * * *', timeZone: 'Europe/Paris', timeoutSeconds: 540, memory: '512MiB', maxInstances: 1, serviceAccount: compteDeService('porte-serveur') },
+  { region: 'europe-west9', schedule: '*/2 * * * *', timeZone: 'Europe/Paris', timeoutSeconds: 540, memory: '512MiB', maxInstances: 1, concurrency: 1, serviceAccount: compteDeService('porte-serveur') },
   async () => { await serviceLecturePorte.routine(); },
 );
 // Relève des boîtes de l'assistant (Courrier PR 5, 07/12/2026) : TOUTES LES 5 MINUTES, lecture seule (base/courrier-imap.js), puis la porte de dépôt du Courrier. Les modules de
@@ -277,6 +278,14 @@ export const basePorte = onRequest(
     serviceAchats: serviceAchatsPorte,
     serviceCourrier: serviceCourrierPorte,
     serviceLecture: serviceLecturePorte,
+    // « + Facture » (07/12/2026) : base/ajout-facture.js ; écran seulement. Réservé à la maison qui a la base, comme basePorte.
+    serviceAjout: creerServiceAjout({
+      lireConfiguration: creerLecteurConfiguration({ lireSecret: lecteurSecretsPorte }),
+      ouvrirConnexion: ouvreurPorte,
+      stockage: creerStockageGcs(),
+      lireSecret: lecteurSecretsPorte,
+      journal: (e) => process.stdout.write(`${JSON.stringify({ evenement: 'achats_ajout', ...e })}\n`),
+    }),
     // Essai à blanc (04/12/2026, en-tête X-Porte-Essai-A-Blanc) : le compte de Jérôme seul, par l'écran, et seulement dans une maison dont le secret porte `essai_a_blanc: true`.
     comptesEssaiABlanc: COMPTES_BASE,
     journal: (e) => process.stdout.write(`${ligneDeJournalPorte(e)}\n`),
@@ -322,6 +331,8 @@ const assistantAchats = creerAssistantAchats({
   },
   lireAdresseN8n: () => texteDe('n8n_url'),
   lireIdentite: () => lireIdentiteAchats(donnees),
+  stockage: creerStockageGcs(), // ajout direct d'une facture par notre code (base/ajout-facture.js)
+  lireSecret: lecteurSecretsPorte,
   journal: (e) => process.stdout.write(`${JSON.stringify({ evenement: 'achats_assistant', action: e?.action, statut: e?.statut, code: e?.code })}\n`),
 });
 
