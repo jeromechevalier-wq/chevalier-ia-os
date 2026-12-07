@@ -3,6 +3,8 @@
 // son propre connecteur Cloud SQL et ses propres services : rien de ce qui sert la production n'est partagé. `index.js` ne fait que la déclarer (et la brancher sur le compte de service de test).
 //  - Achats et Courrier seulement (J5) ; la lecture automatique des factures par l'IA N'EST PAS branchée (`serviceLecture: null`) : elle appellerait l'IA avec la clé de production ;
 //  - la clé n8n de test (secret propre) est lue comme celle de production ; absente ou trop courte, la voie n8n reste fermée (C5) ;
+//  - `espace_badge` (facultatif, secret de TEST seulement) : les comptes sont partagés avec la production et leur badge ne porte qu'UNE mention `espace_base`, celle de la production. La porte de
+//    test accepte alors ce badge-là et lui seul, traduit en l'espace de la base d'essai APRÈS la vérification du jeton ; les données restent celles de `espace`. On ne touche ni aux badges ni à porte-base.js ;
 //  - jamais enveloppée par le refus d'origine de la production : c'est la porte du site de test, ses origines autorisées sont celles du secret de TEST (CORS : un site de production n'y entre pas).
 // Tout ce qui vient de l'extérieur (jeton, liste des comptes, modules allumés) est injecté : ce fichier ne lit ni Firestore ni Firebase.
 import { creerGestionnaireBasePorte, creerLecteurConfiguration, ConfigurationAbsente, creerLecteurCleN8n, creerStockageGcs, ligneDeJournalPorte } from './porte-base.js';
@@ -15,6 +17,16 @@ import { nomsSecretsPorte } from '../securite/environnements.js';
 
 /** Marque obligatoire dans le nom de la base de test. */
 export const MARQUE_BASE_TEST = /essai|test/i;
+/** Forme d'un nom d'espace (la même que celle de la page, js/os/base-reglages.js). */
+const FORME_ESPACE_BADGE = /^[a-z0-9-]{1,40}$/;
+
+/** Le champ facultatif `espace_badge` du secret de test (que la configuration commune ne garde pas) : absent = null ; présent et mal formé = la porte de test ne sert rien. */
+function lireEspaceBadge(texte) {
+  const c = JSON.parse(texte); // déjà validé par le lecteur de configuration
+  if (c.espace_badge === undefined) return null;
+  if (typeof c.espace_badge !== 'string' || !FORME_ESPACE_BADGE.test(c.espace_badge)) throw new ConfigurationAbsente('espace du badge mal formé');
+  return c.espace_badge;
+}
 
 /**
  * @param {{ verifierJeton: Function, estCompteAutorise: Function, comptesBase: string[], lireModulesActifs: Function, lireSecret?: Function, ouvrirConnexion?: Function, stockage?: object }} dep
@@ -22,17 +34,26 @@ export const MARQUE_BASE_TEST = /essai|test/i;
  */
 export function creerGestionnaireBasePorteTest({ verifierJeton, estCompteAutorise, comptesBase, lireModulesActifs, lireSecret = creerLecteurSecrets(), ouvrirConnexion = creerOuvreurCloudSql(), stockage = creerStockageGcs() }) {
   const noms = nomsSecretsPorte('test');
-  const lireConfigurationBrute = creerLecteurConfiguration({ lireSecret, nomSecret: noms.porte });
+  let texteLu; // le texte du secret qui a donné la configuration en cache
+  const lireConfigurationBrute = creerLecteurConfiguration({ lireSecret: async (nom) => (texteLu = await lireSecret(nom)), nomSecret: noms.porte });
   // Garde-fou : la porte de test refuse une configuration dont la base ne porte pas une marque de test (« essai » ou « test ») : un secret de test qui désignerait par erreur la base de production ne sert rien.
   const lireConfiguration = async () => {
     const c = await lireConfigurationBrute();
     if (!MARQUE_BASE_TEST.test(String(c?.base ?? ''))) throw new ConfigurationAbsente('base sans marque de test');
-    return c;
+    const espaceBadge = lireEspaceBadge(texteLu);
+    return espaceBadge ? { ...c, espace_badge: espaceBadge } : c;
+  };
+  // Le jeton est d'abord vérifié (signature, expiration, révocation) ; seule la mention d'espace est ensuite traduite. Les autres contrôles (e-mail, rôle, compte autorisé) restent dans porte-base.js.
+  const verifierJetonTest = async (jeton) => {
+    const mentions = await verifierJeton(jeton);
+    const { espace, espace_badge: espaceBadge } = await lireConfiguration();
+    if (!espaceBadge) return mentions;
+    return { ...mentions, espace_base: mentions?.espace_base === espaceBadge ? espace : undefined };
   };
   return creerGestionnaireBasePorte({
     lireConfiguration,
     lireCleN8n: creerLecteurCleN8n({ lireSecret, nomSecret: noms.n8n }),
-    verifierJeton,
+    verifierJeton: verifierJetonTest,
     estCompteAutorise,
     ouvrirConnexion,
     stockage,

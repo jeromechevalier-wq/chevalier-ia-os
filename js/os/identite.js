@@ -2,6 +2,7 @@
 // index.html porte l'identité de Jérôme (titre « Chevalier IA OS », baguette, manifeste) : chez un client, tout cela est remplacé
 // par la marque lue dans marques/<client>. Le CRM de Jérôme n'appelle jamais ce fichier. La logique pure est dans marque.js (testée seule).
 import { MARQUE_NEUTRE, feuilleAccent, iconeInitiale, manifesteClient } from './marque.js';
+import { titreOnglet } from './serveur.js';
 
 function balise(selecteur, creer) {
   let el = document.head.querySelector(selecteur);
@@ -23,7 +24,7 @@ function lien(rel, href, type) {
  */
 export function appliquerIdentite(marque, client = null) {
   const m = marque || MARQUE_NEUTRE;
-  document.title = m.nom;
+  document.title = titreOnglet(m.nom);
   balise('meta[name="description"]')?.setAttribute('content', m.nom);
   balise('meta[name="apple-mobile-web-app-title"]')?.setAttribute('content', [...m.nom].slice(0, 12).join(''));
   if (m.logo) {

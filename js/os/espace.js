@@ -9,6 +9,7 @@ import { modulesActifsDuClient } from './registre.js';
 import { ouvrirEspaceModules } from './espace-modules.js';
 import { blocEchecMontage, EchecMontage } from './montage.js';
 import { appliquerIdentite } from './identite.js';
+import { titreOnglet } from './serveur.js';
 import { h, icone, remplir } from './ui.js';
 import { oublierSourcesJournal } from './sources-journal.js';
 import { routeDansEspace, normaliserMarque, styleMarque, MARQUE_NEUTRE, MESSAGE_REFUS_ESPACE } from './marque.js';
@@ -29,7 +30,7 @@ export async function lireMarque(client) {
 
 function coquilleEspace(marque, ...enfants) {
   document.body.classList.add('page-espace');
-  document.title = marque === MARQUE_NEUTRE ? 'Espace client' : marque.nom; // appliquerIdentite() fait le reste (icône, appli installée, accent)
+  document.title = titreOnglet(marque === MARQUE_NEUTRE ? 'Espace client' : marque.nom); // appliquerIdentite() fait le reste (icône, appli installée, accent)
   const hero = marque.images[0];
   return h('div', { class: 'espace', style: styleMarque(marque) },
     hero ? h('img', { class: 'espace-fond', src: hero.url, alt: hero.alt, width: '1600', height: '900', fetchpriority: 'high' }) : null,
