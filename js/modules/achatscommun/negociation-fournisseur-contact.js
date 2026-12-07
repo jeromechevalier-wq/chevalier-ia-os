@@ -5,6 +5,7 @@ import { libelleMoyenTexte, phraseLegende, phraseNegociees, TEXTES } from './neg
 
 export const TEXTES_ENCART = Object.freeze({
   appel: 'Préparer l’appel',
+  ficheInterne: 'Fiche interne, à ne pas envoyer au fournisseur',
   preparation: 'Préparation du texte…',
   copier: 'Copier',
   copie: 'Texte copié',
@@ -48,7 +49,7 @@ const montant = (m) => m.montant ?? m.raison ?? TEXTES.sansRaison;
 
 /** La fiche d'appel en texte simple (pour « Copier ») : les mêmes chiffres que l'encart ; une donnée manquante est dite en toutes lettres. */
 export function texteAppel(modele, { nom = '' } = {}) {
-  const lignes = [`${TEXTES_ENCART.appel}${nom ? ` · ${nom}` : ''}`];
+  const lignes = [TEXTES_ENCART.ficheInterne, `${TEXTES_ENCART.appel}${nom ? ` · ${nom}` : ''}`];
   for (const r of modele.aNegocier) {
     lignes.push('', r.nom,
       `Dernier prix : ${r.dernier.prix ? `${r.dernier.prix} ${r.dernier.quand}`.trim() : TEXTES.prixInconnu}`,

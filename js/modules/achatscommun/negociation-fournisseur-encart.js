@@ -47,11 +47,47 @@ async function unParArticle(articles, ecrire) {
 }
 
 /**
+ * Rend le curseur au champ de l'encart après un redessin (le cadre ou l'onglet qui le porte se relit : le champ est recréé ou déplacé). On retient le champ et la sélection ; un clic
+ * ailleurs ou la touche Tab font oublier : le curseur n'est jamais repris à la personne.
+ */
+function garderCurseur(element, vivant) {
+  let memoire = null;
+  const observateur = new MutationObserver(() => {
+    if (!vivant()) { oublier(); return; }
+    const champ = memoire && element.querySelector(memoire.selecteur);
+    if (!champ?.isConnected || champ.disabled || champ.hidden || document.activeElement === champ) return;
+    if (document.activeElement && document.activeElement !== document.body) return;
+    const { debut, fin } = memoire;
+    champ.focus({ preventScroll: true });
+    champ.setSelectionRange(debut, fin);
+  });
+  const ailleurs = (ev) => { if (!ev.target.matches?.('textarea') || !element.contains(ev.target)) oublier(); };
+  function oublier() {
+    memoire = null;
+    observateur.disconnect();
+    document.removeEventListener('pointerdown', ailleurs, true);
+  }
+  const noter = (ev) => {
+    const c = ev.target;
+    if (!c.matches('textarea')) return;
+    const selecteur = c.dataset.champ ? `[data-champ="${c.dataset.champ}"]` : `[data-role="${c.dataset.role}"]`;
+    if (!memoire) {
+      observateur.observe(document.body, { childList: true, subtree: true });
+      document.addEventListener('pointerdown', ailleurs, true);
+    }
+    memoire = { selecteur, debut: c.selectionStart, fin: c.selectionEnd };
+  };
+  for (const type of ['focusin', 'focusout', 'input', 'keyup', 'pointerup', 'select']) element.addEventListener(type, noter);
+  element.addEventListener('keydown', (ev) => { if (ev.key === 'Tab') oublier(); });
+}
+
+/**
  * Crée la zone des deux boutons et de leur encart : { dessiner(lecture) → element }. `lecture` : { modele, lignes, discussions, nom }. `gestes` : ceux du cadre ; `vivant()` : l'écran est encore là ;
  * `apresEcriture()` : recompte et relecture du cadre.
  */
 export function creerEncartNegociation({ gestes, vivant = () => true, apresEcriture }) {
   const element = h('div', { class: 'nf-contact', dataset: { role: 'contact-groupe' } });
+  garderCurseur(element, vivant);
   let p = null; // la dernière lecture
   let ouvert = null; // null | { type: 'contact' | 'appel', phase, … }
 
@@ -138,12 +174,15 @@ export function creerEncartNegociation({ gestes, vivant = () => true, apresEcrit
     const titre = `${TEXTES_ENCART.appel}${p.nom ? ` · ${p.nom}` : ''}`;
     const zone = h('textarea', { class: 'champ', rows: 12, readOnly: true, hidden: true, 'aria-label': titre, dataset: { role: 'texte-appel' } });
     zone.value = texteAppel(m, { nom: p.nom });
+    const o = ouvert;
+    if (o.montre) zone.hidden = false;
     const message = messageCopie();
     const valeur = (v, pourquoi, libelle) => v ?? valeurManquante(pourquoi, libelle);
     const surcout = (x, libelle) => x.montant ?? valeurManquante(x.raison ?? 'Pas assez de données pour le calculer.', libelle);
     const deja = phraseNegociees(m);
     return [
-      enteteEncart(titre, () => zone.value, () => { zone.hidden = false; return zone; }, message),
+      enteteEncart(titre, () => zone.value, () => { o.montre = true; zone.hidden = false; return zone; }, message),
+      h('p', { class: 'cs-erreur', role: 'note', dataset: { role: 'fiche-interne' } }, h('span', { 'aria-hidden': 'true' }, '⚠'), ' ', TEXTES_ENCART.ficheInterne),
       h('ul', { class: 'nf-encart-articles' }, m.aNegocier.map((r) => h('li', { dataset: { role: 'appel-article', decision: r.id } },
         h('b', {}, r.nom),
         h('div', {}, 'Dernier prix : ', valeur(r.dernier.prix, 'Aucun achat de cet article n’a été retrouvé.', 'Dernier prix'), r.dernier.prix ? ` ${r.dernier.quand}` : null,

@@ -79,6 +79,7 @@ async function poserBase(page, donnees = jeu(), modes = {}, vues = {}) {
           return rep(200, { ok: true });
         }
         const vue = u.pathname.replace('/rest/v1/', '');
+        if (window.__mode.retenir && vue === 'v_negociations') await new Promise((ok) => { window.__liberer = ok; });
         if (vue === 'v_negociations') return liste(filtrer(etat.negociations, u, 'fournisseur_id'));
         if (vue === 'v_discussions') return selon(window.__mode.discussions) ?? liste(filtrer(etat.discussions, u, 'article_fournisseur_id'));
         if (vue === 'v_discussions_suivi') return selon(window.__mode.suivi) ?? liste(filtrer(etat.suivis, u, 'article_fournisseur_id'));
@@ -413,6 +414,41 @@ test('N25-aucun-article : sans article marqué, les deux boutons sont grisés av
   }
   await expect(cadre(page).locator('[data-role="negociation-vide"]')).toHaveText('Aucun article à négocier chez ce fournisseur.');
   await capturer(page, 'N25-aucun-article');
+});
+
+test('N23-curseur : la relecture du cadre après « C’est fait » ne fait pas sortir le curseur de la note ; aucune frappe n’est perdue', async ({ page }) => {
+  await poserBase(page);
+  await ouvrir(page);
+  await groupe(page, 'contacter-groupe').click();
+  await expect(encart(page).locator('[data-role="texte-contact"]')).toBeVisible();
+  await page.evaluate(() => { window.__mode.retenir = true; });
+  await encart(page).locator('[data-action="contact-fait"]').click();
+  const champ = encart(page).locator('[data-champ="note-globale"]');
+  await champ.click();
+  await page.keyboard.type('Rappeler');
+  await page.keyboard.press('ArrowLeft');
+  await page.waitForFunction(() => window.__liberer);
+  await page.evaluate(() => { window.__mode.retenir = false; window.__liberer(); });
+  await expect(suivi(page, 'd-par').locator('[data-role="pastille-etat"]')).toHaveText('En discussion');
+  await expect(champ).toBeFocused();
+  await page.keyboard.type('X');
+  await expect(champ).toHaveValue('RappeleXr');
+});
+
+test('N25-fiche-interne : la fiche d’appel dit qu’elle ne s’envoie pas, à l’écran et en tête du texte copié ; la sélection survit à un redessin', async ({ page }) => {
+  await refuserCopie(page);
+  await poserBase(page);
+  await ouvrir(page);
+  await groupe(page, 'preparer-appel').click();
+  const fiche = encart(page, 'appel');
+  await expect(fiche.locator('[data-role="fiche-interne"]')).toContainText('Fiche interne, à ne pas envoyer au fournisseur');
+  await fiche.locator('[data-action="copier-texte"]').click();
+  const zone = fiche.locator('[data-role="texte-appel"]');
+  await expect(zone).toHaveValue(/^Fiche interne, à ne pas envoyer au fournisseur\n/);
+  await expect(zone).toBeFocused();
+  await page.evaluate(() => { const e = document.querySelector('[data-role="contact-groupe"]'); e.parentNode.insertBefore(e, e.nextSibling); });
+  await expect(zone).toBeFocused();
+  expect(await toutSelectionne(zone)).toBe(true);
 });
 
 for (const theme of ['sombre', 'clair']) {
