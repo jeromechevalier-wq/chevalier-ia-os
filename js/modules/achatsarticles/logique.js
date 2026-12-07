@@ -211,7 +211,7 @@ export const corpsRefus = (articleFournisseurId) => ({ article_fournisseur_id: a
  */
 export const corpsAnnulationRefus = (articleFournisseurId, articleReferenceId, coefficient) =>
   ({ article_fournisseur_id: articleFournisseurId, article_reference_id: articleReferenceId, coefficient })
-/** 040 : corps de `oublier_refus_suggestion` (« Oublier ce refus ») : la paire refusée ; jamais d'identité (elle vient de la connexion). */
+/** 040 : corps de `oublier_refus_suggestion` (« Autoriser l’IA à le reproposer ») : la paire refusée ; jamais d'identité (elle vient de la connexion). */
 export const corpsOubliRefus = (articleFournisseurId, articleReferenceId) =>
   ({ article_fournisseur_id: articleFournisseurId, article_reference_id: articleReferenceId })
 /** Corps de `renommer_reference` (migration 033) : la référence et son nouveau nom (espaces rangés) ; jamais d'identité (elle vient de la connexion). */
@@ -1004,11 +1004,11 @@ export function phraseErreurSuggestions(code) {
   return null
 }
 
-// ------------------------------------------------------------------ 040 : refus mémorisés (pastille « Refusé par … », « Oublier ce refus »)
+// ------------------------------------------------------------------ 040 : refus mémorisés (pastille « Refusé par … », « Autoriser l’IA à le reproposer »)
 
-/** Toast après « Oublier ce refus ». */
+/** Toast après « Autoriser l’IA à le reproposer ». */
 export const TEXTE_REFUS_OUBLIE = 'Refus oublié : l’IA pourra reproposer cet article.'
-export const LIBELLE_OUBLIER_REFUS = 'Oublier ce refus'
+export const LIBELLE_OUBLIER_REFUS = 'Autoriser l’IA à le reproposer'
 const EMAIL = /^[^\s@]+@[^\s@]+\.[^\s@]+$/
 const majuscule = (t) => (t ? t.charAt(0).toLocaleUpperCase('fr') + t.slice(1) : t)
 

@@ -35,6 +35,18 @@ export function posteDeArticle(id, nom, cible = null) {
   return { cle: cleDeChose(TYPE_POSTE_ARTICLE, String(id)), type: TYPE_POSTE_ARTICLE, titre, adresse };
 }
 
+export const TYPE_POSTE_ARTICLE_SEUL = 'article-seul';
+/** L'adresse (sans « # ») de la fiche d'un article du fournisseur jamais rapproché. */
+export const adresseArticleSeul = (articleFournisseurId) => `achatsarticles/seul/${encoder(articleFournisseurId)}`;
+
+/** Le poste de l'onglet d'un article seul (07/12/2026) ; `cible` : null (la fiche) ou { facture: <facture> }. Sans identifiant : null. */
+export function posteDeArticleSeul(id, nom, cible = null) {
+  if (vide(id)) return null;
+  const titre = typeof nom === 'string' && nom.trim() ? nom.trim() : TITRE_ARTICLE_LU_PAR_DEFAUT;
+  const adresse = cible && !vide(cible.facture) ? `achatsfactures/article-seul/${encoder(id)}/${encoder(cible.facture)}` : adresseArticleSeul(id);
+  return { cle: cleDeChose(TYPE_POSTE_ARTICLE_SEUL, String(id)), type: TYPE_POSTE_ARTICLE_SEUL, titre, adresse };
+}
+
 /** Le titre du sous-onglet d'un article lu : « A · désignation » (la lettre du fournisseur, puis la désignation ; sans lettre, la désignation seule ; jamais vide). */
 export function titreSousLu(lettre, designation) {
   const d = typeof designation === 'string' ? designation.trim() : '';

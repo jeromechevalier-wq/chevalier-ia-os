@@ -163,13 +163,15 @@ test('B1 un clic sur une ligne d’article groupé ouvre l’onglet de l’artic
   await ligne(page, 'a2').locator('td').nth(2).click();
   await attendreFiche(page);
   expect(await noms(page)).toEqual([TA]);
-  // un article libre (aucun article interne) garde la fenêtre comme avant
+  // un article libre (aucun article interne) ouvre SON onglet, sans fenêtre (07/12/2026)
   await ongletListe(page).click();
   await page.getByRole('searchbox', { name: 'Rechercher un article' }).fill('');
   await ligne(page, 'a9').locator('td').nth(2).click();
-  await expect(page.locator('.dialogue-association')).toBeVisible();
-  expect(await noms(page)).toEqual([TA]);
-  await page.keyboard.press('Escape');
+  await expect(page.locator('[data-role="onglet-article-seul"] [data-role="fiche-titre"]')).toBeVisible();
+  await expect(page.locator('.dialogue-association')).toHaveCount(0);
+  await expect(onglets(page)).toHaveCount(2);
+  await page.locator(`${BARRE} [data-role="fermer-poste"][aria-label="Fermer l’onglet Pointe tête plate"]`).click();
+  await expect(onglets(page)).toHaveCount(1);
   // la croix de l'onglet de l'article le ferme vraiment
   await onglets(page).filter({ hasText: /^Ciment gris/ }).click();
   await attendreFiche(page);
@@ -190,6 +192,7 @@ test('B1 (suite) avec un bandeau fixé en haut, la première ligne reste visible
   const facturesLu = page.locator('[data-role="factures-lu"]');
   await expect(facturesLu.locator('tbody tr[data-ligne]')).toHaveCount(2);
   await premiereLigneVisible(page, facturesLu, 'fiche article fournisseur, Factures où il apparaît');
+  await page.evaluate(() => { window.__articlesAncienne = true; }); // la fenêtre « Article fournisseur » reste le repli sans onglets : on la rejoue
   await ongletListe(page).click();
   await attendreListe(page);
   await expect(onglets(page)).toHaveCount(1);
@@ -303,7 +306,8 @@ test('B6 un clic sur une ligne du tableau ouvre l’article lu en sous-onglet «
   await expect(lu.locator('[data-ligne="reference"]')).toContainText('CIM-35');
   await expect(lu.locator('[data-ligne="designation"] [data-cadenas], [data-ligne="designation"] .cadenas, [data-ligne="designation"] button').first()).toBeVisible(); // le cadenas : lu sur la facture
   await expect(lu.locator('[data-role="dernier-prix-lu"]')).toContainText(/105,00\s€/);
-  await expect(lu.locator('[data-role="ecart-lu"]')).toContainText(/5,00\s€ de plus que le moins cher/);
+  await expect(lu.locator('[data-role="ecart-lu"]')).toHaveCount(0); // l'article lu ne compare plus (07/12/2026)
+  await expect(lu).not.toContainText('moins cher');
   const lignes = lu.locator('[data-role="factures-lu"] tbody tr[data-ligne]');
   await expect(lignes).toHaveCount(2);
   await expect(lignes.first()).toContainText('FA-2026-0300');

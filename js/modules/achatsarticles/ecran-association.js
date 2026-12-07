@@ -71,7 +71,7 @@ export const ATTENTE_NOUVEL_ESSAI_MS = 1500;
  *  sortir(sortants, apres) : fait sortir les articles (dissocier / refuser) puis ferme ; renvoie un message si une sortie a échoué (la fenêtre reste ouverte) ;
  *  surFerme()  : la fenêtre est fermée sans tout enregistrer ; surTermine(message, ids, ecrit, suite) : tout est enregistré (`ecrit` = ce que le serveur a confirmé, relecture.js ; `suite` = { referenceId, nom } de l'article interne écrit) ;
  *  refus       : 040, les refus en cours ({ parArticle, moi, membres, references }, voir pastilleRefus de selection.js) ; null = aucun ;
- *  oublierRefus(articleId, referenceId) : 040, « Oublier ce refus » (agit tout de suite, sans attendre « Enregistrer ») ; null = pas de bouton (base Supabase) ;
+ *  oublierRefus(articleId, referenceId) : 040, « Autoriser l’IA à le reproposer » (agit tout de suite, sans attendre « Enregistrer ») ; null = pas de bouton (base Supabase) ;
  *  lireSurcouts(ids) : C9, Map id → ligne de v_hausses_cartes (le surcoût calculé par la base), lue APRÈS les prix ; absent ou en échec : la ligne du surcoût dit
  *                      « pas assez de données pour le calculer » (C12, cas G4 : on ne cache jamais une ligne) ;
  *  lireCalculs(ids) : C12, Map id → ligne de v_hausses_calcul_surcout (047), lue APRÈS le surcoût ; absente ou en échec : pas de ⓘ ;
@@ -194,7 +194,7 @@ function construireAssociation({ depart, reference, occupees, nbArticlesDe, refe
     const etats = h('span', { class: 'dg-etats' });
     const blocCoef = h('div', { class: 'dg-prix' });
     const err = h('span', { class: 'erreur dg-erreur-coef', id: `${uid}-err-${id}`, role: 'alert', hidden: true });
-    // 040 : les refus en cours d'un article NON MEMBRE (article libre) : une ligne par refus, et « Oublier ce refus ».
+    // 040 : les refus en cours d'un article NON MEMBRE (article libre) : une ligne par refus, et « Autoriser l’IA à le reproposer ».
     const blocRefus = h('div', { class: 'dg-refus', hidden: true });
     // Fable 10 : courbe masquée quand son prix n'est pas dans l'unité de l'article interne (coefficient manquant, aucun prix en unité de référence).
     const noteCourbe = h('span', { class: 'aide dg-note-courbe', dataset: { role: 'courbe-masquee' }, hidden: true }, TEXTE_COURBE_SANS_COEF);
@@ -214,7 +214,7 @@ function construireAssociation({ depart, reference, occupees, nbArticlesDe, refe
     rangInitial += 1;
   }
 
-  // ---------------------------------------------------------------- 040 : refus en cours et « Oublier ce refus »
+  // ---------------------------------------------------------------- 040 : refus en cours et « Autoriser l’IA à le reproposer »
   /** Refus encore affichés (une copie : un refus oublié disparaît de la fenêtre tout de suite). */
   function refusDe(id) { return refusRestants.get(id) ?? []; }
   function rendreRefus(id, bloc) {
