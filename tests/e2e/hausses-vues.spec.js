@@ -502,7 +502,7 @@ test('P9.18 (suite) un résultat noté : la carte reste avec son nouvel état, l
   const carte = prix(page).locator('.ta-prix-carte[data-article="art-vis"]');
   await carte.locator('[data-action="noter-resultat"]').click();
   const f = page.locator('.dialogue-resultat');
-  await f.getByRole('button', { name: '✓ Enregistrer', exact: true }).click();
+  await f.getByRole('button', { name: /Clore la négociation|Corriger le prix/ }).click();
   await expect(f).toBeHidden();
   await expect.poll(() => page.evaluate(() => window.__actions.map((a) => a.action))).toContain('noter_resultat_decision');
   await expect(phrase(page)).toContainText('0 ✓ · Aucune hausse en discussion.'); // comme « À décider » : « En discussion » est une vue, le nombre baisse tout de suite (le résultat la sort de la vue), la ligne reste jusqu'au prochain dessin

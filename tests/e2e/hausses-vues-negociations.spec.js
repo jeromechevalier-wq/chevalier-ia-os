@@ -109,7 +109,7 @@ test('N21 un geste fait dans la vue (« À négocier » décidé, résultat not�
   const f = page.locator('.dialogue-resultat');
   const refus = f.locator('input[data-resultat="refuse"]');
   if (await refus.count()) await refus.check();
-  await f.getByRole('button', { name: '✓ Enregistrer', exact: true }).click();
+  await f.getByRole('button', { name: /Clore la négociation|Corriger le prix/ }).click();
   await expect(f).toBeHidden();
   await expect(phrase(page)).toContainText('2 articles fournisseurs');
   await expect(prix(page).locator('tr[data-groupe="art:art-vis"]')).toHaveCount(1);

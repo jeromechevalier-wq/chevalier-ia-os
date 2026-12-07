@@ -351,7 +351,7 @@ test('F4 B1 « changer » un accord : la fenêtre reprend le prix, la somme, la 
   await expect(f.locator('[data-champ="note"]')).toHaveValue('Accord par téléphone');
   await capturer(page, info, 'B1-changer-reprend-date-et-note');
   await f.locator('[data-champ="prix-convenu"]').fill('96');
-  await f.getByRole('button', { name: '✓ Enregistrer', exact: true }).click();
+  await f.getByRole('button', { name: /Clore la négociation|Corriger le prix/ }).click();
   await expect(page.getByRole('dialog')).toHaveCount(0);
   expect(await actions(page, 'noter_resultat_decision')).toEqual([{ decision_id: 'dec1', resultat: 'obtenu', prix_obtenu: 96, date_fin: '2027-03-31', note: 'Accord par téléphone', somme_remboursee: 20 }]);
 });
@@ -400,7 +400,7 @@ test('F6 fenêtre « Résultat » (06/12) : UNE question « À quel prix la nég
   await ouvrir(page, { discussions: [discussion()] });
   await bandeaux(page).locator('[data-action="noter-resultat"]').click();
   const f = page.getByRole('dialog');
-  await expect(f.getByRole('heading')).toHaveText('Résultat');
+  await expect(f.getByRole('heading')).toHaveText('Résultat de la négociation');
   await expect(f.getByText('À quel prix la négociation a-t-elle abouti ? (€ HT / palette)')).toBeVisible();
   await expect(f.locator('input[type="radio"], input[type="date"], [data-champ="somme-remboursee"]')).toHaveCount(0);
   await expect(f.locator('[data-champ="prix-convenu"]')).toHaveValue('100,00');
@@ -410,7 +410,7 @@ test('F6 fenêtre « Résultat » (06/12) : UNE question « À quel prix la nég
   await capturer(page, info, 'F6-fenetre-resultat');
   await f.locator('[data-champ="prix-convenu"]').fill('97');
   await f.locator('[data-champ="note"]').fill('Accord par téléphone');
-  await f.getByRole('button', { name: '✓ Enregistrer', exact: true }).click();
+  await f.getByRole('button', { name: /Clore la négociation|Corriger le prix/ }).click();
   await expect(page.getByRole('dialog')).toHaveCount(0);
   expect(await actions(page, 'noter_resultat_decision')).toEqual([{ decision_id: 'dec1', resultat: 'obtenu', prix_obtenu: 97, note: 'Accord par téléphone' }]);
   await expect(bandeaux(page).locator('[data-role="pastille-negociation"]')).toContainText('Négociation terminée · Négocié à 97,00');
@@ -420,7 +420,7 @@ test('F6 cas d’erreur : la porte refuse le résultat → sa phrase dans la fen
   await bandeaux(page).locator('[data-action="noter-resultat"]').click();
   const f = page.getByRole('dialog');
   await f.locator('[data-champ="note"]').fill('essai');
-  await f.getByRole('button', { name: '✓ Enregistrer', exact: true }).click();
+  await f.getByRole('button', { name: /Clore la négociation|Corriger le prix/ }).click();
   await expect(f.locator('[data-erreur="fenetre"]')).toHaveText(/La décision a changé/);
   await expect(f.locator('[data-champ="note"]')).toHaveValue('essai');
   await capturer(page, info, 'F6-cas-erreur-refus-de-la-porte');
@@ -433,7 +433,7 @@ test('F7 avertissement sous la case, « Enregistrer » enregistre sans clic de p
   await f.locator('[data-champ="prix-convenu"]').fill('105');
   await expect(f.locator('[data-avertissement="prix"]')).toHaveText('Attention, le prix que tu renseignes est plus haut que le dernier prix payé.');
   await capturer(page, info, 'F7-avertissements');
-  await f.getByRole('button', { name: '✓ Enregistrer', exact: true }).click(); // un seul clic
+  await f.getByRole('button', { name: /Clore la négociation|Corriger le prix/ }).click(); // un seul clic
   await expect(page.getByRole('dialog')).toHaveCount(0);
   expect(await actions(page, 'noter_resultat_decision')).toEqual([{ decision_id: 'dec1', resultat: 'obtenu', prix_obtenu: 105 }]);
 });
@@ -441,10 +441,10 @@ test('F7 refus : case illisible, prix nul, négatif ou vide → message à côt�
   await ouvrir(page, { discussions: [discussion()] });
   await bandeaux(page).locator('[data-action="noter-resultat"]').click();
   const f = page.getByRole('dialog');
-  const enregistrer = f.getByRole('button', { name: '✓ Enregistrer', exact: true });
+  const enregistrer = f.getByRole('button', { name: /Clore la négociation|Corriger le prix/ });
   for (const [prix, attendu] of [['abc', /pas lisible/], ['0', /plus grand que 0/], ['-3', /plus grand que 0/], ['', /Indique le prix convenu/]]) {
     await f.locator('[data-champ="prix-convenu"]').fill(prix);
-    await enregistrer.click();
+    await expect(enregistrer).toBeDisabled();
     await expect(f.locator('[data-erreur-champ="prix"]')).toHaveText(attendu);
     await expect(f).toBeVisible();
   }
@@ -508,7 +508,7 @@ test('F9 « Accepter le nouveau prix » : la confirmation dit le prix qui devien
   const d = page.getByRole('dialog');
   await expect(d).toContainText('100,00 € devient le prix de référence de cet article, à la place de 95,00 €.');
   await capturer(page, info, 'F9-accepter-confirmation');
-  await d.getByRole('button', { name: 'Accepter le nouveau prix' }).click();
+  await d.getByRole('button', { name: 'Accepter le prix et clore la négociation' }).click();
   await expect(bandeaux(page)).toHaveCount(0);
   expect(await actions(page, 'accepter_prix_ligne')).toEqual([{ ligne_id: 'l1', prix_facture: 100 }]);
   await expect(page.locator('.toast', { hasText: 'Nouveau prix de référence : 100,00 €' })).toBeVisible();
@@ -539,6 +539,7 @@ test('B2 accord né d’une AUTRE facture et cette facture sonne : « À négoci
   await expect(b.locator('button')).toHaveText(['changer', '✓ Accepter le nouveau prix', 'À négocier']);
   await capturer(page, info, 'B2-accord-ailleurs-a-negocier-reste');
   await b.locator('[data-action="a-negocier"]').click();
+  await page.getByRole('dialog').getByRole('button', { name: 'À négocier' }).click();
   await expect(page.locator('.toast', { hasText: 'Article fournisseur mis à négocier' })).toBeVisible();
   expect(await actions(page, 'mettre_a_negocier_ligne')).toEqual([{ ligne_id: 'l1', prix_facture: 100 }]);
   await expect(bandeaux(page)).toHaveAttribute('data-genre', 'orange');
@@ -546,16 +547,17 @@ test('B2 accord né d’une AUTRE facture et cette facture sonne : « À négoci
 test('B2 le serveur rend une décision DÉJÀ connue : jamais « Article fournisseur mis à négocier », « Cet article est déjà dans les négociations. »', async ({ page }, info) => {
   await ouvrir(page, { rendreMemeDecision: true, depassements: [depassement(PRIX_97)], discussions: [discussion({ etat: 'accord', resultat: 'obtenu', prix_obtenu: 97, resultat_id: 'rd1', ...AUTRE_FACTURE })] });
   await bandeaux(page).locator('[data-action="a-negocier"]').click();
+  await page.getByRole('dialog').getByRole('button', { name: 'À négocier' }).click();
   await expect(page.locator('.toast', { hasText: 'Cet article est déjà dans les négociations.' })).toBeVisible();
   await expect(page.locator('.toast', { hasText: 'Article fournisseur mis à négocier' })).toHaveCount(0);
   await capturer(page, info, 'B2-deja-dans-les-negociations');
 });
-test('B1 cas d’erreur : la date de fin et la note ne se lisent pas → la fenêtre le dit, « Enregistrer » est éteint, rien n’est envoyé (jamais d’ouverture vide en silence)', async ({ page }, info) => {
+test('B1 cas d’erreur : la date de fin et la note ne se lisent pas → la fenêtre le dit, le bouton principal est éteint, rien n’est envoyé (jamais d’ouverture vide en silence)', async ({ page }, info) => {
   await ouvrir(page, { negociationsEnPanne: true, depassements: [depassement(PRIX_97)], discussions: [discussion({ etat: 'accord', resultat: 'obtenu', prix_obtenu: 97, resultat_id: 'rd1' })] });
   await bandeaux(page).locator('[data-action="changer-resultat"]').click();
   const f = page.getByRole('dialog');
   await expect(f.locator('[data-role="lecture-impossible"]')).toHaveText(/n’ont pas pu être lus/);
-  await expect(f.getByRole('button', { name: '✓ Enregistrer', exact: true })).toBeDisabled();
+  await expect(f.getByRole('button', { name: /Clore la négociation|Corriger le prix/ })).toBeDisabled();
   await capturer(page, info, 'B1-cas-erreur-details-illisibles');
   await f.getByRole('button', { name: 'Annuler' }).click();
   expect(await actions(page, 'noter_resultat_decision')).toEqual([]);
@@ -581,7 +583,7 @@ test('C1 facture ACCEPTÉE, accord noté, plus aucune alarme : le petit bandeau 
 test('C1 après « Accepter le nouveau prix » : la pastille reste en petit bandeau, état « Terminée », sans « changer »', async ({ page }, info) => {
   await ouvrir(page, { discussions: [discussion()] });
   await bandeaux(page).locator('[data-action="accepter-prix"]').click();
-  await page.getByRole('dialog').getByRole('button', { name: 'Accepter le nouveau prix' }).click();
+  await page.getByRole('dialog').getByRole('button', { name: 'Accepter le prix et clore la négociation' }).click();
   await expect(bandeaux(page)).toHaveCount(0);
   const p = page.locator('[data-role="bandeau-negociation"]');
   await expect(p).toHaveCount(1);
@@ -705,17 +707,16 @@ test('D5 les boutons ont leur icône comme avant : « À négocier » (drapeau),
 
 // ------------------------------------------------------------------ La note de suivi (053, PR B des écrans, 03/12/2026) vue depuis la page d'une facture. NS10 à NS12 (NS = « note de suivi »).
 const SUIVI = { decision_id: 'dec1', article_fournisseur_id: 'art-ciment', facture_origine_id: 'fa1042', note_suivi: '3 déc. email envoyé', note_suivi_le: '2026-12-03T09:00:00Z', note_suivi_par: MOI };
-const enregistrer = (f) => f.getByRole('button', { name: '✓ Enregistrer', exact: true });
+const enregistrer = (f) => f.getByRole('button', { name: /Clore la négociation|Corriger le prix/ });
 
-test('NS10 bandeau orange : « Noter le résultat » avec la case « pas encore de réponse » et une note enregistre la note seule (noter_suivi_decision) ; le bandeau reste « À négocier » et montre une ligne grise « Note : … » sous la pastille', async ({ page }, info) => {
+test('NS10 bandeau orange : « Noter le résultat » puis « Garder la note, on négocie encore » enregistre la note seule (noter_suivi_decision) ; le bandeau reste « À négocier » et montre une ligne grise « Note : … » sous la pastille', async ({ page }, info) => {
   await ouvrir(page, { discussions: [discussion()], suivis: [] });
   await expect(bandeaux(page).locator('[data-role="bandeau-note"]')).toHaveCount(0);
   await bandeaux(page).locator('[data-action="noter-resultat"]').click();
   const f = page.getByRole('dialog');
   await f.locator('[data-champ="note"]').fill('3 déc. email envoyé');
-  await f.locator('[data-champ="note-seule"]').check(); // 06/12 : la note seule se demande par la case
   await capturer(page, info, 'NS10-fenetre-note-seule');
-  await enregistrer(f).click();
+  await f.getByRole('button', { name: 'Garder la note, on négocie encore' }).click();
   await expect(f).toBeHidden();
   expect(await actions(page, 'noter_suivi_decision')).toEqual([{ decision_id: 'dec1', note: '3 déc. email envoyé' }]);
   expect(await actions(page, 'noter_resultat_decision')).toEqual([]);
@@ -747,9 +748,8 @@ test('NS12 base sans 053 : la note seule est refusée avec SA phrase (jamais « 
   await bandeaux(page).locator('[data-action="noter-resultat"]').click();
   const f = page.getByRole('dialog');
   await f.locator('[data-champ="note"]').fill('3 déc. email envoyé');
-  await f.locator('[data-champ="note-seule"]').check(); // 06/12 : la note seule se demande par la case
-  await enregistrer(f).click();
-  await expect(f.locator('[data-erreur="fenetre"]')).toHaveText('La note seule n’est pas encore installée dans la base de cette maison. Ta note n’est pas perdue : décoche la case pour l’enregistrer avec un prix, ou réessaie plus tard.');
+  await f.getByRole('button', { name: 'Garder la note, on négocie encore' }).click();
+  await expect(f.locator('[data-erreur="fenetre"]')).toHaveText('La note seule n’est pas encore installée dans la base de cette maison. Ta note n’est pas perdue : réessaie plus tard, ou clos la négociation avec un prix.');
   await expect(f.locator('[data-erreur="fenetre"]')).not.toContainText('accepter le nouveau prix');
   await expect(f).toBeVisible();
   await expect(f.locator('[data-champ="note"]')).toHaveValue('3 déc. email envoyé');
@@ -761,3 +761,34 @@ test('NS12b vue des notes en panne : le bandeau s’affiche, sans note', async (
   await expect(page.locator('[data-role="bandeau-prix"]')).toHaveCount(1);
   await expect(page.locator('[data-role="bandeau-note"]')).toHaveCount(0);
 });
+
+// ------------------------------------------------------------------ Clore une négociation est toujours explicite (07/12/2026), vu de la page d'une facture.
+const recette = (loc, nom) => (process.env.CAPTURES_RECETTE ? loc.screenshot({ path: `${process.env.CAPTURES_RECETTE}/${nom}.png`, animations: 'disabled' }) : null);
+
+test('2 facture avec une négociation ouverte : « Accepter le prix et clore la négociation », la confirmation dit qu’il n’y a pas de retour ; « Annuler » n’écrit rien', async ({ page }) => {
+  await ouvrir(page, { discussions: [discussion()] });
+  const accepter = bandeaux(page).locator('[data-action="accepter-prix"]');
+  await expect(accepter).toHaveText('✓ Accepter le prix et clore la négociation');
+  await accepter.click();
+  const d = page.getByRole('dialog');
+  await expect(d).toContainText('La négociation sera close, sans retour possible.');
+  await recette(d, '2-facture-confirmation');
+  await d.getByRole('button', { name: 'Annuler' }).click();
+  expect(await actions(page, 'accepter_prix_ligne')).toEqual([]);
+  await accepter.click();
+  await d.getByRole('button', { name: 'Accepter le prix et clore la négociation' }).click();
+  await expect(bandeaux(page)).toHaveCount(0);
+  expect(await actions(page, 'accepter_prix_ligne')).toEqual([{ ligne_id: 'l1', prix_facture: 100 }]);
+});
+
+test('3 facture : « À négocier » qui remplace une négociation terminée demande d’abord ; « Annuler » n’écrit rien', async ({ page }) => {
+  await ouvrir(page, { depassements: [depassement(PRIX_97)], discussions: [discussion({ etat: 'accord', resultat: 'obtenu', prix_obtenu: 97, resultat_id: 'rd1', ...AUTRE_FACTURE })] });
+  await bandeaux(page).locator('[data-action="a-negocier"]').click();
+  const d = page.getByRole('dialog');
+  await expect(d).toContainText('L’ancienne négociation sera remplacée et ses économies ne compteront plus.');
+  await recette(d, '3-facture-confirmation');
+  await d.getByRole('button', { name: 'Annuler' }).click();
+  await expect(d).toBeHidden();
+  expect(await actions(page, 'mettre_a_negocier_ligne')).toEqual([]);
+});
+

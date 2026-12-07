@@ -18,7 +18,7 @@ import { chargement as chargementListe, etatErreur, etatVide } from './composant
 import { controlerFacture, alertesAffichees, problemeLecture, synthese, normaliserIban, sirenDe, controlesApresDecision, factureDeFournisseurEssai, CONFIRMATION_IBAN_FAUX_AILLEURS } from './controles.js';
 import { etiquetteTest } from '../achatscommun/essai.js';
 import { identiteEspace } from '../achatscommun/identite-espace.js';
-import { enDepassement, enDiscussion, petitsBandeaux, bandeauxFacture, depassementsParLigne, mentionLigne, confirmationAccepter, messagePrixAccepte, corpsLigne, TITRE_ACCEPTER_PRIX, MESSAGE_A_NEGOCIER, MESSAGE_DEJA_A_NEGOCIER, TEXTES as TEXTES_NEGOCIER } from '../achatscommun/a-negocier.js';
+import { enDepassement, enDiscussion, petitsBandeaux, bandeauxFacture, depassementsParLigne, mentionLigne, confirmationAccepter, messagePrixAccepte, corpsLigne, TITRE_ACCEPTER_PRIX, MESSAGE_A_NEGOCIER, MESSAGE_DEJA_A_NEGOCIER, TEXTES as TEXTES_NEGOCIER, discussionEnCours, negociationEnCoursOuverte, remplaceNegociationTerminee, PHRASE_CLOTURE, TITRE_CLORE, TITRE_REMPLACER, PHRASE_REMPLACEMENT } from '../achatscommun/a-negocier.js';
 import { fenetreResultat } from '../achatscommun/fenetre-resultat.js';
 import { recompterNegociations, recompterHaussesATraiter } from '../achatscommun/periode-base.js';
 import { dessinerBandeauxPrix } from './bandeau-prix.js';
@@ -676,6 +676,10 @@ export function rendreExaminer(conteneur, factureId, options = {}) {
   /** « À négocier » : l'action mettre_a_negocier_ligne (rien n'est envoyé au fournisseur ; la facture n'est pas touchée). Un refus : sa phrase sous le bandeau, la page reste utilisable. */
   async function mettreANegocier(alarme) {
     if (occupe || !d) return;
+    if (remplaceNegociationTerminee(discussionEnCours(prix?.discussions, alarme.article_fournisseur_id), d.f.id)) {
+      if (!(await confirmer(TITRE_REMPLACER, PHRASE_REMPLACEMENT, { libelleOk: TEXTES_NEGOCIER.aNegocier }))) return;
+      if (!vivant || occupe) return;
+    }
     poserOccupe(true); erreurPrix = ''; rendre();
     let reponse = null;
     try { reponse = await donnees().mettreANegocier(corpsLigne(alarme)); } catch (e) {
@@ -691,7 +695,8 @@ export function rendreExaminer(conteneur, factureId, options = {}) {
   /** « ✓ Accepter le nouveau prix » : une confirmation (le prix facturé devient le prix de référence), puis l'action accepter_prix_ligne. La facture n'est pas touchée. */
   async function accepterPrix(alarme) {
     if (occupe || !d) return;
-    if (!(await confirmer(TITRE_ACCEPTER_PRIX, confirmationAccepter(alarme), { libelleOk: 'Accepter le nouveau prix' }))) return;
+    const clot = negociationEnCoursOuverte(discussionEnCours(prix?.discussions, alarme.article_fournisseur_id));
+    if (!(await confirmer(clot ? TITRE_CLORE : TITRE_ACCEPTER_PRIX, clot ? `${confirmationAccepter(alarme)} ${PHRASE_CLOTURE}` : confirmationAccepter(alarme), { libelleOk: clot ? TITRE_CLORE : 'Accepter le nouveau prix' }))) return;
     if (!vivant) return;
     poserOccupe(true); erreurPrix = ''; rendre();
     try { await donnees().accepterPrix(corpsLigne(alarme)); } catch (e) {
