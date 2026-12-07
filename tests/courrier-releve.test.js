@@ -3,11 +3,13 @@ import { test, describe } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync, readdirSync } from 'node:fs';
 import {
-  creerServiceReleve, nomSecretBoite, lireReglage, lireAuthentification, traduire, RAISONS, SQL_INSTALLE, SQL_BOITES, SQL_VERROU, SQL_EN_COURS, SQL_TOURNEE, SQL_FINIS, SQL_TRACE,
+  creerServiceReleve, nomSecretBoite, lireReglage, lireAuthentification, traduire, RAISONS, SQL_INSTALLE, SQL_BOITES, SQL_VERROU, SQL_EN_COURS, SQL_TOURNEE, SQL_ETATS, SQL_DERNIER_ANCIEN, SQL_TRACE,
+  sansBalises, OBJET_ABANDON,
 } from '../functions/src/base/courrier-releve.js';
 import { ouvrirBoite } from '../functions/src/base/courrier-imap.js';
 import { calculerCle, TAILLE_EMAIL_MAX } from '../functions/src/base/courrier-base.js';
 import { validerConfiguration, ConfigurationAbsente } from '../functions/src/base/porte-base.js';
+import { ErreurConnexionBase } from '../functions/src/base/cloudsql.js';
 import { SQL_CATALOGUE_RELATIONS, SQL_CATALOGUE_FONCTIONS } from '../functions/src/base/porte-requetes.js';
 
 const CONFIG = validerConfiguration(JSON.stringify({
@@ -19,7 +21,8 @@ const mail = (entetes = [], corps = 'Bonjour (inventé)') => Buffer.from([
   'From: Fournisseur <compta@exemple.test>', 'To: boite@exemple.test', 'Subject: Facture 100', 'Message-ID: <1@exemple.test>', ...entetes, '', corps].join('\r\n'));
 const message = (uid, autre = {}) => ({ uid, date: new Date('2026-12-08T10:00:00Z'), taille: 500, source: mail(), ...autre });
 
-function banc({ messages = [message(1)], secret = SECRET, boite = {}, depot, ouvrir, enCours = false, installe = true } = {}) {
+function banc({ messages = [message(1)], secret = SECRET, boite = {}, depot, ouvrir, enCours = false, installe = true, uidvalidity = 5, ancien = null, erreurLecture = null } = {}) {
+  const horloge = { t: Date.parse('2026-12-08T12:00:00Z') };
   const traces = [];
   const tournees = [];
   const journal = [];
@@ -30,33 +33,39 @@ function banc({ messages = [message(1)], secret = SECRET, boite = {}, depot, ouv
     async interroger(sql, v) {
       if (sql === SQL_CATALOGUE_RELATIONS || sql === SQL_CATALOGUE_FONCTIONS || sql === SQL_VERROU) return { rows: [] };
       if (/^(begin|commit|rollback|set local role)/.test(sql) || sql.startsWith("select set_config('app.espace_id'")) return { rows: [] };
+      if (sql === SQL_INSTALLE && erreurLecture) throw erreurLecture;
       if (sql === SQL_INSTALLE) return { rows: [{ installe }] };
-      if (sql === SQL_BOITES) return { rows: [{ boite_id: 'b1', code: '1', adresse: 'boite@exemple.test', nom_secret: 'ESPACEESSAI_COURRIER_IMAP_1', cree_le: '2026-12-07T00:00:00Z', ...boite }] };
+      if (sql === SQL_BOITES) return { rows: [{ boite_id: 'b1', code: '1', adresse: 'boite@exemple.test', nom_secret: 'ESPACEESSAI_COURRIER_IMAP_1', depart: '2026-12-07T00:00:00Z', ...boite }] };
       if (sql === SQL_EN_COURS) return { rows: [{ en_cours: enCours }] };
       if (sql === SQL_TOURNEE) { tournees.push({ etat: v[1], nb: v[2], raison: v[3], debut: v[4] }); return { rows: [{ id: `t${tournees.length}` }] }; }
-      if (sql === SQL_TRACE) { traces.push({ uidvalidity: v[1], uid: v[2], etat: v[3] }); return { rows: [] }; }
-      if (sql === SQL_FINIS) {
+      if (sql === SQL_TRACE) { traces.push({ uidvalidity: v[1], uid: v[2], etat: v[3], le: horloge.t }); return { rows: [] }; }
+      if (sql === SQL_DERNIER_ANCIEN) return { rows: [{ dernier: ancien }] };
+      if (sql === SQL_ETATS) {
         const de = traces.filter((t) => t.uidvalidity === v[1]);
-        return { rows: [...new Set(de.map((t) => t.uid))].filter((u) => de.some((t) => t.uid === u && t.etat === 'vu') || de.filter((t) => t.uid === u && t.etat === 'essai').length >= v[2]).map((uid) => ({ uid })) };
+        return { rows: [...new Set(de.map((t) => t.uid))].map((uid) => {
+          const l = de.filter((t) => t.uid === uid);
+          const echecs = l.filter((t) => t.etat === 'echec');
+          return { uid, essais: l.filter((t) => t.etat === 'essai').length, echecs: echecs.length, vu: l.some((t) => t.etat === 'vu'), dernier_echec: echecs.length ? new Date(echecs.at(-1).le) : null };
+        }) };
       }
       throw new Error(`requête inattendue : ${sql}`);
     },
     liberer() {},
   });
   const messagerie = {
-    uidvalidity: 5,
+    uidvalidity,
     async lister(depuis) { demandes.push(['lister', depuis.toISOString()]); return messages.map(({ uid, date, taille }) => ({ uid, date, taille })); },
     async source(uid) { demandes.push(['source', uid]); const m = messages.find((x) => x.uid === uid); if (m.casse) throw new Error('hote.test a coupé'); return m.source; },
     async entetes(uid) { demandes.push(['entetes', uid]); return mail(); },
     async fermer() { demandes.push(['fermer']); },
   };
   const service = creerServiceReleve({
-    lireConfiguration: async () => CONFIG, ouvrirConnexion, journal: (e) => journal.push(e),
+    lireConfiguration: async () => CONFIG, ouvrirConnexion, journal: (e) => journal.push(e), maintenant: () => horloge.t,
     lireSecret: async (nom) => { secretsLus.push(nom); return secret; },
     ouvrirBoite: ouvrir ?? (async () => messagerie),
     creerDepot: () => ({ async deposer(code, c) { const r = depot ? await depot(c) : { deja: false }; depots.push(c); return r; } }),
   });
-  return { service, traces, tournees, journal, demandes, depots, secretsLus };
+  return { service, traces, tournees, journal, demandes, depots, secretsLus, horloge };
 }
 const fin = (b) => b.tournees.at(-1);
 
@@ -84,20 +93,78 @@ describe('Courrier PR 5 : relève', () => {
     assert.deepEqual(b.demandes[0], ['lister', '2026-12-07T00:00:00.000Z']);
   });
 
-  test('5.5 échec de dépôt : suivants traités, tournée « reussie » avec le nombre, abandon après 3 essais', async () => {
-    const b = banc({ messages: [message(1), message(2, { source: mail(['X-Deux: oui']) })], depot: async (c) => { if (c.imapUid === 1) throw new Error('panne'); return { deja: false }; } });
+  test('B1 échec de dépôt : « echec », suivants traités, réessai espacé sans limite, jamais abandonné', async () => {
+    let enPanne = true;
+    const b = banc({ messages: [message(1), message(2, { source: mail(['X-Deux: oui']) })], depot: async (c) => { if (c.imapUid === 1 && enPanne) throw new Error('panne'); return { deja: false }; } });
+    const essais = () => b.traces.filter((t) => t.uid === 1 && t.etat === 'essai').length;
     await b.service.routine();
     assert.deepEqual([fin(b).etat, fin(b).nb, fin(b).raison], ['reussie', 1, 'E-mails en échec : 1']);
     await b.service.routine();
+    assert.equal(essais(), 1, 'pas de nouvel essai avant 5 minutes');
+    for (let n = 0; n < 5; n += 1) { b.horloge.t += 7 * 3600_000; await b.service.routine(); }
+    assert.equal(essais(), 6);
+    enPanne = false;
+    b.horloge.t += 7 * 3600_000;
     await b.service.routine();
-    await b.service.routine();
-    assert.equal(b.traces.filter((t) => t.uid === 1 && t.etat === 'essai').length, 3);
+    assert.ok(b.traces.some((t) => t.uid === 1 && t.etat === 'vu'));
+    assert.ok(!b.journal.some((e) => e.code === 'email_abandonne'));
   });
 
-  test('5.5 bis boîte coupée pendant la lecture, mot de passe refusé, serveur injoignable : « ratee » avec une phrase de la liste', async () => {
+  test('B1 bis trois essais sans suite : journal ERROR, dépôt minimal sans téléchargement, une seule fois', async () => {
+    const b = banc();
+    for (let n = 0; n < 3; n += 1) b.traces.push({ uidvalidity: 5, uid: 1, etat: 'essai', le: b.horloge.t });
+    await b.service.routine();
+    await b.service.routine();
+    assert.equal(b.demandes.filter((d) => d[0] === 'source').length, 0);
+    assert.deepEqual([b.depots.length, b.depots[0].objet, b.depots[0].illisible], [1, OBJET_ABANDON, true]);
+    assert.match(b.depots[0].corps, /5-1/);
+    assert.deepEqual(b.journal.filter((e) => e.code === 'email_abandonne').map((e) => e.severity), ['ERROR']);
+  });
+
+  test('B2 un HTML piégé est lu en moins d\'une seconde, corps plafonné et identique d\'une lecture à l\'autre', async () => {
+    for (const piege of ['<'.repeat(1_000_000), '<style>'.repeat(200_000), '<a'.repeat(500_000), `<p>${'x '.repeat(1_000_000)}`]) {
+      const source = Buffer.from(['From: a@exemple.test', 'Subject: x', 'Content-Type: text/html; charset=utf-8', '', piege].join('\r\n'));
+      const debut = Date.now();
+      const c = await traduire(source, { uid: 1, uidvalidity: 1 });
+      assert.ok(Date.now() - debut < 1000, `${Date.now() - debut} ms`);
+      assert.ok(c.corps.length <= 200_000);
+      assert.equal((await traduire(source, { uid: 1, uidvalidity: 1 })).corps, c.corps);
+    }
+    assert.equal(sansBalises('<style>a{}</style><p>Un</p>deux').replace(/\s+/g, ' '), 'Un deux');
+  });
+
+  test('4 une image du corps de plus de 50 Ko est une pièce, un petit logo non', async () => {
+    const image = (cid, octets) => ['--B', 'Content-Type: image/png', `Content-ID: <${cid}>`, `Content-Disposition: inline; filename=${cid}.png`, 'Content-Transfer-Encoding: base64', '', Buffer.alloc(octets, 1).toString('base64')];
+    const source = Buffer.from(['From: a@exemple.test', 'Subject: x', 'MIME-Version: 1.0', 'Content-Type: multipart/related; boundary=B', '', '--B', 'Content-Type: text/html', '', '<p>ici</p>',
+      ...image('logo', 1000), ...image('photo', 60_000), '--B--'].join('\r\n'));
+    assert.deepEqual((await traduire(source, { uid: 1, uidvalidity: 1 })).pieces.map((p) => p.nom), ['photo.png']);
+  });
+
+  test('5 droits manquants et base injoignable : des erreurs, pas « rien à lire »', async () => {
+    for (const [erreur, code] of [[Object.assign(new Error('x'), { code: '42501' }), 'droits_manquants'], [new ErreurConnexionBase('x'), 'base_injoignable']]) {
+      const b = banc({ erreurLecture: erreur });
+      assert.deepEqual(await b.service.routine(), { erreur: true, motif: code });
+      assert.deepEqual([b.journal.at(-1).statut, b.journal.at(-1).severity, b.journal.at(-1).code], ['erreur', 'ERROR', code]);
+    }
+  });
+
+  test('7 UIDVALIDITY changé : on repart du dernier e-mail connu (un jour de marge), pas de la création de la boîte', async () => {
+    const b = banc({ uidvalidity: 6, ancien: new Date('2026-12-20T10:00:00Z') });
+    await b.service.routine();
+    assert.deepEqual(b.demandes[0], ['lister', '2026-12-19T10:00:00.000Z']);
+  });
+
+  test('9 DMARC décide quand il est présent', () => {
+    const ar = (v) => `Authentication-Results: mx.exemple.test; ${v}`;
+    assert.equal(lireAuthentification(ar('spf=pass; dkim=pass; dmarc=fail'), 'mx.exemple.test'), 'echouee');
+    assert.equal(lireAuthentification(ar('spf=fail; dkim=fail; dmarc=pass'), 'mx.exemple.test'), 'reussie');
+    assert.equal(lireAuthentification(ar('spf=pass; dmarc=none'), 'mx.exemple.test'), 'reussie');
+  });
+
+  test('5.5 bis boîte coupée pendant la lecture : un « echec » ; mot de passe refusé, serveur injoignable : « ratee »', async () => {
     const coupee = banc({ messages: [message(1, { casse: true })] });
     await coupee.service.routine();
-    assert.deepEqual([fin(coupee).etat, fin(coupee).raison], ['ratee', RAISONS.interrompue]);
+    assert.deepEqual([fin(coupee).etat, fin(coupee).raison, coupee.traces.map((t) => t.etat).join()], ['reussie', 'E-mails en échec : 1', 'essai,echec']);
     for (const [erreur, raison] of [[{ authenticationFailed: true }, RAISONS.motDePasse], [{}, RAISONS.injoignable]]) {
       const b = banc({ ouvrir: async () => { throw Object.assign(new Error('hote.test boite@exemple.test'), erreur); } });
       await b.service.routine();

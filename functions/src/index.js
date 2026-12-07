@@ -240,7 +240,7 @@ export const achatsLireFacturesCourrier = onSchedule(
 // messagerie ne sont chargés qu'à l'exécution (aucun poids pour les autres fonctions). Le mot de passe est lu à l'exécution dans `<ESPACE>_COURRIER_IMAP_<CODE>` (jamais defineSecret).
 // Sans base, sans les tables ou sans boîte : elle finit sans erreur. Réservée à la maison qui a une base (RESERVEES_JEROME, .github/A-FAIRE.md).
 export const courrierReleve = onSchedule(
-  { region: 'europe-west9', schedule: '*/5 * * * *', timeZone: 'Europe/Paris', timeoutSeconds: 300, memory: '512MiB', maxInstances: 1, serviceAccount: compteDeService('porte-serveur') },
+  { region: 'europe-west9', schedule: '*/5 * * * *', timeZone: 'Europe/Paris', timeoutSeconds: 300, memory: '1GiB', maxInstances: 1, serviceAccount: compteDeService('porte-serveur') },
   async () => {
     const [{ creerServiceReleve }, { ouvrirBoite }, { creerServiceCourrier }] = await Promise.all([
       import('./base/courrier-releve.js'), import('./base/courrier-imap.js'), import('./base/courrier-base.js'),

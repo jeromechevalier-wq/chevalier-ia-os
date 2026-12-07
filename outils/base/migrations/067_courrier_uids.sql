@@ -1,7 +1,9 @@
 -- 067 : la TRACE de la relève des boîtes du Courrier (PR 5, 07/12/2026). Installée nulle part (à installer APRÈS 066, avec l'accord de Jérôme).
 -- Le robot ne déplace, ne supprime et ne marque rien dans la boîte : c'est ici qu'il note ce qu'il a déjà vu. UNE table, courrier_uids, en AJOUT SEUL :
---   « essai » : écrite AVANT de télécharger un e-mail (un e-mail qui fait planter la lecture est abandonné après 3 essais) ;
+--   « essai » : écrite AVANT de télécharger un e-mail (3 essais sans suite = la lecture est tombée : l'e-mail est abandonné, déposé « non lu ») ;
+--   « echec » : un échec attrapé (réessayé sans limite, de plus en plus espacé) ;
 --   « vu »    : écrite après un dépôt réussi (ou « déjà déposé »).
+-- Changer de boîte (autre adresse) = ajouter une boîte avec un NOUVEAU code : la trace est rangée par boîte.
 -- Aucun contenu d'e-mail : seulement la boîte et les numéros IMAP. DROITS : robot_courrier lit et ajoute ; porte lit ; n8n et Pilotage : rien.
 -- Rejouable. Prouvée par le test 68_courrier_uids.sql (et le test 56). Retour arrière : scripts/067-revenir.sql.
 
@@ -23,7 +25,7 @@ create table if not exists public.courrier_uids (
   boite_id uuid not null,
   uidvalidity bigint not null check (uidvalidity >= 0),
   uid bigint not null check (uid >= 0),
-  etat text not null check (etat in ('essai', 'vu'))
+  etat text not null check (etat in ('essai', 'echec', 'vu'))
 );
 select public.poser_socle('courrier_uids');
 do $$ begin
