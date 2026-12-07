@@ -305,8 +305,9 @@ html[data-mode-test] .zone { box-shadow: inset 0 0 0 3px var(--attention); }
 .bandeau-ordinateur-fermer:hover { background: var(--survol); }
 html.avec-bandeau-ordinateur body { padding-top: var(--h-bandeau-ordinateur); }
 html.avec-bandeau-ordinateur .menu { top: var(--h-bandeau-ordinateur); }
+html.avec-bandeau-ordinateur { --h-collant-page: var(--h-bandeau-ordinateur); } /* en-têtes de tableau : remis à 0 dans .zone-tableau (css/crm.css) */
 /* Barres collantes (position: sticky ; top: 0) : elles s'arrêtent sous le bandeau au défilement (liste tenue à jour : git grep -n "sticky" -- css). */
-html.avec-bandeau-ordinateur :is(.barre-outils, .barre-devis, .af-haut, .af-focus-haut, .tableau th, .barre-haut) { top: var(--h-bandeau-ordinateur); }
+html.avec-bandeau-ordinateur :is(.barre-outils, .barre-devis, .af-haut, .af-focus-haut, .barre-haut) { top: var(--h-bandeau-ordinateur); }
 html.avec-bandeau-ordinateur .examiner-pdf { top: calc(var(--h-bandeau-ordinateur) + var(--h-barre-outils) + var(--esp-4)); }
 html.avec-bandeau-ordinateur :is(.coquille, .zone) { min-height: calc(100dvh - var(--h-bandeau-ordinateur)); }
 /* Serveur de test (PR 2, 06/12/2026, spec « environnement-test », E1) : bandeau permanent, non fermable, bleu d'information (le mode test orange reste distinct) ; jamais sur la production.
@@ -314,7 +315,8 @@ html.avec-bandeau-ordinateur :is(.coquille, .zone) { min-height: calc(100dvh - v
 .bandeau-serveur-test { position: fixed; top: 0; left: 0; right: 0; z-index: 60; box-sizing: border-box; height: var(--h-bandeau-serveur-test); display: flex; align-items: center; justify-content: center; padding: 0 var(--esp-6); background: color-mix(in srgb, var(--info) 38%, var(--panneau)); color: var(--texte); border-bottom: 2px solid var(--info); font-weight: var(--poids-moyen); text-align: center; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 html.avec-bandeau-serveur-test body { padding-top: var(--h-bandeau-serveur-test); }
 html.avec-bandeau-serveur-test .menu { top: var(--h-bandeau-serveur-test); }
-html.avec-bandeau-serveur-test :is(.barre-outils, .barre-devis, .af-haut, .af-focus-haut, .tableau th, .barre-haut) { top: var(--h-bandeau-serveur-test); }
+html.avec-bandeau-serveur-test { --h-collant-page: var(--h-bandeau-serveur-test); } /* en-têtes de tableau : remis à 0 dans .zone-tableau (css/crm.css) */
+html.avec-bandeau-serveur-test :is(.barre-outils, .barre-devis, .af-haut, .af-focus-haut, .barre-haut) { top: var(--h-bandeau-serveur-test); }
 html.avec-bandeau-serveur-test .examiner-pdf { top: calc(var(--h-bandeau-serveur-test) + var(--h-barre-outils) + var(--esp-4)); }
 html.avec-bandeau-serveur-test :is(.coquille, .zone) { min-height: calc(100dvh - var(--h-bandeau-serveur-test)); }
 .menu-compte { position: relative; display: flex; align-items: center; gap: var(--esp-4); width: 100%; padding: var(--esp-2); min-height: var(--h-menu-compte); white-space: nowrap; border: 0; border-radius: var(--rayon); background: transparent; color: var(--texte); cursor: pointer; text-align: left; font: inherit; }
