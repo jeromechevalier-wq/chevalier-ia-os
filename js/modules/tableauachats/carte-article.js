@@ -17,7 +17,6 @@ export const TEXTES_CARTE = Object.freeze({
   pasLue: 'La négociation n’est pas encore lue.',
   sansNote: 'Aucune note de suivi n’a été écrite pour cette négociation.',
   sansFacture: 'Aucun achat de cet article n’a été retrouvé : pas de facture à ouvrir.',
-  negociationNonLue: 'La négociation n’a pas pu être lue : sa facture d’origine est inconnue.',
   sansFournisseur: 'Le fournisseur de cet article n’a pas de fiche reliée.',
 });
 
@@ -53,20 +52,15 @@ export function encartDeCarte(donnees, { articleId, decisionId, neg, gestes, apr
 }
 
 /**
- * Les deux liens du bas. Négociation ouverte : la facture d'origine de la négociation. Sinon (« À décider » compris) : la facture du dernier prix (`dernierAchat`, une ligne d'achat).
- * Une donnée manquante reste dite : « Facture : – ⓘ ».
+ * Les deux liens du bas. La facture d'origine de la négociation ouverte, sinon (pas de négociation ouverte, ou sans facture d'origine) la facture du dernier prix
+ * (`dernierAchat`, une ligne d'achat). « Facture : – ⓘ » seulement quand il n'y a ni l'une ni l'autre.
  */
 export function piedCarte({ ouverte, neg, dernierAchat, fournisseurId }) {
-  let factureId = null;
-  let raison = TEXTES_CARTE.sansFacture;
-  if (ouverte) {
-    factureId = neg?.discussion?.facture_origine_id ?? null;
-    raison = neg?.discussion ? TEXTES_SUIVI.sansFacture : TEXTES_CARTE.negociationNonLue;
-  } else factureId = dernierAchat?.facture_id ?? null;
+  const factureId = (ouverte ? neg?.discussion?.facture_origine_id : null) ?? dernierAchat?.facture_id ?? null;
   const fournisseur = fournisseurId ?? neg?.fournisseur_id ?? null;
   return h('p', { class: 'ta-hausse-ligne ta-carte-pied', dataset: { role: 'carte-pied' } },
     factureId ? h('a', { class: 'ta-lien', href: lien(`achatsfactures/examiner/${factureId}`), dataset: { role: 'ouvrir-facture' } }, TEXTES_SUIVI.ouvrirFacture)
-      : h('span', { class: 'ta-sous', dataset: { role: 'facture-absente' } }, 'Facture : ', valeurManquante(raison, 'Facture')),
+      : h('span', { class: 'ta-sous', dataset: { role: 'facture-absente' } }, 'Facture : ', valeurManquante(TEXTES_CARTE.sansFacture, 'Facture')),
     fournisseur ? h('a', { class: 'ta-lien', href: lien(adresseFournisseur(fournisseur)), dataset: { role: 'fiche-fournisseur' } }, 'Fiche du fournisseur')
       : h('span', { class: 'ta-sous', dataset: { role: 'fiche-absente' } }, 'Fiche du fournisseur : ', valeurManquante(TEXTES_CARTE.sansFournisseur, 'Fiche du fournisseur')));
 }

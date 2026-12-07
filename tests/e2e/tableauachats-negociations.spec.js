@@ -1698,14 +1698,15 @@ test('C2 carte « À négocier » : accepter actif (clôture), « À négocier �
   await capturerCarte(page, info, 'art-treillis', 'C2-en-discussion-note');
 });
 
-test('C3 carte « En discussion » sans note ni facture d’origine : « Note : – ⓘ » et « Facture : – ⓘ », la fiche du fournisseur reste', async ({ page }, info) => {
+test('C3 carte « En discussion » sans note ni facture d’origine : « Note : – ⓘ », « Ouvrir la facture » retombe sur celle du dernier prix, la fiche du fournisseur reste', async ({ page }, info) => {
   await poserBase(page, { negociations: [negTreillis()], discussions: [discussionTreillis({ etat: 'en_discussion', contacte_le: `${jour(-2)}T10:00:00Z`, contacte_par: 'gestion@exemple.fr' })] });
   await ouvrirCarte(page, 'art:art-treillis');
   const zone = zoneHausse(page, 'art-treillis');
   await expect(zone.locator('[data-role="hausse-pastille"]')).toContainText('En discussion');
   await expect(zone.locator('[data-action="contacter-groupe"]')).toBeEnabled();
   await expect(zone.locator('[data-role="hausse-note"]')).toContainText('Note : –');
-  await expect(bas(page, 'art-treillis').locator('[data-role="facture-absente"]')).toContainText('Facture : –');
+  await expect(bas(page, 'art-treillis').locator('[data-role="ouvrir-facture"]')).toHaveAttribute('href', /achatsfactures\/examiner\/(?!fa2001)/);
+  await expect(bas(page, 'art-treillis').locator('[data-role="facture-absente"]')).toHaveCount(0);
   await expect(bas(page, 'art-treillis').locator('[data-role="fiche-fournisseur"]')).toBeVisible();
   await capturerCarte(page, info, 'art-treillis', 'C3-sans-facture');
 });

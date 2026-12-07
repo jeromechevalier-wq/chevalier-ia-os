@@ -81,6 +81,8 @@ function garderCurseur(element, vivant) {
   element.addEventListener('keydown', (ev) => { if (ev.key === 'Tab') oublier(); });
 }
 
+let numeroEncart = 0; // plusieurs encarts à l'écran (deux cartes) : un identifiant de champ chacun
+
 /**
  * Crée la zone des deux boutons et de leur encart : { dessiner(lecture) → element }. `lecture` : { modele, lignes, discussions, nom }. `gestes` : ceux du cadre ; `vivant()` : l'écran est encore là ;
  * `apresEcriture()` : recompte et relecture du cadre.
@@ -90,6 +92,7 @@ function garderCurseur(element, vivant) {
 export function creerEncartNegociation({ gestes, vivant = () => true, apresEcriture, unSeul = false }) {
   const element = h('div', { class: 'nf-contact', dataset: { role: 'contact-groupe' } });
   garderCurseur(element, vivant);
+  const idNote = `nf-note-globale-${++numeroEncart}`;
   let p = null; // la dernière lecture
   let autour = {}; // `avant` et `apres` de la carte
   let ouvert = null; // null | { type: 'contact' | 'appel', phase, … }
@@ -157,11 +160,11 @@ export function creerEncartNegociation({ gestes, vivant = () => true, apresEcrit
     }
     if (o.phase === 'note' || o.phase === 'envoi-note') {
       const envoi = o.phase === 'envoi-note';
-      const champ = h('textarea', { class: 'champ', rows: 2, id: 'nf-note-globale', disabled: envoi, dataset: { champ: 'note-globale' } });
+      const champ = h('textarea', { class: 'champ', rows: 2, id: idNote, disabled: envoi, dataset: { champ: 'note-globale' } });
       champ.value = o.note;
       const enregistrer = bouton('bouton-principal', 'enregistrer-note-globale', TEXTES_ENCART.enregistrer, () => { void enregistrerNote(); }, { disabled: envoi || !o.note.trim() });
       champ.addEventListener('input', () => { o.note = champ.value; enregistrer.disabled = !champ.value.trim(); });
-      return [bilan, h('label', { class: 'nf-sous', for: 'nf-note-globale' }, unSeul ? TEXTES_ENCART.noteArticle : TEXTES_ENCART.noteLibelle), champ,
+      return [bilan, h('label', { class: 'nf-sous', for: idNote }, unSeul ? TEXTES_ENCART.noteArticle : TEXTES_ENCART.noteLibelle), champ,
         h('div', { class: 'nf-encart-actions' }, bouton('bouton-secondaire', 'fermer-encart', TEXTES_ENCART.fermer, fermer, { disabled: envoi }), enregistrer)];
     }
     const envoi = o.phase === 'envoi';
