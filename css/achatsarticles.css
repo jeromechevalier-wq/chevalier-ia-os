@@ -233,3 +233,6 @@ body:has(.avec-barre) .toasts { bottom: 7.5em; }
 /* La pastille d'état sous le nom du fournisseur (fiche de l'article) : sur sa propre ligne (flex-basis 100 % : le conteneur .fa-fournisseur passe à la ligne), « À traiter +N » et son ⓘ côte à côte. */
 .page-fiche-article .fa-etat { flex-basis: 100%; display: inline-flex; align-items: center; gap: var(--esp-3); }
 .page-fiche-article .fa-etat .ta-hausse-pastille { white-space: nowrap; }
+
+/* Article seul (07/12/2026) : « Premier → dernier prix » sous le bloc de la courbe. */
+.article-lu .ff-droite .fa-premier-dernier { margin-block: var(--esp-4) 0; }

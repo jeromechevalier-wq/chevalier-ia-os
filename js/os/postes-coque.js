@@ -61,6 +61,12 @@ export const POSTES_DE_CHOSE = Object.freeze([
       Object.freeze({ type: 'rapprochement', titreProvisoire: 'Rapprochement', icone: 'link', segments: Object.freeze(['achatsarticles', 'rapprochement']), rangs: Object.freeze([2]) }),
     ]),
   }),
+  // Un article d'un fournisseur jamais rapproché : sa fiche est montée par le module Articles, chaque facture par le module Factures.
+  Object.freeze({
+    segments: Object.freeze(['achatsarticles', 'seul']), type: 'article-seul', titreProvisoire: 'Article fournisseur', rangs: Object.freeze([1]), entreeMenu: 'achatsarticles/liste', famille: 'articles',
+    fiche: Object.freeze({ titre: 'Article fournisseur', icone: 'file-search' }),
+    element: Object.freeze({ type: 'facture', titreProvisoire: 'Facture', icone: 'file-text', segments: Object.freeze(['achatsfactures', 'article-seul']), rangs: Object.freeze([2]) }),
+  }),
 ]);
 
 // UNE barre d'onglets par FAMILLE (décision de Jérôme du 06/12/2026) : la barre n'affiche que les onglets de la famille où l'on travaille ; ceux des autres familles sont cachés, jamais perdus.

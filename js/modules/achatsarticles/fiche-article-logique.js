@@ -17,6 +17,13 @@ export const TEXTE_ARTICLE_INTROUVABLE = 'Cet article est introuvable : il a peu
 export const TEXTE_LECTURE_FICHE_IMPOSSIBLE = 'Impossible de charger cet article. Vérifie ta connexion, puis réessaie.';
 export const TEXTE_CHARGEMENT_FICHE = 'Chargement de l’article…';
 export const TEXTE_LU_INTROUVABLE = 'Cet article fournisseur est introuvable : il a peut-être été retiré de l’article interne.';
+/** L'article seul (jamais rapproché), ouvert dans son onglet (07/12/2026). */
+export const TEXTE_SEUL_INTROUVABLE = 'Cet article fournisseur est introuvable.';
+export const BULLE_PAS_RAPPROCHE = 'Pas encore rapproché : coche cet article dans la liste des articles.';
+export const BULLE_UNITES_MELANGEES = 'Pas assez de données pour le calculer : les factures n’emploient pas la même unité.';
+export const BULLE_SANS_VILLE = 'Aucune ville ni agence lue sur les factures de cet article.';
+/** Le ⓘ de la courbe d'UN article (le texte commun parle de plusieurs fournisseurs). */
+export const texteInfoCourbeArticle = (unite) => `Le prix de cet article en euros ${unite ? `par ${unite}` : 'à l’unité'}, sur la période de l’espace.`;
 /** Les bulles « – ⓘ » de la fiche (règle du 02/12/2026) : chaque case sans valeur dit pourquoi. */
 export const BULLES_FICHE_ARTICLE = Object.freeze({
   conclusion: 'Pas assez de données pour comparer : il faut au moins deux fournisseurs avec un prix sur la période.',
@@ -160,4 +167,28 @@ export function totalQuantites(lignesLu) {
   const total = Math.round(prises.reduce((t, l) => t + l.quantite, 0) * 1000) / 1000;
   const unites = new Set(prises.map((l) => (l.unite ?? '').trim()).filter(Boolean));
   return { total, unite: unites.size === 1 ? [...unites][0] : '' };
+}
+
+/**
+ * Les chiffres d'UN article du fournisseur (article lu et article seul), dans l'unité du FOURNISSEUR (prix net = montant ÷ quantité, sans coefficient), comme le tableau des factures :
+ * lignes PRISES de la période ; prix moyen = somme des montants ÷ somme des quantités ; plus bas et dernier = points de la même série que la courbe.
+ * Des unités différentes entre les factures : ni prix moyen ni quantité (`unitesMelangees`). `series` : celles de la courbe (toutes les dates, la courbe filtre la période).
+ */
+export function modeleLu({ lignes = [], article, fenetre = null }) {
+  const { id, unite = null, lettre = 'A', rang = 0, fournisseur = '' } = article;
+  const prises = lignes.filter((l) => l.article_fournisseur_id === id && lignePrise(l));
+  const enFenetre = prises.filter((l) => dansFenetre(l, fenetre));
+  const series = seriesGroupe(prises.map((l) => ({ ...l, unite_reference: null })), [{ article_fournisseur_id: id, fournisseur, unite_reference: unite ?? '', unite, coefficient: 1 }], new Map([[id, { lettre, rang }]]));
+  const points = series[0].points.filter((p) => !fenetre || (p.date >= fenetre.du && p.date <= fenetre.au));
+  const unitesMelangees = new Set(enFenetre.map((l) => String(l.unite ?? '').trim().toLowerCase()).filter(Boolean)).size > 1;
+  const montant = n2(enFenetre.reduce((t, l) => t + l.montant_ht, 0));
+  const quantite = enFenetre.reduce((t, l) => t + l.quantite, 0);
+  const dernier = points.length ? points.reduce((m, p) => (p.date >= m.date ? p : m)) : null;
+  return {
+    prixMoyen: !unitesMelangees && quantite > 0 ? montant / quantite : null,
+    plusBas: points.length ? Math.min(...points.map((p) => p.prix)) : null,
+    dernier: dernier ? { prix: dernier.prix, date: dernier.date } : null,
+    achete: enFenetre.length ? { montant, quantite: unitesMelangees ? null : Math.round(quantite * 100) / 100 } : null,
+    unitesMelangees, series,
+  };
 }

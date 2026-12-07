@@ -341,7 +341,7 @@ describe('6 adresses, signets, bouton Retour', () => {
   });
   test('6 le routeur ne change pas : js/os/router.js est intact et le mécanisme est une ligne de table (POSTES_DE_CHOSE)', () => {
     assert.doesNotMatch(sansComm(lire('js/os/router.js')), /sous-onglet|fournisseur-sans-fiche/);
-    assert.equal(POSTES_DE_CHOSE.filter((t) => t.fiche).length, 5); // deux lignes de fournisseur + une ligne de chantier + une ligne d'article + la ligne « Nouvel article » du rapprochement (rang 4, 05/12/2026)
+    assert.equal(POSTES_DE_CHOSE.filter((t) => t.fiche).length, 6); // la ligne de l'article seul (07/12/2026) + deux lignes de fournisseur + une ligne de chantier + une ligne d'article + la ligne « Nouvel article » du rapprochement (rang 4, 05/12/2026)
     assert.equal(posteDeChose('achatsfactures/liste', lienDe), null);
   });
   test('6 un chantier : une ligne de table, fiche dans un module et factures dans un autre, UN onglet père de type chantier', () => {
@@ -384,7 +384,7 @@ describe('7 style et règles de la maison', () => {
       assert.doesNotMatch(code, /innerHTML|localStorage|sessionStorage|facture|fournisseur/i, f);
     }
     const coque = sansComm(lire('js/os/postes-coque.js'));
-    assert.equal((coque.match(/achatsfactures/g) ?? []).length, 7, 'les seules adresses de module de la coque sont les lignes des tables POSTES_DE_CHOSE et FAMILLES_DE_TRAVAIL');
+    assert.equal((coque.match(/achatsfactures/g) ?? []).length, 8, 'les seules adresses de module de la coque sont les lignes des tables POSTES_DE_CHOSE et FAMILLES_DE_TRAVAIL');
     for (const f of ['js/os/barre-sous-postes.js', 'js/modules/achatsfactures/onglet-fournisseur.js']) assert.doesNotMatch(sansComm(lire(f)), /\b(Jérôme|Ingrid|Charles|Sandrine)\b/, f);
   });
 });

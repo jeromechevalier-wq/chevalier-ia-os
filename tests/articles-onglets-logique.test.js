@@ -6,8 +6,8 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { dirname, join } from 'node:path';
-import { posteDeArticle, adresseArticle, adresseLueDeArticle, adresseFactureDeArticle, titreSousLu } from '../js/modules/achatscommun/onglet-article-liens.js';
-import { modeleFiche, texteConclusion, lignesDeLu, totalQuantites, initialesArticle, BULLES_FICHE_ARTICLE } from '../js/modules/achatsarticles/fiche-article-logique.js';
+import { posteDeArticle, posteDeArticleSeul, adresseArticle, adresseLueDeArticle, adresseFactureDeArticle, titreSousLu } from '../js/modules/achatscommun/onglet-article-liens.js';
+import { modeleFiche, modeleLu, texteConclusion, lignesDeLu, totalQuantites, initialesArticle, BULLES_FICHE_ARTICLE } from '../js/modules/achatsarticles/fiche-article-logique.js';
 import { construireListe, statistiquesLignes } from '../js/modules/achatsarticles/logique.js';
 import { posteDeChose, POSTES_DE_CHOSE } from '../js/os/postes-coque.js';
 import { cleDeChose } from '../js/os/postes.js';
@@ -275,8 +275,8 @@ describe('verrous de code', () => {
   });
   test('aucune écriture dans la fiche : seulement des lectures (donnees.js), aucune porte, aucun appel direct à la base', () => {
     for (const f of ['js/modules/achatsarticles/fiche-article.js', 'js/modules/achatsarticles/fiche-article-logique.js']) {
-      // 062 : la SEULE écriture de la fiche est la ligne « Nom court » (modifierNomCourtArticle, porte modifier_article_fournisseur) ; aucune autre action n'est importée.
-      const t = sansComm(lire(f)).replace("import { modifierNomCourtArticle } from './actions.js';", '');
+      // 062 et A14 : les SEULES écritures de la fiche sont la ligne « Nom court » (modifierNomCourtArticle) et, sur l'article seul, l'oubli d'un refus (oublierRefus) ; aucune autre action n'est importée.
+      const t = sansComm(lire(f)).replace("import { modifierNomCourtArticle, oublierRefus } from './actions.js';", '');
       assert.doesNotMatch(t, /\.ecrire\(|\/action\/|fetch\(|appelerPorte|\.rpc\(|from '\.\/actions\.js'/, f);
     }
   });
@@ -293,5 +293,31 @@ describe('verrous de code', () => {
     const ecran = sansComm(lire('js/modules/achatsarticles/ecran.js'));
     assert.match(ecran, /ouvrirAssociation/);
     assert.match(sansComm(lire('js/modules/achatsarticles/fiche-article.js')), /adresseModifierGroupe/);
+  });
+});
+
+describe('A14 l’article du fournisseur : chiffres dans son unité, et onglet de l’article seul', () => {
+  const l = (date_prix, quantite, montant_ht, unite = 'sac') => ({ article_fournisseur_id: 'a', date_prix, quantite, montant_ht, unite, unite_reference: 'kg', prix_unite_reference: 3 });
+  const article = { id: 'a', unite: 'sac', lettre: 'B', rang: 1, fournisseur: 'F' };
+  const fenetre = { du: '2026-01-01', au: '2026-12-31' };
+  test('1 prix net sans coefficient : moyen, plus bas, dernier, acheté ; hors période et montants nuls écartés', () => {
+    const m = modeleLu({ article, fenetre, lignes: [l('2025-06-01', 1, 50), l('2026-02-01', 2, 200), l('2026-03-01', 3, 330), l('2026-04-01', 1, 0), l('2026-05-01', -1, -100)] });
+    assert.deepEqual([m.prixMoyen, m.plusBas, m.dernier, m.achete], [106, 100, { prix: 110, date: '2026-03-01' }, { montant: 530, quantite: 5 }]);
+    assert.equal(m.series.length, 1);
+    assert.deepEqual([m.series[0].lettre, m.series[0].rang, m.series[0].unite], ['B', 1, 'sac']);
+  });
+  test('5 aucun achat sur la période : tout est vide', () => {
+    const m = modeleLu({ article, fenetre, lignes: [] });
+    assert.deepEqual([m.prixMoyen, m.plusBas, m.dernier, m.achete], [null, null, null, null]);
+  });
+  test('1 unités différentes : ni prix moyen ni quantité', () => {
+    const m = modeleLu({ article, fenetre, lignes: [l('2026-02-01', 2, 200), l('2026-03-01', 3, 330, 'palette')] });
+    assert.deepEqual([m.unitesMelangees, m.prixMoyen, m.achete], [true, null, { montant: 530, quantite: null }]);
+  });
+  test('9 le poste de l’article seul et son adresse de facture', () => {
+    assert.deepEqual(posteDeArticleSeul('a 1', '  Pointe  '), { cle: cleDeChose('article-seul', 'a 1'), type: 'article-seul', titre: 'Pointe', adresse: 'achatsarticles/seul/a%201' });
+    assert.equal(posteDeArticleSeul('a9', '', { facture: 'f1' }).adresse, 'achatsfactures/article-seul/a9/f1');
+    assert.equal(posteDeArticleSeul('', 'x'), null);
+    assert.equal(posteDeChose('achatsfactures/article-seul/a9/f1', (r) => `#/${r}`)?.cle, cleDeChose('article-seul', 'a9'));
   });
 });
