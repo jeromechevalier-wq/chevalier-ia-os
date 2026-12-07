@@ -50,32 +50,33 @@ test('F2 négociation née de CETTE facture : bandeau orange, pastille « À né
   assert.equal(peutNoterResultat(b), true);
   assert.equal(sp(phraseSuivie(b.alarme, { lettre: 'A' })), 'Ciment CEM II 35 kg : prix de référence 95,00 € chez A, facturé 100,00 € · +50,00 € sur cette facture.');
   const ec = bande([dep()], [disc({ etat: 'en_discussion', contacte_le: '2026-12-05T10:00:00Z', contacte_par: MOI })]);
-  assert.equal(pastilleEtat(ec.discussion, MOI).libelle, 'En discussion · contacté par toi le 05/12');
+  const pec = pastilleEtat(ec.discussion, MOI);
+  assert.deepEqual([pec.libelle, pec.detail], ['En négociation', 'contacté par toi le 05/12']);
 });
 
 test('F3 article déjà dans la table depuis une AUTRE facture (ou sans facture) : le bandeau le dit, pas de second « À négocier »', () => {
   const autre = bande([dep()], [disc({ facture_origine_id: 'fa0987', facture_origine_numero: 'FA-0987', facture_origine_date: '2026-12-01' })]);
   assert.deepEqual([autre.genre, autre.variante, peutMettreANegocier(autre)], ['orange', 'ailleurs', false]);
   assert.equal(phraseDeja(autre.discussion), 'Déjà à négocier depuis la facture n° FA-0987 du 01/12.');
-  assert.equal(phraseDeja(disc({ etat: 'en_discussion', contacte_le: '2026-12-05T10:00:00Z', facture_origine_id: null, facture_origine_numero: null, facture_origine_date: null })), 'En discussion depuis le 05/12.');
+  assert.equal(phraseDeja(disc({ etat: 'en_discussion', contacte_le: '2026-12-05T10:00:00Z', facture_origine_id: null, facture_origine_numero: null, facture_origine_date: null })), 'En négociation depuis le 05/12.');
   assert.equal(phraseDeja(disc({ facture_origine_id: null, facture_origine_numero: null, facture_origine_date: null, decide_le: '2026-12-01T09:00:00Z' })), 'Déjà à négocier depuis le 01/12.');
 });
 
-test('F4 résultat noté : pastille « Négociation terminée · … » (2c, un seul mot ; avec « remboursé »), lien « changer » ; accord et la facture sonne encore : rouge avec ses deux boutons', () => {
+test('F4 résultat noté : pastille « Terminé · … » (2c, un seul mot ; avec « remboursé »), lien « changer » ; accord et la facture sonne encore : rouge avec ses deux boutons', () => {
   const accord = disc({ etat: 'accord', resultat: 'obtenu', prix_obtenu: 97, somme_remboursee: 50 });
-  assert.equal(sp(pastilleEtat(accord).libelle), 'Négociation terminée · Négocié à 97,00 € (−3,00 € par unité) · remboursé 50,00 €');
-  assert.equal(sp(pastilleEtat(disc({ etat: 'accord', resultat: 'obtenu', prix_obtenu: 97 })).libelle), 'Négociation terminée · Négocié à 97,00 € (−3,00 € par unité)');
-  assert.equal(sp(pastilleEtat(disc({ etat: 'refusee', resultat: 'refuse' })).libelle), 'Négociation terminée · Prix retenu : 100,00 €');
+  assert.deepEqual([pastilleEtat(accord).libelle, sp(pastilleEtat(accord).detail)], ['Terminé', 'Négocié à 97,00 € (−3,00 € par unité) · remboursé 50,00 €']);
+  assert.deepEqual([pastilleEtat(disc({ etat: 'accord', resultat: 'obtenu', prix_obtenu: 97 })).libelle, sp(pastilleEtat(disc({ etat: 'accord', resultat: 'obtenu', prix_obtenu: 97 })).detail)], ['Terminé', 'Négocié à 97,00 € (−3,00 € par unité)']);
+  assert.deepEqual([pastilleEtat(disc({ etat: 'refusee', resultat: 'refuse' })).libelle, sp(pastilleEtat(disc({ etat: 'refusee', resultat: 'refuse' })).detail)], ['Terminé', 'Prix retenu : 100,00 €']);
   const b = bande([dep({ prix_reference: 97 })], [accord]);
   // B2 : accord né de CETTE facture qui sonne encore : pas de second « À négocier » (le serveur rendrait la même décision) ; accord né d'une AUTRE facture : « À négocier » reste.
   assert.deepEqual([b.genre, peutMettreANegocier(b), peutChanger(b), b.accordIci], ['rouge', false, true, true]);
   const ailleurs = bande([dep({ prix_reference: 97 })], [disc({ etat: 'accord', resultat: 'obtenu', prix_obtenu: 97, facture_origine_id: 'fa0987', facture_origine_numero: 'FA-0987', facture_origine_date: '2026-12-01' })]);
   assert.deepEqual([ailleurs.genre, peutMettreANegocier(ailleurs), ailleurs.accordIci], ['rouge', true, false]);
   // D3 : un résultat né d'une autre facture le dit
-  assert.equal(sp(pastilleEtat(ailleurs.discussion, MOI, 'fa1042').libelle), 'Négociation terminée · Négocié à 97,00 € (−3,00 € par unité) · depuis la facture n° FA-0987');
-  assert.equal(sp(pastilleEtat(disc({ etat: 'refusee', resultat: 'refuse', facture_origine_id: 'fa0987', facture_origine_numero: 'FA-0987' }), MOI, 'fa1042').libelle), 'Négociation terminée · Prix retenu : 100,00 € · depuis la facture n° FA-0987');
+  assert.deepEqual([pastilleEtat(ailleurs.discussion, MOI, 'fa1042').libelle, sp(pastilleEtat(ailleurs.discussion, MOI, 'fa1042').detail)], ['Terminé', 'Négocié à 97,00 € (−3,00 € par unité) · depuis la facture n° FA-0987']);
+  assert.deepEqual([pastilleEtat(disc({ etat: 'refusee', resultat: 'refuse', facture_origine_id: 'fa0987', facture_origine_numero: 'FA-0987' }), MOI, 'fa1042').libelle, sp(pastilleEtat(disc({ etat: 'refusee', resultat: 'refuse', facture_origine_id: 'fa0987', facture_origine_numero: 'FA-0987' }), MOI, 'fa1042').detail)], ['Terminé', 'Prix retenu : 100,00 € · depuis la facture n° FA-0987']);
   assert.equal(pastilleEtat(accord, MOI, 'fa1042').libelle.includes('depuis'), false);
-  assert.equal(pastilleEtat(disc({ etat: 'terminee' }), MOI, 'fa1042').libelle, 'Négociation terminée');
+  assert.equal(pastilleEtat(disc({ etat: 'terminee' }), MOI, 'fa1042').libelle, 'Terminé');
   const r = bande([dep()], [disc({ etat: 'refusee', resultat: 'refuse' })]);
   assert.deepEqual([r.genre, r.variante, peutChanger(r), peutNoterResultat(r)], ['orange', 'refus', true, false]);
   // une négociation remplacée (terminée) ne compte pas : bandeau rouge sans pastille

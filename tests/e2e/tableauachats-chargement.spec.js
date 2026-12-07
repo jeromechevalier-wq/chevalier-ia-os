@@ -73,13 +73,13 @@ async function ouvrir(page, route) {
   if (await page.locator('.coquille[data-menu="replie"]').count()) await page.getByRole('button', { name: 'Élargir le menu' }).click();
 }
 
-test('P3.1 sur tableau/hausses, le menu ne relit pas v_hausses_a_traiter : la vue n’est lue qu’une fois (par l’écran), sans demande « limit=1 »', async ({ page }) => {
+test('P3.1 sur tableau/hausses, le menu ne relit pas v_hausses_a_traiter : la vue est lue par l’écran et une fois par le chiffre « Négociations » (07/12/2026, il lui faut les articles), sans demande « limit=1 »', async ({ page }) => {
   await poserBase(page);
   await ouvrir(page, ROUTE_PRIX);
   await expect(page.locator('[data-role="a-traiter"]')).toHaveText('À décider2');
   await expect(compteurMenu(page)).toBeVisible();
   expect(await compteurs(page, 'v_hausses_a_traiter')).toBe(0);
-  expect(await lectures(page, 'v_hausses_a_traiter')).toBe(1);
+  await expect.poll(() => lectures(page, 'v_hausses_a_traiter')).toBe(2);
 });
 
 test('P3.5a rechargement sur tableau/hausses : le menu dit le même nombre que la pastille « À décider »', async ({ page }) => {

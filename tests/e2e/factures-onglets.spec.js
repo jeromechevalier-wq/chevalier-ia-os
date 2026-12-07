@@ -286,7 +286,7 @@ test('P6.9 adresses : canoniques gardées ; alias dev, dev/<vue>, liste/a-contro
   await demarrer(page);
   const ouvrirAdresse = async (adresse) => { await page.goto(`/?emulateurs=1#/${adresse}`); await expect(titre(page)).toBeVisible(); await expect(page.locator('[data-etat="chargement"]')).toHaveCount(0); };
   await ouvrirAdresse('achatsfactures/liste');
-  await expect(titre(page)).toContainText('Toutes les factures');
+  await expect(titre(page)).toContainText('Factures');
   expect(await hash(page)).toBe('#/achatsfactures/liste');
   await expect(entree(page, 'achatsfactures/liste')).toHaveAttribute('aria-current', 'page');
   await ouvrirAdresse('achatsfactures/liste/a-examiner');
@@ -297,8 +297,8 @@ test('P6.9 adresses : canoniques gardées ; alias dev, dev/<vue>, liste/a-contro
   await expect(titre(page)).toContainText('Archivées');
   expect(await hash(page)).toBe('#/achatsfactures/liste/archivees');
   const historique = () => page.evaluate(() => history.length);
-  for (const [alias, canonique, nom] of [['achatsfactures/dev/toutes', '#/achatsfactures/liste', 'Toutes les factures'], ['achatsfactures/dev', '#/achatsfactures/liste/a-examiner', 'À contrôler'],
-    ['achatsfactures/liste/a-controler', '#/achatsfactures/liste/a-examiner', 'À contrôler'], ['achatsfactures/liste/toutes', '#/achatsfactures/liste', 'Toutes les factures']]) {
+  for (const [alias, canonique, nom] of [['achatsfactures/dev/toutes', '#/achatsfactures/liste', 'Factures'], ['achatsfactures/dev', '#/achatsfactures/liste/a-examiner', 'À contrôler'],
+    ['achatsfactures/liste/a-controler', '#/achatsfactures/liste/a-examiner', 'À contrôler'], ['achatsfactures/liste/toutes', '#/achatsfactures/liste', 'Factures']]) {
     await ouvrirAdresse('achatsfactures/liste/archivees');
     const avant = await historique();
     await ouvrirAdresse(alias);
@@ -306,7 +306,7 @@ test('P6.9 adresses : canoniques gardées ; alias dev, dev/<vue>, liste/a-contro
     expect(await hash(page), alias).toBe(canonique);
     expect(await historique(), alias).toBe(avant + 1); // une seule entrée : la redirection n'en ajoute pas
   }
-  for (const [inconnue, canonique, nom] of [['achatsfactures/liste/zzz', '#/achatsfactures/liste', 'Toutes les factures'], ['achatsfactures/dev/zzz', '#/achatsfactures/liste/a-examiner', 'À contrôler']]) {
+  for (const [inconnue, canonique, nom] of [['achatsfactures/liste/zzz', '#/achatsfactures/liste', 'Factures'], ['achatsfactures/dev/zzz', '#/achatsfactures/liste/a-examiner', 'À contrôler']]) {
     await ouvrirAdresse(inconnue);
     await expect(titre(page)).toContainText(nom);
     await expect(page.locator('[data-role="vue-avis"]')).toHaveText(`Cette vue n’existe pas : la vue « ${nom} » est affichée.`);
@@ -322,7 +322,7 @@ test('P6.9 adresses : canoniques gardées ; alias dev, dev/<vue>, liste/a-contro
   await capture(page, 'P6.9-adresses');
 });
 
-test('P6.10 menu et état : « Toutes les factures » n’ouvre aucun onglet (le menu = une page), sans filtre ni recherche mais avec le même tri ; l’entrée de la même adresse ne remonte pas l’écran', async ({ page }) => {
+test('P6.10 menu et état : « Factures » n’ouvre aucun onglet (le menu = une page), sans filtre ni recherche mais avec le même tri ; l’entrée de la même adresse ne remonte pas l’écran', async ({ page }) => {
   await demarrer(page);
   await versLaListe(page);
   await page.getByLabel('Rechercher une facture').fill('FA-2026');
@@ -335,7 +335,7 @@ test('P6.10 menu et état : « Toutes les factures » n’ouvre aucun onglet (le
   await expect(page.getByLabel('Rechercher une facture')).toHaveValue('FA-2026');
   // autre entrée du menu : autre vue, sans recherche, même tri
   await clicMenu(page, 'achatsfactures/liste');
-  await expect(titre(page)).toContainText('Toutes les factures');
+  await expect(titre(page)).toContainText('Factures');
   expect(await noms(page)).toEqual([]);
   await expect(page.getByLabel('Rechercher une facture')).toHaveValue('');
   const t = await texteDe(phrase(page));
@@ -445,7 +445,7 @@ test('P6.17 non-régression de la barre : le menu n’ouvre aucun onglet (le men
 test('P6.19 interrupteur livré (allumé), SANS crochet : `liste` = la page à vues ; `dev/toutes` est un alias remplacé par `liste` ; filtre puis clic = onglet du fournisseur ; retour = filtre gardé ; « Vue ▾ » met liste/<id>', async ({ page }) => {
   await demarrer(page, { crochet: false });
   await page.goto('/?emulateurs=1#/achatsfactures/dev/toutes');
-  await expect(titre(page)).toContainText('Toutes les factures');
+  await expect(titre(page)).toContainText('Factures');
   await expect.poll(() => hash(page)).toBe('#/achatsfactures/liste');
   await expect(page.locator('.kanban')).toHaveCount(0);
   await expect(lignes(page).first()).toBeVisible();

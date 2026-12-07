@@ -284,3 +284,6 @@ a.ct-lien { display: inline; }
 .page-tableauachats .ta-hausse-acceptee, .page-fiche-article .ta-hausse-acceptee { background: color-mix(in srgb, var(--succes) 30%, var(--panneau)); border: 1px solid var(--succes); }
 .page-tableauachats .ta-hausse-negocier, .page-fiche-article .ta-hausse-negocier { background: color-mix(in srgb, var(--attention) 34%, var(--panneau)); border: 1px solid var(--attention); }
 .page-tableauachats .ta-etat-neutre, .page-fiche-article .ta-etat-neutre { background: var(--panneau); border: 1px solid var(--bordure-forte, var(--bordure)); }
+/* A15 : le détail écrit à côté d'une pastille d'état, et « Prix accepté » en simple mention. */
+.ct-pastille-detail { margin-inline-start: var(--esp-4); font-size: var(--fs-petit); color: var(--texte); overflow-wrap: anywhere; }
+.ac-mention-etat { display: inline-block; font-size: var(--fs-petit); }

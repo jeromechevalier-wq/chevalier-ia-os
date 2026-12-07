@@ -2,7 +2,7 @@
 import { h, icone, toast } from '../../os/ui.js';
 import { dateJourFichier, fournisseursDepuis, lignesIban } from './logique.js';
 import { periodeAchats } from '../achatscommun/periode.js';
-import { fournisseursCsv, nomFichierFournisseurs, TEXTE_RIEN_A_EXPORTER } from './csv.js';
+import { fournisseursCsv, nomFichierFournisseurs, comptesCsv, TEXTE_RIEN_A_EXPORTER } from './csv.js';
 import { lireFournisseurs, lireSurcouts, lireFacturesDepense, lireNegociationsFournisseurs } from './donnees.js';
 import { totauxDepenses, valeurTotal } from './logique.js';
 
@@ -25,7 +25,7 @@ export function exporterLignes(lignes, surcouts = null, totaux = null, negociati
 
 /** Lit tous les fournisseurs et fabrique le fichier de sauvegarde, sans le télécharger : { nom, contenu, message, nombre }. Lève l'erreur de lecture.
  *  Sert au bouton ci-dessous ET à la sauvegarde complète des achats (.zip) : même contenu, mêmes colonnes, jamais de coordonnées bancaires. */
-export async function fichierFournisseurs({ lire = lireFournisseurs, lireSurcout = lireSurcouts, lireDepenses = lireFacturesDepense, lireNegociations = lireNegociationsFournisseurs } = {}) {
+export async function fichierFournisseurs({ lire = lireFournisseurs, lireSurcout = lireSurcouts, lireDepenses = lireFacturesDepense, lireNegociations = () => lireNegociationsFournisseurs(null, { frais: true }) } = {}) {
   const { file, confirmations, faux, fournisseurs: fiches, message, nomsCourts = null } = await lire();
   const fournisseurs = fournisseursDepuis(lignesIban(file, confirmations, faux), fiches, nomsCourts);
   // Idée 33 : le surcoût part avec la sauvegarde, lu À PART : un échec (vue absente, panne) ne fait jamais échouer la sauvegarde, les colonnes disent « pas disponible pour l'instant ».
@@ -36,7 +36,7 @@ export async function fichierFournisseurs({ lire = lireFournisseurs, lireSurcout
   try { const f = await lireDepenses(); if (Array.isArray(f)) { const t = totauxDepenses(f); totaux = { lus: true, valeurDe: (x) => valeurTotal(t, x.fournisseurId) }; } } catch { totaux = { lus: false }; }
   // Articles en négociation : lus à part aussi, un échec laisse la colonne vide avec sa remarque.
   let negociations = { lues: false };
-  try { const n = await lireNegociations(); if (n instanceof Map) negociations = { lues: true, valeurDe: (x) => n.get(String(x.fournisseurId))?.nombre ?? 0, inactiviteDe: (x) => n.get(String(x.fournisseurId))?.inactivite ?? null }; } catch { negociations = { lues: false }; }
+  try { const n = await lireNegociations(); if (n instanceof Map) negociations = { lues: true, valeurDe: (x) => n.get(String(x.fournisseurId))?.nombre ?? 0, inactiviteDe: (x) => n.get(String(x.fournisseurId))?.inactivite ?? null, comptesDe: (x) => comptesCsv(n.get(String(x.fournisseurId))) }; } catch { negociations = { lues: false }; }
   return { nom: nomFichierFournisseurs(dateJourFichier()), contenu: fournisseursCsv(fournisseurs, surcouts, totaux, negociations), message: message || '', nombre: fournisseurs.length };
 }
 

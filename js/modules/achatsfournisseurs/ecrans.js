@@ -44,7 +44,7 @@ function quitter() {
 export function afficher(conteneur, segs, ctx = {}) {
   // Crochet de test (émulateurs seulement, comme window.__facturesAncienne) : `window.__fournisseursAncienne = true` rejoue l'ANCIENNE fiche dans la page (code gardé en repli) pour ses tests.
   const poste = MODE_EMULATEURS && window.__fournisseursAncienne === true ? null : (ctx?.poste ?? null);
-  // `liste/negociations[/<id>]` : la même liste, filtrée « Négociations en cours » (entrée de menu « Négociations ») ; `liste[/<id>]` : sans ce filtre. `negociations` n'est jamais un fournisseur.
+  // `liste/negociations[/<id>]` : la même liste, filtrée sur les statuts « en cours » (entrée de menu « Négociations ») ; `liste[/<id>]` : sans ce filtre. `negociations` n'est jamais un fournisseur.
   const { valide, negociation, fiche } = lireAdresseFournisseurs(segs);
   if (!valide) {
     naviguer('achatsfournisseurs/liste', { remplacer: true });

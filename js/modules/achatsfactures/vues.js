@@ -26,7 +26,7 @@ export const TEXTE_BASE_VIDE = 'Aucune facture pour l’instant. Elles arrivent 
 export const VUES_FACTURES = Object.freeze([
   vue({ id: 'a-controler', nom: 'À contrôler', libelleMenu: 'Factures à contrôler', typeListe: TYPE_LISTE_FACTURES, origine: 'fournie',
     criteres: { statuts: ['a_valider'], archivees: false, malgreAlerte: null }, tri: null, compteur: { cle: 'achats.factures-a-examiner' }, texteVide: TEXTES_VIDE_VUE['a-controler'] }),
-  vue({ id: 'toutes', nom: 'Toutes les factures', libelleMenu: 'Toutes les factures', typeListe: TYPE_LISTE_FACTURES, origine: 'fournie',
+  vue({ id: 'toutes', nom: 'Factures', libelleMenu: 'Factures', typeListe: TYPE_LISTE_FACTURES, origine: 'fournie',
     criteres: { statuts: [], archivees: false, malgreAlerte: null }, tri: null, compteur: null, texteVide: TEXTES_VIDE_VUE.toutes }),
   vue({ id: 'acceptees-malgre-alerte', nom: 'Acceptées malgré alerte', libelleMenu: null, typeListe: TYPE_LISTE_FACTURES, origine: 'fournie',
     criteres: { statuts: ['acceptee'], archivees: false, malgreAlerte: true }, tri: null, compteur: null, texteVide: TEXTES_VIDE_VUE['acceptees-malgre-alerte'] }),

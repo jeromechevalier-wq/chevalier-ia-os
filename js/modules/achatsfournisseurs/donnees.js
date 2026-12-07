@@ -11,9 +11,8 @@ import { creerDonneesFiche, lecturesFiche } from '../achatscommun/fiche-fourniss
 import { lireEssais } from '../achatscommun/essai.js';
 import { attendreNomsCourts } from '../achatscommun/noms-courts.js';
 import { lireSurcoutFournisseurs } from '../achatscommun/surcout-fournisseurs-donnees.js';
-import { VUE_FACTURES_FOURNISSEURS, VUE_JOURNAL } from '../achatscommun/negociation-fournisseur-donnees.js';
-import { lireTotauxNegociations, VUE_NEGOCIATIONS, vueAbsente } from '../achatscommun/negociations-donnees.js';
-import { negociationsParFournisseur } from './logique.js';
+import { VUE_FACTURES_FOURNISSEURS } from '../achatscommun/negociation-fournisseur-donnees.js';
+import { lireStatutsFournisseurs } from '../achatscommun/statuts-fournisseurs.js';
 
 export const VUE_A_VERIFIER = 'fournisseurs_a_verifier';
 export const TABLE_CONFIRMATIONS = 'ibans_confirmes';
@@ -117,34 +116,9 @@ export async function lireFacturesDepense() {
 }
 
 /**
- * Colonnes « En négociation » et « Sans nouvelles depuis » : le nombre d'articles à négocier ou en discussion de chaque fournisseur (v_negociations_totaux, la lecture de la fiche), la date de
- * chaque décision ouverte (v_negociations.depuis) et ses contacts et notes (v_journal_negociation). Map identifiant du fournisseur → { nombre, inactivite } (voir
- * `negociationsParFournisseur`), vide quand aucun fournisseur n'est en négociation ; null si la lecture des nombres échoue. Si les dates ne se lisent pas toutes, les nombres restent et
- * `inactivite` vaut null : jamais un retard calculé sur des données partielles. Lue À PART, après l'affichage de la liste. Ne lève JAMAIS d'erreur. Lecture seule.
+ * Colonnes « Négociations » et « Sans nouvelles depuis » : les statuts par fournisseur (achatscommun/statuts-fournisseurs.js, le MÊME calcul que le chiffre du menu).
+ * Map identifiant du fournisseur → { statuts, nombre, inactivite } ; null si une source ne se lit pas. Lue À PART, après l'affichage de la liste. Lecture seule.
  */
-export async function lireNegociationsFournisseurs(client) {
-  try {
-    await connexionPrete();
-    const c = client ?? clientBase();
-    const totaux = await lireTotauxNegociations(c);
-    // La vue rend toujours sa ligne « total », même sans négociation : sans elle, la vue est absente ou refusée, ce qui n'est pas « aucune négociation ».
-    if (totaux.espace === null) return null;
-    const lireTout = async (lecture, quoi) => {
-      try {
-        const r = await lecture();
-        return r && !r.tronque ? (r.lignes ?? []) : null;
-      } catch (e) {
-        if (!vueAbsente(e)) console.warn(`Fournisseurs : ${quoi} indisponible`, e?.code ?? e?.message);
-        return null;
-      }
-    };
-    const [lignes, journal] = await Promise.all([
-      lireTout(() => c.lire(VUE_NEGOCIATIONS, { colonnes: ['decision_id', 'fournisseur_id', 'etat', 'depuis'], filtres: [['etat', 'eq', 'a_negocier']], tri: ['decision_id'] }), 'date des négociations'),
-      lireTout(() => c.lire(VUE_JOURNAL, { colonnes: ['id', 'decision_id', 'type', 'ecrit_le'], filtres: [['type', 'in', ['contact', 'suivi']]], tri: ['id'] }), 'historique des négociations'),
-    ]);
-    return negociationsParFournisseur(totaux.parFournisseur, lignes, journal);
-  } catch (e) {
-    console.warn('Fournisseurs : négociations indisponibles', e?.code ?? e?.message);
-    return null;
-  }
+export async function lireNegociationsFournisseurs(client, { frais = false } = {}) {
+  return lireStatutsFournisseurs(client ?? null, new Date(), client || frais ? {} : { consommateur: 'liste' });
 }

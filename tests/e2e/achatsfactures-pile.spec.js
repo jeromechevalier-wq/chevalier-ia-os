@@ -419,12 +419,12 @@ async function menuElargi(page) {
   if (await page.locator('.coquille[data-menu="replie"]').count()) await page.getByRole('button', { name: 'Élargir le menu' }).click();
 }
 
-test('1 (vues débranchées le 01/12/2026) les deux entrées « (à décider) » ont disparu du menu : Références = Fournisseurs, Chantiers, Tous les articles, Toutes les factures', async ({ page }, info) => {
+test('1 (vues débranchées le 01/12/2026) les deux entrées « (à décider) » ont disparu du menu : Références = Fournisseurs, Chantiers, Articles, Factures', async ({ page }, info) => {
   const erreurs = erreursPage(page);
   await ouvrirListe(page);
   await menuElargi(page);
   const references = page.locator('.menu .menu-section[data-rubrique="Références"] .menu-entree > .menu-texte');
-  await expect(references).toHaveText(['Fournisseurs', 'Chantiers', 'Tous les articles', 'Toutes les factures']);
+  await expect(references).toHaveText(['Fournisseurs', 'Chantiers', 'Articles', 'Factures']);
   for (const e of VUES_DEBRANCHEES) await expect(page.locator(`.menu .menu-entree[data-chemin="${e.chemin}"]`)).toHaveCount(0);
   await expect(page.locator('.menu')).not.toContainText('à décider');
   for (const e of VUES_DEBRANCHEES) await expect(page.locator(`a[href$="#/${e.chemin}"]`)).toHaveCount(0); // aucun lien de la page n'y mène

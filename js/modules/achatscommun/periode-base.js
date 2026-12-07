@@ -14,6 +14,8 @@ export const VUE_HAUSSES_A_TRAITER = 'v_hausses_a_traiter';
 /** Compteur « Négociations » du menu (négociation des hausses, 01/12/2026) : la clé et la vue qu'il compte (048 : v_negociations_a_traiter, qui lit seulement les tables). */
 export const CLE_COMPTEUR_NEGOCIATIONS = 'achats.negociations-a-traiter';
 export const VUE_NEGOCIATIONS_A_TRAITER = 'v_negociations_a_traiter';
+/** Le chiffre de l'entrée de menu « Négociations » : les FOURNISSEURS montrés par son filtre (statuts-fournisseurs.js). La clé du dessus reste celle de l'ancien écran. */
+export const CLE_COMPTEUR_FOURNISSEURS_NEGOCIATIONS = 'achats.negociations-fournisseurs';
 
 /** Vue absente de la base (base encore en 043, Supabase) : 404, relation inconnue ou lecture refusée. Une autre erreur est une panne (relecture Fable, mineur 5). */
 export const vueAbsente = (e) => Boolean(e && typeof e === 'object' && (e.statut === 404 || e.codeServeur === 'relation_inconnue' || e.codeServeur === 'lecture_refusee'));
@@ -40,7 +42,7 @@ export async function lirePeriodeAchats(c = null) {
  * Relecture Fable (mineur 4) : après un changement de période, la base recalcule les hausses à décider ; le nombre du menu est recompté et annoncé.
  * Une lecture en échec rend le compteur inconnu (le menu n'affiche rien, jamais un faux nombre). `c` et `annoncer` se remplacent dans les tests.
  */
-export async function recompterHaussesATraiter({ c = null, annoncer = null } = {}) {
+export async function recompterHaussesATraiter({ c = null, annoncer = null, fournisseurs = recompterFournisseursNegociations } = {}) {
   const dire = annoncer ?? (await import('../../os/badges.js')).annoncerCompteur;
   try {
     if (!c) { const a = await acces(); await a.connexionPrete(); c = a.clientBase(); }
@@ -49,6 +51,7 @@ export async function recompterHaussesATraiter({ c = null, annoncer = null } = {
     console.warn('Hausses à décider : compteur non relu', e?.code ?? e?.message);
     dire(CLE_COMPTEUR_HAUSSES_A_TRAITER, null);
   }
+  await fournisseurs({ c, annoncer: dire }); // les « À décider » changent aussi le chiffre « Négociations » (période 12 ou 24 mois comprise)
 }
 
 /** Une lecture réussie du nombre « Négociations » reste partagée 5 s : le menu (au premier affichage) et l'écran qui s'ouvre ensemble ne lisent la base qu'une fois. */
@@ -85,7 +88,7 @@ export function lireNegociationsPourEcran(lire, maintenant = Date.now) {
  * Négociation des hausses : après avoir noté un résultat, cliqué « À négocier », contacté le fournisseur, le nombre « Négociations » du menu est recompté par la base. Vue absente (base sans 048) ou
  * lecture en échec : compteur inconnu (le menu n'affiche rien, jamais un faux 0). `c` et `annoncer` se remplacent dans les tests.
  */
-export async function recompterNegociations({ c = null, annoncer = null, partage = false } = {}) {
+export async function recompterNegociations({ c = null, annoncer = null, partage = false, fournisseurs = recompterFournisseursNegociations } = {}) {
   const dire = annoncer ?? (await import('../../os/badges.js')).annoncerCompteur;
   if (!partage) oublierLectureNegociations();
   try {
@@ -96,6 +99,18 @@ export async function recompterNegociations({ c = null, annoncer = null, partage
   } catch (e) {
     console.warn('Négociations à traiter : compteur non relu', e?.code ?? e?.message);
     dire(CLE_COMPTEUR_NEGOCIATIONS, null);
+  }
+  await fournisseurs({ c, annoncer: dire }); // après chaque geste, le chiffre du menu « Négociations » est recompté aussi
+}
+
+/** Recompte le chiffre du menu « Négociations » (fournisseurs à décider, à négocier ou en négociation). Une source illisible : compteur inconnu, jamais un nombre partiel. */
+export async function recompterFournisseursNegociations({ c = null, annoncer }) {
+  try {
+    const { lireStatutsFournisseurs, nombreFournisseursEnCours } = await import('./statuts-fournisseurs.js');
+    annoncer(CLE_COMPTEUR_FOURNISSEURS_NEGOCIATIONS, nombreFournisseursEnCours(await lireStatutsFournisseurs(c, new Date(), { sansJournal: true, consommateur: 'recompte' })));
+  } catch (e) {
+    console.warn('Négociations : compteur du menu non relu', e?.code ?? e?.message);
+    annoncer(CLE_COMPTEUR_FOURNISSEURS_NEGOCIATIONS, null);
   }
 }
 

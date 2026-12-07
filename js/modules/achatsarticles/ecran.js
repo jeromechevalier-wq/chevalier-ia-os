@@ -477,7 +477,7 @@ export function rendreEcran(conteneur, { lire: lireTout = lireDonnees, lireLePoi
       const c = cibleDeRapprochement(reference, depart);
       if (!c) { ouvrirLaFenetre(reference, depart); return; }
       garderEtat(true);
-      noterOrigine(c.jeton, poste); // « Annuler » et la fin du travail ramènent à CETTE liste (Articles à grouper ou Tous les articles)
+      noterOrigine(c.jeton, poste); // « Annuler » et la fin du travail ramènent à CETTE liste (Articles à grouper ou Articles)
       poste.ouvrirOnglet(c.cible);
     } catch (e) { console.warn('Articles : onglet du rapprochement non ouvert', e?.message); ouvrirLaFenetre(reference, depart); }
   }

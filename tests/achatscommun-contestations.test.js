@@ -239,7 +239,7 @@ test('E7 (réécrit PR 3a) une contestation n’est plus une ligne de la table :
   for (const mort of ['TYPES', 'enLigneContestation', 'libelleType', 'aLienChanger']) assert.equal(logiqueTable[mort], undefined, `${mort} n’existe plus`);
   assert.ok(!COLONNES.some((c) => c.id === 'type' || c.libelle === 'Type'), 'plus de colonne « Type »');
   assert.deepEqual([...ETATS_DISCUSSION], ['a_negocier', 'en_discussion', 'accord', 'refusee', 'terminee']);
-  assert.deepEqual(ETATS_DISCUSSION.map((e) => LIBELLES_ETAT_DISCUSSION[e]), ['À négocier', 'En discussion', 'Négociation terminée', 'Négociation terminée', 'Négociation terminée']);
+  assert.deepEqual(ETATS_DISCUSSION.map((e) => LIBELLES_ETAT_DISCUSSION[e]), ['À négocier', 'En négociation', 'Terminé', 'Terminé', 'Terminé']);
   const l = neg({ decision_id: 'd1' });
   assert.deepEqual([pastilleEtat(l).libelle, pastilleEtat(l).classe], ['À négocier', 'ta-hausse-negocier']);
   assert.deepEqual([aBoutonNoter(l), texteBoutonNoter(l)], [true, 'Noter le résultat']);
@@ -247,7 +247,7 @@ test('E7 (réécrit PR 3a) une contestation n’est plus une ligne de la table :
   const mots = JSON.stringify([...ETATS_DISCUSSION.map((e) => LIBELLES_ETAT_DISCUSSION[e]), TEXTES]);
   assert.doesNotMatch(mots, /Contest|Avoir obtenu|Négociée/, 'les mots de l’ancienne notion ne sont plus à l’écran');
 });
-test('E7 (réécrit PR 3a) le filtre État a 5 états (« en cours » = À négocier, En discussion, Accord obtenu) ; le filtre Type n’existe plus ; recherche par le numéro de la facture d’origine', () => {
+test('E7 (réécrit PR 3a) le filtre État a 5 états (« en cours » = À négocier, En négociation, Accord obtenu) ; le filtre Type n’existe plus ; recherche par le numéro de la facture d’origine', () => {
   const lignes = [neg({ decision_id: 'd1' }), neg({ decision_id: 'd2', etat: 'negociee', prix_obtenu: 95, en_jeu_an: 1200, genre_en_jeu: 'economies' }), neg({ decision_id: 'd3', etat: 'refusee', en_jeu_an: 150 }),
     neg({ decision_id: 'd4', etat: 'terminee', decision_archivee_le: '2026-12-05T10:00:00Z', fin_le: '2026-12-05', en_jeu_an: null })];
   const cles = (l) => l.map((x) => x.decision_id);
@@ -257,20 +257,20 @@ test('E7 (réécrit PR 3a) le filtre État a 5 états (« en cours » = À négo
   assert.deepEqual(cles(filtrerNegociations(lignes, { etats: ['refusee'] })), ['d3']);
   assert.deepEqual(cles(filtrerNegociations(lignes, { etats: ['terminee', 'refusee'] })), ['d3', 'd4']);
   assert.deepEqual(cles(filtrerNegociations(lignes, { types: ['contestation'] })), ['d1', 'd2', 'd3', 'd4'], 'un critère « types » n’existe plus : il ne filtre rien');
-  assert.equal(pastillesFiltres(depart)[0].libelle, 'État : en cours (À négocier, En discussion) et Négociation terminée');
-  assert.equal(pastillesFiltres({ etats: ['terminee', 'refusee'] })[0].libelle, 'État : Négociation terminée (sans nouveau prix), Négociation terminée (remplacée)');
+  assert.equal(pastillesFiltres(depart)[0].libelle, 'État : en cours (À négocier, En négociation) et Terminé');
+  assert.equal(pastillesFiltres({ etats: ['terminee', 'refusee'] })[0].libelle, 'État : Terminé (sans nouveau prix), Terminé (remplacé)');
   assert.deepEqual(etatsDansLOrdre(['refusee', 'accord', 'a_negocier']), ['a_negocier', 'accord', 'refusee']);
   assert.deepEqual(cles(trierNegociations(filtrerNegociations(lignes, depart), { critere: 'en_jeu', sens: 'desc' })), ['d2', 'd1']);
   assert.equal(texteLignesFermees({ etats: ['terminee', 'refusee'] }, 3), '3 lignes fermées');
   assert.equal(texteLignesFermees({ etats: ['a_negocier'] }, 1), null);
   assert.equal(textePied(7, 3, depart), '3 lignes · 4 autres cachées par le filtre État');
 });
-test('E7 (réécrit PR 3a) l’en-tête compte « à traiter » (À négocier + En discussion) et « en cours » (+ Accord obtenu) ; l’export n’a plus de colonne « Type » ni « Facture contestée »', () => {
+test('E7 (réécrit PR 3a) l’en-tête compte « à traiter » (À négocier + En négociation) et « en cours » (+ Accord obtenu) ; l’export n’a plus de colonne « Type » ni « Facture contestée »', () => {
   const lignes = [...['d1', 'd2', 'd3', 'd4'].map((d) => neg({ decision_id: d })), neg({ decision_id: 'd5', etat: 'negociee' }), neg({ decision_id: 'd6', etat: 'negociee' }), neg({ decision_id: 'd7', etat: 'refusee' })];
   assert.equal(texteCompteur(compteursListe(lignes)), '4 à traiter · 6 en cours');
   const f = fichierNegociations([neg({ decision_id: 'd1' }), neg({ decision_id: 'd2', etat: 'refusee' })], new Map([['fo-a', { lettre: 'A' }]]), '2026-12-07');
   for (const nom of ['Type', 'Facture contestée', 'Prix négocié']) assert.ok(!f.entetes.includes(nom), `plus de colonne « ${nom} »`);
-  assert.deepEqual(f.lignes.map((l) => l[f.entetes.indexOf('État')]), ['À négocier', 'Négociation terminée (sans nouveau prix)']);
+  assert.deepEqual(f.lignes.map((l) => l[f.entetes.indexOf('État')]), ['À négocier', 'Terminé (sans nouveau prix)']);
   assert.ok(f.entetes.includes('Prix convenu') && f.entetes.includes('Somme remboursée') && f.entetes.includes('Facture d’origine'));
   assert.ok(f.lignes.every((l) => l.length === f.entetes.length));
 });
@@ -288,13 +288,13 @@ test('E7 (réécrit PR 3a) cas vide et cas d’erreur : plus aucune phrase « co
 // ------------------------------------------------------------------ E8 : le nombre jaune du menu « Négociations » (UN seul calcul)
 const fauxCompteur = (nombres) => { const lus = []; return { lus, compter: async (vue, col) => { lus.push(`${vue}.${col}`); const n = nombres[vue]; if (n instanceof Error) throw n; return n; } }; };
 const absente = () => Object.assign(new Error('absente'), { statut: 404 });
-// PR 3a : le nombre jaune ne compte plus que « À négocier » + « En discussion » (v_negociations_a_traiter) ; les deux tests E8 d'origine (4 + 1 contestation) sont réécrits.
+// PR 3a : le nombre jaune ne compte plus que « À négocier » + « En négociation » (v_negociations_a_traiter) ; les deux tests E8 d'origine (4 + 1 contestation) sont réécrits.
 test('E8 (réécrit PR 3a) le nombre jaune = les négociations à traiter (4), les contestations ne comptent plus, par les DEUX chemins (ouverture du menu, et après un geste)', async () => {
   const c = fauxCompteur({ v_negociations_a_traiter: 4, v_contestations_a_traiter: 1 });
   assert.equal(await compterNegociations(c), 4);
   assert.deepEqual(c.lus, ['v_negociations_a_traiter.decision_id'], 'la vue des contestations n’est plus lue');
   const dits = [];
-  await recompterNegociations({ c: fauxCompteur({ v_negociations_a_traiter: 4, v_contestations_a_traiter: 1 }), annoncer: (cle, n) => dits.push([cle, n]) });
+  await recompterNegociations({ c: fauxCompteur({ v_negociations_a_traiter: 4, v_contestations_a_traiter: 1 }), annoncer: (cle, n) => dits.push([cle, n]), fournisseurs: () => {} });
   assert.deepEqual(dits, [[CLE_COMPTEUR_NEGOCIATIONS, 4]], 'après un geste : le même nombre');
   // UN seul calcul : recompterNegociations appelle compterNegociations et ne compte plus rien lui-même.
   const source = readFileSync(new URL('../js/modules/achatscommun/periode-base.js', import.meta.url), 'utf8');
@@ -307,8 +307,8 @@ test('E8 (réécrit PR 3a) base sans 048 : rien (jamais un faux 0) ; une panne :
   assert.equal(await compterNegociations(fauxCompteur({ v_negociations_a_traiter: 4, v_contestations_a_traiter: new Error('panne') })), 4);
   assert.equal(await compterNegociations(fauxCompteur({ v_negociations_a_traiter: absente(), v_contestations_a_traiter: 1 })), null);
   const dits = [];
-  await recompterNegociations({ c: fauxCompteur({ v_negociations_a_traiter: new Error('panne'), v_contestations_a_traiter: 1 }), annoncer: (cle, n) => dits.push(n) });
-  await recompterNegociations({ c: fauxCompteur({ v_negociations_a_traiter: absente(), v_contestations_a_traiter: 1 }), annoncer: (cle, n) => dits.push(n) });
+  await recompterNegociations({ c: fauxCompteur({ v_negociations_a_traiter: new Error('panne'), v_contestations_a_traiter: 1 }), annoncer: (cle, n) => dits.push(n), fournisseurs: () => {} });
+  await recompterNegociations({ c: fauxCompteur({ v_negociations_a_traiter: absente(), v_contestations_a_traiter: 1 }), annoncer: (cle, n) => dits.push(n), fournisseurs: () => {} });
   assert.deepEqual(dits, [null, null]);
   assert.equal(await compterNegociations(fauxCompteur({ v_negociations_a_traiter: 0, v_contestations_a_traiter: 2 })), 0, 'des contestations sans résultat ne comptent plus : rien à traiter = 0');
 });
@@ -375,7 +375,7 @@ test('E12 rien d’autre ne bouge : les fonctions déplacées donnent les mêmes
 test('E13 (réécrit PR 3a : « Accord valable jusqu’au », état « Accord obtenu ») la date de fin est une information : le Gravillon « jusqu’au 30/11 », lu le 07/12, reste « en cours », garde sa pastille et ses économies', () => {
   const g = neg({ decision_id: 'dg', designation: 'Gravillon 4/6', etat: 'negociee', resultat: 'obtenu', prix_obtenu: 99, date_fin: '2026-11-30', saisi_le: '2026-10-02T10:00:00Z', fin_le: null,
     economies_an: 480, en_jeu_an: 480, en_jeu_an_moyen: 240, genre_en_jeu: 'economies', quantite_periode: 120 });
-  assert.equal(sp(pastilleEtat(g).libelle), 'Négociation terminée');
+  assert.equal(sp(pastilleEtat(g).libelle), 'Terminé');
   assert.deepEqual([sp(textesPrixObtenu(g).montant), textesPrixObtenu(g).suite], ['99,00 €', 'accord valable jusqu’au 30/11/2026']);
   assert.deepEqual([enJeuDe(g).genre, sp(enJeuDe(g).montant)], ['economies', '≈ 480 €']);
   assert.deepEqual(filtrerNegociations([g], criteresDeDepart()).map((l) => l.decision_id), ['dg'], 'elle reste dans le filtre « en cours »');

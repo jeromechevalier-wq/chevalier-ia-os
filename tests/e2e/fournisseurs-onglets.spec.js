@@ -302,7 +302,7 @@ test('M5 sans onglet de chose (liste des factures, puis une facture seule ouvert
   await versFactures(page);
   await expect(entree(page, 'achatsfactures/liste/a-examiner')).toHaveAttribute('aria-current', 'page');
   await expect(entree(page, 'achatsfournisseurs/liste')).not.toHaveAttribute('aria-current', 'page');
-  await page.evaluate(() => { location.hash = '#/achatsfactures/examiner/a1'; }); // une facture seule, hors onglet de fournisseur : « Toutes les factures » comme avant
+  await page.evaluate(() => { location.hash = '#/achatsfactures/examiner/a1'; }); // une facture seule, hors onglet de fournisseur : « Factures » comme avant
   await expect(page.locator('[data-role="examiner-grille"]')).toBeVisible();
   await expect(entree(page, 'achatsfactures/liste')).toHaveAttribute('aria-current', 'page');
   await expect(entree(page, 'achatsfournisseurs/liste')).not.toHaveAttribute('aria-current', 'page');

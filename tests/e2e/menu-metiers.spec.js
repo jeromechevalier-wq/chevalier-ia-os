@@ -109,7 +109,7 @@ test('5 le bloc « Achats » a quatre rubriques titrées, dans l\'ordre du dessi
   }
   await expect(menu(page).locator('.menu-titre-rubrique')).toHaveText(['Contrôler ce qu’on paie', 'Surveiller les prix', 'Références', 'Pilotage']);
   await expect(menu(page).locator('.menu-entree > .menu-texte')).toHaveText(['Factures à contrôler', 'BL et factures à rapprocher', 'Hausses de prix', 'Négociations', 'Négociations (ancien écran)', 'Articles à rapprocher',
-    'Fournisseurs', 'Chantiers', 'Tous les articles', 'Toutes les factures', 'Tableau de bord des achats']);
+    'Fournisseurs', 'Chantiers', 'Articles', 'Factures', 'Tableau de bord des achats']);
   await expect(menu(page)).not.toContainText('Tableau de bord 2');
   await expect(entree(page, 'achatsarticles/liste')).toHaveAttribute('href', /#\/achatsarticles\/liste$/);
   await expect(entree(page, 'achatsfactures/liste')).toHaveAttribute('href', /#\/achatsfactures\/liste$/);
@@ -124,7 +124,7 @@ test('5 le bloc « Achats » a quatre rubriques titrées, dans l\'ordre du dessi
   await expect(entree(page, 'tableauachats/tableau')).toHaveAttribute('aria-current', 'page');
 });
 
-test('1 « Factures à contrôler » : nombre jaune des factures à examiner ; le clic ouvre la liste sur la vue « À contrôler » ; « Vue ▾ » → « Toutes les factures » change l\'adresse sans entrée d\'historique ; retour arrière', async ({ page }, info) => {
+test('1 « Factures à contrôler » : nombre jaune des factures à examiner ; le clic ouvre la liste sur la vue « À contrôler » ; « Vue ▾ » → « Factures » change l\'adresse sans entrée d\'historique ; retour arrière', async ({ page }, info) => {
   await poserBase(page);
   await ouvrir(page);
   const c = compteur(page, 'achatsfactures/liste/a-examiner');
@@ -143,8 +143,8 @@ test('1 « Factures à contrôler » : nombre jaune des factures à examiner ; l
   await capturer(page, info, '1-factures-filtre');
   if (estTelephone(page)) await page.keyboard.press('Escape');
   await page.locator('[data-action="ouvrir-vues"]').click();
-  await page.locator('.menu-pop').getByRole('menuitem', { name: 'Toutes les factures' }).click();
-  await expect(titre).toContainText('Toutes les factures');
+  await page.locator('.menu-pop').getByRole('menuitem', { name: 'Factures' }).click();
+  await expect(titre).toContainText('Factures');
   await expect(page).toHaveURL(/#\/achatsfactures\/liste$/);
   await allumee(page, 'achatsfactures/liste', 'achatsfactures/liste/a-examiner');
   // le raccourci rallume la vue « À contrôler » (le menu n'est pas resté sur l'ancienne adresse)
@@ -154,7 +154,7 @@ test('1 « Factures à contrôler » : nombre jaune des factures à examiner ; l
   await expect(titre).toContainText('À contrôler');
   if (estTelephone(page)) await page.keyboard.press('Escape');
   await page.locator('[data-action="ouvrir-vues"]').click();
-  await page.locator('.menu-pop').getByRole('menuitem', { name: 'Toutes les factures' }).click();
+  await page.locator('.menu-pop').getByRole('menuitem', { name: 'Factures' }).click();
   await expect(page).toHaveURL(/#\/achatsfactures\/liste$/);
   // Retour arrière : une entrée d'historique par clic du menu, jamais une de plus pour le choix de la vue (l'entrée remplacée garde l'adresse de la vue).
   await page.goBack();
@@ -285,7 +285,7 @@ test('11 menu replié = les mêmes entrées que le menu élargi, « bientôt » 
   const elargi = await lire();
   expect(replie).toEqual(elargi);
   expect(replie).toContain('entree-bientot');
-  expect(replie).toContain('achatsarticles/liste'); // « Tous les articles » (plus cachée)
+  expect(replie).toContain('achatsarticles/liste'); // « Articles » (plus cachée)
   await page.getByRole('button', { name: 'Replier le menu' }).click();
   // Chaque icône est affichée, a une infobulle, et se laisse amener dans la vue (le menu défile au besoin).
   const entrees = page.locator('.menu .menu-entree');

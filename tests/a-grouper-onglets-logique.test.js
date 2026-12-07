@@ -92,14 +92,14 @@ describe('G4 la mémoire d’origine', () => {
     assert.equal(c.titre, 'Articles à rapprocher');
     assert.equal(c.adresse, c.type);
   });
-  test('G4 le rapprochement lancé depuis « Tous les articles » revient à « Tous les articles »', () => {
-    noterOrigine('j1', { type: 'achatsarticles/liste', titre: 'Tous les articles' });
+  test('G4 le rapprochement lancé depuis « Articles » revient à « Articles »', () => {
+    noterOrigine('j1', { type: 'achatsarticles/liste', titre: 'Articles' });
     const c = cibleDeRetour('j1');
-    assert.deepEqual([c.type, c.titre], ['achatsarticles/liste', 'Tous les articles']);
+    assert.deepEqual([c.type, c.titre], ['achatsarticles/liste', 'Articles']);
   });
-  test('G4 sans mémoire, un rapprochement fait à la main (aucune suggestion) revient à « Tous les articles »', () => {
+  test('G4 sans mémoire, un rapprochement fait à la main (aucune suggestion) revient à « Articles »', () => {
     const c = cibleDeRetour('inconnu-main', { suggestion: false });
-    assert.deepEqual([c.type, c.titre], [ORIGINE_MANUELLE_PAR_DEFAUT.type, 'Tous les articles']);
+    assert.deepEqual([c.type, c.titre], [ORIGINE_MANUELLE_PAR_DEFAUT.type, 'Articles']);
     assert.equal(cibleDeRetour('inconnu-main', { suggestion: true }).type, ORIGINE_PAR_DEFAUT.type);
   });
   test('G4 un onglet qui n’est pas une liste d’articles est ignoré', () => {
@@ -110,9 +110,9 @@ describe('G4 la mémoire d’origine', () => {
     assert.equal(cibleDeRetour('j3').type, ORIGINE_PAR_DEFAUT.type);
   });
   test('G4 la mémoire ne grossit pas sans fin', () => {
-    for (let i = 0; i < 80; i += 1) noterOrigine(`m${i}`, { type: 'achatsarticles/liste', titre: 'Tous les articles' });
+    for (let i = 0; i < 80; i += 1) noterOrigine(`m${i}`, { type: 'achatsarticles/liste', titre: 'Articles' });
     assert.equal(cibleDeRetour('m0').type, ORIGINE_PAR_DEFAUT.type);
-    assert.equal(cibleDeRetour('m79').titre, 'Tous les articles');
+    assert.equal(cibleDeRetour('m79').titre, 'Articles');
   });
 });
 

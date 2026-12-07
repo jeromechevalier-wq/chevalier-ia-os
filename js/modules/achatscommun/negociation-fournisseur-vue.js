@@ -146,7 +146,7 @@ function blocTerminees(entrees, { etat = {}, surChanger = null } = {}) {
       t.finAccord ? `accord valable jusqu’au ${t.finAccord}` : null,
     ].filter(Boolean);
     return h('li', { class: 'nf-terminee', dataset: { role: 'negociation-terminee', decision: t.id } },
-      h('p', {}, h('span', { class: 'nf-nom' }, t.nom), ' ', h('span', { class: 'ct-pastille ct-pastille-terminee', dataset: { role: 'pastille-terminee' } }, NEGOCIATION_TERMINEE)),
+      h('p', {}, h('span', { class: 'nf-nom' }, t.nom), ' ', h('span', { class: 'ct-pastille ct-pastille-acceptee', dataset: { role: 'pastille-terminee' } }, NEGOCIATION_TERMINEE)),
       h('p', { dataset: { role: 'prix-retenu' } }, h('strong', {}, t.phrase), t.manque ? [' ', valeurManquante(t.manque, 'Prix retenu')] : null,
         t.anManque ? [' · sur un an : ', valeurManquante(t.anManque, 'Économies sur un an')] : null),
       faits.length ? h('p', { class: 'nf-sous', dataset: { role: 'terminee-faits' } }, faits.flatMap((x, i) => [i ? ' · ' : '', x].flat())) : null,

@@ -51,9 +51,9 @@ test('N5.3 une erreur n\'est jamais gardée ; un recomptage après un geste (san
   assert.equal(await lireNegociationsPartage(async () => 7), 7);
   const compter = (n) => ({ compter: async () => n });
   const dits = [];
-  await recompterNegociations({ c: compter(5), annoncer: (_c, n) => dits.push(n), partage: true });
-  await recompterNegociations({ c: compter(6), annoncer: (_c, n) => dits.push(n) });
-  await recompterNegociations({ c: compter(9), annoncer: (_c, n) => dits.push(n), partage: true });
+  await recompterNegociations({ c: compter(5), annoncer: (_c, n) => dits.push(n), fournisseurs: () => {}, partage: true });
+  await recompterNegociations({ c: compter(6), annoncer: (_c, n) => dits.push(n), fournisseurs: () => {} });
+  await recompterNegociations({ c: compter(9), annoncer: (_c, n) => dits.push(n), fournisseurs: () => {}, partage: true });
   assert.deepEqual(dits, [7, 6, 9]); // 1er : lecture partagée déjà là (7) ; 2e : neuve (6) ; 3e : la 2e a oublié la partagée, relit (9)
 });
 

@@ -1,7 +1,8 @@
 // Module Achats « Fournisseurs » : règles pures (aucun réseau, aucun écran). Refonte PR A15-2 (29/11/2026) : UNE ligne par fournisseur, l'état de chacun de ses IBAN
 // calculé par LA fonction commune `etatIban` (js/modules/achatsfactures/controles.js), avec les mots du lexique IBAN de docs/consignes-ui.md.
 // « IBAN vérifié » ne veut JAMAIS dire « fournisseur sûr » : une vérification dit seulement qu'une personne a vérifié cet IBAN pour ce fournisseur.
-import { inactiviteNegociation, plusAncienneInactivite } from '../achatscommun/negociations.js';
+import { STATUTS_FOURNISSEUR, STATUTS_EN_COURS, LIBELLES_STATUT, articlesAuxStatuts } from '../achatscommun/statuts-fournisseurs.js';
+export { STATUTS_FOURNISSEUR, STATUTS_EN_COURS, LIBELLES_STATUT, articlesAuxStatuts };
 import { ETATS_IBAN, etatIban, ibanValide, normaliserIban } from '../achatsfactures/controles.js';
 import { aVerifier, cibleIban, nomVerifieAilleurs } from '../achatscommun/gestes-iban.js';
 import { moisAvant } from '../achatscommun/periode.js';
@@ -171,7 +172,7 @@ export const cibleDe = (f, l) => cibleIban(f, l);
 
 // Vue table (A39, partie 2, règles validées le 29/11/2026) : chaque colonne du tableau se filtre selon son type, dans la fenêtre « Filtres », un groupe par colonne,
 // dans l'ordre des colonnes : Fournisseur (valeurs), IBAN (contient), État (valeurs : le filtre d'avant, gardé tel quel), Factures (nombre, de … à …).
-export const CRITERES_FOURNISSEURS_VIDES = Object.freeze({ recherche: '', fournisseurs: [], iban: '', etats: [], facturesDe: '', facturesA: '', surcoutDe: '', surcoutA: '', periodeDe: '', periodeA: '', periodeToutes: false, negociation: false });
+export const CRITERES_FOURNISSEURS_VIDES = Object.freeze({ recherche: '', fournisseurs: [], iban: '', etats: [], facturesDe: '', facturesA: '', surcoutDe: '', surcoutA: '', periodeDe: '', periodeA: '', periodeToutes: false, statuts: [] });
 
 const plein = (v) => typeof v === 'string' && v.trim() !== '';
 
@@ -192,7 +193,7 @@ export const valeursFournisseurs = (fournisseurs) => [...new Set(fournisseurs.ma
 /** Nombre de filtres actifs de la fenêtre « Filtres » (la recherche a son propre champ). Un critère absent (ancienne forme) compte pour rien. */
 export const nombreFiltresFournisseurs = (c) => (c.fournisseurs?.length ?? 0) + (plein(c.iban) ? 1 : 0) + (c.etats?.length ?? 0)
   + [c.facturesDe, c.facturesA, c.surcoutDe, c.surcoutA].filter((v) => nombreSaisi(v) !== null).length
-  + [c.periodeDe, c.periodeA].filter((v) => jourSaisi(v) !== null).length + (c.periodeToutes === true ? 1 : 0) + (c.negociation === true ? 1 : 0);
+  + [c.periodeDe, c.periodeA].filter((v) => jourSaisi(v) !== null).length + (c.periodeToutes === true ? 1 : 0) + (c.statuts?.length ?? 0);
 /** Jour saisi dans un filtre « du … au … » (AAAA-MM-JJ, comme le champ date du navigateur) ou null s'il ne se lit pas. */
 export const jourSaisi = (t) => (typeof t === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(t.trim()) ? t.trim() : null);
 
@@ -208,7 +209,7 @@ export function colonneFiltreeFournisseur(c, colonne) {
     case 'etat': return (c.etats?.length ?? 0) > 0;
     case 'factures': return nombreSaisi(c.facturesDe) !== null || nombreSaisi(c.facturesA) !== null;
     case 'surcout': return nombreSaisi(c.surcoutDe) !== null || nombreSaisi(c.surcoutA) !== null;
-    case 'negociation': return c.negociation === true;
+    case 'negociation': return (c.statuts?.length ?? 0) > 0;
     case 'total': return jourSaisi(c.periodeDe) !== null || jourSaisi(c.periodeA) !== null || c.periodeToutes === true; // « Total dépensé » : le filtre de la colonne est la période des factures
     default: return false;
   }
@@ -228,7 +229,7 @@ export function correspondRechercheFournisseur(f, recherche) {
  * Un filtre par colonne, puis la recherche. Fournisseur : son nom (plusieurs possibles) ; IBAN : un de ses IBAN contient le texte (avec ou sans espaces ; un fournisseur
  * sans IBAN ne passe pas) ; État : l'état du fournisseur (celui de sa pastille) ; Factures : son nombre de factures, bornes comprises (inconnu : ne passe pas).
  */
-export function filtrerFournisseurs(fournisseurs, c, valeurSurcout = () => null, valeurNegociation = () => null, lectureNegociations = 'lues') {
+export function filtrerFournisseurs(fournisseurs, c, valeurSurcout = () => null, ligneNegociation = () => null, lectureNegociations = 'lues') {
   const iban = sansEspaces(c.iban);
   const de = nombreSaisi(c.facturesDe);
   const a = nombreSaisi(c.facturesA);
@@ -248,12 +249,9 @@ export function filtrerFournisseurs(fournisseurs, c, valeurSurcout = () => null,
       if (v === null || v === undefined) return false;
       if ((surDe !== null && v < surDe) || (surA !== null && v > surA)) return false;
     }
-    // Négociations (PR 1 du chantier « Négociations », 06/12/2026) : gardé si au moins un article fournisseur est à négocier ou en discussion. Nombre pas encore lu ('attente') : aucun
-    // fournisseur n'est gardé pour l'instant (l'écran le dit) ; lecture en échec ('echec') : le critère ne s'applique pas, la liste reste complète (jamais une liste vide qui laisserait croire qu'aucun fournisseur n'est en négociation).
-    if (c.negociation === true && lectureNegociations !== 'echec') {
-      const n = valeurNegociation(f);
-      if (!(typeof n === 'number' && n > 0)) return false;
-    }
+    // Statuts de négociation : gardé s'il a au moins un article dans un des statuts cochés. Pas encore lu ('attente') : aucun fournisseur n'est gardé pour l'instant (l'écran le dit) ;
+    // lecture en échec ('echec') : le critère ne s'applique pas, la liste reste complète (jamais une liste vide qui laisserait croire qu'il n'y a rien).
+    if ((c.statuts?.length ?? 0) > 0 && lectureNegociations !== 'echec' && articlesAuxStatuts(ligneNegociation(f), c.statuts) === 0) return false;
     return correspondRechercheFournisseur(f, c.recherche);
   });
 }
@@ -272,7 +270,7 @@ export function pastillesFournisseurs(c) {
     ...(jourSaisi(c.periodeDe) !== null ? [{ cle: 'periodeDe', valeur: c.periodeDe, libelle: `Total dépensé : depuis le ${dateFr(jourSaisi(c.periodeDe))}` }] : []),
     ...(jourSaisi(c.periodeA) !== null ? [{ cle: 'periodeA', valeur: c.periodeA, libelle: `Total dépensé : jusqu’au ${dateFr(jourSaisi(c.periodeA))}` }] : []),
     ...(c.periodeToutes === true ? [{ cle: 'periodeToutes', valeur: 'oui', libelle: 'Total dépensé : toutes les factures' }] : []),
-    ...(c.negociation === true ? [{ cle: 'negociation', valeur: 'oui', libelle: 'En négociation : en cours' }] : []),
+    ...(c.statuts ?? []).map((v) => ({ cle: 'statut', valeur: v, libelle: `Statut : ${LIBELLES_STATUT[v]}` })),
   ];
 }
 export function retirerCritereFournisseur(c, p) {
@@ -280,50 +278,31 @@ export function retirerCritereFournisseur(c, p) {
     case 'fournisseur': return { ...c, fournisseurs: (c.fournisseurs ?? []).filter((v) => v !== p.valeur) };
     case 'iban': case 'facturesDe': case 'facturesA': case 'surcoutDe': case 'surcoutA': case 'periodeDe': case 'periodeA': return { ...c, [p.cle]: '' };
     case 'periodeToutes': return { ...c, periodeToutes: false };
-    case 'negociation': return { ...c, negociation: false };
+    case 'statut': return { ...c, statuts: (c.statuts ?? []).filter((v) => v !== p.valeur) };
     default: return { ...c, etats: (c.etats ?? []).filter((e) => e !== p.valeur) };
   }
 }
 
-// ------------------------------------------------------------------ négociations (colonne « En négociation »)
+// ------------------------------------------------------------------ négociations (colonne « Négociations »)
 
-/** PR 1 du chantier « Négociations » (06/12/2026) : la colonne « En négociation » et son filtre « Négociations en cours » (mêmes gabarits que le surcoût). */
 export const TEXTE_NEGOCIATIONS_PAS_ENCORE_LUES = 'Les négociations ne sont pas encore lues : le filtre s’appliquera dans un instant.';
-export const TEXTE_NEGOCIATIONS_ECHEC = 'Les négociations n’ont pas pu être lues : le filtre « Négociations en cours » ne peut pas s’appliquer.';
-export const TEXTE_VIDE_NEGOCIATION = 'Aucun fournisseur en négociation.';
+export const TEXTE_NEGOCIATIONS_ECHEC = 'Les négociations n’ont pas pu être lues : le filtre « Statut » ne peut pas s’appliquer.';
+export const TEXTE_VIDE_NEGOCIATION = 'Aucun fournisseur à décider, à négocier ou en négociation.';
 export const TEXTE_VOIR_TOUS = 'Voir tous les fournisseurs';
 export const TEXTE_EXPORT_ATTENTE_NEGOCIATIONS = 'Les négociations sont en cours de lecture : l’export sera possible dans un instant.';
 export const TEXTE_NEGOCIATIONS_EN_LECTURE = 'Négociations en cours de lecture';
-export const TEXTE_INFO_NEGOCIATION = 'Articles de ce fournisseur à négocier ou en discussion : un clic « À négocier » sur un article, tant que le résultat n’est pas noté.';
+export const TEXTE_INFO_NEGOCIATION = 'Articles de ce fournisseur par statut : à décider (hausse de prix sans décision, articles « Poids € A » seulement), à négocier, en négociation (fournisseur contacté) ou terminé.';
 export const BULLES_NEGOCIATION = Object.freeze({
-  aucune: 'Aucun article en négociation chez ce fournisseur.',
+  aucune: 'Aucun article à décider, à négocier, en négociation ou terminé chez ce fournisseur.',
   echec: 'Pas disponible pour l’instant : les négociations n’ont pas pu être lues.',
+  rienARelancer: 'Rien à relancer : aucune décision prise.',
 });
 
-/**
- * La colonne « En négociation » : Map identifiant du fournisseur (texte) → { nombre, inactivite }, SEULEMENT pour les fournisseurs qui ont au moins un article à négocier ou en discussion.
- * `totaux` : Map de `lireTotauxNegociations` (v_negociations_totaux : `nb_a_negocier` regroupe « À négocier » et « En discussion ») ; `lignes` : les lignes ouvertes de v_negociations
- * { decision_id, fournisseur_id, etat, depuis } ; `journal` : les contacts et notes { decision_id, type, ecrit_le }. `lignes` ou `journal` à null (lecture en échec ou coupée), une date
- * illisible ou une ligne qui manque : `inactivite` vaut null (« – ⓘ »), le nombre reste. La règle : `inactiviteNegociation` (achatscommun/negociations.js).
- */
-export function negociationsParFournisseur(totaux, lignes = null, journal = null, maintenant = new Date()) {
-  const parDecision = new Map();
-  for (const e of journal ?? []) {
-    const id = String(e?.decision_id);
-    if (!parDecision.has(id)) parDecision.set(id, []);
-    parDecision.get(id).push(e);
-  }
-  const r = new Map();
-  for (const [id, t] of totaux instanceof Map ? totaux : []) {
-    const nombre = Number(t?.nb_a_negocier);
-    if (!Number.isInteger(nombre) || nombre <= 0) continue;
-    const ouvertes = (lignes ?? []).filter((l) => l?.etat === 'a_negocier' && String(l.fournisseur_id) === String(id));
-    const lu = Array.isArray(journal) && ouvertes.length >= nombre;
-    const inactivite = lu ? plusAncienneInactivite(ouvertes.map((l) => inactiviteNegociation({ decideLe: l.depuis, evenements: parDecision.get(String(l.decision_id)) ?? [] }, maintenant))) : null;
-    r.set(String(id), { nombre, inactivite });
-  }
-  return r;
-}
+/** Les lignes de la case « Négociations » : une par statut présent (« 2 à négocier », « 1 en négociation », « 2 terminés »). */
+export const lignesStatuts = (ligne) => STATUTS_FOURNISSEUR.map((s) => {
+  const n = ligne?.statuts?.[s]?.length ?? 0;
+  return n > 0 ? { statut: s, texte: `${n} ${s === 'termine' && n > 1 ? 'terminés' : LIBELLES_STATUT[s].toLowerCase()}` } : null;
+}).filter(Boolean);
 
 /** L'entrée de menu « Négociations » : la MÊME liste, avec le filtre « Négociations en cours » (l'adresse décide du filtre). */
 export const ROUTE_NEGOCIATIONS = 'achatsfournisseurs/liste/negociations';
@@ -347,8 +326,8 @@ export const CRITERES_TRI_FOURNISSEURS = Object.freeze([
   { id: 'surcout', libelle: 'Surcoût sur un an', sens: 'desc' },
   // Total dépensé : le fournisseur qui a le plus dépensé d'abord ; les lignes sans montant restent en dernier, dans les deux sens.
   { id: 'total', libelle: 'Total dépensé', sens: 'desc' },
-  // Négociations (06/12/2026) : le fournisseur qui a le plus d'articles en négociation d'abord ; sans négociation ou nombre inconnu : en dernier, dans les deux sens. Critère de colonne seulement.
-  { id: 'negociation', libelle: 'En négociation', sens: 'desc', menu: false },
+  // Négociations : le fournisseur qui a le plus d'articles à décider, à négocier ou en négociation d'abord ; sans négociation ou nombre inconnu : en dernier, dans les deux sens. Critère de colonne seulement.
+  { id: 'negociation', libelle: 'Négociations', sens: 'desc', menu: false },
   // « Sans nouvelles depuis » (07/12/2026) : le silence le plus long d'abord ; sans négociation ou date illisible : en dernier, dans les deux sens.
   { id: 'nouvelles', libelle: 'Sans nouvelles depuis', sens: 'desc', menu: false },
   // A39 : critères de colonne seulement (absents du menu « Trier par », sauf quand ils sont le critère courant). État : le plus à risque d'abord.
