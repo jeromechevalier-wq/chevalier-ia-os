@@ -1,4 +1,6 @@
-// Ajout d'une facture reçue par courrier (« + Facture », PR 8b), portée de l'appli BTP (lib/upload-facture.ts). Le navigateur n'écrit jamais en base : le fichier part à n8n par `actions.ajouterFacture`
+// Ajout d'une facture reçue par courrier (« + Facture », PR 8b), portée de l'appli BTP (lib/upload-facture.ts). Le navigateur n'écrit jamais en base.
+// 07/12/2026 : le fichier part d'abord à la porte (`actions.deposerFacture`) : elle refuse un fichier déjà présent, et le range elle-même quand l'espace lit avec notre moteur (lecture en arrière-plan).
+// Sinon (réponse « n8n », ou porte qui ne connaît pas ce geste) : l'ancien chemin ci-dessous, le fichier part à n8n par `actions.ajouterFacture`
 // (ticket neuf à usage unique), n8n revérifie tout (type, taille, « %PDF- », ticket) et crée la fiche « À valider ».
 // Le fichier part en multipart (FormData, champ `fichier`) comme dans l'appli d'origine ; la couche des actions de l'OS le transmet tel quel, sans Content-Type (le navigateur pose la frontière), avec le ticket en Bearer.
 // Le délai de 120 s ne COUPE PAS l'envoi (la couche des actions n'a pas de signal d'annulation) : il dit seulement « peut-être en cours de lecture » ; l'envoi continue et le doublon par empreinte protège d'un second envoi. Aucun appel réseau n'est écrit ici.
@@ -126,8 +128,16 @@ export function corpsAjout(f) {
   return corps;
 }
 
+/** Le contenu du fichier en base64 (par morceaux : un PDF de 10 Mo ne tient pas dans un seul appel). */
+export async function enBase64(f) {
+  const octets = new Uint8Array(await f.arrayBuffer());
+  let binaire = '';
+  for (let i = 0; i < octets.length; i += 0x8000) binaire += String.fromCharCode(...octets.subarray(i, i + 0x8000));
+  return btoa(binaire);
+}
+
 /**
- * Envoie le PDF par `actions.ajouterFacture(corps)`. Lève ErreurUpload (message français) si le serveur refuse.
+ * Envoie le PDF (d'abord à la porte, voir en tête) par `actions.ajouterFacture(corps)`. Lève ErreurUpload (message français) si le serveur refuse.
  * Rend { factureId, lectureReussie, lignesEcrites, dejaConnue }. `delaiMs` : au-delà, message « peut-être en cours de lecture » (on ne sait pas si le serveur a fini : le doublon par empreinte protège d'un second envoi).
  * `lireFiche(id)` (facultatif) relit la fiche rendue ({ statut, created_at, archivee_le }) : une fiche décidée ou archivée lève l'erreur « doublon » (message et lien) ;
  * une fiche « à valider » signalée par le workflow rend `dejaConnue: true` (succès). Une relecture en échec ou plus longue que `delaiRelectureMs` (5 s) vaut null.
@@ -149,7 +159,13 @@ export async function envoyerFacture(f, { actions, delaiMs = DELAI_MS, signal, l
     signal?.addEventListener('abort', () => rejeter(new ErreurUpload(MESSAGE_INCERTAIN, 'delai')), { once: true });
   });
   let rep;
+  let porte = null;
   try {
+    if (typeof actions.deposerFacture === 'function') porte = await Promise.race([enBase64(f).then((contenu) => actions.deposerFacture({ nom: f.name, contenu })), coupure]);
+    if (porte?.doublon === true) throw erreurDoublon(porte.facture_id, porte.cree_le);
+    if (porte && porte.moteur === 'notre_code' && typeof porte.facture_id === 'string') {
+      return { factureId: porte.facture_id, lectureReussie: true, lectureEnAttente: true, lignesEcrites: false, dejaConnue: false };
+    }
     rep = await Promise.race([actions.ajouterFacture(corps), coupure]);
   } catch (e) {
     if (e instanceof ErreurUpload) throw e;

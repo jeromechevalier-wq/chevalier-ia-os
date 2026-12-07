@@ -332,7 +332,8 @@ export function pastillesCarte(f) {
   const p = [];
   if (f.statut === 'acceptee' && f.acceptee_malgre_alerte) p.push({ libelle: 'Acceptée malgré alerte', ton: 'attention' });
   if (f.statut === 'a_valider') {
-    if (f.extraction_erreur) p.push({ libelle: 'Lecture impossible', ton: 'retard' });
+    if (f.extraction_erreur === 'lecture non branchée') p.push({ libelle: 'Lecture en attente', ton: 'attention' }); // pas encore lue (arrière-plan)
+    else if (f.extraction_erreur) p.push({ libelle: 'Lecture impossible', ton: 'retard' });
     else {
       if (!f.fournisseur?.trim() || f.montant_ttc === null || f.montant_ttc === undefined) p.push({ libelle: 'Informations manquantes', ton: 'attention' });
       if (f.montant_ht !== null && f.montant_tva !== null && f.montant_ttc !== null && enCentimes(f.montant_ht) + enCentimes(f.montant_tva) !== enCentimes(f.montant_ttc)) p.push({ libelle: 'Totaux à vérifier', ton: 'retard' });

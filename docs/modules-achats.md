@@ -28,6 +28,8 @@ Par les workflows n8n, avec un ticket à usage unique, via `js/os/actions-metier
 - La base rend une fiche **déjà décidée (acceptée, refusée) ou archivée** (même fournisseur et même numéro) : c'est un refus (409 côté assistant), « Une facture de ce fournisseur avec ce numéro existe déjà (ajoutée le …). Ouvre-la pour vérifier. », avec le lien.
 - La base rend une fiche **« à valider » déjà existante** et le workflow le signale (`deja_connue` ou `fiche_relue`) : c'est un succès, « Facture déjà connue : sa lecture a été mise à jour avec ce nouveau document. », et la liste est rechargée. Sans ce signal, la fiche est traitée comme ajoutée.
 
+**Ajout direct par notre moteur (07/12/2026)** : « + Facture » (action `achats_ajouter_facture` de la porte) et `ajouter_facture_achat` passent par `functions/src/base/ajout-facture.js` quand l'interrupteur `lecture_factures_moteur` de l'espace vaut `notre_code` ET que la clé OpenRouter de l'espace existe. Le PDF est rangé et la fiche créée tout de suite ; la routine `achatsLireFacturesCourrier` (toutes les 2 minutes) la lit ensuite (3 essais au plus, 8 minutes entre deux, chaque appel noté dans `couts_ia`). En attendant, la fiche dit « Lecture en attente ». Sinon, l'envoi à n8n ci-dessus reste. Dans les deux cas, un fichier au contenu identique déjà présent dans Achats (ajout direct, Courrier ou ancien envoi) ne crée pas de seconde fiche. Avec notre moteur, un AUTRE fichier de la même facture (même fournisseur, même numéro) crée une seconde fiche, signalée par le contrôle de doublon : il ne met pas à jour la première.
+
 ## Réglages de connexion
 
 Réglages > « Connexion à la base » (visible du propriétaire seul). Le code n'écrit aucune adresse ni clé : tout vient de ces réglages.

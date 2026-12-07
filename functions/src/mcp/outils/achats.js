@@ -6,7 +6,7 @@
 // Ces écritures (accepter, refuser, archiver, relier, créer une agence) passent par le service des Achats, le même que l'écran (PR A6 du 28/11/2026 pour archiver,
 // PR A1 du 29/11/2026 pour les autres, « une porte par action »), avec la voie de l'assistant (voieDeLAssistant, d'après l'acteur du jeton vérifié) ; la base note
 // la personne et « par où » (assistant:claude, assistant:chatgpt, assistant). Pas par le journal Firestore : restaurer_depuis_audit ne les annule pas (dit dans
-// chaque description). Seul l'ajout d'une facture (lien d'envoi) passe encore par n8n, le pont avec la boîte de dépôt.
+// chaque description). L'ajout d'une facture (lien d'envoi) passe par notre code quand l'interrupteur de lecture de l'espace le dit (base/ajout-facture.js), sinon par n8n.
 import { z } from 'zod';
 import { emettreLienDepot, DUREE_DEPOT_MS, TAILLE_DEPOT_MAX_OCTETS } from '../../coeur/depot-lien.js';
 import { voieDeLAssistant } from '../voie-assistant.js';
@@ -307,7 +307,7 @@ export const ajouter_facture_achat = {
   nom: 'ajouter_facture_achat',
   profils: [...PROFILS_ECRITURE_ACHATS],
   stricte: true,
-  description: `Rend un LIEN D'ENVOI pour ajouter une facture d'achat en PDF (PDF seulement, 10 Mo au plus) : le fichier est lu automatiquement et la facture arrive dans « À valider ». Le lien ne sert qu'une fois et vaut 10 minutes ; c'est un secret : ne l'écris dans aucune note, aucun fichier, aucune page. Deux façons : (1) tu as un terminal sur l'ordinateur de la personne : lance la commande rendue (commandeAvecTerminal) avec le vrai chemin du PDF ; (2) sinon donne l'adresse à la personne, qui l'ouvre et choisit le fichier. Ensuite, vérifie avec lister_factures_achat (statut a_valider). nom (facultatif) : nom du fichier avec .pdf, pour préremplir la commande.`,
+  description: `Rend un LIEN D'ENVOI pour ajouter une facture d'achat en PDF (PDF seulement, 10 Mo au plus) : la facture arrive dans « À valider » et le fichier est lu automatiquement (la lecture peut suivre quelques minutes après : réponse lecture « en_attente »). Le lien ne sert qu'une fois et vaut 10 minutes ; c'est un secret : ne l'écris dans aucune note, aucun fichier, aucune page. Deux façons : (1) tu as un terminal sur l'ordinateur de la personne : lance la commande rendue (commandeAvecTerminal) avec le vrai chemin du PDF ; (2) sinon donne l'adresse à la personne, qui l'ouvre et choisit le fichier. Ensuite, vérifie avec lister_factures_achat (statut a_valider). nom (facultatif) : nom du fichier avec .pdf, pour préremplir la commande.`,
   schema: { nom: z.string().min(1).max(120).regex(/\.pdf$/i, 'Nom du fichier avec l\'extension .pdf.').optional().describe('Nom du fichier AVEC .pdf (ex. « facture-fournisseur.pdf »).') },
   executer: async (contexte) => {
     const a = service(contexte);

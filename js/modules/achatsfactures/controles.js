@@ -424,6 +424,7 @@ export const CONTROLES_BIENTOT = ['Taux de TVA', 'Dates', 'N° de TVA intracommu
 
 /** Message qui explique pourquoi la lecture automatique n'a rien donné (null si tout va bien). */
 export function problemeLecture(f) {
+  if (f.extraction_erreur === 'lecture non branchée') return 'La lecture automatique n’est pas encore faite : reviens dans quelques minutes.';
   if (f.extraction_erreur === 'pdf_trop_gros') return 'PDF trop gros pour la lecture automatique : à vérifier à la main.';
   if (f.extraction_erreur) return 'La lecture automatique a échoué : à vérifier à la main.';
   if (!f.extraction) return 'Analyse non disponible pour cette facture.';

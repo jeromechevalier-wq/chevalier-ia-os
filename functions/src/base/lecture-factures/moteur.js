@@ -23,8 +23,11 @@ export const MODELE_SECOURS_FACTURES = 'anthropic/claude-haiku-5.5';
 export const MOTEUR_PDF_TEXTE = 'cloudflare-ai';
 export const MOTEUR_PDF_NATIF = 'native';
 /** Réglages d'appel : peu de réflexion (les deux modèles réfléchissent par défaut : lent et payant) ; Haiku n'accepte pas `temperature`. */
-const EXTRA_PRINCIPAL = Object.freeze({ reasoning: { effort: 'low' } });
-const EXTRA_SECOURS = Object.freeze({ reasoning: { effort: 'low' }, temperature: undefined });
+/** Plafond de sortie : une facture de 127 lignes demande environ 16 000 jetons (mesure du 07/12/2026 sur de vraies factures) ; le double, pour la réflexion et les factures plus longues. */
+export const JETONS_SORTIE_MAX = 32_000;
+const EXTRA_PRINCIPAL = Object.freeze({ reasoning: { effort: 'low' }, max_tokens: JETONS_SORTIE_MAX });
+const EXTRA_SECOURS = Object.freeze({ reasoning: { effort: 'low' }, max_tokens: JETONS_SORTIE_MAX, temperature: undefined });
+export const ERREUR_REPONSE_COUPEE = 'Lecture impossible : la réponse de l\'IA est coupée (facture trop longue).';
 /** Refus de la clé ou du solde : un second modèle serait refusé de la même façon. */
 const STATUTS_SANS_SECOURS = new Set([401, 402]);
 /** Écart d'arrondi accepté dans les comptes : 5 centimes. */
@@ -128,6 +131,10 @@ async function lireParIA({ client, modele, moteurPdf, extra, delaiMs, nom, octet
   try {
     rep = await client.completer({ modele, moteurPdf, extra, ...(delaiMs ? { delaiMs } : {}), messages: [{ role: 'user', content: contenuAvecPdf({ consigne: CONSIGNE_LECTURE, nomFichier: nom, octets }) }] });
   } catch (e) {
+    // Appel COUPÉ pour délai : il a peut-être été facturé. La ligne de coût existe quand même, avec un coût inconnu (null).
+    if (e?.name === 'TimeoutError' || e?.name === 'AbortError') {
+      appels.push({ etape, modele, jetons_entree: null, jetons_sortie: null, duree_ms: delaiMs ?? null, id: null, cout_eur: null, taux_usd_eur: null, date_taux: null });
+    }
     throw new ErreurIaTransitoire(String(e?.message ?? 'appel IA échoué').slice(0, 200), appels, e?.statut ?? null);
   }
   const cout = typeof rep.cout_dollars === 'number' ? dollarsEnEuros(rep.cout_dollars) : null;
@@ -135,8 +142,10 @@ async function lireParIA({ client, modele, moteurPdf, extra, delaiMs, nom, octet
     etape, modele: rep.modele ?? modele, jetons_entree: rep.jetons_entree ?? null, jetons_sortie: rep.jetons_sortie ?? null, duree_ms: rep.duree_ms ?? null,
     id: rep.id ?? null, cout_eur: cout, taux_usd_eur: cout === null ? null : TAUX_DOLLAR_EN_EURO, date_taux: cout === null ? null : TAUX_DOLLAR_EN_EURO_DATE,
   });
-  return jsonDeReponse(rep.texte);
+  // Coupée : jamais rangée, même si le morceau reçu ressemble à du JSON.
+  return rep.tronquee === true ? COUPEE : jsonDeReponse(rep.texte);
 }
+const COUPEE = Object.freeze({ coupee: true });
 
 /**
  * La chaîne « principal puis secours ». `juger(json)` rend vrai quand la réponse du modèle principal est bonne. Rend { json, secours }.
@@ -146,7 +155,7 @@ async function lireAvecSecours({ juger, modele, modeleSecours, delais, etape, ..
   if (modele) {
     try {
       const json = await lireParIA({ ...commun, modele, moteurPdf: MOTEUR_PDF_TEXTE, extra: EXTRA_PRINCIPAL, delaiMs: delais?.principal, etape });
-      if (json && juger(json)) return { json, secours: false };
+      if (json && json !== COUPEE && juger(json)) return { json, secours: false };
     } catch (e) {
       if (!(e instanceof ErreurIaTransitoire) || STATUTS_SANS_SECOURS.has(e.statut)) throw e;
     }
@@ -179,6 +188,7 @@ export async function lireFacture({ fichier, modele = MODELE_LECTURE_FACTURES, m
       // L'en-tête vient du XML : le modèle principal n'est jugé que sur les lignes (présentes, et dont la somme retombe sur le HT du XML).
       const juger = (j) => { const f = former(Array.isArray(j.lignes) ? j.lignes : []); return f.lignes.length > 0 && !lignesFausses(f.lignes, f.scan.montant_ht); };
       const r = await lireAvecSecours({ ...commun, modele: tri.scanne ? null : modele, juger, etape: 'lignes' });   // Factur-X scanné : le secours directement
+      if (r.json === COUPEE) return { ok: false, erreur: ERREUR_REPONSE_COUPEE, format: tri.format, appels, secours: r.secours };
       lignes = Array.isArray(r.json?.lignes) ? r.json.lignes : [];
       secours = r.secours;
     }
@@ -187,6 +197,7 @@ export async function lireFacture({ fichier, modele = MODELE_LECTURE_FACTURES, m
   if (!FORMATS_PDF.has(tri.format)) return { ok: false, erreur: `Lecture impossible : ${String(tri.raison ?? tri.format).slice(0, 150)}`, format: tri.format, appels };
   const juger = (j) => defautsLecture(mettreEnForme(j)).length === 0;
   const { json, secours } = await lireAvecSecours({ ...commun, modele: tri.format === FORMATS.PDF_SCANNE ? null : modele, juger, etape: 'lecture' });
+  if (json === COUPEE) return { ok: false, erreur: ERREUR_REPONSE_COUPEE, format: tri.format, appels, secours };
   if (!json) return { ok: false, erreur: 'Lecture impossible : la réponse de l\'IA est illisible.', format: tri.format, appels, secours };
   const forme = mettreEnForme(json);
   if (lectureVide(forme)) return { ok: false, erreur: 'Lecture impossible : rien de lisible sur la facture.', format: tri.format, appels, secours };
