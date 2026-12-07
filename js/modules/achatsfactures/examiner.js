@@ -456,7 +456,7 @@ export function rendreExaminer(conteneur, factureId, options = {}) {
 
   let zoneDecision = null;
   function blocDecision() {
-    // Conteneur des trois cadres (Chantier, Agence, Ta décision) ; `majDecision` lui donne l'habillage d'une carte quand la facture est déjà décidée.
+    // Conteneur des trois cadres (Ta décision, Chantier, Agence) ; `majDecision` lui donne l'habillage d'une carte quand la facture est déjà décidée.
     zoneDecision = h('section', { class: 'cadres-decision', dataset: { bloc: 'decision' } });
     majDecision();
     return zoneDecision;
@@ -487,30 +487,30 @@ export function rendreExaminer(conteneur, factureId, options = {}) {
     remplir(zoneDecision,
       listesPretes ? null : h('p', { class: 'erreur', role: 'alert', dataset: { etat: 'listes-illisibles' } }, 'Les chantiers ou les agences n’ont pas pu être lus : tu peux refuser la facture, mais pas l’accepter pour l’instant.',
         h('button', { type: 'button', class: 'bouton bouton-secondaire', onclick: () => charger(true) }, icone('refresh-cw', { taille: 16 }), 'Réessayer')),
-      // A : Chantier (facultatif)
-      cadre('chantier', 'Chantier', 'facultatif',
-        h('div', { class: 'bloc-champ' }, avecManque(champCh, choixChantier || !listesPretes, BULLE_AUCUN_CHANTIER, 'Chantier')),
-        chantierFerme ? h('p', { class: 'erreur', role: 'alert' }, chantierFerme) : (choixChantier ? null : h('p', { class: 'aide' }, AIDE_SANS_CHANTIER)),
-        chantierRepris && choixChantier && !chantierFerme ? h('p', { class: 'aide', dataset: { role: 'chantier-repris' } }, MENTION_REPRISE) : null),
-      // B : Agence du fournisseur (obligatoire)
-      cadre('agence', 'Agence du fournisseur', 'obligatoire',
-        h('div', { class: 'bloc-champ' }, avecManque(champAgence, choixAgence || !listesPretes, BULLE_AGENCE_MANQUANTE, 'Agence du fournisseur')),
-        agenceDevinee && choixAgence ? h('p', { class: 'aide', dataset: { role: 'agence-suggeree' } }, 'Agence proposée d’après la facture : vérifie qu’elle est bonne.') : null,
-        agenceReprise && choixAgence ? h('p', { class: 'aide', dataset: { role: 'agence-reprise' } }, MENTION_REPRISE) : null),
-      // C : Ta décision (points d'attention, motif, boutons)
+      // A : Ta décision, tout en haut (07/12/2026) : boutons sous le titre (avec ce qui explique leur état), puis points d'attention, puis motif
       cadre('decision', 'Ta décision',
         null,
-        alertes.length ? h('div', { class: 'alertes-decision', dataset: { role: 'alertes-decision' } },
-          h('p', { class: 'alertes-phrase' }, icone('circle-alert', { taille: 16, classe: 'alertes-icone' }), h('span', {}, h('b', {}, `${alertes.length} point${alertes.length > 1 ? 's' : ''} d’attention`), ` : pour accepter quand même, explique pourquoi (au moins ${MOTIF_MIN} caractères).`)),
-          h('ul', {}, alertes.map((a) => h('li', {}, a.message)))) : null,
-        alertes.length ? h('textarea', { class: 'champ', rows: 1, maxlength: 500, 'aria-label': 'Pourquoi acceptes-tu malgré les alertes ?', placeholder: fauxAilleurs ? INDICATION_MOTIF_IBAN_FAUX : 'Pourquoi acceptes-tu malgré les alertes ?', value: motifAccept, dataset: { champ: 'motif-acceptation' },
-          oninput: (e) => { motifAccept = e.target.value; const b = zoneDecision.querySelector('[data-action="accepter"]'); if (b) b.disabled = !(listesPretes && !!choixAgence && !chantierFerme && motifValide(motifAccept) && !occupe); } }) : null,
-        erreurDecision ? h('p', { class: 'erreur', role: 'alert', dataset: { erreur: 'decision' } }, erreurDecision) : null,
         h('div', { class: 'actions-decision' },
           h('button', { type: 'button', class: 'bouton bouton-principal', disabled: !peutAccepter, dataset: { action: 'accepter' }, onclick: () => accepter(controles) }, icone('check', { taille: 16 }), alertes.length ? 'Accepter malgré les alertes' : 'Accepter'),
           h('button', { type: 'button', class: 'bouton bouton-secondaire', disabled: occupe, dataset: { action: 'refuser' }, onclick: () => refuser(doublon ? 'Doublon d’une facture déjà reçue.' : '') }, icone('x', { taille: 16 }), 'Refuser'),
           doublon ? h('button', { type: 'button', class: 'bouton bouton-secondaire', disabled: occupe, dataset: { action: 'refuser-doublon' }, onclick: () => refuser('Doublon d’une facture déjà reçue.') }, 'Refuser : c’est un doublon') : null),
-        !choixAgence ? h('p', { class: 'aide', dataset: { role: 'aide-accepter' } }, AIDE_ACCEPTER_GRISE) : null));
+        !choixAgence ? h('p', { class: 'aide', dataset: { role: 'aide-accepter' } }, AIDE_ACCEPTER_GRISE) : null,
+        erreurDecision ? h('p', { class: 'erreur', role: 'alert', dataset: { erreur: 'decision' } }, erreurDecision) : null,
+        alertes.length ? h('div', { class: 'alertes-decision', dataset: { role: 'alertes-decision' } },
+          h('p', { class: 'alertes-phrase' }, icone('circle-alert', { taille: 16, classe: 'alertes-icone' }), h('span', {}, h('b', {}, `${alertes.length} point${alertes.length > 1 ? 's' : ''} d’attention`), ` : pour accepter quand même, explique pourquoi (au moins ${MOTIF_MIN} caractères).`)),
+          h('ul', {}, alertes.map((a) => h('li', {}, a.message)))) : null,
+        alertes.length ? h('textarea', { class: 'champ', rows: 1, maxlength: 500, 'aria-label': 'Pourquoi acceptes-tu malgré les alertes ?', placeholder: fauxAilleurs ? INDICATION_MOTIF_IBAN_FAUX : 'Pourquoi acceptes-tu malgré les alertes ?', value: motifAccept, dataset: { champ: 'motif-acceptation' },
+          oninput: (e) => { motifAccept = e.target.value; const b = zoneDecision.querySelector('[data-action="accepter"]'); if (b) b.disabled = !(listesPretes && !!choixAgence && !chantierFerme && motifValide(motifAccept) && !occupe); } }) : null),
+      // B : Chantier (facultatif)
+      cadre('chantier', 'Chantier', 'facultatif',
+        h('div', { class: 'bloc-champ' }, avecManque(champCh, choixChantier || !listesPretes, BULLE_AUCUN_CHANTIER, 'Chantier')),
+        chantierFerme ? h('p', { class: 'erreur', role: 'alert' }, chantierFerme) : (choixChantier ? null : h('p', { class: 'aide' }, AIDE_SANS_CHANTIER)),
+        chantierRepris && choixChantier && !chantierFerme ? h('p', { class: 'aide', dataset: { role: 'chantier-repris' } }, MENTION_REPRISE) : null),
+      // C : Agence du fournisseur (obligatoire)
+      cadre('agence', 'Agence du fournisseur', 'obligatoire',
+        h('div', { class: 'bloc-champ' }, avecManque(champAgence, choixAgence || !listesPretes, BULLE_AGENCE_MANQUANTE, 'Agence du fournisseur')),
+        agenceDevinee && choixAgence ? h('p', { class: 'aide', dataset: { role: 'agence-suggeree' } }, 'Agence proposée d’après la facture : vérifie qu’elle est bonne.') : null,
+        agenceReprise && choixAgence ? h('p', { class: 'aide', dataset: { role: 'agence-reprise' } }, MENTION_REPRISE) : null));
   }
 
   function blocDejaDecidee(f) {
@@ -541,7 +541,7 @@ export function rendreExaminer(conteneur, factureId, options = {}) {
 
   // ------------------------------------------------------------ actions (écritures par la couche des actions ; la page est relue après)
   /** Acceptation ou refus réussi : dans la pile, on passe à la facture suivante (aucune relecture) ; sinon la page est relue. */
-  /** A21 : le nombre « Factures à contrôler » du menu suit chaque écriture réussie de la page (jamais attendu, jamais bloquant). */
+  /** A21 : le nombre « Nouvelles factures » du menu suit chaque écriture réussie de la page (jamais attendu, jamais bloquant). */
   const majCompteurMenu = () => { void relireApresDecision(() => creerDonnees({ client: clientBase, actions: actionsBase }).compterFacturesAValider(), annoncerCompteur); };
 
   async function decisionFaite(message, decision, ecrit) {

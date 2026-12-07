@@ -283,13 +283,13 @@ test('M1 l’onglet d’un fournisseur allume « Fournisseurs » au menu ; au ch
   await page.waitForTimeout(800); // la barre latérale s'anime : on photographie la mise en page finie
   await entree(page, 'achatsfournisseurs/liste').scrollIntoViewIfNeeded();
   await capture(page, 'M1-menu-allume-fournisseur-ordinateur', { clip: { x: 0, y: 0, width: 900, height: 800 } });
-  // une autre page de la même famille (Factures à contrôler) : Fournisseurs s'éteint ; on revient au fournisseur par son onglet : il se rallume
+  // une autre page de la même famille (Nouvelles factures) : Fournisseurs s'éteint ; on revient au fournisseur par son onglet : il se rallume
   await entree(page, 'achatsfactures/liste/a-examiner').click();
   await expect(entree(page, 'achatsfournisseurs/liste')).not.toHaveAttribute('aria-current', 'page');
   await onglets(page).filter({ hasText: TITRE_FOURNISSEUR }).click();
   await attendreFiche(page);
   await expect(entree(page, 'achatsfournisseurs/liste')).toHaveAttribute('aria-current', 'page');
-  // retour du navigateur : l'entrée allumée suit (Factures à contrôler, puis de nouveau le fournisseur)
+  // retour du navigateur : l'entrée allumée suit (Nouvelles factures, puis de nouveau le fournisseur)
   await page.goBack();
   await expect(entree(page, 'achatsfournisseurs/liste')).not.toHaveAttribute('aria-current', 'page');
   await page.goForward();

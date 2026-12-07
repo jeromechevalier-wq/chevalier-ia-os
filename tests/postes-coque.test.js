@@ -24,7 +24,7 @@ const ENTREES = [
   { chemin: 'projets/projets', libelle: 'Projets', prefixe: 'projets' },
   { chemin: 'devis/liste', libelle: 'Devis' },
   { chemin: 'devis/relances', libelle: 'Relances' },
-  { chemin: 'achatsfactures/liste/a-examiner', libelle: 'Factures à contrôler' },
+  { chemin: 'achatsfactures/liste/a-examiner', libelle: 'Nouvelles factures' },
   { chemin: 'tableauachats/tableau/hausses', libelle: 'Hausses de prix' },
   { chemin: 'tableauachats/negociations', libelle: 'Négociations' },
   { chemin: 'achatsfournisseurs/liste', libelle: 'Fournisseurs', prefixe: 'achatsfournisseurs' },

@@ -27,11 +27,15 @@ describe('cadres de la décision', () => {
     expect('LIBELLE_AUCUN_CHANTIER' in modeleDecision).toBe(false)
     expect(/LIBELLE_AUCUN_CHANTIER/.test(examiner + decision)).toBe(false)
   })
-  test('les trois cadres sont écrits dans l’ordre Chantier, Agence, Ta décision ; la donnée manquante passe par le composant commun valeurManquante', () => {
-    const i = ['cadre(\'chantier\'', 'cadre(\'agence\'', 'cadre(\'decision\''].map((m) => cadres.indexOf(m))
+  test('les trois cadres sont écrits dans l’ordre Ta décision, Chantier, Agence ; la donnée manquante passe par le composant commun valeurManquante', () => {
+    const i = ['cadre(\'decision\'', 'cadre(\'chantier\'', 'cadre(\'agence\''].map((m) => cadres.indexOf(m))
     expect(i.every((n) => n > 0) && i[0] < i[1] && i[1] < i[2]).toBe(true)
     expect(examiner.includes('valeurManquante(raison, nom)')).toBe(true)
     expect(cadres.includes('BULLE_AUCUN_CHANTIER') && cadres.includes('BULLE_AGENCE_MANQUANTE') && cadres.includes('AIDE_ACCEPTER_GRISE')).toBe(true)
+  })
+  test('1 dans « Ta décision » : les boutons, puis la raison du grisé, puis les points d’attention, puis le motif', () => {
+    const i = ['actions-decision', 'aide-accepter', 'alertes-decision', 'motif-acceptation'].map((m) => cadres.indexOf(m))
+    expect(i.every((n) => n > 0) && i[0] < i[1] && i[1] < i[2] && i[2] < i[3]).toBe(true)
   })
   test('le mot « avertissement » n’est écrit dans aucun texte des trois cadres ni dans les textes de la décision (le niveau interne « orange » des alertes n’est pas du texte visible)', () => {
     expect(/avertiss|averti/i.test(cadres)).toBe(false)

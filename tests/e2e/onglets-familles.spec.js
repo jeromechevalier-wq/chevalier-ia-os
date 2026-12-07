@@ -81,7 +81,7 @@ async function troisChantiers(page) {
   await onglets(page).first().click();
   await expect(actif(page)).toHaveText(CH[0]);
 }
-/** Deux fournisseurs ouverts depuis « Factures à contrôler » : le fournisseur connu (a1, facture en sous-onglet) puis le fournisseur au nom lu (a12) ; le premier rendu actif. */
+/** Deux fournisseurs ouverts depuis « Nouvelles factures » : le fournisseur connu (a1, facture en sous-onglet) puis le fournisseur au nom lu (a12) ; le premier rendu actif. */
 async function deuxFournisseurs(page) {
   await clicMenu(page, 'achatsfactures/liste/a-examiner');
   await ligneFacture(page, 'a1').click();

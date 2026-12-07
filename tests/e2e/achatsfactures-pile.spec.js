@@ -202,7 +202,7 @@ test('A1-11 P2 après « Accepter » (par la porte), la facture suivante s\'affi
   await capturer(page, info, 'P2-suivante-automatique');
 });
 
-test('A21-3 après une décision dans la pile, le nombre « Factures à contrôler » du menu suit (3 puis 2 puis 1)', async ({ page }) => {
+test('A21-3 après une décision dans la pile, le nombre « Nouvelles factures » du menu suit (3 puis 2 puis 1)', async ({ page }) => {
   await ouvrirPile(page);
   await attendreFacture(page, 'FA-2026-0412');
   const entreeMenu = page.locator('.menu .menu-entree[data-chemin="achatsfactures/liste/a-examiner"]');
@@ -402,7 +402,7 @@ test('D2 (pile débranchée) une facture à valider se décide une à une depuis
   await expect(page.locator('[data-action="passer"]')).toHaveCount(0); // « Passer » n'existait que dans la pile
 });
 
-test('D3 (pile débranchée) l\'entrée « Factures à contrôler » du menu compte les factures à valider et mène à la liste filtrée, jamais à la pile', async ({ page }) => {
+test('D3 (pile débranchée) l\'entrée « Nouvelles factures » du menu compte les factures à valider et mène à la liste filtrée, jamais à la pile', async ({ page }) => {
   await ouvrirListe(page);
   const entreeMenu = page.locator('.menu .menu-entree[data-chemin="achatsfactures/liste/a-examiner"]');
   await expect(entreeMenu).toHaveAttribute('data-compteur', '3');

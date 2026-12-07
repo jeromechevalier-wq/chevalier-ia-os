@@ -274,6 +274,9 @@ a.menu-marque-nom:focus-visible { outline-offset: -2px; } /* contour commun (:fo
 .coquille:not([data-menu='replie']) .menu-section-titree .menu-entree { height: auto; min-height: var(--h-menu-ligne); white-space: normal; padding-top: var(--esp-2); padding-bottom: var(--esp-2); }
 .coquille:not([data-menu='replie']) .menu-section-titree .menu-texte, .menu-section-titree .menu-entree-bientot .menu-texte { white-space: normal; text-overflow: clip; }
 .menu-entree-bientot:hover { background: transparent; color: var(--texte2); }
+/* « à venir » SOUS le nom (07/12/2026) : à côté, la marque coupait « Rapprochement ». Menu replié : icône seule, rien ne change. */
+.coquille:not([data-menu='replie']) .menu-entree-bientot { display: grid; grid-template-columns: auto minmax(0, 1fr); justify-items: start; align-content: center; row-gap: var(--esp-1); }
+.coquille:not([data-menu='replie']) .menu-entree-bientot .menu-bientot { grid-column: 2; margin-left: 0; }
 .coquille[data-menu='replie'] .menu-titre-rubrique, .coquille[data-menu='replie'] .menu-bientot { display: none; }
 .coquille[data-menu='replie'] .menu-compteur:not(.menu-bientot) { position: absolute; top: 3px; left: calc(var(--esp-5) + 10px); margin: 0; min-width: 16px; height: 16px; padding: 0 3px; font-size: var(--fs-micro); box-shadow: 0 0 0 2px var(--panneau); }
 .coquille[data-menu='replie'] .menu-compteur-ok { background: var(--panneau); }

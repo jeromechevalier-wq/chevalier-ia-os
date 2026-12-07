@@ -78,7 +78,7 @@ test('P5.2 un clic sur « Négociations » puis « Hausses de prix » affiche la
   await capture(page, 'P5.2-menu-sans-onglet');
 });
 
-test('P5.3 « Factures » et « Factures à contrôler » : la même page, aucun onglet', async ({ page }) => {
+test('P5.3 « Factures » et « Nouvelles factures » : la même page, aucun onglet', async ({ page }) => {
   await clicMenu(page, 'achatsfactures/liste');
   expect(await hash(page)).toBe('#/achatsfactures/liste');
   await clicMenu(page, 'achatsfactures/liste/a-examiner');
