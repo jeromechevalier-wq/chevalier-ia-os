@@ -47,5 +47,5 @@ select pg_temp.egal(has_table_privilege('robot_reflets', 'public.v_reprise_reouv
 
 \ir ../scripts/068-revenir.sql
 \ir ../scripts/068-revenir.sql
-\ir ../migrations/069_reprise_reouverture.sql
+\ir ../migrations/068_reprise_reouverture.sql
 select pg_temp.egal(to_regclass('public.v_reprise_reouverture') is not null, true, 'R6 rejouée');
