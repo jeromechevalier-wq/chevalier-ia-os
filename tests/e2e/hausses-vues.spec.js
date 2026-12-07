@@ -1,5 +1,5 @@
-// PR P9 (vues, listes et onglets) : « Prix et hausses » en page à vues : « Vue ▾ » (À traiter, À négocier, Tous les prix), la phrase sous le titre, l'état gardé (groupe ouvert compris), les données relues
-// au retour, le menu « Hausses de prix » qui ouvre « À traiter ». Un test par critère (le nom commence par son numéro P9.6 à P9.21), ordinateur seulement, UNE capture par critère dans captures/hausses-vues/.
+// PR P9 (vues, listes et onglets) : « Prix et hausses » en page à vues : « Vue ▾ » (À décider, À négocier, Tous les prix), la phrase sous le titre, l'état gardé (groupe ouvert compris), les données relues
+// au retour, le menu « Hausses de prix » qui ouvre « À décider ». Un test par critère (le nom commence par son numéro P9.6 à P9.21), ordinateur seulement, UNE capture par critère dans captures/hausses-vues/.
 // Chez le propriétaire de l'installation seulement (le module Tableau de bord 2 lui est réservé). Faux réseau : _faux-reseau-hausses-vues.js. Tous les tests posent window.__haussesVues = true (crochet des émulateurs), sauf P9.19 (l'interrupteur livré, allumé : sans crochet).
 // Le clic fournisseur depuis Hausses n'existe pas en P9 : pas de fournisseur_id dans les données (voir P9.11). Noms inventés ; aucun prénom, aucune vraie donnée.
 import { fileURLToPath } from 'node:url';
@@ -28,7 +28,7 @@ const onglet = (page, cle) => page.locator(`.ta-onglets [data-onglet="${cle}"]`)
 const requetesVues = (page) => page.evaluate(() => [...new Set(window.__requetes.map((r) => r.chemin))].sort());
 const compteurMenu = (page) => entree(page, MENU_HAUSSES).locator('[data-role="compteur-menu"]');
 const chiffreMenu = (page, n) => expect(compteurMenu(page)).toHaveText(new RegExp(`^${n}${n} `));
-const T_A_TRAITER = 'trié par Dépense ↓ · vue : hausses à traiter (Poids € A, sans décision à jour)';
+const T_A_TRAITER = 'trié par Dépense ↓ · vue : hausses à décider (Poids € A, sans décision à jour)';
 const T_TOUS = 'trié par Dépense ↓ · vue : tous les prix';
 
 async function clicMenu(page, chemin) {
@@ -55,14 +55,14 @@ async function versHausses(page) {
 const choisirVue = async (page, nom) => { await boutonVue(page).click(); await page.locator('#menu-vues').getByRole('menuitem', { name: new RegExp(`^${nom}(\\s*(\\d+|…))?$`) }).click(); };
 const ROND = 'tr[data-groupe="ref:ref-rond"]';
 
-test('P9.6 le menu « Hausses de prix » ouvre « À traiter » : aucun onglet (le menu = une page), onglet « Prix et hausses », bouton dans la carte, phrase, aucune pastille À traiter ni À négocier ; le chiffre du menu = les articles', { tag: '@smoke' }, async ({ page }) => {
+test('P9.6 le menu « Hausses de prix » ouvre « À décider » : aucun onglet (le menu = une page), onglet « Prix et hausses », bouton dans la carte, phrase, aucune pastille À décider ni À négocier ; le chiffre du menu = les articles', { tag: '@smoke' }, async ({ page }) => {
   await demarrer(page);
   await versHausses(page);
   expect(await hash(page)).toBe('#/tableauachats/tableau/hausses');
   expect(await noms(page)).toEqual([]);
   await expect(onglet(page, 'prix')).toHaveAttribute('aria-pressed', 'true');
   await expect(prix(page).locator('.ta-tuile-tete h3')).toContainText('Prix et hausses');
-  await expect(prix(page).locator('.ta-tuile-tete [data-action="ouvrir-vues"]')).toContainText('À traiter');
+  await expect(prix(page).locator('.ta-tuile-tete [data-action="ouvrir-vues"]')).toContainText('À décider');
   await expect(phrase(page)).toHaveText(`2 articles fournisseurs dans 1 article interne · ${T_A_TRAITER}`, { useInnerText: true });
   await expect(prix(page).locator('[data-role="a-traiter"], [data-role="a-negocier"]')).toHaveCount(0);
   await expect(prix(page).locator('[data-filtre="hausses"], [data-filtre="a_rapprocher"], [data-filtre="valide"]')).toHaveCount(3);
@@ -100,8 +100,8 @@ test('P9.8 « Vue ▾ » : 4 vues, coche sur la courante, adresse remplacée san
   await boutonVue(page).click();
   const menu = page.locator('#menu-vues');
   await expect(menu).toContainText('Vues fournies');
-  await expect(menu.getByRole('menuitem')).toHaveText(['À traiter2', 'À négocier1', 'En discussion1', 'Tous les prix', 'Enregistrer comme nouvelle vue…']); // PR P8 : l'entrée « + Enregistrer… » est arrivée, en dernier
-  await expect(menu.getByRole('menuitem', { name: /^À traiter/ })).toBeVisible();
+  await expect(menu.getByRole('menuitem')).toHaveText(['À décider2', 'À négocier1', 'En discussion1', 'Tous les prix', 'Enregistrer comme nouvelle vue…']); // PR P8 : l'entrée « + Enregistrer… » est arrivée, en dernier
+  await expect(menu.getByRole('menuitem', { name: /^À décider/ })).toBeVisible();
   await expect(menu.locator('.menu-pop-separateur + [data-action="enregistrer-vue"]')).toBeVisible();
   await capture(page, 'P9.8-menu-vue');
   const avant = await page.evaluate(() => history.length);
@@ -123,7 +123,7 @@ test('P9.9 cas vides et d’erreur : « 0 ✓ », recherche sans résultat, aucu
   const sansATraiter = { ...modesDeLaPageAVues() };
   await demarrer(page, { modes: { c8: { ...sansATraiter.c8, aTraiter: [] }, hausses: sansATraiter.hausses.map((x) => ({ ...x, a_traiter: false })) } });
   await versHausses(page);
-  await expect(phrase(page)).toHaveText('0 ✓ · Rien à traiter : aucune hausse n’attend de décision.', { useInnerText: true });
+  await expect(phrase(page)).toHaveText('0 ✓ · Rien à décider : aucune hausse n’attend de décision.', { useInnerText: true });
   await expect(prix(page).locator('[data-role="tuile-vide"]')).toHaveCount(0); // un seul message : la phrase (jamais « Aucun article avec ces filtres. » sans filtre)
   await page.mouse.move(900, 5);
   await capture(page, 'P9.9-vue-vide');
@@ -158,7 +158,7 @@ test('P9.10 filtres : « Hausses seulement », « Voir toutes les lignes » ; «
   await prix(page).locator('[data-filtre="hausses"]').click();
   await expect(phrase(page)).toHaveText(`2 articles fournisseurs dans 1 article interne · ${T_A_TRAITER} + ton filtre : Hausses seulement`, { useInnerText: true });
   expect(await hash(page)).toBe('#/tableauachats/tableau/hausses');
-  await expect(boutonVue(page)).toContainText('À traiter');
+  await expect(boutonVue(page)).toContainText('À décider');
   await expect(prix(page).locator('[data-filtre="en-discussion"]')).toHaveCount(0);
   await prix(page).locator('[data-role="recherche"]').fill('zzz');
   await expect(phrase(page)).toContainText('0 article fournisseur pour « zzz » avec ton filtre dans cette vue.');
@@ -168,7 +168,7 @@ test('P9.10 filtres : « Hausses seulement », « Voir toutes les lignes » ; «
   await expect(phrase(page)).toHaveText(`2 articles fournisseurs dans 1 article interne · ${T_A_TRAITER}`, { useInnerText: true });
   await prix(page).locator('[data-filtre="hausses"]').click();
   await prix(page).getByRole('button', { name: 'Voir toutes les lignes' }).click();
-  await expect(boutonVue(page)).toContainText('À traiter');
+  await expect(boutonVue(page)).toContainText('À décider');
   await expect(phrase(page)).not.toContainText('ton filtre');
   await expect(prix(page).getByRole('button', { name: 'Voir toutes les lignes' })).toBeHidden();
   await expect(page.locator('.ta-zone-filtres')).toBeVisible();
@@ -220,7 +220,7 @@ test('P9.12 l’état est gardé (vue, recherche, tri, page, groupe ouvert, cour
   await onglet(page, 'dirigeant').click();
   await onglet(page, 'prix').click();
   await clicMenu(page, MENU_NEG);
-  await page.goBack(); // retour à la page (le menu = une page, 06/12/2026) : son état est repris par la mémoire de page ; le MENU, lui, ouvre « À traiter » (P9.15)
+  await page.goBack(); // retour à la page (le menu = une page, 06/12/2026) : son état est repris par la mémoire de page ; le MENU, lui, ouvre « À décider » (P9.15)
   await expect(prix(page)).toBeVisible();
   expect(await noms(page)).toEqual([]); // page hors famille : aucun onglet
   await expect(boutonVue(page)).toContainText('Tous les prix');
@@ -246,7 +246,7 @@ test('P9.13 retour sur le poste : données relues (le nombre baisse) et groupe o
   await page.evaluate(() => { window.__mode.c8 = { ...window.__mode.c8, aTraiter: [] }; window.__mode.hausses = window.__mode.hausses.map((x) => ({ ...x, a_traiter: false })); });
   await clicMenu(page, MENU_NEG);
   await clicMenu(page, MENU_HAUSSES);
-  await expect(phrase(page)).toContainText('0 ✓ · Rien à traiter');
+  await expect(phrase(page)).toContainText('0 ✓ · Rien à décider');
   await expect(prix(page).locator('[data-role="detail-groupe"]')).toHaveCount(0);
   await expect(prix(page).locator('.ta-prix-choisir')).toBeVisible();
   await chiffreMenu(page, 0).catch(async () => { await expect(compteurMenu(page)).toBeVisible(); });
@@ -264,7 +264,7 @@ test('P9.14 les négociations arrivent après l’affichage : « À négocier »
   await expect(phrase(page)).toContainText('0 ✓ · Aucune hausse à négocier');
 });
 
-test('P9.15 le menu depuis « Tous les prix » : un poste, « À traiter », recherche retirée, tri gardé ; ouvert par « Tableau de bord », l’adresse reste', async ({ page }) => {
+test('P9.15 le menu depuis « Tous les prix » : un poste, « À décider », recherche retirée, tri gardé ; ouvert par « Tableau de bord », l’adresse reste', async ({ page }) => {
   await demarrer(page);
   await versHausses(page);
   await choisirVue(page, 'Tous les prix');
@@ -273,10 +273,10 @@ test('P9.15 le menu depuis « Tous les prix » : un poste, « À traiter », rec
   await clicMenu(page, MENU_NEG);
   await clicMenu(page, MENU_HAUSSES);
   expect(await hash(page)).toBe('#/tableauachats/tableau/hausses');
-  await expect(boutonVue(page)).toContainText('À traiter');
-  // Le menu ouvre l'adresse de « À traiter » : le poste « Hausses de prix » reprend la vue demandée par l'adresse.
+  await expect(boutonVue(page)).toContainText('À décider');
+  // Le menu ouvre l'adresse de « À décider » : le poste « Hausses de prix » reprend la vue demandée par l'adresse.
   await entree(page, MENU_HAUSSES).click();
-  await expect(boutonVue(page)).toContainText('À traiter');
+  await expect(boutonVue(page)).toContainText('À décider');
   await expect(prix(page).locator('[data-role="recherche"]')).toHaveValue('');
   await expect(prix(page).locator('thead th[aria-sort]:not([aria-sort="none"])')).toContainText('Écart');
   expect(await noms(page)).toEqual([]); // le menu = une page : aucun onglet « Hausses de prix »
@@ -320,16 +320,16 @@ test('P9.16 navigateur : Retour sans poste en plus ni en moins ; rechargement su
 
 test('P9.17 alias et adresses : dev, dev/tous, a-traiter remplacés sans historique ; vue inconnue avec avis', async ({ page }) => {
   await demarrer(page, { route: 'tableauachats/tableau/hausses/dev' });
-  await expect(boutonVue(page)).toContainText('À traiter');
+  await expect(boutonVue(page)).toContainText('À décider');
   expect(await hash(page)).toBe('#/tableauachats/tableau/hausses');
   await page.goto('/?emulateurs=1#/tableauachats/tableau/hausses/dev/tous');
   await expect(boutonVue(page)).toContainText('Tous les prix');
   expect(await hash(page)).toBe('#/tableauachats/tableau/hausses/tous');
   await page.goto('/?emulateurs=1#/tableauachats/tableau/hausses/a-traiter');
-  await expect(boutonVue(page)).toContainText('À traiter');
+  await expect(boutonVue(page)).toContainText('À décider');
   expect(await hash(page)).toBe('#/tableauachats/tableau/hausses');
   await page.goto('/?emulateurs=1#/tableauachats/tableau/hausses/zzz');
-  await expect(prix(page).locator('[data-role="vue-avis"]')).toHaveText('Cette vue n’existe pas : la vue « À traiter » est affichée.');
+  await expect(prix(page).locator('[data-role="vue-avis"]')).toHaveText('Cette vue n’existe pas : la vue « À décider » est affichée.');
   expect(await hash(page)).toBe('#/tableauachats/tableau/hausses');
   await capture(page, 'P9.17-vue-inconnue');
 });
@@ -346,7 +346,7 @@ test('P9.18 gestes inchangés : décision par la porte, la phrase et le menu bai
   await expect(carteA).toBeVisible();
   const carteB = prix(page).locator('.ta-prix-carte[data-article="art-rond-negoce"]');
   await carteB.getByRole('button', { name: 'À négocier', exact: true }).click();
-  await expect(phrase(page)).toContainText('0 ✓ · Rien à traiter');
+  await expect(phrase(page)).toContainText('0 ✓ · Rien à décider');
   await expect(lignes(page)).toHaveCount(1);
   await capture(page, 'P9.18-decisions');
   await choisirVue(page, 'À négocier');
@@ -363,7 +363,7 @@ test('P9.18 décision refusée : la carte et la phrase restent', async ({ page }
 test('P9.19 interrupteur livré (allumé), sans crochet : la page à vues est la page ; hausses/<vue> = adresse canonique, hausses/dev/<vue> = alias remplacé', async ({ page }) => {
   await demarrer(page, { crochet: false });
   await clicMenu(page, MENU_HAUSSES);
-  await expect(boutonVue(page)).toContainText('À traiter');
+  await expect(boutonVue(page)).toContainText('À décider');
   await expect(prix(page).locator('[data-role="resume"]')).toHaveCount(0);
   expect(await hash(page)).toBe('#/tableauachats/tableau/hausses');
   await capture(page, 'P9.19-page-livree');
@@ -391,12 +391,12 @@ test('P9.19 (retour arrière) avec le crochet `__haussesAncienne` : l’ANCIENNE
   expect(await hash(page)).toBe('#/tableauachats/tableau/hausses/dev/a-negocier');
 });
 
-test('P9.20 données manquantes : « À traiter » grisée avec ⓘ, « Tous les prix » affichée avec avis ; « À négocier » grisée sans v_hausses_etat ; carte « Variation – ⓘ » ; plafond', async ({ page }) => {
+test('P9.20 données manquantes : « À décider » grisée avec ⓘ, « Tous les prix » affichée avec avis ; « À négocier » grisée sans v_hausses_etat ; carte « Variation – ⓘ » ; plafond', async ({ page }) => {
   await demarrer(page, { modes: { c8: undefined } });
   await clicMenu(page, MENU_HAUSSES);
   await expect(prix(page)).toBeVisible();
   await expect(boutonVue(page)).toContainText('Tous les prix');
-  await expect(prix(page).locator('[data-role="vue-avis"]')).toHaveText('La vue « À traiter » ne peut pas s’afficher pour le moment : la vue « Tous les prix » est affichée.');
+  await expect(prix(page).locator('[data-role="vue-avis"]')).toHaveText('La vue « À décider » ne peut pas s’afficher pour le moment : la vue « Tous les prix » est affichée.');
   await expect(phrase(page)).not.toContainText('0 ✓');
   expect(await hash(page)).toBe('#/tableauachats/tableau/hausses');
   await boutonVue(page).click();
@@ -454,10 +454,10 @@ test('P9.21 inventaire H1 à H11 : chaque ligne « présente » ou « différent
   await prix(page).locator('[data-filtre="valide"]').click();
   await expect(phrase(page)).toContainText('ton filtre : Rapprochés · Hausses seulement');
   await prix(page).getByRole('button', { name: 'Voir toutes les lignes' }).click();
-  // H3 H4 H5 : les pastilles À traiter et À négocier sont des vues, une seule à la fois
+  // H3 H4 H5 : les pastilles À décider et À négocier sont des vues, une seule à la fois
   await expect(prix(page).locator('[data-filtre="a-traiter"], [data-filtre="negocier"]')).toHaveCount(0);
   // H6 détail du groupe ; H7 boutons de décision et filtre du haut qui bloque
-  await choisirVue(page, 'À traiter');
+  await choisirVue(page, 'À décider');
   await page.locator(ROND).click();
   await expect(prix(page).locator('.ta-prix-carte[data-article="art-rond"]').getByRole('button', { name: /Accepter le nouveau prix/ })).toBeVisible();
   // H8 recherche, tri, pagination, filtres communs
@@ -506,7 +506,7 @@ test('P9.18 (suite) un résultat noté : la carte reste avec son nouvel état, l
   await f.getByRole('button', { name: '✓ Enregistrer', exact: true }).click();
   await expect(f).toBeHidden();
   await expect.poll(() => page.evaluate(() => window.__actions.map((a) => a.action))).toContain('noter_resultat_decision');
-  await expect(phrase(page)).toContainText('0 ✓ · Aucune hausse en discussion.'); // comme « À traiter » : « En discussion » est une vue, le nombre baisse tout de suite (le refus la sort de la vue), la ligne reste jusqu'au prochain dessin
+  await expect(phrase(page)).toContainText('0 ✓ · Aucune hausse en discussion.'); // comme « À décider » : « En discussion » est une vue, le nombre baisse tout de suite (le refus la sort de la vue), la ligne reste jusqu'au prochain dessin
   await expect(carte).toBeVisible();
   await expect(carte).toContainText('Refusée');
   await expect(prix(page).locator('tr[data-groupe="art:art-vis"]')).toHaveCount(1);

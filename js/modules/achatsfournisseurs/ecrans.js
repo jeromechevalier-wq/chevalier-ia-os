@@ -5,7 +5,7 @@
 import { vider } from '../../os/ui.js';
 import { naviguer, remplacerAdresse } from '../../os/router.js';
 import { MODE_EMULATEURS } from '../../os/firebase.js';
-import { rendreEcran, ROUTE_LISTE } from './ecran.js';
+import { rendreEcran, lireAdresseFournisseurs, ROUTE_LISTE, ROUTE_NEGOCIATIONS } from './ecran.js';
 import { ongletsPossibles } from '../achatscommun/onglets-possibles.js';
 import { reglagesExportFournisseurs, fichierFournisseurs } from './export.js';
 import { zoneSauvegardesAchats } from '../achatscommun/sauvegarde.js';
@@ -44,20 +44,21 @@ function quitter() {
 export function afficher(conteneur, segs, ctx = {}) {
   // Crochet de test (émulateurs seulement, comme window.__facturesAncienne) : `window.__fournisseursAncienne = true` rejoue l'ANCIENNE fiche dans la page (code gardé en repli) pour ses tests.
   const poste = MODE_EMULATEURS && window.__fournisseursAncienne === true ? null : (ctx?.poste ?? null);
-  if (segs[0] !== 'liste' || segs.length > 2) {
+  // `liste/negociations[/<id>]` : la même liste, filtrée « Négociations en cours » (entrée de menu « Négociations ») ; `liste[/<id>]` : sans ce filtre. `negociations` n'est jamais un fournisseur.
+  const { valide, negociation, fiche } = lireAdresseFournisseurs(segs);
+  if (!valide) {
     naviguer('achatsfournisseurs/liste', { remplacer: true });
     return quitter;
   }
-  const fiche = segs[1] || null;
   if (fiche && poste?.ouvrirOnglet && ongletsPossibles()) {
     // Ancienne adresse d'une fiche avec la coque : la liste se monte ici, l'adresse redevient celle de la liste, PUIS l'onglet du fournisseur s'ouvre (jamais de redirection d'un module à l'autre
     // pendant l'affichage : elle laissait un onglet « Fournisseurs » piégé et écrasait la fonction d'arrêt de l'écran).
     quitter();
     vider(conteneur);
     ajouterFeuille();
-    const monte = rendreEcran(conteneur, { poste });
+    const monte = rendreEcran(conteneur, { poste, negociation });
     montee = monte;
-    remplacerAdresse(ROUTE_LISTE);
+    remplacerAdresse(negociation ? ROUTE_NEGOCIATIONS : ROUTE_LISTE);
     setTimeout(() => {
       if (montee !== monte) return; // l'écran a déjà été quitté
       try { poste.ouvrirOnglet(posteDeFournisseur(fiche, null)); } catch (e) { console.warn('Fournisseurs : onglet non ouvert', e?.message); }
@@ -67,12 +68,13 @@ export function afficher(conteneur, segs, ctx = {}) {
   }
   if (montee?.montrerFiche && montee.page && conteneur.firstChild === montee.page) {
     montee.montrerFiche(fiche);
+    montee.regler?.(negociation); // le filtre de l'adresse, sans remonter l'écran (recherche, autres filtres et défilement gardés)
     return quitter;
   }
   quitter();
   vider(conteneur);
   ajouterFeuille();
-  montee = rendreEcran(conteneur, { ficheInitiale: fiche, poste });
+  montee = rendreEcran(conteneur, { ficheInitiale: fiche, poste, negociation });
   conteneur.scrollTop = 0;
   return quitter;
 }

@@ -22,7 +22,7 @@ export const pastilleLettre = (lettre, rang) => h('span', { class: 'fa-lettre', 
 export const badgeMoinsCher = () => h('span', { class: 'badge badge-succes', dataset: { role: 'moins-cher' } }, TEXTE_BADGE_MOINS_CHER);
 
 /** Le contenu de la cellule « Fournisseur » : la lettre, le nom, `entre` (les villes d'achat, fenêtre seulement), « Le moins cher », puis `apres` (« validé »…). */
-export const contenuFournisseur = (r, apres = [], entre = []) => h('span', { class: 'fa-fournisseur' }, pastilleLettre(r.lettre, r.rang), h('span', {}, r.fournisseur), ...entre, r.moinsCher ? badgeMoinsCher() : null, ...apres);
+export const contenuFournisseur = (r, apres = [], entre = []) => h('span', { class: 'fa-fournisseur' }, pastilleLettre(r.lettre, r.rang), h('span', { title: r.fournisseurAffiche && r.fournisseurAffiche !== r.fournisseur ? r.fournisseur : null }, r.fournisseurAffiche ?? r.fournisseur), ...entre, r.moinsCher ? badgeMoinsCher() : null, ...apres);
 
 /** « Dernier prix » : le prix ramené à l'unité, ou « – ⓘ » (`bulle` : pourquoi). */
 export const contenuPrix = (r, bulle = BULLES.prix) => (r.prix === null || r.prix === undefined ? valeurManquante(bulle, 'Dernier prix') : eurosPrix(r.prix));
@@ -45,9 +45,12 @@ export function contenuEnTrop(r, bulles = {}) {
 
 // ------------------------------------------------------------ tableau
 /** Le texte du ⓘ du bloc (le même pour la fiche et la fenêtre). `ouvrable` : un clic sur une ligne ouvre l'article lu (fiche seulement). */
-export const texteInfoComparaison = (unite, ouvrable = false) => `Les fournisseurs de cet article, du plus gros au plus petit achat. Les prix sont ramenés à l’unité de l’article interne (${unite || 'unité'}). L’écart passe en rouge dès 5 %.${ouvrable ? ' Un clic sur une ligne ouvre l’article lu.' : ''}`;
+/** PR « pastilles par fournisseur » (06/12/2026) : `avecEtats` (fiche de l'article seulement, jamais la fenêtre « Groupe ») ajoute la phrase sur la pastille d'état ; `etatsNonLus` (les négociations n'ont pas pu être lues) ajoute la mise en garde. */
+export const PHRASE_ETATS = 'Sous chaque fournisseur, l’état de la hausse de ce fournisseur dans Prix et hausses (À décider, À négocier, En discussion, Refusée, Accord obtenu, Prix accepté). Pas de pastille : rien à décider.';
+export const PHRASE_ETATS_NON_LUS = 'Les négociations n’ont pas pu être lues : les états En discussion, Accord obtenu et Refusée peuvent manquer.';
+export const texteInfoComparaison = (unite, ouvrable = false, { avecEtats = false, etatsNonLus = false } = {}) => `Les fournisseurs de cet article, du plus gros au plus petit achat. Les prix sont ramenés à l’unité de l’article interne (${unite || 'unité'}). L’écart passe en rouge dès 5 %.${ouvrable ? ' Un clic sur une ligne ouvre l’article lu.' : ''}${avecEtats ? ` ${PHRASE_ETATS}` : ''}${avecEtats && etatsNonLus ? ` ${PHRASE_ETATS_NON_LUS}` : ''}`;
 export const texteInfoCourbe = (unite) => `Le prix de chaque fournisseur en euros par ${unite || 'unité'}, sur la période de l’espace. Chaque courbe porte la lettre de son fournisseur.`;
-export const iconeInfoComparaison = (unite, ouvrable = false) => iconeInfo(texteInfoComparaison(unite, ouvrable), 'Comparaison des fournisseurs');
+export const iconeInfoComparaison = (unite, ouvrable = false, options = {}) => iconeInfo(texteInfoComparaison(unite, ouvrable, options), 'Comparaison des fournisseurs', options.avecEtats ? { roleTexte: 'info-comparaison' } : {});
 
 /** Les en-têtes de colonnes : ceux de la fiche ; `avant` / `apres` : les colonnes de saisie de la fenêtre (en-têtes déjà construits). */
 export function enTeteComparaison({ avant = [], apres = [] } = {}) {

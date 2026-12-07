@@ -7,6 +7,7 @@ import { TEXTE_ERREUR_LECTURE } from './logique.js';
 import { villesParArticle } from './association.js';
 import { nombreSuggestions } from './compteur-menu.js';
 import { lirePeriodeAchats } from '../achatscommun/periode-base.js';
+import { attendreNomsCourts, dictionnaireDe, invaliderNomsCourts } from '../achatscommun/noms-courts.js';
 
 /** Tables et colonnes lues (noms de la base). */
 export const COLONNES = Object.freeze({
@@ -30,6 +31,15 @@ async function clientParDefaut() {
   const { clientBase, connexionPrete } = await import('../../os/acces-base.js');
   await connexionPrete();
   return clientBase();
+}
+
+/** 062 : le dictionnaire des noms courts de cette base (pour dire si le champ « Nom court » est grisé et chercher un doublon). Jamais d'exception : null si illisible. */
+export async function dictionnaireNomsCourts() {
+  try { return await dictionnaireDe(await clientParDefaut()); } catch { return null; }
+}
+/** 062 : après une écriture de nom court, le dictionnaire se relit et les écrans ouverts se redessinent. */
+export async function invaliderDictionnaire() {
+  try { invaliderNomsCourts(await clientParDefaut()); } catch { /* sans connexion, rien à invalider */ }
 }
 
 /** A57 : la base garde-t-elle encore les refus (base Supabase) ? Faux si le client ne sait pas le dire. */
@@ -108,7 +118,7 @@ async function lireTable(client, table, tri, filtres = []) {
  */
 export async function lireDonnees(client, { avecPoids = true } = {}) {
   if (!client) client = await clientParDefaut();
-  const [articles, fournisseurs, references, rapprochements, lignes, factures, lecturePoids, lectureRefus] = await Promise.all([
+  const [articles, fournisseurs, references, rapprochements, lignes, factures, lecturePoids, lectureRefus, , nomsCourts] = await Promise.all([
     lireTable(client, 'articles_fournisseur', ['id']),
     lireTable(client, 'fournisseurs', ['id']),
     // Toutes les références, actives ou non : une inactive ne se propose pas, mais son nom ne peut pas être recréé.
@@ -120,11 +130,15 @@ export async function lireDonnees(client, { avecPoids = true } = {}) {
     lireRefus(client),
     // Plan C8 (044) : la période de l'espace (« Acheté (24 mois) », fenêtre « Groupe »), retenue pour la session (achatscommun/periode.js) ; 12 sans la vue, jamais d'erreur.
     lirePeriodeAchats(client),
+    // 062 : le dictionnaire des noms courts, lu EN PARALLÈLE (jamais d'exception, vide après un délai court : vrais noms).
+    attendreNomsCourts(client),
   ]);
   const nomFournisseur = new Map(fournisseurs.lignes.map((f) => [f.id, f.nom]));
+  const courtFournisseur = (id) => nomsCourts.fournisseurs.get(id) ?? null;
   const factureParId = new Map(factures.lignes.map((f) => [f.id, f]));
   return {
-    articles: articles.lignes.map((a) => ({ ...a, fournisseurs: nomFournisseur.has(a.fournisseur_id) ? { nom: nomFournisseur.get(a.fournisseur_id) } : null })),
+    // 062 : `nom_court` posé à côté du vrai nom (jamais à sa place) sur l'article et sur son fournisseur.
+    articles: articles.lignes.map((a) => ({ ...a, nom_court: nomsCourts.articles.get(a.id) ?? null, fournisseurs: nomFournisseur.has(a.fournisseur_id) ? { nom: nomFournisseur.get(a.fournisseur_id), nom_court: courtFournisseur(a.fournisseur_id) } : null })),
     references: references.lignes,
     rapprochements: rapprochements.lignes,
     // Une ligne sans article, ou dont la facture n'est pas une facture acceptée, ne compte pas (même règle que la jointure interne d'origine).

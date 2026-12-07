@@ -70,7 +70,7 @@ describe('H-2 la pastille : qui et quand', () => {
   });
 });
 
-describe('H-3 de nouveau à traiter : la phrase au-dessus des boutons', () => {
+describe('H-3 de nouveau à décider : la phrase au-dessus des boutons', () => {
   test('H-3 le prix a remonté : « Le prix a remonté depuis la décision du 30/11 (26,00 € → 28,00 € / m²) »', () => {
     const h = decidee({ a_traiter: true, prix_dernier: 28, date_dernier: '2026-11-25' });
     const e = etatZone({ hausse: h, carte: carte({ date_dernier: '2026-11-25', prix_dernier: 28 }), filtres: DEFAUT, moi: MOI });
@@ -87,7 +87,7 @@ describe('H-3 de nouveau à traiter : la phrase au-dessus des boutons', () => {
   });
 });
 
-describe('B2 de nouveau à traiter : le prix de référence est cité (accord obtenu, prix accepté) ; les autres cas gardent leur phrase', () => {
+describe('B2 de nouveau à décider : le prix de référence est cité (accord obtenu, prix accepté) ; les autres cas gardent leur phrase', () => {
   const sp = (t) => t.replace(/[\u00a0\u202f]/g, ' ');
   test('B2 (1) accord en cours et conditions d\'aujourd\'hui : « Le dernier prix (… / m²) dépasse le prix de référence du 02/12 (95,00 €) »', () => {
     const h = decidee({ a_traiter: true, prix_dernier: 98, date_dernier: '2026-12-04', article_reference_id: 'r1', reference_decision: 'r1', coefficient: 1, coefficient_decision: 1 });
@@ -137,7 +137,7 @@ describe('H-5 l\'appel et son résultat', () => {
     assert.ok(memePrix(26, 26.00004));
     assert.ok(!memePrix(26, 26.001));
   });
-  test('H-5 après une réussite : plus à traiter, la décision et la personne sont celles du geste', () => {
+  test('H-5 après une réussite : plus à décider, la décision et la personne sont celles du geste', () => {
     const apres = apresDecision(base(), 'changer_fournisseur', { moi: MOI, id: 'd9', maintenant: new Date('2026-11-30T10:00:00Z') });
     assert.equal(apres.a_traiter, false);
     assert.equal(apres.decision, 'changer_fournisseur');

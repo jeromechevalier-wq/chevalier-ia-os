@@ -13,7 +13,7 @@ import { creerVolet } from './volet.js';
 import { chargement, etatErreur } from './composants.js';
 import { dessinerEtatAcces } from './ecran.js';
 import { reglagesExportFactures } from './export.js';
-import { dateFr, nomFournisseur, SANS_FOURNISSEUR, BULLES_FACTURE } from './logique.js';
+import { dateFr, nomFournisseur, nomFournisseurAffiche, SANS_FOURNISSEUR, BULLES_FACTURE } from './logique.js';
 import { ouManque } from '../achatscommun/donnee-manquante.js';
 import { fournisseursDuVolet, etatFournisseurFacture, titreAlerteIban, chiffresTableau, libelleMois, eurosCentimes, delaiLisible, DUREES } from './logique-appli.js';
 
@@ -201,7 +201,7 @@ export function rendreAppli(conteneur, vue = 'pile') {
         const { etat, fournisseur: fo } = etatFournisseurFacture(f, fournisseurs.lignes);
         sortirFocus();
         if (fo) volet.ouvrirFiche('fournisseurs', fo.id); else if (etat === 'nouveau' && volet.peutCreer('fournisseurs')) volet.ouvrirNouveau(f); else volet.ouvrir('fournisseurs');
-      } }, nomFournisseur(f));
+      } }, nomFournisseurAffiche(f));
 
     const majPastille = (texte, { pulse = false } = {}) => {
       for (const p of [pastille, focusPastille]) {

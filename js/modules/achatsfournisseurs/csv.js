@@ -30,7 +30,7 @@ export function construireCsv(entetes, lignes) {
 
 const date = (v) => (v ? dateFr(v) : '');
 
-export const ENTETES_FOURNISSEURS = Object.freeze(['Fournisseur', 'SIREN', 'État', 'Nombre de factures', 'Dernière facture', 'Total dépensé HT (€)', 'Surcoût sur un an au dernier prix (€)', 'Surcoût sur un an au prix moyen (€)', 'Remarque']);
+export const ENTETES_FOURNISSEURS = Object.freeze(['Fournisseur', 'SIREN', 'État', 'Nombre de factures', 'Dernière facture', 'Total dépensé HT (€)', 'Surcoût sur un an au dernier prix (€)', 'Surcoût sur un an au prix moyen (€)', 'Remarque', 'Nom court', 'Articles en négociation']); // 062 : « Nom court » puis (06/12/2026) « Articles en négociation » À LA FIN (les colonnes déjà utilisées ne bougent pas) ; vide = pas de nom court ; aucun article en négociation, ou nombre non lu
 
 /**
  * Idée 33 : les deux colonnes de surcoût d'un fournisseur : le montant EXACT (deux décimales, virgule). Règle du 02/12/2026 (cas 3 de docs/consignes-ui.md) : jamais de texte dans une colonne
@@ -57,9 +57,13 @@ export function cellulesSurcoutCsv(f, surcouts) {
  * Une ligne par IBAN des fournisseurs donnés (lignes de `fournisseursDepuis`) ; volontairement SANS coordonnées bancaires (l'export n'en contient jamais).
  * A35 : un fournisseur qui n'a encore aucun IBAN a lui aussi sa ligne, avec l'état vide. Idée 33 : le surcoût du fournisseur est répété sur chacune de ses lignes.
  */
-export function fournisseursCsv(fournisseurs, surcouts = null, totaux = null) {
+export function fournisseursCsv(fournisseurs, surcouts = null, totaux = null, negociations = null) {
   const lignes = fournisseurs.flatMap((f) => {
     const sur = cellulesSurcoutCsv(f, surcouts);
+    // « Articles en négociation » : le même nombre que la colonne de l'écran ; aucun (« – ») : case vide ; non lu : case vide et « Remarque » le dit. Écrit sur la première ligne du fournisseur seulement.
+    const nbNegociation = negociations?.lues === true ? negociations.valeurDe(f) : null;
+    const texteNegociation = nbNegociation > 0 ? String(nbNegociation) : '';
+    const remarqueNegociation = negociations && negociations.lues !== true ? 'Articles en négociation : pas disponible pour l’instant' : '';
     // Total dépensé : le montant EXACT (deux décimales) ; non lu ou non calculable : colonne VIDE, et « Remarque » dit pourquoi (même règle que le surcoût).
     // Le total n'est écrit que sur la PREMIÈRE ligne d'IBAN du fournisseur (une somme de la colonne dans Excel ne compte pas deux fois) ; les autres lignes le disent dans « Remarque ».
     const tot = totaux?.lus === true ? totaux.valeurDe(f) : null;
@@ -70,10 +74,10 @@ export function fournisseursCsv(fournisseurs, surcouts = null, totaux = null) {
     const nApres = totaux?.lus === true && typeof totaux.apresDe === 'function' ? totaux.apresDe(f) : 0;
     const sansDate = [nApres > 0 ? `${nApres} facture${nApres > 1 ? 's' : ''} datée${nApres > 1 ? 's' : ''} après aujourd’hui non comptée${nApres > 1 ? 's' : ''}` : '', nSansDate > 0 ? `${nSansDate} facture${nSansDate > 1 ? 's' : ''} sans date lisible non comptée${nSansDate > 1 ? 's' : ''}` : ''].filter(Boolean).join(' ; ');
     const fin = (premiere) => [premiere ? tot : null, dernier, moyen,
-      [premiere ? (tot === null ? 'Total dépensé : pas disponible pour l’instant' : [periode, sansDate].filter(Boolean).join(' ; ')) : 'Total dépensé : voir la première ligne de ce fournisseur', remarque].filter(Boolean).join(' ; ')];
+      [premiere ? (tot === null ? 'Total dépensé : pas disponible pour l’instant' : [periode, sansDate].filter(Boolean).join(' ; ')) : 'Total dépensé : voir la première ligne de ce fournisseur', remarque, remarqueNegociation].filter(Boolean).join(' ; ')];
     return f.ibans.length
-      ? f.ibans.map((l, i) => [f.nom, f.siren, LIBELLE_ETAT_FOURNISSEUR[l.etat], l.nbFactures === null ? null : String(l.nbFactures), date(l.derniere), ...fin(i === 0)])
-      : [[f.nom, f.siren, null, null, '', ...fin(true)]];
+      ? f.ibans.map((l, i) => [f.nom, f.siren, LIBELLE_ETAT_FOURNISSEUR[l.etat], l.nbFactures === null ? null : String(l.nbFactures), date(l.derniere), ...fin(i === 0), f.nomCourt ?? '', i === 0 ? texteNegociation : ''])
+      : [[f.nom, f.siren, null, null, '', ...fin(true), f.nomCourt ?? '', texteNegociation]];
   });
   return construireCsv(ENTETES_FOURNISSEURS, lignes);
 }

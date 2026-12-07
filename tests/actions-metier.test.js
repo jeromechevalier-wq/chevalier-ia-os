@@ -189,7 +189,7 @@ describe('A6 archiver et désarchiver : la porte (Cloud SQL) ou le webhook (Supa
     assert.equal(appels.at(-1).url, `${PORTE}/action/relier_chantier`);
     assert.deepEqual(tickets, []);
     assert.deepEqual(Object.keys(ACTIONS_PAR_LA_PORTE), ['archiver', 'desarchiver', 'confirmer_iban', 'revoquer_iban', 'iban_faux', // + les gestes IBAN (PR A15-2, voir I16)
-      'modifier_fournisseur', 'modifier_agence', 'ajouter_agence', 'creer_article_reference', 'renommer_reference', // + PR A18 (voir V5)
+      'modifier_fournisseur', 'modifier_article_fournisseur', 'modifier_agence', 'ajouter_agence', 'creer_article_reference', 'renommer_reference', // + PR A18 (voir V5) ; 062 : nom court
       'rouvrir', 'relier_chantier', 'creer_agence', 'creer_chantier', 'modifier_chantier', // + PR A1 (voir A1-11)
       'valider_rapprochement', 'refuser_suggestion', 'reprendre_suggestion', 'dissocier_rapprochement',
       'changer_chantier', // + A32

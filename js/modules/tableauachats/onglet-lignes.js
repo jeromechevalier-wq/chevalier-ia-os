@@ -11,6 +11,8 @@ import { filtrerLignesPrix } from './prix.js';
 import { badgeRapprochement, AVERTISSEMENT_TRONQUE } from './onglet-prix.js';
 import { RAPPROCHEMENTS, TOP_GRAPHIQUE, TRI_LIGNES_DEFAUT, depenseParMois, enLigneAchat, filtrerAchats, regrouperAchats, regrouperParFournisseurAchats, regrouperParReference, topFournisseurs, topGroupes, topReferences, totalAchats, trierAchats } from './lignes.js';
 import { fichierLignesAchat } from './csv.js';
+import { lireDictionnaireNomsCourts } from './donnees.js';
+import { dictionnaireVide, nomFournisseurParAgence, nomFournisseurParNom, libelleAvecSurvol } from '../achatscommun/noms-courts.js';
 
 const VUES = [{ cle: 'reference', libelle: 'Par article interne' }, { cle: 'article', libelle: 'Par article fournisseur' }, { cle: 'chantier', libelle: 'Par chantier' }, { cle: 'fournisseur', libelle: 'Par fournisseur' }, { cle: 'mois', libelle: 'Par mois' }, { cle: 'lignes', libelle: 'Lignes' }];
 const COLONNES = [
@@ -55,6 +57,9 @@ export function rendreLignes(ctx, donnees, filtres) {
   const filtreHaut = nbFiltresActifs(filtres) > 0, chantierFiltre = Boolean(filtres.chantier);
   const incomplet = donnees.tronque ? alerte(AVERTISSEMENT_TRONQUE) : null;
   const racine = h('div', { class: 'ta-grille', dataset: { onglet: 'lignes' } });
+  // 062 : nom court du fournisseur à l'affichage seulement (jamais une clé de regroupement) ; le vrai nom reste en infobulle.
+  let dico = dictionnaireVide();
+  const celluleFournisseur = (l) => { const court = nomFournisseurParAgence(l.etablissement_id, dico) || nomFournisseurParNom(l.fournisseur, dico); const v = libelleAvecSurvol(court, l.fournisseur); return h('span', v.titre ? { title: v.titre } : {}, v.texte) };
   if (base.length === 0) {
     ctx.exporter(null);
     remplir(racine, incomplet, carte({ titre: 'Lignes et articles fournisseurs', large: 'pleine' },
@@ -104,7 +109,7 @@ export function rendreLignes(ctx, donnees, filtres) {
         h('div', { class: 'ta-defile' }, h('table', { class: 'ta-tableau ta-prix-tableau', dataset: { role: 'lignes-achat' } },
           h('thead', {}, h('tr', {}, COLONNES.map((col) => enteteTriable(col, etat.tri, () => { etat.page = 0; etat.tri = triSuivant(etat.tri, col); dessiner(false); })), h('th', { scope: 'col' }, 'Facture'))),
           h('tbody', {}, lignes.slice(etat.page * PAR_PAGE, (etat.page + 1) * PAR_PAGE).map((l) => h('tr', {},
-            h('td', { dataset: { libelle: 'Date' } }, formater(l.date_prix, 'date')), h('td', { dataset: { libelle: 'Fournisseur' } }, l.fournisseur), h('td', { dataset: { libelle: 'Agence' } }, l.agence), h('td', { dataset: { libelle: 'Chantier' } }, l.chantier),
+            h('td', { dataset: { libelle: 'Date' } }, formater(l.date_prix, 'date')), h('td', { dataset: { libelle: 'Fournisseur' } }, celluleFournisseur(l)), h('td', { dataset: { libelle: 'Agence' } }, l.agence), h('td', { dataset: { libelle: 'Chantier' } }, l.chantier),
             h('td', { class: 'ta-prix-designation', dataset: { libelle: 'Désignation' } }, l.designation || h('span', { class: 'ta-neutre' }, 'Sans désignation'), l.reference_fournisseur ? h('small', { class: 'ta-prix-date' }, `réf. ${l.reference_fournisseur}`) : null),
             h('td', { class: 'ta-droite', dataset: { libelle: 'Quantité' } }, `${formater(l.quantite, 'decimal2')}${l.unite ? ` ${l.unite}` : ''}`),
             h('td', { class: 'ta-droite', dataset: { libelle: 'Prix net' } }, formater(l.prix_net, 'prix')), h('td', { class: 'ta-droite', dataset: { libelle: 'Montant HT' } }, formater(l.montant_ht, 'euros2')),
@@ -139,5 +144,6 @@ export function rendreLignes(ctx, donnees, filtres) {
   }
   remplir(racine, incomplet, carte({ titre: 'Lignes et articles fournisseurs', aide: AIDE, large: 'pleine' }, zoneVues, zoneOutils, zoneTotal, zoneLignes), zoneGroupes);
   dessiner();
+  lireDictionnaireNomsCourts().then((d) => { if (d?.fournisseurs?.size) { dico = d; dessiner(false) } }).catch(() => {});
   return racine;
 }

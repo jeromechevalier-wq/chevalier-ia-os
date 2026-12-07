@@ -188,7 +188,8 @@ const propre = async (loc) => (await loc.innerText()).replace(/[  ]/g, ' ').repl
 test('N1 menu : « Négociations » juste sous « Hausses de prix », nombre jaune compté par la base (4), visible menu replié ET menu élargi, le clic ouvre l\'écran et allume l\'entrée', async ({ page }, info) => {
   await poserBase(page, { aTraiter: 4 });
   await connecter(page, undefined, { route: 'tableauachats/tableau' });
-  const entree = page.locator('.menu .menu-entree', { hasText: 'Négociations' });
+  const entree = page.locator('.menu .menu-entree[data-chemin="achatsfournisseurs/liste/negociations"]'); // le nombre jaune (06/12/2026 : l'entrée « Négociations » ouvre la liste des fournisseurs)
+  const ancien = page.locator('.menu .menu-entree[data-chemin="tableauachats/negociations"]'); // l'ancien écran garde son entrée le temps des essais
   // Menu replié (le menu de départ, 1440 x 900) : l'icône et le nombre jaune sont là, « Tous les articles » aussi (mêmes entrées que le menu élargi, 02/12/2026).
   await expect(page.locator('.coquille[data-menu="replie"]')).toHaveCount(1);
   await expect(entree).toBeVisible();
@@ -199,13 +200,13 @@ test('N1 menu : « Négociations » juste sous « Hausses de prix », nombre jau
   await capturer(page, info, 'N1-menu-replie');
   await elargirMenu(page);
   const entrees = page.locator('.menu .menu-entree > .menu-texte');
-  await expect(entrees.filter({ hasText: /^(Hausses de prix|Négociations)$/ })).toHaveText(['Hausses de prix', 'Négociations']);
+  await expect(entrees.filter({ hasText: /^(Hausses de prix|Négociations|Négociations \(ancien écran\))$/ })).toHaveText(['Hausses de prix', 'Négociations', 'Négociations (ancien écran)']);
   await expect(entree.locator('[data-role="compteur-menu"]')).toContainText('4');
   await expect(page.locator('.menu .menu-entree[data-chemin="achatsarticles/liste"]')).toBeVisible();
   await capturer(page, info, 'N1-menu-elargi');
-  await entree.click();
+  await ancien.click();
   await expect(page.getByRole('heading', { name: 'Négociations', level: 1 })).toBeVisible();
-  await expect(entree).toHaveAttribute('aria-current', 'page');
+  await expect(ancien).toHaveAttribute('aria-current', 'page');
   await capturer(page, info, 'N1-ecran-allume');
 });
 
@@ -213,11 +214,12 @@ test('N1b base sans la vue de 048 : aucun nombre au menu (jamais un faux 0) et l
   await poserBase(page, { negociations: undefined });
   await page.addInitScript(() => { window.__mode.negociations = undefined; });
   await connecter(page, undefined, { route: 'tableauachats/tableau' });
-  const entree = page.locator('.menu .menu-entree', { hasText: 'Négociations' });
+  const entree = page.locator('.menu .menu-entree[data-chemin="achatsfournisseurs/liste/negociations"]'); // le nombre jaune (06/12/2026 : l'entrée « Négociations » ouvre la liste des fournisseurs)
+  const ancien = page.locator('.menu .menu-entree[data-chemin="tableauachats/negociations"]'); // l'ancien écran garde son entrée le temps des essais
   await expect(entree).toBeVisible();
   await attendreCalme(page);
   await expect(entree.locator('[data-role="compteur-menu"]:visible')).toHaveCount(0);
-  await entree.click();
+  await ancien.click();
   await expect(ecran(page).locator('[data-etat="vide"]')).toContainText('Aucune négociation pour l’instant.');
   await capturer(page, info, 'N1b-sans-vue');
 });
@@ -863,7 +865,7 @@ test('B3 carte : après un résultat noté, « Résultat enregistré » ; si la 
   await capturer(page, info, 'B3-relecture-echec');
 });
 
-test('B2 carte : l\'article revient « à traiter » parce que le dernier prix dépasse le prix de référence ; la phrase le dit en tête, les deux boutons sont là', async ({ page }, info) => {
+test('B2 carte : l\'article revient « à décider » parce que le dernier prix dépasse le prix de référence ; la phrase le dit en tête, les deux boutons sont là', async ({ page }, info) => {
   const jeu = jeuTableauAchats(jour);
   const hausses = jeu.v_hausses_etat.map((x) => (x.decision_id === 'dec-treillis' ? { ...x, a_traiter: true } : x));
   await poserBase(page, { hausses, negociations: [negTreillis({ etat: 'negociee', resultat: 'obtenu', prix_obtenu: 66, saisi_par: 'gestion@exemple.fr', saisi_le: `${jour(-12)}T10:00:00Z` })] });
@@ -960,9 +962,10 @@ test('E7 plus aucune ligne de contestation dans la table : l\'écran ne lit plus
 test('E8 le nombre jaune du menu « Négociations » = les négociations à traiter (3) ; il baisse sans recharger après un résultat noté (2)', async ({ page }, info) => {
   await poserBase(page);
   await connecter(page, undefined, { route: 'tableauachats/tableau' });
-  const entree = page.locator('.menu .menu-entree', { hasText: 'Négociations' });
+  const entree = page.locator('.menu .menu-entree[data-chemin="achatsfournisseurs/liste/negociations"]'); // le nombre jaune (06/12/2026 : l'entrée « Négociations » ouvre la liste des fournisseurs)
+  const ancien = page.locator('.menu .menu-entree[data-chemin="tableauachats/negociations"]'); // l'ancien écran garde son entrée le temps des essais
   await expect(entree.locator('[data-role="compteur-menu"]')).toContainText('3');
-  await entree.click();
+  await ancien.click();
   await expect(lignes(page).first()).toBeVisible();
   await ligne(page, 'dn-sable').locator('[data-action="noter-resultat"]').click();
   const f = page.locator('.dialogue-resultat');
@@ -1173,7 +1176,7 @@ test('R3 fenêtre « Contacter le fournisseur » SANS facture d’origine : text
   await expect(f.locator('[data-champ="premier-prix"]')).toHaveCount(0);
 });
 
-test('R2 liste de « Prix et hausses » : une colonne « État » à droite de « Var. », pastille avec un mot (À traiter, À négocier…) ; case vide sans hausse ni décision ; rien ne déborde ; le tri par État met le plus urgent d’abord', async ({ page }, info) => {
+test('R2 liste de « Prix et hausses » : une colonne « État » à droite de « Var. », pastille avec un mot (À décider, À négocier…) ; case vide sans hausse ni décision ; rien ne déborde ; le tri par État met le plus urgent d’abord', async ({ page }, info) => {
   await poserBase(page, { negociations: [negTreillis()] });
   await ouvrir(page, 'tableauachats/tableau/hausses');
   await page.getByRole('button', { name: 'Voir toutes les lignes' }).click();
@@ -1183,7 +1186,7 @@ test('R2 liste de « Prix et hausses » : une colonne « État » à droite de �
   expect(entetes.map((x) => x.replace(/[▲▼]/g, '').trim()).slice(-2)).toEqual(['Var.', 'État']);
   const etats = await table.locator('tbody tr').evaluateAll((trs) => trs.map((tr) => ({ nom: tr.querySelector('td')?.textContent ?? '', etat: tr.querySelector('td[data-role="etat"]')?.textContent.trim() ?? null })));
   expect(etats.find((x) => /Treillis/.test(x.nom)).etat).toBe('À négocier');
-  expect(etats.some((x) => x.etat === 'À traiter')).toBe(true);
+  expect(etats.some((x) => x.etat === 'À décider')).toBe(true);
   expect(etats.some((x) => x.etat === '')).toBe(true); // article sans hausse ni décision : case vide, jamais « – »
   expect(etats.every((x) => x.etat === null || x.etat.length <= 15)).toBe(true);
   await expect(table.locator('td[data-role="etat"] [data-etat="a_negocier"]')).toHaveClass(/ta-hausse-negocier/);
@@ -1271,7 +1274,7 @@ test('C4 colonne « État » : avec le filtre Fournisseur posé, la case compte 
   await ouvrirPrix(page);
   await page.getByRole('button', { name: 'Voir toutes les lignes' }).click();
   const ligneRond = page.locator('.ta-prix-tableau tbody tr[data-groupe]').filter({ hasText: 'Rond à béton 10 mm' });
-  await expect(ligneRond.locator('td[data-role="etat"]')).toContainText('+1'); // groupe entier : « À traiter +1 »
+  await expect(ligneRond.locator('td[data-role="etat"]')).toContainText('+1'); // groupe entier : « À décider +1 »
   await page.locator('.ta-grille[data-onglet="prix"] .ta-fb-item[data-filtre="fournisseur"] .ta-fb-bouton').first().click();
   await page.locator('.ta-fb-menu').getByLabel('Négoce Imaginaire', { exact: true }).check();
   await page.locator('.ta-fb-menu .ta-fb-valider').click();

@@ -28,6 +28,7 @@ import { boutonVoirCalcul, bulleCalcul, detailAchats, lignesDeuxMontants, lectur
 import { badgeAvecBulle } from '../achatscommun/donnee-manquante.js';
 import { boutonVue, phraseListe } from '../crm/barre-liste.js';
 import { remplacerAdresse } from '../../os/router.js';
+import { feuilleCommune } from '../achatscommun/fenetre-iban.js';
 import { VUES_HAUSSES, VUE_DE_L_ONGLET, vueParId, vueLisible, idsDeLaVue, phraseHausses, adresseDeVue, filtresAjoutesEnListe, BULLE_VUE_ILLISIBLE, MOTS_EFFACER } from './vues-hausses.js';
 import { etatInitial, etatValide, etatApresChangementDeVue, etatSansPastilleDiscussion, AVIS_DISCUSSION_EN_VUE } from './etat-hausses.js';
 import { creerPreferencesListe } from '../achatscommun/preferences-listes-ecran.js';
@@ -251,7 +252,7 @@ function detail(ctx, g, donnees, lignes, masques, { surFermer, surMasquer, filtr
   return { panneau, dessous, dessiner: () => courbe.dessiner(series, masques), majSurcouts, majNegociations };
 }
 
-/** PR P9 : l'objet d'état gardé (etat-hausses.js) rangé dans la mémoire de l'onglet (les mêmes champs que l'ancienne page ; « À traiter » et « À négocier » n'y sont plus des pastilles). */
+/** PR P9 : l'objet d'état gardé (etat-hausses.js) rangé dans la mémoire de l'onglet (les mêmes champs que l'ancienne page ; « À décider » et « À négocier » n'y sont plus des pastilles). */
 const memoireDepuisEtat = (e) => ({
   vue: e.vue, recherche: e.recherche, locaux: e.filtresAjoutes.fournisseurs.length ? { fournisseur: { type: 'liste', choix: [...e.filtresAjoutes.fournisseurs] } } : {}, hausses: e.filtresAjoutes.hausses,
   traiter: false, traiterParLeMenu: false, negocier: false, discussion: e.filtresAjoutes.discussion, filtreEtat: e.filtresAjoutes.etat, poids: [...e.filtresAjoutes.poids],
@@ -264,7 +265,7 @@ export function rendrePrix(ctx, donnees, filtres) {
   const vues = ctx.vues ?? null;
   const depart = vues ? (etatValide(vues.etatDepart) ? vues.etatDepart : etatInitial(vues.vueId ?? VUE_DE_L_ONGLET)) : null;
   // `poids` : null tant que le choix de départ n'est pas posé (A si des articles sont A, comme Articles et le dessin) ; [] = tous.
-  // Plan C8 (dessin validé, point 1) : ouvert depuis « Hausses de prix » du menu, la pastille « À traiter » est allumée au départ (avant : « Hausses seulement »).
+  // Plan C8 (dessin validé, point 1) : ouvert depuis « Hausses de prix » du menu, la pastille « À décider » est allumée au départ (avant : « Hausses seulement »).
   let convertiDepart = false; // 06/12/2026 : un état d'avant avec « En discussion » allumée s'ouvre sur la vue « En discussion » (avis écrit)
   const etat = ctx.etatOnglet('prix', () => vues ? (() => { const r = etatSansPastilleDiscussion(depart); convertiDepart = r.converti; return memoireDepuisEtat(r.etat); })() : ({ recherche: '', locaux: {}, hausses: false, traiter: ctx.aTraiterAuDepart === true, traiterParLeMenu: ctx.aTraiterAuDepart === true, negocier: false, discussion: false, filtreEtat: null, poids: null, tri: TRI_GROUPES_DEFAUT, page: 0, choisi: null, masques: {} }));
   if (!etat.masques) etat.masques = {};
@@ -426,11 +427,11 @@ export function rendrePrix(ctx, donnees, filtres) {
   const filtresLocaux = () => ({ recherche: etat.recherche, haussesSeulement: etat.hausses, etat: etatEffectif(), etats, poids: poidsEffectif(), classes: lirePoidsCourant().classes });
   // 043 (idée 13, règle 4 du dessin) : la pastille « À négocier » ne garde que les lignes qui ont un article dont la décision en cours est « À négocier ».
   // R9 (03/12/2026) : « À négocier » et « En discussion » suivent l'ÉTAT de la négociation (comme la colonne « État » et la table des négociations), plus la décision de la carte : avec les cinq états,
-  // l'ancienne règle comptait aussi les accords et les refus. « À négocier » = fournisseur pas encore contacté ; « À traiter » ne change pas de règle.
+  // l'ancienne règle comptait aussi les accords et les refus. « À négocier » = fournisseur pas encore contacté ; « À décider » ne change pas de règle.
   const idsEtat = (cleEtat) => new Set([...etatsDesArticles(tous.map((a) => a.article_fournisseur_id), donnees.hausses, donnees.negociations)].filter(([, e]) => e === cleEtat).map(([id]) => id));
   const negocies = () => idsEtat('a_negocier');
   const enDiscussion = () => idsEtat('en_discussion');
-  // Plan C8 : « À traiter » garde les lignes qui ont un article de v_hausses_a_traiter (même nombre que le menu), encore à traiter après les décisions de la session.
+  // Plan C8 : « À décider » garde les lignes qui ont un article de v_hausses_a_traiter (même nombre que le menu), encore à décider après les décisions de la session.
   const aTraiterIds = () => aTraiter(donnees.aTraiter, donnees.hausses);
   const garderNegocies = (liste, cle) => {
     let r = liste;
@@ -487,11 +488,11 @@ export function rendrePrix(ctx, donnees, filtres) {
   const puceDiscussion = h('button', { type: 'button', class: 'filtre-rapide', dataset: { filtre: 'en-discussion', role: 'en-discussion' }, title: 'Ne garder que les articles en discussion (fournisseur contacté, réponse attendue).',
     onclick: () => { etat.discussion = !etat.discussion; etat.page = 0; dessiner(false); } },
   'En discussion', nombreDiscussion);
-  // Plan C8 (dessin validé, point 1) : « À traiter N » juste après « Hausses seulement » (le menu « Hausses de prix » l'allume) ; cachée si la vue est illisible.
+  // Plan C8 (dessin validé, point 1) : « À décider N » juste après « Hausses seulement » (le menu « Hausses de prix » l'allume) ; cachée si la vue est illisible.
   const nombreTraiter = h('span', { class: 'filtre-rapide-nombre' }, '0');
-  const puceTraiter = h('button', { type: 'button', class: 'filtre-rapide', dataset: { filtre: 'a-traiter', role: 'a-traiter' }, title: 'Ne garder que les hausses à traiter (Poids € A, sans décision à jour) : le nombre du menu « Hausses de prix »',
+  const puceTraiter = h('button', { type: 'button', class: 'filtre-rapide', dataset: { filtre: 'a-traiter', role: 'a-traiter' }, title: 'Ne garder que les hausses à décider (Poids € A, sans décision à jour) : le nombre du menu « Hausses de prix »',
     onclick: () => { etat.traiter = !etat.traiter; etat.traiterParLeMenu = false; etat.page = 0; ctx.surATraiter?.(etat.traiter); dessiner(false); } },
-  'À traiter', nombreTraiter);
+  'À décider', nombreTraiter);
   /** Le compteur suit les décisions prises sur les cartes sans redessiner la liste ; la pastille se cache s'il n'y a rien « À négocier » (et qu'elle n'est pas active). */
   function majPuce() {
     // Le compteur suit le filtre Fournisseur de l'onglet (relecture Fable) : seulement les articles « À négocier » encore dans la liste filtrée.
@@ -504,12 +505,12 @@ export function rendrePrix(ctx, donnees, filtres) {
     puceDiscussion.hidden = !(nd > 0 || etat.discussion);
     nombreDiscussion.textContent = String(nd);
     puceDiscussion.setAttribute('aria-pressed', String(etat.discussion));
-    // « À traiter » : même règle de compte (suit le filtre Fournisseur de l'onglet, décision de Jérôme du 30/11/2026, question 5 du plan).
+    // « À décider » : même règle de compte (suit le filtre Fournisseur de l'onglet, décision de Jérôme du 30/11/2026, question 5 du plan).
     puceTraiter.hidden = !donnees.aTraiter;
     nombreTraiter.textContent = String([...aTraiterIds()].filter((id) => visibles.has(id)).length);
     puceTraiter.setAttribute('aria-pressed', String(Boolean(etat.traiter && donnees.aTraiter)));
   }
-  // Vue illisible (base encore en 043, panne) : pas de pastille « À traiter » du tout (rien de caché qui compterait).
+  // Vue illisible (base encore en 043, panne) : pas de pastille « À décider » du tout (rien de caché qui compterait).
   // 06/12/2026 (page à vues, dessin validé) : « En discussion » est une vue, plus une pastille. La rangée tient sur UNE ligne : quand la largeur ne suffit plus, les pastilles d'état (la dernière d'abord)
   // passent dans « Plus de filtres ▾ » (liste à cocher) ; « Poids € » et « Hausses seulement » restent visibles. Le calcul se fait sur la largeur réelle (ajusterPastilles), pas sur un nombre fixe.
   let dansPlus = []; // ids des pastilles d'état rangées dans « Plus de filtres » (dans l'ordre des pastilles)
@@ -589,7 +590,7 @@ export function rendrePrix(ctx, donnees, filtres) {
     detailOuvert?.majNegociations(); majEtatsColonne(); majPuce(); if (vues) majPhrase();
   });
   /** La pastille de la colonne « État » : un mot (jamais la couleur seule), « +N » si la ligne regroupe des articles dans un autre état, la bulle (title) qui détaille ; case vide sans état. */
-  const pastilleEtatLigne = (e) => (e ? h('span', { class: `ta-hausse-pastille ${e.classe}`, title: e.bulle || null, dataset: { role: 'etat-pastille', etat: e.cle, plus: String(e.plus) } }, e.libelle) : null);
+  const pastilleEtatLigne = (e) => (e ? (feuilleCommune(), h('span', { class: `ta-hausse-pastille ${e.classe}`, title: e.bulle || null, dataset: { role: 'etat-pastille', etat: e.cle, plus: String(e.plus) } }, e.libelle)) : null);
   /** Remet à jour les cases « État » SANS redessiner la liste (le détail ouvert, la courbe et le focus restent) : après une décision, un résultat, ou l'arrivée des négociations lues après l'affichage. */
   function majEtatsColonne() {
     // C4 : les articles de la LIGNE AFFICHÉE (le groupe filtré, comme au premier dessin), jamais ceux du groupe entier : même résultat avant et après l'arrivée des négociations, filtre Fournisseur posé.
@@ -609,7 +610,7 @@ export function rendrePrix(ctx, donnees, filtres) {
     // Choix de départ du « Poids € » (une seule fois, dès que le poids est lu ; jamais après un choix de la personne).
     const pl = lirePoidsCourant();
     // Comme Articles : si la personne a déjà filtré, cherché ou ouvert une ligne avant l'arrivée du poids, rien ne saute (aucune classe cochée).
-    // Vu en vrai par Jérôme (30/11/2026) : un filtre allumé au départ par le MENU (« Hausses de prix » → « À traiter ») n'est pas un choix de la personne :
+    // Vu en vrai par Jérôme (30/11/2026) : un filtre allumé au départ par le MENU (« Hausses de prix » → « À décider ») n'est pas un choix de la personne :
     // « Poids € » part quand même sur A, comme à l'ouverture normale.
     const aDejaChoisi = etat.hausses || etat.negocier || etat.discussion || (etat.traiter && !etat.traiterParLeMenu && Boolean(donnees.aTraiter)) || Boolean(etat.filtreEtat) || etat.recherche.trim() !== '' || fournisseursChoisis().length > 0 || Boolean(etat.choisi);
     if (etat.poids === null && pl.etat === 'ok') etat.poids = aDejaChoisi ? [] : poidsDeDepart(comptesPoidsArticles(pl));
@@ -660,7 +661,7 @@ export function rendrePrix(ctx, donnees, filtres) {
     const masques = etat.masques[groupe.cle] ?? [];
     const d = detail(ctx, groupe, donnees, lignes, masques, {
       filtres, surDecision: () => { majPuce(); majEtatsColonne(); decisionFaite = true; if (vues) majPhrase(); ctx.recompterMenu?.(); ctx.relireNegociations?.(); ctx.recompterNegociations?.(); },
-      // Un résultat noté : la décision n'est plus « à traiter » ni « à négocier » comme avant, les deux nombres du menu sont recomptés.
+      // Un résultat noté : la décision n'est plus « à décider » ni « à négocier » comme avant, les deux nombres du menu sont recomptés.
       surResultat: () => { decisionFaite = true; ctx.recompterNegociations?.(); ctx.recompterMenu?.(); return ctx.relireNegociations?.(); },
       // Refus « le prix a changé » ou « plus en hausse » : la carte n'est plus à jour, on relit les prix (le groupe ouvert le reste).
       surPerime: () => ctx.relirePrix?.(),

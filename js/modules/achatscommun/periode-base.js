@@ -37,7 +37,7 @@ export async function lirePeriodeAchats(c = null) {
 }
 
 /**
- * Relecture Fable (mineur 4) : après un changement de période, la base recalcule les hausses à traiter ; le nombre du menu est recompté et annoncé.
+ * Relecture Fable (mineur 4) : après un changement de période, la base recalcule les hausses à décider ; le nombre du menu est recompté et annoncé.
  * Une lecture en échec rend le compteur inconnu (le menu n'affiche rien, jamais un faux nombre). `c` et `annoncer` se remplacent dans les tests.
  */
 export async function recompterHaussesATraiter({ c = null, annoncer = null } = {}) {
@@ -46,7 +46,7 @@ export async function recompterHaussesATraiter({ c = null, annoncer = null } = {
     if (!c) { const a = await acces(); await a.connexionPrete(); c = a.clientBase(); }
     dire(CLE_COMPTEUR_HAUSSES_A_TRAITER, await c.compter(VUE_HAUSSES_A_TRAITER, 'article_fournisseur_id'));
   } catch (e) {
-    console.warn('Hausses à traiter : compteur non relu', e?.code ?? e?.message);
+    console.warn('Hausses à décider : compteur non relu', e?.code ?? e?.message);
     dire(CLE_COMPTEUR_HAUSSES_A_TRAITER, null);
   }
 }

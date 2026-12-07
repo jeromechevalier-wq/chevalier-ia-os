@@ -13,6 +13,7 @@
 // par son en-tête (re-clic = sens inverse). Pas de bouton « + » (table reflet, A36) : rien n'est ajouté.
 import { h, icone, remplir, vider, toast, iconeInfo, valeurManquante } from '../../os/ui.js';
 import { ouManque } from '../achatscommun/donnee-manquante.js';
+import { libelleAvecSurvol } from '../achatscommun/noms-courts.js';
 import { entonnoirColonne } from '../../os/filtres-colonnes.js';
 import { comboPoids, comptesPoids, poidsDeDepart, TEXTE_POIDS_ERREUR, TEXTE_POIDS_INDISPONIBLE } from '../../os/poids-euros.js';
 import { lien, naviguer, remplacerAdresse } from '../../os/router.js';
@@ -296,7 +297,7 @@ export function rendreEcran(conteneur, { lire: lireTout = lireDonnees, lireLePoi
     const pastilles = pastillesArticles(criteres, parAssociation).filter((p) => actif === null || p.cle !== 'etats');
     const uneLigne = seul !== null ? liste().find((x) => String(x.article.id) === String(seul)) : null;
     remplir(zonePastilles,
-      seul !== null ? h('span', { class: 'pastille-filtre', dataset: { role: 'pastille-article-seul' } }, uneLigne ? `Article fournisseur : ${uneLigne.article.designation}` : 'Article fournisseur : introuvable',
+      seul !== null ? h('span', { class: 'pastille-filtre', dataset: { role: 'pastille-article-seul' } }, uneLigne ? `Article fournisseur : ${uneLigne.designationAffichee}` : 'Article fournisseur : introuvable',
         h('button', { type: 'button', class: 'pastille-retrait', 'aria-label': 'Voir tous les articles', onclick: () => naviguer(ROUTE_LISTE) }, icone('x', { taille: 12 }))) : null,
       pastilles.map((p) => h('span', { class: 'pastille-filtre', dataset: { pastille: `${p.cle}-${p.valeur}` } }, p.libelle,
       h('button', { type: 'button', class: 'pastille-retrait', 'aria-label': `Retirer le filtre : ${p.libelle}`, onclick: () => { utilisateurAChange = true; criteres = retirerPastille(criteres, p); maj(); } }, icone('x', { taille: 12 })))),
@@ -345,19 +346,19 @@ export function rendreEcran(conteneur, { lire: lireTout = lireDonnees, lireLePoi
         const id = x.article.id;
         const coche = selection.includes(id);
         const pastilles = pastillesLigne(x, tailles, taillesSuggestions, refus);
-        return h('tr', { class: `ligne-liste ligne-statique${coche ? ' ligne-cochee' : ''}`, dataset: { article: id }, tabIndex: 0, 'aria-label': `Ouvrir : ${x.article.designation}, ${x.fournisseur}`,
+        return h('tr', { class: `ligne-liste ligne-statique${coche ? ' ligne-cochee' : ''}`, dataset: { article: id }, tabIndex: 0, 'aria-label': `Ouvrir : ${x.designationAffichee}, ${x.fournisseurAffiche}`,
           onclick: surOuverture(() => ouvrir(x)), onkeydown: surOuverture(() => ouvrir(x)) },
-          h('td', { class: 'cellule-coche' }, h('label', { class: 'coche-article' }, h('input', { type: 'checkbox', checked: coche, 'aria-label': `Cocher : ${x.article.designation}, ${x.fournisseur}`, onchange: () => bascule(id) }))),
+          h('td', { class: 'cellule-coche' }, h('label', { class: 'coche-article' }, h('input', { type: 'checkbox', checked: coche, 'aria-label': `Cocher : ${x.designationAffichee}, ${x.fournisseurAffiche}`, onchange: () => bascule(id) }))),
           h('td', { dataset: { libelle: 'Article fournisseur' } },
-            h('button', { type: 'button', class: 'lien-ligne', 'aria-label': `Ouvrir : ${x.article.designation}`, onclick: () => ouvrir(x) }, h('span', { class: 'cellule-nom' }, x.article.designation)),
+            h('button', { type: 'button', class: 'lien-ligne', 'aria-label': `Ouvrir : ${x.designationAffichee}`, onclick: () => ouvrir(x) }, h('span', { class: 'cellule-nom', title: libelleAvecSurvol(x.article.nom_court, x.article.designation).titre || null }, x.designationAffichee)),
             x.article.reference ? h('span', { class: 'aide' }, ` · réf. ${x.article.reference}`) : null,
             x.article.unite?.trim() ? h('span', { class: 'aide' }, ` · ${x.article.unite.trim()}`) : null),
-          h('td', { dataset: { libelle: 'Fournisseur' } }, x.fournisseur),
+          h('td', { dataset: { libelle: 'Fournisseur' }, title: libelleAvecSurvol(x.article.fournisseurs?.nom_court, x.fournisseur).titre || null }, x.fournisseurAffiche),
           h('td', { class: 'montant', dataset: { libelle: 'Dernier prix HT', role: 'prix-article' } }, ouManque(euros(x.stats.dernierPrix), BULLES_ARTICLES.prix, 'Dernier prix HT')),
           h('td', { class: 'montant cellule-achete', dataset: { libelle: libelleAchete() } }, pastillePoids(x.poids?.classe ?? null), h('span', { class: 'texte-achete' }, acheteOuManque(texteAchete(x)))),
           h('td', { class: 'montant col-surcout', dataset: { libelle: 'Surcoût sur un an', role: 'surcout-article' } }, celluleSurcout(caseSurcoutArticle(x))),
           h('td', { class: 'cellule-pastille', dataset: { libelle: 'Rapprochement' } },
-            pastillesDeLigne(pastilles, { etat: x.etat, nom: x.article.designation, ouvrirFiche: () => ouvrir(x) })));
+            pastillesDeLigne(pastilles, { etat: x.etat, nom: x.designationAffichee, ouvrirFiche: () => ouvrir(x) })));
       }))));
   }
 

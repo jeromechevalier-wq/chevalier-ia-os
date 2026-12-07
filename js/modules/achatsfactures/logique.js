@@ -75,6 +75,10 @@ export const SANS_FOURNISSEUR = 'Fournisseur inconnu';
 export const SANS_CHANTIER = 'Chantier non affecté';
 
 export const nomFournisseur = (f) => f.fournisseur?.trim() || SANS_FOURNISSEUR;
+/** 062 (nom court) : ce que les listes AFFICHENT : le nom court du fournisseur s'il existe (posé par `rattacher`), sinon le nom lu ; `nomFournisseur` reste le texte lu (document, clés, regroupements). */
+export const nomFournisseurAffiche = (f) => f.nom_court_fournisseur?.trim() || nomFournisseur(f);
+/** L'infobulle des cellules : le nom lu sur la facture, seulement quand un nom court est affiché. */
+export const titreNomFournisseur = (f) => (f.nom_court_fournisseur?.trim() && f.nom_court_fournisseur.trim() !== nomFournisseur(f) ? nomFournisseur(f) : null);
 /** Nom du fournisseur dans le filtre « Fournisseur » (A38, 29/11/2026) : celui de sa FICHE fournisseur (deux orthographes d'un même fournisseur = une seule ligne) ; sans fiche, le nom lu sur la facture. */
 export const nomFiltreFournisseur = (f) => f.fiche_fournisseur?.nom?.trim() || nomFournisseur(f);
 export const nomChantier = (f) => f.chantiers?.nom?.trim() || SANS_CHANTIER;
@@ -157,7 +161,7 @@ export const aUnPointAVerifier = (p) => p?.niveau === 'danger';
 export function correspondRecherche(f, recherche) {
   const mots = normaliser(recherche).split(/\s+/).filter(Boolean);
   if (!mots.length) return true;
-  const texte = normaliser(`${f.fournisseur ?? ''} ${f.fiche_fournisseur?.nom ?? ''} ${f.numero ?? ''} ${f.chantiers?.nom ?? ''}`);
+  const texte = normaliser(`${f.fournisseur ?? ''} ${f.fiche_fournisseur?.nom ?? ''} ${f.nom_court_fournisseur ?? ''} ${f.numero ?? ''} ${f.chantiers?.nom ?? ''}`);
   return mots.every((m) => texte.includes(m));
 }
 

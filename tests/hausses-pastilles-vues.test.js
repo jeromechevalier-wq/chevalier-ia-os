@@ -11,7 +11,7 @@ const negociations = [{ article_fournisseur_id: 'c', decision_id: 'dc', etat_dis
 
 describe('1 « En discussion » est une vue fournie, les trois vues ne se recoupent pas', () => {
   test('1 quatre vues dans l’ordre du menu ; chaque article est dans une seule des trois vues d’état', () => {
-    assert.deepEqual(VUES_HAUSSES.map((v) => v.nom), ['À traiter', 'À négocier', 'En discussion', 'Tous les prix']);
+    assert.deepEqual(VUES_HAUSSES.map((v) => v.nom), ['À décider', 'À négocier', 'En discussion', 'Tous les prix']);
     const ids = ['a', 'b', 'c'];
     const lect = { aTraiter: new Set(['a']), hausses, negociations };
     const parVue = ['a-traiter', 'a-negocier', 'en-discussion'].map((v) => [...idsDeLaVue(v, ids, lect)]);
@@ -56,12 +56,12 @@ describe('3 la phrase dit la vue ; un vide dû au haut est expliqué', () => {
     assert.equal(t, '1 article fournisseur dans 1 article interne · trié par Dépense ↓ · vue : hausses en discussion (fournisseur contacté, réponse attendue)');
     assert.doesNotMatch(t, /dont|en hausse/);
   });
-  test('3 vue vide à cause de la période ou du chantier du haut : phrase explicite, pas de coche, pas « rien à traiter »', () => {
+  test('3 vue vide à cause de la période ou du chantier du haut : phrase explicite, pas de coche, pas « rien à décider »', () => {
     const p = phraseHausses({ ...base, vue: 'a-traiter', articles: 0, groupes: 0, lignesVue: 0, filtreHaut: true });
-    assert.equal(p.texte, '0 article fournisseur dans la vue « À traiter » avec la période ou le chantier choisis en haut. Élargis-les : il y en a peut-être d’autres.');
+    assert.equal(p.texte, '0 article fournisseur dans la vue « À décider » avec la période ou le chantier choisis en haut. Élargis-les : il y en a peut-être d’autres.');
     assert.equal(p.coche, false);
     const sans = phraseHausses({ ...base, vue: 'a-traiter', articles: 0, groupes: 0, lignesVue: 0, filtreHaut: false });
-    assert.equal(sans.texte, '0 ✓ · Rien à traiter : aucune hausse n’attend de décision.');
+    assert.equal(sans.texte, '0 ✓ · Rien à décider : aucune hausse n’attend de décision.');
     assert.equal(phraseHausses({ ...base, vue: 'en-discussion', articles: 0, groupes: 0, lignesVue: 0 }).texte, '0 ✓ · Aucune hausse en discussion.');
   });
 });

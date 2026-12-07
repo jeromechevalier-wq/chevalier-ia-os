@@ -71,7 +71,7 @@ describe('4 la colonne « État » et la pastille « À négocier » suivent la 
     assert.equal(etatArticle(h, null), 'a_negocier');
     assert.deepEqual([...aNegocier([h, baisse({ article_fournisseur_id: 'a2' })])], ['a1']);
   });
-  test('4 « Prix accepté » reste réservé à un article en hausse ; une décision à revoir (à traiter) n\'est jamais « À négocier »', () => {
+  test('4 « Prix accepté » reste réservé à un article en hausse ; une décision à revoir (à décider) n\'est jamais « À négocier »', () => {
     assert.equal(etatArticle(baisse({ decision: 'acceptee' }), null), null);
     assert.equal(etatArticle(baisse({ en_hausse: true, decision: 'acceptee' }), null), 'accepte');
     assert.deepEqual([...aNegocier([baisse({ decision: 'a_negocier', a_traiter: true, en_hausse: true })])], []);

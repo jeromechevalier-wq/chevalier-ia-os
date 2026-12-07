@@ -76,21 +76,21 @@ async function ouvrir(page, route) {
 test('P3.1 sur tableau/hausses, le menu ne relit pas v_hausses_a_traiter : la vue n’est lue qu’une fois (par l’écran), sans demande « limit=1 »', async ({ page }) => {
   await poserBase(page);
   await ouvrir(page, ROUTE_PRIX);
-  await expect(page.locator('[data-role="a-traiter"]')).toHaveText('À traiter2');
+  await expect(page.locator('[data-role="a-traiter"]')).toHaveText('À décider2');
   await expect(compteurMenu(page)).toBeVisible();
   expect(await compteurs(page, 'v_hausses_a_traiter')).toBe(0);
   expect(await lectures(page, 'v_hausses_a_traiter')).toBe(1);
 });
 
-test('P3.5a rechargement sur tableau/hausses : le menu dit le même nombre que la pastille « À traiter »', async ({ page }) => {
+test('P3.5a rechargement sur tableau/hausses : le menu dit le même nombre que la pastille « À décider »', async ({ page }) => {
   await poserBase(page);
   await ouvrir(page, ROUTE_PRIX);
-  await expect(page.locator('[data-role="a-traiter"]')).toHaveText('À traiter2');
+  await expect(page.locator('[data-role="a-traiter"]')).toHaveText('À décider2');
   await expect(compteurMenu(page)).toHaveText(/^2/);
   await expect(entree(page, ROUTE_PRIX)).toHaveAttribute('data-compteur', '2');
   expect(await compteurs(page, 'v_hausses_a_traiter')).toBe(0);
   await page.reload();
-  await expect(page.locator('[data-role="a-traiter"]')).toHaveText('À traiter2');
+  await expect(page.locator('[data-role="a-traiter"]')).toHaveText('À décider2');
   await expect(compteurMenu(page)).toHaveText(/^2/);
 });
 
@@ -109,7 +109,7 @@ test('P3.5c prix en panne sur tableau/hausses : le compteur du menu s’affiche 
   expect(await compteurs(page, 'v_hausses_a_traiter')).toBe(1);
 });
 
-test('P3.5c2 vue « à traiter » absente (liste illisible) : aucun compteur, jamais un faux 0', async ({ page }) => {
+test('P3.5c2 vue « à décider » absente (liste illisible) : aucun compteur, jamais un faux 0', async ({ page }) => {
   await poserBase(page, { sansATraiter: true });
   await ouvrir(page, ROUTE_PRIX);
   await expect(panneauPrix(page)).toBeVisible();
@@ -227,7 +227,7 @@ test('P3.4 le tableau Prix et hausses affiché est identique (même texte, filtr
   await ouvrir(page, ROUTE_PRIX);
   await expect(panneauPrix(page)).toBeVisible();
   await expect.poll(() => tout(page, 'v_td_chantiers')).toBe(1);
-  await expect(page.locator('[data-role="a-traiter"]')).toHaveText('À traiter2');
+  await expect(page.locator('[data-role="a-traiter"]')).toHaveText('À décider2');
   await expect(panneauPrix(page).locator('[data-action="ouvrir-poids"]')).toContainText('Poids € : A'); // les lectures après affichage sont arrivées
   const texte = await page.locator('.ta-zone').innerText();
   await page.locator('.ta-fb-item[data-filtre="chantier"] .ta-fb-bouton').first().click();
