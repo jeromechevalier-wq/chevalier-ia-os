@@ -1,5 +1,27 @@
 # À faire au début de la prochaine session
 
+## Rapport de la nuit du 07 au 08/12/2026 (lecture des factures)
+
+| Sujet | PR | État |
+|---|---|---|
+| Fiche incomplète : l'écran ne bloque plus, « Réessayer » | 1033 | Fusionnée, en ligne dans l'espace client |
+| Ajout direct d'une facture lu par notre moteur | 1035 | Fusionnée, en ligne dans l'espace client |
+| Lecteur par code, plusieurs documents par PDF (migration 069) | 1036 | Fusionnée, en ligne dans l'espace client |
+| Bouton du moteur de lecture | 1038 | Fusionnée, en ligne dans l'espace client |
+| Fiche facture : page A4 | 1039 | Fusionnée, en ligne dans l'espace client |
+| Factures sur la fiche fournisseur | 1040 | Fusionnée, en ligne dans l'espace client |
+| Page A4 au Courrier | 1041 | Fusionnée, en ligne dans l'espace client |
+| Le client n'est plus pris pour le fournisseur | 1042 | Fusionnée, en ligne dans l'espace client |
+| Tableaux non coupés, bons de livraison, prix imprimés | 1043 | Fusionnée, en ligne dans l'espace client |
+| Test périmé corrigé | 1045 | Corrigé dans la PR, pas encore fusionnée au moment d'écrire |
+| Prix d'article avec son unité | 1037 | Ouverte (brouillon) : à montrer avant fusion |
+| Ménage de l'ancien code de contestation | 952 | Ouverte, en attente |
+| Clé d'API au nom de l'espace | 806 | Ouverte, en attente |
+| Verrou de la Console | 804 | Ouverte, en attente |
+| Audit de sécurité (docs) | 597 | Ouverte, à lire |
+| Relecture des factures déjà lues | aucune | **NON codée**, décision à prendre : action « relire » d'environ 50 lignes, plus une migration pour les factures de l'ancienne lecture |
+| Règles d'interface dites ce soir | cette PR de docs | Notées dans `docs/consignes-ui.md` |
+
 ## Rapport du matin du 07/12/2026 (les négociations)
 
 ### Fusionnées (en place dans le code)

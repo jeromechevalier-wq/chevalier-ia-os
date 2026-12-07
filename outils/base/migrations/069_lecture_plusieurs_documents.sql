@@ -1,5 +1,5 @@
 -- 069 : plusieurs factures ou avoirs dans UN MÊME PDF (lecture des factures, 07/12/2026).
--- PLAN : pas encore appliquée. À installer APRÈS 068 et AVANT le déploiement des fonctions, avec l'accord de Jérôme. Sans elle, la lecture marche comme avant et la première fiche signale les documents restant à saisir.
+-- Installée le 07/12/2026.
 --
 -- Ce que fait ce fichier : le rôle `robot_lecture` peut ajouter, en plus du scan de la fiche qu'il lit, le scan d'un DOCUMENT SUIVANT du même fichier : sans fiche (la base la crée, ou
 -- retrouve celle du même fournisseur et du même numéro), référence '<scan du tri>/<essai>/<rang du document, à partir de 2>', MÊME fichier que le scan du tri, aucun expéditeur.
