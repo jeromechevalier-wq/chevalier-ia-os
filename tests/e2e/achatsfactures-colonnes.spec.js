@@ -63,11 +63,13 @@ test('P8.8 « Colonnes » : une case par colonne, la première ne se décoche pa
   await expect(lignes(page)).toHaveCount(8); // les lignes ne changent pas
   await attendreEcriture(page, 'enregistrer_preference_personne');
   const ecrit = (await appelsPreferences(page)).find((a) => a.fonction === 'enregistrer_preference_personne').corps;
-  expect(ecrit).toEqual({ p_genre: 'colonnes', p_type_liste: 'facture', p_cle: 'defaut', p_contenu: { colonnes: ['fournisseur', 'numero', 'date', 'montant', 'statut', 'decision'], connues: TOUTES } });
+  expect(ecrit).toEqual({ p_genre: 'colonnes', p_type_liste: 'facture', p_cle: 'defaut', p_contenu: { parVue: { 'a-controler': { colonnes: ['fournisseur', 'numero', 'date', 'montant', 'statut', 'decision'], connues: TOUTES } } } });
   await capturer(page, 'P8.8-colonnes-cachees');
-  // même choix dans une autre vue de la liste (D8), puis après rechargement (gardé par personne)
+  // une autre vue de la liste garde ses propres colonnes ; la première retrouve les siennes après rechargement (gardé par personne)
   await page.goto('/?emulateurs=1#/achatsfactures/dev/toutes');
   await expect(titre(page)).toContainText('Toutes les factures');
+  await expect.poll(() => colonnes(page)).toEqual(TOUTES);
+  await page.goto('/?emulateurs=1#/achatsfactures/dev/a-controler');
   await expect.poll(() => colonnes(page)).toEqual(['fournisseur', 'numero', 'date', 'montant', 'statut', 'decision']);
   await page.reload();
   await expect(lignes(page).first()).toBeVisible();
@@ -90,7 +92,7 @@ test('P8.9 l’ordre : les flèches montent et descendent une colonne (jamais au
   expect(await colonnes(page)).toEqual(ordre);
   await expect(lignes(page).first().locator('td').nth(1)).toHaveAttribute('data-role', 'montant'); // les cases suivent les en-têtes
   await attendreEcriture(page, 'enregistrer_preference_personne');
-  expect((await lignesPreferences(page))[0].contenu.colonnes).toEqual(ordre);
+  expect((await lignesPreferences(page))[0].contenu.parVue['a-controler'].colonnes).toEqual(ordre);
   // retour aux colonnes par défaut : la fenêtre reste ouverte et se remet à zéro ; « Appliquer » retire la préférence
   await boutonColonnes(page).click();
   await fenetre(page).getByRole('button', { name: 'Revenir aux colonnes par défaut' }).click();
@@ -170,13 +172,13 @@ test('P8.11 « + Enregistrer comme nouvelle vue… » : un nom ; la vue garde fi
   const colonnesDeLaVue = sansDecision.filter((c) => c !== 'statut');
   expect(await colonnes(page)).toEqual(colonnesDeLaVue);
   await expect.poll(async () => (await lignesPreferences(page)).find((l) => l.cle === 'Locations à contrôler')?.contenu.colonnes).toEqual(colonnesDeLaVue);
-  expect((await lignesPreferences(page)).find((l) => l.genre === 'colonnes').contenu.colonnes).toEqual(sansDecision);
-  // une autre vue : filtres retirés (Q5), les colonnes de la liste ; puis la vue de la personne revient à l'identique
+  expect((await lignesPreferences(page)).find((l) => l.genre === 'colonnes').contenu.parVue['a-controler'].colonnes).toEqual(sansDecision);
+  // une autre vue : filtres retirés (Q5), ses colonnes à elle ; puis la vue de la personne revient à l'identique
   await boutonVue(page).click();
   await menuVues(page).getByRole('menuitem', { name: 'Toutes les factures', exact: true }).click();
   await expect(titre(page)).toContainText('Toutes les factures');
   expect(await texteDe(phrase(page))).not.toContain('ton filtre');
-  expect(await colonnes(page)).toEqual(sansDecision);
+  expect(await colonnes(page)).toEqual(TOUTES);
   await boutonVue(page).click();
   await menuVues(page).getByRole('menuitem', { name: 'Locations à contrôler', exact: true }).click();
   await expect(titre(page)).toContainText('Locations à contrôler');
@@ -357,7 +359,8 @@ test('P8.22 « Colonnes » après un échec de lecture : « Appliquer » ne reti
   await appliquer(page);
   const voulu = TOUTES.filter((c) => c !== 'statut');
   await expect.poll(() => colonnes(page)).toEqual(voulu);
-  await expect.poll(async () => (await lignesPreferences(page))[0].contenu.colonnes).toEqual(voulu);
+  await expect.poll(async () => (await lignesPreferences(page))[0].contenu.parVue?.['a-controler'].colonnes).toEqual(voulu);
+  expect((await lignesPreferences(page))[0].contenu.colonnes).toEqual(SANS_CHANTIER); // l'ancien choix commun est conservé
   const appels = (await appelsPreferences(page)).map((a) => a.fonction);
   expect(appels.slice(-2)).toEqual(['lister_preferences_personnes', 'enregistrer_preference_personne']); // relu, puis écrit
   await expect(page.locator('[data-role="colonnes-info"] [role="tooltip"]')).toHaveCount(0);
@@ -373,7 +376,7 @@ test('P8.23 une lecture lente ne remplace pas un choix fait pendant qu’elle co
   await page.evaluate(() => window.__libererPreferences());
   const voulu = TOUTES.filter((c) => c !== 'statut');
   await expect.poll(() => colonnes(page)).toEqual(voulu); // pas l'ancienne préférence (sans « Chantier ») : le choix fait entre-temps
-  await expect.poll(async () => (await lignesPreferences(page))[0].contenu.colonnes).toEqual(voulu);
+  await expect.poll(async () => (await lignesPreferences(page))[0].contenu.parVue?.['a-controler'].colonnes).toEqual(voulu);
   await capturer(page, 'P8.23-lecture-lente');
 });
 
@@ -397,4 +400,32 @@ test('P8.24 la base refuse un contenu trop gros : le message dit « trop de filt
   await expect(page.locator('.toast-erreur')).toContainText('Cette vue a trop de filtres pour être enregistrée : retire des filtres, puis réessaie.');
   expect(await colonnes(page)).not.toContain('statut'); // le choix reste à l'écran
   expect((await lignesPreferences(page))[0].contenu.colonnes).toEqual(TOUTES); // rien n'a été remplacé
+});
+
+test('CV6 deux écrans, deux vues : chacun relit avant d’écrire, les deux choix restent à la fin', async ({ page }) => {
+  await ouvrir(page);
+  await page.evaluate(async () => {
+    const { creerPreferencesListe } = await import('/js/modules/achatscommun/preferences-listes-ecran.js');
+    window.__lignes = [];
+    const client = { appeler: async (fonction, a) => {
+      if (fonction === 'lister_preferences_personnes') return JSON.parse(JSON.stringify(window.__lignes));
+      window.__lignes = [{ genre: a.p_genre, type_liste: a.p_type_liste, cle: a.p_cle, contenu: a.p_contenu }];
+      return true;
+    } };
+    const zone = document.createElement('div');
+    zone.style.cssText = 'position:fixed;top:0;left:0;z-index:50;display:flex;gap:8px';
+    for (const vue of ['une', 'deux']) {
+      const p = creerPreferencesListe({ typeListe: 'facture', colonnes: [{ id: 'a', libelle: 'A' }, { id: 'b', libelle: 'B' }, { id: 'c', libelle: 'C' }], etatValide: () => true, lireEtat: () => ({}), client, vueFournie: () => ({ id: vue }) });
+      p.bouton.dataset.essai = vue;
+      zone.append(p.bouton);
+      p.charger();
+    }
+    document.body.append(zone);
+  });
+  for (const [vue, colonne] of [['une', 'B'], ['deux', 'C']]) {
+    await page.locator(`[data-essai="${vue}"]`).locator('xpath=descendant-or-self::*[@data-action="colonnes"]').click();
+    await fenetre(page).locator(`li[data-colonne="${colonne.toLowerCase()}"] input`).uncheck();
+    await appliquer(page);
+  }
+  await expect.poll(() => page.evaluate(() => Object.keys(window.__lignes[0]?.contenu.parVue ?? {}))).toEqual(['une', 'deux']);
 });

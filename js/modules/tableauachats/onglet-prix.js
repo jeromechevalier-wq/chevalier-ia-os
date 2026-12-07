@@ -280,24 +280,18 @@ export function rendrePrix(ctx, donnees, filtres) {
   let dessinPret = false; // vrai une fois le tableau prêt à être redessiné sur place (jamais dans le cas « aucun achat »)
   if (vues) {
     if (!vues.prefs) {
-      vues.prefs = creerPreferencesListe({ typeListe: 'hausse', colonnes: COLONNES.map((c) => ({ id: c.cle, libelle: c.titre })), etatValide, nomsFournis: VUES_HAUSSES.map((v) => v.nom), lireEtat: () => vues.lireEtat(), raisonIllisible: BULLE_VUE_ILLISIBLE, pageDeDepart: 0, colonneTriee: () => vues.lireEtat().tri.critere });
+      vues.prefs = creerPreferencesListe({ typeListe: 'hausse', colonnes: COLONNES.map((c) => ({ id: c.cle, libelle: c.titre })), etatValide, nomsFournis: VUES_HAUSSES.map((v) => v.nom), lireEtat: () => vues.lireEtat(), raisonIllisible: BULLE_VUE_ILLISIBLE, pageDeDepart: 0, colonneTriee: () => vues.lireEtat().tri.critere, vueFournie: () => vueParId(vues.vueCourante()) });
       ctx.surArret?.(() => vues.prefs.arreter());
       void vues.prefs.charger();
     }
     prefs = vues.prefs;
     vues.lireEtat = () => etatCourant();
+    vues.vueCourante = () => etat.vue;
     // Les préférences arrivées ou changées : le titre et le tableau sont refaits SUR PLACE (pas de redessin entier de l'onglet : l'avis d'une vue illisible, le détail ouvert et le focus restent).
     prefs.ecouter(() => { if (!racine.isConnected) return; majBoutonVue(); if (dessinPret) dessiner(false); });
   }
   /** Les colonnes du tableau : toutes dans l'ancien onglet ; dans la page à vues, celles que la personne a choisies, dans son ordre. */
-  // La vue « Négociations » montre toujours l'étape de chaque ligne : « État » y est ajoutée en dernier quand la personne l'a masquée (son réglage de colonnes ne change pas).
-  const colonnesAffichees = () => {
-    if (!prefs) return COLONNES;
-    const ids = prefs.ids();
-    const avecEtat = etat.vue === 'negociations' && !ids.includes('etat_rang') ? [...ids, 'etat_rang'] : ids;
-    return avecEtat.map((id) => COLONNES.find((c) => c.cle === id)).filter(Boolean);
-  };
-  // M8 : la vue de l'état gardé ne peut pas s'afficher (vue de la base absente ou en panne) : « Tous les prix » est affichée, l'adresse ne change pas, un avis le dit (jamais « 0 ✓ »).
+  const colonnesAffichees = () => (prefs ? prefs.ids().map((id) => COLONNES.find((c) => c.cle === id)).filter(Boolean) : COLONNES);
   if (vues && !vueLisible(etat.vue, donnees)) {
     vues.avis = `La vue « ${vueParId(etat.vue)?.nom ?? ''} » ne peut pas s’afficher pour le moment : la vue « ${vueParId(VUE_DE_L_ONGLET).nom} » est affichée.`;
     etat.vue = VUE_DE_L_ONGLET; etat.choisi = null; etat.page = 0; vues.avisIllisible = true; prefs.activer(null);
