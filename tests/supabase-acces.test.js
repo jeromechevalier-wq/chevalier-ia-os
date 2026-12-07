@@ -271,7 +271,7 @@ describe('verrou réseau : un appel au réseau n’existe que dans les deux fich
     const s = readFileSync(join(racine, EXCEPTION_INIT), 'utf8');
     assert.equal([...s.matchAll(/\bfetch\s*\(/g)].length, 1);
     assert.match(s, /export const ADRESSE_CONFIG_HEBERGEMENT = '\/__\/firebase\/init\.json';/);
-    assert.match(s, /await charger\(ADRESSE_CONFIG_HEBERGEMENT, \{ cache: 'no-store' \}\)/);
+    assert.match(s, /await charger\(ADRESSE_CONFIG_HEBERGEMENT, essai === 0 \? \{ credentials: 'same-origin' \} : \{ cache: 'no-store' \}\)/); // 1er essai ordinaire (servi par le préchargement de index.html), reprises en no-store
     assert.doesNotMatch(s, /XMLHttpRequest|sendBeacon|\bWebSocket\b|\bEventSource\b|https?:\/\//);
   });
   test('les deux fichiers de la couche ne contiennent aucune adresse en dur (ni http, ni https)', () => {
