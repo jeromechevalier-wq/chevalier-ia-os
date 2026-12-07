@@ -60,7 +60,7 @@
 .page-examiner .retour-liste { margin-right: var(--esp-2); vertical-align: middle; }
 .page-examiner .page-tete h1 { display: inline; }
 /* La colonne de la facture ne dépasse pas la largeur de sa feuille A4 (hauteur disponible / 1,41) : le reste va au tableau des lignes (07/12/2026). */
-.examiner { --pdf-utile: max(360px, (100vh - 175px - var(--h-barres-postes) - var(--h-barre-outils)) / 1.4142 + 40px); display: grid; grid-template-columns: minmax(0, min(var(--part-facture, 60%), var(--pdf-utile))) 12px minmax(580px, 1fr); align-items: start; min-width: 0; }
+.examiner { --pdf-utile: max(360px, (100vh - 115px - var(--h-barres-postes) - var(--h-barre-outils)) / 1.4142 + 24px); display: grid; grid-template-columns: minmax(0, min(var(--part-facture, 60%), var(--pdf-utile))) 12px minmax(545px, 1fr); align-items: start; min-width: 0; }
 .examiner-pdf { min-width: 0; position: sticky; top: calc(var(--h-bandeaux, 0px) + var(--h-barres-postes) + var(--esp-4)); height: calc(100vh - 115px - var(--h-barres-postes) - var(--h-barre-outils)); min-height: 360px; border: 1px solid var(--bordure); border-radius: var(--rayon); background: var(--panneau2); overflow: hidden; }
 .examiner-separateur { align-self: stretch; cursor: col-resize; position: relative; touch-action: none; }
 .examiner-separateur::after { content: ''; position: absolute; top: 0; bottom: 0; left: 5px; width: 2px; border-radius: 2px; background: var(--bordure-forte); }
@@ -77,6 +77,8 @@
 /* Titres de colonnes : même marge que les cases (sans bouton de tri, « .tableau th » n'en a aucune : les titres se touchaient). */
 .examiner-panneau .examiner-bloc[data-bloc='lignes'] { padding-inline: var(--esp-5); }
 .examiner-bloc .tableau-lignes th, .examiner-bloc .tableau-lignes td { padding: var(--esp-3) var(--esp-2); }
+/* Panneau serré : la règle commune des tableaux (os.css) élargirait ces marges ; on les garde petites et on réduit un peu le texte pour que les montants restent entiers. */
+html body .tableau-serre table.tableau-lignes th, html body .tableau-serre table.tableau-lignes td { padding-inline: var(--esp-2); font-size: .92em; }
 .examiner-bloc .tableau-lignes .ct-prix-mention { white-space: normal; }
 /* Intertitre d'un bon de livraison : il ne colle pas en haut comme un titre de colonne. */
 .examiner-bloc .tableau-lignes tbody th { position: static; padding: var(--esp-3); font-weight: var(--poids-moyen); white-space: normal; }
@@ -135,6 +137,9 @@
 .pdf-outils { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--esp-2); padding: var(--esp-2) var(--esp-3); border-bottom: 1px solid var(--bordure); }
 .pdf-lien { display: inline-flex; align-items: center; gap: var(--esp-1); color: var(--lien); font-size: var(--fs-menu); }
 .pdf-zoom { display: inline-flex; align-items: center; gap: var(--esp-2); font-variant-numeric: tabular-nums; }
+/* Colonne du PDF étroite (la place va au tableau des lignes) : la barre passe sur deux rangées basses pour que la feuille reste grande. */
+.examiner-pdf .pdf-outils { row-gap: 0; padding-block: var(--esp-1); }
+.examiner-pdf .pdf-outils button { min-height: 22px; padding-block: 0; }
 .pdf-defilement { flex: 1; min-height: 0; overflow: auto; padding: var(--esp-3); cursor: grab; }
 /* Fiche facture : le cadre a la forme d'une feuille A4 (1 sur racine de 2, marges comprises à part), le plus grand possible dans la place restante. */
 .pdf-a4 { flex: 1; min-height: 0; display: flex; justify-content: center; align-items: flex-start; container-type: size; }

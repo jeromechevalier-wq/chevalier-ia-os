@@ -81,6 +81,7 @@ for (const largeur of [1000, 1280, 1500, 1920]) {
       if (await coquille.getAttribute('data-menu') !== menu) await page.locator('[data-role="bascule-menu"]').first().click();
       await expect(coquille).toHaveAttribute('data-menu', menu);
       await attendreCalme(page);
+      await page.locator('table.tableau-lignes').evaluate((t) => t.scrollIntoView({ block: 'center' }));
       await capture(page, `4-facture-${largeur}-${menu}`);
       await aucunTableauCoupe(page);
       const m = await page.evaluate(() => {

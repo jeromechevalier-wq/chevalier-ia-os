@@ -20,5 +20,5 @@ test('bons : intertitres par position, le frais fixe final hors bon, rien si les
 test('la liste de l’écran dit les mêmes fournisseurs que les règles de lecture par code', () => {
   const regles = REGLES_FOURNISSEURS.filter((r) => r.lire);
   assert.deepEqual([...FOURNISSEURS_AVEC_BONS.regles], regles.map((r) => r.id));
-  assert.deepEqual([...FOURNISSEURS_AVEC_BONS.sirens], regles.flatMap((r) => [...r.sirens]));
+  assert.deepEqual([...FOURNISSEURS_AVEC_BONS.mots], regles.flatMap((r) => [...r.motsNom]));
 });

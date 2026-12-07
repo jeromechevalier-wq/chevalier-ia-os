@@ -76,9 +76,9 @@ describe('séparateur facture / vérifications', () => {
     expect(bornerPart(95, 2400)).toBe(75)
     expect(bornerPart(50, 1440)).toBe(50)
   })
-  test('garde 580 px aux vérifications : le tableau des lignes se lit en entier (07/12/2026)', () => {
+  test('garde 545 px aux vérifications : le tableau des lignes se lit en entier (07/12/2026)', () => {
     const p = bornerPart(75, 900)
-    expect((900 * (100 - p)) / 100 - 12).toBeGreaterThanOrEqual(579)
+    expect((900 * (100 - p)) / 100 - 12).toBeGreaterThanOrEqual(544)
   })
   test('valeur invalide : proportion par défaut', () => {
     expect(bornerPart(NaN, 1440)).toBe(PART_DEFAUT)

@@ -816,7 +816,7 @@ export function rendreExaminer(conteneur, factureId, options = {}) {
     });
     poignee.addEventListener('keydown', (e) => {
       if (e.key !== 'ArrowLeft' && e.key !== 'ArrowRight') return;
-      e.preventDefault(); poser(part + (e.key === 'ArrowRight' ? PAS_CLAVIER : -PAS_CLAVIER)); fin();
+      e.preventDefault(); poser(bornerPart(part, grille.clientWidth) + (e.key === 'ArrowRight' ? PAS_CLAVIER : -PAS_CLAVIER)); fin();
     });
     // La largeur de la page décide (menu ouvert ou replié compris) ; la part choisie n'est pas écrasée par un passage dans une fenêtre étroite.
     observateurLargeur?.disconnect();

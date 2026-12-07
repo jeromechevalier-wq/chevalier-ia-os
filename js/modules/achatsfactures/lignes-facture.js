@@ -2,7 +2,8 @@
 // Décision du propriétaire (exception à la règle « – ⓘ », pour une colonne ENTIÈRE sans objet) : « Remise » seulement si une ligne en a une ; « TVA » seulement avec au moins deux taux.
 
 /** Les fournisseurs dont on sait lire les bons (copie de functions/src/base/lecture-factures/fournisseurs/ : un test vérifie qu'elles disent la même chose). */
-export const FOURNISSEURS_AVEC_BONS = Object.freeze({ regles: Object.freeze(['simc']), sirens: Object.freeze(['339445868']) });
+// La facture est reconnue par la règle notée à la lecture, ou (lecture plus ancienne) par le nom du fournisseur : aucun numéro d'entreprise écrit dans l'écran.
+export const FOURNISSEURS_AVEC_BONS = Object.freeze({ regles: Object.freeze(['simc']), mots: Object.freeze(['simc']) });
 export const BULLE_BL_NON_RELEVE = 'Numéro de BL pas relevé lors de la lecture de cette facture';
 
 const tauxConnu = (l) => (l.taux_tva === null || l.taux_tva === undefined || l.taux_tva === '' ? null : Number(l.taux_tva));
@@ -44,4 +45,5 @@ export function intertitres(bons, nbLignes) {
   return titres;
 }
 
-export const aDesBonsLisibles = (f) => FOURNISSEURS_AVEC_BONS.regles.includes(f?.extraction?.regle_fournisseur) || FOURNISSEURS_AVEC_BONS.sirens.includes(f?.fournisseur_siren);
+export const aDesBonsLisibles = (f) => FOURNISSEURS_AVEC_BONS.regles.includes(f?.extraction?.regle_fournisseur)
+  || String(f?.fournisseur ?? '').toLowerCase().split(/[^a-z0-9]+/).some((m) => FOURNISSEURS_AVEC_BONS.mots.includes(m));

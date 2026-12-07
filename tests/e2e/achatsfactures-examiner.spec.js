@@ -215,8 +215,8 @@ test('E1 un clic sur une carte ouvre l\'Examiner : PDF dessiné, champs, trois l
   // B9 (règle du 02/12/2026) : plus aucun « — » dans les champs ni dans les lignes. PR A d'Achats (A.5) : plus de ligne « Envoyée par » ; le « – ⓘ » d'une case vide est vu sur une facture sans numéro (test B9 ci-dessous).
   await expect(bloc(page, 'champs').locator('[data-champ="expediteur"]')).toHaveCount(0);
   expect(await bloc(page, 'champs').innerText()).not.toMatch(/Envoyée par|—/);
-  // Une ligne SANS remise n'est pas une donnée manquante (décision du 02/12/2026) : « — » comme avant, pas un ⓘ par ligne.
-  await expect(bloc(page, 'lignes').locator('td[data-libelle="Remise"]')).toHaveText(['—', '—', '—']);
+  // Facture sans aucune remise : pas de colonne « Remise » (décision du 07/12/2026), donc aucun ⓘ par ligne non plus.
+  await expect(bloc(page, 'lignes').locator('td[data-libelle="Remise"]')).toHaveCount(0);
   await expect(bloc(page, 'lignes').locator('[data-role="donnee-manquante"]')).toHaveCount(0);
   await bloc(page, 'lignes').scrollIntoViewIfNeeded();
   await capturer(page, info, 'B9-facture-champs');
