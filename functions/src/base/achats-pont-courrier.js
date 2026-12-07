@@ -12,6 +12,7 @@
 // Idempotence (critère 4.3) : on cherche d'abord (source_nom, source_ref) ; sinon on insère ; si deux appels se croisent, l'index unique refuse le second (23505), rattrapé sous un POINT DE
 // SAUVEGARDE (la transaction reste vivante), puis on cherche de nouveau. Jamais `on conflict do nothing` (il masquerait un vrai doublon et ne rendrait pas la ligne existante).
 import { ErreurPorte } from './porte-requetes.js';
+import { factureDuMemeFichier } from './facture-meme-fichier.js';
 
 /** La liste FERMÉE de ce que Courrier appelle chez Achats (critère 4.10). */
 export const APPELS_COURRIER_VERS_ACHATS = Object.freeze(['recevoir']);
@@ -27,6 +28,7 @@ export const MESSAGES_ACHATS_COURRIER = Object.freeze({
   facture_rangee: 'Rangé dans Factures › À valider',
   facture_rangee_court: 'Rangé dans Factures',
   facture_lien: 'Voir la facture →',
+  facture_deja_la: 'Déjà dans Factures : rien n\'a été créé en double',
   bl_range: 'Rangé comme BL',
 });
 
@@ -104,6 +106,15 @@ export async function recevoirPieceCourrier(cx, { stockage, bucket, piece, etiqu
     const l = await trouverOuInserer(cx, SQL_BL_EXISTANT, SQL_BL_AJOUT, [SOURCE_NOM_COURRIER, ref],
       [SOURCE_NOM_COURRIER, ref, p.courriel_id, p.id, relatif, p.nom_fichier ?? null, contentType, p.recu_le]);
     return { id: l.id, fiche_id: null, texte: MESSAGES_ACHATS_COURRIER.bl_range, texte_court: MESSAGES_ACHATS_COURRIER.bl_range, lien_libelle: null, lien_cible: null, action_suivante: null };
+  }
+  // Le MÊME FICHIER est déjà dans Achats (ajout direct, autre courrier…) : aucune seconde fiche, on désigne celle qui existe. La pièce déjà rangée par ce courrier garde sa fiche.
+  const deja = (await cx.interroger(SQL_SCAN_EXISTANT, [SOURCE_NOM_COURRIER, ref])).rows[0]
+    ? null : await factureDuMemeFichier(cx, { stockage, bucket, contenu: source.contenu });
+  if (deja && lienInterneValide(`achatsfactures/examiner/${deja.facture_id}`)) {
+    return {
+      id: deja.id, fiche_id: deja.facture_id, texte: MESSAGES_ACHATS_COURRIER.facture_deja_la, texte_court: MESSAGES_ACHATS_COURRIER.facture_rangee_court,
+      lien_libelle: MESSAGES_ACHATS_COURRIER.facture_lien, lien_cible: `achatsfactures/examiner/${deja.facture_id}`, action_suivante: null,
+    };
   }
   const s = await trouverOuInserer(cx, SQL_SCAN_EXISTANT, SQL_SCAN_AJOUT, [SOURCE_NOM_COURRIER, ref],
     [SOURCE_NOM_COURRIER, ref, relatif, ref, 'lecture non branchée']);

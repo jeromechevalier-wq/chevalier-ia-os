@@ -54,6 +54,8 @@ export function creerClientIA({ cle, fetchImpl = globalThis.fetch, url = URL_OPE
         jetons_sortie: u.completion_tokens ?? null,
         cout_dollars: typeof u.cost === 'number' ? u.cost : null,
         duree_ms,
+        // Réponse COUPÉE par le plafond de sortie : le JSON est incomplet, à ne jamais ranger.
+        tronquee: j.choices?.[0]?.finish_reason === 'length' || j.choices?.[0]?.native_finish_reason === 'max_tokens',
         // PR 7b : l'identifiant de l'appel chez OpenRouter et le modèle réellement servi (ligne `couts_ia` : source_ref et modèle).
         id: typeof j.id === 'string' ? j.id.slice(0, 120) : null,
         modele: typeof j.model === 'string' ? j.model.slice(0, 120) : null,

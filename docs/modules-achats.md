@@ -28,6 +28,8 @@ Par les workflows n8n, avec un ticket à usage unique, via `js/os/actions-metier
 - La base rend une fiche **déjà décidée (acceptée, refusée) ou archivée** (même fournisseur et même numéro) : c'est un refus (409 côté assistant), « Une facture de ce fournisseur avec ce numéro existe déjà (ajoutée le …). Ouvre-la pour vérifier. », avec le lien.
 - La base rend une fiche **« à valider » déjà existante** et le workflow le signale (`deja_connue` ou `fiche_relue`) : c'est un succès, « Facture déjà connue : sa lecture a été mise à jour avec ce nouveau document. », et la liste est rechargée. Sans ce signal, la fiche est traitée comme ajoutée.
 
+**Ajout direct par notre moteur (07/12/2026)** : « + Facture » (action `achats_ajouter_facture` de la porte) et `ajouter_facture_achat` passent par `functions/src/base/ajout-facture.js` quand l'interrupteur `lecture_factures_moteur` de l'espace vaut `notre_code` ET que la clé OpenRouter de l'espace existe. Le PDF est rangé et la fiche créée tout de suite ; la routine `achatsLireFacturesCourrier` (toutes les 2 minutes) la lit ensuite (3 essais au plus, espacés de 8 minutes, 1 heure puis 6 heures avant l'abandon, chaque appel noté dans `couts_ia`). Au plus 60 ajouts par personne et par heure et 200 par jour pour l'espace. L'écran demande d'abord à la porte, sans envoyer le contenu (taille et empreinte), si le fichier est déjà là et quel chemin prendre ; une erreur à cette question mène à n8n. Une panne de la liste du stockage ne bloque ni l'ajout ni le Courrier (le contrôle est alors sauté et journalisé). En attendant, la fiche dit « Lecture en cours » (puis « Pas lue » si la lecture ne vient pas). Sinon, l'envoi à n8n ci-dessus reste. Dans les deux cas, un fichier au contenu identique déjà présent dans Achats (ajout direct, Courrier ou ancien envoi) ne crée pas de seconde fiche. Avec notre moteur, un AUTRE fichier de la même facture (même fournisseur, même numéro) crée une seconde fiche, signalée par le contrôle de doublon : il ne met pas à jour la première.
+
 ## Réglages de connexion
 
 Réglages > « Connexion à la base » (visible du propriétaire seul). Le code n'écrit aucune adresse ni clé : tout vient de ces réglages.
@@ -251,7 +253,7 @@ Liste vivante : `.github/A-FAIRE.md` (parties « modules Achats »). En bref :
 - ouverture aux clients (réglage de la base par client, règle de la plateforme pour `base_parametres`, fonction du badge côté plateforme) ;
 - essai de bout en bout avec un vrai badge (tout est testé avec un faux réseau) ;
 - droit d'accès du compte de service dédié à la fonction du badge ;
-- pastille « Destinataire » des factures (reste « indisponible ») ;
+- (fait le 07/12/2026) contrôle « Destinataire » des factures : il lit Réglages > Mon espace > Identité légale (SIREN obligatoire), l’ancien champ `identite_destinataire` en secours et pour ses noms acceptés et mots d’adresse ; écran et assistant. Les textes de « Nos contrôles » sont courts, sans lignes « Bientôt » ;
 - favoris : la nouvelle table remplace les anciennes étoiles, qui sont à refaire.
 - application Factures : modifier le nom, le SIREN, l'adresse et l'e-mail d'un fournisseur depuis sa fiche (aucune action serveur n'existe pour cela), historique d'IBAN avec « changé par qui », modification d'un article ; le bâtiment du village et le menu ouvrent encore la liste, pas l'appli.
 

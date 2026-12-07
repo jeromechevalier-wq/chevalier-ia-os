@@ -17,7 +17,7 @@ import { creerZonePdf } from './pdf-lecteur.js';
 import { chargement as chargementListe, etatErreur, etatVide } from './composants.js';
 import { controlerFacture, alertesAffichees, problemeLecture, synthese, normaliserIban, sirenDe, controlesApresDecision, factureDeFournisseurEssai, CONFIRMATION_IBAN_FAUX_AILLEURS } from './controles.js';
 import { etiquetteTest } from '../achatscommun/essai.js';
-import { identiteEspace } from '../achatscommun/identite-espace.js';
+import { chargerIdentiteEspace } from '../achatscommun/identite-espace.js';
 import { enDepassement, enDiscussion, petitsBandeaux, bandeauxFacture, depassementsParLigne, mentionLigne, confirmationAccepter, messagePrixAccepte, corpsLigne, TITRE_ACCEPTER_PRIX, MESSAGE_A_NEGOCIER, MESSAGE_DEJA_A_NEGOCIER, TEXTES as TEXTES_NEGOCIER, discussionEnCours, negociationEnCoursOuverte, remplaceNegociationTerminee, PHRASE_CLOTURE, TITRE_CLORE, TITRE_REMPLACER, PHRASE_REMPLACEMENT } from '../achatscommun/a-negocier.js';
 import { fenetreResultat } from '../achatscommun/fenetre-resultat.js';
 import { recompterNegociations, recompterHaussesATraiter } from '../achatscommun/periode-base.js';
@@ -28,16 +28,16 @@ import { alerteNomFournisseur, offreRouverture, offreLiaison, construireCorps, m
   BULLE_AUCUN_CHANTIER, BULLE_AGENCE_MANQUANTE, MENTION_REPRISE, AIDE_ACCEPTER_GRISE, AIDE_SANS_CHANTIER, PHRASE_ARCHIVEE, PHRASE_LIAISON_ARCHIVEE, TEXTE_CONFIRMATION,
   offreChangementChantier, MESSAGE_CHANTIER_CHANGE, RAISON_CHANGEMENT_SUPABASE, PHRASE_MEME_CHANTIER, CODES_CHANGEMENT_PERIME } from './decision.js';
 import { filtrerOptions, optionsChantiers, optionsAgences, preselectionAgence, champsAgenceDepuis, decouperSurligne, libelleAgence, repriseProposable, phraseChantierFerme, libelleChantier, LETTRES_FILTRE } from './agences.js';
-import { AVERTISSEMENT_COURT, INFO_COMPTE, BIENTOT } from './explications.js';
 import { fenetreControles, fenetreMotif, fenetreAgence, fenetreNouveauChantier, fenetreLiaison, fenetreChangementChantier, fenetreIbanFauxAilleurs, MESSAGE_PAR_DEFAUT } from './fenetres.js';
 import { partDepuisPosition, bornerPart, lirePartMemorisee, PAS_CLAVIER, PART_MIN, PART_MAX, CLE_STOCKAGE } from './separateur.js';
 import { dessinerEtatAcces } from './ecran.js';
 import { navigateurDocuments } from '../achatscommun/navigateur-documents.js';
-import { LIBELLE_STATUT, actionArchivage, textesArchivage, euros, eurosFacture, dateFr, dateHeureFr, estAvoir, nomFournisseur, nomFournisseurAffiche, DUREE_MESSAGE, BULLES_FACTURE } from './logique.js';
+import { LIBELLE_STATUT, actionArchivage, textesArchivage, euros, eurosFacture, dateFr, dateHeureFr, estAvoir, nomFournisseur, nomFournisseurAffiche, DUREE_MESSAGE, BULLES_FACTURE, lecturePasFinie } from './logique.js';
 import { prixAvecUnite } from '../achatscommun/prix-unite.js';
 
 const CLASSE_STATUT = { a_valider: 'badge-attention', acceptee: 'badge-succes', refusee: 'badge-retard' };
 const MESSAGE_LECTURE = 'Impossible de charger cette facture. Vérifie ta connexion, puis réessaie.';
+const MESSAGE_AFFICHAGE = 'Impossible d’afficher cette facture. Réessaie.';
 const MESSAGE_INTROUVABLE = 'Cette facture est introuvable : elle a peut-être été retirée.';
 const ICONE_ETAT = { ok: 'circle-check', alerte: 'triangle-alert', anomalie: 'circle-x', indisponible: 'info' };
 const TEXTE_ETAT = { ok: 'Tout va bien', alerte: 'À vérifier', anomalie: 'Anomalie', indisponible: 'Non vérifié' };
@@ -180,7 +180,20 @@ export function rendreExaminer(conteneur, factureId, options = {}) {
    *  C4 (02/12/2026) : le contrôle du prix (051) ne retarde JAMAIS l'affichage de la page : il part dès que la facture est lue, EN MÊME TEMPS que les autres lectures (R4),
    *  la page s'affiche sans l'attendre, le bandeau arrive ensuite (appliquerPrix).
    *  `attendrePrix` : seulement après un geste sur le prix (à négocier, accepter le nouveau prix, noter un résultat), où le bandeau à jour EST ce que la personne attend. */
-  async function charger(silencieux, ecrit = null, { attendrePrix = false } = {}) {
+  let messageErreur = MESSAGE_LECTURE; // gardé : un redessin ultérieur (le navigateur « N sur M ») montre le même message
+  async function charger(silencieux, ecrit = null, options = {}) {
+    const lecturePage = lirePage(silencieux, ecrit, options);
+    const n = numeroLecture; // pris par `lirePage` avant sa première attente
+    try { await lecturePage; } catch (e) { if (vivant && n === numeroLecture) enPanne(e); }
+  }
+  /** Filet : une erreur imprévue (lecture, calcul ou dessin) donne un message et « Réessayer », jamais un « Chargement… » sans fin. */
+  function enPanne(e) {
+    console.error('Facture : chargement ou affichage impossible', e);
+    d = null; lecture = 'erreur'; messageErreur = MESSAGE_AFFICHAGE;
+    remplir(racine, retour, etatErreur(messageErreur, () => charger(false)));
+    surRendu?.({ etat: 'erreur', f: null });
+  }
+  async function lirePage(silencieux, ecrit = null, { attendrePrix = false } = {}) {
     const n = ++numeroLecture;
     if (!silencieux) { lecture = 'chargement'; rendre(); }
     const dn = donnees();
@@ -199,7 +212,7 @@ export function rendreExaminer(conteneur, factureId, options = {}) {
       if (e?.code === 'reconnexion') { etatAcces = 'reconnexion'; rendre(); return; }
       console.warn('Facture : lecture impossible', e?.code ?? e?.message);
       if (silencieux && d) { peutEtreAncienne = true; rendre(); return; }
-      lecture = 'erreur'; rendre(); return;
+      lecture = 'erreur'; messageErreur = MESSAGE_LECTURE; rendre(); return;
     }
     if (!vivant || n !== numeroLecture) return;
     if (!f) { d = null; lecture = 'introuvable'; rendre(); return; }
@@ -211,14 +224,14 @@ export function rendreExaminer(conteneur, factureId, options = {}) {
     if (!attendrePrix) void controle.then((prixLu) => appliquerPrix(prixLu, c));
     const siren = f.fournisseur_siren ?? sirenDe(f.extraction);
     const iban = f.iban_normalise ?? normaliserIban(f.extraction?.iban);
-    const [li, me, ai, ib, ch, ag, fx, es, te, rp] = await Promise.allSettled([
+    const [li, me, ai, ib, ch, ag, fx, es, te, rp, qui] = await Promise.allSettled([
       dn.listerLignes(f.id),
       siren ? dn.listerMemeFournisseur(siren, f.id) : Promise.resolve([]),
       siren && iban ? dn.listerMemeIbanAilleurs(iban, siren, f.id) : Promise.resolve([]),
       dn.listerIbansConfirmes(), dn.listerChantiers(), dn.listerAgences(), typeof dn.listerIbansFaux === 'function' ? dn.listerIbansFaux(iban) : Promise.resolve([]),
       typeof dn.listerEssais === 'function' ? dn.listerEssais() : Promise.resolve(null),
       typeof dn.lireTestFacture === 'function' ? dn.lireTestFacture(f.id) : Promise.resolve(null),
-      f.statut === 'a_valider' && !repriseFaite && typeof dn.lireReprise === 'function' ? dn.lireReprise(f.id) : Promise.resolve(null)]);
+      f.statut === 'a_valider' && !repriseFaite && typeof dn.lireReprise === 'function' ? dn.lireReprise(f.id) : Promise.resolve(null), chargerIdentiteEspace()]);
     if (!vivant || n !== numeroLecture) return;
     if (attendrePrix) {
       const prixLu = await controle;
@@ -226,7 +239,7 @@ export function rendreExaminer(conteneur, factureId, options = {}) {
       if (c === numeroControle) { prix = prixLu.prix; lettres = prixLu.lettres; prixEnCours = false; }
     }
     const val = (r) => (r.status === 'fulfilled' ? r.value : null);
-    d = { f, lignes: val(li), meme: val(me), ailleurs: val(ai), ibans: val(ib), faux: val(fx), essais: val(es), tests: val(te), chantiers: val(ch), agences: val(ag), memeEnEchec: me.status === 'rejected' };
+    d = { f, lignes: val(li), meme: val(me), ailleurs: val(ai), ibans: val(ib), faux: val(fx), essais: val(es), tests: val(te), chantiers: val(ch), agences: val(ag), memeEnEchec: me.status === 'rejected', identite: val(qui) };
     lecture = 'ok'; peutEtreAncienne = false;
     // Suggestion d'agence : seulement si la personne n'a encore rien choisi (et que son choix existe encore sinon).
     if (choixAgence && d.agences && !d.agences.some((a) => a.id === choixAgence.id)) { choixAgence = null; agenceReprise = false; }
@@ -321,9 +334,9 @@ export function rendreExaminer(conteneur, factureId, options = {}) {
   const essaiDe = (f) => factureDeFournisseurEssai(f, d?.essais ?? null);
   // A64 : l'étiquette [TEST] de la facture : lue dans v_factures_test (036) ; sans la vue, son fournisseur de test (affichage seulement).
   const estFactureTest = (f) => (d?.tests ? d.tests.has(f.id) : essaiDe(f));
-  const controlesDe = () => controlerFacture(d.f, d.meme, d.ailleurs, d.lignes, d.ibans, identiteEspace(), d.faux, { fournisseurEssai: essaiDe(d.f) });
+  const controlesDe = () => controlerFacture(d.f, d.meme, d.ailleurs, d.lignes, d.ibans, d.identite ?? null, d.faux, { fournisseurEssai: essaiDe(d.f) });
   // Règle du 02/12/2026 (« – » suivi d'un ⓘ) : un champ que la lecture n'a pas trouvé montre « – ⓘ » ; `bulle` dit pourquoi (par défaut : « Non lu sur la facture. »).
-  const ligneChamp = (libelle, valeur, cle, bulle = BULLES_FACTURE.nonLu) => h('div', { class: 'champ-lu', dataset: { champ: cle } }, h('span', { class: 'etiquette' }, libelle), h('span', { class: 'valeur-lue' }, ouManque(valeur, bulle, libelle)));
+  const ligneChamp = (libelle, valeur, cle, bulle = lecturePasFinie(d?.f)?.bulle ?? BULLES_FACTURE.nonLu) => h('div', { class: 'champ-lu', dataset: { champ: cle } }, h('span', { class: 'etiquette' }, libelle), h('span', { class: 'valeur-lue' }, ouManque(valeur, bulle, libelle)));
 
   function blocChamps(f) {
     const x = f.extraction?.fournisseur ?? null;
@@ -370,10 +383,8 @@ export function rendreExaminer(conteneur, factureId, options = {}) {
       h('span', { class: 'controle-texte' }, h('b', {}, c.titre), h('span', { class: 'controle-etat' }, ` · ${TEXTE_ETAT[c.etat] ?? c.etat}`), h('span', { class: 'controle-phrase' }, c.phrase)));
     return h('section', { class: 'carte-section examiner-bloc', dataset: { bloc: 'controles' }, id: 'nos-controles' },
       h('h2', {}, 'Nos contrôles'), h('p', { class: 'aide', dataset: { role: 'synthese' } }, synthese(controles, decidee)),
-      h('ul', { class: 'liste-controles' }, controles.filter((c) => !c.bientot).map(ligne)),
-      h('ul', { class: 'liste-controles bientot' }, BIENTOT.map((b) => h('li', { class: 'controle controle-bientot', dataset: { controle: b.id } }, h('span', { class: 'controle-icone', 'aria-hidden': 'true' }, icone('info', { taille: 18 })), h('span', { class: 'controle-texte' }, h('b', {}, b.titre), h('span', { class: 'controle-etat' }, ' · Bientôt'))))),
-      d.memeEnEchec ? h('p', { class: 'erreur', role: 'alert' }, 'L’historique du fournisseur n’a pas pu être lu : les contrôles qui en dépendent ne sont pas faits.') : null,
-      h('p', { class: 'aide' }, INFO_COMPTE), h('p', { class: 'aide' }, AVERTISSEMENT_COURT),
+      h('ul', { class: 'liste-controles' }, controles.map(ligne)),
+      d.memeEnEchec ? h('p', { class: 'erreur', role: 'alert' }, 'Historique du fournisseur illisible : contrôles liés non faits') : null,
       h('button', { type: 'button', class: 'bouton bouton-secondaire', dataset: { action: 'nos-controles' }, onclick: () => fenetreControles() }, icone('info', { taille: 16 }), 'Nos contrôles anti-arnaque'));
   }
 
@@ -771,7 +782,7 @@ export function rendreExaminer(conteneur, factureId, options = {}) {
     const controles = controlesDe();
     const probleme = problemeLecture(f);
     return h('div', { class: 'examiner-panneau', dataset: { role: 'panneau-verifications' } },
-      probleme ? h('p', { class: 'erreur', role: 'alert', dataset: { role: 'probleme-lecture' } }, probleme) : null,
+      probleme ? h('p', { class: lecturePasFinie(f)?.etat === 'en_cours' ? 'aide' : 'erreur', role: 'alert', dataset: { role: 'probleme-lecture' } }, probleme) : null,
       blocDecision(), blocChamps(f), blocLignes(), blocControles(controles));
   }
 
@@ -796,7 +807,7 @@ export function rendreExaminer(conteneur, factureId, options = {}) {
 
   function rendre() {
     if (!vivant) return;
-    dessiner();
+    try { dessiner(); } catch (err) { enPanne(err); return; }
     surRendu?.({ etat: etatAcces === 'chargement' || (etatAcces === 'connecte' && lecture === 'chargement') ? 'chargement' : etatAcces !== 'connecte' ? 'acces' : lecture === 'ok' && d ? 'ok' : lecture === 'erreur' ? 'erreur' : 'introuvable', f: lecture === 'ok' && d ? d.f : null });
   }
 
@@ -806,7 +817,7 @@ export function rendreExaminer(conteneur, factureId, options = {}) {
       compteur: d ? h('span', { class: 'compteur-liste' }, h('span', { class: `badge ${CLASSE_STATUT[d.f.statut] ?? ''}`, dataset: { role: 'statut' } }, LIBELLE_STATUT[d.f.statut] ?? d.f.statut), d.f.numero ? ` N° ${d.f.numero}` : '') : null });
     if (etatAcces === 'chargement' || (etatAcces === 'connecte' && lecture === 'chargement')) { remplir(racine, tete, chargementListe()); return; }
     if (etatAcces !== 'connecte') { const z = h('div', {}); dessinerEtatAcces(z, etatAcces, (forcer) => verifier(forcer)); remplir(racine, tete, z); return; }
-    if (lecture === 'erreur') { remplir(racine, tete, etatErreur(MESSAGE_LECTURE, () => charger(false))); return; }
+    if (lecture === 'erreur') { remplir(racine, tete, etatErreur(messageErreur, () => charger(false))); return; }
     if (lecture === 'introuvable' || !d) { remplir(racine, tete, etatVide(MESSAGE_INTROUVABLE, { action: h('a', { class: 'bouton bouton-secondaire', href: lien('achatsfactures/liste') }, 'Retour aux factures') })); return; }
     const grille = h('div', { class: 'examiner', dataset: { onglet, role: 'examiner-grille' }, style: { '--part-facture': `${part}%` } });
     const onglets = h('div', { class: 'examiner-onglets', role: 'tablist', 'aria-label': 'Partie de la page' }, [['facture', 'Facture'], ['verifications', 'Vérifications']].map(([id, lib]) => h('button', {

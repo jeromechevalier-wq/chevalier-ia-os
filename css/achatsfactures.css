@@ -82,9 +82,13 @@
 .controle-ok .controle-icone { color: var(--succes); }
 .controle-alerte .controle-icone { color: var(--attention); }
 .controle-anomalie .controle-icone { color: var(--retard); }
-.controle-indisponible .controle-icone, .controle-bientot { color: var(--texte2); }
-.controle-explique { padding: var(--esp-3) 0; border-top: 1px solid var(--bordure); }
-.controle-explique p { margin: var(--esp-1) 0; }
+.controle-indisponible .controle-icone { color: var(--texte2); }
+.controle-carte { border: 1px solid var(--bordure); border-radius: 8px; padding: var(--esp-3); }
+.controle-carte h3, .controle-carte p { margin: var(--esp-1) 0; }
+.controle-carte h3 { font-weight: 600; }
+.controle-cas { display: flex; gap: var(--esp-2); align-items: flex-start; padding-left: var(--esp-2); }
+.controle-cas b { color: var(--attention); }
+.controle-cas.controle-anomalie b { color: var(--retard); }
 .dialogue-controles .dialogue-corps { max-height: 70vh; overflow-y: auto; }
 .actions-decision { display: flex; flex-wrap: wrap; gap: var(--esp-3); margin-top: var(--esp-3); }
 /* Décision d'une facture : trois cadres (Ta décision, Chantier, Agence), dessins validés les 05/12 et 07/12/2026. Couleurs : variables du thème seulement (clair et sombre). */

@@ -444,6 +444,22 @@ export function creerStockageGcs({ obtenir } = {}) {
     return getStorage();
   });
   return {
+    /** Les fichiers rangés sous `prefixe` dont le CONTENU est identique (empreinte MD5 tenue par Cloud Storage : rien n'est téléchargé). Rend leurs noms complets. */
+    async memeContenu(bucket, prefixe, contenu) {
+      const md5 = createHash('md5').update(contenu).digest('base64');
+      const [fichiers] = await (await storage()).bucket(bucket).getFiles({ prefix: prefixe });
+      return fichiers.filter((f) => f.metadata?.md5Hash === md5).map((f) => f.name);
+    },
+    /** Les mêmes, quand on n'a que la taille et le SHA-256 : seuls les fichiers de CETTE taille (20 au plus) sont téléchargés et comparés. */
+    async memeEmpreinte(bucket, prefixe, { taille, empreinte }) {
+      const [fichiers] = await (await storage()).bucket(bucket).getFiles({ prefix: prefixe });
+      const noms = [];
+      for (const f of fichiers.filter((x) => Number(x.metadata?.size) === taille).slice(0, 20)) {
+        const [octets] = await f.download();
+        if (createHash('sha256').update(octets).digest('hex') === empreinte) noms.push(f.name);
+      }
+      return noms;
+    },
     async ecrire(bucket, nom, contenu, { contentType, remplacer }) {
       const fichier = (await storage()).bucket(bucket).file(nom);
       try {
@@ -568,15 +584,16 @@ export function creerAccesBase({ ouvrirConnexion, maintenant = Date.now, comptes
  *  - serviceCourrier : { executer(appelant, demande), actions } (base/courrier-actions.js, PR 3 du Courrier), facultatif, même règle ;
  *  - serviceLecture : { executer(appelant, demande), actions } (base/lecture-courrier.js, PR 7b : l'action `achats_lancer_lecture_courrier`, écran seulement), facultatif, même règle. La route /action sert PLUSIEURS services, chacun
  *    avec sa liste fermée : une action `courrier_*` n'est jamais servie par le service des Achats ni l'inverse, et la voie n8n n'ouvre jamais le Courrier (refus avant la base).
+ *  - serviceAjout : { executer, actions } (base/ajout-facture.js : l'action `achats_ajouter_facture`, écran seulement), facultatif, même règle ;
  *  - comptesEssaiABlanc : les comptes qui peuvent demander un essai à blanc (en-tête X-Porte-Essai-A-Blanc, voir plus haut) ; vide (défaut) = personne. Un service dit quelles actions
  *    se font à blanc par sa liste fermée `actionsABlanc` (absente = aucune) ; il doit recevoir la MÊME liste de comptes (il ouvre lui-même sa transaction).
  */
-export function creerGestionnaireBasePorte({ lireConfiguration, lireCleN8n, verifierJeton, estCompteAutorise, ouvrirConnexion, stockage, serviceAchats = null, serviceCourrier = null, serviceLecture = null, comptesEssaiABlanc = [], originesParDefaut = originesDuSite, maintenant = Date.now, journal = () => {} }) {
+export function creerGestionnaireBasePorte({ lireConfiguration, lireCleN8n, verifierJeton, estCompteAutorise, ouvrirConnexion, stockage, serviceAchats = null, serviceCourrier = null, serviceLecture = null, serviceAjout = null, comptesEssaiABlanc = [], originesParDefaut = originesDuSite, maintenant = Date.now, journal = () => {} }) {
   const titulairesABlanc = comptesEssaiABlancPropres(comptesEssaiABlanc);
   const { dansTransaction } = creerAccesBase({ ouvrirConnexion, maintenant, comptesEssaiABlanc: titulairesABlanc });
   /** Actions permises par la route /action : la liste fermée de chaque service (aucune sans service). Un nom ne peut appartenir qu'à UN service (le premier déclaré le garde). */
   const serviceParAction = new Map();
-  for (const [service, prefixe] of [[serviceAchats, null], [serviceCourrier, 'courrier_'], [serviceLecture, 'achats_lancer_lecture_']]) {
+  for (const [service, prefixe] of [[serviceAchats, null], [serviceCourrier, 'courrier_'], [serviceLecture, 'achats_lancer_lecture_'], [serviceAjout, 'achats_ajouter_']]) {
     if (!Array.isArray(service?.actions)) continue;
     for (const nom of service.actions) {
       if (prefixe && !nom.startsWith(prefixe)) continue;          // un service à préfixe ne sert que ses propres actions (courrier_* ; achats_lancer_lecture_*)

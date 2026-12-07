@@ -193,7 +193,7 @@ test('P6.5 facture sans fournisseur reconnu : l’onglet du NOM LU sur la factur
   await cliquerLigne(page, 'a3');
   await expect(actif(page)).toHaveAttribute('title', 'Fournisseur inconnu');
   expect(await noms(page)).toEqual(['Ferronnerie …fiche à créer', 'Fournisseur …']);
-  expect(await sousNoms(page)).toEqual(['Fiche fournisseur', '20/11/2026']);
+  await expect.poll(() => sousNoms(page)).toEqual(['Fiche fournisseur', '20/11/2026']); // le nom du sous-onglet arrive avec la facture lue
 });
 
 test('P6.6 un seul chemin pour ouvrir : le menu « … » > Examiner et la touche Entrée donnent le même onglet que le clic ; le bouton « … » lui-même n’ouvre rien', async ({ page }) => {
@@ -461,4 +461,15 @@ test('P6.19 interrupteur livré (allumé), SANS crochet : `liste` = la page à v
   await page.locator('.menu-pop').getByRole('menuitem', { name: /Archivées/ }).click();
   expect(await hash(page)).toBe('#/achatsfactures/liste/archivees');
   await capture(page, 'P6.19-interrupteur-livre');
+});
+
+test('2 extraction réduite : l’onglet d’un fournisseur sans fiche ouvre la facture et « Créer la fiche »', async ({ page }) => {
+  const extraction = { date: '2026-11-20', iban: null, numero: 'FQ-100', echeance: null, total_ht: 100, total_ttc: 120, total_tva: 20, fournisseur: { nom: 'Ferronnerie du Verdon', siren: null, siret: null } };
+  await demarrer(page, { options: { retouches: { a12: { extraction, fournisseur_siren: null } } } });
+  await versLaListe(page);
+  await cliquerLigne(page, 'a12');
+  await expect(page.locator('[data-action="accepter"]')).toBeVisible();
+  await sousOnglet(page, 'Fiche fournisseur').click();
+  await page.locator('[data-action="creer-fiche"]').click();
+  await expect(page.getByRole('dialog')).toBeVisible();
 });
