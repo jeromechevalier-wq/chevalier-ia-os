@@ -7,7 +7,7 @@ import { negociationDe } from './negociations-lignes.js';
 
 /** Du plus urgent au moins urgent (décision du propriétaire du 03/12/2026) : le rang sert à choisir l'état d'une ligne de plusieurs articles ET au tri de la colonne. */
 export const ORDRE_ETATS = Object.freeze(['a_traiter', 'a_negocier', 'en_discussion', 'refusee', 'accord', 'accepte']);
-/** Les mots (15 caractères au plus ; jamais la couleur seule). */
+/** Les mots (courts ; jamais la couleur seule). « Négociation terminée » sert aux deux fins (accord, refusee). */
 export const MOTS_ETATS = Object.freeze({
   a_traiter: 'À décider', accepte: 'Prix accepté',
   a_negocier: LIBELLES_ETAT_DISCUSSION.a_negocier, en_discussion: LIBELLES_ETAT_DISCUSSION.en_discussion, accord: LIBELLES_ETAT_DISCUSSION.accord, refusee: LIBELLES_ETAT_DISCUSSION.refusee,
@@ -43,7 +43,11 @@ export function etatArticle(hausse, neg) {
 }
 
 /** « 2 à décider · 1 à négocier » : les comptes par état, du plus urgent au moins urgent, en minuscules. */
-export const detailEtats = (comptes) => ORDRE_ETATS.filter((e) => comptes[e] > 0).map((e) => `${comptes[e]} ${MOTS_ETATS[e].charAt(0).toLowerCase()}${MOTS_ETATS[e].slice(1)}`).join(' · ');
+export function detailEtats(comptes) {
+  const parMot = new Map(); // deux états au même mot se comptent ensemble
+  for (const e of ORDRE_ETATS) if (comptes[e] > 0) parMot.set(MOTS_ETATS[e], (parMot.get(MOTS_ETATS[e]) ?? 0) + comptes[e]);
+  return [...parMot].map(([mot, n]) => `${n} ${n > 1 && mot === MOTS_ETATS.accord ? 'négociations terminées' : `${mot.charAt(0).toLowerCase()}${mot.slice(1)}`}`).join(' · ');
+}
 
 /**
  * L'état d'une ligne de la liste (un article ou un groupe d'articles). `ids` : les articles de la ligne.
@@ -65,6 +69,6 @@ export function etatLigne(ids, hausses, negociations) {
   for (const e of etatsDesArticles(ids, hausses, negociations).values()) { comptes[e] = (comptes[e] ?? 0) + 1; total += 1; }
   if (!total) return null;
   const cle = ORDRE_ETATS.find((e) => comptes[e] > 0);
-  const plus = total - comptes[cle];
+  const plus = total - ORDRE_ETATS.filter((e) => MOTS_ETATS[e] === MOTS_ETATS[cle]).reduce((n, e) => n + (comptes[e] ?? 0), 0);
   return { cle, rang: ORDRE_ETATS.indexOf(cle), libelle: `${MOTS_ETATS[cle]}${plus ? ` +${plus}` : ''}`, classe: CLASSES_ETATS[cle], plus, bulle: plus ? detailEtats(comptes) : '', comptes };
 }

@@ -59,7 +59,7 @@ export const fichierDecisionsHausses = (decisions) => ({
 });
 
 /** Négociation des hausses (048) : TOUT l'historique des résultats notés (un résultat remplacé reste, avec sa date d'archivage). Aucune adresse e-mail (prénoms comme les décisions). */
-export const LIBELLES_RESULTAT_CSV = Object.freeze({ obtenu: 'Accord obtenu', refuse: 'Le fournisseur refuse' });
+export const LIBELLES_RESULTAT_CSV = Object.freeze({ obtenu: 'Négociation terminée', refuse: 'Négociation terminée (sans nouveau prix)' });
 export const fichierResultatsDecisions = (resultats) => ({
   nom: 'resultats-negociations',
   entetes: ['Noté le', 'Fournisseur', 'Référence', 'Désignation', 'Résultat', 'Prix convenu', 'Accord valable jusqu’au', 'Note', 'Dernier prix facturé', 'Date du dernier prix facturé', 'Prix moyen sur 12 mois', 'Mois couverts', 'Par', 'Par où', 'Remplacé le', 'Remplacé par', 'Somme remboursée'],

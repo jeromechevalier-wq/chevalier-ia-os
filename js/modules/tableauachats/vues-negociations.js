@@ -62,7 +62,7 @@ export function vueLisible(v) {
 export function texteCriteres(c) {
   const etats = Array.isArray(c?.etats) ? c.etats : [];
   if (etats.length === 0) return 'tous les états';
-  return `État = ${jointure(etats.map((e) => LIBELLES_ETAT_DISCUSSION[e] ?? String(e)))}`;
+  return `État = ${jointure([...new Set(etats.map((e) => LIBELLES_ETAT_DISCUSSION[e] ?? String(e)))])}`;
 }
 
 /** Un filtre ajouté en toutes lettres : le « : » devient « = » pour Fournisseur, Prix facturé, Prix convenu, Surcoût sur un an (deux) et État ; les autres gardent leurs mots. */

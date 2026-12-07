@@ -153,6 +153,9 @@
 .nf-historique { display: grid; gap: var(--esp-2); }
 .nf-historique p { margin: 0; }
 .nf-historique-liste { margin: var(--esp-1) 0 0; padding-left: var(--esp-5); color: var(--texte2); overflow-wrap: anywhere; }
+.nf-terminees summary { cursor: pointer; font-weight: var(--poids-moyen); }
+.nf-terminees-liste { list-style: none; margin: var(--esp-2) 0 0; padding: 0; display: grid; gap: var(--esp-4); overflow-wrap: anywhere; }
+.nf-terminee p { margin: 0 0 var(--esp-1); }
 .nf-libelle, .nf-sous, .nf-raison { color: var(--texte2); font-size: var(--fs-petit); }
 .nf-sous { display: block; }
 .nf-raison { overflow-wrap: anywhere; }

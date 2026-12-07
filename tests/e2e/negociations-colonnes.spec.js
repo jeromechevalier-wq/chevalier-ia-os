@@ -49,14 +49,14 @@ test('P8.17 Négociations (page à vues) : « Colonnes » cache et déplace les 
   await expect(lignes(page)).toHaveCount(total);
   await expect.poll(async () => (await appelsPreferences(page)).filter((a) => a.fonction === 'enregistrer_preference_personne').length).toBe(1);
   expect((await lignesPreferences(page))[0]).toMatchObject({ genre: 'colonnes', type_liste: 'negociation', cle: 'defaut', contenu: { colonnes: choisies } });
-  // un filtre ajouté (État = Refusée) et un tri, puis « + Enregistrer comme nouvelle vue… »
+  // un filtre ajouté (État = Négociation terminée) et un tri, puis « + Enregistrer comme nouvelle vue… »
   await ecran(page).locator('[data-action="filtres"]').click();
   await page.locator('.dialogue-filtres [data-groupe="etat"] .liste-a-cases-bouton').click();
   await cocherFiltre(page.locator('.dialogue-filtres input[data-cle="etats"][data-valeur="refusee"]'));
   await page.getByRole('button', { name: 'Appliquer' }).click();
   await ecran(page).locator('th[data-colonne="prix_avant"] button.tri').click();
   const phraseVoulue = await texteDe(phrase(page));
-  expect(phraseVoulue).toContain('+ ton filtre : État = Refusée');
+  expect(phraseVoulue).toContain('+ ton filtre : État = Négociation terminée');
   expect(phraseVoulue).toContain('trié par Prix facturé');
   const nombre = await lignes(page).count();
   await boutonVue(page).click();
