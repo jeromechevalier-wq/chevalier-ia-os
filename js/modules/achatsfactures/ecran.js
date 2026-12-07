@@ -186,7 +186,7 @@ export function rendreEcran(conteneur, { filtre = null, vues = null } = {}) {
   const donnees = () => creerDonnees({ client: clientBase(), actions: actionsBase() });
   const favoris = creerMagasinFavoris((genre, cle) => donnees().basculerFavori(genre, cle));
   // PR P8 (page à vues seulement) : les colonnes choisies et les vues enregistrées de la personne (lecture facultative, la liste ne l'attend pas).
-  const prefs = dev ? creerPreferencesListe({ typeListe: 'facture', colonnes: COLONNES, etatValide, nomsFournis: VUES_FACTURES.map((v) => v.nom), lireEtat: () => etatCourant(), raisonIllisible: BULLE_VUE_ILLISIBLE, colonneTriee: () => tri.critere }) : null;
+  const prefs = dev ? creerPreferencesListe({ typeListe: 'facture', colonnes: COLONNES, etatValide, nomsFournis: VUES_FACTURES.map((v) => v.nom), lireEtat: () => etatCourant(), raisonIllisible: BULLE_VUE_ILLISIBLE, colonneTriee: () => tri.critere, vueFournie: () => vueParId(vueId) }) : null;
 
   const compteur = dev ? h('div', { class: 'zone-phrase', 'aria-live': 'polite' }) : h('span', { class: 'compteur-liste', 'aria-live': 'polite' });
   const zoneTitre = dev ? h('div', { class: 'zone-titre-vue' }) : null;
