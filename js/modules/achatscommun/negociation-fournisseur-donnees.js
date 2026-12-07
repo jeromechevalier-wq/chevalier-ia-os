@@ -14,6 +14,7 @@ import { periodeAchats, poserPeriodeAchats } from './periode.js';
 import { fenetrePeriode } from './courbe-prix.js';
 import { lettresFournisseurs } from './lettres.js';
 import { enLigne } from './negociation-fournisseur.js';
+import { lireAvoirsFournisseur } from './negociation-fournisseur-avoir.js';
 
 const acces = () => import('../../os/acces-base.js');
 export const VUE_FACTURES_FOURNISSEURS = 'v_td_fournisseurs_factures';
@@ -101,12 +102,13 @@ export async function lireNegociationFournisseur(fournisseurId, client) {
   const nom = lignes.find((l) => l.fournisseur)?.fournisseur ?? '';
   const articles = lignes.filter((l) => l.etat === 'a_negocier').map((l) => l.article_fournisseur_id).filter(Boolean);
   await periodePrete(c);
-  const [t, k, f, j, d] = await Promise.allSettled([
+  const [t, k, f, j, d, a] = await Promise.allSettled([
     lireTotauxNegociations(c),
     articles.length ? lireCalculsSurcout(articles, c) : Promise.resolve(new Map()),
     lireLettresFournisseurs([{ fournisseur_id: id, fournisseur: nom }], c),
     lireJournalNegociation(lignes.map((l) => l.article_fournisseur_id), c),
     lireDiscussionsArticles(lignes.map((l) => l.article_fournisseur_id).filter(Boolean), c), // état, contact, note, origine et somme remboursée (052, 053), terminées comprises ; facultatif
+    articles.length ? lireAvoirsFournisseur(id, c) : Promise.resolve({ lecture: 'ok', lignes: [] }), // « Avoir envisageable » (066) ; facultatif
   ]);
   const lettres = f.status === 'fulfilled' ? f.value : { lettres: lettresFournisseurs([], null, [{ fournisseur_id: id, fournisseur: nom }]), fiables: false };
   const calculs = k.status === 'fulfilled' ? k.value : null;
@@ -116,6 +118,7 @@ export async function lireNegociationFournisseur(fournisseurId, client) {
     totaux: t.status === 'fulfilled' ? t.value.parFournisseur.get(id) ?? null : null,
     calculs,
     lettres: lettres.lettres, lettresFiables: lettres.fiables, mois: periodeAchats(),
+    avoirs: a.status === 'fulfilled' ? a.value : { lecture: 'panne', lignes: [] },
     journal: j.status === 'fulfilled' ? j.value : { evenements: [], tronque: false, lu: false },
     discussions: d.status === 'fulfilled' ? { lecture: d.value.absente ? 'absente' : 'ok', lignes: d.value.lignes } : { lecture: 'panne', lignes: [] },
   };
