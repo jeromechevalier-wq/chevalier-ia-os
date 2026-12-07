@@ -180,6 +180,17 @@ export function preselectionAgence(extraction, agences, memeFournisseur = null) 
   return null;
 }
 
+// ------------------------------------------------------------------ reprise après une réouverture (068)
+/** Ce qui peut encore être proposé parmi l'agence et le chantier d'avant la réouverture : une agence active (fusionnée : sa cible), un chantier qui accepte des factures.
+ *  Le reste vaut null (champ laissé comme d'habitude), jamais une erreur. */
+export function repriseProposable(reprise, agences, chantiers) {
+  const a = reprise?.etablissement_id ? agences?.find((x) => x.id === reprise.etablissement_id) : null;
+  const e = a ? agenceEffective(a, agences) : null;
+  const agence = e && agencesProposables(agences).some((x) => x.id === e.id) ? e : null;
+  const c = reprise?.chantier_id ? chantiers?.find((x) => x.id === reprise.chantier_id) : null;
+  return { agence, chantier: c && chantierAcceptable(c) ? c : null };
+}
+
 // ------------------------------------------------------------------ création d'une agence
 /** Ce que l'IA a lu sur la facture, pour pré-remplir la fenêtre « Créer l'agence » (le nom de l'agence est laissé vide : à choisir). */
 export function champsAgenceDepuis(extraction) {

@@ -23,6 +23,8 @@ export const COLONNES_FOURNISSEURS = ['id', 'siren', 'nom', 'statut'];
 export const TABLE_LIGNES_FACTURE = 'lignes_facture';
 // Négociation des hausses, partie 2 (02/12/2026) : `id` = l'identifiant de la ligne, pour retrouver celles qui dépassent le prix de référence (prix en rouge).
 export const COLONNES_LIGNE = ['id', 'position', 'reference_fournisseur', 'designation', 'quantite', 'unite', 'prix_unitaire_ht', 'remise_pct', 'montant_ht', 'taux_tva'];
+export const VUE_REPRISE = 'v_reprise_reouverture';
+export const COLONNES_REPRISE = ['facture_id', 'chantier_id', 'etablissement_id'];
 export const DOSSIER_PDF = 'factures';
 export const SECONDES_LIEN_PDF = 600;
 
@@ -81,6 +83,12 @@ export function creerDonneesExaminer({ client, actions }) {
     return r.lignes;
   }
 
+  /** Agence et chantier d'avant la dernière réouverture (068), ou null (jamais rouverte). Lève une erreur si la vue est absente ou illisible : l'écran garde alors son comportement ordinaire. */
+  async function lireReprise(factureId) {
+    const r = await valeur(client).lire(VUE_REPRISE, { colonnes: COLONNES_REPRISE, filtres: [['facture_id', 'eq', factureId]], tri: ['facture_id'] });
+    return r.lignes[0] ?? null;
+  }
+
   /** Confirmations d'IBAN (actives et révoquées). Lève une erreur si la lecture échoue ou est incomplète : les contrôles d'IBAN ne passent alors jamais au vert. */
   async function listerIbansConfirmes() {
     const c = valeur(client);
@@ -127,6 +135,6 @@ export function creerDonneesExaminer({ client, actions }) {
   // La note seule (053) : sa propre phrase quand la base ne l'a pas (celle de `geste` parle d'accepter le nouveau prix : fausse ici).
   const noterSuivi = (corps) => noterSuiviGeste(corps, valeur(actions));
 
-  return { lireFacture, listerMemeFournisseur, listerMemeIbanAilleurs, listerChantiers, listerAgences, listerLignes, listerIbansConfirmes, listerIbansFaux, listerEssais, lireTestFacture, lienPdf, decider, creerAgence, creerChantier, archiver, desarchiver, rouvrir, relier,
+  return { lireFacture, listerMemeFournisseur, listerMemeIbanAilleurs, listerChantiers, listerAgences, listerLignes, lireReprise, listerIbansConfirmes, listerIbansFaux, listerEssais, lireTestFacture, lienPdf, decider, creerAgence, creerChantier, archiver, desarchiver, rouvrir, relier,
     changerChantier, estSupabase, lireDepassements, lireDiscussions, lireDiscussionsDeFacture, lireNegociations, lireLettres, mettreANegocier, accepterPrix, noterResultat, noterSuivi };
 }
