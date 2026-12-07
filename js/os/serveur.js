@@ -45,6 +45,11 @@ export function serveurDuNavigateur(w = globalThis) {
 
 export const estServeurTest = (w = globalThis) => serveurDuNavigateur(w) === SERVEUR_TEST;
 
+/** Titre de l'onglet : « <nom> TEST » sur le serveur de test (une seule fois), le nom tel quel ailleurs. TOUT code qui écrit le titre de la page passe par ici (verrouillé par un test). */
+export function titreOnglet(nom, w = globalThis) {
+  return !estServeurTest(w) || / TEST$/.test(nom) ? nom : `${nom} TEST`;
+}
+
 /**
  * Modules montrés sur le serveur de test (J5, décision de Jérôme du 06/12/2026) : Achats et Courrier seulement. Devis, Village, Console, Affaires, etc. n'existent pas
  * sur le site de test (leurs fonctions sont aussi refusées côté serveur : functions/src/securite/environnements.js, onCallProduction).

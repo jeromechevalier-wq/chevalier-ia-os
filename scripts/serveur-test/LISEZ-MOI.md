@@ -24,6 +24,16 @@ Pour une maison qui a sa propre base (Cloud SQL) : un second site Hosting, une s
 
 **Retour arrière** (dans cet ordre) : supprimer les deux secrets de test ; supprimer le compte SQL de test (à la main, jamais par migration) ; supprimer le compte de service de test et ses droits ; supprimer le site (`firebase hosting:sites:delete`) ; retirer le domaine de test des domaines autorisés et de la clé web. La production n'est jamais touchée par ces gestes.
 
+## Le nom d'espace : données et badge
+Les comptes sont partagés entre la production et le test, et leur badge ne porte qu'**une** mention d'espace : celle de la production. Dans le secret `BASE_PORTE_TEST` :
+
+| Champ | Contenu |
+|---|---|
+| `espace` | l'espace des **données** de la base d'essai |
+| `espace_badge` (facultatif) | l'espace que portent les badges des comptes (celui de la production) |
+
+Avec `espace_badge`, la porte de test accepte ce badge (et plus un badge au nom de `espace`) ; une valeur mal formée ferme toute la porte de test. `connexion-base.json` porte alors, dans `espace`, **la valeur de `espace_badge`** (c'est ce que la page compare au badge). On ne change jamais le badge des comptes, et la porte de production ignore ce champ.
+
 ## Publier le site de test (la PR 5 en automatisera le lancement)
 ```
 PROJET=<projet> SITE_TEST=<projet>-test node scripts/serveur-test/verifier-site.js
