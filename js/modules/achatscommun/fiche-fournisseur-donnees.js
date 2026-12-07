@@ -10,6 +10,7 @@ import { lireEssais } from './essai.js';
 import { attendreNomsCourts, invaliderNomsCourts } from './noms-courts.js';
 import { lireSurcoutUnFournisseur, lireSurcoutMois, lireDetailFournisseur } from './surcout-fournisseurs-donnees.js';
 import { lireNegociationFournisseur } from './negociation-fournisseur-donnees.js';
+import { creerGestesNegociation } from './negociation-fournisseur-gestes.js';
 import { champsFournisseurModifies, champsAgenceModifies, corpsAjoutAgence, preparerModeEmploi } from './fiche-fournisseur-logique.js';
 
 /** Les tables et colonnes de la fiche : les MÊMES que js/modules/achatsfactures/donnees-examiner.js et donnees.js (verrou : tests/achats-fiche-fournisseur.test.js). */
@@ -140,8 +141,9 @@ export function creerDonneesFiche({ client, actions, chargerIbansConfirmes, char
   // Négociation des hausses (PR B2) : le cadre « À négocier chez ce fournisseur ». Lectures seules (vues de la migration 048 et 047, déjà dans la liste de la porte) ; une lecture qui échoue LÈVE
   // une erreur : le cadre dit « Les négociations n'ont pas pu être lues » avec « Réessayer ».
   const lireNegociation = (id) => lireNegociationFournisseur(id, valeur(client));
+  const gestesNegociation = creerGestesNegociation({ client, actions }); // contact, suivi et résultat du cadre (PR 2a)
 
-  return { lireFournisseurs, lireModeEmploi, gestesIban, lireSurcoutFournisseur, lireSurcoutMois: lireSurcoutMoisFournisseur, lireDetailSurcout, lireNegociation, peutModifierFiches, enregistrerFournisseur, enregistrerEssai, enregistrerAgence, ajouterAgence };
+  return { lireFournisseurs, lireModeEmploi, gestesIban, lireSurcoutFournisseur, lireSurcoutMois: lireSurcoutMoisFournisseur, lireDetailSurcout, lireNegociation, gestesNegociation, peutModifierFiches, enregistrerFournisseur, enregistrerEssai, enregistrerAgence, ajouterAgence };
 }
 
 // ———————————— Écran Fournisseurs (A53) : les trois lectures que la fiche attend, pour un écran qui n'a pas celles de l'application Factures.
