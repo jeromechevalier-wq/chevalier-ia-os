@@ -61,6 +61,8 @@
 .courrier-reglages-section .badge-succes { background: color-mix(in srgb, var(--succes) 20%, transparent); color: var(--succes); }
 .courrier-reglages-zone { display: flex; flex-direction: column; gap: var(--esp-4); min-width: 0; }
 .courrier-reglages-section td, .courrier-reglages-section th { vertical-align: middle; }
+/* `.tableau th` n'a pas de marge (elle vient d'ordinaire du bouton de tri) : ici les en-têtes sont de simples textes, ils reprennent la marge des cellules. */
+.courrier-reglages-section .tableau th { padding: var(--esp-3) var(--esp-5); }
 .courrier-reglages-section td.col-actions, .courrier-reglages-section th.col-actions { text-align: right; white-space: nowrap; }
 .courrier-reglages-numero, .courrier-reglages-note { color: var(--texte2); font-size: var(--fs-petit); }
 .courrier-reglages-debut, .courrier-reglages-nom { font-weight: var(--poids-moyen); overflow-wrap: anywhere; }

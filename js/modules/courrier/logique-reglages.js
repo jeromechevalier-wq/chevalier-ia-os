@@ -4,7 +4,7 @@ import { etiquettesActives } from './logique.js';
 
 export const TEXTES_REGLAGES = Object.freeze({
   reglesTitre: 'Règles du tri',
-  reglesAide: 'Une règle propose une étiquette quand l’objet d’un e-mail commence par ton texte (majuscules, minuscules et accents ne comptent pas). Le bilan vient des tris déjà validés.',
+  reglesAide: 'Une règle propose une étiquette quand l’objet d’un e-mail commence par ton texte (majuscules, minuscules et accents ne comptent pas). Le bilan compte les pièces déjà triées avec la règle ; «\u00a0corrigée\u00a0» veut dire que l’étiquette a été changée au moment du tri.',
   colSi: 'Si l’objet commence par',
   colEtiquette: 'Étiquette',
   colBilan: 'Bilan',
@@ -57,12 +57,14 @@ export function libelleModuleCible(module) {
   return m ? m.charAt(0).toUpperCase() + m.slice(1) : null;
 }
 
-/** « N justes sur M » (une règle sans pièce triée : null, l'écran montre « – » et un ⓘ). Aucun pourcentage, aucun score. */
+/** « 13 pièces · 1 corrigée » : les pièces triées avec la règle, puis (seulement s'il y en a) celles dont l'étiquette a été changée au tri (triées moins justes).
+ *  Une règle sans pièce triée : null, l'écran montre « – » et un ⓘ. Aucun pourcentage, aucun score. */
 export function bilanRegle(nbJustes, nbTriees) {
   const m = entierOuNull(nbTriees);
   if (!m) return null;
-  const n = Math.min(entierOuNull(nbJustes) ?? 0, m);
-  return `${n} ${n > 1 ? 'justes' : 'juste'} sur ${m}`;
+  const corrigees = m - Math.min(entierOuNull(nbJustes) ?? 0, m);
+  const pieces = `${m} ${m > 1 ? 'pièces' : 'pièce'}`;
+  return corrigees ? `${pieces} · ${corrigees} ${corrigees > 1 ? 'corrigées' : 'corrigée'}` : pieces;
 }
 
 /** Une ligne de v_courrier_regles_etat, mise en forme. Les lignes sans identifiant ou sans numéro sont écartées par `reglesDeLignes`. */

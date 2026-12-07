@@ -10,20 +10,21 @@ import { bilanRegle, regleDeLigne, reglesDeLignes, sansPieceDuMois, lignesEtique
 const racine = fileURLToPath(new URL('..', import.meta.url));
 const lire = (f) => readFileSync(`${racine}${f}`, 'utf8');
 
-test('9.4 le bilan est « N justes sur M » ; une règle sans pièce triée n’a pas de bilan (« – » + ⓘ à l’écran) ; jamais de pourcentage', () => {
-  assert.equal(bilanRegle(90, 90), '90 justes sur 90');
-  assert.equal(bilanRegle(12, 13), '12 justes sur 13');
-  assert.equal(bilanRegle(1, 3), '1 juste sur 3');
-  assert.equal(bilanRegle(0, 3), '0 juste sur 3');
+test('9.4 le bilan est « N pièces », plus « · K corrigée(s) » seulement s’il y en a ; une règle sans pièce triée n’a pas de bilan (« – » + ⓘ à l’écran) ; jamais de pourcentage', () => {
+  assert.equal(bilanRegle(90, 90), '90 pièces');
+  assert.equal(bilanRegle(12, 13), '13 pièces · 1 corrigée');
+  assert.equal(bilanRegle(1, 3), '3 pièces · 2 corrigées');
+  assert.equal(bilanRegle(1, 1), '1 pièce');
+  assert.equal(bilanRegle(0, 1), '1 pièce · 1 corrigée');
   assert.equal(bilanRegle(0, 0), null);
   assert.equal(bilanRegle(null, null), null);
-  assert.equal(bilanRegle(5, 3), '3 justes sur 3', 'N ne dépasse jamais M');
+  assert.equal(bilanRegle(5, 3), '3 pièces', 'jamais de nombre de corrigées négatif');
   assert.ok(!/%/.test(bilanRegle(9, 10)));
 });
 
 test('9.1 une ligne de la vue des règles est mise en forme ; sans identifiant ou sans numéro elle est écartée ; l’ordre est celui des numéros', () => {
   const l = { regle_id: 'r3', numero: '3', debut_objet: ' FA- ', etiquette: 'facture', etiquette_nom: 'Facture', module_cible: 'achats', nb_triees: 90, nb_justes: 90 };
-  assert.deepEqual(regleDeLigne(l), { id: 'r3', numero: 3, debut: ' FA- ', etiquette: 'facture', etiquetteNom: 'Facture', module: 'achats', bilan: '90 justes sur 90' });
+  assert.deepEqual(regleDeLigne(l), { id: 'r3', numero: 3, debut: ' FA- ', etiquette: 'facture', etiquetteNom: 'Facture', module: 'achats', bilan: '90 pièces' });
   assert.equal(regleDeLigne({ numero: 1 }), null);
   assert.equal(regleDeLigne({ regle_id: 'x' }), null);
   assert.deepEqual(reglesDeLignes([{ ...l, regle_id: 'r9', numero: 9 }, l, { numero: 2 }]).map((r) => r.numero), [3, 9]);

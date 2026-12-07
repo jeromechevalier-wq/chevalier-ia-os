@@ -114,16 +114,22 @@ test('9.3 retirer : confirmation « Retirer la règle n° … ? » ; Annuler ne 
   expect(await appelsVers(page, '/action/courrier_retirer_regle')).toEqual([{ regle_id: REGLES()[1].regle_id }]);
 });
 
-test('9.4 bilan « N justes sur M » (« 90 justes sur 90 », « 12 justes sur 13 ») ; une règle sans pièce triée montre « – » + ⓘ avec son texte ; aucun pourcentage', async ({ page }) => {
+test('9.4 bilan « 90 pièces », « 13 pièces · 1 corrigée » ; une règle sans pièce triée montre « – » + ⓘ avec son texte ; aucun pourcentage', async ({ page }) => {
   await ouvrir(page);
-  await expect(regles(page).nth(0).locator('[data-role="bilan"]')).toHaveText('90 justes sur 90');
-  await expect(regles(page).nth(1).locator('[data-role="bilan"]')).toHaveText('12 justes sur 13');
+  await expect(regles(page).nth(0).locator('[data-role="bilan"]')).toHaveText('90 pièces');
+  await expect(regles(page).nth(1).locator('[data-role="bilan"]')).toHaveText('13 pièces · 1 corrigée');
   const vide = regles(page).nth(2).locator('[data-role="bilan"]');
   await expect(vide).toHaveAttribute('data-etat', 'vide');
   await expect(vide).toContainText('–');
   await vide.locator('button[data-role="info"]').click();
   await expect(vide.locator('[data-role="bulle-bilan"]')).toHaveText('Cette règle n’a encore servi à aucune pièce triée : pas de bilan pour l’instant.');
   await capturer(page, '9.4-bilan-et-tiret');
+  // les en-têtes sont alignés sur les cellules (même marge à gauche)
+  const marge = (cible) => cible.evaluate((e) => getComputedStyle(e).paddingLeft);
+  for (const id of ['reglages-courrier-regles', 'reglages-courrier-etiquettes']) {
+    const zone = sec(page, id);
+    expect(await marge(zone.locator('thead th').first())).toBe(await marge(zone.locator('tbody td').first()));
+  }
   await expect(sec(page, 'reglages-courrier-regles')).not.toContainText('%');
 });
 
