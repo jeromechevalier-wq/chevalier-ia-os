@@ -8,7 +8,7 @@ import { rendreHauteur } from './hauteur-retenue.js';
 import { creerMagasinPostes } from './postes.js';
 import { creerBarrePostes } from './barre-postes.js';
 import { creerBarreSousPostes } from './barre-sous-postes.js';
-import { entreesAllumees, appliquerRouteSure, cibleDeFermeture, cibleSansOnglet, creerPostesDeEcran, familleAffichee, pageParDefaut } from './postes-coque.js';
+import { cleDeChoseDeRoute, entreesAllumees, appliquerRouteSure, cibleDeFermeture, cibleSansOnglet, creerPostesDeEcran, familleAffichee, pageParDefaut } from './postes-coque.js';
 import { modulesDuPortail, PORTAIL_DEVIS_ACTIF } from './portail.js';
 import { modeTestAllume, definirModeTest, surModeTest } from './mode-test.js';
 import { connexionNeutre, maisonNeutre, nomAfficheMaison, logoMaison } from './identite-maison.js';
@@ -624,6 +624,8 @@ export function monterCoquille(racine, compte, { surDeconnexion, apis = new Map(
   };
   window.addEventListener('hashchange', surDepart);
 
+  const originesOnglets = new Map(); // clé d'onglet de chose -> chemin de l'entrée du menu allumée quand il s'est ouvert
+  let entreeAllumee = null; // l'entrée allumée par la dernière page affichée
   function activer(route) {
     // Décisions 7 et 8 (05/12/2026) : la recherche du haut et le « + » sont sur TOUTES les pages ; seules les « applications de module » (en-tête à elles) n'ont pas la barre.
     const modeAppli = PAGES_APPLICATION.includes(route);
@@ -634,7 +636,15 @@ export function monterCoquille(racine, compte, { surDeconnexion, apis = new Map(
     coquille.classList.toggle('outils-defilent', route === 'devis/editeur' || route.startsWith('devis/editeur/') || route.startsWith('devis/voir/'));
     if (!avecOutils) coquille.classList.remove('recherche-ouverte');
     // La surbrillance du menu et le rattachement d'un onglet à son entrée partagent la même règle (postes-coque.js, entreesAllumees).
-    const allumees = entreesAllumees(route, descriptionsEntrees(), ROUTES_SOUS_ENTREE);
+    // Décision du 07/12/2026 : une chose ouverte en onglet garde allumée l'entrée d'où on l'a ouverte (notée à l'ouverture, oubliée à la fermeture de l'onglet) ; à froid, le repli est `entreeMenu`.
+    const cleChose = cleDeChoseDeRoute(route);
+    let origine = null;
+    if (cleChose) {
+      if (!magasinPostes.trouver(cleChose)) originesOnglets.set(cleChose, entreeAllumee);
+      origine = originesOnglets.get(cleChose) ?? null;
+    }
+    const allumees = entreesAllumees(route, descriptionsEntrees(), ROUTES_SOUS_ENTREE, origine);
+    entreeAllumee = entrees.find((_, i) => allumees[i])?.dataset.chemin ?? null;
     entrees.forEach((a, i) => {
       a.classList.toggle('actif', allumees[i]);
       if (allumees[i]) a.setAttribute('aria-current', 'page'); else a.removeAttribute('aria-current');
