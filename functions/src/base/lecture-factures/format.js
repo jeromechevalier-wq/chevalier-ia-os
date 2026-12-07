@@ -54,7 +54,7 @@ async function trierPdf(o) {
   if (xml) {
     try {
       const objet = lireXmlSur(xml.octets);
-      if (estCii(objet)) return { format: FORMATS.FACTURX, raison: 'XML de facture intégré au PDF.', pages: lu.pages, xml_nom: xml.nom, xml_octets: xml.octets };
+      if (estCii(objet)) return { format: FORMATS.FACTURX, raison: 'XML de facture intégré au PDF.', pages: lu.pages, scanne: lu.texte.length < TEXTE_MINIMUM, xml_nom: xml.nom, xml_octets: xml.octets };
     } catch (e) {
       // Décision prise seul (PR 7b, règle « l'outil avertit, il ne bloque pas ») : un XML joint douteux (DTD, entité, trop gros, illisible) n'empêche pas de lire le PDF lisible :
       // le XML est IGNORÉ (jamais lu, jamais exécuté), le PDF est lu comme un PDF, et un avertissement `xml_ignore` garde la trace.
