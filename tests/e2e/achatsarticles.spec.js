@@ -629,7 +629,7 @@ test('A57 base Supabase : la bulle dit seulement « Suggestion refusée. » (pas
 });
 
 // ---------------------------------------------------------------- 040 (30/11/2026) : un refus de suggestion est mémorisé (la PAIRE article / article interne) ;
-// l'IA ne repropose plus la même paire. L'écran montre « Refusé par … » sur un article libre et permet « Oublier ce refus » dans sa fenêtre Association.
+// l'IA ne repropose plus la même paire. L'écran montre « Refusé par … » sur un article libre et permet « Autoriser l’IA à le reproposer » dans sa fenêtre Association.
 const refusDe = (article, reference, refusePar = 'lea@exemple.test', parOu = 'ecran', refuseLe = '2026-11-30T10:00:00Z') =>
   ({ article_fournisseur_id: article, article_reference_id: reference, refuse_par: refusePar, refuse_le: refuseLe, par_ou: parOu });
 const DONNEES_REFUS = (...refus) => { const t = DONNEES(); t.v_refus_rapprochements = refus; return t; };
@@ -658,7 +658,7 @@ test('R11 refusé par une autre personne : « Refusé par <prénom> » (tiré de
   await capturer(page, info, 'R11-refuse-par-prenom');
 });
 
-test('R12 fenêtre Association d’un article libre refusé : la ligne du refus et « Oublier ce refus » ; un clic → un seul appel oublier_refus_suggestion, la bulle, la ligne et la pastille disparaissent', async ({ page }, info) => {
+test('R12 fenêtre Association d’un article libre refusé : la ligne du refus et « Autoriser l’IA à le reproposer » ; un clic → un seul appel oublier_refus_suggestion, la bulle, la ligne et la pastille disparaissent', async ({ page }, info) => {
   await ouvrirEcran(page, { tables: DONNEES_REFUS(refusDe('a7', 'r2')) });
   // Un clic sur la pastille « Refusé par toi » ouvre la fiche de l'article (sa fenêtre Association, lui seul).
   await ligne(page, 'a7').locator('.pastille-refus').click();
@@ -668,7 +668,7 @@ test('R12 fenêtre Association d’un article libre refusé : la ligne du refus 
   await expect(l).toHaveCount(1);
   await expect(l).toContainText('Refusé par toi le 30/11/2026 : « Colle à bois »');
   const bouton = l.locator('[data-action="oublier-refus"]');
-  await expect(bouton).toHaveText('Oublier ce refus');
+  await expect(bouton).toHaveText('Autoriser l’IA à le reproposer');
   expect(await sansDefilementHorizontal(page)).toBe(true);
   await capturer(page, info, 'R12-oublier-avant');
   await bouton.click();
@@ -684,8 +684,8 @@ test('R12 fenêtre Association d’un article libre refusé : la ligne du refus 
   expect(await appels(page)).toEqual(['oublier_refus_suggestion']);
 });
 
-test('R13 cas d’erreur : « Oublier ce refus » refusé par le serveur : le message sur la ligne, rien ne bouge', async ({ page }, info) => {
-  test.info().annotations.push({ type: 'erreurs-reseau-attendues', description: 'le serveur simulé refuse « Oublier ce refus » exprès' });
+test('R13 cas d’erreur : « Autoriser l’IA à le reproposer » refusé par le serveur : le message sur la ligne, rien ne bouge', async ({ page }, info) => {
+  test.info().annotations.push({ type: 'erreurs-reseau-attendues', description: 'le serveur simulé refuse « Autoriser l’IA à le reproposer » exprès' });
   await ouvrirEcran(page, { tables: DONNEES_REFUS(refusDe('a7', 'r2')), refus: { oublier_refus_suggestion: 'Ce refus n’a pas pu être oublié (essai).' } });
   await ligne(page, 'a7').locator('.pastille-refus').click();
   const l = fenetre(page).locator('.dg-refus-ligne');
@@ -2099,6 +2099,7 @@ test('C8-1 C8-9 fenêtre Groupe : la courbe porte sur 24 mois (un achat d\'il y 
 
 test('C8-12 Réglages > Achats : « Période de comparaison des prix » 24 mois / 12 mois et la phrase du recalcul ; passer à 12 appelle la porte, le message le confirme, l\'écran Articles suit', async ({ page }, info) => {
   await ouvrirEcran(page, { tables: DONNEES_24() });
+  await expect(page.locator('tr[data-article]').first()).toBeVisible(); // la liste est lue (et, avec elle, les statuts de négociation) avant de partir aux Réglages
   await page.evaluate(() => { location.hash = '#/reglages'; });
   await ouvrirSectionReglages(page, 'Achats');
   const section = page.locator('#reglages-periode-achatsarticles');
@@ -2112,7 +2113,9 @@ test('C8-12 Réglages > Achats : « Période de comparaison des prix » 24 mois 
   expect(await sansDefilementHorizontal(page)).toBe(true);
   await capturer(page, info, 'C8-12-reglage-24');
   const comptes = () => page.evaluate(() => window.__base.etat.lectures.filter((t) => t === 'v_hausses_a_traiter').length);
-  await expect.poll(comptes).toBe(2); // au départ : les deux nombres du menu (« Hausses de prix » et « Négociations ») sont lus avant le geste
+  // Au départ : les nombres du menu, et les statuts de la liste d'articles. Dans cette base factice la lecture des négociations est refusée, donc jamais partagée : 2 ou 3 lectures.
+  await expect.poll(comptes).toBeGreaterThanOrEqual(2);
+  await page.waitForTimeout(500);
   const avant = await comptes();
   await choix.selectOption('12');
   await expect(page.locator('#toasts')).toContainText('Période enregistrée : 12 mois.');

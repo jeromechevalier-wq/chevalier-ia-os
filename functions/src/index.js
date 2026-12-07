@@ -220,8 +220,8 @@ const serviceCourrierPorte = creerServiceCourrierActions({
 });
 // Lecture des factures venues de Courrier (PR 7b, migration 058, 03/12/2026) : le service de lecture d'Achats (base/lecture-courrier.js). Il sert l'action de l'écran
 // `achats_lancer_lecture_courrier` (route /action de la porte, écran seulement) ET la routine planifiée ci-dessous. Il ouvre la base sous le rôle `robot_lecture` (le compte de connexion
-// de la porte doit en être membre : geste de la procédure de la 058). Le modèle de lecture (MODELE_LECTURE_FACTURES) est VIDE tant que Jérôme n'a pas choisi après l'essai des 20 factures :
-// la lecture est alors refusée (aucun appel à l'IA, aucune écriture). La clé OpenRouter est lue À L'EXÉCUTION dans le secret `<ESPACE>_OPENROUTER_ACHATS` (jamais defineSecret).
+// de la porte doit en être membre : geste de la procédure de la 058). Modèles (décision du 07/12/2026) : DeepSeek Flash, Claude Haiku en secours et pour les scans.
+// Elle ne sert que la maison qui a la base ET son secret de clé. La clé OpenRouter est lue À L'EXÉCUTION dans le secret `<ESPACE>_OPENROUTER_ACHATS` (jamais defineSecret).
 // Réservé au CRM de Jérôme (pas de Cloud SQL ailleurs), comme basePorte (RESERVEES_JEROME, .github/A-FAIRE.md).
 const serviceLecturePorte = creerServiceLecture({
   lireConfiguration: creerLecteurConfiguration({ lireSecret: lecteurSecretsPorte }),

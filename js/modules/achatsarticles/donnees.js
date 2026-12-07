@@ -21,7 +21,7 @@ export const COLONNES = Object.freeze({
   // A75 : « Poids € » (Pareto des achats en euros sur la période de l'espace : 12 mois en 035, 12 ou 24 mois depuis 044 ; noms de colonnes gardés). Lecture DE SECOURS : sans la vue (base Supabase, ou 035 pas encore installée),
   // l'écran charge quand même et dit « — ».
   v_td_articles_poids: ['article_fournisseur_id', 'achete_ht_12_mois', 'nb_factures_12_mois', 'poids'],
-  // 040 : les paires refusées en cours (pastille « Refusé par … », « Oublier ce refus »). Lecture DE SECOURS : sans la vue (base Supabase, ou 040 pas encore
+  // 040 : les paires refusées en cours (pastille « Refusé par … », « Autoriser l’IA à le reproposer »). Lecture DE SECOURS : sans la vue (base Supabase, ou 040 pas encore
   // installée), l'écran charge quand même, sans pastille ni bouton.
   v_refus_rapprochements: ['article_fournisseur_id', 'article_reference_id', 'refuse_par', 'refuse_le', 'par_ou'],
 });

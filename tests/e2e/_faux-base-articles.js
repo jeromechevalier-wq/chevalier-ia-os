@@ -109,7 +109,7 @@ export async function installerFausseBase(page, { ancienne = true, tables = DONN
         retirerRefus(c.article_fournisseur_id, c.article_reference_id); // 040 : l'annulation archive aussi le refus de la paire
         return { ok: true };
       },
-      // 040 : « Oublier ce refus » archive le refus en cours de la paire ; aucun refus en cours : refus_introuvable (phrase de la porte).
+      // 040 : « Autoriser l’IA à le reproposer » archive le refus en cours de la paire ; aucun refus en cours : refus_introuvable (phrase de la porte).
       oublier_refus_suggestion: (c) => {
         const avant = (tables.v_refus_rapprochements ?? []).length;
         retirerRefus(c.article_fournisseur_id, c.article_reference_id);
@@ -165,6 +165,8 @@ export async function installerFausseBase(page, { ancienne = true, tables = DONN
     };
     const fetchImpl = async (url, init) => {
       const u = new URL(url);
+      const preference = window.__fauxPreferences?.traiter(u, init);
+      if (preference) return preference;
       if (u.pathname.startsWith('/rest/v1/rpc/')) return u.pathname.endsWith('demander_ticket_n8n') ? rep(200, `ticket-${ticket += 1}`) : rep(200, []);
       if (u.pathname.startsWith('/rest/v1/')) {
         const nom = u.pathname.replace('/rest/v1/', '');

@@ -1,12 +1,12 @@
 // ÉCRANS du module (étape 4B du temps de chargement, 05/12/2026) : tout ce qui dessine. Ce fichier est chargé à la demande par index.js (léger), au premier affichage
 // d'un écran du module ou de ses réglages (js/os/ecrans-differes.js). La suite de cet en-tête décrit le module.
 // Module Achats « Articles » : relier les articles des fournisseurs à ses articles internes (rapprochements, coefficients, suggestions de l'IA).
-// Réservé à un seul compte (`seulJerome`, js/os/registre.js). Routes : achatsarticles/liste, achatsarticles/article/<id> (la fiche d'un article interne, onglets à deux niveaux), achatsarticles/lu/<id>/<article du fournisseur> et achatsarticles/rapprochement/[<id>/]<jeton> (le sous-onglet « Rapprochement »). Lecture par js/os/acces-base.js (donnees.js), écritures par les actions métier (actions.js).
+// Réservé à un seul compte (`seulJerome`, js/os/registre.js). Routes : achatsarticles/liste, achatsarticles/article/<id> (la fiche d'un article interne, onglets à deux niveaux), achatsarticles/lu/<id>/<article du fournisseur> achatsarticles/seul/<article du fournisseur> (jamais rapproché) et achatsarticles/rapprochement/[<id>/]<jeton> (le sous-onglet « Rapprochement »). Lecture par js/os/acces-base.js (donnees.js), écritures par les actions métier (actions.js).
 // Réglages > Achats > « Sauvegarde » : export de tous les articles (règle du 27/10/2026). Aucun autre module n'est importé (seuls le code commun des Achats et la barre de liste commune).
 import { naviguer } from '../../os/router.js';
 import { MODE_EMULATEURS } from '../../os/firebase.js';
 import { rendreEcran } from './ecran.js';
-import { rendreFicheArticle, rendreArticleLu } from './fiche-article.js';
+import { rendreFicheArticle, rendreArticleLu, rendreArticleSeul } from './fiche-article.js';
 import { rendreRapprochement } from './rapprochement.js';
 import { FILTRE_SUGGESTIONS } from './compteur-menu.js';
 import { lireDonnees } from './donnees.js';
@@ -75,6 +75,14 @@ export function afficher(conteneur, segs, ctx = {}) {
     quitter();
     ajouterFeuille(); ajouterFeuilleFiche();
     montee = rendreArticleLu(conteneur, { refId: segs[1], articleId: segs[2], poste });
+    conteneur.scrollTop = 0;
+    return quitter;
+  }
+  // Un article jamais rapproché : achatsarticles/seul/<article du fournisseur>.
+  if (segs[0] === 'seul' && segs.length === 2 && segs[1] !== '') {
+    quitter();
+    ajouterFeuille(); ajouterFeuilleFiche();
+    montee = rendreArticleSeul(conteneur, { articleId: segs[1], poste });
     conteneur.scrollTop = 0;
     return quitter;
   }
