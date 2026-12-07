@@ -43,7 +43,7 @@
 .courrier-non-verifie { color: var(--retard); font-size: var(--fs-petit); }
 .courrier-bloc-piece { display: flex; flex-direction: column; gap: var(--esp-1); }
 .courrier-sur-titre { color: var(--texte2); font-size: var(--fs-micro); text-transform: uppercase; letter-spacing: .04em; }
-.courrier-corps { white-space: pre-wrap; overflow-wrap: anywhere; padding: var(--esp-5); border: 1px solid var(--bordure); border-radius: var(--rayon-petit); background: var(--panneau2); }
+.courrier-corps { white-space: pre-wrap; overflow-wrap: anywhere; line-height: 1.5; max-height: calc(8 * 1.5em + 2 * var(--esp-5)); overflow-y: auto; padding: var(--esp-5); border: 1px solid var(--bordure); border-radius: var(--rayon-petit); background: var(--panneau2); }
 .courrier-corps-coupe { margin: 0; color: var(--texte2); font-size: var(--fs-petit); }
 
 /* Zone « Détail » (④), repliée. */
@@ -78,3 +78,22 @@
 .courrier-reglages-champ { display: flex; flex-direction: column; gap: var(--esp-2); font-size: var(--fs-petit); color: var(--texte2); }
 .courrier-reglages-ajout .courrier-reglages-message { flex-basis: 100%; margin: 0; }
 .courrier-reglages-sans-piece { display: inline-flex; align-items: center; gap: var(--esp-2); margin: 0; }
+
+/* Corps long : cadre de 8 lignes environ ; « Tout afficher » l'ouvre en entier. */
+.courrier-corps.courrier-corps-ouvert { max-height: none; }
+.courrier-corps-bloc { display: flex; flex-direction: column; align-items: flex-start; gap: var(--esp-2); min-width: 0; }
+.courrier-corps-bloc > .courrier-corps { align-self: stretch; }
+.courrier-corps-bascule[hidden] { display: none; }
+/* Autre pièce du même e-mail : son nom l'affiche. */
+.courrier-piece-voir { padding: 0; border: 0; background: none; color: inherit; font: inherit; text-align: left; cursor: pointer; text-decoration: underline; text-underline-offset: 3px; overflow-wrap: anywhere; }
+.courrier-piece-voir:focus-visible { outline: 2px solid var(--accent-trait); outline-offset: 2px; border-radius: var(--rayon-petit); }
+/* La pièce jointe sous les deux cadres, sur toute la largeur. */
+.courrier-apercu { gap: var(--esp-4); min-width: 0; }
+.courrier-apercu > .courrier-apercu-titre { margin: 0; overflow-wrap: anywhere; }
+.courrier-apercu-corps { display: flex; flex-direction: column; gap: var(--esp-4); min-width: 0; }
+.courrier-apercu-pdf { height: 80vh; min-height: 480px; }
+.courrier-apercu-pdf > .pdf-zone { flex: 1; min-height: 0; }
+.courrier-apercu-image { align-items: flex-start; }
+.courrier-apercu-photo { display: block; max-width: 100%; height: auto; }
+.courrier-apercu-note p { margin: 0 0 var(--esp-3); color: var(--texte2); }
+.courrier-apercu-actions { display: flex; flex-wrap: wrap; gap: var(--esp-4); }

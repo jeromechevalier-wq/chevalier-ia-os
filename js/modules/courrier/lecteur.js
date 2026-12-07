@@ -48,10 +48,32 @@ export function nomDePiece(piece, ouvrirLien) {
 const ligne = (etiquette, ...valeur) => h('p', { class: 'courrier-ligne' }, h('span', { class: 'courrier-ligne-etiquette' }, etiquette), ' ', ...valeur);
 
 /**
- * Le lecteur : `piece` (avec son corps, lu à part), `soeurs` (les autres pièces, pour « pièce 2 sur 2 »), `adresseReception` (l'adresse de la boîte, quand elle est connue : la ligne « À : »),
- * `ouvrirLien(fichierPath)` : le lien signé d'une pièce.
+ * Le corps de l'e-mail, en TEXTE, dans un cadre d'environ 8 lignes qui défile ; « Tout afficher » / « Réduire » seulement quand le texte dépasse.
  */
-export function lecteurEmail({ piece, soeurs = [], adresseReception = null, ouvrirLien }) {
+function corpsRepliable(texte) {
+  const cadre = h('div', { class: 'courrier-corps', tabIndex: 0, dataset: { role: 'corps' } }, texte);
+  const bouton = h('button', { type: 'button', class: 'bouton bouton-petit bouton-discret courrier-corps-bascule', hidden: true, 'aria-expanded': 'false', dataset: { action: 'corps-bascule' } }, TEXTES.toutAfficher);
+  let ouvert = false;
+  // Dans le texte, les flèches ← → ne changent pas de pièce.
+  cadre.addEventListener('keydown', (e) => { if (e.key === 'ArrowLeft' || e.key === 'ArrowRight') e.stopPropagation(); });
+  const mesurer = () => { if (!ouvert) bouton.hidden = cadre.scrollHeight <= cadre.clientHeight + 1; };
+  bouton.addEventListener('click', () => {
+    ouvert = !ouvert;
+    cadre.classList.toggle('courrier-corps-ouvert', ouvert);
+    bouton.textContent = ouvert ? TEXTES.reduire : TEXTES.toutAfficher;
+    bouton.setAttribute('aria-expanded', String(ouvert));
+    if (!ouvert) { cadre.scrollTop = 0; mesurer(); }
+  });
+  // Mesure dès que le cadre a une taille, et à chaque changement de largeur.
+  if (typeof ResizeObserver === 'function') new ResizeObserver(mesurer).observe(cadre); else requestAnimationFrame(mesurer);
+  return h('div', { class: 'courrier-corps-bloc' }, cadre, bouton);
+}
+
+/**
+ * Le lecteur : `piece` (avec son corps, lu à part), `soeurs` (les autres pièces, pour « pièce 2 sur 2 »), `adresseReception` (l'adresse de la boîte, quand elle est connue : la ligne « À : »),
+ * `ouvrirLien(fichierPath)` : le lien signé d'une pièce ; `afficherPiece(id)` : montrer une autre pièce du même e-mail (son nom devient cliquable).
+ */
+export function lecteurEmail({ piece, soeurs = [], adresseReception = null, ouvrirLien, afficherPiece = null }) {
   const l = piece.ligne;
   const de = deLecteur(l);
   const recu = dateLongue(l.recu_le);
@@ -70,7 +92,9 @@ export function lecteurEmail({ piece, soeurs = [], adresseReception = null, ouvr
       h('span', { class: 'courrier-sur-titre' }, lesPieces.length > 1 ? `${TEXTES.piecesJointes} (${lesPieces.length})` : TEXTES.pieceJointe),
       ...lesPieces.map((s) => (s.id === piece.id
         ? h('p', { class: 'courrier-ligne courrier-ligne-piece' }, nomDePiece(piece, ouvrirLien), detailPiece ? ` · ${detailPiece}` : '')
-        : h('p', { class: 'courrier-ligne courrier-ligne-piece courrier-piece-autre', dataset: { role: 'autre-piece' } }, s.nomFichier ?? 'Sans nom', s.typeTaille ? ` · ${s.typeTaille}` : '')))),
-    corps.texte ? h('div', { class: 'courrier-corps', dataset: { role: 'corps' } }, corps.texte) : h('p', { class: 'courrier-corps-vide' }, valeurManquante('Cet e-mail n’a pas de texte.', 'Texte')),
+        : h('p', { class: 'courrier-ligne courrier-ligne-piece courrier-piece-autre', dataset: { role: 'autre-piece' } }, afficherPiece
+          ? h('button', { type: 'button', class: 'courrier-piece-voir', title: TEXTES.voirPiece, dataset: { action: 'voir-piece', piece: s.id }, onclick: () => afficherPiece(s.id) }, s.nomFichier ?? 'Sans nom')
+          : (s.nomFichier ?? 'Sans nom'), s.typeTaille ? ` · ${s.typeTaille}` : '')))),
+    corps.texte ? corpsRepliable(corps.texte) : h('p', { class: 'courrier-corps-vide' }, valeurManquante('Cet e-mail n’a pas de texte.', 'Texte')),
     corps.coupe ? h('p', { class: 'courrier-corps-coupe', dataset: { role: 'corps-coupe' } }, TEXTES.corpsCoupe) : null);
 }

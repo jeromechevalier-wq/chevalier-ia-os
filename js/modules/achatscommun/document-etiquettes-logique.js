@@ -54,7 +54,7 @@ export function etiquettesValides(etiquettes) {
 /** La proposition donnée : { etiquette, libelle?, raison? } ; null quand il n'y en a pas (ou qu'elle n'a pas d'étiquette). */
 export function propositionValide(p) {
   if (!p || p.etiquette === null || p.etiquette === undefined || String(p.etiquette).trim() === '') return null;
-  return { etiquette: String(p.etiquette), libelle: p.libelle ? String(p.libelle) : null, raison: texteOuNull(p.raison) };
+  return { etiquette: String(p.etiquette), libelle: p.libelle ? String(p.libelle) : null, raison: texteOuNull(p.raison), ...(p.raisonManquante ? { raisonManquante: p.raisonManquante } : {}) };
 }
 
 /** La raison donnée quand il n'y a pas de proposition (option `proposition: { etiquette: null, raison }`). */

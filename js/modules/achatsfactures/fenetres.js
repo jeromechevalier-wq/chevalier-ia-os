@@ -1,10 +1,10 @@
 // Fenêtres de la page « Examiner » et de « + Facture » (PR 8b) : « Nos contrôles anti-arnaque », créer l'agence, motif (refus, acceptation malgré alerte, réouverture), relier à un chantier, ajouter une facture.
 // Règle commune : une fenêtre qui écrit reste OUVERTE si le serveur refuse (le message du serveur est dit dans la fenêtre, la saisie est gardée) ; elle ne se ferme que si l'écriture a réussi.
 // Aucune écriture n'est faite ici : chaque fenêtre reçoit une fonction `executer` fournie par la page (qui passe par la couche des actions métier).
-import { h, dialogue, champIntelligent } from '../../os/ui.js';
+import { h, dialogue, champIntelligent, icone } from '../../os/ui.js';
 import { fenetreAction, MESSAGE_PAR_DEFAUT } from '../achatscommun/fenetre-action.js';
 import { naviguer, lien as lienRoute } from '../../os/router.js';
-import { EXPLICATIONS, BIENTOT, ACTIFS, AVERTISSEMENT_LONG, INFO_COMPTE } from './explications.js';
+import { EXPLICATIONS, ACTIFS, EN_TETE } from './explications.js';
 import { MOTIF_MIN, MOTIF_MAX, motifValide } from './decision.js';
 import { verifierChampsAgence } from './agences.js';
 import { verifierChantierCreation } from './logique-appli.js';
@@ -14,20 +14,18 @@ import { verifierFichierPdf, envoyerFacture, suivreSelection, TAILLE_MAX_OCTETS,
 export { fenetreAction, MESSAGE_PAR_DEFAUT };
 
 // ------------------------------------------------------------------ « Nos contrôles anti-arnaque »
-/** Explication de chaque vérification : à quoi elle sert, un exemple, ses limites, quoi faire. Les contrôles à venir sont dits « bientôt ». */
+/** Fenêtre courte (07/12/2026, dessin validé) : ce que chaque contrôle compare, et ce qui le met en orange ou en rouge. */
 export function fenetreControles() {
-  const bloc = (id, titre) => {
-    const e = EXPLICATIONS[id];
-    return h('section', { class: 'controle-explique', dataset: { controle: id } }, h('h3', {}, titre),
-      h('p', {}, h('b', {}, 'À quoi ça sert : '), e.quoi), h('p', {}, h('b', {}, 'Un exemple : '), e.cas),
-      h('p', {}, h('b', {}, 'Ses limites : '), e.limite), h('p', {}, h('b', {}, 'Que faire : '), e.faire));
-  };
+  const cas = (niveau, mot, nom, texte) => (texte ? h('p', { class: `controle-cas controle-${niveau}` }, h('span', { class: 'controle-icone', 'aria-hidden': 'true' }, icone(nom, { taille: 16 })), h('span', {}, h('b', {}, `${mot} : `), texte)) : null);
   return dialogue({
     titre: 'Nos contrôles anti-arnaque', classe: 'dialogue-formulaire dialogue-controles',
     contenu: h('div', { class: 'pile', dataset: { role: 'controles-explications' } },
-      h('p', { class: 'aide' }, AVERTISSEMENT_LONG), ACTIFS.map((a) => bloc(a.id, a.titre)),
-      h('h3', {}, 'Bientôt'), BIENTOT.map((b) => h('p', {}, h('b', {}, `${b.titre} : `), b.quoi)),
-      h('p', { class: 'aide' }, INFO_COMPTE)),
+      h('div', { class: 'controle-carte' }, EN_TETE.map((t) => h('p', {}, t))),
+      ACTIFS.map(({ id, titre }) => {
+        const e = EXPLICATIONS[id];
+        return h('section', { class: 'controle-carte controle-explique', dataset: { controle: id } }, h('h3', {}, titre), h('p', {}, e.quoi),
+          cas('alerte', 'Orange', 'triangle-alert', e.orange), cas('anomalie', 'Rouge', 'x', e.rouge));
+      })),
     boutons: [{ libelle: 'Fermer', valeur: true, style: 'principal' }],
   });
 }
