@@ -67,6 +67,7 @@ async function poserBase(page, donnees = jeu(), modes = {}, vues = {}) {
           const action = u.pathname.slice('/action/'.length);
           const corps = JSON.parse(init.body || '{}');
           window.__actions.push({ action, corps });
+          if (window.__mode.lent) await new Promise((ok) => { window.__liberer = ok; });
           if (window.__mode.refus) return rep(409, window.__mode.refus);
           const dd = etat.discussions.find((x) => x.decision_id === corps.decision_id);
           const n = etat.negociations.find((x) => x.decision_id === corps.decision_id);
@@ -184,6 +185,20 @@ test('N13-refus : la porte refuse la note : le message existant s’affiche, la 
   await expect(suivi(page, 'd-par').locator('[data-champ="suivi"]')).toHaveValue('Devis demandé');
 });
 
+test('N13-frappe : un texte tapé pendant l’envoi d’une note n’est pas effacé au succès', async ({ page }) => {
+  await poserBase(page, jeu(), { lent: true });
+  await ouvrir(page);
+  const champ = suivi(page, 'd-par').locator('[data-champ="suivi"]');
+  await champ.fill('Devis demandé');
+  await bouton(page, 'd-par', 'enregistrer-suivi').click();
+  await expect.poll(async () => (await actions(page)).length).toBe(1);
+  await champ.fill('Devis demandé, relancer lundi');
+  await page.evaluate(() => window.__liberer());
+  await expect(suivi(page, 'd-par').locator('[data-role="note-suivi"]')).toHaveText('Note : Devis demandé');
+  await expect(champ).toHaveValue('Devis demandé, relancer lundi');
+  await expect(bouton(page, 'd-par', 'enregistrer-suivi')).toBeEnabled();
+});
+
 test('N14-plusieurs : une rangée et une note par article ; un geste sur l’un ne touche pas l’autre (sa saisie en cours est gardée)', async ({ page }) => {
   await poserBase(page);
   await ouvrir(page);
@@ -249,6 +264,13 @@ test('N18-manquants : état illisible : « – ⓘ », les lignes restent, les b
   for (const action of ['contacter-fournisseur', 'noter-resultat', 'enregistrer-suivi']) await expect(bouton(page, 'd-par', action)).toBeDisabled();
   await etat.locator('button[data-role="info"]').hover();
   await capturer(page, 'N18-manquants');
+});
+
+test('N18-pas-installe : base sans 052 : le ⓘ ne parle d’aucun bouton absent de la fiche', async ({ page }) => {
+  await poserBase(page, jeu(), { discussions: 'absente' });
+  await ouvrir(page);
+  await expect(suivi(page, 'd-par').locator('[data-role="etat-negociation"] [role="tooltip"]')).toHaveText('Pas disponible pour l’instant : la mise à jour « À négocier » n’est pas encore installée dans la base de cette maison.');
+  await expect(bouton(page, 'd-par', 'contacter-fournisseur')).toBeDisabled();
 });
 
 test('N18-sans-date-ni-note : « contacté le – ⓘ » sans date ; base sans 053 : aucune note inventée ; sans facture d’origine : « – ⓘ »', async ({ page }) => {

@@ -6,10 +6,11 @@ import { lien } from '../../os/router.js';
 import { formater } from './formats-prix.js';
 import { jjmm } from './qui-quand.js';
 import { libelleEtatDiscussion } from './negociations.js';
-import { TEXTES as TEXTES_NEGOCIER, TEXTES_CONTACT, RAISONS_ETAT, discussionEnCours, enDiscussion, noteSuiviVisible, numeroFacture } from './a-negocier.js';
+import { TEXTES as TEXTES_NEGOCIER, TEXTES_CONTACT, discussionEnCours, enDiscussion, noteSuiviVisible, numeroFacture } from './a-negocier.js';
 
 export const TEXTES_SUIVI = Object.freeze({
   etatIllisible: 'L’état de cette négociation n’a pas pu être lu : les boutons reviennent quand la lecture marche.',
+  pasInstalle: 'Pas disponible pour l’instant : la mise à jour « À négocier » n’est pas encore installée dans la base de cette maison.',
   dateContact: 'Date du contact non lue : la négociation est marquée contactée sans date.',
   sansFacture: 'Article décidé sans facture d’origine.',
   champ: 'Noter un suivi',
@@ -24,7 +25,7 @@ export const TEXTES_SUIVI = Object.freeze({
 export function etatDeLigne(discussions, ligne) {
   const manque = (raison) => ({ d: null, raison });
   if (!discussions || discussions.lecture === 'panne') return manque(TEXTES_SUIVI.etatIllisible);
-  if (discussions.lecture === 'absente') return manque(RAISONS_ETAT.pasInstalle);
+  if (discussions.lecture === 'absente') return manque(TEXTES_SUIVI.pasInstalle);
   const d = discussionEnCours((discussions.lignes ?? []).map(enDiscussion).filter((x) => x?.decision_id === ligne.decision_id), ligne.article_fournisseur_id);
   return d && (d.etat === 'a_negocier' || d.etat === 'en_discussion') ? { d, raison: '' } : manque(TEXTES_SUIVI.etatIllisible);
 }

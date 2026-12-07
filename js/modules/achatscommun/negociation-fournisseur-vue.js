@@ -277,7 +277,7 @@ export function creerCadreNegociation({ fournisseurId, lire, vivant = () => true
       if (vivant()) await recharger({ silencieux: true });
       return false;
     }
-    brouillons.delete(id);
+    if (brouillons.get(id) === note) brouillons.delete(id); // un texte tapé pendant l'envoi est gardé
     if (vivant()) await apresGeste(TEXTES_NEGOCIER.noteEnregistree);
     return true;
   });
