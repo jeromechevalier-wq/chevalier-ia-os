@@ -73,7 +73,7 @@ async function poserBase(page, donnees = jeu(), modes = {}, vues = {}) {
           const n = etat.negociations.find((x) => x.decision_id === corps.decision_id);
           if (action === 'noter_contact_decision' && dd && !dd.contacte_le) Object.assign(dd, { etat: 'en_discussion', contacte_le: new Date().toISOString() });
           if (action === 'noter_suivi_decision') etat.suivis = [...etat.suivis.filter((x) => x.decision_id !== corps.decision_id), { decision_id: corps.decision_id, article_fournisseur_id: dd.article_fournisseur_id, facture_origine_id: dd.facture_origine_id, note_suivi: corps.note, note_suivi_le: new Date().toISOString(), note_suivi_par: 'gestion@exemple.fr' }];
-          if (action === 'noter_resultat_decision') { Object.assign(n, { etat: 'negociee', resultat: 'obtenu', prix_obtenu: corps.prix_obtenu, saisi_le: new Date().toISOString(), economies_an: 400, economies_an_moyen: 200 }); Object.assign(dd, { etat: 'accord', resultat: 'obtenu', prix_obtenu: corps.prix_obtenu }); }
+          if (action === 'noter_resultat_decision') { Object.assign(n, { etat: 'negociee', resultat: 'obtenu', prix_obtenu: corps.prix_obtenu, saisi_le: new Date().toISOString(), economies_an: window.__mode.eco ?? 400, economies_an_moyen: 200 }); Object.assign(dd, { etat: 'accord', resultat: 'obtenu', prix_obtenu: corps.prix_obtenu }); }
           return rep(200, { ok: true });
         }
         const vue = u.pathname.replace('/rest/v1/', '');
@@ -153,7 +153,6 @@ test('N13-resultat : « Noter le résultat » (fenêtre commune) appelle noter_r
   await ouvrir(page);
   await bouton(page, 'd-sab', 'noter-resultat').click();
   const fenetre = page.locator('.dialogue-resultat');
-  await fenetre.locator('input[data-resultat="obtenu"]').check();
   await fenetre.locator('[data-champ="prix-convenu"]').fill('100');
   await page.waitForTimeout(300);
   await page.screenshot({ path: `${DOSSIER}N13-resultat.png`, animations: 'disabled' });
@@ -283,4 +282,98 @@ test('N18-sans-date-ni-note : « contacté le – ⓘ » sans date ; base sans 0
   await expect(suivi(page, 'd-sab').locator('[data-role="origine"] [role="tooltip"]').first()).toHaveText('Article décidé sans facture d’origine.');
   await expect(bouton(page, 'd-sab', 'noter-resultat')).toBeEnabled();
   await capturer(page, 'N18-sans-date-ni-note');
+});
+
+// ------------------------------------------------------------------ PR 2c : le résultat par le prix, « Négociations terminées »
+const ARTICLE_KG = (x = {}) => jeu({
+  negociations: [neg({ decision_id: 'd-par', article_fournisseur_id: 'art-par', designation: 'Parpaing creux 20' }), neg({ decision_id: 'd-sab', article_fournisseur_id: 'art-sab', designation: 'Sable 0/4', unite_prix: 'kg', prix_avant: 4.34, ...x })],
+  discussions: [disc({ decision_id: 'd-par', article_fournisseur_id: 'art-par' }), disc({ decision_id: 'd-sab', article_fournisseur_id: 'art-sab', etat: 'en_discussion', prix_decision: 4.34, contacte_le: '2026-12-04T09:00:00Z' })],
+  suivis: [],
+});
+const terminees = (page) => cadre(page).locator('[data-role="negociations-terminees"]');
+const terminee = (page, d) => terminees(page).locator(`[data-role="negociation-terminee"][data-decision="${d}"]`);
+async function deplier(page) {
+  await terminees(page).locator('summary').click();
+  await terminees(page).scrollIntoViewIfNeeded();
+}
+const photo = async (page, nom) => { await page.waitForTimeout(400); await page.screenshot({ path: `${DOSSIER}${nom}.png`, animations: 'disabled' }); };
+
+for (const cas of [
+  { nom: 'prix-plus-bas', saisie: '3,90', attendu: /Négocié à 3,90\s€ \/ kg \(−0,44\s€ par kg, environ 880\s€ sur un an\)/ },
+  { nom: 'prix-inchange', saisie: null, attendu: /Prix retenu : 4,34\s€ \/ kg/ },
+]) {
+  test(`N26-noter-resultat-prix (${cas.nom}) : une seule question, pré-remplie avec le prix actuel ; « Négociation terminée » et la bonne phrase`, async ({ page }) => {
+    await poserBase(page, ARTICLE_KG(), { eco: 880 });
+    await ouvrir(page);
+    await bouton(page, 'd-sab', 'noter-resultat').click();
+    const f = page.locator('.dialogue-resultat');
+    await expect(f).toContainText('À quel prix la négociation a-t-elle abouti ?');
+    await expect(f.locator('input[type="radio"], input[type="date"], [data-champ="somme-remboursee"]')).toHaveCount(0);
+    await expect(f.locator('[data-champ="prix-convenu"]')).toHaveValue('4,34');
+    if (cas.saisie) await f.locator('[data-champ="prix-convenu"]').fill(cas.saisie);
+    await photo(page, `N26-${cas.nom}-fenetre`);
+    await f.getByRole('button', { name: /Enregistrer/ }).click();
+    await expect(cadre(page).locator('[data-role="ligne-suivi"]')).toHaveCount(1);
+    await deplier(page);
+    await expect(terminee(page, 'd-sab').locator('[data-role="pastille-terminee"]')).toHaveText('Négociation terminée');
+    await expect(terminee(page, 'd-sab').locator('[data-role="prix-retenu"]')).toContainText(cas.attendu);
+    expect((await actions(page))[0].corps).toMatchObject({ decision_id: 'd-sab', resultat: 'obtenu', prix_obtenu: cas.saisie ? 3.9 : 4.34 });
+    await photo(page, `N26-${cas.nom}`);
+  });
+}
+
+const FINIES = () => jeu({
+  negociations: [
+    neg({ decision_id: 'd-par', article_fournisseur_id: 'art-par', designation: 'Parpaing creux 20' }),
+    neg({ decision_id: 'd-sab', article_fournisseur_id: 'art-sab', designation: 'Sable 0/4' }),
+    neg({ decision_id: 'd-cim', article_fournisseur_id: 'art-cim', designation: 'Ciment 35 kg', etat: 'negociee', resultat: 'obtenu', prix_avant: 105, prix_obtenu: 95, economies_an: 1200, date_fin: '2027-03-31', note: 'Accord par téléphone', saisi_le: '2026-11-18T10:00:00Z' }),
+    neg({ decision_id: 'd-old', article_fournisseur_id: 'art-old', designation: 'Treillis soudé', etat: 'refusee', resultat: 'refuse', prix_avant: null, saisi_le: '2026-10-02T10:00:00Z' }),
+  ],
+  discussions: [
+    disc({ decision_id: 'd-par', article_fournisseur_id: 'art-par' }), disc({ decision_id: 'd-sab', article_fournisseur_id: 'art-sab' }),
+    disc({ decision_id: 'd-cim', article_fournisseur_id: 'art-cim', etat: 'accord', resultat: 'obtenu', prix_obtenu: 95, prix_decision: 105, somme_remboursee: 50, contacte_le: '2026-11-10T09:00:00Z' }),
+    disc({ decision_id: 'd-old', article_fournisseur_id: 'art-old', etat: 'refusee', resultat: 'refuse', prix_decision: null }),
+  ],
+});
+
+test('N26-noter-resultat-prix (ancien-refus) : un refus ancien sans prix dit « Prix retenu : – ⓘ » et sa bulle', async ({ page }) => {
+  await poserBase(page, FINIES());
+  await ouvrir(page);
+  await deplier(page);
+  const ligne = terminee(page, 'd-old').locator('[data-role="prix-retenu"]');
+  await expect(ligne).toContainText('Prix retenu : –');
+  await ligne.locator('button').first().click();
+  await expect(page.getByText('Prix de la décision non lu : négociation ancienne.')).toBeVisible();
+  await photo(page, 'N26-ancien-refus');
+});
+
+test('N27-negociations-terminees : cadre replié, puis article, prix obtenu, dates, note, somme et date de fin déjà notées ; « Changer le prix » rouvre la même fenêtre et renvoie les anciennes valeurs', async ({ page }) => {
+  await poserBase(page, FINIES());
+  await ouvrir(page);
+  await expect(terminees(page).locator('summary')).toHaveText('Négociations terminées (2)');
+  await expect(terminee(page, 'd-cim')).toBeHidden();
+  await deplier(page);
+  const c = terminee(page, 'd-cim');
+  await expect(c).toContainText('Ciment 35 kg');
+  await expect(c.locator('[data-role="prix-retenu"]')).toContainText(/Négocié à 95,00\s€ \/ palette/);
+  await expect(c.locator('[data-role="terminee-faits"]')).toContainText(/contacté le 10\/11\/2026 · résultat noté le 18\/11\/2026 · somme remboursée 50,00\s€ · accord valable jusqu’au 31\/03\/2027/);
+  await expect(c.locator('[data-role="terminee-note"]')).toHaveText('Note : Accord par téléphone');
+  await photo(page, 'N27-terminees');
+  for (const theme of ['sombre', 'clair']) {
+    await page.evaluate((t) => { document.documentElement.dataset.theme = t; }, theme);
+    await photo(page, `N16-terminees-${theme}`);
+  }
+  await c.locator('[data-action="changer-resultat"]').click();
+  const f = page.locator('.dialogue-resultat');
+  await expect(f.locator('[data-champ="prix-convenu"]')).toHaveValue('95,00');
+  await f.locator('[data-champ="prix-convenu"]').fill('94');
+  await f.getByRole('button', { name: /Enregistrer/ }).click();
+  await expect.poll(() => actions(page)).toEqual([{ action: 'noter_resultat_decision', corps: { decision_id: 'd-cim', resultat: 'obtenu', prix_obtenu: 94, somme_remboursee: 50, date_fin: '2027-03-31', note: 'Accord par téléphone' } }]);
+});
+
+test('N27-vide : « Aucune négociation terminée chez ce fournisseur. »', async ({ page }) => {
+  await poserBase(page);
+  await ouvrir(page);
+  await deplier(page);
+  await expect(terminees(page).locator('[data-role="terminees-vide"]')).toHaveText('Aucune négociation terminée chez ce fournisseur.');
 });

@@ -239,7 +239,7 @@ test('E7 (réécrit PR 3a) une contestation n’est plus une ligne de la table :
   for (const mort of ['TYPES', 'enLigneContestation', 'libelleType', 'aLienChanger']) assert.equal(logiqueTable[mort], undefined, `${mort} n’existe plus`);
   assert.ok(!COLONNES.some((c) => c.id === 'type' || c.libelle === 'Type'), 'plus de colonne « Type »');
   assert.deepEqual([...ETATS_DISCUSSION], ['a_negocier', 'en_discussion', 'accord', 'refusee', 'terminee']);
-  assert.deepEqual(ETATS_DISCUSSION.map((e) => LIBELLES_ETAT_DISCUSSION[e]), ['À négocier', 'En discussion', 'Accord obtenu', 'Refusée', 'Terminée']);
+  assert.deepEqual(ETATS_DISCUSSION.map((e) => LIBELLES_ETAT_DISCUSSION[e]), ['À négocier', 'En discussion', 'Négociation terminée', 'Négociation terminée', 'Négociation terminée']);
   const l = neg({ decision_id: 'd1' });
   assert.deepEqual([pastilleEtat(l).libelle, pastilleEtat(l).classe], ['À négocier', 'ta-hausse-negocier']);
   assert.deepEqual([aBoutonNoter(l), texteBoutonNoter(l)], [true, 'Noter le résultat']);
@@ -257,8 +257,8 @@ test('E7 (réécrit PR 3a) le filtre État a 5 états (« en cours » = À négo
   assert.deepEqual(cles(filtrerNegociations(lignes, { etats: ['refusee'] })), ['d3']);
   assert.deepEqual(cles(filtrerNegociations(lignes, { etats: ['terminee', 'refusee'] })), ['d3', 'd4']);
   assert.deepEqual(cles(filtrerNegociations(lignes, { types: ['contestation'] })), ['d1', 'd2', 'd3', 'd4'], 'un critère « types » n’existe plus : il ne filtre rien');
-  assert.equal(pastillesFiltres(depart)[0].libelle, 'État : en cours (À négocier, En discussion, Accord obtenu)');
-  assert.equal(pastillesFiltres({ etats: ['terminee', 'refusee'] })[0].libelle, 'État : Refusée, Terminée');
+  assert.equal(pastillesFiltres(depart)[0].libelle, 'État : en cours (À négocier, En discussion, Négociation terminée)');
+  assert.equal(pastillesFiltres({ etats: ['terminee', 'refusee'] })[0].libelle, 'État : Négociation terminée (sans nouveau prix), Négociation terminée (remplacée)');
   assert.deepEqual(etatsDansLOrdre(['refusee', 'accord', 'a_negocier']), ['a_negocier', 'accord', 'refusee']);
   assert.deepEqual(cles(trierNegociations(filtrerNegociations(lignes, depart), { critere: 'en_jeu', sens: 'desc' })), ['d2', 'd1']);
   assert.equal(texteLignesFermees({ etats: ['terminee', 'refusee'] }, 3), '3 lignes fermées');
@@ -270,7 +270,7 @@ test('E7 (réécrit PR 3a) l’en-tête compte « à traiter » (À négocier + 
   assert.equal(texteCompteur(compteursListe(lignes)), '4 à traiter · 6 en cours');
   const f = fichierNegociations([neg({ decision_id: 'd1' }), neg({ decision_id: 'd2', etat: 'refusee' })], new Map([['fo-a', { lettre: 'A' }]]), '2026-12-07');
   for (const nom of ['Type', 'Facture contestée', 'Prix négocié']) assert.ok(!f.entetes.includes(nom), `plus de colonne « ${nom} »`);
-  assert.deepEqual(f.lignes.map((l) => l[f.entetes.indexOf('État')]), ['À négocier', 'Refusée']);
+  assert.deepEqual(f.lignes.map((l) => l[f.entetes.indexOf('État')]), ['À négocier', 'Négociation terminée (sans nouveau prix)']);
   assert.ok(f.entetes.includes('Prix convenu') && f.entetes.includes('Somme remboursée') && f.entetes.includes('Facture d’origine'));
   assert.ok(f.lignes.every((l) => l.length === f.entetes.length));
 });
@@ -375,12 +375,15 @@ test('E12 rien d’autre ne bouge : les fonctions déplacées donnent les mêmes
 test('E13 (réécrit PR 3a : « Accord valable jusqu’au », état « Accord obtenu ») la date de fin est une information : le Gravillon « jusqu’au 30/11 », lu le 07/12, reste « en cours », garde sa pastille et ses économies', () => {
   const g = neg({ decision_id: 'dg', designation: 'Gravillon 4/6', etat: 'negociee', resultat: 'obtenu', prix_obtenu: 99, date_fin: '2026-11-30', saisi_le: '2026-10-02T10:00:00Z', fin_le: null,
     economies_an: 480, en_jeu_an: 480, en_jeu_an_moyen: 240, genre_en_jeu: 'economies', quantite_periode: 120 });
-  assert.equal(sp(pastilleEtat(g).libelle), 'Accord obtenu');
+  assert.equal(sp(pastilleEtat(g).libelle), 'Négociation terminée');
   assert.deepEqual([sp(textesPrixObtenu(g).montant), textesPrixObtenu(g).suite], ['99,00 €', 'accord valable jusqu’au 30/11/2026']);
   assert.deepEqual([enJeuDe(g).genre, sp(enJeuDe(g).montant)], ['economies', '≈ 480 €']);
   assert.deepEqual(filtrerNegociations([g], criteresDeDepart()).map((l) => l.decision_id), ['dg'], 'elle reste dans le filtre « en cours »');
   assert.equal(TEXTE_DATE_FIN_INFORMATION, 'Pour mémoire seulement : après cette date, le prix de référence ne change pas tout seul et les alertes continuent.');
-  assert.match(readFileSync(new URL('../js/modules/achatscommun/fenetre-resultat.js', import.meta.url), 'utf8'), /date-fin-information/);
+  // 06/12 (PR 2c) : la date de fin n’est plus saisie ; la fenêtre ne la propose plus mais RENVOIE celle déjà notée.
+  const fenetre = readFileSync(new URL('../js/modules/achatscommun/fenetre-resultat.js', import.meta.url), 'utf8');
+  assert.doesNotMatch(fenetre, /date-fin-information|res-date-fin/);
+  assert.match(fenetre, /dateFin: en\?\.dateFin/);
 });
 
 // ------------------------------------------------------------------ Corrections après relecture (PR 3 du chantier N2, 02/12/2026)

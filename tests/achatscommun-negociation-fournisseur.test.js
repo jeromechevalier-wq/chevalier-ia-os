@@ -3,7 +3,8 @@
 import { test, describe } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import { enLigne, modeleFournisseur, bullesSurcout, bullesEconomies, modeleDirigeant, legendeLettres, phraseLegende, phraseNegociees, montantTexte, sommeCentimes, TEXTES, jourParis } from '../js/modules/achatscommun/negociation-fournisseur.js';
+import { enLigne, modeleFournisseur, bullesSurcout, bullesEconomies, modeleDirigeant, legendeLettres, phraseLegende, phraseNegociees, montantTexte, sommeCentimes, TEXTES, jourParis, modeleTerminees } from '../js/modules/achatscommun/negociation-fournisseur.js';
+import { phraseResultat } from '../js/modules/achatscommun/a-negocier.js';
 import { lettresFournisseurs } from '../js/modules/achatscommun/lettres.js';
 import { lireNegociationFournisseur, lireNegociationsEspace, lireLettresFournisseurs } from '../js/modules/achatscommun/negociation-fournisseur-donnees.js';
 import { poserPeriodeAchats } from '../js/modules/achatscommun/periode.js';
@@ -308,4 +309,26 @@ describe('B9 : lecture', () => {
     assert.equal(r.fiables, false);
     assert.equal(r.lettres.get('f-a').lettre, 'A');
   });
+});
+
+// ------------------------------------------------------------------ PR 2c : résultat par le prix, « Négociations terminées »
+test('N26 phraseResultat : plus bas (par unité et sur un an), inchangé, plus haut, ancien refus sans prix', () => {
+  const p = (o) => { const r = phraseResultat(o); return [esp(esp(r.texte)), r.manque]; };
+  assert.deepEqual(p({ resultat: 'obtenu', prixObtenu: 3.9, prixAvant: 4.34, unite: 'kg', economiesAn: 880 }), ['Négocié à 3,90 € / kg (−0,44 € par kg, environ 880 € sur un an)', false]);
+  assert.deepEqual(p({ resultat: 'obtenu', prixObtenu: 4.34, prixAvant: 4.34, unite: 'kg' }), ['Prix retenu : 4,34 € / kg', false]);
+  assert.deepEqual(p({ resultat: 'obtenu', prixObtenu: 5, prixAvant: 4.34, unite: 'kg', economiesAn: 10 }), ['Prix retenu : 5,00 € / kg', false]);
+  assert.deepEqual(p({ resultat: 'refuse', prixAvant: null, unite: 'kg' }), ['Prix retenu : –', true]);
+});
+
+test('N27 / M12 modeleTerminees : seules les négociations finies, la plus récente en tête ; anciennes somme et date de fin lues ; rien à montrer = liste vide', () => {
+  const lignes = [
+    PARPAING,
+    brute({ decision_id: 'd-1', designation: 'Ancien refus', etat: 'refusee', resultat: 'refuse', saisi_le: '2026-10-01T10:00:00Z', prix_avant: null }),
+    brute({ decision_id: 'd-2', designation: 'Accord', etat: 'negociee', resultat: 'obtenu', prix_obtenu: 95, prix_avant: 100, unite_prix: 'sac', date_fin: '2027-03-31', saisi_le: '2026-11-01T10:00:00Z' }),
+  ].map(enLigne);
+  const m = modeleTerminees(lignes, { lecture: 'ok', lignes: [{ decision_id: 'd-2', article_fournisseur_id: 'art-1', etat: 'accord', somme_remboursee: 50 }] });
+  assert.deepEqual(m.map((e) => e.id), ['d-2', 'd-1']);
+  assert.deepEqual([esp(m[0].somme), m[0].finAccord, m[0].modifiable], ['50,00 €', '31/03/2027', true]);
+  assert.deepEqual([m[1].phrase, m[1].manque], ['Prix retenu :', 'Prix de la décision non lu : négociation ancienne.']);
+  assert.deepEqual(modeleTerminees([PARPAING].map(enLigne)), []);
 });

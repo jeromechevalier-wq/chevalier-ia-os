@@ -68,7 +68,7 @@ const ATTENDU_LIGNES = {
  },
  "a5": {
   "cle": "accord",
-  "libelle": "Accord obtenu",
+  "libelle": "Négociation terminée",
   "classe": "ta-hausse-acceptee",
   "plus": 0,
   "bulle": "",
@@ -78,7 +78,7 @@ const ATTENDU_LIGNES = {
  },
  "a6": {
   "cle": "refusee",
-  "libelle": "Refusée",
+  "libelle": "Négociation terminée",
   "classe": "ta-hausse-negocier",
   "plus": 0,
   "bulle": "",
@@ -128,10 +128,10 @@ const ATTENDU_JOINTURES = {"l":[{"cle":"d1","decision_id":"d1","article_fourniss
 
 test('P6 l’ordre de priorité est À décider, À négocier, En discussion, Refusée, Accord obtenu, Prix accepté ; mots et classes figés', () => {
   assert.deepEqual([...ORDRE_ETATS], ['a_traiter', 'a_negocier', 'en_discussion', 'refusee', 'accord', 'accepte']);
-  assert.deepEqual({ ...MOTS_ETATS }, { a_traiter: 'À décider', accepte: 'Prix accepté', a_negocier: 'À négocier', en_discussion: 'En discussion', accord: 'Accord obtenu', refusee: 'Refusée' });
+  assert.deepEqual({ ...MOTS_ETATS }, { a_traiter: 'À décider', accepte: 'Prix accepté', a_negocier: 'À négocier', en_discussion: 'En discussion', accord: 'Négociation terminée', refusee: 'Négociation terminée' });
   assert.deepEqual({ ...CLASSES_ETATS }, { a_traiter: 'ta-etat-neutre', accepte: 'ta-etat-neutre', a_negocier: 'ta-hausse-negocier', en_discussion: 'ct-pastille-discussion', accord: 'ta-hausse-acceptee', refusee: 'ta-hausse-negocier' });
   assert.equal(TITRE_COLONNE_ETAT, 'État');
-  for (const m of Object.values(MOTS_ETATS)) assert.ok(m.length <= 15, m);
+  for (const m of Object.values(MOTS_ETATS)) assert.ok(m.length <= 20, m); // 2c : « Négociation terminée » (20)
   assert.equal(detailEtats({ a_traiter: 1, en_discussion: 2 }), '1 à décider · 2 en discussion');
 });
 
@@ -149,8 +149,8 @@ test('P1 à P4 les six états : un article par état, le bon mot et la bonne cla
   assert.equal(mot('a1'), 'À décider');
   assert.equal(mot('a3'), 'À négocier');
   assert.equal(mot('a4'), 'En discussion');
-  assert.equal(mot('a6'), 'Refusée');
-  assert.equal(mot('a5'), 'Accord obtenu');
+  assert.equal(mot('a6'), 'Négociation terminée');
+  assert.equal(mot('a5'), 'Négociation terminée');
   assert.equal(mot('a2'), 'Prix accepté');
   assert.equal(mot('a9'), null, 'ni hausse ni décision : aucune pastille');
   assert.equal(mot('a8'), null, 'négociation terminée sans résultat : aucun état');
@@ -201,7 +201,7 @@ test('P9 verrous de code : achatscommun et achatsarticles n’importent pas tabl
   // Aucun mot d’état écrit en dur dans la fiche de l’article (hors phrase d’aide qui les cite).
   for (const f of ['achatsarticles/fiche-article.js', 'achatsarticles/tableau-groupe.js']) {
     const sansAide = lire(f).split('\n').filter((l) => !/texteInfoComparaison|etatsNonLus/.test(l)).join('\n');
-    assert.doesNotMatch(sansAide, /'(À décider|À négocier|En discussion|Refusée|Accord obtenu|Prix accepté)'/, f);
+    assert.doesNotMatch(sansAide, /'(À décider|À négocier|En discussion|Négociation terminée|Prix accepté)'/, f);
   }
 });
 

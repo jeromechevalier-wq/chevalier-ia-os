@@ -46,8 +46,8 @@ export function contenuEnTrop(r, bulles = {}) {
 // ------------------------------------------------------------ tableau
 /** Le texte du ⓘ du bloc (le même pour la fiche et la fenêtre). `ouvrable` : un clic sur une ligne ouvre l'article lu (fiche seulement). */
 /** PR « pastilles par fournisseur » (06/12/2026) : `avecEtats` (fiche de l'article seulement, jamais la fenêtre « Groupe ») ajoute la phrase sur la pastille d'état ; `etatsNonLus` (les négociations n'ont pas pu être lues) ajoute la mise en garde. */
-export const PHRASE_ETATS = 'Sous chaque fournisseur, l’état de la hausse de ce fournisseur dans Prix et hausses (À décider, À négocier, En discussion, Refusée, Accord obtenu, Prix accepté). Pas de pastille : rien à décider.';
-export const PHRASE_ETATS_NON_LUS = 'Les négociations n’ont pas pu être lues : les états En discussion, Accord obtenu et Refusée peuvent manquer.';
+export const PHRASE_ETATS = 'Sous chaque fournisseur, l’état de la hausse de ce fournisseur dans Prix et hausses (À décider, À négocier, En discussion, Négociation terminée, Prix accepté). Pas de pastille : rien à décider.';
+export const PHRASE_ETATS_NON_LUS = 'Les négociations n’ont pas pu être lues : les états En discussion et Négociation terminée peuvent manquer.';
 export const texteInfoComparaison = (unite, ouvrable = false, { avecEtats = false, etatsNonLus = false } = {}) => `Les fournisseurs de cet article, du plus gros au plus petit achat. Les prix sont ramenés à l’unité de l’article interne (${unite || 'unité'}). L’écart passe en rouge dès 5 %.${ouvrable ? ' Un clic sur une ligne ouvre l’article lu.' : ''}${avecEtats ? ` ${PHRASE_ETATS}` : ''}${avecEtats && etatsNonLus ? ` ${PHRASE_ETATS_NON_LUS}` : ''}`;
 export const texteInfoCourbe = (unite) => `Le prix de chaque fournisseur en euros par ${unite || 'unité'}, sur la période de l’espace. Chaque courbe porte la lettre de son fournisseur.`;
 export const iconeInfoComparaison = (unite, ouvrable = false, options = {}) => iconeInfo(texteInfoComparaison(unite, ouvrable, options), 'Comparaison des fournisseurs', options.avecEtats ? { roleTexte: 'info-comparaison' } : {});

@@ -17,7 +17,7 @@ import { lettresFournisseurs } from '../achatscommun/lettres.js';
 import { feuilleCommune } from '../achatscommun/fenetre-iban.js';
 import { surPeriode } from '../achatscommun/periode.js';
 import { lirePeriodeAchats, recompterHaussesATraiter, recompterNegociations } from '../achatscommun/periode-base.js';
-import { ETATS_DISCUSSION, LIBELLES_ETAT_DISCUSSION } from '../achatscommun/negociations.js';
+import { ETATS_DISCUSSION, LIBELLES_ETAT_DISCUSSION, LIBELLES_FILTRE_ETAT } from '../achatscommun/negociations.js';
 import { TEXTES_CONTACT, TEXTES as TEXTES_NEGOCIER, noteSuiviVisible } from '../achatscommun/a-negocier.js';
 import { prixReferenceActuel } from '../achatscommun/a-negocier.js';
 import { lireAgenceFacture, lireHausseArticle } from '../achatscommun/a-negocier-donnees.js';
@@ -45,7 +45,7 @@ const CLE_TRI = 'tri.negociations';
 const TEXTES_VUES = Object.freeze({ fournisseurInconnu: 'Fournisseur non reconnu sur cette négociation : sa fiche ne peut pas s’ouvrir.' });
 // Dessin validé : cinq états, les trois « en cours » d'abord, un trait, puis les deux fermés.
 const NOTES_ETATS = Object.freeze([{ valeur: 'a_negocier', libelle: LIBELLES_ETAT_DISCUSSION.a_negocier }, { valeur: 'en_discussion', libelle: LIBELLES_ETAT_DISCUSSION.en_discussion }, { valeur: 'accord', libelle: LIBELLES_ETAT_DISCUSSION.accord },
-  { separateur: true }, { valeur: 'refusee', libelle: LIBELLES_ETAT_DISCUSSION.refusee }, { valeur: 'terminee', libelle: LIBELLES_ETAT_DISCUSSION.terminee }]);
+  { separateur: true }, { valeur: 'refusee', libelle: LIBELLES_FILTRE_ETAT.refusee }, { valeur: 'terminee', libelle: LIBELLES_FILTRE_ETAT.terminee }]);
 
 /** « Trier par » : un menu et la flèche du sens (copie du composant des autres écrans, un module Achats n'importe pas le dossier d'un autre). */
 function selecteurTri({ options, valeur, sens, surChangement }) {
@@ -400,7 +400,7 @@ export function rendreNegociations(conteneur, { lire = lireEcranNegociations, ve
   }
   /** La bulle ⓘ de l'en-tête ; celle du prix moyen dit sur combien de mois il est calculé (le nombre de mois ne figure plus dans le titre de la colonne). */
   const infoColonne = (id) => ({
-    en_jeu: 'Surcoût sur un an, au dernier prix payé avant la négociation : ce qu’il reste à récupérer (orange : accord pas encore obtenu, ou refusée). Accord obtenu (vert) : la case dit les économies sur un an. Écart de prix × quantité achetée, ramené à un an.',
+    en_jeu: 'Surcoût sur un an, au dernier prix payé avant la négociation : ce qu’il reste à récupérer (orange : pas encore de résultat, ou pas de nouveau prix). Prix obtenu (vert) : la case dit les économies sur un an. Écart de prix × quantité achetée, ramené à un an.',
     en_jeu_moyen: `Même calcul, au ${libelleMoyenListe()}, figé le jour où le résultat est noté.`,
   })[id] ?? null;
   function enteteColonne(c) {
