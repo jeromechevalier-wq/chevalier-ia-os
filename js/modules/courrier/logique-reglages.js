@@ -33,6 +33,8 @@ export const TEXTES_REGLAGES = Object.freeze({
   plusEtiquette: '+ Étiquette',
   bullePlusTard: 'Disponible dans une prochaine version',
   bulleAchats: 'Facture et BL viennent du module Achats : elles ne se renomment pas et ne se désactivent pas.',
+  // Étiquette dont le module qui la reçoit est Courrier (« Sans suite ») : le tri est écrit, rien n’est rangé ailleurs ni effacé.
+  bulleResteAuCourrier: 'La pièce reste dans le Courrier et sort de « À valider ». Rien n’est supprimé.',
   active: 'Active',
   moduleNonActive: 'module non activé',
   erreurChargement: 'Impossible de charger les réglages du Courrier.',
@@ -95,7 +97,7 @@ export function sansPieceDuMois(lignes, maintenant = new Date()) {
 /** Les étiquettes du tableau : leur état (Active, ou « module non activé » quand le module qui les reçoit n'est pas allumé). Rien n'est modifiable en version 1. */
 export function lignesEtiquettes(etiquettes, modulesActifs, carte) {
   const actives = new Set(etiquettesActives(etiquettes, modulesActifs, carte).map((e) => e.code));
-  return etiquettes.map((e, i) => ({ code: e.code, rang: e.rang || i + 1, nom: e.libelle, range: libelleModuleCible(e.module), module: e.module, active: actives.has(e.code), duAchats: e.module === 'achats' }));
+  return etiquettes.map((e, i) => ({ code: e.code, rang: e.rang || i + 1, nom: e.libelle, range: libelleModuleCible(e.module), module: e.module, active: actives.has(e.code), duAchats: e.module === 'achats', resteAuCourrier: e.module === 'courrier' }));
 }
 
 /** Le texte d'un refus ou d'une panne à l'ajout ou au retrait d'une règle : la phrase de la porte telle quelle (400, 404, 409), sinon un texte général. */

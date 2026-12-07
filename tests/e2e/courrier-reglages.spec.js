@@ -23,23 +23,21 @@ async function ouvrir(page, options = {}, { modules = ['courrier', 'achatsfactur
 const regles = (page) => page.locator('[data-role="zone-regles"] tr[data-role="regle"]');
 const sec = (page, id) => page.locator(`[data-role="${id}"]`);
 
-test('9.1 « Règles du tri » : tableau « Si l’objet commence par » · « Étiquette » · « Bilan », une ligne par règle active avec son numéro et « Retirer », bouton « Ajouter une règle »', async ({ page }) => {
+test('9.1 « Règles du tri » : tableau « Si l’objet commence par » · « Étiquette » · « Bilan », une ligne par règle active avec « Retirer », bouton « Ajouter une règle »', async ({ page }) => {
   await ouvrir(page);
   const zone = sec(page, 'reglages-courrier-regles');
   await expect(zone.getByRole('heading', { name: 'Règles du tri' })).toBeVisible();
   await expect(zone.locator('thead th')).toHaveText(['Si l’objet commence par', 'Étiquette', 'Bilan', 'Actions']);
   await expect(regles(page)).toHaveCount(3);
   await expect(regles(page).nth(0)).toContainText('FA-');
-  await expect(regles(page).nth(0)).toContainText('n° 3');
   await expect(regles(page).nth(0).locator('[data-role="etiquette-regle"]')).toHaveText('Facture');
-  await expect(regles(page).nth(1)).toContainText('n° 5');
   await expect(regles(page).locator('button[data-action="retirer"]')).toHaveCount(3);
   await expect(zone.locator('button[data-action="ajouter-regle"]')).toHaveText('Ajouter une règle');
   await expect(page.locator('button:has-text("Exporter")')).toHaveCount(0); // décision de Jérôme du 05/12/2026 : pas d'export ici
   await capturer(page, '9.1-regles-du-tri');
 });
 
-test('9.2 ajouter une règle : champ, liste des étiquettes actives, « Ajouter » / « Annuler » ; la nouvelle règle apparaît avec son numéro ; Annuler ne change rien', async ({ page }) => {
+test('9.2 ajouter une règle : champ, liste des étiquettes actives, « Ajouter » / « Annuler » ; la nouvelle règle apparaît dans le tableau ; Annuler ne change rien', async ({ page }) => {
   await ouvrir(page);
   const zone = sec(page, 'reglages-courrier-regles');
   await zone.locator('button[data-action="ajouter-regle"]').click();
@@ -56,7 +54,8 @@ test('9.2 ajouter une règle : champ, liste des étiquettes actives, « Ajouter 
   await form.locator('button[data-action="valider-ajout"]').click();
   await expect(regles(page)).toHaveCount(4);
   await expect(regles(page).nth(3)).toContainText('Avoir');
-  await expect(regles(page).nth(3)).toContainText('n° 10');
+  await expect(regles(page).nth(3)).toContainText('Facture');
+  await expect(regles(page).nth(3)).toHaveAttribute('data-numero', '10');
   expect(await appelsVers(page, '/action/courrier_ajouter_regle')).toEqual([{ debut_objet: 'Avoir', etiquette: 'facture' }]);
 });
 
@@ -149,7 +148,7 @@ test('9.3 retirer : confirmation « Retirer la règle n° … ? » ; Annuler ne 
   await regles(page).nth(1).locator('button[data-action="retirer"]').click();
   await page.getByRole('dialog').getByRole('button', { name: 'Retirer', exact: true }).click();
   await expect(regles(page)).toHaveCount(2);
-  await expect(page.locator('[data-role="zone-regles"]')).not.toContainText('n° 5');
+  await expect(page.locator('[data-role="zone-regles"]')).not.toContainText('13 pièces');
   expect(await appelsVers(page, '/action/courrier_retirer_regle')).toEqual([{ regle_id: REGLES()[1].regle_id }]);
 });
 
@@ -201,9 +200,9 @@ test('9.6 « Étiquettes » en lecture seule : Rang · Nom affiché · Range dan
   await zone.locator('button[data-role="plus-etiquette"]').click({ force: true });
   await expect(page.getByRole('dialog')).toHaveCount(0); // aucune fenêtre « Ajouter une étiquette » en version 1
   await zone.screenshot({ path: `${DOSSIER}9.6-etiquettes-lecture-seule.png`, animations: 'disabled' }); // la section entière (elle dépasse le bas de l'écran)
-  await lignes.nth(0).locator('button[data-role="info"]').click();
+  await lignes.nth(0).locator('.col-actions button[data-role="info"]').click();
   await expect(lignes.nth(0).locator('[data-role="bulle-etiquette"]')).toHaveText('Facture et BL viennent du module Achats : elles ne se renomment pas et ne se désactivent pas.');
-  await lignes.nth(2).locator('button[data-role="info"]').click();
+  await lignes.nth(2).locator('.col-actions button[data-role="info"]').click();
   await expect(lignes.nth(2).locator('[data-role="bulle-etiquette"]')).toHaveText('Disponible dans une prochaine version');
   expect(await page.evaluate(() => window.__appels.filter((a) => a.chemin.startsWith('/action/')).length)).toBe(0); // aucune requête n'est partie
 });
@@ -213,6 +212,24 @@ test('9.6 module Achats éteint : Facture et BL grisées « module non activé �
   await expect(lignes.nth(0)).toHaveAttribute('data-active', 'non');
   await expect(lignes.nth(0).locator('[data-role="module-non-active"]')).toHaveText('module non activé');
   await expect(lignes.nth(2)).toHaveAttribute('data-active', 'oui');
+});
+
+test('1 le tableau des règles n’affiche plus « n° N » derrière le début de l’objet ni l’étiquette ; la fenêtre « Retirer » garde le numéro', async ({ page }) => {
+  await ouvrir(page);
+  await expect(regles(page)).toHaveCount(3);
+  await expect(sec(page, 'reglages-courrier-regles').locator('[data-role="tableau-regles"]')).not.toContainText('n°');
+  await expect(regles(page).nth(0).locator('td').first()).toHaveText('FA-');
+  await capturer(page, '1-regles-sans-numero');
+});
+
+test('2 « Sans suite » porte un ⓘ à côté de son nom, avec sa bulle ; Facture et BL n’en ont pas', async ({ page }) => {
+  await ouvrir(page);
+  const lignes = sec(page, 'reglages-courrier-etiquettes').locator('tr[data-role="etiquette"]');
+  await expect(lignes.locator('.courrier-reglages-nom button[data-role="info"]')).toHaveCount(1);
+  const nom = lignes.nth(2).locator('.courrier-reglages-nom');
+  await nom.locator('button[data-role="info"]').click();
+  await expect(nom.locator('[data-role="bulle-reste-au-courrier"]')).toBeVisible();
+  await expect(nom.locator('[data-role="bulle-reste-au-courrier"]')).toHaveText('La pièce reste dans le Courrier et sort de « À valider ». Rien n’est supprimé.');
 });
 
 test('9.9 cas vide : « Aucune règle : rien n’est proposé, tout se trie à la main. » et le bouton « Ajouter une règle » reste là', async ({ page }) => {

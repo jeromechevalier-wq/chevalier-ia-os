@@ -64,7 +64,7 @@ export function reglagesCourrier(page, { donnees, modulesActifs = null, carte = 
       : h('span', { class: 'courrier-reglages-bilan courrier-reglages-vide', dataset: { role: 'bilan', etat: 'vide' } }, '–', ' ', iconeInfo(T.bilanVide, 'Bilan de la règle', { roleTexte: 'bulle-bilan' }));
     const retirer = h('button', { type: 'button', class: 'bouton bouton-petit bouton-discret', dataset: { action: 'retirer', regle: String(r.numero) }, 'aria-label': `${T.retirer} la règle n° ${r.numero}`, onclick: () => retirerRegle(r) }, T.retirer);
     return h('tr', { dataset: { role: 'regle', numero: String(r.numero) } },
-      h('td', {}, h('span', { class: 'courrier-reglages-debut' }, r.debut), ' ', h('span', { class: 'courrier-reglages-numero' }, `n° ${r.numero}`)),
+      h('td', {}, h('span', { class: 'courrier-reglages-debut' }, r.debut)),
       h('td', {}, pastille(r.etiquetteNom, active)),
       h('td', {}, bilan),
       h('td', { class: 'col-actions' }, retirer));
@@ -156,7 +156,7 @@ export function reglagesCourrier(page, { donnees, modulesActifs = null, carte = 
     const grise = (libelle, role) => h('button', { type: 'button', class: 'bouton bouton-petit bouton-secondaire', disabled: true, 'aria-disabled': 'true', dataset: { role } }, libelle);
     const corps = lignes.map((l) => h('tr', { dataset: { role: 'etiquette', code: l.code, active: l.active ? 'oui' : 'non' }, class: l.active ? '' : 'courrier-reglages-inactive' },
       h('td', {}, String(l.rang)),
-      h('td', { class: 'courrier-reglages-nom' }, l.nom),
+      h('td', { class: 'courrier-reglages-nom' }, l.nom, l.resteAuCourrier ? [' ', iconeInfo(T.bulleResteAuCourrier, l.nom, { roleTexte: 'bulle-reste-au-courrier' })] : null),
       h('td', {}, l.range ? h('span', { class: `badge ${l.module === 'achats' ? 'badge-calcule' : ''}` }, l.range) : '–'),
       h('td', {}, l.active ? h('span', { class: 'badge badge-succes' }, T.active) : h('span', { class: 'courrier-reglages-note', dataset: { role: 'module-non-active' } }, T.moduleNonActive)),
       h('td', { class: 'col-actions courrier-reglages-actions' }, grise(T.renommer, 'renommer'), ' ', grise(T.desactiver, 'desactiver'), ' ',
