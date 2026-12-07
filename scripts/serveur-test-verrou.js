@@ -12,7 +12,7 @@ export const RACINE = join(dirname(fileURLToPath(import.meta.url)), '..');
 /** Marque posée sur un commit GitHub après sa publication réussie en test (la production n'accepte que les commits marqués). */
 export const CONTEXTE_PREUVE = 'serveur-test/publie';
 export const FICHIER_CONFIG_TEST = 'firebase.serveur-test.json';
-/** Cible Hosting de la configuration de test (liée au site de test par « firebase target:apply » dans le workflow, jamais écrite dans le dépôt). */
+/** Cible Hosting de la configuration de test (liée au site de test par « firebase target:apply » par publier.js, jamais écrite dans le dépôt). */
 export const CIBLE_HOSTING_TEST = 'serveur-test';
 /** Fonctions publiées par le déploiement de test (une jumelle de plus = une ligne ici, relue par Fable). */
 export const FONCTIONS_TEST = Object.freeze(['basePorteTest']);
@@ -69,7 +69,7 @@ export function problemesProjet(projet, racine = RACINE) {
 }
 
 /**
- * Dans le runner du test, avant « firebase deploy » : (1) SERVEUR_TEST_ACTIF=oui dans functions/.env.<projet>, sinon la porte de test n'est pas déclarée ;
+ * Dans la copie temporaire, avant « firebase deploy » : (1) SERVEUR_TEST_ACTIF=oui dans functions/.env.<projet>, sinon la porte de test n'est pas déclarée ;
  * (2) connexion-base.json à la racine, sinon la publication Hosting (qui remplace tout le site) fait perdre sa connexion à la page de test. Rien n'est affiché.
  */
 export function preparerPublication(env, racine = RACINE) {

@@ -10,7 +10,9 @@ import { execFileSync } from 'node:child_process';
 const racine = join(dirname(fileURLToPath(import.meta.url)), '..');
 const destination = join(racine, 'functions', 'partage');
 // Publication seulement (RESOURCE_DIR est posé par l'outil) : la garde qui empêche de proposer la suppression de la porte de test ; si elle échoue, la publication s'arrête.
-if (process.env.RESOURCE_DIR) execFileSync(process.execPath, [join(racine, 'scripts', 'serveur-test', 'garde-production.js')], { stdio: 'inherit' });
+if (process.env.RESOURCE_DIR) {
+  try { execFileSync(process.execPath, [join(racine, 'scripts', 'serveur-test', 'garde-production.js')], { stdio: 'inherit' }); } catch { process.exit(1); } // la garde a déjà dit pourquoi
+}
 mkdirSync(destination, { recursive: true });
 copyFileSync(join(racine, 'js', 'modules', 'crm', 'logique.js'), join(destination, 'logique.js'));
 console.log('functions/partage/logique.js mis à jour (copie exacte de js/modules/crm/logique.js)');

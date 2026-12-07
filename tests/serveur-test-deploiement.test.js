@@ -4,6 +4,7 @@ import { test, describe } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync, existsSync, mkdtempSync, mkdirSync, writeFileSync, copyFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
+import { execFileSync } from 'node:child_process';
 import { join } from 'node:path';
 import { RACINE, FONCTIONS_TEST, CONTEXTE_PREUVE, SECTION_FONCTIONS_TEST, problemesConfigTest, problemesCible, problemesProjet, preparerPublication, problemeCompte, valeurOnly } from '../scripts/serveur-test-verrou.js';
 import { publier } from '../scripts/serveur-test/publier.js';
@@ -161,7 +162,7 @@ describe('Publication du test à la main (publier.js)', () => {
   const PROJET = 'projet-exemple';
   const SHA = 'a'.repeat(40);
   /** Faux exécuteur : note les commandes, et « git worktree add » copie les fichiers utiles. */
-  const faux = ({ echec } = {}) => {
+  const faux = ({ echec, sansFonctions = false } = {}) => {
     const appels = [];
     const executer = (c, a, o = {}) => {
       const ligne = [c, ...a].join(' ');
@@ -171,6 +172,7 @@ describe('Publication du test à la main (publier.js)', () => {
         const copie = a[4];
         mkdirSync(join(copie, 'functions'), { recursive: true });
         for (const f of ['.firebaserc', 'firebase.serveur-test.json']) copyFileSync(join(RACINE, f), join(copie, f));
+        if (sansFonctions) { const { functions: _, ...reste } = JSON.parse(lire('firebase.serveur-test.json')); writeFileSync(join(copie, 'firebase.serveur-test.json'), JSON.stringify(reste)); }
       }
       return a[0] === 'rev-parse' ? `${SHA}\n` : '';
     };
@@ -196,12 +198,39 @@ describe('Publication du test à la main (publier.js)', () => {
       await assert.rejects(publier(base(f, { projet: p })), /Rien n'est publié/);
       assert.equal(f.appels.length, 0);
     }
-    for (const [echec, plus] of [['merge-base', {}], [' deploy ', {}], [undefined, { aBlanc: true }]]) {
+    for (const [echec, plus] of [['merge-base', {}], ['diff --quiet', {}], [' deploy ', {}], [undefined, { aBlanc: true }]]) {
       const f = faux({ echec });
       if (echec) await assert.rejects(publier(base(f, plus))); else await publier(base(f, plus));
       assert.ok(!f.appels.some((a) => a.ligne.includes('statuses/')), String(echec));
-      if (echec === 'merge-base' || plus.aBlanc) assert.ok(!f.appels.some((a) => a.ligne.startsWith('npx')));
+      if (echec === 'merge-base' || echec === 'diff --quiet' || plus.aBlanc) assert.ok(!f.appels.some((a) => a.ligne.startsWith('npx')));
     }
+  });
+});
+
+describe('Publication du test à la main : refus et messages', () => {
+  const lireSite = async () => ({ clePublique: 'cle-exemple', espace: 'exemple' });
+  const lancer = (surAppel) => {
+    const appels = [];
+    const executer = (c, a) => { appels.push([c, ...a].join(' ')); surAppel(c, a); return a[0] === 'rev-parse' ? `${'a'.repeat(40)}\n` : ''; };
+    return { appels, resultat: publier({ projet: 'projet-exemple', env: {}, executer, lireSite, dire: () => {} }) };
+  };
+  const copier = (a, config) => {
+    if (a[0] !== 'worktree' || a[1] !== 'add') return;
+    mkdirSync(join(a[4], 'functions'), { recursive: true });
+    copyFileSync(join(RACINE, '.firebaserc'), join(a[4], '.firebaserc'));
+    writeFileSync(join(a[4], 'firebase.serveur-test.json'), config);
+  };
+  test('M7 configuration refusée dans la copie : aucune commande npm ni npx', async () => {
+    const { functions: _, ...sans } = JSON.parse(lire('firebase.serveur-test.json'));
+    const r = lancer((c, a) => copier(a, JSON.stringify(sans)));
+    await assert.rejects(r.resultat, /section « functions »/);
+    assert.ok(!r.appels.some((l) => /^(npm|npx|gh) /.test(l)));
+  });
+  test('M8 publié mais marque impossible : le message le dit ; commit hors de main : dit en clair', async () => {
+    const r = lancer((c, a) => { copier(a, lire('firebase.serveur-test.json')); if (c === 'gh') throw new Error('x'); });
+    await assert.rejects(r.resultat, /EST publié.*n'a pas pu être marqué/);
+    assert.ok(r.appels.some((l) => / deploy /.test(l)));
+    await assert.rejects(lancer((c, a) => { if (a[0] === 'merge-base') throw new Error('Command failed'); }).resultat, /n'est pas dans main/);
   });
 });
 
@@ -221,14 +250,27 @@ describe('Production depuis un poste : la porte de test n\'est pas proposée à 
     const p = poste();
     assert.equal(garderPorteDeTest({ env: p.env, racine: RACINE, lister: () => ['basePorte', ''] }), 'pas de porte de test');
     assert.ok(!existsSync(p.fichier));
+    for (const liste of [[''], [], ['mcp', 'porte']]) assert.throws(() => garderPorteDeTest({ env: p.env, racine: RACINE, lister: () => liste }), /vide ou incomplète/);
+    for (const ligne of ['SERVEUR_TEST_ACTIF=non\r\n', 'SERVEUR_TEST_ACTIF="non"\n', "SERVEUR_TEST_ACTIF='non'"]) assert.equal(garderPorteDeTest({ env: poste(ligne).env, racine: RACINE, lister: avec }), 'déjà dit', ligne);
     const panne = () => { throw new Error('x'); };
     assert.throws(() => garderPorteDeTest({ env: p.env, racine: RACINE, lister: panne }), /PUBLICATION ARRÊTÉE/);
     assert.equal(garderPorteDeTest({ env: poste('SERVEUR_TEST_ACTIF=non\n').env, racine: RACINE, lister: panne }), 'déjà dit');
+  });
+  test('M9 alias local ajouté à .firebaserc : la garde interroge quand même', () => {
+    const depot = mkdtempSync(join(tmpdir(), 'alias-'));
+    const git = (...a) => execFileSync('git', ['-c', 'user.name=t', '-c', 'user.email=t@t.invalid', '-c', 'commit.gpgsign=false', ...a], { cwd: depot, stdio: 'pipe' });
+    writeFileSync(join(depot, '.firebaserc'), lire('.firebaserc'));
+    git('init', '-q'); git('add', '.firebaserc'); git('commit', '-qm', 'x');
+    const rc = JSON.parse(lire('.firebaserc'));
+    rc.projects.client = 'projet-exemple';
+    writeFileSync(join(depot, '.firebaserc'), JSON.stringify(rc));
+    assert.equal(garderPorteDeTest({ env: poste().env, racine: depot, lister: avec }), 'porte de test gardée');
+    assert.equal(garderPorteDeTest({ env: { GCLOUD_PROJECT: rc.projects.default, RESOURCE_DIR: '/x' }, racine: depot, lister: avec }), 'projet sans serveur de test');
   });
   test('M6 sans effet hors publication et pour les projets du dépôt ; branchée sur la préparation que lance « predeploy »', () => {
     const panne = () => { throw new Error('ne doit pas être appelé'); };
     for (const env of [{}, { GCLOUD_PROJECT: 'projet-exemple' }, { GCLOUD_PROJECT: 'demo-x', RESOURCE_DIR: '/x' }]) assert.equal(garderPorteDeTest({ env, racine: RACINE, lister: panne }), 'hors publication');
     for (const p of Object.values(JSON.parse(lire('.firebaserc')).projects)) assert.equal(garderPorteDeTest({ env: { GCLOUD_PROJECT: p, RESOURCE_DIR: '/x' }, racine: RACINE, lister: panne }), 'projet sans serveur de test');
-    assert.match(lire('scripts/preparer-fonctions.js'), /if \(process\.env\.RESOURCE_DIR\) execFileSync\(process\.execPath, \[join\(racine, 'scripts', 'serveur-test', 'garde-production\.js'\)\]/);
+    assert.match(lire('scripts/preparer-fonctions.js'), /if \(process\.env\.RESOURCE_DIR\) \{\s*try \{ execFileSync\(process\.execPath, \[join\(racine, 'scripts', 'serveur-test', 'garde-production\.js'\)\]/);
   });
 });

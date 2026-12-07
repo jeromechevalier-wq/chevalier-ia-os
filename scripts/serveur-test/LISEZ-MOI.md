@@ -44,6 +44,12 @@ node scripts/serveur-test/publier.js <projet>
 ```
 Le script publie le dernier commit de `main` (ou `publier.js <projet> <commit>`) depuis une copie neuve et temporaire : seules cibles le site de test et la porte de test, jamais `--force`. Il reprend la clé publique et le nom d'espace du site de test en ligne (sinon `CLE_PUBLIQUE_TEST` et `ESPACE_BADGE`), puis marque le commit sur GitHub (`serveur-test/publie`) : la production n'accepte qu'un commit marqué.
 
+**Bon à savoir** :
+- La marque `serveur-test/publie` est déclarative : toute personne ayant le droit d'écrire sur le dépôt peut la poser, et elle ne dit pas quel projet a été publié.
+- Le test n'est plus dans la file d'attente des publications GitHub : ne pas le publier pendant une production.
+- Le site de test est publié sans les photos de connexion (elles sont hors du dépôt).
+- Si l'outil finit en erreur sur la « cleanup policy » (première publication d'une région) : la porte est publiée mais pas marquée ; lancer `firebase functions:artifacts:setpolicy --project <projet> --location <région>`, puis relancer.
+
 **Production depuis un poste** : la préparation des fonctions regarde si le projet a la porte de test et, si oui, ajoute `SERVEUR_TEST_ACTIF=oui` à `functions/.env.<projet>`. Si elle ne peut pas le savoir, la publication s'arrête et dit quoi écrire. Un dossier resté sur un commit plus ancien n'a pas cette garde : mettre à jour avant de publier, et répondre **non** à toute suppression proposée.
 
 `firebase.json` (CRM de Jérôme et production) reste celui d'un seul site ; seul son `ignore` apprend `firebase.*.json`, pour que les fichiers de configuration ne soient jamais publiés.

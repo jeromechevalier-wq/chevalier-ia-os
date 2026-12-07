@@ -32,7 +32,9 @@ export async function publier({ projet, commit, aBlanc = false, env = process.en
   const git = (...a) => executer('git', a, { cwd: racine, capture: true }).trim();
   git('fetch', '--quiet', 'origin', 'main');
   const sha = git('rev-parse', '--verify', `${commit || 'origin/main'}^{commit}`);
-  git('merge-base', '--is-ancestor', sha, 'origin/main'); // lève si le commit n'est pas dans main
+  try { git('merge-base', '--is-ancestor', sha, 'origin/main'); } catch { refuser(['ce commit n\'est pas dans main']); }
+  // Les verrous appliqués sont ceux de CE dossier : ils doivent être ceux du commit publié.
+  try { git('diff', '--quiet', sha, '--', 'scripts/serveur-test-verrou.js', 'scripts/serveur-test/publier.js'); } catch { refuser(['le verrou ou publier.js de ce dossier diffèrent du commit publié : mettre le dossier à jour (git pull sur main)']); }
 
   let { CLE_PUBLIQUE_TEST, ESPACE_BADGE } = env;
   if (!CLE_PUBLIQUE_TEST || !ESPACE_BADGE) {
@@ -58,7 +60,7 @@ export async function publier({ projet, commit, aBlanc = false, env = process.en
     rmSync(temporaire, { recursive: true, force: true });
   }
   try {
-    executer('gh', ['api', '--silent', '-X', 'POST', `repos/{owner}/{repo}/statuses/${sha}`, '-f', 'state=success', '-f', `context=${CONTEXTE_PREUVE}`], { cwd: racine });
+    executer('gh', ['api', '--silent', '-X', 'POST', `repos/{owner}/{repo}/statuses/${sha}`, '-f', 'state=success', '-f', `context=${CONTEXTE_PREUVE}`, '-f', 'description=Publié par publier.js'], { cwd: racine });
   } catch {
     throw new Error(`Le serveur de test EST publié (${sha}), mais le commit n'a pas pu être marqué sur GitHub : la production le refusera. Vérifier « gh auth status » et relancer.`);
   }
