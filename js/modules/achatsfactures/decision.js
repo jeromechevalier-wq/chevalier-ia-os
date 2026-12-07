@@ -34,7 +34,7 @@ export function comparerNomFournisseur(nomFacture, nomEnregistre) {
 }
 
 export const phraseNomDifferent = (nomFacture, nomEnregistre) =>
-  `Le nom sur la facture (« ${nomFacture.trim()} ») est différent du fournisseur choisi (« ${nomEnregistre.trim()} »). Vérifie que c’est le bon.`;
+  `Nom différent : « ${nomFacture.trim()} » sur la facture, « ${nomEnregistre.trim()} » choisi`;
 
 /** Alerte orange ajoutée à l'acceptation quand les noms diffèrent (pas un contrôle de la liste « Nos contrôles »). */
 export function alerteNomFournisseur(nomFacture, nomEnregistre) {

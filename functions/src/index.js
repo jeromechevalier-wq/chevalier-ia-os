@@ -321,6 +321,12 @@ const assistantAchats = creerAssistantAchats({
     return doc.exists ? doc.data() : null;
   },
   lireAdresseN8n: () => texteDe('n8n_url'),
+  lireIdentite: async () => {
+    if (!getApps().length) initializeApp();
+    const reglages = getFirestore().collection('reglages_maison');
+    const [fiche, ecran] = await Promise.all([reglages.doc('identite').get(), reglages.doc('ecran').get()]);
+    return { fiche: fiche.data() ?? null, ancien: ecran.data()?.identite_destinataire ?? null };
+  },
   journal: (e) => process.stdout.write(`${JSON.stringify({ evenement: 'achats_assistant', action: e?.action, statut: e?.statut, code: e?.code })}\n`),
 });
 

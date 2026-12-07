@@ -1,0 +1,64 @@
+// L'identité de l'entreprise qui REÇOIT les factures d'achat (contrôle « Destinataire »), 07/12/2026 (chantier J5). Fichier PUR, sans import : le même pour l'écran
+// et pour l'assistant (copié dans functions/partage/achats-identite.js). Aucune donnée d'un client n'est écrite ici (dépôt public).
+// Source : la fiche Réglages > Mon espace > Identité légale (document privé reglages_maison/identite : raison sociale, SIREN, adresse). L'ancien champ
+// `identite_destinataire` de reglages_maison/ecran reste en secours, et pour ses noms acceptés et ses mots d'adresse.
+
+const LONGUEUR_MAX = 120;
+const MOTS_MAX = 10;
+const RUE_MIN = 8; // une ligne d'adresse plus courte (« ZA », « Bât. A ») est trop vague pour reconnaître quelqu'un
+
+/** Clé de Luhn (SIREN et SIRET). */
+function luhn(chiffres) {
+  let somme = 0;
+  for (let i = 0; i < chiffres.length; i++) {
+    let n = Number(chiffres[chiffres.length - 1 - i]);
+    if (i % 2 === 1) { n *= 2; if (n > 9) n -= 9; }
+    somme += n;
+  }
+  return somme % 10 === 0;
+}
+const texte = (v) => (typeof v === 'string' ? v.replace(/\s+/g, ' ').trim().slice(0, LONGUEUR_MAX) : '');
+const textes = (v) => (Array.isArray(v) ? v.map(texte).filter(Boolean).slice(0, MOTS_MAX) : []);
+const sansAccents = (s) => s.normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim();
+const sirenJuste = (v) => { const s = typeof v === 'string' ? v.replace(/\s/g, '') : ''; return /^\d{9}$/.test(s) && luhn(s) ? s : null; };
+
+/**
+ * L'ANCIEN champ rangé : { nom, noms, siren, siret, adresseMots }, ou null.
+ * SIRET : 14 chiffres à la clé juste (exception publique de La Poste : 356000000…). SIREN : celui donné (9 chiffres, clé juste), sinon le début du SIRET.
+ * Un SIREN donné qui n'est pas le début du SIRET donné : null (jamais une identité incohérente).
+ */
+export function rangerIdentite(brut) {
+  if (!brut || typeof brut !== 'object' || Array.isArray(brut)) return null;
+  const nom = texte(brut.nom);
+  const siretBrut = typeof brut.siret === 'string' ? brut.siret.replace(/\s/g, '') : '';
+  const siret = /^\d{14}$/.test(siretBrut) && (siretBrut.startsWith('356000000') || luhn(siretBrut)) ? siretBrut : null;
+  const siren = sirenJuste(brut.siren) ?? (siret ? siret.slice(0, 9) : null);
+  if (!nom || !siren || (siret && siret.slice(0, 9) !== siren)) return null;
+  return Object.freeze({ nom, noms: Object.freeze([nom, ...textes(brut.noms)]), siren, siret, adresseMots: Object.freeze(textes(brut.adresse_mots).map(sansAccents).filter(Boolean)) });
+}
+
+/**
+ * L'identité attendue. `fiche` : le document reglages_maison/identite (ou null) ; `ancien` : la valeur brute de `identite_destinataire`.
+ * La fiche gagne dès que son SIREN est juste ; sinon l'ancien champ seul ; sinon null (« à renseigner »).
+ * L'ancien SIRET n'est gardé que s'il est de la même entreprise. Les lignes d'adresse de la fiche comptent avec le code postal (`adresses`).
+ */
+export function identiteDestinataire(fiche, ancien) {
+  const avant = rangerIdentite(ancien);
+  const siren = sirenJuste(fiche?.siren);
+  if (!siren) return avant;
+  const raison = texte(fiche.raison_sociale);
+  const cp = sansAccents(texte(fiche.code_postal));
+  const adresses = [fiche.adresse_ligne1, fiche.adresse_ligne2].map((l) => sansAccents(texte(l))).filter((l) => l.length >= RUE_MIN).map((rue) => Object.freeze({ rue, cp }));
+  const noms = [raison, ...(avant?.noms ?? textes(ancien?.noms))].filter(Boolean);
+  return Object.freeze({
+    nom: raison || avant?.nom || '',
+    noms: Object.freeze([...new Set(noms)]),
+    siren,
+    siret: avant?.siret && avant.siren === siren ? avant.siret : null,
+    adresseMots: Object.freeze(avant?.adresseMots ?? textes(ancien?.adresse_mots).map(sansAccents).filter(Boolean)),
+    adresses: Object.freeze(adresses),
+  });
+}
+
+/** Rendue quand la fiche n'a pas pu être lue et qu'il n'y a pas d'ancien champ : le contrôle reste gris et le dit (jamais « à renseigner » à tort). */
+export const IDENTITE_ILLISIBLE = Object.freeze({ illisible: true });

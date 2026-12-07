@@ -404,19 +404,19 @@ describe('I9 Achats par l’assistant : états de l’IBAN (lexique IBAN)', () =
     });
     const e = service({ base });
     const r = await e.s.lireFacture({ email: EMAIL, factureId: F1 });
-    assert.deepEqual(historique(r), { id: 'iban-historique', titre: 'IBAN et historique du fournisseur', etat: 'anomalie', phrase: 'IBAN faux : déclaré faux le 25/11/2026 (Pas son compte). Ne paie pas sur cet IBAN.' });
+    assert.deepEqual(historique(r), { id: 'iban-historique', titre: 'IBAN et historique du fournisseur', etat: 'anomalie', phrase: 'IBAN faux : déclaré faux le 25/11/2026 (Pas son compte). Ne pas payer' });
     assert.ok(JSON.stringify(r.alertes).includes('IBAN faux'));
     assert.ok(e.base.tablesLues().includes('ibans_faux'));
   });
 
   test('I9-3 IBAN vérifié → vert « IBAN vérifié pour ce fournisseur » ; le fournisseur a changé d’IBAN (type iban_change) → orange « Ancien IBAN » ; autre retrait → rouge « IBAN suspect »', async () => {
     const lire = async (ibans) => historique(await service({ base: fausseBase({ donnees: donnees({ ibans_confirmes: ibans }) }) }).s.lireFacture({ email: EMAIL, factureId: F1 }));
-    assert.deepEqual(await lire([verif()]), { id: 'iban-historique', titre: 'IBAN et historique du fournisseur', etat: 'ok', phrase: 'IBAN vérifié pour ce fournisseur le 10/11/2026 (Appel au gérant).' });
+    assert.deepEqual(await lire([verif()]), { id: 'iban-historique', titre: 'IBAN et historique du fournisseur', etat: 'ok', phrase: 'Vérifié le 10/11/2026 (Appel au gérant)' });
     const ancien = await lire([verif({ revoque_le: '2026-11-20T10:00:00Z', motif_revocation: 'Nouvelle banque', motif_revocation_type: 'iban_change' })]);
-    assert.deepEqual([ancien.etat, ancien.phrase], ['alerte', 'Ancien IBAN : le fournisseur a changé d’IBAN le 20/11/2026. Vérifie lequel payer.']);
+    assert.deepEqual([ancien.etat, ancien.phrase], ['alerte', 'Ancien IBAN : le fournisseur a changé d’IBAN le 20/11/2026 ; vérifier lequel payer']);
     const suspect = await lire([verif({ revoque_le: '2026-11-20T10:00:00Z', motif_revocation: 'RIB piraté', motif_revocation_type: 'fraude_suspectee' })]);
     assert.equal(suspect.etat, 'anomalie');
-    assert.match(suspect.phrase, /^IBAN suspect : la vérification de cet IBAN a été annulée le 20\/11\/2026 \(RIB piraté\)\./);
+    assert.match(suspect.phrase, /^IBAN suspect : la vérification de cet IBAN a été annulée le 20\/11\/2026 \(RIB piraté\) ; appeler/);
   });
 
   test('I9-4 l’assistant lit ibans_faux (liste blanche) et demande le type du retrait des vérifications', async () => {
@@ -472,5 +472,17 @@ describe('V10 A18 assistant : e-mail du fournisseur facultatif', () => {
     donnees.fournisseurs[0].email = null;
     const r2 = await service({ base: fausseBase({ donnees, colonnesEnPlus: { fournisseurs: ['email'] } }) }).s.listerAgences({ email: EMAIL });
     assert.ok(r2.agences.every((a) => !Object.hasOwn(a.entreprise, 'email')));
+  });
+});
+
+describe('J5 : « Destinataire » par l’assistant lit la fiche Identité légale', () => {
+  const lu = async (identite) => (await service({ identite }).s.lireFacture({ email: EMAIL, factureId: F1 })).controles.find((c) => c.id === 'destinataire');
+  test('J5 sans identité : gris, dit où la remplir ; lecture en échec : gris « illisible » (rien ne bloque)', async () => {
+    assert.deepEqual([(await lu()).etat, (await lu()).phrase], ['indisponible', 'SIREN à renseigner : Réglages > Mon espace > Identité légale']);
+    assert.equal((await lu(async () => { throw new Error('panne'); })).phrase, 'Non contrôlé : identité de l’espace illisible');
+  });
+  test('J5 avec la fiche : le contrôle est calculé comme à l’écran', async () => {
+    const c = await lu(async () => ({ fiche: { raison_sociale: 'Entreprise Exemple', siren: '500000021' } }));
+    assert.notEqual(c.phrase, 'SIREN à renseigner : Réglages > Mon espace > Identité légale');
   });
 });
