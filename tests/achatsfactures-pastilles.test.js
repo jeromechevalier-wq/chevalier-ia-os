@@ -30,9 +30,6 @@ describe('niveau de la pastille', () => {
     const p = niveauPastille([...huit().slice(1), c('indisponible')], AV)
     expect(p.niveau).toBe('neutre'); expect(p.texte).toBe('Rien de spécial')
   })
-  test('les contrôles « Bientôt » sont ignorés', () => {
-    expect(niveauPastille([...huit(), c('indisponible', { bientot: true })], AV).niveau).toBe('ok')
-  })
   test('l’infobulle cite 2 points au plus', () => {
     const p = niveauPastille([c('anomalie', { phrase: 'T : un' }), c('anomalie', { phrase: 'T : deux' }), c('alerte', { phrase: 'T : trois' }), ...huit().slice(3)], AV)
     expect(p.texte).toContain('un'); expect(p.texte).toContain('deux'); expect(p.texte).not.toContain('trois'); expect(p.texte).toContain('1 autre')
@@ -47,12 +44,12 @@ describe('niveau de la pastille', () => {
 })
 
 describe('6. SIRET : annuaire indisponible', () => {
-  test('6 : pastille orange (danger non rouge), jamais verte, avec « n’a pas été fait »', () => {
+  test('6 : pastille orange (danger non rouge), jamais verte, avec « Non contrôlé »', () => {
     const x = { fournisseur: { nom: 'Point Q', siret: '50000000500008', siren: null, adresse: null }, annuaire: { interroge: false } }
     const siret = controleSiret(x)
     expect(siret.etat).toBe('indisponible'); expect(siret.aConfirmer).toBe(true)
     const p = niveauPastille([...huit().slice(1), siret], AV)
-    expect(p.niveau).toBe('danger'); expect(p.rouge).toBe(false); expect(p.texte).toContain('n’a pas été fait')
+    expect(p.niveau).toBe('danger'); expect(p.rouge).toBe(false); expect(p.texte).toContain('Non contrôlé')
   })
 })
 

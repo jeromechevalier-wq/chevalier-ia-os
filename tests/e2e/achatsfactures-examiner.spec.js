@@ -220,8 +220,8 @@ test('E1 un clic sur une carte ouvre l\'Examiner : PDF dessiné, champs, trois l
   await expect(bloc(page, 'message')).toHaveCount(0);
   await expect(page.getByText('Message de l’expéditeur')).toHaveCount(0);
   await expect(bloc(page, 'controles').locator('li.controle[data-etat]')).toHaveCount(8); // PR A d'Achats : le contrôle « Adresse d'envoi » est retiré
-  await expect(bloc(page, 'controles').locator('li.controle-bientot')).toHaveCount(3);
-  await expect(page.getByText('Ces contrôles sont une aide, pas une garantie').first()).toBeVisible();
+  await expect(bloc(page, 'controles').locator('li.controle-bientot')).toHaveCount(0);
+  await expect(page.getByText(/aide, pas une garantie|Compte bancaire :|Bientôt/)).toHaveCount(0); // 07/12/2026 : retirés
   expect(await sansDefilementHorizontal(page)).toBe(true);
   await capturer(page, info, 'E1-examiner-verifications');
   // L'adresse du PDF vient de la base (lien signé) : aucune adresse écrite dans la page.
@@ -233,7 +233,7 @@ test('E2 « Nos contrôles anti-arnaque » (8 contrôles, plus d\'adresse d\'env
   await versVerifications(page);
   await expect(page.getByRole('button', { name: 'Voir le courriel complet' })).toHaveCount(0);
   await bloc(page, 'controles').getByRole('button', { name: 'Nos contrôles anti-arnaque' }).click();
-  await expect(page.getByRole('dialog')).toContainText('À quoi ça sert');
+  await expect(page.getByRole('dialog')).toContainText('Orange ou rouge : acceptation possible, avec motif (sauf n° déjà accepté).');
   await expect(page.getByRole('dialog').locator('[data-controle]')).toHaveCount(8);
   await expect(page.getByRole('dialog')).not.toContainText('Adresse d’envoi');
   await capturer(page, info, 'E2-nos-controles');
@@ -371,7 +371,7 @@ test('E7b PDF illisible : message clair et « Réessayer » (le reste de la page
   await capturer(page, info, 'E7b-pdf-illisible');
   await versVerifications(page);
   await expect(bloc(page, 'message')).toHaveCount(0); // A.9 : plus de bloc « message » ; l'écran est le même avec ou sans e-mail d'origine
-  await expect(page.locator('[data-role="probleme-lecture"]')).toContainText('Analyse non disponible');
+  await expect(page.locator('[data-role="probleme-lecture"]')).toContainText('Facture non analysée');
   await expect(bloc(page, 'lignes').locator('[data-etat="lignes-vides"]')).toBeVisible();
 });
 
@@ -508,14 +508,14 @@ test('T2 facture acceptée (essai réel du 28/11/2026) : « Nos contrôles » ne
   await ouvrirExaminer(page, 'a2'); // alerte orange : il faut un motif pour accepter
   await versVerifications(page);
   const controles = bloc(page, 'controles');
-  await expect(controles.locator('[data-role="synthese"]')).toContainText('avant d’accepter');
+  await expect(controles.locator('[data-role="synthese"]')).toContainText('à vérifier');
   const etatsAvant = await controles.locator('[data-controle]').evaluateAll((l) => l.map((e) => e.dataset.etat ?? ''));
   const decision = bloc(page, 'decision');
   await decision.locator('[data-champ="motif-acceptation"]').fill('Vérifié avec le fournisseur par téléphone');
   await decision.locator('[data-action="accepter"]').click();
   await expect(page.locator('[data-role="statut"]')).toHaveText('Acceptée');
   await expect(controles.locator('[data-role="synthese"]')).toContainText('relevé');
-  await expect(controles).not.toContainText('avant d’accepter');
+  await expect(controles).not.toContainText('à vérifier');
   expect(await controles.locator('[data-controle]').evaluateAll((l) => l.map((e) => e.dataset.etat ?? ''))).toEqual(etatsAvant);
   await controles.scrollIntoViewIfNeeded();
   await capturer(page, info, 'T2-acceptee-sans-avant-accepter');
@@ -857,11 +857,11 @@ test('A80-9 IBAN faux chez un autre fournisseur : contrôle rouge daté, fenêtr
   await versVerifications(page);
   const ctrl = page.locator('[data-controle="iban-partage"]');
   await expect(ctrl).toHaveAttribute('data-etat', 'anomalie');
-  await expect(ctrl).toContainText('Cet IBAN a été déclaré faux pour un autre fournisseur le 28/11/2026 : appelle avant d’accepter.');
+  await expect(ctrl).toContainText('IBAN déclaré faux chez un autre fournisseur le 28/11/2026 ; appeler le fournisseur à un numéro déjà connu');
   const decision = bloc(page, 'decision');
   const motif = decision.locator('[data-champ="motif-acceptation"]');
   await expect(motif).toHaveAttribute('placeholder', 'Qui as-tu appelé, et à quel numéro ?');
-  await expect(decision.locator('[data-role="alertes-decision"]')).toContainText('déclaré faux pour un autre fournisseur le 28/11/2026');
+  await expect(decision.locator('[data-role="alertes-decision"]')).toContainText('déclaré faux chez un autre fournisseur le 28/11/2026');
   await expect(decision.getByRole('combobox', { name: 'Agence du fournisseur' })).toHaveValue(/Loxbel Location/);
   await capturer(page, info, 'A80-9-indication-motif');
   await motif.fill('Appelé le gérant au numéro de son site');
@@ -897,7 +897,7 @@ test('A80-9 IBAN faux chez un autre fournisseur : contrôle rouge daté, fenêtr
   await expect(page.locator('[data-role="statut"]')).toHaveText('Acceptée');
   const [corps] = await decisionsAccepter(page);
   expect(corps.motif).toBe('Appelé le gérant au numéro de son site');
-  expect(corps.alertes).toContainEqual({ code: 'iban-partage', niveau: 'rouge', message: 'IBAN partagé : Cet IBAN a été déclaré faux pour un autre fournisseur le 28/11/2026 : appelle avant d’accepter.' });
+  expect(corps.alertes).toContainEqual({ code: 'iban-partage', niveau: 'rouge', message: 'IBAN partagé : IBAN déclaré faux chez un autre fournisseur le 28/11/2026 ; appeler le fournisseur à un numéro déjà connu' });
   await capturer(page, info, 'A80-9-acceptee');
 });
 
@@ -1435,4 +1435,21 @@ test('RP12 le SIRET lu désigne une autre agence connue : l’ancienne agence n�
   await expect(champAgenceDe(page)).toHaveValue(/Agence Nord/);
   await expect(mentionAgence(page)).toHaveCount(0);
   await expect(mentionChantier(page)).toHaveText(MENTION);
+});
+
+test('J5-1 « Nos contrôles » : « Destinataire » lit Réglages > Mon espace > Identité légale ; fenêtre courte (07/12/2026)', async ({ page }, info) => {
+  await page.setViewportSize({ width: 1280, height: 1900 });
+  const destinataire = () => bloc(page, 'controles').locator('li[data-controle="destinataire"]');
+  await ouvrirExaminer(page, 'a1');
+  await versVerifications(page);
+  await expect(destinataire()).toContainText('SIREN à renseigner : Réglages > Mon espace > Identité légale');
+  await ecrireDocument('reglages_maison/identite', { raison_sociale: 'Entreprise Exemple', siren: '987654324', adresse_ligne1: '', adresse_ligne2: '', code_postal: '', ville: '', ligne_journal: 'ligneAdmin0000001' });
+  await page.reload();
+  await versVerifications(page);
+  await expect(destinataire()).toContainText('SIREN conforme : 987654324');
+  await bloc(page, 'controles').screenshot({ path: `${DOSSIER}J5-1-nos-controles-${info.project.name}.png` });
+  await bloc(page, 'controles').getByRole('button', { name: 'Nos contrôles anti-arnaque' }).click();
+  await expect(page.getByRole('dialog').locator('[data-controle]')).toHaveCount(8);
+  await expect(page.getByRole('dialog')).not.toContainText(/Bientôt|Un exemple|garantie/);
+  await page.getByRole('dialog').screenshot({ path: `${DOSSIER}J5-1-fenetre-${info.project.name}.png` });
 });

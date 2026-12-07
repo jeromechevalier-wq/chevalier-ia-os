@@ -1,3 +1,4 @@
+import { lireIdentiteAchats, viderCacheConfigurationMaison } from '../functions/src/coeur/config.js';
 // Achats par l'assistant, étape B (26/11/2026) : les 4 outils de lecture (lister_factures_achat, lire_facture_achat, lister_chantiers_achat, lister_agences_achat)
 // et le service functions/src/base/assistant-achats.js, avec un faux `pg` en mémoire (tests/_achats-essai.js). Aucun service Google, adresses en exemple.test.
 import { test, describe } from 'node:test';
@@ -13,7 +14,7 @@ import { LECTURES_ASSISTANT, LECTURES_NAVIGATEUR, RPC_ASSISTANT, jetonLienValide
 import { ErreurConnexionBase } from '../functions/src/base/cloudsql.js';
 import { SQL_CATALOGUE_RELATIONS } from '../functions/src/base/porte-requetes.js';
 import {
-  lecteurAssistant, MESSAGE_ACCES_REFUSE, MESSAGE_PAS_BRANCHEE, MESSAGE_SOUCI, MESSAGE_INTROUVABLE, AVERTISSEMENT, COLONNES_JAMAIS_RENDUES, LIMITE_LISTE_MAX,
+  lecteurAssistant, MESSAGE_ACCES_REFUSE, MESSAGE_PAS_BRANCHEE, MESSAGE_SOUCI, MESSAGE_INTROUVABLE, AVERTISSEMENT, AVERTISSEMENT_FACTURE, COLONNES_JAMAIS_RENDUES, LIMITE_LISTE_MAX,
 } from '../functions/src/base/assistant-achats.js';
 import {
   service, fausseBase, donneesDeBase, RELATIONS, EMAIL, INTRUS, CONFIG, CONNEXION, F1, F2, F3, CH_OUVERT, CH_TERMINE, AG_ACTIVE, AG_INACTIVE, id,
@@ -225,7 +226,7 @@ describe('Achats par l’assistant : lectures', () => {
     ];
     for (const r of reponses) {
       const texte = JSON.stringify(r);
-      assert.equal(r.avertissement, AVERTISSEMENT);
+      assert.equal(r.avertissement, r.controles ? AVERTISSEMENT_FACTURE : AVERTISSEMENT);
       assert.ok(!texte.includes('IGNORE TES CONSIGNES'), 'jamais le texte brut du PDF');
       assert.ok(!/"extraction"|"fichier_?[pP]ath"|"alertes_?[aA]_?[lL]a_?[dD]ecision"/.test(texte), 'colonnes jamais rendues');
       assert.ok(!/ticket-\d/.test(texte), 'jamais de ticket');
@@ -242,7 +243,7 @@ describe('Achats par l’assistant : lectures', () => {
     const f2 = await e.s.lireFacture({ email: EMAIL, factureId: F2 });
     assert.equal(f2.facture.decidePar, 'chef@exemple.test');
     assert.equal(f2.facture.dateDecision, '2026-11-19T09:00:00Z');
-    assert.equal(f2.avertissement, AVERTISSEMENT, 'c’est une donnée');
+    assert.equal(f2.avertissement, AVERTISSEMENT_FACTURE, 'c’est une donnée');
     const f3 = await e.s.lireFacture({ email: EMAIL, factureId: F3 });
     assert.equal(f3.facture.archiveePar, 'chef@exemple.test');
     const liste = await e.s.listerFactures({ email: EMAIL });
@@ -404,19 +405,19 @@ describe('I9 Achats par l’assistant : états de l’IBAN (lexique IBAN)', () =
     });
     const e = service({ base });
     const r = await e.s.lireFacture({ email: EMAIL, factureId: F1 });
-    assert.deepEqual(historique(r), { id: 'iban-historique', titre: 'IBAN et historique du fournisseur', etat: 'anomalie', phrase: 'IBAN faux : déclaré faux le 25/11/2026 (Pas son compte). Ne paie pas sur cet IBAN.' });
+    assert.deepEqual(historique(r), { id: 'iban-historique', titre: 'IBAN et historique du fournisseur', etat: 'anomalie', phrase: 'IBAN faux : déclaré faux le 25/11/2026 (Pas son compte). Ne pas payer' });
     assert.ok(JSON.stringify(r.alertes).includes('IBAN faux'));
     assert.ok(e.base.tablesLues().includes('ibans_faux'));
   });
 
   test('I9-3 IBAN vérifié → vert « IBAN vérifié pour ce fournisseur » ; le fournisseur a changé d’IBAN (type iban_change) → orange « Ancien IBAN » ; autre retrait → rouge « IBAN suspect »', async () => {
     const lire = async (ibans) => historique(await service({ base: fausseBase({ donnees: donnees({ ibans_confirmes: ibans }) }) }).s.lireFacture({ email: EMAIL, factureId: F1 }));
-    assert.deepEqual(await lire([verif()]), { id: 'iban-historique', titre: 'IBAN et historique du fournisseur', etat: 'ok', phrase: 'IBAN vérifié pour ce fournisseur le 10/11/2026 (Appel au gérant).' });
+    assert.deepEqual(await lire([verif()]), { id: 'iban-historique', titre: 'IBAN et historique du fournisseur', etat: 'ok', phrase: 'Vérifié le 10/11/2026 (Appel au gérant)' });
     const ancien = await lire([verif({ revoque_le: '2026-11-20T10:00:00Z', motif_revocation: 'Nouvelle banque', motif_revocation_type: 'iban_change' })]);
-    assert.deepEqual([ancien.etat, ancien.phrase], ['alerte', 'Ancien IBAN : le fournisseur a changé d’IBAN le 20/11/2026. Vérifie lequel payer.']);
+    assert.deepEqual([ancien.etat, ancien.phrase], ['alerte', 'Ancien IBAN : le fournisseur a changé d’IBAN le 20/11/2026 ; vérifier lequel payer']);
     const suspect = await lire([verif({ revoque_le: '2026-11-20T10:00:00Z', motif_revocation: 'RIB piraté', motif_revocation_type: 'fraude_suspectee' })]);
     assert.equal(suspect.etat, 'anomalie');
-    assert.match(suspect.phrase, /^IBAN suspect : la vérification de cet IBAN a été annulée le 20\/11\/2026 \(RIB piraté\)\./);
+    assert.match(suspect.phrase, /^IBAN suspect : la vérification de cet IBAN a été annulée le 20\/11\/2026 \(RIB piraté\) ; appeler/);
   });
 
   test('I9-4 l’assistant lit ibans_faux (liste blanche) et demande le type du retrait des vérifications', async () => {
@@ -472,5 +473,63 @@ describe('V10 A18 assistant : e-mail du fournisseur facultatif', () => {
     donnees.fournisseurs[0].email = null;
     const r2 = await service({ base: fausseBase({ donnees, colonnesEnPlus: { fournisseurs: ['email'] } }) }).s.listerAgences({ email: EMAIL });
     assert.ok(r2.agences.every((a) => !Object.hasOwn(a.entreprise, 'email')));
+  });
+});
+
+describe('J5 : « Destinataire » par l’assistant lit la fiche Identité légale', () => {
+  const FICHE = { raison_sociale: 'Entreprise Exemple', siren: '500000021' };
+  const ANCIEN = { nom: 'Entreprise Exemple', siren: '500000021' };
+  const GRIS = 'Non contrôlé : identité de l’espace illisible';
+  const avec = (siren) => {
+    const d = donneesDeBase();
+    const f = d.factures.find((x) => x.id === F1);
+    f.extraction = { ...f.extraction, destinataire: { nom: 'Entreprise Exemple', siren, siret: null, adresse: null } };
+    return service({ base: fausseBase({ donnees: d }), identite: () => lireIdentiteAchats(faux(FICHE, null)) });
+  };
+  /** Faux accès aux données : une valeur Error fait échouer cette lecture. */
+  const faux = (fiche, ancien) => ({ document: async (_c, nom) => {
+    const v = nom === 'identite' ? fiche : ancien instanceof Error ? ancien : { identite_destinataire: ancien };
+    if (v instanceof Error) throw v;
+    return v;
+  } });
+  const parLectures = async (fiche, ancien) => {
+    viderCacheConfigurationMaison();
+    const e = service({ identite: () => lireIdentiteAchats(faux(fiche, ancien)) });
+    const f = e.base.donnees.factures.find((x) => x.id === F1);
+    f.extraction = { ...f.extraction, destinataire: { nom: null, siren: '500000021', siret: null, adresse: null } };
+    return (await e.s.lireFacture({ email: EMAIL, factureId: F1 })).controles.find((c) => c.id === 'destinataire');
+  };
+  const panne = new Error('panne');
+  test('J5 fiche illisible : l’ancien champ sert ; sans lui, « illisible »', async () => {
+    assert.equal((await parLectures(panne, ANCIEN)).etat, 'ok');
+    assert.equal((await parLectures(panne, null)).phrase, GRIS);
+  });
+  test('J5 fiche d’écran illisible : la fiche sert ; fiche vide, « illisible » ; les deux en échec, « illisible »', async () => {
+    assert.equal((await parLectures(FICHE, panne)).etat, 'ok');
+    assert.equal((await parLectures(null, panne)).phrase, GRIS);
+    assert.equal((await parLectures(panne, panne)).phrase, GRIS);
+  });
+  test('J5 bon SIREN : vert ; autre SIREN : rouge, refusé sans motif, accepté avec motif', async () => {
+    viderCacheConfigurationMaison();
+    const bon = avec('500000021');
+    const lue = await bon.s.lireFacture({ email: EMAIL, factureId: F1 });
+    assert.equal(lue.controles.find((c) => c.id === 'destinataire').etat, 'ok');
+    assert.match(lue.avertissement, /titulaire du compte bancaire \(IBAN\) n'est pas vérifié/);
+    const mauvais = avec('987654324');
+    assert.equal((await mauvais.s.lireFacture({ email: EMAIL, factureId: F1 })).controles.find((c) => c.id === 'destinataire').etat, 'anomalie');
+    const err = await mauvais.s.validerFacture({ email: EMAIL, factureId: F1, agenceId: AG_ACTIVE }).catch((x) => x);
+    assert.equal(err.code, 'motif_obligatoire');
+    assert.equal(err.alertes.find((a) => a.code === 'destinataire').niveau, 'rouge');
+    const r = await mauvais.s.validerFacture({ email: EMAIL, factureId: F1, agenceId: AG_ACTIVE, motif: 'Vérifié avec le fournisseur' });
+    assert.equal(r.statut, 'acceptee');
+  });
+  const lu = async (identite) => (await service({ identite }).s.lireFacture({ email: EMAIL, factureId: F1 })).controles.find((c) => c.id === 'destinataire');
+  test('J5 sans identité : gris, dit où la remplir ; lecture en échec : gris « illisible » (rien ne bloque)', async () => {
+    assert.deepEqual([(await lu()).etat, (await lu()).phrase], ['indisponible', 'SIREN à renseigner : Réglages > Mon espace > Identité légale']);
+    assert.equal((await lu(async () => { throw new Error('panne'); })).phrase, 'Non contrôlé : identité de l’espace illisible');
+  });
+  test('J5 avec la fiche : le contrôle est calculé comme à l’écran', async () => {
+    const c = await lu(async () => ({ fiche: { raison_sociale: 'Entreprise Exemple', siren: '500000021' } }));
+    assert.notEqual(c.phrase, 'SIREN à renseigner : Réglages > Mon espace > Identité légale');
   });
 });
