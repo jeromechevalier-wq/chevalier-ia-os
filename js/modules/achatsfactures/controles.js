@@ -3,7 +3,7 @@
 // Recopié de l'appli d'origine : les règles et les messages ne changent pas. UNE différence voulue : l'identité du destinataire attendu (nom, SIREN, SIRET, mots de l'adresse)
 // n'est PAS écrite dans ce fichier (dépôt public, aucune donnée d'un client) : elle est donnée par l'appelant (`identite`). Sans elle, le contrôle « Destinataire »
 // est « indisponible » (gris, jamais vert) avec une phrase qui le dit.
-import { dateFr } from './logique.js';
+import { dateFr, lecturePasFinie } from './logique.js';
 
 const euros = (n) => n.toLocaleString('fr-FR', { style: 'currency', currency: 'EUR' });
 
@@ -431,6 +431,8 @@ export function controleLignes(f, lignes) {
 
 /** Message qui explique pourquoi la lecture automatique n'a rien donné (null si tout va bien). */
 export function problemeLecture(f) {
+  const pasFinie = lecturePasFinie(f);
+  if (pasFinie) return pasFinie.phrase;
   if (f.extraction_erreur === 'pdf_trop_gros') return 'PDF trop gros : non lu';
   if (f.extraction_erreur) return 'Lecture automatique en échec';
   if (!f.extraction) return 'Facture non analysée';

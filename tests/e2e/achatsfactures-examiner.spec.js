@@ -229,6 +229,30 @@ test('E1 un clic sur une carte ouvre l\'Examiner : PDF dessiné, champs, trois l
   expect((await appelsVers(page, '/storage/v1/object/sign/factures/espace-essai/a1.pdf')).length).toBeGreaterThan(0);
 });
 
+// 07/12/2026 : facture venue du Courrier pas encore lue, ouverte : le haut de la page dit « Lecture en cours » (neutre, pas une alerte rouge) ou « Pas lue » (rouge), les cases vides expliquent.
+const VIDE_COURRIER = { fournisseur: null, numero: null, numero_normalise: null, date_facture: null, montant_ht: null, montant_tva: null, montant_ttc: null, extraction: null, extraction_erreur: 'lecture non branchée' };
+test('LC-examiner-1 en cours : le haut de la page dit « Lecture en cours » (ton neutre) et chaque case vide explique pourquoi', async ({ page }, info) => {
+  await ouvrirExaminer(page, 'a3', { remplacements: { a3: { ...VIDE_COURRIER, created_at: new Date(Date.now() - 2 * 60 * 1000).toISOString() } } });
+  await versVerifications(page);
+  const mot = page.locator('[data-role="probleme-lecture"]');
+  await expect(mot).toContainText('Lecture en cours');
+  await expect(mot).not.toHaveClass(/erreur/);
+  await expect(mot).toHaveClass(/aide/);
+  await attendreTiretInfo(bloc(page, 'champs').locator('[data-champ="numero"]'), 'Lecture en cours : le contenu de cette facture arrive en une à deux minutes (au plus tard à la prochaine lecture automatique, toutes les heures). Recharge la page pour le voir.');
+  await capturer(page, info, 'LC-examiner-1-lecture-en-cours');
+});
+
+test('LC-examiner-2 pas lue : au bout du délai, « Cette facture n’a pas été lue » en rouge, avec quoi faire', async ({ page }, info) => {
+  await ouvrirExaminer(page, 'a3', { remplacements: { a3: { ...VIDE_COURRIER, created_at: new Date(Date.now() - 6 * 60 * 60 * 1000).toISOString() } } });
+  await versVerifications(page);
+  const mot = page.locator('[data-role="probleme-lecture"]');
+  await expect(mot).toContainText('Cette facture n’a pas été lue');
+  await expect(mot).toHaveClass(/erreur/);
+  await expect(mot).toContainText('complète-la à la main');
+  await attendreTiretInfo(bloc(page, 'champs').locator('[data-champ="numero"]'), 'Pas lue : la lecture automatique de cette facture n’a pas abouti. Regarde le PDF et complète-la à la main.');
+  await capturer(page, info, 'LC-examiner-2-pas-lue');
+});
+
 test('E2 « Nos contrôles anti-arnaque » (8 contrôles, plus d\'adresse d\'envoi) ; aucun bouton « Voir le courriel complet » (PR A d\'Achats, A.9)', async ({ page }, info) => {
   await ouvrirExaminer(page, 'a1');
   await versVerifications(page);
