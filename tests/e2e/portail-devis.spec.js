@@ -109,7 +109,7 @@ test.describe('chez Jérôme', () => {
     await expect(page).toHaveURL(/#\/devis\/liste$/);
     await expect(page.locator('.page-liste-devis')).toBeVisible();
     await ouvrirMenu(page);
-    await expect.poll(() => entreesMenu(page).then((t) => t.length).catch(() => 0)).toBe(26); // menu complet : 26 entrées (dont Relances et Statistiques des devis depuis le 30/11/2026, Réseaux sociaux, Rendez-vous, Pilotage, Négociations des hausses (01/12/2026), les neuf entrées du menu Achats par métiers (les deux « (à décider) » du 01/12/2026 débranchées le 01/12/2026) et la Console de Jérôme) ; + « Négociations (ancien écran) » depuis le 06/12/2026
+    await expect.poll(() => entreesMenu(page).then((t) => t.length).catch(() => 0)).toBe(28); // menu complet : 28 entrées, depuis les trois rapprochements « à venir » du 07/12/2026 (dont Relances et Statistiques des devis depuis le 30/11/2026, Réseaux sociaux, Rendez-vous, Pilotage, Négociations des hausses (01/12/2026), les neuf entrées du menu Achats par métiers (les deux « (à décider) » du 01/12/2026 débranchées le 01/12/2026) et la Console de Jérôme) ; + « Négociations (ancien écran) » depuis le 06/12/2026
   });
 
   test('9 un module hors portail : « Page introuvable » avec « Retour à l\'accueil » et « Ouvrir dans l\'espace complet » ; les Réglages s\'ouvrent dans le portail', async ({ page }, info) => {
@@ -126,7 +126,7 @@ test.describe('chez Jérôme', () => {
     await page.locator('[data-action="ouvrir-espace-complet"]').click();
     await expect(page).toHaveURL(/#\/crm\/affaires$/); // hors portail : page rechargée, menu complet
     await ouvrirMenu(page);
-    await expect.poll(() => entreesMenu(page).then((t) => t.length).catch(() => 0)).toBe(26); // page rechargée, menu complet (26 entrées, dont Relances et Statistiques des devis depuis le 30/11/2026, Réseaux sociaux, Rendez-vous, Pilotage, Négociations des hausses (01/12/2026), les neuf entrées du menu Achats par métiers (les deux « (à décider) » du 01/12/2026 débranchées le 01/12/2026) et la Console de Jérôme) ; + « Négociations (ancien écran) » depuis le 06/12/2026
+    await expect.poll(() => entreesMenu(page).then((t) => t.length).catch(() => 0)).toBe(28); // page rechargée, menu complet (28 entrées, depuis les trois rapprochements « à venir » du 07/12/2026, dont Relances et Statistiques des devis depuis le 30/11/2026, Réseaux sociaux, Rendez-vous, Pilotage, Négociations des hausses (01/12/2026), les neuf entrées du menu Achats par métiers (les deux « (à décider) » du 01/12/2026 débranchées le 01/12/2026) et la Console de Jérôme) ; + « Négociations (ancien écran) » depuis le 06/12/2026
     await page.evaluate(() => { location.hash = '#/portail-devis/reglages'; });
     await expect(page.getByRole('heading', { name: 'Réglages', level: 1 })).toBeVisible();
     await expect(page).toHaveURL(/#\/portail-devis\/reglages$/);

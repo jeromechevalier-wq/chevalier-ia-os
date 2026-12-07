@@ -1,6 +1,8 @@
 // Montage des modules d'une session (étape 4A du temps de chargement, 04/12/2026) : tous les modules sont chargés EN MÊME TEMPS (leurs fichiers se
 // chevauchent au lieu de s'additionner), et non plus l'un après l'autre. Même code chez Jérôme (js/main.js) et chez un client (js/os/espace-modules.js).
 import { h } from './ui.js';
+import { prechargerModules } from './prechargement-modules.js';
+import { repere } from './reperes.js';
 
 /** Un module n'a pas pu être chargé (réseau coupé, fichier absent) : la session n'est pas ouverte du tout, jamais à moitié. */
 export class EchecMontage extends Error {
@@ -18,7 +20,9 @@ export class EchecMontage extends Error {
 export async function monterModules(modules) {
   let interfaces;
   try {
+    prechargerModules(modules.map((m) => m.id)); // fichiers des SEULS modules allumés, demandés tous ensemble avant les import() : la cascade (5 vagues) disparaît
     interfaces = await Promise.all(modules.map((m) => m.monter()));
+    repere('modules');
   } catch (e) {
     throw new EchecMontage(e);
   }

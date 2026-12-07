@@ -3,6 +3,7 @@
 // que ce fichier fait venir au premier affichage d'un écran du module, ou de ses réglages. Même code chez Jérôme et chez les clients.
 // Mode d'emploi : docs/creer-un-module.md (« index.js léger + ecrans.js »). État de chargement et d'erreur : docs/consignes-ui.md.
 import { h, remplir, vider, toast } from './ui.js';
+import { ecranAffiche } from './reperes.js';
 
 export const MESSAGE_ECHEC_ECRAN = 'Cet écran n’a pas pu se charger.';
 
@@ -49,7 +50,7 @@ export function creerEcransDifferes(importer) {
   }
 
   function afficher(conteneur, segs, ctx) {
-    if (ecrans) { tour += 1; return ecrans.afficher(conteneur, segs, ctx); } // chemin direct ; un affichage différé encore en route (fichier tout juste arrivé) est annulé
+    if (ecrans) { tour += 1; const q = ecrans.afficher(conteneur, segs, ctx); ecranAffiche(); return q; } // chemin direct ; un affichage différé encore en route (fichier tout juste arrivé) est annulé
     const moi = ++tour;
     let parti = false;
     let quitterEcran = null;
@@ -60,6 +61,7 @@ export function creerEcransDifferes(importer) {
       try {
         const q = m.afficher(conteneur, segs, ctx);
         if (typeof q === 'function') quitterEcran = q;
+        ecranAffiche(); // repère « écran affiché » (js/os/reperes.js) : un seul par page
       } catch (e) {
         // L'écran a planté pendant son montage différé : jamais une zone vide ni une erreur muette, le même message que pour un fichier absent.
         console.error('Montage de l’écran impossible', e);

@@ -1,5 +1,7 @@
 # Étude : pourquoi les écrans s'affichent lentement (07/12/2026)
 
+> **État au 07/12/2026 : la solution 1 est codée** (PR en brouillon, voir « Ce qui a été fait » en fin de page). Les solutions 2 et 3 ne sont pas décidées.
+
 Étude seulement : aucun code de l'appli n'a été changé. Elle s'appuie sur la mesure de Jérôme en production (une seule mesure, un seul poste) et sur des mesures faites ici, en local. Chaque chiffre dit s'il est **mesuré** ou **supposé**.
 
 ## En bref
@@ -89,3 +91,11 @@ Banc d'essai : Chromium, les vrais fichiers du dépôt, le SDK Firebase servi de
 3. **Laisser de côté la solution 3** : gain faible une fois 1 et 2 faites, coût et risque les plus gros.
 
 Même code chez Jérôme et chez les clients dans tous les cas : la solution 1 passe par `js/` (y compris `espace-modules.js`), la solution 2 par le script de paquet que les deux utilisent.
+
+## 4. Ce qui a été fait : solution 1 (07/12/2026, accord de Jérôme sur la solution 1 seulement)
+
+- **(a)** `index.html` précharge les trois fichiers du SDK Firebase (même version que `js/os/firebase.js`, vérifié par `tests/prechargement.test.js`) avec un `preconnect` vers `gstatic.com`. `/__/firebase/init.json` est préchargé par un petit script de la page, **seulement** là où il sera lu (pas chez un client `#/espace/…`, pas avec les émulateurs). Sa lecture est maintenant une demande ordinaire au premier essai (au lieu de `no-store`) pour pouvoir utiliser le préchargement ; les reprises restent en `no-store`.
+- **(b)** `scripts/prechargement.js` génère aussi `js/os/prechargement-liste.js` : par module, les fichiers de son `index.js` et de son `ecrans.js`, sans le noyau. `js/os/montage.js` pose les `modulepreload` des **seuls modules allumés** juste avant leurs `import()`. Contrôle : `node scripts/prechargement.js --verifier` (ou `cd tests && npm run precharger` pour régénérer) et `tests/prechargement.test.js`.
+- **(c)** Quand l'accueil est affiché et que le navigateur est au repos, les `ecrans.js` des modules allumés sont préchargés (`js/os/reperes.js` → `js/os/prechargement-modules.js`). Même code chez Jérôme (`js/main.js`) et chez les clients (`js/os/espace-modules.js`).
+- **Repères** (`js/os/reperes.js`) : `performance.mark` `chevalier:noyau`, `connexion`, `modules`, `lecture` (première réponse de données), `ecran` (premier écran de module affiché). Un seul résumé en une ligne dans la console, par exemple `chargement : noyau 812 ms · connexion 1450 ms (+638) · …`, seulement des noms d'étapes et des millisecondes. Pour lire la mesure de production : ouvrir la console du navigateur, filtrer sur « chargement ».
+- **Mesuré ?** Pas de chiffre de gain en production : le banc de la section 1d reste la seule mesure (cascade des modules supprimée), et les repères servent à mesurer le vrai poste. Les tests vérifient les demandes de fichiers (pas de doublon, rien d'un module éteint), pas la vitesse.

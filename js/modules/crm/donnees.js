@@ -12,6 +12,7 @@ import {
   collection, doc, onSnapshot, query, where, getDocs, setDoc, runTransaction, serverTimestamp,
 } from 'https://www.gstatic.com/firebasejs/12.19.0/firebase-firestore.js';
 import { db } from '../../os/firebase.js';
+import { repere } from '../../os/reperes.js';
 import { normaliserBase, cheminCollection } from '../../os/chemins.js';
 import { configurerCelebrations } from '../../os/celebrations.js';
 import { configurationNeutre, personnesMaison } from '../../os/comptes-maison.js';
@@ -215,6 +216,7 @@ function ecouterListe(nom, cle) {
     etat[cle] = docs;
     signatures[cle] = sig;
     etat.pret[cle] = true;
+    repere('lecture'); // première lecture de données de la session (repères du chargement : js/os/reperes.js)
     if (!inchange) notifier();
   }, (e) => console.warn(`${nom} indisponible`, e.code)));
 }
