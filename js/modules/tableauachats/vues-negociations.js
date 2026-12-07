@@ -62,11 +62,11 @@ export function vueLisible(v) {
 export function texteCriteres(c) {
   const etats = Array.isArray(c?.etats) ? c.etats : [];
   if (etats.length === 0) return 'tous les états';
-  return `État = ${jointure(etats.map((e) => LIBELLES_ETAT_DISCUSSION[e] ?? String(e)))}`;
+  return `État = ${jointure([...new Set(etats.map((e) => LIBELLES_ETAT_DISCUSSION[e] ?? String(e)))])}`;
 }
 
-/** Un filtre ajouté en toutes lettres : le « : » devient « = » pour Fournisseur, Prix facturé, Prix convenu, En jeu (deux) et État ; les autres gardent leurs mots. */
-export const texteFiltreAjoute = (p) => (/^(Fournisseur|Prix facturé|Prix convenu|En jeu au dernier prix|En jeu au prix moyen|État) : /.test(p.libelle) ? p.libelle.replace(' : ', ' = ') : p.libelle);
+/** Un filtre ajouté en toutes lettres : le « : » devient « = » pour Fournisseur, Prix facturé, Prix convenu, Surcoût sur un an (deux) et État ; les autres gardent leurs mots. */
+export const texteFiltreAjoute = (p) => (/^(Fournisseur|Prix facturé|Prix convenu|Surcoût sur un an au dernier prix|Surcoût sur un an au prix moyen|État) : /.test(p.libelle) ? p.libelle.replace(' : ', ' = ') : p.libelle);
 /** Les filtres ajoutés (forme de CRITERES_VIDES) en liste [{ texte, cle, valeur }] : chacun se retire avec `retirerCritere`. Les fournisseurs sont écrits en LETTRES (`lettres` : Map fournisseur → { lettre }). */
 export const filtresAjoutesEnListe = (filtresAjoutes, lettres = new Map()) => pastillesFiltres({ ...CRITERES_VIDES, ...filtresAjoutes, recherche: '' }, lettres).map((p) => ({ texte: texteFiltreAjoute(p), cle: p.cle, valeur: p.valeur }));
 

@@ -77,14 +77,14 @@ test('B1-4 filtres : recherche (lettre comprise), article, fournisseur, bornes d
 test('B1-5 pastilles de filtre : une par filtre posé, retirer une pastille la retire ; l\'état de départ se dit « en cours »', () => {
   const c = { ...criteresDeDepart(), fournisseurs: ['f2'], jeuDe: '100' };
   const lettres = new Map([['f2', { lettre: 'B' }]]);
-  assert.deepEqual(pastillesFiltres(c, lettres).map((x) => x.libelle), ['État : en cours (À négocier, En discussion, Accord obtenu)', 'Fournisseur : B', 'En jeu au dernier prix : à partir de 100 €']);
+  assert.deepEqual(pastillesFiltres(c, lettres).map((x) => x.libelle), ['État : en cours (À négocier, En discussion) et Négociation terminée', 'Fournisseur : B', 'Surcoût sur un an au dernier prix : à partir de 100 €']);
   assert.equal(nombreFiltres(c), 3);
   assert.equal(retirerCritere(c, 'etats').etats.length, 0);
   assert.equal(retirerCritere(c, 'jeu').jeuDe, '');
   assert.equal(colonneFiltree(c, 'fournisseur'), true); assert.equal(colonneFiltree(c, 'article'), false);
 });
 
-test('B1-6 tri de départ : « En jeu au dernier prix », du plus gros au plus petit ; une ligne sans montant va en bas (dans les deux sens)', () => {
+test('B1-6 tri de départ : « Surcoût sur un an au dernier prix », du plus gros au plus petit ; une ligne sans montant va en bas (dans les deux sens)', () => {
   const ls = jeu();
   assert.deepEqual(TRI_DEFAUT, { critere: 'en_jeu', sens: 'desc' });
   const desc = ids(trierNegociations(ls, TRI_DEFAUT));
@@ -102,7 +102,7 @@ test('B1-6 tri de départ : « En jeu au dernier prix », du plus gros au plus p
   assert.deepEqual(ids(ls), avant, 'la liste d\'origine ne bouge pas');
 });
 
-test('B1-7 « En jeu sur un an » : arrondi comme Prix et hausses, couleur par genre, la raison quand il n\'y a pas de montant', () => {
+test('B1-7 « Surcoût sur un an » : arrondi comme Prix et hausses, couleur par genre, la raison quand il n\'y a pas de montant', () => {
   const eco = enJeuDe(base({ etat: 'negociee', genre_en_jeu: 'economies', en_jeu_an: 1234.5, en_jeu_an_moyen: 720 }), false);
   assert.match(eco.montant, /^≈ /); assert.equal(eco.genre, 'economies'); assert.equal(eco.nombre, 1234.5);
   const refus = enJeuDe(base({ etat: 'refusee', genre_en_jeu: 'surcout', en_jeu_an: 150 }), false);
@@ -116,11 +116,11 @@ test('B1-7 « En jeu sur un an » : arrondi comme Prix et hausses, couleur par g
 
 test('B1-8 pastilles d\'état (les cinq mots seuls), sous-pastille, bouton « Noter » (À négocier et En discussion)', () => {
   const [ciment, sable, , enduit, gravillon] = jeu();
-  assert.equal(pastilleEtat(ciment).libelle, 'Accord obtenu');
+  assert.equal(pastilleEtat(ciment).libelle, 'Négociation terminée');
   assert.equal(pastilleEtat(sable).libelle, 'À négocier');
-  assert.equal(pastilleEtat(enduit).libelle, 'Refusée');
+  assert.equal(pastilleEtat(enduit).libelle, 'Négociation terminée');
   assert.equal(pastilleEtat(discussion({}, { etat: 'en_discussion' })).libelle, 'En discussion'); assert.equal(pastilleEtat(discussion({}, { etat: 'en_discussion' })).classe, 'ct-pastille-discussion');
-  assert.equal(pastilleEtat(gravillon).libelle, 'Terminée');
+  assert.equal(pastilleEtat(gravillon).libelle, 'Négociation terminée');
   assert.equal(aBoutonNoter(sable), true);
   for (const l of [ciment, enduit, gravillon]) assert.equal(aBoutonNoter(l), false);
   assert.equal(aBoutonNoter(discussion({}, { etat: 'en_discussion' })), true);
@@ -209,7 +209,7 @@ test('B1-9 « Prix avant » et « Prix obtenu » : une donnée manquante est dit
   assert.equal(libelleMoyenCourt(null), 'prix moyen');
   assert.equal(moisDeLaListe([base({ mois_couverts: null, mois_couverts_avant: 24 })]), 24);
   assert.equal(textesPrixObtenu(base()).raison, 'pas encore de résultat');
-  assert.equal(sp(sp(textesPrixObtenu(base({ etat: 'refusee' })).raison)), 'refusée : le prix reste 105,00 €');
+  assert.equal(sp(sp(textesPrixObtenu(base({ etat: 'refusee' })).raison)), 'le prix reste 105,00 €');
   const n = textesPrixObtenu(base({ etat: 'negociee', prix_obtenu: 95, date_fin: null })); assert.equal(sp(sp(n.montant)), '95,00 €'); assert.equal(n.suite, 'sans date limite');
   assert.match(sp(sp(textesPrixObtenu(base({ etat: 'negociee', prix_obtenu: 95, date_fin: '2027-03-31' })).suite)), /accord valable jusqu’au 31\/03\/2027/);
 });
@@ -242,8 +242,8 @@ test('B1-11b lignes fermées : « 3 lignes fermées » sous le titre ; texte du 
   assert.equal(texteLignesFermees({ etats: ['terminee'] }, 1), '1 ligne fermée');
   assert.equal(texteLignesFermees({ etats: ['a_negocier', 'accord'] }, 3), null);
   assert.equal(texteLignesFermees({ etats: [] }, 3), null);
-  assert.equal(texteFermeesCachees(3), '3 lignes fermées (terminées ou refusées) sont cachées par le filtre État.');
-  assert.equal(texteFermeesCachees(1), '1 ligne fermée (terminée ou refusée) est cachée par le filtre État.');
+  assert.equal(texteFermeesCachees(3), '3 lignes fermées (négociations terminées) sont cachées par le filtre État.');
+  assert.equal(texteFermeesCachees(1), '1 ligne fermée (négociation terminée) est cachée par le filtre État.');
   assert.equal(titreLegende('sur 12 mois', false), 'Les fournisseurs de cette liste, classés par dépense sur 12 mois :');
   assert.match(titreLegende('sur 12 mois', true), /ordre alphabétique/);
   const t = base({ etat: 'terminee', prix_obtenu: 99, fin_le: '2026-11-30', date_fin: '2026-11-30', saisi_le: '2026-10-02T10:00:00Z', resultat: 'obtenu' });
@@ -252,7 +252,7 @@ test('B1-11b lignes fermées : « 3 lignes fermées » sous le titre ; texte du 
   assert.deepEqual(actionDe(discussion({}, { etat: 'en_discussion' })), { principale: 'noter', noter: false });
   assert.equal(actionDe(base({ etat: 'negociee', prix_obtenu: 95 })).principale, 'changer'); assert.equal(actionDe(base({ etat: 'refusee' })).principale, 'changer');
   assert.equal(actionDe(t).principale, 'remplacee');
-  assert.equal(pastilleEtat(t).libelle, 'Terminée');
+  assert.equal(pastilleEtat(t).libelle, 'Négociation terminée');
   assert.equal(phraseFinNegociation(t).replace(/[\u00a0\u202f]/g, ' '), 'Le prix convenu a pris fin le 30/11. Prix avant la négociation : 105,00 €.');
   assert.equal(phraseFinNegociation(base({ etat: 'negociee', prix_obtenu: 95 })), null);
   assert.equal(textesPrixAvant(base({ prix_avant: null })).dernier, 'dernier prix inconnu');
@@ -265,28 +265,28 @@ test('B1-12 export : les lignes affichées, textes entiers, les deux montants en
   assert.equal(f.nom, 'negociations');
   assert.equal(f.entetes.length, f.lignes[0].length);
   const [ligne] = f.lignes;
-  assert.equal(ligne[0], 'Ciment CEM II 35 kg'); assert.equal(ligne[2], 'A'); assert.equal(ligne[3], 'Établissements Marchand'); assert.equal(ligne[4], 'Accord obtenu');
+  assert.equal(ligne[0], 'Ciment CEM II 35 kg'); assert.equal(ligne[2], 'A'); assert.equal(ligne[3], 'Établissements Marchand'); assert.equal(ligne[4], 'Négociation terminée');
   assert.equal(ligne[14].length, 230, 'la note entière, jamais coupée');
   assert.equal(ligne[15], 1200); assert.equal(ligne[16], 720); assert.equal(ligne[17], 'économies');
   assert.ok(!f.entetes.includes('Type') && !f.entetes.includes('Facture contestée'), 'plus de colonne « Type » ni « Facture contestée »');
   assert.equal(f.entetes[12], 'Prix convenu'); assert.equal(f.entetes[13], 'Accord valable jusqu’au');
-  assert.equal(COLONNES.filter((c) => c.groupe).length, 0, 'R4 plus de sur-titre « En jeu sur un an » : aucune colonne groupée');
-  assert.deepEqual(COLONNES.filter((c) => c.id.startsWith('en_jeu')).map((c) => c.libelle), ['En jeu / an (dernier prix)', 'En jeu / an (prix moyen)'], 'R4 les deux colonnes portent chacune leur nom complet (accessibilité, filtres)');
-  assert.deepEqual(COLONNES.filter((c) => c.id.startsWith('en_jeu')).map((c) => [c.titre, c.sous]), [['En jeu / an', 'dernier prix'], ['En jeu / an', 'prix moyen']], 'C9 le titre affiché : deux lignes, sans parenthèses');
+  assert.equal(COLONNES.filter((c) => c.groupe).length, 0, 'R4 plus de sur-titre « Surcoût sur un an » : aucune colonne groupée');
+  assert.deepEqual(COLONNES.filter((c) => c.id.startsWith('en_jeu')).map((c) => c.libelle), ['Surcoût sur un an (dernier prix)', 'Surcoût sur un an (prix moyen)'], 'R4 les deux colonnes portent chacune leur nom complet (accessibilité, filtres)');
+  assert.deepEqual(COLONNES.filter((c) => c.id.startsWith('en_jeu')).map((c) => [c.titre, c.sous]), [['Surcoût sur un an', 'dernier prix'], ['Surcoût sur un an', 'prix moyen']], 'C9 le titre affiché : deux lignes, sans parenthèses');
 });
 
-test('B1-13 pastille de l\'état sur la carte : les mots du bandeau d\'une facture (En discussion bleue, Accord obtenu verte, Refusée orange, Terminée grise) avec « · par toi le 02/12 » ; rien pour « À négocier » ni « terminée sans résultat »', () => {
+test('B1-13 pastille de l\'état sur la carte : les mots du bandeau d\'une facture (En discussion bleue, « Négociation terminée » verte, orange ou grise) avec « · par toi le 02/12 » ; rien pour « À négocier » ni « terminée sans résultat »', () => {
   const moi = 'gestion@exemple.fr';
   const acc = pastilleResultat(discussion({ etat: 'negociee', prix_obtenu: 95, saisi_par: moi, saisi_le: '2026-12-02T10:00:00Z' }, { etat: 'accord', prix_obtenu: 95, somme_remboursee: 50 }), moi);
-  assert.equal(sp(sp(acc.libelle)), 'Accord obtenu · prix convenu 95,00 € · remboursé 50,00 € · par toi le 02/12'); assert.equal(acc.classe, 'ta-hausse-acceptee');
+  assert.equal(sp(sp(acc.libelle)), 'Négociation terminée · Négocié à 95,00 € / palette (−10,00 € par palette) · remboursé 50,00 € · par toi le 02/12'); assert.equal(acc.classe, 'ta-hausse-acceptee');
   const sansDiscussion = pastilleResultat(base({ etat: 'negociee', prix_obtenu: 95, saisi_par: moi, saisi_le: '2026-12-02T10:00:00Z' }), moi);
-  assert.equal(sp(sp(sansDiscussion.libelle)), 'Accord obtenu · prix convenu 95,00 € · par toi le 02/12', 'sans v_discussions : même pastille, sans la somme');
+  assert.equal(sp(sp(sansDiscussion.libelle)), 'Négociation terminée · Négocié à 95,00 € / palette (−10,00 € par palette) · par toi le 02/12', 'sans v_discussions : même pastille, sans la somme');
   const r = pastilleResultat(base({ etat: 'refusee', saisi_par: moi, saisi_le: '2026-12-02T10:00:00Z' }), moi);
-  assert.equal(r.libelle, 'Refusée · par toi le 02/12'); assert.equal(r.classe, 'ta-hausse-negocier');
+  assert.equal(sp(sp(r.libelle)), 'Négociation terminée · Prix retenu : 105,00 € / palette · par toi le 02/12'); assert.equal(r.classe, 'ta-hausse-negocier');
   const d = pastilleResultat(discussion({}, { etat: 'en_discussion', contacte_par: moi, contacte_le: '2026-12-05T08:00:00Z' }), moi);
   assert.equal(d.libelle, 'En discussion · contacté par toi le 05/12'); assert.equal(d.classe, 'ct-pastille-discussion');
   const t = pastilleResultat(base({ etat: 'terminee', prix_obtenu: 99, fin_le: '2026-11-30' }), moi);
-  assert.equal(sp(sp(t.libelle)), 'Terminée · 99,00 € · fin le 30/11'); assert.equal(t.classe, 'ta-hausse-terminee');
+  assert.equal(sp(sp(t.libelle)), 'Négociation terminée · 99,00 € · fin le 30/11'); assert.equal(t.classe, 'ta-hausse-terminee');
   assert.equal(pastilleResultat(base(), moi), null);
   assert.equal(pastilleResultat(base({ etat: 'terminee', terminee_sans_resultat: true }), moi), null);
   assert.equal(pastilleResultat(null, moi), null);
@@ -338,7 +338,7 @@ test('B1-15 sauvegarde : le fichier des résultats (tout l\'historique) garde se
   const f = fichierResultatsDecisions([{ id: 'r1', decision_id: 'd1', fournisseur: 'Marchand', designation: 'Ciment', resultat: 'obtenu', prix_obtenu: 95, somme_remboursee: 50, saisi_le: '2026-12-02T10:00:00Z', saisi_par: 'gestion@exemple.fr', par_ou: 'ecran' },
     { id: 'r2', decision_id: 'd2', fournisseur: 'Marchand', designation: 'Sable', resultat: 'refuse', saisi_le: '2026-12-02T10:00:00Z', par_ou: 'ecran' }]);
   assert.equal(f.lignes.length, 2); assert.equal(f.lignes[0].length, f.entetes.length);
-  assert.equal(f.lignes[0][4], 'Accord obtenu'); assert.equal(f.lignes[1][4], 'Le fournisseur refuse');
+  assert.equal(f.lignes[0][4], 'Négociation terminée'); assert.equal(f.lignes[1][4], 'Négociation terminée (sans nouveau prix)');
   assert.equal(f.lignes[0].at(-1), 50); assert.equal(f.lignes[1].at(-1), null, 'pas de somme : colonne vide');
 });
 
@@ -367,10 +367,10 @@ test('R9 une ligne « Terminée » née d\'un refus remplacé n\'écrit pas « r
   assert.equal(l.etat_discussion, 'terminee');
   const o = textesPrixObtenu(l);
   assert.equal(o.montant, null);
-  assert.doesNotMatch(o.raison, /refusée : le prix reste/);
+  assert.doesNotMatch(o.raison, /le prix reste/);
   assert.equal(o.raison, 'refus remplacé par une décision plus récente');
   // et une vraie refusée garde sa phrase
-  assert.match(textesPrixObtenu(discussion({ etat: 'refusee', resultat: 'refuse' }, { etat: 'refusee' })).raison, /^refusée : le prix reste/);
+  assert.match(textesPrixObtenu(discussion({ etat: 'refusee', resultat: 'refuse' }, { etat: 'refusee' })).raison, /^le prix reste/);
 });
 test('R10 « En discussion » en retard montre « contacté le … » ET le retard', () => {
   const l = discussion({ en_retard: true }, { etat: 'en_discussion', contacte_le: '2026-12-01T10:00:00Z' });

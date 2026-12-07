@@ -11,6 +11,7 @@ import { filtrerLignesPrix } from './prix.js';
 import { TOP_ARTICLES, agencesDuFournisseur, barresAgences, chercherFournisseurs, filtrerFacturesFournisseurs, regrouperParFournisseur, tableauFournisseurs, topArticlesFournisseur, totalFournisseurs } from './fournisseurs.js';
 import { fichierFournisseurs } from './csv.js';
 import { creerCadreNegociation } from '../achatscommun/negociation-fournisseur-vue.js';
+import { creerGestesNegociation } from '../achatscommun/negociation-fournisseur-gestes.js';
 import { lireNegociationFournisseur } from '../achatscommun/negociation-fournisseur-donnees.js';
 
 /** Règle du 02/12/2026 (« – » suivi d'un ⓘ) : le texte de la bulle de chaque case sans valeur du tableau des fournisseurs. */
@@ -115,7 +116,7 @@ export function rendreFournisseurs(ctx, donnees, prix, filtres) {
     const f = etat.choisi ? tous.find((l) => l.cle === etat.choisi) ?? null : null;
     // Le cadre se lit une fois par fournisseur ouvert (un tri, une page ou une recherche ne le relisent pas) ; un fournisseur sans fiche enregistrée n'a pas de cadre.
     if (!f || !f.fournisseur_id || f.sans_fiche) etat.cadre = null;
-    else if (etat.cadre?.cle !== f.cle) etat.cadre = { cle: f.cle, cadre: creerCadreNegociation({ fournisseurId: String(f.fournisseur_id), lire: (id) => lireNegociationFournisseur(id), vivant: () => etat.cadre?.cle === f.cle }) };
+    else if (etat.cadre?.cle !== f.cle) etat.cadre = { cle: f.cle, cadre: creerCadreNegociation({ fournisseurId: String(f.fournisseur_id), lire: (id) => lireNegociationFournisseur(id), vivant: () => etat.cadre?.cle === f.cle, gestes: creerGestesNegociation({}), surGeste: () => { ctx.relireNegociations?.(); ctx.recompterMenu?.(); } }) };
     if (f) zoneDetail.append(detail(ctx, f, donnees, parFournisseur.get(f.cle) ?? [], prix, filtres, filtre, () => { etat.choisi = null; dessiner(); }, etat.cadre?.cadre ?? null));
   }
   remplir(racine, incomplet, carte({ titre: 'Fournisseurs et agences', aide: AIDE, large: 'pleine' },

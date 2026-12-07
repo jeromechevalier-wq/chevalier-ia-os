@@ -205,6 +205,13 @@ do $$ begin
   values ((select id from public.decisions_hausses order by cree_le limit 1), 'obtenu', 45, 50, date '2026-11-02', 'alice-marqa@exemple.test');
   perform set_config('app.resultat_par_fonction', '', true);
 end $$;
+-- Une ligne du journal des négociations (063) : écrite ici en direct avec le réglage local que posent les trois portes (le test 65 essaie les vraies portes).
+do $$ begin
+  perform set_config('app.journal_negociation_par_fonction', 'oui', true);
+  insert into public.journal_negociation (decision_id, article_fournisseur_id, type, auteur)
+  values ((select id from public.decisions_hausses order by cree_le limit 1), (select article_id from ids_a), 'contact', 'alice-marqa@exemple.test');
+  perform set_config('app.journal_negociation_par_fonction', '', true);
+end $$;
 -- Une contestation et son résultat (051) : écrits ici en direct avec les réglages locaux que posent contester_prix_ligne et noter_resultat_contestation
 -- (le test 52 essaie les vraies fonctions).
 do $$

@@ -90,7 +90,7 @@ test('P9.7 un seul h1 sur la page ; les autres cartes gardent leur balisage', as
   await capture(page, 'P9.7-un-seul-h1');
 });
 
-test('P9.8 « Vue ▾ » : 4 vues, coche sur la courante, adresse remplacée sans historique, recherche et groupe ouvert retirés, tri gardé, une seule vue à la fois', async ({ page }) => {
+test('P9.8 « Vue ▾ » : 5 vues, coche sur la courante, adresse remplacée sans historique, recherche et groupe ouvert retirés, tri gardé, une seule vue à la fois', async ({ page }) => {
   await demarrer(page);
   await versHausses(page);
   await prix(page).locator('[data-role="recherche"]').fill('rond');
@@ -100,7 +100,7 @@ test('P9.8 « Vue ▾ » : 4 vues, coche sur la courante, adresse remplacée san
   await boutonVue(page).click();
   const menu = page.locator('#menu-vues');
   await expect(menu).toContainText('Vues fournies');
-  await expect(menu.getByRole('menuitem')).toHaveText(['À décider2', 'À négocier1', 'En discussion1', 'Tous les prix', 'Enregistrer comme nouvelle vue…']); // PR P8 : l'entrée « + Enregistrer… » est arrivée, en dernier
+  await expect(menu.getByRole('menuitem')).toHaveText(['À décider2', 'Négociations2', 'À négocier1', 'En discussion1', 'Tous les prix', 'Enregistrer comme nouvelle vue…']); // PR P8 : l'entrée « + Enregistrer… » est arrivée, en dernier
   await expect(menu.getByRole('menuitem', { name: /^À décider/ })).toBeVisible();
   await expect(menu.locator('.menu-pop-separateur + [data-action="enregistrer-vue"]')).toBeVisible();
   await capture(page, 'P9.8-menu-vue');
@@ -502,13 +502,12 @@ test('P9.18 (suite) un résultat noté : la carte reste avec son nouvel état, l
   const carte = prix(page).locator('.ta-prix-carte[data-article="art-vis"]');
   await carte.locator('[data-action="noter-resultat"]').click();
   const f = page.locator('.dialogue-resultat');
-  await f.locator('input[data-resultat="refuse"]').check();
   await f.getByRole('button', { name: '✓ Enregistrer', exact: true }).click();
   await expect(f).toBeHidden();
   await expect.poll(() => page.evaluate(() => window.__actions.map((a) => a.action))).toContain('noter_resultat_decision');
-  await expect(phrase(page)).toContainText('0 ✓ · Aucune hausse en discussion.'); // comme « À décider » : « En discussion » est une vue, le nombre baisse tout de suite (le refus la sort de la vue), la ligne reste jusqu'au prochain dessin
+  await expect(phrase(page)).toContainText('0 ✓ · Aucune hausse en discussion.'); // comme « À décider » : « En discussion » est une vue, le nombre baisse tout de suite (le résultat la sort de la vue), la ligne reste jusqu'au prochain dessin
   await expect(carte).toBeVisible();
-  await expect(carte).toContainText('Refusée');
+  await expect(carte).toContainText('Négociation terminée');
   await expect(prix(page).locator('tr[data-groupe="art:art-vis"]')).toHaveCount(1);
 });
 

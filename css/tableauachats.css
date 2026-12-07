@@ -231,7 +231,7 @@
 .page-negociations.page-a-vues tr.ligne-liste:not([tabindex]) { cursor: default; }
 .page-negociations tr.ligne-liste[tabindex]:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
 /* « À négocier » (PR 3a) : 11 colonnes dans l'ordre validé (Article, Fourn., Prix de réf., Prix facturé, Prix convenu, Somme remboursée, En jeu sur un an ×2, Depuis, État, Action) ; largeurs posées sur la première ligne d'en-têtes (10 en-têtes, dont « En jeu sur un an » sur deux colonnes, le 7e). */
-.page-negociations .tableau-negociations .ta-hausse-pastille { white-space: nowrap; }
+.page-negociations .tableau-negociations .ta-hausse-pastille { white-space: normal; overflow-wrap: normal; } /* « Négociation terminée » passe sur deux lignes plutôt que de déborder (06/12) */
 /* 11 colonnes, un seul étage d'en-têtes (retouche du 03/12/2026 : plus de sur-titre « En jeu sur un an ») ; total 100 % */
 .page-negociations .tableau-negociations thead tr:first-child th:nth-child(1) { width: 15%; }
 .page-negociations .tableau-negociations thead tr:first-child th:nth-child(2) { width: 5.5%; }
@@ -252,7 +252,7 @@
 .page-negociations .tableau-negociations th.neg-droite { padding-right: var(--esp-4); } /* un en-tête aligné à droite ne touche pas l'en-tête de gauche de la colonne voisine (« SOMME REMBOURSÉE » / « DERNIER PRIX ») */
 /* Ligne des titres (03/12/2026) : dans chaque cellule, le TEXTE en haut (deux lignes au plus, de la même hauteur partout) et, sur UNE même ligne du bas commune à toutes les colonnes, le ⓘ puis l'entonnoir.
    Grille à deux rangées : le texte prend toute la largeur de la cellule (« Prix de réf. » ne se plie plus sur trois lignes) ; les icônes sont à gauche, ou à droite pour une colonne alignée à droite. */
-.page-negociations .tableau-negociations th .entete-colonne { display: grid; grid-template-columns: auto auto 1fr; grid-template-rows: minmax(calc(2 * 1.3 * var(--fs-micro) + 2 * var(--esp-2)), auto) minmax(28px, auto); align-items: end; column-gap: var(--esp-1); }
+.page-negociations .tableau-negociations th .entete-colonne { display: grid; grid-template-columns: auto auto 1fr; grid-template-rows: minmax(calc(3 * 1.3 * var(--fs-micro) + 2 * var(--esp-2)), auto) minmax(28px, auto); align-items: end; column-gap: var(--esp-1); }
 .page-negociations .tableau-negociations th.neg-droite .entete-colonne { grid-template-columns: 1fr auto auto; }
 .page-negociations .tableau-negociations th .entete-colonne > .tri { grid-column: 1 / -1; grid-row: 1; align-self: start; min-width: 0; width: auto; white-space: normal; text-align: left; padding: var(--esp-2) 0; overflow-wrap: normal; hyphens: none; }
 .page-negociations .tableau-negociations th .entete-colonne > :not(.tri) { grid-row: 2; align-self: end; }
@@ -294,10 +294,10 @@
    achatscommun/ecarts.js), sinon la couleur des petites lignes. Le signe « + » et le nombre portent le sens, la couleur le souligne. */
 .page-negociations .neg-sous.neg-ecart.ta-mauvais { color: var(--retard); font-weight: var(--poids-moyen); }
 
-/* C9 : le titre des deux colonnes « En jeu / an » tient sur deux lignes : « En jeu / an » puis, dessous et en plus petit, « dernier prix » ou « prix moyen ». */
-.page-negociations .tableau-negociations th .tri-texte { display: inline-flex; flex-direction: column; align-items: flex-end; white-space: nowrap; }
-.page-negociations .tableau-negociations th .tri-sous { font-size: 0.85em; font-weight: 400; text-transform: none; letter-spacing: 0; }
-/* D2 : un vrai espace entre « Somme remboursée » et « En jeu / an » (le texte du premier est aligné à droite, celui du second commence à gauche de sa colonne). */
+/* C9 : le titre des deux colonnes « Surcoût sur un an » : le nom puis, dessous et en plus petit, « dernier prix » ou « prix moyen ». */
+.page-negociations .tableau-negociations th .tri-texte { display: inline-flex; flex-direction: column; align-items: flex-end; min-width: 0; } /* « Surcoût sur un an » passe sur deux lignes : le titre fait trois lignes au plus avec « dernier prix » */
+.page-negociations .tableau-negociations th .tri-sous { white-space: nowrap; font-size: 0.85em; font-weight: 400; text-transform: none; letter-spacing: 0; }
+/* D2 : un vrai espace entre « Somme remboursée » et « Surcoût sur un an » (le texte du premier est aligné à droite, celui du second commence à gauche de sa colonne). */
 .page-negociations .tableau-negociations thead th:nth-child(7) { padding-left: 14px; }
 .page-negociations .tableau-negociations thead th:nth-child(6) { padding-right: 14px; }
 .page-negociations .tableau-negociations thead th:nth-child(3) { padding-right: 6px; }

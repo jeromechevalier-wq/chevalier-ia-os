@@ -37,17 +37,17 @@ export function contenuEcart(r, bulle = BULLES.ecart) {
 /** « Dépensé N mois » : le montant ou « – ⓘ ». */
 export const contenuDepense = (r, bulle = BULLES.depense) => (r.depense === null || r.depense === undefined ? valeurManquante(bulle, 'Dépensé') : euros0(r.depense));
 
-/** « En trop / an » : « ≈ 100 € », « 0 € » pour le moins cher, ou « – ⓘ » (`bulles` : { lecture, manque } pour dire pourquoi). */
+/** « Surcoût sur un an » : « ≈ 100 € », « 0 € » pour le moins cher, ou « – ⓘ » (`bulles` : { lecture, manque } pour dire pourquoi). */
 export function contenuEnTrop(r, bulles = {}) {
-  if (r.enTrop.manque) return valeurManquante(r.enTrop.lecture ? (bulles.lecture ?? BULLES.surcoutNonLu) : (bulles.manque ?? BULLES.surcout), 'En trop par an');
+  if (r.enTrop.manque) return valeurManquante(r.enTrop.lecture ? (bulles.lecture ?? BULLES.surcoutNonLu) : (bulles.manque ?? BULLES.surcout), 'Surcoût sur un an');
   return r.enTrop.valeur > 0 ? `≈ ${euros0(r.enTrop.valeur)}` : euros0(0);
 }
 
 // ------------------------------------------------------------ tableau
 /** Le texte du ⓘ du bloc (le même pour la fiche et la fenêtre). `ouvrable` : un clic sur une ligne ouvre l'article lu (fiche seulement). */
 /** PR « pastilles par fournisseur » (06/12/2026) : `avecEtats` (fiche de l'article seulement, jamais la fenêtre « Groupe ») ajoute la phrase sur la pastille d'état ; `etatsNonLus` (les négociations n'ont pas pu être lues) ajoute la mise en garde. */
-export const PHRASE_ETATS = 'Sous chaque fournisseur, l’état de la hausse de ce fournisseur dans Prix et hausses (À décider, À négocier, En discussion, Refusée, Accord obtenu, Prix accepté). Pas de pastille : rien à décider.';
-export const PHRASE_ETATS_NON_LUS = 'Les négociations n’ont pas pu être lues : les états En discussion, Accord obtenu et Refusée peuvent manquer.';
+export const PHRASE_ETATS = 'Sous chaque fournisseur, l’état de la hausse de ce fournisseur dans Prix et hausses (À décider, À négocier, En discussion, Négociation terminée, Prix accepté). Pas de pastille : rien à décider.';
+export const PHRASE_ETATS_NON_LUS = 'Les négociations n’ont pas pu être lues : les états En discussion et Négociation terminée peuvent manquer.';
 export const texteInfoComparaison = (unite, ouvrable = false, { avecEtats = false, etatsNonLus = false } = {}) => `Les fournisseurs de cet article, du plus gros au plus petit achat. Les prix sont ramenés à l’unité de l’article interne (${unite || 'unité'}). L’écart passe en rouge dès 5 %.${ouvrable ? ' Un clic sur une ligne ouvre l’article lu.' : ''}${avecEtats ? ` ${PHRASE_ETATS}` : ''}${avecEtats && etatsNonLus ? ` ${PHRASE_ETATS_NON_LUS}` : ''}`;
 export const texteInfoCourbe = (unite) => `Le prix de chaque fournisseur en euros par ${unite || 'unité'}, sur la période de l’espace. Chaque courbe porte la lettre de son fournisseur.`;
 export const iconeInfoComparaison = (unite, ouvrable = false, options = {}) => iconeInfo(texteInfoComparaison(unite, ouvrable, options), 'Comparaison des fournisseurs', options.avecEtats ? { roleTexte: 'info-comparaison' } : {});
@@ -55,7 +55,7 @@ export const iconeInfoComparaison = (unite, ouvrable = false, options = {}) => i
 /** Les en-têtes de colonnes : ceux de la fiche ; `avant` / `apres` : les colonnes de saisie de la fenêtre (en-têtes déjà construits). */
 export function enTeteComparaison({ avant = [], apres = [] } = {}) {
   return h('thead', {}, h('tr', {}, ...avant, h('th', { scope: 'col' }, 'Fournisseur'), h('th', { scope: 'col' }, 'Désignation'), h('th', { scope: 'col', class: 'montant' }, 'Dernier prix'), h('th', { scope: 'col', class: 'montant' }, 'Écart'),
-    h('th', { scope: 'col', class: 'montant' }, `Dépensé ${periodeAchats()} mois`), h('th', { scope: 'col', class: 'montant' }, 'En trop / an'), ...apres));
+    h('th', { scope: 'col', class: 'montant' }, `Dépensé ${periodeAchats()} mois`), h('th', { scope: 'col', class: 'montant' }, 'Surcoût sur un an'), ...apres));
 }
 
 /** Les lignes d'une liste dans l'ordre de la fiche : le moins cher en premier, puis par prix croissant ; sans prix, à la fin (l'ordre des lettres reste celui de la dépense). */

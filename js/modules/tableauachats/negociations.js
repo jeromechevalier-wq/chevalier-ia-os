@@ -17,7 +17,7 @@ import { lettresFournisseurs } from '../achatscommun/lettres.js';
 import { feuilleCommune } from '../achatscommun/fenetre-iban.js';
 import { surPeriode } from '../achatscommun/periode.js';
 import { lirePeriodeAchats, recompterHaussesATraiter, recompterNegociations } from '../achatscommun/periode-base.js';
-import { ETATS_DISCUSSION, LIBELLES_ETAT_DISCUSSION } from '../achatscommun/negociations.js';
+import { ETATS_DISCUSSION, LIBELLES_ETAT_DISCUSSION, CORRECTION_IMPOSSIBLE, LIBELLES_FILTRE_ETAT } from '../achatscommun/negociations.js';
 import { TEXTES_CONTACT, TEXTES as TEXTES_NEGOCIER, noteSuiviVisible } from '../achatscommun/a-negocier.js';
 import { prixReferenceActuel } from '../achatscommun/a-negocier.js';
 import { lireAgenceFacture, lireHausseArticle } from '../achatscommun/a-negocier-donnees.js';
@@ -43,9 +43,9 @@ const COLONNES_AU_CHOIX = COLONNES.filter((c) => c.id !== 'action');
 
 const CLE_TRI = 'tri.negociations';
 const TEXTES_VUES = Object.freeze({ fournisseurInconnu: 'Fournisseur non reconnu sur cette négociation : sa fiche ne peut pas s’ouvrir.' });
-// Dessin validé : cinq états, les trois « en cours » d'abord, un trait, puis les deux fermés.
-const NOTES_ETATS = Object.freeze([{ valeur: 'a_negocier', libelle: LIBELLES_ETAT_DISCUSSION.a_negocier }, { valeur: 'en_discussion', libelle: LIBELLES_ETAT_DISCUSSION.en_discussion }, { valeur: 'accord', libelle: LIBELLES_ETAT_DISCUSSION.accord },
-  { separateur: true }, { valeur: 'refusee', libelle: LIBELLES_ETAT_DISCUSSION.refusee }, { valeur: 'terminee', libelle: LIBELLES_ETAT_DISCUSSION.terminee }]);
+// Cinq états : les deux « en cours » d'abord, un trait, puis les trois « Négociation terminée ».
+const NOTES_ETATS = Object.freeze([{ valeur: 'a_negocier', libelle: LIBELLES_ETAT_DISCUSSION.a_negocier }, { valeur: 'en_discussion', libelle: LIBELLES_ETAT_DISCUSSION.en_discussion }, 
+  { separateur: true }, { valeur: 'accord', libelle: LIBELLES_ETAT_DISCUSSION.accord }, { valeur: 'refusee', libelle: LIBELLES_FILTRE_ETAT.refusee }, { valeur: 'terminee', libelle: LIBELLES_FILTRE_ETAT.terminee }]);
 
 /** « Trier par » : un menu et la flèche du sens (copie du composant des autres écrans, un module Achats n'importe pas le dossier d'un autre). */
 function selecteurTri({ options, valeur, sens, surChangement }) {
@@ -95,8 +95,8 @@ async function fenetreFiltres(criteres, { groupe = null, legende = [] } = {}) {
     fournisseurs,
     groupeIntervalle({ type: 'montant', cle: 'prix_avant', libelle: 'Prix facturé', de: brouillon.avantDe, a: brouillon.avantA, cles: { de: 'avantDe', a: 'avantA' }, surChange: bornes('avantDe', 'avantA') }),
     groupeIntervalle({ type: 'montant', cle: 'prix_obtenu', libelle: 'Prix convenu', de: brouillon.obtenuDe, a: brouillon.obtenuA, cles: { de: 'obtenuDe', a: 'obtenuA' }, surChange: bornes('obtenuDe', 'obtenuA') }),
-    groupeIntervalle({ type: 'montant', cle: 'en_jeu', libelle: 'En jeu sur un an : au dernier prix', de: brouillon.jeuDe, a: brouillon.jeuA, cles: { de: 'jeuDe', a: 'jeuA' }, surChange: bornes('jeuDe', 'jeuA') }),
-    groupeIntervalle({ type: 'montant', cle: 'en_jeu_moyen', libelle: 'En jeu sur un an : au prix moyen', de: brouillon.jeuMoyenDe, a: brouillon.jeuMoyenA, cles: { de: 'jeuMoyenDe', a: 'jeuMoyenA' }, surChange: bornes('jeuMoyenDe', 'jeuMoyenA') }),
+    groupeIntervalle({ type: 'montant', cle: 'en_jeu', libelle: 'Surcoût sur un an : au dernier prix', de: brouillon.jeuDe, a: brouillon.jeuA, cles: { de: 'jeuDe', a: 'jeuA' }, surChange: bornes('jeuDe', 'jeuA') }),
+    groupeIntervalle({ type: 'montant', cle: 'en_jeu_moyen', libelle: 'Surcoût sur un an : au prix moyen', de: brouillon.jeuMoyenDe, a: brouillon.jeuMoyenA, cles: { de: 'jeuMoyenDe', a: 'jeuMoyenA' }, surChange: bornes('jeuMoyenDe', 'jeuMoyenA') }),
     groupeIntervalle({ type: 'date', cle: 'depuis', libelle: 'Depuis', de: brouillon.depuisDu, a: brouillon.depuisAu, cles: { de: 'depuisDu', a: 'depuisAu' }, surChange: bornes('depuisDu', 'depuisAu') }),
     groupeEtat);
   const r = await dialogue({
@@ -293,7 +293,7 @@ export function rendreNegociations(conteneur, { lire = lireEcranNegociations, ve
   }
   const celluleJeu = (l, moyen) => {
     const e = enJeuDe(l, moyen);
-    const base = { class: 'neg-droite', dataset: { libelle: moyen ? 'En jeu au prix moyen' : 'En jeu au dernier prix', role: moyen ? 'en-jeu-moyen' : 'en-jeu' } };
+    const base = { class: 'neg-droite', dataset: { libelle: moyen ? 'Surcoût sur un an au prix moyen' : 'Surcoût sur un an au dernier prix', role: moyen ? 'en-jeu-moyen' : 'en-jeu' } };
     if (e.montant) return h('td', { ...base, dataset: { ...base.dataset, genre: e.genre ?? '' } },
       h('span', { class: `neg-jeu neg-jeu-${e.genre}` }, e.montant), h('span', { class: 'neg-sous' }, e.genre === 'economies' ? 'économies' : 'surcoût'));
     // Sans montant (règle du 02/12/2026) : « – » suivi du ⓘ, la bulle dit la raison ENTIÈRE ; jamais de phrase dans la case. Une valeur connue (« moins de 1 € ») reste écrite.
@@ -338,7 +338,9 @@ export function rendreNegociations(conteneur, { lire = lireEcranNegociations, ve
   function celluleAction(l) {
     const a = actionDe(l);
     const base = { dataset: { libelle: 'Action', role: 'action' } };
-    if (a.principale === 'remplacee') return h('td', base, valeurManquante(BULLES_NEGOCIATION.remplacee, 'Action'));
+    // Pas de « changer » non plus quand le détail du résultat n'est pas lu (la correction effacerait la somme remboursée).
+    const bloquee = a.principale === 'changer' && !l.discussion ? CORRECTION_IMPOSSIBLE : null;
+    if (a.principale === 'remplacee' || bloquee) return h('td', base, valeurManquante(bloquee ?? BULLES_NEGOCIATION.remplacee, 'Action'));
     if (a.principale === 'changer') return h('td', base, h('button', { type: 'button', class: 'ta-lien neg-changer', dataset: { action: 'changer-resultat', decision: l.decision_id }, onclick: () => { void noter(l); } }, TEXTES.changer));
     if (a.principale === 'noter') return h('td', base, h('button', { type: 'button', class: 'bouton bouton-secondaire bouton-petit neg-noter', dataset: { action: 'noter-resultat', decision: l.decision_id }, onclick: () => { void noter(l); } }, icone('handshake', { taille: 16 }), TEXTES.noter));
     return h('td', base,
@@ -386,7 +388,7 @@ export function rendreNegociations(conteneur, { lire = lireEcranNegociations, ve
     if (!ouverts.has(l.cle)) return [tr];
     // La ligne ouverte : le texte entier sur toute la largeur, sous un titre en petites capitales, puis « réduire ». La raison d'une case « – ⓘ » est dans sa bulle, plus ici ; restent l'article,
     // la note, et le texte entier d'une information écrite dans la case (jamais « – ⓘ »).
-    const jeu = [[false, 'En jeu sur un an, au dernier prix'], [true, 'En jeu sur un an, au prix moyen']].map(([m, titre]) => ({ titre, e: enJeuDe(l, m), bulle: bulleEnJeu(l, m) ?? zeroEnJeu(l, m)?.bulle })).filter((x) => !x.e.montant && !x.bulle);
+    const jeu = [[false, 'Surcoût sur un an, au dernier prix'], [true, 'Surcoût sur un an, au prix moyen']].map(([m, titre]) => ({ titre, e: enJeuDe(l, m), bulle: bulleEnJeu(l, m) ?? zeroEnJeu(l, m)?.bulle })).filter((x) => !x.e.montant && !x.bulle);
     const bloc = (titre, contenu, role) => h('div', { class: 'neg-detail-bloc', dataset: { role } }, h('p', { class: 'neg-detail-titre' }, titre), h('p', { class: 'neg-detail-texte' }, contenu));
     const detail = h('tr', { class: 'neg-detail', dataset: { role: 'neg-detail', decision: l.decision_id } },
       h('td', { colspan: String(colonnesAffichees().length), class: 'neg-detail-cellule' },
@@ -400,7 +402,7 @@ export function rendreNegociations(conteneur, { lire = lireEcranNegociations, ve
   }
   /** La bulle ⓘ de l'en-tête ; celle du prix moyen dit sur combien de mois il est calculé (le nombre de mois ne figure plus dans le titre de la colonne). */
   const infoColonne = (id) => ({
-    en_jeu: 'En jeu sur un an, au dernier prix payé avant la négociation : le surcoût qu’il reste à récupérer (orange : accord pas encore obtenu, ou refusée), ou les économies déjà obtenues (vert : accord obtenu). Écart de prix × quantité achetée, ramené à un an.',
+    en_jeu: 'Surcoût sur un an, au dernier prix payé avant la négociation : ce qu’il reste à récupérer (orange : pas encore de résultat, ou pas de nouveau prix). Prix obtenu (vert) : la case dit les économies sur un an. Écart de prix × quantité achetée, ramené à un an.',
     en_jeu_moyen: `Même calcul, au ${libelleMoyenListe()}, figé le jour où le résultat est noté.`,
   })[id] ?? null;
   function enteteColonne(c) {

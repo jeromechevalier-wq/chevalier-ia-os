@@ -302,7 +302,7 @@ export function creerFicheFournisseur({ donnees, rechargerFournisseurs, dessiner
       let d = null;
       try { d = donnees(); } catch { d = null; }
       if (!d || typeof d.lireNegociation !== 'function') return null;
-      c = creerCadreNegociation({ fournisseurId: id, lire: d.lireNegociation, vivant, ecran: ECRAN_FICHE, ouvertParDefaut: true }); // réponse 6 : « À négocier » ouvert au départ, « Payé en trop » replié
+      c = creerCadreNegociation({ fournisseurId: id, lire: d.lireNegociation, gestes: d.gestesNegociation ?? null, vivant, ecran: ECRAN_FICHE, ouvertParDefaut: true }); // réponse 6 : « À négocier » ouvert au départ, « Payé en trop » replié
       cadres.set(id, c);
     }
     return c.element;

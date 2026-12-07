@@ -29,7 +29,7 @@ const boutonVue = (page) => ecran(page).locator('[data-action="ouvrir-vues"]');
 const texteDe = async (loc) => (await loc.innerText()).replace(/[  ]/g, ' ').replace(/\s+/g, ' ').trim();
 const idsLignes = (page) => lignes(page).evaluateAll((els) => els.map((e) => e.dataset.decision));
 const requetes = (page, vue) => page.evaluate((v) => window.__requetes.filter((r) => r.chemin === `/rest/v1/${v}`).length, vue);
-const PHRASE_A_TRAITER = 'trié par En jeu au dernier prix ↓ · vue : État = À négocier ou En discussion';
+const PHRASE_A_TRAITER = 'trié par Surcoût sur un an au dernier prix ↓ · vue : État = À négocier ou En discussion';
 const FICHE_FOURNISSEUR = '[data-role="onglet-fournisseur-fiche"] [data-role="fiche"]';
 const coupe = (nom) => (nom.length > 12 ? `${nom.slice(0, 12)}…` : nom);
 
@@ -111,7 +111,7 @@ test('P7.8 « Vue ▾ » : 4 vues fournies, coche sur la vue courante ; « Ferm�
   expect(await hash(page)).toBe('#/tableauachats/negociations/fermees');
   expect(await page.evaluate(() => history.length)).toBe(historique); // aucune entrée d'historique en plus
   await expect(ecran(page).getByLabel('Rechercher un article')).toHaveValue('');
-  await expect(phrase(page)).toHaveText('2 négociations · trié par Depuis ↑ · vue : État = Refusée ou Terminée', { useInnerText: true }); // tri gardé, filtres retirés
+  await expect(phrase(page)).toHaveText('2 négociations · trié par Depuis ↑ · vue : État = Négociation terminée', { useInnerText: true }); // tri gardé, filtres retirés
   await expect(ecran(page).locator('select.champ-tri')).toHaveValue('depuis');
   expect(await noms(page)).toEqual([]);
 });
@@ -258,14 +258,14 @@ test('P7.13 retour sur la page Négociations (« Retour » du navigateur, deux f
   await choisirVue(page, 'En cours');
   await ecran(page).getByLabel('Rechercher un article').fill('béton');
   await ecran(page).locator('select.champ-tri').selectOption({ label: 'Trier par : Depuis' });
-  await expect(phrase(page)).toHaveText('3 négociations · trié par Depuis ↑ · vue : État = À négocier, En discussion ou Accord obtenu', { useInnerText: true });
+  await expect(phrase(page)).toHaveText('3 négociations · trié par Depuis ↑ · vue : État = À négocier, En discussion ou Négociation terminée', { useInnerText: true });
   const lecturesAvant = await requetes(page, 'v_negociations');
   await cliquerLigne(page, 'dn-sable');
   await attendreFiche(page, NOM_BETON);
   // pendant ce temps, une ligne disparaît des DEUX listes (la base a changé)
   await page.evaluate(() => { for (const cle of ['negociations', 'discussions']) window.__mode[cle] = window.__mode[cle].filter((x) => x.decision_id !== 'dn-discute'); });
   await page.goBack(); // la liste n'a plus d'onglet (le menu = une page, 06/12/2026) : « Retour » ramène à la vue exacte
-  await expect(phrase(page)).toHaveText('2 négociations · trié par Depuis ↑ · vue : État = À négocier, En discussion ou Accord obtenu', { useInnerText: true });
+  await expect(phrase(page)).toHaveText('2 négociations · trié par Depuis ↑ · vue : État = À négocier, En discussion ou Négociation terminée', { useInnerText: true });
   await expect(ecran(page).getByLabel('Rechercher un article')).toHaveValue('béton');
   await expect(titre(page)).toHaveText(/En cours/);
   await expect(ecran(page).locator('select.champ-tri')).toHaveValue('depuis');
@@ -279,7 +279,7 @@ test('P7.13 retour sur la page Négociations (« Retour » du navigateur, deux f
   await attendreFiche(page, NOM_BETON);
   await page.evaluate(() => { for (const cle of ['negociations', 'discussions']) window.__mode[cle] = window.__mode[cle].filter((x) => x.decision_id !== 'dn-gravier'); });
   await page.goBack();
-  await expect(phrase(page)).toHaveText('1 négociation · trié par Depuis ↑ · vue : État = À négocier, En discussion ou Accord obtenu', { useInnerText: true });
+  await expect(phrase(page)).toHaveText('1 négociation · trié par Depuis ↑ · vue : État = À négocier, En discussion ou Négociation terminée', { useInnerText: true });
   await expect(ecran(page).getByLabel('Rechercher un article')).toHaveValue('béton');
   await chiffreMenu(page, 1);
   expect(await noms(page)).toEqual([]);
@@ -365,7 +365,7 @@ test('P7.17 le lien des cartes (negociations/decision/<id>) : la ligne seule, vu
   await expect(ecran(page).locator('[data-role="neg-avis-decision"]')).toContainText('Ligne ouverte depuis Prix et hausses.');
   await ecran(page).locator('[data-action="tout-effacer"]').click();
   await expect(lignes(page)).toHaveCount(6);
-  await expect(phrase(page)).toContainText('6 négociations · trié par En jeu au dernier prix ↓ · vue : tous les états');
+  await expect(phrase(page)).toContainText('6 négociations · trié par Surcoût sur un an au dernier prix ↓ · vue : tous les états');
   expect(await hash(page)).toBe('#/tableauachats/negociations/decision/dn-sable');
   // un id inconnu
   await page.evaluate(() => { location.hash = '#/tableauachats/negociations/decision/zzz'; });
@@ -391,7 +391,6 @@ test('P7.18 gestes inchangés : « Noter le résultat » passe par la porte, la 
   expect(await page.evaluate(() => window.__actions.map((a) => a.action))).toEqual(['noter_contact_decision']);
   await ligne(page, 'dn-discute').locator('[data-action="noter-resultat"]').click();
   const f = page.locator('.dialogue-resultat');
-  await f.locator('input[data-resultat="obtenu"]').check();
   await f.locator('[data-champ="prix-convenu"]').fill('94,5');
   await f.getByRole('button', { name: '✓ Enregistrer', exact: true }).click();
   await expect(f).toBeHidden();
@@ -533,7 +532,7 @@ test('P7.21 inventaire N1 à N12 : tout ce que faisait l’ancienne page est pr�
   // N6 onze colonnes dans l'ordre
   await expect(ecran(page).locator('th[data-colonne]')).toHaveCount(11);
   expect(await ecran(page).locator('th[data-colonne]').evaluateAll((els) => els.map((e) => e.dataset.colonne))).toEqual(['article', 'fournisseur', 'prix_reference', 'prix_avant', 'prix_obtenu', 'somme_remboursee', 'en_jeu', 'en_jeu_moyen', 'depuis', 'etat', 'action']);
-  // N7 huit critères de tri, départ « En jeu au dernier prix »
+  // N7 huit critères de tri, départ « Surcoût sur un an au dernier prix »
   await expect(ecran(page).locator('select.champ-tri option')).toHaveCount(8);
   await expect(ecran(page).locator('select.champ-tri')).toHaveValue('en_jeu');
   // N8 « Noter le résultat » et « changer »
