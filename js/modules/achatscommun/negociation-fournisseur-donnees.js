@@ -106,7 +106,7 @@ export async function lireNegociationFournisseur(fournisseurId, client) {
     articles.length ? lireCalculsSurcout(articles, c) : Promise.resolve(new Map()),
     lireLettresFournisseurs([{ fournisseur_id: id, fournisseur: nom }], c),
     lireJournalNegociation(lignes.map((l) => l.article_fournisseur_id), c),
-    lireDiscussionsArticles(articles, c), // état « À négocier » / « En discussion », contact, note et origine (052, 053) ; facultatif
+    lireDiscussionsArticles(lignes.map((l) => l.article_fournisseur_id).filter(Boolean), c), // état, contact, note, origine et somme remboursée (052, 053), terminées comprises ; facultatif
   ]);
   const lettres = f.status === 'fulfilled' ? f.value : { lettres: lettresFournisseurs([], null, [{ fournisseur_id: id, fournisseur: nom }]), fiables: false };
   const calculs = k.status === 'fulfilled' ? k.value : null;

@@ -7,7 +7,7 @@
 import { formater } from '../achatscommun/formats-prix.js';
 import { arrondiSurcout } from '../achatscommun/ecarts.js';
 import { eurosCalcul, moisLibelle } from '../achatscommun/calcul-surcout.js';
-import { ETATS_DISCUSSION, ETATS_DISCUSSION_EN_COURS, ETATS_DISCUSSION_A_TRAITER, LIBELLES_ETAT_DISCUSSION, MOTS, TEXTES_MANQUANTS, raisonEnJeu } from '../achatscommun/negociations.js';
+import { ETATS_DISCUSSION, ETATS_DISCUSSION_EN_COURS, ETATS_DISCUSSION_A_TRAITER, LIBELLES_ETAT_DISCUSSION, LIBELLES_FILTRE_ETAT, MOTS, TEXTES_MANQUANTS, raisonEnJeu } from '../achatscommun/negociations.js';
 import { discussionDeNegociation, numeroFacture, factureDe, noteSuiviVisible, RAISONS_ETAT } from '../achatscommun/a-negocier.js';
 import { jjmm, parQui } from './hausses-logique.js';
 // PR « pastilles par fournisseur » (06/12/2026) : ces quatre fonctions vivent dans le commun (la fiche de l'article les lit) ; ce fichier les réexporte, aucun import des écrans ne change.
@@ -17,7 +17,7 @@ import { prixReferenceActuel } from '../achatscommun/a-negocier.js';
 import { phraseBulle } from '../achatscommun/donnee-manquante.js';
 
 export const TITRE = 'Négociations';
-export const EXPLICATION = 'Toutes tes négociations de prix : à négocier, en discussion, accord obtenu, refusée ou terminée. Une négociation naît du bouton « À négocier » d’une facture plus chère que le prix de référence, ou d’une carte de Prix et hausses.';
+export const EXPLICATION = 'Toutes tes négociations de prix : à négocier, en discussion ou terminée. Une négociation naît du bouton « À négocier » d’une facture plus chère que le prix de référence, ou d’une carte de Prix et hausses.';
 export const ROUTE_NEGOCIATIONS = 'tableauachats/negociations';
 export const ROUTE_HAUSSES = 'tableauachats/tableau/hausses';
 /** Le texte des lignes de plus de 3 lignes (affichage seulement : le texte entier reste dans la base et l'export). */
@@ -69,7 +69,7 @@ export const moisDeLaListe = (lignes) => { for (const l of lignes ?? []) { if (l
 const NBSP = ' ';
 const prix = (v) => formater(v, 'prix');
 /**
- * La pastille d'état d'une ligne : { classe, libelle } ; les MOTS seuls (« À négocier », « En discussion », « Accord obtenu », « Refusée », « Terminée »), sans symbole (dessin validé).
+ * La pastille d'état d'une ligne : { classe, libelle } ; les MOTS seuls (« À négocier », « En discussion », « Négociation terminée »), sans symbole (dessin validé).
  * Couleurs : orange « À négocier » et « Refusée », bleue « En discussion » (classe commune des Achats), verte « Accord obtenu », grise « Terminée ». Le prix convenu a sa colonne.
  */
 const CLASSES_PASTILLE_ETAT = Object.freeze({ a_negocier: 'ta-hausse-negocier', en_discussion: 'ct-pastille-discussion', accord: 'ta-hausse-acceptee', refusee: 'ta-hausse-negocier', terminee: 'ta-hausse-terminee' });
@@ -129,7 +129,7 @@ export function textesPrixObtenu(l) {
   const e = l.etat_discussion ?? l.etat;
   if (e === 'a_negocier') return { montant: null, raison: TEXTES_MANQUANTS.pasEncoreDeResultat };
   if (l.terminee_sans_resultat) return { montant: null, raison: TEXTES_MANQUANTS.termineeSansResultat };
-  if (e === 'refusee') return { montant: null, raison: `refusée : le prix reste ${l.prix_avant !== null ? prix(l.prix_avant) : 'le même'}` };
+  if (e === 'refusee') return { montant: null, raison: `le prix reste ${l.prix_avant !== null ? prix(l.prix_avant) : 'le même'}` };
   const montant = l.prix_obtenu !== null ? prix(l.prix_obtenu) : null;
   if (montant === null && e === 'terminee' && l.resultat === 'refuse') return { montant: null, raison: 'refus remplacé par une décision plus récente' };
   if (montant === null) return { montant: null, raison: TEXTES_MANQUANTS.pasEncoreDeResultat };
@@ -303,8 +303,8 @@ export function pastillesFiltres(criteres, lettres = new Map()) {
   const c = { ...CRITERES_VIDES, ...(criteres ?? {}) };
   const sortie = [];
   if (c.etats.length) {
-    const noms = ETATS_DISCUSSION.filter((e) => c.etats.includes(e)).map((e) => LIBELLES_ETAT_DISCUSSION[e]);
-    sortie.push({ cle: 'etats', libelle: etatsEnCours(c.etats) ? `État : en cours (${noms.join(', ')})` : `État : ${noms.join(', ')}` });
+    const noms = ETATS_DISCUSSION.filter((e) => c.etats.includes(e)).map((e) => LIBELLES_FILTRE_ETAT[e]);
+    sortie.push({ cle: 'etats', libelle: etatsEnCours(c.etats) ? `État : en cours (${noms.slice(0, 2).join(', ')}) et ${noms[2]}` : `État : ${noms.join(', ')}` });
   }
   if (c.article.trim()) sortie.push({ cle: 'article', libelle: `Article fournisseur : contient « ${c.article.trim()} »` });
   if (c.fournisseurs.length) sortie.push({ cle: 'fournisseurs', libelle: `Fournisseur : ${c.fournisseurs.map((id) => lettres.get(id)?.lettre ?? '?').sort().join(', ')}` });
@@ -399,7 +399,7 @@ export function texteLignesFermees(criteres, nombre) {
   return `${nombre} ${nombre === 1 ? 'ligne fermée' : 'lignes fermées'}`;
 }
 /** Écran « rien en cours » : « 3 lignes terminées ou refusées sont cachées par le filtre État. » */
-export const texteFermeesCachees = (n) => (n === 1 ? '1 ligne fermée (terminée ou refusée) est cachée par le filtre État.' : `${n} lignes fermées (terminées ou refusées) sont cachées par le filtre État.`);
+export const texteFermeesCachees = (n) => (n === 1 ? '1 ligne fermée (négociation terminée) est cachée par le filtre État.' : `${n} lignes fermées (négociations terminées) sont cachées par le filtre État.`);
 /** Titre de la légende des fournisseurs (dessin v3b) ; sans dépenses lues, l'ordre alphabétique est dit. */
 export const titreLegende = (surPeriodeTexte, secours) => (secours ? 'Les fournisseurs de cette liste, par ordre alphabétique :' : `Les fournisseurs de cette liste, classés par dépense ${surPeriodeTexte} :`);
 /** Sous le tableau : « 6 lignes · 2 autres cachées par le filtre État ». Les lignes cachées par un autre filtre sont dites aussi (« cachées par les filtres »). */
@@ -452,7 +452,7 @@ export function fichierNegociations(lignes, lettres = new Map(), jour = '') {
     entetes: ['Article fournisseur', 'Référence', 'Fournisseur (lettre)', 'Fournisseur', 'État', 'Depuis', 'Résultat noté le', 'Noté par', 'Dernier prix facturé', 'Date du dernier prix facturé', 'Prix moyen sur 12 mois', 'Mois couverts',
       'Prix convenu', 'Accord valable jusqu’au', 'Note', 'Surcoût sur un an : au dernier prix', 'Surcoût sur un an : au prix moyen', 'Surcoût sur un an : nature', 'Remarque',
       'Facture d’origine', 'Date de la facture', 'Prix de référence', 'Prix facturé sur la facture d’origine', 'Écart demandé', 'Somme remboursée', 'Quantité', 'Contacté le', 'Contacté par', 'Prix de référence avant la négociation', 'Note de suivi'],
-    lignes: (lignes ?? []).map((l) => [nomArticle(l), l.reference_fournisseur ?? '', lettres.get(l.fournisseur_id)?.lettre ?? '', l.fournisseur, LIBELLES_ETAT_DISCUSSION[l.etat_discussion] ?? l.etat_discussion, date(l.depuis),
+    lignes: (lignes ?? []).map((l) => [nomArticle(l), l.reference_fournisseur ?? '', lettres.get(l.fournisseur_id)?.lettre ?? '', l.fournisseur, LIBELLES_FILTRE_ETAT[l.etat_discussion] ?? l.etat_discussion, date(l.depuis),
       date(jourSeul(l.saisi_le)), personne(l.saisi_par), num(l.prix_avant), date(l.date_avant), num(l.prix_moyen_avant), num(l.mois_couverts_avant ?? l.mois_couverts),
       num(l.prix_obtenu), date(l.date_fin), l.note ?? '', num(l.en_jeu_an), num(l.en_jeu_an_moyen), l.genre_en_jeu === 'economies' ? 'économies' : l.genre_en_jeu === 'surcout' ? 'surcoût' : '',
       remarque(l),

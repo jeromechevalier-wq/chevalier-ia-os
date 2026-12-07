@@ -116,9 +116,9 @@ describe('P7.3 textes des critères et phrase', () => {
   const phrase = (o) => phraseNegociations({ vue: vueParId('a-traiter'), affichees: new Array(5).fill({}), lignesVue: 5, ...base, ...o });
   test('P7.3 texte des critères, chaînes exactes', () => {
     assert.equal(texteCriteres(vueParId('a-traiter').criteres), 'État = À négocier ou En discussion');
-    assert.equal(texteCriteres(vueParId('en-cours').criteres), 'État = À négocier, En discussion ou Accord obtenu');
+    assert.equal(texteCriteres(vueParId('en-cours').criteres), 'État = À négocier, En discussion ou Négociation terminée');
     assert.equal(texteCriteres(vueParId('toutes').criteres), 'tous les états');
-    assert.equal(texteCriteres(vueParId('fermees').criteres), 'État = Refusée ou Terminée');
+    assert.equal(texteCriteres(vueParId('fermees').criteres), 'État = Négociation terminée');
   });
   test('P7.3 la phrase ordinaire, le singulier, le tri croissant, jamais « dont N de test »', () => {
     assert.equal(phrase({}).texte, '5 négociations · trié par Surcoût sur un an au dernier prix ↓ · vue : État = À négocier ou En discussion');
@@ -137,7 +137,7 @@ describe('P7.3 textes des critères et phrase', () => {
     const r = phrase({ lettres, filtresAjoutes: { ...filtresAjoutesVides(), article: 'sable' } });
     assert.ok(r.texte.includes('Article fournisseur : contient « sable »'), r.texte);
     const e = phrase({ lettres, filtresAjoutes: { ...filtresAjoutesVides(), etats: ['terminee'] } });
-    assert.ok(e.texte.includes('État = Terminée'), e.texte);
+    assert.ok(e.texte.includes('État = Négociation terminée (remplacée)'), e.texte);
     assert.equal(texteFiltreAjoute({ libelle: 'Depuis : à partir du 01/01/2026' }), 'Depuis : à partir du 01/01/2026');
     assert.deepEqual(filtresAjoutesEnListe({ ...filtresAjoutesVides(), fournisseurs: ['f1'] }, lettres).map((f) => f.cle), ['fournisseurs']);
   });

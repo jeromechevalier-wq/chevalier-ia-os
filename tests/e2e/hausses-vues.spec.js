@@ -502,13 +502,12 @@ test('P9.18 (suite) un résultat noté : la carte reste avec son nouvel état, l
   const carte = prix(page).locator('.ta-prix-carte[data-article="art-vis"]');
   await carte.locator('[data-action="noter-resultat"]').click();
   const f = page.locator('.dialogue-resultat');
-  await f.locator('input[data-resultat="refuse"]').check();
   await f.getByRole('button', { name: '✓ Enregistrer', exact: true }).click();
   await expect(f).toBeHidden();
   await expect.poll(() => page.evaluate(() => window.__actions.map((a) => a.action))).toContain('noter_resultat_decision');
-  await expect(phrase(page)).toContainText('0 ✓ · Aucune hausse en discussion.'); // comme « À décider » : « En discussion » est une vue, le nombre baisse tout de suite (le refus la sort de la vue), la ligne reste jusqu'au prochain dessin
+  await expect(phrase(page)).toContainText('0 ✓ · Aucune hausse en discussion.'); // comme « À décider » : « En discussion » est une vue, le nombre baisse tout de suite (le résultat la sort de la vue), la ligne reste jusqu'au prochain dessin
   await expect(carte).toBeVisible();
-  await expect(carte).toContainText('Refusée');
+  await expect(carte).toContainText('Négociation terminée');
   await expect(prix(page).locator('tr[data-groupe="art:art-vis"]')).toHaveCount(1);
 });
 
