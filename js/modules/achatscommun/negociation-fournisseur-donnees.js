@@ -8,6 +8,7 @@
 // La couche d'accès est chargée à la demande : ce fichier se teste par node avec un faux client (sans Firebase).
 import { lireNegociations, lireTotauxNegociations } from './negociations-donnees.js';
 import { lireCalculsSurcout } from './calcul-surcout-donnees.js';
+import { lireDiscussionsArticles } from './a-negocier-donnees.js';
 import { lirePeriodeAchats } from './periode-base.js';
 import { periodeAchats, poserPeriodeAchats } from './periode.js';
 import { fenetrePeriode } from './courbe-prix.js';
@@ -100,11 +101,12 @@ export async function lireNegociationFournisseur(fournisseurId, client) {
   const nom = lignes.find((l) => l.fournisseur)?.fournisseur ?? '';
   const articles = lignes.filter((l) => l.etat === 'a_negocier').map((l) => l.article_fournisseur_id).filter(Boolean);
   await periodePrete(c);
-  const [t, k, f, j] = await Promise.allSettled([
+  const [t, k, f, j, d] = await Promise.allSettled([
     lireTotauxNegociations(c),
     articles.length ? lireCalculsSurcout(articles, c) : Promise.resolve(new Map()),
     lireLettresFournisseurs([{ fournisseur_id: id, fournisseur: nom }], c),
     lireJournalNegociation(lignes.map((l) => l.article_fournisseur_id), c),
+    lireDiscussionsArticles(articles, c), // état « À négocier » / « En discussion », contact, note et origine (052, 053) ; facultatif
   ]);
   const lettres = f.status === 'fulfilled' ? f.value : { lettres: lettresFournisseurs([], null, [{ fournisseur_id: id, fournisseur: nom }]), fiables: false };
   const calculs = k.status === 'fulfilled' ? k.value : null;
@@ -115,6 +117,7 @@ export async function lireNegociationFournisseur(fournisseurId, client) {
     calculs,
     lettres: lettres.lettres, lettresFiables: lettres.fiables, mois: periodeAchats(),
     journal: j.status === 'fulfilled' ? j.value : { evenements: [], tronque: false },
+    discussions: d.status === 'fulfilled' ? { lecture: d.value.absente ? 'absente' : 'ok', lignes: d.value.lignes } : { lecture: 'panne', lignes: [] },
   };
 }
 
