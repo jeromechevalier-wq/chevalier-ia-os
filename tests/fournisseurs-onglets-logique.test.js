@@ -45,7 +45,7 @@ describe('Fournisseurs sur les onglets', () => {
     assert.match(ecran, /import \{ posteDeFournisseur \} from '\.\.\/achatscommun\/onglet-fournisseur-liens\.js'/);
     assert.match(ecran, /if \(poste\?\.ouvrirOnglet && ongletsPossibles\(\)\) \{ aller\(id\); return; \}/); // « Ouvrir sa fiche »
     assert.match(ecran, /poste\?\.ouvrirOnglet && ongletsPossibles\(\)/);
-    assert.equal((ecran.match(/aller\(f\.fournisseurId\)/g) ?? []).length, 2); // ligne + nom
+    assert.equal((ecran.match(/aller\(f\.fournisseurId\)/g) ?? []).length, 3); // ligne + nom + carte du Kanban (07/12/2026)
   });
 
   test('P7 le repli reste : l’ancienne fiche dans la page (retour-liste, adresse liste/<id>) n’est pas retirée', () => {
