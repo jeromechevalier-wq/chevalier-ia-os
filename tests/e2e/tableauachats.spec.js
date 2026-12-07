@@ -789,7 +789,9 @@ test('H-1 Prix et hausses : un article en hausse sans décision a deux boutons (
   const pastille = zoneHausse(page, 'art-treillis').locator('[data-role="hausse-pastille"]');
   await expect(pastille).toHaveText(`À négocier · par Achats le ${jjmm(jour(-2))}`);
   await expect(pastille).toHaveClass(/ta-hausse-negocier/);
-  await expect(zoneHausse(page, 'art-treillis').locator('[data-action="decider-hausse"]')).toHaveCount(0);
+  // 07/12/2026 : sur un article « À négocier », la rangée reste : « Accepter » et « À négocier » (grisé), avec « Contacter le fournisseur ».
+  await expect(zoneHausse(page, 'art-treillis').locator('button[data-decision="a_negocier"]')).toBeDisabled();
+  await expect(zoneHausse(page, 'art-treillis').locator('[data-action="contacter-groupe"]')).toBeVisible();
   await capturer(page, info, 'H-1-decision-autre-personne');
   await ouvrirGroupe(page, 'art:art-beton');
   await expect(zoneHausse(page, 'art-beton')).toHaveAttribute('data-etat', 'negocier_seul'); // 060 : la base dit « pas en hausse » : « À négocier » seul, sans « Accepter le nouveau prix » (test 2)

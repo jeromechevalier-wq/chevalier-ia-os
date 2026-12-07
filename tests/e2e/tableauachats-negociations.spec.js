@@ -787,7 +787,7 @@ test('B1 B3 carte : la pastille « À négocier », le bouton « Noter le résul
   const zone = zoneHausse(page, 'art-treillis');
   await expect(zone.locator('[data-role="hausse-pastille"]')).toContainText('À négocier');
   await expect(zone.locator('[data-action="noter-resultat"]')).toHaveText('Noter le résultat');
-  await expect(zone.locator('[data-action="contacter-fournisseur"]')).toHaveCount(0); // « Contacter le fournisseur » est dans la table seulement
+  await expect(zone.locator('[data-action="contacter-groupe"]')).toBeVisible(); // 07/12/2026 : « Contacter le fournisseur » est aussi sur la carte
   await expect(zoneHausse(page, 'art-rond')).toHaveCount(0); // un autre groupe n'est pas affiché
   await capturer(page, info, 'B3-bouton-noter');
   await zone.locator('[data-action="noter-resultat"]').click();
@@ -1647,4 +1647,66 @@ test('2 carte sans les négociations lues : une décision « À négocier » dem
   await expect(page.getByRole('dialog')).toContainText('La négociation sera close, sans retour possible.');
   await page.getByRole('dialog').getByRole('button', { name: 'Annuler' }).click();
   expect(await actionsFaites(page)).toEqual([]);
+});
+
+// ------------------------------------------------------------------ La carte d'un article (07/12/2026, dessin validé) : contacter, note, liens du bas
+const DOSSIER_CARTE = process.env.CAPTURES_CARTE ? `${process.env.CAPTURES_CARTE.replace(/\/?$/, '/')}` : `${DOSSIER}carte-`;
+async function capturerCarte(page, info, id, nom) {
+  await page.waitForTimeout(500);
+  await carteArticle(page, id).screenshot({ path: `${DOSSIER_CARTE}${nom}-${info.project.name}.png`, animations: 'disabled' });
+}
+const bas = (page, id) => carteArticle(page, id).locator('[data-role="carte-pied"]');
+const discussionTreillis = (x = {}) => ({ ...discussionDe(negTreillis()), ...x });
+
+test('C1 carte « À décider » : « Contacter le fournisseur » grisé avec la raison ; « Ouvrir la facture » du dernier prix et « Fiche du fournisseur » en bas', async ({ page }, info) => {
+  await poserBase(page, { negociations: [] });
+  await ouvrirCarte(page, 'ref:ref-rond');
+  const zone = zoneHausse(page, 'art-rond');
+  await expect(zone.locator('[data-action="contacter-groupe"]')).toBeDisabled();
+  await expect(zone.locator('[data-role="carte-raison"]')).toHaveText('Marque d’abord l’article « À négocier ».');
+  await expect(zone.locator('[data-action="decider-hausse"]')).toHaveCount(2);
+  await expect(bas(page, 'art-rond').locator('[data-role="ouvrir-facture"]')).toHaveAttribute('href', /achatsfactures\/examiner\//);
+  await expect(bas(page, 'art-rond').locator('[data-role="fiche-fournisseur"]')).toHaveAttribute('href', /achatsfactures\/fournisseur\//);
+  await capturerCarte(page, info, 'art-rond', 'C1-a-decider');
+});
+
+test('C2 carte « À négocier » : accepter actif (clôture), « À négocier » grisé avec la phrase, le texte à copier s’ouvre DANS la carte sans case ni « Préparer l’appel » ; « C’est fait » et la note passent par les portes', async ({ page }, info) => {
+  await poserBase(page, { negociations: [negTreillis()], discussions: [discussionTreillis({ facture_origine_id: 'fa2001', facture_origine_numero: 'F-2041', facture_origine_date: jour(-8), prix_facture_origine: 70, prix_reference_garde: 65 })] });
+  await ouvrirCarte(page, 'art:art-treillis');
+  const zone = zoneHausse(page, 'art-treillis');
+  await expect(zone.locator('[data-decision="acceptee"]')).toBeEnabled();
+  await expect(zone.locator('[data-decision="acceptee"]')).toHaveText('✓ Accepter le prix et clore la négociation');
+  await expect(zone.locator('button[data-decision="a_negocier"]')).toBeDisabled();
+  await expect(zone.locator('[data-role="carte-raison"]')).toHaveText('Déjà « À négocier » : « changer » permet de revenir sur la décision.');
+  await expect(zone.locator('[data-action="preparer-appel"]')).toHaveCount(0);
+  await expect(bas(page, 'art-treillis').locator('[data-role="ouvrir-facture"]')).toHaveAttribute('href', /achatsfactures\/examiner\/fa2001/);
+  await capturerCarte(page, info, 'art-treillis', 'C2-a-negocier');
+  await zone.locator('[data-action="contacter-groupe"]').click();
+  const texte = zone.locator('[data-role="texte-contact"]');
+  await expect(texte).toHaveValue(/Votre facture F-2041 .* compte le Treillis soudé ST25/);
+  await expect(zone.locator('[data-role="case-article"]')).toHaveCount(0);
+  await expect(zone.locator('[data-action="contact-fait"]')).toHaveText('✓ C’est fait, je l’ai contacté');
+  await capturerCarte(page, info, 'art-treillis', 'C2-texte-ouvert');
+  await zone.locator('[data-action="contact-fait"]').click();
+  await zone.locator('[data-champ="note-globale"]').fill('Rappeler jeudi pour la remise.');
+  await expect(zone.locator('[data-role="hausse-pastille"]')).toContainText('En discussion');
+  await zone.locator('[data-action="enregistrer-note-globale"]').click();
+  await expect(zone.locator('[data-role="hausse-note"]')).toHaveText('Note : Rappeler jeudi pour la remise.');
+  await expect(zone.locator('[data-action="contacter-groupe"]')).toBeEnabled();
+  await expect(zone.locator('[data-action="noter-resultat"]')).toBeVisible();
+  expect((await page.evaluate(() => window.__actions)).map((a) => a.action)).toEqual(['noter_contact_decision', 'noter_suivi_decision']);
+  await capturerCarte(page, info, 'art-treillis', 'C2-en-discussion-note');
+});
+
+test('C3 carte « En discussion » sans note ni facture d’origine : « Note : – ⓘ », « Ouvrir la facture » retombe sur celle du dernier prix, la fiche du fournisseur reste', async ({ page }, info) => {
+  await poserBase(page, { negociations: [negTreillis()], discussions: [discussionTreillis({ etat: 'en_discussion', contacte_le: `${jour(-2)}T10:00:00Z`, contacte_par: 'gestion@exemple.fr' })] });
+  await ouvrirCarte(page, 'art:art-treillis');
+  const zone = zoneHausse(page, 'art-treillis');
+  await expect(zone.locator('[data-role="hausse-pastille"]')).toContainText('En discussion');
+  await expect(zone.locator('[data-action="contacter-groupe"]')).toBeEnabled();
+  await expect(zone.locator('[data-role="hausse-note"]')).toContainText('Note : –');
+  await expect(bas(page, 'art-treillis').locator('[data-role="ouvrir-facture"]')).toHaveAttribute('href', /achatsfactures\/examiner\/(?!fa2001)/);
+  await expect(bas(page, 'art-treillis').locator('[data-role="facture-absente"]')).toHaveCount(0);
+  await expect(bas(page, 'art-treillis').locator('[data-role="fiche-fournisseur"]')).toBeVisible();
+  await capturerCarte(page, info, 'art-treillis', 'C3-sans-facture');
 });

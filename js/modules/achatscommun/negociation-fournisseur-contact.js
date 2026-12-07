@@ -14,6 +14,7 @@ export const TEXTES_ENCART = Object.freeze({
   fermer: 'Fermer',
   envoi: 'Enregistrement…',
   noteLibelle: 'Note pour les articles contactés (facultative)',
+  noteArticle: 'Note pour cet article (facultative)',
   enregistrer: 'Enregistrer',
   aucunArticle: TEXTES.videANegocier,
   aucunCoche: 'Coche au moins un article.',

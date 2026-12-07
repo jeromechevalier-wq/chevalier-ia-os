@@ -26,7 +26,7 @@ export const TABLE_RAPPROCHEMENTS = 'rapprochements_articles';
 export const COLONNES_FACTURES = ['facture_id', 'fournisseur', 'numero', 'chantier_id', 'chantier', 'sans_chantier', 'client', 'type_document', 'statut', 'statut_fr', 'montant_ht', 'date_ref', 'mois', 'created_at', 'date_decision', 'nb_alertes', 'acceptee_malgre_alerte', 'jours_attente', 'date_future', 'fournisseur_affiche', 'siret_agence', 'archivee_le'];
 export const COLONNES_CHANTIERS = ['chantier_id', 'chantier', 'client', 'statut', 'statut_fr', 'archive', 'budget_ht', 'budget_renseigne', 'accepte_ht', 'en_attente_ht', 'reste_ht', 'pct_budget_consomme', 'niveau'];
 export const COLONNES_PRIX_LIGNES = ['ligne_id', 'facture_id', 'numero', 'date_prix', 'fournisseur', 'etablissement_id', 'nom_agence', 'ville', 'chantier_id', 'chantier', 'article_fournisseur_id', 'reference_fournisseur', 'designation', 'unite', 'unite_normalisee', 'quantite', 'montant_ht', 'prix_net', 'article_reference_id', 'libelle_reference', 'unite_reference', 'coefficient', 'prix_unite_reference', 'rapproche', 'origine_rapprochement'];
-export const COLONNES_PRIX_ARTICLES = ['article_fournisseur_id', 'fournisseur', 'reference_fournisseur', 'designation', 'unite', 'article_reference_id', 'libelle_reference', 'unite_reference', 'coefficient', 'rapproche', 'origine_rapprochement'];
+export const COLONNES_PRIX_ARTICLES = ['article_fournisseur_id', 'fournisseur_id', 'fournisseur', 'reference_fournisseur', 'designation', 'unite', 'article_reference_id', 'libelle_reference', 'unite_reference', 'coefficient', 'rapproche', 'origine_rapprochement'];
 export const COLONNES_PRIX_PONTS = ['article_source_id', 'article_cible_id', 'fournisseur', 'designation', 'reference_cible', 'motif', 'origine', 'cible_rapprochee', 'source_rapprochee', 'applique', 'libelle_reference'];
 export const COLONNES_FOURN_FICHES = ['fournisseur_id', 'fournisseur', 'siren', 'nb_agences'];
 export const COLONNES_FOURN_AGENCES = ['etablissement_id', 'fournisseur_id', 'nom_agence', 'ville', 'siret'];
@@ -61,7 +61,7 @@ export function enLignePrix(x) {
   };
 }
 export const enAttributs = (x) => ({
-  article_fournisseur_id: String(x.article_fournisseur_id), fournisseur: texte(x.fournisseur), reference_fournisseur: texte(x.reference_fournisseur), designation: texte(x.designation), unite: texte(x.unite),
+  article_fournisseur_id: String(x.article_fournisseur_id), fournisseur_id: texte(x.fournisseur_id), fournisseur: texte(x.fournisseur), reference_fournisseur: texte(x.reference_fournisseur), designation: texte(x.designation), unite: texte(x.unite),
   article_reference_id: texte(x.article_reference_id), libelle_reference: texte(x.libelle_reference), unite_reference: texte(x.unite_reference), coefficient: nombre(x.coefficient),
   rapproche: x.rapproche === true, origine_rapprochement: origine(x.origine_rapprochement),
 });

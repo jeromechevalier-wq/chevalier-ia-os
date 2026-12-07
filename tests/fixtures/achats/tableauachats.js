@@ -77,7 +77,7 @@ export function jeuTableauAchats(jour) {
     // Une ligne sans article : achetée aussi, mais non suivie dans « Prix et hausses ».
     ligne({ id: null, fournisseur: aciers.nom, reference: null, designation: 'Frais de port', unite: null }, 25, 1, 40),
   ];
-  const attrs = (a) => ({ article_fournisseur_id: a.id, fournisseur: a.fournisseur, reference_fournisseur: a.reference, designation: a.designation, unite: a.unite, article_reference_id: a.refId ?? null, libelle_reference: a.refNom ?? null, unite_reference: a.refUnite ?? null, coefficient: a.coef ?? null, rapproche: Boolean(a.refId), origine_rapprochement: a.origine ?? null });
+  const attrs = (a) => ({ article_fournisseur_id: a.id, fournisseur_id: [aciers, beton, quinc, negoce].find((f) => f.nom === a.fournisseur)?.id ?? null, fournisseur: a.fournisseur, reference_fournisseur: a.reference, designation: a.designation, unite: a.unite, article_reference_id: a.refId ?? null, libelle_reference: a.refNom ?? null, unite_reference: a.refUnite ?? null, coefficient: a.coef ?? null, rapproche: Boolean(a.refId), origine_rapprochement: a.origine ?? null });
   const v_td_prix_evolution = [rond, rondN, vis, betonA, treillis].map(attrs);
   const v_td_prix_ponts = [{ article_source_id: A.treillis, article_cible_id: A.rond, fournisseur: aciers.nom, designation: treillis.designation, reference_cible: 'RB10', motif: 'même fournisseur, un seul article avec référence', origine: 'automatique', cible_rapprochee: true, source_rapprochee: false, applique: false, libelle_reference: 'Rond à béton 10 mm' }];
 
