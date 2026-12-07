@@ -429,8 +429,12 @@ export function controleLignes(f, lignes) {
 }
 
 /** Message qui explique pourquoi la lecture automatique n'a rien donné (null si tout va bien). */
-export function problemeLecture(f) {
-  if (f.extraction_erreur === 'lecture non branchée') return 'Pas encore lue : revenir dans quelques minutes';
+export function problemeLecture(f, maintenant = Date.now()) {
+  // La promesse « quelques minutes » seulement pour une fiche à valider arrivée depuis peu : une fiche décidée ne sera plus lue, et après une panne l'essai suivant attend des heures.
+  if (f.extraction_erreur === 'lecture non branchée') {
+    const recente = f.statut === 'a_valider' && maintenant - Date.parse(f.created_at ?? '') < 15 * 60_000;
+    return recente ? 'Pas encore lue : revenir dans quelques minutes' : 'Pas encore lue';
+  }
   if (f.extraction_erreur === 'pdf_trop_gros') return 'PDF trop gros : non lu';
   if (f.extraction_erreur) return 'Lecture automatique en échec';
   if (!f.extraction) return 'Facture non analysée';

@@ -236,7 +236,7 @@ try {
   });
 
   // ————— 7b.15 et 7b.15 bis : l'écran absent ; essai suivant ; plafond
-  await verifier('7b.15 « Valider » sans seconde action : le scan reste sans lecture, la routine le lit à son passage ; une lecture commencée de plus de 5 minutes sans résultat → essai suivant (/2) ; de moins de 5 minutes → elle attend', async () => {
+  await verifier('7b.15 « Valider » sans seconde action : le scan reste sans lecture, la routine le lit à son passage ; une lecture commencée de plus de 8 minutes sans résultat → essai suivant (/2) ; de moins de 8 minutes → elle attend', async () => {
     remettre();
     espace = 'esp-e';
     try {
@@ -247,7 +247,7 @@ try {
       const b = nouveauScan();
       insererAncienne(b.id, 1, 1);        // commencée il y a 1 minute : en cours
       await service.routine();
-      assert.equal(lecturesDe(b.id), 0, 'une lecture de moins de 5 minutes est en cours : on attend');
+      assert.equal(lecturesDe(b.id), 0, 'une lecture de moins de 8 minutes est en cours : on attend');
       assert.equal(commencees(b.id), 1);
       remettre();
       const c = nouveauScan();
@@ -264,7 +264,7 @@ try {
     espace = 'esp-c';
     try {
       const a = nouveauScan();
-      for (const n of [1, 2, 3]) insererAncienne(a.id, n, 30 - n);
+      for (const n of [1, 2, 3]) insererAncienne(a.id, n, 500 - n);
       const couts = nb("select count(*) from public.couts_ia where etape <> 'controle'");
       await service.routine();
       assert.equal(ia.appels, 0, 'aucun appel à l\'IA');
@@ -286,10 +286,10 @@ try {
     assert.equal(lecturesDe(a.id), 0);
     assert.equal(commencees(a.id), 1);
     assert.equal(coutsDe(a.fiche), 0);
-    // Tant que l'essai a moins de 5 minutes, un autre passage ne rappelle pas l'IA.
+    // Tant que l'essai a moins de 8 minutes, un autre passage ne rappelle pas l'IA.
     ia.mode = 'ok';
     await service.routine();
-    assert.equal(lecturesDe(a.id), 0, 'moins de 5 minutes : en cours');
+    assert.equal(lecturesDe(a.id), 0, 'moins de 8 minutes : en cours');
   });
 
   await verifier('secours : DeepSeek illisible puis Haiku en panne → aucune lecture, mais le coût du premier appel est noté ; DeepSeek illisible puis Haiku bon → deux lignes de coût', async () => {
@@ -318,7 +318,7 @@ try {
       ia.refus = null; ia.delais = [];
       await service.routine();
       assert.deepEqual([lecturesDe(a.id), commencees(a.id)], [1, 1]);
-      assert.deepEqual(ia.delais, [60_000], 'délais de la routine');
+      assert.deepEqual(ia.delais, [120_000], 'délais de la routine');
       assert.ok(nb("select count(*) from public.couts_ia where espace_id = 'esp-g' and etape = 'controle' and cle_fiche is null") >= 1, 'le contrôle a sa ligne de coût');
       const b = nouveauScan();
       ia.delais = [];

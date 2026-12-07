@@ -11,8 +11,8 @@
 //   3. transaction COURTE : verrou (attendu, bref), on relit qu'aucune lecture n'a été écrite entre-temps, puis le scan « lecture:courrier » (source_ref « <id du scan du tri>/<essai> », recopie
 //      fichier_path et piece_jointe, AUCUN expéditeur), les lignes (remplacer_lignes_facture) et une ligne `couts_ia` par appel.
 //   Une transaction par scan et par étape : un scan qui échoue n'empêche pas les autres (7b.16).
-// Plafond de 3 essais (7b.15 bis) : au passage qui suit un 3e essai resté sans résultat depuis plus de 8 minutes, AUCUN nouvel appel : un scan « lecture:courrier » avec extraction_erreur est écrit.
-// Un appel à l'IA qui ÉCHOUE (réseau, délai, 5xx) n'écrit rien : la ligne « commencée » reste, la routine fait l'essai suivant (au bout de 8 minutes). Une lecture RATÉE (format non lu, PDF illisible,
+// Plafond de 3 essais (7b.15 bis), espacés de 8 minutes puis 1 heure ; au passage qui suit un 3e essai resté sans résultat depuis plus de 6 heures, AUCUN nouvel appel : un scan « lecture:courrier » avec extraction_erreur est écrit.
+// Un appel à l'IA qui ÉCHOUE (réseau, délai, 5xx) n'écrit rien : la ligne « commencée » reste, la routine fait l'essai suivant (au bout de 8 minutes, puis 1 heure). Une lecture RATÉE (format non lu, PDF illisible,
 // réponse illisible) écrit tout de suite un scan « lecture:courrier » avec extraction_erreur : Factures garde son texte actuel (7b.2).
 // Sans base, sans les tables ou le rôle de la 058 (migration pas encore appliquée), sans modèle choisi, ou sans scan : la routine finit SANS erreur, une ligne de journal « lecture : rien à lire » (7b.16).
 // Jamais : `courrier_trier` ni `achats_recevoir_piece_courrier` n'appellent la lecture (7b.13) ; aucun secret ni texte de facture dans le journal.
@@ -43,17 +43,20 @@ const ROBOT = Object.freeze({ voie: 'robot_lecture', utilisateur: UTILISATEUR_RO
 export const LECTURES_PAR_PASSAGE = 10;
 /** Nombre d'essais au plus par scan (7b.15 bis). */
 export const ESSAIS_MAX = 3;
-/** Une « lecture commencée » de moins de 8 minutes est en cours : on ne fait pas l'essai suivant (plus long que la plus longue lecture possible : contrôle 10 s + PDF 20 s + 120 s + 240 s = 6 min 30). */
+/** Une « lecture commencée » de moins de 8 minutes est en cours : on ne fait pas l'essai suivant (plus long que la plus longue lecture possible : contrôle 10 s + PDF 20 s + 120 s + 200 s = 5 min 50). */
 export const DELAI_ESSAI_MINUTES = 8;
+/** Attente après l'essai 1, 2 puis 3 (en minutes) : une panne d'IA de quelques heures ne ferme pas la fiche en erreur (3 essais au plus, borne de la base). */
+export const ATTENTES_ESSAIS_MINUTES = Object.freeze([DELAI_ESSAI_MINUTES, 60, 360]);
+const enAttente = (l) => `(clock_timestamp() - ${l}.le) < make_interval(mins => (array[${ATTENTES_ESSAIS_MINUTES.join(',')}])[${l}.essai])`;
 /** Temps de la routine (fonction de 540 s) : plus aucun scan n'est démarré après ce budget ; les restants sont lus au passage suivant. */
 export const BUDGET_ROUTINE_MS = 120_000;
 /**
  * Délais des appels à l'IA pour UNE facture : `principal` puis `secours`, ou `seul` (PDF scanné).
- * Routine (arrière-plan) : mesure du 07/12/2026, le modèle principal dépasse 60 s sur 8 fichiers sur 15, d'où 120 s ; le secours doit pouvoir écrire environ 16 000 jetons (127 lignes), d'où 240 s
- * (300 s quand il est seul). Plus aucun scan n'est démarré après 120 s : 120 + 10 + 20 + 120 + 240 = 510 s < 540 s de la fonction. Les valeurs au-delà de 60 s ne sont PAS mesurées.
+ * Routine (arrière-plan) : mesure du 07/12/2026, le modèle principal dépasse 60 s sur 8 fichiers sur 15, d'où 120 s ; le secours doit pouvoir écrire environ 16 000 jetons (127 lignes), d'où 200 s
+ * (300 s quand il est seul). Plus aucun scan n'est démarré après 120 s : 120 + 10 + 20 + 120 + 200 = 470 s, soit 70 s de marge sous les 540 s de la fonction. Les valeurs au-delà de 60 s ne sont PAS mesurées.
  * Écran (lancement juste après « Valider » d'un courrier) : inchangé, la requête dure 120 s au plus.
  */
-export const DELAIS_IA_ROUTINE = Object.freeze({ controle: 10_000, principal: 120_000, secours: 240_000, seul: 300_000 });
+export const DELAIS_IA_ROUTINE = Object.freeze({ controle: 10_000, principal: 120_000, secours: 200_000, seul: 300_000 });
 export const DELAIS_IA_ECRAN = Object.freeze({ controle: 5_000, principal: 35_000, secours: 55_000, seul: 90_000 });
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const objetSimple = (v) => v !== null && typeof v === 'object' && !Array.isArray(v) && !Buffer.isBuffer(v);
@@ -64,6 +67,8 @@ const CODES_PAS_INSTALLE = new Set(['42P01', '42704', '22023', '42501', '3F000']
 const SQL_A_LIRE = 'select s.id, s.facture_id, s.fichier_path, s.piece_jointe from public.factures_scans s '
   + 'where s.source_nom = \'courriel:courrier\' and s.facture_id is not null and s.fichier_path is not null '
   + 'and not exists (select 1 from public.factures_scans l where l.source_nom = \'lecture:courrier\' and left(l.source_ref, 36) = s.id::text) '
+  // Un scan qui attend son prochain essai ne prend pas une des 10 places.
+  + `and not exists (select 1 from public.factures_lectures_courrier w where w.scan_id = s.id and ${enAttente('w')}) `
   + 'and public.statut_de_facture(s.facture_id) = \'a_valider\' order by s.rang limit $1';
 const SQL_SCAN_DE_FICHE = 'select s.id, s.facture_id, s.fichier_path, s.piece_jointe from public.factures_scans s '
   + 'where s.facture_id = $1 and s.source_nom = \'courriel:courrier\' and s.facture_id is not null and s.fichier_path is not null order by s.rang limit 1';
@@ -71,7 +76,7 @@ const SQL_VERROU_ESSAYE = 'select pg_try_advisory_xact_lock(hashtextextended($1,
 const SQL_VERROU_ATTENDU = 'select pg_advisory_xact_lock(hashtextextended($1, 0))';
 const SQL_LUE = 'select exists (select 1 from public.factures_scans l where l.source_nom = \'lecture:courrier\' and left(l.source_ref, 36) = $1::text) as lue';
 const SQL_STATUT = 'select public.statut_de_facture($1) as statut';
-const SQL_DERNIER_ESSAI = `select l.essai, (clock_timestamp() - l.le) < interval '${DELAI_ESSAI_MINUTES} minutes' as recent from public.factures_lectures_courrier l where l.scan_id = $1 order by l.essai desc limit 1`;
+const SQL_DERNIER_ESSAI = `select l.essai, ${enAttente('l')} as recent from public.factures_lectures_courrier l where l.scan_id = $1 order by l.essai desc limit 1`;
 const SQL_COMMENCEE = 'insert into public.factures_lectures_courrier (scan_id, essai, geste) values ($1, $2, \'commencee\')';
 const SQL_SCAN_LECTURE = 'insert into public.factures_scans (source_nom, source_ref, facture_id, fichier_path, piece_jointe, fournisseur, numero, date_facture, montant_ht, montant_tva, montant_ttc, type_document, extraction, extraction_erreur) '
   + 'values (\'lecture:courrier\', $1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12::jsonb, $13)';
@@ -197,18 +202,23 @@ export function creerServiceLecture({
     const r = await reserver(config, scan);
     if (r.etat !== 'reserve') return { resultat: r.etat };
     // 2. Hors de toute transaction : le fichier, puis l'IA.
+    // Le coût d'un appel est noté AVANT de lancer le suivant (une fonction coupée pendant le secours ne perd pas le premier).
+    let notes = 0;
+    const noterAppels = async (appels) => {
+      try { await noterCouts(config, scan, r.essai, appels.slice(notes), declencheur, null); notes = appels.length; } catch { journal({ action: 'lecture_planifiee', statut: 'erreur', code: 'cout_non_note' }); }
+    };
     let lu;
     try {
       const f = await stockage.lire(config.bucket, `factures/${scan.fichier_path}`);
       if (!f || !f.contenu || f.contenu.length === 0) throw new ErreurIaTransitoire('fichier introuvable', []);
-      lu = await lireFacture({ fichier: { nom: 'facture.pdf', octets: new Uint8Array(f.contenu) }, modele, modeleSecours, delais, client });
+      lu = await lireFacture({ fichier: { nom: 'facture.pdf', octets: new Uint8Array(f.contenu) }, modele, modeleSecours, delais, client, noterAppels });
     } catch (e) {
       if (!(e instanceof ErreurIaTransitoire)) throw e;
       // Aucune lecture écrite : la ligne « commencée » reste, la routine fera l'essai suivant. Seul le coût d'un premier appel qui avait répondu est noté.
-      await noterCouts(config, scan, r.essai, e.appels, declencheur, null);
+      await noterCouts(config, scan, r.essai, e.appels.slice(notes), declencheur, null);
       return { resultat: 'a_reessayer', statut: e.statut ?? null };
     }
-    const ecrit = await ecrire(config, scan, r.essai, lu, declencheur);
+    const ecrit = await ecrire(config, scan, r.essai, { ...lu, appels: lu.appels.slice(notes) }, declencheur);
     return { resultat: ecrit === 'lue' && !lu.ok ? 'lue_en_erreur' : ecrit, secours: lu.secours === true };
   }
 

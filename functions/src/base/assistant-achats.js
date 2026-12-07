@@ -19,6 +19,7 @@
 // Droits : `droitsDe(email)` rend aujourd'hui { lire: true, ecrire: true } pour tout compte de comptes_autorises ; un rôle par compte se branchera ICI (rien n'est fermé pour plus tard).
 import { creerAccesBase, jetonLien, ConfigurationAbsente, LECTURES_ASSISTANT, RPC_ASSISTANT, DUREE_LIEN_MAX_S, DOSSIERS } from './porte-base.js';
 import { creerServiceAjout } from './ajout-facture.js';
+import { voieDeLAssistant } from '../mcp/voie-assistant.js';
 import { analyserRequete, sqlLecture, sqlCompte, sqlRpc, resultatRpc, cheminObjet, encoderChemin, LIMITE_MAX } from './porte-requetes.js';
 import { ErreurConnexionBase } from './cloudsql.js';
 import { controlerFacture, alertesAffichees, problemeLecture, sirenDe, normaliserIban, synthese, CONFIRMATION_IBAN_FAUX_AILLEURS } from '../../partage/achats-controles.js';
@@ -730,8 +731,8 @@ export function creerAssistantAchats({
     const e = await controler(email, 'ecrire');
     const config = await configuration();
     let moteur = 'n8n';
-    // Ici seul l'interrupteur compte (le compte de l'assistant ne lit pas la clé) : le dépôt revérifie tout.
-    try { moteur = await ajoutDirect.moteur(config, { voie: 'assistant', utilisateur: e }, { sansCle: true }); } catch { moteur = 'n8n'; }
+    // Le serveur de l'assistant n'a pas le droit de lire la clé : l'interrupteur décide alors ; une clé ABSENTE vaut « n8n », comme au dépôt (qui revérifie tout).
+    try { moteur = await ajoutDirect.moteur(config, { voie: 'assistant', utilisateur: e }, { droitInconnu: true }); } catch { moteur = 'n8n'; }
     if (moteur !== 'notre_code') await adresseService('ajoutFacture');
     return e;
   }
@@ -740,7 +741,7 @@ export function creerAssistantAchats({
    * Dépôt d'un PDF arrivé par le lien d'envoi (depotdocument). Rend { statut, corps, rendreLien } : le gestionnaire du lien répond `statut` + `corps`,
    * et remet le lien pour un nouvel essai si `rendreLien` (rien n'a été envoyé à n8n). Jamais le contenu, le nom du fichier ni le ticket dans le journal.
    */
-  async function deposerFacture({ octets, nom, email }) {
+  async function deposerFacture({ octets, nom, email, acteur }) {
     const fin = (statut, corps, rendreLien, code) => { journal({ action: 'ajout', statut: statut === 200 ? 'ok' : 'refus', code }); return { statut, corps, rendreLien }; };
     let e;
     try { e = await controler(email, 'ecrire'); } catch { return fin(403, { ok: false, erreur: 'Accès refusé.' }, false, 'acces_refuse'); }
@@ -753,13 +754,13 @@ export function creerAssistantAchats({
     try {
       await configuration();
       if (stockage) {
-        const r = await ajoutDirect.ajouter({ appelant: { voie: 'assistant', utilisateur: e }, octets, nom });
+        const r = await ajoutDirect.ajouter({ appelant: { voie: voieDeLAssistant(acteur), utilisateur: e }, octets, nom });
         if (r.etat === 'doublon') { const d = erreurDoublon(r.factureId, r.creeLe); return fin(409, { ok: false, erreur: d.message, ...(d.factureId ? { factureId: d.factureId } : {}) }, false, 'doublon'); }
         if (r.etat === 'ajoutee') return fin(200, { ok: true, factureId: r.factureId, lecture: 'en_attente', message: MESSAGE_AJOUTEE_A_LIRE }, false, 'ok');
       }
     } catch (err) {
       if (err instanceof ErreurAchats) return fin(503, { ok: false, erreur: err.message }, true, err.code);
-      return fin(503, { ok: false, erreur: err instanceof ErreurPorte ? err.message : MESSAGE_SOUCI }, true, err?.code ?? 'base');
+      return fin(err instanceof ErreurPorte && err.statut === 429 ? 429 : 503, { ok: false, erreur: err instanceof ErreurPorte ? err.message : MESSAGE_SOUCI }, true, err?.code ?? 'base');
     }
     let url;
     try { url = await adresseService('ajoutFacture'); } catch (err) { return fin(503, { ok: false, erreur: err.message }, true, err.code); }

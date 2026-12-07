@@ -450,6 +450,16 @@ export function creerStockageGcs({ obtenir } = {}) {
       const [fichiers] = await (await storage()).bucket(bucket).getFiles({ prefix: prefixe });
       return fichiers.filter((f) => f.metadata?.md5Hash === md5).map((f) => f.name);
     },
+    /** Les mêmes, quand on n'a que la taille et le SHA-256 : seuls les fichiers de CETTE taille (20 au plus) sont téléchargés et comparés. */
+    async memeEmpreinte(bucket, prefixe, { taille, empreinte }) {
+      const [fichiers] = await (await storage()).bucket(bucket).getFiles({ prefix: prefixe });
+      const noms = [];
+      for (const f of fichiers.filter((x) => Number(x.metadata?.size) === taille).slice(0, 20)) {
+        const [octets] = await f.download();
+        if (createHash('sha256').update(octets).digest('hex') === empreinte) noms.push(f.name);
+      }
+      return noms;
+    },
     async ecrire(bucket, nom, contenu, { contentType, remplacer }) {
       const fichier = (await storage()).bucket(bucket).file(nom);
       try {

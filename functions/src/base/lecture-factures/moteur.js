@@ -151,7 +151,7 @@ const COUPEE = Object.freeze({ coupee: true });
  * La chaîne « principal puis secours ». `juger(json)` rend vrai quand la réponse du modèle principal est bonne. Rend { json, secours }.
  * La réponse du secours est rendue telle quelle (comptes faux compris : l'humain contrôle). Son échec (erreur) remonte en ErreurIaTransitoire.
  */
-async function lireAvecSecours({ juger, modele, modeleSecours, delais, etape, ...commun }) {
+async function lireAvecSecours({ juger, modele, modeleSecours, delais, etape, noterAppels = null, ...commun }) {
   if (modele) {
     try {
       const json = await lireParIA({ ...commun, modele, moteurPdf: MOTEUR_PDF_TEXTE, extra: EXTRA_PRINCIPAL, delaiMs: delais?.principal, etape });
@@ -160,6 +160,7 @@ async function lireAvecSecours({ juger, modele, modeleSecours, delais, etape, ..
       if (!(e instanceof ErreurIaTransitoire) || STATUTS_SANS_SECOURS.has(e.statut)) throw e;
     }
   }
+  if (noterAppels && commun.appels.length) await noterAppels(commun.appels);
   const json = await lireParIA({
     ...commun, modele: modeleSecours, moteurPdf: MOTEUR_PDF_NATIF, extra: EXTRA_SECOURS,
     delaiMs: modele ? delais?.secours : delais?.seul, etape: modele ? `${etape}_secours` : etape,
@@ -173,12 +174,12 @@ async function lireAvecSecours({ juger, modele, modeleSecours, delais, etape, ..
  *   lève ErreurIaTransitoire (avec `appels`) si l'appel à l'IA échoue : rien à écrire, on réessaie plus tard.
  * `modele` vide : lève une Error claire (la lecture est refusée, voir MODELE_LECTURE_FACTURES).
  */
-export async function lireFacture({ fichier, modele = MODELE_LECTURE_FACTURES, modeleSecours = MODELE_SECOURS_FACTURES, delais = null, client }) {
+export async function lireFacture({ fichier, modele = MODELE_LECTURE_FACTURES, modeleSecours = MODELE_SECOURS_FACTURES, delais = null, client, noterAppels = null }) {
   const appels = [];
   if (typeof modele !== 'string' || !modele.trim()) throw new Error('Modèle de lecture non choisi : la lecture automatique des factures est refusée.');
   const tri = await analyserFichier({ nom: fichier.nom, octets: fichier.octets });
   const avertissements = tri.xml_ignore ? [`xml_ignore:${tri.xml_ignore.code}`] : [];
-  const commun = { client, modeleSecours, delais, nom: fichier.nom, octets: fichier.octets, appels };
+  const commun = { noterAppels, client, modeleSecours, delais, nom: fichier.nom, octets: fichier.octets, appels };
   if (tri.format === FORMATS.FACTURX) {
     const { entete, lignes: lignesXml, lignes_a_lire_comme_pdf: ia } = tri.lecture;
     const former = (lignes) => mettreEnForme({ ...entete, siret: entete.fournisseur_siret, lignes }, { typeAvoir: entete.type_code === '381' });
