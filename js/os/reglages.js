@@ -227,7 +227,7 @@ function sectionsDuModule(item, ctx, arrets) {
     const arret = api?.reglages?.(tampon, { chezClient: ctx.chezClient, compte: ctx.compte, lecture: !ctx.editeur, actifs: ctx.actifs });
     if (typeof arret === 'function') arrets.push(arret);
   }
-  const rang = (el) => { const i = item.sections.findIndex((s) => s.id === el.id); return i === -1 ? item.sections.length : i; };
+  const rang = (el) => { if (el.dataset.enTete) return -1; const i = item.sections.findIndex((s) => s.id === el.id); return i === -1 ? item.sections.length : i; }; // `data-en-tete` : un bloc qui reste au-dessus des sections
   return [...tampon.children].map((el, i) => ({ el, i })).sort((a, b) => rang(a.el) - rang(b.el) || a.i - b.i).map((x) => x.el);
 }
 

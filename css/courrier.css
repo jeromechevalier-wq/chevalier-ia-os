@@ -56,3 +56,25 @@
 .courrier-piece-autre { color: var(--texte2); opacity: .7; }
 .courrier-mention-piece { margin: 0; color: var(--texte2); font-size: var(--fs-micro); }
 .courrier-liste-incomplete { margin: 0 0 var(--esp-2); color: var(--texte2); font-size: var(--fs-micro); }
+
+/* Réglages du module (PR 9, 05/12/2026) : règles du tri, e-mails sans pièce jointe, étiquettes (lecture seule). Seulement des variables de tokens.css (lisible en clair et en sombre). */
+.courrier-reglages-section .badge-succes { background: color-mix(in srgb, var(--succes) 20%, transparent); color: var(--succes); }
+.courrier-reglages-zone { display: flex; flex-direction: column; gap: var(--esp-4); min-width: 0; }
+.courrier-reglages-section td, .courrier-reglages-section th { vertical-align: middle; }
+/* `.tableau th` n'a pas de marge (elle vient d'ordinaire du bouton de tri) : ici les en-têtes sont de simples textes, ils reprennent la marge des cellules. */
+.courrier-reglages-section .tableau th { padding: var(--esp-3) var(--esp-5); }
+.courrier-reglages-section td.col-actions, .courrier-reglages-section th.col-actions { text-align: right; white-space: nowrap; }
+.courrier-reglages-numero, .courrier-reglages-note { color: var(--texte2); font-size: var(--fs-petit); }
+.courrier-reglages-debut, .courrier-reglages-nom { font-weight: var(--poids-moyen); overflow-wrap: anywhere; }
+.courrier-reglages-etiquette { display: inline-flex; align-items: center; gap: var(--esp-3); }
+.courrier-reglages-inactive { opacity: .6; }
+.courrier-reglages-bilan { white-space: nowrap; }
+.courrier-reglages-actions { display: table-cell; }
+.courrier-reglages-actions .bouton-info { vertical-align: middle; }
+.courrier-reglages-entete { display: flex; justify-content: flex-end; align-items: center; }
+.courrier-reglages-plus { display: inline-flex; align-items: center; gap: var(--esp-2); }
+.courrier-reglages-boutons { display: flex; flex-wrap: wrap; align-items: center; gap: var(--esp-3); }
+.courrier-reglages-ajout { display: flex; flex-wrap: wrap; align-items: flex-end; gap: var(--esp-5); padding: var(--esp-5); border: 1px solid var(--bordure-forte); border-radius: var(--rayon, 8px); }
+.courrier-reglages-champ { display: flex; flex-direction: column; gap: var(--esp-2); font-size: var(--fs-petit); color: var(--texte2); }
+.courrier-reglages-ajout .courrier-reglages-message { flex-basis: 100%; margin: 0; }
+.courrier-reglages-sans-piece { display: inline-flex; align-items: center; gap: var(--esp-2); margin: 0; }

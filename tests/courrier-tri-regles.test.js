@@ -319,10 +319,12 @@ describe('Courrier PR 3 : trier, justesse, verrous', () => {
     assert.equal(ta.par_ou, 'ecran');
   });
 
-  test('3.10 bilan « N justes sur M » : « 12 justes sur 13 » ; une règle sans pièce triée n\'a pas de bilan', () => {
-    assert.equal(bilanRegle({ nb_justes: 12, nb_triees: 13 }), '12 justes sur 13');
+  test('3.10 bilan « N pièces · K corrigée(s) » : « 13 pièces · 1 corrigée » ; une règle sans pièce triée n\'a pas de bilan', () => {
+    assert.equal(bilanRegle({ nb_justes: 12, nb_triees: 13 }), '13 pièces · 1 corrigée');
     assert.equal(bilanRegle({ nb_justes: 0, nb_triees: 0 }), null);
-    assert.equal(regleRendue({ regle_id: 'r', numero: 2, debut_objet: 'FA', etiquette: 'facture', etiquette_nom: 'Facture', module_cible: 'achats', nb_triees: 13, nb_justes: 12 }).bilan, '12 justes sur 13');
+    assert.equal(bilanRegle({ nb_justes: 1, nb_triees: 1 }), '1 pièce');
+    assert.equal(bilanRegle({ nb_justes: 1, nb_triees: 3 }), '3 pièces · 2 corrigées');
+    assert.equal(regleRendue({ regle_id: 'r', numero: 2, debut_objet: 'FA', etiquette: 'facture', etiquette_nom: 'Facture', module_cible: 'achats', nb_triees: 13, nb_justes: 12 }).bilan, '13 pièces · 1 corrigée');
     assert.equal(regleRendue({ regle_id: 'r', numero: 3, debut_objet: 'BL', etiquette: 'bl', etiquette_nom: 'BL', module_cible: 'achats', nb_triees: 0, nb_justes: 0 }).bilan, null);
     // (« une pièce corrigée deux fois compte une seule fois », « sans proposition ne compte pour aucune règle » : la vue v_courrier_regles_etat, outils/base/tests/58)
   });
@@ -545,7 +547,7 @@ describe('Courrier PR 3 : les trois outils MCP (lecture seule)', () => {
     assert.ok(Array.from(grand.corps).length <= CORPS_MAX + `<donnees_email_recu></donnees_email_recu>…`.length, 'corps coupé à 5 000 caractères');
     assert.match(grand.corps, /…<\/donnees_email_recu>$/);
     const regles = await a.service.lireReglesCourrier({ email: 'lea@exemple.test' });
-    assert.equal(regles.regles[0].bilan, '12 justes sur 13');
+    assert.equal(regles.regles[0].bilan, '13 pièces · 1 corrigée');
     assert.ok(a.requetes.every((q) => !/^(insert|update|delete)/i.test(q)), 'aucune écriture');
     assert.ok(a.requetes.some((q) => q === 'begin read only'), 'transaction en lecture seule');
     assert.equal(entreBalises(null), null);
