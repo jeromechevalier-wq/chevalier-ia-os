@@ -6,6 +6,7 @@ import { fileURLToPath } from 'node:url';
 import { test, expect, connecter, ecrireDocument } from './outils.js';
 import { FICHE, poserFauxReseau } from './_faux-reseau-factures-onglets.js';
 import { poserBase, modesDeLaPageAVues } from './_faux-reseau-hausses-vues.js';
+import { deplierTout } from './_deplier.js';
 
 const DOSSIER = fileURLToPath(new URL('./captures/pastilles-fournisseur/', import.meta.url));
 const BARRE = '[data-role="barre-postes"]';
@@ -125,7 +126,7 @@ async function demarrer(page, { ancienne = false, route = 'achatsarticles/liste'
   await connecter(page, undefined, { route });
 }
 
-async function attendreListe(page) { await expect(ligne(page, 'a1')).toBeVisible(); }
+async function attendreListe(page) { await deplierTout(page); await expect(ligne(page, 'a1')).toBeVisible(); }
 async function attendreFiche(page) { await expect(page.locator(`${FICHE_AR} [data-role="conclusion"]`)).toBeVisible(); }
 /** Ouvre la fiche depuis la liste (clic sur la ligne de l'article a1, groupé). */
 async function ouvrirFiche(page) {

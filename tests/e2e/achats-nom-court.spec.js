@@ -8,6 +8,7 @@ import { fileURLToPath } from 'node:url';
 import { test, expect, connecter, ecrireDocument } from './outils.js';
 import { IBAN, IBAN_BE } from '../fixtures/achats/fournisseurs.js';
 import { FICHE, poserFauxReseau } from './_faux-reseau-factures-onglets.js';
+import { deplierTout } from './_deplier.js';
 
 const DOSSIER = fileURLToPath(new URL('./captures/achats-nom-court/', import.meta.url));
 const capture = (page, nom) => page.screenshot({ path: `${DOSSIER}${nom}.png`, animations: 'disabled' });
@@ -262,7 +263,7 @@ const ligneArticle = (page, id) => page.locator(`tr[data-article="${id}"]`);
 const actionsNc = (page) => page.evaluate(() => window.__actionsNc);
 /** Ouvre la fiche de l'article fournisseur a1 (lu) : la fiche de l'article interne, puis un clic sur sa ligne dans le tableau de comparaison. */
 async function ouvrirArticleLu(page) {
-  await expect(ligneArticle(page, 'a1')).toBeVisible();
+  await deplierTout(page); await expect(ligneArticle(page, 'a1')).toBeVisible();
   await ligneArticle(page, 'a1').locator('td').nth(2).click();
   await expect(page.locator(`${FICHE_AR} [data-role="conclusion"]`)).toBeVisible();
   await page.locator(`${FICHE_AR} tr[data-membre="a1"] td`).nth(1).click();
@@ -272,7 +273,7 @@ async function ouvrirArticleLu(page) {
 for (const theme of ['clair', 'sombre']) {
   test(`NC-7 liste des articles (${theme}) : le nom court de l’article fournisseur est affiché, la vraie désignation est l’infobulle`, async ({ page }) => {
     await demarrerArticles(page);
-    await expect(ligneArticle(page, 'a1')).toBeVisible();
+    await deplierTout(page); await expect(ligneArticle(page, 'a1')).toBeVisible();
     await forcerTheme(page, theme);
     await expect(ligneArticle(page, 'a9')).toBeVisible(); // article libre
     await expect(ligneArticle(page, 'a9')).toContainText('Ciment 35 kg');

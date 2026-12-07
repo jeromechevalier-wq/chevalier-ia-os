@@ -121,6 +121,8 @@ export const LECTURES_NAVIGATEUR = Object.freeze([
   'v_journal_negociation',
   // 066 (« Avoir envisageable ») : le détail et le total par négociation ouverte, lu par achatscommun/negociation-fournisseur-avoir.js. Pas pour l'assistant.
   'v_avoirs_envisageables',
+  // 068 (07/12/2026) : agence et chantier d'avant la dernière réouverture d'une facture (proposition à l'écran Examiner). Pas pour l'assistant.
+  'v_reprise_reouverture',
   // 055-056 (module Courrier, PR 2 et 3 du 03/12/2026) : les vues des écrans du Courrier (pièces avec leur proposition et leur tri, compteurs, règles et leur bilan, bandeau
   // « boîte non lue », étiquettes, e-mails sans pièce). Jamais une table courrier_* en direct (le tri et les règles passent par /action).
   'v_courrier', 'v_courrier_compteurs', 'v_courrier_regles_etat', 'v_courrier_bandeau', 'v_courrier_etiquettes', 'v_courrier_sans_piece_mois',

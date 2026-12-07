@@ -473,13 +473,13 @@ test('A38-2 un groupe de 3 valeurs ou moins (Chantier : 3) : cases en ligne, cô
   await capturer(page, info, 'A38-2-cases-en-ligne');
 });
 
-test('L1 règle « plus de 3 choix = liste à cocher » : fournisseur fermé (Toutes), ouvert avec recherche « Ferro », un fournisseur coché, résultat ; étoiles favoris gardées ; Statut (3 choix) reste en cases', async ({ page }, info) => {
+test('L1 règle « plus de 3 choix = liste à cocher » : fournisseur fermé (Tous), ouvert avec recherche « Ferro », un fournisseur coché, résultat ; étoiles favoris gardées ; Statut (3 choix) reste en cases', async ({ page }, info) => {
   await ouvrir(page);
   await page.getByRole('button', { name: 'Liste' }).click();
   await page.locator('[data-action="filtres"]').click();
   const groupe = page.locator('[data-filtre="fournisseurs"]');
   await expect(groupe.locator('.liste-a-cases')).toHaveCount(1);
-  await expect(groupe.locator('[data-action="ouvrir-liste-a-cases"]')).toHaveText('Toutes');
+  await expect(groupe.locator('[data-action="ouvrir-liste-a-cases"]')).toHaveText('Tous');
   await expect(groupe.locator('.liste-a-cases-panneau')).toBeHidden(); // fermée : une seule ligne, plus de cases sur plusieurs lignes
   await expect(page.locator('[data-groupe="statut"] .liste-a-cases')).toHaveCount(0); // 3 choix : cases en ligne
   await capturer(page, info, 'L1-1-liste-fermee');
@@ -498,13 +498,13 @@ test('L1 règle « plus de 3 choix = liste à cocher » : fournisseur fermé (To
   await capturer(page, info, 'L1-4-resultat');
 });
 
-test('A38-3 un groupe de plus de 3 valeurs (Fournisseur : 10) : liste « Toutes ▾ », « Rechercher » en haut, plusieurs choix', async ({ page }, info) => {
+test('A38-3 un groupe de plus de 3 valeurs (Fournisseur : 10) : liste « Tous ▾ », « Rechercher » en haut, plusieurs choix', async ({ page }, info) => {
   await ouvrir(page);
   await page.getByRole('button', { name: 'Liste' }).click();
   await page.locator('[data-action="filtres"]').click();
   const groupe = page.locator('[data-filtre="fournisseurs"]');
   const bouton = groupe.locator('[data-action="ouvrir-liste-a-cases"]');
-  await expect(bouton).toHaveText('Toutes');
+  await expect(bouton).toHaveText('Tous');
   await expect(groupe.locator('.liste-a-cases-panneau')).toBeHidden();
   await bouton.click();
   await expect(bouton).toHaveAttribute('aria-expanded', 'true');
@@ -515,7 +515,7 @@ test('A38-3 un groupe de plus de 3 valeurs (Fournisseur : 10) : liste « Toutes 
   await groupe.getByRole('checkbox', { name: 'Ferronnerie du Verdon' }).check();
   await recherche.fill('');
   await groupe.getByRole('checkbox', { name: 'Loxbel Location' }).check();
-  await expect(bouton).toHaveText('2 choisies');
+  await expect(bouton).toHaveText('2 choisis');
   await capturer(page, info, 'A38-3-liste-a-cases-ouverte');
   await page.keyboard.press('Escape'); // referme la liste, pas la fenêtre
   await expect(page.getByRole('dialog')).toBeVisible();

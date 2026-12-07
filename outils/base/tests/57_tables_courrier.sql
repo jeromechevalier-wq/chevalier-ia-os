@@ -132,7 +132,7 @@ begin
      and ((c.relname like 'courrier\_%' and cf.relname not like 'courrier\_%') or (cf.relname like 'courrier\_%' and c.relname not like 'courrier\_%'));
   if v is not null then raise exception '2.6 : clé étrangère entre Courrier et un autre module : %', v; end if;
   perform pg_temp.egal((select count(*)::int from pg_constraint k join pg_class c on c.oid = k.conrelid
-                         where k.contype = 'f' and c.relname like 'courrier\_%'), 18, '2.6 : les clés étrangères de Courrier sont toutes DANS Courrier (cinq en 055, douze en 056 : règles 1, journal des règles 1, propositions 4, tris 6 ; une en 057 : rangements → tris ; composées avec l''espace)');
+                         where k.contype = 'f' and c.relname like 'courrier\_%'), 19, '2.6 : les clés étrangères de Courrier sont toutes DANS Courrier (cinq en 055, douze en 056 : règles 1, journal des règles 1, propositions 4, tris 6 ; une en 057 : rangements → tris ; une en 067 : traces → boîtes ; composées avec l''espace)');
 end $$;
 
 -- ------------------------------------------------------------------ 2.7 : aucune mise à jour ni suppression, sur CHAQUE table Courrier ; les états se lisent par la dernière ligne

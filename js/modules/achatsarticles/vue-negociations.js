@@ -34,7 +34,6 @@ export const BULLE_SANS_STATUT = 'Aucune hausse à décider ni négociation sur 
 export const BULLE_RIEN_A_RELANCER = 'Rien à relancer : aucune décision prise.';
 export const BULLE_SANS_NEGOCIATION_ARTICLE = 'Aucune négociation en cours sur cet article.';
 export const LIBELLE_A_RELANCER = 'À relancer (plus de 30 jours)';
-export const RAISON_COLONNES_GROUPEES = 'Le tableau « Rapprochés » (une ligne par article interne) a ses colonnes fixes.';
 /** Les couleurs des statuts : celles de « Prix et hausses » (etat-articles.js). */
 export const CLASSES_STATUT = Object.freeze({ a_decider: 'ta-etat-neutre', a_negocier: 'ta-hausse-negocier', en_negociation: 'ct-pastille-discussion', termine: 'ta-hausse-acceptee' });
 

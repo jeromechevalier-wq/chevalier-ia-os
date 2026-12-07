@@ -34,8 +34,8 @@ begin
     raise exception '1.8 : base neuve : contraintes de liste fermée non validées : %', pg_temp.listes_non_validees();
   end if;
   -- PR 2 (055) : les tables Courrier existent : leurs droits après le rejeu de 007 sont prouvés plus bas (2.17), sur la base rejouée.
-  if (select count(*) from pg_class c where c.relnamespace = 'public'::regnamespace and c.relkind = 'r' and c.relname like 'courrier\_%') <> 11 then
-    raise exception '2.17 : les onze tables courrier_… de 055, 056 et 057 sont attendues dans la base neuve';
+  if (select count(*) from pg_class c where c.relnamespace = 'public'::regnamespace and c.relkind = 'r' and c.relname like 'courrier\_%') <> 12 then
+    raise exception '2.17 : les douze tables courrier_… de 055, 056, 057 et 067 sont attendues dans la base neuve';
   end if;
 end $$;
 -- Les droits de robot_lecture (058, PR 7b : tables, colonnes, fonctions), pour les comparer avant / après le rejeu complet (007 redonne tout à porte et robot_reflets, jamais à robot_lecture).
@@ -69,11 +69,12 @@ create or replace function pg_temp.droits_courrier_attendus() returns text langu
       'courrier_tournees', 'v_courrier', 'v_courrier_compteurs', 'v_courrier_etiquettes', 'v_courrier_sans_piece_mois', 'v_courrier_boites_ecran',
       -- 056 : les règles, leur journal, les propositions et les tris (lecture) et leurs vues
       'courrier_regles', 'courrier_regles_journal', 'courrier_propositions', 'courrier_tris', 'v_courrier_regles_etat', 'v_courrier_bandeau',
-      'courrier_rangements']) t   -- 057 : les rangements (lecture)
+      'courrier_rangements', 'courrier_uids']) t   -- 057 : les rangements ; 067 : la trace de la relève (lecture)
     union all select 'porte:' || t || ':INSERT' from unnest(array['courrier_regles', 'courrier_regles_journal', 'courrier_propositions', 'courrier_tris', 'courrier_rangements']) t   -- 056 et 057 : ajout seul
     union all select 'robot_courrier:' || t || ':SELECT' from unnest(array['courrier_boites', 'courrier_boites_journal', 'courrier_tournees', 'courrier_courriels',
       'v_courrier_boites', 'courrier_regles', 'courrier_regles_journal', 'courrier_etiquettes']) t   -- 056 : les trois dernières, pour proposer
-    union all select 'robot_courrier:' || t || ':INSERT' from unnest(array['courrier_courriels', 'courrier_pieces', 'courrier_tournees', 'courrier_propositions']) t) s   -- 056 : propositions
+    union all select 'robot_courrier:' || t || ':INSERT' from unnest(array['courrier_courriels', 'courrier_pieces', 'courrier_tournees', 'courrier_propositions']) t   -- 056 : propositions
+    union all select 'robot_courrier:courrier_uids:' || p from unnest(array['SELECT', 'INSERT']) p) s   -- 067 : la trace de la relève
 $$;
 create temp table droits_courrier_avant_56 as select pg_temp.droits_courrier() as d;
 
@@ -210,6 +211,8 @@ select pg_temp.entrer(null, '');
 \ir ../migrations/064_journal_negociation_reprise.sql
 \ir ../migrations/065_regle_etat_negociation.sql
 \ir ../migrations/066_avoir_envisageable.sql
+\ir ../migrations/067_courrier_uids.sql
+\ir ../migrations/068_reprise_reouverture.sql
 \ir aides.inc
 select pg_temp.entrer('espace-a', 'migration');
 do $$
