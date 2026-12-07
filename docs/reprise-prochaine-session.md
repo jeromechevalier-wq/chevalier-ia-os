@@ -17,7 +17,7 @@
 | 998 | « Noter le résultat » demande seulement le prix ; cadre « Négociations terminées » |
 | 999 | Vue « Négociations » dans « Prix et hausses » |
 
-Les migrations 063, 064 et 065 sont installées le 07/12 sur la base de test et la base réelle.
+Les migrations 063, 064 et 065 sont installées le 07/12 sur la base de test et la base réelle. La 062 (nom court) y est aussi (constatée le 07/12).
 
 ### Encore ouvertes
 
@@ -39,7 +39,6 @@ Les migrations 063, 064 et 065 sont installées le 07/12 sur la base de test et 
 5. Si la négociation aboutit à un prix égal ou plus haut, ce prix devient le prix de référence.
 6. Les assistants disent encore « Accord obtenu ».
 7. Des tests ratent par moments sur GitHub (erreur 400 de la fausse base de test).
-8. Migration 062 (nom court) : rien dans le dépôt ne prouve qu'elle est installée. À vérifier.
 
 ## Rapport du 06/12/2026 (fin de la nuit du 05 au 06/12 : pile Achats en onglets, recherche globale, petites PR)
 

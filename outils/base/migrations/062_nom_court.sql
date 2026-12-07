@@ -1,5 +1,5 @@
 -- 062 : « NOM COURT » du fournisseur et de l'article fournisseur (Achats ; décision de Jérôme du 06/12/2026 ; brief .claude/briefs/brief-nom-court.md, version 3).
--- PLAN : pas encore appliquée, et JAMAIS installée par le codeur. Ordre : base d'essai d'abord (répétition à blanc, une transaction, sauvegarde avant), puis la vraie base
+-- Installée sur la base de test et la base réelle de l'espace pilote : constatée le 07/12/2026. Ordre : base d'essai d'abord (répétition à blanc, une transaction, sauvegarde avant), puis la vraie base
 -- avec l'accord de Jérôme et l'espace prévenu. L'écran marche AVANT l'installation (dictionnaire vide, champ grisé). Numéro : 061 est réservé à « Tous les articles ».
 --
 -- Ce que fait ce fichier :
