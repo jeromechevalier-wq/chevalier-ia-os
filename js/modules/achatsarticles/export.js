@@ -33,9 +33,14 @@ export function ligneCsv(x) {
   ];
 }
 /** `surcoutDe` (facultatif, bouton de l'écran seulement) : x → { valeur, remarque } ; ajoute les colonnes « Surcoût sur un an » (chiffre arrondi comme l'écran, vide s'il manque) et « Remarque surcoût » (pourquoi il manque). */
-export const articlesCsv = (liste, surcoutDe = null) => (surcoutDe
-  ? construireCsv([...ENTETES, ...ENTETES_SURCOUT], liste.map((x) => { const s = surcoutDe(x); return [...ligneCsv(x), s.valeur, s.remarque]; }))
-  : construireCsv(ENTETES, liste.map(ligneCsv)));
+export const ENTETES_NEGOCIATION = ['État', 'Sans nouvelles depuis (jours)'];
+/** `negociationDe` (facultatif, bouton de l'écran) : x → { etat, jours } ; ajoute les deux colonnes de négociation. */
+export const articlesCsv = (liste, surcoutDe = null, negociationDe = null) => construireCsv(
+  [...ENTETES, ...(negociationDe ? ENTETES_NEGOCIATION : []), ...(surcoutDe ? ENTETES_SURCOUT : [])],
+  liste.map((x) => {
+    const s = surcoutDe?.(x), n = negociationDe?.(x);
+    return [...ligneCsv(x), ...(n ? [n.etat, n.jours] : []), ...(s ? [s.valeur, s.remarque] : [])];
+  }));
 
 /** Nom du fichier : articles-AAAA-MM-JJ.csv (date de Paris). */
 export function nomFichier(maintenant = new Date()) {
@@ -56,9 +61,9 @@ export const listeDepuisDonnees = (d) => construireListe(d.articles, d.rapproche
 
 
 /** Exporte `liste` (déjà construite). Renvoie true si le fichier est parti. */
-export function exporterListe(liste, { telecharger = telechargerCsv, maintenant = new Date(), prevenir = toast, surcoutDe = null } = {}) {
+export function exporterListe(liste, { telecharger = telechargerCsv, maintenant = new Date(), prevenir = toast, surcoutDe = null, negociationDe = null } = {}) {
   try {
-    telecharger(nomFichier(maintenant), articlesCsv(liste, surcoutDe));
+    telecharger(nomFichier(maintenant), articlesCsv(liste, surcoutDe, negociationDe));
     prevenir(`${liste.length} article${liste.length > 1 ? 's' : ''} exporté${liste.length > 1 ? 's' : ''}`);
     return true;
   } catch (e) {

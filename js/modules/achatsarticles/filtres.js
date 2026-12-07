@@ -9,16 +9,20 @@ import { h, icone, dialogue } from '../../os/ui.js';
 import { listeACases, enListeDeroulante } from '../../os/liste-a-cases.js';
 import { groupeContient, groupeIntervalle, amenerGroupe } from '../../os/filtres-colonnes.js';
 import { libelleAchete } from '../achatscommun/periode.js';
+import { STATUTS_FOURNISSEUR, LIBELLES_STATUT } from '../achatscommun/statuts-fournisseurs.js';
+import { statutsVoulus, statutsARanger, LIBELLE_A_RELANCER, VUE_TOUS } from './vue-negociations.js';
 import { CRITERES_ARTICLES_VIDES, ETATS, libelleEtatFiltre, TAILLES_ASSOCIATION } from './logique.js';
 
 /**
  * Ouvre la fenêtre. `parAssociation` : l'onglet « Rapprochés » (une ligne par article interne) est affiché. `groupe` : colonne sur laquelle ouvrir la fenêtre
  * (clic sur l'entonnoir de son en-tête). Renvoie une promesse : les nouveaux critères, ou null si elle est fermée sans appliquer.
  */
-export function ouvrirFiltres({ criteres, fournisseurs, parAssociation = false, groupe = null }) {
+export function ouvrirFiltres({ criteres, fournisseurs, parAssociation = false, groupe = null, vue = VUE_TOUS, avecNegociation = false }) {
   const etats = new Set(criteres.etats ?? []);
   const choisis = new Set(criteres.fournisseurs ?? []);
   const tailles = new Set(criteres.tailles ?? []);
+  const statuts = new Set(statutsVoulus(criteres, vue));
+  const relancer = new Set(criteres.aRelancer ? ['oui'] : []);
   let brouillon = { article: criteres.article ?? '', prixDe: criteres.prixDe ?? '', prixA: criteres.prixA ?? '', acheteDe: criteres.acheteDe ?? '', acheteA: criteres.acheteA ?? '' };
   const case_ = (ensemble, valeur, ...libelle) => h('label', { class: 'case' },
     h('input', { type: 'checkbox', checked: ensemble.has(valeur), dataset: { valeur }, onchange: (e) => { if (e.target.checked) ensemble.add(valeur); else ensemble.delete(valeur); } }), ...libelle);
@@ -42,7 +46,10 @@ export function ouvrirFiltres({ criteres, fournisseurs, parAssociation = false, 
     parAssociation
       ? groupeValeurs('rapprochement', 'Rapprochement', h('div', { class: 'cases' }, TAILLES_ASSOCIATION.map((t) => case_(tailles, t.id, t.libelle))))
       : groupeValeurs('rapprochement', 'Rapprochement', casesEtats()),
-    parAssociation ? groupeValeurs('etats', 'État des articles', casesEtats()) : null);
+    parAssociation ? groupeValeurs('etats', 'État des articles', casesEtats()) : null,
+    // Négociations (07/12/2026) : les colonnes « État » et « Sans nouvelles depuis », filtrables même cachées.
+    !avecNegociation ? null : groupeValeurs('negociation', 'État', h('div', { class: 'cases' }, STATUTS_FOURNISSEUR.map((s) => case_(statuts, s, LIBELLES_STATUT[s])))),
+    !avecNegociation ? null : groupeValeurs('nouvelles', 'Sans nouvelles depuis', h('div', { class: 'cases' }, case_(relancer, 'oui', LIBELLE_A_RELANCER))));
   return dialogue({
     titre: 'Filtres',
     contenu,
@@ -54,6 +61,7 @@ export function ouvrirFiltres({ criteres, fournisseurs, parAssociation = false, 
         etats: ETATS.map((e) => e.id).filter((id) => etats.has(id)),
         fournisseurs: fournisseurs.filter((f) => choisis.has(f)),
         tailles: TAILLES_ASSOCIATION.map((t) => t.id).filter((id) => tailles.has(id)),
+        ...(!avecNegociation ? {} : { statuts: statutsARanger([...statuts], vue), aRelancer: relancer.has('oui') }),
       }), style: 'principal' },
     ],
     auMontage: groupe ? () => amenerGroupe(contenu, groupe) : undefined,
