@@ -15,7 +15,7 @@ import { FILTRES_ETAT, ecartFort, classeArticle, classeLigne, comptesEtats, TRI_
 import { fichierArticles } from './csv.js';
 import { zoneDecision } from './hausses.js';
 import { negociationDe, libelleMoyenCourt, moisDeLaListe } from './negociations-logique.js';
-import { etatLigne, etatsDesArticles, TITRE_COLONNE_ETAT } from './etat-articles.js';
+import { etatLigne, etatsDesArticles, TITRE_COLONNE_ETAT, INFO_COLONNE_ETAT } from './etat-articles.js';
 import { aTraiter, chiffresDeLaBase, filtresBloquent, phraseSurcout } from './hausses-logique.js';
 import { fenetrePeriode } from '../achatscommun/courbe-prix.js';
 import { TEXTE_DECOCHER_CACHE, chiffresArticle, ligneReference, teteArticle, zoneCourbe } from '../achatscommun/courbe-groupe.js';
@@ -432,7 +432,7 @@ export function rendrePrix(ctx, donnees, filtres) {
   const negocies = () => idsEtat('a_negocier');
   const enDiscussion = () => idsEtat('en_discussion');
   // Plan C8 : « À décider » garde les lignes qui ont un article de v_hausses_a_traiter (même nombre que le menu), encore à décider après les décisions de la session.
-  const aTraiterIds = () => aTraiter(donnees.aTraiter, donnees.hausses);
+  const aTraiterIds = () => aTraiter(donnees.aTraiter, donnees.hausses, donnees.negociations);
   const garderNegocies = (liste, cle) => {
     let r = liste;
     // PR P9 : la page à vues garde les articles de LA vue, puis la pastille « En discussion » si elle est allumée (intersection, comme toutes les pastilles).
@@ -635,7 +635,7 @@ export function rendrePrix(ctx, donnees, filtres) {
     remplir(zoneTable, groupes.length === 0 ? (vues ? null : h('p', { class: 'ta-tuile-vide', role: 'status', dataset: { role: 'tuile-vide' } }, 'Aucun article avec ces filtres.')) : h('div', {},
       h('div', { class: 'ta-defile' }, h('table', { class: 'ta-tableau ta-prix-tableau', dataset: { role: 'articles' } },
         h('thead', {}, h('tr', {}, colonnesAffichees().map((col) => h('th', { scope: 'col', class: col.droite ? 'ta-droite' : '', 'aria-sort': etat.tri.cle === col.cle ? (etat.tri.sens === 'asc' ? 'ascending' : 'descending') : 'none' },
-          h('button', { type: 'button', onclick: () => { etat.page = 0; etat.tri = triSuivant(etat.tri, col); agir(false); } }, `${col.titre}${etat.tri.cle === col.cle ? (etat.tri.sens === 'asc' ? ' ▲' : ' ▼') : ''}`))))),
+          h('button', { type: 'button', onclick: () => { etat.page = 0; etat.tri = triSuivant(etat.tri, col); agir(false); } }, `${col.titre}${etat.tri.cle === col.cle ? (etat.tri.sens === 'asc' ? ' ▲' : ' ▼') : ''}`), col.cle === 'etat_rang' ? iconeInfo(INFO_COLONNE_ETAT, col.titre) : null)))),
         h('tbody', {}, groupes.slice(etat.page * PAR_PAGE, (etat.page + 1) * PAR_PAGE).map((g) => {
           const ouvert = g.cle === etat.choisi;
           const cases = {

@@ -1194,8 +1194,12 @@ test('R2 liste de « Prix et hausses » : une colonne « État » à droite de �
   expect(deborde).toEqual([false, false]);
   const chevauche = await page.evaluate(() => { const ths = [...document.querySelectorAll('.ta-prix-tableau thead th button')].map((b) => { const g = document.createRange(); g.selectNodeContents(b); return g.getBoundingClientRect(); }); const o = []; for (let i = 0; i < ths.length; i += 1) for (let j = i + 1; j < ths.length; j += 1) if (ths[i].left < ths[j].right - 0.5 && ths[j].left < ths[i].right - 0.5 && ths[i].top < ths[j].bottom - 0.5 && ths[j].top < ths[i].bottom - 0.5) o.push([i, j]); return o; });
   expect(chevauche).toEqual([]);
+  // Règle d'état (065) : le ⓘ de la colonne « État » dit quand un article revient « À décider ».
+  await table.locator('thead th').last().locator('button.bouton-info').hover();
+  await expect(table.locator('thead th').last().getByRole('tooltip')).toHaveText('Un article ne revient « À décider » que s\'il est en hausse sur la période.');
+  await expect(table.locator('thead th').last().getByRole('tooltip')).toBeVisible();
   await capturer(page, info, 'R2-colonne-etat');
-  await table.locator('thead th').last().locator('button').click();
+  await table.locator('thead th').last().locator('button:not(.bouton-info)').click();
   const premier = await table.locator('tbody tr').first().locator('td[data-role="etat"]').innerText();
   expect(premier.trim()).not.toBe('');
 });

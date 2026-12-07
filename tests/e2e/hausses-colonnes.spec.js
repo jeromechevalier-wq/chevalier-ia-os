@@ -10,7 +10,7 @@ const DOSSIER = fileURLToPath(new URL('./captures/hausses-colonnes/', import.met
 const capture = (page, nom) => page.screenshot({ path: `${DOSSIER}${nom}.png`, animations: 'disabled' });
 const prix = (page) => page.locator('.ta-grille[data-onglet="prix"]');
 const lignes = (page) => prix(page).locator('tr[data-groupe]');
-const entetes = (page) => prix(page).locator('table.ta-prix-tableau thead th').evaluateAll((ths) => ths.map((th) => th.textContent.replace(/[ ▲▼]/g, '').trim()));
+const entetes = (page) => prix(page).locator('table.ta-prix-tableau thead th > button:not(.bouton-info)').evaluateAll((ths) => ths.map((th) => th.textContent.replace(/[ ▲▼]/g, '').trim()));
 const boutonVue = (page) => prix(page).locator('[data-action="ouvrir-vues"]');
 const boutonColonnes = (page) => prix(page).locator('[data-action="colonnes"]');
 const fenetre = (page) => page.getByRole('dialog');
