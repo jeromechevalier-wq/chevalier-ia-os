@@ -40,6 +40,7 @@
 -- 053 (note de suivi, 03/12/2026) a refait la garde de decisions_hausses : 053-revenir d'abord (052-revenir refuse tant que 053 est là).
 -- 060 (« À négocier » sur tout article, 06/12/2026) a refait decider_hausse : 060-revenir d'abord, pour repartir de la base d'avant 060.
 -- 065 (règle d'état des négociations) a refait v_hausses_etat : 065-revenir d'abord.
+\ir ../scripts/066-revenir.sql
 \ir ../scripts/065-revenir.sql
 \ir ../scripts/063-revenir.sql
 \ir ../scripts/060-revenir.sql

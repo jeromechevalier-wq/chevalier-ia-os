@@ -178,6 +178,8 @@
 .nf-rangee-suivi p { margin: var(--esp-2) 0 0; }
 .nf-etat { display: flex; flex-wrap: wrap; align-items: baseline; gap: var(--esp-2) var(--esp-5); }
 .nf-contacte, .nf-origine { color: var(--texte2); font-size: var(--fs-petit); }
+.nf-table td.nf-avoir { font-size: var(--fs-petit); }
+.nf-avoir-total { margin: 0; }
 .nf-note { flex: 1 1 24ch; min-width: 0; color: var(--texte2); font-size: var(--fs-petit); overflow-wrap: anywhere; display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; }
 .nf-gestes { display: flex; flex-wrap: wrap; align-items: center; gap: var(--esp-4) var(--esp-7); margin-block-start: var(--esp-3); }
 .nf-gestes .ct-bandeau-actions { align-items: center; margin: 0; }

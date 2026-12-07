@@ -96,6 +96,7 @@ async function poserBase(page, donnees = jeu(), modes = {}) {
         if (vue === 'v_negociations_totaux') return selon(window.__mode.totaux) ?? liste(etat.totaux);
         if (vue === 'v_hausses_calcul_surcout') return selon(window.__mode.calculs) ?? liste(filtrer(etat.calculs, u, 'article_fournisseur_id'));
         if (vue === 'v_journal_negociation') return selon(window.__mode.journal) ?? (etat.journal ? liste(filtrer(etat.journal, u, 'article_fournisseur_id')) : inconnu());
+        if (vue === 'v_avoirs_envisageables') return selon(window.__mode.avoirs) ?? (etat.avoirs ? liste(filtrer(etat.avoirs, u, 'fournisseur_id')) : inconnu());
         if (vue === 'v_td_fournisseurs_factures') return selon(window.__mode.factures) ?? liste(etat.factures);
         if (vue === 'v_reglages_achats') return inconnu();
         if (vue === 'v_hausses_surcout_fournisseurs' || vue === 'v_hausses_surcout_mois') return liste([]);
@@ -356,4 +357,40 @@ test('N32-historique avec le journal : une ligne par événement, rangées par a
   await historique.scrollIntoViewIfNeeded();
   await page.waitForTimeout(400);
   await page.screenshot({ path: `${CAPTURES_JOURNAL}N32-fiche-avec-journal.png`, animations: 'disabled' });
+});
+
+// « Avoir envisageable » (migration 066) : les chiffres viennent de la base ; l'écran les montre avec le détail dans le ⓘ.
+const ligneAvoir = (x) => ({ decision_id: 'd-par', fournisseur_id: 'f-a', unite_prix: 'palette', prix_reference: 100, depuis: `${new Date().getFullYear()}-11-05`, raison: null, total: 280, nb_factures: 2,
+  ligne_id: 'l1', facture_id: 'fa1', numero: 'FA-1101', date_facture: `${new Date().getFullYear()}-11-05`, genre: 'achat', prix_facture: 108, quantite: 10, ecart_unitaire: 8, montant: 80, ...x });
+const AVOIRS = () => [ligneAvoir({}), ligneAvoir({ ligne_id: 'l2', facture_id: 'fa2', numero: 'FA-1203', date_facture: `${new Date().getFullYear()}-12-02`, prix_facture: 110, quantite: 20, ecart_unitaire: 10, montant: 200 }),
+  ligneAvoir({ decision_id: 'd-sab', prix_reference: null, depuis: null, raison: 'sans_reference', total: null, nb_factures: null, ligne_id: null })];
+const rogner = async (page, info, nom) => { await page.waitForTimeout(400); await cadre(page).screenshot({ path: `${DOSSIER}${nom}-${info.project.name}.png`, animations: 'disabled' }); };
+
+test('AV-1 « Avoir envisageable » : par article et total du fournisseur, détail ligne par ligne dans le ⓘ ; un article sans prix de référence dit « – » et pourquoi', async ({ page }, info) => {
+  await page.setViewportSize({ width: 1230, height: 1100 });
+  await poserBase(page, jeu({ avoirs: AVOIRS() }));
+  await ouvrirFiche(page, NOM_A);
+  const par = cadre(page).locator('[data-role="avoir-article"][data-decision="d-par"]');
+  await expect(par).toContainText(/Avoir envisageable : 280\s*€ \(2 factures depuis la hausse de novembre\)/);
+  await attendreTiretInfo(cadre(page).locator('[data-role="avoir-article"][data-decision="d-sab"]'), /Aucun prix d’avant la hausse/);
+  const total = cadre(page).locator('[data-role="avoir-fournisseur"]');
+  await expect(total).toContainText(/Avoir envisageable chez ce fournisseur : 280\s*€ · 1 article sans calcul/);
+  await page.evaluate(() => { document.documentElement.dataset.theme = 'clair'; });
+  await rogner(page, info, 'AV-1-avoir');
+  await page.evaluate(() => { document.documentElement.dataset.theme = 'sombre'; });
+  await par.locator('[data-role="voir-avoir"] summary').click();
+  await expect(par.locator('[data-role="ligne-avoir"]')).toHaveCount(2);
+  await expect(par.locator('[data-role="ligne-avoir"]').first()).toContainText(/FA-1101 du 05\/11\/\d{4} : prix 108,00\s*€, écart 8,00\s*€.*× 10 palette = 80\s*€/);
+  await expect(par.locator('[data-role="a-demander"]')).toHaveText('À demander au fournisseur : rien ne dit qu’il l’accordera.');
+  await rogner(page, info, 'AV-1-detail');
+});
+
+test('AV-2 base sans le calcul : « – » avec son ⓘ sans jargon, le cadre garde ses lignes', async ({ page }, info) => {
+  await page.setViewportSize({ width: 1230, height: 1100 });
+  await poserBase(page);
+  await ouvrirFiche(page, NOM_A);
+  await expect(lignesCadre(page)).toHaveCount(2);
+  await attendreTiretInfo(cadre(page).locator('[data-role="avoir-article"][data-decision="d-par"]'), 'Ce calcul n’est pas encore disponible dans cet espace.');
+  await attendreTiretInfo(cadre(page).locator('[data-role="avoir-fournisseur"]'), 'Ce calcul n’est pas encore disponible dans cet espace.');
+  await rogner(page, info, 'AV-2-sans-calcul');
 });
