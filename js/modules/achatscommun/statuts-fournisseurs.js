@@ -68,7 +68,7 @@ export const nombreFournisseursEnCours = (map) => (map instanceof Map ? [...map.
 
 /** Les filtres « in » partent par lots : une liste trop longue ferait une adresse refusée. */
 export const TAILLE_LOT = 100;
-async function lireParLots(c, vue, colonne, valeurs, options) {
+export async function lireParLots(c, vue, colonne, valeurs, options) {
   const lots = [];
   for (let i = 0; i < valeurs.length; i += TAILLE_LOT) lots.push(valeurs.slice(i, i + TAILLE_LOT));
   return (await Promise.all(lots.map((lot) => lireTout(c, vue, { ...options, filtres: [[colonne, 'in', lot]] })))).flat();
@@ -95,7 +95,7 @@ export function lireBasePartagee(consommateur, lire, maintenant = Date.now) {
 }
 
 /** Une lecture entière, ou une erreur (coupée comprise). */
-async function lireTout(c, vue, options) {
+export async function lireTout(c, vue, options) {
   const r = await c.lire(vue, options);
   if (!r || r.tronque) throw new Error(`Lecture de ${vue} incomplète`);
   return r.lignes ?? [];
@@ -104,9 +104,10 @@ async function lireTout(c, vue, options) {
 /**
  * Les lectures : v_negociations (tous les états) jointe à v_discussions, v_hausses_a_traiter + v_hausses_etat (les « À décider »), le fournisseur de ces articles
  * (articles_fournisseur, jamais par le nom) et le journal (inactivité seulement). Rend la Map de `statutsParFournisseur`, ou null si une source ne se lit pas. Ne lève jamais.
+ * `aDeciderIds` ne se combine jamais avec `consommateur` (la lecture partagée est celle du poids A, celle du menu).
  * Base sans la migration 052 (v_discussions absente) : les états se déduisent exactement de v_negociations.
  */
-export async function lireStatutsFournisseurs(client = null, maintenant = new Date(), { sansJournal = false, consommateur = null } = {}) {
+export async function lireStatutsFournisseurs(client = null, maintenant = new Date(), { sansJournal = false, consommateur = null, aDeciderIds = null } = {}) {
   try {
     let c = client;
     if (!c) { const a = await import('../../os/acces-base.js'); await a.connexionPrete(); c = a.clientBase(); }
@@ -129,7 +130,8 @@ export async function lireStatutsFournisseurs(client = null, maintenant = new Da
       const [negos, disc, aVoir] = await Promise.all([
         lireTout(c, VUE_NEGOCIATIONS, { colonnes: ['decision_id', 'article_fournisseur_id', 'fournisseur_id', 'etat', 'depuis', 'decide_le', 'decision_archivee_le', 'terminee_sans_resultat'], tri: ['decision_id'] }),
         discussions(),
-        lireTout(c, 'v_hausses_a_traiter', { colonnes: ['article_fournisseur_id'], tri: ['article_fournisseur_id'] }),
+        // `aDeciderIds` (Kanban, « Poids € » autre que A) : les candidats choisis à la place de v_hausses_a_traiter, qui ne rend que le poids A.
+        aDeciderIds ? aDeciderIds.map((id) => ({ article_fournisseur_id: id })) : lireTout(c, 'v_hausses_a_traiter', { colonnes: ['article_fournisseur_id'], tri: ['article_fournisseur_id'] }),
       ]);
       const negociations = lignesEcran(negos, disc.lignes, disc.lecture);
       const ids = [...new Set(aVoir.map((x) => texte(x.article_fournisseur_id)).filter(Boolean))];

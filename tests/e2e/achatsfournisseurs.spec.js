@@ -779,6 +779,24 @@ test('A49-4 chez Supabase (base de la maison) : « + Fournisseur » grisé, la r
   await capturer(page, info, 'A49-4-supabase-grise');
 });
 
+test('R3 « Ouvrir sa fiche » depuis « Négociations » (sans onglets) repasse sur « Tous les fournisseurs » avant de chercher la ligne', async ({ page }) => {
+  await poserBase(page);
+  await page.addInitScript(() => { window.__fournisseursAncienne = true; });
+  await ouvrir(page);
+  await page.evaluate(() => { location.hash = '#/achatsfournisseurs/liste/negociations'; });
+  await expect(page.locator('.page-fournisseurs .bouton-vue-nom')).toHaveText('Négociations');
+  await page.evaluate(() => { window.__mode.annuaire = { ok: true, disponible: false }; });
+  await page.locator('[data-action="nouveau-fournisseur"]').click();
+  const f = fenetreFournisseur(page);
+  await f.locator('[data-champ="numero-fournisseur"]').fill('900000001');
+  await f.locator('[data-champ="nom-fournisseur"]').fill('Doublon Essai');
+  await page.locator('[data-action="creer-fournisseur"]').click();
+  await f.locator('[data-action="ouvrir-fiche-existante"]').click();
+  await expect(page.locator('.page-fournisseurs .bouton-vue-nom')).toHaveText('Tous les fournisseurs');
+  await expect(page).toHaveURL(/#\/achatsfournisseurs\/liste$/);
+  await expect(ligne(page, 'f-aciers')).toBeVisible();
+});
+
 // Relecture Fable PR 831 : un autre numéro vide ce que l'annuaire avait mis pour le précédent (jamais le nom de l'entreprise A sur l'entreprise B) ; ce que la personne a tapé reste.
 test('A49-7 changer de SIREN vide le nom et la ville pré-remplis pour l’ancien numéro ; un nom tapé à la main est gardé', async ({ page }, info) => {
   await poserBase(page);
