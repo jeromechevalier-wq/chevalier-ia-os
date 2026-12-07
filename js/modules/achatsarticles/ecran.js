@@ -16,7 +16,7 @@ import { h, icone, remplir, vider, toast, iconeInfo, valeurManquante } from '../
 import { ouManque } from '../achatscommun/donnee-manquante.js';
 import { libelleAvecSurvol } from '../achatscommun/noms-courts.js';
 import { entonnoirColonne } from '../../os/filtres-colonnes.js';
-import { comboPoids, comptesPoids, poidsDeDepart, TEXTE_POIDS_ERREUR, TEXTE_POIDS_INDISPONIBLE } from '../../os/poids-euros.js';
+import { comboPoids, comptesPoids, poidsDeDepart, TEXTE_POIDS_CLASSES, TEXTE_POIDS_ERREUR, TEXTE_POIDS_INDISPONIBLE } from '../../os/poids-euros.js';
 import { lien, naviguer, remplacerAdresse } from '../../os/router.js';
 import { annoncerCompteur } from '../../os/badges.js';
 import { CLE_COMPTEUR_ARTICLES, FILTRE_SUGGESTIONS, ROUTE_LISTE, filtreEncorePose } from './compteur-menu.js';
@@ -44,6 +44,7 @@ import { aUnRapprochement, analyserSelection, appliquerFiltreRapide, comptesFilt
 import { messageAnnulationPartielle, messageSortieInterrompue, retirerDesBandeaux, TEXTE_ACTION_EN_COURS } from './association.js';
 import { euros } from './formats.js';
 import { libelleAchete } from '../achatscommun/periode.js';
+import { avecUnite, prixAvecUnite } from '../achatscommun/prix-unite.js';
 import { lireDonnees, lirePoids, lirePrixArticles, lireSurcoutsArticles, lireTousSurcoutsArticles, lireVilles, messageLecture } from './donnees.js';
 import { BULLES_SURCOUT, calculerSurcouts, TEXTE_INFO_SURCOUT, TEXTE_SURCOUT_EN_LECTURE, TEXTE_SURCOUT_PANNE, texteMontantSurcout, valeurTriSurcout, celluleExportSurcout } from './surcout-liste.js';
 import { periodeAchats } from '../achatscommun/periode.js';
@@ -505,19 +506,17 @@ export function rendreEcran(conteneur, { lire: lireTout = lireDonnees, lireLePoi
       h('div', { class: 'entete-colonne' },
         h('button', { type: 'button', class: 'tri', dataset: { tri: c.tri }, onclick: () => { utilisateurAChange = true; tri = triApresClic(tri, c.tri); maj(); } },
           c.libelle, tri.critere === c.tri ? icone(tri.sens === 'asc' ? 'arrow-up' : 'arrow-down', { taille: 12 }) : null),
-        c.id === 'avoir' ? iconeInfo(TEXTES_AVOIR.colonne, c.libelle) : c.id === 'hausse' ? iconeInfo(BULLE_MONTANT, c.libelle) : c.id === 'surcout' ? [iconeInfo(TEXTE_INFO_SURCOUT, c.libelle), h('span', { class: 'sr-only', role: 'status', dataset: { role: 'surcout-statut' } }, surcoutsLus === undefined ? TEXTE_SURCOUT_EN_LECTURE : '')]
-          : entonnoirColonne({ colonne: c.id, libelle: c.libelle, filtree: c.id === 'negociation' ? (criteres.statuts?.length ?? 0) > 0 : c.id === 'nouvelles' ? criteres.aRelancer === true : colonneFiltreeArticle(criteres, c.id, parAssociation), auClic: (colonne) => { void ouvrirLesFiltres(colonne); } }))));
+        c.id === 'avoir' ? iconeInfo(TEXTES_AVOIR.colonne, c.libelle) :  c.id === 'hausse' ? iconeInfo(BULLE_MONTANT, c.libelle) : c.id === 'surcout' ? [iconeInfo(TEXTE_INFO_SURCOUT, c.libelle), h('span', { class: 'sr-only', role: 'status', dataset: { role: 'surcout-statut' } }, surcoutsLus === undefined ? TEXTE_SURCOUT_EN_LECTURE : '')]
+          : [c.id === 'achete' ? iconeInfo(TEXTE_POIDS_CLASSES, c.libelle, { roleTexte: 'info-poids' }) : null, entonnoirColonne({ colonne: c.id, libelle: c.libelle, filtree: c.id === 'negociation' ? (criteres.statuts?.length ?? 0) > 0 : c.id === 'nouvelles' ? criteres.aRelancer === true : colonneFiltreeArticle(criteres, c.id, parAssociation), auClic: (colonne) => { void ouvrirLesFiltres(colonne); } })])));
   }
 
-  /** L'unité d'un prix ramené : celle de l'article interne. */
-  const parUnite = (unite) => h('span', { class: 'aide arbre-sous', dataset: { role: 'prix-unite' } }, `par ${unite?.trim() || 'unité de l’article interne'}`);
   /** La case « Dernier prix HT » d'un article validé : le prix ramené à l'unité de l'article interne (comme la fiche), le prix facturé dessous s'il diffère, « le moins cher ». */
   function prixValide(x, moinsCher) {
     const net = x.stats.dernierPrix;
     const ramene = prixRamene(net, x.rapprochement.coefficient);
-    return [ouManque(euros(ramene), BULLES_ARTICLES.prix, 'Dernier prix HT'),
-      ramene !== null ? parUnite(x.reference.unite_reference) : null,
-      ramene !== null && Math.abs(ramene - net) > 1e-9 ? h('span', { class: 'aide arbre-sous', dataset: { role: 'prix-facture' } }, `facturé ${euros(net)}`) : null,
+    // Décision du 07/12/2026 : le prix dit son unité (celle de l'article interne), le prix facturé dessous dit la sienne, avec la même fonction.
+    return [ramene !== null ? prixAvecUnite(ramene, x.reference.unite_reference, { libelle: 'Dernier prix HT' }) : ouManque(euros(ramene), BULLES_ARTICLES.prix, 'Dernier prix HT'),
+      ramene !== null && Math.abs(ramene - net) > 1e-9 ? h('span', { class: 'aide arbre-sous', dataset: { role: 'prix-facture' } }, 'facturé ', prixAvecUnite(net, x.article.unite, { libelle: 'Prix facturé' })) : null,
       moinsCher ? h('span', { class: 'arbre-sous' }, h('span', { class: 'badge badge-succes', dataset: { role: 'moins-cher' } }, TEXTE_BADGE_MOINS_CHER.toLowerCase())) : null];
   }
 
@@ -550,7 +549,7 @@ export function rendreEcran(conteneur, { lire: lireTout = lireDonnees, lireLePoi
         plat ? nomArticle(x, enfant) : h('div', { class: `arbre-nom${enfant ? ' arbre-enfant' : ''}` },
           h('span', { class: 'arbre-marge', 'aria-hidden': 'true' }, enfant ? '↳' : ''), h('div', {}, nomArticle(x, enfant, o.hors)))),
       fournisseur: (x) => h('td', { dataset: { libelle: 'Fournisseur' }, title: libelleAvecSurvol(x.article.fournisseurs?.nom_court, x.fournisseur).titre || null }, x.fournisseurAffiche),
-      prix: (x, enfant, o) => h('td', { class: 'montant', dataset: { libelle: 'Dernier prix HT', role: 'prix-article' } }, !plat && x.etat === 'valide' && x.reference && estLienValide(x, x.reference.id) ? prixValide(x, o.moinsCher) : ouManque(euros(x.stats.dernierPrix), BULLES_ARTICLES.prix, 'Dernier prix HT')),
+      prix: (x, enfant, o) => h('td', { class: 'montant', dataset: { libelle: 'Dernier prix HT', role: 'prix-article' } }, !plat && x.etat === 'valide' && x.reference && estLienValide(x, x.reference.id) ? prixValide(x, o.moinsCher) : (prixAvecUnite(x.stats.dernierPrix, x.article.unite, { libelle: 'Dernier prix HT' }) ?? ouManque(euros(x.stats.dernierPrix), BULLES_ARTICLES.prix, 'Dernier prix HT'))),
       achete: (x) => h('td', { class: 'montant cellule-achete', dataset: { libelle: libelleAchete() } }, pastillePoids(x.poids?.classe ?? null), h('span', { class: 'texte-achete' }, acheteOuManque(texteAchete(x)))),
       surcout: (x) => h('td', { class: 'montant col-surcout', dataset: { libelle: 'Surcoût sur un an', role: 'surcout-article' } }, celluleSurcout(caseSurcoutArticle(x))),
       // Ligne dépliée : le groupe est déjà dit par la ligne parent ; la case reste vide.
@@ -582,7 +581,7 @@ export function rendreEcran(conteneur, { lire: lireTout = lireDonnees, lireLePoi
           h('div', {}, h('button', { type: 'button', class: 'lien-ligne', 'aria-label': `Ouvrir l’article interne : ${g.nom}`, onclick: ouvrirGroupeLigne }, h('span', { class: 'cellule-nom' }, h('b', {}, g.nom))),
             g.references.length > 0 ? h('span', { class: 'aide association-refs' }, texteReferencesAssociation(g)) : null))),
         fournisseur: () => h('td', { dataset: { libelle: 'Fournisseurs' }, title: g.fournisseursAffiches.join(', ') }, texteFournisseursGroupe(g)),
-        prix: () => h('td', { class: 'montant', dataset: { libelle: 'Dernier prix HT', role: 'prix-association' } }, ouManque(textePrixAssociation(g), BULLES_ARTICLES.prixGroupe, 'Dernier prix HT'), g.prixMin !== null ? parUnite(g.articles[0].reference.unite_reference) : null),
+        prix: () => h('td', { class: 'montant', dataset: { libelle: 'Dernier prix HT', role: 'prix-association' } }, g.prixMin !== null ? avecUnite(textePrixAssociation(g), g.articles[0].reference.unite_reference, { libelle: 'Dernier prix HT' }) : ouManque(textePrixAssociation(g), BULLES_ARTICLES.prixGroupe, 'Dernier prix HT')),
         achete: () => h('td', { class: 'montant cellule-achete', dataset: { libelle: libelleAchete() } }, pastillePoids(g.classe ?? null), h('span', { class: 'texte-achete' }, acheteOuManque(texteAcheteAssociation(g)))),
         surcout: () => h('td', { class: 'montant col-surcout', dataset: { libelle: 'Surcoût sur un an', role: 'surcout-association' } }, celluleSurcout(caseSurcoutGroupe(g))),
         // A75 : même règle que les lignes d'articles (pastillesReference) : « Article interne · N », puis « ✨ N suggestions » s'il en reste.

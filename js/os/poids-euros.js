@@ -18,6 +18,8 @@ export const EXPLICATIONS_POIDS = Object.freeze({
 /** Raison affichée sous la liste grisée quand la base ne sait pas encore calculer le poids (règle du 28/11 : option sans effet = grisée avec sa raison). */
 export const TEXTE_POIDS_INDISPONIBLE = 'Pas encore possible avec cette base.';
 /** Raison quand la vue existe mais que sa lecture a échoué (délai dépassé, base occupée, réseau) : on peut réessayer. */
+/** Bulle de l'en-tête « Acheté » : ce que veulent dire les pastilles A, B, C (seuils : classe_poids, migration 035 ; période : celle de l'en-tête). */
+export const TEXTE_POIDS_CLASSES = 'A : les articles qui font ensemble 80 % de tes achats. B : les 15 % suivants. C : le reste.';
 export const TEXTE_POIDS_ERREUR = 'Poids € indisponible pour l’instant';
 /** Texte du bouton pendant que la base calcule le poids (la liste est déjà affichée). */
 export const TEXTE_POIDS_CALCUL = 'Poids € : calcul…';

@@ -3,6 +3,7 @@
 import { formater } from './formats-prix.js'
 import { moisAvant, periodeAchats } from './periode.js'
 import { lettreArticle } from './lettres.js'
+import { libelleUniteAchat } from './unite-achat.js'
 
 const arrondi2 = (n) => Math.round(n * 100) / 100
 const texte = (...v) => { for (const x of v) if (x && x.trim() !== '') return x.trim(); return '' }
@@ -123,7 +124,7 @@ export function courbeGroupeOption(series, c, couleurs, fenetre) {
   const pc = (v) => `${String(Math.round(v * 10) / 10).replace('.', ',')} %`
   const ligne100 = { type: 'line', name: '100 %', data: [[temps(fenetre.du), 100], [temps(fenetre.au), 100]], symbol: 'none', silent: true, lineStyle: { color: c.neutre, width: 1 }, tooltip: { show: false }, z: 1 }
   return { ...base(c), tooltip: { trigger: 'item', confine: true, textStyle: { color: c.texte }, backgroundColor: c.panneau, borderColor: c.bordure,
-      formatter: (p) => `<strong>${esc(p.data.lettre)}</strong> · ${esc(p.data.fournisseur)}<br/>${formater(p.data.date, 'date')}<br/><strong>${pc(p.data.value[1])}</strong> · ${formater(p.data.prix, 'prix')}${p.data.unite ? ` / ${esc(p.data.unite)}` : ''}` },
+      formatter: (p) => `<strong>${esc(p.data.lettre)}</strong> · ${esc(p.data.fournisseur)}<br/>${formater(p.data.date, 'date')}<br/><strong>${pc(p.data.value[1])}</strong> · ${formater(p.data.prix, 'prix')}${p.data.unite ? ` / ${esc(libelleUniteAchat(p.data.unite))}` : ''}` },
     grid: { left: 8, right: 28, top: 16, bottom: 8, containLabel: true }, useUTC: true,
     xAxis: { type: 'time', min: temps(fenetre.du), max: temps(fenetre.au), splitNumber: 6, axisLabel: { color: c.texte2, hideOverlap: true, formatter: (v) => formater(jourParis(new Date(v)), 'mois_court') }, axisLine: { lineStyle: { color: c.bordure } }, splitLine: { show: false } },
     yAxis: { ...axeValeur(c, (v) => `${v} %`), min: bas, max: haut, interval: haut - bas <= 50 ? 5 : 10 },
@@ -152,7 +153,7 @@ export function courbeEurosOption(series, c, couleurs, fenetre) {
   const esc = (t) => String(t ?? '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;')
   return { textStyle: { color: c.texte2 }, animationDuration: 300,
     tooltip: { trigger: 'item', confine: true, textStyle: { color: c.texte }, backgroundColor: c.panneau, borderColor: c.bordure,
-      formatter: (p) => `<strong>${esc(p.data.lettre)}</strong> · ${esc(p.data.fournisseur)}<br/>${formater(p.data.date, 'date')}<br/><strong>${formater(p.data.prix, 'prix')}</strong>${p.data.unite ? ` / ${esc(p.data.unite)}` : ''}` },
+      formatter: (p) => `<strong>${esc(p.data.lettre)}</strong> · ${esc(p.data.fournisseur)}<br/>${formater(p.data.date, 'date')}<br/><strong>${formater(p.data.prix, 'prix')}</strong>${p.data.unite ? ` / ${esc(libelleUniteAchat(p.data.unite))}` : ''}` },
     grid: { left: 8, right: 28, top: 16, bottom: 8, containLabel: true }, useUTC: true,
     xAxis: { type: 'time', min: temps(fenetre.du), max: temps(fenetre.au), splitNumber: 6, axisLabel: { color: c.texte2, hideOverlap: true, formatter: (v) => formater(jourParis(new Date(v)), 'mois_court') }, axisLine: { lineStyle: { color: c.bordure } }, splitLine: { show: false } },
     yAxis: { type: 'value', scale: true, min: Math.max(0, min - marge), max: max + marge, axisLabel: { color: c.texte2, formatter: (v) => formater(v, max - min < 5 ? 'prix' : 'euros0') }, splitLine: { lineStyle: { color: c.bordure } } },

@@ -7,6 +7,7 @@ import { LIBELLES_RESULTAT } from '../achatscommun/negociations.js';
 import { jourParis } from './hausses-logique.js';
 import { nomArticle } from './negociations-logique.js';
 import { erreurResultat, corpsResultat, lignePrixAvant, TEXTE_PRINCIPE, TEXTE_DATE_FIN_INFORMATION } from './fenetre-resultat-logique.js';
+import { libelleUniteAchat } from '../achatscommun/unite-achat.js';
 
 export { erreurResultat, corpsResultat, lignePrixAvant, TEXTE_PAS_UNE_BAISSE, TEXTE_DATE_PASSEE, TEXTE_PRIX_MANQUANT, TEXTE_RESULTAT_MANQUANT, TEXTE_PRINCIPE, TEXTE_DATE_FIN_INFORMATION } from './fenetre-resultat-logique.js';
 
@@ -16,7 +17,7 @@ export { erreurResultat, corpsResultat, lignePrixAvant, TEXTE_PAS_UNE_BAISSE, TE
  */
 export async function fenetreResultatNegociation({ ligne, initial = null, ecrire, aujourdhui = null }) {
   const jour = aujourdhui ?? jourParis(new Date().toISOString());
-  const unite = ligne.unite_prix ? ` / ${ligne.unite_prix}` : '';
+  const unite = libelleUniteAchat(ligne.unite_prix) ? ` / ${libelleUniteAchat(ligne.unite_prix)}` : '';
   const etat = { resultat: initial?.resultat ?? '', prix: initial?.prix_obtenu !== null && initial?.prix_obtenu !== undefined ? String(initial.prix_obtenu).replace('.', ',') : '', dateFin: initial?.date_fin ?? '', note: initial?.note ?? '' };
   const prixDecision = ligne.prix_avant;
   return fenetreAction({

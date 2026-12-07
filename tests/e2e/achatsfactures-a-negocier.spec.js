@@ -463,7 +463,7 @@ test('F8 « Les lignes » : le prix trop cher reste en rouge, la mention dessous
   const lignes = page.locator('[data-bloc="lignes"]');
   await expect(lignes.locator('thead th')).toHaveText(['Réf.', 'Désignation', 'Qté', 'Prix unitaire HT', 'Remise', 'Total HT', 'TVA']);
   const ciment = lignes.locator('tr[data-ligne="1"]');
-  expect(await texteDe(ciment.locator('.ct-prix-rouge'))).toBe('100,00 €');
+  expect(await texteDe(ciment.locator('.ct-prix-rouge'))).toBe('100,00 € / palette');
   expect(await texteDe(ciment.locator('[data-role="prix-mention"]'))).toBe('réf. 95,00 €');
   const couleurs = await ciment.locator('.ct-prix-rouge').evaluate((el) => [getComputedStyle(el).color, getComputedStyle(el.closest('tr').querySelector('td')).color]);
   expect(couleurs[0]).not.toBe(couleurs[1]);

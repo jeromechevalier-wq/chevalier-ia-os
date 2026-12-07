@@ -47,7 +47,7 @@ test('1 un article interne de 2 = une seule ligne repliée : « 2 fournisseurs �
   await expect(r1.locator('td[data-libelle="Fournisseurs"]')).toHaveText('2 fournisseurs');
   await expect(r1.locator('td[data-libelle="Fournisseurs"]')).toHaveAttribute('title', 'Bois du Sud, Fer et Fils');
   expect(espaces(await r1.locator('.texte-achete').innerText())).toBe('1 600,00 €');
-  expect(espaces(await r1.locator('[data-role="prix-association"]').innerText())).toBe('10,00 € – 12,00 € par u');
+  expect(espaces(await r1.locator('[data-role="prix-association"]').innerText())).toBe('10,00 € – 12,00 € / unité');
   await expect(r1.locator('.pastille-rapprochement')).toHaveText('Article interne · 2');
   await expect(article(page, 'a1')).toHaveCount(0);
   await expect(article(page, 'a2')).toHaveCount(0);
@@ -237,4 +237,24 @@ test('« Rapprochés » : le filtre « Prix » porte sur le prix affiché (ramen
   await expect(article(page, 'a2').locator('[data-role="prix-article"]')).toContainText('6,00 €');
   await expect(article(page, 'a2').locator('[data-role="prix-facture"]')).toContainText('12,00');
   await expect(article(page, 'a2').locator('[data-role="moins-cher"]')).toHaveCount(1);
+});
+
+test('U6 un prix dit son unité : « 10,00 € / unité » sur un article validé', async ({ page }) => {
+  await ouvrir(page);
+  await triangle(page, 'r1').click();
+  const prixA1 = article(page, 'a1').locator('[data-role="prix-article"]');
+  await expect(prixA1).toBeVisible();
+  expect(espaces(await prixA1.innerText())).toContain('10,00 € / unité');
+  await expect(prixA1.locator('[data-role="prix-unite"]').first()).toBeVisible();
+  await capturer(page, 'U6-prix-unite');
+});
+
+test('U7 un ⓘ sur l’en-tête « Acheté » explique les pastilles A, B, C', async ({ page }) => {
+  await ouvrir(page);
+  const info = page.locator('th[data-colonne="achete"] button.bouton-info');
+  await expect(info).toHaveCount(1);
+  await info.click();
+  await expect(page.locator('th[data-colonne="achete"] [data-role="info-poids"]')).toHaveText('A : les articles qui font ensemble 80 % de tes achats. B : les 15 % suivants. C : le reste.');
+  await expect(page.locator('th[data-colonne="achete"] button[data-action="filtrer-colonne"]')).toHaveCount(1); // l'entonnoir reste là
+  await capturer(page, 'U7-info-poids');
 });

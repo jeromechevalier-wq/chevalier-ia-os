@@ -37,6 +37,7 @@ import { VUES_NEGOCIATIONS, VUE_PAR_DEFAUT, vueParId, vueLisible, appliquerVue, 
 import { etatApresChangementDeVue, etatValide, filtresAjoutesVides } from './etat-negociations.js';
 import { creerPreferencesListe } from '../achatscommun/preferences-listes-ecran.js';
 import { estIdDeVuePerso } from '../achatscommun/preferences-listes.js';
+import { prixAvecUnite } from '../achatscommun/prix-unite.js';
 
 /** PR P8 : les colonnes que la personne peut cacher ou déplacer : toutes sauf « Action » (ses boutons restent toujours là, en dernière colonne). */
 const COLONNES_AU_CHOIX = COLONNES.filter((c) => c.id !== 'action');
@@ -364,11 +365,11 @@ export function rendreNegociations(conteneur, { lire = lireEcranNegociations, ve
       article: h('td', { dataset: { libelle: 'Article fournisseur', role: 'article' } }, texteCoupe(l, nomArticle(l), 'article-nom'), l.reference_fournisseur && l.designation ? h('span', { class: 'neg-sous' }, `réf. ${l.reference_fournisseur}`) : null,
         l.facture_origine_id ? h('a', { class: 'ta-lien neg-sous neg-facture', href: lien(`achatsfactures/examiner/${l.facture_origine_id}`), dataset: { role: 'neg-facture' } }, texteFacture(l)) : null),
       fournisseur: h('td', { dataset: { libelle: 'Fournisseur', role: 'fournisseur' } }, h('span', { class: 'cg-lettre', title: l.fournisseur, dataset: { role: 'lettre' } }, lettreDe(l)), dev && !l.fournisseur_id ? iconeInfo(TEXTES_VUES.fournisseurInconnu, 'Fournisseur') : null),
-      prix_reference: h('td', { class: 'neg-droite', dataset: { libelle: 'Prix de référence', role: 'prix-reference' } }, caseNouvelle(l, refActuel.montant !== null ? prixDe(refActuel.montant) : null, l.etat_discussion === 'terminee' ? BULLES_NEGOCIATION.prixReferenceVide : BULLES_NEGOCIATION.prixReferenceActuelVide, 'Prix de référence', 'prix-reference-valeur'),
-        refActuel.avant !== null ? h('span', { class: 'neg-sous', dataset: { role: 'prix-reference-avant' } }, `avant : ${prixDe(refActuel.avant)}`) : null),
-      prix_avant: h('td', { class: 'neg-droite', dataset: { libelle: 'Prix facturé', role: 'prix-avant' } }, prixOuManque(l.prix_avant !== null, avant.dernier, BULLES_NEGOCIATION.dernierPrixInconnu, 'Prix facturé', 'dernier-prix-manquant'), avant.quand ? h('span', { class: 'neg-sous' }, avant.quand) : null,
-        avant.moyen ? [h('span', { class: 'neg-prix' }, avant.moyen), h('span', { class: 'neg-sous' }, avant.libelleMoyen)] : prixOuManque(false, '', BULLES_NEGOCIATION.prixMoyenInconnu, 'Prix moyen', 'prix-moyen-manquant')),
-      prix_obtenu: h('td', { class: 'neg-droite', dataset: { libelle: 'Prix convenu', role: 'prix-obtenu' } }, obtenu.montant ? [h('span', { class: 'neg-prix' }, obtenu.montant), obtenu.suite ? h('span', { class: 'neg-sous' }, obtenu.suite) : null] : obtenuSansMontant(l, obtenu)),
+      prix_reference: h('td', { class: 'neg-droite', dataset: { libelle: 'Prix de référence', role: 'prix-reference' } }, caseNouvelle(l, refActuel.montant !== null ? prixAvecUnite(refActuel.montant, l.unite_prix, { libelle: 'Prix de référence' }) : null, l.etat_discussion === 'terminee' ? BULLES_NEGOCIATION.prixReferenceVide : BULLES_NEGOCIATION.prixReferenceActuelVide, 'Prix de référence', 'prix-reference-valeur'),
+        refActuel.avant !== null ? h('span', { class: 'neg-sous', dataset: { role: 'prix-reference-avant' } }, 'avant : ', prixAvecUnite(refActuel.avant, l.unite_prix, { libelle: 'Prix de référence avant' })) : null),
+      prix_avant: h('td', { class: 'neg-droite', dataset: { libelle: 'Prix facturé', role: 'prix-avant' } }, prixOuManque(l.prix_avant !== null, prixAvecUnite(l.prix_avant, l.unite_prix, { libelle: 'Prix facturé' }), BULLES_NEGOCIATION.dernierPrixInconnu, 'Prix facturé', 'dernier-prix-manquant'), avant.quand ? h('span', { class: 'neg-sous' }, avant.quand) : null,
+        avant.moyen ? [h('span', { class: 'neg-prix' }, prixAvecUnite(l.prix_moyen_avant, l.unite_prix, { libelle: 'Prix moyen' }) ?? avant.moyen), h('span', { class: 'neg-sous' }, avant.libelleMoyen)] : prixOuManque(false, '', BULLES_NEGOCIATION.prixMoyenInconnu, 'Prix moyen', 'prix-moyen-manquant')),
+      prix_obtenu: h('td', { class: 'neg-droite', dataset: { libelle: 'Prix convenu', role: 'prix-obtenu' } }, obtenu.montant ? [h('span', { class: 'neg-prix' }, prixAvecUnite(l.prix_obtenu, l.unite_prix, { libelle: 'Prix convenu' }) ?? obtenu.montant), obtenu.suite ? h('span', { class: 'neg-sous' }, obtenu.suite) : null] : obtenuSansMontant(l, obtenu)),
       somme_remboursee: h('td', { class: 'neg-droite', dataset: { libelle: 'Somme remboursée', role: 'somme-remboursee' } }, l.somme_remboursee > 0 ? h('span', { class: 'neg-prix', dataset: { role: 'somme-valeur' } }, prixDe(l.somme_remboursee))
         : h('span', { class: 'neg-prix', dataset: { role: 'somme-manquante' } }, valeurManquante(bulleCaseNouvelle(l, aBoutonNoter(l) ? bullePasEncoreDeResultat(l) : BULLES_NEGOCIATION.sommeVide), 'Somme remboursée'))),
       en_jeu: celluleJeu(l, false),
@@ -496,6 +497,8 @@ export function rendreNegociations(conteneur, { lire = lireEcranNegociations, ve
     }
     remplir(zone, legende(affiches), tableau(affiches), dev ? null : h('p', { class: 'neg-pied', dataset: { role: 'neg-pied' } }, textePied(lignes.length, affiches.length, criteres, modeDecision === 'seule')));
     mesurer();
+    // Les colonnes se répartissent encore une fois le tableau posé (prix avec leur unité) : une 2e mesure à l'image suivante, puis quand la zone change de taille.
+    if (typeof requestAnimationFrame === 'function') requestAnimationFrame(mesurer);
   }
 
   function exporter() {
@@ -507,7 +510,9 @@ export function rendreNegociations(conteneur, { lire = lireEcranNegociations, ve
   const remesurer = () => mesurer();
   window.addEventListener('resize', remesurer);
   void document.fonts?.ready?.then(remesurer);
+  const observateur = typeof ResizeObserver === 'function' ? new ResizeObserver(remesurer) : null;
+  observateur?.observe(zone);
   rendre();
   void verifierPuisLire(false);
-  return () => { vivant = false; window.removeEventListener('resize', remesurer); prefs?.arreter(); };
+  return () => { vivant = false; window.removeEventListener('resize', remesurer); observateur?.disconnect(); prefs?.arreter(); };
 }

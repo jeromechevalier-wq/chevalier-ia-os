@@ -16,6 +16,7 @@ import { creerFiche } from '../achatscommun/fiche.js';
 import { bulleCadenas } from '../achatscommun/cadenas.js';
 import { texteAcces, TEXTE_CHARGEMENT } from '../achatscommun/etat.js';
 import { zoneCourbe } from '../achatscommun/courbe-groupe.js';
+import { prixAvecUnite } from '../achatscommun/prix-unite.js';
 import { lignePremierDernier, texteInfoCourbe, contenuDepense, contenuEcart, contenuEnTrop, contenuFournisseur, contenuPrix, enTeteComparaison, euros0, eurosPrix, iconeInfoComparaison, ordreComparaison, pastilleLettre, tableauComparaison } from './tableau-groupe.js';
 import { premierDernier } from './comparaison-groupe-logique.js';
 import { fenetrePeriode } from '../achatscommun/courbe-prix.js';
@@ -181,15 +182,17 @@ function monter(conteneur, { refId, articleId = null, poste = null, mode, charge
   const boutonModifier = () => h('button', { type: 'button', class: 'bouton bouton-principal', dataset: { action: 'modifier-groupe' }, onclick: modifierGroupe }, icone('pencil', { taille: 16 }), 'Modifier');
 
   // ------------------------------------------------------------ la fiche
+  /** L'unité des prix de la fiche : celle de l'article interne ; un article seul n'a que la sienne. */
+  const uniteDuPrix = () => modele.unite ?? modele.membres[0]?.unite ?? '';
   /** La phrase de conclusion (dessin B2), ou « – ⓘ » avec sa raison. */
   function conclusion() {
     const c = modele.conclusion;
     if (c.manque) return h('p', { class: 'fa-conclusion', dataset: { role: 'conclusion', manque: '1' } }, valeurManquante(BULLES.conclusion, 'Conclusion'), ' Pas assez de données pour comparer.');
     const rangDe = (l) => modele.membres.find((m) => m.lettre === l)?.rang ?? 0;
-    const u = modele.unite ? ` / ${modele.unite}` : '';
+    const prixU = prixAvecUnite(c.prix, uniteDuPrix(), { libelle: 'Prix' });
     const morceaux = c.egal
-      ? [`Les fournisseurs sont au même prix (${eurosPrix(c.prix)}${u}).`]
-      : [pastilleLettre(c.lettre, rangDe(c.lettre)), ` est le moins cher (${eurosPrix(c.prix)}${u}).`,
+      ? ['Les fournisseurs sont au même prix (', prixU, ').']
+      : [pastilleLettre(c.lettre, rangDe(c.lettre)), ' est le moins cher (', prixU, ').',
         ...(c.total ? [` Au même volume, tu paies ${c.partiel ? 'au moins ' : ''}≈ ${euros0(c.total)} de trop par an chez `, ...c.autres.flatMap((l, i) => [i > 0 ? ' et ' : '', pastilleLettre(l, rangDe(l))]), '.']
           : c.manqueSurcout ? [' Surcoût sur un an : ', valeurManquante(lu.surcouts === null ? BULLES.surcoutNonLu : BULLES.surcout, 'Surcoût sur un an'), '.'] : [])];
     return h('p', { class: 'fa-conclusion', role: 'status', 'aria-label': texteConclusion(c, modele.unite), dataset: { role: 'conclusion' } }, ...morceaux);
@@ -217,7 +220,7 @@ function monter(conteneur, { refId, articleId = null, poste = null, mode, charge
           ...(ouvrable ? { tabIndex: 0, 'aria-label': `Ouvrir l’article lu : ${r.designation}, ${r.fournisseur}`, onclick: surLigne(ouvrir), onkeydown: surLigne(ouvrir) } : {}) },
         h('td', {}, contenuFournisseur(r, pastilleDe(r))),
         h('td', {}, r.designation),
-        h('td', { class: 'montant' }, contenuPrix(r, BULLES.prix)),
+        h('td', { class: 'montant' }, contenuPrix(r, BULLES.prix, uniteDuPrix())),
         h('td', { class: 'montant' }, contenuEcart(r, BULLES.ecart)),
         h('td', { class: 'montant' }, contenuDepense(r, BULLES.depense)),
         h('td', { class: 'montant' }, contenuEnTrop(r, { lecture: BULLES.surcoutNonLu, manque: BULLES.surcout })));
@@ -268,9 +271,9 @@ function monter(conteneur, { refId, articleId = null, poste = null, mode, charge
     return [
       { cle: 'unite', libelle: 'Unité', valeur: modele.unite || '—', ...(modele.unite ? {} : { manque: 'Unité non renseignée sur l’article interne.' }) },
       { cle: 'groupe', libelle: 'Article interne', valeur: h('span', { class: 'badge badge-succes' }, `Article interne · ${r.groupe} articles fournisseurs`) },
-      { cle: 'prix-moyen', libelle: `Prix moyen ${periodeAchats()} mois`, ...(r.prixMoyen === null ? manque(lecture ? BULLES.surcoutNonLu : BULLES.moyen) : { valeur: eurosPrix(r.prixMoyen) }) },
-      { cle: 'plus-bas', libelle: 'Plus bas', ...(r.plusBas ? { valeur: h('span', {}, eurosPrix(r.plusBas.prix), ' ', pastilleLettre(r.plusBas.lettre, lettreRang(r.plusBas.lettre))) } : manque(lecture ? BULLES.surcoutNonLu : BULLES.depense)) },
-      { cle: 'dernier', libelle: 'Dernier prix', ...(r.dernier ? { valeur: h('span', {}, eurosPrix(r.dernier.prix), ' ', pastilleLettre(r.dernier.lettre, lettreRang(r.dernier.lettre))) } : manque(lecture ? BULLES.surcoutNonLu : BULLES.depense)) },
+      { cle: 'prix-moyen', libelle: `Prix moyen ${periodeAchats()} mois`, ...(r.prixMoyen === null ? manque(lecture ? BULLES.surcoutNonLu : BULLES.moyen) : { valeur: prixAvecUnite(r.prixMoyen, uniteDuPrix(), { libelle: 'Prix moyen' }) }) },
+      { cle: 'plus-bas', libelle: 'Plus bas', ...(r.plusBas ? { valeur: h('span', {}, prixAvecUnite(r.plusBas.prix, uniteDuPrix(), { libelle: 'Plus bas' }), ' ', pastilleLettre(r.plusBas.lettre, lettreRang(r.plusBas.lettre))) } : manque(lecture ? BULLES.surcoutNonLu : BULLES.depense)) },
+      { cle: 'dernier', libelle: 'Dernier prix', ...(r.dernier ? { valeur: h('span', {}, prixAvecUnite(r.dernier.prix, uniteDuPrix(), { libelle: 'Dernier prix' }), ' ', pastilleLettre(r.dernier.lettre, lettreRang(r.dernier.lettre))) } : manque(lecture ? BULLES.surcoutNonLu : BULLES.depense)) },
       { cle: 'achete', libelle: libelleAchete(), ...(r.achete ? { valeur: h('span', {}, euros0(r.achete.montant), ' · ', h('span', { dataset: { role: 'quantite' } }, `${nombreFr(r.achete.quantite, 2)}${modele.unite ? ` ${modele.unite}` : ''}`)) } : manque(lecture ? BULLES.surcoutNonLu : BULLES.depense)) },
       { cle: 'surcout', libelle: 'Surcoût sur un an', ...(!r.surcout || r.surcout.valeur === null ? manque(lu.surcouts === null ? BULLES.surcoutNonLu : BULLES.surcout) : { valeur: valeurSurcout() }) },
     ];
@@ -391,9 +394,9 @@ function monter(conteneur, { refId, articleId = null, poste = null, mode, charge
     const moyen = `Prix moyen ${periodeAchats()} mois`;
     const quantite = (q) => (q === null ? valeurManquante(BULLE_UNITES_MELANGEES, 'Quantité achetée') : h('span', { dataset: { role: 'quantite' } }, `${nombreFr(q, 2)}${c.unite ? ` ${c.unite}` : ''}`));
     return [
-      l('prix-moyen', moyen, !nonLu && c.prixMoyen !== null ? eurosPrix(c.prixMoyen) : manque(melange ? BULLE_UNITES_MELANGEES : BULLES.moyen, moyen)),
-      l('plus-bas', 'Plus bas', !nonLu && c.plusBas !== null ? eurosPrix(c.plusBas) : manque(melange ? BULLE_UNITES_MELANGEES : BULLES.depense, 'Plus bas')),
-      l('dernier', 'Dernier prix', !nonLu && c.dernier ? `${eurosPrix(c.dernier.prix)} · le ${dateFr(c.dernier.date)}` : manque(melange ? BULLE_UNITES_MELANGEES : lu.lignes?.some((x) => x.article_fournisseur_id === m.id) ? BULLES.depense : BULLES.prix, 'Dernier prix'), 'dernier-prix-lu'),
+      l('prix-moyen', moyen, !nonLu && c.prixMoyen !== null ? prixAvecUnite(c.prixMoyen, c.unite, { libelle: moyen }) : manque(melange ? BULLE_UNITES_MELANGEES : BULLES.moyen, moyen)),
+      l('plus-bas', 'Plus bas', !nonLu && c.plusBas !== null ? prixAvecUnite(c.plusBas, c.unite, { libelle: 'Plus bas' }) : manque(melange ? BULLE_UNITES_MELANGEES : BULLES.depense, 'Plus bas')),
+      l('dernier', 'Dernier prix', !nonLu && c.dernier ? h('span', {}, prixAvecUnite(c.dernier.prix, c.unite, { libelle: 'Dernier prix' }), ` · le ${dateFr(c.dernier.date)}`) : manque(melange ? BULLE_UNITES_MELANGEES : lu.lignes?.some((x) => x.article_fournisseur_id === m.id) ? BULLES.depense : BULLES.prix, 'Dernier prix'), 'dernier-prix-lu'),
       l('achete', libelleAchete(), !nonLu && c.achete ? h('span', {}, euros0(c.achete.montant), ' · ', quantite(c.achete.quantite)) : manque(BULLES.depense, libelleAchete())),
     ];
   }
@@ -447,7 +450,7 @@ function monter(conteneur, { refId, articleId = null, poste = null, mode, charge
               h('td', {}, dateFr(l.date)),
               h('td', { class: 'montant' }, l.quantite > 0 ? `${nombreFr(l.quantite, 3)}${l.unite ? ` ${l.unite}` : ''}` : valeurManquante(BULLES.quantite, 'Quantité')),
               h('td', { dataset: { role: 'chantier-ligne' } }, l.chantier || valeurManquante(BULLES.chantier, 'Chantier')),
-              h('td', { class: 'montant' }, l.prix === null ? valeurManquante(BULLES.prixSansQuantite, 'Prix') : eurosPrix(l.prix)));
+              h('td', { class: 'montant' }, l.prix === null ? valeurManquante(BULLES.prixSansQuantite, 'Prix') : prixAvecUnite(l.prix, l.unite, { libelle: 'Prix' })));
           })))),
         total ? h('p', { class: 'aide', dataset: { role: 'total-quantites' } }, `${nombreFr(total.total, 3)}${total.unite ? ` ${total.unite}` : ''} en tout.`) : null] });
     }

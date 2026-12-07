@@ -8,6 +8,7 @@ import { formater, nombre } from './formats-prix.js';
 import { ecartFort } from './ecarts.js';
 import { jjmm, parQui, prixEnvoye } from './qui-quand.js';
 import { LIBELLES_ETAT_CONTESTATION, LIBELLES_RESULTAT_CONTESTATION, RESULTATS_CONTESTATION } from './negociations.js';
+import { libelleUniteAchat } from './unite-achat.js';
 
 const texte = (v) => (v === null || v === undefined || String(v).trim() === '' ? null : String(v));
 const jourSeul = (v) => (typeof v === 'string' && /^\d{4}-\d{2}-\d{2}/.test(v) ? v.slice(0, 10) : null);
@@ -176,7 +177,7 @@ export function mentionLigne(d, ligne = {}) {
   const affiche = nombre(ligne.prix_unitaire_ht);
   const meme = affiche !== null && d.prix_facture !== null && arrondi2(affiche) === arrondi2(d.prix_facture);
   if (meme) return `${mot} ${prix(d.prix_reference)}`;
-  const autreUnite = d.unite_prix && String(d.unite_prix).trim().toLowerCase() !== String(ligne.unite ?? '').trim().toLowerCase() ? ` / ${d.unite_prix}` : '';
+  const autreUnite = d.unite_prix && String(d.unite_prix).trim().toLowerCase() !== String(ligne.unite ?? '').trim().toLowerCase() ? ` / ${libelleUniteAchat(d.unite_prix)}` : '';
   return `net ${prix(d.prix_facture)}${autreUnite} · ${mot} ${prix(d.prix_reference)}${autreUnite}`;
 }
 

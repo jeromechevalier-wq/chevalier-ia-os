@@ -34,6 +34,7 @@ import { partDepuisPosition, bornerPart, lirePartMemorisee, PAS_CLAVIER, PART_MI
 import { dessinerEtatAcces } from './ecran.js';
 import { navigateurDocuments } from '../achatscommun/navigateur-documents.js';
 import { LIBELLE_STATUT, actionArchivage, textesArchivage, euros, eurosFacture, dateFr, dateHeureFr, estAvoir, nomFournisseur, nomFournisseurAffiche, DUREE_MESSAGE, BULLES_FACTURE } from './logique.js';
+import { prixAvecUnite } from '../achatscommun/prix-unite.js';
 
 const CLASSE_STATUT = { a_valider: 'badge-attention', acceptee: 'badge-succes', refusee: 'badge-retard' };
 const MESSAGE_LECTURE = 'Impossible de charger cette facture. Vérifie ta connexion, puis réessaie.';
@@ -341,8 +342,8 @@ export function rendreExaminer(conteneur, factureId, options = {}) {
     const audessus = depassementsParLigne(prix?.depassements);
     const cellulePrix = (l) => {
       const dep = l.id ? audessus.get(l.id) : null;
-      if (!dep) return h('td', { class: 'montant', dataset: { libelle: 'Prix unitaire HT' } }, ouManque(euros(l.prix_unitaire_ht), BULLES_FACTURE.nonLu, 'Prix unitaire HT'));
-      return h('td', { class: 'montant ct-prix-depasse', dataset: { libelle: 'Prix unitaire HT', role: 'prix-depasse' } }, h('span', { class: 'ct-prix-rouge' }, euros(l.prix_unitaire_ht)),
+      if (!dep) return h('td', { class: 'montant', dataset: { libelle: 'Prix unitaire HT' } }, prixAvecUnite(l.prix_unitaire_ht, l.unite, { libelle: 'Prix unitaire HT' }) ?? ouManque(euros(l.prix_unitaire_ht), BULLES_FACTURE.nonLu, 'Prix unitaire HT'));
+      return h('td', { class: 'montant ct-prix-depasse', dataset: { libelle: 'Prix unitaire HT', role: 'prix-depasse' } }, h('span', { class: 'ct-prix-rouge' }, prixAvecUnite(l.prix_unitaire_ht, l.unite, { libelle: 'Prix unitaire HT' }) ?? euros(l.prix_unitaire_ht)),
         h('span', { class: 'ct-prix-mention', dataset: { role: 'prix-mention' } }, mentionLigne(dep, l)));
     };
     const corps = d.lignes === null

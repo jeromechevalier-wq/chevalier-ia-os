@@ -8,6 +8,7 @@ import { feuilleCommune } from './fenetre-iban.js';
 import { lireHausseArticle } from './a-negocier-donnees.js';
 import { formater } from './formats-prix.js';
 import { TEXTES, contexteResultat, controlerResultat, corpsResultat, corpsSuivi, modeNoteSeule, lireSaisie, francais, MESSAGES_CHAMPS } from './a-negocier.js';
+import { libelleUniteAchat } from './unite-achat.js';
 
 /**
  * `discussion` : la négociation (enDiscussion) ; `alarme` : l'alarme de l'article si on l'a (unité, noms, écart) ; `ecrire(corps)` : l'action `noter_resultat_decision` ; `ecrireSuivi(corps)` : l'action `noter_suivi_decision` (la note seule).
@@ -25,7 +26,7 @@ export async function fenetreResultat({ discussion, alarme = null, ecrire, ecrir
   const dernierPaye = hausse?.prix_dernier === null || hausse?.prix_dernier === undefined || !Number.isFinite(Number(hausse.prix_dernier)) ? null : Number(hausse.prix_dernier);
   const ctx = contexteResultat(discussion, alarme, factureId, details, dernierPaye);
   if (dernierPaye !== null) {
-    const u = alarme?.unite_prix ? ` / ${alarme.unite_prix}` : '';
+    const u = libelleUniteAchat(alarme?.unite_prix) ? ` / ${libelleUniteAchat(alarme.unite_prix)}` : '';
     const jour = String(hausse.date_dernier ?? '').match(/^\d{4}-(\d\d)-(\d\d)/);
     complement = [`Dernier prix : ${formater(dernierPaye, 'prix')}${u}${jour ? ` le ${jour[2]}/${jour[1]}` : ''}`, ...(complement ? complement.split(' · ').slice(1) : [])].join(' · ');
   }

@@ -3,6 +3,7 @@
 import { formater } from '../achatscommun/formats-prix.js';
 import { jjmm, prixEnvoye, memePrix } from './hausses-logique.js';
 import { libelleMoyenCourt } from './negociations-logique.js';
+import { libelleUniteAchat } from '../achatscommun/unite-achat.js';
 
 export const TEXTE_PAS_UNE_BAISSE = 'Ce n’est pas une baisse : choisis « Refusé ».';
 export const TEXTE_DATE_PASSEE = 'La date de fin est déjà passée.';
@@ -40,7 +41,7 @@ export function corpsResultat({ decisionId, resultat, prix, dateFin, note }) {
 
 /** La ligne « Dernier prix : 105,00 € le 18/11 · prix moyen sur 12 mois : 101,00 € / palette » (une donnée manquante est dite). */
 export function lignePrixAvant(ligne) {
-  const unite = ligne.unite_prix ? ` / ${ligne.unite_prix}` : '';
+  const unite = libelleUniteAchat(ligne.unite_prix) ? ` / ${libelleUniteAchat(ligne.unite_prix)}` : '';
   const dernier = ligne.prix_avant !== null && ligne.prix_avant !== undefined ? `Dernier prix : ${formater(ligne.prix_avant, 'prix')}${ligne.date_avant ? ` le ${jjmm(ligne.date_avant)}` : ''}${unite}` : 'Dernier prix : inconnu';
   const moyen = ligne.prix_moyen_avant !== null && ligne.prix_moyen_avant !== undefined ? `${libelleMoyenCourt(ligne.mois_couverts_avant)} : ${formater(ligne.prix_moyen_avant, 'prix')}${unite}` : 'prix moyen inconnu';
   return `${dernier} · ${moyen}`;
