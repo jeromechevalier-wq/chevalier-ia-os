@@ -15,6 +15,16 @@
 <main>
 <article>
 <h1 id="a-faire-au-debut-de-la-prochaine-session">À faire au début de la prochaine session</h1>
+<h2 id="rapport-du-matin-du-07-12-2026-les-negociations">Rapport du matin du 07/12/2026 (les négociations)</h2>
+<h3 id="fusionnees-en-place-dans-le-code">Fusionnées (en place dans le code)</h3>
+<div class="tableau"><table><thead><tr><th>PR</th><th>Ce que ça change</th></tr></thead><tbody><tr><td>990</td><td>Dans les Achats, « À traiter » s'appelle « À décider »</td></tr><tr><td>991</td><td>Même mot pour les assistants</td></tr><tr><td>992</td><td>Le menu ouvre la liste des fournisseurs filtrée, avec la colonne « En négociation »</td></tr><tr><td>993</td><td>Un journal garde les contacts et les notes (migrations 063 et 064)</td></tr><tr><td>994</td><td>Libellé « Surcoût sur un an »</td></tr><tr><td>995</td><td>La fiche du fournisseur : on peut y écrire, article par article</td></tr><tr><td>996</td><td>Une négociation ouverte ne disparaît plus d'un écran (migration 065)</td></tr><tr><td>997</td><td>Un « Contacter » pour tous les articles, et « Préparer l'appel »</td></tr><tr><td>998</td><td>« Noter le résultat » demande seulement le prix ; cadre « Négociations terminées »</td></tr><tr><td>999</td><td>Vue « Négociations » dans « Prix et hausses »</td></tr></tbody></table></div>
+<p>Les migrations 063, 064 et 065 sont installées le 07/12 sur la base de test et la base réelle. La 062 (nom court) y est aussi (constatée le 07/12).</p>
+<h3 id="encore-ouvertes">Encore ouvertes</h3>
+<div class="tableau"><table><thead><tr><th>PR</th><th>Pourquoi elle attend</th></tr></thead><tbody><tr><td>1000</td><td>Un test de largeur instable. La correction change l'écran (icônes sous le titre) : à te montrer avant de fusionner</td></tr><tr><td>952</td><td>Ménage de l'ancien code : attend un essai réel</td></tr><tr><td>955</td><td>Réglages du Courrier : attend ton « fusionne »</td></tr></tbody></table></div>
+<h3 id="pas-code">Pas codé</h3>
+<ul><li>Les liens et le bouton « Contacter » sur la carte d'un article : le dessin est à valider.</li><li>Le retard et le coût de l'oubli : les calculs sont à valider.</li></ul>
+<h3 id="a-savoir">À savoir</h3>
+<ol><li>Il faut publier le serveur des clients pour voir l'historique des négociations.</li><li>Dans la fiche du fournisseur, le bouton de contact article par article est retiré : il n'y en a plus qu'un, pour tous.</li><li>« Préparer l'appel » a été reconstruit.</li><li>« Noter le résultat » a une case en plus : « Pas encore de réponse ».</li><li>Si la négociation aboutit à un prix égal ou plus haut, ce prix devient le prix de référence.</li><li>Les assistants disent encore « Accord obtenu ».</li><li>Des tests ratent par moments sur GitHub (erreur 400 de la fausse base de test).</li></ol>
 <h2 id="rapport-du-06-12-2026-fin-de-la-nuit-du-05-au-06-12-pile-achats-en-onglets-recherche-globale-petites-pr">Rapport du 06/12/2026 (fin de la nuit du 05 au 06/12 : pile Achats en onglets, recherche globale, petites PR)</h2>
 <p>Ce qui est écrit « rapporté par la session » n'a pas pu être vérifié dans le dépôt ; rien n'a été essayé avec la vraie base.</p>
 <h3 id="sujets-de-la-nuit">Sujets de la nuit</h3>

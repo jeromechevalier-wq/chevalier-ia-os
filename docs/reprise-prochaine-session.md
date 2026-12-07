@@ -1,5 +1,45 @@
 # À faire au début de la prochaine session
 
+## Rapport du matin du 07/12/2026 (les négociations)
+
+### Fusionnées (en place dans le code)
+
+| PR | Ce que ça change |
+|---|---|
+| 990 | Dans les Achats, « À traiter » s'appelle « À décider » |
+| 991 | Même mot pour les assistants |
+| 992 | Le menu ouvre la liste des fournisseurs filtrée, avec la colonne « En négociation » |
+| 993 | Un journal garde les contacts et les notes (migrations 063 et 064) |
+| 994 | Libellé « Surcoût sur un an » |
+| 995 | La fiche du fournisseur : on peut y écrire, article par article |
+| 996 | Une négociation ouverte ne disparaît plus d'un écran (migration 065) |
+| 997 | Un « Contacter » pour tous les articles, et « Préparer l'appel » |
+| 998 | « Noter le résultat » demande seulement le prix ; cadre « Négociations terminées » |
+| 999 | Vue « Négociations » dans « Prix et hausses » |
+
+Les migrations 063, 064 et 065 sont installées le 07/12 sur la base de test et la base réelle. La 062 (nom court) y est aussi (constatée le 07/12).
+
+### Encore ouvertes
+
+| PR | Pourquoi elle attend |
+|---|---|
+| 1000 | Un test de largeur instable. La correction change l'écran (icônes sous le titre) : à te montrer avant de fusionner |
+| 952 | Ménage de l'ancien code : attend un essai réel |
+| 955 | Réglages du Courrier : attend ton « fusionne » |
+
+### Pas codé
+- Les liens et le bouton « Contacter » sur la carte d'un article : le dessin est à valider.
+- Le retard et le coût de l'oubli : les calculs sont à valider.
+
+### À savoir
+1. Il faut publier le serveur des clients pour voir l'historique des négociations.
+2. Dans la fiche du fournisseur, le bouton de contact article par article est retiré : il n'y en a plus qu'un, pour tous.
+3. « Préparer l'appel » a été reconstruit.
+4. « Noter le résultat » a une case en plus : « Pas encore de réponse ».
+5. Si la négociation aboutit à un prix égal ou plus haut, ce prix devient le prix de référence.
+6. Les assistants disent encore « Accord obtenu ».
+7. Des tests ratent par moments sur GitHub (erreur 400 de la fausse base de test).
+
 ## Rapport du 06/12/2026 (fin de la nuit du 05 au 06/12 : pile Achats en onglets, recherche globale, petites PR)
 
 Ce qui est écrit « rapporté par la session » n'a pas pu être vérifié dans le dépôt ; rien n'a été essayé avec la vraie base.

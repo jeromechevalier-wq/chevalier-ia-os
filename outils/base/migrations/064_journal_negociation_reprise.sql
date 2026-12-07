@@ -1,5 +1,5 @@
 -- 064 : REPRISE de l'existant dans le journal des négociations (063). Étape SÉPARÉE : elle écrit des lignes à partir de données déjà là.
--- PLAN : pas encore appliquée, et JAMAIS installée par le codeur. Après 063, avec le compte propriétaire des tables, en une transaction, répétition à blanc et sauvegarde avant.
+-- Installée sur la base de test et la base réelle de l'espace pilote le 07/12/2026. Après 063, avec le compte propriétaire des tables, en une transaction, répétition à blanc et sauvegarde avant.
 --
 -- Ce qui est repris, avec les DATES et les AUTEURS d'origine (colonne reprise = vrai) :
 --   - une ligne « contact » par décision dont contacte_le est rempli (décisions archivées comprises) ;

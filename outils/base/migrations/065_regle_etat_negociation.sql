@@ -1,4 +1,4 @@
--- 065 : LA RÈGLE D'ÉTAT « une négociation ne disparaît jamais d'un écran » (négociations PR 6, décision de Jérôme du 06/12/2026).
+-- 065 : LA RÈGLE D'ÉTAT « une négociation ne disparaît jamais d'un écran » (négociations PR 6, décision de Jérôme du 06/12/2026). Installée sur la base de test et la base réelle de l'espace pilote le 07/12/2026.
 -- UNE seule vue refaite : v_hausses_etat (texte de 051 mot pour mot, mêmes colonnes dans le même ordre, jamais « drop view »). Seuls changent la colonne « a_traiter »
 -- et la seconde jointure qu'il lui faut :
 --   1. décision « a_negocier » SANS aucun résultat en cours (négociation ouverte) : jamais « à traiter », quoi qu'il arrive (prix remonté, rapprochement changé,
