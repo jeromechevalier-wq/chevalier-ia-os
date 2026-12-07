@@ -34,7 +34,7 @@ import { facturesCsv, nomFichierExport, TEXTE_RIEN_A_EXPORTER } from './export-c
 import { calculerPastilles, PASTILLE_INCONNUE } from './pastilles.js';
 import { etiquetteTest } from '../achatscommun/essai.js';
 import { modeTestAllume } from '../../os/mode-test.js';
-import { identiteEspace } from '../achatscommun/identite-espace.js';
+import { chargerIdentiteEspace } from '../achatscommun/identite-espace.js';
 import { boutonEtoile, selecteurTri, boutonFiltres, etatVide, etatErreur, chargement, telechargerTexte, pastilleControles, etiquetteAvoir } from './composants.js';
 import {
   CRITERES_TRI, CRITERES_VIDES, LIBELLE_STATUT, SANS_CHANTIER, SANS_FOURNISSEUR, STATUTS, VUES,
@@ -243,8 +243,8 @@ export function rendreEcran(conteneur, { filtre = null, vues = null } = {}) {
       return;
     }
     if (!vivant || numero !== numeroLecture) return;
-    const [nb, ib, fa, fx, es] = await Promise.allSettled([d.chargerNombreLignes(lue.liste), d.chargerIbansConfirmes(), d.chargerFavoris(), typeof d.chargerIbansFaux === 'function' ? d.chargerIbansFaux() : Promise.resolve([]),
-      typeof d.chargerEssais === 'function' ? d.chargerEssais() : Promise.resolve(null)]);
+    const [nb, ib, fa, fx, es, qui] = await Promise.allSettled([d.chargerNombreLignes(lue.liste), d.chargerIbansConfirmes(), d.chargerFavoris(), typeof d.chargerIbansFaux === 'function' ? d.chargerIbansFaux() : Promise.resolve([]),
+      typeof d.chargerEssais === 'function' ? d.chargerEssais() : Promise.resolve(null), chargerIdentiteEspace()]);
     if (!vivant || numero !== numeroLecture) return;
     toutes = lue.liste; complete = lue.complete; analysesLues = lue.analysesLues; messageLecture = lue.complete ? '' : lue.message;
     testsLus = lue.testsLus === true;
@@ -253,7 +253,7 @@ export function rendreEcran(conteneur, { filtre = null, vues = null } = {}) {
     lecture = 'ok'; peutEtreAncienne = false;
     essais = es.status === 'fulfilled' ? es.value : null;
     // A41 : l'identité de l'espace (réglages de la maison) pour le contrôle « Destinataire » ; les fournisseurs de test pour le contrôle SIRET.
-    pastilles = calculerPastilles(toutes, nb.status === 'fulfilled' ? nb.value : null, complete, analysesLues, ib.status === 'fulfilled' ? ib.value : null, identiteEspace(), fx.status === 'fulfilled' ? fx.value : null, essais);
+    pastilles = calculerPastilles(toutes, nb.status === 'fulfilled' ? nb.value : null, complete, analysesLues, ib.status === 'fulfilled' ? ib.value : null, qui.status === 'fulfilled' ? qui.value : null, fx.status === 'fulfilled' ? fx.value : null, essais);
     favorisDispo = fa.status === 'fulfilled';
     if (favorisDispo) favoris.charger(fa.value);
     const aExaminer = nombreAExaminer(toutes, complete);

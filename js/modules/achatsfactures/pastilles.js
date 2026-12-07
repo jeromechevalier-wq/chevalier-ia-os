@@ -19,13 +19,12 @@ export function niveauPastille(controles, facture) {
   if (facture.statut !== 'a_valider') return { niveau: 'neutre', rouge: false, texte: 'Facture déjà décidée : rien à contrôler' };
   const points = alertesAffichees(controles);
   if (points.length > 0) {
-    const rouge = controles.some((c) => !c.bientot && c.etat === 'anomalie');
+    const rouge = controles.some((c) => c.etat === 'anomalie');
     const cites = points.slice(0, 2).map((p) => p.message).join(' ; ');
     const reste = points.length > 2 ? ` (et ${points.length - 2} autre${points.length - 2 > 1 ? 's' : ''})` : '';
     return { niveau: 'danger', rouge, texte: `${rouge ? 'Anomalie' : 'À vérifier'} : ${cites}${reste}` };
   }
-  const actifs = controles.filter((c) => !c.bientot);
-  if (actifs.length === 8 && actifs.every((c) => c.etat === 'ok')) return { niveau: 'ok', rouge: false, texte: 'Contrôles automatiques : tout va bien' };
+  if (controles.length === 8 && controles.every((c) => c.etat === 'ok')) return { niveau: 'ok', rouge: false, texte: 'Contrôles automatiques : tout va bien' };
   if (problemeLecture(facture)) return { ...GRISE_ILLISIBLE };
   return { niveau: 'neutre', rouge: false, texte: 'Rien de spécial' };
 }

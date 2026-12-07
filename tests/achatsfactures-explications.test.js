@@ -3,8 +3,8 @@
 import { describe, test } from 'node:test'
 import { expect } from './_expect-achatsfactures.js'
 import { IDENT, IBAN_D, IBAN_E } from './_donnees-achatsfactures.js'
-import { ACTIFS, BIENTOT, EXPLICATIONS, AVERTISSEMENT_COURT, AVERTISSEMENT_LONG, INFO_COMPTE } from '../js/modules/achatsfactures/explications.js'
-import { CONTROLES_BIENTOT, controlerFacture } from '../js/modules/achatsfactures/controles.js'
+import { ACTIFS, EXPLICATIONS, EN_TETE } from '../js/modules/achatsfactures/explications.js'
+import { controlerFacture } from '../js/modules/achatsfactures/controles.js'
 import { bornerPart, lirePartMemorisee, partDepuisPosition, PART_DEFAUT } from '../js/modules/achatsfactures/separateur.js'
 
 const SIREN_AUTRE = '12345670' + '2' // 9 chiffres ; sa clé de Luhn n'a pas d'importance ici (fournisseur d'une autre facture)
@@ -35,32 +35,21 @@ describe('A1 : les contrôles actifs sont cohérents partout', () => {
     expect(ACTIFS.map((a) => a.id)).not.toContain('adresse-envoi')
     expect('adresse-envoi' in EXPLICATIONS).toBe(false)
   })
-  test('A1d : chaque contrôle a ses quatre textes, non vides', () => {
-    for (const a of ACTIFS) for (const champ of ['quoi', 'cas', 'limite', 'faire']) expect(EXPLICATIONS[a.id][champ].trim().length).toBeGreaterThan(20)
-  })
-})
-
-describe('A2 : les trois contrôles « Bientôt » restent grisés (décision du 22/11/2026)', () => {
-  test('A2a : la fenêtre et l’écran Examiner listent les mêmes trois contrôles, dans le même ordre', () => {
-    expect(BIENTOT.map((b) => b.titre)).toEqual(['Taux de TVA', 'Dates', 'N° de TVA intracommunautaire'])
-    expect(CONTROLES_BIENTOT.map((c) => c.titre)).toEqual(BIENTOT.map((b) => b.titre))
-  })
-  test('A2b : ils sont tous « indisponible » (grisés), jamais calculés', () => {
-    expect(CONTROLES_BIENTOT.every((c) => c.etat === 'indisponible')).toBe(true)
+  test('A1d : chaque contrôle a son texte « ce qui est comparé » et au moins un cas orange ou rouge', () => {
+    for (const a of ACTIFS) {
+      expect(EXPLICATIONS[a.id].quoi.trim().length).toBeGreaterThan(10)
+      expect(Boolean(EXPLICATIONS[a.id].orange || EXPLICATIONS[a.id].rouge)).toBe(true)
+    }
   })
 })
 
 describe('A3 : vocabulaire des textes affichés au client', () => {
-  const textes = [
-    ...ACTIFS.map((a) => a.titre),
-    ...Object.values(EXPLICATIONS).flatMap((e) => [e.quoi, e.cas, e.limite, e.faire]),
-    AVERTISSEMENT_LONG, AVERTISSEMENT_COURT, INFO_COMPTE,
-  ]
+  const textes = [...ACTIFS.map((a) => a.titre), ...Object.values(EXPLICATIONS).flatMap((e) => Object.values(e)), ...EN_TETE]
   test('A3a : jamais « fraude », « arnaque » ni « facture sûre » dans un titre de contrôle ni dans un texte d’explication', () => {
     for (const t of textes) expect(t).not.toMatch(/fraude|arnaque|escroc|sûre\b/i)
   })
-  test('A3b : aucun chiffre de statistique (pourcentage) dans les explications', () => {
-    for (const e of Object.values(EXPLICATIONS)) for (const t of [e.quoi, e.cas, e.limite, e.faire]) expect(t).not.toMatch(/\d\s*%/)
+  test('A3b : aucun chiffre de statistique (pourcentage) ni exemple dans les explications', () => {
+    for (const t of textes) expect(t).not.toMatch(/\d\s*%|par exemple|100 €/)
   })
   test('A3c : les phrases calculées des contrôles ne disent jamais « fraude », « arnaque » ni « sûre », dans aucun état', () => {
     const cas = [
@@ -70,16 +59,14 @@ describe('A3 : vocabulaire des textes affichés au client', () => {
     ].flat()
     for (const c of cas) expect(`${c.titre} ${c.phrase}`).not.toMatch(/fraude|arnaque|escroc|sûre\b/i)
   })
-  test('A3d : les avertissements invitent à appeler le fournisseur sur un numéro connu', () => {
-    expect(AVERTISSEMENT_LONG).toMatch(/aide, pas une garantie/)
-    expect(AVERTISSEMENT_COURT).toMatch(/aide, pas une garantie/)
-    expect(AVERTISSEMENT_LONG).toMatch(/numéro que tu connais/)
+  test('A3d : l’en-tête invite à appeler le fournisseur sur un numéro connu', () => {
+    expect(EN_TETE.join(' ')).toMatch(/appeler le fournisseur à un numéro déjà connu/)
   })
 })
 
-describe('A4 : le tutoiement', () => {
-  test('A4 : aucun texte d’explication ne vouvoie', () => {
-    for (const e of Object.values(EXPLICATIONS)) for (const t of [e.quoi, e.cas, e.limite, e.faire]) expect(t).not.toMatch(/\b(vous|votre|vos|appelez|vérifiez|demandez)\b/i)
+describe('A4 : textes impersonnels (lecteur : un comptable)', () => {
+  test('A4 : ni tutoiement ni vouvoiement dans la fenêtre', () => {
+    for (const t of [...Object.values(EXPLICATIONS).flatMap((e) => Object.values(e)), ...EN_TETE]) expect(t).not.toMatch(/(^| )(tu|ton|ta|tes|vous|votre|vos)( |$)/i)
   })
 })
 

@@ -57,49 +57,57 @@ export function nomsCoherents(a, b) {
   return dice(ja.join(''), jb.join('')) >= 0.85;
 }
 
+// Phrases communes (07/12/2026 : style court, pour un comptable, sans point final). APPELER et « , réessayer » sont des conseils retirés après décision (phraseApresDecision).
+const APPELER = ' ; appeler le fournisseur à un numéro déjà connu';
+const LEQUEL = ' ; vérifier lequel payer';
+const PHRASE_SIRET_NON_LU = 'Non contrôlé : SIRET du fournisseur non lu';
+const PHRASE_PRECEDENTES_ILLISIBLES = 'Non contrôlé : factures précédentes illisibles, réessayer';
+export const PHRASE_IDENTITE_ABSENTE = 'SIREN à renseigner : Réglages > Mon espace > Identité légale';
+export const PHRASE_IDENTITE_ILLISIBLE = 'Non contrôlé : identité de l’espace illisible';
+
 // ---------- 1. Totaux ----------
 /** `avoir` : les montants sont comparés en valeur absolue (un avoir peut être lu avec des montants négatifs ; la base les garde positifs). */
 export function controleTotaux(x, avoir = false) {
   const base = { id: 'totaux', titre: 'Totaux' };
-  if (!x) return { ...base, etat: 'indisponible', phrase: 'Analyse non disponible pour cette facture.' };
+  if (!x) return { ...base, etat: 'indisponible', phrase: 'Facture non analysée' };
   const { montant_ht: ht0, montant_tva: tva0, montant_ttc: ttc0 } = x;
   const ht = avoir && ht0 != null ? Math.abs(ht0) : ht0, tva = avoir && tva0 != null ? Math.abs(tva0) : tva0, ttc = avoir && ttc0 != null ? Math.abs(ttc0) : ttc0;
-  if (ht == null || tva == null || ttc == null) return { ...base, etat: 'indisponible', phrase: 'Un des montants (HT, TVA ou TTC) n’a pas pu être lu.' };
+  if (ht == null || tva == null || ttc == null) return { ...base, etat: 'indisponible', phrase: 'HT, TVA ou TTC non lu' };
   const ecartCentimes = Math.abs(Math.round(ht * 100) + Math.round(tva * 100) - Math.round(ttc * 100));
-  if (ecartCentimes <= 2) return { ...base, etat: 'ok', phrase: `HT + TVA = TTC : ${euros(ht)} + ${euros(tva)} = ${euros(ttc)}.` };
-  return { ...base, etat: 'anomalie', phrase: `HT + TVA fait ${euros(ht + tva)}, mais le TTC écrit est ${euros(ttc)} : écart de ${euros(ecartCentimes / 100)}.` };
+  if (ecartCentimes <= 2) return { ...base, etat: 'ok', phrase: `${euros(ht)} + ${euros(tva)} = ${euros(ttc)}` };
+  return { ...base, etat: 'anomalie', phrase: `${euros(ht)} + ${euros(tva)} ≠ ${euros(ttc)} (écart ${euros(ecartCentimes / 100)})` };
 }
 
 // ---------- 2. SIRET du fournisseur ----------
 /** A41 (29/11/2026) : phrase du contrôle SIRET pour un fournisseur d'essai (case de la fiche fournisseur, migration 027 ; seul le titulaire la coche). */
-export const PHRASE_SIRET_ESSAI = 'Fournisseur de test : annuaire non consulté.';
+export const PHRASE_SIRET_ESSAI = 'Fournisseur de test : annuaire non consulté';
 /** `essai` (A41) : le fournisseur de la facture est un fournisseur d'essai (fictif, scripts/facture-essai.js). Son SIRET (au bon format) n'est pas cherché dans l'annuaire :
  *  vert, avec PHRASE_SIRET_ESSAI, seulement quand l'annuaire a répondu « inconnu » (trouve === false). Garde-fou : jamais pour une entreprise que l'annuaire a TROUVÉE
  *  (une vraie entreprise cochée par erreur garde le contrôle normal), ni quand l'annuaire était en panne ou non interrogé (« non fait »). */
 export function controleSiret(x, essai = false) {
   const base = { id: 'siret', titre: 'SIRET du fournisseur' };
-  if (!x) return { ...base, etat: 'indisponible', phrase: 'Analyse non disponible pour cette facture.' };
+  if (!x) return { ...base, etat: 'indisponible', phrase: 'Facture non analysée' };
   const siret = x.fournisseur.siret?.replace(/\s/g, '') ?? '';
   if (!siret) {
     // La loi exige le SIREN, pas le SIRET : un SIREN valide seul est une alerte (agence pas identifiée), aucun numéro lisible est une anomalie.
     const sirenBrut = (x.fournisseur.siren ?? '').replace(/\D/g, '');
-    if (sirenDe(x)) return { ...base, etat: 'alerte', phrase: 'La facture ne donne que le SIREN : l’agence du fournisseur n’est pas identifiée avec certitude, choisis-la ou confirme-la.' };
-    if (sirenBrut) return { ...base, etat: 'anomalie', phrase: `Le SIREN ${sirenBrut} n’est pas valide (numéro impossible).` };
-    return { ...base, etat: 'anomalie', phrase: 'Aucun SIREN ni SIRET du fournisseur trouvé sur la facture.' };
+    if (sirenDe(x)) return { ...base, etat: 'alerte', phrase: 'SIREN seul : agence à vérifier' };
+    if (sirenBrut) return { ...base, etat: 'anomalie', phrase: `SIREN ${sirenBrut} invalide` };
+    return { ...base, etat: 'anomalie', phrase: 'Ni SIREN ni SIRET sur la facture' };
   }
-  if (!siretValide(siret)) return { ...base, etat: 'anomalie', phrase: `Le SIRET ${siret} n’est pas valide (numéro impossible).` };
+  if (!siretValide(siret)) return { ...base, etat: 'anomalie', phrase: `SIRET ${siret} invalide` };
   const a = x.annuaire;
   // Relecture Fable (PR 830) : vert « essai » seulement si l'annuaire a répondu « inconnu » ; annuaire en panne ou non interrogé = « non fait », comme pour les autres.
   if (essai === true && a?.interroge && a.disponible !== false && a.trouve === false) return { ...base, etat: 'ok', essai: true, phrase: PHRASE_SIRET_ESSAI };
-  if (!a || !a.interroge || a.disponible === false) return { ...base, etat: 'indisponible', aConfirmer: true, phrase: 'Ce contrôle n’a pas été fait (l’annuaire officiel était indisponible).' };
-  if (a.trouve === false) return { ...base, etat: 'anomalie', phrase: `Le SIRET ${siret} n’existe pas dans l’annuaire officiel des entreprises.` };
-  if (a.actif === false) return { ...base, etat: 'anomalie', phrase: `Cette entreprise est fermée (${a.denomination ?? siret}) dans l’annuaire officiel.` };
-  if (a.actif == null) return { ...base, etat: 'indisponible', aConfirmer: true, phrase: 'Ce contrôle n’a pas été fait : l’annuaire officiel ne dit pas si l’entreprise est active.' };
+  if (!a || !a.interroge || a.disponible === false) return { ...base, etat: 'indisponible', aConfirmer: true, phrase: 'Non contrôlé : annuaire indisponible' };
+  if (a.trouve === false) return { ...base, etat: 'anomalie', phrase: `SIRET ${siret} inconnu de l’annuaire` };
+  if (a.actif === false) return { ...base, etat: 'anomalie', phrase: `Entreprise fermée : ${a.denomination ?? siret}` };
+  if (a.actif == null) return { ...base, etat: 'indisponible', aConfirmer: true, phrase: 'Non contrôlé : activité inconnue de l’annuaire' };
   const nom = x.fournisseur.nom;
   const denomination = a.denomination;
-  if (!nom || !denomination) return { ...base, etat: 'alerte', phrase: 'Entreprise active, mais le nom n’a pas pu être comparé : à vérifier.' };
-  if (!nomsCoherents(nom, denomination)) return { ...base, etat: 'alerte', phrase: `Entreprise active, mais le nom sur la facture (« ${nom} ») est différent de l’annuaire (« ${denomination} »).` };
-  return { ...base, etat: 'ok', phrase: `Entreprise active dans l’annuaire officiel : ${denomination}.` };
+  if (!nom || !denomination) return { ...base, etat: 'alerte', phrase: 'Active, dénomination non comparée' };
+  if (!nomsCoherents(nom, denomination)) return { ...base, etat: 'alerte', phrase: `Dénomination différente : « ${nom} » sur la facture, « ${denomination} » à l’annuaire` };
+  return { ...base, etat: 'ok', phrase: `Active : ${denomination}` };
 }
 
 // ---------- 3. Destinataire ----------
@@ -109,27 +117,29 @@ export function controleSiret(x, essai = false) {
  */
 export function controleDestinataire(x, identite = null) {
   const base = { id: 'destinataire', titre: 'Destinataire' };
-  if (!x) return { ...base, etat: 'indisponible', phrase: 'Analyse non disponible pour cette facture.' };
-  if (!identite || !identite.siren) return { ...base, etat: 'indisponible', phrase: 'L’identité de l’espace n’est pas réglée : le destinataire n’est pas vérifié.' };
+  if (!x) return { ...base, etat: 'indisponible', phrase: 'Facture non analysée' };
+  if (identite?.illisible) return { ...base, etat: 'indisponible', phrase: PHRASE_IDENTITE_ILLISIBLE };
+  if (!identite || !identite.siren) return { ...base, etat: 'indisponible', phrase: PHRASE_IDENTITE_ABSENTE };
   const estNomConnu = (nom) => {
     const n = normaliser(nom);
     return (identite.noms ?? []).some((c) => normaliser(c) === n);
   };
-  const d = x.destinataire;
+  const d = x.destinataire ?? {}; // une extraction sans destinataire ne casse jamais la page
   const siren = d.siren?.replace(/\D/g, '') || (d.siret ? d.siret.replace(/\D/g, '').slice(0, 9) : '');
   const siret = d.siret?.replace(/\D/g, '') ?? '';
-  if (siret === identite.siret || (siren === identite.siren && !siret)) return { ...base, etat: 'ok', phrase: `Le numéro (${siret || siren}) est bien celui de ${identite.nom}.` };
-  if (siren === identite.siren) return { ...base, etat: 'ok', phrase: `Le SIREN ${siren} est bien celui de ${identite.nom}.` };
-  if (siren) return { ...base, etat: 'anomalie', phrase: `Le destinataire a un autre numéro (${siret || siren}) : ${d.nom ?? 'nom non lu'}.` };
+  if (siret && siret === identite.siret) return { ...base, etat: 'ok', phrase: `SIRET conforme : ${siret}` };
+  if (siren === identite.siren) return { ...base, etat: 'ok', phrase: `SIREN conforme : ${siren}` };
+  if (siren) return { ...base, etat: 'anomalie', phrase: `Autre numéro : ${siret || siren} (${d.nom ?? 'nom non lu'})` };
   const nomOk = !!d.nom && estNomConnu(d.nom);
   const adresse = d.adresse ? normaliser(d.adresse) : '';
-  const adresseOk = !!adresse && (identite.adresseMots ?? []).some((m) => adresse.includes(m));
+  const entier = (m) => ` ${adresse} `.includes(` ${m} `); // adresse de la fiche : mots entiers (« 2 rue » n'est pas « 12 rue »)
+  const adresseOk = !!adresse && ((identite.adresseMots ?? []).some((m) => adresse.includes(m)) || (identite.adresses ?? []).some((a) => entier(a.rue) && (!a.cp || entier(a.cp))));
   if (nomOk || adresseOk) {
-    const quoi = nomOk && adresseOk ? 'le nom et l’adresse' : nomOk ? 'le nom' : 'l’adresse';
-    return { ...base, etat: 'alerte', phrase: `Seul ${quoi} correspond : aucun numéro SIREN ou SIRET du destinataire sur la facture.` };
+    const quoi = nomOk && adresseOk ? 'nom et adresse concordants' : nomOk ? 'nom concordant' : 'adresse concordante';
+    return { ...base, etat: 'alerte', phrase: `Sans SIREN ni SIRET : ${quoi}` };
   }
-  if (!d.nom && !d.adresse) return { ...base, etat: 'indisponible', phrase: 'Le destinataire n’a pas pu être lu sur la facture.' };
-  return { ...base, etat: 'anomalie', phrase: `La facture est adressée à « ${d.nom ?? 'inconnu'} », pas à ${identite.nom}.` };
+  if (!d.nom && !d.adresse) return { ...base, etat: 'indisponible', phrase: 'Destinataire non lu' };
+  return { ...base, etat: 'anomalie', phrase: `Adressée à « ${d.nom ?? 'inconnu'} »` };
 }
 
 /** A41 : le fournisseur de la facture est-il un fournisseur d'essai ? `essais` : { sirens: Set } lu à part (achatscommun/essai.js), ou null (colonne absente, illisible : non). */
@@ -164,22 +174,22 @@ export function controleDoublon(f, autres) {
   const base = { id: 'doublon', titre: 'Doublon' };
   const siren = f.fournisseur_siren ?? sirenDe(f.extraction);
   // Gris, mais jamais vert : si on ne peut pas chercher un doublon, accepter demande un motif.
-  if (!siren) return { ...base, etat: 'indisponible', aConfirmer: true, phrase: 'Doublon non vérifiable : le SIRET du fournisseur n’a pas pu être lu (ou n’est pas valide).' };
-  if (autres === null) return { ...base, etat: 'indisponible', aConfirmer: true, phrase: 'Vérification indisponible : les factures précédentes de ce fournisseur n’ont pas pu être lues. Réessaie avant d’accepter.' };
+  if (!siren) return { ...base, etat: 'indisponible', aConfirmer: true, phrase: 'Non contrôlé : SIRET du fournisseur non lu ou invalide' };
+  if (autres === null) return { ...base, etat: 'indisponible', aConfirmer: true, phrase: PHRASE_PRECEDENTES_ILLISIBLES };
   const numero = f.numero_normalise ?? numeroNormalise(f.numero ?? f.extraction?.numero);
   const candidates = autres.filter((a) => a.id !== f.id && a.statut !== 'refusee');
   if (numero) {
     const memes = candidates.filter((a) => (a.numero_normalise ?? numeroNormalise(a.numero)) === numero);
     const acceptee = memes.find((a) => a.statut === 'acceptee');
-    if (acceptee) return { ...base, etat: 'anomalie', phrase: `Doublon : la facture n° ${acceptee.numero ?? numero} de ce fournisseur est déjà acceptée.` };
-    if (memes.length) return { ...base, etat: 'alerte', phrase: `Doublon possible : la facture n° ${memes[0].numero ?? numero} de ce fournisseur, avec le même numéro, attend aussi d’être validée.` };
-    return { ...base, etat: 'ok', phrase: 'Aucun doublon trouvé.' };
+    if (acceptee) return { ...base, etat: 'anomalie', phrase: `N° ${acceptee.numero ?? numero} déjà accepté` };
+    if (memes.length) return { ...base, etat: 'alerte', phrase: `Doublon possible : n° ${memes[0].numero ?? numero} aussi à valider` };
+    return { ...base, etat: 'ok', phrase: 'Aucun' };
   }
   if (f.montant_ttc != null && f.date_facture) {
     const m = candidates.find((a) => a.montant_ttc != null && Math.round(a.montant_ttc * 100) === Math.round(f.montant_ttc * 100) && a.date_facture === f.date_facture);
-    if (m) return { ...base, etat: 'alerte', phrase: `Doublon possible : même montant et même date que la facture n° ${m.numero ?? 'sans numéro'}.` };
+    if (m) return { ...base, etat: 'alerte', phrase: `Doublon possible : même TTC et même date que le n° ${m.numero ?? 'sans numéro'}` };
   }
-  return { ...base, etat: 'indisponible', aConfirmer: true, phrase: 'Doublon non vérifiable : le numéro de facture n’a pas pu être lu.' };
+  return { ...base, etat: 'indisponible', aConfirmer: true, phrase: 'Non contrôlé : n° de facture non lu' };
 }
 
 // ---------- Outils IBAN ----------
@@ -218,22 +228,22 @@ export function ibanValide(brut) {
 }
 
 const ibanFacture = (f) => f.iban_normalise ?? normaliserIban(f.extraction?.iban);
-const aucunIban = 'Aucun IBAN lu sur cette facture';
+const aucunIban = 'Aucun IBAN lu';
 
 // `ibansConfirmes` : la liste des vérifications d'IBAN (table ibans_confirmes) ; `ibansFaux` : la liste des IBAN déclarés faux (table ibans_faux, migration 019 ; vide chez
 // Supabase ou tant que 019 n'est pas installée). null = lecture impossible (jamais de vert sur les contrôles d'IBAN) ; undefined n'est accepté que par les contrôles d'IBAN pris seuls (= liste vide).
 const confirmationsDe = (liste, iban) => (liste ?? []).filter((c) => normaliserIban(c.iban) === iban);
 const indisponibleSiVerrou = (c, liste, faux) =>
-  (liste === null || faux === null) && c.etat === 'ok' ? { ...c, etat: 'indisponible', aConfirmer: true, phrase: 'Vérification indisponible : la liste des IBAN vérifiés n’a pas pu être lue. Réessaie avant d’accepter.' } : c;
+  (liste === null || faux === null) && c.etat === 'ok' ? { ...c, etat: 'indisponible', aConfirmer: true, phrase: 'Non contrôlé : liste des IBAN vérifiés illisible, réessayer' } : c;
 
 // ---------- 5. IBAN ----------
 export function controleIban(f) {
   const base = { id: 'iban', titre: 'IBAN' };
   const iban = ibanFacture(f);
   if (!iban) return { ...base, etat: 'indisponible', phrase: aucunIban };
-  if (!ibanValide(iban)) return { ...base, etat: 'anomalie', phrase: 'IBAN invalide : le format ne respecte pas la norme. L’IBAN a peut-être été mal lu : compare avec le PDF.' };
-  if (!iban.startsWith('FR')) return { ...base, etat: 'alerte', phrase: `IBAN étranger (${iban.slice(0, 2)}) : à vérifier. Le format est correct.` };
-  return { ...base, etat: 'ok', phrase: 'Format de l’IBAN correct. Cela ne prouve pas à qui appartient le compte.' };
+  if (!ibanValide(iban)) return { ...base, etat: 'anomalie', phrase: 'IBAN invalide : comparer avec le PDF' };
+  if (!iban.startsWith('FR')) return { ...base, etat: 'alerte', phrase: `IBAN étranger (${iban.slice(0, 2)}), format valide` };
+  return { ...base, etat: 'ok', phrase: 'Format valide' };
 }
 
 // ---------- États de l'IBAN (PR A15-1, lexique IBAN de docs/consignes-ui.md) ----------
@@ -303,24 +313,24 @@ function historique(f, memeFournisseur, ibansConfirmes, ibansFaux) {
   const iban = ibanFacture(f);
   if (!iban) return { ...base, etat: 'indisponible', phrase: aucunIban };
   const siren = f.fournisseur_siren ?? sirenDe(f.extraction);
-  if (!siren) return { ...base, etat: 'indisponible', phrase: 'SIRET du fournisseur non lu : impossible de retrouver ses factures précédentes.' };
+  if (!siren) return { ...base, etat: 'indisponible', phrase: PHRASE_SIRET_NON_LU };
   const e = etatIban({ iban, siren, verifications: ibansConfirmes, faux: ibansFaux });
-  if (e.etat === 'faux') return { ...base, etat: 'anomalie', phrase: `IBAN faux : ${minuscule(e.raison)}. Ne paie pas sur cet IBAN.` };
+  if (e.etat === 'faux') return { ...base, etat: 'anomalie', phrase: `IBAN faux : ${minuscule(e.raison)}. Ne pas payer` };
   if (e.etat === 'verifie') {
     const c = e.verification;
-    return { ...base, etat: 'ok', phrase: `IBAN vérifié pour ce fournisseur${c.confirme_le ? ` le ${dateFr(c.confirme_le)}` : ''}${entreParentheses(c.moyen_verification)}.` };
+    return { ...base, etat: 'ok', phrase: `Vérifié${c.confirme_le ? ` le ${dateFr(c.confirme_le)}` : ''}${entreParentheses(c.moyen_verification)}` };
   }
-  if (e.etat === 'ancien') return { ...base, etat: 'alerte', phrase: `Ancien IBAN : ${minuscule(e.raison)}. Vérifie lequel payer.` };
+  if (e.etat === 'ancien') return { ...base, etat: 'alerte', phrase: `Ancien IBAN : ${minuscule(e.raison)}${LEQUEL}` };
   // « Vérifié pour un autre fournisseur » est dit par « IBAN partagé » ; « invalide » par « IBAN » : pas deux fois le même rouge.
   if (e.etat === 'suspect' && !['verifie_ailleurs', 'invalide'].includes(e.code)) {
-    return { ...base, etat: 'anomalie', phrase: `IBAN suspect : ${minuscule(e.raison)}. Appelle-le sur un numéro que tu connais déjà avant d’accepter.` };
+    return { ...base, etat: 'anomalie', phrase: `IBAN suspect : ${minuscule(e.raison)}${APPELER}` };
   }
   // IBAN à vérifier : comparaison avec les factures acceptées du fournisseur (règles d'avant, inchangées).
-  if (memeFournisseur === null) return { ...base, etat: 'indisponible', aConfirmer: true, phrase: 'Vérification indisponible : les factures précédentes de ce fournisseur n’ont pas pu être lues. Réessaie avant d’accepter.' };
+  if (memeFournisseur === null) return { ...base, etat: 'indisponible', aConfirmer: true, phrase: PHRASE_PRECEDENTES_ILLISIBLES };
   const connus = new Set(memeFournisseur.filter((a) => a.id !== f.id && a.statut === 'acceptee').map((a) => normaliserIban(a.iban_normalise)).filter((x) => !!x));
   if (connus.size === 0) return { ...base, etat: 'alerte', phrase: phrasePremierIban(ibansConfirmes, siren) };
-  if (connus.has(iban)) return { ...base, etat: 'ok', phrase: 'Même IBAN que sur les factures déjà acceptées de ce fournisseur.' };
-  return { ...base, etat: 'anomalie', phrase: 'L’IBAN a changé depuis les factures précédentes de ce fournisseur : appelle-le sur un numéro que tu connais déjà avant d’accepter.' };
+  if (connus.has(iban)) return { ...base, etat: 'ok', phrase: 'Identique aux factures acceptées' };
+  return { ...base, etat: 'anomalie', phrase: `IBAN différent des factures acceptées${APPELER}` };
 }
 
 /** Instant d'une date (une date absente ou illisible vaut « la plus ancienne » : jamais de comparaison de chaînes). */
@@ -329,8 +339,8 @@ const instant = (x) => { const t = x ? Date.parse(x) : NaN; return Number.isNaN(
 /** IBAN à vérifier sans facture acceptée pour comparer : « Nouvel IBAN » si le fournisseur avait déjà un IBAN vérifié (qui ne l'est plus), sinon « Premier IBAN vu ». Toujours orange. */
 function phrasePremierIban(ibansConfirmes, siren) {
   const autres = (ibansConfirmes ?? []).filter((c) => c.siren === siren);
-  if (autres.length) return 'Nouvel IBAN pour ce fournisseur : son ancien IBAN n’est plus vérifié et celui-ci ne l’est pas encore. Appelle-le sur un numéro que tu connais déjà avant d’accepter.';
-  return 'Premier IBAN vu pour ce fournisseur : aucune facture acceptée ne permet de le comparer.';
+  if (autres.length) return `Nouvel IBAN, non vérifié${APPELER}`;
+  return 'Premier IBAN de ce fournisseur';
 }
 
 // ---------- 7. IBAN partagé ----------
@@ -342,7 +352,7 @@ export function controleIbanPartage(f, ailleurs, memeFournisseur = [], ibansConf
   const r = indisponibleSiVerrou(partage(f, ailleurs, memeFournisseur, ibansConfirmes, ibansFaux), ibansConfirmes, ibansFaux);
   // Cet IBAN a été vérifié pour un AUTRE SIREN, puis ne l'est plus : au moins orange, jamais vert.
   const iban = ibanFacture(f), siren = f.fournisseur_siren ?? sirenDe(f.extraction);
-  if (r.etat === 'ok' && iban && siren && confirmationsDe(ibansConfirmes, iban).some((c) => c.revoque_le && c.siren !== siren)) return { ...r, etat: 'alerte', phrase: 'Cet IBAN a été vérifié pour un autre fournisseur, puis ne l’est plus : appelle avant d’accepter.' };
+  if (r.etat === 'ok' && iban && siren && confirmationsDe(ibansConfirmes, iban).some((c) => c.revoque_le && c.siren !== siren)) return { ...r, etat: 'alerte', phrase: `Ancienne vérification chez un autre fournisseur${APPELER}` };
   return r;
 }
 // ---------- A80 (migration 041) : IBAN déclaré faux chez un autre fournisseur ----------
@@ -364,9 +374,9 @@ export function ibanFauxAilleurs(f, ibansFaux) {
 }
 function phraseFauxAilleurs(f, declaration) {
   const le = declaration.declare_le ? ` le ${dateFr(declaration.declare_le)}` : '';
-  if (f.fournisseur_siren) return `Cet IBAN a été déclaré faux pour un autre fournisseur${le} : appelle avant d’accepter.`;
-  if (sirenDe(f.extraction)) return `Cet IBAN a été déclaré faux pour un fournisseur${le}, et le SIRET de cette facture n’est pas encore rattaché à un fournisseur : appelle avant d’accepter.`;
-  return `Cet IBAN a été déclaré faux pour un fournisseur${le}, et le SIRET de cette facture n’a pas été lu : appelle avant d’accepter.`;
+  if (f.fournisseur_siren) return `IBAN déclaré faux chez un autre fournisseur${le}${APPELER}`;
+  if (sirenDe(f.extraction)) return `IBAN déclaré faux${le} ; SIRET de la facture non rattaché${APPELER}`;
+  return `IBAN déclaré faux${le} ; SIRET de la facture non lu${APPELER}`;
 }
 
 function partage(f, ailleurs, memeFournisseur, ibansConfirmes, ibansFaux) {
@@ -377,25 +387,25 @@ function partage(f, ailleurs, memeFournisseur, ibansConfirmes, ibansFaux) {
   const declaration = ibanFauxAilleurs(f, ibansFaux);
   if (declaration) return { ...base, etat: 'anomalie', confirmation: CONFIRMATION_IBAN_FAUX_AILLEURS, phrase: phraseFauxAilleurs(f, declaration) };
   const siren = f.fournisseur_siren ?? sirenDe(f.extraction);
-  if (!siren) return { ...base, etat: 'indisponible', phrase: 'SIRET du fournisseur non lu : impossible de savoir si cet IBAN appartient à un autre fournisseur.' };
+  if (!siren) return { ...base, etat: 'indisponible', phrase: PHRASE_SIRET_NON_LU };
   // Cet IBAN est vérifié (vérification active) pour un AUTRE SIREN : anomalie, quoi qu'il arrive aux factures.
-  if (confirmationsDe(ibansConfirmes, iban).some((c) => !c.revoque_le && c.siren !== siren)) return { ...base, etat: 'anomalie', phrase: 'Cet IBAN est vérifié pour un autre fournisseur : appelle avant d’accepter.' };
+  if (confirmationsDe(ibansConfirmes, iban).some((c) => !c.revoque_le && c.siren !== siren)) return { ...base, etat: 'anomalie', phrase: `IBAN vérifié chez un autre fournisseur${APPELER}` };
   // Filet d'avant A80 (IBAN lu seulement dans l'extraction, SIREN lu seulement dans l'extraction) : rouge aussi, sans le repère (la base ne l'exige pas).
-  if ((ibansFaux ?? []).some((d) => normaliserIban(d.iban) === iban && d.siren !== siren)) return { ...base, etat: 'anomalie', phrase: 'Cet IBAN a été déclaré faux pour un autre fournisseur : appelle avant d’accepter.' };
-  if (ailleurs === null) return { ...base, etat: 'indisponible', aConfirmer: true, phrase: 'Vérification indisponible : la recherche de cet IBAN chez d’autres fournisseurs a échoué ou est incomplète. Réessaie avant d’accepter.' };
+  if ((ibansFaux ?? []).some((d) => normaliserIban(d.iban) === iban && d.siren !== siren)) return { ...base, etat: 'anomalie', phrase: `IBAN déclaré faux chez un autre fournisseur${APPELER}` };
+  if (ailleurs === null) return { ...base, etat: 'indisponible', aConfirmer: true, phrase: 'Non contrôlé : recherche chez les autres fournisseurs incomplète, réessayer' };
   const autres = ailleurs.filter((a) => a.id !== f.id && a.fournisseur_siren && a.fournisseur_siren !== siren && normaliserIban(a.iban_normalise) === iban);
-  if (autres.length === 0) return { ...base, etat: 'ok', phrase: 'Cet IBAN n’apparaît sur aucune facture d’un autre fournisseur.' };
+  if (autres.length === 0) return { ...base, etat: 'ok', phrase: 'Chez aucun autre fournisseur' };
   const acceptees = autres.filter((a) => a.statut === 'acceptee');
   if (acceptees.length > 0) {
     // Les noms cités viennent seulement des factures acceptées (jamais d'une facture à valider ou refusée).
     const noms = [...new Set(acceptees.map((a) => a.fournisseur?.trim()).filter((x) => !!x))];
     const qui = noms.length ? ` (${noms.slice(0, 2).join(', ')})` : '';
-    return { ...base, etat: 'anomalie', phrase: `Cet IBAN apparaît aussi sur une facture acceptée d’un autre fournisseur${qui} : appelle avant d’accepter.` };
+    return { ...base, etat: 'anomalie', phrase: `Sur une facture acceptée d’un autre fournisseur${qui}${APPELER}` };
   }
-  if (autres.some((a) => a.statut === 'a_valider')) return { ...base, etat: 'alerte', phrase: 'Cet IBAN apparaît aussi sur une facture encore à valider d’un autre fournisseur : appelle avant d’accepter.' };
+  if (autres.some((a) => a.statut === 'a_valider')) return { ...base, etat: 'alerte', phrase: `Sur une facture à valider d’un autre fournisseur${APPELER}` };
   const titulaireConnu = !!memeFournisseur && memeFournisseur.some((a) => a.id !== f.id && a.statut === 'acceptee' && normaliserIban(a.iban_normalise) === iban);
-  if (titulaireConnu) return { ...base, etat: 'ok', phrase: 'Cet IBAN est déjà celui de ce fournisseur (facture acceptée) ; la facture d’un autre fournisseur qui le porte a été refusée.' };
-  return { ...base, etat: 'alerte', phrase: 'Cet IBAN figure sur une facture refusée d’un autre fournisseur : appelle avant d’accepter.' };
+  if (titulaireConnu) return { ...base, etat: 'ok', phrase: 'IBAN de ce fournisseur ; l’autre facture est refusée' };
+  return { ...base, etat: 'alerte', phrase: `Sur une facture refusée d’un autre fournisseur${APPELER}` };
 }
 
 // ---------- 9. Lignes ----------
@@ -405,29 +415,25 @@ function partage(f, ailleurs, memeFournisseur, ibansConfirmes, ibansFaux) {
  *  Vert : lignes lues et somme égale au total HT. Orange (jamais rouge) : somme différente. Pour un avoir, la valeur absolue de la somme est comparée au total HT. */
 export function controleLignes(f, lignes) {
   const base = { id: 'lignes', titre: 'Lignes' };
-  if (lignes === null) return { ...base, etat: 'indisponible', aConfirmer: true, phrase: 'Vérification indisponible : les lignes de cette facture n’ont pas pu être lues. Réessaie avant d’accepter.' };
+  if (lignes === null) return { ...base, etat: 'indisponible', aConfirmer: true, phrase: 'Non contrôlé : lignes illisibles, réessayer' };
   const etat = f.lignes_etat;
-  if (etat !== 'non_lues' && etat !== 'lues' && etat !== 'somme_ecart') return { ...base, etat: 'indisponible', aConfirmer: true, phrase: 'Vérification indisponible : l’état de lecture des lignes est inconnu. Compare avec le PDF avant d’accepter.' };
-  if (etat === 'non_lues') return { ...base, etat: 'indisponible', phrase: 'Lignes non lues : le détail des articles n’a pas pu être lu sur cette facture.' };
+  if (etat !== 'non_lues' && etat !== 'lues' && etat !== 'somme_ecart') return { ...base, etat: 'indisponible', aConfirmer: true, phrase: 'Non contrôlé : état des lignes inconnu' };
+  if (etat === 'non_lues') return { ...base, etat: 'indisponible', phrase: 'Lignes non lues' };
   // État « lues » ou « somme_ecart » mais aucune ligne en base : incohérent, jamais vert.
-  if (lignes.length === 0) return { ...base, etat: 'indisponible', aConfirmer: true, phrase: 'Les lignes de cette facture sont annoncées comme lues, mais aucune n’a pu être affichée : compare avec le PDF avant d’accepter.' };
-  if (f.montant_ht == null || f.lignes_somme_ht == null) return { ...base, etat: 'indisponible', aConfirmer: true, phrase: 'Lignes lues, mais le total HT n’a pas pu être lu : comparaison impossible. Compare avec le PDF.' };
-  if (etat === 'lues') return { ...base, etat: 'ok', phrase: `${lignes.length} ligne${lignes.length > 1 ? 's' : ''} lue${lignes.length > 1 ? 's' : ''} : leur somme correspond au total HT.` };
-  if (f.lignes_somme_ht == null || f.montant_ht == null) return { ...base, etat: 'alerte', phrase: 'La somme des lignes ne correspond pas au total HT.' };
+  if (lignes.length === 0) return { ...base, etat: 'indisponible', aConfirmer: true, phrase: 'Non contrôlé : lignes annoncées mais absentes' };
+  if (f.montant_ht == null || f.lignes_somme_ht == null) return { ...base, etat: 'indisponible', aConfirmer: true, phrase: 'Non contrôlé : total HT non lu' };
+  if (etat === 'lues') return { ...base, etat: 'ok', phrase: `${lignes.length} ligne${lignes.length > 1 ? 's' : ''} = total HT` };
+  if (f.lignes_somme_ht == null || f.montant_ht == null) return { ...base, etat: 'alerte', phrase: 'Somme des lignes ≠ total HT' };
   const ecart = Math.abs(Math.round(Math.abs(f.lignes_somme_ht) * 100) - Math.round(Math.abs(f.montant_ht) * 100)) / 100;
-  return { ...base, etat: 'alerte', phrase: `La somme des lignes ne correspond pas au total HT : écart de ${euros(ecart)}.` };
+  return { ...base, etat: 'alerte', phrase: `Somme des lignes ≠ total HT (écart ${euros(ecart)})` };
 }
-
-// ---------- Vérifications pas encore développées ----------
-export const CONTROLES_BIENTOT = ['Taux de TVA', 'Dates', 'N° de TVA intracommunautaire']
-  .map((titre) => ({ id: `bientot-${normaliser(titre).replace(/ /g, '-')}`, titre, etat: 'indisponible', phrase: 'Bientôt disponible.', bientot: true }));
 
 /** Message qui explique pourquoi la lecture automatique n'a rien donné (null si tout va bien). */
 export function problemeLecture(f) {
-  if (f.extraction_erreur === 'lecture non branchée') return 'La lecture automatique n’est pas encore faite : reviens dans quelques minutes.';
-  if (f.extraction_erreur === 'pdf_trop_gros') return 'PDF trop gros pour la lecture automatique : à vérifier à la main.';
-  if (f.extraction_erreur) return 'La lecture automatique a échoué : à vérifier à la main.';
-  if (!f.extraction) return 'Analyse non disponible pour cette facture.';
+  if (f.extraction_erreur === 'lecture non branchée') return 'Pas encore lue : revenir dans quelques minutes';
+  if (f.extraction_erreur === 'pdf_trop_gros') return 'PDF trop gros : non lu';
+  if (f.extraction_erreur) return 'Lecture automatique en échec';
+  if (!f.extraction) return 'Facture non analysée';
   return null;
 }
 
@@ -445,26 +451,22 @@ export function controlerFacture(f, memeFournisseur, ailleursIban, lignes, ibans
   return [...lues, doublon, ...ibans.map((c) => (probleme ? { ...c, phrase: probleme } : c)), controleLignes(f, lignes)];
 }
 
-/** Phrase de synthèse en haut des vérifications. Ne dit jamais « facture sûre ». `decidee` : facture déjà acceptée ou refusée (plus de « avant d’accepter »). */
+/** Phrase de synthèse en haut des vérifications. Ne dit jamais « facture sûre ». `decidee` : facture déjà acceptée ou refusée. */
 export function synthese(controles, decidee = false) {
-  const actifs = controles.filter((c) => !c.bientot);
-  const anomalies = actifs.filter((c) => c.etat === 'anomalie').length;
-  const points = anomalies + actifs.filter((c) => c.etat === 'alerte' || (c.aConfirmer && c.etat === 'indisponible')).length;
-  const grises = actifs.filter((c) => c.etat === 'indisponible' && !c.aConfirmer).length;
-  if (points > 0) return `${points} point${points > 1 ? 's' : ''} ${decidee ? `d’attention relevé${points > 1 ? 's' : ''} par l’outil` : 'à vérifier avant d’accepter'}${anomalies > 0 ? ` (dont ${anomalies} anomalie${anomalies > 1 ? 's' : ''})` : ''}.`;
-  if (grises === actifs.length && points === 0) return 'Aucune vérification n’a pu être faite : regarde la facture à la main.';
-  if (grises > 0) return `Aucun point d’attention détecté par l’outil, mais ${grises} vérification${grises > 1 ? 's n’ont' : ' n’a'} pas pu être faite${grises > 1 ? 's' : ''}.`;
-  return 'Aucun point d’attention détecté par l’outil.';
+  const anomalies = controles.filter((c) => c.etat === 'anomalie').length;
+  const points = anomalies + controles.filter((c) => c.etat === 'alerte' || (c.aConfirmer && c.etat === 'indisponible')).length;
+  const grises = controles.filter((c) => c.etat === 'indisponible' && !c.aConfirmer).length;
+  const s = (n) => (n > 1 ? 's' : '');
+  if (points > 0) return `${points} point${s(points)} ${decidee ? `relevé${s(points)}` : 'à vérifier'}${anomalies > 0 ? ` (dont ${anomalies} anomalie${s(anomalies)})` : ''}`;
+  if (grises === controles.length) return 'Aucun contrôle possible : voir la facture';
+  if (grises > 0) return `Aucun point relevé ; ${grises} contrôle${s(grises)} non fait${s(grises)}`;
+  return 'Aucun point relevé';
 }
 
-/** Une fois la facture décidée (acceptée ou refusée), les conseils « … avant d’accepter » n'ont plus de sens : ils sont retirés de la phrase, le constat reste (correction du 28/11/2026).
+/** Une fois la facture décidée (acceptée ou refusée), les conseils (« appeler le fournisseur », « réessayer ») n'ont plus de sens : ils sont retirés, le constat reste.
  *  Seul le texte change : l'état (vert, orange, rouge, gris) de chaque contrôle est gardé. */
 export function phraseApresDecision(phrase) {
-  return phrase
-    .replace(/ : appelle(?:-le)?(?: sur un numéro que tu connais déjà)? avant d’accepter\./, '.')
-    .replace(/\.? Appelle-le sur un numéro que tu connais déjà avant d’accepter\./, '.')
-    .replace(/ Réessaie avant d’accepter\./, '')
-    .replace(/ avant d’accepter\./, '.');
+  return phrase.replace(APPELER, '').replace(/, réessayer$/, '');
 }
 export const controlesApresDecision = (controles) => controles.map((c) => ({ ...c, phrase: phraseApresDecision(c.phrase) }));
 
@@ -477,7 +479,7 @@ export const ALERTES_MAX = 20;
 /** Alertes réellement affichées : les vérifications actives en orange (« alerte ») ou rouge (« anomalie »), et les grises « à confirmer » (vérification impossible sur un point grave : orange). Les autres grises sont ignorées. */
 export function alertesAffichees(controles) {
   return controles
-    .filter((c) => !c.bientot && (c.etat === 'alerte' || c.etat === 'anomalie' || c.aConfirmer))
+    .filter((c) => (c.etat === 'alerte' || c.etat === 'anomalie' || c.aConfirmer))
     .map((c) => ({ code: c.id.slice(0, TEXTE_MAX), niveau: c.etat === 'anomalie' ? 'rouge' : 'orange', message: (c.phrase.startsWith(c.titre) ? c.phrase : `${c.titre} : ${c.phrase}`).slice(0, TEXTE_MAX) }))
     .slice(0, ALERTES_MAX);
 }

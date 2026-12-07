@@ -253,7 +253,7 @@ Liste vivante : `.github/A-FAIRE.md` (parties « modules Achats »). En bref :
 - ouverture aux clients (réglage de la base par client, règle de la plateforme pour `base_parametres`, fonction du badge côté plateforme) ;
 - essai de bout en bout avec un vrai badge (tout est testé avec un faux réseau) ;
 - droit d'accès du compte de service dédié à la fonction du badge ;
-- pastille « Destinataire » des factures (reste « indisponible ») ;
+- (fait le 07/12/2026) contrôle « Destinataire » des factures : il lit Réglages > Mon espace > Identité légale (SIREN obligatoire), l’ancien champ `identite_destinataire` en secours et pour ses noms acceptés et mots d’adresse ; écran et assistant. Les textes de « Nos contrôles » sont courts, sans lignes « Bientôt » ;
 - favoris : la nouvelle table remplace les anciennes étoiles, qui sont à refaire.
 - application Factures : modifier le nom, le SIREN, l'adresse et l'e-mail d'un fournisseur depuis sa fiche (aucune action serveur n'existe pour cela), historique d'IBAN avec « changé par qui », modification d'un article ; le bâtiment du village et le menu ouvrent encore la liste, pas l'appli.
 

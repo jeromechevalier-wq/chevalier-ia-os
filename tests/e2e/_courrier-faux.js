@@ -188,8 +188,8 @@ export async function poserFauxCourrier(page, options = {}) {
     window.__accesBase = { fetchImpl, jeton: 'jeton-fictif', claims: { role: 'authenticated', espace_base: 'espace-essai' } };
   }, { pieces: options.pieces ?? PIECES(), etiquettes: options.etiquettes ?? ETIQUETTES, boites: options.boites ?? [BOITE_OK], regles: options.regles ?? REGLES(), sansPiece: options.sansPiece ?? SANS_PIECE(), opts: { ...options, pieces: undefined, etiquettes: undefined, boites: undefined, regles: undefined, sansPiece: undefined } });
   // Le fichier signé (PDF fictif) : servi sans passer par le réseau réel.
-  // Avec `examinerAchats`, un VRAI petit PDF d'une page (sinon le lecteur de l'Examiner affiche « PDF illisible »).
-  const pdf = options.examinerAchats ? pdfFictif() : Buffer.from('%PDF-1.4\n%%EOF');
+  // Un VRAI petit PDF d'une page : l'écran de tri (et l'Examiner) l'affichent dès l'arrivée. `pdfIllisible` : des octets qui ne sont pas un PDF.
+  const pdf = options.pdfIllisible ? Buffer.from('ceci n’est pas un PDF') : pdfFictif();
   await page.route('**/storage/v1/object/sign/**', (route) => route.fulfill({ status: 200, contentType: 'application/pdf', headers: { 'access-control-allow-origin': '*' }, body: pdf }));
 }
 /** Un petit PDF d'une page, fabriqué ici (copie de `pdfFictif()` de achatsfactures-examiner.spec.js, non exporté). */

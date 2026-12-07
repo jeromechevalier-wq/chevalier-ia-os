@@ -139,12 +139,12 @@ test('8.5 un e-mail sans pièce n’apparaît pas ; une pièce non gardée, un e
   await capturer(page, '8.5-pieces-non-gardees');
 });
 
-test('8.6 « Proposition » : pastille d’étiquette et « règle n° … » ; sinon « Pas de proposition » ; jamais une case vide', async ({ page }) => {
+test('8.6 « Proposition » : pastille d’étiquette et la règle en mots ; sinon « Pas de proposition » ; jamais une case vide', async ({ page }) => {
   await ouvrirListe(page);
   await page.locator('[data-pastille="tous"]').click();
   const p1 = page.locator('tr[data-piece="p1"] [data-role="proposition"]');
   await expect(p1.locator('.badge')).toHaveText('Facture');
-  await expect(p1.locator('.courrier-regle')).toHaveText('règle n° 3');
+  await expect(p1.locator('.courrier-regle')).toHaveText('l’objet commence par « FA- »');
   await expect(page.locator('tr[data-piece="p5"] [data-role="proposition"]')).toHaveText('Pas de proposition');
   await expect(page.locator('tr[data-piece="p6"] [data-role="proposition"]')).toHaveText('Pas de proposition');
   const vides = await page.locator('td[data-role="proposition"]').evaluateAll((tds) => tds.filter((t) => !t.textContent.trim()).length);

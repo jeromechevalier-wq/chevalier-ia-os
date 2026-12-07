@@ -84,8 +84,8 @@ Restent (N3-C pour les autres modules ; les textes des bulles sont dans le brief
 - **Mon espace d'une maison (PR 730, 27/11/2026)** : nom et logo ouverts aux comptes du client, avec une ligne de journal : FAIT (accord de Jérôme du 27/11/2026, PR « nom et logo par les comptes du client »).
 - **Écart Jérôme/clients (règle du 18/10)** : formulaire nom + logo seulement dans une maison (chez Jérôme, Mon espace reste en lecture seule) : à traiter à l'audit des écarts.
 - **Identité légale (A7, 30/11/2026)** : absente sur la plateforme des clients (à ajouter par la fonction `espaceReglages`, rangée dans `clients/<espace>` ; demande le oui de Jérôme et un déploiement).
-- **Contrôle « Destinataire » des Achats** : il lit encore `ecran.identite_destinataire` ; le brancher sur `reglages_maison/identite` (J5, PR juste après A7, ancien champ en secours ; le contrôle ne bloque jamais l'acceptation, condition de Jérôme du 30/11).
-- **Clé de Luhn en double** (`js/modules/achatsfactures/controles.js`, `js/modules/achatscommun/identite-espace.js`, `js/os/identite-legale.js`) : à factoriser.
+- **Contrôle « Destinataire » des Achats** (J5, fait le 07/12/2026) : lit Réglages > Mon espace > Identité légale, l'ancien champ `identite_destinataire` en secours ; écran et assistant. **Absent chez les clients de la plateforme**, comme tout le module Achats. Reste : publier les fonctions de la maison concernée (accord de Jérôme) pour que l'assistant la lise.
+- **Clé de Luhn en double** (`js/modules/achatsfactures/controles.js`, `js/modules/achatscommun/identite-destinataire.js`, `js/os/identite-legale.js`) : à factoriser.
 
 | N° | À faire | État |
 |---|---|---|

@@ -151,6 +151,9 @@ for (const [source, copie] of COPIES_ACHATS) {
 }
 console.log('functions/partage/achats-logique.js, achats-controles.js, achats-decision.js, achats-agences.js, achats-pastilles.js et achats-upload.js mis à jour (copies de js/modules/achatsfactures/, imports réécrits)');
 
+// J5 (07/12/2026) : l'identité attendue du destinataire, même règle à l'écran et pour l'assistant (fichier pur, sans import).
+copyFileSync(join(racine, 'js', 'modules', 'achatscommun', 'identite-destinataire.js'), join(destination, 'achats-identite.js'));
+
 // C12 (01/12/2026) : « ⓘ voir le calcul » du surcoût en deux montants. L'assistant (lister_hausses_achat) dit les MÊMES étapes, les mêmes mots et les mêmes arrondis
 // que l'écran : js/modules/achatscommun/calcul-surcout.js et ses deux seules dépendances, copiés à plat dans functions/partage/ (imports réécrits). Jamais lettres.js
 // (l'assistant nomme les fournisseurs). PAS vers la plateforme clients (functions/src/base/ n'y existe pas : pas de Cloud SQL).
