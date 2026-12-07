@@ -6,6 +6,7 @@ import { fileURLToPath } from 'node:url';
 import { test, expect, connecter, ecrireDocument } from './outils.js';
 import { FICHE, poserFauxReseau } from './_faux-reseau-factures-onglets.js';
 import { premiereLigneVisible, premiereLigneSousLesOnglets } from './_premiere-ligne.js';
+import { deplierTout } from './_deplier.js';
 
 const DOSSIER = fileURLToPath(new URL('./captures/articles-onglets/', import.meta.url));
 const capture = (page, nom, options = {}) => page.screenshot({ path: `${DOSSIER}${nom}.png`, animations: 'disabled', ...options });
@@ -128,7 +129,7 @@ async function demarrer(page, { ancienne = false, route = 'achatsarticles/liste'
   await connecter(page, undefined, { route });
 }
 async function attendreListe(page) {
-  await expect(ligne(page, 'a1')).toBeVisible();
+  await deplierTout(page); await expect(ligne(page, 'a1')).toBeVisible();
 }
 async function attendreFiche(page) {
   await expect(page.locator(`${FICHE_AR} [data-role="conclusion"]`)).toBeVisible();
@@ -423,7 +424,7 @@ test('B9 (suite) l’adresse de la liste ouverte à froid ne piège pas d’ongl
   await ligne(page, 'a1').locator('td').nth(2).click();
   await attendreFiche(page);
   await ongletListe(page).click();
-  await expect(ligne(page, 'a1')).toBeVisible();
+  await deplierTout(page); await expect(ligne(page, 'a1')).toBeVisible();
   expect(await hash(page)).toMatch(/^#\/achatsarticles\/liste/);
   await onglets(page).filter({ hasText: /^Ciment gris/ }).click();
   await attendreFiche(page);

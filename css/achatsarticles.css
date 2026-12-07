@@ -123,7 +123,21 @@ body:has(.avec-barre) .toasts { bottom: 7.5em; }
 
 /* Filtre « Rapprochés » : une ligne par association. Les fournisseurs sont l'un sous l'autre, noms complets. */
 .association-refs { display: block; font-size: var(--fs-menu); overflow-wrap: anywhere; }
-.association-fournisseur { display: block; overflow-wrap: anywhere; }
+/* Tableau à déplier : le triangle (ou le « ↳ » d'une ligne dépliée) dans une marge de même largeur, pour aligner les noms. */
+.arbre-nom { display: flex; align-items: flex-start; gap: var(--esp-2); min-width: 0; }
+.arbre-nom > div { flex: 1 1 0; min-width: 0; }
+.arbre-nom .lien-ligne { max-width: 100%; }
+.arbre-nom .cellule-nom { display: block; min-width: 0; } /* crm.css réserve 170px : avec le triangle, la colonne n'a plus cette place */
+.arbre-triangle, .arbre-marge { flex: none; inline-size: 24px; }
+.arbre-triangle { display: inline-grid; place-items: center; block-size: 24px; background: none; border: 0; padding: 0; color: var(--texte2); cursor: pointer; border-radius: var(--rayon); }
+.arbre-triangle:hover { background: var(--survol); color: var(--texte); }
+.arbre-marge { text-align: center; color: var(--texte2); }
+.arbre-enfant { padding-inline-start: var(--esp-4); }
+.arbre-enfant .lien-ligne { color: var(--texte2); }
+.arbre-sous { display: block; }
+/* Sous un article interne retenu, un article qui ne passe pas la recherche ou les filtres reste là, grisé et dit « hors filtre ». */
+.ligne-hors-filtre td, .ligne-hors-filtre .cellule-nom, .arbre-enfant .lien-ligne { color: var(--texte2); }
+.ligne-hors-filtre .badge, .ligne-hors-filtre .pastille-poids { filter: grayscale(1); }
 .ligne-association .cellule-nom { overflow-wrap: anywhere; }
 
 /* L1 (ordinateur) : largeurs FIXES, les mêmes dans les trois vues (« À rapprocher », « Suggestions IA à valider », « Rapprochés ») et sans filtre : la colonne des cases
@@ -175,10 +189,6 @@ body:has(.avec-barre) .toasts { bottom: 7.5em; }
   .dg-refus-ligne .bouton { min-height: 44px; }
   .vues-et-poids { width: 100%; }
   .vues-et-poids .filtres-rapides { width: 100%; }
-  /* Vue « une ligne par association » : carte empilée, sans colonne de cases. */
-  .tableau-associations tr.ligne-association { display: grid; grid-template-columns: minmax(0, 1fr); align-items: start; }
-  .tableau-associations .cellule-coche { display: none; }
-  .tableau-associations td:not(.cellule-coche) { grid-column: 1; min-width: 0; }
   .barre-action-articles { padding: var(--esp-4) var(--esp-5); padding-bottom: calc(var(--esp-4) + env(safe-area-inset-bottom, 0px)); }
   .barre-action-articles .bouton { min-height: 44px; flex: 1 1 auto; justify-content: center; }
 }

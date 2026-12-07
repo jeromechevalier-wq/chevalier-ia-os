@@ -3,6 +3,7 @@ import { fileURLToPath } from 'node:url';
 import { test, expect, connecter, ecrireDocument, jour } from './outils.js';
 import { FICHE, DONNEES, installerFausseBase } from './_faux-base-articles.js';
 import { poserFauxPreferences } from './_faux-preferences.js';
+import { deplierTout } from './_deplier.js';
 
 const DOSSIER = fileURLToPath(new URL('./captures/achatsarticles-vues/', import.meta.url));
 const capturer = (page, nom) => page.screenshot({ path: `${DOSSIER}${nom}.png`, animations: 'disabled' });
@@ -24,6 +25,7 @@ async function ouvrir(page, { tables = AVEC_NEGOCIATIONS(), preferences = [], ..
   await installerFausseBase(page, { tables, ...options });
   await connecter(page, undefined, { route: 'achatsarticles/liste' });
   await expect(page.getByRole('heading', { name: 'Articles', level: 1 })).toBeVisible();
+  await deplierTout(page);
   await expect(page.locator('tr[data-article]').first()).toBeVisible();
 }
 const choisirVue = async (page, nom) => { await page.locator('[data-action="ouvrir-vues"]').click(); await page.locator('#menu-vues').getByRole('menuitem', { name: new RegExp(`^${nom}\\s*\\d*$`) }).click(); };
@@ -86,7 +88,7 @@ test('V4 la recherche reste d’une vue à l’autre ; « Terminé » se coche d
   await expect(page.locator('tr[data-article="a7"] [data-role="statut-article"]')).toHaveText('Terminé');
 });
 
-test('V5 « Colonnes » d’une vue ne change pas l’autre ; le tableau « Rapprochés » grise le bouton avec sa raison', async ({ page }) => {
+test('V5 « Colonnes » d’une vue ne change pas l’autre ; « Rapprochés » garde les colonnes choisies', async ({ page }) => {
   await ouvrir(page);
   await choisirVue(page, 'Négociations');
   await page.locator('[data-action="colonnes"]').click();
@@ -98,8 +100,8 @@ test('V5 « Colonnes » d’une vue ne change pas l’autre ; le tableau « Rapp
   await choisirVue(page, 'Articles');
   await expect.poll(() => entetes(page)).toEqual(['article', 'fournisseur', 'prix', 'achete', 'surcout', 'rapprochement']);
   await page.locator('[data-filtre="valide"]').click();
-  await expect(page.locator('[data-action="colonnes"]')).toBeDisabled();
-  await expect(page.locator('[data-action="colonnes"]')).toHaveAttribute('title', /colonnes fixes/);
+  await expect(page.locator('[data-action="colonnes"]')).toBeEnabled();
+  await expect.poll(() => entetes(page)).toEqual(['article', 'fournisseur', 'prix', 'achete', 'surcout', 'rapprochement']);
   await capturer(page, 'V6-rapproches');
 });
 
@@ -150,13 +152,17 @@ async function filtrerTermine(page) {
   await page.getByRole('button', { name: 'Appliquer' }).click();
 }
 
-test('V10 « Rapprochés » : le filtre d’état n’est ni appliqué ni compté, et l’export suit l’écran', async ({ page }) => {
+test('V10 « Rapprochés » : le filtre d’état s’y applique comme ailleurs (mêmes colonnes), et l’export suit l’écran', async ({ page }) => {
   await ouvrir(page);
   await filtrerTermine(page);
   await expect(page.locator('tr[data-article]')).toHaveCount(1);
   await page.locator('[data-filtre="valide"]').click();
-  await expect(page.locator('[data-action="colonnes"]')).toBeDisabled();
-  await expect(page.locator('[data-action="ouvrir-filtres"] .compteur-filtres')).toHaveText('1');
+  await expect(page.locator('[data-action="colonnes"]')).toBeEnabled();
+  await expect(page.locator('[data-action="ouvrir-filtres"] .compteur-filtres')).toHaveText('2');
+  await expect(page.getByText('Aucun article ne correspond à ta recherche ou à tes filtres.')).toBeVisible();
+  await page.getByRole('button', { name: 'Voir toutes les lignes' }).click();
+  await expect(page.locator('[data-action="ouvrir-filtres"] .compteur-filtres')).toHaveCount(0);
+  await page.locator('[data-filtre="valide"]').click();
   const attente = page.waitForEvent('download');
   await page.locator('[data-action="exporter-articles"]').click();
   await attente;
