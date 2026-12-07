@@ -7,7 +7,7 @@ export const TYPE_LISTE_FOURNISSEURS = 'fournisseur';
 
 export const VUES_FOURNISSEURS = Object.freeze([
   Object.freeze({ id: 'tous', nom: 'Tous les fournisseurs', statuts: Object.freeze([]), tri: null }), // tri : la préférence de la personne ; colonnes : toutes
-  Object.freeze({ id: 'negociations', nom: 'Négociations', statuts: Object.freeze([...STATUTS_EN_COURS]), tri: Object.freeze({ critere: 'nouvelles', sens: 'desc' }), colonnes: Object.freeze(['fournisseur', 'negociation', 'nouvelles']) }),
+  Object.freeze({ id: 'negociations', nom: 'Négociations', statuts: Object.freeze([...STATUTS_EN_COURS]), tri: Object.freeze({ critere: 'nouvelles', sens: 'desc' }), colonnes: Object.freeze(['fournisseur', 'negociation', 'nouvelles', 'hausse']) }),
 ]);
 export const vueParId = (id) => VUES_FOURNISSEURS.find((v) => v.id === id) ?? null;
 

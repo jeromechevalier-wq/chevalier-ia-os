@@ -4,19 +4,18 @@ import { STATUTS_FOURNISSEUR, LIBELLES_STATUT } from '../achatscommun/statuts-fo
 import { BULLE_SANS_NOUVELLES_ILLISIBLE } from '../achatscommun/negociations.js';
 import { TEXTES_SUIVI } from '../achatscommun/negociation-fournisseur-suivi.js';
 import { libelleAvecSurvol } from '../achatscommun/noms-courts.js';
-import { formater } from '../achatscommun/formats-prix.js';
+import { LIBELLE_HAUSSE, texteHausse, raisonHausse, bulleHausse } from '../achatscommun/hausse-an.js';
 import { etiquetteTest } from '../achatscommun/essai.js';
-import { carteKanban, texteArticles, BULLE_MONTANT, TEXTE_COLONNE_VIDE, TEXTE_COLONNE_CACHEE } from './kanban.js';
+import { carteKanban, texteArticles, TEXTE_COLONNE_VIDE, TEXTE_COLONNE_CACHEE } from './kanban.js';
 
 const jourMois = (v) => new Intl.DateTimeFormat('fr-FR', { day: '2-digit', month: '2-digit', timeZone: 'Europe/Paris' }).format(new Date(v));
 
-/** La ligne « ≈ 100 € par an » : « … » pendant la lecture, « – ⓘ » avec la raison si aucun article n'est calculable. */
+/** La ligne « Hausse sur un an : ≈ 100 € » : « … » pendant la lecture, « – ⓘ » avec la raison si aucun article n'est calculable. */
 function ligneMontant(c, enLecture) {
-  if (enLecture) return h('span', { class: 'carte-sous', role: 'status', dataset: { role: 'montant' } }, '…');
-  if (c.total === null) return h('span', { class: 'carte-sous', dataset: { role: 'montant' } }, valeurManquante(`${c.raisons.join(' ; ')}.`, '€ par an'));
-  const total = Math.round(c.total);
-  const bulle = c.sansCalcul ? `${BULLE_MONTANT} ${texteArticles(c.sansCalcul)} sans calcul : ${c.raisons.join(' ; ')}.` : BULLE_MONTANT;
-  return h('span', { class: 'carte-sous', dataset: { role: 'montant' } }, `${total ? '≈ ' : ''}${formater(total, 'euros0')} par an${c.sansCalcul ? ` · ${c.sansCalcul} sans calcul` : ''}`, iconeInfo(bulle, '€ par an'));
+  const ligne = (...contenu) => h('span', { class: 'carte-sous', dataset: { role: 'montant' } }, `${LIBELLE_HAUSSE} : `, ...contenu);
+  if (enLecture) return h('span', { class: 'carte-sous', role: 'status', dataset: { role: 'montant' } }, `${LIBELLE_HAUSSE} : …`);
+  if (c.total === null) return ligne(valeurManquante(raisonHausse(c), LIBELLE_HAUSSE));
+  return ligne(`${texteHausse(c.total)}${c.sansCalcul ? ` · ${c.sansCalcul} sans calcul` : ''}`, iconeInfo(bulleHausse(c), LIBELLE_HAUSSE));
 }
 
 function carte({ f, statut, articles, details, enLecture, essai, surOuverture }) {

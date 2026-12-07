@@ -129,7 +129,7 @@ test('SU6 le fichier exporté porte la colonne « Surcoût sur un an » (chiffre
   const [telechargement] = await Promise.all([page.waitForEvent('download'), page.locator('[data-action="exporter-articles"]').click()]);
   const contenu = await readFile(await telechargement.path(), 'utf8');
   expect(contenu).toContain(';Surcoût sur un an;Remarque surcoût');
-  expect(contenu).toMatch(/Planche sapin 27x200;[^\r\n]*;247;\r?\n/); // exact, pas arrondi à la dizaine
+  expect(contenu).toMatch(/Planche sapin 27x200;[^\r\n]*;247;;;[^\r\n]*\r?\n/); // exact, pas arrondi à la dizaine (puis les deux colonnes « Avoir envisageable »)
   expect(contenu).toMatch(/Colle bois;[^\r\n]*;;Pas de comparaison/);
 });
 

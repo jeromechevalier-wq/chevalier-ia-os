@@ -47,7 +47,7 @@ export const nomSimple = (x, groupes) => (sansEquivalent(x, groupes) ? x.referen
  * `entier: false` (adresse d'un seul article) : seule la ligne demandée est sous son article interne.
  * Rend [{ type: 'groupe', id, groupe, enfants, horsFiltre } | { type: 'article', id, x, nom }].
  */
-export function construireArbre({ liste, passants, associations = null, entier = true, tri, statuts, valeurSurcoutArticle = () => null, valeurSurcoutGroupe = () => null }) {
+export function construireArbre({ liste, passants, associations = null, entier = true, tri, statuts, valeurSurcoutArticle = () => null, valeurSurcoutGroupe = () => null, valeurAvoirArticle = () => null, valeurHausseArticle = () => null }) {
   const groupes = groupesDe(liste);
   const retenues = associations ? new Set(associations.map((l) => l.referenceId)) : null;
   const passe = new Set(passants.map((x) => x.article.id));
@@ -63,18 +63,18 @@ export function construireArbre({ liste, passants, associations = null, entier =
     const g = groupes.get(id);
     const membres = entier ? g.articles : g.articles.filter((x) => passe.has(x.article.id));
     const parId = new Map(membres.map((x) => [x.article.id, x]));
-    const enfants = trierAvecNegociation(surPrixAffiche(membres), tri, statuts, valeurSurcoutArticle).map((x) => parId.get(x.article.id));
+    const enfants = trierAvecNegociation(surPrixAffiche(membres), tri, statuts, valeurSurcoutArticle, valeurAvoirArticle, valeurHausseArticle).map((x) => parId.get(x.article.id));
     noeuds.push({ type: 'groupe', id, groupe: g, nom: g.nom, enfants, horsFiltre: new Set(membres.filter((x) => !passe.has(x.article.id)).map((x) => x.article.id)) });
   }
   // « Rapprochés » : la colonne « Rapprochement » trie sur le nombre d'articles, comme avant.
-  return trierNoeuds(noeuds, tri, { statuts, valeurSurcoutArticle, valeurSurcoutGroupe, parTaille: !!associations });
+  return trierNoeuds(noeuds, tri, { statuts, valeurSurcoutArticle, valeurSurcoutGroupe, valeurAvoirArticle, valeurHausseArticle, parTaille: !!associations });
 }
 
 /** Les articles que le tableau retient (hors lignes grisées) : ce que l'export écrit. */
 export const idsDansLeFiltre = (noeuds) => new Set(noeuds.flatMap((n) => (n.type === 'article' ? [n.x.article.id] : n.enfants.filter((x) => !n.horsFiltre.has(x.article.id)).map((x) => x.article.id))));
 
 const RANG_ETAT = { valide: 0, a_rapprocher: 1, suggere: 2 };
-function valeurDe(n, critere, { statuts, valeurSurcoutArticle, valeurSurcoutGroupe, parTaille }) {
+function valeurDe(n, critere, { statuts, valeurSurcoutArticle, valeurSurcoutGroupe, valeurAvoirArticle = () => null, valeurHausseArticle = () => null, parTaille }) {
   const g = n.type === 'groupe' ? n.groupe : null;
   const x = n.x;
   const lus = (g ? g.articles : [x]).map((a) => (statuts instanceof Map ? statuts.get(String(a.article.id)) ?? null : null));
@@ -87,6 +87,9 @@ function valeurDe(n, critere, { statuts, valeurSurcoutArticle, valeurSurcoutGrou
     case 'etat': return parTaille ? (g ? g.nb : 1) : g ? RANG_ETAT.valide : RANG_ETAT[x.etat];
     case 'statut': { const r = lus.filter(Boolean).map((l) => STATUTS_FOURNISSEUR.indexOf(l.statut)); return r.length ? Math.min(...r) : null; }
     case 'nouvelles': { const j = lus.map((l) => l?.inactivite?.jours).filter(Number.isFinite); return j.length ? Math.max(...j) : null; }
+    // Comme « Sans nouvelles depuis » : un article interne se classe sur le plus grand de ses articles (aucune somme à l'écran).
+    case 'hausse':
+    case 'avoir': { const m = (g ? g.articles : [x]).map((a) => (critere === 'hausse' ? valeurHausseArticle : valeurAvoirArticle)(a)).filter(Number.isFinite); return m.length ? Math.max(...m) : null; }
     default: return normaliser(n.nom);
   }
 }

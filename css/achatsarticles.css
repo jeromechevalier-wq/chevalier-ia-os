@@ -152,6 +152,7 @@ body:has(.avec-barre) .toasts { bottom: 7.5em; }
   .page-rapprochements .tableau-liste-unique col[data-largeur='rapprochement'] { inline-size: 24%; }
   .page-rapprochements .tableau-liste-unique col[data-largeur='negociation'] { inline-size: 16%; }
   .page-rapprochements .tableau-liste-unique col[data-largeur='nouvelles'] { inline-size: 20%; }
+  .page-rapprochements .tableau-liste-unique col[data-largeur='avoir'], .page-rapprochements .tableau-liste-unique col[data-largeur='hausse'] { inline-size: 15%; }
   .page-rapprochements .tableau-liste-unique th, .page-rapprochements .tableau-liste-unique th .tri { white-space: normal; }
   .page-rapprochements .tableau-liste-unique th.col-montant .tri { text-align: right; }
   .page-rapprochements .tableau-liste-unique td { overflow-wrap: anywhere; }
