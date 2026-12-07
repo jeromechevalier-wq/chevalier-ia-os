@@ -117,7 +117,7 @@ export const LECTURES_NAVIGATEUR = Object.freeze([
   // 053 (note de suivi, 03/12/2026) : la note seule d'une ligne « à négocier » ou « en discussion » (décision, facture d'origine, note, date, personne), lue par achatscommun/a-negocier-donnees.js.
   'v_discussions_suivi',
   // 063 (journal des négociations, 06/12/2026) : l'historique d'une négociation (contacts, notes, résultats), lu par achatscommun/negociation-fournisseur-donnees.js. La table journal_negociation
-  // n'est JAMAIS lue en direct. Pas pour l'assistant (aucun outil ne la lit).
+  // n'est JAMAIS lue en direct. Lue aussi par l'assistant depuis le 07/12/2026 (« sans nouvelles depuis », lister_negociations_achat : colonnes id, decision_id, type, ecrit_le seulement).
   'v_journal_negociation',
   // 055-056 (module Courrier, PR 2 et 3 du 03/12/2026) : les vues des écrans du Courrier (pièces avec leur proposition et leur tri, compteurs, règles et leur bilan, bandeau
   // « boîte non lue », étiquettes, e-mails sans pièce). Jamais une table courrier_* en direct (le tri et les règles passent par /action).
@@ -150,7 +150,7 @@ export const LECTURES_ASSISTANT = Object.freeze(['factures', 'chantiers', 'etabl
   // Pas le compteur, ni l'historique complet, ni v_prix_reference seule.
   'v_lignes_prix_reference',
   // 056 (Courrier, PR 3) : les pièces et leur proposition (lister_courrier, lire_courrier) et les règles avec leur bilan (lire_regles_courrier). Jamais une table courrier_*.
-  'v_courrier', 'v_courrier_regles_etat']);
+  'v_courrier', 'v_courrier_regles_etat', 'v_journal_negociation']);
 /** La seule fonction de la base que l'assistant appelle : un ticket neuf à usage unique pour UN appel à n8n (toute écriture passe par n8n). */
 export const RPC_ASSISTANT = Object.freeze(['demander_ticket_n8n']);
 /** Fonctions d'installation de la base : jamais par la porte, même pour n8n. */

@@ -9,7 +9,7 @@ import { CORRECTION_IMPOSSIBLE } from './negociations.js';
 import { formater, nombre } from './formats-prix.js';
 import { arrondiSurcout } from './ecarts.js';
 import { eurosCalcul, quantiteCalcul, moisLibelle, moisExacts, lireCalcul, RAISONS_SURCOUT } from './calcul-surcout.js';
-import { TEXTES_MANQUANTS, raisonEnJeu, estPasDEconomie } from './negociations.js';
+import { TEXTES_MANQUANTS, raisonEnJeu, estPasDEconomie, inactiviteNegociation } from './negociations.js';
 import { prenomDe } from './qui-quand.js';
 import { TEXTES as TEXTES_NEGOCIER, enDiscussion, phraseResultat } from './a-negocier.js';
 
@@ -173,7 +173,9 @@ function montantLigne(l, moyen) {
  * fournisseur, ou null), `calculs` (Map article → ligne brute de v_hausses_calcul_surcout, ou null si la lecture a échoué), `fournisseurDe` (article → identifiant du fournisseur, pour la
  * lettre du moins cher), `lettres` (Map identifiant → { lettre, rang, depense, nom }, ou null), `lettresFiables` (faux : les lettres sont rangées par nom, la note le dit).
  */
-export function modeleFournisseur({ fournisseurId, lignes, totaux = null, calculs = null, fournisseurDe = null, lettres = null, lettresFiables = true } = {}) {
+export function modeleFournisseur({ fournisseurId, lignes, totaux = null, calculs = null, fournisseurDe = null, lettres = null, lettresFiables = true, journal = null, maintenant = new Date() } = {}) {
+  // « Sans nouvelles depuis » : seulement avec un journal lu en entier (jamais un retard calculé sur des données partielles).
+  const evenements = journal && journal.lu !== false && !journal.tronque ? journal.evenements ?? [] : null;
   const id = fournisseurId === null || fournisseurId === undefined ? null : String(fournisseurId);
   const miennes = (lignes ?? []).filter((l) => l && (id === null || l.fournisseur_id === id));
   const aNegocier = miennes.filter((l) => l.etat === 'a_negocier').sort(parNom);
@@ -183,7 +185,8 @@ export function modeleFournisseur({ fournisseurId, lignes, totaux = null, calcul
   const rangees = aNegocier.map((l) => {
     const calcul = lecture ? lireCalcul(calculs.get(l.article_fournisseur_id)) ?? undefined : undefined;
     return {
-      id: l.decision_id, articleId: l.article_fournisseur_id, nom: nomArticle(l), reference: l.reference_fournisseur, unite: l.unite_prix, enRetard: l.en_retard,
+      id: l.decision_id, articleId: l.article_fournisseur_id, nom: nomArticle(l), reference: l.reference_fournisseur, unite: l.unite_prix,
+      inactivite: inactiviteNegociation({ decideLe: l.depuis, evenements: evenements?.filter((e) => String(e.decision_id) === l.decision_id) ?? null }, maintenant),
       depuis: l.depuis ? `à négocier depuis le ${jourMois(l.depuis)}` : 'à négocier',
       dernier: { prix: l.prix_avant !== null ? prix(l.prix_avant) : null, quand: l.date_avant ? `le ${jourMois(l.date_avant)}` : '' },
       moyen: { prix: l.prix_moyen_avant !== null ? prix(l.prix_moyen_avant) : null, manque: l.prix_moyen_avant === null ? 'prix moyen inconnu' : null },

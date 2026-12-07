@@ -261,8 +261,8 @@ describe('051 + 052 : le prix de référence et « À négocier » depuis une fa
     assert.match(m, /regarde lister_negociations_achat \(même articleFournisseurId\)/);
     assert.match(m, /déjà à négocier ou en discussion, dis-le à la personne/);
     assert.match(m, /préviens que la nouvelle ligne le remplace \(il passe « Terminée », ses économies ne sont plus comptées\)/);
-    // D3 : en retard pour « À négocier » ET « En discussion ».
-    assert.match(lister_negociations_achat.description, /« À négocier » ou « En discussion » est en retard \(enRetard\) après 14 jours/);
+    // D3 : à relancer pour « À négocier » ET « En discussion ».
+    assert.match(lister_negociations_achat.description, /« À négocier » ou « En discussion » est à relancer \(aRelancer\) quand elle est sans nouvelles depuis PLUS de 30 jours/);
     // D4 : la suite d'une hausse à négocier.
     assert.match(decider_hausse_achat.description, /noter_contact_negociation_achat.*noter_resultat_negociation_achat.*sans passer par le contact/);
     // D5 : un seul scénario d'exemple (95 €, facturé 100 €, 10 unités, écart 50 €) dans les outils qui donnent un exemple de facture.

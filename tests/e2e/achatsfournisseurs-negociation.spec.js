@@ -318,7 +318,7 @@ test('N32-journal-absent la fiche se dessine comme avant sans la table du journa
   await ouvrirFiche(page, NOM_A);
   await expect(lignesCadre(page)).toHaveCount(2);
   await expect(cadre(page).locator('[data-role="economies-fiche"]')).toBeVisible();
-  await expect.poll(() => page.evaluate(() => window.__lectures.v_journal_negociation ?? 0)).toBe(1);
+  await expect.poll(() => page.evaluate(() => window.__lectures.v_journal_negociation ?? 0)).toBeGreaterThan(0); // lu par la liste et par la fiche
   await expect(cadre(page).locator('[data-role="negociation-historique"]')).toHaveCount(0);
   await expect(cadre(page).locator('[data-role="negociation-erreur"]')).toHaveCount(0);
   await cadre(page).scrollIntoViewIfNeeded();
@@ -356,4 +356,18 @@ test('N32-historique avec le journal : une ligne par événement, rangées par a
   await historique.scrollIntoViewIfNeeded();
   await page.waitForTimeout(400);
   await page.screenshot({ path: `${CAPTURES_JOURNAL}N32-fiche-avec-journal.png`, animations: 'disabled' });
+});
+
+test('2 la fiche dit « sans nouvelles depuis » par article : « ⚠ … à relancer » au-delà de 30 jours, la note remet à zéro, plus aucun « 14 jours »', async ({ page }, info) => {
+  const donnees = jeu();
+  donnees.negociations[0] = { ...donnees.negociations[0], depuis: jour(-37), en_retard: true };
+  donnees.negociations[1] = { ...donnees.negociations[1], depuis: jour(-50), en_retard: true };
+  donnees.journal = [{ id: 'j1', decision_id: 'd-sab', article_fournisseur_id: 'art-sab', type: 'suivi', ecrit_le: `${jour(-3)}T09:00:00Z`, auteur: 'personne@exemple.test', texte: 'relance faite' }];
+  await poserBase(page, donnees);
+  await ouvrirFiche(page, NOM_A);
+  const de = (nom) => lignesCadre(page).filter({ hasText: nom }).locator('[data-role="sans-nouvelles"]');
+  await expect(de('Parpaing creux 20')).toContainText('sans nouvelles depuis ⚠ 37 jours · à relancer · dernière décision le');
+  await expect(de('Sable 0/4')).toContainText('sans nouvelles depuis 3 jours · dernière note le');
+  await expect(cadre(page)).not.toContainText('14 jours');
+  await capturer(page, info, '2-fiche');
 });
