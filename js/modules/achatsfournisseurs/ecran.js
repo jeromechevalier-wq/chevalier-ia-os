@@ -248,7 +248,7 @@ export function rendreEcran(conteneur, { lire = lireFournisseurs, gestes = geste
   const routeDeLaListe = () => (surNegociations ? ROUTE_NEGOCIATIONS : ROUTE_LISTE);
   const garderEtat = (avecDefilement = false) => {
     try {
-      poste?.garder?.({ surNegociations, vuePerso: prefs.active()?.id ?? vuePersoReprise, tri: { ...tri }, criteres: JSON.parse(JSON.stringify(criteres)), deplies: [...deplies], cadreDeplie, defilement: avecDefilement ? Math.max(0, Math.round(conteneur.scrollTop)) : (poste?.etat?.defilement ?? 0) });
+      poste?.garder?.({ surNegociations, vuePerso: Boolean(prefs.active()), tri: { ...tri }, criteres: JSON.parse(JSON.stringify(criteres)), deplies: [...deplies], cadreDeplie, defilement: avecDefilement ? Math.max(0, Math.round(conteneur.scrollTop)) : (poste?.etat?.defilement ?? 0) });
     } catch { /* l'état de l'onglet n'est pas gardé : la liste marche quand même */ }
   };
   const page = h('div', { class: 'page page-liste page-fournisseurs', dataset: { module: 'achats' } });
@@ -265,14 +265,15 @@ export function rendreEcran(conteneur, { lire = lireFournisseurs, gestes = geste
   if (typeof negociation === 'boolean' && (!poste?.etat?.criteres || poste.etat.surNegociations !== negociation)) criteres = { ...criteres, statuts: negociation ? [...STATUTS_EN_COURS] : [] };
   const vueFournie = () => vueParId(surNegociations ? 'negociations' : 'tous');
   const triDeLaVue = () => (vueFournie().tri ? { ...vueFournie().tri } : lireTriFournisseurs(lirePreference(PREFERENCE_TRI, '')));
-  // Un onglet repris sur la même vue garde son tri.
-  let tri = (poste?.etat?.surNegociations === surNegociations ? triLisible(poste?.etat?.tri) : null) ?? triDeLaVue();
-  let vuePersoReprise = poste?.etat?.surNegociations === surNegociations && typeof poste?.etat?.vuePerso === 'string' ? poste.etat.vuePerso : null; // « Mes vues » : rouverte quand les préférences sont lues
+  // Un onglet repris sur la même vue garde son tri ; revenir à la liste montre la vue fournie (jamais le tri d'une de « Mes vues »).
+  let tri = (poste?.etat?.surNegociations === surNegociations && !poste.etat.vuePerso ? triLisible(poste.etat.tri) : null) ?? triDeLaVue();
   // Colonnes (par vue) et « Mes vues » : lecture facultative, la liste ne l'attend pas.
   const prefs = creerPreferencesListe({
     typeListe: TYPE_LISTE_FOURNISSEURS, colonnes: COLONNES, etatValide, nomsFournis: VUES_FOURNISSEURS.map((v) => v.nom), raisonIllisible: BULLE_VUE_ILLISIBLE, colonneTriee: () => tri.critere, vueFournie,
     lireEtat: () => { const { recherche, ...filtresAjoutes } = criteres; return { typeListe: TYPE_LISTE_FOURNISSEURS, vue: vueFournie().id, filtresAjoutes, recherche, tri: { ...tri }, page: null }; },
   });
+  /** Un des statuts de la vue décoché : la liste est filtrée, même sans filtre « ajouté ». */
+  const statutsReduits = () => vueFournie().statuts.some((s) => !criteres.statuts.includes(s));
   const colonnesAffichees = () => prefs.ids().map((id) => COLONNES.find((c) => c.id === id)).filter(Boolean);
   /** « Tout effacer » : les filtres ajoutés partent, ceux de la vue reviennent. */
   const criteresDeLaVue = (recherche = '') => ({ ...CRITERES_FOURNISSEURS_VIDES, statuts: [...vueFournie().statuts], recherche });
@@ -369,7 +370,6 @@ export function rendreEcran(conteneur, { lire = lireFournisseurs, gestes = geste
     const fournie = vueParId(perso ? perso.etat.vue : id);
     if (!fournie) return;
     const change = surNegociations !== (fournie.id === 'negociations');
-    vuePersoReprise = null;
     prefs.activer(perso);
     surNegociations = fournie.id === 'negociations';
     if (perso) {
@@ -386,7 +386,6 @@ export function rendreEcran(conteneur, { lire = lireFournisseurs, gestes = geste
   }
   prefs.ecouter((quoi) => {
     if (!vivant) return;
-    if (vuePersoReprise) { const v = prefs.vuePerso(vuePersoReprise); if (v && v.etat.vue === vueFournie().id) { prefs.activer(v); vuePersoReprise = null; } }
     if (quoi === 'vue-retiree') { tri = triDeLaVue(); choixTri?.maj(tri.critere, tri.sens); }
     majTitre(); dessinerZone();
   });
@@ -443,7 +442,7 @@ export function rendreEcran(conteneur, { lire = lireFournisseurs, gestes = geste
     remplir(zonePastilles,
       pastillesFournisseurs(ajoutes).map((p) => h('span', { class: 'pastille-filtre' }, p.libelle,
         h('button', { type: 'button', class: 'pastille-retrait', 'aria-label': `Retirer le filtre : ${p.libelle}`, onclick: () => { criteres = retirerCritereFournisseur(criteres, p); dessinerZone(); } }, icone('x', { taille: 12 })))),
-      n > 1 ? h('button', { type: 'button', class: 'bouton bouton-discret bouton-petit', onclick: () => { criteres = criteresDeLaVue(criteres.recherche); dessinerZone(); } }, 'Tout effacer') : null);
+      n > 1 || statutsReduits() ? h('button', { type: 'button', class: 'bouton bouton-discret bouton-petit', onclick: () => { criteres = criteresDeLaVue(criteres.recherche); dessinerZone(); } }, 'Tout effacer') : null);
   }
 
   /** « J'ai vérifié / J'ai appelé » : LA fenêtre commune. Après un succès : message court, liste relue. Un refus est dit dans la fenêtre (qui reste ouverte). */
@@ -475,6 +474,7 @@ export function rendreEcran(conteneur, { lire = lireFournisseurs, gestes = geste
       const r = await fenetreNouveauFournisseur({ gestes: creation, ouvrirExistant: (id) => {
         if (poste?.ouvrirOnglet && ongletsPossibles()) { aller(id); return; } // avec les onglets : « Ouvrir sa fiche » ouvre l'onglet du fournisseur
         const f = toutes.find((x) => x.fournisseurId === id);
+        choisirVue('tous'); // la ligne cherchée n'est pas forcément dans « Négociations »
         criteres = criteresDeLaVue(f ? (f.siren ?? f.nom ?? '') : '');
         if (champRecherche) champRecherche.value = criteres.recherche;
         dessinerZone();
@@ -569,12 +569,12 @@ export function rendreEcran(conteneur, { lire = lireFournisseurs, gestes = geste
     },
       colonnes.map((c) => cellules[c.id]()),
       surNegociations ? null : h('td', { class: 'col-actions' }, cible ? boutonVerifier(f, cible) : null))];
-    if (deplie && !surNegociations && colonnes.some((c) => c.id === 'iban')) {
-      rangs.push(h('tr', { class: 'ligne-ibans' }, h('td', { colSpan: colonnes.length + 1 },
+    if (deplie && colonnes.some((c) => c.id === 'iban')) {
+      rangs.push(h('tr', { class: 'ligne-ibans' }, h('td', { colSpan: colonnes.length + (surNegociations ? 0 : 1) },
         h('ul', { class: 'liste-ibans', dataset: { role: 'ibans-fournisseur' } }, f.ibans.map((l) => h('li', { dataset: { iban: l.iban, etat: l.etat } },
           h('span', { class: 'iban-complet' }, ibanLisible(l.iban)), h('span', { class: 'liste-ibans-etat' }, cellEtat(l.etat, l.raison)), h('span', { class: 'aide' }, dateIban(l)),
           l.saisi ? h('span', { class: 'mention-saisi', dataset: { role: 'iban-saisi' } }, MENTION_SAISI) : null,
-          avecBouton(l.etat) ? boutonVerifier(f, l) : null))))));
+          !surNegociations && avecBouton(l.etat) ? boutonVerifier(f, l) : null))))));
     }
     return rangs;
   }
@@ -604,7 +604,7 @@ export function rendreEcran(conteneur, { lire = lireFournisseurs, gestes = geste
     const critere = CRITERES_TRI_FOURNISSEURS.find((c) => c.id === tri.critere)?.libelle ?? tri.critere;
     const enLecture = surNegociations && negociations === undefined;
     compteur.textContent = !toutes.length ? '' : !surNegociations ? texteCompteur(toutes, visibles.length) : enLecture ? '… fournisseurs' : `${visibles.length} fournisseur${visibles.length > 1 ? 's' : ''}`;
-    const vueEnMots = texteVue(criteres, vueFournie());
+    const vueEnMots = negociations === null ? '' : texteVue(criteres, vueFournie()); // illisibles : le filtre ne s'applique pas, aucun critère annoncé
     remplir(suitePhrase, toutes.length ? [' · trié par ', h('strong', {}, `${critere} ${flecheTri(tri.sens)}`), vueEnMots ? [' · vue : ', h('strong', {}, vueEnMots)] : null] : null);
   }
 
@@ -635,7 +635,7 @@ export function rendreEcran(conteneur, { lire = lireFournisseurs, gestes = geste
       remplir(zone, h('div', { class: 'etat-vide carte-section', role: 'status', dataset: { etat: 'sans-resultat' } }, h('p', { dataset: { role: 'texte-sans-resultat' } },
           criteres.statuts.length && negociations === undefined ? TEXTE_NEGOCIATIONS_PAS_ENCORE_LUES
             : colonneFiltreeFournisseur(criteres, 'surcout') && !(surcouts instanceof Map) ? (surcouts === undefined ? TEXTE_SURCOUT_PAS_ENCORE_LU : 'Le surcoût n’est pas disponible pour l’instant.') : TEXTE_SANS_RESULTAT),
-        criteresFournisseursActifs(criteresAjoutes(criteres, vueFournie())) ? h('button', { type: 'button', class: 'bouton bouton-secondaire', dataset: { action: 'tout-effacer' }, onclick: () => { criteres = criteresDeLaVue(); if (champRecherche) champRecherche.value = ''; dessinerZone(); } }, 'Tout effacer') : null));
+        criteresFournisseursActifs(criteresAjoutes(criteres, vueFournie())) || statutsReduits() ? h('button', { type: 'button', class: 'bouton bouton-secondaire', dataset: { action: 'tout-effacer' }, onclick: () => { criteres = criteresDeLaVue(); if (champRecherche) champRecherche.value = ''; dessinerZone(); } }, 'Tout effacer') : null));
       return;
     }
     // Lecture des totaux en échec : un vrai bouton « Réessayer » relance cette seule lecture (la liste reste affichée).
@@ -703,7 +703,7 @@ export function rendreEcran(conteneur, { lire = lireFournisseurs, gestes = geste
     h('div', { class: 'entete-colonne' },
       h('button', { type: 'button', class: 'tri', dataset: { tri: c.tri }, onclick: () => changerTri(triApresClicColonneFournisseur(tri, c.tri)) },
         c.libelle, tri.critere === c.tri ? icone(tri.sens === 'asc' ? 'arrow-up' : 'arrow-down', { taille: 12 }) : null),
-      c.sansFiltre ? null : entonnoirColonne({ colonne: c.id, libelle: c.libelle, filtree: colonneFiltreeFournisseur(criteresAjoutes(criteres, vueFournie()), c.id), auClic: (colonne) => { void ouvrirFiltres(colonne); } }),
+      c.sansFiltre ? null : entonnoirColonne({ colonne: c.id, libelle: c.libelle, filtree: colonneFiltreeFournisseur(criteresAjoutes(criteres, vueFournie()), c.id) || (c.id === 'negociation' && statutsReduits()), auClic: (colonne) => { void ouvrirFiltres(colonne); } }),
       // Idée 33 : l'ⓘ de la colonne dit en une phrase ce que veut dire le chiffre ; le sous-titre gris dit l'ordre des deux montants.
       c.id === 'surcout' ? iconeInfo(TEXTE_INFO_COLONNE, c.libelle) : c.id === 'total' ? iconeInfo(TEXTE_INFO_TOTAL, c.libelle) : c.id === 'negociation' ? iconeInfo(TEXTE_INFO_NEGOCIATION, c.libelle) : null),
     c.id === 'surcout' ? h('span', { class: 'aide entete-sous', dataset: { role: 'surcout-sous-titre' } }, SOUS_TITRE_COLONNE)
@@ -823,7 +823,6 @@ export function rendreEcran(conteneur, { lire = lireFournisseurs, gestes = geste
   function regler(voulue) {
     if (typeof voulue !== 'boolean' || surNegociations === voulue) return;
     surNegociations = voulue;
-    vuePersoReprise = null;
     prefs.activer(null);
     criteres = { ...criteres, statuts: [...vueFournie().statuts] };
     tri = triDeLaVue();
@@ -849,8 +848,14 @@ export function rendreEcran(conteneur, { lire = lireFournisseurs, gestes = geste
   let imageDefilement = 0;
   const surDefilement = () => { if (!poste || imageDefilement) return; imageDefilement = requestAnimationFrame(() => { imageDefilement = 0; if (vivant) garderEtat(true); }); };
   if (poste) conteneur.addEventListener('scroll', surDefilement, { passive: true });
+  // L'entrée de menu de l'adresse déjà affichée ne change pas l'adresse : elle ramène quand même à la vue fournie.
+  const surMenu = (e) => {
+    const chemin = e.target.closest?.('.menu a.menu-entree')?.dataset.chemin;
+    if (page.isConnected && prefs.active() && chemin === (surNegociations ? ROUTE_NEGOCIATIONS : ROUTE_LISTE)) choisirVue(vueFournie().id);
+  };
+  document.addEventListener('click', surMenu);
   demarrer(false);
-  const arreter = () => { vivant = false; prefs.arreter(); conteneur.removeEventListener('scroll', surDefilement); if (imageDefilement) cancelAnimationFrame(imageDefilement); ficheFournisseur.liberer(); };
+  const arreter = () => { vivant = false; prefs.arreter(); document.removeEventListener('click', surMenu); conteneur.removeEventListener('scroll', surDefilement); if (imageDefilement) cancelAnimationFrame(imageDefilement); ficheFournisseur.liberer(); };
   arreter.page = page; // A67 : index.js sait si l'écran est encore monté…
   arreter.montrerFiche = montrerFiche; // …et lui passe l'adresse sans le redessiner
   arreter.regler = regler; // …y compris le filtre de statut de l'adresse (liste/negociations)

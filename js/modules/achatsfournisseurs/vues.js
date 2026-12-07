@@ -20,10 +20,12 @@ export const triLisible = (t) => (t && CRITERES_TRI_FOURNISSEURS.some((c) => c.i
 /** Une vue enregistrée (« Mes vues ») est-elle encore affichable ? */
 export const etatValide = (etat) => Boolean(vueParId(etat?.vue) && etat.filtresAjoutes && typeof etat.filtresAjoutes === 'object' && triLisible(etat.tri));
 
-/** Les critères de la vue « Négociations » en toutes lettres, d'après les statuts « en cours » encore cochés ; '' pour « Tous les fournisseurs ». */
+/** Les critères de la vue « Négociations » en toutes lettres, d'après les statuts « en cours » encore cochés (« Terminé » seulement quand il est le seul) ; '' pour « Tous les fournisseurs ». */
 export function texteVue(criteres, vue) {
   if (!vue.statuts.length) return '';
-  const mots = vue.statuts.filter((s) => (criteres.statuts ?? []).includes(s)).map((s) => LIBELLES_STATUT[s].replace(/^./, (c) => c.toLowerCase()));
+  const coches = criteres.statuts ?? [];
+  const enCours = vue.statuts.filter((s) => coches.includes(s));
+  const mots = (enCours.length ? enCours : coches).map((s) => LIBELLES_STATUT[s].replace(/^./, (c) => c.toLowerCase()));
   if (!mots.length) return 'tous les fournisseurs';
   return `au moins un article ${mots.length === 1 ? mots[0] : `${mots.slice(0, -1).join(', ')} ou ${mots[mots.length - 1]}`}`;
 }

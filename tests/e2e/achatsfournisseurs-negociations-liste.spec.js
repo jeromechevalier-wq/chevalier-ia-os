@@ -35,6 +35,7 @@ async function poserBase(page, mode = 'ok') {
   await page.addInitScript(([fournisseurs, negos, m, journal, aDecider]) => {
     const lignesNeg = m === 'vide' ? [] : negos;
     const hausses = m === 'vide' ? [] : aDecider;
+    if (m === 'a-decider-seul') lignesNeg.length = 0;
     window.__negos = lignesNeg;
     let liberer = () => {};
     const barriere = new Promise((r) => { liberer = r; });
@@ -50,7 +51,7 @@ async function poserBase(page, mode = 'ok') {
         const p = window.__fauxPreferences?.traiter(u, init);
         if (p) return p;
         const vue = u.pathname.replace('/rest/v1/', '');
-        if (vue === 'fournisseurs_a_verifier') return liste(fournisseurs.map(([fournisseur_id, nom, siren, iban]) => ({ fournisseur_id, nom, siren, iban, nb_factures: 2, derniere_facture_le: '2026-11-20T09:00:00Z', a_une_facture_acceptee: true, vu_seulement_sur_refusee: false, facture_a_confirmer: null, revoque_le: null, motif_revocation: null, confirme_pour_autre_siren: false, vu_chez_autre_siren: false })));
+        if (vue === 'fournisseurs_a_verifier') return liste([...fournisseurs, ...(m === 'deux-iban' ? [[...fournisseurs[0].slice(0, 3), fournisseurs[1][3]]] : [])].map(([fournisseur_id, nom, siren, iban]) => ({ fournisseur_id, nom, siren, iban, nb_factures: 2, derniere_facture_le: '2026-11-20T09:00:00Z', a_une_facture_acceptee: true, vu_seulement_sur_refusee: false, facture_a_confirmer: null, revoque_le: null, motif_revocation: null, confirme_pour_autre_siren: false, vu_chez_autre_siren: false })));
         if (vue === 'fournisseurs') return liste(fournisseurs.map(([id, nom, siren]) => ({ id, siren, nom, statut: 'actif' })));
         if (['ibans_confirmes', 'etablissements_fournisseur', 'factures', 'v_td_fournisseurs_factures', 'v_hausses_surcout_fournisseurs'].includes(vue)) return liste([]);
         if (vue === 'v_negociations') {
@@ -188,6 +189,7 @@ for (const [nom, mode] of [['N5-lecture-echec', 'panne'], ['N5-vue-absente', 'ab
     await expect(lignes(page)).toHaveCount(5);
     await expect(bulle(cellule(page, 'f-a'))).toHaveText('Pas disponible pour l’instant : les négociations n’ont pas pu être lues.');
     await expect(chiffreMenu(page).filter({ hasText: /\d|✓/ })).toHaveCount(0);
+    await expect(phrase(page)).not.toContainText('vue :'); // rien n'est filtré : aucun critère annoncé
     await capturer(page, nom);
   });
 }
@@ -439,6 +441,49 @@ test('V2 colonnes par vue : cacher ou ajouter une colonne dans « Négociations 
   await expect.poll(() => entetes(page)).toEqual(['fournisseur', 'negociation', 'nouvelles', 'factures']);
   await expect(lignes(page)).toHaveCount(3);
   await capturer(page, 'V2-ma-vue');
+});
+
+test('R1 « + N autres » se déplie aussi dans « Négociations » quand on y ajoute la colonne IBAN, sans « J’ai vérifié »', async ({ page }) => {
+  await poserBase(page, 'deux-iban');
+  await poserFauxPreferences(page);
+  await ouvrir(page, MENU_NEG);
+  await expect(lignes(page)).toHaveCount(3);
+  await page.locator('[data-action="colonnes"]').click();
+  await page.locator('.dialogue-colonnes input[data-colonne="iban"]').check();
+  await page.locator('.dialogue-colonnes').getByRole('button', { name: 'Appliquer' }).click();
+  await ligne(page, 'f-a').locator('[data-action="autres-iban"]').click();
+  await expect(page.locator('[data-role="ibans-fournisseur"] li')).toHaveCount(2);
+  await expect(page.locator('.page-fournisseurs [data-action="verifier-iban"]:visible')).toHaveCount(0);
+  await expect(page.locator('tr.ligne-ibans td')).toHaveAttribute('colspan', '4');
+});
+
+test('R2 statuts de la vue réduits : entonnoir allumé, « Tout effacer » sur la liste vide', async ({ page }) => {
+  await poserBase(page, 'a-decider-seul');
+  await ouvrir(page, MENU_NEG);
+  await expect(lignes(page)).toHaveCount(2);
+  await page.locator('[data-action="filtres"]').click();
+  await (await cocher(page, 'en_negociation')).uncheck();
+  await page.locator('.dialogue-filtres').getByRole('button', { name: 'Appliquer' }).click();
+  await expect(page.locator('[data-action="filtrer-colonne"][data-colonne="negociation"]')).toHaveAttribute('data-filtree', 'oui');
+  await page.locator('[data-action="filtres"]').click();
+  await (await cocher(page, 'a_decider')).uncheck();
+  await page.locator('.dialogue-filtres').getByRole('button', { name: 'Appliquer' }).click();
+  await expect(lignes(page)).toHaveCount(0);
+  await page.locator('[data-action="tout-effacer"]').click();
+  await expect(lignes(page)).toHaveCount(2);
+});
+
+test('R6 l’entrée de menu ramène à la vue fournie quand une de « Mes vues » de la même adresse est affichée', async ({ page }) => {
+  await poserBase(page);
+  await poserFauxPreferences(page);
+  await ouvrir(page);
+  await page.locator('[data-action="ouvrir-vues"]').click();
+  await page.locator('[data-action="enregistrer-vue"]').click();
+  await page.locator('[data-role="nom-vue"]').fill('Ma liste');
+  await page.locator('.dialogue-nouvelle-vue').getByRole('button', { name: 'Enregistrer' }).click();
+  await expect(titre(page)).toHaveText('Ma liste');
+  await entree(page, MENU_FOURN).click();
+  await expect(titre(page)).toHaveText('Tous les fournisseurs');
 });
 
 test('A15 noms du menu : « Fournisseurs », « Chantiers », « Articles », « Factures » ; la page des factures a le même titre ; « Factures à contrôler » inchangé', async ({ page }) => {
