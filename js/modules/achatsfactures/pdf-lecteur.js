@@ -23,10 +23,11 @@ function chargerPdfjs() {
 /**
  * Zone du PDF. `chemin` : chemin du fichier dans la base (null = aucun PDF rattaché). `lienPdf(chemin)` : promesse d'une adresse signée.
  * `nom` : comment les lecteurs d'écran appellent le document (le Courrier réutilise ce lecteur pour ses pièces jointes).
- * `pageEntiere` (fiche facture, 07/12/2026) : le cadre a la forme d'une feuille A4, la page tient entière à 100 %, avec « Page x sur N » et ‹ ›. Le Courrier ne le demande pas.
+ * `pageEntiere` (fiche facture, 07/12/2026) : le cadre a la forme d'une feuille A4, la page tient entière à 100 %, avec « Page x sur N » et ‹ › ; le Courrier aussi.
+ * `flechesPages` : cadre en main, ← → changent de page (fiche facture). Le Courrier met false : ses flèches restent celles du changement de pièce.
  * Renvoie { element, arreter }.
  */
-export function creerZonePdf({ chemin, lienPdf, nom = { zone: 'Facture en PDF', page: 'de la facture' }, pageEntiere = false }) {
+export function creerZonePdf({ chemin, lienPdf, nom = { zone: 'Facture en PDF', page: 'de la facture' }, pageEntiere = false, flechesPages = true }) {
   const racine = h('div', { class: 'pdf-zone', dataset: { role: 'zone-pdf' } });
   let vivant = true;
   let numero = 0; // chaque (re)chargement prend un numéro : la réponse d'un chargement plus ancien est ignorée
@@ -241,7 +242,7 @@ export function creerZonePdf({ chemin, lienPdf, nom = { zone: 'Facture en PDF', 
       // Cadre en main : ← → font défiler la feuille si elle déborde en largeur (zoom), sinon changent de page ; la facture ne change pas. Une seule page : elles passent à la facture voisine, comme avant.
       if (pageEntiere && (e.key === 'ArrowLeft' || e.key === 'ArrowRight')) {
         if (colonne.scrollWidth > colonne.clientWidth + 1) e.stopPropagation();
-        else if (doc.numPages > 1) { e.preventDefault(); allerPage(courante + (e.key === 'ArrowRight' ? 1 : -1)); }
+        else if (flechesPages && doc.numPages > 1) { e.preventDefault(); allerPage(courante + (e.key === 'ArrowRight' ? 1 : -1)); }
         return;
       }
       if (e.key === '+' || e.key === '=') { e.preventDefault(); changer(PAS); } else if (e.key === '-') { e.preventDefault(); changer(-PAS); } else if (e.key === '0') { e.preventDefault(); definirZoom(1); }
