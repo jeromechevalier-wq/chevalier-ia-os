@@ -3,8 +3,9 @@ import { h, icone, toast } from '../../os/ui.js';
 import { dateJourFichier, fournisseursDepuis, lignesIban } from './logique.js';
 import { periodeAchats } from '../achatscommun/periode.js';
 import { fournisseursCsv, nomFichierFournisseurs, comptesCsv, TEXTE_RIEN_A_EXPORTER } from './csv.js';
-import { lireFournisseurs, lireSurcouts, lireFacturesDepense, lireNegociationsFournisseurs } from './donnees.js';
+import { lireFournisseurs, lireSurcouts, lireFacturesDepense, lireNegociationsFournisseurs, lireDetailsKanban } from './donnees.js';
 import { totauxDepenses, valeurTotal } from './logique.js';
+import { hausseFournisseur, exportHausse } from '../achatscommun/hausse-an.js';
 import { TEXTES_AVOIR, lireAvoirsListe, avoirDeListe } from '../achatscommun/negociation-fournisseur-avoir.js';
 
 /** Télécharge un texte comme fichier CSV (aucun envoi : le fichier est fabriqué dans le navigateur). */
@@ -26,7 +27,7 @@ export function exporterLignes(lignes, surcouts = null, totaux = null, negociati
 
 /** Lit tous les fournisseurs et fabrique le fichier de sauvegarde, sans le télécharger : { nom, contenu, message, nombre }. Lève l'erreur de lecture.
  *  Sert au bouton ci-dessous ET à la sauvegarde complète des achats (.zip) : même contenu, mêmes colonnes, jamais de coordonnées bancaires. */
-export async function fichierFournisseurs({ lire = lireFournisseurs, lireSurcout = lireSurcouts, lireDepenses = lireFacturesDepense, lireNegociations = () => lireNegociationsFournisseurs(null, { frais: true }), lireAvoirs = lireAvoirsListe } = {}) {
+export async function fichierFournisseurs({ lire = lireFournisseurs, lireSurcout = lireSurcouts, lireDepenses = lireFacturesDepense, lireNegociations = () => lireNegociationsFournisseurs(null, { frais: true }), lireAvoirs = lireAvoirsListe, lireDetails = lireDetailsKanban } = {}) {
   const { file, confirmations, faux, fournisseurs: fiches, message, nomsCourts = null } = await lire();
   const fournisseurs = fournisseursDepuis(lignesIban(file, confirmations, faux), fiches, nomsCourts);
   // Idée 33 : le surcoût part avec la sauvegarde, lu À PART : un échec (vue absente, panne) ne fait jamais échouer la sauvegarde, les colonnes disent « pas disponible pour l'instant ».
@@ -47,6 +48,13 @@ export async function fichierFournisseurs({ lire = lireFournisseurs, lireSurcout
       const s = lignes.get(String(x.fournisseurId))?.statuts;
       return avoirDeListe([...(s?.a_negocier ?? []), ...(s?.en_negociation ?? [])].map((a) => a.id), avoirs, TEXTES_AVOIR.sansNegociationFournisseur);
     };
+  }
+  // « Hausse sur un an » : lue à part aussi (le même calcul que l'écran).
+  if (negociations.lues) {
+    let details = null;
+    try { details = await lireDetails(negociations.lignes); } catch { details = null; }
+    const lignes = negociations.lignes;
+    negociations.hausseDe = (x) => exportHausse(hausseFournisseur(lignes.get(String(x.fournisseurId)), details));
   }
   return { nom: nomFichierFournisseurs(dateJourFichier()), contenu: fournisseursCsv(fournisseurs, surcouts, totaux, negociations), message: message || '', nombre: fournisseurs.length };
 }

@@ -282,8 +282,8 @@ test('S33-7 « Exporter » est grisé pendant la lecture du surcoût (un seul fi
   // N3-B (cas 3 du 02/12/2026) : les colonnes de chiffres restent vides quand le montant manque ; « Remarque », la dernière colonne, dit pourquoi.
   expect(contenu).toContain('Surcoût sur un an au dernier prix (€);Surcoût sur un an au prix moyen (€);Remarque');
   expect(contenu).toMatch(/Aciers Exemple;[^\r\n]*;1234,50;617,25;"?Total dépensé : factures des 12 derniers mois[^\r\n]*;;;;;;\r\n/); // 062 puis 06/12 : « Nom court » et « Articles en négociation » (vides) puis « à décider » et « terminés » (07/12/2026)
-  expect(contenu).toMatch(/Chaux Seule;[^\r\n;]*;[^\r\n]*;;;"Total dépensé : factures des 12 derniers mois ; Surcoût : pas de comparaison \(aucun article comparé à un autre fournisseur\)[^\r\n]*";;;;;;\r\n/);
-  expect(contenu).toMatch(/Quincaillerie Fictive;[^\r\n]*;;;"Total dépensé : factures des 12 derniers mois ; Surcoût : aucun achat sur 12 mois[^\r\n]*";;;;;;\r\n/);
+  expect(contenu).toMatch(/Chaux Seule;[^\r\n;]*;[^\r\n]*;;;"Total dépensé : factures des 12 derniers mois ; Surcoût : pas de comparaison \(aucun article comparé à un autre fournisseur\)[^\r\n]*";;;;;;;\r\n/);
+  expect(contenu).toMatch(/Quincaillerie Fictive;[^\r\n]*;;;"Total dépensé : factures des 12 derniers mois ; Surcoût : aucun achat sur 12 mois[^\r\n]*";;;;;;;\r\n/);
   expect(contenu).not.toMatch(/FR\d\d|DE\d\d|NL\d\d|BE\d\d/);
 });
 

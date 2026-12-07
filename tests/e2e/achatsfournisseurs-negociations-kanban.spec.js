@@ -73,7 +73,7 @@ const tete = (page, s) => colonne(page, s).locator('.colonne-tete h2');
 const cartes = (page, s) => colonne(page, s).locator('.carte-negociation');
 const carte = (page, s, f) => colonne(page, s).locator(`.carte-negociation[data-fournisseur="${f}"]`);
 const montant = (z) => z.locator('[data-role="montant"]');
-const euros = (n) => new RegExp(`^≈ ${n}\\s€ par an`);
+const euros = (n) => new RegExp(`^Hausse sur un an : ≈ ${n}\\s€`);
 const vue = (page, v) => page.locator(`.page-fournisseurs .bascule-vue[data-vue="${v}"]`);
 async function ouvrir(page, route = MENU_NEG) {
   await connecter(page, undefined, { route });
@@ -226,7 +226,7 @@ test('K9 prix illisibles : les cartes restent, le montant dit « – ⓘ »', as
 test('K4 partiel : un article avec une seule date d’achat n’est pas compté « 0 € » ; la carte le dit', async ({ page }) => {
   await poserBase(page, 'une-date');
   await ouvrir(page);
-  await expect(montant(carte(page, 'a_negocier', 'f-un'))).toHaveText(/^≈ 100\s€ par an · 1 sans calcul/);
+  await expect(montant(carte(page, 'a_negocier', 'f-un'))).toHaveText(/^Hausse sur un an : ≈ 100\s€ · 1 sans calcul/);
   await expect(montant(carte(page, 'a_negocier', 'f-un')).locator('[role="tooltip"]')).toContainText('Pas de prix d’avant sur la période');
   await capturer(page, 'K4-partiel');
 });
@@ -287,3 +287,22 @@ for (const [jours, present] of [[29, 0], [30, 0], [31, 1]]) {
     if (present) { await expect(carte(page, 'a_negocier', 'f-un').locator('[data-role="relancer"]')).toHaveText('⚠ à relancer'); await capturer(page, 'K12-a-relancer'); }
   });
 }
+
+test('H1 : « Hausse sur un an » : le même montant sur les cartes, dans la liste et dans la fiche (100 + 200 + 100 = 400 €)', async ({ page }) => {
+  await page.setViewportSize({ width: 1180, height: 900 });
+  await poserBase(page);
+  await poserFauxPreferences(page);
+  await ouvrir(page);
+  for (const [s, e] of [['a_decider', 100], ['a_negocier', 200], ['en_negociation', 100]]) await expect(montant(carte(page, s, 'f-un'))).toHaveText(euros(e));
+  await vue(page, 'liste').click();
+  const dansLaListe = page.locator('tr.ligne-liste[data-cle="f-un"] td.col-hausse');
+  await expect(dansLaListe.locator('[data-role="hausse-montant"]')).toHaveText(/^≈ 400\s€$/);
+  await expect(page.locator('table.tableau-fournisseurs th[data-colonne="avoir"]')).toHaveCount(0);
+  await capturer(page, 'H1-liste-fournisseurs');
+  await page.locator('tr.ligne-liste[data-cle="f-un"] [data-action="ouvrir-fiche"]').click();
+  const fiche = page.locator('[data-role="negociation-fiche"]').filter({ visible: true });
+  await expect(fiche.locator('[data-role="hausse-fournisseur"] [data-role="hausse-montant"]')).toHaveText(/^≈ 400\s€$/);
+  await expect(fiche.locator('[data-role="hausse-article"][data-decision="d1"] [data-role="hausse-montant"]')).toHaveText(/^≈ 100\s€$/);
+  await expect(fiche.locator('[data-role="avoir-fournisseur"]')).toBeVisible();
+  await fiche.screenshot({ path: `${DOSSIER}H1-fiche.png`, animations: 'disabled' });
+});

@@ -64,6 +64,7 @@ import { dessinerCadreRepliable } from '../achatscommun/cadre-repliable.js';
 import { posteDeFournisseur } from '../achatscommun/onglet-fournisseur-liens.js';
 import { DUREE_MESSAGE } from '../achatscommun/dates.js';
 import { exporterLignes } from './export.js';
+import { LIBELLE_HAUSSE, BULLE_MONTANT, hausseFournisseur, celluleHausse, exportHausse } from '../achatscommun/hausse-an.js';
 import { TEXTE_RIEN_A_EXPORTER, comptesCsv } from './csv.js';
 import { ongletsPossibles } from '../achatscommun/onglets-possibles.js';
 
@@ -151,6 +152,7 @@ const COLONNES = [
   { id: 'surcout', libelle: 'Surcoût sur un an', tri: 'surcout' }, // idée 33 : deux montants (au dernier prix, au prix moyen), lus après l'affichage de la liste
   { id: 'negociation', libelle: 'Négociations', tri: 'negociation' }, // une ligne par statut présent, lue après l'affichage de la liste
   { id: 'nouvelles', libelle: 'Sans nouvelles depuis', tri: 'nouvelles', sansFiltre: true }, // 07/12/2026 : le silence le plus long parmi les négociations ouvertes (dessin validé : ni entonnoir ni ⓘ)
+  { id: 'hausse', libelle: LIBELLE_HAUSSE, tri: 'hausse', sansFiltre: true, surDemande: true }, // le même calcul que les cartes du Kanban
   { id: 'avoir', libelle: TEXTES_AVOIR.libelle, tri: 'avoir', sansFiltre: true, surDemande: true }, // lu dans la base (066) seulement quand la colonne, le tri ou l'export en ont besoin
 ];
 
@@ -308,7 +310,7 @@ export function rendreEcran(conteneur, { lire = lireFournisseurs, gestes = geste
   const avecBascule = () => surNegociations && !prefs.active();
   const enKanban = () => avecBascule() && vueNeg === 'kanban';
   // Montants et dates de contact des cartes : lus seulement en Kanban, une fois par lecture des statuts.
-  let details; let detailsDe = null; let numeroDetails = 0;
+  let details; let detailsDe = null; let numeroDetails = 0; let lectureDetails = null;
   const ligneNegociation = (f) => { const m = affichees(); return m instanceof Map ? m.get(String(f.fournisseurId)) ?? null : null; };
   const valeurNegociationDe = (f) => (affichees() instanceof Map ? articlesAuxStatuts(ligneNegociation(f), STATUTS_EN_COURS) : null); // le tri : les trois statuts « en cours »
   const valeurNouvellesDe = (f) => ligneNegociation(f)?.inactivite?.jours ?? null;
@@ -334,8 +336,12 @@ export function rendreEcran(conteneur, { lire = lireFournisseurs, gestes = geste
     return avoirDeListe(ids, avoirs, l?.statuts.a_decider.length ? TEXTES_AVOIR.aDecider : TEXTES_AVOIR.sansNegociationFournisseur);
   }
   const valeurAvoirDe = (f) => (avoirs ? avoirDe(f).total : null);
+  // « Hausse sur un an » : les mêmes détails que les cartes du Kanban.
+  const hausseDe = (f) => hausseFournisseur(ligneNegociation(f), details);
+  const valeurHausseDe = (f) => (details ? hausseDe(f).total : null);
+  const veutHausse = () => tri.critere === 'hausse' || colonnesAffichees().some((c) => c.id === 'hausse');
   const lectureNegociations = () => (affichees() === undefined ? 'attente' : affichees() instanceof Map ? 'lues' : 'echec');
-  const trier = () => trierFournisseurs(filtrerFournisseurs(toutes, criteres, valeurSurcoutDe, ligneNegociation, lectureNegociations()), tri, valeurSurcoutDe, valeurTotalDe, valeurNegociationDe, valeurNouvellesDe, valeurAvoirDe);
+  const trier = () => trierFournisseurs(filtrerFournisseurs(toutes, criteres, valeurSurcoutDe, ligneNegociation, lectureNegociations()), tri, valeurSurcoutDe, valeurTotalDe, valeurNegociationDe, valeurNouvellesDe, valeurAvoirDe, valeurHausseDe);
   const ligneSurcout = (f) => (surcouts instanceof Map ? surcouts.get(String(f.fournisseurId)) ?? null : null);
   const valeurSurcoutDe = (f) => valeurSurcout(ligneSurcout(f));
   // Total dépensé : les factures acceptées sont lues À PART, après l'affichage de la liste (`undefined` = en lecture, `null` = échec) ; la période du filtre est appliquée ici, sans relecture.
@@ -373,7 +379,7 @@ export function rendreEcran(conteneur, { lire = lireFournisseurs, gestes = geste
       annoncerCompteur(CLE_COMPTEUR_FOURNISSEURS_NEGOCIATIONS, nombreFournisseursEnCours(negociations)); // le chiffre du menu suit la liste (même calcul) ; non lu : aucun chiffre
       if (!poidsParDefaut() && candidats) lancerNegociationsPoids({ garder });
       // Au retour d'une fiche, les cartes relisent aussi leurs montants et leurs dates (un contact ou un prix convenu ne change pas toujours les statuts).
-      if (avant instanceof Map && negociations && JSON.stringify([...avant].sort()) === JSON.stringify([...negociations].sort())) { if (enKanban()) { detailsDe = null; lancerDetails({ garder: true }); } return; }
+      if (avant instanceof Map && negociations && JSON.stringify([...avant].sort()) === JSON.stringify([...negociations].sort())) { if (enKanban() || detailsDe) { detailsDe = null; lancerDetails({ garder: true }); } return; }
       const nom = garder ? document.activeElement?.dataset?.fournisseur : undefined;
       dessinerZone();
       if (nom) [...page.querySelectorAll('[data-action="ouvrir-fiche"]')].find((b) => b.dataset.fournisseur === nom)?.focus();
@@ -415,7 +421,7 @@ export function rendreEcran(conteneur, { lire = lireFournisseurs, gestes = geste
     detailsDe = map;
     const numero = ++numeroDetails;
     if (!garder) details = undefined;
-    void (async () => {
+    lectureDetails = (async () => {
       let r = null;
       try { r = await detailsKanban(map); } catch { r = null; }
       if (!vivant || numero !== numeroDetails) return;
@@ -658,6 +664,13 @@ export function rendreEcran(conteneur, { lire = lireFournisseurs, gestes = geste
     return celluleAvoirListe(avoirDe(f));
   }
 
+  /** « Hausse sur un an » : « … » pendant les lectures, le montant, sinon « – ⓘ » avec la raison de la carte. */
+  function celluleHausseListe(f) {
+    if (affichees() === null) return valeurManquante(BULLES_NEGOCIATION.echec, LIBELLE_HAUSSE);
+    if (affichees() === undefined || details === undefined) return h('span', { class: 'sf-lecture', role: 'status', title: TEXTE_NEGOCIATIONS_EN_LECTURE, dataset: { role: 'hausse-lecture' } }, '…');
+    return celluleHausse(hausseDe(f));
+  }
+
   function ligneTableau(f) {
     const deplie = deplies.has(f.cle);
     const autres = f.autres > 0 ? h('button', {
@@ -684,6 +697,7 @@ export function rendreEcran(conteneur, { lire = lireFournisseurs, gestes = geste
         celluleSurcout({ lecture: surcouts === undefined, vueLue: surcouts instanceof Map, ligne: ligneSurcout(f), periodeMois: periodeAchats() })),
       negociation: () => h('td', { class: 'col-negociation', dataset: { libelle: 'Négociations', role: 'negociation-fournisseur' } }, celluleNegociation(f)),
       nouvelles: () => h('td', { class: `col-nouvelles${ligneNegociation(f)?.inactivite?.aRelancer ? ' col-nouvelles-relancer' : ''}`, dataset: { libelle: 'Sans nouvelles depuis', role: 'nouvelles-fournisseur' } }, celluleNouvelles(f)),
+      hausse: () => h('td', { class: 'col-hausse', dataset: { libelle: LIBELLE_HAUSSE, role: 'hausse-liste-fournisseur' } }, celluleHausseListe(f)),
       avoir: () => h('td', { class: 'col-avoir', dataset: { libelle: TEXTES_AVOIR.libelle, role: 'avoir-liste-fournisseur' } }, celluleAvoir(f)),
     };
     const colonnes = colonnesAffichees();
@@ -777,6 +791,7 @@ export function rendreEcran(conteneur, { lire = lireFournisseurs, gestes = geste
       if (focus) carteDe(focus)?.focus();
       return;
     }
+    if (veutHausse()) lancerDetails();
     if (tri.critere === 'avoir' || colonnesAffichees().some((c) => c.id === 'avoir')) void assurerAvoirs();
     // Lecture des totaux en échec : un vrai bouton « Réessayer » relance cette seule lecture (la liste reste affichée).
     const bandeauTotal = facturesDepense === 'panne' && colonnesAffichees().some((c) => c.id === 'total') ? h('div', { class: 'ligne-boutons', role: 'status', dataset: { role: 'total-panne' } },
@@ -799,9 +814,10 @@ export function rendreEcran(conteneur, { lire = lireFournisseurs, gestes = geste
       // Idée 33 : l'export attend la lecture du surcoût si elle est en cours (le fichier porte les deux montants) ; en échec, les colonnes disent « pas disponible pour l'instant ».
       if (surcouts === undefined || facturesDepense === undefined || affichees() === undefined) return; // gardé aussi ici : un clic ne part jamais pendant la lecture (le bouton est grisé)
       if (!vivant) return;
+      if (affichees() instanceof Map) { boutonExport.disabled = true; lancerDetails(); await lectureDetails; if (!vivant) return; boutonExport.disabled = false; } // et « Hausse sur un an »
       if (avoirs === undefined) { boutonExport.disabled = true; await assurerAvoirs(); if (!vivant) return; boutonExport.disabled = false; } // le fichier porte aussi « Avoir envisageable »
       const visibles = trier();
-      if (exporterLignes(visibles, { lues: surcouts instanceof Map, ligneDe: ligneSurcout, periodeMois: periodeAchats() }, { lus: totaux() instanceof Map, valeurDe: valeurTotalDe, periode: textePeriodeTotal(criteres), sansDateDe: (x) => celluleTotal(totaux(), x.fournisseurId).sansDate ?? 0, apresDe: (x) => celluleTotal(totaux(), x.fournisseurId).apres ?? 0 }, { lues: affichees() instanceof Map, valeurDe: (x) => ligneNegociation(x)?.nombre ?? 0, inactiviteDe: (x) => ligneNegociation(x)?.inactivite ?? null, comptesDe: (x) => comptesCsv(ligneNegociation(x)), avoirDe })) toast('Liste téléchargée');
+      if (exporterLignes(visibles, { lues: surcouts instanceof Map, ligneDe: ligneSurcout, periodeMois: periodeAchats() }, { lus: totaux() instanceof Map, valeurDe: valeurTotalDe, periode: textePeriodeTotal(criteres), sansDateDe: (x) => celluleTotal(totaux(), x.fournisseurId).sansDate ?? 0, apresDe: (x) => celluleTotal(totaux(), x.fournisseurId).apres ?? 0 }, { lues: affichees() instanceof Map, valeurDe: (x) => ligneNegociation(x)?.nombre ?? 0, inactiviteDe: (x) => ligneNegociation(x)?.inactivite ?? null, comptesDe: (x) => comptesCsv(ligneNegociation(x)), avoirDe, hausseDe: (x) => exportHausse(hausseDe(x)) })) toast('Liste téléchargée');
     } }, icone('download', { taille: 16 }), etiquetteExport = h('span', {}, 'Exporter'));
     boutonFiltres = h('button', { type: 'button', class: 'bouton bouton-secondaire', dataset: { action: 'filtres' }, onclick: () => { void ouvrirFiltres(null); } });
     zonePastilles = h('div', { class: 'pastilles-actives' });
@@ -841,13 +857,13 @@ export function rendreEcran(conteneur, { lire = lireFournisseurs, gestes = geste
     dessinerZone();
   }
   /** Chaque en-tête : le bouton de tri (clic = trier, re-clic = sens inverse) et, à côté, l'entonnoir qui ouvre « Filtres » sur le groupe de la colonne. */
-  const entetes = () => colonnesAffichees().map((c) => h('th', { scope: 'col', class: c.id === 'surcout' ? 'col-surcout' : c.id === 'total' ? 'col-total' : c.id === 'negociation' ? 'col-negociation' : c.id === 'nouvelles' ? 'col-nouvelles' : c.id === 'avoir' ? 'col-avoir' : '', dataset: { colonne: c.id }, 'aria-sort': tri.critere === c.tri ? (tri.sens === 'asc' ? 'ascending' : 'descending') : 'none' },
+  const entetes = () => colonnesAffichees().map((c) => h('th', { scope: 'col', class: c.id === 'surcout' ? 'col-surcout' : c.id === 'total' ? 'col-total' : c.id === 'negociation' ? 'col-negociation' : c.id === 'nouvelles' ? 'col-nouvelles' : c.id === 'avoir' ? 'col-avoir' : c.id === 'hausse' ? 'col-hausse' : '', dataset: { colonne: c.id }, 'aria-sort': tri.critere === c.tri ? (tri.sens === 'asc' ? 'ascending' : 'descending') : 'none' },
     h('div', { class: 'entete-colonne' },
       h('button', { type: 'button', class: 'tri', dataset: { tri: c.tri }, onclick: () => changerTri(triApresClicColonneFournisseur(tri, c.tri)) },
         c.libelle, tri.critere === c.tri ? icone(tri.sens === 'asc' ? 'arrow-up' : 'arrow-down', { taille: 12 }) : null),
       c.sansFiltre ? null : entonnoirColonne({ colonne: c.id, libelle: c.libelle, filtree: colonneFiltreeFournisseur(criteresAjoutes(criteres, vueFournie()), c.id) || (c.id === 'negociation' && statutsReduits()), auClic: (colonne) => { void ouvrirFiltres(colonne); } }),
       // Idée 33 : l'ⓘ de la colonne dit en une phrase ce que veut dire le chiffre ; le sous-titre gris dit l'ordre des deux montants.
-      c.id === 'surcout' ? iconeInfo(TEXTE_INFO_COLONNE, c.libelle) : c.id === 'total' ? iconeInfo(TEXTE_INFO_TOTAL, c.libelle) : c.id === 'negociation' ? iconeInfo(TEXTE_INFO_NEGOCIATION, c.libelle) : c.id === 'avoir' ? iconeInfo(TEXTES_AVOIR.colonne, c.libelle) : null),
+      c.id === 'surcout' ? iconeInfo(TEXTE_INFO_COLONNE, c.libelle) : c.id === 'total' ? iconeInfo(TEXTE_INFO_TOTAL, c.libelle) : c.id === 'negociation' ? iconeInfo(TEXTE_INFO_NEGOCIATION, c.libelle) : c.id === 'avoir' ? iconeInfo(TEXTES_AVOIR.colonne, c.libelle) : c.id === 'hausse' ? iconeInfo(BULLE_MONTANT, c.libelle) : null),
     c.id === 'surcout' ? h('span', { class: 'aide entete-sous', dataset: { role: 'surcout-sous-titre' } }, SOUS_TITRE_COLONNE)
       : c.id === 'total' ? h('span', { class: 'aide entete-sous', dataset: { role: 'total-sous-titre' } }, textePeriodeTotal(criteres)) : null));
 

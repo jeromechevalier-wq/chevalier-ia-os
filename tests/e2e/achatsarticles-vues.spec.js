@@ -51,7 +51,7 @@ test('V2 « Négociations » : ses colonnes, les trois statuts, le plus long sil
   await page.locator('tr[data-article="a5"] input[type="checkbox"]').check();
   await choisirVue(page, 'Négociations');
   await expect(page.getByRole('heading', { name: 'Négociations', level: 1 })).toBeVisible();
-  await expect.poll(() => entetes(page)).toEqual(['article', 'fournisseur', 'prix', 'negociation', 'nouvelles', 'avoir']);
+  await expect.poll(() => entetes(page)).toEqual(['article', 'fournisseur', 'prix', 'negociation', 'nouvelles', 'hausse']);
   await expect.poll(() => lignes(page)).toEqual(['a1', 'a4', 'a3']);
   await expect(page.locator('[data-role="phrase-liste"]')).toContainText('3 articles · trié par Sans nouvelles depuis ↓ · vue : à décider, à négocier ou en négociation');
   await expect(page.locator('tr[data-article="a1"] [data-role="statut-article"]')).toHaveText('En négociation');
@@ -97,7 +97,7 @@ test('V5 « Colonnes » d’une vue ne change pas l’autre ; « Rapprochés » 
   await page.locator('.dialogue-colonnes input[data-colonne="prix"]').uncheck();
   await capturer(page, 'V5-colonnes');
   await page.getByRole('button', { name: 'Appliquer' }).click();
-  await expect.poll(() => entetes(page)).toEqual(['article', 'fournisseur', 'negociation', 'nouvelles', 'avoir', 'rapprochement']);
+  await expect.poll(() => entetes(page)).toEqual(['article', 'fournisseur', 'negociation', 'nouvelles', 'hausse', 'rapprochement']);
   await choisirVue(page, 'Articles');
   await expect.poll(() => entetes(page)).toEqual(['article', 'fournisseur', 'prix', 'achete', 'surcout', 'rapprochement']);
   await page.locator('[data-filtre="valide"]').click();
@@ -117,7 +117,7 @@ test('V7 « Enregistrer comme nouvelle vue » : elle part des colonnes affichée
   await choisirVue(page, 'Articles');
   await expect(page.locator('tr[data-article]')).toHaveCount(7);
   await choisirVue(page, 'Mes relances');
-  await expect.poll(() => entetes(page)).toEqual(['article', 'fournisseur', 'prix', 'negociation', 'nouvelles', 'avoir']);
+  await expect.poll(() => entetes(page)).toEqual(['article', 'fournisseur', 'prix', 'negociation', 'nouvelles', 'hausse']);
   await expect(page.locator('tr[data-article]')).toHaveCount(3);
 });
 
@@ -207,11 +207,19 @@ test('V12 quitter une de mes vues remet le tri de la vue fournie choisie', async
 const avoirLu = (decision, article, total, raison = null) => ({ decision_id: decision, article_fournisseur_id: article, fournisseur_id: 'f1', unite_prix: 'u', prix_reference: raison ? null : 10, reference_source: 'enregistree', depuis: jour(-60), raison, total, nb_factures: total ? 2 : null, rang: 1 });
 const caseAvoir = (page, id) => page.locator(`tr[data-article="${id}"] [data-role="avoir-liste-article"]`);
 const bulleAvoir = (page, id) => caseAvoir(page, id).locator('[data-role="donnee-manquante"] [role="tooltip"]');
+/** « Avoir envisageable » est masquée par défaut : on la remet par « Colonnes ». */
+async function montrerAvoir(page) {
+  await expect.poll(() => entetes(page)).toEqual(['article', 'fournisseur', 'prix', 'negociation', 'nouvelles', 'hausse']);
+  await page.locator('[data-action="colonnes"]').click();
+  await page.locator('.dialogue-colonnes input[data-colonne="avoir"]').check();
+  await page.locator('.dialogue-colonnes').getByRole('button', { name: 'Appliquer' }).click();
+}
 
 test('AVL-1 « Avoir envisageable » dans « Négociations » : le montant lu ; « À décider » = « – ⓘ » ; tri par l’en-tête ; absente de la vue « Articles » ; export', async ({ page }) => {
   await ouvrir(page, { tables: { ...AVEC_NEGOCIATIONS(), v_avoirs_envisageables: [avoirLu('d1', 'a1', 100), avoirLu('d2', 'a4', 250)] } });
   await expect(page.locator('.tableau-articles th[data-colonne="avoir"]')).toHaveCount(0);
   await choisirVue(page, 'Négociations');
+  await montrerAvoir(page);
   await expect(caseAvoir(page, 'a1')).toHaveText(/^100\s€$/);
   await expect(caseAvoir(page, 'a4')).toHaveText(/^250\s€$/);
   await expect(bulleAvoir(page, 'a3')).toHaveText('Rien à calculer : aucune décision de négocier n’a été prise.');
@@ -228,6 +236,27 @@ test('AVL-2 base sans le calcul : « – ⓘ » sur chaque négociation, la list
   test.info().annotations.push({ type: 'erreurs-reseau-attendues', description: 'la base simulée n’a pas la vue' });
   await ouvrir(page);
   await choisirVue(page, 'Négociations');
+  await montrerAvoir(page);
   await expect(bulleAvoir(page, 'a1')).toHaveText('Ce calcul n’est pas encore disponible dans cet espace.');
   await expect(page.locator('tr[data-article]')).toHaveCount(3);
+});
+
+test('HA-1 « Hausse sur un an » dans « Négociations » : visible par défaut, (110 − 100) × 10 = 100 €, triable et exportée', async ({ page }) => {
+  const prix = (article_fournisseur_id) => ({ article_fournisseur_id, en_hausse: true, a_traiter: true, nb_dates: 2, prix_premier: 100, prix_dernier: 110 });
+  const tables = AVEC_NEGOCIATIONS();
+  tables.v_hausses_etat = ['a1', 'a3', 'a4'].map(prix);
+  tables.v_hausses_cartes = ['a1', 'a3', 'a4'].map((article_fournisseur_id) => ({ article_fournisseur_id, quantite_periode: 10 }));
+  tables.v_negociations = tables.v_negociations.map((n) => ({ ...n, quantite_an: 10 }));
+  tables.v_td_prix_lignes = [{ date_prix: '2024-01-15' }];
+  await ouvrir(page, { tables });
+  await choisirVue(page, 'Négociations');
+  const hausse = page.locator('tr[data-article="a1"] [data-role="hausse-liste-article"]');
+  await expect(hausse).toHaveText(/^≈ 100\s€$/);
+  await capturer(page, 'HA-1-articles');
+  await page.locator('.tableau-articles [data-tri="hausse"]').click();
+  await expect(page.locator('.tableau-articles th[data-colonne="hausse"]')).toHaveAttribute('aria-sort', 'descending');
+  const [fichier] = await Promise.all([page.waitForEvent('download'), page.locator('[data-action="exporter-articles"]').click()]);
+  const texte = (await readFile(await fichier.path())).toString('utf8');
+  expect(texte.split('\r\n')[0]).toContain(';Hausse sur un an (€);Remarque hausse');
+  expect(texte).toContain(';100;');
 });
