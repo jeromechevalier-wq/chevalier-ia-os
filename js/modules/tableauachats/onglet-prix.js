@@ -14,6 +14,7 @@ import { triSuivant } from './tri.js';
 import { FILTRES_ETAT, ecartFort, classeArticle, classeLigne, comptesEtats, TRI_DEFAUT, TRI_GROUPES_DEFAUT, chiffresCarte, filtrerArticles, trierArticles, achatsDe, agenceDe, chantierDe, enHausse, evolutionArticles, filtrerGroupes, filtrerLignesPrix, groupesPrix, lettreArticle, pontDe, seriesGroupe, trierGroupes, variationNulle } from './prix.js';
 import { fichierArticles } from './csv.js';
 import { zoneDecision } from './hausses.js';
+import { piedCarte } from './carte-article.js';
 import { negociationDe, libelleMoyenCourt, moisDeLaListe } from './negociations-logique.js';
 import { etatsDesArticles, TITRE_COLONNE_ETAT, INFO_COLONNE_ETAT } from './etat-articles.js';
 import { aTraiter, chiffresDeLaBase, filtresBloquent, phraseSurcout } from './hausses-logique.js';
@@ -206,10 +207,13 @@ function detail(ctx, g, donnees, lignes, masques, { surFermer, surMasquer, filtr
     const carteLi = h('li', { class: `ta-prix-carte${cache ? ' cg-cache' : ''}`, dataset: { article: a.article_fournisseur_id } },
       h('label', { class: 'ta-prix-carte-tete' }, teteArticle({ coche, index: rangDe(a.article_fournisseur_id, i), lettre: lettreDe.get(a.article_fournisseur_id) ?? lettreArticle(i), fournisseur: a.fournisseur })),
       ligneReference(a.reference_fournisseur, a.designation),
-      chiffresArticle(chiffres[i], { details: true }), signauxDe[i], surcout(a),
-      // 043 (idée 13) : la décision sur la hausse, sous les pastilles (dessin validé). Rien si la base n'a pas l'article en hausse (ou pas la vue).
-      zoneDecision({ articleId: a.article_fournisseur_id, carte: chiffres[i], hausses: donnees.hausses, filtres, surDecision, surPerime, surResultat,
-        negociation: (id, decisionId) => negociationDe(donnees.negociations ?? [], id, decisionId), libelleMoyen: () => libelleMoyenCourt(moisDeLaListe(donnees.negociations ?? [])) }));
+      chiffresArticle(chiffres[i], { details: true }), signauxDe[i], surcout(a));
+    // 043 (idée 13) : la décision sur la hausse, sous les pastilles (dessin validé), puis les liens du bas.
+    const dernierAchat = achatsDe(pourCartes, a.article_fournisseur_id)[0] ?? null;
+    const zone = zoneDecision({ articleId: a.article_fournisseur_id, carte: chiffres[i], hausses: donnees.hausses, filtres, surDecision, surPerime, surResultat, donnees, dernierAchat, fournisseurId: a.fournisseur_id,
+      negociation: (id, decisionId) => negociationDe(donnees.negociations ?? [], id, decisionId), libelleMoyen: () => libelleMoyenCourt(moisDeLaListe(donnees.negociations ?? [])) });
+    // Vue des hausses absente : pas de zone de décision, les deux liens restent.
+    if (zone) carteLi.append(zone, zone._pied); else carteLi.append(piedCarte({ ouverte: false, neg: null, dernierAchat, fournisseurId: a.fournisseur_id }));
     return carteLi;
   });
   const masquesActuels = () => g.articles.filter((a, i) => !cartes[i].querySelector('input').checked).map((a) => a.article_fournisseur_id);

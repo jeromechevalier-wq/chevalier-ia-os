@@ -181,6 +181,7 @@ export function evolutionArticles(lignes, attributs) {
     const rapproche = a ? a.rapproche : !!lr
     articles.push({
       article_fournisseur_id: id,
+      fournisseur_id: a?.fournisseur_id ?? null,
       fournisseur: texte(l0.fournisseur, a?.fournisseur) || 'Fournisseur inconnu',
       reference_fournisseur: texte(a?.reference_fournisseur, l0.reference_fournisseur),
       designation: texte(a?.designation, l0.designation),
