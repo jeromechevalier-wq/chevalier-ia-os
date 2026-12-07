@@ -3,6 +3,7 @@
 import { fileURLToPath } from 'node:url';
 import { test, expect, connecter, ecrireDocument, jour } from './outils.js';
 import { IBAN } from '../fixtures/achats/fournisseurs.js';
+import { poserFauxPreferences } from './_faux-preferences.js';
 
 const DOSSIER = fileURLToPath(new URL('./captures/kanban-negociations/', import.meta.url));
 const capturer = (page, nom) => page.screenshot({ path: `${DOSSIER}${nom}.png`, fullPage: false, animations: 'disabled' });
@@ -34,8 +35,10 @@ async function poserBase(page, mode = 'ok', { silence = 31 } = {}) {
     window.__accesBase = {
       jeton: 'jeton-fictif',
       claims: { role: 'authenticated', espace_base: 'espace-essai' },
-      fetchImpl: async (url) => {
+      fetchImpl: async (url, init) => {
         const u = new URL(url);
+        const p = window.__fauxPreferences?.traiter(u, init);
+        if (p) return p;
         const vue = u.pathname.replace('/rest/v1/', '');
         window.__lectures.push(vue);
         const negs = vide ? [] : lignes;
@@ -48,14 +51,16 @@ async function poserBase(page, mode = 'ok', { silence = 31 } = {}) {
         if (vue === 'v_hausses_a_traiter') return liste(cands.filter((c) => c[2] === 'A').map(([article_fournisseur_id]) => ({ article_fournisseur_id })));
         if (vue === 'v_td_articles_poids') return liste(cands.map(([article_fournisseur_id, , poids]) => ({ article_fournisseur_id, poids })));
         if (vue === 'v_hausses_etat') {
-          const prix = [...negs.map((l) => l.article_fournisseur_id), ...cands.map((c) => c[0])].map((article_fournisseur_id) => ({ article_fournisseur_id, en_hausse: true, a_traiter: true, prix_premier: 100, prix_dernier: 110 }));
+          const prix = [...negs.map((l) => l.article_fournisseur_id), ...cands.map((c) => c[0])].map((article_fournisseur_id) => ({ article_fournisseur_id, en_hausse: true, a_traiter: true, nb_dates: article_fournisseur_id === 'a2' && m === 'une-date' ? 1 : 2, prix_premier: 100, prix_dernier: 110 }));
           if (u.searchParams.get('a_traiter')) return liste(cands.map(([article_fournisseur_id]) => ({ article_fournisseur_id })));
-          return m === 'panne-prix' && u.searchParams.get('select')?.includes('prix_premier') && !u.searchParams.get('select').includes('nb_dates') ? rep(500, { message: 'panne' }) : liste(parmi(u, 'article_fournisseur_id', prix));
+          return m === 'panne-prix' && u.searchParams.get('select')?.includes('prix_premier') && !u.searchParams.get('select').includes('decide_le') ? rep(500, { message: 'panne' }) : liste(parmi(u, 'article_fournisseur_id', prix));
         }
         if (vue === 'v_hausses_cartes') return liste(parmi(u, 'article_fournisseur_id', cands.map(([article_fournisseur_id]) => ({ article_fournisseur_id, quantite_periode: 10 }))));
-        if (vue === 'v_hausses_calcul_surcout') return liste([{ article_fournisseur_id: 'a8', mois_couverts: 12 }]);
+        // Aucun article plus cher qu'ailleurs : le calcul du surcoût est vide, les montants s'affichent quand même.
+        if (vue === 'v_hausses_calcul_surcout') return liste([]);
+        if (vue === 'v_td_prix_lignes') return liste([{ date_prix: '2024-01-15' }]);
         if (vue === 'articles_fournisseur') return liste(parmi(u, 'id', cands.map(([id, fournisseur_id]) => ({ id, fournisseur_id }))));
-        if (vue === 'v_journal_negociation') return liste(jrn);
+        if (vue === 'v_journal_negociation') return m === 'sans-journal' ? rep(500, { message: 'panne' }) : liste(jrn);
         return rep(404, { code: 'relation_inconnue', message: 'relation inconnue' });
       },
     };
@@ -94,6 +99,7 @@ test('K1 : le menu « Négociations » ouvre le Kanban, quatre colonnes, « Colo
 
 test('K2 : « Liste » montre le tableau, « Kanban » revient ; le choix est gardé après un rechargement ; une vue enregistrée n’a pas la bascule', async ({ page }) => {
   await poserBase(page);
+  await poserFauxPreferences(page);
   await ouvrir(page);
   await vue(page, 'liste').click();
   await expect(page.locator('tr.ligne-liste')).toHaveCount(2);
@@ -104,6 +110,15 @@ test('K2 : « Liste » montre le tableau, « Kanban » revient ; le choix est ga
   await expect(page.locator('tr.ligne-liste')).toHaveCount(2);
   await vue(page, 'kanban').click();
   await expect(cartes(page, 'a_decider')).toHaveCount(2);
+  // Une vue enregistrée depuis le Kanban est une liste, sans la bascule.
+  await page.locator('[data-action="ouvrir-vues"]').click();
+  await page.locator('[data-action="enregistrer-vue"]').click();
+  await page.locator('[data-role="nom-vue"]').fill('Mes relances');
+  await page.locator('.dialogue-nouvelle-vue').getByRole('button', { name: 'Enregistrer' }).click();
+  await expect(page.locator('.page-fournisseurs h1.titre-vue .bouton-vue-nom')).toHaveText('Mes relances');
+  await expect(page.locator('.page-fournisseurs .bascule-vues')).toHaveCount(0);
+  await expect(page.locator('tr.ligne-liste')).toHaveCount(2);
+  await expect(page.locator('.kanban-negociations')).toHaveCount(0);
 });
 
 test('K3 et K4 : un même fournisseur dans plusieurs colonnes, avec ses nombres et un montant par colonne ; la bulle dit ce qu’est le montant', async ({ page }) => {
@@ -206,6 +221,30 @@ test('K9 prix illisibles : les cartes restent, le montant dit « – ⓘ »', as
   await poserBase(page, 'panne-prix');
   await ouvrir(page);
   await expect(montant(carte(page, 'a_negocier', 'f-un')).locator('[role="tooltip"]')).toHaveText('Montant pas disponible pour l’instant : les prix n’ont pas pu être lus.');
+});
+
+test('K4 partiel : un article avec une seule date d’achat n’est pas compté « 0 € » ; la carte le dit', async ({ page }) => {
+  await poserBase(page, 'une-date');
+  await ouvrir(page);
+  await expect(montant(carte(page, 'a_negocier', 'f-un'))).toHaveText(/^≈ 100\s€ par an · 1 sans calcul/);
+  await expect(montant(carte(page, 'a_negocier', 'f-un')).locator('[role="tooltip"]')).toContainText('Pas de prix d’avant sur la période');
+  await capturer(page, 'K4-partiel');
+});
+
+test('K9 journal illisible : « contacté le – ⓘ »', async ({ page }) => {
+  await poserBase(page, 'sans-journal');
+  await ouvrir(page);
+  await expect(carte(page, 'en_negociation', 'f-un').locator('[data-role="contact"] [role="tooltip"]')).toContainText('n’ont pas pu être lues');
+});
+
+test('K7 focus : au retour de la fiche, le focus revient sur la carte de la même colonne', async ({ page }) => {
+  await poserBase(page);
+  await page.addInitScript(() => { window.__fournisseursAncienne = true; });
+  await ouvrir(page);
+  await carte(page, 'en_negociation', 'f-un').click();
+  await expect(page.locator('[data-role="fiche-titre"]')).toHaveText('Fournisseur un');
+  await page.goBack();
+  await expect(carte(page, 'en_negociation', 'f-un')).toBeFocused();
 });
 
 test('K10 : « Fournisseurs » du menu reste un tableau, sans bascule ni « Poids € » ; aucune lecture du Kanban', async ({ page }) => {

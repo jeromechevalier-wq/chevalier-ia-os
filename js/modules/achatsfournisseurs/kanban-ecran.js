@@ -16,7 +16,7 @@ function ligneMontant(c, enLecture) {
   if (c.total === null) return h('span', { class: 'carte-sous', dataset: { role: 'montant' } }, valeurManquante(`${c.raisons.join(' ; ')}.`, '€ par an'));
   const total = Math.round(c.total);
   const bulle = c.sansCalcul ? `${BULLE_MONTANT} ${texteArticles(c.sansCalcul)} sans calcul : ${c.raisons.join(' ; ')}.` : BULLE_MONTANT;
-  return h('span', { class: 'carte-sous', dataset: { role: 'montant' } }, `${total ? '≈ ' : ''}${formater(total, 'euros0')} par an`, iconeInfo(bulle, '€ par an'));
+  return h('span', { class: 'carte-sous', dataset: { role: 'montant' } }, `${total ? '≈ ' : ''}${formater(total, 'euros0')} par an${c.sansCalcul ? ` · ${c.sansCalcul} sans calcul` : ''}`, iconeInfo(bulle, '€ par an'));
 }
 
 function carte({ f, statut, articles, details, enLecture, essai, surOuverture }) {
@@ -25,7 +25,7 @@ function carte({ f, statut, articles, details, enLecture, essai, surOuverture })
   const ouvrir = (e) => {
     if (e.target.closest('button, a, [data-role="donnee-manquante"], .info-aide')) return;
     if (e.type === 'keydown') { if (e.key !== 'Enter') return; e.preventDefault(); }
-    surOuverture(f);
+    surOuverture(f, statut);
   };
   return h('article', {
     class: 'carte-affaire carte-negociation', tabIndex: 0, dataset: { action: 'ouvrir-fiche', fournisseur: f.fournisseurId },
@@ -34,7 +34,7 @@ function carte({ f, statut, articles, details, enLecture, essai, surOuverture })
   h('div', { class: 'carte-ligne' }, h('strong', { class: 'carte-titre carte-nom', title: libelleAvecSurvol(f.nomCourt, f.nom ?? '').titre || f.nom || null }, nom), essai ? etiquetteTest() : null),
   h('span', { class: 'carte-nombre', dataset: { role: 'nombre' } }, texteArticles(c.nombre)),
   ligneMontant(c, enLecture),
-  statut === 'en_negociation' && !enLecture ? h('span', { class: 'carte-sous', dataset: { role: 'contact' } }, 'contacté le ', c.contacteLe ? jourMois(c.contacteLe) : valeurManquante(TEXTES_SUIVI.dateContact, 'Date du contact')) : null,
+  statut === 'en_negociation' && !enLecture ? h('span', { class: 'carte-sous', dataset: { role: 'contact' } }, 'contacté le ', c.contacteLe ? jourMois(c.contacteLe) : valeurManquante(c.contactIllisible ? BULLE_SANS_NOUVELLES_ILLISIBLE : TEXTES_SUIVI.dateContact, 'Date du contact')) : null,
   c.relancer === true ? h('span', { class: 'carte-relancer', dataset: { role: 'relancer' } }, '⚠ à relancer')
     : c.relancer === null ? h('span', { class: 'carte-sous', dataset: { role: 'relancer-illisible' } }, valeurManquante(BULLE_SANS_NOUVELLES_ILLISIBLE, 'À relancer')) : null);
 }

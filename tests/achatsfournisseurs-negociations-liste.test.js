@@ -1,6 +1,6 @@
 // Chantier « Négociations », PR 1 (06/12/2026) : la liste des fournisseurs filtrée par statut, la colonne « Négociations », l'entrée de menu (statuts : A15, 07/12/2026). Règles pures (sans navigateur).
 // Un nom de test commence par le numéro du critère du brief (N7, N8, N10, N30…). Fournisseurs inventés.
-import { montantArticle, carteKanban, RAISONS_MONTANT } from '../js/modules/achatsfournisseurs/kanban.js';
+import { montantArticle, carteKanban, moisCouverts, RAISONS_MONTANT } from '../js/modules/achatsfournisseurs/kanban.js';
 import test, { describe } from 'node:test';
 import assert from 'node:assert/strict';
 import {
@@ -169,14 +169,14 @@ describe('A15 relecture : jamais un nombre partiel, lots et lecture partagée', 
 
 // ---- Kanban des négociations (07/12/2026) : « € par an » et les repères des cartes.
 const detailsEssai = (x = {}) => ({
-  prix: new Map([['a', { prix_premier: 100, prix_dernier: 110 }]]),
+  prix: new Map([['a', { nb_dates: 2, prix_premier: 100, prix_dernier: 110 }]]),
   negos: [{ decision_id: 'd', article_fournisseur_id: 'a', resultat: null, prix_obtenu: null, quantite_an: 10, decide_le: '2026-11-01', decision_archivee_le: null }],
-  contacts: new Map(), quantites: new Map([['a', 20]]), moisCouverts: 24, ...x,
+  contacts: new Map(), quantites: new Map([['a', 20]]), moisCouverts: 12, ...x,
 });
 
 test('Kanban : (110 − 100) × 10 = 100 € ; à décider : quantité de la période ramenée à un an', () => {
   assert.deepEqual(montantArticle('a_negocier', 'a', detailsEssai()), { montant: 100 });
-  assert.deepEqual(montantArticle('a_decider', 'a', detailsEssai()), { montant: 100 });
+  assert.deepEqual(montantArticle('a_decider', 'a', detailsEssai()), { montant: 200 }); // 20 achetés sur 12 mois
 });
 
 test('Kanban terminé : accord à 105 = 50 € ; accord sous le prix d’avant = 0 ; refus = dernier prix ; sans résultat ou sans prix convenu : la raison', () => {
@@ -190,9 +190,30 @@ test('Kanban terminé : accord à 105 = 50 € ; accord sous le prix d’avant =
 
 test('Kanban : données manquantes dites, somme des seuls calculables, repère « à relancer » comme la liste', () => {
   assert.equal(montantArticle('a_negocier', 'b', detailsEssai()).raison, RAISONS_MONTANT.avant);
-  assert.equal(montantArticle('a_decider', 'a', detailsEssai({ moisCouverts: null })).raison, RAISONS_MONTANT.quantite);
+  assert.equal(montantArticle('a_decider', 'a', detailsEssai({ moisCouverts: null })).raison, RAISONS_MONTANT.quantiteNonLue);
+  assert.equal(montantArticle('a_decider', 'a', detailsEssai({ quantites: null })).raison, RAISONS_MONTANT.quantiteNonLue);
+  assert.equal(montantArticle('a_decider', 'a', detailsEssai({ quantites: new Map() })).raison, RAISONS_MONTANT.quantite);
+  for (const q of [0, -5]) assert.equal(montantArticle('a_decider', 'a', detailsEssai({ quantites: new Map([['a', q]]) })).raison, RAISONS_MONTANT.quantiteNulle);
   assert.equal(montantArticle('a_negocier', 'a', null).raison, RAISONS_MONTANT.nonLu);
   const c = carteKanban('a_negocier', [{ id: 'a', inactivite: { jours: 31, aRelancer: true } }, { id: 'b', inactivite: { jours: 1, aRelancer: false } }], detailsEssai());
   assert.deepEqual([c.nombre, c.total, c.sansCalcul, c.relancer], [2, 100, 1, true]);
   assert.equal(carteKanban('a_negocier', [{ id: 'a', inactivite: null }], detailsEssai()).relancer, null);
+});
+
+test('Kanban : une seule date d’achat = pas de prix d’avant (jamais « 0 € ») ; la négociation sans quantité de la base prend celle des achats', () => {
+  for (const s of ['a_decider', 'a_negocier']) assert.equal(montantArticle(s, 'a', detailsEssai({ prix: new Map([['a', { nb_dates: 1, prix_premier: 110, prix_dernier: 110 }]]) })).raison, RAISONS_MONTANT.avant);
+  const sans = detailsEssai({ negos: [{ ...detailsEssai().negos[0], quantite_an: null }] });
+  assert.deepEqual(montantArticle('a_negocier', 'a', sans), { montant: 200 });
+});
+
+test('Kanban : mois couverts comme la base (046) : la période, sinon l’âge du plus ancien achat, 3 au moins', () => {
+  assert.equal(moisCouverts('2024-01-01', 12, '2026-12-07'), 12);
+  assert.equal(moisCouverts('2026-06-07', 12, '2026-12-07'), 6);
+  assert.equal(moisCouverts('2026-11-22', 12, '2026-12-07'), 3);
+  assert.equal(moisCouverts('2026-05-22', 24, '2026-12-07'), 6.5333333333333332);
+  assert.equal(moisCouverts(null, 24, '2026-12-07'), 24);
+});
+
+test('Kanban : journal illisible = pas de date de contact', () => {
+  assert.equal(carteKanban('en_negociation', [{ id: 'a', inactivite: null }], detailsEssai({ contacts: null })).contactIllisible, true);
 });

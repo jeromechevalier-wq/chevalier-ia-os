@@ -381,6 +381,9 @@ export function rendreEcran(conteneur, { lire = lireFournisseurs, gestes = geste
       dessinerZone();
     })();
   }
+  let derniereCarte = null;
+  const reperer = (carte) => ({ fournisseur: carte.dataset.fournisseur, colonne: carte.closest('[data-colonne]')?.dataset.colonne });
+  const carteDe = ({ fournisseur, colonne }) => page.querySelector(`.colonne[data-colonne="${colonne}"] .carte-negociation[data-fournisseur="${CSS.escape(fournisseur)}"]`);
   function lancerDetails({ garder = false } = {}) {
     const map = affichees();
     if (!(map instanceof Map) || detailsDe === map) return;
@@ -392,9 +395,7 @@ export function rendreEcran(conteneur, { lire = lireFournisseurs, gestes = geste
       try { r = await detailsKanban(map); } catch { r = null; }
       if (!vivant || numero !== numeroDetails) return;
       details = r;
-      const nom = document.activeElement?.classList?.contains('carte-negociation') ? document.activeElement.dataset.fournisseur : null;
       dessinerZone();
-      if (nom) page.querySelector(`.carte-negociation[data-fournisseur="${CSS.escape(nom)}"]`)?.focus();
     })();
   }
   const comboDuPoids = comboPoids({ choisis: POIDS_DEPART, surChange: (classes) => { poids = classes; if (!poidsParDefaut()) lancerNegociationsPoids(); dessinerZone(); } });
@@ -738,7 +739,9 @@ export function rendreEcran(conteneur, { lire = lireFournisseurs, gestes = geste
     }
     if (enKanban()) {
       lancerDetails();
-      remplir(zone, dessinerKanban({ fournisseurs: visibles, ligne: ligneNegociation, coches: criteres.statuts, details, essai: (f) => estEssai(essais, { siren: f.siren }), surOuverture: (f) => { if (f.fournisseurId) aller(f.fournisseurId); } }));
+      const focus = document.activeElement?.classList?.contains('carte-negociation') ? reperer(document.activeElement) : null; // le focus reste sur la carte de la MÊME colonne
+      remplir(zone, dessinerKanban({ fournisseurs: visibles, ligne: ligneNegociation, coches: criteres.statuts, details, essai: (f) => estEssai(essais, { siren: f.siren }), surOuverture: (f, colonne) => { derniereCarte = { fournisseur: String(f.fournisseurId), colonne }; if (f.fournisseurId) aller(f.fournisseurId); } }));
+      if (focus) carteDe(focus)?.focus();
       return;
     }
     // Lecture des totaux en échec : un vrai bouton « Réessayer » relance cette seule lecture (la liste reste affichée).
@@ -946,7 +949,7 @@ export function rendreEcran(conteneur, { lire = lireFournisseurs, gestes = geste
     if (sansFocus || id === null) return;
     lancerNegociations({ garder: true }); // repli sans onglets : la fiche a pu changer une négociation, la colonne se relit
     const nom = [...page.querySelectorAll('[data-action="ouvrir-fiche"]')].find((b) => b.dataset.fournisseur === String(id));
-    nom?.focus();
+    (enKanban() && derniereCarte?.fournisseur === String(id) ? carteDe(derniereCarte) ?? nom : nom)?.focus();
   }
 
   // La position de défilement est gardée dans l'onglet (au plus une fois par image) pour être reprise au retour.

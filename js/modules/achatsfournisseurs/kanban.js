@@ -9,6 +9,8 @@ export const RAISONS_MONTANT = Object.freeze({
   avant: 'Pas de prix d’avant sur la période',
   apres: 'Pas de prix récent sur la période',
   quantite: 'Quantité annuelle inconnue : pas d’achat sur la période',
+  quantiteNulle: 'Quantité annuelle inconnue : les achats de la période font zéro ou moins (avoirs)',
+  quantiteNonLue: 'Quantité annuelle pas disponible pour l’instant : les achats n’ont pas pu être lus',
   convenu: 'Prix convenu non noté',
   sansResultat: 'Terminé sans résultat noté',
   nonLu: 'Montant pas disponible pour l’instant : les prix n’ont pas pu être lus',
@@ -26,6 +28,33 @@ function negociationDArticle(negos, id) {
     ?? siennes.sort((a, b) => String(b.decide_le ?? '').localeCompare(String(a.decide_le ?? '')))[0] ?? null;
 }
 
+/**
+ * Les mois couverts par les achats de l'espace : LA règle de la base (migration 046) : la période (12 ou 24) s'il existe un achat plus ancien que son début, sinon l'âge du plus ancien
+ * achat (mois entiers + jours ÷ 30), entre 3 et la période. `plusAncien` et `aujourdhui` : AAAA-MM-JJ ; sans aucun achat : la période.
+ */
+export function moisCouverts(plusAncien, periode, aujourdhui) {
+  const lire = (v) => /^(\d{4})-(\d{2})-(\d{2})/.exec(String(v ?? ''))?.slice(1).map(Number);
+  const a = lire(plusAncien);
+  const b = lire(aujourdhui);
+  if (!a || !b) return periode;
+  let mois = (b[0] - a[0]) * 12 + (b[1] - a[1]);
+  let jours = b[2] - a[2];
+  if (jours < 0) { mois -= 1; jours += new Date(Date.UTC(a[0], a[1], 0)).getUTCDate(); }
+  return Math.min(periode, Math.max(3, mois + jours / 30)); // plus ancien que la période : plafonné à la période
+}
+
+/** La quantité d'un an d'un article : celle de la négociation si la base la donne, sinon la quantité achetée sur la période (v_hausses_cartes, tout article) ramenée à un an. */
+function quantiteAn(id, nego, details) {
+  let q = nombre(nego?.quantite_an);
+  if (q === null) {
+    if (!details.quantites || !details.moisCouverts) return { raison: RAISONS_MONTANT.quantiteNonLue };
+    const achetee = nombre(details.quantites.get(id));
+    if (achetee === null) return { raison: RAISONS_MONTANT.quantite };
+    q = (achetee * 12) / details.moisCouverts;
+  }
+  return q > 0 ? { q } : { raison: RAISONS_MONTANT.quantiteNulle };
+}
+
 /** { montant } (jamais négatif) ou { raison } pour un article d'une colonne. `details` : le résultat de lireDetailsKanban. */
 export function montantArticle(statut, id, details) {
   if (!details) return { raison: RAISONS_MONTANT.nonLu };
@@ -39,17 +68,12 @@ export function montantArticle(statut, id, details) {
     } else if (nego?.resultat !== 'refuse') return { raison: RAISONS_MONTANT.sansResultat };
   }
   const avant = nombre(prix?.prix_premier);
-  if (avant === null) return { raison: RAISONS_MONTANT.avant };
+  // Une seule date d'achat sur la période : « premier » et « dernier » prix sont le même, il n'y a pas de prix d'avant (jamais un faux « 0 € »).
+  if (avant === null || !(Number(prix?.nb_dates) >= 2)) return { raison: RAISONS_MONTANT.avant };
   if (apres === null) return { raison: RAISONS_MONTANT.apres };
-  let quantite;
-  if (statut === 'a_decider') {
-    if (!details.quantites) return { raison: RAISONS_MONTANT.nonLu };
-    const q = nombre(details.quantites.get(id));
-    const mois = nombre(details.moisCouverts);
-    quantite = q && mois ? (q * 12) / mois : null;
-  } else quantite = nombre(nego?.quantite_an);
-  if (!quantite) return { raison: RAISONS_MONTANT.quantite };
-  return { montant: Math.max(0, apres - avant) * quantite };
+  const quantite = quantiteAn(id, nego, details);
+  if (quantite.raison) return quantite;
+  return { montant: Math.max(0, apres - avant) * quantite.q };
 }
 
 /**
@@ -70,7 +94,8 @@ export function carteKanban(statut, articles, details) {
     carte.relancer = i ? i.aRelancer : null;
   }
   if (statut === 'en_negociation') {
-    const dates = articles.map((a) => { const n = details ? negociationDArticle(details.negos, a.id) : null; return n ? details.contacts.get(String(n.decision_id)) : null; }).filter(Boolean).sort();
+    carte.contactIllisible = !details?.contacts; // journal illisible : jamais une date reprise d'ailleurs
+    const dates = carte.contactIllisible ? [] : articles.map((a) => { const n = negociationDArticle(details.negos, a.id); return n ? details.contacts.get(String(n.decision_id)) : null; }).filter(Boolean).sort();
     carte.contacteLe = dates.at(-1) ?? null;
   }
   return carte;
