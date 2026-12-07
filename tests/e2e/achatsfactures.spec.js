@@ -182,7 +182,7 @@ test('LC-ecran-1 en cours : la carte et la ligne d\'une facture venue du Courrie
 });
 
 test('LC-ecran-2 pas lue : au bout du délai, ou si la facture est décidée, l\'écran dit « Pas lue » avec un ⓘ qui explique (jamais « en cours » pour toujours)', async ({ page }, info) => {
-  await ouvrirCourrier(page, { arriveeIlYAMs: 5 * 60 * 60 * 1000 });
+  await ouvrirCourrier(page, { arriveeIlYAMs: 9 * 60 * 60 * 1000 });
   await expect(badgeLecture(carte(page, 'a2'))).toContainText('Pas lue');
   await expect(badgeLecture(carte(page, 'a2'))).not.toContainText('en cours');
   await expect(carte(page, 'a2').locator('[data-role="numero-date"] [role="tooltip"]').first()).toContainText('la lecture automatique de cette facture n’a pas abouti');

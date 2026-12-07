@@ -47,7 +47,7 @@ const lignesTable = () => listeComplete().map((f) => { const { chantiers, etabli
 /** Faux réseau posé AVANT le chargement : lectures filtrées comme le ferait la base, stockage, tickets et webhooks. `options` : { lectureEnPanne, refusValidation, pdfIllisible, listesEnPanne }. */
 async function poserFauxReseau(page, options = {}) {
   await page.addInitScript(() => { window.__facturesAncienne = true; }); // ce fichier teste l'ANCIENNE page Factures (Kanban, code gardé en sommeil) : la liste livrée est la page à vues
-  await page.addInitScript(({ factures, chantiers, agences, fournisseurs, courriel, lignesA1, lectureEnPanne, refusValidation, listesEnPanne, reponseAjout, retardEcriture, refusChangement, marquageTest, ibansFaux, fauxApresClic, ibansFauxEnPanne, reprises, repriseEnPanne, remplacements }) => {
+  await page.addInitScript(({ factures, chantiers, agences, fournisseurs, courriel, lignesA1, lectureEnPanne, refusValidation, listesEnPanne, reponseAjout, porteAjout, retardEcriture, refusChangement, marquageTest, ibansFaux, fauxApresClic, ibansFauxEnPanne, reprises, repriseEnPanne, remplacements }) => {
     const faux = { reprises, repriseEnPanne, factures: structuredClone(factures), chantiers: structuredClone(chantiers), agences: structuredClone(agences), fournisseurs, refusValidation, lectureEnPanne, listesEnPanne, retardEcriture, refusChangement, ibansFaux, fauxApresClic, ibansFauxEnPanne };
     // `remplacements` : champs changés dans des factures du jeu de départ ({ id: { champ: valeur } }).
     for (const [id, champs] of Object.entries(remplacements ?? {})) Object.assign(faux.factures.find((x) => x.id === id), champs);
@@ -155,11 +155,13 @@ async function poserFauxReseau(page, options = {}) {
       }
       // A64 : marquer une facture de test (porte, 036). `marquageTest` : 'ok' (la base sait le faire) ; absent = action inconnue (base sans 036).
       if (u.pathname === '/action/marquer_test_facture' && init.method === 'POST') return marquageTest === 'ok' ? rep({ ok: true }) : rep({ code: 'action_inconnue', message: 'Action inconnue.' }, 404);
+      // 07/12/2026 : « + Facture » passe d'abord par la porte ; sans réglage (`porteAjout`), l'espace garde n8n (webhook ci-dessous).
+      if (u.pathname === '/action/achats_ajouter_facture') return rep(porteAjout ?? { ok: true, moteur: 'n8n' });
       if (u.pathname === '/ajout') return reponseAjout ? rep(reponseAjout.corps, reponseAjout.statut) : rep({ ok: true, facture_id: 'nouvelle', lecture: 'reussie', lignes_ecrites: true });
       return rep({ message: 'inconnu' }, 404);
     };
     window.__accesBase = { fetchImpl, jeton: 'jeton-fictif', claims: { role: 'authenticated', espace_base: 'espace-essai' } };
-  }, { factures: lignesTable(), chantiers: CHANTIERS, agences: AGENCES, fournisseurs: FOURNISSEURS, courriel: COURRIEL, lignesA1: LIGNES_A1, lectureEnPanne: false, refusValidation: '', listesEnPanne: false, reponseAjout: null, retardEcriture: 0, refusChangement: null, marquageTest: null, ibansFaux: null, fauxApresClic: null, ibansFauxEnPanne: false, ...options });
+  }, { factures: lignesTable(), chantiers: CHANTIERS, agences: AGENCES, fournisseurs: FOURNISSEURS, courriel: COURRIEL, lignesA1: LIGNES_A1, lectureEnPanne: false, refusValidation: '', listesEnPanne: false, reponseAjout: null, porteAjout: null, retardEcriture: 0, refusChangement: null, marquageTest: null, ibansFaux: null, fauxApresClic: null, ibansFauxEnPanne: false, ...options });
   // Le PDF fictif (ou un contenu illisible) est servi comme le ferait le stockage signé ; l'en-tête CORS laisse le lecteur le lire.
   await page.route('**/storage/v1/object/sign/**', (route) => route.fulfill({ status: 200, contentType: 'application/pdf',
     headers: { 'access-control-allow-origin': '*' }, body: options.pdfIllisible ? Buffer.from('ceci n’est pas un PDF') : pdfFictif() }));
@@ -238,12 +240,12 @@ test('LC-examiner-1 en cours : le haut de la page dit « Lecture en cours » (to
   await expect(mot).toContainText('Lecture en cours');
   await expect(mot).not.toHaveClass(/erreur/);
   await expect(mot).toHaveClass(/aide/);
-  await attendreTiretInfo(bloc(page, 'champs').locator('[data-champ="numero"]'), 'Lecture en cours : le contenu de cette facture arrive en une à deux minutes (au plus tard à la prochaine lecture automatique, toutes les heures). Recharge la page pour le voir.');
+  await attendreTiretInfo(bloc(page, 'champs').locator('[data-champ="numero"]'), 'Lecture en cours : le contenu de cette facture arrive en une à deux minutes (un peu plus si beaucoup de factures arrivent ensemble). Recharge la page pour le voir.');
   await capturer(page, info, 'LC-examiner-1-lecture-en-cours');
 });
 
 test('LC-examiner-2 pas lue : au bout du délai, « Cette facture n’a pas été lue » en rouge, avec quoi faire', async ({ page }, info) => {
-  await ouvrirExaminer(page, 'a3', { remplacements: { a3: { ...VIDE_COURRIER, created_at: new Date(Date.now() - 6 * 60 * 60 * 1000).toISOString() } } });
+  await ouvrirExaminer(page, 'a3', { remplacements: { a3: { ...VIDE_COURRIER, created_at: new Date(Date.now() - 9 * 60 * 60 * 1000).toISOString() } } });
   await versVerifications(page);
   const mot = page.locator('[data-role="probleme-lecture"]');
   await expect(mot).toContainText('Cette facture n’a pas été lue');
@@ -830,6 +832,25 @@ test('A66-1 « Ancien chantier » périmé : quelqu’un a déplacé la facture 
 // une facture déjà connue ne l'est jamais ; une base qui ne sait pas le faire (sans 036) le dit, sans erreur.
 const CLE_MODE_TEST = 'chevalier-os.modeTest';
 const allumerModeTest = (page) => page.addInitScript((c) => { try { localStorage.setItem(c, '1'); } catch { /* rien */ } }, CLE_MODE_TEST);
+
+test('AJ1 « + Facture » avec notre moteur : rien ne part à n8n, le message dit que la lecture arrive', async ({ page }, info) => {
+  await ouvrirListe(page, { porteAjout: { ok: true, moteur: 'notre_code', facture_id: 'nouvelle', lecture: 'en_attente' } });
+  await envoyerPdf(page);
+  await expect(page.locator('.toast').filter({ hasText: 'Facture ajoutée : elle est dans « À valider », sa lecture arrive dans quelques minutes' })).toBeVisible();
+  expect(await appelsVers(page, '/ajout')).toEqual([]);
+  const [question, corps] = await appelsVers(page, '/action/achats_ajouter_facture');
+  expect(question.contenu).toBeUndefined(); // la question part sans le fichier
+  expect(question.empreinte).toMatch(/^[0-9a-f]{64}$/);
+  expect(corps.nom).toBe('facture.pdf');
+  expect(Buffer.from(corps.contenu, 'base64').subarray(0, 5).toString()).toBe('%PDF-');
+  await capturer(page, info, 'AJ1-lecture-en-arriere-plan');
+});
+
+test('AJ2 une facture pas encore lue porte « Lecture en cours »', async ({ page }, info) => {
+  await ouvrirListe(page, { remplacements: { a2: { extraction_erreur: 'lecture non branchée', extraction: null, fournisseur: null, created_at: new Date().toISOString() } } });
+  await expect(page.locator('[data-role="lecture-differee"]').filter({ hasText: 'Lecture en cours' }).first()).toBeVisible();
+  await capturer(page, info, 'AJ2-lecture-en-cours');
+});
 
 test('A64-7 Mode test + « + Facture » : la nouvelle facture est marquée test (porte marquer_test_facture), message « Facture de test ajoutée »', async ({ page }, info) => {
   await allumerModeTest(page);
