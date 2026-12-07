@@ -7,7 +7,7 @@ import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import {
   GENRE_COLONNES, GENRE_VUE, CLE_COLONNES, PREFIXE_VUE_PERSO, TAILLE_MAX_CONTENU, BULLE_COLONNES_ILLISIBLES, TEXTES_PREFERENCES,
-  colonnesVisibles, contenuColonnes, contenuVue, contenuTropGros, deplacerLigne, estChoixParDefaut, estIdDeVuePerso, etatDeVue, idDeVuePerso, idsParDefaut,
+  colonnesVisibles, contenuColonnes, contenuVue, contenuTropGros, deplacerLigne, apresChoixDeVue, colonnesDeVueFournie, defautDeLaVue, estIdDeVuePerso, etatDeVue, idDeVuePerso, idsParDefaut,
   lignesFenetreColonnes, nomPropre, preferencesDeReponse, verifierNomVue, tailleEnBase, texteTriCache, DETAIL_CONTENU_TROP_GROS,
 } from '../js/modules/achatscommun/preferences-listes.js';
 import { etatInitial as etatFactures, etatValide as etatFacturesValide } from '../js/modules/achatsfactures/etat-vues.js';
@@ -31,9 +31,6 @@ test('P8.1 les colonnes à afficher : sans choix = toutes ; la première toujour
   assert.deepEqual(colonnesVisibles(COLONNES, { colonnes: ['nom', 'date'], connues: null }), ['nom', 'date'], 'sans `connues` : seulement les colonnes choisies');
   assert.deepEqual(colonnesVisibles([], { colonnes: ['x'] }), []);
   assert.deepEqual(contenuColonnes(COLONNES, ['montant', 'zzz']), { colonnes: ['nom', 'montant'], connues: ['nom', 'date', 'montant', 'statut'] });
-  assert.equal(estChoixParDefaut(COLONNES, ['nom', 'date', 'montant', 'statut']), true);
-  assert.equal(estChoixParDefaut(COLONNES, ['nom', 'montant', 'date', 'statut']), false, 'un autre ordre n\'est pas le choix par défaut');
-  assert.equal(estChoixParDefaut(COLONNES, ['nom', 'date', 'montant']), false);
 });
 
 test('P8.2 la fenêtre « Colonnes » : les colonnes affichées d\'abord (dans leur ordre), les cachées ensuite ; une flèche déplace d\'un cran, jamais au-dessus de la première', () => {
@@ -200,4 +197,58 @@ test('P8.27 la page rangée dans une vue : jamais un 0 pour Factures et Négocia
   assert.match(sansComm(lire('js/modules/tableauachats/onglet-prix.js')), /creerPreferencesListe\(\{ typeListe: 'hausse'[^\n]*pageDeDepart: 0/);
   assert.doesNotMatch(sansComm(lire('js/modules/achatsfactures/ecran.js')), /pageDeDepart/);
   assert.equal(texteTriCache('Var.'), 'Le tri porte sur une colonne cachée (« Var. ») : il continue de s’appliquer.');
+});
+
+// ── Colonnes par vue fournie (07/12/2026) ──
+const SANS = { id: 'tous' };
+const AVEC = { id: 'negociations', colonnes: ['nom', 'statut'] };
+const ANCIEN = { colonnes: ['nom', 'date'], connues: ['nom', 'date', 'montant', 'statut'] };
+
+test('CV1 les colonnes par défaut de chaque vue : celles qu\'elle déclare, sinon toutes ; la première reste en tête', () => {
+  assert.deepEqual(defautDeLaVue(COLONNES, SANS), ['nom', 'date', 'montant', 'statut']);
+  assert.deepEqual(defautDeLaVue(COLONNES, AVEC), ['nom', 'statut']);
+  assert.deepEqual(defautDeLaVue(COLONNES, { id: 'x', colonnes: ['montant', 'disparue'] }), ['nom', 'montant']);
+  assert.deepEqual(colonnesDeVueFournie(COLONNES, {}, SANS), ['nom', 'date', 'montant', 'statut']);
+  assert.deepEqual(colonnesDeVueFournie(COLONNES, {}, AVEC), ['nom', 'statut']);
+});
+
+test('CV2 changer les colonnes d\'une vue ne change pas l\'autre ; le retour au défaut retire l\'entrée, et la ligne quand il ne reste rien', () => {
+  const a = apresChoixDeVue(COLONNES, {}, SANS, ['nom', 'montant']);
+  assert.deepEqual(a.contenu, { parVue: { tous: { colonnes: ['nom', 'montant'], connues: ['nom', 'date', 'montant', 'statut'] } } });
+  assert.deepEqual(colonnesDeVueFournie(COLONNES, { parVue: a.parVue }, SANS), ['nom', 'montant']);
+  assert.deepEqual(colonnesDeVueFournie(COLONNES, { parVue: a.parVue }, AVEC), ['nom', 'statut']);
+  assert.deepEqual(colonnesDeVueFournie(COLONNES, { parVue: a.parVue }, { id: 'autre' }), ['nom', 'date', 'montant', 'statut']);
+  const b = apresChoixDeVue(COLONNES, { parVue: a.parVue }, AVEC, ['nom']);
+  assert.deepEqual(Object.keys(b.parVue), ['tous', 'negociations']);
+  assert.deepEqual(Object.keys(a.parVue), ['tous'], 'l\'objet reçu n\'est pas modifié');
+  const c = apresChoixDeVue(COLONNES, { parVue: b.parVue }, AVEC, ['nom', 'statut']);
+  assert.deepEqual(Object.keys(c.parVue), ['tous']);
+  assert.equal(apresChoixDeVue(COLONNES, { parVue: c.parVue }, SANS, ['nom', 'date', 'montant', 'statut']).contenu, null);
+});
+
+test('CV3 l\'ancien choix commun est conservé : il vaut pour les vues sans entrée propre et sans colonnes déclarées, et n\'est jamais réécrit', () => {
+  const lu = preferencesDeReponse([{ genre: GENRE_COLONNES, type_liste: 'hausse', cle: CLE_COLONNES, contenu: ANCIEN }], { typeListe: 'hausse' });
+  assert.deepEqual(lu, { colonnes: ANCIEN, vues: [] });
+  const etat = { choixListe: lu.colonnes };
+  assert.deepEqual(colonnesDeVueFournie(COLONNES, etat, SANS), ['nom', 'date']);
+  assert.deepEqual(colonnesDeVueFournie(COLONNES, etat, AVEC), ['nom', 'statut'], 'une vue qui déclare ses colonnes ne le reprend pas');
+  const a = apresChoixDeVue(COLONNES, etat, AVEC, ['nom', 'montant']);
+  assert.deepEqual([a.contenu.colonnes, a.contenu.connues], [ANCIEN.colonnes, ANCIEN.connues]);
+  // revenir à « toutes les colonnes » dans une vue sans colonnes déclarées : l'entrée reste, sinon l'ancien choix reprendrait la main
+  const b = apresChoixDeVue(COLONNES, etat, SANS, ['nom', 'date', 'montant', 'statut']);
+  assert.deepEqual(colonnesDeVueFournie(COLONNES, { choixListe: ANCIEN, parVue: b.parVue }, SANS), ['nom', 'date', 'montant', 'statut']);
+  const relu = preferencesDeReponse([{ genre: GENRE_COLONNES, type_liste: 'hausse', cle: CLE_COLONNES, contenu: b.contenu }], { typeListe: 'hausse' });
+  assert.deepEqual([relu.colonnes, relu.parVue], [ANCIEN, b.parVue]);
+  const abime = preferencesDeReponse([{ genre: GENRE_COLONNES, type_liste: 'hausse', cle: CLE_COLONNES, contenu: { parVue: { a: null, b: { colonnes: 'x' } } } }], { typeListe: 'hausse' });
+  assert.deepEqual(abime, { colonnes: null, vues: [] });
+});
+
+test('CV4 la taille : un choix pour chacune des vues des trois listes, avec l\'ancien choix, reste loin de la limite de la base', () => {
+  const colonnes = Array.from({ length: 10 }, (_, i) => ({ id: `colonne_numero_${i}`, libelle: String(i) }));
+  const ids = [...colonnes.map((c) => c.id).slice(0, 9)];
+  let etat = { choixListe: contenuColonnes(colonnes, ids), parVue: {} };
+  let contenu = null;
+  for (let i = 0; i < 6; i += 1) { const r = apresChoixDeVue(colonnes, etat, { id: `vue-fournie-${i}` }, ids); etat = { ...etat, parVue: r.parVue }; contenu = r.contenu; }
+  assert.ok(tailleEnBase(contenu) > 2000);
+  assert.equal(contenuTropGros(contenu), false);
 });

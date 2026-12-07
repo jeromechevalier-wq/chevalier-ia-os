@@ -47,7 +47,7 @@ test('P8.19 Prix et hausses (page à vues) : « Colonnes » cache et déplace le
   await expect(lignes(page).first().locator('td')).toHaveCount(6);
   await expect.poll(async () => (await appelsPreferences(page)).filter((a) => a.fonction === 'enregistrer_preference_personne').length).toBe(1);
   const ids = ['nom', 'depense', 'prix_min', 'prix_max', 'etat_rang', 'ecart_pct'];
-  expect((await lignesPreferences(page))[0]).toMatchObject({ genre: 'colonnes', type_liste: 'hausse', cle: 'defaut', contenu: { colonnes: ids } });
+  expect((await lignesPreferences(page))[0]).toMatchObject({ genre: 'colonnes', type_liste: 'hausse', cle: 'defaut', contenu: { parVue: { tous: { colonnes: ids } } } });
   // la pastille « Hausses seulement » et un tri, puis « + Enregistrer comme nouvelle vue… »
   await pastilleHausses(page).click();
   await expect(pastilleHausses(page)).toHaveAttribute('aria-pressed', 'true');

@@ -10,7 +10,7 @@ import { clientBase } from '../../os/acces-base.js';
 import { boutonColonnes, fenetreColonnes, fenetreNouvelleVue } from '../crm/barre-liste.js';
 import {
   GENRE_COLONNES, GENRE_VUE, CLE_COLONNES, TITRE_MES_VUES, BULLE_COLONNES_ILLISIBLES, TEXTES_PREFERENCES, DETAIL_CONTENU_TROP_GROS, colonnesVisibles, contenuColonnes, contenuVue, contenuTropGros,
-  deplacerLigne, estChoixParDefaut, etatDeVue, idDeVuePerso, idsParDefaut, lignesFenetreColonnes, nomPropre, preferencesDeReponse, texteTriCache, verifierNomVue,
+  deplacerLigne, apresChoixDeVue, colonnesDeVueFournie, defautDeLaVue, etatDeVue, idDeVuePerso, lignesFenetreColonnes, nomPropre, preferencesDeReponse, texteTriCache, verifierNomVue,
 } from './preferences-listes.js';
 
 const RESUME_VUE = 'La vue garde les filtres, le tri et les colonnes que tu vois maintenant. La recherche n’est pas gardée.';
@@ -20,10 +20,12 @@ const RELECTURES_MAX = 5;
  * `typeListe` : « facture », « negociation », « hausse » ; `colonnes` : [{ id, libelle }] (la première est le nom de la chose) ; `etatValide(etat)` : celle de la liste ;
  * `nomsFournis` : noms des vues fournies ; `lireEtat()` : l'objet d'état O1 de ce qu'on voit ; `raisonIllisible` : bulle d'une vue grisée (M9) ; `client` : le client de la base (se remplace dans les tests) ;
  * `pageDeDepart` : la page rangée dans une vue enregistrée (null, ou 0 pour une liste dont les pages se comptent à partir de 0) ; `colonneTriee()` : l'identifiant de la colonne du tri en cours (ou null).
+ *  `vueFournie()` : la vue fournie en cours { id, colonnes? (ses colonnes par défaut) }.
  * `ecouter(f)` : `f(quoi)` est appelée quand l'écran doit se redessiner (`quoi` : 'colonnes', 'vues' ou 'vue-retiree').
  */
-export function creerPreferencesListe({ typeListe, colonnes, etatValide, nomsFournis = [], lireEtat, raisonIllisible = '', client = clientBase, pageDeDepart = null, colonneTriee = () => null }) {
-  let choixListe = null; // le choix de colonnes de la liste (clé « defaut »), ou null = colonnes par défaut
+export function creerPreferencesListe({ typeListe, colonnes, etatValide, nomsFournis = [], lireEtat, raisonIllisible = '', client = clientBase, pageDeDepart = null, colonneTriee = () => null, vueFournie }) {
+  let choixListe = null; // l'ancien choix de colonnes commun à toutes les vues (clé « defaut »), ou null
+  let parVue = {}; // les choix de colonnes de chaque vue fournie (même clé « defaut »)
   let vues = []; // les vues de la personne
   let active = null; // la vue de la personne affichée, ou null (une vue fournie)
   let lecture = 'attente'; // attente | lecture | ok | erreur
@@ -43,8 +45,10 @@ export function creerPreferencesListe({ typeListe, colonnes, etatValide, nomsFou
   }
   const tropGros = (e) => e?.detail === DETAIL_CONTENU_TROP_GROS;
 
-  const choixCourant = () => (active ? active.choix : choixListe);
-  const ids = () => colonnesVisibles(colonnes, choixCourant());
+  const ids = () => {
+    if (!active) return colonnesDeVueFournie(colonnes, { choixListe, parVue }, vueFournie());
+    return active.choix ? colonnesVisibles(colonnes, active.choix) : defautDeLaVue(colonnes, vueFournie());
+  };
   const bouton = boutonColonnes({ auClic: () => { void ouvrirColonnes(); } });
 
   /**
@@ -69,7 +73,7 @@ export function creerPreferencesListe({ typeListe, colonnes, etatValide, nomsFou
         if (reponse === null) throw new Error('lecture croisée par des écritures');
         if (!vivant) return false;
         const lu = preferencesDeReponse(reponse, { typeListe, etatValide });
-        choixListe = lu.colonnes; vues = lu.vues; lecture = 'ok'; reussi = true;
+        choixListe = lu.colonnes; parVue = lu.parVue ?? {}; vues = lu.vues; lecture = 'ok'; reussi = true;
         if (active) active = vues.find((v) => v.nom === active.nom && v.lisible) ?? null;
         bouton.majInfo('');
       } catch (e) {
@@ -89,29 +93,31 @@ export function creerPreferencesListe({ typeListe, colonnes, etatValide, nomsFou
   async function ouvrirColonnes() {
     const triee = colonneTriee();
     const colonneDuTri = colonnes.find((c) => c.id === triee) ?? null;
+    const fournie = vueFournie(); // la vue affichée à l'ouverture de la fenêtre
     const choisies = await fenetreColonnes({
-      lignes: lignesFenetreColonnes(colonnes, ids()), parDefaut: () => lignesFenetreColonnes(colonnes, idsParDefaut(colonnes)), deplacer: deplacerLigne,
+      lignes: lignesFenetreColonnes(colonnes, ids()), parDefaut: () => lignesFenetreColonnes(colonnes, defautDeLaVue(colonnes, fournie)), deplacer: deplacerLigne,
       avertir: (visibles) => (colonneDuTri && !visibles.includes(colonneDuTri.id) ? texteTriCache(colonneDuTri.libelle) : ''),
     });
     if (!choisies || !vivant) return;
     const contenu = contenuColonnes(colonnes, choisies);
-    const choix = { colonnes: contenu.colonnes, connues: contenu.connues };
     // Jamais d'écriture sans lecture réussie : on relit d'abord (ce qui est lu peut remplacer l'affichage) ; le choix de la personne s'applique ensuite, par-dessus.
     const lues = await luesAvantEcriture();
     if (!vivant) return;
     const vue = active;
-    const poser = () => { if (vue) vue.choix = choix; else choixListe = choix; prevenir('colonnes'); };
+    const suite = vue ? null : apresChoixDeVue(colonnes, { choixListe, parVue }, fournie, choisies); // après la relecture : les choix des autres vues sont gardés
+    const poser = () => { if (vue) vue.choix = contenu; else parVue = suite.parVue; prevenir('colonnes'); };
     if (!lues) { poser(); toast(TEXTES_PREFERENCES.colonnesNonEnregistrees, { type: 'erreur', duree: 8000 }); return; }
     const contenuDeLaVue = vue ? { etat: vue.etat, ...contenu } : null;
     if (vue && contenuTropGros(contenuDeLaVue)) { poser(); toast(TEXTES_PREFERENCES.vueTropGrosse, { type: 'erreur', duree: 8000 }); return; }
+    if (suite?.contenu && contenuTropGros(suite.contenu)) { poser(); toast(TEXTES_PREFERENCES.colonnesNonEnregistrees, { type: 'erreur', duree: 8000 }); return; }
     poser();
     try {
       if (vue) await ecrire('enregistrer_preference_personne', { p_genre: GENRE_VUE, p_type_liste: typeListe, p_cle: vue.nom, p_contenu: contenuDeLaVue });
-      else if (estChoixParDefaut(colonnes, choisies)) await ecrire('retirer_preference_personne', { p_genre: GENRE_COLONNES, p_type_liste: typeListe, p_cle: CLE_COLONNES });
-      else await ecrire('enregistrer_preference_personne', { p_genre: GENRE_COLONNES, p_type_liste: typeListe, p_cle: CLE_COLONNES, p_contenu: contenu });
+      else if (!suite.contenu) await ecrire('retirer_preference_personne', { p_genre: GENRE_COLONNES, p_type_liste: typeListe, p_cle: CLE_COLONNES });
+      else await ecrire('enregistrer_preference_personne', { p_genre: GENRE_COLONNES, p_type_liste: typeListe, p_cle: CLE_COLONNES, p_contenu: suite.contenu });
     } catch (e) {
       console.warn('Préférences de la liste : colonnes non enregistrées', e?.code ?? e?.message);
-      if (vivant) toast(tropGros(e) ? TEXTES_PREFERENCES.vueTropGrosse : TEXTES_PREFERENCES.colonnesNonEnregistrees, { type: 'erreur', duree: 8000 });
+      if (vivant) toast(vue && tropGros(e) ? TEXTES_PREFERENCES.vueTropGrosse : TEXTES_PREFERENCES.colonnesNonEnregistrees, { type: 'erreur', duree: 8000 });
     }
   }
 

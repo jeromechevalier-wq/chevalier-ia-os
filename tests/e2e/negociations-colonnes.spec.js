@@ -48,7 +48,7 @@ test('P8.17 Négociations (page à vues) : « Colonnes » cache et déplace les 
   await expect(lignes(page).first().locator('td')).toHaveCount(9);
   await expect(lignes(page)).toHaveCount(total);
   await expect.poll(async () => (await appelsPreferences(page)).filter((a) => a.fonction === 'enregistrer_preference_personne').length).toBe(1);
-  expect((await lignesPreferences(page))[0]).toMatchObject({ genre: 'colonnes', type_liste: 'negociation', cle: 'defaut', contenu: { colonnes: choisies } });
+  expect((await lignesPreferences(page))[0]).toMatchObject({ genre: 'colonnes', type_liste: 'negociation', cle: 'defaut', contenu: { parVue: { toutes: { colonnes: choisies } } } });
   // un filtre ajouté (État = Négociation terminée) et un tri, puis « + Enregistrer comme nouvelle vue… »
   await ecran(page).locator('[data-action="filtres"]').click();
   await page.locator('.dialogue-filtres [data-groupe="etat"] .liste-a-cases-bouton').click();

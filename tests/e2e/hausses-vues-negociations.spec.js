@@ -43,13 +43,39 @@ test('N19 la vue « Négociations » réunit « À négocier » et « En discuss
   await capture(page, 'N19-vue-table');
 });
 
-test('N19 la colonne « État » reste affichée dans cette vue même masquée dans « Mes colonnes », et nulle part ailleurs', async ({ page }) => {
-  await ouvrir(page, { modes: { preferences: { preferences: [{ genre: 'colonnes', type_liste: 'hausse', cle: 'defaut', contenu: { colonnes: ['nom', 'depense'], connues: ['nom', 'depense', 'prix_min', 'prix_max', 'ecart_pct', 'variation_pct', 'etat_rang'] } }] } } });
-  await expect(prix(page).locator('thead th')).toHaveCount(3);
+const entetes = (page) => prix(page).locator('table.ta-prix-tableau thead th > button:not(.bouton-info)').evaluateAll((ths) => ths.map((th) => th.textContent.replace(/[\u00a0 ▲▼]/g, '').trim()));
+const CONNUES = ['nom', 'depense', 'prix_min', 'prix_max', 'ecart_pct', 'variation_pct', 'etat_rang'];
+const TOUTES = ['Articleinterne', 'Dépense', 'Moinscher', 'Pluscher', 'Écart', 'Var.', 'État'];
+const ancienChoix = { preferences: { preferences: [{ genre: 'colonnes', type_liste: 'hausse', cle: 'defaut', contenu: { colonnes: ['nom', 'depense'], connues: CONNUES } }] } };
+
+test('N19 « État » est une colonne par défaut de la vue « Négociations » ; l’ancien choix de colonnes reste pour les autres vues', async ({ page }) => {
+  await ouvrir(page, { modes: ancienChoix });
+  await expect.poll(() => entetes(page)).toEqual(TOUTES);
   await expect(etatDe(page, 'art:art-vis')).toHaveText('En discussion');
-  await capture(page, 'N19-colonne-etat-masquee-ailleurs');
+  await capture(page, 'N19-colonnes-par-defaut-negociations');
   await choisirVue(page, 'Tous les prix');
-  await expect(prix(page).locator('thead th')).toHaveCount(2);
+  await expect.poll(() => entetes(page)).toEqual(['Articleinterne', 'Dépense']);
+  await capture(page, 'N19-ancien-choix-conserve');
+});
+
+test('N19 « État » se masque dans la vue « Négociations » sans changer les autres vues ; « Revenir aux colonnes par défaut » la remet', async ({ page }) => {
+  await ouvrir(page, { modes: ancienChoix });
+  const colonnes = prix(page).locator('[data-action="colonnes"]');
+  const fenetre = page.getByRole('dialog');
+  await expect.poll(() => entetes(page)).toEqual(TOUTES);
+  await colonnes.click();
+  await fenetre.locator('li[data-colonne="etat_rang"] input').uncheck();
+  await fenetre.getByRole('button', { name: 'Appliquer' }).click();
+  await expect.poll(() => entetes(page)).toEqual(TOUTES.slice(0, -1));
+  await capture(page, 'N19-etat-masquee');
+  await choisirVue(page, 'Tous les prix');
+  await expect.poll(() => entetes(page)).toEqual(['Articleinterne', 'Dépense']);
+  await choisirVue(page, 'Négociations');
+  await expect.poll(() => entetes(page)).toEqual(TOUTES.slice(0, -1));
+  await colonnes.click();
+  await fenetre.getByRole('button', { name: 'Revenir aux colonnes par défaut' }).click();
+  await fenetre.getByRole('button', { name: 'Appliquer' }).click();
+  await expect.poll(() => entetes(page)).toEqual(TOUTES);
 });
 
 test('N20 menu « Vue ▾ » : ordre des 5 vues, le chiffre de la vue est celui de la phrase ; aucune entrée de menu ne mène à la vue', async ({ page }) => {
