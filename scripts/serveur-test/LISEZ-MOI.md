@@ -34,13 +34,23 @@ Les comptes sont partagés entre la production et le test, et leur badge ne port
 
 Avec `espace_badge`, la porte de test accepte ce badge (et plus un badge au nom de `espace`) ; une valeur mal formée ferme toute la porte de test. `connexion-base.json` porte alors, dans `espace`, **la valeur de `espace_badge`** (c'est ce que la page compare au badge). On ne change jamais le badge des comptes, et la porte de production ignore ce champ.
 
-## Publier le site de test (la PR 5 en automatisera le lancement)
+## Publier le site de test et la porte de test (à la main)
+
+Décision du 07/12/2026 : **aucun compte de publication automatique** (le test vit dans le même projet Google que la production : un tel compte aurait pu la toucher). Depuis un poste connecté à Google (`firebase login`) et à GitHub (`gh auth login`), depuis le dépôt :
 ```
-PROJET=<projet> SITE_TEST=<projet>-test node scripts/serveur-test/verifier-site.js
-firebase target:apply hosting serveur-test <projet>-test --project <projet>
-firebase deploy --only hosting:serveur-test --config firebase.serveur-test.json --project <projet>
+git pull
+node scripts/serveur-test/publier.js <projet> --a-blanc
+node scripts/serveur-test/publier.js <projet>
 ```
-**Ne JAMAIS commiter `.firebaserc`** après `target:apply` : il contiendrait le nom du site (dépôt public). La première commande refuse un nom de site qui n'est pas `<projet>-test`.
+Le script publie le dernier commit de `main` (ou `publier.js <projet> <commit>`) depuis une copie neuve et temporaire : seules cibles le site de test et la porte de test, jamais `--force`. Il reprend la clé publique et le nom d'espace du site de test en ligne (sinon `CLE_PUBLIQUE_TEST` et `ESPACE_BADGE`), puis marque le commit sur GitHub (`serveur-test/publie`) : la production n'accepte qu'un commit marqué.
+
+**Bon à savoir** :
+- La marque `serveur-test/publie` est déclarative : toute personne ayant le droit d'écrire sur le dépôt peut la poser, et elle ne dit pas quel projet a été publié.
+- Le test n'est plus dans la file d'attente des publications GitHub : ne pas le publier pendant une production.
+- Le site de test est publié sans les photos de connexion (elles sont hors du dépôt).
+- Si l'outil finit en erreur sur la « cleanup policy » (première publication d'une région) : la porte est publiée mais pas marquée ; lancer `firebase functions:artifacts:setpolicy --project <projet> --location <région>`, puis relancer.
+
+**Production depuis un poste** : la préparation des fonctions regarde si le projet a la porte de test et, si oui, ajoute `SERVEUR_TEST_ACTIF=oui` à `functions/.env.<projet>`. Si elle ne peut pas le savoir, la publication s'arrête et dit quoi écrire. Un dossier resté sur un commit plus ancien n'a pas cette garde : mettre à jour avant de publier, et répondre **non** à toute suppression proposée.
 
 `firebase.json` (CRM de Jérôme et production) reste celui d'un seul site ; seul son `ignore` apprend `firebase.*.json`, pour que les fichiers de configuration ne soient jamais publiés.
 
