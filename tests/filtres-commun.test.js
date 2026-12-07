@@ -3,7 +3,7 @@ import { test, describe } from 'node:test';
 import assert from 'node:assert/strict';
 import * as L from '../js/modules/crm/logique.js';
 import { readFileSync } from 'node:fs';
-import { SEUIL_LISTE_A_CASES, enListeDeroulante, resumeChoix } from '../js/os/liste-a-cases.js';
+import { SEUIL_LISTE_A_CASES, enListeDeroulante, resumeChoix, motTout } from '../js/os/liste-a-cases.js';
 import { TYPES_GROUPES_COLONNE, bornesInversees, TEXTE_BORNES_INVERSEES } from '../js/os/filtres-colonnes.js';
 
 // A39 (29/11/2026) : types de groupes d'une « vue table », AJOUTÉS au composant commun sans changer les groupes existants du CRM.
@@ -42,9 +42,20 @@ describe('A38 fenêtre « Filtres » : pas de boîte qui défile, liste à cases
     assert.equal(SEUIL_LISTE_A_CASES, 3);
     assert.equal(enListeDeroulante(3), false);
     assert.equal(enListeDeroulante(4), true);
-    assert.equal(resumeChoix([]), 'Toutes');
+    assert.equal(resumeChoix([]), 'Tous');
     assert.equal(resumeChoix(['Béton X']), 'Béton X');
-    assert.equal(resumeChoix(['a', 'b', 'c']), '3 choisies');
+    assert.equal(resumeChoix(['a', 'b', 'c']), '3 choisis');
+  });
+  test('1 (A19) « Tous / Toutes » et « N choisis / choisies » s’accordent avec le titre du groupe ; libelleTout explicite prioritaire', () => {
+    for (const t of ['Fournisseur', 'Chantier', 'État', 'Statut', 'Type de source', 'Pilier des pistes', 'Format des pistes', 'Secteur']) {
+      assert.equal(motTout(t), 'Tous', t);
+      assert.equal(resumeChoix(['a', 'b'], t), '2 choisis', t);
+    }
+    for (const t of ['Famille', 'Catégorie', 'Étape', 'Source', 'Étiquettes', 'Priorité', 'Phase', 'Ville', 'Offre', 'Origine', 'Automatisation']) {
+      assert.equal(motTout(t), 'Toutes', t);
+      assert.equal(resumeChoix(['a', 'b'], t), '2 choisies', t);
+    }
+    assert.equal(resumeChoix([], 'État', 'Tous les états'), 'Tous les états');
   });
   test('A38-1 le composant commun branche la liste à cases (hors arbre) et peut s’ouvrir sur un groupe précis', () => {
     const code = readFileSync(new URL('../js/modules/crm/filtres.js', import.meta.url), 'utf8');
