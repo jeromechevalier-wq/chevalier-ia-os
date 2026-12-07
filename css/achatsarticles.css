@@ -236,6 +236,8 @@ body:has(.avec-barre) .toasts { bottom: 7.5em; }
 .page-fiche-article .fa-etat { flex-basis: 100%; display: inline-flex; align-items: center; gap: var(--esp-3); }
 .page-fiche-article .fa-etat .ta-hausse-pastille { white-space: nowrap; }
 
+/* Article seul (07/12/2026) : « Premier → dernier prix » sous le bloc de la courbe. */
+.article-lu .ff-droite .fa-premier-dernier { margin-block: var(--esp-4) 0; }
 /* Page à vues (07/12/2026) : « Négociations » (pastilles de statut aux couleurs de « Prix et hausses », « Sans nouvelles depuis » : rouge ET les mots « à relancer »). */
 .page-rapprochements .zone-titre-vue { display: flex; align-items: center; gap: var(--esp-3); }
 .page-rapprochements .vues-et-poids[hidden] { display: none; }

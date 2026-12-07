@@ -62,7 +62,7 @@ describe('2 une chose = son onglet ; une facture = l’onglet du fournisseur', (
   });
   test('2 la famille d’un ONGLET vient de son type (table POSTES_DE_CHOSE), jamais de la route : une facture de chantier reste dans la famille Chantiers', () => {
     for (const t of POSTES_DE_CHOSE) assert.ok(FAMILLES_DE_TRAVAIL.some((f) => f.id === t.famille), t.type);
-    assert.deepEqual(['fournisseur', 'fournisseur-sans-fiche', 'chantier', 'article', 'article-a-creer', 'recherche', 'inconnu'].map(familleDeType), ['fournisseurs', 'fournisseurs', 'chantiers', 'articles', 'articles', 'recherche', null]);
+    assert.deepEqual(['fournisseur', 'fournisseur-sans-fiche', 'chantier', 'article', 'article-a-creer', 'article-seul', 'recherche', 'inconnu'].map(familleDeType), ['fournisseurs', 'fournisseurs', 'chantiers', 'articles', 'articles', 'articles', 'recherche', null]);
     const m = creerMagasinPostes();
     aller(m, 'achatsfactures/chantier/c1/f9'); // adresse du module Factures, onglet du chantier
     assert.equal(m.actif().famille, 'chantiers');
