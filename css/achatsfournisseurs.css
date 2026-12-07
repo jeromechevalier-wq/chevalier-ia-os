@@ -105,3 +105,6 @@
 }
 /* « Négociations » est un seul mot : sa colonne ne se serre pas sous lui quand ses cases ne disent que « – ». */
 .tableau-fournisseurs th.col-negociation { min-width: 7.5rem; }
+
+/* Page à vues : le compte reste dans la phrase sous le titre. */
+.page-fournisseurs .phrase-liste .compteur-liste { display: inline; margin: 0; }
