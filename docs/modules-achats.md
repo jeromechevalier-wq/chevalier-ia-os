@@ -260,3 +260,7 @@ Le rapport de fin de chantier est dans `docs/reprise-prochaine-session.md`.
 ## Entrée « Négociations » du menu : la liste des fournisseurs filtrée (06/12/2026)
 
 L'entrée « Négociations » ouvre la liste des fournisseurs filtrée « Négociations en cours » (`achatsfournisseurs/liste/negociations`), avec la colonne « En négociation » (nombre d'articles à négocier ou en discussion ; trait et « en retard » quand un article l'est), reprise dans l'export. L'ancien écran reste joignable par « Négociations (ancien écran) » le temps des essais.
+
+## Vue « Négociations » de Prix et hausses (07/12/2026)
+
+Le bouton « Vue ▾ » de « Prix et hausses » propose cinq vues ; « Négociations » (adresse `tableauachats/tableau/hausses/negociations`) réunit « À négocier » et « En discussion ». La colonne « État » y est toujours affichée et montre l'étape de négociation de la ligne. Aucune entrée de menu n'ouvre cette vue : « Négociations » du menu reste la liste des fournisseurs. La table ne montre que les articles achetés sur la sélection du haut. L'ancien écran n'est pas retiré : ses filtres, tris, vues, colonnes au choix et son export propres aux négociations ne sont pas tous repris ailleurs.
