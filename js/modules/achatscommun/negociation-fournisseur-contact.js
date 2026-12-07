@@ -1,0 +1,64 @@
+// Code partagé des modules Achats (Négociations, PR 2b, 07/12/2026) : la PARTIE PURE de « Contacter le fournisseur » groupé et de « Préparer l'appel » (fiche du fournisseur).
+// Aucun DOM, aucun réseau, aucun calcul : le texte d'un article vient de `texteContact` (le même modèle que la fenêtre d'un seul article), les chiffres de l'appel de `modeleFournisseur`.
+import { texteContact } from './a-negocier.js';
+import { libelleMoyenTexte, phraseLegende, phraseNegociees, TEXTES } from './negociation-fournisseur.js';
+
+export const TEXTES_ENCART = Object.freeze({
+  appel: 'Préparer l’appel',
+  preparation: 'Préparation du texte…',
+  copier: 'Copier',
+  copie: 'Texte copié',
+  copieImpossible: 'Copie impossible ici : copie le texte sélectionné avec Cmd+C.',
+  annuler: 'Annuler',
+  fermer: 'Fermer',
+  envoi: 'Enregistrement…',
+  noteLibelle: 'Note pour les articles contactés (facultative)',
+  enregistrer: 'Enregistrer',
+  aucunArticle: TEXTES.videANegocier,
+});
+
+const QUESTION = 'Pouvons-nous en parler ?';
+
+/** Les phrases d'UN article dans le texte de contact : celles de `texteContact`, sans la salutation, la question ni la signature. */
+function phrasesArticle(l, hausse) {
+  const lignes = texteContact(l, { hausse }).split('\n');
+  return lignes.slice(1, lignes.indexOf('Cordialement,'))
+    .map((x) => (x.endsWith(QUESTION) ? x.slice(0, -QUESTION.length).trim() : x)).filter(Boolean);
+}
+
+/**
+ * UN seul texte qui reprend tous les articles marqués. `articles` : [{ ligne (négociation + discussion jointes), hausse }]. Un seul article : le texte d'aujourd'hui, mot pour mot.
+ */
+export function texteContactGroupe(articles, { entreprise = '' } = {}) {
+  if (articles.length === 1) return texteContact(articles[0].ligne, { entreprise, hausse: articles[0].hausse });
+  const societe = String(entreprise ?? '').trim();
+  return ['Bonjour,', '', ...articles.flatMap((a) => [...phrasesArticle(a.ligne, a.hausse), '']), QUESTION, 'Cordialement,', ...(societe ? [societe] : [])].join('\n');
+}
+
+/** « 3 sur 4 enregistrés, 1 refusé : Sable 0/4 : <raison> » : le résultat est dit article par article, jamais un refus passé sous silence. */
+export function bilanEnvois(total, refus, { note = false } = {}) {
+  const ok = total - refus.length;
+  const s = ok > 1 ? 's' : '';
+  const debut = `${ok} sur ${total} ${note ? `note${s} enregistrée${s}` : `enregistré${s}`}`;
+  if (!refus.length) return `${debut}.`;
+  return `${debut}, ${refus.length} refusé${refus.length > 1 ? 's' : ''} : ${refus.map((r) => `${r.nom} : ${r.raison}`).join(' ; ')}`;
+}
+
+const montant = (m) => m.montant ?? m.raison ?? TEXTES.sansRaison;
+
+/** La fiche d'appel en texte simple (pour « Copier ») : les mêmes chiffres que l'encart ; une donnée manquante est dite en toutes lettres. */
+export function texteAppel(modele, { nom = '' } = {}) {
+  const lignes = [`${TEXTES_ENCART.appel}${nom ? ` · ${nom}` : ''}`];
+  for (const r of modele.aNegocier) {
+    lignes.push('', r.nom,
+      `Dernier prix : ${r.dernier.prix ? `${r.dernier.prix} ${r.dernier.quand}`.trim() : TEXTES.prixInconnu}`,
+      `Prix moyen : ${r.moyen.prix ?? TEXTES.prixInconnu}`,
+      `Moins cher ailleurs : ${r.moinsCher.dernier.texte}`,
+      `Quantité sur un an : ${r.quantiteAn ?? TEXTES.sansRaison}`,
+      `Surcoût sur un an : au dernier prix ${montant(r.surcout.dernier)} · ${libelleMoyenTexte(modele.mois)} ${montant(r.surcout.moyen)}`);
+  }
+  const deja = phraseNegociees(modele);
+  if (deja) lignes.push('', `Déjà négocié chez ce fournisseur : ${deja}`);
+  if (modele.legende.length) lignes.push('', phraseLegende(modele.legende));
+  return lignes.join('\n');
+}
