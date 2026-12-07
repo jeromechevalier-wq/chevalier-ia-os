@@ -7,7 +7,7 @@ import { fenetreAction } from './fenetre-action.js';
 import { feuilleCommune } from './fenetre-iban.js';
 import { lireHausseArticle } from './a-negocier-donnees.js';
 import { formater } from './formats-prix.js';
-import { TEXTES, contexteResultat, controlerResultat, corpsResultat, corpsSuivi, modeNoteSeule, lireSaisie, MESSAGES_CHAMPS } from './a-negocier.js';
+import { TEXTES, contexteResultat, controlerResultat, corpsResultat, corpsSuivi, modeNoteSeule, lireSaisie, francais, MESSAGES_CHAMPS } from './a-negocier.js';
 
 /**
  * `discussion` : la négociation (enDiscussion) ; `alarme` : l'alarme de l'article si on l'a (unité, noms, écart) ; `ecrire(corps)` : l'action `noter_resultat_decision` ; `ecrireSuivi(corps)` : l'action `noter_suivi_decision` (la note seule).
@@ -36,7 +36,8 @@ export async function fenetreResultat({ discussion, alarme = null, ecrire, ecrir
   // Clore est toujours un geste explicite : le bouton principal dit le prix, et reste grisé tant que le prix est vide ou illisible. La touche Entrée n'écrit rien (aucun formulaire).
   const prixValide = () => !controlerResultat(etat, ctx).erreurs.prix;
   const libelleDe = () => {
-    const montant = prixValide() ? formater(Math.round(lireSaisie(etat.prix) * 10000) / 10000, 'prix') : '';
+    // Le montant écrit est celui qui part (4 décimales au plus), avec la règle de la case.
+    const montant = prixValide() ? `${francais(Math.round(lireSaisie(etat.prix) * 10000) / 10000)}\u00a0€` : '';
     if (en) return montant ? `${TEXTES.corrigerPrix} : ${montant}` : TEXTES.corrigerPrix;
     return montant ? `${TEXTES.clore} à ${montant}` : TEXTES.clore;
   };

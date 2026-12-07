@@ -2,7 +2,7 @@
 // l'export « Décisions sur les hausses » (csv.js, export.js) et sa tolérance à une base sans la vue. L'écran est vu dans tests/e2e/tableauachats.spec.js (H-1 à H-5).
 import assert from 'node:assert/strict';
 import { test, describe } from 'node:test';
-import { BOUTONS_DECISION, CLASSES_PASTILLE, LIBELLES_DECISION, TEXTE_RETIRE_FILTRES, aNegocier, apresDecision, corpsDecision, etatZone, filtresBloquent, jjmm, jourParis, memePrix, parQui, phraseRetour, prenomDe, prixEnvoye, textePastille } from '../js/modules/tableauachats/hausses-logique.js';
+import { clotNegociation, BOUTONS_DECISION, CLASSES_PASTILLE, LIBELLES_DECISION, TEXTE_RETIRE_FILTRES, aNegocier, apresDecision, corpsDecision, etatZone, filtresBloquent, jjmm, jourParis, memePrix, parQui, phraseRetour, prenomDe, prixEnvoye, textePastille } from '../js/modules/tableauachats/hausses-logique.js';
 import { filtresParDefaut } from '../js/modules/tableauachats/filtrage.js';
 import { fichierDecisionsHausses, LIBELLES_DECISION_CSV } from '../js/modules/tableauachats/csv.js';
 import { csvDe } from '../js/modules/tableauachats/csv.js';
@@ -189,4 +189,12 @@ describe('C13 le bouton dit l\'action, la pastille dit l\'état (Jérôme, 01/12
     const f = fichierDecisionsHausses([{ decide_le: '2026-11-02T08:00:00Z', decision: 'acceptee', prix_decision: 20, date_prix_decision: '2026-11-01' }]);
     assert.equal(f.lignes[0][4], 'Prix accepté');
   });
+});
+
+test('2 négociation inconnue (pas lue) : une décision « À négocier » est tenue pour ouverte, à revoir ou non ; une négociation lue et terminée ne l’est pas', () => {
+  assert.equal(clotNegociation(decidee(), null), true);
+  assert.equal(clotNegociation(decidee({ a_traiter: true }), null), true);
+  assert.equal(clotNegociation(decidee({ decision: 'acceptee' }), null), false);
+  assert.equal(clotNegociation(base(), null), false);
+  assert.equal(clotNegociation(decidee({ a_traiter: true }), { etat_discussion: 'accord' }), false);
 });

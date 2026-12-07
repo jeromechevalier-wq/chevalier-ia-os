@@ -46,10 +46,10 @@ export function filtresBloquent(filtres, t = undefined) {
 
 const prix = (v, unite) => `${formater(v, 'prix')}${unite ? ` / ${unite}` : ''}`;
 /**
- * « Accepter » clôt-il une négociation ouverte ? `neg` : la négociation de la décision en cours. Pas encore lue (ou décision toute neuve) : la règle de la base (065)
- * suffit, une décision « À négocier » qui n'est pas à revoir est ouverte.
+ * « Accepter » clôt-il une négociation ouverte ? `neg` : la négociation de la décision en cours. Inconnue (pas encore lue, illisible, ou décision toute neuve) :
+ * prudence, une décision « À négocier » est tenue pour ouverte (comme remplaceNegociation, on demande plutôt que de clore sans le dire).
  */
-export const clotNegociation = (hausse, neg = null) => (neg ? negociationOuverte(neg) : hausse?.decision === 'a_negocier' && !hausse.a_traiter);
+export const clotNegociation = (hausse, neg = null) => (neg ? negociationOuverte(neg) : hausse?.decision === 'a_negocier');
 /**
  * « À négocier » remplace-t-il une négociation terminée (accord ou refus) ? Seulement quand l'article est à revoir : sinon la base ne fait rien (060, double clic).
  */

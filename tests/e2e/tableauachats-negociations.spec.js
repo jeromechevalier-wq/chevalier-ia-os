@@ -1619,3 +1619,32 @@ test('3 carte : « À négocier » qui remplace une négociation terminée deman
   expect(await actionsFaites(page)).toEqual([]);
 });
 
+
+test('1 le prix écrit sur le bouton est celui qui part : jusqu’à 4 décimales, comme la case', async ({ page }) => {
+  await poserBase(page);
+  await ouvrirEcran(page);
+  await ligne(page, 'dn-discute').locator('[data-action="noter-resultat"]').click();
+  const f = page.locator('.dialogue-resultat');
+  const principal = f.locator('.dialogue-pied button').last();
+  await f.locator('[data-champ="prix-convenu"]').fill('1234,5');
+  await expect(principal).toHaveText(/ à 1234,50\s€$/);
+  await f.locator('[data-champ="prix-convenu"]').fill('12,345678');
+  await expect(principal).toHaveText(/ à 12,3457\s€$/);
+  await principal.click();
+  await expect(f).toBeHidden();
+  expect((await actionsFaites(page))[0].corps.prix_obtenu).toBe(12.3457);
+});
+
+test('2 carte sans les négociations lues : une décision « À négocier » demande la confirmation de clôture', async ({ page }) => {
+  await poserBase(page, { negociations: undefined });
+  await page.addInitScript(() => { window.__mode.negociations = undefined; });
+  await ouvrirCarte(page, 'art:art-treillis');
+  const zone = zoneHausse(page, 'art-treillis');
+  await zone.locator('[data-action="hausse-changer"]').click();
+  const accepter = zone.locator('[data-decision="acceptee"]');
+  await expect(accepter).toHaveText('✓ Accepter le prix et clore la négociation');
+  await accepter.click();
+  await expect(page.getByRole('dialog')).toContainText('La négociation sera close, sans retour possible.');
+  await page.getByRole('dialog').getByRole('button', { name: 'Annuler' }).click();
+  expect(await actionsFaites(page)).toEqual([]);
+});
