@@ -37,6 +37,7 @@ export const TOLERANCE_EUROS = 0.05;
 
 /** Phrase ajoutée à la consigne de la 7a (mêmes clés, rien de retiré) : le SIRET du fournisseur sert à reconnaître la même facture et le fournisseur. NON ESSAYÉE au banc d'essai. */
 export const CONSIGNE_LECTURE = `${CONSIGNE_EXTRACTION}
+"fournisseur" est l'entreprise qui ÉMET la facture (en-tête, SIRET, TVA et mentions légales du vendeur), JAMAIS le client à qui elle est adressée, même si le nom du client est le plus visible de la page ; si le nom de l'émetteur n'est pas lisible, mets null.
 Ajoute au même objet la clé "siret" (14 chiffres du FOURNISSEUR, jamais celui du client ; ou null si elle ne figure pas sur la facture).
 Ajoute la clé "adresse_fournisseur" : l'adresse du FOURNISSEUR (de son agence) en une ligne, ou null.
 Ajoute la clé "destinataire" : {"nom":texte ou null,"adresse":texte ou null,"siren":9 chiffres ou null,"siret":14 chiffres ou null}, le client à qui la facture est adressée (jamais le fournisseur) ; ce qui n'est pas écrit sur la facture est null.
@@ -104,6 +105,16 @@ export function destinataireSur(v) {
   const siren = siret ? siret.slice(0, 9) : sirenBrut.length === 9 ? sirenBrut : (siretBrut.length === 9 ? siretBrut : null);
   return { nom: texteSur(d.nom, 200), adresse: texteSur(d.adresse, 300), siren, siret };
 }
+const FORMES_JURIDIQUES = new Set(['sas', 'sasu', 'sarl', 'eurl', 'sa', 'sci', 'snc', 'scop', 'selarl', 'earl', 'gaec']);
+/** Le même nom d'entreprise : accents, majuscules et ponctuation ignorés ; la forme juridique ne compte que si les deux noms en portent une différente. Jamais « à peu près » : un nom qui en contient un autre reste différent. */
+function memeNom(a, b) {
+  const couper = (n) => {
+    const mots = normaliserTexte(String(n ?? '').replace(/\./g, '')).split(' ').filter(Boolean);
+    return { nom: mots.filter((m) => !FORMES_JURIDIQUES.has(m)).join(' '), forme: mots.filter((m) => FORMES_JURIDIQUES.has(m)).join(' ') };
+  };
+  const x = couper(a); const y = couper(b);
+  return x.nom !== '' && x.nom === y.nom && (!x.forme || !y.forme || x.forme === y.forme);
+}
 const arrondi = (n) => (n === null ? null : Math.round(n * 100) / 100);
 
 /**
@@ -116,7 +127,7 @@ export function mettreEnForme(lu, { typeAvoir = false, espace = null } = {}) {
   const avoir = typeAvoir || [ht, tva, ttc].some((n) => n !== null && n < 0);
   const m = (n) => (n === null ? null : arrondi(Math.abs(n)));
   const siret = (String(l.siret ?? l.fournisseur_siret ?? '').match(/\d/g) ?? []).join('');
-  const nomFournisseur = texteSur(typeof l.fournisseur === 'object' && l.fournisseur !== null ? l.fournisseur.nom : l.fournisseur, 200);
+  const nomLu = texteSur(typeof l.fournisseur === 'object' && l.fournisseur !== null ? l.fournisseur.nom : l.fournisseur, 200);
   const numero = texteSur(l.numero, 120);
   const date = dateSur(l.date);
   const iban = texteSur(l.iban, 64);
@@ -141,9 +152,15 @@ export function mettreEnForme(lu, { typeAvoir = false, espace = null } = {}) {
   const destinataire = destinataireSur(l.destinataire ?? { nom: l.client });
   // Le SIRET du fournisseur n'est jamais celui du client (destinataire) : un numéro identique est écarté (null), jamais gardé comme celui du fournisseur.
   const sirensClient = [destinataire.siren, chiffresDe(espace?.siren) || chiffresDe(espace?.siret).slice(0, 9)].filter(Boolean);
-  const siretFournisseur = siret.length === 14 && !sirensClient.includes(siret.slice(0, 9)) ? siret : null;
+  // Le NOM lu comme fournisseur est celui de l'espace ou du destinataire : l'IA s'est trompée de côté. Ni nom, ni numéro, ni adresse ne sont enregistrés comme fournisseur
+  // (le second modèle est alors essayé) ; ce qui avait été lu est gardé dans `fournisseur_ecarte`, jamais perdu en silence (auto-facturation comprise).
+  const estLeClient = nomLu !== null && [destinataire.nom, ...(espace?.noms ?? [])].some((n) => memeNom(nomLu, n));
+  const nomFournisseur = estLeClient ? null : nomLu;
+  const adresseLue = texteSur(l.adresse_fournisseur, 300);
+  const siretFournisseur = !estLeClient && siret.length === 14 && !sirensClient.includes(siret.slice(0, 9)) ? siret : null;
   const extraction = {
-    fournisseur: { nom: nomFournisseur, siret: siretFournisseur, siren: siretFournisseur ? siretFournisseur.slice(0, 9) : null, adresse: texteSur(l.adresse_fournisseur, 300) },
+    fournisseur: { nom: nomFournisseur, siret: siretFournisseur, siren: siretFournisseur ? siretFournisseur.slice(0, 9) : null, adresse: estLeClient ? null : adresseLue },
+    ...(estLeClient ? { fournisseur_ecarte: { nom: nomLu, siret: siret.length === 14 ? siret : null, adresse: adresseLue } } : {}),
     destinataire,
     numero, date_facture: date, echeance: dateSur(l.echeance), iban, montant_ht: m(ht), montant_tva: m(tva), montant_ttc: m(ttc),
   };
@@ -228,7 +245,7 @@ async function lireAvecSecours({ juger, modele, modeleSecours, delais, etape, no
  * Lit UNE facture. `fichier` = { nom, octets }. Rend :
  *   { ok: true, format, scan, lignes, appels, avertissements } ; ou { ok: false, erreur (texte court), format, appels } pour une lecture ratée DÉFINITIVE (format non lu, PDF illisible, réponse illisible ou vide) ;
  *   lève ErreurIaTransitoire (avec `appels`) si l'appel à l'IA échoue : rien à écrire, on réessaie plus tard.
- * `espace` = { siren, siret } de l'entreprise qui reçoit les factures (Réglages, identité légale) : jamais pris pour ceux du fournisseur.
+ * `espace` = { siren, siret, noms } de l'entreprise qui reçoit les factures (Réglages, identité légale) : jamais pris pour ceux du fournisseur.
  * Un PDF à plusieurs documents (lecture par code) : les suivants sont dans `autres` [{ scan, lignes, avertissements }].
  * `modele` vide : lève une Error claire (la lecture est refusée, voir MODELE_LECTURE_FACTURES).
  */
@@ -284,6 +301,7 @@ export async function lireFacture({ fichier, modele = MODELE_LECTURE_FACTURES, m
 
 /** F : ce que la lecture signale est rangé AVEC la facture (extraction), pour être vu à l'écran et par l'assistant. */
 function noter(forme, { avertissements, regle, lecture, ...plus }) {
+  if (forme.scan.extraction.fournisseur_ecarte) avertissements.push('fournisseur_est_le_client');
   Object.assign(forme.scan.extraction, { lecture, regle_fournisseur: regle?.id ?? null, avertissements: [...avertissements], ...plus });
 }
 

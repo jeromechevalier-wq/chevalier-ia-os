@@ -60,6 +60,7 @@ export function nomsCoherents(a, b) {
 // Phrases communes (07/12/2026 : style court, pour un comptable, sans point final). APPELER et « , réessayer » sont des conseils retirés après décision (phraseApresDecision).
 const APPELER = ' ; appeler le fournisseur à un numéro déjà connu';
 const LEQUEL = ' ; vérifier lequel payer';
+export const PHRASE_FOURNISSEUR_ECARTE = 'Fournisseur à compléter : la lecture avait pris le destinataire pour le fournisseur';
 const PHRASE_SIRET_NON_LU = 'Non contrôlé : SIRET du fournisseur non lu';
 const PHRASE_PRECEDENTES_ILLISIBLES = 'Non contrôlé : factures précédentes illisibles, réessayer';
 export const PHRASE_IDENTITE_ABSENTE = 'SIREN à renseigner : Réglages > Mon espace > Identité légale';
@@ -89,6 +90,7 @@ export function controleSiret(x, essai = false) {
   const base = { id: 'siret', titre: 'SIRET du fournisseur' };
   if (!x) return { ...base, etat: 'indisponible', phrase: 'Facture non analysée' };
   if (!x.fournisseur) return { ...base, etat: 'indisponible', aConfirmer: true, phrase: 'Fournisseur non lu' };
+  if (x.avertissements?.includes('fournisseur_est_le_client')) return { ...base, etat: 'anomalie', phrase: PHRASE_FOURNISSEUR_ECARTE };
   const siret = String(x.fournisseur.siret ?? '').replace(/\s/g, '');
   if (!siret) {
     // La loi exige le SIREN, pas le SIRET : un SIREN valide seul est une alerte (agence pas identifiée), aucun numéro lisible est une anomalie.

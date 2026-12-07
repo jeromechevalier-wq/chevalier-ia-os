@@ -72,6 +72,7 @@ describe('Vérification 2 : SIRET du fournisseur', () => {
     const x = extr({ annuaire: { interroge: true, disponible: true, trouve: true, actif: true, denomination: 'LOXBEL' } })
     expect(controleSiret(x).etat).toBe('alerte')
   })
+  test('rouge : la lecture avait pris le destinataire pour le fournisseur', () => expect(controleSiret(extr({ fournisseur: { ...vide }, avertissements: ['fournisseur_est_le_client'] })).phrase).toBe(tousLesControles.PHRASE_FOURNISSEUR_ECARTE))
   test('rouge : SIRET absent', () => expect(controleSiret(extr({ fournisseur: { ...vide, nom: 'X' } })).etat).toBe('anomalie'))
   test('rouge : SIRET invalide', () => expect(controleSiret(extr({ fournisseur: { ...vide, nom: 'X', siret: '12345678901234' } })).etat).toBe('anomalie'))
   test('rouge : inconnu dans l’annuaire', () => expect(controleSiret(extr({ annuaire: { interroge: true, disponible: true, trouve: false } })).etat).toBe('anomalie'))

@@ -193,13 +193,13 @@ export function creerServiceLecture({
     }
   }
 
-  /** L'identité de l'espace (SIREN, SIRET), pour ne jamais la prendre pour celle d'un fournisseur. Illisible : null, la lecture continue. */
+  /** L'identité de l'espace (SIREN, SIRET, noms), pour ne jamais la prendre pour celle d'un fournisseur. Illisible : null, la lecture continue. */
   async function identiteEspace() {
     if (typeof lireIdentite !== 'function') return null;
     try {
       const { fiche, ancien } = await lireIdentite();
       const i = identiteDestinataire(fiche, ancien);
-      return i ? { siren: i.siren ?? null, siret: i.siret ?? null } : null;
+      return i ? { siren: i.siren ?? null, siret: i.siret ?? null, noms: i.noms ?? [] } : null;
     } catch { return null; }
   }
 
