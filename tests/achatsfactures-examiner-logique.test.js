@@ -5,7 +5,7 @@ import { expect, espion } from './_expect-achatsfactures.js';
 import { construireCorps, alerteNomFournisseur, comparerNomFournisseur, offreLiaison, offreRouverture, corpsLiaison, corpsRouverture, motifValide, CODES_LIAISON_PERIMEE } from '../js/modules/achatsfactures/decision.js';
 import { filtrerOptions, preselectionAgence, verifierChampsAgence, corpsCreationAgence, champsAgenceDepuis, optionsAgences, chantierAcceptable, phraseChantierFerme } from '../js/modules/achatsfactures/agences.js';
 import { verifierMetadonnees, verifierContenu, envoyerFacture, suivreSelection, ErreurUpload, TAILLE_MAX_OCTETS, MESSAGE_INCERTAIN } from '../js/modules/achatsfactures/upload.js';
-import { EXPLICATIONS, ACTIFS, BIENTOT } from '../js/modules/achatsfactures/explications.js';
+import { EXPLICATIONS, ACTIFS } from '../js/modules/achatsfactures/explications.js';
 import { PART_DEFAUT, bornerPart, partDepuisPosition, lirePartMemorisee } from '../js/modules/achatsfactures/separateur.js';
 import { IDENT } from './_donnees-achatsfactures.js';
 
@@ -134,13 +134,12 @@ describe('« + Facture » : contrôles et envoi', () => {
 });
 
 describe('explications et séparateur', () => {
-  test('chaque contrôle actif a ses quatre textes ; aucun ne promet que la facture est sûre', () => {
+  test('chaque contrôle a son texte court et au moins un cas ; aucun ne promet que la facture est sûre', () => {
     for (const a of ACTIFS) {
       const e = EXPLICATIONS[a.id];
-      expect(Object.keys(e).sort()).toEqual(['cas', 'faire', 'limite', 'quoi']);
+      expect(Boolean(e.quoi && (e.orange || e.rouge))).toBe(true);
       expect(JSON.stringify(e)).not.toMatch(/facture (est )?(sûre|authentique)\b/i);
     }
-    expect(BIENTOT).toHaveLength(3);
   });
   test('barre de séparation : bornée à 30–75 %, la colonne de droite garde 320 px', () => {
     expect(bornerPart(10, 1200)).toBe(30);

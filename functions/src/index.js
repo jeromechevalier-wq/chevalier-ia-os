@@ -47,7 +47,7 @@ import { creerVillageOr } from './coeur/village-or.js';
 import { creerVerificateurAchat } from './base/village-achats.js';
 import { creerDevisBase } from './base/devis-base.js';
 import { creerAppelDevisBase, ligneDeJournalDevisBase } from './devisbase-appel.js';
-import { lireReglageDevisEcran } from './coeur/config.js';
+import { lireReglageDevisEcran, lireIdentiteAchats } from './coeur/config.js';
 import { onDocumentUpdated } from 'firebase-functions/v2/firestore';
 import { creerAppelDevisPdf, creerAppelDevisPdfLien, ligneDeJournalDevisPdf } from './devis/pdf-appel.js';
 import { creerDeclencheurPdf } from './devis/pdf-declencheur.js';
@@ -321,6 +321,7 @@ const assistantAchats = creerAssistantAchats({
     return doc.exists ? doc.data() : null;
   },
   lireAdresseN8n: () => texteDe('n8n_url'),
+  lireIdentite: () => lireIdentiteAchats(donnees),
   journal: (e) => process.stdout.write(`${JSON.stringify({ evenement: 'achats_assistant', action: e?.action, statut: e?.statut, code: e?.code })}\n`),
 });
 

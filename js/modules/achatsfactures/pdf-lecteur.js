@@ -22,9 +22,10 @@ function chargerPdfjs() {
 
 /**
  * Zone du PDF. `chemin` : chemin du fichier dans la base (null = aucun PDF rattaché). `lienPdf(chemin)` : promesse d'une adresse signée.
+ * `nom` : comment les lecteurs d'écran appellent le document (le Courrier réutilise ce lecteur pour ses pièces jointes).
  * Renvoie { element, arreter }.
  */
-export function creerZonePdf({ chemin, lienPdf }) {
+export function creerZonePdf({ chemin, lienPdf, nom = { zone: 'Facture en PDF', page: 'de la facture' } }) {
   const racine = h('div', { class: 'pdf-zone', dataset: { role: 'zone-pdf' } });
   let vivant = true;
   let numero = 0; // chaque (re)chargement prend un numéro : la réponse d'un chargement plus ancien est ignorée
@@ -44,7 +45,7 @@ export function creerZonePdf({ chemin, lienPdf }) {
 
   async function demarrer() {
     const mon = ++numero;
-    window.clearTimeout(minuteur);
+    window.clearInterval(minuteur);
     fermerSession();
     if (!chemin) { remplir(racine, message('Aucun PDF pour cette facture.', 'Aucun fichier n’est rattaché à cette facture.', null)); return; }
     remplir(racine, chargementPdf());
@@ -56,7 +57,7 @@ export function creerZonePdf({ chemin, lienPdf }) {
     }
     if (!vivant || mon !== numero) return;
     // Le lien est renouvelé avant son expiration (pour « Ouvrir dans un nouvel onglet » et pour recharger) ; le document déjà ouvert n'est pas rechargé.
-    minuteur = window.setTimeout(() => { lienPdf(chemin).then((u) => { if (vivant && mon === numero) lien.href = u; }).catch(() => {}); }, RENOUVELLEMENT_MS);
+    minuteur = window.setInterval(() => { lienPdf(chemin).then((u) => { if (vivant && mon === numero) lien.href = u; }).catch(() => {}); }, RENOUVELLEMENT_MS);
     const lien = h('a', { class: 'pdf-lien', href: url, target: '_blank', rel: 'noopener noreferrer' }, icone('external-link', { taille: 16 }), 'Ouvrir le PDF dans un nouvel onglet');
     let pdfjs;
     try { pdfjs = await chargerPdfjs(); } catch {
@@ -68,7 +69,7 @@ export function creerZonePdf({ chemin, lienPdf }) {
     const tache = pdfjs.getDocument({ url });
     let doc;
     try { doc = await tache.promise; } catch (e) {
-      console.warn("PDF illisible", e?.name, e?.message);
+      console.warn("PDF illisible", e?.name); // jamais le message : il peut contenir le lien signé
       tache.destroy?.();
       if (!vivant || mon !== numero) return;
       remplir(racine, message('Le PDF n’a pas pu être lu.', 'Il est abîmé, introuvable, ou le lien a expiré.', demarrer), h('div', { class: 'pdf-outils' }, lien));
@@ -84,7 +85,7 @@ export function creerZonePdf({ chemin, lienPdf }) {
     let largeur = 0;
     let rendus = []; // tâches de dessin en cours
     let a = true;
-    const colonne = h('div', { class: 'pdf-defilement', tabIndex: 0, role: 'region', 'aria-label': 'Facture en PDF', dataset: { role: 'pdf-defilement' } });
+    const colonne = h('div', { class: 'pdf-defilement', tabIndex: 0, role: 'region', 'aria-label': nom.zone, dataset: { role: 'pdf-defilement' } });
     const pages = h('div', { class: 'pdf-pages' });
     const zoomTexte = h('button', { type: 'button', class: 'bouton bouton-discret bouton-petit', dataset: { action: 'zoom-100' }, onclick: () => definirZoom(1) });
     const moins = h('button', { type: 'button', class: 'bouton bouton-discret bouton-petit', 'aria-label': 'Réduire', dataset: { action: 'zoom-moins' }, onclick: () => changer(-PAS) }, '−');
@@ -92,7 +93,7 @@ export function creerZonePdf({ chemin, lienPdf }) {
     colonne.append(pages);
     const canvas = [];
     for (let i = 1; i <= doc.numPages; i += 1) {
-      const c = h('canvas', { class: 'pdf-page', role: 'img', 'aria-label': `Page ${i} de la facture`, dataset: { page: String(i) } });
+      const c = h('canvas', { class: 'pdf-page', role: 'img', 'aria-label': `Page ${i} ${nom.page}`, dataset: { page: String(i) } });
       canvas.push(c); pages.append(c);
     }
     remplir(racine, h('div', { class: 'pdf-visionneuse' }, h('div', { class: 'pdf-outils' }, lien, h('span', { class: 'pdf-zoom' }, moins, zoomTexte, plus)), colonne));
@@ -122,7 +123,7 @@ export function creerZonePdf({ chemin, lienPdf }) {
           const t = page.render({ canvas: c, viewport: vue });
           rendus.push(t);
           t.promise.catch(() => {});
-        }).catch((e) => { console.warn("PDF page illisible", e?.name, e?.message); if (a && i === 0) surEchec(); });
+        }).catch((e) => { console.warn("PDF page illisible", e?.name); if (a && i === 0) surEchec(); });
       });
     }
 
@@ -213,5 +214,5 @@ export function creerZonePdf({ chemin, lienPdf }) {
   }
 
   void demarrer();
-  return { element: racine, arreter() { vivant = false; window.clearTimeout(minuteur); fermerSession(); } };
+  return { element: racine, arreter() { vivant = false; window.clearInterval(minuteur); fermerSession(); } };
 }

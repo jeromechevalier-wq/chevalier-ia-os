@@ -1,17 +1,18 @@
 // Écran « Courrier » : le TRI d'une pièce (PR 8, spec §5.2, dessins v7-3, v7-4 et v7-5). C'est le gabarit « document → étiquettes » de la PR G branché sur le lecteur d'e-mail.
-// Une seule pièce est montrée (celle de la ligne cliquée). « Valider » écrit le tri de CETTE pièce par la porte `courrier_trier` (le serveur choisit le rangement et le dit) ;
+// Une seule pièce est montrée (celle de la ligne cliquée), affichée en entier sous les deux cadres (visionneuse.js) ; cliquer le nom d'une autre pièce du même e-mail ouvre son tri. « Valider » écrit le tri de CETTE pièce par la porte `courrier_trier` (le serveur choisit le rangement et le dit) ;
 // l'écran ne décide rien : il affiche le texte et le lien rendus par Achats, ou « Rangé dans Sans suite ». Rien n'est écrit sans « Valider ».
-import { h, remplir, vider } from '../../os/ui.js';
+import { h, remplir, vider, valeurManquante, iconeInfo } from '../../os/ui.js';
 import { naviguer, lien } from '../../os/router.js';
 import { annoncerCompteur } from '../../os/badges.js';
 import { verifierAcces } from '../../os/acces-base.js';
 import { monterDocumentEtiquettes } from '../achatscommun/document-etiquettes.js';
 import {
   TEXTES, ROUTE_TRI, ROUTE_LISTE, CLE_COMPTEUR_COURRIER, etiquettesActives, etiquettesPourPiece, texteCorrigerBloque, rangementDePiece, resultatDeReponse, actionSuivante,
-  messageValidation, navigationCourrier, navigationApresTri, lignesDetail, pieceDeLigne, mentionPiece,
+  messageValidation, navigationCourrier, navigationApresTri, lignesDetail, pieceDeLigne, mentionPiece, regleDeProposition,
 } from './logique.js';
 import { lireEtat, journaliserEvenement } from './etat.js';
 import { lecteurEmail, nomDePiece } from './lecteur.js';
+import { zonePiece } from './visionneuse.js';
 import { dessinerAcces, zoneChargement, zoneErreur } from './acces.js';
 
 /** « (pièce 2 sur 2 de cet e-mail) » sous le nom de la pièce, dans le cadre de droite (dessin v7-4) ; rien pour un e-mail d'une seule pièce. */
@@ -25,9 +26,10 @@ const lienResultat = (l) => (l ? { libelle: l.libelle, href: lien(l.route) } : n
 
 /** La zone « Détail » (④) : repliée (HTML natif, sans script), des lignes de texte ; jamais le corps de l'e-mail. */
 function zoneDetail(lignes) {
-  const liste = h('ul', { class: 'courrier-detail-liste' }, lignes.map((t) => h('li', {}, t)));
+  const puce = (t) => h('li', {}, typeof t === 'string' ? t : (t.texte ? [t.texte, ' ', iconeInfo(t.manque, 'Règle')] : [t.avant, valeurManquante(t.manque, 'Règle')]));
+  const liste = h('ul', { class: 'courrier-detail-liste' }, lignes.map(puce));
   const element = h('details', { class: 'courrier-detail', dataset: { role: 'detail' } }, h('summary', {}, TEXTES.detail), liste);
-  return { element, mettreAJour: (nouvelles) => remplir(liste, nouvelles.map((t) => h('li', {}, t))) };
+  return { element, mettreAJour: (nouvelles) => remplir(liste, nouvelles.map(puce)) };
 }
 
 /**
@@ -41,20 +43,21 @@ export function rendreTri(conteneur, pieceId, { donnees, modulesActifs = null, c
   let vivant = true;
   let numero = 0;
   let gabarit = null;
+  let apercu = null; // la pièce jointe sous les deux cadres
+  const demonter = () => { gabarit?.detruire(); gabarit = null; apercu?.arreter(); apercu = null; };
 
   async function charger({ forcer = false, messageInitial = null } = {}) {
     const n = ++numero;
-    gabarit?.detruire();
-    gabarit = null;
+    demonter();
     remplir(page, zoneChargement(TEXTES.chargement));
     let etat = 'illisible';
     try { etat = (await verifier(forcer)).etat; } catch (e) { console.warn('Accès à la base : vérification impossible', e?.code ?? e?.message); }
     if (!vivant || n !== numero) return;
     if (etat !== 'connecte') { const z = h('div', {}); remplir(page, z); dessinerAcces(z, etat, (f) => charger({ forcer: f })); return; }
-    let piece; let liste; let etiquettes; let boites;
+    let piece; let liste; let etiquettes; let boites; let regles;
     try {
       etiquettes = await donnees.lireEtiquettes();
-      [piece, liste, boites] = await Promise.all([donnees.lirePiece(pieceId, etiquettes), donnees.lirePieces(etiquettes), donnees.lireBoites().catch(() => [])]);
+      [piece, liste, boites, regles] = await Promise.all([donnees.lirePiece(pieceId, etiquettes), donnees.lirePieces(etiquettes), donnees.lireBoites().catch(() => []), donnees.lireRegles().catch(() => null)]);
     } catch (e) {
       if (!vivant || n !== numero) return;
       console.warn('Courrier : lecture impossible', e?.message ?? e);
@@ -63,10 +66,10 @@ export function rendreTri(conteneur, pieceId, { donnees, modulesActifs = null, c
     }
     if (!vivant || n !== numero) return;
     if (!piece) { remplir(page, zoneErreur(TEXTES.erreurChargement, () => charger(), TEXTES.reessayer)); return; }
-    monter(piece, liste.pieces, etiquettes, boites, messageInitial);
+    monter(piece, liste.pieces, etiquettes, boites, regles, messageInitial);
   }
 
-  function monter(piece, pieces, etiquettes, boites, messageInitial) {
+  function monter(piece, pieces, etiquettes, boites, regles, messageInitial) {
     const actives = etiquettesActives(etiquettes, modulesActifs, carte);
     const menu = etiquettesPourPiece(actives, piece.ligne).map((e) => ({ id: e.code, libelle: e.libelle }));
     const libelleDe = (code) => etiquettes.find((e) => e.code === code)?.libelle ?? code;
@@ -78,7 +81,8 @@ export function rendreTri(conteneur, pieceId, { donnees, modulesActifs = null, c
       position: navCourante.position, total: navCourante.total, precedentPossible: Boolean(navCourante.precedentId), suivantPossible: Boolean(navCourante.suivantId),
       precedent: () => navCourante.precedentId && versTri(navCourante.precedentId), suivant: () => navCourante.suivantId && versTri(navCourante.suivantId),
     } : null);
-    const detail = zoneDetail(lignesDetail(piece, etiquettes));
+    const detail = zoneDetail(lignesDetail(piece, etiquettes, regles));
+    const regle = regleDeProposition(piece.regleNumero, regles);
     const ouvrirLien = (chemin) => donnees.lienPiece(chemin);
     let triVu = piece.triId; // le tri que l'écran a sous les yeux : mis à jour dès que la porte répond (un second « Valider » porte le tri du premier)
     const rang = rangementDePiece(piece);
@@ -94,7 +98,7 @@ export function rendreTri(conteneur, pieceId, { donnees, modulesActifs = null, c
       }
       const synth = pieceDeLigne({ ...piece.ligne, tri_id: reponse?.tri_id ?? piece.triId ?? 'tri', tri_etiquette: etiquette, tri_le: maintenant().toISOString(), tri_par: null,
         tri_juste: typeof reponse?.juste === 'boolean' ? reponse.juste : null, tri_etiquette_proposee: piece.ligne.proposition ?? null, rangement_erreur: null }, etiquettes);
-      detail.mettreAJour(lignesDetail(synth, etiquettes));
+      detail.mettreAJour(lignesDetail(synth, etiquettes, regles));
       // La pastille du haut suit : « Rangé dans … » (texte court rendu par Achats, sinon « Rangé dans <étiquette> »).
       gabarit?.actualiserEtat({ libelle: reponse?.rangement?.texte_court ?? `Rangé dans ${libelleDe(etiquette)}`, classe: 'badge-succes' });
     }
@@ -143,10 +147,10 @@ export function rendreTri(conteneur, pieceId, { donnees, modulesActifs = null, c
       etat: piece.aValider ? { libelle: TEXTES.etatAValider, classe: 'badge-attention' } : { libelle: piece.etatTexte, classe: 'badge-succes' },
       retour: { href: lien(ROUTE_LISTE), libelle: TEXTES.retour },
       nomDocument: h('div', { class: 'courrier-nom-document' }, nomDePiece(piece, ouvrirLien), mentionDe(piece, pieces)),
-      lecteur: () => lecteurEmail({ piece, soeurs: pieces, adresseReception, ouvrirLien }),
+      lecteur: () => lecteurEmail({ piece, soeurs: pieces, adresseReception, ouvrirLien, afficherPiece: versTri }),
       texteErreur: TEXTES.erreurChargement,
       proposition: piece.propositionCode
-        ? { etiquette: piece.propositionCode, libelle: piece.propositionLibelle, raison: piece.regleNumero !== null ? `d’après la règle n° ${piece.regleNumero}` : 'd’après une règle' }
+        ? { etiquette: piece.propositionCode, libelle: piece.propositionLibelle, ...(regle.mots ? { raison: `d’après la règle : ${regle.mots}` } : { raisonManquante: { avant: 'd’après la règle : ', pourquoi: regle.manque, texte: regle.texte } }) }
         : { etiquette: null, raison: TEXTES.pasDeProposition2 },
       etiquettes: menu,
       rangement: rang ? { ...rang, lien: lienResultat(rang.lien) } : null,
@@ -159,8 +163,10 @@ export function rendreTri(conteneur, pieceId, { donnees, modulesActifs = null, c
       navigation: objetNavigation(),
       journaliser: journaliserEvenement,
     });
+    apercu = zonePiece({ piece, pieces, ouvrirLien });
+    if (apercu) page.append(apercu.element);
   }
 
   charger();
-  return () => { vivant = false; numero += 1; gabarit?.detruire(); gabarit = null; };
+  return () => { vivant = false; numero += 1; demonter(); };
 }

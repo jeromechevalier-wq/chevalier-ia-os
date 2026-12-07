@@ -10,7 +10,7 @@ import { expect } from './_expect-achatsfactures.js';
 import { calculerPastilles, niveauPastille } from '../js/modules/achatsfactures/pastilles.js';
 import { controlerFacture, controleSiret, controleDestinataire, factureDeFournisseurEssai, synthese, PHRASE_SIRET_ESSAI } from '../js/modules/achatsfactures/controles.js';
 import { lireEssais, estEssai, LIBELLE_CASE_ESSAI, COLONNES_ESSAI } from '../js/modules/achatscommun/essai.js';
-import { rangerIdentite, identiteEspace } from '../js/modules/achatscommun/identite-espace.js';
+import { rangerIdentite, chargerIdentiteEspace } from '../js/modules/achatscommun/identite-espace.js';
 import { remplirComptesMaison, viderComptesMaison } from '../js/os/comptes-maison.js';
 import { IDENT, listeComplete, nombreLignes } from './_donnees-achatsfactures.js';
 
@@ -120,12 +120,13 @@ describe('A41-5 destinataire vérifié avec l’identité de l’espace', () => 
     expect(rangerIdentite({ siret: IDENT.siret })).toBe(null); // sans nom
     expect(rangerIdentite(null)).toBe(null);
   });
-  test('A41-5 lue dans les réglages de la maison : le destinataire devient vert ; sans réglage, « non vérifié » comme avant', () => {
+  test('A41-5 ancien champ des réglages en secours : le destinataire devient vert ; sans rien, gris', async () => {
+    const vide = async () => ({});
     const x = { destinataire: { nom: 'ENTREPRISE TEST', siret: IDENT.siret, siren: null, adresse: null } };
-    expect(identiteEspace()).toBe(null);
-    expect(controleDestinataire(x, identiteEspace()).etat).toBe('indisponible');
+    expect(await chargerIdentiteEspace(vide)).toBe(null);
+    expect(controleDestinataire(x, await chargerIdentiteEspace(vide)).etat).toBe('indisponible');
     remplirComptesMaison({ personnes: [], comptes_jerome_seul: [], identite_destinataire: BRUT });
-    expect(controleDestinataire(x, identiteEspace()).etat).toBe('ok');
-    expect(controleDestinataire({ destinataire: { nom: 'Autre', siret: '50000002100005', siren: null, adresse: null } }, identiteEspace()).etat).toBe('anomalie');
+    expect(controleDestinataire(x, await chargerIdentiteEspace(vide)).etat).toBe('ok');
+    expect(controleDestinataire({ destinataire: { nom: 'Autre', siret: '50000002100005', siren: null, adresse: null } }, await chargerIdentiteEspace(vide)).etat).toBe('anomalie');
   });
 });

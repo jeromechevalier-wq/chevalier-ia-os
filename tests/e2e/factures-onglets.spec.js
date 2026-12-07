@@ -193,7 +193,7 @@ test('P6.5 facture sans fournisseur reconnu : l’onglet du NOM LU sur la factur
   await cliquerLigne(page, 'a3');
   await expect(actif(page)).toHaveAttribute('title', 'Fournisseur inconnu');
   expect(await noms(page)).toEqual(['Ferronnerie …fiche à créer', 'Fournisseur …']);
-  expect(await sousNoms(page)).toEqual(['Fiche fournisseur', '20/11/2026']);
+  await expect.poll(() => sousNoms(page)).toEqual(['Fiche fournisseur', '20/11/2026']); // le nom du sous-onglet arrive avec la facture lue
 });
 
 test('P6.6 un seul chemin pour ouvrir : le menu « … » > Examiner et la touche Entrée donnent le même onglet que le clic ; le bouton « … » lui-même n’ouvre rien', async ({ page }) => {

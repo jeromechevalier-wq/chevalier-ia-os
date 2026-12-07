@@ -13,7 +13,7 @@ const c = (id, etat, extra = {}) => ({ id, titre: `T-${id}`, etat, phrase: 'p', 
 
 describe('alertesAffichees', () => {
   test('garde orange et rouge, ignore ok, indisponible et grisées', () => {
-    const r = alertesAffichees([c('a', 'ok'), c('b', 'alerte'), c('c', 'anomalie'), c('d', 'indisponible'), c('e', 'anomalie', { bientot: true })])
+    const r = alertesAffichees([c('a', 'ok'), c('b', 'alerte'), c('c', 'anomalie'), c('d', 'indisponible')])
     expect(r.map((x) => [x.code, x.niveau])).toEqual([['b', 'orange'], ['c', 'rouge']])
     expect(r[0].message).toBe('T-b : p')
     expect(alertesAffichees([{ id: 'doublon', titre: 'Doublon', etat: 'anomalie', phrase: 'Doublon : la facture n° 1 est déjà acceptée.' }])[0].message).toBe('Doublon : la facture n° 1 est déjà acceptée.')
