@@ -154,7 +154,7 @@ function monter(conteneur, { refId, articleId = null, poste = null, mode, charge
       ? [`Les fournisseurs sont au même prix (${eurosPrix(c.prix)}${u}).`]
       : [pastilleLettre(c.lettre, rangDe(c.lettre)), ` est le moins cher (${eurosPrix(c.prix)}${u}).`,
         ...(c.total ? [` Au même volume, tu paies ${c.partiel ? 'au moins ' : ''}≈ ${euros0(c.total)} de trop par an chez `, ...c.autres.flatMap((l, i) => [i > 0 ? ' et ' : '', pastilleLettre(l, rangDe(l))]), '.']
-          : c.manqueSurcout ? [' Surcoût par an : ', valeurManquante(lu.surcouts === null ? BULLES.surcoutNonLu : BULLES.surcout, 'Surcoût par an'), '.'] : [])];
+          : c.manqueSurcout ? [' Surcoût sur un an : ', valeurManquante(lu.surcouts === null ? BULLES.surcoutNonLu : BULLES.surcout, 'Surcoût sur un an'), '.'] : [])];
     return h('p', { class: 'fa-conclusion', role: 'status', 'aria-label': texteConclusion(c, modele.unite), dataset: { role: 'conclusion' } }, ...morceaux);
   }
 
@@ -235,7 +235,7 @@ function monter(conteneur, { refId, articleId = null, poste = null, mode, charge
       { cle: 'plus-bas', libelle: 'Plus bas', ...(r.plusBas ? { valeur: h('span', {}, eurosPrix(r.plusBas.prix), ' ', pastilleLettre(r.plusBas.lettre, lettreRang(r.plusBas.lettre))) } : manque(lecture ? BULLES.surcoutNonLu : BULLES.depense)) },
       { cle: 'dernier', libelle: 'Dernier prix', ...(r.dernier ? { valeur: h('span', {}, eurosPrix(r.dernier.prix), ' ', pastilleLettre(r.dernier.lettre, lettreRang(r.dernier.lettre))) } : manque(lecture ? BULLES.surcoutNonLu : BULLES.depense)) },
       { cle: 'achete', libelle: libelleAchete(), ...(r.achete ? { valeur: h('span', {}, euros0(r.achete.montant), ' · ', h('span', { dataset: { role: 'quantite' } }, `${nombreFr(r.achete.quantite, 2)}${modele.unite ? ` ${modele.unite}` : ''}`)) } : manque(lecture ? BULLES.surcoutNonLu : BULLES.depense)) },
-      { cle: 'surcout', libelle: 'Surcoût / an', ...(!r.surcout || r.surcout.valeur === null ? manque(lu.surcouts === null ? BULLES.surcoutNonLu : BULLES.surcout) : { valeur: valeurSurcout() }) },
+      { cle: 'surcout', libelle: 'Surcoût sur un an', ...(!r.surcout || r.surcout.valeur === null ? manque(lu.surcouts === null ? BULLES.surcoutNonLu : BULLES.surcout) : { valeur: valeurSurcout() }) },
     ];
   }
 

@@ -121,8 +121,8 @@ describe('P7.3 textes des critères et phrase', () => {
     assert.equal(texteCriteres(vueParId('fermees').criteres), 'État = Refusée ou Terminée');
   });
   test('P7.3 la phrase ordinaire, le singulier, le tri croissant, jamais « dont N de test »', () => {
-    assert.equal(phrase({}).texte, '5 négociations · trié par En jeu au dernier prix ↓ · vue : État = À négocier ou En discussion');
-    assert.equal(phrase({ affichees: [{}], lignesVue: 1 }).texte, '1 négociation · trié par En jeu au dernier prix ↓ · vue : État = À négocier ou En discussion');
+    assert.equal(phrase({}).texte, '5 négociations · trié par Surcoût sur un an au dernier prix ↓ · vue : État = À négocier ou En discussion');
+    assert.equal(phrase({ affichees: [{}], lignesVue: 1 }).texte, '1 négociation · trié par Surcoût sur un an au dernier prix ↓ · vue : État = À négocier ou En discussion');
     assert.match(phrase({ tri: { critere: 'depuis', sens: 'asc' } }).texte, /trié par Depuis ↑ ·/);
     assert.ok(!/test/.test(phrase({ affichees: [{ test: true }, {}] }).texte));
     assert.equal(phrase({}).coche, false);

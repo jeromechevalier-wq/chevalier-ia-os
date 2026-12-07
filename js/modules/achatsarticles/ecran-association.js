@@ -394,7 +394,7 @@ function construireAssociation({ depart, reference, occupees, nbArticlesDe, refe
       else l.cPrix.replaceChildren(...[contenuPrix(rangee, nonLu ? BULLES_CHIFFRES.nonLu : BULLES_TABLEAU.prix), k === null && rangee.prix !== null && l.x.article.unite ? h('span', { class: 'aide dg-unite-fournisseur' }, ` /${l.x.article.unite}`) : null].filter(Boolean));
       l.cEcart.replaceChildren(!s.coche ? valeurManquante(TEXTE_ECART_DECOCHE, 'Écart') : contenuEcart(rangee, nonLu ? BULLES_CHIFFRES.nonLu : comparaison ? BULLES_TABLEAU.ecart : BULLE_ECART_MANQUE));
       l.cDepense.replaceChildren(lectureEnCours ? '…' : !lirePrix ? valeurManquante(BULLES_CHIFFRES.nonLu, 'Dépensé') : contenuDepense(rangee, nonLu ? BULLES_CHIFFRES.nonLu : BULLES_TABLEAU.depense));
-      l.cEnTrop.replaceChildren(enTrop === null ? '…' : !s.coche ? valeurManquante(TEXTE_ECART_DECOCHE, 'En trop par an')
+      l.cEnTrop.replaceChildren(enTrop === null ? '…' : !s.coche ? valeurManquante(TEXTE_ECART_DECOCHE, 'Surcoût sur un an')
         : contenuEnTrop(rangee, { lecture: nonLu ? BULLES_CHIFFRES.nonLu : surcoutEnEchec ? BULLE_SURCOUT_GROUPE_NON_LU : BULLES_TABLEAU.surcoutNonLu, manque: rangee.enTrop.g1 ? (rangee.prix === null ? TEXTE_EN_TROP_SANS_ACHAT : TEXTE_EN_TROP_APRES_ENREGISTRER) : (comparaison ? BULLES_TABLEAU.surcout : BULLE_ECART_MANQUE) }));
       // Fable 8 : le champ du coefficient n'est retiré et remis que s'il doit changer (le remettre à chaque redessin lui faisait perdre le focus).
       if ((l.blocCoef.firstChild === l.etiquetteCoef) === fait) l.blocCoef.replaceChildren(...[fait ? null : l.etiquetteCoef].filter(Boolean));

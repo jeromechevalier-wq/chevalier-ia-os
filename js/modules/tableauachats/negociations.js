@@ -95,8 +95,8 @@ async function fenetreFiltres(criteres, { groupe = null, legende = [] } = {}) {
     fournisseurs,
     groupeIntervalle({ type: 'montant', cle: 'prix_avant', libelle: 'Prix facturé', de: brouillon.avantDe, a: brouillon.avantA, cles: { de: 'avantDe', a: 'avantA' }, surChange: bornes('avantDe', 'avantA') }),
     groupeIntervalle({ type: 'montant', cle: 'prix_obtenu', libelle: 'Prix convenu', de: brouillon.obtenuDe, a: brouillon.obtenuA, cles: { de: 'obtenuDe', a: 'obtenuA' }, surChange: bornes('obtenuDe', 'obtenuA') }),
-    groupeIntervalle({ type: 'montant', cle: 'en_jeu', libelle: 'En jeu sur un an : au dernier prix', de: brouillon.jeuDe, a: brouillon.jeuA, cles: { de: 'jeuDe', a: 'jeuA' }, surChange: bornes('jeuDe', 'jeuA') }),
-    groupeIntervalle({ type: 'montant', cle: 'en_jeu_moyen', libelle: 'En jeu sur un an : au prix moyen', de: brouillon.jeuMoyenDe, a: brouillon.jeuMoyenA, cles: { de: 'jeuMoyenDe', a: 'jeuMoyenA' }, surChange: bornes('jeuMoyenDe', 'jeuMoyenA') }),
+    groupeIntervalle({ type: 'montant', cle: 'en_jeu', libelle: 'Surcoût sur un an : au dernier prix', de: brouillon.jeuDe, a: brouillon.jeuA, cles: { de: 'jeuDe', a: 'jeuA' }, surChange: bornes('jeuDe', 'jeuA') }),
+    groupeIntervalle({ type: 'montant', cle: 'en_jeu_moyen', libelle: 'Surcoût sur un an : au prix moyen', de: brouillon.jeuMoyenDe, a: brouillon.jeuMoyenA, cles: { de: 'jeuMoyenDe', a: 'jeuMoyenA' }, surChange: bornes('jeuMoyenDe', 'jeuMoyenA') }),
     groupeIntervalle({ type: 'date', cle: 'depuis', libelle: 'Depuis', de: brouillon.depuisDu, a: brouillon.depuisAu, cles: { de: 'depuisDu', a: 'depuisAu' }, surChange: bornes('depuisDu', 'depuisAu') }),
     groupeEtat);
   const r = await dialogue({
@@ -293,7 +293,7 @@ export function rendreNegociations(conteneur, { lire = lireEcranNegociations, ve
   }
   const celluleJeu = (l, moyen) => {
     const e = enJeuDe(l, moyen);
-    const base = { class: 'neg-droite', dataset: { libelle: moyen ? 'En jeu au prix moyen' : 'En jeu au dernier prix', role: moyen ? 'en-jeu-moyen' : 'en-jeu' } };
+    const base = { class: 'neg-droite', dataset: { libelle: moyen ? 'Surcoût sur un an au prix moyen' : 'Surcoût sur un an au dernier prix', role: moyen ? 'en-jeu-moyen' : 'en-jeu' } };
     if (e.montant) return h('td', { ...base, dataset: { ...base.dataset, genre: e.genre ?? '' } },
       h('span', { class: `neg-jeu neg-jeu-${e.genre}` }, e.montant), h('span', { class: 'neg-sous' }, e.genre === 'economies' ? 'économies' : 'surcoût'));
     // Sans montant (règle du 02/12/2026) : « – » suivi du ⓘ, la bulle dit la raison ENTIÈRE ; jamais de phrase dans la case. Une valeur connue (« moins de 1 € ») reste écrite.
@@ -386,7 +386,7 @@ export function rendreNegociations(conteneur, { lire = lireEcranNegociations, ve
     if (!ouverts.has(l.cle)) return [tr];
     // La ligne ouverte : le texte entier sur toute la largeur, sous un titre en petites capitales, puis « réduire ». La raison d'une case « – ⓘ » est dans sa bulle, plus ici ; restent l'article,
     // la note, et le texte entier d'une information écrite dans la case (jamais « – ⓘ »).
-    const jeu = [[false, 'En jeu sur un an, au dernier prix'], [true, 'En jeu sur un an, au prix moyen']].map(([m, titre]) => ({ titre, e: enJeuDe(l, m), bulle: bulleEnJeu(l, m) ?? zeroEnJeu(l, m)?.bulle })).filter((x) => !x.e.montant && !x.bulle);
+    const jeu = [[false, 'Surcoût sur un an, au dernier prix'], [true, 'Surcoût sur un an, au prix moyen']].map(([m, titre]) => ({ titre, e: enJeuDe(l, m), bulle: bulleEnJeu(l, m) ?? zeroEnJeu(l, m)?.bulle })).filter((x) => !x.e.montant && !x.bulle);
     const bloc = (titre, contenu, role) => h('div', { class: 'neg-detail-bloc', dataset: { role } }, h('p', { class: 'neg-detail-titre' }, titre), h('p', { class: 'neg-detail-texte' }, contenu));
     const detail = h('tr', { class: 'neg-detail', dataset: { role: 'neg-detail', decision: l.decision_id } },
       h('td', { colspan: String(colonnesAffichees().length), class: 'neg-detail-cellule' },
@@ -400,7 +400,7 @@ export function rendreNegociations(conteneur, { lire = lireEcranNegociations, ve
   }
   /** La bulle ⓘ de l'en-tête ; celle du prix moyen dit sur combien de mois il est calculé (le nombre de mois ne figure plus dans le titre de la colonne). */
   const infoColonne = (id) => ({
-    en_jeu: 'En jeu sur un an, au dernier prix payé avant la négociation : le surcoût qu’il reste à récupérer (orange : accord pas encore obtenu, ou refusée), ou les économies déjà obtenues (vert : accord obtenu). Écart de prix × quantité achetée, ramené à un an.',
+    en_jeu: 'Surcoût sur un an, au dernier prix payé avant la négociation : ce qu’il reste à récupérer (orange : accord pas encore obtenu, ou refusée). Accord obtenu (vert) : la case dit les économies sur un an. Écart de prix × quantité achetée, ramené à un an.',
     en_jeu_moyen: `Même calcul, au ${libelleMoyenListe()}, figé le jour où le résultat est noté.`,
   })[id] ?? null;
   function enteteColonne(c) {

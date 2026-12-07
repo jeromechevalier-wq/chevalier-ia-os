@@ -311,8 +311,8 @@ export function pastillesFiltres(criteres, lettres = new Map()) {
   if (c.depuisDu || c.depuisAu) sortie.push({ cle: 'depuis', libelle: `Depuis : ${intervalleDates(c.depuisDu, c.depuisAu)}` });
   if (c.avantDe || c.avantA) sortie.push({ cle: 'avant', libelle: `Prix facturé : ${intervalle(c.avantDe, c.avantA, ' €')}` });
   if (c.obtenuDe || c.obtenuA) sortie.push({ cle: 'obtenu', libelle: `Prix convenu : ${intervalle(c.obtenuDe, c.obtenuA, ' €')}` });
-  if (c.jeuDe || c.jeuA) sortie.push({ cle: 'jeu', libelle: `En jeu au dernier prix : ${intervalle(c.jeuDe, c.jeuA, ' €')}` });
-  if (c.jeuMoyenDe || c.jeuMoyenA) sortie.push({ cle: 'jeuMoyen', libelle: `En jeu au prix moyen : ${intervalle(c.jeuMoyenDe, c.jeuMoyenA, ' €')}` });
+  if (c.jeuDe || c.jeuA) sortie.push({ cle: 'jeu', libelle: `Surcoût sur un an au dernier prix : ${intervalle(c.jeuDe, c.jeuA, ' €')}` });
+  if (c.jeuMoyenDe || c.jeuMoyenA) sortie.push({ cle: 'jeuMoyen', libelle: `Surcoût sur un an au prix moyen : ${intervalle(c.jeuMoyenDe, c.jeuMoyenA, ' €')}` });
   return sortie;
 }
 /** Retire le filtre d'une pastille (« État » retiré : tous les états). */
@@ -337,12 +337,12 @@ export const COLONNES = Object.freeze([
   Object.freeze({ id: 'article', libelle: 'Article fournisseur' }), Object.freeze({ id: 'fournisseur', libelle: 'Fourn.' }),
   Object.freeze({ id: 'prix_reference', libelle: 'Prix de réf.', droite: true, sansTri: true, sansFiltre: true }), Object.freeze({ id: 'prix_avant', libelle: 'Prix facturé', droite: true }),
   Object.freeze({ id: 'prix_obtenu', libelle: MOTS.prixConvenu, droite: true }), Object.freeze({ id: 'somme_remboursee', libelle: MOTS.sommeRemboursee, droite: true, sansTri: true, sansFiltre: true }),
-  Object.freeze({ id: 'en_jeu', libelle: 'En jeu / an (dernier prix)', titre: 'En jeu / an', sous: 'dernier prix', droite: true }), Object.freeze({ id: 'en_jeu_moyen', libelle: 'En jeu / an (prix moyen)', titre: 'En jeu / an', sous: 'prix moyen', droite: true }),
+  Object.freeze({ id: 'en_jeu', libelle: 'Surcoût sur un an (dernier prix)', titre: 'Surcoût sur un an', sous: 'dernier prix', droite: true }), Object.freeze({ id: 'en_jeu_moyen', libelle: 'Surcoût sur un an (prix moyen)', titre: 'Surcoût sur un an', sous: 'prix moyen', droite: true }),
   Object.freeze({ id: 'depuis', libelle: 'Depuis' }), Object.freeze({ id: 'etat', libelle: 'État' }), Object.freeze({ id: 'action', libelle: 'Action', sansTri: true, sansFiltre: true }),
 ]);
 /** Les critères du menu « Trier par » (le critère de départ d'abord) : id, libellé, sens de départ. */
 export const CRITERES_TRI = Object.freeze([
-  Object.freeze({ id: 'en_jeu', libelle: 'En jeu au dernier prix', sens: 'desc' }), Object.freeze({ id: 'en_jeu_moyen', libelle: 'En jeu au prix moyen', sens: 'desc' }),
+  Object.freeze({ id: 'en_jeu', libelle: 'Surcoût sur un an au dernier prix', sens: 'desc' }), Object.freeze({ id: 'en_jeu_moyen', libelle: 'Surcoût sur un an au prix moyen', sens: 'desc' }),
   Object.freeze({ id: 'depuis', libelle: 'Depuis', sens: 'asc' }), Object.freeze({ id: 'article', libelle: 'Article fournisseur', sens: 'asc' }), Object.freeze({ id: 'fournisseur', libelle: 'Fournisseur', sens: 'asc' }),
   Object.freeze({ id: 'etat', libelle: 'État', sens: 'asc' }), Object.freeze({ id: 'prix_avant', libelle: 'Prix facturé', sens: 'desc' }), Object.freeze({ id: 'prix_obtenu', libelle: 'Prix convenu', sens: 'asc' }),
 ]);
@@ -450,7 +450,7 @@ export function fichierNegociations(lignes, lettres = new Map(), jour = '') {
     nom: 'negociations',
     // Les colonnes nouvelles sont aux places des six colonnes « contestation » d'avant (« Type » est retirée) ; « Quantité », « Contacté le » et « Contacté par » sont à la fin.
     entetes: ['Article fournisseur', 'Référence', 'Fournisseur (lettre)', 'Fournisseur', 'État', 'Depuis', 'Résultat noté le', 'Noté par', 'Dernier prix facturé', 'Date du dernier prix facturé', 'Prix moyen sur 12 mois', 'Mois couverts',
-      'Prix convenu', 'Accord valable jusqu’au', 'Note', 'En jeu sur un an : au dernier prix', 'En jeu sur un an : au prix moyen', 'En jeu : nature', 'Remarque',
+      'Prix convenu', 'Accord valable jusqu’au', 'Note', 'Surcoût sur un an : au dernier prix', 'Surcoût sur un an : au prix moyen', 'Surcoût sur un an : nature', 'Remarque',
       'Facture d’origine', 'Date de la facture', 'Prix de référence', 'Prix facturé sur la facture d’origine', 'Écart demandé', 'Somme remboursée', 'Quantité', 'Contacté le', 'Contacté par', 'Prix de référence avant la négociation', 'Note de suivi'],
     lignes: (lignes ?? []).map((l) => [nomArticle(l), l.reference_fournisseur ?? '', lettres.get(l.fournisseur_id)?.lettre ?? '', l.fournisseur, LIBELLES_ETAT_DISCUSSION[l.etat_discussion] ?? l.etat_discussion, date(l.depuis),
       date(jourSeul(l.saisi_le)), personne(l.saisi_par), num(l.prix_avant), date(l.date_avant), num(l.prix_moyen_avant), num(l.mois_couverts_avant ?? l.mois_couverts),

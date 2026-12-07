@@ -39,7 +39,7 @@ test('P8.17 Négociations (page à vues) : « Colonnes » cache et déplace les 
   await fenetre(page).locator('li[data-colonne="depuis"] input').uncheck();
   await fenetre(page).locator('li[data-colonne="somme_remboursee"] input').uncheck();
   await fenetre(page).locator('li[data-colonne="etat"]').getByRole('button', { name: 'Monter la colonne : État' }).click(); // au-dessus de « Depuis » (décochée)
-  await fenetre(page).locator('li[data-colonne="etat"]').getByRole('button', { name: 'Monter la colonne : État' }).click(); // puis au-dessus de « En jeu / an (prix moyen) »
+  await fenetre(page).locator('li[data-colonne="etat"]').getByRole('button', { name: 'Monter la colonne : État' }).click(); // puis au-dessus de « Surcoût sur un an (prix moyen) »
   await capture(page, 'P8.17-fenetre-colonnes');
   await fenetre(page).getByRole('button', { name: 'Appliquer' }).click();
   const choisies = ['article', 'fournisseur', 'prix_reference', 'prix_avant', 'prix_obtenu', 'en_jeu', 'etat', 'en_jeu_moyen'];
