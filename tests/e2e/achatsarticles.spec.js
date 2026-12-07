@@ -2112,11 +2112,15 @@ test('C8-12 Réglages > Achats : « Période de comparaison des prix » 24 mois 
   expect(await sansDefilementHorizontal(page)).toBe(true);
   await capturer(page, info, 'C8-12-reglage-24');
   const comptes = () => page.evaluate(() => window.__base.etat.lectures.filter((t) => t === 'v_hausses_a_traiter').length);
+  await expect.poll(comptes).toBe(2); // au départ : les deux nombres du menu (« Hausses de prix » et « Négociations ») sont lus avant le geste
   const avant = await comptes();
   await choix.selectOption('12');
   await expect(page.locator('#toasts')).toContainText('Période enregistrée : 12 mois.');
   // Relecture Fable (mineur 4) : le nombre « Hausses de prix » du menu est recompté après le changement.
-  await expect.poll(comptes).toBe(avant + 1);
+  // PR 1012 : le nombre « Négociations » aussi (ses « à décider » dépendent de la période). Deux lectures neuves et différentes (un compte, une liste d'articles), pas une de plus.
+  await expect.poll(comptes).toBe(avant + 2);
+  await page.waitForTimeout(500);
+  expect(await comptes()).toBe(avant + 2);
   expect(await page.evaluate(() => window.__appels.filter((a) => a.action === 'regler_periode_achats'))).toEqual([{ action: 'regler_periode_achats', periode_mois: 12, voie: 'porte' }]);
   await expect(choix).toHaveValue('12');
   await capturer(page, info, 'C8-12-reglage-12');
