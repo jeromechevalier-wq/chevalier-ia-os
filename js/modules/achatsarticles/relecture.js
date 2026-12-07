@@ -94,7 +94,7 @@ export function ecritRepris(refus) {
   };
 }
 
-/** 040 : « Oublier ce refus » réussi : la paire n'a plus de refus en cours. */
+/** 040 : « Autoriser l’IA à le reproposer » réussi : la paire n'a plus de refus en cours. */
 export function ecritRefusOublie(id, referenceId) {
   const paire = [{ id, referenceId }];
   return {

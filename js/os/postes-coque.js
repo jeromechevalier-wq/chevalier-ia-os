@@ -61,6 +61,12 @@ export const POSTES_DE_CHOSE = Object.freeze([
       Object.freeze({ type: 'rapprochement', titreProvisoire: 'Rapprochement', icone: 'link', segments: Object.freeze(['achatsarticles', 'rapprochement']), rangs: Object.freeze([2]) }),
     ]),
   }),
+  // Un article d'un fournisseur jamais rapproché : sa fiche est montée par le module Articles, chaque facture par le module Factures.
+  Object.freeze({
+    segments: Object.freeze(['achatsarticles', 'seul']), type: 'article-seul', titreProvisoire: 'Article fournisseur', rangs: Object.freeze([1]), entreeMenu: 'achatsarticles/liste', famille: 'articles',
+    fiche: Object.freeze({ titre: 'Article fournisseur', icone: 'file-search' }),
+    element: Object.freeze({ type: 'facture', titreProvisoire: 'Facture', icone: 'file-text', segments: Object.freeze(['achatsfactures', 'article-seul']), rangs: Object.freeze([2]) }),
+  }),
 ]);
 
 // UNE barre d'onglets par FAMILLE (décision de Jérôme du 06/12/2026) : la barre n'affiche que les onglets de la famille où l'on travaille ; ceux des autres familles sont cachés, jamais perdus.
@@ -358,12 +364,13 @@ export function creerPostesDeEcran({ magasin, contexte, lien, naviguer, adresseA
   let attente = null; // { cle, etat }
   const message = (e) => String(e?.message ?? e).slice(0, 200); // jamais de donnée personnelle dans les messages
   // `remplacerParCelui` : cet onglet est ouvert à la place de l'onglet de l'écran (« Créer la fiche » : l'onglet provisoire du nom lu devient celui de la fiche). Vers une PAGE : l'onglet de l'écran est fermé (B1).
-  const ouvrirOnglet = (cleEcran) => ({ cle: c, type: t, titre, adresse, remplacerParCelui = false } = {}) => {
+  const ouvrirOnglet = (cleEcran) => ({ cle: c, type: t, titre, adresse, remplacerParCelui = false, remplacerHistorique = false } = {}) => {
     try {
       const cible = lien(adresse);
       demande = { poste: { cle: c, type: t, titre }, adresse: cible, ...(remplacerParCelui && cleEcran ? { remplacer: cleEcran } : {}) };
       const dejaLa = adresseActuelle(cible);
-      naviguer(adresse);
+      // `remplacerHistorique` : l'ancienne adresse redirigerait encore (article rapproché) : son entrée d'historique est remplacée, « Retour » n'est pas piégé.
+      if (remplacerHistorique) naviguer(adresse, { remplacer: true }); else naviguer(adresse);
       if (dejaLa && demande) { try { appliquer(decodeURIComponent(adresse)); } catch { appliquer(adresse); } } // naviguer n'a rien fait : la demande s'applique tout de suite
     } catch (e) { demande = null; avertir(`onglets : onglet non ouvert (${message(e)})`); naviguer(adresse); }
   };

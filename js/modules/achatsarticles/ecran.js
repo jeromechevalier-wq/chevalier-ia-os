@@ -54,7 +54,7 @@ import { cibleDeRapprochement } from './rapprochement-logique.js';
 import { surArticlesModifies } from './articles-modifies.js';
 import { noterOrigine } from './origine-rapprochement.js';
 import { ouvrirAssociation } from './ecran-association.js';
-import { posteDeArticle } from '../achatscommun/onglet-article-liens.js';
+import { posteDeArticle, posteDeArticleSeul } from '../achatscommun/onglet-article-liens.js';
 import { estLienValide } from './association.js';
 import { ouvrirFiltres } from './filtres.js';
 import { exporterListe } from './export.js';
@@ -591,12 +591,17 @@ export function rendreEcran(conteneur, { lire: lireTout = lireDonnees, lireLePoi
    */
   /**
    * Onglets à deux niveaux : un article GROUPÉ (au moins un lien validé vers un article interne) ouvre l'ONGLET de cet article interne (le même quel que soit l'écran d'arrivée) ; la fenêtre « Groupe » reste derrière
-   * « Modifier » de la fiche. Un article libre ou une simple suggestion de l'IA n'a pas (encore) d'article interne validé : la fenêtre s'ouvre comme avant, c'est elle qui valide. Sans coque d'onglets, ou en
+   * « Modifier » de la fiche. Un article libre ouvre son propre onglet (ci-dessous) ; une simple suggestion de l'IA n'a pas d'article interne validé : la fenêtre ou le rapprochement s'ouvre, c'est là qu'on valide. Sans coque d'onglets, ou en
    * cas d'erreur de la coque : la fenêtre comme avant (repli, rien ne se perd).
    */
   function ouvrirOngletArticle(reference) {
     if (!ongletArticle || !poste?.ouvrirOnglet || !reference) return false;
     try { garderEtat(true); poste.ouvrirOnglet(posteDeArticle(reference.id, reference.nom)); return true; } catch (e) { console.warn('Articles : onglet non ouvert', e?.message); return false; }
+  }
+  /** Un article jamais rapproché ouvre SON onglet (07/12/2026) ; même repli que ci-dessus : sans coque ou en cas d'erreur, la fenêtre comme avant. */
+  function ouvrirOngletSeul(x) {
+    if (!ongletArticle || !poste?.ouvrirOnglet) return false;
+    try { garderEtat(true); poste.ouvrirOnglet(posteDeArticleSeul(x.article.id, x.designationAffichee ?? x.article.designation)); return true; } catch (e) { console.warn('Articles : onglet non ouvert', e?.message); return false; }
   }
   function ouvrir(x) {
     erreurAction = '';
@@ -604,7 +609,7 @@ export function rendreEcran(conteneur, { lire: lireTout = lireDonnees, lireLePoi
       const ref = x.reference;
       if (estLienValide(x, ref.id) && ouvrirOngletArticle(ref)) { blocErreurAction.hidden = true; return; }
       ouvrirRapprochement(ref, liste().filter((y) => aUnRapprochement(y) && y.reference?.id === ref.id));
-    } else ouvrirLaFenetre(null, [x]);
+    } else if (!ouvrirOngletSeul(x)) ouvrirLaFenetre(null, [x]);
     blocErreurAction.hidden = true;
   }
   /**
@@ -905,7 +910,7 @@ export function rendreEcran(conteneur, { lire: lireTout = lireDonnees, lireLePoi
       relireReferences: async () => { const d = await lire(); if (vivant) { donnees = d; maj(); } return d.references; },
       valider: async (id, refId, k) => { try { await validerRapprochement(id, refId, k); } catch (e) { relireSiBesoin(e); throw e; } },
       sortir,
-      // 040 : les refus en cours (lignes « Refusé par … » et bouton « Oublier ce refus », qui agit tout de suite). Pas de bouton sur la base Supabase.
+      // 040 : les refus en cours (lignes « Refusé par … » et bouton « Autoriser l’IA à le reproposer », qui agit tout de suite). Pas de bouton sur la base Supabase.
       refus: contexteRefus(),
       oublierRefus: donnees.baseSupabase === true ? null : async (af, refId) => {
         await oublierRefus(af, refId);
