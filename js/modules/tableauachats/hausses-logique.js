@@ -186,24 +186,24 @@ export function phraseSurcout(carteBase, { lettre = '', fournisseurCarte = '', j
 }
 
 // ------------------------------------------------------------------ « À négocier » (PR 3a, 03/12/2026) : l'ÉTAT d'une négociation sur la carte
-/** Les couleurs : Accord obtenu = vert (comme « Prix accepté »), Refusée = orange (comme « À négocier »), En discussion = bleu (classe commune des Achats), Terminée = gris. */
+/** Les couleurs : accord = vert (comme « Prix accepté »), sans nouveau prix = orange (comme « À négocier »), En discussion = bleu (classe commune des Achats), décision remplacée = gris. */
 export const CLASSES_RESULTAT = Object.freeze({ accord: 'ta-hausse-acceptee', refusee: 'ta-hausse-negocier', en_discussion: 'ct-pastille-discussion', terminee: 'ta-hausse-terminee' });
 /**
  * La pastille de l'état d'une négociation (ligne de l'écran : v_negociations jointe à v_discussions) ; null quand la pastille de la décision suffit (« À négocier ») ou quand rien n'a été noté
  * (« terminée sans résultat »). `moi` : l'adresse de la personne connectée (« par toi »). Les cinq mots viennent de la base ; rien n'est recalculé ici.
- *  - En discussion : « En discussion · contacté par toi le 05/12 » ; Accord obtenu : « Accord obtenu · prix convenu 95,00 € · remboursé 50,00 € · par toi le 02/12 » ; Refusée : « Refusée · par toi le 02/12 » ;
- *  - Terminée : « Terminée · 99,00 € · fin le 30/11 » (gris).
+ *  - En discussion : « En discussion · contacté par toi le 05/12 » ; résultat noté : « Négociation terminée · Négocié à 95,00 € / palette (…) · remboursé 50,00 € · par toi le 02/12 » ;
+ *  - décision remplacée : « Négociation terminée · 99,00 € · fin le 30/11 » (gris).
  */
 export function pastilleResultat(l, moi = '') {
   if (!l || l.etat_discussion === 'a_negocier' || l.terminee_sans_resultat) return null;
   const e = l.etat_discussion;
   if (e === 'terminee') {
     const fin = jjmm(l.fin_le);
-    return { resultat: e, classe: CLASSES_RESULTAT[e], libelle: `Terminée${Number.isFinite(l.prix_obtenu) ? ` · ${formater(l.prix_obtenu, 'prix')}` : ''}${fin ? ` · fin le ${fin}` : ''}` };
+    return { resultat: e, classe: CLASSES_RESULTAT[e], libelle: `Négociation terminée${Number.isFinite(l.prix_obtenu) ? ` · ${formater(l.prix_obtenu, 'prix')}` : ''}${fin ? ` · fin le ${fin}` : ''}` };
   }
   if (!CLASSES_RESULTAT[e]) return null;
   // Les mots et les montants sont ceux du bandeau d'une facture (pastilleEtat commune) ; la carte garde en plus la fin « · par toi le 02/12 » de l'accord et du refus (spec § 10).
-  const p = pastilleEtatDiscussion(discussionDeNegociation(l), moi);
+  const p = pastilleEtatDiscussion(discussionDeNegociation(l), moi, '', { unite: l.unite_prix, economiesAn: l.economies_an, prixAvant: l.prix_avant });
   const qui = l.saisi_par ? parQui(l.saisi_par, moi) : '';
   const quand = jjmm(l.saisi_le);
   const suite = e === 'en_discussion' ? '' : `${qui}${quand ? ` le ${quand}` : ''}`.trim();

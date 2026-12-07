@@ -7,7 +7,7 @@ import { readFileSync, readdirSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { dirname, join } from 'node:path';
 import {
-  VUES_HAUSSES, VUE_PAR_DEFAUT, VUE_DE_L_ONGLET, vueParId, idsDeLaVue, vueLisible, texteCriteres, phraseHausses, adresseDeVue, vueDeSegments, HAUSSES_A_VUES, TRIS_HAUSSES, TEXTES_VIDE_VUE,
+  VUES_HAUSSES, VUE_PAR_DEFAUT, VUE_DE_L_ONGLET, vueParId, idsDeLaVue, vueLisible, texteCriteres, phraseHausses, adresseDeVue, vueDeSegments, HAUSSES_A_VUES, TRIS_HAUSSES, TEXTES_VIDE_VUE, etatLigneDeLaVue,
 } from '../js/modules/tableauachats/vues-hausses.js';
 import { etatInitial, etatApresChangementDeVue, etatValide, etatDepartDuPoste } from '../js/modules/tableauachats/etat-hausses.js';
 import { MOTS_ETATS } from '../js/modules/tableauachats/etat-articles.js';
@@ -18,12 +18,12 @@ const RACINE = join(dirname(fileURLToPath(import.meta.url)), '..');
 const lire = (f) => readFileSync(join(RACINE, f), 'utf8');
 const sansComm = (t) => t.replace(/\/\*[\s\S]*?\*\//g, '').replace(/^\s*\/\/.*$/gm, '').replace(/\s\/\/ .*$/gm, '');
 
-describe('P9.1 les 4 vues fournies', () => {
+describe('P9.1 les 5 vues fournies', () => {
   test('P9.1 ordre, noms, critères, textes, compteur, gel', () => {
-    assert.deepEqual(VUES_HAUSSES.map((v) => v.id), ['a-traiter', 'a-negocier', 'en-discussion', 'tous']);
-    assert.deepEqual(VUES_HAUSSES.map((v) => v.nom), ['À décider', 'À négocier', 'En discussion', 'Tous les prix']);
+    assert.deepEqual(VUES_HAUSSES.map((v) => v.id), ['a-traiter', 'negociations', 'a-negocier', 'en-discussion', 'tous']);
+    assert.deepEqual(VUES_HAUSSES.map((v) => v.nom), ['À décider', 'Négociations', 'À négocier', 'En discussion', 'Tous les prix']);
     assert.equal(VUES_HAUSSES[0].nom, MOTS_ETATS.a_traiter);
-    assert.equal(VUES_HAUSSES[1].nom, MOTS_ETATS.a_negocier);
+    assert.equal(VUES_HAUSSES[2].nom, MOTS_ETATS.a_negocier);
     for (const v of VUES_HAUSSES) { assert.equal(v.typeListe, 'hausse'); assert.equal(v.origine, 'fournie'); assert.equal(v.tri, null); assert.ok(Object.isFrozen(v)); assert.ok(!/dev|hausses/.test(v.id)); }
     assert.equal(texteCriteres('a-traiter'), 'hausses à décider (Poids € A, sans décision à jour)');
     assert.equal(texteCriteres('a-negocier'), 'hausses à négocier (fournisseur pas encore contacté)');
@@ -31,7 +31,7 @@ describe('P9.1 les 4 vues fournies', () => {
     assert.equal(texteCriteres('tous'), 'tous les prix');
     assert.equal(TEXTES_VIDE_VUE['a-traiter'], 'Rien à décider : aucune hausse n’attend de décision.');
     assert.equal(TEXTES_VIDE_VUE['a-negocier'], 'Aucune hausse à négocier.');
-    assert.deepEqual(VUES_HAUSSES.map((v) => v.compteur?.cle ?? null), [CLE_COMPTEUR_HAUSSES, null, null, null]);
+    assert.deepEqual(VUES_HAUSSES.map((v) => v.compteur?.cle ?? null), [CLE_COMPTEUR_HAUSSES, null, null, null, null]);
     const registre = lire('js/os/registre.js');
     assert.ok(registre.includes(`chemin: 'tableauachats/tableau/hausses', libelle: 'Hausses de prix'`));
     assert.ok(registre.includes(`cle: '${CLE_COMPTEUR_HAUSSES}'`));
@@ -220,5 +220,39 @@ describe('P9.22 verrous statiques', () => {
     assert.equal(t.match(/badgeAvecBulle\('Peu de données', /g).length, 2);
     assert.doesNotMatch(t, /class: 'ta-neutre', title:/);
     assert.match(t, /remplir\(zonePastilles, \.\.\.boutonsEtat, infoEtats, poids\.element,/);
+  });
+});
+
+describe('N19 la vue « Négociations » de la table', () => {
+  const ids = ['a', 'b', 'c', 'd'];
+  const ligne = (id, o) => ({ article_fournisseur_id: id, en_hausse: true, a_traiter: false, decision: null, decision_id: null, ...o });
+  const hausses = [
+    ligne('a', { a_traiter: true }),
+    ligne('b', { decision: 'a_negocier', decision_id: 'db' }),
+    ligne('c', { decision: 'a_negocier', decision_id: 'dc' }),
+    ligne('d', { decision: 'acceptee', decision_id: 'dd' }),
+  ];
+  const negociations = [{ article_fournisseur_id: 'c', decision_id: 'dc', etat_discussion: 'en_discussion', decide_le: '2026-01-01' }];
+  const lectures = { aTraiter: new Set(['a']), hausses, negociations };
+  test('N19 = exactement l’union de « À négocier » et « En discussion » ; les autres vues gardent leur état unique', () => {
+    const union = [...idsDeLaVue('a-negocier', ids, lectures), ...idsDeLaVue('en-discussion', ids, lectures)].sort();
+    assert.deepEqual([...idsDeLaVue('negociations', ids, lectures)].sort(), union);
+    assert.deepEqual(union, ['b', 'c']);
+    assert.equal(vueParId('a-negocier').criteres.etat, 'a_negocier');
+    assert.equal(vueParId('en-discussion').criteres.etat, 'en_discussion');
+    assert.equal(vueParId('negociations').libelleMenu, null);
+    assert.equal(TEXTES_VIDE_VUE.negociations, 'Aucune négociation en cours.');
+  });
+  test('N19 lisible comme « À négocier » ; adresse propre', () => {
+    assert.equal(vueLisible('negociations', { hausses: [] }), true);
+    assert.equal(vueLisible('negociations', { hausses: null }), false);
+    assert.equal(adresseDeVue('negociations', true), 'tableauachats/tableau/hausses/negociations');
+  });
+  test('N19 la pastille d’une ligne mêlée montre l’étape de négociation la plus urgente, la bulle détaille tout ; ailleurs, rien ne change', () => {
+    const e = etatLigneDeLaVue('negociations', ['a', 'b', 'c'], hausses, negociations);
+    assert.deepEqual([e.cle, e.libelle, e.plus, e.bulle], ['a_negocier', 'À négocier +2', 2, '1 à décider · 1 à négocier · 1 en discussion']);
+    assert.equal(etatLigneDeLaVue('tous', ['a', 'b', 'c'], hausses, negociations).cle, 'a_traiter');
+    assert.equal(etatLigneDeLaVue('negociations', ['a'], hausses, negociations).cle, 'a_traiter');
+    assert.equal(etatLigneDeLaVue('negociations', [], hausses, negociations), null);
   });
 });

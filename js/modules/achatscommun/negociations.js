@@ -35,7 +35,13 @@ export const ETATS_DISCUSSION = Object.freeze(['a_negocier', 'en_discussion', 'a
 export const ETATS_DISCUSSION_EN_COURS = Object.freeze(['a_negocier', 'en_discussion', 'accord']);
 /** Les états « à traiter » (le nombre jaune du menu) : le fournisseur n'a pas encore donné de réponse notée. */
 export const ETATS_DISCUSSION_A_TRAITER = Object.freeze(['a_negocier', 'en_discussion']);
-export const LIBELLES_ETAT_DISCUSSION = Object.freeze({ a_negocier: 'À négocier', en_discussion: 'En discussion', accord: 'Accord obtenu', refusee: 'Refusée', terminee: 'Terminée' });
+/** Un seul mot à l'écran pour une négociation finie (décision du 06/12/2026) : les valeurs de la base (accord, refusee, terminee) ne changent pas, seul l'affichage. */
+/** Sans le détail du résultat, corriger enverrait une somme remboursée vide et l'effacerait : la correction n'est pas proposée. */
+export const CORRECTION_IMPOSSIBLE = 'Correction impossible pour l’instant : le détail de ce résultat n’a pas pu être lu (la somme remboursée serait effacée). Recharge la page.';
+export const NEGOCIATION_TERMINEE = 'Négociation terminée';
+export const LIBELLES_ETAT_DISCUSSION = Object.freeze({ a_negocier: 'À négocier', en_discussion: 'En discussion', accord: NEGOCIATION_TERMINEE, refusee: NEGOCIATION_TERMINEE, terminee: NEGOCIATION_TERMINEE });
+/** Là où les trois fins doivent rester distinctes (cases du filtre « État » de la table des négociations et son export) : le même mot, avec une précision. */
+export const LIBELLES_FILTRE_ETAT = Object.freeze({ ...LIBELLES_ETAT_DISCUSSION, refusee: `${NEGOCIATION_TERMINEE} (sans nouveau prix)`, terminee: `${NEGOCIATION_TERMINEE} (remplacée)` });
 export const libelleEtatDiscussion = (etat) => LIBELLES_ETAT_DISCUSSION[etat] ?? (etat ? String(etat) : '');
 /** Le résultat noté (colonne `resultat` : obtenu | refuse) en mots. */
 export const LIBELLES_RESULTAT_DISCUSSION = Object.freeze({ obtenu: 'Accord obtenu', refuse: 'Le fournisseur refuse' });

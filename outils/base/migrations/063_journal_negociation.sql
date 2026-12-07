@@ -1,5 +1,5 @@
 -- 063 : le JOURNAL DES NÉGOCIATIONS, en ajout seul (décisions de Jérôme du 06/12/2026 : « une ligne d'historique à chaque contact », « les notes s'accumulent »).
--- PLAN : pas encore appliquée, et JAMAIS installée par le codeur. Ordre : base d'essai d'abord (répétition à blanc, une transaction, sauvegarde avant), puis la vraie base
+-- Installée sur la base de test et la base réelle de l'espace pilote le 07/12/2026. Ordre : base d'essai d'abord (répétition à blanc, une transaction, sauvegarde avant), puis la vraie base
 -- avec l'accord de Jérôme. L'écran marche AVANT l'installation (la fiche se dessine comme avant). Le numéro 061 est réservé à « Tous les articles ».
 -- ATTENTION : NE JAMAIS rejouer 052 ou 053 SEULE après 063 : elles remettent les portes SANS le journal. Tout rejeu va jusqu'à la dernière migration (063 les refait).
 --
