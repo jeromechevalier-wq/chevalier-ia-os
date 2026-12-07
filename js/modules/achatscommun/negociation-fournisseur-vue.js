@@ -145,7 +145,8 @@ function blocTerminees(entrees, { etat = {}, surChanger = null } = {}) {
         t.anManque ? [' · sur un an : ', valeurManquante(t.anManque, 'Économies sur un an')] : null),
       faits.length ? h('p', { class: 'nf-sous', dataset: { role: 'terminee-faits' } }, faits.flatMap((x, i) => [i ? ' · ' : '', x].flat())) : null,
       t.note ? h('p', { class: 'nf-sous', dataset: { role: 'terminee-note' } }, `Note : ${t.note}`) : null,
-      surChanger && t.modifiable ? h('button', { type: 'button', class: 'ct-lien', dataset: { action: 'changer-resultat', decision: t.id }, onclick: () => { void surChanger(t); } }, TEXTES_TERMINEES.changer) : null);
+      surChanger && t.modifiable ? h('button', { type: 'button', class: 'ct-lien', dataset: { action: 'changer-resultat', decision: t.id }, onclick: () => { void surChanger(t); } }, TEXTES_TERMINEES.changer) : null,
+      surChanger && t.correctionBloquee ? h('p', { class: 'nf-sous', dataset: { role: 'correction-impossible' } }, `${TEXTES_TERMINEES.changer} : `, valeurManquante(t.correctionBloquee, TEXTES_TERMINEES.changer)) : null);
   };
   const bloc = h('details', { class: 'nf-terminees', open: etat.ouvert === true, dataset: { role: 'negociations-terminees' } },
     h('summary', {}, `${TEXTES_TERMINEES.titre} (${entrees.length})`),

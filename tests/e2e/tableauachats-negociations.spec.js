@@ -246,7 +246,7 @@ test('A2 cinq états : au départ « en cours » (À négocier, En discussion, A
   await expect(ecran(page).locator('[data-role="neg-compteur"]')).toHaveText('3 à traiter · 4 en cours');
   await expect(ecran(page).locator('.bascule-vues')).toHaveCount(0); // ni Kanban, ni Liste, ni Archives
   await expect(ecran(page).getByText('Archives')).toHaveCount(0);
-  await expect(ecran(page).locator('.pastille-filtre')).toHaveText(/État : en cours \(À négocier, En discussion, Négociation terminée\)/);
+  await expect(ecran(page).locator('.pastille-filtre')).toHaveText(/État : en cours \(À négocier, En discussion\) et Négociation terminée/);
   await expect(lignes(page)).toHaveCount(4);
   await expect(ecran(page).locator('[data-role="neg-pied"]')).toHaveText('4 lignes · 2 autres cachées par le filtre État');
   // La fenêtre « Filtres » : les cinq états, les trois « en cours » d'abord (dessin), pas de filtre « Type ».
@@ -414,11 +414,11 @@ test('A6 « Noter le résultat » : la fenêtre « Résultat » commune (06/12 :
   const f = page.locator('.dialogue-resultat');
   await expect(f).toBeVisible();
   await expect(f.getByRole('heading')).toHaveText('Résultat');
-  await expect(f.locator('[data-role="resultat-prix-avant"]')).toContainText('Dernier prix : 105,00 €');
+  await expect(f.locator('[data-role="resultat-prix-avant"]')).toContainText('Dernier prix : 100,00 €');
   await expect(f.getByRole('button', { name: '✓ Enregistrer', exact: true })).toBeEnabled(); // le bouton est actif : sans choix, le refus est dit sous la case (jamais un bouton grisé muet)
   await expect(f.getByText(/À quel prix la négociation a-t-elle abouti/)).toBeVisible();
   await expect(f.locator('input[type="radio"], input[type="date"], [data-champ="somme-remboursee"]')).toHaveCount(0);
-  await expect(f.locator('[data-champ="prix-convenu"]')).toHaveValue('105,00'); // pré-rempli avec le prix actuel
+  await expect(f.locator('[data-champ="prix-convenu"]')).toHaveValue('100,00'); // pré-rempli avec le dernier prix payé (v_hausses_etat), pas celui de la décision (105)
   await f.locator('[data-champ="prix-convenu"]').fill('94,5');
   await f.locator('[data-champ="note"]').fill('valable 10 palettes');
   await capturer(page, info, 'A6-fenetre-resultat');
@@ -749,7 +749,8 @@ test('E base sans 052 : l\'état exact vient de v_negociations (À négocier, Ac
   await expect(ligne(page, 'dn-sable').locator('[data-role="neg-facture"]')).toHaveCount(0); // la facture d'origine vient de 052
   await expect(ligne(page, 'dn-sable').locator('[data-action="contacter-fournisseur"]')).toBeVisible();
   await expect(ligne(page, 'dn-sable').locator('[data-action="noter-resultat"]')).toBeVisible();
-  await expect(ligne(page, 'dn-ciment').locator('[data-action="changer-resultat"]')).toBeVisible();
+  await expect(ligne(page, 'dn-ciment').locator('[data-action="changer-resultat"]')).toHaveCount(0); // sans le détail du résultat, pas de correction (elle effacerait la somme remboursée)
+  await expect(ligne(page, 'dn-ciment').locator('td[data-role="action"] [data-role="donnee-manquante"]')).toHaveCount(1);
   expect(await sansDefilementHorizontal(page)).toBe(true);
   await capturer(page, info, 'E-sans-052');
   await ligne(page, 'dn-sable').locator('[data-action="contacter-fournisseur"]').click();
@@ -1449,7 +1450,7 @@ test('NS5 un résultat est enfin noté : la note de la fenêtre (pré-remplie pa
   await boutonEnregistrer(f).click();
   await expect(f).toBeHidden();
   const actions = await actionsFaites(page);
-  expect(actions).toEqual([{ action: 'noter_resultat_decision', corps: { decision_id: 'dn-discute', resultat: 'obtenu', prix_obtenu: 105, note: '3 déc. email envoyé ; refus par téléphone le 5' } }]);
+  expect(actions).toEqual([{ action: 'noter_resultat_decision', corps: { decision_id: 'dn-discute', resultat: 'obtenu', prix_obtenu: 100, note: '3 déc. email envoyé ; refus par téléphone le 5' } }]);
   await expect(page.getByText('Résultat enregistré', { exact: true }).first()).toBeVisible();
   await page.getByText('Voir toutes les lignes', { exact: true }).click(); // une ligne terminée sort du filtre « en cours »
   await expect(ligne(page, 'dn-discute').locator('[data-role="neg-pastille"]')).toHaveText('Négociation terminée');

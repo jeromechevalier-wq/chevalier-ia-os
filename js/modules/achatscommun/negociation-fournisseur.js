@@ -5,6 +5,7 @@
 // arrondir pour l'affichage (arrondiSurcout, comme Prix et hausses) et mettre en mots. La somme des lignes d'une bulle est comparée au total de la base par les tests.
 // Règles de Jérôme : fournisseurs désignés par des lettres A, B, C… classées par dépense (la même lettre sur tous les écrans) ; deux montants partout (au dernier prix, au prix moyen sur
 // N mois, N = la vraie période) ; une donnée manquante est DITE (jamais une case vide ni une ligne cachée) ; aucun prénom ; prix en euros.
+import { CORRECTION_IMPOSSIBLE } from './negociations.js';
 import { formater, nombre } from './formats-prix.js';
 import { arrondiSurcout } from './ecarts.js';
 import { eurosCalcul, quantiteCalcul, moisLibelle, moisExacts, lireCalcul, RAISONS_SURCOUT } from './calcul-surcout.js';
@@ -431,7 +432,8 @@ export function modeleTerminees(lignes, discussions = null) {
         anManque: p.baisse && !(l.economies_an > 0) && !remplacee ? TEXTES_TERMINEES.anNonCompte : null,
         quand: jjmmaaaa(l.saisi_le), contacte: jjmmaaaa(d?.contacte_le), note: l.note, somme: d?.somme_remboursee ? prix(d.somme_remboursee) : null,
         finAccord: jjmmaaaa(l.date_fin ?? ''), remplaceeLe: remplacee ? jjmmaaaa(l.fin_le ?? '') : null,
-        modifiable: !remplacee && resultat !== null,
+        modifiable: !remplacee && resultat !== null && d !== null,
+        correctionBloquee: !remplacee && resultat !== null && d === null ? CORRECTION_IMPOSSIBLE : null,
       };
     });
 }

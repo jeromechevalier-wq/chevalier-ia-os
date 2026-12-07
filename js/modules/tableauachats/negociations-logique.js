@@ -304,7 +304,7 @@ export function pastillesFiltres(criteres, lettres = new Map()) {
   const sortie = [];
   if (c.etats.length) {
     const noms = ETATS_DISCUSSION.filter((e) => c.etats.includes(e)).map((e) => LIBELLES_FILTRE_ETAT[e]);
-    sortie.push({ cle: 'etats', libelle: etatsEnCours(c.etats) ? `État : en cours (${noms.join(', ')})` : `État : ${noms.join(', ')}` });
+    sortie.push({ cle: 'etats', libelle: etatsEnCours(c.etats) ? `État : en cours (${noms.slice(0, 2).join(', ')}) et ${noms[2]}` : `État : ${noms.join(', ')}` });
   }
   if (c.article.trim()) sortie.push({ cle: 'article', libelle: `Article fournisseur : contient « ${c.article.trim()} »` });
   if (c.fournisseurs.length) sortie.push({ cle: 'fournisseurs', libelle: `Fournisseur : ${c.fournisseurs.map((id) => lettres.get(id)?.lettre ?? '?').sort().join(', ')}` });

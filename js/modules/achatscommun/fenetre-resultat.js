@@ -5,6 +5,8 @@
 import { h, icone } from '../../os/ui.js';
 import { fenetreAction } from './fenetre-action.js';
 import { feuilleCommune } from './fenetre-iban.js';
+import { lireHausseArticle } from './a-negocier-donnees.js';
+import { formater } from './formats-prix.js';
 import { TEXTES, contexteResultat, controlerResultat, corpsResultat, corpsSuivi, modeNoteSeule, MESSAGES_CHAMPS } from './a-negocier.js';
 
 /**
@@ -12,14 +14,26 @@ import { TEXTES, contexteResultat, controlerResultat, corpsResultat, corpsSuivi,
  * `complement` : une ligne sous l'en-tête, « Dernier prix : … · prix moyen sur N mois : … ».
  * Corriger un résultat : la fenêtre s'ouvre pré-remplie avec le prix et la note en cours. Rend { ok: true, resultat } après un enregistrement réussi (`resultat.suivi` vaut true pour une note seule), sinon null.
  */
-export function fenetreResultat({ discussion, alarme = null, ecrire, ecrireSuivi = null, factureId = '', details = null, detailsErreur = '', complement = '' }) {
+let enOuverture = false; // un double clic pendant la lecture du dernier prix n'ouvre qu'une fenêtre
+export async function fenetreResultat({ discussion, alarme = null, ecrire, ecrireSuivi = null, factureId = '', details = null, detailsErreur = '', complement = '' }) {
   feuilleCommune();
-  const ctx = contexteResultat(discussion, alarme, factureId, details);
+  if (enOuverture) return null;
+  enOuverture = true;
+  // Le dernier prix PAYÉ (v_hausses_etat) : proposé dans la case et écrit « Dernier prix » ; illisible : le prix du jour de la décision.
+  let hausse = null;
+  try { hausse = await lireHausseArticle(discussion.article_fournisseur_id); } finally { enOuverture = false; }
+  const dernierPaye = hausse?.prix_dernier === null || hausse?.prix_dernier === undefined || !Number.isFinite(Number(hausse.prix_dernier)) ? null : Number(hausse.prix_dernier);
+  const ctx = contexteResultat(discussion, alarme, factureId, details, dernierPaye);
+  if (dernierPaye !== null) {
+    const u = alarme?.unite_prix ? ` / ${alarme.unite_prix}` : '';
+    const jour = String(hausse.date_dernier ?? '').match(/^\d{4}-(\d\d)-(\d\d)/);
+    complement = [`Dernier prix : ${formater(dernierPaye, 'prix')}${u}${jour ? ` le ${jour[2]}/${jour[1]}` : ''}`, ...(complement ? complement.split(' · ').slice(1) : [])].join(' · ');
+  }
   const en = ctx.resultatEnCours;
   const etat = { resultat: 'obtenu', prix: en?.resultat === 'obtenu' && en.prix ? en.prix : ctx.prixPropose, somme: en?.somme ?? '', dateFin: en?.dateFin ?? '', note: en ? en.note ?? '' : ctx.noteSuivi };
   let verifier = () => ({ erreurs: {} });
   return fenetreAction({
-    titre: TEXTES.titreResultat, classe: 'dialogue-formulaire dialogue-resultat', libelle: TEXTES.enregistrer, pret: () => !detailsErreur,
+    titre: TEXTES.titreResultat, classe: 'dialogue-formulaire dialogue-resultat', libelle: TEXTES.enregistrer, pret: () => !detailsErreur && !(ctx.prixPropose === '' && etat.resultat === 'obtenu' && String(etat.prix).trim() === ''),
     // Un refus de saisie est dit UNE fois, sous la case concernée (jamais en plus en bas de la fenêtre).
     messageErreur: (e) => (e?.surCase ? '' : undefined),
     contenu: (majBouton, dire) => {
@@ -36,11 +50,11 @@ export function fenetreResultat({ discussion, alarme = null, ecrire, ecrireSuivi
         poser(avert, c.avertissements.prix);
         return c;
       };
-      const champPrix = h('input', { class: 'champ champ-court', type: 'text', inputMode: 'decimal', autocomplete: 'off', id: 'res-prix-convenu', value: etat.prix, dataset: { champ: 'prix-convenu' }, oninput: (e) => { etat.prix = e.target.value; dire(null); maj(false); } });
+      const champPrix = h('input', { class: 'champ champ-court', type: 'text', inputMode: 'decimal', autocomplete: 'off', id: 'res-prix-convenu', value: etat.prix, dataset: { champ: 'prix-convenu' }, oninput: (e) => { etat.prix = e.target.value; dire(null); maj(false); majBouton(); } });
       const champNote = h('textarea', { class: 'champ', rows: 3, id: 'res-note', dataset: { champ: 'note' }, 'aria-label': 'Note (facultatif)', oninput: (e) => { etat.note = e.target.value; dire(null); maj(false); } });
       champNote.value = etat.note;
       const noteSeule = ctx.noteSeule && ecrireSuivi
-        ? h('label', { class: 'case' }, h('input', { type: 'checkbox', dataset: { champ: 'note-seule' }, onchange: (e) => { etat.resultat = e.target.checked ? '' : 'obtenu'; champPrix.disabled = e.target.checked; dire(null); maj(false); } }), TEXTES.noteSeule)
+        ? h('label', { class: 'case' }, h('input', { type: 'checkbox', dataset: { champ: 'note-seule' }, onchange: (e) => { etat.resultat = e.target.checked ? '' : 'obtenu'; champPrix.disabled = e.target.checked; dire(null); maj(false); majBouton(); } }), TEXTES.noteSeule)
         : null;
       maj(false);
       verifier = () => maj(true);

@@ -17,7 +17,7 @@ import { lettresFournisseurs } from '../achatscommun/lettres.js';
 import { feuilleCommune } from '../achatscommun/fenetre-iban.js';
 import { surPeriode } from '../achatscommun/periode.js';
 import { lirePeriodeAchats, recompterHaussesATraiter, recompterNegociations } from '../achatscommun/periode-base.js';
-import { ETATS_DISCUSSION, LIBELLES_ETAT_DISCUSSION, LIBELLES_FILTRE_ETAT } from '../achatscommun/negociations.js';
+import { ETATS_DISCUSSION, LIBELLES_ETAT_DISCUSSION, CORRECTION_IMPOSSIBLE, LIBELLES_FILTRE_ETAT } from '../achatscommun/negociations.js';
 import { TEXTES_CONTACT, TEXTES as TEXTES_NEGOCIER, noteSuiviVisible } from '../achatscommun/a-negocier.js';
 import { prixReferenceActuel } from '../achatscommun/a-negocier.js';
 import { lireAgenceFacture, lireHausseArticle } from '../achatscommun/a-negocier-donnees.js';
@@ -43,9 +43,9 @@ const COLONNES_AU_CHOIX = COLONNES.filter((c) => c.id !== 'action');
 
 const CLE_TRI = 'tri.negociations';
 const TEXTES_VUES = Object.freeze({ fournisseurInconnu: 'Fournisseur non reconnu sur cette négociation : sa fiche ne peut pas s’ouvrir.' });
-// Dessin validé : cinq états, les trois « en cours » d'abord, un trait, puis les deux fermés.
-const NOTES_ETATS = Object.freeze([{ valeur: 'a_negocier', libelle: LIBELLES_ETAT_DISCUSSION.a_negocier }, { valeur: 'en_discussion', libelle: LIBELLES_ETAT_DISCUSSION.en_discussion }, { valeur: 'accord', libelle: LIBELLES_ETAT_DISCUSSION.accord },
-  { separateur: true }, { valeur: 'refusee', libelle: LIBELLES_FILTRE_ETAT.refusee }, { valeur: 'terminee', libelle: LIBELLES_FILTRE_ETAT.terminee }]);
+// Cinq états : les deux « en cours » d'abord, un trait, puis les trois « Négociation terminée ».
+const NOTES_ETATS = Object.freeze([{ valeur: 'a_negocier', libelle: LIBELLES_ETAT_DISCUSSION.a_negocier }, { valeur: 'en_discussion', libelle: LIBELLES_ETAT_DISCUSSION.en_discussion }, 
+  { separateur: true }, { valeur: 'accord', libelle: LIBELLES_ETAT_DISCUSSION.accord }, { valeur: 'refusee', libelle: LIBELLES_FILTRE_ETAT.refusee }, { valeur: 'terminee', libelle: LIBELLES_FILTRE_ETAT.terminee }]);
 
 /** « Trier par » : un menu et la flèche du sens (copie du composant des autres écrans, un module Achats n'importe pas le dossier d'un autre). */
 function selecteurTri({ options, valeur, sens, surChangement }) {
@@ -338,7 +338,9 @@ export function rendreNegociations(conteneur, { lire = lireEcranNegociations, ve
   function celluleAction(l) {
     const a = actionDe(l);
     const base = { dataset: { libelle: 'Action', role: 'action' } };
-    if (a.principale === 'remplacee') return h('td', base, valeurManquante(BULLES_NEGOCIATION.remplacee, 'Action'));
+    // Pas de « changer » non plus quand le détail du résultat n'est pas lu (la correction effacerait la somme remboursée).
+    const bloquee = a.principale === 'changer' && !l.discussion ? CORRECTION_IMPOSSIBLE : null;
+    if (a.principale === 'remplacee' || bloquee) return h('td', base, valeurManquante(bloquee ?? BULLES_NEGOCIATION.remplacee, 'Action'));
     if (a.principale === 'changer') return h('td', base, h('button', { type: 'button', class: 'ta-lien neg-changer', dataset: { action: 'changer-resultat', decision: l.decision_id }, onclick: () => { void noter(l); } }, TEXTES.changer));
     if (a.principale === 'noter') return h('td', base, h('button', { type: 'button', class: 'bouton bouton-secondaire bouton-petit neg-noter', dataset: { action: 'noter-resultat', decision: l.decision_id }, onclick: () => { void noter(l); } }, icone('handshake', { taille: 16 }), TEXTES.noter));
     return h('td', base,

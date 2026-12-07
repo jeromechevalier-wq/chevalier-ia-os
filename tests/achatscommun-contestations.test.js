@@ -257,7 +257,7 @@ test('E7 (réécrit PR 3a) le filtre État a 5 états (« en cours » = À négo
   assert.deepEqual(cles(filtrerNegociations(lignes, { etats: ['refusee'] })), ['d3']);
   assert.deepEqual(cles(filtrerNegociations(lignes, { etats: ['terminee', 'refusee'] })), ['d3', 'd4']);
   assert.deepEqual(cles(filtrerNegociations(lignes, { types: ['contestation'] })), ['d1', 'd2', 'd3', 'd4'], 'un critère « types » n’existe plus : il ne filtre rien');
-  assert.equal(pastillesFiltres(depart)[0].libelle, 'État : en cours (À négocier, En discussion, Négociation terminée)');
+  assert.equal(pastillesFiltres(depart)[0].libelle, 'État : en cours (À négocier, En discussion) et Négociation terminée');
   assert.equal(pastillesFiltres({ etats: ['terminee', 'refusee'] })[0].libelle, 'État : Négociation terminée (sans nouveau prix), Négociation terminée (remplacée)');
   assert.deepEqual(etatsDansLOrdre(['refusee', 'accord', 'a_negocier']), ['a_negocier', 'accord', 'refusee']);
   assert.deepEqual(cles(trierNegociations(filtrerNegociations(lignes, depart), { critere: 'en_jeu', sens: 'desc' })), ['d2', 'd1']);

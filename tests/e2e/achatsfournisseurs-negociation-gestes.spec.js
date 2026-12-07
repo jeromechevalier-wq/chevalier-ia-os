@@ -83,6 +83,7 @@ async function poserBase(page, donnees = jeu(), modes = {}, vues = {}) {
         if (vue === 'v_negociations') return liste(filtrer(etat.negociations, u, 'fournisseur_id'));
         if (vue === 'v_discussions') return selon(window.__mode.discussions) ?? liste(filtrer(etat.discussions, u, 'article_fournisseur_id'));
         if (vue === 'v_discussions_suivi') return selon(window.__mode.suivi) ?? liste(filtrer(etat.suivis, u, 'article_fournisseur_id'));
+        if (vue === 'v_hausses_etat' && v[vue]) return liste(v[vue]);
         if (vue === 'v_negociations_totaux' || vue === 'v_hausses_calcul_surcout' || vue === 'v_hausses_etat') return liste([]);
         if (v[vue]) return liste(v[vue]);
         if (vue === 'fournisseurs_a_verifier') return liste(etat.file);
@@ -553,4 +554,39 @@ test('N27-vide : « Aucune négociation terminée chez ce fournisseur. »', asyn
   await ouvrir(page);
   await deplier(page);
   await expect(terminees(page).locator('[data-role="terminees-vide"]')).toHaveText('Aucune négociation terminée chez ce fournisseur.');
+});
+
+// ------------------------------------------------------------------ Corrections après relecture (PR 2c)
+test('N26-correction sans détail lu (v_discussions en panne) : « Changer le prix » n’est pas proposé, « – ⓘ » dit pourquoi, rien n’est effacé', async ({ page }) => {
+  await poserBase(page, FINIES(), { discussions: 'panne' });
+  await ouvrir(page);
+  await deplier(page);
+  await expect(terminees(page).locator('[data-action="changer-resultat"]')).toHaveCount(0);
+  await expect(terminee(page, 'd-cim').locator('[data-role="correction-impossible"]')).toContainText('Changer le prix : –');
+  await expect(terminee(page, 'd-cim').locator('[data-role="correction-impossible"] [role="tooltip"]')).toContainText('la somme remboursée serait effacée');
+});
+
+for (const cas of [{ prix: 4.5, attendu: '4,50' }, { prix: 0.0042, attendu: '0,0042' }]) {
+  test(`N26-prefill : la case reprend le dernier prix PAYÉ (${cas.attendu}), pas celui de la décision, sans l’arrondir`, async ({ page }) => {
+    await poserBase(page, ARTICLE_KG(), {}, { v_hausses_etat: [{ article_fournisseur_id: 'art-sab', prix_dernier: cas.prix, date_dernier: '2026-12-03' }] });
+    await ouvrir(page);
+    await bouton(page, 'd-sab', 'noter-resultat').click();
+    const f = page.locator('.dialogue-resultat');
+    await expect(f.locator('[data-champ="prix-convenu"]')).toHaveValue(cas.attendu);
+    await expect(f.locator('[data-role="resultat-prix-avant"]')).toContainText(`Dernier prix : ${cas.attendu}`);
+  });
+}
+
+test('N26-prefill sans aucun prix : case vide et « Enregistrer » inactif jusqu’à la saisie', async ({ page }) => {
+  const d = ARTICLE_KG({ prix_avant: null });
+  d.discussions[1].prix_decision = null;
+  d.discussions[1].prix_reference_garde = 3;
+  await poserBase(page, d);
+  await ouvrir(page);
+  await bouton(page, 'd-sab', 'noter-resultat').click();
+  const f = page.locator('.dialogue-resultat');
+  await expect(f.locator('[data-champ="prix-convenu"]')).toHaveValue('');
+  await expect(f.getByRole('button', { name: /Enregistrer/ })).toBeDisabled();
+  await f.locator('[data-champ="prix-convenu"]').fill('3,9');
+  await expect(f.getByRole('button', { name: /Enregistrer/ })).toBeEnabled();
 });

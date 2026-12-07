@@ -4,7 +4,7 @@ import { test, describe } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { enLigne, modeleFournisseur, bullesSurcout, bullesEconomies, modeleDirigeant, legendeLettres, phraseLegende, phraseNegociees, montantTexte, sommeCentimes, TEXTES, jourParis, modeleTerminees } from '../js/modules/achatscommun/negociation-fournisseur.js';
-import { phraseResultat } from '../js/modules/achatscommun/a-negocier.js';
+import { phraseResultat, contexteResultat } from '../js/modules/achatscommun/a-negocier.js';
 import { lettresFournisseurs } from '../js/modules/achatscommun/lettres.js';
 import { lireNegociationFournisseur, lireNegociationsEspace, lireLettresFournisseurs } from '../js/modules/achatscommun/negociation-fournisseur-donnees.js';
 import { poserPeriodeAchats } from '../js/modules/achatscommun/periode.js';
@@ -331,4 +331,17 @@ test('N27 / M12 modeleTerminees : seules les négociations finies, la plus réce
   assert.deepEqual([esp(m[0].somme), m[0].finAccord, m[0].modifiable], ['50,00 €', '31/03/2027', true]);
   assert.deepEqual([m[1].phrase, m[1].manque], ['Prix retenu :', 'Prix de la décision non lu : négociation ancienne.']);
   assert.deepEqual(modeleTerminees([PARPAING].map(enLigne)), []);
+});
+
+test('N26 corrections : sans détail lu pas de correction ; prix proposé = dernier payé, jusqu’à 4 décimales, jamais la référence', () => {
+  const l = enLigne(brute({ decision_id: 'd-2', etat: 'negociee', resultat: 'obtenu', prix_obtenu: 95, prix_avant: 100 }));
+  const [e] = modeleTerminees([l], { lecture: 'panne', lignes: [] });
+  assert.equal(e.modifiable, false);
+  assert.match(e.correctionBloquee, /somme remboursée serait effacée/);
+  const d = { etat: 'a_negocier', prix_decision: 4.34, prix_reference_garde: 3, prix_obtenu: null };
+  assert.equal(contexteResultat(d, null, '', null, 0.0042).prixPropose, '0,0042');
+  assert.equal(contexteResultat(d, null, '', null, 105).prixPropose, '105,00');
+  assert.equal(contexteResultat(d).prixPropose, '4,34');
+  assert.equal(contexteResultat({ ...d, prix_decision: null }).prixPropose, '');
+  assert.equal(phraseResultat({ resultat: 'obtenu', prixObtenu: 0.0042, prixAvant: 0.0042 }).baisse, false);
 });
