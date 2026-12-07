@@ -462,6 +462,80 @@ for (const theme of ['sombre', 'clair']) {
   });
 }
 
+// ------------------------------------------------------------------ Une case par article dans l'encart de contact
+const caseArticle = (page, d) => encart(page).locator(`li[data-decision="${d}"] [data-role="case-article"]`);
+const texteContactZone = (page) => encart(page).locator('[data-role="texte-contact"]');
+/** L'encart seul, à 700 px de large au plus. */
+const photoEncart = async (page, nom) => {
+  await encart(page).evaluate((e) => { e.style.maxWidth = '700px'; e.scrollIntoView({ block: 'center' }); });
+  await page.waitForTimeout(400);
+  await encart(page).screenshot({ path: `${DOSSIER}${nom}.png`, animations: 'disabled' });
+};
+async function ouvrirCases(page) {
+  await poserBase(page);
+  await ouvrir(page);
+  await groupe(page, 'contacter-groupe').click();
+  await expect(texteContactZone(page)).toBeVisible();
+}
+
+test('1-cases : chaque article a sa case, toutes cochées à l’ouverture ; agence et « Déjà contacté le » restent', async ({ page }) => {
+  await ouvrirCases(page);
+  await expect(encart(page).locator('[data-role="case-article"]')).toHaveCount(2);
+  for (const d of ['d-par', 'd-sab']) await expect(caseArticle(page, d)).toBeChecked();
+  await expect(encart(page).locator('li[data-decision="d-sab"]')).toContainText(/agence : [\s\S]*Déjà contacté le 04\/12/);
+  await photoEncart(page, 'cases-1-toutes-cochees');
+});
+
+test('2-texte : le texte suit les cases cochées ; une retouche à la main est remplacée', async ({ page }) => {
+  await ouvrirCases(page);
+  await texteContactZone(page).fill('Texte retouché');
+  await caseArticle(page, 'd-sab').uncheck();
+  await expect(texteContactZone(page)).toHaveValue(/Parpaing creux 20/);
+  await expect(texteContactZone(page)).not.toHaveValue(/Sable|Texte retouché/);
+  await photoEncart(page, 'cases-2-un-article');
+  await caseArticle(page, 'd-sab').check();
+  await expect(texteContactZone(page)).toHaveValue(/Parpaing creux 20[\s\S]*Sable 0\/4/);
+});
+
+test('3-fait : « C’est fait » dit le nombre et n’enregistre que les articles cochés, note comprise', async ({ page }) => {
+  await ouvrirCases(page);
+  const fait = encart(page).locator('[data-action="contact-fait"]');
+  await expect(fait).toHaveText(/C’est fait, je l’ai contacté \(2 articles\)$/);
+  await caseArticle(page, 'd-sab').uncheck();
+  await expect(fait).toHaveText(/C’est fait, je l’ai contacté \(1 article\)$/);
+  await photoEncart(page, 'cases-3-nombre');
+  await fait.click();
+  await expect(bilan(page)).toHaveText('1 sur 1 enregistré.');
+  await encart(page).locator('[data-champ="note-globale"]').fill('Rappeler mardi');
+  await encart(page).locator('[data-action="enregistrer-note-globale"]').click();
+  await expect(encart(page)).toHaveCount(0);
+  expect(await actions(page)).toEqual([{ action: 'noter_contact_decision', corps: { decision_id: 'd-par' } }, { action: 'noter_suivi_decision', corps: { decision_id: 'd-par', note: 'Rappeler mardi' } }]);
+});
+
+test('4-aucune-case : « Copier » et « C’est fait » sont inactifs, le texte est vide', async ({ page }) => {
+  await ouvrirCases(page);
+  for (const d of ['d-par', 'd-sab']) await caseArticle(page, d).uncheck();
+  for (const a of ['copier-texte', 'contact-fait']) await expect(encart(page).locator(`[data-action="${a}"]`)).toBeDisabled();
+  await expect(texteContactZone(page)).toHaveValue('');
+  await expect(encart(page).locator('[data-action="annuler-contact"]')).toBeEnabled();
+  await photoEncart(page, 'cases-4-aucune');
+  await page.evaluate(() => { document.documentElement.dataset.theme = 'clair'; });
+  await caseArticle(page, 'd-par').check();
+  for (const a of ['copier-texte', 'contact-fait']) await expect(encart(page).locator(`[data-action="${a}"]`)).toBeEnabled();
+  await photoEncart(page, 'cases-4-clair');
+});
+
+test('5-appel : « Préparer l’appel » reprend tous les articles, même après avoir décoché', async ({ page }) => {
+  await ouvrirCases(page);
+  await caseArticle(page, 'd-sab').uncheck();
+  await encart(page).locator('[data-action="annuler-contact"]').click();
+  await groupe(page, 'preparer-appel').click();
+  await expect(encart(page, 'appel').locator('[data-role="appel-article"]')).toHaveCount(2);
+  await expect(encart(page, 'appel').locator('[data-role="case-article"]')).toHaveCount(0);
+  await encart(page, 'appel').evaluate((e) => { e.style.maxWidth = '700px'; });
+  await encart(page, 'appel').screenshot({ path: `${DOSSIER}cases-5-appel.png`, animations: 'disabled' });
+});
+
 // ------------------------------------------------------------------ PR 2c : le résultat par le prix, « Négociations terminées »
 const ARTICLE_KG = (x = {}) => jeu({
   negociations: [neg({ decision_id: 'd-par', article_fournisseur_id: 'art-par', designation: 'Parpaing creux 20' }), neg({ decision_id: 'd-sab', article_fournisseur_id: 'art-sab', designation: 'Sable 0/4', unite_prix: 'kg', prix_avant: 4.34, ...x })],

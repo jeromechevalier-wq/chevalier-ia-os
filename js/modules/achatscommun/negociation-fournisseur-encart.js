@@ -1,13 +1,13 @@
 // Code partagé des modules Achats (Négociations, PR 2b, 07/12/2026) : dans la fiche du fournisseur, les deux boutons « Contacter le fournisseur » (UN pour tous les articles marqués) et
 // « Préparer l'appel », et leur ENCART sous les boutons (jamais une nouvelle fenêtre). Contact : le texte à copier, « Annuler » ou « C'est fait » (UN appel de la porte existante
-// `noter_contact_decision` PAR article, le résultat dit article par article), puis une note facultative recopiée sur chaque article contacté (`noter_suivi_decision`). Le texte n'est pas gardé.
+// `noter_contact_decision` PAR article COCHÉ, le résultat dit article par article), puis une note facultative recopiée sur chaque article contacté (`noter_suivi_decision`). Le texte n'est pas gardé.
 // Appel : lecture seule, les chiffres du cadre. L'état de l'encart vit ici : le cadre peut se relire et se redessiner sans le fermer ni perdre la saisie.
 import { h, icone, valeurManquante, toast } from '../../os/ui.js';
 import { jjmm } from './qui-quand.js';
 import { TEXTES as TEXTES_NEGOCIER, TEXTES_CONTACT, corpsContact, corpsSuivi, lignesTexte } from './a-negocier.js';
 import { enteteMoyen, phraseNegociees } from './negociation-fournisseur.js';
 import { etatDeLigne, ligneContact } from './negociation-fournisseur-suivi.js';
-import { TEXTES_ENCART, texteContactGroupe, texteAppel, bilanEnvois } from './negociation-fournisseur-contact.js';
+import { TEXTES_ENCART, texteContactGroupe, texteAppel, bilanEnvois, libelleFait } from './negociation-fournisseur-contact.js';
 
 const bouton = (classe, action, contenu, onclick, plus = {}) => h('button', { type: 'button', class: `bouton ${classe} bouton-petit`, dataset: { action }, onclick, ...plus }, contenu);
 
@@ -104,17 +104,27 @@ export function creerEncartNegociation({ gestes, vivant = () => true, apresEcrit
       return { ...a, agence, hausse };
     }))]);
     if (ouvert !== mien || !vivant()) return;
-    Object.assign(mien, { phase: 'texte', articles: lus, texte: texteContactGroupe(lus.map((a) => ({ ligne: ligneContact(a.ligne, a.d), hausse: a.hausse })), { entreprise }) });
+    Object.assign(mien, { phase: 'texte', articles: lus, entreprise, coches: new Set(lus.map((a) => a.id)) });
+    mien.texte = texteDe(mien);
     peindre();
   }
+
+  const cochesDe = (o) => o.articles.filter((a) => o.coches.has(a.id));
+  /** Le texte des seuls articles cochés ; aucun : vide. */
+  const texteDe = (o) => {
+    const choisis = cochesDe(o);
+    return choisis.length ? texteContactGroupe(choisis.map((a) => ({ ligne: ligneContact(a.ligne, a.d), hausse: a.hausse })), { entreprise: o.entreprise }) : '';
+  };
 
   async function fait() {
     const mien = ouvert;
     if (mien?.phase !== 'texte') return;
+    const choisis = cochesDe(mien);
+    if (!choisis.length) return;
     Object.assign(mien, { phase: 'envoi', bilan: '' });
     peindre();
-    const { reussis, refus } = await unParArticle(mien.articles, (a) => gestes.contacter(corpsContact(a.id)));
-    Object.assign(mien, { phase: reussis.length ? 'note' : 'texte', contactes: reussis, bilan: bilanEnvois(mien.articles.length, refus), refus: refus.length > 0 });
+    const { reussis, refus } = await unParArticle(choisis, (a) => gestes.contacter(corpsContact(a.id)));
+    Object.assign(mien, { phase: reussis.length ? 'note' : 'texte', contactes: reussis, bilan: bilanEnvois(choisis.length, refus), refus: refus.length > 0 });
     if (!vivant()) return;
     peindre();
     await apresEcriture();
@@ -156,16 +166,42 @@ export function creerEncartNegociation({ gestes, vivant = () => true, apresEcrit
     zone.value = o.texte;
     zone.addEventListener('input', () => { o.texte = zone.value; });
     const message = messageCopie();
+    const tete = enteteEncart(TEXTES_CONTACT.libelleTexte, () => o.texte, () => zone, message);
+    const copier = tete.querySelector('[data-action="copier-texte"]');
+    const valider = bouton('bouton-principal', 'contact-fait', '', () => { void fait(); });
+    /** Boutons selon les cases : « Copier » et « C'est fait » inactifs sans aucun article coché. */
+    const regler = () => {
+      const n = cochesDe(o).length;
+      valider.textContent = envoi ? TEXTES_ENCART.envoi : libelleFait(n);
+      for (const b of [copier, valider]) {
+        b.disabled = envoi || n === 0;
+        b.title = n === 0 ? TEXTES_ENCART.aucunCoche : '';
+      }
+    };
+    regler();
+    const caseDe = (a) => {
+      const c = h('input', { type: 'checkbox', disabled: envoi, dataset: { role: 'case-article' } });
+      c.checked = o.coches.has(a.id);
+      c.addEventListener('change', () => {
+        if (c.checked) o.coches.add(a.id); else o.coches.delete(a.id);
+        o.texte = texteDe(o);
+        zone.value = o.texte;
+        zone.rows = lignesTexte(o.texte);
+        message.textContent = '';
+        regler();
+      });
+      return c;
+    };
     return [
-      enteteEncart(TEXTES_CONTACT.libelleTexte, () => o.texte, () => zone, message),
-      h('ul', { class: 'nf-encart-articles', dataset: { role: 'articles-contactes' } }, o.articles.map((a) => h('li', { dataset: { decision: a.id } }, h('b', {}, a.nom), ' · agence : ',
+      tete,
+      h('ul', { class: 'nf-encart-articles nf-encart-coches', dataset: { role: 'articles-contactes' } }, o.articles.map((a) => h('li', { dataset: { decision: a.id } },
+        h('label', {}, caseDe(a), h('b', {}, a.nom)), ' · agence : ',
         a.agence?.texte ?? valeurManquante(a.agence?.raison ?? TEXTES_CONTACT.agenceIllisible, 'Agence'),
         a.d.etat === 'en_discussion' ? [' · Déjà contacté le ', jjmm(a.d.contacte_le) || valeurManquante('Date du contact non lue.', 'Date du contact')] : null))),
       zone, message,
       h('p', { class: 'ct-rien-envoye', role: 'note' }, TEXTES_CONTACT.rienEnvoye),
       bilan,
-      h('div', { class: 'nf-encart-actions' }, bouton('bouton-secondaire', 'annuler-contact', TEXTES_ENCART.annuler, fermer, { disabled: envoi }),
-        bouton('bouton-principal', 'contact-fait', envoi ? TEXTES_ENCART.envoi : TEXTES_CONTACT.fait, () => { void fait(); }, { disabled: envoi })),
+      h('div', { class: 'nf-encart-actions' }, bouton('bouton-secondaire', 'annuler-contact', TEXTES_ENCART.annuler, fermer, { disabled: envoi }), valider),
     ];
   }
 
