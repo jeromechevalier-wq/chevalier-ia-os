@@ -21,22 +21,22 @@ export const VUE_FACTURES_FOURNISSEURS = 'v_td_fournisseurs_factures';
 export const COLONNES_FACTURES_LETTRES = Object.freeze(['facture_id', 'fournisseur_id', 'fournisseur', 'date_ref', 'montant_ht']);
 export const TABLE_ARTICLES = 'articles_fournisseur';
 export const VUE_JOURNAL = 'v_journal_negociation';
-export const COLONNES_JOURNAL = Object.freeze(['id', 'article_fournisseur_id', 'type', 'ecrit_le', 'auteur', 'texte', 'prix_obtenu', 'somme_remboursee', 'date_fin']);
+export const COLONNES_JOURNAL = Object.freeze(['id', 'decision_id', 'article_fournisseur_id', 'type', 'ecrit_le', 'auteur', 'texte', 'prix_obtenu', 'somme_remboursee', 'date_fin']);
 
 /**
- * L'historique des négociations de ces articles (journal en ajout seul, migration 063) : { evenements, tronque }. TOUJOURS facultatif : une base sans la migration ou une panne rend un
+ * L'historique des négociations de ces articles (journal en ajout seul, migration 063) : { evenements, tronque, lu }. `lu` faux : pas lu (« Sans nouvelles depuis » ne se calcule pas). TOUJOURS facultatif : une base sans la migration ou une panne rend un
  * historique vide, sans erreur (le cadre se dessine comme avant).
  */
 export async function lireJournalNegociation(articles, client) {
   const ids = [...new Set((articles ?? []).filter(Boolean).map(String))];
-  if (!ids.length) return { evenements: [], tronque: false };
+  if (!ids.length) return { evenements: [], tronque: false, lu: true };
   try {
     const c = client ?? (await clientParDefaut());
     const r = await c.lire(VUE_JOURNAL, { colonnes: [...COLONNES_JOURNAL], filtres: [['article_fournisseur_id', 'in', ids]], tri: [{ col: 'ecrit_le', asc: false }, { col: 'id', asc: false }] });
-    return { evenements: r.lignes ?? [], tronque: r.tronque === true };
+    return { evenements: r.lignes ?? [], tronque: r.tronque === true, lu: true };
   } catch (e) {
     console.warn('Négociations : historique illisible, le cadre reste sans lui', e?.code ?? e?.message);
-    return { evenements: [], tronque: false };
+    return { evenements: [], tronque: false, lu: false };
   }
 }
 
@@ -119,7 +119,7 @@ export async function lireNegociationFournisseur(fournisseurId, client) {
     calculs,
     lettres: lettres.lettres, lettresFiables: lettres.fiables, mois: periodeAchats(),
     avoirs: a.status === 'fulfilled' ? a.value : { lecture: 'panne', lignes: [] },
-    journal: j.status === 'fulfilled' ? j.value : { evenements: [], tronque: false },
+    journal: j.status === 'fulfilled' ? j.value : { evenements: [], tronque: false, lu: false },
     discussions: d.status === 'fulfilled' ? { lecture: d.value.absente ? 'absente' : 'ok', lignes: d.value.lignes } : { lecture: 'panne', lignes: [] },
   };
 }

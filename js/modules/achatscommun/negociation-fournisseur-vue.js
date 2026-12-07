@@ -4,6 +4,7 @@
 // Règles de Jérôme : fournisseurs en lettres A, B, C… avec leur légende ; deux montants partout ; une donnée manquante est DITE : depuis le 02/12/2026, « – » suivi du ⓘ commun
 // (`valeurManquante`), la raison entière dans la bulle, jamais de phrase dans la case ; une information (« aucun : c'est le moins cher », « 0 € (au prix du moins cher) ») reste écrite.
 // Le cadre garde sa place : il se redessine SUR PLACE (lecture, échec avec « Réessayer », ok), la fiche n'est pas redessinée.
+import { texteSansNouvelles, detailSansNouvelles, BULLE_SANS_NOUVELLES_ILLISIBLE } from './negociations.js';
 import { h, valeurManquante, toast } from '../../os/ui.js';
 import { creerBlocRepliable } from '../../os/bloc-repliable.js';
 import { feuilleCommune } from './fenetre-iban.js';
@@ -79,7 +80,9 @@ export function legendeCadre(entrees, { titre, fiables = true, mois = periodeAch
 const sous = (t) => (t ? h('span', { class: 'nf-sous' }, t) : null);
 
 function ligneArticle(r) {
-  const retard = r.enRetard ? ' · plus de 14 jours sans résultat' : '';
+  const i = r.inactivite;
+  const nouvelles = h('span', { class: 'nf-sous', dataset: { role: 'sans-nouvelles' } }, 'sans nouvelles depuis ',
+    i ? [h('span', { class: i.aRelancer ? 'nf-relancer' : null }, texteSansNouvelles(i)), ` · ${detailSansNouvelles(i)}`] : valeurManquante(BULLE_SANS_NOUVELLES_ILLISIBLE, 'Sans nouvelles depuis'));
   const mc = r.moinsCher;
   // Le même prix (ou la même cause de manque) aux deux calculs ne s'écrit qu'une fois : une seule bulle par cause sur la ligne.
   const moyenManque = mc.moyen.raison && !estInformation(mc.moyen.texte);
@@ -94,7 +97,7 @@ function ligneArticle(r) {
       m.montant ? h('span', { class: 'nf-chiffre' }, m.montant) : celluleRaison(m.raison, 'surcout-raison', `Surcoût sur un an, ${libelle}`), sous(libelle));
   };
   return h('tr', { dataset: { role: 'ligne-negociation', decision: r.id, article: r.articleId ?? '' } },
-    h('th', { scope: 'row', class: 'nf-article' }, h('span', { class: 'nf-nom' }, r.nom), sous(`${r.depuis}${retard}`)),
+    h('th', { scope: 'row', class: 'nf-article' }, h('span', { class: 'nf-nom' }, r.nom), sous(r.depuis), nouvelles),
     h('td', { class: 'nf-droite', dataset: { role: 'dernier-prix' } }, r.dernier.prix ?? valeurManquante(BULLES_CADRE.dernierPrixInconnu, 'Dernier prix'), sous(r.dernier.quand)),
     h('td', { class: 'nf-droite', dataset: { role: 'prix-moyen' } }, r.moyen.prix ?? valeurManquante(BULLES_CADRE.prixMoyenInconnu, 'Prix moyen')),
     h('td', { class: 'nf-droite', dataset: { role: 'moins-cher' } }, cellMc),
@@ -252,7 +255,7 @@ export function creerCadreNegociation({ fournisseurId, lire, vivant = () => true
 
   function dessinerLecture() {
     const r = dernier;
-    const modele = modeleFournisseur({ fournisseurId, lignes: r.lignes, totaux: r.totaux, calculs: r.calculs, fournisseurDe: r.fournisseurDe ?? null, lettres: r.lettres, lettresFiables: r.lettresFiables });
+    const modele = modeleFournisseur({ fournisseurId, lignes: r.lignes, totaux: r.totaux, calculs: r.calculs, fournisseurDe: r.fournisseurDe ?? null, lettres: r.lettres, lettresFiables: r.lettresFiables, journal: r.journal });
     const lignes = new Map(r.lignes.map((l) => [l.decision_id, l]));
     bloc.dessiner({
       zoneContact: encart?.dessiner({ modele, lignes, discussions: r.discussions, nom: r.nom }) ?? null,

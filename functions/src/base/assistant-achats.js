@@ -28,7 +28,7 @@ import { creerServiceAchatsBase, VOIES_ASSISTANT } from './achats-base.js';
 import { ErreurPorte } from './porte-requetes.js';
 import { LIMITE_HISTORIQUE, LIMITE_IBAN_AILLEURS } from '../../partage/achats-pastilles.js';
 import { COLONNES_CALCUL_SURCOUT, RAISONS_SURCOUT, raisonsHorsCalcul, lireCalcul, raisonsSurcout, etapesCalculSurcout } from '../../partage/achats-calcul-surcout.js';
-import { ETATS_DISCUSSION, ETATS_DISCUSSION_EN_COURS, ETATS_EN_COURS, libelleEtatDiscussion, etatDepuisNegociation, raisonEnJeu } from '../../partage/achats-negociations.js';
+import { ETATS_DISCUSSION, ETATS_DISCUSSION_EN_COURS, ETATS_EN_COURS, libelleEtatDiscussion, etatDepuisNegociation, raisonEnJeu, inactiviteNegociation, BULLE_SANS_NOUVELLES_ILLISIBLE } from '../../partage/achats-negociations.js';
 import { COLONNES_SURCOUT_FOURNISSEURS, COLONNES_SURCOUT_MOIS, RAISONS_SURCOUT_FOURNISSEUR, lireSurcoutFournisseur, montantsFournisseur, raisonsFournisseur, moisDuGraphique, etapesSurcoutFournisseur } from '../../partage/achats-surcout-fournisseurs.js';
 import { verifierContenu, TAILLE_MAX_OCTETS, TAILLE_MIN_OCTETS, DELAI_MS, MESSAGE_INCERTAIN, MESSAGES as MESSAGES_UPLOAD, erreurDoublon, issueAjout, MESSAGE_DEJA_CONNUE } from '../../partage/achats-upload.js';
 
@@ -162,6 +162,9 @@ export const COLONNES_DISCUSSIONS = Object.freeze(['decision_id', 'article_fourn
  */
 export const VUE_DISCUSSIONS_SUIVI = 'v_discussions_suivi';
 export const COLONNES_DISCUSSIONS_SUIVI = Object.freeze(['decision_id', 'note_suivi', 'note_suivi_le', 'note_suivi_par']);
+/** 063 : les contacts et les notes de suivi des décisions de la page, pour « sans nouvelles depuis » (la même règle que l'écran : inactiviteNegociation). */
+export const VUE_JOURNAL_NEGOCIATION = 'v_journal_negociation';
+export const COLONNES_JOURNAL_NEGOCIATION = Object.freeze(['id', 'decision_id', 'type', 'ecrit_le']);
 export const FILTRES_NEGOCIATIONS = Object.freeze(['en_cours', ...ETATS_DISCUSSION, 'toutes']);
 export const MESSAGE_NEGOCIATIONS_ABSENTES = 'Les négociations ne sont pas encore installées dans la base de cette maison.';
 export const MESSAGE_TERMINEES_SANS_052 = 'Sans la mise à jour « À négocier », certaines lignes terminées n\'apparaissent que sous le filtre « toutes ».';
@@ -983,13 +986,29 @@ export function creerAssistantAchats({
       if (!lire.aColonne(VUE_NEGOCIATIONS, 'etat')) return { negociations: [], total: 0, incomplet: false, message: MESSAGE_NEGOCIATIONS_ABSENTES };
       const avec052 = lire.aColonne(VUE_DISCUSSIONS, 'etat');
       const nombre = (v) => (v === null || v === undefined ? null : Number(v));
-      const sortie = (x, d, suiviLu = null) => {
+      // « Sans nouvelles depuis » : `journal` = Map décision → ses contacts et notes, ou null (base sans 063, ou lecture coupée) : rien n'est alors calculé.
+      const lireJournal = async (ids) => {
+        if (!ids.length) return new Map();
+        if (!lire.aColonne(VUE_JOURNAL_NEGOCIATION, 'ecrit_le')) return null;
+        const lues = (await lire(VUE_JOURNAL_NEGOCIATION, { colonnes: [...COLONNES_JOURNAL_NEGOCIATION], filtres: [['decision_id', `in.(${ids.join(',')})`], ['type', 'in.(contact,suivi)']], tri: ['ecrit_le.desc', 'id'], limite: LIMITE_MAX })).lignes;
+        if (lues.length >= LIMITE_MAX) return null;
+        const parId = new Map(ids.map((id) => [id, []]));
+        for (const l of lues) parId.get(l.decision_id)?.push(l);
+        return parId;
+      };
+      const nouvellesDe = (etat, decisionId, decideLe, journal) => {
+        if (etat !== 'a_negocier' && etat !== 'en_discussion') return { aRelancer: false, joursSansNouvelles: null, derniereNouvelleLe: null };
+        const i = inactiviteNegociation({ decideLe, evenements: journal ? journal.get(decisionId) ?? [] : null }, new Date(maintenant()));
+        return i ? { aRelancer: i.aRelancer, joursSansNouvelles: i.jours, derniereNouvelleLe: i.le }
+          : { aRelancer: null, joursSansNouvelles: null, derniereNouvelleLe: null, raisonSansNouvelles: BULLE_SANS_NOUVELLES_ILLISIBLE };
+      };
+      const sortie = (x, d, suiviLu = null, journal = null) => {
         const etat = d?.etat && ETATS_DISCUSSION.includes(d.etat) ? d.etat : etatDepuisNegociation(x);
         // La note de suivi ne se rend que tant qu'aucun résultat n'est noté (comme l'écran : dès qu'un résultat existe, seule SA note compte, `note`).
         const suivi = suiviLu && !(d?.resultat || x.resultat || etat === 'accord' || etat === 'refusee') ? suiviLu : null;
         return {
           decisionId: d?.decision_id ?? x.decision_id, articleFournisseurId: x.article_fournisseur_id, fournisseur: x.fournisseur ?? null, designation: x.designation ?? null,
-          unite: x.unite_prix ?? null, etat, libelleEtat: libelleEtatDiscussion(etat), depuis: x.depuis ?? null, enRetard: x.en_retard === true,
+          unite: x.unite_prix ?? null, etat, libelleEtat: libelleEtatDiscussion(etat), depuis: x.depuis ?? null, ...nouvellesDe(etat, d?.decision_id ?? x.decision_id, x.depuis ?? d?.decide_le, journal),
           factureOrigine: d?.facture_origine_id ? { factureId: d.facture_origine_id, numero: d.facture_origine_numero ?? null, date: d.facture_origine_date ?? null } : null,
           prixReference: nombreOuNull(d?.prix_reference_garde), prixFacture: nombreOuNull(d?.prix_facture_origine), quantite: nombreOuNull(d?.quantite_origine), ecartDemande: nombreOuNull(d?.ecart_demande),
           ...ecartsDe(nombreOuNull(d?.prix_facture_origine), nombreOuNull(d?.prix_reference_garde)),
@@ -1033,7 +1052,8 @@ export function creerAssistantAchats({
         const suivis = ids.length && lire.aColonne(VUE_DISCUSSIONS_SUIVI, 'note_suivi')
           ? (await lire(VUE_DISCUSSIONS_SUIVI, { colonnes: [...COLONNES_DISCUSSIONS_SUIVI], filtres: [['decision_id', `in.(${ids.join(',')})`]], tri: ['decision_id'] })).lignes : [];
         const parSuivi = new Map(suivis.map((x) => [x.decision_id, x]));
-        negociations = r.lignes.map((d) => sortie(parDecision.get(d.decision_id) ?? { decision_id: d.decision_id, article_fournisseur_id: d.article_fournisseur_id, etat: null, decision_archivee_le: d.decision_archivee_le }, d, parSuivi.get(d.decision_id) ?? null)).sort(parEnJeu);
+        const journal = await lireJournal(ids);
+        negociations = r.lignes.map((d) => sortie(parDecision.get(d.decision_id) ?? { decision_id: d.decision_id, article_fournisseur_id: d.article_fournisseur_id, etat: null, decision_archivee_le: d.decision_archivee_le }, d, parSuivi.get(d.decision_id) ?? null, journal)).sort(parEnJeu);
         total = r.total ?? negociations.length;
         message = `${total} négociation(s) pour ce filtre.${tropLarge ? ` ${MESSAGE_FOURNISSEUR_TROP_LARGE}` : ''}`;
       } else {
@@ -1046,7 +1066,8 @@ export function creerAssistantAchats({
         if (cherche) filtres.push(['fournisseur', motifContient(cherche)]);
         if (filtre === 'en_discussion') { negociations = []; total = 0; } else {
           const r = await lire(VUE_NEGOCIATIONS, { colonnes: COLONNES_NEGOCIATIONS, filtres, tri: ['en_jeu_an.desc.nullslast', 'decision_id'], limite: n, compter: true });
-          negociations = r.lignes.map((x) => sortie(x, null));
+          const journal = await lireJournal(r.lignes.map((x) => x.decision_id));
+          negociations = r.lignes.map((x) => sortie(x, null, null, journal));
           total = r.total ?? negociations.length;
         }
         message = `${MESSAGE_A_NEGOCIER_ABSENT} ${total} négociation(s) pour ce filtre (état déduit : « En discussion » n'existe pas encore).${filtre === 'terminee' ? ` ${MESSAGE_TERMINEES_SANS_052}` : ''}`;

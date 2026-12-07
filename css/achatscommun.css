@@ -158,6 +158,7 @@
 .nf-terminee p { margin: 0 0 var(--esp-1); }
 .nf-libelle, .nf-sous, .nf-raison { color: var(--texte2); font-size: var(--fs-petit); }
 .nf-sous { display: block; }
+.nf-relancer { color: var(--retard); font-weight: var(--poids-moyen); }
 .nf-raison { overflow-wrap: anywhere; }
 .nf-voir { display: inline; }
 .nf-voir > summary { display: inline; cursor: pointer; color: var(--lien); text-decoration: underline; list-style: none; }

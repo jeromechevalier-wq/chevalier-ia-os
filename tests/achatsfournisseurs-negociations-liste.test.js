@@ -42,25 +42,28 @@ describe('N2 N3 filtre « Négociations en cours »', () => {
   });
 });
 
-describe('N30 nombre et retard par fournisseur', () => {
-  test('N30 le nombre vient de la ligne des totaux (À négocier + En discussion), le retard de `en_retard` ; sans lecture du retard le nombre reste ; 0 = absent', () => {
+describe('N30 nombre et silence par fournisseur', () => {
+  test('N30 le nombre vient de la ligne des totaux, le silence le plus long de ses négociations ouvertes ; lecture manquante : le nombre reste, rien n’est calculé', () => {
+    const maintenant = new Date('2026-12-07T12:00:00Z');
     const totaux = new Map([['a', { nb_a_negocier: 2 }], ['b', { nb_a_negocier: 1 }], ['c', { nb_a_negocier: 0 }]]);
-    const lignes = [{ fournisseur_id: 'a', etat: 'a_negocier', en_retard: true }, { fournisseur_id: 'b', etat: 'a_negocier', en_retard: false }];
-    assert.deepEqual([...negociationsParFournisseur(totaux, lignes)], [['a', { nombre: 2, enRetard: true }], ['b', { nombre: 1, enRetard: false }]]);
-    assert.deepEqual([...negociationsParFournisseur(totaux, null).values()].map((x) => x.enRetard), [false, false]);
+    const l = (id, f, depuis) => ({ decision_id: id, fournisseur_id: f, etat: 'a_negocier', depuis });
+    const lignes = [l('1', 'a', '2026-10-31'), l('2', 'a', '2026-12-01'), l('3', 'b', '2026-12-04')];
+    const r = negociationsParFournisseur(totaux, lignes, [], maintenant);
+    assert.deepEqual([...r].map(([id, x]) => [id, x.nombre, x.inactivite.jours, x.inactivite.aRelancer]), [['a', 2, 37, true], ['b', 1, 3, false]]);
+    for (const [li, jo] of [[null, []], [lignes, null], [lignes.slice(1), []]]) assert.equal(negociationsParFournisseur(totaux, li, jo, maintenant).get('a').inactivite, null);
   });
 });
 
 describe('N10 export', () => {
   const lignesCsv = (neg) => fournisseursCsv(liste, null, null, neg).split('\r\n').filter(Boolean);
   test('N10 une colonne « Articles en négociation » à la fin, les mêmes nombres qu’à l’écran ; vide sans article', () => {
-    assert.equal(ENTETES_FOURNISSEURS.at(-1), 'Articles en négociation');
+    assert.equal(ENTETES_FOURNISSEURS.at(-2), 'Articles en négociation');
     const l = lignesCsv({ lues: true, valeurDe: valeur });
-    assert.deepEqual(l.slice(1).map((x) => x.split(';').at(-1)), ['1', '2', '']);
+    assert.deepEqual(l.slice(1).map((x) => x.split(';').at(-2)), ['1', '2', '']);
   });
   test('N10 nombre non lu : colonne vide et « Remarque » le dit', () => {
     const l = lignesCsv({ lues: false });
-    assert.ok(l.slice(1).every((x) => x.endsWith(';') && x.includes('Articles en négociation : pas disponible pour l’instant')));
+    assert.ok(l.slice(1).every((x) => x.endsWith(';;') && x.includes('Articles en négociation : pas disponible pour l’instant')));
   });
 });
 
