@@ -193,6 +193,9 @@
 .nf-encart-tete { display: flex; justify-content: space-between; align-items: center; gap: var(--esp-4); }
 .nf-encart textarea.champ { inline-size: 100%; box-sizing: border-box; resize: vertical; }
 .nf-encart-articles { margin: 0; padding-left: var(--esp-5); display: flex; flex-direction: column; gap: var(--esp-3); overflow-wrap: anywhere; }
+.nf-encart-coches { list-style: none; padding-left: 0; }
+.nf-encart-coches label { display: inline-flex; align-items: center; gap: var(--esp-3); cursor: pointer; }
+.nf-encart-coches input { flex: none; width: 18px; height: 18px; margin: 0; accent-color: var(--accent-trait); cursor: pointer; }
 .nf-nom { display: block; font-weight: var(--poids-moyen); overflow-wrap: anywhere; }
 .nf-an { display: block; overflow-wrap: anywhere; }
 .nf-lignes { display: flex; flex-direction: column; gap: var(--esp-2); }
