@@ -1650,15 +1650,15 @@ test('T1 IBAN (essai réel du 28/11/2026) : la facture porte le nouvel IBAN déj
   await expect(alerte).toContainText('Vérifie avant de payer.');
   await expect(alerte).not.toContainText('nouvel');
   await versVerifications(page);
-  await expect(page.locator('[data-controle="iban-historique"]')).toContainText('IBAN vérifié pour ce fournisseur');
-  await expect(page.locator('[data-controle="iban-historique"]')).not.toContainText('Premier IBAN vu');
+  await expect(page.locator('[data-controle="iban-historique"]')).toContainText('Vérifié le');
+  await expect(page.locator('[data-controle="iban-historique"]')).not.toContainText('Premier IBAN');
   await capturer(page, info, 'T1-iban-coherent');
 });
 
 // Décision de Jérôme du 28/11/2026 : IBAN différent de l'IBAN vérifié = ROUGE (sans bloquer « Accepter »). PR A15-1 : « ancien IBAN » (orange) seulement quand le fournisseur
 // a changé d'IBAN (retrait de type iban_change) ; mots du lexique IBAN.
 const ilYaJours = (jours) => new Date(Date.now() - jours * 24 * 3600 * 1000).toISOString();
-const ANCIEN_IBAN = /^Ancien IBAN : le fournisseur a changé d’IBAN le \d{2}\/\d{2}\/\d{4}\. Vérifie lequel payer\.$/;
+const ANCIEN_IBAN = /^Ancien IBAN : le fournisseur a changé d’IBAN le \d{2}\/\d{2}\/\d{4} ; vérifier lequel payer$/;
 const IBAN_SUSPECT = 'IBAN suspect : ce n’est pas l’IBAN vérifié de ce fournisseur';
 const controleHistorique = (page) => page.locator('[data-controle="iban-historique"]');
 
