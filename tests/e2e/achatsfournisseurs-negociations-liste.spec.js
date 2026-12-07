@@ -285,6 +285,11 @@ test('N30-largeur : à 1440 px, menu ouvert comme replié, toutes les colonnes e
   await poserBase(page);
   await ouvrir(page); // menu ouvert
   await expect(lignes(page)).toHaveCount(3);
+  // Mesurer une fois toutes les colonnes remplies (les lectures à part élargissent le tableau).
+  await expect(page.locator('[data-role="nouvelles-jours"]')).toHaveCount(2);
+  await expect(page.locator('table.tableau-fournisseurs .sf-lecture')).toHaveCount(0);
+  await elargir(page);
+  await expect(page.locator('.coquille[data-menu="replie"]')).toHaveCount(0);
   // Le bord visible = le plus étroit des cadres qui entourent le tableau (la page, moins sa marge, et tout cadre qui rogne).
   const mesurer = () => page.locator('table.tableau-fournisseurs').evaluate((t) => {
     const p = t.closest('.page-fournisseurs');
@@ -303,6 +308,10 @@ test('N30-largeur : à 1440 px, menu ouvert comme replié, toutes les colonnes e
     expect(m.depasse, `menu ${menu} : dépasse de ${m.depasse} px (tableau ${m.tableau} px, place ${m.place} px, colonnes ${m.colonnes})`).toBeLessThanOrEqual(0);
   }).toPass({ timeout: 5000 });
   await tient('ouvert');
+  // Réserve : au plus serré, le tableau garde au moins 16 px de marge menu ouvert (le texte est un peu plus large sur la machine de GitHub).
+  const [minimum, place] = await page.locator('table.tableau-fournisseurs').evaluate((t) => { t.style.width = '1px'; const w = t.getBoundingClientRect().width; t.style.width = ''; return [Math.round(w), t.parentElement.clientWidth]; });
+  expect(place - minimum, `minimum ${minimum} px pour ${place} px`).toBeGreaterThanOrEqual(16);
+  await page.screenshot({ path: `${DOSSIER}N30-largeur.png` });
   // « · SIREN … » est toujours sous le nom, d'un seul tenant, quelle que soit la largeur de la colonne.
   expect(await page.locator('tr.ligne-liste [data-role="siren"]').evaluateAll((l) => l.map((x) => x.getBoundingClientRect().top >= x.parentElement.querySelector('.cellule-nom').getBoundingClientRect().bottom - 1 && x.getClientRects().length === 1))).toEqual([true, true, true]);
   await expect(page.locator('td.col-actions .bouton').first()).toContainText('J’ai vérifié / J’ai appelé');
