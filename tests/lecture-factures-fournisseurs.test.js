@@ -241,3 +241,35 @@ describe('7. Le format lu par l\'écran et le MCP (G, H, I)', () => {
     assert.equal(controleSiret({ ...extraction, fournisseur: { siret: '12345678200010' } }).phrase, 'Non contrôlé : annuaire indisponible');
   });
 });
+
+describe('8. Sans IA (relecture de la PR 1036)', () => {
+  const routine = async ({ lireSecret = async () => 'x', creerClient, octets = pdf({ rangees: AVOIR }) }) => {
+    const ecrits = [];
+    const cx = { interroger: async (sql, v) => {
+      if (/^select s\.id/.test(sql)) return { rows: [{ id: 's1', facture_id: 'f1', fichier_path: 'courrier/x', piece_jointe: 'x' }] };
+      if (/pg_try_advisory/.test(sql)) return { rows: [{ pris: true }] };
+      if (/as lue/.test(sql)) return { rows: [{ lue: false }] };
+      if (/statut_de_facture\(\$1\)/.test(sql)) return { rows: [{ statut: 'a_valider' }] };
+      if (/insert into public\.factures_scans/.test(sql)) ecrits.push(v);
+      return { rows: [] };
+    }, liberer() {} };
+    const s = creerServiceLecture({ lireConfiguration: async () => ({ espace: 'esp-a', bucket: 'b' }), ouvrirConnexion: async () => cx, stockage: { lire: async () => ({ contenu: Buffer.from(octets) }) }, lireSecret, ...(creerClient ? { creerClient } : {}), modele: 'x/y' });
+    return { bilan: await s.routine(), ecrits };
+  };
+  test('8.1 sans clé : la facture lue par code est écrite', async () => {
+    const { bilan, ecrits } = await routine({ lireSecret: async () => { throw new Error('absente'); } });
+    assert.deepEqual([bilan.lus, bilan.restants, ecrits.length], [1, 0, 1]);
+  });
+  test('8.2 lecture juste : aucune sonde, aucun appel', async () => {
+    const { bilan } = await routine({ creerClient: () => ({ sonder: async () => assert.fail('sonde'), completer: async () => assert.fail('appel') }) });
+    assert.equal(bilan.lus, 1);
+  });
+  test('8.3 sans clé, un PDF ordinaire reste à lire', async () => {
+    const { bilan, ecrits } = await routine({ lireSecret: async () => '', octets: pdf({ texte: 'Facture ordinaire inventee Total TTC 120,00 EUR pour un fournisseur sans regle' }) });
+    assert.deepEqual([bilan.lus, bilan.restants, ecrits.length, bilan.erreur], [0, 1, 0, 'cle_ia_absente']);
+  });
+  test('8.4 une taxe de pied et un rabais', () => {
+    const r = mettreEnForme({ ...BASE, total_ht: 100, lignes: [{ designation: 'Tube', quantite: 1, prix_unitaire_ht: 100, total_ht: 105 }, { designation: 'Rabais commercial', quantite: 1, total_ht: -10 }], frais_pied: [{ designation: 'Taxe de transport', total_ht: 5 }] });
+    assert.deepEqual([r.lignes.length, r.lignes[1].quantite, r.lignes[2].designation], [3, null, 'Taxe de transport']);
+  });
+});

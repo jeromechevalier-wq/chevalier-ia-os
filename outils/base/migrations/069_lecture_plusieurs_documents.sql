@@ -1,5 +1,5 @@
 -- 069 : plusieurs factures ou avoirs dans UN MÊME PDF (lecture des factures, 07/12/2026).
--- PLAN : pas encore appliquée. À installer APRÈS 068, avec l'accord de Jérôme. Sans elle, la lecture marche comme avant et la première fiche signale les documents restant à saisir.
+-- PLAN : pas encore appliquée. À installer APRÈS 068 et AVANT le déploiement des fonctions, avec l'accord de Jérôme. Sans elle, la lecture marche comme avant et la première fiche signale les documents restant à saisir.
 --
 -- Ce que fait ce fichier : le rôle `robot_lecture` peut ajouter, en plus du scan de la fiche qu'il lit, le scan d'un DOCUMENT SUIVANT du même fichier : sans fiche (la base la crée, ou
 -- retrouve celle du même fournisseur et du même numéro), référence '<scan du tri>/<essai>/<rang du document, à partir de 2>', MÊME fichier que le scan du tri, aucun expéditeur.
@@ -15,6 +15,7 @@ end $$;
 create or replace function public.factures_scans_cadenas() returns trigger
 language plpgsql
 set search_path = public, pg_temp as $$
+declare v_k record;
 begin
   if current_user = 'robot_lecture' then
     if tg_op = 'INSERT' and new.source_nom = 'lecture:courrier'
@@ -30,6 +31,14 @@ begin
        and new.facture_id is null and new.email_expediteur is null and new.email_message_id is null and new.courriel_id is null
        and exists (select 1 from public.factures_scans o
                     where o.id = left(new.source_ref, 36)::uuid and o.source_nom = 'courriel:courrier' and o.fichier_path = new.fichier_path) then
+      -- Jamais un scan de plus sur une fiche EXISTANTE (même SIREN + numéro) : le déclencheur suivant l'y rattacherait. Même verrou que lui.
+      select * into v_k from public.cles_facture(new.extraction, new.numero);
+      if v_k.siren is not null and v_k.numero_normalise is not null then
+        perform pg_advisory_xact_lock(hashtextextended('facture:' || public.espace_obligatoire() || ':' || v_k.siren || ':' || v_k.numero_normalise, 0));
+        if exists (select 1 from public.factures_identite i where i.fournisseur_siren = v_k.siren and i.numero_normalise = v_k.numero_normalise) then
+          raise exception 'factures_scans : cette facture existe déjà' using errcode = 'P0001', detail = 'facture_doublon';
+        end if;
+      end if;
       return new;
     end if;
     raise exception 'factures_scans : le rôle de lecture n''ajoute qu''un scan lecture:courrier rattaché à la fiche ou au fichier du scan qu''il lit' using errcode = 'P0001', detail = 'reflet_robot_seulement';

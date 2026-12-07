@@ -456,6 +456,12 @@ try {
     } finally { espace = 'esp-a'; }
   });
 
+  await verifier('069 un scan « document suivant » sur une facture qui existe déjà est refusé par la base', async () => {
+    const [id, chemin, numero, siret] = admin("select o.id || '|' || o.fichier_path || '|' || l.numero || '|' || (l.extraction -> 'fournisseur' ->> 'siret') from public.factures_scans l join public.factures_scans o on o.source_nom = 'courriel:courrier' and o.facture_id = l.facture_id where l.source_nom = 'lecture:courrier' and l.espace_id = 'esp-a' and l.extraction -> 'fournisseur' ->> 'siret' is not null and l.numero is not null limit 1").split('|');
+    assert.throws(() => admin(`select set_config('app.espace_id', 'esp-a', false), set_config('app.utilisateur', 'robot:lecture', false), set_config('app.par_ou', 'robot:lecture', false); set role robot_lecture;
+      insert into public.factures_scans (source_nom, source_ref, fichier_path, piece_jointe, numero, extraction) values ('lecture:courrier', '${id}/1/9', '${chemin}', 'x', '${numero}', '{"numero":"${numero}","fournisseur":{"siret":"${siret}"}}'::jsonb)`), /existe déjà/);
+  });
+
   await verifier('7b.11 la connexion revient propre après la lecture', async () => {
     const c = await pool.connect();
     try { const x = (await c.query("select current_user as u, coalesce(current_setting('app.espace_id', true), '') as e")).rows[0]; assert.deepEqual(x, { u: 'porte_fn', e: '' }); } finally { c.release(); }

@@ -70,7 +70,7 @@ const dateSur = (v) => {
 };
 const normaliserTexte = (s) => String(s ?? '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim();
 /** Ce qui n'est PAS un frais : totaux, TVA, acompte, escompte, net à payer. */
-const PAS_UN_FRAIS = /\b(total|sous total|net a payer|a payer|ttc|tva|taxe|acompte|escompte|reste|solde|montant)\b/;
+const PAS_UN_FRAIS = /\b(total|sous total|net a payer|a payer|ttc|tva|acompte|escompte|reste|solde|montant)\b/;
 
 /**
  * Frais écrits à part en pied de facture : chacun devient une ligne (frais, sans quantité ni prix, avec sa TVA). C'est la SOMME qui décide du double compte, au centime : tous les frais si les lignes
@@ -126,9 +126,9 @@ export function mettreEnForme(lu, { typeAvoir = false, espace = null } = {}) {
     if (!designation) return null;
     const tauxTva = nombreSur(o.taux_tva ?? o.tva_taux);
     const montant = nombreSur(o.total_ht ?? o.montant_ht);
-    // Frais, ou remise sur une facture (montant négatif avec le mot « remise » ou un prix négatif) : la ligne est gardée SANS quantité ni prix.
+    // Frais, ou remise sur une facture (montant négatif avec le mot « remise », « rabais », « ristourne » ou « déduction », ou un prix négatif) : la ligne est gardée SANS quantité ni prix.
     // Retour (autre montant négatif) : la quantité est gardée, NÉGATIVE, ce qui la tient hors des prix (les vues exigent une quantité > 0).
-    const remise = !avoir && montant !== null && montant < 0 && (/\bremise\b/.test(normaliserTexte(designation)) || nombreSur(o.prix_unitaire_ht) < 0);
+    const remise = !avoir && montant !== null && montant < 0 && (/\b(remise|rabais|ristourne|deduction)\b/.test(normaliserTexte(designation)) || nombreSur(o.prix_unitaire_ht) < 0);
     const horsPrix = o.frais === true || remise;
     const q = horsPrix ? null : nombreSur(o.quantite);
     return {
@@ -288,8 +288,8 @@ function noter(forme, { avertissements, regle, lecture, ...plus }) {
 }
 
 const centimes = (n) => Math.round(Math.abs(n) * 100);
-/** Lecture par code juste : numéro, date, TTC, et la somme des lignes égale au total HT AU CENTIME. */
-const juste = ({ scan, lignes }) => Boolean(scan.numero && scan.date_facture) && scan.montant_ht !== null && scan.montant_ttc !== null && lignes.length > 0 && lignes.length < LIGNES_MAX
+/** Lecture par code juste : numéro, date, TTC, HT + TVA = TTC et la somme des lignes égale au total HT, AU CENTIME. */
+const juste = ({ scan, lignes }) => Boolean(scan.numero && scan.date_facture) && scan.montant_ht !== null && scan.montant_ttc !== null && centimes(scan.montant_ht) + centimes(scan.montant_tva ?? 0) === centimes(scan.montant_ttc) && lignes.length > 0 && lignes.length < LIGNES_MAX
   && centimes(lignes.reduce((t, l) => t + (l.montant_ht ?? 0), 0)) === centimes(scan.montant_ht);
 
 /**
@@ -320,7 +320,7 @@ async function lireParCode({ regle, tri, commun, modele, espace, avertissements 
           secours = secours || r.secours;
           if (r.json && r.json !== COUPEE && juger(r.json)) { forme = mettreEnForme(r.json, { typeAvoir: d.avoir, espace }); lecture = 'ia'; }
         } catch (e) {
-          if (!(e instanceof ErreurIaTransitoire) || STATUTS_SANS_SECOURS.has(e.statut)) throw e;   // sinon : la lecture par code reste, avec son alerte
+          if (!(e instanceof ErreurIaTransitoire)) throw e;   // tout échec de l'IA (clé et crédit refusés compris) : la lecture par code reste, avec son alerte
         }
       }
       if (forme.scan.montant_ht !== null && lignesFausses(forme.lignes, forme.scan.montant_ht)) propres.push('somme_lignes_differente_ht');
