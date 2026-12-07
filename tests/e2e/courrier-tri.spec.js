@@ -29,10 +29,10 @@ test('8.8 « Valider » : la proposition est prête, rien n’est écrit sans cl
   await expect(page.locator('[data-role="de-etat"]')).toHaveText('À valider');
   await expect(page.locator('[data-role="de-ligne"]')).toContainText('Proposé');
   await expect(page.locator('[data-role="de-etiquette"]')).toHaveText('Facture');
-  await expect(page.locator('[data-role="de-raison"]')).toHaveText('d’après la règle n° 3');
+  await expect(page.locator('[data-role="de-raison"]')).toHaveText('d’après la règle : l’objet commence par « FA- »');
   await expect(valider(page)).toHaveClass(/bouton-principal/);
   await capturer(page, '8.8-tri-avec-proposition');
-  expect(await page.evaluate(() => window.__appels.length)).toBe(0); // rien d'écrit à l'ouverture
+  expect(await page.evaluate(() => window.__appels.filter((a) => !a.chemin.startsWith('/storage/v1/object/sign/')).length)).toBe(0); // rien d'écrit à l'ouverture (le lien signé de la pièce affichée n'écrit rien)
   await valider(page).click();
   await expect(page.locator('[data-role="de-resultat"]')).toContainText('Rangé dans Factures › À valider');
   const lien = page.locator('[data-role="de-resultat-lien"]');
@@ -361,3 +361,21 @@ test('8.18 rangement en échec d’un BL : le texte nomme « Rangement comme BL 
   await ouvrirTri(page, 'pz', { pieces: p });
   await expect(page.locator('[data-role="de-echec-rangement"]')).toContainText('Rangement comme BL en échec : Achats est indisponible');
 });
+
+test('RG la règle est dite en mots, sans numéro, sur la carte et dans « Détail »', async ({ page }) => {
+  await ouvrirTri(page, 'p1');
+  await expect(page.locator('[data-role="de-raison"]')).toHaveText('d’après la règle : l’objet commence par « FA- »');
+  await page.locator('[data-role="detail"] summary').click();
+  await expect(page.locator('[data-role="detail"]')).toContainText('Règle appliquée : l’objet commence par « FA- »');
+  await expect(page.locator('.page-courrier-tri')).not.toContainText('n°');
+  await capturer(page, 'RG-regle-en-mots');
+});
+test('RG règle retirée : « – » et ⓘ avec la raison, aucun texte de règle inventé', async ({ page }) => {
+  await ouvrirTri(page, 'p1', { regles: [] });
+  const manque = page.locator('[data-role="de-raison"] [data-role="donnee-manquante"]');
+  await expect(manque.locator('[role="tooltip"]')).toHaveText('Cette règle n’est plus dans les règles actives (Réglages > Courrier) : son texte n’est plus affiché.');
+  await expect(page.locator('[data-role="de-raison"]')).not.toContainText(/commence|n°/);
+  await page.locator('[data-role="detail"] summary').click();
+  await expect(page.locator('[data-role="detail"] [data-role="donnee-manquante"]')).toHaveCount(1);
+});
+

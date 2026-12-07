@@ -5,7 +5,7 @@ import assert from 'node:assert/strict';
 import {
   TEXTES, dateCourte, heureCourte, dateLongue, depuisTexte, adresseDe, deLecteur, nomExpediteur, texteNonGardee, modeOuverture, cheminPiece, pieceDeLigne,
   resultatDeReponse, actionSuivante, messageValidation, compter, filtrer, trier, triApresClic, sousTitre, texteListeVide, navigationCourrier, navigationApresTri,
-  bandeauxBoites, routeInterne, lienDeRangement, corpsAffiche, mentionPiece, TRI_DEFAUT,
+  bandeauxBoites, routeInterne, lienDeRangement, corpsAffiche, mentionPiece, TRI_DEFAUT, apercuPiece, regleDeProposition,
 } from '../js/modules/courrier/logique.js';
 import { etatNavigation } from '../js/modules/achatscommun/document-etiquettes-logique.js';
 import { idsAValider, navigationAutour } from '../js/modules/achatsfactures/navigateur.js';
@@ -190,4 +190,26 @@ test('8.19/8.25 corps : au plus 2 000 caractères, la mention seulement si le se
   const a = p('a', { courriel_id: 'm', rang: 1 }); const b = p('b', { courriel_id: 'm', rang: 2 });
   assert.equal(mentionPiece(b, [a, b]), '(pièce 2 sur 2 de cet e-mail)');
   assert.equal(mentionPiece(p('s', { courriel_id: 'seul' }), [a, b]), '');
+});
+
+test('PJ3 aperçu de la pièce : PDF et images lus dans la page ; le reste a un message, jamais une lecture ; sans pièce, rien', () => {
+  const g = (x) => apercuPiece(ligne('a', x))?.genre ?? null;
+  assert.equal(g({}), 'pdf');
+  assert.equal(g({ type_mime: null, nom_fichier: 'a.pdf' }), 'pdf');
+  assert.equal(g({ type_mime: 'image/jpeg', nom_fichier: 'a.jpg' }), 'image');
+  for (const [type_mime, nom_fichier] of [['image/heic', 'a.heic'], ['image/svg+xml', 'a.svg'], ['text/html', 'a.html'], ['text/xml', 'a.xml'], ['application/octet-stream', 'a.pdf'], ['message/rfc822', 'a.eml']]) {
+    assert.equal(g({ type_mime, nom_fichier }), 'message', type_mime);
+  }
+  assert.equal(g({ fichier_path: 'factures/ailleurs' }), 'message'); // hors du dossier de Courrier : jamais de lien
+  assert.equal(g({ raison_non_gardee: 'type_refuse', fichier_path: null }), 'message');
+  assert.equal(g({ fichier_path: null, nom_fichier: null, type_mime: null }), null);
+});
+
+test('RG une règle en mots (ceux des Réglages) ; retirée, non lue ou inconnue : une raison, jamais un texte', () => {
+  const regles = [{ numero: 3, debut_objet: 'FA-' }];
+  assert.deepEqual(regleDeProposition(3, regles), { mots: 'l’objet commence par « FA- »' });
+  for (const r of [regleDeProposition(4, regles), regleDeProposition(3, null), regleDeProposition(null, regles)]) {
+    assert.equal(r.mots, undefined);
+    assert.ok(r.manque);
+  }
 });

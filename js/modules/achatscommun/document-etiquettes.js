@@ -29,7 +29,7 @@ const contenu = (v) => (v instanceof Node ? v : (v === null || v === undefined ?
  *  - titre (texte), etat ({ libelle, classe }), retour ({ href, libelle }) : le haut de l'écran ;
  *  - nomDocument (texte ou élément) : en tête du cadre de droite ;
  *  - lecteur() : rend (ou promet) le document à montrer à gauche, texte ou élément ; absent = cas vide (texteVide) ; une erreur = cas d'erreur (texteErreur + « Réessayer ») ;
- *  - proposition ({ etiquette, libelle?, raison }) ; sans étiquette = « Pas de proposition » avec la raison donnée ;
+ *  - proposition ({ etiquette, libelle?, raison, raisonManquante?: { avant, pourquoi } : « avant – ⓘ » quand la raison n'est pas connue }) ; sans étiquette = « Pas de proposition » avec la raison donnée ;
  *  - etiquettes ([{ id, libelle }]) : le menu « Corriger », rien d'écrit en dur ;
  *  - rangement ({ etiquette, texte, lien }) : la pièce est déjà validée ;
  *  - valider(etiquette) : rappel (peut promettre { texte, lien: { libelle, href } }) ; une erreur s'affiche sous les boutons ;
@@ -194,7 +194,10 @@ export function monterDocumentEtiquettes(conteneur, options = {}) {
         raison = r ? h('p', { class: 'de-raison', dataset: { role: 'de-raison' } }, r)
           : h('p', { class: 'de-raison', dataset: { role: 'de-raison' } }, valeurManquante(TEXTES.raisonSansPropositionAbsente, 'Raison'));
       } else if (p) {
-        raison = h('p', { class: 'de-raison', dataset: { role: 'de-raison' } }, p.raison ?? valeurManquante(TEXTES.raisonAbsente, 'Raison'));
+        const absente = p.raisonManquante
+          ? [String(p.raisonManquante.avant ?? ''), valeurManquante(p.raisonManquante.pourquoi, 'Raison')]
+          : valeurManquante(TEXTES.raisonAbsente, 'Raison');
+        raison = h('p', { class: 'de-raison', dataset: { role: 'de-raison' } }, p.raison ?? absente);
       }
     }
     const possible = validerPossible(etat, proposition, { rappel: rappelValider });

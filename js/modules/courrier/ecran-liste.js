@@ -6,7 +6,7 @@ import { naviguer, lien } from '../../os/router.js';
 import { barreListe } from '../crm/barre-liste.js';
 import { verifierAcces } from '../../os/acces-base.js';
 import { annoncerCompteur } from '../../os/badges.js';
-import { TEXTES, ROUTE_TRI, COLONNES, compter, filtrer, trier, triApresClic, sousTitre, texteListeVide, CLE_COMPTEUR_COURRIER } from './logique.js';
+import { TEXTES, ROUTE_TRI, COLONNES, compter, filtrer, trier, triApresClic, sousTitre, texteListeVide, CLE_COMPTEUR_COURRIER, regleDeProposition } from './logique.js';
 import { lireEtat, poserEtat } from './etat.js';
 import { dessinerAcces, zoneChargement, zoneErreur } from './acces.js';
 import { dessinerBandeau } from './bandeau.js';
@@ -30,10 +30,16 @@ const cellulePiece = (p) => h('td', { dataset: { libelle: TEXTES.colonnes.piece,
       ? [h('span', { class: 'courrier-piece-nom-liste' }, p.nomFichier ?? 'Sans nom'), h('span', { class: 'courrier-piece-type' }, p.typeTaille)]
       : h('span', { class: 'courrier-piece-texte-non-gardee', dataset: { role: 'non-gardee' } }, p.texteNonGardee)));
 
-/** « Proposition » : la pastille d'étiquette et « règle n° 3 » ; sinon « Pas de proposition » (jamais une case vide). */
-const celluleProposition = (p) => h('td', { dataset: { libelle: TEXTES.colonnes.proposition, role: 'proposition' } },
+/** La règle de la proposition, dite en mots ; « – » et ⓘ quand son texte n'est pas connu. */
+function texteRegle(p, regles) {
+  const regle = regleDeProposition(p.regleNumero, regles);
+  return h('span', { class: 'courrier-regle' }, regle.mots ?? ['règle : ', valeurManquante(regle.manque, 'Règle')]);
+}
+
+/** « Proposition » : la pastille d'étiquette et la règle ; sinon « Pas de proposition » (jamais une case vide). */
+const celluleProposition = (p, regles) => h('td', { dataset: { libelle: TEXTES.colonnes.proposition, role: 'proposition' } },
   p.propositionLibelle
-    ? h('div', { class: 'courrier-proposition' }, h('span', { class: 'badge badge-calcule' }, p.propositionLibelle), p.regleNumero !== null ? h('span', { class: 'courrier-regle' }, `règle n° ${p.regleNumero}`) : null)
+    ? h('div', { class: 'courrier-proposition' }, h('span', { class: 'badge badge-calcule' }, p.propositionLibelle), p.regleNumero !== null ? texteRegle(p, regles) : null)
     : h('span', { class: 'courrier-sans-proposition' }, TEXTES.pasDeProposition));
 
 const celluleEtat = (p) => h('td', { dataset: { libelle: TEXTES.colonnes.etat, role: 'etat' } },
@@ -52,6 +58,7 @@ export function rendreListe(conteneur, { donnees, verifier = verifierAcces, main
   let pieces = [];
   let compteurs = null;
   let boites = [];
+  let regles = null;
   let pret = false;
   let tronque = false;
   let bandeauDeplie = false;
@@ -102,7 +109,7 @@ export function rendreListe(conteneur, { donnees, verifier = verifierAcces, main
           TEXTES.colonnes[id], tri.col === id ? icone(tri.asc ? 'arrow-up' : 'arrow-down', { taille: 12 }) : null))));
     const lignes = visibles.map((p) => h('tr', {
       class: 'ligne-liste', tabIndex: 0, dataset: { piece: p.id }, 'aria-label': `Trier la pièce : ${p.nomFichier ?? p.objet ?? 'sans nom'}`, onclick: ouvrir(p), onkeydown: ouvrir(p),
-    }, celluleRecu(p), celluleExpediteur(p), cellulePiece(p), celluleProposition(p), celluleEtat(p)));
+    }, celluleRecu(p), celluleExpediteur(p), cellulePiece(p), celluleProposition(p, regles), celluleEtat(p)));
     remplir(zone, tronque ? h('p', { class: 'courrier-liste-incomplete', role: 'status', dataset: { role: 'liste-incomplete' } }, TEXTES.listeIncomplete) : null, h('div', { class: 'zone-tableau' }, h('table', { class: 'tableau tableau-courrier' }, h('thead', {}, h('tr', {}, entetes)), h('tbody', {}, lignes))));
   }
 
@@ -117,11 +124,12 @@ export function rendreListe(conteneur, { donnees, verifier = verifierAcces, main
     if (etat !== 'connecte') { dessinerAcces(zone, etat, charger); return; }
     try {
       const etiquettes = await donnees.lireEtiquettes();
-      const [lues, nb, bo] = await Promise.all([donnees.lirePieces(etiquettes), donnees.lireCompteurs().catch(() => null), donnees.lireBoites().catch(() => null)]);
+      const [lues, nb, bo, rg] = await Promise.all([donnees.lirePieces(etiquettes), donnees.lireCompteurs().catch(() => null), donnees.lireBoites().catch(() => null), donnees.lireRegles().catch(() => null)]);
       if (!vivant || n !== numero) return;
       pieces = lues.pieces;
       compteurs = lues.tronque ? nb : null; // liste complète : les chiffres viennent de ses lignes (même source que le tableau) ; liste tronquée : ceux de la base
       boites = bo;
+      regles = rg;
       tronque = lues.tronque;
     } catch (e) {
       if (!vivant || n !== numero) return;

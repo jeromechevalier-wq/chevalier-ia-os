@@ -30,6 +30,17 @@ export const TEXTES = Object.freeze({
   expediteurNonVerifie: 'Expéditeur non vérifié',
   nonEnregistree: 'non enregistrée',
   corpsCoupe: 'Texte coupé : l’e-mail complet est dans la boîte.',
+  toutAfficher: 'Tout afficher',
+  reduire: 'Réduire',
+  voirPiece: 'Afficher cette pièce',
+  apercuChargement: 'Chargement de la pièce…',
+  apercuImageIllisible: 'L’image n’a pas pu être lue : elle est abîmée, introuvable, ou le lien a expiré.',
+  apercuFormatImage: 'Ce format d’image ne s’affiche pas ici.',
+  apercuSansLecture: 'Ce fichier ne s’affiche pas ici et ne s’ouvre pas.',
+  apercuIntrouvable: 'La pièce n’est pas disponible.',
+  apercuType: (type) => `Ce type de fichier${type ? ` (${type})` : ''} ne s’affiche pas ici.`,
+  ouvrirImage: 'Ouvrir l’image dans un nouvel onglet',
+  telecharger: 'Télécharger la pièce',
   rienAValider: 'Aucun courrier à valider',
   aucunePiece: 'Aucune pièce jointe reçue pour l’instant.',
   rechercheVide: 'Aucune pièce ne correspond à ta recherche.',
@@ -139,6 +150,27 @@ export function modeOuverture(ligne) {
   if (nom.endsWith('.eml') || type === 'message/rfc822') return null;
   if (TYPES_EN_ONGLET.test(type) || (!type && /\.(pdf|png|jpe?g|webp|gif|tiff?|heic)$/.test(nom))) return 'onglet'; // même liste que TYPES_EN_LIGNE de la porte ; le reste (SVG, XML…) se télécharge
   return 'telechargement';
+}
+const IMAGES_AFFICHABLES = /^image\/(png|jpeg|webp|gif)$/;
+/**
+ * Ce que montre la zone « pièce jointe » sous les deux cadres : { genre: 'pdf' | 'image' } ou { genre: 'message', texte, libelleOuvrir? } ; null quand l'e-mail n'a pas de pièce.
+ * Même prudence que `modeOuverture` : seuls les types servis en ligne par la porte sont lus dans la page.
+ */
+export function apercuPiece(ligne) {
+  const nonGardee = texteNonGardee(ligne);
+  if (nonGardee) return { genre: 'message', texte: nonGardee };
+  if (!ligne.fichier_path) return null;
+  const mode = modeOuverture(ligne);
+  if (!mode) return { genre: 'message', texte: TEXTES.apercuSansLecture };
+  if (cheminPiece(ligne.fichier_path) === null) return { genre: 'message', texte: TEXTES.apercuIntrouvable };
+  const nom = String(ligne.nom_fichier ?? '').toLowerCase();
+  const type = String(ligne.type_mime ?? '').toLowerCase();
+  if (mode === 'onglet') {
+    if (type === 'application/pdf' || (!type && nom.endsWith('.pdf'))) return { genre: 'pdf' };
+    if (IMAGES_AFFICHABLES.test(type) || (!type && /\.(png|jpe?g|webp|gif)$/.test(nom))) return { genre: 'image' };
+    return { genre: 'message', texte: TEXTES.apercuFormatImage, libelleOuvrir: TEXTES.ouvrirImage };
+  }
+  return { genre: 'message', texte: TEXTES.apercuType(typeLisible(ligne.type_mime, ligne.nom_fichier)), libelleOuvrir: TEXTES.telecharger };
 }
 /** Le chemin d'une pièce DANS le dossier `courrier` (le chemin enregistré commence par « courrier/ » : spec §2.9, CHEMIN_COURRIER). */
 export function cheminPiece(fichierPath) {
@@ -403,11 +435,28 @@ export function mentionPiece(piece, soeurs) {
 }
 
 // ------------------------------------------------------------------------------------------------ zone « Détail » (④)
+/** Une règle dite en français, avec les mots des Réglages > Courrier (« Si l’objet commence par »). SEULE mise en mots d'une règle : à réutiliser, jamais à recopier. */
+export const regleEnMots = (debutObjet) => `l’objet commence par « ${String(debutObjet).replace(/\s+/g, ' ').trim()} »`;
+/**
+ * La règle d'une proposition : { mots } quand son texte est connu, sinon { manque } (la raison, pour le ⓘ). `regles` : les règles ACTIVES (v_courrier_regles_etat), null si la lecture a échoué.
+ * Un numéro n'est jamais réutilisé et une règle ne change jamais (on la retire, puis on en ajoute une) : le numéro désigne donc toujours le bon texte.
+ */
+export function regleDeProposition(numero, regles) {
+  if (numero === null || numero === undefined) return { manque: 'La règle de cette proposition n’est pas connue.' };
+  if (!Array.isArray(regles)) return { manque: 'Les règles n’ont pas pu être lues : recharge la page.' };
+  const r = regles.find((x) => Number(x?.numero) === numero);
+  if (!r) return { manque: 'Cette règle n’est plus dans les règles actives (Réglages > Courrier) : son texte n’est plus affiché.' };
+  return String(r.debut_objet ?? '').trim() ? { mots: regleEnMots(r.debut_objet) } : { manque: 'Le texte de cette règle n’a pas été lu.' };
+}
+
 /** L'historique du tri et la règle appliquée (absent du dessin, gardé, écart V5) : des lignes de texte ; jamais le corps de l'e-mail. */
-export function lignesDetail(piece, etiquettes = []) {
+export function lignesDetail(piece, etiquettes = [], regles = null) {
   const l = piece.ligne;
   const lignes = [];
-  if (piece.regleNumero !== null) lignes.push(`Règle appliquée : n° ${piece.regleNumero}`);
+  if (piece.regleNumero !== null) {
+    const regle = regleDeProposition(piece.regleNumero, regles);
+    lignes.push(regle.mots ? `Règle appliquée : ${regle.mots}` : { avant: 'Règle appliquée : ', manque: regle.manque });
+  }
   else if (l.proposition) lignes.push('Proposition donnée sans règle.');
   else lignes.push('Aucune règle ne correspondait : pas de proposition.');
   if (piece.triEtiquette) {

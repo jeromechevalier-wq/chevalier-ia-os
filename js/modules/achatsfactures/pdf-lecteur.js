@@ -22,9 +22,10 @@ function chargerPdfjs() {
 
 /**
  * Zone du PDF. `chemin` : chemin du fichier dans la base (null = aucun PDF rattaché). `lienPdf(chemin)` : promesse d'une adresse signée.
+ * `nom` : comment les lecteurs d'écran appellent le document (le Courrier réutilise ce lecteur pour ses pièces jointes).
  * Renvoie { element, arreter }.
  */
-export function creerZonePdf({ chemin, lienPdf }) {
+export function creerZonePdf({ chemin, lienPdf, nom = { zone: 'Facture en PDF', page: 'de la facture' } }) {
   const racine = h('div', { class: 'pdf-zone', dataset: { role: 'zone-pdf' } });
   let vivant = true;
   let numero = 0; // chaque (re)chargement prend un numéro : la réponse d'un chargement plus ancien est ignorée
@@ -84,7 +85,7 @@ export function creerZonePdf({ chemin, lienPdf }) {
     let largeur = 0;
     let rendus = []; // tâches de dessin en cours
     let a = true;
-    const colonne = h('div', { class: 'pdf-defilement', tabIndex: 0, role: 'region', 'aria-label': 'Facture en PDF', dataset: { role: 'pdf-defilement' } });
+    const colonne = h('div', { class: 'pdf-defilement', tabIndex: 0, role: 'region', 'aria-label': nom.zone, dataset: { role: 'pdf-defilement' } });
     const pages = h('div', { class: 'pdf-pages' });
     const zoomTexte = h('button', { type: 'button', class: 'bouton bouton-discret bouton-petit', dataset: { action: 'zoom-100' }, onclick: () => definirZoom(1) });
     const moins = h('button', { type: 'button', class: 'bouton bouton-discret bouton-petit', 'aria-label': 'Réduire', dataset: { action: 'zoom-moins' }, onclick: () => changer(-PAS) }, '−');
@@ -92,7 +93,7 @@ export function creerZonePdf({ chemin, lienPdf }) {
     colonne.append(pages);
     const canvas = [];
     for (let i = 1; i <= doc.numPages; i += 1) {
-      const c = h('canvas', { class: 'pdf-page', role: 'img', 'aria-label': `Page ${i} de la facture`, dataset: { page: String(i) } });
+      const c = h('canvas', { class: 'pdf-page', role: 'img', 'aria-label': `Page ${i} ${nom.page}`, dataset: { page: String(i) } });
       canvas.push(c); pages.append(c);
     }
     remplir(racine, h('div', { class: 'pdf-visionneuse' }, h('div', { class: 'pdf-outils' }, lien, h('span', { class: 'pdf-zoom' }, moins, zoomTexte, plus)), colonne));
