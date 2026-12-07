@@ -58,7 +58,7 @@
 .page-examiner .retour-liste { margin-right: var(--esp-2); vertical-align: middle; }
 .page-examiner .page-tete h1 { display: inline; }
 .examiner { display: grid; grid-template-columns: var(--part-facture, 60%) 12px minmax(0, 1fr); align-items: start; min-width: 0; }
-.examiner-pdf { min-width: 0; position: sticky; top: calc(var(--h-bandeaux, 0px) + var(--h-barres-postes) + var(--esp-4)); height: calc(100vh - 160px - var(--h-barres-postes) - var(--h-barre-outils)); min-height: 360px; border: 1px solid var(--bordure); border-radius: var(--rayon); background: var(--panneau2); overflow: hidden; }
+.examiner-pdf { min-width: 0; position: sticky; top: calc(var(--h-bandeaux, 0px) + var(--h-barres-postes) + var(--esp-4)); height: calc(100vh - 115px - var(--h-barres-postes) - var(--h-barre-outils)); min-height: 360px; border: 1px solid var(--bordure); border-radius: var(--rayon); background: var(--panneau2); overflow: hidden; }
 .examiner-separateur { align-self: stretch; cursor: col-resize; position: relative; touch-action: none; }
 .examiner-separateur::after { content: ''; position: absolute; top: 0; bottom: 0; left: 5px; width: 2px; border-radius: 2px; background: var(--bordure-forte); }
 .examiner-separateur:hover::after, .examiner-separateur:focus-visible::after { background: var(--accent-trait); }
@@ -124,6 +124,10 @@
 .pdf-lien { display: inline-flex; align-items: center; gap: var(--esp-1); color: var(--lien); font-size: var(--fs-menu); }
 .pdf-zoom { display: inline-flex; align-items: center; gap: var(--esp-2); font-variant-numeric: tabular-nums; }
 .pdf-defilement { flex: 1; min-height: 0; overflow: auto; padding: var(--esp-3); cursor: grab; }
+/* Fiche facture : le cadre a la forme d'une feuille A4 (1 sur racine de 2, marges comprises à part), le plus grand possible dans la place restante. */
+.pdf-a4 { flex: 1; min-height: 0; display: flex; justify-content: center; align-items: flex-start; container-type: size; }
+.pdf-a4 > .pdf-defilement { flex: none; box-sizing: border-box; width: min(100cqw, (100cqh - 2 * var(--esp-3)) / 1.4142 + 2 * var(--esp-3)); height: min(100cqh, (100cqw - 2 * var(--esp-3)) * 1.4142 + 2 * var(--esp-3)); scrollbar-gutter: stable; }
+.pdf-pagination { white-space: nowrap; font-size: var(--fs-menu); }
 .pdf-pages { display: flex; flex-direction: column; align-items: center; gap: var(--esp-3); }
 .pdf-page { display: block; max-width: none; background: var(--panneau); box-shadow: var(--ombre); }
 .pdf-indispo { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: var(--esp-2); height: 100%; padding: var(--esp-6); text-align: center; color: var(--texte2); }
