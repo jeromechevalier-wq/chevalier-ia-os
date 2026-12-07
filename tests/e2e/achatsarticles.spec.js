@@ -2099,6 +2099,7 @@ test('C8-1 C8-9 fenêtre Groupe : la courbe porte sur 24 mois (un achat d\'il y 
 
 test('C8-12 Réglages > Achats : « Période de comparaison des prix » 24 mois / 12 mois et la phrase du recalcul ; passer à 12 appelle la porte, le message le confirme, l\'écran Articles suit', async ({ page }, info) => {
   await ouvrirEcran(page, { tables: DONNEES_24() });
+  await expect(page.locator('tr[data-article]').first()).toBeVisible(); // la liste est lue (et, avec elle, les statuts de négociation) avant de partir aux Réglages
   await page.evaluate(() => { location.hash = '#/reglages'; });
   await ouvrirSectionReglages(page, 'Achats');
   const section = page.locator('#reglages-periode-achatsarticles');
@@ -2112,7 +2113,9 @@ test('C8-12 Réglages > Achats : « Période de comparaison des prix » 24 mois 
   expect(await sansDefilementHorizontal(page)).toBe(true);
   await capturer(page, info, 'C8-12-reglage-24');
   const comptes = () => page.evaluate(() => window.__base.etat.lectures.filter((t) => t === 'v_hausses_a_traiter').length);
-  await expect.poll(comptes).toBe(2); // au départ : les deux nombres du menu (« Hausses de prix » et « Négociations ») sont lus avant le geste
+  // Au départ : les nombres du menu, et les statuts de la liste d'articles. Dans cette base factice la lecture des négociations est refusée, donc jamais partagée : 2 ou 3 lectures.
+  await expect.poll(comptes).toBeGreaterThanOrEqual(2);
+  await page.waitForTimeout(500);
   const avant = await comptes();
   await choix.selectOption('12');
   await expect(page.locator('#toasts')).toContainText('Période enregistrée : 12 mois.');
