@@ -306,7 +306,7 @@ describe('S8 fichiers de configuration du site de test (C4, C8)', () => {
     for (const motif of prod.hosting.ignore) assert.ok(test_.hosting.ignore.includes(motif), `${motif} : ignoré en production, il doit l'être sur le test`);
     assert.ok(test_.hosting.ignore.includes('firebase.*.json'), 'firebase.serveur-test.json est couvert par firebase.*.json');
     assert.ok(test_.hosting.ignore.includes('outils/**'), 'connexion-base.exemple.json est couvert par outils/**');
-    assert.equal(test_.functions, undefined, 'le fichier de test ne déploie aucune fonction');
+    assert.deepEqual(test_.functions, prod.functions, 'sans cette section, la porte de test n\'est jamais publiée (la cible « --only » la limite à elle seule)');
     assert.equal(test_.firestore, undefined);
   });
   test('S8.4 firebase.json (production) ne connaît NI le site de test, NI la porte de test, NI le fichier de connexion du site (verrou C8)', () => {
