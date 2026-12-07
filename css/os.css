@@ -694,6 +694,8 @@ html.avec-bandeau-serveur-test :is(.coquille, .zone) { min-height: calc(100dvh -
 @media (max-width: 767px) { .barres-collantes { top: calc(var(--h-bandeaux, 0px) + 56px); } } /* sous la barre du haut des fenêtres étroites */
 /* En-têtes de tableau collants dans la page (hors .zone-tableau, qui les remet à 0) : sous le bandeau et les onglets collés. */
 .coquille { --h-collant-page: calc(var(--h-bandeaux, 0px) + var(--h-barres-postes)); }
+/* Sauts automatiques (raccourcis des Réglages, familles et historique du tableau de bord) : la cible s'arrête sous le bandeau et les onglets collés. */
+.coquille :is(.carte-section, [data-raccourci], .td-famille, .td-bloc-historique) { scroll-margin-top: calc(var(--h-bandeaux, 0px) + var(--h-barres-postes) + var(--esp-4)); }
 
 /* ---------------------------------------------------------------- barre des onglets de travail (P5, spec vues-listes-onglets, dessins 6 à 8) */
 /* Sous la recherche, au-dessus du bandeau et du titre ; une seule ligne ; collée en haut au défilement avec les sous-onglets (A13, conteneur `.barres-collantes`) ; ordinateur seulement.

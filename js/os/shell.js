@@ -615,7 +615,7 @@ export function monterCoquille(racine, compte, { surDeconnexion, apis = new Map(
   history.scrollRestoration = 'manual'; // le retour arrière du navigateur ne doit pas passer avant la hauteur retenue
   // Posé avant l'écouteur qui affiche l'écran (main.js, espace-modules.js) : l'ancien contenu est encore là, la hauteur est juste.
   const surDepart = () => {
-    if (estUnRemplacement()) return;
+    if (estUnRemplacement()) { restauration?.arreter(); return; }
     if (lieu && !restauration?.enCours()) magasinPostes.noterHauteur(lieu.cle, lieu.adresse, window.scrollY); // retour interrompu avant la fin : la hauteur retenue reste
     restauration?.arreter();
     lieu = null;

@@ -290,6 +290,8 @@ textarea.champ-surplace { resize: none; overflow: hidden; min-height: var(--h-ct
 @container feuille (max-width: 760px) {
   .entete-document, .bas-devis { grid-template-columns: minmax(0, 1fr); }
 }
+/* Lignes et ajout amenés à l'écran (déplacer, ajouter) : sous le bandeau, les onglets collés ET la barre du devis. */
+.page-editeur-devis :is(tr[data-id], tr[data-id] [data-champ], .recherche-bordereau) { scroll-margin-top: calc(var(--h-bandeaux, 0px) + var(--h-barres-postes) + var(--h-ctrl) + 2 * var(--esp-3) + var(--esp-4)); }
 @media (max-width: 767px) { .barre-devis { top: 56px; } } /* sous la barre du menu du téléphone */
 
 /* Téléphone (version proposée sans modèle) : une carte par ligne (désignation en haut, puis Qté / Unité / Prix / TVA / Total sur deux rangées), sections en bandes pleine largeur. */

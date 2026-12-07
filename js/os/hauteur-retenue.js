@@ -3,6 +3,9 @@
 
 const DELAI_MAX = 10000;
 const GESTES = ['wheel', 'pointerdown', 'keydown', 'touchstart'];
+const TOUCHES_SEULES = ['Shift', 'Alt', 'AltGraph', 'Control', 'Meta', 'CapsLock'];
+// Liens et commandes des onglets (« N autres » et son menu, croix) : s'ils quittent la page, la navigation arrête elle-même l'attente.
+const COMMANDES_ONGLETS = 'a[href], [data-role$="postes-autres"], [id$="postes-autres"], [data-role="fermer-poste"], [data-role="fermer-sous-poste"]';
 
 /**
  * Rend la hauteur `cible` quand la page est devenue assez longue (le contenu arrive après la navigation). Abandon dès que la personne fait défiler, clique ou tape ;
@@ -20,8 +23,13 @@ export function rendreHauteur(cible, element, { delai = DELAI_MAX } = {}) {
     cancelAnimationFrame(image);
     for (const type of GESTES) window.removeEventListener(type, surGeste, true);
   };
-  // Un appui sur un lien quitte la page : la navigation arrête elle-même l'attente, sans que la hauteur du moment (page encore courte) remplace la hauteur retenue.
-  const surGeste = (e) => { if (e.type === 'pointerdown' && e.target?.closest?.('a[href]')) return; arreter(); };
+  // Un appui sur un lien quitte la page sans que la hauteur du moment (page encore courte) doive remplacer la hauteur retenue.
+  // Un raccourci (Alt, Meta, Ctrl) ou une touche de modification seule n'est pas un geste sur la page.
+  const surGeste = (e) => {
+    if (e.type === 'keydown' && (e.altKey || e.metaKey || e.ctrlKey || TOUCHES_SEULES.includes(e.key))) return;
+    if ((e.type === 'pointerdown' || e.key === 'Enter') && e.target?.closest?.(COMMANDES_ONGLETS)) return;
+    arreter();
+  };
   const essayer = () => {
     if (fini || maximum() < cible) return;
     window.scrollTo(0, cible);

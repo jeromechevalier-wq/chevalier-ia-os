@@ -269,15 +269,22 @@ test('11 (suite) menu des Réglages et Kanban : rien de recouvert ni de trou', a
   await creerPersonne('p1', { nom: 'Contact Essai' });
   await creerAffaire('a1', { titre: 'Affaire d’essai', personneId: 'p1' });
   await demarrer(page, { hauteur: 700 });
+  await aller(page, '#/recherche/resultats/point'); // un onglet ouvert : il reste affiché sur les pages hors famille
+  await expect(onglets(page)).toHaveCount(1);
   await aller(page, '#/reglages');
   await expect(page.locator('.reglages-menu')).toBeVisible();
   await attendreCalme(page);
   await page.evaluate(() => window.scrollTo(0, 400));
-  await expect.poll(async () => (await boite(page, '.reglages-menu')).haut).toBe(16);
+  const barres = await boite(page, CADRE);
+  expect(barres.h).toBeGreaterThan(0);
+  expect(barres.haut).toBe(0);
+  await expect.poll(async () => (await boite(page, '.reglages-menu')).haut).toBe(barres.bas + 16);
   await capture(page, '11-reglages', 700);
   await aller(page, '#/crm/affaires');
   await expect(page.locator('.colonne').first()).toBeVisible();
   await attendreCalme(page);
+  expect((await boite(page, CADRE)).h).toBeGreaterThan(0);
+  expect((await boite(page, '.colonne')).haut).toBeGreaterThanOrEqual((await boite(page, CADRE)).bas);
   expect((await boite(page, '.colonne')).bas).toBeLessThanOrEqual(700);
   await capture(page, '11-kanban', 700);
 });
@@ -305,10 +312,54 @@ test('11 (suite) éditeur de devis défilé avec des onglets : la barre d’acti
 test('11 (suite) application des factures (débranchée, crochet de test) : ni onglets ni bande vide', async ({ page }) => {
   await page.addInitScript(() => { window.__pileFactures = true; });
   await demarrer(page, { hauteur: 700 });
+  await aller(page, '#/recherche/resultats/point'); // un onglet ouvert : il reste affiché sur les pages hors famille
+  await expect(onglets(page)).toHaveCount(1);
   await aller(page, '#/achatsfactures/pile');
   await expect(page.locator('[data-role="appli-factures"]')).toBeVisible();
   await attendreCalme(page);
   expect((await boite(page, CADRE)).h).toBe(0);
   expect((await boite(page, '[data-role="appli-entete"]')).haut).toBe(0);
   await capture(page, '11-appli-factures', 700);
+});
+
+test('8 (suite) un onglet fermé sans être affiché, puis rouvert : en haut', async ({ page }) => {
+  await demarrer(page);
+  await deuxOnglets(page);
+  await defiler(page, 180);
+  await choisir(onglets(page).nth(1));
+  await attendreFacture(page);
+  await page.locator(`${BARRE} [data-role="fermer-poste"]`).first().click();
+  await expect(onglets(page)).toHaveCount(1);
+  await versLaListe(page);
+  await page.locator('tr[data-facture="a1"] td[data-role="date"]').click();
+  await attendreFacture(page);
+  await page.waitForTimeout(300);
+  expect(await y(page)).toBe(0);
+});
+
+test('7 (suite) une touche de modification ou un raccourci pendant l’attente n’annule pas le retour à la hauteur', async ({ page }) => {
+  await demarrer(page);
+  await deuxOnglets(page);
+  await defiler(page, 180);
+  await choisir(onglets(page).nth(1));
+  await attendreFacture(page);
+  await page.evaluate(() => { window.__retard = 2000; });
+  await choisir(onglets(page).first());
+  await page.waitForTimeout(300);
+  await page.keyboard.press('Shift');
+  await page.keyboard.press('Control+a');
+  await attendreFacture(page);
+  await proche(page, 180);
+});
+
+test('11 (suite) saut automatique dans les Réglages : la section s’arrête sous les onglets collés', async ({ page }) => {
+  await demarrer(page, { hauteur: 700 });
+  await aller(page, '#/recherche/resultats/point');
+  await expect(onglets(page)).toHaveCount(1);
+  await aller(page, '#/reglages');
+  await expect(page.locator('.reglages-menu')).toBeVisible();
+  await attendreCalme(page);
+  const m = await page.locator('.coquille .carte-section').nth(1).evaluate((e) => { e.scrollIntoView({ block: 'start' }); return { y: window.scrollY, cible: e.getBoundingClientRect().top, bas: document.querySelector('.barres-collantes').getBoundingClientRect().bottom }; });
+  expect(m.y).toBeGreaterThan(0);
+  expect(m.cible).toBeGreaterThanOrEqual(m.bas);
 });
