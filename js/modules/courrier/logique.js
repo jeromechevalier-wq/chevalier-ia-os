@@ -438,14 +438,15 @@ export function mentionPiece(piece, soeurs) {
 /** Une règle dite en français, avec les mots des Réglages > Courrier (« Si l’objet commence par »). SEULE mise en mots d'une règle : à réutiliser, jamais à recopier. */
 export const regleEnMots = (debutObjet) => `l’objet commence par « ${String(debutObjet).replace(/\s+/g, ' ').trim()} »`;
 /**
- * La règle d'une proposition : { mots } quand son texte est connu, sinon { manque } (la raison, pour le ⓘ). `regles` : les règles ACTIVES (v_courrier_regles_etat), null si la lecture a échoué.
+ * La règle d'une proposition : { mots } quand son texte est connu, sinon { manque } (la raison, pour le ⓘ), avec { texte } quand on sait qu'elle a été retirée. `regles` : les règles ACTIVES (v_courrier_regles_etat), null si la lecture a échoué.
  * Un numéro n'est jamais réutilisé et une règle ne change jamais (on la retire, puis on en ajoute une) : le numéro désigne donc toujours le bon texte.
  */
 export function regleDeProposition(numero, regles) {
   if (numero === null || numero === undefined) return { manque: 'La règle de cette proposition n’est pas connue.' };
   if (!Array.isArray(regles)) return { manque: 'Les règles n’ont pas pu être lues : recharge la page.' };
   const r = regles.find((x) => Number(x?.numero) === numero);
-  if (!r) return { manque: 'Cette règle n’est plus dans les règles actives (Réglages > Courrier) : son texte n’est plus affiché.' };
+  // Absente des règles actives : elle a été retirée (le numéro n'est jamais réutilisé). La seule vue lisible ne donne plus son texte.
+  if (!r) return { texte: 'Règle retirée depuis', manque: 'Elle n’est plus dans les règles actives (Réglages > Courrier) : son texte n’est plus affiché.' };
   return String(r.debut_objet ?? '').trim() ? { mots: regleEnMots(r.debut_objet) } : { manque: 'Le texte de cette règle n’a pas été lu.' };
 }
 
@@ -455,7 +456,7 @@ export function lignesDetail(piece, etiquettes = [], regles = null) {
   const lignes = [];
   if (piece.regleNumero !== null) {
     const regle = regleDeProposition(piece.regleNumero, regles);
-    lignes.push(regle.mots ? `Règle appliquée : ${regle.mots}` : { avant: 'Règle appliquée : ', manque: regle.manque });
+    lignes.push(regle.mots ? `Règle appliquée : ${regle.mots}` : { avant: 'Règle appliquée : ', manque: regle.manque, texte: regle.texte });
   }
   else if (l.proposition) lignes.push('Proposition donnée sans règle.');
   else lignes.push('Aucune règle ne correspondait : pas de proposition.');

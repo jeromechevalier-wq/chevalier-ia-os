@@ -60,7 +60,7 @@ export function zonePiece({ piece, pieces = [], ouvrirLien }) {
     // Feuille agrandie : les flèches ← → la font défiler et ne changent pas de pièce.
     corps.addEventListener('keydown', (e) => {
       const feuille = e.target.closest?.('.pdf-defilement');
-      if ((e.key === 'ArrowLeft' || e.key === 'ArrowRight') && feuille && feuille.scrollWidth > feuille.clientWidth) e.stopPropagation();
+      if ((e.key === 'ArrowLeft' || e.key === 'ArrowRight') && feuille && feuille.querySelector('.pdf-pages')?.offsetWidth > feuille.clientWidth) e.stopPropagation(); // à 100 %, la page tient dans la largeur : les flèches changent de pièce
     });
   } else if (apercu.genre === 'image') {
     void montrerImage();

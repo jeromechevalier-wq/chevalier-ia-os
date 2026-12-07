@@ -109,3 +109,40 @@ test('PJ4 corps court : ni « Tout afficher » ni « Réduire »', async ({ page
   await expect(page.locator('[data-role="corps"]')).toBeVisible();
   await expect(page.locator('[data-action="corps-bascule"]')).toBeHidden();
 });
+
+test('PJ5 flèches sur la feuille : à 200 % elles ne changent pas de pièce ; à 100 % elles changent', async ({ page }) => {
+  await ouvrir(page, 'p1');
+  await expect(apercu(page).locator('canvas.pdf-page').first()).toBeVisible({ timeout: 15000 });
+  for (let i = 0; i < 4; i += 1) await apercu(page).locator('[data-action="zoom-plus"]').click();
+  await expect(apercu(page).locator('[data-action="zoom-100"]')).toHaveText('200 %');
+  const feuille = apercu(page).locator('.pdf-defilement');
+  await feuille.focus();
+  await page.keyboard.press('ArrowRight');
+  await page.waitForTimeout(400);
+  await expect(page).toHaveURL(/courrier\/tri\/p1$/);
+  await apercu(page).locator('[data-action="zoom-100"]').click();
+  await feuille.focus();
+  await page.keyboard.press('ArrowRight');
+  await expect(page).toHaveURL(/courrier\/tri\/p2$/);
+});
+
+test('PJ6 flèches dans le texte de l’e-mail : elles ne changent pas de pièce', async ({ page }) => {
+  await ouvrir(page, 'p1');
+  await page.locator('[data-role="corps"]').focus();
+  await page.keyboard.press('ArrowRight');
+  await page.keyboard.press('ArrowLeft');
+  await page.waitForTimeout(400);
+  await expect(page).toHaveURL(/courrier\/tri\/p1$/);
+});
+
+test('PJ7 le lien « nouvel onglet » est renouvelé à chaque échéance, pas une seule fois', async ({ page }) => {
+  await page.clock.install();
+  await ouvrir(page, 'p1');
+  await expect(apercu(page).getByRole('link', { name: 'Ouvrir le PDF dans un nouvel onglet' })).toBeVisible({ timeout: 15000 });
+  const demandes = () => page.evaluate(() => window.__appels.filter((a) => a.chemin.startsWith('/storage/v1/object/sign/')).length);
+  const depart = await demandes();
+  for (const n of [1, 2]) {
+    await page.clock.fastForward('08:00');
+    await expect.poll(demandes).toBe(depart + n);
+  }
+});

@@ -33,7 +33,7 @@ const cellulePiece = (p) => h('td', { dataset: { libelle: TEXTES.colonnes.piece,
 /** La règle de la proposition, dite en mots ; « – » et ⓘ quand son texte n'est pas connu. */
 function texteRegle(p, regles) {
   const regle = regleDeProposition(p.regleNumero, regles);
-  return h('span', { class: 'courrier-regle' }, regle.mots ?? ['règle : ', valeurManquante(regle.manque, 'Règle')]);
+  return h('span', { class: 'courrier-regle' }, regle.mots ?? (regle.texte ? [regle.texte, ' ', iconeInfo(regle.manque, 'Règle')] : ['règle : ', valeurManquante(regle.manque, 'Règle')]));
 }
 
 /** « Proposition » : la pastille d'étiquette et la règle ; sinon « Pas de proposition » (jamais une case vide). */

@@ -208,6 +208,8 @@ test('PJ3 aperçu de la pièce : PDF et images lus dans la page ; le reste a un 
 test('RG une règle en mots (ceux des Réglages) ; retirée, non lue ou inconnue : une raison, jamais un texte', () => {
   const regles = [{ numero: 3, debut_objet: 'FA-' }];
   assert.deepEqual(regleDeProposition(3, regles), { mots: 'l’objet commence par « FA- »' });
+  assert.equal(regleDeProposition(4, regles).texte, 'Règle retirée depuis');
+  assert.equal(regleDeProposition(3, null).texte, undefined);
   for (const r of [regleDeProposition(4, regles), regleDeProposition(3, null), regleDeProposition(null, regles)]) {
     assert.equal(r.mots, undefined);
     assert.ok(r.manque);

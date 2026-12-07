@@ -45,7 +45,7 @@ export function creerZonePdf({ chemin, lienPdf, nom = { zone: 'Facture en PDF', 
 
   async function demarrer() {
     const mon = ++numero;
-    window.clearTimeout(minuteur);
+    window.clearInterval(minuteur);
     fermerSession();
     if (!chemin) { remplir(racine, message('Aucun PDF pour cette facture.', 'Aucun fichier n’est rattaché à cette facture.', null)); return; }
     remplir(racine, chargementPdf());
@@ -57,7 +57,7 @@ export function creerZonePdf({ chemin, lienPdf, nom = { zone: 'Facture en PDF', 
     }
     if (!vivant || mon !== numero) return;
     // Le lien est renouvelé avant son expiration (pour « Ouvrir dans un nouvel onglet » et pour recharger) ; le document déjà ouvert n'est pas rechargé.
-    minuteur = window.setTimeout(() => { lienPdf(chemin).then((u) => { if (vivant && mon === numero) lien.href = u; }).catch(() => {}); }, RENOUVELLEMENT_MS);
+    minuteur = window.setInterval(() => { lienPdf(chemin).then((u) => { if (vivant && mon === numero) lien.href = u; }).catch(() => {}); }, RENOUVELLEMENT_MS);
     const lien = h('a', { class: 'pdf-lien', href: url, target: '_blank', rel: 'noopener noreferrer' }, icone('external-link', { taille: 16 }), 'Ouvrir le PDF dans un nouvel onglet');
     let pdfjs;
     try { pdfjs = await chargerPdfjs(); } catch {
@@ -69,7 +69,7 @@ export function creerZonePdf({ chemin, lienPdf, nom = { zone: 'Facture en PDF', 
     const tache = pdfjs.getDocument({ url });
     let doc;
     try { doc = await tache.promise; } catch (e) {
-      console.warn("PDF illisible", e?.name, e?.message);
+      console.warn("PDF illisible", e?.name); // jamais le message : il peut contenir le lien signé
       tache.destroy?.();
       if (!vivant || mon !== numero) return;
       remplir(racine, message('Le PDF n’a pas pu être lu.', 'Il est abîmé, introuvable, ou le lien a expiré.', demarrer), h('div', { class: 'pdf-outils' }, lien));
@@ -123,7 +123,7 @@ export function creerZonePdf({ chemin, lienPdf, nom = { zone: 'Facture en PDF', 
           const t = page.render({ canvas: c, viewport: vue });
           rendus.push(t);
           t.promise.catch(() => {});
-        }).catch((e) => { console.warn("PDF page illisible", e?.name, e?.message); if (a && i === 0) surEchec(); });
+        }).catch((e) => { console.warn("PDF page illisible", e?.name); if (a && i === 0) surEchec(); });
       });
     }
 
@@ -214,5 +214,5 @@ export function creerZonePdf({ chemin, lienPdf, nom = { zone: 'Facture en PDF', 
   }
 
   void demarrer();
-  return { element: racine, arreter() { vivant = false; window.clearTimeout(minuteur); fermerSession(); } };
+  return { element: racine, arreter() { vivant = false; window.clearInterval(minuteur); fermerSession(); } };
 }

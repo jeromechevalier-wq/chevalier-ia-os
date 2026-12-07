@@ -370,12 +370,13 @@ test('RG la règle est dite en mots, sans numéro, sur la carte et dans « Déta
   await expect(page.locator('.page-courrier-tri')).not.toContainText('n°');
   await capturer(page, 'RG-regle-en-mots');
 });
-test('RG règle retirée : « – » et ⓘ avec la raison, aucun texte de règle inventé', async ({ page }) => {
+test('RG règle retirée : « Règle retirée depuis » et ⓘ avec la raison, aucun texte de règle inventé', async ({ page }) => {
   await ouvrirTri(page, 'p1', { regles: [] });
-  const manque = page.locator('[data-role="de-raison"] [data-role="donnee-manquante"]');
-  await expect(manque.locator('[role="tooltip"]')).toHaveText('Cette règle n’est plus dans les règles actives (Réglages > Courrier) : son texte n’est plus affiché.');
-  await expect(page.locator('[data-role="de-raison"]')).not.toContainText(/commence|n°/);
+  const raison = page.locator('[data-role="de-raison"]');
+  await expect(raison).toContainText('Règle retirée depuis');
+  await expect(raison.locator('[role="tooltip"]')).toHaveText('Elle n’est plus dans les règles actives (Réglages > Courrier) : son texte n’est plus affiché.');
+  await expect(raison).not.toContainText(/commence|n°/);
   await page.locator('[data-role="detail"] summary').click();
-  await expect(page.locator('[data-role="detail"] [data-role="donnee-manquante"]')).toHaveCount(1);
+  await expect(page.locator('[data-role="detail"]')).toContainText('Règle retirée depuis');
 });
 

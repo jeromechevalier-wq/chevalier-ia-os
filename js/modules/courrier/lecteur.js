@@ -54,6 +54,8 @@ function corpsRepliable(texte) {
   const cadre = h('div', { class: 'courrier-corps', tabIndex: 0, dataset: { role: 'corps' } }, texte);
   const bouton = h('button', { type: 'button', class: 'bouton bouton-petit bouton-discret courrier-corps-bascule', hidden: true, 'aria-expanded': 'false', dataset: { action: 'corps-bascule' } }, TEXTES.toutAfficher);
   let ouvert = false;
+  // Dans le texte, les flèches ← → ne changent pas de pièce.
+  cadre.addEventListener('keydown', (e) => { if (e.key === 'ArrowLeft' || e.key === 'ArrowRight') e.stopPropagation(); });
   const mesurer = () => { if (!ouvert) bouton.hidden = cadre.scrollHeight <= cadre.clientHeight + 1; };
   bouton.addEventListener('click', () => {
     ouvert = !ouvert;

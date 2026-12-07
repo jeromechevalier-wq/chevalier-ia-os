@@ -1,7 +1,7 @@
 // Écran « Courrier » : le TRI d'une pièce (PR 8, spec §5.2, dessins v7-3, v7-4 et v7-5). C'est le gabarit « document → étiquettes » de la PR G branché sur le lecteur d'e-mail.
 // Une seule pièce est montrée (celle de la ligne cliquée), affichée en entier sous les deux cadres (visionneuse.js) ; cliquer le nom d'une autre pièce du même e-mail ouvre son tri. « Valider » écrit le tri de CETTE pièce par la porte `courrier_trier` (le serveur choisit le rangement et le dit) ;
 // l'écran ne décide rien : il affiche le texte et le lien rendus par Achats, ou « Rangé dans Sans suite ». Rien n'est écrit sans « Valider ».
-import { h, remplir, vider, valeurManquante } from '../../os/ui.js';
+import { h, remplir, vider, valeurManquante, iconeInfo } from '../../os/ui.js';
 import { naviguer, lien } from '../../os/router.js';
 import { annoncerCompteur } from '../../os/badges.js';
 import { verifierAcces } from '../../os/acces-base.js';
@@ -26,7 +26,7 @@ const lienResultat = (l) => (l ? { libelle: l.libelle, href: lien(l.route) } : n
 
 /** La zone « Détail » (④) : repliée (HTML natif, sans script), des lignes de texte ; jamais le corps de l'e-mail. */
 function zoneDetail(lignes) {
-  const puce = (t) => h('li', {}, typeof t === 'string' ? t : [t.avant, valeurManquante(t.manque, 'Règle')]);
+  const puce = (t) => h('li', {}, typeof t === 'string' ? t : (t.texte ? [t.texte, ' ', iconeInfo(t.manque, 'Règle')] : [t.avant, valeurManquante(t.manque, 'Règle')]));
   const liste = h('ul', { class: 'courrier-detail-liste' }, lignes.map(puce));
   const element = h('details', { class: 'courrier-detail', dataset: { role: 'detail' } }, h('summary', {}, TEXTES.detail), liste);
   return { element, mettreAJour: (nouvelles) => remplir(liste, nouvelles.map(puce)) };
@@ -150,7 +150,7 @@ export function rendreTri(conteneur, pieceId, { donnees, modulesActifs = null, c
       lecteur: () => lecteurEmail({ piece, soeurs: pieces, adresseReception, ouvrirLien, afficherPiece: versTri }),
       texteErreur: TEXTES.erreurChargement,
       proposition: piece.propositionCode
-        ? { etiquette: piece.propositionCode, libelle: piece.propositionLibelle, ...(regle.mots ? { raison: `d’après la règle : ${regle.mots}` } : { raisonManquante: { avant: 'd’après la règle : ', pourquoi: regle.manque } }) }
+        ? { etiquette: piece.propositionCode, libelle: piece.propositionLibelle, ...(regle.mots ? { raison: `d’après la règle : ${regle.mots}` } : { raisonManquante: { avant: 'd’après la règle : ', pourquoi: regle.manque, texte: regle.texte } }) }
         : { etiquette: null, raison: TEXTES.pasDeProposition2 },
       etiquettes: menu,
       rangement: rang ? { ...rang, lien: lienResultat(rang.lien) } : null,
