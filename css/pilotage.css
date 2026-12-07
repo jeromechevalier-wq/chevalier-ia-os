@@ -7,7 +7,7 @@
 .pilotage-navigation { margin-top: var(--esp-5); overflow-x: auto; }
 .pilotage-actions { display: flex; flex-wrap: wrap; gap: var(--esp-4); }
 .pilotage-grille { display: grid; grid-template-columns: repeat(12, minmax(0, 1fr)); gap: var(--esp-7); }
-.pilotage-section { margin-bottom: var(--esp-9, var(--esp-7)); scroll-margin-top: var(--esp-7); }
+.pilotage-section { margin-bottom: var(--esp-9, var(--esp-7)); scroll-margin-top: calc(var(--h-bandeaux, 0px) + var(--h-barres-postes) + var(--esp-7)); }
 .pilotage-section + .pilotage-section, .pilotage-grille + .pilotage-section { margin-top: var(--esp-9, var(--esp-7)); }
 .pilotage-section-titre { margin: 0 0 var(--esp-3); font-size: var(--fs-section); }
 .pilotage-intro { margin: 0 0 var(--esp-5); }
