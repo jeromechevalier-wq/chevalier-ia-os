@@ -178,7 +178,7 @@ test('B1 un clic sur une ligne d’article groupé ouvre l’onglet de l’artic
   expect(await noms(page)).toEqual([]);
 });
 
-test('B1 (suite) avec un bandeau fixé en haut, la première ligne reste visible : liste des articles (sans puis avec un onglet ouvert) « Comparaison des fournisseurs » et « Factures où il apparaît »', async ({ page }) => {
+test('B1 (suite) avec un bandeau fixé en haut, la première ligne reste visible : liste des articles (sans puis avec un onglet ouvert) « Comparaison des fournisseurs » « Factures où il apparaît » et fenêtre « Article fournisseur »', async ({ page }) => {
   await demarrer(page);
   await attendreListe(page);
   const liste = page.locator('table.tableau-liste-unique:visible').first();
@@ -193,6 +193,10 @@ test('B1 (suite) avec un bandeau fixé en haut, la première ligne reste visible
   await attendreListe(page);
   await expect(onglets(page)).toHaveCount(1);
   await premiereLigneVisible(page, liste, 'liste des articles avec un onglet ouvert');
+  await ligne(page, 'a9').locator('td').nth(2).click(); // un article libre : la fenêtre « Article fournisseur »
+  const dialogue = page.locator('.dialogue-association');
+  await expect(dialogue).toBeVisible();
+  await premiereLigneVisible(page, dialogue.locator('table.tableau').first(), 'fenêtre « Article fournisseur »');
 });
 
 test('B2 la phrase de conclusion dit le moins cher (en lettre) et le trop-payé par an', async ({ page }) => {
