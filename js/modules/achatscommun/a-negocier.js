@@ -32,12 +32,14 @@ export const TEXTES = Object.freeze({
   misDeCote: 'Mis de côté : tu contacteras le fournisseur depuis la table des négociations.',
   contacte: 'Fournisseur contacté : note le résultat quand il aura répondu.',
   refuseeAide: 'Négociation terminée sans nouveau prix : le prix de référence reste celui d’avant.',
-  enregistrer: '✓\u2002Enregistrer', // TOUJOURS ce mot (décision du propriétaire, 03/12/2026) : la fenêtre enregistre le résultat, ou la note seule quand aucun résultat n'est choisi
+  clore: '✓ Clore la négociation', // clore est toujours explicite : le bouton principal dit le prix
+  corrigerPrix: '✓ Corriger le prix', // la même fenêtre sur une négociation déjà terminée
+  garderNote: 'Garder la note, on négocie encore',
+  boutonCloreAuPrix: '✓ Accepter le prix et clore la négociation',
   resultatEnregistre: 'Résultat enregistré',
   noteEnregistree: 'Note enregistrée',
-  titreResultat: 'Résultat',
+  titreResultat: 'Résultat de la négociation',
   questionPrix: 'À quel prix la négociation a-t-elle abouti ?',
-  noteSeule: 'Pas encore de réponse : enregistrer seulement la note',
   prixDecisionNonLu: 'Prix de la décision non lu : négociation ancienne.',
   etatLabel: 'État de la négociation',
   negociationsFacture: 'Négociations de cette facture',
@@ -122,6 +124,9 @@ export function petitsBandeaux(discussionsFacture, alarmes, negociations) {
 export const peutMettreANegocier = (b) => b.genre === 'rouge' && !b.accordIci;
 export const peutNoterResultat = (b) => b.genre === 'orange' && b.variante !== 'refus';
 export const peutChanger = (b) => Boolean(b.discussion) && (b.discussion.etat === 'accord' || b.discussion.etat === 'refusee');
+/** Accepter le prix clôt une négociation ouverte ; « À négocier » remplace une négociation terminée née d'ailleurs (de la même facture, la base ne fait rien : 052). */
+export const negociationEnCoursOuverte = (d) => Boolean(d) && (d.etat === 'a_negocier' || d.etat === 'en_discussion');
+export const remplaceNegociationTerminee = (d, factureId) => Boolean(d) && (d.etat === 'accord' || d.etat === 'refusee') && !(d.facture_origine_id && d.facture_origine_id === factureId);
 /** « La facture n’est pas bloquée… » ne se dit que sur une facture encore « à valider ». */
 export const direPasBloquee = (statut) => statut === 'a_valider';
 
@@ -206,7 +211,12 @@ export function mentionLigne(d, ligne = {}) {
 // ------------------------------------------------------------------ « Accepter le nouveau prix » et « À négocier » : les corps et les messages
 export const TITRE_ACCEPTER_PRIX = 'Accepter le nouveau prix';
 export const confirmationAccepter = (a) => `${prix(a.prix_facture)} devient le prix de référence de cet article, à la place de ${prix(a.prix_reference)}. Tu seras prévenu si une facture le dépasse.`;
-export const messagePrixAccepte = (a) => `Nouveau prix de référence : ${prix(a.prix_facture)}`;
+// Clore une négociation est toujours explicite : accepter le prix ou remplacer une négociation terminée se confirme en le disant.
+export const PHRASE_CLOTURE = 'La négociation sera close, sans retour possible.';
+export const TITRE_CLORE = 'Accepter le prix et clore la négociation';
+export const TITRE_REMPLACER = 'Remettre à négocier';
+export const PHRASE_REMPLACEMENT = 'L’ancienne négociation sera remplacée et ses économies ne compteront plus.';
+export const messagePrixAccepte =(a) => `Nouveau prix de référence : ${prix(a.prix_facture)}`;
 export const MESSAGE_A_NEGOCIER = 'Article fournisseur mis à négocier';
 export const MESSAGE_DEJA_A_NEGOCIER = 'Cet article est déjà dans les négociations.';
 /** Corps de `mettre_a_negocier_ligne` et `accepter_prix_ligne` : la ligne la plus chère de l'article et SON prix, lus dans la base (jamais d'identité). */
@@ -220,7 +230,7 @@ export function lireSaisie(v) {
   return /^-?\d+(\.\d+)?$/.test(s) ? Number(s) : Number.NaN;
 }
 /** Un prix dans une case de saisie : 2 décimales, jusqu'à 4 quand le prix en a plus (jamais arrondi à « 0,00 »). */
-const francais = (n) => (n === null || n === undefined || !Number.isFinite(n) ? '' : n.toFixed(4).replace(/(\.\d\d\d*?)0+$/, '$1').replace('.', ','));
+export const francais = (n) => (n === null || n === undefined || !Number.isFinite(n) ? '' : n.toFixed(4).replace(/(\.\d\d\d*?)0+$/, '$1').replace('.', ','));
 /**
  * Le contexte de la fenêtre pour une négociation `d` (enDiscussion) et, si on l'a, son alarme `a` (unité, écart, noms). Rend :
  * { unite, ecart, dernierPrix, prixPropose, avecFacture, entete, resultatEnCours }.

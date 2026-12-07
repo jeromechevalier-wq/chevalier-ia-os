@@ -7,7 +7,7 @@ import { moisAvant, periodeAchats } from '../achatscommun/periode.js';
 import { arrondiSurcout } from '../achatscommun/ecarts.js';
 import { negociationOuverte } from '../achatscommun/etat-articles.js';
 import { negociationDe } from '../achatscommun/negociations-lignes.js';
-import { pastilleEtat as pastilleEtatDiscussion, discussionDeNegociation } from '../achatscommun/a-negocier.js';
+import { pastilleEtat as pastilleEtatDiscussion, discussionDeNegociation, PHRASE_CLOTURE } from '../achatscommun/a-negocier.js';
 import { prixEnvoye, memePrix, jourParis, jjmm, prenomDe, parQui } from '../achatscommun/qui-quand.js';
 
 /** Les deux décisions proposées, dans l'ordre des boutons. « ⇄ Changer de fournisseur » est RETIRÉ à la demande de Jérôme (30/11/2026 : on gère des achats, pas des
@@ -45,6 +45,19 @@ export function filtresBloquent(filtres, t = undefined) {
 }
 
 const prix = (v, unite) => `${formater(v, 'prix')}${unite ? ` / ${unite}` : ''}`;
+/**
+ * « Accepter » clôt-il une négociation ouverte ? `neg` : la négociation de la décision en cours. Inconnue (pas encore lue, illisible, ou décision toute neuve) :
+ * prudence, une décision « À négocier » est tenue pour ouverte (comme remplaceNegociation, on demande plutôt que de clore sans le dire).
+ */
+export const clotNegociation = (hausse, neg = null) => (neg ? negociationOuverte(neg) : hausse?.decision === 'a_negocier');
+/**
+ * « À négocier » remplace-t-il une négociation terminée (accord ou refus) ? Seulement quand l'article est à revoir : sinon la base ne fait rien (060, double clic).
+ */
+export const remplaceNegociation = (hausse, neg = null) => hausse?.decision === 'a_negocier' && hausse.a_traiter === true
+  && (!neg || neg.etat_discussion === 'accord' || neg.etat_discussion === 'refusee');
+/** La confirmation d'« Accepter le prix et clore la négociation » depuis une carte. */
+export const confirmationCarte = (hausse, unite = '') => `${prix(hausse.prix_dernier, unite)} devient le prix de référence de cet article. ${PHRASE_CLOTURE}`;
+
 /**
  * La phrase au-dessus des boutons quand une décision existe mais que l'article est de nouveau « à décider » : le prix a remonté (dessin validé), sinon le
  * rapprochement a changé (autre référence ou autre coefficient), sinon la décision parle d'un prix sorti de la période de l'espace. Avant elles (partie 2) : le dernier prix

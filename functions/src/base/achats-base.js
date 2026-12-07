@@ -632,7 +632,7 @@ const DETAILS_PAR_ACTION = Object.freeze({
     decision_introuvable: [404, 'Cette négociation n’existe pas (ou plus) : recharge la page.'],
     decision_changee: [409, 'La décision a changé depuis l’affichage (une nouvelle décision a été prise) : recharge la page.'],
     pas_a_negocier: [409, 'Cette hausse n’est pas « À négocier » : il n’y a pas de résultat à noter.'],
-    resultat_inconnu: [400, 'Résultat inconnu : « Accord obtenu » ou « Le fournisseur refuse ».'],
+    resultat_inconnu: [400, 'Résultat inconnu : un prix convenu (obtenu) ou le refus du fournisseur (refuse).'],
     prix_manquant: [400, 'Donne le prix convenu (plus grand que 0).'],
     // Ces deux refus ne viennent que d'une base SANS 052 (depuis 052, l'écran avertit, il ne bloque pas) : leurs phrases restent, avec les mots de l'écran d'aujourd'hui.
     prix_pas_plus_bas: [409, 'Le prix convenu doit être plus bas que le prix de la décision : sinon, choisis « Le fournisseur refuse ».'],

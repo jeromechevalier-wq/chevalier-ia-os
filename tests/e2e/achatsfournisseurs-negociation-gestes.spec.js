@@ -138,7 +138,7 @@ test('N13-resultat : « Noter le résultat » (fenêtre commune) appelle noter_r
   await fenetre.locator('[data-champ="prix-convenu"]').fill('100');
   await page.waitForTimeout(300);
   await page.screenshot({ path: `${DOSSIER}N13-resultat.png`, animations: 'disabled' });
-  await fenetre.getByRole('button', { name: /Enregistrer/ }).click();
+  await fenetre.getByRole('button', { name: /Clore la négociation|Corriger le prix/ }).click();
   await expect(cadre(page).locator('[data-role="ligne-suivi"]')).toHaveCount(1);
   await expect(cadre(page).locator('[data-role="economies-fiche"]')).toBeVisible();
   expect(await actions(page)).toEqual([{ action: 'noter_resultat_decision', corps: { decision_id: 'd-sab', resultat: 'obtenu', prix_obtenu: 100, note: 'Rappeler jeudi' } }]);
@@ -564,7 +564,7 @@ for (const cas of [
     await expect(f.locator('[data-champ="prix-convenu"]')).toHaveValue('4,34');
     if (cas.saisie) await f.locator('[data-champ="prix-convenu"]').fill(cas.saisie);
     await photo(page, `N26-${cas.nom}-fenetre`);
-    await f.getByRole('button', { name: /Enregistrer/ }).click();
+    await f.getByRole('button', { name: /Clore la négociation|Corriger le prix/ }).click();
     await expect(cadre(page).locator('[data-role="ligne-suivi"]')).toHaveCount(1);
     await deplier(page);
     await expect(terminee(page, 'd-sab').locator('[data-role="pastille-terminee"]')).toHaveText('Négociation terminée');
@@ -619,7 +619,7 @@ test('N27-negociations-terminees : cadre replié, puis article, prix obtenu, dat
   const f = page.locator('.dialogue-resultat');
   await expect(f.locator('[data-champ="prix-convenu"]')).toHaveValue('95,00');
   await f.locator('[data-champ="prix-convenu"]').fill('94');
-  await f.getByRole('button', { name: /Enregistrer/ }).click();
+  await f.getByRole('button', { name: /Clore la négociation|Corriger le prix/ }).click();
   await expect.poll(() => actions(page)).toEqual([{ action: 'noter_resultat_decision', corps: { decision_id: 'd-cim', resultat: 'obtenu', prix_obtenu: 94, somme_remboursee: 50, date_fin: '2027-03-31', note: 'Accord par téléphone' } }]);
 });
 
@@ -651,7 +651,7 @@ for (const cas of [{ prix: 4.5, attendu: '4,50' }, { prix: 0.0042, attendu: '0,0
   });
 }
 
-test('N26-prefill sans aucun prix : case vide et « Enregistrer » inactif jusqu’à la saisie', async ({ page }) => {
+test('N26-prefill sans aucun prix : case vide et « Clore la négociation » inactif jusqu’à la saisie', async ({ page }) => {
   const d = ARTICLE_KG({ prix_avant: null });
   d.discussions[1].prix_decision = null;
   d.discussions[1].prix_reference_garde = 3;
@@ -660,7 +660,7 @@ test('N26-prefill sans aucun prix : case vide et « Enregistrer » inactif jusqu
   await bouton(page, 'd-sab', 'noter-resultat').click();
   const f = page.locator('.dialogue-resultat');
   await expect(f.locator('[data-champ="prix-convenu"]')).toHaveValue('');
-  await expect(f.getByRole('button', { name: /Enregistrer/ })).toBeDisabled();
+  await expect(f.getByRole('button', { name: /Clore la négociation|Corriger le prix/ })).toBeDisabled();
   await f.locator('[data-champ="prix-convenu"]').fill('3,9');
-  await expect(f.getByRole('button', { name: /Enregistrer/ })).toBeEnabled();
+  await expect(f.getByRole('button', { name: /Clore la négociation|Corriger le prix/ })).toBeEnabled();
 });
