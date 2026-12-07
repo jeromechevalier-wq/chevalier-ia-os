@@ -65,7 +65,7 @@ export const ACTIONS_PAR_LA_PORTE = Object.freeze({
   marquer_test_facture: 'marquer_test_facture', demarquer_test_facture: 'demarquer_test_facture',
   // PR A75 : « Sans équivalent » (n'existe que par la porte, voir ACTIONS_PORTE_SEULEMENT).
   marquer_sans_equivalent: 'marquer_sans_equivalent',
-  // 040 : « Oublier ce refus » (n'existe que par la porte, voir ACTIONS_PORTE_SEULEMENT).
+  // 040 : « Autoriser l’IA à le reproposer » (n'existe que par la porte, voir ACTIONS_PORTE_SEULEMENT).
   oublier_refus_suggestion: 'oublier_refus_suggestion',
   // 043 (idée 13) : décider d'une hausse de prix (n'existe que par la porte, voir ACTIONS_PORTE_SEULEMENT).
   decider_hausse: 'decider_hausse',

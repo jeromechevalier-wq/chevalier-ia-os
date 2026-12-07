@@ -547,7 +547,7 @@ describe('A75 « Poids € » : colonne « Acheté (12 mois) », classes, tri, f
   })
 })
 
-describe('040 : refus mémorisé (la paire refusée reste connue ; « Oublier ce refus »)', () => {
+describe('040 : refus mémorisé (la paire refusée reste connue ; « Autoriser l’IA à le reproposer »)', () => {
   const mots = (t) => t.trim().split(/\s+/).length
   it('R11 texteRefusePar : toi, un membre connu, une adresse seule, l’assistant, une valeur inexploitable ; jamais plus de 4 mots', () => {
     const membres = [{ email: 'Marie.Durand@exemple.fr', nom: 'Marie Durand' }]
@@ -586,12 +586,12 @@ describe('040 : refus mémorisé (la paire refusée reste connue ; « Oublier ce
     expect(m.get('a1').map((r) => r.article_reference_id)).toEqual(['r2', 'r1'])
     expect(refusParArticle(null).size).toBe(0)
   })
-  it('R12 ligne d’explication, bouton et corps de « Oublier ce refus » (jamais d’identité) ; bulle de succès', () => {
+  it('R12 ligne d’explication, bouton et corps de « Autoriser l’IA à le reproposer » (jamais d’identité) ; bulle de succès', () => {
     const references = [{ id: 'r1', nom: 'Ciment 35 kg' }]
     const r = { article_fournisseur_id: 'a1', article_reference_id: 'r1', refuse_par: 'lea@exemple.fr', refuse_le: '2026-11-30T10:00:00Z', par_ou: 'ecran' }
     expect(ligneRefus(r, { moi: 'lea@exemple.fr', references })).toBe('Refusé par toi le 30/11/2026 : « Ciment 35 kg »')
     expect(ligneRefus({ ...r, article_reference_id: 'rX' }, { moi: 'lea@exemple.fr', references })).toBe('Refusé par toi le 30/11/2026 : « article interne supprimé »')
-    expect(LIBELLE_OUBLIER_REFUS).toBe('Oublier ce refus')
+    expect(LIBELLE_OUBLIER_REFUS).toBe('Autoriser l’IA à le reproposer')
     expect(corpsOubliRefus('a1', 'r1')).toEqual({ article_fournisseur_id: 'a1', article_reference_id: 'r1' })
     expect(Object.keys(corpsOubliRefus('a1', 'r1'))).not.toContain('p_qui')
     expect(TEXTE_REFUS_OUBLIE).toBe('Refus oublié : l’IA pourra reproposer cet article.')

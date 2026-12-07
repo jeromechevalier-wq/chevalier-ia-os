@@ -109,7 +109,7 @@ export async function installerFausseBase(page, { ancienne = true, tables = DONN
         retirerRefus(c.article_fournisseur_id, c.article_reference_id); // 040 : l'annulation archive aussi le refus de la paire
         return { ok: true };
       },
-      // 040 : « Oublier ce refus » archive le refus en cours de la paire ; aucun refus en cours : refus_introuvable (phrase de la porte).
+      // 040 : « Autoriser l’IA à le reproposer » archive le refus en cours de la paire ; aucun refus en cours : refus_introuvable (phrase de la porte).
       oublier_refus_suggestion: (c) => {
         const avant = (tables.v_refus_rapprochements ?? []).length;
         retirerRefus(c.article_fournisseur_id, c.article_reference_id);

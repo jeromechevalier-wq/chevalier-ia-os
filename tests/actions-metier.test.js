@@ -436,7 +436,7 @@ describe('A6 archiver et désarchiver : la porte (Cloud SQL) ou le webhook (Supa
     }
   });
 
-  test('R12 « Oublier ce refus » : /action/oublier_refus_suggestion (Cloud SQL, corps tel quel) ; base Supabase : non_disponible, aucun appel', async () => {
+  test('R12 « Autoriser l’IA à le reproposer » : /action/oublier_refus_suggestion (Cloud SQL, corps tel quel) ; base Supabase : non_disponible, aucun appel', async () => {
     const corps = { article_fournisseur_id: 'a1', article_reference_id: 'r1' };
     const { a, appels, tickets } = monterPorte({ repondre: () => ({ status: 200, corps: { ok: true } }) });
     await a.appelerActionMetier('oublier_refus_suggestion', corps);
