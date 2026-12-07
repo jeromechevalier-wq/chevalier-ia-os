@@ -144,7 +144,7 @@ describe('explications et séparateur', () => {
   test('barre de séparation : bornée à 30–75 %, la colonne de droite garde 320 px', () => {
     expect(bornerPart(10, 1200)).toBe(30);
     expect(bornerPart(90, 1200)).toBeLessThanOrEqual(75);
-    expect(bornerPart(70, 800)).toBeLessThanOrEqual(((800 - 12 - 320) / 800) * 100);
+    expect(bornerPart(70, 800)).toBe(30); // trop étroit pour deux colonnes : l'écran les empile
     expect(partDepuisPosition(600, 0, 1200)).toBe(50);
     expect(lirePartMemorisee(null)).toBe(PART_DEFAUT);
     expect(lirePartMemorisee('abc')).toBe(PART_DEFAUT);

@@ -154,6 +154,9 @@ describe('5. Lecture par code (SIMC)', () => {
     const x = lu.scan.extraction;
     assert.deepEqual([x.lecture, x.avertissements, x.fournisseur.siren, x.destinataire.siren, x.destinataire.nom], ['code', [], SIREN, '123456782', 'CLIENT EXEMPLE']);
     assert.deepEqual(x.bons.map((b) => [b.type, b.numero, b.date, b.chantier, b.premiere_ligne, b.derniere_ligne]), [['BL', '1111-001', '2026-04-08', 'exemple', 1, 3], ['AV', '1111-002', '2026-04-09', 'exemple', 4, 5]]);
+    // « Prix un. » et éco-contribution unitaire imprimés, rangés par position ; le prix enregistré reste le prix net. Mise en page sans « Prix un. » : rien.
+    assert.deepEqual([x.prix_catalogue, x.eco_unitaires, lu.lignes[0].prix_unitaire_ht], [{ 1: 12, 4: 10, 5: 36 }, { 2: 0.5, 3: 0.5 }, 10]);
+    assert.equal(lu.autres[0].scan.extraction.prix_catalogue, undefined);
   });
   test('5.2 un PDF qui n\'est qu\'un relevé : rien à saisir, aucun appel, et l\'écran le dit', async () => {
     const lu = await lire([RELEVE]);

@@ -221,6 +221,23 @@ const colonnesFournisseurs = (lire) => [...COLONNES_FOURNISSEURS, ...COLONNES_FO
 const motifContient = (texte) => `ilike.*${String(texte).replace(/[\\*%_]/g, (c) => `\\${c}`)}*`;
 const camel = (cle) => cle.replace(/_([a-z])/g, (_, l) => l.toUpperCase());
 const versCamel = (objet) => Object.fromEntries(Object.entries(objet).filter(([k]) => !COLONNES_JAMAIS_RENDUES.includes(k)).map(([k, v]) => [camel(k), v]));
+/** { bons: [...] } tiré de l'analyse (jamais rendue entière), seulement s'ils collent aux lignes ; sinon rien. Textes recopiés de la facture : des données. */
+function bonsRendus(extraction, nbLignes) {
+  const bons = Array.isArray(extraction?.bons) ? extraction.bons : [];
+  const texte = (v) => (typeof v === 'string' && v ? v.slice(0, 100) : null);
+  const juste = (b) => b && texte(b.numero) && Number.isInteger(b.premiere_ligne) && Number.isInteger(b.derniere_ligne)
+    && b.premiere_ligne >= 1 && b.derniere_ligne >= b.premiere_ligne - 1 && b.derniere_ligne <= nbLignes;
+  if (!bons.length || !bons.every(juste)) return {};
+  return { bons: bons.map((b) => ({ type: b.type === 'AV' ? 'retour' : 'livraison', numero: texte(b.numero), date: texte(b.date), commande: texte(b.commande), chantier: texte(b.chantier),
+    premiereLigne: b.premiere_ligne, derniereLigne: b.derniere_ligne })) };
+}
+/** Les prix imprimés sur la facture pour cette position (« Prix un. », éco-contribution unitaire), seulement quand la lecture les a relevés. */
+function imprimesRendus(extraction, position) {
+  const lu = (table) => (typeof table?.[position] === 'number' ? table[position] : null);
+  const catalogue = lu(extraction?.prix_catalogue);
+  const eco = lu(extraction?.eco_unitaires);
+  return { ...(catalogue === null ? {} : { prixCatalogueHt: catalogue }), ...(eco === null ? {} : { ecoContributionUnitaireHt: eco }) };
+}
 const contient = (valeurs, recherche) => {
   const q = normaliser(recherche);
   if (!q) return true;
@@ -443,7 +460,9 @@ export function creerAssistantAchats({
       lecture: problemeLecture(f) ? 'a_completer' : 'ok',
       chantier: chantierRendu(chantier),
       agence: agenceRendue(agence),
-      lignes: ctx.lignes.map(versCamel),
+      lignes: ctx.lignes.map((l) => ({ ...versCamel(l), ...imprimesRendus(f.extraction, l.position) })),
+      // Les bons de livraison relevés par la lecture (l'écran les montre en intertitres) ; absent si la lecture n'en a pas relevé.
+      ...bonsRendus(f.extraction, ctx.lignes.length),
       controles: controles.map((c) => ({ id: c.id, titre: c.titre, etat: c.etat, phrase: c.phrase })),
       synthese: synthese(controles),
       alertes: alertesAffichees(controles),

@@ -73,12 +73,12 @@ describe('A4 : textes impersonnels (lecteur : un comptable)', () => {
 describe('séparateur facture / vérifications', () => {
   test('borne entre 30 % et 75 %', () => {
     expect(bornerPart(10, 1440)).toBe(30)
-    expect(bornerPart(95, 1440)).toBe(75)
+    expect(bornerPart(95, 2400)).toBe(75)
     expect(bornerPart(50, 1440)).toBe(50)
   })
-  test('garde 320 px aux vérifications sur un écran étroit', () => {
+  test('garde 580 px aux vérifications : le tableau des lignes se lit en entier (07/12/2026)', () => {
     const p = bornerPart(75, 900)
-    expect((900 * (100 - p)) / 100 - 12).toBeGreaterThanOrEqual(319)
+    expect((900 * (100 - p)) / 100 - 12).toBeGreaterThanOrEqual(579)
   })
   test('valeur invalide : proportion par défaut', () => {
     expect(bornerPart(NaN, 1440)).toBe(PART_DEFAUT)

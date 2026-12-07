@@ -325,7 +325,8 @@ async function lireParCode({ regle, tri, commun, modele, espace, avertissements 
       }
       if (forme.scan.montant_ht !== null && lignesFausses(forme.lignes, forme.scan.montant_ht)) propres.push('somme_lignes_differente_ht');
     }
-    noter(forme, { avertissements: propres, regle, lecture, ...(lecture === 'code' && d.bons.length ? { bons: d.bons } : {}) });
+    noter(forme, { avertissements: propres, regle, lecture, ...(lecture === 'code' && d.bons.length ? { bons: d.bons } : {}),
+      ...(lecture === 'code' && forme.lignes.length === d.lu.lignes.length ? d.imprimes : {}) });   // par position : seulement si aucune ligne n'a été écartée
     resultats.push({ ...forme, avertissements: propres });
   }
   const [premier, ...autres] = resultats;

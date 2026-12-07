@@ -35,7 +35,7 @@ function dates(reste) {
 function ligneDuTableau(c) {
   if (c.length < 3 || !/^\d$/.test(c.at(-1)) || !RE_MONTANT.test(c.at(-2))) return null;
   const commun = { total_ht: nombre(c.at(-2)), code_tva: c.at(-1) };
-  if (/^ECO[ -]?CONTRIBUTION/i.test(c[0])) return { ...commun, designation: c[0], frais: true };
+  if (/^ECO[ -]?CONTRIBUTION/i.test(c[0])) return { ...commun, designation: c[0], frais: true, eco_unitaire: c.length === 4 && RE_MONTANT.test(c[1]) ? nombre(c[1]) : null };
   let i = c.length - 4;
   while (i > 0 && !RE_QUANTITE.test(c[i])) i -= 1;
   if (i < 1 || !RE_MONTANT.test(c.at(-3))) return null;
@@ -43,7 +43,8 @@ function ligneDuTableau(c) {
   const tete = c.slice(0, i).join(' ');
   const ref = /^(\d+) (.*)$/.exec(tete);
   const q = nombre(quantite);   // les quantités imprimées sont positives : un retour (montant négatif) la porte négative
-  return { ...commun, reference: ref?.[1] ?? null, designation: ref?.[2] ?? tete, quantite: commun.total_ht < 0 ? -Math.abs(q) : q, unite, prix_unitaire_ht: nombre(c.at(-3)) };
+  return { ...commun, reference: ref?.[1] ?? null, designation: ref?.[2] ?? tete, quantite: commun.total_ht < 0 ? -Math.abs(q) : q, unite, prix_unitaire_ht: nombre(c.at(-3)),
+    prix_catalogue: i === c.length - 5 && RE_MONTANT.test(c.at(-4)) ? nombre(c.at(-4)) : null };
 }
 
 /** Le bon (de livraison ou de retour) qui ouvre un groupe de lignes. La date « jj/mm » prend l'année de la facture (l'année d'avant si le mois est après celui de la facture). */
@@ -76,6 +77,12 @@ function adresseAgence(rangs) {
   const i = rangs.findIndex((r) => /^MATERIAUX[ |]+SIMC/.test(r));
   const j = rangs.findIndex((r, k) => k > i && r.startsWith('Tel :'));
   return i < 0 || j < 0 || j - i > 6 ? null : sansBarres(rangs.slice(i + 1, j).join(' ')) || null;
+}
+
+/** Ce que le PDF imprime et que la base n'a pas en colonne, rangé par position de ligne (1 à n) : « Prix un. » et le montant unitaire d'une éco-contribution. Aucun calcul ne s'en sert. */
+function imprimesDe(lignes) {
+  const parPosition = (cle) => Object.fromEntries(lignes.flatMap((l, i) => (typeof l[cle] === 'number' ? [[i + 1, l[cle]]] : [])));
+  return Object.fromEntries([['prix_catalogue', parPosition('prix_catalogue')], ['eco_unitaires', parPosition('eco_unitaire')]].filter(([, v]) => Object.keys(v).length));
 }
 
 /** UN document (toutes ses pages) → ce que `mettreEnForme` attend, plus les bons et le nombre de rangées chiffrées non comprises. */
@@ -111,11 +118,11 @@ function lireDocument(numero, pages) {
   const iban = /IBAN[ |:-]*(FR\d{2}(?: ?[0-9A-Z]{4}){5} ?[0-9A-Z]{3})/.exec(tout)?.[1] ?? null;
   const avoir = /\bAVOIR\b/.test(entete) || (ht !== undefined && nombre(ht) < 0);
   return {
-    numero, avoir, bons, nonComprises,
+    numero, avoir, bons, nonComprises, imprimes: imprimesDe(lignes),
     lu: {
       fournisseur: 'MATERIAUX SIMC', adresse_fournisseur: adresseAgence(pages[0].rangs), siret: siret ? `${SIREN}${siret[1]}` : null, numero, date, echeance, iban,
       total_ht: ht === undefined ? null : nombre(ht), total_tva: tva, total_ttc: ttc === undefined ? null : nombre(ttc), destinataire: destinataire(rangs),
-      lignes: lignes.map(({ code_tva, ...l }) => ({ ...l, taux_tva: taux[code_tva] ?? null })),
+      lignes: lignes.map(({ code_tva, prix_catalogue, eco_unitaire, ...l }) => ({ ...l, taux_tva: taux[code_tva] ?? null })),
     },
   };
 }

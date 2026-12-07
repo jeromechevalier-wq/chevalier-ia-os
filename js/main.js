@@ -1,5 +1,6 @@
 // Démarrage de Chevalier IA OS.
 import { demarrerPwa } from './os/pwa.js';
+import { surveillerTableaux } from './os/tableaux-ajustes.js';
 import { appliquerTheme, afficherConnexion, monterCoquille, ESPACE_RACINE, espaceRacineAffiche, nommerOngletMaison } from './os/shell.js';
 import { surveillerCompte, connecter, deconnecter, preparerCrm, MESSAGE_REFUS } from './os/auth.js';
 import { MESSAGE_PUBLIC_ABSENT, MESSAGE_PANNE_REGLAGES, configurationNeutre, modulesEcranBrut, modulesMasquesEcranBrut, besoinsEcranBrut } from './os/comptes-maison.js';
@@ -40,6 +41,7 @@ import { saisieDeRoute } from './os/recherche-logique.js';
 repere('noyau'); // js/main.js démarre : tous les fichiers du noyau sont arrivés (repères du chargement : js/os/reperes.js)
 appliquerTheme(lirePreference('theme', 'sombre'));
 demarrerPwa();
+surveillerTableaux();
 afficherBandeauServeurTest(); // serveur de test (PR 2, 06/12/2026) : bandeau permanent sur le site de test, jamais sur la production
 afficherBandeauOrdinateur(); // pas de version téléphone (01/12/2026) : sur un petit écran tactile, rappel « zoome avec deux doigts », chez Jérôme comme chez les clients
 
