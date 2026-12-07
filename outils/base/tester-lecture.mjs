@@ -91,7 +91,8 @@ try {
     return { texte: ia.mode === 'illisible' ? 'ceci n\'est pas du JSON' : (ia.reponse ?? reponseIA()), jetons_entree: 1000, jetons_sortie: 200, cout_dollars: 0.01, duree_ms: 5, id: `gen-essai-${ia.appels}-${randomUUID().slice(0, 8)}`, modele };
   } }; };
   const journal = [];
-  const service = lc.creerServiceLecture({ lireConfiguration: configuration, ouvrirConnexion: ouvrir, stockage, lireSecret: async () => 'cle-fausse-de-test', modele: 'exemple/modele-de-lecture', creerClient, journal: (e) => journal.push(e) });
+  const service = lc.creerServiceLecture({ lireConfiguration: configuration, ouvrirConnexion: ouvrir, stockage, lireSecret: async () => 'cle-fausse-de-test', modele: 'exemple/modele-de-lecture', creerClient, journal: (e) => journal.push(e),
+    chercherEntreprise: async () => ({ disponible: true, trouve: true, actif: true, nom: 'ENTREPRISE INVENTEE' }) });
   const ECRAN = { voie: 'navigateur', email: 'lea@exemple.test' };
 
   // ————— Les fiches : un scan « courriel:courrier » comme le range la porte d'Achats (rôle porte, voie de l'écran), et son fichier.
@@ -179,6 +180,30 @@ try {
     assert.equal(reglage(), 'n8n');
     await assert.rejects(achats.executer({ voie: 'navigateur', email: 'lea@exemple.test' }, { action: 'regler_lecture_factures_moteur', moteur: 'notre_code' }), (e) => e.code === 'moteur_lecture_reserve');
     assert.equal(reglage(), 'n8n');
+  });
+
+  await verifier('069 un PDF à deux documents : une fiche chacun avec ses lignes ; rejoué, rien de doublé ; un document déjà connu n\'est pas ajouté', async () => {
+    remettre();
+    const SIREN = (await import(pathToFileURL(path.join(RACINE_DEPOT, 'functions/src/base/lecture-factures/fournisseurs/simc.js')))).default.sirens[0];
+    const doc = (numero) => [['SAS MATERIAUX | SIMC SAS', `RCS VILLE | ${SIREN} 00011`, `11111 | ${numero} | 30 AVRIL | 2026 | 31/05/26 | 1`, 'Ref.art. | Designation | Quantite | UF | Prix net Montant HT Tva',
+      '1001 SAC INVENTE | 10 U | 10,00 | 100,00 | 1', `TOTAL HT = 100,00`, '11111 | (1) TVA | 20.00%x | 100,00= | 20,00 TVA=20,00', `${numero} | 120,00 EUR`]];
+    const deux = Buffer.from(pdf({ rangees: [...doc('900000001'), ...doc('900000002')] }));
+    const a = nouveauScan({ fichier: deux });
+    const bilan = await service.routine();
+    assert.equal(bilan.lus, 1, JSON.stringify(bilan));
+    assert.equal(ia.appels, 0, 'lecture par code');
+    const fiches = () => admin("select string_agg(numero_normalise || ':' || id, ',' order by numero_normalise) from public.factures_identite where numero_normalise in ('900000001', '900000002')");
+    const [un, second] = fiches().split(',').map((x) => x.split(':')[1]);
+    assert.equal(un, a.fiche);
+    assert.equal(lignesDe(un), 1); assert.equal(lignesDe(second), 1);
+    assert.equal(admin(`select string_agg(distinct extraction -> 'annuaire' ->> 'denomination', ',') from public.factures_scans where source_nom = 'lecture:courrier' and facture_id in ('${un}', '${second}')`), 'ENTREPRISE INVENTEE', 'annuaire rangé avec chaque document');
+    assert.equal(admin(`select source_ref from public.factures_scans where facture_id = '${second}'`), `${a.id}/1/2`);
+    assert.equal(admin(`select count(*) from public.factures where id = '${second}'`), '1', 'la seconde fiche est visible');
+    assert.equal((await service.routine()).rien, true, 'rejouée : rien');
+    const b = nouveauScan({ fichier: deux });
+    await service.routine();
+    assert.equal(lecturesDe(b.id), 1, 'le second envoi : sa fiche (doublon signalé par le contrôle), aucun document suivant ajouté');
+    assert.equal(nb("select count(*) from public.factures_identite where numero_normalise = '900000002'"), 1);
   });
 
   // ————— 7b.13 : l'écran lance la lecture sans attendre la routine
@@ -318,7 +343,7 @@ try {
       ia.refus = null; ia.delais = [];
       await service.routine();
       assert.deepEqual([lecturesDe(a.id), commencees(a.id)], [1, 1]);
-      assert.deepEqual(ia.delais, [60_000], 'délais de la routine');
+      assert.deepEqual(ia.delais, [120_000], 'délais de la routine');
       assert.ok(nb("select count(*) from public.couts_ia where espace_id = 'esp-g' and etape = 'controle' and cle_fiche is null") >= 1, 'le contrôle a sa ligne de coût');
       const b = nouveauScan();
       ia.delais = [];

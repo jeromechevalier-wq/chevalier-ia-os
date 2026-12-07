@@ -24,6 +24,7 @@ import { ACTION_LANCER_LECTURE } from './achats-pont-courrier.js';
 import { lireFacture, ErreurIaTransitoire, MODELE_LECTURE_FACTURES, MODELE_SECOURS_FACTURES } from './lecture-factures/moteur.js';
 import { creerClientIA, STATUTS_REFUS } from './lecture-factures/client-ia.js';
 import { dollarsEnEuros, TAUX_DOLLAR_EN_EURO, TAUX_DOLLAR_EN_EURO_DATE } from './lecture-factures/conversion.js';
+import { identiteDestinataire } from '../../partage/achats-identite.js';
 import { randomUUID } from 'node:crypto';
 
 export const MESSAGE_ACCES_REFUSE = 'Accès à la base refusé.';
@@ -75,6 +76,12 @@ const SQL_DERNIER_ESSAI = `select l.essai, (clock_timestamp() - l.le) < interval
 const SQL_COMMENCEE = 'insert into public.factures_lectures_courrier (scan_id, essai, geste) values ($1, $2, \'commencee\')';
 const SQL_SCAN_LECTURE = 'insert into public.factures_scans (source_nom, source_ref, facture_id, fichier_path, piece_jointe, fournisseur, numero, date_facture, montant_ht, montant_tva, montant_ttc, type_document, extraction, extraction_erreur) '
   + 'values (\'lecture:courrier\', $1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12::jsonb, $13)';
+// Plusieurs documents dans un même PDF (migration 069) : sans elle, rien n'est tenté et la fiche du PDF le signale.
+const SQL_PLUSIEURS = 'select to_regprocedure(\'public.lecture_plusieurs_documents()\') is not null as ok';
+const SQL_DEJA_LA = 'select i.id from public.factures_identite i, public.cles_facture($1::jsonb, $2) k where i.fournisseur_siren = k.siren and i.numero_normalise = k.numero_normalise limit 1';
+// Le document suivant d'un PDF : sans fiche (la base la crée), référence « <scan du tri>/<essai>/<rang du document> ».
+const SQL_SCAN_SUIVANT = 'insert into public.factures_scans (source_nom, source_ref, fichier_path, piece_jointe, fournisseur, numero, date_facture, montant_ht, montant_tva, montant_ttc, type_document, extraction) '
+  + 'values (\'lecture:courrier\', $1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11::jsonb) returning facture_id';
 const SQL_LIGNES = 'select public.remplacer_lignes_facture($1, $2::jsonb, $3, null) as n';
 const SQL_COUT = 'insert into public.couts_ia (courriel_id, cle_fiche, piece_jointe, workflow, etape, declencheur, nb_elements, modele, jetons_entree, jetons_sortie, cle_openrouter, cout_eur, taux_usd_eur, date_taux, source_nom, source_ref) '
   + 'values (null, $1, $2, \'lecture-factures\', $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, \'openrouter\', $13)';
@@ -102,7 +109,7 @@ function traduire(e) {
  */
 export function creerServiceLecture({
   lireConfiguration, ouvrirConnexion, stockage, lireSecret, modele = MODELE_LECTURE_FACTURES, modeleSecours = MODELE_SECOURS_FACTURES,
-  creerClient = ({ cle }) => creerClientIA({ cle }), maintenant = Date.now, journal = () => {},
+  creerClient = ({ cle }) => creerClientIA({ cle }), maintenant = Date.now, journal = () => {}, lireIdentite = null, chercherEntreprise = null,
 }) {
   if (!stockage || typeof stockage.lire !== 'function') throw new TypeError('creerServiceLecture : stockage.lire est obligatoire');
   if (typeof lireSecret !== 'function') throw new TypeError('creerServiceLecture : lireSecret est obligatoire');
@@ -143,6 +150,54 @@ export function creerServiceLecture({
   };
 
   /**
+   * Les documents 2, 3... d'un même PDF : une fiche chacun, dans la MÊME transaction que le premier (tout ou rien ; rejouée, la lecture est déjà là : rien de doublé).
+   * Un document dont le fournisseur et le numéro sont déjà une facture n'est pas ajouté. Sans la migration 069, aucun n'est ajouté et la première fiche les liste (jamais de perte silencieuse).
+   */
+  async function ecrireSuivants(cx, scan, essai, lu) {
+    if (!(await cx.interroger(SQL_PLUSIEURS)).rows[0]?.ok) {
+      lu.scan.extraction.avertissements = [...(lu.scan.extraction.avertissements ?? []), 'documents_non_saisis'];
+      lu.scan.extraction.documents_non_saisis = lu.autres.map(({ scan: d }) => ({ numero: d.numero, date: d.date_facture, total_ht: d.montant_ht, type_document: d.type_document }));
+      return;
+    }
+    for (const [i, { scan: d, lignes }] of lu.autres.entries()) {
+      const extraction = JSON.stringify(d.extraction);
+      if ((await cx.interroger(SQL_DEJA_LA, [extraction, d.numero])).rows.length) continue;
+      const fiche = (await cx.interroger(SQL_SCAN_SUIVANT, [`${scan.id}/${essai}/${i + 2}`, scan.fichier_path, scan.piece_jointe,
+        d.fournisseur, d.numero, d.date_facture, d.montant_ht, d.montant_tva, d.montant_ttc, d.type_document, extraction])).rows[0].facture_id;
+      if (lignes.length) await cx.interroger(SQL_LIGNES, [fiche, JSON.stringify(lignes), UTILISATEUR_ROBOT_LECTURE]);
+    }
+  }
+
+  /** L'identité de l'espace (SIREN, SIRET), pour ne jamais la prendre pour celle d'un fournisseur. Illisible : null, la lecture continue. */
+  async function identiteEspace() {
+    if (typeof lireIdentite !== 'function') return null;
+    try {
+      const { fiche, ancien } = await lireIdentite();
+      const i = identiteDestinataire(fiche, ancien);
+      return i ? { siren: i.siren ?? null, siret: i.siret ?? null } : null;
+    } catch { return null; }
+  }
+
+  /**
+   * L'annuaire officiel (le contrôle « SIRET du fournisseur » le lit dans `extraction.annuaire`) : après la lecture, hors de toute transaction, une fois par numéro. Délai court (4 s) ;
+   * une panne se range « non disponible » (contrôle « non contrôlé ») : elle ne bloque rien et n'use aucun essai.
+   */
+  async function ajouterAnnuaire(lu) {
+    if (!lu.ok || typeof chercherEntreprise !== 'function') return;
+    const vus = new Map();
+    for (const { scan: s } of [lu, ...(lu.autres ?? [])]) {
+      const f = s.extraction.fournisseur;
+      const numero = f?.siret ?? f?.siren;
+      if (!numero) continue;
+      if (!vus.has(numero)) vus.set(numero, await Promise.resolve().then(() => chercherEntreprise(numero)).catch(() => null));
+      const r = vus.get(numero);
+      s.extraction.annuaire = r?.disponible
+        ? { interroge: true, disponible: true, trouve: r.trouve === true, actif: r.actif ?? null, denomination: r.nom ?? null }
+        : { interroge: true, disponible: false };
+    }
+  }
+
+  /**
    * Étape 3 : les coûts d'abord, dans LEUR transaction (payés, donc notés quoi qu'il arrive ensuite), puis le scan de lecture et les lignes.
    * Rend 'lue', 'deja_lue' (une lecture a été écrite entre-temps) ou 'decidee' (la facture n'est plus « À valider ») : dans ces deux cas ni scan ni lignes.
    */
@@ -153,6 +208,7 @@ export function creerServiceLecture({
       if ((await cx.interroger(SQL_LUE, [scan.id])).rows[0]?.lue) return 'deja_lue';
       if ((await cx.interroger(SQL_STATUT, [scan.facture_id])).rows[0]?.statut !== 'a_valider') return 'decidee';
       const s = lu.ok ? lu.scan : null;
+      if (lu.ok && lu.autres?.length) await ecrireSuivants(cx, scan, essai, lu);
       await cx.interroger(SQL_SCAN_LECTURE, [`${scan.id}/${essai}`, scan.facture_id, scan.fichier_path, scan.piece_jointe,
         s?.fournisseur ?? null, s?.numero ?? null, s?.date_facture ?? null, s?.montant_ht ?? null, s?.montant_tva ?? null, s?.montant_ttc ?? null, s?.type_document ?? 'facture',
         s ? JSON.stringify(s.extraction) : null, lu.ok ? null : String(lu.erreur).slice(0, 300)]);
@@ -201,13 +257,14 @@ export function creerServiceLecture({
     try {
       const f = await stockage.lire(config.bucket, `factures/${scan.fichier_path}`);
       if (!f || !f.contenu || f.contenu.length === 0) throw new ErreurIaTransitoire('fichier introuvable', []);
-      lu = await lireFacture({ fichier: { nom: 'facture.pdf', octets: new Uint8Array(f.contenu) }, modele, modeleSecours, delais, client });
+      lu = await lireFacture({ fichier: { nom: 'facture.pdf', octets: new Uint8Array(f.contenu) }, modele, modeleSecours, delais, client, espace: await identiteEspace() });
     } catch (e) {
       if (!(e instanceof ErreurIaTransitoire)) throw e;
       // Aucune lecture écrite : la ligne « commencée » reste, la routine fera l'essai suivant. Seul le coût d'un premier appel qui avait répondu est noté.
       await noterCouts(config, scan, r.essai, e.appels, declencheur, null);
       return { resultat: 'a_reessayer', statut: e.statut ?? null };
     }
+    await ajouterAnnuaire(lu);
     const ecrit = await ecrire(config, scan, r.essai, lu, declencheur);
     return { resultat: ecrit === 'lue' && !lu.ok ? 'lue_en_erreur' : ecrit, secours: lu.secours === true };
   }

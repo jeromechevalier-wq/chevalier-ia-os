@@ -1,0 +1,156 @@
+// ======================================================================================================
+// CODE SPÉCIFIQUE AU FOURNISSEUR SIMC (matériaux de construction) : ne concerne AUCUNE autre facture.
+// Décision du propriétaire (07/12/2026) : du code propre à un fournisseur est accepté s'il est clairement repéré, un fichier par fournisseur, dans ce dossier.
+// Le texte de ses factures est très régulier : `lire` les lit PAR CODE, sans IA. Si les lignes ne retombent pas sur le total HT au centime, le moteur demande une relecture à l'IA et le signale.
+// Constats sur ses factures : un PDF peut porter plusieurs factures ou avoirs, et un relevé (jamais une facture) ; pages blanches entre les pages ; une ligne par éco-contribution ;
+// sous certaines lignes, une conversion « (10 ML a 10,00 E) » ; retours (montant négatif) ; un « FRAIS FIXE » en pied, hors du tableau, compris dans le total HT ; un ou deux taux de TVA ;
+// deux mises en page (avec ou sans la colonne « Prix un. »). Le SIREN ci-dessous est celui du fournisseur, imprimé sur ses factures (donnée publique).
+// L'entrée de `lire` : les pages, chacune étant la liste de ses rangées de texte, les cellules séparées par « | » (voir pdf.js).
+// ======================================================================================================
+
+const SIREN = '339445868';
+const MOIS = ['JANVIER', 'FEVRIER', 'MARS', 'AVRIL', 'MAI', 'JUIN', 'JUILLET', 'AOUT', 'SEPTEMBRE', 'OCTOBRE', 'NOVEMBRE', 'DECEMBRE'];
+const MONTANT = '-?(?:\\d[\\d ]*)?,\\d+';
+const RE_MONTANT = new RegExp(`^${MONTANT}$`);
+const RE_QUANTITE = /^(-?(?:\d[\d ]*)?,?\d+) ([A-Z][A-Z0-9]{0,3})$/;
+const RE_ENTETE = /^\d{3,8} \| (\d{9}) \| (.*)$/;
+const RE_BON = /^(\d{2})\/(\d{2}) (BL|AV) No[ |]+(\d+(?:-\d+)?)(.*)$/;
+const RE_FIN_DU_TABLEAU = /^(ESCOMPTE PAIEMENT|NOTRE RIB|SIMPLE, PRATIQUE|FRAIS FIXE)|TOTAL HT =/;
+
+const nombre = (s) => Number(String(s).replace(/\s/g, '').replace(',', '.'));
+const cellules = (rang) => rang.split('|').map((c) => c.trim());
+const sansBarres = (s) => String(s ?? '').replace(/\s*\|\s*/g, ' ').replace(/\s+/g, ' ').trim();
+const sansAccents = (s) => s.normalize('NFD').replace(/[̀-ͯ]/g, '');
+const iso = (a, m, j) => `${a}-${String(m).padStart(2, '0')}-${String(j).padStart(2, '0')}`;
+
+/** La date et l'échéance écrites sur la rangée d'en-tête : « 30 AVRIL | 2026 ... | 31/05/26 | 1 ». */
+function dates(reste) {
+  const m = /(\d{1,2})[ |]+([A-ZÉÈÛ]+)[ |]*(\d{4})/.exec(reste);
+  const mois = m ? MOIS.indexOf(sansAccents(m[2])) + 1 : 0;
+  const e = [...reste.matchAll(/(\d{2})\/(\d{2})\/(\d{2})/g)].pop();
+  return { date: mois ? iso(m[3], mois, m[1]) : null, echeance: e ? iso(`20${e[3]}`, e[2], e[1]) : null };
+}
+
+/** Une rangée du tableau : article (« réf désignation | quantité unité | [prix un.] | prix net | montant | TVA ») ou éco-contribution (« ECO CONTRIBUTION | unitaire | montant | TVA »). Sinon null. */
+function ligneDuTableau(c) {
+  if (c.length < 3 || !/^\d$/.test(c.at(-1)) || !RE_MONTANT.test(c.at(-2))) return null;
+  const commun = { total_ht: nombre(c.at(-2)), code_tva: c.at(-1) };
+  if (/^ECO[ -]?CONTRIBUTION/i.test(c[0])) return { ...commun, designation: c[0], frais: true };
+  let i = c.length - 4;
+  while (i > 0 && !RE_QUANTITE.test(c[i])) i -= 1;
+  if (i < 1 || !RE_MONTANT.test(c.at(-3))) return null;
+  const [, quantite, unite] = RE_QUANTITE.exec(c[i]);
+  const tete = c.slice(0, i).join(' ');
+  const ref = /^(\d+) (.*)$/.exec(tete);
+  const q = nombre(quantite);   // les quantités imprimées sont positives : un retour (montant négatif) la porte négative
+  return { ...commun, reference: ref?.[1] ?? null, designation: ref?.[2] ?? tete, quantite: commun.total_ht < 0 ? -Math.abs(q) : q, unite, prix_unitaire_ht: nombre(c.at(-3)) };
+}
+
+/** Le bon (de livraison ou de retour) qui ouvre un groupe de lignes. La date « jj/mm » prend l'année de la facture (l'année d'avant si le mois est après celui de la facture). */
+function bon(m, dateFacture) {
+  const [, jour, mois, type, numero, reste] = m;
+  const annee = dateFacture ? Number(dateFacture.slice(0, 4)) - (Number(mois) > Number(dateFacture.slice(5, 7)) ? 1 : 0) : null;
+  const commande = /V\/commande (.*?)(?:Chantier :|$)/.exec(reste);
+  const chantier = /Chantier : (.*)$/.exec(reste);
+  return {
+    type, numero, date: annee ? iso(annee, mois, jour) : null,
+    commande: commande ? sansBarres(commande[1]).slice(0, 100) || null : null,
+    chantier: chantier ? sansBarres(chantier[1]).slice(0, 100) || null : null,
+  };
+}
+
+/** Le SIRET imprimé en tête, côté client (« No Siret (FR) : ... ») : 14 chiffres, ou un SIREN précédé de cinq zéros sur les anciennes mises en page. */
+function destinataire(rangs) {
+  const siret = rangs.map((r) => /^No Siret \(FR\) : ([\d |]+)$/.exec(r)?.[1].replace(/\D/g, '')).find(Boolean) ?? null;
+  const i = rangs.findIndex((r) => /\/ Fax :[ |\d]*\| [^|\d]/.test(r));
+  const nom = i < 0 ? null : /\/ Fax :[ |\d]*\| ([^|\d][^|]*)/.exec(rangs[i])[1].trim();
+  // Son adresse : la rangée sous son nom, puis la rangée « code postal ville » (celle du fournisseur est coupée en cellules, pas la sienne).
+  const ville = i < 0 ? null : rangs.slice(i + 1, i + 6).find((r) => /^\d{5} [^|]+$/.test(r)) ?? null;
+  const adresse = ville ? [...new Set([rangs[i + 1], ville])].join(' ') : null;
+  const ancien = siret?.length === 14 && siret.startsWith('00000');
+  return { nom, adresse, siret: ancien ? null : siret, siren: ancien ? siret.slice(5) : null };
+}
+
+/** L'adresse de l'agence qui facture : les rangées entre « MATERIAUX | SIMC <agence> » et « Tel : ». */
+function adresseAgence(rangs) {
+  const i = rangs.findIndex((r) => /^MATERIAUX[ |]+SIMC/.test(r));
+  const j = rangs.findIndex((r, k) => k > i && r.startsWith('Tel :'));
+  return i < 0 || j < 0 || j - i > 6 ? null : sansBarres(rangs.slice(i + 1, j).join(' ')) || null;
+}
+
+/** UN document (toutes ses pages) → ce que `mettreEnForme` attend, plus les bons et le nombre de rangées chiffrées non comprises. */
+function lireDocument(numero, pages) {
+  const rangs = pages.flatMap((p) => p.rangs);
+  const entete = pages[0].entete;
+  const { date, echeance } = dates(entete);
+  const lignes = [];
+  const bons = [];
+  let nonComprises = 0;
+  for (const p of pages) {
+    let dedans = false;
+    for (const rang of p.rangs) {
+      if (rang.startsWith('Ref.art.')) { dedans = true; continue; }
+      if (RE_FIN_DU_TABLEAU.test(rang)) { dedans = false; continue; }
+      if (!dedans || /^\(.* a .*E\)$/.test(rang)) continue;   // la conversion « (10 ML a 10,00 E) » n'est pas une ligne
+      const b = RE_BON.exec(rang);
+      if (b) { bons.push({ ...bon(b, date), premiere_ligne: lignes.length + 1, derniere_ligne: lignes.length }); continue; }
+      const ligne = ligneDuTableau(cellules(rang));
+      if (!ligne) { if (/,\d\d \| \d$/.test(rang)) nonComprises += 1; continue; }
+      lignes.push(ligne);
+      if (bons.length) bons.at(-1).derniere_ligne = lignes.length;
+    }
+  }
+  const tout = rangs.join('\n');
+  const taux = {}; let tva = null;
+  for (const m of tout.matchAll(/\((\d)\) TVA[ |]+([\d.]+)%x[ |]+-?[\d ]*,\d\d=[ |]+(-?[\d ]*,\d\d)/g)) { taux[m[1]] = Number(m[2]); tva = Math.round(((tva ?? 0) + nombre(m[3])) * 100) / 100; }
+  const ht = new RegExp(`TOTAL HT = (${MONTANT})`).exec(tout)?.[1];
+  const ttc = [...tout.matchAll(/(-?\d[\d ]*,\d\d) EUR\b/g)].pop()?.[1];
+  const fixe = new RegExp(`FRAIS FIXE[ |]+(${MONTANT}) E[ |]*\\((\\d)\\)`).exec(tout);
+  if (fixe) lignes.push({ designation: 'FRAIS FIXE', total_ht: nombre(fixe[1]), code_tva: fixe[2], frais: true });
+  const siret = new RegExp(`${SIREN.slice(0, 3)} ?${SIREN.slice(3, 6)} ?${SIREN.slice(6)} ?(\\d{5})(?!\\d)`).exec(tout);
+  const iban = /IBAN[ |:-]*(FR\d{2}(?: ?[0-9A-Z]{4}){5} ?[0-9A-Z]{3})/.exec(tout)?.[1] ?? null;
+  const avoir = /\bAVOIR\b/.test(entete) || (ht !== undefined && nombre(ht) < 0);
+  return {
+    numero, avoir, bons, nonComprises,
+    lu: {
+      fournisseur: 'MATERIAUX SIMC', adresse_fournisseur: adresseAgence(pages[0].rangs), siret: siret ? `${SIREN}${siret[1]}` : null, numero, date, echeance, iban,
+      total_ht: ht === undefined ? null : nombre(ht), total_tva: tva, total_ttc: ttc === undefined ? null : nombre(ttc), destinataire: destinataire(rangs),
+      lignes: lignes.map(({ code_tva, ...l }) => ({ ...l, taux_tva: taux[code_tva] ?? null })),
+    },
+  };
+}
+
+/**
+ * Les pages d'un PDF → { documents, releve, pagesInconnues }. Un document par numéro (dans l'ordre du PDF) ; `releve` : vrai si le PDF porte des pages de relevé (elles ne sont jamais des factures) ;
+ * `pagesInconnues` : numéros des pages qui portent des montants sans en-tête reconnu (à signaler : rien ne doit se perdre en silence). Une page blanche est passée.
+ */
+function lire(pages) {
+  const parNumero = new Map();
+  let releve = false;
+  const pagesInconnues = [];
+  pages.forEach((rangs, i) => {
+    if (rangs.some((r) => r.replace(/[ |]/g, '').includes('RELEVEDEFACTURES'))) { releve = true; return; }
+    const m = rangs.map((r) => RE_ENTETE.exec(r)).find(Boolean);
+    if (!m) { if (rangs.some((r) => /\d,\d\d( \| \d)?$|TOTAL HT/.test(r))) pagesInconnues.push(i + 1); return; }
+    if (!parNumero.has(m[1])) parNumero.set(m[1], []);
+    parNumero.get(m[1]).push({ rangs, entete: m[2] });
+  });
+  return { documents: [...parNumero].map(([numero, p]) => lireDocument(numero, p)), releve, pagesInconnues };
+}
+
+export default Object.freeze({
+  id: 'simc',
+  nom: 'SIMC',
+  sirens: Object.freeze([SIREN]),
+  motsNom: Object.freeze(['simc']),   // seulement sur le NOM du fournisseur (XML Factur-X), jamais sur le texte
+  // En-têtes propres à ses factures et relevés, quand le SIREN n'est pas écrit sur la page (un relevé ne le porte pas).
+  entetes: Object.freeze([/SAS MATERIAUX[ |]+SIMC/, /^EDFP\w*\.\w*SIMC\w*\.pdf;/m]),
+  lire,
+  consigne: [
+    'Consigne propre à ce fournisseur (SIMC) :',
+    '- La facture compte plusieurs pages : lis TOUTES les pages, jusqu\'à la dernière, avant de répondre.',
+    '- Les pages « RELEVE DE FACTURES » ne sont pas une facture : ignore-les.',
+    '- Chaque « ECO CONTRIBUTION » du tableau est une ligne de "lignes", même répétée à l\'identique.',
+    '- Un « frais fixe » est écrit à part, en pied de la dernière page, hors du tableau des lignes : mets-le dans "frais_pied" (montant HT et taux de TVA), sans le répéter dans "lignes" s\'il n\'y figure pas.',
+  ].join('\n'),
+});

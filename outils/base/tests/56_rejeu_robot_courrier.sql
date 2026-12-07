@@ -213,6 +213,7 @@ select pg_temp.entrer(null, '');
 \ir ../migrations/066_avoir_envisageable.sql
 \ir ../migrations/067_courrier_uids.sql
 \ir ../migrations/068_reprise_reouverture.sql
+\ir ../migrations/069_lecture_plusieurs_documents.sql
 \ir aides.inc
 select pg_temp.entrer('espace-a', 'migration');
 do $$
@@ -245,9 +246,11 @@ begin
     begin execute format('select 1 from public.%I limit 1', v_t); raise exception '7b.11 bis : robot_lecture a pu lire % après le rejeu', v_t; exception when insufficient_privilege then null; end;
   end loop;
   foreach v_t in array array['courrier_courriels', 'courrier_pieces', 'courrier_tris', 'courrier_propositions', 'courrier_rangements', 'courrier_regles', 'courrier_boites', 'achats_bl_recus',
-                              'factures_decisions', 'factures_identite', 'ibans_confirmes', 'chantiers', 'fournisseurs', 'articles_fournisseur', 'factures_corrections'] loop
+                              'factures_decisions', 'ibans_confirmes', 'chantiers', 'fournisseurs', 'articles_fournisseur', 'factures_corrections'] loop
     begin execute format('insert into public.%I default values', v_t); raise exception '7b.11 bis : robot_lecture a pu ajouter dans % après le rejeu', v_t; exception when insufficient_privilege then null; end;
   end loop;
+  -- 069 : sur la fiche, il n'ajoute que ses deux clés (documents suivants d'un même fichier) ; aucune autre colonne.
+  begin insert into public.factures_identite (chantier_id) values (null); raise exception '7b.11 bis : robot_lecture a pu ajouter une fiche avec un chantier après le rejeu'; exception when insufficient_privilege then null; end;
   begin update public.factures_identite set chantier_id = null; raise exception '7b.11 bis : robot_lecture a pu changer le chantier d''une fiche après le rejeu'; exception when insufficient_privilege then null; end;
   begin update public.factures_scans set numero = 'X'; raise exception '7b.11 bis : robot_lecture a pu modifier un scan après le rejeu'; exception when insufficient_privilege then null; end;
   begin update public.lignes_facture_lues set designation = 'X'; raise exception '7b.11 bis : robot_lecture a pu modifier une ligne lue après le rejeu'; exception when insufficient_privilege then null; end;

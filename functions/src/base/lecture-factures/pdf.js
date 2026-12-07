@@ -9,6 +9,19 @@ async function charger() {
 export const TAILLE_MAX_PDF = 10 * 1024 * 1024;
 /** Nombre de pages dont on lit le texte pour décider « texte » ou « scan » (le début d'une facture suffit). */
 const PAGES_TEXTE = 3;
+/** Nombre de pages dont on garde les rangées (lecture par code d'un fournisseur, reconnaissance) : toutes les pages d'une facture réelle ; au-delà, le PDF est signalé. */
+export const PAGES_LECTURE_MAX = 80;
+/** Les morceaux de texte d'une page rangés comme on les lit : de haut en bas, puis de gauche à droite, les morceaux d'une même rangée séparés par « | ». */
+export function rangsDePage(items) {
+  const morceaux = items.filter((i) => i.str?.trim()).map((i) => ({ x: i.transform[4], y: i.transform[5], t: i.str.trim() })).sort((a, b) => b.y - a.y);
+  const rangs = [];
+  let ancre = null;
+  for (const m of morceaux) {
+    if (ancre === null || ancre - m.y > 2.5) { rangs.push([]); ancre = m.y; }
+    rangs.at(-1).push(m);
+  }
+  return rangs.map((r) => r.sort((a, b) => a.x - b.x).map((m) => m.t).join(' | '));
+}
 
 /** Temps maximal pour lire un PDF (PR 7b, relecture de la PR 927) : un PDF piégé ne bloque pas la fonction. */
 export const DELAI_LECTURE_PDF_MS = 20_000;
@@ -32,7 +45,7 @@ export async function ouvrirPdf(octets) {
 }
 
 /**
- * Texte des premières pages (espaces réduits), nombre de pages et pièces jointes intégrées [{ nom, octets }] : SEULES les pièces « .xml » de 2 Mo au plus sont recopiées.
+ * Texte des premières pages (espaces réduits), rangées de TOUTES les pages (80 au plus), nombre de pages et pièces jointes intégrées [{ nom, octets }] : SEULES les pièces « .xml » de 2 Mo au plus sont recopiées.
  * Le temps est borné (Promise.race, `delaiMs`) : au-delà, la tâche pdfjs est détruite et la lecture échoue (« PDF trop long à lire »).
  */
 export async function lirePdf(octets, { delaiMs = DELAI_LECTURE_PDF_MS } = {}) {
@@ -43,10 +56,12 @@ export async function lirePdf(octets, { delaiMs = DELAI_LECTURE_PDF_MS } = {}) {
   const travail = (async () => {
     const doc = await promesse;
     let texte = '';
-    for (let n = 1; n <= Math.min(doc.numPages, PAGES_TEXTE); n++) {
+    const rangs = [];
+    for (let n = 1; n <= Math.min(doc.numPages, PAGES_LECTURE_MAX); n++) {
       const page = await doc.getPage(n);
       const contenu = await page.getTextContent();
-      texte += `${contenu.items.map((i) => i.str ?? '').join(' ')}\n`;
+      if (n <= PAGES_TEXTE) texte += `${contenu.items.map((i) => i.str ?? '').join(' ')}\n`;
+      rangs.push(rangsDePage(contenu.items));
     }
     const joints = [];
     const pieces = (await doc.getAttachments()) ?? {};
@@ -54,7 +69,7 @@ export async function lirePdf(octets, { delaiMs = DELAI_LECTURE_PDF_MS } = {}) {
       const nom = String(p?.filename || cle);
       if (p?.content && /\.xml$/i.test(nom) && p.content.byteLength <= TAILLE_MAX_PIECE_XML) joints.push({ nom, octets: new Uint8Array(p.content) });
     }
-    return { texte: texte.replace(/\s+/g, ' ').trim(), pages: doc.numPages, joints };
+    return { texte: texte.replace(/\s+/g, ' ').trim(), pages: doc.numPages, rangs, joints };
   })();
   travail.catch(() => {}); // une lecture qui finit après le délai ne laisse pas d'erreur non rattrapée
   try {

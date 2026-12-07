@@ -70,7 +70,8 @@ export const PHRASE_IDENTITE_ILLISIBLE = 'Non contrôlé : identité de l’espa
 export function controleTotaux(x, avoir = false) {
   const base = { id: 'totaux', titre: 'Totaux' };
   if (!x) return { ...base, etat: 'indisponible', phrase: 'Facture non analysée' };
-  const { montant_ht: ht0, montant_tva: tva0, montant_ttc: ttc0 } = x;
+  // Le format est « montant_* » ; les analyses rangées par notre moteur avant le 07/12/2026 disent « total_* » : acceptées sans relecture.
+  const ht0 = x.montant_ht ?? x.total_ht, tva0 = x.montant_tva ?? x.total_tva, ttc0 = x.montant_ttc ?? x.total_ttc;
   const ht = avoir && ht0 != null ? Math.abs(ht0) : ht0, tva = avoir && tva0 != null ? Math.abs(tva0) : tva0, ttc = avoir && ttc0 != null ? Math.abs(ttc0) : ttc0;
   if (ht == null || tva == null || ttc == null) return { ...base, etat: 'indisponible', phrase: 'HT, TVA ou TTC non lu' };
   const ecartCentimes = Math.abs(Math.round(ht * 100) + Math.round(tva * 100) - Math.round(ttc * 100));
@@ -414,6 +415,19 @@ function partage(f, ailleurs, memeFournisseur, ibansConfirmes, ibansFaux) {
  *  Gris « à confirmer » (traité comme une alerte, jamais vert) : lecture des lignes en échec (`lignes` null) ou état des lignes absent de la base.
  *  Vert : lignes lues et somme égale au total HT. Orange (jamais rouge) : somme différente. Pour un avoir, la valeur absolue de la somme est comparée au total HT. */
 export function controleLignes(f, lignes) {
+  return avecLecture(f.extraction_erreur ? null : f.extraction, controleSomme(f, lignes));
+}
+/** Ce que la lecture a signalé (rangé dans l'extraction) : jamais vert quand une alerte existe ; la lecture propre à un fournisseur est dite. La somme est déjà jugée par `controleSomme`. */
+function avecLecture(x, c) {
+  const a = Array.isArray(x?.avertissements) ? x.avertissements : [];
+  const points = [];
+  if (a.includes('documents_non_saisis')) points.push(`PDF à plusieurs documents : n° ${(x.documents_non_saisis ?? []).map((d) => d.numero).join(', ')} à saisir`);
+  if (a.includes('lecture_par_code_incomplete') || a.includes('lecture_par_code_impossible')) points.push('lecture propre au fournisseur en échec : comparer avec le PDF');
+  if (a.includes('pages_non_lues') || a.includes('pages_non_reconnues')) points.push('des pages du PDF ne sont pas lues');
+  if (points.length) return { ...c, etat: c.etat === 'anomalie' ? 'anomalie' : 'alerte', phrase: `${c.phrase} ; ${points.join(' ; ')}` };
+  return x?.regle_fournisseur && c.etat === 'ok' ? { ...c, phrase: `${c.phrase} (règle propre au fournisseur)` } : c;
+}
+function controleSomme(f, lignes) {
   const base = { id: 'lignes', titre: 'Lignes' };
   if (lignes === null) return { ...base, etat: 'indisponible', aConfirmer: true, phrase: 'Non contrôlé : lignes illisibles, réessayer' };
   const etat = f.lignes_etat;
@@ -432,6 +446,7 @@ export function controleLignes(f, lignes) {
 export function problemeLecture(f) {
   if (f.extraction_erreur === 'lecture non branchée') return 'Pas encore lue : revenir dans quelques minutes';
   if (f.extraction_erreur === 'pdf_trop_gros') return 'PDF trop gros : non lu';
+  if (f.extraction_erreur?.startsWith('Relevé de factures')) return 'Relevé de factures, pas une facture';
   if (f.extraction_erreur) return 'Lecture automatique en échec';
   if (!f.extraction) return 'Facture non analysée';
   return null;

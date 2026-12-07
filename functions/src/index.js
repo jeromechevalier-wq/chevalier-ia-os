@@ -229,6 +229,8 @@ const serviceLecturePorte = creerServiceLecture({
   ouvrirConnexion: ouvreurPorte,
   stockage: creerStockageGcs(),
   lireSecret: lecteurSecretsPorte,
+  lireIdentite: () => lireIdentiteAchats(donnees),
+  chercherEntreprise: creerChercheurEntreprise(), // contrôle « SIRET du fournisseur » : l'annuaire officiel, rangé avec la lecture
   journal: (e) => process.stdout.write(`${ligneDeJournalLecture(e)}\n`),
 });
 // Routine : TOUTES LES 2 MINUTES (07/12/2026 : « + Facture » passe par elle, elle ne coûte qu'une requête quand il n'y a rien ; « toutes les heures » avant), au plus 10 factures par passage, les plus anciennes d'abord. Sans base, sans les tables de la 058, sans modèle choisi ou sans facture à lire : elle finit sans erreur
