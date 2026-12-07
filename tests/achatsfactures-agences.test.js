@@ -2,7 +2,7 @@
 import { describe, test } from 'node:test'
 import { expect } from './_expect-achatsfactures.js'
 import { IDENT } from './_donnees-achatsfactures.js'
-import { agenceEffective, champsAgenceDepuis, chantierAcceptable, corpsCreationAgence, filtrerOptions, optionsAgences, optionsChantiers, phraseChantierFerme, preselectionAgence, verifierChampsAgence, villeDeAdresse, villeChantier, libelleChantier, decouperSurligne, libelleAgence } from '../js/modules/achatsfactures/agences.js'
+import { agenceEffective, champsAgenceDepuis, chantierAcceptable, corpsCreationAgence, filtrerOptions, optionsAgences, optionsChantiers, phraseChantierFerme, preselectionAgence, verifierChampsAgence, villeDeAdresse, villeChantier, libelleChantier, decouperSurligne, libelleAgence, repriseProposable } from '../js/modules/achatsfactures/agences.js'
 
 // Numéros fictifs : le SIREN et le SIRET de IDENT sont valides ; les autres en sont déduits (jamais écrits en toutes lettres : un test du dépôt interdit les numéros de 9 ou 14 chiffres).
 const SIREN = IDENT.siren
@@ -271,3 +271,29 @@ test('A49-5 une agence créée sans SIRET porte sa ville pour nom : la ville ne 
   expect(libelleAgence({ fournisseur: { nom: 'Matériaux Essai' }, nom_agence: 'Agence Nord', ville: 'Valmoran' })).toBe('Matériaux Essai · Agence Nord · Valmoran')
   expect(libelleAgence({ fournisseur: { nom: 'Matériaux Essai' }, nom_agence: null, ville: 'Valmoran' })).toBe('Matériaux Essai · Valmoran')
 })
+
+// 07/12/2026 : reprise après une réouverture (068). Données inventées.
+describe('reprise après réouverture (repriseProposable)', () => {
+  const ag = (id, plus = {}) => ({ id, siret: null, actif: true, fusionne_dans: null, ...plus });
+  const reprise = (etablissement_id) => ({ etablissement_id, chantier_id: null });
+
+  test('agence fusionnée : sa cible est proposée ; cible inactive : rien', () => {
+    const agences = [ag('vieille', { actif: false, fusionne_dans: 'cible' }), ag('cible')];
+    expect(repriseProposable(reprise('vieille'), agences, []).agence?.id).toBe('cible');
+    expect(repriseProposable(reprise('vieille'), [agences[0], ag('cible', { actif: false })], []).agence).toBe(null);
+  });
+
+  test('agence inactive : rien', () => {
+    expect(repriseProposable(reprise('a'), [ag('a', { actif: false })], []).agence).toBe(null);
+  });
+
+  test('SIRET lu : une autre agence connue écarte la reprise ; la même (ou sa fusionnée) ou un SIRET inconnu la gardent', () => {
+    const agences = [ag('a', { siret: SIRET }), ag('b', { siret: SIRET_DEUX }), ag('v', { siret: SIRET_AUTRE_AGENCE, actif: false, fusionne_dans: 'a' })];
+    const lu = (siret) => repriseProposable(reprise('a'), agences, [], { fournisseur: { siret } }).agence?.id ?? null;
+    expect(lu(SIRET_DEUX.replace(/(\d{3})/g, '$1 '))).toBe(null);
+    expect(lu(SIRET)).toBe('a');
+    expect(lu(SIRET_AUTRE_AGENCE)).toBe('a');
+    expect(lu(SIRET_INCONNU)).toBe('a');
+    expect(lu(SIRET_DEUX.slice(0, 7))).toBe('a');
+  });
+});

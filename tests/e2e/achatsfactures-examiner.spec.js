@@ -118,7 +118,7 @@ async function poserFauxReseau(page, options = {}) {
       if (u.pathname === '/rest/v1/fournisseurs') return liste(faux.fournisseurs);
       // 068 : la vue des reprises (agence et chantier d'avant la dernière réouverture) ; `repriseEnPanne` : lecture en échec (ou base sans 068).
       if (u.pathname === '/rest/v1/v_reprise_reouverture') {
-        if (faux.repriseEnPanne) return rep({ message: 'panne' }, 500);
+        if (faux.repriseEnPanne) return rep({ code: 'lecture_refusee', message: 'panne' }, faux.repriseEnPanne === 403 ? 403 : 500);
         const r = faux.reprises?.[(u.searchParams.get('facture_id') ?? '').slice(3)];
         return liste(r ? [r] : []);
       }
@@ -1259,7 +1259,7 @@ test('5.8 sans chantier ni agence : « – ⓘ » dans les deux champs, la bulle
 
 // ---------------------------------------------------------------------------------------------------------------------------------------------------------------
 // 07/12/2026 : après « Rouvrir la facture », l'agence et le chantier d'avant sont PROPOSÉS (vue v_reprise_reouverture, 068). Un test par critère (RP1 à RP7), ordinateur seulement.
-const MENTION = 'Repris de la décision précédente';
+const MENTION = 'Repris de la décision précédente : vérifie que c’est bon';
 const champAgenceDe = (page) => page.getByRole('combobox', { name: 'Agence du fournisseur' });
 const champChantierDe = (page) => page.getByRole('combobox', { name: 'Chantier' });
 const mentionAgence = (page) => bloc(page, 'decision').locator('[data-role="agence-reprise"]');
@@ -1330,15 +1330,16 @@ test('RP6 deux réouvertures : la dernière décision est reprise', async ({ pag
   await capturerCadres(page, info, 'RP6-derniere');
 });
 
-test('RP7 lecture de la reprise en échec : l’écran marche comme avant, sans message d’erreur', async ({ page }, info) => {
+for (const [cas, code] of [['panne', 500], ['refus 403 de la porte', 403]]) test(`RP7 lecture de la reprise en échec (${cas}) : l’écran marche comme avant, sans message d’erreur`, async ({ page }, info) => {
   test.skip(estTelephone(page), 'ordinateur seulement');
-  await ouvrirExaminer(page, 'a1', { repriseEnPanne: true, reprises: { a1: { facture_id: 'a1', chantier_id: 'c1', etablissement_id: 'ag2' } } });
+  await ouvrirExaminer(page, 'a1', { repriseEnPanne: code, reprises: { a1: { facture_id: 'a1', chantier_id: 'c1', etablissement_id: 'ag2' } } });
   await expect(champAgenceDe(page)).toHaveValue(/Agence Nord/);
   await expect(champChantierDe(page)).toHaveValue('');
   await expect(mentionAgence(page)).toHaveCount(0);
   await expect(bloc(page, 'decision').locator('[data-action="accepter"]')).toBeEnabled();
   await expect(bloc(page, 'decision').locator('[role="alert"]')).toHaveCount(0);
-  await capturerCadres(page, info, 'RP7-lecture-en-echec');
+  await expect(page.locator('[data-role="statut"]')).toHaveText('À valider');
+  await capturerCadres(page, info, `RP7-lecture-en-echec-${code}`);
 });
 
 test('RP8 facture refusée puis rouverte (ni agence ni chantier à la décision) : comme avant', async ({ page }, info) => {
@@ -1359,4 +1360,25 @@ test('RP9 un chantier repris n’éteint pas les flèches « N sur M » (rien n�
   const texte = (await nav.locator('[data-role="de-nav-texte"]').innerText()).trim();
   await page.locator('[data-role="de-navigation"] button:not([disabled])').first().click();
   await expect(nav.locator('[data-role="de-nav-texte"]')).not.toHaveText(texte);
+});
+
+test('RP11 listes illisibles à l’ouverture : la reprise est posée après « Réessayer »', async ({ page }) => {
+  test.skip(estTelephone(page), 'ordinateur seulement');
+  await ouvrirListe(page, { reprises: { a1: { facture_id: 'a1', chantier_id: 'c1', etablissement_id: 'ag1' } } });
+  await page.evaluate(() => { window.__faux.listesEnPanne = true; }); // les listes tombent à l'ouverture de la facture (la liste, elle, est déjà là)
+  await page.locator('article[data-facture="a1"], tr[data-facture="a1"]').first().click();
+  await expect(bloc(page, 'decision').locator('[data-etat="listes-illisibles"]')).toBeVisible();
+  await page.evaluate(() => { window.__faux.listesEnPanne = false; });
+  await bloc(page, 'decision').getByRole('button', { name: 'Réessayer' }).click();
+  await expect(champChantierDe(page)).toHaveValue(/Villa Orvaline/);
+  await expect(mentionChantier(page)).toHaveText(MENTION);
+  await expect(mentionAgence(page)).toHaveText(MENTION);
+});
+
+test('RP12 le SIRET lu désigne une autre agence connue : l’ancienne agence n’est pas reprise, le chantier si', async ({ page }) => {
+  test.skip(estTelephone(page), 'ordinateur seulement');
+  await ouvrirExaminer(page, 'a1', { reprises: { a1: { facture_id: 'a1', chantier_id: 'c1', etablissement_id: 'ag2' } } });
+  await expect(champAgenceDe(page)).toHaveValue(/Agence Nord/);
+  await expect(mentionAgence(page)).toHaveCount(0);
+  await expect(mentionChantier(page)).toHaveText(MENTION);
 });

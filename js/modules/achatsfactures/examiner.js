@@ -109,10 +109,13 @@ export function rendreExaminer(conteneur, factureId, options = {}) {
   let choixAgence = null;
   let agenceDevinee = false;
   // 068 : agence et chantier repris de la décision d'avant la réouverture (proposition : rien n'est enregistré). `repriseFaite` : la proposition n'est posée qu'une fois
-  // tant que la facture reste « à valider » (une relecture ne remet jamais un champ que la personne a changé ou vidé).
+  // tant que la facture reste « à valider », et seulement quand sa lecture ET les deux listes ont réussi (sinon la relecture suivante réessaie).
+  // `agenceTouchee` / `chantierTouche` : un champ que la personne a changé ou vidé n'est jamais rempli par la reprise.
   let agenceReprise = false;
   let chantierRepris = false;
   let repriseFaite = false;
+  let agenceTouchee = false;
+  let chantierTouche = false;
   let motifAccept = '';
   let erreurDecision = '';
   let zonePdf = null;
@@ -225,15 +228,15 @@ export function rendreExaminer(conteneur, factureId, options = {}) {
     d = { f, lignes: val(li), meme: val(me), ailleurs: val(ai), ibans: val(ib), faux: val(fx), essais: val(es), tests: val(te), chantiers: val(ch), agences: val(ag), memeEnEchec: me.status === 'rejected' };
     lecture = 'ok'; peutEtreAncienne = false;
     // Suggestion d'agence : seulement si la personne n'a encore rien choisi (et que son choix existe encore sinon).
-    if (choixAgence && d.agences && !d.agences.some((a) => a.id === choixAgence.id)) choixAgence = null;
-    if (choixChantier && d.chantiers && !d.chantiers.some((c) => c.id === choixChantier.id)) choixChantier = null;
-    if (f.statut !== 'a_valider') { repriseFaite = false; agenceReprise = false; chantierRepris = false; }
-    else if (!repriseFaite) {
+    if (choixAgence && d.agences && !d.agences.some((a) => a.id === choixAgence.id)) { choixAgence = null; agenceReprise = false; }
+    if (choixChantier && d.chantiers && !d.chantiers.some((c) => c.id === choixChantier.id)) { choixChantier = null; chantierRepris = false; }
+    if (f.statut !== 'a_valider') { repriseFaite = false; agenceReprise = false; chantierRepris = false; agenceTouchee = false; chantierTouche = false; }
+    else if (!repriseFaite && rp.status === 'fulfilled' && d.agences && d.chantiers) {
       repriseFaite = true;
-      // Lecture en échec (base sans 068, panne) : `val` rend null, la page marche comme d'habitude. Après une réouverture sur la même page, la proposition remplace les choix d'avant la décision.
-      const { agence, chantier } = repriseProposable(val(rp), d.agences, d.chantiers);
-      if (agence) { choixAgence = { id: agence.id, libelle: libelleAgence(agence) }; agenceDevinee = false; agenceReprise = true; }
-      if (chantier) { choixChantier = { id: chantier.id, libelle: libelleChantier(chantier) }; chantierRepris = true; }
+      // Lecture en échec (base sans 068, refus, panne) : la page marche comme d'habitude. Après une réouverture sur la même page, la proposition remplace les choix d'avant la décision.
+      const { agence, chantier } = repriseProposable(rp.value, d.agences, d.chantiers, f.extraction);
+      if (agence && !agenceTouchee) { choixAgence = { id: agence.id, libelle: libelleAgence(agence) }; agenceDevinee = false; agenceReprise = true; }
+      if (chantier && !chantierTouche) { choixChantier = { id: chantier.id, libelle: libelleChantier(chantier) }; chantierRepris = true; }
     }
     if (!choixAgence && d.agences && f.statut === 'a_valider') {
       const id = preselectionAgence(f.extraction, d.agences, d.meme);
@@ -386,7 +389,7 @@ export function rendreExaminer(conteneur, factureId, options = {}) {
     const champ = champIntelligent({
       etiquette: 'Chantier', placeholder: 'Chercher', icone: 'search', ouvrirAuFocus: true, valeur: choixChantier,
       fournir: fournirChantiers, messageVide: messageTrop, cases: true, creerToujours: true, libelleCreer: 'Créer un chantier', surCreation: creerUnChantier,
-      surChoix: (el) => { choixChantier = el ? { id: el.id, libelle: el.libelle } : null; chantierRepris = false; erreurDecision = ''; majDecision(); },
+      surChoix: (el) => { choixChantier = el ? { id: el.id, libelle: el.libelle } : null; chantierRepris = false; chantierTouche = true; erreurDecision = ''; majDecision(); },
     });
     if (!modifiable) champ.entree.disabled = true;
     return champ;
@@ -439,6 +442,7 @@ export function rendreExaminer(conteneur, factureId, options = {}) {
     const a = d.agences?.find((x) => x.id === id);
     agenceDevinee = false;
     agenceReprise = false;
+    agenceTouchee = true;
     return { id, libelle: a ? libelleAgence(a) : nomFournisseurAffiche(d.f) };
   }
 
@@ -472,7 +476,7 @@ export function rendreExaminer(conteneur, factureId, options = {}) {
     const champAgence = champIntelligent({
       etiquette: 'Agence du fournisseur', placeholder: 'Chercher', icone: 'search', ouvrirAuFocus: true, valeur: choixAgence, fournir: fournirAgences,
       surCreation: creerUneAgence, messageVide: messageTrop, cases: true, creerToujours: true, libelleCreer: 'Créer une agence',
-      surChoix: (el) => { choixAgence = el ? { id: el.id, libelle: el.libelle } : null; agenceDevinee = false; agenceReprise = false; erreurDecision = ''; majDecision(); },
+      surChoix: (el) => { choixAgence = el ? { id: el.id, libelle: el.libelle } : null; agenceDevinee = false; agenceReprise = false; agenceTouchee = true; erreurDecision = ''; majDecision(); },
     });
     const champCh = champChantier(listesPretes);
     if (!listesPretes) champAgence.entree.disabled = true; // listes illisibles : rien à choisir (message + Réessayer au-dessus)
