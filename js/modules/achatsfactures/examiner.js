@@ -772,7 +772,7 @@ export function rendreExaminer(conteneur, factureId, options = {}) {
     if (cheminPdf !== f.fichier_path || !zonePdf) {
       zonePdf?.arreter();
       cheminPdf = f.fichier_path;
-      zonePdf = creerZonePdf({ chemin: f.fichier_path ?? null, lienPdf: (c) => donnees().lienPdf(c) });
+      zonePdf = creerZonePdf({ chemin: f.fichier_path ?? null, lienPdf: (c) => donnees().lienPdf(c), pageEntiere: true });
     }
     return zonePdf.element;
   }
