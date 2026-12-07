@@ -392,7 +392,7 @@ test('P7.18 gestes inchangés : « Noter le résultat » passe par la porte, la 
   await ligne(page, 'dn-discute').locator('[data-action="noter-resultat"]').click();
   const f = page.locator('.dialogue-resultat');
   await f.locator('[data-champ="prix-convenu"]').fill('94,5');
-  await f.getByRole('button', { name: '✓ Enregistrer', exact: true }).click();
+  await f.getByRole('button', { name: /Clore la négociation|Corriger le prix/ }).click();
   await expect(f).toBeHidden();
   const actions = await page.evaluate(() => window.__actions.map((a) => a.action));
   expect(actions).toEqual(['noter_contact_decision', 'noter_resultat_decision']);

@@ -275,7 +275,7 @@ describe('048 + 052 : « À négocier » par l’assistant', () => {
     assert.doesNotMatch(lister_negociations_achat.description + noter_resultat_negociation_achat.description, /changer_fournisseur|Changer de fournisseur/);
     // Règle unique : la date de fin est une information (« Accord valable jusqu'au ») ; « terminee » = la décision a été remplacée.
     for (const o of [lister_negociations_achat, noter_resultat_negociation_achat]) {
-      assert.match(o.description, /terminee \(« Terminée » : la décision a été remplacée\)/, o.nom);
+      assert.match(o.description, /terminee \(« Négociation terminée » : la décision a été remplacée\)/, o.nom);
       assert.match(o.description, /Accord valable jusqu'au/, o.nom);
       assert.match(o.description, /une simple information affichée, elle ne change rien/, o.nom);
       assert.doesNotMatch(o.description, /la date de fin du prix obtenu est passée/, o.nom);

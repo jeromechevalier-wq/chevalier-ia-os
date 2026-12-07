@@ -1,13 +1,13 @@
 // Code partagé des modules Achats (« À négocier ») : la fenêtre « Résultat », UNE SEULE pour tout (page d'une facture, table des négociations, carte de Prix et hausses, fiche du fournisseur).
 // Décision du 06/12/2026 : UNE question, « À quel prix la négociation a-t-elle abouti ? » (pré-remplie avec le prix actuel), et une note facultative. Plus de choix « accord / refus », plus de
 // somme remboursée ni de date de fin saisies ; celles déjà notées sont RENVOYÉES telles quelles quand on corrige un prix (rien n'est effacé). L'avertissement « plus haut » ne refuse jamais.
-// Aucune écriture ici : `ecrire(corps)` est fourni par la page (porte). La fenêtre reste OUVERTE si la porte refuse. Note seule (053) : case cochée, `ecrireSuivi(corps)` ; la ligne garde son état.
+// Aucune écriture ici : `ecrire(corps)` est fourni par la page (porte). La fenêtre reste OUVERTE si la porte refuse. Note seule (053) : « Garder la note, on négocie encore », `ecrireSuivi(corps)` ; la ligne garde son état.
 import { h, icone } from '../../os/ui.js';
 import { fenetreAction } from './fenetre-action.js';
 import { feuilleCommune } from './fenetre-iban.js';
 import { lireHausseArticle } from './a-negocier-donnees.js';
 import { formater } from './formats-prix.js';
-import { TEXTES, contexteResultat, controlerResultat, corpsResultat, corpsSuivi, modeNoteSeule, MESSAGES_CHAMPS } from './a-negocier.js';
+import { TEXTES, contexteResultat, controlerResultat, corpsResultat, corpsSuivi, modeNoteSeule, lireSaisie, francais, MESSAGES_CHAMPS } from './a-negocier.js';
 
 /**
  * `discussion` : la négociation (enDiscussion) ; `alarme` : l'alarme de l'article si on l'a (unité, noms, écart) ; `ecrire(corps)` : l'action `noter_resultat_decision` ; `ecrireSuivi(corps)` : l'action `noter_suivi_decision` (la note seule).
@@ -32,8 +32,27 @@ export async function fenetreResultat({ discussion, alarme = null, ecrire, ecrir
   const en = ctx.resultatEnCours;
   const etat = { resultat: 'obtenu', prix: en?.resultat === 'obtenu' && en.prix ? en.prix : ctx.prixPropose, somme: en?.somme ?? '', dateFin: en?.dateFin ?? '', note: en ? en.note ?? '' : ctx.noteSuivi };
   let verifier = () => ({ erreurs: {} });
+  let direNoteVide = () => {};
+  // Clore est toujours un geste explicite : le bouton principal dit le prix, et reste grisé tant que le prix est vide ou illisible. La touche Entrée n'écrit rien (aucun formulaire).
+  const prixValide = () => !controlerResultat(etat, ctx).erreurs.prix;
+  const libelleDe = () => {
+    // Le montant écrit est celui qui part (4 décimales au plus), avec la règle de la case.
+    const montant = prixValide() ? `${francais(Math.round(lireSaisie(etat.prix) * 10000) / 10000)}\u00a0€` : '';
+    if (en) return montant ? `${TEXTES.corrigerPrix} : ${montant}` : TEXTES.corrigerPrix;
+    return montant ? `${TEXTES.clore} à ${montant}` : TEXTES.clore;
+  };
+  const refusSurCase = (message) => { const e = new Error(message); e.surCase = true; return e; };
+  // « Garder la note, on négocie encore » : seulement tant que la négociation est ouverte (jamais en correction d'un prix). La note seule, le prix n'est pas enregistré.
+  const garderNote = !en && ctx.noteSeule && ecrireSuivi
+    ? { libelle: TEXTES.garderNote, executer: async () => {
+      if (detailsErreur) throw refusSurCase(detailsErreur);
+      if (!modeNoteSeule({ ...etat, resultat: '' }, ctx)) { direNoteVide(); throw refusSurCase(MESSAGES_CHAMPS.noteVide); }
+      await ecrireSuivi(corpsSuivi({ decisionId: discussion.decision_id, note: etat.note }));
+      return { suivi: true };
+    } }
+    : null;
   return fenetreAction({
-    titre: TEXTES.titreResultat, classe: 'dialogue-formulaire dialogue-resultat', libelle: TEXTES.enregistrer, pret: () => !detailsErreur && !(ctx.prixPropose === '' && etat.resultat === 'obtenu' && String(etat.prix).trim() === ''),
+    titre: TEXTES.titreResultat, classe: 'dialogue-formulaire dialogue-resultat', libelle: libelleDe(), libelleDe, autre: garderNote, pret: () => !detailsErreur && prixValide(),
     // Un refus de saisie est dit UNE fois, sous la case concernée (jamais en plus en bas de la fenêtre).
     messageErreur: (e) => (e?.surCase ? '' : undefined),
     contenu: (majBouton, dire) => {
@@ -46,18 +65,17 @@ export async function fenetreResultat({ discussion, alarme = null, ecrire, ecrir
       const maj = (montrerErreurs = false) => {
         const c = controlerResultat(etat, ctx);
         poser(erreurPrix, montrerErreurs ? c.erreurs.prix : '');
-        poser(erreurNote, montrerErreurs && c.erreurs.choix ? MESSAGES_CHAMPS.noteVide : '');
+        poser(erreurNote, '');
         poser(avert, c.avertissements.prix);
         return c;
       };
-      const champPrix = h('input', { class: 'champ champ-court', type: 'text', inputMode: 'decimal', autocomplete: 'off', id: 'res-prix-convenu', value: etat.prix, dataset: { champ: 'prix-convenu' }, oninput: (e) => { etat.prix = e.target.value; dire(null); maj(false); majBouton(); } });
-      const champNote = h('textarea', { class: 'champ', rows: 3, id: 'res-note', dataset: { champ: 'note' }, 'aria-label': 'Note (facultatif)', oninput: (e) => { etat.note = e.target.value; dire(null); maj(false); } });
+      // Le bouton principal étant grisé sur un prix refusé, la raison se dit sous la case dès la frappe.
+      const champPrix = h('input', { class: 'champ champ-court', type: 'text', inputMode: 'decimal', autocomplete: 'off', id: 'res-prix-convenu', value: etat.prix, dataset: { champ: 'prix-convenu' }, oninput: (e) => { etat.prix = e.target.value; dire(null); maj(true); majBouton(); } });
+      const champNote = h('textarea', { class: 'champ', rows: 3, id: 'res-note', dataset: { champ: 'note' }, 'aria-label': 'Note (facultatif)', oninput: (e) => { etat.note = e.target.value; dire(null); poser(erreurNote, ''); } });
       champNote.value = etat.note;
-      const noteSeule = ctx.noteSeule && ecrireSuivi
-        ? h('label', { class: 'case' }, h('input', { type: 'checkbox', dataset: { champ: 'note-seule' }, onchange: (e) => { etat.resultat = e.target.checked ? '' : 'obtenu'; champPrix.disabled = e.target.checked; dire(null); maj(false); majBouton(); } }), TEXTES.noteSeule)
-        : null;
       maj(false);
       verifier = () => maj(true);
+      direNoteVide = () => poser(erreurNote, MESSAGES_CHAMPS.noteVide);
       return h('div', { class: 'pile' },
         detailsErreur ? h('p', { class: 'erreur', role: 'alert', dataset: { role: 'lecture-impossible' } }, detailsErreur) : null,
         ctx.entete ? h('p', { class: 'ct-entete', dataset: { role: 'resultat-entete' } }, h('strong', {}, ctx.entete)) : null,
@@ -66,17 +84,12 @@ export async function fenetreResultat({ discussion, alarme = null, ecrire, ecrir
         h('div', { class: 'pile' },
           h('label', { class: 'bloc-champ', for: 'res-prix-convenu' }, h('span', { class: 'etiquette' }, `${TEXTES.questionPrix} (€ HT / ${ctx.unite})`), champPrix), erreurPrix, avert),
         h('label', { class: 'bloc-champ', for: 'res-note' }, h('span', { class: 'etiquette' }, 'Note (facultatif)'), champNote),
-        noteSeule, erreurNote);
+        erreurNote);
     },
     executer: async () => {
       const c = verifier();
-      const premiere = c.erreurs.choix ? MESSAGES_CHAMPS.noteVide : c.erreurs.prix;
-      if (premiere) { const e = new Error(premiere); e.surCase = true; throw e; }
-      if (detailsErreur) { const e = new Error(detailsErreur); e.surCase = true; throw e; }
-      if (modeNoteSeule(etat, ctx)) {
-        await ecrireSuivi(corpsSuivi({ decisionId: discussion.decision_id, note: etat.note }));
-        return { suivi: true };
-      }
+      if (c.erreurs.prix) throw refusSurCase(c.erreurs.prix);
+      if (detailsErreur) throw refusSurCase(detailsErreur);
       return ecrire(corpsResultat({ decisionId: discussion.decision_id, resultat: 'obtenu', prix: etat.prix, somme: etat.somme, dateFin: etat.dateFin, note: etat.note }));
     },
   });

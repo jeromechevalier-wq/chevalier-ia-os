@@ -10,7 +10,7 @@ import { lien } from '../../os/router.js';
 import { formater } from '../achatscommun/formats-prix.js';
 import { feuilleCommune } from '../achatscommun/fenetre-iban.js';
 import {
-  TEXTES, bandeauxFacture, petitsBandeaux, articleAvecReference, titreAlarme, phraseAlarme, phraseSuivie, pastilleEtat, phraseDeja, peutMettreANegocier, peutNoterResultat, peutChanger, direPasBloquee, ligneEtatNegociation, noteSuiviVisible, RAISONS_ETAT,
+  TEXTES, bandeauxFacture, petitsBandeaux, articleAvecReference, titreAlarme, phraseAlarme, phraseSuivie, pastilleEtat, phraseDeja, peutMettreANegocier, peutNoterResultat, peutChanger, negociationEnCoursOuverte, direPasBloquee, ligneEtatNegociation, noteSuiviVisible, RAISONS_ETAT,
 } from '../achatscommun/a-negocier.js';
 
 /** Le cadre « Lettre utilisée : » (lettre, nom entier, dépense « 38 400 € HT »). Sans lettre connue : rien (la phrase porte alors le nom entier). */
@@ -53,7 +53,7 @@ export function dessinerBandeauxPrix({ prix, enCours = false, factureId = '', st
     const { alarme: a, discussion: d } = b;
     const base = { class: `ct-bandeau ct-bandeau-${b.genre}`, dataset: { role: 'bandeau-prix', genre: b.genre, article: b.cle, ...(b.variante ? { variante: b.variante } : {}), ...(d ? { etat: d.etat } : {}) } };
     const l = lettreDe(a);
-    const accepter = bouton(TEXTES.accepterPrix, 'accepter-prix', null, () => gestes.accepter(a), b.cle);
+    const accepter = bouton(negociationEnCoursOuverte(d) ? TEXTES.boutonCloreAuPrix : TEXTES.accepterPrix, 'accepter-prix', null, () => gestes.accepter(a), b.cle);
     if (b.genre === 'rouge') {
       return h('section', { ...base, role: 'alert' },
         h('span', { class: 'ct-bandeau-icone', 'aria-hidden': 'true' }, icone('triangle-alert', { taille: 18 })),
