@@ -74,7 +74,7 @@ for (const largeur of [1000, 1280, 1500, 1920]) {
     test(`4 fiche d’une facture à ${largeur} px, menu ${menu} : petites marges, tableau entier, facture lisible`, async ({ page }) => {
       await page.setViewportSize({ width: largeur, height: largeur === 1000 ? 580 : 850 });
       await ecrireDocument('base_parametres/connexion', FICHE());
-      await poserFauxReseau(page, { lignesA1: LIGNES, retouches: { a1: { extraction: { prix_catalogue: { 1: 1400.5, 2: 1400.5, 3: 1400.5 } } } } });
+      await poserFauxReseau(page, { lignesA1: LIGNES, retouches: { a1: { extraction: { lignes_lues: LIGNES.map((l) => l.montant_ht), prix_catalogue: { 1: 1400.5, 2: 1400.5, 3: 1400.5 } } } } });
       await connecter(page, undefined, { route: 'achatsfactures/fournisseur/fo1/a1' });
       await expect(page.locator('table.tableau-lignes tbody tr')).toHaveCount(3);
       const coquille = page.locator('.coquille');
@@ -118,6 +118,7 @@ test('3 secours : un tableau qui ne peut pas tenir défile avec une barre visibl
 
 // 5 : colonnes sans objet masquées et numéros de bons de livraison (07/12/2026).
 const SIMPLES = [1, 2, 3].map((p) => ({ position: p, reference_fournisseur: p === 3 ? null : `REF-${p}`, designation: p === 3 ? 'FRAIS FIXE' : `Article fictif ${p}`, quantite: p === 3 ? null : 2, unite: 'u', prix_unitaire_ht: p === 3 ? null : 50, remise_pct: null, montant_ht: p === 3 ? 8 : 100, taux_tva: 20 }));
+const LUES = SIMPLES.map((l) => l.montant_ht); // l'empreinte rangée à la lecture
 const BONS = [{ type: 'BL', numero: '700101', date: '2026-01-08', commande: null, chantier: 'Villa Orvaline', premiere_ligne: 1, derniere_ligne: 1 }, { type: 'AV', numero: '700102', date: '2026-01-12', commande: null, chantier: null, premiere_ligne: 2, derniere_ligne: 2 }];
 async function ouvrirA1(page, options) {
   await page.setViewportSize({ width: 1280, height: 900 });
@@ -129,7 +130,7 @@ async function ouvrirA1(page, options) {
 const colonnes = (page) => page.locator('table.tableau-lignes thead th').allTextContents();
 
 test('5 sans remise et avec un seul taux : ni « Remise » ni « TVA », le taux dit près du total ; les bons en intertitres', async ({ page }) => {
-  await ouvrirA1(page, { lignesA1: SIMPLES, retouches: { a1: { extraction: { bons: BONS, regle_fournisseur: 'simc' } } } });
+  await ouvrirA1(page, { lignesA1: SIMPLES, retouches: { a1: { extraction: { bons: BONS, lignes_lues: LUES, regle_fournisseur: 'simc' } } } });
   expect(await colonnes(page)).toEqual(['Réf.', 'Désignation', 'Qté', 'Prix unitaire HT', 'Total HT']);
   await expect(page.locator('[data-champ="tva"] .etiquette')).toHaveText('TVA (20 %)');
   await expect(page.locator('tr[data-role="bon"]')).toHaveText(['BL n° 700101 · 08/01 · Chantier : Villa Orvaline', 'Retour n° 700102 · 12/01', 'Hors bon de livraison']);
@@ -149,7 +150,7 @@ test('5 deux taux et une remise : les colonnes reviennent ; bons pas relevés : 
 
 test('5 la facture imprime les deux prix : « Prix un. » et « Prix net » comme sur le PDF, l’éco-contribution montre son montant unitaire, pas de remise calculée', async ({ page }) => {
   const lignes = SIMPLES.map((l, i) => (i === 1 ? { ...l, designation: 'ECO CONTRIBUTION', quantite: null, prix_unitaire_ht: null } : l));
-  await ouvrirA1(page, { lignesA1: lignes, retouches: { a1: { extraction: { bons: BONS, prix_catalogue: { 1: 62.5 }, eco_unitaires: { 2: 0.14 } } } } });
+  await ouvrirA1(page, { lignesA1: lignes, retouches: { a1: { extraction: { bons: BONS, lignes_lues: LUES, prix_catalogue: { 1: 62.5 }, eco_unitaires: { 2: 0.14 } } } } });
   expect(await colonnes(page)).toEqual(['Réf.', 'Désignation', 'Qté', 'Prix un. HT', 'Prix net HT', 'Total HT']);
   await expect(page.locator('tr[data-ligne="1"] td[data-role="prix-catalogue"]')).toHaveText(/62,50/);
   await expect(page.locator('tr[data-ligne="2"]')).toContainText('0,14');

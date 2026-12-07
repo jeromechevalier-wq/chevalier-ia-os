@@ -19,12 +19,19 @@ export function colonnesUtiles(lignes) {
   };
 }
 
+/** L'analyse, seulement si les lignes enregistrées sont encore celles qu'elle a lues (même nombre, même montant HT à chaque position) ; sinon null : ni bons ni prix imprimés. */
+export function lectureQuiColle(extraction, lignes) {
+  const lues = extraction?.lignes_lues;
+  const cts = (v) => (v === null || v === undefined || v === '' ? null : Math.round(Number(v) * 100));
+  return Array.isArray(lues) && Array.isArray(lignes) && lues.length === lignes.length && lignes.every((l, i) => Number(l.position) === i + 1 && cts(l.montant_ht) === cts(lues[i])) ? extraction : null;
+}
+
 /** Les bons enregistrés, s'ils collent aux lignes (position 1 à n) ; sinon liste vide : jamais un numéro de BL posé au mauvais endroit. */
 export function bonsDe(extraction, nbLignes) {
   const bons = Array.isArray(extraction?.bons) ? extraction.bons : [];
   const juste = (b) => b && typeof b.numero === 'string' && b.numero && Number.isInteger(b.premiere_ligne) && Number.isInteger(b.derniere_ligne)
     && b.premiere_ligne >= 1 && b.derniere_ligne >= b.premiere_ligne - 1 && b.derniere_ligne <= nbLignes;
-  return bons.every(juste) ? bons : [];
+  return bons.every(juste) ? bons.filter((b) => b.derniere_ligne >= b.premiere_ligne) : []; // un bon sans ligne n'est pas montré
 }
 
 /** Un prix imprimé sur la facture pour cette position (`prix_catalogue` : « Prix un. » ; `eco_unitaires`), ou null. */

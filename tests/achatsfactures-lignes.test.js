@@ -1,7 +1,7 @@
 // Tableau « Les lignes » d'une facture (07/12/2026) : colonnes utiles et bons de livraison.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { colonnesUtiles, bonsDe, intertitres, titreBon, FOURNISSEURS_AVEC_BONS } from '../js/modules/achatsfactures/lignes-facture.js';
+import { colonnesUtiles, lectureQuiColle, bonsDe, intertitres, titreBon, FOURNISSEURS_AVEC_BONS } from '../js/modules/achatsfactures/lignes-facture.js';
 import { REGLES_FOURNISSEURS } from '../functions/src/base/lecture-factures/fournisseurs/index.js';
 
 test('Remise seulement si une ligne en a une ; TVA seulement avec deux taux', () => {
@@ -15,6 +15,16 @@ test('bons : intertitres par position, le frais fixe final hors bon, rien si les
   assert.equal(titreBon(bons[0]), 'BL n° 1 · 08/01 · Chantier : Essai');
   assert.deepEqual([...intertitres(bonsDe({ bons }, 4), 4)], [[1, ['BL n° 1 · 08/01 · Chantier : Essai']], [3, ['Retour n° 2']], [4, ['Hors bon de livraison']]]);
   assert.deepEqual(bonsDe({ bons }, 2), []);
+  assert.deepEqual(bonsDe({ bons: [...bons, { numero: '3', premiere_ligne: 5, derniere_ligne: 4 }] }, 4), bons);
+});
+
+test('bons et prix imprimés seulement si les lignes enregistrées sont celles de la lecture', () => {
+  const lu = { lignes_lues: [10, -2.5] };
+  const lignes = [{ position: 1, montant_ht: '10.00' }, { position: 2, montant_ht: -2.5 }];
+  assert.equal(lectureQuiColle(lu, lignes), lu);
+  assert.equal(lectureQuiColle(lu, [lignes[0]]), null);
+  assert.equal(lectureQuiColle(lu, [lignes[0], { position: 2, montant_ht: 3 }]), null);
+  assert.equal(lectureQuiColle({}, lignes), null);
 });
 
 test('la liste de l’écran dit les mêmes fournisseurs que les règles de lecture par code', () => {

@@ -4,6 +4,7 @@
 // notre code seulement si l'interrupteur le dit ET que la clé de l'espace est lisible. Base Supabase ou porte sans ce geste : pas de section.
 import { h, icone, toast, confirmer, valeurManquante } from '../../os/ui.js';
 import { estCompteTitulaire } from '../../os/comptes-maison.js';
+import { VUE_REGLAGES_ACHATS, vueAbsente } from './periode-base.js';
 
 export const ID_SECTION_LECTURE = 'reglages-lecture-factures';
 export const TITRE_LECTURE = 'Lecture des factures';
@@ -11,6 +12,14 @@ export const LIBELLES_LECTURE = Object.freeze({ n8n: 'Ancienne lecture', notre_c
 export const RAISON_ILLISIBLE = 'L’état n’a pas pu être lu. Recharge la page dans un instant.';
 export const TEXTE_PAS_PRETE = 'Réglage enregistré, mais notre lecture n’est pas disponible pour cet espace : l’ancienne lecture reste utilisée.';
 const QUESTION = Object.freeze({ taille: 1, empreinte: '0'.repeat(64) });
+
+/** L'interrupteur est arrivé après la période des prix : une base sans la vue de la période (trop ancienne) ne peut pas l'avoir, on n'interroge donc pas la porte. */
+async function baseTropAncienne() {
+  const a = await import('../../os/acces-base.js');
+  await a.connexionPrete();
+  try { await a.clientBase().lire(VUE_REGLAGES_ACHATS, { colonnes: ['periode_mois'], tri: ['periode_mois'], pagesMax: 1 }); } catch (e) { return vueAbsente(e); }
+  return false;
+}
 
 async function actions() {
   const a = await import('../../os/acces-base.js');
@@ -31,6 +40,7 @@ export function reglagesLectureFactures(page, { compte } = {}) {
 
   async function lire() {
     try {
+      if (await baseTropAncienne()) { sec.remove(); return null; }
       const r = await (await actions()).deposerFacture({ ...QUESTION });
       if (r === null) { sec.remove(); return null; }
       if (!Object.hasOwn(LIBELLES_LECTURE, r.moteur)) throw new Error('réponse sans moteur');

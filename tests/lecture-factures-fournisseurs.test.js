@@ -3,7 +3,7 @@ import { test, describe } from 'node:test';
 import assert from 'node:assert/strict';
 import { pdf, xmlFacturX } from './_pdf-essai.js';
 import { creerServiceLecture } from '../functions/src/base/lecture-courrier.js';
-import { lireFacture, mettreEnForme, defautsLecture, CONSIGNE_LECTURE, consigneAvec, ERREUR_RELEVE } from '../functions/src/base/lecture-factures/moteur.js';
+import { lireFacture, mettreEnForme, defautsLecture, CONSIGNE_LECTURE, consigneAvec, ERREUR_RELEVE, relevesParPosition } from '../functions/src/base/lecture-factures/moteur.js';
 import { regleDuFournisseur, REGLES_FOURNISSEURS } from '../functions/src/base/lecture-factures/fournisseurs/index.js';
 import { controleDestinataire, controleLignes, controleTotaux, controleSiret, problemeLecture } from '../js/modules/achatsfactures/controles.js';
 
@@ -157,6 +157,12 @@ describe('5. Lecture par code (SIMC)', () => {
     // « Prix un. » et éco-contribution unitaire imprimés, rangés par position ; le prix enregistré reste le prix net. Mise en page sans « Prix un. » : rien.
     assert.deepEqual([x.prix_catalogue, x.eco_unitaires, lu.lignes[0].prix_unitaire_ht], [{ 1: 12, 4: 10, 5: 36 }, { 2: 0.5, 3: 0.5 }, 10]);
     assert.equal(lu.autres[0].scan.extraction.prix_catalogue, undefined);
+    assert.deepEqual(x.lignes_lues, lu.lignes.map((l) => l.montant_ht));
+  });
+  test('5.1b une ligne écartée : ni bons, ni prix imprimés, ni empreinte (les positions ne diraient plus vrai)', () => {
+    const d = { lu: { lignes: [{}, {}] }, bons: [{ numero: '1', premiere_ligne: 1, derniere_ligne: 2 }], imprimes: { prix_catalogue: { 2: 12 } } };
+    assert.deepEqual(relevesParPosition(d, [{ montant_ht: 8 }]), {});
+    assert.deepEqual(relevesParPosition(d, [{ montant_ht: 8 }, { montant_ht: 2 }]), { bons: d.bons, ...d.imprimes, lignes_lues: [8, 2] });
   });
   test('5.2 un PDF qui n\'est qu\'un relevé : rien à saisir, aucun appel, et l\'écran le dit', async () => {
     const lu = await lire([RELEVE]);

@@ -287,6 +287,13 @@ function noter(forme, { avertissements, regle, lecture, ...plus }) {
   Object.assign(forme.scan.extraction, { lecture, regle_fournisseur: regle?.id ?? null, avertissements: [...avertissements], ...plus });
 }
 
+/** Bons et prix imprimés sont rangés par position : seulement si aucune ligne lue n'a été écartée, avec l'empreinte des lignes (montant HT par position) pour les rapprocher des lignes enregistrées. */
+export function relevesParPosition(d, lignes) {
+  if (lignes.length !== d.lu.lignes.length) return {};
+  const releves = { ...(d.bons.length ? { bons: d.bons } : {}), ...d.imprimes };
+  return Object.keys(releves).length ? { ...releves, lignes_lues: lignes.map((l) => l.montant_ht) } : {};
+}
+
 const centimes = (n) => Math.round(Math.abs(n) * 100);
 /** Lecture par code juste : numéro, date, TTC, HT + TVA = TTC et la somme des lignes égale au total HT, AU CENTIME. */
 const juste = ({ scan, lignes }) => Boolean(scan.numero && scan.date_facture) && scan.montant_ht !== null && scan.montant_ttc !== null && centimes(scan.montant_ht) + centimes(scan.montant_tva ?? 0) === centimes(scan.montant_ttc) && lignes.length > 0 && lignes.length < LIGNES_MAX
@@ -325,8 +332,7 @@ async function lireParCode({ regle, tri, commun, modele, espace, avertissements 
       }
       if (forme.scan.montant_ht !== null && lignesFausses(forme.lignes, forme.scan.montant_ht)) propres.push('somme_lignes_differente_ht');
     }
-    noter(forme, { avertissements: propres, regle, lecture, ...(lecture === 'code' && d.bons.length ? { bons: d.bons } : {}),
-      ...(lecture === 'code' && forme.lignes.length === d.lu.lignes.length ? d.imprimes : {}) });   // par position : seulement si aucune ligne n'a été écartée
+    noter(forme, { avertissements: propres, regle, lecture, ...(lecture === 'code' ? relevesParPosition(d, forme.lignes) : {}) });
     resultats.push({ ...forme, avertissements: propres });
   }
   const [premier, ...autres] = resultats;

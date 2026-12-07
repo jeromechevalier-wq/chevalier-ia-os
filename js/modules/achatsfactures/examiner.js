@@ -14,7 +14,7 @@ import { creerDonnees } from './donnees.js';
 import { enteteListe } from '../crm/barre-liste.js';
 import { creerDonneesExaminer } from './donnees-examiner.js';
 import { creerZonePdf } from './pdf-lecteur.js';
-import { colonnesUtiles, bonsDe, intertitres, aDesBonsLisibles, BULLE_BL_NON_RELEVE, prixImprime, aDeuxPrix } from './lignes-facture.js';
+import { colonnesUtiles, bonsDe, intertitres, aDesBonsLisibles, BULLE_BL_NON_RELEVE, prixImprime, aDeuxPrix, lectureQuiColle } from './lignes-facture.js';
 import { chargement as chargementListe, etatErreur, etatVide } from './composants.js';
 import { controlerFacture, alertesAffichees, problemeLecture, synthese, normaliserIban, sirenDe, controlesApresDecision, factureDeFournisseurEssai, CONFIRMATION_IBAN_FAUX_AILLEURS } from './controles.js';
 import { etiquetteTest } from '../achatscommun/essai.js';
@@ -357,19 +357,20 @@ export function rendreExaminer(conteneur, factureId, options = {}) {
     // Le prix unitaire d'une ligne au-dessus du prix de référence est en rouge, avec dessous « réf. 95,00 € » (« Remise » et « TVA » seulement quand elles ont du sens (lignes-facture.js).
     const audessus = depassementsParLigne(prix?.depassements);
     // Comme sur le PDF : « Prix un. » et « Prix net » quand la facture porte les deux, sinon une seule colonne (le prix enregistré reste le prix net).
-    const deuxPrix = aDeuxPrix(d.f.extraction, d.lignes);
+    const lu = lectureQuiColle(d.f.extraction, d.lignes); // lignes modifiées depuis la lecture : ni bons ni prix imprimés
+    const deuxPrix = aDeuxPrix(lu, d.lignes);
     const nomPrix = deuxPrix ? 'Prix net HT' : 'Prix unitaire HT';
-    const celluleCatalogue = (l) => { const p = prixImprime(d.f.extraction, 'prix_catalogue', l.position); return h('td', { class: 'montant', dataset: { libelle: 'Prix un. HT', role: 'prix-catalogue' } }, p === null ? '—' : euros(p)); };
+    const celluleCatalogue = (l) => { const p = prixImprime(lu, 'prix_catalogue', l.position); return h('td', { class: 'montant', dataset: { libelle: 'Prix un. HT', role: 'prix-catalogue' } }, p === null ? '—' : euros(p)); };
     const cellulePrix = (l) => {
       const dep = l.id ? audessus.get(l.id) : null;
-      const prix = l.prix_unitaire_ht ?? prixImprime(d.f.extraction, 'eco_unitaires', l.position); // éco-contribution : le montant unitaire imprimé
+      const prix = l.prix_unitaire_ht ?? prixImprime(lu, 'eco_unitaires', l.position); // éco-contribution : le montant unitaire imprimé
       if (!dep) return h('td', { class: 'montant', dataset: { libelle: nomPrix } }, ouManque(euros(prix), BULLES_FACTURE.nonLu, nomPrix));
       return h('td', { class: 'montant ct-prix-depasse', dataset: { libelle: nomPrix, role: 'prix-depasse' } }, h('span', { class: 'ct-prix-rouge' }, euros(l.prix_unitaire_ht)),
         h('span', { class: 'ct-prix-mention', dataset: { role: 'prix-mention' } }, mentionLigne(dep, l)));
     };
     const utiles = colonnesUtiles(d.lignes ?? []);
     const colonnes = ['Réf.', 'Désignation', 'Qté', deuxPrix ? 'Prix un. HT' : null, nomPrix, utiles.remise ? 'Remise' : null, 'Total HT', utiles.tva ? 'TVA' : null].filter(Boolean);
-    const bons = bonsDe(d.f.extraction, d.lignes?.length ?? 0);
+    const bons = bonsDe(lu, d.lignes?.length ?? 0);
     const titres = intertitres(bons, d.lignes?.length ?? 0);
     const rangsBons = (position) => (titres.get(position) ?? []).map((t) => h('tr', { class: 'ligne-bon', dataset: { role: 'bon' } }, h('th', { scope: 'colgroup', colspan: String(colonnes.length) }, t)));
     const blNonReleve = !bons.length && d.lignes?.length && aDesBonsLisibles(d.f)
