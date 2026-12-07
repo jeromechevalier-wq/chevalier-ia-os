@@ -47,6 +47,7 @@ const RESERVEES_JEROME = {
   pilotageEnregistrerReglages: 'ÉCART connu (23/11/2026) : enregistrement du réglage des tableaux (Jérôme seul), même raison et mêmes conditions que `pilotageLire`',
   basePorte: 'ÉCART connu (26/11/2026) : porte des écrans Achats et de n8n vers la base Cloud SQL d\'une maison ; la plateforme des clients n\'a pas de Cloud SQL (voir .github/A-FAIRE.md)',
   achatsLireFacturesCourrier: 'ÉCART connu (Courrier PR 7b, 03/12/2026) : lecture planifiée (toutes les heures) des factures venues de Courrier, dans la base Cloud SQL d\'une maison ; la plateforme des clients n\'a pas de Cloud SQL (voir .github/A-FAIRE.md)',
+  courrierReleve: 'ÉCART connu (Courrier PR 5, 07/12/2026) : relève des boîtes de l\'assistant vers la base Cloud SQL d\'une maison ; la plateforme des clients n\'a pas de Cloud SQL',
   devisBase: 'ÉCART connu (Devis 0.2.0) : catalogue du Devis dans la base Cloud SQL d\'une maison ; la plateforme des clients n\'a pas de Cloud SQL (voir .github/A-FAIRE.md)',
   baseAccorderAcces: 'normal (24/11/2026) : donne ou retire à UN compte l\'accès à la base d\'un espace, Jérôme seul ; avant d\'ouvrir aux clients : conditions de .github/A-FAIRE.md',
   reseauxsociauxReleverMesures: 'ÉCART connu : même relevé lancé à la main par Jérôme, absent chez les clients pour la même raison',
