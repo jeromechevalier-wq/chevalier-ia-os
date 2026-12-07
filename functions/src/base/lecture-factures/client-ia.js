@@ -12,8 +12,8 @@ export const CONSIGNE_EXTRACTION = [
 ].join('\n');
 
 /**
- * Contenu du message qui joint le PDF. FORMAT NON VÉRIFIÉ AVEC LE VRAI SERVICE (isolé ici pour être corrigé à un seul endroit) :
- * pièce `file` avec `file_data` en data-URL, lue par le plugin `file-parser` d'OpenRouter.
+ * Contenu du message qui joint le PDF : pièce `file` avec `file_data` en data-URL, lue par le plugin `file-parser` d'OpenRouter. Format conforme à la documentation d'OpenRouter (lue le 07/12/2026 :
+ * valable pour tout modèle, moteurs « native », « cloudflare-ai », « mistral-ocr ») ; JAMAIS ESSAYÉ AVEC LE VRAI SERVICE (isolé ici pour être corrigé à un seul endroit).
  */
 export function contenuAvecPdf({ consigne, nomFichier, octets }) {
   return [
@@ -26,7 +26,7 @@ export function creerClientIA({ cle, fetchImpl = globalThis.fetch, url = URL_OPE
   if (!cle) throw new Error('Clé OpenRouter absente.');
   return {
     /** Un appel. Rend { texte, jetons_entree, jetons_sortie, cout_dollars (null si absent), duree_ms }. Lève une Error sans jamais citer la clé. */
-    async completer({ modele, messages, moteurPdf = null, extra = {} }) {
+    async completer({ modele, messages, moteurPdf = null, extra = {}, delaiMs: delaiAppel = delaiMs }) {
       const corps = { model: modele, messages, usage: { include: true }, temperature: 0, provider: { data_collection: 'deny' }, ...extra };
       if (moteurPdf) corps.plugins = [{ id: 'file-parser', pdf: { engine: moteurPdf } }];
       const debut = Date.now();
@@ -34,7 +34,7 @@ export function creerClientIA({ cle, fetchImpl = globalThis.fetch, url = URL_OPE
         method: 'POST',
         headers: { Authorization: `Bearer ${cle}`, 'Content-Type': 'application/json' },
         body: JSON.stringify(corps),
-        signal: AbortSignal.timeout(delaiMs),
+        signal: AbortSignal.timeout(delaiAppel),
       });
       const duree_ms = Date.now() - debut;
       if (!rep.ok) { const e = new Error(`OpenRouter a répondu ${rep.status}.`); e.statut = rep.status; throw e; }

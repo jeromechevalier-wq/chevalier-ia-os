@@ -45,7 +45,7 @@ try {
   }
   r = psql('plan', ['-c', 'create role porte_fn login noinherit in role porte, robot_reflets, robot_courrier, robot_lecture']);
   if (r.status) throw new Error(r.stderr);
-  r = psql('plan', ['-c', "select public.preparer_espace('esp-a'); select public.preparer_espace('esp-b'); select public.preparer_espace('esp-c'); select public.preparer_espace('esp-d'); select public.preparer_espace('esp-e');"]);
+  r = psql('plan', ['-c', "select public.preparer_espace('esp-a'); select public.preparer_espace('esp-b'); select public.preparer_espace('esp-c'); select public.preparer_espace('esp-d'); select public.preparer_espace('esp-e'); select public.preparer_espace('esp-f');"]);
   if (r.status) throw new Error(r.stderr);
 
   const require = createRequire(path.join(RACINE_DEPOT, 'functions/package.json'));
@@ -80,6 +80,7 @@ try {
   const creerClient = ({ cle }) => { ia.cles.push(cle); return { async completer({ modele }) {
     ia.appels += 1;
     if (ia.porte) await ia.porte;
+    if (ia.suite?.length) ia.mode = ia.suite.shift();
     if (ia.mode === 'panne') throw new Error('OpenRouter a répondu 503.');
     if (ia.mode === 'refus401') { const e = new Error('OpenRouter a répondu 401.'); e.statut = 401; throw e; }
     return { texte: ia.mode === 'illisible' ? 'ceci n\'est pas du JSON' : reponseIA(), jetons_entree: 1000, jetons_sortie: 200, cout_dollars: 0.01, duree_ms: 5, id: `gen-essai-${ia.appels}-${randomUUID().slice(0, 8)}`, modele };
@@ -144,9 +145,9 @@ try {
     assert.equal(lecturesDe(a.id), 1);
     assert.match(admin(`select extraction_erreur from public.factures_scans where source_nom = 'lecture:courrier' and facture_id = '${a.fiche}'`), /illisible/);
     assert.equal(lignesDe(a.fiche), 0);
-    assert.equal(coutsDe(a.fiche), 1);
+    assert.equal(coutsDe(a.fiche), 2, 'principal puis secours');
     await service.routine();
-    assert.equal(ia.appels, 1, 'plus aucun essai');
+    assert.equal(ia.appels, 2, 'plus aucun essai');
     // Un fichier qui n'est pas un PDF lisible : lecture ratée SANS appel à l'IA.
     remettre(); ia.mode = 'ok';
     const b = nouveauScan({ fichier: Buffer.from('%PDF-1.7 abîmé (inventé)') });
@@ -284,6 +285,21 @@ try {
     ia.mode = 'ok';
     await service.routine();
     assert.equal(lecturesDe(a.id), 0, 'moins de 5 minutes : en cours');
+  });
+
+  await verifier('secours : DeepSeek illisible puis Haiku en panne → aucune lecture, mais le coût du premier appel est noté ; DeepSeek illisible puis Haiku bon → deux lignes de coût', async () => {
+    remettre(); espace = 'esp-f';
+    try {
+      const a = nouveauScan();
+      ia.suite = ['illisible', 'panne'];
+      await service.routine();
+      assert.equal(lecturesDe(a.id), 0); assert.equal(coutsDe(a.fiche), 1);
+      const b = nouveauScan();
+      ia.suite = ['illisible', 'ok'];
+      const bilan = await service.routine();
+      assert.equal(bilan.secours, 1, JSON.stringify(bilan));
+      assert.equal(lecturesDe(b.id), 1); assert.equal(coutsDe(b.fiche), 2);
+    } finally { espace = 'esp-a'; ia.suite = null; }
   });
 
   await verifier('7b.15 bis : un 401 arrête le passage, un seul essai consommé', async () => {
