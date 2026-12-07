@@ -307,8 +307,16 @@ html.avec-bandeau-ordinateur body { padding-top: var(--h-bandeau-ordinateur); }
 html.avec-bandeau-ordinateur .menu { top: var(--h-bandeau-ordinateur); }
 /* Barres collantes (position: sticky ; top: 0) : elles s'arrêtent sous le bandeau au défilement (liste tenue à jour : git grep -n "sticky" -- css). */
 html.avec-bandeau-ordinateur :is(.barre-outils, .barre-devis, .af-haut, .af-focus-haut, .tableau th, .barre-haut) { top: var(--h-bandeau-ordinateur); }
-html.avec-bandeau-ordinateur .examiner-pdf { top: calc(var(--h-bandeau-ordinateur) + var(--esp-4)); }
+html.avec-bandeau-ordinateur .examiner-pdf { top: calc(var(--h-bandeau-ordinateur) + var(--h-barre-outils) + var(--esp-4)); }
 html.avec-bandeau-ordinateur :is(.coquille, .zone) { min-height: calc(100dvh - var(--h-bandeau-ordinateur)); }
+/* Serveur de test (PR 2, 06/12/2026, spec « environnement-test », E1) : bandeau permanent, non fermable, bleu d'information (le mode test orange reste distinct) ; jamais sur la production.
+   Fixé en haut ; la page, le menu et les barres collantes sont décalés de sa hauteur (mêmes règles que le bandeau « ordinateur »). */
+.bandeau-serveur-test { position: fixed; top: 0; left: 0; right: 0; z-index: 60; box-sizing: border-box; height: var(--h-bandeau-serveur-test); display: flex; align-items: center; justify-content: center; padding: 0 var(--esp-6); background: color-mix(in srgb, var(--info) 38%, var(--panneau)); color: var(--texte); border-bottom: 2px solid var(--info); font-weight: var(--poids-moyen); text-align: center; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+html.avec-bandeau-serveur-test body { padding-top: var(--h-bandeau-serveur-test); }
+html.avec-bandeau-serveur-test .menu { top: var(--h-bandeau-serveur-test); }
+html.avec-bandeau-serveur-test :is(.barre-outils, .barre-devis, .af-haut, .af-focus-haut, .tableau th, .barre-haut) { top: var(--h-bandeau-serveur-test); }
+html.avec-bandeau-serveur-test .examiner-pdf { top: calc(var(--h-bandeau-serveur-test) + var(--h-barre-outils) + var(--esp-4)); }
+html.avec-bandeau-serveur-test :is(.coquille, .zone) { min-height: calc(100dvh - var(--h-bandeau-serveur-test)); }
 .menu-compte { position: relative; display: flex; align-items: center; gap: var(--esp-4); width: 100%; padding: var(--esp-2); min-height: var(--h-menu-compte); white-space: nowrap; border: 0; border-radius: var(--rayon); background: transparent; color: var(--texte); cursor: pointer; text-align: left; font: inherit; }
 .menu-compte { -webkit-tap-highlight-color: transparent; }
 .menu-compte:hover, .menu-compte[aria-expanded='true'] { background: var(--survol); }
@@ -422,7 +430,7 @@ html.avec-bandeau-ordinateur :is(.coquille, .zone) { min-height: calc(100dvh - v
 .page-reglages-menu { max-width: 1120px; }
 .page-tete-reglages { margin-bottom: var(--esp-1); }
 .reglages-corps { display: grid; grid-template-columns: 220px minmax(0, 1fr); gap: var(--esp-9); align-items: start; }
-.reglages-menu { position: sticky; top: 16px; display: flex; flex-direction: column; gap: var(--esp-1); }
+.reglages-menu { position: sticky; top: calc(var(--h-barre-outils) + 16px); display: flex; flex-direction: column; gap: var(--esp-1); }
 .reglages-menu-bouton { display: none; }
 .reglages-menu-liste { display: flex; flex-direction: column; gap: 2px; }
 .reglages-menu-titre { margin: var(--esp-6) 0 var(--esp-1); padding: 0 var(--esp-4); font-size: var(--fs-micro); font-weight: var(--poids-moyen); letter-spacing: .06em; text-transform: uppercase; color: var(--texte2); }
@@ -677,6 +685,8 @@ html.avec-bandeau-ordinateur :is(.coquille, .zone) { min-height: calc(100dvh - v
 /* Éditeur de devis : la recherche défile avec la page (elle n'est pas collée), pour laisser la place à la barre d'actions du devis (classe posée par activer() dans shell.js). */
 .coquille.outils-defilent .barre-outils { position: static; }
 /* Hors Accueil, Personnes, Organisations, Affaires et Projets : ni recherche ni « + » en haut (classe posée par activer() dans shell.js ; après les règles ci-dessus pour l'emporter). */
+.coquille.sans-outils, .coquille.outils-defilent { --h-barre-outils: 0px; }
+@media (max-width: 767px) { .coquille { --h-barre-outils: 0px; } }
 .coquille.sans-outils .barre-outils, .coquille.sans-outils .bouton-plus-mobile, .coquille.sans-outils .bouton-recherche-mobile { display: none; }
 
 /* ---------------------------------------------------------------- barre des onglets de travail (P5, spec vues-listes-onglets, dessins 6 à 8) */
@@ -702,6 +712,14 @@ html.avec-bandeau-ordinateur :is(.coquille, .zone) { min-height: calc(100dvh - v
   background: transparent; color: var(--texte); font: inherit; font-size: var(--fs-menu); cursor: pointer; white-space: nowrap;
 }
 .barre-postes-autres[hidden] { display: none; }
+/* « Tout fermer » (06/12/2026) : à droite de la barre, même taille et même style que « ▾ N autres » (bouton secondaire discret). */
+.barre-postes-tout-fermer {
+  flex: none; align-self: center; margin-left: auto; min-height: var(--h-ctrl-petit); padding: 0 var(--esp-5); border: 1px solid var(--bordure-champ); border-radius: var(--rayon);
+  background: transparent; color: var(--texte); font: inherit; font-size: var(--fs-menu); cursor: pointer; white-space: nowrap;
+}
+.barre-postes-tout-fermer[hidden] { display: none; }
+.barre-postes-tout-fermer:hover { background: var(--survol); }
+.barre-postes-tout-fermer:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
 .barre-postes-autres:hover { background: var(--survol); }
 /* Petit texte à côté du nom d'un onglet (« fiche à créer ») : le mot porte le sens, la couleur seulement l'accompagne. */
 .poste-etiquette { margin-left: var(--esp-3); padding: 0 var(--esp-3); border: 1px solid var(--accent-trait); border-radius: 999px; font-size: var(--fs-micro); line-height: 16px; font-weight: var(--poids-normal); color: var(--texte); }
@@ -731,6 +749,9 @@ html.avec-bandeau-ordinateur :is(.coquille, .zone) { min-height: calc(100dvh - v
 .barre-sous-postes-autres[hidden] { display: none; }
 .barre-sous-postes-autres:hover { background: var(--survol); }
 .coquille.avec-sous-postes:not(.mode-appli) { --h-barres-postes: calc(var(--h-barre-postes) + var(--h-sous-postes)); }
+/* Aucun onglet à montrer dans la famille affichée (ou page hors famille) : la rangée est masquée, pas de bande vide (06/12/2026). */
+.coquille.sans-postes .barre-postes-cadre { display: none; }
+.coquille.sans-postes { --h-barres-postes: 0px; }
 /* Application de module (mode-appli) : écran en pleine hauteur, la barre est cachée (le magasin continue de suivre les adresses). */
 .coquille.mode-appli .barre-postes-cadre, .coquille.mode-appli .barre-sous-postes-cadre { display: none; }
 /* ---------------------------------------------------------------- champ intelligent */
@@ -773,6 +794,18 @@ a.suggestion { color: inherit; text-decoration: none; }
 .suggestion-sous { color: var(--texte2); font-size: var(--fs-petit); overflow-wrap: anywhere; }
 .suggestion-creer { color: var(--accent-trait); font-weight: var(--poids-moyen); }
 :root[data-theme='clair'] .suggestion-creer { color: var(--lien); }
+/* Listes à cases et ligne « Créer » fixe (option `cases` / `libelleCreer` de champIntelligent, 05/12/2026) : sans effet sur les autres listes. */
+.suggestion.avec-case { gap: var(--esp-4); }
+.suggestion-case { flex: none; display: inline-grid; place-items: center; width: 16px; height: 16px; border: 1.5px solid var(--bordure-champ); border-radius: 4px; background: transparent; color: var(--sur-accent); }
+.suggestion-case.cochee { background: var(--accent); border-color: var(--accent); }
+.suggestion.coche { background: var(--survol); }
+.suggestion-creer.creer-fixe { position: sticky; bottom: calc(-1 * var(--esp-2)); background: var(--panneau); margin-top: var(--esp-1); border-top: 1px solid var(--bordure); border-radius: 0 0 var(--rayon) var(--rayon); color: var(--texte); }
+.suggestion-creer.creer-fixe .suggestion-texte { font-weight: var(--poids-moyen); }
+.suggestion-plus { flex: none; display: inline-grid; place-items: center; width: 16px; height: 16px; border-radius: 4px; background: var(--accent); color: var(--sur-accent); }
+:root[data-theme='clair'] .suggestion-creer.creer-fixe { color: var(--texte); }
+.suggestion-creer.creer-fixe.actif, .suggestion-creer.creer-fixe:hover { background: var(--survol); }
+.suggestion.avec-case.actif { box-shadow: inset 0 0 0 1px var(--bordure-forte); }
+.suggestions:has(.creer-fixe) { scroll-padding-bottom: 48px; }
 .suggestion-groupe { padding: var(--esp-3) var(--esp-4) var(--esp-1); font: var(--poids-moyen) var(--fs-micro)/1.3 var(--police-texte); letter-spacing: .14em; text-transform: uppercase; color: var(--texte2); }
 .suggestion-vide { padding: var(--esp-3) var(--esp-4); color: var(--texte2); font-size: var(--fs-petit); overflow-wrap: anywhere; }
 .suggestion-vide a { color: var(--lien); text-decoration: underline; }
@@ -787,6 +820,9 @@ a.suggestion { color: inherit; text-decoration: none; }
 .menu-pop-entree { display: flex; align-items: center; gap: var(--esp-4); min-height: var(--h-ctrl); padding: var(--esp-2) var(--esp-4); border: 0; border-radius: var(--rayon-petit); background: none; text-align: left; cursor: pointer; }
 .menu-pop-entree:hover:not(:disabled), .menu-pop-entree:focus-visible { background: var(--survol); outline: none; }
 .menu-pop-entree:disabled { opacity: .4; cursor: not-allowed; }
+.menu-pop-nombre { margin-left: auto; padding-left: var(--esp-6); color: var(--texte2); font-variant-numeric: tabular-nums; }
+.menu-pop-case { display: inline-flex; align-items: center; justify-content: center; width: 16px; height: 16px; flex: none; border: 1px solid var(--bordure); border-radius: 3px; font-size: var(--fs-petit); line-height: 1; }
+.menu-pop-entree[aria-checked='true'] .menu-pop-case { background: var(--accent-a26); border-color: var(--accent-trait); }
 .menu-pop-entree.danger { color: var(--retard); }
 .menu-pop-texte { padding: var(--esp-2) var(--esp-4); font-size: var(--fs-petit); color: var(--texte2); overflow-wrap: anywhere; }
 .menu-pop-separateur { height: 1px; margin: var(--esp-1) 0; background: var(--bordure); }
@@ -802,7 +838,7 @@ a.suggestion { color: inherit; text-decoration: none; }
 .dialogue-filtres-defile .dialogue-tete, .dialogue-filtres-defile .dialogue-pied { flex: none; }
 .dialogue-filtres-defile .dialogue-pied { padding-top: var(--esp-5); border-top: 1px solid var(--bordure); }
 .dialogue-filtres.dialogue-filtres-defile .dialogue-corps { flex: 1 1 auto; min-height: 0; overflow: auto; }
-/* Liste déroulante à cases (groupe de plus de 8 valeurs, A38) : « Toutes ▾ », puis « Rechercher » et toutes les cases, en entier : seule la fenêtre défile. */
+/* Liste déroulante à cases (groupe de plus de 3 valeurs, A38/règle du 01/12/2026) : « Toutes ▾ », puis « Rechercher » et toutes les cases, en entier : seule la fenêtre défile. */
 .liste-a-cases { display: flex; flex-direction: column; gap: var(--esp-2); min-width: 0; }
 .liste-a-cases-bouton { display: flex; align-items: center; justify-content: space-between; gap: var(--esp-3); width: 100%; text-align: left; cursor: pointer; }
 .liste-a-cases-resume { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
@@ -1161,3 +1197,66 @@ body.page-espace { background: #241b2e; color: #fff; }
   .console-conformite-detail td { border-radius: var(--rayon); margin-top: var(--esp-2); }
   .console-conformite-ligne .bouton { min-height: 44px; }
 }
+
+/* ---------------------------------------------------------------- recherche globale (H5, décisions du 05/12/2026) : barre centrée, liste déroulante, page « Résultats » */
+/* Ordinateur : le champ est centré (560 px au plus), le « + » reste à droite (dessin validé page 6). Le téléphone garde ses règles d'avant (barre repliée, bouton loupe). */
+@media (min-width: 768px) {
+  .barre-outils { display: grid; grid-template-columns: 1fr minmax(0, 560px) 1fr; }
+  .barre-outils::before { content: ''; }
+  .barre-outils .recherche-globale { flex: none; width: 100%; }
+  .barre-outils .bouton-plus { justify-self: end; }
+  .recherche-globale .suggestions { max-height: min(520px, 70vh); }
+}
+.suggestion-icone { display: inline-grid; place-items: center; flex: none; color: var(--texte2); }
+.suggestion-pied { position: sticky; bottom: calc(-1 * var(--esp-2)); margin-top: var(--esp-2); border-top: 1px solid var(--bordure); border-radius: 0 0 var(--rayon) var(--rayon); background: var(--panneau); color: var(--texte2); font-size: var(--fs-petit); }
+.suggestion-pied .suggestion-texte { flex: 1; }
+.suggestion-touches { display: inline-flex; gap: var(--esp-2); margin-left: auto; }
+.suggestion-touches kbd { padding: 0 6px; border: 1px solid var(--bordure-forte); border-radius: 4px; font: inherit; font-size: var(--fs-micro); color: var(--texte2); }
+.suggestion-statut { display: flex; align-items: center; gap: var(--esp-3); margin-top: var(--esp-2); padding: var(--esp-3) var(--esp-4); border-radius: var(--rayon); font-size: var(--fs-petit); color: var(--texte2); background: var(--panneau2); }
+.suggestion-statut.erreur { color: var(--texte); background: var(--retard-fond); border: 1px solid var(--retard); }
+.suggestion-statut-texte { flex: 1; overflow-wrap: anywhere; }
+.suggestion-statut .bouton-info { flex: none; }
+
+.resultats-recherche { padding: var(--esp-6) var(--esp-6) var(--esp-8); max-width: 1100px; }
+.resultats-sur-titre { margin: 0; color: var(--texte2); font-size: var(--fs-petit); }
+.resultats-titre { margin: var(--esp-1) 0 var(--esp-5); }
+.resultats-corps { display: grid; grid-template-columns: 220px minmax(0, 1fr); gap: var(--esp-6); align-items: start; }
+.resultats-types { display: flex; flex-direction: column; gap: 2px; }
+.resultats-type { display: flex; align-items: center; gap: var(--esp-3); padding-right: var(--esp-4); border-radius: var(--rayon); border-left: 3px solid transparent; }
+.resultats-type:hover { background: var(--survol); }
+.resultats-type.actif { background: var(--survol); border-left-color: var(--accent-trait); font-weight: var(--poids-moyen); }
+.resultats-type.grise { color: var(--texte2); }
+.resultats-type-nom { flex: 1; text-align: left; padding: var(--esp-3) var(--esp-4); border: 0; background: transparent; color: inherit; font: inherit; cursor: pointer; }
+.resultats-compteur { color: var(--texte2); font-variant-numeric: tabular-nums; }
+.resultats-type.actif .resultats-compteur { color: var(--texte); }
+.resultats-groupe { margin-bottom: var(--esp-5); }
+.resultats-groupe-titre { margin: 0 0 var(--esp-2); font-size: var(--fs-menu); font-weight: var(--poids-moyen); }
+.resultats-lignes { display: flex; flex-direction: column; border-top: 1px solid var(--bordure); }
+.resultat-ligne { display: flex; align-items: center; gap: var(--esp-4); min-height: var(--h-liste); padding: var(--esp-2) var(--esp-3); border-bottom: 1px solid var(--bordure); color: inherit; text-decoration: none; }
+.resultat-ligne:hover { background: var(--survol); }
+.resultat-icone { display: inline-grid; place-items: center; flex: none; color: var(--texte2); }
+.resultat-libelle { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+.resultat-libelle strong { color: var(--accent-trait); font-weight: var(--poids-moyen); }
+:root[data-theme='clair'] .resultat-libelle strong { color: var(--lien); }
+.resultat-sous { color: var(--texte2); font-size: var(--fs-petit); text-align: right; overflow-wrap: anywhere; }
+.resultats-statut { display: flex; align-items: center; gap: var(--esp-3); margin-bottom: var(--esp-3); padding: var(--esp-3) var(--esp-4); border-radius: var(--rayon); font-size: var(--fs-petit); color: var(--texte2); background: var(--panneau2); }
+.resultats-statut.erreur { color: var(--texte); background: var(--retard-fond); border: 1px solid var(--retard); }
+.resultats-vide p { margin: var(--esp-1) 0 0; }
+
+/* ---- Blocs repliables (gabarit commun, dessins validés par Jérôme le 05/12/2026, js/os/bloc-repliable.js) : le même cadre arrondi, le même titre (taille et poids), le même espace entre deux blocs, la flèche ▸ / ▾,
+   le résumé (chiffre clé) sur la ligne du titre. Que des jetons : aucune taille ni couleur écrite en dur. */
+.bloc-repliable { position: relative; display: flex; flex-direction: column; gap: var(--esp-6); min-width: 0; margin-block-start: var(--espace-blocs); padding: var(--esp-7); border: 1px solid var(--bordure); border-radius: var(--rayon-carte); background: var(--panneau); }
+.bloc-repliable-entete { display: flex; flex-wrap: wrap; align-items: center; gap: var(--esp-2) var(--esp-3); cursor: pointer; }
+.bloc-repliable-titre { margin: 0; font-size: var(--fs-section); font-weight: var(--poids-moyen); }
+.bloc-repliable-bouton { display: inline-flex; align-items: center; gap: var(--esp-3); margin: 0; padding: 0; border: 0; border-radius: var(--rayon-petit); background: transparent; color: inherit; font: inherit; text-align: left; cursor: pointer; }
+.bloc-repliable-bouton:focus-visible { outline: 2px solid var(--accent-trait); outline-offset: 2px; }
+.bloc-repliable-fleche { display: inline-flex; color: var(--texte2); transition: transform 0.12s ease; }
+.bloc-repliable[data-ouvert="1"] > .bloc-repliable-entete .bloc-repliable-fleche { transform: rotate(90deg); }
+.bloc-repliable-info { display: inline-flex; align-items: center; }
+.bloc-repliable-info:empty { display: none; }
+.bloc-repliable-resume { display: inline-flex; flex-wrap: wrap; align-items: center; gap: var(--esp-2); color: var(--attention); font-size: var(--fs-texte); font-weight: var(--poids-moyen); font-variant-numeric: tabular-nums; }
+.bloc-repliable-resume[hidden] { display: none; }
+.bloc-repliable-corps { display: flex; flex-direction: column; gap: var(--esp-6); min-width: 0; }
+.bloc-repliable-corps[hidden] { display: none; }
+/* Une bulle ouverte (ⓘ du titre) flotte au-dessus de la suite, dans la largeur du cadre. */
+.bloc-repliable .cs-bulle { position: absolute; z-index: 5; inset-inline-start: var(--esp-7); inline-size: calc(100% - 2 * var(--esp-7)); box-sizing: border-box; max-block-size: 70vh; overflow: auto; box-shadow: 0 6px 24px rgb(0 0 0 / 0.25); }

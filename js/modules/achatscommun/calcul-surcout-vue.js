@@ -12,7 +12,7 @@ import { telechargerCsv } from './telecharger-csv.js';
 
 const NBSP = ' ';
 export const TITRE_DEUX_MONTANTS = 'Surcoût sur un an au même volume :';
-export const TITRE_DEUX_MONTANTS_GROUPE = 'Surcoût du groupe sur un an au même volume :';
+export const TITRE_DEUX_MONTANTS_GROUPE = 'Surcoût de l’article interne sur un an au même volume :';
 export const TEXTE_LECTURE_ACHATS = 'Lecture des achats…';
 export { TEXTE_SURCOUT_LECTURE };
 export const TEXTE_ACHATS_ILLISIBLES = 'Les achats n’ont pas pu être lus.';
@@ -107,7 +107,7 @@ export function detailAchats({ resume, titre, charger, calculs, lettres = new Ma
     } catch (e) {
       console.warn('Calcul du surcoût : achats illisibles', e?.code ?? e?.message);
       etat = 'erreur';
-      corps.replaceChildren(h('p', { class: 'cs-erreur', role: 'alert', dataset: { role: 'detail-erreur' } }, TEXTE_ACHATS_ILLISIBLES, ' ',
+      corps.replaceChildren(h('p', { class: 'cs-erreur', role: 'alert', dataset: { role: 'detail-erreur' } }, h('span', { 'aria-hidden': 'true' }, '⚠'), ' ', TEXTE_ACHATS_ILLISIBLES, ' ',
         h('button', { type: 'button', class: 'bouton bouton-secondaire bouton-petit', dataset: { action: 'reessayer-detail' }, onclick: () => { void lire(); } }, 'Réessayer')));
     }
   };
@@ -130,7 +130,7 @@ function tableauDetail({ titre, lignes, calculs, lettres, articles, groupe, libe
   return [
     h('p', { class: 'cs-detail-titre' }, titre),
     h('div', { class: 'cs-defile' }, h('table', { class: 'cs-table', dataset: { role: 'detail-table' } },
-      h('thead', {}, h('tr', {}, groupe ? h('th', { scope: 'col' }, 'Article') : null, h('th', { scope: 'col' }, 'Date'), h('th', { scope: 'col', class: 'cs-droite' }, 'Qté'),
+      h('thead', {}, h('tr', {}, groupe ? h('th', { scope: 'col' }, 'Article fournisseur') : null, h('th', { scope: 'col' }, 'Date'), h('th', { scope: 'col', class: 'cs-droite' }, 'Qté'),
         h('th', { scope: 'col', class: 'cs-droite' }, 'Surcoût (dernier prix)'), h('th', { scope: 'col', class: 'cs-droite' }, 'Surcoût (prix moyen)'))),
       h('tbody', {}, ls.map((l) => h('tr', { dataset: { ligne: l.ligneId ?? '' } },
         groupe ? h('td', {}, h('span', { class: 'cg-lettre' }, l.lettre)) : null, h('td', { title: l.date }, l.dateCourte), h('td', { class: 'cs-droite' }, l.texteQuantite),

@@ -10,7 +10,7 @@ const DOSSIER = fileURLToPath(new URL('./captures/maison-modules/', import.meta.
 const capturer = (page, info, nom) => page.screenshot({ path: `${DOSSIER}${nom}-${info.project.name}.png`, fullPage: false, animations: 'disabled' });
 const HOTE = new URL(FIRESTORE).host;
 const ACHATS_MAISON = ['achatsfactures', 'tableauachats', 'achatschantiers', 'achatsfournisseurs', 'achatsarticles'];
-const TITRES_ACHATS = ['Factures à contrôler', 'BL et factures à rapprocher bientôt', 'Hausses de prix', 'Négociations', 'Articles à grouper', 'Fournisseurs', 'Chantiers', 'Tous les articles', 'Toutes les factures', 'Tableau de bord des achats']; // ordre du bloc « Achats » du menu
+const TITRES_ACHATS = ['Factures à contrôler', 'BL et factures à rapprocher bientôt', 'Hausses de prix', 'Négociations', 'Négociations (ancien écran)', 'Articles à rapprocher', 'Fournisseurs', 'Chantiers', 'Tous les articles', 'Toutes les factures', 'Tableau de bord des achats']; // ordre du bloc « Achats » du menu
 const semerModules = (modules) => semerFicheEmulateur({ projet: PROJET, hote: HOTE, document: 'ecran', fiche: { ...ECRAN_PARCOURS, modules } });
 
 const blocs = (page) => page.locator('.menu .menu-groupe').evaluateAll((els) => els.map((e) => e.dataset.bloc));
@@ -63,6 +63,11 @@ test('2 réglage = 5 modules Achats, compte NON titulaire : menu = les 5 modules
   await expect(page).toHaveURL(/#\/achatsfactures\/liste$/);
   await page.goto(`${new URL(page.url()).pathname}${new URL(page.url()).search}#/console/vue`);
   await expect(page.locator('[data-role="page-introuvable"]')).toBeVisible(); // la Console : introuvable pour un autre compte, même par son adresse
+  // Décision 7 du 05/12/2026 : « Page introuvable » a elle aussi la recherche et le « + » en haut (la barre n'est retirée que pour les applications de module).
+  if (!estTelephone(page)) {
+    await expect(page.locator('[data-role="recherche-globale"]')).toBeVisible();
+    await expect(page.locator('[data-role="bouton-plus"]')).toBeVisible();
+  }
 });
 
 test('3 même réglage, compte titulaire : les 5 modules Achats ET la Console ; arrivée sur Factures', async ({ page }, info) => {

@@ -3,7 +3,7 @@
 // Le nom d'un test commence par le numéro du critère (5 à 10 et 13 à 18 ici ; 1 à 4, 11 et 12 : tests/portail-devis.test.js). Captures dans tests/e2e/captures/portail-devis/.
 import { readFile } from 'node:fs/promises';
 import { fileURLToPath } from 'node:url';
-import { test, expect, listerDocuments, connecter, ecrireDocument, estTelephone, attendreCalme, ouvrirMenuUtilisateur, choisirDansMenuUtilisateur, CHANTIER_ESSAI, JEROME, PROJET, FIRESTORE, URL_APP, connecterCompte } from './outils.js';
+import { test, expect, listerDocuments, connecter, ecrireDocument, estTelephone, attendreCalme, ouvrirMenuUtilisateur, choisirDansMenuUtilisateur, CHANTIER_ESSAI, JEROME, PROJET, FIRESTORE, URL_APP, connecterCompte, cocherFiltre } from './outils.js';
 
 const DOSSIER = fileURLToPath(new URL('./captures/portail-devis/', import.meta.url));
 const DOSSIER_RETOUCHES = fileURLToPath(new URL('./captures/a-traiter-retouches/', import.meta.url));
@@ -109,7 +109,7 @@ test.describe('chez Jérôme', () => {
     await expect(page).toHaveURL(/#\/devis\/liste$/);
     await expect(page.locator('.page-liste-devis')).toBeVisible();
     await ouvrirMenu(page);
-    await expect.poll(() => entreesMenu(page).then((t) => t.length).catch(() => 0)).toBe(25); // menu complet : 25 entrées (dont Relances et Statistiques des devis depuis le 30/11/2026, Réseaux sociaux, Rendez-vous, Pilotage, Négociations des hausses (01/12/2026), les neuf entrées du menu Achats par métiers (les deux « (à décider) » du 01/12/2026 débranchées le 01/12/2026) et la Console de Jérôme)
+    await expect.poll(() => entreesMenu(page).then((t) => t.length).catch(() => 0)).toBe(26); // menu complet : 26 entrées (dont Relances et Statistiques des devis depuis le 30/11/2026, Réseaux sociaux, Rendez-vous, Pilotage, Négociations des hausses (01/12/2026), les neuf entrées du menu Achats par métiers (les deux « (à décider) » du 01/12/2026 débranchées le 01/12/2026) et la Console de Jérôme) ; + « Négociations (ancien écran) » depuis le 06/12/2026
   });
 
   test('9 un module hors portail : « Page introuvable » avec « Retour à l\'accueil » et « Ouvrir dans l\'espace complet » ; les Réglages s\'ouvrent dans le portail', async ({ page }, info) => {
@@ -126,7 +126,7 @@ test.describe('chez Jérôme', () => {
     await page.locator('[data-action="ouvrir-espace-complet"]').click();
     await expect(page).toHaveURL(/#\/crm\/affaires$/); // hors portail : page rechargée, menu complet
     await ouvrirMenu(page);
-    await expect.poll(() => entreesMenu(page).then((t) => t.length).catch(() => 0)).toBe(25); // page rechargée, menu complet (25 entrées, dont Relances et Statistiques des devis depuis le 30/11/2026, Réseaux sociaux, Rendez-vous, Pilotage, Négociations des hausses (01/12/2026), les neuf entrées du menu Achats par métiers (les deux « (à décider) » du 01/12/2026 débranchées le 01/12/2026) et la Console de Jérôme)
+    await expect.poll(() => entreesMenu(page).then((t) => t.length).catch(() => 0)).toBe(26); // page rechargée, menu complet (26 entrées, dont Relances et Statistiques des devis depuis le 30/11/2026, Réseaux sociaux, Rendez-vous, Pilotage, Négociations des hausses (01/12/2026), les neuf entrées du menu Achats par métiers (les deux « (à décider) » du 01/12/2026 débranchées le 01/12/2026) et la Console de Jérôme) ; + « Négociations (ancien écran) » depuis le 06/12/2026
     await page.evaluate(() => { location.hash = '#/portail-devis/reglages'; });
     await expect(page.getByRole('heading', { name: 'Réglages', level: 1 })).toBeVisible();
     await expect(page).toHaveURL(/#\/portail-devis\/reglages$/);
@@ -194,7 +194,7 @@ test.describe('« À traiter » dans la liste', () => {
     await expect(page.getByText(PHRASE_VIDE)).toHaveCount(0);
     await poserFiltres(page, { aTraiter: 'tout', tests: 'inclure' });
     await page.getByRole('button', { name: /Filtres/ }).click();
-    await page.locator('.voile-dialogue').getByRole('checkbox', { name: 'Devis refusé', exact: true }).check();
+    await cocherFiltre(page.locator('.voile-dialogue').getByRole('checkbox', { name: 'Devis refusé', exact: true }));
     await page.locator('.voile-dialogue').getByRole('button', { name: 'Appliquer' }).click();
     await expect(page.locator('.etat-vide')).toHaveText('Aucun devis ne correspond.'); // vide sans « tests + à traiter » : phrase habituelle
   });
@@ -217,7 +217,7 @@ test.describe('« À traiter » dans la liste', () => {
     await expect(lignes(page)).toHaveCount(5);
     // combiné : À traiter + Envoyé = d1 seul
     await page.getByRole('button', { name: /Filtres/ }).click();
-    await page.locator('.voile-dialogue').getByRole('checkbox', { name: 'Envoyé', exact: true }).check();
+    await cocherFiltre(page.locator('.voile-dialogue').getByRole('checkbox', { name: 'Envoyé', exact: true }));
     await page.locator('.voile-dialogue select[data-cle="aTraiter"]').selectOption('seulement');
     await page.locator('.voile-dialogue').getByRole('button', { name: 'Appliquer' }).click();
     await expect(lignes(page)).toHaveCount(1);

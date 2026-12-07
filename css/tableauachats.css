@@ -104,6 +104,7 @@
 .page-tableauachats .ta-hausse[hidden] { display: none; }
 .page-tableauachats .ta-hausse-boutons { display: flex; flex-wrap: wrap; gap: var(--esp-3); }
 .page-tableauachats .ta-hausse-bouton { white-space: nowrap; }
+.page-tableauachats .ta-hausse-bouton:disabled { opacity: .5; cursor: not-allowed; }
 .page-tableauachats .ta-hausse-bouton.ta-hausse-actuelle { border-color: var(--accent-trait); font-weight: var(--poids-moyen); }
 /* Plan C8 (dessin validé, point 2) : bouton « ⚑ Prévoir une négociation » (ex « À négocier », C13 du 01/12/2026) contour jaune, fond transparent (les deux autres boutons ne changent pas). */
 .page-tableauachats .ta-hausse-bouton.ta-hausse-bouton-negocier { border-color: var(--accent-trait); background: transparent; }
@@ -114,12 +115,11 @@
 .page-tableauachats .ta-hausse-phrase { margin: 0; font-size: var(--fs-petit); color: var(--attention); overflow-wrap: anywhere; }
 .page-tableauachats .ta-hausse-note { margin: 0; font-size: var(--fs-petit); color: var(--texte2); overflow-wrap: anywhere; white-space: pre-line; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 3; line-clamp: 3; overflow: hidden; } /* note de suivi (053) */
 .page-tableauachats .ta-hausse-filtres { margin: 0; font-style: italic; }
+/* 060 (« À négocier » sur tout article, 06/12/2026) : l'avertissement d'un article qui n'est pas en hausse (gris, il informe, il ne bloque pas) et « Prix à négocier : – ⓘ » d'un article sans achat. */
+.page-tableauachats .ta-hausse-avertissement { margin: 0; font-size: var(--fs-petit); color: var(--texte2); overflow-wrap: anywhere; }
+.page-tableauachats .ta-hausse-sans-achat { font-size: var(--fs-petit); color: var(--texte2); }
 .page-tableauachats .ta-hausse-ligne { margin: 0; display: flex; flex-wrap: wrap; align-items: center; gap: var(--esp-3); }
-.page-tableauachats .ta-hausse-pastille { display: inline-block; padding: 2px var(--esp-4); border-radius: var(--rayon-petit); font-size: var(--fs-petit); font-weight: var(--poids-moyen); color: var(--texte); overflow-wrap: anywhere; }
-.page-tableauachats .ta-hausse-acceptee { background: color-mix(in srgb, var(--succes) 30%, var(--panneau)); border: 1px solid var(--succes); }
-.page-tableauachats .ta-hausse-negocier { background: color-mix(in srgb, var(--attention) 34%, var(--panneau)); border: 1px solid var(--attention); }
 /* Colonne « État » de la liste de « Prix et hausses » (R2, 03/12/2026) : « À traiter » et « Prix accepté » sont neutres (un trait gris), les autres reprennent les couleurs de la table des négociations ; le mot porte toujours le sens. */
-.page-tableauachats .ta-etat-neutre { background: var(--panneau); border: 1px solid var(--bordure-forte, var(--bordure)); }
 .page-tableauachats .ta-prix-tableau td[data-role="etat"] { white-space: nowrap; }
 .page-tableauachats .ta-prix-tableau td[data-role="etat"] .ta-hausse-pastille { white-space: nowrap; }
 .page-tableauachats .ta-hausse-changer { background: color-mix(in srgb, var(--retard) 30%, var(--panneau)); border: 1px solid var(--retard); }
@@ -140,6 +140,13 @@
 /* A87 : pastilles de « Prix et hausses » sur leur propre rangée, sous la recherche (le style des pastilles est commun : css/os.css, « .filtre-rapide »). */
 .page-tableauachats .ta-prix-pastilles { flex: 1 1 100%; display: flex; flex-wrap: wrap; align-items: center; gap: var(--esp-3); }
 .page-tableauachats .filtre-rapide { font-size: var(--fs-menu); }
+/* Page à vues de « Prix et hausses » (06/12/2026) : la rangée des pastilles tient sur UNE ligne ; ce qui ne tient pas passe dans « Plus de filtres ▾ » (onglet-prix.js, ajusterPastilles). */
+.page-tableauachats .ta-prix-pastilles-ligne { flex: 1 1 100%; display: flex; align-items: center; gap: var(--esp-4); min-width: 0; }
+.page-tableauachats .filtre-rapide[data-actif='true'] { background: var(--accent-a26); color: var(--texte); border-color: var(--accent-trait); }
+.page-tableauachats .ta-avis-vue { display: flex; align-items: center; gap: var(--esp-3); }
+.page-tableauachats .ta-prix-pastilles-ligne > .ta-lien { flex: none; white-space: nowrap; }
+.page-tableauachats .ta-prix-pastilles.ta-prix-pastilles-une-ligne { flex: 1 1 0; min-width: 0; flex-wrap: nowrap; }
+.page-tableauachats .ta-prix-pastilles-une-ligne > * { flex: none; white-space: nowrap; }
 .page-tableauachats .ta-prix-bloc { display: inline-flex; flex-direction: column; align-items: flex-end; min-width: 0; }
 .page-tableauachats .ta-prix-fournisseur { max-width: 180px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .page-tableauachats .ta-badge-peu { margin-top: var(--esp-2); }
@@ -224,9 +231,9 @@
 .page-negociations.page-a-vues tr.ligne-liste:not([tabindex]) { cursor: default; }
 .page-negociations tr.ligne-liste[tabindex]:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
 /* « À négocier » (PR 3a) : 11 colonnes dans l'ordre validé (Article, Fourn., Prix de réf., Prix facturé, Prix convenu, Somme remboursée, En jeu sur un an ×2, Depuis, État, Action) ; largeurs posées sur la première ligne d'en-têtes (10 en-têtes, dont « En jeu sur un an » sur deux colonnes, le 7e). */
-.page-negociations .tableau-negociations .ta-hausse-pastille { white-space: nowrap; }
+.page-negociations .tableau-negociations .ta-hausse-pastille { white-space: normal; overflow-wrap: normal; } /* « Négociation terminée » passe sur deux lignes plutôt que de déborder (06/12) */
 /* 11 colonnes, un seul étage d'en-têtes (retouche du 03/12/2026 : plus de sur-titre « En jeu sur un an ») ; total 100 % */
-.page-negociations .tableau-negociations thead tr:first-child th:nth-child(1) { width: 14%; }
+.page-negociations .tableau-negociations thead tr:first-child th:nth-child(1) { width: 15%; }
 .page-negociations .tableau-negociations thead tr:first-child th:nth-child(2) { width: 5.5%; }
 .page-negociations .tableau-negociations thead tr:first-child th:nth-child(3) { width: 6%; }
 .page-negociations .tableau-negociations thead tr:first-child th:nth-child(4) { width: 8%; }
@@ -235,8 +242,8 @@
 .page-negociations .tableau-negociations thead tr:first-child th:nth-child(7) { width: 11.5%; }
 .page-negociations .tableau-negociations thead tr:first-child th:nth-child(8) { width: 11%; }
 .page-negociations .tableau-negociations thead tr:first-child th:nth-child(9) { width: 7%; }
-.page-negociations .tableau-negociations thead tr:first-child th:nth-child(10) { width: 11%; }
-.page-negociations .tableau-negociations thead tr:first-child th:nth-child(11) { width: 9%; }
+.page-negociations .tableau-negociations thead tr:first-child th:nth-child(10) { width: 10.5%; }
+.page-negociations .tableau-negociations thead tr:first-child th:nth-child(11) { width: 8.5%; }
 .page-negociations .tableau-negociations td[data-role="prix-avant"] .neg-sous { white-space: nowrap; }
 .page-negociations .tableau-negociations td { overflow-wrap: normal; vertical-align: top; padding-left: var(--esp-3); padding-right: var(--esp-3); }
 /* En-têtes sur 2 ou 3 lignes (dessin v3b 2a), jamais coupés : le texte passe à la ligne, l'ⓘ et l'entonnoir restent visibles et cliquables. */
@@ -245,7 +252,7 @@
 .page-negociations .tableau-negociations th.neg-droite { padding-right: var(--esp-4); } /* un en-tête aligné à droite ne touche pas l'en-tête de gauche de la colonne voisine (« SOMME REMBOURSÉE » / « DERNIER PRIX ») */
 /* Ligne des titres (03/12/2026) : dans chaque cellule, le TEXTE en haut (deux lignes au plus, de la même hauteur partout) et, sur UNE même ligne du bas commune à toutes les colonnes, le ⓘ puis l'entonnoir.
    Grille à deux rangées : le texte prend toute la largeur de la cellule (« Prix de réf. » ne se plie plus sur trois lignes) ; les icônes sont à gauche, ou à droite pour une colonne alignée à droite. */
-.page-negociations .tableau-negociations th .entete-colonne { display: grid; grid-template-columns: auto auto 1fr; grid-template-rows: minmax(calc(2 * 1.3 * var(--fs-micro) + 2 * var(--esp-2)), auto) minmax(28px, auto); align-items: end; column-gap: var(--esp-1); }
+.page-negociations .tableau-negociations th .entete-colonne { display: grid; grid-template-columns: auto auto 1fr; grid-template-rows: minmax(calc(3 * 1.3 * var(--fs-micro) + 2 * var(--esp-2)), auto) minmax(28px, auto); align-items: end; column-gap: var(--esp-1); }
 .page-negociations .tableau-negociations th.neg-droite .entete-colonne { grid-template-columns: 1fr auto auto; }
 .page-negociations .tableau-negociations th .entete-colonne > .tri { grid-column: 1 / -1; grid-row: 1; align-self: start; min-width: 0; width: auto; white-space: normal; text-align: left; padding: var(--esp-2) 0; overflow-wrap: normal; hyphens: none; }
 .page-negociations .tableau-negociations th .entete-colonne > :not(.tri) { grid-row: 2; align-self: end; }
@@ -287,10 +294,10 @@
    achatscommun/ecarts.js), sinon la couleur des petites lignes. Le signe « + » et le nombre portent le sens, la couleur le souligne. */
 .page-negociations .neg-sous.neg-ecart.ta-mauvais { color: var(--retard); font-weight: var(--poids-moyen); }
 
-/* C9 : le titre des deux colonnes « En jeu / an » tient sur deux lignes : « En jeu / an » puis, dessous et en plus petit, « dernier prix » ou « prix moyen ». */
-.page-negociations .tableau-negociations th .tri-texte { display: inline-flex; flex-direction: column; align-items: flex-end; white-space: nowrap; }
-.page-negociations .tableau-negociations th .tri-sous { font-size: 0.85em; font-weight: 400; text-transform: none; letter-spacing: 0; }
-/* D2 : un vrai espace entre « Somme remboursée » et « En jeu / an » (le texte du premier est aligné à droite, celui du second commence à gauche de sa colonne). */
+/* C9 : le titre des deux colonnes « Surcoût sur un an » : le nom puis, dessous et en plus petit, « dernier prix » ou « prix moyen ». */
+.page-negociations .tableau-negociations th .tri-texte { display: inline-flex; flex-direction: column; align-items: flex-end; min-width: 0; } /* « Surcoût sur un an » passe sur deux lignes : le titre fait trois lignes au plus avec « dernier prix » */
+.page-negociations .tableau-negociations th .tri-sous { white-space: nowrap; font-size: 0.85em; font-weight: 400; text-transform: none; letter-spacing: 0; }
+/* D2 : un vrai espace entre « Somme remboursée » et « Surcoût sur un an » (le texte du premier est aligné à droite, celui du second commence à gauche de sa colonne). */
 .page-negociations .tableau-negociations thead th:nth-child(7) { padding-left: 14px; }
 .page-negociations .tableau-negociations thead th:nth-child(6) { padding-right: 14px; }
 .page-negociations .tableau-negociations thead th:nth-child(3) { padding-right: 6px; }

@@ -1,10 +1,12 @@
 // Module Achats « Tableau de bord 2 », onglet « Prix et hausses » (043, idée 13, proposition A validée par Jérôme le 30/11/2026) : LOGIQUE PURE de la zone de décision
 // d'une carte (boutons « Accepter le nouveau prix », « À négocier » ; pastilles d'état « Prix accepté », « À négocier » ; « Changer de fournisseur » retiré à la demande de Jérôme le 30/11/2026 : on gère des achats, pas des commandes). Aucun réseau, aucun écran : testée par node. L'écriture est dans hausses.js (seul fichier qui écrit).
-// La règle (« en hausse », « à traiter ») est celle de la base (v_hausses_etat, migration 043) : ce fichier ne la recalcule pas, il dit quoi montrer.
+// La règle (« en hausse », « à décider ») est celle de la base (v_hausses_etat, migration 043) : ce fichier ne la recalcule pas, il dit quoi montrer.
 import { formater } from './formats.js';
 import { filtresParDefaut, dateJourFichier } from './filtrage.js';
 import { moisAvant, periodeAchats } from '../achatscommun/periode.js';
 import { arrondiSurcout } from '../achatscommun/ecarts.js';
+import { negociationOuverte } from '../achatscommun/etat-articles.js';
+import { negociationDe } from '../achatscommun/negociations-lignes.js';
 import { pastilleEtat as pastilleEtatDiscussion, discussionDeNegociation } from '../achatscommun/a-negocier.js';
 import { prixEnvoye, memePrix, jourParis, jjmm, prenomDe, parQui } from '../achatscommun/qui-quand.js';
 
@@ -20,6 +22,11 @@ export const LIBELLES_DECISION = Object.freeze({ acceptee: '✓ Prix accepté', 
 /** Une couleur par décision (jetons du thème dans css/tableauachats.css) : Prix accepté vert (--succes), À négocier orange (--attention), Changer rouge (--retard). */
 export const CLASSES_PASTILLE = Object.freeze({ acceptee: 'ta-hausse-acceptee', a_negocier: 'ta-hausse-negocier', changer_fournisseur: 'ta-hausse-changer' });
 export const TEXTE_RETIRE_FILTRES = 'Retire les filtres pour décider';
+/** « À négocier » sur TOUT article (décision ferme de Jérôme du 06/12/2026, migration 060) : l'avertissement quand la base ne classe pas l'article en hausse. Il avertit, il ne bloque pas. */
+export const TEXTE_NEGOCIER_SANS_HAUSSE = 'Le logiciel ne l’a pas classé en hausse (prix stable ou en baisse sur la période). Tu peux quand même le négocier.';
+/** Aucun achat de l'article sur la période de l'espace (aucune ligne dans v_hausses_etat) : « – ⓘ » et cette bulle ; le bouton reste visible, grisé (la base refuserait : aucun_achat). */
+export const TEXTE_SANS_ACHAT_BULLE = 'Aucun achat de cet article sur la période de l’espace : il n’y a pas de prix à négocier pour l’instant.';
+export const TEXTE_SANS_ACHAT_LIBELLE = 'Prix à négocier : ';
 export const TEXTE_CHANGER = 'changer';
 export const TEXTE_EN_COURS = 'Enregistrement…';
 
@@ -39,13 +46,13 @@ export function filtresBloquent(filtres, t = undefined) {
 
 const prix = (v, unite) => `${formater(v, 'prix')}${unite ? ` / ${unite}` : ''}`;
 /**
- * La phrase au-dessus des boutons quand une décision existe mais que l'article est de nouveau « à traiter » : le prix a remonté (dessin validé), sinon le
+ * La phrase au-dessus des boutons quand une décision existe mais que l'article est de nouveau « à décider » : le prix a remonté (dessin validé), sinon le
  * rapprochement a changé (autre référence ou autre coefficient), sinon la décision parle d'un prix sorti de la période de l'espace. Avant elles (partie 2) : le dernier prix
  * dépasse le prix de référence (« Le dernier prix (100,00 € / palette) dépasse le prix de référence du 02/12 (95,00 €) »).
  */
 export function phraseRetour(hausse, unite = '', negociation = null) {
   if (!hausse || !hausse.decision || !hausse.a_traiter) return null;
-  // Partie 2 (règle unique du 02/12/2026) : le prix NÉGOCIÉ est le prix de référence ; un dernier prix au-dessus (au centime, comme la base) fait revenir l'article « à traiter ».
+  // Partie 2 (règle unique du 02/12/2026) : le prix NÉGOCIÉ est le prix de référence ; un dernier prix au-dessus (au centime, comme la base) fait revenir l'article « à décider ».
   // `negociation` : la ligne de v_negociations de la décision en cours (facultative).
   // Correction C3 (02/12/2026) : les MÊMES conditions que la base (v_hausses_etat, 051) : le dernier achat est daté APRÈS le jour (Paris) du résultat, et le
   // rapprochement d'aujourd'hui est celui de la décision (même article de référence, même coefficient). Sinon cette phrase serait fausse (un vieux prix d'avant la
@@ -75,23 +82,37 @@ export function phraseRetour(hausse, unite = '', negociation = null) {
 /**
  * Ce que montre la zone d'une carte. `hausse` : la ligne de v_hausses_etat de l'article (ou rien) ; `carte` : les chiffres de la carte (date et prix du dernier achat) ;
  * `ouvert` : la personne a cliqué « changer » sur la pastille. Rend :
- *  - { genre: 'rien' } : pas de ligne dans la base, ou pas en hausse ;
+ *  - { genre: 'rien' } : pas en hausse ET une négociation déjà lisible (sa pastille de résultat est montrée par hausses.js) ;
+ *  - { genre: 'sans_achat' } : pas de ligne dans la base (aucun achat sur la période) : bouton « À négocier » grisé + « – ⓘ » ;
+ *  - { genre: 'negocier_seul', phrase, actuelle, pastille } : pas en hausse (stable ou en baisse), pas de négociation : le bouton « À négocier » seul et son avertissement (060) ;
  *  - { genre: 'pastille', pastille } : décision en cours, rien à revoir ;
  *  - { genre: 'filtres', phrase } : il faudrait décider, mais un filtre ou un écart entre la carte et la base l'empêche (« Retire les filtres pour décider ») ;
  *  - { genre: 'boutons', phrase, actuelle } : les trois boutons (actuelle : la décision en cours quand on change d'avis).
  */
 export function etatZone({ hausse, carte, filtres, moi = '', ouvert = false, t = undefined, negociation = null } = {}) {
-  if (!hausse || hausse.en_hausse !== true) return { genre: 'rien' };
+  // 060 : pas de ligne dans la base (aucun achat sur la période de l'espace) : la carte garde sa zone, le bouton « À négocier » grisé et « – ⓘ » (jamais une zone qui disparaît).
+  if (!hausse) return { genre: 'sans_achat' };
   const pastille = hausse.decision && Object.hasOwn(LIBELLES_DECISION, hausse.decision)
     ? { decision: hausse.decision, libelle: LIBELLES_DECISION[hausse.decision], classe: CLASSES_PASTILLE[hausse.decision], qui: parQui(hausse.decide_par, moi), quand: jjmm(hausse.decide_le) }
     : null;
-  if (!hausse.a_traiter && pastille && !ouvert) return { genre: 'pastille', pastille };
-  const phrase = phraseRetour(hausse, carte?.unite ?? '', negociation);
   // La carte et la base doivent voir les MÊMES deux bouts (premier et dernier prix) : sinon la carte pourrait montrer une baisse sous des boutons de hausse.
-  const pret = !filtresBloquent(filtres, t) && carte && carte.date_dernier === hausse.date_dernier && memePrix(carte.prix_dernier, hausse.prix_dernier)
+  const memeCarte = () => !filtresBloquent(filtres, t) && carte && carte.date_dernier === hausse.date_dernier && memePrix(carte.prix_dernier, hausse.prix_dernier)
     && carte.date_premier === hausse.date_premier && memePrix(carte.prix_premier, hausse.prix_premier);
-  if (!pret) return { genre: 'filtres', phrase, pastille: hausse.a_traiter ? null : pastille };
-  return { genre: 'boutons', phrase, actuelle: hausse.a_traiter ? null : hausse.decision };
+  if (hausse.en_hausse !== true) {
+    // 060 : « À négocier » est proposé sur tout article acheté (prix stable ou en baisse compris) ; « Accepter le nouveau prix » reste réservé aux hausses.
+    // Une négociation déjà lisible (accord, refus, terminée, en discussion) garde la zone d'avant (« rien » : la pastille de son résultat, voir hausses.js).
+    if (negociation) return { genre: 'rien' };
+    if (pastille?.decision === 'a_negocier' && !ouvert) return { genre: 'pastille', pastille };
+    const aussiAcceptee = pastille?.decision === 'a_negocier' ? null : pastille;
+    if (!memeCarte()) return { genre: 'filtres', phrase: null, pastille: aussiAcceptee };
+    return { genre: 'negocier_seul', phrase: TEXTE_NEGOCIER_SANS_HAUSSE, actuelle: pastille?.decision === 'a_negocier' ? 'a_negocier' : null, pastille: aussiAcceptee };
+  }
+  // Règle d'état (065) : une négociation ouverte n'est jamais « à décider », même si la base d'avant 065 le dit encore (même règle que la colonne « État »).
+  const aDecider = hausse.a_traiter && !(hausse.decision === 'a_negocier' && negociationOuverte(negociation));
+  if (!aDecider && pastille && !ouvert) return { genre: 'pastille', pastille };
+  const phrase = aDecider ? phraseRetour(hausse, carte?.unite ?? '', negociation) : null;
+  if (!memeCarte()) return { genre: 'filtres', phrase, pastille: aDecider ? null : pastille };
+  return { genre: 'boutons', phrase, actuelle: aDecider ? null : hausse.decision };
 }
 
 /** Texte de la pastille : « À négocier · par toi le 30/11 » (le lien « changer » est ajouté par l'écran). */
@@ -102,23 +123,25 @@ export const corpsDecision = (hausse, decision) => ({
   article_fournisseur_id: hausse.article_fournisseur_id, decision, date_prix_dernier: hausse.date_dernier, prix_dernier: prixEnvoye(hausse.prix_dernier),
 });
 
-/** L'état de l'article après une décision réussie (sans relire la base) : décision en cours, plus « à traiter ». */
+/** L'état de l'article après une décision réussie (sans relire la base) : décision en cours, plus « à décider ». */
 export const apresDecision = (hausse, decision, { moi = '', id = null, maintenant = new Date() } = {}) => ({
   ...hausse, a_traiter: false, decision, decision_id: id ?? hausse.decision_id ?? null, prix_decision: hausse.prix_dernier, date_prix_decision: hausse.date_dernier,
   reference_decision: hausse.article_reference_id, coefficient_decision: hausse.coefficient, decide_par: moi || hausse.decide_par, decide_le: maintenant.toISOString(),
 });
 
 /** « À négocier » (pastille de la barre, règle 4 du dessin) : les articles en hausse dont la décision en cours est « À négocier » et qui ne sont pas à revoir. */
-export const aNegocier = (hausses) => new Set((hausses ?? []).filter((x) => x.en_hausse && !x.a_traiter && x.decision === 'a_negocier').map((x) => x.article_fournisseur_id));
+// 060 : « À négocier » se décide aussi sur un article qui n'est pas en hausse : il compte dans la pastille (même règle que la colonne « État », etat-articles.js).
+export const aNegocier = (hausses) => new Set((hausses ?? []).filter((x) => !x.a_traiter && x.decision === 'a_negocier').map((x) => x.article_fournisseur_id));
 
 /**
- * Plan C8 (dessin validé, point 1) : « À traiter » (pastille de la barre) : les articles de v_hausses_a_traiter (en hausse, sans décision à jour, Poids € A : le MÊME
- * nombre que le compteur du menu), moins ceux décidés depuis la lecture (leur ligne de v_hausses_etat n'est plus « à traiter »). `ids` : null si la vue est illisible.
+ * Plan C8 (dessin validé, point 1) : « À décider » (pastille de la barre) : les articles de v_hausses_a_traiter (en hausse, sans décision à jour, Poids € A : le MÊME
+ * nombre que le compteur du menu), moins ceux décidés depuis la lecture (leur ligne de v_hausses_etat n'est plus « à décider »). `ids` : null si la vue est illisible.
  */
-export function aTraiter(ids, hausses) {
+export function aTraiter(ids, hausses, negociations = null) {
   if (!ids) return new Set();
   const etats = new Map((hausses ?? []).map((x) => [x.article_fournisseur_id, x]));
-  return new Set([...ids].filter((id) => etats.get(id)?.a_traiter !== false));
+  const ouverte = (id) => etats.get(id)?.decision === 'a_negocier' && negociationOuverte(negociationDe(negociations ?? [], id, etats.get(id).decision_id ?? null));
+  return new Set([...ids].filter((id) => etats.get(id)?.a_traiter !== false && !ouverte(id)));
 }
 
 /**
@@ -153,7 +176,7 @@ export function phraseSurcout(carteBase, { lettre = '', fournisseurCarte = '', j
   const pct = Math.round(c.ecart_moins_cher_pct);
   if (pct < 1) return null;
   const memeFournisseur = Boolean(c.fournisseur_moins_cher) && String(c.fournisseur_moins_cher).trim().toLowerCase() === String(fournisseurCarte ?? '').trim().toLowerCase();
-  const qui = lettre || (memeFournisseur ? `ton autre article chez ${c.fournisseur_moins_cher}` : c.fournisseur_moins_cher || 'un autre article du groupe');
+  const qui = lettre || (memeFournisseur ? `ton autre article chez ${c.fournisseur_moins_cher}` : c.fournisseur_moins_cher || 'un autre article de l’article interne');
   const vieux = c.date_moins_cher && c.date_moins_cher < moisAvant(jour, 1);
   const quand = vieux ? ` le ${formater(c.date_moins_cher, 'date')}` : '';
   const debut = `Aujourd’hui ${formater(pct, 'pourcent0')} plus cher que ${qui} (${formater(c.prix_dernier, 'prix')} contre ${formater(c.prix_moins_cher, 'prix')}${quand}).`;
@@ -163,24 +186,24 @@ export function phraseSurcout(carteBase, { lettre = '', fournisseurCarte = '', j
 }
 
 // ------------------------------------------------------------------ « À négocier » (PR 3a, 03/12/2026) : l'ÉTAT d'une négociation sur la carte
-/** Les couleurs : Accord obtenu = vert (comme « Prix accepté »), Refusée = orange (comme « À négocier »), En discussion = bleu (classe commune des Achats), Terminée = gris. */
+/** Les couleurs : accord = vert (comme « Prix accepté »), sans nouveau prix = orange (comme « À négocier »), En discussion = bleu (classe commune des Achats), décision remplacée = gris. */
 export const CLASSES_RESULTAT = Object.freeze({ accord: 'ta-hausse-acceptee', refusee: 'ta-hausse-negocier', en_discussion: 'ct-pastille-discussion', terminee: 'ta-hausse-terminee' });
 /**
  * La pastille de l'état d'une négociation (ligne de l'écran : v_negociations jointe à v_discussions) ; null quand la pastille de la décision suffit (« À négocier ») ou quand rien n'a été noté
  * (« terminée sans résultat »). `moi` : l'adresse de la personne connectée (« par toi »). Les cinq mots viennent de la base ; rien n'est recalculé ici.
- *  - En discussion : « En discussion · contacté par toi le 05/12 » ; Accord obtenu : « Accord obtenu · prix convenu 95,00 € · remboursé 50,00 € · par toi le 02/12 » ; Refusée : « Refusée · par toi le 02/12 » ;
- *  - Terminée : « Terminée · 99,00 € · fin le 30/11 » (gris).
+ *  - En discussion : « En discussion · contacté par toi le 05/12 » ; résultat noté : « Négociation terminée · Négocié à 95,00 € / palette (…) · remboursé 50,00 € · par toi le 02/12 » ;
+ *  - décision remplacée : « Négociation terminée · 99,00 € · fin le 30/11 » (gris).
  */
 export function pastilleResultat(l, moi = '') {
   if (!l || l.etat_discussion === 'a_negocier' || l.terminee_sans_resultat) return null;
   const e = l.etat_discussion;
   if (e === 'terminee') {
     const fin = jjmm(l.fin_le);
-    return { resultat: e, classe: CLASSES_RESULTAT[e], libelle: `Terminée${Number.isFinite(l.prix_obtenu) ? ` · ${formater(l.prix_obtenu, 'prix')}` : ''}${fin ? ` · fin le ${fin}` : ''}` };
+    return { resultat: e, classe: CLASSES_RESULTAT[e], libelle: `Négociation terminée${Number.isFinite(l.prix_obtenu) ? ` · ${formater(l.prix_obtenu, 'prix')}` : ''}${fin ? ` · fin le ${fin}` : ''}` };
   }
   if (!CLASSES_RESULTAT[e]) return null;
   // Les mots et les montants sont ceux du bandeau d'une facture (pastilleEtat commune) ; la carte garde en plus la fin « · par toi le 02/12 » de l'accord et du refus (spec § 10).
-  const p = pastilleEtatDiscussion(discussionDeNegociation(l), moi);
+  const p = pastilleEtatDiscussion(discussionDeNegociation(l), moi, '', { unite: l.unite_prix, economiesAn: l.economies_an, prixAvant: l.prix_avant });
   const qui = l.saisi_par ? parQui(l.saisi_par, moi) : '';
   const quand = jjmm(l.saisi_le);
   const suite = e === 'en_discussion' ? '' : `${qui}${quand ? ` le ${quand}` : ''}`.trim();

@@ -5,6 +5,7 @@
 import { LIMITE_HISTORIQUE, LIMITE_IBAN_AILLEURS } from './pastilles.js';
 import { colonnesIbans, lireIbansFaux, TABLE_IBANS, TABLE_FACTURES, TABLE_CHANTIERS, TABLE_AGENCES } from './donnees.js';
 import { corpsCreationAgence } from './agences.js';
+import { corpsCreationChantier } from './logique-appli.js';
 import { lireEssais, lireFacturesTest } from '../achatscommun/essai.js';
 import { corpsLiaison, corpsRouverture, construireCorps, corpsChangementChantier } from './decision.js';
 import { estBaseSupabase } from '../achatscommun/ibans-faux.js';
@@ -104,6 +105,8 @@ export function creerDonneesExaminer({ client, actions }) {
   /** Accepter ou refuser. Lève ErreurAction (message du serveur, `code`) si refus ; lève une Error claire si un choix ou le motif manque (rien n'est envoyé). */
   const decider = (factureId, decision, motif, alertes, choix) => valeur(actions).validerFacture(construireCorps(factureId, decision, motif, alertes, choix));
   const creerAgence = (champs) => valeur(actions).appelerActionMetier('creer_agence', corpsCreationAgence(champs));
+  /** Crée un chantier depuis la page Examiner (action `creer_chantier`, la même que l'écran Chantiers et le volet : aucune porte nouvelle). Réponse `{ ok, chantier_id }`. */
+  const creerChantier = (champs) => valeur(actions).appelerActionMetier('creer_chantier', corpsCreationChantier(champs));
   const archiver = (id) => valeur(actions).appelerActionMetier('archiver', { facture_id: id });
   const desarchiver = (id) => valeur(actions).appelerActionMetier('desarchiver', { facture_id: id });
   const rouvrir = (id, motif) => valeur(actions).appelerActionMetier('rouvrir', corpsRouverture(id, motif));
@@ -124,6 +127,6 @@ export function creerDonneesExaminer({ client, actions }) {
   // La note seule (053) : sa propre phrase quand la base ne l'a pas (celle de `geste` parle d'accepter le nouveau prix : fausse ici).
   const noterSuivi = (corps) => noterSuiviGeste(corps, valeur(actions));
 
-  return { lireFacture, listerMemeFournisseur, listerMemeIbanAilleurs, listerChantiers, listerAgences, listerLignes, listerIbansConfirmes, listerIbansFaux, listerEssais, lireTestFacture, lienPdf, decider, creerAgence, archiver, desarchiver, rouvrir, relier,
+  return { lireFacture, listerMemeFournisseur, listerMemeIbanAilleurs, listerChantiers, listerAgences, listerLignes, listerIbansConfirmes, listerIbansFaux, listerEssais, lireTestFacture, lienPdf, decider, creerAgence, creerChantier, archiver, desarchiver, rouvrir, relier,
     changerChantier, estSupabase, lireDepassements, lireDiscussions, lireDiscussionsDeFacture, lireNegociations, lireLettres, mettreANegocier, accepterPrix, noterResultat, noterSuivi };
 }

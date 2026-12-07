@@ -26,16 +26,16 @@ test('R1 le lien « Voir dans les négociations » porte l’identifiant de la d
 const hausse = (id, o = {}) => ({ article_fournisseur_id: id, en_hausse: true, a_traiter: false, decision: null, decision_id: null, ...o });
 const neg = (id, etat, o = {}) => ({ article_fournisseur_id: id, decision_id: `d-${id}`, etat_discussion: etat, terminee_sans_resultat: false, decision_archivee_le: null, decide_le: '2026-12-01T10:00:00Z', ...o });
 
-test('R2 les six mots (15 caractères au plus) et leurs couleurs : ceux de la table des négociations', () => {
+test('R2 les six mots (20 caractères au plus depuis « Négociation terminée ») et leurs couleurs : ceux de la table des négociations', () => {
   assert.deepEqual(ORDRE_ETATS, ['a_traiter', 'a_negocier', 'en_discussion', 'refusee', 'accord', 'accepte']);
-  for (const e of ORDRE_ETATS) assert.ok(MOTS_ETATS[e].length <= 15, MOTS_ETATS[e]);
+  for (const e of ORDRE_ETATS) assert.ok(MOTS_ETATS[e].length <= 20 + 3, MOTS_ETATS[e]);
   for (const e of ['a_negocier', 'en_discussion', 'accord', 'refusee']) assert.equal(MOTS_ETATS[e], LIBELLES_ETAT_DISCUSSION[e], 'même mot que la table');
-  assert.equal(MOTS_ETATS.a_traiter, 'À traiter'); assert.equal(MOTS_ETATS.accepte, 'Prix accepté');
+  assert.equal(MOTS_ETATS.a_traiter, 'À décider'); assert.equal(MOTS_ETATS.accepte, 'Prix accepté');
   assert.deepEqual([CLASSES_ETATS.a_negocier, CLASSES_ETATS.en_discussion, CLASSES_ETATS.accord, CLASSES_ETATS.refusee], ['ta-hausse-negocier', 'ct-pastille-discussion', 'ta-hausse-acceptee', 'ta-hausse-negocier']);
   assert.equal(CLASSES_ETATS.a_traiter, CLASSES_ETATS.accepte, 'les deux neutres');
 });
 
-test('R2 l’état d’un article : à traiter ; prix accepté ; chaque état de négociation ; rien sans hausse ni décision (case vide)', () => {
+test('R2 l’état d’un article : à décider ; prix accepté ; chaque état de négociation ; rien sans hausse ni décision (case vide)', () => {
   assert.equal(etatArticle(hausse('a', { a_traiter: true }), null), 'a_traiter');
   assert.equal(etatArticle(hausse('a', { decision: 'acceptee' }), null), 'accepte');
   assert.equal(etatArticle(hausse('a', { decision: 'a_negocier' }), null), 'a_negocier', 'base sans 052 : la décision de la carte suffit');
@@ -44,31 +44,31 @@ test('R2 l’état d’un article : à traiter ; prix accepté ; chaque état de
   assert.equal(etatArticle(null, null), null);
   assert.equal(etatArticle(hausse('a', { en_hausse: false }), neg('a', 'accord')), 'accord', 'plus en hausse mais accord noté : la carte garde sa pastille, la colonne aussi');
   assert.equal(etatArticle(hausse('a', { decision: 'a_negocier' }), neg('a', 'terminee')), 'a_negocier', 'terminée : on retombe sur la décision');
-  assert.equal(etatArticle(hausse('a', { a_traiter: true, decision: 'a_negocier' }), neg('a', 'accord')), 'a_traiter', 'le prix a remonté : à traiter avant tout');
+  assert.equal(etatArticle(hausse('a', { a_traiter: true, decision: 'a_negocier' }), neg('a', 'accord')), 'a_traiter', 'le prix a remonté : à décider avant tout');
 });
 
 test('R2 une ligne de plusieurs articles : même état = sa pastille ; états différents = le plus urgent + « +N » (articles sans état non comptés) ; bulle détaillée', () => {
   const hausses = [hausse('a', { a_traiter: true }), hausse('b', { a_traiter: true }), hausse('c', { decision: 'a_negocier' }), hausse('d', { decision: 'acceptee' }), hausse('e', { en_hausse: false })];
   const negs = [neg('c', 'a_negocier')];
-  assert.equal(etatLigne(['a', 'b'], hausses, negs).libelle, 'À traiter');
+  assert.equal(etatLigne(['a', 'b'], hausses, negs).libelle, 'À décider');
   assert.equal(etatLigne(['a', 'b'], hausses, negs).plus, 0);
   const m = etatLigne(['a', 'b', 'c'], hausses, negs);
-  assert.equal(m.libelle, 'À traiter +1'); assert.equal(m.bulle, '2 à traiter · 1 à négocier'); assert.equal(m.classe, 'ta-etat-neutre');
+  assert.equal(m.libelle, 'À décider +1'); assert.equal(m.bulle, '2 à décider · 1 à négocier'); assert.equal(m.classe, 'ta-etat-neutre');
   const m2 = etatLigne(['a', 'c', 'd', 'e'], hausses, negs);
-  assert.equal(m2.libelle, 'À traiter +2', 'e n’a pas d’état : pas compté'); assert.equal(m2.bulle, '1 à traiter · 1 à négocier · 1 prix accepté');
+  assert.equal(m2.libelle, 'À décider +2', 'e n’a pas d’état : pas compté'); assert.equal(m2.bulle, '1 à décider · 1 à négocier · 1 prix accepté');
   assert.equal(etatLigne(['c', 'd'], hausses, negs).cle, 'a_negocier', 'À négocier passe avant Prix accepté');
   assert.equal(etatLigne(['e'], hausses, negs), null, 'rien : case vide');
   assert.equal(etatLigne([], hausses, negs), null);
-  assert.ok(etatLigne(['a', 'b', 'c', 'd'], hausses, negs).libelle.length <= 15);
+  assert.ok(etatLigne(['a', 'b', 'c', 'd'], hausses, negs).libelle.length <= 20 + 3);
   const ordre = ['a_traiter', 'a_negocier', 'en_discussion', 'refusee', 'accord', 'accepte'];
   const ht = ordre.map((e, i) => hausse(`x${i}`, e === 'a_traiter' ? { a_traiter: true } : e === 'accepte' ? { decision: 'acceptee' } : { decision: 'a_negocier' }));
   const ng = ordre.map((e, i) => (['en_discussion', 'refusee', 'accord'].includes(e) ? neg(`x${i}`, e) : null)).filter(Boolean);
   const toutes = etatLigne(ht.map((x) => x.article_fournisseur_id), ht, ng);
   assert.equal(toutes.cle, 'a_traiter'); assert.equal(toutes.plus, 5);
-  assert.equal(detailEtats(toutes.comptes), '1 à traiter · 1 à négocier · 1 en discussion · 1 refusée · 1 accord obtenu · 1 prix accepté');
+  assert.equal(detailEtats(toutes.comptes), '1 à décider · 1 à négocier · 1 en discussion · 2 négociations terminées · 1 prix accepté');
 });
 
-test('R2 cohérence : les articles « à traiter » et « à négocier » de la colonne sont ceux des pastilles-filtres (mêmes données, aucune règle recalculée)', () => {
+test('R2 cohérence : les articles « à décider » et « à négocier » de la colonne sont ceux des pastilles-filtres (mêmes données, aucune règle recalculée)', () => {
   const hausses = [hausse('a', { a_traiter: true }), hausse('b', { a_traiter: true }), hausse('c', { decision: 'a_negocier' }), hausse('d', { decision: 'a_negocier' }), hausse('e', { decision: 'acceptee' }), hausse('f', { en_hausse: false })];
   const negs = [neg('c', 'en_discussion'), neg('d', 'refusee')];
   const idsATraiter = new Set(['a', 'b']); // v_hausses_a_traiter
@@ -114,15 +114,15 @@ test('R3 premier prix inconnu ou égal au dernier : la phrase d’avant est gard
 
 test('R3 les cases : « Premier prix », « Dernier prix » (avec leur date) et « Hausse » à la place de Agence, Facture d’origine, Écart ; « Prix de référence » seulement s’il existe', () => {
   const sans = champsContact(LIGNE, { hausse: HAUSSE, lettre: 'A' });
-  assert.deepEqual(sans.map((c) => c.libelle), ['Fournisseur', 'Article', 'Premier prix', 'Dernier prix', 'Hausse']);
+  assert.deepEqual(sans.map((c) => c.libelle), ['Fournisseur', 'Article fournisseur', 'Premier prix', 'Dernier prix', 'Hausse']);
   assert.equal(plat(sans.find((c) => c.cle === 'premier-prix').valeur), '118,00 € HT le jour (novembre 2025)');
   assert.equal(plat(sans.find((c) => c.cle === 'dernier-prix').valeur), '128,00 € HT le jour (novembre 2026)');
   assert.equal(plat(sans.find((c) => c.cle === 'hausse').valeur), '+8,5 %');
   assert.ok(sans.every((c) => c.valeur !== null), 'plus aucune case « – ⓘ »');
   const avecRef = champsContact({ ...LIGNE, prix_reference_garde: 118 }, { hausse: HAUSSE });
-  assert.deepEqual(avecRef.map((c) => c.libelle), ['Fournisseur', 'Article', 'Premier prix', 'Dernier prix', 'Hausse', 'Prix de référence']);
+  assert.deepEqual(avecRef.map((c) => c.libelle), ['Fournisseur', 'Article fournisseur', 'Premier prix', 'Dernier prix', 'Hausse', 'Prix de référence']);
   // Sans hausse lue : les sept cases d'avant.
-  assert.deepEqual(champsContact(LIGNE).map((c) => c.libelle), ['Fournisseur', 'Agence', 'Article', 'Facture d’origine', 'Prix de référence', 'Prix facturé', 'Écart']);
+  assert.deepEqual(champsContact(LIGNE).map((c) => c.libelle), ['Fournisseur', 'Agence', 'Article fournisseur', 'Facture d’origine', 'Prix de référence', 'Prix facturé', 'Écart']);
 });
 
 test('R3 la hauteur de la zone de texte : 6 lignes au moins, 12 au plus, celle du texte entre les deux', () => {
@@ -174,7 +174,7 @@ test('R9 un jeu avec une ligne à négocier, une en discussion et deux accords :
   const table = (e) => negs.filter((n) => n.etat_discussion === e).length;
   assert.deepEqual([table('a_negocier'), table('en_discussion'), table('accord')], [compte('a_negocier'), compte('en_discussion'), compte('accord')]);
   // La colonne « État » de chaque ligne dit le même mot.
-  assert.deepEqual(ids.map((id) => etatLigne([id], hausses, negs).libelle), ['À négocier', 'En discussion', 'Accord obtenu', 'Accord obtenu']);
+  assert.deepEqual(ids.map((id) => etatLigne([id], hausses, negs).libelle), ['À négocier', 'En discussion', 'Négociation terminée', 'Négociation terminée']);
   // L'ancienne règle (décision en cours « À négocier », quel que soit l'état) comptait 4 : c'est ce que le propriétaire a vu (3 contre 1).
   assert.equal(aNegocier(hausses).size, 4);
 });

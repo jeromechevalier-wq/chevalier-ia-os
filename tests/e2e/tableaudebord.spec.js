@@ -4,7 +4,7 @@
 // Les indicateurs d'essai sont fabriqués ici (jamais lus dans la vraie base). Les captures vont dans tests/e2e/captures/tableaudebord/.
 import { readFile } from 'node:fs/promises';
 import { fileURLToPath } from 'node:url';
-import { test, expect, connecter, ecrireDocument, lireDocument, estTelephone, allerA, PROJET, FIRESTORE, jour, JEROME } from './outils.js';
+import { test, expect, connecter, ecrireDocument, lireDocument, estTelephone, allerA, PROJET, FIRESTORE, jour, JEROME, cocherFiltre } from './outils.js';
 
 // Ce que fait le vrai serveur (scripts/porte/saisie-tableaudebord.js, testé à part) : Playwright ne charge pas ce fichier, les valeurs sont donc répétées ici.
 const RAPPEL = 'Prochaine vérification conseillée dans 100 jours';
@@ -70,7 +70,7 @@ async function filtrerAvec(page, { traiter = null, familles = [] } = {}) {
   await page.locator('[data-action="filtres"]').click();
   const fenetre = page.getByRole('dialog');
   if (traiter !== null) await fenetre.locator('input[data-cle="traiter"]').setChecked(traiter);
-  for (const f of familles) await fenetre.locator(`input[data-cle="familles"][data-valeur="${f}"]`).check();
+  for (const f of familles) await cocherFiltre(fenetre.locator(`input[data-cle="familles"][data-valeur="${f}"]`));
   await fenetre.getByRole('button', { name: 'Appliquer' }).click();
 }
 const puces = (page) => page.locator('.td-pastilles .pastille-filtre');
@@ -203,7 +203,7 @@ test('R5 les filtres se combinent (À traiter + famille) et chaque liste ne prop
   await filtrerAvec(page, { traiter: true });
   await page.locator('[data-action="filtres"]').click();
   expect(await casesFamille()).toEqual(['Clés et autorisations', 'Sauvegardes']); // « Automatisations » n'a rien à traiter : elle n'est plus proposée
-  await page.getByRole('dialog').locator('input[data-cle="familles"][data-valeur="sauvegardes"]').check();
+  await cocherFiltre(page.getByRole('dialog').locator('input[data-cle="familles"][data-valeur="sauvegardes"]'));
   await page.getByRole('dialog').getByRole('button', { name: 'Appliquer' }).click();
   await expect(page.locator('.td-famille .td-ligne')).toHaveCount(1);
   await expect(page.locator('.td-famille .td-ligne .td-nom')).toHaveText('Essai de restauration');
@@ -841,8 +841,8 @@ test('U2 le bouton « Filtres » a deux critères (familles, « À traiter seule
   await expect(fenetre.locator('input[data-cle="traiter"]')).toBeVisible();
   await expect(fenetre.getByText('À traiter seulement')).toBeVisible();
   await capturerRecette(page, info, '2-filtres-ouverts');
-  await fenetre.locator('input[data-cle="familles"][data-valeur="cles"]').check();
-  await fenetre.locator('input[data-cle="familles"][data-valeur="sauvegardes"]').check();
+  await cocherFiltre(fenetre.locator('input[data-cle="familles"][data-valeur="cles"]'));
+  await cocherFiltre(fenetre.locator('input[data-cle="familles"][data-valeur="sauvegardes"]'));
   await fenetre.locator('input[data-cle="traiter"]').check();
   await fenetre.getByRole('button', { name: 'Appliquer' }).click();
   await expect(bouton.locator('.compteur-filtres')).toHaveText('3');

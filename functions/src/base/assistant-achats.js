@@ -65,7 +65,7 @@ export const COLONNES_CHANTIERS = ['id', 'nom', 'client', 'adresse', 'statut', '
 export const COLONNES_AGENCES = ['id', 'fournisseur_id', 'siret', 'nom_agence', 'ville', 'actif', 'fusionne_dans'];
 export const COLONNES_FOURNISSEURS = ['id', 'siren', 'nom', 'statut'];
 /** PR A18 (migration 021) : l'e-mail saisi du fournisseur. Demandé SEULEMENT si la base a la colonne (catalogue) : une base sans 021 répond comme avant, sans erreur. */
-export const COLONNES_FOURNISSEURS_FACULTATIVES = Object.freeze(['email']);
+export const COLONNES_FOURNISSEURS_FACULTATIVES = Object.freeze(['email', 'nom_court']); // 062 : le nom court (06/12/2026), rendu `nomCourt` à côté du vrai nom, jamais à sa place
 export const COLONNES_LIGNE = ['position', 'reference_fournisseur', 'designation', 'quantite', 'unite', 'prix_unitaire_ht', 'remise_pct', 'montant_ht', 'taux_tva'];
 /** Mode d'emploi de la base (migration 013, PR 2b du 27/11/2026) : le même que celui de l'écran ; la base fait foi. */
 export const COLONNES_MODE_OBJETS = ['objet', 'creer', 'phrase_sans_creer'];
@@ -355,6 +355,7 @@ export function creerAssistantAchats({
     entreprise: a.fournisseur ? {
       id: a.fournisseur.id, nom: a.fournisseur.nom ?? null, siren: a.fournisseur.siren ?? null, statut: a.fournisseur.statut ?? null,
       ...(typeof a.fournisseur.email === 'string' && a.fournisseur.email ? { email: a.fournisseur.email } : {}), // A18 : seulement s'il est rempli
+      ...(typeof a.fournisseur.nom_court === 'string' && a.fournisseur.nom_court ? { nomCourt: a.fournisseur.nom_court } : {}), // 062 : à côté du vrai nom
     } : null,
   } : null);
 
@@ -477,7 +478,7 @@ export function creerAssistantAchats({
     const e = await controler(email, 'lire');
     const { agences, tronque } = await transaction(e, true, 'lister_agences', (lire) => lireToutesLesAgences(lire));
     const gardes = (toutes ? agences : agencesProposables(agences))
-      .filter((a) => (!siren || sirenDeAgence(a) === siren) && contient([a.fournisseur?.nom, a.nom_agence, a.ville, a.siret], recherche ?? ''));
+      .filter((a) => (!siren || sirenDeAgence(a) === siren) && contient([a.fournisseur?.nom, a.fournisseur?.nom_court, a.nom_agence, a.ville, a.siret], recherche ?? ''));
     return avecModeEmploi({ agences: gardes.slice(0, LIMITE_REFERENTIEL).map(agenceRendue), incomplet: tronque || gardes.length > LIMITE_REFERENTIEL, avertissement: AVERTISSEMENT },
       await lireModeEmploi(e, ['etablissements_fournisseur', 'fournisseurs']));
   }

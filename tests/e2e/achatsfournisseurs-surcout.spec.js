@@ -85,6 +85,7 @@ function jeu(x = {}) {
  * `window.__modeMois` / `window.__modeDetail` : 'panne' fait échouer la lecture des mois (bloc de la fiche) / du détail (ⓘ) ; `window.__lectures` compte les lectures par vue.
  */
 async function poserBase(page, donnees = jeu(), modeSurcout = 'ok') {
+  await page.addInitScript(() => { window.__fournisseursAncienne = true; }); // ces tests décrivent l'ancienne fiche dans la page (repli sans onglets) : crochet des émulateurs
   await ecrireDocument('base_parametres/connexion', CONNEXION());
   await page.addInitScript(([d, mode]) => {
     const etat = JSON.parse(JSON.stringify(d));
@@ -111,6 +112,7 @@ async function poserBase(page, donnees = jeu(), modeSurcout = 'ok') {
         if (u.pathname === '/rest/v1/fournisseurs') return liste(etat.fournisseurs);
         if (u.pathname === '/rest/v1/etablissements_fournisseur') return liste([]);
         if (u.pathname === '/rest/v1/factures') return liste([]);
+        if (u.pathname === '/rest/v1/v_td_fournisseurs_factures') return liste([]); // colonne « Total dépensé » : voir achatsfournisseurs-total.spec.js
         if (u.pathname === '/rest/v1/ibans_faux') return rep(404, { code: 'relation_inconnue', message: 'Table ou vue inconnue.' });
         if (u.pathname === '/rest/v1/v_hausses_surcout_fournisseurs') {
           if (mode === 'absente') return rep(404, { code: 'relation_inconnue', message: 'Table ou vue inconnue.' });
@@ -258,7 +260,7 @@ test('S33-6 fiche : la lecture des mois échoue, le bloc le dit avec « Réessay
   await ouvrir(page);
   await page.evaluate(() => { window.__modeMois = 'panne'; });
   await ouvrirFiche(page, 'Aciers Exemple');
-  await expect(blocFiche(page)).toContainText('pas disponible pour l’instant');
+  await expect(blocFiche(page)).toContainText('n’a pas pu être lu'); // vraie erreur de lecture : style erreur, jamais « pas disponible » (décision du 05/12/2026)
   await expect(page.locator('[data-role="fiche-titre"]')).toHaveText('Aciers Exemple');
   await capturer(page, info, '6-fiche-lecture-impossible');
   await page.evaluate(() => { window.__modeMois = 'ok'; });
@@ -279,9 +281,9 @@ test('S33-7 « Exporter » est grisé pendant la lecture du surcoût (un seul fi
   const contenu = await readFile(await (await attente).path(), 'utf8');
   // N3-B (cas 3 du 02/12/2026) : les colonnes de chiffres restent vides quand le montant manque ; « Remarque », la dernière colonne, dit pourquoi.
   expect(contenu).toContain('Surcoût sur un an au dernier prix (€);Surcoût sur un an au prix moyen (€);Remarque');
-  expect(contenu).toMatch(/Aciers Exemple;[^\r\n]*;1234,50;617,25;\r\n/);
-  expect(contenu).toMatch(/Chaux Seule;[^\r\n;]*;[^\r\n]*;;;Surcoût : pas de comparaison \(aucun article comparé à un autre fournisseur\)\r\n/);
-  expect(contenu).toMatch(/Quincaillerie Fictive;[^\r\n]*;;;Surcoût : aucun achat sur 12 mois\r\n/);
+  expect(contenu).toMatch(/Aciers Exemple;[^\r\n]*;1234,50;617,25;"?Total dépensé : factures des 12 derniers mois[^\r\n]*;;\r\n/); // 062 puis 06/12 : « Nom court » et « Articles en négociation » (vides) en dernier
+  expect(contenu).toMatch(/Chaux Seule;[^\r\n;]*;[^\r\n]*;;;"Total dépensé : factures des 12 derniers mois ; Surcoût : pas de comparaison \(aucun article comparé à un autre fournisseur\)[^\r\n]*";;\r\n/);
+  expect(contenu).toMatch(/Quincaillerie Fictive;[^\r\n]*;;;"Total dépensé : factures des 12 derniers mois ; Surcoût : aucun achat sur 12 mois[^\r\n]*";;\r\n/);
   expect(contenu).not.toMatch(/FR\d\d|DE\d\d|NL\d\d|BE\d\d/);
 });
 

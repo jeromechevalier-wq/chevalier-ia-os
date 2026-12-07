@@ -1,7 +1,7 @@
 // Négociation des hausses, partie 1, PR B2 (01/12/2026, dessins v2 validés par Jérôme, diapos 3 et 4) : le cadre « À négocier chez ce fournisseur » dans LA fiche commune du fournisseur (écran
 // Fournisseurs) et ses quatre ⓘ. Un test par point (le nom commence par son numéro), une capture par point.
 //  B4-1 le cadre : deux montants, légende des lettres en pastilles, une ligne par article (dernier prix daté, prix moyen, moins cher ailleurs avec sa lettre, deux surcoûts) ;
-//  B4-2 « Préparer l'appel » (nouvel onglet) et « Économies obtenues chez ce fournisseur » ; B4-3 cas vide ; B4-4 cas d'erreur + « Réessayer » ;
+//  B4-2 « Préparer l'appel » (de retour le 07/12/2026, encart sous les boutons) et « Économies obtenues chez ce fournisseur » ; B4-3 cas vide ; B4-4 cas d'erreur + « Réessayer » ;
 //  B4-5 donnée manquante dite (calculs absents, prix moyen inconnu) ; B4-6 le cadre se lit seul : la fiche et la liste s'affichent d'abord, rien ne bouge sans besoin ;
 //  B5-1 à B5-4 les quatre ⓘ (surcoût au dernier prix, au prix moyen, économies au dernier prix, au prix moyen) : calcul ligne par ligne, total de la base, légende.
 // Réseau SIMULÉ (window.__accesBase), aucun appel réel. Fournisseurs et montants inventés. Ordinateur seulement (pas de version téléphone, décision du 01/12/2026).
@@ -57,8 +57,9 @@ function jeu(x = {}) {
   };
 }
 
-/** Pose la connexion et le faux réseau. `window.__mode` : negociations ('panne' | 'absente'), calculs ('panne' | 'absente'), factures ('panne'), totaux ('panne') ; `window.__lectures` compte les lectures par vue. */
+/** Pose la connexion et le faux réseau. `window.__mode` : negociations ('panne' | 'absente'), calculs ('panne' | 'absente'), factures ('panne'), totaux ('panne'), journal ('panne' ; absent si le jeu n'en a pas) ; `window.__lectures` compte les lectures par vue. */
 async function poserBase(page, donnees = jeu(), modes = {}) {
+  await page.addInitScript(() => { window.__fournisseursAncienne = true; }); // ces tests décrivent l'ancienne fiche dans la page (repli sans onglets) : crochet des émulateurs
   await ecrireDocument('base_parametres/connexion', CONNEXION());
   await page.addInitScript(([d, m]) => {
     const etat = JSON.parse(JSON.stringify(d));
@@ -94,6 +95,7 @@ async function poserBase(page, donnees = jeu(), modes = {}) {
         if (vue === 'v_negociations') return selon(window.__mode.negociations) ?? liste(filtrer(etat.negociations, u, 'fournisseur_id'));
         if (vue === 'v_negociations_totaux') return selon(window.__mode.totaux) ?? liste(etat.totaux);
         if (vue === 'v_hausses_calcul_surcout') return selon(window.__mode.calculs) ?? liste(filtrer(etat.calculs, u, 'article_fournisseur_id'));
+        if (vue === 'v_journal_negociation') return selon(window.__mode.journal) ?? (etat.journal ? liste(filtrer(etat.journal, u, 'article_fournisseur_id')) : inconnu());
         if (vue === 'v_td_fournisseurs_factures') return selon(window.__mode.factures) ?? liste(etat.factures);
         if (vue === 'v_reglages_achats') return inconnu();
         if (vue === 'v_hausses_surcout_fournisseurs' || vue === 'v_hausses_surcout_mois') return liste([]);
@@ -151,11 +153,10 @@ test('B4-1 le cadre « À négocier chez ce fournisseur » : deux montants, lég
   await capturer(page, info, 'B4-1-cadre-fiche');
 });
 
-test('B4-2 plus de « Préparer l’appel » (retiré le 02/12/2026) ; « Économies obtenues chez ce fournisseur » : deux montants et l’article négocié', async ({ page }, info) => {
+test('B4-2 « Préparer l’appel » de retour (décision du 06/12/2026), sans nouvel onglet ni route ; « Économies obtenues chez ce fournisseur » : deux montants et l’article négocié', async ({ page }, info) => {
   await poserBase(page);
   await ouvrirFiche(page, NOM_A);
-  await expect(cadre(page).locator('[data-action="preparer-appel"]')).toHaveCount(0);
-  await expect(cadre(page)).not.toContainText('Préparer l’appel');
+  await expect(cadre(page).locator('button[data-action="preparer-appel"]')).toHaveText('Préparer l’appel');
   const eco = cadre(page).locator('[data-role="economies-fiche"]');
   await expect(eco).toContainText('Économies obtenues chez ce fournisseur :');
   await expect(eco.locator('[data-role="economies-dernier-total"]')).toContainText(/≈\s*1\s*200\s*€\/an\s*au dernier prix/);
@@ -170,7 +171,7 @@ test('B4-3 cas vide : un fournisseur sans négociation dit « Aucun article à n
   await ouvrirFiche(page, NOM_B);
   await expect(cadre(page).locator('[data-role="negociation-vide"]')).toHaveText('Aucun article à négocier chez ce fournisseur.');
   await expect(cadre(page).locator('[data-role="economies-vide"]')).toHaveText('Aucun prix convenu chez ce fournisseur pour l’instant.');
-  await expect(cadre(page).locator('[data-action="preparer-appel"]')).toHaveCount(0);
+  await expect(cadre(page).locator('[data-action="preparer-appel"]')).toBeDisabled();
   await expect(cadre(page).locator('[data-role="legende-fournisseurs"]')).toHaveCount(0);
   await capturer(page, info, 'B4-3-cas-vide');
 });
@@ -240,17 +241,17 @@ test('B4-5b total sans montant : « – ⓘ » (la bulle dit pourquoi) puis le �
 
 test('B4-6 la liste et la fiche s’affichent d’abord : le cadre dit « Lecture des négociations… » puis se remplit sur place, une seule lecture par vue', async ({ page }, info) => {
   await poserBase(page);
-  await page.addInitScript(() => { const f = window.__accesBase.fetchImpl; window.__accesBase.fetchImpl = async (u, i) => { if (String(u).includes('/v_negociations?') || String(u).endsWith('/v_negociations')) await new Promise((r) => { window.__liberer = r; }); return f(u, i); }; });
+  await page.addInitScript(() => { const f = window.__accesBase.fetchImpl; window.__accesBase.fetchImpl = async (u, i) => { if (String(u).includes('/v_negociations?') || String(u).endsWith('/v_negociations')) await new Promise((r) => { (window.__attentes ??= []).push(r); }); return f(u, i); }; window.__liberer = () => (window.__attentes ?? []).splice(0).forEach((r) => r()); });
   await ouvrirFiche(page, NOM_A);
   await expect(page.locator('[data-role="fiche-titre"]')).toHaveText(NOM_A);
   await expect(cadre(page).locator('[data-role="negociation-lecture"]')).toHaveText('Lecture des négociations…');
   await page.evaluate(() => window.__liberer());
   await expect(lignesCadre(page)).toHaveCount(2);
   const lectures = await page.evaluate(() => window.__lectures);
-  expect(lectures.v_negociations).toBe(1);
-  expect(lectures.v_negociations_totaux).toBe(1);
+  expect(lectures.v_negociations).toBe(2); // une pour la colonne « En négociation » de la liste (06/12/2026), une pour le cadre de la fiche
+  expect(lectures.v_negociations_totaux).toBe(2); // idem
   expect(lectures.v_hausses_calcul_surcout).toBe(1);
-  expect(lectures.v_td_fournisseurs_factures).toBe(1);
+  expect(lectures.v_td_fournisseurs_factures).toBe(2); // une pour la colonne « Total dépensé » de la liste, une pour les lettres du cadre de la fiche
   await capturer(page, info, 'B4-6-lecture-puis-cadre');
 });
 
@@ -307,4 +308,52 @@ test('B5-4 ⓘ des économies au prix moyen : (prix moyen au jour où le résult
   expect(await cadre(page).locator('details.cs-calcul[data-role^="voir-calcul-"]').count()).toBeGreaterThanOrEqual(4);
   await bulle.scrollIntoViewIfNeeded();
   await capturer(page, info, 'B5-4-bulle-economies-moyen');
+});
+
+const CAPTURES_JOURNAL = fileURLToPath(new URL('./captures/vue-negociations/', import.meta.url));
+const ev = (x) => ({ id: 'j0', article_fournisseur_id: 'art-par', type: 'contact', ecrit_le: '2026-12-04T09:00:00Z', auteur: 'compta@exemple.test', texte: null, prix_obtenu: null, somme_remboursee: null, date_fin: null, ...x });
+
+test('N32-journal-absent la fiche se dessine comme avant sans la table du journal (base sans la migration) ou quand sa lecture tombe en panne : pas d’historique, pas d’erreur', async ({ page }) => {
+  await poserBase(page);
+  await ouvrirFiche(page, NOM_A);
+  await expect(lignesCadre(page)).toHaveCount(2);
+  await expect(cadre(page).locator('[data-role="economies-fiche"]')).toBeVisible();
+  await expect.poll(() => page.evaluate(() => window.__lectures.v_journal_negociation ?? 0)).toBe(1);
+  await expect(cadre(page).locator('[data-role="negociation-historique"]')).toHaveCount(0);
+  await expect(cadre(page).locator('[data-role="negociation-erreur"]')).toHaveCount(0);
+  await cadre(page).scrollIntoViewIfNeeded();
+  await page.waitForTimeout(400);
+  await page.screenshot({ path: `${CAPTURES_JOURNAL}N32-fiche-sans-journal.png`, animations: 'disabled' });
+});
+
+test('N32-journal-panne la lecture du journal tombe en panne : la fiche reste entière, sans historique ni erreur', async ({ page }) => {
+  await poserBase(page, jeu({ journal: [ev({})] }), { journal: 'panne' });
+  await ouvrirFiche(page, NOM_A);
+  await expect(lignesCadre(page)).toHaveCount(2);
+  await expect.poll(() => page.evaluate(() => window.__lectures.v_journal_negociation ?? 0)).toBeGreaterThan(0);
+  await expect(cadre(page).locator('[data-role="negociation-historique"]')).toHaveCount(0);
+  await expect(cadre(page).locator('[data-role="negociation-erreur"]')).toHaveCount(0);
+});
+
+test('N32-historique avec le journal : une ligne par événement, rangées par article, auteur lu dans les données, du plus récent au plus ancien', async ({ page }) => {
+  await poserBase(page, jeu({ journal: [
+    ev({ id: 'j4', article_fournisseur_id: 'art-cim', type: 'resultat', ecrit_le: '2026-12-05T09:00:00Z', prix_obtenu: 95, texte: 'accord par téléphone' }),
+    ev({ id: 'j3', type: 'suivi', ecrit_le: '2026-12-04T11:00:00Z', texte: 'rappeler lundi' }),
+    ev({ id: 'j2', type: 'suivi', ecrit_le: '2026-12-04T10:00:00Z', texte: 'devis demandé' }),
+    ev({ id: 'j1' }),
+  ] }));
+  await ouvrirFiche(page, NOM_A);
+  const historique = cadre(page).locator('[data-role="negociation-historique"]');
+  await expect(historique.locator('[data-role="historique-article"]')).toHaveCount(2);
+  const lignes = (await historique.locator('[data-role="historique-ligne"]').allTextContents()).map(esp);
+  expect(lignes).toEqual([
+    'Résultat noté par Compta le 05/12/2026 : prix retenu 95,00 € · note : accord par téléphone',
+    'Note de Compta le 04/12/2026 : rappeler lundi',
+    'Note de Compta le 04/12/2026 : devis demandé',
+    'Compta a contacté le fournisseur le 04/12/2026',
+  ]);
+  expect(await sansDefilementHorizontal(page)).toBe(true);
+  await historique.scrollIntoViewIfNeeded();
+  await page.waitForTimeout(400);
+  await page.screenshot({ path: `${CAPTURES_JOURNAL}N32-fiche-avec-journal.png`, animations: 'disabled' });
 });

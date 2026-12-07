@@ -31,7 +31,7 @@ describe('048 : les mots des négociations (fichier pur, copié pour l’assista
     assert.doesNotMatch(JSON.stringify(TEXTES_MANQUANTS), /changer de fournisseur/i);
   });
 
-  test('NG-C2 « En jeu sur un an » : la raison quand un montant manque, jamais une case vide', () => {
+  test('NG-C2 « Surcoût sur un an » : la raison quand un montant manque, jamais une case vide', () => {
     const neg = { etat: 'negociee', quantite_periode: '120', mois_couverts: '12', prix_moyen_avant: '101', en_jeu_an: '1200', en_jeu_an_moyen: '720' };
     assert.equal(raisonEnJeu(neg), null);
     assert.equal(raisonEnJeu(neg, true), null);
@@ -40,7 +40,7 @@ describe('048 : les mots des négociations (fichier pur, copié pour l’assista
     assert.equal(raisonEnJeu({ ...neg, prix_moyen_avant: null, en_jeu_an_moyen: null }, true), TEXTES_MANQUANTS.economiesSansPrixMoyen);
     assert.equal(raisonEnJeu({ ...neg, en_jeu_an_moyen: '0' }, true), TEXTES_MANQUANTS.economiesMoyenZero);
     assert.equal(raisonEnJeu({ ...neg, mois_couverts: null, en_jeu_an: null }), TEXTES_MANQUANTS.moisInconnus);
-    assert.match(TEXTES_MANQUANTS.moisInconnus, /pas assez de données pour le calculer \(aucun groupe d’articles comparé pour l’instant\)/);
+    assert.match(TEXTES_MANQUANTS.moisInconnus, /pas assez de données pour le calculer \(aucun article interne comparé pour l’instant\)/);
     assert.equal(raisonEnJeu({ etat: 'terminee', fin_le: '2026-11-30' }), 'plus comptées depuis le 30/11');
     assert.equal(raisonEnJeu({ etat: 'terminee', terminee_sans_resultat: true, fin_le: '2026-11-30' }), 'terminée sans résultat');
     assert.equal(raisonEnJeu({ etat: 'terminee' }), 'plus comptées');

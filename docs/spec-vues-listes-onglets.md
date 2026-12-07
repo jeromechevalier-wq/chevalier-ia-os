@@ -41,7 +41,7 @@ Tous les chiffres de taille sont des **estimations non mesurées**.
 | D4 | Bouton « Archives » seulement sur les écrans Kanban (Affaires, Projets, Devis s'il garde son Kanban). Ailleurs : une vue « Archivées ». |
 | D5 | Kanban seulement là où les fiches avancent par étapes. Celui des Factures est retiré quand facture-dev remplace Factures, après essai de Jérôme. L'ancienne page reste pendant l'essai. |
 | D6 | Le menu « Négociations » ouvre la vue « À traiter » : chiffre du menu = nombre de lignes. |
-| D7 | Hausses : on garde l'écran, on ajoute le bouton Vue. Les pastilles « À traiter » et « À négocier » deviennent des vues. |
+| D7 | Hausses : on garde l'écran, on ajoute le bouton Vue. Les pastilles « À décider » et « À négocier » deviennent des vues. |
 | D8 | Mêmes colonnes pour toutes les vues d'une liste. En plus : un bouton « Colonnes » (cocher / décocher, gardé par personne). |
 | D9 | Chiffre au menu seulement pour les vues « à traiter ». |
 | D10 | Extension au CRM : décidée après le pilote. |
@@ -127,15 +127,15 @@ Lecture : **Présente** = gardée telle quelle. **Différente** = gardée mais c
 |---|---|---|---|---|
 | H1 | Onglet du Tableau de bord des achats, lignes = groupes d'articles | `ecran.js` l.27, l.64 | Présente | L'écran est gardé (D7). |
 | H2 | Pastilles combinables : « À rapprocher », « Suggestions IA à valider », « Rapprochés », « Poids € », « Hausses seulement » | l.287-305 ; `prix.js` l.120-124 | Présente | Restent des pastilles. |
-| H3 | Pastille « À traiter N » (allumée par le menu) | l.312-316 | Différente | Devient la vue « À traiter » (D7). |
+| H3 | Pastille « À décider N » (allumée par le menu) | l.312-316 | Différente | Devient la vue « À décider » (D7). |
 | H4 | Pastille « À négocier N » | l.307-310 | Différente | Devient la vue « À négocier » (D7). |
-| H5 | « À traiter » et « À négocier » peuvent être allumées ensemble | l.307-316 | À vérifier | Deux vues ne se cumulent pas. Voir Q3. |
+| H5 | « À décider » et « À négocier » peuvent être allumées ensemble | l.307-316 | À vérifier | Deux vues ne se cumulent pas. Voir Q3. |
 | H6 | Détail du groupe choisi, sous le tableau : cartes, courbe, décision | l.92-190, l.264 | Présente | Le groupe ouvert fait partie de l'état gardé. |
 | H7 | Boutons « Accepter le nouveau prix », « Prévoir une négociation » ; « Retire les filtres pour décider » | `hausses-logique.js` l.12-20, l.57 | Présente | Une vue fournie ne bloque pas la décision ; un filtre Période ou Chantier ajouté la bloque comme aujourd'hui. |
 | H8 | Filtres communs Période et Chantier, recherche, tri, pagination | `ecran.js` l.66 ; l.239 | Présente | – |
-| H9 | Adresse `tableauachats/tableau/hausses` ; elle redevient celle du tableau quand « À traiter » est éteinte | `ecran.js` l.65, l.109 | Différente | L'adresse désigne la vue ; l'ancienne reste servie. |
-| H10 | Pastille « À traiter » cachée si la base ne répond pas | l.330 | Différente | La vue reste dans la liste, grisée, avec ⓘ (chapitre 9, M9). |
-| H11 | Chiffre du menu = articles à traiter comptés par la base | `donnees.js` l.85-88 | À vérifier | Le chiffre compte des articles, l'écran montre des groupes. Voir Q4. |
+| H9 | Adresse `tableauachats/tableau/hausses` ; elle redevient celle du tableau quand « À décider » est éteinte | `ecran.js` l.65, l.109 | Différente | L'adresse désigne la vue ; l'ancienne reste servie. |
+| H10 | Pastille « À décider » cachée si la base ne répond pas | l.330 | Différente | La vue reste dans la liste, grisée, avec ⓘ (chapitre 9, M9). |
+| H11 | Chiffre du menu = articles à décider comptés par la base | `donnees.js` l.85-88 | À vérifier | Le chiffre compte des articles, l'écran montre des groupes. Voir Q4. |
 
 ---
 
@@ -180,7 +180,7 @@ Ce que ce test remplace : aujourd'hui « facture à contrôler » est écrit à 
 | Négociations | En cours | État = À négocier ou Négociée | non |
 | Négociations | Toutes | aucun | non |
 | Négociations | Fermées | État = Terminée ou Refusée | non |
-| Hausses | À traiter | hausses à traiter (Poids € A, sans décision à jour) | oui |
+| Hausses | À décider | hausses à décider (Poids € A, sans décision à jour) | oui |
 | Hausses | À négocier | décision en cours = À négocier | non |
 | Hausses | Tous les prix | aucun | non |
 
@@ -229,6 +229,8 @@ Une case sans information affiche « – » suivi d'un ⓘ ; le clic ouvre une b
 
 ### 6.1 V1
 
+**Mise à jour du 06/12/2026 (décisions de Jérôme, dessin « avant / après » validé) : LE MENU = UNE PAGE, UNE BARRE PAR FAMILLE.** Un clic sur une entrée du menu (ou sur le logo, l'Accueil, Réglages) affiche la page sans jamais créer d'onglet ; seules les choses (un chantier, un fournisseur, un article, la page « Résultats » de la recherche) ont un onglet. Quatre familles : Chantiers ; Fournisseurs + Factures ; Articles ; Recherche. La barre ne montre que les onglets de la famille où l'on travaille (celle de l'onglet actif, sinon celle de la page) ; les autres sont cachés, jamais perdus. Une page hors famille (Devis, Réglages, Hausses de prix, Négociations, Pilotage, Accueil) n'a aucune barre. « Tout fermer » à droite ferme les onglets de la famille affichée, sans confirmation. Rien à montrer : la rangée est masquée. L'état d'une liste (filtres, tri, page, vue, défilement) est gardé dans une « mémoire de page », sans onglet. Les règles O4, O5, O6, O8, O10, O12 et O13 ci-dessous sont lues avec cette mise à jour.
+
 | N° | Sujet | Règle |
 |---|---|---|
 | O1 | Objet d'état | Un petit objet par onglet : type de liste, vue, filtres ajoutés, recherche, tri, page, ligne ou fiche ouverte. L'écran sait se dessiner à partir de lui et le rend quand on le quitte. Aucun état dans les variables globales d'un module. |
@@ -236,14 +238,14 @@ Une case sans information affiche « – » suivi d'un ⓘ ; le clic ouvre une b
 | O3 | Magasin d'onglets | Un fichier de logique pure dans `js/os/` : ouvrir, retrouver, fermer, onglet actif, état de chaque onglet. Testé par node. |
 | O4 | Clé d'un onglet | Une liste = un onglet par type de liste (« Factures »). Une chose parente = un onglet par chose (« fournisseur n° … »). Ouvrir deux fois la même clé retrouve l'onglet, n'en crée pas un second. |
 | O5 | Barre | Tout en haut, juste sous l'en-tête de l'application et **au-dessus du titre de la liste** (dessin validé par Jérôme). Toujours visible, même avec un seul onglet. Elle ne va pas dans le menu de gauche. |
-| O6 | Ouverture par le menu | Un raccourci du menu ouvre ou retrouve l'onglet de sa liste et y pose sa vue. |
+| O6 | Ouverture par le menu | **Remplacée le 06/12/2026 : le menu = une page.** Un raccourci du menu affiche sa page (avec sa vue) et ne crée JAMAIS d'onglet ; deux entrées d'une même liste (Factures / Factures à contrôler) partagent la même mémoire de page. |
 | O7 | Ouverture par clic sur une ligne | Ouvre ou retrouve l'onglet de la chose parente du type de liste, et y ouvre la ligne cliquée. Factures : onglet du fournisseur, la facture s'ouvre dedans (D13). |
-| O8 | Fermeture | Une croix sur chaque onglet. Fermer l'onglet actif active son voisin de gauche. Le dernier onglet fermé ramène à l'accueil. |
+| O8 | Fermeture | Une croix sur chaque onglet. Fermer l'onglet actif active son voisin de gauche (sinon de droite) **dans sa famille**. Le dernier onglet fermé ramène à la dernière page affichée (à défaut, la page de la famille), jamais à un onglet « Accueil ». « Tout fermer » ferme toute la famille affichée (06/12/2026). |
 | O9 | Retour au même onglet | On retrouve vue, filtres ajoutés, recherche, tri, page et ligne ouverte. Les **données sont relues** : jamais de vieux chiffres. Le chiffre du menu suit. |
-| O10 | Bouton Retour du navigateur | **Retour = l'adresse d'avant.** Si un onglet ouvert porte cette adresse, il devient actif ; sinon elle s'ouvre dans l'onglet actif. Raison : une seule règle, celle que tout le monde connaît ; le routage actuel (`js/os/router.js`) et les signets ne changent pas. |
+| O10 | Bouton Retour du navigateur | **Retour = l'adresse d'avant.** Si un onglet ouvert porte cette adresse, il devient actif ; une adresse de chose rouvre son onglet ; une adresse de page s'affiche sans créer d'onglet (06/12/2026). Raison : une seule règle, celle que tout le monde connaît ; le routage actuel (`js/os/router.js`) et les signets ne changent pas. |
 | O11 | Nom d'un onglet | Liste : le nom du type (« Factures »). Chose parente : son **vrai nom**, jamais la lettre A, B, C (elle change avec les dépenses). Le nom est limité à **12 caractères suivis de « … »** (décision de Jérôme, dessin validé) ; le nom complet s'affiche au survol de la souris. Un nom de 12 caractères ou moins s'écrit en entier, sans « … ». |
 | O11 bis | Deux onglets au même début de nom | **Décision de Jérôme du 02/12 : cas rare, on ne fait rien de spécial.** Le survol donne le nom complet. Pas de suffixe, pas de ville. |
-| O12 | Rechargement de la page | Les onglets sont perdus ; l'adresse en cours rouvre un seul onglet. C'est dit dans le mode d'emploi. |
+| O12 | Rechargement de la page | Les onglets et la mémoire de page sont perdus ; une adresse de chose rouvre un seul onglet, une adresse de page n'en crée aucun (06/12/2026). C'est dit dans le mode d'emploi. |
 | O13 | Écran pas encore converti | Il s'ouvre dans un onglet à son nom mais repart de zéro à chaque retour, comme aujourd'hui. Aucun test existant ne change pour lui. |
 
 Constats du code qui expliquent le travail : la coque n'affiche qu'un écran à la fois et détruit celui qu'on quitte (`js/main.js` l.327-334) ; chaque module n'a qu'une instance (`let montee` dans chaque `index.js`) ; l'état des écrans est dans des variables locales (ex. `onglet-prix.js` l.239). La fiche d'un fournisseur a déjà son adresse (`achatsfournisseurs/liste/<identifiant>`, `achatsfournisseurs/index.js` l.52-62) et « Examiner » une facture aussi (`achatsfactures/examiner/<id>`).
@@ -311,6 +313,14 @@ Tailles : **estimations non mesurées** (petite, moyenne, grosse). À noter dans
 | P9 | Hausses | Vues H, état du groupe ouvert gardé | grosse | oui | `tableauachats.spec.js`, `tableauachats-negociations.spec.js`, `menu-metiers.spec.js` | H5 et H11. Dessin d'abord. |
 | P10 | Règles écrites | `docs/consignes-ui.md` : « Vue » au lieu de « filtre », règle Archives (D4), barre commune. Dans la PR de code du même sujet, pas à part. | petite | non | – | – |
 
+**Ajout du 05/12/2026 (Fournisseurs, rang 1 sur 4 des listes d'Achats sur le gabarit à deux niveaux)** : un clic sur une ligne de la liste Fournisseurs (ou sur le nom) ouvre l'onglet du fournisseur, le même que depuis Factures ou Négociations (une seule clé par fournisseur) ; l'ancienne adresse `achatsfournisseurs/liste/<id>` y mène aussi ; la recherche et les filtres de la liste sont gardés dans son onglet. Sans coque d'onglets, l'ancienne fiche dans la page reste en repli (crochet de test `window.__fournisseursAncienne`, émulateurs seulement). Tests : `tests/e2e/fournisseurs-onglets.spec.js`, `tests/fournisseurs-onglets-logique.test.js`.
+
+**Ajout du 05/12/2026 (Chantiers, rang 2 sur 4 des listes d'Achats sur le gabarit à deux niveaux) : fait.** Un clic sur une ligne ou une carte de la liste Chantiers ouvre l'onglet du chantier (une clé par chantier, `achatschantiers/chantier/<id>` pour la fiche, `achatsfactures/chantier/<id>/<facture>` pour une facture ouverte en sous-onglet) ; la fiche montre les chiffres clés (ceux de la vue `v_td_chantiers`, jamais recalculés : reste = budget moins accepté, part arrondie à 0,1, « dépassé » à 100 % et plus, « à surveiller » à 90 % et plus), Résumé, Détails, Factures reliées (« à valider » d'abord) et Dépenses par mois (factures acceptées, HT, par mois de facture). « Modifier » ouvre la même fenêtre qu'avant ; sans coque d'onglets, la liste garde l'ancienne fenêtre (crochet de test `window.__chantiersAncienne`, émulateurs seulement). Tests : `tests/e2e/chantiers-onglets.spec.js`, `tests/chantiers-onglets-logique.test.js`.
+
+**Ajout du 05/12/2026 (Tous les articles, rang 3 sur 4 des listes d'Achats sur le gabarit à deux niveaux) : fait.** Un clic sur une ligne d'article groupé (liste ou association) ouvre l'onglet de l'article interne (`achatsarticles/article/<id>` pour la fiche, `achatsarticles/lu/<id>/<article du fournisseur>` pour un article lu, `achatsfactures/article/<id>/<facture>` pour une facture) ; un article libre ou une simple suggestion garde la fenêtre. La fiche : phrase de conclusion, UN tableau de comparaison (formules de la fenêtre « Groupe » : `comparerPrix`, écart rouge dès `SEUIL_ECART_FORT`, « en trop par an » de la vue `v_hausses_cartes`), Résumé (quantité à côté de « Acheté »), courbe en euros à l'unité ; la liste garde recherche, filtres, tri et défilement dans son onglet. Aucune vue ni porte nouvelle. Tests : `tests/e2e/articles-onglets.spec.js`, `tests/articles-onglets-logique.test.js`.
+
+**Ajout du 05/12/2026 (Articles à grouper, rang 4 sur 4) : fait.** « Rapprocher ces N articles », « Ajouter au groupe » et un clic sur une suggestion de l'IA ouvrent un onglet au lieu de la fenêtre « Association » : l'onglet de l'article interne quand son groupe est déjà validé (sous-onglet « Rapprochement » en plus de sa fiche, `achatsarticles/rapprochement/<article>/<jeton>`), sinon un onglet « Nouvel article » (étiquette « à créer », sous-onglet fixe « Rapprochement », `achatsarticles/rapprochement/<jeton>`). Le jeton est la liste triée des articles (il se relit : une adresse ouverte à froid retrouve ses articles). Le sous-onglet monte le MÊME corps que la fenêtre (`monterAssociation`) : champ « Ranger dans », alerte d'écart dès 5 % (dans le bloc « Détails »), phrase « Une fois groupés… ». Sur ordinateur il est sur DEUX colonnes (gauche : « Ranger dans » et « Détails » ; droite : « Articles à rapprocher » et la courbe des prix), chaque bloc se replie (`<details>`). Écarts avec les dessins 9 à 11 : le bouton « … » et le choix « Nouvel article / Article existant » ne sont pas faits (le nom saisi décide, comme dans la fenêtre). « Annuler » ferme sans rien écrire ni refuser ; « Refuser la suggestion » demande confirmation puis laisse 8 s pour annuler ; après « Enregistrer », l'onglet est remplacé par celui de l'article et un message propose « Suivant (N restants) » (N compte un rapprochement par article interne qui a une suggestion, même isolée ; le menu compte des articles ; UN seul message, une seule fonction `cibleDeRapprochement` pour la liste et « Suivant »). La fenêtre reste le repli (sans coque, article seul, depuis la fenêtre « Groupe »). Les cases cochées de la liste reviennent au retour ; un petit signal « articles modifiés » (`articles-modifies.js`) fait relire la liste et la fiche après un geste du sous-onglet ; « Refuser » et « Enregistrer » n'écrivent jamais en même temps. Aucune porte ni vue nouvelle. Tests : `tests/e2e/a-grouper-onglets.spec.js`, `tests/a-grouper-onglets-logique.test.js`.
+
 Avant P2, P5 et P9 : un dessin validé par Jérôme (avant / après), joint au brief (au 03/12/2026 : dessins de P2, P5, P6 et P9 prêts, pas encore validés). Chaque brief est relu par Fable et vérifié contre le code.
 Ordre : P1 peut avancer à côté. P2 avant P4-P5 (un onglet n'a rien à garder sans l'objet d'état).
 
@@ -346,7 +356,7 @@ M1 à M4 changent l'affichage d'aujourd'hui (« Fournisseur inconnu », « Chant
 |---|---|---|---|
 | Q1 | Les pastilles de filtres actifs (F8) disparaissent-elles au profit de la phrase sous le titre ? | Oui | Deux affichages de la même chose embrouillent. |
 | Q2 | Les totaux « avec / sans factures de test » (F19) vivent dans les têtes du Kanban : où vont-ils quand le Kanban part ? | Dans la phrase sous le titre (« dont N de test ») | Ne pas perdre l'information. |
-| Q3 | Hausses : « À traiter » et « À négocier » pouvaient s'allumer ensemble (H5). On accepte de perdre ce cumul ? | Oui | Les deux listes ne se recoupent pas (une hausse à négocier n'est plus « à traiter », `hausses-logique.js` l.119). À confirmer à l'essai. |
+| Q3 | Hausses : « À décider » et « À négocier » pouvaient s'allumer ensemble (H5). On accepte de perdre ce cumul ? | Oui | Les deux listes ne se recoupent pas (une hausse à négocier n'est plus « à décider », `hausses-logique.js` l.119). À confirmer à l'essai. |
 | Q4 | Hausses : le chiffre du menu compte des articles, l'écran montre des groupes (H11). Quel nombre fait foi ? | Le nombre d'articles, écrit tel quel dans la phrase (« N articles dans M groupes ») | Garder le chiffre que tu connais. |
 | Q5 | Changer de vue retire-t-il les filtres ajoutés ? | Oui, la recherche aussi | Une vue = un point de départ propre. |
 | Q6 | Une colonne décochée reste-t-elle dans l'export ? | Oui | L'export sert à tout sauvegarder. |

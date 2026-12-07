@@ -51,9 +51,9 @@ describe('P7.1 les 4 vues fournies', () => {
     assert.deepEqual(VUES_NEGOCIATIONS.map((v) => v.compteur?.cle ?? null), [CLE_COMPTEUR_NEGOCIATIONS, null, null, null]);
     assert.equal(VUE_PAR_DEFAUT, 'a-traiter');
   });
-  test('P7.1 la clé du compteur de la vue est celle de l’entrée « Négociations » du menu (registre.js), qui ne change pas', () => {
+  test('P7.1 la clé du compteur de la vue est celle de l’entrée « Négociations » du menu (registre.js)', () => {
     const reg = lire('js/os/registre.js');
-    const m = reg.match(/chemin: 'tableauachats\/negociations'[^}]*compteur: \{ cle: '([^']+)'/);
+    const m = reg.match(/chemin: 'achatsfournisseurs\/liste\/negociations'[^}]*compteur: \{ cle: '([^']+)'/); // 06/12/2026 : l'entrée « Négociations » ouvre la liste des fournisseurs filtrée
     assert.ok(m, 'entrée du menu introuvable');
     assert.equal(m[1], CLE_COMPTEUR_NEGOCIATIONS);
     assert.equal(vueParId('a-traiter').compteur.cle, m[1]);
@@ -116,13 +116,13 @@ describe('P7.3 textes des critères et phrase', () => {
   const phrase = (o) => phraseNegociations({ vue: vueParId('a-traiter'), affichees: new Array(5).fill({}), lignesVue: 5, ...base, ...o });
   test('P7.3 texte des critères, chaînes exactes', () => {
     assert.equal(texteCriteres(vueParId('a-traiter').criteres), 'État = À négocier ou En discussion');
-    assert.equal(texteCriteres(vueParId('en-cours').criteres), 'État = À négocier, En discussion ou Accord obtenu');
+    assert.equal(texteCriteres(vueParId('en-cours').criteres), 'État = À négocier, En discussion ou Négociation terminée');
     assert.equal(texteCriteres(vueParId('toutes').criteres), 'tous les états');
-    assert.equal(texteCriteres(vueParId('fermees').criteres), 'État = Refusée ou Terminée');
+    assert.equal(texteCriteres(vueParId('fermees').criteres), 'État = Négociation terminée');
   });
   test('P7.3 la phrase ordinaire, le singulier, le tri croissant, jamais « dont N de test »', () => {
-    assert.equal(phrase({}).texte, '5 négociations · trié par En jeu au dernier prix ↓ · vue : État = À négocier ou En discussion');
-    assert.equal(phrase({ affichees: [{}], lignesVue: 1 }).texte, '1 négociation · trié par En jeu au dernier prix ↓ · vue : État = À négocier ou En discussion');
+    assert.equal(phrase({}).texte, '5 négociations · trié par Surcoût sur un an au dernier prix ↓ · vue : État = À négocier ou En discussion');
+    assert.equal(phrase({ affichees: [{}], lignesVue: 1 }).texte, '1 négociation · trié par Surcoût sur un an au dernier prix ↓ · vue : État = À négocier ou En discussion');
     assert.match(phrase({ tri: { critere: 'depuis', sens: 'asc' } }).texte, /trié par Depuis ↑ ·/);
     assert.ok(!/test/.test(phrase({ affichees: [{ test: true }, {}] }).texte));
     assert.equal(phrase({}).coche, false);
@@ -135,9 +135,9 @@ describe('P7.3 textes des critères et phrase', () => {
     const q = phrase({ lettres, filtresAjoutes: { ...filtresAjoutesVides(), avantDe: '10', avantA: '20' } });
     assert.ok(q.texte.includes('Prix facturé = de 10 € à 20 €'), q.texte);
     const r = phrase({ lettres, filtresAjoutes: { ...filtresAjoutesVides(), article: 'sable' } });
-    assert.ok(r.texte.includes('Article : contient « sable »'), r.texte);
+    assert.ok(r.texte.includes('Article fournisseur : contient « sable »'), r.texte);
     const e = phrase({ lettres, filtresAjoutes: { ...filtresAjoutesVides(), etats: ['terminee'] } });
-    assert.ok(e.texte.includes('État = Terminée'), e.texte);
+    assert.ok(e.texte.includes('État = Négociation terminée (remplacée)'), e.texte);
     assert.equal(texteFiltreAjoute({ libelle: 'Depuis : à partir du 01/01/2026' }), 'Depuis : à partir du 01/01/2026');
     assert.deepEqual(filtresAjoutesEnListe({ ...filtresAjoutesVides(), fournisseurs: ['f1'] }, lettres).map((f) => f.cle), ['fournisseurs']);
   });
@@ -163,7 +163,7 @@ describe('P7.4 adresses et interrupteur', () => {
     assert.equal(adresseDeVue('a-traiter', true), 'tableauachats/negociations');
     for (const id of ['en-cours', 'toutes', 'fermees']) assert.equal(adresseDeVue(id, true), `tableauachats/negociations/${id}`);
     for (const v of VUES_NEGOCIATIONS) assert.equal(adresseDeVue(v.id, false), `tableauachats/negociations/dev/${v.id}`);
-    assert.equal(adresseDeVue('fermees'), 'tableauachats/negociations/dev/fermees', 'par défaut : l’interrupteur livré');
+    assert.equal(adresseDeVue('fermees'), 'tableauachats/negociations/fermees', 'par défaut : l’interrupteur livré (allumé)');
   });
   test('P7.4 vueDeSegments, interrupteur faux : dev et dev/<vue> sont canoniques ; interrupteur vrai : ce sont des alias', () => {
     assert.deepEqual(vueDeSegments(['negociations', 'dev'], false), { vue: 'a-traiter', canonique: true, inconnue: false });
@@ -190,7 +190,7 @@ describe('P7.4 adresses et interrupteur', () => {
     }
     assert.equal(vueDeSegments(['negociations', 'dev', ''], false).inconnue, false);
   });
-  test('P7.4 l’interrupteur est exporté et vaut false', () => { assert.equal(NEGOCIATIONS_A_VUES, false); });
+  test('P7.4 l’interrupteur est exporté et vaut true (allumé)', () => { assert.equal(NEGOCIATIONS_A_VUES, true); });
 });
 
 describe('P7.5 l’état de l’onglet', () => {
@@ -269,8 +269,8 @@ describe('P7.6 le lien vers l’onglet du fournisseur', () => {
 });
 
 describe('P7.19 (node) interrupteur livré et crochet', () => {
-  test('P7.19 NEGOCIATIONS_A_VUES vaut false ; __negociationsVues n’est cité que dans le fichier commun, une fois, derrière MODE_EMULATEURS ; index.js ne cite ni firebase ni le crochet', () => {
-    assert.equal(NEGOCIATIONS_A_VUES, false);
+  test('P7.19 NEGOCIATIONS_A_VUES vaut true ; __negociationsVues n’est cité que dans le fichier commun, une fois, derrière MODE_EMULATEURS ; index.js ne cite ni firebase ni le crochet', () => {
+    assert.equal(NEGOCIATIONS_A_VUES, true);
     const branche = sansComm(lire('js/modules/achatscommun/negociations-vues-branche.js'));
     assert.equal((branche.match(/__negociationsVues/g) ?? []).length, 1);
     assert.match(branche, /MODE_EMULATEURS && window\.__negociationsVues === true/);

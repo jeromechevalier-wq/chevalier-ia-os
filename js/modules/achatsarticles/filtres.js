@@ -1,5 +1,5 @@
 // Fenêtre « Filtres » de l'écran Articles, « Tout effacer » et « Appliquer ». La recherche garde son champ dans la barre.
-// Règle du 29/11/2026 (A38) : aucune boîte qui défile dans la fenêtre ; 8 valeurs ou moins = cases en ligne ; plus de 8 = liste déroulante à cases avec « Rechercher » (js/os/liste-a-cases.js).
+// Règle du 29/11/2026 (A38) : aucune boîte qui défile dans la fenêtre ; 3 valeurs ou moins = cases en ligne ; plus de 3 = liste déroulante à cases avec « Rechercher » (js/os/liste-a-cases.js).
 // Vue table (A39, partie 2, règles validées le 29/11/2026) : un groupe par colonne du tableau affiché, dans l'ordre des colonnes (types communs de js/os/filtres-colonnes.js).
 //  - une ligne par article : Article du fournisseur (contient), Fournisseur (valeurs), Dernier prix HT (de … à …), Acheté (N mois, la période de l'espace) (de … à …, A75), Rapprochement (valeurs : les cases d'état d'avant) ;
 //  - onglet « Rapprochés » : Article interne (contient), Fournisseurs (valeurs), Dernier prix HT (de … à …), Acheté (12 mois), Rapprochement (Groupe / Sans équivalent), puis les cases d'état d'avant (gardées).
@@ -32,7 +32,7 @@ export function ouvrirFiltres({ criteres, fournisseurs, parAssociation = false, 
   const casesEtats = () => h('div', { class: 'cases' }, ETATS.map((e) => case_(etats, e.id, e.id === 'suggere' ? icone('sparkles', { taille: 14 }) : null, libelleEtatFiltre(e.id))));
   const groupeValeurs = (cle, titre, ...contenu) => h('fieldset', { class: 'bloc-champ groupe-cases', dataset: { groupe: cle, type: 'valeurs' } }, h('legend', { class: 'etiquette' }, titre), ...contenu);
   const contenu = h('div', { class: 'pile filtres-corps' },
-    groupeContient({ cle: 'article', libelle: parAssociation ? 'Article interne' : 'Article du fournisseur', valeur: brouillon.article, surChange: (v) => { brouillon = { ...brouillon, article: v }; } }),
+    groupeContient({ cle: 'article', libelle: parAssociation ? 'Article interne' : 'Article fournisseur', valeur: brouillon.article, surChange: (v) => { brouillon = { ...brouillon, article: v }; } }),
     h('fieldset', { class: 'bloc-champ groupe-cases', dataset: { filtre: 'fournisseurs', groupe: 'fournisseur', type: 'valeurs' } },
       h('legend', { class: 'etiquette' }, parAssociation ? 'Fournisseurs' : 'Fournisseur'), groupeFournisseurs()),
     groupeIntervalle({ type: 'montant', cle: 'prix', libelle: 'Dernier prix HT', de: brouillon.prixDe, a: brouillon.prixA, cles: { de: 'prixDe', a: 'prixA' },

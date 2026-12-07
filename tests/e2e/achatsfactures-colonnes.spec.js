@@ -3,7 +3,7 @@
 // Faux réseau : _faux-reseau-factures.js et la fausse porte des préférences (_faux-preferences.js : les trois fonctions de la migration 059). Noms inventés ; aucun prénom, aucune vraie donnée.
 import { fileURLToPath } from 'node:url';
 import { readFile } from 'node:fs/promises';
-import { test, expect, connecter, ecrireDocument } from './outils.js';
+import { test, expect, connecter, ecrireDocument, cocherFiltre } from './outils.js';
 import { FICHE, poserFauxReseau } from './_faux-reseau-factures.js';
 import { appelsPreferences, lignesPreferences } from './_faux-preferences.js';
 
@@ -41,7 +41,7 @@ async function enregistrerVue(page, nom) {
 }
 const filtrerFournisseur = async (page, nom) => {
   await page.locator('[data-action="filtres"]').click();
-  await fenetre(page).getByRole('checkbox', { name: nom }).check();
+  await cocherFiltre(fenetre(page).getByRole('checkbox', { name: nom }));
   await appliquer(page);
 };
 
@@ -115,7 +115,7 @@ test('P8.10 une colonne cachée reste filtrable par « Filtres » et reste dans 
   expect(await colonnes(page)).not.toContain('chantier');
   await page.locator('[data-action="filtres"]').click();
   await expect(fenetre(page).locator('[data-groupe="chantier"]')).toBeVisible();
-  await fenetre(page).getByRole('checkbox', { name: 'Villa Orvaline' }).check();
+  await cocherFiltre(fenetre(page).getByRole('checkbox', { name: 'Villa Orvaline' }));
   await appliquer(page);
   expect(await texteDe(phrase(page))).toContain('+ ton filtre : Chantier = Villa Orvaline');
   await capturer(page, 'P8.10-colonne-cachee-filtree');
@@ -234,7 +234,7 @@ test('P8.13 retirer une de mes vues : corbeille, confirmation, la vue quitte « 
   expect((await appelsPreferences(page)).at(-1)).toEqual({ fonction: 'retirer_preference_personne', corps: { p_genre: 'vue', p_type_liste: 'facture', p_cle: 'Vue à retirer' } });
   expect(await lignesPreferences(page)).toEqual([]);
   await boutonVue(page).click();
-  await expect(menuVues(page).locator('.menu-pop-texte')).toHaveText(['Vues fournies']); // le groupe vide n'est plus montré
+  await expect(menuVues(page).locator('.menu-pop-texte')).toHaveText(['Vues fournies']); // l’article interne vide n'est plus montré
 });
 
 test('P8.14 cas d’erreur de la porte : lecture en panne = colonnes par défaut et ⓘ, la liste marche ; écriture en panne = message clair, le choix reste à l’écran ; vue non enregistrée = message dans la fenêtre', async ({ page }) => {

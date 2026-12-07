@@ -18,19 +18,20 @@ const RACINE = join(dirname(fileURLToPath(import.meta.url)), '..');
 const lire = (f) => readFileSync(join(RACINE, f), 'utf8');
 const sansComm = (t) => t.replace(/\/\*[\s\S]*?\*\//g, '').replace(/^\s*\/\/.*$/gm, '').replace(/\s\/\/ .*$/gm, '');
 
-describe('P9.1 les 3 vues fournies', () => {
+describe('P9.1 les 4 vues fournies', () => {
   test('P9.1 ordre, noms, critères, textes, compteur, gel', () => {
-    assert.deepEqual(VUES_HAUSSES.map((v) => v.id), ['a-traiter', 'a-negocier', 'tous']);
-    assert.deepEqual(VUES_HAUSSES.map((v) => v.nom), ['À traiter', 'À négocier', 'Tous les prix']);
+    assert.deepEqual(VUES_HAUSSES.map((v) => v.id), ['a-traiter', 'a-negocier', 'en-discussion', 'tous']);
+    assert.deepEqual(VUES_HAUSSES.map((v) => v.nom), ['À décider', 'À négocier', 'En discussion', 'Tous les prix']);
     assert.equal(VUES_HAUSSES[0].nom, MOTS_ETATS.a_traiter);
     assert.equal(VUES_HAUSSES[1].nom, MOTS_ETATS.a_negocier);
     for (const v of VUES_HAUSSES) { assert.equal(v.typeListe, 'hausse'); assert.equal(v.origine, 'fournie'); assert.equal(v.tri, null); assert.ok(Object.isFrozen(v)); assert.ok(!/dev|hausses/.test(v.id)); }
-    assert.equal(texteCriteres('a-traiter'), 'hausses à traiter (Poids € A, sans décision à jour)');
+    assert.equal(texteCriteres('a-traiter'), 'hausses à décider (Poids € A, sans décision à jour)');
     assert.equal(texteCriteres('a-negocier'), 'hausses à négocier (fournisseur pas encore contacté)');
+    assert.equal(texteCriteres('en-discussion'), 'hausses en discussion (fournisseur contacté, réponse attendue)');
     assert.equal(texteCriteres('tous'), 'tous les prix');
-    assert.equal(TEXTES_VIDE_VUE['a-traiter'], 'Rien à traiter : aucune hausse n’attend de décision.');
+    assert.equal(TEXTES_VIDE_VUE['a-traiter'], 'Rien à décider : aucune hausse n’attend de décision.');
     assert.equal(TEXTES_VIDE_VUE['a-negocier'], 'Aucune hausse à négocier.');
-    assert.deepEqual(VUES_HAUSSES.map((v) => v.compteur?.cle ?? null), [CLE_COMPTEUR_HAUSSES, null, null]);
+    assert.deepEqual(VUES_HAUSSES.map((v) => v.compteur?.cle ?? null), [CLE_COMPTEUR_HAUSSES, null, null, null]);
     const registre = lire('js/os/registre.js');
     assert.ok(registre.includes(`chemin: 'tableauachats/tableau/hausses', libelle: 'Hausses de prix'`));
     assert.ok(registre.includes(`cle: '${CLE_COMPTEUR_HAUSSES}'`));
@@ -59,6 +60,7 @@ describe('P9.2 idsDeLaVue', () => {
     const avant = JSON.stringify([ids, hausses, negociations]);
     assert.deepEqual([...idsDeLaVue('a-traiter', ids, lectures)], ['a']);
     assert.deepEqual([...idsDeLaVue('a-negocier', ids, lectures)], ['b']);
+    assert.deepEqual([...idsDeLaVue('en-discussion', ids, lectures)], ['c']); // 06/12/2026 : « En discussion » est une vue (l'état de la négociation, comme la colonne « État »)
     assert.equal(idsDeLaVue('tous', ids, lectures).size, 6);
     assert.equal(JSON.stringify([ids, hausses, negociations]), avant);
     assert.equal(idsDeLaVue('zzz', ids, lectures).size, 0);
@@ -74,25 +76,25 @@ describe('P9.2 idsDeLaVue', () => {
 
 describe('P9.3 la phrase', () => {
   const base = { vue: 'a-traiter', articles: 2, groupes: 1, tri: { critere: 'depense', sens: 'desc' }, filtresAjoutes: etatInitial().filtresAjoutes, recherche: '', lignesVue: 2 };
-  const T = 'trié par Dépense ↓ · vue : hausses à traiter (Poids € A, sans décision à jour)';
+  const T = 'trié par Dépense ↓ · vue : hausses à décider (Poids € A, sans décision à jour)';
   test('P9.3 chaînes exactes', () => {
-    assert.equal(phraseHausses(base).texte, `2 articles dans 1 groupe · ${T}`);
-    assert.equal(phraseHausses({ ...base, articles: 1 }).texte, `1 article dans 1 groupe · ${T}`);
-    assert.equal(phraseHausses({ ...base, articles: 3, groupes: 2 }).texte, `3 articles dans 2 groupes · ${T}`);
+    assert.equal(phraseHausses(base).texte, `2 articles fournisseurs dans 1 article interne · ${T}`);
+    assert.equal(phraseHausses({ ...base, articles: 1 }).texte, `1 article fournisseur dans 1 article interne · ${T}`);
+    assert.equal(phraseHausses({ ...base, articles: 3, groupes: 2 }).texte, `3 articles fournisseurs dans 2 articles internes · ${T}`);
     assert.match(phraseHausses({ ...base, tri: { critere: 'depense', sens: 'asc' } }).texte, /Dépense ↑/);
     const f = { ...base.filtresAjoutes, hausses: true, poids: ['A'] };
-    assert.equal(phraseHausses({ ...base, filtresAjoutes: f }).texte, `2 articles dans 1 groupe · ${T} + ton filtre : Poids € = A · Hausses seulement`);
+    assert.equal(phraseHausses({ ...base, filtresAjoutes: f }).texte, `2 articles fournisseurs dans 1 article interne · ${T} + ton filtre : Poids € = A · Hausses seulement`);
     const g = { ...base.filtresAjoutes, fournisseurs: ['Aciers', 'Béton'], etat: 'a_rapprocher', discussion: true };
     assert.match(phraseHausses({ ...base, filtresAjoutes: g }).texte, /ton filtre : Fournisseur = Aciers, Béton · À rapprocher · En discussion$/);
-    assert.equal(phraseHausses({ ...base, articles: 0, groupes: 0, lignesVue: 0 }).texte, '0 ✓ · Rien à traiter : aucune hausse n’attend de décision.');
+    assert.equal(phraseHausses({ ...base, articles: 0, groupes: 0, lignesVue: 0 }).texte, '0 ✓ · Rien à décider : aucune hausse n’attend de décision.');
     const r = phraseHausses({ ...base, articles: 0, groupes: 0, recherche: 'zzz' });
-    assert.equal(r.texte, '0 article pour « zzz » dans cette vue.'); assert.equal(r.bouton, 'recherche');
-    assert.equal(phraseHausses({ ...base, articles: 0, groupes: 0, filtresAjoutes: f }).texte, '0 article avec ton filtre dans cette vue.');
+    assert.equal(r.texte, '0 article fournisseur pour « zzz » dans cette vue.'); assert.equal(r.bouton, 'recherche');
+    assert.equal(phraseHausses({ ...base, articles: 0, groupes: 0, filtresAjoutes: f }).texte, '0 article fournisseur avec ton filtre dans cette vue.');
     assert.equal(phraseHausses({ ...base, articles: 0, groupes: 0, filtresAjoutes: f }).bouton, 'filtre');
     assert.equal(phraseHausses({ ...base, articles: 0, groupes: 0, filtresAjoutes: f, recherche: 'zzz' }).bouton, 'tout');
     assert.equal(phraseHausses({ ...base, articles: 0, groupes: 0, lignesVue: 0, baseVide: true }).texte, '0 ✓ · Aucun achat sur cette sélection.');
     const p = phraseHausses({ ...base, articles: 12, groupes: 3, complete: false });
-    assert.match(p.texte, /^au moins 12 articles dans 3 groupes · /); assert.ok(p.parties.some((x) => x.info));
+    assert.match(p.texte, /^au moins 12 articles fournisseurs dans 3 articles internes · /); assert.ok(p.parties.some((x) => x.info));
     for (const x of [phraseHausses(base), p]) { assert.doesNotMatch(x.texte, /de test|en hausse/); }
     assert.equal(phraseHausses({ ...base, recherche: 'abc' }).texte.includes('abc'), false);
   });
@@ -113,7 +115,7 @@ describe('P9.4 adresses', () => {
     assert.equal(vueDeSegments(['zzz'], true).inconnue, true);
     assert.equal(vueDeSegments(['tous', 'x'], true).inconnue, true);
     for (const x of [[], null, undefined, 'x', [''], 12]) assert.doesNotThrow(() => vueDeSegments(x, true));
-    assert.equal(HAUSSES_A_VUES, false);
+    assert.equal(HAUSSES_A_VUES, true);
   });
 });
 
@@ -157,8 +159,8 @@ describe('P9.5 l’état gardé', () => {
 });
 
 describe('P9.19 interrupteur livré et crochet (node)', () => {
-  test('P9.19 faux ; crochet unique derrière MODE_EMULATEURS ; index.js ne cite ni firebase ni le crochet', () => {
-    assert.equal(HAUSSES_A_VUES, false);
+  test('P9.19 allumé ; crochet unique derrière MODE_EMULATEURS ; index.js ne cite ni firebase ni le crochet', () => {
+    assert.equal(HAUSSES_A_VUES, true);
     const branche = sansComm(lire('js/modules/achatscommun/hausses-vues-branche.js'));
     assert.equal(branche.match(/__haussesVues/g).length, 1);
     assert.match(branche, /MODE_EMULATEURS && window\.__haussesVues === true/);

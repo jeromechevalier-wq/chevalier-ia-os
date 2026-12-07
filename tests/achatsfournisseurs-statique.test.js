@@ -31,7 +31,7 @@ test('F2 les lectures nomment leurs colonnes (jamais d\'étoile) et ne visent qu
   const src = lire(`${DOSSIER}/donnees.js`);
   assert.doesNotMatch(src, /'\*'|"\*"|select\s*=\s*\*/);
   const tables = [...src.matchAll(/\.lire\(\s*([A-Z_]+)/g)].map((m) => m[1]);
-  assert.deepEqual([...new Set(tables)].sort(), ['TABLE_CONFIRMATIONS', 'TABLE_FOURNISSEURS', 'VUE_A_VERIFIER']);
+  assert.deepEqual([...new Set(tables)].sort(), ['TABLE_CONFIRMATIONS', 'TABLE_FOURNISSEURS', 'VUE_A_VERIFIER', 'VUE_FACTURES_FOURNISSEURS', 'VUE_NEGOCIATIONS']); // VUE_NEGOCIATIONS : le trait de retard de la colonne « En négociation » (lecture seule)
   assert.match(src, /import \{ avecTypeRetrait, estBaseSupabase, lireIbansFaux \} from '\.\.\/achatscommun\/ibans-faux\.js';/);
   assert.doesNotMatch(src, /async function lireIbansFaux/, 'pas de copie du lecteur des IBAN faux');
   assert.match(src, /VUE_A_VERIFIER\s*=\s*'fournisseurs_a_verifier'/);
@@ -165,7 +165,7 @@ test('B7-1 liste des Fournisseurs : « Factures », « SIREN » et « État » s
   assert.ok(lire('js/modules/achatsfournisseurs/ecran.js').includes("factures: 'Nombre de factures inconnu : aucune facture portant un IBAN n’a été lue pour ce fournisseur.'"));
   assert.doesNotMatch(c, /n’ont pas pu être lues/);
   assert.equal(c.match(TIRET_SEUL_G()).length, 1); // le seul tiret restant : un fournisseur sans nom, DANS le bouton du nom (pas de ⓘ dans un bouton)
-  assert.match(c, /\}, f\.nom \?\? '—'\)/);
+  assert.match(c, /f\.nomCourt \|\| \(f\.nom \?\? '—'\)/); // 062 : nom court sinon vrai nom
 });
 test('B7-2 composant de fiche : une ligne NON modifiable sans valeur montre « – ⓘ » (`manque`) ; cas 9 : un champ modifiable vide ne change pas ; la sentinelle « — » des fiches reste', () => {
   const fiche = code('js/modules/achatscommun/fiche.js');
@@ -218,7 +218,7 @@ test('B8-1 liste des Articles : « Dernier prix HT » (lignes d’ARTICLES et de
   assert.deepEqual(L.manqueAchete('absent', TEXTE_POIDS_INDISPONIBLE), { attente: false, bulle: 'Pas encore possible avec cette base.' });
   assert.deepEqual(L.manqueAchete('erreur', TEXTE_POIDS_INDISPONIBLE), { attente: false, bulle: 'Pas disponible pour l’instant : le « Poids € » n’a pas pu être lu.' });
   assert.equal(L.BULLES_ARTICLES.prix, 'Pas encore de prix : aucune ligne de facture acceptée pour cet article.');
-  assert.equal(L.BULLES_ARTICLES.prixGroupe, 'Pas encore de prix : aucune ligne de facture acceptée pour les articles de ce groupe.'); // un groupe n'est pas « cet article »
+  assert.equal(L.BULLES_ARTICLES.prixGroupe, 'Pas encore de prix : aucune ligne de facture acceptée pour les articles fournisseurs de cet article interne.'); // un groupe n'est pas « cet article »
 });
 test('B8-2 fenêtre « Groupe » : le surcoût qui manque (G2, G3, G4) = « Surcoût sur un an : – ⓘ » ; lecture en échec : « … n’a pas pu être lu » ; « se calculera après « Enregistrer » » (G1) et « 0 € » (G5) restent écrits', async () => {
   const { RAISONS_MANQUE_GROUPE, LIBELLE_SURCOUT_GROUPE, RAISONS_GROUPE } = await import('../js/modules/achatsarticles/association.js');

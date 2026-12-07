@@ -3,7 +3,7 @@
 // (PR A6, 28/11/2026 : route POST /action/<nom> de la porte, base Cloud SQL seulement ; la personne et le « par où » sont posés par le serveur, jamais par l'écran).
 // Tout vient de l'extérieur (injection) : lireConnexion() donne l'adresse, la clé publique et l'espace ; obtenirBadge(forcer) donne le badge Firebase ;
 // fetchImpl remplace le réseau dans les tests. Aucune adresse n'est écrite ici.
-import { estConnexionSupabase } from './base-reglages.js';
+import { estConnexionSupabase, PREFIXE_PORTE_SITE } from './base-reglages.js';
 
 /** Plafond de lecture : 20 pages de 1 000 lignes. Au-delà, on le DIT (jamais une liste coupée en silence). */
 export const TAILLE_PAGE = 1000;
@@ -49,6 +49,17 @@ function valeurFiltre(op, v) {
   return String(v);
 }
 
+/**
+ * Lit un fichier JSON servi par le site LUI-MÊME (serveur de test : sa connexion propre, js/os/serveur.js) : sans cache, sans redirection, sans identifiants. Rend le contenu, ou null si le fichier
+ * est absent, illisible ou si le réseau est coupé (jamais une erreur : l'appelant dit « non réglée »). Seul fichier, avec actions-metier.js, à appeler le réseau (verrou : tests/supabase-acces.test.js).
+ */
+export async function lireJsonDuSite(adresse, { fetchImpl = (...a) => globalThis.fetch(...a) } = {}) {
+  try {
+    const rep = await fetchImpl(adresse, { cache: 'no-store', credentials: 'omit', redirect: 'error', headers: { Accept: 'application/json' } });
+    return rep && rep.ok ? await rep.json() : null;
+  } catch { return null; }
+}
+
 /** @param {{ lireConnexion: () => object, obtenirBadge: (forcer?: boolean) => Promise<{ jeton: string, claims?: object }>, fetchImpl?: Function, modeEmulateurs?: boolean }} dep */
 export function creerClient({ lireConnexion, obtenirBadge, fetchImpl, modeEmulateurs = false }) {
   if (typeof lireConnexion !== 'function' || typeof obtenirBadge !== 'function') throw new Error('creerClient : lireConnexion et obtenirBadge sont obligatoires.');
@@ -59,7 +70,9 @@ export function creerClient({ lireConnexion, obtenirBadge, fetchImpl, modeEmulat
     const c = lireConnexion(); // lève « Connexion à la base non réglée »
     const base = adresseHttps(c && c.adresseBase, 'L’adresse de la base');
     if (!c.clePublique) throw new ErreurBase('Connexion à la base non réglée : la clé publique manque.', 'connexion');
-    return { origine: base.origin, cle: String(c.clePublique) };
+    // Porte servie par réécriture d'un site (serveur de test) : l'adresse garde son préfixe `/base-porte` devant chaque chemin. Toute autre adresse : seule l'origine compte, comme avant.
+    const racine = base.pathname.replace(/\/+$/, '') === PREFIXE_PORTE_SITE ? PREFIXE_PORTE_SITE : '';
+    return { origine: base.origin, racine, cle: String(c.clePublique) };
   }
 
   /** Badge valide qui porte la mention d'accès ; sinon un rafraîchissement forcé, puis le message « Reconnecte-toi ». */
@@ -77,10 +90,10 @@ export function creerClient({ lireConnexion, obtenirBadge, fetchImpl, modeEmulat
 
   /** Un appel à la base. Renvoie { statut, corps, entetes }. 401/403 : « Reconnecte-toi ». */
   async function appel(methode, chemin, { requete, corps, entetes: en = {} } = {}) {
-    const { origine, cle } = connexion();
+    const { origine, racine, cle } = connexion();
     if (!reseau) throw new ErreurBase(MESSAGE_MODE_TEST, 'mode_test');
     const jeton = await badge();
-    const url = new URL(chemin, origine);
+    const url = new URL(`${racine}${chemin}`, origine);
     if (url.origin !== origine) throw new ErreurBase('Chemin refusé.', 'refus');
     if (requete) for (const [k, v] of requete) url.searchParams.append(k, v);
     let rep;
@@ -176,12 +189,12 @@ export function creerClient({ lireConnexion, obtenirBadge, fetchImpl, modeEmulat
   async function lienPdf(dossier, chemin, secondes = 600) {
     verifierNom(dossier, 'Le dossier');
     if (typeof chemin !== 'string' || !chemin || chemin.split('/').some((s) => s === '..' || s === '')) throw new ErreurBase('Chemin du fichier refusé.', 'refus');
-    const { origine } = connexion();
+    const { origine, racine } = connexion();
     const r = await appel('POST', `/storage/v1/object/sign/${dossier}/${chemin.split('/').map(encodeURIComponent).join('/')}`, { corps: { expiresIn: secondes } });
     const rel = r.corps && (r.corps.signedURL || r.corps.signedUrl);
     if (typeof rel !== 'string') throw new ErreurBase('Réponse inattendue de la base : pas de lien.', 'reponse');
     if (/^[a-z][a-z0-9+.-]*:|^\/\//i.test(rel)) throw new ErreurBase('Lien refusé : il ne vient pas de la base.', 'reponse');
-    const url = new URL(rel.startsWith('/storage/') ? rel : `/storage/v1${rel.startsWith('/') ? '' : '/'}${rel}`, origine);
+    const url = new URL(`${racine}${rel.startsWith('/storage/') ? rel : `/storage/v1${rel.startsWith('/') ? '' : '/'}${rel}`}`, origine);
     if (url.origin !== origine) throw new ErreurBase('Lien refusé : il ne vient pas de la base.', 'reponse');
     return url.toString();
   }
@@ -227,7 +240,12 @@ export function creerClient({ lireConnexion, obtenirBadge, fetchImpl, modeEmulat
     try { return estConnexionSupabase(lireConnexion()); } catch { return false; }
   }
 
-  return { lire, compter, appeler, lienPdf, demanderTicket, tester, action, estSupabase };
+  /** 062 : une clé STABLE de la base visée (adresse et espace), pour qu'un cache partagé par les écrans (noms courts) reconnaisse la même base quand chaque écran fabrique son propre client. Jamais de secret ; null si non réglée. */
+  function cleBase() {
+    try { const c = lireConnexion(); return `${c.adresseBase}|${c.espace ?? ''}`; } catch { return null; }
+  }
+
+  return { lire, compter, appeler, lienPdf, demanderTicket, tester, action, estSupabase, cleBase };
 }
 
 function messageBase(statut, corps) {

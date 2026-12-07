@@ -122,6 +122,7 @@ export const MESSAGES_FICHES = Object.freeze({
   champs_invalides: [400, MESSAGE_DEMANDE_INVALIDE],
   nom_obligatoire: [400, 'Le nom est obligatoire.'],
   nom_trop_long: [400, 'Le nom est trop long (200 caractères au maximum).'],
+  nom_court_trop_long: [400, 'Le nom court est trop long (14 caractères au maximum pour un fournisseur, 24 pour un article fournisseur).'],
   texte_trop_long: [400, 'Un texte est trop long (200 caractères au maximum).'],
   email_invalide: [400, 'Cette adresse e-mail n\'est pas valide.'],
   agence_introuvable: [404, 'Agence introuvable.'],
@@ -281,6 +282,11 @@ const DEFINITIONS = Object.freeze({
   // `champs` : seulement ce qui a changé ; la base dit quels champs sont permis (champ_non_modifiable sinon).
   modifier_fournisseur: Object.freeze({
     fonction: 'modifier_fournisseur', cles: Object.freeze({ id: 'uuid', champs: 'champs' }), args: (d) => ({ p_id: d.id, p_champs: d.champs }),
+  }),
+  // 062 (nom court, 06/12/2026) : le nom court d'un article fournisseur (seul champ permis ; la désignation reste figée). `personne: true` : refusée à n8n avant la base
+  // (la liste RPC_INTERDITES_N8N de porte-base.js ne ferme que la route /rpc).
+  modifier_article_fournisseur: Object.freeze({
+    fonction: 'modifier_article_fournisseur', personne: true, cles: Object.freeze({ id: 'uuid', champs: 'champs' }), args: (d) => ({ p_id: d.id, p_champs: d.champs }),
   }),
   modifier_agence: Object.freeze({
     fonction: 'modifier_agence', cles: Object.freeze({ id: 'uuid', champs: 'champs' }), args: (d) => ({ p_id: d.id, p_champs: d.champs }),
@@ -545,7 +551,7 @@ export const ACTIONS_ACHATSBASE = Object.freeze(Object.keys(DEFINITIONS));
  */
 export const ACTIONS_ACHATSBASE_A_BLANC = Object.freeze([
   'archiver_facture', 'desarchiver_facture', 'iban_exact', 'saisir_iban', 'creer_fournisseur', 'iban_faux',
-  'iban_change', 'modifier_fournisseur', 'modifier_agence', 'ajouter_agence', 'creer_article_reference', 'renommer_reference',
+  'iban_change', 'modifier_fournisseur', 'modifier_article_fournisseur', 'modifier_agence', 'ajouter_agence', 'creer_article_reference', 'renommer_reference',
   'accepter_facture', 'refuser_facture', 'rouvrir_facture', 'relier_chantier', 'changer_chantier', 'creer_agence',
   'creer_chantier', 'modifier_chantier', 'valider_rapprochement', 'refuser_suggestion', 'reprendre_suggestion', 'dissocier_rapprochement',
   'defaire_groupe', 'annuler_refus_suggestion', 'oublier_refus_suggestion', 'marquer_test_facture', 'demarquer_test_facture', 'marquer_sans_equivalent',
@@ -615,6 +621,8 @@ const DETAILS_PAR_ACTION = Object.freeze({
   // 043 (idée 13) : décider d'une hausse. Le prix a bougé entre l'affichage et le clic : la personne relit avant de décider.
   decider_hausse: Object.freeze({
     pas_en_hausse: [409, 'Ce prix n’est plus en hausse sur la période : recharge la page.'],
+    // 060 : « À négocier » se décide sur tout article acheté ; sans aucun achat sur la période, il n'y a pas de prix à négocier.
+    aucun_achat: [409, 'Aucun achat de cet article sur la période : il n’y a pas de prix à négocier.'],
     prix_change: [409, 'Le prix a changé depuis l’affichage : relis-le.'],
     article_introuvable: [404, 'Cet article n’existe pas (ou plus) : recharge la page.'],
     decision_inconnue: [400, 'Décision inconnue : Acceptée ou À négocier.'],

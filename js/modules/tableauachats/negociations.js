@@ -7,7 +7,7 @@
 import { h, icone, remplir, dialogue, iconeInfo, valeurManquante, toast, lirePreference, ecrirePreference } from '../../os/ui.js';
 import { lireIdentiteLegale } from '../../os/identite-legale-donnees.js';
 import { groupeContient, groupeIntervalle, amenerGroupe, entonnoirColonne } from '../../os/filtres-colonnes.js';
-import { listeACases } from '../../os/liste-a-cases.js';
+import { listeACases, enListeDeroulante } from '../../os/liste-a-cases.js';
 import { lien, remplacerAdresse } from '../../os/router.js';
 import { enteteListe, barreListe, boutonVue, phraseListe } from '../crm/barre-liste.js';
 import { texteAcces } from '../achatscommun/etat.js';
@@ -17,7 +17,7 @@ import { lettresFournisseurs } from '../achatscommun/lettres.js';
 import { feuilleCommune } from '../achatscommun/fenetre-iban.js';
 import { surPeriode } from '../achatscommun/periode.js';
 import { lirePeriodeAchats, recompterHaussesATraiter, recompterNegociations } from '../achatscommun/periode-base.js';
-import { ETATS_DISCUSSION, LIBELLES_ETAT_DISCUSSION } from '../achatscommun/negociations.js';
+import { ETATS_DISCUSSION, LIBELLES_ETAT_DISCUSSION, CORRECTION_IMPOSSIBLE, LIBELLES_FILTRE_ETAT } from '../achatscommun/negociations.js';
 import { TEXTES_CONTACT, TEXTES as TEXTES_NEGOCIER, noteSuiviVisible } from '../achatscommun/a-negocier.js';
 import { prixReferenceActuel } from '../achatscommun/a-negocier.js';
 import { lireAgenceFacture, lireHausseArticle } from '../achatscommun/a-negocier-donnees.js';
@@ -43,9 +43,9 @@ const COLONNES_AU_CHOIX = COLONNES.filter((c) => c.id !== 'action');
 
 const CLE_TRI = 'tri.negociations';
 const TEXTES_VUES = Object.freeze({ fournisseurInconnu: 'Fournisseur non reconnu sur cette négociation : sa fiche ne peut pas s’ouvrir.' });
-// Dessin validé : cinq états, les trois « en cours » d'abord, un trait, puis les deux fermés.
-const NOTES_ETATS = Object.freeze([{ valeur: 'a_negocier', libelle: LIBELLES_ETAT_DISCUSSION.a_negocier }, { valeur: 'en_discussion', libelle: LIBELLES_ETAT_DISCUSSION.en_discussion }, { valeur: 'accord', libelle: LIBELLES_ETAT_DISCUSSION.accord },
-  { separateur: true }, { valeur: 'refusee', libelle: LIBELLES_ETAT_DISCUSSION.refusee }, { valeur: 'terminee', libelle: LIBELLES_ETAT_DISCUSSION.terminee }]);
+// Cinq états : les deux « en cours » d'abord, un trait, puis les trois « Négociation terminée ».
+const NOTES_ETATS = Object.freeze([{ valeur: 'a_negocier', libelle: LIBELLES_ETAT_DISCUSSION.a_negocier }, { valeur: 'en_discussion', libelle: LIBELLES_ETAT_DISCUSSION.en_discussion }, 
+  { separateur: true }, { valeur: 'accord', libelle: LIBELLES_ETAT_DISCUSSION.accord }, { valeur: 'refusee', libelle: LIBELLES_FILTRE_ETAT.refusee }, { valeur: 'terminee', libelle: LIBELLES_FILTRE_ETAT.terminee }]);
 
 /** « Trier par » : un menu et la flèche du sens (copie du composant des autres écrans, un module Achats n'importe pas le dossier d'un autre). */
 function selecteurTri({ options, valeur, sens, surChangement }) {
@@ -79,19 +79,24 @@ async function fenetreFiltres(criteres, { groupe = null, legende = [] } = {}) {
   const champ = (cle) => (v) => { brouillon = { ...brouillon, [cle]: v }; };
   const bornes = (de, a) => ({ de: x, a: y }) => { brouillon = { ...brouillon, [de]: x, [a]: y }; };
   // Les listes de cases sont redessinées à chaque changement : on garde les choix dans `brouillon` et on lit sa valeur courante.
-  const fournisseurs = h('fieldset', { class: 'bloc-champ groupe-cases groupe-colonne', dataset: { groupe: 'fournisseur', type: 'valeurs' } }, h('legend', { class: 'etiquette' }, 'Fournisseur'),
-    h('div', { class: 'cases' }, legende.map((f) => h('label', { class: 'case' },
+  const changerFournisseurs = (valeurs) => { brouillon = { ...brouillon, fournisseurs: [...valeurs] }; };
+  // Règle du 01/12/2026 : plus de 3 fournisseurs = liste déroulante à cases avec « Rechercher » ; chaque ligne garde sa lettre de la légende.
+  const corpsFournisseurs = enListeDeroulante(legende.length)
+    ? listeACases({ libelle: 'Fournisseur', cle: 'fournisseurs', options: legende.map((f) => ({ valeur: f.id, libelle: `${f.lettre} · ${f.nom}` })), choisis: brouillon.fournisseurs, libelleTout: 'Tous',
+      resume: (libelles) => (libelles.length > 0 && libelles.length <= 2 ? libelles.join(', ') : libelles.length > 2 ? `${libelles.length} fournisseurs` : null), surChange: changerFournisseurs }).element
+    : h('div', { class: 'cases' }, legende.map((f) => h('label', { class: 'case' },
       h('input', { type: 'checkbox', checked: brouillon.fournisseurs.includes(f.id), dataset: { cle: 'fournisseurs', valeur: f.id },
-        onchange: (e) => { brouillon = { ...brouillon, fournisseurs: e.target.checked ? [...brouillon.fournisseurs.filter((v) => v !== f.id), f.id] : brouillon.fournisseurs.filter((v) => v !== f.id) }; } }), `${f.lettre} · ${f.nom}`))));
+        onchange: (e) => { brouillon = { ...brouillon, fournisseurs: e.target.checked ? [...brouillon.fournisseurs.filter((v) => v !== f.id), f.id] : brouillon.fournisseurs.filter((v) => v !== f.id) }; } }), `${f.lettre} · ${f.nom}`)));
+  const fournisseurs = h('fieldset', { class: 'bloc-champ groupe-cases groupe-colonne', dataset: { groupe: 'fournisseur', type: 'valeurs' } }, h('legend', { class: 'etiquette' }, 'Fournisseur'), corpsFournisseurs);
   const etats = listeACases({ libelle: 'État', cle: 'etats', options: NOTES_ETATS, choisis: brouillon.etats, libelleTout: 'Tous les états', resume: (libelles, valeurs) => (etatsEnCours(valeurs) ? `En cours (${valeurs.length} choisis)` : null), surChange: (v) => { brouillon = { ...brouillon, etats: v }; } });
   const groupeEtat = h('fieldset', { class: 'bloc-champ groupe-cases groupe-colonne', dataset: { groupe: 'etat', type: 'valeurs' } }, h('legend', { class: 'etiquette' }, 'État'), etats.element);
   const corps = h('div', { class: 'pile filtres-corps' },
-    groupeContient({ cle: 'article', libelle: 'Article', valeur: brouillon.article, surChange: champ('article') }),
+    groupeContient({ cle: 'article', libelle: 'Article fournisseur', valeur: brouillon.article, surChange: champ('article') }),
     fournisseurs,
     groupeIntervalle({ type: 'montant', cle: 'prix_avant', libelle: 'Prix facturé', de: brouillon.avantDe, a: brouillon.avantA, cles: { de: 'avantDe', a: 'avantA' }, surChange: bornes('avantDe', 'avantA') }),
     groupeIntervalle({ type: 'montant', cle: 'prix_obtenu', libelle: 'Prix convenu', de: brouillon.obtenuDe, a: brouillon.obtenuA, cles: { de: 'obtenuDe', a: 'obtenuA' }, surChange: bornes('obtenuDe', 'obtenuA') }),
-    groupeIntervalle({ type: 'montant', cle: 'en_jeu', libelle: 'En jeu sur un an : au dernier prix', de: brouillon.jeuDe, a: brouillon.jeuA, cles: { de: 'jeuDe', a: 'jeuA' }, surChange: bornes('jeuDe', 'jeuA') }),
-    groupeIntervalle({ type: 'montant', cle: 'en_jeu_moyen', libelle: 'En jeu sur un an : au prix moyen', de: brouillon.jeuMoyenDe, a: brouillon.jeuMoyenA, cles: { de: 'jeuMoyenDe', a: 'jeuMoyenA' }, surChange: bornes('jeuMoyenDe', 'jeuMoyenA') }),
+    groupeIntervalle({ type: 'montant', cle: 'en_jeu', libelle: 'Surcoût sur un an : au dernier prix', de: brouillon.jeuDe, a: brouillon.jeuA, cles: { de: 'jeuDe', a: 'jeuA' }, surChange: bornes('jeuDe', 'jeuA') }),
+    groupeIntervalle({ type: 'montant', cle: 'en_jeu_moyen', libelle: 'Surcoût sur un an : au prix moyen', de: brouillon.jeuMoyenDe, a: brouillon.jeuMoyenA, cles: { de: 'jeuMoyenDe', a: 'jeuMoyenA' }, surChange: bornes('jeuMoyenDe', 'jeuMoyenA') }),
     groupeIntervalle({ type: 'date', cle: 'depuis', libelle: 'Depuis', de: brouillon.depuisDu, a: brouillon.depuisAu, cles: { de: 'depuisDu', a: 'depuisAu' }, surChange: bornes('depuisDu', 'depuisAu') }),
     groupeEtat);
   const r = await dialogue({
@@ -288,7 +293,7 @@ export function rendreNegociations(conteneur, { lire = lireEcranNegociations, ve
   }
   const celluleJeu = (l, moyen) => {
     const e = enJeuDe(l, moyen);
-    const base = { class: 'neg-droite', dataset: { libelle: moyen ? 'En jeu au prix moyen' : 'En jeu au dernier prix', role: moyen ? 'en-jeu-moyen' : 'en-jeu' } };
+    const base = { class: 'neg-droite', dataset: { libelle: moyen ? 'Surcoût sur un an au prix moyen' : 'Surcoût sur un an au dernier prix', role: moyen ? 'en-jeu-moyen' : 'en-jeu' } };
     if (e.montant) return h('td', { ...base, dataset: { ...base.dataset, genre: e.genre ?? '' } },
       h('span', { class: `neg-jeu neg-jeu-${e.genre}` }, e.montant), h('span', { class: 'neg-sous' }, e.genre === 'economies' ? 'économies' : 'surcoût'));
     // Sans montant (règle du 02/12/2026) : « – » suivi du ⓘ, la bulle dit la raison ENTIÈRE ; jamais de phrase dans la case. Une valeur connue (« moins de 1 € ») reste écrite.
@@ -333,7 +338,9 @@ export function rendreNegociations(conteneur, { lire = lireEcranNegociations, ve
   function celluleAction(l) {
     const a = actionDe(l);
     const base = { dataset: { libelle: 'Action', role: 'action' } };
-    if (a.principale === 'remplacee') return h('td', base, valeurManquante(BULLES_NEGOCIATION.remplacee, 'Action'));
+    // Pas de « changer » non plus quand le détail du résultat n'est pas lu (la correction effacerait la somme remboursée).
+    const bloquee = a.principale === 'changer' && !l.discussion ? CORRECTION_IMPOSSIBLE : null;
+    if (a.principale === 'remplacee' || bloquee) return h('td', base, valeurManquante(bloquee ?? BULLES_NEGOCIATION.remplacee, 'Action'));
     if (a.principale === 'changer') return h('td', base, h('button', { type: 'button', class: 'ta-lien neg-changer', dataset: { action: 'changer-resultat', decision: l.decision_id }, onclick: () => { void noter(l); } }, TEXTES.changer));
     if (a.principale === 'noter') return h('td', base, h('button', { type: 'button', class: 'bouton bouton-secondaire bouton-petit neg-noter', dataset: { action: 'noter-resultat', decision: l.decision_id }, onclick: () => { void noter(l); } }, icone('handshake', { taille: 16 }), TEXTES.noter));
     return h('td', base,
@@ -354,7 +361,7 @@ export function rendreNegociations(conteneur, { lire = lireEcranNegociations, ve
     const clic = ouvrable(l) ? { tabIndex: 0, 'aria-label': `Ouvrir la fiche du fournisseur : ${l.fournisseur || 'Fournisseur'}`, onclick: surOuverture(l), onkeydown: surOuverture(l) } : {};
     // PR P8 : une case par colonne (clé = identifiant de COLONNES) ; la ligne montre les colonnes choisies, dans l'ordre choisi.
     const cases = {
-      article: h('td', { dataset: { libelle: 'Article', role: 'article' } }, texteCoupe(l, nomArticle(l), 'article-nom'), l.reference_fournisseur && l.designation ? h('span', { class: 'neg-sous' }, `réf. ${l.reference_fournisseur}`) : null,
+      article: h('td', { dataset: { libelle: 'Article fournisseur', role: 'article' } }, texteCoupe(l, nomArticle(l), 'article-nom'), l.reference_fournisseur && l.designation ? h('span', { class: 'neg-sous' }, `réf. ${l.reference_fournisseur}`) : null,
         l.facture_origine_id ? h('a', { class: 'ta-lien neg-sous neg-facture', href: lien(`achatsfactures/examiner/${l.facture_origine_id}`), dataset: { role: 'neg-facture' } }, texteFacture(l)) : null),
       fournisseur: h('td', { dataset: { libelle: 'Fournisseur', role: 'fournisseur' } }, h('span', { class: 'cg-lettre', title: l.fournisseur, dataset: { role: 'lettre' } }, lettreDe(l)), dev && !l.fournisseur_id ? iconeInfo(TEXTES_VUES.fournisseurInconnu, 'Fournisseur') : null),
       prix_reference: h('td', { class: 'neg-droite', dataset: { libelle: 'Prix de référence', role: 'prix-reference' } }, caseNouvelle(l, refActuel.montant !== null ? prixDe(refActuel.montant) : null, l.etat_discussion === 'terminee' ? BULLES_NEGOCIATION.prixReferenceVide : BULLES_NEGOCIATION.prixReferenceActuelVide, 'Prix de référence', 'prix-reference-valeur'),
@@ -381,11 +388,11 @@ export function rendreNegociations(conteneur, { lire = lireEcranNegociations, ve
     if (!ouverts.has(l.cle)) return [tr];
     // La ligne ouverte : le texte entier sur toute la largeur, sous un titre en petites capitales, puis « réduire ». La raison d'une case « – ⓘ » est dans sa bulle, plus ici ; restent l'article,
     // la note, et le texte entier d'une information écrite dans la case (jamais « – ⓘ »).
-    const jeu = [[false, 'En jeu sur un an, au dernier prix'], [true, 'En jeu sur un an, au prix moyen']].map(([m, titre]) => ({ titre, e: enJeuDe(l, m), bulle: bulleEnJeu(l, m) ?? zeroEnJeu(l, m)?.bulle })).filter((x) => !x.e.montant && !x.bulle);
+    const jeu = [[false, 'Surcoût sur un an, au dernier prix'], [true, 'Surcoût sur un an, au prix moyen']].map(([m, titre]) => ({ titre, e: enJeuDe(l, m), bulle: bulleEnJeu(l, m) ?? zeroEnJeu(l, m)?.bulle })).filter((x) => !x.e.montant && !x.bulle);
     const bloc = (titre, contenu, role) => h('div', { class: 'neg-detail-bloc', dataset: { role } }, h('p', { class: 'neg-detail-titre' }, titre), h('p', { class: 'neg-detail-texte' }, contenu));
     const detail = h('tr', { class: 'neg-detail', dataset: { role: 'neg-detail', decision: l.decision_id } },
       h('td', { colspan: String(colonnesAffichees().length), class: 'neg-detail-cellule' },
-        bloc('Article (texte entier)', `${nomArticle(l)}${l.reference_fournisseur && l.designation ? ` · réf. ${l.reference_fournisseur}` : ''}`, 'article-entier'),
+        bloc('Article fournisseur (texte entier)', `${nomArticle(l)}${l.reference_fournisseur && l.designation ? ` · réf. ${l.reference_fournisseur}` : ''}`, 'article-entier'),
         l.note ? bloc('Note de la négociation (texte entier)', l.note, 'note-entiere') : null,
         noteSuiviVisible(l) ? bloc('Note de suivi (texte entier)', noteSuiviVisible(l), 'note-suivi-entiere') : null,
         jeu.map((x) => bloc(`${x.titre} (texte entier)`, x.e.raison, 'jeu-entier')),
@@ -395,7 +402,7 @@ export function rendreNegociations(conteneur, { lire = lireEcranNegociations, ve
   }
   /** La bulle ⓘ de l'en-tête ; celle du prix moyen dit sur combien de mois il est calculé (le nombre de mois ne figure plus dans le titre de la colonne). */
   const infoColonne = (id) => ({
-    en_jeu: 'En jeu sur un an, au dernier prix payé avant la négociation : le surcoût qu’il reste à récupérer (orange : accord pas encore obtenu, ou refusée), ou les économies déjà obtenues (vert : accord obtenu). Écart de prix × quantité achetée, ramené à un an.',
+    en_jeu: 'Surcoût sur un an, au dernier prix payé avant la négociation : ce qu’il reste à récupérer (orange : pas encore de résultat, ou pas de nouveau prix). Prix obtenu (vert) : la case dit les économies sur un an. Écart de prix × quantité achetée, ramené à un an.',
     en_jeu_moyen: `Même calcul, au ${libelleMoyenListe()}, figé le jour où le résultat est noté.`,
   })[id] ?? null;
   function enteteColonne(c) {

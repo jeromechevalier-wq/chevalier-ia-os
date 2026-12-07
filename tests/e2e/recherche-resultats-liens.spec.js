@@ -163,9 +163,10 @@ test('6 cas vide : aucun résultat, aucune liste ni lien ; une lettre seulement 
   await c.fill('m');
   await expect(liste(page)).toBeHidden();
   await c.fill('zzzzzz');
-  await expect(liste(page)).toBeHidden();
+  // H5 (décision 14 du 05/12/2026) : la liste peut s'ouvrir sur la SEULE ligne grise « pas encore cherchables » des Achats (chez le titulaire) ; jamais un résultat, jamais un lien.
+  await expect(liste(page).locator('[role="option"]')).toHaveCount(0);
   await expect(liste(page).locator('a')).toHaveCount(0);
-  await expect(c).toHaveAttribute('aria-expanded', 'false');
+  await expect(liste(page).locator('li:not([data-role="statut-recherche"])')).toHaveCount(0);
   await capture(page, '6-cas-vide', page.locator('.barre-outils'));
 });
 

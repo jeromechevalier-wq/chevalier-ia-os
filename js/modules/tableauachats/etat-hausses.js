@@ -66,3 +66,18 @@ export function etatDepartDuPoste(etatGarde, vueDeLAdresse) {
   if (sansVue || etatGarde.vue === vueDeLAdresse) return copie(etatGarde);
   return etatApresChangementDeVue(etatGarde, vueDeLAdresse);
 }
+
+/**
+ * 06/12/2026 : « En discussion » n'est plus une pastille mais une vue. Un état gardé d'avant (poste de travail, vue de la personne, signet) qui avait ce filtre allumé s'ouvre sur la vue « En discussion »
+ * (les autres filtres ajoutés, la recherche, le tri et le groupe ouvert restent) ; { etat, converti } : `converti` vrai dit à l'écran d'afficher l'avis. Le champ `discussion` reste dans la forme de l'état
+ * (les états gardés restent valides) mais vaut toujours faux ensuite. Ne modifie pas l'état reçu.
+ */
+export function etatSansPastilleDiscussion(etat) {
+  if (!etatValide(etat) || etat.filtresAjoutes.discussion !== true) return { etat, converti: false };
+  const suite = copie(etat);
+  suite.vue = 'en-discussion';
+  suite.filtresAjoutes.discussion = false;
+  suite.page = 0;
+  return { etat: suite, converti: true };
+}
+export const AVIS_DISCUSSION_EN_VUE = 'Le filtre « En discussion » est devenu une vue : la vue « En discussion » est affichée.';

@@ -299,7 +299,7 @@ describe('N3-B la vue transforme une raison de manque en « – ⓘ » ; une val
   test('B3-5 surcoût par fournisseur (cellule de la liste et totaux de la fiche) : même règle, par une seule fonction ; plus de « — »', () => {
     const vue = sansCommentaires(lireSource('surcout-fournisseurs-vue.js'));
     assert.match(vue, /const raisonOuManque = \(raison, libelle\) => \(!raison \? valeurManquante\(BULLE_NON_LUE, libelle\) : estUnManque\(raison\) \? manqueDeRaison\(raison, libelle\) : raison\.texte\);/);
-    assert.equal(vue.match(/raisonOuManque\(/g).length, 3); // la cellule à une raison, la cellule à deux montants, le tableau des totaux
+    assert.equal(vue.match(/raisonOuManque\(/g).length, 4); // la cellule à une raison, la cellule à deux montants, le tableau des totaux, le résumé du bloc replié (05/12/2026)
     assert.doesNotMatch(vue, /'[—–]'/);
   });
   test('B2-1 cartes d’article (Prix et hausses ET fenêtre « Groupe ») : Dépense, Premier, Dernier et Variation absents sont « – ⓘ », avec les mêmes bulles dans les deux écrans', async () => {
@@ -319,8 +319,12 @@ describe('N3-B la vue transforme une raison de manque en « – ⓘ » ; une val
     // Relecture de la PR 910 : prix NON LUS ≠ aucun achat. La fenêtre « Groupe » passe le signal, chaque chiffre absent dit alors « … n'ont pas pu être lus ».
     assert.equal(BULLES_CHIFFRES.nonLu, 'Pas disponible pour l’instant : les prix n’ont pas pu être lus.');
     assert.match(chiffres, /const manque = \(bulle, libelle\) => valeurManquante\(nonLu \? BULLES_CHIFFRES\.nonLu : bulle, libelle\);/);
-    assert.match(readFileSync(new URL('../js/modules/achatsarticles/ecran-association.js', import.meta.url), 'utf8'), /chiffresArticle\(cartes, \{ dernierDeSecours: secours, nonLu: prix === 'erreur' \}\)/);
-    // Un seul fichier pour les deux écrans (cohérence entre les écrans) : ni l'un ni l'autre ne refait ses chiffres.
-    for (const f of ['../js/modules/tableauachats/onglet-prix.js', '../js/modules/achatsarticles/ecran-association.js']) assert.match(readFileSync(new URL(f, import.meta.url), 'utf8'), /chiffresArticle\(/);
+    // Q3 (06/12/2026) : la fenêtre « Groupe » n'a plus de cartes de chiffres : elle montre le tableau de la fiche d'un article (tableau-groupe.js), mais garde le même signal « prix non lus » et les mêmes bulles.
+    const fenetre = readFileSync(new URL('../js/modules/achatsarticles/ecran-association.js', import.meta.url), 'utf8');
+    assert.match(fenetre, /nonLu \? BULLES_CHIFFRES\.nonLu/);
+    assert.match(fenetre, /from '\.\/tableau-groupe\.js'/);
+    // Prix et hausses garde ses cartes (chiffresArticle) ; la fenêtre et la fiche partagent leur tableau : ni l'une ni l'autre ne refait ses cellules.
+    assert.match(readFileSync(new URL('../js/modules/tableauachats/onglet-prix.js', import.meta.url), 'utf8'), /chiffresArticle\(/);
+    assert.doesNotMatch(fenetre, /chiffresArticle\(/);
   });
 });

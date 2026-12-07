@@ -279,6 +279,9 @@ export function construireListe(articles, rapprochements, references, stats, poi
     return {
       article: a,
       fournisseur: a.fournisseurs?.nom?.trim() || SANS_FOURNISSEUR,
+      // 062 (nom court) : ce que les tableaux AFFICHENT (nom court sinon vrai nom) ; `fournisseur` et `article.designation` restent les vrais noms (clés, envois, exports).
+      fournisseurAffiche: a.fournisseurs?.nom_court?.trim() || a.fournisseurs?.nom?.trim() || SANS_FOURNISSEUR,
+      designationAffichee: a.nom_court?.trim() || a.designation,
       etat,
       rapprochement: r ? { ...r, coefficient: Number(r.coefficient) } : null,
       reference: r ? parId.get(r.article_reference_id) ?? null : null,
@@ -295,7 +298,7 @@ export function construireListe(articles, rapprochements, references, stats, poi
 export const BULLES_ARTICLES = Object.freeze({
   acheteErreur: 'Pas disponible pour l’instant : le « Poids € » n’a pas pu être lu.',
   prix: 'Pas encore de prix : aucune ligne de facture acceptée pour cet article.',
-  prixGroupe: 'Pas encore de prix : aucune ligne de facture acceptée pour les articles de ce groupe.',
+  prixGroupe: 'Pas encore de prix : aucune ligne de facture acceptée pour les articles fournisseurs de cet article interne.',
 })
 /**
  * « Acheté (12 mois) » sans montant, selon l'état du « Poids € » : { attente: true } pendant la lecture (l'écran écrit « … ») ; sinon { bulle } : sur une base où le
@@ -332,7 +335,7 @@ export function montantSaisi(texte) {
   return Number.isFinite(n) ? n : null
 }
 /** Valeurs du filtre « Rapprochement » du tableau « Rapprochés », sur l'état VALIDÉ : un groupe (2 articles validés ou plus) ou un article « Sans équivalent » (A75 ; identifiant `seul` gardé). */
-export const TAILLES_ASSOCIATION = [{ id: 'groupe', libelle: 'Groupe' }, { id: 'seul', libelle: 'Sans équivalent' }]
+export const TAILLES_ASSOCIATION = [{ id: 'groupe', libelle: 'Article interne' }, { id: 'seul', libelle: 'Sans équivalent' }]
 /** Nombre de filtres actifs de la fenêtre « Filtres » (la recherche a son propre champ). Un critère absent (ancienne forme) compte pour rien. A75 : les classes « Poids € » ne comptent pas (leur liste est dans la barre). */
 export const nombreFiltresArticles = (c) => etatsConnus(c.etats).length + (c.fournisseurs?.length ?? 0) + (plein(c.article) ? 1 : 0)
   + [c.prixDe, c.prixA, c.acheteDe, c.acheteA].filter((v) => montantSaisi(v) !== null).length + (c.tailles?.length ?? 0)
@@ -379,13 +382,13 @@ export function filtrerArticles(liste, criteres) {
     if (c.etats?.length && !c.etats.includes(x.etat)) return false
     if (c.fournisseurs?.length && !c.fournisseurs.includes(x.fournisseur)) return false
     // A39 : colonne « Article du fournisseur » (désignation, référence, unité) et colonne « Dernier prix HT ».
-    if (article && !normaliser(`${x.article.designation} ${x.article.reference ?? ''} ${x.article.unite ?? ''}`).includes(article)) return false
+    if (article && !normaliser(`${x.article.designation} ${x.article.nom_court ?? ''} ${x.article.reference ?? ''} ${x.article.unite ?? ''}`).includes(article)) return false
     if (!prixDansBornes(x.stats.dernierPrix, c)) return false
     // A75 : classes « Poids € » et colonne « Acheté (12 mois) ».
     if (!passeClasse(x, c)) return false
     if (bornesAchete(c) && !acheteDansBornes(x.poids?.achete ?? null, c)) return false
     if (!mots.length) return true
-    const texte = normaliser(`${x.fournisseur} ${x.article.designation} ${x.article.reference ?? ''} ${x.article.unite ?? ''} ${x.reference?.nom ?? ''}`)
+    const texte = normaliser(`${x.fournisseur} ${x.article.fournisseurs?.nom_court ?? ''} ${x.article.designation} ${x.article.nom_court ?? ''} ${x.article.reference ?? ''} ${x.article.unite ?? ''} ${x.reference?.nom ?? ''}`)
     if (!bornes) return mots.every((m) => texte.includes(m))
     const mn = ` ${normaliserNom(texte)} `
     return mots.every((m, i) => {
@@ -404,7 +407,7 @@ export function pastillesArticles(c, parAssociation = false) {
   return [
     ...etatsConnus(c.etats).map((e) => ({ cle: 'etats', valeur: e, libelle: libelleEtatFiltre(e) })),
     ...(c.fournisseurs ?? []).map((f) => ({ cle: 'fournisseurs', valeur: f, libelle: f })),
-    ...(plein(c.article) ? [{ cle: 'article', valeur: c.article, libelle: `Article contient « ${c.article.trim()} »` }] : []),
+    ...(plein(c.article) ? [{ cle: 'article', valeur: c.article, libelle: `${parAssociation ? 'Article interne' : 'Article fournisseur'} contient « ${c.article.trim()} »` }] : []),
     ...(montantSaisi(c.prixDe) !== null ? [{ cle: 'prixDe', valeur: c.prixDe, libelle: `Prix à partir de ${prix(c.prixDe)}` }] : []),
     ...(montantSaisi(c.prixA) !== null ? [{ cle: 'prixA', valeur: c.prixA, libelle: `Prix jusqu’à ${prix(c.prixA)}` }] : []),
     ...(montantSaisi(c.acheteDe) !== null ? [{ cle: 'acheteDe', valeur: c.acheteDe, libelle: `Acheté à partir de ${prix(c.acheteDe)}` }] : []),
@@ -428,6 +431,8 @@ export const CRITERES_TRI_ARTICLES = [
   { id: 'prix', libelle: 'Dernier prix', sens: 'desc' },
   // A75 : montant acheté sur la période de l'espace (« Poids € », plan C8 : 12 ou 24 mois) ; tri de départ quand le poids se lit.
   { id: 'achete', get libelle() { return libelleAchete() }, sens: 'desc' },
+  // Colonne « Surcoût sur un an » : du plus grand au plus petit d'abord, les valeurs absentes toujours en dernier (surcout-liste.js).
+  { id: 'surcout', libelle: 'Surcoût sur un an', sens: 'desc' },
   // A39 : critère de colonne seulement (« Rapprochement »), absent du menu « Trier par » sauf quand il est le critère courant.
   { id: 'etat', libelle: 'Rapprochement', sens: 'asc', menu: false },
 ]
@@ -438,18 +443,27 @@ export const TRI_ARTICLES_ACHETE = { critere: 'achete', sens: 'desc' }
 const RANG_ETAT = { valide: 0, a_rapprocher: 1, suggere: 2 }
 
 /** Tri. Par défaut « Validé » (demande du 23/11/2026 : voir d'abord ce qui est déjà rapproché) puis « À rapprocher » puis « Suggéré » ; à égalité : fournisseur puis désignation. Un prix absent est toujours en dernier. */
-export function trierArticles(liste, tri) {
+export function trierArticles(liste, tri, valeurSurcout = () => null) {
   const s = tri.sens === 'asc' ? 1 : -1
   const texte = (a, b) => normaliser(a).localeCompare(normaliser(b), 'fr')
-  const departage = (a, b) => texte(a.fournisseur, b.fournisseur) || texte(a.article.designation, b.article.designation) || a.article.id.localeCompare(b.article.id)
+  // 062 : le tri d'une liste suit ce qu'on VOIT (nom court sinon vrai nom) ; les lettres A, B, C ne sont pas triées ici (elles restent classées sur le vrai nom, achatscommun/lettres.js).
+  const four = (x) => x.fournisseurAffiche ?? x.fournisseur, desi = (x) => x.designationAffichee ?? x.article.designation
+  const departage = (a, b) => texte(four(a), four(b)) || texte(desi(a), desi(b)) || a.article.id.localeCompare(b.article.id)
   return [...liste].sort((a, b) => {
     switch (tri.critere) {
       case 'etat': return s * (RANG_ETAT[a.etat] - RANG_ETAT[b.etat]) || departage(a, b)
-      case 'fournisseur': return s * texte(a.fournisseur, b.fournisseur) || texte(a.article.designation, b.article.designation)
-      case 'designation': return s * texte(a.article.designation, b.article.designation) || texte(a.fournisseur, b.fournisseur)
+      case 'fournisseur': return s * texte(four(a), four(b)) || texte(desi(a), desi(b))
+      case 'designation': return s * texte(desi(a), desi(b)) || texte(four(a), four(b))
       case 'lignes': return s * (a.stats.nbLignes - b.stats.nbLignes) || departage(a, b)
       // A75 : à égalité, désignation puis fournisseur puis identifiant.
-      case 'achete': return s * (acheteDe(a) - acheteDe(b)) || texte(a.article.designation, b.article.designation) || texte(a.fournisseur, b.fournisseur) || a.article.id.localeCompare(b.article.id)
+      case 'achete': return s * (acheteDe(a) - acheteDe(b)) || texte(desi(a), desi(b)) || texte(four(a), four(b)) || a.article.id.localeCompare(b.article.id)
+      case 'surcout': { // un surcoût absent (pas lu, pas groupé, pas de chiffre) est toujours en dernier, dans les deux sens
+        const va = valeurSurcout(a), vb = valeurSurcout(b)
+        if (va === null && vb === null) return departage(a, b)
+        if (va === null) return 1
+        if (vb === null) return -1
+        return s * (va - vb) || departage(a, b)
+      }
       case 'prix': {
         const pa = a.stats.dernierPrix, pb = b.stats.dernierPrix
         if (pa === null && pb === null) return departage(a, b)
@@ -505,7 +519,7 @@ export function regrouperParAssociation(liste) {
  * Lignes de la vue « une ligne par association » : une association s'affiche si AU MOINS UN de ses articles passe la recherche et les filtres
  * (`filtrerArticles`, qui garde seulement les articles « Rapprochés ») ; la ligne montre ensuite TOUS ses articles. Triée par le même menu que la liste.
  */
-export function lignesAssociations(liste, c, tri) {
+export function lignesAssociations(liste, c, tri, valeurSurcout = () => null) {
   // A39 : « article » et « prix » portent ici sur les colonnes de CE tableau (nom de l'article interne, prix ramenés) : ils sont appliqués après le regroupement.
   const retenues = new Set(filtrerArticles(liste, { ...c, article: '', prixDe: '', prixA: '', acheteDe: '', acheteA: '' }).filter((x) => x.etat === 'valide' && x.reference).map((x) => (x.reference).id))
   // A58 : une ligne de la vue « Rapprochés » ne compte que les articles VALIDÉS (une suggestion en attente ne change ni « Groupe · N » ni les prix).
@@ -534,6 +548,13 @@ export function lignesAssociations(liste, c, tri) {
       case 'achete': return s * (acheteLigne(a) - acheteLigne(b)) || departage(a, b)
       case 'fournisseur': return s * texte(a.fournisseurs[0] ?? '', b.fournisseurs[0] ?? '') || departage(a, b)
       case 'lignes': return s * (lignes(a) - lignes(b)) || departage(a, b)
+      case 'surcout': {
+        const va = valeurSurcout(a), vb = valeurSurcout(b)
+        if (va === null && vb === null) return departage(a, b)
+        if (va === null) return 1
+        if (vb === null) return -1
+        return s * (va - vb) || departage(a, b)
+      }
       case 'prix': {
         if (a.prixMin === null && b.prixMin === null) return departage(a, b)
         if (a.prixMin === null) return 1
@@ -568,7 +589,7 @@ export function textePrixAssociation(l) {
 /** Sous le nom : « réf. M031 · BAR » (rien si aucun article n'a de référence). */
 export const texteReferencesAssociation = (l) => (l.references.length ? `réf. ${l.references.join(' · ')}` : '')
 /** 1re pastille de la ligne : verte « Groupe · N » ; grise « Sans équivalent » quand l'association n'a qu'un article validé (A43 a : un groupe, c'est 2 articles au moins ; A75 : « Seul » renommé). */
-export const textePastilleAssociation = (l) => (l.nb > 1 ? `Groupe · ${l.nb}` : 'Sans équivalent')
+export const textePastilleAssociation = (l) => (l.nb > 1 ? `Article interne · ${l.nb}` : 'Sans équivalent')
 export const badgePastilleAssociation = (l) => (l.nb > 1 ? 'badge-succes' : 'badge-seul')
 
 // ------------------------------------------------------------------ vue groupée (filtre « Suggéré par l’IA » seul)
@@ -689,7 +710,7 @@ export function texteCalculLigne(x) {
   return `${eurosPrix(x.stats.dernierPrix)}${x.article.unite?.trim() ? ` / ${x.article.unite.trim()}` : ''} × ${coefficientFr(x.rapprochement.coefficient)}`
 }
 /** Texte sous le nom de la référence d'une carte. */
-export const texteTeteGroupe = (g) => `unité de référence : ${g.reference.unite_reference} · ${g.lignes.length} articles de fournisseurs`
+export const texteTeteGroupe = (g) => `unité de référence : ${g.reference.unite_reference} · ${g.lignes.length} articles fournisseurs`
 /** Texte sous le nom d'un groupe VALIDÉ : « 2 fournisseurs », ou « 1 fournisseur · 2 articles » quand un seul fournisseur est dans le groupe. */
 export function texteFournisseursGroupe(g) {
   const nf = new Set(g.lignes.map((x) => x.fournisseur)).size
@@ -699,18 +720,18 @@ export function texteFournisseursGroupe(g) {
 /** Phrase au-dessus des cartes de groupes validés : « 1 groupe déjà rapproché, 2 articles. » */
 export function texteCompteurValides(v) {
   const dans = v.groupes.reduce((s, g) => s + g.lignes.length, 0)
-  return `${v.groupes.length} groupe${v.groupes.length > 1 ? 's' : ''} déjà rapproché${v.groupes.length > 1 ? 's' : ''}, ${dans} articles de fournisseurs.`
+  return `${v.groupes.length} article${v.groupes.length > 1 ? 's' : ''} interne${v.groupes.length > 1 ? 's' : ''} déjà rapproché${v.groupes.length > 1 ? 's' : ''}, ${dans} articles fournisseurs.`
 }
 /** Phrase sous la barre quand la vue groupée est affichée : « 9 suggestions affichées, dont 7 dans 3 groupes. » */
 export function texteCompteurGroupes(v) {
   const dans = v.groupes.reduce((s, g) => s + g.lignes.length, 0)
   const n = dans + v.seuls.length
   const tete = `${n} suggestion${n > 1 ? 's' : ''} affichée${n > 1 ? 's' : ''}`
-  return v.groupes.length === 0 ? `${tete}.` : `${tete}, dont ${dans} dans ${v.groupes.length} groupe${v.groupes.length > 1 ? 's' : ''}.`
+  return v.groupes.length === 0 ? `${tete}.` : `${tete}, dont ${dans} dans ${v.groupes.length} article${v.groupes.length > 1 ? 's' : ''} interne${v.groupes.length > 1 ? 's' : ''}.`
 }
-export const TEXTE_AIDE_GROUPES = 'Une suggestion de l’IA est toujours un groupe d’au moins deux articles qui sont le même produit : tu compares leurs prix, puis tu valides ou tu refuses le groupe en une fois. Un article qui resterait seul dans son groupe n’est pas suggéré.'
+export const TEXTE_AIDE_GROUPES = 'Une suggestion de l’IA est toujours un article interne qui réunit au moins deux articles fournisseurs qui sont le même produit : tu compares leurs prix, puis tu valides ou tu refuses l’article interne en une fois. Un article fournisseur qui resterait seul n’est pas suggéré.'
 /** Titre de la liste qui suit les cartes : suggestions dont les autres articles sont déjà validés (ou masqués par la recherche ou un filtre). */
-export const TITRE_SUGGESTIONS_SANS_CARTE = 'Suggestions qui rejoignent un groupe déjà validé'
+export const TITRE_SUGGESTIONS_SANS_CARTE = 'Suggestions qui rejoignent un article interne déjà validé'
 
 // ---- fenêtre « Valider le groupe »
 
@@ -719,7 +740,7 @@ export const TITRE_SUGGESTIONS_SANS_CARTE = 'Suggestions qui rejoignent un group
 export const saisiesInitiales = (lignes) =>
   Object.fromEntries(lignes.map((x) => [x.article.id, { garde: true, coefficient: x.rapprochement ? coefficientFr(x.rapprochement.coefficient) : '' }]))
 
-export const TEXTE_LIGNE_SORTIE = 'Sortie du groupe : cette ligne ne sera pas validée. Elle reste « Suggéré par l’IA », seule, et tu la vérifieras à part.'
+export const TEXTE_LIGNE_SORTIE = 'Sortie de l’article interne : cette ligne ne sera pas validée. Elle reste « Suggéré par l’IA », seule, et tu la vérifieras à part.'
 export const TEXTE_LIGNE_CHANGEE = 'Cette ligne a changé entre-temps (elle n’est plus une suggestion pour cet article) : elle n’est pas touchée.'
 
 /**
@@ -856,9 +877,9 @@ export function messageRefusGroupe(r) {
   const panne = r.echecs.find((x) => !erreurEtatChange(x.erreur))
   const reste = total - r.faits.length - changees
   const fait = r.faits.length === 0 ? `aucune des ${accord(total, 'suggestion')} n’est refusée` : `${r.faits.length} sur ${accord(total, 'suggestion')} ${r.faits.length > 1 ? 'sont refusées' : 'est refusée'}`
-  const morceaux = [`Le groupe n’a pas été refusé en entier : ${fait}.`]
+  const morceaux = [`L’article interne n’a pas été refusé en entier : ${fait}.`]
   if (changees > 0) morceaux.push(`${changees > 1 ? `${changees} avaient` : '1 avait'} changé entre-temps : pas touchée${changees > 1 ? 's' : ''}.`)
-  if (panne) morceaux.push(`${reste > 1 ? `${reste} restent` : '1 reste'} à refuser (${raisonCourte(panne.erreur)}) : réessaie avec « ${reste > 1 ? 'Refuser le groupe' : 'Refuser'} ».`)
+  if (panne) morceaux.push(`${reste > 1 ? `${reste} restent` : '1 reste'} à refuser (${raisonCourte(panne.erreur)}) : réessaie avec « ${reste > 1 ? 'Refuser l’article interne' : 'Refuser'} ».`)
   if (r.faits.length > 0) morceaux.push(TEXTE_RETROUVER_REFUSEES)
   return morceaux.join(' ')
 }
@@ -873,12 +894,12 @@ export function messageAnnulationGroupe(r) {
 
 }
 /** Dissocier un rapprochement validé (fenêtre « Corriger le rapprochement »). */
-export const TEXTE_CONFIRMATION_DISSOCIATION = 'Sortir cet article du groupe ? Les prix de l’historique de cet article ne seront plus ramenés à l’article interne. Il redeviendra à rapprocher.'
-export const TEXTE_DISSOCIE_ANNULABLE = 'Sorti du groupe.'
-export const MESSAGE_DISSOCIATION_ANNULEE = 'Sortie du groupe annulée : le rapprochement est revenu.'
-export const messageDissociationImpossible = (e) => `La sortie du groupe n’a pas pu être faite : ${messageErreur(e)}`
-export const messageAnnulationDissociationImpossible = (e) => `La sortie du groupe n’a pas pu être annulée : ${messageErreur(e)}`
-export const TEXTE_ANNULATION_DISSOCIATION_CHANGE = 'La sortie du groupe n’a pas été annulée : cet article a déjà un nouveau rapprochement (fait entre-temps). Vérifie-le dans la liste.'
+export const TEXTE_CONFIRMATION_DISSOCIATION = 'Sortir cet article de l’article interne ? Les prix de l’historique de cet article ne seront plus ramenés à l’article interne. Il redeviendra à rapprocher.'
+export const TEXTE_DISSOCIE_ANNULABLE = 'Sorti de l’article interne.'
+export const MESSAGE_DISSOCIATION_ANNULEE = 'Sortie de l’article interne annulée : le rapprochement est revenu.'
+export const messageDissociationImpossible = (e) => `La sortie de l’article interne n’a pas pu être faite : ${messageErreur(e)}`
+export const messageAnnulationDissociationImpossible = (e) => `La sortie de l’article interne n’a pas pu être annulée : ${messageErreur(e)}`
+export const TEXTE_ANNULATION_DISSOCIATION_CHANGE = 'La sortie de l’article interne n’a pas été annulée : cet article a déjà un nouveau rapprochement (fait entre-temps). Vérifie-le dans la liste.'
 export const messageRefusAnnule = (n) => (n > 1 ? `Refus annulé : les ${n} suggestions sont revenues.` : 'Refus annulé : la suggestion est revenue.')
 /** Message quand la validation d'un groupe s'arrête en route (les lignes déjà validées le restent). null = tout est validé. */
 export function messageValidationGroupe(r, designationEnEchec) {
@@ -893,7 +914,7 @@ export const nbValidesDeReference = (rapprochements, referenceId, sauf = []) =>
   rapprochements.filter((r) => r.valide_le && r.article_reference_id === referenceId && !sauf.includes(r.article_fournisseur_id)).length
 /** Texte gris sous le champ « Article de référence » de « Corriger le rapprochement » : changer le nom renomme le groupe entier. */
 export const texteRenommageGroupe = (n) =>
-  `Changer ce nom renomme le groupe pour ${n > 1 ? `ses ${n} articles validés` : 'son article validé'}. L’historique des prix n’est pas touché.`
+  `Changer ce nom renomme l’article interne pour ${n > 1 ? `ses ${n} articles validés` : 'son article validé'}. L’historique des prix n’est pas touché.`
 /**
  * Renommer une référence DÉJÀ validée : « invalide » (vide, sans lettre ni chiffre, trop long : bouton bloqué),
  * « identique » (nom actuel après nettoyage des espaces : rien à renommer) ou « renommer » (la casse seule compte).
@@ -956,14 +977,14 @@ export function phraseSuggestions(r) {
   // L'IA s'est arrêtée avant la fin (limite atteinte) : les groupes complets reçus sont gardés, le reste se fait au clic suivant.
   if (r.partiel === true) {
     const reste = Math.max(Math.round(Number(r.reste) || 0), 0)
-    if (g === 0) return 'L’IA s’est arrêtée avant la fin (limite atteinte) sans avoir pu proposer de groupe. Clique encore pour réessayer.'
-    return `L’IA s’est arrêtée avant la fin (limite atteinte). ${g} groupe${g > 1 ? 's ont' : ' a'} été proposé${g > 1 ? 's' : ''}${reste > 0 ? `; il reste ${plafond ? 'au moins' : 'environ'} ${reste} article${reste > 1 ? 's' : ''} à traiter` : ''}. Clique encore pour continuer.`
+    if (g === 0) return 'L’IA s’est arrêtée avant la fin (limite atteinte) sans avoir pu proposer d’article interne. Clique encore pour réessayer.'
+    return `L’IA s’est arrêtée avant la fin (limite atteinte). ${g} article${g > 1 ? 's' : ''} interne${g > 1 ? 's ont' : ' a'} été proposé${g > 1 ? 's' : ''}${reste > 0 ? `; il reste ${plafond ? 'au moins' : 'environ'} ${reste} article${reste > 1 ? 's fournisseurs' : ' fournisseur'} à traiter` : ''}. Clique encore pour continuer.`
   }
-  if (n === 0 && envoyes === 1) return 'Il ne reste qu’un article à rapprocher : pas de groupe possible.'
-  if (n === 0) return envoyes > 0 ? (net ? `L’IA n’a trouvé aucun groupe : aucun des ${envoyes} articles à rapprocher n’a trouvé d’équivalent.` : `L’IA n’a proposé aucun groupe utilisable : une partie de sa réponse était hors format ou refusée. Les ${envoyes} articles restent à rapprocher.`) : 'Aucun nouveau groupe d’articles à rapprocher.'
+  if (n === 0 && envoyes === 1) return 'Il ne reste qu’un article fournisseur à rapprocher : pas d’article interne possible.'
+  if (n === 0) return envoyes > 0 ? (net ? `L’IA n’a trouvé aucun article interne : aucun des ${envoyes} articles fournisseurs à rapprocher n’a trouvé d’équivalent.` : `L’IA n’a proposé aucun article interne utilisable : une partie de sa réponse était hors format ou refusée. Les ${envoyes} articles fournisseurs restent à rapprocher.`) : 'Aucun nouvel article interne à rapprocher.'
   if (g === 0) return `${n} suggestion${n > 1 ? 's' : ''} IA à valider ajoutée${n > 1 ? 's' : ''}.`
   const seuls = Math.max(envoyes - n, 0)
-  return `L’IA a proposé ${g} groupe${g > 1 ? 's' : ''} (${n} articles).${seuls > 0 ? (net ? ` ${seuls} article${seuls > 1 ? 's n’ont' : ' n’a'} trouvé aucun équivalent et ${pl(seuls, 'reste', 'restent')} à rapprocher.` : ` ${seuls} article${seuls > 1 ? 's restent' : ' reste'} à rapprocher (certains n’ont trouvé aucun équivalent, d’autres ont été écartés).`) : ''} Vérifie-les avant de valider.`
+  return `L’IA a proposé ${g} article${g > 1 ? 's' : ''} interne${g > 1 ? 's' : ''} (${n} articles fournisseurs).${seuls > 0 ? (net ? ` ${seuls} article${seuls > 1 ? 's fournisseurs n’ont' : ' fournisseur n’a'} trouvé aucun équivalent et ${pl(seuls, 'reste', 'restent')} à rapprocher.` : ` ${seuls} article${seuls > 1 ? 's fournisseurs restent' : ' fournisseur reste'} à rapprocher (certains n’ont trouvé aucun équivalent, d’autres ont été écartés).`) : ''} Vérifie-les avant de valider.`
 }
 
 /** Ce qui s'affiche à la FIN de chaque clic (jamais rien) : le texte et s'il s'agit d'une erreur. `erreur` = ce qui a été levé, `reponse` = la réponse du workflow. */

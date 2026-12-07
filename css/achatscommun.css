@@ -93,7 +93,11 @@
 .cs-table tfoot th, .cs-table tfoot td { color: var(--texte); font-weight: var(--poids-moyen); border-block-end: 0; }
 .cs-table .cs-droite { text-align: right; }
 .cs-an { margin: 0; }
+/* Deux cas distincts (décision de Jérôme du 05/12/2026) : (1) PAS ASSEZ DE DONNÉES = texte neutre (.cs-note, .cs-indispo : texte secondaire, icône « info »), ce n'est pas une erreur ;
+   (2) VRAIE ERREUR DE LECTURE (réseau, serveur) = .cs-erreur : rouge, role « alert », texte « n'a pas pu être lu », « Réessayer » gardé. */
 .cs-erreur { margin: 0; display: flex; flex-wrap: wrap; align-items: center; gap: var(--esp-3); color: var(--retard); }
+.cs-indispo { margin: 0; display: flex; flex-wrap: wrap; align-items: center; gap: var(--esp-3); color: var(--texte2); }
+.cs-indispo > .icone { flex: none; }
 /* Fenêtre « Groupe » : la boîte jaune ouverte par le ⓘ de la bande (Q1 bis), en euros exacts (Q12). */
 .cs-boite-groupe > summary { display: none; }
 .cs-boite-groupe[open] { display: block; padding: var(--esp-4); border-radius: var(--rayon); color: var(--attention); background: color-mix(in srgb, var(--attention) 14%, transparent); }
@@ -146,6 +150,12 @@
 .nf-montant { display: flex; flex-wrap: wrap; align-items: baseline; gap: var(--esp-2); }
 .nf-chiffre { font-weight: var(--poids-moyen); font-variant-numeric: tabular-nums; }
 .nf-economies .nf-chiffre { color: var(--succes); }
+.nf-historique { display: grid; gap: var(--esp-2); }
+.nf-historique p { margin: 0; }
+.nf-historique-liste { margin: var(--esp-1) 0 0; padding-left: var(--esp-5); color: var(--texte2); overflow-wrap: anywhere; }
+.nf-terminees summary { cursor: pointer; font-weight: var(--poids-moyen); }
+.nf-terminees-liste { list-style: none; margin: var(--esp-2) 0 0; padding: 0; display: grid; gap: var(--esp-4); overflow-wrap: anywhere; }
+.nf-terminee p { margin: 0 0 var(--esp-1); }
 .nf-libelle, .nf-sous, .nf-raison { color: var(--texte2); font-size: var(--fs-petit); }
 .nf-sous { display: block; }
 .nf-raison { overflow-wrap: anywhere; }
@@ -164,6 +174,24 @@
 .nf-table .nf-droite { text-align: right; }
 .nf-table td { min-inline-size: 11ch; }
 .nf-table tbody th { font-weight: var(--poids-normal); }
+.nf-table tbody tr:has(+ .nf-rangee-suivi) > * { border-block-end: 0; }
+.nf-rangee-suivi p { margin: var(--esp-2) 0 0; }
+.nf-etat { display: flex; flex-wrap: wrap; align-items: baseline; gap: var(--esp-2) var(--esp-5); }
+.nf-contacte, .nf-origine { color: var(--texte2); font-size: var(--fs-petit); }
+.nf-note { flex: 1 1 24ch; min-width: 0; color: var(--texte2); font-size: var(--fs-petit); overflow-wrap: anywhere; display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; }
+.nf-gestes { display: flex; flex-wrap: wrap; align-items: center; gap: var(--esp-4) var(--esp-7); margin-block-start: var(--esp-3); }
+.nf-gestes .ct-bandeau-actions { align-items: center; margin: 0; }
+.nf-suivi { display: flex; flex: 1 1 32ch; align-items: center; gap: var(--esp-3); min-width: 0; }
+.nf-suivi textarea.champ { flex: 1; min-width: 0; min-height: 0; resize: vertical; }
+.nf-contact { display: flex; flex-direction: column; gap: var(--esp-4); min-width: 0; }
+.nf-contact-boutons, .nf-encart-actions { display: flex; flex-wrap: wrap; align-items: center; gap: var(--esp-3) var(--esp-4); }
+.nf-encart-actions { justify-content: flex-end; }
+.nf-encart { display: flex; flex-direction: column; gap: var(--esp-4); min-width: 0; padding: var(--esp-4) var(--esp-6); border: 1px solid var(--bordure-forte); border-radius: var(--rayon); background: var(--panneau2); }
+.nf-encart p { margin: 0; }
+.nf-encart p:empty { display: none; }
+.nf-encart-tete { display: flex; justify-content: space-between; align-items: center; gap: var(--esp-4); }
+.nf-encart textarea.champ { inline-size: 100%; box-sizing: border-box; resize: vertical; }
+.nf-encart-articles { margin: 0; padding-left: var(--esp-5); display: flex; flex-direction: column; gap: var(--esp-3); overflow-wrap: anywhere; }
 .nf-nom { display: block; font-weight: var(--poids-moyen); overflow-wrap: anywhere; }
 .nf-an { display: block; overflow-wrap: anywhere; }
 .nf-lignes { display: flex; flex-direction: column; gap: var(--esp-2); }
@@ -238,3 +266,8 @@ a.ct-lien { display: inline; }
 .dialogue-contact .ct-rien-envoye { padding: 0; background: none; color: var(--texte2); }
 .dialogue-contact .ct-attention { color: inherit; font-weight: inherit; }
 .dialogue-contester .ct-texte-suggere { width: 100%; box-sizing: border-box; resize: vertical; font: inherit; line-height: 1.45; }
+/* Pastilles d'état des hausses (colonne « État » de Prix et hausses, cartes, fiche de l'article) : DÉPLACÉES de tableauachats.css (PR « pastilles par fournisseur », 06/12/2026), mêmes déclarations, préfixe .page-tableauachats gardé (même spécificité) ; .page-fiche-article ajouté pour la fiche de l'article. Chargées par feuilleCommune(). */
+.page-tableauachats .ta-hausse-pastille, .page-fiche-article .ta-hausse-pastille { display: inline-block; padding: 2px var(--esp-4); border-radius: var(--rayon-petit); font-size: var(--fs-petit); font-weight: var(--poids-moyen); color: var(--texte); overflow-wrap: anywhere; }
+.page-tableauachats .ta-hausse-acceptee, .page-fiche-article .ta-hausse-acceptee { background: color-mix(in srgb, var(--succes) 30%, var(--panneau)); border: 1px solid var(--succes); }
+.page-tableauachats .ta-hausse-negocier, .page-fiche-article .ta-hausse-negocier { background: color-mix(in srgb, var(--attention) 34%, var(--panneau)); border: 1px solid var(--attention); }
+.page-tableauachats .ta-etat-neutre, .page-fiche-article .ta-etat-neutre { background: var(--panneau); border: 1px solid var(--bordure-forte, var(--bordure)); }

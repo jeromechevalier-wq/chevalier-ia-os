@@ -1,7 +1,7 @@
 // A39b (29/11/2026) : filtres enregistrés des vues table (règle 5 de « Sortes de vues », docs/consignes-ui.md).
 // Un test par point, le nom commence par son numéro. Captures dans tests/e2e/captures/filtres-enregistres/ (ordinateur ET téléphone).
 import { fileURLToPath } from 'node:url';
-import { test, expect, connecter, allerA, allerAuxReglagesCrm, creerAffaire, creerProjet, ecrireDocument, lireDocument, attendreCalme, JEROME } from './outils.js';
+import { test, expect, connecter, allerA, allerAuxReglagesCrm, creerAffaire, creerProjet, ecrireDocument, lireDocument, attendreCalme, JEROME, cocherFiltre } from './outils.js';
 
 const DOSSIER = fileURLToPath(new URL('./captures/filtres-enregistres/', import.meta.url));
 const capturer = (page, info, nom) => page.screenshot({ path: `${DOSSIER}${nom}-${info.project.name}.png`, animations: 'disabled' });
@@ -22,7 +22,7 @@ async function jeu() {
 
 async function cocherPriorite(page, valeur) {
   await page.locator('[data-action="filtres"]').click();
-  await dialogue(page).locator(`input[data-cle="priorites"][data-valeur="${valeur}"]`).check();
+  await cocherFiltre(dialogue(page).locator(`input[data-cle="priorites"][data-valeur="${valeur}"]`));
 }
 
 async function enListe(page) {
@@ -103,7 +103,7 @@ test('A39b-3 « ⋯ » > Modifier les critères : la fenêtre s’ouvre remplie 
   await expect(dialogue(page).locator('input[data-cle="priorites"][data-valeur="chaud"]')).toBeChecked();
   await expect(dialogue(page).getByRole('button', { name: 'Mettre à jour ce filtre' })).toBeEnabled();
   await expect(dialogue(page).getByRole('button', { name: 'Enregistrer ce filtre' })).toHaveCount(0);
-  await dialogue(page).locator('input[data-cle="priorites"][data-valeur="froid"]').check();
+  await cocherFiltre(dialogue(page).locator('input[data-cle="priorites"][data-valeur="froid"]'));
   await capturer(page, info, '3-modifier-criteres');
   await dialogue(page).getByRole('button', { name: 'Mettre à jour ce filtre' }).click();
   await expect.poll(async () => (await items())[0]?.criteres?.priorites?.sort()).toEqual(['chaud', 'froid']);
@@ -162,15 +162,15 @@ test('A39b-6 fenêtre Filtres : « Enregistrer ce filtre » est grisé avec sa r
   await expect(bouton).toHaveClass(/bouton-secondaire/);
   await expect(dialogue(page).locator('.dialogue-pied button')).toHaveText(['Tout effacer', 'Enregistrer ce filtre', 'Appliquer']);
   await capturer(page, info, '6-bouton-grise');
-  await dialogue(page).locator('input[data-cle="priorites"][data-valeur="chaud"]').check();
+  await cocherFiltre(dialogue(page).locator('input[data-cle="priorites"][data-valeur="chaud"]'));
   await expect(bouton).toBeEnabled();
-  await dialogue(page).locator('input[data-cle="priorites"][data-valeur="chaud"]').uncheck();
+  await cocherFiltre(dialogue(page).locator('input[data-cle="priorites"][data-valeur="chaud"]'), false);
   await expect(bouton).toBeDisabled();
   await page.keyboard.press('Escape');
   await allerA(page, 'Projets');
   await page.locator('[data-action="filtres"]').click();
   await expect(dialogue(page).getByRole('button', { name: 'Enregistrer ce filtre' })).toBeDisabled();
-  await dialogue(page).getByLabel('Lancement').check();
+  await cocherFiltre(dialogue(page).getByLabel('Lancement'));
   await expect(dialogue(page).getByRole('button', { name: 'Enregistrer ce filtre' })).toBeEnabled();
 });
 

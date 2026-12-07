@@ -57,12 +57,16 @@ test('3 C8-3 « Hausses de prix » : le nombre de hausses À TRAITER (compté pa
   assert.equal(e.compteur.apresUn, undefined);
   assert.equal(texteCompteur(20, e.compteur), '20');
   assert.equal(texteCompteur(0, e.compteur), '✓');
-  assert.equal(e.compteur.texte, 'hausses à traiter');
+  assert.equal(e.compteur.texte, 'hausses à décider');
 });
 
 test('3b « Négociations » (négociation des hausses, PR B1) : sous « Hausses de prix », nombre jaune des négociations à traiter (compté par la base), route exacte, coche verte à 0', () => {
   const e = entree('Négociations');
-  assert.equal(e.chemin, 'tableauachats/negociations');
+  assert.equal(e.chemin, 'achatsfournisseurs/liste/negociations'); // 06/12/2026 : la liste des fournisseurs filtrée « Négociations en cours »
+  // L'ancien écran garde son entrée le temps des essais, sous un autre libellé et sans nombre (un seul sur les deux).
+  const ancien = entree('Négociations (ancien écran)');
+  assert.equal(ancien.chemin, 'tableauachats/negociations');
+  assert.equal(ancien.compteur, undefined);
   assert.equal(e.icone, 'handshake');
   assert.equal(e.compteur.couleur, 'jaune');
   assert.equal(e.compteur.cle, 'achats.negociations-a-traiter');
@@ -74,8 +78,8 @@ test('3b « Négociations » (négociation des hausses, PR B1) : sous « Hausses
   assert.ok(libelles.indexOf('Négociations') === libelles.indexOf('Hausses de prix') + 1, 'juste sous « Hausses de prix »');
 });
 
-test('4 « Articles à grouper » : nombre gris des suggestions de l’IA à valider ; ouvre Articles avec la pastille « Suggestions IA à valider » allumée', async () => {
-  const e = entree('Articles à grouper');
+test('4 « Articles à rapprocher » : nombre gris des suggestions de l’IA à valider ; ouvre Articles avec la pastille « Suggestions IA à valider » allumée', async () => {
+  const e = entree('Articles à rapprocher');
   assert.equal(e.chemin, 'achatsarticles/liste/suggestions');
   assert.equal(e.compteur.couleur, 'gris');
   const articles = ['a1', 'a2', 'a3', 'a4'].map((id) => ({ id }));
@@ -113,7 +117,7 @@ test('10 compteur : 0 = coche verte, inconnu (lecture en cours ou en échec) = r
   assert.equal(texteCompteur(0), '✓');
   assert.equal(texteCompteur(null), '');
   assert.equal(texteCompteur(53), '53');
-  // Mots autour du nombre (mécanisme gardé : « IA 94 » d'Articles à grouper s'en sert ; « Hausses de prix » montre le nombre seul depuis le plan C8) ; la coche reste seule à 0.
+  // Mots autour du nombre (mécanisme gardé : « IA 94 » d'Articles à rapprocher s'en sert ; « Hausses de prix » montre le nombre seul depuis le plan C8) ; la coche reste seule à 0.
   const hausses = { apres: 'nouvelles', apresUn: 'nouvelle' };
   assert.equal(texteCompteur(3, hausses), '3 nouvelles');
   assert.equal(texteCompteur(1, hausses), '1 nouvelle');

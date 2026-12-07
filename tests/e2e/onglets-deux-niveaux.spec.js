@@ -37,12 +37,13 @@ async function versLaListe(page) {
   const lien = entree(page, 'achatsfactures/liste/a-examiner');
   const href = await lien.getAttribute('href');
   await lien.click();
-  await expect(actif(page)).toHaveAttribute('href', href);
+  await expect.poll(() => hash(page)).toBe(href); // le menu = une page : aucun onglet (06/12/2026)
   await expect(lignes(page).first()).toBeVisible();
   await expect(page.locator('[data-etat="chargement"]')).toHaveCount(0);
 }
 const cliquerLigne = (page, id) => ligne(page, id).locator('td[data-role="date"]').click();
-const ongletFactures = (page) => onglets(page).filter({ hasText: /^Factures$/ });
+// La liste n'a plus d'onglet (le menu = une page, 06/12/2026) : on y revient par le menu, son état est gardé dans la mémoire de page.
+const ongletFactures = (page) => entree(page, 'achatsfactures/liste/a-examiner');
 /** La facture est affichée en pleine page dans le sous-onglet actif (la page Examiner : ses boutons de décision sont là). */
 async function attendreFacture(page, titreSous) {
   await expect(page.locator('[data-action="accepter"]')).toBeVisible();
@@ -55,7 +56,7 @@ test('1 clic sur une ligne : onglet du fournisseur, sous-onglet « Fiche fournis
   await cliquerLigne(page, 'a1');
   await expect(actif(page)).toHaveText(TITRE_FOURNISSEUR);
   await attendreFacture(page, 'FA-2026-0412');
-  expect(await noms(page)).toEqual(['Accueil', 'Factures', TITRE_FOURNISSEUR]); // l'onglet Factures reste
+  expect(await noms(page)).toEqual([TITRE_FOURNISSEUR]); // l'onglet Factures reste
   expect(await sousNoms(page)).toEqual(['Fiche fournisseur', 'FA-2026-0412']);
   expect(await hash(page)).toBe('#/achatsfactures/fournisseur/fo1/a1');
   await expect(fermerSous(page, 'Fiche fournisseur')).toHaveCount(0); // « Fiche fournisseur » n'a pas de croix
@@ -83,7 +84,7 @@ test('2 deux factures du même fournisseur = UN onglet du haut, un sous-onglet p
   await expect(lignes(page).first()).toBeVisible();
   await cliquerLigne(page, 'a14');
   await attendreFacture(page, 'FA-2026-0300');
-  expect(await noms(page)).toEqual(['Accueil', 'Factures', TITRE_FOURNISSEUR]);
+  expect(await noms(page)).toEqual([TITRE_FOURNISSEUR]);
   expect(await sousNoms(page)).toEqual(['Fiche fournisseur', 'FA-2026-0412', 'FA-2026-0300']);
   await capture(page, '2-deux-factures');
   await ongletFactures(page).click();
@@ -91,7 +92,7 @@ test('2 deux factures du même fournisseur = UN onglet du haut, un sous-onglet p
   await cliquerLigne(page, 'a1');
   await attendreFacture(page, 'FA-2026-0412');
   expect(await sousNoms(page)).toEqual(['Fiche fournisseur', 'FA-2026-0412', 'FA-2026-0300']); // aucun doublon
-  expect(await noms(page)).toEqual(['Accueil', 'Factures', TITRE_FOURNISSEUR]);
+  expect(await noms(page)).toEqual([TITRE_FOURNISSEUR]);
   expect(await hash(page)).toBe('#/achatsfactures/fournisseur/fo1/a1');
 });
 
@@ -176,7 +177,7 @@ test('4 facture sans fiche : onglet au nom lu + « fiche à créer », sous-ongl
   await expect(actif(page).locator('[data-role="poste-etiquette"]')).toHaveCount(0);
   await expect(page.locator(FICHE_AFFICHEE)).toBeVisible();
   expect(await hash(page)).toBe('#/achatsfactures/fournisseur/fo-nouveau');
-  expect(await noms(page)).toEqual(['Accueil', 'Factures', 'Ferronnerie …', 'Fournisseur …']); // la fiche créée garde la place de l'onglet du nom lu (avant « Fournisseur inconnu »)
+  expect(await noms(page)).toEqual(['Ferronnerie …', 'Fournisseur …']); // la fiche créée garde la place de l'onglet du nom lu (avant « Fournisseur inconnu »)
   await capture(page, '4-fiche-creee');
 });
 
@@ -193,7 +194,7 @@ test('4 écart 2 : fiche créée avec 3 factures ouvertes = les 3 factures reste
   await ongletFactures(page).click();
   await cliquerLigne(page, 'a1'); // une autre fiche, APRÈS l'onglet du nom lu
   await attendreFacture(page, 'FA-2026-0412');
-  expect(await noms(page)).toEqual(['Accueil', 'Factures', 'Ferronnerie …fiche à créer', TITRE_FOURNISSEUR]);
+  expect(await noms(page)).toEqual(['Ferronnerie …fiche à créer', TITRE_FOURNISSEUR]);
   await onglets(page).filter({ hasText: 'Ferronnerie' }).click();
   await expect(actif(page)).toHaveAttribute('title', 'Ferronnerie du Verdon');
   await expect(sousOnglets(page)).toHaveCount(4);
@@ -208,7 +209,7 @@ test('4 écart 2 : fiche créée avec 3 factures ouvertes = les 3 factures reste
   await fenetre.getByRole('button', { name: 'Créer l’agence' }).click();
   await expect(actif(page)).toHaveAttribute('title', 'Ferronnerie du Verdon');
   await expect(actif(page).locator('[data-role="poste-etiquette"]')).toHaveCount(0);
-  expect(await noms(page)).toEqual(['Accueil', 'Factures', 'Ferronnerie …', TITRE_FOURNISSEUR]); // même place : avant l'autre fiche
+  expect(await noms(page)).toEqual(['Ferronnerie …', TITRE_FOURNISSEUR]); // même place : avant l'autre fiche
   expect(await sousNoms(page)).toEqual(['Fiche fournisseur', 'FQ-100', 'FQ-101', 'FQ-102']);
   await expect(sousActif(page)).toHaveText('Fiche fournisseur');
   await expect(page.locator(FICHE_AFFICHEE)).toBeVisible();
@@ -218,7 +219,7 @@ test('4 écart 2 : fiche créée avec 3 factures ouvertes = les 3 factures reste
   await ongletFactures(page).click();
   await cliquerLigne(page, 'a13');
   await attendreFacture(page, 'FQ-101');
-  expect(await noms(page)).toEqual(['Accueil', 'Factures', 'Ferronnerie …', TITRE_FOURNISSEUR]);
+  expect(await noms(page)).toEqual(['Ferronnerie …', TITRE_FOURNISSEUR]);
   expect(await hash(page)).toBe('#/achatsfactures/fournisseur/fo-nouveau/a13');
 });
 
@@ -227,7 +228,7 @@ test('4 fiche créée par la page Examiner de la facture (menu de l’agence) : 
   await versLaListe(page);
   await cliquerLigne(page, 'a12');
   await attendreFacture(page, 'FQ-100');
-  const champ = page.locator('[data-action="accepter"]').locator('xpath=ancestor::*[@data-bloc="decision"]').getByPlaceholder('Chercher une agence');
+  const champ = page.locator('[data-action="accepter"]').locator('xpath=ancestor::*[@data-bloc="decision"]').getByRole('combobox', { name: 'Agence du fournisseur' }); // 05/12/2026 : le placeholder « Chercher une agence » est devenu « Chercher » (cadres de la décision)
   await champ.click();
   await champ.fill('Ferronnerie du Verdon');
   await page.getByText(/^Créer/).first().click();
@@ -270,10 +271,10 @@ test('5 fermetures sans confirmation : ✕ d’un sous-onglet = fiche (ou factur
   await cliquerLigne(page, 'a1');
   await attendreFacture(page);
   await fermer(page, FOURNISSEUR).click();
-  await expect(actif(page)).toHaveText('Factures');
+  await expect.poll(() => hash(page)).toBe('#/achatsfactures/liste/a-examiner'); // le dernier onglet fermé : retour à la dernière page affichée
+  await expect(actif(page)).toHaveCount(0);
   await expect(page.locator(`${SOUS}`)).toBeHidden();
-  expect(await noms(page)).toEqual(['Accueil', 'Factures']);
-  expect(await hash(page)).toBe('#/achatsfactures/liste/a-examiner');
+  expect(await noms(page)).toEqual([]);
   expect(dialogues).toBe(0);
   await expect(page.locator('.voile-dialogue')).toHaveCount(0);
   await capture(page, '5-onglet-ferme');
@@ -290,7 +291,7 @@ test('6 adresses : chaque sous-onglet est un vrai lien (signet qui marche), l’
   await expect(page.locator(FICHE_AFFICHEE)).toBeVisible();
   await page.goBack();
   await attendreFacture(page, 'FA-2026-0412'); // l'adresse d'avant : la facture, dans le MÊME onglet
-  expect(await noms(page)).toEqual(['Accueil', 'Factures', TITRE_FOURNISSEUR]);
+  expect(await noms(page)).toEqual([TITRE_FOURNISSEUR]);
   expect(await sousNoms(page)).toEqual(['Fiche fournisseur', 'FA-2026-0412']);
   await page.goForward();
   await expect(page.locator(FICHE_AFFICHEE)).toBeVisible();

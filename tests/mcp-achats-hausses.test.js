@@ -22,7 +22,7 @@ function avecHausses(etat) {
 }
 
 describe('043 : les hausses de prix par l’assistant', () => {
-  test('H-M1 lister : les articles à traiter par défaut, avec fournisseur, désignation, prix et dates ; « À négocier » seulement si la décision est en cours', async () => {
+  test('H-M1 lister : les articles à décider par défaut, avec fournisseur, désignation, prix et dates ; « À négocier » seulement si la décision est en cours', async () => {
     const base = avecHausses([ligne(A1, {}), ligne(A2, { a_traiter: false, decision: 'a_negocier', prix_decision: 26, date_prix_decision: '2026-11-20', decide_par: 'achats@exemple.test' }), ligne(A3, { en_hausse: false, a_traiter: false })]);
     const { s } = service({ base });
     const r = await lister_hausses_achat.executer(contexte(s, {}));

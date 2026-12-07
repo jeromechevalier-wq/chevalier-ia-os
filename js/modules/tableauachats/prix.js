@@ -75,7 +75,7 @@ export function groupesPrix(articles) {
     const comparaison = comparerDerniersPrix(tries, sansGroupe)
     return {
       ...comparaison, nb_fournisseurs: new Set(tries.map((a) => normaliser(a.fournisseur))).size,
-      cle, sansGroupe, nom: sansGroupe ? tries[0].designation || 'Article sans désignation' : tries[0].libelle_reference || 'Article interne sans nom',
+      cle, sansGroupe, nom: sansGroupe ? tries[0].designation || 'Article fournisseur sans désignation' : tries[0].libelle_reference || 'Article interne sans nom',
       articles: tries, depense: tries.reduce((t, a) => t + a.depense, 0), nb_achats: tries.reduce((t, a) => t + a.nb_achats, 0),
       variation_pct: avecVar.length === 0 ? null : arrondi2(poids > 0 ? avecVar.reduce((t, a) => t + a.variation_pct * a.depense, 0) / poids : avecVar.reduce((t, a) => t + a.variation_pct, 0) / avecVar.length),
       peu_de_donnees: tries.every((a) => a.peu_de_donnees),

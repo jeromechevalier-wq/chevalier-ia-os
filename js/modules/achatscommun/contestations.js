@@ -19,7 +19,7 @@ export function enDepassement(x) {
   };
 }
 /** Le nom d'un article : la désignation, sinon la référence (jamais une case vide). */
-export const nomArticle = (x) => x?.designation ?? x?.reference_fournisseur ?? 'Article sans nom';
+export const nomArticle = (x) => x?.designation ?? x?.reference_fournisseur ?? 'Article fournisseur sans nom';
 /** « Ciment CEM II 35 kg (réf. CIM35) » ; sans référence : la désignation seule. */
 export const articleAvecReference = (x) => (x?.designation && x?.reference_fournisseur ? `${x.designation} (réf. ${x.reference_fournisseur})` : nomArticle(x));
 /** « FA-1042 », ou « sans numéro » (jamais un trou). */

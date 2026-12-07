@@ -2,6 +2,7 @@
 // webhook avec un ticket neuf pour une base Supabase). Seules les suggestions de l'IA passent encore par n8n.
 // Jamais d'écriture directe dans la base depuis le navigateur. Les corps des appels sont fabriqués par logique.js (testés).
 import { actionsBase, connexionPrete } from '../../os/acces-base.js';
+import { invaliderDictionnaire } from './donnees.js';
 import { corpsAnnulationRefus, corpsCreationReference, corpsDefaireGroupe, corpsDissociation, corpsOubliRefus, corpsRefus, corpsRenommage, corpsSansEquivalent, corpsValidation } from './logique.js';
 
 async function appeler(action, champs) {
@@ -9,6 +10,11 @@ async function appeler(action, champs) {
   return actionsBase().appelerActionMetier(action, champs);
 }
 
+/** 062 (nom court) : le nom court d'un article fournisseur (seul champ permis ; vide ou null = retour à la vraie désignation). Le dictionnaire se relit et les écrans ouverts se redessinent. */
+export async function modifierNomCourtArticle(id, nomCourt) {
+  await appeler('modifier_article_fournisseur', { id, champs: { nom_court: nomCourt } });
+  await invaliderDictionnaire();
+}
 export const creerArticleReference = (nom, unite) => appeler('creer_article_reference', corpsCreationReference(nom, unite));
 export const validerRapprochement = (articleFournisseurId, articleReferenceId, coefficient) => appeler('valider_rapprochement', corpsValidation(articleFournisseurId, articleReferenceId, coefficient));
 export const refuserSuggestion = (articleFournisseurId) => appeler('refuser_suggestion', corpsRefus(articleFournisseurId));

@@ -382,6 +382,11 @@ select pg_temp.entrer(null, null);
 \ir ../migrations/057_pont_achats_courrier.sql
 \ir ../migrations/058_lecture_courrier.sql
 \ir ../migrations/059_preferences_personnes.sql
+\ir ../migrations/060_negocier_tout_article.sql
+\ir ../migrations/062_nom_court.sql
+\ir ../migrations/063_journal_negociation.sql
+\ir ../migrations/064_journal_negociation_reprise.sql
+\ir ../migrations/065_regle_etat_negociation.sql
 \ir aides.inc
 select pg_temp.e1('après le retour arrière puis l''installation');
 do $$

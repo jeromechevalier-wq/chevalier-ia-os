@@ -347,6 +347,11 @@ export const test = base.extend({
   erreursConsole: [async ({ page, context }, use, testInfo) => {
     // Avant le chargement de l'appli : projet et ports de ce worker (lus par js/os/firebase.js en mode test).
     await context.addInitScript((e) => { window.__emulateurs = e; }, EMULATEURS_APPLI);
+    // Blocs repliables (05/12/2026) : « À négocier » et « Payé en trop » de la fiche d'un fournisseur démarrent REPLIÉS pour une vraie personne. Les parcours qui lisent leur contenu les
+    // trouvent ouverts : la mémoire locale est préparée comme si la personne les avait ouverts (seulement si rien n'est retenu). fiche-corrections-blocs.spec.js la vide pour tester le départ.
+    await context.addInitScript(() => {
+      try { if (localStorage.getItem('blocs-repliables:v1') === null) localStorage.setItem('blocs-repliables:v1', JSON.stringify({ 'fiche-fournisseur': { negociation: true, surcout: true } })); } catch { /* pas de mémoire locale : les blocs démarrent repliés */ }
+    });
     // Le SDK Firebase 12.19.0 est chargé depuis gstatic dans l'appli ; pendant les tests, il est servi
     // depuis node_modules (même version) pour ne pas dépendre du réseau.
     await context.route('https://www.gstatic.com/firebasejs/12.19.0/**', async (route) => {
@@ -419,7 +424,7 @@ export async function filtrerHistorique(page, ...ids) {
   const types = ids.filter((id) => id !== 'tous');
   if (!types.length) return;
   await page.locator('.historique [data-action="filtres"]').click();
-  for (const id of types) await dialogue.locator(`input[data-cle="types"][data-valeur="${id}"]`).check();
+  for (const id of types) await cocherFiltre(dialogue.locator(`input[data-cle="types"][data-valeur="${id}"]`));
   await dialogue.getByRole('button', { name: 'Appliquer' }).click();
 }
 
@@ -450,3 +455,16 @@ export async function poserDebutEtDuree(page) {
 }
 
 export { expect };
+
+/**
+ * Coche (ou décoche, `etat = false`) une case de la fenêtre « Filtres » : si la case est dans une liste déroulante à cases encore fermée (plus de 3 choix, règle du 01/12/2026),
+ * la liste est d'abord ouverte, comme le ferait l'utilisateur. Une case déjà visible (cases en ligne, liste ouverte) est cochée directement.
+ */
+export async function cocherFiltre(case_, etat = true) {
+  if (!(await case_.isVisible())) {
+    // Les listes encore fermées de la fenêtre ouverte : on les ouvre une à une jusqu'à voir la case (un getByRole ne trouve pas une case cachée, d'où la recherche par fenêtre).
+    const fermees = case_.page().locator('[role="dialog"], .voile-dialogue, .dialogue-filtres').locator('[data-action="ouvrir-liste-a-cases"][aria-expanded="false"]');
+    for (let n = await fermees.count(); n > 0 && !(await case_.isVisible()); n -= 1) await fermees.first().click();
+  }
+  if (etat) await case_.check(); else await case_.uncheck();
+}

@@ -34,7 +34,7 @@ export function articlesEnPlus(n = 22) {
 }
 
 /**
- * Le jeu de la page à vues : « À traiter » = le rond de l'Aciers et le rond du Négoce (un seul groupe, 2 articles) ; « À négocier » = le treillis (décision « À négocier », aucune négociation lue) ;
+ * Le jeu de la page à vues : « À décider » = le rond de l'Aciers et le rond du Négoce (un seul groupe, 2 articles) ; « À négocier » = le treillis (décision « À négocier », aucune négociation lue) ;
  * « En discussion » = les vis (négociation lue, fournisseur contacté) ; le béton est en baisse (aucune décision) ; le groupe « Rond à béton 10 mm » a un 3e article acheté une seule date.
  */
 export function modesDeLaPageAVues() {
@@ -98,7 +98,7 @@ export async function poserBase(page, modes = {}) {
             if (n) Object.assign(n, fin ? { etat: 'negociee', resultat: 'obtenu', prix_obtenu: corps.prix_obtenu } : { etat: 'refusee', resultat: 'refuse' });
             if (d) Object.assign(d, fin ? { etat: 'accord', resultat: 'obtenu', prix_obtenu: corps.prix_obtenu } : { etat: 'refusee', resultat: 'refuse' });
           }
-          // La base prend la décision : l'article quitte « à traiter » (le chiffre du menu, relu, baisse comme chez le vrai serveur).
+          // La base prend la décision : l'article quitte « à décider » (le chiffre du menu, relu, baisse comme chez le vrai serveur).
           const art = corps.article_fournisseur_id ?? corps.articleId ?? corps.article_id;
           if (art && window.__mode.c8?.aTraiter) window.__mode.c8 = { ...window.__mode.c8, aTraiter: window.__mode.c8.aTraiter.filter((x) => x.article_fournisseur_id !== art) };
           return rep(200, { ok: true, decision_id: `dec-${window.__actions.length}` });

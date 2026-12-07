@@ -54,6 +54,7 @@ const lignesTable = ({ sansAValider = false, fantome = null } = {}) => listeComp
  *   fantome (id d'une facture déjà décidée que la liste donne encore « à valider » tant qu'elle n'est pas archivée) }. `window.__faux.retarder = true` : la décision attend `window.__faux.liberer()`.
  */
 async function poserFauxReseau(page, options = {}) {
+  await page.addInitScript(() => { window.__facturesAncienne = true; }); // ce fichier teste l'ANCIENNE page Factures (Kanban, code gardé en sommeil) : la liste livrée est la page à vues
   await page.addInitScript(({ factures, chantiers, agences, fournisseurs, lignesA1, refusValidation, lectureEnPanne, dejaTraitee, fantome }) => {
     const faux = { factures: structuredClone(factures), chantiers, agences, fournisseurs, refusValidation, lectureEnPanne, dejaTraitee, fantome, retarder: false, liberer: null };
     window.__faux = faux;

@@ -64,8 +64,8 @@ function controles(liste) {
  * 'ouinon' (critère = '' pour Tous, 'oui' ou 'non'). Aucune liste du CRM ne s'en sert encore : les groupes existants ne changent pas.
  * Un groupe 'cases' peut être un arbre (`arbre: true`) : chaque option porte alors `niveau` (0 = ligne principale, 1 = retrait) et peut porter `note` (petite mention grise sous le libellé) et `parent` (valeur de sa ligne principale : quand celle-ci est cochée, la sous-ligne s'affiche cochée et grisée, non modifiable) ;
  * la liste défile dans la fenêtre, l'en-tête « Filtres » et les boutons restent visibles. Les autres groupes ne changent pas.
- * Règle du 29/11/2026 (A38) : aucune boîte qui défile DANS la fenêtre (chaque groupe s'affiche en entier, seule la fenêtre défile). Un groupe 'cases' de 8 valeurs ou moins : cases en ligne ;
- * de plus de 8 (hors arbre) : liste déroulante à cases « Toutes ▾ » avec « Rechercher » (js/os/liste-a-cases.js). Chaque groupe porte `data-groupe` = sa clé.
+ * Règle du 29/11/2026 (A38) : aucune boîte qui défile DANS la fenêtre (chaque groupe s'affiche en entier, seule la fenêtre défile). Un groupe 'cases' de 3 valeurs ou moins : cases en ligne ;
+ * de plus de 3 (hors arbre) : liste déroulante à cases « Toutes ▾ » avec « Rechercher » (js/os/liste-a-cases.js). Chaque groupe porte `data-groupe` = sa clé.
  * Un nouveau type de groupe s'ajoute par une branche de plus sur `ctl.type`.
  * criteres : les critères complets (chaque clé 'cases' est un tableau de valeurs cochées) ; effacer() : critères après « Tout effacer ».
  * groupe : clé d'un groupe sur lequel ouvrir la fenêtre (il est amené en vue et, s'il est une liste déroulante à cases, déjà ouvert) ; facultatif.

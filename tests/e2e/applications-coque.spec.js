@@ -125,6 +125,7 @@ test('3 maison d’un client, compte client : « Modules actifs » ne montre que
 test('3 maison où Factures seule est allumée (bloc Achats en partie) : le compte client lit « Achats : Factures », sans les modules éteints ni « une partie seulement »', async ({ page }, info) => {
   await semerMaison({ modules: ['achatsfactures'] });
   await ouvrir(page, CHARLES, 'reglages/modules');
+  await expect(page.locator('.reglages-module-ligne').first()).toBeVisible(); // lignesModules lit sans attendre : l'écran doit être dessiné (liste lue vide sur GitHub le 06/12/2026)
   expect(await lignesModules(page)).toEqual([['achats', 'Allumé']]);
   const ligne = page.locator('.reglages-module-ligne[data-module="achats"]');
   await expect(ligne.locator('[data-role="modules-du-bloc"]')).toHaveText('Factures');

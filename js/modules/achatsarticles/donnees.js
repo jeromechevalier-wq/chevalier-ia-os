@@ -7,6 +7,7 @@ import { TEXTE_ERREUR_LECTURE } from './logique.js';
 import { villesParArticle } from './association.js';
 import { nombreSuggestions } from './compteur-menu.js';
 import { lirePeriodeAchats } from '../achatscommun/periode-base.js';
+import { attendreNomsCourts, dictionnaireDe, invaliderNomsCourts } from '../achatscommun/noms-courts.js';
 
 /** Tables et colonnes lues (noms de la base). */
 export const COLONNES = Object.freeze({
@@ -30,6 +31,15 @@ async function clientParDefaut() {
   const { clientBase, connexionPrete } = await import('../../os/acces-base.js');
   await connexionPrete();
   return clientBase();
+}
+
+/** 062 : le dictionnaire des noms courts de cette base (pour dire si le champ « Nom court » est grisé et chercher un doublon). Jamais d'exception : null si illisible. */
+export async function dictionnaireNomsCourts() {
+  try { return await dictionnaireDe(await clientParDefaut()); } catch { return null; }
+}
+/** 062 : après une écriture de nom court, le dictionnaire se relit et les écrans ouverts se redessinent. */
+export async function invaliderDictionnaire() {
+  try { invaliderNomsCourts(await clientParDefaut()); } catch { /* sans connexion, rien à invalider */ }
 }
 
 /** A57 : la base garde-t-elle encore les refus (base Supabase) ? Faux si le client ne sait pas le dire. */
@@ -108,7 +118,7 @@ async function lireTable(client, table, tri, filtres = []) {
  */
 export async function lireDonnees(client, { avecPoids = true } = {}) {
   if (!client) client = await clientParDefaut();
-  const [articles, fournisseurs, references, rapprochements, lignes, factures, lecturePoids, lectureRefus] = await Promise.all([
+  const [articles, fournisseurs, references, rapprochements, lignes, factures, lecturePoids, lectureRefus, , nomsCourts] = await Promise.all([
     lireTable(client, 'articles_fournisseur', ['id']),
     lireTable(client, 'fournisseurs', ['id']),
     // Toutes les références, actives ou non : une inactive ne se propose pas, mais son nom ne peut pas être recréé.
@@ -120,11 +130,15 @@ export async function lireDonnees(client, { avecPoids = true } = {}) {
     lireRefus(client),
     // Plan C8 (044) : la période de l'espace (« Acheté (24 mois) », fenêtre « Groupe »), retenue pour la session (achatscommun/periode.js) ; 12 sans la vue, jamais d'erreur.
     lirePeriodeAchats(client),
+    // 062 : le dictionnaire des noms courts, lu EN PARALLÈLE (jamais d'exception, vide après un délai court : vrais noms).
+    attendreNomsCourts(client),
   ]);
   const nomFournisseur = new Map(fournisseurs.lignes.map((f) => [f.id, f.nom]));
+  const courtFournisseur = (id) => nomsCourts.fournisseurs.get(id) ?? null;
   const factureParId = new Map(factures.lignes.map((f) => [f.id, f]));
   return {
-    articles: articles.lignes.map((a) => ({ ...a, fournisseurs: nomFournisseur.has(a.fournisseur_id) ? { nom: nomFournisseur.get(a.fournisseur_id) } : null })),
+    // 062 : `nom_court` posé à côté du vrai nom (jamais à sa place) sur l'article et sur son fournisseur.
+    articles: articles.lignes.map((a) => ({ ...a, nom_court: nomsCourts.articles.get(a.id) ?? null, fournisseurs: nomFournisseur.has(a.fournisseur_id) ? { nom: nomFournisseur.get(a.fournisseur_id), nom_court: courtFournisseur(a.fournisseur_id) } : null })),
     references: references.lignes,
     rapprochements: rapprochements.lignes,
     // Une ligne sans article, ou dont la facture n'est pas une facture acceptée, ne compte pas (même règle que la jointure interne d'origine).
@@ -177,20 +191,56 @@ export async function lirePrixArticles(ids, client) {
 }
 
 /**
+ * Fiche d'un article interne (onglets à deux niveaux, rang 3, 05/12/2026) : les mêmes lignes d'achat que la courbe du groupe (v_td_prix_lignes, rien de nouveau dans la base), avec en plus la facture,
+ * son numéro et le chantier de chaque ligne (colonnes déjà lues par Statistiques > Prix et hausses : COLONNES_PRIX_LIGNES de tableauachats/colonnes.js). Lève une erreur si la lecture échoue ou est coupée par le plafond.
+ */
+export const COLONNES_LIGNES_FICHE = Object.freeze([...COLONNES_PRIX_ARTICLES, 'facture_id', 'numero', 'chantier_id', 'chantier']);
+export async function lireLignesFiche(ids, client) {
+  if (!ids || ids.length === 0) return [];
+  if (!client) client = await clientParDefaut();
+  const r = await client.lire('v_td_prix_lignes', { colonnes: COLONNES_LIGNES_FICHE, filtres: [['article_fournisseur_id', 'in', ids]], tri: [{ col: 'date_prix', asc: false }, { col: 'ligne_id', asc: true }] });
+  if (r.tronque) throw new Error('Lecture des achats de la fiche incomplète');
+  const n = (v) => { if (v === null || v === undefined || v === '') return null; const x = Number(v); return Number.isFinite(x) ? x : null; };
+  const t = (v) => (v === null || v === undefined || v === '' ? null : String(v));
+  return r.lignes.map((x) => ({
+    ligne_id: String(x.ligne_id), article_fournisseur_id: t(x.article_fournisseur_id), date_prix: String(x.date_prix ?? ''), fournisseur: t(x.fournisseur), nom_agence: t(x.nom_agence), ville: t(x.ville),
+    unite: t(x.unite), quantite: n(x.quantite) ?? 0, montant_ht: n(x.montant_ht) ?? 0, unite_reference: t(x.unite_reference), prix_unite_reference: n(x.prix_unite_reference),
+    facture_id: t(x.facture_id), numero: t(x.numero), chantier_id: t(x.chantier_id), chantier: t(x.chantier),
+  }));
+}
+
+/**
  * C9 (30/11/2026) : le surcoût sur un an calculé par la base (vue `v_hausses_cartes`, migration 044) pour les articles de la fenêtre « Groupe », en Map id → ligne.
  * Lecture seule, filtrée sur ces articles. Lève une erreur si la lecture échoue (vue absente : base en 043 ; panne) : la fenêtre ne montre alors pas la ligne du surcoût.
  */
-export const COLONNES_SURCOUTS = Object.freeze(['article_fournisseur_id', 'periode_mois', 'article_reference_id', 'article_moins_cher_id', 'surcout_an']);
+export const COLONNES_SURCOUTS = Object.freeze(['article_fournisseur_id', 'periode_mois', 'article_reference_id', 'article_moins_cher_id', 'surcout_an', 'prix_dernier']);
+const versCarte = (x) => {
+  const t = (v) => (v === null || v === undefined || v === '' ? null : String(v));
+  const n = (v) => { if (v === null || v === undefined || v === '') return null; const k = Number(v); return Number.isFinite(k) ? k : null; };
+  return { article_fournisseur_id: String(x.article_fournisseur_id), periode_mois: n(x.periode_mois), article_reference_id: t(x.article_reference_id), article_moins_cher_id: t(x.article_moins_cher_id), surcout_an: n(x.surcout_an), prix_dernier: n(x.prix_dernier) };
+};
 export async function lireSurcoutsArticles(ids, client) {
   if (!ids || ids.length === 0) return new Map();
   if (!client) client = await clientParDefaut();
   const r = await client.lire('v_hausses_cartes', { colonnes: COLONNES_SURCOUTS, filtres: [['article_fournisseur_id', 'in', ids]], tri: ['article_fournisseur_id'] });
   if (r.tronque) return new Map();
-  const t = (v) => (v === null || v === undefined || v === '' ? null : String(v));
-  const n = (v) => { if (v === null || v === undefined || v === '') return null; const x = Number(v); return Number.isFinite(x) ? x : null; };
-  return new Map((r.lignes ?? []).map((x) => [String(x.article_fournisseur_id), {
-    article_fournisseur_id: String(x.article_fournisseur_id), periode_mois: n(x.periode_mois), article_reference_id: t(x.article_reference_id), article_moins_cher_id: t(x.article_moins_cher_id), surcout_an: n(x.surcout_an),
-  }]));
+  return new Map((r.lignes ?? []).map((x) => [String(x.article_fournisseur_id), versCarte(x)]));
+}
+
+/**
+ * Colonne « Surcoût sur un an » de la liste : UNE lecture de toutes les cartes (même vue, mêmes colonnes), faite après l'affichage de la liste.
+ * Rend la Map (id → carte), 'trop' si la lecture est coupée par le plafond de pages (jamais un total partiel), 'panne' si elle échoue. Ne lève JAMAIS d'erreur.
+ */
+export async function lireTousSurcoutsArticles(client) {
+  try {
+    if (!client) client = await clientParDefaut();
+    const r = await client.lire('v_hausses_cartes', { colonnes: COLONNES_SURCOUTS, tri: ['article_fournisseur_id'] });
+    if (r.tronque) return 'trop';
+    return new Map((r.lignes ?? []).map((x) => [String(x.article_fournisseur_id), versCarte(x)]));
+  } catch (e) {
+    console.warn('Articles : surcoût sur un an indisponible', e?.code ?? e?.message);
+    return 'panne';
+  }
 }
 
 /**

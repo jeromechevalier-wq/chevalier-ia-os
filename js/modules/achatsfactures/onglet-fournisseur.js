@@ -17,9 +17,9 @@ import { fournisseursDuVolet } from '../achatscommun/fiche-fournisseur-logique.j
 import { TEXTE_CHARGEMENT } from '../achatscommun/etat.js';
 import { ouManque } from '../achatscommun/donnee-manquante.js';
 import { creerDonneesAppli } from './donnees-appli.js';
-import { rendreExaminer } from './examiner.js';
+import { monterFactureSous } from './onglet-facture-sous.js';
 import { fenetreAgence } from './fenetres.js';
-import { titreSousFacture, noterFicheCreee, SANS_NOM_LISIBLE, TITRE_SANS_NOM_LISIBLE } from './onglets-liens.js';
+import { noterFicheCreee, SANS_NOM_LISIBLE, TITRE_SANS_NOM_LISIBLE } from './onglets-liens.js';
 import { posteDeFournisseur, adresseFournisseur } from '../achatscommun/onglet-fournisseur-liens.js';
 import { creerDonneesExaminer } from './donnees-examiner.js';
 import { champsAgenceDepuis } from './agences.js';
@@ -116,9 +116,9 @@ export function rendreOngletFournisseur(conteneur, { fournisseurId, factureId = 
   // ---------------------------------------------------------------- sous-onglet d'une facture : la facture a TOUTE la page
   if (factureId) {
     // « Fermer la facture » n'existe plus en bouton : la croix du sous-onglet fait la même chose (ramène à la fiche, ou à la facture voisine).
-    arretFacture = rendreExaminer(conteneur, String(factureId), {
-      sansRetour: true,
-      surRendu: ({ etat: e, f }) => { if (e === 'ok' && f) { try { poste?.nommerSous?.(titreSousFacture(f)); } catch (err) { console.warn('Onglet fournisseur : titre de la facture non changé', err?.message); } } },
+    // Le code du sous-onglet d'une facture est PARTAGÉ avec l'onglet du chantier (onglet-facture-sous.js).
+    arretFacture = monterFactureSous(conteneur, {
+      factureId, poste,
       // Fiche créée par la page Examiner dans l'onglet d'un nom lu : l'onglet du haut devient celui de la fiche (plus d'étiquette, plus de bouton), cette facture reste ouverte.
       surAgenceCreee: sansFiche ? ({ agenceId }) => { void basculerVersFiche(agenceId, String(factureId)); } : null,
     });

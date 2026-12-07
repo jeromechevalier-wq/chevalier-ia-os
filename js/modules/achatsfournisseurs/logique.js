@@ -3,6 +3,7 @@
 // « IBAN vérifié » ne veut JAMAIS dire « fournisseur sûr » : une vérification dit seulement qu'une personne a vérifié cet IBAN pour ce fournisseur.
 import { ETATS_IBAN, etatIban, ibanValide, normaliserIban } from '../achatsfactures/controles.js';
 import { aVerifier, cibleIban, nomVerifieAilleurs } from '../achatscommun/gestes-iban.js';
+import { moisAvant } from '../achatscommun/periode.js';
 import { etatAvecBase, etatBaseConnu } from '../achatscommun/ibans-saisis.js';
 
 export { ibanValide, normaliserIban };
@@ -124,7 +125,7 @@ const ordreIbans = (a, b) => rangEtat(a.etat) - rangEtat(b.etat) || instant(b.vu
  * etat null, ibans [], montre null (l'écran écrit « Aucun IBAN lu »). Il est rangé après tous les autres dans l'ordre par défaut.
  * Défaut d'affichage : le plus à risque d'abord, puis la dernière facture la plus récente, puis le nom.
  */
-export function fournisseursDepuis(lignes, fiches = []) {
+export function fournisseursDepuis(lignes, fiches = [], nomsCourts = null) {
   const parFournisseur = new Map();
   for (const l of lignes) {
     if (!parFournisseur.has(l.fournisseurId)) parFournisseur.set(l.fournisseurId, []);
@@ -136,7 +137,7 @@ export function fournisseursDepuis(lignes, fiches = []) {
     const montre = verifies[0] ?? [...ibans].sort((a, b) => instant(b.vuLe) - instant(a.vuLe) || a.iban.localeCompare(b.iban))[0];
     const comptes = ibans.filter((x) => x.nbFactures !== null);
     return {
-      cle: fournisseurId, fournisseurId, nom: ibans.find((x) => x.nom)?.nom ?? null, siren: ibans[0].siren,
+      cle: fournisseurId, fournisseurId, nom: ibans.find((x) => x.nom)?.nom ?? null, siren: ibans[0].siren, nomCourt: nomsCourts?.fournisseurs?.get(fournisseurId) ?? null, // 062 : à côté du vrai nom
       etat: tries[0].etat, raison: tries[0].raison, ibans: tries, montre, autres: ibans.length - 1,
       aVerifier: tries.filter((x) => aVerifier(x.etat)),
       nbFactures: comptes.length ? comptes.reduce((s, x) => s + x.nbFactures, 0) : null,
@@ -146,7 +147,7 @@ export function fournisseursDepuis(lignes, fiches = []) {
   for (const fiche of fiches ?? []) {
     if (fiche?.id === undefined || fiche.id === null || parFournisseur.has(fiche.id)) continue;
     resultat.push({
-      cle: fiche.id, fournisseurId: fiche.id, nom: fiche.nom ?? null, siren: fiche.siren ?? null,
+      cle: fiche.id, fournisseurId: fiche.id, nom: fiche.nom ?? null, siren: fiche.siren ?? null, nomCourt: nomsCourts?.fournisseurs?.get(fiche.id) ?? null,
       etat: null, raison: null, ibans: [], montre: null, autres: 0, aVerifier: [], nbFactures: null, derniere: null,
     });
   }
@@ -169,7 +170,7 @@ export const cibleDe = (f, l) => cibleIban(f, l);
 
 // Vue table (A39, partie 2, règles validées le 29/11/2026) : chaque colonne du tableau se filtre selon son type, dans la fenêtre « Filtres », un groupe par colonne,
 // dans l'ordre des colonnes : Fournisseur (valeurs), IBAN (contient), État (valeurs : le filtre d'avant, gardé tel quel), Factures (nombre, de … à …).
-export const CRITERES_FOURNISSEURS_VIDES = Object.freeze({ recherche: '', fournisseurs: [], iban: '', etats: [], facturesDe: '', facturesA: '', surcoutDe: '', surcoutA: '' });
+export const CRITERES_FOURNISSEURS_VIDES = Object.freeze({ recherche: '', fournisseurs: [], iban: '', etats: [], facturesDe: '', facturesA: '', surcoutDe: '', surcoutA: '', periodeDe: '', periodeA: '', periodeToutes: false, negociation: false });
 
 const plein = (v) => typeof v === 'string' && v.trim() !== '';
 
@@ -189,7 +190,11 @@ export const valeursFournisseurs = (fournisseurs) => [...new Set(fournisseurs.ma
 
 /** Nombre de filtres actifs de la fenêtre « Filtres » (la recherche a son propre champ). Un critère absent (ancienne forme) compte pour rien. */
 export const nombreFiltresFournisseurs = (c) => (c.fournisseurs?.length ?? 0) + (plein(c.iban) ? 1 : 0) + (c.etats?.length ?? 0)
-  + [c.facturesDe, c.facturesA, c.surcoutDe, c.surcoutA].filter((v) => nombreSaisi(v) !== null).length;
+  + [c.facturesDe, c.facturesA, c.surcoutDe, c.surcoutA].filter((v) => nombreSaisi(v) !== null).length
+  + [c.periodeDe, c.periodeA].filter((v) => jourSaisi(v) !== null).length + (c.periodeToutes === true ? 1 : 0) + (c.negociation === true ? 1 : 0);
+/** Jour saisi dans un filtre « du … au … » (AAAA-MM-JJ, comme le champ date du navigateur) ou null s'il ne se lit pas. */
+export const jourSaisi = (t) => (typeof t === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(t.trim()) ? t.trim() : null);
+
 export const criteresFournisseursActifs = (c) => nombreFiltresFournisseurs(c) > 0 || normaliser(c.recherche) !== '';
 
 const sansEspaces = (t) => String(t ?? '').replace(/\s+/g, '').toLowerCase();
@@ -202,6 +207,8 @@ export function colonneFiltreeFournisseur(c, colonne) {
     case 'etat': return (c.etats?.length ?? 0) > 0;
     case 'factures': return nombreSaisi(c.facturesDe) !== null || nombreSaisi(c.facturesA) !== null;
     case 'surcout': return nombreSaisi(c.surcoutDe) !== null || nombreSaisi(c.surcoutA) !== null;
+    case 'negociation': return c.negociation === true;
+    case 'total': return jourSaisi(c.periodeDe) !== null || jourSaisi(c.periodeA) !== null || c.periodeToutes === true; // « Total dépensé » : le filtre de la colonne est la période des factures
     default: return false;
   }
 }
@@ -212,7 +219,7 @@ export function correspondRechercheFournisseur(f, recherche) {
   if (!q) return true;
   const ibans = f.ibans.map((x) => x.iban);
   if (sansEspaces(recherche).length >= 2 && ibans.some((i) => sansEspaces(i).includes(sansEspaces(recherche)))) return true;
-  const texte = normaliser(`${f.nom ?? ''} ${f.siren ?? ''} ${ibans.join(' ')}`);
+  const texte = normaliser(`${f.nom ?? ''} ${f.nomCourt ?? ''} ${f.siren ?? ''} ${ibans.join(' ')}`); // 062 : on trouve par le nom court ET par le vrai nom
   return q.split(/\s+/).filter(Boolean).every((m) => texte.includes(m));
 }
 
@@ -220,7 +227,7 @@ export function correspondRechercheFournisseur(f, recherche) {
  * Un filtre par colonne, puis la recherche. Fournisseur : son nom (plusieurs possibles) ; IBAN : un de ses IBAN contient le texte (avec ou sans espaces ; un fournisseur
  * sans IBAN ne passe pas) ; État : l'état du fournisseur (celui de sa pastille) ; Factures : son nombre de factures, bornes comprises (inconnu : ne passe pas).
  */
-export function filtrerFournisseurs(fournisseurs, c, valeurSurcout = () => null) {
+export function filtrerFournisseurs(fournisseurs, c, valeurSurcout = () => null, valeurNegociation = () => null, lectureNegociations = 'lues') {
   const iban = sansEspaces(c.iban);
   const de = nombreSaisi(c.facturesDe);
   const a = nombreSaisi(c.facturesA);
@@ -240,6 +247,12 @@ export function filtrerFournisseurs(fournisseurs, c, valeurSurcout = () => null)
       if (v === null || v === undefined) return false;
       if ((surDe !== null && v < surDe) || (surA !== null && v > surA)) return false;
     }
+    // Négociations (PR 1 du chantier « Négociations », 06/12/2026) : gardé si au moins un article fournisseur est à négocier ou en discussion. Nombre pas encore lu ('attente') : aucun
+    // fournisseur n'est gardé pour l'instant (l'écran le dit) ; lecture en échec ('echec') : le critère ne s'applique pas, la liste reste complète (jamais une liste vide qui laisserait croire qu'aucun fournisseur n'est en négociation).
+    if (c.negociation === true && lectureNegociations !== 'echec') {
+      const n = valeurNegociation(f);
+      if (!(typeof n === 'number' && n > 0)) return false;
+    }
     return correspondRechercheFournisseur(f, c.recherche);
   });
 }
@@ -255,14 +268,61 @@ export function pastillesFournisseurs(c) {
     ...(nombreSaisi(c.facturesA) !== null ? [{ cle: 'facturesA', valeur: c.facturesA, libelle: `Au plus ${nombreSaisi(c.facturesA)} facture${nombreSaisi(c.facturesA) > 1 ? 's' : ''}` }] : []),
     ...(nombreSaisi(c.surcoutDe) !== null ? [{ cle: 'surcoutDe', valeur: c.surcoutDe, libelle: `Surcoût d’au moins ${eurosSaisi(c.surcoutDe)}` }] : []),
     ...(nombreSaisi(c.surcoutA) !== null ? [{ cle: 'surcoutA', valeur: c.surcoutA, libelle: `Surcoût d’au plus ${eurosSaisi(c.surcoutA)}` }] : []),
+    ...(jourSaisi(c.periodeDe) !== null ? [{ cle: 'periodeDe', valeur: c.periodeDe, libelle: `Total dépensé : depuis le ${dateFr(jourSaisi(c.periodeDe))}` }] : []),
+    ...(jourSaisi(c.periodeA) !== null ? [{ cle: 'periodeA', valeur: c.periodeA, libelle: `Total dépensé : jusqu’au ${dateFr(jourSaisi(c.periodeA))}` }] : []),
+    ...(c.periodeToutes === true ? [{ cle: 'periodeToutes', valeur: 'oui', libelle: 'Total dépensé : toutes les factures' }] : []),
+    ...(c.negociation === true ? [{ cle: 'negociation', valeur: 'oui', libelle: 'En négociation : en cours' }] : []),
   ];
 }
 export function retirerCritereFournisseur(c, p) {
   switch (p.cle) {
     case 'fournisseur': return { ...c, fournisseurs: (c.fournisseurs ?? []).filter((v) => v !== p.valeur) };
-    case 'iban': case 'facturesDe': case 'facturesA': case 'surcoutDe': case 'surcoutA': return { ...c, [p.cle]: '' };
+    case 'iban': case 'facturesDe': case 'facturesA': case 'surcoutDe': case 'surcoutA': case 'periodeDe': case 'periodeA': return { ...c, [p.cle]: '' };
+    case 'periodeToutes': return { ...c, periodeToutes: false };
+    case 'negociation': return { ...c, negociation: false };
     default: return { ...c, etats: (c.etats ?? []).filter((e) => e !== p.valeur) };
   }
+}
+
+// ------------------------------------------------------------------ négociations (colonne « En négociation »)
+
+/** PR 1 du chantier « Négociations » (06/12/2026) : la colonne « En négociation » et son filtre « Négociations en cours » (mêmes gabarits que le surcoût). */
+export const TEXTE_NEGOCIATIONS_PAS_ENCORE_LUES = 'Les négociations ne sont pas encore lues : le filtre s’appliquera dans un instant.';
+export const TEXTE_NEGOCIATIONS_ECHEC = 'Les négociations n’ont pas pu être lues : le filtre « Négociations en cours » ne peut pas s’appliquer.';
+export const TEXTE_VIDE_NEGOCIATION = 'Aucun fournisseur en négociation.';
+export const TEXTE_VOIR_TOUS = 'Voir tous les fournisseurs';
+export const TEXTE_EXPORT_ATTENTE_NEGOCIATIONS = 'Les négociations sont en cours de lecture : l’export sera possible dans un instant.';
+export const TEXTE_NEGOCIATIONS_EN_LECTURE = 'Négociations en cours de lecture';
+export const TEXTE_INFO_NEGOCIATION = 'Articles de ce fournisseur à négocier ou en discussion : un clic « À négocier » sur un article, tant que le résultat n’est pas noté.';
+export const BULLES_NEGOCIATION = Object.freeze({
+  aucune: 'Aucun article en négociation chez ce fournisseur.',
+  echec: 'Pas disponible pour l’instant : les négociations n’ont pas pu être lues.',
+});
+
+/**
+ * La colonne « En négociation » : Map identifiant du fournisseur (texte) → { nombre, enRetard }, SEULEMENT pour les fournisseurs qui ont au moins un article à négocier ou en discussion.
+ * `totaux` : Map de `lireTotauxNegociations` (v_negociations_totaux : `nb_a_negocier` regroupe « À négocier » et « En discussion ») ; `lignes` : les lignes à négocier de v_negociations
+ * { fournisseur_id, etat, en_retard } (null quand cette lecture a échoué : le nombre reste, le trait de retard est simplement absent). Aucun calcul de règle : tout vient de la base.
+ */
+export function negociationsParFournisseur(totaux, lignes = null) {
+  const enRetard = new Set((lignes ?? []).filter((l) => l?.etat === 'a_negocier' && l.en_retard === true && l.fournisseur_id).map((l) => String(l.fournisseur_id)));
+  const r = new Map();
+  for (const [id, l] of totaux instanceof Map ? totaux : []) {
+    const nombre = Number(l?.nb_a_negocier);
+    if (Number.isInteger(nombre) && nombre > 0) r.set(String(id), { nombre, enRetard: enRetard.has(String(id)) });
+  }
+  return r;
+}
+
+/** L'entrée de menu « Négociations » : la MÊME liste, avec le filtre « Négociations en cours » (l'adresse décide du filtre). */
+export const ROUTE_NEGOCIATIONS = 'achatsfournisseurs/liste/negociations';
+/** Les segments d'une adresse du module (après `achatsfournisseurs`) : { valide, negociation, fiche }. `negociations` n'est JAMAIS pris pour un identifiant de fournisseur (un identifiant est un UUID). */
+export function lireAdresseFournisseurs(segs) {
+  const s = Array.isArray(segs) ? segs : [];
+  const negociation = s[1] === 'negociations';
+  const rang = negociation ? 2 : 1;
+  const fiche = s[rang] ? String(s[rang]) : null;
+  return { valide: s[0] === 'liste' && s.length <= rang + 1, negociation, fiche };
 }
 
 // ------------------------------------------------------------------ tri
@@ -274,6 +334,10 @@ export const CRITERES_TRI_FOURNISSEURS = Object.freeze([
   { id: 'derniere', libelle: 'Dernière facture', sens: 'desc' },
   // Idée 33 : le fournisseur qui coûte le plus en trop (au dernier prix) d'abord ; les lignes sans montant restent en dernier, dans les deux sens.
   { id: 'surcout', libelle: 'Surcoût sur un an', sens: 'desc' },
+  // Total dépensé : le fournisseur qui a le plus dépensé d'abord ; les lignes sans montant restent en dernier, dans les deux sens.
+  { id: 'total', libelle: 'Total dépensé', sens: 'desc' },
+  // Négociations (06/12/2026) : le fournisseur qui a le plus d'articles en négociation d'abord ; sans négociation ou nombre inconnu : en dernier, dans les deux sens. Critère de colonne seulement.
+  { id: 'negociation', libelle: 'En négociation', sens: 'desc', menu: false },
   // A39 : critères de colonne seulement (absents du menu « Trier par », sauf quand ils sont le critère courant). État : le plus à risque d'abord.
   { id: 'iban', libelle: 'IBAN', sens: 'asc', menu: false },
   { id: 'etat', libelle: 'État', sens: 'asc', menu: false },
@@ -293,20 +357,22 @@ export function lireTriFournisseurs(texte) {
 }
 
 /** Tri stable. `defaut` : l'ordre de `fournisseursDepuis` (inversable). Une valeur absente est rangée en dernier dans les deux sens. */
-export function trierFournisseurs(lignes, tri, valeurSurcout = () => null) {
+export function trierFournisseurs(lignes, tri, valeurSurcout = () => null, valeurTotal = () => null, valeurNegociation = () => null) {
   const signe = tri.sens === 'asc' ? 1 : -1;
   const cle = (l) => {
     switch (tri.critere) {
-      case 'nom': return l.nom?.trim() ? normaliser(l.nom) : null;
+      case 'nom': return (l.nomCourt || l.nom)?.trim() ? normaliser(l.nomCourt || l.nom) : null; // 062 : le tri suit ce qu'on voit
       case 'factures': return l.nbFactures;
       case 'derniere': return l.derniere;
       case 'surcout': return valeurSurcout(l) ?? null; // sans montant (F1 à F4) : en dernier
+      case 'total': return valeurTotal(l) ?? null; // montant non lu : en dernier
+      case 'negociation': { const n = valeurNegociation(l); return typeof n === 'number' && n > 0 ? n : null; } // aucun article en négociation, ou nombre inconnu : en dernier
       case 'iban': return l.montre?.iban ?? null;
       case 'etat': return l.etat ? rangEtat(l.etat) : null; // sans IBAN : en dernier
       default: return null;
     }
   };
-  if (!['nom', 'factures', 'derniere', 'surcout', 'iban', 'etat'].includes(tri.critere)) return tri.sens === 'asc' ? [...lignes] : [...lignes].reverse();
+  if (!['nom', 'factures', 'derniere', 'surcout', 'total', 'negociation', 'iban', 'etat'].includes(tri.critere)) return tri.sens === 'asc' ? [...lignes] : [...lignes].reverse();
   return lignes
     .map((l, i) => ({ l, i, k: cle(l) }))
     .sort((a, b) => {
@@ -330,3 +396,105 @@ export function texteCompteur(fournisseurs, visibles) {
   const partiel = visibles !== undefined && visibles !== n ? `${visibles} sur ` : '';
   return `${partiel}${n} fournisseur${n > 1 ? 's' : ''} · ${suspects} IBAN suspect${suspects > 1 ? 's' : ''} · ${aVerif} IBAN à vérifier`;
 }
+
+// ------------------------------------------------------------------ total dépensé (colonne « Total dépensé »)
+
+/** Les mots de la colonne. Le total ne compte que les factures ACCEPTÉES, HT, un avoir en négatif (la règle de « Dépensé » des autres écrans Achats : vue v_td_fournisseurs_factures). */
+export const TEXTE_INFO_TOTAL = 'Somme des montants HT des factures acceptées de ce fournisseur, avoirs déduits. Par défaut : les 12 derniers mois ; choisis « Toutes les factures » ou des dates dans l’entonnoir pour changer la période. Les factures non reliées à une fiche fournisseur ne sont pas comptées.';
+export const BULLE_TOTAL_NON_LU = 'Montants non lus : réessaie.';
+export const BULLE_TOTAL_NON_CALCULABLE = 'Montant manquant sur une facture : corrige-le dans la facture.';
+export const BULLE_TOTAL_TROP = 'Trop de factures pour calculer le total (plus de 20 000).';
+export const BULLE_TOTAL_BORNES = 'La date de début est après la date de fin : le total ne peut pas être calculé.';
+export const TEXTE_BORNES_TOTAL = 'La date de début est après la date de fin';
+export const TEXTE_TOTAL_EN_LECTURE = 'Montants en cours de lecture';
+export const TEXTE_12_MOIS = '12 derniers mois';
+export const TEXTE_TOUTES_FACTURES = 'toutes les factures';
+/** Bulle du ⓘ : des factures sans date lisible ne peuvent pas entrer dans une période (12 derniers mois ou dates choisies). */
+const bulleSansDate = (n) => `${n} facture${n > 1 ? 's' : ''} de ce fournisseur sans date lisible ${n > 1 ? 'ne sont pas comptées' : 'n’est pas comptée'} dans cette période : corrige la date dans la facture, ou choisis « Toutes les factures ».`;
+const bulleApres = (n) => `${n} facture${n > 1 ? 's' : ''} de ce fournisseur datée${n > 1 ? 's' : ''} après aujourd’hui ${n > 1 ? 'ne sont pas comptées' : 'n’est pas comptée'} dans cette période : vérifie la date dans la facture, ou choisis « Toutes les factures ».`;
+/** Bulle du ⓘ d'une case : factures laissées de côté (sans date lisible, ou datées après aujourd'hui) ; `c` = { sansDate, apres }. */
+export const bulleNonComptees = (c) => [c.sansDate > 0 ? bulleSansDate(c.sansDate) : '', c.apres > 0 ? bulleApres(c.apres) : ''].filter(Boolean).join(' ');
+export const TEXTE_TOTAL_PANNE = 'Les totaux dépensés n’ont pas pu être lus.';
+
+/** Période du total posée à l'envers (début après fin) : aucun total n'est calculé (« – ⓘ »), jamais un 0,00 € trompeur. */
+export const periodeInversee = (c) => { const du = jourSaisi(c?.periodeDe); const au = jourSaisi(c?.periodeA); return du !== null && au !== null && du > au; };
+
+/**
+ * La période réellement comptée par la colonne « Total dépensé » : { mode: 'choisie' | 'toutes' | 'defaut', de, a } (de / a : AAAA-MM-JJ ou '').
+ * Des dates choisies dans l'entonnoir remplacent tout ; sinon « Toutes les factures » (choix explicite) ; sinon, PAR DÉFAUT, les 12 derniers mois glissants (aujourd'hui − 12 mois à aujourd'hui, heure de Paris).
+ */
+export function periodeTotalEffective(c, quand = new Date()) {
+  const du = jourSaisi(c?.periodeDe);
+  const au = jourSaisi(c?.periodeA);
+  if (du || au) return { mode: 'choisie', de: du ?? '', a: au ?? '' };
+  if (c?.periodeToutes === true) return { mode: 'toutes', de: '', a: '' };
+  const aujourdhui = dateJourFichier(quand);
+  return { mode: 'defaut', de: moisAvant(aujourdhui, 12), a: aujourdhui };
+}
+
+/** « 12 derniers mois » (défaut), « toutes les factures » (choix explicite) ou « du 01/12/2025 au 06/12/2026 » (une seule borne : « depuis le … » ou « jusqu’au … »). */
+export function textePeriodeTotal(c, quand = new Date()) {
+  const p = periodeTotalEffective(c, quand);
+  if (p.mode === 'defaut') return TEXTE_12_MOIS;
+  if (p.mode === 'toutes') return TEXTE_TOUTES_FACTURES;
+  if (p.de && p.a) return `du ${dateFr(p.de)} au ${dateFr(p.a)}`;
+  if (p.de) return `depuis le ${dateFr(p.de)}`;
+  return `jusqu’au ${dateFr(p.a)}`;
+}
+
+const arrondi2 = (n) => Math.round(n * 100) / 100; // même arrondi que tableauachats/fournisseurs.js (total_ht)
+
+/**
+ * Le total dépensé de chaque fournisseur : somme des `montant_ht` des factures données (déjà acceptées, avoirs en négatif), dans la période (bornes comprises, sur le jour de
+ * `date_ref`). Rend une Map identifiant du fournisseur (texte) → total arrondi au centime, ou null si un montant de ce fournisseur ne se lit pas (jamais un 0 inventé).
+ * Un fournisseur sans facture sur la période n'est pas dans la Map (l'écran écrit alors 0 €). Sans date lisible, une facture n'entre pas dans une période posée.
+ */
+export function totauxDepenses(factures, { periodeDe = '', periodeA = '', futur = false } = {}) {
+  const du = jourSaisi(periodeDe);
+  const au = jourSaisi(periodeA);
+  const somme = new Map();
+  const apres = new Map(); // fournisseur → nombre de factures datées après la borne de fin « aujourd'hui » (période par défaut seulement)
+  const sansDate = new Map(); // fournisseur → nombre de factures laissées de côté faute de date lisible (seulement quand une période est posée)
+  for (const f of factures ?? []) {
+    if (f?.fournisseur_id === null || f?.fournisseur_id === undefined || f.fournisseur_id === '') continue;
+    const id = String(f.fournisseur_id);
+    if (du || au) {
+      const jour = /^(\d{4}-\d{2}-\d{2})/.exec(String(f.date_ref ?? ''))?.[1] ?? null;
+      if (!jour) { sansDate.set(id, (sansDate.get(id) ?? 0) + 1); continue; }
+      if (au && jour > au) { if (futur) apres.set(id, (apres.get(id) ?? 0) + 1); continue; }
+      if (du && jour < du) continue;
+    }
+    const m = f.montant_ht === null || f.montant_ht === undefined || f.montant_ht === '' ? NaN : Number(f.montant_ht);
+    if (!Number.isFinite(m) || somme.get(id) === null) { somme.set(id, null); continue; }
+    somme.set(id, (somme.get(id) ?? 0) + m);
+  }
+  const rendu = new Map([...somme].map(([id, t]) => [id, t === null ? null : arrondi2(t)]));
+  rendu.sansDate = sansDate;
+  rendu.apres = apres;
+  return rendu;
+}
+
+/** Totaux sur la période de la colonne (voir periodeTotalEffective) : 12 derniers mois par défaut, dates choisies, ou toutes les factures. */
+export const totauxPeriode = (factures, criteres, quand = new Date()) => {
+  const p = periodeTotalEffective(criteres, quand);
+  return totauxDepenses(factures, { periodeDe: p.de, periodeA: p.a, futur: p.mode === 'defaut' }); // une date de fin posée par l'utilisateur n'est pas un « futur » à signaler
+};
+
+/**
+ * Ce que montre la case d'un fournisseur : { etat: 'lecture' | 'non-lu' | 'trop' | 'bornes' | 'non-calculable' | 'montant', montant }.
+ * `totaux` : undefined (en lecture), 'panne' ou null (lecture en échec), 'trop' (plafond de pages), 'bornes' (période à l'envers) ou la Map de totauxDepenses.
+ */
+export function celluleTotal(totaux, fournisseurId) {
+  if (totaux === undefined) return { etat: 'lecture', montant: null };
+  if (totaux === 'trop' || totaux === 'bornes') return { etat: totaux, montant: null };
+  if (!(totaux instanceof Map)) return { etat: 'non-lu', montant: null };
+  const id = String(fournisseurId ?? '');
+  const apres = totaux.apres?.get(id) ?? 0;
+  const sansDate = totaux.sansDate?.get(id) ?? 0; // factures non comptées faute de date lisible (le ⓘ de la case le dit)
+  if (!totaux.has(id)) return { etat: 'montant', montant: 0, sansDate, apres };
+  const t = totaux.get(id);
+  return t === null ? { etat: 'non-calculable', montant: null } : { etat: 'montant', montant: t, sansDate, apres };
+}
+
+/** Le montant d'un fournisseur pour le tri, le fichier : un nombre, ou null si non lu / non calculable / en lecture. */
+export const valeurTotal = (totaux, fournisseurId) => celluleTotal(totaux, fournisseurId).montant;

@@ -162,6 +162,42 @@
 .af-fiche-bas { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: var(--esp-5); min-height: var(--h-ctrl); }
 .af-fiche-bas:empty { display: none; } /* fiche en lecture seule, sans aucun bouton : pas de trou */
 
+/* ---- Fiche fournisseur harmonisée sur la fiche Organisation (05/12/2026, dessins validés par Jérôme) : en-tête (pastille, titre, boutons en haut à droite), colonne de gauche en blocs
+   repliables Résumé / Détails / Historique des IBAN, colonne de droite « À négocier » et « Payé en trop ». Que des jetons (thème clair et sombre). Deux colonnes seulement quand la fiche est assez
+   large (écran Fournisseurs, onglet d'un fournisseur) ; dans le volet étroit de Factures, une seule colonne (les blocs de droite viennent dessous). */
+.ff { container-type: inline-size; }
+.ff-tete { display: flex; align-items: center; gap: var(--esp-6); flex-wrap: wrap; }
+.ff-avatar { flex: none; }
+.ff-titre { flex: 1 1 220px; min-width: 0; display: flex; flex-direction: column; gap: var(--esp-1); }
+.ff-titre h2 { margin: 0; font: var(--poids-moyen) var(--fs-page)/1.2 var(--police-titre); letter-spacing: -.03em; overflow-wrap: anywhere; }
+.ff-titre p { margin: 0; }
+.ff-actions { display: flex; align-items: center; justify-content: flex-end; gap: var(--esp-3); flex-wrap: wrap; margin-inline-start: auto; }
+.ff-actions .af-fiche-bas { min-height: 0; gap: var(--esp-3); }
+.ff-grille { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--esp-6); align-items: start; }
+.ff-gauche, .ff-droite { min-width: 0; display: flex; flex-direction: column; }
+.ff-gauche > .bloc-repliable:first-of-type { margin-block-start: 0; } /* entre deux blocs : l'espace commun (--espace-blocs) ; la colonne de droite ne perd sa marge du haut qu'en deux colonnes (ci-dessous) */
+.ff-bloc .af-fiche-dl { border: 0; border-radius: 0; overflow: visible; }
+.ff .af-fiche-ligne { grid-template-columns: 96px minmax(0, 1fr); padding-inline: 0; }
+.ff-note { padding: var(--esp-4) var(--esp-5); border: 1px solid var(--bordure); border-radius: var(--rayon); background: var(--panneau2); }
+.ff [data-role='historique-iban-bloc'] .bloc-repliable-resume { color: var(--texte2); }
+.ff .af-histo { border: 0; border-radius: 0; }
+.ff .af-histo li { padding-inline: 0; }
+/* « + Ajouter » sous les agences (même lien jaune que les adresses de l'organisation, classe commune .prop-vide). */
+.af-agences-bloc { display: flex; flex-direction: column; align-items: flex-start; gap: var(--esp-1); min-width: 0; }
+/* La case « Fournisseur de test » du menu « … ». */
+.ff-menu-case { display: flex; align-items: center; gap: var(--esp-3); }
+.ff-case { flex: none; display: inline-grid; place-items: center; width: 16px; height: 16px; border: 1px solid var(--bordure-forte); border-radius: var(--rayon-petit); }
+.ff-menu-case[aria-checked='true'] .ff-case { background: var(--accent); border-color: var(--accent); color: var(--sur-accent); }
+@container (min-width: 760px) {
+  .ff-grille { grid-template-columns: minmax(0, 5fr) minmax(0, 6fr); gap: var(--esp-8); }
+  .ff-droite > .bloc-repliable:first-child { margin-block-start: 0; } /* les deux colonnes commencent à la même hauteur */
+}
+@container (max-width: 759px) {
+  .ff-grille { row-gap: 0; } /* une colonne : l'espace entre la colonne de gauche et « À négocier » est celui des blocs (30 px), pas un double */
+  .ff-titre h2 { font-size: var(--fs-section); }
+  .ff-actions { width: 100%; margin-inline-start: 0; justify-content: flex-start; }
+}
+
 /* ---------------------------------------------------------------- pages de l'appli : tableau de bord et réglages */
 .af-page { max-width: 1180px; width: 100%; box-sizing: border-box; margin: 0 auto; padding: var(--esp-9) var(--esp-9) 54px; display: flex; flex-direction: column; gap: var(--esp-8); }
 .af-page-tete { display: flex; align-items: center; gap: var(--esp-8); flex-wrap: wrap; }
@@ -269,7 +305,9 @@
 .af-liste-ibans li { display: flex; flex-wrap: wrap; align-items: center; gap: var(--esp-2) var(--esp-3); padding-top: var(--esp-2); border-top: 1px solid var(--bordure); }
 
 /* PR A18 : fiche fournisseur modifiable (crayon de chaque agence, « Modifier » grisé avec sa bulle) et onglet Articles en deux parties. */
-.af-agences { display: inline; overflow-wrap: anywhere; }
+.af-agences { display: flex; flex-direction: column; gap: var(--esp-1); min-width: 0; overflow-wrap: break-word; } /* une agence par ligne ; un mot n'est coupé que s'il est plus long que la ligne */
+.af-agence { display: block; }
+.af-libelle-suite { display: block; margin-top: 2px; color: var(--texte2); font-size: var(--fs-petit, 12px); overflow-wrap: break-word; }
 .af-crayon { display: inline-flex; align-items: center; justify-content: center; width: 28px; height: 28px; margin-left: var(--esp-1); padding: 0; border: 0; border-radius: var(--rayon-petit); background: none; color: var(--texte2); vertical-align: middle; cursor: pointer; }
 .af-crayon:hover, .af-crayon:focus-visible { color: var(--texte); background: var(--survol); }
 .af-fiche[data-mode='modification'] .af-crayon { visibility: hidden; } /* en modification, la mise en page ne bouge pas : le crayon garde sa place, invisible */
@@ -279,3 +317,12 @@
 .af-siret-fige { display: inline-flex; align-items: center; gap: var(--esp-2); overflow-wrap: anywhere; }
 /* A46 : l'adresse d'une agence (lue sur une de ses factures), sous son nom ; rien quand elle n'est pas connue. */
 .af-adresse-agence { display: block; margin: 2px 0 var(--esp-2); font-size: var(--fs-petit); font-weight: var(--poids-normal); overflow-wrap: anywhere; }
+
+/* 062 (nom court, 06/12/2026) : champ à longueur limitée de la fiche : compteur « N / max » DANS le champ, aide, avertissement non bloquant, champ grisé avec sa raison. Couleurs par variables. */
+.af-champ-groupe { display: block; }
+.af-champ-avec-compteur { position: relative; display: block; }
+.af-champ-avec-compteur .af-champ-fiche { padding-right: 4.5rem; }
+.af-champ-compteur { position: absolute; right: var(--esp-4); top: 50%; transform: translateY(-50%); font-size: var(--fs-petit); color: var(--texte2); pointer-events: none; }
+.af-champ-aide, .af-champ-avertissement { display: block; margin-top: var(--esp-2); font-size: var(--fs-petit); }
+.af-champ-avertissement { padding: var(--esp-2) var(--esp-3); border-radius: var(--rayon); border: 1px solid var(--bordure-champ); background: var(--panneau2); color: var(--texte); }
+.af-champ-fiche:disabled { opacity: .7; cursor: not-allowed; }

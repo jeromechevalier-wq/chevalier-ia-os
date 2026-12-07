@@ -138,7 +138,7 @@ test('NS7 base sans 053 : la porte répond « pas installé » ; la note seule d
   for (const e of [Object.assign(new Error('x'), { codeServeur: 'pas_installe' }), Object.assign(new Error('x'), { code: 'pas_installe' })]) {
     await assert.rejects(noterSuivi({ decision_id: 'd1', note: 'x' }, actions(e)), (r) => r.code === 'pas_installe' && r.message === MESSAGE_SUIVI_PAS_INSTALLE);
   }
-  assert.equal(MESSAGE_SUIVI_PAS_INSTALLE, 'La note seule n’est pas encore installée dans la base de cette maison. Ta note n’est pas perdue : choisis un résultat pour l’enregistrer avec lui, ou réessaie plus tard.');
+  assert.equal(MESSAGE_SUIVI_PAS_INSTALLE, 'La note seule n’est pas encore installée dans la base de cette maison. Ta note n’est pas perdue : décoche la case pour l’enregistrer avec un prix, ou réessaie plus tard.');
   assert.ok(!MESSAGE_SUIVI_PAS_INSTALLE.includes('accepter'), 'la phrase de `geste` parle d’accepter le nouveau prix : fausse ici');
   assert.ok(MESSAGE_PAS_INSTALLE.includes('accepter le nouveau prix'), 'l’autre phrase reste celle des autres gestes');
   const refus = Object.assign(new Error('La ligne a changé'), { code: 'decision_changee' });

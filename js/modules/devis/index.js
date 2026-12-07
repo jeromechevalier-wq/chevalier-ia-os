@@ -116,8 +116,9 @@ export function arreter() {
 }
 
 /** Recherche globale de la barre supérieure : numéro, client, affaire. Un résultat ouvre le devis. */
-export function rechercher(saisie) {
-  return rechercherDevis(saisie);
+export const typesRecherche = ['Devis'];
+export function rechercher(saisie, options) {
+  return rechercherDevis(saisie, options);
 }
 
 /** Page Réglages > Déploiement : les lignes du module Devis et leur contrôle (données déjà lues par le module). */

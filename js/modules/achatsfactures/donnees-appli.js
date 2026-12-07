@@ -37,7 +37,7 @@ export function creerDonneesAppli({ client, actions }) {
   // A53 : la fiche fournisseur commune, branchée sur les lectures de l'application Factures (les mêmes qu'avant).
   const fiche = creerDonneesFiche({ client, actions, chargerIbansConfirmes: factures.chargerIbansConfirmes, chargerFactures: factures.chargerFactures,
     chargerIbansFaux: factures.chargerIbansFaux, objetsModeEmploi: Object.values(OBJET_DU_VOLET) });
-  const { lireFournisseurs, lireModeEmploi, gestesIban, lireSurcoutFournisseur, lireSurcoutMois, lireDetailSurcout, lireNegociation, peutModifierFiches, enregistrerFournisseur, enregistrerEssai, enregistrerAgence, ajouterAgence } = fiche;
+  const { lireFournisseurs, lireModeEmploi, gestesIban, lireSurcoutFournisseur, lireSurcoutMois, lireDetailSurcout, lireNegociation, gestesNegociation, peutModifierFiches, enregistrerFournisseur, enregistrerEssai, enregistrerAgence, ajouterAgence } = fiche;
 
   /** Chantiers non archivés, par nom. Lecture coupée par le plafond : erreur (jamais une liste tronquée présentée comme complète). */
   async function lireChantiers() {
@@ -79,7 +79,7 @@ export function creerDonneesAppli({ client, actions }) {
   /** Articles de référence, par nom. Lecture coupée par le plafond : erreur (jamais une liste tronquée présentée comme complète). */
   async function lireReferences() {
     const r = await valeur(client).lire(TABLE_REFERENCES, { colonnes: COLONNES_REFERENCES, tri: ['nom', 'id'] });
-    if (r.tronque) throw new Error(r.message || 'Liste des articles de référence incomplète.');
+    if (r.tronque) throw new Error(r.message || 'Liste des articles internes incomplète.');
     return r.lignes;
   }
   /** Les mêmes actions que le module Articles (corps identiques) : webhook chez Supabase, porte ailleurs. Réponse `{ ok, article_reference_id }`. */
@@ -87,7 +87,7 @@ export function creerDonneesAppli({ client, actions }) {
   const renommerReference = (id, nom) => valeur(actions).appelerActionMetier('renommer_reference', { article_reference_id: id, nom: nomRange(nom) });
 
   return {
-    lireFournisseurs, lireChantiers, lireArticles, lireModeEmploi, lireSurcoutFournisseur, lireSurcoutMois, lireDetailSurcout, lireNegociation, creerFournisseur, creerChantier, gestesIban, gestesFournisseur, enregistrerChantier, chargerFactures: factures.chargerFactures,
+    lireFournisseurs, lireChantiers, lireArticles, lireModeEmploi, lireSurcoutFournisseur, lireSurcoutMois, lireDetailSurcout, lireNegociation, gestesNegociation, creerFournisseur, creerChantier, gestesIban, gestesFournisseur, enregistrerChantier, chargerFactures: factures.chargerFactures,
     peutModifierFiches, enregistrerFournisseur, enregistrerEssai, enregistrerAgence, ajouterAgence, lireReferences, creerReference, renommerReference,
   };
 }

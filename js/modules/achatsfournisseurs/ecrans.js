@@ -3,10 +3,13 @@
 // Module Achats « Fournisseurs » (24/11/2026) : réservé à un seul compte (`seulJerome`, js/os/registre.js). Les fournisseurs et leurs IBAN sont LUS dans la base de l'espace ;
 // confirmer ou révoquer un IBAN passe par les actions métier (ticket à usage unique). Routes : achatsfournisseurs/liste, et achatsfournisseurs/liste/<identifiant> pour la fiche d'un fournisseur (A67). Aucune donnée dans Firebase.
 import { vider } from '../../os/ui.js';
-import { naviguer } from '../../os/router.js';
-import { rendreEcran } from './ecran.js';
+import { naviguer, remplacerAdresse } from '../../os/router.js';
+import { MODE_EMULATEURS } from '../../os/firebase.js';
+import { rendreEcran, lireAdresseFournisseurs, ROUTE_LISTE, ROUTE_NEGOCIATIONS } from './ecran.js';
+import { ongletsPossibles } from '../achatscommun/onglets-possibles.js';
 import { reglagesExportFournisseurs, fichierFournisseurs } from './export.js';
 import { zoneSauvegardesAchats } from '../achatscommun/sauvegarde.js';
+import { posteDeFournisseur } from '../achatscommun/onglet-fournisseur-liens.js';
 
 // Feuille de style propre au module, ajoutée au premier affichage (index.html reste inchangé).
 // A53 (29/11/2026) : la fiche d'un fournisseur est LA fiche commune des Achats ; sa mise en page (classes af-…) est dans css/achatsfactures-appli.css, chargée ici aussi
@@ -36,20 +39,42 @@ function quitter() {
 
 // A67 : #/achatsfournisseurs/liste/<identifiant> ouvre la fiche d'un fournisseur. Quand seule la fiche change (ouverte, refermée par « retour »), l'écran déjà monté
 // n'est pas redessiné : il reçoit l'adresse (montrerFiche) et garde sa recherche, ses filtres et son tri.
-export function afficher(conteneur, segs) {
-  if (segs[0] !== 'liste' || segs.length > 2) {
+// Onglets à deux niveaux (05/12/2026) : avec la coque d'onglets (`ctx.poste`), un clic de ligne ouvre l'onglet du fournisseur (le même que depuis Factures ou Négociations) et l'ancienne
+// adresse `liste/<id>` y mène aussi ; sans coque, la fiche s'ouvre dans la page comme avant (repli : rien n'est perdu).
+export function afficher(conteneur, segs, ctx = {}) {
+  // Crochet de test (émulateurs seulement, comme window.__facturesAncienne) : `window.__fournisseursAncienne = true` rejoue l'ANCIENNE fiche dans la page (code gardé en repli) pour ses tests.
+  const poste = MODE_EMULATEURS && window.__fournisseursAncienne === true ? null : (ctx?.poste ?? null);
+  // `liste/negociations[/<id>]` : la même liste, filtrée « Négociations en cours » (entrée de menu « Négociations ») ; `liste[/<id>]` : sans ce filtre. `negociations` n'est jamais un fournisseur.
+  const { valide, negociation, fiche } = lireAdresseFournisseurs(segs);
+  if (!valide) {
     naviguer('achatsfournisseurs/liste', { remplacer: true });
     return quitter;
   }
-  const fiche = segs[1] || null;
+  if (fiche && poste?.ouvrirOnglet && ongletsPossibles()) {
+    // Ancienne adresse d'une fiche avec la coque : la liste se monte ici, l'adresse redevient celle de la liste, PUIS l'onglet du fournisseur s'ouvre (jamais de redirection d'un module à l'autre
+    // pendant l'affichage : elle laissait un onglet « Fournisseurs » piégé et écrasait la fonction d'arrêt de l'écran).
+    quitter();
+    vider(conteneur);
+    ajouterFeuille();
+    const monte = rendreEcran(conteneur, { poste, negociation });
+    montee = monte;
+    remplacerAdresse(negociation ? ROUTE_NEGOCIATIONS : ROUTE_LISTE);
+    setTimeout(() => {
+      if (montee !== monte) return; // l'écran a déjà été quitté
+      try { poste.ouvrirOnglet(posteDeFournisseur(fiche, null)); } catch (e) { console.warn('Fournisseurs : onglet non ouvert', e?.message); }
+    }, 0);
+    conteneur.scrollTop = 0;
+    return quitter;
+  }
   if (montee?.montrerFiche && montee.page && conteneur.firstChild === montee.page) {
     montee.montrerFiche(fiche);
+    montee.regler?.(negociation); // le filtre de l'adresse, sans remonter l'écran (recherche, autres filtres et défilement gardés)
     return quitter;
   }
   quitter();
   vider(conteneur);
   ajouterFeuille();
-  montee = rendreEcran(conteneur, { ficheInitiale: fiche });
+  montee = rendreEcran(conteneur, { ficheInitiale: fiche, poste, negociation });
   conteneur.scrollTop = 0;
   return quitter;
 }

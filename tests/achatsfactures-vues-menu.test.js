@@ -122,16 +122,17 @@ test('P3.6 adresses : vueDeAdresse lit les anciennes et les nouvelles ; les anci
   assert.ok(/liste/.test(index) && /examiner/.test(index));
 });
 
-test('P3.7 le menu n’a pas changé à l’œil : les 4 rubriques et 10 entrées d’aujourd’hui, le champ « vue » est le seul ajout', () => {
+test('P3.7 le menu n’a pas changé à l’œil : les 4 rubriques et leurs 11 entrées (l’ancien écran Négociations gardé le temps des essais), le champ « vue » est le seul ajout', () => {
   const b = blocsDuMenu(ACHATS)[0];
   assert.deepEqual(b.titres, ['Contrôler ce qu’on paie', 'Surveiller les prix', 'Références', 'Pilotage']);
   const resume = (e) => ({ libelle: e.libelle, chemin: e.chemin ?? null, icone: e.icone, bientot: e.bientot === true, compteur: e.compteur ? { cle: e.compteur.cle, couleur: e.compteur.couleur, texte: e.compteur.texte } : null });
   assert.deepEqual(b.sections.flat().map(resume), [
     { libelle: 'Factures à contrôler', chemin: 'achatsfactures/liste/a-examiner', icone: 'file-text', bientot: false, compteur: { cle: 'achats.factures-a-examiner', couleur: 'jaune', texte: 'à examiner' } },
     { libelle: 'BL et factures à rapprocher', chemin: null, icone: 'arrow-right-left', bientot: true, compteur: null },
-    { libelle: 'Hausses de prix', chemin: 'tableauachats/tableau/hausses', icone: 'arrow-up', bientot: false, compteur: { cle: 'achats.hausses-a-traiter', couleur: 'jaune', texte: 'hausses à traiter' } },
-    { libelle: 'Négociations', chemin: 'tableauachats/negociations', icone: 'handshake', bientot: false, compteur: { cle: 'achats.negociations-a-traiter', couleur: 'jaune', texte: 'négociations à traiter' } },
-    { libelle: 'Articles à grouper', chemin: 'achatsarticles/liste/suggestions', icone: 'tag', bientot: false, compteur: { cle: 'achats.articles-suggestions', couleur: 'gris', texte: undefined } },
+    { libelle: 'Hausses de prix', chemin: 'tableauachats/tableau/hausses', icone: 'arrow-up', bientot: false, compteur: { cle: 'achats.hausses-a-traiter', couleur: 'jaune', texte: 'hausses à décider' } },
+    { libelle: 'Négociations', chemin: 'achatsfournisseurs/liste/negociations', icone: 'handshake', bientot: false, compteur: { cle: 'achats.negociations-a-traiter', couleur: 'jaune', texte: 'négociations à traiter' } },
+    { libelle: 'Négociations (ancien écran)', chemin: 'tableauachats/negociations', icone: 'handshake', bientot: false, compteur: null },
+    { libelle: 'Articles à rapprocher', chemin: 'achatsarticles/liste/suggestions', icone: 'tag', bientot: false, compteur: { cle: 'achats.articles-suggestions', couleur: 'gris', texte: undefined } },
     { libelle: 'Fournisseurs', chemin: 'achatsfournisseurs/liste', icone: 'building-2', bientot: false, compteur: null },
     { libelle: 'Chantiers', chemin: 'achatschantiers/liste', icone: 'folder-kanban', bientot: false, compteur: null },
     { libelle: 'Tous les articles', chemin: 'achatsarticles/liste', icone: 'tag', bientot: false, compteur: null },

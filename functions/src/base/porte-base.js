@@ -27,11 +27,13 @@ import {
 } from './porte-requetes.js';
 import { ErreurConnexionBase } from './cloudsql.js';
 import { originesSite } from '../securite/maison.js';
+import { nomsSecretsPorte } from '../securite/environnements.js';
 
 const originesDuSite = () => originesSite();
 
-export const NOM_SECRET_PORTE = 'BASE_PORTE';
-export const NOM_SECRET_N8N = 'BASE_PORTE_N8N';
+// Noms des secrets de la porte : production par défaut (rien ne change), le serveur de test passe les siens (BASE_PORTE_TEST…, securite/environnements.js) à la fabrique du lecteur.
+export const NOM_SECRET_PORTE = nomsSecretsPorte('production').porte;
+export const NOM_SECRET_N8N = nomsSecretsPorte('production').n8n;
 export const DUREE_CACHE_CONFIG_MS = 60_000;
 export const DUREE_CACHE_CATALOGUE_MS = 300_000;
 export const DUREE_LIEN_MAX_S = 600;
@@ -87,10 +89,10 @@ export const LECTURES_NAVIGATEUR = Object.freeze([
   'v_factures_test', // A64 (036) : les factures de test (marquées, ou d'un fournisseur de test)
   'v_td_articles_poids', // A75 (035) : « Poids € » des articles (achats sur 12 mois, classe A / B / C), calculé par la base
   'v_refus_rapprochements', // 040 : les paires refusées en cours (qui, quand, par où), pour la pastille « Refusé par … » (pas pour l'assistant)
-  // 043 (idée 13) : les hausses traitées. État de chaque article (prix, en hausse, décision en cours, à traiter) pour la zone de décision des cartes de
+  // 043 (idée 13) : les hausses traitées. État de chaque article (prix, en hausse, décision en cours, à décider) pour la zone de décision des cartes de
   // « Prix et hausses » ; l'historique des décisions (export du module). v_hausses_a_traiter (compteur du menu) sera ouverte par la PR du menu, qui la lit.
   'v_hausses_etat', 'v_decisions_hausses',
-  // 044 (plan C8) : ouvertes AVANT les écrans de C8-2 (qui les liront) : le compteur du menu et la pastille « À traiter » (v_hausses_a_traiter), les chiffres
+  // 044 (plan C8) : ouvertes AVANT les écrans de C8-2 (qui les liront) : le compteur du menu et la pastille « À décider » (v_hausses_a_traiter), les chiffres
   // des cartes et le surcoût calculés par la base (v_hausses_cartes), la période des Achats de l'espace (v_reglages_achats : une ligne, 12 ou 24 mois).
   'v_hausses_a_traiter', 'v_hausses_cartes', 'v_reglages_achats',
   // 047 (C12, 01/12/2026) : « ⓘ voir le calcul » du surcoût en deux montants : les chiffres par article (carte, bulle, fenêtre du groupe) et les achats un par un
@@ -114,6 +116,9 @@ export const LECTURES_NAVIGATEUR = Object.freeze([
   'v_discussions', 'v_discussions_resultats',
   // 053 (note de suivi, 03/12/2026) : la note seule d'une ligne « à négocier » ou « en discussion » (décision, facture d'origine, note, date, personne), lue par achatscommun/a-negocier-donnees.js.
   'v_discussions_suivi',
+  // 063 (journal des négociations, 06/12/2026) : l'historique d'une négociation (contacts, notes, résultats), lu par achatscommun/negociation-fournisseur-donnees.js. La table journal_negociation
+  // n'est JAMAIS lue en direct. Pas pour l'assistant (aucun outil ne la lit).
+  'v_journal_negociation',
   // 055-056 (module Courrier, PR 2 et 3 du 03/12/2026) : les vues des écrans du Courrier (pièces avec leur proposition et leur tri, compteurs, règles et leur bilan, bandeau
   // « boîte non lue », étiquettes, e-mails sans pièce). Jamais une table courrier_* en direct (le tri et les règles passent par /action).
   'v_courrier', 'v_courrier_compteurs', 'v_courrier_regles_etat', 'v_courrier_bandeau', 'v_courrier_etiquettes', 'v_courrier_sans_piece_mois',
@@ -156,7 +161,7 @@ export const RPC_ASSISTANT = Object.freeze(['demander_ticket_n8n']);
 // A1 (022, 023) : decider_facture et personne_id ne sont jamais pour n8n (une personne décide) ; fermer_voie_n8n et rouvrir_voie_n8n sont des fonctions d'installation.
 // A31 (024) : confirmer_iban_alerte (« L'IBAN est exact » malgré l'avertissement d'un IBAN suspect) : une personne seulement, par /action.
 // A57 (030) : annuler_refus_suggestion (le retour en arrière juste après un refus) est un geste d'une personne, jamais pour n8n.
-export const RPC_INTERDITES_N8N = Object.freeze(['poser_socle', 'poser_reflet', 'revoquer_iban_type', 'declarer_iban_faux', 'modifier_fournisseur', 'modifier_agence', 'ajouter_agence',
+export const RPC_INTERDITES_N8N = Object.freeze(['poser_socle', 'poser_reflet', 'revoquer_iban_type', 'declarer_iban_faux', 'modifier_fournisseur', 'modifier_article_fournisseur', 'modifier_agence', 'ajouter_agence',
   'decider_facture', 'personne_id', 'fermer_voie_n8n', 'rouvrir_voie_n8n', 'confirmer_iban_alerte',
   // A48 et A49 (028) : saisir un IBAN à la main et créer un fournisseur : des gestes d'une personne, jamais par /rpc pour n8n.
   'saisir_iban', 'creer_fournisseur', 'enregistrer_iban_saisi', 'defaire_groupe',
@@ -360,14 +365,14 @@ export const refusEssaiABlancImpossible = () => new ErreurPorte(400, 'essai_a_bl
  * Lecteur avec cache court. `lireSecret(nom)` : async → texte. Un ÉCHEC est aussi gardé `dureeMs` (cache négatif, relecture Fable du 26/11/2026) :
  * dans une maison sans base (le secret n'existe pas), la fonction est publique et ne doit pas interroger Secret Manager à chaque requête.
  */
-export function creerLecteurConfiguration({ lireSecret, maintenant = Date.now, dureeMs = DUREE_CACHE_CONFIG_MS }) {
+export function creerLecteurConfiguration({ lireSecret, nomSecret = NOM_SECRET_PORTE, maintenant = Date.now, dureeMs = DUREE_CACHE_CONFIG_MS }) {
   let cache = null; // { valeur } ou { erreur }, avec expire
   return async function lire() {
     const t = maintenant();
     if (cache && cache.expire > t) { if (cache.erreur) throw cache.erreur; return cache.valeur; }
     try {
       let texte;
-      try { texte = await lireSecret(NOM_SECRET_PORTE); } catch { throw new ConfigurationAbsente('secret introuvable'); }
+      try { texte = await lireSecret(nomSecret); } catch { throw new ConfigurationAbsente('secret introuvable'); }
       const valeur = validerConfiguration(texte);
       cache = { valeur, expire: t + dureeMs };
       return valeur;
@@ -379,14 +384,14 @@ export function creerLecteurConfiguration({ lireSecret, maintenant = Date.now, d
   };
 }
 
-/** Clé de n8n (secret BASE_PORTE_N8N) avec le même cache. Clé absente ou trop courte : lève (n8n est alors refusé). */
-export function creerLecteurCleN8n({ lireSecret, maintenant = Date.now, dureeMs = DUREE_CACHE_CONFIG_MS }) {
+/** Clé de n8n (secret BASE_PORTE_N8N par défaut ; `nomSecret` pour la porte de test) avec le même cache. Clé absente ou trop courte : lève (n8n est alors refusé). */
+export function creerLecteurCleN8n({ lireSecret, nomSecret = NOM_SECRET_N8N, maintenant = Date.now, dureeMs = DUREE_CACHE_CONFIG_MS }) {
   let cache = null; // succès ou échec, gardé dureeMs (cache négatif)
   return async function lire() {
     const t = maintenant();
     if (cache && cache.expire > t) { if (cache.erreur) throw cache.erreur; return cache.valeur; }
     let valeur;
-    try { valeur = String(await lireSecret(NOM_SECRET_N8N)).trim(); } catch { valeur = ''; }
+    try { valeur = String(await lireSecret(nomSecret)).trim(); } catch { valeur = ''; }
     if (valeur.length < 32) {
       const erreur = new ConfigurationAbsente('clé n8n absente ou trop courte');
       cache = { erreur, expire: t + dureeMs };

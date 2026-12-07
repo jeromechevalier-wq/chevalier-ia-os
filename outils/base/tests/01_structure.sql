@@ -148,7 +148,7 @@ begin
   select string_agg(c.relname || '.' || a.attname, ', ') into v_liste
     from pg_attribute a join pg_class c on c.oid = a.attrelid
    where c.relnamespace = 'public'::regnamespace and c.relkind = 'r' and a.attnum > 0 and not a.attisdropped
-     and a.attname ~ '_id$' and a.attname not in ('espace_id', 'decide_par_id', 'confirme_par_id', 'revoque_par_id', 'qui_id', 'saisi_par_id', 'conteste_par_id', 'contacte_par_id', 'note_suivi_par_id',
+     and a.attname ~ '_id$' and a.attname not in ('espace_id', 'decide_par_id', 'confirme_par_id', 'revoque_par_id', 'qui_id', 'saisi_par_id', 'conteste_par_id', 'contacte_par_id', 'note_suivi_par_id', 'auteur_id',
                                                    'workflow_id', 'execution_id', 'enregistrement_id')
      and a.atttypid = 'uuid'::regtype
      and not exists (select 1 from pg_constraint k where k.conrelid = c.oid and k.contype = 'f' and a.attnum = any (k.conkey));

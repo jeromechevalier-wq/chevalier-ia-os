@@ -7,7 +7,7 @@
 // tests/e2e/achatsfactures-appli.spec.js (I16, adresse .supabase.co inventée) et tests/actions-metier.test.js (I16).
 import { fileURLToPath } from 'node:url';
 import { readFile } from 'node:fs/promises';
-import { test, expect, connecter, allerA, attendreCalme, ecrireDocument, estTelephone, ouvrirSectionReglages } from './outils.js';
+import { test, expect, connecter, allerA, attendreCalme, ecrireDocument, estTelephone, ouvrirSectionReglages, cocherFiltre } from './outils.js';
 import { jeuDemo, IBAN, IBAN2, IBAN_NL } from '../fixtures/achats/fournisseurs.js';
 
 const DOSSIER = fileURLToPath(new URL('./captures/achatsfournisseurs/', import.meta.url));
@@ -23,6 +23,7 @@ const etatDe = (page, cle) => ligne(page, cle).locator('.col-etat [data-role="pa
 
 /** Pose la connexion (réglages enregistrés) et le faux réseau de la base AVANT l'ouverture de l'appli. `jeu` : { file, confirmations, fournisseurs, faux? } ; sans `faux`, la table des IBAN faux n'existe pas (404). */
 async function poserBase(page, jeu = jeuDemo(), claims = { role: 'authenticated', espace_base: 'espace-essai' }, fiche = FICHE()) {
+  await page.addInitScript(() => { window.__fournisseursAncienne = true; }); // ces tests décrivent l'ancienne fiche dans la page (repli sans onglets) : crochet des émulateurs
   await ecrireDocument('base_parametres/connexion', fiche);
   await page.addInitScript(([donnees, c]) => {
     const etat = JSON.parse(JSON.stringify(donnees));
@@ -507,8 +508,8 @@ test('F3 la recherche cherche dans le nom, le SIREN et les IBAN (avec ou sans es
   await expect(recherche).toHaveValue('');
   await page.locator('[data-action="filtres"]').click();
   const fenetre = page.getByRole('dialog');
-  await fenetre.getByLabel('IBAN suspect', { exact: true }).check();
-  await fenetre.getByLabel('Ancien IBAN', { exact: true }).check();
+  await cocherFiltre(fenetre.getByLabel('IBAN suspect', { exact: true }));
+  await cocherFiltre(fenetre.getByLabel('Ancien IBAN', { exact: true }));
   await fenetre.getByRole('button', { name: 'Appliquer' }).click();
   await expect(page.locator('tr.ligne-liste')).toHaveCount(3);
   await expect(page.locator('.pastille-filtre')).toHaveCount(2);
@@ -569,9 +570,9 @@ test('I18 « Exporter » télécharge la liste affichée en CSV : une ligne par 
   const contenu = await readFile(await telechargement.path(), 'utf8');
   // Idée 33 puis N3-B (cas 3 du 02/12/2026) : la vue du faux réseau est inconnue (404, F4) : les deux colonnes de surcoût restent VIDES (jamais de texte dans une
   // colonne de chiffres) et la dernière colonne, « Remarque », dit pourquoi en toutes lettres.
-  expect(contenu.startsWith('﻿Fournisseur;SIREN;État;Nombre de factures;Dernière facture;Surcoût sur un an au dernier prix (€);Surcoût sur un an au prix moyen (€);Remarque\r\n')).toBe(true);
-  expect(contenu).toContain('Quincaillerie Fictive;900000004;IBAN suspect;1;22/11/2026;;;Surcoût : pas disponible pour l’instant');
-  expect(contenu).toContain('Quincaillerie Fictive;900000004;IBAN vérifié;;;;;Surcoût : pas disponible pour l’instant');
+  expect(contenu.startsWith('﻿Fournisseur;SIREN;État;Nombre de factures;Dernière facture;Total dépensé HT (€);Surcoût sur un an au dernier prix (€);Surcoût sur un an au prix moyen (€);Remarque;Nom court;Articles en négociation\r\n')).toBe(true); // 062 : « Nom court », puis les négociations, en dernier
+  expect(contenu).toContain('Quincaillerie Fictive;900000004;IBAN suspect;1;22/11/2026;;;;"Total dépensé : pas disponible pour l’instant ; Surcoût : pas disponible pour l’instant ; Articles en négociation : pas disponible pour l’instant"'); // ce jeu n'a pas la vue des négociations : le fichier le dit
+  expect(contenu).toContain('Quincaillerie Fictive;900000004;IBAN vérifié;;;;;;"Total dépensé : voir la première ligne de ce fournisseur ; Surcoût : pas disponible pour l’instant ; Articles en négociation : pas disponible pour l’instant"'); // ce jeu n'a pas la vue des négociations : le fichier le dit
   expect(contenu).not.toMatch(/FR\d\d|DE\d\d|NL\d\d|BE\d\d/);
 });
 
@@ -815,7 +816,7 @@ test('A39-2-1 une ligne par fournisseur, une colonne par information, en-têtes 
   await ouvrir(page);
   await expect(lignesA39(page)).toHaveCount(4);
   const colonnes = await page.locator('thead th[data-colonne]').evaluateAll((els) => els.map((e) => e.dataset.colonne));
-  expect(colonnes).toEqual(['fournisseur', 'iban', 'etat', 'factures', 'surcout']);
+  expect(colonnes).toEqual(['fournisseur', 'iban', 'etat', 'factures', 'total', 'surcout', 'negociation']);
   for (const col of colonnes) await expect(page.locator(`[data-tri="${col === 'fournisseur' ? 'nom' : col}"]`)).toBeVisible();
   expect(await sansDefilementHorizontal(page)).toBe(true);
   await capturer(page, info, 'A39-2-1-une-ligne-par-fournisseur');
@@ -826,8 +827,8 @@ test('A39-2-2 « Filtres » : un groupe par colonne, dans l\'ordre, chacun du bo
   await ouvrir(page);
   await page.locator('[data-action="filtres"]').click();
   const groupes = await fenetreA39(page).locator('[data-groupe]').evaluateAll((els) => els.map((e) => `${e.dataset.groupe}:${e.dataset.type}`));
-  expect(groupes).toEqual(['fournisseur:valeurs', 'iban:contient', 'etat:valeurs', 'factures:montant', 'surcout:montant']);
-  await expect(fenetreA39(page).locator('[data-groupe="fournisseur"] .liste-a-cases')).toHaveCount(0); // 4 fournisseurs : cases en ligne
+  expect(groupes).toEqual(['fournisseur:valeurs', 'iban:contient', 'etat:valeurs', 'factures:montant', 'total:date', 'surcout:montant', 'negociation:valeurs']);
+  await expect(fenetreA39(page).locator('[data-groupe="fournisseur"] .liste-a-cases')).toHaveCount(1); // 4 fournisseurs (plus de 3) : liste déroulante à cases
   await expect(fenetreA39(page).locator('[data-groupe="fournisseur"] input[type="checkbox"]')).toHaveCount(4);
   await expect(fenetreA39(page).locator('[data-groupe="factures"] .filtre-unite')).toHaveCount(0); // un nombre de factures, pas des euros
   await capturer(page, info, 'A39-2-2-filtres-par-colonne');
@@ -835,7 +836,7 @@ test('A39-2-2 « Filtres » : un groupe par colonne, dans l\'ordre, chacun du bo
   await expect(fenetreA39(page)).toHaveCount(0);
   // Fournisseur : valeurs.
   await entonnoir(page, 'fournisseur').click();
-  await fenetreA39(page).locator('[data-groupe="fournisseur"]').getByRole('checkbox', { name: 'Négoce Démo' }).check();
+  await cocherFiltre(fenetreA39(page).locator('[data-groupe="fournisseur"]').getByRole('checkbox', { name: 'Négoce Démo' }));
   await appliquer(page);
   await expect(lignesA39(page)).toHaveCount(1);
   await expect(entonnoir(page, 'fournisseur')).toHaveAttribute('data-filtree', 'oui');
@@ -890,7 +891,7 @@ test('A39-2-4 la ligne ouvre toujours la fiche du fournisseur, filtre posé', as
   await poserBase(page);
   await ouvrir(page);
   await entonnoir(page, 'etat').click();
-  await fenetreA39(page).getByLabel('IBAN suspect', { exact: true }).check();
+  await cocherFiltre(fenetreA39(page).getByLabel('IBAN suspect', { exact: true }));
   await appliquer(page);
   await expect(lignesA39(page)).toHaveCount(2);
   await ligne(page, 'f-negoce').locator('[data-action="ouvrir-fiche"]').click();

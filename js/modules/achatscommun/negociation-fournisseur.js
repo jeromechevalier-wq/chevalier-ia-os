@@ -5,10 +5,13 @@
 // arrondir pour l'affichage (arrondiSurcout, comme Prix et hausses) et mettre en mots. La somme des lignes d'une bulle est comparée au total de la base par les tests.
 // Règles de Jérôme : fournisseurs désignés par des lettres A, B, C… classées par dépense (la même lettre sur tous les écrans) ; deux montants partout (au dernier prix, au prix moyen sur
 // N mois, N = la vraie période) ; une donnée manquante est DITE (jamais une case vide ni une ligne cachée) ; aucun prénom ; prix en euros.
+import { CORRECTION_IMPOSSIBLE } from './negociations.js';
 import { formater, nombre } from './formats-prix.js';
 import { arrondiSurcout } from './ecarts.js';
 import { eurosCalcul, quantiteCalcul, moisLibelle, moisExacts, lireCalcul, RAISONS_SURCOUT } from './calcul-surcout.js';
 import { TEXTES_MANQUANTS, raisonEnJeu, estPasDEconomie } from './negociations.js';
+import { prenomDe } from './qui-quand.js';
+import { TEXTES as TEXTES_NEGOCIER, enDiscussion, phraseResultat } from './a-negocier.js';
 
 const NBSP = ' ';
 const MOINS = '−';
@@ -68,7 +71,7 @@ export function enLigne(x) {
   };
 }
 /** Le nom d'un article : la désignation, sinon la référence du fournisseur (jamais une case vide). */
-export const nomArticle = (l) => l.designation ?? l.reference_fournisseur ?? 'Article sans nom';
+export const nomArticle = (l) => l.designation ?? l.reference_fournisseur ?? 'Article fournisseur sans nom';
 
 /** Un total ou un montant à l'euro près, « ≈ 700 € » (arrondi de Prix et hausses) ; « moins de 1 € » quand l'arrondi tombe à 0 ; null sans montant. */
 export function montantTexte(n) {
@@ -354,6 +357,85 @@ export function modeleDirigeant({ lignes = [], totaux = null, lettres = null } =
     bulles: bullesEconomies(negociees, { mois, totaux: { dernier, moyen }, lettres, avecLettres: true, avecDates: false }),
     lignes: negociees,
   };
+}
+
+// ------------------------------------------------------------------ L'historique (journal en ajout seul, migration 063)
+const jjmmaaaa = (v) => { const j = jourParis(v); return j && /^\d{4}-\d{2}-\d{2}/.test(j) ? `${j.slice(8, 10)}/${j.slice(5, 7)}/${j.slice(0, 4)}` : null; };
+
+/** La phrase d'un événement du journal (v_journal_negociation), sans calcul ni mot tranchant ; l'auteur est lu dans les données ; null pour un type inconnu. */
+export function phraseEvenement(e) {
+  const auteur = texte(e?.auteur) ? prenomDe(e.auteur) : 'quelqu’un';
+  const date = jjmmaaaa(e?.ecrit_le);
+  const le = date ? ` le ${date}` : '';
+  if (e?.type === 'contact') return `${auteur} a contacté le fournisseur${le}`;
+  if (e?.type === 'suivi') return `Note de ${auteur}${le} : ${texte(e.texte) ?? 'note vide'}`;
+  if (e?.type !== 'resultat') return null;
+  const obtenu = nombre(e.prix_obtenu);
+  const rembourse = nombre(e.somme_remboursee);
+  const fin = jjmmaaaa(jourSeul(e.date_fin) ?? '');
+  const details = [
+    obtenu !== null ? `prix retenu ${prix(obtenu)}` : 'pas de nouveau prix',
+    fin ? `jusqu’au ${fin}` : null,
+    rembourse !== null && rembourse !== 0 ? `somme remboursée ${prix(rembourse)}` : null,
+    texte(e.texte) ? `note : ${texte(e.texte)}` : null,
+  ].filter(Boolean);
+  return `Résultat noté par ${auteur}${le} : ${details.join(' · ')}`;
+}
+
+/**
+ * L'historique du cadre, rangé par article : [{ articleId, nom, evenements: [{ type, phrase }] }], les événements du plus récent au plus ancien (l'ordre de la lecture),
+ * les articles rangés par leur événement le plus récent. Un journal absent ou vide rend [] : le cadre n'affiche alors rien de plus (M17).
+ */
+export function modeleHistorique(journal, lignes) {
+  const noms = new Map((lignes ?? []).filter((l) => l.article_fournisseur_id).map((l) => [l.article_fournisseur_id, nomArticle(l)]));
+  const groupes = new Map();
+  for (const e of journal ?? []) {
+    const id = texte(e?.article_fournisseur_id);
+    const phrase = phraseEvenement(e);
+    if (!id || !noms.has(id) || !phrase) continue;
+    if (!groupes.has(id)) groupes.set(id, { articleId: id, nom: noms.get(id), evenements: [] });
+    groupes.get(id).evenements.push({ type: e.type, phrase });
+  }
+  return [...groupes.values()];
+}
+
+// ------------------------------------------------------------------ Les négociations terminées (fiche du fournisseur : une négociation ne disparaît jamais d'un écran)
+export const TEXTES_TERMINEES = Object.freeze({
+  titre: 'Négociations terminées',
+  vide: 'Aucune négociation terminée chez ce fournisseur.',
+  changer: 'Changer le prix',
+  sansResultat: 'Décision remplacée sans qu’un résultat ait été noté.',
+  anNonCompte: 'Pas assez de données pour le calculer.',
+  contactNonLu: 'Date du contact non lue : le détail des négociations n’a pas pu être lu.',
+  sommeNonLue: 'Somme remboursée non lue : le détail des négociations n’a pas pu être lu.',
+});
+
+/**
+ * Une entrée par négociation finie (v_negociations : negociee, refusee, terminee), la plus récente en tête. `discussions` : { lecture, lignes } (v_discussions brute) : le contact et la somme
+ * remboursée. `manque` : pourquoi le prix retenu ne peut pas être dit ; `anManque` : pourquoi le montant sur un an manque.
+ */
+export function modeleTerminees(lignes, discussions = null) {
+  const detailLu = discussions?.lecture === 'ok';
+  const parDecision = new Map((detailLu ? discussions.lignes ?? [] : []).map(enDiscussion).filter(Boolean).map((d) => [d.decision_id, d]));
+  const quandTri = (l) => String(l.saisi_le ?? l.fin_le ?? '');
+  return (lignes ?? []).filter((l) => l && l.etat !== 'a_negocier')
+    .sort((a, b) => quandTri(b).localeCompare(quandTri(a)) || parNom(a, b))
+    .map((l) => {
+      const d = parDecision.get(l.decision_id) ?? null;
+      const resultat = l.resultat === 'obtenu' || l.resultat === 'refuse' ? l.resultat : null;
+      const p = phraseResultat({ resultat, prixObtenu: l.prix_obtenu, prixAvant: l.prix_avant ?? d?.prix_decision ?? null, unite: l.unite_prix, economiesAn: l.economies_an });
+      const manque = !resultat ? TEXTES_TERMINEES.sansResultat : p.manque ? TEXTES_NEGOCIER.prixDecisionNonLu : null;
+      const remplacee = l.etat === 'terminee' || Boolean(l.decision_archivee_le);
+      return {
+        id: l.decision_id, nom: nomArticle(l), ligne: l, discussion: d, detailLu, resultat,
+        phrase: manque ? 'Prix retenu :' : p.texte, manque,
+        anManque: p.baisse && !(l.economies_an > 0) && !remplacee ? TEXTES_TERMINEES.anNonCompte : null,
+        quand: jjmmaaaa(l.saisi_le), contacte: jjmmaaaa(d?.contacte_le), note: l.note, somme: d?.somme_remboursee ? prix(d.somme_remboursee) : null,
+        finAccord: jjmmaaaa(l.date_fin ?? ''), remplaceeLe: remplacee ? jjmmaaaa(l.fin_le ?? '') : null,
+        modifiable: !remplacee && resultat !== null && d !== null,
+        correctionBloquee: !remplacee && resultat !== null && d === null ? CORRECTION_IMPOSSIBLE : null,
+      };
+    });
 }
 
 export { RAISONS_SURCOUT };

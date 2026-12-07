@@ -26,7 +26,7 @@ export const EXPLICATION = 'Tes chiffres d’achats et de chantiers, tirés de t
 export const AIDE = 'Les tableaux de bord de tes achats et de tes chantiers, lus dans la base.';
 export const ONGLETS = [
   { cle: 'dirigeant', libelle: 'Dirigeant' }, { cle: 'pilotage', libelle: 'Pilotage' }, { cle: 'liste', libelle: 'Liste des factures' },
-  { cle: 'prix', libelle: 'Prix et hausses' }, { cle: 'lignes', libelle: 'Lignes et articles' }, { cle: 'fournisseurs', libelle: 'Fournisseurs et agences' },
+  { cle: 'prix', libelle: 'Prix et hausses' }, { cle: 'lignes', libelle: 'Lignes et articles fournisseurs' }, { cle: 'fournisseurs', libelle: 'Fournisseurs et agences' },
 ];
 const ONGLETS_FACTURES = ['dirigeant', 'pilotage', 'liste']; // les onglets qui affichent les factures et les chantiers
 const STATUTS = [STATUT_A_VALIDER, 'Acceptée', 'Refusée'];
@@ -53,9 +53,9 @@ const blocErreur = (texte, reessayer) => h('div', { class: 'etat-vide carte-sect
  * Monte l'écran dans `conteneur` et rend la fonction d'arrêt. `lire*`, `verifier` et `chargerEcharts` se remplacent dans les tests.
  */
 /**
- * `hausses` (A21, plan C8) : ouvert depuis « Hausses de prix » du menu (adresse tableau/hausses) : onglet « Prix et hausses », pastille « À traiter » allumée.
+ * `hausses` (A21, plan C8) : ouvert depuis « Hausses de prix » du menu (adresse tableau/hausses) : onglet « Prix et hausses », pastille « À décider » allumée.
  * `lireLaPeriode` (plan C8) : la période de l'espace (12 ou 24 mois), lue une fois avant le premier affichage ; 12 sans la vue.
- * `surPremierNombre` (optimisation du chargement, étape 3) : seulement pour un écran ouvert par tableau/hausses ; reçoit, dès le montage, une promesse du nombre « à traiter » de la
+ * `surPremierNombre` (optimisation du chargement, étape 3) : seulement pour un écran ouvert par tableau/hausses ; reçoit, dès le montage, une promesse du nombre « à décider » de la
  * PREMIÈRE lecture des prix (null : lecture échouée, vue absente, liste coupée, accès non réglé ou écran quitté avant la fin). Le menu s'en sert au lieu de relire la même vue.
  * `vues` (PR P9) : { aVues, vueId, surHausses, avis, etatDepart, surEtat } allume la page à vues de « Prix et hausses » (bouton « Vue ▾ », phrase, état gardé) ; null = l'écran d'avant, à l'identique.
  * `lireLesCalculs` (C12, suite de la PR 892) : le calcul du surcoût en deux montants (vue 047), lu APRÈS l'affichage des prix ; ne lève jamais (null en échec).
@@ -65,13 +65,13 @@ export function rendreEcran(conteneur, { lire = lireDonnees, lireLesPrix = lireP
   vider(conteneur);
   conteneur.append(page);
   let vivant = true;
-  // Étape 3 : le nombre « à traiter » de la première lecture des prix, rendu au menu (une seule fois ; null au moindre doute, le menu recompte alors lui-même).
+  // Étape 3 : le nombre « à décider » de la première lecture des prix, rendu au menu (une seule fois ; null au moindre doute, le menu recompte alors lui-même).
   let rendrePremierNombre = () => {};
   if (hausses && typeof surPremierNombre === 'function') surPremierNombre(new Promise((r) => { rendrePremierNombre = r; }));
   let pret = false; // faux tant que la période n'est pas lue : rien ne se dessine avant (les filtres par défaut et le dessin lisent periodeAchats())
   let chargerLance = false; // « charger() » (factures et chantiers) ne part qu'une fois, au bon moment (voir lancerCharger)
   let onglet = hausses ? 'prix' : 'dirigeant';
-  let filtreAdresse = hausses && !vues; // filtre venu de l'adresse : quand « À traiter » est éteinte ou l'onglet quitté, l'adresse redevient celle du tableau de bord
+  let filtreAdresse = hausses && !vues; // filtre venu de l'adresse : quand « À décider » est éteinte ou l'onglet quitté, l'adresse redevient celle du tableau de bord
   let memoire = memoireParDefaut(); // une mémoire de filtres par onglet ; Période et Chantier restent communs
   let donnees = null, erreur = null, enCours = false; // factures et chantiers
   let prix = { donnees: null, erreur: null, chargement: false };
@@ -100,10 +100,10 @@ export function rendreEcran(conteneur, { lire = lireDonnees, lireLesPrix = lireP
     libererGraphiques() { for (const g of graphiques.splice(0)) g.dispose(); },
     relirePrix: () => chargerLesPrix(),
     vues: vues ? { ...vues, surVue: () => majContenu() } : null, // PR P9 : la page à vues (l'onglet « Prix et hausses » se redessine entier quand la vue change)
-    aTraiterAuDepart: hausses && !vues, // plan C8 : l'onglet « Prix et hausses » démarre avec la pastille « À traiter » allumée
-    surATraiter(v) { if (!v) quitterFiltreAdresse(); }, // la pastille « À traiter » vient de changer
+    aTraiterAuDepart: hausses && !vues, // plan C8 : l'onglet « Prix et hausses » démarre avec la pastille « À décider » allumée
+    surATraiter(v) { if (!v) quitterFiltreAdresse(); }, // la pastille « À décider » vient de changer
     // Plan C8 : après une décision sur une hausse, le compteur du menu est recompté par la base (une erreur : le compteur garde son nombre).
-    recompterMenu() { compterATraiter().then((n) => { if (vivant) annoncerCompteur(CLE_COMPTEUR_HAUSSES, n); }).catch((e) => console.warn('Hausses à traiter : compteur non relu', e?.code ?? e?.message)); },
+    recompterMenu() { compterATraiter().then((n) => { if (vivant) annoncerCompteur(CLE_COMPTEUR_HAUSSES, n); }).catch((e) => console.warn('Hausses à décider : compteur non relu', e?.code ?? e?.message)); },
     poids: () => poids,
     relirePoids: () => chargerLePoids(),
     ecouterPoids(f) { surPoids = f; },
@@ -226,7 +226,7 @@ export function rendreEcran(conteneur, { lire = lireDonnees, lireLesPrix = lireP
     try {
       const [d] = await Promise.all([lireLesPrix(), chargerMoi()]); if (!vivant) { rendrePremierNombre(null); return; } if (n !== numeroPrix) return; prix = { donnees: d, erreur: null, chargement: false };
       rendrePremierNombre(d?.aTraiter ? d.aTraiter.size : null); // étape 3 : le menu reprend ce nombre (null : il recompte lui-même)
-      if (d?.aTraiter) annoncerCompteur(CLE_COMPTEUR_HAUSSES, d.aTraiter.size); // plan C8 : le menu dit le même nombre que la pastille « À traiter » (même vue)
+      if (d?.aTraiter) annoncerCompteur(CLE_COMPTEUR_HAUSSES, d.aTraiter.size); // plan C8 : le menu dit le même nombre que la pastille « À décider » (même vue)
       if (poidsVoulu && !poidsDemande) chargerLePoids(); // A87 : le « Poids € » (vue lente) ne part qu'une fois les prix lus
       void chargerLesNegociations(d); // négociation des hausses : les états des négociations partent aussi après l'affichage
       void chargerLesCalculs(d); // C12 : la vue 047 part juste après ; l'onglet s'affiche sans l'attendre (« Surcoût sur un an : … » dans les boîtes)
@@ -288,6 +288,7 @@ export function rendreEcran(conteneur, { lire = lireDonnees, lireLesPrix = lireP
     majBarre(); majFiltres(); majContenu();
   }
   function actualiser() {
+    if (ctx.vues?.avis && !ctx.vues.avisIllisible) ctx.vues.avis = null; // l'avis de la page à vues (changement de vue, conversion) ne survit pas à « Actualiser »
     // Négociation (PR 899, mineur 5 et 6) : « Actualiser » relit aussi le cadre du fournisseur ouvert et la case « Économies obtenues ».
     if (onglet === 'fournisseurs') { oublierCadreFournisseur(); chargerLesFournisseurs(); chargerLesPrix(); } else if (onglet === 'prix' || onglet === 'lignes') chargerLesPrix(); else { etats.economies?.rafraichir?.(); charger(); }
   }

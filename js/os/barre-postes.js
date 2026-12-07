@@ -1,19 +1,22 @@
 // Barre des onglets de travail (spec vues-listes-onglets, P5) : DOM seulement. Elle reçoit la liste des postes et des rappels, et ne décide rien (la logique est dans postes-coque.js).
 // Tout en haut de la zone de contenu, sur UNE seule ligne ; les onglets qui ne tiennent pas vont dans « ▾ N autres ».
 // Chaque onglet est un vrai lien (clic droit, Ctrl-clic, signet) suivi d'un bouton « fermer » : un bouton dans un lien serait invalide.
+// UNE barre par famille (06/12/2026) : elle reçoit seulement les onglets de la famille affichée ; à droite, « Tout fermer » (hors de la ligne, jamais replié dans « ▾ N autres »).
 // Les titres sont du texte brut (jamais interprétés). N'emploie ni la classe `onglet` ni `data-onglet` : ils sont pris par js/os/onglets.js (barre d'onglets d'un module).
 import { h, icone, ouvrirMenu } from './ui.js';
 import { nomAffiche } from './postes.js';
-import { repartir, croixVisible } from './postes-coque.js';
+import { repartir } from './postes-coque.js';
 
 /**
- * @param {{ surFermer: (cle:string)=>void, surChoixCache: (poste:object)=>void }} rappels
+ * @param {{ surFermer: (cle:string)=>void, surToutFermer?: ()=>void, surChoixCache: (poste:object)=>void }} rappels
  * @returns {{ element: HTMLElement, maj: (postes:object[], cleActive:string|null)=>void, recalculer: ()=>void, arreter: ()=>void }}
  */
-export function creerBarrePostes({ surFermer, surChoixCache }) {
+export function creerBarrePostes({ surFermer, surToutFermer = () => {}, surChoixCache }) {
   const liste = h('div', { class: 'barre-postes', role: 'tablist', 'aria-label': 'Onglets de travail', dataset: { role: 'barre-postes' } });
   const autres = h('button', { type: 'button', class: 'barre-postes-autres', hidden: true, 'aria-haspopup': 'menu', 'aria-expanded': 'false', dataset: { role: 'postes-autres' } });
-  const element = h('div', { class: 'barre-postes-cadre', dataset: { role: 'barre-postes-cadre' } }, liste, autres);
+  // « Tout fermer » : ferme tous les onglets de la famille affichée, sans confirmation (comme la ✕ d'un onglet). Masqué quand il n'y a aucun onglet.
+  const toutFermer = h('button', { type: 'button', class: 'barre-postes-tout-fermer', hidden: true, 'aria-label': 'Fermer tous les onglets de cette famille', dataset: { role: 'tout-fermer-postes' }, onclick: () => surToutFermer() }, 'Tout fermer');
+  const element = h('div', { class: 'barre-postes-cadre', dataset: { role: 'barre-postes-cadre' } }, liste, autres, toutFermer);
   let postes = [];
   let cleActive = null;
   let fermerMenu = null;
@@ -25,12 +28,11 @@ export function creerBarrePostes({ surFermer, surChoixCache }) {
     const actif = p.cle === cleActive;
     const lienPoste = h('a', {
       class: 'poste', role: 'tab', 'aria-selected': actif ? 'true' : 'false', href: p.adresse, title: p.titre, dataset: { poste: p.cle },
-    }, nomAffiche(p.titre.trim() === '' ? 'Sans titre' : p.titre),
+    }, nomAffiche(p.titre.trim() === '' ? 'Sans titre' : p.titre, p.type === 'recherche' ? 36 : undefined),
     // Deux niveaux : un petit texte à côté du nom (« fiche à créer »), texte brut ; absent pour un onglet ordinaire.
     p.etiquette ? h('span', { class: 'poste-etiquette', dataset: { role: 'poste-etiquette' } }, p.etiquette) : null);
-    const croix = croixVisible(postes, p)
-      ? h('button', { type: 'button', class: 'poste-fermer', 'aria-label': `Fermer l’onglet ${p.titre}`, dataset: { role: 'fermer-poste', poste: p.cle }, onclick: () => surFermer(p.cle) }, icone('x', { taille: 12 }))
-      : null;
+    // Chaque onglet porte sa ✕ (plus d'onglet « Accueil » sans croix : la barre peut être vide).
+    const croix = h('button', { type: 'button', class: 'poste-fermer', 'aria-label': `Fermer l’onglet ${p.titre}`, dataset: { role: 'fermer-poste', poste: p.cle }, onclick: () => surFermer(p.cle) }, icone('x', { taille: 12 }));
     return h('div', { class: `poste-cadre${actif ? ' actif' : ''}`, role: 'presentation', dataset: { cadre: p.cle } }, lienPoste, croix);
   }
 
@@ -38,6 +40,7 @@ export function creerBarrePostes({ surFermer, surChoixCache }) {
     noeuds.clear();
     const enfants = postes.map((p) => { const n = fabriquer(p); noeuds.set(p.cle, n); return n; });
     liste.replaceChildren(...enfants);
+    toutFermer.hidden = postes.length === 0;
     repartirLigne();
   }
 
@@ -53,8 +56,10 @@ export function creerBarrePostes({ surFermer, surChoixCache }) {
     autres.hidden = false; autres.textContent = '▾ 99 autres'; // largeur de réserve (deux chiffres) pour mesurer le bouton
     const largeurBouton = autres.getBoundingClientRect().width;
     autres.hidden = true;
+    // « Tout fermer » garde sa place à droite, hors de la ligne des onglets (sa largeur et sa marge sont retirées de la place des onglets).
+    const reserve = toutFermer.hidden ? 0 : toutFermer.getBoundingClientRect().width + 12; // + un petit écart (sa marge gauche est « auto »)
     const iActif = postes.findIndex((p) => p.cle === cleActive);
-    const { caches: c } = repartir(largeurs, iActif, dispo, largeurBouton);
+    const { caches: c } = repartir(largeurs, iActif, Math.max(0, dispo - reserve), largeurBouton);
     caches = c;
     postes.forEach((p, i) => { noeuds.get(p.cle).hidden = c.includes(i); });
     majBouton();

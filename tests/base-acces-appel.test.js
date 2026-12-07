@@ -137,12 +137,12 @@ describe('baseAccorderAcces : branchement', () => {
   test('exportée par functions/src/index.js, absente de la plateforme', () => {
     const jerome = readFileSync(new URL('../functions/src/index.js', import.meta.url), 'utf8');
     const clients = readFileSync(new URL('../functions-plateforme/src/index.js', import.meta.url), 'utf8');
-    assert.match(jerome, /^export const baseAccorderAcces = onCall\(/m);
+    assert.match(jerome, /^export const baseAccorderAcces = onCallProduction\(/m);
     assert.doesNotMatch(clients, /baseAccorderAcces/);
   });
   test('tourne sous le compte de service dédié base-acces (droit du badge), jamais sous porte-serveur', () => {
     const jerome = readFileSync(new URL('../functions/src/index.js', import.meta.url), 'utf8');
-    const bloc = jerome.split('export const baseAccorderAcces = onCall(')[1].split('\n')[1];
+    const bloc = jerome.split('export const baseAccorderAcces = onCallProduction(')[1].split('\n')[1];
     assert.match(bloc, /serviceAccount: compteDeService\('base-acces'\)/); // B1 : adresse complète dans le projet courant (maison-comptes-de-service.test.js)
   });
 });

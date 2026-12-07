@@ -17,7 +17,7 @@
 .tableau-fournisseurs .lien-fiche:focus-visible { outline: 2px solid var(--accent-trait); outline-offset: 2px; border-radius: var(--rayon-petit); }
 /* Fiche ouverte : elle prend la place de la liste (entête, cadre, barre et tableau sont cachés, leur état est gardé pour le retour). */
 .page-fournisseurs.fiche-ouverte > :not(.vue-fiche-fournisseur) { display: none !important; }
-.vue-fiche-fournisseur { display: flex; flex-direction: column; gap: var(--esp-6); width: 100%; max-width: 640px; }
+.vue-fiche-fournisseur { display: flex; flex-direction: column; gap: var(--esp-6); width: 100%; max-width: 1400px; } /* 05/12/2026 : fiche à deux colonnes comme celle d'une organisation (la largeur de .fiche) */
 .vue-fiche-corps { display: flex; flex-direction: column; gap: var(--esp-7); min-width: 0; }
 .vue-fiche-fournisseur [data-role='fiche-titre']:focus { outline: none; }
 .vue-fiche-fournisseur [data-role='fiche-titre']:focus-visible { outline: 2px solid var(--accent-trait); outline-offset: 3px; border-radius: var(--rayon-petit); }
@@ -63,9 +63,26 @@
   .cadre-suspects-resume { min-height: 44px; } /* zone de toucher de 44 px sur téléphone */
 }
 /* Idée 33 : colonne « Surcoût sur un an » (deux montants l'un sous l'autre, alignés à droite) et son sous-titre d'en-tête. */
+.tableau-fournisseurs td.col-total, .tableau-fournisseurs th.col-total { text-align: right; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.tableau-fournisseurs th.col-total .entete-colonne { justify-content: flex-end; }
+.tableau-fournisseurs th.col-total .entete-sous { white-space: normal; }
 .tableau-fournisseurs td.col-surcout, .tableau-fournisseurs th.col-surcout { text-align: right; font-variant-numeric: tabular-nums; }
 .tableau-fournisseurs td.col-surcout { min-inline-size: 12ch; max-inline-size: 22ch; } /* un texte de raison (F2…) passe à la ligne au lieu d'élargir la page */
 .tableau-fournisseurs td.col-surcout .sf-dernier, .tableau-fournisseurs td.col-surcout .sf-moyen { white-space: nowrap; }
 .tableau-fournisseurs td.col-surcout .sf-raison { overflow-wrap: anywhere; white-space: normal; }
 .tableau-fournisseurs th.col-surcout .entete-colonne { justify-content: flex-end; }
 .tableau-fournisseurs th .entete-sous { display: block; font-size: var(--fs-petit); font-weight: normal; }
+/* Colonne « En négociation » (chantier « Négociations », 06/12/2026) : au moins un article en retard = le même trait que l'écran Négociations (jamais la couleur seule : « en retard » est écrit). */
+.tableau-fournisseurs td.col-negociation { font-variant-numeric: tabular-nums; }
+.tableau-fournisseurs td.col-negociation-retard { box-shadow: inset 3px 0 0 var(--attention); }
+.tableau-fournisseurs .neg-retard-texte { display: block; white-space: nowrap; }
+/* Une colonne de plus : à 1440 px, menu ouvert ou replié, le tableau tient sans défilement de côté (en-têtes sur deux lignes, marges de côté réduites). */
+@media (min-width: 761px) {
+  .tableau-fournisseurs th, .tableau-fournisseurs td { padding-inline: var(--esp-2); }
+  .tableau-fournisseurs td.col-iban .iban-complet { display: inline-block; white-space: normal; min-inline-size: 18ch; } /* l'IBAN passe sur deux lignes seulement quand la place manque */
+  .tableau-fournisseurs th .entete-colonne .tri { white-space: normal; text-align: left; }
+  .tableau-fournisseurs td.col-actions .bouton { white-space: normal; inline-size: 14ch; text-align: left; }
+  .tableau-fournisseurs th.col-surcout .tri, .tableau-fournisseurs th.col-total .tri { text-align: right; max-inline-size: 13ch; }
+  .tableau-fournisseurs th.col-negociation .entete-colonne { flex-wrap: wrap; max-inline-size: 13ch; row-gap: 0; }
+  .tableau-fournisseurs th.col-total .entete-sous, .tableau-fournisseurs th.col-surcout .entete-sous { max-inline-size: 14ch; margin-inline-start: auto; }
+}

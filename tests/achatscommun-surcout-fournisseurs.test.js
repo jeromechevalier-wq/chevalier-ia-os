@@ -129,7 +129,7 @@ describe('Idée 33 : le surcoût par fournisseur (logique partagée)', () => {
     assert.equal(esp(a.etapes[0].lignes[0]), fr('Bloc béton 20 : Fournisseur Bleu 100 € − Fournisseur Vert 90 € = 10 € (dernier prix) · Fournisseur Bleu 100 € − Fournisseur Vert 94 € = 6 € (prix moyen)'));
     // Le moins cher (Vert) : pas d'article plus cher, la raison à la place des totaux.
     const v = etapesSurcoutFournisseur(vert(), [], [], {});
-    assert.deepEqual(v.etapes[0].lignes, ['Aucun article plus cher que le moins cher de son groupe.']);
+    assert.deepEqual(v.etapes[0].lignes, ['Aucun article plus cher que le moins cher de son article interne.']);
     assert.equal(esp(v.etapes[1].lignes.at(-1)), 'Total sur ? mois : 0 € (le moins cher) · 0 € (le moins cher)');
     assert.equal(esp(v.etapes[2].lignes.at(-1)), 'Sur un an : 0 € (le moins cher) · 0 € (le moins cher)');
     // Un article avec (a) sans (b) : sa raison au prix moyen ; les mois sur deux années portent l'année.

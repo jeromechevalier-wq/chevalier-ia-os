@@ -2,6 +2,7 @@
 // Ce fichier ne garde que le compte retenu pour l'essai et le compteur du menu (« Factures à examiner »). Tout ce qui dessine (liste, Kanban, page « Examiner », onglet d'un
 // fournisseur, « l'application Factures », réglages) est dans ecrans.js, chargé quand on l'ouvre (js/os/ecrans-differes.js). Les routes sont décrites en tête d'ecrans.js.
 // Les données vivent dans la base de l'espace (pas dans Firebase) : `demarrer` n'écoute rien.
+import { rechercherAchats } from '../achatscommun/recherche-achats.js';
 import { creerEcransDifferes } from '../../os/ecrans-differes.js';
 import { retenirCompteEssai } from '../achatscommun/essai.js';
 import { clientBase, actionsBase, connexionPrete } from '../../os/acces-base.js';
@@ -31,7 +32,9 @@ export async function lireCompteurMenu(cle) {
   });
 }
 
-/** Pas de recherche globale pour ce module. */
-export function rechercher() {
-  return { groupes: [] };
+export const typesRecherche = ['Factures'];
+
+/** Recherche globale (H5) : les résultats viendront d'une porte du serveur, pas encore ouverte : en attendant, une ligne grise dit « pas encore disponible » (js/modules/achatscommun/recherche-achats.js). */
+export function rechercher(saisie, options) {
+  return rechercherAchats('Factures', saisie, options);
 }

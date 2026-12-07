@@ -44,7 +44,7 @@ describe('V2 lecture seule par la couche d’accès, écritures par les actions 
     const a = lire(`${DOSSIER}/actions.js`);
     const noms = [...a.matchAll(/appeler\('([a-z_]+)'/g)].map((m) => m[1]).sort();
     // A57 : annuler_refus_suggestion remplace reprendre_suggestion à l'écran ; A75 : + marquer_sans_equivalent ; 040 : + oublier_refus_suggestion.
-    assert.deepEqual(noms, ['annuler_refus_suggestion', 'creer_article_reference', 'defaire_groupe', 'dissocier_rapprochement', 'marquer_sans_equivalent', 'oublier_refus_suggestion', 'refuser_suggestion', 'renommer_reference', 'valider_rapprochement']);
+    assert.deepEqual(noms, ['annuler_refus_suggestion', 'creer_article_reference', 'defaire_groupe', 'dissocier_rapprochement', 'marquer_sans_equivalent', 'modifier_article_fournisseur', 'oublier_refus_suggestion', 'refuser_suggestion', 'renommer_reference', 'valider_rapprochement']); // 062 : + modifier_article_fournisseur (le nom court)
     assert.match(a, /demanderSuggestions\(\)/);
   });
   test('V2 l’écran ne contient aucun appel direct à la base et ne lit qu’à travers donnees.js', () => {

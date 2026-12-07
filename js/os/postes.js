@@ -48,8 +48,10 @@ function copierSous(s) {
 // Un poste à DEUX NIVEAUX (onglet principal = une chose parente ; dessous une rangée de sous-onglets : sa fiche d'abord, puis chaque élément ouvert) porte en plus
 // `fiche` ({ titre, adresse }), `sous` (les éléments ouverts, dans l'ordre d'ouverture), `sousActif` (clé de l'élément affiché, null = la fiche) et `etiquette` (texte ou null).
 // Un poste ordinaire n'a aucun de ces champs : sa copie est identique à celle d'avant.
+// `famille` (onglets par famille, 06/12/2026) : la famille de travail du poste (« chantiers », « fournisseurs »…), recopiée seulement quand elle est posée.
 function copierPoste(p) {
   const copie = { cle: p.cle, type: p.type, titre: p.titre, adresse: p.adresse, etat: copierEtat(p.etat) };
+  if (p.famille) copie.famille = p.famille;
   if (p.fiche) {
     copie.fiche = { titre: p.fiche.titre, adresse: p.fiche.adresse, ...(p.fiche.icone ? { icone: p.fiche.icone } : {}) };
     copie.sous = p.sous.map(copierSous);
@@ -79,24 +81,34 @@ export function cleDeChose(typeChose, identifiant) {
 }
 
 // Nom raccourci à l'écran (O11) : 12 caractères au plus puis « … ». On compte des caractères (points de code, forme NFC).
-export function nomAffiche(nom) {
+// `limite` (facultative) : l'onglet « Résultats : point q » de la recherche globale en a une plus longue (dessin validé le 05/12/2026 : le texte s'y lit en entier).
+export function nomAffiche(nom, limite = LIMITE_NOM) {
   texteNonVide(nom, 'le nom');
   const signes = Array.from(nom.normalize('NFC'));
-  if (signes.length <= LIMITE_NOM) return signes.join('');
-  return `${signes.slice(0, LIMITE_NOM).join('')}…`;
+  if (signes.length <= limite) return signes.join('');
+  return `${signes.slice(0, limite).join('')}…`;
 }
+
+const familleValide = (famille) => {
+  if (famille === undefined || famille === null) return null;
+  return texteNonVide(famille, 'la famille');
+};
 
 export function creerMagasinPostes() {
   let postes = []; // dans l'ordre d'ouverture (gauche à droite)
-  let cleActive = null;
+  let cleActive = null; // null = aucun onglet actif : une PAGE est affichée (le menu ne crée jamais d'onglet, décision du 06/12/2026)
+  // Mémoire de PAGE (06/12/2026) : l'état d'une page de liste (filtres, tri, vue, défilement…), rangé par clé de page, sans onglet. En mémoire seulement (O12).
+  const pages = new Map();
+  let derniere = null; // la dernière PAGE affichée (route relative) : où revenir quand on ferme le dernier onglet d'une famille
 
   const index = (cle) => postes.findIndex((p) => p.cle === cle);
 
-  function ouvrir({ cle, type, titre, adresse, etat } = {}) {
+  function ouvrir({ cle, type, titre, adresse, etat, famille } = {}) {
     texteNonVide(cle, 'la clé');
     texteNonVide(type, 'le type');
     texte(titre, 'le titre');
     texte(adresse, 'l\'adresse');
+    const fam = familleValide(famille);
     const etatCopie = etat === undefined ? {} : copierEtat(etat); // toutes les vérifications avant toute écriture
     const i = index(cle);
     if (i >= 0) {
@@ -106,7 +118,7 @@ export function creerMagasinPostes() {
       cleActive = cle;
       return copierPoste(postes[i]);
     }
-    const poste = { cle, type, titre, adresse, etat: etatCopie };
+    const poste = { cle, type, titre, adresse, etat: etatCopie, ...(fam ? { famille: fam } : {}) };
     postes = postes.concat([poste]);
     cleActive = cle;
     return copierPoste(poste);
@@ -114,11 +126,12 @@ export function creerMagasinPostes() {
 
   // Remplace UN poste (pas forcément l'actif) par un autre À LA MÊME PLACE de la barre (« Créer la fiche » : l'onglet du nom lu devient celui de la fiche créée). Le nouveau poste est actif et a un état vide.
   // Si la clé du nouveau existe déjà ailleurs : l'ancien disparaît et celui qui existe est retrouvé (jamais deux postes de même clé). Rend la copie du poste devenu actif.
-  function remplacerEnPlace(cleAncienne, { cle, type, titre, adresse } = {}) {
+  function remplacerEnPlace(cleAncienne, { cle, type, titre, adresse, famille } = {}) {
     texteNonVide(cle, 'la clé');
     texteNonVide(type, 'le type');
     texte(titre, 'le titre');
     texte(adresse, 'l\'adresse');
+    const fam = familleValide(famille);
     const i = index(cleAncienne);
     if (i < 0) throw erreur(`poste inconnu : ${String(cleAncienne)}`);
     const iNouveau = index(cle);
@@ -130,8 +143,9 @@ export function creerMagasinPostes() {
       postes[i].titre = titre;
       postes[i].adresse = adresse;
     } else {
-      postes = postes.map((p, k) => (k === i ? { cle, type, titre, adresse, etat: {} } : p));
+      postes = postes.map((p, k) => (k === i ? { cle, type, titre, adresse, etat: {}, ...(fam ? { famille: fam } : {}) } : p));
     }
+    if (fam) postes[index(cle)].famille = fam; // la famille suit le type du NOUVEAU poste (B2)
     cleActive = cle;
     return copierPoste(postes[index(cle)]);
   }
@@ -175,15 +189,45 @@ export function creerMagasinPostes() {
     return cleActive === null ? null : trouver(cleActive);
   }
 
-  function liste() {
-    return postes.map(copierPoste);
+  // Sans argument : tous les postes (toutes familles). Avec une famille : seulement ses postes, dans l'ordre d'ouverture.
+  function liste(famille) {
+    if (famille === undefined) return postes.map(copierPoste);
+    return postes.filter((p) => (p.famille ?? null) === famille).map(copierPoste);
   }
 
+  // `activer(null)` : aucun onglet actif (une page est affichée) ; les onglets restent tous ouverts.
   function activer(cle) {
+    if (cle === null) { cleActive = null; return true; }
     if (index(cle) < 0) return false;
     cleActive = cle;
     return true;
   }
+  const aucunActif = () => activer(null);
+
+  // « Tout fermer » : ferme tous les postes de la famille, sans toucher aux autres. Rend les clés fermées (dans l'ordre). L'actif fermé : plus aucun actif.
+  function fermerFamille(famille) {
+    const fermes = postes.filter((p) => (p.famille ?? null) === famille).map((p) => p.cle);
+    if (fermes.length === 0) return [];
+    postes = postes.filter((p) => !fermes.includes(p.cle));
+    if (fermes.includes(cleActive)) cleActive = null;
+    return fermes;
+  }
+
+  // Mémoire de page : même règle d'état que `garderEtat` (objet simple, copié ; une valeur refusée laisse l'ancien état).
+  function garderPage(clePage, etat) {
+    texteNonVide(clePage, 'la clé de page');
+    if (etat === null || typeof etat !== 'object' || Array.isArray(etat)) throw erreur('l\'état doit être un objet');
+    const copie = copierEtat(etat);
+    pages.set(clePage, copie);
+    return copierEtat(copie);
+  }
+  // L'état gardé d'une page, ou null (jamais `{}`).
+  function lirePage(clePage) {
+    const e = pages.get(clePage);
+    return e && Object.keys(e).length > 0 ? copierEtat(e) : null;
+  }
+  function noterPage(route) { if (typeof route === 'string' && route !== '') derniere = route; }
+  const dernierePage = () => derniere;
 
   function garderEtat(cle, etat) {
     const i = index(cle);
@@ -302,14 +346,18 @@ export function creerMagasinPostes() {
     const i = index(cle);
     if (i < 0) return { resultat: 'inconnu', retourAccueil: false, actif: actif() };
     const etaitActif = cleActive === cle;
+    const famille = postes[i].famille ?? null;
+    const memeFamille = postes.filter((p) => (p.famille ?? null) === famille);
+    const j = memeFamille.findIndex((p) => p.cle === cle);
+    const voisin = j > 0 ? memeFamille[j - 1] : memeFamille[j + 1]; // voisin de gauche, sinon de droite, DANS LA MÊME FAMILLE
     postes = postes.filter((p) => p.cle !== cle);
     if (postes.length === 0) {
       cleActive = null;
       return { resultat: 'ferme', retourAccueil: true, actif: null };
     }
-    if (etaitActif) cleActive = (i > 0 ? postes[i - 1] : postes[0]).cle; // voisin de gauche, sinon de droite
+    if (etaitActif) cleActive = voisin ? voisin.cle : null;
     return { resultat: 'ferme', retourAccueil: false, actif: actif() };
   }
 
-  return { ouvrir, remplacerActif, remplacerEnPlace, trouver, trouverParAdresse, actif, liste, activer, garderEtat, renommer, fermer, poserFiche, activerFiche, ouvrirSous, activerSous, renommerSous, cibleFermetureSous, fermerSous, trouverSousParAdresse };
+  return { ouvrir, aucunActif, fermerFamille, garderPage, lirePage, noterPage, dernierePage, remplacerActif, remplacerEnPlace, trouver, trouverParAdresse, actif, liste, activer, garderEtat, renommer, fermer, poserFiche, activerFiche, ouvrirSous, activerSous, renommerSous, cibleFermetureSous, fermerSous, trouverSousParAdresse };
 }

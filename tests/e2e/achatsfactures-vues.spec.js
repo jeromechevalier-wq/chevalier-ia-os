@@ -2,7 +2,7 @@
 // (copie de celui de achatsfactures.spec.js, qui n'est pas modifié). Une capture par test dans captures/achatsfactures-vues/ (ordinateur seulement, non commitées sauf celles que la PR cite).
 import { fileURLToPath } from 'node:url';
 import { readFile } from 'node:fs/promises';
-import { test, expect, connecter, ecrireDocument } from './outils.js';
+import { test, expect, connecter, ecrireDocument, cocherFiltre } from './outils.js';
 import { FICHE, poserFauxReseau, appels } from './_faux-reseau-factures.js';
 
 const DOSSIER = fileURLToPath(new URL('./captures/achatsfactures-vues/', import.meta.url));
@@ -72,7 +72,7 @@ test('P2.10 le bouton « Vue ▾ » : 4 vues, coche, « + Enregistrer comme nouv
   await ouvrir(page);
   await champ(page).fill('loxbel');
   await page.locator('[data-action="filtres"]').click();
-  await page.getByRole('dialog').getByRole('checkbox', { name: 'Loxbel Location' }).check();
+  await cocherFiltre(page.getByRole('dialog').getByRole('checkbox', { name: 'Loxbel Location' }));
   await page.getByRole('dialog').getByRole('button', { name: 'Appliquer' }).click();
   await boutonVue(page).click();
   const menu = page.locator('.menu-pop');
@@ -112,7 +112,7 @@ test('P2.11 un filtre ajouté : « + ton filtre » dans la phrase, le nombre bai
   expect(await texteDe(phrase(page))).not.toContain('ton filtre');
   const adresse = page.url();
   await page.locator('[data-action="filtres"]').click();
-  await page.getByRole('dialog').getByRole('checkbox', { name: 'Loxbel Location' }).check();
+  await cocherFiltre(page.getByRole('dialog').getByRole('checkbox', { name: 'Loxbel Location' }));
   await page.getByRole('dialog').getByRole('button', { name: 'Appliquer' }).click();
   expect(await texteDe(phrase(page))).toBe('1 facture dont 1 de test · trié par Date de la facture ↓ · vue : Statut = À valider, non archivées + ton filtre : Fournisseur = Loxbel Location');
   await expect(titre(page)).toContainText(A_CONTROLER);
@@ -247,7 +247,7 @@ test('P2.15 une vue illisible (M9) : grisée, non cliquable, avec un ⓘ dont la
   });
   await page.locator('#zone-essai-vue [data-action="ouvrir-vues"]').click();
   const menu = page.locator('.menu-pop');
-  await expect(menu.locator('.menu-pop-texte')).toHaveText(['Vues fournies']); // un groupe vide n'est pas montré
+  await expect(menu.locator('.menu-pop-texte')).toHaveText(['Vues fournies']); // un article interne vide n'est pas montré
   const grise = menu.locator('.menu-vue-illisible');
   await expect(grise.locator('button[disabled]')).toHaveText('Acceptées malgré alerte');
   expect(await infos(grise)).toEqual(['Cette vue ne peut pas s’afficher pour le moment.']);
@@ -411,7 +411,7 @@ test('P2.4b le nom d’un fournisseur qui contient du code s’affiche comme du 
   await expect(lignes(page)).toHaveCount(8);
   await expect(page.locator('tbody')).toContainText(NOM);
   await page.locator('[data-action="filtres"]').click();
-  await page.getByRole('dialog').getByRole('checkbox', { name: NOM }).check();
+  await cocherFiltre(page.getByRole('dialog').getByRole('checkbox', { name: NOM }));
   await page.getByRole('dialog').getByRole('button', { name: 'Appliquer' }).click();
   await expect(phrase(page)).toContainText(`Fournisseur = ${NOM}`);
   expect(await page.evaluate(() => window.__pwn ?? null)).toBeNull();

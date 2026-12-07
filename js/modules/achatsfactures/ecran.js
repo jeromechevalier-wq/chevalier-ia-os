@@ -39,7 +39,7 @@ import { boutonEtoile, selecteurTri, boutonFiltres, etatVide, etatErreur, charge
 import {
   CRITERES_TRI, CRITERES_VIDES, LIBELLE_STATUT, SANS_CHANTIER, SANS_FOURNISSEUR, STATUTS, VUES,
   actionArchivage, archiverPuisRelire, annulerArchivage, colonneFiltree, criteresActifs, dateFr, dateHeureFr, dateJourFichier, eurosFacture, filtrer, lireTri, lireVue,
-  nomChantier, nomFournisseur, nomFiltreFournisseur, nombreFiltres, pastillesCarte, pastillesFiltres, regrouper, retirerCritere, selonVue, texteCompteur, texteTete, texteTri, textesArchivage,
+  nomChantier, nomFournisseur, nomFournisseurAffiche, titreNomFournisseur, nomFiltreFournisseur, nombreFiltres, pastillesCarte, pastillesFiltres, regrouper, retirerCritere, selonVue, texteCompteur, texteTete, texteTri, textesArchivage,
   totauxAvecTests, texteTeteTests, OPTIONS_FILTRE_TESTS, trier, triApresClicColonne, valeursDeFiltre, DUREE_ANNULATION, DUREE_MESSAGE, MESSAGE_ANALYSES_NON_LUES, MESSAGE_PEUT_ETRE_ANCIENNE, MESSAGE_LISTE_INCOMPLETE, MESSAGE_REMIS,
   MESSAGE_ERREUR_PAR_DEFAUT, BULLES_FACTURE,
 } from './logique.js';
@@ -49,7 +49,7 @@ export const AIDE = 'Les factures de l’espace, lues dans la base.';
 const MESSAGE_LECTURE = 'Impossible de charger les factures. Vérifie ta connexion, puis réessaie.';
 const MESSAGE_VIDE = 'Aucune facture pour l’instant. Elles arrivent par e-mail.';
 // A64 : les factures de test (mots validés le 30/11/2026).
-export const PHRASE_TEST_PAR_FOURNISSEUR = 'Facture d’un fournisseur de test : décoche « Fournisseur de test » sur sa fiche.';
+export const PHRASE_TEST_PAR_FOURNISSEUR = 'Facture d’un fournisseur de test : décoche « Fournisseur de test » dans le menu « … » de sa fiche.';
 export const TEXTE_CONFIRMER_TEST = 'Cette facture ne comptera plus dans les chiffres : tableau de bord, prix des articles, budget du chantier.';
 export const TEXTE_CONFIRMER_PLUS_TEST = 'Cette facture comptera de nouveau dans les chiffres : tableau de bord, prix des articles, budget du chantier.';
 export const MESSAGE_AJOUT_TEST = 'Facture de test ajoutée : elle est dans « À valider »';
@@ -86,7 +86,7 @@ export function dessinerEtatAcces(zone, etat, relancer) {
 async function fenetreFiltres(criteres, valeurs, listes, magasin, groupe = null, testsLus = false) {
   let brouillon = { ...CRITERES_VIDES, ...criteres, fournisseurs: [...criteres.fournisseurs], chantiers: [...criteres.chantiers], statuts: [...(criteres.statuts ?? [])] };
   const erreurFavori = h('p', { class: 'erreur favori-erreur', role: 'alert', hidden: true });
-  // Règle du 29/11/2026 (A38) : aucune boîte qui défile dans la fenêtre. 8 valeurs ou moins : cases en ligne ; plus de 8 : liste déroulante à cases avec « Rechercher » (js/os/liste-a-cases.js).
+  // Règle du 29/11/2026 (A38) : aucune boîte qui défile dans la fenêtre. 3 valeurs ou moins : cases en ligne ; plus de 3 : liste déroulante à cases avec « Rechercher » (js/os/liste-a-cases.js).
   // Dans les deux cas, les favoris d'abord (avec leur étoile), puis les autres ; un trait fin les sépare dans la liste déroulante.
   const groupeFavoris = (colonne, cle, titre, toutes, favori, genre) => {
     const ordre = () => ordonnerAvecFavoris(toutes, (v) => favori.peut(v) && favori.est(v));
@@ -121,7 +121,7 @@ async function fenetreFiltres(criteres, valeurs, listes, magasin, groupe = null,
   };
   const fournisseurs = groupeFavoris('fournisseur', 'fournisseurs', 'Fournisseur', valeurs.fournisseurs, listes.fournisseur, GENRE_ENTREPRISE);
   const chantiers = groupeFavoris('chantier', 'chantiers', 'Chantier', valeurs.chantiers, listes.chantier, GENRE_CHANTIER);
-  // Statut : trois valeurs (8 ou moins) : cases en ligne.
+  // Statut : trois valeurs (3 au plus) : cases en ligne.
   const statuts = h('fieldset', { class: 'bloc-champ groupe-cases', dataset: { filtre: 'statuts', groupe: 'statut', type: 'valeurs' } }, h('legend', { class: 'etiquette' }, 'Statut'),
     h('div', { class: 'cases' }, STATUTS.map((st) => h('label', { class: 'case' },
       h('input', { type: 'checkbox', checked: brouillon.statuts.includes(st.id), dataset: { cle: 'statuts', valeur: st.id },
@@ -301,13 +301,13 @@ export function rendreEcran(conteneur, { filtre = null, vues = null } = {}) {
 
   function carte(f) {
     const nom = f.fournisseur?.trim() || null;
-    const titre = nom ?? SANS_FOURNISSEUR;
+    const titre = nom ? nomFournisseurAffiche(f) : SANS_FOURNISSEUR;
     const p = pastilles[f.id] ?? PASTILLE_INCONNUE;
     return h('article', {
       class: 'carte-affaire', tabIndex: 0, dataset: { facture: f.id }, 'aria-label': `Examiner la facture : ${titre}. ${p.texte}`,
       onclick: surOuverture(f), onkeydown: surOuverture(f),
     },
-    h('div', { class: 'carte-ligne' }, h('strong', { class: `carte-titre${nom ? '' : ' nom-inconnu'}` }, titre, essaiDe(f)), boutonMenu(f)),
+    h('div', { class: 'carte-ligne' }, h('strong', { class: `carte-titre${nom ? '' : ' nom-inconnu'}`, title: titreNomFournisseur(f) }, titre, essaiDe(f)), boutonMenu(f)),
     // Règle du 02/12/2026 : sur une carte (pas d'en-tête de colonne), le libellé est devant : « N° – ⓘ », « date : – ⓘ ».
     h('span', { class: 'carte-sous', dataset: { role: 'numero-date' } }, icone('file-text', { taille: 12 }), 'N° ', f.numero ?? ouManque('—', BULLES_FACTURE.nonLu, 'Numéro'), etiquetteAvoir(f), ' · ', f.date_facture ? dateFr(f.date_facture) : ['date : ', ouManque('—', BULLES_FACTURE.nonLu, 'Date')]),
     h('span', { class: 'carte-sous' }, nomChantier(f)),
@@ -343,7 +343,7 @@ export function rendreEcran(conteneur, { filtre = null, vues = null } = {}) {
     const p = pastilles[f.id] ?? PASTILLE_INCONNUE;
     // PR P8 : une case par colonne (clé = identifiant de COLONNES) ; la ligne montre les colonnes choisies, dans l'ordre choisi.
     const cases = {
-      fournisseur: h('td', {}, ouManque(f.fournisseur?.trim() || null, BULLES_CASES.fournisseur, 'Fournisseur'), essaiDe(f)),
+      fournisseur: h('td', { title: titreNomFournisseur(f) }, ouManque(f.fournisseur?.trim() ? nomFournisseurAffiche(f) : null, BULLES_CASES.fournisseur, 'Fournisseur'), essaiDe(f)),
       numero: h('td', { dataset: { libelle: 'N°', role: 'numero' } }, ouManque(f.numero, BULLES_CASES.numero, 'N°'), etiquetteAvoir(f)),
       date: h('td', { dataset: { libelle: 'Date', role: 'date' } }, ouManque(dateFr(f.date_facture), BULLES_FACTURE.nonLu, 'Date')),
       chantier: h('td', { dataset: { libelle: 'Chantier', role: 'chantier' } }, ouManque(f.chantiers?.nom, bulleChantier(f), 'Chantier')),
@@ -370,9 +370,9 @@ export function rendreEcran(conteneur, { filtre = null, vues = null } = {}) {
           c.libelle, tri.critere === c.id ? icone(tri.sens === 'asc' ? 'arrow-up' : 'arrow-down', { taille: 12 }) : null),
         entonnoirColonne({ colonne: c.id, libelle: c.libelle, filtree: colonneFiltree(criteres, c.id), auClic: (colonne) => ouvrirFiltres(colonne) }))));
     const lignes = dev ? liste.map(ligneVues) : liste.map((f) => {
-      const nom = f.fournisseur?.trim() || SANS_FOURNISSEUR;
+      const nom = f.fournisseur?.trim() ? nomFournisseurAffiche(f) : SANS_FOURNISSEUR;
       return h('tr', { class: 'ligne-liste', tabIndex: 0, dataset: { facture: f.id }, 'aria-label': `Examiner la facture : ${nom}`, onclick: surOuverture(f), onkeydown: surOuverture(f) },
-        h('td', {}, h('span', { class: `cellule-nom${f.fournisseur?.trim() ? '' : ' nom-inconnu'}` }, nom), essaiDe(f)),
+        h('td', { title: titreNomFournisseur(f) }, h('span', { class: `cellule-nom${f.fournisseur?.trim() ? '' : ' nom-inconnu'}` }, nom), essaiDe(f)),
         h('td', { dataset: { libelle: 'N°', role: 'numero' } }, f.numero ?? ouManque('—', BULLES_FACTURE.nonLu, 'N°'), etiquetteAvoir(f)),
         h('td', { dataset: { libelle: 'Date', role: 'date' } }, ouManque(dateFr(f.date_facture), BULLES_FACTURE.nonLu, 'Date')),
         h('td', { dataset: { libelle: 'Chantier' } }, f.chantiers?.nom ?? SANS_CHANTIER),

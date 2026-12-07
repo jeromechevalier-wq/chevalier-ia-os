@@ -35,7 +35,13 @@ export const ETATS_DISCUSSION = Object.freeze(['a_negocier', 'en_discussion', 'a
 export const ETATS_DISCUSSION_EN_COURS = Object.freeze(['a_negocier', 'en_discussion', 'accord']);
 /** Les états « à traiter » (le nombre jaune du menu) : le fournisseur n'a pas encore donné de réponse notée. */
 export const ETATS_DISCUSSION_A_TRAITER = Object.freeze(['a_negocier', 'en_discussion']);
-export const LIBELLES_ETAT_DISCUSSION = Object.freeze({ a_negocier: 'À négocier', en_discussion: 'En discussion', accord: 'Accord obtenu', refusee: 'Refusée', terminee: 'Terminée' });
+/** Un seul mot à l'écran pour une négociation finie (décision du 06/12/2026) : les valeurs de la base (accord, refusee, terminee) ne changent pas, seul l'affichage. */
+/** Sans le détail du résultat, corriger enverrait une somme remboursée vide et l'effacerait : la correction n'est pas proposée. */
+export const CORRECTION_IMPOSSIBLE = 'Correction impossible pour l’instant : le détail de ce résultat n’a pas pu être lu (la somme remboursée serait effacée). Recharge la page.';
+export const NEGOCIATION_TERMINEE = 'Négociation terminée';
+export const LIBELLES_ETAT_DISCUSSION = Object.freeze({ a_negocier: 'À négocier', en_discussion: 'En discussion', accord: NEGOCIATION_TERMINEE, refusee: NEGOCIATION_TERMINEE, terminee: NEGOCIATION_TERMINEE });
+/** Là où les trois fins doivent rester distinctes (cases du filtre « État » de la table des négociations et son export) : le même mot, avec une précision. */
+export const LIBELLES_FILTRE_ETAT = Object.freeze({ ...LIBELLES_ETAT_DISCUSSION, refusee: `${NEGOCIATION_TERMINEE} (sans nouveau prix)`, terminee: `${NEGOCIATION_TERMINEE} (remplacée)` });
 export const libelleEtatDiscussion = (etat) => LIBELLES_ETAT_DISCUSSION[etat] ?? (etat ? String(etat) : '');
 /** Le résultat noté (colonne `resultat` : obtenu | refuse) en mots. */
 export const LIBELLES_RESULTAT_DISCUSSION = Object.freeze({ obtenu: 'Accord obtenu', refuse: 'Le fournisseur refuse' });
@@ -61,9 +67,9 @@ export const TEXTES_MANQUANTS = Object.freeze({
   economiesSansAchat: 'pas d’achat sur la période : pas assez de données pour le calculer',
   economiesSansPrixMoyen: 'pas assez de données pour le calculer (prix moyen inconnu)',
   economiesMoyenZero: '0 € (le prix convenu n’est pas plus bas que le prix moyen d’avant)',
-  moisInconnus: 'pas assez de données pour le calculer (aucun groupe d’articles comparé pour l’instant)',
+  moisInconnus: 'pas assez de données pour le calculer (aucun article interne comparé pour l’instant)',
   // Le surcoût d'une ligne « à négocier » ou « refusée » qui n'en a pas (règle du 01/12/2026 : jamais un montant vide sans raison).
-  nonRapproche: 'pas assez de données pour le calculer (article pas rapproché d’un article de référence : rien à comparer)',
+  nonRapproche: 'pas assez de données pour le calculer (article pas rapproché d’un article interne : rien à comparer)',
   decisionRemplacee: 'décision remplacée : le surcoût n’est plus compté',
   // Une contestation porte sur UNE facture : elle n'a pas de montant « sur un an » (dessin v3b 2b).
   contestationPasSurUnAn: 'contestation : pas sur un an',
