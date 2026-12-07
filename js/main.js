@@ -34,6 +34,7 @@ import { afficherBandeauServeurTest } from './os/bandeau-serveur-test.js';
 import { serveurDuNavigateur, SERVEUR_TEST, SERVEUR_PRODUCTION, modulesDuServeur, accueilDuServeurTest, compteDuServeur, besoinsDuServeur } from './os/serveur.js';
 import { monterModules, blocEchecMontage, EchecMontage } from './os/montage.js';
 import { repere, sessionOuverte } from './os/reperes.js';
+import { CROCHETS_TEST } from './os/firebase.js';
 import { saisieDeRoute } from './os/recherche-logique.js';
 
 repere('noyau'); // js/main.js démarre : tous les fichiers du noyau sont arrivés (repères du chargement : js/os/reperes.js)
@@ -200,7 +201,7 @@ async function ouvrirSession(compte) {
   if (!portail) arretOr = activerOr({ base: '', uid: compte.uid, visible: besoinsVillage.length > 0 && preferencesAccueil.jeu }); // or en silence : jeu éteint, accueil classique ou pas de village
   arretRoute = surChangementRoute(afficherRoute);
   afficherRoute(routeCourante());
-  sessionOuverte(MODULES.map((m) => m.id)); // au repos : écrans des modules allumés préchargés ; résumé des repères en console
+  sessionOuverte(MODULES.map((m) => m.id), { sansEcrans: CROCHETS_TEST.sansPrechargementEcrans === true }); // au repos : écrans des modules allumés préchargés ; résumé des repères en console
 }
 
 function fermerSession() {

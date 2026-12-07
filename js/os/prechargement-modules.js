@@ -38,18 +38,11 @@ export function prechargerModules(idsModules, doc) {
   try { return precharger(fichiersAPrecharger(idsModules, 'modules'), doc); } catch { return []; }
 }
 
-/**
- * Crochet de test (mode émulateurs seulement : localhost avec ?emulateurs=1, comme js/os/firebase.js) : les parcours qui comptent les fichiers demandés « avant l'ouverture d'un écran »
- * (tests/e2e/chargement-*.spec.js) coupent ce préchargement ; le parcours qui le vérifie le rallume. Jamais actif en production.
- */
-export function sansPrechargementDeTest(w = globalThis) {
-  return !!w.location && ['localhost', '127.0.0.1'].includes(w.location.hostname) && new URLSearchParams(w.location.search).get('emulateurs') === '1' && w.__emulateurs?.sansPrechargementEcrans === true;
-}
-
 const auRepos = (action, w = globalThis) => (typeof w.requestIdleCallback === 'function' ? w.requestIdleCallback(action, { timeout: 4000 }) : setTimeout(action, 1500));
 
-/** Une fois l'accueil affiché, quand le navigateur est au repos : les ecrans.js des modules allumés (leur première ouverture n'attend plus la cascade). */
-export function prechargerEcransAuRepos(idsModules, { doc, repos = auRepos, sans = sansPrechargementDeTest() } = {}) {
+/** Une fois l'accueil affiché, quand le navigateur est au repos : les ecrans.js des modules allumés (leur première ouverture n'attend plus la cascade).
+ * `sans` : crochet de test (CROCHETS_TEST de js/os/firebase.js, vide en production), passé par la session. */
+export function prechargerEcransAuRepos(idsModules, { doc, repos = auRepos, sans = false } = {}) {
   if (sans) return;
   repos(() => { try { precharger(fichiersAPrecharger(idsModules, 'ecrans'), doc); } catch { /* le préchargement n'est jamais une erreur */ } });
 }

@@ -21,6 +21,7 @@ import { blocIntrouvablePortail } from './portail-introuvable.js';
 import { h, icone, vider, remplir } from './ui.js';
 import { monterModules } from './montage.js';
 import { repere, sessionOuverte } from './reperes.js';
+import { CROCHETS_TEST } from './firebase.js';
 import { saisieDeRoute } from './recherche-logique.js';
 import { demarrer as demarrerSocle, arreter as arreterSocle } from '../modules/crm/donnees.js';
 
@@ -152,7 +153,7 @@ export async function ouvrirEspaceModules(racine, { client, marque, compte, acti
 
   const arretRoute = surChangementRoute(afficherRoute);
   afficherRoute(routeCourante());
-  sessionOuverte(modules.map((m) => m.id)); // au repos : écrans des modules allumés préchargés ; résumé des repères en console
+  sessionOuverte(modules.map((m) => m.id), { sansEcrans: CROCHETS_TEST.sansPrechargementEcrans === true }); // au repos : écrans des modules allumés préchargés ; résumé des repères en console
 
   return function fermer() {
     arretRoute();

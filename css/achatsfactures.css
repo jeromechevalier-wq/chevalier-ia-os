@@ -85,7 +85,7 @@
 .controle-indisponible .controle-icone { color: var(--texte2); }
 .controle-carte { border: 1px solid var(--bordure); border-radius: 8px; padding: var(--esp-3); }
 .controle-carte h3, .controle-carte p { margin: var(--esp-1) 0; }
-.controle-carte h3 { font-weight: 600; }
+.controle-carte h3 { font-weight: var(--poids-moyen); }
 .controle-cas { display: flex; gap: var(--esp-2); align-items: flex-start; padding-left: var(--esp-2); }
 .controle-cas b { color: var(--attention); }
 .controle-cas.controle-anomalie b { color: var(--retard); }

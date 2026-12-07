@@ -72,8 +72,8 @@ export function ecranAffiche() {
  * La session est ouverte et la route rendue (chez Jérôme comme chez un client) : au repos, les écrans (`ecrans.js`) des modules allumés sont préchargés
  * (js/os/prechargement-modules.js) ; si un repère manque encore 10 s plus tard (accueil sans module, aucune lecture…), le résumé s'écrit quand même, avec « — ».
  */
-export function sessionOuverte(idsModules) {
-  prechargerEcransAuRepos(idsModules);
+export function sessionOuverte(idsModules, { sansEcrans = false } = {}) {
+  prechargerEcransAuRepos(idsModules, { sans: sansEcrans });
   setTimeout(ecrireResume, ATTENTE_RESUME_MS);
 }
 

@@ -159,6 +159,7 @@ export const PRECHARGEMENT = {
     'js/modules/achatscommun/hausse-an.js',
     'js/modules/achatscommun/hausses-etat-lecture.js',
     'js/modules/achatscommun/ibans-saisis.js',
+    'js/modules/achatscommun/identite-destinataire.js',
     'js/modules/achatscommun/identite-espace.js',
     'js/modules/achatscommun/lettres.js',
     'js/modules/achatscommun/navigateur-documents.js',
