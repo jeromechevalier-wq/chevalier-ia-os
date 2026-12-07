@@ -1,4 +1,7 @@
 {
+  "functions": [
+    { "source": "functions", "codebase": "default", "runtime": "nodejs22", "predeploy": ["node \"$PROJECT_DIR/scripts/preparer-fonctions.js\""] }
+  ],
   "hosting": {
     "target": "serveur-test",
     "public": ".",
