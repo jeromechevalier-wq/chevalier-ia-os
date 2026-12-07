@@ -128,6 +128,8 @@ export async function poserBase(page, modes = {}) {
           if (window.__mode.sansHausses) return rep(404, { code: '42P01', message: 'relation inconnue' });
           if (vue === 'v_hausses_etat' && window.__mode.hausses) return rep(200, window.__mode.hausses, { 'Content-Range': `0-${window.__mode.hausses.length - 1}/${window.__mode.hausses.length}` });
         }
+        // `menuADecider` : le chiffre « Négociations » du menu (07/12/2026) lit les « À décider » (aucun ici).
+        if (vue === 'v_hausses_a_traiter' && window.__mode.menuADecider) return rep(200, [], { 'Content-Range': '*/0' });
         if (window.__mode.c8 && (vue === 'v_reglages_achats' || vue === 'v_hausses_cartes' || vue === 'v_hausses_a_traiter')) {
           if (vue === 'v_hausses_cartes' && window.__mode.panneCartes) return rep(500, { message: 'panne simulée' });
           const l8 = vue === 'v_reglages_achats' ? [{ periode_mois: window.__mode.c8.periode }] : vue === 'v_hausses_cartes' ? window.__mode.c8.cartes : window.__mode.c8.aTraiter;

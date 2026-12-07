@@ -165,6 +165,8 @@ export async function installerFausseBase(page, { ancienne = true, tables = DONN
     };
     const fetchImpl = async (url, init) => {
       const u = new URL(url);
+      const preference = window.__fauxPreferences?.traiter(u, init);
+      if (preference) return preference;
       if (u.pathname.startsWith('/rest/v1/rpc/')) return u.pathname.endsWith('demander_ticket_n8n') ? rep(200, `ticket-${ticket += 1}`) : rep(200, []);
       if (u.pathname.startsWith('/rest/v1/')) {
         const nom = u.pathname.replace('/rest/v1/', '');

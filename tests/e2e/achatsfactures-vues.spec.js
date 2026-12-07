@@ -38,7 +38,7 @@ test('P2.8 la page s’ouvre : « À contrôler ▾ » comme titre et la phrase 
   await expect(lignes(page)).toHaveCount(8);
   await capturer(page, 'P2.8-page-a-controler');
   await page.goto('/?emulateurs=1#/achatsfactures/dev/toutes');
-  await expect(titre(page)).toContainText('Toutes les factures');
+  await expect(titre(page)).toContainText('Factures');
   expect(await texteDe(phrase(page))).toBe('14 factures dont 1 de test · trié par Date de la facture ↓ · vue : non archivées');
   await page.goto('/?emulateurs=1#/achatsfactures/dev/zzz');
   await expect(titre(page)).toContainText(A_CONTROLER);
@@ -78,7 +78,7 @@ test('P2.10 le bouton « Vue ▾ » : 4 vues, coche, « + Enregistrer comme nouv
   const menu = page.locator('.menu-pop');
   await expect(menu).toBeVisible();
   await expect(menu.locator('.menu-pop-texte')).toHaveText(['Vues fournies']);
-  await expect(menu.getByRole('menuitem')).toHaveText(['À contrôler', 'Toutes les factures', 'Acceptées malgré alerte', 'Archivées', 'Enregistrer comme nouvelle vue…']);
+  await expect(menu.getByRole('menuitem')).toHaveText(['À contrôler', 'Factures', 'Acceptées malgré alerte', 'Archivées', 'Enregistrer comme nouvelle vue…']);
   await expect(menu.getByRole('menuitem').first().locator('svg')).toHaveCount(1); // la coche devant la vue courante
   await expect(menu.getByRole('menuitem').nth(1).locator('svg')).toHaveCount(0);
   await expect(menu.locator('.menu-pop-separateur + [data-action="enregistrer-vue"]')).toBeVisible(); // PR P8 : l'entrée est arrivée, après un trait, en dernier
@@ -92,7 +92,7 @@ test('P2.10 le bouton « Vue ▾ » : 4 vues, coche, « + Enregistrer comme nouv
   await boutonVue(page).click();
   await page.keyboard.press('ArrowDown');
   await page.keyboard.press('Enter');
-  await expect(titre(page)).toContainText('Toutes les factures');
+  await expect(titre(page)).toContainText('Factures');
   await expect(page).toHaveURL(/#\/achatsfactures\/dev\/toutes$/);
   expect(await page.evaluate(() => history.length)).toBe(historique);
   await expect(champ(page)).toHaveValue(''); // Q5 : la recherche est retirée
@@ -156,7 +156,7 @@ test('P2.12 (suite) « À contrôler » sans aucune facture à contrôler : « 0
   await capturer(page, 'P2.12-a-controler-vide');
 });
 
-test('P2.12 (suite 1b) « Toutes les factures » quand tout est archivé : « 0 ✓ · Toutes les factures sont archivées. »', async ({ page }) => {
+test('P2.12 (suite 1b) « Factures » quand tout est archivé : « 0 ✓ · Toutes les factures sont archivées. »', async ({ page }) => {
   await ouvrir(page, { route: 'achatsfactures/dev/toutes', modifier: () => { for (const f of window.__faux.factures) f.archivee_le = '2026-11-01T00:00:00Z'; } });
   expect(await texteDe(phrase(page))).toBe('0 ✓ · Toutes les factures sont archivées.');
 });
@@ -396,7 +396,7 @@ test('P2.19 (suite 3) messages « liste incomplète » et « contrôles non lus 
     const dernier = recus[recus.length - 1];
     return { phrase, champ, dernier, valide: recus.every(etatValide), vue: conteneur.querySelector('.bouton-vue-nom').textContent };
   });
-  expect(resultat.vue).toBe('Toutes les factures');
+  expect(resultat.vue).toBe('Factures');
   expect(resultat.champ).toBe('loxbel');
   expect(resultat.phrase).toContain('trié par Montant ↑');
   expect(resultat.dernier.vue).toBe('toutes');

@@ -81,6 +81,8 @@
 .tableau-fournisseurs .sn-jours { display: block; font-weight: var(--poids-moyen); }
 .tableau-fournisseurs .sn-relancer { color: var(--retard); }
 .tableau-fournisseurs .sn-detail { display: block; }
+.tableau-fournisseurs .sn-statuts { display: flex; flex-direction: column; gap: 2px; }
+.tableau-fournisseurs .sn-statut { display: block; white-space: nowrap; }
 /* Une colonne de plus : à 1440 px, menu ouvert ou replié, le tableau tient sans défilement de côté (en-têtes sur deux lignes, marges de côté réduites). */
 @media (min-width: 761px) {
   .tableau-fournisseurs th, .tableau-fournisseurs td { padding-inline: var(--esp-1); }
@@ -101,3 +103,17 @@
   .tableau-fournisseurs th[data-colonne='factures'] .entete-colonne { max-inline-size: 12ch; }
   .tableau-fournisseurs th.col-total .entete-sous, .tableau-fournisseurs th.col-surcout .entete-sous { max-inline-size: 14ch; margin-inline-start: auto; }
 }
+/* « Négociations » est un seul mot : sa colonne ne se serre pas sous lui quand ses cases ne disent que « – ». */
+.tableau-fournisseurs th.col-negociation { min-width: 7.5rem; }
+
+/* Page à vues : le compte reste dans la phrase sous le titre. */
+.page-fournisseurs .phrase-liste .compteur-liste { display: inline; margin: 0; }
+/* Kanban des négociations (dessin du 07/12/2026) : gabarit commun (.kanban, crm.css), colonnes sans couleur propre, cartes qui s'ouvrent (aucun glisser-déposer). */
+.kanban-negociations .colonne { --couleur: var(--bordure); }
+.kanban-negociations .carte-negociation { cursor: pointer; }
+.kanban-negociations .carte-negociation:focus-visible { outline: 2px solid var(--accent-trait); outline-offset: 2px; }
+.kanban-negociations .carte-nom { font-weight: var(--poids-gras, 700); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.kanban-negociations .carte-relancer { color: var(--retard); font-weight: var(--poids-moyen); font-size: var(--fs-menu); }
+.kanban-negociations .carte-nombre { font-size: var(--fs-menu); }
+.page-fournisseurs .bouton-colonnes-vue { display: inline-flex; align-items: center; gap: var(--esp-2); }
+.page-fournisseurs .zone-poids[hidden], .page-fournisseurs .zone-bascule[hidden] { display: none; }

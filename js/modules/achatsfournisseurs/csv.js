@@ -30,7 +30,7 @@ export function construireCsv(entetes, lignes) {
 
 const date = (v) => (v ? dateFr(v) : '');
 
-export const ENTETES_FOURNISSEURS = Object.freeze(['Fournisseur', 'SIREN', 'État', 'Nombre de factures', 'Dernière facture', 'Total dépensé HT (€)', 'Surcoût sur un an au dernier prix (€)', 'Surcoût sur un an au prix moyen (€)', 'Remarque', 'Nom court', 'Articles en négociation', 'Sans nouvelles depuis (jours)']); // 062 : « Nom court » puis (06/12/2026) « Articles en négociation » À LA FIN (les colonnes déjà utilisées ne bougent pas) ; vide = pas de nom court ; aucun article en négociation, ou nombre non lu
+export const ENTETES_FOURNISSEURS = Object.freeze(['Fournisseur', 'SIREN', 'État', 'Nombre de factures', 'Dernière facture', 'Total dépensé HT (€)', 'Surcoût sur un an au dernier prix (€)', 'Surcoût sur un an au prix moyen (€)', 'Remarque', 'Nom court', 'Articles en négociation', 'Sans nouvelles depuis (jours)', 'Articles à décider', 'Articles terminés']); // 062 : « Nom court » puis (06/12/2026) « Articles en négociation » À LA FIN (les colonnes déjà utilisées ne bougent pas) ; vide = pas de nom court ; aucun article en négociation, ou nombre non lu
 
 /**
  * Idée 33 : les deux colonnes de surcoût d'un fournisseur : le montant EXACT (deux décimales, virgule). Règle du 02/12/2026 (cas 3 de docs/consignes-ui.md) : jamais de texte dans une colonne
@@ -63,11 +63,13 @@ export function fournisseursCsv(fournisseurs, surcouts = null, totaux = null, ne
     // « Articles en négociation » : le même nombre que la colonne de l'écran ; aucun (« – ») : case vide ; non lu : case vide et « Remarque » le dit. Écrit sur la première ligne du fournisseur seulement.
     const nbNegociation = negociations?.lues === true ? negociations.valeurDe(f) : null;
     const texteNegociation = nbNegociation > 0 ? String(nbNegociation) : '';
-    const remarqueNegociation = negociations && negociations.lues !== true ? 'Articles en négociation : pas disponible pour l’instant' : '';
+    const remarqueNegociation = negociations && negociations.lues !== true ? 'Articles en négociation, à décider et terminés : pas disponible pour l’instant' : '';
     // « Sans nouvelles depuis » : le nombre de jours de l'écran ; aucune négociation (ou nombre non lu, déjà dit) : case vide ; dates illisibles : case vide et « Remarque » le dit. Première ligne du fournisseur seulement.
     const inactivite = nbNegociation > 0 ? negociations.inactiviteDe?.(f) ?? null : null;
     const texteNouvelles = inactivite ? String(inactivite.jours) : '';
     const remarqueNouvelles = nbNegociation > 0 && !inactivite ? 'Sans nouvelles depuis : pas disponible pour l’instant' : '';
+    const comptes = negociations?.lues === true ? negociations.comptesDe?.(f) : null;
+    const [texteADecider, texteTermines] = [comptes?.aDecider, comptes?.termines].map((n) => (n > 0 ? String(n) : ''));
     // Total dépensé : le montant EXACT (deux décimales) ; non lu ou non calculable : colonne VIDE, et « Remarque » dit pourquoi (même règle que le surcoût).
     // Le total n'est écrit que sur la PREMIÈRE ligne d'IBAN du fournisseur (une somme de la colonne dans Excel ne compte pas deux fois) ; les autres lignes le disent dans « Remarque ».
     const tot = totaux?.lus === true ? totaux.valeurDe(f) : null;
@@ -80,10 +82,13 @@ export function fournisseursCsv(fournisseurs, surcouts = null, totaux = null, ne
     const fin = (premiere) => [premiere ? tot : null, dernier, moyen,
       [premiere ? (tot === null ? 'Total dépensé : pas disponible pour l’instant' : [periode, sansDate].filter(Boolean).join(' ; ')) : 'Total dépensé : voir la première ligne de ce fournisseur', remarque, remarqueNegociation, remarqueNouvelles].filter(Boolean).join(' ; ')];
     return f.ibans.length
-      ? f.ibans.map((l, i) => [f.nom, f.siren, LIBELLE_ETAT_FOURNISSEUR[l.etat], l.nbFactures === null ? null : String(l.nbFactures), date(l.derniere), ...fin(i === 0), f.nomCourt ?? '', i === 0 ? texteNegociation : '', i === 0 ? texteNouvelles : ''])
-      : [[f.nom, f.siren, null, null, '', ...fin(true), f.nomCourt ?? '', texteNegociation, texteNouvelles]];
+      ? f.ibans.map((l, i) => [f.nom, f.siren, LIBELLE_ETAT_FOURNISSEUR[l.etat], l.nbFactures === null ? null : String(l.nbFactures), date(l.derniere), ...fin(i === 0), f.nomCourt ?? '', i === 0 ? texteNegociation : '', i === 0 ? texteNouvelles : '', i === 0 ? texteADecider : '', i === 0 ? texteTermines : ''])
+      : [[f.nom, f.siren, null, null, '', ...fin(true), f.nomCourt ?? '', texteNegociation, texteNouvelles, texteADecider, texteTermines]];
   });
   return construireCsv(ENTETES_FOURNISSEURS, lignes);
 }
+
+/** Les deux colonnes de la fin : à décider et terminés (« Articles en négociation » compte à négocier + en négociation, à sa place d'avant). */
+export const comptesCsv = (ligne) => ({ aDecider: ligne?.statuts?.a_decider?.length ?? 0, termines: ligne?.statuts?.termine?.length ?? 0 });
 
 export const nomFichierFournisseurs = (jour) => `fournisseurs-${jour}.csv`;

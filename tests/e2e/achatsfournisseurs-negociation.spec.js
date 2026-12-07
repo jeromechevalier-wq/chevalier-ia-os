@@ -92,6 +92,7 @@ async function poserBase(page, donnees = jeu(), modes = {}) {
         if (vue === 'etablissements_fournisseur') return liste([]);
         if (vue === 'factures') return liste([]);
         if (vue === 'ibans_faux') return inconnu();
+        if (vue === 'v_hausses_a_traiter') return liste([]);
         if (vue === 'v_negociations') return selon(window.__mode.negociations) ?? liste(filtrer(etat.negociations, u, 'fournisseur_id'));
         if (vue === 'v_negociations_totaux') return selon(window.__mode.totaux) ?? liste(etat.totaux);
         if (vue === 'v_hausses_calcul_surcout') return selon(window.__mode.calculs) ?? liste(filtrer(etat.calculs, u, 'article_fournisseur_id'));
@@ -249,8 +250,8 @@ test('B4-6 la liste et la fiche s’affichent d’abord : le cadre dit « Lectur
   await page.evaluate(() => window.__liberer());
   await expect(lignesCadre(page)).toHaveCount(2);
   const lectures = await page.evaluate(() => window.__lectures);
-  expect(lectures.v_negociations).toBe(2); // une pour la colonne « En négociation » de la liste (06/12/2026), une pour le cadre de la fiche
-  expect(lectures.v_negociations_totaux).toBe(2); // idem
+  expect(lectures.v_negociations).toBe(2); // une lecture partagée par le menu et la liste, une pour le cadre de la fiche (07/12/2026)
+  expect(lectures.v_negociations_totaux).toBe(1); // le cadre de la fiche seul (la liste lit les statuts)
   expect(lectures.v_hausses_calcul_surcout).toBe(1);
   expect(lectures.v_td_fournisseurs_factures).toBe(2); // une pour la colonne « Total dépensé » de la liste, une pour les lettres du cadre de la fiche
   await capturer(page, info, 'B4-6-lecture-puis-cadre');

@@ -60,7 +60,7 @@ test('3 C8-3 « Hausses de prix » : le nombre de hausses À TRAITER (compté pa
   assert.equal(e.compteur.texte, 'hausses à décider');
 });
 
-test('3b « Négociations » (négociation des hausses, PR B1) : sous « Hausses de prix », nombre jaune des négociations à traiter (compté par la base), route exacte, coche verte à 0', () => {
+test('3b « Négociations » (négociation des hausses, PR B1) : sous « Hausses de prix », nombre jaune des fournisseurs avec une négociation en cours, route exacte, coche verte à 0', () => {
   const e = entree('Négociations');
   assert.equal(e.chemin, 'achatsfournisseurs/liste/negociations'); // 06/12/2026 : la liste des fournisseurs filtrée « Négociations en cours »
   // L'ancien écran garde son entrée le temps des essais, sous un autre libellé et sans nombre (un seul sur les deux).
@@ -69,8 +69,8 @@ test('3b « Négociations » (négociation des hausses, PR B1) : sous « Hausses
   assert.equal(ancien.compteur, undefined);
   assert.equal(e.icone, 'handshake');
   assert.equal(e.compteur.couleur, 'jaune');
-  assert.equal(e.compteur.cle, 'achats.negociations-a-traiter');
-  assert.equal(e.compteur.texte, 'négociations à traiter');
+  assert.equal(e.compteur.cle, 'achats.negociations-fournisseurs');
+  assert.equal(e.compteur.texte, 'fournisseurs avec une négociation en cours');
   assert.equal(texteCompteur(4, e.compteur), '4');
   assert.equal(texteCompteur(0, e.compteur), '✓');
   assert.equal(texteCompteur(null, e.compteur), '', 'lecture inconnue : rien, jamais un faux 0');
@@ -94,10 +94,10 @@ test('4 « Articles à rapprocher » : nombre gris des suggestions de l’IA à 
   assert.equal(articlesFiltrePose(appliquerFiltreRapide(c, 'suggere')), false, 'un second clic l’éteint');
 });
 
-test('5 Pilotage : « Tableau de bord des achats » (plus « Tableau de bord 2 ») ; Références : Fournisseurs, Chantiers, Tous les articles, Toutes les factures (sans filtre) ; les deux vues « (à décider) » des factures débranchées le 01/12/2026', () => {
+test('5 Pilotage : « Tableau de bord des achats » (plus « Tableau de bord 2 ») ; Références : Fournisseurs, Chantiers, Articles, Factures (sans filtre) ; les deux vues « (à décider) » des factures débranchées le 01/12/2026', () => {
   const b = blocsDuMenu(ACHATS)[0];
   assert.deepEqual(b.titres, ['Contrôler ce qu’on paie', 'Surveiller les prix', 'Références', 'Pilotage']);
-  assert.deepEqual(b.sections[2].map((e) => [e.libelle, e.chemin]), [['Fournisseurs', 'achatsfournisseurs/liste'], ['Chantiers', 'achatschantiers/liste'], ['Tous les articles', 'achatsarticles/liste'], ['Toutes les factures', 'achatsfactures/liste']]);
+  assert.deepEqual(b.sections[2].map((e) => [e.libelle, e.chemin]), [['Fournisseurs', 'achatsfournisseurs/liste'], ['Chantiers', 'achatschantiers/liste'], ['Articles', 'achatsarticles/liste'], ['Factures', 'achatsfactures/liste']]);
   assert.deepEqual(b.sections[3].map((e) => [e.libelle, e.chemin]), [['Tableau de bord des achats', 'tableauachats/tableau']]);
   assert.ok(!toutes().some((e) => /Tableau de bord 2/.test(e.libelle)));
   // « Tableau de bord des factures (à décider) » et « Réglages des factures (à décider) » : débranchées le 01/12/2026 (Q62 et Q63 de Jérôme), plus aucune entrée du menu.

@@ -562,17 +562,17 @@ export const GROUPES_MENU = geler([
       { titre: 'Surveiller les prix', entrees: [
         // Plan C8 (dessin validé le 30/11/2026, point 1) : le nombre de hausses à décider (Poids € A, sans décision), compté par la base ; le nombre seul dans le badge (« 20 »).
         { module: 'tableauachats', chemin: 'tableauachats/tableau/hausses', libelle: 'Hausses de prix', icone: 'arrow-up', compteur: { cle: 'achats.hausses-a-traiter', couleur: 'jaune', texte: 'hausses à décider' } },
-        // « Négociations » (06/12/2026) : la liste des fournisseurs filtrée « Négociations en cours » (le module reste `tableauachats` : c'est lui qui compte). Le nombre jaune = les négociations
-        // à traiter (« À négocier » sans résultat), compté par la base. L'ancien écran garde son entrée le temps des essais (sans nombre : un seul sur les deux).
-        { module: 'tableauachats', chemin: 'achatsfournisseurs/liste/negociations', libelle: 'Négociations', icone: 'handshake', compteur: { cle: 'achats.negociations-a-traiter', couleur: 'jaune', texte: 'négociations à traiter' } },
+        // « Négociations » : la liste des fournisseurs filtrée sur « À décider », « À négocier » et « En négociation » (le module reste `tableauachats` : c'est lui qui compte). Le nombre jaune
+        // = les FOURNISSEURS montrés par ce filtre (même calcul que la liste, achatscommun/statuts-fournisseurs.js). L'ancien écran garde son entrée le temps des essais (sans nombre).
+        { module: 'tableauachats', chemin: 'achatsfournisseurs/liste/negociations', libelle: 'Négociations', icone: 'handshake', compteur: { cle: 'achats.negociations-fournisseurs', couleur: 'jaune', texte: 'fournisseurs avec une négociation en cours' } },
         { module: 'tableauachats', chemin: 'tableauachats/negociations', libelle: 'Négociations (ancien écran)', icone: 'handshake' },
         { module: 'achatsarticles', chemin: 'achatsarticles/liste/suggestions', libelle: 'Articles à rapprocher', icone: 'tag', compteur: { cle: 'achats.articles-suggestions', couleur: 'gris' } },
       ] },
       { titre: 'Références', entrees: [
         { module: 'achatsfournisseurs', chemin: 'achatsfournisseurs/liste', libelle: 'Fournisseurs', icone: 'building-2', prefixe: 'achatsfournisseurs' },
         { module: 'achatschantiers', chemin: 'achatschantiers/liste', libelle: 'Chantiers', icone: 'folder-kanban', prefixe: 'achatschantiers' },
-        { module: 'achatsarticles', chemin: 'achatsarticles/liste', libelle: 'Tous les articles', icone: 'tag', prefixe: 'achatsarticles' },
-        { module: 'achatsfactures', chemin: 'achatsfactures/liste', vue: 'toutes', libelle: 'Toutes les factures', icone: 'file-text', prefixe: 'achatsfactures' },
+        { module: 'achatsarticles', chemin: 'achatsarticles/liste', libelle: 'Articles', icone: 'tag', prefixe: 'achatsarticles' },
+        { module: 'achatsfactures', chemin: 'achatsfactures/liste', vue: 'toutes', libelle: 'Factures', icone: 'file-text', prefixe: 'achatsfactures' },
         // Q1 de la PR 885 (01/12/2026) : les deux vues de l'appli Factures étaient au menu avec la mention « (à décider) ». DÉBRANCHÉES le 01/12/2026 (Q62 et Q63 de Jérôme) :
         // elles ne reviennent que si VUES_APPLI_FACTURES_BRANCHEES (plus haut) repasse à true.
         ...(VUES_APPLI_FACTURES_BRANCHEES ? [

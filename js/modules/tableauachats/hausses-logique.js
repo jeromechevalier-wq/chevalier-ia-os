@@ -6,8 +6,9 @@ import { filtresParDefaut, dateJourFichier } from './filtrage.js';
 import { moisAvant, periodeAchats } from '../achatscommun/periode.js';
 import { arrondiSurcout } from '../achatscommun/ecarts.js';
 import { negociationOuverte } from '../achatscommun/etat-articles.js';
-import { negociationDe } from '../achatscommun/negociations-lignes.js';
-import { pastilleEtat as pastilleEtatDiscussion, discussionDeNegociation, PHRASE_CLOTURE } from '../achatscommun/a-negocier.js';
+import { discussionDeNegociation, PHRASE_CLOTURE } from '../achatscommun/a-negocier.js';
+import { libelleCarte } from './mots-hausses.js';
+import { aTraiter } from '../achatscommun/a-decider.js';
 import { prixEnvoye, memePrix, jourParis, jjmm, prenomDe, parQui } from '../achatscommun/qui-quand.js';
 
 /** Les deux décisions proposées, dans l'ordre des boutons. « ⇄ Changer de fournisseur » est RETIRÉ à la demande de Jérôme (30/11/2026 : on gère des achats, pas des
@@ -146,16 +147,8 @@ export const apresDecision = (hausse, decision, { moi = '', id = null, maintenan
 // 060 : « À négocier » se décide aussi sur un article qui n'est pas en hausse : il compte dans la pastille (même règle que la colonne « État », etat-articles.js).
 export const aNegocier = (hausses) => new Set((hausses ?? []).filter((x) => !x.a_traiter && x.decision === 'a_negocier').map((x) => x.article_fournisseur_id));
 
-/**
- * Plan C8 (dessin validé, point 1) : « À décider » (pastille de la barre) : les articles de v_hausses_a_traiter (en hausse, sans décision à jour, Poids € A : le MÊME
- * nombre que le compteur du menu), moins ceux décidés depuis la lecture (leur ligne de v_hausses_etat n'est plus « à décider »). `ids` : null si la vue est illisible.
- */
-export function aTraiter(ids, hausses, negociations = null) {
-  if (!ids) return new Set();
-  const etats = new Map((hausses ?? []).map((x) => [x.article_fournisseur_id, x]));
-  const ouverte = (id) => etats.get(id)?.decision === 'a_negocier' && negociationOuverte(negociationDe(negociations ?? [], id, etats.get(id).decision_id ?? null));
-  return new Set([...ids].filter((id) => etats.get(id)?.a_traiter !== false && !ouverte(id)));
-}
+// « À décider » (pastille de la barre) : la règle vit dans le code commun (la liste des fournisseurs la lit aussi).
+export { aTraiter };
 
 /**
  * Plan C8 (décision 2) : les chiffres d'une carte LUS DANS LA BASE, avec les filtres par défaut : Premier, Dernier, leurs dates et Variation de v_hausses_etat ; Dépense et
@@ -216,11 +209,11 @@ export function pastilleResultat(l, moi = '') {
   }
   if (!CLASSES_RESULTAT[e]) return null;
   // Les mots et les montants sont ceux du bandeau d'une facture (pastilleEtat commune) ; la carte garde en plus la fin « · par toi le 02/12 » de l'accord et du refus (spec § 10).
-  const p = pastilleEtatDiscussion(discussionDeNegociation(l), moi, '', { unite: l.unite_prix, economiesAn: l.economies_an, prixAvant: l.prix_avant });
+  const libelle = libelleCarte(discussionDeNegociation(l), moi, '', { unite: l.unite_prix, economiesAn: l.economies_an, prixAvant: l.prix_avant });
   const qui = l.saisi_par ? parQui(l.saisi_par, moi) : '';
   const quand = jjmm(l.saisi_le);
   const suite = e === 'en_discussion' ? '' : `${qui}${quand ? ` le ${quand}` : ''}`.trim();
-  return { resultat: e, classe: CLASSES_RESULTAT[e], libelle: `${p.libelle}${suite ? ` · ${suite}` : ''}` };
+  return { resultat: e, classe: CLASSES_RESULTAT[e], libelle: `${libelle}${suite ? ` · ${suite}` : ''}` };
 }
 /** Le bouton « Noter le résultat » de la carte : visible tant que la négociation attend un résultat (À négocier ou En discussion), état lu dans la base, pas recalculé ici. */
 export const peutNoter = (l) => Boolean(l) && (l.etat_discussion === 'a_negocier' || l.etat_discussion === 'en_discussion');

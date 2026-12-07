@@ -72,7 +72,7 @@ describe('048 + 052 : « À négocier » par l’assistant', () => {
     const base = avecNegociations(LIGNES(), TOTAUX(), DISCUSSIONS());
     const { s } = service({ base });
     const r = await lister_negociations_achat.executer(contexte(s, {}));
-    assert.deepEqual(r.negociations.map((n) => [n.decisionId, n.etat, n.libelleEtat]), [[D2, 'en_discussion', 'En discussion'], [D1, 'a_negocier', 'À négocier'], [D3, 'accord', 'Négociation terminée']],
+    assert.deepEqual(r.negociations.map((n) => [n.decisionId, n.etat, n.libelleEtat]), [[D2, 'en_discussion', 'En négociation'], [D1, 'a_negocier', 'À négocier'], [D3, 'accord', 'Terminé']],
       'les trois états en cours, le plus en jeu d’abord');
     const n = r.negociations.find((x) => x.decisionId === D1);
     assert.deepEqual([n.prixAvant, n.prixMoyenAvant, n.moisCouvertsAvant, n.enJeuAn, n.enJeuAnMoyen, n.genreEnJeu, n.unite], [105, 101, 12, 1200, 720, 'surcout', 'sac']);
@@ -140,7 +140,7 @@ describe('048 + 052 : « À négocier » par l’assistant', () => {
     const { s } = service({ base: avecNegociations(lignes, null, dis) });
     const r = await lister_negociations_achat.executer(contexte(s, { filtre: 'toutes' }));
     const parId = new Map(r.negociations.map((x) => [x.decisionId, x]));
-    assert.deepEqual([parId.get(D4).etat, parId.get(D4).libelleEtat], ['terminee', 'Négociation terminée'], 'l’état vient de v_discussions : un refus remplacé est terminé');
+    assert.deepEqual([parId.get(D4).etat, parId.get(D4).libelleEtat], ['terminee', 'Terminé'], 'l’état vient de v_discussions : un refus remplacé est terminé');
     assert.equal(parId.get(D4).enJeuAn, null);
     assert.ok(parId.get(D4).raisonEnJeu, 'une raison, jamais un montant muet');
     assert.deepEqual([parId.get(D3).etat, parId.get(D3).prixConvenu, parId.get(D3).sommeRemboursee, parId.get(D3).enJeuAn], ['accord', 105, 50, null]);
@@ -208,7 +208,7 @@ describe('048 + 052 : « À négocier » par l’assistant', () => {
     const base = avecNegociations(LIGNES(), TOTAUX());
     const { s } = service({ base });
     const r = await lister_negociations_achat.executer(contexte(s, {}));
-    assert.deepEqual(r.negociations.map((n) => [n.decisionId, n.etat, n.libelleEtat]).sort(), [[D1, 'a_negocier', 'À négocier'], [D2, 'a_negocier', 'À négocier'], [D3, 'accord', 'Négociation terminée']].sort());
+    assert.deepEqual(r.negociations.map((n) => [n.decisionId, n.etat, n.libelleEtat]).sort(), [[D1, 'a_negocier', 'À négocier'], [D2, 'a_negocier', 'À négocier'], [D3, 'accord', 'Terminé']].sort());
     assert.match(r.message, new RegExp(`^${MESSAGE_A_NEGOCIER_ABSENT}`));
     assert.match(r.message, /3 négociation\(s\)/);
     const n = r.negociations.find((x) => x.decisionId === D3);
@@ -275,14 +275,14 @@ describe('048 + 052 : « À négocier » par l’assistant', () => {
     assert.doesNotMatch(lister_negociations_achat.description + noter_resultat_negociation_achat.description, /changer_fournisseur|Changer de fournisseur/);
     // Règle unique : la date de fin est une information (« Accord valable jusqu'au ») ; « terminee » = la décision a été remplacée.
     for (const o of [lister_negociations_achat, noter_resultat_negociation_achat]) {
-      assert.match(o.description, /terminee \(« Négociation terminée » : la décision a été remplacée\)/, o.nom);
+      assert.match(o.description, /terminee \(« Terminé » : la décision a été remplacée\)/, o.nom);
       assert.match(o.description, /Accord valable jusqu'au/, o.nom);
       assert.match(o.description, /une simple information affichée, elle ne change rien/, o.nom);
       assert.doesNotMatch(o.description, /la date de fin du prix obtenu est passée/, o.nom);
     }
     assert.match(z.object(noter_resultat_negociation_achat.schema).shape.dateFin.description, /une information affichée, elle ne change rien/);
     assert.match(lister_negociations_achat.description, /les lignes les plus récentes/, 'le tri « plus récentes d’abord » quand la liste est coupée est dit');
-    assert.match(lister_negociations_achat.description, /nbANegocier compte aussi les lignes « En discussion »/);
+    assert.match(lister_negociations_achat.description, /nbANegocier compte aussi les lignes « En négociation »/);
   });
 
   test('NG-M6 les mots des données manquantes viennent du fichier commun (mêmes mots que l’écran)', async () => {

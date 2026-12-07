@@ -1,4 +1,4 @@
-// PR « Tous les articles sur les onglets à deux niveaux » (rang 3 sur 4, 05/12/2026) : un clic sur une ligne d'article GROUPÉ ouvre l'onglet de l'article interne, avec la fiche (conclusion, UN tableau de
+// PR « Articles sur les onglets à deux niveaux » (rang 3 sur 4, 05/12/2026) : un clic sur une ligne d'article GROUPÉ ouvre l'onglet de l'article interne, avec la fiche (conclusion, UN tableau de
 // comparaison, Résumé, courbe en euros) dans le sous-onglet « Fiche de l'article » ; un article lu (la ligne d'un fournisseur) et une facture s'ouvrent en sous-onglets. Un test par critère (le nom commence
 // par son numéro B1 à B9), ordinateur seulement, UNE capture par critère dans captures/articles-onglets/. Faux réseau : celui de Factures (_faux-reseau-factures-onglets.js) + les tables des articles servies ici.
 // Noms inventés ; aucun prénom, aucune vraie donnée. Exemple chiffré à 100 € : le moins cher à 100 €, les autres à 105 € (écart 5 %, rouge) et 110 € (10 %).
@@ -25,7 +25,7 @@ const ongletArticle = (page) => onglets(page).filter({ hasText: /^Ciment gris/ }
 const lectures = (page, nom) => page.evaluate((n) => window.__appelsArticles.filter((a) => a === n).length, nom);
 
 const ARTICLE = 'Ciment gris 35 kg';
-// Les titres d'onglet sont raccourcis à 12 caractères (le nom entier est dans le title). La liste « Tous les articles » est une PAGE, sans onglet (06/12/2026).
+// Les titres d'onglet sont raccourcis à 12 caractères (le nom entier est dans le title). La liste « Articles » est une PAGE, sans onglet (06/12/2026).
 const TA = 'Ciment gris …';
 const FICHE_AR = '[data-role="onglet-article"]';
 const LU_AR = '[data-role="onglet-article-lu"]';
@@ -479,7 +479,7 @@ test('B10 lisible en sombre et en clair, sans défilement horizontal', async ({ 
 });
 
 // Menu de gauche allumé sur la chose parente (décision de Jérôme du 06/12/2026, Q4).
-test('M3 l’onglet d’un article allume « Tous les articles » au menu', async ({ page }) => {
+test('M3 l’onglet d’un article allume « Articles » au menu', async ({ page }) => {
   await demarrer(page);
   await attendreListe(page);
   await ligne(page, 'a1').locator('td').nth(2).click();

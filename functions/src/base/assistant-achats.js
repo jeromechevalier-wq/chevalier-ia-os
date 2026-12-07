@@ -1070,7 +1070,7 @@ export function creerAssistantAchats({
           negociations = r.lignes.map((x) => sortie(x, null, null, journal));
           total = r.total ?? negociations.length;
         }
-        message = `${MESSAGE_A_NEGOCIER_ABSENT} ${total} négociation(s) pour ce filtre (état déduit : « En discussion » n'existe pas encore).${filtre === 'terminee' ? ` ${MESSAGE_TERMINEES_SANS_052}` : ''}`;
+        message = `${MESSAGE_A_NEGOCIER_ABSENT} ${total} négociation(s) pour ce filtre (état déduit : « En négociation » n'existe pas encore).${filtre === 'terminee' ? ` ${MESSAGE_TERMINEES_SANS_052}` : ''}`;
       }
       return { negociations, total, incomplet: tropLarge || total > negociations.length, totaux, message, avertissement: AVERTISSEMENT };
     });

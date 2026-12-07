@@ -570,9 +570,9 @@ test('I18 « Exporter » télécharge la liste affichée en CSV : une ligne par 
   const contenu = await readFile(await telechargement.path(), 'utf8');
   // Idée 33 puis N3-B (cas 3 du 02/12/2026) : la vue du faux réseau est inconnue (404, F4) : les deux colonnes de surcoût restent VIDES (jamais de texte dans une
   // colonne de chiffres) et la dernière colonne, « Remarque », dit pourquoi en toutes lettres.
-  expect(contenu.startsWith('﻿Fournisseur;SIREN;État;Nombre de factures;Dernière facture;Total dépensé HT (€);Surcoût sur un an au dernier prix (€);Surcoût sur un an au prix moyen (€);Remarque;Nom court;Articles en négociation;Sans nouvelles depuis (jours)\r\n')).toBe(true); // 062 : « Nom court », puis les négociations, en dernier
-  expect(contenu).toContain('Quincaillerie Fictive;900000004;IBAN suspect;1;22/11/2026;;;;"Total dépensé : pas disponible pour l’instant ; Surcoût : pas disponible pour l’instant ; Articles en négociation : pas disponible pour l’instant"'); // ce jeu n'a pas la vue des négociations : le fichier le dit
-  expect(contenu).toContain('Quincaillerie Fictive;900000004;IBAN vérifié;;;;;;"Total dépensé : voir la première ligne de ce fournisseur ; Surcoût : pas disponible pour l’instant ; Articles en négociation : pas disponible pour l’instant"'); // ce jeu n'a pas la vue des négociations : le fichier le dit
+  expect(contenu.startsWith('﻿Fournisseur;SIREN;État;Nombre de factures;Dernière facture;Total dépensé HT (€);Surcoût sur un an au dernier prix (€);Surcoût sur un an au prix moyen (€);Remarque;Nom court;Articles en négociation;Sans nouvelles depuis (jours);Articles à décider;Articles terminés\r\n')).toBe(true); // 062 : « Nom court », puis les négociations, en dernier
+  expect(contenu).toContain('Quincaillerie Fictive;900000004;IBAN suspect;1;22/11/2026;;;;"Total dépensé : pas disponible pour l’instant ; Surcoût : pas disponible pour l’instant ; Articles en négociation, à décider et terminés : pas disponible pour l’instant"'); // ce jeu n'a pas la vue des négociations : le fichier le dit
+  expect(contenu).toContain('Quincaillerie Fictive;900000004;IBAN vérifié;;;;;;"Total dépensé : voir la première ligne de ce fournisseur ; Surcoût : pas disponible pour l’instant ; Articles en négociation, à décider et terminés : pas disponible pour l’instant"'); // ce jeu n'a pas la vue des négociations : le fichier le dit
   expect(contenu).not.toMatch(/FR\d\d|DE\d\d|NL\d\d|BE\d\d/);
 });
 
@@ -777,6 +777,24 @@ test('A49-4 chez Supabase (base de la maison) : « + Fournisseur » grisé, la r
   await expect(plus).toBeDisabled();
   await expect(page.locator('[data-role="raison-plus"]')).toHaveText('Pas encore possible avec cette base.');
   await capturer(page, info, 'A49-4-supabase-grise');
+});
+
+test('R3 « Ouvrir sa fiche » depuis « Négociations » (sans onglets) repasse sur « Tous les fournisseurs » avant de chercher la ligne', async ({ page }) => {
+  await poserBase(page);
+  await page.addInitScript(() => { window.__fournisseursAncienne = true; });
+  await ouvrir(page);
+  await page.evaluate(() => { location.hash = '#/achatsfournisseurs/liste/negociations'; });
+  await expect(page.locator('.page-fournisseurs .bouton-vue-nom')).toHaveText('Négociations');
+  await page.evaluate(() => { window.__mode.annuaire = { ok: true, disponible: false }; });
+  await page.locator('[data-action="nouveau-fournisseur"]').click();
+  const f = fenetreFournisseur(page);
+  await f.locator('[data-champ="numero-fournisseur"]').fill('900000001');
+  await f.locator('[data-champ="nom-fournisseur"]').fill('Doublon Essai');
+  await page.locator('[data-action="creer-fournisseur"]').click();
+  await f.locator('[data-action="ouvrir-fiche-existante"]').click();
+  await expect(page.locator('.page-fournisseurs .bouton-vue-nom')).toHaveText('Tous les fournisseurs');
+  await expect(page).toHaveURL(/#\/achatsfournisseurs\/liste$/);
+  await expect(ligne(page, 'f-aciers')).toBeVisible();
 });
 
 // Relecture Fable PR 831 : un autre numéro vide ce que l'annuaire avait mis pour le précédent (jamais le nom de l'entreprise A sur l'entreprise B) ; ce que la personne a tapé reste.
