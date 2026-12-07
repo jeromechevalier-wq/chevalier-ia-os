@@ -262,7 +262,7 @@ a.menu-marque-nom:focus-visible { outline-offset: -2px; } /* contour commun (:fo
 .onglet-badge { font-variant-numeric: tabular-nums; }
 /* Menu « Achats » rangé par métiers (A21, dessin validé le 30/11/2026) : titres de rubrique en petites capitales grises, sans ligne entre les rubriques ;
    compteur à droite de la ligne : jaune (couleur d'accent : décision du dessin, exception à la pastille rouge « à valider »), gris, ou coche verte à 0 ;
-   « bientôt » : entrée grisée, non cliquable. Téléphone : un titre long passe sur deux lignes. */
+   « à venir » : entrée grisée, non cliquable. Téléphone : un titre long passe sur deux lignes. */
 .menu-section-titree + .menu-section-titree { border-top: 0; margin-top: var(--esp-2); padding-top: 0; }
 .menu-titre-rubrique { padding: var(--esp-4) var(--esp-5) var(--esp-1); font-size: var(--fs-micro); font-weight: var(--poids-moyen); letter-spacing: .1em; text-transform: uppercase; color: var(--texte2); white-space: normal; }
 .menu-compteur { margin-left: auto; flex: none; display: inline-grid; place-items: center; min-width: 20px; height: 20px; padding: 0 var(--esp-3); border-radius: 999px; background: var(--survol); color: var(--texte2); font-size: var(--fs-petit); font-weight: var(--poids-moyen); line-height: 1; white-space: nowrap; font-variant-numeric: tabular-nums; }
@@ -274,6 +274,9 @@ a.menu-marque-nom:focus-visible { outline-offset: -2px; } /* contour commun (:fo
 .coquille:not([data-menu='replie']) .menu-section-titree .menu-entree { height: auto; min-height: var(--h-menu-ligne); white-space: normal; padding-top: var(--esp-2); padding-bottom: var(--esp-2); }
 .coquille:not([data-menu='replie']) .menu-section-titree .menu-texte, .menu-section-titree .menu-entree-bientot .menu-texte { white-space: normal; text-overflow: clip; }
 .menu-entree-bientot:hover { background: transparent; color: var(--texte2); }
+/* « à venir » SOUS le nom (07/12/2026) : à côté, la marque coupait « Rapprochement ». Menu replié : icône seule, rien ne change. */
+.coquille:not([data-menu='replie']) .menu-entree-bientot { display: grid; grid-template-columns: auto minmax(0, 1fr); justify-items: start; align-content: center; row-gap: var(--esp-1); }
+.coquille:not([data-menu='replie']) .menu-entree-bientot .menu-bientot { grid-column: 2; margin-left: 0; }
 .coquille[data-menu='replie'] .menu-titre-rubrique, .coquille[data-menu='replie'] .menu-bientot { display: none; }
 .coquille[data-menu='replie'] .menu-compteur:not(.menu-bientot) { position: absolute; top: 3px; left: calc(var(--esp-5) + 10px); margin: 0; min-width: 16px; height: 16px; padding: 0 3px; font-size: var(--fs-micro); box-shadow: 0 0 0 2px var(--panneau); }
 .coquille[data-menu='replie'] .menu-compteur-ok { background: var(--panneau); }
@@ -346,7 +349,7 @@ html.avec-bandeau-serveur-test :is(.coquille, .zone) { min-height: calc(100dvh -
 .coquille[data-menu='replie'] .menu-nav { padding-top: var(--esp-3); padding-bottom: var(--esp-3); }
 .coquille[data-menu='replie'] .menu-entree { height: var(--h-menu-ligne); }
 .coquille[data-menu='replie'] .menu-groupe + .menu-groupe, .coquille[data-menu='replie'] .menu-section + .menu-section { margin-top: var(--esp-2); padding-top: var(--esp-2); }
-/* Menu replié = les mêmes entrées que le menu élargi (décision de Jérôme du 02/12/2026), « bientôt » comprise (icône grisée, info-bulle « (bientôt) »). Les rubriques
+/* Menu replié = les mêmes entrées que le menu élargi (décision de Jérôme du 02/12/2026), « à venir » comprises (icône grisée, info-bulle « (à venir) »). Les rubriques
    Achats se suivent sans ligne (leurs titres sont cachés). Pour que tout tienne, les lignes et espaces se resserrent selon la hauteur de la fenêtre (ci-dessous) ;
    en dernier recours, sur une fenêtre plus basse que le menu, la liste défile (barre discrète) : le bouton du compte reste toujours en bas. */
 @media (min-width: 768px) {

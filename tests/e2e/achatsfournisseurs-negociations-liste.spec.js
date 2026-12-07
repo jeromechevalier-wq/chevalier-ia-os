@@ -491,10 +491,10 @@ test('R6 l’entrée de menu ramène à la vue fournie quand une de « Mes vues 
   await expect(titre(page)).toHaveText('Tous les fournisseurs');
 });
 
-test('A15 noms du menu : « Fournisseurs », « Chantiers », « Articles », « Factures » ; la page des factures a le même titre ; « Factures à contrôler » inchangé', async ({ page }) => {
+test('A15 noms du menu : « Fournisseurs », « Chantiers », « Articles », « Factures » ; la page des factures a le même titre ; « Nouvelles factures » inchangé', async ({ page }) => {
   await poserBase(page);
   await ouvrir(page);
-  for (const [chemin, nom] of [[MENU_FOURN, 'Fournisseurs'], ['achatschantiers/liste', 'Chantiers'], ['achatsarticles/liste', 'Articles'], ['achatsfactures/liste', 'Factures'], ['achatsfactures/liste/a-examiner', 'Factures à contrôler']]) {
+  for (const [chemin, nom] of [[MENU_FOURN, 'Fournisseurs'], ['achatschantiers/liste', 'Chantiers'], ['achatsarticles/liste', 'Articles'], ['achatsfactures/liste', 'Factures'], ['achatsfactures/liste/a-examiner', 'Nouvelles factures']]) {
     await expect(entree(page, chemin).locator('.menu-texte')).toHaveText(nom);
   }
   await entree(page, 'achatsfactures/liste').click();

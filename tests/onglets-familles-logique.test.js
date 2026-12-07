@@ -20,7 +20,7 @@ const sansComm = (t) => t.replace(/\/\*[\s\S]*?\*\//g, '').replace(/^\s*\/\/.*$/
 const ENTREES = [
   { chemin: 'crm/accueil', libelle: 'Accueil' },
   { chemin: 'devis/liste', libelle: 'Devis' },
-  { chemin: 'achatsfactures/liste/a-examiner', libelle: 'Factures à contrôler' },
+  { chemin: 'achatsfactures/liste/a-examiner', libelle: 'Nouvelles factures' },
   { chemin: 'tableauachats/tableau/hausses', libelle: 'Hausses de prix' },
   { chemin: 'tableauachats/negociations', libelle: 'Négociations' },
   { chemin: 'achatsarticles/liste/suggestions', libelle: 'Articles à rapprocher' },
@@ -75,7 +75,7 @@ describe('3 deux entrées, une page, une mémoire', () => {
     const g = creerPostesDeEcran({ magasin, contexte: (d) => CTX({ demande: d }), lien: lienDe, naviguer() {}, adresseActuelle: () => false, redessiner() {}, appliquer() {}, avertir() {} });
     return { magasin, g };
   }
-  test('3 « Factures à contrôler » puis « Toutes les factures » : aucun second onglet, la même mémoire (filtres, tri, page, défilement)', () => {
+  test('3 « Nouvelles factures » puis « Toutes les factures » : aucun second onglet, la même mémoire (filtres, tri, page, défilement)', () => {
     const { magasin, g } = ecran();
     const etat = { recherche: 'béton', tri: { critere: 'date', sens: 'desc' }, page: 2, defilement: 300 };
     g.posteDeEcran('achatsfactures/liste/a-examiner').garder(etat);

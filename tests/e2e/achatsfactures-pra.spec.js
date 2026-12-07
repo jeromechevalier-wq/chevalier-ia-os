@@ -104,7 +104,7 @@ async function poserFauxReseau(page, options = {}) {
         if (faux.lectureEnPanne) return rep({ message: 'panne' }, 500);
         const select = u.searchParams.get('select') ?? '';
         if (select === 'id,extraction') return liste(faux.factures.filter((f) => f.statut === 'a_valider').map((f) => ({ id: f.id, extraction: f.extraction })));
-        // A21 : nombre « Factures à contrôler » du menu (identifiants des factures à valider non archivées)
+        // A21 : nombre « Nouvelles factures » du menu (identifiants des factures à valider non archivées)
         if (select === 'id' && u.searchParams.get('statut') === 'eq.a_valider') return liste(faux.factures.filter((f) => f.statut === 'a_valider' && !f.archivee_le).map((f) => ({ id: f.id })));
         return liste(filtre(faux.factures, u, ['id', 'fournisseur_siren', 'iban_normalise']).map(({ extraction, ...r }) => (select.includes('extraction') ? { extraction, ...r } : r)));
       }

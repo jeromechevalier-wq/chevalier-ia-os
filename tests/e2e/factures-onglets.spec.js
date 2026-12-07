@@ -48,7 +48,7 @@ async function demarrer(page, { options = {}, crochet = true, avant = null, rout
   if (avant) await page.addInitScript(avant);
   await connecter(page, undefined, route ? { route } : undefined);
 }
-/** Ouvre la vue « À contrôler » par le menu (8 factures) et attend la liste. */
+/** Ouvre la vue « Nouvelles factures » par le menu (8 factures) et attend la liste. */
 async function versLaListe(page, chemin = 'achatsfactures/liste/a-examiner') {
   await clicMenu(page, chemin);
   await expect(lignes(page).first()).toBeVisible();
@@ -156,7 +156,7 @@ test('P6.4 retour sur Factures : l’état gardé (vue, filtre, recherche, tri) 
   await expect(page.locator('[data-role="statut"]')).toHaveText('Acceptée');
   const lectures = await lecturesFactures(page);
   await ongletFactures(page).click();
-  await expect(titre(page)).toContainText('À contrôler');
+  await expect(titre(page)).toContainText('Nouvelles factures');
   await expect(lignes(page)).toHaveCount(1); // la facture acceptée a quitté la vue : les données ont été relues
   const apres = await texteDe(phrase(page));
   expect(apres).toMatch(/^1 facture /);
@@ -290,15 +290,15 @@ test('P6.9 adresses : canoniques gardées ; alias dev, dev/<vue>, liste/a-contro
   expect(await hash(page)).toBe('#/achatsfactures/liste');
   await expect(entree(page, 'achatsfactures/liste')).toHaveAttribute('aria-current', 'page');
   await ouvrirAdresse('achatsfactures/liste/a-examiner');
-  await expect(titre(page)).toContainText('À contrôler');
+  await expect(titre(page)).toContainText('Nouvelles factures');
   expect(await hash(page)).toBe('#/achatsfactures/liste/a-examiner');
   await expect(entree(page, 'achatsfactures/liste/a-examiner')).toHaveAttribute('aria-current', 'page');
   await ouvrirAdresse('achatsfactures/liste/archivees');
   await expect(titre(page)).toContainText('Archivées');
   expect(await hash(page)).toBe('#/achatsfactures/liste/archivees');
   const historique = () => page.evaluate(() => history.length);
-  for (const [alias, canonique, nom] of [['achatsfactures/dev/toutes', '#/achatsfactures/liste', 'Factures'], ['achatsfactures/dev', '#/achatsfactures/liste/a-examiner', 'À contrôler'],
-    ['achatsfactures/liste/a-controler', '#/achatsfactures/liste/a-examiner', 'À contrôler'], ['achatsfactures/liste/toutes', '#/achatsfactures/liste', 'Factures']]) {
+  for (const [alias, canonique, nom] of [['achatsfactures/dev/toutes', '#/achatsfactures/liste', 'Factures'], ['achatsfactures/dev', '#/achatsfactures/liste/a-examiner', 'Nouvelles factures'],
+    ['achatsfactures/liste/a-controler', '#/achatsfactures/liste/a-examiner', 'Nouvelles factures'], ['achatsfactures/liste/toutes', '#/achatsfactures/liste', 'Factures']]) {
     await ouvrirAdresse('achatsfactures/liste/archivees');
     const avant = await historique();
     await ouvrirAdresse(alias);
@@ -306,7 +306,7 @@ test('P6.9 adresses : canoniques gardées ; alias dev, dev/<vue>, liste/a-contro
     expect(await hash(page), alias).toBe(canonique);
     expect(await historique(), alias).toBe(avant + 1); // une seule entrée : la redirection n'en ajoute pas
   }
-  for (const [inconnue, canonique, nom] of [['achatsfactures/liste/zzz', '#/achatsfactures/liste', 'Factures'], ['achatsfactures/dev/zzz', '#/achatsfactures/liste/a-examiner', 'À contrôler']]) {
+  for (const [inconnue, canonique, nom] of [['achatsfactures/liste/zzz', '#/achatsfactures/liste', 'Factures'], ['achatsfactures/dev/zzz', '#/achatsfactures/liste/a-examiner', 'Nouvelles factures']]) {
     await ouvrirAdresse(inconnue);
     await expect(titre(page)).toContainText(nom);
     await expect(page.locator('[data-role="vue-avis"]')).toHaveText(`Cette vue n’existe pas : la vue « ${nom} » est affichée.`);

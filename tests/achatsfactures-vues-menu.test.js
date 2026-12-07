@@ -127,8 +127,10 @@ test('P3.7 le menu n’a pas changé à l’œil : les 4 rubriques et leurs 11 e
   assert.deepEqual(b.titres, ['Contrôler ce qu’on paie', 'Surveiller les prix', 'Références', 'Pilotage']);
   const resume = (e) => ({ libelle: e.libelle, chemin: e.chemin ?? null, icone: e.icone, bientot: e.bientot === true, compteur: e.compteur ? { cle: e.compteur.cle, couleur: e.compteur.couleur, texte: e.compteur.texte } : null });
   assert.deepEqual(b.sections.flat().map(resume), [
-    { libelle: 'Factures à contrôler', chemin: 'achatsfactures/liste/a-examiner', icone: 'file-text', bientot: false, compteur: { cle: 'achats.factures-a-examiner', couleur: 'jaune', texte: 'à examiner' } },
-    { libelle: 'BL et factures à rapprocher', chemin: null, icone: 'arrow-right-left', bientot: true, compteur: null },
+    { libelle: 'Nouvelles factures', chemin: 'achatsfactures/liste/a-examiner', icone: 'file-text', bientot: false, compteur: { cle: 'achats.factures-a-examiner', couleur: 'jaune', texte: 'à examiner' } },
+    { libelle: 'Rapprochement BL', chemin: null, icone: 'arrow-right-left', bientot: true, compteur: null },
+    { libelle: 'Rapprochement Factures', chemin: null, icone: 'arrow-right-left', bientot: true, compteur: null },
+    { libelle: 'Rapprochement Comptes', chemin: null, icone: 'arrow-right-left', bientot: true, compteur: null },
     { libelle: 'Hausses de prix', chemin: 'tableauachats/tableau/hausses', icone: 'arrow-up', bientot: false, compteur: { cle: 'achats.hausses-a-traiter', couleur: 'jaune', texte: 'hausses à décider' } },
     { libelle: 'Négociations', chemin: 'achatsfournisseurs/liste/negociations', icone: 'handshake', bientot: false, compteur: { cle: 'achats.negociations-fournisseurs', couleur: 'jaune', texte: 'fournisseurs avec une négociation en cours' } },
     { libelle: 'Négociations (ancien écran)', chemin: 'tableauachats/negociations', icone: 'handshake', bientot: false, compteur: null },
@@ -140,7 +142,7 @@ test('P3.7 le menu n’a pas changé à l’œil : les 4 rubriques et leurs 11 e
     { libelle: 'Tableau de bord des achats', chemin: 'tableauachats/tableau', icone: 'chart-column', bientot: false, compteur: null },
   ]);
   const avecChampEnPlus = b.sections.flat().filter((e) => e.vue).map((e) => e.libelle);
-  assert.deepEqual(avecChampEnPlus, ['Factures à contrôler', 'Factures']);
+  assert.deepEqual(avecChampEnPlus, ['Nouvelles factures', 'Factures']);
 });
 
 test('P3.8 verrous statiques : registre.js sans import, vues.js n’importe que ses deux fichiers purs, rien de réseau ni de nom propre dans les fichiers de la PR', () => {

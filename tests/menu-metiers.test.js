@@ -10,6 +10,7 @@ import { nombreSuggestions, filtreEncorePose as articlesFiltrePose } from '../js
 import { compterSuggestions } from '../js/modules/achatsarticles/donnees.js';
 import { appliquerFiltreRapide } from '../js/modules/achatsarticles/selection.js';
 import { CRITERES_ARTICLES_VIDES } from '../js/modules/achatsarticles/logique.js';
+import { vueParId } from '../js/modules/achatsfactures/vues.js';
 import { CLE_COMPTEUR_HAUSSES } from '../js/modules/tableauachats/compteur-hausses.js';
 
 const ACHATS = ['achatsfournisseurs', 'achatschantiers', 'achatsarticles', 'achatsfactures', 'tableauachats'];
@@ -20,11 +21,11 @@ const entree = (libelle) => toutes().find((e) => e.libelle === libelle);
 const memoire = new Map();
 globalThis.localStorage = { getItem: (k) => (memoire.has(k) ? memoire.get(k) : null), setItem: (k, v) => memoire.set(k, String(v)), removeItem: (k) => memoire.delete(k) };
 
-test('1 « Factures à contrôler » est la 1re entrée, sous « Contrôler ce qu’on paie » (1re rubrique), compteur jaune, et ouvre la liste avec le filtre « à examiner »', () => {
+test('1 « Nouvelles factures » est la 1re entrée, sous « Contrôler ce qu’on paie » (1re rubrique), compteur jaune, et ouvre la liste avec le filtre « à examiner »', () => {
   const b = blocsDuMenu(ACHATS)[0];
   assert.equal(b.titres[0], 'Contrôler ce qu’on paie');
   const e = b.sections[0][0];
-  assert.equal(e.libelle, 'Factures à contrôler');
+  assert.equal(e.libelle, 'Nouvelles factures');
   assert.equal(e.chemin, 'achatsfactures/liste/a-examiner');
   assert.equal(e.compteur.couleur, 'jaune');
   const c = criteresDuFiltre(FILTRE_A_EXAMINER, CRITERES_VIDES);
@@ -37,12 +38,21 @@ test('1 « Factures à contrôler » est la 1re entrée, sous « Contrôler ce q
   assert.equal(nombreAExaminer(f, false), null, 'liste incomplète : nombre inconnu, jamais un faux chiffre');
 });
 
-test('2 « BL et factures à rapprocher » : grisé « bientôt », sans adresse (non cliquable), visible dès que le module Factures est allumé', () => {
-  const e = entree('BL et factures à rapprocher');
-  assert.equal(e.bientot, true);
-  assert.equal(e.chemin, undefined);
-  assert.equal(e.compteur, undefined);
-  assert.ok(blocsDuMenu(['achatsfactures'])[0].sections.flat().some((x) => x.bientot));
+test('LA-2 « Nouvelles factures » : la vue ouverte par le menu porte le même nom', () => {
+  assert.equal(entree('Nouvelles factures').vue, 'a-controler');
+  assert.equal(vueParId('a-controler').nom, 'Nouvelles factures');
+  assert.equal(entree('Factures à contrôler'), undefined);
+});
+
+test('LA-3 « Rapprochement BL », « Factures », « Comptes » : trois entrées grisées, sans adresse ni compteur, visibles dès que le module Factures est allumé', () => {
+  for (const nom of ['Rapprochement BL', 'Rapprochement Factures', 'Rapprochement Comptes']) {
+    const e = entree(nom);
+    assert.equal(e.bientot, true);
+    assert.equal(e.chemin, undefined);
+    assert.equal(e.compteur, undefined);
+  }
+  assert.equal(entree('BL et factures à rapprocher'), undefined);
+  assert.equal(blocsDuMenu(['achatsfactures'])[0].sections.flat().filter((x) => x.bientot).length, 3);
   assert.ok(!blocsDuMenu(['achatsfournisseurs'])[0].sections.flat().some((x) => x.bientot));
 });
 
@@ -135,7 +145,7 @@ test('10 compteur : 0 = coche verte, inconnu (lecture en cours ou en échec) = r
   assert.equal(await avecDelai(async () => 4, 50), 4);
 });
 
-test('1 le nombre « Factures à contrôler » et la bulle du village partagent UNE lecture (5 s) ; une erreur n\'est jamais gardée', async () => {
+test('1 le nombre « Nouvelles factures » et la bulle du village partagent UNE lecture (5 s) ; une erreur n\'est jamais gardée', async () => {
   const { lireAExaminerPartage, GARDE_LECTURE_PARTAGEE } = await import('../js/modules/achatsfactures/compteur-menu.js');
   let t = 1000;
   const horloge = () => t;
@@ -155,7 +165,7 @@ test('1 le nombre « Factures à contrôler » et la bulle du village partagent 
   assert.equal(appels, 4);
 });
 
-test('3 après une décision, le nombre « Factures à contrôler » est relu (lecture neuve) et annoncé ; une lecture en échec n\'annonce rien', async () => {
+test('3 après une décision, le nombre « Nouvelles factures » est relu (lecture neuve) et annoncé ; une lecture en échec n\'annonce rien', async () => {
   const { relireApresDecision, lireAExaminerPartage, CLE_COMPTEUR_FACTURES } = await import('../js/modules/achatsfactures/compteur-menu.js');
   const annonces = [];
   const annoncer = (cle, n) => annonces.push([cle, n]);

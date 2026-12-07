@@ -109,7 +109,7 @@ async function poserFauxReseau(page, options = {}) {
         if (faux.lectureEnPanne) return rep({ message: 'panne' }, 500);
         const select = u.searchParams.get('select') ?? '';
         if (select === 'id,extraction') return liste(faux.factures.filter((f) => f.statut === 'a_valider').map((f) => ({ id: f.id, extraction: f.extraction })));
-        // A21 : nombre « Factures à contrôler » du menu (identifiants des factures à valider non archivées)
+        // A21 : nombre « Nouvelles factures » du menu (identifiants des factures à valider non archivées)
         if (select === 'id' && u.searchParams.get('statut') === 'eq.a_valider') return liste(faux.factures.filter((f) => f.statut === 'a_valider' && !f.archivee_le).map((f) => ({ id: f.id })));
         return liste(filtre(faux.factures, u, ['id', 'fournisseur_siren', 'iban_normalise']).map(({ extraction, ...r }) => (select.includes('extraction') ? { extraction, ...r } : r)));
       }
@@ -265,7 +265,7 @@ test('A1-11 E3 accepter (par la porte, zéro webhook) : l\'agence est proposée 
   await expect(bloc(page, 'decision').locator('[data-role="decision-prise"]')).toContainText('Acceptée');
 });
 
-test('A21-3 après une décision dans l\'Examiner, le nombre jaune « Factures à contrôler » du menu baisse tout de suite', async ({ page }) => {
+test('A21-3 après une décision dans l\'Examiner, le nombre jaune « Nouvelles factures » du menu baisse tout de suite', async ({ page }) => {
   await ouvrirExaminer(page, 'a1');
   const entreeMenu = page.locator('.menu .menu-entree[data-chemin="achatsfactures/liste/a-examiner"]');
   await expect(entreeMenu).not.toHaveAttribute('data-compteur', '');
@@ -1003,15 +1003,69 @@ const couleurDe = (page, variable) => page.evaluate((v) => { const t = document.
 const BULLE_M1 = 'Aucun chantier relié : choisis-en un dans la liste, ou crée-le tout en bas de la liste.';
 const BULLE_M2 = 'Agence non reconnue sur la facture : choisis-la dans la liste, ou crée-la tout en bas de la liste. Obligatoire pour accepter.';
 
-test('5.1 trois cadres distincts, dans l’ordre Chantier, Agence du fournisseur, Ta décision', async ({ page }, info) => {
+test('5.1 trois cadres distincts, dans l’ordre Ta décision, Chantier, Agence du fournisseur', async ({ page }, info) => {
   test.skip(estTelephone(page), 'ordinateur seulement (décision de Jérôme du 01/12/2026)');
   await ouvrirExaminer(page, 'a2');
   const cadres = bloc(page, 'decision').locator('[data-cadre]');
   await expect(cadres).toHaveCount(3);
-  expect(await cadres.evaluateAll((l) => l.map((e) => e.dataset.cadre))).toEqual(['chantier', 'agence', 'decision']);
-  expect(await cadres.evaluateAll((l) => l.map((e) => e.querySelector('h2').firstChild.textContent))).toEqual(['Chantier', 'Agence du fournisseur', 'Ta décision']);
+  expect(await cadres.evaluateAll((l) => l.map((e) => e.dataset.cadre))).toEqual(['decision', 'chantier', 'agence']);
+  expect(await cadres.evaluateAll((l) => l.map((e) => e.querySelector('h2').firstChild.textContent))).toEqual(['Ta décision', 'Chantier', 'Agence du fournisseur']);
   await expect(bloc(page, 'decision').locator('[data-action="accepter"]')).toHaveCount(1); // les boutons restent lus par la pile : [data-bloc="decision"] [data-action]
   await capturerCadres(page, info, '5-1-trois-cadres');
+});
+
+test('LA-1 « Ta décision » tout en haut de la colonne de droite : boutons sous le titre, puis points d’attention, puis motif ; décidée, le bloc reste en haut', async ({ page }) => {
+  test.skip(estTelephone(page), 'ordinateur seulement');
+  await ouvrirExaminer(page, 'a14'); // doublon : une alerte
+  const panneau = page.locator('[data-role="panneau-verifications"]');
+  await expect(panneau.locator(':scope > [data-bloc]').first()).toHaveAttribute('data-bloc', 'decision');
+  await expect(cadre(page, 'agence').locator('[data-role="agence-suggeree"]')).toBeVisible();
+  const haut = async (s) => (await cadre(page, 'decision').locator(s).first().boundingBox()).y;
+  const y = [await haut('h2'), await haut('[data-action="accepter"]'), await haut('[data-role="alertes-decision"]'), await haut('[data-champ="motif-acceptation"]')];
+  expect(y).toEqual([...y].sort((a, b) => a - b));
+  await expect(cadre(page, 'decision').locator('[data-action="accepter"]')).toBeDisabled();
+  await cadre(page, 'decision').locator('[data-champ="motif-acceptation"]').fill('Vérifié au téléphone');
+  await cadre(page, 'decision').locator('[data-action="accepter"]').click();
+  await expect(page.locator('[data-role="statut"]')).toContainText('Acceptée');
+  await expect(panneau.locator(':scope > [data-bloc]').first()).toHaveAttribute('data-bloc', 'decision');
+});
+
+test('LA-1b chantier fermé : « Accepter » grisé, sa raison est dite sous les boutons dans « Ta décision »', async ({ page }) => {
+  test.skip(estTelephone(page), 'ordinateur seulement');
+  await ouvrirExaminer(page, 'a1');
+  await expect(cadre(page, 'agence').locator('[data-role="agence-suggeree"]')).toBeVisible();
+  await expect(cadre(page, 'decision').locator('[data-role="aide-chantier-ferme"]')).toHaveCount(0);
+  await cadre(page, 'chantier').getByRole('combobox').click();
+  await cadre(page, 'chantier').getByRole('option', { name: /Atelier Lorvan/ }).click(); // chantier terminé
+  await expect(cadre(page, 'decision').locator('[data-action="accepter"]')).toBeDisabled();
+  await expect(cadre(page, 'decision').locator('[data-role="aide-chantier-ferme"]')).toHaveText('« Accepter » est grisé. Ce chantier est terminé : choisis un autre chantier.');
+});
+
+test('LA-1c agence proposée : une ligne sous les boutons la nomme ; choisie à la main, la ligne disparaît', async ({ page }) => {
+  test.skip(estTelephone(page), 'ordinateur seulement');
+  await ouvrirExaminer(page, 'a1');
+  const ligne = cadre(page, 'decision').locator('[data-role="agence-a-verifier"]');
+  await expect(ligne).toHaveText(/^Agence proposée : Point Q Matériaux.*, vérifie-la plus bas$/);
+  await cadre(page, 'agence').getByRole('combobox').click();
+  await cadre(page, 'agence').getByRole('option', { name: /Loxbel Location/ }).click();
+  await expect(ligne).toHaveCount(0);
+});
+
+test('LA-1d refus du serveur : le message est sous les boutons, avant les points d’attention', async ({ page }) => {
+  test.skip(estTelephone(page), 'ordinateur seulement');
+  await ouvrirExaminer(page, 'a14');
+  await expect(cadre(page, 'agence').locator('[data-role="agence-suggeree"]')).toBeVisible();
+  await page.evaluate(() => { window.__faux.refusValidation = 'Refusé pour l’essai.'; });
+  await cadre(page, 'decision').locator('[data-champ="motif-acceptation"]').fill('Vérifié au téléphone');
+  await cadre(page, 'decision').locator('[data-action="accepter"]').click();
+  const erreur = cadre(page, 'decision').locator('[data-erreur="decision"]');
+  await expect(erreur).toContainText('Refusé pour l’essai.');
+  const y = async (l) => (await l.boundingBox()).y;
+  expect(await y(cadre(page, 'decision').locator('[data-action="accepter"]'))).toBeLessThan(await y(erreur));
+  expect(await y(erreur)).toBeLessThan(await y(cadre(page, 'decision').locator('[data-role="alertes-decision"]')));
+  // la phrase grise du motif tient dans le champ
+  await cadre(page, 'decision').locator('[data-champ="motif-acceptation"]').fill('');
+  expect(await cadre(page, 'decision').locator('[data-champ="motif-acceptation"]').evaluate((e) => e.scrollHeight <= e.clientHeight + 1)).toBe(true);
 });
 
 test('5.2 le cadre Chantier porte le badge « facultatif » ; on peut accepter sans chantier', async ({ page }) => {

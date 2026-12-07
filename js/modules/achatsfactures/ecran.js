@@ -156,7 +156,7 @@ async function fenetreFiltres(criteres, valeurs, listes, magasin, groupe = null,
 }
 
 /** Monte l'écran dans `conteneur`. Renvoie la fonction d'arrêt (la réponse tardive d'un écran quitté est ignorée). */
-/** `filtre` (A21) : dernier segment de l'adresse (`a-examiner` = « Statut : À valider » déjà posé, ouvert depuis « Factures à contrôler » du menu).
+/** `filtre` (A21) : dernier segment de l'adresse (`a-examiner` = « Statut : À valider » déjà posé, ouvert depuis « Nouvelles factures » du menu).
  * `vues` (PR P2, page facture-dev ; P6 : la liste elle-même) : { vueId, etatDepart = null, surEtat = null, avis = null, aVues, ouvrirLigne = null } allume le mode « vues » : le titre est le bouton « Vue ▾ », la phrase remplace le compteur,
  * pas de Kanban ni de pastilles de filtres. `etatDepart` redessine l'écran à l'identique (objet d'état O1) ; `surEtat(etat)` reçoit l'état après chaque geste ; `avis` : une ligne d'avis ;
  * `aVues` : l'interrupteur de la page à vues (adresses canoniques, vues.js) ; `ouvrirLigne(f, { fichesLues })` : ce que fait l'ouverture d'une ligne. `vues = null` : l'écran d'avant. */
