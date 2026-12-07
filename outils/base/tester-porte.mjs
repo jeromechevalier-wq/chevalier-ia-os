@@ -1767,6 +1767,20 @@ try {
     assert.ok([200, 409].includes(c.statut) && (c.statut === 200 || /^[a-z_]+$/.test(c.json.code)), JSON.stringify(c.json));
     await propre();
   });
+  await verifier('JN-P (063) journal des négociations : les trois gestes de l’écran ont écrit leurs lignes (contact, deux notes, deux résultats ; par où : ecran) ; la vue est lisible par l’écran, la table jamais en direct ; un autre espace ne voit rien', async () => {
+    assert.equal(admin(`select string_agg(type || ':' || n, ',' order by type) from (select type, count(*) as n from public.journal_negociation where decision_id = '${an.negociation}' group by type) t`), 'contact:1,resultat:2,suivi:2');
+    assert.equal(admin(`select count(*) from public.journal_negociation where decision_id = '${an.negociation}' and par_ou = 'ecran' and auteur = 'lea@exemple.fr' and not reprise`), '5');
+    const v = await appel('GET', `/rest/v1/v_journal_negociation?select=type,texte,prix_obtenu&decision_id=eq.${an.negociation}&order=ecrit_le.desc`, NAV('lea'));
+    assert.equal(v.statut, 200, JSON.stringify(v.json));
+    assert.equal(v.json.length, 5);
+    assert.equal((await appel('GET', '/rest/v1/journal_negociation?select=id&order=id', NAV('lea'))).statut, 403, 'la table n’est pas dans la liste de l’écran');
+    espace = 'esp-b';
+    try {
+      const autre = await appel('GET', `/rest/v1/v_journal_negociation?select=id&decision_id=eq.${an.negociation}&order=id`, NAV('lea'));
+      assert.deepEqual([autre.statut, autre.json], [200, []]);
+    } finally { espace = 'esp-a'; }
+    await propre();
+  });
   // ———————————————— P8 (059) : les préférences par personne, contre la vraie base, par la vraie porte et le vrai rôle porte (données inventées, exemple.fr).
   await verifier('P8.1 écran : enregistrer, lire, retirer par la porte HTTP (le contenu jsonb part en JSON) ; la lecture rend les lignes de la personne seulement, dans l\'ordre', async () => {
     const e1 = await appel('POST', '/rest/v1/rpc/enregistrer_preference_personne', NAV('lea'), { p_genre: 'colonnes', p_type_liste: 'factures', p_cle: 'defaut', p_contenu: { colonnes: ['numero', 'montant'] } });

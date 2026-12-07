@@ -57,7 +57,7 @@ function jeu(x = {}) {
   };
 }
 
-/** Pose la connexion et le faux réseau. `window.__mode` : negociations ('panne' | 'absente'), calculs ('panne' | 'absente'), factures ('panne'), totaux ('panne') ; `window.__lectures` compte les lectures par vue. */
+/** Pose la connexion et le faux réseau. `window.__mode` : negociations ('panne' | 'absente'), calculs ('panne' | 'absente'), factures ('panne'), totaux ('panne'), journal ('panne' ; absent si le jeu n'en a pas) ; `window.__lectures` compte les lectures par vue. */
 async function poserBase(page, donnees = jeu(), modes = {}) {
   await page.addInitScript(() => { window.__fournisseursAncienne = true; }); // ces tests décrivent l'ancienne fiche dans la page (repli sans onglets) : crochet des émulateurs
   await ecrireDocument('base_parametres/connexion', CONNEXION());
@@ -95,6 +95,7 @@ async function poserBase(page, donnees = jeu(), modes = {}) {
         if (vue === 'v_negociations') return selon(window.__mode.negociations) ?? liste(filtrer(etat.negociations, u, 'fournisseur_id'));
         if (vue === 'v_negociations_totaux') return selon(window.__mode.totaux) ?? liste(etat.totaux);
         if (vue === 'v_hausses_calcul_surcout') return selon(window.__mode.calculs) ?? liste(filtrer(etat.calculs, u, 'article_fournisseur_id'));
+        if (vue === 'v_journal_negociation') return selon(window.__mode.journal) ?? (etat.journal ? liste(filtrer(etat.journal, u, 'article_fournisseur_id')) : inconnu());
         if (vue === 'v_td_fournisseurs_factures') return selon(window.__mode.factures) ?? liste(etat.factures);
         if (vue === 'v_reglages_achats') return inconnu();
         if (vue === 'v_hausses_surcout_fournisseurs' || vue === 'v_hausses_surcout_mois') return liste([]);
@@ -308,4 +309,52 @@ test('B5-4 ⓘ des économies au prix moyen : (prix moyen au jour où le résult
   expect(await cadre(page).locator('details.cs-calcul[data-role^="voir-calcul-"]').count()).toBeGreaterThanOrEqual(4);
   await bulle.scrollIntoViewIfNeeded();
   await capturer(page, info, 'B5-4-bulle-economies-moyen');
+});
+
+const CAPTURES_JOURNAL = fileURLToPath(new URL('./captures/vue-negociations/', import.meta.url));
+const ev = (x) => ({ id: 'j0', article_fournisseur_id: 'art-par', type: 'contact', ecrit_le: '2026-12-04T09:00:00Z', auteur: 'compta@exemple.test', texte: null, prix_obtenu: null, somme_remboursee: null, date_fin: null, ...x });
+
+test('N32-journal-absent la fiche se dessine comme avant sans la table du journal (base sans la migration) ou quand sa lecture tombe en panne : pas d’historique, pas d’erreur', async ({ page }) => {
+  await poserBase(page);
+  await ouvrirFiche(page, NOM_A);
+  await expect(lignesCadre(page)).toHaveCount(2);
+  await expect(cadre(page).locator('[data-role="economies-fiche"]')).toBeVisible();
+  await expect.poll(() => page.evaluate(() => window.__lectures.v_journal_negociation ?? 0)).toBe(1);
+  await expect(cadre(page).locator('[data-role="negociation-historique"]')).toHaveCount(0);
+  await expect(cadre(page).locator('[data-role="negociation-erreur"]')).toHaveCount(0);
+  await cadre(page).scrollIntoViewIfNeeded();
+  await page.waitForTimeout(400);
+  await page.screenshot({ path: `${CAPTURES_JOURNAL}N32-fiche-sans-journal.png`, animations: 'disabled' });
+});
+
+test('N32-journal-panne la lecture du journal tombe en panne : la fiche reste entière, sans historique ni erreur', async ({ page }) => {
+  await poserBase(page, jeu({ journal: [ev({})] }), { journal: 'panne' });
+  await ouvrirFiche(page, NOM_A);
+  await expect(lignesCadre(page)).toHaveCount(2);
+  await expect.poll(() => page.evaluate(() => window.__lectures.v_journal_negociation ?? 0)).toBeGreaterThan(0);
+  await expect(cadre(page).locator('[data-role="negociation-historique"]')).toHaveCount(0);
+  await expect(cadre(page).locator('[data-role="negociation-erreur"]')).toHaveCount(0);
+});
+
+test('N32-historique avec le journal : une ligne par événement, rangées par article, auteur lu dans les données, du plus récent au plus ancien', async ({ page }) => {
+  await poserBase(page, jeu({ journal: [
+    ev({ id: 'j4', article_fournisseur_id: 'art-cim', type: 'resultat', ecrit_le: '2026-12-05T09:00:00Z', prix_obtenu: 95, texte: 'accord par téléphone' }),
+    ev({ id: 'j3', type: 'suivi', ecrit_le: '2026-12-04T11:00:00Z', texte: 'rappeler lundi' }),
+    ev({ id: 'j2', type: 'suivi', ecrit_le: '2026-12-04T10:00:00Z', texte: 'devis demandé' }),
+    ev({ id: 'j1' }),
+  ] }));
+  await ouvrirFiche(page, NOM_A);
+  const historique = cadre(page).locator('[data-role="negociation-historique"]');
+  await expect(historique.locator('[data-role="historique-article"]')).toHaveCount(2);
+  const lignes = (await historique.locator('[data-role="historique-ligne"]').allTextContents()).map(esp);
+  expect(lignes).toEqual([
+    'Résultat noté par Compta le 05/12/2026 : prix retenu 95,00 € · note : accord par téléphone',
+    'Note de Compta le 04/12/2026 : rappeler lundi',
+    'Note de Compta le 04/12/2026 : devis demandé',
+    'Compta a contacté le fournisseur le 04/12/2026',
+  ]);
+  expect(await sansDefilementHorizontal(page)).toBe(true);
+  await historique.scrollIntoViewIfNeeded();
+  await page.waitForTimeout(400);
+  await page.screenshot({ path: `${CAPTURES_JOURNAL}N32-fiche-avec-journal.png`, animations: 'disabled' });
 });
