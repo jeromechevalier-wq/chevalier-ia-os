@@ -228,10 +228,12 @@ test('CV2 changer les colonnes d\'une vue ne change pas l\'autre ; le retour au 
 
 test('CV3 l\'ancien choix commun est conservé : il vaut pour les vues sans entrée propre et sans colonnes déclarées, et n\'est jamais réécrit', () => {
   const lu = preferencesDeReponse([{ genre: GENRE_COLONNES, type_liste: 'hausse', cle: CLE_COLONNES, contenu: ANCIEN }], { typeListe: 'hausse' });
-  assert.deepEqual(lu, { colonnes: ANCIEN, vues: [] });
+  assert.deepEqual(lu, { colonnes: ANCIEN, brut: ANCIEN, vues: [] });
   const etat = { choixListe: lu.colonnes };
   assert.deepEqual(colonnesDeVueFournie(COLONNES, etat, SANS), ['nom', 'date']);
-  assert.deepEqual(colonnesDeVueFournie(COLONNES, etat, AVEC), ['nom', 'statut'], 'une vue qui déclare ses colonnes ne le reprend pas');
+  assert.deepEqual(colonnesDeVueFournie(COLONNES, etat, AVEC), ['nom', 'date', 'statut'], 'on ne perd rien : l\'ancien choix, complété de la colonne déclarée qui manque');
+  assert.deepEqual(colonnesDeVueFournie(COLONNES, etat, { id: 'n', colonnesAjoutees: ['statut'] }), ['nom', 'date', 'statut']);
+  assert.deepEqual(colonnesDeVueFournie(COLONNES, {}, { id: 'n', colonnesAjoutees: ['statut'] }), ['nom', 'date', 'montant', 'statut']);
   const a = apresChoixDeVue(COLONNES, etat, AVEC, ['nom', 'montant']);
   assert.deepEqual([a.contenu.colonnes, a.contenu.connues], [ANCIEN.colonnes, ANCIEN.connues]);
   // revenir à « toutes les colonnes » dans une vue sans colonnes déclarées : l'entrée reste, sinon l'ancien choix reprendrait la main
@@ -240,7 +242,7 @@ test('CV3 l\'ancien choix commun est conservé : il vaut pour les vues sans entr
   const relu = preferencesDeReponse([{ genre: GENRE_COLONNES, type_liste: 'hausse', cle: CLE_COLONNES, contenu: b.contenu }], { typeListe: 'hausse' });
   assert.deepEqual([relu.colonnes, relu.parVue], [ANCIEN, b.parVue]);
   const abime = preferencesDeReponse([{ genre: GENRE_COLONNES, type_liste: 'hausse', cle: CLE_COLONNES, contenu: { parVue: { a: null, b: { colonnes: 'x' } } } }], { typeListe: 'hausse' });
-  assert.deepEqual(abime, { colonnes: null, vues: [] });
+  assert.deepEqual([abime.colonnes, abime.parVue], [null, undefined]);
 });
 
 test('CV4 la taille : un choix pour chacune des vues des trois listes, avec l\'ancien choix, reste loin de la limite de la base', () => {
@@ -251,4 +253,16 @@ test('CV4 la taille : un choix pour chacune des vues des trois listes, avec l\'a
   for (let i = 0; i < 6; i += 1) { const r = apresChoixDeVue(colonnes, etat, { id: `vue-fournie-${i}` }, ids); etat = { ...etat, parVue: r.parVue }; contenu = r.contenu; }
   assert.ok(tailleEnBase(contenu) > 2000);
   assert.equal(contenuTropGros(contenu), false);
+});
+
+test('CV5 le contenu lu est recopié : aucun champ inconnu n\'est perdu, ni à la racine ni dans les entrées des vues', () => {
+  const brut = { colonnes: ['nom'], connues: ['nom'], largeurs: { nom: 200 }, parVue: { tous: { colonnes: ['nom'], connues: ['nom'], densite: 'serree' }, plustard: { ordre: 'x' } } };
+  const lu = preferencesDeReponse([{ genre: GENRE_COLONNES, type_liste: 'hausse', cle: CLE_COLONNES, contenu: brut }], { typeListe: 'hausse' });
+  const r = apresChoixDeVue(COLONNES, { choixListe: lu.colonnes, parVue: lu.parVue, brut: lu.brut }, SANS, ['nom', 'date']);
+  assert.deepEqual(r.contenu.largeurs, { nom: 200 });
+  assert.equal(r.contenu.parVue.tous.densite, 'serree');
+  assert.deepEqual(r.contenu.parVue.tous.colonnes, ['nom', 'date']);
+  assert.deepEqual(r.contenu.parVue.plustard, { ordre: 'x' });
+  const seul = apresChoixDeVue(COLONNES, { brut: { largeurs: 1 } }, SANS, ['nom', 'date', 'montant', 'statut']);
+  assert.deepEqual(seul.contenu, { largeurs: 1 }, 'un champ inconnu seul : la ligne n\'est pas retirée');
 });

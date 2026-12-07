@@ -69,29 +69,35 @@ export const defautDeLaVue = (colonnes, vue) => (Array.isArray(vue?.colonnes) ? 
 const choixPropre = (parVue, vue) => (estObjet(parVue) && estTexte(vue?.id) && Object.hasOwn(parVue, vue.id) ? parVue[vue.id] : null);
 
 /**
- * Les colonnes d'une vue FOURNIE : son propre choix (`parVue`) ; sinon ses colonnes par défaut si elle en déclare ; sinon le choix commun enregistré avant les colonnes par vue
- * (`choixListe`), ou toutes les colonnes.
+ * Les colonnes d'une vue FOURNIE : son propre choix (`parVue`). Sinon, s'il y a un choix commun enregistré avant les colonnes par vue (`choixListe`), on ne perd rien : ce choix,
+ * complété en dernier des colonnes dont la vue a besoin et qui lui manquent (`vue.colonnesAjoutees`, ou à défaut `vue.colonnes`). Sinon les colonnes par défaut de la vue.
  */
 export function colonnesDeVueFournie(colonnes, { choixListe = null, parVue = null } = {}, vue = null) {
   const propre = choixPropre(parVue, vue);
   if (propre) return colonnesVisibles(colonnes, propre);
-  return Array.isArray(vue?.colonnes) ? defautDeLaVue(colonnes, vue) : colonnesVisibles(colonnes, choixListe);
+  if (!choixListe) return defautDeLaVue(colonnes, vue);
+  const ids = colonnesVisibles(colonnes, choixListe);
+  const toutes = idsParDefaut(colonnes);
+  for (const id of vue?.colonnesAjoutees ?? vue?.colonnes ?? []) if (toutes.includes(id) && !ids.includes(id)) ids.push(id);
+  return ids;
 }
 
 /**
  * Ce qu'il faut garder après « Colonnes » dans une vue fournie : { parVue (nouvel objet), contenu } ; `contenu` : le contenu de la clé « defaut », ou null = la ligne se retire.
- * L'ancien choix commun est conservé tel quel et les choix des autres vues aussi. Un retour aux colonnes par défaut retire l'entrée de la vue, sauf quand l'ancien choix commun
- * reprendrait alors la main (vue sans colonnes déclarées) : l'entrée est gardée.
+ * `brut` : le contenu tel qu'il a été lu : il est recopié, aucun champ inconnu n'est perdu. L'ancien choix commun et les choix des autres vues sont conservés.
+ * Un retour aux colonnes par défaut retire l'entrée de la vue, sauf quand l'ancien choix commun reprendrait alors la main : l'entrée est gardée.
  */
-export function apresChoixDeVue(colonnes, { choixListe = null, parVue = null } = {}, vue, ids) {
-  const suite = { ...(estObjet(parVue) ? parVue : {}) };
+export function apresChoixDeVue(colonnes, { choixListe = null, parVue = null, brut = null } = {}, vue, ids) {
+  const lu = estObjet(brut) ? brut : {};
+  const suite = { ...(estObjet(parVue) ? parVue : {}), ...(estObjet(lu.parVue) ? lu.parVue : {}) };
   const voulues = colonnesVisibles(colonnes, { colonnes: ids });
   const estDefaut = JSON.stringify(voulues) === JSON.stringify(defautDeLaVue(colonnes, vue));
-  if (estDefaut && (Array.isArray(vue?.colonnes) || !choixListe)) delete suite[vue.id];
-  else suite[vue.id] = contenuColonnes(colonnes, voulues);
+  if (estDefaut && !choixListe) delete suite[vue.id];
+  else suite[vue.id] = { ...(estObjet(suite[vue.id]) ? suite[vue.id] : {}), ...contenuColonnes(colonnes, voulues) };
   const commun = choixListe ? { colonnes: choixListe.colonnes, ...(choixListe.connues ? { connues: choixListe.connues } : {}) } : null;
-  const aDesVues = Object.keys(suite).length > 0;
-  return { parVue: suite, contenu: commun || aDesVues ? { ...commun, ...(aDesVues ? { parVue: suite } : {}) } : null };
+  const contenu = { ...lu, ...commun };
+  if (Object.keys(suite).length > 0) contenu.parVue = suite; else delete contenu.parVue;
+  return { parVue: suite, contenu: Object.keys(contenu).length > 0 ? contenu : null };
 }
 
 /** Un choix de colonnes lu dans la base, ou null s'il n'en est pas un. */
@@ -176,7 +182,7 @@ export const idDeVuePerso = (nom) => `${PREFIXE_VUE_PERSO}${nom}`;
 export const estIdDeVuePerso = (id) => estTexte(id) && id.startsWith(PREFIXE_VUE_PERSO);
 
 /**
- * Les préférences lues dans la réponse de la base ([{ genre, type_liste, cle, contenu }]) pour UN type de liste : { colonnes: choix commun | null, parVue: { idVue: choix } (absent s'il est vide), vues: [{ id, nom, etat, choix, lisible }] }.
+ * Les préférences lues dans la réponse de la base ([{ genre, type_liste, cle, contenu }]) pour UN type de liste : { colonnes: choix commun | null, parVue: { idVue: choix } (absent s'il est vide), brut: le contenu de la ligne des colonnes tel que lu (absent sans ligne), vues: [{ id, nom, etat, choix, lisible }] }.
  * Une ligne d'un autre type de liste, d'un genre inconnu ou mal formée est ignorée. Une vue dont l'état n'est plus valable (`etatValide` de la liste dit faux : critère ou vue disparus)
  * reste dans la liste, `lisible: false` (elle sera grisée avec son ⓘ, M9). Une réponse qui n'est pas une liste rend des préférences vides. Ne lève jamais.
  */
@@ -189,6 +195,7 @@ export function preferencesDeReponse(reponse, { typeListe, etatValide = () => tr
       if (!estObjet(l) || l.type_liste !== typeListe || !estTexte(l.cle) || !estObjet(l.contenu)) continue;
       if (l.genre === GENRE_COLONNES && l.cle === CLE_COLONNES) {
         resultat.colonnes = choixLu(l.contenu);
+        resultat.brut = JSON.parse(JSON.stringify(l.contenu));
         const parVue = Object.entries(estObjet(l.contenu.parVue) ? l.contenu.parVue : {}).map(([id, c]) => [id, choixLu(c)]).filter(([, c]) => c);
         if (parVue.length) resultat.parVue = Object.fromEntries(parVue); else delete resultat.parVue;
       } else if (l.genre === GENRE_VUE && nomPropre(l.cle) !== '') {

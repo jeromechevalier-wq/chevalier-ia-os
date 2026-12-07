@@ -48,9 +48,9 @@ const CONNUES = ['nom', 'depense', 'prix_min', 'prix_max', 'ecart_pct', 'variati
 const TOUTES = ['Articleinterne', 'Dépense', 'Moinscher', 'Pluscher', 'Écart', 'Var.', 'État'];
 const ancienChoix = { preferences: { preferences: [{ genre: 'colonnes', type_liste: 'hausse', cle: 'defaut', contenu: { colonnes: ['nom', 'depense'], connues: CONNUES } }] } };
 
-test('N19 « État » est une colonne par défaut de la vue « Négociations » ; l’ancien choix de colonnes reste pour les autres vues', async ({ page }) => {
+test('N19 ancien choix de colonnes : la vue « Négociations » le montre complété d’« État », comme avant ; les autres vues le montrent tel quel', async ({ page }) => {
   await ouvrir(page, { modes: ancienChoix });
-  await expect.poll(() => entetes(page)).toEqual(TOUTES);
+  await expect.poll(() => entetes(page)).toEqual(['Articleinterne', 'Dépense', 'État']);
   await expect(etatDe(page, 'art:art-vis')).toHaveText('En discussion');
   await capture(page, 'N19-colonnes-par-defaut-negociations');
   await choisirVue(page, 'Tous les prix');
@@ -62,16 +62,16 @@ test('N19 « État » se masque dans la vue « Négociations » sans changer les
   await ouvrir(page, { modes: ancienChoix });
   const colonnes = prix(page).locator('[data-action="colonnes"]');
   const fenetre = page.getByRole('dialog');
-  await expect.poll(() => entetes(page)).toEqual(TOUTES);
+  await expect.poll(() => entetes(page)).toEqual(['Articleinterne', 'Dépense', 'État']);
   await colonnes.click();
   await fenetre.locator('li[data-colonne="etat_rang"] input').uncheck();
   await fenetre.getByRole('button', { name: 'Appliquer' }).click();
-  await expect.poll(() => entetes(page)).toEqual(TOUTES.slice(0, -1));
+  await expect.poll(() => entetes(page)).toEqual(['Articleinterne', 'Dépense']);
   await capture(page, 'N19-etat-masquee');
   await choisirVue(page, 'Tous les prix');
   await expect.poll(() => entetes(page)).toEqual(['Articleinterne', 'Dépense']);
   await choisirVue(page, 'Négociations');
-  await expect.poll(() => entetes(page)).toEqual(TOUTES.slice(0, -1));
+  await expect.poll(() => entetes(page)).toEqual(['Articleinterne', 'Dépense']);
   await colonnes.click();
   await fenetre.getByRole('button', { name: 'Revenir aux colonnes par défaut' }).click();
   await fenetre.getByRole('button', { name: 'Appliquer' }).click();

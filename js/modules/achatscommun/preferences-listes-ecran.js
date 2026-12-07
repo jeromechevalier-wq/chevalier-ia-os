@@ -26,6 +26,7 @@ const RELECTURES_MAX = 5;
 export function creerPreferencesListe({ typeListe, colonnes, etatValide, nomsFournis = [], lireEtat, raisonIllisible = '', client = clientBase, pageDeDepart = null, colonneTriee = () => null, vueFournie }) {
   let choixListe = null; // l'ancien choix de colonnes commun à toutes les vues (clé « defaut »), ou null
   let parVue = {}; // les choix de colonnes de chaque vue fournie (même clé « defaut »)
+  let brut = null; // le contenu de la clé « defaut » tel que lu (recopié à l'écriture)
   let vues = []; // les vues de la personne
   let active = null; // la vue de la personne affichée, ou null (une vue fournie)
   let lecture = 'attente'; // attente | lecture | ok | erreur
@@ -73,7 +74,7 @@ export function creerPreferencesListe({ typeListe, colonnes, etatValide, nomsFou
         if (reponse === null) throw new Error('lecture croisée par des écritures');
         if (!vivant) return false;
         const lu = preferencesDeReponse(reponse, { typeListe, etatValide });
-        choixListe = lu.colonnes; parVue = lu.parVue ?? {}; vues = lu.vues; lecture = 'ok'; reussi = true;
+        choixListe = lu.colonnes; parVue = lu.parVue ?? {}; brut = lu.brut ?? null; vues = lu.vues; lecture = 'ok'; reussi = true;
         if (active) active = vues.find((v) => v.nom === active.nom && v.lisible) ?? null;
         bouton.majInfo('');
       } catch (e) {
@@ -101,11 +102,14 @@ export function creerPreferencesListe({ typeListe, colonnes, etatValide, nomsFou
     if (!choisies || !vivant) return;
     const contenu = contenuColonnes(colonnes, choisies);
     // Jamais d'écriture sans lecture réussie : on relit d'abord (ce qui est lu peut remplacer l'affichage) ; le choix de la personne s'applique ensuite, par-dessus.
-    const lues = await luesAvantEcriture();
+    // Vue fournie : la ligne « defaut » est commune à toutes les vues, on la relit TOUJOURS avant d'écrire (un autre écran a pu y ranger le choix d'une autre vue).
+    // Le choix s'affiche tout de suite, sans attendre cette relecture.
+    if (!active && lecture === 'ok') { parVue = apresChoixDeVue(colonnes, { choixListe, parVue }, fournie, choisies).parVue; prevenir('colonnes'); }
+    const lues = await (active ? luesAvantEcriture() : charger(true));
     if (!vivant) return;
     const vue = active;
-    const suite = vue ? null : apresChoixDeVue(colonnes, { choixListe, parVue }, fournie, choisies); // après la relecture : les choix des autres vues sont gardés
-    const poser = () => { if (vue) vue.choix = contenu; else parVue = suite.parVue; prevenir('colonnes'); };
+    const suite = vue ? null : apresChoixDeVue(colonnes, { choixListe, parVue, brut }, fournie, choisies); // après la relecture : les choix des autres vues sont gardés
+    const poser = () => { if (vue) vue.choix = contenu; else { parVue = suite.parVue; brut = suite.contenu; } prevenir('colonnes'); };
     if (!lues) { poser(); toast(TEXTES_PREFERENCES.colonnesNonEnregistrees, { type: 'erreur', duree: 8000 }); return; }
     const contenuDeLaVue = vue ? { etat: vue.etat, ...contenu } : null;
     if (vue && contenuTropGros(contenuDeLaVue)) { poser(); toast(TEXTES_PREFERENCES.vueTropGrosse, { type: 'erreur', duree: 8000 }); return; }

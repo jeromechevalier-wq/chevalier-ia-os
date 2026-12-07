@@ -401,3 +401,31 @@ test('P8.24 la base refuse un contenu trop gros : le message dit « trop de filt
   expect(await colonnes(page)).not.toContain('statut'); // le choix reste à l'écran
   expect((await lignesPreferences(page))[0].contenu.colonnes).toEqual(TOUTES); // rien n'a été remplacé
 });
+
+test('CV6 deux écrans, deux vues : chacun relit avant d’écrire, les deux choix restent à la fin', async ({ page }) => {
+  await ouvrir(page);
+  await page.evaluate(async () => {
+    const { creerPreferencesListe } = await import('/js/modules/achatscommun/preferences-listes-ecran.js');
+    window.__lignes = [];
+    const client = { appeler: async (fonction, a) => {
+      if (fonction === 'lister_preferences_personnes') return JSON.parse(JSON.stringify(window.__lignes));
+      window.__lignes = [{ genre: a.p_genre, type_liste: a.p_type_liste, cle: a.p_cle, contenu: a.p_contenu }];
+      return true;
+    } };
+    const zone = document.createElement('div');
+    zone.style.cssText = 'position:fixed;top:0;left:0;z-index:50;display:flex;gap:8px';
+    for (const vue of ['une', 'deux']) {
+      const p = creerPreferencesListe({ typeListe: 'facture', colonnes: [{ id: 'a', libelle: 'A' }, { id: 'b', libelle: 'B' }, { id: 'c', libelle: 'C' }], etatValide: () => true, lireEtat: () => ({}), client, vueFournie: () => ({ id: vue }) });
+      p.bouton.dataset.essai = vue;
+      zone.append(p.bouton);
+      p.charger();
+    }
+    document.body.append(zone);
+  });
+  for (const [vue, colonne] of [['une', 'B'], ['deux', 'C']]) {
+    await page.locator(`[data-essai="${vue}"]`).locator('xpath=descendant-or-self::*[@data-action="colonnes"]').click();
+    await fenetre(page).locator(`li[data-colonne="${colonne.toLowerCase()}"] input`).uncheck();
+    await appliquer(page);
+  }
+  await expect.poll(() => page.evaluate(() => Object.keys(window.__lignes[0]?.contenu.parVue ?? {}))).toEqual(['une', 'deux']);
+});
