@@ -135,6 +135,9 @@ body:has(.avec-barre) .toasts { bottom: 7.5em; }
 .arbre-enfant { padding-inline-start: var(--esp-4); }
 .arbre-enfant .lien-ligne { color: var(--texte2); }
 .arbre-sous { display: block; }
+/* Sous un article interne retenu, un article qui ne passe pas la recherche ou les filtres reste là, grisé et dit « hors filtre ». */
+.ligne-hors-filtre td, .ligne-hors-filtre .cellule-nom, .arbre-enfant .lien-ligne { color: var(--texte2); }
+.ligne-hors-filtre .badge, .ligne-hors-filtre .pastille-poids { filter: grayscale(1); }
 .ligne-association .cellule-nom { overflow-wrap: anywhere; }
 
 /* L1 (ordinateur) : largeurs FIXES, les mêmes dans les trois vues (« À rapprocher », « Suggestions IA à valider », « Rapprochés ») et sans filtre : la colonne des cases

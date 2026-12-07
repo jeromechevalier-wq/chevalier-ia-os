@@ -1,14 +1,26 @@
 // « Tous les articles » en tableau à déplier : logique PURE (aucune lecture, aucun écran, aucune écriture). Tout se calcule à partir de la liste déjà construite (construireListe).
 //  - un article interne avec AU MOINS DEUX articles fournisseurs VALIDÉS = une ligne parent, ses articles dessous ;
 //  - tout le reste (non rapproché, suggestion de l'IA, « Sans équivalent ») = une ligne simple. Une suggestion n'est jamais rangée sous un parent.
-// Aucun calcul de prix ici : les totaux viennent de regrouperParAssociation / poidsAssociation, le surcoût et « le moins cher » de surcout-liste.js.
-import { CRITERES_ARTICLES_VIDES, filtrerArticles, poidsAssociation, regrouperParAssociation } from './logique.js';
+// Un article VALIDÉ s'affiche avec son prix RAMENÉ à l'unité de l'article interne : le filtre « Prix », le tri et « le moins cher » portent sur ce même prix.
+// Les totaux viennent de regrouperParAssociation / poidsAssociation ; le surcoût reste celui de surcout-liste.js.
+import { CRITERES_ARTICLES_VIDES, filtrerArticles, poidsAssociation, prixRamene, regrouperParAssociation } from './logique.js';
 import { normaliser } from './formats.js';
-import { estLienValide } from './association.js';
+import { comparerPrix, estLienValide } from './association.js';
 import { trierAvecNegociation } from './vue-negociations.js';
 import { STATUTS_FOURNISSEUR } from '../achatscommun/statuts-fournisseurs.js';
 
 const estValide = (x) => x.etat === 'valide' && !!x.reference && estLienValide(x, x.reference.id);
+
+/** Le prix qu'on LIT sur la ligne : ramené à l'unité de l'article interne pour un article validé, facturé pour les autres. */
+export const prixAffiche = (x) => (estValide(x) ? prixRamene(x.stats.dernierPrix, x.rapprochement.coefficient) : x.stats.dernierPrix);
+/** La même liste avec le prix affiché à la place du prix facturé : pour filtrer et trier sur ce que la personne voit. */
+export const surPrixAffiche = (liste) => liste.map((x) => ({ ...x, stats: { ...x.stats, dernierPrix: prixAffiche(x) } }));
+
+/** « le moins cher » d'un article interne, sur les prix affichés (même règle d'égalité que la fiche) ; des prix égaux ne désignent personne. */
+export function moinsChersDe(g) {
+  const c = comparerPrix(g.articles, Object.fromEntries(g.articles.map((x) => [x.article.id, { coche: true, coefficient: String(x.rapprochement.coefficient) }])));
+  return new Set(c && !c.egal ? c.moinsChers : []);
+}
 
 /** Map identifiant d'article interne → le groupe ENTIER (au moins 2 articles validés), avec ses totaux et le nombre de suggestions en attente. */
 export function groupesDe(liste) {
@@ -31,39 +43,48 @@ export const nomSimple = (x, groupes) => (sansEquivalent(x, groupes) ? x.referen
 /**
  * Les lignes de premier niveau, triées. `passants` : les articles qui passent la recherche et les filtres. `associations` : en « Rapprochés » seulement, les lignes de
  * lignesAssociations (mêmes règles de filtre qu'avant : nom et références de l'article interne, prix ramenés, total acheté, « Article interne / Sans équivalent ») ; null ailleurs.
- * Un groupe est montré si au moins un de ses articles passe ; ses totaux restent ceux du groupe entier ; ses articles sont triés entre eux.
- * Rend [{ type: 'groupe', id, groupe, enfants } | { type: 'article', id, x, nom }].
+ * Un groupe est montré si au moins un de ses articles passe ; il garde alors TOUS ses articles (`horsFiltre` : ceux qui ne passent pas, grisés à l'écran) et ses totaux entiers.
+ * `entier: false` (adresse d'un seul article) : seule la ligne demandée est sous son article interne.
+ * Rend [{ type: 'groupe', id, groupe, enfants, horsFiltre } | { type: 'article', id, x, nom }].
  */
-export function construireArbre({ liste, passants, associations = null, tri, statuts, valeurSurcoutArticle = () => null, valeurSurcoutGroupe = () => null }) {
+export function construireArbre({ liste, passants, associations = null, entier = true, tri, statuts, valeurSurcoutArticle = () => null, valeurSurcoutGroupe = () => null }) {
   const groupes = groupesDe(liste);
   const retenues = associations ? new Set(associations.map((l) => l.referenceId)) : null;
   const passe = new Set(passants.map((x) => x.article.id));
-  const enfants = new Map();
+  const trouves = new Set();
   const noeuds = [];
   for (const x of liste) {
     const ref = x.reference?.id;
-    const groupe = estValide(x) && groupes.has(ref);
-    if (retenues ? !(estValide(x) && retenues.has(ref) && passe.has(x.article.id)) : !passe.has(x.article.id)) continue;
-    if (!groupe) noeuds.push({ type: 'article', id: x.article.id, x, nom: nomSimple(x, groupes) });
-    else if (enfants.has(ref)) enfants.get(ref).push(x);
-    else enfants.set(ref, [x]);
+    if (!passe.has(x.article.id) || (retenues && !(estValide(x) && retenues.has(ref)))) continue;
+    if (estValide(x) && groupes.has(ref)) trouves.add(ref);
+    else noeuds.push({ type: 'article', id: x.article.id, x, nom: nomSimple(x, groupes) });
   }
-  for (const [id, membres] of enfants) noeuds.push({ type: 'groupe', id, groupe: groupes.get(id), nom: groupes.get(id).nom, enfants: trierAvecNegociation(membres, tri, statuts, valeurSurcoutArticle) });
-  return trierNoeuds(noeuds, tri, { statuts, valeurSurcoutArticle, valeurSurcoutGroupe });
+  for (const id of trouves) {
+    const g = groupes.get(id);
+    const membres = entier ? g.articles : g.articles.filter((x) => passe.has(x.article.id));
+    const parId = new Map(membres.map((x) => [x.article.id, x]));
+    const enfants = trierAvecNegociation(surPrixAffiche(membres), tri, statuts, valeurSurcoutArticle).map((x) => parId.get(x.article.id));
+    noeuds.push({ type: 'groupe', id, groupe: g, nom: g.nom, enfants, horsFiltre: new Set(membres.filter((x) => !passe.has(x.article.id)).map((x) => x.article.id)) });
+  }
+  // « Rapprochés » : la colonne « Rapprochement » trie sur le nombre d'articles, comme avant.
+  return trierNoeuds(noeuds, tri, { statuts, valeurSurcoutArticle, valeurSurcoutGroupe, parTaille: !!associations });
 }
 
+/** Les articles que le tableau retient (hors lignes grisées) : ce que l'export écrit. */
+export const idsDansLeFiltre = (noeuds) => new Set(noeuds.flatMap((n) => (n.type === 'article' ? [n.x.article.id] : n.enfants.filter((x) => !n.horsFiltre.has(x.article.id)).map((x) => x.article.id))));
+
 const RANG_ETAT = { valide: 0, a_rapprocher: 1, suggere: 2 };
-function valeurDe(n, critere, { statuts, valeurSurcoutArticle, valeurSurcoutGroupe }) {
+function valeurDe(n, critere, { statuts, valeurSurcoutArticle, valeurSurcoutGroupe, parTaille }) {
   const g = n.type === 'groupe' ? n.groupe : null;
   const x = n.x;
   const lus = (g ? g.articles : [x]).map((a) => (statuts instanceof Map ? statuts.get(String(a.article.id)) ?? null : null));
   switch (critere) {
     case 'fournisseur': return normaliser(g ? g.fournisseursAffiches[0] ?? '' : x.fournisseurAffiche ?? x.fournisseur);
-    case 'prix': return g ? g.prixMin : x.stats.dernierPrix;
+    case 'prix': return g ? g.prixMin : prixAffiche(x);
     case 'achete': { const v = g ? g.achete : x.poids?.achete; return Number.isFinite(v) ? v : 0; }
     case 'surcout': return g ? valeurSurcoutGroupe(g) : valeurSurcoutArticle(x);
     case 'lignes': return (g ? g.articles : [x]).reduce((t, a) => t + a.stats.nbLignes, 0);
-    case 'etat': return g ? RANG_ETAT.valide : RANG_ETAT[x.etat];
+    case 'etat': return parTaille ? (g ? g.nb : 1) : g ? RANG_ETAT.valide : RANG_ETAT[x.etat];
     case 'statut': { const r = lus.filter(Boolean).map((l) => STATUTS_FOURNISSEUR.indexOf(l.statut)); return r.length ? Math.min(...r) : null; }
     case 'nouvelles': { const j = lus.map((l) => l?.inactivite?.jours).filter(Number.isFinite); return j.length ? Math.max(...j) : null; }
     default: return normaliser(n.nom);

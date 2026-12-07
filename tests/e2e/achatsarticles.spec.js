@@ -988,7 +988,9 @@ const POIDS = () => [
   { article_fournisseur_id: 'a7', achete_ht_12_mois: 0, nb_factures_12_mois: 0, poids: 'C' },
 ];
 const DONNEES_POIDS = () => ({ ...DONNEES(), v_td_articles_poids: POIDS() });
-const ordreLignes = (page) => lignesArticles(page).evaluateAll((els) => els.map((e) => e.dataset.article));
+/** Les lignes que les filtres retiennent : sans les articles grisés « hors filtre » montrés sous leur article interne. */
+const retenues = (page) => page.locator('tr[data-article]:not(.ligne-hors-filtre)');
+const ordreLignes = (page) => retenues(page).evaluateAll((els) => els.map((e) => e.dataset.article));
 const comboPoids = (page) => page.locator('[data-role="poids-euros"]');
 const textePoids = (page) => comboPoids(page).locator('.poids-euros-texte');
 const panneauPoids = (page) => comboPoids(page).locator('.poids-euros-panneau');
@@ -1000,8 +1002,9 @@ const boite = async (loc) => { let b = null; await expect.poll(async () => { b =
 test('A75-1.2 A75-1.4 à l’ouverture « Poids € : A » : seuls les articles A, triés par « Acheté (12 mois) » du plus grand au plus petit ; chaque ligne : montant, « · N fact. », pastille A / B / C', async ({ page }, info) => {
   await ouvrirEcran(page, { tables: DONNEES_POIDS() });
   await expect(textePoids(page)).toHaveText('Poids € : A');
-  await expect(lignesArticles(page)).toHaveCount(3);
+  await expect(retenues(page)).toHaveCount(3);
   expect(await ordreLignes(page)).toEqual(['a1', 'a4', 'a3']); // a1 est sous son article interne, classé sur son total
+  await expect(ligne(page, 'a2').locator('[data-role="hors-filtre"]')).toHaveText('hors filtre'); // classe B, montrée grisée sous son article interne
   await expect(page.locator('th[data-colonne="achete"]')).toHaveAttribute('aria-sort', 'descending');
   await expect(page.locator('[data-role="tri"]')).toHaveValue('achete');
   const cellule = ligne(page, 'a1').locator('td.cellule-achete');
@@ -1035,14 +1038,14 @@ test('A75-1.3 la liste « Poids € » : A, B, C cochables avec leur nombre ; co
   expect(await sansDefilementHorizontal(page)).toBe(true);
   await capturer(page, info, 'A75-1.3-liste-poids-ouverte');
   await panneauPoids(page).locator('input[data-classe="B"]').check();
-  await expect(lignesArticles(page)).toHaveCount(4);
+  await expect(retenues(page)).toHaveCount(4);
   await expect(textePoids(page)).toHaveText('Poids € : A, B');
   await panneauPoids(page).locator('input[data-classe="A"]').uncheck();
   await panneauPoids(page).locator('input[data-classe="B"]').uncheck();
   await expect(lignesArticles(page)).toHaveCount(7);
   await expect(textePoids(page)).toHaveText('Poids € : tous');
   await panneauPoids(page).locator('input[data-classe="A"]').check();
-  await expect(lignesArticles(page)).toHaveCount(3);
+  await expect(retenues(page)).toHaveCount(3);
   await expect(textePoids(page)).toHaveText('Poids € : A');
   await cocherToutPoids(page);
   await expect(lignesArticles(page)).toHaveCount(7);
@@ -1067,7 +1070,7 @@ test('A75-1.5 l’en-tête « Acheté (12 mois) » trie (second clic = sens inve
   await expect(fenetreFiltres(page).getByLabel('Acheté (12 mois) : de')).toBeFocused();
   await fenetreFiltres(page).getByLabel('Acheté (12 mois) : de').fill('15');
   await appliquer(page);
-  await expect(lignesArticles(page)).toHaveCount(3); // a4 (50), a1 (40), a3 (30)
+  await expect(retenues(page)).toHaveCount(3); // a4 (50), a1 (40), a3 (30)
   await expect(entonnoir(page, 'achete')).toHaveAttribute('data-filtree', 'oui');
   await expect(page.locator('.pastille-filtre')).toContainText('Acheté à partir de');
   await capturer(page, info, 'A75-1.5-filtre-achete');
@@ -1436,7 +1439,7 @@ test('P1 la liste s’affiche sans attendre le « Poids € » : « Poids € : 
   // Le poids arrive : départ A75 (seuls les A, triés par « Acheté »), montants et pastilles remplis, rien n'a bougé au-dessus de la liste.
   await libererPoids(page);
   await expect(textePoids(page)).toHaveText('Poids € : A');
-  await expect(lignesArticles(page)).toHaveCount(3);
+  await expect(retenues(page)).toHaveCount(3);
   expect(await ordreLignes(page)).toEqual(['a1', 'a4', 'a3']); // a1 est sous son article interne, classé sur son total
   await expect(ligne(page, 'a1').locator('.poids-classe')).toHaveAttribute('data-poids', 'A');
   expect(Math.abs((await boite(page.locator('thead'))).y - avant.y)).toBeLessThan(2);
@@ -1527,7 +1530,7 @@ test('P3 panne passagère du « Poids € » : « Poids € indisponible pour l�
   await reessayer.click();
   await expect(textePoids(page)).toHaveText('Poids € : A');
   await expect(comboPoids(page).locator('.poids-euros-raison')).toBeHidden();
-  await expect(lignesArticles(page)).toHaveCount(3);
+  await expect(retenues(page)).toHaveCount(3);
   expect(await lecturesDe(page, 'v_td_articles_poids')).toBe(2);
 });
 

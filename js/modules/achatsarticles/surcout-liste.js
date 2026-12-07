@@ -32,13 +32,13 @@ const montant = (m, extra = {}) => ({ etat: 'montant', montant: m, partiel: fals
 
 /**
  * Calcule les cases de la colonne pour toute la liste. `liste` : la liste construite (construireListe) ; `lus` : undefined (en lecture) | 'panne' | 'trop' | Map (id → carte lue par
- * lireTousSurcoutsArticles) ; `periode` : la période de l'espace en mois. Rend { article(x), groupe(l), moinsCher(x) } : les deux premiers rendent une case
+ * lireTousSurcoutsArticles) ; `periode` : la période de l'espace en mois. Rend { article(x), groupe(l) } : chacun une case
  * { etat: 'lecture' | 'non-lu' | 'trop' } | { etat: 'manque', bulle } | { etat: 'montant', montant (exact), partiel, bulle (si partiel) }.
  */
 export function calculerSurcouts(liste, lus, periode) {
   if (!(lus instanceof Map)) {
     const etat = lus === undefined ? 'lecture' : lus === 'trop' ? 'trop' : 'non-lu';
-    return { article: () => ({ etat }), groupe: () => ({ etat }), moinsCher: () => false };
+    return { article: () => ({ etat }), groupe: () => ({ etat }) };
   }
   const parRef = new Map();
   for (const x of liste ?? []) {
@@ -86,12 +86,7 @@ export function calculerSurcouts(liste, lus, periode) {
     }
     return manque(BULLES_SURCOUT[b.raison] ?? BULLES_SURCOUT.G4);
   }
-  /** « le moins cher » d'une ligne dépliée : la comparaison de la fiche (comparerPrix) ; des prix égaux ne désignent personne. */
-  function moinsCher(x) {
-    const c = groupes.get(x?.reference?.id)?.comparaison;
-    return !!c && !c.egal && c.moinsChers.includes(x.article.id);
-  }
-  return { article, groupe, moinsCher };
+  return { article, groupe };
 }
 
 /** La valeur de tri d'une case : le montant (partiel compris), ou null (absent : toujours en dernier). */

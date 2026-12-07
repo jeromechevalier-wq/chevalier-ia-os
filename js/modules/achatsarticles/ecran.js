@@ -58,7 +58,7 @@ import { ouvrirAssociation } from './ecran-association.js';
 import { posteDeArticle, posteDeArticleSeul } from '../achatscommun/onglet-article-liens.js';
 import { estLienValide, TEXTE_BADGE_MOINS_CHER } from './association.js';
 import { ouvrirFiltres } from './filtres.js';
-import { construireArbre, groupesDe, ouvertDOffice, sansEquivalent, texteFournisseursGroupe } from './arbre.js';
+import { construireArbre, groupesDe, idsDansLeFiltre, moinsChersDe, ouvertDOffice, sansEquivalent, surPrixAffiche, texteFournisseursGroupe } from './arbre.js';
 import { exporterListe } from './export.js';
 import { ecritRefusOublie, ecritRepris, ecritSansEquivalent, ecritsEnchaines, ecritSortis, ecritValides, relireJusquaVoir } from './relecture.js';
 
@@ -276,7 +276,6 @@ export function rendreEcran(conteneur, { lire: lireTout = lireDonnees, lireLePoi
   const zoneTitre = h('div', { class: 'titre-avec-aide zone-titre-vue' });
   const zonePhrase = h('div', { class: 'zone-phrase', 'aria-live': 'polite' });
   const entete = enteteListe({ titre: zoneTitre, compteur: h('div', {}, compteur, zonePhrase), actions: [boutonExporter, boutonSuggestions] });
-  const raisonColonnes = h('span', { dataset: { role: 'raison-colonnes' } });
   const zoneStatuts = h('div', { class: 'bandeau-surcout', role: 'status', hidden: true, dataset: { role: 'negociations-panne' } });
   const blocSuggestions = h('p', { class: 'aide', role: 'status', hidden: true }, 'L’IA regarde tous les articles pas encore rapprochés pour trouver ceux qui sont le même produit : ça peut prendre jusqu’à quatre minutes. Rien n’est validé sans toi.');
   const blocIA = h('div', { class: 'bandeau-ia', role: 'status', hidden: true });
@@ -299,7 +298,7 @@ export function rendreEcran(conteneur, { lire: lireTout = lireDonnees, lireLePoi
   const boutonSens = h('button', { type: 'button', class: 'bouton-icone bouton-tri-sens', dataset: { action: 'sens-tri' }, onclick: () => { utilisateurAChange = true; tri = { critere: tri.critere, sens: tri.sens === 'asc' ? 'desc' : 'asc' }; maj(); } });
   const barre = barreListe({
     recherche: { placeholder: 'Rechercher un article', libelleAria: 'Rechercher un article', valeur: criteres.recherche, surSaisie: (v) => { sortirDuSeul(); utilisateurAChange = true; criteres = { ...criteres, recherche: v }; maj(); } },
-    elements: { filtres: boutonFiltres, colonnes: h('span', {}, prefs.bouton, raisonColonnes), vues: vuesEtPoids, pastilles: zonePastilles },
+    elements: { filtres: boutonFiltres, colonnes: prefs.bouton, vues: vuesEtPoids, pastilles: zonePastilles },
     tri: h('div', { class: 'selecteur-tri' }, selecteurTri, boutonSens),
   });
   // Surcoût non lu (panne, ou liste trop longue) : la liste reste affichée, un vrai bouton « Réessayer » relance cette seule lecture.
@@ -319,16 +318,22 @@ export function rendreEcran(conteneur, { lire: lireTout = lireDonnees, lireLePoi
   // 040 : les refus en cours de la lecture, pour la pastille « Refusé par … » et la fenêtre Association. Les noms des membres de l'espace ne sont pas lus
   // ici (module à un seul compte, sans identifiant d'espace) : le prénom vient de l'adresse (prenomDe, repli b).
   const contexteRefus = () => ({ parArticle: refusParArticle(donnees?.refus), moi, membres: null, references: donnees?.references ?? [] });
-  const affiches = () => (seul !== null ? liste().filter((x) => String(x.article.id) === String(seul))
-    : trierAvecNegociation(filtrerNegociation(filtrerArticles(liste(), criteres), statuts, criteres, vueId), tri, statuts, valeurSurcoutArticle));
+  /** Les articles que l'écran retient, à plat (l'export) : « Négociations » comme avant ; ailleurs les lignes du tableau qui ne sont pas grisées « hors filtre ». */
+  function affiches() {
+    const toute = liste();
+    if (seul !== null) return toute.filter((x) => String(x.article.id) === String(seul));
+    if (enNegociations()) return trierAvecNegociation(filtrerNegociation(filtrerArticles(toute, criteres), statuts, criteres, vueId), tri, statuts, valeurSurcoutArticle);
+    const ids = idsDansLeFiltre(arbre(toute));
+    return trierAvecNegociation(toute.filter((x) => ids.has(x.article.id)), tri, statuts, valeurSurcoutArticle);
+  }
   /** Les lignes de premier niveau du tableau à déplier. « Rapprochés » : les lignes retenues sont celles de lignesAssociations (mêmes règles de filtre qu'avant). */
   function arbre(toute) {
     const outils = { liste: toute, tri, statuts, valeurSurcoutArticle, valeurSurcoutGroupe };
-    if (seul !== null) return construireArbre({ ...outils, passants: toute.filter((x) => String(x.article.id) === String(seul)) });
+    if (seul !== null) return construireArbre({ ...outils, entier: false, passants: toute.filter((x) => String(x.article.id) === String(seul)) });
     const parAssociation = vueAssociationsActive(criteres);
-    // En « Rapprochés », « Article », « Prix » et « Acheté » portent sur l'article interne (lignesAssociations) : pas une seconde fois article par article.
-    const criteresArticles = parAssociation ? { ...criteres, article: '', prixDe: '', prixA: '', acheteDe: '', acheteA: '' } : criteres;
-    return construireArbre({ ...outils, passants: filtrerNegociation(filtrerArticles(toute, criteresArticles), statuts, criteres, vueId),
+    // En « Rapprochés », « Article » et « Acheté » portent sur l'article interne (lignesAssociations) : pas une seconde fois article par article. « Prix » porte sur le prix affiché de chaque ligne.
+    const criteresArticles = parAssociation ? { ...criteres, article: '', acheteDe: '', acheteA: '' } : criteres;
+    return construireArbre({ ...outils, passants: filtrerNegociation(filtrerArticles(surPrixAffiche(toute), criteresArticles), statuts, criteres, vueId),
       associations: parAssociation ? lignesAssociations(toute, criteres, tri, valeurSurcoutGroupe) : null });
   }
   function majTitre() {
@@ -457,13 +462,16 @@ export function rendreEcran(conteneur, { lire: lireTout = lireDonnees, lireLePoi
           : entonnoirColonne({ colonne: c.id, libelle: c.libelle, filtree: c.id === 'negociation' ? (criteres.statuts?.length ?? 0) > 0 : c.id === 'nouvelles' ? criteres.aRelancer === true : colonneFiltreeArticle(criteres, c.id, parAssociation), auClic: (colonne) => { void ouvrirLesFiltres(colonne); } }))));
   }
 
-  /** La case « Dernier prix HT » d'une ligne dépliée : le prix ramené à l'unité de l'article interne (comme la fiche), le prix facturé dessous s'il diffère, « le moins cher ». */
-  function prixEnfant(x) {
+  /** L'unité d'un prix ramené : celle de l'article interne. */
+  const parUnite = (unite) => h('span', { class: 'aide arbre-sous', dataset: { role: 'prix-unite' } }, `par ${unite?.trim() || 'unité de l’article interne'}`);
+  /** La case « Dernier prix HT » d'un article validé : le prix ramené à l'unité de l'article interne (comme la fiche), le prix facturé dessous s'il diffère, « le moins cher ». */
+  function prixValide(x, moinsCher) {
     const net = x.stats.dernierPrix;
     const ramene = prixRamene(net, x.rapprochement.coefficient);
     return [ouManque(euros(ramene), BULLES_ARTICLES.prix, 'Dernier prix HT'),
+      ramene !== null ? parUnite(x.reference.unite_reference) : null,
       ramene !== null && Math.abs(ramene - net) > 1e-9 ? h('span', { class: 'aide arbre-sous', dataset: { role: 'prix-facture' } }, `facturé ${euros(net)}`) : null,
-      cases().moinsCher(x) ? h('span', { class: 'arbre-sous' }, h('span', { class: 'badge badge-succes', dataset: { role: 'moins-cher' } }, TEXTE_BADGE_MOINS_CHER.toLowerCase())) : null];
+      moinsCher ? h('span', { class: 'arbre-sous' }, h('span', { class: 'badge badge-succes', dataset: { role: 'moins-cher' } }, TEXTE_BADGE_MOINS_CHER.toLowerCase())) : null];
   }
 
   /** `noeuds` : les lignes de premier niveau (arbre.js), ou en « Négociations » les articles à plat. */
@@ -479,7 +487,7 @@ export function rendreEcran(conteneur, { lire: lireTout = lireDonnees, lireLePoi
     if (cleOuverture !== null && cle !== cleOuverture) for (const [id, v] of deplis) { if (!v) deplis.delete(id); }
     cleOuverture = cle;
 
-    const nomArticle = (x, enfant) => {
+    const nomArticle = (x, enfant, hors) => {
       const interne = !plat && !enfant && sansEquivalent(x, groupes);
       const nom = interne ? x.reference.nom : x.designationAffichee;
       return [h('button', { type: 'button', class: 'lien-ligne', 'aria-label': `Ouvrir : ${x.designationAffichee}`, onclick: () => ouvrir(x) },
@@ -487,14 +495,15 @@ export function rendreEcran(conteneur, { lire: lireTout = lireDonnees, lireLePoi
       // « Sans équivalent » : la ligne porte le nom de l'article interne ; la désignation du fournisseur reste écrite dessous quand elle diffère.
       interne && x.designationAffichee !== nom ? h('span', { class: 'aide arbre-sous' }, x.designationAffichee) : null,
       x.article.reference ? h('span', { class: 'aide' }, ` · réf. ${x.article.reference}`) : null,
-      x.article.unite?.trim() ? h('span', { class: 'aide' }, ` · ${x.article.unite.trim()}`) : null];
+      x.article.unite?.trim() ? h('span', { class: 'aide' }, ` · ${x.article.unite.trim()}`) : null,
+      hors ? h('span', { class: 'aide arbre-sous', dataset: { role: 'hors-filtre' } }, 'hors filtre') : null];
     };
     const cellules = {
-      article: (x, enfant) => h('td', { dataset: { libelle: 'Article fournisseur' } },
+      article: (x, enfant, o) => h('td', { dataset: { libelle: 'Article fournisseur' } },
         plat ? nomArticle(x, enfant) : h('div', { class: `arbre-nom${enfant ? ' arbre-enfant' : ''}` },
-          h('span', { class: 'arbre-marge', 'aria-hidden': 'true' }, enfant ? '↳' : ''), h('div', {}, nomArticle(x, enfant)))),
+          h('span', { class: 'arbre-marge', 'aria-hidden': 'true' }, enfant ? '↳' : ''), h('div', {}, nomArticle(x, enfant, o.hors)))),
       fournisseur: (x) => h('td', { dataset: { libelle: 'Fournisseur' }, title: libelleAvecSurvol(x.article.fournisseurs?.nom_court, x.fournisseur).titre || null }, x.fournisseurAffiche),
-      prix: (x, enfant) => h('td', { class: 'montant', dataset: { libelle: 'Dernier prix HT', role: 'prix-article' } }, enfant ? prixEnfant(x) : ouManque(euros(x.stats.dernierPrix), BULLES_ARTICLES.prix, 'Dernier prix HT')),
+      prix: (x, enfant, o) => h('td', { class: 'montant', dataset: { libelle: 'Dernier prix HT', role: 'prix-article' } }, !plat && x.etat === 'valide' && x.reference && estLienValide(x, x.reference.id) ? prixValide(x, o.moinsCher) : ouManque(euros(x.stats.dernierPrix), BULLES_ARTICLES.prix, 'Dernier prix HT')),
       achete: (x) => h('td', { class: 'montant cellule-achete', dataset: { libelle: libelleAchete() } }, pastillePoids(x.poids?.classe ?? null), h('span', { class: 'texte-achete' }, acheteOuManque(texteAchete(x)))),
       surcout: (x) => h('td', { class: 'montant col-surcout', dataset: { libelle: 'Surcoût sur un an', role: 'surcout-article' } }, celluleSurcout(caseSurcoutArticle(x))),
       // Ligne dépliée : le groupe est déjà dit par la ligne parent ; la case reste vide.
@@ -504,14 +513,14 @@ export function rendreEcran(conteneur, { lire: lireTout = lireDonnees, lireLePoi
       nouvelles: (x) => h('td', { dataset: { libelle: 'Sans nouvelles depuis', role: 'sans-nouvelles' } }, celluleNouvelles(x)),
     };
 
-    function ligneArticle(x, { enfant = false } = {}) {
+    function ligneArticle(x, { enfant = false, hors = false, moinsCher = false } = {}) {
       const id = x.article.id;
       const coche = avecCases && selection.includes(id);
       const association = !plat && !enfant && sansEquivalent(x, groupes) ? x.reference.id : null;
-      return h('tr', { class: `ligne-liste ligne-statique${enfant ? ' ligne-enfant' : ''}${coche ? ' ligne-cochee' : ''}`, dataset: { article: id, ...(association ? { association } : {}), ...(enfant ? { parent: x.reference.id } : {}) },
+      return h('tr', { class: `ligne-liste ligne-statique${enfant ? ' ligne-enfant' : ''}${hors ? ' ligne-hors-filtre' : ''}${coche ? ' ligne-cochee' : ''}`, dataset: { article: id, ...(association ? { association } : {}), ...(enfant ? { parent: x.reference.id } : {}) },
         tabIndex: 0, 'aria-label': `Ouvrir : ${x.designationAffichee}, ${x.fournisseurAffiche}`, onclick: surOuverture(() => ouvrir(x)), onkeydown: surOuverture(() => ouvrir(x)) },
         avecCases ? h('td', { class: 'cellule-coche' }, h('label', { class: 'coche-article' }, h('input', { type: 'checkbox', checked: coche, 'aria-label': `Cocher : ${x.designationAffichee}, ${x.fournisseurAffiche}`, onchange: () => bascule(id) }))) : null,
-        colonnes.map((c) => cellules[c.id](x, enfant)));
+        colonnes.map((c) => cellules[c.id](x, enfant, { hors, moinsCher })));
     }
 
     function ligneGroupe(noeud, ouvert) {
@@ -524,7 +533,7 @@ export function rendreEcran(conteneur, { lire: lireTout = lireDonnees, lireLePoi
           h('div', {}, h('button', { type: 'button', class: 'lien-ligne', 'aria-label': `Ouvrir l’article interne : ${g.nom}`, onclick: ouvrirGroupeLigne }, h('span', { class: 'cellule-nom' }, h('b', {}, g.nom))),
             g.references.length > 0 ? h('span', { class: 'aide association-refs' }, texteReferencesAssociation(g)) : null))),
         fournisseur: () => h('td', { dataset: { libelle: 'Fournisseurs' }, title: g.fournisseursAffiches.join(', ') }, texteFournisseursGroupe(g)),
-        prix: () => h('td', { class: 'montant', dataset: { libelle: 'Dernier prix HT', role: 'prix-association' } }, ouManque(textePrixAssociation(g), BULLES_ARTICLES.prixGroupe, 'Dernier prix HT')),
+        prix: () => h('td', { class: 'montant', dataset: { libelle: 'Dernier prix HT', role: 'prix-association' } }, ouManque(textePrixAssociation(g), BULLES_ARTICLES.prixGroupe, 'Dernier prix HT'), g.prixMin !== null ? parUnite(g.articles[0].reference.unite_reference) : null),
         achete: () => h('td', { class: 'montant cellule-achete', dataset: { libelle: libelleAchete() } }, pastillePoids(g.classe ?? null), h('span', { class: 'texte-achete' }, acheteOuManque(texteAcheteAssociation(g)))),
         surcout: () => h('td', { class: 'montant col-surcout', dataset: { libelle: 'Surcoût sur un an', role: 'surcout-association' } }, celluleSurcout(caseSurcoutGroupe(g))),
         // A75 : même règle que les lignes d'articles (pastillesReference) : « Article interne · N », puis « ✨ N suggestions » s'il en reste.
@@ -535,8 +544,12 @@ export function rendreEcran(conteneur, { lire: lireTout = lireDonnees, lireLePoi
       };
       return h('tr', { class: 'ligne-liste ligne-statique ligne-association', dataset: { association: g.referenceId }, tabIndex: 0, 'aria-label': `Ouvrir l’article interne : ${g.nom}`,
         onclick: surOuverture(ouvrirGroupeLigne), onkeydown: surOuverture(ouvrirGroupeLigne) },
-        h('td', { class: 'cellule-coche' }, h('label', { class: 'coche-article' }, h('input', { type: 'checkbox', 'aria-label': `Cocher les articles de : ${g.nom}`, dataset: { groupe: g.referenceId, membres: JSON.stringify(g.articles.map((x) => x.article.id)) },
-          onchange: (e) => basculeGroupe(g.articles.map((x) => x.article.id), e.target.checked) }))),
+        h('td', { class: 'cellule-coche' }, h('label', { class: 'coche-article' }, h('input', { type: 'checkbox', 'aria-label': `Cocher les articles de : ${g.nom}`, dataset: { groupe: g.referenceId, membres: JSON.stringify(noeud.enfants.map((x) => x.article.id)) },
+          onchange: (e) => {
+            basculeGroupe(noeud.enfants.map((x) => x.article.id), e.target.checked);
+            // Rien de coché sans qu'on le voie : les lignes « hors filtre » se montrent.
+            if (e.target.checked && !ouvert && noeud.horsFiltre.size > 0) { deplier(g.referenceId, true); [...zoneTableau.querySelectorAll('input[data-groupe]')].find((c) => c.dataset.groupe === g.referenceId)?.focus({ preventScroll: true }); }
+          } }))),
         colonnes.map((c) => cellulesGroupe[c.id]()));
     }
 
@@ -544,7 +557,8 @@ export function rendreEcran(conteneur, { lire: lireTout = lireDonnees, lireLePoi
       if (plat) return [ligneArticle(n)];
       if (n.type === 'article') return [ligneArticle(n.x)];
       const ouvert = deplis.get(n.id) ?? (seul !== null || ouvertDOffice(n, criteres));
-      return [ligneGroupe(n, ouvert), ...(ouvert ? n.enfants.map((x) => ligneArticle(x, { enfant: true })) : [])];
+      const moinsChers = moinsChersDe(n.groupe);
+      return [ligneGroupe(n, ouvert), ...(ouvert ? n.enfants.map((x) => ligneArticle(x, { enfant: true, hors: n.horsFiltre.has(x.article.id), moinsCher: moinsChers.has(x.article.id) })) : [])];
     });
     const enTetes = plat ? colonnes : colonnes.map((c) => (c.id === 'article' ? { ...c, libelle: 'Article' } : c));
     return h('div', { class: 'zone-tableau' }, h('table', { class: `tableau tableau-articles tableau-liste-unique${plat ? ' sans-cases' : ' tableau-arbre'}` }, largeursColonnes([...(avecCases ? ['coche'] : []), ...colonnes.map((c) => c.id)]),
@@ -626,7 +640,7 @@ export function rendreEcran(conteneur, { lire: lireTout = lireDonnees, lireLePoi
     selection = selection.includes(id) ? selection.filter((i) => i !== id) : [...selection, id];
     apresCoche();
   }
-  /** La case d'un article interne coche (ou décoche) TOUS ses articles, dépliés ou non. */
+  /** La case d'un article interne coche (ou décoche) tous les articles qu'il a sous lui dans ce tableau, dépliés ou non. */
   function basculeGroupe(ids, coche) {
     selection = coche ? [...selection, ...ids.filter((i) => !selection.includes(i))] : selection.filter((i) => !ids.includes(i));
     apresCoche();

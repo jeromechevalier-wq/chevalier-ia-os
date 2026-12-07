@@ -2,7 +2,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { construireListe, CRITERES_ARTICLES_VIDES, filtrerArticles } from '../js/modules/achatsarticles/logique.js';
-import { construireArbre, groupesDe, ouvertDOffice, texteFournisseursGroupe } from '../js/modules/achatsarticles/arbre.js';
+import { construireArbre, groupesDe, idsDansLeFiltre, moinsChersDe, ouvertDOffice, surPrixAffiche, texteFournisseursGroupe } from '../js/modules/achatsarticles/arbre.js';
 
 const art = (id, designation, fournisseur) => ({ id, designation, reference: null, unite: 'u', fournisseurs: { nom: fournisseur } });
 const lien = (a, r, valide = true) => ({ article_fournisseur_id: a, article_reference_id: r, coefficient: 1, valide_le: valide ? '2026-01-01' : null });
@@ -24,7 +24,9 @@ test('le premier niveau se trie sur la valeur du groupe, les enfants entre eux',
 });
 test('un groupe passe par un seul de ses articles et garde ses totaux entiers', () => {
   const [n] = arbre({ critere: 'designation', sens: 'asc' }, filtrerArticles(liste, { ...CRITERES_ARTICLES_VIDES, recherche: 'acier' }));
-  assert.equal(resume(n), 'r1(a2)');
+  assert.equal(resume(n), 'r1(a2,a1)'); // le groupe entier
+  assert.deepEqual([...n.horsFiltre], ['a1']);
+  assert.deepEqual([...idsDansLeFiltre([n])], ['a2']); // l'export ne prend pas la ligne grisée
   assert.equal(n.groupe.nb, 2);
   assert.equal(ouvertDOffice(n, { ...CRITERES_ARTICLES_VIDES, recherche: 'acier' }), true);
   assert.equal(ouvertDOffice(n, { ...CRITERES_ARTICLES_VIDES, recherche: 'béton' }), false); // trouvé par son propre nom : reste replié
@@ -34,4 +36,11 @@ test('un groupe passe par un seul de ses articles et garde ses totaux entiers', 
 test('« N fournisseurs », ou « 1 fournisseur · N articles »', () => {
   assert.equal(texteFournisseursGroupe({ fournisseursAffiches: ['Un', 'Deux'], nb: 2 }), '2 fournisseurs');
   assert.equal(texteFournisseursGroupe({ fournisseursAffiches: ['Un'], nb: 2 }), '1 fournisseur · 2 articles');
+});
+test('le prix lu, le tri et « le moins cher » : le prix ramené à l’unité de l’article interne', () => {
+  const l = construireListe([art('a1', 'Sac', 'Un'), art('a2', 'Palette', 'Deux')], [lien('a1', 'r1'), { ...lien('a2', 'r1'), coefficient: 0.5 }], [{ id: 'r1', nom: 'Chaux' }], stats);
+  assert.deepEqual(surPrixAffiche(l).map((x) => x.stats.dernierPrix).sort((a, b) => a - b), [60, 100]); // a2 : 120 facturé, 60 ramené
+  const [n] = construireArbre({ liste: l, passants: l, tri: { critere: 'prix', sens: 'asc' }, statuts: null });
+  assert.equal(resume(n), 'r1(a2,a1)');
+  assert.deepEqual([...moinsChersDe(n.groupe)], ['a2']);
 });

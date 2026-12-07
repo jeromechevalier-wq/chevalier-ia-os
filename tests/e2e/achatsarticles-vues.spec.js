@@ -152,7 +152,7 @@ async function filtrerTermine(page) {
   await page.getByRole('button', { name: 'Appliquer' }).click();
 }
 
-test('V10 « Rapprochés » : le filtre d’état s’y applique comme ailleurs (mêmes colonnes)', async ({ page }) => {
+test('V10 « Rapprochés » : le filtre d’état s’y applique comme ailleurs (mêmes colonnes), et l’export suit l’écran', async ({ page }) => {
   await ouvrir(page);
   await filtrerTermine(page);
   await expect(page.locator('tr[data-article]')).toHaveCount(1);
@@ -162,6 +162,11 @@ test('V10 « Rapprochés » : le filtre d’état s’y applique comme ailleurs 
   await expect(page.getByText('Aucun article ne correspond à ta recherche ou à tes filtres.')).toBeVisible();
   await page.getByRole('button', { name: 'Voir toutes les lignes' }).click();
   await expect(page.locator('[data-action="ouvrir-filtres"] .compteur-filtres')).toHaveCount(0);
+  await page.locator('[data-filtre="valide"]').click();
+  const attente = page.waitForEvent('download');
+  await page.locator('[data-action="exporter-articles"]').click();
+  await attente;
+  await expect(page.getByText('2 articles exportés')).toBeVisible();
 });
 
 for (const [cas, options, texte] of [

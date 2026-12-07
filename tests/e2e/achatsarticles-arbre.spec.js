@@ -47,7 +47,7 @@ test('1 un article interne de 2 = une seule ligne repliée : « 2 fournisseurs �
   await expect(r1.locator('td[data-libelle="Fournisseurs"]')).toHaveText('2 fournisseurs');
   await expect(r1.locator('td[data-libelle="Fournisseurs"]')).toHaveAttribute('title', 'Bois du Sud, Fer et Fils');
   expect(espaces(await r1.locator('.texte-achete').innerText())).toBe('1 600,00 €');
-  expect(espaces(await r1.locator('[data-role="prix-association"]').innerText())).toBe('10,00 € – 12,00 €');
+  expect(espaces(await r1.locator('[data-role="prix-association"]').innerText())).toBe('10,00 € – 12,00 € par u');
   await expect(r1.locator('.pastille-rapprochement')).toHaveText('Article interne · 2');
   await expect(article(page, 'a1')).toHaveCount(0);
   await expect(article(page, 'a2')).toHaveCount(0);
@@ -115,12 +115,14 @@ test('5 tri par prix, acheté et surcoût : les lignes dépliées restent sous l
   expect((await ordre(page))[0]).toBe('g:r1');
 });
 
-test('6 filtre « Fournisseur » et recherche : l’article interne est montré, ouvert, avec les seuls articles qui passent ; ses totaux restent entiers', async ({ page }) => {
+test('6 filtre « Fournisseur » et recherche : l’article interne est montré, ouvert, avec tous ses articles (hors filtre grisés) ; ses totaux restent entiers', async ({ page }) => {
   await ouvrir(page);
   const recherche = page.getByRole('searchbox', { name: 'Rechercher un article' });
   await recherche.fill('27x200');
   await expect(triangle(page, 'r1')).toHaveAttribute('aria-expanded', 'true');
-  expect(await ordre(page)).toEqual(['g:r1', 'e:a2']);
+  expect(await ordre(page)).toEqual(['g:r1', 'e:a1', 'e:a2']);
+  await expect(article(page, 'a1').locator('[data-role="hors-filtre"]')).toHaveText('hors filtre');
+  await expect(article(page, 'a2').locator('[data-role="hors-filtre"]')).toHaveCount(0);
   expect(espaces(await groupe(page, 'r1').locator('.texte-achete').innerText())).toBe('1 600,00 €');
   await capturer(page, '6-recherche');
   await triangle(page, 'r1').click(); // la personne peut refermer
@@ -130,7 +132,8 @@ test('6 filtre « Fournisseur » et recherche : l’article interne est montré,
   await page.locator('[data-action="ouvrir-filtres"]').click();
   await cocherFiltre(page.getByRole('dialog').getByRole('checkbox', { name: 'Fer et Fils' }));
   await page.getByRole('dialog').getByRole('button', { name: 'Appliquer' }).click();
-  expect(await ordre(page)).toEqual(['g:r1', 'e:a2', 'g:r3', 'e:a4']);
+  expect(await ordre(page)).toEqual(['g:r1', 'e:a1', 'e:a2', 'g:r3', 'e:a3', 'e:a4']);
+  await expect(page.locator('.ligne-hors-filtre')).toHaveCount(2);
 });
 
 test('7 « Rapprochés » : les articles internes à déplier et les « Sans équivalent », même nombre sur la pastille, filtre « Article interne / Sans équivalent »', async ({ page }) => {
@@ -190,11 +193,48 @@ test('I9 adresse d’un seul article : son article interne ouvert avec la seule 
   await capturer(page, 'I9-un-seul-article');
 });
 
-test('cas d’erreur : surcoûts illisibles : le bandeau, « – ⓘ » partout, personne n’est dit « le moins cher »', async ({ page }) => {
+test('cas d’erreur : surcoûts illisibles : le bandeau, « – ⓘ » partout, « le moins cher » reste dit, il vient des prix affichés', async ({ page }) => {
   test.info().annotations.push({ type: 'erreurs-reseau-attendues', description: 'la base simulée répond une erreur exprès' });
   await ouvrir(page, { pannes: ['v_hausses_cartes'] });
   await expect(page.locator('[data-role="surcout-panne"]')).toBeVisible();
   await triangle(page, 'r1').click();
-  await expect(page.locator('[data-role="moins-cher"]')).toHaveCount(0);
+  await expect(article(page, 'a1').locator('[data-role="moins-cher"]')).toHaveCount(1);
   await capturer(page, 'E-surcouts-illisibles');
+});
+
+test('classes mélangées : « Poids € : A » de départ montre l’article interne entier, la classe B grisée « hors filtre » ; le cocher la montre ; l’export ne la prend pas', async ({ page }) => {
+  const tables = TABLES();
+  tables.v_td_articles_poids.find((p) => p.article_fournisseur_id === 'a2').poids = 'B';
+  await ouvrir(page, { tables });
+  await expect(page.locator('[data-filtre="poids"], .filtre-rapide, button', { hasText: 'Poids € : A' }).first()).toBeVisible();
+  await expect(article(page, 'a2')).toHaveCount(0); // replié
+  await groupe(page, 'r1').locator('input[type=checkbox]').check();
+  await expect(article(page, 'a2')).toBeVisible(); // jamais cochée sans être vue
+  await expect(article(page, 'a2').locator('input[type=checkbox]')).toBeChecked();
+  await expect(article(page, 'a2')).toHaveClass(/ligne-hors-filtre/);
+  await expect(article(page, 'a2').locator('[data-role="hors-filtre"]')).toHaveText('hors filtre');
+  await expect(article(page, 'a1')).not.toHaveClass(/ligne-hors-filtre/);
+  await expect(page.locator('.baa-texte')).toContainText('2 articles cochés');
+  await capturer(page, 'H-hors-filtre');
+  const [fichier] = await Promise.all([page.waitForEvent('download'), page.locator('[data-action="exporter-articles"]').click()]);
+  const texte = await readFile(await fichier.path(), 'utf8');
+  expect(texte).toContain('Planche sapin 27 mm');
+  expect(texte).not.toContain('27x200');
+});
+
+test('« Rapprochés » : le filtre « Prix » porte sur le prix affiché (ramené), et le tri « Rapprochement » sur le nombre d’articles', async ({ page }) => {
+  const tables = TABLES();
+  tables.rapprochements_articles.find((r) => r.article_fournisseur_id === 'a2').coefficient = 0.5; // 12 € facturés, 6 € ramenés
+  await ouvrir(page, { tables });
+  await page.locator('[data-filtre="valide"]').click();
+  await page.locator('th[data-colonne="prix"] button:not(.tri)').click();
+  await page.getByRole('dialog').locator('[data-groupe="prix"] input').nth(1).fill('7');
+  await page.getByRole('dialog').getByRole('button', { name: 'Appliquer' }).click();
+  await triangle(page, 'r1').click();
+  expect((await ordre(page)).filter((l) => l !== 'g:r3' && l !== 'a:a7')).toEqual(['g:r1', 'e:a1', 'e:a2']);
+  await expect(article(page, 'a1')).toHaveClass(/ligne-hors-filtre/);
+  await expect(article(page, 'a2')).not.toHaveClass(/ligne-hors-filtre/);
+  await expect(article(page, 'a2').locator('[data-role="prix-article"]')).toContainText('6,00 €');
+  await expect(article(page, 'a2').locator('[data-role="prix-facture"]')).toContainText('12,00');
+  await expect(article(page, 'a2').locator('[data-role="moins-cher"]')).toHaveCount(1);
 });
