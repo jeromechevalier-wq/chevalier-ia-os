@@ -25,7 +25,7 @@ export function exporterLignes(lignes, surcouts = null, totaux = null, negociati
 
 /** Lit tous les fournisseurs et fabrique le fichier de sauvegarde, sans le télécharger : { nom, contenu, message, nombre }. Lève l'erreur de lecture.
  *  Sert au bouton ci-dessous ET à la sauvegarde complète des achats (.zip) : même contenu, mêmes colonnes, jamais de coordonnées bancaires. */
-export async function fichierFournisseurs({ lire = lireFournisseurs, lireSurcout = lireSurcouts, lireDepenses = lireFacturesDepense, lireNegociations = lireNegociationsFournisseurs } = {}) {
+export async function fichierFournisseurs({ lire = lireFournisseurs, lireSurcout = lireSurcouts, lireDepenses = lireFacturesDepense, lireNegociations = () => lireNegociationsFournisseurs(null, { frais: true }) } = {}) {
   const { file, confirmations, faux, fournisseurs: fiches, message, nomsCourts = null } = await lire();
   const fournisseurs = fournisseursDepuis(lignesIban(file, confirmations, faux), fiches, nomsCourts);
   // Idée 33 : le surcoût part avec la sauvegarde, lu À PART : un échec (vue absente, panne) ne fait jamais échouer la sauvegarde, les colonnes disent « pas disponible pour l'instant ».

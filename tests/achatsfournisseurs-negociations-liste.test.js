@@ -8,7 +8,7 @@ import {
 } from '../js/modules/achatsfournisseurs/logique.js';
 import { ENTETES_FOURNISSEURS, fournisseursCsv, comptesCsv } from '../js/modules/achatsfournisseurs/csv.js';
 import { lireTotauxNegociations } from '../js/modules/achatscommun/negociations-donnees.js';
-import { lireStatutsFournisseurs, nombreFournisseursEnCours, statutsParFournisseur, STATUTS_EN_COURS } from '../js/modules/achatscommun/statuts-fournisseurs.js';
+import { lireBasePartagee, oublierStatutsPartages, lireStatutsFournisseurs, nombreFournisseursEnCours, statutsParFournisseur, STATUTS_EN_COURS } from '../js/modules/achatscommun/statuts-fournisseurs.js';
 import { lignesEcran } from '../js/modules/achatscommun/negociations-lignes.js';
 import { entreesAllumees } from '../js/os/postes-coque.js';
 import { blocsDuMenu } from '../js/os/registre.js';
@@ -117,5 +117,41 @@ describe('N5 vue absente ou refusée', () => {
     assert.ok(await lireStatutsFournisseurs(base('v_discussions', 'relation_inconnue')) instanceof Map);
     assert.ok(await lireStatutsFournisseurs(base(null)) instanceof Map);
     assert.equal(await lireStatutsFournisseurs({ lire: async () => ({ lignes: [], tronque: true }) }), null, 'lecture coupée');
+  });
+});
+
+describe('A15 relecture : jamais un nombre partiel, lots et lecture partagée', () => {
+  test('10 un article sans fournisseur connu : tout le calcul est illisible', () => {
+    assert.throws(() => statutsParFournisseur({ aDecider: new Set(['x']) }));
+  });
+  test('les filtres « in » partent par lots de 100', async () => {
+    const ids = Array.from({ length: 250 }, (_, i) => `a${i}`);
+    const lots = [];
+    const c = { lire: async (vue, { filtres } = {}) => {
+      if (vue === 'v_hausses_a_traiter') return { lignes: ids.map((article_fournisseur_id) => ({ article_fournisseur_id })) };
+      const lot = filtres?.[0]?.[2] ?? [];
+      if (vue === 'v_hausses_etat') { lots.push(lot.length); return { lignes: lot.map((article_fournisseur_id) => ({ article_fournisseur_id, a_traiter: true })) }; }
+      if (vue === 'articles_fournisseur') return { lignes: lot.map((id) => ({ id, fournisseur_id: 'f' })) };
+      return { lignes: [] };
+    } };
+    assert.equal((await lireStatutsFournisseurs(c)).get('f').statuts.a_decider.length, 250);
+    assert.deepEqual(lots, [100, 100, 50]);
+  });
+  test('le menu et la liste partagent une lecture ; un retour ou un recomptage relit ; un échec n’est pas gardé', async () => {
+    let n = 0; let t = 1000;
+    const lire = async () => { n += 1; return n; };
+    const l = (qui) => lireBasePartagee(qui, lire, () => t);
+    oublierStatutsPartages();
+    assert.deepEqual([await l('menu'), await l('liste')], [1, 1]);
+    assert.equal(await l('liste'), 2);
+    t += 500;
+    assert.deepEqual(await Promise.all([l('recompte'), l('recompte')]), [3, 3]);
+    t += 500;
+    assert.equal(await l('recompte'), 4);
+    t += 6000;
+    assert.equal(await l('menu'), 5);
+    oublierStatutsPartages();
+    await assert.rejects(lireBasePartagee('menu', async () => { throw new Error('panne'); }));
+    assert.equal(await l('liste'), 6);
   });
 });

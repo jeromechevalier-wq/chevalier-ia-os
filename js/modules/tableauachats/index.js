@@ -28,7 +28,7 @@ export async function lireCompteurMenu(cle) {
   if (cle === CLE_COMPTEUR_NEGOCIATIONS) return lireNegociationsPartage(() => compterNegociations()); // « Négociations » : compté par la base, null si la vue n'existe pas encore (jamais un faux 0)
   if (cle === CLE_COMPTEUR_FOURNISSEURS_NEGOCIATIONS) { // entrée « Négociations » : les fournisseurs de son filtre ; null si illisible (chargé à la demande : le montage reste léger)
     const { lireStatutsFournisseurs, nombreFournisseursEnCours } = await import('../achatscommun/statuts-fournisseurs.js');
-    return nombreFournisseursEnCours(await lireStatutsFournisseurs(null, new Date(), { sansJournal: true }));
+    return nombreFournisseursEnCours(await lireStatutsFournisseurs(null, new Date(), { sansJournal: true, consommateur: 'menu' }));
   }
   if (cle !== CLE_COMPTEUR_HAUSSES) return null;
   // Étape 3 : écran ouvert par tableau/hausses et première lecture des prix en cours : il annonce lui-même ce nombre (même vue que la pastille « À décider »), pas de seconde lecture.

@@ -43,9 +43,12 @@ describe('C8-1 la période et la fenêtre de la courbe', () => {
 describe('C8-12 après un changement de période, le nombre du menu est recompté (relecture Fable, mineur 4)', () => {
   test('C8-12 compte v_hausses_a_traiter et l\'annonce ; une lecture en échec rend le compteur inconnu (jamais un faux nombre)', async () => {
     const dits = [];
-    await recompterHaussesATraiter({ c: { compter: async (t, col) => { assert.deepEqual([t, col], ['v_hausses_a_traiter', 'article_fournisseur_id']); return 7; } }, annoncer: (k, n) => dits.push([k, n]) });
-    await recompterHaussesATraiter({ c: { compter: async () => { throw new Error('panne'); } }, annoncer: (k, n) => dits.push([k, n]) });
+    let recomptes = 0;
+    const fournisseurs = () => { recomptes += 1; };
+    await recompterHaussesATraiter({ fournisseurs, c: { compter: async (t, col) => { assert.deepEqual([t, col], ['v_hausses_a_traiter', 'article_fournisseur_id']); return 7; } }, annoncer: (k, n) => dits.push([k, n]) });
+    await recompterHaussesATraiter({ fournisseurs, c: { compter: async () => { throw new Error('panne'); } }, annoncer: (k, n) => dits.push([k, n]) });
     assert.deepEqual(dits, [['achats.hausses-a-traiter', 7], ['achats.hausses-a-traiter', null]]);
+    assert.equal(recomptes, 2, 'le chiffre « Négociations » est recompté à chaque fois');
   });
 });
 

@@ -119,6 +119,6 @@ export async function lireFacturesDepense() {
  * Colonnes « Négociations » et « Sans nouvelles depuis » : les statuts par fournisseur (achatscommun/statuts-fournisseurs.js, le MÊME calcul que le chiffre du menu).
  * Map identifiant du fournisseur → { statuts, nombre, inactivite } ; null si une source ne se lit pas. Lue À PART, après l'affichage de la liste. Lecture seule.
  */
-export async function lireNegociationsFournisseurs(client) {
-  return lireStatutsFournisseurs(client ?? null);
+export async function lireNegociationsFournisseurs(client, { frais = false } = {}) {
+  return lireStatutsFournisseurs(client ?? null, new Date(), client || frais ? {} : { consommateur: 'liste' });
 }

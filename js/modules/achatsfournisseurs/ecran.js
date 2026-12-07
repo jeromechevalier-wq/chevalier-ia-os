@@ -221,6 +221,7 @@ function criteresDepart(etat) {
     else if (Array.isArray(CRITERES_FOURNISSEURS_VIDES[cle])) r[cle] = Array.isArray(c[cle]) ? c[cle].filter((x) => typeof x === 'string') : [];
     else r[cle] = typeof c[cle] === 'string' ? c[cle] : '';
   }
+  r.statuts = r.statuts.filter((x) => STATUTS_FOURNISSEUR.includes(x));
   if (c.negociation === true && !r.statuts.length) r.statuts = [...STATUTS_EN_COURS]; // état d'onglet d'avant (case « En cours »)
   return r;
 }
@@ -242,7 +243,7 @@ export function rendreEcran(conteneur, { lire = lireFournisseurs, gestes = geste
   const routeDeLaListe = () => (surNegociations ? ROUTE_NEGOCIATIONS : ROUTE_LISTE);
   const garderEtat = (avecDefilement = false) => {
     try {
-      poste?.garder?.({ criteres: JSON.parse(JSON.stringify(criteres)), deplies: [...deplies], cadreDeplie, defilement: avecDefilement ? Math.max(0, Math.round(conteneur.scrollTop)) : (poste?.etat?.defilement ?? 0) });
+      poste?.garder?.({ surNegociations, criteres: JSON.parse(JSON.stringify(criteres)), deplies: [...deplies], cadreDeplie, defilement: avecDefilement ? Math.max(0, Math.round(conteneur.scrollTop)) : (poste?.etat?.defilement ?? 0) });
     } catch { /* l'état de l'onglet n'est pas gardé : la liste marche quand même */ }
   };
   const page = h('div', { class: 'page page-liste page-fournisseurs', dataset: { module: 'achats' } });
@@ -255,7 +256,8 @@ export function rendreEcran(conteneur, { lire = lireFournisseurs, gestes = geste
   let criteres = criteresDepart(poste?.etat);
   // Arriver sur `liste/negociations` coche les trois statuts « en cours » ; arriver sur `liste` retire le filtre de statut. Cocher ou décocher ne change JAMAIS l'adresse.
   let surNegociations = negociation === true;
-  if (typeof negociation === 'boolean') criteres = { ...criteres, statuts: negociation ? [...STATUTS_EN_COURS] : [] };
+  // Un onglet repris sur le même genre d'adresse garde le choix de la personne.
+  if (typeof negociation === 'boolean' && (!poste?.etat?.criteres || poste.etat.surNegociations !== negociation)) criteres = { ...criteres, statuts: negociation ? [...STATUTS_EN_COURS] : [] };
   let tri = lireTriFournisseurs(lirePreference(PREFERENCE_TRI, ''));
   const deplies = new Set(Array.isArray(poste?.etat?.deplies) ? poste.etat.deplies.filter((x) => typeof x === 'string') : []); // fournisseurs dont « + N autres » est déplié (gardé d'une relecture à l'autre, et dans l'onglet)
   let cadreDeplie = poste?.etat?.cadreDeplie === true; // (repris dans l'onglet)
@@ -267,8 +269,8 @@ export function rendreEcran(conteneur, { lire = lireFournisseurs, gestes = geste
   // Idée 33 : le surcoût est lu À PART, juste APRÈS l'affichage de la liste (la vue est lente, aucun écran ne l'attend) : `undefined` = en lecture (« … »), `null` = échec (« pas
   // disponible pour l'instant »), Map = lu. Relancé seulement à l'ouverture de l'écran (pas après chaque geste sur un IBAN).
   let surcouts; let lectureSurcouts = null; let numeroSurcouts = 0;
-  // Chantier « Négociations » : le nombre d'articles en négociation de chaque fournisseur est lu À PART, après l'affichage de la liste, sur le modèle du surcoût : `undefined` = en lecture (« … »),
-  // `null` = échec (« – ⓘ », le filtre ne s'applique pas), Map = lue (un fournisseur absent de la Map n'a aucun article en négociation : « – ⓘ »).
+  // Chantier « Négociations » : les statuts des articles de chaque fournisseur sont lus À PART, après l'affichage de la liste, sur le modèle du surcoût : `undefined` = en lecture (« … »),
+  // `null` = échec (« – ⓘ », le filtre ne s'applique pas), Map = lue (un fournisseur absent de la Map n'a aucun article avec un statut : « – ⓘ »).
   let negociations; let numeroNegociations = 0;
   const ligneNegociation = (f) => (negociations instanceof Map ? negociations.get(String(f.fournisseurId)) ?? null : null);
   const valeurNegociationDe = (f) => (negociations instanceof Map ? articlesAuxStatuts(ligneNegociation(f), STATUTS_EN_COURS) : null); // le tri : les trois statuts « en cours »

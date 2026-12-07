@@ -38,7 +38,8 @@ export function statutsParFournisseur({ negociations = [], aDecider = new Set(),
   }
   const resultat = new Map();
   const ajouter = (fournisseur, statut, article) => {
-    if (!fournisseur) return;
+    // Jamais un nombre partiel : un article dont le fournisseur est introuvable rend tout le calcul illisible (« – ⓘ »).
+    if (!fournisseur) throw new Error('Fournisseur introuvable pour un article');
     if (!resultat.has(fournisseur)) resultat.set(fournisseur, { statuts: parStatutVide(), nombre: 0, inactivite: null });
     resultat.get(fournisseur).statuts[statut].push(article);
   };
@@ -65,6 +66,34 @@ export const articlesAuxStatuts = (ligne, statuts) => (statuts ?? []).reduce((n,
 /** Le chiffre du menu : les fournisseurs qui ont au moins un article dans un des statuts « en cours ». null (non lu) reste null. */
 export const nombreFournisseursEnCours = (map) => (map instanceof Map ? [...map.values()].filter((l) => articlesAuxStatuts(l, STATUTS_EN_COURS) > 0).length : null);
 
+/** Les filtres « in » partent par lots : une liste trop longue ferait une adresse refusée. */
+export const TAILLE_LOT = 100;
+async function lireParLots(c, vue, colonne, valeurs, options) {
+  const lots = [];
+  for (let i = 0; i < valeurs.length; i += TAILLE_LOT) lots.push(valeurs.slice(i, i + TAILLE_LOT));
+  return (await Promise.all(lots.map((lot) => lireTout(c, vue, { ...options, filtres: [[colonne, 'in', lot]] })))).flat();
+}
+
+/**
+ * Lecture partagée quelques secondes entre le menu, la liste et le recomptage : ouvrir la liste depuis le menu ne lit pas la base deux fois.
+ * « menu » et « liste » prennent chacun une lecture une seule fois (un retour sur la liste relit pour de vrai) ; « recompte » (après un geste) lit toujours du neuf,
+ * sauf deux recomptages lancés ensemble. Un échec n'est jamais gardé. `maintenant` se remplace dans les tests.
+ */
+export const GARDE_PARTAGE = 5000;
+const ENSEMBLE = 100;
+let partage = null;
+export function oublierStatutsPartages() { partage = null; }
+export function lireBasePartagee(consommateur, lire, maintenant = Date.now) {
+  const t = maintenant();
+  const reprise = partage && (consommateur === 'recompte' ? partage.parRecompte && t - partage.debut < ENSEMBLE : !partage.pris.has(consommateur) && (partage.fin === 0 || t - partage.fin < GARDE_PARTAGE));
+  if (reprise) { partage.pris.add(consommateur); return partage.p; }
+  const entree = { p: null, debut: t, fin: 0, parRecompte: consommateur === 'recompte', pris: new Set([consommateur]) };
+  entree.p = Promise.resolve().then(lire);
+  partage = entree;
+  entree.p.then(() => { entree.fin = maintenant(); }, () => { if (partage === entree) partage = null; });
+  return entree.p;
+}
+
 /** Une lecture entière, ou une erreur (coupée comprise). */
 async function lireTout(c, vue, options) {
   const r = await c.lire(vue, options);
@@ -77,18 +106,10 @@ async function lireTout(c, vue, options) {
  * (articles_fournisseur, jamais par le nom) et le journal (inactivité seulement). Rend la Map de `statutsParFournisseur`, ou null si une source ne se lit pas. Ne lève jamais.
  * Base sans la migration 052 (v_discussions absente) : les états se déduisent exactement de v_negociations.
  */
-export async function lireStatutsFournisseurs(client = null, maintenant = new Date(), { sansJournal = false } = {}) {
+export async function lireStatutsFournisseurs(client = null, maintenant = new Date(), { sansJournal = false, consommateur = null } = {}) {
   try {
     let c = client;
     if (!c) { const a = await import('../../os/acces-base.js'); await a.connexionPrete(); c = a.clientBase(); }
-    const discussions = async () => {
-      try {
-        return { lignes: await lireTout(c, 'v_discussions', { colonnes: ['decision_id', 'article_fournisseur_id', 'etat', 'decision_archivee_le'], tri: ['decision_id'] }), lecture: 'ok' };
-      } catch (e) {
-        if (vueAbsente(e)) return { lignes: [], lecture: 'absente' };
-        throw e;
-      }
-    };
     const journal = async () => {
       if (sansJournal) return null; // le chiffre du menu compte des fournisseurs : l'inactivité ne lui sert pas
       try { return await lireTout(c, 'v_journal_negociation', { colonnes: ['id', 'decision_id', 'type', 'ecrit_le'], filtres: [['type', 'in', ['contact', 'suivi']]], tri: ['id'] }); } catch (e) {
@@ -96,25 +117,36 @@ export async function lireStatutsFournisseurs(client = null, maintenant = new Da
         return null;
       }
     };
-    const [negos, disc, evenements, aVoir] = await Promise.all([
-      lireTout(c, VUE_NEGOCIATIONS, { colonnes: ['decision_id', 'article_fournisseur_id', 'fournisseur_id', 'etat', 'depuis', 'decide_le', 'decision_archivee_le', 'terminee_sans_resultat'], tri: ['decision_id'] }),
-      discussions(),
-      journal(),
-      lireTout(c, 'v_hausses_a_traiter', { colonnes: ['article_fournisseur_id'], tri: ['article_fournisseur_id'] }),
-    ]);
-    const negociations = lignesEcran(negos, disc.lignes, disc.lecture);
-    const ids = [...new Set(aVoir.map((x) => texte(x.article_fournisseur_id)).filter(Boolean))];
-    let aDecider = new Set();
-    let fournisseurDe = new Map();
-    if (ids.length) {
-      const hausses = (await lireTout(c, VUE_HAUSSES, { colonnes: [...COLONNES_HAUSSES], filtres: [['article_fournisseur_id', 'in', ids]], tri: ['article_fournisseur_id'] })).map(enEtatHausse);
-      aDecider = aTraiter(new Set(ids), hausses, negociations);
-      if (aDecider.size) {
-        const articles = await lireTout(c, 'articles_fournisseur', { colonnes: ['id', 'fournisseur_id'], filtres: [['id', 'in', [...aDecider]]], tri: ['id'] });
-        fournisseurDe = new Map(articles.map((a) => [String(a.id), texte(a.fournisseur_id)]));
+    const lireBase = async () => {
+      const discussions = async () => {
+        try {
+          return { lignes: await lireTout(c, 'v_discussions', { colonnes: ['decision_id', 'article_fournisseur_id', 'etat', 'decision_archivee_le'], tri: ['decision_id'] }), lecture: 'ok' };
+        } catch (e) {
+          if (vueAbsente(e)) return { lignes: [], lecture: 'absente' };
+          throw e;
+        }
+      };
+      const [negos, disc, aVoir] = await Promise.all([
+        lireTout(c, VUE_NEGOCIATIONS, { colonnes: ['decision_id', 'article_fournisseur_id', 'fournisseur_id', 'etat', 'depuis', 'decide_le', 'decision_archivee_le', 'terminee_sans_resultat'], tri: ['decision_id'] }),
+        discussions(),
+        lireTout(c, 'v_hausses_a_traiter', { colonnes: ['article_fournisseur_id'], tri: ['article_fournisseur_id'] }),
+      ]);
+      const negociations = lignesEcran(negos, disc.lignes, disc.lecture);
+      const ids = [...new Set(aVoir.map((x) => texte(x.article_fournisseur_id)).filter(Boolean))];
+      let aDecider = new Set();
+      let fournisseurDe = new Map();
+      if (ids.length) {
+        const hausses = (await lireParLots(c, VUE_HAUSSES, 'article_fournisseur_id', ids, { colonnes: [...COLONNES_HAUSSES], tri: ['article_fournisseur_id'] })).map(enEtatHausse);
+        aDecider = aTraiter(new Set(ids), hausses, negociations);
+        if (aDecider.size) {
+          const articles = await lireParLots(c, 'articles_fournisseur', 'id', [...aDecider], { colonnes: ['id', 'fournisseur_id'], tri: ['id'] });
+          fournisseurDe = new Map(articles.map((a) => [String(a.id), texte(a.fournisseur_id)]));
+        }
       }
-    }
-    return statutsParFournisseur({ negociations, aDecider, fournisseurDe, journal: evenements }, maintenant);
+      return { negociations, aDecider, fournisseurDe };
+    };
+    const [base, evenements] = await Promise.all([consommateur ? lireBasePartagee(consommateur, lireBase) : lireBase(), journal()]);
+    return statutsParFournisseur({ ...base, journal: evenements }, maintenant);
   } catch (e) {
     console.warn('Fournisseurs : négociations indisponibles', e?.code ?? e?.message);
     return null;
