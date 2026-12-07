@@ -5,7 +5,8 @@
 //  E8 « + Facture » ; 2a/2b facture déjà ajoutée (message daté, lien vers la fiche existante, rien en double) ; 2c nouveau scan d'une facture « à valider » (succès « déjà connue », liste rechargée) ; E9 téléphone (une page à la fois) et thème sombre, sans défilement horizontal ; E10 séparateur au clavier.
 // Captures dans tests/e2e/captures/achatsfactures/ (non commitées), une par état, nommée avec le projet : ordinateur ou telephone.
 import { fileURLToPath } from 'node:url';
-import { test, expect, connecter, ecrireDocument, estTelephone } from './outils.js';
+import { test, expect, connecter, ecrireDocument, estTelephone, PROJET, FIRESTORE, ECRAN_PARCOURS } from './outils.js';
+import { semerFicheEmulateur } from '../_fiche-emulateur.js';
 import { listeComplete } from '../_donnees-achatsfactures.js';
 
 const DOSSIER = fileURLToPath(new URL('./captures/achatsfactures/', import.meta.url));
@@ -1435,6 +1436,40 @@ test('RP12 le SIRET lu désigne une autre agence connue : l’ancienne agence n�
   await expect(champAgenceDe(page)).toHaveValue(/Agence Nord/);
   await expect(mentionAgence(page)).toHaveCount(0);
   await expect(mentionChantier(page)).toHaveText(MENTION);
+});
+
+// Factures lues par notre moteur depuis le Courrier : extraction réduite (inventée).
+const REDUITE = { date: '2026-11-18', iban: null, numero: 'FA-2026-0412', echeance: null, total_ht: 100, total_ttc: 120, total_tva: 20, fournisseur: { nom: 'Point Q Matériaux', siren: SIRET_PP.slice(0, 9), siret: SIRET_PP } };
+
+test('2 extraction réduite : la facture s’ouvre depuis la liste puis par son adresse, avec tous ses contrôles', async ({ page }) => {
+  // L'identité de l'espace doit être réglée (inventée) : sans elle, le contrôle « Destinataire » sort avant la ligne qui plantait.
+  await ecrireDocument('reglages_maison/identite', { raison_sociale: 'Entreprise Exemple', siren: '987654324', adresse_ligne1: '', adresse_ligne2: '', code_postal: '', ville: '', ligne_journal: 'ligneAdmin0000001' });
+  await ouvrirExaminer(page, 'a1', { remplacements: { a1: { extraction: REDUITE } } });
+  await versVerifications(page);
+  await expect(bloc(page, 'champs')).toBeVisible();
+  await expect(page.getByText('Destinataire non lu').first()).toBeAttached();
+  await page.reload(); // l'adresse examiner/<id> ouverte directement
+  await expect(page.locator('[data-role="examiner"] [data-etat="chargement"]')).toHaveCount(0);
+  await expect(page.getByText('Destinataire non lu').first()).toBeAttached();
+});
+
+test('3 une erreur au dessin affiche un message avec « Réessayer », puis la facture revient', async ({ page }) => {
+  test.info().annotations.push({ type: 'erreurs-reseau-attendues', description: 'erreur de dessin provoquée, écrite dans la console' });
+  await page.addInitScript(() => {
+    const vrai = Number.prototype.toLocaleString;
+    Number.prototype.toLocaleString = function (...a) { if (window.__casse) throw new TypeError('panne d’essai'); return vrai.apply(this, a); };
+  });
+  await ouvrirListe(page);
+  await page.evaluate(() => { window.__casse = true; });
+  await page.evaluate(() => { location.hash = '#/achatsfactures/examiner/a1'; });
+  const erreur = page.locator('[data-role="examiner"] [data-etat="erreur"]');
+  await expect(erreur).toContainText('Impossible d’afficher cette facture. Réessaie.');
+  await expect(page.locator('[data-role="examiner"] [data-etat="chargement"]')).toHaveCount(0);
+  await expect(page.locator('[data-role="de-navigation"]')).toBeVisible(); // le redessin qui suit garde le même message
+  await expect(erreur).toContainText('Impossible d’afficher cette facture. Réessaie.');
+  await page.evaluate(() => { window.__casse = false; });
+  await erreur.locator('[data-action="reessayer"]').click();
+  await expect(bloc(page, 'champs')).toBeVisible();
 });
 
 test('J5-1 « Nos contrôles » : « Destinataire » lit Réglages > Mon espace > Identité légale ; fenêtre courte (07/12/2026)', async ({ page }, info) => {

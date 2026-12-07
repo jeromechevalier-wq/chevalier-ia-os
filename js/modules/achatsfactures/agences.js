@@ -142,7 +142,7 @@ export function optionsAgences(toutes) {
 export function preselectionAgence(extraction, agences, memeFournisseur = null) {
   const actives = agencesProposables(agences);
   const effective = (a) => { const e = agenceEffective(a, agences); return actives.some((x) => x.id === e.id) ? e : null; };
-  const siretLu = (extraction?.fournisseur?.siret ?? '').replace(/\D/g, '');
+  const siretLu = String(extraction?.fournisseur?.siret ?? '').replace(/\D/g, '');
   const sirenLu = sirenDe(extraction);
 
   // 1. SIRET
@@ -187,7 +187,7 @@ export function preselectionAgence(extraction, agences, memeFournisseur = null) 
 export function repriseProposable(reprise, agences, chantiers, extraction = null) {
   const a = reprise?.etablissement_id ? agences?.find((x) => x.id === reprise.etablissement_id) : null;
   const e = a ? agenceEffective(a, agences) : null;
-  const siretLu = (extraction?.fournisseur?.siret ?? '').replace(/\D/g, '');
+  const siretLu = String(extraction?.fournisseur?.siret ?? '').replace(/\D/g, '');
   const lue = siretLu.length === 14 ? agences?.find((x) => x.siret === siretLu) : null;
   const contredite = !!lue && !!e && agenceEffective(lue, agences).id !== e.id;
   const agence = e && !contredite && agencesProposables(agences).some((x) => x.id === e.id) ? e : null;
@@ -199,9 +199,9 @@ export function repriseProposable(reprise, agences, chantiers, extraction = null
 /** Ce que l'IA a lu sur la facture, pour pré-remplir la fenêtre « Créer l'agence » (le nom de l'agence est laissé vide : à choisir). */
 export function champsAgenceDepuis(extraction) {
   const f = extraction?.fournisseur;
-  const siret = (f?.siret ?? '').replace(/\D/g, '');
-  const siren = (f?.siren ?? '').replace(/\D/g, '') || (siret.length === 14 ? siret.slice(0, 9) : '');
-  return { nom_fournisseur: f?.nom?.trim() ?? '', siret, siren, nom_agence: '', ville: villeDeAdresse(f?.adresse) ?? '' };
+  const siret = String(f?.siret ?? '').replace(/\D/g, '');
+  const siren = String(f?.siren ?? '').replace(/\D/g, '') || (siret.length === 14 ? siret.slice(0, 9) : '');
+  return { nom_fournisseur: String(f?.nom ?? '').trim(), siret, siren, nom_agence: '', ville: villeDeAdresse(f?.adresse) ?? '' };
 }
 
 const chiffres = (v) => v.replace(/\D/g, '');
