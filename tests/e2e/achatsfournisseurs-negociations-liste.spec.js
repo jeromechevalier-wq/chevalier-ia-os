@@ -284,6 +284,8 @@ test('N30-largeur : à 1440 px, menu ouvert comme replié, toutes les colonnes e
     expect(m.depasse, `menu ${menu} : dépasse de ${m.depasse} px (tableau ${m.tableau} px, place ${m.place} px, colonnes ${m.colonnes})`).toBeLessThanOrEqual(0);
   }).toPass({ timeout: 5000 });
   await tient('ouvert');
+  // « · SIREN … » est toujours sous le nom, d'un seul tenant, quelle que soit la largeur de la colonne.
+  expect(await page.locator('tr.ligne-liste [data-role="siren"]').evaluateAll((l) => l.map((x) => x.getBoundingClientRect().top >= x.parentElement.querySelector('.cellule-nom').getBoundingClientRect().bottom - 1 && x.getClientRects().length === 1))).toEqual([true, true, true]);
   await expect(page.locator('td.col-actions .bouton').first()).toContainText('J’ai vérifié / J’ai appelé');
   await page.getByRole('button', { name: 'Replier le menu' }).click();
   await tient('replié');

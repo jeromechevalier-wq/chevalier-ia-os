@@ -2,6 +2,8 @@
    (thème clair et sombre). Les pastilles d'état de l'IBAN et la fenêtre « J'ai vérifié / J'ai appelé » sont communes aux Achats : css/achatscommun.css. */
 .page-fournisseurs .titre-avec-aide { display: flex; align-items: center; gap: var(--esp-2); }
 .tableau-fournisseurs .cellule-nom { display: inline; min-width: 0; font-weight: var(--poids-moyen); }
+/* « · SIREN … » a sa propre ligne sous le nom, quelle que soit la largeur de la colonne (le point ne reste jamais au bout de la ligne du nom). */
+.tableau-fournisseurs [data-role='siren'] { display: block; min-width: 170px; white-space: nowrap; }
 .tableau-fournisseurs .col-iban { white-space: nowrap; font-variant-numeric: tabular-nums; }
 .tableau-fournisseurs td.col-factures { font-variant-numeric: tabular-nums; }
 .tableau-fournisseurs .detail-etat { display: block; margin-top: var(--esp-1); font-size: var(--fs-petit); color: var(--texte2); overflow-wrap: anywhere; }
