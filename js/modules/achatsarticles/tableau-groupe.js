@@ -37,9 +37,9 @@ export function contenuEcart(r, bulle = BULLES.ecart) {
 /** « Dépensé N mois » : le montant ou « – ⓘ ». */
 export const contenuDepense = (r, bulle = BULLES.depense) => (r.depense === null || r.depense === undefined ? valeurManquante(bulle, 'Dépensé') : euros0(r.depense));
 
-/** « En trop / an » : « ≈ 100 € », « 0 € » pour le moins cher, ou « – ⓘ » (`bulles` : { lecture, manque } pour dire pourquoi). */
+/** « Surcoût sur un an » : « ≈ 100 € », « 0 € » pour le moins cher, ou « – ⓘ » (`bulles` : { lecture, manque } pour dire pourquoi). */
 export function contenuEnTrop(r, bulles = {}) {
-  if (r.enTrop.manque) return valeurManquante(r.enTrop.lecture ? (bulles.lecture ?? BULLES.surcoutNonLu) : (bulles.manque ?? BULLES.surcout), 'En trop par an');
+  if (r.enTrop.manque) return valeurManquante(r.enTrop.lecture ? (bulles.lecture ?? BULLES.surcoutNonLu) : (bulles.manque ?? BULLES.surcout), 'Surcoût sur un an');
   return r.enTrop.valeur > 0 ? `≈ ${euros0(r.enTrop.valeur)}` : euros0(0);
 }
 
@@ -55,7 +55,7 @@ export const iconeInfoComparaison = (unite, ouvrable = false, options = {}) => i
 /** Les en-têtes de colonnes : ceux de la fiche ; `avant` / `apres` : les colonnes de saisie de la fenêtre (en-têtes déjà construits). */
 export function enTeteComparaison({ avant = [], apres = [] } = {}) {
   return h('thead', {}, h('tr', {}, ...avant, h('th', { scope: 'col' }, 'Fournisseur'), h('th', { scope: 'col' }, 'Désignation'), h('th', { scope: 'col', class: 'montant' }, 'Dernier prix'), h('th', { scope: 'col', class: 'montant' }, 'Écart'),
-    h('th', { scope: 'col', class: 'montant' }, `Dépensé ${periodeAchats()} mois`), h('th', { scope: 'col', class: 'montant' }, 'En trop / an'), ...apres));
+    h('th', { scope: 'col', class: 'montant' }, `Dépensé ${periodeAchats()} mois`), h('th', { scope: 'col', class: 'montant' }, 'Surcoût sur un an'), ...apres));
 }
 
 /** Les lignes d'une liste dans l'ordre de la fiche : le moins cher en premier, puis par prix croissant ; sans prix, à la fin (l'ordre des lettres reste celui de la dépense). */

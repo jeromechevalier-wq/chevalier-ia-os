@@ -77,14 +77,14 @@ test('B1-4 filtres : recherche (lettre comprise), article, fournisseur, bornes d
 test('B1-5 pastilles de filtre : une par filtre posé, retirer une pastille la retire ; l\'état de départ se dit « en cours »', () => {
   const c = { ...criteresDeDepart(), fournisseurs: ['f2'], jeuDe: '100' };
   const lettres = new Map([['f2', { lettre: 'B' }]]);
-  assert.deepEqual(pastillesFiltres(c, lettres).map((x) => x.libelle), ['État : en cours (À négocier, En discussion, Accord obtenu)', 'Fournisseur : B', 'En jeu au dernier prix : à partir de 100 €']);
+  assert.deepEqual(pastillesFiltres(c, lettres).map((x) => x.libelle), ['État : en cours (À négocier, En discussion, Accord obtenu)', 'Fournisseur : B', 'Surcoût sur un an au dernier prix : à partir de 100 €']);
   assert.equal(nombreFiltres(c), 3);
   assert.equal(retirerCritere(c, 'etats').etats.length, 0);
   assert.equal(retirerCritere(c, 'jeu').jeuDe, '');
   assert.equal(colonneFiltree(c, 'fournisseur'), true); assert.equal(colonneFiltree(c, 'article'), false);
 });
 
-test('B1-6 tri de départ : « En jeu au dernier prix », du plus gros au plus petit ; une ligne sans montant va en bas (dans les deux sens)', () => {
+test('B1-6 tri de départ : « Surcoût sur un an au dernier prix », du plus gros au plus petit ; une ligne sans montant va en bas (dans les deux sens)', () => {
   const ls = jeu();
   assert.deepEqual(TRI_DEFAUT, { critere: 'en_jeu', sens: 'desc' });
   const desc = ids(trierNegociations(ls, TRI_DEFAUT));
@@ -102,7 +102,7 @@ test('B1-6 tri de départ : « En jeu au dernier prix », du plus gros au plus p
   assert.deepEqual(ids(ls), avant, 'la liste d\'origine ne bouge pas');
 });
 
-test('B1-7 « En jeu sur un an » : arrondi comme Prix et hausses, couleur par genre, la raison quand il n\'y a pas de montant', () => {
+test('B1-7 « Surcoût sur un an » : arrondi comme Prix et hausses, couleur par genre, la raison quand il n\'y a pas de montant', () => {
   const eco = enJeuDe(base({ etat: 'negociee', genre_en_jeu: 'economies', en_jeu_an: 1234.5, en_jeu_an_moyen: 720 }), false);
   assert.match(eco.montant, /^≈ /); assert.equal(eco.genre, 'economies'); assert.equal(eco.nombre, 1234.5);
   const refus = enJeuDe(base({ etat: 'refusee', genre_en_jeu: 'surcout', en_jeu_an: 150 }), false);
@@ -270,9 +270,9 @@ test('B1-12 export : les lignes affichées, textes entiers, les deux montants en
   assert.equal(ligne[15], 1200); assert.equal(ligne[16], 720); assert.equal(ligne[17], 'économies');
   assert.ok(!f.entetes.includes('Type') && !f.entetes.includes('Facture contestée'), 'plus de colonne « Type » ni « Facture contestée »');
   assert.equal(f.entetes[12], 'Prix convenu'); assert.equal(f.entetes[13], 'Accord valable jusqu’au');
-  assert.equal(COLONNES.filter((c) => c.groupe).length, 0, 'R4 plus de sur-titre « En jeu sur un an » : aucune colonne groupée');
-  assert.deepEqual(COLONNES.filter((c) => c.id.startsWith('en_jeu')).map((c) => c.libelle), ['En jeu / an (dernier prix)', 'En jeu / an (prix moyen)'], 'R4 les deux colonnes portent chacune leur nom complet (accessibilité, filtres)');
-  assert.deepEqual(COLONNES.filter((c) => c.id.startsWith('en_jeu')).map((c) => [c.titre, c.sous]), [['En jeu / an', 'dernier prix'], ['En jeu / an', 'prix moyen']], 'C9 le titre affiché : deux lignes, sans parenthèses');
+  assert.equal(COLONNES.filter((c) => c.groupe).length, 0, 'R4 plus de sur-titre « Surcoût sur un an » : aucune colonne groupée');
+  assert.deepEqual(COLONNES.filter((c) => c.id.startsWith('en_jeu')).map((c) => c.libelle), ['Surcoût sur un an (dernier prix)', 'Surcoût sur un an (prix moyen)'], 'R4 les deux colonnes portent chacune leur nom complet (accessibilité, filtres)');
+  assert.deepEqual(COLONNES.filter((c) => c.id.startsWith('en_jeu')).map((c) => [c.titre, c.sous]), [['Surcoût sur un an', 'dernier prix'], ['Surcoût sur un an', 'prix moyen']], 'C9 le titre affiché : deux lignes, sans parenthèses');
 });
 
 test('B1-13 pastille de l\'état sur la carte : les mots du bandeau d\'une facture (En discussion bleue, Accord obtenu verte, Refusée orange, Terminée grise) avec « · par toi le 02/12 » ; rien pour « À négocier » ni « terminée sans résultat »', () => {

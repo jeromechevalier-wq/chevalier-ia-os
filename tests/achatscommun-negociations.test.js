@@ -31,7 +31,7 @@ describe('048 : les mots des négociations (fichier pur, copié pour l’assista
     assert.doesNotMatch(JSON.stringify(TEXTES_MANQUANTS), /changer de fournisseur/i);
   });
 
-  test('NG-C2 « En jeu sur un an » : la raison quand un montant manque, jamais une case vide', () => {
+  test('NG-C2 « Surcoût sur un an » : la raison quand un montant manque, jamais une case vide', () => {
     const neg = { etat: 'negociee', quantite_periode: '120', mois_couverts: '12', prix_moyen_avant: '101', en_jeu_an: '1200', en_jeu_an_moyen: '720' };
     assert.equal(raisonEnJeu(neg), null);
     assert.equal(raisonEnJeu(neg, true), null);
