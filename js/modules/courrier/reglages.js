@@ -6,8 +6,9 @@
 // (spec 9.8) n'ont ni porte ni écran de lecture dans le code : elles ne sont pas dans cette PR.
 // L'écran ne décide rien : il affiche ce que les vues rendent et montre les refus de la porte tels quels (textContent, jamais d'HTML : un texte de règle est une saisie).
 import { h, icone, remplir, iconeInfo, toast, dialogue } from '../../os/ui.js';
+import { lien } from '../../os/router.js';
 import { verifierAcces } from '../../os/acces-base.js';
-import { etiquettesActives } from './logique.js';
+import { etiquettesActives, ROUTE_LISTE } from './logique.js';
 import { TEXTES_REGLAGES as T, reglesDeLignes, sansPieceDuMois, lignesEtiquettes, messageRegle } from './logique-reglages.js';
 import { dessinerAcces, zoneChargement, zoneErreur } from './acces.js';
 
@@ -44,12 +45,15 @@ export function reglagesCourrier(page, { donnees, modulesActifs = null, carte = 
   secRegles.append(zoneRegles);
   secSansPiece.append(zoneSansPiece);
   secEtiquettes.append(zoneEtiquettes);
-  page.append(secRegles, secSansPiece, secEtiquettes);
+  // « Ouvrir Courrier » : le bouton qu'avait la page avant d'avoir des réglages (js/os/reglages.js ne le montre qu'à un module sans section). `enTete` : rangé au-dessus des sections.
+  const ouvrir = h('div', { class: 'courrier-reglages-boutons', dataset: { enTete: 'oui' } },
+    h('a', { class: 'bouton bouton-secondaire', href: lien(ROUTE_LISTE), dataset: { role: 'ouvrir-courrier' } }, icone('chevron-right', { taille: 16 }), T.ouvrirCourrier));
+  page.append(ouvrir, secRegles, secSansPiece, secEtiquettes);
 
   let vivant = true;
   let numero = 0;
   let etat = { regles: [], etiquettes: [], actives: [] };
-  let formulaireOuvert = false;
+  let formulaire = null; // le formulaire d'ajout ouvert (null : fermé). Le même élément est replacé à chaque redessin : le texte tapé n'est jamais perdu
   let occupe = false; // un seul geste d'écriture à la fois (ajout ou retrait)
 
   // ------------------------------------------------------------------ règles
@@ -72,21 +76,22 @@ export function reglagesCourrier(page, { donnees, modulesActifs = null, carte = 
       ...etat.etiquettes.filter((e) => etat.actives.includes(e.code)).map((e) => h('option', { value: e.code }, e.libelle)));
     const message = h('p', { class: 'erreur courrier-reglages-message', role: 'alert', dataset: { role: 'message-regle' } });
     const ajouter = h('button', { type: 'button', class: 'bouton bouton-petit', dataset: { action: 'valider-ajout' }, onclick: () => envoyer() }, T.ajouter);
-    const annuler = h('button', { type: 'button', class: 'bouton bouton-petit bouton-discret', dataset: { action: 'annuler-ajout' }, onclick: () => { formulaireOuvert = false; dessinerRegles(); } }, T.annuler);
+    const annuler = h('button', { type: 'button', class: 'bouton bouton-petit bouton-discret', dataset: { action: 'annuler-ajout' }, onclick: () => { formulaire = null; dessinerRegles(); } }, T.annuler);
     async function envoyer() {
       if (occupe) return;
-      occupe = true; ajouter.disabled = true; message.textContent = '';
+      occupe = true; ajouter.disabled = true; annuler.disabled = true; message.textContent = '';
       try {
         const rep = await donnees.ajouterRegle(champ.value, liste.value);
-        formulaireOuvert = false;
+        formulaire = null;
         toast(T.regleAjoutee(rep?.numero ?? ''), { type: 'info' });
         occupe = false;
         await rechargerRegles();
       } catch (e) {
-        occupe = false;
         if (!vivant) return;
-        ajouter.disabled = false;
         message.textContent = messageRegle(e); // le refus de la porte, tel quel (trop court, déjà prise, étiquette non active)
+        await rechargerRegles(); // la réponse a pu se perdre alors que la règle est enregistrée : on relit la liste
+        occupe = false;
+        ajouter.disabled = false; annuler.disabled = false;
       }
     }
     champ.addEventListener('keydown', (e) => { if (e.key === 'Enter') { e.preventDefault(); envoyer(); } });
@@ -99,7 +104,7 @@ export function reglagesCourrier(page, { donnees, modulesActifs = null, carte = 
   }
 
   function dessinerRegles() {
-    const bouton = h('button', { type: 'button', class: 'bouton bouton-petit bouton-secondaire', dataset: { action: 'ajouter-regle' }, onclick: () => { formulaireOuvert = true; dessinerRegles(); } }, icone('plus', { taille: 16 }), T.ajouterRegle);
+    const bouton = h('button', { type: 'button', class: 'bouton bouton-petit bouton-secondaire', dataset: { action: 'ajouter-regle' }, onclick: () => { formulaire = formulaireAjout(); dessinerRegles(); } }, icone('plus', { taille: 16 }), T.ajouterRegle);
     const peutAjouter = etat.actives.length > 0;
     remplir(zoneRegles,
       etat.regles.length
@@ -107,8 +112,8 @@ export function reglagesCourrier(page, { donnees, modulesActifs = null, carte = 
           h('thead', {}, h('tr', {}, h('th', {}, T.colSi), h('th', {}, T.colEtiquette), h('th', {}, T.colBilan), h('th', { class: 'col-actions' }, h('span', { class: 'sr-only' }, 'Actions')))),
           h('tbody', {}, etat.regles.map(ligneRegle))))
         : h('p', { class: 'aide', dataset: { role: 'aucune-regle' } }, T.aucuneRegle),
-      formulaireOuvert && peutAjouter ? formulaireAjout() : null,
-      !formulaireOuvert ? h('div', { class: 'courrier-reglages-boutons' }, peutAjouter ? bouton : h('p', { class: 'aide', dataset: { role: 'aucune-etiquette-active' } }, T.aucuneEtiquetteActive)) : null);
+      peutAjouter ? formulaire : null,
+      !formulaire ? h('div', { class: 'courrier-reglages-boutons' }, peutAjouter ? bouton : h('p', { class: 'aide', dataset: { role: 'aucune-etiquette-active' } }, T.aucuneEtiquetteActive)) : null);
   }
 
   async function retirerRegle(r) {

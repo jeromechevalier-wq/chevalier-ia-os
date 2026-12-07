@@ -9,6 +9,7 @@ export const TEXTES_REGLAGES = Object.freeze({
   colEtiquette: 'Étiquette',
   colBilan: 'Bilan',
   retirer: 'Retirer',
+  ouvrirCourrier: 'Ouvrir Courrier',
   ajouterRegle: 'Ajouter une règle',
   ajouter: 'Ajouter',
   annuler: 'Annuler',

@@ -4,7 +4,7 @@
 import { fileURLToPath } from 'node:url';
 import { test, expect, connecter, JEROME, PROJET, FIRESTORE, ECRAN_PARCOURS } from './outils.js';
 import { semerFicheEmulateur } from '../_fiche-emulateur.js';
-import { poserFauxCourrier, appelsVers, REGLES } from './_courrier-faux.js';
+import { poserFauxCourrier, appelsVers, REGLES, mois } from './_courrier-faux.js';
 
 const DOSSIER = fileURLToPath(new URL('./captures/courrier/', import.meta.url));
 const capturer = (page, nom) => page.screenshot({ path: `${DOSSIER}${nom}.png`, fullPage: false, animations: 'disabled' });
@@ -97,6 +97,45 @@ test('9.2 module Achats éteint : seules les étiquettes actives (Sans suite) so
   await expect(regles(page).nth(0)).toContainText('étiquette non active');
 });
 
+test('9.1b « Ouvrir Courrier » reste sur la page, au-dessus des trois sections, et ouvre la liste', async ({ page }) => {
+  await ouvrir(page);
+  const bouton = page.getByRole('link', { name: 'Ouvrir Courrier' });
+  await expect(bouton).toBeVisible();
+  expect((await bouton.boundingBox()).y).toBeLessThan((await sec(page, 'reglages-courrier-regles').boundingBox()).y);
+  await capturer(page, '9.1b-ouvrir-courrier');
+  await bouton.click();
+  await expect(page).toHaveURL(/courrier\/liste/);
+});
+
+test('9.2 pendant l’envoi « Annuler » est grisé ; réponse perdue : la liste est relue, la saisie et le message restent', async ({ page }) => {
+  await ouvrir(page, { reponsePerdue: true });
+  const zone = sec(page, 'reglages-courrier-regles');
+  await zone.locator('button[data-action="ajouter-regle"]').click();
+  const form = zone.locator('[data-role="formulaire-regle"]');
+  await form.locator('input').fill('Avoir');
+  await form.locator('button[data-action="valider-ajout"]').click();
+  await expect(form.locator('button[data-action="annuler-ajout"]')).toBeDisabled();
+  await page.waitForFunction(() => window.__perdre);
+  await page.evaluate(() => window.__perdre());
+  await expect(regles(page)).toHaveCount(4);
+  await expect(form.locator('[data-role="message-regle"]')).not.toBeEmpty();
+  await expect(form.locator('input')).toHaveValue('Avoir');
+  await expect(form.locator('button[data-action="annuler-ajout"]')).toBeEnabled();
+}, ATTENDUES);
+
+test('9.3 retirer une règle pendant que le formulaire est ouvert garde le texte tapé', async ({ page }) => {
+  await ouvrir(page);
+  const zone = sec(page, 'reglages-courrier-regles');
+  await zone.locator('button[data-action="ajouter-regle"]').click();
+  await zone.locator('[data-role="formulaire-regle"] input').fill('Relance');
+  await zone.locator('[data-role="formulaire-regle"] select').selectOption('bl');
+  await regles(page).nth(1).locator('button[data-action="retirer"]').click();
+  await page.getByRole('dialog').getByRole('button', { name: 'Retirer', exact: true }).click();
+  await expect(regles(page)).toHaveCount(2);
+  await expect(zone.locator('[data-role="formulaire-regle"] input')).toHaveValue('Relance');
+  await expect(zone.locator('[data-role="formulaire-regle"] select')).toHaveValue('bl');
+});
+
 test('9.3 retirer : confirmation « Retirer la règle n° … ? » ; Annuler ne change rien ; après confirmation la ligne disparaît', async ({ page }) => {
   await ouvrir(page);
   await regles(page).nth(1).locator('button[data-action="retirer"]').click();
@@ -142,8 +181,7 @@ test('9.5 « 12 e-mails sans pièce jointe ignorés ce mois-ci » avec son ⓘ ;
   await capturer(page, '9.5-sans-piece-jointe');
 });
 test('9.5 aucun e-mail ce mois-ci (seulement le mois d’avant) → « Aucun e-mail sans pièce jointe ce mois-ci. »', async ({ page }) => {
-  const d = new Date(); d.setUTCDate(1); d.setUTCMonth(d.getUTCMonth() - 1);
-  await ouvrir(page, { sansPiece: [{ mois: `${d.getUTCFullYear()}-${String(d.getUTCMonth() + 1).padStart(2, '0')}-01`, nb_courriels: 4 }] });
+  await ouvrir(page, { sansPiece: [{ mois: mois(-1), nb_courriels: 4 }] });
   await expect(sec(page, 'reglages-courrier-sans-piece').locator('[data-role="sans-piece"]')).toContainText('Aucun e-mail sans pièce jointe ce mois-ci.');
 });
 

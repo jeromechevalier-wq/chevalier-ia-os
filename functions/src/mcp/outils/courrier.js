@@ -47,7 +47,7 @@ export const lire_regles_courrier = {
   nom: 'lire_regles_courrier',
   profils: [...PROFILS_LECTURE_COURRIER],
   stricte: true,
-  description: `Liste les RÈGLES de tri actives du Courrier (« l'objet commence par … → étiquette »), chacune avec son numéro, son étiquette et son bilan « N justes sur M » (vide tant qu'elle n'a servi à aucune pièce triée). ${LECTURE_SEULE}`,
+  description: `Liste les RÈGLES de tri actives du Courrier (« l'objet commence par … → étiquette »), chacune avec son numéro, son étiquette et son bilan « N pièces · K corrigée(s) » (pièces triées, dont celles dont l'étiquette a été changée au tri ; vide tant qu'elle n'a servi à aucune pièce triée). ${LECTURE_SEULE}`,
   schema: {},
   executer: (contexte) => service(contexte).lireReglesCourrier({ email: contexte.email }),
 };

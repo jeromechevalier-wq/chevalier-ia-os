@@ -42,7 +42,9 @@ export const REGLES = () => [
   { regle_id: '00000000-0000-4000-8000-000000000005', numero: 5, debut_objet: 'BL', etiquette: 'bl', etiquette_nom: 'BL', module_cible: 'achats', nb_triees: 13, nb_justes: 12 },
   { regle_id: '00000000-0000-4000-8000-000000000009', numero: 9, debut_objet: 'Promo', etiquette: 'sans_suite', etiquette_nom: 'Sans suite', module_cible: 'courrier', nb_triees: 0, nb_justes: 0 },
 ];
-export const mois = (decalage = 0) => { const d = new Date(); d.setUTCDate(1); d.setUTCMonth(d.getUTCMonth() + decalage); return `${d.getUTCFullYear()}-${String(d.getUTCMonth() + 1).padStart(2, '0')}-01`; };
+export const mois = (decalage = 0) => { // le mois de PARIS, comme la vue et l'écran
+  const [an, m] = new Intl.DateTimeFormat('en-CA', { timeZone: 'Europe/Paris', year: 'numeric', month: '2-digit' }).format(new Date()).split('-').map(Number);
+  const d = new Date(Date.UTC(an, m - 1 + decalage, 1)); return `${d.getUTCFullYear()}-${String(d.getUTCMonth() + 1).padStart(2, '0')}-01`; };
 export const SANS_PIECE = () => [{ mois: mois(0), nb_courriels: 12 }, { mois: mois(-1), nb_courriels: 4 }];
 export const ETIQUETTES = [
   { code: 'facture', nom_affiche: 'Facture', module_cible: 'achats', rang: 1 },
@@ -114,12 +116,14 @@ export async function poserFauxCourrier(page, options = {}) {
         if (faux.regles.some((r) => r.debut_objet.toLowerCase() === texte.toLowerCase())) return refus(409, 'regle_existe', 'Cette règle existe déjà : retire-la d’abord pour en changer l’étiquette.');
         const numero = Math.max(0, ...faux.regles.map((r) => r.numero)) + 1;
         faux.regles.push({ regle_id: `00000000-0000-4000-8000-0000000000${String(numero).padStart(2, '0')}`, numero, debut_objet: texte, etiquette: e.code, etiquette_nom: e.nom_affiche, module_cible: e.module_cible, nb_triees: 0, nb_justes: 0 });
+        // `reponsePerdue` : la règle est enregistrée, mais la réponse se perd (quand le test appelle `window.__perdre`)
+        if (faux.opts.reponsePerdue) { await new Promise((suite) => { window.__perdre = suite; }); throw new TypeError('Failed to fetch'); }
         return rep({ ok: true, regle_id: `r${numero}`, numero, propositions_recalculees: 0 });
       }
       if (u.pathname === '/action/courrier_retirer_regle' && init.method === 'POST') {
         if (faux.opts.refusRegle) return refus(faux.opts.refusRegle.statut ?? 400, faux.opts.refusRegle.code, faux.opts.refusRegle.message);
         const i = faux.regles.findIndex((r) => r.regle_id === corps.regle_id);
-        if (i === -1) return refus(404, 'regle_introuvable', 'Règle introuvable.');
+        if (i === -1) return refus(404, 'regle_introuvable', 'Cette règle est introuvable.');
         faux.regles.splice(i, 1);
         return rep({ ok: true, propositions_recalculees: 0 });
       }
