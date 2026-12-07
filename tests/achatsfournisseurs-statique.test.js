@@ -206,9 +206,9 @@ test('B7-3 fiche du fournisseur : chaque ligne sans valeur choisit sa bulle selo
 test('B8-1 liste des Articles : « Dernier prix HT » (lignes d’ARTICLES et de GROUPES) et « Acheté (12 mois) » sans valeur ; « Acheté » : « … » pendant la lecture, la raison du filtre « Poids € » sur une base sans Poids, « n’a pas pu être lu » seulement en erreur', async () => {
   const c = code('js/modules/achatsarticles/ecran.js');
   assert.match(c, /ouManque\(euros\(x\.stats\.dernierPrix\), BULLES_ARTICLES\.prix, 'Dernier prix HT'\)/); // lignes d'articles
-  assert.match(c, /ouManque\(textePrixAssociation\(l\), BULLES_ARTICLES\.prixGroupe, 'Dernier prix HT'\)/); // lignes de groupes
+  assert.match(c, /ouManque\(textePrixAssociation\(g\), BULLES_ARTICLES\.prixGroupe, 'Dernier prix HT'\)/); // lignes de groupes
   assert.match(c, /acheteOuManque\(texteAchete\(x\)\)/);
-  assert.match(c, /acheteOuManque\(texteAcheteAssociation\(l\)\)/);
+  assert.match(c, /acheteOuManque\(texteAcheteAssociation\(g\)\)/);
   assert.match(c, /const m = manqueAchete\(poidsEtat, TEXTE_POIDS_INDISPONIBLE\);/); // la MÊME raison que le filtre « Poids € » du même écran
   assert.match(c, /m\.attente \? h\('span', \{ class: 'aide', role: 'status', title: 'Lecture du « Poids € »…', dataset: \{ role: 'achete-lecture' \} \}, '…'\)/);
   const L = await import('../js/modules/achatsarticles/logique.js');
