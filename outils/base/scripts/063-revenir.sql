@@ -2,7 +2,8 @@
 -- n'écrivent plus le journal), retire la vue v_journal_negociation et le droit d'ajout de la porte. Ce n'est PAS une migration (joué par le test 65, et en tête des tests
 -- 45 à 50, 52, 53 et 54, AVANT 060-revenir).
 -- GARDÉ exprès : la table journal_negociation, sa garde et TOUTES ses lignes (rien n'est écrit ni effacé).
--- ORDRE : CE fichier d'abord, puis 060-revenir, 053-revenir, 052-revenir. Pour réinstaller : migrations/063_journal_negociation.sql (puis 064 pour reprendre les gestes faits entre-temps).
+-- ORDRE : CE fichier d'abord, puis 060-revenir, 053-revenir, 052-revenir. Pour réinstaller : migrations/063_journal_negociation.sql (puis 064, qui reprend le premier contact, la dernière note et les résultats pas encore au journal,
+-- ceux écrits pendant le retour arrière compris ; les notes remplacées entre-temps et les relances ne sont pas reprises).
 -- Utilisation : compte propriétaire des tables, psql -X -v ON_ERROR_STOP=1, depuis outils/base, en une transaction (set local lock_timeout = '5s'). Rejouable.
 -- Chaque porte n'est remise que si elle existe (rien n'est recréé après un retour arrière de 052 ou 053).
 

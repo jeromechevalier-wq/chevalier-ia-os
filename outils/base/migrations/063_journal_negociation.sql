@@ -68,7 +68,7 @@ do $$ begin
   end if;
 end $$;
 -- La reprise (064) rejouée ne double rien ; l'historique d'un article se lit vite.
-create unique index if not exists journal_negociation_reprise_unique on public.journal_negociation (espace_id, type, (coalesce(resultat_id, decision_id))) where reprise;
+create unique index if not exists journal_negociation_reprise_unique on public.journal_negociation (espace_id, type, (coalesce(resultat_id, decision_id)), ecrit_le) where reprise;
 create index if not exists journal_negociation_article on public.journal_negociation (espace_id, article_fournisseur_id, ecrit_le desc);
 create index if not exists journal_negociation_decision on public.journal_negociation (espace_id, decision_id, type);
 

@@ -32,7 +32,7 @@ begin
      where d.contacte_le is not null and d.contacte_par is not null
        and not exists (select 1 from public.journal_negociation j where j.decision_id = d.id and j.type = 'contact' and j.ecrit_le = d.contacte_le)
      order by d.contacte_le, d.id
-    on conflict (espace_id, type, (coalesce(resultat_id, decision_id))) where reprise do nothing;
+    on conflict (espace_id, type, (coalesce(resultat_id, decision_id)), ecrit_le) where reprise do nothing;
 
     insert into public.journal_negociation (espace_id, decision_id, article_fournisseur_id, type, ecrit_le, auteur, auteur_id, texte)
     select d.espace_id, d.id, d.article_fournisseur_id, 'suivi', d.note_suivi_le, d.note_suivi_par, d.note_suivi_par_id, d.note_suivi
@@ -40,7 +40,7 @@ begin
      where d.note_suivi is not null and d.note_suivi_le is not null and d.note_suivi_par is not null
        and not exists (select 1 from public.journal_negociation j where j.decision_id = d.id and j.type = 'suivi' and j.ecrit_le = d.note_suivi_le)
      order by d.note_suivi_le, d.id
-    on conflict (espace_id, type, (coalesce(resultat_id, decision_id))) where reprise do nothing;
+    on conflict (espace_id, type, (coalesce(resultat_id, decision_id)), ecrit_le) where reprise do nothing;
 
     insert into public.journal_negociation (espace_id, decision_id, article_fournisseur_id, resultat_id, type, ecrit_le, auteur, auteur_id, texte)
     select r.espace_id, r.decision_id, d.article_fournisseur_id, r.id, 'resultat', r.saisi_le, r.saisi_par, r.saisi_par_id, r.note
@@ -48,7 +48,7 @@ begin
       join public.decisions_hausses d on d.id = r.decision_id
      where not exists (select 1 from public.journal_negociation j where j.resultat_id = r.id)
      order by r.saisi_le, r.id
-    on conflict (espace_id, type, (coalesce(resultat_id, decision_id))) where reprise do nothing;
+    on conflict (espace_id, type, (coalesce(resultat_id, decision_id)), ecrit_le) where reprise do nothing;
 
     perform set_config('app.journal_negociation_reprise', '', true);
   end loop;

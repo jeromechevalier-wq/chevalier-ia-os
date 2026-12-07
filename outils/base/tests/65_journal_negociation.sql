@@ -7,7 +7,8 @@
 --   J5 : ajout seul (INSERT sans le réglage, avec le réglage de la reprise par la porte, UPDATE, DELETE : refusés ; n8n et le Pilotage lisent seulement) ;
 --   J6 : un espace ne lit pas le journal d'un autre ;
 --   J7 : la reprise (064) rejouée deux fois ne double rien et garde les dates et les auteurs d'origine ;
---   J8 : 063-revenir remet les portes d'avant ; après le rejeu complet (052, 053, 063), les trois portes écrivent de nouveau le journal.
+--   J8 : 063-revenir remet les portes d'avant ; après le rejeu complet (052, 053, 063), les trois portes écrivent de nouveau le journal ;
+--   J9 : une note écrite pendant un retour arrière est reprise par 063 puis 064 (même si une note plus ancienne de la décision l'avait déjà été) ; un second passage n'ajoute rien.
 \ir aides.inc
 set lock_timeout = '20s';
 set statement_timeout = '180s';
@@ -215,3 +216,35 @@ begin
   perform pg_temp.egal(pg_temp.nb('NEUVE', 'suivi'), 1, 'J8 : après le rejeu, la note écrit le journal');
   perform pg_temp.egal(pg_temp.nb('NEUVE', 'resultat'), 1, 'J8 : après le rejeu, le résultat écrit le journal');
 end $$;
+
+-- ------------------------------------------------------------------ J9 : une note écrite pendant un retour arrière est reprise
+do $$ begin
+  perform set_config('app.archivage_hausse', pg_temp.id('NEUVE')::text, true);
+  update public.decisions_hausses set archive_le = now() where id = pg_temp.id('NEUVE');
+  perform set_config('app.archivage_hausse', '', true);
+  perform pg_temp.decision('RETOUR', (select article_id from ids_a), 7, 6);
+end $$;
+reset role;
+\ir ../migrations/064_journal_negociation_reprise.sql
+\ir ../scripts/063-revenir.sql
+select pg_temp.entrer('espace-a', 'alice@exemple.test');
+set role porte;
+select public.noter_suivi_decision(pg_temp.id('RETOUR'), 'écrite pendant le retour arrière', 'alice@exemple.test');
+do $$ begin
+  perform pg_temp.egal(pg_temp.nb('RETOUR', 'suivi'), 1, 'J9 : pendant le retour arrière, la porte n''écrit pas le journal');
+end $$;
+reset role;
+-- Comme sur une vraie base (REGLES.md) : 063 et 064 dans UNE MÊME transaction.
+begin;
+\ir ../migrations/063_journal_negociation.sql
+\ir ../migrations/064_journal_negociation_reprise.sql
+commit;
+\ir ../migrations/064_journal_negociation_reprise.sql
+select pg_temp.entrer('espace-a', 'alice@exemple.test');
+set role porte;
+do $$ begin
+  perform pg_temp.egal(pg_temp.nb('RETOUR', 'suivi'), 2, 'J9 : la note du retour arrière est reprise, une seule fois');
+  perform pg_temp.egal((select count(*)::int from public.journal_negociation j where j.decision_id = pg_temp.id('RETOUR') and j.type = 'suivi' and j.reprise and j.texte = 'écrite pendant le retour arrière'), 1, 'J9 : son texte');
+  perform pg_temp.egal(pg_temp.nb('RETOUR', 'contact'), 1, 'J9 : le contact n''est pas doublé');
+end $$;
+reset role;
