@@ -1,4 +1,4 @@
-// Négociation des hausses, partie 1, PR B1 : l'entrée « Négociations » du menu, l'écran « Négociations » (filtres, tri, deux montants « En jeu sur un an », « voir tout »), la fenêtre
+// Négociation des hausses, partie 1, PR B1 : l'entrée « Négociations » du menu, l'écran « Négociations » (filtres, tri, deux montants « Surcoût sur un an », « voir tout »), la fenêtre
 // « Résultat de la négociation » et la zone de décision d'une carte de Prix et hausses. Un test par critère (le nom commence par son numéro), une capture par point.
 // Le réseau est SIMULÉ (window.__accesBase) : aucun appel réseau réel ; les écritures passent par POST /action/noter_resultat_decision (la porte) et sont notées dans window.__actions.
 // Données : tests/fixtures/achats/tableauachats.js (fictives) + des lignes de v_negociations posées par le test. Format ordinateur seulement (décision de Jérôme du 01/12/2026).
@@ -260,13 +260,13 @@ test('A2 cinq états : au départ « en cours » (À négocier, En discussion, A
   await capturer(page, info, 'A2-filtre-cinq-etats');
 });
 
-test('A3 colonnes (ordre validé) : Article, Fourn., Prix de réf., Prix facturé, Prix convenu, Somme remboursée, En jeu sur un an ×2, Depuis, État, Action ; plus de « Type » ; facture d\'origine en lien ; « – ⓘ » avec sa raison', async ({ page }, info) => {
+test('A3 colonnes (ordre validé) : Article, Fourn., Prix de réf., Prix facturé, Prix convenu, Somme remboursée, Surcoût sur un an ×2, Depuis, État, Action ; plus de « Type » ; facture d\'origine en lien ; « – ⓘ » avec sa raison', async ({ page }, info) => {
   await poserBase(page);
   await ouvrirEcran(page);
   const entetes = await ecran(page).locator('thead th[data-colonne]').evaluateAll((els) => els.map((e) => e.dataset.colonne));
   expect(entetes).toEqual(['article', 'fournisseur', 'prix_reference', 'prix_avant', 'prix_obtenu', 'somme_remboursee', 'en_jeu', 'en_jeu_moyen', 'depuis', 'etat', 'action']);
   const titres = await ecran(page).locator('thead th .tri').allInnerTexts();
-  expect(titres.map((x) => x.replace(/\s+/g, ' ').trim().toLowerCase())).toEqual(['Article fournisseur', 'Fourn.', 'Prix de réf.', 'Prix facturé', 'Prix convenu', 'Somme remboursée', 'En jeu / an dernier prix', 'En jeu / an prix moyen', 'Depuis', 'État', 'Action'].map((x) => x.toLowerCase()));
+  expect(titres.map((x) => x.replace(/\s+/g, ' ').trim().toLowerCase())).toEqual(['Article fournisseur', 'Fourn.', 'Prix de réf.', 'Prix facturé', 'Prix convenu', 'Somme remboursée', 'Surcoût sur un an dernier prix', 'Surcoût sur un an prix moyen', 'Depuis', 'État', 'Action'].map((x) => x.toLowerCase()));
   await expect(ecran(page).locator('th[data-colonne="type"]')).toHaveCount(0);
   // La facture d'origine : sous le nom de l'article, en lien vers la facture ; une ligne venue de Prix et hausses n'en a pas.
   const facture = ligne(page, 'dn-sable').locator('[data-role="neg-facture"]');
@@ -1114,14 +1114,14 @@ test('R1 carte : une négociation « Refusée » garde le lien, et la ligne se r
   await expect(ligne(page, 'dec-treillis').locator('[data-role="neg-pastille"]')).toHaveText('Refusée');
 });
 
-test('R4 en-têtes : plus de sur-titre « En jeu sur un an » ; deux colonnes « En jeu / an (dernier prix) » et « En jeu / an (prix moyen) » (le nombre de mois dans la bulle ⓘ) ; « moy. 12 mois » sur une seule ligne ; rien ne chevauche menu replié ET élargi', async ({ page }, info) => {
+test('R4 en-têtes : plus de sur-titre « Surcoût sur un an » ; deux colonnes « Surcoût sur un an (dernier prix) » et « Surcoût sur un an (prix moyen) » (le nombre de mois dans la bulle ⓘ) ; « moy. 12 mois » sur une seule ligne ; rien ne chevauche menu replié ET élargi', async ({ page }, info) => {
   await poserBase(page);
   await ouvrirEcran(page);
   await expect(ecran(page).locator('thead tr')).toHaveCount(1);
   await expect(ecran(page).locator('.neg-tete-groupe')).toHaveCount(0);
-  expect((await ecran(page).locator('thead th .tri').allInnerTexts()).join(' ')).not.toContain('En jeu sur un an');
-  await expect(ecran(page).locator('th[data-colonne="en_jeu"] .tri')).toContainText('En jeu / an dernier prix');
-  await expect(ecran(page).locator('th[data-colonne="en_jeu_moyen"] .tri')).toContainText('En jeu / an prix moyen');
+  expect((await ecran(page).locator('thead th .tri').allInnerTexts()).join(' ')).not.toContain('En jeu');
+  await expect(ecran(page).locator('th[data-colonne="en_jeu"] .tri')).toContainText('Surcoût sur un an dernier prix');
+  await expect(ecran(page).locator('th[data-colonne="en_jeu_moyen"] .tri')).toContainText('Surcoût sur un an prix moyen');
   await expect(ecran(page).locator('th[data-colonne="en_jeu_moyen"] .tri')).not.toContainText('mois');
   await ecran(page).locator('th[data-colonne="en_jeu_moyen"] .bouton-info').click();
   await expect(page.getByText(/prix moyen sur 12 mois/).first()).toBeVisible();
@@ -1129,9 +1129,9 @@ test('R4 en-têtes : plus de sur-titre « En jeu sur un an » ; deux colonnes «
   for (const menu of ['replie', 'elargi']) {
     if (menu === 'elargi') await elargirMenu(page);
     await verifierEntetes(page);
-    for (const col of ['en_jeu', 'en_jeu_moyen']) { // C9 : le titre tient sur DEUX lignes au plus (« En jeu / an » puis « dernier prix » / « prix moyen »)
+    for (const col of ['en_jeu', 'en_jeu_moyen']) { // C9 : le titre tient sur TROIS lignes au plus (« Surcoût sur un an », nom plus long, sur deux lignes, puis « dernier prix » / « prix moyen »)
       const lignesTitre = await ecran(page).locator(`th[data-colonne="${col}"] .tri`).evaluate((el) => { const tops = new Set(); const w = document.createTreeWalker(el, NodeFilter.SHOW_TEXT); for (let n = w.nextNode(); n; n = w.nextNode()) { if (!n.textContent.trim()) continue; const r = document.createRange(); r.selectNodeContents(n); for (const x of r.getClientRects()) if (x.width > 0) tops.add(Math.round(x.top)); } return tops.size; });
-      expect(lignesTitre, `titre de ${col} sur deux lignes au plus (menu ${menu})`).toBeLessThanOrEqual(2);
+      expect(lignesTitre, `titre de ${col} sur trois lignes au plus (menu ${menu})`).toBeLessThanOrEqual(3);
     }
     const mesurerChevauchement = () => ecran(page).locator('thead').evaluate((thead) => { // C9 : aucun texte d'en-tête ne recouvre celui d'une autre colonne
       const boites = []; const w = document.createTreeWalker(thead, NodeFilter.SHOW_TEXT);
@@ -1531,7 +1531,7 @@ test('NS8b vue des notes en panne (500) : la table s’affiche, aucune note, auc
   await capturer(page, info, 'NS8-lecture-en-panne');
 });
 
-test('NS9 ligne des titres : le texte en haut (deux lignes au plus), et l’entonnoir et le ⓘ sur UNE même ligne du bas, à 2 px près, menu replié ET élargi, avec les textes agrandis de 12 %', async ({ page }, info) => {
+test('NS9 ligne des titres : le texte en haut (deux lignes au plus, trois pour « Surcoût sur un an »), et l’entonnoir et le ⓘ sur UNE même ligne du bas, à 2 px près, menu replié ET élargi, avec les textes agrandis de 12 %', async ({ page }, info) => {
   await poserBase(page);
   await ouvrirEcran(page);
   const mesurer = () => ecran(page).locator('thead').evaluate((thead) => {
@@ -1548,7 +1548,7 @@ test('NS9 ligne des titres : le texte en haut (deux lignes au plus), et l’ento
     const tous = [...m.entonnoirsBas, ...m.infosBas];
     expect(Math.max(...tous) - Math.min(...tous), `tous les entonnoirs et les ⓘ ont le même bas (menu ${menu})`).toBeLessThanOrEqual(2);
     for (const t of m.textes) {
-      expect(t.lignes, `« ${t.nom} » sur deux lignes au plus (menu ${menu})`).toBeLessThanOrEqual(2);
+      expect(t.lignes, `« ${t.nom} » : trop de lignes (menu ${menu})`).toBeLessThanOrEqual(/^surcoût/i.test(t.nom) ? 3 : 2);
       expect(t.bas, `« ${t.nom} » reste au-dessus de la ligne des icônes (menu ${menu})`).toBeLessThanOrEqual(m.hautIcones + 1);
     }
     const hauts = m.textes.map((t) => t.haut);
@@ -1562,4 +1562,22 @@ test('NS9 ligne des titres : le texte en haut (deux lignes au plus), et l’ento
   await page.addStyleTag({ content: '.tableau-negociations thead .tri { zoom: 1.12; }' });
   await verifier('elargi +12 %');
   await capturer(page, info, 'NS9-titres-menu-elargi');
+});
+
+test('N33 écran Négociations : en-têtes, fenêtre « Filtres » et export disent « Surcoût sur un an », « En jeu » n’est plus écrit', async ({ page }) => {
+  await poserBase(page);
+  await ouvrirEcran(page);
+  await expect(ecran(page).locator('th[data-colonne="en_jeu"] .tri')).toContainText('Surcoût sur un an dernier prix');
+  await expect(ecran(page)).not.toContainText(/en jeu/i);
+  await page.screenshot({ path: fileURLToPath(new URL('./captures/vue-negociations/N33-surcout.png', import.meta.url)), animations: 'disabled' });
+  const [telechargement] = await Promise.all([page.waitForEvent('download'), ecran(page).locator('[data-action="exporter-negociations"]').click()]);
+  const fichier = await readFile(await telechargement.path(), 'utf8');
+  expect(fichier).toContain('Surcoût sur un an : au dernier prix');
+  expect(fichier).not.toMatch(/En jeu/);
+  await ecran(page).locator('[data-action="filtres"]').click();
+  const filtres = page.locator('.dialogue-filtres');
+  await expect(filtres).toContainText('Surcoût sur un an : au prix moyen');
+  await expect(filtres).not.toContainText(/en jeu/i);
+  await filtres.getByText('Surcoût sur un an : au prix moyen').scrollIntoViewIfNeeded();
+  await filtres.screenshot({ path: fileURLToPath(new URL('./captures/vue-negociations/N33-surcout-filtres.png', import.meta.url)), animations: 'disabled' });
 });

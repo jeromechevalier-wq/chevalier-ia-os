@@ -1844,7 +1844,7 @@ test('C9-1 bande de l’écart en rouge à partir de 5 % (le seuil de Prix et ha
   await capturer(page, info, 'C9-1-bande-verte');
 });
 
-test('Q3-5 cellule « Écart » : rouge à +10 %, pas rouge à +4,9 % (coefficient tapé) ; cellule « En trop / an » : le chiffre de la base, « Article fournisseur décoché… » pour une ligne décochée', async ({ page }) => {
+test('Q3-5 cellule « Écart » : rouge à +10 %, pas rouge à +4,9 % (coefficient tapé) ; cellule « Surcoût sur un an » : le chiffre de la base, « Article fournisseur décoché… » pour une ligne décochée', async ({ page }) => {
   await ouvrirEcran(page, { tables: { ...DONNEES_COURBE(), v_hausses_cartes: CARTES_BASE() } });
   await ouvrirGroupe(page);
   await courbePrete(page);
@@ -1877,7 +1877,7 @@ test('C9-2 surcoût sur un an au même volume du groupe lu dans la base (somme d
   // Un coefficient tapé différent de celui enregistré : la base ne le connaît pas encore : G1.
   await carteFenetre(page, 'a8').locator('[data-role="assoc-coef"]').fill('2');
   await expect(texte).toHaveText('Surcoût sur un an : se calculera après « Enregistrer »');
-  // Q3-5 : la même raison dans la cellule « En trop / an » de la ligne (– ⓘ), le chiffre revient avec la base.
+  // Q3-5 : la même raison dans la cellule « Surcoût sur un an » de la ligne (– ⓘ), le chiffre revient avec la base.
   const cEnTrop = carteFenetre(page, 'a1').locator('[data-role="cellule-en-trop"]');
   await expect(cEnTrop.locator('[data-role="info"]')).toHaveAttribute('aria-label', /Se calculera après « Enregistrer »/);
   expect(await appels(page)).toEqual([]);
@@ -2370,4 +2370,15 @@ test('CS-25 la vue de calcul (047) ne répond pas : la bande garde « ≈ 2 800 
   await expect(texteSurcout(page)).toBeVisible(); // repli : la ligne d'avant, pas les deux montants
   await expect(montantsBande(page)).toBeHidden();
   await expect(infoGroupe(page)).toBeHidden();
+});
+
+test('N33 fenêtre « Groupe » : la colonne s’appelle « Surcoût sur un an »', async ({ page }) => {
+  await ouvrirEcran(page, { tables: { ...DONNEES_COURBE(), v_hausses_cartes: CARTES_BASE() } });
+  await ouvrirGroupe(page);
+  await courbePrete(page);
+  const entetes = fenetre(page).locator('thead th');
+  await expect(entetes.filter({ hasText: 'Surcoût sur un an' })).toHaveCount(1);
+  await expect(entetes.filter({ hasText: 'En trop' })).toHaveCount(0);
+  await entetes.first().scrollIntoViewIfNeeded();
+  await fenetre(page).screenshot({ path: fileURLToPath(new URL('./captures/vue-negociations/N33-surcout-groupe.png', import.meta.url)), animations: 'disabled' });
 });
