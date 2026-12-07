@@ -35,6 +35,45 @@ export const BULLES_FACTURE = Object.freeze({
   delai: 'Aucune facture validée ce mois : pas de délai à calculer.',
 });
 
+// ---------------------------------------------------------------- facture venue du Courrier : « Lecture en cours » ou « Pas lue » (décision du propriétaire, 07/12/2026)
+// Une pièce triée « Facture » dans Courrier est d'abord rangée VIDE (scan `courriel:courrier`, extraction_erreur « lecture non branchée »), puis lue par l'IA côté serveur (quelques minutes ;
+// la routine passe toutes les 2 minutes). Le même chemin sert à « + Facture » par notre moteur. Tant que la lecture n'a rien rendu, la vue `factures` montre ce scan d'origine : c'est lui qui porte la marque ci-dessous. Dès que la
+// lecture écrit son scan `lecture:courrier` (lu ou en erreur), il devient le scan affiché et la marque disparaît : l'écran n'a RIEN à lire de plus et rien ne change pour une facture
+// lue ou ajoutée par un autre chemin. « En cours » ne dure jamais pour toujours : après DELAI_LECTURE_DIFFEREE_MS, ou si la facture est déjà décidée ou archivée (le serveur ne lit plus
+// une facture décidée), l'écran dit « Pas lue ».
+export const MARQUE_LECTURE_DIFFEREE = 'lecture non branchée';
+/** 8 h : le serveur essaie au plus 3 fois (attentes de 8 minutes, 1 heure puis 6 heures), puis écrit un scan en erreur. NON MESURÉ avec le vrai service. */
+export const DELAI_LECTURE_DIFFEREE_MS = 8 * 60 * 60 * 1000;
+/** Passé 15 minutes, on ne promet plus « une à deux minutes » : l'essai suivant peut attendre des heures. */
+export const DELAI_LECTURE_RETARDEE_MS = 15 * 60 * 1000;
+export const TEXTES_LECTURE_DIFFEREE = Object.freeze({
+  enCours: 'Lecture en cours',
+  pasLue: 'Pas lue',
+  bulleEnCours: 'Lecture en cours : le contenu de cette facture arrive en une à deux minutes (un peu plus si beaucoup de factures arrivent ensemble). Recharge la page pour le voir.',
+  bulleRetardee: 'Lecture en cours, mais retardée : la lecture sera retentée toute seule dans les prochaines heures.',
+  phraseRetardee: 'Lecture en cours, mais retardée : la lecture sera retentée toute seule dans les prochaines heures. Tu peux aussi regarder le PDF.',
+  bullePasLue: 'Pas lue : la lecture automatique de cette facture n’a pas abouti. Regarde le PDF et complète-la à la main.',
+  bullePasLueDecidee: 'Pas lue : cette facture a été décidée avant d’être lue, elle ne sera plus lue. Le PDF reste consultable.',
+  phraseEnCours: 'Lecture en cours : les informations de cette facture arrivent dans une à deux minutes. Recharge la page pour les voir.',
+  phrasePasLue: 'Cette facture n’a pas été lue : la lecture automatique n’a pas abouti. Regarde le PDF et complète-la à la main.',
+});
+
+/**
+ * L'état de lecture d'une facture venue du Courrier : null (pas concernée : lue, ou arrivée par un autre chemin), sinon { etat: 'en_cours' | 'pas_lue', libelle, bulle, phrase }.
+ * Seule la marque du scan d'origine dit « venue du Courrier et pas encore lue » ; sans date d'arrivée on ne peut pas borner l'attente : « Pas lue », jamais « en cours » sans fin.
+ */
+export function lecturePasFinie(f, maintenant = Date.now()) {
+  if (!f || f.extraction_erreur !== MARQUE_LECTURE_DIFFEREE) return null;
+  const T = TEXTES_LECTURE_DIFFEREE;
+  const decidee = f.statut !== 'a_valider' || !!f.archivee_le;
+  const arrivee = Date.parse(f.created_at ?? '');
+  const enCours = !decidee && Number.isFinite(arrivee) && maintenant - arrivee < DELAI_LECTURE_DIFFEREE_MS;
+  if (enCours && maintenant - arrivee >= DELAI_LECTURE_RETARDEE_MS) return { etat: 'en_cours', libelle: T.enCours, bulle: T.bulleRetardee, phrase: T.phraseRetardee };
+  return enCours
+    ? { etat: 'en_cours', libelle: T.enCours, bulle: T.bulleEnCours, phrase: T.phraseEnCours }
+    : { etat: 'pas_lue', libelle: T.pasLue, bulle: decidee ? T.bullePasLueDecidee : T.bullePasLue, phrase: T.phrasePasLue };
+}
+
 /** Euros d'une facture ou d'un avoir : un avoir s'affiche en négatif (−100,00 €). */
 export const eurosFacture = (n, f) => euros(montantSigne(n, f));
 
@@ -332,7 +371,7 @@ export function pastillesCarte(f) {
   const p = [];
   if (f.statut === 'acceptee' && f.acceptee_malgre_alerte) p.push({ libelle: 'Acceptée malgré alerte', ton: 'attention' });
   if (f.statut === 'a_valider') {
-    if (f.extraction_erreur === 'lecture non branchée') p.push({ libelle: 'Lecture en attente', ton: 'attention' }); // pas encore lue (arrière-plan)
+    if (lecturePasFinie(f)) { /* « Lecture en cours » / « Pas lue » : badge posé par l'écran (avec son ⓘ) */ }
     else if (f.extraction_erreur) p.push({ libelle: 'Lecture impossible', ton: 'retard' });
     else {
       if (!f.fournisseur?.trim() || f.montant_ttc === null || f.montant_ttc === undefined) p.push({ libelle: 'Informations manquantes', ton: 'attention' });

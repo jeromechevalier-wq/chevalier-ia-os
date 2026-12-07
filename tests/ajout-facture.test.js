@@ -10,9 +10,8 @@ import { creerClientIA } from '../functions/src/base/lecture-factures/client-ia.
 import { creerServiceLecture, ATTENTES_ESSAIS_MINUTES, DELAIS_IA_ROUTINE, BUDGET_ROUTINE_MS, DELAI_ESSAI_MINUTES } from '../functions/src/base/lecture-courrier.js';
 import { creerActions } from '../js/os/actions-metier.js';
 import { envoyerFacture } from '../js/modules/achatsfactures/upload.js';
-import { pastillesCarte } from '../js/modules/achatsfactures/logique.js';
+import { lecturePasFinie, DELAI_LECTURE_DIFFEREE_MS } from '../js/modules/achatsfactures/logique.js';
 import { recevoirPieceCourrier, MESSAGES_ACHATS_COURRIER } from '../functions/src/base/achats-pont-courrier.js';
-import { problemeLecture } from '../js/modules/achatsfactures/controles.js';
 import { creerAssistantAchats } from '../functions/src/base/assistant-achats.js';
 import { pdf } from './_pdf-essai.js';
 
@@ -156,8 +155,15 @@ describe('Écran « + Facture »', () => {
     assert.equal(await creer('https://base.exemple.test', async () => { const e = new Error('Action inconnue.'); e.code = 'action_inconnue'; throw e; }).deposerFacture({}), null);
   });
 
-  test('une facture pas encore lue est « Lecture en attente », pas « Lecture impossible »', () => {
-    assert.deepEqual(pastillesCarte({ statut: 'a_valider', extraction_erreur: 'lecture non branchée' }).map((p) => p.libelle), ['Lecture en attente']);
+  test('une facture ajoutée pas encore lue est « Lecture en cours », puis retardée après 15 minutes (plus de « une à deux minutes »)', () => {
+    const f = { statut: 'a_valider', extraction_erreur: 'lecture non branchée', created_at: '2026-12-07T10:00:00Z' };
+    const a = lecturePasFinie(f, Date.parse('2026-12-07T10:05:00Z'));
+    const b = lecturePasFinie(f, Date.parse('2026-12-07T12:00:00Z'));
+    assert.deepEqual([a.libelle, b.libelle], ['Lecture en cours', 'Lecture en cours']);
+    assert.match(a.phrase, /une à deux minutes/);
+    assert.match(b.phrase, /retardée/);
+    assert.doesNotMatch(b.phrase, /minutes/);
+    assert.ok(DELAI_LECTURE_DIFFEREE_MS > ATTENTES_ESSAIS_MINUTES.reduce((t, n) => t + n, 0) * 60_000);
   });
 });
 
@@ -303,10 +309,4 @@ describe('Corrections après relecture', () => {
 
   test('essais espacés : 8 minutes, 1 heure, 6 heures', () => assert.deepEqual([...ATTENTES_ESSAIS_MINUTES], [8, 60, 360]));
 
-  test('« revenir dans quelques minutes » seulement pour une fiche à valider récente', () => {
-    const f = { extraction_erreur: 'lecture non branchée', statut: 'a_valider', created_at: '2026-12-07T10:00:00Z' };
-    const t = Date.parse('2026-12-07T10:05:00Z');
-    assert.match(problemeLecture(f, t), /quelques minutes/);
-    for (const x of [{ ...f, statut: 'acceptee' }, { ...f, created_at: '2026-12-06T10:00:00Z' }]) assert.equal(problemeLecture(x, t), 'Pas encore lue');
-  });
 });

@@ -3,14 +3,14 @@
 // Recopié de l'appli d'origine : les règles et les messages ne changent pas. UNE différence voulue : l'identité du destinataire attendu (nom, SIREN, SIRET, mots de l'adresse)
 // n'est PAS écrite dans ce fichier (dépôt public, aucune donnée d'un client) : elle est donnée par l'appelant (`identite`). Sans elle, le contrôle « Destinataire »
 // est « indisponible » (gris, jamais vert) avec une phrase qui le dit.
-import { dateFr } from './logique.js';
+import { dateFr, lecturePasFinie } from './logique.js';
 
 const euros = (n) => n.toLocaleString('fr-FR', { style: 'currency', currency: 'EUR' });
 
 // ---------- Outils ----------
 
 /** Minuscules, sans accents, sans ponctuation. */
-export const normaliser = (s) => s.normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim();
+export const normaliser = (s) => String(s ?? '').normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim();
 
 /** Clé de Luhn (utilisée par les SIRET). */
 export function luhnValide(chiffres) {
@@ -87,10 +87,11 @@ export const PHRASE_SIRET_ESSAI = 'Fournisseur de test : annuaire non consulté'
 export function controleSiret(x, essai = false) {
   const base = { id: 'siret', titre: 'SIRET du fournisseur' };
   if (!x) return { ...base, etat: 'indisponible', phrase: 'Facture non analysée' };
-  const siret = x.fournisseur.siret?.replace(/\s/g, '') ?? '';
+  if (!x.fournisseur) return { ...base, etat: 'indisponible', aConfirmer: true, phrase: 'Fournisseur non lu' };
+  const siret = String(x.fournisseur.siret ?? '').replace(/\s/g, '');
   if (!siret) {
     // La loi exige le SIREN, pas le SIRET : un SIREN valide seul est une alerte (agence pas identifiée), aucun numéro lisible est une anomalie.
-    const sirenBrut = (x.fournisseur.siren ?? '').replace(/\D/g, '');
+    const sirenBrut = String(x.fournisseur.siren ?? '').replace(/\D/g, '');
     if (sirenDe(x)) return { ...base, etat: 'alerte', phrase: 'SIREN seul : agence à vérifier' };
     if (sirenBrut) return { ...base, etat: 'anomalie', phrase: `SIREN ${sirenBrut} invalide` };
     return { ...base, etat: 'anomalie', phrase: 'Ni SIREN ni SIRET sur la facture' };
@@ -152,8 +153,8 @@ export function factureDeFournisseurEssai(f, essais) {
 // ---------- 4. Doublon ----------
 /** SIREN du fournisseur : les 9 premiers chiffres d'un SIRET de 14 chiffres, sinon le SIREN de 9 chiffres ; la clé de Luhn doit être bonne ; null sinon (un SIRET à 13 chiffres ne donne rien). Même règle que la base (migration 008). */
 export function sirenDe(x) {
-  const siret = (x?.fournisseur.siret ?? '').replace(/\D/g, '');
-  const siren = (x?.fournisseur.siren ?? '').replace(/\D/g, '');
+  const siret = String(x?.fournisseur?.siret ?? '').replace(/\D/g, '');
+  const siren = String(x?.fournisseur?.siren ?? '').replace(/\D/g, '');
   const candidat = siret.length === 14 ? siret.slice(0, 9) : siren.length === 9 ? siren : null;
   return candidat && luhnValide(candidat) ? candidat : null;
 }
@@ -162,7 +163,7 @@ export function sirenDe(x) {
  *  zéros de tête retirés seulement si le numéro est entièrement numérique. « A-1 » ≠ « A1 », « 2026-1-12 » ≠ « 2026-11-2 », « 0012 » = « 12 ». null si vide.
  *  Même règle que la base (migration 008). */
 export function numeroNormalise(n) {
-  let v = (n ?? '').replace(/[^A-Za-z0-9]+/g, '-').replace(/^-+|-+$/g, '').toUpperCase();
+  let v = String(n ?? '').replace(/[^A-Za-z0-9]+/g, '-').replace(/^-+|-+$/g, '').toUpperCase();
   if (/^[0-9]+$/.test(v)) v = v.replace(/^0+/, '') || '0';
   return v || null;
 }
@@ -204,7 +205,7 @@ const LONGUEUR_IBAN = {
 
 /** IBAN normalisé : majuscules, sans espaces ni ponctuation ; null si vide. Même règle que la base (migration 007). */
 export function normaliserIban(v) {
-  const n = (v ?? '').toUpperCase().replace(/[^A-Z0-9]/g, '');
+  const n = String(v ?? '').toUpperCase().replace(/[^A-Z0-9]/g, '');
   return n || null;
 }
 
@@ -429,12 +430,9 @@ export function controleLignes(f, lignes) {
 }
 
 /** Message qui explique pourquoi la lecture automatique n'a rien donné (null si tout va bien). */
-export function problemeLecture(f, maintenant = Date.now()) {
-  // La promesse « quelques minutes » seulement pour une fiche à valider arrivée depuis peu : une fiche décidée ne sera plus lue, et après une panne l'essai suivant attend des heures.
-  if (f.extraction_erreur === 'lecture non branchée') {
-    const recente = f.statut === 'a_valider' && maintenant - Date.parse(f.created_at ?? '') < 15 * 60_000;
-    return recente ? 'Pas encore lue : revenir dans quelques minutes' : 'Pas encore lue';
-  }
+export function problemeLecture(f) {
+  const pasFinie = lecturePasFinie(f);
+  if (pasFinie) return pasFinie.phrase;
   if (f.extraction_erreur === 'pdf_trop_gros') return 'PDF trop gros : non lu';
   if (f.extraction_erreur) return 'Lecture automatique en échec';
   if (!f.extraction) return 'Facture non analysée';
