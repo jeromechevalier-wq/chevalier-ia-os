@@ -10,7 +10,7 @@ export const RAISONS_MONTANT = Object.freeze({
   apres: 'Pas de prix récent sur la période',
   quantite: 'Quantité annuelle inconnue : pas d’achat sur la période',
   convenu: 'Prix convenu non noté',
-  sansResultat: 'Négociation terminée sans résultat noté',
+  sansResultat: 'Terminé sans résultat noté',
   nonLu: 'Montant pas disponible pour l’instant : les prix n’ont pas pu être lus',
 });
 export const TEXTE_COLONNE_VIDE = 'Aucun fournisseur';
