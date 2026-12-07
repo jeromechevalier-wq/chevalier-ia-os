@@ -462,3 +462,14 @@ test('P6.19 interrupteur livré (allumé), SANS crochet : `liste` = la page à v
   expect(await hash(page)).toBe('#/achatsfactures/liste/archivees');
   await capture(page, 'P6.19-interrupteur-livre');
 });
+
+test('2 extraction réduite : l’onglet d’un fournisseur sans fiche ouvre la facture et « Créer la fiche »', async ({ page }) => {
+  const extraction = { date: '2026-11-20', iban: null, numero: 'FQ-100', echeance: null, total_ht: 100, total_ttc: 120, total_tva: 20, fournisseur: { nom: 'Ferronnerie du Verdon', siren: null, siret: null } };
+  await demarrer(page, { options: { retouches: { a12: { extraction, fournisseur_siren: null } } } });
+  await versLaListe(page);
+  await cliquerLigne(page, 'a12');
+  await expect(page.locator('[data-action="accepter"]')).toBeVisible();
+  await sousOnglet(page, 'Fiche fournisseur').click();
+  await page.locator('[data-action="creer-fiche"]').click();
+  await expect(page.getByRole('dialog')).toBeVisible();
+});

@@ -10,7 +10,7 @@ const euros = (n) => n.toLocaleString('fr-FR', { style: 'currency', currency: 'E
 // ---------- Outils ----------
 
 /** Minuscules, sans accents, sans ponctuation. */
-export const normaliser = (s) => s.normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim();
+export const normaliser = (s) => String(s ?? '').normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim();
 
 /** Clé de Luhn (utilisée par les SIRET). */
 export function luhnValide(chiffres) {
@@ -79,10 +79,11 @@ export const PHRASE_SIRET_ESSAI = 'Fournisseur de test : annuaire non consulté.
 export function controleSiret(x, essai = false) {
   const base = { id: 'siret', titre: 'SIRET du fournisseur' };
   if (!x) return { ...base, etat: 'indisponible', phrase: 'Analyse non disponible pour cette facture.' };
-  const siret = x.fournisseur.siret?.replace(/\s/g, '') ?? '';
+  if (!x.fournisseur) return { ...base, etat: 'indisponible', aConfirmer: true, phrase: 'Le fournisseur n’a pas pu être lu sur la facture.' };
+  const siret = String(x.fournisseur.siret ?? '').replace(/\s/g, '');
   if (!siret) {
     // La loi exige le SIREN, pas le SIRET : un SIREN valide seul est une alerte (agence pas identifiée), aucun numéro lisible est une anomalie.
-    const sirenBrut = (x.fournisseur.siren ?? '').replace(/\D/g, '');
+    const sirenBrut = String(x.fournisseur.siren ?? '').replace(/\D/g, '');
     if (sirenDe(x)) return { ...base, etat: 'alerte', phrase: 'La facture ne donne que le SIREN : l’agence du fournisseur n’est pas identifiée avec certitude, choisis-la ou confirme-la.' };
     if (sirenBrut) return { ...base, etat: 'anomalie', phrase: `Le SIREN ${sirenBrut} n’est pas valide (numéro impossible).` };
     return { ...base, etat: 'anomalie', phrase: 'Aucun SIREN ni SIRET du fournisseur trouvé sur la facture.' };
@@ -116,9 +117,10 @@ export function controleDestinataire(x, identite = null) {
     return (identite.noms ?? []).some((c) => normaliser(c) === n);
   };
   const d = x.destinataire;
-  const siren = d.siren?.replace(/\D/g, '') || (d.siret ? d.siret.replace(/\D/g, '').slice(0, 9) : '');
-  const siret = d.siret?.replace(/\D/g, '') ?? '';
-  if (siret === identite.siret || (siren === identite.siren && !siret)) return { ...base, etat: 'ok', phrase: `Le numéro (${siret || siren}) est bien celui de ${identite.nom}.` };
+  if (!d) return { ...base, etat: 'indisponible', phrase: 'Le destinataire n’a pas pu être lu sur la facture.' };
+  const siret = String(d.siret ?? '').replace(/\D/g, '');
+  const siren = String(d.siren ?? '').replace(/\D/g, '') || siret.slice(0, 9);
+  if ((siret && siret === identite.siret) || (siren === identite.siren && !siret)) return { ...base, etat: 'ok', phrase: `Le numéro (${siret || siren}) est bien celui de ${identite.nom}.` };
   if (siren === identite.siren) return { ...base, etat: 'ok', phrase: `Le SIREN ${siren} est bien celui de ${identite.nom}.` };
   if (siren) return { ...base, etat: 'anomalie', phrase: `Le destinataire a un autre numéro (${siret || siren}) : ${d.nom ?? 'nom non lu'}.` };
   const nomOk = !!d.nom && estNomConnu(d.nom);
@@ -142,8 +144,8 @@ export function factureDeFournisseurEssai(f, essais) {
 // ---------- 4. Doublon ----------
 /** SIREN du fournisseur : les 9 premiers chiffres d'un SIRET de 14 chiffres, sinon le SIREN de 9 chiffres ; la clé de Luhn doit être bonne ; null sinon (un SIRET à 13 chiffres ne donne rien). Même règle que la base (migration 008). */
 export function sirenDe(x) {
-  const siret = (x?.fournisseur.siret ?? '').replace(/\D/g, '');
-  const siren = (x?.fournisseur.siren ?? '').replace(/\D/g, '');
+  const siret = String(x?.fournisseur?.siret ?? '').replace(/\D/g, '');
+  const siren = String(x?.fournisseur?.siren ?? '').replace(/\D/g, '');
   const candidat = siret.length === 14 ? siret.slice(0, 9) : siren.length === 9 ? siren : null;
   return candidat && luhnValide(candidat) ? candidat : null;
 }
@@ -152,7 +154,7 @@ export function sirenDe(x) {
  *  zéros de tête retirés seulement si le numéro est entièrement numérique. « A-1 » ≠ « A1 », « 2026-1-12 » ≠ « 2026-11-2 », « 0012 » = « 12 ». null si vide.
  *  Même règle que la base (migration 008). */
 export function numeroNormalise(n) {
-  let v = (n ?? '').replace(/[^A-Za-z0-9]+/g, '-').replace(/^-+|-+$/g, '').toUpperCase();
+  let v = String(n ?? '').replace(/[^A-Za-z0-9]+/g, '-').replace(/^-+|-+$/g, '').toUpperCase();
   if (/^[0-9]+$/.test(v)) v = v.replace(/^0+/, '') || '0';
   return v || null;
 }
@@ -194,7 +196,7 @@ const LONGUEUR_IBAN = {
 
 /** IBAN normalisé : majuscules, sans espaces ni ponctuation ; null si vide. Même règle que la base (migration 007). */
 export function normaliserIban(v) {
-  const n = (v ?? '').toUpperCase().replace(/[^A-Z0-9]/g, '');
+  const n = String(v ?? '').toUpperCase().replace(/[^A-Z0-9]/g, '');
   return n || null;
 }
 
