@@ -188,7 +188,8 @@ const propre = async (loc) => (await loc.innerText()).replace(/[  ]/g, ' ').repl
 test('N1 menu : « Négociations » juste sous « Hausses de prix », nombre jaune compté par la base (4), visible menu replié ET menu élargi, le clic ouvre l\'écran et allume l\'entrée', async ({ page }, info) => {
   await poserBase(page, { aTraiter: 4 });
   await connecter(page, undefined, { route: 'tableauachats/tableau' });
-  const entree = page.locator('.menu .menu-entree', { hasText: 'Négociations' });
+  const entree = page.locator('.menu .menu-entree[data-chemin="achatsfournisseurs/liste/negociations"]'); // le nombre jaune (06/12/2026 : l'entrée « Négociations » ouvre la liste des fournisseurs)
+  const ancien = page.locator('.menu .menu-entree[data-chemin="tableauachats/negociations"]'); // l'ancien écran garde son entrée le temps des essais
   // Menu replié (le menu de départ, 1440 x 900) : l'icône et le nombre jaune sont là, « Tous les articles » aussi (mêmes entrées que le menu élargi, 02/12/2026).
   await expect(page.locator('.coquille[data-menu="replie"]')).toHaveCount(1);
   await expect(entree).toBeVisible();
@@ -199,13 +200,13 @@ test('N1 menu : « Négociations » juste sous « Hausses de prix », nombre jau
   await capturer(page, info, 'N1-menu-replie');
   await elargirMenu(page);
   const entrees = page.locator('.menu .menu-entree > .menu-texte');
-  await expect(entrees.filter({ hasText: /^(Hausses de prix|Négociations)$/ })).toHaveText(['Hausses de prix', 'Négociations']);
+  await expect(entrees.filter({ hasText: /^(Hausses de prix|Négociations|Négociations \(ancien écran\))$/ })).toHaveText(['Hausses de prix', 'Négociations', 'Négociations (ancien écran)']);
   await expect(entree.locator('[data-role="compteur-menu"]')).toContainText('4');
   await expect(page.locator('.menu .menu-entree[data-chemin="achatsarticles/liste"]')).toBeVisible();
   await capturer(page, info, 'N1-menu-elargi');
-  await entree.click();
+  await ancien.click();
   await expect(page.getByRole('heading', { name: 'Négociations', level: 1 })).toBeVisible();
-  await expect(entree).toHaveAttribute('aria-current', 'page');
+  await expect(ancien).toHaveAttribute('aria-current', 'page');
   await capturer(page, info, 'N1-ecran-allume');
 });
 
@@ -213,11 +214,12 @@ test('N1b base sans la vue de 048 : aucun nombre au menu (jamais un faux 0) et l
   await poserBase(page, { negociations: undefined });
   await page.addInitScript(() => { window.__mode.negociations = undefined; });
   await connecter(page, undefined, { route: 'tableauachats/tableau' });
-  const entree = page.locator('.menu .menu-entree', { hasText: 'Négociations' });
+  const entree = page.locator('.menu .menu-entree[data-chemin="achatsfournisseurs/liste/negociations"]'); // le nombre jaune (06/12/2026 : l'entrée « Négociations » ouvre la liste des fournisseurs)
+  const ancien = page.locator('.menu .menu-entree[data-chemin="tableauachats/negociations"]'); // l'ancien écran garde son entrée le temps des essais
   await expect(entree).toBeVisible();
   await attendreCalme(page);
   await expect(entree.locator('[data-role="compteur-menu"]:visible')).toHaveCount(0);
-  await entree.click();
+  await ancien.click();
   await expect(ecran(page).locator('[data-etat="vide"]')).toContainText('Aucune négociation pour l’instant.');
   await capturer(page, info, 'N1b-sans-vue');
 });
@@ -960,9 +962,10 @@ test('E7 plus aucune ligne de contestation dans la table : l\'écran ne lit plus
 test('E8 le nombre jaune du menu « Négociations » = les négociations à traiter (3) ; il baisse sans recharger après un résultat noté (2)', async ({ page }, info) => {
   await poserBase(page);
   await connecter(page, undefined, { route: 'tableauachats/tableau' });
-  const entree = page.locator('.menu .menu-entree', { hasText: 'Négociations' });
+  const entree = page.locator('.menu .menu-entree[data-chemin="achatsfournisseurs/liste/negociations"]'); // le nombre jaune (06/12/2026 : l'entrée « Négociations » ouvre la liste des fournisseurs)
+  const ancien = page.locator('.menu .menu-entree[data-chemin="tableauachats/negociations"]'); // l'ancien écran garde son entrée le temps des essais
   await expect(entree.locator('[data-role="compteur-menu"]')).toContainText('3');
-  await entree.click();
+  await ancien.click();
   await expect(lignes(page).first()).toBeVisible();
   await ligne(page, 'dn-sable').locator('[data-action="noter-resultat"]').click();
   const f = page.locator('.dialogue-resultat');

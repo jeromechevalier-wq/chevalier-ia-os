@@ -253,3 +253,7 @@ Liste vivante : `.github/A-FAIRE.md` (parties « modules Achats »). En bref :
 - application Factures : modifier le nom, le SIREN, l'adresse et l'e-mail d'un fournisseur depuis sa fiche (aucune action serveur n'existe pour cela), historique d'IBAN avec « changé par qui », modification d'un article ; le bâtiment du village et le menu ouvrent encore la liste, pas l'appli.
 
 Le rapport de fin de chantier est dans `docs/reprise-prochaine-session.md`.
+
+## Entrée « Négociations » du menu : la liste des fournisseurs filtrée (06/12/2026)
+
+L'entrée « Négociations » ouvre la liste des fournisseurs filtrée « Négociations en cours » (`achatsfournisseurs/liste/negociations`), avec la colonne « En négociation » (nombre d'articles à négocier ou en discussion ; trait et « en retard » quand un article l'est), reprise dans l'export. L'ancien écran reste joignable par « Négociations (ancien écran) » le temps des essais.

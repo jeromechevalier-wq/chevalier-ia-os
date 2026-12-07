@@ -22,7 +22,7 @@ const MODULES = [
   { id: 'achatsfactures', route: 'achatsfactures/liste', menu: 'Toutes les factures', titre: 'Factures' },
   { id: 'tableauachats', route: 'tableauachats/tableau', menu: 'Tableau de bord des achats', titre: 'Tableau de bord des achats' },
 ];
-const MENU_ACHATS = ['Factures à contrôler', 'BL et factures à rapprocher bientôt', 'Hausses de prix', 'Négociations', 'Articles à rapprocher', 'Fournisseurs', 'Chantiers', 'Tous les articles', 'Toutes les factures', 'Tableau de bord des achats'];
+const MENU_ACHATS = ['Factures à contrôler', 'BL et factures à rapprocher bientôt', 'Hausses de prix', 'Négociations', 'Négociations (ancien écran)', 'Articles à rapprocher', 'Fournisseurs', 'Chantiers', 'Tous les articles', 'Toutes les factures', 'Tableau de bord des achats'];
 // Plus aucune coquille : chaque module Achats a son écran et son propre fichier de tests ; ce fichier ne garde que ce que les modules ont en commun (menu, accès, Réglages).
 const etat = (page) => page.locator('[data-role="achats-etat"]');
 

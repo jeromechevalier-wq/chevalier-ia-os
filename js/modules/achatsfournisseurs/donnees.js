@@ -12,6 +12,8 @@ import { lireEssais } from '../achatscommun/essai.js';
 import { attendreNomsCourts } from '../achatscommun/noms-courts.js';
 import { lireSurcoutFournisseurs } from '../achatscommun/surcout-fournisseurs-donnees.js';
 import { VUE_FACTURES_FOURNISSEURS } from '../achatscommun/negociation-fournisseur-donnees.js';
+import { lireTotauxNegociations, VUE_NEGOCIATIONS, vueAbsente } from '../achatscommun/negociations-donnees.js';
+import { negociationsParFournisseur } from './logique.js';
 
 export const VUE_A_VERIFIER = 'fournisseurs_a_verifier';
 export const TABLE_CONFIRMATIONS = 'ibans_confirmes';
@@ -111,5 +113,30 @@ export async function lireFacturesDepense() {
   } catch (e) {
     console.warn('Fournisseurs : total dépensé indisponible', e?.code ?? e?.message);
     return 'panne';
+  }
+}
+
+/**
+ * Colonne « En négociation » (PR 1 du chantier « Négociations », 06/12/2026) : le nombre d'articles à négocier ou en discussion de chaque fournisseur (v_negociations_totaux, la lecture de la fiche)
+ * et s'il y en a un en retard (v_negociations, colonne `en_retard` : la règle de l'ancien écran, jamais recalculée ici). Map identifiant du fournisseur → { nombre, enRetard } (voir
+ * `negociationsParFournisseur`), vide quand aucun fournisseur n'est en négociation ; null si la lecture des nombres échoue. La lecture du retard est facultative : si elle échoue, les
+ * nombres restent et le trait de retard manque. Lue À PART, après l'affichage de la liste, comme le surcoût. Ne lève JAMAIS d'erreur. Lecture seule : aucune migration, aucune porte.
+ */
+export async function lireNegociationsFournisseurs(client) {
+  try {
+    await connexionPrete();
+    const c = client ?? clientBase();
+    const totaux = await lireTotauxNegociations(c);
+    // La vue rend toujours sa ligne « total », même sans négociation : sans elle, la vue est absente ou refusée, ce qui n'est pas « aucune négociation ».
+    if (totaux.espace === null) return null;
+    let lignes = null;
+    try {
+      const r = await c.lire(VUE_NEGOCIATIONS, { colonnes: ['decision_id', 'fournisseur_id', 'etat', 'en_retard'], filtres: [['etat', 'eq', 'a_negocier']], tri: ['decision_id'] });
+      lignes = r && !r.tronque ? (r.lignes ?? []) : null;
+    } catch (e) { if (!vueAbsente(e)) console.warn('Fournisseurs : retard des négociations indisponible', e?.code ?? e?.message); }
+    return negociationsParFournisseur(totaux.parFournisseur, lignes);
+  } catch (e) {
+    console.warn('Fournisseurs : négociations indisponibles', e?.code ?? e?.message);
+    return null;
   }
 }

@@ -62,7 +62,11 @@ test('3 C8-3 « Hausses de prix » : le nombre de hausses À TRAITER (compté pa
 
 test('3b « Négociations » (négociation des hausses, PR B1) : sous « Hausses de prix », nombre jaune des négociations à traiter (compté par la base), route exacte, coche verte à 0', () => {
   const e = entree('Négociations');
-  assert.equal(e.chemin, 'tableauachats/negociations');
+  assert.equal(e.chemin, 'achatsfournisseurs/liste/negociations'); // 06/12/2026 : la liste des fournisseurs filtrée « Négociations en cours »
+  // L'ancien écran garde son entrée le temps des essais, sous un autre libellé et sans nombre (un seul sur les deux).
+  const ancien = entree('Négociations (ancien écran)');
+  assert.equal(ancien.chemin, 'tableauachats/negociations');
+  assert.equal(ancien.compteur, undefined);
   assert.equal(e.icone, 'handshake');
   assert.equal(e.compteur.couleur, 'jaune');
   assert.equal(e.compteur.cle, 'achats.negociations-a-traiter');

@@ -241,15 +241,15 @@ test('B4-5b total sans montant : « – ⓘ » (la bulle dit pourquoi) puis le �
 
 test('B4-6 la liste et la fiche s’affichent d’abord : le cadre dit « Lecture des négociations… » puis se remplit sur place, une seule lecture par vue', async ({ page }, info) => {
   await poserBase(page);
-  await page.addInitScript(() => { const f = window.__accesBase.fetchImpl; window.__accesBase.fetchImpl = async (u, i) => { if (String(u).includes('/v_negociations?') || String(u).endsWith('/v_negociations')) await new Promise((r) => { window.__liberer = r; }); return f(u, i); }; });
+  await page.addInitScript(() => { const f = window.__accesBase.fetchImpl; window.__accesBase.fetchImpl = async (u, i) => { if (String(u).includes('/v_negociations?') || String(u).endsWith('/v_negociations')) await new Promise((r) => { (window.__attentes ??= []).push(r); }); return f(u, i); }; window.__liberer = () => (window.__attentes ?? []).splice(0).forEach((r) => r()); });
   await ouvrirFiche(page, NOM_A);
   await expect(page.locator('[data-role="fiche-titre"]')).toHaveText(NOM_A);
   await expect(cadre(page).locator('[data-role="negociation-lecture"]')).toHaveText('Lecture des négociations…');
   await page.evaluate(() => window.__liberer());
   await expect(lignesCadre(page)).toHaveCount(2);
   const lectures = await page.evaluate(() => window.__lectures);
-  expect(lectures.v_negociations).toBe(1);
-  expect(lectures.v_negociations_totaux).toBe(1);
+  expect(lectures.v_negociations).toBe(2); // une pour la colonne « En négociation » de la liste (06/12/2026), une pour le cadre de la fiche
+  expect(lectures.v_negociations_totaux).toBe(2); // idem
   expect(lectures.v_hausses_calcul_surcout).toBe(1);
   expect(lectures.v_td_fournisseurs_factures).toBe(2); // une pour la colonne « Total dépensé » de la liste, une pour les lettres du cadre de la fiche
   await capturer(page, info, 'B4-6-lecture-puis-cadre');

@@ -3,7 +3,7 @@ import { h, icone, toast } from '../../os/ui.js';
 import { dateJourFichier, fournisseursDepuis, lignesIban } from './logique.js';
 import { periodeAchats } from '../achatscommun/periode.js';
 import { fournisseursCsv, nomFichierFournisseurs, TEXTE_RIEN_A_EXPORTER } from './csv.js';
-import { lireFournisseurs, lireSurcouts, lireFacturesDepense } from './donnees.js';
+import { lireFournisseurs, lireSurcouts, lireFacturesDepense, lireNegociationsFournisseurs } from './donnees.js';
 import { totauxDepenses, valeurTotal } from './logique.js';
 
 /** Télécharge un texte comme fichier CSV (aucun envoi : le fichier est fabriqué dans le navigateur). */
@@ -17,15 +17,15 @@ export function telechargerCsv(nom, contenu) {
 }
 
 /** Exporte les lignes données (la liste affichée) : renvoie true si le fichier est parti. `surcouts` : { lues, ligneDe, periodeMois } (idée 33 ; sans lecture : « pas disponible pour l'instant »). */
-export function exporterLignes(lignes, surcouts = null, totaux = null) {
+export function exporterLignes(lignes, surcouts = null, totaux = null, negociations = null) {
   if (!lignes.length) return false;
-  telechargerCsv(nomFichierFournisseurs(dateJourFichier()), fournisseursCsv(lignes, surcouts, totaux));
+  telechargerCsv(nomFichierFournisseurs(dateJourFichier()), fournisseursCsv(lignes, surcouts, totaux, negociations));
   return true;
 }
 
 /** Lit tous les fournisseurs et fabrique le fichier de sauvegarde, sans le télécharger : { nom, contenu, message, nombre }. Lève l'erreur de lecture.
  *  Sert au bouton ci-dessous ET à la sauvegarde complète des achats (.zip) : même contenu, mêmes colonnes, jamais de coordonnées bancaires. */
-export async function fichierFournisseurs({ lire = lireFournisseurs, lireSurcout = lireSurcouts, lireDepenses = lireFacturesDepense } = {}) {
+export async function fichierFournisseurs({ lire = lireFournisseurs, lireSurcout = lireSurcouts, lireDepenses = lireFacturesDepense, lireNegociations = lireNegociationsFournisseurs } = {}) {
   const { file, confirmations, faux, fournisseurs: fiches, message, nomsCourts = null } = await lire();
   const fournisseurs = fournisseursDepuis(lignesIban(file, confirmations, faux), fiches, nomsCourts);
   // Idée 33 : le surcoût part avec la sauvegarde, lu À PART : un échec (vue absente, panne) ne fait jamais échouer la sauvegarde, les colonnes disent « pas disponible pour l'instant ».
@@ -34,13 +34,16 @@ export async function fichierFournisseurs({ lire = lireFournisseurs, lireSurcout
   // Total dépensé (toutes les factures acceptées, sans période : une sauvegarde est complète ; seul le CSV de l'écran suit la période de l'écran) : lu à part aussi, un échec laisse la colonne vide avec sa remarque.
   let totaux = { lus: false };
   try { const f = await lireDepenses(); if (Array.isArray(f)) { const t = totauxDepenses(f); totaux = { lus: true, valeurDe: (x) => valeurTotal(t, x.fournisseurId) }; } } catch { totaux = { lus: false }; }
-  return { nom: nomFichierFournisseurs(dateJourFichier()), contenu: fournisseursCsv(fournisseurs, surcouts, totaux), message: message || '', nombre: fournisseurs.length };
+  // Articles en négociation : lus à part aussi, un échec laisse la colonne vide avec sa remarque.
+  let negociations = { lues: false };
+  try { const n = await lireNegociations(); if (n instanceof Map) negociations = { lues: true, valeurDe: (x) => n.get(String(x.fournisseurId))?.nombre ?? 0 }; } catch { negociations = { lues: false }; }
+  return { nom: nomFichierFournisseurs(dateJourFichier()), contenu: fournisseursCsv(fournisseurs, surcouts, totaux, negociations), message: message || '', nombre: fournisseurs.length };
 }
 
 /** Réglages > Achats > Sauvegarde : lit tous les fournisseurs dans la base de l'espace puis télécharge le fichier. `lire` se remplace dans les tests. Renvoie true si le fichier est parti. */
-export async function exporterFournisseurs({ lire = lireFournisseurs, lireSurcout = lireSurcouts, lireDepenses = lireFacturesDepense } = {}) {
+export async function exporterFournisseurs({ lire = lireFournisseurs, lireSurcout = lireSurcouts, lireDepenses = lireFacturesDepense, lireNegociations = lireNegociationsFournisseurs } = {}) {
   try {
-    const { nom, contenu, message, nombre } = await fichierFournisseurs({ lire, lireSurcout, lireDepenses });
+    const { nom, contenu, message, nombre } = await fichierFournisseurs({ lire, lireSurcout, lireDepenses, lireNegociations });
     if (!nombre) { toast(TEXTE_RIEN_A_EXPORTER); return false; }
     telechargerCsv(nom, contenu);
     toast(message ? `Sauvegarde téléchargée. ${message}` : 'Sauvegarde téléchargée');
