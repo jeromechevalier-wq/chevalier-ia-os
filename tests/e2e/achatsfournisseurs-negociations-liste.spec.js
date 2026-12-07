@@ -32,6 +32,8 @@ const JOURNAL = [
 /** `mode` : 'ok' | 'vide' (aucune négociation ni hausse) | 'panne', 'panne-discussions', 'panne-a-decider' (500) | 'absente' | 'retenue' (attend `window.__liberer()`) | 'sans-journal'. */
 async function poserBase(page, mode = 'ok') {
   await ecrireDocument('base_parametres/connexion', CONNEXION());
+  // Depuis le Kanban (07/12/2026), la vue « Négociations » s'ouvre en cartes : ces tests portent sur « Liste » (choix retenu de la personne). Le Kanban a son propre fichier.
+  await page.addInitScript(() => { localStorage.setItem('chevalier-os.vue.achatsfournisseurs.negociations', 'liste'); });
   await page.addInitScript(([fournisseurs, negos, m, journal, aDecider]) => {
     const lignesNeg = m === 'vide' ? [] : negos;
     const hausses = m === 'vide' ? [] : aDecider;
