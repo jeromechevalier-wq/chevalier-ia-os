@@ -57,9 +57,11 @@ export function texteCorps(texte) {
  * La clé de dédoublonnage (spec §2.4, F12) : { cle, type }. Calculée sur le corps COMPLET (avant la coupe), jamais sur les 2 000 caractères gardés.
  * `pieces` : liste de { nom, taille } (taille en octets). Rend toujours 64 caractères hexadécimaux minuscules (contrainte de la base).
  */
-export function calculerCle({ messageId, objet, expediteurBrut, dateEntete, corps, pieces }) {
+export function calculerCle({ messageId, objet, expediteurBrut, dateEntete, corps, pieces, brutIllisible = null }) {
   const contenu = sha256(JSON.stringify([String(objet ?? ''), String(expediteurBrut ?? ''), String(dateEntete ?? ''), String(corps ?? ''),
-    (pieces ?? []).map((p) => [String(p?.nom ?? ''), Number(p?.taille ?? 0)])]));
+    (pieces ?? []).map((p) => [String(p?.nom ?? ''), Number(p?.taille ?? 0)]),
+    // PR 5 : un e-mail illisible n'a ni objet ni corps : sans l'empreinte du fichier brut, deux e-mails illisibles auraient la même clé (le second serait perdu).
+    ...(Buffer.isBuffer(brutIllisible) ? [sha256(brutIllisible)] : [])]));
   const mid = String(messageId ?? '').trim();
   if (!mid) return { cle: contenu, type: 'empreinte' };
   return { cle: sha256(`${mid}\n${contenu}`), type: 'message_id' };
@@ -147,7 +149,7 @@ export function creerServiceCourrier({ ouvrirConnexion, lireConfiguration, lireM
     const dateCourriel = dateEntete(c.dateCourriel, maintenant);
     const { cle, type } = calculerCle({
       messageId: c.messageId, objet: c.objet, expediteurBrut: c.expediteurBrut, dateEntete: dateCourriel ?? '',
-      corps: c.corps, pieces: pieces.map((p) => ({ nom: p?.nom, taille: tailleReelle(p) ?? 0 })),
+      corps: c.corps, pieces: pieces.map((p) => ({ nom: p?.nom, taille: tailleReelle(p) ?? 0 })), brutIllisible: c.illisible === true ? c.brut : null,
     });
     // D'abord LIRE (aucun fichier écrit) : la boîte existe-t-elle ? l'e-mail est-il déjà déposé ? Une boîte inconnue ou un e-mail déjà là n'écrit rien nulle part.
     const { boiteId, deja } = await acces.dansTransaction(config, appelant, true, async (cx) => {
