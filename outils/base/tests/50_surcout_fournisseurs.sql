@@ -26,6 +26,8 @@
 -- 052 (« À négocier », 03/12/2026) refait ces vues et fonctions à son tour : 052-revenir d'abord, pour repartir de la base de 051 (le comportement avec 052 est prouvé par le test 53).
 -- 053 (note de suivi, 03/12/2026) a refait la garde de decisions_hausses : 053-revenir d'abord (052-revenir refuse tant que 053 est là).
 -- 060 (« À négocier » sur tout article, 06/12/2026) a refait decider_hausse : 060-revenir d'abord, pour repartir de la base d'avant 060.
+-- 065 (règle d'état des négociations) a refait v_hausses_etat : 065-revenir d'abord.
+\ir ../scripts/065-revenir.sql
 \ir ../scripts/063-revenir.sql
 \ir ../scripts/060-revenir.sql
 \ir ../scripts/053-revenir.sql

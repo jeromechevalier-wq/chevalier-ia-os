@@ -20,6 +20,8 @@ grant select on jour to public;
 grant select, insert, update on p54 to public;
 
 -- 060 (« À négocier » sur tout article, 06/12/2026) a refait decider_hausse : 060-revenir d'abord (ce test rejoue 052 puis 053, qui remettent le texte de 052).
+-- 065 (règle d'état des négociations) a refait v_hausses_etat : 065-revenir d'abord.
+\ir ../scripts/065-revenir.sql
 \ir ../scripts/063-revenir.sql
 \ir ../scripts/060-revenir.sql
 -- L'état de départ (053 installée), pour X1 (rejeu) et X3 (retour arrière).

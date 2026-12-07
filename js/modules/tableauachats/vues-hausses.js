@@ -48,7 +48,7 @@ export function idsDeLaVue(v, ids, lectures = {}) {
     const liste = [...(ids ?? [])];
     if (!vv) return new Set();
     if (vv.id === 'tous') return new Set(liste);
-    if (vv.id === 'a-traiter') { const t = aTraiter(lectures?.aTraiter ?? null, lectures?.hausses ?? null); return new Set(liste.filter((id) => t.has(id))); }
+    if (vv.id === 'a-traiter') { const t = aTraiter(lectures?.aTraiter ?? null, lectures?.hausses ?? null, lectures?.negociations ?? null); return new Set(liste.filter((id) => t.has(id))); }
     const etats = etatsDesArticles(liste, lectures?.hausses ?? null, lectures?.negociations ?? null);
     const cible = vv.criteres.etat; // « À négocier » = 'a_negocier', « En discussion » = 'en_discussion'
     return new Set(liste.filter((id) => etats.get(id) === cible));

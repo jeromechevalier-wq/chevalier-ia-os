@@ -283,7 +283,7 @@ test('12 Prix et hausses : une ligne par groupe (article interne) avec « N arti
   await ouvrir(page);
   await allerPrixTout(page);
   const tableau = panneau(page, 'prix').locator('[data-role="articles"]');
-  await expect(tableau.locator('thead th')).toHaveText(['Article interne', 'Dépense ▼', 'Moins cher', 'Plus cher', 'Écart', 'Var.', 'État']); // A87 : trois colonnes de plus ; R2 (03/12/2026) : « État »
+  await expect(tableau.locator('thead th > button:not(.bouton-info)')).toHaveText(['Article interne', 'Dépense ▼', 'Moins cher', 'Plus cher', 'Écart', 'Var.', 'État']); // A87 : trois colonnes de plus ; R2 (03/12/2026) : « État »
   await expect(tableau.locator('tbody tr').first()).toHaveAttribute('data-groupe', 'art:art-beton'); // la plus grosse dépense en haut (3 300 €)
   await expect(tableau.locator('tbody tr').nth(1)).toHaveAttribute('data-groupe', 'ref:ref-rond');
   await expect(tableau.locator('tbody tr').nth(1)).toContainText('2 235 €'); // 1 650 € + 585 €

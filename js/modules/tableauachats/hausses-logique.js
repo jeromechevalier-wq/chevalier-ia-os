@@ -5,6 +5,8 @@ import { formater } from './formats.js';
 import { filtresParDefaut, dateJourFichier } from './filtrage.js';
 import { moisAvant, periodeAchats } from '../achatscommun/periode.js';
 import { arrondiSurcout } from '../achatscommun/ecarts.js';
+import { negociationOuverte } from '../achatscommun/etat-articles.js';
+import { negociationDe } from '../achatscommun/negociations-lignes.js';
 import { pastilleEtat as pastilleEtatDiscussion, discussionDeNegociation } from '../achatscommun/a-negocier.js';
 import { prixEnvoye, memePrix, jourParis, jjmm, prenomDe, parQui } from '../achatscommun/qui-quand.js';
 
@@ -105,10 +107,12 @@ export function etatZone({ hausse, carte, filtres, moi = '', ouvert = false, t =
     if (!memeCarte()) return { genre: 'filtres', phrase: null, pastille: aussiAcceptee };
     return { genre: 'negocier_seul', phrase: TEXTE_NEGOCIER_SANS_HAUSSE, actuelle: pastille?.decision === 'a_negocier' ? 'a_negocier' : null, pastille: aussiAcceptee };
   }
-  if (!hausse.a_traiter && pastille && !ouvert) return { genre: 'pastille', pastille };
-  const phrase = phraseRetour(hausse, carte?.unite ?? '', negociation);
-  if (!memeCarte()) return { genre: 'filtres', phrase, pastille: hausse.a_traiter ? null : pastille };
-  return { genre: 'boutons', phrase, actuelle: hausse.a_traiter ? null : hausse.decision };
+  // Règle d'état (065) : une négociation ouverte n'est jamais « à décider », même si la base d'avant 065 le dit encore (même règle que la colonne « État »).
+  const aDecider = hausse.a_traiter && !(hausse.decision === 'a_negocier' && negociationOuverte(negociation));
+  if (!aDecider && pastille && !ouvert) return { genre: 'pastille', pastille };
+  const phrase = aDecider ? phraseRetour(hausse, carte?.unite ?? '', negociation) : null;
+  if (!memeCarte()) return { genre: 'filtres', phrase, pastille: aDecider ? null : pastille };
+  return { genre: 'boutons', phrase, actuelle: aDecider ? null : hausse.decision };
 }
 
 /** Texte de la pastille : « À négocier · par toi le 30/11 » (le lien « changer » est ajouté par l'écran). */
@@ -133,10 +137,11 @@ export const aNegocier = (hausses) => new Set((hausses ?? []).filter((x) => !x.a
  * Plan C8 (dessin validé, point 1) : « À décider » (pastille de la barre) : les articles de v_hausses_a_traiter (en hausse, sans décision à jour, Poids € A : le MÊME
  * nombre que le compteur du menu), moins ceux décidés depuis la lecture (leur ligne de v_hausses_etat n'est plus « à décider »). `ids` : null si la vue est illisible.
  */
-export function aTraiter(ids, hausses) {
+export function aTraiter(ids, hausses, negociations = null) {
   if (!ids) return new Set();
   const etats = new Map((hausses ?? []).map((x) => [x.article_fournisseur_id, x]));
-  return new Set([...ids].filter((id) => etats.get(id)?.a_traiter !== false));
+  const ouverte = (id) => etats.get(id)?.decision === 'a_negocier' && negociationOuverte(negociationDe(negociations ?? [], id, etats.get(id).decision_id ?? null));
+  return new Set([...ids].filter((id) => etats.get(id)?.a_traiter !== false && !ouverte(id)));
 }
 
 /**

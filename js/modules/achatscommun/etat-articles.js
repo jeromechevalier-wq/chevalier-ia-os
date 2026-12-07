@@ -18,15 +18,22 @@ export const CLASSES_ETATS = Object.freeze({
 });
 const ETATS_NEGOCIATION_VISIBLES = Object.freeze(['a_negocier', 'en_discussion', 'accord', 'refusee']);
 export const TITRE_COLONNE_ETAT = 'État';
+/** Le ⓘ de la colonne « État » (règle d'état, migration 065). */
+export const INFO_COLONNE_ETAT = `Un article ne revient « ${MOTS_ETATS.a_traiter} » que s'il est en hausse sur la période.`;
+
+/** Négociation OUVERTE : « À négocier » ou « En discussion » (aucun résultat en cours, décision pas remplacée). `neg` : negociationDe, ou rien. */
+export const negociationOuverte = (neg) => Boolean(neg) && !neg.terminee_sans_resultat && (neg.etat_discussion === 'a_negocier' || neg.etat_discussion === 'en_discussion');
 
 /**
  * L'état d'UN article. `hausse` : sa ligne de v_hausses_etat (ou rien) ; `neg` : sa négociation en cours (negociationDe), ou rien.
+ *  0. une négociation OUVERTE : son état, JAMAIS « À décider », même si le prix a remonté (décision du 06/12/2026) : le même résultat avec la vue d'avant 065 et celle de 065 ;
  *  1. en hausse et à décider (aucune décision à jour) : « À décider » ;
- *  2. une négociation lisible (À négocier, En discussion, Accord obtenu, Refusée) : son état, même si l'article n'est plus en hausse (la carte garde alors sa pastille de résultat) ;
+ *  2. une négociation terminée lisible (Accord obtenu, Refusée) : son état, même si l'article n'est plus en hausse (la carte garde alors sa pastille de résultat) ;
  *  3. une décision : « Prix accepté » (article en hausse) ou « À négocier » (en hausse ou non, 060) (base sans la migration 052 : pas de négociation lue, la décision de la carte suffit) ;
  *  4. sinon rien (pas de hausse, pas de décision : case vide, ce n'est pas une donnée manquante).
  */
 export function etatArticle(hausse, neg) {
+  if (negociationOuverte(neg)) return neg.etat_discussion;
   if (hausse?.en_hausse === true && hausse.a_traiter === true) return 'a_traiter';
   if (neg && !neg.terminee_sans_resultat && ETATS_NEGOCIATION_VISIBLES.includes(neg.etat_discussion)) return neg.etat_discussion;
   if (hausse?.en_hausse === true && hausse.a_traiter === false && hausse.decision === 'acceptee') return 'accepte';
