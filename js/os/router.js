@@ -83,6 +83,11 @@ export function surAdresseRemplacee(rappel) {
 // Route d'où l'on vient (sans le préfixe du client), pour qu'un écran puisse proposer « Retour » : '' tant qu'on n'a pas changé de page (ouverture directe, rechargement).
 // Une redirection (naviguer avec `remplacer`) ne compte pas : la page qu'elle remplace n'a jamais été « vue ».
 let remplacement = false;
+let dernierEstUnRemplacement = false;
+/** Le changement d'adresse en cours est-il une redirection (naviguer avec `remplacer`) ? À lire depuis un écouteur de « hashchange » posé après celui du routeur. */
+export function estUnRemplacement() {
+  return dernierEstUnRemplacement;
+}
 let routeAvant = '';
 let routeDeSuivi = typeof location === 'undefined' ? '' : routeCourante();
 
@@ -193,6 +198,7 @@ if (typeof window !== 'undefined') {
   window.addEventListener('hashchange', () => {
     const maintenant = routeCourante();
     if (!remplacement) routeAvant = routeDeSuivi;
+    dernierEstUnRemplacement = remplacement;
     remplacement = false;
     routeDeSuivi = maintenant;
   });

@@ -305,19 +305,17 @@ html[data-mode-test] .zone { box-shadow: inset 0 0 0 3px var(--attention); }
 .bandeau-ordinateur-fermer:hover { background: var(--survol); }
 html.avec-bandeau-ordinateur body { padding-top: var(--h-bandeau-ordinateur); }
 html.avec-bandeau-ordinateur .menu { top: var(--h-bandeau-ordinateur); }
-html.avec-bandeau-ordinateur { --h-collant-page: var(--h-bandeau-ordinateur); } /* en-têtes de tableau : remis à 0 dans .zone-tableau (css/crm.css) */
+html.avec-bandeau-ordinateur { --h-bandeaux: var(--h-bandeau-ordinateur); --h-collant-page: var(--h-bandeau-ordinateur); } /* en-têtes de tableau : remis à 0 dans .zone-tableau (css/crm.css) */
 /* Barres collantes (position: sticky ; top: 0) : elles s'arrêtent sous le bandeau au défilement (liste tenue à jour : git grep -n "sticky" -- css). */
-html.avec-bandeau-ordinateur :is(.barre-outils, .barre-devis, .af-haut, .af-focus-haut, .barre-haut) { top: var(--h-bandeau-ordinateur); }
-html.avec-bandeau-ordinateur .examiner-pdf { top: calc(var(--h-bandeau-ordinateur) + var(--h-barre-outils) + var(--esp-4)); }
+html.avec-bandeau-ordinateur :is(.af-haut, .af-focus-haut, .barre-haut) { top: var(--h-bandeau-ordinateur); }
 html.avec-bandeau-ordinateur :is(.coquille, .zone) { min-height: calc(100dvh - var(--h-bandeau-ordinateur)); }
 /* Serveur de test (PR 2, 06/12/2026, spec « environnement-test », E1) : bandeau permanent, non fermable, bleu d'information (le mode test orange reste distinct) ; jamais sur la production.
    Fixé en haut ; la page, le menu et les barres collantes sont décalés de sa hauteur (mêmes règles que le bandeau « ordinateur »). */
 .bandeau-serveur-test { position: fixed; top: 0; left: 0; right: 0; z-index: 60; box-sizing: border-box; height: var(--h-bandeau-serveur-test); display: flex; align-items: center; justify-content: center; padding: 0 var(--esp-6); background: color-mix(in srgb, var(--info) 38%, var(--panneau)); color: var(--texte); border-bottom: 2px solid var(--info); font-weight: var(--poids-moyen); text-align: center; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 html.avec-bandeau-serveur-test body { padding-top: var(--h-bandeau-serveur-test); }
 html.avec-bandeau-serveur-test .menu { top: var(--h-bandeau-serveur-test); }
-html.avec-bandeau-serveur-test { --h-collant-page: var(--h-bandeau-serveur-test); } /* en-têtes de tableau : remis à 0 dans .zone-tableau (css/crm.css) */
-html.avec-bandeau-serveur-test :is(.barre-outils, .barre-devis, .af-haut, .af-focus-haut, .barre-haut) { top: var(--h-bandeau-serveur-test); }
-html.avec-bandeau-serveur-test .examiner-pdf { top: calc(var(--h-bandeau-serveur-test) + var(--h-barre-outils) + var(--esp-4)); }
+html.avec-bandeau-serveur-test { --h-bandeaux: var(--h-bandeau-serveur-test); --h-collant-page: var(--h-bandeau-serveur-test); } /* en-têtes de tableau : remis à 0 dans .zone-tableau (css/crm.css) */
+html.avec-bandeau-serveur-test :is(.af-haut, .af-focus-haut, .barre-haut) { top: var(--h-bandeau-serveur-test); }
 html.avec-bandeau-serveur-test :is(.coquille, .zone) { min-height: calc(100dvh - var(--h-bandeau-serveur-test)); }
 .menu-compte { position: relative; display: flex; align-items: center; gap: var(--esp-4); width: 100%; padding: var(--esp-2); min-height: var(--h-menu-compte); white-space: nowrap; border: 0; border-radius: var(--rayon); background: transparent; color: var(--texte); cursor: pointer; text-align: left; font: inherit; }
 .menu-compte { -webkit-tap-highlight-color: transparent; }
@@ -432,7 +430,7 @@ html.avec-bandeau-serveur-test :is(.coquille, .zone) { min-height: calc(100dvh -
 .page-reglages-menu { max-width: 1120px; }
 .page-tete-reglages { margin-bottom: var(--esp-1); }
 .reglages-corps { display: grid; grid-template-columns: 220px minmax(0, 1fr); gap: var(--esp-9); align-items: start; }
-.reglages-menu { position: sticky; top: calc(var(--h-barre-outils) + 16px); display: flex; flex-direction: column; gap: var(--esp-1); }
+.reglages-menu { position: sticky; top: calc(var(--h-bandeaux, 0px) + var(--h-barres-postes) + 16px); display: flex; flex-direction: column; gap: var(--esp-1); }
 .reglages-menu-bouton { display: none; }
 .reglages-menu-liste { display: flex; flex-direction: column; gap: 2px; }
 .reglages-menu-titre { margin: var(--esp-6) 0 var(--esp-1); padding: 0 var(--esp-4); font-size: var(--fs-micro); font-weight: var(--poids-moyen); letter-spacing: .06em; text-transform: uppercase; color: var(--texte2); }
@@ -663,8 +661,9 @@ html.avec-bandeau-serveur-test :is(.coquille, .zone) { min-height: calc(100dvh -
 
 /* ---------------------------------------------------------------- barre d'outils : recherche globale et bouton "+" */
 
+/* A13 : la recherche n'est plus collée, elle part avec la page. `relative` + z-index : sa liste de suggestions passe au-dessus des onglets (z-index 25). */
 .barre-outils {
-  position: sticky; top: 0; z-index: 25; display: flex; align-items: center; gap: var(--esp-5);
+  position: relative; z-index: 26; display: flex; align-items: center; gap: var(--esp-5);
   height: 60px; padding: 0 27px;
   background: color-mix(in srgb, var(--fond) 88%, transparent); backdrop-filter: blur(10px); -webkit-backdrop-filter: blur(10px);
   border-bottom: 1px solid var(--bordure);
@@ -677,22 +676,29 @@ html.avec-bandeau-serveur-test :is(.coquille, .zone) { min-height: calc(100dvh -
 .bouton-plus:hover { background: var(--accent-survol); transform: scale(1.06); }
 .bouton-plus-mobile, .bouton-recherche-mobile { display: none; }
 @media (max-width: 767px) {
-  .barre-outils { display: none; top: 56px; padding: var(--esp-3) var(--esp-5); height: auto; }
+  .barre-outils { display: none; padding: var(--esp-3) var(--esp-5); height: auto; }
   .coquille.recherche-ouverte .barre-outils { display: flex; }
   .barre-outils .bouton-plus { display: none; }
   .recherche-globale { flex: 1; }
   .bouton-plus-mobile, .bouton-recherche-mobile { display: inline-grid; }
   .bouton-plus-mobile { width: 36px; height: 36px; }
 }
-/* Éditeur de devis : la recherche défile avec la page (elle n'est pas collée), pour laisser la place à la barre d'actions du devis (classe posée par activer() dans shell.js). */
-.coquille.outils-defilent .barre-outils { position: static; }
+/* Éditeur de devis (`outils-defilent`, classe posée par activer() dans shell.js) : les hauteurs « plein écran » ne retirent pas la barre de recherche. */
 /* Hors Accueil, Personnes, Organisations, Affaires et Projets : ni recherche ni « + » en haut (classe posée par activer() dans shell.js ; après les règles ci-dessus pour l'emporter). */
 .coquille.sans-outils, .coquille.outils-defilent { --h-barre-outils: 0px; }
 @media (max-width: 767px) { .coquille { --h-barre-outils: 0px; } }
 .coquille.sans-outils .barre-outils, .coquille.sans-outils .bouton-plus-mobile, .coquille.sans-outils .bouton-recherche-mobile { display: none; }
 
+/* Onglets et sous-onglets collés en haut au défilement, dans un seul conteneur (A13). */
+.barres-collantes { position: sticky; top: var(--h-bandeaux, 0px); z-index: 25; flex: none; background: var(--fond); }
+@media (max-width: 767px) { .barres-collantes { top: calc(var(--h-bandeaux, 0px) + 56px); } } /* sous la barre du haut des fenêtres étroites */
+/* En-têtes de tableau collants dans la page (hors .zone-tableau, qui les remet à 0) : sous le bandeau et les onglets collés. */
+.coquille { --h-collant-page: calc(var(--h-bandeaux, 0px) + var(--h-barres-postes)); }
+/* Sauts automatiques (raccourcis des Réglages, familles et historique du tableau de bord) : la cible s'arrête sous le bandeau et les onglets collés. */
+.coquille :is(.carte-section, [data-raccourci], .td-famille, .td-bloc-historique) { scroll-margin-top: calc(var(--h-bandeaux, 0px) + var(--h-barres-postes) + var(--esp-4)); }
+
 /* ---------------------------------------------------------------- barre des onglets de travail (P5, spec vues-listes-onglets, dessins 6 à 8) */
-/* Tout en haut de la zone, au-dessus du bandeau et du titre ; une seule ligne (jamais collante : six barres collantes à `top: 0` existent déjà) ; ordinateur seulement.
+/* Sous la recherche, au-dessus du bandeau et du titre ; une seule ligne ; collée en haut au défilement avec les sous-onglets (A13, conteneur `.barres-collantes`) ; ordinateur seulement.
    L'onglet actif : trait jaune au-dessus, fond plus clair ET texte plus marqué (la couleur n'est jamais seule). Couleurs : variables du thème, lisibles en clair et en sombre. */
 .barre-postes-cadre {
   display: flex; align-items: stretch; box-sizing: border-box; height: var(--h-barre-postes); flex: none; padding: 0 var(--esp-6); overflow: hidden;
@@ -756,6 +762,7 @@ html.avec-bandeau-serveur-test :is(.coquille, .zone) { min-height: calc(100dvh -
 .coquille.sans-postes { --h-barres-postes: 0px; }
 /* Application de module (mode-appli) : écran en pleine hauteur, la barre est cachée (le magasin continue de suivre les adresses). */
 .coquille.mode-appli .barre-postes-cadre, .coquille.mode-appli .barre-sous-postes-cadre { display: none; }
+.coquille.mode-appli { --h-barres-postes: 0px; }
 /* ---------------------------------------------------------------- champ intelligent */
 
 .champ-intelligent { position: relative; display: block; min-width: 0; flex: 1 1 auto; }

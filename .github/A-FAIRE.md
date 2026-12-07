@@ -4,6 +4,9 @@ Mise à jour : **09/11/2026, nuit « GO NUIT »** (PR 562 à 567) ; avant : **08
 
 - **Courrier PR 7a (03/12/2026) : lecture des factures (`functions/src/base/lecture-factures/`, `outils/lecture-factures/`) : absente chez les clients** (Achats est `seulJerome`, aucune fonction exportée, rien n'est branché). Après fusion : relancer `npm ci --prefix functions` dans le dossier principal (nouvelles bibliothèques `pdfjs-dist` et `fast-xml-parser`).
 
+## Onglets : ancien champ `defilement` à retirer (A13)
+- La hauteur de défilement est retenue par la coque (`js/os/shell.js`, `js/os/postes.js`). Dans les `ecran.js` d'`achatsarticles`, `achatsfournisseurs` et `achatschantiers`, le champ `defilement` de l'état d'onglet et les `conteneur.scrollTop` sont sans effet (c'est la fenêtre qui défile) : à retirer dans une PR qui touche ces écrans, avec les tests de texte qui les lisent.
+
 ## Base : restes de la relecture de la PR 908 (notés le 03/12/2026)
 - **En-têtes « PLAN : pas encore appliquée » encore faux dans des migrations d'avant 047** (repère : `grep -l -i "pas encore appliqu" outils/base/migrations/*.sql` ; 22 fichiers le 03/12/2026, dont 040 à 046). Seul le commentaire d'état de l'en-tête change, jamais le SQL. À corriger dans une PR de la base, après avoir vérifié pour chaque fichier où il est vraiment installé.
 - **En-tête de `outils/base/scripts/050-revenir.sql` à compléter** : dire que `preparer_espaces()` (le remède proposé quand le script refuse) remplace les textes propres à un espace par ceux du modèle.

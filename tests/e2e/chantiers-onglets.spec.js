@@ -6,7 +6,7 @@
 import { fileURLToPath } from 'node:url';
 import { test, expect, connecter, ecrireDocument } from './outils.js';
 import { FICHE, poserFauxReseau } from './_faux-reseau-factures-onglets.js';
-import { premiereLigneVisible } from './_premiere-ligne.js';
+import { premiereLigneVisible, premiereLigneSousLesOnglets } from './_premiere-ligne.js';
 
 const DOSSIER = fileURLToPath(new URL('./captures/chantiers-onglets/', import.meta.url));
 const capture = (page, nom, options = {}) => page.screenshot({ path: `${DOSSIER}${nom}.png`, animations: 'disabled', ...options });
@@ -550,4 +550,16 @@ test('M2 l’onglet d’un chantier, et une facture ouverte dedans, allument « 
   await expect(page.locator('[data-action="accepter"], [data-role="facture"]').first()).toBeVisible();
   await expect(entree(page, 'achatschantiers/liste')).toHaveAttribute('aria-current', 'page');
   await expect(entree(page, 'achatsfactures/liste')).not.toHaveAttribute('aria-current', 'page');
+});
+
+test('9 (A13) après défilement, fiche chantier : la première ligne des factures reliées reste entièrement visible sous les onglets collés', async ({ page }) => {
+  await demarrer(page);
+  await page.setViewportSize({ width: 1280, height: 360 });
+  await versLaListe(page);
+  await carte(page, 'c1').locator('.carte-titre').click();
+  await attendreFiche(page);
+  const bloc = page.locator(`${FICHE_CH} [data-role="bloc-factures-reliees"]`);
+  await expect(bloc.locator('tbody tr[data-facture]')).toHaveCount(3);
+  await premiereLigneSousLesOnglets(page, bloc.locator('table'), 'fiche chantier');
+  await capture(page, 'A13-9-fiche-chantier', { clip: { x: 0, y: 0, width: 900, height: 700 } });
 });
