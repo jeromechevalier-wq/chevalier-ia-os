@@ -87,10 +87,11 @@
 .controle-explique p { margin: var(--esp-1) 0; }
 .dialogue-controles .dialogue-corps { max-height: 70vh; overflow-y: auto; }
 .actions-decision { display: flex; flex-wrap: wrap; gap: var(--esp-3); margin-top: var(--esp-3); }
-/* Décision d'une facture : trois cadres (Chantier, Agence, Ta décision), dessin validé le 05/12/2026. Couleurs : variables du thème seulement (clair et sombre). */
+/* Décision d'une facture : trois cadres (Ta décision, Chantier, Agence), dessins validés les 05/12 et 07/12/2026. Couleurs : variables du thème seulement (clair et sombre). */
 .cadres-decision { display: flex; flex-direction: column; gap: var(--esp-5); min-width: 0; }
 .cadre-decision { gap: var(--esp-4); }
 .cadre-decision > h2 { margin: 0; }
+.cadre-decision .actions-decision { margin-top: 0; }
 .badge-cadre { padding: 2px var(--esp-3); border: 1px solid var(--bordure-forte); border-radius: 999px; color: var(--texte2); font-size: var(--fs-micro); font-weight: var(--poids-normal); line-height: 1.4; }
 .cadre-decision .bloc-champ { margin: 0; }
 .cadre-decision .aide, .cadre-decision .erreur { margin: 0; }

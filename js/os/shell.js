@@ -183,9 +183,9 @@ export function monterCoquille(racine, compte, { surDeconnexion, apis = new Map(
         titre ? h('div', { class: 'menu-titre-rubrique menu-texte', 'aria-hidden': 'true' }, titre) : null);
       for (const e of liste) {
         if (e.bientot) {
-          // « Bientôt » : visible dès aujourd'hui, grisé, sans adresse (rien à ouvrir) ; ce n'est pas un lien, il ne prend pas le focus du clavier.
-          const s = h('span', { class: 'menu-entree menu-entree-bientot', 'aria-disabled': 'true', dataset: { infobulle: `${e.libelle} (bientôt)`, role: 'entree-bientot' } },
-            icone(e.icone), h('span', { class: 'menu-texte' }, e.libelle), ' ', h('span', { class: 'menu-compteur menu-compteur-gris menu-bientot' }, 'bientôt')); // l'espace (invisible dans la ligne flexible) sépare les deux mots pour la lecture
+          // « À venir » : visible dès aujourd'hui, grisé, sans adresse (rien à ouvrir) ; ce n'est pas un lien, il ne prend pas le focus du clavier.
+          const s = h('span', { class: 'menu-entree menu-entree-bientot', 'aria-disabled': 'true', dataset: { infobulle: `${e.libelle} (à venir)`, role: 'entree-bientot' } },
+            icone(e.icone), h('span', { class: 'menu-texte' }, e.libelle), ' ', h('span', { class: 'menu-compteur menu-compteur-gris menu-bientot' }, 'à venir')); // l'espace (invisible dans la ligne flexible) sépare les deux mots pour la lecture
           section.append(s);
           continue;
         }

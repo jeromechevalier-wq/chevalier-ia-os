@@ -203,7 +203,7 @@ test('P8.12 le nom d’une vue : vide, déjà celui d’une vue fournie ou d’u
   const enregistrer = fenetre(page).getByRole('button', { name: 'Enregistrer' });
   await enregistrer.click();
   await expect(erreur).toHaveText('Donne un nom à la vue.');
-  await fenetre(page).getByLabel('Nom de la vue').fill('  à contrôler ');
+  await fenetre(page).getByLabel('Nom de la vue').fill('  nouvelles factures ');
   await enregistrer.click();
   await expect(erreur).toHaveText('Une vue fournie porte déjà ce nom : choisis un autre nom.');
   await fenetre(page).getByLabel('Nom de la vue').fill('mes urgences');
@@ -214,7 +214,7 @@ test('P8.12 le nom d’une vue : vide, déjà celui d’une vue fournie ou d’u
   expect((await appelsPreferences(page)).filter((a) => a.fonction !== 'lister_preferences_personnes')).toEqual([]);
   await fenetre(page).getByRole('button', { name: 'Annuler' }).click();
   await expect(fenetre(page)).toHaveCount(0);
-  await expect(titre(page)).toContainText('À contrôler');
+  await expect(titre(page)).toContainText('Nouvelles factures');
 });
 
 test('P8.13 retirer une de mes vues : corbeille, confirmation, la vue quitte « Mes vues » (retirée par la porte) et le titre redevient celui de la vue fournie', async ({ page }) => {
@@ -231,7 +231,7 @@ test('P8.13 retirer une de mes vues : corbeille, confirmation, la vue quitte « 
   await boutonVue(page).click();
   await menuVues(page).getByRole('menuitem', { name: 'Retirer la vue : Vue à retirer' }).click();
   await fenetre(page).getByRole('button', { name: 'Retirer' }).click();
-  await expect(titre(page)).toContainText('À contrôler');
+  await expect(titre(page)).toContainText('Nouvelles factures');
   await expect(lignes(page)).toHaveCount(8);
   expect((await appelsPreferences(page)).at(-1)).toEqual({ fonction: 'retirer_preference_personne', corps: { p_genre: 'vue', p_type_liste: 'facture', p_cle: 'Vue à retirer' } });
   expect(await lignesPreferences(page)).toEqual([]);
@@ -294,7 +294,7 @@ test('P8.15 cas vide et donnée manquante : sans préférence, les 8 colonnes, n
   await expect(grisee.getByRole('menuitem', { name: 'Retirer la vue : Vue d’avant' })).toBeVisible(); // elle peut quand même être retirée
   await capturer(page, 'P8.15-vue-grisee');
   await page.keyboard.press('Escape');
-  await expect(titre(page)).toContainText('À contrôler');
+  await expect(titre(page)).toContainText('Nouvelles factures');
 });
 
 test('P8.16 interrupteur éteint : l’ancienne page des Factures ne change pas (ni bouton « Colonnes », ni « Enregistrer… », aucun appel aux préférences)', async ({ page }) => {

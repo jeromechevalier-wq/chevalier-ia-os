@@ -19,7 +19,7 @@ const ids = (l) => l.map((x) => x.id);
 
 test('P2.1 les 4 vues fournies, leur ordre, leurs champs, gelées ; vue inconnue = null ; la vue par défaut existe ; adresse d’une vue', () => {
   assert.deepEqual(VUES_FACTURES.map((v) => v.id), ['a-controler', 'toutes', 'acceptees-malgre-alerte', 'archivees']);
-  assert.deepEqual(VUES_FACTURES.map((v) => v.nom), ['À contrôler', 'Factures', 'Acceptées malgré alerte', 'Archivées']);
+  assert.deepEqual(VUES_FACTURES.map((v) => v.nom), ['Nouvelles factures', 'Factures', 'Acceptées malgré alerte', 'Archivées']);
   assert.equal(TYPE_LISTE_FACTURES, 'facture');
   for (const v of VUES_FACTURES) {
     assert.equal(v.typeListe, 'facture'); assert.equal(v.origine, 'fournie'); assert.equal(v.tri, null);
@@ -35,7 +35,7 @@ test('P2.1 les 4 vues fournies, leur ordre, leurs champs, gelées ; vue inconnue
     { statuts: ['acceptee'], archivees: false, malgreAlerte: true }, { statuts: [], archivees: true, malgreAlerte: null },
   ]);
   assert.deepEqual(VUES_FACTURES.map((v) => v.compteur), [{ cle: 'achats.factures-a-examiner' }, null, null, null]);
-  assert.deepEqual(VUES_FACTURES.map((v) => v.libelleMenu), ['Factures à contrôler', 'Factures', null, null]);
+  assert.deepEqual(VUES_FACTURES.map((v) => v.libelleMenu), ['Nouvelles factures', 'Factures', null, null]);
   assert.equal(vueParId('zzz'), null);
   assert.equal(vueParId('toutes').nom, 'Factures');
   assert.equal(VUE_PAR_DEFAUT, 'a-controler');

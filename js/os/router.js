@@ -69,7 +69,7 @@ export function remplacerAdresse(chemin) {
   history.replaceState(history.state, '', `${location.pathname}${location.search}${cible}`);
   derniereAdresse = cible;
   routeDeSuivi = routeCourante();
-  // L'écran n'est pas relu, mais le menu allume l'entrée de la nouvelle adresse (sinon « Factures à contrôler » resterait allumé et « Toutes les factures » ne ferait rien).
+  // L'écran n'est pas relu, mais le menu allume l'entrée de la nouvelle adresse (sinon « Nouvelles factures » resterait allumé et « Toutes les factures » ne ferait rien).
   for (const rappel of [...abonnesRemplacement]) { try { rappel(routeDeSuivi); } catch (e) { console.warn('adresse remplacée : abonné en erreur', e?.message); } }
 }
 
