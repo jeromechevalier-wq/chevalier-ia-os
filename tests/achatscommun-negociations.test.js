@@ -1,6 +1,7 @@
 // 048 (négociation des hausses, partie 1) : le code commun des négociations (js/modules/achatscommun/negociations.js et negociations-donnees.js), partagé par
 // l'écran (PR B) et l'assistant. Fichier de mots (n'importe que calcul-surcout.js, copié vers functions/partage/ par scripts/preparer-fonctions.js) ; lecteurs testés avec un faux client.
 // Données inventées ; exemples à partir de 100 €.
+import { inactiviteNegociation, plusAncienneInactivite, texteSansNouvelles, detailSansNouvelles } from '../js/modules/achatscommun/negociations.js';
 import { test, describe } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
@@ -17,6 +18,26 @@ import { LECTURES_NAVIGATEUR, LECTURES_ASSISTANT } from '../functions/src/base/p
 const SCRIPT_PREPARER = readFileSync(new URL('../scripts/preparer-fonctions.js', import.meta.url), 'utf8');
 const SOURCE_IMPORTS = SCRIPT_PREPARER.slice(SCRIPT_PREPARER.indexOf('function importsDuFichier('), SCRIPT_PREPARER.indexOf('\n}\n', SCRIPT_PREPARER.indexOf('function importsDuFichier(')) + 2);
 const importsDuFichier = new Function(`${SOURCE_IMPORTS}; return importsDuFichier;`)();
+
+describe('Sans nouvelles depuis : la règle unique', () => {
+  const maintenant = new Date('2026-12-07T12:00:00Z');
+  const r = (decideLe, evenements = []) => inactiviteNegociation({ decideLe, evenements }, maintenant);
+  test('1 le seuil : 30 jours pas encore, 31 jours à relancer', () => {
+    assert.deepEqual([r('2026-11-07').jours, r('2026-11-07').aRelancer, r('2026-11-06').jours, r('2026-11-06').aRelancer], [30, false, 31, true]);
+    assert.equal(texteSansNouvelles(r('2026-11-06')), '⚠ 31 jours · à relancer');
+    assert.equal(texteSansNouvelles(r('2026-11-07')), '30 jours');
+  });
+  test('1 la plus récente de la décision, des contacts et des notes ; un résultat ne compte pas ; jour de Paris', () => {
+    const i = r('2026-10-01', [{ type: 'contact', ecrit_le: '2026-11-17T10:00:00Z' }, { type: 'suivi', ecrit_le: '2026-12-03T23:30:00Z' }, { type: 'resultat', ecrit_le: '2026-12-07T10:00:00Z' }]);
+    assert.deepEqual([i.jours, i.le, i.quoi, detailSansNouvelles(i)], [3, '2026-12-04', 'note', 'dernière note le 04/12']);
+  });
+  test('1 donnée illisible : null, jamais un retard calculé sur une partie', () => {
+    assert.equal(r(null), null);
+    assert.equal(inactiviteNegociation({ decideLe: '2026-10-01', evenements: null }, maintenant), null);
+    assert.equal(r('2026-10-01', [{ type: 'suivi', ecrit_le: 'x' }]), null);
+    assert.equal(plusAncienneInactivite([r('2026-10-01'), null]), null);
+  });
+});
 
 describe('048 : les mots des négociations (fichier pur, copié pour l’assistant)', () => {
   test('NG-C1 les états et leurs libellés (vocabulaire de Jérôme) ; les résultats de la base ; 14 jours', () => {

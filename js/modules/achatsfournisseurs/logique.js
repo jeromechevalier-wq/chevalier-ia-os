@@ -1,6 +1,7 @@
 // Module Achats « Fournisseurs » : règles pures (aucun réseau, aucun écran). Refonte PR A15-2 (29/11/2026) : UNE ligne par fournisseur, l'état de chacun de ses IBAN
 // calculé par LA fonction commune `etatIban` (js/modules/achatsfactures/controles.js), avec les mots du lexique IBAN de docs/consignes-ui.md.
 // « IBAN vérifié » ne veut JAMAIS dire « fournisseur sûr » : une vérification dit seulement qu'une personne a vérifié cet IBAN pour ce fournisseur.
+import { inactiviteNegociation, plusAncienneInactivite } from '../achatscommun/negociations.js';
 import { ETATS_IBAN, etatIban, ibanValide, normaliserIban } from '../achatsfactures/controles.js';
 import { aVerifier, cibleIban, nomVerifieAilleurs } from '../achatscommun/gestes-iban.js';
 import { moisAvant } from '../achatscommun/periode.js';
@@ -300,16 +301,26 @@ export const BULLES_NEGOCIATION = Object.freeze({
 });
 
 /**
- * La colonne « En négociation » : Map identifiant du fournisseur (texte) → { nombre, enRetard }, SEULEMENT pour les fournisseurs qui ont au moins un article à négocier ou en discussion.
- * `totaux` : Map de `lireTotauxNegociations` (v_negociations_totaux : `nb_a_negocier` regroupe « À négocier » et « En discussion ») ; `lignes` : les lignes à négocier de v_negociations
- * { fournisseur_id, etat, en_retard } (null quand cette lecture a échoué : le nombre reste, le trait de retard est simplement absent). Aucun calcul de règle : tout vient de la base.
+ * La colonne « En négociation » : Map identifiant du fournisseur (texte) → { nombre, inactivite }, SEULEMENT pour les fournisseurs qui ont au moins un article à négocier ou en discussion.
+ * `totaux` : Map de `lireTotauxNegociations` (v_negociations_totaux : `nb_a_negocier` regroupe « À négocier » et « En discussion ») ; `lignes` : les lignes ouvertes de v_negociations
+ * { decision_id, fournisseur_id, etat, depuis } ; `journal` : les contacts et notes { decision_id, type, ecrit_le }. `lignes` ou `journal` à null (lecture en échec ou coupée), une date
+ * illisible ou une ligne qui manque : `inactivite` vaut null (« – ⓘ »), le nombre reste. La règle : `inactiviteNegociation` (achatscommun/negociations.js).
  */
-export function negociationsParFournisseur(totaux, lignes = null) {
-  const enRetard = new Set((lignes ?? []).filter((l) => l?.etat === 'a_negocier' && l.en_retard === true && l.fournisseur_id).map((l) => String(l.fournisseur_id)));
+export function negociationsParFournisseur(totaux, lignes = null, journal = null, maintenant = new Date()) {
+  const parDecision = new Map();
+  for (const e of journal ?? []) {
+    const id = String(e?.decision_id);
+    if (!parDecision.has(id)) parDecision.set(id, []);
+    parDecision.get(id).push(e);
+  }
   const r = new Map();
-  for (const [id, l] of totaux instanceof Map ? totaux : []) {
-    const nombre = Number(l?.nb_a_negocier);
-    if (Number.isInteger(nombre) && nombre > 0) r.set(String(id), { nombre, enRetard: enRetard.has(String(id)) });
+  for (const [id, t] of totaux instanceof Map ? totaux : []) {
+    const nombre = Number(t?.nb_a_negocier);
+    if (!Number.isInteger(nombre) || nombre <= 0) continue;
+    const ouvertes = (lignes ?? []).filter((l) => l?.etat === 'a_negocier' && String(l.fournisseur_id) === String(id));
+    const lu = Array.isArray(journal) && ouvertes.length >= nombre;
+    const inactivite = lu ? plusAncienneInactivite(ouvertes.map((l) => inactiviteNegociation({ decideLe: l.depuis, evenements: parDecision.get(String(l.decision_id)) ?? [] }, maintenant))) : null;
+    r.set(String(id), { nombre, inactivite });
   }
   return r;
 }
@@ -338,6 +349,8 @@ export const CRITERES_TRI_FOURNISSEURS = Object.freeze([
   { id: 'total', libelle: 'Total dépensé', sens: 'desc' },
   // Négociations (06/12/2026) : le fournisseur qui a le plus d'articles en négociation d'abord ; sans négociation ou nombre inconnu : en dernier, dans les deux sens. Critère de colonne seulement.
   { id: 'negociation', libelle: 'En négociation', sens: 'desc', menu: false },
+  // « Sans nouvelles depuis » (07/12/2026) : le silence le plus long d'abord ; sans négociation ou date illisible : en dernier, dans les deux sens.
+  { id: 'nouvelles', libelle: 'Sans nouvelles depuis', sens: 'desc', menu: false },
   // A39 : critères de colonne seulement (absents du menu « Trier par », sauf quand ils sont le critère courant). État : le plus à risque d'abord.
   { id: 'iban', libelle: 'IBAN', sens: 'asc', menu: false },
   { id: 'etat', libelle: 'État', sens: 'asc', menu: false },
@@ -357,7 +370,7 @@ export function lireTriFournisseurs(texte) {
 }
 
 /** Tri stable. `defaut` : l'ordre de `fournisseursDepuis` (inversable). Une valeur absente est rangée en dernier dans les deux sens. */
-export function trierFournisseurs(lignes, tri, valeurSurcout = () => null, valeurTotal = () => null, valeurNegociation = () => null) {
+export function trierFournisseurs(lignes, tri, valeurSurcout = () => null, valeurTotal = () => null, valeurNegociation = () => null, valeurNouvelles = () => null) {
   const signe = tri.sens === 'asc' ? 1 : -1;
   const cle = (l) => {
     switch (tri.critere) {
@@ -367,12 +380,13 @@ export function trierFournisseurs(lignes, tri, valeurSurcout = () => null, valeu
       case 'surcout': return valeurSurcout(l) ?? null; // sans montant (F1 à F4) : en dernier
       case 'total': return valeurTotal(l) ?? null; // montant non lu : en dernier
       case 'negociation': { const n = valeurNegociation(l); return typeof n === 'number' && n > 0 ? n : null; } // aucun article en négociation, ou nombre inconnu : en dernier
+      case 'nouvelles': return valeurNouvelles(l) ?? null; // aucune négociation, ou date illisible : en dernier
       case 'iban': return l.montre?.iban ?? null;
       case 'etat': return l.etat ? rangEtat(l.etat) : null; // sans IBAN : en dernier
       default: return null;
     }
   };
-  if (!['nom', 'factures', 'derniere', 'surcout', 'total', 'negociation', 'iban', 'etat'].includes(tri.critere)) return tri.sens === 'asc' ? [...lignes] : [...lignes].reverse();
+  if (!['nom', 'factures', 'derniere', 'surcout', 'total', 'negociation', 'nouvelles', 'iban', 'etat'].includes(tri.critere)) return tri.sens === 'asc' ? [...lignes] : [...lignes].reverse();
   return lignes
     .map((l, i) => ({ l, i, k: cle(l) }))
     .sort((a, b) => {

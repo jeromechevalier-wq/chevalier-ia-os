@@ -36,7 +36,7 @@ export async function fichierFournisseurs({ lire = lireFournisseurs, lireSurcout
   try { const f = await lireDepenses(); if (Array.isArray(f)) { const t = totauxDepenses(f); totaux = { lus: true, valeurDe: (x) => valeurTotal(t, x.fournisseurId) }; } } catch { totaux = { lus: false }; }
   // Articles en négociation : lus à part aussi, un échec laisse la colonne vide avec sa remarque.
   let negociations = { lues: false };
-  try { const n = await lireNegociations(); if (n instanceof Map) negociations = { lues: true, valeurDe: (x) => n.get(String(x.fournisseurId))?.nombre ?? 0 }; } catch { negociations = { lues: false }; }
+  try { const n = await lireNegociations(); if (n instanceof Map) negociations = { lues: true, valeurDe: (x) => n.get(String(x.fournisseurId))?.nombre ?? 0, inactiviteDe: (x) => n.get(String(x.fournisseurId))?.inactivite ?? null }; } catch { negociations = { lues: false }; }
   return { nom: nomFichierFournisseurs(dateJourFichier()), contenu: fournisseursCsv(fournisseurs, surcouts, totaux, negociations), message: message || '', nombre: fournisseurs.length };
 }
 

@@ -7,8 +7,8 @@ import { test, describe } from 'node:test';
 import assert from 'node:assert/strict';
 import { z } from 'zod';
 import { lister_negociations_achat, noter_resultat_negociation_achat, PROFILS_ECRITURE_ACHATS, PROFILS_LECTURE_ACHATS, OUTILS_ACHATS } from '../functions/src/mcp/outils/achats.js';
-import { COLONNES_NEGOCIATIONS, COLONNES_NEGOCIATIONS_TOTAUX, COLONNES_DISCUSSIONS, COLONNES_DISCUSSIONS_SUIVI, MESSAGE_FOURNISSEUR_TROP_LARGE, MESSAGE_NEGOCIATIONS_ABSENTES, MESSAGE_A_NEGOCIER_ABSENT, MESSAGE_TERMINEES_SANS_052, FILTRES_NEGOCIATIONS } from '../functions/src/base/assistant-achats.js';
-import { TEXTES_MANQUANTS } from '../js/modules/achatscommun/negociations.js';
+import { COLONNES_JOURNAL_NEGOCIATION, COLONNES_NEGOCIATIONS, COLONNES_NEGOCIATIONS_TOTAUX, COLONNES_DISCUSSIONS, COLONNES_DISCUSSIONS_SUIVI, MESSAGE_FOURNISSEUR_TROP_LARGE, MESSAGE_NEGOCIATIONS_ABSENTES, MESSAGE_A_NEGOCIER_ABSENT, MESSAGE_TERMINEES_SANS_052, FILTRES_NEGOCIATIONS } from '../functions/src/base/assistant-achats.js';
+import { BULLE_SANS_NOUVELLES_ILLISIBLE, TEXTES_MANQUANTS } from '../js/modules/achatscommun/negociations.js';
 import { RAISONS_SURCOUT } from '../js/modules/achatscommun/calcul-surcout.js';
 import { service, fausseBase, donneesDeBase, EMAIL, id, F1 } from './_achats-essai.js';
 
@@ -49,6 +49,25 @@ const TOTAUX = () => [{ total: true, nb_a_negocier: 2, nb_negociees: 1, economie
   { total: false, nb_a_negocier: 1, nb_negociees: 0, economies_an: null, economies_an_moyen: null }];
 
 describe('048 + 052 : « À négocier » par l’assistant', () => {
+  test('3 sans nouvelles depuis : la plus récente de la décision, d’un contact ou d’une note ; à relancer au-delà de 30 jours ; sans journal : null avec sa raison', async () => {
+    const d = donneesDeBase();
+    d.v_negociations = [neg(D1, { depuis: '2026-10-01' }), neg(D2, { depuis: '2026-10-01' })];
+    d.v_discussions = [disc(D1, {}), disc(D2, { etat: 'en_discussion' })];
+    const colonnesEnPlus = { v_negociations: [...COLONNES_NEGOCIATIONS], v_discussions: [...COLONNES_DISCUSSIONS] };
+    const lire = async (avecJournal) => {
+      const donnees = { ...d, ...(avecJournal ? { v_journal_negociation: [{ id: id(1), decision_id: D2, type: 'suivi', ecrit_le: '2026-12-01T09:00:00Z' }] } : {}) };
+      const base = fausseBase({ donnees, colonnesEnPlus: { ...colonnesEnPlus, ...(avecJournal ? { v_journal_negociation: [...COLONNES_JOURNAL_NEGOCIATION] } : {}) } });
+      const { s } = service({ base, maintenant: () => Date.parse('2026-12-07T09:00:00Z') });
+      const r = await lister_negociations_achat.executer(contexte(s, {}));
+      return new Map(r.negociations.map((n) => [n.decisionId, n]));
+    };
+    const avec = await lire(true);
+    assert.deepEqual([avec.get(D1).aRelancer, avec.get(D1).joursSansNouvelles, avec.get(D1).derniereNouvelleLe], [true, 67, '2026-10-01']);
+    assert.deepEqual([avec.get(D2).aRelancer, avec.get(D2).joursSansNouvelles, avec.get(D2).derniereNouvelleLe], [false, 6, '2026-12-01']);
+    const sans = await lire(false);
+    assert.deepEqual([sans.get(D1).aRelancer, sans.get(D1).joursSansNouvelles, sans.get(D1).raisonSansNouvelles], [null, null, BULLE_SANS_NOUVELLES_ILLISIBLE]);
+  });
+
   test('NG-M1 lister avec 052 : en cours par défaut (à négocier, en discussion, accord), trié par « en jeu », facture d’origine, prix convenu, somme remboursée, contact ; totaux de la maison', async () => {
     const base = avecNegociations(LIGNES(), TOTAUX(), DISCUSSIONS());
     const { s } = service({ base });
@@ -56,7 +75,7 @@ describe('048 + 052 : « À négocier » par l’assistant', () => {
     assert.deepEqual(r.negociations.map((n) => [n.decisionId, n.etat, n.libelleEtat]), [[D2, 'en_discussion', 'En discussion'], [D1, 'a_negocier', 'À négocier'], [D3, 'accord', 'Négociation terminée']],
       'les trois états en cours, le plus en jeu d’abord');
     const n = r.negociations.find((x) => x.decisionId === D1);
-    assert.deepEqual([n.prixAvant, n.prixMoyenAvant, n.moisCouvertsAvant, n.enJeuAn, n.enJeuAnMoyen, n.genreEnJeu, n.unite, n.enRetard], [105, 101, 12, 1200, 720, 'surcout', 'sac', false]);
+    assert.deepEqual([n.prixAvant, n.prixMoyenAvant, n.moisCouvertsAvant, n.enJeuAn, n.enJeuAnMoyen, n.genreEnJeu, n.unite], [105, 101, 12, 1200, 720, 'surcout', 'sac']);
     assert.deepEqual(n.factureOrigine, { factureId: F1, numero: 'FA-1042', date: '2026-11-12' });
     assert.deepEqual([n.prixReference, n.prixFacture, n.quantite, n.ecartDemande, n.prixConvenu, n.sommeRemboursee, n.contacteLe, n.contactePar], [100, 105, 10, 50, null, null, null, null]);
     const accord = r.negociations.find((x) => x.decisionId === D3);

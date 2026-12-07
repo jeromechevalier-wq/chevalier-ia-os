@@ -570,7 +570,7 @@ test('I18 « Exporter » télécharge la liste affichée en CSV : une ligne par 
   const contenu = await readFile(await telechargement.path(), 'utf8');
   // Idée 33 puis N3-B (cas 3 du 02/12/2026) : la vue du faux réseau est inconnue (404, F4) : les deux colonnes de surcoût restent VIDES (jamais de texte dans une
   // colonne de chiffres) et la dernière colonne, « Remarque », dit pourquoi en toutes lettres.
-  expect(contenu.startsWith('﻿Fournisseur;SIREN;État;Nombre de factures;Dernière facture;Total dépensé HT (€);Surcoût sur un an au dernier prix (€);Surcoût sur un an au prix moyen (€);Remarque;Nom court;Articles en négociation\r\n')).toBe(true); // 062 : « Nom court », puis les négociations, en dernier
+  expect(contenu.startsWith('﻿Fournisseur;SIREN;État;Nombre de factures;Dernière facture;Total dépensé HT (€);Surcoût sur un an au dernier prix (€);Surcoût sur un an au prix moyen (€);Remarque;Nom court;Articles en négociation;Sans nouvelles depuis (jours)\r\n')).toBe(true); // 062 : « Nom court », puis les négociations, en dernier
   expect(contenu).toContain('Quincaillerie Fictive;900000004;IBAN suspect;1;22/11/2026;;;;"Total dépensé : pas disponible pour l’instant ; Surcoût : pas disponible pour l’instant ; Articles en négociation : pas disponible pour l’instant"'); // ce jeu n'a pas la vue des négociations : le fichier le dit
   expect(contenu).toContain('Quincaillerie Fictive;900000004;IBAN vérifié;;;;;;"Total dépensé : voir la première ligne de ce fournisseur ; Surcoût : pas disponible pour l’instant ; Articles en négociation : pas disponible pour l’instant"'); // ce jeu n'a pas la vue des négociations : le fichier le dit
   expect(contenu).not.toMatch(/FR\d\d|DE\d\d|NL\d\d|BE\d\d/);
@@ -816,7 +816,7 @@ test('A39-2-1 une ligne par fournisseur, une colonne par information, en-têtes 
   await ouvrir(page);
   await expect(lignesA39(page)).toHaveCount(4);
   const colonnes = await page.locator('thead th[data-colonne]').evaluateAll((els) => els.map((e) => e.dataset.colonne));
-  expect(colonnes).toEqual(['fournisseur', 'iban', 'etat', 'factures', 'total', 'surcout', 'negociation']);
+  expect(colonnes).toEqual(['fournisseur', 'iban', 'etat', 'factures', 'total', 'surcout', 'negociation', 'nouvelles']);
   for (const col of colonnes) await expect(page.locator(`[data-tri="${col === 'fournisseur' ? 'nom' : col}"]`)).toBeVisible();
   expect(await sansDefilementHorizontal(page)).toBe(true);
   await capturer(page, info, 'A39-2-1-une-ligne-par-fournisseur');
