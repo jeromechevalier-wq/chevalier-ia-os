@@ -1,6 +1,6 @@
 // Menu « Achats » rangé par métiers (A21, dessin validé par Jérôme le 30/11/2026 : « proposition d'avant », améliorations 1 à 5) : un test par point (le nom commence par son numéro),
 // sur ordinateur et téléphone. Aucun appel réseau réel : la base est un faux réseau posé par le crochet d'émulateurs `window.__accesBase` (js/os/acces-base.js). Données fictives.
-//  1 « Nouvelles factures » + nombre jaune → liste avec « Statut : À valider » ; 2 trois « Rapprochement … » grisés « à venir », non cliquables ;
+//  1 « Nouvelles factures » + nombre jaune → liste avec « Statut : À valider » ; LA-3 (07/12/2026, remplace le point 2) trois « Rapprochement … » grisés « à venir », non cliquables ;
 //  3 « Hausses de prix » + nombre seul des hausses à décider (plan C8 : compté par la base, v_hausses_a_traiter) → Prix et hausses, « À décider » allumée ;
 //  4 « Articles à rapprocher » + nombre gris → Articles, « Suggestions IA à valider » allumé ; 5 rubriques, Références et « Tableau de bord des achats » ;
 //  10 nombre 0 = coche verte, lecture en échec = rien (jamais un faux 0).
@@ -169,7 +169,7 @@ test('1 une adresse de vue collée dans un autre onglet ouvre le même état (vu
   await expect(page.getByRole('heading', { level: 1 })).toContainText('Nouvelles factures');
 });
 
-test('3 « Rapprochement BL », « Factures », « Comptes » : grisés, « à venir », sans adresse (ce ne sont pas des liens)', async ({ page }, info) => {
+test('LA-3 « Rapprochement BL », « Factures », « Comptes » : grisés, « à venir », sans adresse (ce ne sont pas des liens)', async ({ page }, info) => {
   await poserBase(page);
   await ouvrir(page);
   const grises = menu(page).locator('[data-role="entree-bientot"]');
@@ -180,7 +180,14 @@ test('3 « Rapprochement BL », « Factures », « Comptes » : grisés, « à v
     expect(await g.evaluate((e) => e.tagName)).toBe('SPAN');
     await expect(g.locator('a, [data-role="compteur-menu"]')).toHaveCount(0);
   }
-  for (const t of await grises.locator('.menu-texte').all()) expect(await t.evaluate((e) => e.scrollWidth <= e.clientWidth + 1)).toBe(true); // aucun nom coupé
+  // aucun nom coupé : chaque mot, mesuré à sa vraie largeur, tient dans la place du nom
+  for (const t of await grises.locator('.menu-texte').all()) {
+    expect(await t.evaluate((e) => {
+      const g = document.createRange(); g.selectNodeContents(e);
+      const boite = e.getBoundingClientRect();
+      return boite.width > 0 && [...g.getClientRects()].every((r) => r.right <= boite.right + 1);
+    })).toBe(true);
+  }
   await capturer(page, info, '3-rapprochements-a-venir');
 });
 

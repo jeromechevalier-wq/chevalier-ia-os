@@ -33,8 +33,8 @@ describe('cadres de la décision', () => {
     expect(examiner.includes('valeurManquante(raison, nom)')).toBe(true)
     expect(cadres.includes('BULLE_AUCUN_CHANTIER') && cadres.includes('BULLE_AGENCE_MANQUANTE') && cadres.includes('AIDE_ACCEPTER_GRISE')).toBe(true)
   })
-  test('1 dans « Ta décision » : les boutons, puis la raison du grisé, puis les points d’attention, puis le motif', () => {
-    const i = ['actions-decision', 'aide-accepter', 'alertes-decision', 'motif-acceptation'].map((m) => cadres.indexOf(m))
+  test('1 dans « Ta décision » : les boutons, puis les raisons du grisé, l’agence à vérifier, l’erreur du serveur, les points d’attention, le motif', () => {
+    const i = ['actions-decision', 'aide-accepter', 'aide-chantier-ferme', 'agence-a-verifier', "erreur: 'decision'", 'alertes-decision', 'motif-acceptation'].map((m) => cadres.indexOf(m))
     expect(i.every((n) => n > 0) && i[0] < i[1] && i[1] < i[2] && i[2] < i[3]).toBe(true)
   })
   test('le mot « avertissement » n’est écrit dans aucun texte des trois cadres ni dans les textes de la décision (le niveau interne « orange » des alertes n’est pas du texte visible)', () => {

@@ -38,13 +38,13 @@ test('1 « Nouvelles factures » est la 1re entrée, sous « Contrôler ce qu’
   assert.equal(nombreAExaminer(f, false), null, 'liste incomplète : nombre inconnu, jamais un faux chiffre');
 });
 
-test('2 « Nouvelles factures » : la vue ouverte par le menu porte le même nom', () => {
+test('LA-2 « Nouvelles factures » : la vue ouverte par le menu porte le même nom', () => {
   assert.equal(entree('Nouvelles factures').vue, 'a-controler');
   assert.equal(vueParId('a-controler').nom, 'Nouvelles factures');
   assert.equal(entree('Factures à contrôler'), undefined);
 });
 
-test('3 « Rapprochement BL », « Factures », « Comptes » : trois entrées grisées, sans adresse ni compteur, visibles dès que le module Factures est allumé', () => {
+test('LA-3 « Rapprochement BL », « Factures », « Comptes » : trois entrées grisées, sans adresse ni compteur, visibles dès que le module Factures est allumé', () => {
   for (const nom of ['Rapprochement BL', 'Rapprochement Factures', 'Rapprochement Comptes']) {
     const e = entree(nom);
     assert.equal(e.bientot, true);
