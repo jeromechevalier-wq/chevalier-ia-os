@@ -79,3 +79,6 @@
 .fc-barre-haut { display: block; width: 100%; background: var(--info); border-radius: var(--rayon-petit) var(--rayon-petit) 0 0; }
 .fc-barre-mois-nom { font-size: var(--fs-petit); color: var(--texte); }
 .fc-barre-montant { font-size: var(--fs-petit); white-space: nowrap; }
+/* « Dépenses, mois par mois » : le total passe sous le titre, sur sa propre ligne, sans le « · » du gabarit. */
+.ff [data-role='bloc-depenses-par-mois'] .bloc-repliable-resume { flex-basis: 100%; }
+.ff [data-role='bloc-depenses-par-mois'] .bloc-repliable-point { display: none; }
