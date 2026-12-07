@@ -2320,7 +2320,11 @@ test('A41-2 A64-2 fournisseur de test : étiquette [TEST] sur la facture (Examin
   await capturer(page, info, 'A64-2-examiner-facture-de-test');
   await ouvrirFicheFournisseur(page);
   await expect(volet(page).locator('[data-role="fiche-titre"]')).toHaveText('Point Q Matériaux');
-  await expect(volet(page).locator('[data-badge="test"]')).toHaveCount(1); // l'étiquette sous le titre de la fiche
+  await expect(volet(page).locator('.ff-titre [data-badge="test"]')).toHaveCount(1); // l'étiquette sous le titre de la fiche
+  // 07/12/2026 : et chacune de ses factures, dans le bloc « Factures de ce fournisseur », porte la sienne.
+  const lignesFactures = volet(page).locator('section[data-role="factures-fournisseur"] tr[data-facture]');
+  await expect(lignesFactures).toHaveCount(3);
+  await expect(lignesFactures.locator('[data-badge="test"]')).toHaveCount(3);
   // 05/12/2026 (réponse 5 de Jérôme) : la case « Fournisseur de test » est dans le menu « … » de la fiche (entrée à cocher), plus dans le corps de la fiche.
   await expect(volet(page).locator('.ff-grille [data-role="case-essai"]')).toHaveCount(0);
   await volet(page).locator('[data-action="menu-fiche"]').click();

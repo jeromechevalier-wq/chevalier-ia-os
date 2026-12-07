@@ -107,13 +107,13 @@ export function destinataireSur(v) {
 }
 const FORMES_JURIDIQUES = new Set(['sas', 'sasu', 'sarl', 'eurl', 'sa', 'sci', 'snc', 'scop', 'selarl', 'earl', 'gaec', 'ei', 'eirl', 'scea', 'sca', 'scm', 'sccv', 'sel', 'selas', 'association']);
 /** Le même nom d'entreprise : accents, majuscules et ponctuation ignorés ; la forme juridique ne compte que si les deux noms en portent une différente. Jamais « à peu près » : un nom qui en contient un autre reste différent. */
-function memeNom(a, b) {
+function memeNom(a, b, exact = false) {
   const couper = (n) => {
     const mots = normaliserTexte(String(n ?? '').replace(/\./g, '')).split(' ').filter(Boolean);
     return { nom: mots.filter((m) => !FORMES_JURIDIQUES.has(m)).join(' '), forme: mots.filter((m) => FORMES_JURIDIQUES.has(m)).join(' ') };
   };
   const x = couper(a); const y = couper(b);
-  return x.nom !== '' && x.nom === y.nom && (!x.forme || !y.forme || x.forme === y.forme);
+  return x.nom !== '' && x.nom === y.nom && (x.forme === y.forme || (!exact && (!x.forme || !y.forme)));
 }
 /** SIRET à la clé juste (Luhn ; les SIRET de La Poste n'y répondent pas). */
 const siretJuste = (s) => /^\d{14}$/.test(s) && (s.startsWith('356000000') || [...s].reverse().reduce((t, c, i) => t + (i % 2 ? (c * 2 > 9 ? c * 2 - 9 : c * 2) : Number(c)), 0) % 10 === 0);
@@ -157,12 +157,14 @@ export function mettreEnForme(lu, { typeAvoir = false, espace = null } = {}) {
   const sirensClient = [destinataire.siren, sirenEspace].filter(Boolean);
   const duClient = siret.length === 14 && sirensClient.includes(siret.slice(0, 9));
   const autreSiren = siret.length === 14 && sirensClient.length > 0 && !duClient;
-  // Le NOM lu comme fournisseur est celui de l'espace ou du destinataire. Écarté (l'IA s'est trompée de côté), SAUF : un SIRET juste d'une autre entreprise que l'espace (nom commercial), ou des noms
+  // Le NOM lu comme fournisseur est celui de l'espace ou du destinataire. Exactement celui de l'espace : toujours écarté (même avec le SIRET d'un autre, qui est gardé).
+  // Une simple ressemblance (forme juridique d'un seul côté) est écartée aussi, SAUF : un SIRET juste d'une autre entreprise que l'espace (nom commercial), ou des noms
   // d'espace connus dont aucun ne correspond (seul le destinataire lu est égal) : le nom est alors gardé, avec un avertissement. Écarté ou gardé, le second modèle est essayé.
   const nomsEspace = (espace?.noms ?? []).filter(Boolean);
   const commeEspace = nomLu !== null && nomsEspace.some((n) => memeNom(nomLu, n));
   const commeDestinataire = nomLu !== null && memeNom(nomLu, destinataire.nom);
-  const garde = (autreSiren && sirenEspace !== '' && siretJuste(siret)) || (!commeEspace && nomsEspace.length > 0);
+  const exactEspace = commeEspace && nomsEspace.some((n) => memeNom(nomLu, n, true));
+  const garde = !exactEspace && ((autreSiren && sirenEspace !== '' && siretJuste(siret)) || (!commeEspace && nomsEspace.length > 0));
   const doute = (commeEspace || commeDestinataire) && garde ? (commeEspace ? 'fournisseur_nom_du_client' : 'fournisseur_egal_destinataire') : null;
   const estLeClient = (commeEspace || commeDestinataire) && !garde;
   const nomFournisseur = estLeClient ? null : nomLu;

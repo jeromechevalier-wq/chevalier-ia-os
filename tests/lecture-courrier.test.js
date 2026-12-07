@@ -258,6 +258,13 @@ describe('Le fournisseur n\'est jamais l\'entreprise de l\'espace', () => {
     assert.equal(mettreEnForme(FAUX).scan.extraction.fournisseur.siret, null);
   });
 
+  test('nom du client + SIRET du vendeur : le nom est écarté, le numéro gardé', () => {
+    const f = mettreEnForme({ ...BON, fournisseur: 'ATELIER FICTIF' }, { espace: ESPACE });
+    assert.equal(f.scan.fournisseur, null);
+    assert.deepEqual(f.scan.extraction.fournisseur, { nom: null, siret: '55210055400013', siren: '552100554', adresse: null });
+    assert.equal(f.scan.extraction.fournisseur_doute, undefined);
+  });
+
   test('R2 SIRET juste d\'une autre entreprise : le nom est gardé, avec un avertissement', () => {
     const f = mettreEnForme(FAUX, { espace: ESPACE });
     assert.equal(f.scan.fournisseur, 'SARL ATELIER FICTIF');
