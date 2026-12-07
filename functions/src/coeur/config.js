@@ -105,13 +105,17 @@ export async function lireModulesEcran(donnees, { maintenant = Date.now } = {}) 
 }
 
 /**
- * Contrôle « Destinataire » de l'assistant des Achats (J5) : rend `{ fiche, ancien }`, la fiche « Identité légale » et l'ancien champ de la fiche d'écran.
- * Lecture seule, même cache que ci-dessus. Lève si une des deux lectures échoue : l'appelant dit « illisible », il ne devine pas.
+ * Contrôle « Destinataire » de l'assistant des Achats (J5) : rend `{ fiche, ancien, incomplet }`, la fiche « Identité légale » et l'ancien champ de la fiche d'écran.
+ * Lecture seule, même cache que ci-dessus. Une lecture en échec n'efface pas l'autre (comme à l'écran) ; `incomplet` dit qu'il en manque une.
  */
 export async function lireIdentiteAchats(donnees, { maintenant = Date.now } = {}) {
-  const [fiche, ecran] = await Promise.all([donnees.document(COLLECTION_REGLAGES_MAISON, 'identite'), lireFicheEcran(donnees, maintenant)]);
-  if (!ecran.connue) throw new Error('fiche illisible');
-  return { fiche: fiche ?? null, ancien: ecran.fiche?.identite_destinataire ?? null };
+  const [fiche, ecran] = await Promise.allSettled([donnees.document(COLLECTION_REGLAGES_MAISON, 'identite'), lireFicheEcran(donnees, maintenant)]);
+  const ecranLu = ecran.status === 'fulfilled' && ecran.value.connue;
+  return {
+    fiche: fiche.status === 'fulfilled' ? fiche.value ?? null : null,
+    ancien: ecranLu ? ecran.value.fiche?.identite_destinataire ?? null : null,
+    incomplet: fiche.status !== 'fulfilled' || !ecranLu,
+  };
 }
 
 export async function lireConfig(donnees, { racine, membres = null } = {}) {

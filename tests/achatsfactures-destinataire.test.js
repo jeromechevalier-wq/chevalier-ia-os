@@ -66,3 +66,19 @@ describe('3 : « Destinataire » lit la fiche Identité légale', () => {
     expect((await chargerIdentiteEspace(panne)).siren).toBe(IDENT.siren)
   })
 })
+
+describe('3 : relecture (07/12)', () => {
+  test('3 : ancien champ d’une AUTRE entreprise : ni ses noms ni ses mots d’adresse ; sans SIREN, ils servent', () => {
+    const autre = identiteDestinataire({ ...FICHE, siren: '500000021' }, ANCIEN)
+    expect(etat({ nom: 'Ancien Nom Accepté' }, autre)).toBe('anomalie')
+    expect(etat({ adresse: 'Zone des Essais' }, autre)).toBe('anomalie')
+    const sans = identiteDestinataire(FICHE, { noms: ['Ancien Nom Accepté'], adresse_mots: ['Zone des Essais'] })
+    expect(etat({ nom: 'Ancien Nom Accepté' }, sans)).toBe('alerte')
+    expect(etat({ adresse: 'Zone des Essais' }, sans)).toBe('alerte')
+  })
+  test('3 : facture sans bloc destinataire, ou à null : gris « non lu » ; sans extraction : non analysée', () => {
+    const i = identiteDestinataire(FICHE, null)
+    for (const x of [{}, { destinataire: null }]) expect(controleDestinataire(x, i).phrase).toBe('Destinataire non lu')
+    expect(controleDestinataire(null, i).etat).toBe('indisponible')
+  })
+})

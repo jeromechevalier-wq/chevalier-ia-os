@@ -58,7 +58,7 @@ export function nomsCoherents(a, b) {
 }
 
 // Phrases communes (07/12/2026 : style court, pour un comptable, sans point final). APPELER et « , réessayer » sont des conseils retirés après décision (phraseApresDecision).
-const APPELER = ' ; appeler le fournisseur';
+const APPELER = ' ; appeler le fournisseur à un numéro déjà connu';
 const LEQUEL = ' ; vérifier lequel payer';
 const PHRASE_SIRET_NON_LU = 'Non contrôlé : SIRET du fournisseur non lu';
 const PHRASE_PRECEDENTES_ILLISIBLES = 'Non contrôlé : factures précédentes illisibles, réessayer';

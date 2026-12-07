@@ -857,7 +857,7 @@ test('A80-9 IBAN faux chez un autre fournisseur : contrôle rouge daté, fenêtr
   await versVerifications(page);
   const ctrl = page.locator('[data-controle="iban-partage"]');
   await expect(ctrl).toHaveAttribute('data-etat', 'anomalie');
-  await expect(ctrl).toContainText('IBAN déclaré faux chez un autre fournisseur le 28/11/2026 ; appeler le fournisseur');
+  await expect(ctrl).toContainText('IBAN déclaré faux chez un autre fournisseur le 28/11/2026 ; appeler le fournisseur à un numéro déjà connu');
   const decision = bloc(page, 'decision');
   const motif = decision.locator('[data-champ="motif-acceptation"]');
   await expect(motif).toHaveAttribute('placeholder', 'Qui as-tu appelé, et à quel numéro ?');
@@ -897,7 +897,7 @@ test('A80-9 IBAN faux chez un autre fournisseur : contrôle rouge daté, fenêtr
   await expect(page.locator('[data-role="statut"]')).toHaveText('Acceptée');
   const [corps] = await decisionsAccepter(page);
   expect(corps.motif).toBe('Appelé le gérant au numéro de son site');
-  expect(corps.alertes).toContainEqual({ code: 'iban-partage', niveau: 'rouge', message: 'IBAN partagé : IBAN déclaré faux chez un autre fournisseur le 28/11/2026 ; appeler le fournisseur' });
+  expect(corps.alertes).toContainEqual({ code: 'iban-partage', niveau: 'rouge', message: 'IBAN partagé : IBAN déclaré faux chez un autre fournisseur le 28/11/2026 ; appeler le fournisseur à un numéro déjà connu' });
   await capturer(page, info, 'A80-9-acceptee');
 });
 

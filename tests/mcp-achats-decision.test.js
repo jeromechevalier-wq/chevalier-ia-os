@@ -533,7 +533,7 @@ describe('A80 Achats par l’assistant : IBAN déclaré faux chez un autre fourn
     const err = await e.s.validerFacture({ email: EMAIL, factureId: F1, agenceId: AG_ACTIVE }).catch((x) => x);
     assert.equal(err.code, 'motif_obligatoire');
     const alerte = err.alertes.find((a) => a.code === 'iban-partage');
-    assert.deepEqual(alerte, { code: 'iban-partage', niveau: 'rouge', message: 'IBAN partagé : IBAN déclaré faux chez un autre fournisseur le 28/11/2026 ; appeler le fournisseur' });
+    assert.deepEqual(alerte, { code: 'iban-partage', niveau: 'rouge', message: 'IBAN partagé : IBAN déclaré faux chez un autre fournisseur le 28/11/2026 ; appeler le fournisseur à un numéro déjà connu' });
     assert.ok(err.message.includes(alerte.message), 'le refus liste l’alerte');
     assert.match(err.message, /Montre cet avertissement à la personne et attends son accord/);
     assert.match(err.message, /l'argent peut partir chez un fraudeur/);

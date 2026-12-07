@@ -40,7 +40,7 @@ export function rangerIdentite(brut) {
 /**
  * L'identité attendue. `fiche` : le document reglages_maison/identite (ou null) ; `ancien` : la valeur brute de `identite_destinataire`.
  * La fiche gagne dès que son SIREN est juste ; sinon l'ancien champ seul ; sinon null (« à renseigner »).
- * L'ancien SIRET n'est gardé que s'il est de la même entreprise. Les lignes d'adresse de la fiche comptent avec le code postal (`adresses`).
+ * L'ancien champ (SIRET, noms, mots d'adresse) n'est repris que pour la même entreprise. Les lignes d'adresse de la fiche comptent avec le code postal (`adresses`).
  */
 export function identiteDestinataire(fiche, ancien) {
   const avant = rangerIdentite(ancien);
@@ -49,13 +49,18 @@ export function identiteDestinataire(fiche, ancien) {
   const raison = texte(fiche.raison_sociale);
   const cp = sansAccents(texte(fiche.code_postal));
   const adresses = [fiche.adresse_ligne1, fiche.adresse_ligne2].map((l) => sansAccents(texte(l))).filter((l) => l.length >= RUE_MIN).map((rue) => Object.freeze({ rue, cp }));
-  const noms = [raison, ...(avant?.noms ?? textes(ancien?.noms))].filter(Boolean);
+  // Les noms et mots d'adresse de l'ancien champ ne servent que s'il parle de la même entreprise (même SIREN, ou aucun).
+  const chiffres = (v) => (typeof v === 'string' ? v.replace(/\D/g, '') : '');
+  const sirenAncien = chiffres(ancien?.siren) || chiffres(ancien?.siret).slice(0, 9);
+  const meme = !sirenAncien || sirenAncien === siren;
+  const repris = meme ? avant : null;
+  const noms = [raison, ...(meme ? repris?.noms ?? textes(ancien?.noms) : [])].filter(Boolean);
   return Object.freeze({
-    nom: raison || avant?.nom || '',
+    nom: raison || repris?.nom || '',
     noms: Object.freeze([...new Set(noms)]),
     siren,
-    siret: avant?.siret && avant.siren === siren ? avant.siret : null,
-    adresseMots: Object.freeze(avant?.adresseMots ?? textes(ancien?.adresse_mots).map(sansAccents).filter(Boolean)),
+    siret: repris?.siret ?? null,
+    adresseMots: Object.freeze(meme ? repris?.adresseMots ?? textes(ancien?.adresse_mots).map(sansAccents).filter(Boolean) : []),
     adresses: Object.freeze(adresses),
   });
 }
