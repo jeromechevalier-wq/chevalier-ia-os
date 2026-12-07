@@ -11,10 +11,10 @@ import { phraseBulle } from './donnee-manquante.js';
 import { boutonVoirCalcul } from './calcul-surcout-vue.js';
 import { periodeAchats } from './periode.js';
 import { TEXTES, modeleFournisseur, bullesSurcout, bullesEconomies, phraseNegociees, enteteMoyen, libelleMoyenTexte, phraseLegende, modeleHistorique, modeleTerminees, TEXTES_TERMINEES } from './negociation-fournisseur.js';
-import { rangeeSuivi, ligneContact } from './negociation-fournisseur-suivi.js';
-import { fenetreContact } from './fenetre-contact.js';
+import { rangeeSuivi } from './negociation-fournisseur-suivi.js';
+import { creerEncartNegociation } from './negociation-fournisseur-encart.js';
 import { fenetreResultat } from './fenetre-resultat.js';
-import { TEXTES as TEXTES_NEGOCIER, TEXTES_CONTACT, corpsSuivi, alarmeDeNegociation, lignePrixAvant, discussionDeNegociation } from './a-negocier.js';
+import { TEXTES as TEXTES_NEGOCIER, corpsSuivi, alarmeDeNegociation, lignePrixAvant, discussionDeNegociation } from './a-negocier.js';
 import { NEGOCIATION_TERMINEE, etatDepuisNegociation } from './negociations.js';
 import { recompterNegociations, recompterHaussesATraiter } from './periode-base.js';
 
@@ -158,7 +158,7 @@ function blocTerminees(entrees, { etat = {}, surChanger = null } = {}) {
 /**
  * Crée le cadre : { element, dessiner(p), liberer() }. `element` est une <section> qui GARDE sa place ; `dessiner` la remplit sur place selon `p.etat` :
  *   'lecture' : « Lecture des négociations… » ; 'echec' : « Les négociations n'ont pas pu être lues. » + « Réessayer » ; 'ok' : le cadre complet (`p.modele`, de modeleFournisseur).
- * `p` : { etat, modele, fournisseurId, surReessayer(), periodeMois, lignes (Map décision → ligne), discussions, gestes (ou null : lecture seule), terminees (modeleTerminees), terminaison ({ etat, surChanger }) }.
+ * `p` : { etat, modele, fournisseurId, surReessayer(), periodeMois, lignes (Map décision → ligne), discussions, gestes (ou null : lecture seule), zoneContact (boutons et encart, ou null), terminees (modeleTerminees), terminaison ({ etat, surChanger }) }.
  * `ecran` (blocs repliables, dessins du 05/12/2026) : le type d'écran qui retient ouvert / fermé ; le cadre est alors un bloc repliable du gabarit commun (js/os/bloc-repliable.js), replié au départ,
  * avec son résumé sur la ligne du titre (« · 3 en cours »). Sans `ecran` (détail du Tableau de bord), le cadre reste celui d'avant, toujours ouvert.
  */
@@ -196,7 +196,7 @@ export function creerBlocNegociation({ ecran = null, ouvertParDefaut = false } =
     const mois = p.periodeMois ?? periodeAchats();
     const enfants = [];
     if (m.nbANegocier === 0) {
-      enfants.push(h('p', { class: 'nf-vide', dataset: { role: 'negociation-vide' } }, TEXTES.videANegocier));
+      enfants.push(h('p', { class: 'nf-vide', dataset: { role: 'negociation-vide' } }, TEXTES.videANegocier), p.zoneContact);
     } else {
       enfants.push(
         h('div', { class: 'nf-resume', dataset: { role: 'negociation-resume' } },
@@ -206,6 +206,7 @@ export function creerBlocNegociation({ ecran = null, ouvertParDefaut = false } =
             ligneMontant({ cle: 'moyen', libelle: libelleMoyenTexte(m.mois), montant: m.surcout.moyen, raison: m.surcout.raisonMoyen, bulle: surcouts.moyen, role: 'surcout-moyen-total' }))),
         m.surcout.nbSansMontant > 0 ? h('p', { class: 'nf-vide', dataset: { role: 'negociation-sans-montant' } }, `${m.surcout.nbSansMontant} ${m.surcout.nbSansMontant > 1 ? 'articles sans montant' : 'article sans montant'} : pas assez de données pour le calculer`) : null,
         legendeCadre(m.legende, { fiables: m.lettresFiables, mois }),
+        p.zoneContact,
         tableauCadre(m, { lignes: p.lignes ?? new Map(), discussions: p.discussions, gestes: p.gestes }));
     }
     if (m.nbNegociees === 0) {
@@ -237,15 +238,23 @@ export function creerCadreNegociation({ fournisseurId, lire, vivant = () => true
   const brouillons = new Map(); // décision → note en cours de saisie (gardée quand le cadre se redessine)
   const enCours = new Set(); // décisions dont un geste est déjà ouvert (double clic)
   const terminees = { ouvert: false }; // « Négociations terminées » reste ouvert quand le cadre se redessine
+  // « Contacter le fournisseur » groupé et « Préparer l'appel » : seulement quand l'hôte fournit les gestes.
+  const encart = gestes ? creerEncartNegociation({ gestes, vivant, apresEcriture: async () => {
+    void recompterNegociations();
+    surGeste?.();
+    if (!(await recharger({ silencieux: true })) && vivant()) toast('La liste n’a pas pu être relue : actualise la page pour la voir à jour.', { type: 'erreur' });
+  } }) : null;
 
   function dessinerLecture() {
     const r = dernier;
     const modele = modeleFournisseur({ fournisseurId, lignes: r.lignes, totaux: r.totaux, calculs: r.calculs, fournisseurDe: r.fournisseurDe ?? null, lettres: r.lettres, lettresFiables: r.lettresFiables });
+    const lignes = new Map(r.lignes.map((l) => [l.decision_id, l]));
     bloc.dessiner({
+      zoneContact: encart?.dessiner({ modele, lignes, discussions: r.discussions, nom: r.nom }) ?? null,
       etat: 'ok', modele, fournisseurId, surReessayer: () => recharger(), periodeMois: r.mois, historique: modeleHistorique(r.journal?.evenements, r.lignes), historiqueTronque: r.journal?.tronque,
-      lignes: new Map(r.lignes.map((l) => [l.decision_id, l])), discussions: r.discussions,
+      lignes, discussions: r.discussions,
       terminees: modeleTerminees(r.lignes, r.discussions), terminaison: { etat: terminees, surChanger: gestes ? changer : null },
-      gestes: gestes ? { brouillons, surContacter: contacter, surResultat: noter, surSuivi: noterNote } : null,
+      gestes: gestes ? { brouillons, surResultat: noter, surSuivi: noterNote } : null,
     });
   }
   /** `silencieux` (après un geste) : le cadre reste affiché pendant la relecture ; rend false si elle échoue. */
@@ -278,14 +287,6 @@ export function creerCadreNegociation({ fournisseurId, lire, vivant = () => true
       if (!fait && refus && vivant()) await recharger({ silencieux: true });
     } finally { enCours.delete(id); }
   }
-  const contacter = (ligne, d) => unSeul(ligne.decision_id, async (surveiller) => {
-    const [agence, entreprise, hausse] = await Promise.all([gestes.lireAgence(d.facture_origine_id), gestes.lireNomEntreprise(), d.facture_origine_id ? null : gestes.lireHausse(ligne.article_fournisseur_id)]);
-    if (!vivant()) return false;
-    const r = await fenetreContact({ ligne: ligneContact(ligne, d), lettre: dernier.lettres?.get(ligne.fournisseur_id)?.lettre ?? '', agence, entreprise, hausse, ecrire: surveiller(gestes.contacter) });
-    if (!r?.ok || !vivant()) return false;
-    await apresGeste(TEXTES_CONTACT.messageFait, [recompterNegociations]);
-    return true;
-  });
   const noter = (ligne, d) => unSeul(ligne.decision_id, async (surveiller) => {
     const libelle = libelleMoyenTexte(dernier.mois).replace(/^au /, '');
     const r = await fenetreResultat({ discussion: d, alarme: alarmeDeNegociation(ligne), details: ligne, factureId: d.facture_origine_id ?? '', complement: lignePrixAvant(ligne, libelle), ecrire: surveiller(gestes.noterResultat), ecrireSuivi: surveiller(gestes.noterSuivi) });

@@ -27,3 +27,19 @@ test('N15-statique : achatscommun n’importe jamais tableauachats ; le cadre n�
   for (const f of ['negociation-fournisseur-vue.js', 'negociation-fournisseur-suivi.js', 'negociation-fournisseur-gestes.js']) assert.doesNotMatch(lire(f), /\/achatsfactures\//, f);
   for (const f of ['negociation-fournisseur-vue.js', 'negociation-fournisseur-suivi.js']) assert.doesNotMatch(lire(f), /appelerActionMetier|'noter_[a-z_]+_decision'/, f);
 });
+
+test('N23-texte : un seul article garde le texte d’aujourd’hui ; plusieurs : un seul texte qui les reprend tous, une seule question et une seule signature', async () => {
+  const { texteContactGroupe } = await import('../js/modules/achatscommun/negociation-fournisseur-contact.js');
+  const { texteContact } = await import('../js/modules/achatscommun/a-negocier.js');
+  const l = (designation) => ({ designation, unite_prix: 'palette', prix_avant: 100, facture_origine_id: null, prix_reference_garde: null });
+  assert.equal(texteContactGroupe([{ ligne: l('Article un') }], { entreprise: 'Maison Test' }), texteContact(l('Article un'), { entreprise: 'Maison Test' }));
+  const t = texteContactGroupe([{ ligne: l('Article un') }, { ligne: l('Article deux') }], { entreprise: 'Maison Test' });
+  assert.match(t, /Article un[\s\S]*Article deux/);
+  for (const motif of [/Bonjour,/g, /Pouvons-nous en parler/g, /Cordialement,/g, /Maison Test/g]) assert.equal(t.match(motif).length, 1);
+});
+
+test('N24-bilan : le résultat est dit article par article', async () => {
+  const { bilanEnvois } = await import('../js/modules/achatscommun/negociation-fournisseur-contact.js');
+  assert.equal(bilanEnvois(4, [{ nom: 'Sable', raison: 'déjà noté' }]), '3 sur 4 enregistrés, 1 refusé : Sable : déjà noté');
+  assert.equal(bilanEnvois(2, []), '2 sur 2 enregistrés.');
+});

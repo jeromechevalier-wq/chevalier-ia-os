@@ -1,6 +1,6 @@
 // Code partagé des modules Achats (Négociations, PR 2a, 07/12/2026) : sous CHAQUE négociation ouverte du cadre du fournisseur, la rangée « suivi » : l'état (« À négocier » ou « En discussion »,
 // lu dans v_discussions : aucune règle d'état ici), la dernière note, l'origine (facture, prix facturé, prix de référence) et, quand l'hôte fournit `gestes`, les actions qui existent déjà :
-// « Contacter le fournisseur » (fenêtre commune), « Noter le résultat » (fenêtre commune) et « Noter un suivi » (la note seule). Donnée manquante : « – » suivi du ⓘ.
+// « Noter le résultat » (fenêtre commune) et « Noter un suivi » (la note seule). Donnée manquante : « – » suivi du ⓘ.
 import { h, icone, valeurManquante } from '../../os/ui.js';
 import { lien } from '../../os/router.js';
 import { formater } from './formats-prix.js';
@@ -54,12 +54,11 @@ function origine({ d, raison }) {
     d.facture_origine_id ? h('a', { class: 'ct-lien', href: lien(`achatsfactures/examiner/${d.facture_origine_id}`), dataset: { role: 'ouvrir-facture' } }, TEXTES_SUIVI.ouvrirFacture) : null);
 }
 
-/** Les actions : contact, résultat, note. État illisible : tout est grisé (la raison est dans le ⓘ de la pastille). */
-function actions({ ligne, etat, brouillons, surContacter, surResultat, surSuivi }) {
+/** Les actions d'UN article : résultat et note (le contact est groupé, au-dessus du tableau). État illisible : tout est grisé (la raison est dans le ⓘ de la pastille). */
+function actions({ ligne, etat, brouillons, surResultat, surSuivi }) {
   const { d } = etat;
   const id = ligne.decision_id;
   const discussion = d?.etat === 'en_discussion';
-  const contacter = h('button', { type: 'button', class: `bouton ${discussion ? 'bouton-secondaire' : 'bouton-principal'} bouton-petit`, disabled: !d, dataset: { action: 'contacter-fournisseur', decision: id }, onclick: () => { void surContacter(ligne, d); } }, TEXTES_CONTACT.bouton);
   const resultat = !d || discussion
     ? h('button', { type: 'button', class: 'bouton bouton-secondaire bouton-petit', disabled: !d, dataset: { action: 'noter-resultat', decision: id }, onclick: () => { void surResultat(ligne, d); } }, icone('handshake', { taille: 16 }), TEXTES_NEGOCIER.noterResultat)
     : h('button', { type: 'button', class: 'ct-lien', dataset: { action: 'noter-resultat', decision: id }, onclick: () => { void surResultat(ligne, d); } }, TEXTES_NEGOCIER.noterResultat);
@@ -68,7 +67,7 @@ function actions({ ligne, etat, brouillons, surContacter, surResultat, surSuivi 
   const enregistrer = h('button', { type: 'button', class: 'bouton bouton-secondaire bouton-petit', disabled: !d || !champ.value.trim(), dataset: { action: 'enregistrer-suivi', decision: id }, onclick: () => { void surSuivi(ligne, enregistrer); } }, TEXTES_SUIVI.enregistrer);
   champ.addEventListener('input', () => { brouillons.set(id, champ.value); enregistrer.disabled = !champ.value.trim(); });
   return h('div', { class: 'nf-gestes', dataset: { role: 'gestes' } },
-    h('div', { class: 'ct-bandeau-actions' }, contacter, resultat),
+    h('div', { class: 'ct-bandeau-actions' }, resultat),
     h('div', { class: 'nf-suivi' }, h('label', { class: 'nf-sous', for: `nf-suivi-${id}` }, TEXTES_SUIVI.champ), champ, enregistrer));
 }
 
