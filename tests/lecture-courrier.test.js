@@ -261,7 +261,7 @@ describe('Lecture : DeepSeek puis Haiku en secours (décision du 07/12/2026)', (
 
   test('chaque échec de DeepSeek passe à Haiku : erreur, 404, réponse illisible, donnée manquante, comptes faux ; deux lignes de coût quand les deux ont répondu', async () => {
     const echecs = [erreur(503), erreur(404), new Error('délai'), 'pas du JSON', {}, { ...BONNE, fournisseur: null }, { ...BONNE, numero: null }, { ...BONNE, date: null }, { ...BONNE, total_ttc: null },
-      { ...BONNE, total_ttc: 120.06 }, { ...BONNE, lignes: [BONNE.lignes[0]] }, { ...BONNE, lignes: [] }];
+      { ...BONNE, total_ttc: 120.06 }, { ...BONNE, lignes: [BONNE.lignes[0]] }, { ...BONNE, lignes: [] }, { ...BONNE, total_ht: null, total_tva: null, lignes: [] }];
     for (const [i, e] of echecs.entries()) {
       const c = faux(e, BONNE);
       const lu = await lireFacture({ fichier: fichier(), client: c, delais: DELAIS });
@@ -324,5 +324,37 @@ describe('Lecture : DeepSeek puis Haiku en secours (décision du 07/12/2026)', (
     await assert.rejects(client.completer({ modele: 'm', messages: [], delaiMs: 5, extra: { temperature: undefined } }), (e) => e.name === 'TimeoutError');
     clearTimeout(garde);
     assert.equal('temperature' in corps, false);
+  });
+});
+
+describe('Relecture de la PR 1018', () => {
+  const reponse = (corps, status = 200) => async () => ({ ok: status < 400, status, json: async () => corps });
+
+  test('un refus dans une réponse HTTP 200 porte son statut ; le contrôle d\'avant lecture ne retient que les refus de configuration', async () => {
+    const client = (fetchImpl) => creerClientIA({ cle: 'cle-fausse', fetchImpl });
+    await assert.rejects(client(reponse({ error: { code: 402, message: 'crédit' } })).completer({ modele: 'm', messages: [] }), (e) => e.statut === 402);
+    for (const s of [400, 401, 402, 403, 404]) {
+      assert.equal((await client(reponse({}, s)).sonder({ modele: 'm' })).refus, s);
+      assert.equal((await client(reponse({ error: { code: s } })).sonder({ modele: 'm' })).refus, s);
+    }
+    for (const s of [408, 429, 502, 503]) assert.equal((await client(reponse({}, s)).sonder({ modele: 'm' })).refus, null);
+  });
+
+  test('port, éco-participation et remise : une ligne chacun, sans quantité ni prix ; la somme retombe sur le HT ; un objet n\'est pas un nombre', () => {
+    assert.match(readFileSync(new URL('functions/src/base/lecture-factures/moteur.js', racine), 'utf8'), /remise globale sont chacun une ligne/);
+    const f = mettreEnForme({ fournisseur: 'F', numero: '1', date: '2026-11-15', total_ht: 100, total_tva: 20, total_ttc: 120, lignes: [
+      { designation: 'Tube', quantite: 10, unite: 'm', prix_unitaire_ht: 9.7, total_ht: 97 }, { designation: 'Port', frais: true, quantite: 1, unite: 'u', prix_unitaire_ht: 12, total_ht: 12 },
+      { designation: 'Éco-participation', frais: true, quantite: 1, total_ht: 1 }, { designation: 'Remise', quantite: 1, prix_unitaire_ht: -10, total_ht: -10 }] });
+    assert.deepEqual(defautsLecture(f), []);
+    assert.deepEqual(f.lignes.map((x) => [x.quantite, x.unite, x.prix_unitaire_ht, x.montant_ht]), [[10, 'm', 9.7, 97], [null, null, null, 12], [null, null, null, 1], [null, null, null, -10]]);
+    const avoir = mettreEnForme({ total_ht: -9, lignes: [{ designation: 'Retour', quantite: 1, total_ht: -9 }] });
+    assert.equal(avoir.lignes[0].quantite, 1, 'un avoir garde ses quantités');
+    assert.equal(mettreEnForme({ total_ht: [100], total_ttc: { v: 1 } }).scan.montant_ht, null);
+  });
+
+  test('Factur-X scanné sans lignes : le secours directement', async () => {
+    const vus = [];
+    await lireFacture({ fichier: { nom: 'f.pdf', octets: pdf({ texte: '', joints: [{ nom: 'factur-x.xml', contenu: xmlFacturX('basicwl') }] }) }, client: { completer: async (d) => { vus.push(d.modele); return { texte: '{"lignes":[]}' }; } } });
+    assert.deepEqual(vus, [MODELE_SECOURS_FACTURES]);
   });
 });

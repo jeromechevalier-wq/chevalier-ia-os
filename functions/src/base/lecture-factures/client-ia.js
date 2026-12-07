@@ -22,9 +22,12 @@ export function contenuAvecPdf({ consigne, nomFichier, octets }) {
   ];
 }
 
+/** Refus de configuration (demande, clé, crédit, droit, modèle ou hébergeur absent) : rien ne se lira tant que ce n'est pas réparé. */
+export const STATUTS_REFUS = Object.freeze([400, 401, 402, 403, 404]);
+
 export function creerClientIA({ cle, fetchImpl = globalThis.fetch, url = URL_OPENROUTER, delaiMs = 180000 }) {
   if (!cle) throw new Error('Clé OpenRouter absente.');
-  return {
+  const api = {
     /** Un appel. Rend { texte, jetons_entree, jetons_sortie, cout_dollars (null si absent), duree_ms }. Lève une Error sans jamais citer la clé. */
     async completer({ modele, messages, moteurPdf = null, extra = {}, delaiMs: delaiAppel = delaiMs }) {
       const corps = { model: modele, messages, usage: { include: true }, temperature: 0, provider: { data_collection: 'deny' }, ...extra };
@@ -39,7 +42,11 @@ export function creerClientIA({ cle, fetchImpl = globalThis.fetch, url = URL_OPE
       const duree_ms = Date.now() - debut;
       if (!rep.ok) { const e = new Error(`OpenRouter a répondu ${rep.status}.`); e.statut = rep.status; throw e; }
       const j = await rep.json();
-      if (j.error) throw new Error(`OpenRouter : ${String(j.error.message ?? 'erreur').slice(0, 200)}`);
+      if (j.error) {   // un refus peut arriver dans une réponse HTTP 200 : l'erreur porte alors son statut
+        const e = new Error(`OpenRouter : ${String(j.error.message ?? 'erreur').slice(0, 200)}`);
+        if (Number.isInteger(Number(j.error.code))) e.statut = Number(j.error.code);
+        throw e;
+      }
       const u = j.usage ?? {};
       return {
         texte: j.choices?.[0]?.message?.content ?? '',
@@ -52,7 +59,20 @@ export function creerClientIA({ cle, fetchImpl = globalThis.fetch, url = URL_OPE
         modele: typeof j.model === 'string' ? j.model.slice(0, 120) : null,
       };
     },
+    /**
+     * Le contrôle d'avant lecture : un appel minuscule (quelques jetons). Rend { refus: statut ou null, appel: la réponse ou null }.
+     * Seul un refus de configuration compte ; une panne passagère (délai, 429, 5xx) laisse la lecture continuer.
+     */
+    async sonder({ modele, delaiMs: delaiAppel }) {
+      try {
+        const appel = await api.completer({ modele, messages: [{ role: 'user', content: 'Réponds « ok ».' }], delaiMs: delaiAppel, extra: { max_tokens: 16, reasoning: { effort: 'none' }, temperature: undefined } });
+        return { refus: null, appel };
+      } catch (e) {
+        return { refus: STATUTS_REFUS.includes(e?.statut) ? e.statut : null, appel: null };
+      }
+    },
   };
+  return api;
 }
 
 /** Extrait l'objet JSON d'une réponse (tolère des balises ``` autour). Rend null si illisible. */

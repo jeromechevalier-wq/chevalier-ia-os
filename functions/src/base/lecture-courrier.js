@@ -22,7 +22,9 @@ import { ErreurPorte } from './porte-requetes.js';
 import { ErreurConnexionBase } from './cloudsql.js';
 import { ACTION_LANCER_LECTURE } from './achats-pont-courrier.js';
 import { lireFacture, ErreurIaTransitoire, MODELE_LECTURE_FACTURES, MODELE_SECOURS_FACTURES } from './lecture-factures/moteur.js';
-import { creerClientIA } from './lecture-factures/client-ia.js';
+import { creerClientIA, STATUTS_REFUS } from './lecture-factures/client-ia.js';
+import { dollarsEnEuros, TAUX_DOLLAR_EN_EURO, TAUX_DOLLAR_EN_EURO_DATE } from './lecture-factures/conversion.js';
+import { randomUUID } from 'node:crypto';
 
 export const MESSAGE_ACCES_REFUSE = 'Accès à la base refusé.';
 export const MESSAGE_PAS_BRANCHEE = 'La base n\'est pas encore branchée.';
@@ -49,8 +51,8 @@ export const BUDGET_ROUTINE_MS = 330_000;
  * Délais des appels à l'IA pour UNE facture : `principal` puis `secours`, ou `seul` (PDF scanné). Leur somme reste de 150 s pour la routine (330 s de budget + 150 s + lecture du PDF < 540 s)
  * et de 90 s pour l'écran (requête de 120 s). NON MESURÉS avec le vrai service.
  */
-export const DELAIS_IA_ROUTINE = Object.freeze({ principal: 60_000, secours: 90_000, seul: 150_000 });
-export const DELAIS_IA_ECRAN = Object.freeze({ principal: 35_000, secours: 55_000, seul: 90_000 });
+export const DELAIS_IA_ROUTINE = Object.freeze({ controle: 10_000, principal: 60_000, secours: 90_000, seul: 150_000 });
+export const DELAIS_IA_ECRAN = Object.freeze({ controle: 5_000, principal: 35_000, secours: 55_000, seul: 90_000 });
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const objetSimple = (v) => v !== null && typeof v === 'object' && !Array.isArray(v) && !Buffer.isBuffer(v);
 /** Erreurs de Postgres qui veulent dire « la 058 n'est pas appliquée » : table absente, rôle absent, droit de prendre le rôle absent. */
@@ -128,32 +130,68 @@ export function creerServiceLecture({
 
   /** Une ligne `couts_ia` par appel à l'IA qui a répondu (principal et secours ont des étapes distinctes). */
   async function ecrireCouts(cx, config, scan, essai, appels, declencheur, nbElements) {
-    for (const a of appels) {
-      await cx.interroger(SQL_COUT, [scan.facture_id, scan.piece_jointe, a.etape, declencheur, nbElements, a.modele, a.jetons_entree, a.jetons_sortie,
+    for (const [i, a] of appels.entries()) {
+      await cx.interroger(SQL_COUT, [scan.facture_id, scan.piece_jointe, a.etape, declencheur, i === appels.length - 1 ? nbElements : null, a.modele, a.jetons_entree, a.jetons_sortie,
         `${nomPourNommer(String(config.espace)) ?? config.espace} - achats`, a.cout_eur, a.taux_usd_eur, a.date_taux, a.id ?? `${scan.id}/${essai}/${a.etape}`]);
     }
   }
 
-  /** Étape 3 (transaction courte) : écrire le scan de lecture, les lignes et les coûts. Rend 'lue' ou 'deja_lue' (une lecture a été écrite entre-temps : rien n'est écrit). */
+  const noterCouts = async (config, scan, essai, appels, declencheur, nbElements) => {
+    if (appels?.length) await acces.dansTransaction(config, ROBOT, false, (cx) => ecrireCouts(cx, config, scan, essai, appels, declencheur, nbElements));
+  };
+
+  /**
+   * Étape 3 : les coûts d'abord, dans LEUR transaction (payés, donc notés quoi qu'il arrive ensuite), puis le scan de lecture et les lignes.
+   * Rend 'lue', 'deja_lue' (une lecture a été écrite entre-temps) ou 'decidee' (la facture n'est plus « À valider ») : dans ces deux cas ni scan ni lignes.
+   */
   async function ecrire(config, scan, essai, lu, declencheur) {
+    await noterCouts(config, scan, essai, lu.appels, declencheur, lu.ok ? lu.lignes.length : null);
     return acces.dansTransaction(config, ROBOT, false, async (cx) => {
       await cx.interroger(SQL_VERROU_ATTENDU, [`lecture_courrier:${config.espace}:${scan.id}`]);
-      if ((await cx.interroger(SQL_LUE, [scan.id])).rows[0]?.lue) {
-        await ecrireCouts(cx, config, scan, essai, lu.appels, declencheur, null);   // l'appel a été payé : son coût reste noté
-        return 'deja_lue';
-      }
+      if ((await cx.interroger(SQL_LUE, [scan.id])).rows[0]?.lue) return 'deja_lue';
+      if ((await cx.interroger(SQL_STATUT, [scan.facture_id])).rows[0]?.statut !== 'a_valider') return 'decidee';
       const s = lu.ok ? lu.scan : null;
       await cx.interroger(SQL_SCAN_LECTURE, [`${scan.id}/${essai}`, scan.facture_id, scan.fichier_path, scan.piece_jointe,
         s?.fournisseur ?? null, s?.numero ?? null, s?.date_facture ?? null, s?.montant_ht ?? null, s?.montant_tva ?? null, s?.montant_ttc ?? null, s?.type_document ?? 'facture',
         s ? JSON.stringify(s.extraction) : null, lu.ok ? null : String(lu.erreur).slice(0, 300)]);
       if (lu.ok && lu.lignes.length) await cx.interroger(SQL_LIGNES, [scan.facture_id, JSON.stringify(lu.lignes), UTILISATEUR_ROBOT_LECTURE]);
-      await ecrireCouts(cx, config, scan, essai, lu.appels, declencheur, lu.ok ? lu.lignes.length : null);
       return 'lue';
     });
   }
 
+  /** Vrai si ce scan appelle un geste (lecture, ou fermeture au 3e essai) : sinon, inutile de contrôler le service d'IA. */
+  const aFaire = (config, scan) => acces.dansTransaction(config, ROBOT, true, async (cx) => {
+    if ((await cx.interroger(SQL_LUE, [scan.id])).rows[0]?.lue) return false;
+    if ((await cx.interroger(SQL_STATUT, [scan.facture_id])).rows[0]?.statut !== 'a_valider') return false;
+    return !(await cx.interroger(SQL_DERNIER_ESSAI, [scan.id])).rows[0]?.recent;
+  });
+
+  /**
+   * Le contrôle d'avant lecture, UNE fois par passage : le modèle de secours répond-il à cette clé ? Un refus (clé, crédit, modèle) arrête tout AVANT de réserver un essai :
+   * la facture reste à lire, aucun essai n'est consommé, rien n'est payé au modèle principal. Rend le statut du refus, ou null.
+   */
+  function controleur(config, client, delais, declencheur) {
+    let reponse = null;
+    return () => (reponse ??= (async () => {
+      if (typeof client.sonder !== 'function') return null;
+      const { refus, appel } = await client.sonder({ modele: modeleSecours, delaiMs: delais.controle });
+      if (appel) {
+        const cout = typeof appel.cout_dollars === 'number' ? dollarsEnEuros(appel.cout_dollars) : null;
+        await noterCouts(config, { facture_id: null, piece_jointe: null, id: 'controle' }, 0, [{
+          etape: 'controle', modele: appel.modele ?? modeleSecours, jetons_entree: appel.jetons_entree, jetons_sortie: appel.jetons_sortie, id: appel.id ?? `controle/${randomUUID()}`,
+          cout_eur: cout, taux_usd_eur: cout === null ? null : TAUX_DOLLAR_EN_EURO, date_taux: cout === null ? null : TAUX_DOLLAR_EN_EURO_DATE,
+        }], declencheur, null);
+      }
+      return refus;
+    })());
+  }
+
   /** Lit UN scan de bout en bout (étapes 1, 2, 3). `client` : le client IA. Rend { resultat }. Une erreur inattendue remonte (l'appelant l'isole). */
-  async function traiter(config, scan, client, declencheur, delais = DELAIS_IA_ROUTINE) {
+  async function traiter(config, scan, client, declencheur, delais = DELAIS_IA_ROUTINE, controle = controleur(config, client, delais, declencheur)) {
+    if (await aFaire(config, scan)) {
+      const refus = await controle();
+      if (refus) return { resultat: 'refusee', statut: refus };
+    }
     const r = await reserver(config, scan);
     if (r.etat !== 'reserve') return { resultat: r.etat };
     // 2. Hors de toute transaction : le fichier, puis l'IA.
@@ -165,10 +203,11 @@ export function creerServiceLecture({
     } catch (e) {
       if (!(e instanceof ErreurIaTransitoire)) throw e;
       // Aucune lecture écrite : la ligne « commencée » reste, la routine fera l'essai suivant. Seul le coût d'un premier appel qui avait répondu est noté.
-      if (e.appels?.length) await acces.dansTransaction(config, ROBOT, false, (cx) => ecrireCouts(cx, config, scan, r.essai, e.appels, declencheur, null));
+      await noterCouts(config, scan, r.essai, e.appels, declencheur, null);
       return { resultat: 'a_reessayer', statut: e.statut ?? null };
     }
-    return { resultat: await ecrire(config, scan, r.essai, lu, declencheur) === 'lue' ? (lu.ok ? 'lue' : 'lue_en_erreur') : 'deja_lue', secours: lu.secours === true };
+    const ecrit = await ecrire(config, scan, r.essai, lu, declencheur);
+    return { resultat: ecrit === 'lue' && !lu.ok ? 'lue_en_erreur' : ecrit, secours: lu.secours === true };
   }
 
   /** Le client IA d'un espace : la clé est lue au moment de s'en servir (jamais gardée). */
@@ -203,14 +242,20 @@ export function creerServiceLecture({
       journal({ action: 'lecture_planifiee', statut: 'erreur', code: 'cle_ia_absente', dureeMs: maintenant() - debut });
       return { ...bilan, restants: scans.length, erreur: 'cle_ia_absente' };
     }
+    const controle = controleur(config, client, DELAIS_IA_ROUTINE, 'planifie');
     for (const [i, scan] of scans.entries()) {
       if (maintenant() - debut > budgetMs) { bilan.restants = scans.length - i; break; }
       try {
-        const { resultat, statut, secours } = await traiter(config, scan, client, 'planifie');
+        const { resultat, statut, secours } = await traiter(config, scan, client, 'planifie', DELAIS_IA_ROUTINE, controle);
+        if (resultat === 'refusee') {   // clé, crédit ou modèle refusé : rien n'est consommé, tout reste à lire
+          journal({ action: 'lecture_planifiee', statut: 'erreur', code: `ia_refuse_${statut}` });
+          bilan.restants = scans.length - i;
+          break;
+        }
         if (secours) bilan.secours += 1;   // combien de factures ont eu besoin du modèle de secours
         if (resultat === 'lue') bilan.lus += 1; else if (resultat === 'lue_en_erreur') bilan.lus_en_erreur += 1; else if (resultat === 'a_reessayer') {
           bilan.a_reessayer += 1;
-          if ([400, 401, 402, 403, 404].includes(statut)) {   // refus du service d'IA (clé, solde, modèle) : inutile d'insister avec les autres scans
+          if (STATUTS_REFUS.includes(statut)) {   // refus du service d'IA (clé, solde, modèle) : inutile d'insister avec les autres scans
             journal({ action: 'lecture_planifiee', statut: 'erreur', code: `ia_refuse_${statut}` });
             bilan.restants = scans.length - i - 1;
             break;
@@ -261,6 +306,7 @@ export function creerServiceLecture({
     try { client = await clientPour(config); } catch { refuser(new ErreurPorte(503, 'lecture_non_reglee', MESSAGE_LECTURE_NON_REGLEE)); }
     let resultat;
     try { resultat = (await traiter(config, scan, client, 'manuel', DELAIS_IA_ECRAN)).resultat; } catch (e) { refuser(traduire(e)); }
+    if (resultat === 'refusee') refuser(new ErreurPorte(503, 'lecture_non_reglee', MESSAGE_LECTURE_NON_REGLEE));
     noter('ok', resultat);
     return { ok: true };
   }
