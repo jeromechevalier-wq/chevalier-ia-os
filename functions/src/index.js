@@ -236,6 +236,27 @@ export const achatsLireFacturesCourrier = onSchedule(
   { region: 'europe-west9', schedule: '0 * * * *', timeZone: 'Europe/Paris', timeoutSeconds: 540, memory: '512MiB', maxInstances: 1, serviceAccount: compteDeService('porte-serveur') },
   async () => { await serviceLecturePorte.routine(); },
 );
+// Relève des boîtes de l'assistant (Courrier PR 5, 07/12/2026) : TOUTES LES 5 MINUTES, lecture seule (base/courrier-imap.js), puis la porte de dépôt du Courrier. Les modules de
+// messagerie ne sont chargés qu'à l'exécution (aucun poids pour les autres fonctions). Le mot de passe est lu à l'exécution dans `<ESPACE>_COURRIER_IMAP_<CODE>` (jamais defineSecret).
+// Sans base, sans les tables ou sans boîte : elle finit sans erreur. Réservée à la maison qui a une base (RESERVEES_JEROME, .github/A-FAIRE.md).
+export const courrierReleve = onSchedule(
+  { region: 'europe-west9', schedule: '*/5 * * * *', timeZone: 'Europe/Paris', timeoutSeconds: 300, memory: '1GiB', maxInstances: 1, serviceAccount: compteDeService('porte-serveur') },
+  async () => {
+    const [{ creerServiceReleve }, { ouvrirBoite }, { creerServiceCourrier }] = await Promise.all([
+      import('./base/courrier-releve.js'), import('./base/courrier-imap.js'), import('./base/courrier-base.js'),
+    ]);
+    await creerServiceReleve({
+      lireConfiguration: creerLecteurConfiguration({ lireSecret: lecteurSecretsPorte }),
+      ouvrirConnexion: ouvreurPorte,
+      lireSecret: lecteurSecretsPorte,
+      ouvrirBoite,
+      creerDepot: (config) => creerServiceCourrier({
+        ouvrirConnexion: ouvreurPorte, lireConfiguration: async () => config, lireModulesActifs: lireModulesActifsCourrier, stockage: creerStockageGcs(), bucket: config.bucket,
+      }),
+      journal: (e) => process.stdout.write(`${JSON.stringify({ evenement: 'courrier_releve', ...e })}\n`),
+    }).routine();
+  },
+);
 export const basePorte = onRequest(
   {
     region: 'europe-west9',

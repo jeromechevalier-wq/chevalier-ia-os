@@ -119,7 +119,7 @@ export function texteNonGardee(ligne) {
   if (raison === 'au_dela_de_10_pieces') return 'Pièce jointe non enregistrée : plus de 10 pièces jointes dans cet e-mail';
   if (raison === 'email_trop_lourd') {
     const t = mo(nombre(ligne.taille_octets));
-    return `E-mail trop lourd${t ? ` (${t}, au-delà de 20 Mo)` : ' (au-delà de 20 Mo)'} : pièces jointes non enregistrées. Il reste dans la boîte, dossier « Traité ».`;
+    return `E-mail trop lourd${t ? ` (${t}, au-delà de 20 Mo)` : ' (au-delà de 20 Mo)'} : pièces jointes non enregistrées. Il reste dans la boîte.`;
   }
   if (raison === 'email_illisible') return 'E-mail illisible, gardé brut';
   return 'Pièce jointe non enregistrée';
