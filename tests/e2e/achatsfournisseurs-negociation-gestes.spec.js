@@ -40,7 +40,7 @@ function jeu(x = {}) {
   };
 }
 
-/** `window.__mode` : discussions ('panne' | 'absente'), suivi ('absente'), refus ({ code, message } : la porte refuse). Les écritures mettent le jeu à jour comme la base. */
+/** `window.__mode` : discussions ('panne' | 'absente'), suivi ('absente'), refus ({ code, message } : la porte refuse), refusPar ({ 'action:decision': refus }). Les écritures mettent le jeu à jour comme la base. */
 async function poserBase(page, donnees = jeu(), modes = {}, vues = {}) {
   await ecrireDocument('base_parametres/connexion', CONNEXION());
   await page.addInitScript(([d, m, v]) => {
@@ -69,6 +69,8 @@ async function poserBase(page, donnees = jeu(), modes = {}, vues = {}) {
           window.__actions.push({ action, corps });
           if (window.__mode.lent) await new Promise((ok) => { window.__liberer = ok; });
           if (window.__mode.refus) return rep(409, window.__mode.refus);
+          const refus = window.__mode.refusPar?.[`${action}:${corps.decision_id}`];
+          if (refus) return rep(refus.statut ?? 409, refus);
           const dd = etat.discussions.find((x) => x.decision_id === corps.decision_id);
           const n = etat.negociations.find((x) => x.decision_id === corps.decision_id);
           if (action === 'noter_contact_decision' && dd && !dd.contacte_le) Object.assign(dd, { etat: 'en_discussion', contacte_le: new Date().toISOString() });
@@ -77,6 +79,7 @@ async function poserBase(page, donnees = jeu(), modes = {}, vues = {}) {
           return rep(200, { ok: true });
         }
         const vue = u.pathname.replace('/rest/v1/', '');
+        if (window.__mode.retenir && vue === 'v_negociations') await new Promise((ok) => { window.__liberer = ok; });
         if (vue === 'v_negociations') return liste(filtrer(etat.negociations, u, 'fournisseur_id'));
         if (vue === 'v_discussions') return selon(window.__mode.discussions) ?? liste(filtrer(etat.discussions, u, 'article_fournisseur_id'));
         if (vue === 'v_discussions_suivi') return selon(window.__mode.suivi) ?? liste(filtrer(etat.suivis, u, 'article_fournisseur_id'));
@@ -119,33 +122,11 @@ test('N11-fiche : chaque article montre sa pastille « À négocier » ou « En 
   await expect(suivi(page, 'd-par').locator('[data-role="origine"]')).toHaveText(/Facture n° FA-1042 du 20\/11 · facturé 100,00\s*€ · référence 95,00\s*€ · Ouvrir la facture/);
   await expect(suivi(page, 'd-par').locator('[data-role="ouvrir-facture"]')).toHaveAttribute('href', /achatsfactures\/examiner\/fac-1$/);
   await expect(suivi(page, 'd-sab').locator('[data-role="ouvrir-facture"]')).toHaveCount(0);
-  await expect(bouton(page, 'd-par', 'contacter-fournisseur')).toHaveClass(/bouton-principal/);
-  await expect(bouton(page, 'd-sab', 'contacter-fournisseur')).toHaveClass(/bouton-secondaire/);
+  // PR 2b : plus de « Contacter » par article, un seul bouton groupé.
+  await expect(cadre(page).locator('[data-action="contacter-fournisseur"]')).toHaveCount(0);
+  await expect(cadre(page).locator('[data-action="contacter-groupe"]')).toHaveCount(1);
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= document.documentElement.clientWidth + 1)).toBe(true);
   await capturer(page, 'N11-fiche-deux-negociations');
-});
-
-test('N12-contact : « Contacter le fournisseur » ouvre la fenêtre commune, « C’est fait » appelle noter_contact_decision, la ligne passe « En discussion »', async ({ page }) => {
-  await poserBase(page);
-  await ouvrir(page);
-  await bouton(page, 'd-par', 'contacter-fournisseur').click();
-  const fenetre = page.locator('.dialogue-contact');
-  await expect(fenetre.locator('[data-role="texte-contact"]')).toHaveValue(/FA-1042/);
-  await page.waitForTimeout(300);
-  await page.screenshot({ path: `${DOSSIER}N12-contact.png`, animations: 'disabled' });
-  await fenetre.getByRole('button', { name: /C’est fait/ }).click();
-  await expect(suivi(page, 'd-par').locator('[data-role="pastille-etat"]')).toHaveText('En discussion');
-  await expect(page.getByText('Fournisseur contacté : la ligne passe « En discussion »')).toBeVisible();
-  expect(await actions(page)).toEqual([{ action: 'noter_contact_decision', corps: { decision_id: 'd-par' } }]);
-});
-
-test('N12-relance : sur « En discussion », « Contacter le fournisseur » appelle aussi la porte (le journal garde la relance) ; la date du premier contact reste', async ({ page }) => {
-  await poserBase(page);
-  await ouvrir(page);
-  await bouton(page, 'd-sab', 'contacter-fournisseur').click();
-  await page.locator('.dialogue-contact').getByRole('button', { name: /C’est fait/ }).click();
-  await expect.poll(() => actions(page)).toEqual([{ action: 'noter_contact_decision', corps: { decision_id: 'd-sab' } }]);
-  await expect(suivi(page, 'd-sab').locator('[data-role="contacte-le"]')).toContainText('04/12');
 });
 
 test('N13-resultat : « Noter le résultat » (fenêtre commune) appelle noter_resultat_decision ; l’article quitte les négociations ouvertes et rejoint les économies', async ({ page }) => {
@@ -261,7 +242,9 @@ test('N18-manquants : état illisible : « – ⓘ », les lignes restent, les b
   await expect(cadre(page).locator('[data-role="ligne-negociation"]')).toHaveCount(2);
   const etat = suivi(page, 'd-par').locator('[data-role="etat-negociation"]');
   await expect(etat.locator('[data-role="donnee-manquante"] [role="tooltip"]')).toHaveText('L’état de cette négociation n’a pas pu être lu : les boutons reviennent quand la lecture marche.');
-  for (const action of ['contacter-fournisseur', 'noter-resultat', 'enregistrer-suivi']) await expect(bouton(page, 'd-par', action)).toBeDisabled();
+  for (const action of ['noter-resultat', 'enregistrer-suivi']) await expect(bouton(page, 'd-par', action)).toBeDisabled();
+  await expect(cadre(page).locator('[data-action="contacter-groupe"]')).toBeDisabled();
+  await expect(cadre(page).locator('[data-role="raison-contact"]')).toHaveText('L’état de cette négociation n’a pas pu être lu : les boutons reviennent quand la lecture marche.');
   await etat.locator('button[data-role="info"]').hover();
   await capturer(page, 'N18-manquants');
 });
@@ -270,7 +253,7 @@ test('N18-pas-installe : base sans 052 : le ⓘ ne parle d’aucun bouton absent
   await poserBase(page, jeu(), { discussions: 'absente' });
   await ouvrir(page);
   await expect(suivi(page, 'd-par').locator('[data-role="etat-negociation"] [role="tooltip"]')).toHaveText('Pas disponible pour l’instant : la mise à jour « À négocier » n’est pas encore installée dans la base de cette maison.');
-  await expect(bouton(page, 'd-par', 'contacter-fournisseur')).toBeDisabled();
+  await expect(cadre(page).locator('[data-action="contacter-groupe"]')).toBeDisabled();
 });
 
 test('N18-sans-date-ni-note : « contacté le – ⓘ » sans date ; base sans 053 : aucune note inventée ; sans facture d’origine : « – ⓘ »', async ({ page }) => {
@@ -284,3 +267,197 @@ test('N18-sans-date-ni-note : « contacté le – ⓘ » sans date ; base sans 0
   await expect(bouton(page, 'd-sab', 'noter-resultat')).toBeEnabled();
   await capturer(page, 'N18-sans-date-ni-note');
 });
+
+// ------------------------------------------------------------------ PR 2b : « Contacter le fournisseur » groupé et « Préparer l'appel »
+const groupe = (page, action) => cadre(page).locator(`[data-action="${action}"]`);
+const encart = (page, type = 'contact') => cadre(page).locator(`[data-role="encart-${type}"]`);
+const bilan = (page) => cadre(page).locator('[data-role="bilan-contact"]');
+const capturerEncart = async (page, nom, type = 'contact') => {
+  await encart(page, type).evaluate((e) => e.scrollIntoView({ block: 'center' }));
+  await page.waitForTimeout(400);
+  await page.screenshot({ path: `${DOSSIER}${nom}.png`, animations: 'disabled' });
+};
+async function ouvrirFiche(page) {
+  await page.addInitScript(() => { window.__fournisseursAncienne = true; });
+  await connecter(page, undefined, { route: 'achatsfournisseurs/liste' });
+  await page.locator('tr.ligne-liste [data-action="ouvrir-fiche"]', { hasText: NOM }).click();
+}
+/** Quatre négociations ouvertes : trois « À négocier », une « En discussion » (le sable). */
+function jeuQuatre() {
+  const d = jeu();
+  for (const [id, art, designation] of [['d-cim', 'art-cim', 'Ciment 35 kg'], ['d-tre', 'art-tre', 'Treillis soudé']]) {
+    d.negociations.push(neg({ decision_id: id, article_fournisseur_id: art, designation }));
+    d.discussions.push(disc({ decision_id: id, article_fournisseur_id: art }));
+  }
+  return d;
+}
+
+test('N23-contacter-groupe-succes : un encart avec le texte de tous les articles et « Copier » ; « C’est fait » appelle la porte une fois par article ; la note facultative est recopiée sur chacun', async ({ page }) => {
+  await poserBase(page);
+  await ouvrir(page);
+  await groupe(page, 'contacter-groupe').click();
+  const zone = encart(page).locator('[data-role="texte-contact"]');
+  await expect(zone).toHaveValue(/FA-1042[\s\S]*Sable 0\/4[\s\S]*Pouvons-nous en parler/);
+  await expect(encart(page).locator('[data-role="articles-contactes"] li[data-decision="d-sab"]')).toContainText('Déjà contacté le 04/12');
+  await expect(page.locator('dialog[open]')).toHaveCount(0);
+  const copier = await encart(page).locator('[data-action="copier-texte"]').boundingBox();
+  const bloc = await encart(page).boundingBox();
+  expect(bloc.x + bloc.width - (copier.x + copier.width)).toBeLessThan(40);
+  await capturerEncart(page, 'N23-contacter-groupe');
+  await encart(page).locator('[data-action="contact-fait"]').click();
+  await expect(bilan(page)).toHaveText('2 sur 2 enregistrés.');
+  for (const d of ['d-par', 'd-sab']) await expect(suivi(page, d).locator('[data-role="pastille-etat"]')).toHaveText('En discussion');
+  await encart(page).locator('[data-champ="note-globale"]').fill('Rappeler mardi');
+  await capturerEncart(page, 'N23-note-globale');
+  await encart(page).locator('[data-action="enregistrer-note-globale"]').click();
+  await expect(encart(page)).toHaveCount(0);
+  for (const d of ['d-par', 'd-sab']) await expect(suivi(page, d).locator('[data-role="note-suivi"]')).toHaveText('Note : Rappeler mardi');
+  expect(await actions(page)).toEqual([
+    { action: 'noter_contact_decision', corps: { decision_id: 'd-par' } }, { action: 'noter_contact_decision', corps: { decision_id: 'd-sab' } },
+    { action: 'noter_suivi_decision', corps: { decision_id: 'd-par', note: 'Rappeler mardi' } }, { action: 'noter_suivi_decision', corps: { decision_id: 'd-sab', note: 'Rappeler mardi' } },
+  ]);
+});
+
+test('N23-annuler : « Annuler » ferme l’encart sans aucune écriture', async ({ page }) => {
+  await poserBase(page);
+  await ouvrir(page);
+  await groupe(page, 'contacter-groupe').click();
+  await encart(page).locator('[data-action="annuler-contact"]').click();
+  await expect(encart(page)).toHaveCount(0);
+  expect(await actions(page)).toEqual([]);
+});
+
+for (const [code, raison] of [['pas_a_negocier', 'Cet article n’est plus à négocier.'], ['resultat_deja_note', 'Un résultat est déjà noté.'], ['decision_changee', 'La décision a changé : actualise la page.']]) {
+  test(`N24-contacter-groupe-echec-partiel (${code}) : « 3 sur 4 enregistrés, 1 refusé » ; l’article refusé garde son état, les autres passent « En discussion »`, async ({ page }) => {
+    await poserBase(page, jeuQuatre(), { refusPar: { 'noter_contact_decision:d-cim': { code, message: raison } } });
+    await ouvrirFiche(page);
+    await groupe(page, 'contacter-groupe').click();
+    await encart(page).locator('[data-action="contact-fait"]').click();
+    await expect(bilan(page)).toHaveText(`3 sur 4 enregistrés, 1 refusé : Ciment 35 kg : ${raison}`);
+    await expect(suivi(page, 'd-cim').locator('[data-role="pastille-etat"]')).toHaveText('À négocier');
+    for (const d of ['d-par', 'd-sab', 'd-tre']) await expect(suivi(page, d).locator('[data-role="pastille-etat"]')).toHaveText('En discussion');
+    expect((await actions(page)).length).toBe(4);
+    if (code === 'pas_a_negocier') await capturerEncart(page, 'N24-echec-partiel');
+    // La note ne part que vers les articles réellement contactés.
+    await encart(page).locator('[data-champ="note-globale"]').fill('Vu au téléphone');
+    await encart(page).locator('[data-action="enregistrer-note-globale"]').click();
+    await expect(encart(page)).toHaveCount(0);
+    expect((await actions(page)).slice(4).map((a) => a.corps.decision_id).sort()).toEqual(['d-par', 'd-sab', 'd-tre']);
+  });
+}
+
+test('N24-pas-installe : la porte absente : « 0 sur 2 », le message existant, le texte reste', async ({ page }) => {
+  const refus = { statut: 503, code: 'pas_installe', message: 'non installé' };
+  await poserBase(page, jeu(), { refusPar: { 'noter_contact_decision:d-par': refus, 'noter_contact_decision:d-sab': refus } });
+  await ouvrir(page);
+  await groupe(page, 'contacter-groupe').click();
+  await encart(page).locator('[data-action="contact-fait"]').click();
+  await expect(bilan(page)).toContainText('0 sur 2 enregistré, 2 refusés : Parpaing creux 20 : Ce geste n’est pas encore installé');
+  await expect(encart(page).locator('[data-role="texte-contact"]')).toHaveValue(/FA-1042/);
+});
+
+test('N24-note-refusee : la note refusée sur un article est dite, la saisie est gardée et seul cet article est réessayé', async ({ page }) => {
+  await poserBase(page, jeu(), { refusPar: { 'noter_suivi_decision:d-sab': { code: 'resultat_deja_note', message: 'Un résultat est déjà noté.' } } });
+  await ouvrir(page);
+  await groupe(page, 'contacter-groupe').click();
+  await encart(page).locator('[data-action="contact-fait"]').click();
+  await encart(page).locator('[data-champ="note-globale"]').fill('Rappeler mardi');
+  await encart(page).locator('[data-action="enregistrer-note-globale"]').click();
+  await expect(bilan(page)).toHaveText('1 sur 2 note enregistrée, 1 refusé : Sable 0/4 : Un résultat est déjà noté.');
+  await expect(encart(page).locator('[data-champ="note-globale"]')).toHaveValue('Rappeler mardi');
+  await encart(page).locator('[data-action="enregistrer-note-globale"]').click();
+  await expect.poll(async () => (await actions(page)).filter((a) => a.action === 'noter_suivi_decision').map((a) => a.corps.decision_id)).toEqual(['d-par', 'd-sab', 'd-sab']);
+});
+
+const refuserCopie = (page) => page.addInitScript(() => { Object.defineProperty(navigator, 'clipboard', { value: { writeText: () => Promise.reject(new Error('refus')) } }); });
+const toutSelectionne = (champ) => champ.evaluate((z) => z.value.length > 0 && z.selectionStart === 0 && z.selectionEnd === z.value.length);
+
+test('N25-preparer-appel : la fiche d’appel s’ouvre sous les boutons avec les chiffres du cadre, sans aucune écriture ; copie refusée : le texte est sélectionné', async ({ page }) => {
+  await refuserCopie(page);
+  await poserBase(page);
+  await ouvrir(page);
+  await groupe(page, 'preparer-appel').click();
+  const fiche = encart(page, 'appel');
+  await expect(fiche.locator('[data-role="appel-article"]')).toHaveCount(2);
+  await expect(fiche.locator('[data-role="appel-article"][data-decision="d-par"]')).toContainText(/Dernier prix : 108,00\s*€/);
+  await capturerEncart(page, 'N25-appel', 'appel');
+  await fiche.locator('[data-action="copier-texte"]').click();
+  await expect(fiche.locator('[data-role="copie-impossible"]')).toHaveText('Copie impossible ici : copie le texte sélectionné avec Cmd+C.');
+  const zone = fiche.locator('[data-role="texte-appel"]');
+  await expect(zone).toBeVisible();
+  expect(await toutSelectionne(zone)).toBe(true);
+  await expect(zone).toHaveValue(/Parpaing creux 20/);
+  await fiche.locator('[data-action="fermer-encart"]').click();
+  await expect(fiche).toHaveCount(0);
+  expect(await actions(page)).toEqual([]);
+});
+
+test('N25-copie-contact : copie refusée dans l’encart de contact : le texte est sélectionné, avec la phrase', async ({ page }) => {
+  await refuserCopie(page);
+  await poserBase(page);
+  await ouvrir(page);
+  await groupe(page, 'contacter-groupe').click();
+  await encart(page).locator('[data-action="copier-texte"]').click();
+  await expect(encart(page).locator('[data-role="copie-impossible"]')).toHaveText('Copie impossible ici : copie le texte sélectionné avec Cmd+C.');
+  expect(await toutSelectionne(encart(page).locator('[data-role="texte-contact"]'))).toBe(true);
+  await capturerEncart(page, 'N25-copie-refusee');
+});
+
+test('N25-aucun-article : sans article marqué, les deux boutons sont grisés avec leur raison', async ({ page }) => {
+  await poserBase(page, jeu({ negociations: [], discussions: [], suivis: [] }));
+  await ouvrirFiche(page);
+  await expect(cadre(page).locator('summary').first()).toBeVisible();
+  if (!(await groupe(page, 'contacter-groupe').isVisible())) await cadre(page).locator('summary').first().click();
+  for (const a of ['contacter-groupe', 'preparer-appel']) {
+    await expect(groupe(page, a)).toBeDisabled();
+    await expect(groupe(page, a)).toHaveAttribute('title', 'Aucun article à négocier chez ce fournisseur.');
+  }
+  await expect(cadre(page).locator('[data-role="negociation-vide"]')).toHaveText('Aucun article à négocier chez ce fournisseur.');
+  await capturer(page, 'N25-aucun-article');
+});
+
+test('N23-curseur : la relecture du cadre après « C’est fait » ne fait pas sortir le curseur de la note ; aucune frappe n’est perdue', async ({ page }) => {
+  await poserBase(page);
+  await ouvrir(page);
+  await groupe(page, 'contacter-groupe').click();
+  await expect(encart(page).locator('[data-role="texte-contact"]')).toBeVisible();
+  await page.evaluate(() => { window.__mode.retenir = true; });
+  await encart(page).locator('[data-action="contact-fait"]').click();
+  const champ = encart(page).locator('[data-champ="note-globale"]');
+  await champ.click();
+  await page.keyboard.type('Rappeler');
+  await page.keyboard.press('ArrowLeft');
+  await page.waitForFunction(() => window.__liberer);
+  await page.evaluate(() => { window.__mode.retenir = false; window.__liberer(); });
+  await expect(suivi(page, 'd-par').locator('[data-role="pastille-etat"]')).toHaveText('En discussion');
+  await expect(champ).toBeFocused();
+  await page.keyboard.type('X');
+  await expect(champ).toHaveValue('RappeleXr');
+});
+
+test('N25-fiche-interne : la fiche d’appel dit qu’elle ne s’envoie pas, à l’écran et en tête du texte copié ; la sélection survit à un redessin', async ({ page }) => {
+  await refuserCopie(page);
+  await poserBase(page);
+  await ouvrir(page);
+  await groupe(page, 'preparer-appel').click();
+  const fiche = encart(page, 'appel');
+  await expect(fiche.locator('[data-role="fiche-interne"]')).toContainText('Fiche interne, à ne pas envoyer au fournisseur');
+  await fiche.locator('[data-action="copier-texte"]').click();
+  const zone = fiche.locator('[data-role="texte-appel"]');
+  await expect(zone).toHaveValue(/^Fiche interne, à ne pas envoyer au fournisseur\n/);
+  await expect(zone).toBeFocused();
+  await page.evaluate(() => { const e = document.querySelector('[data-role="contact-groupe"]'); e.parentNode.insertBefore(e, e.nextSibling); });
+  await expect(zone).toBeFocused();
+  expect(await toutSelectionne(zone)).toBe(true);
+});
+
+for (const theme of ['sombre', 'clair']) {
+  test(`N16-encart-${theme} : l’encart de contact est lisible en mode ${theme}`, async ({ page }) => {
+    await poserBase(page);
+    await ouvrir(page);
+    await page.evaluate((t) => { document.documentElement.dataset.theme = t; }, theme);
+    await groupe(page, 'contacter-groupe').click();
+    await expect(encart(page).locator('[data-role="texte-contact"]')).toBeVisible();
+    await capturerEncart(page, `N16-encart-${theme}`);
+  });
+}

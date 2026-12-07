@@ -1,7 +1,7 @@
 // Négociation des hausses, partie 1, PR B2 (01/12/2026, dessins v2 validés par Jérôme, diapos 3 et 4) : le cadre « À négocier chez ce fournisseur » dans LA fiche commune du fournisseur (écran
 // Fournisseurs) et ses quatre ⓘ. Un test par point (le nom commence par son numéro), une capture par point.
 //  B4-1 le cadre : deux montants, légende des lettres en pastilles, une ligne par article (dernier prix daté, prix moyen, moins cher ailleurs avec sa lettre, deux surcoûts) ;
-//  B4-2 « Préparer l'appel » (nouvel onglet) et « Économies obtenues chez ce fournisseur » ; B4-3 cas vide ; B4-4 cas d'erreur + « Réessayer » ;
+//  B4-2 « Préparer l'appel » (de retour le 07/12/2026, encart sous les boutons) et « Économies obtenues chez ce fournisseur » ; B4-3 cas vide ; B4-4 cas d'erreur + « Réessayer » ;
 //  B4-5 donnée manquante dite (calculs absents, prix moyen inconnu) ; B4-6 le cadre se lit seul : la fiche et la liste s'affichent d'abord, rien ne bouge sans besoin ;
 //  B5-1 à B5-4 les quatre ⓘ (surcoût au dernier prix, au prix moyen, économies au dernier prix, au prix moyen) : calcul ligne par ligne, total de la base, légende.
 // Réseau SIMULÉ (window.__accesBase), aucun appel réel. Fournisseurs et montants inventés. Ordinateur seulement (pas de version téléphone, décision du 01/12/2026).
@@ -153,11 +153,10 @@ test('B4-1 le cadre « À négocier chez ce fournisseur » : deux montants, lég
   await capturer(page, info, 'B4-1-cadre-fiche');
 });
 
-test('B4-2 plus de « Préparer l’appel » (retiré le 02/12/2026) ; « Économies obtenues chez ce fournisseur » : deux montants et l’article négocié', async ({ page }, info) => {
+test('B4-2 « Préparer l’appel » de retour (décision du 06/12/2026), sans nouvel onglet ni route ; « Économies obtenues chez ce fournisseur » : deux montants et l’article négocié', async ({ page }, info) => {
   await poserBase(page);
   await ouvrirFiche(page, NOM_A);
-  await expect(cadre(page).locator('[data-action="preparer-appel"]')).toHaveCount(0);
-  await expect(cadre(page)).not.toContainText('Préparer l’appel');
+  await expect(cadre(page).locator('button[data-action="preparer-appel"]')).toHaveText('Préparer l’appel');
   const eco = cadre(page).locator('[data-role="economies-fiche"]');
   await expect(eco).toContainText('Économies obtenues chez ce fournisseur :');
   await expect(eco.locator('[data-role="economies-dernier-total"]')).toContainText(/≈\s*1\s*200\s*€\/an\s*au dernier prix/);
@@ -172,7 +171,7 @@ test('B4-3 cas vide : un fournisseur sans négociation dit « Aucun article à n
   await ouvrirFiche(page, NOM_B);
   await expect(cadre(page).locator('[data-role="negociation-vide"]')).toHaveText('Aucun article à négocier chez ce fournisseur.');
   await expect(cadre(page).locator('[data-role="economies-vide"]')).toHaveText('Aucun prix convenu chez ce fournisseur pour l’instant.');
-  await expect(cadre(page).locator('[data-action="preparer-appel"]')).toHaveCount(0);
+  await expect(cadre(page).locator('[data-action="preparer-appel"]')).toBeDisabled();
   await expect(cadre(page).locator('[data-role="legende-fournisseurs"]')).toHaveCount(0);
   await capturer(page, info, 'B4-3-cas-vide');
 });
