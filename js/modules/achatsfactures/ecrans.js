@@ -11,6 +11,7 @@ import { rendreExaminer } from './examiner.js';
 import { rendreAppli } from './appli.js';
 import { VUES_APPLI, PILE_FACTURES_ACTIVE } from './logique-appli.js';
 import { reglagesExportFactures, fichierFactures } from './export.js';
+import { reglagesLectureFactures } from '../achatscommun/reglage-lecture.js';
 import { zoneSauvegardesAchats } from '../achatscommun/sauvegarde.js';
 import { clientBase, actionsBase } from '../../os/acces-base.js';
 import { creerDonnees } from './donnees.js';
@@ -40,6 +41,7 @@ function ajouterFeuille() {
 /** Réglages du module : sa table dans la « Sauvegarde complète des achats » (.zip) et sa propre section d'export, repliée sous « Sauvegardes séparées ». */
 export function reglages(page, ctx) {
   reglagesExportFactures(zoneSauvegardesAchats(page, { module: 'achatsfactures', table: 'Factures', fabriquer: () => fichierFactures() }, ctx));
+  reglagesLectureFactures(page, ctx);
 }
 
 let montee = null;
