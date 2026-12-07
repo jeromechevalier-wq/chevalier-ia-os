@@ -2,12 +2,13 @@
 export const PART_DEFAUT = 60;
 export const PART_MIN = 30;
 export const PART_MAX = 75;
-export const PANNEAU_MIN_PX = 320;
+export const PANNEAU_MIN_PX = 545; // le tableau « Les lignes » (7 colonnes) se lit en entier (07/12/2026)
+export const PDF_MIN_PX = 300; // la facture rétrécit avant les colonnes (zoom conservé)
 export const POIGNEE_PX = 12;
 export const PAS_CLAVIER = 2;
 export const CLE_STOCKAGE = 'examiner.partFacture';
 
-/** Borne la part de la facture (en %) : 30 à 75 %, et la colonne des vérifications garde au moins 320 px si la largeur le permet. */
+/** Borne la part de la facture (en %) : 30 à 75 %, et la colonne des vérifications garde au moins 545 px si la largeur le permet. */
 export function bornerPart(part, largeurTotale) {
   if (!Number.isFinite(part)) return PART_DEFAUT;
   let max = PART_MAX;
@@ -19,6 +20,9 @@ export function bornerPart(part, largeurTotale) {
   const haut = Math.max(bas, max);
   return Math.round(Math.min(haut, Math.max(bas, part)) * 10) / 10;
 }
+
+/** Trop étroit pour deux colonnes : la facture au-dessus, les vérifications dessous. Largeur inconnue (0) : on ne change rien. */
+export const doitEmpiler = (largeurTotale) => largeurTotale > 0 && largeurTotale < PDF_MIN_PX + POIGNEE_PX + PANNEAU_MIN_PX;
 
 /** Part (en %) correspondant à la position horizontale de la souris dans le conteneur. */
 export function partDepuisPosition(clientX, gauche, largeurTotale) {

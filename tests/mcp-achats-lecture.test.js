@@ -187,6 +187,25 @@ describe('Achats par l’assistant : lectures', () => {
     assert.equal(r2.lienPdf, undefined);
   });
 
+  test('B8c bons de livraison : rendus quand ils collent aux lignes, absents sinon ; jamais l’analyse brute', async () => {
+    const lire = async (bons, lignesLues = [10, 8]) => {
+      const donnees = donneesDeBase();
+      donnees.lignes_facture = [{ id: id(406), facture_id: F1, position: 1, designation: 'A', montant_ht: 10 }, { id: id(407), facture_id: F1, position: 2, designation: 'FRAIS FIXE', montant_ht: 8 }];
+      donnees.factures.find((f) => f.id === F1).extraction = { bons, lignes_lues: lignesLues, prix_catalogue: { 1: 12 } };
+      return service({ base: fausseBase({ donnees }) }).s.lireFacture({ email: EMAIL, factureId: F1 });
+    };
+    const bon = { type: 'BL', numero: '123456', date: '2026-01-08', commande: null, chantier: 'Chantier essai', premiere_ligne: 1, derniere_ligne: 1 };
+    const r = await lire([bon]);
+    assert.deepEqual(r.bons, [{ type: 'livraison', numero: '123456', date: '2026-01-08', commande: null, chantier: 'Chantier essai', premiereLigne: 1, derniereLigne: 1 }]);
+    assert.equal(r.facture.extraction, undefined);
+    assert.equal((await lire([{ ...bon, derniere_ligne: 9 }])).bons, undefined);
+    assert.equal((await lire(undefined)).bons, undefined);
+    assert.equal(r.lignes[0].prixCatalogueHt, 12);
+    const changees = await lire([bon], [10, 9]); // lignes réécrites depuis la lecture
+    assert.deepEqual([changees.bons, changees.lignes[0].prixCatalogueHt], [undefined, undefined]);
+    assert.equal((await lire([{ ...bon, premiere_ligne: 2 }])).bons, undefined); // bon sans ligne
+  });
+
   test('B8b lignes dans l’ordre des positions', async () => {
     const donnees = donneesDeBase();
     donnees.lignes_facture = [

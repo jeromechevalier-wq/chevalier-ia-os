@@ -1,0 +1,56 @@
+// Le tableau « Les lignes » d'une facture (07/12/2026) : quelles colonnes ont du sens, et les bons de livraison qui groupent les lignes. Logique pure.
+// Décision du propriétaire (exception à la règle « – ⓘ », pour une colonne ENTIÈRE sans objet) : « Remise » seulement si une ligne en a une ; « TVA » seulement avec au moins deux taux.
+
+/** Les fournisseurs dont on sait lire les bons (copie de functions/src/base/lecture-factures/fournisseurs/ : un test vérifie qu'elles disent la même chose). */
+// La facture est reconnue par la règle notée à la lecture, ou (lecture plus ancienne) par le nom du fournisseur : aucun numéro d'entreprise écrit dans l'écran.
+export const FOURNISSEURS_AVEC_BONS = Object.freeze({ regles: Object.freeze(['simc']), mots: Object.freeze(['simc']) });
+export const BULLE_BL_NON_RELEVE = 'Numéro de BL pas relevé lors de la lecture de cette facture';
+
+const tauxConnu = (l) => (l.taux_tva === null || l.taux_tva === undefined || l.taux_tva === '' ? null : Number(l.taux_tva));
+
+/** { remise, tva, tauxUnique } : `tauxUnique` n'est donné que si TOUTES les lignes portent le même taux connu. */
+export function colonnesUtiles(lignes) {
+  const taux = (lignes ?? []).map(tauxConnu);
+  const differents = new Set(taux.filter((t) => t !== null));
+  return {
+    remise: (lignes ?? []).some((l) => Number(l.remise_pct) > 0),
+    tva: differents.size >= 2,
+    tauxUnique: differents.size === 1 && taux.every((t) => t !== null) ? [...differents][0] : null,
+  };
+}
+
+/** L'analyse, seulement si les lignes enregistrées sont encore celles qu'elle a lues (même nombre, même montant HT à chaque position) ; sinon null : ni bons ni prix imprimés. */
+export function lectureQuiColle(extraction, lignes) {
+  const lues = extraction?.lignes_lues;
+  const cts = (v) => (v === null || v === undefined || v === '' ? null : Math.round(Number(v) * 100));
+  return Array.isArray(lues) && Array.isArray(lignes) && lues.length === lignes.length && lignes.every((l, i) => Number(l.position) === i + 1 && cts(l.montant_ht) === cts(lues[i])) ? extraction : null;
+}
+
+/** Les bons enregistrés, s'ils collent aux lignes (position 1 à n) ; sinon liste vide : jamais un numéro de BL posé au mauvais endroit. */
+export function bonsDe(extraction, nbLignes) {
+  const bons = Array.isArray(extraction?.bons) ? extraction.bons : [];
+  const juste = (b) => b && typeof b.numero === 'string' && b.numero && Number.isInteger(b.premiere_ligne) && Number.isInteger(b.derniere_ligne)
+    && b.premiere_ligne >= 1 && b.derniere_ligne >= b.premiere_ligne - 1 && b.derniere_ligne <= nbLignes;
+  return bons.every(juste) ? bons.filter((b) => b.derniere_ligne >= b.premiere_ligne) : []; // un bon sans ligne n'est pas montré
+}
+
+/** Un prix imprimé sur la facture pour cette position (`prix_catalogue` : « Prix un. » ; `eco_unitaires`), ou null. */
+export const prixImprime = (extraction, cle, position) => (typeof extraction?.[cle]?.[position] === 'number' ? extraction[cle][position] : null);
+/** La facture imprime-t-elle les DEUX prix (« Prix un. » et « Prix net ») ? */
+export const aDeuxPrix = (extraction, lignes) => (lignes ?? []).some((l) => prixImprime(extraction, 'prix_catalogue', l.position) !== null);
+
+const jourMois = (iso) => { const m = /^\d{4}-(\d{2})-(\d{2})/.exec(String(iso ?? '')); return m ? `${m[2]}/${m[1]}` : null; };
+export const titreBon = (b) => [`${b.type === 'AV' ? 'Retour' : 'BL'} n° ${b.numero}`, jourMois(b.date), b.chantier ? `Chantier : ${b.chantier}` : null].filter(Boolean).join(' · ');
+
+/** Les intertitres à poser AVANT chaque position : Map(position → [textes]). Après le dernier bon, les lignes qui restent (frais fixe) sont dites « Hors bon de livraison ». */
+export function intertitres(bons, nbLignes) {
+  const titres = new Map();
+  const poser = (position, texte) => titres.set(position, [...(titres.get(position) ?? []), texte]);
+  for (const b of bons) poser(b.premiere_ligne, titreBon(b));
+  const fin = Math.max(0, ...bons.map((b) => b.derniere_ligne));
+  if (bons.length && fin < nbLignes) poser(fin + 1, 'Hors bon de livraison');
+  return titres;
+}
+
+export const aDesBonsLisibles = (f) => FOURNISSEURS_AVEC_BONS.regles.includes(f?.extraction?.regle_fournisseur)
+  || String(f?.fournisseur ?? '').toLowerCase().split(/[^a-z0-9]+/).some((m) => FOURNISSEURS_AVEC_BONS.mots.includes(m));

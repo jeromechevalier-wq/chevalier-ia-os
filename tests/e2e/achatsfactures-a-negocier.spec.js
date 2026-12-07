@@ -458,10 +458,10 @@ test('F7 refus : case illisible, prix nul, négatif ou vide → message à côt�
   expect(await actions(page, 'noter_resultat_decision')).toEqual([]);
 });
 
-test('F8 « Les lignes » : le prix trop cher reste en rouge, la mention dessous est « réf. 95,00 € » ; les 7 colonnes (« Remise » comprise) restent', async ({ page }, info) => {
+test('F8 « Les lignes » : le prix trop cher reste en rouge, la mention dessous est « réf. 95,00 € » ; sans remise ni deuxième taux, pas de colonnes « Remise » ni « TVA » (07/12/2026)', async ({ page }, info) => {
   await ouvrir(page);
   const lignes = page.locator('[data-bloc="lignes"]');
-  await expect(lignes.locator('thead th')).toHaveText(['Réf.', 'Désignation', 'Qté', 'Prix unitaire HT', 'Remise', 'Total HT', 'TVA']);
+  await expect(lignes.locator('thead th')).toHaveText(['Réf.', 'Désignation', 'Qté', 'Prix unitaire HT', 'Total HT']);
   const ciment = lignes.locator('tr[data-ligne="1"]');
   expect(await texteDe(ciment.locator('.ct-prix-rouge'))).toBe('100,00 €');
   expect(await texteDe(ciment.locator('[data-role="prix-mention"]'))).toBe('réf. 95,00 €');
