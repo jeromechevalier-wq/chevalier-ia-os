@@ -147,7 +147,7 @@ function monter(conteneur, { refId, articleId = null, poste = null, mode, charge
   function versArticleInterne(x) {
     const cible = posteDeArticle(x.reference.id, x.reference.nom, { lu: x.article.id });
     try {
-      if (poste?.ouvrirOnglet) poste.ouvrirOnglet({ ...cible, remplacerParCelui: true }); else naviguer(cible.adresse, { remplacer: true });
+      if (poste?.ouvrirOnglet) poste.ouvrirOnglet({ ...cible, remplacerParCelui: true, remplacerHistorique: true }); else naviguer(cible.adresse, { remplacer: true });
       return true;
     } catch (e) { console.warn('Article fournisseur : onglet de l’article interne non ouvert', e?.message); return false; }
   }
@@ -389,11 +389,11 @@ function monter(conteneur, { refId, articleId = null, poste = null, mode, charge
     const manque = (bulle, libelle) => valeurManquante(nonLu ? BULLES.achatsNonLus : bulle, libelle);
     const l = (cle, libelle, valeur, role = null) => h('div', { class: 'af-fiche-ligne', dataset: { ligne: cle } }, h('dt', {}, libelle), h('dd', {}, h('span', { class: 'af-valeur', dataset: role ? { role } : {} }, valeur)));
     const moyen = `Prix moyen ${periodeAchats()} mois`;
-    const quantite = (q) => (q === null ? valeurManquante(BULLE_UNITES_MELANGEES, 'Quantité achetée') : h('span', { dataset: { role: 'quantite' } }, `${nombreFr(q, 2)}${m.unite ? ` ${m.unite}` : ''}`));
+    const quantite = (q) => (q === null ? valeurManquante(BULLE_UNITES_MELANGEES, 'Quantité achetée') : h('span', { dataset: { role: 'quantite' } }, `${nombreFr(q, 2)}${c.unite ? ` ${c.unite}` : ''}`));
     return [
       l('prix-moyen', moyen, !nonLu && c.prixMoyen !== null ? eurosPrix(c.prixMoyen) : manque(melange ? BULLE_UNITES_MELANGEES : BULLES.moyen, moyen)),
-      l('plus-bas', 'Plus bas', !nonLu && c.plusBas !== null ? eurosPrix(c.plusBas) : manque(BULLES.depense, 'Plus bas')),
-      l('dernier', 'Dernier prix', !nonLu && c.dernier ? `${eurosPrix(c.dernier.prix)} · le ${dateFr(c.dernier.date)}` : manque(BULLES.prix, 'Dernier prix'), 'dernier-prix-lu'),
+      l('plus-bas', 'Plus bas', !nonLu && c.plusBas !== null ? eurosPrix(c.plusBas) : manque(melange ? BULLE_UNITES_MELANGEES : BULLES.depense, 'Plus bas')),
+      l('dernier', 'Dernier prix', !nonLu && c.dernier ? `${eurosPrix(c.dernier.prix)} · le ${dateFr(c.dernier.date)}` : manque(melange ? BULLE_UNITES_MELANGEES : lu.lignes?.some((x) => x.article_fournisseur_id === m.id) ? BULLES.depense : BULLES.prix, 'Dernier prix'), 'dernier-prix-lu'),
       l('achete', libelleAchete(), !nonLu && c.achete ? h('span', {}, euros0(c.achete.montant), ' · ', quantite(c.achete.quantite)) : manque(BULLES.depense, libelleAchete())),
     ];
   }
@@ -423,8 +423,10 @@ function monter(conteneur, { refId, articleId = null, poste = null, mode, charge
     courbe = zoneCourbe({ surReessayer: () => { void charger(true); }, enEuro: true, sansTitre: true });
     courbe.chargement();
     const blocCourbe = creerBlocRepliable({ ecran: ECRAN_ARTICLE_LU, cle: 'courbe', titre: 'Évolution des prix', ouvertParDefaut: true, role: 'bloc-courbe', classe: 'ff-bloc fa-bloc-courbe' });
-    blocCourbe.mettre({ info: iconeInfo(texteInfoCourbeArticle(m.unite), 'Évolution des prix'), corps: courbe.racine });
-    const zonePremierDernier = seul ? lignePremierDernier(lu.lignes === null ? [] : premierDernier(chiffres.series, fenetrePeriode(), []), { nonLu: lu.lignes === null }) : null;
+    const melange = lu.lignes !== null && chiffres.unitesMelangees; // des unités différentes : ni courbe ni « Premier → dernier prix », « – ⓘ »
+    const sansPrix = (role) => h('p', { class: role === 'premier-dernier' ? 'aide fa-premier-dernier' : 'aide', dataset: { role } }, role === 'premier-dernier' ? h('b', {}, 'Premier → dernier prix : ') : null, valeurManquante(BULLE_UNITES_MELANGEES, role === 'premier-dernier' ? 'Premier et dernier prix' : 'Évolution des prix'));
+    blocCourbe.mettre({ info: iconeInfo(texteInfoCourbeArticle(chiffres.unite), 'Évolution des prix'), corps: melange ? sansPrix('courbe-unites-melangees') : courbe.racine });
+    const zonePremierDernier = !seul ? null : melange ? sansPrix('premier-dernier') : lignePremierDernier(lu.lignes === null ? [] : premierDernier(chiffres.series, fenetrePeriode(), []), { nonLu: lu.lignes === null });
     const ouvrable = sousOngletsPossibles();
     const factures = creerBlocRepliable({ ecran: ECRAN_ARTICLE_LU, cle: 'factures', titre: 'Factures où il apparaît', ouvertParDefaut: true, role: 'bloc-factures-lu', classe: 'ff-bloc' });
     const infoFactures = iconeInfo(`Les achats de cet article sur les factures acceptées, du plus récent au plus ancien.${ouvrable ? ' Un clic ouvre la facture dans un sous-onglet.' : ''}`, 'Factures où il apparaît');
@@ -461,7 +463,7 @@ function monter(conteneur, { refId, articleId = null, poste = null, mode, charge
     });
     fiche.element.append(factures.element); // pleine largeur, SOUS les deux colonnes
     remplir(corps, fiche.element);
-    if (lu.lignes === null) courbe.erreur(); else courbe.dessiner(chiffres.series, []);
+    if (lu.lignes === null) courbe.erreur(); else if (!melange) courbe.dessiner(chiffres.series, []);
     if (seul) nommer(modele.nom);
     else nommer(modele.nom, titreSousLu(m.lettre, m.designationAffichee ?? m.designation)); // le titre de l'onglet montre le nom court (jamais l'adresse de l'onglet)
   }

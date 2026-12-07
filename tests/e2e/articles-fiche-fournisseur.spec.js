@@ -69,11 +69,16 @@ test('3 aucun bloc « Prix », aucun « moins cher », aucun « Surcoût »', as
 });
 
 test('4 « Évolution des prix » : une seule courbe, celle de l’article ; repliable', async ({ page }) => {
-  await demarrer(page, { route: 'achatsarticles/lu/r1/a1' });
+  const t = tables();
+  t.v_td_prix_lignes.push(achat('p7', 'a2', 80, 1, 150, 'Gap'), achat('p8', 'a2', 15, 1, 160, 'Gap')); // l'autre fournisseur de l'article interne, bien plus cher
+  await demarrer(page, { route: 'achatsarticles/lu/r1/a1', tables: t });
   await attendre(page, LU);
   const bloc = page.locator(`${LU} [data-role="bloc-courbe"]`);
   await expect(bloc.locator('[data-mode="euros"]')).toHaveCount(1);
   await expect(bloc.locator('[data-mode="euros"] canvas, [data-mode="euros"] svg').first()).toBeVisible();
+  await expect(bloc.locator('[data-mode="euros"]')).toHaveAttribute('data-courbes', 'A');
+  await expect(bloc.getByRole('img', { name: /Bois du Sud/ })).toHaveCount(1);
+  await expect(bloc.getByRole('img', { name: /Fer et Fils/ })).toHaveCount(0);
   await bloc.screenshot({ path: `${DOSSIER}4-courbe.png`, animations: 'disabled' });
   await bloc.locator('[data-action="basculer-bloc"]').click();
   await expect(bloc.locator('[data-mode="euros"]')).toBeHidden();
@@ -98,6 +103,18 @@ test('6 achats illisibles : quatre « – ⓘ », « Réessayer » sur la courbe
   await expect(page.locator(`${LU} [data-role="bloc-courbe"] [data-action="reessayer-prix"]`)).toBeVisible();
   await expect(page.locator(`${LU} [data-role="achats-non-lus"] [data-action="reessayer"]`)).toBeVisible();
   await capture(page, '6-achats-illisibles');
+});
+
+test('6 (suite) unités différentes sur les factures : prix, courbe et « Premier → dernier prix » en « – ⓘ » ; achats hors période : « Aucun achat »', async ({ page }) => {
+  const t = tables();
+  t.v_td_prix_lignes = [achat('p1', 'a7', 100, 2, 200, 'Gap'), { ...achat('p2', 'a7', 20, 3, 330, 'Gap'), unite: 'boîte' }, achat('p9', 'a3', 900, 1, 100, 'Gap')];
+  await demarrer(page, { route: 'achatsarticles/seul/a7', tables: t });
+  await attendre(page, SEUL);
+  for (const cle of ['prix-moyen', 'plus-bas', 'dernier', 'achete']) expect(await champ(page, SEUL, cle).innerHTML()).toContain('n’emploient pas la même unité');
+  for (const role of ['courbe-unites-melangees', 'premier-dernier']) expect(await page.locator(`${SEUL} [data-role="${role}"]`).innerHTML()).toContain('n’emploient pas la même unité');
+  await page.evaluate(() => { location.hash = '#/achatsarticles/seul/a3'; });
+  await expect(page.locator(`${SEUL} [data-role="fiche-titre"]`)).toContainText('Vis inox');
+  expect(await champ(page, SEUL, 'dernier').innerHTML()).toContain('Aucun achat de cet article sur la période.');
 });
 
 test('7 article « Sans équivalent » : la fiche s’ouvre avec courbe et prix', async ({ page }) => {
@@ -211,4 +228,9 @@ test('13 une facture s’ouvre en sous-onglet du même onglet ; la case cochée 
   await page.locator(`${SOUS} [role="tab"]`).first().click();
   await expect.poll(() => hash(page)).toMatch(/^#\/achatsarticles\/lu\/r\d+\/a7$/);
   await expect(page.locator(`${BARRE} [role="tab"]`)).toHaveCount(1);
+  // « Retour » : l'ancienne adresse de l'article seul a été remplacée, rien ne renvoie vers l'avant.
+  await page.goBack();
+  await expect.poll(() => hash(page)).toBe('#/achatsfactures/article-seul/a7/fa1');
+  await page.waitForTimeout(500);
+  expect(await hash(page)).toBe('#/achatsfactures/article-seul/a7/fa1');
 });

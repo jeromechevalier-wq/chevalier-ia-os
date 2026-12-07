@@ -566,7 +566,7 @@ export function monterCoquille(racine, compte, { surDeconnexion, apis = new Map(
   // P6 : ce qu'un écran de module sait de son onglet (demande de poste, état en attente) : logique pure dans postes-coque.js, sans minuteur ; la coque lui passe ses gestes.
   // Une navigation annulée (« Rester » dans la garde de sortie) efface la demande et l'attente : second abonnement, le premier garde son texte.
   const postesDeEcran = creerPostesDeEcran({
-    magasin: magasinPostes, contexte: (laDemande) => contexteDePostes(laDemande), lien: (x) => lien(x), naviguer: (x) => naviguer(x), adresseActuelle,
+    magasin: magasinPostes, contexte: (laDemande) => contexteDePostes(laDemande), lien: (x) => lien(x), naviguer: (x, options) => naviguer(x, options), adresseActuelle,
     redessiner: dessinerPostes, appliquer: (route) => activerPostes(route), avertir: (m) => console.warn(m),
   });
   const arretAnnulationDemande = surNavigationAnnulee(() => postesDeEcran.effacer());

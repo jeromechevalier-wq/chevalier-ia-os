@@ -310,9 +310,13 @@ describe('A14 l’article du fournisseur : chiffres dans son unité, et onglet d
     const m = modeleLu({ article, fenetre, lignes: [] });
     assert.deepEqual([m.prixMoyen, m.plusBas, m.dernier, m.achete], [null, null, null, null]);
   });
-  test('1 unités différentes : ni prix moyen ni quantité', () => {
+  test('1 une seule unité sur les factures : c’est elle pour la quantité et la courbe', () => {
+    const m = modeleLu({ article, fenetre, lignes: [l('2026-02-01', 2, 200, 'palette')] });
+    assert.deepEqual([m.unite, m.series[0].unite], ['palette', 'palette']);
+  });
+  test('1 unités différentes : aucun prix, aucune quantité, aucune courbe', () => {
     const m = modeleLu({ article, fenetre, lignes: [l('2026-02-01', 2, 200), l('2026-03-01', 3, 330, 'palette')] });
-    assert.deepEqual([m.unitesMelangees, m.prixMoyen, m.achete], [true, null, { montant: 530, quantite: null }]);
+    assert.deepEqual([m.unitesMelangees, m.prixMoyen, m.plusBas, m.dernier, m.achete, m.series], [true, null, null, null, { montant: 530, quantite: null }, []]);
   });
   test('9 le poste de l’article seul et son adresse de facture', () => {
     assert.deepEqual(posteDeArticleSeul('a 1', '  Pointe  '), { cle: cleDeChose('article-seul', 'a 1'), type: 'article-seul', titre: 'Pointe', adresse: 'achatsarticles/seul/a%201' });

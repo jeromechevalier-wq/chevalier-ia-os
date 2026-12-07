@@ -364,12 +364,13 @@ export function creerPostesDeEcran({ magasin, contexte, lien, naviguer, adresseA
   let attente = null; // { cle, etat }
   const message = (e) => String(e?.message ?? e).slice(0, 200); // jamais de donnée personnelle dans les messages
   // `remplacerParCelui` : cet onglet est ouvert à la place de l'onglet de l'écran (« Créer la fiche » : l'onglet provisoire du nom lu devient celui de la fiche). Vers une PAGE : l'onglet de l'écran est fermé (B1).
-  const ouvrirOnglet = (cleEcran) => ({ cle: c, type: t, titre, adresse, remplacerParCelui = false } = {}) => {
+  const ouvrirOnglet = (cleEcran) => ({ cle: c, type: t, titre, adresse, remplacerParCelui = false, remplacerHistorique = false } = {}) => {
     try {
       const cible = lien(adresse);
       demande = { poste: { cle: c, type: t, titre }, adresse: cible, ...(remplacerParCelui && cleEcran ? { remplacer: cleEcran } : {}) };
       const dejaLa = adresseActuelle(cible);
-      naviguer(adresse);
+      // `remplacerHistorique` : l'ancienne adresse redirigerait encore (article rapproché) : son entrée d'historique est remplacée, « Retour » n'est pas piégé.
+      if (remplacerHistorique) naviguer(adresse, { remplacer: true }); else naviguer(adresse);
       if (dejaLa && demande) { try { appliquer(decodeURIComponent(adresse)); } catch { appliquer(adresse); } } // naviguer n'a rien fait : la demande s'applique tout de suite
     } catch (e) { demande = null; avertir(`onglets : onglet non ouvert (${message(e)})`); naviguer(adresse); }
   };
