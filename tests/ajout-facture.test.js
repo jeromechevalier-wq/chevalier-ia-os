@@ -4,13 +4,14 @@ import { test, describe } from 'node:test';
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
 import { creerServiceAjout, referenceAjout, ORIGINE_AJOUT_DIRECT } from '../functions/src/base/ajout-facture.js';
-import { validerConfiguration, creerStockageGcs } from '../functions/src/base/porte-base.js';
+import { validerConfiguration, creerStockageGcs, creerGestionnaireBasePorte } from '../functions/src/base/porte-base.js';
 import { lireFacture, JETONS_SORTIE_MAX, ERREUR_REPONSE_COUPEE, MODELE_LECTURE_FACTURES, MODELE_SECOURS_FACTURES } from '../functions/src/base/lecture-factures/moteur.js';
 import { creerClientIA } from '../functions/src/base/lecture-factures/client-ia.js';
-import { DELAIS_IA_ROUTINE, BUDGET_ROUTINE_MS, DELAI_ESSAI_MINUTES } from '../functions/src/base/lecture-courrier.js';
+import { creerServiceLecture, ATTENTES_ESSAIS_MINUTES, DELAIS_IA_ROUTINE, BUDGET_ROUTINE_MS, DELAI_ESSAI_MINUTES } from '../functions/src/base/lecture-courrier.js';
 import { creerActions } from '../js/os/actions-metier.js';
 import { envoyerFacture } from '../js/modules/achatsfactures/upload.js';
-import { pastillesCarte } from '../js/modules/achatsfactures/logique.js';
+import { lecturePasFinie, DELAI_LECTURE_DIFFEREE_MS } from '../js/modules/achatsfactures/logique.js';
+import { recevoirPieceCourrier, MESSAGES_ACHATS_COURRIER } from '../functions/src/base/achats-pont-courrier.js';
 import { creerAssistantAchats } from '../functions/src/base/assistant-achats.js';
 import { pdf } from './_pdf-essai.js';
 
@@ -20,16 +21,18 @@ const PDF = Buffer.concat([Buffer.from('%PDF-1.7\n'), Buffer.alloc(500, 0x20), B
 const APPELANT = { voie: 'navigateur', email: 'lea@exemple.test' };
 const demande = (octets = PDF) => ({ action: 'achats_ajouter_facture', nom: 'facture.pdf', contenu: octets.toString('base64') });
 
-function monter({ moteur = 'notre_code', cle = 'cle-fausse' } = {}) {
+function monter({ moteur = 'notre_code', cle = 'cle-fausse', compte = { heure: 0, jour: 0 }, journal = [], lireSecret = async () => cle } = {}) {
   const fichiers = new Map();
   const scans = [];
   const stockage = {
     async ecrire(b, nom, contenu) { fichiers.set(nom, Buffer.from(contenu)); },
+    async memeEmpreinte(b, prefixe, { taille, empreinte }) { return [...fichiers].filter(([n, c]) => n.startsWith(prefixe) && c.length === taille && createHash('sha256').update(c).digest('hex') === empreinte).map(([n]) => n); },
     async memeContenu(b, prefixe, contenu) { return [...fichiers].filter(([n, c]) => n.startsWith(prefixe) && c.equals(contenu)).map(([n]) => n); },
   };
   const cx = {
     async interroger(sql, v = []) {
       if (sql.includes('moteur_lecture_factures')) return { rows: [{ moteur }] };
+      if (sql.includes('count(*) filter')) return { rows: [compte] };
       if (sql.startsWith('insert into public.factures_scans')) {
         const s = { id: `s${scans.length + 1}`, facture_id: ID(scans.length + 1), cree_le: '2026-12-07T10:00:00Z', source_nom: v[0], source_ref: v[1], fichier_path: v[2], piece_jointe: v[3], erreur: v[4] };
         scans.push(s); return { rows: [s] };
@@ -40,8 +43,8 @@ function monter({ moteur = 'notre_code', cle = 'cle-fausse' } = {}) {
     },
     liberer() {},
   };
-  const service = creerServiceAjout({ lireConfiguration: async () => CONFIG, ouvrirConnexion: async () => cx, stockage, lireSecret: async () => cle });
-  return { service, fichiers, scans, stockage, cx };
+  const service = creerServiceAjout({ lireConfiguration: async () => CONFIG, ouvrirConnexion: async () => cx, stockage, lireSecret, journal: (e) => journal.push(e) });
+  return { service, fichiers, scans, stockage, cx, journal };
 }
 
 describe('Ajout direct : rangé tout de suite, lu plus tard', () => {
@@ -124,12 +127,12 @@ describe('Lecture en arrière-plan : délais, réponse coupée, appel coupé', (
 
 describe('Écran « + Facture »', () => {
   const f = () => new File([PDF], 'facture.pdf', { type: 'application/pdf' });
-  const actions = (porte) => { const appels = []; return { appels, deposerFacture: async (c) => { appels.push(['porte', c.nom]); return porte; }, ajouterFacture: async () => { appels.push(['n8n']); return { ok: true, facture_id: 'n1' }; } }; };
+  const actions = (porte) => { const appels = []; return { appels, deposerFacture: async (c) => { appels.push(['porte', c.contenu ? 'envoi' : 'question']); if (porte instanceof Error) throw porte; return porte; }, ajouterFacture: async () => { appels.push(['n8n']); return { ok: true, facture_id: 'n1' }; } }; };
 
   test('notre moteur : n8n n\'est pas appelé, la lecture est annoncée en attente', async () => {
     const a = actions({ ok: true, moteur: 'notre_code', facture_id: 'f1' });
     const r = await envoyerFacture(f(), { actions: a });
-    assert.deepEqual([r.factureId, r.lectureEnAttente, a.appels], ['f1', true, [['porte', 'facture.pdf']]]);
+    assert.deepEqual([r.factureId, r.lectureEnAttente, a.appels], ['f1', true, [['porte', 'question'], ['porte', 'envoi']]]);
   });
 
   test('doublon dit par la porte : erreur « déjà ajoutée », n8n pas appelé', async () => {
@@ -139,7 +142,7 @@ describe('Écran « + Facture »', () => {
   });
 
   test('espace n8n, ou porte sans ce geste : l\'ancien chemin', async () => {
-    for (const porte of [{ ok: true, moteur: 'n8n' }, null]) {
+    for (const porte of [{ ok: true, moteur: 'n8n' }, null, new Error('porte en panne')]) {
       const a = actions(porte);
       assert.equal((await envoyerFacture(f(), { actions: a })).factureId, 'n1');
       assert.deepEqual(a.appels.map((x) => x[0]), ['porte', 'n8n']);
@@ -152,8 +155,15 @@ describe('Écran « + Facture »', () => {
     assert.equal(await creer('https://base.exemple.test', async () => { const e = new Error('Action inconnue.'); e.code = 'action_inconnue'; throw e; }).deposerFacture({}), null);
   });
 
-  test('une facture pas encore lue est « Lecture en attente », pas « Lecture impossible »', () => {
-    assert.deepEqual(pastillesCarte({ statut: 'a_valider', extraction_erreur: 'lecture non branchée' }).map((p) => p.libelle), ['Lecture en attente']);
+  test('une facture ajoutée pas encore lue est « Lecture en cours », puis retardée après 15 minutes (plus de « une à deux minutes »)', () => {
+    const f = { statut: 'a_valider', extraction_erreur: 'lecture non branchée', created_at: '2026-12-07T10:00:00Z' };
+    const a = lecturePasFinie(f, Date.parse('2026-12-07T10:05:00Z'));
+    const b = lecturePasFinie(f, Date.parse('2026-12-07T12:00:00Z'));
+    assert.deepEqual([a.libelle, b.libelle], ['Lecture en cours', 'Lecture en cours']);
+    assert.match(a.phrase, /une à deux minutes/);
+    assert.match(b.phrase, /retardée/);
+    assert.doesNotMatch(b.phrase, /minutes/);
+    assert.ok(DELAI_LECTURE_DIFFEREE_MS > ATTENTES_ESSAIS_MINUTES.reduce((t, n) => t + n, 0) * 60_000);
   });
 });
 
@@ -176,4 +186,127 @@ describe('Outil de l\'assistant (lien d\'envoi)', () => {
   test('espace n8n : sans adresse réglée, le lien est refusé comme avant', async () => {
     await assert.rejects(assistant(monter({ moteur: 'n8n' })).verifierAjout({ email: 'lea@exemple.test' }), (e) => e.code === 'adresse');
   });
+});
+
+describe('Corrections après relecture', () => {
+  const panne = async () => { throw new Error('liste impossible'); };
+  const question = (octets = PDF) => ({ action: 'achats_ajouter_facture', taille: octets.length, empreinte: createHash('sha256').update(octets).digest('hex') });
+
+  test('stockage qui échoue : « + Facture » et « Valider » du Courrier continuent', async () => {
+    const m = monter();
+    m.stockage.memeContenu = panne; m.stockage.memeEmpreinte = panne;
+    assert.deepEqual(await m.service.executer(APPELANT, question()), { ok: true, moteur: 'notre_code' });
+    assert.equal((await m.service.executer(APPELANT, demande())).lecture, 'en_attente');
+    const stockage = { memeContenu: panne, lire: async () => ({ contenu: PDF, contentType: 'application/pdf' }), ecrire: async () => {} };
+    const r = await recevoirPieceCourrier(m.cx, { stockage, bucket: 'b', etiquette: 'facture', piece: { id: ID(7), courriel_id: ID(8), type_mime: 'application/pdf', fichier_path: 'courrier/a/b' } });
+    assert.equal(r.texte, MESSAGES_ACHATS_COURRIER.facture_rangee);
+  });
+
+  test('Courrier, même fichier déjà là : « Déjà dans Factures », rien de créé, pas de lecture à lancer', async () => {
+    const m = monter();
+    await m.service.executer(APPELANT, demande());
+    const stockage = { ...m.stockage, lire: async () => ({ contenu: PDF, contentType: 'application/pdf' }) };
+    const r = await recevoirPieceCourrier(m.cx, { stockage, bucket: 'reserve-essai', etiquette: 'facture', piece: { id: ID(7), courriel_id: ID(8), type_mime: 'application/pdf', fichier_path: 'courrier/a/b' } });
+    assert.deepEqual([r.texte, r.fiche_id, r.action_suivante, m.scans.length], [MESSAGES_ACHATS_COURRIER.facture_deja_la, ID(1), null, 1]);
+  });
+
+  test('la question sans contenu : doublon reconnu à la taille et à l’empreinte, rien d’écrit', async () => {
+    const m = monter({ moteur: 'n8n' });
+    assert.deepEqual(await m.service.executer(APPELANT, question()), { ok: true, moteur: 'n8n' });
+    m.fichiers.set('factures/x.pdf', PDF);
+    m.scans.push({ id: 's0', facture_id: ID(5), fichier_path: 'x.pdf', source_nom: 'n8n', source_ref: 'x' });
+    assert.equal((await m.service.executer(APPELANT, question())).facture_id, ID(5));
+    await assert.rejects(m.service.executer(APPELANT, { ...question(), empreinte: 'abc' }), (e) => e.code === 'demande_invalide');
+  });
+
+  test('fichier déjà rangé (409) : la fiche est créée ; deux envois au même instant (23505) : une seule fiche', async () => {
+    const m = monter();
+    const { ErreurPorte } = await import('../functions/src/base/porte-requetes.js');
+    m.stockage.ecrire = async () => { throw new ErreurPorte(409, 'Duplicate', 'existe'); };
+    assert.equal((await m.service.executer(APPELANT, demande())).lecture, 'en_attente');
+    const c = monter();
+    const brut = c.cx.interroger;
+    c.cx.interroger = async (sql, v) => {
+      if (sql.startsWith('insert into public.factures_scans')) { await brut(sql, v); const e = new Error('doublon'); e.code = '23505'; throw e; }
+      return brut(sql, v);
+    };
+    const r = await c.service.executer(APPELANT, demande());
+    assert.deepEqual([r.doublon, r.facture_id, c.scans.length], [true, ID(1), 1]);
+  });
+
+  test('plafond : 429 avec un message clair, rien de rangé', async () => {
+    for (const compte of [{ heure: 60, jour: 60 }, { heure: 0, jour: 200 }]) {
+      const m = monter({ compte });
+      await assert.rejects(m.service.executer(APPELANT, demande()), (e) => e.statut === 429 && /par heure/.test(e.message));
+      assert.deepEqual([m.scans.length, m.fichiers.size], [0, 0]);
+    }
+  });
+
+  test('chaque repli est journalisé ; un refus de droit sur la clé laisse l’interrupteur décider pour l’assistant', async () => {
+    const m = monter({ cle: '' });
+    await m.service.executer(APPELANT, demande());
+    assert.ok(m.journal.some((e) => e.code === 'cle_absente'));
+    const refusDroit = async () => { const e = new Error('PERMISSION_DENIED'); e.code = 7; throw e; };
+    const n = monter({ lireSecret: refusDroit });
+    assert.equal(await n.service.moteur(CONFIG, { voie: 'assistant', utilisateur: 'a@exemple.test' }, { droitInconnu: true }), 'notre_code');
+    assert.equal(await n.service.moteur(CONFIG, { voie: 'assistant', utilisateur: 'a@exemple.test' }), 'n8n');
+    assert.ok(n.journal.some((e) => e.code === 'cle_illisible'));
+  });
+
+  test('l’assistant garde sa voie (Claude, ChatGPT)', async () => {
+    for (const [acteur, role] of [['claude-ai-x', 'assistant:claude'], ['chatgpt-x', 'assistant:chatgpt']]) {
+      const m = monter();
+      const vus = [];
+      const brut = m.cx.interroger;
+      m.cx.interroger = async (sql, v) => { vus.push(JSON.stringify(v ?? [])); return brut(sql, v); };
+      const a = creerAssistantAchats({ lireConfiguration: async () => CONFIG, estCompteAutorise: async () => true, lireConnexion: async () => null, ouvrirConnexion: async () => m.cx, stockage: m.stockage, lireSecret: async () => 'cle-fausse' });
+      assert.equal((await a.deposerFacture({ octets: PDF, nom: 'f.pdf', email: 'lea@exemple.test', acteur })).statut, 200);
+      assert.ok(vus.some((v) => v.includes(role)), role);
+    }
+  });
+
+  test('la route de la porte sert l’ajout à l’écran seulement', async () => {
+    const m = monter();
+    const porte = creerGestionnaireBasePorte({
+      lireConfiguration: async () => CONFIG, lireCleN8n: async () => 'k'.repeat(40), ouvrirConnexion: async () => m.cx, stockage: m.stockage, estCompteAutorise: async () => true,
+      verifierJeton: async () => ({ email: 'lea@exemple.test', email_verified: true, role: 'authenticated', espace_base: 'esp-a' }), serviceAjout: m.service,
+    });
+    const appeler = async (entetes) => {
+      const rep = { code: 200, corps: null, set() { return this; }, setHeader() {}, status(c) { this.code = c; return this; }, json(o) { this.corps = o; return this; }, send(o) { this.corps = typeof o === 'string' ? JSON.parse(o) : o; return this; }, end(o) { if (o) this.corps = JSON.parse(o); return this; } };
+      const headers = Object.fromEntries(Object.entries(entetes));
+      await porte({ method: 'POST', url: '/action/achats_ajouter_facture', originalUrl: '/action/achats_ajouter_facture', headers, get: (n) => headers[n.toLowerCase()], body: question() }, rep);
+      return rep;
+    };
+    const ecran = await appeler({ authorization: 'Bearer jeton' });
+    assert.deepEqual([ecran.code, ecran.corps.moteur], [200, 'notre_code']);
+    assert.equal((await appeler({ 'x-porte-cle': 'k'.repeat(40) })).code, 403);
+  });
+
+  test('la routine lit un ajout direct, et note le coût du premier appel avant de lancer le secours', async () => {
+    const m = monter();
+    await m.service.executer(APPELANT, demande(Buffer.from(pdf({ texte: 'Facture FA-1 Fournisseur Exemple SARL Total TTC 120,00 EUR' }))));
+    const ajout = m.scans[0];
+    const octets = [...m.fichiers.values()][0];
+    const couts = [];
+    const lus = [];
+    const cx = { liberer() {}, async interroger(sql, v = []) {
+      if (sql.includes('order by s.rang limit $1')) return { rows: [{ id: ajout.id, facture_id: ajout.facture_id, fichier_path: ajout.fichier_path, piece_jointe: ajout.piece_jointe }] };
+      if (sql.includes('pg_try_advisory')) return { rows: [{ pris: true }] };
+      if (sql.includes('statut_de_facture')) return { rows: [{ statut: 'a_valider' }] };
+      if (sql.startsWith('insert into public.couts_ia')) couts.push(v[2]);
+      if (sql.includes("'lecture:courrier', $1")) lus.push(v[0]);
+      return { rows: [] };
+    } };
+    let notesAvantSecours = null;
+    const client = { completer: async (a) => {
+      if (a.modele === MODELE_SECOURS_FACTURES) notesAvantSecours = couts.length;
+      return { texte: a.modele === MODELE_SECOURS_FACTURES ? '{"fournisseur":"X","numero":"1","date":"2026-01-01","total_ttc":1,"lignes":[]}' : 'illisible' };
+    } };
+    const s = creerServiceLecture({ lireConfiguration: async () => CONFIG, ouvrirConnexion: async () => cx, stockage: { lire: async () => ({ contenu: octets }) }, lireSecret: async () => 'x', creerClient: () => client });
+    const bilan = await s.routine();
+    assert.deepEqual([bilan.lus, notesAvantSecours, couts, lus], [1, 1, ['lecture', 'lecture_secours'], [`${ajout.id}/1`]]);
+  });
+
+  test('essais espacés : 8 minutes, 1 heure, 6 heures', () => assert.deepEqual([...ATTENTES_ESSAIS_MINUTES], [8, 60, 360]));
+
 });

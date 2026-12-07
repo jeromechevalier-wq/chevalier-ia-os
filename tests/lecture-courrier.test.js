@@ -79,6 +79,7 @@ describe('PR 7b : l\'action de l\'écran', () => {
     assert.ok(m, 'la fonction planifiée existe');
     assert.match(m[1], /schedule: '\*\/2 \* \* \* \*'/);
     assert.match(m[1], /maxInstances: 1/);
+    assert.match(m[1], /concurrency: 1/);
     assert.match(lire('tests/ecarts-fonctions.test.js'), /achatsLireFacturesCourrier:/);
     assert.match(lire('.github/A-FAIRE.md'), /achatsLireFacturesCourrier|Courrier V1, PR 7b/);
     assert.equal(LECTURES_PAR_PASSAGE, 10);

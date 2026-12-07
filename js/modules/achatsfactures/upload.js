@@ -142,7 +142,19 @@ export async function enBase64(f) {
  * `lireFiche(id)` (facultatif) relit la fiche rendue ({ statut, created_at, archivee_le }) : une fiche décidée ou archivée lève l'erreur « doublon » (message et lien) ;
  * une fiche « à valider » signalée par le workflow rend `dejaConnue: true` (succès). Une relecture en échec ou plus longue que `delaiRelectureMs` (5 s) vaut null.
  */
-export async function envoyerFacture(f, { actions, delaiMs = DELAI_MS, signal, lireFiche = null, delaiRelectureMs = DELAI_RELECTURE_MS } = {}) {
+/** La question posée à la porte avant l'envoi : taille et empreinte SHA-256 seulement. null = on ne sait pas (ancien chemin). */
+async function questionPorte(f, actions, delaiMs) {
+  let minuteur;
+  try {
+    const demander = async () => {
+      const h = await globalThis.crypto.subtle.digest('SHA-256', await f.arrayBuffer());
+      return actions.deposerFacture({ taille: f.size, empreinte: [...new Uint8Array(h)].map((o) => o.toString(16).padStart(2, '0')).join('') });
+    };
+    return await Promise.race([demander(), new Promise((resoudre) => { minuteur = setTimeout(() => resoudre(null), delaiMs); })]);
+  } catch { return null; } finally { clearTimeout(minuteur); }
+}
+
+export async function envoyerFacture(f, { delaiQuestionMs = 15_000, actions, delaiMs = DELAI_MS, signal, lireFiche = null, delaiRelectureMs = DELAI_RELECTURE_MS } = {}) {
   if (!actions || typeof actions.ajouterFacture !== 'function') throw new ErreurUpload('L’ajout de facture n’est pas encore branché : préviens le support.', 'non_configure');
   if (signal?.aborted) throw new ErreurUpload('Envoi annulé.', 'annule');
   const corps = corpsAjout(f);
@@ -161,7 +173,9 @@ export async function envoyerFacture(f, { actions, delaiMs = DELAI_MS, signal, l
   let rep;
   let porte = null;
   try {
-    if (typeof actions.deposerFacture === 'function') porte = await Promise.race([enBase64(f).then((contenu) => actions.deposerFacture({ nom: f.name, contenu })), coupure]);
+    // La porte d'abord, SANS le contenu : même fichier déjà là ? notre moteur ou non ? Toute erreur ou lenteur de cette question : l'ancien chemin.
+    if (typeof actions.deposerFacture === 'function') porte = await Promise.race([questionPorte(f, actions, delaiQuestionMs), coupure]);
+    if (porte && porte.doublon !== true && porte.moteur === 'notre_code') porte = await Promise.race([enBase64(f).then((contenu) => actions.deposerFacture({ nom: f.name, contenu })), coupure]);
     if (porte?.doublon === true) throw erreurDoublon(porte.facture_id, porte.cree_le);
     if (porte && porte.moteur === 'notre_code' && typeof porte.facture_id === 'string') {
       return { factureId: porte.facture_id, lectureReussie: true, lectureEnAttente: true, lignesEcrites: false, dejaConnue: false };

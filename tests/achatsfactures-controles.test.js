@@ -820,3 +820,29 @@ describe('A80 IBAN déclaré faux chez un autre fournisseur', () => {
     expect(alertesAffichees([partage(fac(), [decl()])])[0].niveau).toBe('rouge')
   })
 })
+
+// Les factures lues par notre moteur depuis le Courrier : une extraction réduite (ni destinataire, ni annuaire, ni lignes, ni version, ni source). Données inventées.
+const REDUITE = { date: '2026-12-01', iban: null, numero: 'F-9', echeance: null, total_ht: 100, total_ttc: 120, total_tva: 20, fournisseur: { nom: 'Fournisseur Exemple', siren: '123456782', siret: '12345678200010' } };
+const factureReduite = (extraction = REDUITE) => ({ id: 'r1', numero: 'F-9', date_facture: '2026-12-01', montant_ht: 100, montant_tva: 20, montant_ttc: 120, extraction, lignes_etat: 'lues', lignes_somme_ht: 100 });
+
+test('1 sans bloc destinataire : « indisponible » avec sa phrase, jamais vert', () => {
+  const c = dest(REDUITE);
+  expect(c.etat).toBe('indisponible');
+  expect(c.phrase).toBe('Destinataire non lu');
+  expect(controleDestinataireBrut(REDUITE, { ...IDENT, siret: '' }).etat).toBe('indisponible');
+});
+
+test('2 extraction réduite, valeurs numériques ou fournisseur absent : aucun contrôle ne plante, et un contrôle sans donnée n’est jamais « ok »', () => {
+  const controles = controler(factureReduite(), [], [], [{}], []);
+  const etat = Object.fromEntries(controles.map((c) => [c.id, c.etat]));
+  // Les totaux de cette extraction sont lus (rangés « total_* ») : contrôlés depuis le 07/12/2026 ; les autres contrôles n'ont pas leur donnée.
+  expect(etat.totaux).toBe('ok');
+  for (const id of ['siret', 'destinataire', 'iban', 'iban-historique', 'iban-partage']) expect([id, etat[id] === 'ok']).toEqual([id, false]);
+  expect(sirenDe({ fournisseur: { siret: 12345678200010 } })).toBe('123456782');
+  expect(sirenDe({})).toBe(null);
+  expect(numeroNormalise(12)).toBe('12');
+  expect(normaliserIban(12)).toBe('12');
+  const chiffres = { ...REDUITE, numero: 9, iban: 12, fournisseur: { nom: 5, siren: 123456782, siret: 12345678200010 }, destinataire: { nom: 4, siret: null, siren: null, adresse: 7 } };
+  expect(controler({ ...factureReduite(chiffres), numero: null }, [], [], [], []).length).toBe(controles.length);
+  expect(controler(factureReduite({ numero: 'F-9' }), [], [], [], []).find((c) => c.id === 'siret').etat).toBe('indisponible');
+});

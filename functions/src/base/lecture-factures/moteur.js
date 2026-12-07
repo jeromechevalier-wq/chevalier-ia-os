@@ -207,7 +207,7 @@ const COUPEE = Object.freeze({ coupee: true });
  * La chaîne « principal puis secours ». `juger(json)` rend vrai quand la réponse du modèle principal est bonne. Rend { json, secours }.
  * La réponse du secours est rendue telle quelle (comptes faux compris : l'humain contrôle). Son échec (erreur) remonte en ErreurIaTransitoire.
  */
-async function lireAvecSecours({ juger, modele, modeleSecours, delais, etape, ...commun }) {
+async function lireAvecSecours({ juger, modele, modeleSecours, delais, etape, noterAppels = null, ...commun }) {
   if (modele) {
     try {
       const json = await lireParIA({ ...commun, modele, moteurPdf: MOTEUR_PDF_TEXTE, extra: EXTRA_PRINCIPAL, delaiMs: delais?.principal, etape });
@@ -216,6 +216,7 @@ async function lireAvecSecours({ juger, modele, modeleSecours, delais, etape, ..
       if (!(e instanceof ErreurIaTransitoire) || STATUTS_SANS_SECOURS.has(e.statut)) throw e;
     }
   }
+  if (noterAppels && commun.appels.length) await noterAppels(commun.appels);
   const json = await lireParIA({
     ...commun, modele: modeleSecours, moteurPdf: MOTEUR_PDF_NATIF, extra: EXTRA_SECOURS,
     delaiMs: modele ? delais?.secours : delais?.seul, etape: modele ? `${etape}_secours` : etape,
@@ -231,14 +232,14 @@ async function lireAvecSecours({ juger, modele, modeleSecours, delais, etape, ..
  * Un PDF à plusieurs documents (lecture par code) : les suivants sont dans `autres` [{ scan, lignes, avertissements }].
  * `modele` vide : lève une Error claire (la lecture est refusée, voir MODELE_LECTURE_FACTURES).
  */
-export async function lireFacture({ fichier, modele = MODELE_LECTURE_FACTURES, modeleSecours = MODELE_SECOURS_FACTURES, delais = null, client, espace = null }) {
+export async function lireFacture({ fichier, modele = MODELE_LECTURE_FACTURES, modeleSecours = MODELE_SECOURS_FACTURES, delais = null, client, espace = null, noterAppels = null }) {
   const appels = [];
   if (typeof modele !== 'string' || !modele.trim()) throw new Error('Modèle de lecture non choisi : la lecture automatique des factures est refusée.');
   const tri = await analyserFichier({ nom: fichier.nom, octets: fichier.octets });
   const avertissements = tri.xml_ignore ? [`xml_ignore:${tri.xml_ignore.code}`] : [];
   // Règle propre à un fournisseur : reconnue AVANT l'appel (texte du PDF, ou XML Factur-X), jamais par un appel de plus ; sinon la consigne est celle de tout le monde.
   const reconnaitre = (indices) => regleDuFournisseur(indices);
-  const commun = { client, modeleSecours, delais, nom: fichier.nom, octets: fichier.octets, appels };
+  const commun = { noterAppels, client, modeleSecours, delais, nom: fichier.nom, octets: fichier.octets, appels };
   if (tri.format === FORMATS.FACTURX) {
     const { entete, lignes: lignesXml, lignes_a_lire_comme_pdf: ia } = tri.lecture;
     const former = (lignes, frais_pied = []) => mettreEnForme({ ...entete, siret: entete.fournisseur_siret, adresse_fournisseur: entete.fournisseur_adresse, lignes, frais_pied, destinataire: { nom: entete.client, adresse: entete.client_adresse, siret: entete.client_siret } }, { typeAvoir: entete.type_code === '381', espace });
@@ -303,20 +304,24 @@ async function lireParCode({ regle, tri, commun, modele, espace, avertissements 
   if (pagesInconnues.length) avertissements.push('pages_non_reconnues');
   const resultats = [];
   let secours = false;
+  let relu = false;   // UNE seule relecture par l'IA par fichier : deux dépasseraient le temps de la routine (les autres documents faux gardent leur alerte)
   for (const d of documents) {
     let forme = mettreEnForme(d.lu, { typeAvoir: d.avoir, espace });
     const propres = [...avertissements];
     let lecture = 'code';
     if (!juste(forme)) {
       propres.push('lecture_par_code_incomplete');
-      const consigne = `${consigneAvec(regle)}\nCe PDF peut contenir plusieurs documents : ne lis QUE le document numéro ${d.numero}.`;
-      const juger = (j) => { const f = mettreEnForme(j, { typeAvoir: d.avoir, espace }); return f.scan.numero === d.numero && juste(f); };
-      try {
-        const r = await lireAvecSecours({ ...commun, consigne, modele, juger, etape: 'lecture' });
-        secours = secours || r.secours;
-        if (r.json && r.json !== COUPEE && juger(r.json)) { forme = mettreEnForme(r.json, { typeAvoir: d.avoir, espace }); lecture = 'ia'; }
-      } catch (e) {
-        if (!(e instanceof ErreurIaTransitoire) || STATUTS_SANS_SECOURS.has(e.statut)) throw e;   // sinon : la lecture par code reste, avec son alerte
+      if (!relu) {
+        relu = true;
+        const consigne = `${consigneAvec(regle)}\nCe PDF peut contenir plusieurs documents : ne lis QUE le document numéro ${d.numero}.`;
+        const juger = (j) => { const f = mettreEnForme(j, { typeAvoir: d.avoir, espace }); return f.scan.numero === d.numero && juste(f); };
+        try {
+          const r = await lireAvecSecours({ ...commun, consigne, modele, juger, etape: 'lecture' });
+          secours = secours || r.secours;
+          if (r.json && r.json !== COUPEE && juger(r.json)) { forme = mettreEnForme(r.json, { typeAvoir: d.avoir, espace }); lecture = 'ia'; }
+        } catch (e) {
+          if (!(e instanceof ErreurIaTransitoire) || STATUTS_SANS_SECOURS.has(e.statut)) throw e;   // sinon : la lecture par code reste, avec son alerte
+        }
       }
       if (forme.scan.montant_ht !== null && lignesFausses(forme.lignes, forme.scan.montant_ht)) propres.push('somme_lignes_differente_ht');
     }

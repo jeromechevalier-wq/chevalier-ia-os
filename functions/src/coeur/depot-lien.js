@@ -175,7 +175,7 @@ export function creerGestionnaireDepot({ donnees, stockage, espace = '', journal
     if (lien.genre === 'depot_achat') {
       // Facture d'achat : le service contrôle le compte, la taille, le PDF et l'adresse, puis l'envoie à n8n (ticket neuf). Il dit si le lien peut resservir (rien n'a été envoyé).
       let r;
-      try { r = await deposerAchat({ octets, nom, email: lien.email }); } catch { r = { statut: 500, corps: { ok: false, erreur: 'La facture n\'a pas pu être envoyée. Réessayez.' }, rendreLien: true }; }
+      try { r = await deposerAchat({ octets, nom, email: lien.email, acteur: lien.acteur }); } catch { r = { statut: 500, corps: { ok: false, erreur: 'La facture n\'a pas pu être envoyée. Réessayez.' }, rendreLien: true }; }
       if (r.rendreLien) await restituerLien(base, jeton, lien);
       journal({ action: 'depot_achat', statut: r.statut === 200 ? 'ok' : 'refus', http: r.statut });
       return json(res, r.statut, r.corps);

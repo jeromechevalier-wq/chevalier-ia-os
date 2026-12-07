@@ -53,6 +53,9 @@ test('9.6 les étiquettes : « Range dans » (Achats, Courrier) ; « module non 
   const eteint = lignesEtiquettes(etiquettes, ['courrier'], carte);
   assert.deepEqual(eteint.map((l) => l.active), [false, false, true]);
   assert.equal(libelleModuleCible('achats'), 'Achats');
+  // 2 : l’ⓘ suit le module qui reçoit l’étiquette, pas son nom
+  assert.deepEqual(allume.map((l) => l.resteAuCourrier), [false, false, true]);
+  assert.equal(lignesEtiquettes([{ code: 'autre', libelle: 'Classé', module: 'courrier' }], ['courrier'], carte)[0].resteAuCourrier, true);
   assert.equal(libelleModuleCible(null), null);
   assert.equal(T.moduleNonActive, 'module non activé');
   assert.equal(T.bullePlusTard, 'Disponible dans une prochaine version');

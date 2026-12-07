@@ -21,6 +21,7 @@ export const MESSAGES_AJOUT = Object.freeze({
   trop_gros: 'Ce PDF est trop gros (maximum 10 Mo). Réduis-le ou scanne-le en moins haute qualité.',
   pas_un_pdf: 'Ce fichier n’est pas un vrai PDF. Choisis un autre fichier.',
   pdf_vide: 'Ce PDF est vide ou abîmé. Choisis un autre fichier.',
+  trop_d_ajouts: 'Trop de factures ajoutées d’un coup (au plus 60 par heure par personne et 200 par jour pour l’entreprise). Rien n’a été créé : réessaie plus tard.',
   stockage_impossible: 'Le fichier n’a pas pu être rangé. Rien n’a été créé : réessaie dans un instant.',
   enregistrement_impossible: 'Le fichier est rangé mais la fiche n’a pas pu être créée. Réessaie : il ne sera pas dupliqué.',
 });
@@ -29,12 +30,20 @@ const SQL_MOTEUR = 'select public.moteur_lecture_factures() as moteur';
 const SQL_EXISTANT = 'select s.id, s.facture_id, s.cree_le from public.factures_scans s where s.source_nom = $1 and s.source_ref = $2 limit 1';
 const SQL_AJOUT = 'insert into public.factures_scans (source_nom, source_ref, fichier_path, piece_jointe, extraction_erreur) values ($1, $2, $3, $4, $5) returning id, facture_id';
 
+/** Plafonds des ajouts directs lus par notre IA (chaque lecture est payante). */
+export const AJOUTS_PAR_COMPTE_ET_PAR_HEURE = 60;
+export const AJOUTS_PAR_ESPACE_ET_PAR_JOUR = 200;
+const SQL_COMPTE = 'select count(*) filter (where s.cree_par = $2 and s.cree_le > now() - interval \'1 hour\') as heure, count(*) as jour from public.factures_scans s '
+  + 'where s.source_nom = \'courriel:courrier\' and left(s.source_ref, 36) = $1 and s.cree_le > now() - interval \'24 hours\'';
+
 const refus = (statut, code, message = MESSAGES_AJOUT[code]) => new ErreurPorte(statut, code, message);
 const dateIso = (v) => { const d = new Date(v ?? NaN); return Number.isNaN(d.getTime()) ? null : d.toISOString(); };
 
 /** La référence d'un ajout direct : elle ne dépend que du contenu du fichier. */
 export function referenceAjout(octets) {
-  const h = createHash('sha256').update(octets).digest('hex');
+  return referenceDEmpreinte(createHash('sha256').update(octets).digest('hex'));
+}
+function referenceDEmpreinte(h) {
   return `${ORIGINE_AJOUT_DIRECT}/${h.slice(0, 8)}-${h.slice(8, 12)}-${h.slice(12, 16)}-${h.slice(16, 20)}-${h.slice(20, 32)}`;
 }
 
@@ -51,25 +60,47 @@ const nomPropre = (nom) => (String(nom ?? '').replace(/[^\p{L}\p{N}._ -]/gu, '')
 
 /**
  * Fabrique le service. `lireConfiguration`, `ouvrirConnexion` : comme la porte ; `stockage` : { ecrire, memeContenu } ; `lireSecret(nom)` : la clé OpenRouter (seule sa présence est regardée).
+ * La route /action accepte la question { action, taille, empreinte } puis l'envoi { action, nom, contenu }.
  * Rend `{ actions, executer(appelant, demande) (route /action, écran seulement), moteur(appelant), ajouter({ appelant, octets, nom }) }`. `appelant` = { voie, utilisateur }.
  * `ajouter` rend { etat: 'n8n' } | { etat: 'doublon', factureId, creeLe } | { etat: 'ajoutee', factureId }.
  */
 export function creerServiceAjout({ lireConfiguration, ouvrirConnexion, stockage, lireSecret, maintenant = Date.now, journal = () => {} }) {
   const acces = creerAccesBase({ ouvrirConnexion, maintenant });
 
-  /** « notre_code » ou « n8n ». Toute impossibilité de le savoir (058 absente, stockage ou secret non fournis, clé absente) vaut « n8n » : l'ancien chemin. */
-  async function moteur(config, appelant, { sansCle = false } = {}) {
+  /**
+   * « notre_code » ou « n8n ». Toute impossibilité de le savoir vaut « n8n » (l'ancien chemin), et chaque repli anormal est journalisé.
+   * `droitInconnu` : pour un compte qui n'a pas le droit de lire la clé (le serveur de l'assistant) : seul un refus de droit laisse l'interrupteur décider ; une clé absente vaut « n8n » comme au dépôt.
+   */
+  async function moteur(config, appelant, { droitInconnu = false } = {}) {
     if (typeof stockage?.ecrire !== 'function' || typeof lireSecret !== 'function' || !Object.hasOwn(ROLES, appelant.voie)) return 'n8n';
+    const repli = (code) => { journal({ action: 'ajout_direct', statut: 'erreur', code }); return 'n8n'; };
     let regle;
     try {
       regle = await acces.dansTransaction(config, appelant, true, async (cx) => (await cx.interroger(SQL_MOTEUR)).rows[0]?.moteur);
     } catch (e) {
       if (e instanceof ErreurConnexionBase) throw e;
-      return 'n8n';
+      return repli('regle_illisible');
     }
     if (regle !== 'notre_code') return 'n8n';
-    if (sansCle) return 'notre_code';
-    try { return String((await lireSecret(nomSecretLecture(config.espace))) ?? '').trim() ? 'notre_code' : 'n8n'; } catch { return 'n8n'; }
+    try {
+      return String((await lireSecret(nomSecretLecture(config.espace))) ?? '').trim() ? 'notre_code' : repli('cle_absente');
+    } catch (e) {
+      if (droitInconnu && (e?.code === 7 || e?.code === 403 || /PERMISSION_DENIED/.test(String(e?.message)))) return 'notre_code';
+      return repli('cle_illisible');
+    }
+  }
+
+  const doublonDe = (s) => ({ etat: 'doublon', factureId: s.facture_id, creeLe: dateIso(s.cree_le) });
+  const chercheur = (config, ref, fichier) => async (cx) => (await cx.interroger(SQL_EXISTANT, [SOURCE_NOM_COURRIER, ref])).rows[0]
+    ?? await factureDuMemeFichier(cx, { stockage, bucket: config.bucket, ...fichier });
+
+  /** La QUESTION posée avant d'envoyer le fichier (sans son contenu) : { etat: 'doublon' … } ou { etat: 'n8n' | 'notre_code' }. Rien n'est écrit. */
+  async function interroger({ appelant, taille, empreinte }) {
+    const config = await lireConfiguration();
+    const choix = await moteur(config, appelant);
+    let deja = null;
+    try { deja = await acces.dansTransaction(config, appelant, true, chercheur(config, referenceDEmpreinte(empreinte), { taille, empreinte })); } catch { journal({ action: 'ajout_direct', statut: 'erreur', code: 'doublon_non_verifie' }); }
+    return deja ? doublonDe(deja) : { etat: choix };
   }
 
   async function ajouter({ appelant, octets, nom }) {
@@ -77,8 +108,8 @@ export function creerServiceAjout({ lireConfiguration, ouvrirConnexion, stockage
     const config = await lireConfiguration();
     const ref = referenceAjout(octets);
     const relatif = `courrier/${ref}`;
-    const doublon = (s) => ({ etat: 'doublon', factureId: s.facture_id, creeLe: dateIso(s.cree_le) });
-    const chercher = async (cx) => (await cx.interroger(SQL_EXISTANT, [SOURCE_NOM_COURRIER, ref])).rows[0] ?? await factureDuMemeFichier(cx, { stockage, bucket: config.bucket, contenu: octets });
+    const doublon = doublonDe;
+    const chercher = chercheur(config, ref, { contenu: octets });
 
     if ((await moteur(config, appelant)) !== 'notre_code') {
       // Ancien chemin : seul le contrôle « même fichier » est fait ici ; s'il ne peut pas l'être, l'envoi continue comme avant.
@@ -86,6 +117,15 @@ export function creerServiceAjout({ lireConfiguration, ouvrirConnexion, stockage
       try { deja = await acces.dansTransaction(config, appelant, true, chercher); } catch { journal({ action: 'ajout_direct', statut: 'erreur', code: 'doublon_non_verifie' }); }
       return deja ? doublon(deja) : { etat: 'n8n' };
     }
+    // Le plafond AVANT de ranger quoi que ce soit ; un fichier déjà présent reste annoncé comme tel.
+    const bloque = await acces.dansTransaction(config, appelant, true, async (cx) => {
+      const deja = await chercher(cx);
+      if (deja) return doublon(deja);
+      const c = (await cx.interroger(SQL_COMPTE, [ORIGINE_AJOUT_DIRECT, appelant.utilisateur])).rows[0] ?? {};
+      if (Number(c.heure ?? 0) >= AJOUTS_PAR_COMPTE_ET_PAR_HEURE || Number(c.jour ?? 0) >= AJOUTS_PAR_ESPACE_ET_PAR_JOUR) throw refus(429, 'trop_d_ajouts');
+      return null;
+    });
+    if (bloque) return bloque;
     // Le fichier d'abord (jamais de fiche sans fichier), sans remplacer : « existe déjà » = un essai précédent l'avait rangé.
     try {
       await stockage.ecrire(config.bucket, `factures/${relatif}`, octets, { contentType: 'application/pdf', remplacer: false });
@@ -120,9 +160,20 @@ export function creerServiceAjout({ lireConfiguration, ouvrirConnexion, stockage
       const qui = typeof appelant.email === 'string' ? appelant.email.trim().toLowerCase() : '';
       if (!qui.includes('@')) throw refus(403, 'acces_refuse', 'Accès à la base refusé.');
       const d = demande && typeof demande === 'object' ? demande : {};
-      if (d.action !== ACTION_AJOUTER_FACTURE || typeof d.contenu !== 'string' || Object.keys(d).some((k) => !['action', 'nom', 'contenu'].includes(k))) throw refus(400, 'demande_invalide', 'Demande invalide.');
-      if (d.contenu.length > Math.ceil(TAILLE_MAX_PDF / 3) * 4) throw refus(413, 'trop_gros');
-      const r = await ajouter({ appelant: { voie: appelant.voie, utilisateur: qui }, octets: Buffer.from(d.contenu, 'base64'), nom: d.nom });
+      const cles = Object.keys(d);
+      const invalide = () => refus(400, 'demande_invalide', 'Demande invalide.');
+      const qui2 = { voie: appelant.voie, utilisateur: qui };
+      if (d.action !== ACTION_AJOUTER_FACTURE) throw invalide();
+      let r;
+      if (d.contenu === undefined) {   // la question, sans le contenu : { action, taille, empreinte }
+        if (cles.some((k) => !['action', 'taille', 'empreinte'].includes(k)) || !Number.isInteger(d.taille) || d.taille < 1 || d.taille > TAILLE_MAX_PDF || !/^[0-9a-f]{64}$/.test(d.empreinte ?? '')) throw invalide();
+        r = await interroger({ appelant: qui2, taille: d.taille, empreinte: d.empreinte });
+        if (r.etat === 'notre_code') { noter('ok', 'question'); return { ok: true, moteur: 'notre_code' }; }
+      } else {
+        if (typeof d.contenu !== 'string' || cles.some((k) => !['action', 'nom', 'contenu'].includes(k))) throw invalide();
+        if (d.contenu.length > Math.ceil(TAILLE_MAX_PDF / 3) * 4) throw refus(413, 'trop_gros');
+        r = await ajouter({ appelant: qui2, octets: Buffer.from(d.contenu, 'base64'), nom: d.nom });
+      }
       noter('ok', r.etat);
       if (r.etat === 'n8n') return { ok: true, moteur: 'n8n' };
       if (r.etat === 'doublon') return { ok: true, doublon: true, facture_id: r.factureId, cree_le: r.creeLe };

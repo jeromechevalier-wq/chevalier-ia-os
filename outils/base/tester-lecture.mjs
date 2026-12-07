@@ -261,7 +261,7 @@ try {
   });
 
   // ————— 7b.15 et 7b.15 bis : l'écran absent ; essai suivant ; plafond
-  await verifier('7b.15 « Valider » sans seconde action : le scan reste sans lecture, la routine le lit à son passage ; une lecture commencée de plus de 5 minutes sans résultat → essai suivant (/2) ; de moins de 5 minutes → elle attend', async () => {
+  await verifier('7b.15 « Valider » sans seconde action : le scan reste sans lecture, la routine le lit à son passage ; une lecture commencée de plus de 8 minutes sans résultat → essai suivant (/2) ; de moins de 8 minutes → elle attend', async () => {
     remettre();
     espace = 'esp-e';
     try {
@@ -272,7 +272,7 @@ try {
       const b = nouveauScan();
       insererAncienne(b.id, 1, 1);        // commencée il y a 1 minute : en cours
       await service.routine();
-      assert.equal(lecturesDe(b.id), 0, 'une lecture de moins de 5 minutes est en cours : on attend');
+      assert.equal(lecturesDe(b.id), 0, 'une lecture de moins de 8 minutes est en cours : on attend');
       assert.equal(commencees(b.id), 1);
       remettre();
       const c = nouveauScan();
@@ -289,7 +289,7 @@ try {
     espace = 'esp-c';
     try {
       const a = nouveauScan();
-      for (const n of [1, 2, 3]) insererAncienne(a.id, n, 30 - n);
+      for (const n of [1, 2, 3]) insererAncienne(a.id, n, 500 - n);
       const couts = nb("select count(*) from public.couts_ia where etape <> 'controle'");
       await service.routine();
       assert.equal(ia.appels, 0, 'aucun appel à l\'IA');
@@ -311,10 +311,10 @@ try {
     assert.equal(lecturesDe(a.id), 0);
     assert.equal(commencees(a.id), 1);
     assert.equal(coutsDe(a.fiche), 0);
-    // Tant que l'essai a moins de 5 minutes, un autre passage ne rappelle pas l'IA.
+    // Tant que l'essai a moins de 8 minutes, un autre passage ne rappelle pas l'IA.
     ia.mode = 'ok';
     await service.routine();
-    assert.equal(lecturesDe(a.id), 0, 'moins de 5 minutes : en cours');
+    assert.equal(lecturesDe(a.id), 0, 'moins de 8 minutes : en cours');
   });
 
   await verifier('secours : DeepSeek illisible puis Haiku en panne → aucune lecture, mais le coût du premier appel est noté ; DeepSeek illisible puis Haiku bon → deux lignes de coût', async () => {
@@ -417,6 +417,42 @@ try {
       assert.equal(bilan.erreurs, 1, JSON.stringify(bilan));
       assert.equal(lecturesDe(un.id), 1); assert.equal(lecturesDe(trois.id), 1); assert.equal(lecturesDe(deux.id), 0);
       assert.equal(lignesDe(un.fiche), 2); assert.equal(lignesDe(trois.fiche), 2);
+    } finally { espace = 'esp-a'; }
+  });
+
+  // ————— PR 1035 : attentes de 8 min, 1 h, 6 h ; ajout direct (même fichier, plafond), sur une vraie base
+  await verifier('1035 attentes entre essais : le 2e attend 1 h, le 3e attend 6 h avant le scan en erreur', async () => {
+    remettre(); admin("select public.preparer_espace('esp-w')"); espace = 'esp-w';
+    try {
+      const a = nouveauScan(); insererAncienne(a.id, 1, 500); insererAncienne(a.id, 2, 30);
+      await service.routine();
+      assert.deepEqual([commencees(a.id), lecturesDe(a.id)], [2, 0], '30 min après le 2e essai : attend');
+      const b = nouveauScan(); insererAncienne(b.id, 1, 500); insererAncienne(b.id, 2, 70);
+      await service.routine();
+      assert.deepEqual([commencees(b.id), lecturesDe(b.id)], [3, 1], '70 min : 3e essai');
+      const c = nouveauScan(); for (const [n, m] of [[1, 900], [2, 800], [3, 300]]) insererAncienne(c.id, n, m);
+      await service.routine();
+      assert.equal(lecturesDe(c.id), 0, '5 h après le 3e essai : attend');
+      const d = nouveauScan(); for (const [n, m] of [[1, 900], [2, 800], [3, 400]]) insererAncienne(d.id, n, m);
+      await service.routine();
+      assert.equal(lecturesDe(d.id), 1, 'plus de 6 h : scan en erreur');
+      assert.match(admin(`select extraction_erreur from public.factures_scans where source_nom = 'lecture:courrier' and facture_id = '${d.fiche}'`), /trois essais/);
+    } finally { espace = 'esp-a'; }
+  });
+  await verifier('1035 ajout direct : une fiche, le même fichier ne la double pas, 61e ajout de l’heure refusé', async () => {
+    admin("select public.preparer_espace('esp-x')"); espace = 'esp-x';
+    try {
+      admin(`select set_config('app.espace_id', 'esp-x', false), set_config('app.utilisateur', 'alice@exemple.test', false), set_config('app.par_ou', 'ecran', false); select public.regler_lecture_factures_moteur('notre_code', 'alice@exemple.test')`);
+      const aj = await import(pathToFileURL(path.join(RACINE_DEPOT, 'functions/src/base/ajout-facture.js')));
+      const ajout = aj.creerServiceAjout({ lireConfiguration: configuration, ouvrirConnexion: ouvrir, lireSecret: async () => 'cle-fausse-de-test',
+        stockage: { async ecrire(bucket, nom, contenu) { fichiers.set(`${bucket}/${nom}`, contenu); }, async memeContenu(bucket, prefixe, contenu) { return [...fichiers].filter(([k, v]) => k.startsWith(`${bucket}/${prefixe}`) && v.equals(contenu)).map(([k]) => k.slice(bucket.length + 1)); } } });
+      const appelant = { voie: 'navigateur', utilisateur: 'lea@exemple.test' };
+      const fichier = (i) => Buffer.concat([PDF_TEXTE, Buffer.from(`\n% essai ${i}\n%%EOF\n`)]);
+      const un = await ajout.ajouter({ appelant, octets: fichier(0), nom: 'f.pdf' });
+      assert.equal(un.etat, 'ajoutee');
+      assert.deepEqual([(await ajout.ajouter({ appelant, octets: fichier(0), nom: 'f.pdf' })).etat], ['doublon']);
+      for (let i = 1; i < 60; i += 1) assert.equal((await ajout.ajouter({ appelant, octets: fichier(i), nom: 'f.pdf' })).etat, 'ajoutee');
+      await assert.rejects(ajout.ajouter({ appelant, octets: fichier(60), nom: 'f.pdf' }), (e) => e.code === 'trop_d_ajouts');
     } finally { espace = 'esp-a'; }
   });
 
