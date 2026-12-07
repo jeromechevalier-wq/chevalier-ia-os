@@ -12,7 +12,9 @@ import { lireEssais } from '../achatscommun/essai.js';
 import { attendreNomsCourts } from '../achatscommun/noms-courts.js';
 import { lireSurcoutFournisseurs } from '../achatscommun/surcout-fournisseurs-donnees.js';
 import { VUE_FACTURES_FOURNISSEURS } from '../achatscommun/negociation-fournisseur-donnees.js';
-import { lireStatutsFournisseurs } from '../achatscommun/statuts-fournisseurs.js';
+import { lireStatutsFournisseurs, lireTout, lireParLots } from '../achatscommun/statuts-fournisseurs.js';
+import { VUE_NEGOCIATIONS, vueAbsente } from '../achatscommun/negociations-donnees.js';
+import { VUE_HAUSSES } from '../achatscommun/hausses-etat-lecture.js';
 
 export const VUE_A_VERIFIER = 'fournisseurs_a_verifier';
 export const TABLE_CONFIRMATIONS = 'ibans_confirmes';
@@ -119,6 +121,66 @@ export async function lireFacturesDepense() {
  * Colonnes « Négociations » et « Sans nouvelles depuis » : les statuts par fournisseur (achatscommun/statuts-fournisseurs.js, le MÊME calcul que le chiffre du menu).
  * Map identifiant du fournisseur → { statuts, nombre, inactivite } ; null si une source ne se lit pas. Lue À PART, après l'affichage de la liste. Lecture seule.
  */
-export async function lireNegociationsFournisseurs(client, { frais = false } = {}) {
-  return lireStatutsFournisseurs(client ?? null, new Date(), client || frais ? {} : { consommateur: 'liste' });
+export async function lireNegociationsFournisseurs(client, { frais = false, aDeciderIds = null } = {}) {
+  return lireStatutsFournisseurs(client ?? null, new Date(), aDeciderIds ? { aDeciderIds } : client || frais ? {} : { consommateur: 'liste' });
+}
+
+/**
+ * « Poids € » de la vue « Négociations » : les hausses sans décision à jour de TOUS les poids (v_hausses_etat.a_traiter) et la classe de chacune (v_td_articles_poids, comme
+ * Hausses de prix : absente de la vue = C). Rend { etat: 'ok' | 'absent' | 'erreur', classes: Map article → 'A' | 'B' | 'C' }. Ne lève jamais. Vue lente : lue à part.
+ */
+export async function lirePoidsADecider() {
+  try {
+    await connexionPrete();
+    const base = clientBase();
+    const [candidats, poids] = await Promise.all([
+      lireTout(base, VUE_HAUSSES, { colonnes: ['article_fournisseur_id'], filtres: [['a_traiter', 'eq', true]], tri: ['article_fournisseur_id'] }),
+      lireTout(base, 'v_td_articles_poids', { colonnes: ['article_fournisseur_id', 'poids'], tri: ['article_fournisseur_id'] }),
+    ]);
+    const de = new Map(poids.map((x) => [String(x.article_fournisseur_id), ['A', 'B', 'C'].includes(x.poids) ? x.poids : 'C']));
+    return { etat: 'ok', classes: new Map(candidats.map((x) => [String(x.article_fournisseur_id), de.get(String(x.article_fournisseur_id)) ?? 'C'])) };
+  } catch (e) {
+    console.warn('Fournisseurs : « Poids € » indisponible', e?.code ?? e?.message);
+    return { etat: e?.statut === 404 || e?.codeServeur === 'relation_inconnue' || e?.codeServeur === 'lecture_refusee' ? 'absent' : 'erreur', classes: new Map() };
+  }
+}
+
+/**
+ * Kanban des négociations : de quoi calculer « € par an » et « contacté le » des articles des cartes. `statuts` : la Map de lireStatutsFournisseurs. Lecture seule, aucun calcul en base.
+ * Rend { prix: Map article → { prix_premier, prix_dernier }, negos: lignes de v_negociations, contacts: Map décision → dernier contact, quantites: Map article → quantite_periode (à décider),
+ * moisCouverts } ou null si les prix ou les négociations ne se lisent pas. Les quantités des « à décider » et les contacts manquent sans faire échouer le reste. Ne lève jamais.
+ */
+export async function lireDetailsKanban(statuts) {
+  try {
+    await connexionPrete();
+    const c = clientBase();
+    const ids = [];
+    const aDecider = [];
+    for (const f of statuts.values()) {
+      for (const [statut, articles] of Object.entries(f.statuts)) for (const a of articles) { ids.push(a.id); if (statut === 'a_decider') aDecider.push(a.id); }
+    }
+    const secours = (p, repli) => p.catch((e) => { if (!vueAbsente(e)) console.warn('Fournisseurs : détail du Kanban incomplet', e?.code ?? e?.message); return repli; });
+    const [prix, negos, journal, discussions, cartes, calculs] = await Promise.all([
+      lireParLots(c, VUE_HAUSSES, 'article_fournisseur_id', ids, { colonnes: ['article_fournisseur_id', 'prix_premier', 'prix_dernier'], tri: ['article_fournisseur_id'] }),
+      lireTout(c, VUE_NEGOCIATIONS, { colonnes: ['decision_id', 'article_fournisseur_id', 'resultat', 'prix_obtenu', 'quantite_an', 'decide_le', 'decision_archivee_le'], tri: ['decision_id'] }),
+      secours(lireTout(c, 'v_journal_negociation', { colonnes: ['id', 'decision_id', 'type', 'ecrit_le'], filtres: [['type', 'in', ['contact']]], tri: ['id'] }), []),
+      secours(lireTout(c, 'v_discussions', { colonnes: ['decision_id', 'contacte_le'], tri: ['decision_id'] }), []),
+      aDecider.length ? secours(lireParLots(c, 'v_hausses_cartes', 'article_fournisseur_id', aDecider, { colonnes: ['article_fournisseur_id', 'quantite_periode'], tri: ['article_fournisseur_id'] }), null) : [],
+      aDecider.length ? secours(lireTout(c, 'v_hausses_calcul_surcout', { colonnes: ['article_fournisseur_id', 'mois_couverts'], tri: ['article_fournisseur_id'] }), null) : [],
+    ]);
+    const contacts = new Map();
+    const noter = (id, le) => { if (le && !(contacts.get(String(id)) > le)) contacts.set(String(id), le); };
+    for (const d of discussions) noter(d.decision_id, d.contacte_le);
+    for (const e of journal) if (e.type === 'contact') noter(e.decision_id, e.ecrit_le);
+    return {
+      prix: new Map(prix.map((x) => [String(x.article_fournisseur_id), x])),
+      negos,
+      contacts,
+      quantites: cartes ? new Map(cartes.map((x) => [String(x.article_fournisseur_id), x.quantite_periode])) : null,
+      moisCouverts: calculs ? calculs.find((x) => Number(x.mois_couverts) > 0)?.mois_couverts ?? null : null,
+    };
+  } catch (e) {
+    console.warn('Fournisseurs : montants du Kanban indisponibles', e?.code ?? e?.message);
+    return null;
+  }
 }

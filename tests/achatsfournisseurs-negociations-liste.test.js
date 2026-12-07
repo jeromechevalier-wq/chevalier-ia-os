@@ -1,5 +1,6 @@
 // Chantier « Négociations », PR 1 (06/12/2026) : la liste des fournisseurs filtrée par statut, la colonne « Négociations », l'entrée de menu (statuts : A15, 07/12/2026). Règles pures (sans navigateur).
 // Un nom de test commence par le numéro du critère du brief (N7, N8, N10, N30…). Fournisseurs inventés.
+import { montantArticle, carteKanban, RAISONS_MONTANT } from '../js/modules/achatsfournisseurs/kanban.js';
 import test, { describe } from 'node:test';
 import assert from 'node:assert/strict';
 import {
@@ -164,4 +165,34 @@ describe('A15 relecture : jamais un nombre partiel, lots et lecture partagée', 
     await assert.rejects(lireBasePartagee('menu', async () => { throw new Error('panne'); }));
     assert.equal(await l('liste'), 6);
   });
+});
+
+// ---- Kanban des négociations (07/12/2026) : « € par an » et les repères des cartes.
+const detailsEssai = (x = {}) => ({
+  prix: new Map([['a', { prix_premier: 100, prix_dernier: 110 }]]),
+  negos: [{ decision_id: 'd', article_fournisseur_id: 'a', resultat: null, prix_obtenu: null, quantite_an: 10, decide_le: '2026-11-01', decision_archivee_le: null }],
+  contacts: new Map(), quantites: new Map([['a', 20]]), moisCouverts: 24, ...x,
+});
+
+test('Kanban : (110 − 100) × 10 = 100 € ; à décider : quantité de la période ramenée à un an', () => {
+  assert.deepEqual(montantArticle('a_negocier', 'a', detailsEssai()), { montant: 100 });
+  assert.deepEqual(montantArticle('a_decider', 'a', detailsEssai()), { montant: 100 });
+});
+
+test('Kanban terminé : accord à 105 = 50 € ; accord sous le prix d’avant = 0 ; refus = dernier prix ; sans résultat ou sans prix convenu : la raison', () => {
+  const avec = (n) => detailsEssai({ negos: [{ ...detailsEssai().negos[0], ...n }] });
+  assert.deepEqual(montantArticle('termine', 'a', avec({ resultat: 'obtenu', prix_obtenu: 105 })), { montant: 50 });
+  assert.deepEqual(montantArticle('termine', 'a', avec({ resultat: 'obtenu', prix_obtenu: 90 })), { montant: 0 });
+  assert.deepEqual(montantArticle('termine', 'a', avec({ resultat: 'refuse' })), { montant: 100 });
+  assert.equal(montantArticle('termine', 'a', avec({ resultat: 'obtenu' })).raison, RAISONS_MONTANT.convenu);
+  assert.equal(montantArticle('termine', 'a', avec({})).raison, RAISONS_MONTANT.sansResultat);
+});
+
+test('Kanban : données manquantes dites, somme des seuls calculables, repère « à relancer » comme la liste', () => {
+  assert.equal(montantArticle('a_negocier', 'b', detailsEssai()).raison, RAISONS_MONTANT.avant);
+  assert.equal(montantArticle('a_decider', 'a', detailsEssai({ moisCouverts: null })).raison, RAISONS_MONTANT.quantite);
+  assert.equal(montantArticle('a_negocier', 'a', null).raison, RAISONS_MONTANT.nonLu);
+  const c = carteKanban('a_negocier', [{ id: 'a', inactivite: { jours: 31, aRelancer: true } }, { id: 'b', inactivite: { jours: 1, aRelancer: false } }], detailsEssai());
+  assert.deepEqual([c.nombre, c.total, c.sansCalcul, c.relancer], [2, 100, 1, true]);
+  assert.equal(carteKanban('a_negocier', [{ id: 'a', inactivite: null }], detailsEssai()).relancer, null);
 });
