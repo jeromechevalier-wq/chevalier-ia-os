@@ -11,6 +11,7 @@ import { normaliserChemin, analyserRoute } from '../functions/src/base/porte-req
 import { nomsSecretsPorte, ENVIRONNEMENTS } from '../functions/src/securite/environnements.js';
 import { creerGestionnaireBasePorteTest } from '../functions/src/base/porte-serveur-test.js';
 import { SQL_CATALOGUE_RELATIONS, SQL_CATALOGUE_FONCTIONS } from '../functions/src/base/porte-requetes.js';
+import { creerGestionnaireBasePorte, creerLecteurConfiguration } from '../functions/src/base/porte-base.js';
 
 const lire = (f) => readFileSync(new URL(`../${f}`, import.meta.url), 'utf8');
 const INDEX = fileURLToPath(new URL('../functions/src/index.js', import.meta.url));
@@ -175,6 +176,73 @@ describe('P3 la porte de test ne touche à rien de la production', () => {
     const r = await appeler(p, 'POST', '/base-porte/action/achats_lancer_lecture_courrier', { Authorization: 'Bearer bon', Origin: SITE_TEST, 'Content-Type': 'application/json' });
     assert.ok(r.statut >= 400, `statut ${r.statut}`);
     assert.ok(!p.requetesSql.some((q) => /^(insert|update|delete)/i.test(q)));
+  });
+});
+
+describe('P5 `espace_badge` : le badge des comptes (production) ouvre la porte de TEST, sur les données de l\'espace d\'essai', () => {
+  const SECRET = { instance: 'projet-essai:europe-west9:base', base: 'base_test', utilisateur: 'compte_test', mot_de_passe: 'mdp-essai', espace: 'atelier-essai', bucket: 'reserve-test', cle_liens: 'k'.repeat(48), origines: ['https://maison-essai-test.web.app'] };
+  const AVEC = { ...SECRET, espace_badge: 'atelier' };
+  /** Lit la table `factures` avec un badge donné, par la porte de test (ou celle de production : `fabrique`). */
+  async function lecture(secret, badge, { fabrique = 'test', mentions = {}, autorise = true } = {}) {
+    const requetes = [];
+    const lireSecret = async (nom) => { if (nom.startsWith('BASE_PORTE_N8N')) return 'n'.repeat(64); return JSON.stringify(secret); };
+    const ouvrirConnexion = async () => ({
+      async interroger(sql, valeurs) {
+        requetes.push({ sql, valeurs });
+        if (sql === SQL_CATALOGUE_RELATIONS) return { rows: [{ relation: 'factures', colonne: 'id', type: 'uuid' }] };
+        return { rows: [] };
+      },
+      liberer() {},
+    });
+    const commun = {
+      verifierJeton: async () => ({ email: 'compte@exemple.test', email_verified: true, role: 'authenticated', espace_base: badge, ...mentions }),
+      estCompteAutorise: async () => autorise, ouvrirConnexion, stockage: { async ecrire() {}, async lire() { return null; } },
+    };
+    const gestionnaire = fabrique === 'test'
+      ? creerGestionnaireBasePorteTest({ ...commun, comptesBase: [], lireModulesActifs: async () => [], lireSecret })
+      : creerGestionnaireBasePorte({ ...commun, lireConfiguration: creerLecteurConfiguration({ lireSecret }), lireCleN8n: async () => 'n'.repeat(64) });
+    const res = { statut: null, status(s) { this.statut = s; return this; }, set() { return this; }, send() { return this; }, end() { return this; } };
+    const h = { authorization: 'Bearer bon' };
+    const url = '/base-porte/rest/v1/factures?select=id&order=id.asc';
+    await gestionnaire({ method: 'GET', originalUrl: url, url, headers: h, get: (n) => h[n.toLowerCase()] }, res);
+    return { statut: res.statut, requetes, parametres: requetes.flatMap((q) => q.valeurs ?? []) };
+  }
+
+  test('P5.1 accepté : badge = espace_badge ; la base reçoit l\'espace des DONNÉES, jamais celui du badge', async () => {
+    const r = await lecture(AVEC, 'atelier');
+    assert.equal(r.statut, 200);
+    assert.ok(r.parametres.includes('atelier-essai'));
+    assert.ok(!r.parametres.includes('atelier'));
+  });
+  test('P5.2 refusé : tout autre badge (y compris l\'espace des données, ou aucun), sans aucune requête', async () => {
+    for (const badge of ['autre', 'atelier-essai', '', undefined]) {
+      const r = await lecture(AVEC, badge);
+      assert.equal(r.statut, 403, String(badge));
+      assert.equal(r.requetes.length, 0);
+    }
+  });
+  test('P5.3 sans le champ : inchangé (le badge doit valoir `espace`)', async () => {
+    assert.equal((await lecture(SECRET, 'atelier-essai')).statut, 200);
+    assert.equal((await lecture(SECRET, 'atelier')).statut, 403);
+  });
+  test('P5.4 les autres contrôles restent : rôle, e-mail vérifié, compte autorisé, marque de test de la base', async () => {
+    assert.equal((await lecture(AVEC, 'atelier', { mentions: { role: 'anon' } })).statut, 403);
+    assert.equal((await lecture(AVEC, 'atelier', { mentions: { email_verified: false } })).statut, 403);
+    assert.equal((await lecture(AVEC, 'atelier', { autorise: false })).statut, 403);
+    const sansMarque = await lecture({ ...AVEC, base: 'base_metier' }, 'atelier');
+    assert.ok(sansMarque.statut >= 400);
+    assert.equal(sansMarque.requetes.length, 0);
+  });
+  test('P5.5 valeur mal formée : refus, aucune requête (même avec un badge au nom de `espace`)', async () => {
+    for (const mauvais of ['', 'Atelier', 'a b', 'a'.repeat(41), null, 12, ['atelier']]) {
+      const r = await lecture({ ...SECRET, espace_badge: mauvais }, 'atelier-essai');
+      assert.ok(r.statut >= 400, JSON.stringify(mauvais));
+      assert.equal(r.requetes.length, 0);
+    }
+  });
+  test('P5.6 la porte de PRODUCTION ignore le champ : seul `espace` ouvre', async () => {
+    assert.equal((await lecture(AVEC, 'atelier', { fabrique: 'production' })).statut, 403);
+    assert.equal((await lecture(AVEC, 'atelier-essai', { fabrique: 'production' })).statut, 200);
   });
 });
 

@@ -11,6 +11,7 @@ import { entreesAllumees, appliquerRouteSure, cibleDeFermeture, cibleSansOnglet,
 import { modulesDuPortail, PORTAIL_DEVIS_ACTIF } from './portail.js';
 import { modeTestAllume, definirModeTest, surModeTest } from './mode-test.js';
 import { connexionNeutre, maisonNeutre, nomAfficheMaison, logoMaison } from './identite-maison.js';
+import { titreOnglet } from './serveur.js';
 import { pagesTechniquesCachees } from './acces-reserve.js';
 import { ajouterPhotosConnexion } from './connexion-photos.js';
 import { saisieAssezLongue, limiterGroupes, fusionnerStatuts, texteErreurModule, iconeDuType, routeResultats } from './recherche-logique.js';
@@ -115,7 +116,7 @@ export const ESPACE_RACINE = Object.freeze({ nom: 'Chevalier IA OS', logo: bague
 
 /** Titre de l'onglet (et nom court de l'appli sur l'écran d'accueil d'un iPhone) d'une maison neutre. Chez Jérôme, jamais appelé : index.html reste tel quel. */
 function nommerOnglet(nom) {
-  document.title = nom;
+  document.title = titreOnglet(nom);
   document.head.querySelector('meta[name="apple-mobile-web-app-title"]')?.setAttribute('content', [...nom].slice(0, 12).join(''));
 }
 
