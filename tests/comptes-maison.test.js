@@ -151,11 +151,11 @@ describe('CM3 listes en mémoire : fonctions synchrones de l\'écran (vide = per
 describe('FI configuration Firebase du navigateur : init.json (CRM), fichier généré (plateforme), factice (émulateurs)', () => {
   const INIT = { apiKey: 'cle-essai', authDomain: 'maison-essai.firebaseapp.com', databaseURL: '', projectId: 'maison-essai', storageBucket: 'maison-essai.firebasestorage.app', messagingSenderId: '111', appId: '1:111:web:abc' };
   const ATTENDU = { apiKey: 'cle-essai', authDomain: 'maison-essai.web.app', projectId: 'maison-essai', storageBucket: 'maison-essai.firebasestorage.app', messagingSenderId: '111', appId: '1:111:web:abc' };
-  test('FI1 CRM : lit /__/firebase/init.json sans cache, garde les six clés et force <projet>.web.app', async () => {
+  test('FI1 CRM : lit /__/firebase/init.json (premier essai ordinaire, servi par le préchargement), garde les six clés et force <projet>.web.app', async () => {
     const appels = [];
     const r = await configurationDeLaMaison({ modeEmulateurs: false, fichier: {}, charger: async (a, o) => { appels.push([a, o]); return { ok: true, json: async () => INIT }; } });
     assert.deepEqual(r, ATTENDU);
-    assert.deepEqual(appels, [[ADRESSE_CONFIG_HEBERGEMENT, { cache: 'no-store' }]]);
+    assert.deepEqual(appels, [[ADRESSE_CONFIG_HEBERGEMENT, { credentials: 'same-origin' }]]); // le préchargement de index.html (preload as=fetch) ne sert qu'une demande ordinaire
   });
   test('FI2 émulateurs : configuration factice locale, aucun appel réseau, projet des tests', async () => {
     const charger = async () => { throw new Error('aucun appel attendu'); };

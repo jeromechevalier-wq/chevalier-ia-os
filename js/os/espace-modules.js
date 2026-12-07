@@ -20,6 +20,7 @@ import { actionsDuPortail } from './portail-actions.js';
 import { blocIntrouvablePortail } from './portail-introuvable.js';
 import { h, icone, vider, remplir } from './ui.js';
 import { monterModules } from './montage.js';
+import { repere, sessionOuverte } from './reperes.js';
 import { saisieDeRoute } from './recherche-logique.js';
 import { demarrer as demarrerSocle, arreter as arreterSocle } from '../modules/crm/donnees.js';
 
@@ -28,6 +29,7 @@ import { demarrer as demarrerSocle, arreter as arreterSocle } from '../modules/c
  * `actifs` doit venir de modulesActifsDuClient() : au moins un module, dépendances respectées.
  */
 export async function ouvrirEspaceModules(racine, { client, marque, compte, actifs, equipe = null, fiche = null, surDeconnexion }) {
+  repere('connexion'); // compte connu et réglages de l'espace lus : les modules se montent
   const modules = MODULES_CLIENT.filter((m) => actifs.includes(m.id)); // ordre de démarrage du registre (affaires avant projets)
   const apis = await monterModules(modules); // tous en même temps, Map dans l'ordre du registre ; un échec jette EchecMontage (js/os/espace.js affiche « Réessayer ») : rien n'est démarré
   const base = cheminBaseClient(client);
@@ -150,6 +152,7 @@ export async function ouvrirEspaceModules(racine, { client, marque, compte, acti
 
   const arretRoute = surChangementRoute(afficherRoute);
   afficherRoute(routeCourante());
+  sessionOuverte(modules.map((m) => m.id)); // au repos : écrans des modules allumés préchargés ; résumé des repères en console
 
   return function fermer() {
     arretRoute();

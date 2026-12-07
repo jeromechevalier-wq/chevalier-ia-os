@@ -19,11 +19,12 @@ import { test, expect, connecter, connecterCompte, ecrireDocument, creerPersonne
 // (moins 9 % : son accueil EST un écran du module Affaires, dont les fiches importent les écrans des Projets ; chez lui, seule la page Réglages et quelques fichiers quittent
 // le démarrage). Le plafond de Jérôme reste sous 258 ; celui du client reste sous les 181 d'avant (marge courte, 8 fichiers : un chantier qui en ajoute le dit dans sa PR).
 const PLAFOND_JEROME = 228;
-const PLAFOND_CLIENT = 172;
+const PLAFOND_CLIENT = 175; // 172 avant la solution 1 de docs/etude-lenteur-affichage.md (07/12/2026) : + 3 petits fichiers du noyau (reperes.js, prechargement-modules.js, prechargement-liste.js)
 const ALICE = 'alice@exemple.test';
 const MESSAGE = 'Impossible de charger cette partie de l’application.';
 // Le noyau = l'entrée et les fichiers préchargés par index.html (liste tenue à jour par scripts/prechargement.js, vérifiée par tests/prechargement.test.js).
-const NOYAU = ['/js/main.js', ...[...readFileSync(fileURLToPath(new URL('../../index.html', import.meta.url)), 'utf8').matchAll(/<link rel="modulepreload" href="([^"]+)">/g)].map((m) => `/${m[1]}`)];
+const NOYAU = ['/js/main.js', ...[...readFileSync(fileURLToPath(new URL('../../index.html', import.meta.url)), 'utf8').matchAll(/<link rel="modulepreload" href="(js\/[^"]+)">/g)].map((m) => `/${m[1]}`)];
+const LIENS_SDK = 3; // les trois fichiers du SDK Firebase (autre site), préchargés eux aussi par index.html
 
 /** Note chaque fichier JS de l'appli demandé par la page (adresse sans le site). */
 function suivreScripts(page) {
@@ -47,7 +48,7 @@ test.describe('chez Jérôme (racine)', () => {
     await page.goto(`${URL_APP}#/crm/accueil`);
     await expect(page.getByRole('button', { name: 'Se connecter avec Google' })).toBeVisible();
     await page.waitForFunction(() => !!window.__chevalierTest);
-    expect(await page.locator('link[rel="modulepreload"]').count()).toBe(NOYAU.length - 1);
+    expect(await page.locator('link[rel="modulepreload"]').count()).toBe(NOYAU.length - 1 + LIENS_SDK);
     expect(NOYAU.filter((f) => !scripts.includes(f)), 'fichiers du noyau non demandés').toEqual([]);
     expect(doubles(scripts), 'fichiers demandés deux fois').toEqual([]);
   });

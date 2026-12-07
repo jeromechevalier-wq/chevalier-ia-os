@@ -179,7 +179,7 @@ test('G.11 textes donnés posés en texte : aucun innerHTML ni insertAdjacentHTM
 
 test('G.12 branché seulement sur Courrier (PR 8) : aucun autre fichier n’importe le gabarit, index.html inchangé', () => {
   // PR 8 (03/12/2026) : l'écran de tri du Courrier monte le gabarit ; le navigateur « N sur M » de l'Examiner partage ses classes et ses textes (navigateur-documents.js). Rien d'autre.
-  const miens = new Set([...FICHIERS_GABARIT, 'js/modules/courrier/ecran-tri.js', 'js/modules/achatscommun/navigateur-documents.js']);
+  const miens = new Set([...FICHIERS_GABARIT, 'js/modules/courrier/ecran-tri.js', 'js/modules/achatscommun/navigateur-documents.js', 'js/os/prechargement-liste.js']); // prechargement-liste.js : liste GÉNÉRÉE des fichiers de chaque module (elle nomme le gabarit sans l'importer)
   for (const f of [...fichiersJs('js'), ...fichiersJs('functions/src')]) {
     if (miens.has(f)) continue;
     assert.doesNotMatch(lire(f), /document-etiquettes/, `${f} mentionne le gabarit`);

@@ -40,6 +40,23 @@
     ['link[rel="manifest"]', 'link[rel="apple-touch-icon"]', 'link[rel="icon"]'].forEach(function (s) { var e = document.querySelector(s); if (e) e.remove(); });
   }
 </script>
+<script>
+  // Solution 1 de docs/etude-lenteur-affichage.md (07/12/2026) : la configuration du site (/__/firebase/init.json) est demandée tout de suite, sans attendre la lecture de js/os/firebase-init.js.
+  // Seulement là où elle sera lue : jamais chez un client (#/espace/…, configuration déjà dans le paquet) ni avec les émulateurs (?emulateurs=1 sur localhost).
+  try {
+    var emu = (location.hostname === 'localhost' || location.hostname === '127.0.0.1') && /[?&]emulateurs=1(&|$)/.test(location.search);
+    if (!emu && !/^#\/espace\//.test(location.hash)) {
+      var cfg = document.createElement('link');
+      cfg.rel = 'preload'; cfg.as = 'fetch'; cfg.href = '/__/firebase/init.json'; cfg.crossOrigin = 'anonymous';
+      document.head.appendChild(cfg);
+    }
+  } catch (e) {}
+</script>
+<!-- SDK Firebase : même version et mêmes trois fichiers que js/os/firebase.js (tests/prechargement.test.js le vérifie). Un autre site : la connexion se prépare dès l'ouverture de la page. -->
+<link rel="preconnect" href="https://www.gstatic.com/firebasejs/12.19.0/" crossorigin>
+<link rel="modulepreload" href="https://www.gstatic.com/firebasejs/12.19.0/firebase-app.js">
+<link rel="modulepreload" href="https://www.gstatic.com/firebasejs/12.19.0/firebase-auth.js">
+<link rel="modulepreload" href="https://www.gstatic.com/firebasejs/12.19.0/firebase-firestore.js">
 <!-- prechargement:debut (généré par scripts/prechargement.js, ne pas modifier à la main : cd tests && npm run precharger) -->
 <link rel="modulepreload" href="js/modules/achatscommun/essai.js">
 <link rel="modulepreload" href="js/modules/achatscommun/ibans-faux.js">
@@ -103,10 +120,13 @@
 <link rel="modulepreload" href="js/os/portail.js">
 <link rel="modulepreload" href="js/os/postes-coque.js">
 <link rel="modulepreload" href="js/os/postes.js">
+<link rel="modulepreload" href="js/os/prechargement-liste.js">
+<link rel="modulepreload" href="js/os/prechargement-modules.js">
 <link rel="modulepreload" href="js/os/pwa.js">
 <link rel="modulepreload" href="js/os/recherche-logique.js">
 <link rel="modulepreload" href="js/os/registre.js">
 <link rel="modulepreload" href="js/os/reglages-differe.js">
+<link rel="modulepreload" href="js/os/reperes.js">
 <link rel="modulepreload" href="js/os/retrait.js">
 <link rel="modulepreload" href="js/os/router.js">
 <link rel="modulepreload" href="js/os/serveur.js">
