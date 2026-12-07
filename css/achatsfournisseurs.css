@@ -81,6 +81,7 @@
 .tableau-fournisseurs .sn-jours { display: block; font-weight: var(--poids-moyen); }
 .tableau-fournisseurs .sn-relancer { color: var(--retard); }
 .tableau-fournisseurs .sn-detail { display: block; }
+.tableau-fournisseurs .sn-statut { display: block; white-space: nowrap; }
 /* Une colonne de plus : à 1440 px, menu ouvert ou replié, le tableau tient sans défilement de côté (en-têtes sur deux lignes, marges de côté réduites). */
 @media (min-width: 761px) {
   .tableau-fournisseurs th, .tableau-fournisseurs td { padding-inline: var(--esp-1); }

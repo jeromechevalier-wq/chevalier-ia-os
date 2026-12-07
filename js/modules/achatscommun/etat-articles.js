@@ -7,14 +7,14 @@ import { negociationDe } from './negociations-lignes.js';
 
 /** Du plus urgent au moins urgent (décision du propriétaire du 03/12/2026) : le rang sert à choisir l'état d'une ligne de plusieurs articles ET au tri de la colonne. */
 export const ORDRE_ETATS = Object.freeze(['a_traiter', 'a_negocier', 'en_discussion', 'refusee', 'accord', 'accepte']);
-/** Les mots (courts ; jamais la couleur seule). « Négociation terminée » sert aux deux fins (accord, refusee). */
+/** Les mots (courts ; jamais la couleur seule). « Terminé » sert aux deux fins (accord, refusee). */
 export const MOTS_ETATS = Object.freeze({
   a_traiter: 'À décider', accepte: 'Prix accepté',
   a_negocier: LIBELLES_ETAT_DISCUSSION.a_negocier, en_discussion: LIBELLES_ETAT_DISCUSSION.en_discussion, accord: LIBELLES_ETAT_DISCUSSION.accord, refusee: LIBELLES_ETAT_DISCUSSION.refusee,
 });
-/** Les couleurs : celles de la table (À négocier et Refusée orange, En discussion bleu, Accord obtenu vert) ; « À décider » et « Prix accepté » neutres. */
+/** Les couleurs : celles de la table (À négocier orange, En négociation bleu, « Terminé » une seule couleur, verte) ; « À décider » neutre ; « Prix accepté » n'est pas un statut (mention en texte neutre, pastille-etat.js). */
 export const CLASSES_ETATS = Object.freeze({
-  a_traiter: 'ta-etat-neutre', accepte: 'ta-etat-neutre', a_negocier: 'ta-hausse-negocier', en_discussion: 'ct-pastille-discussion', accord: 'ta-hausse-acceptee', refusee: 'ta-hausse-negocier',
+  a_traiter: 'ta-etat-neutre', accepte: 'ta-etat-neutre', a_negocier: 'ta-hausse-negocier', en_discussion: 'ct-pastille-discussion', accord: 'ta-hausse-acceptee', refusee: 'ta-hausse-acceptee',
 });
 const ETATS_NEGOCIATION_VISIBLES = Object.freeze(['a_negocier', 'en_discussion', 'accord', 'refusee']);
 export const TITRE_COLONNE_ETAT = 'État';
@@ -43,10 +43,10 @@ export function etatArticle(hausse, neg) {
 }
 
 /** « 2 à décider · 1 à négocier » : les comptes par état, du plus urgent au moins urgent, en minuscules. */
-export function detailEtats(comptes) {
+export function detailEtats(comptes, mots = MOTS_ETATS, motPluriel = 'terminés') {
   const parMot = new Map(); // deux états au même mot se comptent ensemble
-  for (const e of ORDRE_ETATS) if (comptes[e] > 0) parMot.set(MOTS_ETATS[e], (parMot.get(MOTS_ETATS[e]) ?? 0) + comptes[e]);
-  return [...parMot].map(([mot, n]) => `${n} ${n > 1 && mot === MOTS_ETATS.accord ? 'négociations terminées' : `${mot.charAt(0).toLowerCase()}${mot.slice(1)}`}`).join(' · ');
+  for (const e of ORDRE_ETATS) if (comptes[e] > 0) parMot.set(mots[e], (parMot.get(mots[e]) ?? 0) + comptes[e]);
+  return [...parMot].map(([mot, n]) => `${n} ${n > 1 && mot === mots.accord ? motPluriel : `${mot.charAt(0).toLowerCase()}${mot.slice(1)}`}`).join(' · ');
 }
 
 /**
@@ -63,12 +63,12 @@ export function etatsDesArticles(ids, hausses, negociations) {
   }
   return etats;
 }
-export function etatLigne(ids, hausses, negociations) {
+export function etatLigne(ids, hausses, negociations, { mots = MOTS_ETATS, classes = CLASSES_ETATS, motPluriel = 'terminés' } = {}) {
   const comptes = {};
   let total = 0;
   for (const e of etatsDesArticles(ids, hausses, negociations).values()) { comptes[e] = (comptes[e] ?? 0) + 1; total += 1; }
   if (!total) return null;
   const cle = ORDRE_ETATS.find((e) => comptes[e] > 0);
-  const plus = total - ORDRE_ETATS.filter((e) => MOTS_ETATS[e] === MOTS_ETATS[cle]).reduce((n, e) => n + (comptes[e] ?? 0), 0);
-  return { cle, rang: ORDRE_ETATS.indexOf(cle), libelle: `${MOTS_ETATS[cle]}${plus ? ` +${plus}` : ''}`, classe: CLASSES_ETATS[cle], plus, bulle: plus ? detailEtats(comptes) : '', comptes };
+  const plus = total - ORDRE_ETATS.filter((e) => mots[e] === mots[cle]).reduce((n, e) => n + (comptes[e] ?? 0), 0);
+  return { cle, rang: ORDRE_ETATS.indexOf(cle), libelle: `${mots[cle]}${plus ? ` +${plus}` : ''}`, classe: classes[cle], plus, bulle: plus ? detailEtats(comptes, mots, motPluriel) : '', comptes };
 }

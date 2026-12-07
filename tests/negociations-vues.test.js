@@ -55,8 +55,9 @@ describe('P7.1 les 4 vues fournies', () => {
     const reg = lire('js/os/registre.js');
     const m = reg.match(/chemin: 'achatsfournisseurs\/liste\/negociations'[^}]*compteur: \{ cle: '([^']+)'/); // 06/12/2026 : l'entrée « Négociations » ouvre la liste des fournisseurs filtrée
     assert.ok(m, 'entrée du menu introuvable');
-    assert.equal(m[1], CLE_COMPTEUR_NEGOCIATIONS);
-    assert.equal(vueParId('a-traiter').compteur.cle, m[1]);
+    // 07/12/2026 : le menu compte les FOURNISSEURS ; l'ancien écran garde sa clé (les négociations à traiter).
+    assert.equal(m[1], 'achats.negociations-fournisseurs');
+    assert.equal(vueParId('a-traiter').compteur.cle, CLE_COMPTEUR_NEGOCIATIONS);
     assert.ok(!/negociations\/dev|negociations\/en-cours/.test(sansComm(reg)), 'le menu ne cite aucune adresse de la page à vues');
   });
   test('P7.1 ids sans « decision » ni « dev », tableau et vues gelés, vueParId inconnu = null', () => {
@@ -115,14 +116,14 @@ describe('P7.3 textes des critères et phrase', () => {
   const base = { tri, filtresAjoutes: filtresAjoutesVides(), recherche: '', baseVide: false };
   const phrase = (o) => phraseNegociations({ vue: vueParId('a-traiter'), affichees: new Array(5).fill({}), lignesVue: 5, ...base, ...o });
   test('P7.3 texte des critères, chaînes exactes', () => {
-    assert.equal(texteCriteres(vueParId('a-traiter').criteres), 'État = À négocier ou En discussion');
-    assert.equal(texteCriteres(vueParId('en-cours').criteres), 'État = À négocier, En discussion ou Négociation terminée');
+    assert.equal(texteCriteres(vueParId('a-traiter').criteres), 'État = À négocier ou En négociation');
+    assert.equal(texteCriteres(vueParId('en-cours').criteres), 'État = À négocier, En négociation ou Terminé');
     assert.equal(texteCriteres(vueParId('toutes').criteres), 'tous les états');
-    assert.equal(texteCriteres(vueParId('fermees').criteres), 'État = Négociation terminée');
+    assert.equal(texteCriteres(vueParId('fermees').criteres), 'État = Terminé');
   });
   test('P7.3 la phrase ordinaire, le singulier, le tri croissant, jamais « dont N de test »', () => {
-    assert.equal(phrase({}).texte, '5 négociations · trié par Surcoût sur un an au dernier prix ↓ · vue : État = À négocier ou En discussion');
-    assert.equal(phrase({ affichees: [{}], lignesVue: 1 }).texte, '1 négociation · trié par Surcoût sur un an au dernier prix ↓ · vue : État = À négocier ou En discussion');
+    assert.equal(phrase({}).texte, '5 négociations · trié par Surcoût sur un an au dernier prix ↓ · vue : État = À négocier ou En négociation');
+    assert.equal(phrase({ affichees: [{}], lignesVue: 1 }).texte, '1 négociation · trié par Surcoût sur un an au dernier prix ↓ · vue : État = À négocier ou En négociation');
     assert.match(phrase({ tri: { critere: 'depuis', sens: 'asc' } }).texte, /trié par Depuis ↑ ·/);
     assert.ok(!/test/.test(phrase({ affichees: [{ test: true }, {}] }).texte));
     assert.equal(phrase({}).coche, false);
@@ -137,7 +138,7 @@ describe('P7.3 textes des critères et phrase', () => {
     const r = phrase({ lettres, filtresAjoutes: { ...filtresAjoutesVides(), article: 'sable' } });
     assert.ok(r.texte.includes('Article fournisseur : contient « sable »'), r.texte);
     const e = phrase({ lettres, filtresAjoutes: { ...filtresAjoutesVides(), etats: ['terminee'] } });
-    assert.ok(e.texte.includes('État = Négociation terminée (remplacée)'), e.texte);
+    assert.ok(e.texte.includes('État = Terminé (remplacé)'), e.texte);
     assert.equal(texteFiltreAjoute({ libelle: 'Depuis : à partir du 01/01/2026' }), 'Depuis : à partir du 01/01/2026');
     assert.deepEqual(filtresAjoutesEnListe({ ...filtresAjoutesVides(), fournisseurs: ['f1'] }, lettres).map((f) => f.cle), ['fournisseurs']);
   });

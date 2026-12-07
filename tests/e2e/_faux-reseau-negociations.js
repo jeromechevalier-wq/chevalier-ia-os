@@ -124,6 +124,8 @@ export async function poserBase(page, modes = {}) {
           return page1(vue === 'v_discussions' ? toutes : toutes.filter((x) => x.somme_remboursee > 0).map((x) => ({ id: `s-${x.decision_id}`, decision_id: x.decision_id, somme_remboursee: x.somme_remboursee, archive_le: null })));
         }
         // 053 : les notes de suivi. `suivis` absent = base SANS 053 (404), `panneSuivi` = 500.
+        // Le chiffre « Négociations » du menu (07/12/2026) lit aussi les « À décider » : ici aucun.
+        if (vue === 'v_hausses_a_traiter') return page1([]);
         if (vue === 'v_discussions_suivi') {
           if (window.__mode.panneSuivi) return rep(500, { message: 'panne simulée' });
           if (!window.__mode.suivis) return rep(404, { code: '42P01', message: 'relation inconnue' });

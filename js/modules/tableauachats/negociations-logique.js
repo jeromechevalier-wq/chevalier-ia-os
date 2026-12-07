@@ -17,7 +17,7 @@ import { prixReferenceActuel } from '../achatscommun/a-negocier.js';
 import { phraseBulle } from '../achatscommun/donnee-manquante.js';
 
 export const TITRE = 'Négociations';
-export const EXPLICATION = 'Toutes tes négociations de prix : à négocier, en discussion ou terminée. Une négociation naît du bouton « À négocier » d’une facture plus chère que le prix de référence, ou d’une carte de Prix et hausses.';
+export const EXPLICATION = 'Toutes tes négociations de prix : à négocier, en négociation ou terminé. Une négociation naît du bouton « À négocier » d’une facture plus chère que le prix de référence, ou d’une carte de Prix et hausses.';
 export const ROUTE_NEGOCIATIONS = 'tableauachats/negociations';
 export const ROUTE_HAUSSES = 'tableauachats/tableau/hausses';
 /** Le texte des lignes de plus de 3 lignes (affichage seulement : le texte entier reste dans la base et l'export). */
@@ -69,10 +69,10 @@ export const moisDeLaListe = (lignes) => { for (const l of lignes ?? []) { if (l
 const NBSP = ' ';
 const prix = (v) => formater(v, 'prix');
 /**
- * La pastille d'état d'une ligne : { classe, libelle } ; les MOTS seuls (« À négocier », « En discussion », « Négociation terminée »), sans symbole (dessin validé).
- * Couleurs : orange « À négocier » et « Refusée », bleue « En discussion » (classe commune des Achats), verte « Accord obtenu », grise « Terminée ». Le prix convenu a sa colonne.
+ * La pastille d'état d'une ligne : { classe, libelle } ; les MOTS seuls (« À négocier », « En négociation », « Terminé »), sans symbole (dessin validé).
+ * Couleurs : orange « À négocier », bleue « En négociation » (classe commune des Achats), verte « Terminé » (accord, refusée, remplacée). Le prix convenu a sa colonne.
  */
-const CLASSES_PASTILLE_ETAT = Object.freeze({ a_negocier: 'ta-hausse-negocier', en_discussion: 'ct-pastille-discussion', accord: 'ta-hausse-acceptee', refusee: 'ta-hausse-negocier', terminee: 'ta-hausse-terminee' });
+const CLASSES_PASTILLE_ETAT = Object.freeze({ a_negocier: 'ta-hausse-negocier', en_discussion: 'ct-pastille-discussion', accord: 'ta-hausse-acceptee', refusee: 'ta-hausse-acceptee', terminee: 'ta-hausse-acceptee' });
 export function pastilleEtat(l) {
   const etat = ETATS_DISCUSSION.includes(l.etat_discussion) ? l.etat_discussion : 'a_negocier';
   return { classe: CLASSES_PASTILLE_ETAT[etat], libelle: LIBELLES_ETAT_DISCUSSION[etat] };
@@ -399,7 +399,7 @@ export function texteLignesFermees(criteres, nombre) {
   return `${nombre} ${nombre === 1 ? 'ligne fermée' : 'lignes fermées'}`;
 }
 /** Écran « rien en cours » : « 3 lignes terminées ou refusées sont cachées par le filtre État. » */
-export const texteFermeesCachees = (n) => (n === 1 ? '1 ligne fermée (négociation terminée) est cachée par le filtre État.' : `${n} lignes fermées (négociations terminées) sont cachées par le filtre État.`);
+export const texteFermeesCachees = (n) => (n === 1 ? '1 ligne fermée (« Terminé ») est cachée par le filtre État.' : `${n} lignes fermées (« Terminé ») sont cachées par le filtre État.`);
 /** Titre de la légende des fournisseurs (dessin v3b) ; sans dépenses lues, l'ordre alphabétique est dit. */
 export const titreLegende = (surPeriodeTexte, secours) => (secours ? 'Les fournisseurs de cette liste, par ordre alphabétique :' : `Les fournisseurs de cette liste, classés par dépense ${surPeriodeTexte} :`);
 /** Sous le tableau : « 6 lignes · 2 autres cachées par le filtre État ». Les lignes cachées par un autre filtre sont dites aussi (« cachées par les filtres »). */

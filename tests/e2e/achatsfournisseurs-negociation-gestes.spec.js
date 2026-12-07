@@ -79,7 +79,8 @@ async function poserBase(page, donnees = jeu(), modes = {}, vues = {}) {
           return rep(200, { ok: true });
         }
         const vue = u.pathname.replace('/rest/v1/', '');
-        if (window.__mode.retenir && vue === 'v_negociations') await new Promise((ok) => { window.__liberer = ok; });
+        // Plusieurs lectures peuvent attendre (le cadre et le chiffre du menu, 07/12/2026) : __liberer les relâche toutes.
+        if (window.__mode.retenir && vue === 'v_negociations') await new Promise((ok) => { (window.__retenues ??= []).push(ok); window.__liberer = () => window.__retenues.splice(0).forEach((f) => f()); });
         if (vue === 'v_negociations') return liste(filtrer(etat.negociations, u, 'fournisseur_id'));
         if (vue === 'v_discussions') return selon(window.__mode.discussions) ?? liste(filtrer(etat.discussions, u, 'article_fournisseur_id'));
         if (vue === 'v_discussions_suivi') return selon(window.__mode.suivi) ?? liste(filtrer(etat.suivis, u, 'article_fournisseur_id'));
@@ -112,13 +113,13 @@ async function ouvrir(page, hote = 'fournisseurs') {
   await expect(cadre(page).locator('[data-role="ligne-suivi"]')).toHaveCount(2);
 }
 
-test('N11-fiche : chaque article montre sa pastille « À négocier » ou « En discussion · contacté le jj/mm », sa dernière note et sa ligne d’origine ; les chiffres d’avant restent', async ({ page }) => {
+test('N11-fiche : chaque article montre sa pastille « À négocier » ou « En négociation · contacté le jj/mm », sa dernière note et sa ligne d’origine ; les chiffres d’avant restent', async ({ page }) => {
   await poserBase(page);
   await ouvrir(page);
   await expect(cadre(page).locator('[data-role="ligne-negociation"]')).toHaveCount(2);
   await expect(cadre(page).locator('[data-role="ligne-negociation"]').first().locator('[data-role="dernier-prix"]')).toContainText(/108,00\s*€/);
   await expect(suivi(page, 'd-par').locator('[data-role="pastille-etat"]')).toHaveText('À négocier');
-  await expect(suivi(page, 'd-sab').locator('[data-role="etat-negociation"]')).toHaveText('En discussion contacté le 04/12');
+  await expect(suivi(page, 'd-sab').locator('[data-role="etat-negociation"]')).toHaveText('En négociation contacté le 04/12');
   await expect(suivi(page, 'd-sab').locator('[data-role="note-suivi"]')).toHaveText('Note : Rappeler jeudi');
   await expect(suivi(page, 'd-par').locator('[data-role="origine"]')).toHaveText(/Facture n° FA-1042 du 20\/11 · facturé 100,00\s*€ · référence 95,00\s*€ · Ouvrir la facture/);
   await expect(suivi(page, 'd-par').locator('[data-role="ouvrir-facture"]')).toHaveAttribute('href', /achatsfactures\/examiner\/fac-1$/);
@@ -282,7 +283,7 @@ async function ouvrirFiche(page) {
   await connecter(page, undefined, { route: 'achatsfournisseurs/liste' });
   await page.locator('tr.ligne-liste [data-action="ouvrir-fiche"]', { hasText: NOM }).click();
 }
-/** Quatre négociations ouvertes : trois « À négocier », une « En discussion » (le sable). */
+/** Quatre négociations ouvertes : trois « À négocier », une « En négociation » (le sable). */
 function jeuQuatre() {
   const d = jeu();
   for (const [id, art, designation] of [['d-cim', 'art-cim', 'Ciment 35 kg'], ['d-tre', 'art-tre', 'Treillis soudé']]) {
@@ -306,7 +307,7 @@ test('N23-contacter-groupe-succes : un encart avec le texte de tous les articles
   await capturerEncart(page, 'N23-contacter-groupe');
   await encart(page).locator('[data-action="contact-fait"]').click();
   await expect(bilan(page)).toHaveText('2 sur 2 enregistrés.');
-  for (const d of ['d-par', 'd-sab']) await expect(suivi(page, d).locator('[data-role="pastille-etat"]')).toHaveText('En discussion');
+  for (const d of ['d-par', 'd-sab']) await expect(suivi(page, d).locator('[data-role="pastille-etat"]')).toHaveText('En négociation');
   await encart(page).locator('[data-champ="note-globale"]').fill('Rappeler mardi');
   await capturerEncart(page, 'N23-note-globale');
   await encart(page).locator('[data-action="enregistrer-note-globale"]').click();
@@ -328,14 +329,14 @@ test('N23-annuler : « Annuler » ferme l’encart sans aucune écriture', async
 });
 
 for (const [code, raison] of [['pas_a_negocier', 'Cet article n’est plus à négocier.'], ['resultat_deja_note', 'Un résultat est déjà noté.'], ['decision_changee', 'La décision a changé : actualise la page.']]) {
-  test(`N24-contacter-groupe-echec-partiel (${code}) : « 3 sur 4 enregistrés, 1 refusé » ; l’article refusé garde son état, les autres passent « En discussion »`, async ({ page }) => {
+  test(`N24-contacter-groupe-echec-partiel (${code}) : « 3 sur 4 enregistrés, 1 refusé » ; l’article refusé garde son état, les autres passent « En négociation »`, async ({ page }) => {
     await poserBase(page, jeuQuatre(), { refusPar: { 'noter_contact_decision:d-cim': { code, message: raison } } });
     await ouvrirFiche(page);
     await groupe(page, 'contacter-groupe').click();
     await encart(page).locator('[data-action="contact-fait"]').click();
     await expect(bilan(page)).toHaveText(`3 sur 4 enregistrés, 1 refusé : Ciment 35 kg : ${raison}`);
     await expect(suivi(page, 'd-cim').locator('[data-role="pastille-etat"]')).toHaveText('À négocier');
-    for (const d of ['d-par', 'd-sab', 'd-tre']) await expect(suivi(page, d).locator('[data-role="pastille-etat"]')).toHaveText('En discussion');
+    for (const d of ['d-par', 'd-sab', 'd-tre']) await expect(suivi(page, d).locator('[data-role="pastille-etat"]')).toHaveText('En négociation');
     expect((await actions(page)).length).toBe(4);
     if (code === 'pas_a_negocier') await capturerEncart(page, 'N24-echec-partiel');
     // La note ne part que vers les articles réellement contactés.
@@ -429,7 +430,7 @@ test('N23-curseur : la relecture du cadre après « C’est fait » ne fait pas 
   await page.keyboard.press('ArrowLeft');
   await page.waitForFunction(() => window.__liberer);
   await page.evaluate(() => { window.__mode.retenir = false; window.__liberer(); });
-  await expect(suivi(page, 'd-par').locator('[data-role="pastille-etat"]')).toHaveText('En discussion');
+  await expect(suivi(page, 'd-par').locator('[data-role="pastille-etat"]')).toHaveText('En négociation');
   await expect(champ).toBeFocused();
   await page.keyboard.type('X');
   await expect(champ).toHaveValue('RappeleXr');
@@ -554,7 +555,7 @@ for (const cas of [
   { nom: 'prix-plus-bas', saisie: '3,90', attendu: /Négocié à 3,90\s€ \/ kg \(−0,44\s€ par kg, environ 880\s€ sur un an\)/ },
   { nom: 'prix-inchange', saisie: null, attendu: /Prix retenu : 4,34\s€ \/ kg/ },
 ]) {
-  test(`N26-noter-resultat-prix (${cas.nom}) : une seule question, pré-remplie avec le prix actuel ; « Négociation terminée » et la bonne phrase`, async ({ page }) => {
+  test(`N26-noter-resultat-prix (${cas.nom}) : une seule question, pré-remplie avec le prix actuel ; « Terminé » et la bonne phrase`, async ({ page }) => {
     await poserBase(page, ARTICLE_KG(), { eco: 880 });
     await ouvrir(page);
     await bouton(page, 'd-sab', 'noter-resultat').click();
@@ -567,7 +568,7 @@ for (const cas of [
     await f.getByRole('button', { name: /Clore la négociation|Corriger le prix/ }).click();
     await expect(cadre(page).locator('[data-role="ligne-suivi"]')).toHaveCount(1);
     await deplier(page);
-    await expect(terminee(page, 'd-sab').locator('[data-role="pastille-terminee"]')).toHaveText('Négociation terminée');
+    await expect(terminee(page, 'd-sab').locator('[data-role="pastille-terminee"]')).toHaveText('Terminé');
     await expect(terminee(page, 'd-sab').locator('[data-role="prix-retenu"]')).toContainText(cas.attendu);
     expect((await actions(page))[0].corps).toMatchObject({ decision_id: 'd-sab', resultat: 'obtenu', prix_obtenu: cas.saisie ? 3.9 : 4.34 });
     await photo(page, `N26-${cas.nom}`);

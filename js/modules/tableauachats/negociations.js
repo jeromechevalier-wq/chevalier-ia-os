@@ -437,7 +437,7 @@ export function rendreNegociations(conteneur, { lire = lireEcranNegociations, ve
     const pret = etatAcces === 'connecte' && lecture === 'ok';
     barre.element.hidden = !(pret && lignes.length > 0);
     avisEtats.hidden = !(pret && lectureDiscussions !== 'ok');
-    avisEtats.textContent = pret && lectureDiscussions !== 'ok' ? `${lectureDiscussions === 'absente' ? bulleCaseNouvelle({ manque_discussion: 'absente' }) : TEXTES.lectureDiscussions} Les états sont déduits des négociations : « En discussion », la facture d’origine, le prix de référence et la somme remboursée manquent pour l’instant.` : '';
+    avisEtats.textContent = pret && lectureDiscussions !== 'ok' ? `${lectureDiscussions === 'absente' ? bulleCaseNouvelle({ manque_discussion: 'absente' }) : TEXTES.lectureDiscussions} Les états sont déduits des négociations : « En négociation », la facture d’origine, le prix de référence et la somme remboursée manquent pour l’instant.` : '';
     avisDecision.hidden = true; avisDecision.replaceChildren();
     avis.hidden = !(pret && lettresSecoursActif);
     avis.textContent = pret && lettresSecoursActif ? TEXTES.lettresIllisibles : '';

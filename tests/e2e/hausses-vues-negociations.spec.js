@@ -117,12 +117,14 @@ test('N20 négociations pas encore lues (M7) : « … » dans le menu, jamais «
 
 test('N21 un geste fait dans la vue (« À négocier » décidé, résultat noté) met à jour le chiffre du menu et celui de la vue', async ({ page }) => {
   await ouvrir(page, { route: 'tableauachats/tableau/hausses' });
-  await chiffreMenu(page, 1);
+  // Ce jeu n'a pas la vue « À décider » : pas de chiffre au menu (jamais un nombre partiel). Elle répond à partir du geste.
+  await expect(compteurNeg(page)).toBeHidden();
+  await page.evaluate(() => { window.__mode.menuADecider = true; });
   await prix(page).locator('tr[data-groupe]').first().click();
   // La base, après la décision, a une négociation de plus.
   await page.evaluate(() => window.__mode.negociations.push({ ...window.__mode.negociations[0], decision_id: 'dec-1', article_fournisseur_id: 'art-rond-negoce', etat: 'a_negocier' }));
   await prix(page).locator('.ta-prix-carte[data-article="art-rond-negoce"]').getByRole('button', { name: 'À négocier', exact: true }).click();
-  await chiffreMenu(page, 2);
+  await chiffreMenu(page, 1);
   await boutonVue(page).click();
   await expect(menuVues(page).getByRole('menuitem', { name: /^Négociations/ })).toHaveText('Négociations3');
   await menuVues(page).getByRole('menuitem', { name: /^Négociations/ }).click();

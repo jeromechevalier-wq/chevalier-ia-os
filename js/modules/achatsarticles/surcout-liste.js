@@ -1,4 +1,4 @@
-// Colonne « Surcoût sur un an » de la liste « Tous les articles » : logique PURE (aucune lecture, aucun écran).
+// Colonne « Surcoût sur un an » de la liste « Articles » : logique PURE (aucune lecture, aucun écran).
 // Aucun calcul nouveau : les mêmes règles et les mêmes garde-fous que la fenêtre « Groupe » et la fiche d'un article (règle « une même information s'affiche pareil partout »).
 //  - Une ligne ARTICLE : comme la colonne « En trop par an » de la fiche : 0 € pour un article au prix du moins cher (ou si tous les prix sont égaux), sinon `surcout_an` de sa carte
 //    (v_hausses_cartes) à condition que la base compare le MÊME groupe, le MÊME moins cher et la MÊME période que la comparaison de prix ; sinon « – ⓘ » avec la raison de la fiche.

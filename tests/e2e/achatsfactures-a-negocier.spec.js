@@ -142,7 +142,8 @@ async function poserBase(page, m = {}) {
         const vue = u.pathname.replace('/rest/v1/', '');
         if (vue === 'v_lignes_prix_reference' || vue === 'v_discussions') {
           // C4 : `prixRetenu` : les lectures du contrôle du prix ne répondent pas tant que le test n'a pas appelé window.__lacherPrix().
-          if (md.prixRetenu) await new Promise((ok) => { window.__attentesPrix = [...(window.__attentesPrix ?? []), ok]; });
+          // Le chiffre « Négociations » du menu (07/12/2026) lit aussi v_discussions : sa lecture (4 colonnes) n'est pas celle du contrôle du prix, elle n'est pas retenue.
+          if (md.prixRetenu && u.searchParams.get('select') !== 'decision_id,article_fournisseur_id,etat,decision_archivee_le') await new Promise((ok) => { window.__attentesPrix = [...(window.__attentesPrix ?? []), ok]; });
           if (vue === 'v_lignes_prix_reference') {
             if (md.panne) return rep(500, { message: 'panne simulée' });
             if (md.depassements === null) return rep(404, { code: '42P01', message: 'relation inconnue' });
@@ -287,7 +288,7 @@ test('F2 le nombre jaune « Négociations » est recompté sans recharger après
   await expect.poll(comptes).toBeGreaterThan(avant);
 });
 
-test('F3 article déjà à négocier depuis une AUTRE facture : « Déjà à négocier depuis la facture n° … du … », le lien, « Accepter le nouveau prix », pas de second « À négocier » ; en discussion ; sans facture d’origine', async ({ page }, info) => {
+test('F3 article déjà à négocier depuis une AUTRE facture : « Déjà à négocier depuis la facture n° … du … », le lien, « Accepter le nouveau prix », pas de second « À négocier » ; en négociation ; sans facture d’origine', async ({ page }, info) => {
   const autre = { facture_origine_id: 'fa0987', facture_origine_numero: 'FA-0987', facture_origine_date: '2026-12-01' };
   await ouvrir(page, { discussions: [discussion(autre)] });
   const b = bandeaux(page);
@@ -298,13 +299,14 @@ test('F3 article déjà à négocier depuis une AUTRE facture : « Déjà à né
   await expect(b.locator('[data-action="a-negocier"]')).toHaveCount(0);
   await capturer(page, info, 'F3-deja-a-negocier-autre-facture');
 });
-test('F3 C3 en discussion depuis une autre facture : « En discussion depuis le 05/12 (négociation ouverte avec la facture n° FA-0987 du 01/12). », pastille bleue « contacté par … »', async ({ page }, info) => {
+test('F3 C3 en négociation depuis une autre facture : « En négociation depuis le 05/12 (négociation ouverte avec la facture n° FA-0987 du 01/12). », pastille bleue « contacté par … »', async ({ page }, info) => {
   await ouvrir(page, { discussions: [discussion({ facture_origine_id: 'fa0987', facture_origine_numero: 'FA-0987', facture_origine_date: '2026-12-01', etat: 'en_discussion', contacte_le: '2026-12-05T10:00:00Z', contacte_par: 'compta@exemple.test' })] });
-  await expect(bandeaux(page).locator('[data-role="bandeau-aide"]')).toHaveText('En discussion depuis le 05/12 (négociation ouverte avec la facture n° FA-0987 du 01/12).');
+  await expect(bandeaux(page).locator('[data-role="bandeau-aide"]')).toHaveText('En négociation depuis le 05/12 (négociation ouverte avec la facture n° FA-0987 du 01/12).');
   const pastille = bandeaux(page).locator('[data-role="pastille-negociation"]');
-  await expect(pastille).toHaveText('En discussion · contacté par Compta le 05/12');
+  await expect(pastille).toHaveText('En négociation');
+  await expect(bandeaux(page).locator('[data-role="detail-negociation"]')).toHaveText('contacté par Compta le 05/12');
   await expect(bandeaux(page).locator('[data-action="a-negocier"]')).toHaveCount(0);
-  // C3 : la pastille « En discussion » est BLEUE (variable --info), pas grise.
+  // C3 : la pastille « En négociation » est BLEUE (variable --info), pas grise.
   const [r, g, b] = (await pastille.evaluate((el) => getComputedStyle(el).borderTopColor)).match(/\d+/g).map(Number);
   expect(b).toBeGreaterThan(r + 40);
   expect(b).toBeGreaterThan(g);
@@ -316,12 +318,13 @@ test('F3 sans facture d’origine connue : « Déjà à négocier depuis le 04/1
   await expect(bandeaux(page).locator('[data-action="a-negocier"]')).toHaveCount(0);
 });
 
-test('F4 résultat noté : pastille « Accord obtenu · prix convenu 97,00 € · remboursé 50,00 € » et « changer » ; la facture sonne encore → bandeau ROUGE, « Accepter » et « changer » (pas de « À négocier » : l’accord est né de CETTE facture)', async ({ page }, info) => {
+test('F4 résultat noté : pastille « Terminé », détail « Négocié à 97,00 € · remboursé 50,00 € » et « changer » ; la facture sonne encore → bandeau ROUGE, « Accepter » et « changer » (pas de « À négocier » : l’accord est né de CETTE facture)', async ({ page }, info) => {
   await ouvrir(page, { depassements: [depassement({ prix_reference: 97, ecart_unitaire: 3, ecart_montant: 30, ecart_pct: 3.09 })],
     discussions: [discussion({ etat: 'accord', resultat: 'obtenu', prix_obtenu: 97, somme_remboursee: 50, resultat_id: 'rd1' })] });
   const b = bandeaux(page);
   await expect(b).toHaveAttribute('data-genre', 'rouge');
-  await expect(b.locator('[data-role="pastille-negociation"]')).toContainText(/Négociation terminée · .*97,00\s€.* · remboursé 50,00\s€/);
+  await expect(b.locator('[data-role="pastille-negociation"]')).toHaveText('Terminé');
+  await expect(b.locator('[data-role="detail-negociation"]')).toContainText(/.*97,00\s€.* · remboursé 50,00\s€/);
   await expect(b.locator('[data-action="changer-resultat"]')).toHaveText('changer');
   await expect(b.locator('button')).toHaveText(['changer', '✓ Accepter le nouveau prix']);
   await expect(b.locator('[data-action="a-negocier"]')).toHaveCount(0);
@@ -331,7 +334,8 @@ test('F4 refus noté : orange, pastille « Refusée », « changer », « Accept
   await ouvrir(page, { discussions: [discussion({ etat: 'refusee', resultat: 'refuse', resultat_id: 'rd2' })] });
   const b = bandeaux(page);
   await expect(b).toHaveAttribute('data-genre', 'orange');
-  await expect(b.locator('[data-role="pastille-negociation"]')).toContainText('Négociation terminée · Prix retenu');
+  await expect(b.locator('[data-role="pastille-negociation"]')).toHaveText('Terminé');
+  await expect(b.locator('[data-role="detail-negociation"]')).toContainText('Prix retenu');
   await expect(b.locator('[data-action="accepter-prix"]')).toBeVisible();
   await expect(b.locator('[data-action="noter-resultat"]')).toHaveCount(0);
   await capturer(page, info, 'F4-refus-accepter-reste-propose');
@@ -413,7 +417,8 @@ test('F6 fenêtre « Résultat » (06/12) : UNE question « À quel prix la nég
   await f.getByRole('button', { name: /Clore la négociation|Corriger le prix/ }).click();
   await expect(page.getByRole('dialog')).toHaveCount(0);
   expect(await actions(page, 'noter_resultat_decision')).toEqual([{ decision_id: 'dec1', resultat: 'obtenu', prix_obtenu: 97, note: 'Accord par téléphone' }]);
-  await expect(bandeaux(page).locator('[data-role="pastille-negociation"]')).toContainText('Négociation terminée · Négocié à 97,00');
+  await expect(bandeaux(page).locator('[data-role="pastille-negociation"]')).toHaveText('Terminé');
+  await expect(bandeaux(page).locator('[data-role="detail-negociation"]')).toContainText('Négocié à 97,00');
 });
 test('F6 cas d’erreur : la porte refuse le résultat → sa phrase dans la fenêtre, qui reste ouverte, saisie gardée', async ({ page }, info) => {
   await ouvrir(page, { discussions: [discussion()], refus: { statut: 409, code: 'decision_changee', message: 'La décision a changé depuis l’affichage (une nouvelle décision a été prise) : recharge la page.' } });
@@ -535,7 +540,8 @@ test('B2 accord né de CETTE facture alors qu’elle sonne encore : pas de « À
 test('B2 accord né d’une AUTRE facture et cette facture sonne : « À négocier » reste ; il CLIQUE, ouvre une nouvelle ligne et dit « Article fournisseur mis à négocier »', async ({ page }, info) => {
   await ouvrir(page, { depassements: [depassement(PRIX_97)], discussions: [discussion({ etat: 'accord', resultat: 'obtenu', prix_obtenu: 97, resultat_id: 'rd1', ...AUTRE_FACTURE })] });
   const b = bandeaux(page);
-  expect(await texteDe(b.locator('[data-role="pastille-negociation"]'))).toMatch(/^Négociation terminée · .*97,00 €.* · depuis la facture n° FA-0987$/);
+  await expect(b.locator('[data-role="pastille-negociation"]')).toHaveText('Terminé');
+  expect(await texteDe(b.locator('[data-role="detail-negociation"]'))).toMatch(/^.*97,00 €.* · depuis la facture n° FA-0987$/);
   await expect(b.locator('button')).toHaveText(['changer', '✓ Accepter le nouveau prix', 'À négocier']);
   await capturer(page, info, 'B2-accord-ailleurs-a-negocier-reste');
   await b.locator('[data-action="a-negocier"]').click();
@@ -570,7 +576,8 @@ test('C1 facture ACCEPTÉE, accord noté, plus aucune alarme : le petit bandeau 
   const p = page.locator('[data-role="bandeau-negociation"]');
   await expect(p).toHaveCount(1);
   expect(await texteDe(p.locator('[data-role="bandeau-phrase"]'))).toBe('Ciment CEM II 35 kg (réf. CIM35) · chez A');
-  expect(await texteDe(p.locator('[data-role="pastille-negociation"]'))).toMatch(/^Négociation terminée · .*97,00 €.* · remboursé 50,00 €$/);
+  await expect(p.locator('[data-role="pastille-negociation"]')).toHaveText('Terminé');
+  expect(await texteDe(p.locator('[data-role="detail-negociation"]'))).toMatch(/^.*97,00 €.* · remboursé 50,00 €$/);
   await expect(p.locator('[data-action="changer-resultat"]')).toHaveText('changer');
   await expect(p.locator('[data-action="voir-negociations"]')).toHaveText('Voir dans les négociations');
   await expect(bandeaux(page)).toHaveCount(0);
@@ -587,7 +594,7 @@ test('C1 après « Accepter le nouveau prix » : la pastille reste en petit band
   await expect(bandeaux(page)).toHaveCount(0);
   const p = page.locator('[data-role="bandeau-negociation"]');
   await expect(p).toHaveCount(1);
-  await expect(p.locator('[data-role="pastille-negociation"]')).toHaveText('Négociation terminée');
+  await expect(p.locator('[data-role="pastille-negociation"]')).toHaveText('Terminé');
   await expect(p.locator('[data-action="changer-resultat"]')).toHaveCount(0);
   await expect(p.locator('[data-action="voir-negociations"]')).toBeVisible();
   await capturer(page, info, 'C1-petit-bandeau-apres-accepter-terminee');
@@ -612,7 +619,8 @@ test('C1 base sans 052 et aucune alarme : aucun bandeau, aucune erreur', async (
 test('C1 la ligne de v_negociations manque : le petit bandeau garde sa pastille, sans nom d’article inventé', async ({ page }) => {
   await ouvrir(page, { depassements: [], discussions: [discussion({ etat: 'refusee', resultat: 'refuse', resultat_id: 'rd2' })], negociations: [] });
   const p = page.locator('[data-role="bandeau-negociation"]');
-  await expect(p.locator('[data-role="pastille-negociation"]')).toContainText('Négociation terminée · Prix retenu');
+  await expect(p.locator('[data-role="pastille-negociation"]')).toHaveText('Terminé');
+  await expect(p.locator('[data-role="detail-negociation"]')).toContainText('Prix retenu');
   await expect(p.locator('[data-role="bandeau-phrase"]')).toHaveCount(0);
 });
 

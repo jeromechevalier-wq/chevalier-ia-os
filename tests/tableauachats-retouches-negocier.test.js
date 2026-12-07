@@ -5,6 +5,7 @@ import assert from 'node:assert/strict';
 import { fichierNegociations, lienNegociationDecision, decisionDuLien, nomArticle, negociationDe } from '../js/modules/tableauachats/negociations-logique.js';
 import { etatArticle, etatLigne, etatsDesArticles, ORDRE_ETATS, MOTS_ETATS, CLASSES_ETATS, detailEtats } from '../js/modules/tableauachats/etat-articles.js';
 import { aNegocier, aTraiter } from '../js/modules/tableauachats/hausses-logique.js';
+import { MOTS_ETATS as MOTS_COMMUNS } from '../js/modules/achatscommun/etat-articles.js';
 import { LIBELLES_ETAT_DISCUSSION } from '../js/modules/achatscommun/negociations.js';
 import { texteContact, champsContact, hausseUtilisable, lignesTexte, prixReferenceActuel } from '../js/modules/achatscommun/a-negocier.js';
 
@@ -26,10 +27,11 @@ test('R1 le lien « Voir dans les négociations » porte l’identifiant de la d
 const hausse = (id, o = {}) => ({ article_fournisseur_id: id, en_hausse: true, a_traiter: false, decision: null, decision_id: null, ...o });
 const neg = (id, etat, o = {}) => ({ article_fournisseur_id: id, decision_id: `d-${id}`, etat_discussion: etat, terminee_sans_resultat: false, decision_archivee_le: null, decide_le: '2026-12-01T10:00:00Z', ...o });
 
-test('R2 les six mots (20 caractères au plus depuis « Négociation terminée ») et leurs couleurs : ceux de la table des négociations', () => {
+test('R2 les six mots (20 caractères au plus depuis « Négociation terminée ») et leurs couleurs ; « Prix et hausses » garde les mots d’avant, la table des négociations a ceux du 07/12/2026', () => {
   assert.deepEqual(ORDRE_ETATS, ['a_traiter', 'a_negocier', 'en_discussion', 'refusee', 'accord', 'accepte']);
   for (const e of ORDRE_ETATS) assert.ok(MOTS_ETATS[e].length <= 20 + 3, MOTS_ETATS[e]);
-  for (const e of ['a_negocier', 'en_discussion', 'accord', 'refusee']) assert.equal(MOTS_ETATS[e], LIBELLES_ETAT_DISCUSSION[e], 'même mot que la table');
+  for (const e of ['a_negocier', 'en_discussion', 'accord', 'refusee']) assert.equal(MOTS_COMMUNS[e], LIBELLES_ETAT_DISCUSSION[e], 'même mot que la table');
+  assert.deepEqual([MOTS_ETATS.en_discussion, MOTS_ETATS.accord, MOTS_ETATS.refusee], ['En discussion', 'Négociation terminée', 'Négociation terminée']);
   assert.equal(MOTS_ETATS.a_traiter, 'À décider'); assert.equal(MOTS_ETATS.accepte, 'Prix accepté');
   assert.deepEqual([CLASSES_ETATS.a_negocier, CLASSES_ETATS.en_discussion, CLASSES_ETATS.accord, CLASSES_ETATS.refusee], ['ta-hausse-negocier', 'ct-pastille-discussion', 'ta-hausse-acceptee', 'ta-hausse-negocier']);
   assert.equal(CLASSES_ETATS.a_traiter, CLASSES_ETATS.accepte, 'les deux neutres');
@@ -135,7 +137,7 @@ test('R3 la hauteur de la zone de texte : 6 lignes au moins, 12 au plus, celle d
 });
 
 // --- R7 : le prix de référence ACTUEL
-test('R7 prix de référence actuel : accord obtenu = le prix convenu (avec « avant ») ; À négocier, En discussion, Refusée, Terminée = le prix gardé ; sans prix : null', () => {
+test('R7 prix de référence actuel : accord obtenu = le prix convenu (avec « avant ») ; À négocier, En négociation, Refusée, Terminée = le prix gardé ; sans prix : null', () => {
   const l = (o) => ({ etat_discussion: 'a_negocier', prix_reference_garde: 95, prix_obtenu: null, ...o });
   assert.deepEqual(prixReferenceActuel(l({ etat_discussion: 'accord', prix_obtenu: 100 })), { montant: 100, avant: 95 });
   assert.deepEqual(prixReferenceActuel(l({ etat_discussion: 'accord', prix_obtenu: 100, prix_reference_garde: null })), { montant: 100, avant: null }, 'rien dessous sans prix d’avant');

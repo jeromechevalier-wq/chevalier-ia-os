@@ -49,7 +49,7 @@ export function rendreRapprochement(conteneur, { refId = null, jeton, poste = nu
   let donnees = null;
   let moi = '';
   let verrou = false;
-  let avecSuggestion = true; // l'IA a proposé cet article interne ? (sans mémoire d'origine : « Articles à grouper » ; fait à la main : « Tous les articles »)
+  let avecSuggestion = true; // l'IA a proposé cet article interne ? (sans mémoire d'origine : « Articles à grouper » ; fait à la main : « Articles »)
   const corps = h('div', { class: 'page page-rapprochement', dataset: { role: 'rapprochement-corps', module: 'achats' } });
   conteneur.replaceChildren(corps);
 

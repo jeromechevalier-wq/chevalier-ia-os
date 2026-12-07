@@ -67,7 +67,7 @@ test('P8.8 « Colonnes » : une case par colonne, la première ne se décoche pa
   await capturer(page, 'P8.8-colonnes-cachees');
   // une autre vue de la liste garde ses propres colonnes ; la première retrouve les siennes après rechargement (gardé par personne)
   await page.goto('/?emulateurs=1#/achatsfactures/dev/toutes');
-  await expect(titre(page)).toContainText('Toutes les factures');
+  await expect(titre(page)).toContainText('Factures');
   await expect.poll(() => colonnes(page)).toEqual(TOUTES);
   await page.goto('/?emulateurs=1#/achatsfactures/dev/a-controler');
   await expect.poll(() => colonnes(page)).toEqual(['fournisseur', 'numero', 'date', 'montant', 'statut', 'decision']);
@@ -175,8 +175,8 @@ test('P8.11 « + Enregistrer comme nouvelle vue… » : un nom ; la vue garde fi
   expect((await lignesPreferences(page)).find((l) => l.genre === 'colonnes').contenu.parVue['a-controler'].colonnes).toEqual(sansDecision);
   // une autre vue : filtres retirés (Q5), ses colonnes à elle ; puis la vue de la personne revient à l'identique
   await boutonVue(page).click();
-  await menuVues(page).getByRole('menuitem', { name: 'Toutes les factures', exact: true }).click();
-  await expect(titre(page)).toContainText('Toutes les factures');
+  await menuVues(page).getByRole('menuitem', { name: 'Factures', exact: true }).click();
+  await expect(titre(page)).toContainText('Factures');
   expect(await texteDe(phrase(page))).not.toContain('ton filtre');
   expect(await colonnes(page)).toEqual(TOUTES);
   await boutonVue(page).click();
