@@ -3,6 +3,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { VUES_ARTICLES, VUE_TOUS, VUE_NEGOCIATIONS_ARTICLES, statutsParArticle, filtrerNegociation, statutsARanger, nombreEnCours, trierAvecNegociation, bulleSansNouvelles, cellulesExport, etatValide, filtresDeVue,
   BULLE_RIEN_A_RELANCER, BULLE_SANS_NEGOCIATION_ARTICLE } from '../js/modules/achatsarticles/vue-negociations.js';
+import { articlesCsv, ENTETES } from '../js/modules/achatsarticles/export.js';
 import { statutsParFournisseur } from '../js/modules/achatscommun/statuts-fournisseurs.js';
 import { BULLE_SANS_NOUVELLES_ILLISIBLE } from '../js/modules/achatscommun/negociations.js';
 
@@ -60,4 +61,10 @@ test('une vue enregistrée est relue ; un état abîmé est refusé', () => {
   assert.equal(etatValide({ ...etat, vue: 'disparue' }), false);
   assert.equal(etatValide({ ...etat, tri: { critere: 'x', sens: 'asc' } }), false);
   assert.equal(etatValide({ ...etat, filtresAjoutes: { fournisseurs: 'F' } }), false);
+});
+
+test('l’export porte les deux colonnes « État » et « Sans nouvelles depuis (jours) »', () => {
+  const x = (id) => ({ ...ligne(id), etat: 'libre', reference: null, rapprochement: null });
+  const lignesCsv = articlesCsv([x('c'), x('e')], null, (a) => cellulesExport(statuts, a)).replace('\uFEFF', '').trim().split('\r\n').map((l) => l.split(';'));
+  assert.deepEqual(lignesCsv.map((l) => l.slice(ENTETES.length)), [['État', 'Sans nouvelles depuis (jours)'], ['En négociation', '31'], ['', '']]);
 });

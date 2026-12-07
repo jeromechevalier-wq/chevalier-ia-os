@@ -33,7 +33,7 @@ export function ligneCsv(x) {
   ];
 }
 /** `surcoutDe` (facultatif, bouton de l'écran seulement) : x → { valeur, remarque } ; ajoute les colonnes « Surcoût sur un an » (chiffre arrondi comme l'écran, vide s'il manque) et « Remarque surcoût » (pourquoi il manque). */
-export const ENTETES_NEGOCIATION = ['Négociation', 'Sans nouvelles depuis (jours)'];
+export const ENTETES_NEGOCIATION = ['État', 'Sans nouvelles depuis (jours)'];
 /** `negociationDe` (facultatif, bouton de l'écran) : x → { etat, jours } ; ajoute les deux colonnes de négociation. */
 export const articlesCsv = (liste, surcoutDe = null, negociationDe = null) => construireCsv(
   [...ENTETES, ...(negociationDe ? ENTETES_NEGOCIATION : []), ...(surcoutDe ? ENTETES_SURCOUT : [])],

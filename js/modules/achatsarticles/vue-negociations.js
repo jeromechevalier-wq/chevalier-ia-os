@@ -27,6 +27,7 @@ export const TEXTE_VUE_NEGOCIATIONS = 'à décider, à négocier ou en négociat
 export const TEXTE_AUCUNE_NEGOCIATION = 'Aucune négociation en cours.';
 export const TEXTE_NEGOCIATIONS_ILLISIBLES = 'Pas disponible pour l’instant : les négociations n’ont pas pu être lues.';
 export const TEXTE_NEGOCIATIONS_EN_LECTURE = 'Lecture des négociations…';
+export const TEXTE_FILTRE_ETAT_NON_APPLIQUE = 'Le filtre d’état n’est pas appliqué.';
 export const BULLE_SANS_STATUT = 'Aucune hausse à décider ni négociation sur cet article.';
 export const BULLE_RIEN_A_RELANCER = 'Rien à relancer : aucune décision prise.';
 export const BULLE_SANS_NEGOCIATION_ARTICLE = 'Aucune négociation en cours sur cet article.';

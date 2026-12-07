@@ -139,3 +139,59 @@ test('V9 négociations illisibles : la phrase et « Réessayer » ; la vue « Ar
   await page.locator('[data-action="reessayer-negociations"]').click();
   await expect(page.locator('tr[data-article]')).toHaveCount(3);
 });
+
+/** Dans « Articles » : affiche la colonne « État » puis coche « Terminé » dans « Filtres ». */
+async function filtrerTermine(page) {
+  await page.locator('[data-action="colonnes"]').click();
+  await page.locator('.dialogue-colonnes input[data-colonne="negociation"]').check();
+  await page.getByRole('button', { name: 'Appliquer' }).click();
+  await page.locator('[data-action="ouvrir-filtres"]').click();
+  await page.locator('.dialogue-filtres [data-groupe="negociation"]').getByLabel('Terminé').check();
+  await page.getByRole('button', { name: 'Appliquer' }).click();
+}
+
+test('V10 « Rapprochés » : le filtre d’état n’est ni appliqué ni compté, et l’export suit l’écran', async ({ page }) => {
+  await ouvrir(page);
+  await filtrerTermine(page);
+  await expect(page.locator('tr[data-article]')).toHaveCount(1);
+  await page.locator('[data-filtre="valide"]').click();
+  await expect(page.locator('[data-action="colonnes"]')).toBeDisabled();
+  await expect(page.locator('[data-action="ouvrir-filtres"] .compteur-filtres')).toHaveText('1');
+  const attente = page.waitForEvent('download');
+  await page.locator('[data-action="exporter-articles"]').click();
+  await attente;
+  await expect(page.getByText('2 articles exportés')).toBeVisible();
+});
+
+for (const [cas, options, texte] of [
+  ['en lecture', { retardsLecture: { v_negociations: 'tenue' } }, 'Lecture des négociations…'],
+  ['illisibles', { pannes: ['v_negociations'] }, 'les négociations n’ont pas pu être lues'],
+]) {
+  test(`V11 filtre d’état posé, négociations ${cas} : le bandeau l’explique`, async ({ page }) => {
+    test.info().annotations.push({ type: 'erreurs-reseau-attendues', description: 'la base simulée peut répondre une erreur exprès' });
+    await ouvrir(page, options);
+    await filtrerTermine(page);
+    await page.locator('[data-action="colonnes"]').click();
+    await page.locator('.dialogue-colonnes input[data-colonne="negociation"]').uncheck();
+    await page.getByRole('button', { name: 'Appliquer' }).click();
+    const bandeau = page.locator('[data-role="negociations-panne"]');
+    await expect(bandeau).toContainText(texte);
+    await expect(bandeau).toContainText('Le filtre d’état n’est pas appliqué.');
+    await expect(page.locator('tr[data-article]')).toHaveCount(7);
+  });
+}
+
+test('V12 quitter une de mes vues remet le tri de la vue fournie choisie', async ({ page }) => {
+  await ouvrir(page);
+  await choisirVue(page, 'Négociations');
+  await page.locator('.tableau-articles thead th[data-colonne="fournisseur"] button').first().click();
+  await page.locator('[data-action="ouvrir-vues"]').click();
+  await page.locator('[data-action="enregistrer-vue"]').click();
+  await page.locator('[data-role="nom-vue"]').fill('Par fournisseur');
+  await page.getByRole('button', { name: 'Enregistrer' }).click();
+  await expect(page.getByRole('heading', { name: 'Par fournisseur', level: 1 })).toBeVisible();
+  const phrase = page.locator('[data-role="phrase-liste"]');
+  await expect(phrase).toContainText('trié par Fournisseur');
+  await choisirVue(page, 'Négociations');
+  await expect(phrase).toContainText('trié par Sans nouvelles depuis ↓');
+});

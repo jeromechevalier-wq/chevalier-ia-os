@@ -29,7 +29,7 @@ import { pastilleEtat } from '../achatscommun/pastille-etat.js';
 import {
   TYPE_LISTE, VUE_TOUS, VUE_NEGOCIATIONS_ARTICLES, VUES_ARTICLES, vueArticles, COLONNES_ARTICLES, TEXTE_VUE_NEGOCIATIONS, TEXTE_AUCUNE_NEGOCIATION, TEXTE_NEGOCIATIONS_ILLISIBLES, TEXTE_NEGOCIATIONS_EN_LECTURE,
   BULLE_SANS_STATUT, RAISON_COLONNES_GROUPEES, CLASSES_STATUT, TRI_NEGOCIATIONS, criteresDeTri, triConnu, triApresClic, statutsParArticle, filtrerNegociation, nombreEnCours, pastillesNegociation,
-  retirerPastilleNegociation, trierAvecNegociation, bulleSansNouvelles, cellulesExport, filtresDeVue, etatValide,
+  retirerPastilleNegociation, trierAvecNegociation, TEXTE_FILTRE_ETAT_NON_APPLIQUE, bulleSansNouvelles, cellulesExport, filtresDeVue, etatValide,
 } from './vue-negociations.js';
 import { texteAcces, TEXTE_CHARGEMENT } from '../achatscommun/etat.js';
 import {
@@ -220,12 +220,22 @@ export function rendreEcran(conteneur, { lire: lireTout = lireDonnees, lireLePoi
     }
     vueId = id;
   }
-  /** Quitter une de mes vues retire ses filtres (la recherche reste). */
-  const quitterVuePerso = () => { if (!prefs.active()) return; prefs.activer(null); criteres = { ...CRITERES_ARTICLES_VIDES, recherche: criteres.recherche }; };
+  /** Quitter une de mes vues retire ses filtres (la recherche reste) et remet le tri et le départ de la vue fournie visée. */
+  function quitterVuePerso(cible) {
+    if (!prefs.active()) return;
+    prefs.activer(null);
+    criteres = { ...CRITERES_ARTICLES_VIDES, recherche: criteres.recherche };
+    vueId = cible;
+    memoire = cible === VUE_NEGOCIATIONS_ARTICLES ? {} : null;
+    tri = cible === VUE_NEGOCIATIONS_ARTICLES ? { ...TRI_NEGOCIATIONS } : TRI_ARTICLES_DEFAUT;
+    departPose = false;
+    utilisateurAChange = criteres.recherche !== '';
+  }
   function choisirVue(id) {
     sortirDuSeul();
     const perso = prefs.vuePerso(id);
-    quitterVuePerso();
+    persoAttendu = null; // un choix fait pendant la lecture des vues enregistrées l'emporte
+    quitterVuePerso(perso ? perso.etat.vue : id);
     if (perso) {
       poserVue(perso.etat.vue);
       prefs.activer(perso);
@@ -309,7 +319,10 @@ export function rendreEcran(conteneur, { lire: lireTout = lireDonnees, lireLePoi
   // ici (module à un seul compte, sans identifiant d'espace) : le prénom vient de l'adresse (prenomDe, repli b).
   const contexteRefus = () => ({ parArticle: refusParArticle(donnees?.refus), moi, membres: null, references: donnees?.references ?? [] });
   const affiches = () => (seul !== null ? liste().filter((x) => String(x.article.id) === String(seul))
-    : trierAvecNegociation(filtrerNegociation(filtrerArticles(liste(), criteres), statuts, criteres, vueId), tri, statuts, valeurSurcoutArticle));
+    : trierAvecNegociation(filtrerNegociation(filtrerArticles(liste(), criteres), statuts, criteresDeNegociation(), vueId), tri, statuts, valeurSurcoutArticle));
+  // Le tableau « Rapprochés » n'a ni « État » ni « Sans nouvelles depuis » : leurs filtres n'y sont ni appliqués ni comptés (l'export = l'écran).
+  const enAssociations = () => !enNegociations() && vueAssociationsActive(criteres);
+  const criteresDeNegociation = () => (enAssociations() ? { ...criteres, statuts: [], aRelancer: false } : criteres);
   const triDesAssociations = () => (tri.critere === 'statut' || tri.critere === 'nouvelles' ? TRI_ARTICLES_DEFAUT : tri);
   function majTitre() {
     const perso = prefs.active();
@@ -359,7 +372,7 @@ export function rendreEcran(conteneur, { lire: lireTout = lireDonnees, lireLePoi
     if (!avecDonnees) return;
 
     // Barre : filtres en un clic (avec leur nombre), « Filtres », pastilles, tri.
-    const n = nombreFiltresArticles(criteres) + pastillesNegociation(criteres).length;
+    const n = nombreFiltresArticles(criteres) + pastillesNegociation(criteresDeNegociation()).length;
     remplir(boutonFiltres, icone('funnel', { taille: 16 }), 'Filtres', n > 0 ? h('span', { class: 'compteur-filtres' }, String(n)) : null);
     const comptes = comptesFiltres(toute);
     const actif = filtreRapideActif(criteres);
@@ -405,9 +418,11 @@ export function rendreEcran(conteneur, { lire: lireTout = lireDonnees, lireLePoi
         recherche: criteres.recherche, complete: !donnees.tronque, lignesVue, texteVideVue: TEXTE_AUCUNE_NEGOCIATION,
       })));
     }
-    zoneStatuts.hidden = !(statuts === null && (enNegociations() || prefs.ids().some((id) => id === 'negociation' || id === 'nouvelles')));
-    if (!zoneStatuts.hidden) remplir(zoneStatuts, h('span', { class: 'aide' }, TEXTE_NEGOCIATIONS_ILLISIBLES),
-      h('button', { type: 'button', class: 'bouton bouton-secondaire', dataset: { action: 'reessayer-negociations' }, onclick: () => { void chargerStatuts(); } }, icone('refresh-cw', { taille: 16 }), 'Réessayer'));
+    // Un filtre d'état posé sans les statuts (en lecture ou illisibles) : la liste reste entière, le bandeau le dit.
+    const filtreEnAttente = !enNegociations() && pastillesNegociation(criteresDeNegociation()).length > 0 && !(statuts instanceof Map);
+    zoneStatuts.hidden = !(filtreEnAttente || (statuts === null && (enNegociations() || prefs.ids().some((id) => id === 'negociation' || id === 'nouvelles'))));
+    if (!zoneStatuts.hidden) remplir(zoneStatuts, h('span', { class: 'aide' }, [statuts === null ? TEXTE_NEGOCIATIONS_ILLISIBLES : TEXTE_NEGOCIATIONS_EN_LECTURE, filtreEnAttente ? TEXTE_FILTRE_ETAT_NON_APPLIQUE : ''].filter(Boolean).join(' ')),
+      statuts !== null ? null : h('button', { type: 'button', class: 'bouton bouton-secondaire', dataset: { action: 'reessayer-negociations' }, onclick: () => { void chargerStatuts(); } }, icone('refresh-cw', { taille: 16 }), 'Réessayer'));
     const toutVoir = h('button', { type: 'button', class: 'bouton bouton-secondaire', dataset: { action: 'tout-afficher' }, title: 'Retire les filtres et montre toutes les lignes', onclick: () => { utilisateurAChange = true; criteres = CRITERES_ARTICLES_VIDES; maj(); } }, 'Voir toutes les lignes');
     let vide = null;
     if (nb === 0) {
