@@ -1,8 +1,9 @@
 -- 67 : « AVOIR ENVISAGEABLE » (migration 066, v_avoirs_envisageables). Données INVENTÉES, montants à partir de 100 €.
---   A1 facture d'origine : 100 € accepté, 108 € × 10 (origine) puis 110 € × 20 = 80 + 200 = 280 € ; un achat à 100 € et un à 99 € ne retirent rien ;
---   A2 sans facture d'origine : la série sans interruption au-dessus de la référence (une hausse isolée avant un retour à 100 € ne compte pas) ;
---   A3 un avoir reçu retire son montant entier ; le total ne descend jamais sous 0 ; A4 une facture refusée ne compte pas ;
---   A5 sans prix de référence : raison, pas de total ; A6 résultat noté : plus de ligne ; A7 espaces et droits ; A8 retour arrière et rejeu.
+--   A1 facture d'origine : 100 € accepté, 108 € × 10 puis 110 € × 20 = 80 + 200 = 280 €, que le clic vienne de la 1re ou de la 2e facture ; 100 € et 99 € ne retirent rien ;
+--   A2 sans facture d'origine : la série sans interruption (une hausse isolée avant un retour à 100 € ne compte pas) ;
+--   A3 un avoir reçu ne change pas le montant ; A4 une facture refusée ne compte jamais, même d'origine ('refusee') ;
+--   A5 sans prix de référence : le dernier prix plus bas des factures ; aucun : 'sans_reference' ; A6 résultat noté : plus de ligne ;
+--   A7 espaces et droits ; A8 retour arrière et rejeu.
 \ir aides.inc
 set lock_timeout = '20s';
 set statement_timeout = '180s';
@@ -132,11 +133,12 @@ begin
   perform pg_temp.chantier(e);
   perform pg_temp.four(e, 'A', 'Fournisseur de test A', '7660011');
   -- La référence : un prix accepté à 100 € (90 € puis 100 €, accepté).
-  foreach r in array array['ORIG', 'TABLE', 'CREDIT', 'TROP', 'REFUSE', 'NOTE'] loop
+  foreach r in array array['ORIG', 'ORIGB', 'TABLE', 'CREDIT', 'REFUSE', 'REFSEUL', 'NOTE'] loop
     perform pg_temp.deux(e, 'A', r, 'Article ' || r, 10, 900, 200, 10, 1000, 150);
     perform pg_temp.decider(e || '/' || r, 'acceptee');
   end loop;
   perform pg_temp.deux(e, 'A', 'NEUF', 'Article sans référence', 10, 1000, 100, 10, 1100, 20);
+  perform pg_temp.deux(e, 'A', 'PLAT', 'Article sans prix plus bas', 10, 1100, 100, 10, 1100, 20);
 end $$;
 reset role;
 -- Les prix acceptés sont vus à J-150 (la date du prix), comme l'écran le fait.
@@ -151,13 +153,23 @@ begin
   perform pg_temp.achat(e, 'A', 'O-BAS', v_j - 10, jsonb_build_array(pg_temp.ligne('ORIG', 'Article ORIG', 5, 500), pg_temp.ligne('ORIG', 'Article ORIG', 5, 495)));
   select x.ligne_id into v_l from public.v_lignes_prix_reference x where x.facture_id = f;
   perform public.mettre_a_negocier_ligne(v_l, 108, current_setting('app.utilisateur'));
+  -- ORIGB : le clic vient de la 2e facture ; la 1re, antérieure, compte aussi.
+  perform pg_temp.achat(e, 'A', 'B-A', v_j - 60, jsonb_build_array(pg_temp.ligne('ORIGB', 'Article ORIGB', 10, 1080)));
+  f := pg_temp.achat(e, 'A', 'B-B', v_j - 30, jsonb_build_array(pg_temp.ligne('ORIGB', 'Article ORIGB', 20, 2200)));
+  select x.ligne_id into v_l from public.v_lignes_prix_reference x where x.facture_id = f;
+  perform public.mettre_a_negocier_ligne(v_l, 110, current_setting('app.utilisateur'));
+  -- REFSEUL : la seule facture en hausse est d'origine, puis refusée.
+  f := pg_temp.attente(e, 'A', 'S-NON', v_j - 5, jsonb_build_array(pg_temp.ligne('REFSEUL', 'Article REFSEUL', 10, 1200)));
+  select x.ligne_id into v_l from public.v_lignes_prix_reference x where x.facture_id = f;
+  perform public.mettre_a_negocier_ligne(v_l, 120, current_setting('app.utilisateur'));
+  update public.factures set statut = 'refusee', motif_refus = 'prix', decide_par = current_setting('app.utilisateur'), decide_par_id = gen_random_uuid() where id = f;
   -- TABLE : 105 (isolé), retour à 100, puis 108 × 10 et 110 × 20 ; signalé depuis le tableau.
   perform pg_temp.achat(e, 'A', 'T-ISOLE', v_j - 90, jsonb_build_array(pg_temp.ligne('TABLE', 'Article TABLE', 10, 1050)));
   perform pg_temp.achat(e, 'A', 'T-RETOUR', v_j - 80, jsonb_build_array(pg_temp.ligne('TABLE', 'Article TABLE', 10, 1000)));
   perform pg_temp.achat(e, 'A', 'T-NOV', v_j - 60, jsonb_build_array(pg_temp.ligne('TABLE', 'Article TABLE', 10, 1080)));
   perform pg_temp.achat(e, 'A', 'T-DEC', v_j - 30, jsonb_build_array(pg_temp.ligne('TABLE', 'Article TABLE', 20, 2200)));
   perform pg_temp.decider(e || '/TABLE', 'a_negocier');
-  foreach r in array array['CREDIT', 'TROP', 'NOTE'] loop
+  foreach r in array array['CREDIT', 'NOTE'] loop
     perform pg_temp.achat(e, 'A', r || '-NOV', v_j - 60, jsonb_build_array(pg_temp.ligne(r, 'Article ' || r, 10, 1080)));
     perform pg_temp.decider(e || '/' || r, 'a_negocier');
   end loop;
@@ -165,10 +177,10 @@ begin
   perform pg_temp.decider(e || '/REFUSE', 'a_negocier');
   f := pg_temp.attente(e, 'A', 'R-NON', v_j - 5, jsonb_build_array(pg_temp.ligne('REFUSE', 'Article REFUSE', 10, 1200)));
   update public.factures set statut = 'refusee', motif_refus = 'prix', decide_par = current_setting('app.utilisateur'), decide_par_id = gen_random_uuid() where id = f;
-  -- Les avoirs : 30 € sur CREDIT, 500 € sur TROP.
+  -- Un avoir reçu de 30 € sur CREDIT.
   perform pg_temp.attente(e, 'A', 'AV-CREDIT', v_j - 3, jsonb_build_array(pg_temp.ligne('CREDIT', 'Article CREDIT', 1, 30)), 'avoir');
-  perform pg_temp.attente(e, 'A', 'AV-TROP', v_j - 3, jsonb_build_array(pg_temp.ligne('TROP', 'Article TROP', 5, 500)), 'avoir');
   perform pg_temp.decider(e || '/NEUF', 'a_negocier');
+  perform pg_temp.decider(e || '/PLAT', 'a_negocier');
 end $$;
 reset role;
 
@@ -177,7 +189,7 @@ create or replace function pg_temp.resume(p text) returns text language sql as $
     from public.v_avoirs_envisageables x where x.article_fournisseur_id = pg_temp.id('espace-a/' || p)
 $$;
 create or replace function pg_temp.numeros(p text) returns text language sql as $$
-  select coalesce(string_agg(x.numero || ':' || x.genre || ':' || x.montant, ' ' order by x.date_facture, x.numero), '')
+  select coalesce(string_agg(x.numero || ':' || x.montant, ' ' order by x.date_facture, x.numero), '')
     from public.v_avoirs_envisageables x where x.article_fournisseur_id = pg_temp.id('espace-a/' || p) and x.ligne_id is not null
 $$;
 grant execute on function pg_temp.resume(text), pg_temp.numeros(text) to public;
@@ -185,14 +197,20 @@ grant execute on function pg_temp.resume(text), pg_temp.numeros(text) to public;
 set role porte;
 select pg_temp.entrer('espace-a', 'achats-marqa@exemple.test');
 select pg_temp.egal(pg_temp.resume('ORIG'), '- total=280.00 factures=2', 'A1 total');
-select pg_temp.egal(pg_temp.numeros('ORIG'), 'O-NOV:achat:80.00 O-DEC:achat:200.00', 'A1 détail');
+select pg_temp.egal(pg_temp.numeros('ORIG'), 'O-NOV:80.00 O-DEC:200.00', 'A1 détail');
+select pg_temp.egal(pg_temp.resume('ORIGB'), '- total=280.00 factures=2', 'A1 clic depuis la 2e facture');
+select pg_temp.egal(pg_temp.numeros('ORIGB'), 'B-A:80.00 B-B:200.00', 'A1 détail 2e facture');
 select pg_temp.egal(pg_temp.resume('TABLE'), '- total=280.00 factures=2', 'A2 total');
-select pg_temp.egal(pg_temp.numeros('TABLE'), 'T-NOV:achat:80.00 T-DEC:achat:200.00', 'A2 détail');
-select pg_temp.egal(pg_temp.resume('CREDIT'), '- total=50.00 factures=1', 'A3 avoir retiré');
-select pg_temp.egal(pg_temp.numeros('CREDIT'), 'CREDIT-NOV:achat:80.00 AV-CREDIT:avoir:-30.00', 'A3 détail');
-select pg_temp.egal(pg_temp.resume('TROP'), '- total=0 factures=1', 'A3 jamais sous 0');
+select pg_temp.egal(pg_temp.numeros('TABLE'), 'T-NOV:80.00 T-DEC:200.00', 'A2 détail');
+select pg_temp.egal(pg_temp.resume('CREDIT'), '- total=80.00 factures=1', 'A3 un avoir reçu ne change pas le montant');
+select pg_temp.egal(pg_temp.numeros('CREDIT'), 'CREDIT-NOV:80.00', 'A3 détail');
 select pg_temp.egal(pg_temp.resume('REFUSE'), '- total=80.00 factures=1', 'A4 refusée non comptée');
-select pg_temp.egal(pg_temp.resume('NEUF'), 'sans_reference total=- factures=-', 'A5 sans référence');
+select pg_temp.egal(pg_temp.resume('REFSEUL'), 'refusee total=- factures=-', 'A4 seule facture en hausse refusée');
+select pg_temp.egal(pg_temp.resume('NEUF'), '- total=100.00 factures=1', 'A5 prix retrouvé dans les factures');
+select pg_temp.egal((select x.reference_source || ' ' || round(x.prix_reference, 2) || ' ' || x.reference_numero from public.v_avoirs_envisageables x
+                      where x.article_fournisseur_id = pg_temp.id('espace-a/NEUF') and x.rang = 1), 'factures 100.00 ACH-NEUF-1', 'A5 d''où vient le prix');
+select pg_temp.egal(pg_temp.resume('PLAT'), 'sans_reference total=- factures=-', 'A5 aucun prix plus bas');
+select pg_temp.egal((select count(*)::int from public.v_avoirs_envisageables where rang = 1), (select count(distinct decision_id)::int from public.v_avoirs_envisageables), 'rang 1 : une ligne par négociation');
 select pg_temp.egal(pg_temp.resume('NOTE'), '- total=80.00 factures=1', 'A6 ouverte');
 select public.noter_contact_decision(pg_temp.dec('espace-a/NOTE'), current_setting('app.utilisateur'));
 select pg_temp.egal(pg_temp.resume('NOTE'), '- total=80.00 factures=1', 'A6 en discussion : toujours là');

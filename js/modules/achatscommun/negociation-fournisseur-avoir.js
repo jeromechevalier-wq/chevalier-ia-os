@@ -8,8 +8,8 @@ import { formater, nombre } from './formats-prix.js';
 import { vueAbsente } from './negociations-donnees.js';
 
 export const VUE_AVOIRS = 'v_avoirs_envisageables';
-export const COLONNES_AVOIRS = Object.freeze(['decision_id', 'fournisseur_id', 'unite_prix', 'prix_reference', 'depuis', 'raison', 'total', 'nb_factures',
-  'ligne_id', 'facture_id', 'numero', 'date_facture', 'genre', 'prix_facture', 'quantite', 'ecart_unitaire', 'montant']);
+export const COLONNES_AVOIRS = Object.freeze(['decision_id', 'fournisseur_id', 'unite_prix', 'prix_reference', 'reference_source', 'reference_date', 'reference_numero', 'depuis', 'raison', 'total', 'nb_factures', 'rang',
+  'ligne_id', 'facture_id', 'numero', 'date_facture', 'prix_facture', 'quantite', 'ecart_unitaire', 'montant']);
 
 export const TEXTES_AVOIR = Object.freeze({
   libelle: 'Avoir envisageable',
@@ -17,22 +17,35 @@ export const TEXTES_AVOIR = Object.freeze({
   aDemander: 'À demander au fournisseur : rien ne dit qu’il l’accordera.',
   absente: 'Ce calcul n’est pas encore disponible dans cet espace.',
   panne: 'Ce calcul n’a pas pu être lu : réessaie en rouvrant la fiche.',
-  sansReference: 'Aucun prix d’avant la hausse n’est enregistré pour cet article (il n’avait été ni accepté ni négocié avant) : rien à quoi comparer les factures.',
-  sansLigne: 'Aucune facture au-dessus du prix de référence n’a été trouvée depuis la hausse (les factures refusées ne comptent pas).',
+  sansReference: 'Aucun prix d’avant la hausse : aucun prix de référence n’est enregistré et aucune ancienne facture ne montre un prix plus bas.',
+  refusee: 'La facture en hausse a été refusée : rien n’a été payé, donc rien à redemander.',
+  sansLigne: 'Aucune facture au-dessus du prix d’avant n’a été trouvée depuis la hausse.',
   nonLu: 'Pas de calcul pour cet article : actualise la page.',
-  avoirRecu: 'avoir reçu, déduit',
+  detailIncomplet: 'Le détail ligne par ligne n’a pas pu être lu en entier ; le total, lui, est complet.',
 });
 
-/** Lit les avoirs envisageables d'un fournisseur : { lecture: 'ok' | 'absente' | 'panne', lignes }. Ne lève jamais. */
+/**
+ * Lit les avoirs envisageables d'un fournisseur : { lecture: 'ok' | 'absente' | 'panne', totaux (une ligne par négociation : rang 1), lignes (le détail), detailComplet }.
+ * Les totaux sont lus À PART du détail : un détail trop long ou en panne ne retire jamais un total. Ne lève jamais.
+ */
 export async function lireAvoirsFournisseur(fournisseurId, client) {
+  const lire = (filtres) => client.lire(VUE_AVOIRS, { colonnes: [...COLONNES_AVOIRS], filtres: [['fournisseur_id', 'eq', String(fournisseurId)], ...filtres], tri: ['decision_id', 'rang'] });
+  let totaux;
   try {
-    const r = await client.lire(VUE_AVOIRS, { colonnes: [...COLONNES_AVOIRS], filtres: [['fournisseur_id', 'eq', String(fournisseurId)]], tri: ['decision_id', 'date_facture', 'ligne_id'] });
+    const r = await lire([['rang', 'eq', 1]]);
     if (r.tronque) throw new Error('Lecture des avoirs incomplète');
-    return { lecture: 'ok', lignes: r.lignes ?? [] };
+    totaux = r.lignes ?? [];
   } catch (e) {
-    if (vueAbsente(e)) return { lecture: 'absente', lignes: [] };
+    if (vueAbsente(e)) return { lecture: 'absente', totaux: [], lignes: [], detailComplet: false };
     console.warn('Négociations : avoirs envisageables illisibles', e?.code ?? e?.message);
-    return { lecture: 'panne', lignes: [] };
+    return { lecture: 'panne', totaux: [], lignes: [], detailComplet: false };
+  }
+  try {
+    const r = await lire([]);
+    return { lecture: 'ok', totaux, lignes: r.lignes ?? [], detailComplet: !r.tronque };
+  } catch (e) {
+    console.warn('Négociations : détail des avoirs envisageables illisible', e?.code ?? e?.message);
+    return { lecture: 'ok', totaux, lignes: [], detailComplet: false };
   }
 }
 
@@ -57,17 +70,21 @@ export function modeleAvoirs(decisions, avoirs, aujourdhui = new Date()) {
   const parDecision = new Map();
   for (const { id, nom } of decisions) {
     const brutes = (avoirs?.lignes ?? []).filter((x) => x.decision_id === id);
-    const tete = brutes[0];
+    const tete = (avoirs?.totaux ?? []).find((x) => x.decision_id === id);
     const total = tete ? nombre(tete.total) : null;
     const pourquoi = lecture === 'absente' ? TEXTES_AVOIR.absente : lecture !== 'ok' ? TEXTES_AVOIR.panne : !tete ? TEXTES_AVOIR.nonLu
-      : tete.raison === 'sans_reference' ? TEXTES_AVOIR.sansReference : total === null ? TEXTES_AVOIR.sansLigne : null;
+      : tete.raison === 'sans_reference' ? TEXTES_AVOIR.sansReference : tete.raison === 'refusee' ? TEXTES_AVOIR.refusee : total === null ? TEXTES_AVOIR.sansLigne : null;
     const mois = tete ? moisDeHausse(tete.depuis, aujourdhui) : null;
     const nb = tete ? nombre(tete.nb_factures) : null;
     parDecision.set(id, {
       nom, pourquoi, total: pourquoi ? null : total, unite: tete?.unite_prix ?? null, reference: tete ? nombre(tete.prix_reference) : null,
       precision: pourquoi || !nb ? '' : `${nb} ${nb > 1 ? 'factures' : 'facture'}${mois ? ` depuis la hausse ${deMois(mois)}` : ''}`,
+      origine: !pourquoi && tete.reference_source === 'factures'
+        ? `Prix d’avant : ${formater(nombre(tete.prix_reference), 'prix')}, repris des anciennes factures (facture ${tete.reference_numero || 'sans numéro'} du ${jjmmaaaa(tete.reference_date)}) : aucun prix de référence n’était enregistré.`
+        : '',
+      incomplet: !pourquoi && avoirs.detailComplet === false,
       lignes: pourquoi ? [] : brutes.filter((x) => x.ligne_id).map((x) => ({
-        genre: x.genre === 'avoir' ? 'avoir' : 'achat', numero: x.numero || 'sans numéro', date: jjmmaaaa(x.date_facture),
+        numero: x.numero || 'sans numéro', date: jjmmaaaa(x.date_facture),
         prix: nombre(x.prix_facture), ecart: nombre(x.ecart_unitaire), quantite: nombre(x.quantite), montant: nombre(x.montant),
       })),
     });
@@ -84,9 +101,8 @@ export function modeleAvoirs(decisions, avoirs, aujourdhui = new Date()) {
 /** La phrase d'une ligne du détail. */
 export function phraseLigne(l, a) {
   const prix = (v) => (v === null ? 'prix inconnu' : formater(v, 'prix'));
-  if (l.genre === 'avoir') return `Avoir ${l.numero} du ${l.date} : ${eurosCalcul(l.montant ?? 0)} (${TEXTES_AVOIR.avoirRecu})`;
   const unite = a.unite ? ` ${a.unite}` : '';
-  return `Facture ${l.numero} du ${l.date} : prix ${prix(l.prix)}, écart ${prix(l.ecart)} (référence ${prix(a.reference)}) × ${quantiteCalcul(l.quantite ?? 0)}${unite} = ${eurosCalcul(l.montant ?? 0)}`;
+  return `Facture ${l.numero} du ${l.date} : prix ${prix(l.prix)}, écart ${prix(l.ecart)} (prix d’avant ${prix(a.reference)}) × ${quantiteCalcul(l.quantite ?? 0)}${unite} = ${eurosCalcul(l.montant ?? 0)}`;
 }
 
 function bulle(blocs, total) {
@@ -94,6 +110,8 @@ function bulle(blocs, total) {
     h('p', { class: 'cs-bulle-titre' }, TEXTES_AVOIR.libelle),
     ...blocs.flatMap(([nom, a]) => [
       nom ? h('p', { class: 'nf-nom' }, nom) : null,
+      a.origine ? h('p', { class: 'cs-note', dataset: { role: 'origine-prix' } }, a.origine) : null,
+      a.incomplet ? h('p', { class: 'cs-note' }, TEXTES_AVOIR.detailIncomplet) : null,
       a.pourquoi ? h('p', { class: 'cs-note' }, a.pourquoi) : h('div', { class: 'nf-lignes' }, a.lignes.map((l) => h('p', { class: 'nf-ligne', dataset: { role: 'ligne-avoir' } }, phraseLigne(l, a)))),
     ]),
     h('p', { class: 'nf-total', dataset: { role: 'total-avoir' } }, `Total : ${eurosCalcul(total)}`),

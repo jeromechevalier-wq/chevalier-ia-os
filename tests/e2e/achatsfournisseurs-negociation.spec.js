@@ -96,7 +96,7 @@ async function poserBase(page, donnees = jeu(), modes = {}) {
         if (vue === 'v_negociations_totaux') return selon(window.__mode.totaux) ?? liste(etat.totaux);
         if (vue === 'v_hausses_calcul_surcout') return selon(window.__mode.calculs) ?? liste(filtrer(etat.calculs, u, 'article_fournisseur_id'));
         if (vue === 'v_journal_negociation') return selon(window.__mode.journal) ?? (etat.journal ? liste(filtrer(etat.journal, u, 'article_fournisseur_id')) : inconnu());
-        if (vue === 'v_avoirs_envisageables') return selon(window.__mode.avoirs) ?? (etat.avoirs ? liste(filtrer(etat.avoirs, u, 'fournisseur_id')) : inconnu());
+        if (vue === 'v_avoirs_envisageables') return selon(window.__mode.avoirs) ?? (etat.avoirs ? liste(filtrer(etat.avoirs, u, 'fournisseur_id').filter((x) => !u.searchParams.get('rang') || x.rang === 1)) : inconnu());
         if (vue === 'v_td_fournisseurs_factures') return selon(window.__mode.factures) ?? liste(etat.factures);
         if (vue === 'v_reglages_achats') return inconnu();
         if (vue === 'v_hausses_surcout_fournisseurs' || vue === 'v_hausses_surcout_mois') return liste([]);
@@ -360,19 +360,19 @@ test('N32-historique avec le journal : une ligne par événement, rangées par a
 });
 
 // « Avoir envisageable » (migration 066) : les chiffres viennent de la base ; l'écran les montre avec le détail dans le ⓘ.
-const ligneAvoir = (x) => ({ decision_id: 'd-par', fournisseur_id: 'f-a', unite_prix: 'palette', prix_reference: 100, depuis: `${new Date().getFullYear()}-11-05`, raison: null, total: 280, nb_factures: 2,
-  ligne_id: 'l1', facture_id: 'fa1', numero: 'FA-1101', date_facture: `${new Date().getFullYear()}-11-05`, genre: 'achat', prix_facture: 108, quantite: 10, ecart_unitaire: 8, montant: 80, ...x });
-const AVOIRS = () => [ligneAvoir({}), ligneAvoir({ ligne_id: 'l2', facture_id: 'fa2', numero: 'FA-1203', date_facture: `${new Date().getFullYear()}-12-02`, prix_facture: 110, quantite: 20, ecart_unitaire: 10, montant: 200 }),
-  ligneAvoir({ decision_id: 'd-sab', prix_reference: null, depuis: null, raison: 'sans_reference', total: null, nb_factures: null, ligne_id: null })];
+const ligneAvoir = (x) => ({ decision_id: 'd-par', fournisseur_id: 'f-a', unite_prix: 'palette', prix_reference: 100, depuis: `${new Date().getFullYear()}-11-05`, raison: null, total: 280, nb_factures: 2, rang: 1, reference_source: 'factures', reference_date: `${new Date().getFullYear()}-10-02`, reference_numero: 'FA-1002',
+  ligne_id: 'l1', facture_id: 'fa1', numero: 'FA-1101', date_facture: `${new Date().getFullYear()}-11-05`, prix_facture: 108, quantite: 10, ecart_unitaire: 8, montant: 80, ...x });
+const AVOIRS = () => [ligneAvoir({}), ligneAvoir({ rang: 2, ligne_id: 'l2', facture_id: 'fa2', numero: 'FA-1203', date_facture: `${new Date().getFullYear()}-12-02`, prix_facture: 110, quantite: 20, ecart_unitaire: 10, montant: 200 }),
+  ligneAvoir({ decision_id: 'd-sab', prix_reference: null, depuis: null, raison: 'refusee', total: null, nb_factures: null, ligne_id: null })];
 const rogner = async (page, info, nom) => { await page.waitForTimeout(400); await cadre(page).screenshot({ path: `${DOSSIER}${nom}-${info.project.name}.png`, animations: 'disabled' }); };
 
-test('AV-1 « Avoir envisageable » : par article et total du fournisseur, détail ligne par ligne dans le ⓘ ; un article sans prix de référence dit « – » et pourquoi', async ({ page }, info) => {
+test('AV-1 « Avoir envisageable » : par article et total du fournisseur, détail ligne par ligne dans le ⓘ ; une facture refusée dit « – » et pourquoi ; le ⓘ dit d’où vient le prix d’avant', async ({ page }, info) => {
   await page.setViewportSize({ width: 1230, height: 1100 });
   await poserBase(page, jeu({ avoirs: AVOIRS() }));
   await ouvrirFiche(page, NOM_A);
   const par = cadre(page).locator('[data-role="avoir-article"][data-decision="d-par"]');
   await expect(par).toContainText(/Avoir envisageable : 280\s*€ \(2 factures depuis la hausse de novembre\)/);
-  await attendreTiretInfo(cadre(page).locator('[data-role="avoir-article"][data-decision="d-sab"]'), /Aucun prix d’avant la hausse/);
+  await attendreTiretInfo(cadre(page).locator('[data-role="avoir-article"][data-decision="d-sab"]'), /facture en hausse a été refusée : rien n’a été payé/);
   const total = cadre(page).locator('[data-role="avoir-fournisseur"]');
   await expect(total).toContainText(/Avoir envisageable chez ce fournisseur : 280\s*€ · 1 article sans calcul/);
   await page.evaluate(() => { document.documentElement.dataset.theme = 'clair'; });
@@ -381,6 +381,7 @@ test('AV-1 « Avoir envisageable » : par article et total du fournisseur, déta
   await par.locator('[data-role="voir-avoir"] summary').click();
   await expect(par.locator('[data-role="ligne-avoir"]')).toHaveCount(2);
   await expect(par.locator('[data-role="ligne-avoir"]').first()).toContainText(/FA-1101 du 05\/11\/\d{4} : prix 108,00\s*€, écart 8,00\s*€.*× 10 palette = 80\s*€/);
+  await expect(par.locator('[data-role="origine-prix"]')).toContainText(/Prix d’avant : 100,00\s*€, repris des anciennes factures \(facture FA-1002 du 02\/10/);
   await expect(par.locator('[data-role="a-demander"]')).toHaveText('À demander au fournisseur : rien ne dit qu’il l’accordera.');
   await rogner(page, info, 'AV-1-detail');
 });
