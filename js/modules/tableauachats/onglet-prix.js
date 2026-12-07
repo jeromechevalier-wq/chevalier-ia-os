@@ -15,7 +15,7 @@ import { FILTRES_ETAT, ecartFort, classeArticle, classeLigne, comptesEtats, TRI_
 import { fichierArticles } from './csv.js';
 import { zoneDecision } from './hausses.js';
 import { negociationDe, libelleMoyenCourt, moisDeLaListe } from './negociations-logique.js';
-import { etatLigne, etatsDesArticles, TITRE_COLONNE_ETAT, INFO_COLONNE_ETAT } from './etat-articles.js';
+import { etatsDesArticles, TITRE_COLONNE_ETAT, INFO_COLONNE_ETAT } from './etat-articles.js';
 import { aTraiter, chiffresDeLaBase, filtresBloquent, phraseSurcout } from './hausses-logique.js';
 import { fenetrePeriode } from '../achatscommun/courbe-prix.js';
 import { TEXTE_DECOCHER_CACHE, chiffresArticle, ligneReference, teteArticle, zoneCourbe } from '../achatscommun/courbe-groupe.js';
@@ -29,7 +29,7 @@ import { badgeAvecBulle } from '../achatscommun/donnee-manquante.js';
 import { boutonVue, phraseListe } from '../crm/barre-liste.js';
 import { remplacerAdresse } from '../../os/router.js';
 import { feuilleCommune } from '../achatscommun/fenetre-iban.js';
-import { VUES_HAUSSES, VUE_DE_L_ONGLET, vueParId, vueLisible, idsDeLaVue, phraseHausses, adresseDeVue, filtresAjoutesEnListe, BULLE_VUE_ILLISIBLE, MOTS_EFFACER } from './vues-hausses.js';
+import { VUES_HAUSSES, VUE_DE_L_ONGLET, vueParId, vueLisible, vueDEtatDeNegociation, etatLigneDeLaVue, idsDeLaVue, phraseHausses, adresseDeVue, filtresAjoutesEnListe, BULLE_VUE_ILLISIBLE, MOTS_EFFACER } from './vues-hausses.js';
 import { etatInitial, etatValide, etatApresChangementDeVue, etatSansPastilleDiscussion, AVIS_DISCUSSION_EN_VUE } from './etat-hausses.js';
 import { creerPreferencesListe } from '../achatscommun/preferences-listes-ecran.js';
 import { estIdDeVuePerso } from '../achatscommun/preferences-listes.js';
@@ -286,7 +286,13 @@ export function rendrePrix(ctx, donnees, filtres) {
     prefs.ecouter(() => { if (!racine.isConnected) return; majBoutonVue(); if (dessinPret) dessiner(false); });
   }
   /** Les colonnes du tableau : toutes dans l'ancien onglet ; dans la page à vues, celles que la personne a choisies, dans son ordre. */
-  const colonnesAffichees = () => (prefs ? prefs.ids().map((id) => COLONNES.find((c) => c.cle === id)).filter(Boolean) : COLONNES);
+  // La vue « Négociations » montre toujours l'étape de chaque ligne : « État » y est ajoutée en dernier quand la personne l'a masquée (son réglage de colonnes ne change pas).
+  const colonnesAffichees = () => {
+    if (!prefs) return COLONNES;
+    const ids = prefs.ids();
+    const avecEtat = etat.vue === 'negociations' && !ids.includes('etat_rang') ? [...ids, 'etat_rang'] : ids;
+    return avecEtat.map((id) => COLONNES.find((c) => c.cle === id)).filter(Boolean);
+  };
   // M8 : la vue de l'état gardé ne peut pas s'afficher (vue de la base absente ou en panne) : « Tous les prix » est affichée, l'adresse ne change pas, un avis le dit (jamais « 0 ✓ »).
   if (vues && !vueLisible(etat.vue, donnees)) {
     vues.avis = `La vue « ${vueParId(etat.vue)?.nom ?? ''} » ne peut pas s’afficher pour le moment : la vue « ${vueParId(VUE_DE_L_ONGLET).nom} » est affichée.`;
@@ -319,7 +325,7 @@ export function rendrePrix(ctx, donnees, filtres) {
   /** Le chiffre de chaque vue dans le menu : les articles de la vue sur la sélection du haut (le même nombre que « N articles » de la phrase sans filtre ajouté) ; « … » tant que les négociations ne sont pas lues ; rien pour « Tous les prix ». */
   const nombreDeVue = (v) => {
     if (v.id === 'tous' || !vueLisible(v, donnees)) return undefined;
-    if ((v.id === 'a-negocier' || v.id === 'en-discussion') && donnees.negociations === undefined) return '…';
+    if (vueDEtatDeNegociation(v.id) && donnees.negociations === undefined) return '…';
     return idsDeLaVue(v.id, idsTous(), { aTraiter: donnees.aTraiter, hausses: donnees.hausses, negociations: donnees.negociations }).size;
   };
   const groupesDeVues = () => [{ titre: 'Vues fournies', vues: VUES_HAUSSES.map((v) => ({ id: v.id, nom: v.nom, nombre: nombreDeVue(v), lisible: vueLisible(v, donnees), raison: BULLE_VUE_ILLISIBLE })) }, prefs.groupeMesVues()];
@@ -370,8 +376,8 @@ export function rendrePrix(ctx, donnees, filtres) {
     const dansVue = (g) => g.articles.filter((a) => membres.has(a.article_fournisseur_id)).length;
     const lignesAffichees = groupes.filter((g) => dansVue(g) > 0);
     const n = lignesAffichees.reduce((t, g) => t + dansVue(g), 0);
-    // M7 : « À négocier » et « En discussion » ont besoin des négociations, lues APRÈS l'affichage : sans ligne et sans elles, jamais « 0 ✓ ».
-    if (n === 0 && !baseVide && donnees.negociations === undefined && (etat.vue === 'a-negocier' || etat.vue === 'en-discussion' || etat.discussion)) {
+    // M7 : « Négociations », « À négocier » et « En discussion » ont besoin des négociations, lues APRÈS l'affichage : sans ligne et sans elles, jamais « 0 ✓ ».
+    if (n === 0 && !baseVide && donnees.negociations === undefined && (vueDEtatDeNegociation(etat.vue) || etat.discussion)) {
       const chargement = phraseListe({ parties: [{ texte: 'Chargement des négociations…' }] });
       chargement.setAttribute('role', 'status');
       chargement.dataset.role = 'phrase-chargement';
@@ -451,7 +457,7 @@ export function rendrePrix(ctx, donnees, filtres) {
     return r;
   };
   // Colonne « État » (R2, 03/12/2026) : l'état de chaque ligne (articles de la ligne) est posé sur le groupe avant le tri, pour que la colonne se trie comme les autres.
-  const etatDuGroupe = (g) => etatLigne(g.articles.map((a) => a.article_fournisseur_id), donnees.hausses, donnees.negociations);
+  const etatDuGroupe = (g) => etatLigneDeLaVue(vues ? etat.vue : null, g.articles.map((a) => a.article_fournisseur_id), donnees.hausses, donnees.negociations);
   const calculer = () => trierGroupes(garderNegocies(filtrerGroupes(groupesPrix(baseFiltree()), filtresLocaux()), (g) => g.articles.map((a) => a.article_fournisseur_id)).map((g) => { g.etat_rang = etatDuGroupe(g)?.rang ?? null; return g; }), etat.tri);
   const toutEffacer = () => { etat.recherche = ''; champRecherche.value = ''; etat.locaux = {}; etat.hausses = false; etat.traiter = false; etat.traiterParLeMenu = false; etat.negocier = false; etat.discussion = false; etat.filtreEtat = null; etat.poids = []; if (!vues) ctx.surATraiter?.(false); agir(); };
   const boutonTout = h('button', { type: 'button', class: 'ta-lien', dataset: { action: 'tout-afficher' }, title: 'Retire les filtres et montre toutes les lignes', onclick: toutEffacer }, 'Voir toutes les lignes');

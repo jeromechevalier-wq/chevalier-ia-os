@@ -10,8 +10,8 @@ const hausses = [h('a', { a_traiter: true }), h('b', { decision: 'a_negocier', d
 const negociations = [{ article_fournisseur_id: 'c', decision_id: 'dc', etat_discussion: 'en_discussion', decide_le: '2026-01-01' }];
 
 describe('1 « En discussion » est une vue fournie, les trois vues ne se recoupent pas', () => {
-  test('1 quatre vues dans l’ordre du menu ; chaque article est dans une seule des trois vues d’état', () => {
-    assert.deepEqual(VUES_HAUSSES.map((v) => v.nom), ['À décider', 'À négocier', 'En discussion', 'Tous les prix']);
+  test('1 cinq vues dans l’ordre du menu ; chaque article est dans une seule des trois vues d’état', () => {
+    assert.deepEqual(VUES_HAUSSES.map((v) => v.nom), ['À décider', 'Négociations', 'À négocier', 'En discussion', 'Tous les prix']);
     const ids = ['a', 'b', 'c'];
     const lect = { aTraiter: new Set(['a']), hausses, negociations };
     const parVue = ['a-traiter', 'a-negocier', 'en-discussion'].map((v) => [...idsDeLaVue(v, ids, lect)]);
