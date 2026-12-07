@@ -102,3 +102,5 @@
   .tableau-fournisseurs th[data-colonne='factures'] .entete-colonne { max-inline-size: 12ch; }
   .tableau-fournisseurs th.col-total .entete-sous, .tableau-fournisseurs th.col-surcout .entete-sous { max-inline-size: 14ch; margin-inline-start: auto; }
 }
+/* « Négociations » est un seul mot : sa colonne ne se serre pas sous lui quand ses cases ne disent que « – ». */
+.tableau-fournisseurs th.col-negociation { min-width: 7.5rem; }
