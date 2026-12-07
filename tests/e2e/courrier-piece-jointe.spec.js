@@ -3,6 +3,7 @@ import { fileURLToPath } from 'node:url';
 import { test, expect, connecter, JEROME, PROJET, FIRESTORE, ECRAN_PARCOURS } from './outils.js';
 import { semerFicheEmulateur } from '../_fiche-emulateur.js';
 import { poserFauxCourrier, base, bleu } from './_courrier-faux.js';
+import { pdf } from '../_pdf-essai.js';
 
 const DOSSIER = fileURLToPath(new URL('./captures/courrier/', import.meta.url));
 const capturer = (page, nom) => page.screenshot({ path: `${DOSSIER}${nom}.png`, fullPage: true, animations: 'disabled' });
@@ -146,3 +147,36 @@ test('PJ7 le lien « nouvel onglet » est renouvelé à chaque échéance, pas u
     await expect.poll(demandes).toBe(depart + n);
   }
 });
+
+for (const [width, height] of [[1280, 800], [1000, 700]]) {
+  test(`PJ8 ${width}x${height} : cadre A4, page entière, « Page 1 sur 3 » et ‹ ›, rien de coupé`, async ({ page }) => {
+    await page.setViewportSize({ width, height });
+    await ouvrir(page, 'p1', {}, () => page.route('**/storage/v1/object/sign/**', (r) => r.fulfill({ status: 200, contentType: 'application/pdf', headers: { 'access-control-allow-origin': '*' }, body: Buffer.from(pdf({ rangees: [1, 2, 3].map((n) => [`Pièce fictive, feuille ${n}`, 'Article inventé | 100,00', ...Array(60).fill('Ligne fictive | exemple')]) })) })));
+    const numero = apercu(page).locator('[data-role="numero-page"]');
+    await expect(numero).toHaveText('Page 1 sur 3', { timeout: 15000 });
+    const feuille = apercu(page).locator('.pdf-defilement');
+    const premiere = apercu(page).locator('canvas.pdf-page').first();
+    await expect.poll(async () => {
+      const c = await feuille.boundingBox(); const p = await premiere.boundingBox();
+      return p.height > 300 && p.y >= c.y && p.y + p.height <= c.y + c.height + 1 && p.x >= c.x && p.x + p.width <= c.x + c.width + 1;
+    }).toBe(true);
+    const cadre = await feuille.boundingBox();
+    expect(cadre.height).toBeLessThanOrEqual(height);
+    expect(cadre.height / cadre.width).toBeGreaterThan(1.35);
+    // Aucun bouton coupé, aucune barre de défilement horizontale.
+    for (const b of await apercu(page).locator('.pdf-outils button, .pdf-outils a').all()) {
+      const r = await b.boundingBox();
+      expect(r.x).toBeGreaterThanOrEqual(0);
+      expect(r.x + r.width).toBeLessThanOrEqual(width);
+    }
+    expect(await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth)).toBeLessThanOrEqual(0);
+    await apercu(page).evaluate((e) => e.scrollIntoView({ block: 'start' }));
+    if (process.env.CAPTURES_A4) await page.screenshot({ path: `${process.env.CAPTURES_A4}/courrier-a4-${width}x${height}.png`, animations: 'disabled' });
+    await apercu(page).locator('[data-action="page-suivante"]').click();
+    await expect(numero).toHaveText('Page 2 sur 3');
+    // Cadre en main : les flèches changent toujours de pièce, comme avant (même avec plusieurs pages).
+    await feuille.focus();
+    await page.keyboard.press('ArrowRight');
+    await expect(page).toHaveURL(/courrier\/tri\/p2$/);
+  });
+}

@@ -1,5 +1,5 @@
 // La pièce jointe affichée SOUS les deux cadres de l'écran de tri, sur toute la largeur, dès l'arrivée. C'est toujours la pièce du cadre de décision.
-// PDF : le même lecteur que la page Examiner d'une facture (achatsfactures/pdf-lecteur.js : pages dessinées en images, zoom, « Ouvrir le PDF dans un nouvel onglet »).
+// PDF : le même lecteur que la page Examiner d'une facture (achatsfactures/pdf-lecteur.js : page entière dans un cadre A4, « Page 1 sur N » et ‹ ›, zoom, « Ouvrir le PDF dans un nouvel onglet »).
 // Image : une balise <img> sur le lien signé. Tout autre type (tableur, XML, SVG, HTML…) n'est JAMAIS lu ni interprété ici : un message court et l'ouverture habituelle.
 import { h, icone, remplir } from '../../os/ui.js';
 import { creerZonePdf } from '../achatsfactures/pdf-lecteur.js';
@@ -54,14 +54,9 @@ export function zonePiece({ piece, pieces = [], ouvrirLien }) {
 
   if (apercu.genre === 'pdf') {
     feuillePdf();
-    const zone = creerZonePdf({ chemin: piece.ligne.fichier_path, lienPdf: async (c) => ouvrirLien(c), nom: { zone: 'Pièce jointe en PDF', page: 'de la pièce jointe' } });
+    const zone = creerZonePdf({ chemin: piece.ligne.fichier_path, lienPdf: async (c) => ouvrirLien(c), nom: { zone: 'Pièce jointe en PDF', page: 'de la pièce jointe' }, pageEntiere: true, flechesPages: false });
     arretPdf = zone.arreter;
     corps.append(zone.element);
-    // Feuille agrandie : les flèches ← → la font défiler et ne changent pas de pièce.
-    corps.addEventListener('keydown', (e) => {
-      const feuille = e.target.closest?.('.pdf-defilement');
-      if ((e.key === 'ArrowLeft' || e.key === 'ArrowRight') && feuille && feuille.querySelector('.pdf-pages')?.offsetWidth > feuille.clientWidth) e.stopPropagation(); // à 100 %, la page tient dans la largeur : les flèches changent de pièce
-    });
   } else if (apercu.genre === 'image') {
     void montrerImage();
   } else {
