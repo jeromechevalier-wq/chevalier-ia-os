@@ -445,7 +445,7 @@ textarea.champ-surplace { resize: none; overflow: hidden; min-height: var(--h-ct
 }
 
 /* La liste du champ « Famille » du tableau déborde de la cellule : on lève le rognage horizontal du cadre le temps de l'édition (sur ordinateur). */
-.zone-tableau:has(.champ-famille-cellule) { overflow: visible; }
+.zone-tableau:has(.champ-famille-cellule) { overflow: visible; --h-collant-page: inherit; }
 
 /* Éditeur de devis plus compact sur ordinateur (demande de Jérôme, 24/10/2026) : la feuille est centrée avec des marges de chaque côté (elle ne s'étire plus sur tout l'écran),
    les lignes sont plus basses et il y a moins d'air autour : on voit plus de lignes sans défiler. Le téléphone garde ses cibles tactiles de 44 px. */

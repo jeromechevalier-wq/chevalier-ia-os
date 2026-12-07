@@ -1,6 +1,6 @@
 // Fiche d'un chantier : le sous-onglet fixe « Fiche chantier » de l'onglet d'un chantier (gabarit « onglets à deux niveaux », rang 2 sur 4, dessins validés le 05/12/2026).
 // De haut en bas : le titre et ses boutons (Favori, Modifier, « … »), la ligne des chiffres clés avec le niveau du budget en mots et la barre, puis deux colonnes : à gauche « Résumé » (l'argent) et
-// « Détails » (l'identité du chantier), à droite « Factures reliées » (celles à valider d'abord) et « Dépenses par mois » (replié). « Modifier » ouvre la MÊME fenêtre qu'avant (fenetre.js).
+// « Détails » (l'identité du chantier), à droite « Factures reliées » (celles à valider d'abord) et « Dépenses, mois par mois » (replié, le total sur sa ligne sous le titre). « Modifier » ouvre la MÊME fenêtre qu'avant (fenetre.js).
 // Route : achatschantiers/chantier/<id> (ecrans.js). Les factures s'ouvrent en sous-onglets de l'onglet du chantier (route achatsfactures/chantier/<id>/<facture>, montée par le module Factures).
 // LECTURES : seulement par donnees.js (chantiers, chiffres de la vue v_td_chantiers, factures de la vue v_td_factures, favoris) ; ÉCRITURES : seulement par les actions métier qui existent (modifier,
 // archiver, désarchiver), jamais de table ni de porte nouvelle. Les chiffres sont ceux de la base, jamais recalculés ici (voir fiche-logique.js pour la formule). Aucun appel réseau écrit ici.
@@ -31,6 +31,7 @@ import {
   lignesResume, NOTE_RESUME, motNiveau, niveauMauvais, nomChantier, phraseNiveau, resumeFactures, texteResteSiAccepte, totalDepenses,
 } from './fiche-logique.js';
 
+const TITRE_DEPENSES = 'Dépenses, mois par mois';
 export const ECRAN_FICHE_CHANTIER = 'fiche-chantier';
 export const TEXTE_INTROUVABLE = 'Ce chantier est introuvable : il a peut-être été retiré.';
 export const TEXTE_LECTURE_IMPOSSIBLE = 'Impossible de charger ce chantier. Vérifie ta connexion, puis réessaie.';
@@ -187,21 +188,24 @@ export function rendreFicheChantier(conteneur, { chantierId, poste = null } = {}
     return bloc.element;
   }
 
+  // Le total est sur sa propre ligne sous le titre (css/achatschantiers.css), visible même replié : collé au titre, il passait pour un montant mensuel.
+  const ligneTotal = (valeur) => h('span', { dataset: { role: 'total-depense' } }, 'Total dépensé : ', valeur);
+
   function blocDepenses() {
-    const bloc = creerBlocRepliable({ ecran: ECRAN_FICHE_CHANTIER, cle: 'depenses', titre: 'Dépenses par mois', ouvertParDefaut: false, role: 'bloc-depenses-par-mois', classe: 'ff-bloc' });
-    const info = iconeInfo('Les factures acceptées, hors taxes, par mois de facture. Une facture à valider n’est pas comptée. Les avoirs comptent en négatif.', 'Dépenses par mois');
+    const bloc = creerBlocRepliable({ ecran: ECRAN_FICHE_CHANTIER, cle: 'depenses', titre: TITRE_DEPENSES, ouvertParDefaut: false, role: 'bloc-depenses-par-mois', classe: 'ff-bloc' });
+    const info = iconeInfo('Les factures acceptées, hors taxes, par mois de facture. Une facture à valider n’est pas comptée. Les avoirs comptent en négatif.', TITRE_DEPENSES);
     if (factures === null) {
-      bloc.mettre({ info, resume: valeurManquante(BULLES_FICHE.factures, 'Dépenses par mois'), corps: h('p', { class: 'aide', role: 'status' }, TEXTE_FACTURES_ILLISIBLES) });
+      bloc.mettre({ info, resume: ligneTotal(valeurManquante(BULLES_FICHE.factures, TITRE_DEPENSES)), corps: h('p', { class: 'aide', role: 'status' }, TEXTE_FACTURES_ILLISIBLES) });
       return bloc.element;
     }
     const mois = depensesParMois(factures);
     if (mois.length === 0) {
-      bloc.mettre({ info, resume: valeurManquante(BULLES_FICHE.aucuneDepense, 'Dépenses par mois'), corps: h('p', { class: 'aide', dataset: { role: 'aucune-depense' } }, valeurManquante(BULLES_FICHE.aucuneDepense, 'Dépenses par mois'), ` ${TEXTE_AUCUNE_DEPENSE}.`) });
+      bloc.mettre({ info, resume: ligneTotal(valeurManquante(BULLES_FICHE.aucuneDepense, TITRE_DEPENSES)), corps: h('p', { class: 'aide', dataset: { role: 'aucune-depense' } }, valeurManquante(BULLES_FICHE.aucuneDepense, TITRE_DEPENSES), ` ${TEXTE_AUCUNE_DEPENSE}.`) });
       return bloc.element;
     }
     const maximum = Math.max(...mois.map((m) => m.total));
     const deuxAnnees = new Set(mois.map((m) => m.mois.slice(0, 4))).size > 1;
-    bloc.mettre({ info, resume: euros(totalDepenses(factures)), corps: [
+    bloc.mettre({ info, resume: ligneTotal(euros(totalDepenses(factures))), corps: [
       h('div', { class: 'fc-barres', role: 'list', dataset: { role: 'depenses-par-mois' } }, mois.map((m) => h('div', { class: 'fc-barre-mois', role: 'listitem', dataset: { mois: m.mois, total: String(m.total) } },
         h('div', { class: 'fc-barre-colonne' }, h('span', { class: 'fc-barre-haut', style: { height: `${hauteurBarre(m.total, maximum)}%` } })),
         h('span', { class: 'fc-barre-mois-nom' }, libelleMois(m.mois, deuxAnnees)),

@@ -6,6 +6,7 @@
 import { fileURLToPath } from 'node:url';
 import { test, expect, connecter, ecrireDocument } from './outils.js';
 import { FICHE, poserFauxReseau } from './_faux-reseau-factures-onglets.js';
+import { premiereLigneVisible } from './_premiere-ligne.js';
 
 const DOSSIER = fileURLToPath(new URL('./captures/chantiers-onglets/', import.meta.url));
 const capture = (page, nom, options = {}) => page.screenshot({ path: `${DOSSIER}${nom}.png`, animations: 'disabled', ...options });
@@ -199,7 +200,11 @@ test('A2 la fiche chantier montre chiffres clés, niveau, Résumé, Détails, fa
   await expect(lignes.first()).toHaveAttribute('data-statut', 'a_valider');
   const depenses = fiche.locator('[data-role="bloc-depenses-par-mois"]');
   await expect(depenses.locator('[data-action="basculer-bloc"]')).toHaveAttribute('aria-expanded', 'false'); // replié
-  await expect(depenses.locator('[data-role="bloc-resume"]')).toContainText(/60,00\s€/); // total dans le titre
+  await expect(depenses.locator('[data-action="basculer-bloc"]')).toHaveText('Dépenses, mois par mois');
+  await expect(depenses.locator('[data-role="total-depense"]')).toHaveText(/^Total dépensé : 60,00\s€$/);
+  await expect(depenses.locator('[data-role="total-depense"]')).toBeVisible(); // visible même replié
+  const [basTitre, hautTotal] = await depenses.evaluate((b) => [b.querySelector('[data-action="basculer-bloc"]').getBoundingClientRect().bottom, b.querySelector('[data-role="total-depense"]').getBoundingClientRect().top]);
+  expect(hautTotal).toBeGreaterThanOrEqual(basTitre); // sur sa propre ligne, sous le titre
   // l'ordre : chiffres clés, puis les blocs
   const ordre = await fiche.evaluate((racine) => {
     const y = (s) => racine.querySelector(s).getBoundingClientRect().top;
@@ -215,6 +220,16 @@ test('A2 la fiche chantier montre chiffres clés, niveau, Résumé, Détails, fa
   await expect(depenses.locator('[data-mois="2026-10"]')).toHaveAttribute('data-total', '40');
   await depenses.scrollIntoViewIfNeeded();
   await capture(page, 'A2b-fiche-depenses-ordinateur', { clip: { x: 0, y: 0, width: 1280, height: 800 } });
+});
+
+test('A2 (suite) avec un bandeau fixé en haut, l’en-tête des tableaux ne recouvre pas la première ligne', async ({ page }) => {
+  await demarrer(page);
+  await versLaListe(page);
+  await carte(page, 'c1').locator('.carte-titre').click();
+  await attendreFiche(page);
+  const bloc = page.locator(`${FICHE_CH} [data-role="bloc-factures-reliees"]`);
+  await expect(bloc.locator('tbody tr[data-facture]')).toHaveCount(3);
+  await premiereLigneVisible(page, bloc.locator('table'), 'fiche chantier, Factures reliées');
 });
 
 test('A3 données manquantes : « – ⓘ » avec la bulle, les blocs gardent leur place et leur texte', async ({ page }) => {

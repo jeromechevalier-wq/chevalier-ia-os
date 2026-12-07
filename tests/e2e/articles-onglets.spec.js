@@ -5,6 +5,7 @@
 import { fileURLToPath } from 'node:url';
 import { test, expect, connecter, ecrireDocument } from './outils.js';
 import { FICHE, poserFauxReseau } from './_faux-reseau-factures-onglets.js';
+import { premiereLigneVisible } from './_premiere-ligne.js';
 
 const DOSSIER = fileURLToPath(new URL('./captures/articles-onglets/', import.meta.url));
 const capture = (page, nom, options = {}) => page.screenshot({ path: `${DOSSIER}${nom}.png`, animations: 'disabled', ...options });
@@ -175,6 +176,23 @@ test('B1 un clic sur une ligne d’article groupé ouvre l’onglet de l’artic
   await expect(actif(page)).toHaveCount(0); // plus d'onglet : la dernière page affichée (la liste)
   await page.waitForTimeout(500);
   expect(await noms(page)).toEqual([]);
+});
+
+test('B1 (suite) avec un bandeau fixé en haut, la première ligne reste visible : liste des articles (sans puis avec un onglet ouvert) « Comparaison des fournisseurs » et « Factures où il apparaît »', async ({ page }) => {
+  await demarrer(page);
+  await attendreListe(page);
+  const liste = page.locator('table.tableau-liste-unique:visible').first();
+  await premiereLigneVisible(page, liste, 'liste des articles sans onglet');
+  await ouvrirFiche(page);
+  await premiereLigneVisible(page, page.locator(`${FICHE_AR} [data-role="tableau-comparaison"]`), 'fiche article interne, Comparaison des fournisseurs');
+  await page.locator(`${FICHE_AR} tr[data-membre="a1"] td`).nth(1).click();
+  const facturesLu = page.locator('[data-role="factures-lu"]');
+  await expect(facturesLu.locator('tbody tr[data-ligne]')).toHaveCount(2);
+  await premiereLigneVisible(page, facturesLu, 'fiche article fournisseur, Factures où il apparaît');
+  await ongletListe(page).click();
+  await attendreListe(page);
+  await expect(onglets(page)).toHaveCount(1);
+  await premiereLigneVisible(page, liste, 'liste des articles avec un onglet ouvert');
 });
 
 test('B2 la phrase de conclusion dit le moins cher (en lettre) et le trop-payé par an', async ({ page }) => {
