@@ -34,23 +34,17 @@ Les comptes sont partagés entre la production et le test, et leur badge ne port
 
 Avec `espace_badge`, la porte de test accepte ce badge (et plus un badge au nom de `espace`) ; une valeur mal formée ferme toute la porte de test. `connexion-base.json` porte alors, dans `espace`, **la valeur de `espace_badge`** (c'est ce que la page compare au badge). On ne change jamais le badge des comptes, et la porte de production ignore ce champ.
 
-## Publier le site de test et la porte de test
+## Publier le site de test et la porte de test (à la main)
 
-**Automatique** (à chaque fusion sur `main`) : workflow « Serveur de test - Déploiement ». Il ne publie rien tant que les cinq secrets de l'environnement GitHub `serveur-test` manquent : `SERVEUR_PROJET_FIREBASE`, `SERVEUR_SITE_TEST`, `SERVEUR_CLE_PUBLIQUE_TEST`, `SERVEUR_ESPACE_BADGE`, `SERVEUR_TEST_COMPTE_DE_SERVICE`. Des secrets et non des variables : les journaux d'un dépôt public sont lisibles par tous. Dans le runner, il écrit `functions/.env.<projet>` (`SERVEUR_TEST_ACTIF=oui`) et fabrique `connexion-base.json`.
-
-**Limite à connaître** : le test vit dans le même projet Google que la production. Le compte de publication du test PEUT techniquement toucher la production (les droits de publication se donnent sur tout le projet). Les verrous protègent d'une erreur, pas d'une clé volée.
-
-**Depuis le Mac**, le site seul :
+Décision du 07/12/2026 : **aucun compte de publication automatique** (le test vit dans le même projet Google que la production : un tel compte aurait pu la toucher). Depuis un poste connecté à Google (`firebase login`) et à GitHub (`gh auth login`), depuis le dépôt :
 ```
-PROJET=<projet> SITE_TEST=<projet>-test node scripts/serveur-test/verifier-site.js
-firebase target:apply hosting serveur-test <projet>-test --project <projet>
-firebase deploy --only hosting:serveur-test --config firebase.serveur-test.json --project <projet>
+git pull
+node scripts/serveur-test/publier.js <projet> --a-blanc
+node scripts/serveur-test/publier.js <projet>
 ```
-(`connexion-base.json` doit être à la racine pendant cette publication, puis retiré.)
+Le script publie le dernier commit de `main` (ou `publier.js <projet> <commit>`) depuis une copie neuve et temporaire : seules cibles le site de test et la porte de test, jamais `--force`. Il reprend la clé publique et le nom d'espace du site de test en ligne (sinon `CLE_PUBLIQUE_TEST` et `ESPACE_BADGE`), puis marque le commit sur GitHub (`serveur-test/publie`) : la production n'accepte qu'un commit marqué.
 
-**Production depuis le Mac** : `functions/.env.<projet>` doit contenir `SERVEUR_TEST_ACTIF=oui` dans le dossier d'où l'on publie. Sinon l'outil propose de SUPPRIMER la porte de test : répondre **non**, et ne jamais ajouter `--force`.
-
-**Ne JAMAIS commiter `.firebaserc`** après `target:apply` : il contiendrait le nom du site (dépôt public). La première commande refuse un nom de site qui n'est pas `<projet>-test`.
+**Production depuis un poste** : la préparation des fonctions regarde si le projet a la porte de test et, si oui, ajoute `SERVEUR_TEST_ACTIF=oui` à `functions/.env.<projet>`. Si elle ne peut pas le savoir, la publication s'arrête et dit quoi écrire. Un dossier resté sur un commit plus ancien n'a pas cette garde : mettre à jour avant de publier, et répondre **non** à toute suppression proposée.
 
 `firebase.json` (CRM de Jérôme et production) reste celui d'un seul site ; seul son `ignore` apprend `firebase.*.json`, pour que les fichiers de configuration ne soient jamais publiés.
 
