@@ -3,9 +3,9 @@
 import { test, describe } from 'node:test';
 import assert from 'node:assert/strict';
 import { pdf } from './_pdf-essai.js';
-import { creerServiceLecture } from '../functions/src/base/lecture-courrier.js';
+import { creerServiceLecture, DELAIS_IA_ECRAN, ANNUAIRE_ECRAN } from '../functions/src/base/lecture-courrier.js';
 import { lireFacture, CONSIGNE_IDENTITE, MODELE_SECOURS_FACTURES } from '../functions/src/base/lecture-factures/moteur.js';
-import { lirePdf } from '../functions/src/base/lecture-factures/pdf.js';
+import { lirePdf, DELAI_LECTURE_PDF_MS } from '../functions/src/base/lecture-factures/pdf.js';
 
 const BASE = Object.freeze({ fournisseur: 'Fournisseur Exemple', numero: 'A1', date: '2026-11-15', total_ht: 100, total_tva: 20, total_ttc: 120, lignes: [{ designation: 'Tube (inventé)', total_ht: 100, taux_tva: 20 }] });
 const SIRET_FOURNISSEUR = '55210055400013';   // clé juste, inventé
@@ -18,11 +18,25 @@ const faux = (...reponses) => {
     const r = reponses[vus.push(d) - 1];
     assert.ok(r !== undefined, 'appel IA de trop');
     if (r instanceof Error) throw r;
-    return { texte: JSON.stringify(r), cout_dollars: 0.01, jetons_entree: 1, jetons_sortie: 1, id: `g${vus.length}`, modele: d.modele };
+    return { texte: r === 'texte' ? 'pas du json' : JSON.stringify(r), cout_dollars: 0.01, jetons_entree: 1, jetons_sortie: 1, id: `g${vus.length}`, modele: d.modele };
   } };
 };
 const lire = (client, { image = true, espace = ESPACE } = {}) => lireFacture({ fichier: { nom: 'f.pdf', octets: pdf({ texte: TEXTE, image }) }, client, espace });
 const identite = (fournisseur) => ({ fournisseur });
+
+const lireParLaRoutine = async (client, chercherEntreprise, journal) => {
+  const ecrits = [];
+  const cx = { interroger: async (sql, v) => {
+    if (/pg_try_advisory/.test(sql)) return { rows: [{ pris: true }] };
+    if (/as lue/.test(sql)) return { rows: [{ lue: false }] };
+    if (/statut_de_facture\(\$1\)/.test(sql)) return { rows: [{ statut: 'a_valider' }] };
+    if (/insert into public\.factures_scans/.test(sql)) ecrits.push(v);
+    return { rows: [] };
+  }, liberer() {} };
+  const s = creerServiceLecture({ lireConfiguration: async () => ({ espace: 'esp-a', bucket: 'b' }), ouvrirConnexion: async () => cx, stockage: { lire: async () => ({ contenu: Buffer.from(pdf({ texte: TEXTE, image: true })) }) }, lireSecret: async () => 'x', chercherEntreprise, ...(journal ? { journal } : {}) });
+  const r = await s.traiter({ espace: 'esp-a', bucket: 'b' }, { id: 's1', facture_id: 'f1', fichier_path: 'courrier/x', piece_jointe: 'x' }, client, 'planifie');
+  return { r, extraction: JSON.parse(ecrits.at(-1)[11]) };
+};
 
 describe('1. Détecter l\'image sans rien payer', () => {
   test('1.1 le lecteur de PDF dit si la première page porte une image', async () => {
@@ -38,7 +52,7 @@ describe('1. Détecter l\'image sans rien payer', () => {
 
 describe('2. Le second regard complète l\'identité du fournisseur', () => {
   test('2.1 SIRET trouvé dans l\'image : gardé, SIREN déduit, montants et lignes du texte inchangés, coût compté', async () => {
-    const c = faux({ ...BASE }, identite({ nom: 'Autre nom lu', siret: SIRET_FOURNISSEUR, siren: null, adresse: '1 rue du Dépôt 00000 Ville' }));
+    const c = faux({ ...BASE }, identite({ nom: 'FOURNISSEUR EXEMPLE SAS', siret: SIRET_FOURNISSEUR, siren: null, adresse: '1 rue du Dépôt 00000 Ville' }));
     const lu = await lire(c);
     assert.equal(c.vus.length, 2);
     assert.equal(c.vus[1].modele, MODELE_SECOURS_FACTURES);
@@ -85,9 +99,21 @@ describe('3. Les garde-fous de mettreEnForme', () => {
     const dest = await lire(faux({ ...BASE, destinataire: { nom: 'Client Lu', siret: SIRET_FOURNISSEUR } }, identite({ siret: SIRET_FOURNISSEUR })), { espace: null });
     assert.equal(dest.scan.extraction.fournisseur.siret, null);
   });
-  test('3.3 un nom égal à celui du client n\'est jamais pris pour le fournisseur ; le nom lu dans le texte reste', async () => {
-    const lu = await lire(faux({ ...BASE }, identite({ nom: 'Atelier Fictif', siret: SIRET_FOURNISSEUR })));
-    assert.deepEqual([lu.scan.fournisseur, lu.scan.extraction.fournisseur.nom, lu.scan.extraction.fournisseur.siret], ['Fournisseur Exemple', 'Fournisseur Exemple', SIRET_FOURNISSEUR]);
+  test('3.3 nom du client lu dans l\'image : TOUTE la réponse est ignorée', async () => {
+    const lu = await lire(faux({ ...BASE }, identite({ nom: 'Atelier Fictif', siret: SIRET_FOURNISSEUR, adresse: '3 rue du Client' })));
+    assert.deepEqual(lu.scan.extraction.fournisseur, { nom: 'Fournisseur Exemple', siret: null, siren: null, adresse: null });
+    assert.ok(!lu.avertissements.includes('identite_completee_par_image'));
+  });
+  test('3.5 noms du texte et de l\'image différents (affactureur, transporteur, certificateur) : ni numéro ni adresse', async () => {
+    const lu = await lire(faux({ ...BASE }, identite({ nom: 'Affactureur Inventé', siret: SIRET_FOURNISSEUR, adresse: '4 rue du Logo' })));
+    assert.deepEqual(lu.scan.extraction.fournisseur, { nom: 'Fournisseur Exemple', siret: null, siren: null, adresse: null });
+    assert.ok(!lu.avertissements.includes('identite_completee_par_image'));
+  });
+  test('3.6 aucun SIREN du client connu : la concordance des noms est exigée', async () => {
+    for (const [base, nom, attendu] of [[BASE, null, null], [BASE, 'Fournisseur Exemple', SIRET_FOURNISSEUR]]) {
+      const lu = await lire(faux({ ...base }, identite({ nom, siret: SIRET_FOURNISSEUR })), { espace: null });
+      assert.equal(lu.scan.extraction.fournisseur.siret, attendu);
+    }
   });
   test('3.4 la consigne rappelle le client lu et ne demande ni montant ni ligne', async () => {
     const c = faux({ ...BASE, destinataire: { nom: 'Client Lu' } }, identite({}));
@@ -119,6 +145,35 @@ describe('4. Un échec du second appel ne fait pas rater la lecture', () => {
   });
 });
 
+describe('7. Coût, délai et journal du second appel', () => {
+  test('7.1 le coût du premier appel est noté AVANT le second', async () => {
+    const suite = [];
+    const c = faux({ ...BASE }, identite({}));
+    const client = { completer: (d) => { suite.push('appel'); return c.completer(d); } };
+    await lireFacture({ fichier: { nom: 'f.pdf', octets: pdf({ texte: TEXTE, image: true }) }, client, espace: ESPACE, noterAppels: async (a) => { suite.push(`note:${a.map((x) => x.etape)}`); } });
+    assert.deepEqual(suite, ['appel', 'note:lecture', 'appel']);
+  });
+  test('7.2 à l\'écran, le second appel a un délai court : la somme reste loin des 120 s', async () => {
+    const c = faux({ ...BASE }, identite({}));
+    await lireFacture({ fichier: { nom: 'f.pdf', octets: pdf({ texte: TEXTE, image: true }) }, client: c, espace: ESPACE, delais: DELAIS_IA_ECRAN });
+    assert.equal(c.vus[1].delaiMs, DELAIS_IA_ECRAN.identite);
+    const d = DELAIS_IA_ECRAN;
+    assert.ok(d.controle + DELAI_LECTURE_PDF_MS + d.principal + d.identite + ANNUAIRE_ECRAN.delaiMs <= 90_000);
+  });
+  test('7.3 un échec du second appel est signalé par un code seul, sans rien de la facture', async () => {
+    for (const [reponse, code] of [[Object.assign(new Error('Fournisseur Exemple'), { statut: 429 }), 'identite_echec_429'], [new Error('panne'), 'identite_echec_appel'], ['texte', 'identite_echec_reponse']]) {
+      const codes = [];
+      await lireFacture({ fichier: { nom: 'f.pdf', octets: pdf({ texte: TEXTE, image: true }) }, client: faux({ ...BASE }, reponse), espace: ESPACE, signaler: (x) => codes.push(x) });
+      assert.deepEqual(codes, [code]);
+    }
+  });
+  test('7.4 la routine écrit ce code au journal', async () => {
+    const lignes = [];
+    await lireParLaRoutine(faux({ ...BASE }, new Error('panne')), async () => assert.fail('annuaire'), (e) => lignes.push(e));
+    assert.ok(lignes.some((e) => e.code === 'identite_echec_appel' && e.statut === 'erreur'));
+  });
+});
+
 describe('5. Pas de doublon avec le secours', () => {
   test('5.1 si le secours a déjà lu le fichier (le principal a échoué), pas de troisième appel', async () => {
     const c = faux({ ...BASE, numero: null }, { ...BASE });
@@ -133,22 +188,9 @@ describe('5. Pas de doublon avec le secours', () => {
 });
 
 describe('6. L\'annuaire officiel reçoit le numéro retrouvé', () => {
-  const lireParLaRoutine = async (client, chercherEntreprise) => {
-    const ecrits = [];
-    const cx = { interroger: async (sql, v) => {
-      if (/pg_try_advisory/.test(sql)) return { rows: [{ pris: true }] };
-      if (/as lue/.test(sql)) return { rows: [{ lue: false }] };
-      if (/statut_de_facture\(\$1\)/.test(sql)) return { rows: [{ statut: 'a_valider' }] };
-      if (/insert into public\.factures_scans/.test(sql)) ecrits.push(v);
-      return { rows: [] };
-    }, liberer() {} };
-    const s = creerServiceLecture({ lireConfiguration: async () => ({ espace: 'esp-a', bucket: 'b' }), ouvrirConnexion: async () => cx, stockage: { lire: async () => ({ contenu: Buffer.from(pdf({ texte: TEXTE, image: true })) }) }, lireSecret: async () => 'x', chercherEntreprise });
-    const r = await s.traiter({ espace: 'esp-a', bucket: 'b' }, { id: 's1', facture_id: 'f1', fichier_path: 'courrier/x', piece_jointe: 'x' }, client, 'planifie');
-    return { r, extraction: JSON.parse(ecrits.at(-1)[11]) };
-  };
   test('6.1 le SIRET lu dans l\'image est celui que l\'annuaire reçoit, et le résultat est rangé', async () => {
     const vus = [];
-    const c = faux({ ...BASE }, identite({ siret: SIRET_FOURNISSEUR }));
+    const c = faux({ ...BASE }, identite({ nom: 'Fournisseur Exemple', siret: SIRET_FOURNISSEUR }));
     const { r, extraction } = await lireParLaRoutine(c, async (n) => { vus.push(n); return { disponible: true, trouve: true, actif: true, nom: 'MATERIAUX EXEMPLE' }; });
     assert.deepEqual([r.resultat, vus, c.vus.length], ['lue', [SIRET_FOURNISSEUR], 2]);
     assert.deepEqual(extraction.annuaire, { interroge: true, disponible: true, trouve: true, actif: true, denomination: 'MATERIAUX EXEMPLE' });

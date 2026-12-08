@@ -61,7 +61,7 @@ export const BUDGET_ROUTINE_MS = 120_000;
  */
 export const DELAIS_IA_ROUTINE = Object.freeze({ controle: 10_000, principal: 120_000, secours: 200_000, seul: 300_000 });
 export const ANNUAIRE_ECRAN = Object.freeze({ essais: 1, delaiMs: 4_000 });
-export const DELAIS_IA_ECRAN = Object.freeze({ controle: 5_000, principal: 35_000, secours: 55_000, seul: 90_000 });
+export const DELAIS_IA_ECRAN = Object.freeze({ controle: 5_000, principal: 35_000, secours: 55_000, seul: 90_000, identite: 20_000 });
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const objetSimple = (v) => v !== null && typeof v === 'object' && !Array.isArray(v) && !Buffer.isBuffer(v);
 /** Erreurs de Postgres qui veulent dire « la 058 n'est pas appliquée » : table absente, rôle absent, droit de prendre le rôle absent. */
@@ -330,7 +330,8 @@ export function creerServiceLecture({
       if (!lu) {
         const f = await stockage.lire(config.bucket, `factures/${scan.fichier_path}`);
         if (!f || !f.contenu || f.contenu.length === 0) throw new ErreurIaTransitoire('fichier introuvable', []);
-        lu = await lireFacture({ fichier: { nom: 'facture.pdf', octets: new Uint8Array(f.contenu) }, modele, modeleSecours, delais, client, espace: await identiteEspace(), noterAppels });
+        lu = await lireFacture({ fichier: { nom: 'facture.pdf', octets: new Uint8Array(f.contenu) }, modele, modeleSecours, delais, client, espace: await identiteEspace(), noterAppels,
+          signaler: (code) => journal({ action: 'lecture_planifiee', statut: 'erreur', code }) });
       }
     } catch (e) {
       if (!(e instanceof ErreurIaTransitoire)) throw e;

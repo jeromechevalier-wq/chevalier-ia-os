@@ -270,7 +270,7 @@ async function lireAvecSecours({ juger, modele, modeleSecours, delais, etape, no
  * Un PDF à plusieurs documents (lecture par code) : les suivants sont dans `autres` [{ scan, lignes, avertissements }].
  * `modele` vide : lève une Error claire (la lecture est refusée, voir MODELE_LECTURE_FACTURES).
  */
-export async function lireFacture({ fichier, modele = MODELE_LECTURE_FACTURES, modeleSecours = MODELE_SECOURS_FACTURES, delais = null, client, espace = null, noterAppels = null }) {
+export async function lireFacture({ fichier, modele = MODELE_LECTURE_FACTURES, modeleSecours = MODELE_SECOURS_FACTURES, delais = null, client, espace = null, noterAppels = null, signaler = () => {} }) {
   const appels = [];
   if (typeof modele !== 'string' || !modele.trim()) throw new Error('Modèle de lecture non choisi : la lecture automatique des factures est refusée.');
   const tri = await analyserFichier({ nom: fichier.nom, octets: fichier.octets });
@@ -316,7 +316,7 @@ export async function lireFacture({ fichier, modele = MODELE_LECTURE_FACTURES, m
   const forme = mettreEnForme(json, { espace });
   if (lectureVide(forme)) return { ok: false, erreur: 'Lecture impossible : rien de lisible sur la facture.', format: tri.format, appels, secours };
   // Un PDF texte sans SIRET ni SIREN du fournisseur et AVEC une image en première page (ou image non détectable) : le modèle qui lit les images regarde l'en-tête. Jamais si le secours a déjà lu le fichier.
-  if (tri.format === FORMATS.PDF_TEXTE && !secours && tri.images !== false) await completerIdentite({ forme, commun, delais, espace, avertissements });
+  if (tri.format === FORMATS.PDF_TEXTE && !secours && tri.images !== false) await completerIdentite({ forme, commun, delais, espace, avertissements, signaler });
   if (forme.scan.montant_ht !== null && lignesFausses(forme.lignes, forme.scan.montant_ht)) avertissements.push('somme_lignes_differente_ht');
   noter(forme, { avertissements, regle, lecture: 'ia' });
   return { ok: true, format: tri.format, ...forme, autres: [], appels, avertissements, secours, regle_fournisseur: regle?.id ?? null };
@@ -324,19 +324,22 @@ export async function lireFacture({ fichier, modele = MODELE_LECTURE_FACTURES, m
 
 /**
  * Complète l'IDENTITÉ du fournisseur (SIRET, SIREN, et nom ou adresse s'ils manquent) par un second appel au modèle de secours, qui lit les images. Ne touche ni aux montants, ni au numéro, ni à la date, ni aux lignes.
- * Mêmes garde-fous que `mettreEnForme` : un SIRET (ou SIREN) n'est gardé que si sa clé de contrôle est juste et s'il n'est pas celui du client ; un nom égal à celui du client est ignoré.
- * Un échec de cet appel (réseau, délai, refus, réponse illisible) ne fait pas rater la lecture. Son coût est dans `appels`, comme celui des autres. `forme` est modifié sur place.
+ * Mêmes garde-fous que `mettreEnForme` : un SIRET (ou SIREN) n'est gardé que si sa clé de contrôle est juste et s'il n'est pas celui du client. Un nom égal à celui du client fait ignorer TOUTE la réponse. Deux noms (texte et image) qui ne concordent pas (logo d'affactureur, de transporteur,
+ * de certificateur) : ni numéro ni adresse. Sans aucun SIREN du client connu, la concordance des deux noms est exigée.
+ * Un échec de cet appel (réseau, délai, refus, réponse illisible) ne fait pas rater la lecture : il est signalé par un code seul (`signaler`). Son coût est dans `appels`, comme celui des autres. `forme` est modifié sur place.
  */
-async function completerIdentite({ forme, commun, delais, espace, avertissements }) {
+async function completerIdentite({ forme, commun, delais, espace, avertissements, signaler }) {
   const ex = forme.scan.extraction;
   if (ex.fournisseur.siret || ex.fournisseur.siren) return;
   const consigne = ex.destinataire.nom ? `${CONSIGNE_IDENTITE}\nLe client de cette facture est (d'après une première lecture) : ${ex.destinataire.nom}.` : CONSIGNE_IDENTITE;
+  // Le coût du premier appel est noté AVANT de lancer le second (une fonction coupée pendant celui-ci ne le perd pas).
+  if (commun.noterAppels && commun.appels.length) await commun.noterAppels(commun.appels);
   let json;
   try {
-    json = await lireParIA({ ...commun, consigne, modele: commun.modeleSecours, moteurPdf: MOTEUR_PDF_NATIF, extra: EXTRA_SECOURS, delaiMs: delais?.secours, etape: 'identite_secours' });
-  } catch { return; }
+    json = await lireParIA({ ...commun, consigne, modele: commun.modeleSecours, moteurPdf: MOTEUR_PDF_NATIF, extra: EXTRA_SECOURS, delaiMs: delais?.identite ?? delais?.secours, etape: 'identite_secours' });
+  } catch (e) { signaler(`identite_echec_${Number.isInteger(e?.statut) ? e.statut : 'appel'}`); return; }
   const lu = json && json !== COUPEE && json.fournisseur && typeof json.fournisseur === 'object' ? json.fournisseur : null;
-  if (!lu) return;
+  if (!lu) { signaler('identite_echec_reponse'); return; }
   const sirenEspace = chiffresDe(espace?.siren) || chiffresDe(espace?.siret).slice(0, 9);
   const sirensClient = [ex.destinataire.siren, sirenEspace].filter(Boolean);
   const siret = chiffresDe(lu.siret); const siren = chiffresDe(lu.siren) || siret.slice(0, 9);
@@ -345,12 +348,15 @@ async function completerIdentite({ forme, commun, delais, espace, avertissements
   else if (sirenJuste(siren) && !sirensClient.includes(siren)) numero = { siret: null, siren };
   const nomsClient = [...(espace?.noms ?? []), ex.destinataire.nom].filter(Boolean);
   const nom = texteSur(lu.nom, 200);
-  const nomBon = nom !== null && !nomsClient.some((n) => memeNom(nom, n)) ? nom : null;
-  const adresse = texteSur(lu.adresse, 300);
+  if (nom !== null && nomsClient.some((n) => memeNom(nom, n))) return;
   const f = ex.fournisseur;
+  const deuxNoms = nom !== null && f.nom !== null;
+  const concordent = deuxNoms && memeNom(nom, f.nom);
+  if (!concordent && (deuxNoms || !sirensClient.length)) return;
+  const adresse = texteSur(lu.adresse, 300);
   const avant = JSON.stringify(f);
   if (numero) { f.siret = numero.siret; f.siren = numero.siren; }
-  if (!f.nom && nomBon) { f.nom = nomBon; forme.scan.fournisseur = nomBon; }
+  if (!f.nom && nom) { f.nom = nom; forme.scan.fournisseur = nom; }
   if (!f.adresse && adresse) f.adresse = adresse;
   if (JSON.stringify(f) !== avant) avertissements.push('identite_completee_par_image');
 }

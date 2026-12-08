@@ -73,6 +73,11 @@ describe('Vérification 2 : SIRET du fournisseur', () => {
     expect(controleSiret(x).etat).toBe('alerte')
   })
   test('rouge : la lecture avait pris le destinataire pour le fournisseur', () => expect(controleSiret(extr({ fournisseur: { ...vide }, avertissements: ['fournisseur_est_le_client'] })).phrase).toBe(tousLesControles.PHRASE_FOURNISSEUR_ECARTE))
+  test('un numéro relu sur l’image est à vérifier (orange, jamais vert)', () => {
+    const c = controleSiret(extr({ avertissements: ['identite_completee_par_image'] }))
+    expect(c.etat).toBe('alerte')
+    expect(c.phrase.endsWith('SIRET relu sur l’image : à vérifier')).toBe(true)
+  })
   test('R4 fournisseur renseigné : contrôle normal, plus de « à compléter »', () => {
     const x = extr({ avertissements: ['fournisseur_est_le_client'] })
     expect(controleSiret(x, false, 'Fournisseur Saisi').etat).toBe('ok')
