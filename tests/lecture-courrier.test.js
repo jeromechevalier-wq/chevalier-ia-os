@@ -51,6 +51,21 @@ describe('PR 7b : l\'action de l\'écran', () => {
     assert.equal(interdite.touche, 0, 'ni configuration lue ni base ouverte');
   });
 
+  test('070 « relire » : réservée à l\'administrateur par l\'écran ; client éditeur, lecteur, bot et assistants refusés AVANT la base ; seul `true` est accepté', async () => {
+    const s = creerServiceLecture({ lireConfiguration: lireConfigurationInterdite, ouvrirConnexion: ouvrirInterdite, stockage: { lire: async () => null }, lireSecret: async () => 'x', comptesRelecture: ['admin@exemple.test'] });
+    const demande = { action: ACTION, fiche_id: FICHE, relire: true };
+    for (const email of ['editeur@exemple.test', 'lecteur@exemple.test', 'bot@exemple.test']) {
+      await assert.rejects(s.executer({ voie: 'navigateur', email }, demande), (e) => e.statut === 403 && e.code === 'relecture_reservee', email);
+    }
+    for (const voie of ['n8n', 'assistant', 'assistant_claude', 'assistant_chatgpt', 'robot_lecture']) {
+      await assert.rejects(s.executer({ voie, email: 'admin@exemple.test' }, demande), (e) => e.code === 'voie_refusee', voie);
+    }
+    await assert.rejects(serviceInterdit().executer({ voie: 'navigateur', email: 'admin@exemple.test' }, demande), (e) => e.code === 'relecture_reservee', 'liste vide = personne');
+    for (const relire of [false, 'oui', 1]) await assert.rejects(s.executer({ voie: 'navigateur', email: 'admin@exemple.test' }, { ...demande, relire }), (e) => e.statut === 400);
+    assert.equal(interdite.touche, 0);
+    assert.match(lire('functions/src/index.js'), /comptesRelecture: COMPTES_BASE/);
+  });
+
   test('7b.13 ce n\'est pas un outil MCP, et ni « Valider » (tri) ni la porte d\'Achats n\'appellent la lecture', () => {
     const dossiers = ['functions/src/mcp', 'functions/src/base/assistant-achats.js', 'functions/src/base/assistant-courrier.js'];
     const tous = [];

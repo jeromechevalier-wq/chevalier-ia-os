@@ -171,8 +171,8 @@ begin
   -- Rattachée à une AUTRE fiche que celle du scan lu : refusé ; sans fiche : refusé (le déclencheur en créerait une).
   perform pg_temp.doit_echouer(format('insert into public.factures_scans (source_nom, source_ref, facture_id) values (''lecture:courrier'', ''%s/2'', %L)', v_scan, gen_random_uuid()), 'reflet_robot_seulement');
   perform pg_temp.doit_echouer(format('insert into public.factures_scans (source_nom, source_ref) values (''lecture:courrier'', ''%s/2'')', v_scan), 'reflet_robot_seulement');
-  -- Aucun expéditeur (D37), aucun lien vers l'ancienne table des courriels : ces colonnes ne lui sont pas données (email_expediteur, email_message_id, courriel_id, clés calculées).
-  perform pg_temp.doit_echouer(format('insert into public.factures_scans (source_nom, source_ref, facture_id, email_expediteur) values (''lecture:courrier'', ''%s/2'', %L, ''x@exemple.test'')', v_scan, v_fiche), 'MESSAGE:permission denied');
+  -- Aucun expéditeur (D37) sur un scan de lecture, aucun lien vers l'ancienne table des courriels. Depuis la 070 le droit sur ces trois colonnes existe (la relecture recopie le scan affiché) : c'est le cadenas qui refuse.
+  perform pg_temp.doit_echouer(format('insert into public.factures_scans (source_nom, source_ref, facture_id, email_expediteur) values (''lecture:courrier'', ''%s/2'', %L, ''x@exemple.test'')', v_scan, v_fiche), 'reflet_robot_seulement');
   -- Modifier ou supprimer un scan : refusé (ajout seul, et aucun droit).
   perform pg_temp.doit_echouer('update public.factures_scans set numero = ''X''', null);
   perform pg_temp.doit_echouer('delete from public.factures_scans', null);
@@ -208,7 +208,8 @@ create or replace function pg_temp.droits_lecture_attendus() returns text langua
       ('lignes_facture', 'SELECT'), ('lignes_facture_lues', 'SELECT'), ('lignes_facture_articles', 'SELECT')) v(t, d)
     -- colonnes (le droit sur une colonne rend aussi « vrai » à has_table_privilege seulement s'il couvre toute la table : ils n'y sont donc pas)
     union all select 'colonne:factures_scans.' || c || ':INSERT' from unnest(array['source_nom', 'source_ref', 'facture_id', 'fichier_path', 'piece_jointe', 'fournisseur', 'numero',
-      'date_facture', 'montant_ht', 'montant_tva', 'montant_ttc', 'type_document', 'extraction', 'extraction_erreur']) c
+      'date_facture', 'montant_ht', 'montant_tva', 'montant_ttc', 'type_document', 'extraction', 'extraction_erreur',
+      'courriel_id', 'email_message_id', 'email_expediteur']) c   -- les trois derniers : 070 (la relecture recopie le scan affiché)
     union all select 'colonne:factures_lectures_courrier.' || c || ':INSERT' from unnest(array['scan_id', 'essai', 'geste']) c
     union all select 'colonne:factures_identite.' || c || ':UPDATE' from unnest(array['fournisseur_siren', 'numero_normalise']) c
     -- 069 : la fiche d'un document suivant du même fichier (ces deux colonnes seulement), et le repère lu par le serveur
@@ -224,7 +225,7 @@ create or replace function pg_temp.droits_lecture_attendus() returns text langua
       'par_ou_courant()', 'socle_par_ou()', 'socle_id_fige()', 'journal_qui_verifie()', 'qui_verifie()',
       -- ce que traverse l'écriture du scan et des lignes
       'est_source_nom_valide(text)', 'cles_facture(jsonb,text)', 'luhn_valide(text)', 'cles_lues_facture(uuid)', 'factures_recaler_cles(uuid)', 'statut_de_facture(uuid)',
-      'lecture_plusieurs_documents()', 'remplacer_lignes_facture(uuid,jsonb,text,uuid)', 'normaliser_texte(text)', 'normaliser_unite(text)', 'journaliser_modification(text,uuid,text,text,uuid,jsonb,jsonb)']) f) s
+      'lecture_plusieurs_documents()', 'relecture_factures()', 'remplacer_lignes_facture(uuid,jsonb,text,uuid)', 'normaliser_texte(text)', 'normaliser_unite(text)', 'journaliser_modification(text,uuid,text,text,uuid,jsonb,jsonb)']) f) s
 $$;
 do $$
 declare v_en_trop text; v_manque text;

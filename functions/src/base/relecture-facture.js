@@ -1,0 +1,109 @@
+// RELIRE une facture « À valider » avec le moteur actuel, pour récupérer ses numéros de BL et les prix imprimés qu'une lecture plus ancienne n'a pas relevés (migration 070, 08/12/2026).
+// Seule la lecture PAR CODE relève ces informations : aucun appel à l'IA n'est fait ici (aucun coût, aucune clé lue).
+// Rien n'est supprimé ni modifié : un scan « relecture:facture » est AJOUTÉ, copie exacte du scan affiché (montants, fournisseur, expéditeur, fichier), son `extraction` complétée des seuls relevés.
+// Les lignes, la décision, l'agence et le chantier ne sont jamais écrits. La base refait ces contrôles (cadenas de factures_scans, 070).
+import { ErreurPorte } from './porte-requetes.js';
+
+export const SOURCE_RELECTURE = 'relecture:facture';
+/** Les seules clés de l'analyse qu'une relecture pose ou remplace (la même liste que la migration 070). */
+export const CLES_RELEVEES = Object.freeze(['bons', 'prix_catalogue', 'eco_unitaires', 'lignes_lues', 'regle_fournisseur', 'relecture']);
+
+export const REFUS_RELECTURE = Object.freeze({
+  pas_installee: [503, 'relecture_pas_installee', 'La relecture n\'est pas encore installée dans la base.'],
+  introuvable: [404, 'fiche_introuvable', 'Facture introuvable.'],
+  archivee: [409, 'facture_archivee', 'Facture archivée : elle n\'est pas relue.'],
+  decidee: [409, 'facture_decidee', 'Seule une facture « À valider » peut être relue.'],
+  corrigee: [409, 'facture_corrigee', 'Facture corrigée à la main : elle n\'est pas relue.'],
+  pas_lue: [409, 'facture_pas_lue', 'Cette facture n\'a pas encore de lecture ou de lignes à compléter.'],
+  fichier: [409, 'fichier_introuvable', 'Le PDF de cette facture est introuvable.'],
+  rien: [409, 'rien_a_ajouter', 'Rien à ajouter : la lecture actuelle ne relève ni numéro de BL ni prix imprimé de plus.'],
+  differente: [409, 'lecture_differente', 'La nouvelle lecture ne colle pas (total, nombre de lignes ou montant d\'une ligne) : rien n\'a été écrit.'],
+  changee: [409, 'facture_changee', 'La facture a changé pendant la relecture : rien n\'a été écrit.'],
+});
+const refus = (cle) => new ErreurPorte(...REFUS_RELECTURE[cle]);
+
+const SQL_INSTALLEE = 'select to_regprocedure(\'public.relecture_factures()\') is not null as ok';
+const SQL_VERROU = 'select pg_advisory_xact_lock(hashtextextended($1, 0))';
+const SQL_ETAT = 'select i.archive_le is not null as archivee, public.statut_de_facture(i.id) as statut, '
+  + 'exists (select 1 from public.factures_corrections c where c.facture_id = i.id and c.archive_le is null) as corrigee '
+  + 'from public.factures_identite i where i.id = $1';
+const SQL_SCAN_AFFICHE = 'select s.id, s.fichier_path, s.numero, s.montant_ht, s.montant_ttc, s.type_document, s.extraction from public.factures_scans s where s.facture_id = $1 order by s.rang desc limit 1';
+const SQL_LIGNES_EN_COURS = 'select l."position", l.montant_ht from public.lignes_facture l where l.facture_id = $1 order by l."position"';
+// Tout vient du scan affiché, sauf la référence et l'analyse : rien n'est retapé.
+const SQL_COPIE = 'insert into public.factures_scans (source_nom, source_ref, facture_id, courriel_id, email_message_id, email_expediteur, piece_jointe, fichier_path, fournisseur, numero, date_facture, '
+  + 'montant_ht, montant_tva, montant_ttc, type_document, extraction, extraction_erreur) '
+  + `select '${SOURCE_RELECTURE}', $1, s.facture_id, s.courriel_id, s.email_message_id, s.email_expediteur, s.piece_jointe, s.fichier_path, s.fournisseur, s.numero, s.date_facture, `
+  + 's.montant_ht, s.montant_tva, s.montant_ttc, s.type_document, $2::jsonb, s.extraction_erreur from public.factures_scans s where s.id = $3 returning id';
+const SQL_JOURNAL = 'select public.journaliser_modification(\'factures_scans\', $1, \'creation\', $2, null, $3::jsonb, $4::jsonb)';
+
+const centimes = (v) => (v === null || v === undefined || v === '' ? null : Math.round(Number(v) * 100));
+const memeMontant = (a, b) => centimes(a) !== null && centimes(a) === centimes(b);
+const numeroNu = (v) => String(v ?? '').toUpperCase().replace(/[^A-Z0-9]/g, '');
+
+/** La lecture colle-t-elle à la facture enregistrée : numéro, type, totaux HT et TTC, nombre de lignes et montant HT à chaque position. */
+export function colle({ scan, lignes }, affiche, enregistrees) {
+  if (affiche.numero && numeroNu(scan.numero) !== numeroNu(affiche.numero)) return false;
+  if (scan.type_document !== affiche.type_document) return false;
+  if (!memeMontant(scan.montant_ht, affiche.montant_ht) || !memeMontant(scan.montant_ttc, affiche.montant_ttc)) return false;
+  return lignes.length === enregistrees.length && enregistrees.every((l, i) => Number(l.position) === i + 1 && centimes(l.montant_ht) === centimes(lignes[i].montant_ht));
+}
+
+const canonique = (v) => JSON.stringify(v, (_, x) => (x && typeof x === 'object' && !Array.isArray(x) ? Object.fromEntries(Object.entries(x).sort(([a], [b]) => (a < b ? -1 : 1))) : x));
+
+/** L'analyse complétée : l'ancienne, ses relevés remplacés par les nouveaux. Rend null si les relevés n'apportent rien. */
+export function completer(ancienne, nouvelle, { le, scan }) {
+  if (!nouvelle?.lignes_lues || !['bons', 'prix_catalogue', 'eco_unitaires'].some((c) => nouvelle[c])) return null;
+  const releves = ['bons', 'prix_catalogue', 'eco_unitaires', 'lignes_lues'];
+  const choisir = (x) => canonique(Object.fromEntries(releves.filter((c) => x[c] !== undefined).map((c) => [c, x[c]])));
+  if (choisir(ancienne) === choisir(nouvelle)) return null;
+  const sortie = Object.fromEntries(Object.entries(ancienne).filter(([c]) => !releves.includes(c)));
+  for (const c of releves) if (nouvelle[c] !== undefined) sortie[c] = nouvelle[c];
+  return { ...sortie, regle_fournisseur: nouvelle.regle_fournisseur ?? ancienne.regle_fournisseur ?? null, relecture: { le, scan } };
+}
+
+/**
+ * Relit UNE facture. `qui` : l'e-mail vérifié de la personne (le service a déjà contrôlé qu'elle en a le droit). Lève ErreurPorte (REFUS_RELECTURE) sans rien écrire.
+ * Rend { bons } : le nombre de bons de livraison désormais rangés.
+ */
+export async function relireFacture({ lireFacture, acces, robot, config, factureId, qui, stockage, modele, modeleSecours, espace, maintenant = Date.now }) {
+  const etat = async (cx) => {
+    const e = (await cx.interroger(SQL_ETAT, [factureId])).rows[0];
+    if (!e) throw refus('introuvable');
+    if (e.archivee) throw refus('archivee');
+    if (e.statut !== 'a_valider') throw refus('decidee');
+    if (e.corrigee) throw refus('corrigee');
+    const scan = (await cx.interroger(SQL_SCAN_AFFICHE, [factureId])).rows[0];
+    const lignes = (await cx.interroger(SQL_LIGNES_EN_COURS, [factureId])).rows;
+    const analyse = scan?.extraction;
+    if (!analyse || typeof analyse !== 'object' || Array.isArray(analyse) || !scan.fichier_path || !lignes.length) throw refus('pas_lue');
+    return { scan, lignes };
+  };
+
+  const avant = await acces.dansTransaction(config, robot, true, async (cx) => {
+    if (!(await cx.interroger(SQL_INSTALLEE)).rows[0]?.ok) throw refus('pas_installee');
+    return etat(cx);
+  });
+
+  // Hors de toute transaction. Le client d'IA est une porte fermée : tout ce qui demanderait l'IA échoue, sans rien coûter.
+  const fichier = await stockage.lire(config.bucket, `factures/${avant.scan.fichier_path}`);
+  if (!fichier?.contenu?.length) throw refus('fichier');
+  const client = { completer: async () => { throw new Error('sans IA'); } };
+  let lu = null;
+  try { lu = await lireFacture({ fichier: { nom: 'facture.pdf', octets: new Uint8Array(fichier.contenu) }, modele, modeleSecours, client, espace }); } catch { /* seule l'IA saurait lire */ }
+  if (!lu?.ok) throw refus('rien');
+  const documents = [lu, ...(lu.autres ?? [])].filter((d) => d.scan.extraction.lecture === 'code');
+  if (!documents.length) throw refus('rien');
+  const document = documents.find((d) => colle(d, avant.scan, avant.lignes));
+  if (!document) throw refus('differente');
+  const analyse = completer(avant.scan.extraction, document.scan.extraction, { le: new Date(maintenant()).toISOString(), scan: avant.scan.id });
+  if (!analyse) throw refus('rien');
+
+  return acces.dansTransaction(config, robot, false, async (cx) => {
+    await cx.interroger(SQL_VERROU, [`relecture:${config.espace}:${factureId}`]);
+    const apres = await etat(cx);
+    if (apres.scan.id !== avant.scan.id || !colle(document, apres.scan, apres.lignes)) throw refus('changee');
+    const id = (await cx.interroger(SQL_COPIE, [`${factureId}/${apres.scan.id}`, JSON.stringify(analyse), apres.scan.id])).rows[0].id;
+    await cx.interroger(SQL_JOURNAL, [id, qui, JSON.stringify({ scan: apres.scan.id }), JSON.stringify({ relecture_de: factureId, demandee_par_ou: 'ecran', bons: analyse.bons?.length ?? 0 })]);
+    return { bons: analyse.bons?.length ?? 0 };
+  });
+}
