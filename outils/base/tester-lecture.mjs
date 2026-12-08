@@ -222,7 +222,7 @@ try {
       const contexte = `select set_config('app.espace_id', '${espace}', false), set_config('app.utilisateur', 'n8n', false), set_config('app.par_ou', 'n8n', false); set role robot_reflets;`;
       const fiche = admin(`${contexte}
         insert into public.factures_scans (source_nom, source_ref, email_message_id, email_expediteur, fichier_path, fournisseur, numero, date_facture, montant_ht, montant_tva, montant_ttc, extraction)
-        values ('courriel', '${chemin}', '<${numero}@exemple.test>', 'compta@exemple.test', '${chemin}', 'Fournisseur Inventé', '${numero}', '2026-04-30', ${ht}, 20, 120, '{"iban": null, "garde": "oui"}') returning facture_id;`);
+        values ('courriel', '${chemin}', '<${numero}@exemple.test>', 'compta@exemple.test', '${chemin}', 'Fournisseur Inventé', '${numero}', '2026-04-30', ${ht}, 20, 120, '{"iban": null, "garde": "oui", "eco_unitaires": {"1": 0.5}}') returning facture_id;`);
       admin(`${contexte} select public.remplacer_lignes_facture('${fiche}', '[{"designation": "SAC INVENTE", "quantite": 10, "montant_ht": ${ligne}}]'::jsonb, 'n8n');`);
       return fiche;
     };
@@ -244,6 +244,7 @@ try {
     assert.equal(admin(`select to_jsonb(s)::text from public.factures_scans s where facture_id = '${f}' and source_nom = 'courriel'`), ancien, 'l\'ancienne analyse est conservée');
     assert.equal(admin(`select (extraction -> 'bons' -> 0 ->> 'numero') || '|' || (extraction ->> 'garde') || '|' || par_ou from public.factures_scans where facture_id = '${f}' and source_nom = 'relecture:facture'`), '5550-001|oui|robot:lecture');
     assert.equal(admin(`select qui || '|' || par_ou from public.journal_modifications where table_nom = 'factures_scans' and apres ->> 'relecture_de' = '${f}'`), 'admin@exemple.test|robot:lecture', 'journal : qui, par où');
+    assert.equal(admin(`select (extraction -> 'eco_unitaires' ->> '1') || '|' || (extraction -> 'lignes_lues')::text from public.factures_scans where facture_id = '${f}' and source_nom = 'relecture:facture'`), '0.5|[100]', 'un relevé ancien absent de la nouvelle lecture est gardé');
     assert.equal(coutsDe(f), 0); assert.equal(ia.appels + (ia.controles - controles), 0, 'aucune IA');
     await refuse(f, 'rien_a_ajouter');
 
@@ -264,16 +265,37 @@ try {
     await refuse(corrigee, 'facture_corrigee');
     await refuse(randomUUID(), 'fiche_introuvable');
 
-    // La base seule refuse qu'une relecture change un montant, ou une clé de l'analyse hors des relevés, ou vise une facture décidée.
+    // Le cadenas seul, sous robot_lecture : chaque écart est refusé ; la copie exacte est acceptée.
+    const COLONNES = ['source_ref', 'facture_id', 'courriel_id', 'email_message_id', 'email_expediteur', 'piece_jointe', 'fichier_path', 'fournisseur', 'numero', 'date_facture', 'montant_ht', 'montant_tva', 'montant_ttc', 'type_document', 'extraction'];
+    const forcer = (fiche, change = {}, { premier = false, role = 'robot_lecture' } = {}) => psql('plan', ['-At'], `select set_config('app.espace_id', '${espace}', false), set_config('app.utilisateur', 'robot:lecture', false), set_config('app.par_ou', 'robot:lecture', false); set role ${role};
+      insert into public.factures_scans (source_nom, ${COLONNES.join(', ')})
+      select 'relecture:facture', ${COLONNES.map((c) => change[c] ?? (c === 'source_ref' ? "s.facture_id || '/' || s.id" : `s.${c}`)).join(', ')}
+        from public.factures_scans s where s.facture_id = '${fiche}' order by s.rang ${premier ? 'asc' : 'desc'} limit 1;`);
+    const refusee = (r, quoi) => assert.match(r.stderr, /compléter le scan affiché/, quoi);
     const g = ancienne('900000107');
-    const forcer = (fiche, montant, extraction) => psql('plan', ['-At'], `select set_config('app.espace_id', '${espace}', false), set_config('app.utilisateur', 'robot:lecture', false), set_config('app.par_ou', 'robot:lecture', false); set role robot_lecture;
-      insert into public.factures_scans (source_nom, source_ref, facture_id, email_message_id, email_expediteur, piece_jointe, fichier_path, fournisseur, numero, date_facture, montant_ht, montant_tva, montant_ttc, type_document, extraction)
-      select 'relecture:facture', s.facture_id || '/' || s.id, s.facture_id, s.email_message_id, s.email_expediteur, s.piece_jointe, s.fichier_path, s.fournisseur, s.numero, s.date_facture, ${montant}, s.montant_tva, s.montant_ttc, s.type_document, ${extraction}
-        from public.factures_scans s where s.facture_id = '${fiche}';`);
-    assert.match(forcer(g, '1', 's.extraction').stderr, /compléter le scan affiché/);
-    assert.match(forcer(g, 's.montant_ht', 's.extraction || \'{"garde": "non"}\'').stderr, /compléter le scan affiché/);
-    assert.match(forcer(decidee, 's.montant_ht', 's.extraction').stderr, /compléter le scan affiché/);
+    refusee(forcer(g, { montant_ht: '1' }), 'montant');
+    refusee(forcer(g, { email_expediteur: "'autre@exemple.test'" }), 'expéditeur');
+    refusee(forcer(g, { email_message_id: "'<autre@exemple.test>'" }), 'identifiant du message');
+    refusee(forcer(g, { courriel_id: 'gen_random_uuid()' }), 'courriel');
+    refusee(forcer(g, { extraction: `s.extraction || '{"garde": "non"}'` }), 'clé hors relevés');
+    refusee(forcer(g, { extraction: `'[1]'::jsonb` }), 'analyse qui n\'est pas un objet');
+    refusee(forcer(g, { source_ref: `'${f}/' || s.id` }), 'référence d\'une autre fiche');
+    refusee(forcer(decidee), 'facture décidée');
+    const h = ancienne('900000108');
+    admin(`set session_replication_role = replica; update public.factures_identite set archive_le = now(), archive_par = 'lea@exemple.test' where id = '${h}'; select 1`);
+    refusee(forcer(h), 'facture archivée');
+    refusee(forcer(corrigee), 'facture corrigée');
+    for (const role of ['porte', 'robot_reflets']) {
+      const r = psql('plan', ['-At'], `select set_config('app.espace_id', '${espace}', false), set_config('app.utilisateur', 'lea@exemple.test', false), set_config('app.par_ou', 'ecran', false); set role ${role};
+        insert into public.factures_scans (source_nom, source_ref) values ('relecture:facture', '${g}/${g}');`);
+      assert.match(r.stderr, /ne s'écrit que par le rôle de lecture/, role);
+    }
     assert.equal(scans(g), 1);
+    const accepte = forcer(g);
+    assert.equal(accepte.status, 0, accepte.stderr);
+    assert.equal(scans(g), 2, 'la copie exacte est acceptée');
+    refusee(forcer(g, {}, { premier: true }), 'copie d\'un scan qui n\'est pas le dernier');
+    assert.equal(scans(g), 2);
   });
 
   // ————— 7b.13 : l'écran lance la lecture sans attendre la routine

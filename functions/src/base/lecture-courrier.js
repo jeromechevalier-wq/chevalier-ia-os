@@ -422,12 +422,12 @@ export function creerServiceLecture({
     try { config = await lireConfiguration(); } catch (e) {
       refuser(new ErreurPorte(503, e instanceof ConfigurationAbsente ? 'porte_non_branchee' : 'secret', MESSAGE_PAS_BRANCHEE));
     }
-    if (!modeleChoisi()) refuser(new ErreurPorte(503, 'lecture_non_reglee', MESSAGE_LECTURE_NON_REGLEE));
+    if (!d.relire && !modeleChoisi()) refuser(new ErreurPorte(503, 'lecture_non_reglee', MESSAGE_LECTURE_NON_REGLEE));
 
     if (d.relire) {
       let bilan;
       try {
-        bilan = await relireFacture({ lireFacture, acces, robot: ROBOT, config, factureId: d.fiche_id, qui, stockage, modele, modeleSecours, espace: await identiteEspace(), maintenant });
+        bilan = await relireFacture({ lireFacture, acces, robot: ROBOT, config, factureId: d.fiche_id, qui, stockage, espace: await identiteEspace(), maintenant });
       } catch (e) { refuser(traduire(e)); }
       noter('ok', 'relue');
       return { ok: true, ...bilan };

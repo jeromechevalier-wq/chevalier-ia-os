@@ -3,7 +3,10 @@
 --
 -- Ce que fait ce fichier : le rôle `robot_lecture` peut ajouter un scan « relecture:facture », copie exacte du dernier scan d'une facture « À valider », non archivée et sans correction à la main,
 -- dont seule l'analyse est complétée (bons, prix imprimés). Il peut pour cela recopier l'expéditeur et le courriel du scan copié (trois colonnes de plus à l'ajout).
--- Aucune ligne existante n'est modifiée ni supprimée ; aucune table ni colonne nouvelle. Rejouable. Se rejoue APRÈS 058 et 069 (qui redéfinissent le cadenas).
+-- Aucune ligne existante n'est modifiée ni supprimée ; aucune table ni colonne nouvelle. Rejouable.
+-- Le déclencheur existant des scans (004) recale ensuite les références de la fiche (SIREN, numéro) sur le dernier scan : la copie porte les mêmes que le scan affiché, et le serveur refuse
+-- de relire une fiche dont les références diffèrent de ce scan (la base, elle, ne le contrôle pas).
+-- APRÈS un rejeu de 057, 058 ou 069 (qui redéfinissent le cadenas), REJOUER 070 ENSUITE. Installation : avec l'accord du propriétaire et une sauvegarde avant.
 -- Retour arrière : rejouer 069, « revoke insert (courriel_id, email_message_id, email_expediteur) on public.factures_scans from robot_lecture », « drop function public.relecture_factures() ».
 
 do $$ begin
@@ -43,6 +46,7 @@ begin
     end if;
     -- 070 : la relecture d'une facture « À valider » : la copie exacte du scan affiché, son analyse complétée des seuls relevés (BL, prix imprimés).
     if tg_op = 'INSERT' and new.source_nom = 'relecture:facture' then
+      perform 1 from public.factures_identite i where i.id = new.facture_id for update;
       if new.source_ref ~ '^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$'
          and left(new.source_ref, 36) = new.facture_id::text
          and public.statut_de_facture(new.facture_id) = 'a_valider'
