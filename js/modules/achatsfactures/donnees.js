@@ -83,7 +83,8 @@ export function nomCourtDeFacture(f, fiches, agences, nomsCourts) {
   if (!nomsCourts || nomsCourts.fournisseurs.size === 0) return {};
   const fiche = ficheDeFacture(f, fiches, agences);
   const agence = f.etablissement_id ? agences.find((a) => a.id === f.etablissement_id) : null;
-  const court = (fiche && nomsCourts.fournisseurs.get(fiche.id)) || nomFournisseurParSiren(agence?.siret ?? f.fournisseur_siren, nomsCourts, '') || nomFournisseurParAgence(f.etablissement_id, nomsCourts, '');
+  // Fiche reconnue : SON nom court ou aucun (jamais celui d'un autre fournisseur à la place de son nom). Sans fiche lue : par le SIREN de l'agence, puis par l'agence.
+  const court = fiche ? nomsCourts.fournisseurs.get(fiche.id) : nomFournisseurParSiren(agence?.siret ?? f.fournisseur_siren, nomsCourts, '') || nomFournisseurParAgence(f.etablissement_id, nomsCourts, '');
   return court ? { nom_court_fournisseur: court } : {};
 }
 
