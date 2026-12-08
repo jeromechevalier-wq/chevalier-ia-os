@@ -4,13 +4,15 @@
 -- les fondait en UN article, nommé d'après la première désignation : prix mélangés, fausses hausses.
 --
 -- La règle (reference_utile) : la référence ne compte pas, et la ligne se groupe par désignation et unité, quand, une fois normalisée,
---   a. elle fait UN seul caractère, ou DEUX chiffres ; ou
---   b. le code a été écarté POUR CE FOURNISSEUR (colonne articles_fournisseur.code_fourre_tout) : à la main, après avoir regardé les lignes
---      (scripts/073-candidats.sql les liste). Aucune règle automatique sur les lettres : un code court de 2 ou 3 lettres peut être une vraie référence
---      dont la désignation change à chaque ligne (date, chantier), qui doit rester groupée.
+--   a. elle fait UN ou DEUX CHIFFRES, sauf s'il existe chez ce fournisseur un article qui porte ce code AVEC LA MÊME désignation (il garde sa référence
+--      et continue de recevoir ses lignes) ; ou
+--   b. le code a été écarté POUR CE FOURNISSEUR (colonne articles_fournisseur.code_fourre_tout).
+-- Aucune règle automatique sur les LETTRES, même une seule : ce peut être un vrai produit dont la désignation change à chaque ligne (n° de bon de
+-- livraison, date, chantier). Les lettres s'écartent à la main, après avoir regardé les lignes (scripts/073-candidats.sql, lisible AVANT l'installation).
 -- Écarter un code à la main (compte propriétaire, une transaction, app.espace_id posé) : select public.ecarter_code_fourre_tout('<fournisseur>', '<code>', 'migration');
 --
 -- Les lignes DÉJÀ enregistrées (ecarter_code_fourre_tout, appelée ici pour la règle a) : RIEN n'est effacé.
+--   - à l'installation, seuls les codes d'un ou deux chiffres portés par AU MOINS 3 désignations différentes sont repris ; les autres gardent leur référence ;
 --   - l'ancien article GARDE son identifiant, donc son rapprochement, ses décisions de hausse, ses négociations, ses contestations, son journal et son
 --     nom court ; il devient l'article sans référence de SA désignation ; le code reste écrit dans code_fourre_tout ;
 --   - les lignes d'une autre désignation (ou unité) changent d'article : l'ancien lien est archivé, un nouveau est ajouté ;
@@ -43,27 +45,30 @@ do $$ begin
   end if;
 end $$;
 
--- La référence normalisée si elle désigne un produit, sinon null.
-create or replace function public.reference_utile(p_four uuid, p_ref text) returns text
+-- La référence normalisée si elle désigne le produit de cette ligne, sinon null.
+create or replace function public.reference_utile(p_four uuid, p_ref text, p_designation_normalisee text) returns text
 language sql stable parallel safe
 set search_path = public, pg_temp as $$
   select case
-    when r is null or char_length(r) = 1 or r ~ '^[0-9]{2}$' then null
+    when r is null then null
     when exists (select 1 from public.articles_fournisseur a where a.fournisseur_id = p_four and a.code_fourre_tout = r) then null
+    when r ~ '^[0-9]{1,2}$' and not exists (select 1 from public.articles_fournisseur a
+           where a.fournisseur_id = p_four and a.reference_normalisee = r and a.designation_normalisee = p_designation_normalisee) then null
     else r end
   from (select public.normaliser_reference(p_ref) as r) x
 $$;
-revoke all on function public.reference_utile(uuid, text) from public;
-grant execute on function public.reference_utile(uuid, text) to porte, robot_reflets, indicateurs;
+revoke all on function public.reference_utile(uuid, text, text) from public;
+grant execute on function public.reference_utile(uuid, text, text) to porte, robot_reflets, indicateurs;
 
 -- 005 mot pour mot, deux retouches : reference_utile au lieu de normaliser_reference, et pas de référence écrite sur l'article quand elle ne compte pas.
 create or replace function public.article_pour_ligne(p_four uuid, p_ref_fournisseur text, p_designation text, p_unite text,
                                                      p_designation_normalisee text, p_unite_normalisee text, p_qui text, p_qui_id uuid)
 returns uuid language plpgsql
 set search_path = public, pg_temp as $$
-declare v_ref text := public.reference_utile(p_four, p_ref_fournisseur); v_art uuid;
-  v_ref_ecrite text := case when public.reference_utile(p_four, p_ref_fournisseur) is not null then p_ref_fournisseur end;
+declare v_ref text := public.reference_utile(p_four, p_ref_fournisseur, p_designation_normalisee); v_art uuid;
+  v_ref_ecrite text;
 begin
+  v_ref_ecrite := case when v_ref is not null then p_ref_fournisseur end;
   if v_ref is not null then
     select a.id into v_art from public.articles_fournisseur a where a.fournisseur_id = p_four and a.reference_normalisee = v_ref;
   else
@@ -103,6 +108,10 @@ declare
   v_deplacees jsonb := '[]'::jsonb;
   v_n integer := 0;
 begin
+  if coalesce(current_setting('app.espace_id', true), '') = '' then
+    raise exception 'Code fourre-tout : poser d''abord l''espace (set_config(''app.espace_id'', ''<espace>'', false))'
+      using errcode = 'P0001', detail = 'espace_obligatoire';
+  end if;
   if char_length(btrim(coalesce(p_qui, ''))) = 0 or v_code is null then
     raise exception 'Code fourre-tout : le code et l''identité (qui) sont obligatoires';
   end if;
@@ -141,14 +150,16 @@ begin
     v_n := v_n + 1;
   end loop;
 
-  perform public.journaliser_modification('articles_fournisseur', v_old.id, 'modification', p_qui, null,
-    jsonb_build_object('reference', v_old.reference, 'designation', v_old.designation, 'unite', v_old.unite),
-    jsonb_build_object('motif', 'code fourre-tout ecarte', 'code', v_code, 'reference_retiree', v_jumeau is null, 'lignes_deplacees', v_deplacees,
-      'lignes_restees', (select count(*) from public.lignes_facture x where x.article_fournisseur_id = v_old.id),
-      'decisions_hausses', (select coalesce(jsonb_agg(d.id order by d.id), '[]'::jsonb) from public.decisions_hausses d
-                             where d.article_fournisseur_id = v_old.id and d.archive_le is null),
-      'contestations', (select count(*) from public.contestations c where c.article_fournisseur_id = v_old.id),
-      'rapproche', exists (select 1 from public.rapprochements_articles r where r.article_fournisseur_id = v_old.id)));
+  if v_n > 0 then
+    perform public.journaliser_modification('articles_fournisseur', v_old.id, 'modification', p_qui, null,
+      jsonb_build_object('reference', v_old.reference, 'designation', v_old.designation, 'unite', v_old.unite),
+      jsonb_build_object('motif', 'code fourre-tout ecarte', 'code', v_code, 'reference_retiree', v_jumeau is null, 'lignes_deplacees', v_deplacees,
+        'lignes_restees', (select count(*) from public.lignes_facture x where x.article_fournisseur_id = v_old.id),
+        'decisions_hausses', (select coalesce(jsonb_agg(d.id order by d.id), '[]'::jsonb) from public.decisions_hausses d
+                               where d.article_fournisseur_id = v_old.id and d.archive_le is null),
+        'contestations', (select count(*) from public.contestations c where c.article_fournisseur_id = v_old.id),
+        'rapproche', exists (select 1 from public.rapprochements_articles r where r.article_fournisseur_id = v_old.id)));
+  end if;
   perform set_config('app.utilisateur', v_qui_avant, true);
   return v_n;
 end $$;
@@ -162,24 +173,29 @@ begin
   foreach v_vue in array array['v_lignes_prix_reference', 'v_avoirs_envisageables'] loop
     if to_regclass('public.' || v_vue) is null then continue; end if;   -- retirée par un retour arrière
     v_def := pg_get_viewdef(('public.' || v_vue)::regclass);
-    if strpos(v_def, 'reference_utile(fs.id, l.reference_fournisseur)') > 0 then continue; end if;
+    if strpos(v_def, 'reference_utile(fs.id, l.reference_fournisseur, l.designation_normalisee)') > 0 then continue; end if;
     if strpos(v_def, 'normaliser_reference(l.reference_fournisseur)') = 0 then
       raise exception '073 : la vue % n''a pas la forme attendue', v_vue;
     end if;
     execute format('create or replace view public.%I with (security_invoker = true) as %s', v_vue,
-      replace(v_def, 'normaliser_reference(l.reference_fournisseur)', 'reference_utile(fs.id, l.reference_fournisseur)'));
+      replace(v_def, 'normaliser_reference(l.reference_fournisseur)', 'reference_utile(fs.id, l.reference_fournisseur, l.designation_normalisee)'));
   end loop;
 end $$;
 
--- Les lignes déjà enregistrées, règle a : un espace à la fois (la sécurité par ligne vaut aussi pour le propriétaire).
+-- Les lignes déjà enregistrées (codes d'un ou deux chiffres portés par au moins 3 désignations) : un espace à la fois (la sécurité par ligne vaut aussi
+-- pour le propriétaire).
 do $$
 declare v_e text; v_avant text := coalesce(current_setting('app.espace_id', true), ''); r record;
 begin
   perform set_config('lock_timeout', '5s', true);
   foreach v_e in array public.espaces_connus() loop
     perform set_config('app.espace_id', v_e, true);
-    for r in select a.fournisseur_id, a.reference_normalisee as code from public.articles_fournisseur a
-              where a.code_fourre_tout is null and (char_length(a.reference_normalisee) = 1 or a.reference_normalisee ~ '^[0-9]{2}$')
+    for r in select a.fournisseur_id, a.reference_normalisee as code
+               from public.articles_fournisseur a
+               join public.lignes_facture l on l.article_fournisseur_id = a.id
+              where a.code_fourre_tout is null and a.reference_normalisee ~ '^[0-9]{1,2}$'
+              group by a.id, a.fournisseur_id, a.reference_normalisee
+             having count(distinct l.designation_normalisee) >= 3
               order by a.fournisseur_id, a.reference_normalisee loop
       perform public.ecarter_code_fourre_tout(r.fournisseur_id, r.code, 'migration');
     end loop;
