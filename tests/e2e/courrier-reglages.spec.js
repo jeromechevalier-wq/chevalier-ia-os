@@ -160,7 +160,7 @@ test('9.4 bilan « 90 pièces », « 13 pièces · 1 corrigée » ; une règle s
   await expect(vide).toHaveAttribute('data-etat', 'vide');
   await expect(vide).toContainText('–');
   await vide.locator('button[data-role="info"]').click();
-  await expect(vide.locator('[data-role="bulle-bilan"]')).toHaveText('Cette règle n’a encore servi à aucune pièce triée : pas de bilan pour l’instant.');
+  await expect(vide.locator('[data-role="bulle-bilan"]')).toHaveText('Aucune pièce triée à la main avec cette règle : les pièces classées automatiquement ne comptent pas.');
   await capturer(page, '9.4-bilan-et-tiret');
   // les en-têtes sont alignés sur les cellules (même marge à gauche)
   const marge = (cible) => cible.evaluate((e) => getComputedStyle(e).paddingLeft);

@@ -47,7 +47,7 @@ export const DELAI_TRANSACTION_INACTIVE_MS = 60_000;
  * `assistant` (26/11/2026) : le serveur MCP d'une maison ouvre la base DANS SON PROPRE PROCESSUS (base/assistant-achats.js, par creerAccesBase), avec le rôle du navigateur
  * (lecture, plus la fonction demander_ticket_n8n) : aucune nouvelle entrée publique. L'utilisateur est l'e-mail VÉRIFIÉ de la connexion Google de l'assistant.
  */
-export const ROLES = Object.freeze({ navigateur: 'porte', n8n: 'robot_reflets', assistant: 'porte', assistant_claude: 'porte', assistant_chatgpt: 'porte', robot_courrier: 'robot_courrier', robot_lecture: 'robot_lecture' });
+export const ROLES = Object.freeze({ navigateur: 'porte', n8n: 'robot_reflets', assistant: 'porte', assistant_claude: 'porte', assistant_chatgpt: 'porte', robot_courrier: 'robot_courrier', robot_lecture: 'robot_lecture', courrier_auto: 'porte' });
 export const UTILISATEUR_N8N = 'n8n';
 /**
  * Voie `robot_courrier` (module Courrier V1, PR 1, migration 054) : le robot qui lit les boîtes de l'assistant (PR 5) ouvre la base DANS SON PROCESSUS
@@ -55,6 +55,11 @@ export const UTILISATEUR_N8N = 'n8n';
  * `identifier` ne rend jamais cette voie (seulement « n8n » et « navigateur »). Il range ses fichiers par `rangerFichierCourrier`, jamais par la route `deposer`.
  */
 export const UTILISATEUR_ROBOT_COURRIER = 'robot:courrier';
+/**
+ * Voie `courrier_auto` (classement automatique du Courrier, migration 071) : APRÈS le dépôt, le serveur classe la pièce qu'une règle active désigne, par la porte « trier » de
+ * courrier-actions.js (`trierSeul`), avec le rôle `porte` et la personne « robot:courrier ». Le rôle `robot_courrier` ne reçoit AUCUN droit de plus ; la base (071) borne ce que
+ * cette personne peut écrire. AUCUNE entrée HTTP : `identifier` ne rend jamais cette voie.
+ */
 /**
  * Voie `robot_lecture` (module Courrier V1, PR 7b, migration 058) : la fonction de lecture des factures venues de Courrier (base/lecture-courrier.js) ouvre la base DANS SON PROCESSUS
  * (creerAccesBase), avec le rôle Postgres `robot_lecture` et la personne « robot:lecture ». AUCUNE entrée HTTP : `identifier` ne rend jamais cette voie. L'écran ne l'obtient pas non plus :
@@ -68,7 +73,7 @@ export const UTILISATEUR_ROBOT_LECTURE = 'robot:lecture';
  * oauth/magasin.js, d'après l'adresse de retour validée à l'autorisation), choisi côté serveur par la présentation MCP, jamais lu dans une requête HTTP ;
  * `assistant` sans nom quand il n'est pas reconnu (et pour les Achats de l'assistant, inchangés).
  */
-export const PAR_OU = Object.freeze({ navigateur: 'ecran', n8n: 'n8n', assistant: 'assistant', assistant_claude: 'assistant:claude', assistant_chatgpt: 'assistant:chatgpt', robot_courrier: 'robot:courrier', robot_lecture: 'robot:lecture' });
+export const PAR_OU = Object.freeze({ navigateur: 'ecran', n8n: 'n8n', assistant: 'assistant', assistant_claude: 'assistant:claude', assistant_chatgpt: 'assistant:chatgpt', robot_courrier: 'robot:courrier', robot_lecture: 'robot:lecture', courrier_auto: 'robot:courrier' });
 /** Les seules fonctions de la base que le navigateur peut appeler (relevé des écrans Achats, plan du 26/11/2026). */
 export const RPC_NAVIGATEUR = Object.freeze(['lister_favoris_os', 'basculer_favori_os', 'demander_ticket_n8n',
   // 059 (vues et onglets, P8, 03/12/2026) : les préférences d'une personne pour ses listes (colonnes choisies, vues nommées), comme les favoris : par fonction, jamais par la table.
@@ -126,6 +131,8 @@ export const LECTURES_NAVIGATEUR = Object.freeze([
   // 055-056 (module Courrier, PR 2 et 3 du 03/12/2026) : les vues des écrans du Courrier (pièces avec leur proposition et leur tri, compteurs, règles et leur bilan, bandeau
   // « boîte non lue », étiquettes, e-mails sans pièce). Jamais une table courrier_* en direct (le tri et les règles passent par /action).
   'v_courrier', 'v_courrier_compteurs', 'v_courrier_regles_etat', 'v_courrier_bandeau', 'v_courrier_etiquettes', 'v_courrier_sans_piece_mois',
+  // 071 : les pièces laissées à valider parce que leur expéditeur n'est pas encore autorisé. Pas pour l'assistant.
+  'v_courrier_expediteurs_inconnus',
 ]);
 /**
  * Tables que l'ASSISTANT (serveur MCP d'une maison) peut lire : sous-ensemble strict de LECTURES_NAVIGATEUR (verrouillé par un test). Jamais : tickets, favoris, journal.

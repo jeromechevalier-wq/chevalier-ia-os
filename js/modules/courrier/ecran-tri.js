@@ -146,7 +146,9 @@ export function rendreTri(conteneur, pieceId, { donnees, modulesActifs = null, c
       titre: piece.objet ?? TEXTES.sansObjet,
       etat: piece.aValider ? { libelle: TEXTES.etatAValider, classe: 'badge-attention' } : { libelle: piece.etatTexte, classe: 'badge-succes' },
       retour: { href: lien(ROUTE_LISTE), libelle: TEXTES.retour },
-      nomDocument: h('div', { class: 'courrier-nom-document' }, nomDePiece(piece, ouvrirLien), mentionDe(piece, pieces)),
+      nomDocument: h('div', { class: 'courrier-nom-document' }, nomDePiece(piece, ouvrirLien), mentionDe(piece, pieces),
+        piece.automatique ? h('small', { class: 'courrier-classe-auto', dataset: { role: 'classe-auto' } }, TEXTES.classeAuto) : null,
+        piece.expediteurInconnu ? h('small', { class: 'courrier-classe-auto', dataset: { role: 'expediteur-inconnu' } }, TEXTES.expediteurInconnu) : null),
       lecteur: () => lecteurEmail({ piece, soeurs: pieces, adresseReception, ouvrirLien, afficherPiece: versTri }),
       texteErreur: TEXTES.erreurChargement,
       proposition: piece.propositionCode

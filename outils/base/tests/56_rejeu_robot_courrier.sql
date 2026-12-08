@@ -69,7 +69,8 @@ create or replace function pg_temp.droits_courrier_attendus() returns text langu
       'courrier_tournees', 'v_courrier', 'v_courrier_compteurs', 'v_courrier_etiquettes', 'v_courrier_sans_piece_mois', 'v_courrier_boites_ecran',
       -- 056 : les règles, leur journal, les propositions et les tris (lecture) et leurs vues
       'courrier_regles', 'courrier_regles_journal', 'courrier_propositions', 'courrier_tris', 'v_courrier_regles_etat', 'v_courrier_bandeau',
-      'courrier_rangements', 'courrier_uids']) t   -- 057 : les rangements ; 067 : la trace de la relève (lecture)
+      'courrier_rangements', 'courrier_uids',   -- 057 : les rangements ; 067 : la trace de la relève (lecture)
+      'v_courrier_adresses_autorisees', 'v_courrier_expediteurs_inconnus']) t   -- 071 : les expéditeurs (lecture)
     union all select 'porte:' || t || ':INSERT' from unnest(array['courrier_regles', 'courrier_regles_journal', 'courrier_propositions', 'courrier_tris', 'courrier_rangements']) t   -- 056 et 057 : ajout seul
     union all select 'robot_courrier:' || t || ':SELECT' from unnest(array['courrier_boites', 'courrier_boites_journal', 'courrier_tournees', 'courrier_courriels',
       'v_courrier_boites', 'courrier_regles', 'courrier_regles_journal', 'courrier_etiquettes']) t   -- 056 : les trois dernières, pour proposer
@@ -215,6 +216,7 @@ select pg_temp.entrer(null, '');
 \ir ../migrations/068_reprise_reouverture.sql
 \ir ../migrations/069_lecture_plusieurs_documents.sql
 \ir ../migrations/070_relecture_facture.sql
+\ir ../migrations/071_courrier_tri_automatique.sql
 \ir ../migrations/072_relecture_remplace_lignes.sql
 \ir aides.inc
 select pg_temp.entrer('espace-a', 'migration');

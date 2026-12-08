@@ -17,13 +17,15 @@ export const TEXTES = Object.freeze({
   titre: 'Courrier de l’assistant',
   menu: 'Courrier',
   astuceTitre: 'Astuce pour tes scans',
-  astuce: 'Écris FACTURE, BL ou un autre mot au début de l’objet : une règle réglée dans les Réglages pourra proposer l’étiquette.',
+  astuce: 'Écris FACTURE, BL ou un autre mot au début de l’objet : une règle réglée dans les Réglages classera la pièce toute seule à son arrivée.',
   recherche: 'Chercher un expéditeur, un objet ou une pièce',
   aValider: 'À valider',
   ranges: 'Rangés',
   tous: 'Tous',
   pastilles: 'Filtrer par état',
   colonnes: Object.freeze({ recu: 'Reçu', expediteur: 'Expéditeur · objet', piece: 'Pièce jointe', proposition: 'Proposition', etat: 'État' }),
+  classeAuto: 'classé automatiquement',
+  expediteurInconnu: 'expéditeur pas encore autorisé',
   pasDeProposition: 'Pas de proposition',
   pasDeProposition2: 'Aucune règle ne correspond à l’objet',
   sansObjet: '(sans objet)',
@@ -204,6 +206,8 @@ export const etiquettesPourPiece = (actives, ligne) => (ligne.raison_non_gardee 
 const libelleDe = (etiquettes, code) => etiquettes.find((e) => e.code === code)?.libelle ?? null;
 
 // ------------------------------------------------------------------------------------------------ une pièce (une ligne de la liste)
+/** La « personne » des tris faits par une règle, sans clic (classement automatique). */
+export const ROBOT_COURRIER = 'robot:courrier';
 /** Une pièce déjà rangée dans Achats (rangement réussi) : « Corriger » est grisé, avec sa bulle (D33). */
 const RANGE_DANS_ACHATS = (ligne) => ligne.rangement_cible_module === 'achats';
 
@@ -239,6 +243,8 @@ export function pieceDeLigne(ligne, etiquettes = []) {
     typeTaille: typeEtTaille(ligne),
     aValider,
     etatTexte,
+    automatique: !aValider && ligne.tri_par === ROBOT_COURRIER,
+    expediteurInconnu: aucunTri && ligne.expediteur_inconnu === true,
     triId: ligne.tri_id ?? null,
     triEtiquette: texteOuNull(ligne.tri_etiquette),
     propositionCode: propose,
@@ -463,11 +469,15 @@ export function lignesDetail(piece, etiquettes = [], regles = null) {
   if (piece.triEtiquette) {
     const quand = dateLongue(l.tri_le);
     const par = texteOuNull(l.tri_par);
-    lignes.push(`Dernier tri : ${libelleDe(etiquettes, piece.triEtiquette) ?? piece.triEtiquette}${quand ? `, le ${quand}` : ''}${par ? `, par ${par}` : ''}`);
-    if (l.tri_juste === true) lignes.push('Conforme à la proposition.');
+    const auto = par === ROBOT_COURRIER;
+    const qui = auto ? `, automatiquement${piece.regleNumero !== null ? ` par la règle n° ${piece.regleNumero}` : ''}` : par ? `, par ${par}` : '';
+    lignes.push(`Dernier tri : ${libelleDe(etiquettes, piece.triEtiquette) ?? piece.triEtiquette}${quand ? `, le ${quand}` : ''}${qui}`);
+    if (auto) lignes.push('Personne ne l’a jugé : il ne compte pas dans le bilan de la règle.');
+    else if (l.tri_juste === true) lignes.push('Conforme à la proposition.');
     else if (l.tri_juste === false) lignes.push(`Corrigé : la proposition était ${libelleDe(etiquettes, l.tri_etiquette_proposee) ?? 'vide'}.`);
   } else {
     lignes.push('Pas encore triée.');
+    if (piece.expediteurInconnu) lignes.push('Pas classée automatiquement : expéditeur pas encore autorisé. Classe à la main un de ses e-mails (autre que « Sans suite ») pour l’autoriser.');
   }
   if (piece.rangementErreur) lignes.push(TEXTES.rangementEchec(piece.rangementErreur, piece.triEtiquette));
   return lignes;

@@ -97,3 +97,4 @@
 .courrier-apercu-photo { display: block; max-width: 100%; height: auto; }
 .courrier-apercu-note p { margin: 0 0 var(--esp-3); color: var(--texte2); }
 .courrier-apercu-actions { display: flex; flex-wrap: wrap; gap: var(--esp-4); }
+.courrier-classe-auto { display: block; margin: 2px 0 0; color: var(--texte2); font-size: var(--fs-micro); }

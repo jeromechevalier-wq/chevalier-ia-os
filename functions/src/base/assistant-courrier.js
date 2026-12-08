@@ -44,7 +44,7 @@ export function pieceRendue(l, { corps = false } = {}) {
   const r = {
     piece_id: l.piece_id, courriel_id: l.courriel_id, rang: l.rang, type_mime: entreBalises(l.type_mime), raison_non_gardee: l.raison_non_gardee ?? null, recu_le: l.recu_le,
     etat: l.a_valider ? 'a_valider' : 'trie', proposition: l.proposition ?? null, proposition_regle_numero: l.proposition_regle_numero ?? null,
-    tri_etiquette: l.tri_etiquette ?? null, tri_par: l.tri_par ?? null, tri_le: l.tri_le ?? null, tri_juste: l.tri_juste ?? null,
+    tri_etiquette: l.tri_etiquette ?? null, tri_par: l.tri_par ?? null, tri_le: l.tri_le ?? null, tri_juste: l.tri_par === 'robot:courrier' ? null : (l.tri_juste ?? null),
     nom_fichier: entreBalises(l.nom_fichier), objet: entreBalises(l.objet), expediteur_nom: entreBalises(l.expediteur_nom), expediteur: entreBalises(l.expediteur_brut),
   };
   if (corps) {

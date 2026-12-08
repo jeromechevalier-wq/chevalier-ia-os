@@ -2057,6 +2057,189 @@ try {
     await propre();
   });
   await verifier('11 fin : connexion toujours propre', propre);
+  // ———————————————— Courrier, classement automatique (071) : une règle active classe la pièce à son arrivée, par la porte de « Valider », contre la vraie base.
+  const stockageAuto = {
+    ...stockage4,
+    async memeContenu(bucket, prefixe, contenu) {
+      const noms = [];
+      for (const [k] of fichiersAuto) if (k.startsWith(prefixe) && (await stockage4.lire(bucket, k))?.contenu?.equals(contenu)) noms.push(k);
+      return noms;
+    },
+  };
+  const fichiersAuto = new Map();
+  const ecrire4 = stockageAuto.ecrire;
+  stockageAuto.ecrire = async (bucket, nom, contenu, o) => { await ecrire4.call(stockage4, bucket, nom, contenu, o); fichiersAuto.set(nom, true); };
+  const evenementsAuto = [];
+  let modulesAuto = MODULES_C3;
+  const actionsAuto = ca.creerServiceCourrierActions({ lireConfiguration: configuration, ouvrirConnexion: ouvrir2, lireModulesActifs: async () => modulesAuto, stockage: stockageAuto, journal: (e) => evenementsAuto.push(e) });
+  const depotAuto = (trierSeul = actionsAuto.trierSeul, journal = (e) => evenementsAuto.push(e)) => cb.creerServiceCourrier({
+    ouvrirConnexion: ouvrir, lireConfiguration: configuration, lireModulesActifs: async () => modulesAuto, stockage: stockageAuto, bucket: 'reserve-essai', trierSeul, journal });
+  const pdfAuto = (texte) => { const contenu = Buffer.from(`%PDF-1.7 auto ${texte}`); return { nom: `${texte}.pdf`, type: 'application/pdf', contenu, taille: contenu.length }; };
+  const deposerSeul = (objet, pieces, service = depotAuto(), plus = {}) => service.deposer('1', courrierEmail({ messageId: `<${objet}@exemple.test>`, objet, pieces, ...plus }));
+  const arriver = async (objet, pieces, service, plus) => { const r = await deposerSeul(objet, pieces, service, plus); await r.classer?.(); return r; };
+  const etatAuto = (objet) => adminCourrier(`select coalesce(tri_etiquette, '-') || '/' || coalesce(tri_par, '-') || '/' || a_valider || '/' || coalesce(rangement_texte_court, rangement_erreur, '-') from public.v_courrier where objet = '${objet}' order by rang`);
+  const compte = (sql) => Number(adminCourrier(sql));
+  const regleAuto = async (debut, etiquette) => (await actionsAuto.executer(ecran3, { action: 'courrier_ajouter_regle', debut_objet: debut, etiquette })).regle_id;
+  let regleF = null;
+  await verifier("C8.1 Facture et BL : rangées dans Achats sans clic, par robot:courrier ; la facture attend la routine de lecture ; le journal dit la règle", async () => {
+    regleF = await regleAuto('ZAUTOF', 'facture');
+    await regleAuto('ZAUTOB', 'bl');
+    await arriver('ZAUTOF 1', [pdfAuto('f1')]);
+    await arriver('ZAUTOB 1', [pdfAuto('b1')]);
+    assert.equal(etatAuto('ZAUTOF 1'), 'facture/robot:courrier/false/Rangé dans Factures');
+    assert.equal(etatAuto('ZAUTOB 1'), 'bl/robot:courrier/false/Rangé comme BL');
+    // le scan que la routine de lecture cherche (courriel:courrier, fiche à valider, pas encore lu)
+    assert.equal(compte("select count(*) from public.factures_scans s join public.courrier_pieces p on s.source_ref = p.courriel_id || '/' || p.id join public.courrier_courriels c on c.id = p.courriel_id where c.objet = 'ZAUTOF 1' and s.source_nom = 'courriel:courrier' and s.facture_id is not null"), 1);
+    assert.equal(adminCourrier(`select distinct t.par_ou from public.courrier_tris t where t.regle_id = '${regleF}'`), 'robot:courrier');
+    assert.equal(compte(`select count(*) from public.journal_modifications where table_nom = 'courrier_tris' and qui = 'robot:courrier' and apres ->> 'regle_id' = '${regleF}'`), 1);
+    assert.ok(evenementsAuto.some((e) => e.action === 'courrier_tri_automatique' && e.statut === 'ok' && e.regle_id === regleF));
+    await propre();
+  });
+  await verifier("C8.2 autre étiquette active : triée seule ; étiquette inactive (module éteint) : reste à valider, sans tri", async () => {
+    await regleAuto('ZAUTOS', 'sans_suite');
+    await arriver('ZAUTOS 1', [pdfAuto('s1')]);
+    assert.equal(etatAuto('ZAUTOS 1'), 'sans_suite/robot:courrier/false/-');
+    modulesAuto = ['courrier'];
+    try { await arriver('ZAUTOF 2', [pdfAuto('f2')]); } finally { modulesAuto = MODULES_C3; }
+    assert.equal(etatAuto('ZAUTOF 2'), '-/-/true/-');
+    await propre();
+  });
+  await verifier("C8.3 non PDF vers Factures, pièce non gardée, rangement en échec : à valider avec la raison ; une panne du classement ne fait jamais rater le dépôt", async () => {
+    const png = Buffer.from('image inventée');
+    await arriver('ZAUTOF png', [{ nom: 'photo.png', type: 'image/png', contenu: png, taille: png.length }]);
+    assert.match(etatAuto('ZAUTOF png'), /^facture\/robot:courrier\/true\/Seuls les PDF/);
+    await arriver('ZAUTOB png', [{ nom: 'bl.png', type: 'image/png', contenu: png, taille: png.length }]);
+    assert.match(etatAuto('ZAUTOB png'), /^bl\/robot:courrier\/true\/Seuls les PDF/);
+    await arriver('ZAUTOF deux', [pdfAuto('d1'), pdfAuto('d2')]);
+    assert.deepEqual(etatAuto('ZAUTOF deux').split('\n'), Array(2).fill('facture/robot:courrier/false/Rangé dans Factures'));
+    await arriver('ZAUTOS zip', [{ nom: 'a.zip', type: 'application/zip', contenu: png, taille: png.length }]);
+    assert.equal(etatAuto('ZAUTOS zip'), '-/-/true/-');
+    assert.equal(adminCourrier("select raison_non_gardee from public.v_courrier where objet = 'ZAUTOS zip'"), 'type_refuse');
+    const casse = ca.creerServiceCourrierActions({ lireConfiguration: configuration, ouvrirConnexion: ouvrir2, lireModulesActifs: async () => modulesAuto, stockage: stockageVide });
+    await arriver('ZAUTOF vide', [pdfAuto('f3')], depotAuto(casse.trierSeul));
+    assert.match(etatAuto('ZAUTOF vide'), /^facture\/robot:courrier\/true\/.*introuvable/);
+    const r = await arriver('ZAUTOF panne', [pdfAuto('f4')], depotAuto(async () => { throw Object.assign(new Error('détail secret'), { code: 'XX000' }); }));
+    assert.equal(r.deja, false);
+    assert.equal(etatAuto('ZAUTOF panne'), '-/-/true/-');
+    assert.ok(evenementsAuto.some((e) => e.statut === 'erreur' && e.code === 'XX000') && !JSON.stringify(evenementsAuto).includes('secret'));
+    await propre();
+  });
+  await verifier("C8.4 le bilan de la règle ne compte AUCUN tri automatique (la base impose juste = vrai : la vue les écarte) ; un tri à la main compte ; l'export dit « automatique »", async () => {
+    const bilan = () => adminCourrier(`select nb_triees || '/' || nb_justes from public.v_courrier_regles_etat where regle_id = '${regleF}'`);
+    assert.equal(bilan(), '0/0');
+    assert.equal(adminCourrier(`select bool_and(juste)::text from public.courrier_tris where regle_id = '${regleF}'`), 'true');
+    const echec = pieceDe('ZAUTOF png');
+    const tri = adminCourrier(`select tri_id from public.v_courrier where piece_id = '${echec}'`);
+    await actionsAuto.executer(ecran3, { action: 'courrier_trier', piece_id: echec, etiquette: 'sans_suite', tri_vu: tri });
+    assert.equal(bilan(), '1/0');
+    const x = await actionsAuto.executer(ecran3, { action: 'courrier_exporter' });
+    assert.equal(x.pieces.find((p) => p.objet === 'ZAUTOF 1').justesse, 'automatique');
+    await propre();
+  });
+  await verifier("C8.5 une pièce déjà arrivée n'est jamais reclassée : ni à l'ajout d'une règle (recalcul), ni par le dépôt rejoué, ni par le robot après 15 minutes (cadenas de la base)", async () => {
+    await arriver('ZAUTOV vieux', [pdfAuto('v1')]);
+    const regle = await regleAuto('ZAUTOV', 'facture');
+    assert.equal(adminCourrier("select proposition || '/' || coalesce(tri_id::text, '-') from public.v_courrier where objet = 'ZAUTOV vieux'"), 'facture/-');
+    assert.equal((await arriver('ZAUTOV vieux', [pdfAuto('v1')])).deja, true);
+    assert.equal(etatAuto('ZAUTOV vieux'), '-/-/true/-');
+    const piece = pieceDe('ZAUTOV vieux');
+    adminCourrier(`alter table public.courrier_pieces disable trigger user; update public.courrier_pieces set cree_le = now() - interval '1 hour' where id = '${piece}'; alter table public.courrier_pieces enable trigger user`);
+    await assert.rejects(actionsAuto.trierSeul(await configuration(), { piece_id: piece, etiquette: 'facture', regle_id: regle }, MODULES_C3), (e) => e.detail === 'tri_automatique_refuse');
+    assert.equal(etatAuto('ZAUTOV vieux'), '-/-/true/-');
+    await propre();
+  });
+  await verifier("C8.6 le même e-mail relevé deux fois ne range pas deux fois ; le même fichier déjà dans Achats : pas de seconde fiche", async () => {
+    const avant = compte("select count(*) from public.factures_scans");
+    assert.equal((await arriver('ZAUTOF 1', [pdfAuto('f1')])).deja, true);
+    assert.equal(compte("select count(*) from public.factures_scans"), avant);
+    await arriver('ZAUTOF bis', [pdfAuto('f1')]);
+    assert.equal(etatAuto('ZAUTOF bis'), 'facture/robot:courrier/false/Rangé dans Factures');
+    assert.equal(compte("select count(*) from public.factures_scans"), avant);
+    await propre();
+  });
+  await verifier("C8.7 cadenas : robot_courrier n'a toujours aucun droit de trier ni de ranger ; la voie courrier_auto ne peut ni trier hors proposition, ni re-trier, ni ranger le tri d'une personne ; elle n'est pas une voie de /action", async () => {
+    const acces = pb.creerAccesBase({ ouvrirConnexion: ouvrir });
+    const robot = { voie: 'robot_courrier', utilisateur: pb.UTILISATEUR_ROBOT_COURRIER };
+    const auto = { voie: 'courrier_auto', utilisateur: pb.UTILISATEUR_ROBOT_COURRIER };
+    for (const sql of ['select 1 from public.courrier_tris limit 1', 'insert into public.courrier_tris default values', 'insert into public.courrier_rangements default values']) {
+      await assert.rejects(acces.dansTransaction(await configuration(), robot, false, (cx) => cx.interroger(sql)), (e) => e.code === '42501', sql);
+    }
+    const libre = pieceDe('ZAUTOF 2');
+    const trierBrut = (etiquette, colonnes) => acces.dansTransaction(cfg, auto, false, (cx) => cx.interroger(
+      `insert into public.courrier_tris (courriel_id, piece_id, etiquette, proposition_id, etiquette_proposee, regle_id, juste) select x.courriel_id, x.piece_id, '${etiquette}', x.id, x.proposition, x.regle_id, ${colonnes} from public.courrier_propositions x where x.piece_id = '${libre}' order by x.ordre desc limit 1`));
+    const cfg = await configuration();
+    await assert.rejects(trierBrut('sans_suite', 'false'), (e) => e.detail === 'tri_automatique_refuse');
+    const deja = pieceDe('ZAUTOS 1');
+    await assert.rejects(acces.dansTransaction(cfg, auto, false, (cx) => cx.interroger(
+      `insert into public.courrier_tris (courriel_id, piece_id, etiquette, proposition_id, etiquette_proposee, regle_id, juste) select courriel_id, piece_id, etiquette, proposition_id, etiquette_proposee, regle_id, juste from public.courrier_tris where piece_id = '${deja}'`)), (e) => e.detail === 'tri_automatique_refuse');
+    const humain = adminCourrier(`select tri_id from public.v_courrier where piece_id = '${pieceDe('ZAUTOF png')}'`);
+    await assert.rejects(acces.dansTransaction(cfg, auto, false, (cx) => cx.interroger(
+      `insert into public.courrier_rangements (tri_id, geste, cible_module, erreur) values ('${humain}', 'range', 'achats', 'essai')`)), (e) => e.detail === 'tri_automatique_refuse');
+    await assert.rejects(actionsAuto.executer({ voie: 'courrier_auto', email: 'lea@exemple.fr' }, { action: 'courrier_trier', piece_id: libre, etiquette: 'facture' }), (e) => e.code === 'voie_refusee');
+    await propre();
+  });
+
+  await verifier("C8.8 authentification échouée : jamais classée seule, quelle que soit l'étiquette", async () => {
+    for (const objet of ['ZAUTOF auth', 'ZAUTOS auth']) {
+      const r = await deposerSeul(objet, [pdfAuto(objet)], undefined, { authentification: 'echouee' });
+      assert.equal(r.classer, undefined);
+      assert.equal(etatAuto(objet), '-/-/true/-');
+    }
+    await propre();
+  });
+  await verifier("C8.9 plafond par jour, compté sous verrou : deux classements au même instant pour une seule place, un seul rangé, l'autre à valider avec la raison", async () => {
+    const duJour = compte("select count(*) from public.courrier_rangements where cree_par = 'robot:courrier' and erreur is null and cree_le >= date_trunc('day', now() at time zone 'Europe/Paris') at time zone 'Europe/Paris'");
+    const borne = ca.creerServiceCourrierActions({ lireConfiguration: configuration, ouvrirConnexion: ouvrir2, lireModulesActifs: async () => modulesAuto, stockage: stockageAuto, plafondAuto: duJour + 1 });
+    const a = await deposerSeul('ZAUTOF plafond a', [pdfAuto('pa')], depotAuto(borne.trierSeul));
+    const b = await deposerSeul('ZAUTOF plafond b', [pdfAuto('pb')], depotAuto(borne.trierSeul));
+    await Promise.all([a.classer(), b.classer()]);
+    const etats = [etatAuto('ZAUTOF plafond a'), etatAuto('ZAUTOF plafond b')].sort();
+    assert.equal(etats.filter((x) => x === 'facture/robot:courrier/false/Rangé dans Factures').length, 1, etats.join(' | '));
+    assert.equal(etats.filter((x) => /true\/Plafond des classements automatiques/.test(x)).length, 1, etats.join(' | '));
+    await propre();
+  });
+  await verifier("C8.10 cadenas : un tri « juste = vrai » est refusé pour une règle retirée, une pièce non gardée ou une authentification échouée ; le témoin intact passe", async () => {
+    const acces = pb.creerAccesBase({ ouvrirConnexion: ouvrir });
+    const cfg = await configuration();
+    const brut = (piece) => acces.dansTransaction(cfg, { voie: 'courrier_auto', utilisateur: pb.UTILISATEUR_ROBOT_COURRIER }, false, (cx) => cx.interroger(
+      `insert into public.courrier_tris (courriel_id, piece_id, etiquette, proposition_id, etiquette_proposee, regle_id, juste) select x.courriel_id, x.piece_id, x.proposition, x.id, x.proposition, x.regle_id, true from public.courrier_propositions x where x.piece_id = '${piece}' order by x.ordre desc limit 1`));
+    const regle = await regleAuto('ZAUTOR', 'sans_suite');
+    const neuve = async (objet) => { await deposerSeul(objet, [pdfAuto(objet)]); return pieceDe(objet); };
+    const sansDeclencheurs = (table, sql) => adminCourrier(`alter table public.${table} disable trigger user; ${sql}; alter table public.${table} enable trigger user`);
+    const nonGardee = await neuve('ZAUTOR non gardee');
+    sansDeclencheurs('courrier_pieces', `update public.courrier_pieces set raison_non_gardee = 'type_refuse', fichier_path = null where id = '${nonGardee}'`);
+    const echouee = await neuve('ZAUTOR auth');
+    sansDeclencheurs('courrier_courriels', "update public.courrier_courriels set authentification = 'echouee' where objet = 'ZAUTOR auth'");
+    for (const piece of [nonGardee, echouee]) await assert.rejects(brut(piece), (e) => e.detail === 'tri_automatique_refuse');
+    await brut(await neuve('ZAUTOR temoin'));
+    const retiree = await neuve('ZAUTOR retiree');
+    await acces.dansTransaction(cfg, { voie: 'navigateur', utilisateur: 'lea@exemple.fr' }, false, (cx) => cx.interroger(
+      `insert into public.courrier_regles_journal (regle_id, geste) values ('${regle}', 'retiree')`));
+    await assert.rejects(brut(retiree), (e) => e.detail === 'tri_automatique_refuse');
+    await propre();
+  });
+
+  await verifier("C8.11 expéditeur inconnu : jamais classé seul ; un « Sans suite » à la main n'autorise pas ; un vrai classement à la main autorise l'adresse exacte, sans la casse, jamais le domaine", async () => {
+    const de = (adresse) => ({ expediteurBrut: adresse });
+    const arrive = async (objet, adresse) => { await arriver(objet, [pdfAuto(objet)], undefined, de(adresse)); return etatAuto(objet); };
+    const inconnu = (objet) => compte(`select count(*) from public.v_courrier_expediteurs_inconnus where piece_id = '${pieceDe(objet)}'`);
+    const aLaMain = (objet, etiquette) => actionsAuto.executer(ecran3, { action: 'courrier_trier', piece_id: pieceDe(objet), etiquette });
+    assert.equal(await arrive('ZAUTOF neuf 1', 'Neuf <nouveau@fournisseur.test>'), '-/-/true/-');
+    assert.equal(inconnu('ZAUTOF neuf 1'), 1);
+    await aLaMain('ZAUTOF neuf 1', 'sans_suite');
+    assert.equal(await arrive('ZAUTOF neuf 2', 'nouveau@fournisseur.test'), '-/-/true/-');
+    await aLaMain('ZAUTOF neuf 2', 'facture');
+    assert.equal(await arrive('ZAUTOF neuf 3', '"Autre nom" <NOUVEAU@Fournisseur.test>'), 'facture/robot:courrier/false/Rangé dans Factures');
+    assert.equal(await arrive('ZAUTOF neuf 4', 'autre@fournisseur.test'), '-/-/true/-');
+    assert.equal(await arrive('ZAUTOF neuf 5', '"nouveau@fournisseur.test" <pirate@ailleurs.test>'), '-/-/true/-');
+    assert.equal(await arrive('ZAUTOF neuf 6', 'nouveau@fournisseur.test, pirate@ailleurs.test'), '-/-/true/-');
+    const cfg = await configuration();
+    const acces = pb.creerAccesBase({ ouvrirConnexion: ouvrir });
+    await assert.rejects(acces.dansTransaction(cfg, { voie: 'courrier_auto', utilisateur: pb.UTILISATEUR_ROBOT_COURRIER }, false, (cx) => cx.interroger(
+      `insert into public.courrier_tris (courriel_id, piece_id, etiquette, proposition_id, etiquette_proposee, regle_id, juste) select x.courriel_id, x.piece_id, x.proposition, x.id, x.proposition, x.regle_id, true from public.courrier_propositions x where x.piece_id = '${pieceDe('ZAUTOF neuf 4')}' order by x.ordre desc limit 1`)), (e) => e.detail === 'tri_automatique_refuse');
+    await propre();
+  });
+
   await pool2.end();
   await pool.end();
 } catch (e) {

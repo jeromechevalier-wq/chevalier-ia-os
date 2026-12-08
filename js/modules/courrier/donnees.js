@@ -11,6 +11,8 @@ export const VUE_BANDEAU = 'v_courrier_bandeau';
 export const VUE_REGLES = 'v_courrier_regles_etat'; // Réglages (PR 9) : les règles ACTIVES et leur bilan
 export const VUE_SANS_PIECE = 'v_courrier_sans_piece_mois'; // Réglages (PR 9) : les e-mails sans pièce jointe, par mois
 
+export const VUE_INCONNUS = 'v_courrier_expediteurs_inconnus'; // pièces non classées seules : expéditeur pas encore autorisé (071)
+
 /** Les colonnes de la LISTE (sans le corps de l'e-mail, lourd : il se lit seulement pour la pièce ouverte). */
 export const COLONNES_LISTE = ['piece_id', 'courriel_id', 'boite_id', 'rang', 'nom_fichier', 'type_mime', 'taille_octets', 'fichier_path', 'raison_non_gardee',
   'recu_le', 'expediteur_brut', 'expediteur_nom', 'objet', 'a_valider', 'proposition', 'proposition_regle_numero',
@@ -41,16 +43,25 @@ export function creerDonnees({ client }) {
     }
   }
 
+  /** Les pièces dont l'expéditeur n'est pas autorisé. Sans la migration 071 (vue absente) ou en panne : aucune mention, l'écran marche. */
+  async function lireInconnus(options = {}) {
+    try {
+      const r = await c().lire(VUE_INCONNUS, { colonnes: ['piece_id'], tri: ['piece_id'], ...options });
+      return new Set(r.lignes.map((l) => l.piece_id));
+    } catch { return new Set(); }
+  }
+  const enPiece = (inconnus, etiquettes) => (l) => pieceDeLigne({ ...l, expediteur_inconnu: inconnus.has(l.piece_id) }, etiquettes);
+
   /** Toutes les pièces (la plus récente d'abord), mises en forme. `etiquettes` : celles de la base, pour les libellés. */
   async function lirePieces(etiquettes) {
     const r = await lireAvecRangement(COLONNES_LISTE, { tri: [{ col: 'recu_le', asc: false }, 'piece_id'] });
-    return { pieces: r.lignes.map((l) => pieceDeLigne(l, etiquettes)), tronque: Boolean(r.tronque) };
+    return { pieces: r.lignes.map(enPiece(await lireInconnus(), etiquettes)), tronque: Boolean(r.tronque) };
   }
 
   /** Une pièce ouverte, avec le corps de son e-mail ; null si elle n'existe pas (ou plus). */
   async function lirePiece(id, etiquettes) {
     const r = await lireAvecRangement(COLONNES_OUVERTE, { filtres: [['piece_id', 'eq', id]], tri: ['piece_id'] });
-    return r.lignes[0] ? pieceDeLigne(r.lignes[0], etiquettes) : null;
+    return r.lignes[0] ? enPiece(await lireInconnus({ filtres: [['piece_id', 'eq', id]] }), etiquettes)(r.lignes[0]) : null;
   }
 
   async function lireEtiquettes() {

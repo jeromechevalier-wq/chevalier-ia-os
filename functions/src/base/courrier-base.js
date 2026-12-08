@@ -15,6 +15,7 @@
 //  6. (PR 3, critères 3.1 à 3.4, 3.11, 3.16) la PROPOSITION de chaque pièce déposée : une ligne dans `courrier_propositions` par pièce (étiquette de la règle gagnante, ou « pas de
 //     proposition »), écrite sous le rôle du robot (qui lit les règles et les étiquettes, et n'écrit rien d'autre). La règle de comparaison est dans courrier-regles.js, écrite une seule
 //     fois. Un e-mail sans pièce n'a ni pièce ni proposition. Aucun appel à une IA.
+//  7. (migration 071) une pièce gardée qu'une règle active désigne peut être CLASSÉE SEULE, APRÈS le dépôt : `deposer` rend alors `classer()` (jamais d'erreur), que la relève lance hors du délai de l'e-mail ; il passe par `trierSeul` (courrier-actions.js : la porte de « Valider »). Jamais si l'authentification de l'e-mail a échoué.
 // Absent chez les clients, comme la porte de la base : functions/src/base/ n'est pas copié dans functions-plateforme/ (pas de Cloud SQL sur la plateforme des clients).
 import { createHash, randomUUID } from 'node:crypto';
 import { creerAccesBase, rangerFichierCourrier, typeRangeable, UTILISATEUR_ROBOT_COURRIER, refusEssaiABlancImpossible } from './porte-base.js';
@@ -127,13 +128,28 @@ const SQL_VERROU_PARTAGE = 'select pg_advisory_xact_lock_shared(hashtextextended
 const SQL_PROPOSITION = 'insert into public.courrier_propositions (courriel_id, piece_id, proposition, regle_id) values ($1, $2, $3, $4)';
 
 /**
+ * Le classement d'un e-mail déposé, à lancer ensuite. Ne lève JAMAIS : un classement qui échoue laisse la pièce à valider, avec sa proposition ; rien n'est retenté plus tard.
+ * Écrit hors de `deposer` pour ne pas garder en mémoire l'e-mail et ses fichiers. `continuer()` faux = le budget est épuisé, les pièces restantes restent à valider.
+ */
+function classementPlusTard({ trierSeul, journal, config, modulesActifs, aClasser }) {
+  return async (continuer = () => true) => {
+    for (const piece of aClasser) {
+      if (!continuer()) return;
+      try { await trierSeul(config, piece, modulesActifs); } catch (e) {
+        journal({ action: 'courrier_tri_automatique', statut: 'erreur', code: String(e?.code ?? 'inconnu').replace(/[^A-Za-z0-9_]/g, '_').slice(0, 40) });
+      }
+    }
+  };
+}
+
+/**
  * Le service Courrier. Tout est injecté : `ouvrirConnexion` (comme la porte), `lireConfiguration` (async → configuration validée de la maison, jamais lue dans la demande),
  * `stockage` ({ ecrire, lire }), `bucket`. Rend `{ deposer(codeBoite, courriel) }`.
  * `courriel` : { messageId, objet, expediteurBrut, expediteurNom, destinataire, adresseReception, dateCourriel, recuLe, corps (COMPLET), authentification, imapUid, imapUidvalidity,
  *   brut (Buffer ou null si plus de 20 Mo), tropLourd, illisible, pieces: [{ nom, type, contenu, taille }] }.
  * Rend { deja: true } si l'e-mail était déjà déposé dans cette boîte, sinon { deja: false, id, pieces: <nombre de lignes de pièces> }.
  */
-export function creerServiceCourrier({ ouvrirConnexion, lireConfiguration, lireModulesActifs, stockage, bucket, maintenant = Date.now }) {
+export function creerServiceCourrier({ ouvrirConnexion, lireConfiguration, lireModulesActifs, stockage, bucket, trierSeul = null, journal = () => {}, maintenant = Date.now }) {
   if (typeof lireModulesActifs !== 'function') throw new TypeError('creerServiceCourrier : lireModulesActifs est obligatoire (les étiquettes actives en dépendent)');
   const acces = creerAccesBase({ ouvrirConnexion, maintenant });
   const appelant = Object.freeze({ voie: 'robot_courrier', utilisateur: UTILISATEUR_ROBOT_COURRIER });
@@ -172,7 +188,8 @@ export function creerServiceCourrier({ ouvrirConnexion, lireConfiguration, lireM
     const corps = texteCorps(c.corps);
     const modulesActifs = await lireModulesActifs();   // lu AVANT d'ouvrir la transaction (jamais de lecture lente transaction ouverte)
     const authentification = ['reussie', 'echouee', 'absente'].includes(c.authentification) ? c.authentification : 'absente';
-    return acces.dansTransaction(config, appelant, false, async (cx) => {
+    const aClasser = [];   // les pièces gardées qu'une règle active désigne : classées APRÈS le dépôt
+    const depose = await acces.dansTransaction(config, appelant, false, async (cx) => {
       const r = await cx.interroger(SQL_COURRIEL, [
         boiteId, entier(c.imapUid), entier(c.imapUidvalidity), cle, type, brutPath,
         texteSimple(c.adresseReception, BORNES.adresse_reception), texteSimple(c.destinataire, BORNES.destinataire),
@@ -192,9 +209,13 @@ export function creerServiceCourrier({ ouvrirConnexion, lireConfiguration, lireM
         await cx.interroger(SQL_PIECE, [pieceId, r.rows[0].id, l.rang, l.nom_fichier, l.type_mime, l.taille_octets, l.fichier_path, l.raison_non_gardee]);
         const p = choisirProposition({ regles, etiquettes, piece: { raison_non_gardee: l.raison_non_gardee }, objet: texteSimple(c.objet, BORNES.objet) ?? '' });
         await cx.interroger(SQL_PROPOSITION, [r.rows[0].id, pieceId, p.etiquette, p.regle_id]);
+        if (p.etiquette && !l.raison_non_gardee && authentification !== 'echouee') aClasser.push({ piece_id: pieceId, etiquette: p.etiquette, regle_id: p.regle_id });
       }
       return { deja: false, id: r.rows[0].id, pieces: lignes.length, pieces_non_notees: Math.max(0, pieces.length - lignes.length) };
     });
+    // Le dépôt est ÉCRIT : le classement vient après, à part (voir `classementPlusTard`).
+    if (typeof trierSeul !== 'function' || depose.deja || !aClasser.length) return depose;
+    return { ...depose, classer: classementPlusTard({ trierSeul, journal, config, modulesActifs, aClasser }) };
   }
 
   return { deposer };
