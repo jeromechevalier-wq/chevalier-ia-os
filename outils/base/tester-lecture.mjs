@@ -206,6 +206,98 @@ try {
     assert.equal(nb("select count(*) from public.factures_identite where numero_normalise = '900000002'"), 1);
   });
 
+  // ————— 070 : relire une facture « À valider » lue par un moteur plus ancien (sans BL ni prix imprimés).
+  await verifier('070 relecture : les BL sont ajoutés par un scan de plus, rien d\'autre ne change ; refus (identité, décidée, archivée, corrigée, lecture différente) sans rien écrire', async () => {
+    remettre();
+    const SIREN = (await import(pathToFileURL(path.join(RACINE_DEPOT, 'functions/src/base/lecture-factures/fournisseurs/simc.js')))).default.sirens[0];
+    const relecteur = lc.creerServiceLecture({ lireConfiguration: configuration, ouvrirConnexion: ouvrir, stockage, lireSecret: async () => { throw new Error('aucune clé ne doit être lue'); }, creerClient,
+      comptesRelecture: ['Admin@exemple.test'], journal: (e) => journal.push(e) });
+    const ADMIN = { voie: 'navigateur', email: 'admin@exemple.test' };
+    const doc = (numero) => Buffer.from(pdf({ rangees: [['SAS MATERIAUX | SIMC SAS', `RCS VILLE | ${SIREN} 00011`, `11111 | ${numero} | 30 AVRIL | 2026 | 31/05/26 | 1`, 'Ref.art. | Designation | Quantite | UF | Prix net Montant HT Tva',
+      '02/04 BL No | 5550-001 (0001) V/commande essai | Chantier : exemple', '1001 SAC INVENTE | 10 U | 10,00 | 100,00 | 1', 'TOTAL HT = 100,00', '11111 | (1) TVA | 20.00%x | 100,00= | 20,00 TVA=20,00', `${numero} | 120,00 EUR`]] }));
+    // Une facture comme la rangeait l'ancien moteur : scan du robot de recopie, avec expéditeur, analyse sans relevés, ses lignes.
+    const ancienne = (numero, { ht = 100, ligne = 100 } = {}) => {
+      const chemin = `ancien/${randomUUID()}.pdf`;
+      fichiers.set(`reserve-essai/factures/${chemin}`, doc(numero));
+      const contexte = `select set_config('app.espace_id', '${espace}', false), set_config('app.utilisateur', 'n8n', false), set_config('app.par_ou', 'n8n', false); set role robot_reflets;`;
+      const fiche = admin(`${contexte}
+        insert into public.factures_scans (source_nom, source_ref, email_message_id, email_expediteur, fichier_path, fournisseur, numero, date_facture, montant_ht, montant_tva, montant_ttc, extraction)
+        values ('courriel', '${chemin}', '<${numero}@exemple.test>', 'compta@exemple.test', '${chemin}', 'Fournisseur Inventé', '${numero}', '2026-04-30', ${ht}, 20, 120, '{"iban": null, "garde": "oui", "eco_unitaires": {"1": 0.5}}') returning facture_id;`);
+      admin(`${contexte} select public.remplacer_lignes_facture('${fiche}', '[{"designation": "SAC INVENTE", "quantite": 10, "montant_ht": ${ligne}}]'::jsonb, 'n8n');`);
+      return fiche;
+    };
+    const relire = (fiche, qui = ADMIN) => relecteur.executer(qui, { action: 'achats_lancer_lecture_courrier', fiche_id: fiche, relire: true });
+    const scans = (fiche) => nb(`select count(*) from public.factures_scans where facture_id = '${fiche}'`);
+    const vue = (fiche) => admin(`select set_config('app.espace_id', '${espace}', false); select (to_jsonb(f) - 'extraction')::text from public.factures f where id = '${fiche}'`);
+    const lignes = (fiche) => admin(`select string_agg(to_jsonb(l)::text, ',') from public.lignes_facture_lues l where facture_id = '${fiche}'`);
+    const refuse = async (fiche, code, qui) => { const n = scans(fiche); await assert.rejects(relire(fiche, qui), (e) => e.code === code, code); assert.equal(scans(fiche), n, `${code} : rien d'écrit`); };
+
+    const controles = ia.controles;
+    const f = ancienne('900000101');
+    const avant = vue(f); const lignesAvant = lignes(f);
+    const ancien = admin(`select to_jsonb(s)::text from public.factures_scans s where facture_id = '${f}'`);
+    await refuse(f, 'relecture_reservee', ECRAN);
+    assert.deepEqual(await relire(f), { ok: true, bons: 1 });
+    assert.equal(scans(f), 2, 'un scan de plus');
+    assert.equal(vue(f), avant, 'montants, expéditeur, statut, agence, chantier : inchangés');
+    assert.equal(lignes(f), lignesAvant, 'les lignes ne sont pas touchées');
+    assert.equal(admin(`select to_jsonb(s)::text from public.factures_scans s where facture_id = '${f}' and source_nom = 'courriel'`), ancien, 'l\'ancienne analyse est conservée');
+    assert.equal(admin(`select (extraction -> 'bons' -> 0 ->> 'numero') || '|' || (extraction ->> 'garde') || '|' || par_ou from public.factures_scans where facture_id = '${f}' and source_nom = 'relecture:facture'`), '5550-001|oui|robot:lecture');
+    assert.equal(admin(`select qui || '|' || par_ou from public.journal_modifications where table_nom = 'factures_scans' and apres ->> 'relecture_de' = '${f}'`), 'admin@exemple.test|robot:lecture', 'journal : qui, par où');
+    assert.equal(admin(`select (extraction -> 'eco_unitaires' ->> '1') || '|' || (extraction -> 'lignes_lues')::text from public.factures_scans where facture_id = '${f}' and source_nom = 'relecture:facture'`), '0.5|[100]', 'un relevé ancien absent de la nouvelle lecture est gardé');
+    assert.equal(coutsDe(f), 0); assert.equal(ia.appels + (ia.controles - controles), 0, 'aucune IA');
+    await refuse(f, 'rien_a_ajouter');
+
+    await refuse(ancienne('900000102', { ligne: 90 }), 'lecture_differente');
+    await refuse(ancienne('900000103', { ht: 99 }), 'lecture_differente');
+    const decidee = ancienne('900000104');
+    admin(`select set_config('app.espace_id', '${espace}', false), set_config('app.utilisateur', 'lea@exemple.test', false), set_config('app.par_ou', 'ecran', false);
+      insert into public.factures_decisions (facture_id, decision, decide_par, decide_par_id, motif_refus) values ('${decidee}', 'refuser', 'lea@exemple.test', gen_random_uuid(), 'essai'); select 1`);
+    await refuse(decidee, 'facture_decidee');
+    const archivee = ancienne('900000105');
+    admin(`select set_config('app.espace_id', '${espace}', false), set_config('app.utilisateur', 'lea@exemple.test', false), set_config('app.par_ou', 'ecran', false);
+      insert into public.factures_decisions (facture_id, decision, decide_par, decide_par_id, motif_refus) values ('${archivee}', 'refuser', 'lea@exemple.test', gen_random_uuid(), 'essai');
+      update public.factures_identite set archive_le = now() where id = '${archivee}'; select 1`);
+    await refuse(archivee, 'facture_archivee');
+    const corrigee = ancienne('900000106');
+    admin(`select set_config('app.espace_id', '${espace}', false), set_config('app.utilisateur', 'lea@exemple.test', false), set_config('app.par_ou', 'ecran', false);
+      insert into public.factures_corrections (facture_id, champ, valeur) values ('${corrigee}', 'fournisseur', 'Corrigé'); select 1`);
+    await refuse(corrigee, 'facture_corrigee');
+    await refuse(randomUUID(), 'fiche_introuvable');
+
+    // Le cadenas seul, sous robot_lecture : chaque écart est refusé ; la copie exacte est acceptée.
+    const COLONNES = ['source_ref', 'facture_id', 'courriel_id', 'email_message_id', 'email_expediteur', 'piece_jointe', 'fichier_path', 'fournisseur', 'numero', 'date_facture', 'montant_ht', 'montant_tva', 'montant_ttc', 'type_document', 'extraction'];
+    const forcer = (fiche, change = {}, { premier = false, role = 'robot_lecture' } = {}) => psql('plan', ['-At'], `select set_config('app.espace_id', '${espace}', false), set_config('app.utilisateur', 'robot:lecture', false), set_config('app.par_ou', 'robot:lecture', false); set role ${role};
+      insert into public.factures_scans (source_nom, ${COLONNES.join(', ')})
+      select 'relecture:facture', ${COLONNES.map((c) => change[c] ?? (c === 'source_ref' ? "s.facture_id || '/' || s.id" : `s.${c}`)).join(', ')}
+        from public.factures_scans s where s.facture_id = '${fiche}' order by s.rang ${premier ? 'asc' : 'desc'} limit 1;`);
+    const refusee = (r, quoi) => assert.match(r.stderr, /compléter le scan affiché/, quoi);
+    const g = ancienne('900000107');
+    refusee(forcer(g, { montant_ht: '1' }), 'montant');
+    refusee(forcer(g, { email_expediteur: "'autre@exemple.test'" }), 'expéditeur');
+    refusee(forcer(g, { email_message_id: "'<autre@exemple.test>'" }), 'identifiant du message');
+    refusee(forcer(g, { courriel_id: 'gen_random_uuid()' }), 'courriel');
+    refusee(forcer(g, { extraction: `s.extraction || '{"garde": "non"}'` }), 'clé hors relevés');
+    refusee(forcer(g, { extraction: `'[1]'::jsonb` }), 'analyse qui n\'est pas un objet');
+    refusee(forcer(g, { source_ref: `'${f}/' || s.id` }), 'référence d\'une autre fiche');
+    refusee(forcer(decidee), 'facture décidée');
+    const h = ancienne('900000108');
+    admin(`set session_replication_role = replica; update public.factures_identite set archive_le = now(), archive_par = 'lea@exemple.test' where id = '${h}'; select 1`);
+    refusee(forcer(h), 'facture archivée');
+    refusee(forcer(corrigee), 'facture corrigée');
+    for (const role of ['porte', 'robot_reflets']) {
+      const r = psql('plan', ['-At'], `select set_config('app.espace_id', '${espace}', false), set_config('app.utilisateur', 'lea@exemple.test', false), set_config('app.par_ou', 'ecran', false); set role ${role};
+        insert into public.factures_scans (source_nom, source_ref) values ('relecture:facture', '${g}/${g}');`);
+      assert.match(r.stderr, /ne s'écrit que par le rôle de lecture/, role);
+    }
+    assert.equal(scans(g), 1);
+    const accepte = forcer(g);
+    assert.equal(accepte.status, 0, accepte.stderr);
+    assert.equal(scans(g), 2, 'la copie exacte est acceptée');
+    refusee(forcer(g, {}, { premier: true }), 'copie d\'un scan qui n\'est pas le dernier');
+    assert.equal(scans(g), 2);
+  });
+
   // ————— 7b.13 : l'écran lance la lecture sans attendre la routine
   await verifier('7b.13 l\'action de l\'écran lit la fiche tout de suite (routine suspendue), par robot:lecture ; refusée : autre espace, fiche hors Courrier ; déjà lue : ne fait rien, sans erreur', async () => {
     remettre();
