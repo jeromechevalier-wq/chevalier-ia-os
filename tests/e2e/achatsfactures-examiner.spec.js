@@ -243,7 +243,7 @@ test('LC-examiner-1 en cours : le haut de la page dit « Lecture en cours » (to
   await expect(mot).toContainText('Lecture en cours');
   await expect(mot).not.toHaveClass(/erreur/);
   await expect(mot).toHaveClass(/aide/);
-  await attendreTiretInfo(bloc(page, 'champs').locator('[data-champ="numero"]'), 'Lecture en cours : le contenu de cette facture arrive en une à deux minutes (un peu plus si beaucoup de factures arrivent ensemble). Recharge la page pour le voir.');
+  await attendreTiretInfo(bloc(page, 'champs').locator('[data-champ="numero"]'), 'Lecture en cours : le contenu de cette facture arrive en une à deux minutes (un peu plus si beaucoup de factures arrivent ensemble).');
   await capturer(page, info, 'LC-examiner-1-lecture-en-cours');
 });
 
@@ -256,6 +256,69 @@ test('LC-examiner-2 pas lue : au bout du délai, « Cette facture n’a pas ét�
   await expect(mot).toContainText('complète-la à la main');
   await attendreTiretInfo(bloc(page, 'champs').locator('[data-champ="numero"]'), 'Pas lue : la lecture automatique de cette facture n’a pas abouti. Regarde le PDF et complète-la à la main.');
   await capturer(page, info, 'LC-examiner-2-pas-lue');
+});
+
+// 08/12/2026 : la fiche « Lecture en cours » se met à jour toute seule. Horloge du navigateur avancée à la main (page.clock) ; captures de 900 px hors du dépôt si CAPTURES_LECTURE est donné.
+const photo = async (page, nom) => { if (process.env.CAPTURES_LECTURE) await page.screenshot({ path: `${process.env.CAPTURES_LECTURE}/${nom}.png`, clip: { x: 540, y: 0, width: 900, height: 620 }, animations: 'disabled' }); };
+const enLecture = () => ({ a2: { extraction_erreur: 'lecture non branchée', created_at: new Date().toISOString() } });
+const finirLecture = (page) => page.evaluate(() => Object.assign(window.__faux.factures.find((x) => x.id === 'a2'), { extraction_erreur: null, numero: 'FA-LUE-0001' }));
+
+test('1 lecture en cours : un rond qui tourne, la fiche se met à jour toute seule sans perdre le chantier ni l’agence choisis', async ({ page }) => {
+  await page.clock.install();
+  await ouvrirExaminer(page, 'a2', { remplacements: enLecture() });
+  await page.evaluate(() => { window.__marqueLecture = 'meme-page'; });
+  const mot = page.locator('[data-role="probleme-lecture"]');
+  await expect(mot).toContainText('Lecture en cours');
+  await expect(mot).not.toContainText(/[Rr]echarge/);
+  await expect(mot.locator('[data-role="rond-lecture"]')).toHaveCSS('animation-name', 'rond-lecture');
+  const decision = bloc(page, 'decision');
+  const numero = bloc(page, 'champs').locator('[data-champ="numero"]');
+  await decision.getByRole('combobox', { name: /Chantier/ }).click();
+  await page.getByRole('option', { name: /Villa Orvaline/ }).click();
+  const agence = await decision.getByRole('combobox', { name: 'Agence du fournisseur' }).inputValue();
+  await photo(page, '1-lecture-en-cours');
+  await decision.getByRole('combobox', { name: /Chantier/ }).focus();
+  await finirLecture(page);
+  await page.clock.fastForward(11_000); // le curseur est dans un champ : la page n'est pas redessinée sous les doigts
+  await expect(mot).toContainText('Lecture en cours');
+  await page.locator('h1').click();
+  await page.clock.fastForward(11_000);
+  await expect(numero).toContainText('FA-LUE-0001');
+  await expect(mot).toHaveCount(0);
+  await expect(decision.getByRole('combobox', { name: /Chantier/ })).toHaveValue(/Villa Orvaline/);
+  await expect(decision.getByRole('combobox', { name: 'Agence du fournisseur' })).toHaveValue(agence);
+  expect(await page.evaluate(() => window.__marqueLecture)).toBe('meme-page');
+  await photo(page, '2-lecture-finie');
+});
+
+test('1 lecture longue : après 5 minutes « La lecture prend plus de temps que prévu » et « Vérifier » ; plus de lecture de la fiche ensuite', async ({ page }) => {
+  await page.clock.install();
+  await ouvrirExaminer(page, 'a2', { remplacements: enLecture() });
+  const mot = page.locator('[data-role="probleme-lecture"]');
+  await expect(mot).toContainText('Lecture en cours');
+  const lectures = () => page.evaluate(() => window.__appels.filter((a) => a.chemin === '/rest/v1/factures').length);
+  for (let i = 0; i < 31; i += 1) { await page.clock.fastForward(10_000); await page.waitForTimeout(30); }
+  await expect(mot).toContainText('La lecture prend plus de temps que prévu');
+  await expect(mot.locator('[data-role="rond-lecture"]')).toHaveCount(0);
+  await photo(page, '3-lecture-longue');
+  const arret = await lectures();
+  await page.clock.fastForward(60_000);
+  await page.waitForTimeout(300);
+  expect(await lectures() - arret).toBeLessThanOrEqual(1); // seul le nombre du menu est encore relu
+  await finirLecture(page);
+  await mot.locator('[data-action="verifier-lecture"]').click();
+  await expect(bloc(page, 'champs').locator('[data-champ="numero"]')).toContainText('FA-LUE-0001');
+});
+
+test('2 le nombre « Nouvelles factures » du menu suit la base toutes les minutes', async ({ page }) => {
+  await page.clock.install();
+  await ouvrirExaminer(page, 'a1');
+  const entree = page.locator('a.menu-entree', { has: page.locator('[data-cle="achats.factures-a-examiner"]') });
+  await expect(entree).toHaveAttribute('data-compteur', /^\d+$/);
+  const avant = Number(await entree.getAttribute('data-compteur'));
+  await page.evaluate(() => { const f = window.__faux.factures; f.push({ ...f.find((x) => x.id === 'a1'), id: 'neuve', archivee_le: null }); });
+  await page.clock.fastForward(61_000);
+  await expect(entree).toHaveAttribute('data-compteur', String(avant + 1));
 });
 
 test('E2 « Nos contrôles anti-arnaque » (8 contrôles, plus d\'adresse d\'envoi) ; aucun bouton « Voir le courriel complet » (PR A d\'Achats, A.9)', async ({ page }, info) => {

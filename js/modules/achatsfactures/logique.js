@@ -49,12 +49,12 @@ export const DELAI_LECTURE_RETARDEE_MS = 15 * 60 * 1000;
 export const TEXTES_LECTURE_DIFFEREE = Object.freeze({
   enCours: 'Lecture en cours',
   pasLue: 'Pas lue',
-  bulleEnCours: 'Lecture en cours : le contenu de cette facture arrive en une à deux minutes (un peu plus si beaucoup de factures arrivent ensemble). Recharge la page pour le voir.',
+  bulleEnCours: 'Lecture en cours : le contenu de cette facture arrive en une à deux minutes (un peu plus si beaucoup de factures arrivent ensemble).',
   bulleRetardee: 'Lecture en cours, mais retardée : la lecture sera retentée toute seule dans les prochaines heures.',
   phraseRetardee: 'Lecture en cours, mais retardée : la lecture sera retentée toute seule dans les prochaines heures. Tu peux aussi regarder le PDF.',
   bullePasLue: 'Pas lue : la lecture automatique de cette facture n’a pas abouti. Regarde le PDF et complète-la à la main.',
   bullePasLueDecidee: 'Pas lue : cette facture a été décidée avant d’être lue, elle ne sera plus lue. Le PDF reste consultable.',
-  phraseEnCours: 'Lecture en cours : les informations de cette facture arrivent dans une à deux minutes. Recharge la page pour les voir.',
+  phraseEnCours: 'Lecture en cours : les informations de cette facture arrivent dans une à deux minutes.',
   phrasePasLue: 'Cette facture n’a pas été lue : la lecture automatique n’a pas abouti. Regarde le PDF et complète-la à la main.',
 });
 

@@ -55,6 +55,10 @@
 
 /* Page « Examiner » (PR 8b) : le PDF à gauche, les vérifications à droite ; sur téléphone, une page à la fois (deux onglets). Aucune couleur ni taille en dur : seulement les variables de tokens.css. */
 .page-examiner { min-width: 0; }
+/* Lecture en cours (08/12/2026) : un petit rond qui tourne à côté de la phrase, sans cadre. */
+.suivi-lecture { display: flex; align-items: center; flex-wrap: wrap; gap: var(--esp-4); }
+.rond-lecture { flex: none; width: 14px; height: 14px; box-sizing: border-box; border: 2px solid currentColor; border-right-color: transparent; border-radius: 50%; animation: rond-lecture .9s linear infinite; }
+@keyframes rond-lecture { to { transform: rotate(360deg); } }
 /* Toute la largeur de l'écran (07/12/2026) : pas de largeur maximale centrée, petites marges seulement. */
 @media (min-width: 768px) { .page.page-examiner { max-width: none; width: 100%; box-sizing: border-box; margin: 0; padding-inline: var(--esp-5); } }
 .page-examiner .retour-liste { margin-right: var(--esp-2); vertical-align: middle; }
