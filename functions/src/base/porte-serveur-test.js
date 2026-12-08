@@ -59,7 +59,7 @@ export function creerGestionnaireBasePorteTest({ verifierJeton, estCompteAutoris
     stockage,
     serviceAchats: creerServiceAchatsBase({
       lireConfiguration, ouvrirConnexion, estCompteAutorise,
-      chercherEntreprise: creerChercheurEntreprise(),
+      chercherEntreprise: creerChercheurEntreprise({ origine: 'saisie' }),
       comptesEssai: comptesBase,
       journal: (e) => process.stdout.write(`${ligneDeJournalAchatsBase(e)}\n`),
     }),
