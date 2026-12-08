@@ -109,6 +109,8 @@ test('3 rangée pleine : noms coupés à 12 caractères suivis de « … » (nom
   for (const id of ['a2', 'a4', 'a5', 'a6', 'a7']) {
     await page.evaluate((x) => { location.hash = `#/achatsfactures/fournisseur/fo1/${x}`; }, id);
     await expect(page.locator(`${SOUS} [data-cadre-sous="facture:${id}"]`)).toHaveCount(1);
+    // a2, a4, a5 existent : on attend leur lecture (vrai nom posé) avant de passer à la suivante ; a6 et a7 n'existent pas et gardent « Facture »
+    if (['a2', 'a4', 'a5'].includes(id)) await expect(sousActif(page)).not.toHaveAttribute('title', 'Facture');
   }
   await page.evaluate(() => { location.hash = '#/achatsfactures/fournisseur/fo1/a14'; }); // la facture longue redevient active
   await expect(sousActif(page)).toHaveAttribute('title', 'FACTURE-2026-AVOIR-0300');

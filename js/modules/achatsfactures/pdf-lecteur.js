@@ -23,9 +23,11 @@ function chargerPdfjs() {
 /**
  * Zone du PDF. `chemin` : chemin du fichier dans la base (null = aucun PDF rattaché). `lienPdf(chemin)` : promesse d'une adresse signée.
  * `nom` : comment les lecteurs d'écran appellent le document (le Courrier réutilise ce lecteur pour ses pièces jointes).
+ * `pageEntiere` (fiche facture, 07/12/2026) : le cadre a la forme d'une feuille A4, la page tient entière à 100 %, avec « Page x sur N » et ‹ › ; le Courrier aussi.
+ * `flechesPages` : cadre en main, ← → changent de page (fiche facture). Le Courrier met false : ses flèches restent celles du changement de pièce.
  * Renvoie { element, arreter }.
  */
-export function creerZonePdf({ chemin, lienPdf, nom = { zone: 'Facture en PDF', page: 'de la facture' } }) {
+export function creerZonePdf({ chemin, lienPdf, nom = { zone: 'Facture en PDF', page: 'de la facture' }, pageEntiere = false, flechesPages = true }) {
   const racine = h('div', { class: 'pdf-zone', dataset: { role: 'zone-pdf' } });
   let vivant = true;
   let numero = 0; // chaque (re)chargement prend un numéro : la réponse d'un chargement plus ancien est ignorée
@@ -83,6 +85,7 @@ export function creerZonePdf({ chemin, lienPdf, nom = { zone: 'Facture en PDF', 
   function montrerDocument(doc, tache, lien, surEchec) {
     let zoom = 1;
     let largeur = 0;
+    let hauteur = 0; // hauteur visible du cadre (page entière seulement)
     let rendus = []; // tâches de dessin en cours
     let a = true;
     const colonne = h('div', { class: 'pdf-defilement', tabIndex: 0, role: 'region', 'aria-label': nom.zone, dataset: { role: 'pdf-defilement' } });
@@ -96,7 +99,35 @@ export function creerZonePdf({ chemin, lienPdf, nom = { zone: 'Facture en PDF', 
       const c = h('canvas', { class: 'pdf-page', role: 'img', 'aria-label': `Page ${i} ${nom.page}`, dataset: { page: String(i) } });
       canvas.push(c); pages.append(c);
     }
-    remplir(racine, h('div', { class: 'pdf-visionneuse' }, h('div', { class: 'pdf-outils' }, lien, h('span', { class: 'pdf-zoom' }, moins, zoomTexte, plus)), colonne));
+    // « Page x sur N » : les pages restent empilées (molette, glisser) ; ‹ › font défiler jusqu'à la page, et le numéro suit le défilement.
+    let courante = 1;
+    let posee = null; // position posée par ‹ › : son événement de défilement ne recalcule pas le numéro
+    const bouton = (action, libelle, signe, pas) => h('button', { type: 'button', class: 'bouton bouton-discret bouton-petit', 'aria-label': libelle, dataset: { action }, onclick: () => allerPage(courante + pas) }, signe);
+    const precedente = bouton('page-precedente', 'Page précédente', '‹', -1);
+    const suivante = bouton('page-suivante', 'Page suivante', '›', 1);
+    const numeroPage = h('span', { 'aria-live': 'polite', dataset: { role: 'numero-page' } });
+    const majPage = (n) => {
+      courante = Math.min(doc.numPages, Math.max(1, n));
+      numeroPage.textContent = `Page ${courante} sur ${doc.numPages}`;
+      precedente.disabled = courante <= 1; suivante.disabled = courante >= doc.numPages;
+    };
+    const hautPage = (i) => canvas[i].offsetTop - canvas[0].offsetTop;
+    function allerPage(n) {
+      majPage(n);
+      colonne.scrollTop = hautPage(courante - 1);
+      posee = colonne.scrollTop;
+    }
+    if (pageEntiere) {
+      majPage(1);
+      colonne.addEventListener('scroll', () => {
+        if (posee !== null && Math.abs(colonne.scrollTop - posee) < 2) return;
+        posee = null;
+        const auBout = colonne.scrollTop > 0 && colonne.scrollTop + colonne.clientHeight >= colonne.scrollHeight - 1;
+        majPage(auBout ? doc.numPages : canvas.filter((_, i) => hautPage(i) <= colonne.scrollTop + colonne.clientHeight / 3).length);
+      }, { passive: true });
+    }
+    const outils = h('div', { class: 'pdf-outils' }, lien, pageEntiere ? h('span', { class: 'pdf-zoom pdf-pagination' }, precedente, numeroPage, suivante) : null, h('span', { class: 'pdf-zoom' }, moins, zoomTexte, plus));
+    remplir(racine, h('div', { class: 'pdf-visionneuse' }, outils, pageEntiere ? h('div', { class: 'pdf-a4' }, colonne) : colonne));
 
     const majOutils = () => {
       zoomTexte.textContent = `${Math.round(zoom * 100)} %`;
@@ -114,11 +145,13 @@ export function creerZonePdf({ chemin, lienPdf, nom = { zone: 'Facture en PDF', 
         doc.getPage(i + 1).then((page) => {
           if (!a || cible !== Math.floor(largeur * zoom)) return;
           const base = page.getViewport({ scale: 1 });
-          const echelle = cible / base.width;
+          // Page entière : à 100 %, la page tient dans la largeur ET dans la hauteur du cadre.
+          const large = pageEntiere && hauteur > 0 ? Math.floor(Math.min(largeur, (hauteur * base.width) / base.height) * zoom) : cible;
+          const echelle = large / base.width;
           const dpr = window.devicePixelRatio || 1;
           const vue = page.getViewport({ scale: echelle * dpr });
           c.width = Math.floor(vue.width); c.height = Math.floor(vue.height);
-          c.style.width = `${cible}px`;
+          c.style.width = `${large}px`;
           c.style.aspectRatio = `1 / ${base.height / base.width}`;
           const t = page.render({ canvas: c, viewport: vue });
           rendus.push(t);
@@ -151,7 +184,12 @@ export function creerZonePdf({ chemin, lienPdf, nom = { zone: 'Facture en PDF', 
 
     // Taille de la zone : on redessine (avec un petit délai) quand elle change.
     let delai = null;
-    const mesurer = () => { const l = Math.floor(colonne.clientWidth); if (l !== largeur) { largeur = l; dessiner(); } };
+    const mesurer = () => {
+      const marges = pageEntiere ? 2 * parseFloat(getComputedStyle(colonne).paddingTop) : 0; // la même marge des quatre côtés
+      const l = Math.floor(colonne.clientWidth - marges);
+      const ht = pageEntiere ? Math.floor(colonne.clientHeight - marges) : 0;
+      if (l !== largeur || ht !== hauteur) { largeur = l; hauteur = ht; dessiner(); }
+    };
     const obs = typeof ResizeObserver === 'function' ? new ResizeObserver(() => { window.clearTimeout(delai); delai = window.setTimeout(mesurer, 120); }) : null;
     obs?.observe(colonne);
     requestAnimationFrame(mesurer);
@@ -201,6 +239,12 @@ export function creerZonePdf({ chemin, lienPdf, nom = { zone: 'Facture en PDF', 
     colonne.addEventListener('dblclick', (e) => { if (!surAscenseur(e)) zoomerSur(e.clientX, e.clientY); });
     colonne.addEventListener('keydown', (e) => {
       if (e.ctrlKey || e.metaKey || e.altKey) return;
+      // Cadre en main : ← → font défiler la feuille si elle déborde en largeur (zoom), sinon changent de page ; la facture ne change pas. Une seule page : elles passent à la facture voisine, comme avant.
+      if (pageEntiere && (e.key === 'ArrowLeft' || e.key === 'ArrowRight')) {
+        if (colonne.scrollWidth > colonne.clientWidth + 1) e.stopPropagation();
+        else if (flechesPages && doc.numPages > 1) { e.preventDefault(); allerPage(courante + (e.key === 'ArrowRight' ? 1 : -1)); }
+        return;
+      }
       if (e.key === '+' || e.key === '=') { e.preventDefault(); changer(PAS); } else if (e.key === '-') { e.preventDefault(); changer(-PAS); } else if (e.key === '0') { e.preventDefault(); definirZoom(1); }
     });
 

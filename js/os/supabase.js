@@ -12,6 +12,8 @@ export const PAGES_MAX = 20;
 export const MESSAGE_RECONNEXION = 'Reconnecte-toi : ton accès à la base n’est pas à jour. Déconnecte-toi puis reconnecte-toi ; si cela ne suffit pas, ton compte n’a pas encore reçu l’accès.';
 export const MESSAGE_MODE_TEST = 'Mode test : aucun appel réseau réel.';
 
+/** Les refus 403 d'une action qui disent « réservé » (et non « reconnecte-toi »). */
+const REFUS_RESERVES = Object.freeze(['moteur_lecture_reserve']);
 /** Erreur lisible. `code` : « reconnexion », « connexion », « reseau », « refus », « reponse », « adresse », « mode_test ». */
 export class ErreurBase extends Error {
   /** `detail` : le champ « details » d'un refus de la base (ex. « ticket_trop_de_demandes », « favori_cle_inconnue »). */
@@ -107,6 +109,7 @@ export function creerClient({ lireConnexion, obtenirBadge, fetchImpl, modeEmulat
       try { refus = await rep.json(); } catch { refus = null; }
       const e = new ErreurBase(MESSAGE_RECONNEXION, 'reconnexion', rep.status);
       e.codeServeur = codeDuCorps(refus);
+      e.messageServeur = typeof refus?.message === 'string' && refus.message ? refus.message.slice(0, 300) : null;
       throw e;
     }
     let contenu = null;
@@ -211,7 +214,9 @@ export function creerClient({ lireConnexion, obtenirBadge, fetchImpl, modeEmulat
     try {
       r = await appel('POST', `/action/${nom}`, { corps });
     } catch (e) {
-      if (!(e instanceof ErreurBase) || e.code !== 'refus' || !e.messageServeur) throw e;
+      // Un 403 « geste réservé » n'est pas un badge périmé : liste fermée de codes dont le message de la porte est montré.
+      const reserve = e instanceof ErreurBase && e.statut === 403 && REFUS_RESERVES.includes(e.codeServeur);
+      if (!(e instanceof ErreurBase) || (e.code !== 'refus' && !reserve) || !e.messageServeur) throw e;
       const refus = new ErreurBase(e.messageServeur, 'refus', e.statut, e.detail);
       refus.codeServeur = e.codeServeur;
       throw refus;

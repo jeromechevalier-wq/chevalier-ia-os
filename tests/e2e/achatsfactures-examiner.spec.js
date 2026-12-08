@@ -18,12 +18,15 @@ const https = (hote, chemin = '') => `${['https', ''].join(':')}//${hote}${chemi
 const FICHE = (adresseBase = https('base.exemple.test')) => ({ adresseBase, clePublique: 'cle-publique-fictive', espace: 'espace-essai',
   webhooks: { actions: https('hooks.exemple.test', '/actions'), validation: https('hooks.exemple.test', '/validation'), ajoutFacture: https('hooks.exemple.test', '/ajout'), suggestions: https('hooks.exemple.test', '/suggestions') } });
 
-/** Un petit PDF d'une page, fabriqué ici (décalages calculés) : « Facture fictive ». */
-function pdfFictif() {
-  const objets = ['<< /Type /Catalog /Pages 2 0 R >>', '<< /Type /Pages /Kids [3 0 R] /Count 1 >>',
-    '<< /Type /Page /Parent 2 0 R /MediaBox [0 0 300 400] /Contents 4 0 R /Resources << >> >>', null];
-  const flux = '0.9 g 20 20 260 360 re f';
-  objets[3] = `<< /Length ${flux.length} >>\nstream\n${flux}\nendstream`;
+/** Un petit PDF fabriqué ici (décalages calculés) : `pages` feuilles A4, chacune avec un cadre gris, des lignes et son numéro. */
+function pdfFictif(pages = 1) {
+  const police = 3 + pages * 2;
+  const objets = ['<< /Type /Catalog /Pages 2 0 R >>', `<< /Type /Pages /Kids [${Array.from({ length: pages }, (_, i) => `${3 + i * 2} 0 R`).join(' ')}] /Count ${pages} >>`];
+  for (let i = 0; i < pages; i += 1) {
+    const flux = `0.9 g 30 30 535 782 re f 0 g BT /F1 28 Tf 60 760 Td (FACTURE FICTIVE - feuille ${i + 1}) Tj ET ${[690, 640, 590, 540, 490].map((y) => `60 ${y} 475 2 re f`).join(' ')} BT /F1 22 Tf 60 60 Td (Bas de la feuille ${i + 1}) Tj ET`;
+    objets.push(`<< /Type /Page /Parent 2 0 R /MediaBox [0 0 595 842] /Contents ${4 + i * 2} 0 R /Resources << /Font << /F1 ${police} 0 R >> >> >>`, `<< /Length ${flux.length} >>\nstream\n${flux}\nendstream`);
+  }
+  objets.push('<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>');
   let texte = '%PDF-1.4\n';
   const decalages = [];
   objets.forEach((o, i) => { decalages.push(texte.length); texte += `${i + 1} 0 obj\n${o}\nendobj\n`; });
@@ -164,7 +167,7 @@ async function poserFauxReseau(page, options = {}) {
   }, { factures: lignesTable(), chantiers: CHANTIERS, agences: AGENCES, fournisseurs: FOURNISSEURS, courriel: COURRIEL, lignesA1: LIGNES_A1, lectureEnPanne: false, refusValidation: '', listesEnPanne: false, reponseAjout: null, porteAjout: null, retardEcriture: 0, refusChangement: null, marquageTest: null, ibansFaux: null, fauxApresClic: null, ibansFauxEnPanne: false, ...options });
   // Le PDF fictif (ou un contenu illisible) est servi comme le ferait le stockage signé ; l'en-tête CORS laisse le lecteur le lire.
   await page.route('**/storage/v1/object/sign/**', (route) => route.fulfill({ status: 200, contentType: 'application/pdf',
-    headers: { 'access-control-allow-origin': '*' }, body: options.pdfIllisible ? Buffer.from('ceci n’est pas un PDF') : pdfFictif() }));
+    headers: { 'access-control-allow-origin': '*' }, body: options.pdfIllisible ? Buffer.from('ceci n’est pas un PDF') : pdfFictif(options.pagesPdf) }));
 }
 const appelsVers = (page, chemin) => page.evaluate((c) => window.__appels.filter((a) => a.chemin === c).map((a) => a.corps), chemin);
 /** PR A1 : les gestes partis par la porte (POST /action/<nom>), remis sous la forme de l'ancien webhook (`decision` ou `action` ajouté) pour comparer aux corps d'avant. */
@@ -212,8 +215,8 @@ test('E1 un clic sur une carte ouvre l\'Examiner : PDF dessiné, champs, trois l
   // B9 (règle du 02/12/2026) : plus aucun « — » dans les champs ni dans les lignes. PR A d'Achats (A.5) : plus de ligne « Envoyée par » ; le « – ⓘ » d'une case vide est vu sur une facture sans numéro (test B9 ci-dessous).
   await expect(bloc(page, 'champs').locator('[data-champ="expediteur"]')).toHaveCount(0);
   expect(await bloc(page, 'champs').innerText()).not.toMatch(/Envoyée par|—/);
-  // Une ligne SANS remise n'est pas une donnée manquante (décision du 02/12/2026) : « — » comme avant, pas un ⓘ par ligne.
-  await expect(bloc(page, 'lignes').locator('td[data-libelle="Remise"]')).toHaveText(['—', '—', '—']);
+  // Facture sans aucune remise : pas de colonne « Remise » (décision du 07/12/2026), donc aucun ⓘ par ligne non plus.
+  await expect(bloc(page, 'lignes').locator('td[data-libelle="Remise"]')).toHaveCount(0);
   await expect(bloc(page, 'lignes').locator('[data-role="donnee-manquante"]')).toHaveCount(0);
   await bloc(page, 'lignes').scrollIntoViewIfNeeded();
   await capturer(page, info, 'B9-facture-champs');
@@ -1532,4 +1535,83 @@ test('J5-1 « Nos contrôles » : « Destinataire » lit Réglages > Mon espace 
   await expect(page.getByRole('dialog').locator('[data-controle]')).toHaveCount(8);
   await expect(page.getByRole('dialog')).not.toContainText(/Bientôt|Un exemple|garantie/);
   await page.getByRole('dialog').screenshot({ path: `${DOSSIER}J5-1-fenetre-${info.project.name}.png` });
+});
+
+// Retouche du 07/12/2026 : le PDF de la fiche facture dans un cadre A4, la page entière, avec « Page x sur N ».
+const numeroPage = (page) => page.locator('[data-role="numero-page"]');
+const boutonPage = (page, sens) => page.locator(`[data-action="page-${sens}"]`);
+/** Où est la feuille `n` par rapport au cadre (en pixels) : positif ou nul des quatre côtés = on la voit entière. */
+const marges = (page, n) => page.evaluate((i) => {
+  const c = document.querySelector('[data-role="pdf-defilement"]').getBoundingClientRect();
+  const p = document.querySelector(`canvas[data-page="${i}"]`).getBoundingClientRect();
+  return { haut: p.top - c.top, bas: c.bottom - p.bottom, gauche: p.left - c.left, droite: c.right - p.right, cadre: [c.width, c.height, c.bottom], page: p.height / p.width };
+}, n);
+async function ouvrirPdf(page, pagesPdf) {
+  await page.setViewportSize({ width: 1280, height: 800 });
+  await ouvrirExaminer(page, 'a1', { pagesPdf });
+  await expect(numeroPage(page)).toHaveText(`Page 1 sur ${pagesPdf}`, { timeout: 15000 });
+  await expect.poll(async () => Math.round((await marges(page, 1)).page * 100)).toBe(142);
+}
+
+test('PA1 cadre à la forme d\'une feuille A4 : à 100 %, la page entière se voit à l\'écran sans défiler', async ({ page }) => {
+  await ouvrirPdf(page, 3);
+  const m = await marges(page, 1);
+  const [largeur, hauteur, bas] = m.cadre;
+  expect(Math.abs(hauteur / largeur - Math.SQRT2)).toBeLessThan(0.03);
+  for (const cote of ['haut', 'bas', 'gauche', 'droite']) expect(m[cote], cote).toBeGreaterThanOrEqual(0);
+  expect(bas).toBeLessThanOrEqual(800);
+  expect(hauteur).toBeGreaterThan(560); // presque toute la hauteur de l'écran sous l'en-tête
+});
+
+test('PA2 « Page 1 sur N » et ‹ › : éteintes aux bouts, flèches du clavier, le numéro suit la molette ; une seule page : les deux éteintes', async ({ page }) => {
+  await ouvrirPdf(page, 3);
+  await expect(boutonPage(page, 'precedente')).toBeDisabled();
+  await boutonPage(page, 'suivante').click();
+  await expect(numeroPage(page)).toHaveText('Page 2 sur 3');
+  expect(Math.abs((await marges(page, 2)).haut - (await marges(page, 1)).gauche)).toBeLessThan(20);
+  expect((await marges(page, 2)).bas).toBeGreaterThanOrEqual(0);
+  await boutonPage(page, 'suivante').click();
+  await expect(numeroPage(page)).toHaveText('Page 3 sur 3');
+  await expect(boutonPage(page, 'suivante')).toBeDisabled();
+  const cadre = page.locator('[data-role="pdf-defilement"]');
+  await cadre.focus();
+  await page.keyboard.press('ArrowLeft');
+  await expect(numeroPage(page)).toHaveText('Page 2 sur 3');
+  await page.keyboard.press('ArrowRight');
+  await expect(numeroPage(page)).toHaveText('Page 3 sur 3');
+  await page.keyboard.press('ArrowRight'); // au bout : rien, on reste sur cette facture
+  await expect(page).toHaveURL(/examiner\/a1$/);
+  await cadre.evaluate((e) => { e.scrollTop = 0; });
+  await expect(numeroPage(page)).toHaveText('Page 1 sur 3');
+});
+
+test('PA2b une seule page : « Page 1 sur 1 », les deux flèches éteintes', async ({ page }) => {
+  await ouvrirPdf(page, 1);
+  await expect(boutonPage(page, 'precedente')).toBeDisabled();
+  await expect(boutonPage(page, 'suivante')).toBeDisabled();
+  // Une seule page : cadre en main, → passe à la facture voisine comme avant.
+  await page.locator('[data-role="pdf-defilement"]').focus();
+  await page.keyboard.press('ArrowRight');
+  await expect(page).not.toHaveURL(/examiner\/a1$/);
+});
+
+test('PA3 le zoom − / % / + et « Ouvrir le PDF dans un nouvel onglet » restent ; zoomé, ← → font défiler la feuille sans changer de page', async ({ page }) => {
+  await ouvrirPdf(page, 3);
+  await expect(page.getByRole('link', { name: 'Ouvrir le PDF dans un nouvel onglet' })).toHaveAttribute('target', '_blank');
+  const avant = (await marges(page, 1)).cadre[0];
+  await page.locator('[data-action="zoom-plus"]').click();
+  await page.locator('[data-action="zoom-plus"]').click();
+  await expect(page.locator('[data-action="zoom-100"]')).toHaveText('150 %');
+  const cadre = page.locator('[data-role="pdf-defilement"]');
+  await expect.poll(() => cadre.evaluate((e) => e.scrollWidth - e.clientWidth)).toBeGreaterThan(50);
+  await cadre.focus();
+  await page.keyboard.press('ArrowRight');
+  await expect.poll(() => cadre.evaluate((e) => e.scrollLeft)).toBeGreaterThan(0);
+  await expect(numeroPage(page)).toHaveText('Page 1 sur 3');
+  await expect(page).toHaveURL(/examiner\/a1$/);
+  expect((await marges(page, 1)).cadre[0]).toBe(avant); // le cadre ne change pas de taille, c'est la feuille qui grandit
+  await page.locator('[data-action="zoom-100"]').click();
+  await expect.poll(async () => (await marges(page, 1)).bas).toBeGreaterThanOrEqual(0);
+  await page.locator('[data-action="zoom-moins"]').click();
+  await expect(page.locator('[data-action="zoom-100"]')).toHaveText('75 %');
 });

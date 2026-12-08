@@ -25,6 +25,7 @@
 -- Application sur la vraie base : avec le compte propriétaire des tables, en UNE transaction (psql -1, lock_timeout=5s), APRÈS 057. REJEU : tout rejeu va jusqu'à la DERNIÈRE migration
 -- (REGLES.md : 058 est rejouée APRÈS 007, qui redonne leurs droits à porte et robot_reflets, et APRÈS 012). Sur une base qui a déjà des lignes « robot:courrier » ou « robot:lecture », le
 -- rejeu complet se joue SANS la variable email_jerome (garde-fou de 054, repris ici pour robot_lecture). Rejouable (create … if not exists, on conflict, grants idempotents).
+-- APRÈS un rejeu de ce fichier, REJOUER 069 ENSUITE (elle redéfinit le cadenas de factures_scans).
 -- Verrou pris d'abord : journal_modifications (sa liste de tables est refaite). Prouvée par le test 60_lecture_courrier.sql (et 01, 13, 14, 51, 56, tester-porte.mjs, tester-lecture.mjs).
 -- Retour arrière : aucun script (tables neuves) : avant toute lecture réelle, « drop table factures_lectures_courrier, reglages_lecture_factures » par le compte propriétaire ; après une
 -- lecture, on ne retire rien (ajout seul, journal jamais effacé).

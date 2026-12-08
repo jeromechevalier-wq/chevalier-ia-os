@@ -91,7 +91,8 @@ try {
     return { texte: ia.mode === 'illisible' ? 'ceci n\'est pas du JSON' : (ia.reponse ?? reponseIA()), jetons_entree: 1000, jetons_sortie: 200, cout_dollars: 0.01, duree_ms: 5, id: `gen-essai-${ia.appels}-${randomUUID().slice(0, 8)}`, modele };
   } }; };
   const journal = [];
-  const service = lc.creerServiceLecture({ lireConfiguration: configuration, ouvrirConnexion: ouvrir, stockage, lireSecret: async () => 'cle-fausse-de-test', modele: 'exemple/modele-de-lecture', creerClient, journal: (e) => journal.push(e) });
+  const service = lc.creerServiceLecture({ lireConfiguration: configuration, ouvrirConnexion: ouvrir, stockage, lireSecret: async () => 'cle-fausse-de-test', modele: 'exemple/modele-de-lecture', creerClient, journal: (e) => journal.push(e),
+    chercherEntreprise: async () => ({ disponible: true, trouve: true, actif: true, nom: 'ENTREPRISE INVENTEE' }) });
   const ECRAN = { voie: 'navigateur', email: 'lea@exemple.test' };
 
   // ————— Les fiches : un scan « courriel:courrier » comme le range la porte d'Achats (rôle porte, voie de l'écran), et son fichier.
@@ -179,6 +180,30 @@ try {
     assert.equal(reglage(), 'n8n');
     await assert.rejects(achats.executer({ voie: 'navigateur', email: 'lea@exemple.test' }, { action: 'regler_lecture_factures_moteur', moteur: 'notre_code' }), (e) => e.code === 'moteur_lecture_reserve');
     assert.equal(reglage(), 'n8n');
+  });
+
+  await verifier('069 un PDF à deux documents : une fiche chacun avec ses lignes ; rejoué, rien de doublé ; un document déjà connu n\'est pas ajouté', async () => {
+    remettre();
+    const SIREN = (await import(pathToFileURL(path.join(RACINE_DEPOT, 'functions/src/base/lecture-factures/fournisseurs/simc.js')))).default.sirens[0];
+    const doc = (numero) => [['SAS MATERIAUX | SIMC SAS', `RCS VILLE | ${SIREN} 00011`, `11111 | ${numero} | 30 AVRIL | 2026 | 31/05/26 | 1`, 'Ref.art. | Designation | Quantite | UF | Prix net Montant HT Tva',
+      '1001 SAC INVENTE | 10 U | 10,00 | 100,00 | 1', `TOTAL HT = 100,00`, '11111 | (1) TVA | 20.00%x | 100,00= | 20,00 TVA=20,00', `${numero} | 120,00 EUR`]];
+    const deux = Buffer.from(pdf({ rangees: [...doc('900000001'), ...doc('900000002')] }));
+    const a = nouveauScan({ fichier: deux });
+    const bilan = await service.routine();
+    assert.equal(bilan.lus, 1, JSON.stringify(bilan));
+    assert.equal(ia.appels, 0, 'lecture par code');
+    const fiches = () => admin("select string_agg(numero_normalise || ':' || id, ',' order by numero_normalise) from public.factures_identite where numero_normalise in ('900000001', '900000002')");
+    const [un, second] = fiches().split(',').map((x) => x.split(':')[1]);
+    assert.equal(un, a.fiche);
+    assert.equal(lignesDe(un), 1); assert.equal(lignesDe(second), 1);
+    assert.equal(admin(`select string_agg(distinct extraction -> 'annuaire' ->> 'denomination', ',') from public.factures_scans where source_nom = 'lecture:courrier' and facture_id in ('${un}', '${second}')`), 'ENTREPRISE INVENTEE', 'annuaire rangé avec chaque document');
+    assert.equal(admin(`select source_ref from public.factures_scans where facture_id = '${second}'`), `${a.id}/1/2`);
+    assert.equal(admin(`select count(*) from public.factures where id = '${second}'`), '1', 'la seconde fiche est visible');
+    assert.equal((await service.routine()).rien, true, 'rejouée : rien');
+    const b = nouveauScan({ fichier: deux });
+    await service.routine();
+    assert.equal(lecturesDe(b.id), 1, 'le second envoi : sa fiche (doublon signalé par le contrôle), aucun document suivant ajouté');
+    assert.equal(nb("select count(*) from public.factures_identite where numero_normalise = '900000002'"), 1);
   });
 
   // ————— 7b.13 : l'écran lance la lecture sans attendre la routine
@@ -393,6 +418,48 @@ try {
       assert.equal(lecturesDe(un.id), 1); assert.equal(lecturesDe(trois.id), 1); assert.equal(lecturesDe(deux.id), 0);
       assert.equal(lignesDe(un.fiche), 2); assert.equal(lignesDe(trois.fiche), 2);
     } finally { espace = 'esp-a'; }
+  });
+
+  // ————— PR 1035 : attentes de 8 min, 1 h, 6 h ; ajout direct (même fichier, plafond), sur une vraie base
+  await verifier('1035 attentes entre essais : le 2e attend 1 h, le 3e attend 6 h avant le scan en erreur', async () => {
+    remettre(); admin("select public.preparer_espace('esp-w')"); espace = 'esp-w';
+    try {
+      const a = nouveauScan(); insererAncienne(a.id, 1, 500); insererAncienne(a.id, 2, 30);
+      await service.routine();
+      assert.deepEqual([commencees(a.id), lecturesDe(a.id)], [2, 0], '30 min après le 2e essai : attend');
+      const b = nouveauScan(); insererAncienne(b.id, 1, 500); insererAncienne(b.id, 2, 70);
+      await service.routine();
+      assert.deepEqual([commencees(b.id), lecturesDe(b.id)], [3, 1], '70 min : 3e essai');
+      const c = nouveauScan(); for (const [n, m] of [[1, 900], [2, 800], [3, 300]]) insererAncienne(c.id, n, m);
+      await service.routine();
+      assert.equal(lecturesDe(c.id), 0, '5 h après le 3e essai : attend');
+      const d = nouveauScan(); for (const [n, m] of [[1, 900], [2, 800], [3, 400]]) insererAncienne(d.id, n, m);
+      await service.routine();
+      assert.equal(lecturesDe(d.id), 1, 'plus de 6 h : scan en erreur');
+      assert.match(admin(`select extraction_erreur from public.factures_scans where source_nom = 'lecture:courrier' and facture_id = '${d.fiche}'`), /trois essais/);
+    } finally { espace = 'esp-a'; }
+  });
+  await verifier('1035 ajout direct : une fiche, le même fichier ne la double pas, 61e ajout de l’heure refusé', async () => {
+    admin("select public.preparer_espace('esp-x')"); espace = 'esp-x';
+    try {
+      admin(`select set_config('app.espace_id', 'esp-x', false), set_config('app.utilisateur', 'alice@exemple.test', false), set_config('app.par_ou', 'ecran', false); select public.regler_lecture_factures_moteur('notre_code', 'alice@exemple.test')`);
+      const aj = await import(pathToFileURL(path.join(RACINE_DEPOT, 'functions/src/base/ajout-facture.js')));
+      const ajout = aj.creerServiceAjout({ lireConfiguration: configuration, ouvrirConnexion: ouvrir, lireSecret: async () => 'cle-fausse-de-test',
+        stockage: { async ecrire(bucket, nom, contenu) { fichiers.set(`${bucket}/${nom}`, contenu); }, async memeContenu(bucket, prefixe, contenu) { return [...fichiers].filter(([k, v]) => k.startsWith(`${bucket}/${prefixe}`) && v.equals(contenu)).map(([k]) => k.slice(bucket.length + 1)); } } });
+      const appelant = { voie: 'navigateur', utilisateur: 'lea@exemple.test' };
+      const fichier = (i) => Buffer.concat([PDF_TEXTE, Buffer.from(`\n% essai ${i}\n%%EOF\n`)]);
+      const un = await ajout.ajouter({ appelant, octets: fichier(0), nom: 'f.pdf' });
+      assert.equal(un.etat, 'ajoutee');
+      assert.deepEqual([(await ajout.ajouter({ appelant, octets: fichier(0), nom: 'f.pdf' })).etat], ['doublon']);
+      for (let i = 1; i < 60; i += 1) assert.equal((await ajout.ajouter({ appelant, octets: fichier(i), nom: 'f.pdf' })).etat, 'ajoutee');
+      await assert.rejects(ajout.ajouter({ appelant, octets: fichier(60), nom: 'f.pdf' }), (e) => e.code === 'trop_d_ajouts');
+    } finally { espace = 'esp-a'; }
+  });
+
+  await verifier('069 un scan « document suivant » sur une facture qui existe déjà est refusé par la base', async () => {
+    const [id, chemin, numero, siret] = admin("select o.id || '|' || o.fichier_path || '|' || l.numero || '|' || (l.extraction -> 'fournisseur' ->> 'siret') from public.factures_scans l join public.factures_scans o on o.source_nom = 'courriel:courrier' and o.facture_id = l.facture_id where l.source_nom = 'lecture:courrier' and l.espace_id = 'esp-a' and l.extraction -> 'fournisseur' ->> 'siret' is not null and l.numero is not null limit 1").split('|');
+    assert.throws(() => admin(`select set_config('app.espace_id', 'esp-a', false), set_config('app.utilisateur', 'robot:lecture', false), set_config('app.par_ou', 'robot:lecture', false); set role robot_lecture;
+      insert into public.factures_scans (source_nom, source_ref, fichier_path, piece_jointe, numero, extraction) values ('lecture:courrier', '${id}/1/9', '${chemin}', 'x', '${numero}', '{"numero":"${numero}","fournisseur":{"siret":"${siret}"}}'::jsonb)`), /existe déjà/);
   });
 
   await verifier('7b.11 la connexion revient propre après la lecture', async () => {

@@ -63,7 +63,7 @@ async function trierPdf(o) {
   }
   const format = lu.texte.length >= TEXTE_MINIMUM ? FORMATS.PDF_TEXTE : FORMATS.PDF_SCANNE;
   return {
-    format, raison: format === FORMATS.PDF_TEXTE ? `${lu.texte.length} caractères de texte.` : 'Moins de 40 caractères de texte : lecture des images des pages.', pages: lu.pages, texte: lu.texte,
+    format, raison: format === FORMATS.PDF_TEXTE ? `${lu.texte.length} caractères de texte.` : 'Moins de 40 caractères de texte : lecture des images des pages.', pages: lu.pages, texte: lu.texte, rangs: lu.rangs,
     ...(xml_ignore ? { xml_ignore } : {}),
   };
 }

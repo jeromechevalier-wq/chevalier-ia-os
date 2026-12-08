@@ -14,6 +14,7 @@ import { creerDonnees } from './donnees.js';
 import { enteteListe } from '../crm/barre-liste.js';
 import { creerDonneesExaminer } from './donnees-examiner.js';
 import { creerZonePdf } from './pdf-lecteur.js';
+import { colonnesUtiles, bonsDe, intertitres, aDesBonsLisibles, BULLE_BL_NON_RELEVE, prixImprime, aDeuxPrix, lectureQuiColle } from './lignes-facture.js';
 import { chargement as chargementListe, etatErreur, etatVide } from './composants.js';
 import { controlerFacture, alertesAffichees, problemeLecture, synthese, normaliserIban, sirenDe, controlesApresDecision, factureDeFournisseurEssai, CONFIRMATION_IBAN_FAUX_AILLEURS } from './controles.js';
 import { etiquetteTest } from '../achatscommun/essai.js';
@@ -29,7 +30,7 @@ import { alerteNomFournisseur, offreRouverture, offreLiaison, construireCorps, m
   offreChangementChantier, MESSAGE_CHANTIER_CHANGE, RAISON_CHANGEMENT_SUPABASE, PHRASE_MEME_CHANTIER, CODES_CHANGEMENT_PERIME } from './decision.js';
 import { filtrerOptions, optionsChantiers, optionsAgences, preselectionAgence, champsAgenceDepuis, decouperSurligne, libelleAgence, repriseProposable, phraseChantierFerme, libelleChantier, LETTRES_FILTRE } from './agences.js';
 import { fenetreControles, fenetreMotif, fenetreAgence, fenetreNouveauChantier, fenetreLiaison, fenetreChangementChantier, fenetreIbanFauxAilleurs, MESSAGE_PAR_DEFAUT } from './fenetres.js';
-import { partDepuisPosition, bornerPart, lirePartMemorisee, PAS_CLAVIER, PART_MIN, PART_MAX, CLE_STOCKAGE } from './separateur.js';
+import { partDepuisPosition, bornerPart, lirePartMemorisee, PAS_CLAVIER, PART_MIN, PART_MAX, CLE_STOCKAGE, doitEmpiler } from './separateur.js';
 import { dessinerEtatAcces } from './ecran.js';
 import { navigateurDocuments } from '../achatscommun/navigateur-documents.js';
 import { LIBELLE_STATUT, actionArchivage, textesArchivage, euros, eurosFacture, dateFr, dateHeureFr, estAvoir, nomFournisseur, nomFournisseurAffiche, DUREE_MESSAGE, BULLES_FACTURE, lecturePasFinie } from './logique.js';
@@ -338,40 +339,56 @@ export function rendreExaminer(conteneur, factureId, options = {}) {
   // Règle du 02/12/2026 (« – » suivi d'un ⓘ) : un champ que la lecture n'a pas trouvé montre « – ⓘ » ; `bulle` dit pourquoi (par défaut : « Non lu sur la facture. »).
   const ligneChamp = (libelle, valeur, cle, bulle = lecturePasFinie(d?.f)?.bulle ?? BULLES_FACTURE.nonLu) => h('div', { class: 'champ-lu', dataset: { champ: cle } }, h('span', { class: 'etiquette' }, libelle), h('span', { class: 'valeur-lue' }, ouManque(valeur, bulle, libelle)));
 
+  // Un seul taux sur toutes les lignes : dit une fois ici, la colonne TVA du tableau n'existe pas.
+  const libelleTva = () => { const t = colonnesUtiles(d.lignes ?? []).tauxUnique; return t === null ? 'TVA' : `TVA (${nombre(t)} %)`; };
+
   function blocChamps(f) {
     const x = f.extraction?.fournisseur ?? null;
     return h('section', { class: 'carte-section examiner-bloc', dataset: { bloc: 'champs' } }, h('h2', {}, 'La facture'),
       h('div', { class: 'champs-lus' },
         ligneChamp('Fournisseur', estFactureTest(f) ? [nomFournisseur(f), ' ', etiquetteTest()] : nomFournisseur(f), 'fournisseur'), ligneChamp('Numéro', champOuTiret(f.numero), 'numero'),
         ligneChamp('Date', dateFr(f.date_facture), 'date'), ligneChamp('Total HT', eurosFacture(f.montant_ht, f), 'ht'),
-        ligneChamp('TVA', eurosFacture(f.montant_tva, f), 'tva'), ligneChamp('Total TTC', eurosFacture(f.montant_ttc, f), 'ttc'),
+        ligneChamp(libelleTva(), eurosFacture(f.montant_tva, f), 'tva'), ligneChamp('Total TTC', eurosFacture(f.montant_ttc, f), 'ttc'),
         ligneChamp('SIRET lu', champOuTiret(x?.siret), 'siret'),
         ligneChamp('Reçue le', f.created_at ? dateHeureFr(f.created_at) : '—', 'recue', BULLES_FACTURE.recue)),
       estAvoir(f) ? h('p', { class: 'aide' }, 'C’est un avoir : les montants sont comptés en négatif.') : null);
   }
 
   function blocLignes() {
-    // Le prix unitaire d'une ligne au-dessus du prix de référence est en rouge, avec dessous « réf. 95,00 € » (les 7 colonnes restent, « Remise » comprise).
+    // Le prix unitaire d'une ligne au-dessus du prix de référence est en rouge, avec dessous « réf. 95,00 € » (« Remise » et « TVA » seulement quand elles ont du sens (lignes-facture.js).
     const audessus = depassementsParLigne(prix?.depassements);
+    // Comme sur le PDF : « Prix un. » et « Prix net » quand la facture porte les deux, sinon une seule colonne (le prix enregistré reste le prix net).
+    const lu = lectureQuiColle(d.f.extraction, d.lignes); // lignes modifiées depuis la lecture : ni bons ni prix imprimés
+    const deuxPrix = aDeuxPrix(lu, d.lignes);
+    const nomPrix = deuxPrix ? 'Prix net HT' : 'Prix unitaire HT';
+    const celluleCatalogue = (l) => { const p = prixImprime(lu, 'prix_catalogue', l.position); return h('td', { class: 'montant', dataset: { libelle: 'Prix un. HT', role: 'prix-catalogue' } }, prixAvecUnite(p, l.unite, { libelle: 'Prix un. HT' }) ?? '—'); };
     const cellulePrix = (l) => {
       const dep = l.id ? audessus.get(l.id) : null;
-      if (!dep) return h('td', { class: 'montant', dataset: { libelle: 'Prix unitaire HT' } }, prixAvecUnite(l.prix_unitaire_ht, l.unite, { libelle: 'Prix unitaire HT' }) ?? ouManque(euros(l.prix_unitaire_ht), BULLES_FACTURE.nonLu, 'Prix unitaire HT'));
-      return h('td', { class: 'montant ct-prix-depasse', dataset: { libelle: 'Prix unitaire HT', role: 'prix-depasse' } }, h('span', { class: 'ct-prix-rouge' }, prixAvecUnite(l.prix_unitaire_ht, l.unite, { libelle: 'Prix unitaire HT' }) ?? euros(l.prix_unitaire_ht)),
+      const prix = l.prix_unitaire_ht ?? prixImprime(lu, 'eco_unitaires', l.position); // éco-contribution : le montant unitaire imprimé
+      if (!dep) return h('td', { class: 'montant', dataset: { libelle: nomPrix } }, prixAvecUnite(prix, l.unite, { libelle: nomPrix }) ?? ouManque(euros(prix), BULLES_FACTURE.nonLu, nomPrix));
+      return h('td', { class: 'montant ct-prix-depasse', dataset: { libelle: nomPrix, role: 'prix-depasse' } }, h('span', { class: 'ct-prix-rouge' }, prixAvecUnite(l.prix_unitaire_ht, l.unite, { libelle: nomPrix }) ?? euros(l.prix_unitaire_ht)),
         h('span', { class: 'ct-prix-mention', dataset: { role: 'prix-mention' } }, mentionLigne(dep, l)));
     };
+    const utiles = colonnesUtiles(d.lignes ?? []);
+    const colonnes = ['Réf.', 'Désignation', 'Qté', deuxPrix ? 'Prix un. HT' : null, nomPrix, utiles.remise ? 'Remise' : null, 'Total HT', utiles.tva ? 'TVA' : null].filter(Boolean);
+    const bons = bonsDe(lu, d.lignes?.length ?? 0);
+    const titres = intertitres(bons, d.lignes?.length ?? 0);
+    const rangsBons = (position) => (titres.get(position) ?? []).map((t) => h('tr', { class: 'ligne-bon', dataset: { role: 'bon' } }, h('th', { scope: 'colgroup', colspan: String(colonnes.length) }, t)));
+    const blNonReleve = !bons.length && d.lignes?.length && aDesBonsLisibles(d.f)
+      ? h('p', { class: 'bl-non-releve', dataset: { role: 'bl-non-releve' } }, 'Numéros de BL : ', ouManque('—', BULLE_BL_NON_RELEVE, 'Numéros de BL')) : null;
     const corps = d.lignes === null
       ? h('p', { class: 'erreur', role: 'alert', dataset: { etat: 'lignes-illisibles' } }, 'Les lignes n’ont pas pu être lues. Le contrôle « Lignes » n’est pas fait : regarde le PDF.')
       : d.lignes.length === 0
         ? h('p', { class: 'aide', dataset: { etat: 'lignes-vides' } }, 'Aucune ligne lue sur cette facture.')
         : h('div', { class: 'zone-tableau' }, h('table', { class: 'tableau tableau-lignes' },
-          h('thead', {}, h('tr', {}, ['Réf.', 'Désignation', 'Qté', 'Prix unitaire HT', 'Remise', 'Total HT', 'TVA'].map((t) => h('th', { scope: 'col' }, t)))),
-          h('tbody', {}, d.lignes.map((l) => h('tr', { dataset: { ligne: String(l.position) } },
+          h('thead', {}, h('tr', {}, colonnes.map((t) => h('th', { scope: 'col' }, t)))),
+          h('tbody', {}, d.lignes.flatMap((l, i) => [...rangsBons(i + 1), h('tr', { dataset: { ligne: String(l.position) } },
             // « Remise » : une ligne SANS remise n'est pas une donnée manquante (décision du 02/12/2026) : « — » comme avant, pas un ⓘ par ligne.
             h('td', { dataset: { libelle: 'Réf.' } }, ouManque(champOuTiret(l.reference_fournisseur), BULLES_FACTURE.nonLu, 'Réf.')), h('td', { dataset: { libelle: 'Désignation' } }, ouManque(champOuTiret(l.designation), BULLES_FACTURE.nonLu, 'Désignation')),
-            h('td', { dataset: { libelle: 'Qté' } }, nombre(l.quantite) === '—' ? ouManque('—', BULLES_FACTURE.nonLu, 'Qté') : `${nombre(l.quantite)}${l.unite ? ` ${l.unite}` : ''}`), cellulePrix(l),
-            h('td', { dataset: { libelle: 'Remise' } }, l.remise_pct ? `${nombre(l.remise_pct)} %` : '—'), h('td', { class: 'montant', dataset: { libelle: 'Total HT' } }, ouManque(euros(l.montant_ht), BULLES_FACTURE.nonLu, 'Total HT')),
-            h('td', { dataset: { libelle: 'TVA' } }, l.taux_tva === null || l.taux_tva === undefined ? ouManque('—', BULLES_FACTURE.nonLu, 'TVA') : `${nombre(l.taux_tva)} %`))))));
-    return h('section', { class: 'carte-section examiner-bloc', dataset: { bloc: 'lignes' } }, h('h2', {}, 'Les lignes'), corps);
+            h('td', { dataset: { libelle: 'Qté' } }, nombre(l.quantite) === '—' ? ouManque('—', BULLES_FACTURE.nonLu, 'Qté') : `${nombre(l.quantite)}${l.unite ? ` ${l.unite}` : ''}`), deuxPrix ? celluleCatalogue(l) : null, cellulePrix(l),
+            utiles.remise ? h('td', { dataset: { libelle: 'Remise' } }, l.remise_pct ? `${nombre(l.remise_pct)} %` : '—') : null, h('td', { class: 'montant', dataset: { libelle: 'Total HT' } }, ouManque(euros(l.montant_ht), BULLES_FACTURE.nonLu, 'Total HT')),
+            utiles.tva ? h('td', { dataset: { libelle: 'TVA' } }, l.taux_tva === null || l.taux_tva === undefined ? ouManque('—', BULLES_FACTURE.nonLu, 'TVA') : `${nombre(l.taux_tva)} %`) : null)]))));
+    return h('section', { class: 'carte-section examiner-bloc', dataset: { bloc: 'lignes' } }, h('h2', {}, 'Les lignes'), blNonReleve, corps);
   }
 
   function blocControles(tous) {
@@ -773,7 +790,7 @@ export function rendreExaminer(conteneur, factureId, options = {}) {
     if (cheminPdf !== f.fichier_path || !zonePdf) {
       zonePdf?.arreter();
       cheminPdf = f.fichier_path;
-      zonePdf = creerZonePdf({ chemin: f.fichier_path ?? null, lienPdf: (c) => donnees().lienPdf(c) });
+      zonePdf = creerZonePdf({ chemin: f.fichier_path ?? null, lienPdf: (c) => donnees().lienPdf(c), pageEntiere: true });
     }
     return zonePdf.element;
   }
@@ -785,6 +802,8 @@ export function rendreExaminer(conteneur, factureId, options = {}) {
       probleme ? h('p', { class: lecturePasFinie(f)?.etat === 'en_cours' ? 'aide' : 'erreur', role: 'alert', dataset: { role: 'probleme-lecture' } }, probleme) : null,
       blocDecision(), blocChamps(f), blocLignes(), blocControles(controles));
   }
+
+  let observateurLargeur = null;
 
   function dessinerPoignee(grille) {
     const poignee = h('div', { class: 'examiner-separateur', role: 'separator', 'aria-orientation': 'vertical', tabIndex: 0, 'aria-label': 'Largeur de la facture', 'aria-valuemin': String(PART_MIN), 'aria-valuemax': String(PART_MAX), dataset: { role: 'separateur' } });
@@ -799,9 +818,17 @@ export function rendreExaminer(conteneur, factureId, options = {}) {
     });
     poignee.addEventListener('keydown', (e) => {
       if (e.key !== 'ArrowLeft' && e.key !== 'ArrowRight') return;
-      e.preventDefault(); poser(part + (e.key === 'ArrowRight' ? PAS_CLAVIER : -PAS_CLAVIER)); fin();
+      e.preventDefault(); poser(bornerPart(part, grille.clientWidth) + (e.key === 'ArrowRight' ? PAS_CLAVIER : -PAS_CLAVIER)); fin();
     });
-    queueMicrotask(() => poser(part));
+    // La largeur de la page décide (menu ouvert ou replié compris) ; la part choisie n'est pas écrasée par un passage dans une fenêtre étroite.
+    observateurLargeur?.disconnect();
+    observateurLargeur = new ResizeObserver(() => {
+      if (!grille.clientWidth) return;
+      grille.toggleAttribute('data-empile', doitEmpiler(grille.clientWidth));
+      const p = bornerPart(part, grille.clientWidth);
+      grille.style.setProperty('--part-facture', `${p}%`); poignee.setAttribute('aria-valuenow', String(Math.round(p)));
+    });
+    observateurLargeur.observe(grille);
     return poignee;
   }
 
@@ -831,7 +858,7 @@ export function rendreExaminer(conteneur, factureId, options = {}) {
 
   rendre();
   void verifier(false);
-  const arreter = () => { vivant = false; zonePdf?.arreter(); navFactures?.arreter(); };
+  const arreter = () => { vivant = false; observateurLargeur?.disconnect(); zonePdf?.arreter(); navFactures?.arreter(); };
   /** Relecture SILENCIEUSE (un fournisseur, un chantier ou un IBAN vient de changer ailleurs) : les contrôles se recalculent, le chantier, l'agence et le motif déjà choisis sont gardés
    *  s'ils existent encore, et le focus clavier n'est pas déplacé. Rien pendant qu'une décision s'écrit. Renvoie false si rien n'a été relu. */
   arreter.relire = () => { if (!vivant || occupe || etatAcces !== 'connecte') return false; void charger(true); return true; };

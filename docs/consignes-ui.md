@@ -521,3 +521,10 @@ Un devis finalisé peut exister sans affaire (PR 1, 07/11). On peut lui en chois
 - Une facture venue du Courrier est d'abord rangée vide, puis lue côté serveur (une à deux minutes, ou au passage horaire). Tant que la lecture n'est pas finie, la carte, la ligne et la facture ouverte écrivent **« Lecture en cours »** (badge + ⓘ qui explique ; ton neutre sur la facture ouverte), et la bulle des cases vides reprend ce texte à la place de « Non lu sur la facture. ».
 - **Jamais « en cours » pour toujours** : après 4 heures, ou si la facture est déjà décidée ou archivée, l'écran écrit **« Pas lue »** avec un ⓘ qui dit pourquoi et quoi faire (regarder le PDF, compléter à la main). Une facture lue, ou arrivée par un autre chemin, ne change pas.
 - Rien n'est lu en plus du serveur : l'état se déduit de la marque du scan d'origine (`extraction_erreur` = « lecture non branchée », vue `factures`), du statut, de l'archivage et de la date d'arrivée (`lecturePasFinie` dans `js/modules/achatsfactures/logique.js`). Le code du module ne cite jamais le mot « Courrier » dans le code (règle A.8 : l’écran d’une facture ne sait pas d’où elle vient) ; si la marque du serveur change, ce fichier et ses tests (`tests/achatsfactures-lecture-courrier.test.js`, « LC-ecran », « LC-examiner ») changent avec.
+
+## Tableaux : fidèles au document, jamais coupés (règles de Jérôme, 07/12/2026)
+
+- Le tableau des lignes d'une facture reprend les informations du document.
+- Une colonne entière sans objet est masquée (remise absente, TVA à taux unique).
+- Aucun tableau avec une colonne coupée.
+- Pas de grandes marges vides quand un tableau manque de place.

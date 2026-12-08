@@ -201,6 +201,7 @@ describe('A6 archiver et désarchiver : la porte (Cloud SQL) ou le webhook (Supa
       'oublier_refus_suggestion', // + 040 (voir R12)
       'decider_hausse', // + 043 (voir H-A1)
       'regler_periode_achats', // + 044 (plan C8-2, voir C8-12)
+      'regler_lecture_factures_moteur', // 058 : le réglage de la lecture des factures
       'noter_resultat_decision', // + 048 (voir NG-A1)
       'contester_prix_ligne', 'noter_resultat_contestation', 'accepter_prix_ligne', // + 051 (voir S9)
       'mettre_a_negocier_ligne', 'noter_contact_decision', 'noter_suivi_decision']); // + 052 + 053 (voir AN-A1)
@@ -288,6 +289,15 @@ describe('A6 archiver et désarchiver : la porte (Cloud SQL) ou le webhook (Supa
     const s = monterPorte({ adresseBase: SUPA, repondre: () => { throw new Error('ne doit pas partir'); } });
     await assert.rejects(s.a.appelerActionMetier('noter_resultat_decision', corps), (e) => e instanceof ErreurAction && e.code === 'non_disponible');
     assert.deepEqual([s.appels.length, s.tickets.length], [0, 0]);
+  });
+
+  test('lecture des factures : /action/regler_lecture_factures_moteur derrière une base Cloud SQL (corps { moteur }) ; base Supabase : refusé sans rien envoyer', async () => {
+    const appels = [];
+    const mk = (adresseBase) => creerActions({ lireConnexion: () => ({ adresseBase }), demanderTicket: async () => 't', action: async (nom, corps) => { appels.push([nom, corps]); return { ok: true }; } });
+    await mk(['https:', '', 'base.exemple.test'].join('/')).appelerActionMetier('regler_lecture_factures_moteur', { moteur: 'notre_code' });
+    assert.deepEqual(appels, [['regler_lecture_factures_moteur', { moteur: 'notre_code' }]]);
+    await assert.rejects(mk(['https:', '', 'x.supabase.co'].join('/')).appelerActionMetier('regler_lecture_factures_moteur', { moteur: 'n8n' }), (e) => e.code === 'non_disponible');
+    assert.equal(appels.length, 1);
   });
 
   test('C8-12 régler la période des Achats (044) : /action/regler_periode_achats derrière une base Cloud SQL (corps { periode_mois }, aucun ticket) ; base Supabase : refusé sans rien envoyer', async () => {

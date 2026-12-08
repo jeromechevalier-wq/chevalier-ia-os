@@ -14,7 +14,8 @@
 //  6. réponse de n8n (ajout) : un 200 sans `ok: true` n'est jamais un succès ; un 401 : UN seul nouvel essai avec un ticket neuf ;
 //  7. journal : ni e-mail, ni ticket, ni adresse, ni contenu de facture, ni message de `pg` ;
 //  8. base pas branchée (secret absent) : « La base n'est pas encore branchée. », rien ne plante ;
-//  9. ce qui vient de la base est une DONNÉE : champ `avertissement` ; jamais `extraction` ni le texte brut du PDF.
+//  9. ce qui vient de la base est une DONNÉE : champ `avertissement` ; jamais `extraction` ni le texte brut du PDF ;
+//     seuls en sortent les bons de livraison et les prix imprimés, quand l'empreinte des lignes lues colle encore aux lignes enregistrées (lectureQuiColle).
 // Les alertes d'une facture sont RECALCULÉES ici avec les fonctions de l'écran (js/modules/achatsfactures/, copiées dans functions/partage/achats-…) : l'assistant ne déclare jamais lui-même les alertes.
 // Droits : `droitsDe(email)` rend aujourd'hui { lire: true, ecrire: true } pour tout compte de comptes_autorises ; un rôle par compte se branchera ICI (rien n'est fermé pour plus tard).
 import { creerAccesBase, jetonLien, ConfigurationAbsente, LECTURES_ASSISTANT, RPC_ASSISTANT, DUREE_LIEN_MAX_S, DOSSIERS } from './porte-base.js';
@@ -221,6 +222,31 @@ const colonnesFournisseurs = (lire) => [...COLONNES_FOURNISSEURS, ...COLONNES_FO
 const motifContient = (texte) => `ilike.*${String(texte).replace(/[\\*%_]/g, (c) => `\\${c}`)}*`;
 const camel = (cle) => cle.replace(/_([a-z])/g, (_, l) => l.toUpperCase());
 const versCamel = (objet) => Object.fromEntries(Object.entries(objet).filter(([k]) => !COLONNES_JAMAIS_RENDUES.includes(k)).map(([k, v]) => [camel(k), v]));
+/** L'analyse, seulement si les lignes enregistrées sont encore celles qu'elle a lues (même nombre, même montant HT à chaque position) ; sinon null. Même règle que l'écran (lignes-facture.js). */
+function lectureQuiColle(extraction, lignes) {
+  const lues = extraction?.lignes_lues;
+  const cts = (v) => (v === null || v === undefined || v === '' ? null : Math.round(Number(v) * 100));
+  return Array.isArray(lues) && lues.length === lignes.length && lignes.every((l, i) => Number(l.position) === i + 1 && cts(l.montant_ht) === cts(lues[i])) ? extraction : null;
+}
+/** { bons: [...] } tiré de l'analyse (jamais rendue entière), seulement s'ils collent aux lignes ; sinon rien. Textes recopiés de la facture : des données. */
+function bonsRendus(extraction, nbLignes) {
+  const bons = Array.isArray(extraction?.bons) ? extraction.bons : [];
+  const texte = (v) => (typeof v === 'string' && v ? v.slice(0, 100) : null);
+  const juste = (b) => b && texte(b.numero) && Number.isInteger(b.premiere_ligne) && Number.isInteger(b.derniere_ligne)
+    && b.premiere_ligne >= 1 && b.derniere_ligne >= b.premiere_ligne - 1 && b.derniere_ligne <= nbLignes;
+  if (!bons.length || !bons.every(juste)) return {};
+  const avecLignes = bons.filter((b) => b.derniere_ligne >= b.premiere_ligne); // un bon sans ligne n'est pas rendu
+  if (!avecLignes.length) return {};
+  return { bons: avecLignes.map((b) => ({ type: b.type === 'AV' ? 'retour' : 'livraison', numero: texte(b.numero), date: texte(b.date), commande: texte(b.commande), chantier: texte(b.chantier),
+    premiereLigne: b.premiere_ligne, derniereLigne: b.derniere_ligne })) };
+}
+/** Les prix imprimés sur la facture pour cette position (« Prix un. », éco-contribution unitaire), seulement quand la lecture les a relevés. */
+function imprimesRendus(extraction, position) {
+  const lu = (table) => (typeof table?.[position] === 'number' ? table[position] : null);
+  const catalogue = lu(extraction?.prix_catalogue);
+  const eco = lu(extraction?.eco_unitaires);
+  return { ...(catalogue === null ? {} : { prixCatalogueHt: catalogue }), ...(eco === null ? {} : { ecoContributionUnitaireHt: eco }) };
+}
 const contient = (valeurs, recherche) => {
   const q = normaliser(recherche);
   if (!q) return true;
@@ -443,7 +469,9 @@ export function creerAssistantAchats({
       lecture: problemeLecture(f) ? 'a_completer' : 'ok',
       chantier: chantierRendu(chantier),
       agence: agenceRendue(agence),
-      lignes: ctx.lignes.map(versCamel),
+      lignes: ctx.lignes.map((l) => ({ ...versCamel(l), ...imprimesRendus(lectureQuiColle(f.extraction, ctx.lignes), l.position) })),
+      // Les bons de livraison relevés par la lecture (l'écran les montre en intertitres) ; absent si la lecture n'en a pas relevé.
+      ...bonsRendus(lectureQuiColle(f.extraction, ctx.lignes), ctx.lignes.length),
       controles: controles.map((c) => ({ id: c.id, titre: c.titre, etat: c.etat, phrase: c.phrase })),
       synthese: synthese(controles),
       alertes: alertesAffichees(controles),

@@ -233,6 +233,83 @@ describe('PR 7b : mise en forme de la lecture', () => {
   });
 });
 
+describe('Le fournisseur n\'est jamais l\'entreprise de l\'espace', () => {
+  const ESPACE = { siren: '123456782', siret: '12345678200010', noms: ['Atelier Fictif'] };
+  const base = { numero: 'E-1', date: '2026-11-03', total_ht: 100, total_tva: 20, total_ttc: 120, lignes: [{ designation: 'Abonnement', total_ht: 100 }] };
+  const BON = { ...base, fournisseur: 'Energie Exemple', siret: '55210055400013', destinataire: { nom: 'Atelier Fictif' } };
+  const FAUX = { ...BON, fournisseur: 'SARL ATELIER FICTIF', adresse_fournisseur: '1 rue Inventée' };
+
+  const SANS_NUMERO = { ...FAUX, siret: null };
+
+  test('nom de l\'espace ou du destinataire : rien n\'est enregistré comme fournisseur, ce qui a été lu est gardé à part', () => {
+    for (const [lu, espace] of [[SANS_NUMERO, ESPACE], [{ ...SANS_NUMERO, destinataire: null }, ESPACE], [SANS_NUMERO, null], [{ ...SANS_NUMERO, total_ttc: -120, total_ht: -100, total_tva: -20 }, ESPACE]]) {
+      const f = mettreEnForme(lu, { espace });
+      assert.equal(f.scan.fournisseur, null);
+      assert.deepEqual(f.scan.extraction.fournisseur, { nom: null, siret: null, siren: null, adresse: null });
+      assert.deepEqual(f.scan.extraction.fournisseur_ecarte, { nom: 'SARL ATELIER FICTIF', siret: null, adresse: '1 rue Inventée' });
+      assert.equal(f.scan.numero, 'E-1');
+      assert.ok(defautsLecture(f).includes('fournisseur'), 'le second modèle est essayé');
+    }
+  });
+
+  test('R1 écarté : le numéro d\'une autre entreprise reste ; sans SIREN client connu, il part', () => {
+    const f = mettreEnForme({ ...FAUX, siret: '55210055400014' }, { espace: ESPACE }); // clé fausse : le nom reste écarté
+    assert.deepEqual(f.scan.extraction.fournisseur, { nom: null, siret: '55210055400014', siren: '552100554', adresse: null });
+    assert.equal(mettreEnForme(FAUX).scan.extraction.fournisseur.siret, null);
+  });
+
+  test('nom du client + SIRET du vendeur : le nom est écarté, le numéro gardé', () => {
+    const f = mettreEnForme({ ...BON, fournisseur: 'ATELIER FICTIF' }, { espace: ESPACE });
+    assert.equal(f.scan.fournisseur, null);
+    assert.deepEqual(f.scan.extraction.fournisseur, { nom: null, siret: '55210055400013', siren: '552100554', adresse: null });
+    assert.equal(f.scan.extraction.fournisseur_doute, undefined);
+  });
+
+  test('R2 SIRET juste d\'une autre entreprise : le nom est gardé, avec un avertissement', () => {
+    const f = mettreEnForme(FAUX, { espace: ESPACE });
+    assert.equal(f.scan.fournisseur, 'SARL ATELIER FICTIF');
+    assert.equal(f.scan.extraction.fournisseur_doute, 'fournisseur_nom_du_client');
+    assert.ok(defautsLecture(f).includes('fournisseur'));
+  });
+
+  test('R3 égal au seul destinataire alors que les noms de l\'espace sont connus : gardé, avertissement distinct', () => {
+    const f = mettreEnForme({ ...BON, siret: null, destinataire: { nom: 'Energie Exemple' } }, { espace: ESPACE });
+    assert.equal(f.scan.fournisseur, 'Energie Exemple');
+    assert.equal(f.scan.extraction.fournisseur_doute, 'fournisseur_egal_destinataire');
+  });
+
+  test('formes juridiques ajoutées', () => {
+    for (const forme of ['EI', 'EIRL', 'SCEA', 'SCA', 'SCM', 'SCCV', 'SEL', 'SELAS', 'Association']) assert.equal(mettreEnForme({ ...SANS_NUMERO, fournisseur: `${forme} Atelier Fictif` }, { espace: ESPACE }).scan.fournisseur, null);
+  });
+
+  test('un fournisseur au nom seulement proche, ou d\'une autre forme juridique, est gardé ; le SIRET de l\'espace seul est écarté', () => {
+    for (const nom of ['Atelier Fictif Matériaux', 'Fictif']) assert.equal(mettreEnForme({ ...BON, fournisseur: nom }, { espace: ESPACE }).scan.fournisseur, nom);
+    assert.equal(mettreEnForme({ ...BON, fournisseur: 'SCI Exemple', destinataire: { nom: 'SARL Exemple' } }).scan.fournisseur, 'SCI Exemple');
+    const f = mettreEnForme({ ...BON, siret: '12345678200010' }, { espace: ESPACE });
+    assert.equal(f.scan.fournisseur, 'Energie Exemple');
+    assert.equal(f.scan.extraction.fournisseur.siret, null);
+    assert.equal(f.scan.extraction.fournisseur_ecarte, undefined);
+  });
+
+  const lireAvec = (reponses) => {
+    const vus = [];
+    const client = { completer: async ({ modele }) => { vus.push(modele); return { texte: JSON.stringify(reponses[vus.length - 1]) }; } };
+    return lireFacture({ fichier: { nom: 'f.pdf', octets: pdf({ texte: 'Facture E-1 Total TTC 120,00 EUR Atelier Fictif' }) }, client, espace: ESPACE }).then((lu) => ({ lu, vus }));
+  };
+
+  test('le modèle de secours rattrape ; s\'il se trompe aussi, la fiche reste à compléter avec son avertissement', async () => {
+    const rattrape = await lireAvec([SANS_NUMERO, BON]);
+    assert.deepEqual(rattrape.vus, [MODELE_LECTURE_FACTURES, MODELE_SECOURS_FACTURES]);
+    assert.equal(rattrape.lu.scan.fournisseur, 'Energie Exemple');
+    assert.ok(!rattrape.lu.avertissements.includes('fournisseur_est_le_client'));
+    const rate = await lireAvec([SANS_NUMERO, SANS_NUMERO]);
+    assert.equal(rate.lu.ok, true);
+    assert.equal(rate.lu.scan.fournisseur, null);
+    assert.ok(rate.lu.avertissements.includes('fournisseur_est_le_client'));
+    assert.ok(rate.lu.scan.extraction.avertissements.includes('fournisseur_est_le_client'));
+  });
+});
+
 describe('Lecture : DeepSeek puis Haiku en secours (décision du 07/12/2026)', () => {
   const TEXTE_PDF = 'Facture FA-2026-0042 Fournisseur Exemple SARL Total TTC 120,00 EUR';
   const fichier = (texte = TEXTE_PDF, joints) => ({ nom: 'f.pdf', octets: pdf({ texte, ...(joints ? { joints } : {}) }) });

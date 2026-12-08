@@ -326,3 +326,15 @@
 .af-champ-aide, .af-champ-avertissement { display: block; margin-top: var(--esp-2); font-size: var(--fs-petit); }
 .af-champ-avertissement { padding: var(--esp-2) var(--esp-3); border-radius: var(--rayon); border: 1px solid var(--bordure-champ); background: var(--panneau2); color: var(--texte); }
 .af-champ-fiche:disabled { opacity: .7; cursor: not-allowed; }
+
+/* Fiche fournisseur : le bloc « Factures de ce fournisseur » (quatre colonnes qui tiennent dans la colonne de droite) ; pastilles d'état comme la liste Factures. */
+.ff-factures-table { width: 100%; }
+.ff-factures-table th, .ff-factures-table td { padding: var(--esp-2); text-align: left; }
+.ff-factures-table .montant { text-align: right; white-space: nowrap; font-variant-numeric: tabular-nums; }
+.ff-factures-table .ff-date { white-space: nowrap; }
+.ff-factures-table .ff-numero { overflow-wrap: anywhere; }
+.ff-factures-table tr.ligne-liste:not([tabindex]) { cursor: default; }
+.ff-factures .badge-attention { background: color-mix(in srgb, var(--attention) 20%, transparent); color: var(--attention); }
+.ff-factures .badge-succes { background: color-mix(in srgb, var(--succes) 20%, transparent); color: var(--succes); }
+.ff-factures .badge-retard { background: color-mix(in srgb, var(--retard) 20%, transparent); color: var(--retard); }
+.ff-factures [data-action="voir-toutes-factures"], .ff-factures [data-action="reessayer-factures"] { margin-block-start: var(--esp-2); }

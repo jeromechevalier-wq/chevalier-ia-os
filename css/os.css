@@ -1272,3 +1272,22 @@ body.page-espace { background: #241b2e; color: #fff; }
 .bloc-repliable-corps[hidden] { display: none; }
 /* Une bulle ouverte (ⓘ du titre) flotte au-dessus de la suite, dans la largeur du cadre. */
 .bloc-repliable .cs-bulle { position: absolute; z-index: 5; inset-inline-start: var(--esp-7); inline-size: calc(100% - 2 * var(--esp-7)); box-sizing: border-box; max-block-size: 70vh; overflow: auto; box-shadow: 0 6px 24px rgb(0 0 0 / 0.25); }
+
+/* Aucun tableau coupé à droite (07/12/2026, js/os/tableaux-ajustes.js). Les doubles classes passent devant les styles des modules, chargés après ce fichier. */
+@media (min-width: 768px) {
+  .zone-tableau, .ta-defile, .cs-defile, .console-conformite-cadre, .journal-copie { min-width: 0; max-width: 100%; }
+  html body table td.case-nombre { white-space: nowrap; font-variant-numeric: tabular-nums; }
+  html body .tableau-serre table th, html body .tableau-serre table td { padding-inline: var(--esp-3); }
+  html body .tableau-serre table th, html body .tableau-serre table th .tri, html body .tableau-serre table th button { white-space: normal; letter-spacing: normal; }
+  html body .tableau-serre table .tri { padding-inline: var(--esp-3); gap: var(--esp-1); min-width: 0; flex-wrap: wrap; }
+  html body .tableau-serre table th .entete-colonne { gap: 0; min-width: 0; flex-wrap: wrap; }
+  html body .tableau-serre table td:not(.case-nombre) { white-space: normal; }
+  html body .tableau-serre table td, html body .tableau-serre table .cellule-nom, html body .tableau-serre table .ta-prix-designation, html body .tableau-serre table .ta-fourn-nom { min-width: 0; }
+  html body .tableau-tres-serre table td:not(.case-nombre), html body .tableau-tres-serre table td:not(.case-nombre) * { overflow-wrap: anywhere; }
+  html body .tableau-deborde { overflow: auto; max-height: calc(100vh - 160px - var(--h-barres-postes, 0px)); }
+  /* Barre toujours visible (le Mac cache les siennes) : styler la barre la rend permanente. */
+  .tableau-deborde::-webkit-scrollbar { width: 12px; height: 12px; }
+  .tableau-deborde::-webkit-scrollbar-track { background: var(--panneau2); }
+  .tableau-deborde::-webkit-scrollbar-thumb { background: var(--bordure-forte); border: 2px solid var(--panneau2); border-radius: 999px; }
+}
+@supports not selector(::-webkit-scrollbar) { .tableau-deborde { scrollbar-width: auto; scrollbar-color: var(--bordure-forte) var(--panneau2); } }

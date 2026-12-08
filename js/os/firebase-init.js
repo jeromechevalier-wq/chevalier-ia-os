@@ -61,7 +61,9 @@ export async function configurationDeLaMaison({ modeEmulateurs, projetEmulateurs
   if (fichier && typeof fichier.projectId === 'string' && fichier.projectId) return { ...fichier };
   for (let essai = 0; ; essai++) {
     try {
-      const r = await charger(ADRESSE_CONFIG_HEBERGEMENT, { cache: 'no-store' });
+      // Premier essai : demande ordinaire, que le préchargement de index.html (<link rel="preload" as="fetch">) peut servir ; Hosting sert ce fichier en no-cache (toujours revalidé).
+      // Les reprises repartent en no-store : une réponse en cache abîmée ne se reproduit pas.
+      const r = await charger(ADRESSE_CONFIG_HEBERGEMENT, essai === 0 ? { credentials: 'same-origin' } : { cache: 'no-store' });
       if (!r.ok) throw Object.assign(new Error(`HTTP ${r.status}`), { code: 'config-http' });
       return configDepuisInit(await r.json());
     } catch (e) {
