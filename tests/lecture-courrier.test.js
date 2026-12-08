@@ -8,7 +8,7 @@ import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { pdf, xmlFacturX } from './_pdf-essai.js';
 import { creerServiceLecture, ligneDeJournalLecture, nomSecretLecture, ACTIONS_LECTURE, ESSAIS_MAX, LECTURES_PAR_PASSAGE } from '../functions/src/base/lecture-courrier.js';
-import { completer } from '../functions/src/base/relecture-facture.js';
+import { completer, completerRemplacement, remplacable } from '../functions/src/base/relecture-facture.js';
 import { creerServiceAchatsBase, MESSAGE_MOTEUR_LECTURE_RESERVE } from '../functions/src/base/achats-base.js';
 import { ROLES, PAR_OU, UTILISATEUR_ROBOT_LECTURE, ConfigurationAbsente } from '../functions/src/base/porte-base.js';
 import { lirePdf } from '../functions/src/base/lecture-factures/pdf.js';
@@ -73,6 +73,23 @@ describe('PR 7b : l\'action de l\'écran', () => {
     assert.deepEqual(Object.keys(ajout).sort(), ['bons', 'lignes_lues', 'relecture']);
     assert.deepEqual({ ...ancienneAnalyse, ...ajout }, { ...ancienneAnalyse, bons: [{ numero: '1' }], lignes_lues: [100], relecture: { le: 'L', scan: 'S' } });
     assert.equal(completer({ bons: [{ numero: '1' }], lignes_lues: [100] }, { bons: [{ numero: '1' }], lignes_lues: [100] }, { le: 'L', scan: 'S' }), null, 'rien de plus');
+  });
+
+  test('072 les lignes ne se remplacent que si les anciennes ne font pas le HT, les nouvelles le font, et numéro, date, fournisseur, type et totaux concordent', () => {
+    const affiche = { numero: 'F-1', date_facture: '2026-04-30', fournisseur: 'Fournisseur Inventé', montant_ht: '100.00', montant_tva: '20.00', montant_ttc: '120.00', type_document: 'facture', extraction: {} };
+    const anciennes = [{ position: 1, montant_ht: '90.00' }];
+    const nouvelle = (scan = {}, lignes = [{ montant_ht: 90 }, { montant_ht: 10 }]) => ({ scan: { ...affiche, montant_ht: 100, montant_tva: 20, montant_ttc: 120, extraction: {}, ...scan }, lignes });
+    assert.equal(remplacable(nouvelle(), affiche, anciennes), true);
+    assert.equal(remplacable(nouvelle(), affiche, [{ montant_ht: '100.00' }]), false, 'les anciennes font déjà le HT');
+    assert.equal(remplacable(nouvelle(), affiche, [{ montant_ht: '99.98' }]), false, 'dans la tolérance : rien à corriger');
+    assert.equal(remplacable(nouvelle({}, [{ montant_ht: 95 }]), affiche, anciennes), false, 'les nouvelles ne font pas le HT');
+    for (const [quoi, change] of Object.entries({ numero: { numero: 'F-2' }, date: { date_facture: '2026-05-01' }, fournisseur: { fournisseur: 'Autre' }, type: { type_document: 'avoir' },
+      ht: { montant_ht: 99 }, tva: { montant_tva: 19 }, ttc: { montant_ttc: 119 } })) assert.equal(remplacable(nouvelle(change), affiche, anciennes), false, quoi);
+    const avecSiren = { ...affiche, extraction: { fournisseur: { siren: '111111111' } } };
+    assert.equal(remplacable(nouvelle({ fournisseur: 'Autre nom', extraction: { fournisseur: { siren: '111111111' } } }), avecSiren, anciennes), true, 'même SIREN');
+    assert.equal(remplacable(nouvelle({ extraction: { fournisseur: { siren: '222222222' } } }), avecSiren, anciennes), false, 'SIREN différent');
+    assert.deepEqual(completerRemplacement({ lignes_lues: [1] }, { le: 'L', scan: 'S', avant: 1, apres: 2 }),
+      { bons: null, prix_catalogue: null, eco_unitaires: null, lignes_lues: [1], relecture: { le: 'L', scan: 'S', lignes_remplacees: { avant: 1, apres: 2 } } }, 'aucun ancien relevé par position ne survit');
   });
 
   test('7b.13 ce n\'est pas un outil MCP, et ni « Valider » (tri) ni la porte d\'Achats n\'appellent la lecture', () => {

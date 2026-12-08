@@ -210,6 +210,9 @@ create or replace function pg_temp.droits_lecture_attendus() returns text langua
     union all select 'colonne:factures_scans.' || c || ':INSERT' from unnest(array['source_nom', 'source_ref', 'facture_id', 'fichier_path', 'piece_jointe', 'fournisseur', 'numero',
       'date_facture', 'montant_ht', 'montant_tva', 'montant_ttc', 'type_document', 'extraction', 'extraction_erreur',
       'courriel_id', 'email_message_id', 'email_expediteur']) c   -- les trois derniers : 070 (la relecture recopie le scan affiché)
+    union all select 'colonne:lignes_facture_articles.' || c || ':INSERT' from unnest(array['ligne_id', 'article_fournisseur_id']) c   -- 072
+    union all select 'colonne:contestations.facture_id:SELECT'   -- 072 : savoir si la facture est contestée ou « à négocier »
+    union all select 'colonne:decisions_hausses.' || c || ':SELECT' from unnest(array['facture_origine_id', 'ligne_origine_id']) c
     union all select 'colonne:factures_lectures_courrier.' || c || ':INSERT' from unnest(array['scan_id', 'essai', 'geste']) c
     union all select 'colonne:factures_identite.' || c || ':UPDATE' from unnest(array['fournisseur_siren', 'numero_normalise']) c
     -- 069 : la fiche d'un document suivant du même fichier (ces deux colonnes seulement), et le repère lu par le serveur
@@ -225,7 +228,7 @@ create or replace function pg_temp.droits_lecture_attendus() returns text langua
       'par_ou_courant()', 'socle_par_ou()', 'socle_id_fige()', 'journal_qui_verifie()', 'qui_verifie()',
       -- ce que traverse l'écriture du scan et des lignes
       'est_source_nom_valide(text)', 'cles_facture(jsonb,text)', 'luhn_valide(text)', 'cles_lues_facture(uuid)', 'factures_recaler_cles(uuid)', 'statut_de_facture(uuid)',
-      'lecture_plusieurs_documents()', 'relecture_factures()', 'remplacer_lignes_facture(uuid,jsonb,text,uuid)', 'normaliser_texte(text)', 'normaliser_unite(text)', 'journaliser_modification(text,uuid,text,text,uuid,jsonb,jsonb)']) f) s
+      'lecture_plusieurs_documents()', 'relecture_factures()', 'relecture_remplacer_lignes(uuid,jsonb,text)', 'remplacer_lignes_facture(uuid,jsonb,text,uuid)', 'normaliser_texte(text)', 'normaliser_unite(text)', 'journaliser_modification(text,uuid,text,text,uuid,jsonb,jsonb)']) f) s
 $$;
 do $$
 declare v_en_trop text; v_manque text;
@@ -245,8 +248,8 @@ select set_config('app.par_ou', 'robot:lecture', false);
 set role robot_lecture;
 do $$
 declare r record; v_essais int := 0; v_etat text;
-  v_lit text[] := array['factures_scans', 'factures_lectures_courrier', 'factures_identite', 'factures_decisions', 'factures_corrections', 'lignes_facture', 'lignes_facture_lues', 'lignes_facture_articles'];
-  v_ajoute text[] := array['factures_scans', 'factures_lectures_courrier', 'couts_ia', 'lignes_facture_lues', 'journal_modifications', 'factures_identite'];  -- factures_identite : 069
+  v_lit text[] := array['factures_scans', 'factures_lectures_courrier', 'factures_identite', 'factures_decisions', 'factures_corrections', 'lignes_facture', 'lignes_facture_lues', 'lignes_facture_articles', 'contestations', 'decisions_hausses'];  -- les deux derniers : 072, quelques colonnes
+  v_ajoute text[] := array['factures_scans', 'factures_lectures_courrier', 'couts_ia', 'lignes_facture_lues', 'journal_modifications', 'factures_identite', 'lignes_facture_articles'];  -- factures_identite : 069 ; lignes_facture_articles : 072
 begin
   for r in select c.relname, c.relkind from pg_class c where c.relnamespace = 'public'::regnamespace and c.relkind in ('r', 'p', 'v', 'm') order by 1 loop
     begin
