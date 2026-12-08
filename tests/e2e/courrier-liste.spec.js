@@ -168,7 +168,7 @@ test('8.7 « État » : « À valider », le texte court rendu par Achats, ou «
 test('8.15 bulle ⓘ « Astuce pour tes scans » : le texte exact de la spec, au « tu »', async ({ page }) => {
   await ouvrirListe(page);
   const bulle = page.locator('.courrier-titre [data-role="bulle-astuce"]');
-  await expect(bulle).toHaveText('Écris FACTURE, BL ou un autre mot au début de l’objet : une règle réglée dans les Réglages pourra proposer l’étiquette.');
+  await expect(bulle).toHaveText('Écris FACTURE, BL ou un autre mot au début de l’objet : une règle réglée dans les Réglages classera la pièce toute seule à son arrivée.');
   await expect(page.locator('.courrier-titre button.bouton-info')).toHaveAttribute('aria-label', /Astuce pour tes scans/);
   await page.locator('.courrier-titre button.bouton-info').hover();
   await expect(bulle).toBeVisible();

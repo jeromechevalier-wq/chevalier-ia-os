@@ -9,7 +9,7 @@
 // prend les deux : l'espace d'abord, puis les pièces par identifiant croissant (jamais d'interblocage).
 // Où vit la règle (D29) : le choix de la proposition et la forme comparée sont dans courrier-regles.js (écrits une seule fois, partagés avec le dépôt) ; la base garde ce qu'elle
 // garantit seule (ajout seul, clés étrangères, bornes des textes, justesse cohérente, proposition figée, justesse jugée contre la dernière proposition).
-import { creerAccesBase, ConfigurationAbsente, exigerEssaiABlanc, comptesEssaiABlancPropres, refusEssaiABlancImpossible } from './porte-base.js';
+import { creerAccesBase, ConfigurationAbsente, exigerEssaiABlanc, comptesEssaiABlancPropres, refusEssaiABlancImpossible, UTILISATEUR_ROBOT_COURRIER } from './porte-base.js';
 import { ErreurPorte } from './porte-requetes.js';
 import { ErreurConnexionBase } from './cloudsql.js';
 import { etiquettesActives, SQL_REGLES_ACTIVES, SQL_ETIQUETTES } from './courrier-base.js';
@@ -86,6 +86,11 @@ const SQL_PIECES_NON_TRIEES = 'select p.id as piece_id, p.courriel_id, p.raison_
 const SQL_A_UN_TRI = 'select 1 from public.courrier_tris t where t.piece_id = $1 limit 1';
 const SQL_PROPOSITION = 'insert into public.courrier_propositions (courriel_id, piece_id, proposition, regle_id) values ($1, $2, $3, $4)';
 
+// Le classement automatique (migration 071) : sans elle, rien ne se classe seul.
+const SQL_AUTO_INSTALLE = "select to_regprocedure('public.courrier_tri_automatique()') is not null as ok";
+const SQL_VERROU_PARTAGE = 'select pg_advisory_xact_lock_shared(hashtextextended($1, 0))';
+const APPELANT_AUTO = Object.freeze({ voie: 'courrier_auto', utilisateur: UTILISATEUR_ROBOT_COURRIER });
+
 const refusTexte = (statut, code) => new ErreurPorte(statut, code, MESSAGES_COURRIER[code]);
 
 /** Lit les règles actives et les étiquettes (avec leur état « active » d'après les modules allumés de la maison). */
@@ -151,6 +156,29 @@ export function creerServiceCourrierActions({ lireConfiguration, ouvrirConnexion
   if (!stockage || typeof stockage.lire !== 'function' || typeof stockage.ecrire !== 'function') throw new TypeError('creerServiceCourrierActions : stockage est obligatoire (le pont vers Achats recopie le fichier)');
   const titulairesABlanc = comptesEssaiABlancPropres(comptesEssaiABlanc);
   const acces = creerAccesBase({ ouvrirConnexion, maintenant, comptesEssaiABlanc: titulairesABlanc });
+
+  /**
+   * Classer SEULE une pièce qui vient d'être déposée (appelé par le dépôt, courrier-base.js ; jamais par une route : hors de `executer`). La MÊME fonction que « Valider » (`trier`),
+   * donc la même porte d'Achats. Rien n'est fait si la 071 manque, si la pièce a déjà un tri, ou si sa proposition n'est plus celle du dépôt (règle retirée ou changée entre-temps).
+   * Verrous dans l'ordre des actions : l'espace (partagé : aucune règle ne change pendant ce temps), puis la pièce. Un rangement en échec garde le tri et sa raison (pièce « à valider »).
+   */
+  async function trierSeul(config, { piece_id: pieceId, etiquette, regle_id: regleId }, modulesActifs) {
+    const debut = maintenant();
+    const rendu = await acces.dansTransaction(config, APPELANT_AUTO, false, async (cx) => {
+      if (!(await cx.interroger(SQL_AUTO_INSTALLE, [])).rows[0]?.ok) return null;
+      await cx.interroger(SQL_VERROU_PARTAGE, [cleVerrouRegles(config.espace)]);
+      await cx.interroger(SQL_VERROU, [`courrier_piece:${config.espace}:${pieceId}`]);
+      if ((await cx.interroger(SQL_A_UN_TRI, [pieceId])).rows.length) return null;
+      const prop = (await cx.interroger(SQL_DERNIERE_PROPOSITION, [pieceId])).rows[0];
+      if (!prop || prop.regle_id !== regleId || prop.proposition !== etiquette) return null;
+      return trier(cx, config, { piece_id: pieceId, etiquette }, modulesActifs);
+    });
+    if (rendu) {
+      const echec = rendu.rangement?.ok === false;
+      journal({ action: 'courrier_tri_automatique', statut: 'ok', ...(echec ? { code: `rangement_echec:${String(rendu.rangement.code).slice(0, 24)}` } : {}), regle_id: regleId, dureeMs: maintenant() - debut });
+    }
+    return rendu;
+  }
 
   async function executer(appelant, demande) {
     const debut = maintenant();
@@ -298,7 +326,7 @@ export function creerServiceCourrierActions({ lireConfiguration, ouvrirConnexion
     const sansPiece = (await cx.interroger(SQL_EXPORT_SANS_PIECE, [n])).rows;
     const coupe = { pieces: pieces.length > EXPORT_LIGNES_MAX, regles: regles.length > EXPORT_LIGNES_MAX, journal_regles: journal.length > EXPORT_LIGNES_MAX, courriels_sans_piece: sansPiece.length > EXPORT_LIGNES_MAX };
     const objet = (v) => (typeof v === 'string' ? Array.from(v).slice(0, 200).join('') : null);
-    const justesseTexte = (p) => (!p.tri_id ? null : p.tri_juste === true ? 'juste' : p.tri_juste === false ? 'fausse' : 'sans_proposition');
+    const justesseTexte = (p) => (!p.tri_id ? null : p.tri_par === UTILISATEUR_ROBOT_COURRIER ? 'automatique' : p.tri_juste === true ? 'juste' : p.tri_juste === false ? 'fausse' : 'sans_proposition');
     return {
       limite_par_liste: EXPORT_LIGNES_MAX,
       coupe,
@@ -341,5 +369,5 @@ export function creerServiceCourrierActions({ lireConfiguration, ouvrirConnexion
     return { propositions_recalculees: recalculees };
   }
 
-  return { executer, actions: ACTIONS_COURRIER, actionsABlanc: ACTIONS_COURRIER_A_BLANC };
+  return { executer, trierSeul, actions: ACTIONS_COURRIER, actionsABlanc: ACTIONS_COURRIER_A_BLANC };
 }

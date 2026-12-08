@@ -217,7 +217,7 @@ const serviceCourrierPorte = creerServiceCourrierActions({
   lireModulesActifs: lireModulesActifsCourrier,
   comptesEssaiABlanc: COMPTES_BASE, // essai à blanc (04/12/2026) : le compte de Jérôme seul, et seulement si le secret de la porte porte `essai_a_blanc: true`
   stockage: creerStockageGcs(),   // PR 4 : Courrier recopie le fichier d'une pièce triée Facture ou BL vers le dossier `factures` (porte d'Achats)
-  journal: (e) => process.stdout.write(`${JSON.stringify({ evenement: 'courrier_action', action: e?.action, statut: e?.statut, code: e?.code, dureeMs: e?.dureeMs })}\n`),
+  journal: (e) => process.stdout.write(`${JSON.stringify({ evenement: 'courrier_action', action: e?.action, statut: e?.statut, code: e?.code, regle_id: e?.regle_id, dureeMs: e?.dureeMs })}\n`),
 });
 // Lecture des factures venues de Courrier (PR 7b, migration 058, 03/12/2026) : le service de lecture d'Achats (base/lecture-courrier.js). Il sert l'action de l'écran
 // `achats_lancer_lecture_courrier` (route /action de la porte, écran seulement) ET la routine planifiée ci-dessous. Il ouvre la base sous le rôle `robot_lecture` (le compte de connexion
@@ -255,6 +255,9 @@ export const courrierReleve = onSchedule(
       ouvrirBoite,
       creerDepot: (config) => creerServiceCourrier({
         ouvrirConnexion: ouvreurPorte, lireConfiguration: async () => config, lireModulesActifs: lireModulesActifsCourrier, stockage: creerStockageGcs(), bucket: config.bucket,
+        // Une règle active classe seule la pièce, par la porte de « Valider » (migration 071).
+        trierSeul: serviceCourrierPorte.trierSeul,
+        journal: (e) => process.stdout.write(`${JSON.stringify({ evenement: 'courrier_action', ...e })}\n`),
       }),
       journal: (e) => process.stdout.write(`${JSON.stringify({ evenement: 'courrier_releve', ...e })}\n`),
     }).routine();

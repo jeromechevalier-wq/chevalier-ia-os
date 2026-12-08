@@ -43,7 +43,8 @@ const celluleProposition = (p, regles) => h('td', { dataset: { libelle: TEXTES.c
     : h('span', { class: 'courrier-sans-proposition' }, TEXTES.pasDeProposition));
 
 const celluleEtat = (p) => h('td', { dataset: { libelle: TEXTES.colonnes.etat, role: 'etat' } },
-  h('span', { class: `badge courrier-etat ${p.aValider ? 'courrier-etat-a-valider' : 'courrier-etat-range'}`, dataset: { etat: p.aValider ? 'a-valider' : 'range' } }, p.etatTexte));
+  h('span', { class: `badge courrier-etat ${p.aValider ? 'courrier-etat-a-valider' : 'courrier-etat-range'}`, dataset: { etat: p.aValider ? 'a-valider' : 'range' } }, p.etatTexte),
+  p.automatique ? h('small', { class: 'courrier-classe-auto', dataset: { role: 'classe-auto' } }, TEXTES.classeAuto) : null);
 
 /**
  * Monte la liste dans `conteneur`. `donnees` (donnees.js), `verifier` (l'accès à la base), `maintenant` (tests).

@@ -4,7 +4,7 @@ import { etiquettesActives } from './logique.js';
 
 export const TEXTES_REGLAGES = Object.freeze({
   reglesTitre: 'Règles du tri',
-  reglesAide: 'Une règle propose une étiquette quand l’objet d’un e-mail commence par ton texte (majuscules, minuscules et accents ne comptent pas). Le bilan compte les pièces déjà triées avec la règle ; «\u00a0corrigée\u00a0» veut dire que l’étiquette a été changée au moment du tri.',
+  reglesAide: 'Quand l’objet d’un e-mail commence par ton texte (majuscules, minuscules et accents ne comptent pas), ses pièces sont classées toutes seules à leur arrivée ; les pièces déjà là reçoivent seulement une proposition. Le bilan compte les pièces triées à la main avec la règle ; «\u00a0corrigée\u00a0» veut dire que l’étiquette a été changée au moment du tri.',
   colSi: 'Si l’objet commence par',
   colEtiquette: 'Étiquette',
   colBilan: 'Bilan',
@@ -17,7 +17,7 @@ export const TEXTES_REGLAGES = Object.freeze({
   champEtiquette: 'Étiquette',
   aucuneRegle: 'Aucune règle : rien n’est proposé, tout se trie à la main.',
   aucuneEtiquetteActive: 'Aucune étiquette active : active d’abord un module qui reçoit des étiquettes.',
-  bilanVide: 'Cette règle n’a encore servi à aucune pièce triée : pas de bilan pour l’instant.',
+  bilanVide: 'Aucune pièce triée à la main avec cette règle : les pièces classées automatiquement ne comptent pas.',
   sansPieceTitre: 'E-mails sans pièce jointe',
   sansPieceBulle: 'Ces e-mails n’ont pas de pièce jointe : ils sont gardés, mais ils n’apparaissent pas dans la liste du Courrier.',
   sansPieceZero: 'Aucun e-mail sans pièce jointe ce mois-ci.',
