@@ -223,6 +223,7 @@ export const PRECHARGEMENT = {
     'js/modules/achatsfactures/pdf-lecteur.js',
     'js/modules/achatsfactures/pile.js',
     'js/modules/achatsfactures/separateur.js',
+    'js/modules/achatsfactures/suivi-lecture.js',
     'js/modules/achatsfactures/upload.js',
     'js/modules/achatsfactures/volet.js',
     'js/os/bloc-repliable.js',
