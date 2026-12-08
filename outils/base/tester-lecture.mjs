@@ -298,6 +298,92 @@ try {
     assert.equal(scans(g), 2);
   });
 
+  // ————— 072 : une ligne oubliée par l'ancienne lecture.
+  await verifier('072 relecture : les lignes sont remplacées quand les anciennes ne font pas le HT ; associations reportées, journal ; chaque refus n\'écrit rien', async () => {
+    remettre();
+    const SIREN = (await import(pathToFileURL(path.join(RACINE_DEPOT, 'functions/src/base/lecture-factures/fournisseurs/simc.js')))).default.sirens[0];
+    const relecteur = lc.creerServiceLecture({ lireConfiguration: configuration, ouvrirConnexion: ouvrir, stockage, lireSecret: async () => { throw new Error('aucune clé'); }, creerClient,
+      comptesRelecture: ['admin@exemple.test'], journal: (e) => journal.push(e) });
+    const doc = (numero) => Buffer.from(pdf({ rangees: [['SAS MATERIAUX | FOURNISSEUR INVENTE', `RCS VILLE | ${SIREN} 00011`, `11111 | ${numero} | 30 AVRIL | 2026 | 31/05/26 | 1`, 'Ref.art. | Designation | Quantite | UF | Prix net Montant HT Tva',
+      '02/04 BL No | 5550-001 (0001) V/commande essai | Chantier : exemple', '1001 SAC INVENTE | 10 U | 9,00 | 90,00 | 1', '1002 VIS INVENTEE | 1 U | 10,00 | 10,00 | 1', 'TOTAL HT = 100,00', '11111 | (1) TVA | 20.00%x | 100,00= | 20,00 TVA=20,00', `${numero} | 120,00 EUR`]] }));
+    const contexte = (role = 'robot_reflets') => `select set_config('app.espace_id', '${espace}', false), set_config('app.utilisateur', 'n8n', false), set_config('app.par_ou', 'n8n', false); set role ${role};`;
+    const nom = (await import(pathToFileURL(path.join(RACINE_DEPOT, 'functions/src/base/lecture-factures/moteur.js')))).lireFacture;
+    const modeleLu = (await nom({ fichier: { nom: 'f.pdf', octets: new Uint8Array(doc('900000200')) }, modele: 'aucun', modeleSecours: 'aucun', client: {}, espace: null }));
+    const [l1, l2] = modeleLu.lignes;
+    assert.equal(modeleLu.lignes.length, 2, 'le PDF d\'essai se lit en 2 lignes');
+    const ancienne = (numero, lignes = [l1]) => {
+      const chemin = `ancien/${randomUUID()}.pdf`;
+      fichiers.set(`reserve-essai/factures/${chemin}`, doc(numero));
+      const extraction = JSON.stringify({ fournisseur: modeleLu.scan.extraction.fournisseur, eco_unitaires: { 1: 0.5 } });
+      const fiche = admin(`${contexte()}
+        insert into public.factures_scans (source_nom, source_ref, fichier_path, fournisseur, numero, date_facture, montant_ht, montant_tva, montant_ttc, extraction)
+        values ('courriel', '${chemin}', '${chemin}', '${modeleLu.scan.fournisseur}', '${numero}', '${modeleLu.scan.date_facture}', 100, 20, 120, '${extraction.replaceAll("'", "''")}') returning facture_id;`);
+      admin(`${contexte()} select public.remplacer_lignes_facture('${fiche}', '${JSON.stringify(lignes).replaceAll("'", "''")}'::jsonb, 'n8n');`);
+      return fiche;
+    };
+    const relire = (fiche) => relecteur.executer({ voie: 'navigateur', email: 'admin@exemple.test' }, { action: 'achats_lancer_lecture_courrier', fiche_id: fiche, relire: true });
+    const etat = (fiche) => `${nb(`select count(*) from public.factures_scans where facture_id = '${fiche}'`)}|${admin(`select string_agg(id::text, ',' order by "position") from public.lignes_facture_lues where facture_id = '${fiche}' and archive_le is null`)}`;
+    const refuse = async (fiche, code) => { const n = etat(fiche); await assert.rejects(relire(fiche), (e) => e.code === code, code); assert.equal(etat(fiche), n, `${code} : rien d'écrit`); };
+    const lier = (fiche) => admin(`select set_config('app.espace_id', '${espace}', false), set_config('app.utilisateur', 'lea@exemple.test', false), set_config('app.par_ou', 'ecran', false);
+      with f as (insert into public.fournisseurs (nom) values ('Fournisseur ' || gen_random_uuid()) returning id),
+           a as (insert into public.articles_fournisseur (fournisseur_id, designation, unite) select id, 'Article inventé', 'U' from f returning id)
+      select public.lier_ligne_article((select l.id from public.lignes_facture_lues l where l.facture_id = '${fiche}' and l."position" = 1 and l.archive_le is null), a.id) from a;
+      select article_fournisseur_id from public.lignes_facture where facture_id = '${fiche}' and "position" = 1`);
+
+    const f = ancienne('900000201');
+    const article = lier(f);
+    assert.deepEqual(await relire(f), { ok: true, bons: 1, lignes_remplacees: { avant: 1, apres: 2 } });
+    assert.equal(lignesDe(f), 2);
+    assert.equal(admin(`select string_agg("position" || ':' || coalesce(article_fournisseur_id::text, '-'), ',' order by "position") from public.lignes_facture where facture_id = '${f}'`), `1:${article},2:-`, 'association reportée');
+    assert.equal(nb(`select count(*) from public.lignes_facture_lues where facture_id = '${f}' and archive_le is not null`), 1, 'ancienne ligne archivée');
+    assert.equal(admin(`select lignes_etat from public.factures where id = '${f}'`), 'lues');
+    assert.equal(admin(`select coalesce(extraction ->> 'eco_unitaires', 'aucun') from public.factures_scans where facture_id = '${f}' and source_nom = 'relecture:facture'`), 'aucun');
+    assert.equal(nb(`select count(*) from public.journal_modifications where qui = 'admin@exemple.test' and (apres ->> 'relecture_de' = '${f}' and apres -> 'lignes_remplacees' ->> 'apres' = '2')`), 1);
+    assert.equal(nb(`select count(*) from public.journal_modifications where enregistrement_id = '${f}' and action = 'remplacement des lignes' and qui = 'admin@exemple.test'`), 1);
+
+    await refuse(ancienne('900000202', [{ ...l1, montant_ht: 100 }]), 'lecture_differente');
+    const g = ancienne('900000203', [{ ...l1, designation: 'Libellé que la nouvelle lecture ne donne pas' }]);
+    lier(g);
+    await refuse(g, 'association_non_reportable');
+    const forcee = (sql) => admin(`set session_replication_role = replica; ${sql}; select 1`);
+    const h = ancienne('900000204');
+    forcee(`insert into public.decisions_hausses (espace_id, article_fournisseur_id, decision, prix_decision, date_vue, decide_par, facture_origine_id, cree_par, modifie_par)
+      values ('${espace}', '${lier(h)}', 'a_negocier', 1, '2026-04-30', 'lea@exemple.test', '${h}', 'lea@exemple.test', 'lea@exemple.test')`);
+    await refuse(h, 'ligne_avec_saisie');
+    const c = ancienne('900000207');
+    forcee(`insert into public.contestations (espace_id, ligne_id, facture_id, article_fournisseur_id, resultat_decision_id, prix_negocie, prix_facture, quantite, montant_demande, conteste_par, cree_par, modifie_par)
+      select '${espace}', l.id, l.facture_id, '${lier(c)}', gen_random_uuid(), 1, 2, 1, 1, 'lea@exemple.test', 'lea@exemple.test', 'lea@exemple.test' from public.lignes_facture_lues l where l.facture_id = '${c}'`);
+    await refuse(c, 'ligne_avec_saisie');
+    const d = ancienne('900000205');
+    admin(`select set_config('app.espace_id', '${espace}', false), set_config('app.utilisateur', 'lea@exemple.test', false), set_config('app.par_ou', 'ecran', false);
+      insert into public.factures_decisions (facture_id, decision, decide_par, decide_par_id, motif_refus) values ('${d}', 'refuser', 'lea@exemple.test', gen_random_uuid(), 'essai'); select 1`);
+    await refuse(d, 'facture_decidee');
+    // La fonction seule, sous robot_lecture : elle refait chaque contrôle en base.
+    const appeler = (fiche, lignes) => psql('plan', ['-At'], `${contexte('robot_lecture')} select public.relecture_remplacer_lignes('${fiche}', '${JSON.stringify(lignes).replaceAll("'", "''")}'::jsonb, 'admin@exemple.test');`);
+    const scanRelu = (fiche) => { const x = psql('plan', ['-At'], `${contexte('robot_lecture')} insert into public.factures_scans (source_nom, source_ref, facture_id, courriel_id, email_message_id, email_expediteur, piece_jointe, fichier_path, fournisseur, numero, date_facture, montant_ht, montant_tva, montant_ttc, type_document, extraction, extraction_erreur)
+      select 'relecture:facture', s.facture_id || '/' || s.id, s.facture_id, s.courriel_id, s.email_message_id, s.email_expediteur, s.piece_jointe, s.fichier_path, s.fournisseur, s.numero, s.date_facture, s.montant_ht, s.montant_tva, s.montant_ttc, s.type_document, s.extraction, s.extraction_erreur from public.factures_scans s where s.facture_id = '${fiche}';`); assert.equal(x.status, 0, `${admin(`select numero from public.factures where id = '${fiche}'`)} ${x.stderr}`); };
+    const non = (fiche, lignes, motif, quoi) => { const n = etat(fiche); assert.match(appeler(fiche, lignes).stderr, motif, quoi); assert.equal(etat(fiche), n, `${quoi} : rien d'écrit`); };
+    const j = ancienne('900000206');
+    non(j, [l1, l2], /ne se remplacent pas/, 'sans scan de relecture');
+    scanRelu(j);
+    non(j, [l1], /ne se remplacent que si/, 'les nouvelles ne font pas le HT');
+    const juste = ancienne('900000208', [l1, l2]); scanRelu(juste);
+    non(juste, [l1, l2], /ne se remplacent que si/, 'les anciennes font déjà le HT');
+    const arch = ancienne('900000209'); scanRelu(arch);
+    forcee(`update public.factures_identite set archive_le = now(), archive_par = 'lea@exemple.test' where id = '${arch}'`);
+    non(arch, [l1, l2], /ne se remplacent pas/, 'archivée');
+    const corr = ancienne('900000210'); scanRelu(corr);
+    forcee(`insert into public.factures_corrections (espace_id, facture_id, champ, valeur, cree_par, modifie_par) values ('${espace}', '${corr}', 'fournisseur', 'X', 'lea@exemple.test', 'lea@exemple.test')`);
+    non(corr, [l1, l2], /ne se remplacent pas/, 'corrigée');
+    for (const decision of ['accepter', 'refuser']) {
+      const x = ancienne(decision === 'accepter' ? '900000211' : '900000212'); scanRelu(x);
+      forcee(`insert into public.factures_decisions (espace_id, facture_id, decision, decide_par, decide_par_id, motif_refus, cree_par, modifie_par) values ('${espace}', '${x}', '${decision}', 'lea@exemple.test', gen_random_uuid(), ${decision === 'refuser' ? "'essai'" : 'null'}, 'lea@exemple.test', 'lea@exemple.test')`);
+      non(x, [l1, l2], /ne se remplacent pas/, decision);
+    }
+    assert.equal(appeler(j, [l1, l2]).status, 0, 'conditions réunies : accepté');
+    assert.equal(lignesDe(j), 2);
+  });
+
   // ————— 7b.13 : l'écran lance la lecture sans attendre la routine
   await verifier('7b.13 l\'action de l\'écran lit la fiche tout de suite (routine suspendue), par robot:lecture ; refusée : autre espace, fiche hors Courrier ; déjà lue : ne fait rien, sans erreur', async () => {
     remettre();
