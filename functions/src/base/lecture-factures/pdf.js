@@ -23,6 +23,16 @@ export function rangsDePage(items) {
   return rangs.map((r) => r.sort((a, b) => a.x - b.x).map((m) => m.t).join(' | '));
 }
 
+/** Vrai si la page dessine au moins une image, faux si non, null si la lecture des opérations de la page échoue (on ne sait pas : l'appelant reste prudent). */
+async function pageAvecImage(page, lib) {
+  try {
+    const { fnArray } = await page.getOperatorList();
+    const ops = [lib.OPS.paintImageXObject, lib.OPS.paintInlineImageXObject, lib.OPS.paintImageMaskXObject, lib.OPS.paintImageXObjectRepeat, lib.OPS.paintInlineImageXObjectGroup]
+      .filter((o) => o !== undefined);
+    return fnArray.some((f) => ops.includes(f));
+  } catch { return null; }
+}
+
 /** Temps maximal pour lire un PDF (PR 7b, relecture de la PR 927) : un PDF piégé ne bloque pas la fonction. */
 export const DELAI_LECTURE_PDF_MS = 20_000;
 /** Seules les pièces jointes « .xml » de cette taille au plus sont recopiées (un XML de facture fait quelques dizaines de Ko ; même plafond que xml-sur.js). */
@@ -57,11 +67,14 @@ export async function lirePdf(octets, { delaiMs = DELAI_LECTURE_PDF_MS } = {}) {
     const doc = await promesse;
     let texte = '';
     const rangs = [];
+    // La première page porte-t-elle une image (logo, en-tête du fournisseur en image) ? null = on n'a pas pu le voir.
+    let images = null;
     for (let n = 1; n <= Math.min(doc.numPages, PAGES_LECTURE_MAX); n++) {
       const page = await doc.getPage(n);
       const contenu = await page.getTextContent();
       if (n <= PAGES_TEXTE) texte += `${contenu.items.map((i) => i.str ?? '').join(' ')}\n`;
       rangs.push(rangsDePage(contenu.items));
+      if (n === 1) images = await pageAvecImage(page, lib);
     }
     const joints = [];
     const pieces = (await doc.getAttachments()) ?? {};
@@ -69,7 +82,7 @@ export async function lirePdf(octets, { delaiMs = DELAI_LECTURE_PDF_MS } = {}) {
       const nom = String(p?.filename || cle);
       if (p?.content && /\.xml$/i.test(nom) && p.content.byteLength <= TAILLE_MAX_PIECE_XML) joints.push({ nom, octets: new Uint8Array(p.content) });
     }
-    return { texte: texte.replace(/\s+/g, ' ').trim(), pages: doc.numPages, rangs, joints };
+    return { texte: texte.replace(/\s+/g, ' ').trim(), pages: doc.numPages, rangs, joints, images };
   })();
   travail.catch(() => {}); // une lecture qui finit après le délai ne laisse pas d'erreur non rattrapée
   try {

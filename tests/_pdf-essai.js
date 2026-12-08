@@ -3,7 +3,7 @@
 import { deflateSync } from 'node:zlib';
 
 // `rangees` : plusieurs pages, chacune une liste de rangées « cellule | cellule » posées de haut en bas (une page vide : []).
-export function pdf({ texte = '', joints = [], rangees = null } = {}) {
+export function pdf({ texte = '', joints = [], rangees = null, image = false } = {}) {
   const objets = [];
   const ajouter = (corps) => { objets.push(corps); return objets.length; };
   const flux = (dict, contenu) => `<< ${dict} /Length ${Buffer.byteLength(contenu, 'latin1')} >>\nstream\n${contenu}\nendstream`;
@@ -13,9 +13,12 @@ export function pdf({ texte = '', joints = [], rangees = null } = {}) {
     let x = 20;
     return r.split(' | ').map((c) => { const t = `BT /F1 6 Tf ${x} ${810 - i * 12} Td (${echappe(c)}) Tj ET`; x += c.length * 4 + 30; return t; }).join('\n');
   }).join('\n') || '0 0 10 10 re f';
-  const contenus = (rangees ? rangees.map(poser) : [texte ? `BT /F1 11 Tf 40 780 Td (${echappe(texte)}) Tj ET` : '0 0 10 10 re f']).map((c) => ajouter(flux('', c)));
+  // `image` : une petite image inventée (1 point gris) posée en haut de la première page, comme un logo d'en-tête.
+  const img = image ? ajouter(flux('/Type /XObject /Subtype /Image /Width 1 /Height 1 /ColorSpace /DeviceGray /BitsPerComponent 8', 'x')) : 0;
+  const logo = image ? 'q 50 0 0 50 20 760 cm /Im1 Do Q\n' : '';
+  const contenus = (rangees ? rangees.map(poser) : [texte ? `BT /F1 11 Tf 40 780 Td (${echappe(texte)}) Tj ET` : '0 0 10 10 re f']).map((c, i) => ajouter(flux('', i === 0 ? logo + c : c)));
   const pages = objets.length + contenus.length + 1; // numéro réservé du nœud « Pages »
-  const feuilles = contenus.map((cp) => ajouter(`<< /Type /Page /Parent ${pages} 0 R /MediaBox [0 0 595 842] /Contents ${cp} 0 R /Resources << /Font << /F1 ${police} 0 R >> >> >>`));
+  const feuilles = contenus.map((cp) => ajouter(`<< /Type /Page /Parent ${pages} 0 R /MediaBox [0 0 595 842] /Contents ${cp} 0 R /Resources << /Font << /F1 ${police} 0 R >>${image ? ` /XObject << /Im1 ${img} 0 R >>` : ''} >> >>`));
   const noeudPages = ajouter(`<< /Type /Pages /Kids [${feuilles.map((p) => `${p} 0 R`).join(' ')}] /Count ${feuilles.length} >>`);
   const noms = [];
   for (const j of joints) {
