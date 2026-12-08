@@ -1,7 +1,9 @@
 // RELIRE une facture « À valider » avec le moteur actuel, pour récupérer ses numéros de BL et les prix imprimés qu'une lecture plus ancienne n'a pas relevés (migration 070, 08/12/2026).
 // Seule la lecture PAR CODE relève ces informations : aucun appel à l'IA n'est fait ici (aucun coût, aucune clé lue).
-// Rien n'est supprimé ni modifié : un scan « relecture:facture » est AJOUTÉ, copie exacte du scan affiché (montants, fournisseur, expéditeur, fichier), son `extraction` complétée des seuls relevés.
-// Les lignes, la décision, l'agence et le chantier ne sont jamais écrits. La base refait ces contrôles (cadenas de factures_scans, 070).
+// EXCEPTION (migration 072) : si les lignes enregistrées ne font pas le total HT et que les nouvelles le font (totaux, numéro, date et fournisseur concordants),
+// les lignes sont REMPLACÉES (les anciennes archivées) par `relecture_remplacer_lignes`, qui refait les contrôles en base.
+// Sinon rien n'est supprimé ni modifié : un scan « relecture:facture » est AJOUTÉ, copie exacte du scan affiché (montants, fournisseur, expéditeur, fichier), son `extraction` complétée des seuls relevés.
+// La décision, l'agence et le chantier ne sont jamais écrits ; les lignes seulement dans le cas ci-dessus. La base refait ces contrôles (cadenas de factures_scans, 070).
 import { ErreurPorte } from './porte-requetes.js';
 
 export const SOURCE_RELECTURE = 'relecture:facture';
@@ -17,11 +19,15 @@ export const REFUS_RELECTURE = Object.freeze({
   rien: [409, 'rien_a_ajouter', 'Rien à ajouter : la lecture actuelle ne relève ni numéro de BL ni prix imprimé de plus.'],
   differente: [409, 'lecture_differente', 'La nouvelle lecture ne colle pas (total, nombre de lignes ou montant d\'une ligne) : rien n\'a été écrit.'],
   cles: [409, 'identite_differente', 'Les références de cette facture (SIREN, numéro) ne sont pas à jour : elle n\'est pas relue.'],
+  saisie: [409, 'ligne_avec_saisie', 'Une ligne de cette facture est contestée ou à négocier : les lignes ne sont pas remplacées, rien n\'a été écrit.'],
+  association: [409, 'association_non_reportable', 'Une ligne associée à un article ne se retrouve pas à coup sûr dans la nouvelle lecture : rien n\'a été écrit.'],
   changee: [409, 'facture_changee', 'La facture a changé pendant la relecture : rien n\'a été écrit.'],
 });
 const refus = (cle) => new ErreurPorte(...REFUS_RELECTURE[cle]);
 
 const SQL_INSTALLEE = 'select to_regprocedure(\'public.relecture_factures()\') is not null as ok';
+const SQL_REMPLACEMENT_INSTALLE = 'select to_regprocedure(\'public.relecture_remplacer_lignes(uuid,jsonb,text)\') is not null as ok';
+const SQL_REMPLACER = 'select public.relecture_remplacer_lignes($1, $2::jsonb, $3) as n';
 const SQL_VERROU = 'select pg_advisory_xact_lock(hashtextextended($1, 0))';
 // La même ligne que celle que verrouillent les décisions : aucune ne passe entre le contrôle et l'ajout.
 const SQL_VERROU_FICHE = 'select 1 from public.factures_identite where id = $1 for update';
@@ -30,7 +36,7 @@ const SQL_ETAT = 'select i.archive_le is not null as archivee, public.statut_de_
   // L'ajout d'un scan recale les références de la fiche (004) : on ne relit que si elles sont déjà celles du scan affiché.
   + '(k.siren, k.numero_normalise) is not distinct from (i.fournisseur_siren, i.numero_normalise) as cles_a_jour '
   + 'from public.factures_identite i cross join lateral public.cles_lues_facture(i.id) k where i.id = $1';
-const SQL_SCAN_AFFICHE = 'select s.id, s.fichier_path, s.numero, s.montant_ht, s.montant_ttc, s.type_document, s.extraction from public.factures_scans s where s.facture_id = $1 order by s.rang desc limit 1';
+const SQL_SCAN_AFFICHE = 'select s.id, s.fichier_path, s.numero, s.date_facture, s.fournisseur, s.montant_ht, s.montant_tva, s.montant_ttc, s.type_document, s.extraction from public.factures_scans s where s.facture_id = $1 order by s.rang desc limit 1';
 const SQL_LIGNES_EN_COURS = 'select l."position", l.montant_ht from public.lignes_facture l where l.facture_id = $1 order by l."position"';
 // Tout vient du scan affiché, sauf la référence : rien n'est retapé. L'analyse est composée par la base (l'ancienne, puis les seuls relevés).
 const SQL_COPIE = 'insert into public.factures_scans (source_nom, source_ref, facture_id, courriel_id, email_message_id, email_expediteur, piece_jointe, fichier_path, fournisseur, numero, date_facture, '
@@ -52,6 +58,41 @@ export function colle({ scan, lignes }, affiche, enregistrees) {
   return lignes.length === enregistrees.length && enregistrees.every((l, i) => Number(l.position) === i + 1 && centimes(l.montant_ht) === centimes(lignes[i].montant_ht));
 }
 
+const nomNu = (v) => String(v ?? '').normalize('NFD').replace(/\p{M}/gu, '').toUpperCase().replace(/[^A-Z0-9]/g, '');
+/** La même tolérance que `lignes_etat` (vue factures) : 0,01 € × (nombre de lignes + 1). Rend null quand rien ne se compare. */
+function faitLeHT(lignes, ht, type) {
+  const montants = lignes.map((l) => centimes(l.montant_ht)).filter((c) => c !== null);
+  if (centimes(ht) === null || !montants.length) return null;
+  const somme = montants.reduce((t, c) => t + c, 0);
+  return Math.abs((type === 'avoir' ? Math.abs(somme) : somme) - centimes(ht)) <= lignes.length + 1;
+}
+/** Le même fournisseur : le SIREN quand les deux lectures en portent un, sinon le même nom. */
+function memeFournisseur(scan, affiche) {
+  const a = affiche.extraction?.fournisseur?.siren;
+  const b = scan.extraction?.fournisseur?.siren;
+  if (a && b) return a === b;
+  return nomNu(affiche.fournisseur) !== '' && nomNu(scan.fournisseur) === nomNu(affiche.fournisseur);
+}
+
+/** Les lignes peuvent-elles être REMPLACÉES : les anciennes ne font pas le HT, les nouvelles le font ; numéro, date, fournisseur, type et totaux concordent. */
+export function remplacable({ scan, lignes }, affiche, enregistrees) {
+  if (!numeroNu(affiche.numero) || numeroNu(scan.numero) !== numeroNu(affiche.numero)) return false;
+  if (!affiche.date_facture || String(scan.date_facture) !== String(affiche.date_facture)) return false;
+  if (scan.type_document !== affiche.type_document || !memeFournisseur(scan, affiche)) return false;
+  if (!memeMontant(scan.montant_ht, affiche.montant_ht) || !memeMontant(scan.montant_ttc, affiche.montant_ttc)) return false;
+  if (centimes(affiche.montant_tva) !== centimes(scan.montant_tva)) return false;
+  return faitLeHT(enregistrees, affiche.montant_ht, affiche.type_document) === false && faitLeHT(lignes, affiche.montant_ht, affiche.type_document) === true;
+}
+
+/** L'analyse quand les lignes sont remplacées : TOUS les relevés rangés par position viennent de la nouvelle lecture (un ancien se poserait sur la mauvaise ligne). */
+export function completerRemplacement(nouvelle, { le, scan, avant, apres }) {
+  return {
+    ...Object.fromEntries(['bons', 'prix_catalogue', 'eco_unitaires', 'lignes_lues'].map((c) => [c, nouvelle?.[c] ?? null])),
+    ...(nouvelle?.regle_fournisseur ? { regle_fournisseur: nouvelle.regle_fournisseur } : {}),
+    relecture: { le, scan, lignes_remplacees: { avant, apres } },
+  };
+}
+
 const canonique = (v) => JSON.stringify(v, (_, x) => (x && typeof x === 'object' && !Array.isArray(x) ? Object.fromEntries(Object.entries(x).sort(([a], [b]) => (a < b ? -1 : 1))) : x));
 
 /**
@@ -71,7 +112,7 @@ export function completer(ancienne, nouvelle, { le, scan }) {
 
 /**
  * Relit UNE facture. `qui` : l'e-mail vérifié de la personne (le service a déjà contrôlé qu'elle en a le droit). Lève ErreurPorte (REFUS_RELECTURE) sans rien écrire.
- * Rend { bons } : le nombre de bons de livraison désormais rangés.
+ * Rend { bons } : le nombre de bons de livraison désormais rangés ; avec les lignes remplacées, { bons, lignes_remplacees: { avant, apres } }.
  */
 export async function relireFacture({ lireFacture, acces, robot, config, factureId, qui, stockage, espace, maintenant = Date.now }) {
   const etat = async (cx) => {
@@ -90,7 +131,8 @@ export async function relireFacture({ lireFacture, acces, robot, config, facture
 
   const avant = await acces.dansTransaction(config, robot, true, async (cx) => {
     if (!(await cx.interroger(SQL_INSTALLEE)).rows[0]?.ok) throw refus('pas_installee');
-    return etat(cx);
+    const remplacement = Boolean((await cx.interroger(SQL_REMPLACEMENT_INSTALLE)).rows[0]?.ok);   // sans la 072 : comme avant
+    return { ...(await etat(cx)), remplacement };
   });
 
   // Hors de toute transaction. Le client d'IA est une porte fermée : tout ce qui demanderait l'IA échoue, sans rien coûter.
@@ -102,16 +144,22 @@ export async function relireFacture({ lireFacture, acces, robot, config, facture
   if (!lu?.ok) throw refus('rien');
   const documents = [lu, ...(lu.autres ?? [])].filter((d) => d.scan.extraction.lecture === 'code');
   if (!documents.length) throw refus('rien');
-  const document = documents.find((d) => colle(d, avant.scan, avant.lignes));
+  let document = documents.find((d) => colle(d, avant.scan, avant.lignes));
+  let remplace = null;
+  if (!document && avant.remplacement) {
+    document = documents.find((d) => remplacable(d, avant.scan, avant.lignes));
+    if (document) remplace = { avant: avant.lignes.length, apres: document.lignes.length };
+  }
   if (!document) throw refus('differente');
-  const ajout = completer(avant.scan.extraction, document.scan.extraction, { le: new Date(maintenant()).toISOString(), scan: avant.scan.id });
+  const repere = { le: new Date(maintenant()).toISOString(), scan: avant.scan.id };
+  const ajout = remplace ? completerRemplacement(document.scan.extraction, { ...repere, ...remplace }) : completer(avant.scan.extraction, document.scan.extraction, repere);
   if (!ajout) throw refus('rien');
 
   return acces.dansTransaction(config, robot, false, async (cx) => {
     await cx.interroger(SQL_VERROU, [`relecture:${config.espace}:${factureId}`]);
     await cx.interroger(SQL_VERROU_FICHE, [factureId]);
     const apres = await etat(cx);
-    if (apres.scan.id !== avant.scan.id || !colle(document, apres.scan, apres.lignes)) throw refus('changee');
+    if (apres.scan.id !== avant.scan.id || !(remplace ? remplacable : colle)(document, apres.scan, apres.lignes)) throw refus('changee');
     let ecrit;
     try {
       ecrit = (await cx.interroger(SQL_COPIE, [`${factureId}/${apres.scan.id}`, JSON.stringify(ajout), apres.scan.id])).rows[0];
@@ -119,8 +167,18 @@ export async function relireFacture({ lireFacture, acces, robot, config, facture
       if (e?.detail === 'relecture_refusee') throw refus('changee');   // le cadenas de la base a vu un changement
       throw e;
     }
+    if (remplace) {
+      try {
+        await cx.interroger(SQL_REMPLACER, [factureId, JSON.stringify(document.lignes), qui]);
+      } catch (e) {
+        const cle = { relecture_saisie: 'saisie', relecture_association: 'association', relecture_refusee: 'changee' }[e?.detail];
+        if (cle) throw refus(cle);   // la transaction entière est annulée, scan compris
+        throw e;
+      }
+    }
     const bons = Number(ecrit.bons);
-    await cx.interroger(SQL_JOURNAL, [ecrit.id, qui, JSON.stringify({ scan: apres.scan.id }), JSON.stringify({ relecture_de: factureId, demandee_par_ou: 'ecran', bons })]);
-    return { bons };
+    const plus = remplace ? { lignes_remplacees: remplace } : {};
+    await cx.interroger(SQL_JOURNAL, [ecrit.id, qui, JSON.stringify({ scan: apres.scan.id }), JSON.stringify({ relecture_de: factureId, demandee_par_ou: 'ecran', bons, ...plus })]);
+    return { bons, ...plus };
   });
 }
