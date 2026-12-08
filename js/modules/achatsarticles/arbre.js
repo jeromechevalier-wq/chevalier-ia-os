@@ -3,7 +3,7 @@
 //  - tout le reste (non rapproché, suggestion de l'IA, « Sans équivalent ») = une ligne simple. Une suggestion n'est jamais rangée sous un parent.
 // Un article VALIDÉ s'affiche avec son prix RAMENÉ à l'unité de l'article interne : le filtre « Prix », le tri et « le moins cher » portent sur ce même prix.
 // Les totaux viennent de regrouperParAssociation / poidsAssociation ; le surcoût reste celui de surcout-liste.js.
-import { CRITERES_ARTICLES_VIDES, filtrerArticles, poidsAssociation, prixRamene, regrouperParAssociation } from './logique.js';
+import { CRITERES_ARTICLES_VIDES, filtrerArticles, poidsAssociation, prixRamene, regrouperParAssociation, rangPoids } from './logique.js';
 import { normaliser } from './formats.js';
 import { comparerPrix, estLienValide } from './association.js';
 import { trierAvecNegociation } from './vue-negociations.js';
@@ -82,6 +82,7 @@ function valeurDe(n, critere, { statuts, valeurSurcoutArticle, valeurSurcoutGrou
     case 'fournisseur': return normaliser(g ? g.fournisseursAffiches[0] ?? '' : x.fournisseurAffiche ?? x.fournisseur);
     case 'prix': return g ? g.prixMin : prixAffiche(x);
     case 'achete': { const v = g ? g.achete : x.poids?.achete; return Number.isFinite(v) ? v : 0; }
+    case 'poids': return rangPoids(g ? g.classe : x.poids?.classe);
     case 'surcout': return g ? valeurSurcoutGroupe(g) : valeurSurcoutArticle(x);
     case 'lignes': return (g ? g.articles : [x]).reduce((t, a) => t + a.stats.nbLignes, 0);
     case 'etat': return parTaille ? (g ? g.nb : 1) : g ? RANG_ETAT.valide : RANG_ETAT[x.etat];

@@ -7,6 +7,7 @@ import { graphique } from './graphique.js';
 import { formater } from './formats-prix.js';
 import { courbeGroupeOption, courbeEurosOption, enBase100, enEuros, fenetrePeriode } from './courbe-prix.js';
 import { periodeAchats } from './periode.js';
+import { BULLE_UNITE_NON_LUE, libelleUniteAchat } from './unite-achat.js';
 import { feuilleCommune } from './fenetre-iban.js';
 
 /** Couleurs des lettres (variables de css/tokens.css, thème clair et sombre) : A orange, B vert, C violet, puis corail, gris lilas et la couleur des liens. */
@@ -67,7 +68,7 @@ export function chiffresArticle(a, { dernierDeSecours = null, details = false, n
   // L'unité est un morceau à part : sur une carte étroite (téléphone), « /kg » passe à la ligne au lieu de toucher la colonne voisine.
   const absent = (x) => x === null || x === undefined;
   const manque = (bulle, libelle) => valeurManquante(nonLu ? BULLES_CHIFFRES.nonLu : bulle, libelle);
-  const prixU = (x, unite, libelle = '') => (absent(x) ? manque(BULLES_CHIFFRES.aucunAchat, libelle) : [h('span', { class: 'cg-montant' }, formater(x, 'prix')), unite ? h('wbr') : null, unite ? h('span', { class: 'cg-unite' }, `/${unite}`) : null]);
+  const prixU = (x, unite, libelle = '') => (absent(x) ? manque(BULLES_CHIFFRES.aucunAchat, libelle) : [h('span', { class: 'cg-montant' }, formater(x, 'prix')), h('wbr'), libelleUniteAchat(unite) ? h('span', { class: 'cg-unite' }, ` / ${libelleUniteAchat(unite)}`) : iconeInfo(BULLE_UNITE_NON_LUE, `${libelle || 'Prix'} : unité`)]);
   // `details` (Statistiques) : sous chaque prix, sa date (« le 03/02/2026 ») ; sous la dépense, le nombre d'achats.
   const petit = (texte, role) => (details && texte ? h('small', { class: 'cg-detail', dataset: { role } }, texte) : null);
   const cellule = (titre, valeur, role, sous = null) => h('span', { class: 'cg-chiffre', dataset: { role } }, titre, h('b', {}, ...[valeur].flat()), sous);
@@ -125,10 +126,10 @@ export function zoneCourbe({ surReessayer = null, hauteur = 280, charger, info =
     }
     liberer();
     corps.dataset.etat = 'courbe';
-    poserInfo(`Prix en euros pour 1 ${e.series[0].unite || 'unité'} de l’article, un point par jour d’achat.`);
+    poserInfo(`Prix en euros pour 1 ${libelleUniteAchat(e.series[0].unite) || 'unité'} de l’article, un point par jour d’achat.`);
     remplir(corps, graphique(registre, courbeEurosOption(e.series, couleursTheme(), couleursDesLettres(e.series), fenetre), hauteur,
       `Prix sur ${periodeAchats()} mois en euros : ${e.series.map((s) => `${s.lettre}, ${s.fournisseur}`).join(' ; ')}`, charger ? { charger } : {}),
-    sansTitre ? null : h('p', { class: 'aide cg-note', dataset: { role: 'note-euros' } }, `Prix en € pour 1 ${e.series[0].unite || 'unité'}, une ligne par lettre : ${e.series.map((s) => `${s.lettre} ${formater(s.points[0].prix, 'prix')} → ${formater(s.points[s.points.length - 1].prix, 'prix')}`).join(' · ')}`));
+    sansTitre ? null : h('p', { class: 'aide cg-note', dataset: { role: 'note-euros' } }, `Prix en € pour 1 ${libelleUniteAchat(e.series[0].unite) || 'unité'}, une ligne par lettre : ${e.series.map((s) => `${s.lettre} ${formater(s.points[0].prix, 'prix')} → ${formater(s.points[s.points.length - 1].prix, 'prix')}`).join(' · ')}`));
     corps.dataset.courbes = e.series.map((s) => s.lettre).join(',');
     corps.dataset.mode = 'euros';
     derniere = cle;
@@ -158,7 +159,7 @@ export function zoneCourbe({ surReessayer = null, hauteur = 280, charger, info =
       const option = courbeGroupeOption(b.series, couleursTheme(), couleursDesLettres(b.series), fenetre);
       const o = b.origine;
       corps.dataset.etat = 'courbe';
-      const note = `100 % = ${o.lettre} (${o.fournisseur}), le moins cher des premiers prix : ${formater(b.base, 'prix')}${o.unite ? `/${o.unite}` : ''} en ${formater(o.date, 'mois_court')}.`;
+      const note = `100 % = ${o.lettre} (${o.fournisseur}), le moins cher des premiers prix : ${formater(b.base, 'prix')}${o.unite ? ` / ${libelleUniteAchat(o.unite)}` : ''} en ${formater(o.date, 'mois_court')}.`;
       poserInfo(note);
       remplir(corps, graphique(registre, option, hauteur, titre, charger ? { charger } : {}),
         noteDansInfo ? null : h('p', { class: 'aide cg-note', dataset: { role: 'note-100' } }, note));

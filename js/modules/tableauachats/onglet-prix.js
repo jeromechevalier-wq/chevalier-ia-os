@@ -34,6 +34,7 @@ import { VUES_HAUSSES, VUE_DE_L_ONGLET, vueParId, vueLisible, vueDEtatDeNegociat
 import { etatInitial, etatValide, etatApresChangementDeVue, etatSansPastilleDiscussion, AVIS_DISCUSSION_EN_VUE } from './etat-hausses.js';
 import { creerPreferencesListe } from '../achatscommun/preferences-listes-ecran.js';
 import { estIdDeVuePerso } from '../achatscommun/preferences-listes.js';
+import { prixAvecUnite } from '../achatscommun/prix-unite.js';
 
 const COLONNES = [
   { cle: 'nom', titre: 'Article interne' }, { cle: 'depense', titre: 'Dépense', droite: true },
@@ -44,7 +45,7 @@ const COLONNES = [
 export const TEXTE_ETATS_INDISPONIBLES = 'État des rapprochements indisponible pour l’instant : clique sur « Actualiser ».';
 /** A87 (relecture Fable 2) : chaque plafond de lecture est dit avec ce qu'il touche. */
 export const TEXTE_ETATS_TRONQUES = 'L’état des rapprochements n’a pas pu être lu en entier : les nombres et le contenu des pastilles « À rapprocher », « Suggestions IA à valider » et « Rapprochés » peuvent être incomplets.';
-export const TEXTE_POIDS_TRONQUE = 'Le « Poids € » n’a pas pu être lu en entier : des articles sont comptés en C par défaut.';
+export const TEXTE_POIDS_TRONQUE = 'Le « Poids » n’a pas pu être lu en entier : des articles sont comptés « Faible » par défaut.';
 /** Raison des cases vides « Plus cher » / « Écart » (relecture Fable 7). */
 export const RAISONS_VIDE = {
   seul: 'Un seul prix : rien à comparer.',
@@ -57,7 +58,6 @@ export const TEXTE_PEU_DE_DONNEES_ARTICLE = 'Moins de 3 achats sur la sélection
 /** P6 (règle du 02/12/2026) : article en hausse dont le surcoût n'a pas pu être lu (v_hausses_cartes illisible) : la boîte reste, « Surcoût sur un an : – ⓘ ». */
 export const TEXTE_SURCOUT_NON_LU = 'Pas disponible pour l’instant : le calcul n’a pas pu être lu.';
 export const AVERTISSEMENT_TRONQUE = 'Toutes les lignes d’achat n’ont pas pu être lues (les plus anciennes manquent) : les chiffres peuvent être incomplets.';
-export const prixUnite = (v, unite) => (v === null ? '' : `${formater(v, 'prix')}${unite ? ` / ${unite}` : ''}`);
 export const TEXTE_CHOISIR_LIGNE = 'Clique sur une ligne pour voir la courbe des prix de ses articles.';
 /** Plan C8 (dessin validé, point 3) : les longues explications de la courbe passent dans l'icône ⓘ à côté de son titre. */
 export const texteNoteCourbe = (m = periodeAchats()) => `Courbe en base 100 sur les ${m} derniers mois : le moins cher des premiers prix des articles cochés vaut 100 %. Passe la souris sur un point pour voir le vrai prix. Prix d’un jour = montant de la ligne divisé par la quantité, en unité de l’article interne quand l’article est rapproché ; plusieurs achats le même jour : prix moyen, pondéré par les quantités.`;
@@ -70,7 +70,7 @@ export const TEXTE_VARIATION_NON_CALCULABLE = 'Variation non calculable : une se
 /** A87 : un prix des colonnes « Moins cher » / « Plus cher » (dernier prix, avec son unité) et, dessous, le fournisseur ; vide = « – ⓘ » (règle du 02/12/2026 : la bulle dit pourquoi). */
 function cellulePrix(point, raisonVide, libelle) {
   if (!point) return valeurManquante(raisonVide, libelle);
-  return h('span', { class: 'ta-prix-bloc' }, h('span', {}, prixUnite(point.prix, point.unite)), h('small', { class: 'ta-prix-date ta-prix-fournisseur', title: point.fournisseur }, point.fournisseur));
+  return h('span', { class: 'ta-prix-bloc' }, h('span', {}, prixAvecUnite(point.prix, point.unite, { libelle })), h('small', { class: 'ta-prix-date ta-prix-fournisseur', title: point.fournisseur }, point.fournisseur));
 }
 /** A87 : écart entre le plus cher et le moins cher ; « = 0 % » pour des prix égaux (comme Var.) ; en rouge à partir de SEUIL_ECART_FORT %. */
 function celluleEcart(g) {
@@ -232,8 +232,8 @@ function detail(ctx, g, donnees, lignes, masques, { surFermer, surMasquer, filtr
         h('td', { dataset: { libelle: 'Date' } }, formater(l.date_prix, 'date')), h('td', { dataset: { libelle: 'Agence' } }, agenceDe(l)),
         h('td', { class: 'ta-droite', dataset: { libelle: 'Quantité' } }, `${formater(l.quantite, 'decimal2')}${l.unite ? ` ${l.unite}` : ''}`),
         // Plan C8 (point 4) : une seule colonne « Prix » (avec son unité) quand aucun prix n'est converti ; sinon « Prix net » et « Prix en unité de référence ».
-        h('td', { class: 'ta-droite', dataset: { libelle: deuxPrix ? 'Prix net' : 'Prix' } }, deuxPrix ? formater(l.montant_ht / l.quantite, 'prix') : prixUnite(l.montant_ht / l.quantite, l.unite)),
-        deuxPrix ? h('td', { class: 'ta-droite', dataset: { libelle: 'Prix en unité de référence' } }, prixUnite(l.prix_unite_reference, l.unite_reference)) : null,
+        h('td', { class: 'ta-droite', dataset: { libelle: deuxPrix ? 'Prix net' : 'Prix' } }, deuxPrix ? formater(l.montant_ht / l.quantite, 'prix') : prixAvecUnite(l.montant_ht / l.quantite, l.unite, { libelle: 'Prix' })),
+        deuxPrix ? h('td', { class: 'ta-droite', dataset: { libelle: 'Prix en unité de référence' } }, prixAvecUnite(l.prix_unite_reference, l.unite_reference, { libelle: 'Prix en unité de référence' })) : null,
         h('td', { dataset: { libelle: 'Chantier' } }, chantierDe(l)), h('td', { dataset: { libelle: 'Facture' } }, l.numero || 'Sans numéro')))))),
     h('p', { class: 'ta-rappel' }, h('button', { type: 'button', class: 'ta-fb-bouton', onclick: surFermer }, 'Fermer le détail')));
   /**
@@ -494,7 +494,7 @@ export function rendrePrix(ctx, donnees, filtres) {
   'En discussion', nombreDiscussion);
   // Plan C8 (dessin validé, point 1) : « À décider N » juste après « Hausses seulement » (le menu « Hausses de prix » l'allume) ; cachée si la vue est illisible.
   const nombreTraiter = h('span', { class: 'filtre-rapide-nombre' }, '0');
-  const puceTraiter = h('button', { type: 'button', class: 'filtre-rapide', dataset: { filtre: 'a-traiter', role: 'a-traiter' }, title: 'Ne garder que les hausses à décider (Poids € A, sans décision à jour) : le nombre du menu « Hausses de prix »',
+  const puceTraiter = h('button', { type: 'button', class: 'filtre-rapide', dataset: { filtre: 'a-traiter', role: 'a-traiter' }, title: 'Ne garder que les hausses à décider (poids fort, sans décision à jour) : le nombre du menu « Hausses de prix »',
     onclick: () => { etat.traiter = !etat.traiter; etat.traiterParLeMenu = false; etat.page = 0; ctx.surATraiter?.(etat.traiter); dessiner(false); } },
   'À décider', nombreTraiter);
   /** Le compteur suit les décisions prises sur les cartes sans redessiner la liste ; la pastille se cache s'il n'y a rien « À négocier » (et qu'elle n'est pas active). */

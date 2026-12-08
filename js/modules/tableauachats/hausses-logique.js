@@ -10,6 +10,7 @@ import { discussionDeNegociation, PHRASE_CLOTURE } from '../achatscommun/a-negoc
 import { libelleCarte } from './mots-hausses.js';
 import { aTraiter } from '../achatscommun/a-decider.js';
 import { prixEnvoye, memePrix, jourParis, jjmm, prenomDe, parQui } from '../achatscommun/qui-quand.js';
+import { prixParUnite } from '../achatscommun/unite-achat.js';
 
 /** Les deux décisions proposées, dans l'ordre des boutons. « ⇄ Changer de fournisseur » est RETIRÉ à la demande de Jérôme (30/11/2026 : on gère des achats, pas des
  * commandes) : plus jamais proposé ; la base garde la valeur (aucune migration) et une ancienne décision de ce type se lit toujours (LIBELLES_DECISION, pastille, export). */
@@ -45,7 +46,7 @@ export function filtresBloquent(filtres, t = undefined) {
   return !(p.type === d.type && p.du === d.du && p.au === d.au);
 }
 
-const prix = (v, unite) => `${formater(v, 'prix')}${unite ? ` / ${unite}` : ''}`;
+const prix = (v, unite) => prixParUnite(v, unite);
 /**
  * « Accepter » clôt-il une négociation ouverte ? `neg` : la négociation de la décision en cours. Inconnue (pas encore lue, illisible, ou décision toute neuve) :
  * prudence, une décision « À négocier » est tenue pour ouverte (comme remplaceNegociation, on demande plutôt que de clore sans le dire).
