@@ -2,7 +2,9 @@
 // Un test par critère (PH1…), ordinateur seulement. Données inventées (dépôt public).
 import { fileURLToPath } from 'node:url';
 import { test, expect, connecter, jour } from './outils.js';
-import { poserBase } from './_faux-reseau-hausses-vues.js';
+import { poserBase, modesDeLaPageAVues, ARTICLE_UNE_DATE } from './_faux-reseau-hausses-vues.js';
+import { ligneNeg, discussionDe } from './_faux-reseau-negociations.js';
+import { jeuTableauAchats } from '../fixtures/achats/tableauachats.js';
 
 const DOSSIER = fileURLToPath(new URL('./captures/prix-en-hausse/', import.meta.url));
 // Captures de recette : toujours à 900 px de large (la taille de l'écran du test est rendue ensuite).
@@ -88,15 +90,72 @@ test('PH3 un clic ouvre l’article en onglet : courbe en euros, détail des ach
   await capture(page, 'PH3-fiche-achats-1280');
 });
 
-test('PH4 « À négocier » sur la fiche passe par la porte existante decider_hausse', async ({ page }) => {
-  await demarrer(page, { modes: { tables: tables() } });
+const creation = () => {
+  const negociation = ligneNeg({ article_fournisseur_id: 'art-rond', designation: 'Rond HA 10 barre 6 m', fournisseur_id: 'f-a', fournisseur: 'Aciers Fictifs', depuis: jour(0), jours_depuis: 0 });
+  return { negociation, discussion: { ...discussionDe(negociation), etat: 'a_negocier', contacte_le: null, contacte_par: null } };
+};
+async function aNegocier(page, modes) {
+  await demarrer(page, { modes: { tables: tables(), creerNegociation: creation(), ...modes } });
   await page.locator(ROND).locator('td').nth(1).click();
   const zone = fiche(page).locator('[data-role="decision-prix"] section[data-article="art-rond"]');
   await zone.locator('[data-decision="a_negocier"]').click();
+  return zone;
+}
+
+test('PH4 « À négocier » sur la fiche passe par decider_hausse ; la négociation est relue : « Contacter le fournisseur » s’active', async ({ page }) => {
+  const zone = await aNegocier(page, {});
   await expect.poll(() => page.evaluate(() => window.__actions.map((a) => a.action))).toEqual(['decider_hausse']);
+  expect(await page.evaluate(() => window.__actions[0].corps)).toMatchObject({ article_fournisseur_id: 'art-rond', decision: 'a_negocier' });
   await expect(zone.locator('[data-role="hausse-pastille"]')).toContainText('À négocier');
+  await expect(zone.getByRole('button', { name: /Contacter le fournisseur/ })).toBeEnabled();
+  await expect(zone).not.toContainText('pas encore lue');
   await zone.scrollIntoViewIfNeeded();
   await capture(page, 'PH4-a-negocier-1280');
+});
+
+test('PH8 relecture de la négociation en panne : message et « Réessayer », qui répare', async ({ page }) => {
+  test.info().annotations.push({ type: 'erreurs-reseau-attendues', description: 'les négociations répondent une panne exprès' });
+  const zone = await aNegocier(page, { panneNegociations: true });
+  const avis = fiche(page).locator('[data-role="negociations-non-lues"]');
+  await expect(avis).toContainText('La négociation n’a pas pu être relue.');
+  await page.waitForTimeout(1500); // la relecture lancée par la décision est finie avant de réparer
+  await expect(avis).toBeVisible();
+  await page.evaluate(() => { window.__mode.panneNegociations = false; });
+  await avis.locator('[data-action="reessayer-negociations"]').click();
+  await expect(avis).toHaveCount(0);
+  await expect(zone.getByRole('button', { name: /Contacter le fournisseur/ })).toBeEnabled();
+});
+
+test('PH9 un article en rapprochement automatique a sa zone de décision (avec la note), ses achats, et la même lettre que dans la liste', async ({ page }) => {
+  const x = ARTICLE_UNE_DATE();
+  const auto = { origine_rapprochement: 'automatique' };
+  const jeu = jeuTableauAchats(jour);
+  const t = { ...tables(), v_td_prix_lignes: [...jeu.v_td_prix_lignes, { ...x.ligne, ...auto }] };
+  await demarrer(page, { modes: { tables: t, evolutionEnPlus: [{ ...x.fiche, ...auto }], lignesEnPlus: [{ ...x.ligne, ...auto }], hausses: modesDeLaPageAVues().hausses } });
+  const legende = await page.locator(ROND).locator('[data-role="legende"]').innerText();
+  await page.locator(ROND).locator('td').nth(1).click();
+  const zone = fiche(page).locator('[data-role="decision-prix"] section[data-article="art-rond-x"]');
+  await expect(zone).toContainText('Rapprochement automatique');
+  await expect(zone.locator('[data-role="hausse"]')).toBeVisible();
+  await expect(fiche(page).locator('table[data-role="achats-article-interne"] tbody tr[data-ligne="li-x-001"]')).toBeVisible();
+  const lettre = (await zone.locator('h4 > :first-child').innerText()).trim();
+  expect(legende).toContain(`${lettre} = Quincaillerie Fictive`);
+  await zone.scrollIntoViewIfNeeded();
+  await capture(page, 'PH9-rapprochement-automatique');
+});
+
+test('PH10 données partielles : l’avertissement ; état des hausses illisible : « Réessayer » ; après une modification d’articles la décision est relue', async ({ page }) => {
+  await demarrer(page, { modes: { tables: tables(), sansHausses: true } });
+  await page.locator(ROND).locator('td').nth(1).click();
+  const zone = fiche(page).locator('[data-role="decision-prix"]');
+  await expect(zone.locator('[data-role="decision-absente"]').first()).toContainText('Décision indisponible');
+  await page.evaluate(() => { window.__mode.sansHausses = false; });
+  await zone.locator('[data-action="reessayer-decision"]').first().click();
+  await expect(zone.locator('[data-role="decision-absente"]')).toHaveCount(0);
+  const lectures = () => page.evaluate(() => window.__requetes.filter((r) => r.chemin.endsWith('/v_hausses_etat')).length);
+  const avant = await lectures();
+  await page.evaluate(async () => { (await import('/js/modules/achatsarticles/articles-modifies.js')).annoncerArticlesModifies(); });
+  await expect.poll(lectures).toBeGreaterThan(avant);
 });
 
 test('PH5 donnée manquante « – ⓘ » (un article sans article interne : pas de « Plus cher ») ; il s’ouvre dans son onglet d’article seul', async ({ page }) => {

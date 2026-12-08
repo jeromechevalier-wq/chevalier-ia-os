@@ -101,12 +101,19 @@ export async function poserBase(page, modes = {}) {
           // La base prend la décision : l'article quitte « à décider » (le chiffre du menu, relu, baisse comme chez le vrai serveur).
           const art = corps.article_fournisseur_id ?? corps.articleId ?? corps.article_id;
           if (art && window.__mode.c8?.aTraiter) window.__mode.c8 = { ...window.__mode.c8, aTraiter: window.__mode.c8.aTraiter.filter((x) => x.article_fournisseur_id !== art) };
+          // `creerNegociation` : comme la base, « À négocier » fait naître la négociation de cette décision.
+          if (window.__mode.creerNegociation && corps.decision === 'a_negocier') {
+            const id = `dec-${window.__actions.length}`, k = window.__mode.creerNegociation;
+            window.__mode.negociations = [...window.__mode.negociations, { ...k.negociation, decision_id: id }];
+            window.__mode.discussions = [...window.__mode.discussions, { ...k.discussion, decision_id: id }];
+          }
           return rep(200, { ok: true, decision_id: `dec-${window.__actions.length}` });
         }
         if (!u.pathname.startsWith('/rest/v1/')) return rep(404, { message: 'inconnu' });
         const vue = u.pathname.replace('/rest/v1/', '');
         const debut = Number(u.searchParams.get('offset') || 0);
         const lot = Number(u.searchParams.get('limit') || 1000);
+        if (window.__mode.panneNegociations && (vue === 'v_negociations' || vue === 'v_discussions')) return rep(400, { message: 'panne simulée' });
         if (window.__mode.panne) return rep(500, { message: 'panne simulée' });
         if (window.__mode.pannePrix && vue.startsWith('v_td_prix')) return rep(500, { message: 'panne simulée' });
         if (window.__mode.panneRapprochements && vue === 'rapprochements_articles') return rep(500, { message: 'panne simulée' });

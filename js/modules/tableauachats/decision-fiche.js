@@ -11,10 +11,13 @@ import { achatsDe, chiffresCarte, evolutionArticles, filtrerLignesPrix, pontDe, 
 import { chiffresDeLaBase } from './hausses-logique.js';
 import { chargerMoi, zoneDecision } from './hausses.js';
 import { negociationDe, libelleMoyenCourt, moisDeLaListe } from './negociations-logique.js';
-import { signaux } from './onglet-prix.js';
+import { signaux, AVERTISSEMENT_TRONQUE } from './onglet-prix.js';
+import { alerte } from './composants.js';
 
 export const TEXTE_LECTURE = 'Lecture de la décision sur le prix…';
 export const TEXTE_ILLISIBLE = 'La décision sur le prix n’a pas pu être lue.';
+export const TEXTE_NEGOCIATIONS_NON_LUES = 'La négociation n’a pas pu être relue.';
+export const TEXTE_INDISPONIBLE = 'Décision indisponible : l’état des hausses n’a pas pu être lu.';
 
 function ajouterFeuille() {
   if (document.querySelector('link[data-tableauachats]')) return;
@@ -36,26 +39,38 @@ export function zoneDecisionFiche({ membres, surChange = () => {} }) {
     compterHaussesATraiter().then((n) => annoncerCompteur(CLE_COMPTEUR_HAUSSES, n)).catch((e) => console.warn('Hausses à décider : compteur non relu', e?.code ?? e?.message));
     void recompterNegociations();
   };
+  const reessayer = (action, surClic) => h('button', { type: 'button', class: 'bouton bouton-secondaire bouton-petit', dataset: { action }, onclick: surClic }, icone('refresh-cw', { taille: 14 }), 'Réessayer');
+  const avisNegociations = h('div', {});
+  let numeroCharge = 0;
+  let numeroNegociations = 0; // une lecture plus récente rend l'ancienne caduque (une réponse lente n'écrase jamais la nouvelle)
   async function lireNegociations(donnees) {
+    const numero = ++numeroNegociations;
     let n = null;
     try { n = await lireNegociationsPourCartes(); } catch (e) { console.warn('Fiche article : négociations indisponibles', e?.code ?? e?.message); }
+    if (numero !== numeroNegociations) return true;
     donnees.negociations = n ?? donnees.negociations ?? null;
+    remplir(avisNegociations, n === null ? h('p', { class: 'aide', role: 'alert', dataset: { role: 'negociations-non-lues' } }, TEXTE_NEGOCIATIONS_NON_LUES, ' ', reessayer('reessayer-negociations', () => { void lireNegociations(donnees); })) : null);
     for (const z of racine.querySelectorAll('[data-role="hausse"]')) z._redessiner?.();
     return n !== null;
   }
   async function charger() {
+    const numero = ++numeroCharge;
+    numeroNegociations += 1;
     remplir(racine, h('p', { class: 'aide', role: 'status' }, TEXTE_LECTURE));
     let donnees;
     try { [donnees] = await Promise.all([lirePrix(), chargerMoi(), lirePeriodeAchats()]); } catch (e) {
+      if (numero !== numeroCharge) return;
       console.warn('Fiche article : décision illisible', e?.code ?? e?.message);
       remplir(racine, h('p', { class: 'aide', role: 'alert' }, TEXTE_ILLISIBLE, ' ', h('button', { type: 'button', class: 'bouton bouton-secondaire bouton-petit', dataset: { action: 'reessayer-decision' }, onclick: () => { void charger(); } }, icone('refresh-cw', { taille: 14 }), 'Réessayer')));
       return;
     }
+    if (numero !== numeroCharge) return;
+    remplir(avisNegociations, null);
     const filtres = memoireParDefaut().prix;
     const tous = evolutionArticles(filtrerLignesPrix(donnees.lignes, filtres), donnees.attributs);
     const lignes = filtrerLignesPrix(donnees.lignes, { ...filtres, periode: undefined });
     const fenetre = fenetrePeriode();
-    remplir(racine, membres.map((m) => {
+    remplir(racine, donnees.tronque ? alerte(AVERTISSEMENT_TRONQUE) : null, donnees.tronque && donnees.message ? alerte(donnees.message) : null, avisNegociations, membres.map((m) => {
       const a = tous.find((x) => x.article_fournisseur_id === m.id) ?? null;
       const achats = achatsDe(lignes, m.id).sort((x, y) => y.date_prix.localeCompare(x.date_prix) || x.ligne_id.localeCompare(y.ligne_id));
       const serie = a ? seriesGroupe(achats, [a], new Map())[0] : null;
@@ -69,7 +84,7 @@ export function zoneDecisionFiche({ membres, surChange = () => {} }) {
       const pont = pontDe(donnees.ponts, m.id);
       return h('section', { class: 'ta-fiche-decision-article', dataset: { article: m.id } }, m.entete, a ? signaux(a) : null,
         pont && !pont.source_rapprochee ? h('p', { class: 'ta-prix-pont', role: 'note' }, h('strong', {}, 'Rapprochement automatique'), pont.applique ? '' : ' proposé (pas encore utilisé dans les prix)', ` : ${pont.motif ?? 'article relié à un article du même fournisseur'}. À confirmer dans l’écran des articles.`) : null,
-        zone ? [zone, zone._pied] : h('p', { class: 'aide', dataset: { role: 'decision-absente' } }, 'Décision indisponible : l’état des hausses n’a pas pu être lu.'));
+        zone ? [zone, zone._pied] : h('p', { class: 'aide', role: 'alert', dataset: { role: 'decision-absente' } }, TEXTE_INDISPONIBLE, ' ', reessayer('reessayer-decision', () => { void charger(); })));
     }));
     void lireNegociations(donnees);
   }

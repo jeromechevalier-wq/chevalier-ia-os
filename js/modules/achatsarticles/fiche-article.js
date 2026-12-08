@@ -29,7 +29,7 @@ import { libelleAchete, periodeAchats } from '../achatscommun/periode.js';
 import { chargeurDecisionFiche } from '../achatscommun/periode-base.js';
 import { posteDeArticle, posteDeArticleSeul, titreSousLu } from '../achatscommun/onglet-article-liens.js';
 import { ongletsPossibles, prixEtHaussesPossible } from '../achatscommun/onglets-possibles.js';
-import { lireDonnees, lireLignesFiche, lireSurcoutsArticles, dictionnaireNomsCourts } from './donnees.js';
+import { lireDonnees, lireLignesFiche, lireLignesAutomatiques, lireSurcoutsArticles, dictionnaireNomsCourts } from './donnees.js';
 import { lireEtatsArticles } from '../achatscommun/etat-articles-donnees.js';
 import { etatLigne } from '../achatscommun/etat-articles.js';
 import { pastilleEtat } from '../achatscommun/pastille-etat.js';
@@ -52,7 +52,7 @@ export const adresseModifierGroupe = (refId) => `${ROUTE_LISTE}/groupe/${encodeU
 export { pastilleLettre };
 
 /** Lecture complète d'un article interne : la liste, les lignes d'achat et le surcoût, l'une APRÈS l'autre (jamais toutes en même temps vers la base). Les lignes ou le surcoût illisibles ne bloquent pas la fiche. */
-export async function chargerFiche(refId, { lire = () => lireDonnees(undefined, { avecPoids: false }), lireLignes = lireLignesFiche, lireSurcouts = lireSurcoutsArticles, lireCalculs = lireCalculsSurcout } = {}) {
+export async function chargerFiche(refId, { lire = () => lireDonnees(undefined, { avecPoids: false }), lireLignes = lireLignesFiche, lireSurcouts = lireSurcoutsArticles, lireCalculs = lireCalculsSurcout, lireAutomatiques = lireLignesAutomatiques } = {}) {
   const d = await lire();
   const liste = construireListe(d.articles, d.rapprochements, d.references, statistiquesLignes(d.lignes), null);
   const ids = liste.filter((x) => x.reference?.id === refId && x.rapprochement?.valide_le).map((x) => x.article.id);
@@ -63,7 +63,10 @@ export async function chargerFiche(refId, { lire = () => lireDonnees(undefined, 
   // Les deux montants (dernier prix, prix moyen) : la vue de calcul (047), lue APRÈS le surcoût ; absente ou en échec, la fiche garde la ligne d'un seul montant (rien ne se perd).
   let calculs = null;
   if (surcouts instanceof Map && surcouts.size > 0) { try { calculs = await lireCalculs(ids); } catch (e) { console.warn('Fiche article : calcul du surcoût en deux montants indisponible', e?.code ?? e?.message); } }
-  return { liste, lignes, surcouts, calculs };
+  // Les articles reliés automatiquement (comptés par « Prix en hausse ») : null = illisibles, la fiche le dit.
+  let automatiques = null;
+  try { automatiques = (await lireAutomatiques(refId)).filter((l) => !ids.includes(l.article_fournisseur_id)); } catch (e) { console.warn('Fiche article : rapprochements automatiques illisibles', e?.code ?? e?.message); }
+  return { liste, lignes, surcouts, calculs, automatiques };
 }
 
 /** Lecture d'un article SEUL : la liste (sa ligne, ses refus) puis ses lignes d'achat ; des achats illisibles ne bloquent pas la fiche. `moi` : l'adresse connectée (« Refusé par toi »). */
@@ -118,14 +121,16 @@ function monter(conteneur, { refId, articleId = null, poste = null, mode, charge
           membres: membres.map((m) => ({ id: m.id, fournisseurId: m.fournisseurId, entete: h('h4', {}, pastilleLettre(m.lettre, m.rang), ' ', m.fournisseurAffiche ?? m.fournisseur, h('span', { class: 'aide' }, ` · ${m.designation}`)) })) }));
       }).catch((e) => { console.warn('Fiche article : décision non chargée', e?.message); element.replaceChildren(h('p', { class: 'aide', role: 'alert' }, 'La décision sur le prix n’a pas pu être chargée.')); });
     }
-    bloc.mettre({ corps: zoneDecision.element });
+    bloc.mettre({ corps: mode === 'fiche' && modele.automatiquesNonLus ? [h('p', { class: 'aide', role: 'alert', dataset: { role: 'automatiques-non-lus' } }, 'Les articles rapprochés automatiquement n’ont pas pu être lus. ',
+      h('button', { type: 'button', class: 'bouton bouton-secondaire bouton-petit', dataset: { action: 'reessayer-automatiques' }, onclick: () => { void charger(true); } }, 'Réessayer')), zoneDecision.element] : zoneDecision.element });
     return bloc.element;
   }
   /** « Détail des achats » de tous les fournisseurs de l'article interne : la lettre, la date, la facture (un clic l'ouvre en sous-onglet). */
   function blocAchats() {
     const bloc = creerBlocRepliable({ ecran: ECRAN_FICHE_ARTICLE, cle: 'achats', titre: 'Détail des achats', ouvertParDefaut: true, role: 'bloc-achats', classe: 'ff-bloc' });
     if (lu.lignes === null) { bloc.mettre({ resume: valeurManquante(BULLES.achatsNonLus, 'Factures'), corps: h('p', { class: 'aide', role: 'status' }, 'Les achats n’ont pas pu être lus.') }); return bloc.element; }
-    const lignes = modele.membres.flatMap((m) => lignesDeLu(lu.lignes, m.id).map((l) => ({ ...l, m }))).sort((a, b) => b.date.localeCompare(a.date) || String(a.id).localeCompare(String(b.id)));
+    const toutes = [...new Map([...lu.lignes, ...modele.lignesAutomatiques].map((l) => [l.ligne_id, l])).values()];
+    const lignes = [...modele.membres, ...modele.automatiques].flatMap((m) => lignesDeLu(toutes, m.id).map((l) => ({ ...l, m }))).sort((a, b) => b.date.localeCompare(a.date) || String(a.id).localeCompare(String(b.id)));
     if (!lignes.length) { bloc.mettre({ corps: h('p', { class: 'aide' }, valeurManquante(BULLES.depense, 'Factures'), ' Aucun achat de cet article.') }); return bloc.element; }
     const ouvrable = sousOngletsPossibles();
     bloc.mettre({ resume: String(lignes.length), corps: h('div', { class: 'zone-tableau' }, h('table', { class: 'tableau fa-table', dataset: { role: 'achats-article-interne' } },
@@ -169,6 +174,7 @@ function monter(conteneur, { refId, articleId = null, poste = null, mode, charge
       return;
     }
     if (!vivant || numero !== numeroLecture) return;
+    if (silencieux) zoneDecision = null; // les articles ont changé (nom court, coefficient, rapprochement) : la décision est relue
     if (mode === 'seul') {
       // Rapproché (lien VALIDÉ) pendant que l'onglet était ouvert : l'onglet devient celui de l'article interne. Une simple suggestion ne change rien.
       const x = lu.x;
@@ -178,7 +184,7 @@ function monter(conteneur, { refId, articleId = null, poste = null, mode, charge
       dessiner();
       return;
     }
-    modele = modeleFiche({ liste: lu.liste, refId: id, lignes: lu.lignes ?? [], surcouts: lu.surcouts, fenetre: fenetrePeriode(), periodeMois: periodeAchats() });
+    modele = modeleFiche({ liste: lu.liste, refId: id, lignes: lu.lignes ?? [], surcouts: lu.surcouts, fenetre: fenetrePeriode(), periodeMois: periodeAchats(), automatiques: lu.automatiques });
     etat = modele ? 'ok' : 'introuvable';
     dessiner();
     if (modele && mode === 'fiche') void chargerEtats();
@@ -340,9 +346,9 @@ function monter(conteneur, { refId, articleId = null, poste = null, mode, charge
         droite: [blocCourbe.element],
       },
     });
-    fiche.element.append(...[blocDecision(modele.membres), blocAchats()].filter(Boolean)); // pleine largeur, SOUS les deux colonnes
+    fiche.element.append(...[blocDecision([...modele.membres, ...modele.automatiques]), blocAchats()].filter(Boolean)); // pleine largeur, SOUS les deux colonnes
     remplir(corps, fiche.element);
-    if (lu.lignes === null) courbe.erreur(); else courbe.dessiner(modele.series, []);
+    if (lu.lignes === null) courbe.erreur(); else courbe.dessiner([...modele.series, ...modele.seriesAutomatiques], []);
     nommer(modele.nom);
   }
 
