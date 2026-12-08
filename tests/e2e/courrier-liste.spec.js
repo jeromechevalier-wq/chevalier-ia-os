@@ -275,3 +275,40 @@ test('8.16 deux boîtes en panne : toutes les deux sont nommées ; l’état des
   await ouvrirListe(page, { boites: [b('b1', 'a@exemple-espace.test'), b('b2', 'b@exemple-espace.test')] });
   await expect(page.locator('[data-role="bandeau"] .cadre-suspects-texte-resume')).toContainText('a@exemple-espace.test, b@exemple-espace.test');
 });
+
+// 08/12/2026 : le nombre « Courrier » du menu est relu toutes les minutes ; la liste n'est relue que s'il a changé.
+const arrivee = (page) => page.evaluate(() => { const p = window.__faux.pieces; p.push({ ...p[0], piece_id: 'p-neuve', courriel_id: 'm-neuf', recu_le: '2026-12-02T09:00:00Z' }); });
+const photoMenu = async (page, nom) => { if (process.env.CAPTURES_LECTURE) await page.screenshot({ path: `${process.env.CAPTURES_LECTURE}/${nom}.png`, clip: { x: 0, y: 0, width: 900, height: 620 }, animations: 'disabled' }); };
+
+test('2 nouvelle pièce : le menu et la liste se mettent à jour en une minute, la recherche et le curseur sont gardés', async ({ page }) => {
+  await page.clock.install();
+  await ouvrirListe(page);
+  const entree = page.locator('a.menu-entree[data-chemin="courrier/liste"]');
+  await expect(entree).toHaveAttribute('data-compteur', '7');
+  const loupe = page.locator('.page-courrier input').first();
+  await loupe.fill('FA-2026');
+  const avant = await lignes(page).count();
+  await photoMenu(page, '4-courrier-avant');
+  await arrivee(page);
+  await page.clock.fastForward(61_000);
+  await expect(entree).toHaveAttribute('data-compteur', '8');
+  await expect(lignes(page)).toHaveCount(avant + 1);
+  await expect(loupe).toHaveValue('FA-2026');
+  await expect(loupe).toBeFocused();
+  await photoMenu(page, '5-courrier-une-minute-apres');
+});
+
+test('2 onglet caché : aucune lecture ; au retour, relecture tout de suite', async ({ page }) => {
+  await page.clock.install();
+  await ouvrirListe(page);
+  const entree = page.locator('a.menu-entree[data-chemin="courrier/liste"]');
+  await expect(entree).toHaveAttribute('data-compteur', '7');
+  const montrer = (etat) => page.evaluate((e) => { Object.defineProperty(document, 'visibilityState', { configurable: true, get: () => e }); document.dispatchEvent(new Event('visibilitychange')); }, etat);
+  await montrer('hidden');
+  await arrivee(page);
+  await page.clock.fastForward(180_000);
+  await expect(entree).toHaveAttribute('data-compteur', '7');
+  await montrer('visible');
+  await expect(entree).toHaveAttribute('data-compteur', '8');
+  await expect(lignes(page)).toHaveCount(8);
+});

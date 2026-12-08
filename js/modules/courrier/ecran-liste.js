@@ -5,7 +5,7 @@ import { h, icone, iconeInfo, remplir, vider, valeurManquante } from '../../os/u
 import { naviguer, lien } from '../../os/router.js';
 import { barreListe } from '../crm/barre-liste.js';
 import { verifierAcces } from '../../os/acces-base.js';
-import { annoncerCompteur } from '../../os/badges.js';
+import { annoncerCompteur, surCompteur } from '../../os/badges.js';
 import { TEXTES, ROUTE_TRI, COLONNES, compter, filtrer, trier, triApresClic, sousTitre, texteListeVide, CLE_COMPTEUR_COURRIER, regleDeProposition } from './logique.js';
 import { lireEtat, poserEtat } from './etat.js';
 import { dessinerAcces, zoneChargement, zoneErreur } from './acces.js';
@@ -114,19 +114,23 @@ export function rendreListe(conteneur, { donnees, verifier = verifierAcces, main
     remplir(zone, tronque ? h('p', { class: 'courrier-liste-incomplete', role: 'status', dataset: { role: 'liste-incomplete' } }, TEXTES.listeIncomplete) : null, h('div', { class: 'zone-tableau' }, h('table', { class: 'tableau tableau-courrier' }, h('thead', {}, h('tr', {}, entetes)), h('tbody', {}, lignes))));
   }
 
-  async function charger(forcer = false) {
+  /** `silencieux` : relecture parce que le nombre du menu a changé : la liste reste affichée pendant la lecture, et en cas d'échec. */
+  async function charger(forcer = false, silencieux = false) {
     const n = ++numero;
-    pret = false;
-    dessinerEntete();
-    remplir(zone, zoneChargement(TEXTES.chargement));
-    let etat = 'illisible';
-    try { etat = (await verifier(forcer)).etat; } catch (e) { console.warn('Accès à la base : vérification impossible', e?.code ?? e?.message); }
-    if (!vivant || n !== numero) return;
-    if (etat !== 'connecte') { dessinerAcces(zone, etat, charger); return; }
+    if (!silencieux) {
+      pret = false;
+      dessinerEntete();
+      remplir(zone, zoneChargement(TEXTES.chargement));
+      let etat = 'illisible';
+      try { etat = (await verifier(forcer)).etat; } catch (e) { console.warn('Accès à la base : vérification impossible', e?.code ?? e?.message); }
+      if (!vivant || n !== numero) return;
+      if (etat !== 'connecte') { dessinerAcces(zone, etat, charger); return; }
+    }
     try {
       const etiquettes = await donnees.lireEtiquettes();
       const [lues, nb, bo, rg] = await Promise.all([donnees.lirePieces(etiquettes), donnees.lireCompteurs().catch(() => null), donnees.lireBoites().catch(() => null), donnees.lireRegles().catch(() => null)]);
       if (!vivant || n !== numero) return;
+      if (silencieux && texteSelectionne()) { reessayerPlusTard(); return; }
       pieces = lues.pieces;
       compteurs = lues.tronque ? nb : null; // liste complète : les chiffres viennent de ses lignes (même source que le tableau) ; liste tronquée : ceux de la base
       boites = bo;
@@ -135,20 +139,40 @@ export function rendreListe(conteneur, { donnees, verifier = verifierAcces, main
     } catch (e) {
       if (!vivant || n !== numero) return;
       console.warn('Courrier : lecture impossible', e?.message ?? e);
+      if (silencieux) return;
       remplir(zone, zoneErreur(TEXTES.erreurChargement, () => charger(false), TEXTES.reessayer));
       return;
     }
     pret = true;
+    const rendreLeFocus = silencieux ? retenirFocus() : null;
     annoncerCompteur(CLE_COMPTEUR_COURRIER, nombres().aValider); // le nombre jaune du menu suit chaque lecture de la liste
     dessinerEntete();
     dessinerPastilles();
     dessinerBandeauZone();
     dessinerZone();
+    rendreLeFocus?.();
   }
+
+  // Le nombre du menu est relu toutes les minutes (coque) : la liste n'est relue que s'il ne correspond plus à ce qu'elle montre. La loupe, la pastille et le tri
+  // choisis sont gardés ; un texte sélectionné dans le tableau fait attendre ; la ligne qui avait le focus le retrouve.
+  let attente = null;
+  const texteSelectionne = () => { const s = page.ownerDocument.getSelection(); return Boolean(s && !s.isCollapsed && zone.contains(s.anchorNode)); };
+  const reessayerPlusTard = () => { clearTimeout(attente); attente = setTimeout(() => { if (vivant) charger(false, true); }, 10_000); };
+  function retenirFocus() {
+    const a = page.ownerDocument.activeElement;
+    const cle = ['piece', 'pastille', 'tri'].find((c) => a?.dataset?.[c] && page.contains(a));
+    if (!cle) return null;
+    const valeur = a.dataset[cle];
+    return () => [...page.querySelectorAll(`[data-${cle}]`)].find((el) => el.dataset[cle] === valeur)?.focus({ preventScroll: true });
+  }
+  const arretSuivi = surCompteur((cle, nombre) => {
+    if (cle !== CLE_COMPTEUR_COURRIER || nombre === null || !vivant || !pret || nombre === nombres().aValider) return;
+    if (texteSelectionne()) reessayerPlusTard(); else charger(false, true);
+  });
 
   dessinerPastilles();
   charger(false);
-  return () => { vivant = false; };
+  return () => { vivant = false; arretSuivi(); clearTimeout(attente); };
 }
 
 /** Adresse de la liste (pour les liens de retour). */

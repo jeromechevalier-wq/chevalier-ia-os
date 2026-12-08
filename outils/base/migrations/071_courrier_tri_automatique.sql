@@ -1,5 +1,5 @@
 -- 071 : le TRI AUTOMATIQUE du Courrier (une règle active classe seule la pièce à son arrivée).
--- PLAN : pas encore appliquée. À installer APRÈS 069 (et après 070 si elle est là), avec l'accord de Jérôme. Tant qu'elle manque, le code ne classe RIEN seul (il le vérifie).
+-- PLAN : pas encore appliquée. À installer APRÈS 070 (relecture d.une facture), avec l'accord de Jérôme. Tant qu'elle manque, le code ne classe RIEN seul (il le vérifie).
 --
 -- AUCUN DROIT AJOUTÉ à aucun rôle : `robot_courrier` ne trie toujours pas (056). Le serveur classe dans une seconde transaction, après le dépôt, par la même porte que « Valider »
 -- (rôle `porte`, personne et « par où » = « robot:courrier »). Ce fichier POSE DES CADENAS sur ce que « robot:courrier » peut écrire :

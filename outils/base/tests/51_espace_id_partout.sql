@@ -391,6 +391,7 @@ select pg_temp.entrer(null, null);
 \ir ../migrations/067_courrier_uids.sql
 \ir ../migrations/068_reprise_reouverture.sql
 \ir ../migrations/069_lecture_plusieurs_documents.sql
+\ir ../migrations/070_relecture_facture.sql
 \ir ../migrations/071_courrier_tri_automatique.sql
 \ir aides.inc
 select pg_temp.e1('après le retour arrière puis l''installation');
