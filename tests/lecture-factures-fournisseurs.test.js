@@ -250,6 +250,11 @@ describe('7. Le format lu par l\'écran et le MCP (G, H, I)', () => {
     assert.notEqual(controleSiret(extraction).phrase, 'Non contrôlé : annuaire indisponible');
     assert.deepEqual([extraction.avertissements, extraction.documents_non_saisis.map((d) => d.numero)], [['documents_non_saisis'], ['900000002']], 'sans la migration 069 : rien de perdu en silence');
   });
+  test('7.5 H : la routine laisse à l\'annuaire ses délais (10 s, deux essais) : aucune limite passée', async () => {
+    const options = [];
+    await lireParLaRoutine(async (n, o) => { options.push(o); return { disponible: false }; });
+    assert.deepEqual(options, [undefined]);
+  });
   test('7.4 H : annuaire en panne : la lecture est écrite quand même, « non contrôlé »', async () => {
     const { r, extraction } = await lireParLaRoutine(async () => { throw new Error('panne'); });
     assert.deepEqual([r.resultat, extraction.annuaire], ['lue', { interroge: true, disponible: false }]);
