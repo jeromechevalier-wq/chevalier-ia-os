@@ -89,6 +89,9 @@ const SQL_PROPOSITION = 'insert into public.courrier_propositions (courriel_id, 
 // Le classement automatique (migration 071) : sans elle, rien ne se classe seul.
 const SQL_AUTO_INSTALLE = "select to_regprocedure('public.courrier_tri_automatique()') is not null as ok";
 const SQL_VERROU_PARTAGE = 'select pg_advisory_xact_lock_shared(hashtextextended($1, 0))';
+// L'expéditeur de la pièce a-t-il déjà été classé à la main (071) ? Sinon le robot ne touche à rien.
+const SQL_AUTO_EXPEDITEUR = 'select 1 from public.courrier_pieces p join public.courrier_courriels c on c.id = p.courriel_id '
+  + 'join public.v_courrier_adresses_autorisees a on a.adresse = public.courrier_adresse(c.expediteur_brut) where p.id = $1 limit 1';
 // Les classements vers Achats réussis par le robot depuis minuit (heure de Paris). Compté sous le verrou du plafond, gardé jusqu'au commit.
 const SQL_AUTO_DU_JOUR = "select count(*)::int as n from public.courrier_rangements r where r.cree_par = 'robot:courrier' and r.erreur is null "
   + "and r.cree_le >= date_trunc('day', now() at time zone 'Europe/Paris') at time zone 'Europe/Paris'";
@@ -174,6 +177,7 @@ export function creerServiceCourrierActions({ lireConfiguration, ouvrirConnexion
       if ((await cx.interroger(SQL_A_UN_TRI, [pieceId])).rows.length) return null;
       const prop = (await cx.interroger(SQL_DERNIERE_PROPOSITION, [pieceId])).rows[0];
       if (!prop || prop.regle_id !== regleId || prop.proposition !== etiquette) return null;
+      if (!(await cx.interroger(SQL_AUTO_EXPEDITEUR, [pieceId])).rows.length) return null;   // la pièce reste à valider, l'écran dit pourquoi
       return trier(cx, config, { piece_id: pieceId, etiquette }, modulesActifs, false, () => retenueAuto(cx, config, pieceId));
     });
     if (rendu) {

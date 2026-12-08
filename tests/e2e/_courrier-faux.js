@@ -101,6 +101,10 @@ export async function poserFauxCourrier(page, options = {}) {
         const l = faux.pieces.map(vue);
         return liste([{ a_valider: l.filter((p) => p.a_valider).length, ranges: l.filter((p) => !p.a_valider).length, tous: l.length }]);
       }
+      if (u.pathname === '/rest/v1/v_courrier_expediteurs_inconnus') {
+        const filtre = u.searchParams.get('piece_id')?.replace(/^eq\./, '');
+        return liste((faux.opts.inconnus ?? []).filter((id) => !filtre || id === filtre).map((piece_id) => ({ piece_id })));
+      }
       if (u.pathname === '/rest/v1/v_courrier_etiquettes') return liste(faux.etiquettes);
       if (u.pathname === '/rest/v1/v_courrier_bandeau') return liste(faux.boites);
       if (u.pathname === '/rest/v1/v_courrier_regles_etat') return liste(projeter(ordonner(faux.regles, u.searchParams.get('order')), u.searchParams.get('select') ?? ''));

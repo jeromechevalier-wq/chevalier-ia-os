@@ -2219,6 +2219,27 @@ try {
     await propre();
   });
 
+  await verifier("C8.11 expéditeur inconnu : jamais classé seul ; un « Sans suite » à la main n'autorise pas ; un vrai classement à la main autorise l'adresse exacte, sans la casse, jamais le domaine", async () => {
+    const de = (adresse) => ({ expediteurBrut: adresse });
+    const arrive = async (objet, adresse) => { await arriver(objet, [pdfAuto(objet)], undefined, de(adresse)); return etatAuto(objet); };
+    const inconnu = (objet) => compte(`select count(*) from public.v_courrier_expediteurs_inconnus where piece_id = '${pieceDe(objet)}'`);
+    const aLaMain = (objet, etiquette) => actionsAuto.executer(ecran3, { action: 'courrier_trier', piece_id: pieceDe(objet), etiquette });
+    assert.equal(await arrive('ZAUTOF neuf 1', 'Neuf <nouveau@fournisseur.test>'), '-/-/true/-');
+    assert.equal(inconnu('ZAUTOF neuf 1'), 1);
+    await aLaMain('ZAUTOF neuf 1', 'sans_suite');
+    assert.equal(await arrive('ZAUTOF neuf 2', 'nouveau@fournisseur.test'), '-/-/true/-');
+    await aLaMain('ZAUTOF neuf 2', 'facture');
+    assert.equal(await arrive('ZAUTOF neuf 3', '"Autre nom" <NOUVEAU@Fournisseur.test>'), 'facture/robot:courrier/false/Rangé dans Factures');
+    assert.equal(await arrive('ZAUTOF neuf 4', 'autre@fournisseur.test'), '-/-/true/-');
+    assert.equal(await arrive('ZAUTOF neuf 5', '"nouveau@fournisseur.test" <pirate@ailleurs.test>'), '-/-/true/-');
+    assert.equal(await arrive('ZAUTOF neuf 6', 'nouveau@fournisseur.test, pirate@ailleurs.test'), '-/-/true/-');
+    const cfg = await configuration();
+    const acces = pb.creerAccesBase({ ouvrirConnexion: ouvrir });
+    await assert.rejects(acces.dansTransaction(cfg, { voie: 'courrier_auto', utilisateur: pb.UTILISATEUR_ROBOT_COURRIER }, false, (cx) => cx.interroger(
+      `insert into public.courrier_tris (courriel_id, piece_id, etiquette, proposition_id, etiquette_proposee, regle_id, juste) select x.courriel_id, x.piece_id, x.proposition, x.id, x.proposition, x.regle_id, true from public.courrier_propositions x where x.piece_id = '${pieceDe('ZAUTOF neuf 4')}' order by x.ordre desc limit 1`)), (e) => e.detail === 'tri_automatique_refuse');
+    await propre();
+  });
+
   await pool2.end();
   await pool.end();
 } catch (e) {

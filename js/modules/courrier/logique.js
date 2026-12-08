@@ -25,6 +25,7 @@ export const TEXTES = Object.freeze({
   pastilles: 'Filtrer par état',
   colonnes: Object.freeze({ recu: 'Reçu', expediteur: 'Expéditeur · objet', piece: 'Pièce jointe', proposition: 'Proposition', etat: 'État' }),
   classeAuto: 'classé automatiquement',
+  expediteurInconnu: 'expéditeur pas encore autorisé',
   pasDeProposition: 'Pas de proposition',
   pasDeProposition2: 'Aucune règle ne correspond à l’objet',
   sansObjet: '(sans objet)',
@@ -243,6 +244,7 @@ export function pieceDeLigne(ligne, etiquettes = []) {
     aValider,
     etatTexte,
     automatique: !aValider && ligne.tri_par === ROBOT_COURRIER,
+    expediteurInconnu: aucunTri && ligne.expediteur_inconnu === true,
     triId: ligne.tri_id ?? null,
     triEtiquette: texteOuNull(ligne.tri_etiquette),
     propositionCode: propose,
@@ -475,6 +477,7 @@ export function lignesDetail(piece, etiquettes = [], regles = null) {
     else if (l.tri_juste === false) lignes.push(`Corrigé : la proposition était ${libelleDe(etiquettes, l.tri_etiquette_proposee) ?? 'vide'}.`);
   } else {
     lignes.push('Pas encore triée.');
+    if (piece.expediteurInconnu) lignes.push('Pas classée automatiquement : expéditeur pas encore autorisé. Classe à la main un de ses e-mails (autre que « Sans suite ») pour l’autoriser.');
   }
   if (piece.rangementErreur) lignes.push(TEXTES.rangementEchec(piece.rangementErreur, piece.triEtiquette));
   return lignes;

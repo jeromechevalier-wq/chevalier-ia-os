@@ -21,6 +21,12 @@ describe('Courrier : classement automatique, écran et câblage', () => {
     assert.doesNotMatch(detail, /robot:courrier|Conforme/);
     assert.equal(texteCorrigerBloque(p), TEXTES.corrigerAchatsFacture);
   });
+  test('A une pièce sans tri d\'un expéditeur pas encore autorisé : la raison est dite ; triée, elle ne l\'est plus', () => {
+    const p = pieceDeLigne(ligne({ tri_id: null, tri_etiquette: null, a_valider: true, expediteur_inconnu: true }), etiquettes);
+    assert.equal(p.expediteurInconnu, true);
+    assert.match(lignesDetail(p, etiquettes).filter((x) => typeof x === 'string').join(' | '), /expéditeur pas encore autorisé/);
+    assert.equal(pieceDeLigne(ligne({ expediteur_inconnu: true }), etiquettes).expediteurInconnu, false);
+  });
   test('4 bis un tri d\'une personne, ou un rangement en échec, n\'est pas dit « classé automatiquement »', () => {
     assert.equal(pieceDeLigne(ligne({ tri_par: 'lea@exemple.test' }), etiquettes).automatique, false);
     assert.equal(pieceDeLigne(ligne({ tri_par: 'robot:courrier', rangement_erreur: 'x', a_valider: true }), etiquettes).automatique, false);

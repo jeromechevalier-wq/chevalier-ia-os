@@ -9,10 +9,10 @@ const capturer = (page, nom) => page.screenshot({ path: `${DOSSIER}${nom}.png`, 
 const auto = () => PIECES().map((p) => (['p7', 'p8', 'p10'].includes(p.piece_id) ? { ...p, tri_par: 'robot:courrier', proposition_regle_numero: 3,
   ...(p.piece_id === 'p10' ? { rangement_erreur: 'Achats ne lit pour l’instant que les PDF : choisis une autre étiquette.' } : {}) } : p));
 
-async function ouvrir(page, route) {
+async function ouvrir(page, route, options = {}) {
   await page.setViewportSize({ width: 900, height: 760 });
   await semerFicheEmulateur({ projet: PROJET, hote: new URL(FIRESTORE).host, document: 'ecran', fiche: { ...ECRAN_PARCOURS, modules: ['courrier', 'achatsfactures'] } });
-  await poserFauxCourrier(page, { pieces: auto() });
+  await poserFauxCourrier(page, { pieces: auto(), ...options });
   await connecter(page, JEROME, { route });
   await expect(page.locator('.coquille')).toBeVisible();
 }
@@ -41,4 +41,11 @@ test('3 tri : un classement automatique en échec reste à valider, avec sa rais
   await expect(page.locator('.page-courrier-tri')).toContainText('Achats ne lit pour l’instant que les PDF');
   await expect(page.locator('[data-role="classe-auto"]')).toHaveCount(0);
   await capturer(page, '3-echec');
+});
+
+test('A liste et tri : « expéditeur pas encore autorisé » sous l’état de la seule pièce concernée', async ({ page }) => {
+  await ouvrir(page, 'courrier/liste', { inconnus: ['p1'] });
+  await expect(page.locator('tr[data-piece="p1"] [data-role="expediteur-inconnu"]')).toHaveText('expéditeur pas encore autorisé');
+  await expect(page.locator('[data-role="expediteur-inconnu"]')).toHaveCount(1);
+  await capturer(page, 'A-liste');
 });
