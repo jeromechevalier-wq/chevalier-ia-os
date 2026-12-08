@@ -7,6 +7,7 @@
 // Les valeurs (3 ou moins : cases en ligne ; plus de 3 : js/os/liste-a-cases.js) restent dans chaque fenêtre. Chaque groupe porte `data-groupe` (sa clé) et `data-type`.
 // Utilisé par la fenêtre commune (js/modules/crm/filtres.js) et par les fenêtres propres aux modules Achats (qui n'importent pas le CRM). Aucun appel réseau ici.
 import { h, icone } from './ui.js';
+import { menuPeriodes } from './periodes.js';
 
 /** Types de groupes ajoutés le 29/11/2026 (A39). */
 export const TYPES_GROUPES_COLONNE = Object.freeze(['contient', 'montant', 'date', 'ouinon']);
@@ -59,13 +60,21 @@ export function groupeIntervalle({ type, cle, libelle, de = '', a = '', surChang
     if (!date) return;
     champA.min = valeurs.de || ''; champDe.max = valeurs.a || '';
   };
-  const changer = () => { valeurs = { de: champDe.value, a: champA.value }; bornes(); surChange({ ...valeurs }); };
+  // Dates seulement : un menu de périodes toutes faites (Aujourd'hui, Mois courant…) remplit les deux champs. Modifier une date à la main repasse sur « Personnalisé » (si elle ne tombe pas pile sur une période).
+  let menu = null;
+  const changer = () => { valeurs = { de: champDe.value, a: champA.value }; bornes(); menu?.majDepuisChamps(valeurs.de, valeurs.a); surChange({ ...valeurs }); };
+  if (date) {
+    menu = menuPeriodes({ libelle, de, a, ecrire: (du, au) => {
+      // Les deux min/max sont levés avant d'écrire : une ancienne borne ne doit pas faire refuser la nouvelle valeur.
+      champDe.max = ''; champA.min = ''; champDe.value = du; champA.value = au; changer();
+    } });
+  }
   champDe.addEventListener('change', changer);
   champA.addEventListener('change', changer);
   if (!date) { champDe.addEventListener('input', changer); champA.addEventListener('input', changer); }
   bornes();
   const unite = date ? null : h('span', { class: 'filtre-unite', 'aria-hidden': 'true' }, '€');
-  return cadre(cle, type, libelle, h('div', { class: 'filtre-intervalle' },
+  return cadre(cle, type, libelle, menu?.element ?? null, h('div', { class: 'filtre-intervalle' },
     h('label', { class: 'bloc-champ' }, h('span', { class: 'etiquette-borne' }, date ? 'Du' : 'De'), h('span', { class: 'filtre-borne' }, champDe, unite)),
     h('label', { class: 'bloc-champ' }, h('span', { class: 'etiquette-borne' }, date ? 'Au' : 'À'), h('span', { class: 'filtre-borne' }, champA, unite ? unite.cloneNode(true) : null))),
     avertissement);
