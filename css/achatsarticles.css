@@ -144,7 +144,7 @@ body:has(.avec-barre) .toasts { bottom: 7.5em; }
   .page-rapprochements .tableau-liste-unique col[data-largeur='fournisseur'] { inline-size: 14%; }
   .page-rapprochements .tableau-liste-unique col[data-largeur='prix'] { inline-size: 13%; }
   .page-rapprochements .tableau-liste-unique col[data-largeur='achete'] { inline-size: 12%; }
-  .page-rapprochements .tableau-liste-unique col[data-largeur='poids'] { inline-size: 9%; }
+  .page-rapprochements .tableau-liste-unique col[data-largeur='poids'] { inline-size: 7rem; } /* assez pour « Poids », son ⓘ et son entonnoir sans chevauchement */
   .page-rapprochements .tableau-liste-unique col[data-largeur='surcout'] { inline-size: 11%; }
   .page-rapprochements .tableau-liste-unique col[data-largeur='rapprochement'] { inline-size: 21%; }
   .page-rapprochements .tableau-liste-unique col[data-largeur='negociation'] { inline-size: 16%; }
