@@ -8,6 +8,7 @@ import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { pdf, xmlFacturX } from './_pdf-essai.js';
 import { creerServiceLecture, ligneDeJournalLecture, nomSecretLecture, ACTIONS_LECTURE, ESSAIS_MAX, LECTURES_PAR_PASSAGE } from '../functions/src/base/lecture-courrier.js';
+import { completer } from '../functions/src/base/relecture-facture.js';
 import { creerServiceAchatsBase, MESSAGE_MOTEUR_LECTURE_RESERVE } from '../functions/src/base/achats-base.js';
 import { ROLES, PAR_OU, UTILISATEUR_ROBOT_LECTURE, ConfigurationAbsente } from '../functions/src/base/porte-base.js';
 import { lirePdf } from '../functions/src/base/lecture-factures/pdf.js';
@@ -49,6 +50,29 @@ describe('PR 7b : l\'action de l\'écran', () => {
     await assert.rejects(s.executer(ecran, { action: ACTION, fiche_id: FICHE, espace: 'esp-b' }), (e) => e.statut === 400, 'jamais un espace venu de la demande');
     await assert.rejects(s.executer({ voie: 'navigateur', email: '' }, { action: ACTION, fiche_id: FICHE }), (e) => e.statut === 403);
     assert.equal(interdite.touche, 0, 'ni configuration lue ni base ouverte');
+  });
+
+  test('070 « relire » : réservée à l\'administrateur par l\'écran ; client éditeur, lecteur, bot et assistants refusés AVANT la base ; seul `true` est accepté', async () => {
+    const s = creerServiceLecture({ lireConfiguration: lireConfigurationInterdite, ouvrirConnexion: ouvrirInterdite, stockage: { lire: async () => null }, lireSecret: async () => 'x', comptesRelecture: ['admin@exemple.test'] });
+    const demande = { action: ACTION, fiche_id: FICHE, relire: true };
+    for (const email of ['editeur@exemple.test', 'lecteur@exemple.test', 'bot@exemple.test']) {
+      await assert.rejects(s.executer({ voie: 'navigateur', email }, demande), (e) => e.statut === 403 && e.code === 'relecture_reservee', email);
+    }
+    for (const voie of ['n8n', 'assistant', 'assistant_claude', 'assistant_chatgpt', 'robot_lecture']) {
+      await assert.rejects(s.executer({ voie, email: 'admin@exemple.test' }, demande), (e) => e.code === 'voie_refusee', voie);
+    }
+    await assert.rejects(serviceInterdit().executer({ voie: 'navigateur', email: 'admin@exemple.test' }, demande), (e) => e.code === 'relecture_reservee', 'liste vide = personne');
+    for (const relire of [false, 'oui', 1]) await assert.rejects(s.executer({ voie: 'navigateur', email: 'admin@exemple.test' }, { ...demande, relire }), (e) => e.statut === 400);
+    assert.equal(interdite.touche, 0);
+    assert.match(lire('functions/src/index.js'), /comptesRelecture: COMPTES_BASE/);
+  });
+
+  test('070 un relevé déjà là n\'est jamais perdu : la relecture n\'envoie que ce qu\'elle a lu, posé par-dessus l\'ancienne analyse', () => {
+    const ancienneAnalyse = { garde: 1, eco_unitaires: { 1: 0.5 }, prix_catalogue: { 1: 12 }, regle_fournisseur: 'ancienne' };
+    const ajout = completer(ancienneAnalyse, { bons: [{ numero: '1' }], lignes_lues: [100], regle_fournisseur: null }, { le: 'L', scan: 'S' });
+    assert.deepEqual(Object.keys(ajout).sort(), ['bons', 'lignes_lues', 'relecture']);
+    assert.deepEqual({ ...ancienneAnalyse, ...ajout }, { ...ancienneAnalyse, bons: [{ numero: '1' }], lignes_lues: [100], relecture: { le: 'L', scan: 'S' } });
+    assert.equal(completer({ bons: [{ numero: '1' }], lignes_lues: [100] }, { bons: [{ numero: '1' }], lignes_lues: [100] }, { le: 'L', scan: 'S' }), null, 'rien de plus');
   });
 
   test('7b.13 ce n\'est pas un outil MCP, et ni « Valider » (tri) ni la porte d\'Achats n\'appellent la lecture', () => {
