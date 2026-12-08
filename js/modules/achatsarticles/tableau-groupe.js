@@ -7,6 +7,7 @@ import { h, iconeInfo, valeurManquante } from '../../os/ui.js';
 import { varCouleur } from '../achatscommun/courbe-groupe.js';
 import { formater } from '../achatscommun/formats-prix.js';
 import { periodeAchats } from '../achatscommun/periode.js';
+import { avecUnite, prixAvecUnite } from '../achatscommun/prix-unite.js';
 import { TEXTE_BADGE_MOINS_CHER } from './association.js';
 import { BULLES_FICHE_ARTICLE as BULLES } from './fiche-article-logique.js';
 export { ecartDe, enTropDe } from './comparaison-groupe-logique.js';
@@ -25,7 +26,7 @@ export const badgeMoinsCher = () => h('span', { class: 'badge badge-succes', dat
 export const contenuFournisseur = (r, apres = [], entre = []) => h('span', { class: 'fa-fournisseur' }, pastilleLettre(r.lettre, r.rang), h('span', { title: r.fournisseurAffiche && r.fournisseurAffiche !== r.fournisseur ? r.fournisseur : null }, r.fournisseurAffiche ?? r.fournisseur), ...entre, r.moinsCher ? badgeMoinsCher() : null, ...apres);
 
 /** « Dernier prix » : le prix ramené à l'unité, ou « – ⓘ » (`bulle` : pourquoi). */
-export const contenuPrix = (r, bulle = BULLES.prix) => (r.prix === null || r.prix === undefined ? valeurManquante(bulle, 'Dernier prix') : eurosPrix(r.prix));
+export const contenuPrix = (r, bulle = BULLES.prix, unite = '') => (r.prix === null || r.prix === undefined ? valeurManquante(bulle, 'Dernier prix') : prixAvecUnite(r.prix, unite, { libelle: 'Dernier prix' }));
 
 /** « Écart » : « – » pour le moins cher, « +0,12 € · +5,0 % » (rouge dès 5 %), ou « – ⓘ ». */
 export function contenuEcart(r, bulle = BULLES.ecart) {
@@ -78,6 +79,6 @@ export function lignePremierDernier(items, { nonLu = false, lecture = false } = 
   if (lecture) return h('p', base, titre, '…');
   if (nonLu) return h('p', base, titre, valeurManquante(BULLE_NON_LU, 'Premier et dernier prix'));
   if (!items || items.length === 0) return h('p', base, titre, valeurManquante('Aucun achat de cet article sur la période.', 'Premier et dernier prix'));
-  return h('p', base, titre, ...items.flatMap((i, n) => [n > 0 ? ' · ' : '', h('span', { dataset: { role: 'premier-dernier-lettre', lettre: i.lettre } }, pastilleLettre(i.lettre, i.rang), ` ${eurosPrix(i.premier)} → ${eurosPrix(i.dernier)} `,
+  return h('p', base, titre, ...items.flatMap((i, n) => [n > 0 ? ' · ' : '', h('span', { dataset: { role: 'premier-dernier-lettre', lettre: i.lettre } }, pastilleLettre(i.lettre, i.rang), ' ', avecUnite(`${eurosPrix(i.premier)} → ${eurosPrix(i.dernier)}`, i.unite, { libelle: 'Premier et dernier prix' }), ' ',
     ...(i.pct === null ? ['(variation : ', valeurManquante('Variation non calculable : une seule date d’achat.', 'Variation'), ')'] : [`(${pctSigne(i.pct)})`]))]));
 }

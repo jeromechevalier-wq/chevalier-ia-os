@@ -210,13 +210,13 @@ test('B8-1 liste des Articles : « Dernier prix HT » (lignes d’ARTICLES et de
   assert.match(c, /acheteOuManque\(texteAchete\(x\)\)/);
   assert.match(c, /acheteOuManque\(texteAcheteAssociation\(g\)\)/);
   assert.match(c, /const m = manqueAchete\(poidsEtat, TEXTE_POIDS_INDISPONIBLE\);/); // la MÊME raison que le filtre « Poids € » du même écran
-  assert.match(c, /m\.attente \? h\('span', \{ class: 'aide', role: 'status', title: 'Lecture du « Poids € »…', dataset: \{ role: 'achete-lecture' \} \}, '…'\)/);
+  assert.match(c, /m\.attente \? h\('span', \{ class: 'aide', role: 'status', title: 'Lecture du « Poids »…', dataset: \{ role: 'achete-lecture' \} \}, '…'\)/);
   const L = await import('../js/modules/achatsarticles/logique.js');
   const { TEXTE_POIDS_INDISPONIBLE } = await import('../js/os/poids-euros.js');
   assert.equal(L.texteAchete({ poids: null }), '—'); assert.equal(L.texteAcheteAssociation({}), '—'); assert.equal(L.textePrixAssociation({ prixMin: null, prixMax: null }), '—');
   for (const etat of [null, undefined, 'calcul']) assert.deepEqual(L.manqueAchete(etat, TEXTE_POIDS_INDISPONIBLE), { attente: true });
   assert.deepEqual(L.manqueAchete('absent', TEXTE_POIDS_INDISPONIBLE), { attente: false, bulle: 'Pas encore possible avec cette base.' });
-  assert.deepEqual(L.manqueAchete('erreur', TEXTE_POIDS_INDISPONIBLE), { attente: false, bulle: 'Pas disponible pour l’instant : le « Poids € » n’a pas pu être lu.' });
+  assert.deepEqual(L.manqueAchete('erreur', TEXTE_POIDS_INDISPONIBLE), { attente: false, bulle: 'Pas disponible pour l’instant : le « Poids » n’a pas pu être lu.' });
   assert.equal(L.BULLES_ARTICLES.prix, 'Pas encore de prix : aucune ligne de facture acceptée pour cet article.');
   assert.equal(L.BULLES_ARTICLES.prixGroupe, 'Pas encore de prix : aucune ligne de facture acceptée pour les articles fournisseurs de cet article interne.'); // un groupe n'est pas « cet article »
 });

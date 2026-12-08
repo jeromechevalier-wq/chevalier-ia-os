@@ -274,7 +274,7 @@ async function ouvrirFenetreFiltres(depart = criteres, enregistrer = null) {
       { cle: 'phases', libelle: 'Phase', type: 'cases', options: options(P.phasesActives(cfg())) },
       { cle: 'statuts', libelle: 'Statut', type: 'cases', options: options(P.STATUTS_PROJET) },
       { cle: 'enRetard', libelle: 'En retard', type: 'oui' },
-      controleTests(),
+      ...controleTests(D.etat.projets, c.tests),
     ],
     criteres: c,
     effacer: () => P.criteresProjetsComplets({ recherche: c.recherche }),

@@ -15,6 +15,8 @@ export const VUE_NEGOCIATIONS_ARTICLES = 'negociations';
 export const COLONNES_ARTICLES = [
   { id: 'article', libelle: 'Article fournisseur', tri: 'designation' }, { id: 'fournisseur', libelle: 'Fournisseur', tri: 'fournisseur' },
   { id: 'prix', libelle: 'Dernier prix HT', tri: 'prix', classe: 'col-montant' }, { id: 'achete', get libelle() { return libelleAchete(); }, tri: 'achete', classe: 'col-montant' },
+  // « sur demande » : montrée d'elle-même seulement dans les vues qui la déclarent (« Articles » et les vues enregistrées depuis elle), même avec des colonnes mémorisées avant elle.
+  { id: 'poids', libelle: 'Poids', tri: 'poids', surDemande: true },
   { id: 'surcout', libelle: 'Surcoût sur un an', tri: 'surcout', classe: 'col-montant' }, // lu après l'affichage de la liste (une lecture des cartes)
   { id: 'rapprochement', libelle: 'Rapprochement', tri: 'etat' },
   { id: 'negociation', libelle: 'État', tri: 'statut' },
@@ -23,7 +25,7 @@ export const COLONNES_ARTICLES = [
   { id: 'avoir', libelle: 'Avoir envisageable', tri: 'avoir', classe: 'col-montant', surDemande: true }, // lu dans la base (066) seulement quand la colonne, le tri ou l'export en ont besoin
 ];
 export const VUES_ARTICLES = Object.freeze([
-  Object.freeze({ id: VUE_TOUS, nom: 'Articles', colonnes: Object.freeze(['article', 'fournisseur', 'prix', 'achete', 'surcout', 'rapprochement']) }),
+  Object.freeze({ id: VUE_TOUS, nom: 'Articles', colonnes: Object.freeze(['article', 'fournisseur', 'prix', 'achete', 'poids', 'surcout', 'rapprochement']) }),
   Object.freeze({ id: VUE_NEGOCIATIONS_ARTICLES, nom: 'Négociations', colonnes: Object.freeze(['article', 'fournisseur', 'prix', 'negociation', 'nouvelles', 'hausse']) }),
 ]);
 export const vueArticles = (id) => VUES_ARTICLES.find((v) => v.id === id) ?? VUES_ARTICLES[0];

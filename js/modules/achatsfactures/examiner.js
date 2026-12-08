@@ -33,7 +33,9 @@ import { fenetreControles, fenetreMotif, fenetreAgence, fenetreNouveauChantier, 
 import { partDepuisPosition, bornerPart, lirePartMemorisee, PAS_CLAVIER, PART_MIN, PART_MAX, CLE_STOCKAGE, doitEmpiler } from './separateur.js';
 import { dessinerEtatAcces } from './ecran.js';
 import { navigateurDocuments } from '../achatscommun/navigateur-documents.js';
+import { creerSuiviLecture, saisieEnCours, TEXTE_LECTURE_LONGUE } from './suivi-lecture.js';
 import { LIBELLE_STATUT, actionArchivage, textesArchivage, euros, eurosFacture, dateFr, dateHeureFr, estAvoir, nomFournisseur, nomFournisseurAffiche, nomLuDifferent, nomAConfirmer, DUREE_MESSAGE, BULLES_FACTURE, lecturePasFinie } from './logique.js';
+import { prixAvecUnite } from '../achatscommun/prix-unite.js';
 
 const CLASSE_STATUT = { a_valider: 'badge-attention', acceptee: 'badge-succes', refusee: 'badge-retard' };
 const MESSAGE_LECTURE = 'Impossible de charger cette facture. Vérifie ta connexion, puis réessaie.';
@@ -119,6 +121,39 @@ export function rendreExaminer(conteneur, factureId, options = {}) {
   let chantierTouche = false;
   let motifAccept = '';
   let erreurDecision = '';
+  // Lecture en cours (08/12/2026) : la page se met à jour toute seule (suivi-lecture.js) ; `lectureLongue` : 5 minutes passées, on attend « Vérifier ».
+  let lectureLongue = false;
+  const suivi = creerSuiviLecture({ verifier: () => verifierLecture(), surDelaiDepasse: () => { lectureLongue = true; rendre(); } });
+  /** Lecture légère : rien n'est redessiné tant que la lecture n'est pas finie, ni pendant une écriture ou une saisie (le motif, le chantier et l'agence choisis sont gardés par la relecture). */
+  async function verifierLecture({ demandee = false } = {}) {
+    if (!vivant || occupe || etatAcces !== 'connecte' || lecture !== 'ok' || !d || !racine.isConnected) return;
+    const f = await donnees().lireFacture(factureId);
+    if (!vivant || !f || lecturePasFinie(f)?.etat === 'en_cours' || occupe) return;
+    if (!demandee && saisieEnCours(racine)) return;
+    await charger(true);
+  }
+  /** Le suivi tourne tant que la fiche montrée est « Lecture en cours » ; dès qu'elle ne l'est plus, il s'arrête. */
+  function reglerSuivi() {
+    if (lecture !== 'ok' || !d) return;
+    if (lecturePasFinie(d.f)?.etat !== 'en_cours') { suivi.arreter(); lectureLongue = false; return; }
+    if (!lectureLongue) suivi.demarrer();
+  }
+  /** « Vérifier » : on regarde tout de suite, et le suivi repart pour 5 minutes. */
+  function reprendreSuivi() {
+    lectureLongue = false; rendre();
+    void verifierLecture({ demandee: true }).catch((e) => console.warn('Facture : vérification de la lecture', e?.code ?? e?.message));
+  }
+  /** La phrase du haut : un petit rond qui tourne pendant la lecture ; après 5 minutes, le constat et « Vérifier ». */
+  function ligneDeLecture(f, probleme) {
+    if (!probleme) return null;
+    const enCours = lecturePasFinie(f)?.etat === 'en_cours';
+    if (enCours && lectureLongue) {
+      return h('p', { class: 'aide suivi-lecture', role: 'status', dataset: { role: 'probleme-lecture' } }, h('span', {}, TEXTE_LECTURE_LONGUE),
+        h('button', { type: 'button', class: 'bouton bouton-secondaire bouton-petit', dataset: { action: 'verifier-lecture' }, onclick: reprendreSuivi }, 'Vérifier'));
+    }
+    return h('p', { class: enCours ? 'aide suivi-lecture' : 'erreur', role: 'alert', dataset: { role: 'probleme-lecture' } },
+      enCours ? h('span', { class: 'rond-lecture', 'aria-hidden': 'true', dataset: { role: 'rond-lecture' } }) : null, probleme);
+  }
   let zonePdf = null;
   let cheminPdf = undefined;
   // « À négocier » (051 et 052) : l'alarme « plus cher que le prix de référence » de cette facture. `prix` : { depassements, discussions, lecture, panne } ou null (rien lu) ;
@@ -377,12 +412,12 @@ export function rendreExaminer(conteneur, factureId, options = {}) {
     const lu = lectureQuiColle(d.f.extraction, d.lignes); // lignes modifiées depuis la lecture : ni bons ni prix imprimés
     const deuxPrix = aDeuxPrix(lu, d.lignes);
     const nomPrix = deuxPrix ? 'Prix net HT' : 'Prix unitaire HT';
-    const celluleCatalogue = (l) => { const p = prixImprime(lu, 'prix_catalogue', l.position); return h('td', { class: 'montant', dataset: { libelle: 'Prix un. HT', role: 'prix-catalogue' } }, p === null ? '—' : euros(p)); };
+    const celluleCatalogue = (l) => { const p = prixImprime(lu, 'prix_catalogue', l.position); return h('td', { class: 'montant', dataset: { libelle: 'Prix un. HT', role: 'prix-catalogue' } }, prixAvecUnite(p, l.unite, { libelle: 'Prix un. HT' }) ?? '—'); };
     const cellulePrix = (l) => {
       const dep = l.id ? audessus.get(l.id) : null;
       const prix = l.prix_unitaire_ht ?? prixImprime(lu, 'eco_unitaires', l.position); // éco-contribution : le montant unitaire imprimé
-      if (!dep) return h('td', { class: 'montant', dataset: { libelle: nomPrix } }, ouManque(euros(prix), BULLES_FACTURE.nonLu, nomPrix));
-      return h('td', { class: 'montant ct-prix-depasse', dataset: { libelle: nomPrix, role: 'prix-depasse' } }, h('span', { class: 'ct-prix-rouge' }, euros(l.prix_unitaire_ht)),
+      if (!dep) return h('td', { class: 'montant', dataset: { libelle: nomPrix } }, prixAvecUnite(prix, l.unite, { libelle: nomPrix }) ?? ouManque(euros(prix), BULLES_FACTURE.nonLu, nomPrix));
+      return h('td', { class: 'montant ct-prix-depasse', dataset: { libelle: nomPrix, role: 'prix-depasse' } }, h('span', { class: 'ct-prix-rouge' }, prixAvecUnite(l.prix_unitaire_ht, l.unite, { libelle: nomPrix }) ?? euros(l.prix_unitaire_ht)),
         h('span', { class: 'ct-prix-mention', dataset: { role: 'prix-mention' } }, mentionLigne(dep, l)));
     };
     const utiles = colonnesUtiles(d.lignes ?? []);
@@ -819,7 +854,7 @@ export function rendreExaminer(conteneur, factureId, options = {}) {
     const controles = controlesDe();
     const probleme = problemeLecture(f);
     return h('div', { class: 'examiner-panneau', dataset: { role: 'panneau-verifications' } },
-      probleme ? h('p', { class: lecturePasFinie(f)?.etat === 'en_cours' ? 'aide' : 'erreur', role: 'alert', dataset: { role: 'probleme-lecture' } }, probleme) : null,
+      ligneDeLecture(f, probleme),
       blocDecision(), blocChamps(f), blocLignes(), blocControles(controles));
   }
 
@@ -855,6 +890,7 @@ export function rendreExaminer(conteneur, factureId, options = {}) {
   function rendre() {
     if (!vivant) return;
     try { dessiner(); } catch (err) { enPanne(err); return; }
+    reglerSuivi();
     surRendu?.({ etat: etatAcces === 'chargement' || (etatAcces === 'connecte' && lecture === 'chargement') ? 'chargement' : etatAcces !== 'connecte' ? 'acces' : lecture === 'ok' && d ? 'ok' : lecture === 'erreur' ? 'erreur' : 'introuvable', f: lecture === 'ok' && d ? d.f : null });
   }
 
@@ -878,7 +914,7 @@ export function rendreExaminer(conteneur, factureId, options = {}) {
 
   rendre();
   void verifier(false);
-  const arreter = () => { vivant = false; observateurLargeur?.disconnect(); zonePdf?.arreter(); navFactures?.arreter(); };
+  const arreter = () => { vivant = false; suivi.arreter(); observateurLargeur?.disconnect(); zonePdf?.arreter(); navFactures?.arreter(); };
   /** Relecture SILENCIEUSE (un fournisseur, un chantier ou un IBAN vient de changer ailleurs) : les contrôles se recalculent, le chantier, l'agence et le motif déjà choisis sont gardés
    *  s'ils existent encore, et le focus clavier n'est pas déplacé. Rien pendant qu'une décision s'écrit. Renvoie false si rien n'a été relu. */
   arreter.relire = () => { if (!vivant || occupe || etatAcces !== 'connecte') return false; void charger(true); return true; };

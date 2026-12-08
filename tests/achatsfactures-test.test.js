@@ -6,7 +6,7 @@ import { test, describe } from 'node:test';
 import { readFileSync, readdirSync } from 'node:fs';
 import { expect } from './_expect-achatsfactures.js';
 import {
-  CRITERES_VIDES, OPTIONS_FILTRE_TESTS, testsCorrespond, libelleFiltreTests, filtrer, filtreTestsPose, nombreFiltres, pastillesFiltres, retirerCritere, totauxAvecTests, texteTeteTests, texteTete, criteresActifs,
+  CRITERES_VIDES, OPTIONS_FILTRE_TESTS, testsCorrespond, libelleFiltreTests, filtrer, filtreTestsPose, nombreFiltres, pastillesFiltres, retirerCritere, totauxAvecTests, texteTeteTests, texteTete, criteresActifs, proposerFiltreTests,
 } from '../js/modules/achatsfactures/logique.js';
 import { creerDonnees, marquerTests, TABLE_FACTURES, COLONNES_ANALYSES } from '../js/modules/achatsfactures/donnees.js';
 import { facturesCsv, ENTETES_FACTURES } from '../js/modules/achatsfactures/export-csv.js';
@@ -36,6 +36,12 @@ function fauxClient(reponses = {}, { supabase = false } = {}) {
 
 describe('A64-5 filtre « Tests »', () => {
   const liste = [fact({ id: 'r1' }), fact({ id: 't1', test: true }), fact({ id: 't2', test: true, testParFournisseur: true })];
+  test('A64-5 le groupe n’est proposé qu’avec une facture de test (ou un choix déjà posé), jamais sans la vue des tests', () => {
+    expect(proposerFiltreTests(true, liste, CRITERES_VIDES)).toBe(true);
+    expect(proposerFiltreTests(true, [fact()], CRITERES_VIDES)).toBe(false);
+    expect(proposerFiltreTests(true, [fact()], { ...CRITERES_VIDES, tests: 'seulement' })).toBe(true);
+    expect(proposerFiltreTests(false, liste, CRITERES_VIDES)).toBe(false);
+  });
   test('A64-5 Tout / Sans les tests / Seulement les tests ; mêmes mots que les fiches du mode test', () => {
     expect(OPTIONS_FILTRE_TESTS.map((o) => o.libelle)).toEqual(['Tout', 'Sans les tests', 'Seulement les tests']);
     expect(CRITERES_VIDES.tests).toBe('');

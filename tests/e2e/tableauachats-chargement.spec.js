@@ -228,7 +228,7 @@ test('P3.4 le tableau Prix et hausses affiché est identique (même texte, filtr
   await expect(panneauPrix(page)).toBeVisible();
   await expect.poll(() => tout(page, 'v_td_chantiers')).toBe(1);
   await expect(page.locator('[data-role="a-traiter"]')).toHaveText('À décider2');
-  await expect(panneauPrix(page).locator('[data-action="ouvrir-poids"]')).toContainText('Poids € : A'); // les lectures après affichage sont arrivées
+  await expect(panneauPrix(page).locator('[data-action="ouvrir-poids"]')).toContainText('Poids : Fort'); // les lectures après affichage sont arrivées
   const texte = await page.locator('.ta-zone').innerText();
   await page.locator('.ta-fb-item[data-filtre="chantier"] .ta-fb-bouton').first().click();
   const chantiers = await page.locator('.ta-fb-menu').innerText();

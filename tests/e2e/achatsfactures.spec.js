@@ -924,6 +924,13 @@ test('A64-5 filtre « Tests » : dernier groupe de la fenêtre ; « Seulement le
   await expect(page.locator('tr[data-facture]')).toHaveCount(1); // h2 archivée, réelle
 });
 
+test('A64-5 sans aucune facture de test, la fenêtre « Filtres » n’a pas le groupe « Tests »', async ({ page }) => {
+  await ouvrir(page, { testsFactures: [] });
+  await page.locator('[data-action="filtres"]').click();
+  await expect(fenetre(page).locator('[data-groupe="statut"]')).toHaveCount(1);
+  await expect(fenetre(page).locator('[data-groupe="tests"]')).toHaveCount(0);
+});
+
 test('A64-6 têtes de colonnes du Kanban : 1re ligne sans les tests, 2e ligne « 1 facture [TEST] · 120,00 € » seulement s’il y en a', async ({ page }, info) => {
   await ouvrirA64(page);
   // Acceptées : h1, h8, av1 réelles (120 + 120 - 20 = 220 €) ; h9 de test (120 €).

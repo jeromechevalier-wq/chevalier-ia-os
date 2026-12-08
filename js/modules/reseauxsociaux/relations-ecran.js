@@ -109,12 +109,13 @@ function tableauListe(relations) {
 const nomCategorie = (id) => (id === RL.SANS_CATEGORIE ? 'Sans catégorie' : D.etat.etiquettes.find((e) => e.id === id)?.nom || R.CATEGORIES.find((c) => c.id === id)?.nom || id);
 
 /** Contrôles de la fenêtre « Filtres » commune : catégories (avec « Sans catégorie »), deux cases de relance, et le filtre « Tests ». */
-function controlesFiltres() {
+function controlesFiltres(modeTests) {
+  const personnes = RL.construireRelations(CRM.etat.personnes, D.activitesDesRelations(), new Date()).map((r) => r.personne);
   return [
     { cle: 'categories', libelle: 'Catégorie', type: 'cases', options: [...R.CATEGORIES.map((c) => ({ valeur: c.id, libelle: nomCategorie(c.id) })), { valeur: RL.SANS_CATEGORIE, libelle: 'Sans catégorie' }] },
     { cle: 'aRelancer', libelle: 'À relancer seulement', type: 'oui' },
     { cle: 'aRepondre', libelle: 'À répondre seulement', type: 'oui' },
-    controleTests(),
+    ...controleTests(personnes, modeTests, RL.CRITERES_RELATIONS_VIDES.tests),
   ];
 }
 
@@ -175,7 +176,7 @@ export function rendreRelations(conteneur) {
   const zoneVues = h('div', { class: 'zone-bascule' });
   const pastilles = h('div', { class: 'pastilles-actives' });
   const boutons = boutonFiltres({ auClic: async () => {
-    const r = await fenetreFiltres({ controles: controlesFiltres(), criteres: { ...criteres }, effacer: () => RL.criteresRelations({ recherche: criteres.recherche }) });
+    const r = await fenetreFiltres({ controles: controlesFiltres(criteres.tests), criteres: { ...criteres }, effacer: () => RL.criteresRelations({ recherche: criteres.recherche }) });
     if (r) poser(RL.criteresRelations({ ...r, recherche: criteres.recherche }));
   } });
   const barre = barreListe({

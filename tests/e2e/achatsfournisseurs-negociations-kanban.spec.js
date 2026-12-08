@@ -156,7 +156,7 @@ test('K6 : « Poids € » (A au départ) ne change que « À décider », en Ka
   await poserBase(page);
   await ouvrir(page);
   const bouton = page.locator('.page-fournisseurs [data-action="ouvrir-poids"]');
-  await expect(bouton).toHaveText('Poids € : A');
+  await expect(bouton).toHaveText('Poids : Fort');
   const chiffre = entree(page, MENU_NEG).locator('[data-role="compteur-menu"]');
   await expect(chiffre).toContainText('2 fournisseurs');
   await bouton.click();
