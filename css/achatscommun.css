@@ -272,13 +272,6 @@ a.ct-lien { display: inline; }
 .dialogue-contact .ct-rien-envoye { padding: 0; background: none; color: var(--texte2); }
 .dialogue-contact .ct-attention { color: inherit; font-weight: inherit; }
 .dialogue-contester .ct-texte-suggere { width: 100%; box-sizing: border-box; resize: vertical; font: inherit; line-height: 1.45; }
-/* La fenêtre « Résultat de la contestation » (même forme que « Résultat de la négociation »). */
-.dialogue-resultat-contestation p { margin: 0; }
-.dialogue-resultat-contestation .ct-choix { gap: var(--esp-3); }
-.dialogue-resultat-contestation .ct-montant { padding-left: var(--esp-7, 28px); }
-.dialogue-resultat-contestation .champ-court { max-width: 12em; }
-.dialogue-resultat-contestation .ct-avertissement { color: var(--attention); font-size: var(--fs-petit); font-weight: var(--poids-moyen); }
-
 /* Pastilles d'état des hausses (colonne « État » de Prix et hausses, cartes, fiche de l'article) : DÉPLACÉES de tableauachats.css (PR « pastilles par fournisseur », 06/12/2026), mêmes déclarations, préfixe .page-tableauachats gardé (même spécificité) ; .page-fiche-article ajouté pour la fiche de l'article. Chargées par feuilleCommune(). */
 .page-tableauachats .ta-hausse-pastille, .page-fiche-article .ta-hausse-pastille { display: inline-block; padding: 2px var(--esp-4); border-radius: var(--rayon-petit); font-size: var(--fs-petit); font-weight: var(--poids-moyen); color: var(--texte); overflow-wrap: anywhere; }
 .page-tableauachats .ta-hausse-acceptee, .page-fiche-article .ta-hausse-acceptee { background: color-mix(in srgb, var(--succes) 30%, var(--panneau)); border: 1px solid var(--succes); }
