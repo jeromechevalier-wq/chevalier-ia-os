@@ -156,6 +156,25 @@ body:has(.avec-barre) .toasts { bottom: 7.5em; }
   .page-rapprochements .tableau-liste-unique .montant, .page-rapprochements .tableau-liste-unique .cellule-achete { white-space: normal; }
 }
 
+/* Fenêtre étroite (08/12/2026) : les parts en % écrasaient « Article » à un caractère par ligne (fenêtre de 900 px). Sous 1600 px, chaque colonne a une largeur en rem, « Article »
+   comprise : s'il y a de la place, le surplus se partage ; sinon le tableau dépasse et `.zone-tableau` défile en travers. Aucune colonne n'est retirée. */
+@media (min-width: 768px) and (max-width: 1599px) {
+  .page-rapprochements .tableau-liste-unique col[data-largeur='coche'] { inline-size: 2.75rem; }
+  .page-rapprochements .tableau-liste-unique col[data-largeur='article'] { inline-size: 17rem; }
+  .page-rapprochements .tableau-liste-unique col[data-largeur='fournisseur'] { inline-size: 8.5rem; }
+  .page-rapprochements .tableau-liste-unique col[data-largeur='prix'] { inline-size: 7rem; }
+  .page-rapprochements .tableau-liste-unique col[data-largeur='achete'] { inline-size: 7rem; }
+  .page-rapprochements .tableau-liste-unique col[data-largeur='poids'] { inline-size: 6.5rem; }
+  .page-rapprochements .tableau-liste-unique col[data-largeur='surcout'] { inline-size: 7rem; }
+  .page-rapprochements .tableau-liste-unique col[data-largeur='rapprochement'] { inline-size: 10rem; }
+  .page-rapprochements .tableau-liste-unique col[data-largeur='negociation'] { inline-size: 9rem; }
+  .page-rapprochements .tableau-liste-unique col[data-largeur='nouvelles'] { inline-size: 10rem; }
+  .page-rapprochements .tableau-liste-unique col[data-largeur='avoir'], .page-rapprochements .tableau-liste-unique col[data-largeur='hausse'] { inline-size: 8rem; }
+  .page-rapprochements .tableau-liste-unique th { padding-inline: var(--esp-3); letter-spacing: .04em; }
+  .page-rapprochements .tableau-liste-unique td { padding-inline: var(--esp-3); }
+  .page-rapprochements .tableau-liste-unique .cellule-coche, .page-rapprochements .tableau-liste-unique th.col-coche { padding-inline: 0; text-align: center; }
+}
+
 /* Téléphone : une seule colonne, boutons au doigt (44 px), aucune largeur fixe, rien ne dépasse de l'écran. */
 @media (max-width: 767px) {
   .page-rapprochements .page-actions, .page-rapprochements .page-actions .bouton { width: 100%; }
