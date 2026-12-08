@@ -114,12 +114,20 @@ export const SANS_FOURNISSEUR = 'Fournisseur inconnu';
 export const SANS_CHANTIER = 'Chantier non affecté';
 
 export const nomFournisseur = (f) => f.fournisseur?.trim() || SANS_FOURNISSEUR;
-/** 062 (nom court) : ce que les listes AFFICHENT : le nom court du fournisseur s'il existe (posé par `rattacher`), sinon le nom lu ; `nomFournisseur` reste le texte lu (document, clés, regroupements). */
-export const nomFournisseurAffiche = (f) => f.nom_court_fournisseur?.trim() || nomFournisseur(f);
-/** L'infobulle des cellules : le nom lu sur la facture, seulement quand un nom court est affiché. */
-export const titreNomFournisseur = (f) => (f.nom_court_fournisseur?.trim() && f.nom_court_fournisseur.trim() !== nomFournisseur(f) ? nomFournisseur(f) : null);
-/** Nom du fournisseur dans le filtre « Fournisseur » (A38, 29/11/2026) : celui de sa FICHE fournisseur (deux orthographes d'un même fournisseur = une seule ligne) ; sans fiche, le nom lu sur la facture. */
-export const nomFiltreFournisseur = (f) => f.fiche_fournisseur?.nom?.trim() || nomFournisseur(f);
+/**
+ * Ce que les écrans AFFICHENT d'une facture : le nom court de sa fiche fournisseur, sinon le nom de la fiche, sinon le nom lu (`fiche_fournisseur` et `nom_court_fournisseur` sont posés par
+ * `rattacher`). `nomFournisseur` reste le texte lu sur la facture (document, clés, contrôles, regroupements internes).
+ */
+export const nomFournisseurAffiche = (f) => f.nom_court_fournisseur?.trim() || f.fiche_fournisseur?.nom?.trim() || nomFournisseur(f);
+/** L'infobulle des cellules : le nom lu sur la facture, seulement quand un autre nom est affiché. */
+export const titreNomFournisseur = (f) => (f.fournisseur?.trim() && nomFournisseurAffiche(f) !== nomFournisseur(f) ? nomFournisseur(f) : null);
+const sansEspaces = (t) => normaliser(t).replace(/\s+/g, ' ').trim();
+/** Le nom lu sur la facture quand il DIFFÈRE du nom de sa fiche (casse, accents et espaces ignorés), sinon null : cadre « La facture ». */
+export const nomLuDifferent = (f) => (f.fiche_fournisseur?.nom && f.fournisseur?.trim() && sansEspaces(f.fournisseur) !== sansEspaces(f.fiche_fournisseur.nom) ? f.fournisseur.trim() : null);
+/** Nom du fournisseur dans le filtre « Fournisseur » (A38, 29/11/2026) : celui de sa FICHE (deux orthographes d'un même fournisseur = une seule ligne), le même que dans la liste ; sans fiche, le nom lu. */
+export const nomFiltreFournisseur = (f) => nomFournisseurAffiche(f);
+/** Le nom cité par les confirmations d'archivage : celui qui est affiché, ou '' quand il n'y en a aucun. */
+export const nomAConfirmer = (f) => (nomFournisseurAffiche(f) === SANS_FOURNISSEUR ? '' : nomFournisseurAffiche(f));
 export const nomChantier = (f) => f.chantiers?.nom?.trim() || SANS_CHANTIER;
 
 // ---------------------------------------------------------------- montants (en centimes : jamais d'addition de nombres à virgule)
@@ -312,7 +320,7 @@ const rangControles = (p) => (!p ? null : p.niveau === 'danger' ? (p.rouge ? 0 :
 /** Valeur de tri d'un critère : texte (sans accents), nombre ou null (valeur absente, toujours rangée en dernier quel que soit le sens). */
 function cleDeTri(f, critere, contexte) {
   switch (critere) {
-    case 'fournisseur': return f.fournisseur?.trim() ? normaliser(f.fournisseur) : null;
+    case 'fournisseur': return nomFournisseurAffiche(f) === SANS_FOURNISSEUR ? null : normaliser(nomFournisseurAffiche(f));
     case 'numero': return f.numero?.trim() ? normaliser(f.numero) : null;
     case 'chantier': return f.chantiers?.nom?.trim() ? normaliser(f.chantiers.nom) : null;
     case 'date': return f.date_facture;

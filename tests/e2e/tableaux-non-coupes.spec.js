@@ -133,7 +133,7 @@ test('5 sans remise et avec un seul taux : ni « Remise » ni « TVA », le taux
   await ouvrirA1(page, { lignesA1: SIMPLES, retouches: { a1: { extraction: { bons: BONS, lignes_lues: LUES, regle_fournisseur: 'simc' } } } });
   expect(await colonnes(page)).toEqual(['Réf.', 'Désignation', 'Qté', 'Prix unitaire HT', 'Total HT']);
   await expect(page.locator('[data-champ="tva"] .etiquette')).toHaveText('TVA (20 %)');
-  await expect(page.locator('tr[data-role="bon"]')).toHaveText(['BL n° 700101 · 08/01 · Chantier : Villa Orvaline', 'Retour n° 700102 · 12/01', 'Hors bon de livraison']);
+  await expect(page.locator('tr[data-role="bon"]')).toHaveText(['BL n° 700101 · 08/01 · Chantier : Villa Orvaline', 'Retour n° 700102 · 12/01', 'Autres lignes']);
   await expect(page.locator('[data-role="bl-non-releve"]')).toHaveCount(0);
   await page.locator('table.tableau-lignes').scrollIntoViewIfNeeded();
   await capture(page, '5-bons-et-colonnes-masquees');

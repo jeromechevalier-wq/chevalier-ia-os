@@ -39,7 +39,7 @@ import { boutonEtoile, selecteurTri, boutonFiltres, etatVide, etatErreur, charge
 import {
   CRITERES_TRI, CRITERES_VIDES, LIBELLE_STATUT, SANS_CHANTIER, SANS_FOURNISSEUR, STATUTS, VUES,
   actionArchivage, archiverPuisRelire, annulerArchivage, colonneFiltree, criteresActifs, dateFr, dateHeureFr, dateJourFichier, eurosFacture, filtrer, lireTri, lireVue,
-  nomChantier, nomFournisseur, nomFournisseurAffiche, titreNomFournisseur, nomFiltreFournisseur, nombreFiltres, pastillesCarte, pastillesFiltres, regrouper, retirerCritere, selonVue, texteCompteur, texteTete, texteTri, textesArchivage,
+  nomChantier, nomFournisseurAffiche, nomAConfirmer, titreNomFournisseur, nomFiltreFournisseur, nombreFiltres, pastillesCarte, pastillesFiltres, regrouper, retirerCritere, selonVue, texteCompteur, texteTete, texteTri, textesArchivage,
   totauxAvecTests, texteTeteTests, OPTIONS_FILTRE_TESTS, trier, triApresClicColonne, valeursDeFiltre, DUREE_ANNULATION, DUREE_MESSAGE, MESSAGE_ANALYSES_NON_LUES, MESSAGE_PEUT_ETRE_ANCIENNE, MESSAGE_LISTE_INCOMPLETE, MESSAGE_REMIS,
   MESSAGE_ERREUR_PAR_DEFAUT, BULLES_FACTURE, lecturePasFinie,
 } from './logique.js';
@@ -273,7 +273,7 @@ export function rendreEcran(conteneur, { filtre = null, vues = null } = {}) {
   const surOuverture = (f) => (e) => { if (e.type === 'click' ? !e.target.closest('a, button') : (e.key === 'Enter' && e.target === e.currentTarget)) ouvrirExaminer(f); };
 
   function boutonMenu(f) {
-    const titre = nomFournisseur(f);
+    const titre = nomFournisseurAffiche(f);
     const archivage = actionArchivage(f);
     return h('button', {
       type: 'button', class: 'bouton-icone carte-menu', 'aria-label': `Actions : ${titre}`, 'aria-haspopup': 'menu', disabled: occupe, dataset: { action: 'menu-facture' },
@@ -306,8 +306,8 @@ export function rendreEcran(conteneur, { filtre = null, vues = null } = {}) {
   const essaiDe = (f) => (f.test === true ? etiquetteTest() : null);
 
   function carte(f) {
-    const nom = f.fournisseur?.trim() || null;
-    const titre = nom ? nomFournisseurAffiche(f) : SANS_FOURNISSEUR;
+    const titre = nomFournisseurAffiche(f);
+    const nom = titre === SANS_FOURNISSEUR ? null : titre;
     const p = pastilles[f.id] ?? PASTILLE_INCONNUE;
     return h('article', {
       class: 'carte-affaire', tabIndex: 0, dataset: { facture: f.id }, 'aria-label': `Examiner la facture : ${titre}. ${p.texte}`,
@@ -346,11 +346,11 @@ export function rendreEcran(conteneur, { filtre = null, vues = null } = {}) {
 
   /** Ligne du tableau de la page facture-dev : une case sans information montre « – » et son ⓘ (M1 à M5) ; la ligne reste visible. */
   function ligneVues(f) {
-    const nom = f.fournisseur?.trim() || SANS_FOURNISSEUR;
+    const nom = nomFournisseurAffiche(f);
     const p = pastilles[f.id] ?? PASTILLE_INCONNUE;
     // PR P8 : une case par colonne (clé = identifiant de COLONNES) ; la ligne montre les colonnes choisies, dans l'ordre choisi.
     const cases = {
-      fournisseur: h('td', { title: titreNomFournisseur(f) }, f.fournisseur?.trim() ? ouManque(nomFournisseurAffiche(f), BULLES_CASES.fournisseur, 'Fournisseur') : (badgeLecture(f) ?? ouManque(null, BULLES_CASES.fournisseur, 'Fournisseur')), essaiDe(f)),
+      fournisseur: h('td', { title: titreNomFournisseur(f) }, nom !== SANS_FOURNISSEUR ? ouManque(nom, BULLES_CASES.fournisseur, 'Fournisseur') : (badgeLecture(f) ?? ouManque(null, BULLES_CASES.fournisseur, 'Fournisseur')), essaiDe(f)),
       numero: h('td', { dataset: { libelle: 'N°', role: 'numero' } }, ouManque(f.numero, lecturePasFinie(f)?.bulle ?? BULLES_CASES.numero, 'N°'), etiquetteAvoir(f)),
       date: h('td', { dataset: { libelle: 'Date', role: 'date' } }, ouManque(dateFr(f.date_facture), bulleNonLue(f), 'Date')),
       chantier: h('td', { dataset: { libelle: 'Chantier', role: 'chantier' } }, ouManque(f.chantiers?.nom, bulleChantier(f), 'Chantier')),
@@ -377,9 +377,9 @@ export function rendreEcran(conteneur, { filtre = null, vues = null } = {}) {
           c.libelle, tri.critere === c.id ? icone(tri.sens === 'asc' ? 'arrow-up' : 'arrow-down', { taille: 12 }) : null),
         entonnoirColonne({ colonne: c.id, libelle: c.libelle, filtree: colonneFiltree(criteres, c.id), auClic: (colonne) => ouvrirFiltres(colonne) }))));
     const lignes = dev ? liste.map(ligneVues) : liste.map((f) => {
-      const nom = f.fournisseur?.trim() ? nomFournisseurAffiche(f) : SANS_FOURNISSEUR;
+      const nom = nomFournisseurAffiche(f);
       return h('tr', { class: 'ligne-liste', tabIndex: 0, dataset: { facture: f.id }, 'aria-label': `Examiner la facture : ${nom}`, onclick: surOuverture(f), onkeydown: surOuverture(f) },
-        h('td', { title: titreNomFournisseur(f) }, f.fournisseur?.trim() ? h('span', { class: 'cellule-nom' }, nom) : (badgeLecture(f) ?? h('span', { class: 'cellule-nom nom-inconnu' }, nom)), essaiDe(f)),
+        h('td', { title: titreNomFournisseur(f) }, nom !== SANS_FOURNISSEUR ? h('span', { class: 'cellule-nom' }, nom) : (badgeLecture(f) ?? h('span', { class: 'cellule-nom nom-inconnu' }, nom)), essaiDe(f)),
         h('td', { dataset: { libelle: 'N°', role: 'numero' } }, f.numero ?? ouManque('—', bulleNonLue(f), 'N°'), etiquetteAvoir(f)),
         h('td', { dataset: { libelle: 'Date', role: 'date' } }, ouManque(dateFr(f.date_facture), bulleNonLue(f), 'Date')),
         h('td', { dataset: { libelle: 'Chantier' } }, f.chantiers?.nom ?? SANS_CHANTIER),
@@ -535,8 +535,7 @@ export function rendreEcran(conteneur, { filtre = null, vues = null } = {}) {
   /** Archiver (confirmation, puis « Annuler » pendant 8 s) ou désarchiver (direct, sans confirmation) ; la liste est relue après. Le message du serveur est dit tel quel en cas de refus. */
   async function archiver(f) {
     if (occupe) return;
-    const nom = f.fournisseur?.trim() ?? '';
-    const t = textesArchivage(nom);
+    const t = textesArchivage(nomAConfirmer(f));
     const action = actionArchivage(f);
     if (!action) return;
     montrerErreurAction(null);

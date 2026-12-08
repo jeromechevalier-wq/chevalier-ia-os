@@ -584,7 +584,8 @@ test('A38-4 deux orthographes d\'un même fournisseur (même SIREN, même fiche)
   await page.getByRole('dialog').getByRole('button', { name: 'Appliquer' }).click();
   await expect(page.locator('tr[data-facture]')).toHaveCount(3);
   for (const id of ['a1', 'a14', 'h9']) await expect(ligne(page, id)).toHaveCount(1);
-  await expect(ligne(page, 'a14')).toContainText('POINT Q MATERIAUX SAS'); // la facture garde le nom lu : rien n'est modifié
+  await expect(ligne(page, 'a14')).toContainText('Point Q Matériaux'); // la ligne montre le nom de la fiche
+  await expect(ligne(page, 'a14').locator('td').first()).toHaveAttribute('title', 'POINT Q MATERIAUX SAS'); // le nom lu reste au survol : rien n'est modifié
   const ecritures = (await appels(page)).filter((a) => a.methode && a.methode !== 'GET' && !a.chemin.includes('/rpc/'));
   expect(ecritures).toEqual([]);
 });

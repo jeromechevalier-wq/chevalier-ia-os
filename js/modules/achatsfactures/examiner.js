@@ -10,7 +10,7 @@ import { annoncer } from '../../os/bonnes-nouvelles.js';
 import { annoncerCompteur } from '../../os/badges.js';
 import { fournirClients } from '../achatscommun/clients-chantiers.js';
 import { relireApresDecision } from './compteur-menu.js';
-import { creerDonnees } from './donnees.js';
+import { creerDonnees, ficheDeFacture, nomCourtDeFacture } from './donnees.js';
 import { enteteListe } from '../crm/barre-liste.js';
 import { creerDonneesExaminer } from './donnees-examiner.js';
 import { creerZonePdf } from './pdf-lecteur.js';
@@ -33,7 +33,7 @@ import { fenetreControles, fenetreMotif, fenetreAgence, fenetreNouveauChantier, 
 import { partDepuisPosition, bornerPart, lirePartMemorisee, PAS_CLAVIER, PART_MIN, PART_MAX, CLE_STOCKAGE, doitEmpiler } from './separateur.js';
 import { dessinerEtatAcces } from './ecran.js';
 import { navigateurDocuments } from '../achatscommun/navigateur-documents.js';
-import { LIBELLE_STATUT, actionArchivage, textesArchivage, euros, eurosFacture, dateFr, dateHeureFr, estAvoir, nomFournisseur, nomFournisseurAffiche, DUREE_MESSAGE, BULLES_FACTURE, lecturePasFinie } from './logique.js';
+import { LIBELLE_STATUT, actionArchivage, textesArchivage, euros, eurosFacture, dateFr, dateHeureFr, estAvoir, nomFournisseur, nomFournisseurAffiche, nomLuDifferent, nomAConfirmer, DUREE_MESSAGE, BULLES_FACTURE, lecturePasFinie } from './logique.js';
 
 const CLASSE_STATUT = { a_valider: 'badge-attention', acceptee: 'badge-succes', refusee: 'badge-retard' };
 const MESSAGE_LECTURE = 'Impossible de charger cette facture. Vérifie ta connexion, puis réessaie.';
@@ -224,14 +224,15 @@ export function rendreExaminer(conteneur, factureId, options = {}) {
     if (!attendrePrix) void controle.then((prixLu) => appliquerPrix(prixLu, c));
     const siren = f.fournisseur_siren ?? sirenDe(f.extraction);
     const iban = f.iban_normalise ?? normaliserIban(f.extraction?.iban);
-    const [li, me, ai, ib, ch, ag, fx, es, te, rp, qui] = await Promise.allSettled([
+    const [li, me, ai, ib, ch, ag, fx, es, te, rp, qui, nc] = await Promise.allSettled([
       dn.listerLignes(f.id),
       siren ? dn.listerMemeFournisseur(siren, f.id) : Promise.resolve([]),
       siren && iban ? dn.listerMemeIbanAilleurs(iban, siren, f.id) : Promise.resolve([]),
       dn.listerIbansConfirmes(), dn.listerChantiers(), dn.listerAgences(), typeof dn.listerIbansFaux === 'function' ? dn.listerIbansFaux(iban) : Promise.resolve([]),
       typeof dn.listerEssais === 'function' ? dn.listerEssais() : Promise.resolve(null),
       typeof dn.lireTestFacture === 'function' ? dn.lireTestFacture(f.id) : Promise.resolve(null),
-      f.statut === 'a_valider' && !repriseFaite && typeof dn.lireReprise === 'function' ? dn.lireReprise(f.id) : Promise.resolve(null), chargerIdentiteEspace()]);
+      f.statut === 'a_valider' && !repriseFaite && typeof dn.lireReprise === 'function' ? dn.lireReprise(f.id) : Promise.resolve(null), chargerIdentiteEspace(),
+      typeof dn.lireNomsCourts === 'function' ? dn.lireNomsCourts() : Promise.resolve(null)]);
     if (!vivant || n !== numeroLecture) return;
     if (attendrePrix) {
       const prixLu = await controle;
@@ -239,7 +240,8 @@ export function rendreExaminer(conteneur, factureId, options = {}) {
       if (c === numeroControle) { prix = prixLu.prix; lettres = prixLu.lettres; prixEnCours = false; }
     }
     const val = (r) => (r.status === 'fulfilled' ? r.value : null);
-    d = { f, lignes: val(li), meme: val(me), ailleurs: val(ai), ibans: val(ib), faux: val(fx), essais: val(es), tests: val(te), chantiers: val(ch), agences: val(ag), memeEnEchec: me.status === 'rejected', identite: val(qui) };
+    d = { f, lignes: val(li), meme: val(me), ailleurs: val(ai), ibans: val(ib), faux: val(fx), essais: val(es), tests: val(te), chantiers: val(ch), agences: val(ag), memeEnEchec: me.status === 'rejected', identite: val(qui), nomsCourts: val(nc) };
+    d.f = nommer(d.f);
     lecture = 'ok'; peutEtreAncienne = false;
     // Suggestion d'agence : seulement si la personne n'a encore rien choisi (et que son choix existe encore sinon).
     if (choixAgence && d.agences && !d.agences.some((a) => a.id === choixAgence.id)) { choixAgence = null; agenceReprise = false; }
@@ -259,6 +261,14 @@ export function rendreExaminer(conteneur, factureId, options = {}) {
     }
     rendre();
     void chargerNavigateur();
+  }
+
+  /** La facture avec sa fiche fournisseur et son nom court, comme dans la liste (`rattacher`). Agences ou fiches illisibles ou coupées : le nom lu, comme avant. */
+  function nommer(f) {
+    const fiches = d?.agences?.fiches;
+    if (!fiches) return f;
+    const { nom_court_fournisseur: _ancien, ...base } = f;
+    return { ...base, fiche_fournisseur: ficheDeFacture(f, fiches, d.agences), ...nomCourtDeFacture(f, fiches, d.agences, d.nomsCourts) };
   }
 
   /** lirePrix qui ne lève jamais : une erreur imprévue vaut une panne (la phrase « Le contrôle du prix de référence n'a pas pu être fait », jamais « rien à signaler »). */
@@ -341,11 +351,18 @@ export function rendreExaminer(conteneur, factureId, options = {}) {
   // Un seul taux sur toutes les lignes : dit une fois ici, la colonne TVA du tableau n'existe pas.
   const libelleTva = () => { const t = colonnesUtiles(d.lignes ?? []).tauxUnique; return t === null ? 'TVA' : `TVA (${nombre(t)} %)`; };
 
+  /** Le champ « Fournisseur » : le nom de la fiche (sinon le nom lu), l'étiquette [TEST], et en petit le nom lu quand il diffère. */
+  function valeurFournisseur(f) {
+    const lu = nomLuDifferent(f);
+    return [f.fiche_fournisseur?.nom ?? nomFournisseur(f), estFactureTest(f) ? [' ', etiquetteTest()] : null,
+      lu ? h('small', { class: 'aide', style: { display: 'block' }, dataset: { role: 'nom-lu' } }, `lu sur la facture : ${lu}`) : null].flat().filter(Boolean);
+  }
+
   function blocChamps(f) {
     const x = f.extraction?.fournisseur ?? null;
     return h('section', { class: 'carte-section examiner-bloc', dataset: { bloc: 'champs' } }, h('h2', {}, 'La facture'),
       h('div', { class: 'champs-lus' },
-        ligneChamp('Fournisseur', estFactureTest(f) ? [nomFournisseur(f), ' ', etiquetteTest()] : nomFournisseur(f), 'fournisseur'), ligneChamp('Numéro', champOuTiret(f.numero), 'numero'),
+        ligneChamp('Fournisseur', valeurFournisseur(f), 'fournisseur'), ligneChamp('Numéro', champOuTiret(f.numero), 'numero'),
         ligneChamp('Date', dateFr(f.date_facture), 'date'), ligneChamp('Total HT', eurosFacture(f.montant_ht, f), 'ht'),
         ligneChamp(libelleTva(), eurosFacture(f.montant_tva, f), 'tva'), ligneChamp('Total TTC', eurosFacture(f.montant_ttc, f), 'ttc'),
         ligneChamp('SIRET lu', champOuTiret(x?.siret), 'siret'),
@@ -467,6 +484,10 @@ export function rendreExaminer(conteneur, factureId, options = {}) {
     if (!id) return null;
     if (surAgenceCreee) { try { surAgenceCreee({ agenceId: id }); } catch (e) { console.warn('Examiner : suite de la création de l’agence', e?.message); } } // l'onglet d'un fournisseur sans fiche devient celui de la fiche
     try { d.agences = await donnees().listerAgences(); } catch { /* la liste sera relue à la prochaine lecture */ }
+    // La fiche qui vient d'être créée nomme la facture tout de suite (titre et cadre), après que le champ « Agence » a pris son choix.
+    const avant = nomFournisseurAffiche(d.f);
+    d.f = nommer(d.f);
+    if (nomFournisseurAffiche(d.f) !== avant) setTimeout(rendre, 0);
     const a = d.agences?.find((x) => x.id === id);
     agenceDevinee = false;
     agenceReprise = false;
@@ -704,7 +725,7 @@ export function rendreExaminer(conteneur, factureId, options = {}) {
 
   async function archiver(action) {
     if (occupe) return;
-    const t = textesArchivage(d.f.fournisseur?.trim() ?? '');
+    const t = textesArchivage(nomAConfirmer(d.f));
     if (action === 'archiver' && !(await confirmer(t.titre, t.message, { libelleOk: t.libelleOk }))) return;
     poserOccupe(true); erreurDecision = ''; majDecision();
     try { await (action === 'archiver' ? donnees().archiver(d.f.id) : donnees().desarchiver(d.f.id)); } catch (e) { await refusServeur(e); return; }
