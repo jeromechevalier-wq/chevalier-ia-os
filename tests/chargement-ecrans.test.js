@@ -14,7 +14,7 @@ const DOSSIERS = Object.fromEntries([...lire('js/os/modules.js').matchAll(/^\s*(
 const NOYAU = new Set(noyau());
 // Plafond = valeur comptée le 05/12/2026 (noyau 87 + index.js légers de tous les modules de la racine : 180 fichiers ; 410 avant l'étape 4B) + une marge de 12 fichiers.
 // Un chantier qui ajoute des fichiers au démarrage le dit dans sa PR avant de relever ce plafond.
-const PLAFOND_DEMARRAGE = 195; // 192 avant la solution 1 de docs/etude-lenteur-affichage.md (07/12/2026) : + 3 petits fichiers du noyau (js/os/reperes.js, prechargement-modules.js, prechargement-liste.js)
+const PLAFOND_DEMARRAGE = 196; // 195 avant js/os/periodes.js (menu des périodes des filtres « Du / Au », 08/12/2026) ; 192 avant la solution 1 de docs/etude-lenteur-affichage.md (07/12/2026) : + 3 petits fichiers du noyau (js/os/reperes.js, prechargement-modules.js, prechargement-liste.js)
 
 test('4B.0 la page Réglages n’est plus dans le noyau : js/main.js et js/os/espace-modules.js passent par js/os/reglages-differe.js', () => {
   assert.ok(!NOYAU.has('js/os/reglages.js'), 'js/os/reglages.js est chargé à l’ouverture de #/reglages, pas au démarrage');

@@ -317,3 +317,30 @@ test('TO10 l’export suit la période de l’écran : « Toutes les factures »
   expect(contenu).toMatch(/Béton Démo;[^\r\n]*;100,00;/);
   expect(contenu).not.toMatch(/factures des 12 derniers mois/);
 });
+
+test('PR1 menu « Période » du groupe « Du / Au » : « Mois précédent » remplit les deux dates ; modifier une date à la main repasse sur « Personnalisé » ; « Tout effacer » remet à zéro', async ({ page }, info) => {
+  await poserBase(page); // aujourd'hui = dimanche 06/12/2026
+  await ouvrir(page);
+  await page.locator('[data-action="filtrer-colonne"][data-colonne="total"]').click();
+  const fenetre = page.getByRole('dialog');
+  const groupe = fenetre.locator('[data-groupe="total"]');
+  const menu = groupe.locator('[data-role="periode-prete"]');
+  await expect(menu.locator('option')).toHaveText(['Personnalisé', 'Aujourd’hui', 'Hier', 'Semaine courante', 'Semaine précédente', 'Mois courant', 'Mois précédent', '12 derniers mois', 'Année courante']);
+  await expect(menu).toHaveValue('personnalise');
+  await menu.selectOption('semaine'); // dimanche : la semaine finit ce jour-là
+  await expect(groupe.locator('input[data-cle="periodeDe"]')).toHaveValue('2026-11-30');
+  await expect(groupe.locator('input[data-cle="periodeA"]')).toHaveValue('2026-12-06');
+  await menu.selectOption('mois_precedent');
+  await expect(groupe.locator('input[data-cle="periodeDe"]')).toHaveValue('2026-11-01');
+  await expect(groupe.locator('input[data-cle="periodeA"]')).toHaveValue('2026-11-30');
+  await capturer(page, info, 'PR1-menu-periode');
+  await groupe.locator('input[data-cle="periodeDe"]').fill('2026-11-05');
+  await expect(menu).toHaveValue('personnalise');
+  await fenetre.getByRole('button', { name: 'Appliquer' }).click();
+  await expect(sousTitre(page)).toHaveText('du 05/11/2026 au 30/11/2026');
+  await page.locator('[data-action="filtrer-colonne"][data-colonne="total"]').click();
+  await expect(page.getByRole('dialog').locator('[data-groupe="total"] input[data-cle="periodeDe"]')).toHaveValue('2026-11-05');
+  await page.getByRole('dialog').getByRole('button', { name: 'Tout effacer' }).click();
+  await expect(page.getByRole('dialog')).toHaveCount(0);
+  await expect(sousTitre(page)).not.toHaveText('du 05/11/2026 au 30/11/2026');
+});
