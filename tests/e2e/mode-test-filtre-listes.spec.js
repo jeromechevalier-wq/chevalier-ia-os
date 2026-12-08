@@ -211,21 +211,47 @@ test('8 le choix est mémorisé jusqu’au rechargement : Affaires, Personnes, A
   await expect(compteur(page)).toHaveCount(0);
 });
 
-test('9 cas vide : « Seulement les tests » sans aucun essai affiche « Aucune affaire ne correspond. » (et « Aucun devis ne correspond. » sur Devis)', async ({ page }, info) => {
+test('9 cas vide : un filtre enregistré « Seulement les tests » sans aucun essai dit « Aucune affaire ne correspond. », et le choix reste dans la fenêtre pour le retirer', async ({ page }, info) => {
   await creerAffaire('a1', { titre: 'Audit réel un', etape: 'rdv_fixe' });
-  await devis('dR');
+  await ecrireDocument('crm_parametres/filtres', { version: 2, items: [{ id: 'ess_1', nom: 'Essais', liste: 'affaires', criteres: { tests: 'seulement' }, ordre: 1 }] });
   await connecter(page);
   await allerA(page, 'Affaires');
   await page.locator('.bascule-vue[data-vue="liste"]').click();
-  await poserTests(page, 'seulement');
+  await page.locator('[data-action="filtres-enregistres"]').click();
+  await page.locator('.menu-pop').getByRole('menuitem', { name: 'Essais' }).click();
   await expect(page.locator('.etat-vide')).toHaveText('Aucune affaire ne correspond.');
+  await expect(page.locator('.pastille-filtre')).toContainText('Seulement les tests');
   await capturer(page, info, '9-vide');
+  await poserTests(page, 'inclure');
+  await expect(page.locator('tr.ligne-liste')).toHaveCount(1);
+  await page.locator('[data-action="filtres"]').click();
+  await expect(dialogue(page)).toBeVisible();
+  await expect(selectTests(page)).toHaveCount(0); // plus de choix posé, aucun essai : le groupe disparaît
+});
+
+test('12 sans aucun élément de test, les listes (Personnes, Organisations, Affaires, Projets, Devis, Rendez-vous) ne proposent pas « Tests »', async ({ page }, info) => {
+  await creerPersonne('pR', { nom: 'Rita Réelle' });
+  await creerOrganisation('oR', { nom: 'Société Réelle' });
+  await creerAffaire('a1', { titre: 'Audit réel', etape: 'rdv_fixe' });
+  await creerProjet('prR', { titre: 'Chantier réel' });
+  await devis('dR');
+  await connecter(page);
+  const verifier = async () => {
+    await page.locator('[data-action="filtres"]').click();
+    await expect(dialogue(page)).toBeVisible();
+    await expect(selectTests(page)).toHaveCount(0);
+  };
+  const fermer = async () => { await page.keyboard.press('Escape'); await expect(dialogue(page)).toHaveCount(0); };
+  for (const libelle of ['Personnes', 'Organisations', 'Affaires', 'Projets', 'Rendez-vous']) {
+    await allerA(page, libelle);
+    await verifier();
+    if (libelle === 'Affaires') await capturer(page, info, '12-sans-essai');
+    await fermer();
+  }
   await page.goto('/?emulateurs=1#/devis/liste');
   await expect(page.locator('.page-liste-devis')).toBeVisible();
   await attendreCalme(page);
-  await page.locator('.bascule-vue[data-vue="liste"]').click();
-  await poserTests(page, 'seulement');
-  await expect(page.locator('.etat-vide')).toContainText('Aucun devis ne correspond.');
+  await verifier();
 });
 
 test('10 un filtre enregistré d’avant cette PR (sans clé tests) se lit « Tout » ; une valeur inconnue aussi', async ({ page }) => {

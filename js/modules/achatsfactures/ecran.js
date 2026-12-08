@@ -40,7 +40,7 @@ import {
   CRITERES_TRI, CRITERES_VIDES, LIBELLE_STATUT, SANS_CHANTIER, SANS_FOURNISSEUR, STATUTS, VUES,
   actionArchivage, archiverPuisRelire, annulerArchivage, colonneFiltree, criteresActifs, dateFr, dateHeureFr, dateJourFichier, eurosFacture, filtrer, lireTri, lireVue,
   nomChantier, nomFournisseurAffiche, nomAConfirmer, titreNomFournisseur, nomFiltreFournisseur, nombreFiltres, pastillesCarte, pastillesFiltres, regrouper, retirerCritere, selonVue, texteCompteur, texteTete, texteTri, textesArchivage,
-  totauxAvecTests, texteTeteTests, OPTIONS_FILTRE_TESTS, trier, triApresClicColonne, valeursDeFiltre, DUREE_ANNULATION, DUREE_MESSAGE, MESSAGE_ANALYSES_NON_LUES, MESSAGE_PEUT_ETRE_ANCIENNE, MESSAGE_LISTE_INCOMPLETE, MESSAGE_REMIS,
+  totauxAvecTests, texteTeteTests, OPTIONS_FILTRE_TESTS, proposerFiltreTests, trier, triApresClicColonne, valeursDeFiltre, DUREE_ANNULATION, DUREE_MESSAGE, MESSAGE_ANALYSES_NON_LUES, MESSAGE_PEUT_ETRE_ANCIENNE, MESSAGE_LISTE_INCOMPLETE, MESSAGE_REMIS,
   MESSAGE_ERREUR_PAR_DEFAUT, BULLES_FACTURE, lecturePasFinie,
 } from './logique.js';
 
@@ -89,7 +89,7 @@ export function dessinerEtatAcces(zone, etat, relancer) {
  * `groupe` : colonne sur laquelle ouvrir la fenêtre (clic sur l'entonnoir de son en-tête). La recherche garde son propre champ.
  * Renvoie les nouveaux critères, ou null si on ferme sans choisir. Les étoiles se mettent à jour pendant que la fenêtre est ouverte (le magasin des favoris prévient).
  */
-async function fenetreFiltres(criteres, valeurs, listes, magasin, groupe = null, testsLus = false) {
+async function fenetreFiltres(criteres, valeurs, listes, magasin, groupe = null, proposerTests = false) {
   let brouillon = { ...CRITERES_VIDES, ...criteres, fournisseurs: [...criteres.fournisseurs], chantiers: [...criteres.chantiers], statuts: [...(criteres.statuts ?? [])] };
   const erreurFavori = h('p', { class: 'erreur favori-erreur', role: 'alert', hidden: true });
   // Règle du 29/11/2026 (A38) : aucune boîte qui défile dans la fenêtre. 3 valeurs ou moins : cases en ligne ; plus de 3 : liste déroulante à cases avec « Rechercher » (js/os/liste-a-cases.js).
@@ -145,7 +145,7 @@ async function fenetreFiltres(criteres, valeurs, listes, magasin, groupe = null,
     groupeIntervalle({ type: 'date', cle: 'decision', libelle: 'Décidée le', de: brouillon.decideeDu, a: brouillon.decideeAu, cles: { de: 'decideeDu', a: 'decideeAu' }, surChange: ({ de, a }) => { brouillon = { ...brouillon, decideeDu: de, decideeAu: a }; } }),
     groupeOuiNon({ cle: 'controles', libelle: 'Contrôles : un point signalé', valeur: brouillon.controles, surChange: champ('controles') }),
     // A64 : dernier groupe, « Tests » (mêmes mots que les fiches du mode test) ; absent quand la base ne connaît pas les factures de test.
-    testsLus ? h('label', { class: 'bloc-champ', dataset: { groupe: 'tests', filtre: 'tests' } }, h('span', { class: 'etiquette' }, 'Tests'),
+    proposerTests ? h('label', { class: 'bloc-champ', dataset: { groupe: 'tests', filtre: 'tests' } }, h('span', { class: 'etiquette' }, 'Tests'),
       h('select', { class: 'champ', dataset: { cle: 'tests' }, onchange: (e) => { brouillon = { ...brouillon, tests: e.target.value === 'inclure' ? '' : e.target.value }; } },
         OPTIONS_FILTRE_TESTS.map((o) => h('option', { value: o.valeur, selected: (brouillon.tests || 'inclure') === o.valeur }, o.libelle)))) : null);
   const arreter = magasin.abonner(() => { fournisseurs.dessiner(); chantiers.dessiner(); const e = magasin.lireErreur(); erreurFavori.textContent = e?.message ?? ''; erreurFavori.hidden = !e; });
@@ -522,7 +522,7 @@ export function rendreEcran(conteneur, { filtre = null, vues = null } = {}) {
       fournisseur: clesParNom(dansLaVue.map((f) => ({ nom: nomFiltreFournisseur(f), cle: cleEntreprise(f.etablissements_fournisseur?.siret, f.fournisseur_siren) }))),
     };
     const listes = { chantier: favorisDeListe(GENRE_CHANTIER, cles.chantier, favoris), fournisseur: favorisDeListe(GENRE_ENTREPRISE, cles.fournisseur, favoris) };
-    const r = await fenetreFiltres(criteres, valeursDeFiltre(dansLaVue), listes, favoris, typeof groupe === 'string' ? groupe : null, testsLus);
+    const r = await fenetreFiltres(criteres, valeursDeFiltre(dansLaVue), listes, favoris, typeof groupe === 'string' ? groupe : null, proposerFiltreTests(testsLus, toutes, criteres));
     if (r && vivant) { criteres = r; rendre(); }
   }
 

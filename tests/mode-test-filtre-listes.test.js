@@ -89,9 +89,20 @@ describe('U7 Devis', () => {
   });
 });
 
+describe('14 le groupe « Tests » seulement s’il y a de quoi filtrer', () => {
+  test('14 avec un essai : proposé ; sans essai : absent ; un choix posé reste retirable', () => {
+    assert.equal(L.proposerFiltreTests(jeu, 'inclure'), true);
+    assert.equal(L.proposerFiltreTests([{ id: 'r' }, { id: 'f', test: false }], 'inclure'), false);
+    assert.equal(L.proposerFiltreTests(undefined, undefined), false);
+    for (const mode of ['exclure', 'seulement']) assert.equal(L.proposerFiltreTests([{ id: 'r' }], mode), true);
+    assert.equal(L.proposerFiltreTests([], 'exclure', 'exclure'), false); // Relations : « Sans les tests » est son départ
+    assert.equal(L.proposerFiltreTests([], 'seulement', 'exclure'), true);
+  });
+});
+
 describe('13 verrouillage', () => {
   test('13 le filtre Tests est sur les cinq listes qui portent le repère, et nulle part ailleurs', () => {
-    assert.equal(lire('js/modules/crm/filtres.js').split('controleTests()').length - 1, 3, '2 listes dans controles() + la définition = 3 occurrences de « controleTests() »');
+    assert.equal(lire('js/modules/crm/filtres.js').split('...controleTests(D.etat.').length - 1, 3, 'les 3 listes de controles()');
     for (const f of ['js/modules/projets/projets.js', 'js/modules/devis/liste-ecran.js']) assert.ok(lire(f).includes('controleTests('), f);
     for (const f of ['js/modules/devis/bordereau.js', 'js/modules/devis/vocabulaire-ecran.js', 'js/os/journal.js', 'js/modules/veille/ecran.js', 'js/modules/automatisations/ecran.js', 'js/modules/tableaudebord/ecran.js', 'js/modules/projets/modeles.js']) {
       const s = lire(f);

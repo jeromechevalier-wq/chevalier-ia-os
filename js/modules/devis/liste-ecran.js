@@ -109,7 +109,7 @@ export function rendreListeDevis(conteneur) {
         { cle: 'periode', libelle: 'En date du', type: 'choix', options: Li.PERIODES.map((p) => ({ valeur: p.id, libelle: p.libelle })) },
         ...(vue === 'archives' ? [] : [{ cle: 'aTraiter', libelle: 'À traiter', type: 'choix', options: OPTIONS_A_TRAITER }]), // jamais en Archives (un devis à traiter n'y est pas)
         ...(D.surSocleSeul() ? [] : [{ cle: 'affaire', libelle: 'Affaire', type: 'choix', options: Li.OPTIONS_FILTRE_AFFAIRE }]), // rien en Devis seul : pas d'affaire
-        controleTests(),
+        ...controleTests(D.etat.devis, testsFiltre),
       ],
       criteres: { statuts: statutsFiltres, periode, aTraiter: aTraiterFiltre, affaire: affaireFiltre, tests: testsFiltre },
       effacer: () => ({ statuts: [], periode: 'toutes', aTraiter: 'tout', affaire: 'toutes', tests: FILTRE_TESTS_DEFAUT }),
