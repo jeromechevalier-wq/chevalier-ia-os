@@ -1,3 +1,4 @@
+import { readFileSync } from 'node:fs';
 // Module Articles (PR 7) : un test par point de recette (le nom commence par son numéro), ordinateur et téléphone.
 //  E1 la liste (compteur, filtres en un clic avec leur nombre, pastilles) ; E2 cas vide ; E3 cas d'erreur de lecture + « Réessayer » ; E4 rapprocher deux articles libres (création de l'article interne, coefficients) ;
 //  E5 refuser une suggestion de groupe puis « Annuler » ; E6 « Demander des suggestions à l'IA » ; E7 filtre « Rapprochés » : une ligne par association ; E8 export (écran et Réglages) ;
@@ -866,7 +867,7 @@ const colonnesTableau = (page) => page.locator('thead th[data-colonne]').evaluat
 test('A39-2-1 une ligne par article, une colonne par information, en-têtes visibles (téléphone compris) ; pas de bouton « + »', async ({ page }, info) => {
   await ouvrirEcran(page);
   await expect(lignesArticles(page)).toHaveCount(7);
-  expect(await colonnesTableau(page)).toEqual(['article', 'fournisseur', 'prix', 'achete', 'surcout', 'rapprochement']); // A75 : + « Acheté (12 mois) » ; + « Surcoût sur un an »
+  expect(await colonnesTableau(page)).toEqual(['article', 'fournisseur', 'prix', 'achete', 'poids', 'surcout', 'rapprochement']); // A75 : + « Acheté (12 mois) » ; + « Surcoût sur un an »
   for (const tri of ['designation', 'fournisseur', 'prix', 'achete', 'etat']) await expect(page.locator(`[data-tri="${tri}"]`)).toBeVisible();
   await expect(page.locator('[data-action="nouvel-article"]')).toHaveCount(0);
   expect(await sansDefilementHorizontal(page)).toBe(true);
@@ -876,7 +877,7 @@ test('A39-2-1 une ligne par article, une colonne par information, en-têtes visi
 test('A39-2-2 « Filtres » : un groupe par colonne de l\'onglet affiché, dans l\'ordre, du bon type ; l\'entonnoir ouvre son groupe et devient coloré', async ({ page }, info) => {
   await ouvrirEcran(page);
   await page.locator('[data-action="ouvrir-filtres"]').click();
-  expect(await groupesFiltres(page)).toEqual(['article:contient', 'fournisseur:valeurs', 'prix:montant', 'achete:montant', 'rapprochement:valeurs']); // A75 : + « Acheté (12 mois) »
+  expect(await groupesFiltres(page)).toEqual(['article:contient', 'fournisseur:valeurs', 'prix:montant', 'achete:montant', 'poids:valeurs', 'rapprochement:valeurs']); // A75 : + « Acheté (12 mois) »
   await expect(fenetreFiltres(page).locator('[data-groupe="fournisseur"] .liste-a-cases')).toHaveCount(0); // 3 fournisseurs : cases en ligne
   // La suggestion de l'IA garde son étincelle : elle ne ressemble pas à un rapprochement validé.
   await expect(fenetreFiltres(page).locator('[data-groupe="rapprochement"] label:has(input[data-valeur="suggere"]) svg')).toHaveCount(1);
@@ -956,11 +957,11 @@ test('A39-2-6 onglet « Rapprochés » : ses propres colonnes et ses filtres (Gr
   await appliquer(page);
   await page.locator('[data-filtre="valide"]').click();
   await expect(page.locator('tr[data-association]')).toHaveCount(1);
-  expect(await colonnesTableau(page)).toEqual(['article', 'fournisseur', 'prix', 'achete', 'surcout', 'rapprochement']); // A75 : + « Acheté (12 mois) » ; + « Surcoût sur un an »
+  expect(await colonnesTableau(page)).toEqual(['article', 'fournisseur', 'prix', 'achete', 'poids', 'surcout', 'rapprochement']); // A75 : + « Acheté (12 mois) » ; + « Surcoût sur un an »
   await expect(page.locator('th[data-colonne="article"]')).toContainText('Article'); // l'en-tête dit « Article »
   await expect(entonnoir(page, 'article')).toHaveAttribute('data-filtree', 'oui'); // le filtre posé suit l'onglet
   await page.locator('[data-action="ouvrir-filtres"]').click();
-  expect(await groupesFiltres(page)).toEqual(['article:contient', 'fournisseur:valeurs', 'prix:montant', 'achete:montant', 'rapprochement:valeurs', 'etats:valeurs']);
+  expect(await groupesFiltres(page)).toEqual(['article:contient', 'fournisseur:valeurs', 'prix:montant', 'achete:montant', 'poids:valeurs', 'rapprochement:valeurs', 'etats:valeurs']);
   await expect(fenetreFiltres(page).getByLabel('Article interne : contient')).toHaveValue('planche');
   await fenetreFiltres(page).locator('[data-groupe="rapprochement"]').getByRole('checkbox', { name: 'Sans équivalent' }).check();
   await capturer(page, info, 'A39-2-6-rapproches-filtres');
@@ -999,9 +1000,9 @@ const cocherToutPoids = async (page) => { for (const c of ['A', 'B', 'C']) await
 const centreY = (b) => b.y + b.height / 2;
 const boite = async (loc) => { let b = null; await expect.poll(async () => { b = await loc.boundingBox(); return b !== null; }, { message: 'élément mesurable (visible, mise en page terminée)' }).toBe(true); return b; };
 
-test('A75-1.2 A75-1.4 à l’ouverture « Poids € : A » : seuls les articles A, triés par « Acheté (12 mois) » du plus grand au plus petit ; chaque ligne : montant, « · N fact. », pastille A / B / C', async ({ page }, info) => {
+test('A75-1.2 A75-1.4 à l’ouverture « Poids : Fort » : seuls les articles A, triés par « Acheté (12 mois) » du plus grand au plus petit ; chaque ligne : montant, « · N fact. », colonne « Poids » en mots', async ({ page }, info) => {
   await ouvrirEcran(page, { tables: DONNEES_POIDS() });
-  await expect(textePoids(page)).toHaveText('Poids € : A');
+  await expect(textePoids(page)).toHaveText('Poids : Fort');
   await expect(retenues(page)).toHaveCount(3);
   expect(await ordreLignes(page)).toEqual(['a1', 'a4', 'a3']); // a1 est sous son article interne, classé sur son total
   await expect(ligne(page, 'a2').locator('[data-role="hors-filtre"]')).toHaveText('hors filtre'); // classe B, montrée grisée sous son article interne
@@ -1009,19 +1010,69 @@ test('A75-1.2 A75-1.4 à l’ouverture « Poids € : A » : seuls les articles 
   await expect(page.locator('[data-role="tri"]')).toHaveValue('achete');
   const cellule = ligne(page, 'a1').locator('td.cellule-achete');
   await expect(cellule.locator('.texte-achete')).toHaveText(/^40,00\s€ · 2 fact\.$/);
-  await expect(cellule.locator('.poids-classe')).toHaveAttribute('data-poids', 'A');
+  await expect(ligne(page, 'a1').locator('[data-role="poids-article"]')).toHaveText('Fort');
   await expect(ligne(page, 'a4').locator('.texte-achete')).toHaveText(/^50,00\s€ · 1 fact\.$/);
   expect(await sansDefilementHorizontal(page)).toBe(true);
   await capturer(page, info, 'A75-1.2-poids-a-au-depart');
-  // 1.4 : toutes les classes, un article sans achat : « 0,00 € » sans « fact. », pastille C.
+  // 1.4 : toutes les classes, un article sans achat : « 0,00 € » sans « fact. », « Faible ».
   await comboPoids(page).locator('[data-action="ouvrir-poids"]').click();
   await cocherToutPoids(page);
   await page.keyboard.press('Escape');
   await expect(lignesArticles(page)).toHaveCount(7);
-  await expect(ligne(page, 'a2').locator('.poids-classe')).toHaveAttribute('data-poids', 'B');
+  await expect(ligne(page, 'a2').locator('[data-role="poids-article"][data-poids]')).toHaveAttribute('data-poids', 'B');
   await expect(ligne(page, 'a7').locator('.texte-achete')).toHaveText(/^0,00\s€$/);
-  await expect(ligne(page, 'a7').locator('.poids-classe')).toHaveAttribute('data-poids', 'C');
+  await expect(ligne(page, 'a7').locator('[data-role="poids-article"][data-poids]')).toHaveAttribute('data-poids', 'C');
   await capturer(page, info, 'A75-1.4-colonne-achete');
+});
+
+test('POIDS-1 colonne « Poids » après « Acheté » : Fort / Moyen / Faible, plus de pastille lettre, tri, entonnoir qui filtre, export', async ({ page }, info) => {
+  await ouvrirEcran(page, { tables: DONNEES_POIDS() });
+  const colonnes = await colonnesTableau(page);
+  expect(colonnes[colonnes.indexOf('achete') + 1]).toBe('poids');
+  await expect(page.locator('.poids-classe')).toHaveCount(0);
+  await expect(ligne(page, 'a2').locator('[data-role="poids-article"]')).toHaveText('Moyen');
+  await page.locator('th[data-colonne="poids"] button[data-action="filtrer-colonne"]').click();
+  for (const c of ['A', 'B']) await fenetreFiltres(page).locator(`[data-groupe="poids"] input[data-valeur="${c}"]`).setChecked(c === 'B');
+  await fenetreFiltres(page).getByRole('button', { name: 'Appliquer' }).click();
+  await expect(textePoids(page)).toHaveText('Poids : Moyen');
+  await expect(retenues(page)).toHaveCount(1);
+  await comboPoids(page).locator('[data-action="ouvrir-poids"]').click();
+  await panneauPoids(page).locator('input[data-classe="B"]').uncheck();
+  await page.keyboard.press('Escape');
+  await page.locator('th[data-colonne="poids"] button.tri').click();
+  await expect(page.locator('th[data-colonne="poids"]')).toHaveAttribute('aria-sort', 'ascending');
+  expect((await ordreLignes(page)).at(-1)).not.toBe('a4'); // « Fort » d'abord, « Faible » à la fin
+  const attente = page.waitForEvent('download');
+  await page.locator('[data-action="exporter-articles"]').click();
+  const csv = readFileSync(await (await attente).path(), 'utf8');
+  expect(csv.split('\r\n')[0]).toContain(';Poids;Surcoût sur un an;');
+  expect(csv).toContain(';Fort;');
+  await capturer(page, info, 'POIDS-1-colonne');
+});
+
+test('POIDS-2 le ⓘ de l’en-tête « Poids » dit Fort, Moyen, Faible ; « Acheté » n’en a plus', async ({ page }, info) => {
+  await ouvrirEcran(page, { tables: DONNEES_POIDS() });
+  await expect(page.locator('th[data-colonne="achete"] button.bouton-info')).toHaveCount(0);
+  await page.locator('th[data-colonne="poids"] button.bouton-info').click();
+  await expect(page.locator('th[data-colonne="poids"] [data-role="info-poids"]')).toHaveText('Fort : les premiers 80 % de tes achats. Moyen : les 15 % suivants. Faible : les 5 % restants et les articles sans achat.');
+  await capturer(page, info, 'POIDS-2-info');
+});
+
+test('POIDS-3 le filtre « Poids » : « Fort · N articles », « Moyen · … », « Faible · … » avec leur explication', async ({ page }, info) => {
+  await ouvrirEcran(page, { tables: DONNEES_POIDS() });
+  await expect(textePoids(page)).toHaveText('Poids : Fort');
+  await comboPoids(page).locator('[data-action="ouvrir-poids"]').click();
+  await expect(panneauPoids(page).locator('label[data-classe="A"]')).toContainText('Fort · 3 articles');
+  await expect(panneauPoids(page).locator('label[data-classe="A"]')).toContainText('sur 12 mois');
+  await expect(panneauPoids(page).locator('label[data-classe="B"]')).toContainText('Les 15 % suivants');
+  await expect(panneauPoids(page).locator('label[data-classe="C"]')).toContainText('Faible · 3 articles');
+  await capturer(page, info, 'POIDS-3-filtre');
+});
+
+test('POIDS-4 poids indisponible : « – ⓘ » avec la raison dans la colonne « Poids »', async ({ page }, info) => {
+  await ouvrirEcran(page);
+  await attendreTiretInfo(ligne(page, 'a1').locator('[data-role="poids-article"]'), 'Pas encore possible avec cette base.');
+  await capturer(page, info, 'POIDS-4-indisponible');
 });
 
 test('A75-1.3 la liste « Poids € » : A, B, C cochables avec leur nombre ; cocher B ajoute les B ; tout décocher = tous ; cocher A, B et C à la main = tous ; Échap referme', async ({ page }, info) => {
@@ -1030,26 +1081,26 @@ test('A75-1.3 la liste « Poids € » : A, B, C cochables avec leur nombre ; co
   await bouton.click();
   await expect(panneauPoids(page)).toBeVisible();
   await expect(bouton).toHaveAttribute('aria-expanded', 'true');
-  await expect(panneauPoids(page).locator('label[data-classe="A"]')).toContainText('A · 3 articles');
-  await expect(panneauPoids(page).locator('label[data-classe="B"]')).toContainText('B · 1 article');
-  await expect(panneauPoids(page).locator('label[data-classe="C"]')).toContainText('C · 3 articles');
+  await expect(panneauPoids(page).locator('label[data-classe="A"]')).toContainText('Fort · 3 articles');
+  await expect(panneauPoids(page).locator('label[data-classe="B"]')).toContainText('Moyen · 1 article');
+  await expect(panneauPoids(page).locator('label[data-classe="C"]')).toContainText('Faible · 3 articles');
   await expect(panneauPoids(page).locator('label[data-classe="A"]')).toContainText('premiers 80 %');
   await expect(panneauPoids(page).locator('input[data-classe="A"]')).toBeChecked();
   expect(await sansDefilementHorizontal(page)).toBe(true);
   await capturer(page, info, 'A75-1.3-liste-poids-ouverte');
   await panneauPoids(page).locator('input[data-classe="B"]').check();
   await expect(retenues(page)).toHaveCount(4);
-  await expect(textePoids(page)).toHaveText('Poids € : A, B');
+  await expect(textePoids(page)).toHaveText('Poids : Fort, Moyen');
   await panneauPoids(page).locator('input[data-classe="A"]').uncheck();
   await panneauPoids(page).locator('input[data-classe="B"]').uncheck();
   await expect(lignesArticles(page)).toHaveCount(7);
-  await expect(textePoids(page)).toHaveText('Poids € : tous');
+  await expect(textePoids(page)).toHaveText('Poids : tous');
   await panneauPoids(page).locator('input[data-classe="A"]').check();
   await expect(retenues(page)).toHaveCount(3);
-  await expect(textePoids(page)).toHaveText('Poids € : A');
+  await expect(textePoids(page)).toHaveText('Poids : Fort');
   await cocherToutPoids(page);
   await expect(lignesArticles(page)).toHaveCount(7);
-  await expect(textePoids(page)).toHaveText('Poids € : tous');
+  await expect(textePoids(page)).toHaveText('Poids : tous');
   await page.keyboard.press('Escape');
   await expect(panneauPoids(page)).toBeHidden();
   await expect(bouton).toHaveAttribute('aria-expanded', 'false');
@@ -1085,7 +1136,7 @@ test('A75-1.6 onglet « Rapprochés » : même colonne (somme des articles valid
   await expect(page.locator('tr[data-association]')).toHaveCount(1); // r1 : a1 (A) + a2 (B)
   const cellule = page.locator('tr[data-association="r1"] td.cellule-achete');
   await expect(cellule.locator('.texte-achete')).toHaveText(/^52,00\s€$/);
-  await expect(cellule.locator('.poids-classe')).toHaveAttribute('data-poids', 'A');
+  await expect(ligne(page, 'a1').locator('[data-role="poids-article"]')).toHaveText('Fort');
   await expect(page.locator('th[data-colonne="achete"]')).toHaveAttribute('aria-sort', 'descending');
   await capturer(page, info, 'A75-1.6-rapproches-achete');
   // Seulement B : r1 reste (a2 est B) ; seulement C : plus rien (aucun article validé en C).
@@ -1111,10 +1162,10 @@ test('A75-1.7 B8 poids indisponible (vue absente : migration 035 pas installée)
   expect((await ordreLignes(page))[0]).toBe('a6'); // « Colle à bois 750 g » : tri par désignation, comme avant
   await attendreTiretInfo(ligne(page, 'a1').locator('.texte-achete'), 'Pas encore possible avec cette base.');
   expect(await lignesArticles(page).locator('.texte-achete').evaluateAll((cs) => cs.some((c) => c.innerText.includes('—')))).toBe(false); // plus de « — » dans la colonne
-  await expect(ligne(page, 'a1').locator('.poids-classe')).toHaveCount(0);
+  await expect(ligne(page, 'a1').locator('[data-role="poids-article"][data-poids]')).toHaveCount(0);
   const bouton = comboPoids(page).locator('[data-action="ouvrir-poids"]');
   await expect(bouton).toHaveAttribute('aria-disabled', 'true');
-  await expect(textePoids(page)).toHaveText('Poids € : tous');
+  await expect(textePoids(page)).toHaveText('Poids : tous');
   await expect(comboPoids(page).locator('.poids-euros-raison')).toHaveText('Pas encore possible avec cette base.'); // la bulle de « Acheté » dit la même raison
   await expect(lignesArticles(page).locator('[data-role="achete-lecture"]')).toHaveCount(0); // la lecture est finie : plus de « … »
   await bouton.dispatchEvent('click'); // aria-disabled : Playwright refuse un vrai clic ; le clic envoyé quand même n'ouvre rien
@@ -1408,9 +1459,9 @@ test('A75-7.3 association défaite (groupe de 2, un décoché) : « Après « En
 });
 
 // ---------------------------------------------------------------- Liste plus rapide (30/11/2026, mesuré sur l'espace pilote) : la vue du « Poids € » met plusieurs secondes.
-// P1 la liste s'affiche dès que les lectures rapides répondent ; « Poids € : calcul… » discret, puis le poids arrive et le départ « Poids € : A » se pose (sauf si la personne a déjà choisi).
+// P1 la liste s'affiche dès que les lectures rapides répondent ; « Poids : calcul… » discret, puis le poids arrive et le départ « Poids : Fort » se pose (sauf si la personne a déjà choisi).
 // P2 relectures après une action et fenêtre « Association » : la vue du poids n'est jamais relue (ses chiffres sont gardés).
-// P3 panne passagère du poids : « Poids € indisponible pour l'instant » + « Réessayer » ; « Pas encore possible avec cette base. » seulement si la vue n'existe pas.
+// P3 panne passagère du poids : « Poids indisponible pour l'instant » + « Réessayer » ; « Pas encore possible avec cette base. » seulement si la vue n'existe pas.
 // P4 deux textes du rond qui tourne : « Vérification de l'accès à la base… » puis « Chargement des articles… ».
 const lecturesDe = (page, nom) => page.evaluate((n) => window.__base.etat.lectures.filter((x) => x === n).length, nom);
 // La vue du poids reste « tenue » (sans réponse) jusqu'à libererPoids : déterministe, sans délai fixe.
@@ -1425,11 +1476,11 @@ const barreSurUneLigne = (page) => page.evaluate(() => {
   return Math.max(...hauts) - Math.min(...hauts) <= 2;
 });
 
-test('P1 la liste s’affiche sans attendre le « Poids € » : « Poids € : calcul… » grisé sans phrase dessous, puis le poids arrive et « Poids € : A » se pose', async ({ page }, info) => {
+test('P1 la liste s’affiche sans attendre le « Poids € » : « Poids : calcul… » grisé sans phrase dessous, puis le poids arrive et « Poids : Fort » se pose', async ({ page }, info) => {
   await ouvrirEcran(page, { tables: DONNEES_POIDS(), retardsLecture: POIDS_TENU });
   // La liste est là (tous les articles, tri par désignation) alors que la base calcule encore le poids.
   await expect(lignesArticles(page)).toHaveCount(7);
-  await expect(textePoids(page)).toHaveText('Poids € : calcul…');
+  await expect(textePoids(page)).toHaveText('Poids : calcul…');
   await expect(comboPoids(page).locator('[data-action="ouvrir-poids"]')).toHaveAttribute('aria-disabled', 'true');
   await expect(comboPoids(page).locator('.poids-euros-raison')).toBeHidden();
   await expect(page.locator('[data-etat="chargement"]')).toHaveCount(0);
@@ -1438,22 +1489,22 @@ test('P1 la liste s’affiche sans attendre le « Poids € » : « Poids € : 
   await capturer(page, info, 'P1-liste-poids-en-calcul');
   // Le poids arrive : départ A75 (seuls les A, triés par « Acheté »), montants et pastilles remplis, rien n'a bougé au-dessus de la liste.
   await libererPoids(page);
-  await expect(textePoids(page)).toHaveText('Poids € : A');
+  await expect(textePoids(page)).toHaveText('Poids : Fort');
   await expect(retenues(page)).toHaveCount(3);
   expect(await ordreLignes(page)).toEqual(['a1', 'a4', 'a3']); // a1 est sous son article interne, classé sur son total
-  await expect(ligne(page, 'a1').locator('.poids-classe')).toHaveAttribute('data-poids', 'A');
+  await expect(ligne(page, 'a1').locator('[data-role="poids-article"][data-poids]')).toHaveAttribute('data-poids', 'A');
   expect(Math.abs((await boite(page.locator('thead'))).y - avant.y)).toBeLessThan(2);
   await capturer(page, info, 'P1-poids-arrive');
 });
 
-test('P1 la personne a changé la recherche pendant le calcul : le départ « Poids € : A » ne se pose pas, rien ne saute', async ({ page }, info) => {
+test('P1 la personne a changé la recherche pendant le calcul : le départ « Poids : Fort » ne se pose pas, rien ne saute', async ({ page }, info) => {
   await ouvrirEcran(page, { tables: DONNEES_POIDS(), retardsLecture: POIDS_TENU });
   await expect(lignesArticles(page)).toHaveCount(7);
   await page.getByPlaceholder('Rechercher un article').fill('Planche');
   await expect(lignesArticles(page)).toHaveCount(2);
   await libererPoids(page);
-  await expect(textePoids(page)).toHaveText('Poids € : tous');
-  await expect(ligne(page, 'a2').locator('.poids-classe')).toHaveAttribute('data-poids', 'B');
+  await expect(textePoids(page)).toHaveText('Poids : tous');
+  await expect(ligne(page, 'a2').locator('[data-role="poids-article"][data-poids]')).toHaveAttribute('data-poids', 'B');
   await expect(lignesArticles(page)).toHaveCount(2);
   await expect(page.locator('[data-role="tri"]')).not.toHaveValue('achete');
   await capturer(page, info, 'P1-choix-garde');
@@ -1466,8 +1517,8 @@ test('P1 « Voir toutes les lignes » pendant le calcul compte comme un choix : 
   await page.locator('[data-action="tout-afficher"]').click();
   await expect(lignesArticles(page)).toHaveCount(7);
   await libererPoids(page);
-  await expect(ligne(page, 'a2').locator('.poids-classe')).toHaveAttribute('data-poids', 'B');
-  await expect(textePoids(page)).toHaveText('Poids € : tous');
+  await expect(ligne(page, 'a2').locator('[data-role="poids-article"][data-poids]')).toHaveAttribute('data-poids', 'B');
+  await expect(textePoids(page)).toHaveText('Poids : tous');
   await expect(lignesArticles(page)).toHaveCount(7);
   await expect(page.locator('[data-role="tri"]')).not.toHaveValue('achete');
 });
@@ -1477,8 +1528,8 @@ test('P1 une case cochée pendant le calcul : le départ ne se pose pas (la lign
   await expect(lignesArticles(page)).toHaveCount(7);
   await ligne(page, 'a2').locator('input[type=checkbox]').check();
   await libererPoids(page);
-  await expect(ligne(page, 'a2').locator('.poids-classe')).toHaveAttribute('data-poids', 'B');
-  await expect(textePoids(page)).toHaveText('Poids € : tous');
+  await expect(ligne(page, 'a2').locator('[data-role="poids-article"][data-poids]')).toHaveAttribute('data-poids', 'B');
+  await expect(textePoids(page)).toHaveText('Poids : tous');
   await expect(ligne(page, 'a2').locator('input[type=checkbox]')).toBeChecked();
 });
 
@@ -1488,14 +1539,14 @@ test('P2 la fenêtre « Association » et les relectures après une action ne re
   // Fenêtre ouverte PENDANT le calcul du poids (la vue ne répond pas tant qu'on ne la libère pas) : sa relecture ne l'attend pas.
   await ligne(page, 'a3').locator('td[data-libelle="Fournisseur"]').click();
   await expect(fenetre(page).locator('tr[data-article="a3"]')).toBeVisible();
-  await expect(textePoids(page)).toHaveText('Poids € : calcul…');
+  await expect(textePoids(page)).toHaveText('Poids : calcul…');
   await capturer(page, info, 'P2-fenetre-sans-attendre');
   await page.locator('[data-action="assoc-retour"]').click();
   await expect(fenetre(page)).toHaveCount(0);
   // Retour = une relecture sans le poids : toujours en calcul, puis le poids libéré pose le départ (aucun choix de la personne).
-  await expect(textePoids(page)).toHaveText('Poids € : calcul…');
+  await expect(textePoids(page)).toHaveText('Poids : calcul…');
   await libererPoids(page);
-  await expect(textePoids(page)).toHaveText('Poids € : A');
+  await expect(textePoids(page)).toHaveText('Poids : Fort');
   // Une action qui écrit (suggestions de l'IA) puis relit, et une autre fenêtre : toujours une seule lecture du poids.
   await page.locator('[data-action="demander-suggestions"]').click();
   await expect(page.locator('[data-role="resultat-ia"]')).toBeVisible();
@@ -1505,15 +1556,15 @@ test('P2 la fenêtre « Association » et les relectures après une action ne re
   await expect(fenetre(page)).toHaveCount(0);
   await expect.poll(() => lecturesDe(page, 'rapprochements_articles')).toBeGreaterThanOrEqual(4);
   expect(await lecturesDe(page, 'v_td_articles_poids')).toBe(1);
-  await expect(ligne(page, 'a1').locator('.poids-classe')).toHaveAttribute('data-poids', 'A');
+  await expect(ligne(page, 'a1').locator('[data-role="poids-article"][data-poids]')).toHaveAttribute('data-poids', 'A');
   await expect(ligne(page, 'a1').locator('.texte-achete')).toHaveText(/^40,00\s€ · 2 fact\.$/);
   await capturer(page, info, 'P2-poids-garde');
 });
 
-test('P3 panne passagère du « Poids € » : « Poids € indisponible pour l’instant » et « Réessayer », la liste marche ; « Réessayer » le relit et pose « Poids € : A »', async ({ page }, info) => {
+test('P3 panne passagère du « Poids € » : « Poids indisponible pour l’instant » et « Réessayer », la liste marche ; « Réessayer » le relit et pose « Poids : Fort »', async ({ page }, info) => {
   await ouvrirEcran(page, { tables: DONNEES_POIDS(), pannes: ['v_td_articles_poids'] });
   await expect(lignesArticles(page)).toHaveCount(7);
-  await expect(infoPoids(page)).toHaveAttribute('aria-label', /Poids € indisponible pour l’instant/);
+  await expect(infoPoids(page)).toHaveAttribute('aria-label', /Poids indisponible pour l’instant/);
   await expect(infoPoids(page)).not.toHaveAttribute('aria-label', /Pas encore possible/);
   const reessayer = comboPoids(page).locator('[data-action="poids-reessayer"]');
   await expect(reessayer).toBeVisible();
@@ -1528,7 +1579,7 @@ test('P3 panne passagère du « Poids € » : « Poids € indisponible pour l�
   await capturer(page, info, 'P3-poids-indisponible-pour-l-instant');
   await page.evaluate(() => window.__corrigerPannes());
   await reessayer.click();
-  await expect(textePoids(page)).toHaveText('Poids € : A');
+  await expect(textePoids(page)).toHaveText('Poids : Fort');
   await expect(comboPoids(page).locator('.poids-euros-raison')).toBeHidden();
   await expect(retenues(page)).toHaveCount(3);
   expect(await lecturesDe(page, 'v_td_articles_poids')).toBe(2);
@@ -1576,9 +1627,9 @@ test('L1 mêmes largeurs de colonnes dans les trois vues et sans filtre ; un tex
     expect(await sansDefilementHorizontal(page)).toBe(true);
     if (!estTelephone(page)) {
       const entetes = await positionsColonnes(page);
-      expect(entetes).toHaveLength(7); // la colonne des cases garde sa place, même dans « Rapprochés »
+      expect(entetes).toHaveLength(8); // la colonne des cases garde sa place, même dans « Rapprochés »
       const cellules = await positionsCellules(page);
-      for (let i = 0; i < 7; i += 1) { expect(Math.abs(cellules[i].x - entetes[i].x)).toBeLessThanOrEqual(1); expect(Math.abs(cellules[i].l - entetes[i].l)).toBeLessThanOrEqual(1); }
+      for (let i = 0; i < 8; i += 1) { expect(Math.abs(cellules[i].x - entetes[i].x)).toBeLessThanOrEqual(1); expect(Math.abs(cellules[i].l - entetes[i].l)).toBeLessThanOrEqual(1); }
       mesures.push({ nom, entetes });
     }
     await capturer(page, info, `L1-${nom}`);
@@ -1587,7 +1638,7 @@ test('L1 mêmes largeurs de colonnes dans les trois vues et sans filtre ; un tex
   if (estTelephone(page)) return; // téléphone : cartes empilées, pas de colonnes
   const [reference, ...autres] = mesures;
   for (const m of autres) {
-    for (let i = 0; i < 6; i += 1) {
+    for (let i = 0; i < 7; i += 1) {
       expect(Math.abs(m.entetes[i].x - reference.entetes[i].x), `${m.nom}, colonne ${i} : position`).toBeLessThanOrEqual(1);
       expect(Math.abs(m.entetes[i].l - reference.entetes[i].l), `${m.nom}, colonne ${i} : largeur`).toBeLessThanOrEqual(1);
     }
@@ -1633,7 +1684,7 @@ test('I30-1 Articles : une icône ⓘ après le titre au lieu du paragraphe, tex
 });
 
 // 30/11/2026 (Jérôme) : le panneau « Poids € » n'a plus que les trois cases A, B, C avec leur explication ; ni « Tout cocher » ni « Revenir à A ».
-test('I30-4 Poids € : le panneau n’a que les trois cases A, B, C (A cochée au départ), sans « Tout cocher » ni « Revenir à A »', async ({ page }, info) => {
+test('I30-4 Poids : le panneau n’a que les trois cases A, B, C (A cochée au départ), sans « Tout cocher » ni « Revenir à A »', async ({ page }, info) => {
   await ouvrirEcran(page, { tables: DONNEES_POIDS() });
   await comboPoids(page).locator('[data-action="ouvrir-poids"]').click();
   await expect(panneauPoids(page)).toBeVisible();
@@ -2121,7 +2172,7 @@ test('C8-12 Réglages > Achats : « Période de comparaison des prix » 24 mois 
   await expect(choix).toBeEnabled();
   await expect(choix).toHaveValue('24');
   expect(await choix.locator('option').allTextContents()).toEqual(['24 mois', '12 mois']);
-  await expect(section.locator('[data-role="periode-aide"]')).toHaveText('Changer la période recalcule le Poids € et les hausses à décider.');
+  await expect(section.locator('[data-role="periode-aide"]')).toHaveText('Changer la période recalcule le poids des articles et les hausses à décider.');
   expect(await sansDefilementHorizontal(page)).toBe(true);
   await capturer(page, info, 'C8-12-reglage-24');
   const comptes = () => page.evaluate(() => window.__base.etat.lectures.filter((t) => t === 'v_hausses_a_traiter').length);

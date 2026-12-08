@@ -3,11 +3,12 @@
 // Vue table (A39, partie 2, règles validées le 29/11/2026) : un groupe par colonne du tableau affiché, dans l'ordre des colonnes (types communs de js/os/filtres-colonnes.js).
 //  - une ligne par article : Article du fournisseur (contient), Fournisseur (valeurs), Dernier prix HT (de … à …), Acheté (N mois, la période de l'espace) (de … à …, A75), Rapprochement (valeurs : les cases d'état d'avant) ;
 //  - onglet « Rapprochés » : Article interne (contient), Fournisseurs (valeurs), Dernier prix HT (de … à …), Acheté (12 mois), Rapprochement (Groupe / Sans équivalent), puis les cases d'état d'avant (gardées).
-// Les classes « Poids € » (A75) ne sont pas ici : leur liste est dans la barre (« Appliquer » les garde telles quelles, « Tout effacer » les décoche).
+// « Poids » (A75) : les mêmes cases que la liste de la barre (colonne « Poids », juste après « Acheté ») ; poids pas lu : la raison à la place des cases.
 // Une suggestion de l'IA garde son étincelle dans les cases : elle ne ressemble jamais à un rapprochement validé.
 import { h, icone, dialogue } from '../../os/ui.js';
 import { listeACases, enListeDeroulante } from '../../os/liste-a-cases.js';
 import { groupeContient, groupeIntervalle, amenerGroupe } from '../../os/filtres-colonnes.js';
+import { CLASSES_POIDS, MOTS_POIDS } from '../../os/poids-euros.js';
 import { libelleAchete } from '../achatscommun/periode.js';
 import { STATUTS_FOURNISSEUR, LIBELLES_STATUT } from '../achatscommun/statuts-fournisseurs.js';
 import { statutsVoulus, statutsARanger, LIBELLE_A_RELANCER, VUE_TOUS } from './vue-negociations.js';
@@ -17,11 +18,12 @@ import { CRITERES_ARTICLES_VIDES, ETATS, libelleEtatFiltre, TAILLES_ASSOCIATION 
  * Ouvre la fenêtre. `parAssociation` : l'onglet « Rapprochés » (une ligne par article interne) est affiché. `groupe` : colonne sur laquelle ouvrir la fenêtre
  * (clic sur l'entonnoir de son en-tête). Renvoie une promesse : les nouveaux critères, ou null si elle est fermée sans appliquer.
  */
-export function ouvrirFiltres({ criteres, fournisseurs, parAssociation = false, groupe = null, vue = VUE_TOUS, avecNegociation = false }) {
+export function ouvrirFiltres({ criteres, fournisseurs, parAssociation = false, groupe = null, vue = VUE_TOUS, avecNegociation = false, avecPoids = false, raisonPoids = '' }) {
   const etats = new Set(criteres.etats ?? []);
   const choisis = new Set(criteres.fournisseurs ?? []);
   const tailles = new Set(criteres.tailles ?? []);
   const statuts = new Set(statutsVoulus(criteres, vue));
+  const classes = new Set(criteres.poids ?? []);
   const relancer = new Set(criteres.aRelancer ? ['oui'] : []);
   let brouillon = { article: criteres.article ?? '', prixDe: criteres.prixDe ?? '', prixA: criteres.prixA ?? '', acheteDe: criteres.acheteDe ?? '', acheteA: criteres.acheteA ?? '' };
   const case_ = (ensemble, valeur, ...libelle) => h('label', { class: 'case' },
@@ -43,6 +45,8 @@ export function ouvrirFiltres({ criteres, fournisseurs, parAssociation = false, 
       surChange: ({ de, a }) => { brouillon = { ...brouillon, prixDe: de, prixA: a }; } }),
     groupeIntervalle({ type: 'montant', cle: 'achete', libelle: libelleAchete(), de: brouillon.acheteDe, a: brouillon.acheteA, cles: { de: 'acheteDe', a: 'acheteA' },
       surChange: ({ de, a }) => { brouillon = { ...brouillon, acheteDe: de, acheteA: a }; } }),
+    !avecPoids ? null : groupeValeurs('poids', 'Poids', raisonPoids ? h('span', { class: 'aide' }, raisonPoids)
+      : h('div', { class: 'cases' }, CLASSES_POIDS.map((c) => case_(classes, c, MOTS_POIDS[c])))),
     parAssociation
       ? groupeValeurs('rapprochement', 'Rapprochement', h('div', { class: 'cases' }, TAILLES_ASSOCIATION.map((t) => case_(tailles, t.id, t.libelle))))
       : groupeValeurs('rapprochement', 'Rapprochement', casesEtats()),
@@ -61,6 +65,7 @@ export function ouvrirFiltres({ criteres, fournisseurs, parAssociation = false, 
         etats: ETATS.map((e) => e.id).filter((id) => etats.has(id)),
         fournisseurs: fournisseurs.filter((f) => choisis.has(f)),
         tailles: TAILLES_ASSOCIATION.map((t) => t.id).filter((id) => tailles.has(id)),
+        ...(!avecPoids ? {} : { poids: CLASSES_POIDS.filter((c) => classes.has(c)) }),
         ...(!avecNegociation ? {} : { statuts: statutsARanger([...statuts], vue), aRelancer: relancer.has('oui') }),
       }), style: 'principal' },
     ],

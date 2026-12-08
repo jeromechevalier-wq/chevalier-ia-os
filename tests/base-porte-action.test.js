@@ -15,7 +15,7 @@ import {
   FONCTIONS_ACHATSBASE, MESSAGES_GESTES, MESSAGES_MOTIF, MESSAGE_IBAN_FAUX_AILLEURS, MESSAGE_DEJA_TRAITEE, MESSAGE_DOUBLON_ACCEPTEE, MESSAGE_ARTICLE_INTROUVABLE, MESSAGE_AGENCE_NON_CREEE, MESSAGE_CODE_CHANTIER_FIGE,
 } from '../functions/src/base/achats-base.js';
 import { ErreurConnexionBase } from '../functions/src/base/cloudsql.js';
-import { lireReponseAnnuaire, creerChercheurEntreprise, ADRESSE_ANNUAIRE } from '../functions/src/base/annuaire-entreprises.js';
+import { lireReponseAnnuaire, creerChercheurEntreprise, causeEchecAnnuaire, ADRESSE_ANNUAIRE, DELAI_ANNUAIRE_MS, ESSAIS_ANNUAIRE } from '../functions/src/base/annuaire-entreprises.js';
 
 const ESPACE = 'espace-essai';
 const ORIGINE = 'https://site-essai.web.app';
@@ -1412,6 +1412,40 @@ describe('A48 A49 saisir un IBAN à la main, créer un fournisseur avant sa prem
     assert.deepEqual(await erreur('123456782'), { disponible: false });
     const lent = creerChercheurEntreprise({ delaiMs: 20, fetchImpl: (url, o) => new Promise((_, rejeter) => o.signal.addEventListener('abort', () => rejeter(new Error('arrêt')))) });
     assert.deepEqual(await lent('123456782'), { disponible: false });
+  });
+
+  test('A49-2 annuaire en panne : chaque essai raté écrit sa cause et sa durée au journal, jamais le numéro ni le message', async () => {
+    const tomber = (code, nom = 'TypeError') => async () => { throw Object.assign(new Error('secret 123456782'), { name: nom, cause: code ? { code } : undefined }); };
+    for (const [fetchImpl, attendu] of [
+      [tomber('ENOTFOUND'), { genre: 'dns', code: 'ENOTFOUND' }],
+      [tomber('ECONNRESET'), { genre: 'connexion', code: 'ECONNRESET' }],
+      [tomber('CERT_HAS_EXPIRED'), { genre: 'tls', code: 'CERT_HAS_EXPIRED' }],
+      [tomber('UND_ERR_CONNECT_TIMEOUT'), { genre: 'delai', code: 'UND_ERR_CONNECT_TIMEOUT' }],
+      [async () => ({ ok: false, status: 503 }), { genre: 'statut_http', statut_http: 503 }],
+      [async () => ({ ok: true, json: async () => JSON.parse('<html>') }), { genre: 'reponse_illisible' }],
+      [async () => ({ ok: true, json: async () => ({ autre: 1 }) }), { genre: 'reponse_illisible' }],
+    ]) {
+      const lignes = [];
+      const chercher = creerChercheurEntreprise({ fetchImpl, pauseMs: 0, origine: 'lecture', journal: (e) => lignes.push(e), maintenant: () => 0 });
+      assert.deepEqual(await chercher('123456782'), { disponible: false });
+      assert.deepEqual(lignes, [1, 2].map((essai) => ({ origine: 'lecture', essai, ...attendu, dureeMs: 0 })));
+    }
+    assert.deepEqual(causeEchecAnnuaire(new Error('x'), true), { genre: 'delai' });
+  });
+
+  test('A49-2 annuaire : 10 s et un second essai, qui peut réussir ; pas de second essai sur un refus 404 ni quand l’appelant n’en veut qu’un', async () => {
+    assert.deepEqual([DELAI_ANNUAIRE_MS, ESSAIS_ANNUAIRE], [10000, 2]);
+    let appels = 0;
+    const corps = { results: [{ siren: '123456782', nom_complet: 'MATERIAUX ESSAI' }] };
+    const reprise = creerChercheurEntreprise({ pauseMs: 0, journal: () => {}, fetchImpl: async () => { appels += 1; if (appels === 1) throw new Error('réseau'); return { ok: true, json: async () => corps }; } });
+    assert.equal((await reprise('123456782')).nom, 'MATERIAUX ESSAI');
+    assert.equal(appels, 2);
+    for (const [options, statut] of [[{}, 404], [{ essais: 1, delaiMs: 4000 }, 503]]) {
+      let n = 0;
+      const chercher = creerChercheurEntreprise({ pauseMs: 0, journal: () => {}, fetchImpl: async () => { n += 1; return { ok: false, status: statut }; } });
+      await chercher('123456782', options);
+      assert.equal(n, 1);
+    }
   });
 });
 

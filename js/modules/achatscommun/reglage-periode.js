@@ -1,5 +1,5 @@
 // Code partagé des modules Achats (plan C8, migration 044, dessin validé par Jérôme le 30/11/2026, point 7) : Réglages > Articles > « Période de comparaison des prix ».
-// Une liste « 24 mois / 12 mois » et la phrase « Changer la période recalcule le Poids € et les hausses à décider. ». Lecture : v_reglages_achats ; écriture : action de la
+// Une liste « 24 mois / 12 mois » et la phrase « Changer la période recalcule le poids des articles et les hausses à décider. ». Lecture : v_reglages_achats ; écriture : action de la
 // porte `regler_periode_achats` (navigateur seulement ; n8n et les assistants sont refusés par la porte, la base refait le contrôle). Sans la vue (base en 043, Supabase) :
 // la liste est grisée avec sa raison (« Pas encore possible avec cette base. », ou « Lecture impossible, réessaie… » pour une panne passagère). Une erreur : un message, la liste revient à la valeur d'avant.
 import { h, icone, toast } from '../../os/ui.js';
@@ -10,7 +10,7 @@ import { ID_CARTE as ID_CARTE_SAUVEGARDE } from './sauvegarde.js';
 
 export const ID_SECTION_PERIODE = 'reglages-periode-achatsarticles';
 export const TITRE_PERIODE = 'Période de comparaison des prix';
-export const TEXTE_RECALCUL = 'Changer la période recalcule le Poids € et les hausses à décider.';
+export const TEXTE_RECALCUL = 'Changer la période recalcule le poids des articles et les hausses à décider.';
 export const TEXTE_PERIODE_INDISPONIBLE = 'Pas encore possible avec cette base.';
 export const TEXTE_PERIODE_ILLISIBLE = 'Lecture impossible, réessaie dans un instant.';
 export const TEXTE_PERIODE_ERREUR = 'La période n’a pas pu être enregistrée. Réessaie dans un instant.';

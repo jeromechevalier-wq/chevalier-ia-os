@@ -24,6 +24,7 @@ import { ACTION_LANCER_LECTURE } from './achats-pont-courrier.js';
 import { lireFacture, ErreurIaTransitoire, MODELE_LECTURE_FACTURES, MODELE_SECOURS_FACTURES } from './lecture-factures/moteur.js';
 import { creerClientIA, STATUTS_REFUS } from './lecture-factures/client-ia.js';
 import { dollarsEnEuros, TAUX_DOLLAR_EN_EURO, TAUX_DOLLAR_EN_EURO_DATE } from './lecture-factures/conversion.js';
+import { relireFacture } from './relecture-facture.js';
 import { identiteDestinataire } from '../../partage/achats-identite.js';
 import { randomUUID } from 'node:crypto';
 
@@ -34,6 +35,7 @@ export const MESSAGE_DEMANDE_INVALIDE = 'Demande invalide.';
 export const MESSAGE_ACTION_INCONNUE = 'Action inconnue.';
 export const MESSAGE_INTROUVABLE = 'Facture introuvable.';
 export const MESSAGE_LECTURE_NON_REGLEE = 'La lecture automatique n\'est pas encore réglée.';
+export const MESSAGE_RELECTURE_RESERVEE = 'Seul l’administrateur peut relire une facture.';
 
 /** Seule voie ouverte à l'action : l'écran. */
 export const VOIES_LECTURE = Object.freeze(['navigateur']);
@@ -44,7 +46,7 @@ const ROBOT = Object.freeze({ voie: 'robot_lecture', utilisateur: UTILISATEUR_RO
 export const LECTURES_PAR_PASSAGE = 10;
 /** Nombre d'essais au plus par scan (7b.15 bis). */
 export const ESSAIS_MAX = 3;
-/** Une « lecture commencée » de moins de 8 minutes est en cours : on ne fait pas l'essai suivant (plus long que la plus longue lecture possible : contrôle 10 s + PDF 20 s + 120 s + 200 s = 5 min 50). */
+/** Une « lecture commencée » de moins de 8 minutes est en cours : on ne fait pas l'essai suivant (plus long que la plus longue lecture possible : contrôle 10 s + PDF 20 s + 120 s + 200 s + annuaire 21 s = 6 min 11). */
 export const DELAI_ESSAI_MINUTES = 8;
 /** Attente après l'essai 1, 2 puis 3 (en minutes) : une panne d'IA de quelques heures ne ferme pas la fiche en erreur (3 essais au plus, borne de la base). */
 export const ATTENTES_ESSAIS_MINUTES = Object.freeze([DELAI_ESSAI_MINUTES, 60, 360]);
@@ -58,6 +60,7 @@ export const BUDGET_ROUTINE_MS = 120_000;
  * Écran (lancement juste après « Valider » d'un courrier) : inchangé, la requête dure 120 s au plus.
  */
 export const DELAIS_IA_ROUTINE = Object.freeze({ controle: 10_000, principal: 120_000, secours: 200_000, seul: 300_000 });
+export const ANNUAIRE_ECRAN = Object.freeze({ essais: 1, delaiMs: 4_000 });
 export const DELAIS_IA_ECRAN = Object.freeze({ controle: 5_000, principal: 35_000, secours: 55_000, seul: 90_000 });
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const objetSimple = (v) => v !== null && typeof v === 'object' && !Array.isArray(v) && !Buffer.isBuffer(v);
@@ -112,12 +115,15 @@ function traduire(e) {
  *  - lireSecret(nom) : async → la clé OpenRouter (nom : nomSecretLecture(espace)), lue À L'EXÉCUTION, jamais gardée ni journalisée ;
  *  - modele : le modèle de lecture (vide = lecture refusée) ; modeleSecours ; creerClient({ cle }) : le client IA (les tests injectent un faux, jamais le vrai service) ;
  *  - maintenant, journal(evenement) : { action, statut, code, motif, dureeMs, nombres… } seulement (jamais d'identifiant, de nom de fichier ni de texte de facture).
+ *  - comptesRelecture : les comptes qui peuvent demander `relire: true` (base/relecture-facture.js) ; vide (défaut) = personne.
  * Rend `{ executer(appelant, demande), actions, routine(options), traiter, ... }`.
  */
 export function creerServiceLecture({
   lireConfiguration, ouvrirConnexion, stockage, lireSecret, modele = MODELE_LECTURE_FACTURES, modeleSecours = MODELE_SECOURS_FACTURES,
   creerClient = ({ cle }) => creerClientIA({ cle }), maintenant = Date.now, journal = () => {}, lireIdentite = null, chercherEntreprise = null,
+  comptesRelecture = [],
 }) {
+  const titulairesRelecture = Object.freeze(comptesRelecture.filter((e) => typeof e === 'string' && e.includes('@')).map((e) => e.trim().toLowerCase()));
   if (!stockage || typeof stockage.lire !== 'function') throw new TypeError('creerServiceLecture : stockage.lire est obligatoire');
   if (typeof lireSecret !== 'function') throw new TypeError('creerServiceLecture : lireSecret est obligatoire');
   const acces = creerAccesBase({ ouvrirConnexion, maintenant });
@@ -204,17 +210,24 @@ export function creerServiceLecture({
   }
 
   /**
-   * L'annuaire officiel (le contrôle « SIRET du fournisseur » le lit dans `extraction.annuaire`) : après la lecture, hors de toute transaction, une fois par numéro. Délai court (4 s) ;
-   * une panne se range « non disponible » (contrôle « non contrôlé ») : elle ne bloque rien et n'use aucun essai.
+   * L'annuaire officiel (le contrôle « SIRET du fournisseur » le lit dans `extraction.annuaire`) : après la lecture, hors de toute transaction, une fois par numéro. La routine laisse les délais de l'annuaire
+   * (10 s, deux essais) ; l'action de l'écran, tenue par les 120 s de la porte, n'en fait qu'un de 4 s. Après un premier échec, les autres numéros du PDF ne sont pas appelés (borne le temps).
+   * Une panne se range « non disponible » (contrôle « non contrôlé ») : elle ne bloque rien et n'use aucun essai.
    */
-  async function ajouterAnnuaire(lu) {
+  async function ajouterAnnuaire(lu, declencheur) {
     if (!lu.ok || typeof chercherEntreprise !== 'function') return;
     const vus = new Map();
+    const limites = declencheur === 'manuel' ? ANNUAIRE_ECRAN : undefined;
+    let enPanne = false;
     for (const { scan: s } of [lu, ...(lu.autres ?? [])]) {
       const f = s.extraction.fournisseur;
       const numero = f?.siret ?? f?.siren;
       if (!numero) continue;
-      if (!vus.has(numero)) vus.set(numero, await Promise.resolve().then(() => chercherEntreprise(numero)).catch(() => null));
+      if (!vus.has(numero)) {
+        const reponse = enPanne ? null : await Promise.resolve().then(() => chercherEntreprise(numero, limites)).catch(() => null);
+        enPanne = !reponse?.disponible;
+        vus.set(numero, reponse);
+      }
       const r = vus.get(numero);
       s.extraction.annuaire = r?.disponible
         ? { interroge: true, disponible: true, trouve: r.trouve === true, actif: r.actif ?? null, denomination: r.nom ?? null }
@@ -303,7 +316,7 @@ export function creerServiceLecture({
     if (r.etat !== 'reserve') return { resultat: r.etat };
     if (r.decidee) {
       const lu = (await lireSansIA(config, scan))?.lu;
-      if (lu?.ok && lu.autres?.length) { await ajouterAnnuaire(lu); await ecrire(config, scan, r.essai, lu, declencheur); }
+      if (lu?.ok && lu.autres?.length) { await ajouterAnnuaire(lu, declencheur); await ecrire(config, scan, r.essai, lu, declencheur); }
       return { resultat: 'decidee' };
     }
     // 2. Hors de toute transaction : le fichier, puis l'IA.
@@ -325,7 +338,7 @@ export function creerServiceLecture({
       await noterCouts(config, scan, r.essai, e.appels.slice(notes), declencheur, null);
       return { resultat: 'a_reessayer', statut: e.statut ?? null };
     }
-    await ajouterAnnuaire(lu);
+    await ajouterAnnuaire(lu, declencheur);
     const ecrit = await ecrire(config, scan, r.essai, { ...lu, appels: lu.appels.slice(notes) }, declencheur);
     return { resultat: ecrit === 'lue' && !lu.ok ? 'lue_en_erreur' : ecrit, secours: lu.secours === true };
   }
@@ -392,7 +405,10 @@ export function creerServiceLecture({
     return bilan;
   }
 
-  /** L'ACTION DE L'ÉCRAN : { action: 'achats_lancer_lecture_courrier', fiche_id }. Rend { ok: true } (rien à afficher). */
+  /**
+   * L'ACTION DE L'ÉCRAN : { action: 'achats_lancer_lecture_courrier', fiche_id }. Rend { ok: true } (rien à afficher).
+   * Avec `relire: true` (administrateur seul) : relit une facture « À valider » déjà lue pour compléter ses BL et prix imprimés ; rend { ok: true, bons }.
+   */
   async function executer(appelant, demande) {
     const debut = maintenant();
     const d = objetSimple(demande) ? demande : {};
@@ -406,14 +422,24 @@ export function creerServiceLecture({
     // Essai à blanc (04/12/2026) : REFUSÉ. Cette action ouvre quatre transactions (contrôle, réservation, écriture, coûts) et appelle une IA entre deux : un rollback n'annulerait
     // ni l'appel payant ni les étapes déjà validées. Refus avant la configuration, la base et l'IA. (La porte refuse déjà : ce service n'a pas de liste `actionsABlanc`.)
     if (appelant?.aBlanc === true) refuser(refusEssaiABlancImpossible());
-    if (!objetSimple(demande) || Object.keys(d).some((k) => k !== 'action' && k !== 'fiche_id') || typeof d.fiche_id !== 'string' || !UUID.test(d.fiche_id)) refuser(new ErreurPorte(400, 'demande_invalide', MESSAGE_DEMANDE_INVALIDE));
+    if (!objetSimple(demande) || Object.keys(d).some((k) => k !== 'action' && k !== 'fiche_id' && k !== 'relire') || (d.relire !== undefined && d.relire !== true) || typeof d.fiche_id !== 'string' || !UUID.test(d.fiche_id)) refuser(new ErreurPorte(400, 'demande_invalide', MESSAGE_DEMANDE_INVALIDE));
     const qui = typeof appelant.email === 'string' ? appelant.email.trim().toLowerCase() : '';
     if (!qui || !qui.includes('@')) refuser(new ErreurPorte(403, 'acces_refuse', MESSAGE_ACCES_REFUSE));
+    if (d.relire && !titulairesRelecture.includes(qui)) refuser(new ErreurPorte(403, 'relecture_reservee', MESSAGE_RELECTURE_RESERVEE));
     let config;
     try { config = await lireConfiguration(); } catch (e) {
       refuser(new ErreurPorte(503, e instanceof ConfigurationAbsente ? 'porte_non_branchee' : 'secret', MESSAGE_PAS_BRANCHEE));
     }
-    if (!modeleChoisi()) refuser(new ErreurPorte(503, 'lecture_non_reglee', MESSAGE_LECTURE_NON_REGLEE));
+    if (!d.relire && !modeleChoisi()) refuser(new ErreurPorte(503, 'lecture_non_reglee', MESSAGE_LECTURE_NON_REGLEE));
+
+    if (d.relire) {
+      let bilan;
+      try {
+        bilan = await relireFacture({ lireFacture, acces, robot: ROBOT, config, factureId: d.fiche_id, qui, stockage, espace: await identiteEspace(), maintenant });
+      } catch (e) { refuser(traduire(e)); }
+      noter('ok', 'relue');
+      return { ok: true, ...bilan };
+    }
 
     // 2. Le contrôle, sous la voie de l'écran : la fiche existe dans CET espace (la sécurité par ligne cache les autres) et vient de Courrier (elle a un scan « courriel:courrier »).
     let scan;

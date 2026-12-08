@@ -1,8 +1,8 @@
 // Coquille de l'OS : menu latéral repliable, thèmes sombre et clair, profil, écran de connexion.
 import { h, icone, vider, remplir, lirePreference, ecrirePreference, estTelephone, champIntelligent, ouvrirMenu } from './ui.js';
 import { MODULES } from './modules.js';
-import { blocsDuMenu, routeArriveeMenu, moduleDeRoute } from './registre.js';
-import { badgeDe, definirBadge, surBadge, texteBadge, phraseBadge, compteurDe, compteurValide, annoncerCompteur, surCompteur, texteCompteur, avecDelai, DELAI_COMPTEUR_MENU } from './badges.js';
+import { blocsDuMenu, routeArriveeMenu, moduleDeRoute, COMPTEURS_SUIVIS } from './registre.js';
+import { badgeDe, definirBadge, surBadge, texteBadge, phraseBadge, compteurDe, compteurValide, annoncerCompteur, surCompteur, texteCompteur, avecDelai, DELAI_COMPTEUR_MENU, suivreCompteurs } from './badges.js';
 import { naviguer, lien, surAdresseRemplacee, surNavigationAnnulee, estUnRemplacement } from './router.js';
 import { rendreHauteur } from './hauteur-retenue.js';
 import { creerMagasinPostes } from './postes.js';
@@ -245,6 +245,12 @@ export function monterCoquille(racine, compte, { surDeconnexion, apis = new Map(
         .catch((e) => console.warn('compteur du menu illisible', cle, e?.code ?? e?.message));
     }
   }, 0);
+  // « Courrier » et « Nouvelles factures » (registre.js, COMPTEURS_SUIVIS) : relus toutes les minutes tant que l'onglet est visible, sans rien recharger d'autre.
+  const lecturesSuivies = COMPTEURS_SUIVIS.flatMap((cle) => {
+    const lire = apis.get(entreesCompteur.find((x) => x.entree.compteur.cle === cle)?.entree.module)?.lireCompteurMenu;
+    return typeof lire === 'function' ? [[cle, () => lire(cle, { compte })]] : [];
+  });
+  const arretSuiviCompteurs = suivreCompteurs(lecturesSuivies);
   /** Met à jour la pastille et le lien d'une entrée : le lien arrive sur l'écran du badge quand il y a quelque chose à traiter, sinon sur l'entrée habituelle. */
   function majBadgeEntree({ a, entree, pastille }) {
     const n = badgeDe(entree.module);
@@ -683,5 +689,5 @@ export function monterCoquille(racine, compte, { surDeconnexion, apis = new Map(
   }
   // Un écran qui éteint le filtre de son adresse (remplacerAdresse, A21) ne recharge rien : le menu rallume quand même l'entrée de la nouvelle adresse.
   const arretRemplacement = surAdresseRemplacee((route) => activer(route));
-  return { contenu, activer, posteDeEcran: (route) => postesDeEcran.posteDeEcran(route), rechercherTout: (saisie) => chercher(saisie, { tout: true }), ouvrirDansOnglet, majClient, arreter: () => { window.removeEventListener('hashchange', surDepart); restauration?.arreter(); history.scrollRestoration = reglageDefilement; arretRemplacement(); arretAnnulation(); arretAnnulationDemande(); arretAnnulationSous(); barrePostes.arreter(); barreSousPostes.arreter(); arretsEcoutes.forEach((f) => { try { f?.(); } catch { /* déjà arrêtée */ } }); arretAffichageBadges(); for (const { entree } of entreesBadge) definirBadge(entree.module, 0); compteursVivants = false; clearTimeout(minuteurCompteurs); arretAffichageCompteurs(); for (const { entree } of entreesCompteur) annoncerCompteur(entree.compteur.cle, null); document.removeEventListener('keydown', surTouche); document.removeEventListener('keydown', surToucheTiroir); document.removeEventListener('keydown', surToucheRepli); window.removeEventListener('resize', surRedimension); surBascule.removeEventListener?.('change', majRepli); } };
+  return { contenu, activer, posteDeEcran: (route) => postesDeEcran.posteDeEcran(route), rechercherTout: (saisie) => chercher(saisie, { tout: true }), ouvrirDansOnglet, majClient, arreter: () => { window.removeEventListener('hashchange', surDepart); restauration?.arreter(); history.scrollRestoration = reglageDefilement; arretRemplacement(); arretAnnulation(); arretAnnulationDemande(); arretAnnulationSous(); barrePostes.arreter(); barreSousPostes.arreter(); arretsEcoutes.forEach((f) => { try { f?.(); } catch { /* déjà arrêtée */ } }); arretAffichageBadges(); for (const { entree } of entreesBadge) definirBadge(entree.module, 0); compteursVivants = false; clearTimeout(minuteurCompteurs); arretSuiviCompteurs(); arretAffichageCompteurs(); for (const { entree } of entreesCompteur) annoncerCompteur(entree.compteur.cle, null); document.removeEventListener('keydown', surTouche); document.removeEventListener('keydown', surToucheTiroir); document.removeEventListener('keydown', surToucheRepli); window.removeEventListener('resize', surRedimension); surBascule.removeEventListener?.('change', majRepli); } };
 }

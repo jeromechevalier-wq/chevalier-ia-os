@@ -234,7 +234,7 @@ test('T4 Liste des factures : le rappel « à valider » dit les factures caché
 /** A87 : « Poids € » part sur A (comme Articles). Les tests d'avant A87 regardent toutes les lignes : on attend le départ sur A, puis « Voir toutes les lignes ». */
 async function allerPrixTout(page) {
   await aller(page, 'prix');
-  await expect(panneau(page, 'prix').locator('[data-action="ouvrir-poids"]')).toContainText('Poids € : A');
+  await expect(panneau(page, 'prix').locator('[data-action="ouvrir-poids"]')).toContainText('Poids : Fort');
   await panneau(page, 'prix').locator('[data-action="tout-afficher"]').click();
   await expect(panneau(page, 'prix').locator('[data-role="articles"] tbody tr')).toHaveCount(4);
 }
@@ -304,8 +304,8 @@ test('13 Prix et hausses : cliquer un groupe affiche dessous ses articles (pasti
   await expect(detail.locator('.ta-prix-carte').nth(0)).toContainText('Réf. RB10');
   await expect(detail.locator('.ta-prix-carte').nth(0).locator('[data-role="chiffres"]')).toContainText('Dépense1 650 €');
   // Premier, Dernier et Variation = ceux de la courbe, en unité de référence (5 € la barre × 0,62 = 3,10 €/kg), comme la note du 100.
-  await expect(detail.locator('.ta-prix-carte').nth(0).locator('[data-role="premier"]')).toContainText('3,10 €/kg');
-  await expect(detail.locator('.ta-prix-carte').nth(0).locator('[data-role="dernier"]')).toContainText('3,72 €/kg');
+  await expect(detail.locator('.ta-prix-carte').nth(0).locator('[data-role="premier"]')).toContainText('3,10 € / kg');
+  await expect(detail.locator('.ta-prix-carte').nth(0).locator('[data-role="dernier"]')).toContainText('3,72 € / kg');
   await expect(detail.locator('.ta-prix-carte').nth(0).locator('[data-role="variation"]')).toContainText('+20');
   await expect(detail.locator('.ta-prix-carte').nth(1)).toContainText('Négoce Imaginaire');
   await expect(detail).toContainText('Ici, décocher cache seulement la courbe.');
@@ -362,7 +362,7 @@ test('F6 Prix et hausses : « Exporter » donne un article par ligne, comme avan
 
 // A87 (dessin validé par Jérôme le 30/11/2026) : les pastilles de l'écran Articles, le badge « Peu de données », les colonnes Moins cher / Plus cher / Écart.
 const pastille = (page, id) => panneau(page, 'prix').locator(`[data-role="pastilles-prix"] [data-filtre="${id}"]`);
-test('A87-1 Prix et hausses : les pastilles d’Articles (À rapprocher, ✦ Suggestions IA à valider, Rapprochés, Poids € : A ▾, ▲ Hausses seulement), dans cet ordre, avec leur nombre ; « Poids € » part sur A ; un clic allume, un second éteint ; elles se combinent', async ({ page }, info) => {
+test('A87-1 Prix et hausses : les pastilles d’Articles (À rapprocher, ✦ Suggestions IA à valider, Rapprochés, Poids : Fort ▾, ▲ Hausses seulement), dans cet ordre, avec leur nombre ; « Poids € » part sur A ; un clic allume, un second éteint ; elles se combinent', async ({ page }, info) => {
   await poserBase(page);
   await ouvrir(page);
   await aller(page, 'prix');
@@ -373,14 +373,14 @@ test('A87-1 Prix et hausses : les pastilles d’Articles (À rapprocher, ✦ Sug
   await expect(pastille(page, 'suggere').locator('svg')).toHaveCount(1); // l'étincelle, comme Articles
   // Relecture Fable 9 : « Poids € » part sur A, comme le dessin et l'écran Articles (le béton et le groupe du rond).
   const lignes = panneau(page, 'prix').locator('[data-role="articles"] tbody tr');
-  await expect(zone.locator('[data-action="ouvrir-poids"]')).toContainText('Poids € : A');
+  await expect(zone.locator('[data-action="ouvrir-poids"]')).toContainText('Poids : Fort');
   await expect(lignes).toHaveCount(2);
   // La rangée est sous la recherche (dessin : une rangée à elle).
   const r = await panneau(page, 'prix').locator('[data-role="recherche"]').boundingBox(), z = await zone.boundingBox();
   expect(z.y).toBeGreaterThan(r.y + r.height - 1);
   await capturer(page, info, 'A87-1-depart-poids-a');
   await page.getByRole('button', { name: 'Voir toutes les lignes' }).click();
-  await expect(zone.locator('[data-action="ouvrir-poids"]')).toContainText('Poids € : tous');
+  await expect(zone.locator('[data-action="ouvrir-poids"]')).toContainText('Poids : tous');
   await expect(lignes).toHaveCount(4);
   await pastille(page, 'a_rapprocher').click();
   await expect(pastille(page, 'a_rapprocher')).toHaveAttribute('aria-pressed', 'true');
@@ -399,7 +399,7 @@ test('A87-1 Prix et hausses : les pastilles d’Articles (À rapprocher, ✦ Sug
   // « Poids € » : le même menu A / B / C qu'Articles ; A garde le béton et le groupe du rond (un de ses articles est A).
   await zone.locator('[data-action="ouvrir-poids"]').click();
   await zone.locator('.poids-euros-panneau input[data-classe="A"]').check();
-  await expect(zone.locator('[data-action="ouvrir-poids"]')).toContainText('Poids € : A');
+  await expect(zone.locator('[data-action="ouvrir-poids"]')).toContainText('Poids : Fort');
   await expect(lignes).toHaveCount(2);
   await expect(zone.locator('.poids-euros-case[data-classe="A"]')).toContainText('2 articles');
   await capturer(page, info, 'A87-1-pastille-poids-a');
@@ -410,7 +410,7 @@ test('A87-1 Prix et hausses : les pastilles d’Articles (À rapprocher, ✦ Sug
   await capturer(page, info, 'A87-1-pastille-hausses');
   await page.getByRole('button', { name: 'Voir toutes les lignes' }).click();
   await expect(lignes).toHaveCount(4);
-  await expect(zone.locator('[data-action="ouvrir-poids"]')).toContainText('Poids € : tous');
+  await expect(zone.locator('[data-action="ouvrir-poids"]')).toContainText('Poids : tous');
   // Rien de perdu : recherche et filtre Fournisseur restent là.
   await expect(panneau(page, 'prix').locator('.ta-fb-item[data-filtre="fournisseur"]')).toBeVisible();
   expect(await sansDefilementHorizontal(page)).toBe(true);
@@ -543,14 +543,14 @@ test('A87-4 Prix et hausses : « Poids € » en erreur : grisé avec sa raison 
   const lignes = panneau(page, 'prix').locator('[data-role="articles"] tbody tr');
   const bouton = panneau(page, 'prix').locator('[data-action="ouvrir-poids"]');
   await expect(bouton).toHaveAttribute('aria-disabled', 'true');
-  await expect(bouton).toHaveAttribute('aria-label', /Poids € indisponible pour l’instant/);
+  await expect(bouton).toHaveAttribute('aria-label', /Poids indisponible pour l’instant/);
   await expect(lignes).toHaveCount(4); // le reste de l'écran marche, aucun filtre de poids
   const reessayer = panneau(page, 'prix').locator('[data-action="poids-reessayer"]');
   await expect(reessayer).toBeVisible();
   await capturer(page, info, 'A87-4-poids-erreur');
   await page.evaluate(() => { window.__mode = {}; });
   await reessayer.click();
-  await expect(bouton).toContainText('Poids € : A');
+  await expect(bouton).toContainText('Poids : Fort');
   await expect(bouton).toHaveAttribute('aria-disabled', 'false');
   await expect(lignes).toHaveCount(2);
 });
@@ -694,7 +694,7 @@ test('T9 cas d\'erreur : la lecture échoue : message clair et « Réessayer » 
   await page.evaluate(() => { window.__mode = {}; });
   await aller(page, 'prix');
   await page.locator('[data-etat="erreur"] [data-action="reessayer"]').click();
-  await expect(panneau(page, 'prix').locator('[data-action="ouvrir-poids"]')).toContainText('Poids € : A'); // A87 : le poids se lit après les prix, puis part sur A
+  await expect(panneau(page, 'prix').locator('[data-action="ouvrir-poids"]')).toContainText('Poids : Fort'); // A87 : le poids se lit après les prix, puis part sur A
   await expect(panneau(page, 'prix').locator('[data-role="articles"] tbody tr')).toHaveCount(2);
 });
 
@@ -1225,18 +1225,18 @@ test('C8-8 bouton « À négocier » : contour jaune, fond transparent', async (
   await capturer(page, info, 'C8-8-bouton-jaune');
 });
 
-test('C8-13 ouvert depuis le menu « Hausses de prix » : « À décider » allumée ET « Poids € : A » (le filtre posé par le menu n\'est pas un choix de la personne)', async ({ page }, info) => {
+test('C8-13 ouvert depuis le menu « Hausses de prix » : « À décider » allumée ET « Poids : Fort » (le filtre posé par le menu n\'est pas un choix de la personne)', async ({ page }, info) => {
   await poserBase(page, { c8: C8() });
   await connecter(page, undefined, { route: `${ROUTE}/hausses` });
   await expect(onglet(page, 'prix')).toHaveAttribute('aria-pressed', 'true');
   await expect(pastille(page, 'a-traiter')).toHaveAttribute('aria-pressed', 'true');
-  await expect(panneau(page, 'prix').locator('[data-action="ouvrir-poids"]')).toContainText('Poids € : A');
+  await expect(panneau(page, 'prix').locator('[data-action="ouvrir-poids"]')).toContainText('Poids : Fort');
   await expect(panneau(page, 'prix').locator('[data-role="articles"] tbody tr')).toHaveCount(1);
   await capturer(page, info, 'C8-13-menu-poids-a');
   // Un clic de la personne sur « À décider » reste son choix : l'éteindre puis la rallumer garde le Poids € choisi.
   await pastille(page, 'a-traiter').click();
   await expect(pastille(page, 'a-traiter')).toHaveAttribute('aria-pressed', 'false');
-  await expect(panneau(page, 'prix').locator('[data-action="ouvrir-poids"]')).toContainText('Poids € : A');
+  await expect(panneau(page, 'prix').locator('[data-action="ouvrir-poids"]')).toContainText('Poids : Fort');
 });
 
 test('C8-14 « ⇄ Changer de fournisseur » retiré à la demande de Jérôme (on gère des achats, pas des commandes) : deux boutons seulement ; une ancienne décision de ce type se lit toujours', async ({ page }, info) => {
@@ -1319,7 +1319,7 @@ const HAUSSES_BLOC = () => [...jeuTableauAchats(jour).v_hausses_etat,
 const modesBloc = (calcul = { lignes: CALCULS_BLOC(), detail: DETAIL_BLOC() }) => ({ c8: C8_BLOC(), lignesEnPlus: LIGNES_BLOC(), evolutionEnPlus: FICHES_BLOC(), hausses: HAUSSES_BLOC(), ...(calcul ? { calcul } : {}) });
 async function ouvrirBloc(page, { attendreCalcul = true } = {}) {
   await aller(page, 'prix');
-  await expect(panneau(page, 'prix').locator('[data-action="ouvrir-poids"]')).toContainText('Poids € : A');
+  await expect(panneau(page, 'prix').locator('[data-action="ouvrir-poids"]')).toContainText('Poids : Fort');
   await panneau(page, 'prix').locator('[data-action="tout-afficher"]').click();
   await panneau(page, 'prix').locator(`tr[data-groupe="ref:${BLOC.ref}"]`).click();
   await graphiquesPrets(page);

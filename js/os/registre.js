@@ -520,6 +520,9 @@ export const VUES_APPLI_FACTURES_BRANCHEES = false;
  *  sectionsMenu : routes regroupées en blocs du menu (une fine ligne sépare deux blocs non vides) ;
  *  ordreReglages : identifiants des sections de la page Réglages, dans l'ordre voulu (celles qui ne sont pas listées viennent à la fin).
  */
+/** Les compteurs du menu relus toutes les minutes quand l'onglet est visible (badges.js, suivreCompteurs) : « Courrier » et « Nouvelles factures » (08/12/2026). */
+export const COMPTEURS_SUIVIS = geler(['courrier.pieces-a-valider', 'achats.factures-a-examiner']);
+
 export const GROUPES_MENU = geler([
   {
     id: 'crm',

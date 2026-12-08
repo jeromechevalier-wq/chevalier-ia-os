@@ -199,7 +199,7 @@ const serviceAchatsPorte = creerServiceAchatsBase({
   lireConfiguration: creerLecteurConfiguration({ lireSecret: lecteurSecretsPorte }),
   ouvrirConnexion: ouvreurPorte,
   estCompteAutorise: (email) => emailDans(comptesAutorises, email, 'minuscules'),
-  chercherEntreprise: creerChercheurEntreprise(), // A49 : pré-remplissage de « + Fournisseur » (annuaire officiel ; muet = rien de pré-rempli)
+  chercherEntreprise: creerChercheurEntreprise({ origine: 'saisie' }), // A49 : pré-remplissage de « + Fournisseur » (annuaire officiel ; muet = rien de pré-rempli)
   comptesEssai: COMPTES_BASE, // A41 : la case « fournisseur d'essai » (le compte de Jérôme seul, voie de l'écran)
   journal: (e) => process.stdout.write(`${ligneDeJournalAchatsBase(e)}\n`),
 });
@@ -230,7 +230,8 @@ const serviceLecturePorte = creerServiceLecture({
   stockage: creerStockageGcs(),
   lireSecret: lecteurSecretsPorte,
   lireIdentite: () => lireIdentiteAchats(donnees),
-  chercherEntreprise: creerChercheurEntreprise(), // contrôle « SIRET du fournisseur » : l'annuaire officiel, rangé avec la lecture
+  chercherEntreprise: creerChercheurEntreprise({ origine: 'lecture' }), // contrôle « SIRET du fournisseur » : l'annuaire officiel, rangé avec la lecture
+  comptesRelecture: COMPTES_BASE, // « relire: true » (base/relecture-facture.js, migration 070) : le compte de Jérôme seul, par l'écran
   journal: (e) => process.stdout.write(`${ligneDeJournalLecture(e)}\n`),
 });
 // Routine : TOUTES LES 2 MINUTES (07/12/2026 : « + Facture » passe par elle, elle ne coûte qu'une requête quand il n'y a rien ; « toutes les heures » avant), au plus 10 factures par passage, les plus anciennes d'abord. Sans base, sans les tables de la 058, sans modèle choisi ou sans facture à lire : elle finit sans erreur

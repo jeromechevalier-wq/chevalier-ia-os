@@ -48,7 +48,7 @@ export function creerPreferencesListe({ typeListe, colonnes, etatValide, nomsFou
 
   const ids = () => {
     if (!active) return colonnesDeVueFournie(colonnes, { choixListe, parVue }, vueFournie());
-    return active.choix ? colonnesVisibles(colonnes, active.choix) : defautDeLaVue(colonnes, vueFournie());
+    return active.choix ? colonnesVisibles(colonnes, active.choix, vueFournie()) : defautDeLaVue(colonnes, vueFournie());
   };
   const bouton = boutonColonnes({ auClic: () => { void ouvrirColonnes(); } });
 

@@ -24,7 +24,7 @@ export function ligneNeg(x) {
     reference_decision_id: 'ref-1', ...x,
   };
 }
-const NOTE_LONGUE = 'Valable pour 10 palettes par commande, livraison franco à partir de 3 palettes, prix garanti jusqu’à la fin du trimestre, à revoir avec le commercial en janvier si le volume baisse.';
+const NOTE_LONGUE = 'Valable pour 10 palettes par commande, livraison franco à partir de 3 palettes, prix garanti jusqu’à la fin du trimestre, à revoir avec le commercial en janvier si le volume baisse. Les livraisons se font sur rendez-vous, le matin uniquement, avec un préavis de quarante-huit heures ouvrées.';
 /** Six négociations : une négociée (Ciment), deux à négocier (Sable avec facture d'origine, Gravier sans rapprochement ni prix de référence), une « À négocier » de v_negociations déjà contactée (Béton : « En discussion » dans v_discussions), une refusée (Enduit), une terminée (Gravillon). */
 export const jeuNegociations = () => [
   ligneNeg({ decision_id: 'dn-ciment', article_fournisseur_id: 'art-ciment', designation: 'Ciment CEM II 35 kg', fournisseur_id: 'f-aciers', fournisseur: 'Aciers Essai SAS', etat: 'negociee', resultat: 'obtenu', prix_obtenu: 95, saisi_par: 'gestion@exemple.fr',

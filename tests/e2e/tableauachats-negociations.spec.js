@@ -26,7 +26,7 @@ function ligneNeg(x) {
     reference_decision_id: 'ref-1', ...x,
   };
 }
-const NOTE_LONGUE = 'Valable pour 10 palettes par commande, livraison franco à partir de 3 palettes, prix garanti jusqu’à la fin du trimestre, à revoir avec le commercial en janvier si le volume baisse.';
+const NOTE_LONGUE = 'Valable pour 10 palettes par commande, livraison franco à partir de 3 palettes, prix garanti jusqu’à la fin du trimestre, à revoir avec le commercial en janvier si le volume baisse. Les livraisons se font sur rendez-vous, le matin uniquement, avec un préavis de quarante-huit heures ouvrées.';
 /** Six négociations : une négociée (Ciment), deux à négocier (Sable avec facture d'origine, Gravier sans rapprochement ni prix de référence), une « À négocier » de v_negociations déjà contactée (Béton : « En discussion » dans v_discussions), une refusée (Enduit), une terminée (Gravillon). */
 const jeuNegociations = () => [
   ligneNeg({ decision_id: 'dn-ciment', article_fournisseur_id: 'art-ciment', designation: 'Ciment CEM II 35 kg', fournisseur_id: 'f-aciers', fournisseur: 'Aciers Essai SAS', etat: 'negociee', resultat: 'obtenu', prix_obtenu: 95, saisi_par: 'gestion@exemple.fr',
@@ -276,7 +276,7 @@ test('A3 colonnes (ordre validé) : Article, Fourn., Prix de réf., Prix factur�
   await expect(facture).toHaveAttribute('href', /achatsfactures\/examiner\/fa2001$/);
   await expect(ligne(page, 'dn-gravier').locator('[data-role="neg-facture"]')).toHaveCount(0);
   // Prix de référence et somme remboursée : la valeur, ou « – ⓘ » avec sa raison (jamais une case vide).
-  expect(await texteVisible(ligne(page, 'dn-sable').locator('td[data-role="prix-reference"]'))).toBe('36,00 €');
+  expect(await texteVisible(ligne(page, 'dn-sable').locator('td[data-role="prix-reference"]'))).toBe('36,00 € / tonne');
   expect(await texteVisible(ligne(page, 'dn-ciment').locator('td[data-role="somme-remboursee"]'))).toBe('50,00 €');
   await attendreManque(ligne(page, 'dn-gravier').locator('td[data-role="prix-reference"]'), BULLES.prixReference);
   await attendreManque(ligne(page, 'dn-sable').locator('td[data-role="somme-remboursee"]'), BULLES.pasEncore);
@@ -980,7 +980,7 @@ test('E13 l\'accord valable jusqu\'au une date passée n\'est qu\'une informatio
   await expect(g.locator('[data-role="neg-pastille"]')).toHaveText('Terminé');
   await expect(g.locator('[data-role="neg-pastille"]')).toHaveClass(/ta-hausse-acceptee/);
   const d = jour(-7);
-  expect(await propre(g.locator('[data-role="prix-obtenu"]'))).toBe(`99,00 € accord valable jusqu’au ${d.slice(8, 10)}/${d.slice(5, 7)}/${d.slice(0, 4)}`);
+  expect(await propre(g.locator('[data-role="prix-obtenu"]'))).toBe(`99,00 € / palette accord valable jusqu’au ${d.slice(8, 10)}/${d.slice(5, 7)}/${d.slice(0, 4)}`);
   await expect(g.locator('[data-role="en-jeu"]')).toHaveAttribute('data-genre', 'economies');
   expect(await propre(g.locator('[data-role="en-jeu"]'))).toBe('≈ 480 € économies');
   await g.scrollIntoViewIfNeeded();
@@ -1239,11 +1239,11 @@ test('R7 colonne « Prix de réf. » de la table : l’accord montre le prix con
   await poserBase(page);
   await ouvrirEcran(page);
   const cellule = (id) => ligne(page, id).locator('td[data-role="prix-reference"]');
-  expect(await propre(cellule('dn-ciment'))).toBe('95,00 € avant : 100,00 €');
-  await expect(cellule('dn-ciment').locator('[data-role="prix-reference-avant"]')).toHaveText('avant : 100,00 €');
-  expect(await propre(cellule('dn-sable'))).toBe('36,00 €');
+  expect(await propre(cellule('dn-ciment'))).toBe('95,00 € / palette avant : 100,00 € / palette');
+  await expect(cellule('dn-ciment').locator('[data-role="prix-reference-avant"]')).toHaveText('avant : 100,00 € / palette');
+  expect(await propre(cellule('dn-sable'))).toBe('36,00 € / tonne');
   await expect(cellule('dn-sable').locator('[data-role="prix-reference-avant"]')).toHaveCount(0);
-  expect(await propre(cellule('dn-discute'))).toBe('80,00 €');
+  expect(await propre(cellule('dn-discute'))).toBe('80,00 € / palette');
   await attendreManque(cellule('dn-gravier'), 'Pas encore de prix de référence : aucun prix n’a été accepté ni convenu pour cet article.');
   await capturer(page, info, 'R7-prix-reference-actuel');
   await ligne(page, 'dn-sable').locator('[data-action="contacter-fournisseur"]').click();
@@ -1379,7 +1379,8 @@ test('NS2 « Garder la note » sans note (ou des espaces seuls) : « Écris la n
 });
 
 test('NS3 la note de suivi se montre sous l’état de la ligne (3 lignes au plus, « voir tout » sous le texte coupé, texte entier dans la ligne ouverte), sur la carte de Prix et hausses (une ligne grise « Note : … ») ; rien dès qu’un résultat existe', async ({ page }, info) => {
-  const suivis = [{ ...SUIVI_SABLE, note_suivi: NOTE_LONGUE }, { ...SUIVI_SABLE, decision_id: 'dn-ciment', article_fournisseur_id: 'art-ciment', note_suivi: 'ancienne note, avant l’accord' }];
+  const NOTE_TRES_LONGUE = `${NOTE_LONGUE} ${NOTE_LONGUE} ${NOTE_LONGUE}`; // coupée à 3 lignes quelle que soit la largeur des colonnes (le prix dit son unité : elles se répartissent autrement)
+  const suivis = [{ ...SUIVI_SABLE, note_suivi: NOTE_TRES_LONGUE }, { ...SUIVI_SABLE, decision_id: 'dn-ciment', article_fournisseur_id: 'art-ciment', note_suivi: 'ancienne note, avant l’accord' }];
   await poserBase(page, { suivis });
   await ouvrirEcran(page);
   const note = ligne(page, 'dn-sable').locator('[data-role="note-suivi"]');

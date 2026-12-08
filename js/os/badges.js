@@ -78,3 +78,39 @@ export async function avecDelai(lire, ms) {
   const trop = new Promise((r) => { minuteur = setTimeout(() => r(null), ms); });
   try { return await Promise.race([lire(), trop]); } finally { clearTimeout(minuteur); }
 }
+
+// ---------------------------------------------------------------- compteurs relus pendant que la page reste ouverte (08/12/2026)
+export const INTERVALLE_COMPTEURS_MS = 60_000;
+
+/**
+ * Relit les compteurs suivis toutes les minutes quand l'onglet est visible, et au retour sur l'onglet ; rien quand il est caché (aucun minuteur ne tourne).
+ * `lectures` : [[cle, () => Promise<nombre>]]. Une lecture en échec ou trop lente garde le nombre affiché ; un nombre annoncé par un écran pendant la lecture
+ * l'emporte sur la réponse (plus ancienne). Renvoie la fonction qui arrête tout.
+ */
+export function suivreCompteurs(lectures, { doc = document, intervalle = INTERVALLE_COMPTEURS_MS, poser = (f, ms) => setInterval(f, ms), retirer = (m) => clearInterval(m), delai = DELAI_COMPTEUR_MENU } = {}) {
+  let minuteur = null;
+  let vivant = true;
+  const enCours = new Set();
+  const relire = () => {
+    for (const [cle, lire] of lectures) {
+      if (enCours.has(cle)) continue;
+      enCours.add(cle);
+      const avant = compteurDe(cle);
+      avecDelai(lire, delai)
+        .then((n) => { if (vivant && compteurValide(n) !== null && compteurDe(cle) === avant) annoncerCompteur(cle, n); })
+        .catch(() => {}) // silencieux : le nombre affiché reste
+        .finally(() => enCours.delete(cle));
+    }
+  };
+  const stopper = () => { if (minuteur !== null) retirer(minuteur); minuteur = null; };
+  const lancer = () => { if (minuteur === null) minuteur = poser(relire, intervalle); };
+  const surVisibilite = () => {
+    if (doc.visibilityState === 'hidden') { stopper(); return; }
+    relire();
+    lancer();
+  };
+  if (!lectures.length) return () => {};
+  doc.addEventListener('visibilitychange', surVisibilite);
+  if (doc.visibilityState !== 'hidden') lancer();
+  return () => { vivant = false; stopper(); doc.removeEventListener('visibilitychange', surVisibilite); };
+}
