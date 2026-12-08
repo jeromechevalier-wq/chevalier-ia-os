@@ -291,7 +291,7 @@ export const TEXTE_VIDE_NEGOCIATION = 'Aucun fournisseur à décider, à négoci
 export const TEXTE_VOIR_TOUS = 'Voir tous les fournisseurs';
 export const TEXTE_EXPORT_ATTENTE_NEGOCIATIONS = 'Les négociations sont en cours de lecture : l’export sera possible dans un instant.';
 export const TEXTE_NEGOCIATIONS_EN_LECTURE = 'Négociations en cours de lecture';
-export const TEXTE_INFO_NEGOCIATION = 'Articles de ce fournisseur par statut : à décider (hausse de prix sans décision, articles « Poids € A » seulement), à négocier, en négociation (fournisseur contacté) ou terminé.';
+export const TEXTE_INFO_NEGOCIATION = 'Articles de ce fournisseur par statut : à décider (hausse de prix sans décision, articles au poids « Fort » seulement), à négocier, en négociation (fournisseur contacté) ou terminé.';
 export const BULLES_NEGOCIATION = Object.freeze({
   aucune: 'Aucun article à décider, à négocier, en négociation ou terminé chez ce fournisseur.',
   echec: 'Pas disponible pour l’instant : les négociations n’ont pas pu être lues.',

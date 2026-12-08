@@ -45,7 +45,7 @@ const COLONNES = [
 export const TEXTE_ETATS_INDISPONIBLES = 'État des rapprochements indisponible pour l’instant : clique sur « Actualiser ».';
 /** A87 (relecture Fable 2) : chaque plafond de lecture est dit avec ce qu'il touche. */
 export const TEXTE_ETATS_TRONQUES = 'L’état des rapprochements n’a pas pu être lu en entier : les nombres et le contenu des pastilles « À rapprocher », « Suggestions IA à valider » et « Rapprochés » peuvent être incomplets.';
-export const TEXTE_POIDS_TRONQUE = 'Le « Poids € » n’a pas pu être lu en entier : des articles sont comptés en C par défaut.';
+export const TEXTE_POIDS_TRONQUE = 'Le « Poids » n’a pas pu être lu en entier : des articles sont comptés « Faible » par défaut.';
 /** Raison des cases vides « Plus cher » / « Écart » (relecture Fable 7). */
 export const RAISONS_VIDE = {
   seul: 'Un seul prix : rien à comparer.',
@@ -494,7 +494,7 @@ export function rendrePrix(ctx, donnees, filtres) {
   'En discussion', nombreDiscussion);
   // Plan C8 (dessin validé, point 1) : « À décider N » juste après « Hausses seulement » (le menu « Hausses de prix » l'allume) ; cachée si la vue est illisible.
   const nombreTraiter = h('span', { class: 'filtre-rapide-nombre' }, '0');
-  const puceTraiter = h('button', { type: 'button', class: 'filtre-rapide', dataset: { filtre: 'a-traiter', role: 'a-traiter' }, title: 'Ne garder que les hausses à décider (Poids € A, sans décision à jour) : le nombre du menu « Hausses de prix »',
+  const puceTraiter = h('button', { type: 'button', class: 'filtre-rapide', dataset: { filtre: 'a-traiter', role: 'a-traiter' }, title: 'Ne garder que les hausses à décider (poids fort, sans décision à jour) : le nombre du menu « Hausses de prix »',
     onclick: () => { etat.traiter = !etat.traiter; etat.traiterParLeMenu = false; etat.page = 0; ctx.surATraiter?.(etat.traiter); dessiner(false); } },
   'À décider', nombreTraiter);
   /** Le compteur suit les décisions prises sur les cartes sans redessiner la liste ; la pastille se cache s'il n'y a rien « À négocier » (et qu'elle n'est pas active). */

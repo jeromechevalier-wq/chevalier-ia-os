@@ -1,4 +1,4 @@
-// Prix d'article avec son unité, partout pareil (décision de Jérôme du 07/12/2026) + ⓘ des pastilles A, B, C du « Poids € ».
+// Prix d'article avec son unité, partout pareil (décision de Jérôme du 07/12/2026) + ⓘ de la colonne « Poids ».
 // U1 la table des unités ; U2 la fonction texte ; U3 les écrans passent par la fonction commune ; U4 l'ⓘ de « Acheté » ; U5 les exports ne changent pas.
 import { test, describe } from 'node:test';
 import assert from 'node:assert/strict';
@@ -58,11 +58,11 @@ describe('U3 chaque écran passe par la fonction commune', () => {
 
 describe('U4 l’ⓘ de l’en-tête « Acheté »', () => {
   test('U4 le texte dit A, B et C avec les seuils de la base (80 %, puis 15 % de plus)', () => {
-    assert.equal(TEXTE_POIDS_CLASSES, 'A : les articles qui font ensemble 80 % de tes achats. B : les 15 % suivants. C : le reste.');
+    assert.equal(TEXTE_POIDS_CLASSES, 'Fort : les premiers 80 % de tes achats. Moyen : les 15 % suivants. Faible : les 5 % restants et les articles sans achat.');
     const sql = lire('outils/base/migrations/035_poids_et_sans_equivalent.sql');
     assert.ok(sql.includes('0.8 - 0.0000001') && sql.includes('0.95 - 0.0000001'));
   });
-  test('U4 la liste branche l’ⓘ sur la colonne « Acheté »', () => assert.match(lire('js/modules/achatsarticles/ecran.js'), /c\.id === 'achete' \? iconeInfo\(TEXTE_POIDS_CLASSES/));
+  test('U4 la liste branche l’ⓘ sur la colonne « Poids »', () => assert.match(lire('js/modules/achatsarticles/ecran.js'), /c\.id === 'poids' \? iconeInfo\(TEXTE_POIDS_CLASSES/));
 });
 
 describe('U5 les exports gardent l’unité brute', () => {

@@ -202,11 +202,11 @@ test('cas d’erreur : surcoûts illisibles : le bandeau, « – ⓘ » partout,
   await capturer(page, 'E-surcouts-illisibles');
 });
 
-test('classes mélangées : « Poids € : A » de départ montre l’article interne entier, la classe B grisée « hors filtre » ; le cocher la montre ; l’export ne la prend pas', async ({ page }) => {
+test('classes mélangées : « Poids : Fort » de départ montre l’article interne entier, la classe B grisée « hors filtre » ; le cocher la montre ; l’export ne la prend pas', async ({ page }) => {
   const tables = TABLES();
   tables.v_td_articles_poids.find((p) => p.article_fournisseur_id === 'a2').poids = 'B';
   await ouvrir(page, { tables });
-  await expect(page.locator('[data-filtre="poids"], .filtre-rapide, button', { hasText: 'Poids € : A' }).first()).toBeVisible();
+  await expect(page.locator('[data-filtre="poids"], .filtre-rapide, button', { hasText: 'Poids : Fort' }).first()).toBeVisible();
   await expect(article(page, 'a2')).toHaveCount(0); // replié
   await groupe(page, 'r1').locator('input[type=checkbox]').check();
   await expect(article(page, 'a2')).toBeVisible(); // jamais cochée sans être vue
@@ -249,12 +249,3 @@ test('U6 un prix dit son unité : « 10,00 € / unité » sur un article valid�
   await capturer(page, 'U6-prix-unite');
 });
 
-test('U7 un ⓘ sur l’en-tête « Acheté » explique les pastilles A, B, C', async ({ page }) => {
-  await ouvrir(page);
-  const info = page.locator('th[data-colonne="achete"] button.bouton-info');
-  await expect(info).toHaveCount(1);
-  await info.click();
-  await expect(page.locator('th[data-colonne="achete"] [data-role="info-poids"]')).toHaveText('A : les articles qui font ensemble 80 % de tes achats. B : les 15 % suivants. C : le reste.');
-  await expect(page.locator('th[data-colonne="achete"] button[data-action="filtrer-colonne"]')).toHaveCount(1); // l'entonnoir reste là
-  await capturer(page, 'U7-info-poids');
-});

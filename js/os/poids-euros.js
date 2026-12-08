@@ -1,28 +1,32 @@
-// « Poids € » (A75, décision de Jérôme du 30/11/2026) : la classe A / B / C de chaque ligne d'une table selon ce qu'elle pèse en euros (Pareto).
+// « Poids » (A75, décision du 30/11/2026) : la classe A / B / C de chaque ligne d'une table selon ce qu'elle pèse en euros (Pareto).
 // A = les lignes qui font les premiers 80 % du montant, B = les 15 % suivants, C = les 5 % restants et les lignes à 0 €. Le calcul vit dans la base
 // (fonction `classe_poids` et vues `v_td_…_poids`) ; ce fichier ne fait que l'afficher et filtrer. Réutilisable par toute table (Articles d'abord).
-// Fonctions pures (testées dans tests/poids-euros.test.js) et le composant de la barre « Poids € : A ▾ ».
+// Fonctions pures (testées dans tests/poids-euros.test.js) et le composant de la barre « Poids : Fort ▾ ».
+// À l'écran, les classes se disent en mots (A = « Fort », B = « Moyen », C = « Faible », décision du 08/12/2026) ; la base, le serveur, les adresses et les vues enregistrées gardent A, B, C.
 import { h, icone, iconeInfo, remplir } from './ui.js';
+import { MOTS_POIDS } from '../modules/achatscommun/vues-communes.js';
 import { periodeAchats } from '../modules/achatscommun/periode.js';
+
+export { MOTS_POIDS };
 
 /** Les trois classes, de la plus lourde à la plus légère. */
 export const CLASSES_POIDS = Object.freeze(['A', 'B', 'C']);
 
 /** Phrase grise d'explication de chaque classe (sous sa case). Plan C8 (044) : la période vient du réglage de l'espace (12 ou 24 mois), jamais écrite en dur. */
 export const EXPLICATIONS_POIDS = Object.freeze({
-  get A() { return `A : les articles qui font les premiers 80 % de tes achats en euros sur ${periodeAchats()} mois`; },
-  B: 'B : les 15 % suivants',
-  C: 'C : les 5 % restants et les articles sans achat',
+  get A() { return `Les articles qui font les premiers 80 % de tes achats en euros sur ${periodeAchats()} mois`; },
+  B: 'Les 15 % suivants',
+  C: 'Les 5 % restants et les articles sans achat',
 });
 
 /** Raison affichée sous la liste grisée quand la base ne sait pas encore calculer le poids (règle du 28/11 : option sans effet = grisée avec sa raison). */
 export const TEXTE_POIDS_INDISPONIBLE = 'Pas encore possible avec cette base.';
+/** Bulle de l'en-tête de la colonne « Poids » (seuils : classe_poids, migration 035). */
+export const TEXTE_POIDS_CLASSES = 'Fort : les premiers 80 % de tes achats. Moyen : les 15 % suivants. Faible : les 5 % restants et les articles sans achat.';
 /** Raison quand la vue existe mais que sa lecture a échoué (délai dépassé, base occupée, réseau) : on peut réessayer. */
-/** Bulle de l'en-tête « Acheté » : ce que veulent dire les pastilles A, B, C (seuils : classe_poids, migration 035 ; période : celle de l'en-tête). */
-export const TEXTE_POIDS_CLASSES = 'A : les articles qui font ensemble 80 % de tes achats. B : les 15 % suivants. C : le reste.';
-export const TEXTE_POIDS_ERREUR = 'Poids € indisponible pour l’instant';
+export const TEXTE_POIDS_ERREUR = 'Poids indisponible pour l’instant';
 /** Texte du bouton pendant que la base calcule le poids (la liste est déjà affichée). */
-export const TEXTE_POIDS_CALCUL = 'Poids € : calcul…';
+export const TEXTE_POIDS_CALCUL = 'Poids : calcul…';
 
 /** Nombre de lignes de chaque classe : `classes` = liste de 'A' | 'B' | 'C' (une valeur inconnue ou absente est ignorée). */
 export function comptesPoids(classes) {
@@ -34,10 +38,10 @@ export function comptesPoids(classes) {
 /** La ligne de classe `classe` passe-t-elle le choix ? Rien de coché = tout passe. */
 export const passePoids = (classe, choisis) => !(choisis?.length) || choisis.includes(classe);
 
-/** Texte du bouton fermé : « Poids € : tous », « Poids € : A », « Poids € : A, B » (toujours dans l'ordre A, B, C). */
+/** Texte du bouton fermé : « Poids : tous », « Poids : Fort », « Poids : Fort, Moyen » (toujours dans cet ordre). */
 export function texteComboPoids(choisis) {
   const c = CLASSES_POIDS.filter((x) => (choisis ?? []).includes(x));
-  return `Poids € : ${c.length === 0 || c.length === CLASSES_POIDS.length ? 'tous' : c.join(', ')}`;
+  return `Poids : ${c.length === 0 || c.length === CLASSES_POIDS.length ? 'tous' : c.map((x) => MOTS_POIDS[x]).join(', ')}`;
 }
 
 /** Choix de départ (premier chargement) : A seulement s'il y a des articles A ; sinon rien de coché (tous les articles). */
@@ -48,11 +52,11 @@ const texteNombre = (n) => `${n} article${n > 1 ? 's' : ''}`;
 let numero = 0;
 
 /**
- * Liste « Poids € » de la barre : un bouton « Poids € : A ▾ » qui ouvre un petit panneau avec trois cases (A, B, C : nombre + explication grise),
- * et rien d'autre (30/11/2026, Jérôme : plus de « Tout cocher » ni de « Revenir à A »). Chaque case agit tout de suite (pas d'« Appliquer ») ; Échap ou un clic dehors referme.
+ * Liste « Poids » de la barre : un bouton « Poids : Fort ▾ » qui ouvre un petit panneau avec trois cases (Fort, Moyen, Faible : nombre + explication grise),
+ * et rien d'autre (30/11/2026, Jérôme : plus de « Tout cocher » ni de « Revenir à Fort »). Chaque case agit tout de suite (pas d'« Appliquer ») ; Échap ou un clic dehors referme.
  * `desactive` : liste grisée (aria-disabled) avec `raison` dans une icône ⓘ juste à côté (30/11/2026 : plus de ligne dessous, qui décalait la barre) ; le bouton ne s'ouvre pas.
  * `reessayer` (fonction) : un petit bouton « Réessayer » juste après l'icône ⓘ, sur la même ligne.
- * `enCours` : la base calcule encore le poids : le bouton dit « Poids € : calcul… », grisé, sans icône ⓘ (rien ne bouge quand le poids arrive).
+ * `enCours` : la base calcule encore le poids : le bouton dit « Poids : calcul… », grisé, sans icône ⓘ (rien ne bouge quand le poids arrive).
  * Renvoie { element, maj({ choisis, comptes, desactive, raison, enCours, reessayer }) } : `maj` ne recrée rien (le focus reste où il est).
  */
 export function comboPoids({ choisis = [], comptes = { A: 0, B: 0, C: 0 }, surChange = () => {}, desactive = false, raison = TEXTE_POIDS_INDISPONIBLE, enCours = false, reessayer = null } = {}) {
@@ -64,8 +68,8 @@ export function comboPoids({ choisis = [], comptes = { A: 0, B: 0, C: 0 }, surCh
   const cases = Object.fromEntries(CLASSES_POIDS.map((c) => [c, h('input', { type: 'checkbox', dataset: { classe: c }, onchange: (e) => choisir(c, e.target.checked) })]));
   const nombres = Object.fromEntries(CLASSES_POIDS.map((c) => [c, h('span', { class: 'poids-euros-nombre' })]));
   const lignes = CLASSES_POIDS.map((c) => h('label', { class: 'case poids-euros-case', dataset: { classe: c } }, cases[c],
-    h('span', { class: 'poids-euros-libelle' }, h('span', {}, h('b', {}, c), ' · ', nombres[c]), h('span', { class: 'poids-euros-explication' }, EXPLICATIONS_POIDS[c]))));
-  const panneau = h('div', { class: 'poids-euros-panneau', id, role: 'group', 'aria-label': 'Poids € : classes affichées', hidden: true },
+    h('span', { class: 'poids-euros-libelle' }, h('span', {}, h('b', {}, MOTS_POIDS[c]), ' · ', nombres[c]), h('span', { class: 'poids-euros-explication' }, EXPLICATIONS_POIDS[c]))));
+  const panneau = h('div', { class: 'poids-euros-panneau', id, role: 'group', 'aria-label': 'Poids : classes affichées', hidden: true },
     lignes);
   const boutonReessayer = h('button', { type: 'button', class: 'bouton bouton-discret bouton-petit poids-euros-reessayer', dataset: { action: 'poids-reessayer' },
     onclick: () => { if (typeof etat.reessayer === 'function') etat.reessayer(); } }, 'Réessayer');
@@ -114,7 +118,7 @@ export function comboPoids({ choisis = [], comptes = { A: 0, B: 0, C: 0 }, surCh
     const avecReessayer = avecRaison && typeof etat.reessayer === 'function';
     raisonEl.hidden = !avecRaison;
     const cle = avecRaison ? `${etat.raison}|${avecReessayer ? 'reessayer' : ''}` : null;
-    if (cle !== raisonMontree) { raisonMontree = cle; remplir(raisonEl, avecRaison ? iconeInfo(etat.raison, 'Poids €') : null, avecReessayer ? boutonReessayer : null); }
+    if (cle !== raisonMontree) { raisonMontree = cle; remplir(raisonEl, avecRaison ? iconeInfo(etat.raison, 'Poids') : null, avecReessayer ? boutonReessayer : null); }
     if (grise && !panneau.hidden) fermer();
   }
   function maj(n = {}) {

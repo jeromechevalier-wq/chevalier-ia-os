@@ -15,7 +15,7 @@ const ids = (l) => l.map((x) => x.article.id);
 
 test('les deux vues fournies et leurs colonnes', () => {
   assert.deepEqual(VUES_ARTICLES.map((v) => [v.nom, v.colonnes]), [
-    ['Articles', ['article', 'fournisseur', 'prix', 'achete', 'surcout', 'rapprochement']],
+    ['Articles', ['article', 'fournisseur', 'prix', 'achete', 'poids', 'surcout', 'rapprochement']],
     ['Négociations', ['article', 'fournisseur', 'prix', 'negociation', 'nouvelles', 'hausse']],
   ]);
 });

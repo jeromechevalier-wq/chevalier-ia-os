@@ -25,7 +25,7 @@ describe('P9.1 les 5 vues fournies', () => {
     assert.equal(VUES_HAUSSES[0].nom, MOTS_ETATS.a_traiter);
     assert.equal(VUES_HAUSSES[2].nom, MOTS_ETATS.a_negocier);
     for (const v of VUES_HAUSSES) { assert.equal(v.typeListe, 'hausse'); assert.equal(v.origine, 'fournie'); assert.equal(v.tri, null); assert.ok(Object.isFrozen(v)); assert.ok(!/dev|hausses/.test(v.id)); }
-    assert.equal(texteCriteres('a-traiter'), 'hausses à décider (Poids € A, sans décision à jour)');
+    assert.equal(texteCriteres('a-traiter'), 'hausses à décider (poids fort, sans décision à jour)');
     assert.equal(texteCriteres('a-negocier'), 'hausses à négocier (fournisseur pas encore contacté)');
     assert.equal(texteCriteres('en-discussion'), 'hausses en discussion (fournisseur contacté, réponse attendue)');
     assert.equal(texteCriteres('tous'), 'tous les prix');
@@ -76,14 +76,14 @@ describe('P9.2 idsDeLaVue', () => {
 
 describe('P9.3 la phrase', () => {
   const base = { vue: 'a-traiter', articles: 2, groupes: 1, tri: { critere: 'depense', sens: 'desc' }, filtresAjoutes: etatInitial().filtresAjoutes, recherche: '', lignesVue: 2 };
-  const T = 'trié par Dépense ↓ · vue : hausses à décider (Poids € A, sans décision à jour)';
+  const T = 'trié par Dépense ↓ · vue : hausses à décider (poids fort, sans décision à jour)';
   test('P9.3 chaînes exactes', () => {
     assert.equal(phraseHausses(base).texte, `2 articles fournisseurs dans 1 article interne · ${T}`);
     assert.equal(phraseHausses({ ...base, articles: 1 }).texte, `1 article fournisseur dans 1 article interne · ${T}`);
     assert.equal(phraseHausses({ ...base, articles: 3, groupes: 2 }).texte, `3 articles fournisseurs dans 2 articles internes · ${T}`);
     assert.match(phraseHausses({ ...base, tri: { critere: 'depense', sens: 'asc' } }).texte, /Dépense ↑/);
     const f = { ...base.filtresAjoutes, hausses: true, poids: ['A'] };
-    assert.equal(phraseHausses({ ...base, filtresAjoutes: f }).texte, `2 articles fournisseurs dans 1 article interne · ${T} + ton filtre : Poids € = A · Hausses seulement`);
+    assert.equal(phraseHausses({ ...base, filtresAjoutes: f }).texte, `2 articles fournisseurs dans 1 article interne · ${T} + ton filtre : Poids = Fort · Hausses seulement`);
     const g = { ...base.filtresAjoutes, fournisseurs: ['Aciers', 'Béton'], etat: 'a_rapprocher', discussion: true };
     assert.match(phraseHausses({ ...base, filtresAjoutes: g }).texte, /ton filtre : Fournisseur = Aciers, Béton · À rapprocher · En discussion$/);
     assert.equal(phraseHausses({ ...base, articles: 0, groupes: 0, lignesVue: 0 }).texte, '0 ✓ · Rien à décider : aucune hausse n’attend de décision.');

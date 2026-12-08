@@ -296,7 +296,7 @@ export function construireListe(articles, rapprochements, references, stats, poi
  * rendent toujours « — » quand la valeur manque (elles servent aussi au tri et à l'export) ; c'est l'écran qui montre « – ⓘ » à la place (achatscommun/donnee-manquante.js).
  */
 export const BULLES_ARTICLES = Object.freeze({
-  acheteErreur: 'Pas disponible pour l’instant : le « Poids € » n’a pas pu être lu.',
+  acheteErreur: 'Pas disponible pour l’instant : le « Poids » n’a pas pu être lu.',
   prix: 'Pas encore de prix : aucune ligne de facture acceptée pour cet article.',
   prixGroupe: 'Pas encore de prix : aucune ligne de facture acceptée pour les articles fournisseurs de cet article interne.',
 })
@@ -311,6 +311,8 @@ export function manqueAchete(etatPoids, raisonAbsent) {
 /** A75 : poids d'un article absent de la vue (aucun achat sur la période). */
 export const POIDS_VIDE = Object.freeze({ achete: 0, nbFactures: 0, classe: 'C' })
 /** A75 : montant acheté d'une ligne pour le tri (un poids absent ou indisponible compte pour 0 : jamais de NaN). */
+/** Rang d'une classe de poids pour le tri : A (« Fort ») avant B avant C ; null sans classe. */
+export const rangPoids = (classe) => (classe === 'A' ? 0 : classe === 'B' ? 1 : classe === 'C' ? 2 : null)
 const acheteDe = (x) => (Number.isFinite(x?.poids?.achete) ? x.poids.achete : 0)
 /** A75 : cellule « Acheté (12 mois) » : « 1 234,56 € · 3 fact. », « · 1 fact. », « 0,00 € » sans achat, « — » si indisponible. */
 export function texteAchete(x) {
@@ -360,6 +362,7 @@ export function colonneFiltreeArticle(c, colonne, parAssociation = false) {
     case 'fournisseur': return (c.fournisseurs?.length ?? 0) > 0
     case 'prix': return montantSaisi(c.prixDe) !== null || montantSaisi(c.prixA) !== null
     case 'achete': return bornesAchete(c)
+    case 'poids': return (c.poids?.length ?? 0) > 0
     case 'rapprochement': return parAssociation ? (c.tailles?.length ?? 0) > 0 : etatsConnus(c.etats).length > 0
     default: return false
   }
@@ -431,6 +434,8 @@ export const CRITERES_TRI_ARTICLES = [
   { id: 'prix', libelle: 'Dernier prix', sens: 'desc' },
   // A75 : montant acheté sur la période de l'espace (« Poids € », plan C8 : 12 ou 24 mois) ; tri de départ quand le poids se lit.
   { id: 'achete', get libelle() { return libelleAchete() }, sens: 'desc' },
+  // Colonne « Poids » : critère de colonne seulement ; « Fort » d'abord.
+  { id: 'poids', libelle: 'Poids', sens: 'asc', menu: false },
   // Colonne « Surcoût sur un an » : du plus grand au plus petit d'abord, les valeurs absentes toujours en dernier (surcout-liste.js).
   { id: 'surcout', libelle: 'Surcoût sur un an', sens: 'desc' },
   // A39 : critère de colonne seulement (« Rapprochement »), absent du menu « Trier par » sauf quand il est le critère courant.
@@ -457,6 +462,11 @@ export function trierArticles(liste, tri, valeurSurcout = () => null) {
       case 'lignes': return s * (a.stats.nbLignes - b.stats.nbLignes) || departage(a, b)
       // A75 : à égalité, désignation puis fournisseur puis identifiant.
       case 'achete': return s * (acheteDe(a) - acheteDe(b)) || texte(desi(a), desi(b)) || texte(four(a), four(b)) || a.article.id.localeCompare(b.article.id)
+      case 'poids': { // un poids pas lu est toujours en dernier ; à classe égale, ce qu'on achète le plus d'abord
+        const ra = rangPoids(a.poids?.classe), rb = rangPoids(b.poids?.classe)
+        if (ra === null || rb === null) return ra === rb ? departage(a, b) : ra === null ? 1 : -1
+        return s * (ra - rb) || acheteDe(b) - acheteDe(a) || departage(a, b)
+      }
       case 'surcout': { // un surcoût absent (pas lu, pas groupé, pas de chiffre) est toujours en dernier, dans les deux sens
         const va = valeurSurcout(a), vb = valeurSurcout(b)
         if (va === null && vb === null) return departage(a, b)

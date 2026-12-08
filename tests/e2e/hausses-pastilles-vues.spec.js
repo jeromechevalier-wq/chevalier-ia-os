@@ -98,7 +98,7 @@ test('2b « Actualiser » efface l’avis de changement de vue', async ({ page }
 
 test('3 la phrase dit la vue, sans « dont N en hausse » : « N articles fournisseurs dans M articles internes · trié par … · vue : … »', async ({ page }) => {
   await ouvrir(page);
-  await expect(phrase(page)).toHaveText('2 articles fournisseurs dans 1 article interne · trié par Dépense ↓ · vue : hausses à décider (Poids € A, sans décision à jour)', { useInnerText: true });
+  await expect(phrase(page)).toHaveText('2 articles fournisseurs dans 1 article interne · trié par Dépense ↓ · vue : hausses à décider (poids fort, sans décision à jour)', { useInnerText: true });
   await choisirVue(page, 'En discussion');
   await expect(phrase(page)).toHaveText('1 article fournisseur dans 1 article interne · trié par Dépense ↓ · vue : hausses en discussion (fournisseur contacté, réponse attendue)', { useInnerText: true });
   expect(await texte(prix(page))).not.toMatch(/dont \d+ en hausse/);
