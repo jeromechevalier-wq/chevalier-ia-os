@@ -1713,3 +1713,12 @@ test('C3 carte « En discussion » sans note ni facture d’origine : « Note : 
   await expect(bas(page, 'art-treillis').locator('[data-role="fiche-fournisseur"]')).toBeVisible();
   await capturerCarte(page, info, 'art-treillis', 'C3-sans-facture');
 });
+
+test('LARGEUR « À négocier » à 900 px de fenêtre : « Article » reste lisible, le tableau défile dans son cadre, pas la page', async ({ page }) => {
+  await page.setViewportSize({ width: 900, height: 800 });
+  await poserBase(page);
+  await ouvrirEcran(page);
+  await expect(lignes(page).first()).toBeVisible();
+  await expect.poll(() => page.locator('.tableau-negociations th[data-colonne="article"]').evaluate((e) => e.getBoundingClientRect().width)).toBeGreaterThanOrEqual(200);
+  expect(await sansDefilementHorizontal(page)).toBe(true);
+});

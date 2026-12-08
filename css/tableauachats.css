@@ -248,6 +248,20 @@
 .page-negociations .tableau-negociations thead tr:first-child th:nth-child(9) { width: 7%; }
 .page-negociations .tableau-negociations thead tr:first-child th:nth-child(10) { width: 10.5%; }
 .page-negociations .tableau-negociations thead tr:first-child th:nth-child(11) { width: 8.5%; }
+/* Fenêtre étroite (08/12/2026) : les parts en % écrasaient « Article » ; sous 1280 px, largeurs en rem, le tableau défile en travers dans `.zone-tableau`. */
+@media (min-width: 768px) and (max-width: 1279px) {
+  .page-negociations .tableau-negociations thead tr:first-child th:nth-child(1) { width: 14rem; }
+  .page-negociations .tableau-negociations thead tr:first-child th:nth-child(2) { width: 5.5rem; }
+  .page-negociations .tableau-negociations thead tr:first-child th:nth-child(3) { width: 6rem; }
+  .page-negociations .tableau-negociations thead tr:first-child th:nth-child(4) { width: 7rem; }
+  .page-negociations .tableau-negociations thead tr:first-child th:nth-child(5) { width: 6.5rem; }
+  .page-negociations .tableau-negociations thead tr:first-child th:nth-child(6) { width: 8.5rem; }
+  .page-negociations .tableau-negociations thead tr:first-child th:nth-child(7) { width: 8.5rem; }
+  .page-negociations .tableau-negociations thead tr:first-child th:nth-child(8) { width: 8rem; }
+  .page-negociations .tableau-negociations thead tr:first-child th:nth-child(9) { width: 6rem; }
+  .page-negociations .tableau-negociations thead tr:first-child th:nth-child(10) { width: 8.5rem; }
+  .page-negociations .tableau-negociations thead tr:first-child th:nth-child(11) { width: 7rem; }
+}
 .page-negociations .tableau-negociations td[data-role="prix-avant"] .neg-sous { white-space: nowrap; }
 .page-negociations .tableau-negociations td { overflow-wrap: normal; vertical-align: top; padding-left: var(--esp-3); padding-right: var(--esp-3); }
 /* En-têtes sur 2 ou 3 lignes (dessin v3b 2a), jamais coupés : le texte passe à la ligne, l'ⓘ et l'entonnoir restent visibles et cliquables. */
