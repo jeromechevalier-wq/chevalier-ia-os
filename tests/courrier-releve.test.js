@@ -21,7 +21,7 @@ const mail = (entetes = [], corps = 'Bonjour (inventé)') => Buffer.from([
   'From: Fournisseur <compta@exemple.test>', 'To: boite@exemple.test', 'Subject: Facture 100', 'Message-ID: <1@exemple.test>', ...entetes, '', corps].join('\r\n'));
 const message = (uid, autre = {}) => ({ uid, date: new Date('2026-12-08T10:00:00Z'), taille: 500, source: mail(), ...autre });
 
-function banc({ messages = [message(1)], secret = SECRET, boite = {}, depot, ouvrir, enCours = false, installe = true, uidvalidity = 5, ancien = null, erreurLecture = null } = {}) {
+function banc({ messages = [message(1)], secret = SECRET, boite = {}, depot, ouvrir, enCours = false, installe = true, uidvalidity = 5, ancien = null, erreurLecture = null, delaiParEmailMs } = {}) {
   const horloge = { t: Date.parse('2026-12-08T12:00:00Z') };
   const traces = [];
   const tournees = [];
@@ -60,7 +60,7 @@ function banc({ messages = [message(1)], secret = SECRET, boite = {}, depot, ouv
     async fermer() { demandes.push(['fermer']); },
   };
   const service = creerServiceReleve({
-    lireConfiguration: async () => CONFIG, ouvrirConnexion, journal: (e) => journal.push(e), maintenant: () => horloge.t,
+    lireConfiguration: async () => CONFIG, ouvrirConnexion, journal: (e) => journal.push(e), maintenant: () => horloge.t, delaiParEmailMs,
     lireSecret: async (nom) => { secretsLus.push(nom); return secret; },
     ouvrirBoite: ouvrir ?? (async () => messagerie),
     creerDepot: () => ({ async deposer(code, c) { const r = depot ? await depot(c) : { deja: false }; depots.push(c); return r; } }),
@@ -70,6 +70,17 @@ function banc({ messages = [message(1)], secret = SECRET, boite = {}, depot, ouv
 const fin = (b) => b.tournees.at(-1);
 
 describe('Courrier PR 5 : relève', () => {
+  test('071 le classement vient après les dépôts, hors du délai par e-mail ; son échec ne compte aucun e-mail en échec', async () => {
+    const ordre = [];
+    const classer = async () => { await new Promise((ok) => setTimeout(ok, 150)); ordre.push('classer'); throw new Error('panne'); };
+    const b = banc({ messages: [message(1), message(2)], delaiParEmailMs: 100, depot: async () => { ordre.push('depot'); return { deja: false, classer: ordre.length > 1 ? undefined : classer }; } });
+    const bilan = await b.service.routine();
+    assert.deepEqual(ordre, ['depot', 'depot', 'classer']);
+    assert.equal(bilan.deposes, 2);
+    assert.equal(bilan.echecs, 0);
+    assert.equal(b.traces.filter((t) => t.etat === 'echec').length, 0);
+    assert.ok(b.journal.some((e) => e.code === 'classement_interrompu'));
+  });
   test('5.2 deux tours : un seul dépôt, un seul téléchargement ; la trace « essai » précède le téléchargement', async () => {
     const b = banc();
     await b.service.routine();

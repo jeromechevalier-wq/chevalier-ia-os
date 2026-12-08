@@ -15,6 +15,7 @@ export const ESSAIS_MAX = 3;
 export const EMAILS_PAR_TOURNEE = 50;
 export const BUDGET_MS = 240_000;
 export const DELAI_PAR_EMAIL_MS = 60_000;
+export const BUDGET_CLASSEMENT_MS = 180_000;   // le classement automatique, après la lecture de toutes les boîtes
 export const ATTENTE_MIN_MS = 5 * 60_000;
 export const ATTENTE_MAX_MS = 6 * 3600_000;
 export const CORPS_ANALYSE_MAX = 200_000;
@@ -197,7 +198,7 @@ export function creerServiceReleve({ lireConfiguration, ouvrirConnexion, lireSec
   });
 
   /** Lit UNE boîte. Rend { raison (null = la boîte a été lue), deposes, echecs }. `fin` : la fin du budget de la tournée, qui borne tous les délais. */
-  async function lireBoite(config, boite, depot, fin) {
+  async function lireBoite(config, boite, depot, fin, aClasser) {
     const bilan = { raison: null, deposes: 0, echecs: 0 };
     const borner = (promesse, ms = delaiParEmailMs) => avecDelai(promesse, Math.max(1, Math.min(ms, fin - maintenant())));
     let reglage = null;
@@ -234,6 +235,7 @@ export function creerServiceReleve({ lireConfiguration, ouvrirConnexion, lireSec
         const deposer = (courriel) => depot.deposer(boite.code, courriel).then(async (r) => {
           await tracer('vu');
           if (!r.deja) bilan.deposes += 1;
+          if (r.classer) aClasser.push(r.classer);
         });
         if (sansSuite(etats.get(m.uid)) >= ESSAIS_MAX) {
           journal({ severity: 'ERROR', action: 'courrier_releve', statut: 'erreur', code: 'email_abandonne', uid: m.uid, uidvalidity });
@@ -263,8 +265,23 @@ export function creerServiceReleve({ lireConfiguration, ouvrirConnexion, lireSec
     }
   }
 
+  /** Le classement automatique, APRÈS les dépôts : son propre budget, hors du délai par e-mail ; il ne compte jamais un e-mail en échec. */
+  async function classerEnsuite(aClasser, budgetClassementMs, dire) {
+    const fin = maintenant() + budgetClassementMs;
+    for (const classer of aClasser) {
+      const reste = fin - maintenant();
+      try {
+        if (reste <= 0) throw new Error('budget');
+        await avecDelai(classer(() => maintenant() < fin), reste);
+      } catch {
+        dire('classement_interrompu', {}, 'erreur');
+        return;
+      }
+    }
+  }
+
   /** LA ROUTINE (toutes les 5 minutes). Ne lève jamais : une panne est journalisée par un code. */
-  async function routine({ budgetMs = BUDGET_MS } = {}) {
+  async function routine({ budgetMs = BUDGET_MS, budgetClassementMs = BUDGET_CLASSEMENT_MS } = {}) {
     const debut = maintenant();
     const dire = (code, plus = {}, statut = 'ok') => journal({ action: 'courrier_releve', statut, code, dureeMs: maintenant() - debut, ...plus });
     const rien = (motif) => { dire('rien_a_lire', { message: 'courrier : rien à lire', motif }); return { rien: true, motif }; };
@@ -287,13 +304,14 @@ export function creerServiceReleve({ lireConfiguration, ouvrirConnexion, lireSec
       if (!boites.length) return rien('aucune_boite');
       const depot = creerDepot(config);
       const total = { boites: 0, deposes: 0, echecs: 0, ratees: 0 };
+      const aClasser = [];
       for (const boite of boites) {
         if (maintenant() - debut > budgetMs) break;
         try {
           const id = await commencer(config, boite);
           if (!id) continue;
           let b;
-          try { b = await lireBoite(config, boite, depot, debut + budgetMs); } catch { b = { raison: RAISONS.interrompue, deposes: 0, echecs: 0 }; }
+          try { b = await lireBoite(config, boite, depot, debut + budgetMs, aClasser); } catch { b = { raison: RAISONS.interrompue, deposes: 0, echecs: 0 }; }
           // « ratee » seulement si la boîte n'a pas pu être lue ; des e-mails en échec dans une boîte lue = « reussie », avec leur nombre.
           const note = b.raison ?? (b.echecs ? `E-mails en échec : ${b.echecs}` : null);
           await ecrire(config, SQL_TOURNEE, [boite.boite_id, b.raison ? 'ratee' : 'reussie', b.deposes, note, id]);
@@ -303,6 +321,7 @@ export function creerServiceReleve({ lireConfiguration, ouvrirConnexion, lireSec
         }
       }
       dire('releve', total, total.ratees || total.echecs ? 'erreur' : 'ok');
+      await classerEnsuite(aClasser, budgetClassementMs, dire);
       return total;
     } catch {
       dire('releve_en_panne', {}, 'erreur');

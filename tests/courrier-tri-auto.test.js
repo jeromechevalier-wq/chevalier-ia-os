@@ -1,6 +1,7 @@
 // Courrier, classement automatique (071) : le câblage et les textes de l'écran. Le parcours réel (porte, base, cadenas) est dans outils/base/tester-porte.mjs, section C8.
 import { describe, test } from 'node:test';
 import assert from 'node:assert/strict';
+import { PLAFOND_AUTO_PAR_JOUR } from '../functions/src/base/courrier-regles.js';
 import { monterService } from './faux-courrier.js';
 import { pieceDeLigne, lignesDetail, texteCorrigerBloque, TEXTES } from '../js/modules/courrier/logique.js';
 
@@ -9,6 +10,7 @@ const ligne = (autre) => ({ piece_id: 'p', proposition: 'facture', proposition_r
   rangement_cible_module: 'achats', rangement_texte_court: 'Rangé dans Factures', a_valider: false, ...autre });
 
 describe('Courrier : classement automatique, écran et câblage', () => {
+  test('le plafond par défaut est de 100 classements par jour', () => assert.equal(PLAFOND_AUTO_PAR_JOUR, 100));
   test('4 un tri de robot:courrier : « classé automatiquement », le détail dit la règle et qu\'il ne compte pas ; « Corriger » reste grisé avec sa mention', () => {
     const p = pieceDeLigne(ligne({ tri_par: 'robot:courrier' }), etiquettes);
     assert.equal(p.automatique, true);

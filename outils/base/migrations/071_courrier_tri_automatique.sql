@@ -3,7 +3,7 @@
 --
 -- AUCUN DROIT AJOUTÉ à aucun rôle : `robot_courrier` ne trie toujours pas (056). Le serveur classe dans une seconde transaction, après le dépôt, par la même porte que « Valider »
 -- (rôle `porte`, personne et « par où » = « robot:courrier »). Ce fichier POSE DES CADENAS sur ce que « robot:courrier » peut écrire :
---   1. un tri : seulement le PREMIER d'une pièce gardée, arrivée depuis moins de 15 minutes (une pièce ancienne n'est jamais reclassée), qui suit exactement la proposition
+--   1. un tri : seulement le PREMIER d'une pièce gardée, arrivée depuis moins de 15 minutes (une pièce ancienne n'est jamais reclassée), d'un e-mail dont l'authentification n'a pas échoué, qui suit exactement la proposition
 --      d'une règle encore active (etiquette = proposition) ;
 --   2. un rangement : seulement celui d'un tri automatique (jamais celui d'une personne).
 -- La base impose juste = vrai sur un tel tri (056 : justesse jugée contre la dernière proposition) : le bilan des règles (v_courrier_regles_etat) ÉCARTE donc les tris
@@ -33,7 +33,8 @@ begin
   if new.juste is not true or new.regle_id is null
      or exists (select 1 from public.courrier_tris t where t.espace_id = new.espace_id and t.piece_id = new.piece_id)
      or exists (select 1 from public.courrier_regles_journal j where j.espace_id = new.espace_id and j.regle_id = new.regle_id and j.geste = 'retiree')
-     or not exists (select 1 from public.courrier_pieces p where p.espace_id = new.espace_id and p.id = new.piece_id and p.raison_non_gardee is null
+     or not exists (select 1 from public.courrier_pieces p join public.courrier_courriels c on c.espace_id = p.espace_id and c.id = p.courriel_id
+                    where p.espace_id = new.espace_id and p.id = new.piece_id and p.raison_non_gardee is null and c.authentification <> 'echouee'
                       and p.cree_le > now() - interval '15 minutes') then
     raise exception 'courrier_tris : un tri automatique suit une règle active, une seule fois, pour une pièce gardée qui vient d''arriver' using errcode = 'P0001', detail = 'tri_automatique_refuse';
   end if;

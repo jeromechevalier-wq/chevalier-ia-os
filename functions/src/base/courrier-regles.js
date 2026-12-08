@@ -10,7 +10,12 @@ export const TEXTE_MIN = 2;
 export const TEXTE_MAX = 80;
 
 /** Textes affichés (spec §9, au « tu »). */
+/** Classement automatique : au plus tant de classements vers Achats par jour (heure de Paris) et par espace. */
+export const PLAFOND_AUTO_PAR_JOUR = 100;
+
 export const MESSAGES_COURRIER = Object.freeze({
+  auto_pas_pdf: 'Seuls les PDF sont classés automatiquement : à toi de valider.',
+  auto_plafond: 'Plafond des classements automatiques du jour atteint : à toi de valider.',
   texte_trop_court: 'Écris au moins 2 caractères.',
   texte_trop_long: 'Ce texte est trop long (80 caractères au plus).',
   regle_existe: 'Cette règle existe déjà : retire-la d\'abord pour en changer l\'étiquette.',

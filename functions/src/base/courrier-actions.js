@@ -14,7 +14,7 @@ import { ErreurPorte } from './porte-requetes.js';
 import { ErreurConnexionBase } from './cloudsql.js';
 import { etiquettesActives, SQL_REGLES_ACTIVES, SQL_ETIQUETTES } from './courrier-base.js';
 import { recevoirPieceCourrier, reponseAchatsValide, ETIQUETTE_BL } from './achats-pont-courrier.js';
-import { MESSAGES_COURRIER, choisirProposition, cleVerrouRegles, formeComparee, justesse, texteDeRegle } from './courrier-regles.js';
+import { MESSAGES_COURRIER, choisirProposition, cleVerrouRegles, formeComparee, justesse, texteDeRegle, PLAFOND_AUTO_PAR_JOUR } from './courrier-regles.js';
 
 export const MESSAGE_ACCES_REFUSE = 'Accès à la base refusé.';
 export const MESSAGE_PAS_BRANCHEE = 'La base n\'est pas encore branchée.';
@@ -89,6 +89,9 @@ const SQL_PROPOSITION = 'insert into public.courrier_propositions (courriel_id, 
 // Le classement automatique (migration 071) : sans elle, rien ne se classe seul.
 const SQL_AUTO_INSTALLE = "select to_regprocedure('public.courrier_tri_automatique()') is not null as ok";
 const SQL_VERROU_PARTAGE = 'select pg_advisory_xact_lock_shared(hashtextextended($1, 0))';
+// Les classements vers Achats réussis par le robot depuis minuit (heure de Paris). Compté sous le verrou du plafond, gardé jusqu'au commit.
+const SQL_AUTO_DU_JOUR = "select count(*)::int as n from public.courrier_rangements r where r.cree_par = 'robot:courrier' and r.erreur is null "
+  + "and r.cree_le >= date_trunc('day', now() at time zone 'Europe/Paris') at time zone 'Europe/Paris'";
 const APPELANT_AUTO = Object.freeze({ voie: 'courrier_auto', utilisateur: UTILISATEUR_ROBOT_COURRIER });
 
 const refusTexte = (statut, code) => new ErreurPorte(statut, code, MESSAGES_COURRIER[code]);
@@ -151,7 +154,7 @@ export function traduireErreurCourrier(e) {
  * Essai à blanc (`appelant.aBlanc === true`, posé par la porte d'après un EN-TÊTE, jamais lu dans la demande) : chaque action tient en UNE transaction, annulée à la fin ; la recopie du
  * fichier d'une pièce vers le dossier des factures (pont vers Achats) n'est PAS faite (un fichier ne s'annule pas) ; la réponse porte `a_blanc: true`.
  */
-export function creerServiceCourrierActions({ lireConfiguration, ouvrirConnexion, lireModulesActifs, stockage, comptesEssaiABlanc = [], maintenant = Date.now, journal = () => {} }) {
+export function creerServiceCourrierActions({ lireConfiguration, ouvrirConnexion, lireModulesActifs, stockage, comptesEssaiABlanc = [], maintenant = Date.now, journal = () => {}, plafondAuto = PLAFOND_AUTO_PAR_JOUR }) {
   if (typeof lireModulesActifs !== 'function') throw new TypeError('creerServiceCourrierActions : lireModulesActifs est obligatoire (les étiquettes actives en dépendent)');
   if (!stockage || typeof stockage.lire !== 'function' || typeof stockage.ecrire !== 'function') throw new TypeError('creerServiceCourrierActions : stockage est obligatoire (le pont vers Achats recopie le fichier)');
   const titulairesABlanc = comptesEssaiABlancPropres(comptesEssaiABlanc);
@@ -171,13 +174,20 @@ export function creerServiceCourrierActions({ lireConfiguration, ouvrirConnexion
       if ((await cx.interroger(SQL_A_UN_TRI, [pieceId])).rows.length) return null;
       const prop = (await cx.interroger(SQL_DERNIERE_PROPOSITION, [pieceId])).rows[0];
       if (!prop || prop.regle_id !== regleId || prop.proposition !== etiquette) return null;
-      return trier(cx, config, { piece_id: pieceId, etiquette }, modulesActifs);
+      return trier(cx, config, { piece_id: pieceId, etiquette }, modulesActifs, false, () => retenueAuto(cx, config, pieceId));
     });
     if (rendu) {
       const echec = rendu.rangement?.ok === false;
       journal({ action: 'courrier_tri_automatique', statut: 'ok', ...(echec ? { code: `rangement_echec:${String(rendu.rangement.code).slice(0, 24)}` } : {}), regle_id: regleId, dureeMs: maintenant() - debut });
     }
     return rendu;
+  }
+
+  /** Pourquoi le robot ne range PAS dans Achats (la raison est écrite sur la pièce, qui reste à valider ; une personne peut « Réessayer »), ou null. */
+  async function retenueAuto(cx, config, pieceId) {
+    if ((await cx.interroger(SQL_PIECE_FICHIER, [pieceId])).rows[0]?.type_mime !== 'application/pdf') return 'auto_pas_pdf';
+    await cx.interroger(SQL_VERROU, [`courrier_auto_plafond:${config.espace}`]);
+    return Number((await cx.interroger(SQL_AUTO_DU_JOUR, [])).rows[0]?.n ?? 0) >= plafondAuto ? 'auto_plafond' : null;
   }
 
   async function executer(appelant, demande) {
@@ -237,7 +247,7 @@ export function creerServiceCourrierActions({ lireConfiguration, ouvrirConnexion
   }
 
   /** Trier UNE pièce (critères 3.9, 3.12, 3.19, 3.21 seconde moitié). Le verrou de la pièce est pris AVANT toute lecture. */
-  async function trier(cx, config, d, modulesActifs, aBlanc = false) {
+  async function trier(cx, config, d, modulesActifs, aBlanc = false, retenue = null) {
     const espace = config.espace;
     await cx.interroger(SQL_VERROU, [`courrier_piece:${espace}:${d.piece_id.toLowerCase()}`]);
     const piece = (await cx.interroger(SQL_PIECE, [d.piece_id])).rows[0];
@@ -262,7 +272,13 @@ export function creerServiceCourrierActions({ lireConfiguration, ouvrirConnexion
     const r = await cx.interroger(SQL_TRI, [piece.courriel_id, d.piece_id, d.etiquette, prop?.id ?? null, proposee, prop?.regle_id ?? null, juste]);
     const tri = { tri_id: r.rows[0].id, juste };
     // Facture ou BL (module cible Achats) : la porte d'Achats range la pièce, sous un point de sauvegarde (un échec garde le tri). Aucune lecture automatique ici.
-    if (e.module_cible === 'achats') tri.rangement = await rangerDansAchats(cx, config, piece.id, tri.tri_id, d.etiquette, aBlanc);
+    if (e.module_cible === 'achats') {
+      const motif = retenue ? await retenue() : null;   // classement automatique seulement
+      if (motif) {
+        await cx.interroger(SQL_RANGEMENT_AJOUT, [tri.tri_id, null, null, null, null, null, MESSAGES_COURRIER[motif]]);
+        tri.rangement = { ok: false, erreur: MESSAGES_COURRIER[motif], code: motif };
+      } else tri.rangement = await rangerDansAchats(cx, config, piece.id, tri.tri_id, d.etiquette, aBlanc);
+    }
     return tri;
   }
 
