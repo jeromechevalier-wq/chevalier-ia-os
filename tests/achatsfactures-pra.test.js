@@ -81,7 +81,7 @@ describe('A.2 plus d’alerte « Adresse d’envoi », compte des contrôles coh
     const huit = ACTIFS.map((a) => vert(a.id));
     assert.equal(niveauPastille(huit, { statut: 'a_valider', extraction: {}, extraction_erreur: null }).niveau, 'ok');
     assert.notEqual(niveauPastille(huit.slice(1), { statut: 'a_valider', extraction: {}, extraction_erreur: null }).niveau, 'ok', 'sept verts ne suffisent pas');
-    assert.match(synthese(huit), /Aucun point d’attention/);
+    assert.match(synthese(huit), /Aucun point relevé/);
   });
   test('A.2 la pastille d’une liste de factures ne dépend d’aucune adresse (même résultat avec ou sans e-mail d’envoi)', () => {
     const liste = listeComplete();

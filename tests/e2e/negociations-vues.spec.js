@@ -18,7 +18,7 @@ const entree = (page, chemin) => page.locator(`.menu a.menu-entree[data-chemin="
 const MENU_NEG = 'tableauachats/negociations';
 const compteurMenu = (page) => entree(page, 'achatsfournisseurs/liste/negociations').locator('[data-role="compteur-menu"]'); // le nombre jaune est sur la nouvelle entrée « Négociations »
 /** Le chiffre jaune du menu (le texte lu par l'écran de lecture le suit : on ne compare que le chiffre). */
-const chiffreMenu = (page, n) => expect(compteurMenu(page)).toHaveText(new RegExp(`^${n}${n} négociation`));
+const chiffreMenu = (page, n) => expect(compteurMenu(page)).toHaveText(new RegExp(`^${n}${n} fournisseurs? avec`)); // 07/12/2026 : le menu compte les FOURNISSEURS, plus les négociations
 const hash = (page) => page.evaluate(() => location.hash);
 const ecran = (page) => page.locator('.page-negociations');
 const lignes = (page) => ecran(page).locator('tr.neg-ligne');
@@ -29,7 +29,7 @@ const boutonVue = (page) => ecran(page).locator('[data-action="ouvrir-vues"]');
 const texteDe = async (loc) => (await loc.innerText()).replace(/[  ]/g, ' ').replace(/\s+/g, ' ').trim();
 const idsLignes = (page) => lignes(page).evaluateAll((els) => els.map((e) => e.dataset.decision));
 const requetes = (page, vue) => page.evaluate((v) => window.__requetes.filter((r) => r.chemin === `/rest/v1/${v}`).length, vue);
-const PHRASE_A_TRAITER = 'trié par Surcoût sur un an au dernier prix ↓ · vue : État = À négocier ou En discussion';
+const PHRASE_A_TRAITER = 'trié par Surcoût sur un an au dernier prix ↓ · vue : État = À négocier ou En négociation';
 const FICHE_FOURNISSEUR = '[data-role="onglet-fournisseur-fiche"] [data-role="fiche"]';
 const coupe = (nom) => (nom.length > 12 ? `${nom.slice(0, 12)}…` : nom);
 
@@ -64,7 +64,7 @@ async function attendreFiche(page, nomComplet) {
 const NOM_BETON = 'Béton Exemple SARL';
 const NOM_ACIERS = 'Aciers Essai SAS';
 
-test('P7.7 le menu « Négociations » ouvre la vue « À traiter » : un onglet, titre-bouton, ⓘ d’explication à côté, phrase, aucune pastille ni compteur ; le chiffre du menu égale le nombre de lignes', { tag: '@smoke' }, async ({ page }) => {
+test('P7.7 le menu « Négociations » ouvre la vue « À traiter » : un onglet, titre-bouton, ⓘ d’explication à côté, phrase, aucune pastille ni compteur ; le chiffre du menu compte les fournisseurs', { tag: '@smoke' }, async ({ page }) => {
   await demarrer(page);
   await versLaListe(page);
   expect(await noms(page)).toEqual([]);
@@ -80,7 +80,7 @@ test('P7.7 le menu « Négociations » ouvre la vue « À traiter » : un onglet
   await expect(ecran(page).locator('.compteur-liste')).toHaveCount(0);
   await expect(ecran(page).locator('[data-action="exporter-negociations"]')).toBeEnabled();
   await expect(ecran(page).locator('[data-action="filtres"]')).toBeVisible();
-  await chiffreMenu(page, 3); // le chiffre jaune du menu = le nombre de lignes de la phrase
+  await chiffreMenu(page, 2); // deux fournisseurs ont une négociation en cours
   await page.mouse.move(900, 5); // la bulle du menu (survol) ne doit pas figurer sur la capture
   await capture(page, 'P7.7-menu-a-traiter');
   // Thème clair : le thème vient de data-theme (pas du réglage du navigateur) ; la page à vues est lisible dans les deux thèmes.
@@ -111,7 +111,7 @@ test('P7.8 « Vue ▾ » : 4 vues fournies, coche sur la vue courante ; « Ferm�
   expect(await hash(page)).toBe('#/tableauachats/negociations/fermees');
   expect(await page.evaluate(() => history.length)).toBe(historique); // aucune entrée d'historique en plus
   await expect(ecran(page).getByLabel('Rechercher un article')).toHaveValue('');
-  await expect(phrase(page)).toHaveText('2 négociations · trié par Depuis ↑ · vue : État = Négociation terminée', { useInnerText: true }); // tri gardé, filtres retirés
+  await expect(phrase(page)).toHaveText('2 négociations · trié par Depuis ↑ · vue : État = Terminé', { useInnerText: true }); // tri gardé, filtres retirés
   await expect(ecran(page).locator('select.champ-tri')).toHaveValue('depuis');
   expect(await noms(page)).toEqual([]);
 });
@@ -258,19 +258,19 @@ test('P7.13 retour sur la page Négociations (« Retour » du navigateur, deux f
   await choisirVue(page, 'En cours');
   await ecran(page).getByLabel('Rechercher un article').fill('béton');
   await ecran(page).locator('select.champ-tri').selectOption({ label: 'Trier par : Depuis' });
-  await expect(phrase(page)).toHaveText('3 négociations · trié par Depuis ↑ · vue : État = À négocier, En discussion ou Négociation terminée', { useInnerText: true });
+  await expect(phrase(page)).toHaveText('3 négociations · trié par Depuis ↑ · vue : État = À négocier, En négociation ou Terminé', { useInnerText: true });
   const lecturesAvant = await requetes(page, 'v_negociations');
   await cliquerLigne(page, 'dn-sable');
   await attendreFiche(page, NOM_BETON);
   // pendant ce temps, une ligne disparaît des DEUX listes (la base a changé)
   await page.evaluate(() => { for (const cle of ['negociations', 'discussions']) window.__mode[cle] = window.__mode[cle].filter((x) => x.decision_id !== 'dn-discute'); });
   await page.goBack(); // la liste n'a plus d'onglet (le menu = une page, 06/12/2026) : « Retour » ramène à la vue exacte
-  await expect(phrase(page)).toHaveText('2 négociations · trié par Depuis ↑ · vue : État = À négocier, En discussion ou Négociation terminée', { useInnerText: true });
+  await expect(phrase(page)).toHaveText('2 négociations · trié par Depuis ↑ · vue : État = À négocier, En négociation ou Terminé', { useInnerText: true });
   await expect(ecran(page).getByLabel('Rechercher un article')).toHaveValue('béton');
   await expect(titre(page)).toHaveText(/En cours/);
   await expect(ecran(page).locator('select.champ-tri')).toHaveValue('depuis');
   expect(await requetes(page, 'v_negociations')).toBeGreaterThan(lecturesAvant);
-  await chiffreMenu(page, 2);
+  await chiffreMenu(page, 1);
   expect(await hash(page)).toBe('#/tableauachats/negociations/en-cours');
   expect(await noms(page)).toEqual([]); // Négociations est une page hors famille : aucune barre ; l'onglet du fournisseur est caché, pas perdu
   await capture(page, 'P7.13-retour-donnees-relues');
@@ -279,7 +279,7 @@ test('P7.13 retour sur la page Négociations (« Retour » du navigateur, deux f
   await attendreFiche(page, NOM_BETON);
   await page.evaluate(() => { for (const cle of ['negociations', 'discussions']) window.__mode[cle] = window.__mode[cle].filter((x) => x.decision_id !== 'dn-gravier'); });
   await page.goBack();
-  await expect(phrase(page)).toHaveText('1 négociation · trié par Depuis ↑ · vue : État = À négocier, En discussion ou Négociation terminée', { useInnerText: true });
+  await expect(phrase(page)).toHaveText('1 négociation · trié par Depuis ↑ · vue : État = À négocier, En négociation ou Terminé', { useInnerText: true });
   await expect(ecran(page).getByLabel('Rechercher un article')).toHaveValue('béton');
   await chiffreMenu(page, 1);
   expect(await noms(page)).toEqual([]);
@@ -295,7 +295,7 @@ test('P7.14 le menu depuis une autre vue : « Négociations » n’ouvre aucun o
   await clicMenu(page, MENU_NEG);
   await expect(titre(page)).toHaveText(/À traiter/);
   await expect(ecran(page).getByLabel('Rechercher un article')).toHaveValue('');
-  await expect(phrase(page)).toContainText('trié par Article fournisseur ↑ · vue : État = À négocier ou En discussion');
+  await expect(phrase(page)).toContainText('trié par Article fournisseur ↑ · vue : État = À négocier ou En négociation');
   expect(await noms(page)).toEqual([]);
   expect(await hash(page)).toBe('#/tableauachats/negociations');
   await capture(page, 'P7.14-menu-ouvre-a-traiter');
@@ -379,26 +379,26 @@ test('P7.17 le lien des cartes (negociations/decision/<id>) : la ligne seule, vu
   expect(await hash(page)).toBe('#/tableauachats/negociations/fermees');
 });
 
-test('P7.18 gestes inchangés : « Noter le résultat » passe par la porte, la ligne SORT de « À traiter » (3 → 2) et le menu baisse ; « Contacter » puis « C’est fait » laisse la ligne dans « À traiter »', async ({ page }) => {
+test('P7.18 gestes inchangés : « Noter le résultat » passe par la porte, la ligne SORT de « À traiter » (3 → 2) et le menu est recompté ; « Contacter » puis « C’est fait » laisse la ligne dans « À traiter »', async ({ page }) => {
   await demarrer(page);
   await versLaListe(page);
-  await chiffreMenu(page, 3);
+  await chiffreMenu(page, 2);
   await ligne(page, 'dn-sable').locator('[data-action="contacter-fournisseur"]').click();
   await page.locator('.dialogue-contact').getByRole('button', { name: '✓ C’est fait, je l’ai contacté' }).click();
   await expect(page.locator('.dialogue-contact')).toBeHidden();
-  await expect(ligne(page, 'dn-sable').locator('[data-role="neg-pastille"]')).toHaveText('En discussion');
+  await expect(ligne(page, 'dn-sable').locator('[data-role="neg-pastille"]')).toHaveText('En négociation');
   await expect(phrase(page)).toContainText('3 négociations');
   expect(await page.evaluate(() => window.__actions.map((a) => a.action))).toEqual(['noter_contact_decision']);
   await ligne(page, 'dn-discute').locator('[data-action="noter-resultat"]').click();
   const f = page.locator('.dialogue-resultat');
   await f.locator('[data-champ="prix-convenu"]').fill('94,5');
-  await f.getByRole('button', { name: '✓ Enregistrer', exact: true }).click();
+  await f.getByRole('button', { name: /Clore la négociation|Corriger le prix/ }).click();
   await expect(f).toBeHidden();
   const actions = await page.evaluate(() => window.__actions.map((a) => a.action));
   expect(actions).toEqual(['noter_contact_decision', 'noter_resultat_decision']);
   await expect(lignes(page)).toHaveCount(2); // la ligne est sortie de « À traiter »
   await expect(phrase(page)).toContainText('2 négociations');
-  await chiffreMenu(page, 2);
+  await chiffreMenu(page, 1);
   await capture(page, 'P7.18-ligne-sortie');
 });
 

@@ -7,7 +7,7 @@ import { FICHE, poserFauxReseau, appels } from './_faux-reseau-factures.js';
 
 const DOSSIER = fileURLToPath(new URL('./captures/achatsfactures-vues/', import.meta.url));
 const capturer = (page, nom) => page.screenshot({ path: `${DOSSIER}${nom}.png`, fullPage: false, animations: 'disabled' });
-const A_CONTROLER = 'À contrôler';
+const A_CONTROLER = 'Nouvelles factures';
 const PHRASE_8 = '8 factures dont 1 de test · trié par Date de la facture ↓ · vue : Statut = À valider, non archivées';
 const TEST_A2 = () => [{ facture_id: 'a2', marquee: true, par_fournisseur: false }]; // une facture de test parmi les 8 à valider
 
@@ -29,7 +29,7 @@ const champ = (page) => page.getByLabel('Rechercher une facture');
 const lignes = (page) => page.locator('tbody tr[data-facture]');
 const infos = async (loc) => loc.locator('[role="tooltip"]').allTextContents();
 
-test('P2.8 la page s’ouvre : « À contrôler ▾ » comme titre et la phrase du dessin ; une autre vue par l’adresse ; vue inconnue = avis et adresse remplacée ; l’ancienne page ne change pas', async ({ page }) => {
+test('P2.8 la page s’ouvre : « Nouvelles factures ▾ » comme titre et la phrase du dessin ; une autre vue par l’adresse ; vue inconnue = avis et adresse remplacée ; l’ancienne page ne change pas', async ({ page }) => {
   await ouvrir(page);
   await expect(titre(page)).toContainText(A_CONTROLER);
   await expect(titre(page).locator('button[data-action="ouvrir-vues"]')).toBeVisible();
@@ -38,11 +38,11 @@ test('P2.8 la page s’ouvre : « À contrôler ▾ » comme titre et la phrase 
   await expect(lignes(page)).toHaveCount(8);
   await capturer(page, 'P2.8-page-a-controler');
   await page.goto('/?emulateurs=1#/achatsfactures/dev/toutes');
-  await expect(titre(page)).toContainText('Toutes les factures');
+  await expect(titre(page)).toContainText('Factures');
   expect(await texteDe(phrase(page))).toBe('14 factures dont 1 de test · trié par Date de la facture ↓ · vue : non archivées');
   await page.goto('/?emulateurs=1#/achatsfactures/dev/zzz');
   await expect(titre(page)).toContainText(A_CONTROLER);
-  await expect(page.locator('[data-role="vue-avis"]')).toHaveText('Cette vue n’existe pas : la vue « À contrôler » est affichée.');
+  await expect(page.locator('[data-role="vue-avis"]')).toHaveText('Cette vue n’existe pas : la vue « Nouvelles factures » est affichée.');
   await expect(page).toHaveURL(/#\/achatsfactures\/dev\/a-controler$/);
   // l'ancienne page : Kanban, boutons de vue, « Fournisseur inconnu »
   await page.goto('/?emulateurs=1#/achatsfactures/liste');
@@ -78,7 +78,7 @@ test('P2.10 le bouton « Vue ▾ » : 4 vues, coche, « + Enregistrer comme nouv
   const menu = page.locator('.menu-pop');
   await expect(menu).toBeVisible();
   await expect(menu.locator('.menu-pop-texte')).toHaveText(['Vues fournies']);
-  await expect(menu.getByRole('menuitem')).toHaveText(['À contrôler', 'Toutes les factures', 'Acceptées malgré alerte', 'Archivées', 'Enregistrer comme nouvelle vue…']);
+  await expect(menu.getByRole('menuitem')).toHaveText(['Nouvelles factures', 'Factures', 'Acceptées malgré alerte', 'Archivées', 'Enregistrer comme nouvelle vue…']);
   await expect(menu.getByRole('menuitem').first().locator('svg')).toHaveCount(1); // la coche devant la vue courante
   await expect(menu.getByRole('menuitem').nth(1).locator('svg')).toHaveCount(0);
   await expect(menu.locator('.menu-pop-separateur + [data-action="enregistrer-vue"]')).toBeVisible(); // PR P8 : l'entrée est arrivée, après un trait, en dernier
@@ -92,7 +92,7 @@ test('P2.10 le bouton « Vue ▾ » : 4 vues, coche, « + Enregistrer comme nouv
   await boutonVue(page).click();
   await page.keyboard.press('ArrowDown');
   await page.keyboard.press('Enter');
-  await expect(titre(page)).toContainText('Toutes les factures');
+  await expect(titre(page)).toContainText('Factures');
   await expect(page).toHaveURL(/#\/achatsfactures\/dev\/toutes$/);
   expect(await page.evaluate(() => history.length)).toBe(historique);
   await expect(champ(page)).toHaveValue(''); // Q5 : la recherche est retirée
@@ -149,14 +149,14 @@ test('P2.12 la recherche change le nombre, pas le titre ni l’adresse ; « 0 fa
   await capturer(page, 'P2.12-vue-vide');
 });
 
-test('P2.12 (suite) « À contrôler » sans aucune facture à contrôler : « 0 ✓ · Rien à contrôler… » et le bouton « Vue ▾ » reste', async ({ page }) => {
+test('P2.12 (suite) « Nouvelles factures » sans aucune facture à contrôler : « 0 ✓ · Rien à contrôler… » et le bouton « Vue ▾ » reste', async ({ page }) => {
   await ouvrir(page, { modifier: () => { for (const f of window.__faux.factures) { if (f.statut === 'a_valider') f.statut = 'acceptee'; } } });
   expect(await texteDe(phrase(page))).toBe('0 ✓ · Rien à contrôler : toutes les factures reçues ont été décidées.');
   await expect(boutonVue(page)).toBeVisible();
   await capturer(page, 'P2.12-a-controler-vide');
 });
 
-test('P2.12 (suite 1b) « Toutes les factures » quand tout est archivé : « 0 ✓ · Toutes les factures sont archivées. »', async ({ page }) => {
+test('P2.12 (suite 1b) « Factures » quand tout est archivé : « 0 ✓ · Toutes les factures sont archivées. »', async ({ page }) => {
   await ouvrir(page, { route: 'achatsfactures/dev/toutes', modifier: () => { for (const f of window.__faux.factures) f.archivee_le = '2026-11-01T00:00:00Z'; } });
   expect(await texteDe(phrase(page))).toBe('0 ✓ · Toutes les factures sont archivées.');
 });
@@ -342,7 +342,7 @@ test('P2.18 lignes et menu « … » conservés : malgré alerte, Avoir, test, m
 
 test('P2.19 états conservés : accès non réglé, erreur avec « Réessayer », liste vide, messages d’avertissement ; le chiffre du menu suit la liste ; aucune écriture hors des actions connues ; O1 : l’état de départ redessine à l’identique', async ({ page }) => {
   await ouvrir(page);
-  // le chiffre jaune du menu « Factures à contrôler » suit la liste lue sur cette page
+  // le chiffre jaune du menu « Nouvelles factures » suit la liste lue sur cette page
   const chiffre = page.locator('.menu .menu-entree[data-chemin="achatsfactures/liste/a-examiner"] [data-role="compteur-menu"]');
   await expect(chiffre).toHaveText(/^8/);
   await page.evaluate(() => { window.__faux.factures.find((f) => f.id === 'a1').statut = 'acceptee'; });
@@ -396,7 +396,7 @@ test('P2.19 (suite 3) messages « liste incomplète » et « contrôles non lus 
     const dernier = recus[recus.length - 1];
     return { phrase, champ, dernier, valide: recus.every(etatValide), vue: conteneur.querySelector('.bouton-vue-nom').textContent };
   });
-  expect(resultat.vue).toBe('Toutes les factures');
+  expect(resultat.vue).toBe('Factures');
   expect(resultat.champ).toBe('loxbel');
   expect(resultat.phrase).toContain('trié par Montant ↑');
   expect(resultat.dernier.vue).toBe('toutes');

@@ -17,7 +17,7 @@ export const FIRESTORE = `http://${HOTE_FIRESTORE}`;
 export const AUTH = `http://${HOTE_AUTH}`;
 const separer = (h) => ({ hote: h.slice(0, h.lastIndexOf(':')), port: Number(h.slice(h.lastIndexOf(':') + 1)) });
 /** Ce que l'appli lit (window.__emulateurs) en mode test pour parler au bon projet et aux bons ports. */
-export const EMULATEURS_APPLI = { projet: PROJET, auth: separer(HOTE_AUTH), firestore: separer(HOTE_FIRESTORE) };
+export const EMULATEURS_APPLI = { projet: PROJET, auth: separer(HOTE_AUTH), firestore: separer(HOTE_FIRESTORE), sansPrechargementEcrans: true }; // sansPrechargementEcrans : crochet lu par js/main.js et js/os/espace-modules.js (chargement-prechargement.spec.js le rallume)
 export const JEROME = 'jerome.chevalier@gmail.com';
 export const CHARLES = 'jeromebot.chevalierbot@gmail.com';
 export const URL_APP = '/?emulateurs=1';

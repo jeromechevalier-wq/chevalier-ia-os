@@ -339,7 +339,7 @@ describe('3 ce que chaque voie peut faire', () => {
     assert.equal((await appeler(porte(), 'GET', '/rest/v1/favoris_os?select=cle', { entetes: N8N })).statut, 200);
     for (const interdit of ['tickets_n8n', 'tickets_n8n_demandes', 'journal_modifications', 'favoris', 'favoris_os']) assert.ok(!LECTURES_NAVIGATEUR.includes(interdit), interdit);
     assert.ok(!LECTURES_NAVIGATEUR.includes('suggestions_refusees'), 'A57 : aucun écran ne lit la table des refus');
-    // R8 (040) : l'écran lit les refus en cours par la vue v_refus_rapprochements (navigateur seulement) ; « Oublier ce refus » est un geste de personne, jamais n8n.
+    // R8 (040) : l'écran lit les refus en cours par la vue v_refus_rapprochements (navigateur seulement) ; « Autoriser l’IA à le reproposer » est un geste de personne, jamais n8n.
     assert.ok(LECTURES_NAVIGATEUR.includes('v_refus_rapprochements'), '040 : la vue des refus est lue par l’écran Articles');
     assert.ok(!LECTURES_ASSISTANT.includes('v_refus_rapprochements'), '040 : pas pour les assistants (aucun outil ne la lit)');
     assert.ok(RPC_INTERDITES_N8N.includes('oublier_refus_suggestion'), '040 : oublier un refus est un geste de personne, jamais n8n');
@@ -363,8 +363,8 @@ describe('3 ce que chaque voie peut faire', () => {
       for (const f of readdirSync(new URL(`${d}/`, racine)).filter((n) => n.endsWith('.js'))) texte += readFileSync(new URL(`${d}/${f}`, racine), 'utf8');
     }
     // 053 (note de suivi) : v_discussions_suivi est lue par l'écran (a-negocier-donnees.js, PR B) : plus aucune exception, comme les autres vues.
-    // Courrier V1 (PR 8, 03/12/2026) : l'écran du Courrier (js/modules/courrier) lit les vues v_courrier* ; les quatre vues de l'écran sont contrôlées ; les autres (règles, statistiques) restent exemptées jusqu'à la PR 9.
-    for (const nom of LECTURES_NAVIGATEUR.filter((n) => !n.startsWith('v_courrier') || ['v_courrier', 'v_courrier_compteurs', 'v_courrier_etiquettes', 'v_courrier_bandeau'].includes(n))) assert.match(texte, new RegExp(`['"]${nom}['"]|\\b${nom}:`), nom);
+    // Courrier V1 (PR 8 et 9, 03 et 05/12/2026) : l'écran du Courrier et ses Réglages (js/modules/courrier) lisent TOUTES les vues v_courrier* (règles et leur bilan, e-mails sans pièce : PR 9) : plus aucune exemption.
+    for (const nom of LECTURES_NAVIGATEUR) assert.match(texte, new RegExp(`['"]${nom}['"]|\\b${nom}:`), nom);
   });
   test('CS-8 les deux vues lisibles par l’écran ; l’assistant lit les chiffres, pas les lignes', () => {
     assert.ok(LECTURES_NAVIGATEUR.includes('v_hausses_calcul_surcout'), '047 : les chiffres des deux montants, lus par l’écran');

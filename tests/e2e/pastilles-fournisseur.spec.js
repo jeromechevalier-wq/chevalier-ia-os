@@ -6,6 +6,7 @@ import { fileURLToPath } from 'node:url';
 import { test, expect, connecter, ecrireDocument } from './outils.js';
 import { FICHE, poserFauxReseau } from './_faux-reseau-factures-onglets.js';
 import { poserBase, modesDeLaPageAVues } from './_faux-reseau-hausses-vues.js';
+import { deplierTout } from './_deplier.js';
 
 const DOSSIER = fileURLToPath(new URL('./captures/pastilles-fournisseur/', import.meta.url));
 const BARRE = '[data-role="barre-postes"]';
@@ -125,7 +126,7 @@ async function demarrer(page, { ancienne = false, route = 'achatsarticles/liste'
   await connecter(page, undefined, { route });
 }
 
-async function attendreListe(page) { await expect(ligne(page, 'a1')).toBeVisible(); }
+async function attendreListe(page) { await deplierTout(page); await expect(ligne(page, 'a1')).toBeVisible(); }
 async function attendreFiche(page) { await expect(page.locator(`${FICHE_AR} [data-role="conclusion"]`)).toBeVisible(); }
 /** Ouvre la fiche depuis la liste (clic sur la ligne de l'article a1, groupé). */
 async function ouvrirFiche(page) {
@@ -178,19 +179,19 @@ test('P3 une ligne sans hausse ni décision n’a AUCUNE pastille ; « Le moins 
   await capture(page, 'P3-sans-etat');
 });
 
-test('P4 les quatre autres états : En discussion (bleu), Négociation terminée (vert ou orange), Prix accepté (neutre)', async ({ page }) => {
+test('P4 les quatre autres états : En négociation (bleu), Terminé (vert ou orange), Prix accepté (neutre)', async ({ page }) => {
   await demarrer(page, { etats: {
     v_hausses_etat: [hausse('a1'), hausse('a2'), hausse('a3')],
     v_negociations: [neg('a1', 'n1', 'a_negocier'), neg('a2', 'n2', 'negociee'), neg('a3', 'n3', 'refusee')],
     v_discussions: [disc('a1', 'n1', 'en_discussion', { contacte_le: '2026-12-05T09:00:00Z' }), disc('a2', 'n2', 'accord', { resultat: 'obtenu', prix_obtenu: 95 }), disc('a3', 'n3', 'refusee', { resultat: 'refuse' })],
   } });
   await ouvrirFiche(page);
-  await expect(pastilleDe(page, 'a1')).toHaveText('En discussion');
+  await expect(pastilleDe(page, 'a1')).toHaveText('En négociation');
   await expect(pastilleDe(page, 'a1')).toHaveClass(/ct-pastille-discussion/);
-  await expect(pastilleDe(page, 'a2')).toHaveText('Négociation terminée');
+  await expect(pastilleDe(page, 'a2')).toHaveText('Terminé');
   await expect(pastilleDe(page, 'a2')).toHaveClass(/ta-hausse-acceptee/);
-  await expect(pastilleDe(page, 'a3')).toHaveText('Négociation terminée');
-  await expect(pastilleDe(page, 'a3')).toHaveClass(/ta-hausse-negocier/);
+  await expect(pastilleDe(page, 'a3')).toHaveText('Terminé');
+  await expect(pastilleDe(page, 'a3')).toHaveClass(/ta-hausse-acceptee/);
   await capture(page, 'P4-etats-complets');
 });
 
@@ -198,7 +199,7 @@ test('P4 (suite) « Prix accepté » : une hausse dont le nouveau prix est accep
   await demarrer(page, { etats: { v_hausses_etat: [hausse('a1', { en_hausse: true, decision_id: 'd1', decision: 'acceptee' }), hausse('a2'), hausse('a3')] } });
   await ouvrirFiche(page);
   await expect(pastilleDe(page, 'a1')).toHaveText('Prix accepté');
-  await expect(pastilleDe(page, 'a1')).toHaveClass(/ta-etat-neutre/);
+  await expect(pastilleDe(page, 'a1')).toHaveClass(/ac-mention-etat/); // « Prix accepté » : une simple mention (07/12/2026)
   await capture(page, 'P4-prix-accepte');
 });
 
@@ -206,7 +207,7 @@ test('P5 un état « +N » avec son ⓘ cliquable : le plus urgent, les autres c
   await demarrer(page, { etats: DESSIN() });
   await ouvrirFiche(page);
   await expect(pastilleDe(page, 'a1')).toBeVisible();
-  // Le composant reçoit le résultat d'etatLigne d'une ligne de quatre articles : ciment à décider, sable et chaux en discussion, brique sans état (diapo 3).
+  // Le composant reçoit le résultat d'etatLigne d'une ligne de quatre articles : ciment à décider, sable et chaux en négociation, brique sans état (diapo 3).
   await page.evaluate(async () => {
     const { etatLigne } = await import('/js/modules/achatscommun/etat-articles.js');
     const { pastilleEtat } = await import('/js/modules/achatscommun/pastille-etat.js');
@@ -223,7 +224,7 @@ test('P5 un état « +N » avec son ⓘ cliquable : le plus urgent, les autres c
   await expect(boite.locator('[data-role="etat-fournisseur"]')).toHaveText('À décider +2');
   await expect(boite.locator('[data-role="etat-fournisseur"]')).toHaveAttribute('data-plus', '2');
   await boite.locator('button.bouton-info').hover();
-  await expect(boite.locator('.bulle-info')).toHaveText('1 à décider · 2 en discussion');
+  await expect(boite.locator('.bulle-info')).toHaveText('1 à décider · 2 en négociation');
   await expect(boite.locator('.bulle-info')).toBeVisible();
   await boite.screenshot({ path: `${DOSSIER}P5-plus-n.png`, animations: 'disabled' });
 });
@@ -244,7 +245,7 @@ test('P7 lecture de l’état des hausses en panne, sans négociation : « – �
 test('P7 (suite) hausses en panne mais une négociation lisible : la pastille de la négociation, pas de « – »', async ({ page }) => {
   await demarrer(page, { etats: { v_negociations: [neg('a2', 'n2', 'a_negocier')], v_discussions: [disc('a2', 'n2', 'en_discussion')] }, pannes: ['v_hausses_etat'] });
   await ouvrirFiche(page);
-  await expect(pastilleDe(page, 'a2')).toHaveText('En discussion');
+  await expect(pastilleDe(page, 'a2')).toHaveText('En négociation');
   await expect(rang(page, 'a2').locator('[data-role="etat-fournisseur-manquant"]')).toHaveCount(0);
 });
 
@@ -307,7 +308,7 @@ test('P13 (suite) le ⓘ d’un « +N » est un bouton : un clic dessus n’ouvr
 test('P12 la fiche d’un article sans achats, introuvable ou sans accès reste comme avant (aucune lecture d’état)', async ({ page }) => {
   await demarrer(page, { route: 'achatsarticles/article/zzz-inconnu', etats: DESSIN() });
   await expect(page.locator('[data-role="article-introuvable"]')).toBeVisible();
-  expect(await page.evaluate(() => window.__appelsEtats.length)).toBe(0); // pas de tableau, pas de lecture d'état
+  expect(await page.evaluate(() => window.__appelsEtats.filter((n) => n === 'v_hausses_etat').length)).toBe(0); // le chiffre « Négociations » du menu lit v_negociations et v_discussions (07/12/2026) // pas de tableau, pas de lecture d'état
 });
 
 test('P10 six pastilles lisibles en clair ET en sombre : le mot est écrit, le fond et le texte contrastent', async ({ page }) => {
@@ -329,11 +330,11 @@ test('P10 six pastilles lisibles en clair ET en sombre : le mot est écrit, le f
     document.querySelector('[data-role="onglet-article"]').prepend(boite);
   });
   const six = page.locator('[data-role="essai-six"]');
-  await expect(six.locator('[data-role="etat-essai"]')).toHaveText(['À décider', 'À négocier', 'En discussion', 'Négociation terminée', 'Négociation terminée', 'Prix accepté']);
+  await expect(six.locator('[data-role="etat-essai"]')).toHaveText(['À décider', 'À négocier', 'En négociation', 'Terminé', 'Terminé', 'Prix accepté']);
   for (const theme of ['clair', 'sombre']) {
     await page.evaluate((t) => { document.documentElement.dataset.theme = t; }, theme);
     await expect(page.locator('html')).toHaveAttribute('data-theme', theme);
-    const contrastes = await six.locator('[data-role="etat-essai"]').evaluateAll((els) => els.map((e) => { const c = getComputedStyle(e); return { texte: c.color, fond: c.backgroundColor, trait: c.borderTopColor }; }));
+    const contrastes = await six.locator('[data-role="etat-essai"]:not(.ac-mention-etat)').evaluateAll((els) => els.map((e) => { const c = getComputedStyle(e); return { texte: c.color, fond: c.backgroundColor, trait: c.borderTopColor }; }));
     for (const c of contrastes) { expect(c.texte).not.toBe(c.fond); expect(c.fond).not.toBe('rgba(0, 0, 0, 0)'); } // un fond propre à la pastille : jamais un texte sur le fond de la page
     await six.screenshot({ path: `${DOSSIER}P10-${theme}.png`, animations: 'disabled' });
   }
@@ -357,7 +358,7 @@ test('P8 Prix et hausses garde sa colonne « État » (mots, classes, title, dat
   await expect(pastilles.first()).toBeVisible();
   const lues = await pastilles.evaluateAll((els) => els.map((e) => ({ mot: e.textContent.trim(), cle: e.dataset.etat, classe: e.className, plus: e.dataset.plus, title: e.getAttribute('title'), info: e.querySelectorAll('button').length, ligne: e.closest('tr').dataset.groupe })));
   for (const l of lues) { expect(l.classe).toMatch(/^ta-hausse-pastille (ta-etat-neutre|ta-hausse-negocier|ct-pastille-discussion|ta-hausse-acceptee)$/); expect(l.info).toBe(0); } // aucun ⓘ ajouté
-  expect(lues.map((l) => l.mot)).toEqual(expect.arrayContaining(['À négocier', 'En discussion']));
+  expect(lues.map((l) => l.mot)).toEqual(expect.arrayContaining(['À négocier', 'En discussion'])); // « Prix et hausses » garde ses mots
   const groupe = lues.find((l) => l.plus === '1');
   expect(groupe).toBeTruthy();
   expect([groupe.mot, groupe.cle, groupe.title]).toEqual(['À décider +1', 'a_traiter', '1 à décider · 1 à négocier']); // la bulle (title) détaille, comme avant
@@ -388,7 +389,7 @@ test('S1 module Prix et hausses absent : aucune pastille, aucune « – ⓘ » d
   await expect(page.locator(BLOC)).toHaveAttribute('data-etats', 'absent');
   await expect(page.locator(`${BLOC} [data-role="etat-fournisseur"]`)).toHaveCount(0);
   await expect(page.locator(`${BLOC} [data-role="etat-fournisseur-manquant"]`)).toHaveCount(0);
-  expect(await page.evaluate(() => window.__appelsEtats.length)).toBe(0);
+  expect(await page.evaluate(() => window.__appelsEtats.filter((n) => n === 'v_hausses_etat').length)).toBe(0); // le chiffre « Négociations » du menu lit v_negociations et v_discussions (07/12/2026)
   await expect(page.locator(`${BLOC} tr[data-membre]`)).toHaveCount(3);
   await expect(page.locator(`${BLOC} [data-role="info-comparaison"]`)).toHaveCount(0); // la phrase sur les pastilles n'est plus offerte
   await capture(page, 'S1-module-absent');

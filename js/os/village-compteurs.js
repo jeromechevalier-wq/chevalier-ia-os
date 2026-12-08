@@ -11,7 +11,7 @@ import { lireAExaminerPartage } from '../modules/achatsfactures/compteur-menu.js
 export const DELAI_COMPTEUR = 20000;
 
 const LECTURES = {
-  // Même lecture que le compteur « Factures à contrôler » du menu Achats (30/11/2026) : partagée, une seule requête quand les deux s'affichent ensemble.
+  // Même lecture que le compteur « Nouvelles factures » du menu Achats (30/11/2026) : partagée, une seule requête quand les deux s'affichent ensemble.
   factures_a_valider: () => lireAExaminerPartage(async () => {
     await connexionPrete();
     return creerDonnees({ client: clientBase, actions: actionsBase }).compterFacturesAValider();

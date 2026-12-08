@@ -132,19 +132,19 @@ test('8.5 un e-mail sans pièce n’apparaît pas ; une pièce non gardée, un e
   await expect(page.locator('[data-role="sous-titre"]')).toHaveText('11 pièces à valider · 14 pièces');
   const texte = (id) => page.locator(`tr[data-piece="${id}"] [data-role="non-gardee"]`);
   await expect(texte('p6')).toHaveText('Pièce jointe trop lourde (14 Mo, au-delà de 10 Mo) : non enregistrée');
-  await expect(texte('p20')).toHaveText('E-mail trop lourd (24 Mo, au-delà de 20 Mo) : pièces jointes non enregistrées. Il reste dans la boîte, dossier « Traité ».');
+  await expect(texte('p20')).toHaveText('E-mail trop lourd (24 Mo, au-delà de 20 Mo) : pièces jointes non enregistrées. Il reste dans la boîte.');
   await expect(texte('p21')).toHaveText('E-mail illisible, gardé brut');
   await expect(texte('p22')).toHaveText('Type de fichier non enregistré');
   await expect(texte('p23')).toHaveText('Pièce jointe non enregistrée : plus de 10 pièces jointes dans cet e-mail');
   await capturer(page, '8.5-pieces-non-gardees');
 });
 
-test('8.6 « Proposition » : pastille d’étiquette et « règle n° … » ; sinon « Pas de proposition » ; jamais une case vide', async ({ page }) => {
+test('8.6 « Proposition » : pastille d’étiquette et la règle en mots ; sinon « Pas de proposition » ; jamais une case vide', async ({ page }) => {
   await ouvrirListe(page);
   await page.locator('[data-pastille="tous"]').click();
   const p1 = page.locator('tr[data-piece="p1"] [data-role="proposition"]');
   await expect(p1.locator('.badge')).toHaveText('Facture');
-  await expect(p1.locator('.courrier-regle')).toHaveText('règle n° 3');
+  await expect(p1.locator('.courrier-regle')).toHaveText('l’objet commence par « FA- »');
   await expect(page.locator('tr[data-piece="p5"] [data-role="proposition"]')).toHaveText('Pas de proposition');
   await expect(page.locator('tr[data-piece="p6"] [data-role="proposition"]')).toHaveText('Pas de proposition');
   const vides = await page.locator('td[data-role="proposition"]').evaluateAll((tds) => tds.filter((t) => !t.textContent.trim()).length);

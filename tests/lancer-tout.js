@@ -186,7 +186,7 @@ async function principal() {
   const echecs = resultats.filter((r) => !r.ok);
   for (const r of echecs) {
     console.log(`\n===== Sortie de la série en échec : ${r.nom} (journal complet : ${r.journal}) =====`);
-    console.log(r.texte.split('\n').slice(-120).join('\n'));
+    console.log(r.texte.split('\n').slice(-400).join('\n'));
   }
   console.log(`\n${echecs.length ? '✖ ÉCHEC' : '✔ Tout est vert'} : ${duree(Date.now() - debut)} au total.`);
   process.exit(echecs.length ? 1 : 0);

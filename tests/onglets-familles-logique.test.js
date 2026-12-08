@@ -20,7 +20,7 @@ const sansComm = (t) => t.replace(/\/\*[\s\S]*?\*\//g, '').replace(/^\s*\/\/.*$/
 const ENTREES = [
   { chemin: 'crm/accueil', libelle: 'Accueil' },
   { chemin: 'devis/liste', libelle: 'Devis' },
-  { chemin: 'achatsfactures/liste/a-examiner', libelle: 'Factures à contrôler' },
+  { chemin: 'achatsfactures/liste/a-examiner', libelle: 'Nouvelles factures' },
   { chemin: 'tableauachats/tableau/hausses', libelle: 'Hausses de prix' },
   { chemin: 'tableauachats/negociations', libelle: 'Négociations' },
   { chemin: 'achatsarticles/liste/suggestions', libelle: 'Articles à rapprocher' },
@@ -62,7 +62,7 @@ describe('2 une chose = son onglet ; une facture = l’onglet du fournisseur', (
   });
   test('2 la famille d’un ONGLET vient de son type (table POSTES_DE_CHOSE), jamais de la route : une facture de chantier reste dans la famille Chantiers', () => {
     for (const t of POSTES_DE_CHOSE) assert.ok(FAMILLES_DE_TRAVAIL.some((f) => f.id === t.famille), t.type);
-    assert.deepEqual(['fournisseur', 'fournisseur-sans-fiche', 'chantier', 'article', 'article-a-creer', 'recherche', 'inconnu'].map(familleDeType), ['fournisseurs', 'fournisseurs', 'chantiers', 'articles', 'articles', 'recherche', null]);
+    assert.deepEqual(['fournisseur', 'fournisseur-sans-fiche', 'chantier', 'article', 'article-a-creer', 'article-seul', 'recherche', 'inconnu'].map(familleDeType), ['fournisseurs', 'fournisseurs', 'chantiers', 'articles', 'articles', 'articles', 'recherche', null]);
     const m = creerMagasinPostes();
     aller(m, 'achatsfactures/chantier/c1/f9'); // adresse du module Factures, onglet du chantier
     assert.equal(m.actif().famille, 'chantiers');
@@ -75,7 +75,7 @@ describe('3 deux entrées, une page, une mémoire', () => {
     const g = creerPostesDeEcran({ magasin, contexte: (d) => CTX({ demande: d }), lien: lienDe, naviguer() {}, adresseActuelle: () => false, redessiner() {}, appliquer() {}, avertir() {} });
     return { magasin, g };
   }
-  test('3 « Factures à contrôler » puis « Toutes les factures » : aucun second onglet, la même mémoire (filtres, tri, page, défilement)', () => {
+  test('3 « Nouvelles factures » puis « Toutes les factures » : aucun second onglet, la même mémoire (filtres, tri, page, défilement)', () => {
     const { magasin, g } = ecran();
     const etat = { recherche: 'béton', tri: { critere: 'date', sens: 'desc' }, page: 2, defilement: 300 };
     g.posteDeEcran('achatsfactures/liste/a-examiner').garder(etat);

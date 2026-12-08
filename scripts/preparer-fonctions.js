@@ -5,9 +5,14 @@
 import { copyFileSync, cpSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { dirname, join } from 'node:path';
+import { execFileSync } from 'node:child_process';
 
 const racine = join(dirname(fileURLToPath(import.meta.url)), '..');
 const destination = join(racine, 'functions', 'partage');
+// Publication seulement (RESOURCE_DIR est posé par l'outil) : la garde qui empêche de proposer la suppression de la porte de test ; si elle échoue, la publication s'arrête.
+if (process.env.RESOURCE_DIR) {
+  try { execFileSync(process.execPath, [join(racine, 'scripts', 'serveur-test', 'garde-production.js')], { stdio: 'inherit' }); } catch { process.exit(1); } // la garde a déjà dit pourquoi
+}
 mkdirSync(destination, { recursive: true });
 copyFileSync(join(racine, 'js', 'modules', 'crm', 'logique.js'), join(destination, 'logique.js'));
 console.log('functions/partage/logique.js mis à jour (copie exacte de js/modules/crm/logique.js)');
@@ -145,6 +150,9 @@ for (const [source, copie] of COPIES_ACHATS) {
   writeFileSync(join(destination, copie), texte.replaceAll("from './logique.js'", "from './achats-logique.js'").replaceAll("from './controles.js'", "from './achats-controles.js'"));
 }
 console.log('functions/partage/achats-logique.js, achats-controles.js, achats-decision.js, achats-agences.js, achats-pastilles.js et achats-upload.js mis à jour (copies de js/modules/achatsfactures/, imports réécrits)');
+
+// J5 (07/12/2026) : l'identité attendue du destinataire, même règle à l'écran et pour l'assistant (fichier pur, sans import).
+copyFileSync(join(racine, 'js', 'modules', 'achatscommun', 'identite-destinataire.js'), join(destination, 'achats-identite.js'));
 
 // C12 (01/12/2026) : « ⓘ voir le calcul » du surcoût en deux montants. L'assistant (lister_hausses_achat) dit les MÊMES étapes, les mêmes mots et les mêmes arrondis
 // que l'écran : js/modules/achatscommun/calcul-surcout.js et ses deux seules dépendances, copiés à plat dans functions/partage/ (imports réécrits). Jamais lettres.js

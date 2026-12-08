@@ -9,7 +9,7 @@ export { lireDepassementsFacture } from './contestations-donnees.js';
 
 const acces = () => import('../../os/acces-base.js');
 export const MESSAGE_PAS_INSTALLE = 'Ce geste n’est pas encore installé dans la base de cette maison (la mise à jour « À négocier » n’est pas encore faite). Tu peux quand même accepter le nouveau prix.';
-export const MESSAGE_SUIVI_PAS_INSTALLE = 'La note seule n’est pas encore installée dans la base de cette maison. Ta note n’est pas perdue : décoche la case pour l’enregistrer avec un prix, ou réessaie plus tard.';
+export const MESSAGE_SUIVI_PAS_INSTALLE = 'La note seule n’est pas encore installée dans la base de cette maison. Ta note n’est pas perdue : réessaie plus tard, ou clos la négociation avec un prix.';
 export const VUE_DISCUSSIONS = 'v_discussions';
 /** Les notes de suivi (053) : la dernière note écrite sans résultat sur une négociation. Vue NOUVELLE (aucune colonne n'est ajoutée à v_discussions) : absente ou en panne, les notes valent null et rien ne casse. */
 export const VUE_DISCUSSIONS_SUIVI = 'v_discussions_suivi';

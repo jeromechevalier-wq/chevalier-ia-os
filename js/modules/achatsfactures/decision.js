@@ -34,7 +34,7 @@ export function comparerNomFournisseur(nomFacture, nomEnregistre) {
 }
 
 export const phraseNomDifferent = (nomFacture, nomEnregistre) =>
-  `Le nom sur la facture (« ${nomFacture.trim()} ») est différent du fournisseur choisi (« ${nomEnregistre.trim()} »). Vérifie que c’est le bon.`;
+  `Nom différent : « ${nomFacture.trim()} » sur la facture, « ${nomEnregistre.trim()} » choisi`;
 
 /** Alerte orange ajoutée à l'acceptation quand les noms diffèrent (pas un contrôle de la liste « Nos contrôles »). */
 export function alerteNomFournisseur(nomFacture, nomEnregistre) {
@@ -48,6 +48,7 @@ export const AIDE_SANS_CHANTIER = 'Tu peux accepter sans chantier et relier la f
 // 05/12/2026 : cadres de la décision (dessin validé le 05/12/2026) : textes des bulles « – ⓘ » (donnée manquante) et phrase d'aide du bouton « Accepter » éteint.
 export const BULLE_AUCUN_CHANTIER = 'Aucun chantier relié : choisis-en un dans la liste, ou crée-le tout en bas de la liste.';
 export const BULLE_AGENCE_MANQUANTE = 'Agence non reconnue sur la facture : choisis-la dans la liste, ou crée-la tout en bas de la liste. Obligatoire pour accepter.';
+export const MENTION_REPRISE = 'Repris de la décision précédente : vérifie que c’est bon';
 export const AIDE_ACCEPTER_GRISE = '« Accepter » est grisé tant que l’agence n’est pas choisie.';
 export const PHRASE_LIAISON_ARCHIVEE = 'Sors-la des archives pour la relier à un chantier.';
 export const MESSAGE_RELIEE = 'Facture reliée au chantier';

@@ -1,7 +1,7 @@
 // L'onglet d'un fournisseur, à DEUX NIVEAUX (gabarit « onglets à deux niveaux », dessin validé le 05/12/2026, modèle Salesforce) : l'onglet du haut est le fournisseur (la chose
 // parente), la rangée de sous-onglets dessous (dessinée par la coque, js/os/barre-sous-postes.js) a « Fiche fournisseur » en premier, puis une facture par sous-onglet. Cet écran ne dessine
 // qu'UN sous-onglet à la fois, celui que dit l'adresse :
-//  - achatsfactures/fournisseur/<id>                 : la fiche du fournisseur EN PLEINE LARGEUR (fiche + « À négocier » + « Payé en trop »), seule ;
+//  - achatsfactures/fournisseur/<id>                 : la fiche du fournisseur EN PLEINE LARGEUR (fiche + « À négocier » + « Payé en trop » + « Factures de ce fournisseur »), seule ;
 //  - achatsfactures/fournisseur/<id>/<facture>       : la facture, qui occupe TOUTE la page (la page Examiner montée telle quelle) ;
 //  - achatsfactures/fournisseur-sans-fiche/<nom>[/<facture>] : même chose pour une facture dont le fournisseur n'a pas de fiche (nom lu sur la facture, ou « _inconnu ») : le sous-onglet
 //    « Fiche fournisseur » dit « pas de fiche pour l'instant » et propose « Créer la fiche » (la même fenêtre et la même action `creer_agence` que la page Examiner : aucune porte nouvelle).
@@ -176,6 +176,11 @@ export function rendreOngletFournisseur(conteneur, { fournisseurId, factureId = 
     vivant: () => vivant,
     lireModeEmploi: () => modeEmploi,
     racine: () => corpsFiche,
+    // Une ligne du bloc « Factures de ce fournisseur » : la facture s'ouvre en sous-onglet, à côté de « Fiche fournisseur ».
+    ouvrirFacture: (fo, f) => {
+      const cible = { ...posteDeFournisseur(fo.id, fo.nom), adresse: adresseFournisseur(fo.id, f.id) };
+      if (poste?.ouvrirOnglet) poste.ouvrirOnglet(cible); else naviguer(cible.adresse);
+    },
   });
 
   /** Le mode d'emploi de la base, lu une fois, après le premier dessin (une fiche en cours de modification n'est pas redessinée). */

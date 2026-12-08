@@ -11,7 +11,7 @@
 // Aucune écriture directe ici : tout passe par `donnees()`.
 // 05/12/2026 (dessins validés par Jérôme, « fiche fournisseur harmonisée ») : même gabarit que la fiche Organisation (js/modules/crm/fiche-organisation.js) : en-tête avec pastille d'organisation,
 // boutons en haut à droite et menu « … » (case « Fournisseur de test »), colonne de gauche en blocs repliables Résumé / Détails (+ « Historique des IBAN » s'il existe), colonne de droite
-// « À négocier » (ouvert) et « Payé en trop » (replié). Rien n'est retiré : seules les places changent (tableau des 17 changements dans la PR).
+// « À négocier » (ouvert), « Payé en trop » (replié) et « Factures de ce fournisseur » (ouvert). Rien n'est retiré : seules les places changent (tableau des 17 changements dans la PR).
 import { h, icone, iconeInfo, toast, valeurManquante, ouvrirMenu } from '../../os/ui.js';
 import { creerBlocRepliable } from '../../os/bloc-repliable.js';
 import { creerFiche } from './fiche.js';
@@ -22,6 +22,9 @@ import { fenetreIban, pastilleIban, feuilleCommune } from './fenetre-iban.js';
 import { creerBlocSurcout } from './surcout-fournisseurs-vue.js';
 import { creerCadreNegociation } from './negociation-fournisseur-vue.js';
 import { periodeAchats } from './periode.js';
+import { creerBlocFactures } from './factures-fournisseur-bloc.js';
+import { adresseFournisseur } from './onglet-fournisseur-liens.js';
+import { naviguer } from '../../os/router.js';
 import { PHRASE_IBAN, LIBELLE_FENETRE, LIBELLE_FAUX, LIBELLE_CHANGE, RAISON_SUPABASE, cibleIban, messageApres, LIBELLE_SAISIR, TITRE_SAISIR, MENTION_SAISI, messageSaisie } from './gestes-iban.js';
 import { dateFr, DUREE_MESSAGE } from './dates.js';
 import { etiquetteTest, peutCocherEssai, LIBELLE_CASE_ESSAI, AIDE_ESSAI } from './essai.js';
@@ -68,7 +71,7 @@ export const bulleLigneFiche = (fo, cle) => {
 export const ECRAN_FICHE = 'fiche-fournisseur';
 
 /** Renvoie { elements(fo) } : les éléments de la fiche du fournisseur `fo`, à poser dans `racine()`. */
-export function creerFicheFournisseur({ donnees, rechargerFournisseurs, dessiner, surEcriture = () => {}, vivant = () => true, lireModeEmploi = () => null, racine }) {
+export function creerFicheFournisseur({ donnees, rechargerFournisseurs, dessiner, surEcriture = () => {}, vivant = () => true, lireModeEmploi = () => null, racine, ouvrirFacture = (fo, f) => naviguer(adresseFournisseur(fo.id, f.id)) }) {
   /**
    * A17 : une ligne « SIRET » par agence (avec le nom de l'agence quand il y en a plusieurs) ; un SIRET rempli porte le cadenas et sa bulle (règle figée : il se remplit une
    * fois). Ces lignes viennent de la table des agences : elles passent par la règle de CETTE table, pas par celle des entreprises.
@@ -205,7 +208,7 @@ export function creerFicheFournisseur({ donnees, rechargerFournisseurs, dessiner
         entete: (barre) => enteteFournisseur(fo, barre),
         bandeau: alerte,
         gauche: [historique?.element].filter(Boolean),
-        droite: [blocNegociation(fo), blocSurcout(fo)].filter(Boolean),
+        droite: [blocNegociation(fo), blocSurcout(fo), blocFactures(fo)].filter(Boolean),
       },
       surEnregistrer: peut ? async (brute) => {
         // Un champ cadenassé par le mode d'emploi n'est jamais envoyé ; seuls les champs saisis sont vérifiés.
@@ -307,12 +310,29 @@ export function creerFicheFournisseur({ donnees, rechargerFournisseurs, dessiner
     }
     return c.element;
   }
+  /** Le bloc « Factures de ce fournisseur », sous « Payé en trop » : lu une fois par fournisseur ouvert, comme les deux autres. */
+  const listes = new Map(); // identifiant du fournisseur → bloc { element, liberer }
+  function blocFactures(fo) {
+    const id = String(fo.id);
+    for (const [autre, x] of [...listes]) if (autre !== id) { x.liberer(); listes.delete(autre); }
+    let l = listes.get(id);
+    if (!l) {
+      let d = null;
+      try { d = donnees(); } catch { d = null; }
+      if (!d || typeof d.lireFacturesFournisseur !== 'function') return null;
+      l = creerBlocFactures({ ecran: ECRAN_FICHE, lire: () => d.lireFacturesFournisseur(id), ouvrir: (f) => ouvrirFacture(fo, f), vivant });
+      listes.set(id, l);
+    }
+    return l.element;
+  }
   /** Libère les graphiques et oublie les lectures (appelé quand la fiche se ferme : la prochaine ouverture relit des chiffres neufs). */
   function liberer() {
     for (const b of blocs.values()) b.bloc.liberer();
     blocs.clear();
     for (const c of cadres.values()) c.liberer();
     cadres.clear();
+    for (const l of listes.values()) l.liberer();
+    listes.clear();
   }
 
   let essaiEnCours = false; // double clic sur la case : un seul envoi (le second clic ne repart pas avant la fin du premier)
@@ -333,6 +353,7 @@ export function creerFicheFournisseur({ donnees, rechargerFournisseurs, dessiner
     // Relecture Fable (PR 830) : le message seulement si la valeur a vraiment changé (enregistrerEssai renvoie false quand la case valait déjà cela).
     if (change !== false) toast(voulu ? 'Fournisseur marqué « test »' : 'Fournisseur remis en fournisseur normal', { duree: DUREE_MESSAGE });
     await rechargerFournisseurs();
+    listes.get(String(fo.id))?.liberer(); listes.delete(String(fo.id)); // les étiquettes [TEST] de ses factures changent avec la case : la liste est relue
     if (vivant()) { dessiner(); surEcriture(); }
   }
 

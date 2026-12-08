@@ -3,7 +3,8 @@
 // « À négocier » et « En discussion » = l'ÉTAT de la négociation (etat-articles.js) ; rien n'est recalculé autrement ici.
 import { CLE_COMPTEUR_HAUSSES } from './compteur-hausses.js';
 import { aTraiter } from './hausses-logique.js';
-import { MOTS_ETATS, etatsDesArticles, TITRE_COLONNE_ETAT } from './etat-articles.js';
+import { MOTS_ETATS, CLASSES_ETATS, ORDRE_ETATS, etatsDesArticles, etatLigne, detailEtats, TITRE_COLONNE_ETAT } from './etat-articles.js';
+import { TEXTES as TEXTES_NEGOCIATIONS } from './negociations-logique.js';
 import { FILTRES_ETAT } from './prix.js';
 import { construirePhrase, BULLE_LISTE_INCOMPLETE, BULLE_VUE_ILLISIBLE, MOTS_EFFACER } from '../achatscommun/vues-communes.js';
 
@@ -15,16 +16,24 @@ export const TEXTE_BASE_VIDE = 'Aucun achat sur cette sélection.';
 /** Texte d'une vue sans aucune ligne (la base sans achat a le sien : TEXTE_BASE_VIDE, aussi celui de « Tous les prix »). */
 export const TEXTES_VIDE_VUE = Object.freeze({
   'a-traiter': 'Rien à décider : aucune hausse n’attend de décision.',
+  negociations: TEXTES_NEGOCIATIONS.rienEnCours,
   'a-negocier': 'Aucune hausse à négocier.',
   'en-discussion': 'Aucune hausse en discussion.',
   tous: TEXTE_BASE_VIDE,
 });
 
+/** Les étapes que réunit la vue « Négociations », la plus urgente d'abord. */
+const ETAPES_NEGOCIATION = Object.freeze(['a_negocier', 'en_discussion']);
+
 const vue = (v) => Object.freeze({ ...v, criteres: Object.freeze({ ...v.criteres }), compteur: v.compteur ? Object.freeze({ ...v.compteur }) : null });
 
-/** Les 4 vues fournies (06/12/2026 : « En discussion » n'est plus une pastille mais une vue), dans l'ordre du bouton « Vue ▾ ». `tri: null` = le tri de la personne ; `compteur` : seulement « À décider » (D9), la clé du chiffre du menu « Hausses de prix ». */
+/** Les 5 vues fournies (06/12/2026 : « En discussion » n'est plus une pastille mais une vue ; « Négociations » = « À négocier » + « En discussion »), dans l'ordre du bouton « Vue ▾ ». `tri: null` = le tri de la personne ; `compteur` : seulement « À décider » (D9), la clé du chiffre du menu « Hausses de prix ». */
 export const VUES_HAUSSES = Object.freeze([
   vue({ id: 'a-traiter', nom: MOTS_ETATS.a_traiter, libelleMenu: 'Hausses de prix', typeListe: TYPE_LISTE_HAUSSES, origine: 'fournie', criteres: { etat: 'a_traiter', texte: 'hausses à décider (Poids € A, sans décision à jour)' }, tri: null, compteur: { cle: CLE_COMPTEUR_HAUSSES }, texteVide: TEXTES_VIDE_VUE['a-traiter'] }),
+  // `libelleMenu: null` : l'entrée « Négociations » du menu ouvre la liste des fournisseurs, pas cette vue.
+  vue({ id: 'negociations', nom: 'Négociations', libelleMenu: null, typeListe: TYPE_LISTE_HAUSSES, origine: 'fournie', criteres: { etats: ETAPES_NEGOCIATION, texte: 'négociations à traiter (fournisseur pas encore contacté, ou contacté et réponse attendue)' }, tri: null, compteur: null, texteVide: TEXTES_VIDE_VUE.negociations,
+    // « État » (l'étape de chaque ligne) est ajoutée à un ancien choix de colonnes qui ne l'avait pas ; elle reste masquable.
+    colonnesAjoutees: Object.freeze(['etat_rang']) }),
   vue({ id: 'a-negocier', nom: MOTS_ETATS.a_negocier, libelleMenu: null, typeListe: TYPE_LISTE_HAUSSES, origine: 'fournie', criteres: { etat: 'a_negocier', texte: 'hausses à négocier (fournisseur pas encore contacté)' }, tri: null, compteur: null, texteVide: TEXTES_VIDE_VUE['a-negocier'] }),
   vue({ id: 'en-discussion', nom: MOTS_ETATS.en_discussion, libelleMenu: null, typeListe: TYPE_LISTE_HAUSSES, origine: 'fournie', criteres: { etat: 'en_discussion', texte: 'hausses en discussion (fournisseur contacté, réponse attendue)' }, tri: null, compteur: null, texteVide: TEXTES_VIDE_VUE['en-discussion'] }),
   vue({ id: 'tous', nom: 'Tous les prix', libelleMenu: null, typeListe: TYPE_LISTE_HAUSSES, origine: 'fournie', criteres: { etat: null, texte: 'tous les prix' }, tri: null, compteur: null, texteVide: TEXTES_VIDE_VUE.tous }),
@@ -50,18 +59,33 @@ export function idsDeLaVue(v, ids, lectures = {}) {
     if (vv.id === 'tous') return new Set(liste);
     if (vv.id === 'a-traiter') { const t = aTraiter(lectures?.aTraiter ?? null, lectures?.hausses ?? null, lectures?.negociations ?? null); return new Set(liste.filter((id) => t.has(id))); }
     const etats = etatsDesArticles(liste, lectures?.hausses ?? null, lectures?.negociations ?? null);
-    const cible = vv.criteres.etat; // « À négocier » = 'a_negocier', « En discussion » = 'en_discussion'
-    return new Set(liste.filter((id) => etats.get(id) === cible));
+    const cibles = vv.criteres.etats ?? [vv.criteres.etat]; // « À négocier » = 'a_negocier', « En discussion » = 'en_discussion', « Négociations » = les deux
+    return new Set(liste.filter((id) => cibles.includes(etats.get(id))));
   } catch { return new Set(); }
 }
 
-/** M9 : la vue peut-elle s'afficher ? « À décider » a besoin de v_hausses_a_traiter, « À négocier » et « En discussion » de v_hausses_etat. Jamais d'exception. */
+/** Les vues dont les lignes dépendent de l'état d'une négociation (lu dans v_hausses_etat et dans les négociations). */
+export const vueDEtatDeNegociation = (id) => id === 'negociations' || id === 'a-negocier' || id === 'en-discussion';
+
+/**
+ * La case « État » d'une ligne dans une vue. Comme `etatLigne`, sauf dans « Négociations » : la pastille montre l'étape de négociation la plus urgente de la ligne, même si un autre de ses
+ * articles est plus urgent (« À décider ») ; la bulle détaille tout.
+ */
+export function etatLigneDeLaVue(vueId, ids, hausses, negociations) {
+  const e = etatLigne(ids, hausses, negociations);
+  const cle = e && vueId === 'negociations' ? ETAPES_NEGOCIATION.find((k) => e.comptes[k] > 0) : null;
+  if (!cle || cle === e.cle) return e;
+  const plus = Object.values(e.comptes).reduce((t, n) => t + n, 0) - e.comptes[cle];
+  return { ...e, cle, rang: ORDRE_ETATS.indexOf(cle), libelle: `${MOTS_ETATS[cle]}${plus ? ` +${plus}` : ''}`, classe: CLASSES_ETATS[cle], plus, bulle: plus ? detailEtats(e.comptes) : '' };
+}
+
+/** M9 : la vue peut-elle s'afficher ? « À décider » a besoin de v_hausses_a_traiter, « Négociations », « À négocier » et « En discussion » de v_hausses_etat. Jamais d'exception. */
 export function vueLisible(v, donnees) {
   try {
     const vv = enVue(v);
     if (!vv) return false;
     if (vv.id === 'a-traiter') return Boolean(donnees?.aTraiter);
-    if (vv.id === 'a-negocier' || vv.id === 'en-discussion') return Array.isArray(donnees?.hausses);
+    if (vueDEtatDeNegociation(vv.id)) return Array.isArray(donnees?.hausses);
     return true;
   } catch { return false; }
 }

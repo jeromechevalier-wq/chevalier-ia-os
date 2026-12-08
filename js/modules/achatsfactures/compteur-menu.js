@@ -1,4 +1,4 @@
-// Menu « Achats » rangé par métiers (A21, 30/11/2026) : le compteur de l'entrée « Factures à contrôler » et le filtre que son adresse allume.
+// Menu « Achats » rangé par métiers (A21, 30/11/2026) : le compteur de l'entrée « Nouvelles factures » et le filtre que son adresse allume.
 // Le nombre = factures « à valider » non archivées : la MÊME lecture que la bulle de l'accueil village (donnees.js, compterFacturesAValider) ; lecture incomplète = null (rien n'est montré).
 // L'adresse achatsfactures/liste/a-examiner ouvre la liste avec le filtre « Statut : À valider » déjà posé (retirable par sa pastille).
 import { vueParId, vueDuCompteur, appliquerVue } from './vues.js';
@@ -39,7 +39,7 @@ export function lireAExaminerPartage(lire, maintenant = Date.now) {
 }
 
 /**
- * Après une décision (accepter, refuser, rouvrir, archiver… depuis Examiner ou la pile) : le nombre jaune « Factures à contrôler » du menu est relu tout de suite
+ * Après une décision (accepter, refuser, rouvrir, archiver… depuis Examiner ou la pile) : le nombre jaune « Nouvelles factures » du menu est relu tout de suite
  * (lecture neuve, la lecture partagée est oubliée) puis annoncé. Une lecture en échec ne change rien (jamais un faux nombre). `annoncer` = annoncerCompteur de la coque.
  */
 export function relireApresDecision(lire, annoncer) {

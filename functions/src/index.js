@@ -24,6 +24,7 @@ import { creerGestionnaireTableauCrm } from './tableaudebord.js';
 import { creerAppelAccorderAcces, ligneDeJournalBase, COMPTES_BASE } from './base/acces-appel.js';
 import { creerGestionnaireBasePorte, creerLecteurConfiguration, creerLecteurCleN8n, creerStockageGcs, ligneDeJournalPorte } from './base/porte-base.js';
 import { creerServiceLecture, ligneDeJournalLecture } from './base/lecture-courrier.js';
+import { creerServiceAjout } from './base/ajout-facture.js';
 import { creerOuvreurCloudSql } from './base/cloudsql.js';
 import { creerAssistantAchats } from './base/assistant-achats.js';
 import { creerServiceAchatsBase, ligneDeJournalAchatsBase } from './base/achats-base.js';
@@ -47,7 +48,7 @@ import { creerVillageOr } from './coeur/village-or.js';
 import { creerVerificateurAchat } from './base/village-achats.js';
 import { creerDevisBase } from './base/devis-base.js';
 import { creerAppelDevisBase, ligneDeJournalDevisBase } from './devisbase-appel.js';
-import { lireReglageDevisEcran } from './coeur/config.js';
+import { lireReglageDevisEcran, lireIdentiteAchats } from './coeur/config.js';
 import { onDocumentUpdated } from 'firebase-functions/v2/firestore';
 import { creerAppelDevisPdf, creerAppelDevisPdfLien, ligneDeJournalDevisPdf } from './devis/pdf-appel.js';
 import { creerDeclencheurPdf } from './devis/pdf-declencheur.js';
@@ -220,21 +221,44 @@ const serviceCourrierPorte = creerServiceCourrierActions({
 });
 // Lecture des factures venues de Courrier (PR 7b, migration 058, 03/12/2026) : le service de lecture d'Achats (base/lecture-courrier.js). Il sert l'action de l'écran
 // `achats_lancer_lecture_courrier` (route /action de la porte, écran seulement) ET la routine planifiée ci-dessous. Il ouvre la base sous le rôle `robot_lecture` (le compte de connexion
-// de la porte doit en être membre : geste de la procédure de la 058). Le modèle de lecture (MODELE_LECTURE_FACTURES) est VIDE tant que Jérôme n'a pas choisi après l'essai des 20 factures :
-// la lecture est alors refusée (aucun appel à l'IA, aucune écriture). La clé OpenRouter est lue À L'EXÉCUTION dans le secret `<ESPACE>_OPENROUTER_ACHATS` (jamais defineSecret).
+// de la porte doit en être membre : geste de la procédure de la 058). Modèles (décision du 07/12/2026) : DeepSeek Flash, Claude Haiku en secours et pour les scans.
+// Elle ne sert que la maison qui a la base ET son secret de clé. La clé OpenRouter est lue À L'EXÉCUTION dans le secret `<ESPACE>_OPENROUTER_ACHATS` (jamais defineSecret).
 // Réservé au CRM de Jérôme (pas de Cloud SQL ailleurs), comme basePorte (RESERVEES_JEROME, .github/A-FAIRE.md).
 const serviceLecturePorte = creerServiceLecture({
   lireConfiguration: creerLecteurConfiguration({ lireSecret: lecteurSecretsPorte }),
   ouvrirConnexion: ouvreurPorte,
   stockage: creerStockageGcs(),
   lireSecret: lecteurSecretsPorte,
+  lireIdentite: () => lireIdentiteAchats(donnees),
+  chercherEntreprise: creerChercheurEntreprise(), // contrôle « SIRET du fournisseur » : l'annuaire officiel, rangé avec la lecture
   journal: (e) => process.stdout.write(`${ligneDeJournalLecture(e)}\n`),
 });
-// Routine : TOUTES LES HEURES (D34), au plus 10 factures par passage, les plus anciennes d'abord. Sans base, sans les tables de la 058, sans modèle choisi ou sans facture à lire : elle finit sans erreur
+// Routine : TOUTES LES 2 MINUTES (07/12/2026 : « + Facture » passe par elle, elle ne coûte qu'une requête quand il n'y a rien ; « toutes les heures » avant), au plus 10 factures par passage, les plus anciennes d'abord. Sans base, sans les tables de la 058, sans modèle choisi ou sans facture à lire : elle finit sans erreur
 // (une ligne de journal « lecture : rien à lire »). Un seul exemplaire à la fois (maxInstances 1) ; l'unicité des lectures est de toute façon garantie par la base.
 export const achatsLireFacturesCourrier = onSchedule(
-  { region: 'europe-west9', schedule: '0 * * * *', timeZone: 'Europe/Paris', timeoutSeconds: 540, memory: '512MiB', maxInstances: 1, serviceAccount: compteDeService('porte-serveur') },
+  { region: 'europe-west9', schedule: '*/2 * * * *', timeZone: 'Europe/Paris', timeoutSeconds: 540, memory: '512MiB', maxInstances: 1, concurrency: 1, serviceAccount: compteDeService('porte-serveur') },
   async () => { await serviceLecturePorte.routine(); },
+);
+// Relève des boîtes de l'assistant (Courrier PR 5, 07/12/2026) : TOUTES LES 5 MINUTES, lecture seule (base/courrier-imap.js), puis la porte de dépôt du Courrier. Les modules de
+// messagerie ne sont chargés qu'à l'exécution (aucun poids pour les autres fonctions). Le mot de passe est lu à l'exécution dans `<ESPACE>_COURRIER_IMAP_<CODE>` (jamais defineSecret).
+// Sans base, sans les tables ou sans boîte : elle finit sans erreur. Réservée à la maison qui a une base (RESERVEES_JEROME, .github/A-FAIRE.md).
+export const courrierReleve = onSchedule(
+  { region: 'europe-west9', schedule: '*/5 * * * *', timeZone: 'Europe/Paris', timeoutSeconds: 300, memory: '1GiB', maxInstances: 1, serviceAccount: compteDeService('porte-serveur') },
+  async () => {
+    const [{ creerServiceReleve }, { ouvrirBoite }, { creerServiceCourrier }] = await Promise.all([
+      import('./base/courrier-releve.js'), import('./base/courrier-imap.js'), import('./base/courrier-base.js'),
+    ]);
+    await creerServiceReleve({
+      lireConfiguration: creerLecteurConfiguration({ lireSecret: lecteurSecretsPorte }),
+      ouvrirConnexion: ouvreurPorte,
+      lireSecret: lecteurSecretsPorte,
+      ouvrirBoite,
+      creerDepot: (config) => creerServiceCourrier({
+        ouvrirConnexion: ouvreurPorte, lireConfiguration: async () => config, lireModulesActifs: lireModulesActifsCourrier, stockage: creerStockageGcs(), bucket: config.bucket,
+      }),
+      journal: (e) => process.stdout.write(`${JSON.stringify({ evenement: 'courrier_releve', ...e })}\n`),
+    }).routine();
+  },
 );
 export const basePorte = onRequest(
   {
@@ -256,6 +280,14 @@ export const basePorte = onRequest(
     serviceAchats: serviceAchatsPorte,
     serviceCourrier: serviceCourrierPorte,
     serviceLecture: serviceLecturePorte,
+    // « + Facture » (07/12/2026) : base/ajout-facture.js ; écran seulement. Réservé à la maison qui a la base, comme basePorte.
+    serviceAjout: creerServiceAjout({
+      lireConfiguration: creerLecteurConfiguration({ lireSecret: lecteurSecretsPorte }),
+      ouvrirConnexion: ouvreurPorte,
+      stockage: creerStockageGcs(),
+      lireSecret: lecteurSecretsPorte,
+      journal: (e) => process.stdout.write(`${JSON.stringify({ evenement: 'achats_ajout', ...e })}\n`),
+    }),
     // Essai à blanc (04/12/2026, en-tête X-Porte-Essai-A-Blanc) : le compte de Jérôme seul, par l'écran, et seulement dans une maison dont le secret porte `essai_a_blanc: true`.
     comptesEssaiABlanc: COMPTES_BASE,
     journal: (e) => process.stdout.write(`${ligneDeJournalPorte(e)}\n`),
@@ -300,6 +332,9 @@ const assistantAchats = creerAssistantAchats({
     return doc.exists ? doc.data() : null;
   },
   lireAdresseN8n: () => texteDe('n8n_url'),
+  lireIdentite: () => lireIdentiteAchats(donnees),
+  stockage: creerStockageGcs(), // ajout direct d'une facture par notre code (base/ajout-facture.js)
+  lireSecret: lecteurSecretsPorte,
   journal: (e) => process.stdout.write(`${JSON.stringify({ evenement: 'achats_assistant', action: e?.action, statut: e?.statut, code: e?.code })}\n`),
 });
 

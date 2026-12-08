@@ -103,9 +103,11 @@ export function choisirProposition({ regles, etiquettes, piece, objet }) {
 /** La justesse d'un tri (V1-3), écrite UNE fois, au tri : null sans proposition ; vrai si l'étiquette choisie est la proposée ; faux sinon. */
 export const justesse = (etiquetteChoisie, etiquetteProposee) => (etiquetteProposee ? etiquetteChoisie === etiquetteProposee : null);
 
-/** Le bilan d'une règle, « 12 justes sur 13 » (inventé) ; null quand la règle n'a servi à aucune pièce triée (l'écran affiche « – » et un ⓘ, §9). */
+/** Le bilan d'une règle, « 13 pièces · 1 corrigée » (inventé), les mêmes mots qu'à l'écran ; null quand la règle n'a servi à aucune pièce triée (l'écran affiche « – » et un ⓘ, §9). */
 export function bilanRegle({ nb_justes: justes, nb_triees: triees }) {
   const m = Number(triees);
   if (!Number.isFinite(m) || m <= 0) return null;
-  return `${Number(justes)} justes sur ${m}`;
+  const corrigees = Math.max(0, m - Number(justes ?? 0));
+  const pieces = `${m} ${m > 1 ? 'pièces' : 'pièce'}`;
+  return corrigees ? `${pieces} · ${corrigees} ${corrigees > 1 ? 'corrigées' : 'corrigée'}` : pieces;
 }

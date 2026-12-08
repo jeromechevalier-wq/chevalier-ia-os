@@ -5,6 +5,7 @@
 import { h, icone, remplir, dialogue } from '../../os/ui.js';
 import { boutonFiltres } from '../crm/filtres.js';
 import * as FL from './filtres-logique.js';
+import { motTout } from '../../os/liste-a-cases.js';
 
 const normaliser = (t) => String(t).normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase();
 const MOTIF_DATE = /^\d{4}-\d{2}-\d{2}$/;
@@ -58,7 +59,7 @@ function controle(d) {
     const note = d.tronquee ? h('p', { class: 'aide', dataset: { role: 'liste-tronquee', filtre: d.id } }, FL.MESSAGE_LISTE_TRONQUEE) : null;
     if (!d.multiple) {
       const choix = h('select', { class: 'champ', dataset: { filtre: d.id, role: 'choix' }, 'aria-label': d.libelle },
-        h('option', { value: '' }, 'Tous'), ...options.map((o, i) => h('option', { value: String(i), selected: prises.has(String(o.valeur)) }, o.libelle)));
+        h('option', { value: '' }, motTout(d.libelle)), ...options.map((o, i) => h('option', { value: String(i), selected: prises.has(String(o.valeur)) }, o.libelle)));
       return { element: h('div', { class: 'bloc-champ' }, etiquette(d.libelle), choix, note), lire: () => ({ ok: true, valeur: choix.value === '' ? [] : [options[Number(choix.value)].valeur] }) };
     }
     const cases = options.map((o, i) => ({ o, entree: h('input', { type: 'checkbox', checked: prises.has(String(o.valeur)), dataset: { filtre: d.id, i: String(i) } }) }));

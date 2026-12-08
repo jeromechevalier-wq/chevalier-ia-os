@@ -139,7 +139,7 @@ export function rendreNegociations(conteneur, { lire = lireEcranNegociations, ve
   let numeroLecture = 0;
   let affiches = [];
   // PR P8 (page à vues seulement) : les colonnes choisies et les vues enregistrées de la personne (lecture facultative, la liste ne l'attend pas).
-  const prefs = dev ? creerPreferencesListe({ typeListe: 'negociation', colonnes: COLONNES_AU_CHOIX, etatValide, nomsFournis: VUES_NEGOCIATIONS.map((v) => v.nom), lireEtat: () => etatCourant(), raisonIllisible: BULLE_VUE_ILLISIBLE, colonneTriee: () => tri.critere }) : null;
+  const prefs = dev ? creerPreferencesListe({ typeListe: 'negociation', colonnes: COLONNES_AU_CHOIX, etatValide, nomsFournis: VUES_NEGOCIATIONS.map((v) => v.nom), lireEtat: () => etatCourant(), raisonIllisible: BULLE_VUE_ILLISIBLE, colonneTriee: () => tri.critere, vueFournie: () => vueParId(vueId) }) : null;
   /** Les colonnes du tableau : toutes dans l'ancienne page ; dans la page à vues, celles que la personne a choisies, dans son ordre, puis « Action ». */
   const colonnesAffichees = () => (prefs ? [...prefs.ids().map((id) => COLONNES.find((c) => c.id === id)).filter(Boolean), COLONNES.find((c) => c.id === 'action')] : COLONNES);
 
@@ -437,7 +437,7 @@ export function rendreNegociations(conteneur, { lire = lireEcranNegociations, ve
     const pret = etatAcces === 'connecte' && lecture === 'ok';
     barre.element.hidden = !(pret && lignes.length > 0);
     avisEtats.hidden = !(pret && lectureDiscussions !== 'ok');
-    avisEtats.textContent = pret && lectureDiscussions !== 'ok' ? `${lectureDiscussions === 'absente' ? bulleCaseNouvelle({ manque_discussion: 'absente' }) : TEXTES.lectureDiscussions} Les états sont déduits des négociations : « En discussion », la facture d’origine, le prix de référence et la somme remboursée manquent pour l’instant.` : '';
+    avisEtats.textContent = pret && lectureDiscussions !== 'ok' ? `${lectureDiscussions === 'absente' ? bulleCaseNouvelle({ manque_discussion: 'absente' }) : TEXTES.lectureDiscussions} Les états sont déduits des négociations : « En négociation », la facture d’origine, le prix de référence et la somme remboursée manquent pour l’instant.` : '';
     avisDecision.hidden = true; avisDecision.replaceChildren();
     avis.hidden = !(pret && lettresSecoursActif);
     avis.textContent = pret && lettresSecoursActif ? TEXTES.lettresIllisibles : '';

@@ -221,6 +221,10 @@
 /* ---- Négociation des hausses (048, PR B1, 01/12/2026) : pastille « Terminé » (gris plein), bouton « Noter le résultat » et écran « Négociations » (dessins v3b) ---- */
 .page-tableauachats .ta-hausse-terminee { background: var(--bordure-forte, var(--bordure)); color: var(--texte); border: 1px solid var(--bordure-forte, var(--bordure)); }
 .page-tableauachats .ta-hausse-noter { align-self: flex-start; }
+/* Carte d'un article (07/12/2026) : la rangée du contact, ses raisons et les liens du bas. */
+.page-tableauachats .ta-hausse .nf-contact { gap: var(--esp-3); }
+.page-tableauachats .ta-hausse .nf-contact-boutons { gap: var(--esp-3); }
+.page-tableauachats .ta-carte-pied { margin-top: var(--esp-3); }
 .dialogue-resultat-negociation .choix-resultat { gap: var(--esp-3); }
 .dialogue-resultat-negociation .resultat-obtenu { padding-left: var(--esp-7, 28px); }
 .dialogue-resultat-negociation .champ-court { max-width: 12em; }

@@ -96,6 +96,12 @@ async function poserFauxReseau(page, options = {}) {
       if (u.pathname === '/rest/v1/chantiers') return liste(filtre(faux.chantiers, u, ['id']));
       if (u.pathname === '/rest/v1/etablissements_fournisseur') return liste(faux.agences);
       if (u.pathname === '/rest/v1/fournisseurs') return liste(faux.fournisseurs);
+      // 068 : la vue des reprises (agence et chantier d'avant la dernière réouverture) ; `repriseEnPanne` : lecture en échec (ou base sans 068).
+      if (u.pathname === '/rest/v1/v_reprise_reouverture') {
+        if (faux.repriseEnPanne) return rep({ message: 'panne' }, 500);
+        const r = faux.reprises?.[(u.searchParams.get('facture_id') ?? '').slice(3)];
+        return liste(r ? [r] : []);
+      }
       if (u.pathname === '/rest/v1/courriels_recus') return liste([]);
       if (u.pathname === '/rest/v1/lignes_facture') return liste(u.searchParams.get('facture_id') === 'eq.a1' ? lignesA1 : []);
       if (u.pathname === '/rest/v1/ibans_confirmes') return liste([]);
@@ -103,11 +109,15 @@ async function poserFauxReseau(page, options = {}) {
       if (u.pathname === '/rest/v1/rpc/demander_ticket_n8n') return rep('ticket-essai');
       if (u.pathname.startsWith('/storage/v1/object/sign/')) return rep({ signedURL: '/object/sign/factures/fichier.pdf?token=essai' });
       const f = corps ? faux.factures.find((x) => x.id === corps.facture_id) : null;
+      if (u.pathname === '/actions' && corps.action === 'rouvrir') {
+        (faux.reprises ??= {})[f.id] = { facture_id: f.id, chantier_id: f.chantier_id, etablissement_id: f.etablissement_id }; Object.assign(f, { statut: 'a_valider', date_decision: null, decide_par: null, chantier_id: null, etablissement_id: null });
+        return rep({ ok: true });
+      }
       if (u.pathname === '/validation') {
         if (faux.retarder) await new Promise((r) => { faux.liberer = r; });
         if (faux.refusValidation) return rep({ ok: false, erreur: faux.refusValidation }, 400);
         if (faux.dejaTraitee) { Object.assign(f, { statut: 'acceptee', date_decision: '2026-11-25T09:00:00Z', decide_par: 'autre@exemple.example' }); return rep({ ok: false, code: 'deja_traitee' }, 409); }
-        if (corps.decision === 'accepter') Object.assign(f, { statut: 'acceptee', etablissement_id: corps.etablissement_id, date_decision: '2026-11-25T10:00:00Z', decide_par: 'test@exemple.example' });
+        if (corps.decision === 'accepter') Object.assign(f, { statut: 'acceptee', chantier_id: corps.chantier_id, etablissement_id: corps.etablissement_id, date_decision: '2026-11-25T10:00:00Z', decide_par: 'test@exemple.example' });
         else Object.assign(f, { statut: 'refusee', motif_refus: corps.motif, date_decision: '2026-11-25T10:00:00Z', decide_par: 'test@exemple.example' });
         return rep({ ok: true });
       }
@@ -192,7 +202,7 @@ test('A1-11 P2 après « Accepter » (par la porte), la facture suivante s\'affi
   await capturer(page, info, 'P2-suivante-automatique');
 });
 
-test('A21-3 après une décision dans la pile, le nombre « Factures à contrôler » du menu suit (3 puis 2 puis 1)', async ({ page }) => {
+test('A21-3 après une décision dans la pile, le nombre « Nouvelles factures » du menu suit (3 puis 2 puis 1)', async ({ page }) => {
   await ouvrirPile(page);
   await attendreFacture(page, 'FA-2026-0412');
   const entreeMenu = page.locator('.menu .menu-entree[data-chemin="achatsfactures/liste/a-examiner"]');
@@ -392,7 +402,7 @@ test('D2 (pile débranchée) une facture à valider se décide une à une depuis
   await expect(page.locator('[data-action="passer"]')).toHaveCount(0); // « Passer » n'existait que dans la pile
 });
 
-test('D3 (pile débranchée) l\'entrée « Factures à contrôler » du menu compte les factures à valider et mène à la liste filtrée, jamais à la pile', async ({ page }) => {
+test('D3 (pile débranchée) l\'entrée « Nouvelles factures » du menu compte les factures à valider et mène à la liste filtrée, jamais à la pile', async ({ page }) => {
   await ouvrirListe(page);
   const entreeMenu = page.locator('.menu .menu-entree[data-chemin="achatsfactures/liste/a-examiner"]');
   await expect(entreeMenu).toHaveAttribute('data-compteur', '3');
@@ -419,12 +429,12 @@ async function menuElargi(page) {
   if (await page.locator('.coquille[data-menu="replie"]').count()) await page.getByRole('button', { name: 'Élargir le menu' }).click();
 }
 
-test('1 (vues débranchées le 01/12/2026) les deux entrées « (à décider) » ont disparu du menu : Références = Fournisseurs, Chantiers, Tous les articles, Toutes les factures', async ({ page }, info) => {
+test('1 (vues débranchées le 01/12/2026) les deux entrées « (à décider) » ont disparu du menu : Références = Fournisseurs, Chantiers, Articles, Factures', async ({ page }, info) => {
   const erreurs = erreursPage(page);
   await ouvrirListe(page);
   await menuElargi(page);
   const references = page.locator('.menu .menu-section[data-rubrique="Références"] .menu-entree > .menu-texte');
-  await expect(references).toHaveText(['Fournisseurs', 'Chantiers', 'Tous les articles', 'Toutes les factures']);
+  await expect(references).toHaveText(['Fournisseurs', 'Chantiers', 'Articles', 'Factures']);
   for (const e of VUES_DEBRANCHEES) await expect(page.locator(`.menu .menu-entree[data-chemin="${e.chemin}"]`)).toHaveCount(0);
   await expect(page.locator('.menu')).not.toContainText('à décider');
   for (const e of VUES_DEBRANCHEES) await expect(page.locator(`a[href$="#/${e.chemin}"]`)).toHaveCount(0); // aucun lien de la page n'y mène
@@ -462,4 +472,20 @@ test('3 (vues débranchées) une ancienne adresse directe d\'une des deux vues n
     else await capturer(page, info, '3-adresse-tableau-vers-liste');
   }
   expect(erreurs).toEqual([]);
+});
+
+test('RP10 « Annuler » après une acceptation : la facture revient avec son agence et son chantier repris', async ({ page }) => {
+  test.skip(estTelephone(page), 'ordinateur seulement');
+  await ouvrirPile(page);
+  await attendreFacture(page, 'FA-2026-0412');
+  await page.getByRole('combobox', { name: 'Chantier' }).click();
+  await page.getByRole('option', { name: /Villa Orvaline/ }).click();
+  await bloc(page, 'decision').locator('[data-action="accepter"]').click();
+  await attendreFacture(page, 'FA-2026-0300');
+  await page.locator('.toast').getByRole('button', { name: 'Annuler' }).click();
+  await attendreFacture(page, 'FA-2026-0412');
+  await expect(page.getByRole('combobox', { name: 'Chantier' })).toHaveValue(/Villa Orvaline/);
+  await expect(page.getByRole('combobox', { name: 'Agence du fournisseur' })).toHaveValue(/Agence Nord/);
+  await expect(bloc(page, 'decision').locator('[data-role="chantier-repris"]')).toBeVisible();
+  await expect(bloc(page, 'decision').locator('[data-role="agence-reprise"]')).toBeVisible();
 });

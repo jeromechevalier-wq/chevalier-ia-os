@@ -1,7 +1,7 @@
 // Module Achats « Factures » : tout ce qui DESSINE (étape 4B du temps de chargement, 05/12/2026). Chargé à l'ouverture d'un écran du module ou de ses réglages :
 // index.js (léger) le fait venir par js/os/ecrans-differes.js. Liste et Kanban des factures lus dans la base de l'espace, pastilles de contrôle, archivage et désarchivage
 // (par les actions métier), favoris, export, « + Facture », et la page « Examiner » d'une facture (PDF, contrôles, décision).
-// Routes : achatsfactures/chantier/<id>/<facture> (une facture ouverte dans l'onglet d'un chantier, rang 2 des onglets à deux niveaux), achatsfactures/article/<id>/<facture> (idem pour un article interne, rang 3), achatsfactures/liste, achatsfactures/examiner/<id>, achatsfactures/dev[/<vue>] (page à vues) et achatsfactures/fournisseur/<id>[/<facture>] (onglet d'un fournisseur, P6), achatsfactures/fournisseur-sans-fiche/<nom>[/<facture>] (fournisseur lu sur la facture, sans fiche : même gabarit à deux niveaux), et « l'application Factures » (appli.js, 27/11/2026) :
+// Routes : achatsfactures/chantier/<id>/<facture> (une facture ouverte dans l'onglet d'un chantier, rang 2 des onglets à deux niveaux), achatsfactures/article/<id>/<facture> (idem pour un article interne, rang 3), achatsfactures/article-seul/<article du fournisseur>/<facture> (idem pour un article jamais rapproché), achatsfactures/liste, achatsfactures/examiner/<id>, achatsfactures/dev[/<vue>] (page à vues) et achatsfactures/fournisseur/<id>[/<facture>] (onglet d'un fournisseur, P6), achatsfactures/fournisseur-sans-fiche/<nom>[/<facture>] (fournisseur lu sur la facture, sans fiche : même gabarit à deux niveaux), et « l'application Factures » (appli.js, 27/11/2026) :
 // achatsfactures/tableau (tableau de bord des factures) et achatsfactures/reglages (réglages des factures).
 import { naviguer, remplacerAdresse } from '../../os/router.js';
 import { VUES_APPLI_FACTURES_BRANCHEES } from '../../os/registre.js';
@@ -11,6 +11,7 @@ import { rendreExaminer } from './examiner.js';
 import { rendreAppli } from './appli.js';
 import { VUES_APPLI, PILE_FACTURES_ACTIVE } from './logique-appli.js';
 import { reglagesExportFactures, fichierFactures } from './export.js';
+import { reglagesLectureFactures } from '../achatscommun/reglage-lecture.js';
 import { zoneSauvegardesAchats } from '../achatscommun/sauvegarde.js';
 import { clientBase, actionsBase } from '../../os/acces-base.js';
 import { creerDonnees } from './donnees.js';
@@ -23,7 +24,7 @@ import { monterFactureSous } from './onglet-facture-sous.js';
 import { posteDeLigne, adresseFacture, titreFactureDansOnglet, TYPE_POSTE_FACTURE } from './onglets-liens.js';
 import { ouManque } from '../achatscommun/donnee-manquante.js';
 import { adresseChantier, TITRE_CHANTIER_PAR_DEFAUT } from '../achatscommun/onglet-chantier-liens.js';
-import { adresseArticle, TITRE_ARTICLE_PAR_DEFAUT } from '../achatscommun/onglet-article-liens.js';
+import { adresseArticle, adresseArticleSeul, TITRE_ARTICLE_PAR_DEFAUT } from '../achatscommun/onglet-article-liens.js';
 import { lireNomArticle } from '../achatscommun/onglet-article-donnees.js';
 // Feuille de style propre au module, ajoutée au premier affichage (index.html reste inchangé).
 function ajouterFeuille() {
@@ -40,6 +41,7 @@ function ajouterFeuille() {
 /** Réglages du module : sa table dans la « Sauvegarde complète des achats » (.zip) et sa propre section d'export, repliée sous « Sauvegardes séparées ». */
 export function reglages(page, ctx) {
   reglagesExportFactures(zoneSauvegardesAchats(page, { module: 'achatsfactures', table: 'Factures', fabriquer: () => fichierFactures() }, ctx));
+  reglagesLectureFactures(page, ctx);
 }
 
 let montee = null;
@@ -99,9 +101,12 @@ export function afficher(conteneur, segs, ctx = {}) {
   // Facture ouverte dans l'onglet d'un ARTICLE (rang 3) : achatsfactures/article/<id>/<facture> ; `achatsfactures/article/<id>` sans facture : la fiche de l'article, montée par le module Articles.
   const dansArticle = segs[0] === 'article' && segs.length === 3 && segs.slice(1).every((x) => x !== '');
   if (segs[0] === 'article' && segs.length === 2 && segs[1] !== '') { naviguer(adresseArticle(segs[1]), { remplacer: true }); return quitter; }
+  // Facture ouverte dans l'onglet d'un article jamais rapproché : achatsfactures/article-seul/<article du fournisseur>/<facture> ; sans facture : sa fiche.
+  const dansArticleSeul = segs[0] === 'article-seul' && segs.length === 3 && segs.slice(1).every((x) => x !== '');
+  if (segs[0] === 'article-seul' && segs.length === 2 && segs[1] !== '') { naviguer(adresseArticleSeul(decodeURIComponent(segs[1])), { remplacer: true }); return quitter; }
   const aVues = listeAVues();
   const vuesPage = segs[0] === 'dev' || (segs[0] === 'liste' && aVues);
-  if (segs[0] !== 'liste' && !examiner && !appli && !vuesPage && !fournisseur && !dansChantier && !dansArticle) { naviguer('achatsfactures/liste', { remplacer: true }); return quitter; }
+  if (segs[0] !== 'liste' && !examiner && !appli && !vuesPage && !fournisseur && !dansChantier && !dansArticle && !dansArticleSeul) { naviguer('achatsfactures/liste', { remplacer: true }); return quitter; }
   quitter();
   ajouterFeuille();
   if (dansChantier) {
@@ -116,6 +121,11 @@ export function afficher(conteneur, segs, ctx = {}) {
     if (poste?.nommer && poste.titre === TITRE_ARTICLE_PAR_DEFAUT) {
       void lireNomArticle(decodeURIComponent(segs[1])).then((nom) => { if (nom && poste.titre === TITRE_ARTICLE_PAR_DEFAUT) { try { poste.nommer(nom); } catch (e) { console.warn('Article : onglet non nommé', e?.message); } } });
     }
+    montee = monterFactureSous(conteneur, { factureId: segs[2], poste });
+    conteneur.scrollTop = 0;
+    return quitter;
+  }
+  if (dansArticleSeul) {
     montee = monterFactureSous(conteneur, { factureId: segs[2], poste });
     conteneur.scrollTop = 0;
     return quitter;

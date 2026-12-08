@@ -25,8 +25,53 @@ export const LIBELLES_RESULTAT_CONTESTATION = Object.freeze({ avoir_obtenu: 'Avo
 /** Les résultats qu'une personne peut noter (liste fermée de la base, liste_resultats_decision()). */
 export const RESULTATS = Object.freeze(['obtenu', 'refuse']);
 export const LIBELLES_RESULTAT = Object.freeze({ obtenu: 'J’ai obtenu un prix', refuse: 'Refusé' });
-/** Une négociation « À négocier » depuis plus de ce nombre de jours est en retard (même seuil que la base). */
+/** ANCIENNE règle, seulement pour l'écran « Négociations (ancien écran) », appelé à disparaître (colonne `en_retard` de la base). Partout ailleurs : `inactiviteNegociation`. */
 export const JOURS_RETARD = 14;
+
+// ------------------------------------------------------------------ Sans nouvelles depuis (règle validée le 07/12/2026)
+// Pour une négociation ouverte (« À négocier » ou « En discussion ») : le nombre de jours depuis la PLUS RÉCENTE de la décision, d'un contact ou d'une note de suivi (une note remet
+// à zéro). UN seul seuil, UNE seule couleur : à relancer au-delà de 30 jours (30 : pas encore ; 31 : oui). Jamais calculé sur des données partielles : une date illisible rend null.
+export const JOURS_SANS_NOUVELLES = 30;
+export const BULLE_SANS_NOUVELLES_ILLISIBLE = 'Pas disponible pour l’instant : les dates des négociations (décision, contacts, notes) n’ont pas pu être lues.';
+export const BULLE_SANS_NEGOCIATION_OUVERTE = 'Aucune négociation en cours chez ce fournisseur.';
+const MOTS_NOUVELLE = Object.freeze({ decision: 'dernière décision', contact: 'dernier contact', note: 'dernière note' });
+const RANG_NOUVELLE = Object.freeze({ decision: 0, contact: 1, note: 2 });
+
+/** Le jour de Paris (AAAA-MM-JJ) d'un jour, d'un horodatage ou d'une Date ; null si illisible. */
+function jourDeParisDe(v) {
+  if (typeof v === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(v)) return Number.isNaN(Date.parse(v)) ? null : v;
+  if (!(v instanceof Date) && !(typeof v === 'string' && v.trim())) return null;
+  const d = new Date(v);
+  return Number.isNaN(d.getTime()) ? null : new Intl.DateTimeFormat('fr-CA', { timeZone: 'Europe/Paris', year: 'numeric', month: '2-digit', day: '2-digit' }).format(d);
+}
+
+/**
+ * `decideLe` : la date de la décision ; `evenements` : les lignes du journal de CETTE décision { type: contact | suivi | resultat, ecrit_le } (un résultat ne compte pas), ou null
+ * quand le journal n'a pas pu être lu. Rend { jours, le (AAAA-MM-JJ), quoi: decision | contact | note, aRelancer } ou null (donnée illisible).
+ */
+export function inactiviteNegociation({ decideLe, evenements } = {}, maintenant = new Date()) {
+  const aujourdhui = jourDeParisDe(maintenant);
+  const decision = jourDeParisDe(decideLe);
+  if (!aujourdhui || !decision || !Array.isArray(evenements)) return null;
+  let derniere = { le: decision, quoi: 'decision' };
+  for (const e of evenements) {
+    const quoi = e?.type === 'contact' ? 'contact' : e?.type === 'suivi' ? 'note' : null;
+    if (!quoi) continue;
+    const le = jourDeParisDe(e.ecrit_le);
+    if (!le) return null;
+    if (le > derniere.le || (le === derniere.le && RANG_NOUVELLE[quoi] > RANG_NOUVELLE[derniere.quoi])) derniere = { le, quoi };
+  }
+  const jours = Math.max(0, Math.round((Date.parse(aujourdhui) - Date.parse(derniere.le)) / 86_400_000));
+  return { jours, ...derniere, aRelancer: jours > JOURS_SANS_NOUVELLES };
+}
+
+/** L'inactivité d'un fournisseur : la plus ancienne de ses négociations ouvertes ; null s'il n'y en a aucune ou si l'une d'elles est illisible. */
+export const plusAncienneInactivite = (liste) => (liste?.length && liste.every(Boolean) ? liste.reduce((a, b) => (b.jours > a.jours ? b : a)) : null);
+
+/** « 20 jours » ; au-delà du seuil : « ⚠ 37 jours · à relancer » (des mots, pas seulement la couleur). */
+export const texteSansNouvelles = (i) => { const t = `${i.jours} jour${i.jours > 1 ? 's' : ''}`; return i.aRelancer ? `⚠ ${t} · à relancer` : t; };
+/** « dernière note le 31/10 ». */
+export const detailSansNouvelles = (i) => `${MOTS_NOUVELLE[i.quoi]} le ${i.le.slice(8, 10)}/${i.le.slice(5, 7)}`;
 
 // « À négocier », une seule notion (PR 3a, 03/12/2026, spec v2 validée par le propriétaire) : les CINQ états d'une ligne (colonne `etat` de v_discussions, migration 052), dans l'ordre
 // de l'écran. Les mots ci-dessus (ETATS_NEGOCIATION, LIBELLES_ETAT…) restent pour l'assistant d'aujourd'hui ; l'écran et l'export lisent ceux-ci.
@@ -38,10 +83,10 @@ export const ETATS_DISCUSSION_A_TRAITER = Object.freeze(['a_negocier', 'en_discu
 /** Un seul mot à l'écran pour une négociation finie (décision du 06/12/2026) : les valeurs de la base (accord, refusee, terminee) ne changent pas, seul l'affichage. */
 /** Sans le détail du résultat, corriger enverrait une somme remboursée vide et l'effacerait : la correction n'est pas proposée. */
 export const CORRECTION_IMPOSSIBLE = 'Correction impossible pour l’instant : le détail de ce résultat n’a pas pu être lu (la somme remboursée serait effacée). Recharge la page.';
-export const NEGOCIATION_TERMINEE = 'Négociation terminée';
-export const LIBELLES_ETAT_DISCUSSION = Object.freeze({ a_negocier: 'À négocier', en_discussion: 'En discussion', accord: NEGOCIATION_TERMINEE, refusee: NEGOCIATION_TERMINEE, terminee: NEGOCIATION_TERMINEE });
+export const NEGOCIATION_TERMINEE = 'Terminé';
+export const LIBELLES_ETAT_DISCUSSION = Object.freeze({ a_negocier: 'À négocier', en_discussion: 'En négociation', accord: NEGOCIATION_TERMINEE, refusee: NEGOCIATION_TERMINEE, terminee: NEGOCIATION_TERMINEE });
 /** Là où les trois fins doivent rester distinctes (cases du filtre « État » de la table des négociations et son export) : le même mot, avec une précision. */
-export const LIBELLES_FILTRE_ETAT = Object.freeze({ ...LIBELLES_ETAT_DISCUSSION, refusee: `${NEGOCIATION_TERMINEE} (sans nouveau prix)`, terminee: `${NEGOCIATION_TERMINEE} (remplacée)` });
+export const LIBELLES_FILTRE_ETAT = Object.freeze({ ...LIBELLES_ETAT_DISCUSSION, refusee: `${NEGOCIATION_TERMINEE} (sans nouveau prix)`, terminee: `${NEGOCIATION_TERMINEE} (remplacé)` });
 export const libelleEtatDiscussion = (etat) => LIBELLES_ETAT_DISCUSSION[etat] ?? (etat ? String(etat) : '');
 /** Le résultat noté (colonne `resultat` : obtenu | refuse) en mots. */
 export const LIBELLES_RESULTAT_DISCUSSION = Object.freeze({ obtenu: 'Accord obtenu', refuse: 'Le fournisseur refuse' });

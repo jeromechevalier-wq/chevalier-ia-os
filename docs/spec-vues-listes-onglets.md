@@ -9,7 +9,7 @@
 >
 > **Ajout du 05/12/2026 (PR « P8 suite »)** : la partie écran de P8 (bouton « Colonnes », « + Enregistrer comme nouvelle vue… », groupe « Mes vues ») et les règles P10 (`docs/consignes-ui.md`, « Listes à vues ») sont codées sur les trois pages à vues (Factures, Négociations, Prix et hausses), toujours derrière leurs interrupteurs. Choix pris pendant le codage, à valider par Jérôme :
 > 1. La fenêtre « Colonnes » permet aussi de changer l'**ordre** des colonnes (deux flèches) ; la colonne « Action » des Négociations n'est pas au choix (toujours en dernier).
-> 2. Les vues fournies d'une liste partagent le même choix de colonnes (D8) ; une vue de « Mes vues » garde les siennes (champ V7).
+> 2. Chaque vue fournie a ses propres colonnes (depuis le 07/12/2026, remplace le partage de D8) ; une vue de « Mes vues » garde les siennes (champ V7).
 > 3. Une vue enregistrée = sa vue fournie de départ + les filtres ajoutés + le tri + les colonnes. À l'ouverture, ses filtres sont posés comme des **filtres ajoutés** (la phrase les écrit après « + ton filtre », le « ✕ » les retire) : écart au chapitre 5.2, choisi pour que la phrase dise toujours exactement ce qui est affiché, de la même façon sur les trois listes.
 > 4. Une vue enregistrée n'a pas d'adresse : l'adresse reste celle de sa vue fournie de départ ; au retour sur l'onglet, les filtres et le tri sont repris, le titre redevient celui de la vue fournie.
 
@@ -42,7 +42,7 @@ Tous les chiffres de taille sont des **estimations non mesurées**.
 | D5 | Kanban seulement là où les fiches avancent par étapes. Celui des Factures est retiré quand facture-dev remplace Factures, après essai de Jérôme. L'ancienne page reste pendant l'essai. |
 | D6 | Le menu « Négociations » ouvre la vue « À traiter » : chiffre du menu = nombre de lignes. |
 | D7 | Hausses : on garde l'écran, on ajoute le bouton Vue. Les pastilles « À décider » et « À négocier » deviennent des vues. |
-| D8 | Mêmes colonnes pour toutes les vues d'une liste. En plus : un bouton « Colonnes » (cocher / décocher, gardé par personne). |
+| D8 | Remplacée le 07/12/2026 : chaque vue fournie a ses propres colonnes (une vue = filtres + tri + colonnes). Avant : mêmes colonnes pour toutes les vues d'une liste. En plus : un bouton « Colonnes » (cocher / décocher, gardé par personne). |
 | D9 | Chiffre au menu seulement pour les vues « à traiter ». |
 | D10 | Extension au CRM : décidée après le pilote. |
 | D11-D12-D16 | Onglets de travail tout de suite. Barre toujours visible, même avec un seul onglet. État gardé (vue, filtres, tri, ligne ouverte), données relues au retour. V1 : onglets perdus au rechargement, sans sous-onglets. V2 : sous-onglets et mémoire. |
@@ -151,7 +151,7 @@ Lecture : **Présente** = gardée telle quelle. **Différente** = gardée mais c
 | V4 | Critères | oui | Le même objet que celui de la fenêtre « Filtres » de la liste (ex. Factures : `CRITERES_VIDES`, `logique.js` l.112-116). |
 | V5 | Tri | non | Critère et sens. Absent = le tri de la personne (confort de l'appareil). |
 | V6 | Compteur | oui / non | Oui seulement pour une vue « à traiter » (D9), et seulement si ses critères portent sur des colonnes rangées dans la base. |
-| V7 | Colonnes | prévu, non utilisé | Toutes les vues d'une liste ont les mêmes colonnes (D8). Le champ existe pour ne pas se fermer la porte. |
+| V7 | Colonnes | oui | Chaque vue fournie a ses colonnes (07/12/2026, remplace D8) : celles qu'elle déclare, sinon toutes ; le choix de la personne est gardé par vue. |
 | V8 | Origine | automatique | `fournie`, `espace` ou `personnelle`. Jamais saisie : elle vient de l'endroit où la vue est rangée. |
 
 ### 4.2 Où vit la définition
@@ -218,9 +218,9 @@ Forme : « **N** éléments · trié par **critère** ↓ · vue : **critères d
 Une case sans information affiche « – » suivi d'un ⓘ ; le clic ouvre une bulle qui dit pourquoi. La ligne reste visible. Les textes sont au chapitre 9.
 
 ### 5.7 Bouton « Colonnes »
-- Ouvre une liste à cocher des colonnes de la liste. Le choix est gardé par personne (table des préférences).
+- Ouvre une liste à cocher des colonnes de la liste (toutes cochables dans chaque vue). Le choix est gardé par personne et par vue (table des préférences, clé « defaut », champ `parVue`).
 - Au moins une colonne reste cochée ; la première colonne (le nom de la chose) ne se décoche pas.
-- « Revenir aux colonnes par défaut » en bas.
+- « Revenir aux colonnes par défaut » en bas : celles de la vue affichée.
 - Une colonne cachée reste filtrable par la fenêtre « Filtres » et reste dans l'export (voir Q6).
 
 ---
@@ -318,6 +318,10 @@ Tailles : **estimations non mesurées** (petite, moyenne, grosse). À noter dans
 **Ajout du 05/12/2026 (Chantiers, rang 2 sur 4 des listes d'Achats sur le gabarit à deux niveaux) : fait.** Un clic sur une ligne ou une carte de la liste Chantiers ouvre l'onglet du chantier (une clé par chantier, `achatschantiers/chantier/<id>` pour la fiche, `achatsfactures/chantier/<id>/<facture>` pour une facture ouverte en sous-onglet) ; la fiche montre les chiffres clés (ceux de la vue `v_td_chantiers`, jamais recalculés : reste = budget moins accepté, part arrondie à 0,1, « dépassé » à 100 % et plus, « à surveiller » à 90 % et plus), Résumé, Détails, Factures reliées (« à valider » d'abord) et Dépenses par mois (factures acceptées, HT, par mois de facture). « Modifier » ouvre la même fenêtre qu'avant ; sans coque d'onglets, la liste garde l'ancienne fenêtre (crochet de test `window.__chantiersAncienne`, émulateurs seulement). Tests : `tests/e2e/chantiers-onglets.spec.js`, `tests/chantiers-onglets-logique.test.js`.
 
 **Ajout du 05/12/2026 (Tous les articles, rang 3 sur 4 des listes d'Achats sur le gabarit à deux niveaux) : fait.** Un clic sur une ligne d'article groupé (liste ou association) ouvre l'onglet de l'article interne (`achatsarticles/article/<id>` pour la fiche, `achatsarticles/lu/<id>/<article du fournisseur>` pour un article lu, `achatsfactures/article/<id>/<facture>` pour une facture) ; un article libre ou une simple suggestion garde la fenêtre. La fiche : phrase de conclusion, UN tableau de comparaison (formules de la fenêtre « Groupe » : `comparerPrix`, écart rouge dès `SEUIL_ECART_FORT`, « en trop par an » de la vue `v_hausses_cartes`), Résumé (quantité à côté de « Acheté »), courbe en euros à l'unité ; la liste garde recherche, filtres, tri et défilement dans son onglet. Aucune vue ni porte nouvelle. Tests : `tests/e2e/articles-onglets.spec.js`, `tests/articles-onglets-logique.test.js`.
+
+**Ajout du 07/12/2026 (fiche de l'article fournisseur) : fait.** L'article lu montre « Résumé et détails » (avec prix moyen, plus bas, dernier prix, acheté, dans l'unité du fournisseur), « Évolution des prix » (cet article seul) et ses factures ; il ne compare plus. Un article jamais rapproché ouvre son onglet (`achatsarticles/seul/<article>`, facture : `achatsfactures/article-seul/<article>/<facture>`) avec la même présentation, ses villes d'achat, « Premier → dernier prix » et ses refus (« Autoriser l'IA à le reproposer ») ; aucun bouton de rapprochement sur la fiche. Une simple suggestion de l'IA garde la fenêtre ou l'onglet de rapprochement.
+
+**Ajout du 07/12/2026 : colonnes par vue (fait).** « Fournisseurs » et « Tous les articles » passent en pages à vues dans les étapes suivantes (pas encore codé).
 
 **Ajout du 05/12/2026 (Articles à grouper, rang 4 sur 4) : fait.** « Rapprocher ces N articles », « Ajouter au groupe » et un clic sur une suggestion de l'IA ouvrent un onglet au lieu de la fenêtre « Association » : l'onglet de l'article interne quand son groupe est déjà validé (sous-onglet « Rapprochement » en plus de sa fiche, `achatsarticles/rapprochement/<article>/<jeton>`), sinon un onglet « Nouvel article » (étiquette « à créer », sous-onglet fixe « Rapprochement », `achatsarticles/rapprochement/<jeton>`). Le jeton est la liste triée des articles (il se relit : une adresse ouverte à froid retrouve ses articles). Le sous-onglet monte le MÊME corps que la fenêtre (`monterAssociation`) : champ « Ranger dans », alerte d'écart dès 5 % (dans le bloc « Détails »), phrase « Une fois groupés… ». Sur ordinateur il est sur DEUX colonnes (gauche : « Ranger dans » et « Détails » ; droite : « Articles à rapprocher » et la courbe des prix), chaque bloc se replie (`<details>`). Écarts avec les dessins 9 à 11 : le bouton « … » et le choix « Nouvel article / Article existant » ne sont pas faits (le nom saisi décide, comme dans la fenêtre). « Annuler » ferme sans rien écrire ni refuser ; « Refuser la suggestion » demande confirmation puis laisse 8 s pour annuler ; après « Enregistrer », l'onglet est remplacé par celui de l'article et un message propose « Suivant (N restants) » (N compte un rapprochement par article interne qui a une suggestion, même isolée ; le menu compte des articles ; UN seul message, une seule fonction `cibleDeRapprochement` pour la liste et « Suivant »). La fenêtre reste le repli (sans coque, article seul, depuis la fenêtre « Groupe »). Les cases cochées de la liste reviennent au retour ; un petit signal « articles modifiés » (`articles-modifies.js`) fait relire la liste et la fiche après un geste du sous-onglet ; « Refuser » et « Enregistrer » n'écrivent jamais en même temps. Aucune porte ni vue nouvelle. Tests : `tests/e2e/a-grouper-onglets.spec.js`, `tests/a-grouper-onglets-logique.test.js`.
 

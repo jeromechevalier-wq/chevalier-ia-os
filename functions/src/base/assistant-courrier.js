@@ -54,7 +54,7 @@ export function pieceRendue(l, { corps = false } = {}) {
   return r;
 }
 
-/** Une règle rendue avec son bilan « N justes sur M » (null quand elle n'a servi à aucune pièce triée). Le texte de la règle est tapé par une personne de la maison. */
+/** Une règle rendue avec son bilan « N pièces · K corrigée(s) » (null quand elle n'a servi à aucune pièce triée). Le texte de la règle est tapé par une personne de la maison. */
 export function regleRendue(l) {
   return { regle_id: l.regle_id, numero: Number(l.numero), debut_objet: l.debut_objet, etiquette: l.etiquette, etiquette_nom: l.etiquette_nom, module_cible: l.module_cible,
     creee_par: l.creee_par ?? null, creee_le: l.creee_le ?? null, nb_triees: Number(l.nb_triees ?? 0), nb_justes: Number(l.nb_justes ?? 0), bilan: bilanRegle({ nb_justes: l.nb_justes, nb_triees: l.nb_triees }) };

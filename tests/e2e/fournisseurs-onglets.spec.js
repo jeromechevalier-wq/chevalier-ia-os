@@ -283,13 +283,13 @@ test('M1 l’onglet d’un fournisseur allume « Fournisseurs » au menu ; au ch
   await page.waitForTimeout(800); // la barre latérale s'anime : on photographie la mise en page finie
   await entree(page, 'achatsfournisseurs/liste').scrollIntoViewIfNeeded();
   await capture(page, 'M1-menu-allume-fournisseur-ordinateur', { clip: { x: 0, y: 0, width: 900, height: 800 } });
-  // une autre page de la même famille (Factures à contrôler) : Fournisseurs s'éteint ; on revient au fournisseur par son onglet : il se rallume
+  // une autre page de la même famille (Nouvelles factures) : Fournisseurs s'éteint ; on revient au fournisseur par son onglet : il se rallume
   await entree(page, 'achatsfactures/liste/a-examiner').click();
   await expect(entree(page, 'achatsfournisseurs/liste')).not.toHaveAttribute('aria-current', 'page');
   await onglets(page).filter({ hasText: TITRE_FOURNISSEUR }).click();
   await attendreFiche(page);
   await expect(entree(page, 'achatsfournisseurs/liste')).toHaveAttribute('aria-current', 'page');
-  // retour du navigateur : l'entrée allumée suit (Factures à contrôler, puis de nouveau le fournisseur)
+  // retour du navigateur : l'entrée allumée suit (Nouvelles factures, puis de nouveau le fournisseur)
   await page.goBack();
   await expect(entree(page, 'achatsfournisseurs/liste')).not.toHaveAttribute('aria-current', 'page');
   await page.goForward();
@@ -297,12 +297,36 @@ test('M1 l’onglet d’un fournisseur allume « Fournisseurs » au menu ; au ch
   await expect(entree(page, 'achatsfournisseurs/liste')).toHaveAttribute('aria-current', 'page');
 });
 
+// Décision du 07/12/2026 : le menu reste sur la page d'où l'on vient (Factures), l'entrée du fournisseur n'est que le repli à froid.
+test('M6 une fiche fournisseur ouverte depuis Factures laisse « Factures » allumé, même en changeant d’onglet puis en revenant', async ({ page }) => {
+  await demarrer(page);
+  await versFactures(page);
+  await page.evaluate(() => { location.hash = '#/achatsfactures/fournisseur/fo1'; });
+  await attendreFiche(page);
+  await expect(entree(page, 'achatsfactures/liste/a-examiner')).toHaveAttribute('aria-current', 'page');
+  await expect(entree(page, 'achatsfournisseurs/liste')).not.toHaveAttribute('aria-current', 'page');
+  await expect(page.locator('.menu a.menu-entree[aria-current="page"]')).toHaveCount(1);
+  await capture(page, 'M6-menu-reste-sur-factures', { clip: { x: 0, y: 0, width: 900, height: 800 } });
+  await entree(page, 'achatsfournisseurs/liste').click(); // une autre page : le menu la suit
+  await expect(entree(page, 'achatsfournisseurs/liste')).toHaveAttribute('aria-current', 'page');
+  await onglets(page).filter({ hasText: TITRE_FOURNISSEUR }).click(); // retour par l'onglet : l'origine notée à l'ouverture est gardée
+  await attendreFiche(page);
+  await expect(entree(page, 'achatsfactures/liste/a-examiner')).toHaveAttribute('aria-current', 'page');
+});
+
+test('M7 une fiche fournisseur ouverte à froid (adresse directe, sans origine) allume « Fournisseurs » (repli)', async ({ page }) => {
+  await demarrer(page, { route: 'achatsfactures/fournisseur/fo1' });
+  await attendreFiche(page);
+  await expect(entree(page, 'achatsfournisseurs/liste')).toHaveAttribute('aria-current', 'page');
+  await expect(page.locator('.menu a.menu-entree[aria-current="page"]')).toHaveCount(1);
+});
+
 test('M5 sans onglet de chose (liste des factures, puis une facture seule ouverte dans la page Examiner) : le menu s’allume comme avant', async ({ page }) => {
   await demarrer(page);
   await versFactures(page);
   await expect(entree(page, 'achatsfactures/liste/a-examiner')).toHaveAttribute('aria-current', 'page');
   await expect(entree(page, 'achatsfournisseurs/liste')).not.toHaveAttribute('aria-current', 'page');
-  await page.evaluate(() => { location.hash = '#/achatsfactures/examiner/a1'; }); // une facture seule, hors onglet de fournisseur : « Toutes les factures » comme avant
+  await page.evaluate(() => { location.hash = '#/achatsfactures/examiner/a1'; }); // une facture seule, hors onglet de fournisseur : « Factures » comme avant
   await expect(page.locator('[data-role="examiner-grille"]')).toBeVisible();
   await expect(entree(page, 'achatsfactures/liste')).toHaveAttribute('aria-current', 'page');
   await expect(entree(page, 'achatsfournisseurs/liste')).not.toHaveAttribute('aria-current', 'page');

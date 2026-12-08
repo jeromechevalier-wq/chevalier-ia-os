@@ -1,5 +1,67 @@
 # À faire au début de la prochaine session
 
+## Rapport de la nuit du 07 au 08/12/2026 (lecture des factures)
+
+| Sujet | PR | État |
+|---|---|---|
+| Fiche incomplète : l'écran ne bloque plus, « Réessayer » | 1033 | Fusionnée, en ligne dans l'espace client |
+| Ajout direct d'une facture lu par notre moteur | 1035 | Fusionnée, en ligne dans l'espace client |
+| Lecteur par code, plusieurs documents par PDF (migration 069) | 1036 | Fusionnée, en ligne dans l'espace client |
+| Bouton du moteur de lecture | 1038 | Fusionnée, en ligne dans l'espace client |
+| Fiche facture : page A4 | 1039 | Fusionnée, en ligne dans l'espace client |
+| Factures sur la fiche fournisseur | 1040 | Fusionnée, en ligne dans l'espace client |
+| Page A4 au Courrier | 1041 | Fusionnée, en ligne dans l'espace client |
+| Le client n'est plus pris pour le fournisseur | 1042 | Fusionnée, en ligne dans l'espace client |
+| Tableaux non coupés, bons de livraison, prix imprimés | 1043 | Fusionnée, en ligne dans l'espace client |
+| Test périmé corrigé | 1045 | Corrigé dans la PR, pas encore fusionnée au moment d'écrire |
+| Prix d'article avec son unité | 1037 | Ouverte (brouillon) : à montrer avant fusion |
+| Ménage de l'ancien code de contestation | 952 | Ouverte, en attente |
+| Clé d'API au nom de l'espace | 806 | Ouverte, en attente |
+| Verrou de la Console | 804 | Ouverte, en attente |
+| Audit de sécurité (docs) | 597 | Ouverte, à lire |
+| Relecture des factures déjà lues | aucune | **NON codée**, décision à prendre : action « relire » d'environ 50 lignes, plus une migration pour les factures de l'ancienne lecture |
+| Règles d'interface dites ce soir | cette PR de docs | Notées dans `docs/consignes-ui.md` |
+
+## Rapport du matin du 07/12/2026 (les négociations)
+
+### Fusionnées (en place dans le code)
+
+| PR | Ce que ça change |
+|---|---|
+| 990 | Dans les Achats, « À traiter » s'appelle « À décider » |
+| 991 | Même mot pour les assistants |
+| 992 | Le menu ouvre la liste des fournisseurs filtrée, avec la colonne « En négociation » |
+| 993 | Un journal garde les contacts et les notes (migrations 063 et 064) |
+| 994 | Libellé « Surcoût sur un an » |
+| 995 | La fiche du fournisseur : on peut y écrire, article par article |
+| 996 | Une négociation ouverte ne disparaît plus d'un écran (migration 065) |
+| 997 | Un « Contacter » pour tous les articles, et « Préparer l'appel » |
+| 998 | « Noter le résultat » demande seulement le prix ; cadre « Négociations terminées » |
+| 999 | Vue « Négociations » dans « Prix et hausses » |
+
+Les migrations 063, 064 et 065 sont installées le 07/12 sur la base de test et la base réelle. La 062 (nom court) y est aussi (constatée le 07/12).
+
+### Encore ouvertes
+
+| PR | Pourquoi elle attend |
+|---|---|
+| 1000 | Un test de largeur instable. La correction change l'écran (icônes sous le titre) : à te montrer avant de fusionner |
+| 952 | Ménage de l'ancien code : attend un essai réel |
+| 955 | Réglages du Courrier : attend ton « fusionne » |
+
+### Pas codé
+- Les liens et le bouton « Contacter » sur la carte d'un article : le dessin est à valider.
+- Le retard et le coût de l'oubli : les calculs sont à valider.
+
+### À savoir
+1. Il faut publier le serveur des clients pour voir l'historique des négociations.
+2. Dans la fiche du fournisseur, le bouton de contact article par article est retiré : il n'y en a plus qu'un, pour tous.
+3. « Préparer l'appel » a été reconstruit.
+4. « Noter le résultat » a une case en plus : « Pas encore de réponse ».
+5. Si la négociation aboutit à un prix égal ou plus haut, ce prix devient le prix de référence.
+6. Les assistants disent encore « Accord obtenu ».
+7. Des tests ratent par moments sur GitHub (erreur 400 de la fausse base de test).
+
 ## Rapport du 06/12/2026 (fin de la nuit du 05 au 06/12 : pile Achats en onglets, recherche globale, petites PR)
 
 Ce qui est écrit « rapporté par la session » n'a pas pu être vérifié dans le dépôt ; rien n'a été essayé avec la vraie base.

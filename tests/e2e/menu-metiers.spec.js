@@ -1,6 +1,6 @@
 // Menu « Achats » rangé par métiers (A21, dessin validé par Jérôme le 30/11/2026 : « proposition d'avant », améliorations 1 à 5) : un test par point (le nom commence par son numéro),
 // sur ordinateur et téléphone. Aucun appel réseau réel : la base est un faux réseau posé par le crochet d'émulateurs `window.__accesBase` (js/os/acces-base.js). Données fictives.
-//  1 « Factures à contrôler » + nombre jaune → liste avec « Statut : À valider » ; 2 « BL et factures à rapprocher » grisé « bientôt », non cliquable ;
+//  1 « Nouvelles factures » + nombre jaune → liste avec « Statut : À valider » ; LA-3 (07/12/2026, remplace le point 2) trois « Rapprochement … » grisés « à venir », non cliquables ;
 //  3 « Hausses de prix » + nombre seul des hausses à décider (plan C8 : compté par la base, v_hausses_a_traiter) → Prix et hausses, « À décider » allumée ;
 //  4 « Articles à rapprocher » + nombre gris → Articles, « Suggestions IA à valider » allumé ; 5 rubriques, Références et « Tableau de bord des achats » ;
 //  10 nombre 0 = coche verte, lecture en échec = rien (jamais un faux 0).
@@ -97,19 +97,19 @@ test('5 le bloc « Achats » a quatre rubriques titrées, dans l\'ordre du dessi
   await poserBase(page);
   await ouvrir(page, undefined, { elargir: false });
   if (!estTelephone(page)) {
-    // Menu replié (ordinateur 1440 x 900) : mêmes entrées que le menu élargi (décision de Jérôme du 02/12/2026), « BL » (non cliquable, « bientôt ») comprise ; tout tient
+    // Menu replié (ordinateur 1440 x 900) : mêmes entrées que le menu élargi (décision de Jérôme du 02/12/2026), les « Rapprochement … » (non cliquables, « à venir ») comprise ; tout tient
     // dans la hauteur, sans défilement ; le nombre seul sur l'icône.
     await expect(compteur(page, 'achatsarticles/liste/suggestions')).toBeVisible();
     await expect(compteur(page, 'achatsarticles/liste/suggestions').locator('.menu-compteur-mot')).toBeHidden(); // « IA » n'est montré que menu élargi
     const bas = await page.evaluate(() => document.querySelector('.menu-compte').getBoundingClientRect().bottom);
     expect(bas).toBeLessThanOrEqual(900);
-    await expect(page.locator('.menu [data-role="entree-bientot"]')).toBeVisible();
+    await expect(page.locator('.menu [data-role="entree-bientot"]')).toHaveCount(3);
     await capturer(page, info, '5-menu-replie');
     await ouvrirMenu(page);
   }
   await expect(menu(page).locator('.menu-titre-rubrique')).toHaveText(['Contrôler ce qu’on paie', 'Surveiller les prix', 'Références', 'Pilotage']);
-  await expect(menu(page).locator('.menu-entree > .menu-texte')).toHaveText(['Factures à contrôler', 'BL et factures à rapprocher', 'Hausses de prix', 'Négociations', 'Négociations (ancien écran)', 'Articles à rapprocher',
-    'Fournisseurs', 'Chantiers', 'Tous les articles', 'Toutes les factures', 'Tableau de bord des achats']);
+  await expect(menu(page).locator('.menu-entree > .menu-texte')).toHaveText(['Nouvelles factures', 'Rapprochement BL', 'Rapprochement Factures', 'Rapprochement Comptes', 'Hausses de prix', 'Négociations', 'Négociations (ancien écran)', 'Articles à rapprocher',
+    'Fournisseurs', 'Chantiers', 'Articles', 'Factures', 'Tableau de bord des achats']);
   await expect(menu(page)).not.toContainText('Tableau de bord 2');
   await expect(entree(page, 'achatsarticles/liste')).toHaveAttribute('href', /#\/achatsarticles\/liste$/);
   await expect(entree(page, 'achatsfactures/liste')).toHaveAttribute('href', /#\/achatsfactures\/liste$/);
@@ -124,7 +124,7 @@ test('5 le bloc « Achats » a quatre rubriques titrées, dans l\'ordre du dessi
   await expect(entree(page, 'tableauachats/tableau')).toHaveAttribute('aria-current', 'page');
 });
 
-test('1 « Factures à contrôler » : nombre jaune des factures à examiner ; le clic ouvre la liste sur la vue « À contrôler » ; « Vue ▾ » → « Toutes les factures » change l\'adresse sans entrée d\'historique ; retour arrière', async ({ page }, info) => {
+test('1 « Nouvelles factures » : nombre jaune des factures à examiner ; le clic ouvre la liste sur la vue « Nouvelles factures » ; « Vue ▾ » → « Factures » change l\'adresse sans entrée d\'historique ; retour arrière', async ({ page }, info) => {
   await poserBase(page);
   await ouvrir(page);
   const c = compteur(page, 'achatsfactures/liste/a-examiner');
@@ -134,7 +134,7 @@ test('1 « Factures à contrôler » : nombre jaune des factures à examiner ; l
   await entree(page, 'achatsfactures/liste/a-examiner').click();
   await expect(page).toHaveURL(/#\/achatsfactures\/liste\/a-examiner$/);
   const titre = page.getByRole('heading', { level: 1 });
-  await expect(titre).toContainText('À contrôler');
+  await expect(titre).toContainText('Nouvelles factures');
   await expect(page.locator('.kanban')).toHaveCount(0); // la page à vues : pas de Kanban (D5)
   await expect(page.locator('[data-phase="acceptee"], [data-colonne="acceptee"]')).toHaveCount(0);
   await ouvrirMenu(page);
@@ -143,18 +143,18 @@ test('1 « Factures à contrôler » : nombre jaune des factures à examiner ; l
   await capturer(page, info, '1-factures-filtre');
   if (estTelephone(page)) await page.keyboard.press('Escape');
   await page.locator('[data-action="ouvrir-vues"]').click();
-  await page.locator('.menu-pop').getByRole('menuitem', { name: 'Toutes les factures' }).click();
-  await expect(titre).toContainText('Toutes les factures');
+  await page.locator('.menu-pop').getByRole('menuitem', { name: 'Factures', exact: true }).click();
+  await expect(titre).toContainText('Factures');
   await expect(page).toHaveURL(/#\/achatsfactures\/liste$/);
   await allumee(page, 'achatsfactures/liste', 'achatsfactures/liste/a-examiner');
-  // le raccourci rallume la vue « À contrôler » (le menu n'est pas resté sur l'ancienne adresse)
+  // le raccourci rallume la vue « Nouvelles factures » (le menu n'est pas resté sur l'ancienne adresse)
   await ouvrirMenu(page);
   await entree(page, 'achatsfactures/liste/a-examiner').click();
   await expect(page).toHaveURL(/#\/achatsfactures\/liste\/a-examiner$/);
-  await expect(titre).toContainText('À contrôler');
+  await expect(titre).toContainText('Nouvelles factures');
   if (estTelephone(page)) await page.keyboard.press('Escape');
   await page.locator('[data-action="ouvrir-vues"]').click();
-  await page.locator('.menu-pop').getByRole('menuitem', { name: 'Toutes les factures' }).click();
+  await page.locator('.menu-pop').getByRole('menuitem', { name: 'Factures', exact: true }).click();
   await expect(page).toHaveURL(/#\/achatsfactures\/liste$/);
   // Retour arrière : une entrée d'historique par clic du menu, jamais une de plus pour le choix de la vue (l'entrée remplacée garde l'adresse de la vue).
   await page.goBack();
@@ -163,23 +163,32 @@ test('1 « Factures à contrôler » : nombre jaune des factures à examiner ; l
   await expect(page).toHaveURL(/#\/achatsfournisseurs\/liste$/);
 });
 
-test('1 une adresse de vue collée dans un autre onglet ouvre le même état (vue « À contrôler »)', async ({ page }) => {
+test('1 une adresse de vue collée dans un autre onglet ouvre le même état (vue « Nouvelles factures »)', async ({ page }) => {
   await poserBase(page);
   await connecter(page, undefined, { route: 'achatsfactures/liste/a-examiner' });
-  await expect(page.getByRole('heading', { level: 1 })).toContainText('À contrôler');
+  await expect(page.getByRole('heading', { level: 1 })).toContainText('Nouvelles factures');
 });
 
-test('2 « BL et factures à rapprocher » : grisé, « bientôt », sans adresse (ce n\'est pas un lien)', async ({ page }, info) => {
+test('LA-3 « Rapprochement BL », « Factures », « Comptes » : grisés, « à venir », sans adresse (ce ne sont pas des liens)', async ({ page }, info) => {
   await poserBase(page);
   await ouvrir(page);
-  const bl = menu(page).locator('[data-role="entree-bientot"]');
-  await expect(bl).toHaveCount(1);
-  await expect(bl).toContainText('BL et factures à rapprocher');
-  await expect(bl.locator('.menu-bientot')).toHaveText('bientôt');
-  await expect(bl).toHaveAttribute('aria-disabled', 'true');
-  expect(await bl.evaluate((e) => e.tagName)).toBe('SPAN');
-  await expect(bl.locator('a')).toHaveCount(0);
-  await capturer(page, info, '2-bl-bientot');
+  const grises = menu(page).locator('[data-role="entree-bientot"]');
+  await expect(grises.locator('.menu-texte')).toHaveText(['Rapprochement BL', 'Rapprochement Factures', 'Rapprochement Comptes']);
+  await expect(grises.locator('.menu-bientot')).toHaveText(['à venir', 'à venir', 'à venir']);
+  for (const g of await grises.all()) {
+    await expect(g).toHaveAttribute('aria-disabled', 'true');
+    expect(await g.evaluate((e) => e.tagName)).toBe('SPAN');
+    await expect(g.locator('a, [data-role="compteur-menu"]')).toHaveCount(0);
+  }
+  // aucun nom coupé : chaque mot, mesuré à sa vraie largeur, tient dans la place du nom
+  for (const t of await grises.locator('.menu-texte').all()) {
+    expect(await t.evaluate((e) => {
+      const g = document.createRange(); g.selectNodeContents(e);
+      const boite = e.getBoundingClientRect();
+      return boite.width > 0 && [...g.getClientRects()].every((r) => r.right <= boite.right + 1);
+    })).toBe(true);
+  }
+  await capturer(page, info, '3-rapprochements-a-venir');
 });
 
 test('3 C8-3 « Hausses de prix » : le nombre seul des hausses à décider (compté par la base) ; le clic ouvre Prix et hausses avec « À décider » allumée ; la visite ne remet pas le nombre à zéro', async ({ page }, info) => {
@@ -272,7 +281,7 @@ test('10 lecture en échec : aucun compteur n\'est montré', async ({ page }, in
   await capturer(page, info, '10-erreur-rien');
 });
 
-test('11 menu replié = les mêmes entrées que le menu élargi, « bientôt » comprise (décision de Jérôme du 02/12/2026) ; sur une fenêtre de 1440 x 800 toutes les icônes sont atteignables et le bouton du compte reste visible', async ({ page }, info) => {
+test('11 menu replié = les mêmes entrées que le menu élargi, « à venir » comprises (décision de Jérôme du 02/12/2026) ; sur une fenêtre de 1440 x 800 toutes les icônes sont atteignables et le bouton du compte reste visible', async ({ page }, info) => {
   test.skip(estTelephone(page), 'ordinateur seulement (pas de version téléphone, décision du 01/12/2026)');
   await page.setViewportSize({ width: 1440, height: 800 });
   await poserBase(page);
@@ -285,7 +294,7 @@ test('11 menu replié = les mêmes entrées que le menu élargi, « bientôt » 
   const elargi = await lire();
   expect(replie).toEqual(elargi);
   expect(replie).toContain('entree-bientot');
-  expect(replie).toContain('achatsarticles/liste'); // « Tous les articles » (plus cachée)
+  expect(replie).toContain('achatsarticles/liste'); // « Articles » (plus cachée)
   await page.getByRole('button', { name: 'Replier le menu' }).click();
   // Chaque icône est affichée, a une infobulle, et se laisse amener dans la vue (le menu défile au besoin).
   const entrees = page.locator('.menu .menu-entree');

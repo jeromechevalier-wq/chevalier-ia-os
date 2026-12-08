@@ -202,7 +202,7 @@ export const MODULES_DECLARES = geler([
     seulJerome: true,
     surReglage: true,
     etiquettes: { achats: ['achatsfactures'], courrier: ['courrier'] },
-    reglages: { sections: [], resume: 'Le Courrier se lit et se trie dans la base de l’espace ; ses réglages (règles du tri, étiquettes, export) arrivent dans une prochaine étape.' },
+    reglages: { sections: [{ id: 'reglages-courrier-regles', libelle: 'Règles du tri' }, { id: 'reglages-courrier-sans-piece', libelle: 'E-mails sans pièce jointe' }, { id: 'reglages-courrier-etiquettes', libelle: 'Étiquettes' }] }, // pas de section « Sauvegarde » : exception décidée par Jérôme le 05/12/2026 (.github/A-FAIRE.md)
     entreeMenu: 'courrier/liste',
     compteurMenu: { cle: 'courrier.pieces-a-valider', couleur: 'jaune', texte: 'pièces à valider' }, // le nombre jaune du menu : les PIÈCES à valider (une pièce rangée en échec y reste)
     ecrans: [
@@ -549,30 +549,32 @@ export const GROUPES_MENU = geler([
     // le menu montre CES entrées (sous un titre de rubrique) à la place d'une entrée par module. Aucune vue nouvelle : chaque raccourci ouvre un écran existant,
     // avec un filtre allumé par l'adresse (dernier segment : `a-examiner`, `hausses`, `suggestions`) ; les routes et signets d'avant marchent toujours.
     //  module   : l'entrée n'existe que si ce module est actif (une rubrique sans entrée disparaît avec son titre) ;
-    //  chemin   : route ouverte ; absent avec `bientot` (entrée grisée, non cliquable, mention « bientôt ») ;
+    //  chemin   : route ouverte ; absent avec `bientot` (entrée grisée, non cliquable, mention « à venir ») ;
     //  prefixe  : l'entrée reste allumée sur tous les écrans du module (une seule par module : l'entrée « de référence ») ;
     //  compteur : { cle, couleur: 'jaune' | 'gris', texte, avant?, apres?, apresUn? } : nombre lu par l'API du module (`lireCompteurMenu(cle)`) ; 0 = coche verte ; inconnu = rien ;
     //             avant / apres : les mots du dessin autour du nombre (« 3 nouvelles »), cachés dans le menu replié ; un module peut aussi les donner
     //             lui-même par son API (`motsCompteurMenu(cle)`, ex. « IA 94 » des Articles : le mot « IA » reste hors du registre, verrou R3 de mcp-module.test.js).
     rubriques: [
       { titre: 'Contrôler ce qu’on paie', entrees: [
-        { module: 'achatsfactures', chemin: 'achatsfactures/liste/a-examiner', vue: 'a-controler', libelle: 'Factures à contrôler', icone: 'file-text', compteur: { cle: 'achats.factures-a-examiner', couleur: 'jaune', texte: 'à examiner' } },
-        { module: 'achatsfactures', libelle: 'BL et factures à rapprocher', icone: 'arrow-right-left', bientot: true },
+        { module: 'achatsfactures', chemin: 'achatsfactures/liste/a-examiner', vue: 'a-controler', libelle: 'Nouvelles factures', icone: 'file-text', compteur: { cle: 'achats.factures-a-examiner', couleur: 'jaune', texte: 'à examiner' } },
+        { module: 'achatsfactures', libelle: 'Rapprochement BL', icone: 'arrow-right-left', bientot: true },
+        { module: 'achatsfactures', libelle: 'Rapprochement Factures', icone: 'arrow-right-left', bientot: true },
+        { module: 'achatsfactures', libelle: 'Rapprochement Comptes', icone: 'arrow-right-left', bientot: true },
       ] },
       { titre: 'Surveiller les prix', entrees: [
         // Plan C8 (dessin validé le 30/11/2026, point 1) : le nombre de hausses à décider (Poids € A, sans décision), compté par la base ; le nombre seul dans le badge (« 20 »).
         { module: 'tableauachats', chemin: 'tableauachats/tableau/hausses', libelle: 'Hausses de prix', icone: 'arrow-up', compteur: { cle: 'achats.hausses-a-traiter', couleur: 'jaune', texte: 'hausses à décider' } },
-        // « Négociations » (06/12/2026) : la liste des fournisseurs filtrée « Négociations en cours » (le module reste `tableauachats` : c'est lui qui compte). Le nombre jaune = les négociations
-        // à traiter (« À négocier » sans résultat), compté par la base. L'ancien écran garde son entrée le temps des essais (sans nombre : un seul sur les deux).
-        { module: 'tableauachats', chemin: 'achatsfournisseurs/liste/negociations', libelle: 'Négociations', icone: 'handshake', compteur: { cle: 'achats.negociations-a-traiter', couleur: 'jaune', texte: 'négociations à traiter' } },
+        // « Négociations » : la liste des fournisseurs filtrée sur « À décider », « À négocier » et « En négociation » (le module reste `tableauachats` : c'est lui qui compte). Le nombre jaune
+        // = les FOURNISSEURS montrés par ce filtre (même calcul que la liste, achatscommun/statuts-fournisseurs.js). L'ancien écran garde son entrée le temps des essais (sans nombre).
+        { module: 'tableauachats', chemin: 'achatsfournisseurs/liste/negociations', libelle: 'Négociations', icone: 'handshake', compteur: { cle: 'achats.negociations-fournisseurs', couleur: 'jaune', texte: 'fournisseurs avec une négociation en cours' } },
         { module: 'tableauachats', chemin: 'tableauachats/negociations', libelle: 'Négociations (ancien écran)', icone: 'handshake' },
         { module: 'achatsarticles', chemin: 'achatsarticles/liste/suggestions', libelle: 'Articles à rapprocher', icone: 'tag', compteur: { cle: 'achats.articles-suggestions', couleur: 'gris' } },
       ] },
       { titre: 'Références', entrees: [
         { module: 'achatsfournisseurs', chemin: 'achatsfournisseurs/liste', libelle: 'Fournisseurs', icone: 'building-2', prefixe: 'achatsfournisseurs' },
         { module: 'achatschantiers', chemin: 'achatschantiers/liste', libelle: 'Chantiers', icone: 'folder-kanban', prefixe: 'achatschantiers' },
-        { module: 'achatsarticles', chemin: 'achatsarticles/liste', libelle: 'Tous les articles', icone: 'tag', prefixe: 'achatsarticles' },
-        { module: 'achatsfactures', chemin: 'achatsfactures/liste', vue: 'toutes', libelle: 'Toutes les factures', icone: 'file-text', prefixe: 'achatsfactures' },
+        { module: 'achatsarticles', chemin: 'achatsarticles/liste', libelle: 'Articles', icone: 'tag', prefixe: 'achatsarticles' },
+        { module: 'achatsfactures', chemin: 'achatsfactures/liste', vue: 'toutes', libelle: 'Factures', icone: 'file-text', prefixe: 'achatsfactures' },
         // Q1 de la PR 885 (01/12/2026) : les deux vues de l'appli Factures étaient au menu avec la mention « (à décider) ». DÉBRANCHÉES le 01/12/2026 (Q62 et Q63 de Jérôme) :
         // elles ne reviennent que si VUES_APPLI_FACTURES_BRANCHEES (plus haut) repasse à true.
         ...(VUES_APPLI_FACTURES_BRANCHEES ? [

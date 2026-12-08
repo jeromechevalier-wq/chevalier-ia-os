@@ -2,17 +2,21 @@
 // pdf({ texte, joints: [{ nom, contenu, compresse? }] }) -> Uint8Array ; un PDF sans texte (texte '') imite un scan.
 import { deflateSync } from 'node:zlib';
 
-export function pdf({ texte = '', joints = [] } = {}) {
+// `rangees` : plusieurs pages, chacune une liste de rangées « cellule | cellule » posées de haut en bas (une page vide : []).
+export function pdf({ texte = '', joints = [], rangees = null } = {}) {
   const objets = [];
   const ajouter = (corps) => { objets.push(corps); return objets.length; };
   const flux = (dict, contenu) => `<< ${dict} /Length ${Buffer.byteLength(contenu, 'latin1')} >>\nstream\n${contenu}\nendstream`;
-  const police = ajouter('<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>');
+  const police = ajouter('<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica /Encoding /WinAnsiEncoding >>');
   const echappe = (t) => t.replace(/[\\()]/g, (c) => `\\${c}`);
-  const contenuPage = texte ? `BT /F1 11 Tf 40 780 Td (${echappe(texte)}) Tj ET` : '0 0 10 10 re f';
-  const cp = ajouter(flux('', contenuPage));
-  const pages = objets.length + 2; // numéro réservé du nœud « Pages »
-  const page = ajouter(`<< /Type /Page /Parent ${pages} 0 R /MediaBox [0 0 595 842] /Contents ${cp} 0 R /Resources << /Font << /F1 ${police} 0 R >> >> >>`);
-  const noeudPages = ajouter(`<< /Type /Pages /Kids [${page} 0 R] /Count 1 >>`);
+  const poser = (rangs) => rangs.map((r, i) => {
+    let x = 20;
+    return r.split(' | ').map((c) => { const t = `BT /F1 6 Tf ${x} ${810 - i * 12} Td (${echappe(c)}) Tj ET`; x += c.length * 4 + 30; return t; }).join('\n');
+  }).join('\n') || '0 0 10 10 re f';
+  const contenus = (rangees ? rangees.map(poser) : [texte ? `BT /F1 11 Tf 40 780 Td (${echappe(texte)}) Tj ET` : '0 0 10 10 re f']).map((c) => ajouter(flux('', c)));
+  const pages = objets.length + contenus.length + 1; // numéro réservé du nœud « Pages »
+  const feuilles = contenus.map((cp) => ajouter(`<< /Type /Page /Parent ${pages} 0 R /MediaBox [0 0 595 842] /Contents ${cp} 0 R /Resources << /Font << /F1 ${police} 0 R >> >> >>`));
+  const noeudPages = ajouter(`<< /Type /Pages /Kids [${feuilles.map((p) => `${p} 0 R`).join(' ')}] /Count ${feuilles.length} >>`);
   const noms = [];
   for (const j of joints) {
     // `compresse` : le contenu est écrit compressé (Flate), comme un vrai PDF ; sert au test « bombe » (un petit fichier qui se décompresse en très gros).

@@ -124,6 +124,8 @@ async function poserBase(page, modes = {}) {
           return page1(vue === 'v_discussions' ? toutes : toutes.filter((x) => x.somme_remboursee > 0).map((x) => ({ id: `s-${x.decision_id}`, decision_id: x.decision_id, somme_remboursee: x.somme_remboursee, archive_le: null })));
         }
         // 053 : les notes de suivi. `suivis` absent = base SANS 053 (404), `panneSuivi` = 500.
+        // Le chiffre « Négociations » du menu (07/12/2026) lit aussi les « À décider » (menuADecider : aucun ; sinon la vue est absente, comme avant).
+        if (vue === 'v_hausses_a_traiter' && window.__mode.menuADecider) return page1([]);
         if (vue === 'v_discussions_suivi') {
           if (window.__mode.panneSuivi) return rep(500, { message: 'panne simulée' });
           if (!window.__mode.suivis) return rep(404, { code: '42P01', message: 'relation inconnue' });
@@ -185,8 +187,8 @@ const texteVisible = async (loc) => (await loc.innerText()).replace(/[  ]/g, ' '
 
 const propre = async (loc) => (await loc.innerText()).replace(/[  ]/g, ' ').replace(/\s+/g, ' ').trim();
 
-test('N1 menu : « Négociations » juste sous « Hausses de prix », nombre jaune compté par la base (4), visible menu replié ET menu élargi, le clic ouvre l\'écran et allume l\'entrée', async ({ page }, info) => {
-  await poserBase(page, { aTraiter: 4 });
+test('N1 menu : « Négociations » juste sous « Hausses de prix », nombre jaune des fournisseurs avec une négociation en cours (2), visible menu replié ET menu élargi, le clic ouvre l\'écran et allume l\'entrée', async ({ page }, info) => {
+  await poserBase(page, { aTraiter: 4, menuADecider: true });
   await connecter(page, undefined, { route: 'tableauachats/tableau' });
   const entree = page.locator('.menu .menu-entree[data-chemin="achatsfournisseurs/liste/negociations"]'); // le nombre jaune (06/12/2026 : l'entrée « Négociations » ouvre la liste des fournisseurs)
   const ancien = page.locator('.menu .menu-entree[data-chemin="tableauachats/negociations"]'); // l'ancien écran garde son entrée le temps des essais
@@ -194,14 +196,14 @@ test('N1 menu : « Négociations » juste sous « Hausses de prix », nombre jau
   await expect(page.locator('.coquille[data-menu="replie"]')).toHaveCount(1);
   await expect(entree).toBeVisible();
   await expect(entree.locator('[data-role="compteur-menu"]')).toBeVisible();
-  await expect(entree.locator('[data-role="compteur-menu"]')).toContainText('4');
+  await expect(entree.locator('[data-role="compteur-menu"]')).toContainText('2');
   await expect(entree.locator('[data-role="compteur-menu"]')).toHaveClass(/menu-compteur-jaune/);
   await expect(page.locator('.menu .menu-entree[data-chemin="achatsarticles/liste"]')).toBeVisible();
   await capturer(page, info, 'N1-menu-replie');
   await elargirMenu(page);
   const entrees = page.locator('.menu .menu-entree > .menu-texte');
   await expect(entrees.filter({ hasText: /^(Hausses de prix|Négociations|Négociations \(ancien écran\))$/ })).toHaveText(['Hausses de prix', 'Négociations', 'Négociations (ancien écran)']);
-  await expect(entree.locator('[data-role="compteur-menu"]')).toContainText('4');
+  await expect(entree.locator('[data-role="compteur-menu"]')).toContainText('2');
   await expect(page.locator('.menu .menu-entree[data-chemin="achatsarticles/liste"]')).toBeVisible();
   await capturer(page, info, 'N1-menu-elargi');
   await ancien.click();
@@ -229,10 +231,10 @@ test('A1 lecture et jointure : l\'état vient de v_discussions (une ligne « À 
   await poserBase(page);
   await ouvrirEcran(page);
   await expect(ligne(page, 'dn-discute')).toHaveAttribute('data-etat', 'en_discussion');
-  await expect(ligne(page, 'dn-discute').locator('[data-role="neg-pastille"]')).toHaveText('En discussion');
+  await expect(ligne(page, 'dn-discute').locator('[data-role="neg-pastille"]')).toHaveText('En négociation');
   await expect(ligne(page, 'dn-discute').locator('[data-role="neg-sous-pastille"]')).toHaveText(`contacté le ${jjmm(jour(-2))}`);
   await expect(ligne(page, 'dn-sable').locator('[data-role="neg-pastille"]')).toHaveText('À négocier');
-  await expect(ligne(page, 'dn-ciment').locator('[data-role="neg-pastille"]')).toHaveText('Négociation terminée');
+  await expect(ligne(page, 'dn-ciment').locator('[data-role="neg-pastille"]')).toHaveText('Terminé');
   const req = await page.evaluate(() => window.__requetes.filter((r) => r.chemin.startsWith('/rest/v1/v_negociations') || r.chemin.startsWith('/rest/v1/v_discussions')));
   expect(req.some((r) => r.chemin === '/rest/v1/v_discussions')).toBe(true);
   expect(req.every((r) => !r.methode || r.methode === 'GET')).toBe(true);
@@ -246,7 +248,7 @@ test('A2 cinq états : au départ « en cours » (À négocier, En discussion, A
   await expect(ecran(page).locator('[data-role="neg-compteur"]')).toHaveText('3 à traiter · 4 en cours');
   await expect(ecran(page).locator('.bascule-vues')).toHaveCount(0); // ni Kanban, ni Liste, ni Archives
   await expect(ecran(page).getByText('Archives')).toHaveCount(0);
-  await expect(ecran(page).locator('.pastille-filtre')).toHaveText(/État : en cours \(À négocier, En discussion\) et Négociation terminée/);
+  await expect(ecran(page).locator('.pastille-filtre')).toHaveText(/État : en cours \(À négocier, En négociation\) et Terminé/);
   await expect(lignes(page)).toHaveCount(4);
   await expect(ecran(page).locator('[data-role="neg-pied"]')).toHaveText('4 lignes · 2 autres cachées par le filtre État');
   // La fenêtre « Filtres » : les cinq états, les trois « en cours » d'abord (dessin), pas de filtre « Type ».
@@ -255,7 +257,7 @@ test('A2 cinq états : au départ « en cours » (À négocier, En discussion, A
   await expect(fenetre).toBeVisible();
   await fenetre.locator('[data-groupe="etat"] .liste-a-cases-bouton').click();
   await expect(fenetre.locator('input[data-cle="etats"]')).toHaveCount(5);
-  await expect(fenetre.locator('[data-groupe="etat"] label.case')).toHaveText(['À négocier', 'En discussion', 'Négociation terminée', 'Négociation terminée (sans nouveau prix)', 'Négociation terminée (remplacée)']);
+  await expect(fenetre.locator('[data-groupe="etat"] label.case')).toHaveText(['À négocier', 'En négociation', 'Terminé', 'Terminé (sans nouveau prix)', 'Terminé (remplacé)']);
   await expect(fenetre.locator('[data-groupe="type"]')).toHaveCount(0);
   await capturer(page, info, 'A2-filtre-cinq-etats');
 });
@@ -384,7 +386,7 @@ test('A5 fenêtre « Contacter le fournisseur » : informations (agence sans té
   await expect(page.locator('.dialogue-contact')).toBeHidden();
   const actions = await page.evaluate(() => window.__actions);
   expect(actions).toEqual([{ action: 'noter_contact_decision', corps: { decision_id: 'dn-sable' } }]);
-  await expect(ligne(page, 'dn-sable').locator('[data-role="neg-pastille"]')).toHaveText('En discussion');
+  await expect(ligne(page, 'dn-sable').locator('[data-role="neg-pastille"]')).toHaveText('En négociation');
   await expect(ligne(page, 'dn-sable').locator('[data-action="contacter-fournisseur"]')).toHaveCount(0);
   await expect(ligne(page, 'dn-sable').locator('[data-action="noter-resultat"]')).toHaveText('Noter le résultat');
   await expect(ecran(page).locator('[data-role="neg-compteur"]')).toHaveText('3 à traiter · 4 en cours'); // le nombre ne change pas : « En discussion » reste à traiter
@@ -413,20 +415,20 @@ test('A6 « Noter le résultat » : la fenêtre « Résultat » commune (06/12 :
   await ligne(page, 'dn-discute').locator('[data-action="noter-resultat"]').click();
   const f = page.locator('.dialogue-resultat');
   await expect(f).toBeVisible();
-  await expect(f.getByRole('heading')).toHaveText('Résultat');
+  await expect(f.getByRole('heading')).toHaveText('Résultat de la négociation');
   await expect(f.locator('[data-role="resultat-prix-avant"]')).toContainText('Dernier prix : 100,00 €');
-  await expect(f.getByRole('button', { name: '✓ Enregistrer', exact: true })).toBeEnabled(); // le bouton est actif : sans choix, le refus est dit sous la case (jamais un bouton grisé muet)
+  await expect(f.getByRole('button', { name: /Clore la négociation|Corriger le prix/ })).toBeEnabled(); // le bouton est actif : sans choix, le refus est dit sous la case (jamais un bouton grisé muet)
   await expect(f.getByText(/À quel prix la négociation a-t-elle abouti/)).toBeVisible();
   await expect(f.locator('input[type="radio"], input[type="date"], [data-champ="somme-remboursee"]')).toHaveCount(0);
   await expect(f.locator('[data-champ="prix-convenu"]')).toHaveValue('100,00'); // pré-rempli avec le dernier prix payé (v_hausses_etat), pas celui de la décision (105)
   await f.locator('[data-champ="prix-convenu"]').fill('94,5');
   await f.locator('[data-champ="note"]').fill('valable 10 palettes');
   await capturer(page, info, 'A6-fenetre-resultat');
-  await f.getByRole('button', { name: '✓ Enregistrer', exact: true }).click();
+  await f.getByRole('button', { name: /Clore la négociation|Corriger le prix/ }).click();
   await expect(f).toBeHidden();
   const actions = await page.evaluate(() => window.__actions);
   expect(actions).toEqual([{ action: 'noter_resultat_decision', corps: { decision_id: 'dn-discute', resultat: 'obtenu', prix_obtenu: 94.5, note: 'valable 10 palettes' } }]);
-  await expect(ligne(page, 'dn-discute').locator('[data-role="neg-pastille"]')).toHaveText('Négociation terminée');
+  await expect(ligne(page, 'dn-discute').locator('[data-role="neg-pastille"]')).toHaveText('Terminé');
   await expect(ecran(page).locator('[data-role="neg-compteur"]')).toHaveText('2 à traiter · 4 en cours');
   // « changer » : la fenêtre s'ouvre avec le prix retenu et la note.
   await ligne(page, 'dn-discute').locator('[data-action="changer-resultat"]').click();
@@ -442,7 +444,7 @@ test('A6b un refus de la porte est dit dans la fenêtre, qui reste ouverte avec 
   const f = page.locator('.dialogue-resultat');
   await expect(f.locator('[data-role="ecart-rappel"]')).toContainText('40,00');
   await f.locator('[data-champ="prix-convenu"]').fill('90');
-  await f.getByRole('button', { name: '✓ Enregistrer', exact: true }).click();
+  await f.getByRole('button', { name: /Clore la négociation|Corriger le prix/ }).click();
   await expect(f.locator('[data-erreur="fenetre"]')).toContainText('La décision a changé');
   await expect(f).toBeVisible();
   await expect(f.locator('[data-champ="prix-convenu"]')).toHaveValue('90');
@@ -547,15 +549,15 @@ test('N3 les lignes fermées se voient en cochant leurs états : une refusée ga
   expect(await texteVisible(ligne(page, 'dn-enduit').locator('[data-role="prix-obtenu"]'))).toBe('le prix reste 105,00 €');
   await expect(ligne(page, 'dn-enduit').locator('[data-role="prix-obtenu"] [data-role="donnee-manquante"]')).toHaveCount(0);
   await expect(ecran(page).locator('[data-role="neg-compteur"]')).toHaveText('2 lignes fermées');
-  await expect(ligne(page, 'dn-gravillon').locator('[data-role="neg-pastille"]')).toHaveText('Négociation terminée');
-  await expect(ligne(page, 'dn-gravillon').locator('[data-role="neg-pastille"]')).toHaveClass(/ta-hausse-terminee/);
-  await expect(ligne(page, 'dn-enduit').locator('[data-role="neg-pastille"]')).toHaveText('Négociation terminée');
-  await expect(ligne(page, 'dn-enduit').locator('[data-role="neg-pastille"]')).toHaveClass(/ta-hausse-negocier/); // refusée : orange
+  await expect(ligne(page, 'dn-gravillon').locator('[data-role="neg-pastille"]')).toHaveText('Terminé');
+  await expect(ligne(page, 'dn-gravillon').locator('[data-role="neg-pastille"]')).toHaveClass(/ta-hausse-acceptee/); // « Terminé » : une seule couleur (07/12/2026)
+  await expect(ligne(page, 'dn-enduit').locator('[data-role="neg-pastille"]')).toHaveText('Terminé');
+  await expect(ligne(page, 'dn-enduit').locator('[data-role="neg-pastille"]')).toHaveClass(/ta-hausse-acceptee/); // refusée : « Terminé », la même couleur (07/12/2026)
   await expect(ligne(page, 'dn-gravillon').locator('[data-role="neg-fin"]')).toContainText('Le prix convenu a pris fin le');
   await expect(ligne(page, 'dn-enduit').locator('[data-action="changer-resultat"]')).toBeVisible();
   await attendreManque(ligne(page, 'dn-gravillon').locator('td[data-role="action"]'), BULLES.remplacee); // terminée : plus de « changer » (une décision plus récente la remplace)
   await expect(ecran(page).locator('[data-role="neg-pied"]')).toHaveText('2 lignes · 4 autres cachées par le filtre État');
-  await expect(ecran(page).locator('.pastille-filtre')).toHaveText(/État : Négociation terminée \(sans nouveau prix\), Négociation terminée \(remplacée\)/);
+  await expect(ecran(page).locator('.pastille-filtre')).toHaveText(/État : Terminé \(sans nouveau prix\), Terminé \(remplacé\)/);
   await capturer(page, info, 'N3-fermees');
   // Retirer la pastille d'état : tous les états.
   await ecran(page).locator('.pastille-filtre .pastille-retrait').click();
@@ -729,7 +731,7 @@ test('N8c rien en cours : seules des négociations fermées ; l\'écran dit comb
   await poserBase(page, { negociations: jeuNegociations().filter((x) => ['refusee', 'terminee'].includes(x.etat)) });
   await ouvrir(page);
   await expect(ecran(page).locator('[data-etat="vide"][data-filtre="en-cours"]')).toContainText('Aucune négociation en cours.');
-  await expect(ecran(page).locator('[data-role="neg-cachees"]')).toHaveText('2 lignes fermées (négociations terminées) sont cachées par le filtre État.');
+  await expect(ecran(page).locator('[data-role="neg-cachees"]')).toHaveText('2 lignes fermées (« Terminé ») sont cachées par le filtre État.');
   await expect(ecran(page).locator('[data-etat="vide"] [data-action="tout-effacer"]')).toHaveText('Voir toutes les lignes');
   await capturer(page, info, 'N8c-rien-en-cours');
   await ecran(page).locator('[data-etat="vide"] [data-action="tout-effacer"]').click();
@@ -742,8 +744,8 @@ test('E base sans 052 : l\'état exact vient de v_negociations (À négocier, Ac
   await ouvrirEcran(page);
   await expect(ecran(page).locator('[data-role="neg-compteur"]')).toHaveText('3 à traiter · 4 en cours');
   await expect(ligne(page, 'dn-sable').locator('[data-role="neg-pastille"]')).toHaveText('À négocier');
-  await expect(ligne(page, 'dn-discute').locator('[data-role="neg-pastille"]')).toHaveText('À négocier'); // sans 052, personne n'est « en discussion »
-  await expect(ligne(page, 'dn-ciment').locator('[data-role="neg-pastille"]')).toHaveText('Négociation terminée');
+  await expect(ligne(page, 'dn-discute').locator('[data-role="neg-pastille"]')).toHaveText('À négocier'); // sans 052, personne n'est « en négociation »
+  await expect(ligne(page, 'dn-ciment').locator('[data-role="neg-pastille"]')).toHaveText('Terminé');
   await attendreManque(ligne(page, 'dn-sable').locator('td[data-role="prix-reference"]'), BULLES.pasInstalle);
   await attendreManque(ligne(page, 'dn-sable').locator('td[data-role="somme-remboursee"]'), BULLES.pasInstalle);
   await expect(ligne(page, 'dn-sable').locator('[data-role="neg-facture"]')).toHaveCount(0); // la facture d'origine vient de 052
@@ -787,14 +789,14 @@ test('B1 B3 carte : la pastille « À négocier », le bouton « Noter le résul
   const zone = zoneHausse(page, 'art-treillis');
   await expect(zone.locator('[data-role="hausse-pastille"]')).toContainText('À négocier');
   await expect(zone.locator('[data-action="noter-resultat"]')).toHaveText('Noter le résultat');
-  await expect(zone.locator('[data-action="contacter-fournisseur"]')).toHaveCount(0); // « Contacter le fournisseur » est dans la table seulement
+  await expect(zone.locator('[data-action="contacter-groupe"]')).toBeVisible(); // 07/12/2026 : « Contacter le fournisseur » est aussi sur la carte
   await expect(zoneHausse(page, 'art-rond')).toHaveCount(0); // un autre groupe n'est pas affiché
   await capturer(page, info, 'B3-bouton-noter');
   await zone.locator('[data-action="noter-resultat"]').click();
   const fenetre = page.locator('.dialogue-resultat');
-  await expect(fenetre.getByRole('heading')).toHaveText('Résultat');
+  await expect(fenetre.getByRole('heading')).toHaveText('Résultat de la négociation');
   await fenetre.locator('[data-champ="prix-convenu"]').fill('66');
-  await fenetre.getByRole('button', { name: '✓ Enregistrer', exact: true }).click();
+  await fenetre.getByRole('button', { name: /Clore la négociation|Corriger le prix/ }).click();
   await expect(fenetre).toBeHidden();
   const pastille = zone.locator('[data-role="hausse-pastille"]');
   await expect(pastille).toHaveText(new RegExp(`^Négociation terminée · .*66,00 €.* · par toi le ${jjmm(jour(0))}$`.replace(/ /g, '\\s')));
@@ -852,7 +854,7 @@ test('B3 carte : après un résultat noté, « Résultat enregistré » ; si la 
   await zone.locator('[data-action="noter-resultat"]').click();
   const fenetre = page.locator('.dialogue-resultat');
   await page.evaluate(() => { window.__mode.panneNegociations = true; }); // la relecture des négociations tombe en panne
-  await fenetre.getByRole('button', { name: '✓ Enregistrer', exact: true }).click();
+  await fenetre.getByRole('button', { name: /Clore la négociation|Corriger le prix/ }).click();
   await expect(page.getByText('Résultat enregistré', { exact: false }).first()).toBeVisible();
   await expect(page.getByText('la liste n’a pas pu être relue')).toBeVisible();
   await capturer(page, info, 'B3-relecture-echec');
@@ -906,10 +908,10 @@ test('C2 export de la table : plus de colonne « Type », « Prix convenu », «
   expect(entetes).toContain('Prix convenu');
   expect(entetes.slice(-11).map((x) => x.trim())).toEqual(['Facture d’origine', 'Date de la facture', 'Prix de référence', 'Prix facturé sur la facture d’origine', 'Écart demandé', 'Somme remboursée', 'Quantité', 'Contacté le', 'Contacté par', 'Prix de référence avant la négociation', 'Note de suivi']);
   expect(contenu).toMatch(/Sable 0\/4;;[A-C];Béton Exemple SARL;À négocier;/);
-  expect(contenu).toMatch(/Béton prêt à l’emploi;;[A-C];Aciers Essai SAS;En discussion;/);
-  expect(contenu).toMatch(/Ciment CEM II 35 kg;;[A-C];Aciers Essai SAS;Négociation terminée;/);
-  expect(contenu).toMatch(/;Négociation terminée \(sans nouveau prix\);/);
-  expect(contenu).toMatch(/;Négociation terminée \(remplacée\);/);
+  expect(contenu).toMatch(/Béton prêt à l’emploi;;[A-C];Aciers Essai SAS;En négociation;/);
+  expect(contenu).toMatch(/Ciment CEM II 35 kg;;[A-C];Aciers Essai SAS;Terminé;/);
+  expect(contenu).toMatch(/;Terminé \(sans nouveau prix\);/);
+  expect(contenu).toMatch(/;Terminé \(remplacé\);/);
   expect(contenu).toContain('FA-2001');
   expect(contenu).toContain(NOTE_LONGUE); // l'export garde la note ENTIÈRE
   expect(contenu).not.toMatch(/Contestée|Avoir obtenu|Négociée/);
@@ -952,17 +954,17 @@ test('E7 plus aucune ligne de contestation dans la table : l\'écran ne lit plus
   await capturer(page, info, 'E7-plus-de-contestation');
 });
 
-test('E8 le nombre jaune du menu « Négociations » = les négociations à traiter (3) ; il baisse sans recharger après un résultat noté (2)', async ({ page }, info) => {
-  await poserBase(page);
+test('E8 le nombre jaune du menu « Négociations » = les fournisseurs avec une négociation en cours (2) ; il est recompté sans recharger après un résultat noté (l’ancien écran, lui, passe à 2 à traiter)', async ({ page }, info) => {
+  await poserBase(page, { menuADecider: true });
   await connecter(page, undefined, { route: 'tableauachats/tableau' });
   const entree = page.locator('.menu .menu-entree[data-chemin="achatsfournisseurs/liste/negociations"]'); // le nombre jaune (06/12/2026 : l'entrée « Négociations » ouvre la liste des fournisseurs)
   const ancien = page.locator('.menu .menu-entree[data-chemin="tableauachats/negociations"]'); // l'ancien écran garde son entrée le temps des essais
-  await expect(entree.locator('[data-role="compteur-menu"]')).toContainText('3');
+  await expect(entree.locator('[data-role="compteur-menu"]')).toContainText('2');
   await ancien.click();
   await expect(lignes(page).first()).toBeVisible();
   await ligne(page, 'dn-sable').locator('[data-action="noter-resultat"]').click();
   const f = page.locator('.dialogue-resultat');
-  await f.getByRole('button', { name: '✓ Enregistrer', exact: true }).click();
+  await f.getByRole('button', { name: /Clore la négociation|Corriger le prix/ }).click();
   await expect(f).toBeHidden();
   await expect(entree.locator('[data-role="compteur-menu"]')).toContainText('2');
   await expect(ecran(page).locator('[data-role="neg-compteur"]')).toHaveText('2 à traiter · 4 en cours');
@@ -975,7 +977,7 @@ test('E13 l\'accord valable jusqu\'au une date passée n\'est qu\'une informatio
   await ouvrirEcran(page);
   const g = ligne(page, 'dn-gravillon');
   await expect(g).toBeVisible(); // elle reste dans le filtre « en cours »
-  await expect(g.locator('[data-role="neg-pastille"]')).toHaveText('Négociation terminée');
+  await expect(g.locator('[data-role="neg-pastille"]')).toHaveText('Terminé');
   await expect(g.locator('[data-role="neg-pastille"]')).toHaveClass(/ta-hausse-acceptee/);
   const d = jour(-7);
   expect(await propre(g.locator('[data-role="prix-obtenu"]'))).toBe(`99,00 € accord valable jusqu’au ${d.slice(8, 10)}/${d.slice(5, 7)}/${d.slice(0, 4)}`);
@@ -1012,7 +1014,7 @@ test('R6 depuis la TABLE : un prix convenu plus haut que le dernier prix payé (
   await expect(avert).toBeHidden();
   await f.locator('[data-champ="prix-convenu"]').fill('7,05');
   await expect(avert).toBeVisible();
-  await f.getByRole('button', { name: '✓ Enregistrer', exact: true }).click(); // un seul clic : l'avertissement ne bloque pas
+  await f.getByRole('button', { name: /Clore la négociation|Corriger le prix/ }).click(); // un seul clic : l'avertissement ne bloque pas
   await expect(f).toBeHidden();
   const actions = await page.evaluate(() => window.__actions);
   expect(actions).toEqual([{ action: 'noter_resultat_decision', corps: { decision_id: 'dn-barre', resultat: 'obtenu', prix_obtenu: 7.05 } }]);
@@ -1046,7 +1048,7 @@ test('R6 depuis la CARTE de Prix et hausses : le même avertissement (prix plus 
   await f.locator('[data-champ="prix-convenu"]').fill('80');
   await expect(f.locator('[data-avertissement="prix"]')).toHaveText(AVERT_PRIX);
   await capturer(page, info, 'R6-carte-avertissements');
-  await f.getByRole('button', { name: '✓ Enregistrer', exact: true }).click();
+  await f.getByRole('button', { name: /Clore la négociation|Corriger le prix/ }).click();
   await expect(f).toBeHidden();
   const actions = await page.evaluate(() => window.__actions);
   expect(actions.map((a) => a.corps)).toEqual([{ decision_id: 'dec-treillis', resultat: 'obtenu', prix_obtenu: 80 }]);
@@ -1087,7 +1089,7 @@ test('R1 carte : une négociation « Refusée » garde le lien, et la ligne se r
   await ouvrirCarte(page, 'art:art-treillis');
   await zoneHausse(page, 'art-treillis').locator('[data-action="voir-dans-negociations"]').click();
   await expect(ligne(page, 'dec-treillis')).toBeVisible();
-  await expect(ligne(page, 'dec-treillis').locator('[data-role="neg-pastille"]')).toHaveText('Négociation terminée');
+  await expect(ligne(page, 'dec-treillis').locator('[data-role="neg-pastille"]')).toHaveText('Terminé');
 });
 
 test('R4 en-têtes : plus de sur-titre « Surcoût sur un an » ; deux colonnes « Surcoût sur un an (dernier prix) » et « Surcoût sur un an (prix moyen) » (le nombre de mois dans la bulle ⓘ) ; « moy. 12 mois » sur une seule ligne ; rien ne chevauche menu replié ET élargi', async ({ page }, info) => {
@@ -1329,20 +1331,19 @@ test('C2 une ligne « Terminée » ne montre plus de prix de référence actuel 
 
 // ------------------------------------------------------------------ « À négocier » : la NOTE DE SUIVI (053, PR B des écrans, 03/12/2026). Tests NS1 à NS9 (NS pour « note de suivi » : les N1, N2… de ce fichier sont ceux d'autres briefs).
 const SUIVI_SABLE = { decision_id: 'dn-sable', article_fournisseur_id: 'art-sable', facture_origine_id: 'fa2001', note_suivi: '3 déc. email envoyé', note_suivi_le: `${jour(-1)}T09:00:00Z`, note_suivi_par: 'gestion@exemple.fr' };
-const boutonEnregistrer = (f) => f.getByRole('button', { name: '✓ Enregistrer', exact: true });
+const boutonEnregistrer = (f) => f.getByRole('button', { name: /Clore la négociation|Corriger le prix/ });
 const actionsFaites = (page) => page.evaluate(() => window.__actions);
 
-test('NS1 note seule : case « pas encore de réponse » + une note → « ✓ Enregistrer » enregistre la note seule (porte noter_suivi_decision, sans identité) ; la ligne garde son état ; « Note enregistrée » ; un double clic n’écrit qu’une fois', async ({ page }, info) => {
+test('NS1 note seule : une note puis « Garder la note, on négocie encore » enregistre la note seule (porte noter_suivi_decision, sans identité) ; la ligne garde son état ; « Note enregistrée » ; un double clic n’écrit qu’une fois', async ({ page }, info) => {
   await poserBase(page);
   await ouvrirEcran(page);
   const avant = await texteVisible(ecran(page).locator('[data-role="neg-compteur"]'));
   await ligne(page, 'dn-sable').locator('[data-action="noter-resultat"]').click();
   const f = page.locator('.dialogue-resultat');
   await expect(boutonEnregistrer(f)).toBeEnabled();
-  await f.locator('[data-champ="note-seule"]').check();
   await f.locator('[data-champ="note"]').fill('3 déc. email envoyé');
   await capturer(page, info, 'NS1-fenetre-note-seule');
-  await boutonEnregistrer(f).dblclick();
+  await f.getByRole('button', { name: 'Garder la note, on négocie encore' }).dblclick();
   await expect(f).toBeHidden();
   expect(await actionsFaites(page)).toEqual([{ action: 'noter_suivi_decision', corps: { decision_id: 'dn-sable', note: '3 déc. email envoyé' } }]);
   await expect(page.getByText('Note enregistrée', { exact: true }).first()).toBeVisible();
@@ -1352,27 +1353,25 @@ test('NS1 note seule : case « pas encore de réponse » + une note → « ✓ E
   await capturer(page, info, 'NS1-note-sur-la-ligne');
   // « En discussion » : la ligne reste « En discussion » (une note n'est pas un contact).
   await ligne(page, 'dn-discute').locator('[data-action="noter-resultat"]').click();
-  await f.locator('[data-champ="note-seule"]').check();
   await f.locator('[data-champ="note"]').fill('relancé par téléphone');
-  await boutonEnregistrer(f).click();
+  await f.getByRole('button', { name: 'Garder la note, on négocie encore' }).click();
   await expect(f).toBeHidden();
-  await expect(ligne(page, 'dn-discute').locator('[data-role="neg-pastille"]')).toHaveText('En discussion');
+  await expect(ligne(page, 'dn-discute').locator('[data-role="neg-pastille"]')).toHaveText('En négociation');
   expect((await actionsFaites(page)).map((a) => a.action)).toEqual(['noter_suivi_decision', 'noter_suivi_decision']);
 });
 
-test('NS2 case « pas encore de réponse » sans note (ou des espaces seuls) : « Écris la note à enregistrer. » une seule fois, rien n’est envoyé ; la phrase part dès qu’on écrit', async ({ page }, info) => {
+test('NS2 « Garder la note » sans note (ou des espaces seuls) : « Écris la note à enregistrer. » une seule fois, rien n’est envoyé ; la phrase part dès qu’on écrit', async ({ page }, info) => {
   await poserBase(page);
   await ouvrirEcran(page);
   await ligne(page, 'dn-gravier').locator('[data-action="noter-resultat"]').click();
   const f = page.locator('.dialogue-resultat');
-  await f.locator('[data-champ="note-seule"]').check();
-  await boutonEnregistrer(f).click();
+  await f.getByRole('button', { name: 'Garder la note, on négocie encore' }).click();
   await expect(f.locator('[data-erreur-champ="note"]')).toHaveText('Écris la note à enregistrer.');
   await expect(f.locator('[data-erreur="fenetre"]')).toBeHidden();
   await expect(page.getByText('Écris la note à enregistrer.')).toHaveCount(1);
   await capturer(page, info, 'NS2-sans-note');
   await f.locator('[data-champ="note"]').fill('   ');
-  await boutonEnregistrer(f).click();
+  await f.getByRole('button', { name: 'Garder la note, on négocie encore' }).click();
   await expect(page.getByText('Écris la note à enregistrer.')).toHaveCount(1);
   expect(await actionsFaites(page)).toEqual([]);
   await f.locator('[data-champ="note"]').fill('a');
@@ -1413,9 +1412,8 @@ test('NS3b carte de Prix et hausses : une ligne grise « Note : … » sous la p
   await page.keyboard.press('Escape');
   // Note enregistrée depuis la carte : « Note enregistrée », la carte garde sa pastille et montre la nouvelle note.
   await zone.locator('[data-action="noter-resultat"]').click();
-  await page.locator('.dialogue-resultat').locator('[data-champ="note-seule"]').check();
   await page.locator('.dialogue-resultat [data-champ="note"]').fill('relance prévue lundi');
-  await boutonEnregistrer(page.locator('.dialogue-resultat')).click();
+  await page.locator('.dialogue-resultat').getByRole('button', { name: 'Garder la note, on négocie encore' }).click();
   await expect(page.getByText('Note enregistrée', { exact: true }).first()).toBeVisible();
   await expect(zone.locator('[data-role="hausse-note"]')).toHaveText('Note : relance prévue lundi');
   await expect(zone.locator('[data-role="hausse-pastille"]')).toContainText('À négocier');
@@ -1429,9 +1427,8 @@ test('NS4 rouvrir la fenêtre sur une ligne qui a une note de suivi : la case «
   const f = page.locator('.dialogue-resultat');
   await expect(f.locator('[data-champ="note"]')).toHaveValue('3 déc. email envoyé');
   await capturer(page, info, 'NS4-prerempli');
-  await f.locator('[data-champ="note-seule"]').check();
   await f.locator('[data-champ="note"]').fill('3 déc. email envoyé ; réponse attendue lundi');
-  await boutonEnregistrer(f).click();
+  await f.getByRole('button', { name: 'Garder la note, on négocie encore' }).click();
   await expect(f).toBeHidden();
   expect(await actionsFaites(page)).toEqual([{ action: 'noter_suivi_decision', corps: { decision_id: 'dn-sable', note: '3 déc. email envoyé ; réponse attendue lundi' } }]);
   await expect(ligne(page, 'dn-sable').locator('[data-role="note-suivi"]')).toHaveCount(1);
@@ -1453,7 +1450,7 @@ test('NS5 un résultat est enfin noté : la note de la fenêtre (pré-remplie pa
   expect(actions).toEqual([{ action: 'noter_resultat_decision', corps: { decision_id: 'dn-discute', resultat: 'obtenu', prix_obtenu: 100, note: '3 déc. email envoyé ; refus par téléphone le 5' } }]);
   await expect(page.getByText('Résultat enregistré', { exact: true }).first()).toBeVisible();
   await page.getByText('Voir toutes les lignes', { exact: true }).click(); // une ligne terminée sort du filtre « en cours »
-  await expect(ligne(page, 'dn-discute').locator('[data-role="neg-pastille"]')).toHaveText('Négociation terminée');
+  await expect(ligne(page, 'dn-discute').locator('[data-role="neg-pastille"]')).toHaveText('Terminé');
   await expect(ligne(page, 'dn-discute').locator('[data-role="note-suivi"]')).toHaveCount(0);
   await expect(ligne(page, 'dn-discute').locator('[data-role="note"]')).toHaveText('Note : 3 déc. email envoyé ; refus par téléphone le 5');
   await capturer(page, info, 'NS5-note-du-resultat');
@@ -1496,10 +1493,9 @@ test('NS8 base sans 053 : la note seule est refusée avec une phrase vraie, la f
   await expect(lignes(page).first()).toBeVisible();
   await ligne(page, 'dn-sable').locator('[data-action="noter-resultat"]').click();
   const f = page.locator('.dialogue-resultat');
-  await f.locator('[data-champ="note-seule"]').check();
   await f.locator('[data-champ="note"]').fill('3 déc. email envoyé');
-  await boutonEnregistrer(f).click();
-  await expect(f.locator('[data-erreur="fenetre"]')).toHaveText('La note seule n’est pas encore installée dans la base de cette maison. Ta note n’est pas perdue : décoche la case pour l’enregistrer avec un prix, ou réessaie plus tard.');
+  await f.getByRole('button', { name: 'Garder la note, on négocie encore' }).click();
+  await expect(f.locator('[data-erreur="fenetre"]')).toHaveText('La note seule n’est pas encore installée dans la base de cette maison. Ta note n’est pas perdue : réessaie plus tard, ou clos la négociation avec un prix.');
   await expect(f.locator('[data-erreur="fenetre"]')).not.toContainText('accepter le nouveau prix');
   await expect(f).toBeVisible();
   await expect(f.locator('[data-champ="note"]')).toHaveValue('3 déc. email envoyé');
@@ -1564,4 +1560,155 @@ test('N33 écran Négociations : en-têtes, fenêtre « Filtres » et export dis
   await expect(filtres).not.toContainText(/en jeu/i);
   await filtres.getByText('Surcoût sur un an : au prix moyen').scrollIntoViewIfNeeded();
   await filtres.screenshot({ path: fileURLToPath(new URL('./captures/vue-negociations/N33-surcout-filtres.png', import.meta.url)), animations: 'disabled' });
+});
+
+// ------------------------------------------------------------------ Clore une négociation est toujours explicite (07/12/2026).
+const recette = (loc, nom) => (process.env.CAPTURES_RECETTE ? loc.screenshot({ path: `${process.env.CAPTURES_RECETTE}/${nom}.png`, animations: 'disabled' }) : null);
+
+test('1 fenêtre « Résultat de la négociation » : trois boutons, le principal dit le prix tapé, grisé sans prix ; Entrée n’écrit rien ; en correction, pas de « Garder la note »', async ({ page }) => {
+  await poserBase(page);
+  await ouvrirEcran(page);
+  await ligne(page, 'dn-discute').locator('[data-action="noter-resultat"]').click();
+  const f = page.locator('.dialogue-resultat');
+  const boutons = f.locator('.dialogue-pied button');
+  await expect(f.getByRole('heading')).toHaveText('Résultat de la négociation');
+  await expect(f.locator('input[type="checkbox"]')).toHaveCount(0);
+  const prix = f.locator('[data-champ="prix-convenu"]');
+  await prix.fill('');
+  await expect(boutons.last()).toBeDisabled();
+  await expect(boutons.last()).toHaveText(/^✓\s+Clore la négociation$/);
+  await prix.fill('94,5');
+  await expect(boutons).toHaveText(['Annuler', 'Garder la note, on négocie encore', /^✓\s+Clore la négociation à 94,50\s€$/]);
+  await prix.press('Enter');
+  await expect(f).toBeVisible();
+  expect(await actionsFaites(page)).toEqual([]);
+  await recette(f, '1-fenetre-resultat');
+  await boutons.last().click();
+  await expect(f).toBeHidden();
+  await ligne(page, 'dn-discute').locator('[data-action="changer-resultat"]').click();
+  await expect(boutons).toHaveText(['Annuler', /^✓\s+Corriger le prix : 94,50\s€$/]);
+  await recette(f, '1-fenetre-correction');
+});
+
+test('2 carte avec une négociation ouverte : « Accepter le prix et clore la négociation » demande d’abord ; « Annuler » n’écrit rien', async ({ page }) => {
+  await poserBase(page, { negociations: [negTreillis()] });
+  await ouvrirCarte(page, 'art:art-treillis');
+  const zone = zoneHausse(page, 'art-treillis');
+  await zone.locator('[data-action="hausse-changer"]').click();
+  const accepter = zone.locator('[data-decision="acceptee"]');
+  await expect(accepter).toHaveText('✓ Accepter le prix et clore la négociation');
+  await recette(zone, '2-carte-bouton');
+  await accepter.click();
+  const d = page.getByRole('dialog');
+  await expect(d).toContainText('La négociation sera close, sans retour possible.');
+  await recette(d, '2-carte-confirmation');
+  await d.getByRole('button', { name: 'Annuler' }).click();
+  expect(await actionsFaites(page)).toEqual([]);
+  await accepter.click();
+  await d.getByRole('button', { name: 'Accepter le prix et clore la négociation' }).click();
+  await expect.poll(async () => (await actionsFaites(page)).map((a) => `${a.action}:${a.corps.decision}`)).toEqual(['decider_hausse:acceptee']);
+});
+
+test('3 carte : « À négocier » qui remplace une négociation terminée demande d’abord ; « Annuler » n’écrit rien', async ({ page }) => {
+  const hausses = jeuTableauAchats(jour).v_hausses_etat.map((x) => (x.decision_id === 'dec-treillis' ? { ...x, a_traiter: true } : x));
+  await poserBase(page, { hausses, negociations: [negTreillis({ etat: 'negociee', resultat: 'obtenu', prix_obtenu: 66, saisi_le: `${jour(-12)}T10:00:00Z` })] });
+  await ouvrirCarte(page, 'art:art-treillis');
+  await zoneHausse(page, 'art-treillis').locator('[data-decision="a_negocier"]').click();
+  const d = page.getByRole('dialog');
+  await expect(d).toContainText('L’ancienne négociation sera remplacée et ses économies ne compteront plus.');
+  await recette(d, '3-carte-confirmation');
+  await d.getByRole('button', { name: 'Annuler' }).click();
+  expect(await actionsFaites(page)).toEqual([]);
+});
+
+
+test('1 le prix écrit sur le bouton est celui qui part : jusqu’à 4 décimales, comme la case', async ({ page }) => {
+  await poserBase(page);
+  await ouvrirEcran(page);
+  await ligne(page, 'dn-discute').locator('[data-action="noter-resultat"]').click();
+  const f = page.locator('.dialogue-resultat');
+  const principal = f.locator('.dialogue-pied button').last();
+  await f.locator('[data-champ="prix-convenu"]').fill('1234,5');
+  await expect(principal).toHaveText(/ à 1234,50\s€$/);
+  await f.locator('[data-champ="prix-convenu"]').fill('12,345678');
+  await expect(principal).toHaveText(/ à 12,3457\s€$/);
+  await principal.click();
+  await expect(f).toBeHidden();
+  expect((await actionsFaites(page))[0].corps.prix_obtenu).toBe(12.3457);
+});
+
+test('2 carte sans les négociations lues : une décision « À négocier » demande la confirmation de clôture', async ({ page }) => {
+  await poserBase(page, { negociations: undefined });
+  await page.addInitScript(() => { window.__mode.negociations = undefined; });
+  await ouvrirCarte(page, 'art:art-treillis');
+  const zone = zoneHausse(page, 'art-treillis');
+  await zone.locator('[data-action="hausse-changer"]').click();
+  const accepter = zone.locator('[data-decision="acceptee"]');
+  await expect(accepter).toHaveText('✓ Accepter le prix et clore la négociation');
+  await accepter.click();
+  await expect(page.getByRole('dialog')).toContainText('La négociation sera close, sans retour possible.');
+  await page.getByRole('dialog').getByRole('button', { name: 'Annuler' }).click();
+  expect(await actionsFaites(page)).toEqual([]);
+});
+
+// ------------------------------------------------------------------ La carte d'un article (07/12/2026, dessin validé) : contacter, note, liens du bas
+const DOSSIER_CARTE = process.env.CAPTURES_CARTE ? `${process.env.CAPTURES_CARTE.replace(/\/?$/, '/')}` : `${DOSSIER}carte-`;
+async function capturerCarte(page, info, id, nom) {
+  await page.waitForTimeout(500);
+  await carteArticle(page, id).screenshot({ path: `${DOSSIER_CARTE}${nom}-${info.project.name}.png`, animations: 'disabled' });
+}
+const bas = (page, id) => carteArticle(page, id).locator('[data-role="carte-pied"]');
+const discussionTreillis = (x = {}) => ({ ...discussionDe(negTreillis()), ...x });
+
+test('C1 carte « À décider » : « Contacter le fournisseur » grisé avec la raison ; « Ouvrir la facture » du dernier prix et « Fiche du fournisseur » en bas', async ({ page }, info) => {
+  await poserBase(page, { negociations: [] });
+  await ouvrirCarte(page, 'ref:ref-rond');
+  const zone = zoneHausse(page, 'art-rond');
+  await expect(zone.locator('[data-action="contacter-groupe"]')).toBeDisabled();
+  await expect(zone.locator('[data-role="carte-raison"]')).toHaveText('Marque d’abord l’article « À négocier ».');
+  await expect(zone.locator('[data-action="decider-hausse"]')).toHaveCount(2);
+  await expect(bas(page, 'art-rond').locator('[data-role="ouvrir-facture"]')).toHaveAttribute('href', /achatsfactures\/examiner\//);
+  await expect(bas(page, 'art-rond').locator('[data-role="fiche-fournisseur"]')).toHaveAttribute('href', /achatsfactures\/fournisseur\//);
+  await capturerCarte(page, info, 'art-rond', 'C1-a-decider');
+});
+
+test('C2 carte « À négocier » : accepter actif (clôture), « À négocier » grisé avec la phrase, le texte à copier s’ouvre DANS la carte sans case ni « Préparer l’appel » ; « C’est fait » et la note passent par les portes', async ({ page }, info) => {
+  await poserBase(page, { negociations: [negTreillis()], discussions: [discussionTreillis({ facture_origine_id: 'fa2001', facture_origine_numero: 'F-2041', facture_origine_date: jour(-8), prix_facture_origine: 70, prix_reference_garde: 65 })] });
+  await ouvrirCarte(page, 'art:art-treillis');
+  const zone = zoneHausse(page, 'art-treillis');
+  await expect(zone.locator('[data-decision="acceptee"]')).toBeEnabled();
+  await expect(zone.locator('[data-decision="acceptee"]')).toHaveText('✓ Accepter le prix et clore la négociation');
+  await expect(zone.locator('button[data-decision="a_negocier"]')).toBeDisabled();
+  await expect(zone.locator('[data-role="carte-raison"]')).toHaveText('Déjà « À négocier » : « changer » permet de revenir sur la décision.');
+  await expect(zone.locator('[data-action="preparer-appel"]')).toHaveCount(0);
+  await expect(bas(page, 'art-treillis').locator('[data-role="ouvrir-facture"]')).toHaveAttribute('href', /achatsfactures\/examiner\/fa2001/);
+  await capturerCarte(page, info, 'art-treillis', 'C2-a-negocier');
+  await zone.locator('[data-action="contacter-groupe"]').click();
+  const texte = zone.locator('[data-role="texte-contact"]');
+  await expect(texte).toHaveValue(/Votre facture F-2041 .* compte le Treillis soudé ST25/);
+  await expect(zone.locator('[data-role="case-article"]')).toHaveCount(0);
+  await expect(zone.locator('[data-action="contact-fait"]')).toHaveText('✓ C’est fait, je l’ai contacté');
+  await capturerCarte(page, info, 'art-treillis', 'C2-texte-ouvert');
+  await zone.locator('[data-action="contact-fait"]').click();
+  await zone.locator('[data-champ="note-globale"]').fill('Rappeler jeudi pour la remise.');
+  await expect(zone.locator('[data-role="hausse-pastille"]')).toContainText('En discussion');
+  await zone.locator('[data-action="enregistrer-note-globale"]').click();
+  await expect(zone.locator('[data-role="hausse-note"]')).toHaveText('Note : Rappeler jeudi pour la remise.');
+  await expect(zone.locator('[data-action="contacter-groupe"]')).toBeEnabled();
+  await expect(zone.locator('[data-action="noter-resultat"]')).toBeVisible();
+  expect((await page.evaluate(() => window.__actions)).map((a) => a.action)).toEqual(['noter_contact_decision', 'noter_suivi_decision']);
+  await capturerCarte(page, info, 'art-treillis', 'C2-en-discussion-note');
+});
+
+test('C3 carte « En discussion » sans note ni facture d’origine : « Note : – ⓘ », « Ouvrir la facture » retombe sur celle du dernier prix, la fiche du fournisseur reste', async ({ page }, info) => {
+  await poserBase(page, { negociations: [negTreillis()], discussions: [discussionTreillis({ etat: 'en_discussion', contacte_le: `${jour(-2)}T10:00:00Z`, contacte_par: 'gestion@exemple.fr' })] });
+  await ouvrirCarte(page, 'art:art-treillis');
+  const zone = zoneHausse(page, 'art-treillis');
+  await expect(zone.locator('[data-role="hausse-pastille"]')).toContainText('En discussion');
+  await expect(zone.locator('[data-action="contacter-groupe"]')).toBeEnabled();
+  await expect(zone.locator('[data-role="hausse-note"]')).toContainText('Note : –');
+  await expect(bas(page, 'art-treillis').locator('[data-role="ouvrir-facture"]')).toHaveAttribute('href', /achatsfactures\/examiner\/(?!fa2001)/);
+  await expect(bas(page, 'art-treillis').locator('[data-role="facture-absente"]')).toHaveCount(0);
+  await expect(bas(page, 'art-treillis').locator('[data-role="fiche-fournisseur"]')).toBeVisible();
+  await capturerCarte(page, info, 'art-treillis', 'C3-sans-facture');
 });

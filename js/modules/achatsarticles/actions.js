@@ -24,7 +24,7 @@ export const refuserSuggestion = (articleFournisseurId) => appeler('refuser_sugg
  */
 export const annulerRefusSuggestion = (articleFournisseurId, articleReferenceId, coefficient) =>
   appeler('annuler_refus_suggestion', corpsAnnulationRefus(articleFournisseurId, articleReferenceId, coefficient));
-/** 040 : « Oublier ce refus » : la base archive le refus en cours de la paire ; l'IA pourra la reproposer. Base Supabase : refus « non_disponible ». */
+/** 040 : « Autoriser l’IA à le reproposer » : la base archive le refus en cours de la paire ; l'IA pourra la reproposer. Base Supabase : refus « non_disponible ». */
 export const oublierRefus = (articleFournisseurId, articleReferenceId) =>
   appeler('oublier_refus_suggestion', corpsOubliRefus(articleFournisseurId, articleReferenceId));
 

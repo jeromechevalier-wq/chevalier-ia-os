@@ -31,7 +31,7 @@ test('F2 les lectures nomment leurs colonnes (jamais d\'étoile) et ne visent qu
   const src = lire(`${DOSSIER}/donnees.js`);
   assert.doesNotMatch(src, /'\*'|"\*"|select\s*=\s*\*/);
   const tables = [...src.matchAll(/\.lire\(\s*([A-Z_]+)/g)].map((m) => m[1]);
-  assert.deepEqual([...new Set(tables)].sort(), ['TABLE_CONFIRMATIONS', 'TABLE_FOURNISSEURS', 'VUE_A_VERIFIER', 'VUE_FACTURES_FOURNISSEURS', 'VUE_NEGOCIATIONS']); // VUE_NEGOCIATIONS : le trait de retard de la colonne « En négociation » (lecture seule)
+  assert.deepEqual([...new Set(tables)].sort(), ['TABLE_CONFIRMATIONS', 'TABLE_FOURNISSEURS', 'VUE_A_VERIFIER', 'VUE_FACTURES_FOURNISSEURS']); // les négociations se lisent par achatscommun/statuts-fournisseurs.js (07/12/2026)
   assert.match(src, /import \{ avecTypeRetrait, estBaseSupabase, lireIbansFaux \} from '\.\.\/achatscommun\/ibans-faux\.js';/);
   assert.doesNotMatch(src, /async function lireIbansFaux/, 'pas de copie du lecteur des IBAN faux');
   assert.match(src, /VUE_A_VERIFIER\s*=\s*'fournisseurs_a_verifier'/);
@@ -206,9 +206,9 @@ test('B7-3 fiche du fournisseur : chaque ligne sans valeur choisit sa bulle selo
 test('B8-1 liste des Articles : « Dernier prix HT » (lignes d’ARTICLES et de GROUPES) et « Acheté (12 mois) » sans valeur ; « Acheté » : « … » pendant la lecture, la raison du filtre « Poids € » sur une base sans Poids, « n’a pas pu être lu » seulement en erreur', async () => {
   const c = code('js/modules/achatsarticles/ecran.js');
   assert.match(c, /ouManque\(euros\(x\.stats\.dernierPrix\), BULLES_ARTICLES\.prix, 'Dernier prix HT'\)/); // lignes d'articles
-  assert.match(c, /ouManque\(textePrixAssociation\(l\), BULLES_ARTICLES\.prixGroupe, 'Dernier prix HT'\)/); // lignes de groupes
+  assert.match(c, /ouManque\(textePrixAssociation\(g\), BULLES_ARTICLES\.prixGroupe, 'Dernier prix HT'\)/); // lignes de groupes
   assert.match(c, /acheteOuManque\(texteAchete\(x\)\)/);
-  assert.match(c, /acheteOuManque\(texteAcheteAssociation\(l\)\)/);
+  assert.match(c, /acheteOuManque\(texteAcheteAssociation\(g\)\)/);
   assert.match(c, /const m = manqueAchete\(poidsEtat, TEXTE_POIDS_INDISPONIBLE\);/); // la MÊME raison que le filtre « Poids € » du même écran
   assert.match(c, /m\.attente \? h\('span', \{ class: 'aide', role: 'status', title: 'Lecture du « Poids € »…', dataset: \{ role: 'achete-lecture' \} \}, '…'\)/);
   const L = await import('../js/modules/achatsarticles/logique.js');
@@ -237,8 +237,10 @@ test('B8-2 fenêtre « Groupe » : le surcoût qui manque (G2, G3, G4) = « Surc
 
 test('B9-1 page d’une facture : chaque champ lu et chaque case des lignes passe par ouManque (« Non lu sur la facture. ») ; « Remise » d’une ligne SANS remise n’est pas un manque : « — » comme avant', async () => {
   const c = code('js/modules/achatsfactures/examiner.js');
-  assert.match(c, /const ligneChamp = \(libelle, valeur, cle, bulle = BULLES_FACTURE\.nonLu\) => .*ouManque\(valeur, bulle, libelle\)/);
-  for (const libelle of ['Réf.', 'Désignation', 'Qté', 'Total HT', 'TVA', 'Prix unitaire HT']) assert.match(c, new RegExp(`ouManque\\([^\\n]*'${libelle.replace('.', '\\.')}'\\)`), libelle);
+  assert.match(c, /const ligneChamp = \(libelle, valeur, cle, bulle = lecturePasFinie\(d\?\.f\)\?\.bulle \?\? BULLES_FACTURE\.nonLu\) => .*ouManque\(valeur, bulle, libelle\)/);
+  for (const libelle of ['Réf.', 'Désignation', 'Qté', 'Total HT', 'TVA']) assert.match(c, new RegExp(`ouManque\\([^\\n]*'${libelle.replace('.', '\\.')}'\\)`), libelle);
+  assert.match(c, /const nomPrix = deuxPrix \? 'Prix net HT' : 'Prix unitaire HT';/); // la colonne du prix suit ce qu'imprime la facture
+  assert.match(c, /ouManque\(euros\(prix\), BULLES_FACTURE\.nonLu, nomPrix\)/);
   assert.match(c, /dataset: \{ libelle: 'Remise' \} \}, l\.remise_pct \? `\$\{nombre\(l\.remise_pct\)\} %` : '—'\)/); // pas un ⓘ par ligne
   const { BULLES_FACTURE } = await import('../js/modules/achatsfactures/logique.js');
   assert.equal(BULLES_FACTURE.nonLu, 'Non lu sur la facture.');
@@ -249,10 +251,10 @@ test('B9-1 page d’une facture : chaque champ lu et chaque case des lignes pass
 });
 test('B9-2 liste et Kanban des Factures : « N° », « Date », « Montant TTC » sans valeur = « – ⓘ » ; « Décidée le/par » d’une facture pas encore décidée est sans objet : « — » comme avant ; tuile du délai ; plus de fenêtre du courriel (PR A)', () => {
   const ecran = code('js/modules/achatsfactures/ecran.js');
-  assert.match(ecran, /ouManque\(dateFr\(f\.date_facture\), BULLES_FACTURE\.nonLu, 'Date'\)/);
-  assert.match(ecran, /f\.numero \?\? ouManque\('—', BULLES_FACTURE\.nonLu, 'N°'\)/);
-  assert.match(ecran, /'N° ', f\.numero \?\? ouManque\('—', BULLES_FACTURE\.nonLu, 'Numéro'\)/); // carte du Kanban
-  assert.match(ecran, /ouManque\(eurosFacture\(f\.montant_ttc, f\), BULLES_FACTURE\.nonLu, 'Montant TTC'\)/);
+  assert.match(ecran, /ouManque\(dateFr\(f\.date_facture\), bulleNonLue\(f\), 'Date'\)/);
+  assert.match(ecran, /f\.numero \?\? ouManque\('—', bulleNonLue\(f\), 'N°'\)/);
+  assert.match(ecran, /'N° ', f\.numero \?\? ouManque\('—', bulleNonLue\(f\), 'Numéro'\)/); // carte du Kanban
+  assert.match(ecran, /ouManque\(eurosFacture\(f\.montant_ttc, f\), bulleNonLue\(f\), 'Montant TTC'\)/);
   assert.match(ecran, /h\('span', \{ class: 'aide' \}, ` par \$\{f\.decide_par\}`\) : null\] : '—'\)/);
   assert.doesNotMatch(ecran, /sansDecision/);
   assert.match(code('js/modules/achatsfactures/appli.js'), /ouManque\(delaiLisible\(c\.delaiMoyenJours\), BULLES_FACTURE\.delai, 'Délai moyen de validation'\)/);

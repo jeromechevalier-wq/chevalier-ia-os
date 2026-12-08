@@ -82,3 +82,15 @@ describe('M7 chaque entrée désignée existe dans le menu du registre', () => {
     for (const t of POSTES_DE_CHOSE.filter((x) => x.entreeMenu)) assert.ok(chemins.has(t.entreeMenu), `${t.type} : ${t.entreeMenu}`);
   });
 });
+
+describe('M8 origine (décision du 07/12/2026) : le menu reste sur la page d’où l’on vient', () => {
+  const avecOrigine = (route, origine) => entreesAllumees(route, MENU, [], origine).map((v, i) => (v ? MENU[i].chemin : null)).filter(Boolean);
+  test('M8 une chose ouverte depuis Factures garde Factures ; sans origine, repli sur la chose parente ; origine absente du menu : repli ; page ordinaire : origine ignorée', () => {
+    assert.deepEqual(avecOrigine(adresseFournisseur('fo1'), 'achatsfactures/liste'), ['achatsfactures/liste']);
+    assert.deepEqual(avecOrigine(adresseFournisseur('fo1', 'f1'), 'achatsfournisseurs/liste'), ['achatsfournisseurs/liste']);
+    assert.deepEqual(avecOrigine(adresseChantier('c1'), 'achatsfactures/liste'), ['achatsfactures/liste']);
+    assert.deepEqual(avecOrigine(adresseFournisseur('fo1'), null), ['achatsfournisseurs/liste']);
+    assert.deepEqual(avecOrigine(adresseFournisseur('fo1'), 'inconnue/liste'), ['achatsfournisseurs/liste']);
+    assert.deepEqual(avecOrigine('achatsfournisseurs/liste', 'achatsfactures/liste'), ['achatsfournisseurs/liste']);
+  });
+});

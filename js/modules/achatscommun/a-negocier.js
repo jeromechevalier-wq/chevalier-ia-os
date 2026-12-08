@@ -5,7 +5,7 @@
 import { formater, nombre } from './formats-prix.js';
 import { jjmm, parQui, jourParis } from './qui-quand.js';
 import { alarmesParArticle, nomArticle, articleAvecReference, numeroFacture, quantiteUnite, articleUnite, depassementsParLigne, enDepassement } from './contestations.js';
-import { ETATS_DISCUSSION, LIBELLES_RESULTAT_DISCUSSION, NEGOCIATION_TERMINEE } from './negociations.js';
+import { ETATS_DISCUSSION, LIBELLES_RESULTAT_DISCUSSION, LIBELLES_ETAT_DISCUSSION, NEGOCIATION_TERMINEE } from './negociations.js';
 import { arrondiSurcout } from './ecarts.js';
 
 export { alarmesParArticle, nomArticle, articleAvecReference, numeroFacture, quantiteUnite, depassementsParLigne, enDepassement };
@@ -31,13 +31,15 @@ export const TEXTES = Object.freeze({
   voirNegociations: 'Voir dans les négociations',
   misDeCote: 'Mis de côté : tu contacteras le fournisseur depuis la table des négociations.',
   contacte: 'Fournisseur contacté : note le résultat quand il aura répondu.',
-  refuseeAide: 'Négociation terminée sans nouveau prix : le prix de référence reste celui d’avant.',
-  enregistrer: '✓\u2002Enregistrer', // TOUJOURS ce mot (décision du propriétaire, 03/12/2026) : la fenêtre enregistre le résultat, ou la note seule quand aucun résultat n'est choisi
+  refuseeAide: 'Terminé sans nouveau prix : le prix de référence reste celui d’avant.',
+  clore: '✓ Clore la négociation', // clore est toujours explicite : le bouton principal dit le prix
+  corrigerPrix: '✓ Corriger le prix', // la même fenêtre sur une négociation déjà terminée
+  garderNote: 'Garder la note, on négocie encore',
+  boutonCloreAuPrix: '✓ Accepter le prix et clore la négociation',
   resultatEnregistre: 'Résultat enregistré',
   noteEnregistree: 'Note enregistrée',
-  titreResultat: 'Résultat',
+  titreResultat: 'Résultat de la négociation',
   questionPrix: 'À quel prix la négociation a-t-elle abouti ?',
-  noteSeule: 'Pas encore de réponse : enregistrer seulement la note',
   prixDecisionNonLu: 'Prix de la décision non lu : négociation ancienne.',
   etatLabel: 'État de la négociation',
   negociationsFacture: 'Négociations de cette facture',
@@ -122,6 +124,9 @@ export function petitsBandeaux(discussionsFacture, alarmes, negociations) {
 export const peutMettreANegocier = (b) => b.genre === 'rouge' && !b.accordIci;
 export const peutNoterResultat = (b) => b.genre === 'orange' && b.variante !== 'refus';
 export const peutChanger = (b) => Boolean(b.discussion) && (b.discussion.etat === 'accord' || b.discussion.etat === 'refusee');
+/** Accepter le prix clôt une négociation ouverte ; « À négocier » remplace une négociation terminée née d'ailleurs (de la même facture, la base ne fait rien : 052). */
+export const negociationEnCoursOuverte = (d) => Boolean(d) && (d.etat === 'a_negocier' || d.etat === 'en_discussion');
+export const remplaceNegociationTerminee = (d, factureId) => Boolean(d) && (d.etat === 'accord' || d.etat === 'refusee') && !(d.facture_origine_id && d.facture_origine_id === factureId);
 /** « La facture n’est pas bloquée… » ne se dit que sur une facture encore « à valider ». */
 export const direPasBloquee = (statut) => statut === 'a_valider';
 
@@ -164,27 +169,30 @@ export function phraseResultat({ resultat, prixObtenu = null, prixAvant = null, 
 
 const suite = (par, le, moi) => { const q = par ? parQui(par, moi) : ''; const d = jjmm(le); return `${q}${d ? ` le ${d}` : ''}`.trim(); };
 /**
- * La pastille de l'état d'une négociation : { etat, classe, libelle }. À négocier : « À négocier · par toi le 04/12 » ; en discussion : « En discussion · contacté par toi le 05/12 » ;
- * résultat noté : « Négociation terminée · Négocié à 97,00 € (−3,00 € par unité) · remboursé 50,00 € ». `moi` : l'adresse de la personne connectée.
- * `detail` : { unite, economiesAn, prixAvant } quand la page les connaît.
+ * La pastille de l'état d'une négociation : { etat, classe, libelle, detail }. La pastille ne dit que le statut (« À négocier », « En négociation », « Terminé ») pour les trois fins ;
+ * pour À négocier elle garde « · par toi le 04/12 ». `detail` (écrit à côté de la pastille, jamais dedans quand la négociation est ouverte ou finie) : « contacté par toi le 05/12 »,
+ * « Négocié à 97,00 € (−3,00 € par unité) · remboursé 50,00 € · depuis la facture n° FA-0987 ». `moi` : l'adresse de la personne connectée.
+ * `options` : { unite, economiesAn, prixAvant } quand la page les connaît.
  */
 export function pastilleEtat(d, moi = '', factureId = '', { unite = '', economiesAn = null, prixAvant = null } = {}) {
-  // Un résultat né d'une AUTRE facture le dit : « · depuis la facture n° FA-0987 » (factureId = la facture de la page ; vide : rien n'est ajouté).
-  const depuis = factureId && d.facture_origine_id && d.facture_origine_id !== factureId ? ` · depuis la facture n° ${numeroFacture(d.facture_origine_numero)}` : '';
+  // Un résultat né d'une AUTRE facture le dit : « depuis la facture n° FA-0987 » (factureId = la facture de la page ; vide : rien n'est ajouté).
+  const depuis = factureId && d.facture_origine_id && d.facture_origine_id !== factureId ? `depuis la facture n° ${numeroFacture(d.facture_origine_numero)}` : '';
   const phrase = () => phraseResultat({ resultat: d.etat === 'accord' ? 'obtenu' : 'refuse', prixObtenu: d.prix_obtenu, prixAvant: prixAvant ?? d.prix_decision, unite, economiesAn }).texte;
-  if (d.etat === 'accord') return { etat: d.etat, classe: 'acceptee', libelle: `${NEGOCIATION_TERMINEE} · ${phrase()}${d.somme_remboursee ? ` · remboursé ${prix(d.somme_remboursee)}` : ''}${depuis}` };
-  if (d.etat === 'refusee') return { etat: d.etat, classe: 'negocier', libelle: `${NEGOCIATION_TERMINEE} · ${phrase()}${depuis}` };
-  if (d.etat === 'terminee') return { etat: d.etat, classe: 'terminee', libelle: NEGOCIATION_TERMINEE };
-  if (d.etat === 'en_discussion') { const s = suite(d.contacte_par, d.contacte_le, moi); return { etat: d.etat, classe: 'discussion', libelle: `En discussion${s ? ` · contacté ${s}` : ''}` }; }
+  const joindre = (...t) => t.filter(Boolean).join(' · ');
+  const fini = (detail) => ({ etat: d.etat, classe: 'acceptee', libelle: NEGOCIATION_TERMINEE, detail });
+  if (d.etat === 'accord') return fini(joindre(phrase(), d.somme_remboursee ? `remboursé ${prix(d.somme_remboursee)}` : '', depuis));
+  if (d.etat === 'refusee') return fini(joindre(phrase(), depuis));
+  if (d.etat === 'terminee') return fini('');
+  if (d.etat === 'en_discussion') { const s = suite(d.contacte_par, d.contacte_le, moi); return { etat: d.etat, classe: 'discussion', libelle: LIBELLES_ETAT_DISCUSSION.en_discussion, detail: s ? `contacté ${s}` : '' }; }
   const s = suite(d.decide_par, d.decide_le, moi);
-  return { etat: 'a_negocier', classe: 'negocier', libelle: `À négocier${s ? ` · ${s}` : ''}` };
+  return { etat: 'a_negocier', classe: 'negocier', libelle: `À négocier${s ? ` · ${s}` : ''}`, detail: '' };
 }
-/** F3 : « Déjà à négocier depuis la facture n° FA-0987 du 01/12 » ; « En discussion depuis le 05/12 » ; sans facture d'origine : « Déjà à négocier depuis le 01/12 ». */
+/** F3 : « Déjà à négocier depuis la facture n° FA-0987 du 01/12 » ; « En négociation depuis le 05/12 » ; sans facture d'origine : « Déjà à négocier depuis le 01/12 ». */
 export function phraseDeja(d) {
   const origine = d.facture_origine_numero || d.facture_origine_date ? `la facture n° ${numeroFacture(d.facture_origine_numero)}${d.facture_origine_date ? ` du ${jjmm(d.facture_origine_date)}` : ''}` : '';
   if (d.etat === 'en_discussion') {
     const depuis = jjmm(d.contacte_le);
-    return `En discussion depuis ${depuis ? `le ${depuis}` : 'peu'}${origine ? ` (négociation ouverte avec ${origine})` : ''}.`;
+    return `En négociation depuis ${depuis ? `le ${depuis}` : 'peu'}${origine ? ` (négociation ouverte avec ${origine})` : ''}.`;
   }
   const depuis = origine || (jjmm(d.decide_le) ? `le ${jjmm(d.decide_le)}` : '');
   return `Déjà à négocier${depuis ? ` depuis ${depuis}` : ''}.`;
@@ -206,7 +214,12 @@ export function mentionLigne(d, ligne = {}) {
 // ------------------------------------------------------------------ « Accepter le nouveau prix » et « À négocier » : les corps et les messages
 export const TITRE_ACCEPTER_PRIX = 'Accepter le nouveau prix';
 export const confirmationAccepter = (a) => `${prix(a.prix_facture)} devient le prix de référence de cet article, à la place de ${prix(a.prix_reference)}. Tu seras prévenu si une facture le dépasse.`;
-export const messagePrixAccepte = (a) => `Nouveau prix de référence : ${prix(a.prix_facture)}`;
+// Clore une négociation est toujours explicite : accepter le prix ou remplacer une négociation terminée se confirme en le disant.
+export const PHRASE_CLOTURE = 'La négociation sera close, sans retour possible.';
+export const TITRE_CLORE = 'Accepter le prix et clore la négociation';
+export const TITRE_REMPLACER = 'Remettre à négocier';
+export const PHRASE_REMPLACEMENT = 'L’ancienne négociation sera remplacée et ses économies ne compteront plus.';
+export const messagePrixAccepte =(a) => `Nouveau prix de référence : ${prix(a.prix_facture)}`;
 export const MESSAGE_A_NEGOCIER = 'Article fournisseur mis à négocier';
 export const MESSAGE_DEJA_A_NEGOCIER = 'Cet article est déjà dans les négociations.';
 /** Corps de `mettre_a_negocier_ligne` et `accepter_prix_ligne` : la ligne la plus chère de l'article et SON prix, lus dans la base (jamais d'identité). */
@@ -220,7 +233,7 @@ export function lireSaisie(v) {
   return /^-?\d+(\.\d+)?$/.test(s) ? Number(s) : Number.NaN;
 }
 /** Un prix dans une case de saisie : 2 décimales, jusqu'à 4 quand le prix en a plus (jamais arrondi à « 0,00 »). */
-const francais = (n) => (n === null || n === undefined || !Number.isFinite(n) ? '' : n.toFixed(4).replace(/(\.\d\d\d*?)0+$/, '$1').replace('.', ','));
+export const francais = (n) => (n === null || n === undefined || !Number.isFinite(n) ? '' : n.toFixed(4).replace(/(\.\d\d\d*?)0+$/, '$1').replace('.', ','));
 /**
  * Le contexte de la fenêtre pour une négociation `d` (enDiscussion) et, si on l'a, son alarme `a` (unité, écart, noms). Rend :
  * { unite, ecart, dernierPrix, prixPropose, avecFacture, entete, resultatEnCours }.
@@ -316,7 +329,7 @@ export const TEXTES_CONTACT = Object.freeze({
   copieImpossible: 'La copie n’a pas marché : le texte est sélectionné, copie-le avec Ctrl+C.',
   annuler: 'Annuler',
   fait: '✓\u2002C’est fait, je l’ai contacté', // une vraie espace (demi-cadratin) après la coche : l'espace simple se voit à peine avec cette police
-  messageFait: 'Fournisseur contacté : la ligne passe « En discussion »',
+  messageFait: 'Fournisseur contacté : la ligne passe « En négociation »',
   sansFacture: 'Mis à négocier depuis Prix et hausses.',
   agenceSansFacture: 'Pas de facture d’origine : l’agence n’est pas connue.',
   agencePasChoisie: 'L’agence n’est pas encore choisie sur cette facture.',

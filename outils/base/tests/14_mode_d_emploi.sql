@@ -246,6 +246,7 @@ begin
   insert into public.courrier_courriels (boite_id, cle_unicite, cle_type, recu_le, objet) values (v_b, md5('marqa') || md5('marqa-bis'), 'message_id', now(), 'Objet MARQA') returning id into v_c;
   insert into public.courrier_pieces (courriel_id, rang, nom_fichier, type_mime, taille_octets, fichier_path) values (v_c, 1, 'facture-marqa.pdf', 'application/pdf', 10, 'courrier/1/' || md5('marqa') || '/1');
   insert into public.courrier_tournees (boite_id, etat) values (v_b, 'reussie');
+  insert into public.courrier_uids (boite_id, uidvalidity, uid, etat) values (v_b, 1, 1, 'vu');
 end $$;
 -- Le tri et les règles du Courrier (056) : une règle, son journal, la proposition de la pièce, puis son tri (jugé contre cette proposition).
 do $$

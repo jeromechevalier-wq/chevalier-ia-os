@@ -10,7 +10,7 @@ import { lien } from '../../os/router.js';
 import { formater } from '../achatscommun/formats-prix.js';
 import { feuilleCommune } from '../achatscommun/fenetre-iban.js';
 import {
-  TEXTES, bandeauxFacture, petitsBandeaux, articleAvecReference, titreAlarme, phraseAlarme, phraseSuivie, pastilleEtat, phraseDeja, peutMettreANegocier, peutNoterResultat, peutChanger, direPasBloquee, ligneEtatNegociation, noteSuiviVisible, RAISONS_ETAT,
+  TEXTES, bandeauxFacture, petitsBandeaux, articleAvecReference, titreAlarme, phraseAlarme, phraseSuivie, pastilleEtat, phraseDeja, peutMettreANegocier, peutNoterResultat, peutChanger, negociationEnCoursOuverte, direPasBloquee, ligneEtatNegociation, noteSuiviVisible, RAISONS_ETAT,
 } from '../achatscommun/a-negocier.js';
 
 /** Le cadre « Lettre utilisée : » (lettre, nom entier, dépense « 38 400 € HT »). Sans lettre connue : rien (la phrase porte alors le nom entier). */
@@ -44,7 +44,8 @@ export function dessinerBandeauxPrix({ prix, enCours = false, factureId = '', st
     nomIcone ? icone(nomIcone, { taille: 16 }) : null, libelle);
   const lienBouton = (libelle, action, surClic, article) => h('button', { type: 'button', class: 'ct-lien', disabled: occupe, dataset: { action, article }, onclick: surClic }, libelle);
   const lienNegociations = () => h('a', { class: 'ct-lien', href: lien('tableauachats/negociations'), dataset: { action: 'voir-negociations' } }, TEXTES.voirNegociations);
-  const pastille = (d, unite = '') => { const p = pastilleEtat(d, moi, factureId, { unite }); return h('span', { class: `ct-pastille ct-pastille-${p.classe}`, dataset: { role: 'pastille-negociation', etat: p.etat } }, p.libelle); };
+  const pastille = (d, unite = '') => { const p = pastilleEtat(d, moi, factureId, { unite }); return [h('span', { class: `ct-pastille ct-pastille-${p.classe}`, dataset: { role: 'pastille-negociation', etat: p.etat } }, p.libelle),
+    p.detail ? h('span', { class: 'ct-pastille-detail', dataset: { role: 'detail-negociation' } }, p.detail) : null]; };
   const etatLigne = ligneEtatNegociation(prix.lecture ?? 'ok');
   /** La note de suivi (053) : UNE ligne grise « Note : … » sous la pastille, 3 lignes au plus ; le texte entier se lit en ouvrant « Noter le résultat ». Rien dès qu'un résultat existe. */
   const ligneNote = (d) => { const n = noteSuiviVisible(d); return n ? h('p', { class: 'ct-bandeau-note', title: n, dataset: { role: 'bandeau-note' } }, `Note : ${n}`) : null; };
@@ -53,7 +54,7 @@ export function dessinerBandeauxPrix({ prix, enCours = false, factureId = '', st
     const { alarme: a, discussion: d } = b;
     const base = { class: `ct-bandeau ct-bandeau-${b.genre}`, dataset: { role: 'bandeau-prix', genre: b.genre, article: b.cle, ...(b.variante ? { variante: b.variante } : {}), ...(d ? { etat: d.etat } : {}) } };
     const l = lettreDe(a);
-    const accepter = bouton(TEXTES.accepterPrix, 'accepter-prix', null, () => gestes.accepter(a), b.cle);
+    const accepter = bouton(negociationEnCoursOuverte(d) ? TEXTES.boutonCloreAuPrix : TEXTES.accepterPrix, 'accepter-prix', null, () => gestes.accepter(a), b.cle);
     if (b.genre === 'rouge') {
       return h('section', { ...base, role: 'alert' },
         h('span', { class: 'ct-bandeau-icone', 'aria-hidden': 'true' }, icone('triangle-alert', { taille: 18 })),

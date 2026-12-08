@@ -42,7 +42,7 @@ test('1 le bouton « À décider ▾ » à côté du titre donne À décider 2, 
   await expect(prix(page).locator('[data-filtre="a-negocier"], [data-filtre="a-traiter"]')).toHaveCount(0);
   await boutonVue(page).click();
   const menu = page.locator('#menu-vues');
-  await expect(menu.getByRole('menuitem')).toHaveText(['À décider2', 'À négocier1', 'En discussion1', 'Tous les prix', 'Enregistrer comme nouvelle vue…']);
+  await expect(menu.getByRole('menuitem')).toHaveText(['À décider2', 'Négociations2', 'À négocier1', 'En discussion1', 'Tous les prix', 'Enregistrer comme nouvelle vue…']);
   await expect(menu.getByRole('menuitem', { name: /^À décider/ }).locator('svg')).toHaveCount(1); // la coche de la vue active
   await expect(menu.getByRole('menuitem', { name: /^À négocier/ }).locator('svg')).toHaveCount(0);
   await capture(page, '1-menu-des-vues');

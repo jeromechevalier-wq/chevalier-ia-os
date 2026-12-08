@@ -3,7 +3,7 @@
 // · S6 bandeau (E1) · S7 Réglages en lecture seule (J7) · S8 fichiers de configuration (C4, C8). Aucune adresse réelle : tout est fictif.
 import { test, describe, beforeEach } from 'node:test';
 import assert from 'node:assert/strict';
-import { readFileSync } from 'node:fs';
+import { readFileSync, readdirSync } from 'node:fs';
 import {
   serveurDepuisHote, serveurDuNavigateur, estServeurTest, modulesDuServeur, accueilDuServeurTest, MODULES_SERVEUR_TEST, compteDuServeur, besoinsDuServeur, connexionDuSiteTest, lireConnexionDuSite,
   CHEMIN_CONNEXION_SITE, MESSAGE_CONNEXION_TEST_ILLISIBLE, SERVEUR_TEST, SERVEUR_PRODUCTION, TEXTE_BANDEAU_SERVEUR_TEST,
@@ -11,6 +11,7 @@ import {
 import { definirConnexion, lireConnexion, MESSAGE_NON_REGLEE, PREFIXE_PORTE_SITE } from '../js/os/base-reglages.js';
 import { creerClient } from '../js/os/supabase.js';
 import { afficherBandeauServeurTest } from '../js/os/bandeau-serveur-test.js';
+import { titreOnglet } from '../js/os/serveur.js';
 import { MODULES } from '../js/os/modules.js';
 import { sectionsEspaceVisibles } from '../js/os/registre.js';
 import { besoinsServis } from '../js/os/village-damier.js';
@@ -206,6 +207,23 @@ describe('S5 la couche d\'accès garde le préfixe /base-porte (C7)', () => {
   });
 });
 
+describe('S11 titre de l\'onglet : « <nom de la maison> TEST » sur le serveur de test', () => {
+  const TEST = { location: { hostname: 'maison-essai-test.web.app' } };
+  const PROD = { location: { hostname: 'maison-essai.web.app' } };
+  test('S11.1 le nom reçu suivi de « TEST » (une seule fois) ; en production, le nom tel quel', () => {
+    assert.equal(titreOnglet('MAISON 01', TEST), 'MAISON 01 TEST');
+    assert.equal(titreOnglet(titreOnglet('MAISON 01', TEST), TEST), 'MAISON 01 TEST');
+    assert.equal(titreOnglet('MAISON 01', PROD), 'MAISON 01');
+  });
+  test('S11.2 avant et après la connexion, et à chaque changement : TOUTE écriture du titre de la page passe par titreOnglet', () => {
+    const racine = new URL('../js/', import.meta.url);
+    const ecritures = readdirSync(racine, { recursive: true }).filter((f) => f.endsWith('.js'))
+      .flatMap((f) => readFileSync(new URL(f, racine), 'utf8').split('\n').filter((l) => /\b(document|doc)\.title\s*=[^=]/.test(l)).map((l) => `${f} : ${l.trim()}`));
+    assert.ok(ecritures.length >= 4, 'le test ne tourne pas à vide');
+    assert.deepEqual(ecritures.filter((l) => !/\.title = titreOnglet\(/.test(l)), []);
+  });
+});
+
 describe('S6 bandeau « serveur de test » (E1)', () => {
   const fauxDoc = (titre = 'Chevalier IA OS') => {
     const enfants = [];
@@ -225,7 +243,7 @@ describe('S6 bandeau « serveur de test » (E1)', () => {
     assert.equal(b.textContent, TEXTE_BANDEAU_SERVEUR_TEST);
     assert.equal(b.attributs.role, 'status');
     assert.ok(classes.has('avec-bandeau-serveur-test'));
-    assert.equal(doc.title, '[TEST] Chevalier IA OS');
+    assert.equal(doc.title, 'Chevalier IA OS TEST');
     assert.equal(afficherBandeauServeurTest(doc, { location: { hostname: 'maison-essai-test.web.app' } }), null);
     assert.equal(enfants.length, 1);
   });
@@ -288,7 +306,7 @@ describe('S8 fichiers de configuration du site de test (C4, C8)', () => {
     for (const motif of prod.hosting.ignore) assert.ok(test_.hosting.ignore.includes(motif), `${motif} : ignoré en production, il doit l'être sur le test`);
     assert.ok(test_.hosting.ignore.includes('firebase.*.json'), 'firebase.serveur-test.json est couvert par firebase.*.json');
     assert.ok(test_.hosting.ignore.includes('outils/**'), 'connexion-base.exemple.json est couvert par outils/**');
-    assert.equal(test_.functions, undefined, 'le fichier de test ne déploie aucune fonction');
+    assert.deepEqual(test_.functions, prod.functions, 'sans cette section, la porte de test n\'est jamais publiée (la cible « --only » la limite à elle seule)');
     assert.equal(test_.firestore, undefined);
   });
   test('S8.4 firebase.json (production) ne connaît NI le site de test, NI la porte de test, NI le fichier de connexion du site (verrou C8)', () => {

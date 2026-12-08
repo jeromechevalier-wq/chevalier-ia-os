@@ -4,6 +4,7 @@
 // Règles de Jérôme : fournisseurs en lettres A, B, C… avec leur légende ; deux montants partout ; une donnée manquante est DITE : depuis le 02/12/2026, « – » suivi du ⓘ commun
 // (`valeurManquante`), la raison entière dans la bulle, jamais de phrase dans la case ; une information (« aucun : c'est le moins cher », « 0 € (au prix du moins cher) ») reste écrite.
 // Le cadre garde sa place : il se redessine SUR PLACE (lecture, échec avec « Réessayer », ok), la fiche n'est pas redessinée.
+import { texteSansNouvelles, detailSansNouvelles, BULLE_SANS_NOUVELLES_ILLISIBLE } from './negociations.js';
 import { h, valeurManquante, toast } from '../../os/ui.js';
 import { creerBlocRepliable } from '../../os/bloc-repliable.js';
 import { feuilleCommune } from './fenetre-iban.js';
@@ -12,6 +13,8 @@ import { boutonVoirCalcul } from './calcul-surcout-vue.js';
 import { periodeAchats } from './periode.js';
 import { TEXTES, modeleFournisseur, bullesSurcout, bullesEconomies, phraseNegociees, enteteMoyen, libelleMoyenTexte, phraseLegende, modeleHistorique, modeleTerminees, TEXTES_TERMINEES } from './negociation-fournisseur.js';
 import { rangeeSuivi } from './negociation-fournisseur-suivi.js';
+import { modeleAvoirs, rangeeAvoir, totalAvoir } from './negociation-fournisseur-avoir.js';
+import { LIBELLE_HAUSSE, RAISONS_MONTANT, hausseFournisseur, hausseArticle, celluleHausse } from './hausse-an.js';
 import { creerEncartNegociation } from './negociation-fournisseur-encart.js';
 import { fenetreResultat } from './fenetre-resultat.js';
 import { TEXTES as TEXTES_NEGOCIER, corpsSuivi, alarmeDeNegociation, lignePrixAvant, discussionDeNegociation } from './a-negocier.js';
@@ -78,7 +81,9 @@ export function legendeCadre(entrees, { titre, fiables = true, mois = periodeAch
 const sous = (t) => (t ? h('span', { class: 'nf-sous' }, t) : null);
 
 function ligneArticle(r) {
-  const retard = r.enRetard ? ' · plus de 14 jours sans résultat' : '';
+  const i = r.inactivite;
+  const nouvelles = h('span', { class: 'nf-sous', dataset: { role: 'sans-nouvelles' } }, 'sans nouvelles depuis ',
+    i ? [h('span', { class: i.aRelancer ? 'nf-relancer' : null }, texteSansNouvelles(i)), ` · ${detailSansNouvelles(i)}`] : valeurManquante(BULLE_SANS_NOUVELLES_ILLISIBLE, 'Sans nouvelles depuis'));
   const mc = r.moinsCher;
   // Le même prix (ou la même cause de manque) aux deux calculs ne s'écrit qu'une fois : une seule bulle par cause sur la ligne.
   const moyenManque = mc.moyen.raison && !estInformation(mc.moyen.texte);
@@ -93,21 +98,37 @@ function ligneArticle(r) {
       m.montant ? h('span', { class: 'nf-chiffre' }, m.montant) : celluleRaison(m.raison, 'surcout-raison', `Surcoût sur un an, ${libelle}`), sous(libelle));
   };
   return h('tr', { dataset: { role: 'ligne-negociation', decision: r.id, article: r.articleId ?? '' } },
-    h('th', { scope: 'row', class: 'nf-article' }, h('span', { class: 'nf-nom' }, r.nom), sous(`${r.depuis}${retard}`)),
+    h('th', { scope: 'row', class: 'nf-article' }, h('span', { class: 'nf-nom' }, r.nom), sous(r.depuis), nouvelles),
     h('td', { class: 'nf-droite', dataset: { role: 'dernier-prix' } }, r.dernier.prix ?? valeurManquante(BULLES_CADRE.dernierPrixInconnu, 'Dernier prix'), sous(r.dernier.quand)),
     h('td', { class: 'nf-droite', dataset: { role: 'prix-moyen' } }, r.moyen.prix ?? valeurManquante(BULLES_CADRE.prixMoyenInconnu, 'Prix moyen')),
     h('td', { class: 'nf-droite', dataset: { role: 'moins-cher' } }, cellMc),
     h('td', { class: 'nf-droite' }, montant('dernier', 'dernier prix'), montant('moyen', 'prix moyen')));
 }
 
-function tableauCadre(modele, suivi) {
+/** « Hausse sur un an » du fournisseur (le montant de la liste et la somme de ses cartes), à côté de « Avoir envisageable ». */
+function totalHausse(hausse) {
+  if (hausse === undefined) return null;
+  const x = hausse ? hausseFournisseur(hausse.ligne, hausse.details) : { total: null, sansCalcul: 0, raisons: [RAISONS_MONTANT.nonLu] };
+  const aDecider = hausse?.ligne?.statuts.a_decider.length ?? 0;
+  return h('p', { class: 'nf-avoir-total', dataset: { role: 'hausse-fournisseur' } }, `${LIBELLE_HAUSSE} chez ce fournisseur : `, celluleHausse(x), aDecider ? ` (dont ${aDecider} à décider)` : null);
+}
+/** La rangée d'un article : sa hausse, comme sur sa carte. */
+function rangeeHausse(hausse, r) {
+  if (!hausse) return null;
+  const statut = Object.entries(hausse.ligne?.statuts ?? {}).find(([, l]) => l.some((a) => String(a.id) === String(r.articleId)))?.[0];
+  return h('tr', { dataset: { role: 'hausse-article', decision: r.id } }, h('td', { colSpan: 5, class: 'nf-avoir' }, `${LIBELLE_HAUSSE} : `, celluleHausse(hausseArticle(statut, r.articleId, hausse.details))));
+}
+
+function tableauCadre(modele, suivi, avoirs, hausse) {
   return h('div', { class: 'cs-defile' }, h('table', { class: 'nf-table', dataset: { role: 'table-negociation' } },
     h('thead', {}, h('tr', {},
       h('th', { scope: 'col' }, 'Article fournisseur'), h('th', { scope: 'col', class: 'nf-droite' }, 'Dernier prix'), h('th', { scope: 'col', class: 'nf-droite' }, enteteMoyen(modele.mois)),
       h('th', { scope: 'col', class: 'nf-droite' }, 'Moins cher ailleurs'), h('th', { scope: 'col', class: 'nf-droite' }, 'Surcoût sur un an'))),
     h('tbody', {}, modele.aNegocier.flatMap((r) => {
       const ligne = suivi.lignes.get(r.id);
-      return ligne ? [ligneArticle(r), rangeeSuivi({ ligne, discussions: suivi.discussions, gestes: suivi.gestes })] : [ligneArticle(r)];
+      const avoir = rangeeAvoir(avoirs, r.id);
+      const rangees = [ligneArticle(r), rangeeHausse(hausse, r), avoir];
+      return (ligne ? [...rangees, rangeeSuivi({ ligne, discussions: suivi.discussions, gestes: suivi.gestes })] : rangees).filter(Boolean);
     }))));
 }
 
@@ -140,7 +161,7 @@ function blocTerminees(entrees, { etat = {}, surChanger = null } = {}) {
       t.finAccord ? `accord valable jusqu’au ${t.finAccord}` : null,
     ].filter(Boolean);
     return h('li', { class: 'nf-terminee', dataset: { role: 'negociation-terminee', decision: t.id } },
-      h('p', {}, h('span', { class: 'nf-nom' }, t.nom), ' ', h('span', { class: 'ct-pastille ct-pastille-terminee', dataset: { role: 'pastille-terminee' } }, NEGOCIATION_TERMINEE)),
+      h('p', {}, h('span', { class: 'nf-nom' }, t.nom), ' ', h('span', { class: 'ct-pastille ct-pastille-acceptee', dataset: { role: 'pastille-terminee' } }, NEGOCIATION_TERMINEE)),
       h('p', { dataset: { role: 'prix-retenu' } }, h('strong', {}, t.phrase), t.manque ? [' ', valeurManquante(t.manque, 'Prix retenu')] : null,
         t.anManque ? [' · sur un an : ', valeurManquante(t.anManque, 'Économies sur un an')] : null),
       faits.length ? h('p', { class: 'nf-sous', dataset: { role: 'terminee-faits' } }, faits.flatMap((x, i) => [i ? ' · ' : '', x].flat())) : null,
@@ -197,7 +218,7 @@ export function creerBlocNegociation({ ecran = null, ouvertParDefaut = false } =
     const mois = p.periodeMois ?? periodeAchats();
     const enfants = [];
     if (m.nbANegocier === 0) {
-      enfants.push(h('p', { class: 'nf-vide', dataset: { role: 'negociation-vide' } }, TEXTES.videANegocier), p.zoneContact);
+      enfants.push(h('p', { class: 'nf-vide', dataset: { role: 'negociation-vide' } }, TEXTES.videANegocier), totalHausse(p.hausse), p.zoneContact);
     } else {
       enfants.push(
         h('div', { class: 'nf-resume', dataset: { role: 'negociation-resume' } },
@@ -206,9 +227,11 @@ export function creerBlocNegociation({ ecran = null, ouvertParDefaut = false } =
             ligneMontant({ cle: 'dernier', libelle: 'au dernier prix', montant: m.surcout.dernier, raison: m.surcout.raisonDernier, bulle: surcouts.dernier, role: 'surcout-dernier-total' }),
             ligneMontant({ cle: 'moyen', libelle: libelleMoyenTexte(m.mois), montant: m.surcout.moyen, raison: m.surcout.raisonMoyen, bulle: surcouts.moyen, role: 'surcout-moyen-total' }))),
         m.surcout.nbSansMontant > 0 ? h('p', { class: 'nf-vide', dataset: { role: 'negociation-sans-montant' } }, `${m.surcout.nbSansMontant} ${m.surcout.nbSansMontant > 1 ? 'articles sans montant' : 'article sans montant'} : pas assez de données pour le calculer`) : null,
+        totalHausse(p.hausse),
+        totalAvoir(p.avoirs),
         legendeCadre(m.legende, { fiables: m.lettresFiables, mois }),
         p.zoneContact,
-        tableauCadre(m, { lignes: p.lignes ?? new Map(), discussions: p.discussions, gestes: p.gestes }));
+        tableauCadre(m, { lignes: p.lignes ?? new Map(), discussions: p.discussions, gestes: p.gestes }, p.avoirs, p.hausse));
     }
     if (m.nbNegociees === 0) {
       enfants.push(h('p', { class: 'nf-economies nf-vide', dataset: { role: 'economies-vide' } }, TEXTES.videNegocie));
@@ -248,12 +271,14 @@ export function creerCadreNegociation({ fournisseurId, lire, vivant = () => true
 
   function dessinerLecture() {
     const r = dernier;
-    const modele = modeleFournisseur({ fournisseurId, lignes: r.lignes, totaux: r.totaux, calculs: r.calculs, fournisseurDe: r.fournisseurDe ?? null, lettres: r.lettres, lettresFiables: r.lettresFiables });
+    const modele = modeleFournisseur({ fournisseurId, lignes: r.lignes, totaux: r.totaux, calculs: r.calculs, fournisseurDe: r.fournisseurDe ?? null, lettres: r.lettres, lettresFiables: r.lettresFiables, journal: r.journal });
     const lignes = new Map(r.lignes.map((l) => [l.decision_id, l]));
     bloc.dessiner({
       zoneContact: encart?.dessiner({ modele, lignes, discussions: r.discussions, nom: r.nom }) ?? null,
       etat: 'ok', modele, fournisseurId, surReessayer: () => recharger(), periodeMois: r.mois, historique: modeleHistorique(r.journal?.evenements, r.lignes), historiqueTronque: r.journal?.tronque,
       lignes, discussions: r.discussions,
+      avoirs: modeleAvoirs(modele.aNegocier, r.avoirs),
+      hausse: r.hausse,
       terminees: modeleTerminees(r.lignes, r.discussions), terminaison: { etat: terminees, surChanger: gestes ? changer : null },
       gestes: gestes ? { brouillons, surResultat: noter, surSuivi: noterNote } : null,
     });

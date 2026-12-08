@@ -14,8 +14,9 @@ import { triSuivant } from './tri.js';
 import { FILTRES_ETAT, ecartFort, classeArticle, classeLigne, comptesEtats, TRI_DEFAUT, TRI_GROUPES_DEFAUT, chiffresCarte, filtrerArticles, trierArticles, achatsDe, agenceDe, chantierDe, enHausse, evolutionArticles, filtrerGroupes, filtrerLignesPrix, groupesPrix, lettreArticle, pontDe, seriesGroupe, trierGroupes, variationNulle } from './prix.js';
 import { fichierArticles } from './csv.js';
 import { zoneDecision } from './hausses.js';
+import { piedCarte } from './carte-article.js';
 import { negociationDe, libelleMoyenCourt, moisDeLaListe } from './negociations-logique.js';
-import { etatLigne, etatsDesArticles, TITRE_COLONNE_ETAT, INFO_COLONNE_ETAT } from './etat-articles.js';
+import { etatsDesArticles, TITRE_COLONNE_ETAT, INFO_COLONNE_ETAT } from './etat-articles.js';
 import { aTraiter, chiffresDeLaBase, filtresBloquent, phraseSurcout } from './hausses-logique.js';
 import { fenetrePeriode } from '../achatscommun/courbe-prix.js';
 import { TEXTE_DECOCHER_CACHE, chiffresArticle, ligneReference, teteArticle, zoneCourbe } from '../achatscommun/courbe-groupe.js';
@@ -29,7 +30,7 @@ import { badgeAvecBulle } from '../achatscommun/donnee-manquante.js';
 import { boutonVue, phraseListe } from '../crm/barre-liste.js';
 import { remplacerAdresse } from '../../os/router.js';
 import { feuilleCommune } from '../achatscommun/fenetre-iban.js';
-import { VUES_HAUSSES, VUE_DE_L_ONGLET, vueParId, vueLisible, idsDeLaVue, phraseHausses, adresseDeVue, filtresAjoutesEnListe, BULLE_VUE_ILLISIBLE, MOTS_EFFACER } from './vues-hausses.js';
+import { VUES_HAUSSES, VUE_DE_L_ONGLET, vueParId, vueLisible, vueDEtatDeNegociation, etatLigneDeLaVue, idsDeLaVue, phraseHausses, adresseDeVue, filtresAjoutesEnListe, BULLE_VUE_ILLISIBLE, MOTS_EFFACER } from './vues-hausses.js';
 import { etatInitial, etatValide, etatApresChangementDeVue, etatSansPastilleDiscussion, AVIS_DISCUSSION_EN_VUE } from './etat-hausses.js';
 import { creerPreferencesListe } from '../achatscommun/preferences-listes-ecran.js';
 import { estIdDeVuePerso } from '../achatscommun/preferences-listes.js';
@@ -206,10 +207,13 @@ function detail(ctx, g, donnees, lignes, masques, { surFermer, surMasquer, filtr
     const carteLi = h('li', { class: `ta-prix-carte${cache ? ' cg-cache' : ''}`, dataset: { article: a.article_fournisseur_id } },
       h('label', { class: 'ta-prix-carte-tete' }, teteArticle({ coche, index: rangDe(a.article_fournisseur_id, i), lettre: lettreDe.get(a.article_fournisseur_id) ?? lettreArticle(i), fournisseur: a.fournisseur })),
       ligneReference(a.reference_fournisseur, a.designation),
-      chiffresArticle(chiffres[i], { details: true }), signauxDe[i], surcout(a),
-      // 043 (idée 13) : la décision sur la hausse, sous les pastilles (dessin validé). Rien si la base n'a pas l'article en hausse (ou pas la vue).
-      zoneDecision({ articleId: a.article_fournisseur_id, carte: chiffres[i], hausses: donnees.hausses, filtres, surDecision, surPerime, surResultat,
-        negociation: (id, decisionId) => negociationDe(donnees.negociations ?? [], id, decisionId), libelleMoyen: () => libelleMoyenCourt(moisDeLaListe(donnees.negociations ?? [])) }));
+      chiffresArticle(chiffres[i], { details: true }), signauxDe[i], surcout(a));
+    // 043 (idée 13) : la décision sur la hausse, sous les pastilles (dessin validé), puis les liens du bas.
+    const dernierAchat = achatsDe(pourCartes, a.article_fournisseur_id)[0] ?? null;
+    const zone = zoneDecision({ articleId: a.article_fournisseur_id, carte: chiffres[i], hausses: donnees.hausses, filtres, surDecision, surPerime, surResultat, donnees, dernierAchat, fournisseurId: a.fournisseur_id,
+      negociation: (id, decisionId) => negociationDe(donnees.negociations ?? [], id, decisionId), libelleMoyen: () => libelleMoyenCourt(moisDeLaListe(donnees.negociations ?? [])) });
+    // Vue des hausses absente : pas de zone de décision, les deux liens restent.
+    if (zone) carteLi.append(zone, zone._pied); else carteLi.append(piedCarte({ ouverte: false, neg: null, dernierAchat, fournisseurId: a.fournisseur_id }));
     return carteLi;
   });
   const masquesActuels = () => g.articles.filter((a, i) => !cartes[i].querySelector('input').checked).map((a) => a.article_fournisseur_id);
@@ -276,18 +280,18 @@ export function rendrePrix(ctx, donnees, filtres) {
   let dessinPret = false; // vrai une fois le tableau prêt à être redessiné sur place (jamais dans le cas « aucun achat »)
   if (vues) {
     if (!vues.prefs) {
-      vues.prefs = creerPreferencesListe({ typeListe: 'hausse', colonnes: COLONNES.map((c) => ({ id: c.cle, libelle: c.titre })), etatValide, nomsFournis: VUES_HAUSSES.map((v) => v.nom), lireEtat: () => vues.lireEtat(), raisonIllisible: BULLE_VUE_ILLISIBLE, pageDeDepart: 0, colonneTriee: () => vues.lireEtat().tri.critere });
+      vues.prefs = creerPreferencesListe({ typeListe: 'hausse', colonnes: COLONNES.map((c) => ({ id: c.cle, libelle: c.titre })), etatValide, nomsFournis: VUES_HAUSSES.map((v) => v.nom), lireEtat: () => vues.lireEtat(), raisonIllisible: BULLE_VUE_ILLISIBLE, pageDeDepart: 0, colonneTriee: () => vues.lireEtat().tri.critere, vueFournie: () => vueParId(vues.vueCourante()) });
       ctx.surArret?.(() => vues.prefs.arreter());
       void vues.prefs.charger();
     }
     prefs = vues.prefs;
     vues.lireEtat = () => etatCourant();
+    vues.vueCourante = () => etat.vue;
     // Les préférences arrivées ou changées : le titre et le tableau sont refaits SUR PLACE (pas de redessin entier de l'onglet : l'avis d'une vue illisible, le détail ouvert et le focus restent).
     prefs.ecouter(() => { if (!racine.isConnected) return; majBoutonVue(); if (dessinPret) dessiner(false); });
   }
   /** Les colonnes du tableau : toutes dans l'ancien onglet ; dans la page à vues, celles que la personne a choisies, dans son ordre. */
   const colonnesAffichees = () => (prefs ? prefs.ids().map((id) => COLONNES.find((c) => c.cle === id)).filter(Boolean) : COLONNES);
-  // M8 : la vue de l'état gardé ne peut pas s'afficher (vue de la base absente ou en panne) : « Tous les prix » est affichée, l'adresse ne change pas, un avis le dit (jamais « 0 ✓ »).
   if (vues && !vueLisible(etat.vue, donnees)) {
     vues.avis = `La vue « ${vueParId(etat.vue)?.nom ?? ''} » ne peut pas s’afficher pour le moment : la vue « ${vueParId(VUE_DE_L_ONGLET).nom} » est affichée.`;
     etat.vue = VUE_DE_L_ONGLET; etat.choisi = null; etat.page = 0; vues.avisIllisible = true; prefs.activer(null);
@@ -319,7 +323,7 @@ export function rendrePrix(ctx, donnees, filtres) {
   /** Le chiffre de chaque vue dans le menu : les articles de la vue sur la sélection du haut (le même nombre que « N articles » de la phrase sans filtre ajouté) ; « … » tant que les négociations ne sont pas lues ; rien pour « Tous les prix ». */
   const nombreDeVue = (v) => {
     if (v.id === 'tous' || !vueLisible(v, donnees)) return undefined;
-    if ((v.id === 'a-negocier' || v.id === 'en-discussion') && donnees.negociations === undefined) return '…';
+    if (vueDEtatDeNegociation(v.id) && donnees.negociations === undefined) return '…';
     return idsDeLaVue(v.id, idsTous(), { aTraiter: donnees.aTraiter, hausses: donnees.hausses, negociations: donnees.negociations }).size;
   };
   const groupesDeVues = () => [{ titre: 'Vues fournies', vues: VUES_HAUSSES.map((v) => ({ id: v.id, nom: v.nom, nombre: nombreDeVue(v), lisible: vueLisible(v, donnees), raison: BULLE_VUE_ILLISIBLE })) }, prefs.groupeMesVues()];
@@ -370,8 +374,8 @@ export function rendrePrix(ctx, donnees, filtres) {
     const dansVue = (g) => g.articles.filter((a) => membres.has(a.article_fournisseur_id)).length;
     const lignesAffichees = groupes.filter((g) => dansVue(g) > 0);
     const n = lignesAffichees.reduce((t, g) => t + dansVue(g), 0);
-    // M7 : « À négocier » et « En discussion » ont besoin des négociations, lues APRÈS l'affichage : sans ligne et sans elles, jamais « 0 ✓ ».
-    if (n === 0 && !baseVide && donnees.negociations === undefined && (etat.vue === 'a-negocier' || etat.vue === 'en-discussion' || etat.discussion)) {
+    // M7 : « Négociations », « À négocier » et « En discussion » ont besoin des négociations, lues APRÈS l'affichage : sans ligne et sans elles, jamais « 0 ✓ ».
+    if (n === 0 && !baseVide && donnees.negociations === undefined && (vueDEtatDeNegociation(etat.vue) || etat.discussion)) {
       const chargement = phraseListe({ parties: [{ texte: 'Chargement des négociations…' }] });
       chargement.setAttribute('role', 'status');
       chargement.dataset.role = 'phrase-chargement';
@@ -451,7 +455,7 @@ export function rendrePrix(ctx, donnees, filtres) {
     return r;
   };
   // Colonne « État » (R2, 03/12/2026) : l'état de chaque ligne (articles de la ligne) est posé sur le groupe avant le tri, pour que la colonne se trie comme les autres.
-  const etatDuGroupe = (g) => etatLigne(g.articles.map((a) => a.article_fournisseur_id), donnees.hausses, donnees.negociations);
+  const etatDuGroupe = (g) => etatLigneDeLaVue(vues ? etat.vue : null, g.articles.map((a) => a.article_fournisseur_id), donnees.hausses, donnees.negociations);
   const calculer = () => trierGroupes(garderNegocies(filtrerGroupes(groupesPrix(baseFiltree()), filtresLocaux()), (g) => g.articles.map((a) => a.article_fournisseur_id)).map((g) => { g.etat_rang = etatDuGroupe(g)?.rang ?? null; return g; }), etat.tri);
   const toutEffacer = () => { etat.recherche = ''; champRecherche.value = ''; etat.locaux = {}; etat.hausses = false; etat.traiter = false; etat.traiterParLeMenu = false; etat.negocier = false; etat.discussion = false; etat.filtreEtat = null; etat.poids = []; if (!vues) ctx.surATraiter?.(false); agir(); };
   const boutonTout = h('button', { type: 'button', class: 'ta-lien', dataset: { action: 'tout-afficher' }, title: 'Retire les filtres et montre toutes les lignes', onclick: toutEffacer }, 'Voir toutes les lignes');

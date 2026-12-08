@@ -45,7 +45,7 @@ try {
   }
   r = psql('plan', ['-c', 'create role porte_fn login noinherit in role porte, robot_reflets, robot_courrier, robot_lecture']);
   if (r.status) throw new Error(r.stderr);
-  r = psql('plan', ['-c', "select public.preparer_espace('esp-a'); select public.preparer_espace('esp-b'); select public.preparer_espace('esp-c'); select public.preparer_espace('esp-d'); select public.preparer_espace('esp-e');"]);
+  r = psql('plan', ['-c', "select public.preparer_espace('esp-a'); select public.preparer_espace('esp-b'); select public.preparer_espace('esp-c'); select public.preparer_espace('esp-d'); select public.preparer_espace('esp-e'); select public.preparer_espace('esp-f'); select public.preparer_espace('esp-g'); select public.preparer_espace('esp-h'); select public.preparer_espace('esp-i');"]);
   if (r.status) throw new Error(r.stderr);
 
   const require = createRequire(path.join(RACINE_DEPOT, 'functions/package.json'));
@@ -71,21 +71,28 @@ try {
   const stockage = { async lire(bucket, nom) { if (pannes.has(nom)) throw new Error('stockage en panne (essai)'); const c = fichiers.get(`${bucket}/${nom}`); return c ? { contenu: c, contentType: 'application/pdf' } : null; } };
   const TEXTE = 'Facture FA Fournisseur Exemple SARL Total TTC 120,00 EUR (inventé pour les essais)';
   const PDF_TEXTE = Buffer.from(pdf({ texte: TEXTE }));
-  const ia = { appels: 0, porte: null, mode: 'ok', cles: [], compteur: 0 };
+  const ia = { appels: 0, porte: null, mode: 'ok', cles: [], compteur: 0, controles: 0, refus: null, pendant: null, delais: [] };
   const reponseIA = () => {
     ia.compteur += 1;
     return JSON.stringify({ fournisseur: 'Fournisseur Exemple SARL', numero: `FA-2026-${String(1000 + ia.compteur)}`, date: '2026-11-15', echeance: null, iban: null, total_ht: 100, total_tva: 20, total_ttc: 120, siret: '12345678200010',
       lignes: [{ designation: 'Tube cuivre 16 mm (inventé)', reference: 'TC16', quantite: 10, unite: 'm', prix_unitaire_ht: 6, total_ht: 60 }, { designation: 'Raccord laiton (inventé)', quantite: 4, unite: 'u', prix_unitaire_ht: 10, total_ht: 40 }] });
   };
-  const creerClient = ({ cle }) => { ia.cles.push(cle); return { async completer({ modele }) {
+  const creerClient = ({ cle }) => { ia.cles.push(cle); return { async sonder() {
+    ia.controles += 1;
+    return ia.refus ? { refus: ia.refus, appel: null } : { refus: null, appel: { id: `ctl-${randomUUID()}`, cout_dollars: 0.00001, jetons_entree: 5, jetons_sortie: 1 } };
+  }, async completer({ modele, delaiMs }) {
     ia.appels += 1;
+    ia.delais.push(delaiMs);
+    if (ia.pendant) ia.pendant();
     if (ia.porte) await ia.porte;
+    if (ia.suite?.length) ia.mode = ia.suite.shift();
     if (ia.mode === 'panne') throw new Error('OpenRouter a répondu 503.');
     if (ia.mode === 'refus401') { const e = new Error('OpenRouter a répondu 401.'); e.statut = 401; throw e; }
-    return { texte: ia.mode === 'illisible' ? 'ceci n\'est pas du JSON' : reponseIA(), jetons_entree: 1000, jetons_sortie: 200, cout_dollars: 0.01, duree_ms: 5, id: `gen-essai-${ia.appels}-${randomUUID().slice(0, 8)}`, modele };
+    return { texte: ia.mode === 'illisible' ? 'ceci n\'est pas du JSON' : (ia.reponse ?? reponseIA()), jetons_entree: 1000, jetons_sortie: 200, cout_dollars: 0.01, duree_ms: 5, id: `gen-essai-${ia.appels}-${randomUUID().slice(0, 8)}`, modele };
   } }; };
   const journal = [];
-  const service = lc.creerServiceLecture({ lireConfiguration: configuration, ouvrirConnexion: ouvrir, stockage, lireSecret: async () => 'cle-fausse-de-test', modele: 'exemple/modele-de-lecture', creerClient, journal: (e) => journal.push(e) });
+  const service = lc.creerServiceLecture({ lireConfiguration: configuration, ouvrirConnexion: ouvrir, stockage, lireSecret: async () => 'cle-fausse-de-test', modele: 'exemple/modele-de-lecture', creerClient, journal: (e) => journal.push(e),
+    chercherEntreprise: async () => ({ disponible: true, trouve: true, actif: true, nom: 'ENTREPRISE INVENTEE' }) });
   const ECRAN = { voie: 'navigateur', email: 'lea@exemple.test' };
 
   // ————— Les fiches : un scan « courriel:courrier » comme le range la porte d'Achats (rôle porte, voie de l'écran), et son fichier.
@@ -144,9 +151,9 @@ try {
     assert.equal(lecturesDe(a.id), 1);
     assert.match(admin(`select extraction_erreur from public.factures_scans where source_nom = 'lecture:courrier' and facture_id = '${a.fiche}'`), /illisible/);
     assert.equal(lignesDe(a.fiche), 0);
-    assert.equal(coutsDe(a.fiche), 1);
+    assert.equal(coutsDe(a.fiche), 2, 'principal puis secours');
     await service.routine();
-    assert.equal(ia.appels, 1, 'plus aucun essai');
+    assert.equal(ia.appels, 2, 'plus aucun essai');
     // Un fichier qui n'est pas un PDF lisible : lecture ratée SANS appel à l'IA.
     remettre(); ia.mode = 'ok';
     const b = nouveauScan({ fichier: Buffer.from('%PDF-1.7 abîmé (inventé)') });
@@ -173,6 +180,30 @@ try {
     assert.equal(reglage(), 'n8n');
     await assert.rejects(achats.executer({ voie: 'navigateur', email: 'lea@exemple.test' }, { action: 'regler_lecture_factures_moteur', moteur: 'notre_code' }), (e) => e.code === 'moteur_lecture_reserve');
     assert.equal(reglage(), 'n8n');
+  });
+
+  await verifier('069 un PDF à deux documents : une fiche chacun avec ses lignes ; rejoué, rien de doublé ; un document déjà connu n\'est pas ajouté', async () => {
+    remettre();
+    const SIREN = (await import(pathToFileURL(path.join(RACINE_DEPOT, 'functions/src/base/lecture-factures/fournisseurs/simc.js')))).default.sirens[0];
+    const doc = (numero) => [['SAS MATERIAUX | SIMC SAS', `RCS VILLE | ${SIREN} 00011`, `11111 | ${numero} | 30 AVRIL | 2026 | 31/05/26 | 1`, 'Ref.art. | Designation | Quantite | UF | Prix net Montant HT Tva',
+      '1001 SAC INVENTE | 10 U | 10,00 | 100,00 | 1', `TOTAL HT = 100,00`, '11111 | (1) TVA | 20.00%x | 100,00= | 20,00 TVA=20,00', `${numero} | 120,00 EUR`]];
+    const deux = Buffer.from(pdf({ rangees: [...doc('900000001'), ...doc('900000002')] }));
+    const a = nouveauScan({ fichier: deux });
+    const bilan = await service.routine();
+    assert.equal(bilan.lus, 1, JSON.stringify(bilan));
+    assert.equal(ia.appels, 0, 'lecture par code');
+    const fiches = () => admin("select string_agg(numero_normalise || ':' || id, ',' order by numero_normalise) from public.factures_identite where numero_normalise in ('900000001', '900000002')");
+    const [un, second] = fiches().split(',').map((x) => x.split(':')[1]);
+    assert.equal(un, a.fiche);
+    assert.equal(lignesDe(un), 1); assert.equal(lignesDe(second), 1);
+    assert.equal(admin(`select string_agg(distinct extraction -> 'annuaire' ->> 'denomination', ',') from public.factures_scans where source_nom = 'lecture:courrier' and facture_id in ('${un}', '${second}')`), 'ENTREPRISE INVENTEE', 'annuaire rangé avec chaque document');
+    assert.equal(admin(`select source_ref from public.factures_scans where facture_id = '${second}'`), `${a.id}/1/2`);
+    assert.equal(admin(`select count(*) from public.factures where id = '${second}'`), '1', 'la seconde fiche est visible');
+    assert.equal((await service.routine()).rien, true, 'rejouée : rien');
+    const b = nouveauScan({ fichier: deux });
+    await service.routine();
+    assert.equal(lecturesDe(b.id), 1, 'le second envoi : sa fiche (doublon signalé par le contrôle), aucun document suivant ajouté');
+    assert.equal(nb("select count(*) from public.factures_identite where numero_normalise = '900000002'"), 1);
   });
 
   // ————— 7b.13 : l'écran lance la lecture sans attendre la routine
@@ -230,7 +261,7 @@ try {
   });
 
   // ————— 7b.15 et 7b.15 bis : l'écran absent ; essai suivant ; plafond
-  await verifier('7b.15 « Valider » sans seconde action : le scan reste sans lecture, la routine le lit à son passage ; une lecture commencée de plus de 5 minutes sans résultat → essai suivant (/2) ; de moins de 5 minutes → elle attend', async () => {
+  await verifier('7b.15 « Valider » sans seconde action : le scan reste sans lecture, la routine le lit à son passage ; une lecture commencée de plus de 8 minutes sans résultat → essai suivant (/2) ; de moins de 8 minutes → elle attend', async () => {
     remettre();
     espace = 'esp-e';
     try {
@@ -241,7 +272,7 @@ try {
       const b = nouveauScan();
       insererAncienne(b.id, 1, 1);        // commencée il y a 1 minute : en cours
       await service.routine();
-      assert.equal(lecturesDe(b.id), 0, 'une lecture de moins de 5 minutes est en cours : on attend');
+      assert.equal(lecturesDe(b.id), 0, 'une lecture de moins de 8 minutes est en cours : on attend');
       assert.equal(commencees(b.id), 1);
       remettre();
       const c = nouveauScan();
@@ -258,11 +289,11 @@ try {
     espace = 'esp-c';
     try {
       const a = nouveauScan();
-      for (const n of [1, 2, 3]) insererAncienne(a.id, n, 30 - n);
-      const couts = nb('select count(*) from public.couts_ia');
+      for (const n of [1, 2, 3]) insererAncienne(a.id, n, 500 - n);
+      const couts = nb("select count(*) from public.couts_ia where etape <> 'controle'");
       await service.routine();
       assert.equal(ia.appels, 0, 'aucun appel à l\'IA');
-      assert.equal(nb('select count(*) from public.couts_ia'), couts, 'aucune ligne de coût de plus');
+      assert.equal(nb("select count(*) from public.couts_ia where etape <> 'controle'"), couts, 'aucune ligne de coût de lecture de plus');
       assert.equal(lecturesDe(a.id), 1);
       assert.match(admin(`select extraction_erreur from public.factures_scans where source_nom = 'lecture:courrier' and facture_id = '${a.fiche}'`), /trois essais/);
       await service.routine();
@@ -280,10 +311,70 @@ try {
     assert.equal(lecturesDe(a.id), 0);
     assert.equal(commencees(a.id), 1);
     assert.equal(coutsDe(a.fiche), 0);
-    // Tant que l'essai a moins de 5 minutes, un autre passage ne rappelle pas l'IA.
+    // Tant que l'essai a moins de 8 minutes, un autre passage ne rappelle pas l'IA.
     ia.mode = 'ok';
     await service.routine();
-    assert.equal(lecturesDe(a.id), 0, 'moins de 5 minutes : en cours');
+    assert.equal(lecturesDe(a.id), 0, 'moins de 8 minutes : en cours');
+  });
+
+  await verifier('secours : DeepSeek illisible puis Haiku en panne → aucune lecture, mais le coût du premier appel est noté ; DeepSeek illisible puis Haiku bon → deux lignes de coût', async () => {
+    remettre(); espace = 'esp-f';
+    try {
+      const a = nouveauScan();
+      ia.suite = ['illisible', 'panne'];
+      await service.routine();
+      assert.equal(lecturesDe(a.id), 0); assert.equal(coutsDe(a.fiche), 1);
+      const b = nouveauScan();
+      ia.suite = ['illisible', 'ok'];
+      const bilan = await service.routine();
+      assert.equal(bilan.secours, 1, JSON.stringify(bilan));
+      assert.equal(lecturesDe(b.id), 1); assert.equal(coutsDe(b.fiche), 2);
+    } finally { espace = 'esp-a'; ia.suite = null; }
+  });
+
+  await verifier('clé ou crédit refusé au contrôle : aucun essai consommé, aucun appel de lecture, la facture est lue quand le service revient', async () => {
+    remettre(); espace = 'esp-g';
+    try {
+      const a = nouveauScan();
+      ia.refus = 402;
+      for (let i = 0; i < 4; i += 1) assert.equal((await service.routine()).restants, 1);
+      await assert.rejects(service.executer(ECRAN, { action: 'achats_lancer_lecture_courrier', fiche_id: a.fiche }), (e) => e.code === 'lecture_non_reglee');
+      assert.deepEqual([ia.appels, commencees(a.id), lecturesDe(a.id)], [0, 0, 0]);
+      ia.refus = null; ia.delais = [];
+      await service.routine();
+      assert.deepEqual([lecturesDe(a.id), commencees(a.id)], [1, 1]);
+      assert.deepEqual(ia.delais, [120_000], 'délais de la routine');
+      assert.ok(nb("select count(*) from public.couts_ia where espace_id = 'esp-g' and etape = 'controle' and cle_fiche is null") >= 1, 'le contrôle a sa ligne de coût');
+      const b = nouveauScan();
+      ia.delais = [];
+      await service.executer(ECRAN, { action: 'achats_lancer_lecture_courrier', fiche_id: b.fiche });
+      assert.deepEqual(ia.delais, [35_000], 'délais de l\'écran');
+    } finally { espace = 'esp-a'; ia.refus = null; }
+  });
+
+  await verifier('facture décidée pendant la lecture : ni scan ni lignes, le coût reste noté', async () => {
+    remettre(); espace = 'esp-h';
+    try {
+      const a = nouveauScan();
+      ia.pendant = () => admin(`select set_config('app.espace_id', 'esp-h', false), set_config('app.utilisateur', 'alice@exemple.test', false), set_config('app.par_ou', 'ecran', false);
+        insert into public.factures_decisions (facture_id, decision, decide_par, decide_par_id, motif_refus) values ('${a.fiche}', 'refuser', 'alice@exemple.test', gen_random_uuid(), 'essai (inventé)'); select 1`);
+      await service.routine();
+      assert.equal(admin(`select set_config('app.espace_id', 'esp-h', false); select public.statut_de_facture('${a.fiche}')`), 'refusee');
+      assert.deepEqual([lecturesDe(a.id), lignesDe(a.fiche), coutsDe(a.fiche)], [0, 0, 1]);
+    } finally { espace = 'esp-a'; ia.pendant = null; }
+  });
+
+  await verifier('port et remise : les lignes s\'écrivent (montant négatif compris), la somme est juste, seules les vraies lignes ont une quantité (donc un prix)', async () => {
+    remettre(); espace = 'esp-i';
+    try {
+      ia.reponse = JSON.stringify({ fournisseur: 'Fournisseur Exemple SARL', numero: 'FA-FRAIS', date: '2026-11-15', total_ht: 100, total_tva: 20, total_ttc: 120,
+        lignes: [{ designation: 'Tube (inventé)', quantite: 10, unite: 'm', prix_unitaire_ht: 9.8, total_ht: 98 }, { designation: 'Port', frais: true, quantite: 1, total_ht: 12 }, { designation: 'Remise', frais: true, total_ht: -10 }] });
+      const a = nouveauScan();
+      await service.routine();
+      assert.equal(lignesDe(a.fiche), 3);
+      assert.equal(nb(`select count(*) from public.lignes_facture_lues where facture_id = '${a.fiche}' and quantite > 0 and montant_ht > 0`), 1);
+      assert.equal(admin(`select set_config('app.espace_id', 'esp-i', false); select lignes_etat from public.factures where id = '${a.fiche}'`), 'lues');
+    } finally { espace = 'esp-a'; ia.reponse = null; }
   });
 
   await verifier('7b.15 bis : un 401 arrête le passage, un seul essai consommé', async () => {
@@ -327,6 +418,48 @@ try {
       assert.equal(lecturesDe(un.id), 1); assert.equal(lecturesDe(trois.id), 1); assert.equal(lecturesDe(deux.id), 0);
       assert.equal(lignesDe(un.fiche), 2); assert.equal(lignesDe(trois.fiche), 2);
     } finally { espace = 'esp-a'; }
+  });
+
+  // ————— PR 1035 : attentes de 8 min, 1 h, 6 h ; ajout direct (même fichier, plafond), sur une vraie base
+  await verifier('1035 attentes entre essais : le 2e attend 1 h, le 3e attend 6 h avant le scan en erreur', async () => {
+    remettre(); admin("select public.preparer_espace('esp-w')"); espace = 'esp-w';
+    try {
+      const a = nouveauScan(); insererAncienne(a.id, 1, 500); insererAncienne(a.id, 2, 30);
+      await service.routine();
+      assert.deepEqual([commencees(a.id), lecturesDe(a.id)], [2, 0], '30 min après le 2e essai : attend');
+      const b = nouveauScan(); insererAncienne(b.id, 1, 500); insererAncienne(b.id, 2, 70);
+      await service.routine();
+      assert.deepEqual([commencees(b.id), lecturesDe(b.id)], [3, 1], '70 min : 3e essai');
+      const c = nouveauScan(); for (const [n, m] of [[1, 900], [2, 800], [3, 300]]) insererAncienne(c.id, n, m);
+      await service.routine();
+      assert.equal(lecturesDe(c.id), 0, '5 h après le 3e essai : attend');
+      const d = nouveauScan(); for (const [n, m] of [[1, 900], [2, 800], [3, 400]]) insererAncienne(d.id, n, m);
+      await service.routine();
+      assert.equal(lecturesDe(d.id), 1, 'plus de 6 h : scan en erreur');
+      assert.match(admin(`select extraction_erreur from public.factures_scans where source_nom = 'lecture:courrier' and facture_id = '${d.fiche}'`), /trois essais/);
+    } finally { espace = 'esp-a'; }
+  });
+  await verifier('1035 ajout direct : une fiche, le même fichier ne la double pas, 61e ajout de l’heure refusé', async () => {
+    admin("select public.preparer_espace('esp-x')"); espace = 'esp-x';
+    try {
+      admin(`select set_config('app.espace_id', 'esp-x', false), set_config('app.utilisateur', 'alice@exemple.test', false), set_config('app.par_ou', 'ecran', false); select public.regler_lecture_factures_moteur('notre_code', 'alice@exemple.test')`);
+      const aj = await import(pathToFileURL(path.join(RACINE_DEPOT, 'functions/src/base/ajout-facture.js')));
+      const ajout = aj.creerServiceAjout({ lireConfiguration: configuration, ouvrirConnexion: ouvrir, lireSecret: async () => 'cle-fausse-de-test',
+        stockage: { async ecrire(bucket, nom, contenu) { fichiers.set(`${bucket}/${nom}`, contenu); }, async memeContenu(bucket, prefixe, contenu) { return [...fichiers].filter(([k, v]) => k.startsWith(`${bucket}/${prefixe}`) && v.equals(contenu)).map(([k]) => k.slice(bucket.length + 1)); } } });
+      const appelant = { voie: 'navigateur', utilisateur: 'lea@exemple.test' };
+      const fichier = (i) => Buffer.concat([PDF_TEXTE, Buffer.from(`\n% essai ${i}\n%%EOF\n`)]);
+      const un = await ajout.ajouter({ appelant, octets: fichier(0), nom: 'f.pdf' });
+      assert.equal(un.etat, 'ajoutee');
+      assert.deepEqual([(await ajout.ajouter({ appelant, octets: fichier(0), nom: 'f.pdf' })).etat], ['doublon']);
+      for (let i = 1; i < 60; i += 1) assert.equal((await ajout.ajouter({ appelant, octets: fichier(i), nom: 'f.pdf' })).etat, 'ajoutee');
+      await assert.rejects(ajout.ajouter({ appelant, octets: fichier(60), nom: 'f.pdf' }), (e) => e.code === 'trop_d_ajouts');
+    } finally { espace = 'esp-a'; }
+  });
+
+  await verifier('069 un scan « document suivant » sur une facture qui existe déjà est refusé par la base', async () => {
+    const [id, chemin, numero, siret] = admin("select o.id || '|' || o.fichier_path || '|' || l.numero || '|' || (l.extraction -> 'fournisseur' ->> 'siret') from public.factures_scans l join public.factures_scans o on o.source_nom = 'courriel:courrier' and o.facture_id = l.facture_id where l.source_nom = 'lecture:courrier' and l.espace_id = 'esp-a' and l.extraction -> 'fournisseur' ->> 'siret' is not null and l.numero is not null limit 1").split('|');
+    assert.throws(() => admin(`select set_config('app.espace_id', 'esp-a', false), set_config('app.utilisateur', 'robot:lecture', false), set_config('app.par_ou', 'robot:lecture', false); set role robot_lecture;
+      insert into public.factures_scans (source_nom, source_ref, fichier_path, piece_jointe, numero, extraction) values ('lecture:courrier', '${id}/1/9', '${chemin}', 'x', '${numero}', '{"numero":"${numero}","fournisseur":{"siret":"${siret}"}}'::jsonb)`), /existe déjà/);
   });
 
   await verifier('7b.11 la connexion revient propre après la lecture', async () => {

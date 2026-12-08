@@ -25,7 +25,8 @@ export const POSTES_PARTAGES = Object.freeze({
 // `elements` (facultatif, liste) : PLUSIEURS types d'éléments dans le même onglet père (un article : des factures ET des articles lus) ; chacun a sa forme `element` (avec ou sans `segments`). Sans `elements`,
 // `element` seul : le comportement d'avant, à l'identique.
 // `entreeMenu` (facultatif) : le chemin de l'entrée du menu de gauche que la chose ouverte ALLUME (décision de Jérôme du 06/12/2026) : un fournisseur, une facture ouverte dans son onglet, un chantier ou un article
-// allument l'écran de leur chose parente, pas celui d'où l'on vient. Lu par `entreesAllumees` ; sans cette entrée dans le menu de l'espace (module absent), la règle ordinaire s'applique, rien ne casse.
+// allument l'écran de leur chose parente, pas celui d'où l'on vient. DÉCISION CHANGÉE LE 07/12/2026 : le menu reste sur la page d'où l'on vient (la coque note, à l'ouverture de l'onglet, l'entrée alors allumée : paramètre `origine`
+// de `entreesAllumees`). `entreeMenu` n'est plus que le REPLI : adresse ouverte à froid ou après rechargement, sans origine connue. Sans cette entrée dans le menu de l'espace (module absent), la règle ordinaire s'applique, rien ne casse.
 // Ajouter un type de liste à deux niveaux = ajouter une ligne ici ; rien d'autre dans js/os/ ne parle de facture, de fournisseur, de chantier ni d'article.
 export const POSTES_DE_CHOSE = Object.freeze([
   Object.freeze({
@@ -60,6 +61,12 @@ export const POSTES_DE_CHOSE = Object.freeze([
       Object.freeze({ type: 'facture', titreProvisoire: 'Facture', icone: 'file-text', segments: Object.freeze(['achatsfactures', 'article']), rangs: Object.freeze([2]) }),
       Object.freeze({ type: 'rapprochement', titreProvisoire: 'Rapprochement', icone: 'link', segments: Object.freeze(['achatsarticles', 'rapprochement']), rangs: Object.freeze([2]) }),
     ]),
+  }),
+  // Un article d'un fournisseur jamais rapproché : sa fiche est montée par le module Articles, chaque facture par le module Factures.
+  Object.freeze({
+    segments: Object.freeze(['achatsarticles', 'seul']), type: 'article-seul', titreProvisoire: 'Article fournisseur', rangs: Object.freeze([1]), entreeMenu: 'achatsarticles/liste', famille: 'articles',
+    fiche: Object.freeze({ titre: 'Article fournisseur', icone: 'file-search' }),
+    element: Object.freeze({ type: 'facture', titreProvisoire: 'Facture', icone: 'file-text', segments: Object.freeze(['achatsfactures', 'article-seul']), rangs: Object.freeze([2]) }),
   }),
 ]);
 
@@ -179,6 +186,12 @@ export const POSTES_FIXES = Object.freeze([
 
 const estSousRoute = (route, prefixe) => route === prefixe || route.startsWith(`${prefixe}/`);
 
+/** La clé de l'onglet de chose d'une route (ou null si la route n'est pas une chose) : sert à noter l'entrée du menu d'où l'onglet a été ouvert. */
+export function cleDeChoseDeRoute(route) {
+  const chose = typeof route === 'string' && route !== '' ? posteDeChose(route, (x) => x) : null;
+  return chose?.cle ?? null;
+}
+
 /** L'entrée du menu que désigne une route de CHOSE (`entreeMenu` de sa ligne de POSTES_DE_CHOSE, fiche ou élément), ou null. Logique pure, appuyée sur `posteDeChose`. */
 export function entreeMenuDeChose(route) {
   // Une seule lecture d'adresse : celle de `posteDeChose` (identifiant vide ou fait d'espaces rejeté, adresse mal formée rejetée). Le type de la chose retrouve sa ligne.
@@ -192,8 +205,10 @@ export function entreeMenuDeChose(route) {
  *  entrees      : [{ chemin, prefixe? }] (les entrées cliquables du menu) ;
  *  sousEntree   : [[préfixe de route, chemin de l'entrée allumée à sa place]] (routes sans entrée de menu).
  */
-export function entreesAllumees(route, entrees, sousEntree = []) {
-  // Une chose ouverte dans son onglet (fournisseur, chantier, article, avec ses factures) allume l'écran de sa chose parente, si le menu de l'espace l'a ; sinon la règle ci-dessous, inchangée.
+export function entreesAllumees(route, entrees, sousEntree = [], origine = null) {
+  // Une chose ouverte dans son onglet (fournisseur, chantier, article, avec ses factures) garde allumée l'entrée d'où on l'a ouverte (`origine`, décision du 07/12/2026), si le menu de l'espace l'a ;
+  // sans origine connue (adresse ouverte à froid), elle allume l'écran de sa chose parente ; sinon la règle ci-dessous, inchangée.
+  if (origine && entreeMenuDeChose(route) && entrees.some((e) => e.chemin === origine)) return entrees.map((e) => e.chemin === origine);
   const parente = entreeMenuDeChose(route);
   if (parente && entrees.some((e) => e.chemin === parente)) return entrees.map((e) => e.chemin === parente);
   // Une entrée dont le chemin est exactement la route l'emporte : le préfixe d'un module n'allume pas « Devis » sur devis/relances quand « Relances » est au menu.
@@ -358,12 +373,13 @@ export function creerPostesDeEcran({ magasin, contexte, lien, naviguer, adresseA
   let attente = null; // { cle, etat }
   const message = (e) => String(e?.message ?? e).slice(0, 200); // jamais de donnée personnelle dans les messages
   // `remplacerParCelui` : cet onglet est ouvert à la place de l'onglet de l'écran (« Créer la fiche » : l'onglet provisoire du nom lu devient celui de la fiche). Vers une PAGE : l'onglet de l'écran est fermé (B1).
-  const ouvrirOnglet = (cleEcran) => ({ cle: c, type: t, titre, adresse, remplacerParCelui = false } = {}) => {
+  const ouvrirOnglet = (cleEcran) => ({ cle: c, type: t, titre, adresse, remplacerParCelui = false, remplacerHistorique = false } = {}) => {
     try {
       const cible = lien(adresse);
       demande = { poste: { cle: c, type: t, titre }, adresse: cible, ...(remplacerParCelui && cleEcran ? { remplacer: cleEcran } : {}) };
       const dejaLa = adresseActuelle(cible);
-      naviguer(adresse);
+      // `remplacerHistorique` : l'ancienne adresse redirigerait encore (article rapproché) : son entrée d'historique est remplacée, « Retour » n'est pas piégé.
+      if (remplacerHistorique) naviguer(adresse, { remplacer: true }); else naviguer(adresse);
       if (dejaLa && demande) { try { appliquer(decodeURIComponent(adresse)); } catch { appliquer(adresse); } } // naviguer n'a rien fait : la demande s'applique tout de suite
     } catch (e) { demande = null; avertir(`onglets : onglet non ouvert (${message(e)})`); naviguer(adresse); }
   };

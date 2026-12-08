@@ -20,7 +20,7 @@ const disc = (x = {}) => enDiscussion({
 });
 const SUIVI = { note_suivi: '3 déc. e-mail envoyé', note_suivi_le: '2026-12-03T09:00:00Z', note_suivi_par: MOI };
 
-test('NS1 aucun résultat choisi + une note écrite sur une ligne « À négocier » ou « En discussion » : aucune erreur, mode « note seule » ; le bouton s’appelle toujours « ✓ Enregistrer »', () => {
+test('NS1 aucun résultat choisi + une note écrite sur une ligne « À négocier » ou « En discussion » : aucune erreur, mode « note seule » ; son bouton est « Garder la note, on négocie encore »', () => {
   for (const etat of ['a_negocier', 'en_discussion']) {
     const ctx = contexteResultat(disc({ etat }), null, 'fa1042');
     const saisie = { resultat: '', prix: '95,00', somme: '', dateFin: '', note: '3 déc. e-mail envoyé' };
@@ -32,7 +32,7 @@ test('NS1 aucun résultat choisi + une note écrite sur une ligne « À négocie
   assert.equal(modeNoteSeule({ resultat: 'refuse', note: 'x' }, ctx), false);
   assert.deepEqual(corpsSuivi({ decisionId: 'd1', note: '  3 déc. e-mail envoyé \n' }), { decision_id: 'd1', note: '3 déc. e-mail envoyé' }, 'corps fermé, sans identité, texte rogné');
   assert.deepEqual(Object.keys(corpsSuivi({ decisionId: 'd1', note: 'x' })), ['decision_id', 'note']);
-  assert.equal(TEXTES.enregistrer, '✓ Enregistrer', 'le même mot dans les deux cas, plus de « Enregistrer le résultat »');
+  assert.equal(TEXTES.garderNote, 'Garder la note, on négocie encore');
   assert.equal(TEXTES.noteEnregistree, 'Note enregistrée');
   assert.equal(TEXTES.resultatEnregistre, 'Résultat enregistré');
 });
@@ -138,7 +138,7 @@ test('NS7 base sans 053 : la porte répond « pas installé » ; la note seule d
   for (const e of [Object.assign(new Error('x'), { codeServeur: 'pas_installe' }), Object.assign(new Error('x'), { code: 'pas_installe' })]) {
     await assert.rejects(noterSuivi({ decision_id: 'd1', note: 'x' }, actions(e)), (r) => r.code === 'pas_installe' && r.message === MESSAGE_SUIVI_PAS_INSTALLE);
   }
-  assert.equal(MESSAGE_SUIVI_PAS_INSTALLE, 'La note seule n’est pas encore installée dans la base de cette maison. Ta note n’est pas perdue : décoche la case pour l’enregistrer avec un prix, ou réessaie plus tard.');
+  assert.equal(MESSAGE_SUIVI_PAS_INSTALLE, 'La note seule n’est pas encore installée dans la base de cette maison. Ta note n’est pas perdue : réessaie plus tard, ou clos la négociation avec un prix.');
   assert.ok(!MESSAGE_SUIVI_PAS_INSTALLE.includes('accepter'), 'la phrase de `geste` parle d’accepter le nouveau prix : fausse ici');
   assert.ok(MESSAGE_PAS_INSTALLE.includes('accepter le nouveau prix'), 'l’autre phrase reste celle des autres gestes');
   const refus = Object.assign(new Error('La ligne a changé'), { code: 'decision_changee' });

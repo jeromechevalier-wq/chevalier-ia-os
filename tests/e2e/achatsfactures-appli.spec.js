@@ -1650,15 +1650,15 @@ test('T1 IBAN (essai réel du 28/11/2026) : la facture porte le nouvel IBAN déj
   await expect(alerte).toContainText('Vérifie avant de payer.');
   await expect(alerte).not.toContainText('nouvel');
   await versVerifications(page);
-  await expect(page.locator('[data-controle="iban-historique"]')).toContainText('IBAN vérifié pour ce fournisseur');
-  await expect(page.locator('[data-controle="iban-historique"]')).not.toContainText('Premier IBAN vu');
+  await expect(page.locator('[data-controle="iban-historique"]')).toContainText('Vérifié le');
+  await expect(page.locator('[data-controle="iban-historique"]')).not.toContainText('Premier IBAN');
   await capturer(page, info, 'T1-iban-coherent');
 });
 
 // Décision de Jérôme du 28/11/2026 : IBAN différent de l'IBAN vérifié = ROUGE (sans bloquer « Accepter »). PR A15-1 : « ancien IBAN » (orange) seulement quand le fournisseur
 // a changé d'IBAN (retrait de type iban_change) ; mots du lexique IBAN.
 const ilYaJours = (jours) => new Date(Date.now() - jours * 24 * 3600 * 1000).toISOString();
-const ANCIEN_IBAN = /^Ancien IBAN : le fournisseur a changé d’IBAN le \d{2}\/\d{2}\/\d{4}\. Vérifie lequel payer\.$/;
+const ANCIEN_IBAN = /^Ancien IBAN : le fournisseur a changé d’IBAN le \d{2}\/\d{2}\/\d{4} ; vérifier lequel payer$/;
 const IBAN_SUSPECT = 'IBAN suspect : ce n’est pas l’IBAN vérifié de ce fournisseur';
 const controleHistorique = (page) => page.locator('[data-controle="iban-historique"]');
 
@@ -2320,7 +2320,11 @@ test('A41-2 A64-2 fournisseur de test : étiquette [TEST] sur la facture (Examin
   await capturer(page, info, 'A64-2-examiner-facture-de-test');
   await ouvrirFicheFournisseur(page);
   await expect(volet(page).locator('[data-role="fiche-titre"]')).toHaveText('Point Q Matériaux');
-  await expect(volet(page).locator('[data-badge="test"]')).toHaveCount(1); // l'étiquette sous le titre de la fiche
+  await expect(volet(page).locator('.ff-titre [data-badge="test"]')).toHaveCount(1); // l'étiquette sous le titre de la fiche
+  // 07/12/2026 : et chacune de ses factures, dans le bloc « Factures de ce fournisseur », porte la sienne.
+  const lignesFactures = volet(page).locator('section[data-role="factures-fournisseur"] tr[data-facture]');
+  await expect(lignesFactures).toHaveCount(3);
+  await expect(lignesFactures.locator('[data-badge="test"]')).toHaveCount(3);
   // 05/12/2026 (réponse 5 de Jérôme) : la case « Fournisseur de test » est dans le menu « … » de la fiche (entrée à cocher), plus dans le corps de la fiche.
   await expect(volet(page).locator('.ff-grille [data-role="case-essai"]')).toHaveCount(0);
   await volet(page).locator('[data-action="menu-fiche"]').click();

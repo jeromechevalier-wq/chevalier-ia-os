@@ -12,8 +12,11 @@ import { lireEssais } from '../achatscommun/essai.js';
 import { attendreNomsCourts } from '../achatscommun/noms-courts.js';
 import { lireSurcoutFournisseurs } from '../achatscommun/surcout-fournisseurs-donnees.js';
 import { VUE_FACTURES_FOURNISSEURS } from '../achatscommun/negociation-fournisseur-donnees.js';
-import { lireTotauxNegociations, VUE_NEGOCIATIONS, vueAbsente } from '../achatscommun/negociations-donnees.js';
-import { negociationsParFournisseur } from './logique.js';
+import { lireDetailsHausse } from '../achatscommun/hausse-an.js';
+import { periodeAchats } from '../achatscommun/periode.js';
+import { lireStatutsFournisseurs, lireTout, lireParLots } from '../achatscommun/statuts-fournisseurs.js';
+import { VUE_NEGOCIATIONS, vueAbsente } from '../achatscommun/negociations-donnees.js';
+import { VUE_HAUSSES } from '../achatscommun/hausses-etat-lecture.js';
 
 export const VUE_A_VERIFIER = 'fournisseurs_a_verifier';
 export const TABLE_CONFIRMATIONS = 'ibans_confirmes';
@@ -117,26 +120,32 @@ export async function lireFacturesDepense() {
 }
 
 /**
- * Colonne « En négociation » (PR 1 du chantier « Négociations », 06/12/2026) : le nombre d'articles à négocier ou en discussion de chaque fournisseur (v_negociations_totaux, la lecture de la fiche)
- * et s'il y en a un en retard (v_negociations, colonne `en_retard` : la règle de l'ancien écran, jamais recalculée ici). Map identifiant du fournisseur → { nombre, enRetard } (voir
- * `negociationsParFournisseur`), vide quand aucun fournisseur n'est en négociation ; null si la lecture des nombres échoue. La lecture du retard est facultative : si elle échoue, les
- * nombres restent et le trait de retard manque. Lue À PART, après l'affichage de la liste, comme le surcoût. Ne lève JAMAIS d'erreur. Lecture seule : aucune migration, aucune porte.
+ * Colonnes « Négociations » et « Sans nouvelles depuis » : les statuts par fournisseur (achatscommun/statuts-fournisseurs.js, le MÊME calcul que le chiffre du menu).
+ * Map identifiant du fournisseur → { statuts, nombre, inactivite } ; null si une source ne se lit pas. Lue À PART, après l'affichage de la liste. Lecture seule.
  */
-export async function lireNegociationsFournisseurs(client) {
+export async function lireNegociationsFournisseurs(client, { frais = false, aDeciderIds = null } = {}) {
+  return lireStatutsFournisseurs(client ?? null, new Date(), aDeciderIds ? { aDeciderIds } : client || frais ? {} : { consommateur: 'liste' });
+}
+
+/**
+ * « Poids € » de la vue « Négociations » : les hausses sans décision à jour de TOUS les poids (v_hausses_etat.a_traiter) et la classe de chacune (v_td_articles_poids, comme
+ * Hausses de prix : absente de la vue = C). Rend { etat: 'ok' | 'absent' | 'erreur', classes: Map article → 'A' | 'B' | 'C' }. Ne lève jamais. Vue lente : lue à part.
+ */
+export async function lirePoidsADecider() {
   try {
     await connexionPrete();
-    const c = client ?? clientBase();
-    const totaux = await lireTotauxNegociations(c);
-    // La vue rend toujours sa ligne « total », même sans négociation : sans elle, la vue est absente ou refusée, ce qui n'est pas « aucune négociation ».
-    if (totaux.espace === null) return null;
-    let lignes = null;
-    try {
-      const r = await c.lire(VUE_NEGOCIATIONS, { colonnes: ['decision_id', 'fournisseur_id', 'etat', 'en_retard'], filtres: [['etat', 'eq', 'a_negocier']], tri: ['decision_id'] });
-      lignes = r && !r.tronque ? (r.lignes ?? []) : null;
-    } catch (e) { if (!vueAbsente(e)) console.warn('Fournisseurs : retard des négociations indisponible', e?.code ?? e?.message); }
-    return negociationsParFournisseur(totaux.parFournisseur, lignes);
+    const base = clientBase();
+    const [candidats, poids] = await Promise.all([
+      lireTout(base, VUE_HAUSSES, { colonnes: ['article_fournisseur_id'], filtres: [['a_traiter', 'eq', true]], tri: ['article_fournisseur_id'] }),
+      lireTout(base, 'v_td_articles_poids', { colonnes: ['article_fournisseur_id', 'poids'], tri: ['article_fournisseur_id'] }),
+    ]);
+    const de = new Map(poids.map((x) => [String(x.article_fournisseur_id), ['A', 'B', 'C'].includes(x.poids) ? x.poids : 'C']));
+    return { etat: 'ok', classes: new Map(candidats.map((x) => [String(x.article_fournisseur_id), de.get(String(x.article_fournisseur_id)) ?? 'C'])) };
   } catch (e) {
-    console.warn('Fournisseurs : négociations indisponibles', e?.code ?? e?.message);
-    return null;
+    console.warn('Fournisseurs : « Poids € » indisponible', e?.code ?? e?.message);
+    return { etat: e?.statut === 404 || e?.codeServeur === 'relation_inconnue' || e?.codeServeur === 'lecture_refusee' ? 'absent' : 'erreur', classes: new Map() };
   }
 }
+
+/** Kanban : les détails de « Hausse sur un an » (achatscommun/hausse-an.js) pour les articles des cartes. `statuts` : la Map de lireStatutsFournisseurs. */
+export const lireDetailsKanban = (statuts) => lireDetailsHausse([...statuts.values()].flatMap((f) => Object.values(f.statuts).flatMap((articles) => articles.map((a) => a.id))));

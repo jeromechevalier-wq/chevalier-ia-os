@@ -14,28 +14,31 @@ import { periodeAchats, poserPeriodeAchats } from './periode.js';
 import { fenetrePeriode } from './courbe-prix.js';
 import { lettresFournisseurs } from './lettres.js';
 import { enLigne } from './negociation-fournisseur.js';
+import { lireAvoirsFournisseur } from './negociation-fournisseur-avoir.js';
+import { lireDetailsHausse } from './hausse-an.js';
+import { lireStatutsFournisseurs } from './statuts-fournisseurs.js';
 
 const acces = () => import('../../os/acces-base.js');
 export const VUE_FACTURES_FOURNISSEURS = 'v_td_fournisseurs_factures';
 export const COLONNES_FACTURES_LETTRES = Object.freeze(['facture_id', 'fournisseur_id', 'fournisseur', 'date_ref', 'montant_ht']);
 export const TABLE_ARTICLES = 'articles_fournisseur';
 export const VUE_JOURNAL = 'v_journal_negociation';
-export const COLONNES_JOURNAL = Object.freeze(['id', 'article_fournisseur_id', 'type', 'ecrit_le', 'auteur', 'texte', 'prix_obtenu', 'somme_remboursee', 'date_fin']);
+export const COLONNES_JOURNAL = Object.freeze(['id', 'decision_id', 'article_fournisseur_id', 'type', 'ecrit_le', 'auteur', 'texte', 'prix_obtenu', 'somme_remboursee', 'date_fin']);
 
 /**
- * L'historique des négociations de ces articles (journal en ajout seul, migration 063) : { evenements, tronque }. TOUJOURS facultatif : une base sans la migration ou une panne rend un
+ * L'historique des négociations de ces articles (journal en ajout seul, migration 063) : { evenements, tronque, lu }. `lu` faux : pas lu (« Sans nouvelles depuis » ne se calcule pas). TOUJOURS facultatif : une base sans la migration ou une panne rend un
  * historique vide, sans erreur (le cadre se dessine comme avant).
  */
 export async function lireJournalNegociation(articles, client) {
   const ids = [...new Set((articles ?? []).filter(Boolean).map(String))];
-  if (!ids.length) return { evenements: [], tronque: false };
+  if (!ids.length) return { evenements: [], tronque: false, lu: true };
   try {
     const c = client ?? (await clientParDefaut());
     const r = await c.lire(VUE_JOURNAL, { colonnes: [...COLONNES_JOURNAL], filtres: [['article_fournisseur_id', 'in', ids]], tri: [{ col: 'ecrit_le', asc: false }, { col: 'id', asc: false }] });
-    return { evenements: r.lignes ?? [], tronque: r.tronque === true };
+    return { evenements: r.lignes ?? [], tronque: r.tronque === true, lu: true };
   } catch (e) {
     console.warn('Négociations : historique illisible, le cadre reste sans lui', e?.code ?? e?.message);
-    return { evenements: [], tronque: false };
+    return { evenements: [], tronque: false, lu: false };
   }
 }
 
@@ -101,24 +104,37 @@ export async function lireNegociationFournisseur(fournisseurId, client) {
   const nom = lignes.find((l) => l.fournisseur)?.fournisseur ?? '';
   const articles = lignes.filter((l) => l.etat === 'a_negocier').map((l) => l.article_fournisseur_id).filter(Boolean);
   await periodePrete(c);
-  const [t, k, f, j, d] = await Promise.allSettled([
+  const [t, k, f, j, d, a, u] = await Promise.allSettled([
     lireTotauxNegociations(c),
     articles.length ? lireCalculsSurcout(articles, c) : Promise.resolve(new Map()),
     lireLettresFournisseurs([{ fournisseur_id: id, fournisseur: nom }], c),
     lireJournalNegociation(lignes.map((l) => l.article_fournisseur_id), c),
     lireDiscussionsArticles(lignes.map((l) => l.article_fournisseur_id).filter(Boolean), c), // état, contact, note, origine et somme remboursée (052, 053), terminées comprises ; facultatif
+    articles.length ? lireAvoirsFournisseur(id, c) : Promise.resolve({ lecture: 'ok', lignes: [] }), // « Avoir envisageable » (066) ; facultatif
+    lireHausseFournisseur(id, c, brutes), // « Hausse sur un an » ; facultatif
   ]);
   const lettres = f.status === 'fulfilled' ? f.value : { lettres: lettresFournisseurs([], null, [{ fournisseur_id: id, fournisseur: nom }]), fiables: false };
   const calculs = k.status === 'fulfilled' ? k.value : null;
   const fournisseurDe = await lireFournisseursDesMoinsChers(calculs, c);
   return {
     lignes, nom, fournisseurDe,
+    hausse: u.status === 'fulfilled' ? u.value : null,
     totaux: t.status === 'fulfilled' ? t.value.parFournisseur.get(id) ?? null : null,
     calculs,
     lettres: lettres.lettres, lettresFiables: lettres.fiables, mois: periodeAchats(),
-    journal: j.status === 'fulfilled' ? j.value : { evenements: [], tronque: false },
+    avoirs: a.status === 'fulfilled' ? a.value : { lecture: 'panne', lignes: [] },
+    journal: j.status === 'fulfilled' ? j.value : { evenements: [], tronque: false, lu: false },
     discussions: d.status === 'fulfilled' ? { lecture: d.value.absente ? 'absente' : 'ok', lignes: d.value.lignes } : { lecture: 'panne', lignes: [] },
   };
+}
+
+/** « Hausse sur un an » de la fiche : les mêmes statuts et les mêmes détails que la liste et le Kanban. { ligne, details } ou null si les négociations ne se lisent pas. Ne lève jamais. */
+async function lireHausseFournisseur(id, c, negociationsLues) {
+  const statuts = await lireStatutsFournisseurs(c, new Date(), { sansJournal: true, negociationsLues });
+  if (!statuts) return null;
+  const ligne = statuts.get(id) ?? null;
+  const ids = Object.values(ligne?.statuts ?? {}).flatMap((articles) => articles.map((a) => a.id));
+  return { ligne, details: ids.length ? await lireDetailsHausse(ids, c, negociationsLues) : null };
 }
 
 /** Tout pour la case « Économies obtenues » (espace entier) : { lignes (enLigne), totaux (ligne « espace » ou null), lettres, lettresFiables }. Lève une erreur seulement si les négociations ne peuvent pas être lues. */

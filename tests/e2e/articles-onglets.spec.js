@@ -1,10 +1,12 @@
-// PR « Tous les articles sur les onglets à deux niveaux » (rang 3 sur 4, 05/12/2026) : un clic sur une ligne d'article GROUPÉ ouvre l'onglet de l'article interne, avec la fiche (conclusion, UN tableau de
+// PR « Articles sur les onglets à deux niveaux » (rang 3 sur 4, 05/12/2026) : un clic sur une ligne d'article GROUPÉ ouvre l'onglet de l'article interne, avec la fiche (conclusion, UN tableau de
 // comparaison, Résumé, courbe en euros) dans le sous-onglet « Fiche de l'article » ; un article lu (la ligne d'un fournisseur) et une facture s'ouvrent en sous-onglets. Un test par critère (le nom commence
 // par son numéro B1 à B9), ordinateur seulement, UNE capture par critère dans captures/articles-onglets/. Faux réseau : celui de Factures (_faux-reseau-factures-onglets.js) + les tables des articles servies ici.
 // Noms inventés ; aucun prénom, aucune vraie donnée. Exemple chiffré à 100 € : le moins cher à 100 €, les autres à 105 € (écart 5 %, rouge) et 110 € (10 %).
 import { fileURLToPath } from 'node:url';
 import { test, expect, connecter, ecrireDocument } from './outils.js';
 import { FICHE, poserFauxReseau } from './_faux-reseau-factures-onglets.js';
+import { premiereLigneVisible, premiereLigneSousLesOnglets } from './_premiere-ligne.js';
+import { deplierTout } from './_deplier.js';
 
 const DOSSIER = fileURLToPath(new URL('./captures/articles-onglets/', import.meta.url));
 const capture = (page, nom, options = {}) => page.screenshot({ path: `${DOSSIER}${nom}.png`, animations: 'disabled', ...options });
@@ -24,7 +26,7 @@ const ongletArticle = (page) => onglets(page).filter({ hasText: /^Ciment gris/ }
 const lectures = (page, nom) => page.evaluate((n) => window.__appelsArticles.filter((a) => a === n).length, nom);
 
 const ARTICLE = 'Ciment gris 35 kg';
-// Les titres d'onglet sont raccourcis à 12 caractères (le nom entier est dans le title). La liste « Tous les articles » est une PAGE, sans onglet (06/12/2026).
+// Les titres d'onglet sont raccourcis à 12 caractères (le nom entier est dans le title). La liste « Articles » est une PAGE, sans onglet (06/12/2026).
 const TA = 'Ciment gris …';
 const FICHE_AR = '[data-role="onglet-article"]';
 const LU_AR = '[data-role="onglet-article-lu"]';
@@ -127,7 +129,7 @@ async function demarrer(page, { ancienne = false, route = 'achatsarticles/liste'
   await connecter(page, undefined, { route });
 }
 async function attendreListe(page) {
-  await expect(ligne(page, 'a1')).toBeVisible();
+  await deplierTout(page); await expect(ligne(page, 'a1')).toBeVisible();
 }
 async function attendreFiche(page) {
   await expect(page.locator(`${FICHE_AR} [data-role="conclusion"]`)).toBeVisible();
@@ -161,13 +163,15 @@ test('B1 un clic sur une ligne d’article groupé ouvre l’onglet de l’artic
   await ligne(page, 'a2').locator('td').nth(2).click();
   await attendreFiche(page);
   expect(await noms(page)).toEqual([TA]);
-  // un article libre (aucun article interne) garde la fenêtre comme avant
+  // un article libre (aucun article interne) ouvre SON onglet, sans fenêtre (07/12/2026)
   await ongletListe(page).click();
   await page.getByRole('searchbox', { name: 'Rechercher un article' }).fill('');
   await ligne(page, 'a9').locator('td').nth(2).click();
-  await expect(page.locator('.dialogue-association')).toBeVisible();
-  expect(await noms(page)).toEqual([TA]);
-  await page.keyboard.press('Escape');
+  await expect(page.locator('[data-role="onglet-article-seul"] [data-role="fiche-titre"]')).toBeVisible();
+  await expect(page.locator('.dialogue-association')).toHaveCount(0);
+  await expect(onglets(page)).toHaveCount(2);
+  await page.locator(`${BARRE} [data-role="fermer-poste"][aria-label="Fermer l’onglet Pointe tête plate"]`).click();
+  await expect(onglets(page)).toHaveCount(1);
   // la croix de l'onglet de l'article le ferme vraiment
   await onglets(page).filter({ hasText: /^Ciment gris/ }).click();
   await attendreFiche(page);
@@ -175,6 +179,28 @@ test('B1 un clic sur une ligne d’article groupé ouvre l’onglet de l’artic
   await expect(actif(page)).toHaveCount(0); // plus d'onglet : la dernière page affichée (la liste)
   await page.waitForTimeout(500);
   expect(await noms(page)).toEqual([]);
+});
+
+test('B1 (suite) avec un bandeau fixé en haut, la première ligne reste visible : liste des articles (sans puis avec un onglet ouvert) « Comparaison des fournisseurs » « Factures où il apparaît » et fenêtre « Article fournisseur »', async ({ page }) => {
+  await demarrer(page);
+  await attendreListe(page);
+  const liste = page.locator('table.tableau-liste-unique:visible').first();
+  await premiereLigneVisible(page, liste, 'liste des articles sans onglet');
+  await ouvrirFiche(page);
+  await premiereLigneVisible(page, page.locator(`${FICHE_AR} [data-role="tableau-comparaison"]`), 'fiche article interne, Comparaison des fournisseurs');
+  await page.locator(`${FICHE_AR} tr[data-membre="a1"] td`).nth(1).click();
+  const facturesLu = page.locator('[data-role="factures-lu"]');
+  await expect(facturesLu.locator('tbody tr[data-ligne]')).toHaveCount(2);
+  await premiereLigneVisible(page, facturesLu, 'fiche article fournisseur, Factures où il apparaît');
+  await page.evaluate(() => { window.__articlesAncienne = true; }); // la fenêtre « Article fournisseur » reste le repli sans onglets : on la rejoue
+  await ongletListe(page).click();
+  await attendreListe(page);
+  await expect(onglets(page)).toHaveCount(1);
+  await premiereLigneVisible(page, liste, 'liste des articles avec un onglet ouvert');
+  await ligne(page, 'a9').locator('td').nth(2).click(); // un article libre : la fenêtre « Article fournisseur »
+  const dialogue = page.locator('.dialogue-association');
+  await expect(dialogue).toBeVisible();
+  await premiereLigneVisible(page, dialogue.locator('table.tableau').first(), 'fenêtre « Article fournisseur »');
 });
 
 test('B2 la phrase de conclusion dit le moins cher (en lettre) et le trop-payé par an', async ({ page }) => {
@@ -280,7 +306,8 @@ test('B6 un clic sur une ligne du tableau ouvre l’article lu en sous-onglet «
   await expect(lu.locator('[data-ligne="reference"]')).toContainText('CIM-35');
   await expect(lu.locator('[data-ligne="designation"] [data-cadenas], [data-ligne="designation"] .cadenas, [data-ligne="designation"] button').first()).toBeVisible(); // le cadenas : lu sur la facture
   await expect(lu.locator('[data-role="dernier-prix-lu"]')).toContainText(/105,00\s€/);
-  await expect(lu.locator('[data-role="ecart-lu"]')).toContainText(/5,00\s€ de plus que le moins cher/);
+  await expect(lu.locator('[data-role="ecart-lu"]')).toHaveCount(0); // l'article lu ne compare plus (07/12/2026)
+  await expect(lu).not.toContainText('moins cher');
   const lignes = lu.locator('[data-role="factures-lu"] tbody tr[data-ligne]');
   await expect(lignes).toHaveCount(2);
   await expect(lignes.first()).toContainText('FA-2026-0300');
@@ -397,7 +424,7 @@ test('B9 (suite) l’adresse de la liste ouverte à froid ne piège pas d’ongl
   await ligne(page, 'a1').locator('td').nth(2).click();
   await attendreFiche(page);
   await ongletListe(page).click();
-  await expect(ligne(page, 'a1')).toBeVisible();
+  await deplierTout(page); await expect(ligne(page, 'a1')).toBeVisible();
   expect(await hash(page)).toMatch(/^#\/achatsarticles\/liste/);
   await onglets(page).filter({ hasText: /^Ciment gris/ }).click();
   await attendreFiche(page);
@@ -453,7 +480,7 @@ test('B10 lisible en sombre et en clair, sans défilement horizontal', async ({ 
 });
 
 // Menu de gauche allumé sur la chose parente (décision de Jérôme du 06/12/2026, Q4).
-test('M3 l’onglet d’un article allume « Tous les articles » au menu', async ({ page }) => {
+test('M3 l’onglet d’un article allume « Articles » au menu', async ({ page }) => {
   await demarrer(page);
   await attendreListe(page);
   await ligne(page, 'a1').locator('td').nth(2).click();
@@ -470,4 +497,16 @@ test('N33 fiche de l’article : le Résumé et le tableau de comparaison disent
   await expect(fiche.locator('[data-role="fiche-bloc-resume"]')).toContainText('Surcoût sur un an');
   await expect(fiche).not.toContainText(/Surcoût \/ an|Surcoût par an|En trop/);
   await capture(page, '../vue-negociations/N33-surcout-fiche-article', { clip: { x: 0, y: 0, width: 1280, height: 720 } });
+});
+
+test('9 (A13) après défilement, liste des articles et fiche de l’article interne : la première ligne reste entièrement visible sous les onglets collés', async ({ page }) => {
+  await demarrer(page);
+  await page.setViewportSize({ width: 1280, height: 360 });
+  await ouvrirFiche(page);
+  await premiereLigneSousLesOnglets(page, page.locator(`${FICHE_AR} [data-role="tableau-comparaison"]`), 'fiche article interne');
+  await capture(page, 'A13-9-fiche-article', { clip: { x: 0, y: 0, width: 900, height: 700 } });
+  await ongletListe(page).click();
+  await attendreListe(page);
+  await premiereLigneSousLesOnglets(page, page.locator('table.tableau-liste-unique:visible').first(), 'liste des articles, onglet ouvert');
+  await capture(page, 'A13-9-liste-articles', { clip: { x: 0, y: 0, width: 900, height: 700 } });
 });

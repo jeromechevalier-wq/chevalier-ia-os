@@ -147,6 +147,51 @@ test('F1 le Kanban a les trois colonnes avec leurs factures, les totaux (un avoi
   await capturer(page, info, 'F1-kanban');
 });
 
+// ---- 07/12/2026 : facture venue du Courrier pas encore lue : « Lecture en cours » (puis « Pas lue » si elle ne viendra pas) ; une facture lue ne change pas.
+// Les trois factures du jeu : `a1` (lue, normale), `a2` marquée « venue du Courrier, pas lue » (vide), `h1` (acceptée, aussi vide et marquée : décidée avant d'être lue).
+const COURRIER_VIDE = { fournisseur: null, numero: null, numero_normalise: null, date_facture: null, montant_ht: null, montant_tva: null, montant_ttc: null, extraction: null, extraction_erreur: 'lecture non branchée' };
+async function ouvrirCourrier(page, { arriveeIlYAMs = 2 * 60 * 1000 } = {}) {
+  await ecrireDocument('base_parametres/connexion', FICHE());
+  await poserFauxReseau(page);
+  const arrivee = new Date(Date.now() - arriveeIlYAMs).toISOString();
+  await page.addInitScript(({ vide, arrivee }) => {
+    const a2 = window.__faux.factures.find((x) => x.id === 'a2'); Object.assign(a2, vide, { created_at: arrivee });
+    const h1 = window.__faux.factures.find((x) => x.id === 'h1'); Object.assign(h1, vide, { created_at: arrivee });
+  }, { vide: COURRIER_VIDE, arrivee });
+  await connecter(page, undefined, { route: ROUTE });
+  await expect(page.getByRole('heading', { name: 'Factures', level: 1 })).toBeVisible();
+  await expect(page.locator('[data-etat="chargement"]')).toHaveCount(0);
+}
+const badgeLecture = (zone) => zone.locator('[data-role="lecture-differee"]');
+
+test('LC-ecran-1 en cours : la carte et la ligne d\'une facture venue du Courrier disent « Lecture en cours » (ⓘ qui explique), pas « Lecture impossible » ; une facture lue ne change pas', async ({ page }, info) => {
+  await ouvrirCourrier(page);
+  const c = carte(page, 'a2');
+  await expect(badgeLecture(c)).toContainText('Lecture en cours');
+  await expect(c.locator('.badge', { hasText: 'Lecture impossible' })).toHaveCount(0);
+  await expect(c.locator('[data-role="numero-date"] [role="tooltip"]').first()).toContainText('Lecture en cours : le contenu de cette facture');
+  await expect(badgeLecture(carte(page, 'a1'))).toHaveCount(0);   // lue : rien de nouveau
+  await expect(carte(page, 'a1').locator('[data-role="numero-date"] [role="tooltip"]')).toHaveCount(0);
+  await c.scrollIntoViewIfNeeded();
+  await capturer(page, info, 'LC-ecran-1-kanban-lecture-en-cours');
+  await page.getByRole('button', { name: 'Liste' }).click();
+  await expect(badgeLecture(ligne(page, 'a2'))).toContainText('Lecture en cours');
+  await expect(ligne(page, 'a2').locator('td[data-role="date"] [role="tooltip"]')).toContainText('Lecture en cours');
+  await expect(badgeLecture(ligne(page, 'a1'))).toHaveCount(0);
+  await capturer(page, info, 'LC-ecran-1-liste-lecture-en-cours');
+});
+
+test('LC-ecran-2 pas lue : au bout du délai, ou si la facture est décidée, l\'écran dit « Pas lue » avec un ⓘ qui explique (jamais « en cours » pour toujours)', async ({ page }, info) => {
+  await ouvrirCourrier(page, { arriveeIlYAMs: 9 * 60 * 60 * 1000 });
+  await expect(badgeLecture(carte(page, 'a2'))).toContainText('Pas lue');
+  await expect(badgeLecture(carte(page, 'a2'))).not.toContainText('en cours');
+  await expect(carte(page, 'a2').locator('[data-role="numero-date"] [role="tooltip"]').first()).toContainText('la lecture automatique de cette facture n’a pas abouti');
+  await capturer(page, info, 'LC-ecran-2-kanban-pas-lue');
+  await page.getByRole('button', { name: 'Liste' }).click();
+  await expect(badgeLecture(ligne(page, 'h1'))).toContainText('Pas lue');   // décidée avant d'être lue : même tout de suite
+  await expect(badgeLecture(ligne(page, 'h1')).locator('[role="tooltip"]')).toContainText('décidée avant d’être lue');
+});
+
 test('F2 pastille de contrôle : forme, couleur, texte et infobulle ; jamais verte tant que l\'identité de l\'espace n\'est pas réglée', async ({ page }, info) => {
   await ouvrir(page);
   const pastille = (id) => carte(page, id).locator('.pastille-controles');
@@ -473,13 +518,13 @@ test('A38-2 un groupe de 3 valeurs ou moins (Chantier : 3) : cases en ligne, cô
   await capturer(page, info, 'A38-2-cases-en-ligne');
 });
 
-test('L1 règle « plus de 3 choix = liste à cocher » : fournisseur fermé (Toutes), ouvert avec recherche « Ferro », un fournisseur coché, résultat ; étoiles favoris gardées ; Statut (3 choix) reste en cases', async ({ page }, info) => {
+test('L1 règle « plus de 3 choix = liste à cocher » : fournisseur fermé (Tous), ouvert avec recherche « Ferro », un fournisseur coché, résultat ; étoiles favoris gardées ; Statut (3 choix) reste en cases', async ({ page }, info) => {
   await ouvrir(page);
   await page.getByRole('button', { name: 'Liste' }).click();
   await page.locator('[data-action="filtres"]').click();
   const groupe = page.locator('[data-filtre="fournisseurs"]');
   await expect(groupe.locator('.liste-a-cases')).toHaveCount(1);
-  await expect(groupe.locator('[data-action="ouvrir-liste-a-cases"]')).toHaveText('Toutes');
+  await expect(groupe.locator('[data-action="ouvrir-liste-a-cases"]')).toHaveText('Tous');
   await expect(groupe.locator('.liste-a-cases-panneau')).toBeHidden(); // fermée : une seule ligne, plus de cases sur plusieurs lignes
   await expect(page.locator('[data-groupe="statut"] .liste-a-cases')).toHaveCount(0); // 3 choix : cases en ligne
   await capturer(page, info, 'L1-1-liste-fermee');
@@ -498,13 +543,13 @@ test('L1 règle « plus de 3 choix = liste à cocher » : fournisseur fermé (To
   await capturer(page, info, 'L1-4-resultat');
 });
 
-test('A38-3 un groupe de plus de 3 valeurs (Fournisseur : 10) : liste « Toutes ▾ », « Rechercher » en haut, plusieurs choix', async ({ page }, info) => {
+test('A38-3 un groupe de plus de 3 valeurs (Fournisseur : 10) : liste « Tous ▾ », « Rechercher » en haut, plusieurs choix', async ({ page }, info) => {
   await ouvrir(page);
   await page.getByRole('button', { name: 'Liste' }).click();
   await page.locator('[data-action="filtres"]').click();
   const groupe = page.locator('[data-filtre="fournisseurs"]');
   const bouton = groupe.locator('[data-action="ouvrir-liste-a-cases"]');
-  await expect(bouton).toHaveText('Toutes');
+  await expect(bouton).toHaveText('Tous');
   await expect(groupe.locator('.liste-a-cases-panneau')).toBeHidden();
   await bouton.click();
   await expect(bouton).toHaveAttribute('aria-expanded', 'true');
@@ -515,7 +560,7 @@ test('A38-3 un groupe de plus de 3 valeurs (Fournisseur : 10) : liste « Toutes 
   await groupe.getByRole('checkbox', { name: 'Ferronnerie du Verdon' }).check();
   await recherche.fill('');
   await groupe.getByRole('checkbox', { name: 'Loxbel Location' }).check();
-  await expect(bouton).toHaveText('2 choisies');
+  await expect(bouton).toHaveText('2 choisis');
   await capturer(page, info, 'A38-3-liste-a-cases-ouverte');
   await page.keyboard.press('Escape'); // referme la liste, pas la fenêtre
   await expect(page.getByRole('dialog')).toBeVisible();

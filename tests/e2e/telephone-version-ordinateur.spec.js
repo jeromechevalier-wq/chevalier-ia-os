@@ -39,11 +39,11 @@ test.describe('téléphone', () => {
     expect((await page.locator('.menu').boundingBox()).y).toBeGreaterThanOrEqual(basBandeau - 1);
     expect((await page.locator('.zone').boundingBox()).y).toBeGreaterThanOrEqual(basBandeau - 1);
     await capture(page, '1-telephone-bandeau');
-    // Au défilement, la barre d'outils collante s'arrête sous le bandeau (jamais dessous). L'accueil vide tient dans la page rétrécie (≈ 2 770 px de haut) :
+    // Au défilement, le conteneur collant des onglets (vide sur l'accueil ; la recherche, elle, part avec la page : A13) s'arrête sous le bandeau (jamais dessous). L'accueil vide tient dans la page rétrécie (≈ 2 770 px de haut) :
     // une cale ajoutée par le test (pas par l'appli) le rend assez long pour défiler.
     await page.evaluate(() => { const cale = document.createElement('div'); cale.id = 'cale-test'; cale.style.height = '4000px'; document.querySelector('.contenu').append(cale); window.scrollTo(0, 1500); });
     await expect.poll(() => page.evaluate(() => window.scrollY)).toBeGreaterThan(0);
-    const barre = await page.locator('.barre-outils').boundingBox();
+    const barre = await page.locator('.barres-collantes').evaluate((e) => e.getBoundingClientRect());
     expect(barre.y).toBeGreaterThanOrEqual(basBandeau - 1);
     await capture(page, '1-telephone-bandeau-defilement');
     await page.evaluate(() => window.scrollTo(0, 0));

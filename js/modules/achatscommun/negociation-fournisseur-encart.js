@@ -1,20 +1,20 @@
 // Code partagé des modules Achats (Négociations, PR 2b, 07/12/2026) : dans la fiche du fournisseur, les deux boutons « Contacter le fournisseur » (UN pour tous les articles marqués) et
 // « Préparer l'appel », et leur ENCART sous les boutons (jamais une nouvelle fenêtre). Contact : le texte à copier, « Annuler » ou « C'est fait » (UN appel de la porte existante
-// `noter_contact_decision` PAR article, le résultat dit article par article), puis une note facultative recopiée sur chaque article contacté (`noter_suivi_decision`). Le texte n'est pas gardé.
+// `noter_contact_decision` PAR article COCHÉ, le résultat dit article par article), puis une note facultative recopiée sur chaque article contacté (`noter_suivi_decision`). Le texte n'est pas gardé.
 // Appel : lecture seule, les chiffres du cadre. L'état de l'encart vit ici : le cadre peut se relire et se redessiner sans le fermer ni perdre la saisie.
 import { h, icone, valeurManquante, toast } from '../../os/ui.js';
 import { jjmm } from './qui-quand.js';
 import { TEXTES as TEXTES_NEGOCIER, TEXTES_CONTACT, corpsContact, corpsSuivi, lignesTexte } from './a-negocier.js';
 import { enteteMoyen, phraseNegociees } from './negociation-fournisseur.js';
 import { etatDeLigne, ligneContact } from './negociation-fournisseur-suivi.js';
-import { TEXTES_ENCART, texteContactGroupe, texteAppel, bilanEnvois } from './negociation-fournisseur-contact.js';
+import { TEXTES_ENCART, texteContactGroupe, texteAppel, bilanEnvois, libelleFait } from './negociation-fournisseur-contact.js';
 
 const bouton = (classe, action, contenu, onclick, plus = {}) => h('button', { type: 'button', class: `bouton ${classe} bouton-petit`, dataset: { action }, onclick, ...plus }, contenu);
 
 /** Les articles ouverts du cadre avec leur état lu (`d` null : état illisible, l'article ne peut pas être contacté). */
-const articlesDe = ({ modele, lignes, discussions }) => modele.aNegocier.map((r) => {
+const articlesDe = ({ modele, lignes, discussions, raisonSansLigne = '' }) => modele.aNegocier.map((r) => {
   const ligne = lignes.get(r.id);
-  const { d, raison } = ligne ? etatDeLigne(discussions, ligne) : { d: null, raison: '' };
+  const { d, raison } = ligne ? etatDeLigne(discussions, ligne) : { d: null, raison: raisonSansLigne };
   return { id: r.id, nom: r.nom, ligne, d, raison };
 });
 
@@ -81,14 +81,20 @@ function garderCurseur(element, vivant) {
   element.addEventListener('keydown', (ev) => { if (ev.key === 'Tab') oublier(); });
 }
 
+let numeroEncart = 0; // plusieurs encarts à l'écran (deux cartes) : un identifiant de champ chacun
+
 /**
  * Crée la zone des deux boutons et de leur encart : { dessiner(lecture) → element }. `lecture` : { modele, lignes, discussions, nom }. `gestes` : ceux du cadre ; `vivant()` : l'écran est encore là ;
  * `apresEcriture()` : recompte et relecture du cadre.
+ * `unSeul` (carte d'un article, 07/12/2026) : un seul article, donc ni case à cocher ni « Préparer l'appel » ; `dessiner(lecture, { avant, apres })` pose `avant` dans la rangée du
+ * bouton et `apres` sous elle tant que l'encart est fermé.
  */
-export function creerEncartNegociation({ gestes, vivant = () => true, apresEcriture }) {
+export function creerEncartNegociation({ gestes, vivant = () => true, apresEcriture, unSeul = false }) {
   const element = h('div', { class: 'nf-contact', dataset: { role: 'contact-groupe' } });
   garderCurseur(element, vivant);
+  const idNote = `nf-note-globale-${++numeroEncart}`;
   let p = null; // la dernière lecture
+  let autour = {}; // `avant` et `apres` de la carte
   let ouvert = null; // null | { type: 'contact' | 'appel', phase, … }
 
   const fermer = () => { ouvert = null; peindre(); };
@@ -104,17 +110,27 @@ export function creerEncartNegociation({ gestes, vivant = () => true, apresEcrit
       return { ...a, agence, hausse };
     }))]);
     if (ouvert !== mien || !vivant()) return;
-    Object.assign(mien, { phase: 'texte', articles: lus, texte: texteContactGroupe(lus.map((a) => ({ ligne: ligneContact(a.ligne, a.d), hausse: a.hausse })), { entreprise }) });
+    Object.assign(mien, { phase: 'texte', articles: lus, entreprise, coches: new Set(lus.map((a) => a.id)) });
+    mien.texte = texteDe(mien);
     peindre();
   }
+
+  const cochesDe = (o) => o.articles.filter((a) => o.coches.has(a.id));
+  /** Le texte des seuls articles cochés ; aucun : vide. */
+  const texteDe = (o) => {
+    const choisis = cochesDe(o);
+    return choisis.length ? texteContactGroupe(choisis.map((a) => ({ ligne: ligneContact(a.ligne, a.d), hausse: a.hausse })), { entreprise: o.entreprise }) : '';
+  };
 
   async function fait() {
     const mien = ouvert;
     if (mien?.phase !== 'texte') return;
+    const choisis = cochesDe(mien);
+    if (!choisis.length) return;
     Object.assign(mien, { phase: 'envoi', bilan: '' });
     peindre();
-    const { reussis, refus } = await unParArticle(mien.articles, (a) => gestes.contacter(corpsContact(a.id)));
-    Object.assign(mien, { phase: reussis.length ? 'note' : 'texte', contactes: reussis, bilan: bilanEnvois(mien.articles.length, refus), refus: refus.length > 0 });
+    const { reussis, refus } = await unParArticle(choisis, (a) => gestes.contacter(corpsContact(a.id)));
+    Object.assign(mien, { phase: reussis.length ? 'note' : 'texte', contactes: reussis, bilan: bilanEnvois(choisis.length, refus), refus: refus.length > 0 });
     if (!vivant()) return;
     peindre();
     await apresEcriture();
@@ -144,11 +160,11 @@ export function creerEncartNegociation({ gestes, vivant = () => true, apresEcrit
     }
     if (o.phase === 'note' || o.phase === 'envoi-note') {
       const envoi = o.phase === 'envoi-note';
-      const champ = h('textarea', { class: 'champ', rows: 2, id: 'nf-note-globale', disabled: envoi, dataset: { champ: 'note-globale' } });
+      const champ = h('textarea', { class: 'champ', rows: 2, id: idNote, disabled: envoi, dataset: { champ: 'note-globale' } });
       champ.value = o.note;
       const enregistrer = bouton('bouton-principal', 'enregistrer-note-globale', TEXTES_ENCART.enregistrer, () => { void enregistrerNote(); }, { disabled: envoi || !o.note.trim() });
       champ.addEventListener('input', () => { o.note = champ.value; enregistrer.disabled = !champ.value.trim(); });
-      return [bilan, h('label', { class: 'nf-sous', for: 'nf-note-globale' }, TEXTES_ENCART.noteLibelle), champ,
+      return [bilan, h('label', { class: 'nf-sous', for: idNote }, unSeul ? TEXTES_ENCART.noteArticle : TEXTES_ENCART.noteLibelle), champ,
         h('div', { class: 'nf-encart-actions' }, bouton('bouton-secondaire', 'fermer-encart', TEXTES_ENCART.fermer, fermer, { disabled: envoi }), enregistrer)];
     }
     const envoi = o.phase === 'envoi';
@@ -156,16 +172,42 @@ export function creerEncartNegociation({ gestes, vivant = () => true, apresEcrit
     zone.value = o.texte;
     zone.addEventListener('input', () => { o.texte = zone.value; });
     const message = messageCopie();
+    const tete = enteteEncart(TEXTES_CONTACT.libelleTexte, () => o.texte, () => zone, message);
+    const copier = tete.querySelector('[data-action="copier-texte"]');
+    const valider = bouton('bouton-principal', 'contact-fait', '', () => { void fait(); });
+    /** Boutons selon les cases : « Copier » et « C'est fait » inactifs sans aucun article coché. */
+    const regler = () => {
+      const n = cochesDe(o).length;
+      valider.textContent = envoi ? TEXTES_ENCART.envoi : unSeul ? TEXTES_CONTACT.fait : libelleFait(n);
+      for (const b of [copier, valider]) {
+        b.disabled = envoi || n === 0;
+        b.title = n === 0 ? TEXTES_ENCART.aucunCoche : '';
+      }
+    };
+    regler();
+    const caseDe = (a) => {
+      const c = h('input', { type: 'checkbox', disabled: envoi, dataset: { role: 'case-article' } });
+      c.checked = o.coches.has(a.id);
+      c.addEventListener('change', () => {
+        if (c.checked) o.coches.add(a.id); else o.coches.delete(a.id);
+        o.texte = texteDe(o);
+        zone.value = o.texte;
+        zone.rows = lignesTexte(o.texte);
+        message.textContent = '';
+        regler();
+      });
+      return c;
+    };
     return [
-      enteteEncart(TEXTES_CONTACT.libelleTexte, () => o.texte, () => zone, message),
-      h('ul', { class: 'nf-encart-articles', dataset: { role: 'articles-contactes' } }, o.articles.map((a) => h('li', { dataset: { decision: a.id } }, h('b', {}, a.nom), ' · agence : ',
+      tete,
+      h('ul', { class: `nf-encart-articles${unSeul ? '' : ' nf-encart-coches'}`, dataset: { role: 'articles-contactes' } }, o.articles.map((a) => h('li', { dataset: { decision: a.id } },
+        unSeul ? h('b', {}, a.nom) : h('label', {}, caseDe(a), h('b', {}, a.nom)), ' · agence : ',
         a.agence?.texte ?? valeurManquante(a.agence?.raison ?? TEXTES_CONTACT.agenceIllisible, 'Agence'),
         a.d.etat === 'en_discussion' ? [' · Déjà contacté le ', jjmm(a.d.contacte_le) || valeurManquante('Date du contact non lue.', 'Date du contact')] : null))),
       zone, message,
       h('p', { class: 'ct-rien-envoye', role: 'note' }, TEXTES_CONTACT.rienEnvoye),
       bilan,
-      h('div', { class: 'nf-encart-actions' }, bouton('bouton-secondaire', 'annuler-contact', TEXTES_ENCART.annuler, fermer, { disabled: envoi }),
-        bouton('bouton-principal', 'contact-fait', envoi ? TEXTES_ENCART.envoi : TEXTES_CONTACT.fait, () => { void fait(); }, { disabled: envoi })),
+      h('div', { class: 'nf-encart-actions' }, bouton('bouton-secondaire', 'annuler-contact', TEXTES_ENCART.annuler, fermer, { disabled: envoi }), valider),
     ];
   }
 
@@ -204,12 +246,14 @@ export function creerEncartNegociation({ gestes, vivant = () => true, apresEcrit
     const contenu = ouvert ? (ouvert.type === 'contact' ? encartContact() : encartAppel()) : null;
     element.replaceChildren(
       h('div', { class: 'nf-contact-boutons' },
+        ...(autour.avant ?? []),
         bouton('bouton-principal', 'contacter-groupe', TEXTES_CONTACT.bouton, () => { void ouvrirContact(); }, { disabled: !contactables || ouvert?.type === 'contact', title: raison || null }),
-        bouton('bouton-secondaire', 'preparer-appel', TEXTES_ENCART.appel, () => { ouvert = { type: 'appel' }; peindre(); }, { disabled: sansArticle || ouvert !== null, title: sansArticle ? TEXTES_ENCART.aucunArticle : null }),
+        unSeul ? null : bouton('bouton-secondaire', 'preparer-appel', TEXTES_ENCART.appel, () => { ouvert = { type: 'appel' }; peindre(); }, { disabled: sansArticle || ouvert !== null, title: sansArticle ? TEXTES_ENCART.aucunArticle : null }),
         // Sans aucun article, la phrase du cadre juste au-dessus dit déjà la raison : elle n'est pas écrite deux fois.
         raison && !sansArticle ? h('span', { class: 'cs-note', dataset: { role: 'raison-contact' } }, raison) : null),
+      ...(ouvert ? [] : autour.apres ?? []),
       ...(contenu ? [h('div', { class: 'nf-encart', dataset: { role: `encart-${ouvert.type}`, phase: ouvert.phase ?? '' } }, contenu.filter(Boolean))] : []));
   }
 
-  return { dessiner: (lecture) => { p = lecture; peindre(); return element; } };
+  return { dessiner: (lecture, plus = {}) => { p = lecture; autour = plus; peindre(); return element; } };
 }

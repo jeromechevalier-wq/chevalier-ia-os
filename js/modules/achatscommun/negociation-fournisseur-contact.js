@@ -1,6 +1,6 @@
 // Code partagé des modules Achats (Négociations, PR 2b, 07/12/2026) : la PARTIE PURE de « Contacter le fournisseur » groupé et de « Préparer l'appel » (fiche du fournisseur).
 // Aucun DOM, aucun réseau, aucun calcul : le texte d'un article vient de `texteContact` (le même modèle que la fenêtre d'un seul article), les chiffres de l'appel de `modeleFournisseur`.
-import { texteContact } from './a-negocier.js';
+import { texteContact, TEXTES_CONTACT } from './a-negocier.js';
 import { libelleMoyenTexte, phraseLegende, phraseNegociees, TEXTES } from './negociation-fournisseur.js';
 
 export const TEXTES_ENCART = Object.freeze({
@@ -14,9 +14,14 @@ export const TEXTES_ENCART = Object.freeze({
   fermer: 'Fermer',
   envoi: 'Enregistrement…',
   noteLibelle: 'Note pour les articles contactés (facultative)',
+  noteArticle: 'Note pour cet article (facultative)',
   enregistrer: 'Enregistrer',
   aucunArticle: TEXTES.videANegocier,
+  aucunCoche: 'Coche au moins un article.',
 });
+
+/** « ✓ C'est fait, je l'ai contacté (2 articles) » : le nombre d'articles cochés. */
+export const libelleFait = (n) => `${TEXTES_CONTACT.fait} (${n} article${n > 1 ? 's' : ''})`;
 
 const QUESTION = 'Pouvons-nous en parler ?';
 
