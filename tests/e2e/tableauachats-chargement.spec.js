@@ -64,7 +64,8 @@ const attendreDemande = (page, vue) => expect.poll(() => tout(page, vue)).toBeGr
 const ROUTE_PRIX = 'tableauachats/tableau/hausses';
 const menuAchats = (page) => page.locator('.menu .menu-groupe[data-bloc="achats"]');
 const entree = (page, chemin) => page.locator(`.menu .menu-entree[data-chemin="${chemin}"]`);
-const compteurMenu = (page) => entree(page, ROUTE_PRIX).locator('[data-role="compteur-menu"]');
+const MENU_PRIX = 'tableauachats/prix-en-hausse'; // l'entrée de menu « Prix en hausse » porte le chiffre (07/12/2026)
+const compteurMenu = (page) => entree(page, MENU_PRIX).locator('[data-role="compteur-menu"]');
 const panneauPrix = (page) => page.locator('.ta-grille[data-onglet="prix"]');
 const onglet = (page, cle) => page.locator(`.ta-onglets [data-onglet="${cle}"]`);
 async function ouvrir(page, route) {
@@ -87,7 +88,7 @@ test('P3.5a rechargement sur tableau/hausses : le menu dit le même nombre que l
   await ouvrir(page, ROUTE_PRIX);
   await expect(page.locator('[data-role="a-traiter"]')).toHaveText('À décider2');
   await expect(compteurMenu(page)).toHaveText(/^2/);
-  await expect(entree(page, ROUTE_PRIX)).toHaveAttribute('data-compteur', '2');
+  await expect(entree(page, MENU_PRIX)).toHaveAttribute('data-compteur', '2');
   expect(await compteurs(page, 'v_hausses_a_traiter')).toBe(0);
   await page.reload();
   await expect(page.locator('[data-role="a-traiter"]')).toHaveText('À décider2');

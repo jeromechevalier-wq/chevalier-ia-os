@@ -87,7 +87,7 @@ test('N20 menu « Vue ▾ » : ordre des 5 vues, le chiffre de la vue est celui 
   await expect(phrase(page)).toContainText('2 articles fournisseurs dans 2 articles internes');
   expect(await hash(page)).toBe(`#/${ADRESSE}`);
   await expect(entreeAllumee(page)).toHaveCount(1);
-  await expect(entreeAllumee(page)).toHaveAttribute('data-chemin', 'tableauachats/tableau/hausses');
+  await expect(entreeAllumee(page)).toHaveAttribute('data-chemin', 'tableauachats/tableau'); // l'onglet du tableau de bord (le menu « Prix en hausse » a sa propre liste)
 });
 
 test('N20 vue vide : « Aucune négociation en cours. »', async ({ page }) => {

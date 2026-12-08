@@ -19,7 +19,7 @@ import { phraseBulle } from '../achatscommun/donnee-manquante.js';
 export const TITRE = 'Négociations';
 export const EXPLICATION = 'Toutes tes négociations de prix : à négocier, en négociation ou terminé. Une négociation naît du bouton « À négocier » d’une facture plus chère que le prix de référence, ou d’une carte de Prix et hausses.';
 export const ROUTE_NEGOCIATIONS = 'tableauachats/negociations';
-export const ROUTE_HAUSSES = 'tableauachats/tableau/hausses';
+export const ROUTE_HAUSSES = 'tableauachats/prix-en-hausse';
 /** Le texte des lignes de plus de 3 lignes (affichage seulement : le texte entier reste dans la base et l'export). */
 export const LIGNES_AFFICHEES = 3;
 
@@ -27,7 +27,7 @@ export const LIGNES_AFFICHEES = 3;
 export const TEXTES = Object.freeze({
   chargement: 'Lecture des négociations…',
   vide: 'Aucune négociation pour l’instant.',
-  videAide: 'Pour en commencer une : menu « Hausses de prix », puis sur la carte d’un article en hausse, clique « À négocier ». Une négociation naît aussi du bouton « À négocier » d’une facture plus chère que le prix de référence.',
+  videAide: 'Pour en commencer une : menu « Prix en hausse », ouvre un article en hausse, puis, clique « À négocier ». Une négociation naît aussi du bouton « À négocier » d’une facture plus chère que le prix de référence.',
   videBouton: 'Ouvrir les hausses de prix',
   rienEnCours: 'Aucune négociation en cours.',
   decisionDepuisCarte: 'Ligne ouverte depuis Prix et hausses.',

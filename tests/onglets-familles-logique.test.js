@@ -21,7 +21,7 @@ const ENTREES = [
   { chemin: 'crm/accueil', libelle: 'Accueil' },
   { chemin: 'devis/liste', libelle: 'Devis' },
   { chemin: 'achatsfactures/liste/a-examiner', libelle: 'Nouvelles factures' },
-  { chemin: 'tableauachats/tableau/hausses', libelle: 'Hausses de prix' },
+  { chemin: 'tableauachats/prix-en-hausse', libelle: 'Prix en hausse' },
   { chemin: 'tableauachats/negociations', libelle: 'Négociations' },
   { chemin: 'achatsarticles/liste/suggestions', libelle: 'Articles à rapprocher' },
   { chemin: 'achatsfournisseurs/liste', libelle: 'Fournisseurs', prefixe: 'achatsfournisseurs' },
@@ -179,7 +179,7 @@ describe('5 « Tout fermer »', () => {
 });
 
 describe('6 rien d’ouvert : barre vide', () => {
-  test('6 l’accueil (logo) et les pages hors famille (Devis, Réglages, Hausses de prix, Négociations, Pilotage) n’ont aucune famille : aucune barre, aucun onglet « Accueil »', () => {
+  test('6 l’accueil (logo) et les pages hors famille (Devis, Réglages, Prix en hausse, Négociations, Pilotage) n’ont aucune famille : aucune barre, aucun onglet « Accueil »', () => {
     for (const route of [ACCUEIL, 'devis/liste', 'reglages', 'tableauachats/tableau/hausses', 'tableauachats/negociations', 'pilotage/tableau', '']) assert.equal(familleDePage(route, ACCUEIL), null, route);
     const m = creerMagasinPostes();
     aller(m, 'achatschantiers/chantier/c1');

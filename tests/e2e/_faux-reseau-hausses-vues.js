@@ -151,6 +151,8 @@ export async function poserBase(page, modes = {}) {
           const lk = (vue === 'v_hausses_calcul_surcout' ? k.lignes : k.detail) ?? [];
           return rep(200, lk, { 'Content-Range': lk.length ? `0-${lk.length - 1}/${lk.length}` : '*/0' });
         }
+        // `tables` : des tables entières données par un test (la fiche d'un article, « Prix en hausse »).
+        if (window.__mode.tables?.[vue]) { const t = window.__mode.tables[vue].slice(debut, debut + lot); return rep(200, t, { 'Content-Range': t.length ? `${debut}-${debut + t.length - 1}/${window.__mode.tables[vue].length}` : `*/${window.__mode.tables[vue].length}` }); }
         const enPlus = vue === 'v_td_prix_lignes' ? window.__mode.lignesEnPlus : vue === 'v_td_prix_evolution' ? window.__mode.evolutionEnPlus : null;
         const lignes = enPlus ? [...donnees[vue], ...enPlus] : donnees[vue];
         if (!lignes) return rep(404, { message: 'inconnu' });

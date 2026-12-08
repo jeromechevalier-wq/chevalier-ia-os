@@ -187,7 +187,7 @@ const texteVisible = async (loc) => (await loc.innerText()).replace(/[  ]/g, ' '
 
 const propre = async (loc) => (await loc.innerText()).replace(/[  ]/g, ' ').replace(/\s+/g, ' ').trim();
 
-test('N1 menu : « Négociations » juste sous « Hausses de prix », nombre jaune des fournisseurs avec une négociation en cours (2), visible menu replié ET menu élargi, le clic ouvre l\'écran et allume l\'entrée', async ({ page }, info) => {
+test('N1 menu : « Négociations » juste sous « Prix en hausse », nombre jaune des fournisseurs avec une négociation en cours (2), visible menu replié ET menu élargi, le clic ouvre l\'écran et allume l\'entrée', async ({ page }, info) => {
   await poserBase(page, { aTraiter: 4, menuADecider: true });
   await connecter(page, undefined, { route: 'tableauachats/tableau' });
   const entree = page.locator('.menu .menu-entree[data-chemin="achatsfournisseurs/liste/negociations"]'); // le nombre jaune (06/12/2026 : l'entrée « Négociations » ouvre la liste des fournisseurs)
@@ -202,7 +202,7 @@ test('N1 menu : « Négociations » juste sous « Hausses de prix », nombre jau
   await capturer(page, info, 'N1-menu-replie');
   await elargirMenu(page);
   const entrees = page.locator('.menu .menu-entree > .menu-texte');
-  await expect(entrees.filter({ hasText: /^(Hausses de prix|Négociations|Négociations \(ancien écran\))$/ })).toHaveText(['Hausses de prix', 'Négociations', 'Négociations (ancien écran)']);
+  await expect(entrees.filter({ hasText: /^(Prix en hausse|Négociations|Négociations \(ancien écran\))$/ })).toHaveText(['Prix en hausse', 'Négociations', 'Négociations (ancien écran)']);
   await expect(entree.locator('[data-role="compteur-menu"]')).toContainText('2');
   await expect(page.locator('.menu .menu-entree[data-chemin="achatsarticles/liste"]')).toBeVisible();
   await capturer(page, info, 'N1-menu-elargi');

@@ -26,6 +26,7 @@ import { moisLibelle, phraseCalcul, lireCalcul } from '../achatscommun/calcul-su
 import { calculsDuGroupe, villesParArticle } from './association.js';
 import { resumeGroupe } from './surcout-groupe.js';
 import { libelleAchete, periodeAchats } from '../achatscommun/periode.js';
+import { chargeurDecisionFiche } from '../achatscommun/periode-base.js';
 import { posteDeArticle, posteDeArticleSeul, titreSousLu } from '../achatscommun/onglet-article-liens.js';
 import { ongletsPossibles, prixEtHaussesPossible } from '../achatscommun/onglets-possibles.js';
 import { lireDonnees, lireLignesFiche, lireSurcoutsArticles, dictionnaireNomsCourts } from './donnees.js';
@@ -101,6 +102,44 @@ function monter(conteneur, { refId, articleId = null, poste = null, mode, charge
   let contenuCmp = null;
   let nomPose = null;
   let courbe = null;
+  let zoneDecision = null; // { cle, element } : la décision sur le prix, gardée d'un redessin à l'autre tant que les articles de la fiche ne changent pas
+  /** « Accepter le nouveau prix », « À négocier », « Contacter le fournisseur » : la zone du module « Prix et hausses » (achatscommun/periode-base.js) ; rien sans ce module. */
+  function blocDecision(membres) {
+    const charger = chargeurDecisionFiche();
+    if (!charger || !prixEtHaussesPossible()) return null;
+    const bloc = creerBlocRepliable({ ecran: mode === 'fiche' ? ECRAN_FICHE_ARTICLE : ECRAN_ARTICLE_LU, cle: 'decision', titre: 'Décision sur le prix', ouvertParDefaut: true, role: 'bloc-decision', classe: 'ff-bloc' });
+    const cle = membres.map((m) => m.id).join('|');
+    if (zoneDecision?.cle !== cle) {
+      const element = h('div', {}, h('p', { class: 'aide', role: 'status' }, TEXTE_CHARGEMENT));
+      zoneDecision = { cle, element };
+      charger().then(({ zoneDecisionFiche }) => {
+        if (!vivant || zoneDecision?.element !== element) return;
+        element.replaceChildren(zoneDecisionFiche({ surChange: () => { void chargerEtats(); },
+          membres: membres.map((m) => ({ id: m.id, fournisseurId: m.fournisseurId, entete: h('h4', {}, pastilleLettre(m.lettre, m.rang), ' ', m.fournisseurAffiche ?? m.fournisseur, h('span', { class: 'aide' }, ` · ${m.designation}`)) })) }));
+      }).catch((e) => { console.warn('Fiche article : décision non chargée', e?.message); element.replaceChildren(h('p', { class: 'aide', role: 'alert' }, 'La décision sur le prix n’a pas pu être chargée.')); });
+    }
+    bloc.mettre({ corps: zoneDecision.element });
+    return bloc.element;
+  }
+  /** « Détail des achats » de tous les fournisseurs de l'article interne : la lettre, la date, la facture (un clic l'ouvre en sous-onglet). */
+  function blocAchats() {
+    const bloc = creerBlocRepliable({ ecran: ECRAN_FICHE_ARTICLE, cle: 'achats', titre: 'Détail des achats', ouvertParDefaut: true, role: 'bloc-achats', classe: 'ff-bloc' });
+    if (lu.lignes === null) { bloc.mettre({ resume: valeurManquante(BULLES.achatsNonLus, 'Factures'), corps: h('p', { class: 'aide', role: 'status' }, 'Les achats n’ont pas pu être lus.') }); return bloc.element; }
+    const lignes = modele.membres.flatMap((m) => lignesDeLu(lu.lignes, m.id).map((l) => ({ ...l, m }))).sort((a, b) => b.date.localeCompare(a.date) || String(a.id).localeCompare(String(b.id)));
+    if (!lignes.length) { bloc.mettre({ corps: h('p', { class: 'aide' }, valeurManquante(BULLES.depense, 'Factures'), ' Aucun achat de cet article.') }); return bloc.element; }
+    const ouvrable = sousOngletsPossibles();
+    bloc.mettre({ resume: String(lignes.length), corps: h('div', { class: 'zone-tableau' }, h('table', { class: 'tableau fa-table', dataset: { role: 'achats-article-interne' } },
+      h('thead', {}, h('tr', {}, h('th', { scope: 'col' }, 'Art.'), h('th', { scope: 'col' }, 'Date'), h('th', { scope: 'col' }, 'Facture'), h('th', { scope: 'col', class: 'montant' }, 'Qté'), h('th', { scope: 'col' }, 'Chantier'), h('th', { scope: 'col', class: 'montant' }, 'Prix HT'))),
+      h('tbody', {}, lignes.map((l) => {
+        const ouvrir = ouvrable && l.facture ? () => ouvrirDansOnglet({ facture: l.facture }) : null;
+        return h('tr', { class: 'ligne-liste', dataset: { ligne: l.id, facture: l.facture ?? '' }, ...(ouvrir ? { tabIndex: 0, 'aria-label': `Ouvrir la facture ${l.numero || ''}`.trim(), onclick: surLigne(ouvrir), onkeydown: surLigne(ouvrir) } : {}) },
+          h('td', {}, pastilleLettre(l.m.lettre, l.m.rang)), h('td', {}, dateFr(l.date)), h('td', {}, l.numero || valeurManquante('Numéro non lu sur la facture.', 'Numéro')),
+          h('td', { class: 'montant' }, l.quantite > 0 ? `${nombreFr(l.quantite, 3)}${l.unite ? ` ${l.unite}` : ''}` : valeurManquante(BULLES.quantite, 'Quantité')),
+          h('td', {}, l.chantier || valeurManquante(BULLES.chantier, 'Chantier')),
+          h('td', { class: 'montant' }, l.prix === null ? valeurManquante(BULLES.prixSansQuantite, 'Prix') : prixAvecUnite(l.prix, l.unite, { libelle: 'Prix' })));
+      })))) });
+    return bloc.element;
+  }
   const corps = h('div', { class: mode === 'fiche' ? 'fiche-article' : 'fiche-article article-lu', dataset: { role: mode === 'fiche' ? 'fiche-article-corps' : 'article-lu-corps' } });
   conteneur.replaceChildren(h('div', { class: 'page page-fiche-article', dataset: { role: mode === 'fiche' ? 'onglet-article' : mode === 'seul' ? 'onglet-article-seul' : 'onglet-article-lu', module: 'achats' } }, corps));
   const sousOngletsPossibles = () => Boolean(poste?.ouvrirOnglet) && ongletsPossibles();
@@ -301,6 +340,7 @@ function monter(conteneur, { refId, articleId = null, poste = null, mode, charge
         droite: [blocCourbe.element],
       },
     });
+    fiche.element.append(...[blocDecision(modele.membres), blocAchats()].filter(Boolean)); // pleine largeur, SOUS les deux colonnes
     remplir(corps, fiche.element);
     if (lu.lignes === null) courbe.erreur(); else courbe.dessiner(modele.series, []);
     nommer(modele.nom);
@@ -464,7 +504,7 @@ function monter(conteneur, { refId, articleId = null, poste = null, mode, charge
         bandeau: seul ? blocRefus(m) : null, gauche: [resume.element], droite: [blocCourbe.element, zonePremierDernier],
       },
     });
-    fiche.element.append(factures.element); // pleine largeur, SOUS les deux colonnes
+    fiche.element.append(...[blocDecision([m]), factures.element].filter(Boolean)); // pleine largeur, SOUS les deux colonnes
     remplir(corps, fiche.element);
     if (lu.lignes === null) courbe.erreur(); else if (!melange) courbe.dessiner(chiffres.series, []);
     if (seul) nommer(modele.nom);

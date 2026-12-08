@@ -122,3 +122,9 @@ export async function reglerPeriodeAchats(mois) {
   await a.actionsBase().appelerActionMetier('regler_periode_achats', { periode_mois: mois });
   return poserPeriodeAchats(mois);
 }
+
+// La zone de décision sur le prix (« Accepter le nouveau prix », « À négocier », « Contacter le fournisseur ») montrée sur la fiche d'un article (module Articles).
+// Un module Achats n'en importe pas un autre : le module qui sait décider (tableauachats) pose ici son chargeur, la fiche le lit. Sans ce module : aucune zone.
+let chargeurDecision = null;
+export const fournirDecisionFiche = (f) => { chargeurDecision = typeof f === 'function' ? f : null; };
+export const chargeurDecisionFiche = () => chargeurDecision;
