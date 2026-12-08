@@ -218,7 +218,7 @@ Cette fiche reprend, en plus court et vérifiée contre le code, la spec « À n
 - il ne bloque pas une facture ;
 - l'écran de la note de suivi n'existe pas encore (la base, la porte et l'assistant l'ont) ;
 - une fois la facture acceptée, l'article revient dans « Prix et hausses » s'il y est en hausse sur la période (limite connue, voir `.github/A-FAIRE.md`) ;
-- le ménage de l'ancien code de contestation est reporté après l'essai réel (`.github/A-FAIRE.md`) ;
+- le ménage de l'ancien code de contestation (PR 4) retire le code prouvé mort ; le reste (portes de la base, sauvegardes « Contestations », constantes d'états) est gardé et listé dans `.github/A-FAIRE.md` ;
 - aucune donnée n'a été convertie : les décisions déjà prises restent lisibles telles quelles ;
 - chez les clients : comme le reste des modules Achats, tant que la porte de la base n'est pas ouverte, le module n'existe que dans l'espace pilote.
 
