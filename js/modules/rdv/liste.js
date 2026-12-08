@@ -90,7 +90,7 @@ export function rendreListeRdv(conteneur, { archives: surArchives = false } = {}
 
   const filtres = boutonFiltresCommun({ auClic: async () => {
     const r = await fenetreFiltres({
-      controles: [{ cle: 'etats', libelle: 'État', type: 'cases', options: R.ETATS.map((e) => ({ valeur: e, libelle: nomEtat(e) })) }, controleTests()],
+      controles: [{ cle: 'etats', libelle: 'État', type: 'cases', options: R.ETATS.map((e) => ({ valeur: e, libelle: nomEtat(e) })) }, ...controleTests(D.etat.rendezVous, criteres.tests)],
       criteres, effacer: () => ({ ...R.criteresVides(), recherche: criteres.recherche }),
     });
     if (r) majCriteres({ ...criteres, ...r });

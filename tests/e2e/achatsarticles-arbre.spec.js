@@ -47,7 +47,7 @@ test('1 un article interne de 2 = une seule ligne repliée : « 2 fournisseurs �
   await expect(r1.locator('td[data-libelle="Fournisseurs"]')).toHaveText('2 fournisseurs');
   await expect(r1.locator('td[data-libelle="Fournisseurs"]')).toHaveAttribute('title', 'Bois du Sud, Fer et Fils');
   expect(espaces(await r1.locator('.texte-achete').innerText())).toBe('1 600,00 €');
-  expect(espaces(await r1.locator('[data-role="prix-association"]').innerText())).toBe('10,00 € – 12,00 € par u');
+  expect(espaces(await r1.locator('[data-role="prix-association"]').innerText())).toBe('10,00 € – 12,00 € / unité');
   await expect(r1.locator('.pastille-rapprochement')).toHaveText('Article interne · 2');
   await expect(article(page, 'a1')).toHaveCount(0);
   await expect(article(page, 'a2')).toHaveCount(0);
@@ -202,11 +202,11 @@ test('cas d’erreur : surcoûts illisibles : le bandeau, « – ⓘ » partout,
   await capturer(page, 'E-surcouts-illisibles');
 });
 
-test('classes mélangées : « Poids € : A » de départ montre l’article interne entier, la classe B grisée « hors filtre » ; le cocher la montre ; l’export ne la prend pas', async ({ page }) => {
+test('classes mélangées : « Poids : Fort » de départ montre l’article interne entier, la classe B grisée « hors filtre » ; le cocher la montre ; l’export ne la prend pas', async ({ page }) => {
   const tables = TABLES();
   tables.v_td_articles_poids.find((p) => p.article_fournisseur_id === 'a2').poids = 'B';
   await ouvrir(page, { tables });
-  await expect(page.locator('[data-filtre="poids"], .filtre-rapide, button', { hasText: 'Poids € : A' }).first()).toBeVisible();
+  await expect(page.locator('[data-filtre="poids"], .filtre-rapide, button', { hasText: 'Poids : Fort' }).first()).toBeVisible();
   await expect(article(page, 'a2')).toHaveCount(0); // replié
   await groupe(page, 'r1').locator('input[type=checkbox]').check();
   await expect(article(page, 'a2')).toBeVisible(); // jamais cochée sans être vue
@@ -238,3 +238,14 @@ test('« Rapprochés » : le filtre « Prix » porte sur le prix affiché (ramen
   await expect(article(page, 'a2').locator('[data-role="prix-facture"]')).toContainText('12,00');
   await expect(article(page, 'a2').locator('[data-role="moins-cher"]')).toHaveCount(1);
 });
+
+test('U6 un prix dit son unité : « 10,00 € / unité » sur un article validé', async ({ page }) => {
+  await ouvrir(page);
+  await triangle(page, 'r1').click();
+  const prixA1 = article(page, 'a1').locator('[data-role="prix-article"]');
+  await expect(prixA1).toBeVisible();
+  expect(espaces(await prixA1.innerText())).toContain('10,00 € / unité');
+  await expect(prixA1.locator('[data-role="prix-unite"]').first()).toBeVisible();
+  await capturer(page, 'U6-prix-unite');
+});
+

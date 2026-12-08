@@ -28,7 +28,7 @@ const onglet = (page, cle) => page.locator(`.ta-onglets [data-onglet="${cle}"]`)
 const requetesVues = (page) => page.evaluate(() => [...new Set(window.__requetes.map((r) => r.chemin))].sort());
 const compteurMenu = (page) => entree(page, MENU_HAUSSES).locator('[data-role="compteur-menu"]');
 const chiffreMenu = (page, n) => expect(compteurMenu(page)).toHaveText(new RegExp(`^${n}${n} `));
-const T_A_TRAITER = 'trié par Dépense ↓ · vue : hausses à décider (Poids € A, sans décision à jour)';
+const T_A_TRAITER = 'trié par Dépense ↓ · vue : hausses à décider (poids fort, sans décision à jour)';
 const T_TOUS = 'trié par Dépense ↓ · vue : tous les prix';
 
 async function clicMenu(page, chemin) {

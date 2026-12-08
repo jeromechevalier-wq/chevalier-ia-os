@@ -6,7 +6,7 @@ import { aTraiter } from './hausses-logique.js';
 import { MOTS_ETATS, CLASSES_ETATS, ORDRE_ETATS, etatsDesArticles, etatLigne, detailEtats, TITRE_COLONNE_ETAT } from './etat-articles.js';
 import { TEXTES as TEXTES_NEGOCIATIONS } from './negociations-logique.js';
 import { FILTRES_ETAT } from './prix.js';
-import { construirePhrase, BULLE_LISTE_INCOMPLETE, BULLE_VUE_ILLISIBLE, MOTS_EFFACER } from '../achatscommun/vues-communes.js';
+import { construirePhrase, BULLE_LISTE_INCOMPLETE, BULLE_VUE_ILLISIBLE, MOTS_EFFACER, MOTS_POIDS } from '../achatscommun/vues-communes.js';
 
 export { BULLE_LISTE_INCOMPLETE, BULLE_VUE_ILLISIBLE, MOTS_EFFACER };
 
@@ -29,7 +29,7 @@ const vue = (v) => Object.freeze({ ...v, criteres: Object.freeze({ ...v.criteres
 
 /** Les 5 vues fournies (06/12/2026 : « En discussion » n'est plus une pastille mais une vue ; « Négociations » = « À négocier » + « En discussion »), dans l'ordre du bouton « Vue ▾ ». `tri: null` = le tri de la personne ; `compteur` : seulement « À décider » (D9), la clé du chiffre du menu « Hausses de prix ». */
 export const VUES_HAUSSES = Object.freeze([
-  vue({ id: 'a-traiter', nom: MOTS_ETATS.a_traiter, libelleMenu: 'Hausses de prix', typeListe: TYPE_LISTE_HAUSSES, origine: 'fournie', criteres: { etat: 'a_traiter', texte: 'hausses à décider (Poids € A, sans décision à jour)' }, tri: null, compteur: { cle: CLE_COMPTEUR_HAUSSES }, texteVide: TEXTES_VIDE_VUE['a-traiter'] }),
+  vue({ id: 'a-traiter', nom: MOTS_ETATS.a_traiter, libelleMenu: 'Hausses de prix', typeListe: TYPE_LISTE_HAUSSES, origine: 'fournie', criteres: { etat: 'a_traiter', texte: 'hausses à décider (poids fort, sans décision à jour)' }, tri: null, compteur: { cle: CLE_COMPTEUR_HAUSSES }, texteVide: TEXTES_VIDE_VUE['a-traiter'] }),
   // `libelleMenu: null` : l'entrée « Négociations » du menu ouvre la liste des fournisseurs, pas cette vue.
   vue({ id: 'negociations', nom: 'Négociations', libelleMenu: null, typeListe: TYPE_LISTE_HAUSSES, origine: 'fournie', criteres: { etats: ETAPES_NEGOCIATION, texte: 'négociations à traiter (fournisseur pas encore contacté, ou contacté et réponse attendue)' }, tri: null, compteur: null, texteVide: TEXTES_VIDE_VUE.negociations,
     // « État » (l'étape de chaque ligne) est ajoutée à un ancien choix de colonnes qui ne l'avait pas ; elle reste masquable.
@@ -106,7 +106,7 @@ export function filtresAjoutesEnListe(f = {}) {
   const fournisseurs = Array.isArray(f.fournisseurs) ? f.fournisseurs : [];
   const poids = Array.isArray(f.poids) ? f.poids : [];
   if (fournisseurs.length) liste.push({ texte: `Fournisseur = ${fournisseurs.join(', ')}`, cle: 'fournisseur', valeur: null });
-  if (poids.length) liste.push({ texte: `Poids € = ${poids.join(', ')}`, cle: 'poids', valeur: null });
+  if (poids.length) liste.push({ texte: `Poids = ${poids.map((c) => MOTS_POIDS[c] ?? c).join(', ')}`, cle: 'poids', valeur: null });
   const mot = FILTRES_ETAT.find((e) => e.id === f.etat)?.libelle;
   if (mot) liste.push({ texte: mot, cle: 'etat', valeur: f.etat });
   if (f.hausses === true) liste.push({ texte: 'Hausses seulement', cle: 'hausses', valeur: null });

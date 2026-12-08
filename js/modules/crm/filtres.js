@@ -13,11 +13,12 @@ function unique(valeurs) {
   return [...new Set(valeurs.filter(Boolean))].sort((a, b) => a.localeCompare(b, 'fr'));
 }
 
-/** Groupe « Tests » de la fenêtre « Filtres », le même pour les cinq listes qui portent le repère `test` (Personnes, Organisations, Affaires, Projets, Devis). */
-export const controleTests = () => ({ cle: 'tests', libelle: 'Tests', type: 'choix', options: L.OPTIONS_FILTRE_TESTS.map((o) => ({ valeur: o.valeur, libelle: o.libelle })) });
+/** Groupe « Tests » de la fenêtre « Filtres », le même pour les listes qui portent le repère `test` : [le contrôle], ou [] s'il n'y a rien à filtrer (voir proposerFiltreTests). */
+export const controleTests = (liste, mode, defaut) => (L.proposerFiltreTests(liste, mode, defaut)
+  ? [{ cle: 'tests', libelle: 'Tests', type: 'choix', options: L.OPTIONS_FILTRE_TESTS.map((o) => ({ valeur: o.valeur, libelle: o.libelle })) }] : []);
 
 /** Contrôles de la fenêtre de filtres, selon la liste. */
-function controles(liste) {
+function controles(liste, modeTests) {
   const cases = (cle, libelle, options) => ({ cle, libelle, type: 'cases', options });
   const oui = (cle, libelle) => ({ cle, libelle, type: 'oui' });
   const etiquettes = D.etat.etiquettes.map((e) => ({ valeur: e.id, libelle: e.nom }));
@@ -32,7 +33,7 @@ function controles(liste) {
       ...(noyau ? [] : [cases('sources', 'Source', sources.map((s) => ({ valeur: s, libelle: s })))]),
       cases('villes', 'Ville', villes(D.etat.personnes.map((p) => p.ville))),
       oui('archives', 'Archivées seulement'),
-      controleTests(),
+      ...controleTests(D.etat.personnes, modeTests),
     ];
   }
   if (liste === 'organisations') {
@@ -41,7 +42,7 @@ function controles(liste) {
       cases('secteurs', 'Secteur', unique([...D.etat.secteurs, ...D.etat.organisations.map((o) => o.secteur)]).map((v) => ({ valeur: v, libelle: v }))),
       cases('villes', 'Ville', villes(D.etat.organisations.map((o) => o.ville))),
       oui('archives', 'Archivées seulement'),
-      controleTests(),
+      ...controleTests(D.etat.organisations, modeTests),
     ];
   }
   return [
@@ -53,7 +54,7 @@ function controles(liste) {
     oui('enRetard', 'En retard'),
     oui('sansAction', 'Sans action prévue'),
     oui('semaine', 'À relancer cette semaine'),
-    controleTests(),
+    ...controleTests(D.etat.affaires, modeTests),
   ];
 }
 
@@ -181,7 +182,7 @@ function brancherEnregistrer(enregistrer, corps, courant) {
 function ouvrirFenetreFiltres(liste, criteres, enregistrer = null) {
   const c = L.criteresComplets(liste, criteres);
   if (liste !== 'affaires') c.villes = [...new Set((c.villes || []).map(L.cleVille))]; // les cases Ville portent la clé normalisée (une ancienne valeur « Manosque » coche la case « manosque »)
-  return fenetreFiltres({ controles: controles(liste), criteres: c, effacer: () => ({ ...L.criteresComplets(liste, { recherche: c.recherche }) }), enregistrer });
+  return fenetreFiltres({ controles: controles(liste, c.tests), criteres: c, effacer: () => ({ ...L.criteresComplets(liste, { recherche: c.recherche }) }), enregistrer });
 }
 
 /**

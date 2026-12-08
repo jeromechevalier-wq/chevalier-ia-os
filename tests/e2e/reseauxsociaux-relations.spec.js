@@ -201,6 +201,14 @@ test('F6 une personne archivée ou de test n’est pas affichée (sauf filtre «
   await capture(page, 'F6-tests');
 });
 
+test('F6b sans aucune personne de test, la fenêtre « Filtres » n’a pas le choix « Tests »', async ({ page }) => {
+  await jeuDeSix();
+  await ouvrir(page);
+  await page.locator('[data-action="filtres"]').click();
+  await expect(page.locator('.voile-dialogue input[data-cle="aRelancer"]')).toBeVisible();
+  await expect(page.locator('.voile-dialogue select[data-cle="tests"]')).toHaveCount(0);
+});
+
 test('F7 quatre colonnes au plus ; sur téléphone elles défilent horizontalement (accrochage) sans barre horizontale de page', async ({ page }) => {
   await jeuDeSix();
   await ouvrir(page);

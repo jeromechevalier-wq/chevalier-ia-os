@@ -46,7 +46,7 @@ const ROBOT = Object.freeze({ voie: 'robot_lecture', utilisateur: UTILISATEUR_RO
 export const LECTURES_PAR_PASSAGE = 10;
 /** Nombre d'essais au plus par scan (7b.15 bis). */
 export const ESSAIS_MAX = 3;
-/** Une « lecture commencée » de moins de 8 minutes est en cours : on ne fait pas l'essai suivant (plus long que la plus longue lecture possible : contrôle 10 s + PDF 20 s + 120 s + 200 s = 5 min 50). */
+/** Une « lecture commencée » de moins de 8 minutes est en cours : on ne fait pas l'essai suivant (plus long que la plus longue lecture possible : contrôle 10 s + PDF 20 s + 120 s + 200 s + annuaire 21 s = 6 min 11). */
 export const DELAI_ESSAI_MINUTES = 8;
 /** Attente après l'essai 1, 2 puis 3 (en minutes) : une panne d'IA de quelques heures ne ferme pas la fiche en erreur (3 essais au plus, borne de la base). */
 export const ATTENTES_ESSAIS_MINUTES = Object.freeze([DELAI_ESSAI_MINUTES, 60, 360]);
@@ -60,6 +60,7 @@ export const BUDGET_ROUTINE_MS = 120_000;
  * Écran (lancement juste après « Valider » d'un courrier) : inchangé, la requête dure 120 s au plus.
  */
 export const DELAIS_IA_ROUTINE = Object.freeze({ controle: 10_000, principal: 120_000, secours: 200_000, seul: 300_000 });
+export const ANNUAIRE_ECRAN = Object.freeze({ essais: 1, delaiMs: 4_000 });
 export const DELAIS_IA_ECRAN = Object.freeze({ controle: 5_000, principal: 35_000, secours: 55_000, seul: 90_000 });
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const objetSimple = (v) => v !== null && typeof v === 'object' && !Array.isArray(v) && !Buffer.isBuffer(v);
@@ -209,17 +210,24 @@ export function creerServiceLecture({
   }
 
   /**
-   * L'annuaire officiel (le contrôle « SIRET du fournisseur » le lit dans `extraction.annuaire`) : après la lecture, hors de toute transaction, une fois par numéro. Délai court (4 s) ;
-   * une panne se range « non disponible » (contrôle « non contrôlé ») : elle ne bloque rien et n'use aucun essai.
+   * L'annuaire officiel (le contrôle « SIRET du fournisseur » le lit dans `extraction.annuaire`) : après la lecture, hors de toute transaction, une fois par numéro. La routine laisse les délais de l'annuaire
+   * (10 s, deux essais) ; l'action de l'écran, tenue par les 120 s de la porte, n'en fait qu'un de 4 s. Après un premier échec, les autres numéros du PDF ne sont pas appelés (borne le temps).
+   * Une panne se range « non disponible » (contrôle « non contrôlé ») : elle ne bloque rien et n'use aucun essai.
    */
-  async function ajouterAnnuaire(lu) {
+  async function ajouterAnnuaire(lu, declencheur) {
     if (!lu.ok || typeof chercherEntreprise !== 'function') return;
     const vus = new Map();
+    const limites = declencheur === 'manuel' ? ANNUAIRE_ECRAN : undefined;
+    let enPanne = false;
     for (const { scan: s } of [lu, ...(lu.autres ?? [])]) {
       const f = s.extraction.fournisseur;
       const numero = f?.siret ?? f?.siren;
       if (!numero) continue;
-      if (!vus.has(numero)) vus.set(numero, await Promise.resolve().then(() => chercherEntreprise(numero)).catch(() => null));
+      if (!vus.has(numero)) {
+        const reponse = enPanne ? null : await Promise.resolve().then(() => chercherEntreprise(numero, limites)).catch(() => null);
+        enPanne = !reponse?.disponible;
+        vus.set(numero, reponse);
+      }
       const r = vus.get(numero);
       s.extraction.annuaire = r?.disponible
         ? { interroge: true, disponible: true, trouve: r.trouve === true, actif: r.actif ?? null, denomination: r.nom ?? null }
@@ -308,7 +316,7 @@ export function creerServiceLecture({
     if (r.etat !== 'reserve') return { resultat: r.etat };
     if (r.decidee) {
       const lu = (await lireSansIA(config, scan))?.lu;
-      if (lu?.ok && lu.autres?.length) { await ajouterAnnuaire(lu); await ecrire(config, scan, r.essai, lu, declencheur); }
+      if (lu?.ok && lu.autres?.length) { await ajouterAnnuaire(lu, declencheur); await ecrire(config, scan, r.essai, lu, declencheur); }
       return { resultat: 'decidee' };
     }
     // 2. Hors de toute transaction : le fichier, puis l'IA.
@@ -330,7 +338,7 @@ export function creerServiceLecture({
       await noterCouts(config, scan, r.essai, e.appels.slice(notes), declencheur, null);
       return { resultat: 'a_reessayer', statut: e.statut ?? null };
     }
-    await ajouterAnnuaire(lu);
+    await ajouterAnnuaire(lu, declencheur);
     const ecrit = await ecrire(config, scan, r.essai, { ...lu, appels: lu.appels.slice(notes) }, declencheur);
     return { resultat: ecrit === 'lue' && !lu.ok ? 'lue_en_erreur' : ecrit, secours: lu.secours === true };
   }

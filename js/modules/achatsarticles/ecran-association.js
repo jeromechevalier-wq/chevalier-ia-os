@@ -391,7 +391,7 @@ function construireAssociation({ depart, reference, occupees, nbArticlesDe, refe
       if (rangee.enTrop.manque) rangee.enTrop = { ...rangee.enTrop, lecture: !!(rangee.enTrop.lecture && surcoutEnEchec) || nonLu };
       l.cFourn.replaceChildren(contenuFournisseur(rangee, [l.etats], [l.lieu]));
       if (lectureEnCours && rangee.prix === null) l.cPrix.replaceChildren('…');
-      else l.cPrix.replaceChildren(...[contenuPrix(rangee, nonLu ? BULLES_CHIFFRES.nonLu : BULLES_TABLEAU.prix), k === null && rangee.prix !== null && l.x.article.unite ? h('span', { class: 'aide dg-unite-fournisseur' }, ` /${l.x.article.unite}`) : null].filter(Boolean));
+      else l.cPrix.replaceChildren(contenuPrix(rangee, nonLu ? BULLES_CHIFFRES.nonLu : BULLES_TABLEAU.prix, k === null ? l.x.article.unite : c.uniteRef));
       l.cEcart.replaceChildren(!s.coche ? valeurManquante(TEXTE_ECART_DECOCHE, 'Écart') : contenuEcart(rangee, nonLu ? BULLES_CHIFFRES.nonLu : comparaison ? BULLES_TABLEAU.ecart : BULLE_ECART_MANQUE));
       l.cDepense.replaceChildren(lectureEnCours ? '…' : !lirePrix ? valeurManquante(BULLES_CHIFFRES.nonLu, 'Dépensé') : contenuDepense(rangee, nonLu ? BULLES_CHIFFRES.nonLu : BULLES_TABLEAU.depense));
       l.cEnTrop.replaceChildren(enTrop === null ? '…' : !s.coche ? valeurManquante(TEXTE_ECART_DECOCHE, 'Surcoût sur un an')

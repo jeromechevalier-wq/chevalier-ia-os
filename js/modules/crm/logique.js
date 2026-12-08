@@ -760,6 +760,8 @@ export const testsCorrespond = (mode, fiche) => (mode === 'exclure' ? !estTest(f
 /** La liste selon le filtre (même règle que `selonTests` du serveur, functions/src/coeur/lecture.js l.33). */
 export const selonTests = (liste, mode) => (liste || []).filter((x) => testsCorrespond(mode, x));
 export const libelleFiltreTests = (mode) => OPTIONS_FILTRE_TESTS.find((o) => o.valeur === mode)?.libelle ?? '';
+/** Le groupe « Tests » n'est proposé que s'il existe un essai dans les données de la liste, ou si un choix autre que celui de départ est posé (il doit rester retirable). */
+export const proposerFiltreTests = (liste, mode, defaut = FILTRE_TESTS_DEFAUT) => (Boolean(mode) && mode !== defaut) || (liste || []).some(estTest);
 
 /**
  * Mode test (PR 1a-2b-1) : héritage du repère À LA CRÉATION (jamais de cascade après coup). `parents` : les fiches liées à ce qu'on crée

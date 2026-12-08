@@ -37,7 +37,7 @@ test.beforeEach(({}, info) => { test.skip(info.project.name === 'telephone', 'or
 
 test('V1 le menu « Vue » : deux vues fournies, le nombre de la vue « Négociations », « Colonnes »', async ({ page }) => {
   await ouvrir(page);
-  await expect.poll(() => entetes(page)).toEqual(['article', 'fournisseur', 'prix', 'achete', 'surcout', 'rapprochement']);
+  await expect.poll(() => entetes(page)).toEqual(['article', 'fournisseur', 'prix', 'achete', 'poids', 'surcout', 'rapprochement']);
   await expect(page.locator('.compteur-liste')).toHaveText('7 articles · 3 à rapprocher · 2 suggestions IA à valider · 2 rapprochés');
   await expect(page.locator('[data-action="colonnes"]')).toBeEnabled();
   await page.locator('[data-action="ouvrir-vues"]').click();
@@ -99,10 +99,10 @@ test('V5 « Colonnes » d’une vue ne change pas l’autre ; « Rapprochés » 
   await page.getByRole('button', { name: 'Appliquer' }).click();
   await expect.poll(() => entetes(page)).toEqual(['article', 'fournisseur', 'negociation', 'nouvelles', 'hausse', 'rapprochement']);
   await choisirVue(page, 'Articles');
-  await expect.poll(() => entetes(page)).toEqual(['article', 'fournisseur', 'prix', 'achete', 'surcout', 'rapprochement']);
+  await expect.poll(() => entetes(page)).toEqual(['article', 'fournisseur', 'prix', 'achete', 'poids', 'surcout', 'rapprochement']);
   await page.locator('[data-filtre="valide"]').click();
   await expect(page.locator('[data-action="colonnes"]')).toBeEnabled();
-  await expect.poll(() => entetes(page)).toEqual(['article', 'fournisseur', 'prix', 'achete', 'surcout', 'rapprochement']);
+  await expect.poll(() => entetes(page)).toEqual(['article', 'fournisseur', 'prix', 'achete', 'poids', 'surcout', 'rapprochement']);
   await capturer(page, 'V6-rapproches');
 });
 

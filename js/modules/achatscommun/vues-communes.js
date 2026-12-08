@@ -67,3 +67,7 @@ export function construirePhrase({
   if (nombreTest > 0) parties.push(simple(' dont '), gras(String(nombreTest)), simple(' de test'));
   return termine([...parties, ...fin()]);
 }
+
+/** Le mot affiché de chaque classe du « Poids » (décision du 08/12/2026) : à l'écran et dans l'export « Fort », « Moyen », « Faible » ; la base, le serveur, les adresses et les vues
+ *  enregistrées gardent A, B, C (les lettres A, B, C de l'écran désignent les fournisseurs). */
+export const MOTS_POIDS = Object.freeze({ A: 'Fort', B: 'Moyen', C: 'Faible' });

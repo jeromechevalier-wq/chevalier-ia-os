@@ -16,7 +16,7 @@ import { h, icone, remplir, vider, toast, iconeInfo, valeurManquante } from '../
 import { ouManque } from '../achatscommun/donnee-manquante.js';
 import { libelleAvecSurvol } from '../achatscommun/noms-courts.js';
 import { entonnoirColonne } from '../../os/filtres-colonnes.js';
-import { comboPoids, comptesPoids, poidsDeDepart, TEXTE_POIDS_ERREUR, TEXTE_POIDS_INDISPONIBLE } from '../../os/poids-euros.js';
+import { comboPoids, comptesPoids, poidsDeDepart, MOTS_POIDS, TEXTE_POIDS_CLASSES, TEXTE_POIDS_ERREUR, TEXTE_POIDS_INDISPONIBLE } from '../../os/poids-euros.js';
 import { lien, naviguer, remplacerAdresse } from '../../os/router.js';
 import { annoncerCompteur } from '../../os/badges.js';
 import { CLE_COMPTEUR_ARTICLES, FILTRE_SUGGESTIONS, ROUTE_LISTE, filtreEncorePose } from './compteur-menu.js';
@@ -44,6 +44,7 @@ import { aUnRapprochement, analyserSelection, appliquerFiltreRapide, comptesFilt
 import { messageAnnulationPartielle, messageSortieInterrompue, retirerDesBandeaux, TEXTE_ACTION_EN_COURS } from './association.js';
 import { euros } from './formats.js';
 import { libelleAchete } from '../achatscommun/periode.js';
+import { avecUnite, prixAvecUnite } from '../achatscommun/prix-unite.js';
 import { lireDonnees, lirePoids, lirePrixArticles, lireSurcoutsArticles, lireTousSurcoutsArticles, lireVilles, messageLecture } from './donnees.js';
 import { BULLES_SURCOUT, calculerSurcouts, TEXTE_INFO_SURCOUT, TEXTE_SURCOUT_EN_LECTURE, TEXTE_SURCOUT_PANNE, texteMontantSurcout, valeurTriSurcout, celluleExportSurcout } from './surcout-liste.js';
 import { periodeAchats } from '../achatscommun/periode.js';
@@ -77,11 +78,6 @@ const ICONES_ETAT = { connecte: 'circle-check', 'non-regle': 'link', reconnexion
 /** L1 : largeurs FIXES des colonnes, les mêmes dans les trois vues et sans filtre (css/achatsarticles.css, `col[data-largeur]`) : changer de filtre ne fait plus bouger les colonnes. */
 const largeursColonnes = (ids) => h('colgroup', {}, ids.map((id) => h('col', { dataset: { largeur: id } })));
 
-/** A75 : petite pastille « A », « B » ou « C » du « Poids € » (nom accessible « Poids € : A ») ; rien si le poids est indisponible. */
-function pastillePoids(classe) {
-  if (!classe) return null;
-  return h('span', { class: 'badge poids-classe', title: `Poids € : ${classe}`, dataset: { poids: classe } }, h('span', { 'aria-hidden': 'true' }, classe), h('span', { class: 'sr-only' }, `Poids € : ${classe}`));
-}
 /** A75 : pastilles d'une ligne dans leur conteneur (une seule ligne sur ordinateur, alignées au centre). La 1re reste le bouton `.pastille-rapprochement` (un seul par ligne). */
 function pastillesDeLigne(pastilles, { etat = null, nom, ouvrirFiche }) {
   const [premiere, ...autres] = pastilles;
@@ -313,7 +309,7 @@ export function rendreEcran(conteneur, { lire: lireTout = lireDonnees, lireLePoi
   async function exporter() {
     if (statuts instanceof Map && avoirs === undefined) { boutonExporter.disabled = true; await assurerAvoirs(); if (!vivant) return; boutonExporter.disabled = false; }
     if (statuts instanceof Map && hausses === undefined) { boutonExporter.disabled = true; await assurerHausses(); if (!vivant) return; boutonExporter.disabled = false; }
-    exporterListe(affiches(), { surcoutDe: (x) => celluleExportSurcout(caseSurcoutArticle(x)), negociationDe: (x) => cellulesExport(statuts, x), avoirDe: (x) => celluleExportAvoir(statuts, avoirs, x),
+    exporterListe(affiches(), { surcoutDe: (x) => celluleExportSurcout(caseSurcoutArticle(x)), negociationDe: (x) => cellulesExport(statuts, x), poidsDe: (x) => MOTS_POIDS[x.poids?.classe] ?? '', avoirDe: (x) => celluleExportAvoir(statuts, avoirs, x),
       hausseDe: (x) => (statuts instanceof Map ? exportHausse(hausseDArticle(statuts, hausses, x)) : { valeur: null, remarque: 'Négociations non lues' }) });
   }
   const boutonSuggestions = h('button', { type: 'button', class: 'bouton bouton-principal', disabled: true, dataset: { action: 'demander-suggestions' }, onclick: () => { void demander(); } }, icone('sparkles', { taille: 16 }), 'Demander des suggestions à l’IA');
@@ -505,19 +501,17 @@ export function rendreEcran(conteneur, { lire: lireTout = lireDonnees, lireLePoi
       h('div', { class: 'entete-colonne' },
         h('button', { type: 'button', class: 'tri', dataset: { tri: c.tri }, onclick: () => { utilisateurAChange = true; tri = triApresClic(tri, c.tri); maj(); } },
           c.libelle, tri.critere === c.tri ? icone(tri.sens === 'asc' ? 'arrow-up' : 'arrow-down', { taille: 12 }) : null),
-        c.id === 'avoir' ? iconeInfo(TEXTES_AVOIR.colonne, c.libelle) : c.id === 'hausse' ? iconeInfo(BULLE_MONTANT, c.libelle) : c.id === 'surcout' ? [iconeInfo(TEXTE_INFO_SURCOUT, c.libelle), h('span', { class: 'sr-only', role: 'status', dataset: { role: 'surcout-statut' } }, surcoutsLus === undefined ? TEXTE_SURCOUT_EN_LECTURE : '')]
-          : entonnoirColonne({ colonne: c.id, libelle: c.libelle, filtree: c.id === 'negociation' ? (criteres.statuts?.length ?? 0) > 0 : c.id === 'nouvelles' ? criteres.aRelancer === true : colonneFiltreeArticle(criteres, c.id, parAssociation), auClic: (colonne) => { void ouvrirLesFiltres(colonne); } }))));
+        c.id === 'avoir' ? iconeInfo(TEXTES_AVOIR.colonne, c.libelle) :  c.id === 'hausse' ? iconeInfo(BULLE_MONTANT, c.libelle) : c.id === 'surcout' ? [iconeInfo(TEXTE_INFO_SURCOUT, c.libelle), h('span', { class: 'sr-only', role: 'status', dataset: { role: 'surcout-statut' } }, surcoutsLus === undefined ? TEXTE_SURCOUT_EN_LECTURE : '')]
+          : [c.id === 'poids' ? iconeInfo(TEXTE_POIDS_CLASSES, c.libelle, { roleTexte: 'info-poids' }) : null, c.id === 'poids' && enNegociations() ? null : entonnoirColonne({ colonne: c.id, libelle: c.libelle, filtree: c.id === 'negociation' ? (criteres.statuts?.length ?? 0) > 0 : c.id === 'nouvelles' ? criteres.aRelancer === true : colonneFiltreeArticle(criteres, c.id, parAssociation), auClic: (colonne) => { void ouvrirLesFiltres(colonne); } })])));
   }
 
-  /** L'unité d'un prix ramené : celle de l'article interne. */
-  const parUnite = (unite) => h('span', { class: 'aide arbre-sous', dataset: { role: 'prix-unite' } }, `par ${unite?.trim() || 'unité de l’article interne'}`);
   /** La case « Dernier prix HT » d'un article validé : le prix ramené à l'unité de l'article interne (comme la fiche), le prix facturé dessous s'il diffère, « le moins cher ». */
   function prixValide(x, moinsCher) {
     const net = x.stats.dernierPrix;
     const ramene = prixRamene(net, x.rapprochement.coefficient);
-    return [ouManque(euros(ramene), BULLES_ARTICLES.prix, 'Dernier prix HT'),
-      ramene !== null ? parUnite(x.reference.unite_reference) : null,
-      ramene !== null && Math.abs(ramene - net) > 1e-9 ? h('span', { class: 'aide arbre-sous', dataset: { role: 'prix-facture' } }, `facturé ${euros(net)}`) : null,
+    // Décision du 07/12/2026 : le prix dit son unité (celle de l'article interne), le prix facturé dessous dit la sienne, avec la même fonction.
+    return [ramene !== null ? prixAvecUnite(ramene, x.reference.unite_reference, { libelle: 'Dernier prix HT' }) : ouManque(euros(ramene), BULLES_ARTICLES.prix, 'Dernier prix HT'),
+      ramene !== null && Math.abs(ramene - net) > 1e-9 ? h('span', { class: 'aide arbre-sous', dataset: { role: 'prix-facture' } }, 'facturé ', prixAvecUnite(net, x.article.unite, { libelle: 'Prix facturé' })) : null,
       moinsCher ? h('span', { class: 'arbre-sous' }, h('span', { class: 'badge badge-succes', dataset: { role: 'moins-cher' } }, TEXTE_BADGE_MOINS_CHER.toLowerCase())) : null];
   }
 
@@ -550,8 +544,9 @@ export function rendreEcran(conteneur, { lire: lireTout = lireDonnees, lireLePoi
         plat ? nomArticle(x, enfant) : h('div', { class: `arbre-nom${enfant ? ' arbre-enfant' : ''}` },
           h('span', { class: 'arbre-marge', 'aria-hidden': 'true' }, enfant ? '↳' : ''), h('div', {}, nomArticle(x, enfant, o.hors)))),
       fournisseur: (x) => h('td', { dataset: { libelle: 'Fournisseur' }, title: libelleAvecSurvol(x.article.fournisseurs?.nom_court, x.fournisseur).titre || null }, x.fournisseurAffiche),
-      prix: (x, enfant, o) => h('td', { class: 'montant', dataset: { libelle: 'Dernier prix HT', role: 'prix-article' } }, !plat && x.etat === 'valide' && x.reference && estLienValide(x, x.reference.id) ? prixValide(x, o.moinsCher) : ouManque(euros(x.stats.dernierPrix), BULLES_ARTICLES.prix, 'Dernier prix HT')),
-      achete: (x) => h('td', { class: 'montant cellule-achete', dataset: { libelle: libelleAchete() } }, pastillePoids(x.poids?.classe ?? null), h('span', { class: 'texte-achete' }, acheteOuManque(texteAchete(x)))),
+      prix: (x, enfant, o) => h('td', { class: 'montant', dataset: { libelle: 'Dernier prix HT', role: 'prix-article' } }, !plat && x.etat === 'valide' && x.reference && estLienValide(x, x.reference.id) ? prixValide(x, o.moinsCher) : (prixAvecUnite(x.stats.dernierPrix, x.article.unite, { libelle: 'Dernier prix HT' }) ?? ouManque(euros(x.stats.dernierPrix), BULLES_ARTICLES.prix, 'Dernier prix HT'))),
+      achete: (x) => h('td', { class: 'montant cellule-achete', dataset: { libelle: libelleAchete() } }, h('span', { class: 'texte-achete' }, acheteOuManque(texteAchete(x)))),
+      poids: (x) => celluleDePoids(x.poids?.classe ?? null),
       surcout: (x) => h('td', { class: 'montant col-surcout', dataset: { libelle: 'Surcoût sur un an', role: 'surcout-article' } }, celluleSurcout(caseSurcoutArticle(x))),
       // Ligne dépliée : le groupe est déjà dit par la ligne parent ; la case reste vide.
       rapprochement: (x, enfant) => h('td', { class: 'cellule-pastille', dataset: { libelle: 'Rapprochement' } },
@@ -582,8 +577,9 @@ export function rendreEcran(conteneur, { lire: lireTout = lireDonnees, lireLePoi
           h('div', {}, h('button', { type: 'button', class: 'lien-ligne', 'aria-label': `Ouvrir l’article interne : ${g.nom}`, onclick: ouvrirGroupeLigne }, h('span', { class: 'cellule-nom' }, h('b', {}, g.nom))),
             g.references.length > 0 ? h('span', { class: 'aide association-refs' }, texteReferencesAssociation(g)) : null))),
         fournisseur: () => h('td', { dataset: { libelle: 'Fournisseurs' }, title: g.fournisseursAffiches.join(', ') }, texteFournisseursGroupe(g)),
-        prix: () => h('td', { class: 'montant', dataset: { libelle: 'Dernier prix HT', role: 'prix-association' } }, ouManque(textePrixAssociation(g), BULLES_ARTICLES.prixGroupe, 'Dernier prix HT'), g.prixMin !== null ? parUnite(g.articles[0].reference.unite_reference) : null),
-        achete: () => h('td', { class: 'montant cellule-achete', dataset: { libelle: libelleAchete() } }, pastillePoids(g.classe ?? null), h('span', { class: 'texte-achete' }, acheteOuManque(texteAcheteAssociation(g)))),
+        prix: () => h('td', { class: 'montant', dataset: { libelle: 'Dernier prix HT', role: 'prix-association' } }, g.prixMin !== null ? avecUnite(textePrixAssociation(g), g.articles[0].reference.unite_reference, { libelle: 'Dernier prix HT' }) : ouManque(textePrixAssociation(g), BULLES_ARTICLES.prixGroupe, 'Dernier prix HT')),
+        achete: () => h('td', { class: 'montant cellule-achete', dataset: { libelle: libelleAchete() } }, h('span', { class: 'texte-achete' }, acheteOuManque(texteAcheteAssociation(g)))),
+        poids: () => celluleDePoids(g.classe ?? null),
         surcout: () => h('td', { class: 'montant col-surcout', dataset: { libelle: 'Surcoût sur un an', role: 'surcout-association' } }, celluleSurcout(caseSurcoutGroupe(g))),
         // A75 : même règle que les lignes d'articles (pastillesReference) : « Article interne · N », puis « ✨ N suggestions » s'il en reste.
         rapprochement: () => h('td', { class: 'cellule-pastille', dataset: { libelle: 'Rapprochement' } },
@@ -653,6 +649,16 @@ export function rendreEcran(conteneur, { lire: lireTout = lireDonnees, lireLePoi
       h('span', { class: 'aide sn-detail', dataset: { role: 'nouvelles-detail' } }, detailSansNouvelles(i))];
   }
 
+  /** Colonne « Poids » : « Fort », « Moyen » ou « Faible » ; poids pas lu : « … », ou « – ⓘ » avec la même raison que « Acheté ». */
+  function celluleDePoids(classe) {
+    let contenu = MOTS_POIDS[classe];
+    if (!contenu) {
+      const m = manqueAchete(poidsEtat, TEXTE_POIDS_INDISPONIBLE);
+      contenu = m.attente ? h('span', { class: 'aide', role: 'status', title: 'Lecture du « Poids »…' }, '…') : ouManque('—', m.bulle, 'Poids');
+    }
+    return h('td', { class: 'cellule-poids', dataset: { libelle: 'Poids', role: 'poids-article', ...(MOTS_POIDS[classe] ? { poids: classe } : {}) } }, contenu);
+  }
+
   /**
    * « Acheté (12 mois) » : le montant ; sans montant, « … » pendant la lecture du « Poids € », sinon « – ⓘ » dont la bulle dit la vraie raison (base sans Poids : la même
    * phrase que le filtre « Poids € » ; erreur de lecture : « n'a pas pu être lu »).
@@ -660,7 +666,7 @@ export function rendreEcran(conteneur, { lire: lireTout = lireDonnees, lireLePoi
   function acheteOuManque(texte) {
     if (texte !== '—') return texte;
     const m = manqueAchete(poidsEtat, TEXTE_POIDS_INDISPONIBLE);
-    return m.attente ? h('span', { class: 'aide', role: 'status', title: 'Lecture du « Poids € »…', dataset: { role: 'achete-lecture' } }, '…') : ouManque('—', m.bulle, libelleAchete());
+    return m.attente ? h('span', { class: 'aide', role: 'status', title: 'Lecture du « Poids »…', dataset: { role: 'achete-lecture' } }, '…') : ouManque('—', m.bulle, libelleAchete());
   }
 
   /**
@@ -790,7 +796,7 @@ export function rendreEcran(conteneur, { lire: lireTout = lireDonnees, lireLePoi
   }
 
   async function ouvrirLesFiltres(groupe = null) {
-    const nouveaux = await ouvrirFiltres({ criteres, fournisseurs: fournisseursDe(liste()), parAssociation: !enNegociations() && vueAssociationsActive(criteres), groupe: typeof groupe === 'string' ? groupe : null, vue: vueId,
+    const nouveaux = await ouvrirFiltres({ criteres, fournisseurs: fournisseursDe(liste()), parAssociation: !enNegociations() && vueAssociationsActive(criteres), avecPoids: !enNegociations(), raisonPoids: poidsEtat === 'ok' ? '' : poidsEtat === 'erreur' ? TEXTE_POIDS_ERREUR : TEXTE_POIDS_INDISPONIBLE, groupe: typeof groupe === 'string' ? groupe : null, vue: vueId,
       // Les groupes « État » et « Sans nouvelles depuis » : dans « Négociations », ou quand leur colonne est affichée ou déjà filtrée.
       avecNegociation: enNegociations() || pastillesNegociation(criteres).length > 0 || prefs.ids().some((id) => id === 'negociation' || id === 'nouvelles') });
     if (nouveaux && vivant) { sortirDuSeul(); utilisateurAChange = true; criteres = nouveaux; maj(); }

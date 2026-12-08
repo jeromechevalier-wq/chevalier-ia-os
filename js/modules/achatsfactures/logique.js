@@ -176,6 +176,8 @@ export const CRITERES_VIDES = Object.freeze({
 });
 /** A64 : le filtre « Tests » est-il posé ? (« Tout » ne compte pas.) */
 export const filtreTestsPose = (c) => c?.tests === 'exclure' || c?.tests === 'seulement';
+/** Le groupe « Tests » : la vue des tests est lue ET il y a une facture de test, ou un choix est déjà posé (il doit rester retirable). */
+export const proposerFiltreTests = (testsLus, factures, c) => testsLus && (filtreTestsPose(c) || (factures || []).some((f) => f.test === true));
 
 const plein = (v) => typeof v === 'string' && v.trim() !== '';
 

@@ -7,6 +7,7 @@ import { jjmm, parQui, jourParis } from './qui-quand.js';
 import { alarmesParArticle, nomArticle, articleAvecReference, numeroFacture, quantiteUnite, articleUnite, depassementsParLigne, enDepassement } from './contestations.js';
 import { ETATS_DISCUSSION, LIBELLES_RESULTAT_DISCUSSION, LIBELLES_ETAT_DISCUSSION, NEGOCIATION_TERMINEE } from './negociations.js';
 import { arrondiSurcout } from './ecarts.js';
+import { libelleUniteAchat } from './unite-achat.js';
 
 export { alarmesParArticle, nomArticle, articleAvecReference, numeroFacture, quantiteUnite, depassementsParLigne, enDepassement };
 
@@ -207,7 +208,7 @@ export function mentionLigne(d, ligne = {}) {
   const affiche = nombre(ligne.prix_unitaire_ht);
   const meme = affiche !== null && d.prix_facture !== null && arrondi2(affiche) === arrondi2(d.prix_facture);
   if (meme) return `réf. ${prix(d.prix_reference)}`;
-  const autreUnite = d.unite_prix && String(d.unite_prix).trim().toLowerCase() !== String(ligne.unite ?? '').trim().toLowerCase() ? ` / ${d.unite_prix}` : '';
+  const autreUnite = d.unite_prix && String(d.unite_prix).trim().toLowerCase() !== String(ligne.unite ?? '').trim().toLowerCase() ? ` / ${libelleUniteAchat(d.unite_prix)}` : '';
   return `net ${prix(d.prix_facture)}${autreUnite} · réf. ${prix(d.prix_reference)}${autreUnite}`;
 }
 
@@ -449,7 +450,7 @@ export const corpsContact = (decisionId) => ({ decision_id: decisionId });
 export const alarmeDeNegociation = (n) => ({ designation: n?.designation ?? null, reference_fournisseur: n?.reference_fournisseur ?? null, fournisseur: n?.fournisseur ?? '', unite_prix: n?.unite_prix ?? null });
 /** « Dernier prix : 105,00 € / palette le 18/11 · prix moyen sur 12 mois : 101,00 € / palette » (une donnée manquante est dite) : gardé de l'ancienne fenêtre (spec § 10). */
 export function lignePrixAvant(n, libelleMoyen = 'prix moyen') {
-  const unite = n.unite_prix ? ` / ${n.unite_prix}` : '';
+  const unite = libelleUniteAchat(n.unite_prix) ? ` / ${libelleUniteAchat(n.unite_prix)}` : '';
   const dernier = n.prix_avant !== null && n.prix_avant !== undefined ? `Dernier prix : ${prix(n.prix_avant)}${unite}${n.date_avant ? ` le ${jjmm(n.date_avant)}` : ''}` : 'Dernier prix : inconnu';
   const moyen = n.prix_moyen_avant !== null && n.prix_moyen_avant !== undefined ? `${libelleMoyen} : ${prix(n.prix_moyen_avant)}${unite}` : 'prix moyen inconnu';
   return `${dernier} · ${moyen}`;
