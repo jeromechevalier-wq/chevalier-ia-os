@@ -42,13 +42,13 @@ export const aDeuxPrix = (extraction, lignes) => (lignes ?? []).some((l) => prix
 const jourMois = (iso) => { const m = /^\d{4}-(\d{2})-(\d{2})/.exec(String(iso ?? '')); return m ? `${m[2]}/${m[1]}` : null; };
 export const titreBon = (b) => [`${b.type === 'AV' ? 'Retour' : 'BL'} n° ${b.numero}`, jourMois(b.date), b.chantier ? `Chantier : ${b.chantier}` : null].filter(Boolean).join(' · ');
 
-/** Les intertitres à poser AVANT chaque position : Map(position → [textes]). Après le dernier bon, les lignes qui restent (frais fixe) sont dites « Hors bon de livraison ». */
+/** Les intertitres à poser AVANT chaque position : Map(position → [textes]). Après le dernier bon, les lignes qui restent (frais fixe) sont dites « Autres lignes ». */
 export function intertitres(bons, nbLignes) {
   const titres = new Map();
   const poser = (position, texte) => titres.set(position, [...(titres.get(position) ?? []), texte]);
   for (const b of bons) poser(b.premiere_ligne, titreBon(b));
   const fin = Math.max(0, ...bons.map((b) => b.derniere_ligne));
-  if (bons.length && fin < nbLignes) poser(fin + 1, 'Hors bon de livraison');
+  if (bons.length && fin < nbLignes) poser(fin + 1, 'Autres lignes');
   return titres;
 }
 

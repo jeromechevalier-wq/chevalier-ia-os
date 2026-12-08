@@ -3,6 +3,7 @@
 // une porte par action depuis la PR A1 du 29/11/2026, ou webhook avec un ticket neuf pour une base Supabase ; la base garde les règles : rien n'est recopié ici). Le lien du PDF vient du client (`lienPdf` : adresse signée, jamais écrite en dur). Aucun appel réseau n'est écrit ici.
 // Écart avec l'appli d'origine : elle lisait avec des jointures (`chantiers(nom)`, `fournisseurs(...)` dans les agences) ; le client ne lit qu'une table à la fois : les jointures sont refaites ici (même résultat).
 import { LIMITE_HISTORIQUE, LIMITE_IBAN_AILLEURS } from './pastilles.js';
+import { attendreNomsCourts } from '../achatscommun/noms-courts.js';
 import { colonnesIbans, lireIbansFaux, TABLE_IBANS, TABLE_FACTURES, TABLE_CHANTIERS, TABLE_AGENCES } from './donnees.js';
 import { corpsCreationAgence } from './agences.js';
 import { corpsCreationChantier } from './logique-appli.js';
@@ -73,8 +74,13 @@ export function creerDonneesExaminer({ client, actions }) {
     ]);
     if (ag.tronque || fo.tronque) throw new Error(ag.message || fo.message);
     const parId = new Map(fo.lignes.map((x) => [x.id, x]));
-    return ag.lignes.map((a) => ({ ...a, fournisseur: parId.get(a.fournisseur_id) ?? null }));
+    const liste = ag.lignes.map((a) => ({ ...a, fournisseur: parId.get(a.fournisseur_id) ?? null }));
+    // Toutes les fiches (même sans agence), pour nommer la facture comme dans la liste : portées à part, la liste des agences garde sa forme.
+    return Object.defineProperty(liste, 'fiches', { value: fo.lignes });
   }
+
+  /** Les noms courts (062) : jamais d'exception, dictionnaire vide si illisibles ou trop lents. */
+  const lireNomsCourts = () => attendreNomsCourts(valeur(client));
 
   /** Lignes d'une facture, dans l'ordre de la facture. Lève une erreur si la lecture échoue : l'écran dit « lecture impossible », jamais un faux « aucune ligne ». */
   async function listerLignes(factureId) {
@@ -135,6 +141,6 @@ export function creerDonneesExaminer({ client, actions }) {
   // La note seule (053) : sa propre phrase quand la base ne l'a pas (celle de `geste` parle d'accepter le nouveau prix : fausse ici).
   const noterSuivi = (corps) => noterSuiviGeste(corps, valeur(actions));
 
-  return { lireFacture, listerMemeFournisseur, listerMemeIbanAilleurs, listerChantiers, listerAgences, listerLignes, lireReprise, listerIbansConfirmes, listerIbansFaux, listerEssais, lireTestFacture, lienPdf, decider, creerAgence, creerChantier, archiver, desarchiver, rouvrir, relier,
+  return { lireFacture, listerMemeFournisseur, listerMemeIbanAilleurs, listerChantiers, listerAgences, lireNomsCourts, listerLignes, lireReprise, listerIbansConfirmes, listerIbansFaux, listerEssais, lireTestFacture, lienPdf, decider, creerAgence, creerChantier, archiver, desarchiver, rouvrir, relier,
     changerChantier, estSupabase, lireDepassements, lireDiscussions, lireDiscussionsDeFacture, lireNegociations, lireLettres, mettreANegocier, accepterPrix, noterResultat, noterSuivi };
 }

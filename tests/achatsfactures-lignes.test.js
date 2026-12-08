@@ -10,10 +10,10 @@ test('Remise seulement si une ligne en a une ; TVA seulement avec deux taux', ()
   assert.deepEqual(colonnesUtiles([{ taux_tva: 20 }, { taux_tva: null }]), { remise: false, tva: false, tauxUnique: null });
 });
 
-test('bons : intertitres par position, le frais fixe final hors bon, rien si les positions ne collent pas', () => {
+test('bons : intertitres par position, le frais fixe final sous « Autres lignes », rien si les positions ne collent pas', () => {
   const bons = [{ type: 'BL', numero: '1', date: '2026-01-08', chantier: 'Essai', premiere_ligne: 1, derniere_ligne: 2 }, { type: 'AV', numero: '2', date: null, premiere_ligne: 3, derniere_ligne: 3 }];
   assert.equal(titreBon(bons[0]), 'BL n° 1 · 08/01 · Chantier : Essai');
-  assert.deepEqual([...intertitres(bonsDe({ bons }, 4), 4)], [[1, ['BL n° 1 · 08/01 · Chantier : Essai']], [3, ['Retour n° 2']], [4, ['Hors bon de livraison']]]);
+  assert.deepEqual([...intertitres(bonsDe({ bons }, 4), 4)], [[1, ['BL n° 1 · 08/01 · Chantier : Essai']], [3, ['Retour n° 2']], [4, ['Autres lignes']]]);
   assert.deepEqual(bonsDe({ bons }, 2), []);
   assert.deepEqual(bonsDe({ bons: [...bons, { numero: '3', premiere_ligne: 5, derniere_ligne: 4 }] }, 4), bons);
 });
