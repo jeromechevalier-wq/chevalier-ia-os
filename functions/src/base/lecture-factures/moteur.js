@@ -39,6 +39,7 @@ export const TOLERANCE_EUROS = 0.05;
 export const CONSIGNE_LECTURE = `${CONSIGNE_EXTRACTION}
 "fournisseur" est l'entreprise qui ÉMET la facture (en-tête, SIRET, TVA et mentions légales du vendeur), JAMAIS le client à qui elle est adressée, même si le nom du client est le plus visible de la page ; si le nom de l'émetteur n'est pas lisible, mets null.
 Ajoute au même objet la clé "siret" (14 chiffres du FOURNISSEUR, jamais celui du client ; ou null si elle ne figure pas sur la facture).
+Ajoute la clé "siren" (9 chiffres du FOURNISSEUR, écrits par exemple après « SIREN », ou comme numéro RCS du vendeur, jamais ceux du client ; ou null si le SIRET de 14 chiffres est lu ou si aucun SIREN ne figure sur la facture).
 Ajoute la clé "adresse_fournisseur" : l'adresse du FOURNISSEUR (de son agence) en une ligne, ou null.
 Ajoute la clé "destinataire" : {"nom":texte ou null,"adresse":texte ou null,"siren":9 chiffres ou null,"siret":14 chiffres ou null}, le client à qui la facture est adressée (jamais le fournisseur) ; ce qui n'est pas écrit sur la facture est null.
 Le port, l'éco-participation, les autres frais et la remise globale sont chacun une ligne de "lignes" quand ils figurent dans le tableau, avec "frais": true, quantite, unite et prix_unitaire_ht à null ; une remise a un total_ht négatif.
@@ -124,6 +125,14 @@ function memeNom(a, b, exact = false) {
 const cleLuhn = (s) => [...s].reverse().reduce((t, c, i) => t + (i % 2 ? (c * 2 > 9 ? c * 2 - 9 : c * 2) : Number(c)), 0) % 10 === 0;
 const siretJuste = (s) => /^\d{14}$/.test(s) && (s.startsWith('356000000') || cleLuhn(s));
 const sirenJuste = (s) => /^\d{9}$/.test(s) && cleLuhn(s);
+/** Le SIREN écrit après le mot « SIREN » dans un texte (9 chiffres, groupés ou non), à la clé juste, différent de ceux du client ; null s'il y en a zéro, plusieurs, ou si aucun SIREN du client n'est connu (on ne saurait pas les distinguer). */
+export function sirenEcritDansLeTexte(texte, sirensClient) {
+  if (!sirensClient?.length) return null;
+  const trouves = new Set();
+  for (const m of String(texte ?? '').matchAll(/\bSIREN\b[\s:.|n°N]{0,6}(\d{3}[ .]?\d{3}[ .]?\d{3})(?!\d)/gi)) trouves.add(m[1].replace(/\D/g, ''));
+  const gardes = [...trouves].filter((n) => sirenJuste(n) && !sirensClient.includes(n));
+  return gardes.length === 1 && trouves.size === 1 ? gardes[0] : null;
+}
 const arrondi = (n) => (n === null ? null : Math.round(n * 100) / 100);
 
 /**
@@ -178,8 +187,11 @@ export function mettreEnForme(lu, { typeAvoir = false, espace = null } = {}) {
   const adresseLue = texteSur(l.adresse_fournisseur, 300);
   // Le numéro d'une AUTRE entreprise reste, même quand le nom est écarté ; sans aucun SIREN client connu, un fournisseur écarté perd aussi son numéro.
   const siretFournisseur = siret.length === 14 && !duClient && (!estLeClient || autreSiren) ? siret : null;
+  // Un SIREN de 9 chiffres écrit seul (« SIREN : … ») : gardé quand aucun SIRET n'est gardé, à la clé juste, jamais celui du client, jamais pour un fournisseur écarté.
+  const sirenBrut = chiffresDe(l.siren ?? l.fournisseur_siren) || (siret.length === 9 ? siret : '');
+  const sirenSeul = !siretFournisseur && !estLeClient && sirenJuste(sirenBrut) && !sirensClient.includes(sirenBrut) ? sirenBrut : null;
   const extraction = {
-    fournisseur: { nom: nomFournisseur, siret: siretFournisseur, siren: siretFournisseur ? siretFournisseur.slice(0, 9) : null, adresse: estLeClient ? null : adresseLue },
+    fournisseur: { nom: nomFournisseur, siret: siretFournisseur, siren: siretFournisseur ? siretFournisseur.slice(0, 9) : sirenSeul, adresse: estLeClient ? null : adresseLue },
     ...(estLeClient ? { fournisseur_ecarte: { nom: nomLu, siret: siret.length === 14 ? siret : null, adresse: adresseLue } } : {}),
     ...(doute ? { fournisseur_doute: doute } : {}),
     destinataire,
@@ -315,6 +327,14 @@ export async function lireFacture({ fichier, modele = MODELE_LECTURE_FACTURES, m
   if (!json) return { ok: false, erreur: 'Lecture impossible : la réponse de l\'IA est illisible.', format: tri.format, appels, secours };
   const forme = mettreEnForme(json, { espace });
   if (lectureVide(forme)) return { ok: false, erreur: 'Lecture impossible : rien de lisible sur la facture.', format: tri.format, appels, secours };
+  // Filet de code : « SIREN : 9 chiffres » écrit dans le texte (jamais celui du client, un seul numéro possible, clé juste), avant tout appel de plus.
+  if (tri.format === FORMATS.PDF_TEXTE) {
+    const ex = forme.scan.extraction;
+    if (!ex.fournisseur.siret && !ex.fournisseur.siren && !(ex.fournisseur_ecarte)) {
+      const siren = sirenEcritDansLeTexte(texte, [ex.destinataire.siren, chiffresDe(espace?.siren) || chiffresDe(espace?.siret).slice(0, 9)].filter(Boolean));
+      if (siren) { ex.fournisseur.siren = siren; avertissements.push('siren_lu_dans_le_texte'); }
+    }
+  }
   // Un PDF texte sans SIRET ni SIREN du fournisseur et AVEC une image en première page (ou image non détectable) : le modèle qui lit les images regarde l'en-tête. Jamais si le secours a déjà lu le fichier.
   if (tri.format === FORMATS.PDF_TEXTE && !secours && tri.images !== false) await completerIdentite({ forme, commun, delais, espace, avertissements, signaler });
   if (forme.scan.montant_ht !== null && lignesFausses(forme.lignes, forme.scan.montant_ht)) avertissements.push('somme_lignes_differente_ht');
