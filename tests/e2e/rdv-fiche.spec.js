@@ -257,7 +257,7 @@ test('A6 sous le bouton « Confirmer… », une phrase toujours visible dit ce q
   await stop('+33600000003');
   await ouvrirFiche(page);
   const phrase = page.locator('[data-role="avant-confirmer"]');
-  await expect(phrase).toHaveText('En confirmant : 2 personnes reçoivent un SMS de confirmation tout de suite, puis un rappel la veille à 19h. Les numéros désinscrits (STOP) ne reçoivent rien.');
+  await expect(phrase).toHaveText('En confirmant : 2 personnes reçoivent un SMS de confirmation dans les 15 minutes, puis un rappel la veille à 19h. Les numéros désinscrits (STOP) ne reçoivent rien.');
   await expect.poll(async () => { // la fiche se redessine à chaque lot de données : on mesure une fois posée
     const b = await page.locator('[data-action="confirmer-creneau"]').boundingBox();
     const f = await phrase.boundingBox();
@@ -266,7 +266,7 @@ test('A6 sous le bouton « Confirmer… », une phrase toujours visible dit ce q
   await capture(page, 'A6-phrase');
   // la phrase suit les réglages : rappel coupé = plus de rappel promis
   await ecrireDocument('rdv_parametres/reglages', { ...REGLAGES, rappel: { actif: false, heure: '19:00' } });
-  await expect(phrase).toHaveText('En confirmant : 2 personnes reçoivent un SMS de confirmation tout de suite. Les numéros désinscrits (STOP) ne reçoivent rien.');
+  await expect(phrase).toHaveText('En confirmant : 2 personnes reçoivent un SMS de confirmation dans les 15 minutes. Les numéros désinscrits (STOP) ne reçoivent rien.');
 });
 
 test('A6b la fenêtre « Confirmer le créneau N ? » liste chaque personne (numéro masqué, ce qu’elle reçoit), montre le vrai SMS de confirmation, le nombre de SMS et le coût estimé', async ({ page }) => {
@@ -378,7 +378,7 @@ test('A6e plusieurs créneaux communs : la fenêtre de choix montre ce qui parti
   await part('p1', 'M. Durand', 'Client', '+33600000001', 'comprise', [1, 2], '1 et 2');
   await part('p2', 'Terrassier', 'Terrassier', '+33600000002', 'comprise', [1, 2], '1 et 2');
   await ouvrirFiche(page);
-  await expect(page.locator('[data-role="avant-confirmer"]')).toContainText('En confirmant : 2 personnes reçoivent un SMS de confirmation tout de suite, puis un rappel la veille à 19h.');
+  await expect(page.locator('[data-role="avant-confirmer"]')).toContainText('En confirmant : 2 personnes reçoivent un SMS de confirmation dans les 15 minutes, puis un rappel la veille à 19h.');
   await page.locator('[data-action="confirmer-creneau"]').click();
   const fenetre = page.getByRole('dialog');
   await expect(fenetre.locator('[data-role="zone-prevision"]')).toContainText('Choisis un créneau : tu verras ici ce qui partira par SMS.');

@@ -710,8 +710,8 @@ describe('fiche : bandeaux, confirmation, nouvelle série', () => {
     });
     test('A6 la phrase sous le bouton : les chiffres viennent des vrais participants, le rappel n’est cité que s’il part pour tous les créneaux proposés', () => {
       const phrase = (extra = {}) => L.phraseAvantConfirmer({ rdv, participants: parts, parametres: reglages, numeros: [2], maintenant, desinscrits: STOP, ...extra });
-      assert.equal(phrase(), 'En confirmant : 2 personnes reçoivent un SMS de confirmation tout de suite, puis un rappel la veille à 19h. Les numéros désinscrits (STOP) ne reçoivent rien.');
-      assert.equal(phrase({ participants: [parts[0]] }), 'En confirmant : 1 personne reçoit un SMS de confirmation tout de suite, puis un rappel la veille à 19h. Les numéros désinscrits (STOP) ne reçoivent rien.');
+      assert.equal(phrase(), 'En confirmant : 2 personnes reçoivent un SMS de confirmation dans les 15 minutes, puis un rappel la veille à 19h. Les numéros désinscrits (STOP) ne reçoivent rien.');
+      assert.equal(phrase({ participants: [parts[0]] }), 'En confirmant : 1 personne reçoit un SMS de confirmation dans les 15 minutes, puis un rappel la veille à 19h. Les numéros désinscrits (STOP) ne reçoivent rien.');
       assert.doesNotMatch(phrase({ parametres: { ...reglages, rappel: { actif: false, heure: '19:00' } } }), /rappel/);
       assert.match(phrase({ numeros: [1, 2] }), /rappel la veille à 19h/, 'deux créneaux à venir : le rappel part dans les deux cas');
       assert.doesNotMatch(phrase({ numeros: [1, 2], maintenant: '2026-11-16T20:30:00Z' }), /rappel/, 'la veille du 1er créneau est déjà passée : pas de rappel promis');

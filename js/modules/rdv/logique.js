@@ -1245,7 +1245,7 @@ export function masquerTelephone(tel) {
 /**
  * Ce qui va se passer si la professionnelle confirme le créneau `numero` (aucun envoi ici) : qui reçoit quoi, le texte réel de la confirmation, le nombre de SMS FACTURÉS (segments) et le coût estimé.
  * C'est le MIROIR EXACT de `smsDus` (même numéro cible via `numeroCible`, mêmes exclusions) :
- *  - confirmation tout de suite à chaque participant dont le numéro n'est pas dans `desinscrits` (la liste tenue par le serveur : « STOP » reçu ; le repère `desinscrit` d'une fiche n'en fait pas partie) ;
+ *  - confirmation dans les 15 minutes (passage du robot) à chaque participant dont le numéro n'est pas dans `desinscrits` (la liste tenue par le serveur : « STOP » reçu ; le repère `desinscrit` d'une fiche n'en fait pas partie) ;
  *  - rappel la veille à l'heure réglée, passé par la plage d'envoi (`prochaineOuverture`), seulement si le rappel est actif, si cette veille n'est pas déjà passée et si l'instant obtenu reste avant le début du jour du rendez-vous ;
  *  - un rendez-vous de test n'écrit qu'au numéro de test (rien s'il n'est pas réglé).
  * Rend { creneau, test, numeroTest (masqué), personnes[{ id, nom, telephone (masqué), statut: 'recoit' | 'desinscrit' | 'sans-telephone' | 'test-sans-numero' }], destinataires, rappelLe,
@@ -1303,7 +1303,7 @@ export function phraseAvantConfirmer({ rdv, participants, parametres, numeros, m
   if (base.test) return `Rendez-vous de test : le SMS de confirmation part seulement vers le numéro de test (${base.numeroTest}), jamais vers les participants.`;
   const n = base.destinataires;
   const rappel = previsions.every((x) => x.rappelLe) ? `, puis un rappel la veille à ${formaterHeure(base.rappelLe)}` : '';
-  return `En confirmant : ${n} ${n > 1 ? 'personnes reçoivent' : 'personne reçoit'} un SMS de confirmation tout de suite${rappel}. Les numéros désinscrits (STOP) ne reçoivent rien.`;
+  return `En confirmant : ${n} ${n > 1 ? 'personnes reçoivent' : 'personne reçoit'} un SMS de confirmation dans les 15 minutes${rappel}. Les numéros désinscrits (STOP) ne reçoivent rien.`;
 }
 
 /** Changement à écrire sur le rendez-vous quand la professionnelle confirme le créneau `numero` (1 à 3). Refus si le rendez-vous n'est pas ouvert ou le créneau n'existe pas. */
