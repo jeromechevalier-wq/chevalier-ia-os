@@ -39,6 +39,8 @@ create or replace function pg_temp.colonnes_libres() returns table(colonne text)
   exceptions(table_nom, col, raison) as (values
     ('lignes_facture_lues', 'unite', 'lue sur la facture'),
     ('lignes_facture_lues', 'unite_normalisee', 'calculée à partir de l''unité lue'),
+    ('lignes_facture_corrigees', 'unite', 'l''unité lue sur la facture, corrigée par une personne (075) : libre comme l''unité lue'),
+    ('lignes_facture_corrigees', 'unite_normalisee', 'calculée à partir de l''unité corrigée (075)'),
     ('articles_fournisseur', 'unite', 'recopiée de l''unité lue sur la facture'),
     ('articles_fournisseur', 'unite_normalisee', 'calculée à partir de l''unité lue'),
     ('mode_emploi_champs', 'champ', 'nom d''une vraie colonne : le test 14 vérifie qu''elle existe'),

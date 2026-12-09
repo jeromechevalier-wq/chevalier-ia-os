@@ -205,7 +205,9 @@ create or replace function pg_temp.droits_lecture_attendus() returns text langua
       ('journal_modifications', 'INSERT'),
       ('factures_scans', 'SELECT'), ('factures_lectures_courrier', 'SELECT'), ('couts_ia', 'INSERT'),
       ('factures_identite', 'SELECT'), ('factures_decisions', 'SELECT'), ('factures_corrections', 'SELECT'),
-      ('lignes_facture', 'SELECT'), ('lignes_facture_lues', 'SELECT'), ('lignes_facture_articles', 'SELECT')) v(t, d)
+      ('lignes_facture', 'SELECT'), ('lignes_facture_lues', 'SELECT'), ('lignes_facture_articles', 'SELECT'),
+      -- 075 : lignes_facture passe maintenant par lignes_facture_detail et lit la table d'état des lignes corrigées. Lectures seulement.
+      ('lignes_facture_detail', 'SELECT'), ('lignes_facture_corrigees', 'SELECT')) v(t, d)
     -- colonnes (le droit sur une colonne rend aussi « vrai » à has_table_privilege seulement s'il couvre toute la table : ils n'y sont donc pas)
     union all select 'colonne:factures_scans.' || c || ':INSERT' from unnest(array['source_nom', 'source_ref', 'facture_id', 'fichier_path', 'piece_jointe', 'fournisseur', 'numero',
       'date_facture', 'montant_ht', 'montant_tva', 'montant_ttc', 'type_document', 'extraction', 'extraction_erreur',
@@ -251,7 +253,7 @@ select set_config('app.par_ou', 'robot:lecture', false);
 set role robot_lecture;
 do $$
 declare r record; v_essais int := 0; v_etat text;
-  v_lit text[] := array['factures_scans', 'factures_lectures_courrier', 'factures_identite', 'factures_decisions', 'factures_corrections', 'lignes_facture', 'lignes_facture_lues', 'lignes_facture_articles', 'contestations', 'decisions_hausses'];  -- les deux derniers : 072, quelques colonnes
+  v_lit text[] := array['factures_scans', 'factures_lectures_courrier', 'factures_identite', 'factures_decisions', 'factures_corrections', 'lignes_facture', 'lignes_facture_lues', 'lignes_facture_articles', 'contestations', 'decisions_hausses', 'lignes_facture_detail', 'lignes_facture_corrigees'];  -- les deux derniers : 072, quelques colonnes
   v_ajoute text[] := array['factures_scans', 'factures_lectures_courrier', 'couts_ia', 'lignes_facture_lues', 'journal_modifications', 'factures_identite', 'lignes_facture_articles'];  -- factures_identite : 069 ; lignes_facture_articles : 072
 begin
   for r in select c.relname, c.relkind from pg_class c where c.relnamespace = 'public'::regnamespace and c.relkind in ('r', 'p', 'v', 'm') order by 1 loop
