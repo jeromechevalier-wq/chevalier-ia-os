@@ -1537,3 +1537,17 @@ describe('S1 SMS prévus (fiche) : ce qui n’est pas encore parti, et pourquoi'
     assert.deepEqual(r.groupes[0].noms, ['Jerome']);
   });
 });
+
+describe('13 numéro dans plusieurs rendez-vous : bandeau distinct', () => {
+  test('13 une réponse non rattachée (ambigu) est comptée à part ; un vrai texte incompris et un STOP ne le sont pas', () => {
+    const p = (id, extra) => ({ id, etatReponse: 'incomprise', creneauxOk: [], ...extra });
+    const b = L.bilanReponses([p('a', { ambigu: true }), p('b', {}), p('c', { desinscrit: true, ambigu: true })], 3);
+    assert.equal(b.incomprises, 2);
+    assert.equal(b.ambigus, 1);
+  });
+  test('13 le texte du bandeau explique le numéro en double, sans parler de réponse incompréhensible', () => {
+    assert.match(L.TEXTE_NUMERO_EN_DOUBLE, /plusieurs rendez-vous ouverts/);
+    assert.doesNotMatch(L.TEXTE_NUMERO_EN_DOUBLE, /ne comprend pas/);
+    assert.match(L.TEXTE_NUMEROS_EN_DOUBLE, /plusieurs rendez-vous ouverts/);
+  });
+});

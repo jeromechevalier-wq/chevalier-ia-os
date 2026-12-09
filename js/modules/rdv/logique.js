@@ -680,6 +680,8 @@ export function bilanReponses(participants, nbCreneaux = MAX_CRENEAUX) {
   return {
     total, reponses: repondants.length, complet, parCreneau, communs, meilleur,
     incomprises: actifs.filter((p) => p.etatReponse === 'incomprise').length,
+    // Parmi elles : le numéro est dans plusieurs rendez-vous ouverts, la réponse n'a pas pu être rattachée (ce n'est pas un texte incompréhensible).
+    ambigus: actifs.filter((p) => p.etatReponse === 'incomprise' && p.ambigu === true && p.desinscrit !== true).length,
     desinscrits: liste.filter((p) => p.desinscrit === true).length,
     enAttente: actifs.filter((p) => !p.etatReponse || p.etatReponse === 'attente').length,
   };
@@ -1228,6 +1230,10 @@ export function bandeauCreneau(bilan, options = {}) {
 /** Texte du bandeau rouge (consigne 13) quand au moins une réponse n'est pas comprise. */
 export const TEXTE_REPONSE_INCOMPRISE = 'Cette personne a répondu quelque chose que le service ne comprend pas. Tu as reçu un SMS : appelle-la ou saisis sa réponse à sa place.';
 export const TEXTE_REPONSES_INCOMPRISES = 'Certaines personnes ont répondu quelque chose que le service ne comprend pas. Tu as reçu un SMS : appelle-les ou saisis leur réponse à leur place.';
+
+/** Texte du bandeau rouge quand une réponse n'a pas pu être rattachée : le même numéro est dans plusieurs rendez-vous ouverts. */
+export const TEXTE_NUMERO_EN_DOUBLE = 'Ce numéro est dans plusieurs rendez-vous ouverts : la réponse reçue n’a pas pu être rattachée à celui-ci. Saisis sa réponse à sa place, ou archive les rendez-vous en trop.';
+export const TEXTE_NUMEROS_EN_DOUBLE = 'Certains numéros sont dans plusieurs rendez-vous ouverts : leurs réponses n’ont pas pu être rattachées à celui-ci. Saisis leur réponse à leur place, ou archive les rendez-vous en trop.';
 
 /** Texte du bandeau rouge quand au moins une personne a répondu STOP : elle ne reçoit plus rien, mais les autres ne sont pas bloqués. */
 export const TEXTE_DESINSCRIT = 'Cette personne a répondu STOP : elle ne reçoit plus aucun SMS. Les autres réponses comptent quand même. Appelle-la si besoin.';
