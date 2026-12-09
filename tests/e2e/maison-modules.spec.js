@@ -10,7 +10,7 @@ const DOSSIER = fileURLToPath(new URL('./captures/maison-modules/', import.meta.
 const capturer = (page, info, nom) => page.screenshot({ path: `${DOSSIER}${nom}-${info.project.name}.png`, fullPage: false, animations: 'disabled' });
 const HOTE = new URL(FIRESTORE).host;
 const ACHATS_MAISON = ['achatsfactures', 'tableauachats', 'achatschantiers', 'achatsfournisseurs', 'achatsarticles'];
-const TITRES_ACHATS = ['Nouvelles factures', 'Rapprochement BL à venir', 'Rapprochement Factures à venir', 'Rapprochement Comptes à venir', 'Hausses de prix', 'Négociations', 'Négociations (ancien écran)', 'Articles à rapprocher', 'Fournisseurs', 'Chantiers', 'Articles', 'Factures', 'Tableau de bord des achats']; // ordre du bloc « Achats » du menu
+const TITRES_ACHATS = ['Nouvelles factures', 'Rapprochement BL à venir', 'Rapprochement Factures à venir', 'Rapprochement Comptes à venir', 'Prix en hausse', 'Négociations', 'Négociations (ancien écran)', 'Articles à rapprocher', 'Fournisseurs', 'Chantiers', 'Articles', 'Factures', 'Tableau de bord des achats']; // ordre du bloc « Achats » du menu
 const semerModules = (modules) => semerFicheEmulateur({ projet: PROJET, hote: HOTE, document: 'ecran', fiche: { ...ECRAN_PARCOURS, modules } });
 
 const blocs = (page) => page.locator('.menu .menu-groupe').evaluateAll((els) => els.map((e) => e.dataset.bloc));

@@ -319,3 +319,17 @@
 .page-negociations .tableau-negociations thead th:nth-child(7) { padding-left: 14px; }
 .page-negociations .tableau-negociations thead th:nth-child(6) { padding-right: 14px; }
 .page-negociations .tableau-negociations thead th:nth-child(3) { padding-right: 6px; }
+
+/* « Prix en hausse » (08/12/2026) : la liste des articles ouverte par le menu. */
+.page-tableauachats .ta-liste-actions { display: flex; justify-content: flex-end; gap: var(--esp-2); }
+.page-tableauachats .ta-liste-titre { display: flex; align-items: center; gap: var(--esp-2); }
+.page-tableauachats .ta-liste-titre h1 { margin: 0; }
+.page-tableauachats .ta-arbre-nom { display: flex; align-items: flex-start; gap: var(--esp-2); min-width: 180px; }
+.page-tableauachats .ta-arbre-enfant { padding-left: 28px; }
+.page-tableauachats .ta-triangle { flex: none; background: none; border: 0; padding: 0; color: inherit; cursor: pointer; width: 20px; }
+.page-tableauachats .ta-triangle-vide { flex: none; width: 20px; }
+.page-tableauachats.ta-fiche-decision { display: grid; gap: var(--esp-4); padding: 0; max-width: none; overflow: visible; }
+.ta-fiche-decision-article h4 { margin: 0 0 var(--esp-2); }
+.page-tableauachats .ta-arbre-nom small { display: block; }
+/* « Prix en hausse » : une variation ou un écart ne se coupe jamais en deux (fenêtre de 900 px). */
+.ta-liste-prix .ta-prix-table td.ta-droite:not(.ta-prix-cellule) { white-space: nowrap; }

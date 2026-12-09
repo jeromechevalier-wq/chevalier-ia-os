@@ -71,7 +71,7 @@ describe('A2 menu : un seul bloc « Achats »', () => {
     assert.equal(blocs[0].libelle, 'Achats');
     assert.deepEqual(blocs[0].titres, ['Contrôler ce qu’on paie', 'Surveiller les prix', 'Références', 'Pilotage']);
     assert.deepEqual(blocs[0].sections.map((s) => s.map((e) => e.libelle)), [
-      ['Nouvelles factures', 'Rapprochement BL', 'Rapprochement Factures', 'Rapprochement Comptes'], ['Hausses de prix', 'Négociations', 'Négociations (ancien écran)', 'Articles à rapprocher'],
+      ['Nouvelles factures', 'Rapprochement BL', 'Rapprochement Factures', 'Rapprochement Comptes'], ['Prix en hausse', 'Négociations', 'Négociations (ancien écran)', 'Articles à rapprocher'],
       ['Fournisseurs', 'Chantiers', 'Articles', 'Factures'], ['Tableau de bord des achats'], // les deux vues « (à décider) » débranchées le 01/12/2026 (Q62, Q63)
     ]);
     assert.deepEqual(blocs[0].entrees.map((e) => e.chemin), ACHATS.map((id) => ROUTES[id])); // les écrans des modules restent déclarés (routes servies)
@@ -83,7 +83,7 @@ describe('A2 menu : un seul bloc « Achats »', () => {
       achatsarticles: [['achatsarticles/liste/suggestions'], ['achatsarticles/liste']],
       achatsfactures: [['achatsfactures/liste/a-examiner', undefined, undefined, undefined], ['achatsfactures/liste']],
       // « Négociations » porte le module qui compte (tableauachats) et mène à la liste des fournisseurs ; ce cas isolé n'existe pas dans une maison réelle (groupe Achats allumé ensemble).
-      tableauachats: [['tableauachats/tableau/hausses', 'achatsfournisseurs/liste/negociations', 'tableauachats/negociations'], ['tableauachats/tableau']],
+      tableauachats: [['tableauachats/prix-en-hausse', 'achatsfournisseurs/liste/negociations', 'tableauachats/negociations'], ['tableauachats/tableau']],
     };
     for (const id of ACHATS) {
       const blocs = blocsDuMenu([id]);

@@ -172,7 +172,7 @@ test('T2 lecture seule : que des lectures (GET) de vues v_td_* (et, A87, de la t
     expect(x.requete.or).toBeUndefined();
     expect(x.autorisation).toBe('Bearer jeton-fictif');
   }
-  // Les lignes d'achat ne sont lues qu'une fois (partagées par Prix, Lignes et Fournisseurs). Plan C8 : le nombre « Hausses de prix » du menu ne les lit plus
+  // Les lignes d'achat ne sont lues qu'une fois (partagées par Prix, Lignes et Fournisseurs). Plan C8 : le nombre « Prix en hausse » du menu ne les lit plus
   // (il compte v_hausses_a_traiter dans la base).
   expect(r.filter((x) => x.chemin.endsWith('/v_td_prix_lignes')).length).toBe(1);
 });
@@ -1225,7 +1225,7 @@ test('C8-8 bouton « À négocier » : contour jaune, fond transparent', async (
   await capturer(page, info, 'C8-8-bouton-jaune');
 });
 
-test('C8-13 ouvert depuis le menu « Hausses de prix » : « À décider » allumée ET « Poids : Fort » (le filtre posé par le menu n\'est pas un choix de la personne)', async ({ page }, info) => {
+test('C8-13 ouvert depuis le menu « Prix en hausse » : « À décider » allumée ET « Poids : Fort » (le filtre posé par le menu n\'est pas un choix de la personne)', async ({ page }, info) => {
   await poserBase(page, { c8: C8() });
   await connecter(page, undefined, { route: `${ROUTE}/hausses` });
   await expect(onglet(page, 'prix')).toHaveAttribute('aria-pressed', 'true');

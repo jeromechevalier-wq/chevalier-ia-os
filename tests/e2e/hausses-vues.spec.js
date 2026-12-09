@@ -1,5 +1,5 @@
 // PR P9 (vues, listes et onglets) : « Prix et hausses » en page à vues : « Vue ▾ » (À décider, À négocier, Tous les prix), la phrase sous le titre, l'état gardé (groupe ouvert compris), les données relues
-// au retour, le menu « Hausses de prix » qui ouvre « À décider ». Un test par critère (le nom commence par son numéro P9.6 à P9.21), ordinateur seulement, UNE capture par critère dans captures/hausses-vues/.
+// au retour, le menu « Prix en hausse » qui ouvre « À décider ». Un test par critère (le nom commence par son numéro P9.6 à P9.21), ordinateur seulement, UNE capture par critère dans captures/hausses-vues/.
 // Chez le propriétaire de l'installation seulement (le module Tableau de bord 2 lui est réservé). Faux réseau : _faux-reseau-hausses-vues.js. Tous les tests posent window.__haussesVues = true (crochet des émulateurs), sauf P9.19 (l'interrupteur livré, allumé : sans crochet).
 // Le clic fournisseur depuis Hausses n'existe pas en P9 : pas de fournisseur_id dans les données (voir P9.11). Noms inventés ; aucun prénom, aucune vraie donnée.
 import { fileURLToPath } from 'node:url';
@@ -14,7 +14,7 @@ const onglets = (page) => page.locator(`${BARRE} [role="tab"]`);
 const noms = (page) => onglets(page).evaluateAll((els) => els.map((e) => e.getAttribute('title') ?? e.textContent.trim()));
 const actif = (page) => page.locator(`${BARRE} [role="tab"][aria-selected="true"]`);
 const entree = (page, chemin) => page.locator(`.menu a.menu-entree[data-chemin="${chemin}"]`);
-const MENU_HAUSSES = 'tableauachats/tableau/hausses';
+const MENU_HAUSSES = 'tableauachats/prix-en-hausse';
 const MENU_NEG = 'tableauachats/negociations';
 const hash = (page) => page.evaluate(() => location.hash);
 const ecran = (page) => page.locator('.page-tableauachats');
@@ -45,8 +45,13 @@ async function demarrer(page, { modes = {}, crochet = true, route, ancienne = fa
   if (crochet) await page.addInitScript(() => { window.__haussesVues = true; });
   await connecter(page, undefined, route ? { route } : undefined);
 }
+// Depuis le 08/12/2026 le menu « Prix en hausse » ouvre la liste des articles ; l'onglet « Prix et hausses » du tableau de bord garde son adresse.
+async function allerHausses(page) {
+  await page.evaluate(() => { location.hash = '#/tableauachats/tableau/hausses'; });
+  await expect(actif(page)).toHaveCount(0);
+}
 async function versHausses(page) {
-  await clicMenu(page, MENU_HAUSSES);
+  await allerHausses(page);
   await expect(prix(page)).toBeVisible();
   await expect(page.locator('[data-etat="chargement"]')).toHaveCount(0);
   await expect(phrase(page)).toBeVisible();
@@ -55,7 +60,7 @@ async function versHausses(page) {
 const choisirVue = async (page, nom) => { await boutonVue(page).click(); await page.locator('#menu-vues').getByRole('menuitem', { name: new RegExp(`^${nom}(\\s*(\\d+|…))?$`) }).click(); };
 const ROND = 'tr[data-groupe="ref:ref-rond"]';
 
-test('P9.6 le menu « Hausses de prix » ouvre « À décider » : aucun onglet (le menu = une page), onglet « Prix et hausses », bouton dans la carte, phrase, aucune pastille À décider ni À négocier ; le chiffre du menu = les articles', { tag: '@smoke' }, async ({ page }) => {
+test('P9.6 l’adresse tableau/hausses ouvre « À décider » : aucun onglet (le menu = une page), onglet « Prix et hausses », bouton dans la carte, phrase, aucune pastille À décider ni À négocier ; le chiffre du menu = les articles', { tag: '@smoke' }, async ({ page }) => {
   await demarrer(page);
   await versHausses(page);
   expect(await hash(page)).toBe('#/tableauachats/tableau/hausses');
@@ -143,7 +148,7 @@ test('P9.9 aucun achat sur la sélection ; panne des prix ; accès', async ({ pa
 });
 test('P9.9 panne des vues de prix : le bloc d’erreur, « Réessayer », jamais « 0 ✓ »', async ({ page }) => {
   await demarrer(page, { modes: { pannePrix: true } });
-  await clicMenu(page, MENU_HAUSSES);
+  await allerHausses(page);
   const erreur = ecran(page).locator('[data-etat="erreur"]');
   await expect(erreur).toContainText('Les prix n’ont pas pu être lus');
   await expect(erreur.getByRole('button', { name: 'Réessayer' })).toBeVisible();
@@ -245,7 +250,7 @@ test('P9.13 retour sur le poste : données relues (le nombre baisse) et groupe o
   await expect(prix(page).locator('[data-role="detail-groupe"]')).toBeVisible();
   await page.evaluate(() => { window.__mode.c8 = { ...window.__mode.c8, aTraiter: [] }; window.__mode.hausses = window.__mode.hausses.map((x) => ({ ...x, a_traiter: false })); });
   await clicMenu(page, MENU_NEG);
-  await clicMenu(page, MENU_HAUSSES);
+  await allerHausses(page);
   await expect(phrase(page)).toContainText('0 ✓ · Rien à décider');
   await expect(prix(page).locator('[data-role="detail-groupe"]')).toHaveCount(0);
   await expect(prix(page).locator('.ta-prix-choisir')).toBeVisible();
@@ -264,27 +269,27 @@ test('P9.14 les négociations arrivent après l’affichage : « À négocier »
   await expect(phrase(page)).toContainText('0 ✓ · Aucune hausse à négocier');
 });
 
-test('P9.15 le menu depuis « Tous les prix » : un poste, « À décider », recherche retirée, tri gardé ; ouvert par « Tableau de bord », l’adresse reste', async ({ page }) => {
+test('P9.15 adresse des hausses depuis « Tous les prix » : « À décider », recherche retirée, tri gardé ; le menu ouvre la table des articles', async ({ page }) => {
   await demarrer(page);
   await versHausses(page);
   await choisirVue(page, 'Tous les prix');
   await prix(page).locator('thead th button', { hasText: 'Écart' }).click();
   await prix(page).locator('[data-role="recherche"]').fill('rond');
   await clicMenu(page, MENU_NEG);
-  await clicMenu(page, MENU_HAUSSES);
+  await allerHausses(page);
   expect(await hash(page)).toBe('#/tableauachats/tableau/hausses');
-  await expect(boutonVue(page)).toContainText('À décider');
-  // Le menu ouvre l'adresse de « À décider » : le poste « Hausses de prix » reprend la vue demandée par l'adresse.
-  await entree(page, MENU_HAUSSES).click();
   await expect(boutonVue(page)).toContainText('À décider');
   await expect(prix(page).locator('[data-role="recherche"]')).toHaveValue('');
   await expect(prix(page).locator('thead th[aria-sort]:not([aria-sort="none"])')).toContainText('Écart');
-  expect(await noms(page)).toEqual([]); // le menu = une page : aucun onglet « Hausses de prix »
+  expect(await noms(page)).toEqual([]); // le menu = une page : aucun onglet « Prix en hausse »
   await onglet(page, 'dirigeant').click();
   expect(await hash(page)).toBe('#/tableauachats/tableau/hausses');
   await onglet(page, 'prix').click();
   expect(await hash(page)).toBe('#/tableauachats/tableau/hausses');
   await capture(page, 'P9.15-menu');
+  // 07/12/2026 : l'entrée de menu « Prix en hausse » ouvre la table des articles, plus cet onglet.
+  await entree(page, MENU_HAUSSES).click();
+  await expect.poll(() => hash(page)).toContain('#/tableauachats/prix-en-hausse');
 });
 test('P9.15 écran ouvert par « Tableau de bord des achats » : « Prix et hausses » ouvre « Tous les prix », l’adresse RESTE tableau, un poste', async ({ page }) => {
   await demarrer(page, { route: 'tableauachats/tableau' });
@@ -307,12 +312,12 @@ test('P9.16 navigateur : Retour sans poste en plus ni en moins ; rechargement su
   await clicMenu(page, MENU_NEG);
   await page.goBack();
   await expect(boutonVue(page)).toBeVisible();
-  expect(await noms(page)).toEqual([]); // le menu = une page : aucun onglet « Hausses de prix »
+  expect(await noms(page)).toEqual([]); // le menu = une page : aucun onglet « Prix en hausse »
   await choisirVue(page, 'Tous les prix');
   await page.reload();
   await expect(boutonVue(page)).toContainText('Tous les prix');
   expect(await hash(page)).toBe('#/tableauachats/tableau/hausses/tous');
-  expect(await noms(page)).toEqual([]); // le menu = une page : aucun onglet « Hausses de prix »
+  expect(await noms(page)).toEqual([]); // le menu = une page : aucun onglet « Prix en hausse »
   const stock = await page.evaluate(() => [...Object.keys(localStorage), ...Object.keys(sessionStorage)].filter((k) => /poste|onglet|hausse|vue/i.test(k)));
   expect(stock).toEqual([]);
   await capture(page, 'P9.16-rechargement');
@@ -362,7 +367,7 @@ test('P9.18 décision refusée : la carte et la phrase restent', async ({ page }
 
 test('P9.19 interrupteur livré (allumé), sans crochet : la page à vues est la page ; hausses/<vue> = adresse canonique, hausses/dev/<vue> = alias remplacé', async ({ page }) => {
   await demarrer(page, { crochet: false });
-  await clicMenu(page, MENU_HAUSSES);
+  await allerHausses(page);
   await expect(boutonVue(page)).toContainText('À décider');
   await expect(prix(page).locator('[data-role="resume"]')).toHaveCount(0);
   expect(await hash(page)).toBe('#/tableauachats/tableau/hausses');
@@ -380,7 +385,7 @@ test('P9.19 interrupteur livré (allumé), sans crochet : la page à vues est la
 
 test('P9.19 (retour arrière) avec le crochet `__haussesAncienne` : l’ANCIENNE page de Prix et hausses (code gardé en sommeil) ; hausses/dev/<vue> reste la page à vues', async ({ page }) => {
   await demarrer(page, { crochet: false, ancienne: true });
-  await clicMenu(page, MENU_HAUSSES);
+  await allerHausses(page);
   await expect(prix(page).locator('[data-role="resume"]')).toContainText('lignes sur la sélection');
   await expect(prix(page).locator('[data-role="a-traiter"]')).toBeVisible();
   await expect(boutonVue(page)).toHaveCount(0);
@@ -393,7 +398,7 @@ test('P9.19 (retour arrière) avec le crochet `__haussesAncienne` : l’ANCIENNE
 
 test('P9.20 données manquantes : « À décider » grisée avec ⓘ, « Tous les prix » affichée avec avis ; « À négocier » grisée sans v_hausses_etat ; carte « Variation – ⓘ » ; plafond', async ({ page }) => {
   await demarrer(page, { modes: { c8: undefined } });
-  await clicMenu(page, MENU_HAUSSES);
+  await allerHausses(page);
   await expect(prix(page)).toBeVisible();
   await expect(boutonVue(page)).toContainText('Tous les prix');
   await expect(prix(page).locator('[data-role="vue-avis"]')).toHaveText('La vue « À décider » ne peut pas s’afficher pour le moment : la vue « Tous les prix » est affichée.');
@@ -423,7 +428,7 @@ test('P9.20 carte « Variation – ⓘ » (bulle existante), plafond de lecture,
 });
 test('P9.20 lecture des lignes plafonnée : « au moins N articles » + ⓘ', async ({ page }) => {
   await demarrer(page, { modes: { plafondPrix: true } });
-  await clicMenu(page, MENU_HAUSSES);
+  await allerHausses(page);
   await expect(prix(page)).toBeVisible({ timeout: 30000 });
   await expect(phrase(page)).toContainText('au moins', { timeout: 30000 });
   await expect(phrase(page).locator('button[data-role="info"]')).toBeVisible();

@@ -60,7 +60,7 @@ const blocErreur = (texte, reessayer) => h('div', { class: 'etat-vide carte-sect
  * `vues` (PR P9) : { aVues, vueId, surHausses, avis, etatDepart, surEtat } allume la page à vues de « Prix et hausses » (bouton « Vue ▾ », phrase, état gardé) ; null = l'écran d'avant, à l'identique.
  * `lireLesCalculs` (C12, suite de la PR 892) : le calcul du surcoût en deux montants (vue 047), lu APRÈS l'affichage des prix ; ne lève jamais (null en échec).
  */
-export function rendreEcran(conteneur, { lire = lireDonnees, lireLesPrix = lirePrix, lireLePoids = lirePoids, lireLesCalculs = lireCalculsPrix, lireLesFournisseurs = lireFournisseurs, verifier = verifierAcces, chargerEcharts, hausses = false, lireLaPeriode = lirePeriodeAchats, compterATraiter = compterHaussesATraiter, lireLesNegociations = lireNegociationsPourCartes, compterLesNegociations = recompterNegociations, surPremierNombre = null, vues = null } = {}) {
+export function rendreEcran(conteneur, { liste = null, lire = lireDonnees, lireLesPrix = lirePrix, lireLePoids = lirePoids, lireLesCalculs = lireCalculsPrix, lireLesFournisseurs = lireFournisseurs, verifier = verifierAcces, chargerEcharts, hausses = false, lireLaPeriode = lirePeriodeAchats, compterATraiter = compterHaussesATraiter, lireLesNegociations = lireNegociationsPourCartes, compterLesNegociations = recompterNegociations, surPremierNombre = null, vues = null } = {}) {
   const page = h('div', { class: 'page page-liste page-tableauachats', dataset: { module: 'achats' } });
   vider(conteneur);
   conteneur.append(page);
@@ -96,6 +96,7 @@ export function rendreEcran(conteneur, { lire = lireDonnees, lireLesPrix = lireP
     chargerEcharts,
     exporter(fichier) { fichierExport = fichier; majExport(); },
     etatOnglet(nom, init) { if (!etats[nom]) etats[nom] = init(); return etats[nom]; },
+    liste, // « Prix en hausse » : { deplis, ouvrir(groupe, article) } ; null = le tableau de bord
     surArret(fonction) { if (typeof fonction === 'function') aLiberer.push(fonction); },
     libererGraphiques() { for (const g of graphiques.splice(0)) g.dispose(); },
     relirePrix: () => chargerLesPrix(),
@@ -132,7 +133,12 @@ export function rendreEcran(conteneur, { lire = lireDonnees, lireLesPrix = lireP
   zone.append(zoneFiltres, zoneContenu);
   const entete = enteteListe({ titre: h('div', { class: 'titre-avec-aide' }, h('h1', {}, TITRE), iconeInfo(EXPLICATION, 'tableau de bord')), actions: [boutonExport] });
   const corps = h('div', { class: 'ta-corps' });
-  page.append(entete, corps);
+  if (liste) {
+    // « Prix en hausse » : la liste seule (pas d'onglets du tableau de bord) ; « Actualiser » reste à côté d'« Exporter », le titre est le bouton de vue.
+    page.classList.add('ta-liste-prix');
+    liste.filtres = zoneFiltres;
+    page.append(h('div', { class: 'ta-liste-actions' }, boutonActualiser, boutonExport), corps);
+  } else page.append(entete, corps);
 
   function majExport() {
     const vide = !fichierExport || !fichierExport.lignes.length;
@@ -189,7 +195,7 @@ export function rendreEcran(conteneur, { lire = lireDonnees, lireLesPrix = lireP
     if (!vivant) return;
     memoire = memoireParDefaut();
     pret = true;
-    remplir(corps, barre, zone);
+    remplir(corps, liste ? null : barre, zone);
     majExport();
     choisir(onglet, true);
     apresPremierAffichagePrix();

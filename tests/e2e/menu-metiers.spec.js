@@ -1,7 +1,7 @@
 // Menu « Achats » rangé par métiers (A21, dessin validé par Jérôme le 30/11/2026 : « proposition d'avant », améliorations 1 à 5) : un test par point (le nom commence par son numéro),
 // sur ordinateur et téléphone. Aucun appel réseau réel : la base est un faux réseau posé par le crochet d'émulateurs `window.__accesBase` (js/os/acces-base.js). Données fictives.
 //  1 « Nouvelles factures » + nombre jaune → liste avec « Statut : À valider » ; LA-3 (07/12/2026, remplace le point 2) trois « Rapprochement … » grisés « à venir », non cliquables ;
-//  3 « Hausses de prix » + nombre seul des hausses à décider (plan C8 : compté par la base, v_hausses_a_traiter) → Prix et hausses, « À décider » allumée ;
+//  3 « Prix en hausse » + nombre seul des hausses à décider (plan C8 : compté par la base, v_hausses_a_traiter) → Prix et hausses, « À décider » allumée ;
 //  4 « Articles à rapprocher » + nombre gris → Articles, « Suggestions IA à valider » allumé ; 5 rubriques, Références et « Tableau de bord des achats » ;
 //  10 nombre 0 = coche verte, lecture en échec = rien (jamais un faux 0).
 // Captures dans tests/e2e/captures/menu-metiers/ (non commitées), nommées avec le projet : ordinateur ou telephone.
@@ -108,13 +108,13 @@ test('5 le bloc « Achats » a quatre rubriques titrées, dans l\'ordre du dessi
     await ouvrirMenu(page);
   }
   await expect(menu(page).locator('.menu-titre-rubrique')).toHaveText(['Contrôler ce qu’on paie', 'Surveiller les prix', 'Références', 'Pilotage']);
-  await expect(menu(page).locator('.menu-entree > .menu-texte')).toHaveText(['Nouvelles factures', 'Rapprochement BL', 'Rapprochement Factures', 'Rapprochement Comptes', 'Hausses de prix', 'Négociations', 'Négociations (ancien écran)', 'Articles à rapprocher',
+  await expect(menu(page).locator('.menu-entree > .menu-texte')).toHaveText(['Nouvelles factures', 'Rapprochement BL', 'Rapprochement Factures', 'Rapprochement Comptes', 'Prix en hausse', 'Négociations', 'Négociations (ancien écran)', 'Articles à rapprocher',
     'Fournisseurs', 'Chantiers', 'Articles', 'Factures', 'Tableau de bord des achats']);
   await expect(menu(page)).not.toContainText('Tableau de bord 2');
   await expect(entree(page, 'achatsarticles/liste')).toHaveAttribute('href', /#\/achatsarticles\/liste$/);
   await expect(entree(page, 'achatsfactures/liste')).toHaveAttribute('href', /#\/achatsfactures\/liste$/);
   await expect(compteur(page, 'achatsfactures/liste/a-examiner')).toBeVisible(); // les nombres arrivent après le premier affichage
-  await expect(compteur(page, 'tableauachats/tableau/hausses')).toBeVisible();
+  await expect(compteur(page, 'tableauachats/prix-en-hausse')).toBeVisible();
   await expect(compteur(page, 'achatsarticles/liste/suggestions')).toBeVisible();
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= document.documentElement.clientWidth + 1)).toBe(true);
   await capturer(page, info, '5-menu');
@@ -191,11 +191,11 @@ test('LA-3 « Rapprochement BL », « Factures », « Comptes » : grisés, « �
   await capturer(page, info, '3-rapprochements-a-venir');
 });
 
-test('3 C8-3 « Hausses de prix » : le nombre seul des hausses à décider (compté par la base) ; le clic ouvre Prix et hausses avec « À décider » allumée ; la visite ne remet pas le nombre à zéro', async ({ page }, info) => {
+test('3 C8-3 « Prix en hausse » : le nombre seul des hausses à décider (compté par la base) ; le clic ouvre la liste des articles sur la vue « À décider » ; la visite ne remet pas le nombre à zéro', async ({ page }, info) => {
   // Plan C8 (dessin validé par Jérôme le 30/11/2026, point 1) : le menu compte v_hausses_a_traiter (hausses Poids € A sans décision à jour), sans lire une ligne d'achat.
   await poserBase(page, { aTraiter: [{ article_fournisseur_id: 'h1' }, { article_fournisseur_id: 'h3' }] });
   await ouvrir(page);
-  const c = compteur(page, 'tableauachats/tableau/hausses');
+  const c = compteur(page, 'tableauachats/prix-en-hausse');
   await expect(c.locator('[aria-hidden="true"]')).toHaveText('2'); // le nombre seul (plus « N nouvelles »)
   await expect(c.locator('.menu-compteur-mot')).toHaveCount(0);
   await expect(c.locator('.sr-only')).toHaveText('2 hausses à décider'); // la phrase entière pour les lecteurs d'écran
@@ -204,9 +204,9 @@ test('3 C8-3 « Hausses de prix » : le nombre seul des hausses à décider (com
   expect(lectures).toContain('/rest/v1/v_hausses_a_traiter');
   expect(lectures).not.toContain('/rest/v1/v_td_prix_lignes'); // le menu ne lit plus les lignes d'achat
   await capturer(page, info, 'C8-3-nombre-hausses');
-  await entree(page, 'tableauachats/tableau/hausses').click();
-  await expect(page).toHaveURL(/#\/tableauachats\/tableau\/hausses$/);
-  await expect(page.locator('.ta-onglets [data-onglet="prix"]')).toHaveAttribute('aria-pressed', 'true');
+  await entree(page, 'tableauachats/prix-en-hausse').click();
+  await expect(page).toHaveURL(/#\/tableauachats\/prix-en-hausse$/);
+  await expect(page.locator('.ta-onglets')).toHaveCount(0); // la liste des articles, plus un onglet du tableau de bord
   const prix = page.locator('.ta-grille[data-onglet="prix"]');
   const boutonVue = prix.locator('[data-action="ouvrir-vues"]');
   await expect(boutonVue).toContainText('À décider'); // la page à vues : la vue « À décider » est celle de l'adresse du menu
@@ -218,28 +218,28 @@ test('3 C8-3 « Hausses de prix » : le nombre seul des hausses à décider (com
   await boutonVue.click();
   await page.locator('#menu-vues').getByRole('menuitem', { name: 'Tous les prix', exact: true }).click();
   await expect(boutonVue).toContainText('Tous les prix');
-  await expect(page).toHaveURL(/#\/tableauachats\/tableau\/hausses\/tous$/);
+  await expect(page).toHaveURL(/#\/tableauachats\/prix-en-hausse\/tous$/);
   await ouvrirMenu(page);
-  await expect(entree(page, 'tableauachats/tableau/hausses')).toHaveAttribute('aria-current', 'page'); // la vue reste dans la famille « Hausses de prix »
+  await expect(entree(page, 'tableauachats/prix-en-hausse')).toHaveAttribute('aria-current', 'page'); // la vue reste dans la famille « Prix en hausse »
   await page.reload();
   await expect(page.locator('.coquille')).toBeVisible();
   await ouvrirMenu(page);
-  await expect(compteur(page, 'tableauachats/tableau/hausses')).toHaveText(/^2/);
+  await expect(compteur(page, 'tableauachats/prix-en-hausse')).toHaveText(/^2/);
 });
 
 test('3 C8-3 cas vide : aucune hausse à décider = coche verte', async ({ page }, info) => {
   await poserBase(page, { aTraiter: [] });
   await ouvrir(page);
-  await expect(compteur(page, 'tableauachats/tableau/hausses')).toHaveText(/^✓/);
+  await expect(compteur(page, 'tableauachats/prix-en-hausse')).toHaveText(/^✓/);
   await capturer(page, info, 'C8-3-coche');
 });
 
-test('3 C8-3 cas d’erreur : v_hausses_a_traiter absente (base en 043) : aucun compteur pour « Hausses de prix », les autres restent', async ({ page }, info) => {
+test('3 C8-3 cas d’erreur : v_hausses_a_traiter absente (base en 043) : aucun compteur pour « Prix en hausse », les autres restent', async ({ page }, info) => {
   await poserBase(page, { sansATraiter: true });
   await ouvrir(page);
   await expect(compteur(page, 'achatsfactures/liste/a-examiner')).toBeVisible();
   await attendreCalme(page);
-  await expect(compteur(page, 'tableauachats/tableau/hausses')).toBeHidden();
+  await expect(compteur(page, 'tableauachats/prix-en-hausse')).toBeHidden();
   await capturer(page, info, 'C8-3-vue-absente');
 });
 

@@ -60,13 +60,16 @@ export const lettreDe = (lettres, id) => lettres?.get(id) ?? { lettre: '?', rang
  * Le modèle de la fiche. `liste` : la liste construite par construireListe ; `refId` : l'article interne ; `lignes` : lignes d'achat de la vue (lireLignesFiche) ; `surcouts` : Map id -> ligne de v_hausses_cartes
  * ou null (lecture impossible) ; `fenetre` : { du, au } (la période de l'espace) ; `periodeMois`. Rend null si l'article interne n'a aucun membre validé (introuvable).
  */
-export function modeleFiche({ liste, refId, lignes = [], surcouts = null, fenetre = null, periodeMois = 12 }) {
+export function modeleFiche({ liste, refId, lignes = [], surcouts = null, fenetre = null, periodeMois = 12, automatiques = [] }) {
   const membres = membresValides(liste, refId);
   if (membres.length === 0) return null;
   const reference = membres[0].reference;
   const duGroupe = lignes.filter((l) => membres.some((x) => x.article.id === l.article_fournisseur_id));
   const enFenetre = duGroupe.filter((l) => dansFenetre(l, fenetre));
-  const lettres = lettresDuGroupe(membres.map((x) => ({ article_fournisseur_id: x.article.id, fournisseur: x.fournisseur })), duGroupe, fenetre);
+  // Reliés automatiquement : hors comparaison et résumé (liens non validés), mais lettrés avec les autres, comme dans « Prix en hausse ».
+  const lignesAutomatiques = (automatiques ?? []).filter((l) => !membres.some((x) => x.article.id === l.article_fournisseur_id));
+  const autres = [...new Map(lignesAutomatiques.map((l) => [l.article_fournisseur_id, l])).values()];
+  const lettres = lettresDuGroupe([...membres.map((x) => ({ article_fournisseur_id: x.article.id, fournisseur: x.fournisseur })), ...autres], [...duGroupe, ...lignesAutomatiques], fenetre);
   const saisies = Object.fromEntries(membres.map((x) => [x.article.id, { coche: true, coefficient: String(x.rapprochement.coefficient) }]));
   const derniersNets = new Map(membres.map((x) => [x.article.id, chiffresPrix(enFenetre.filter((l) => l.article_fournisseur_id === x.article.id))?.prix_dernier ?? null]));
   const comparaison = comparerPrix(membres, saisies, derniersNets);
@@ -120,7 +123,14 @@ export function modeleFiche({ liste, refId, lignes = [], surcouts = null, fenetr
   const dernier = points.length ? points.reduce((m, p) => (p.date >= m.date ? p : m)) : null;
   const depenseTotale = n2(enFenetre.filter(lignePrise).reduce((t, l) => t + l.montant_ht, 0));
   const qteTotale = enFenetre.filter(lignePrise).reduce((t, l) => t + quantiteRef(l, membres.find((x) => x.article.id === l.article_fournisseur_id)?.rapprochement.coefficient ?? 1), 0);
+  const rowsAuto = autres.map((l) => {
+    const x = (liste ?? []).find((y) => y.article.id === l.article_fournisseur_id);
+    const d = lettreDe(lettres, l.article_fournisseur_id);
+    return { id: l.article_fournisseur_id, lettre: d.lettre, rang: d.rang, fournisseur: x?.fournisseur ?? l.fournisseur, fournisseurAffiche: x?.fournisseurAffiche ?? x?.fournisseur ?? l.fournisseur, designation: x?.article.designation ?? l.designation, fournisseurId: x?.article.fournisseur_id ?? null, unite: l.unite, coefficient: l.coefficient };
+  }).sort((a, b) => a.rang - b.rang);
+  const seriesAutomatiques = rowsAuto.length ? seriesGroupe(lignesAutomatiques, rowsAuto.map((r) => ({ article_fournisseur_id: r.id, fournisseur: r.fournisseur, unite_reference: unite, unite: r.unite, coefficient: r.coefficient })), lettres) : [];
   return {
+    automatiques: rowsAuto, lignesAutomatiques, seriesAutomatiques, automatiquesNonLus: automatiques === null,
     refId, reference, nom: nomReference(reference), unite, membres: rows, comparaison, conclusion, lettres, periodeMois, bilan,
     resume: {
       groupe: rows.length, prixMoyen: qteTotale > 0 ? depenseTotale / qteTotale : null, plusBas: plusBas ? { prix: plusBas.prix, lettre: plusBas.lettre } : null,

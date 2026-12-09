@@ -33,7 +33,7 @@ describe('P9.1 les 5 vues fournies', () => {
     assert.equal(TEXTES_VIDE_VUE['a-negocier'], 'Aucune hausse à négocier.');
     assert.deepEqual(VUES_HAUSSES.map((v) => v.compteur?.cle ?? null), [CLE_COMPTEUR_HAUSSES, null, null, null, null]);
     const registre = lire('js/os/registre.js');
-    assert.ok(registre.includes(`chemin: 'tableauachats/tableau/hausses', libelle: 'Hausses de prix'`));
+    assert.ok(registre.includes(`chemin: 'tableauachats/prix-en-hausse', libelle: 'Prix en hausse'`));
     assert.ok(registre.includes(`cle: '${CLE_COMPTEUR_HAUSSES}'`));
     assert.ok(Object.isFrozen(VUES_HAUSSES));
     assert.equal(vueParId('zzz'), null);
@@ -152,7 +152,7 @@ describe('P9.5 l’état gardé', () => {
     assert.deepEqual(JSON.parse(JSON.stringify(e)), e);
     const m = creerMagasinPostes();
     const cle = 'liste:tableauachats/tableau/hausses';
-    m.ouvrir({ cle, type: 'liste', titre: 'Hausses de prix', adresse: 'tableauachats/tableau/hausses' });
+    m.ouvrir({ cle, type: 'liste', titre: 'Prix en hausse', adresse: 'tableauachats/tableau/hausses' });
     m.garderEtat(cle, e);
     assert.deepEqual(m.etatsDe ? m.etatsDe(cle) : e, e);
   });
