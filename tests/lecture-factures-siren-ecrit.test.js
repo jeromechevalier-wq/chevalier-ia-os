@@ -37,7 +37,7 @@ describe('SIREN écrit côté vendeur', () => {
   const LOIN = ' lorem ipsum'.repeat(30);   // plus de 200 caractères
   test('S6 filet : « SIREN : … » dans le bloc du vendeur', () => {
     assert.equal(sirenEcritDansLeTexte(`${NOM} SIREN : 552 100 554 Facturer à Atelier Fictif`, [ESPACE.siren], NOM), SIREN_FOURNISSEUR);
-    assert.equal(sirenEcritDansLeTexte(`${NOM} SIREN : 552100554 SIREN : 123456782`, [ESPACE.siren], NOM), null, 'deux numéros : pas de choix');
+    assert.equal(sirenEcritDansLeTexte(`${NOM} SIREN : 552100554 SIREN : 732829320`, [ESPACE.siren], NOM), null, 'deux numéros : pas de choix');
     assert.equal(sirenEcritDansLeTexte(`${NOM} SIREN : 123456782`, [ESPACE.siren], NOM), null, 'celui du client');
     assert.equal(sirenEcritDansLeTexte(`${NOM} SIREN : 552100554`, [], NOM), null, 'aucun SIREN du client connu');
     assert.equal(sirenEcritDansLeTexte(`${NOM} SIREN : 5521005540013`, [ESPACE.siren], NOM), null, 'pas au milieu d\'une suite de chiffres');
@@ -93,7 +93,7 @@ describe('SIREN écrit côté vendeur', () => {
   });
   test('S16 SIREN rendu par la seule IA, image présente : le second regard part quand même', async () => {
     const client = faux({ ...BASE, siret: null, siren: SIREN_FOURNISSEUR }, { fournisseur: { nom: NOM, siret: null, siren: null, adresse: null } });
-    const r = await lireFacture({ fichier: { nom: 'f.pdf', octets: pdf({ texte: 'Facture exemple '.repeat(5), image: true }) }, client, espace: ESPACE });
+    const r = await lireFacture({ fichier: { nom: 'f.pdf', octets: pdf({ texte: `Facture exemple RCS ${SIREN_FOURNISSEUR} `.repeat(2), image: true }) }, client, espace: ESPACE });
     assert.equal(client.vus.length, 2);
     assert.equal(r.scan.extraction.fournisseur.siren, SIREN_FOURNISSEUR, 'gardé si l\'image ne dit rien de mieux');
   });
@@ -111,5 +111,41 @@ describe('SIREN écrit côté vendeur', () => {
   test('S19 « SIRET : 14 chiffres » reste inchangé : le filet ne le prend pas', () => {
     assert.equal(sirenEcritDansLeTexte(`${NOM} SIRET : 55210055400013`, [ESPACE.siren], NOM), null);
     assert.equal(sirenEcritDansLeTexte(`${NOM} SIRET : 552 100 554 00013`, [ESPACE.siren], NOM), null);
+  });
+  // Relecture 2 : le client tout près du nom du fournisseur (50 caractères), avec ou sans repère.
+  test('S20 client à moins de 50 caractères du nom : refusé, avec ou sans repère « Facturer à », « Client : », « Cédé à »', () => {
+    const f = (corps) => sirenEcritDansLeTexte(`${NOM}\n12 rue Exemple\n${corps}\nSIREN : 732829320`, [ESPACE.siren], NOM);
+    assert.equal(f('Facturer à : Autre Client'), null);
+    assert.equal(f('Client : Autre Client'), null);
+    assert.equal(f('Cédé à Factor Exemple'), null);
+    assert.equal(f('Autre Client SARL'), null, 'sans repère : un autre nom entre le fournisseur et le numéro');
+    assert.equal(sirenEcritDansLeTexte(`${NOM}\n12 rue Exemple\nSIREN : 732829320`, [ESPACE.siren], NOM), '732829320', 'contrôle : adresse seulement entre les deux');
+    assert.equal(sirenEcritDansLeTexte(`${NOM} Facturer à Autre Client SIREN : 732829320`, [ESPACE.siren], NOM), null, 'même ligne, repère client entre les deux');
+  });
+  test('S21 mise en colonnes : repère client sur la ligne du nom, numéro en début de ligne (même colonne) accepté', () => {
+    assert.equal(sirenEcritDansLeTexte(`${NOM} |   | Site | Facturer à\nSIREN : 552100554 | Atelier Fictif`, [ESPACE.siren], NOM), SIREN_FOURNISSEUR);
+  });
+  test('S22 nom de 4 caractères au moins, mots entiers', () => {
+    assert.equal(sirenEcritDansLeTexte('Bel SIREN : 552100554', [ESPACE.siren], 'Bel'), null, 'trop court');
+    assert.equal(sirenEcritDansLeTexte('Belle Maison SIREN : 552100554', [ESPACE.siren], 'Bell'), null, 'pas un mot entier');
+    assert.equal(sirenEcritDansLeTexte('Maison Belle SIREN : 552100554', [ESPACE.siren], 'Maison Belle'), SIREN_FOURNISSEUR);
+  });
+  test('S23 « N° client » et « Code client » ne sont pas des repères client', () => {
+    assert.equal(sirenEcritDansLeTexte(`${NOM}\nN° client : 12345\nCode client : 678\nSIREN : 552100554`, [ESPACE.siren], NOM), SIREN_FOURNISSEUR);
+  });
+  test('S24 espaces insécables : « SIRET : 552 100 554 00013 » (14 chiffres) ne donne rien ; 9 chiffres groupés par des insécables : accepté', () => {
+    assert.equal(sirenEcritDansLeTexte(`${NOM} SIRET : 552\u00a0100\u00a0554\u00a000013`, [ESPACE.siren], NOM), null);
+    assert.equal(sirenEcritDansLeTexte(`${NOM} SIRET : 552\u00a0100\u00a0554`, [ESPACE.siren], NOM), SIREN_FOURNISSEUR);
+  });
+  test('S25 les SIREN du client et de l\'espace sont écartés AVANT de compter : le SIREN du vendeur reste seul candidat', () => {
+    assert.equal(sirenEcritDansLeTexte(`${NOM} SIREN : 552100554 Facturer à X SIREN : 123456782`, [ESPACE.siren], NOM), SIREN_FOURNISSEUR);
+  });
+  test('S26 nom du fournisseur coupé sur deux lignes', () => {
+    assert.equal(sirenEcritDansLeTexte('Maison Belle\nExemple SIREN : 552100554', [ESPACE.siren], 'Maison Belle Exemple'), SIREN_FOURNISSEUR);
+  });
+  test('S27 un SIREN rendu par la seule IA mais absent du texte du PDF : rien', async () => {
+    const client = faux({ ...BASE, siret: null, siren: SIREN_FOURNISSEUR }, { fournisseur: { nom: NOM, siret: null, siren: null, adresse: null } });
+    const r = await lireFacture({ fichier: { nom: 'f.pdf', octets: pdf({ texte: 'Facture exemple sans numero '.repeat(3), image: true }) }, client, espace: ESPACE });
+    assert.equal(r.scan.extraction.fournisseur.siren, null);
   });
 });

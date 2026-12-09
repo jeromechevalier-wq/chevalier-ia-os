@@ -125,30 +125,50 @@ function memeNom(a, b, exact = false) {
 const cleLuhn = (s) => [...s].reverse().reduce((t, c, i) => t + (i % 2 ? (c * 2 > 9 ? c * 2 - 9 : c * 2) : Number(c)), 0) % 10 === 0;
 const siretJuste = (s) => /^\d{14}$/.test(s) && (s.startsWith('356000000') || cleLuhn(s));
 const sirenJuste = (s) => /^\d{9}$/.test(s) && cleLuhn(s);
-/** Début du bloc du client sur une facture : tout ce qui suit n'est plus le vendeur. */
-const MARQUEUR_CLIENT = /facturer\s+à|adresse\s+de\s+facturation|bill\s+to|destinataire|\bclient\b/i;
+/** Début du bloc du client (ou d'un tiers payeur) : « Facturer à », « Adresse de facturation », « Bill to », « Cédé à / affacturage », ou « Client : » en début de ligne. « N° client » et « Code client » n'en sont pas. */
+const MARQUEUR_CLIENT = /facturer\s+à|adresse\s+de\s+facturation|bill\s+to|cédée?\s+à|affactur|subrogat|^[ \t|]*client[ \t]*[:|]/gimu;
 /** Distance (en caractères) maximale entre le nom du fournisseur lu et son SIREN écrit. */
 export const DISTANCE_NOM_SIREN = 200;
+/** Une ligne (ou un bout de ligne) qui n'est pas le nom d'une autre entreprise : vide, ou une adresse, un contact, une mention légale. */
+const COMME_ADRESSE = /^[\s\-–—,.;:|/()]*$|\d|@|www\.|\.(?:com|fr|net|eu)\b|\b(?:rue|avenue|av|bd|boulevard|allée|chemin|route|impasse|place|zone|zi|za|bp|cedex|france|tel|tél|fax|mail|courriel|adresse|capital|rcs|tva|naf|ape|siège|contacter|contact|assistance)\b/iu;
+const motsDe = (n) => n.replace(/[.*+?^${}()|[\]\\]/g, '\\$&').split(/\s+/).join('[\\s|]+');
 /**
- * Le SIREN écrit « SIREN : 9 chiffres » ou « SIRET : 9 chiffres » (9 exactement, jamais 14 ; sur la même ligne, jamais séparé du mot par un saut de ligne) dans le bloc du VENDEUR : avant « Facturer à / Adresse de facturation / Bill to / Destinataire / Client »
- * quand ce repère existe, ou à moins de DISTANCE_NOM_SIREN caractères du nom du fournisseur lu. Clé juste, différent de ceux du client, un seul numéro dans tout le texte.
- * Sans nom de fournisseur lu, ou sans SIREN du client connu : null. Un SIREN faux est pire qu'un SIREN absent : au moindre doute, null.
+ * Le SIREN écrit « SIREN : 9 chiffres » ou « SIRET : 9 chiffres » (9 exactement, jamais 14 ; sur la même ligne que le mot) et rangé dans le bloc du VENDEUR :
+ * le nom du fournisseur lu (4 caractères au moins, mots entiers) est avant, à 200 caractères au plus, et entre le nom et le numéro il n'y a que de l'adresse, du contact ou des mentions légales,
+ * jamais un repère client (« Facturer à », « Client : », « Cédé à »…) ni un autre nom. Un repère client posé après le nom, sur la ligne du nom (mise en colonnes), est toléré seulement si le numéro commence
+ * sa propre ligne (même colonne que le nom). Les SIREN du client et de l'espace sont écartés d'abord ; il doit rester UN seul numéro, à la clé juste. Sans nom lu, ou sans SIREN du client connu : null.
+ * Un SIREN faux est pire qu'un SIREN absent : au moindre doute, null. (Nom coupé sur deux lignes : géré, les mots peuvent être séparés par un saut de ligne.)
  */
 export function sirenEcritDansLeTexte(texte, sirensClient, nomFournisseur) {
-  const t = String(texte ?? '');
-  const nom = String(nomFournisseur ?? '').replace(/\s+/g, ' ').trim().toLowerCase();
-  if (!sirensClient?.length || nom.length < 3) return null;
-  const trouves = [...t.matchAll(/\b(?:SIREN|SIRET)\b[ \t:.|n°N]{0,6}(\d{3}[ .]?\d{3}[ .]?\d{3})(?![ .]?\d)/gi)].map((m) => ({ n: m[1].replace(/\D/g, ''), pos: m.index }));
-  if (new Set(trouves.map((x) => x.n)).size !== 1) return null;
+  const t = String(texte ?? '').replace(/[\u00a0\u202f\u2007]/g, ' ');
+  const nom = String(nomFournisseur ?? '').trim().replace(/\s+/g, ' ');
+  if (!sirensClient?.length || nom.length < 4) return null;
+  const trouves = [...t.matchAll(/\b(?:SIREN|SIRET)\b[ \t:.|n°N]{0,6}(\d{3}[ .]?\d{3}[ .]?\d{3})(?![ .]?\d)/giu)]
+    .map((m) => ({ n: m[1].replace(/\D/g, ''), pos: m.index, fin: m.index + m[0].length }))
+    .filter((x) => !sirensClient.includes(x.n));
+  if (new Set(trouves.map((x) => x.n)).size !== 1 || !sirenJuste(trouves[0].n)) return null;
   const { n, pos } = trouves[0];
-  if (!sirenJuste(n) || sirensClient.includes(n)) return null;
-  const bas = t.replace(/[ \t]+/g, ' ').toLowerCase();
-  const posBas = t.slice(0, pos).replace(/[ \t]+/g, ' ').length;
-  const marqueur = bas.search(MARQUEUR_CLIENT);
-  const avantClient = marqueur === -1 || posBas < marqueur;
-  let proche = false;
-  for (let k = bas.indexOf(nom); k !== -1; k = bas.indexOf(nom, k + 1)) if (Math.abs(k - posBas) <= DISTANCE_NOM_SIREN) { proche = true; break; }
-  return (marqueur === -1 ? proche : avantClient || proche) ? n : null;
+  const noms = [...t.matchAll(new RegExp(`(?<![\\p{L}\\p{N}])${motsDe(nom)}(?![\\p{L}\\p{N}])`, 'giu'))].filter((m) => m.index + m[0].length <= pos);
+  if (!noms.length) return null;
+  const m = noms.at(-1);
+  const debutLigneNom = t.lastIndexOf('\n', m.index + m[0].length - 1) + 1;   // la ligne où le nom FINIT (nom coupé sur deux lignes)
+  const debutLigneSiren = t.lastIndexOf('\n', pos) + 1;
+  if (pos - (m.index + m[0].length) > DISTANCE_NOM_SIREN) return null;
+  const finLigneNom = (() => { const k = t.indexOf('\n', m.index + m[0].length); return k === -1 ? t.length : k; })();
+  const repere = [...t.matchAll(MARQUEUR_CLIENT)].map((x) => x.index);
+  if (debutLigneSiren === debutLigneNom) {
+    // Même ligne : entre le nom et le mot SIREN, de l'adresse seulement, aucun repère client.
+    const entre = t.slice(m.index + m[0].length, pos);
+    return !repere.some((r) => r >= m.index && r < pos) && COMME_ADRESSE.test(entre) ? n : null;
+  }
+  // Lignes différentes : les lignes entre le nom et le numéro sont de l'adresse ; un repère client n'est toléré que sur la ligne du nom, après lui, si le numéro commence sa ligne.
+  const milieu = t.slice(finLigneNom + 1, debutLigneSiren).split('\n').filter((l) => l.trim() !== '');
+  if (!milieu.every((l) => COMME_ADRESSE.test(l))) return null;
+  const avantSiren = t.slice(debutLigneSiren, pos);
+  if (!COMME_ADRESSE.test(avantSiren)) return null;
+  const colonne = /^[ \t|]*(?:SIREN|SIRET)\b/i.test(t.slice(debutLigneSiren));
+  const bloque = repere.some((r) => r >= finLigneNom && r < pos) || repere.some((r) => r >= m.index && r < finLigneNom && !colonne);
+  return bloque ? null : n;
 }
 const arrondi = (n) => (n === null ? null : Math.round(n * 100) / 100);
 
@@ -352,6 +372,9 @@ export async function lireFacture({ fichier, modele = MODELE_LECTURE_FACTURES, m
       const filet = sirenEcritDansLeTexte(texte, [ex.destinataire.siren, chiffresDe(espace?.siren) || chiffresDe(espace?.siret).slice(0, 9)].filter(Boolean), ex.fournisseur.nom);
       if (filet && (!ex.fournisseur.siren || ex.fournisseur.siren === filet)) { ex.fournisseur.siren = filet; sirenDuTexte = true; avertissements.push('siren_lu_dans_le_texte'); }
       else if (filet) ex.fournisseur.siren = null;   // l'IA et le texte se contredisent : au moindre doute, rien
+      // Un SIREN rendu par la seule IA doit être écrit tel quel dans le texte du PDF, sinon il est inventé ou pris ailleurs : rien.
+      const s9 = ex.fournisseur.siren;
+      if (s9 && !sirenDuTexte && !new RegExp(`(?<!\\d)${s9.slice(0, 3)}[\\s.]?${s9.slice(3, 6)}[\\s.]?${s9.slice(6)}(?!\\d)`).test(texte.replace(/[\u00a0\u202f]/g, ' '))) ex.fournisseur.siren = null;
     }
   }
   // Un PDF texte sans SIRET ni SIREN sûr du fournisseur et AVEC une image en première page (ou image non détectable) : le modèle qui lit les images regarde l'en-tête. Jamais si le secours a déjà lu le fichier.
