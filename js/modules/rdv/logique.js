@@ -680,6 +680,8 @@ export function bilanReponses(participants, nbCreneaux = MAX_CRENEAUX) {
   return {
     total, reponses: repondants.length, complet, parCreneau, communs, meilleur,
     incomprises: actifs.filter((p) => p.etatReponse === 'incomprise').length,
+    // Parmi elles : le numéro est dans plusieurs rendez-vous ouverts, la réponse n'a pas pu être rattachée (ce n'est pas un texte incompréhensible).
+    ambigus: actifs.filter((p) => p.etatReponse === 'incomprise' && p.ambigu === true && p.desinscrit !== true).length,
     desinscrits: liste.filter((p) => p.desinscrit === true).length,
     enAttente: actifs.filter((p) => !p.etatReponse || p.etatReponse === 'attente').length,
   };
@@ -1229,6 +1231,10 @@ export function bandeauCreneau(bilan, options = {}) {
 export const TEXTE_REPONSE_INCOMPRISE = 'Cette personne a répondu quelque chose que le service ne comprend pas. Tu as reçu un SMS : appelle-la ou saisis sa réponse à sa place.';
 export const TEXTE_REPONSES_INCOMPRISES = 'Certaines personnes ont répondu quelque chose que le service ne comprend pas. Tu as reçu un SMS : appelle-les ou saisis leur réponse à leur place.';
 
+/** Texte du bandeau rouge quand une réponse n'a pas pu être rattachée : le même numéro est dans plusieurs rendez-vous ouverts. */
+export const TEXTE_NUMERO_EN_DOUBLE = 'Ce numéro est dans plusieurs rendez-vous ouverts : la réponse reçue n’a pas pu être rattachée à celui-ci. Saisis sa réponse à sa place, ou archive les rendez-vous en trop.';
+export const TEXTE_NUMEROS_EN_DOUBLE = 'Certains numéros sont dans plusieurs rendez-vous ouverts : leurs réponses n’ont pas pu être rattachées à celui-ci. Saisis leur réponse à leur place, ou archive les rendez-vous en trop.';
+
 /** Texte du bandeau rouge quand au moins une personne a répondu STOP : elle ne reçoit plus rien, mais les autres ne sont pas bloqués. */
 export const TEXTE_DESINSCRIT = 'Cette personne a répondu STOP : elle ne reçoit plus aucun SMS. Les autres réponses comptent quand même. Appelle-la si besoin.';
 export const TEXTE_DESINSCRITS = 'Certaines personnes ont répondu STOP : elles ne reçoivent plus aucun SMS. Les autres réponses comptent quand même. Appelle-les si besoin.';
@@ -1245,7 +1251,7 @@ export function masquerTelephone(tel) {
 /**
  * Ce qui va se passer si la professionnelle confirme le créneau `numero` (aucun envoi ici) : qui reçoit quoi, le texte réel de la confirmation, le nombre de SMS FACTURÉS (segments) et le coût estimé.
  * C'est le MIROIR EXACT de `smsDus` (même numéro cible via `numeroCible`, mêmes exclusions) :
- *  - confirmation tout de suite à chaque participant dont le numéro n'est pas dans `desinscrits` (la liste tenue par le serveur : « STOP » reçu ; le repère `desinscrit` d'une fiche n'en fait pas partie) ;
+ *  - confirmation dans les 15 minutes (passage du robot) à chaque participant dont le numéro n'est pas dans `desinscrits` (la liste tenue par le serveur : « STOP » reçu ; le repère `desinscrit` d'une fiche n'en fait pas partie) ;
  *  - rappel la veille à l'heure réglée, passé par la plage d'envoi (`prochaineOuverture`), seulement si le rappel est actif, si cette veille n'est pas déjà passée et si l'instant obtenu reste avant le début du jour du rendez-vous ;
  *  - un rendez-vous de test n'écrit qu'au numéro de test (rien s'il n'est pas réglé).
  * Rend { creneau, test, numeroTest (masqué), personnes[{ id, nom, telephone (masqué), statut: 'recoit' | 'desinscrit' | 'sans-telephone' | 'test-sans-numero' }], destinataires, rappelLe,
@@ -1303,7 +1309,7 @@ export function phraseAvantConfirmer({ rdv, participants, parametres, numeros, m
   if (base.test) return `Rendez-vous de test : le SMS de confirmation part seulement vers le numéro de test (${base.numeroTest}), jamais vers les participants.`;
   const n = base.destinataires;
   const rappel = previsions.every((x) => x.rappelLe) ? `, puis un rappel la veille à ${formaterHeure(base.rappelLe)}` : '';
-  return `En confirmant : ${n} ${n > 1 ? 'personnes reçoivent' : 'personne reçoit'} un SMS de confirmation tout de suite${rappel}. Les numéros désinscrits (STOP) ne reçoivent rien.`;
+  return `En confirmant : ${n} ${n > 1 ? 'personnes reçoivent' : 'personne reçoit'} un SMS de confirmation dans les 15 minutes${rappel}. Les numéros désinscrits (STOP) ne reçoivent rien.`;
 }
 
 /** Changement à écrire sur le rendez-vous quand la professionnelle confirme le créneau `numero` (1 à 3). Refus si le rendez-vous n'est pas ouvert ou le créneau n'existe pas. */

@@ -638,3 +638,69 @@ begin
   set role porte;
   perform pg_temp.entrer('espace-a', 'alice@exemple.test');
 end $$;
+
+-- ------------------------------------------------------------------ Compléments de la relecture (critères 1, 2, 13, 16)
+do $$
+declare v_s text := pg_temp.siren('7400051'); v_f uuid; r jsonb; c public.factures_corrections%rowtype; v_n int;
+begin
+  perform pg_temp.voie('ecran');
+  v_f := pg_temp.scan(v_s, 'N-1', 100, 20, 120);
+  r := public.corriger_champ(v_f, 'montant_ht', '90');
+
+  -- 1 : une « nouvelle lecture » du robot par la vue factures (l'analyse seule change) n'écrit JAMAIS la valeur corrigée comme valeur lue du nouveau scan.
+  perform pg_temp.voie('n8n');
+  perform pg_temp.robot('n8n');
+  update public.factures set extraction = extraction || '{"relu": true}'::jsonb where id = v_f;
+  perform pg_temp.redevenir('porte', 'alice@exemple.test');
+  perform pg_temp.voie('ecran');
+  perform pg_temp.egal((select count(*)::int from public.factures_scans where facture_id = v_f), 2, '1 : la nouvelle lecture ajoute un scan');
+  perform pg_temp.egal((select montant_ht from public.factures_scans where facture_id = v_f order by rang desc limit 1), 100.00::numeric(12,2),
+    '1 : le nouveau scan garde la valeur LUE (100), pas la valeur corrigée (90)');
+  perform pg_temp.egal((select montant_ht from public.factures where id = v_f), 90.00::numeric(12,2), '1 : la vue affiche toujours la correction (90)');
+  r := public.revenir_valeur_lue(v_f, null, 'montant_ht', null);
+  perform pg_temp.egal((select montant_ht from public.factures where id = v_f), 100.00::numeric(12,2), '1 : le retour à la valeur lue rend bien 100');
+  -- Une nouvelle lecture qui CHANGE elle-même le champ est gardée telle quelle (c'est une vraie lecture).
+  r := public.corriger_champ(v_f, 'montant_ht', '90');
+  perform pg_temp.voie('n8n');
+  perform pg_temp.robot('n8n');
+  update public.factures set extraction = extraction || '{"relu": 2}'::jsonb, montant_ht = 95 where id = v_f;
+
+  -- 16 : un rôle de robot n'est jamais « l'écran », même s'il pose lui-même la voie : numéro refusé, par la table comme par la vue.
+  perform pg_temp.voie('ecran');
+  perform pg_temp.doit_echouer(format('insert into public.factures_corrections (facture_id, champ, valeur) values (%L, %L, %L)', v_f, 'numero', 'N-9'), 'champ_ecran_seulement');
+  perform pg_temp.doit_echouer(format('update public.factures set numero = %L where id = %L', 'N-9', v_f), 'champ_ecran_seulement');
+  perform pg_temp.redevenir('porte', 'alice@exemple.test');
+  perform pg_temp.egal((select montant_ht from public.factures_scans where facture_id = v_f order by rang desc limit 1), 95.00::numeric(12,2),
+    '1 : une nouvelle lecture qui change le champ garde sa propre valeur lue (95)');
+  perform pg_temp.egal((select montant_ht from public.factures where id = v_f), 90.00::numeric(12,2), '1 : et la correction de la personne reste affichée (90)');
+  perform pg_temp.egal((select count(*)::int from public.factures_corrections where facture_id = v_f and champ = 'numero'), 0, '16 : robot + voie écran : aucun numéro écrit');
+
+  -- 2 : la marque de la porte ne vaut que pour l'écran ou l'assistant : avec une autre voie, l'écriture reste sur l'ancien chemin.
+  perform pg_temp.voie('n8n');
+  perform set_config('app.m16_porte', '1', false);
+  insert into public.factures_corrections (facture_id, champ, valeur) values (v_f, 'montant_tva', '19') returning * into c;
+  perform pg_temp.egal(c.regle_m16, false, '2 : rôle porte + marque + voie n8n : pas de règle « dernier mot »');
+  perform pg_temp.doit_echouer(format('insert into public.factures_corrections (facture_id, champ, genre) values (%L, %L, %L)', v_f, 'montant_tva', 'retour_lue'), 'correction_hors_porte');
+  perform set_config('app.m16_porte', '', false);
+  -- L'ancien chemin garde ses contrôles d'avant : un fournisseur de 201 caractères y passe toujours (refusé seulement par les fonctions de la porte).
+  insert into public.factures_corrections (facture_id, champ, valeur) values (v_f, 'fournisseur', repeat('a', 201));
+  perform pg_temp.voie('ecran');
+
+  -- 13 : SIREN corrigé en VIDE : enregistré, la fiche n'a plus de clé, l'avertissement le dit.
+  r := public.corriger_champ(v_f, 'siren', '');
+  perform pg_temp.egal(pg_temp.a(r, 'fiche_sans_cle') and not pg_temp.a(r, 'siren_invalide'), true, '13 : SIREN corrigé en vide : avertissement fiche_sans_cle');
+  perform pg_temp.egal((select (fournisseur_siren is null)::text from public.factures_identite where id = v_f), 'true', '13 : SIREN corrigé en vide : la fiche n''a plus de clé SIREN');
+  perform pg_temp.egal((select coalesce(fournisseur_siren_affiche, '∅') || '|' || siren_saisi_a_la_main from public.v_factures_corrections_etat where facture_id = v_f), '∅|true',
+    '13 : SIREN corrigé en vide : affiché vide');
+end $$;
+
+-- 23 (suite) : après les deux passages des migrations, seul le rôle de lecture exécute relecture_remplacer_lignes.
+reset role;
+do $$
+declare v_role text;
+begin
+  foreach v_role in array array['porte', 'robot_reflets', 'indicateurs', 'public'] loop
+    perform pg_temp.egal(has_function_privilege(v_role, 'public.relecture_remplacer_lignes(uuid, jsonb, text)', 'execute'), false, '23 : ' || v_role || ' n''exécute pas relecture_remplacer_lignes');
+  end loop;
+  perform pg_temp.egal(has_function_privilege('robot_lecture', 'public.relecture_remplacer_lignes(uuid, jsonb, text)', 'execute'), true, '23 : le rôle de lecture l''exécute');
+end $$;
