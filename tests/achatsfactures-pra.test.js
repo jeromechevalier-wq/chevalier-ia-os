@@ -124,7 +124,7 @@ describe('A.4 score sur 100 retiré', () => {
   });
   test('A.4 les cartes de la liste n’affichent aucun score : la pastille lit les points affichés, jamais un nombre', () => {
     const p = niveauPastille([{ id: 'siret', titre: 'SIRET', etat: 'alerte', phrase: 'À vérifier' }], { statut: 'a_valider', extraction: {}, extraction_erreur: null });
-    assert.deepEqual(Object.keys(p).sort(), ['niveau', 'rouge', 'texte']);
+    assert.deepEqual(Object.keys(p).sort(), ['niveau', 'points', 'rouge', 'texte']);
     assert.doesNotMatch(JSON.stringify(p), /\/ 100|score/i);
   });
 });
