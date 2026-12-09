@@ -1,7 +1,7 @@
 -- 07 : les factures coupées en identité / scans / corrections / décisions (C3).
 --   - un 2e scan de la même facture (même SIREN + numéro) s'ajoute à LA facture : pas de doublon ;
 --   - le même courriel + la même pièce jointe recopié deux fois : refusé (pas de 2e scan) ;
---   - une correction ne touche pas le scan ; une correction qui ferait un doublon est refusée (pas de fusion automatique) ;
+--   - une correction ne touche pas le scan ; une correction qui ferait un doublon est enregistrée mais la fiche garde sa clé (074 : avertissement, pas de fusion automatique) ;
 --   - décider fige la facture ; rouvrir ajoute une décision (rien n'est effacé).
 \ir aides.inc
 -- Joué sous le rôle du robot (n8n) : il recopie les scans (reflets, 012) et, chez Maison Exemple aujourd'hui, écrit aussi les décisions au nom
@@ -68,7 +68,17 @@ begin
   -- Une 2e facture du même fournisseur ; lui donner le numéro de la 1re serait un doublon : refusé, sans fusion.
   insert into public.factures (numero, montant_ht, extraction) values ('FA-0043', 50, jsonb_build_object('fournisseur', jsonb_build_object('siren', v_siren)))
   returning id into v_f2;
-  perform pg_temp.doit_echouer(format('update public.factures set numero = %L where id = %L', 'fa 0042', v_f2), 'facture_doublon');
+  -- 074 (M16) : ce bloc REMPLACE l'ancien test du refus dur « facture_doublon ». (a) Le numéro ne se corrige plus qu'à l'écran, quel que soit le chemin ;
+  -- (b) à l'écran, un doublon de numéro n'est plus refusé : la correction s'enregistre, la fiche GARDE son ancienne clé, la vue des doublons la liste.
+  perform pg_temp.doit_echouer(format('update public.factures set numero = %L where id = %L', 'fa 0042', v_f2), 'champ_ecran_seulement');
+  perform set_config('app.par_ou', 'ecran', false);
+  update public.factures set numero = 'fa 0042' where id = v_f2;
+  perform pg_temp.egal((select numero from public.factures where id = v_f2), 'fa 0042', '074 doublon de numéro : la correction est enregistrée et affichée');
+  perform pg_temp.egal((select numero_normalise from public.factures_identite where id = v_f2), 'FA-0043', '074 doublon de numéro : la fiche garde son ancienne clé');
+  perform pg_temp.egal((select autre_facture_id from public.v_factures_doublons_possibles where facture_id = v_f2), v_f, '074 doublon de numéro : listé dans v_factures_doublons_possibles');
+  update public.factures set numero = 'FA-0043' where id = v_f2;   -- remis comme avant pour la suite du test
+  perform pg_temp.egal((select count(*)::int from public.v_factures_doublons_possibles where facture_id = v_f2), 0, '074 numéro remis : plus de doublon possible');
+  perform set_config('app.par_ou', '', false);
   perform pg_temp.egal((select count(*)::int from public.factures_identite where fournisseur_siren = v_siren), 2, 'pas de fusion automatique');
 
   -- Décision : refus sans motif refusé ; acceptation sans agence refusée ; sans décideur refusée.
