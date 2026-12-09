@@ -101,6 +101,13 @@ drop trigger if exists ab_lignes_corrigees_garde on public.lignes_facture_corrig
 create trigger ab_lignes_corrigees_garde before insert or update on public.lignes_facture_corrigees for each row execute function public.lignes_facture_corrigees_garde();
 
 -- ------------------------------------------------------------------ 2. Les vues de lignes
+-- Une ligne VIDE (« retirée » sans bouton) : désignation vide ou « – », ET montant et prix à 0 ou vides. Écrit une seule fois, pour la vue de détail et pour
+-- la somme des lignes de la vue factures. Sans « set search_path » : c'est voulu, pour qu'elle s'intègre dans les vues (comme les aides de 074).
+create or replace function public.ligne_facture_est_vide(p_designation text, p_montant_ht numeric, p_prix_unitaire_ht numeric)
+returns boolean
+language sql immutable parallel safe as $$
+  select btrim(coalesce(p_designation, '')) in ('', '–', '-', '—') and coalesce(p_montant_ht, 0) = 0 and coalesce(p_prix_unitaire_ht, 0) = 0
+$$;
 -- 2.1 TOUTES les lignes en cours d'une facture : la valeur courante (corrigée si le champ est corrigé, sinon lue), la valeur lue à côté, les champs corrigés.
 -- ligne_vide : désignation vide, « – » ou « - », ET montant et prix unitaire vides ou à 0 (une ligne « retirée » par la personne, ou lue ainsi).
 -- La fiche de la facture lit cette vue ; les vues de prix lisent lignes_facture (sans les lignes vides).
@@ -110,7 +117,7 @@ select x.id, x.facture_id, x."position", x.reference_fournisseur, x.designation,
        x.ajoutee_a_la_main, x.champs_corriges,
        x.valeur_lue_reference_fournisseur, x.valeur_lue_designation, x.valeur_lue_quantite, x.valeur_lue_unite, x.valeur_lue_prix_unitaire_ht,
        x.valeur_lue_remise_pct, x.valeur_lue_montant_ht, x.valeur_lue_taux_tva,
-       (btrim(coalesce(x.designation, '')) in ('', '–', '-', '—') and coalesce(x.montant_ht, 0) = 0 and coalesce(x.prix_unitaire_ht, 0) = 0) as ligne_vide
+       public.ligne_facture_est_vide(x.designation, x.montant_ht, x.prix_unitaire_ht) as ligne_vide
 from (
   select l.id, l.facture_id, l."position",
          case when 'ligne_reference' = any (c.champs_corriges) then c.reference_fournisseur else l.reference_fournisseur end as reference_fournisseur,
@@ -129,7 +136,9 @@ from (
          l.unite as valeur_lue_unite, l.prix_unitaire_ht as valeur_lue_prix_unitaire_ht, l.remise_pct as valeur_lue_remise_pct,
          l.montant_ht as valeur_lue_montant_ht, l.taux_tva as valeur_lue_taux_tva
     from public.lignes_facture_lues l
-    left join public.lignes_facture_corrigees c on c.ligne_id = l.id
+    -- « et même facture » : toujours vrai (le cadenas le garantit) ; écrit ici pour que la lecture d'UNE facture passe par l'index (espace, facture)
+    -- de la table d'état au lieu de la relire en entier (mesuré : sans cela, la vue factures était 100 fois plus lente avec 5 % de lignes corrigées).
+    left join public.lignes_facture_corrigees c on c.ligne_id = l.id and c.facture_id = l.facture_id
     left join public.lignes_facture_articles a on a.ligne_id = l.id and a.archive_le is null
    where l.archive_le is null
 ) x;
@@ -217,8 +226,16 @@ from (
   ) c on true
 ) v
 left join lateral (
-  select count(*)::integer as n, sum(l.montant_ht) as somme
-  from public.lignes_facture l where l.facture_id = v.id   -- 075 : les valeurs corrigées, sans les lignes vides
+  -- 075 : les valeurs corrigées, sans les lignes vides : la même chose que la vue lignes_facture, écrite ici sans passer par le lien vers l'article
+  -- (inutile pour une somme ; mesuré : six fois plus rapide sur la liste des factures). Le test 75 vérifie que les deux disent pareil.
+  select count(*)::integer as n, sum(m.montant_ht) as somme
+  from public.lignes_facture_lues l
+  left join public.lignes_facture_corrigees c on c.ligne_id = l.id and c.facture_id = l.facture_id
+  cross join lateral (select case when 'ligne_designation' = any (c.champs_corriges) then c.designation else l.designation end as designation,
+                             case when 'ligne_montant_ht' = any (c.champs_corriges) then c.montant_ht else l.montant_ht end as montant_ht,
+                             case when 'ligne_prix_unitaire_ht' = any (c.champs_corriges) then c.prix_unitaire_ht else l.prix_unitaire_ht end as prix_unitaire_ht) m
+  where l.facture_id = v.id and l.archive_le is null
+    and not public.ligne_facture_est_vide(m.designation, m.montant_ht, m.prix_unitaire_ht)
 ) lg on true;
 
 -- ------------------------------------------------------------------ 3. Trou fermé : une ligne corrigée ne se remplace plus (ni par la fonction, ni en direct)
@@ -579,6 +596,9 @@ begin
     execute format('revoke all on function public.%s from public, robot_lecture', f);
     execute format('grant execute on function public.%s to porte, robot_reflets, indicateurs', f);
   end loop;
+  -- La règle « ligne vide » est dans les vues lignes_facture et factures : chaque rôle qui les lit doit pouvoir la lancer (elle ne lit rien).
+  revoke all on function public.ligne_facture_est_vide(text, numeric, numeric) from public, robot_courrier;
+  grant execute on function public.ligne_facture_est_vide(text, numeric, numeric) to porte, robot_reflets, indicateurs, robot_lecture;
 end $$;
 
 -- ------------------------------------------------------------------ 7. Registre, listes et mode d'emploi, puis la copie dans chaque espace (050)

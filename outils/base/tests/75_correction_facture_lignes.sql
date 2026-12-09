@@ -436,6 +436,11 @@ begin
   perform pg_temp.egal((select count(*)::int from public.lignes_facture_corrigees where ajoutee_a_la_main), 0, '21 : aucune ligne ajoutée à la main (migration suivante)');
 end $$;
 
+-- 19 : la somme des lignes de la vue factures dit la même chose que la vue lignes_facture, pour toutes les factures de l'essai.
+select pg_temp.egal((select count(*)::int from public.factures f
+                      left join lateral (select count(*)::int as n, sum(l.montant_ht) as s from public.lignes_facture l where l.facture_id = f.id) x on true
+                     where f.lignes_somme_ht is distinct from x.s or (f.lignes_etat is null) <> (x.n = 0)), 0,
+  '19 : lignes_somme_ht et lignes_etat de la vue factures suivent exactement lignes_facture');
 -- ------------------------------------------------------------------ Critère 23 : rôles, registre, mode d'emploi, espaces
 reset role;
 do $$
