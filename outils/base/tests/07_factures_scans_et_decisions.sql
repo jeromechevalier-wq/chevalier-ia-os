@@ -71,7 +71,10 @@ begin
   -- 074 (M16) : ce bloc REMPLACE l'ancien test du refus dur « facture_doublon ». (a) Le numéro ne se corrige plus qu'à l'écran, quel que soit le chemin ;
   -- (b) à l'écran, un doublon de numéro n'est plus refusé : la correction s'enregistre, la fiche GARDE son ancienne clé, la vue des doublons la liste.
   perform pg_temp.doit_echouer(format('update public.factures set numero = %L where id = %L', 'fa 0042', v_f2), 'champ_ecran_seulement');
+  -- La voie « ecran » posée par le robot lui-même ne suffit pas : un rôle de robot n'est jamais l'écran.
   perform set_config('app.par_ou', 'ecran', false);
+  perform pg_temp.doit_echouer(format('update public.factures set numero = %L where id = %L', 'fa 0042', v_f2), 'champ_ecran_seulement');
+  perform pg_temp.redevenir('porte', 'alice@exemple.test');   -- la personne, à l'écran
   update public.factures set numero = 'fa 0042' where id = v_f2;
   perform pg_temp.egal((select numero from public.factures where id = v_f2), 'fa 0042', '074 doublon de numéro : la correction est enregistrée et affichée');
   perform pg_temp.egal((select numero_normalise from public.factures_identite where id = v_f2), 'FA-0043', '074 doublon de numéro : la fiche garde son ancienne clé');
@@ -79,6 +82,8 @@ begin
   update public.factures set numero = 'FA-0043' where id = v_f2;   -- remis comme avant pour la suite du test
   perform pg_temp.egal((select count(*)::int from public.v_factures_doublons_possibles where facture_id = v_f2), 0, '074 numéro remis : plus de doublon possible');
   perform set_config('app.par_ou', '', false);
+  perform pg_temp.robot('n8n');   -- la suite du test est jouée par le robot, comme avant
+  perform pg_temp.entrer('espace-a', 'alice@exemple.test');
   perform pg_temp.egal((select count(*)::int from public.factures_identite where fournisseur_siren = v_siren), 2, 'pas de fusion automatique');
 
   -- Décision : refus sans motif refusé ; acceptation sans agence refusée ; sans décideur refusée.

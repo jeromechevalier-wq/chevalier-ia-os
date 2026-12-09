@@ -27,8 +27,8 @@
 -- (ancien chemin de n8n) est refusé : champ_ecran_seulement ; (c) une correction faite par la vue factures ne passe jamais devant une correction faite par les
 -- fonctions de ce fichier.
 --
--- REJEU : tout rejeu va jusqu'à la DERNIÈRE migration. APRÈS un rejeu de 004, 011, 057, 058, 069, 070 ou 072 (qui redéfinissent la vue factures, les clés, le
--- déclencheur des corrections ou les cadenas), REJOUER 074. La vue factures garde EXACTEMENT ses colonnes : un rejeu de 004 ou de 011 reste possible
+-- REJEU : tout rejeu va jusqu'à la DERNIÈRE migration. APRÈS un rejeu de 004, 011, 057, 058, 069, 070 ou 072 (qui redéfinissent la vue factures, sa mise à jour,
+-- les clés, le déclencheur des corrections ou les cadenas), REJOUER 074. La vue factures garde EXACTEMENT ses colonnes : un rejeu de 004 ou de 011 reste possible
 -- (une vue ne perd pas de colonnes) ; c'est pourquoi les colonnes nouvelles sont dans une vue à part (v_factures_corrections_etat).
 -- Aucune ligne existante n'est modifiée (les corrections d'avant gardent regle_m16 = faux et une valeur lue vide, jamais reconstituée). Rejouable.
 -- Retour arrière : restaurer la sauvegarde prise juste avant (les corrections écrites après ne se relisent pas avec l'ancienne règle).
@@ -77,6 +77,8 @@ create index if not exists factures_corrections_ligne_idx on public.factures_cor
 create index if not exists factures_corrections_lot_idx on public.factures_corrections (espace_id, lot_id) where lot_id is not null;
 
 -- ------------------------------------------------------------------ 2. Aides de lecture (droits de l'appelant ; la sécurité par espace s'applique)
+-- Pas de « set search_path » sur ces aides : c'est voulu, pour qu'elles s'intègrent dans la vue factures (une fonction SQL avec un réglage ne s'intègre
+-- pas) ; chaque nom y est donc préfixé « public. ».
 -- Les champs d'en-tête qui se corrigent (siren = SIREN de 9 chiffres ou SIRET de 14 chiffres).
 create or replace function public.liste_champs_entete_facture() returns text[]
 language sql immutable parallel safe as $$
@@ -214,7 +216,11 @@ begin
        select 1 from public.factures_identite i where i.id <> p_facture_id and i.fournisseur_id = v_i.fournisseur_id and i.numero_normalise = v_k.numero_normalise) then
     return;
   end if;
-  update public.factures_identite set fournisseur_siren = v_k.siren, numero_normalise = v_k.numero_normalise where id = p_facture_id;
+  begin
+    update public.factures_identite set fournisseur_siren = v_k.siren, numero_normalise = v_k.numero_normalise where id = p_facture_id;
+  exception when unique_violation then
+    return;   -- deux corrections au même instant vers la même clé : l'ancienne clé est gardée, la vue des doublons le montre
+  end;
 end $$;
 
 -- ------------------------------------------------------------------ 4. Le déclencheur d'avant-ajout de la TABLE (toutes les voies : fonctions, vue factures, ajout direct)
@@ -222,11 +228,13 @@ create or replace function public.factures_corrections_avant() returns trigger
 language plpgsql
 set search_path = public, pg_temp as $$
 declare
-  -- La marque des fonctions de la porte ne vaut JAMAIS pour un rôle de robot (un robot qui la poserait lui-même reste sur l'ancien chemin).
-  v_porte boolean := coalesce(current_setting('app.m16_porte', true), '') = '1'
-                     and not (pg_has_role(current_user, 'robot_reflets', 'member') or pg_has_role(current_user, 'robot_lecture', 'member')
-                              or pg_has_role(current_user, 'robot_courrier', 'member') or pg_has_role(current_user, 'indicateurs', 'member'));
   v_par_ou text := public.par_ou_courant();
+  -- Un rôle de robot (ou les indicateurs) n'est jamais « l'écran », même s'il pose lui-même la voie ou la marque.
+  v_robot boolean := pg_has_role(current_user, 'robot_reflets', 'member') or pg_has_role(current_user, 'robot_lecture', 'member')
+                     or pg_has_role(current_user, 'robot_courrier', 'member') or pg_has_role(current_user, 'indicateurs', 'member');
+  -- La marque des fonctions de la porte ne vaut que pour une personne (écran ou assistant), jamais pour un robot ni pour une autre voie.
+  v_porte boolean := coalesce(current_setting('app.m16_porte', true), '') = '1' and not v_robot
+                     and coalesce(v_par_ou, '') in ('ecran', 'assistant', 'assistant:claude', 'assistant:chatgpt');
   v_statut public.statut_facture;
   v_archivee boolean;
   v_l public.lignes_facture_lues%rowtype;
@@ -238,7 +246,7 @@ begin
     raise exception 'Cette correction ne s''écrit que par la fiche de la facture' using errcode = 'P0001', detail = 'correction_hors_porte';
   end if;
   -- Numéro, SIREN, SIRET : la clé de la facture. Par l'écran seulement, quel que soit le chemin.
-  if new.champ in ('numero', 'siren') and v_par_ou is distinct from 'ecran' then
+  if new.champ in ('numero', 'siren') and (v_par_ou is distinct from 'ecran' or v_robot) then
     raise exception 'Le numéro, le SIREN et le SIRET d''une facture se corrigent à l''écran seulement' using errcode = 'P0001', detail = 'champ_ecran_seulement';
   end if;
   if new.genre = 'ajout_ligne' then
@@ -288,6 +296,7 @@ begin
   end if;
 
   -- Formats. Par les fonctions de la porte, la valeur est rangée sous une seule forme (texte sans blanc au bord, date AAAA-MM-JJ, montant à 2 décimales).
+  -- L'ancien chemin (vue factures) garde EXACTEMENT ses contrôles de 004 : les contrôles nouveaux (longueurs, date infinie, « NaN ») ne valent que par la porte.
   if new.genre = 'correction' then
     if v_porte then new.valeur := nullif(btrim(new.valeur), ''); end if;
     begin
@@ -296,20 +305,20 @@ begin
       elsif new.champ = 'date_facture' then
         if v_porte and new.valeur !~ '^[0-9]{4}-[0-9]{2}-[0-9]{2}$' then raise exception 'date'; end if;
         perform new.valeur::date;
-        if not isfinite(new.valeur::date) then raise exception 'date'; end if;
+        if v_porte and not isfinite(new.valeur::date) then raise exception 'date'; end if;
         if v_porte then new.valeur := (new.valeur::date)::text; end if;
       elsif new.champ in ('montant_ht', 'montant_tva', 'montant_ttc') then
         v_n := new.valeur::numeric(12,2);
-        if v_n = 'NaN'::numeric or v_n < 0 then raise exception 'montant'; end if;
+        if v_n < 0 or (v_porte and v_n = 'NaN'::numeric) then raise exception 'montant'; end if;
         if v_porte then new.valeur := v_n::text; end if;
       elsif new.champ = 'type_document' then
         if new.valeur not in ('facture', 'avoir') then raise exception 'type'; end if;
       elsif new.champ = 'siren' then
         if new.valeur !~ '^([0-9]{9}|[0-9]{14})$' then raise exception 'siren'; end if;
       elsif new.champ = 'fournisseur' then
-        if char_length(new.valeur) > 200 then raise exception 'longueur'; end if;
+        if v_porte and char_length(new.valeur) > 200 then raise exception 'longueur'; end if;
       elsif new.champ in ('numero', 'ligne_reference') then
-        if char_length(new.valeur) > 120 then raise exception 'longueur'; end if;
+        if v_porte and char_length(new.valeur) > 120 then raise exception 'longueur'; end if;
       elsif new.champ = 'ligne_designation' then
         if char_length(new.valeur) > 300 then raise exception 'longueur'; end if;
       elsif new.champ = 'ligne_unite' then
@@ -500,6 +509,9 @@ begin
     avertissements := array_append(avertissements, 'ht_tva_ttc_ecart'::text);
   end if;
   if v_f.lignes_etat = 'somme_ecart' then avertissements := array_append(avertissements, 'somme_lignes_ne_fait_pas_ht'::text); end if;
+  if p_champ = 'siren' and p_valeur is null then
+    avertissements := array_append(avertissements, 'fiche_sans_cle'::text);   -- SIREN corrigé en vide : la fiche n'a plus de clé SIREN
+  end if;
   if p_champ = 'siren' and p_valeur is not null then
     if not public.luhn_valide(left(p_valeur, 9)) then
       avertissements := avertissements || array['siren_invalide', 'fiche_sans_cle'];
@@ -671,6 +683,201 @@ end $$;
 revoke all on function public.factures_scans_cadenas() from public;
 grant execute on function public.factures_scans_cadenas() to porte, robot_reflets, indicateurs;
 
+-- ------------------------------------------------------------------ 10 bis. La mise à jour de la vue factures (corps de 004, mot pour mot ; seul l'ajout du scan
+-- d'une « nouvelle lecture » change). APRÈS un rejeu de 004 : rejouer cette migration.
+create or replace function public.factures_vue_modifier() returns trigger
+language plpgsql
+set search_path = public, pg_temp as $$
+declare
+  v_ag_id uuid; v_ag_four uuid; v_ag_actif boolean; v_ag_fusion uuid;
+  v_four_siren text;
+  v_ch_statut public.statut_chantier; v_ch_archive boolean;
+  v_relu boolean; v_scan public.factures_scans%rowtype; v_champ text;
+  v_qui_id uuid;
+  v_corr text[];   -- 074 : les champs d'en-tête qui ont une correction en vigueur
+begin
+  perform 1 from public.factures_identite where id = old.id for update;
+  if new.id is distinct from old.id or new.created_at is distinct from old.created_at
+     or new.lignes_etat is distinct from old.lignes_etat or new.lignes_somme_ht is distinct from old.lignes_somme_ht
+     or new.numero_normalise is distinct from old.numero_normalise or new.iban_normalise is distinct from old.iban_normalise then
+    raise exception 'Cette colonne est calculée par la base : elle ne s''écrit pas' using errcode = 'P0001', detail = 'colonne_calculee';
+  end if;
+
+  -- ---------------- Facture déjà décidée ----------------
+  if old.statut <> 'a_valider' then
+    if new.statut = 'a_valider' then
+      raise exception 'Facture déjà décidée : la réouverture passe par rouvrir_facture (motif et trace au journal)'
+        using errcode = 'P0001', detail = 'facture_decidee_figee';
+    end if;
+    if new.statut is distinct from old.statut
+       or new.decide_par is distinct from old.decide_par or new.decide_par_id is distinct from old.decide_par_id
+       or new.date_decision is distinct from old.date_decision or new.motif_refus is distinct from old.motif_refus
+       or new.motif_acceptation is distinct from old.motif_acceptation or new.alertes_a_la_decision is distinct from old.alertes_a_la_decision
+       or new.acceptee_malgre_alerte is distinct from old.acceptee_malgre_alerte
+       or new.fournisseur_siren is distinct from old.fournisseur_siren
+       or (new.chantier_id is distinct from old.chantier_id
+           and not (old.chantier_id is null and new.chantier_id is not null and old.statut = 'acceptee' and old.archivee_le is null
+                    and coalesce(nullif(current_setting('app.lien_chantier_facture', true), ''), '') = old.id::text))
+       or new.fournisseur_id is distinct from old.fournisseur_id or new.etablissement_id is distinct from old.etablissement_id
+       or new.type_document is distinct from old.type_document
+       -- Décision prise seul (plus strict qu'aujourd'hui) : ce qui a été lu ne change plus non plus après la décision.
+       or new.fournisseur is distinct from old.fournisseur or new.numero is distinct from old.numero or new.date_facture is distinct from old.date_facture
+       or new.montant_ht is distinct from old.montant_ht or new.montant_tva is distinct from old.montant_tva or new.montant_ttc is distinct from old.montant_ttc
+       or new.extraction is distinct from old.extraction or new.extraction_erreur is distinct from old.extraction_erreur
+       or new.fichier_path is distinct from old.fichier_path or new.email_expediteur is distinct from old.email_expediteur
+       or new.email_message_id is distinct from old.email_message_id or new.courriel_id is distinct from old.courriel_id then
+      raise exception 'Facture déjà décidée : la décision et ses clés ne peuvent plus changer'
+        using errcode = 'P0001', detail = 'facture_decidee_figee';
+    end if;
+    -- Liaison après coup (013) : le chantier visé est revérifié.
+    if old.chantier_id is null and new.chantier_id is not null then
+      select c.statut, c.archive into v_ch_statut, v_ch_archive from public.chantiers c where c.id = new.chantier_id for share;
+      if not found then
+        raise exception 'Liaison refusée : ce chantier n''existe pas' using errcode = 'P0001', detail = 'chantier_introuvable';
+      end if;
+      if v_ch_statut = 'termine' then
+        raise exception 'Liaison refusée : le chantier est terminé' using errcode = 'P0001', detail = 'chantier_termine';
+      elsif v_ch_statut = 'suspendu' then
+        raise exception 'Liaison refusée : le chantier est suspendu' using errcode = 'P0001', detail = 'chantier_suspendu';
+      end if;
+      if v_ch_archive then
+        raise exception 'Liaison refusée : le chantier est archivé' using errcode = 'P0001', detail = 'chantier_archive';
+      end if;
+      update public.factures_identite set chantier_id = new.chantier_id where id = old.id;
+    end if;
+    -- Archivage (011) : posé ou retiré seulement sur une facture décidée, toujours avec une trace au journal.
+    if new.archivee_le is distinct from old.archivee_le or new.archivee_par is distinct from old.archivee_par then
+      if old.archivee_le is null then
+        if char_length(btrim(coalesce(new.archivee_par, ''))) = 0 then
+          raise exception 'Archivage refusé : la personne qui archive est obligatoire (archivee_par)'
+            using errcode = 'P0001', detail = 'archivage_sans_auteur';
+        end if;
+        -- La personne qui archive est celle de la requête (le socle remplit archive_par) ; archivee_par ne sert qu'au libellé du journal.
+        update public.factures_identite set archive_le = now() where id = old.id;
+        v_qui_id := nullif(current_setting('app.archive_qui_id', true), '')::uuid;
+        perform public.journaliser_modification('factures', old.id, 'archiver', btrim(new.archivee_par), v_qui_id, null,
+          (select jsonb_build_object('archivee_le', i.archive_le, 'archivee_par', i.archive_par) from public.factures_identite i where i.id = old.id));
+      elsif new.archivee_le is null and new.archivee_par is null then
+        if nullif(current_setting('app.desarchive_qui', true), '') is null then
+          raise exception 'Désarchivage refusé : il passe par desarchiver_facture (trace au journal)'
+            using errcode = 'P0001', detail = 'desarchivage_sans_trace';
+        end if;
+        update public.factures_identite set archive_le = null, archive_par = null where id = old.id;
+        v_qui_id := nullif(current_setting('app.desarchive_qui_id', true), '')::uuid;
+        perform public.journaliser_modification('factures', old.id, 'desarchiver', current_setting('app.desarchive_qui', true), v_qui_id,
+          jsonb_build_object('archivee_le', old.archivee_le, 'archivee_par', old.archivee_par), null);
+      else
+        raise exception 'Archivage refusé : la facture est déjà archivée' using errcode = 'P0001', detail = 'archivage_deja_fait';
+      end if;
+    end if;
+    return new;
+  end if;
+
+  -- ---------------- Facture à valider ----------------
+  if new.archivee_le is distinct from old.archivee_le or new.archivee_par is distinct from old.archivee_par then
+    raise exception 'Archivage refusé : seule une facture déjà acceptée ou refusée peut être archivée'
+      using errcode = 'P0001', detail = 'archivage_facture_non_decidee';
+  end if;
+  if new.fournisseur_siren is distinct from old.fournisseur_siren then
+    raise exception 'Cette colonne est calculée par la base : elle ne s''écrit pas' using errcode = 'P0001', detail = 'colonne_calculee';
+  end if;
+
+  -- Ce qui a été lu. Si la lecture du robot change (extraction, fichier, courriel), c'est une NOUVELLE LECTURE : un scan de plus, jamais écrasé.
+  -- Sinon, une valeur changée à la main est une CORRECTION (le reflet ne bouge pas).
+  v_relu := new.extraction is distinct from old.extraction or new.extraction_erreur is distinct from old.extraction_erreur
+            or new.fichier_path is distinct from old.fichier_path or new.email_expediteur is distinct from old.email_expediteur
+            or new.email_message_id is distinct from old.email_message_id or new.courriel_id is distinct from old.courriel_id;
+  if v_relu then
+    select * into v_scan from public.factures_scans s where s.facture_id = old.id order by s.rang desc limit 1;
+    -- 074 : un champ corrigé que la requête n'a pas changé est AFFICHÉ avec sa correction (new = old = valeur corrigée) : le nouveau scan garde alors
+    -- la valeur LUE du scan d'avant, jamais la valeur corrigée (la valeur lue n'est jamais écrasée).
+    v_corr := array(select e.champ from public.corrections_entete_en_vigueur(old.id) e);
+    insert into public.factures_scans (facture_id, source_nom, source_ref, courriel_id, email_message_id, email_expediteur, piece_jointe, fichier_path,
+                                       fournisseur, numero, date_facture, montant_ht, montant_tva, montant_ttc, type_document, extraction, extraction_erreur)
+    values (old.id, 'relecture', coalesce(v_scan.id::text, old.id::text) || ':' || gen_random_uuid()::text,
+            new.courriel_id, new.email_message_id, new.email_expediteur, null, new.fichier_path,
+            case when 'fournisseur' = any (v_corr) and new.fournisseur is not distinct from old.fournisseur then v_scan.fournisseur else new.fournisseur end,
+            case when 'numero' = any (v_corr) and new.numero is not distinct from old.numero then v_scan.numero else new.numero end,
+            case when 'date_facture' = any (v_corr) and new.date_facture is not distinct from old.date_facture then v_scan.date_facture else new.date_facture end,
+            case when 'montant_ht' = any (v_corr) and new.montant_ht is not distinct from old.montant_ht then v_scan.montant_ht else new.montant_ht end,
+            case when 'montant_tva' = any (v_corr) and new.montant_tva is not distinct from old.montant_tva then v_scan.montant_tva else new.montant_tva end,
+            case when 'montant_ttc' = any (v_corr) and new.montant_ttc is not distinct from old.montant_ttc then v_scan.montant_ttc else new.montant_ttc end,
+            coalesce(case when 'type_document' = any (v_corr) and new.type_document is not distinct from old.type_document then v_scan.type_document else new.type_document end, 'facture'),
+            new.extraction, new.extraction_erreur);
+  else
+    foreach v_champ in array array['fournisseur', 'numero', 'date_facture', 'montant_ht', 'montant_tva', 'montant_ttc', 'type_document'] loop
+      if (to_jsonb(new) -> v_champ) is distinct from (to_jsonb(old) -> v_champ) then
+        insert into public.factures_corrections (facture_id, champ, valeur)
+        values (old.id, v_champ, to_jsonb(new) ->> v_champ);
+      end if;
+    end loop;
+  end if;
+
+  if new.chantier_id is distinct from old.chantier_id or new.etablissement_id is distinct from old.etablissement_id
+     or new.fournisseur_id is distinct from old.fournisseur_id then
+    update public.factures_identite set chantier_id = new.chantier_id, etablissement_id = new.etablissement_id, fournisseur_id = new.fournisseur_id
+    where id = old.id;
+  end if;
+
+  if new.statut = 'a_valider' then
+    return new;
+  end if;
+
+  -- ---------------- Décision (reprise de factures_avant_decision, 008 à 013) ----------------
+  if new.decide_par_id is null then
+    raise exception 'Décision refusée : identifiant du décideur manquant' using errcode = 'P0001', detail = 'decideur_manquant';
+  end if;
+  if new.statut = 'acceptee' then
+    if new.etablissement_id is null then
+      raise exception 'Acceptation refusée : choisissez l''agence du fournisseur (agence obligatoire)' using errcode = 'P0001', detail = 'agence_obligatoire';
+    end if;
+    select e.id, e.fournisseur_id, e.actif, e.fusionne_dans into v_ag_id, v_ag_four, v_ag_actif, v_ag_fusion
+      from public.etablissements_fournisseur e where e.id = new.etablissement_id for share;
+    if not found then
+      raise exception 'Acceptation refusée : cette agence n''existe pas' using errcode = 'P0001', detail = 'agence_introuvable';
+    end if;
+    if v_ag_fusion is not null then
+      select e.id, e.fournisseur_id, e.actif, e.fusionne_dans into v_ag_id, v_ag_four, v_ag_actif, v_ag_fusion
+        from public.etablissements_fournisseur e where e.id = v_ag_fusion for share;
+      if not found then
+        raise exception 'Acceptation refusée : l''agence cible de la fusion n''existe pas' using errcode = 'P0001', detail = 'agence_introuvable';
+      end if;
+    end if;
+    if v_ag_actif is not true then
+      raise exception 'Acceptation refusée : cette agence est désactivée' using errcode = 'P0001', detail = 'agence_inactive';
+    end if;
+    if new.chantier_id is not null then
+      select c.statut, c.archive into v_ch_statut, v_ch_archive from public.chantiers c where c.id = new.chantier_id for share;
+      if not found then
+        raise exception 'Acceptation refusée : ce chantier n''existe pas' using errcode = 'P0001', detail = 'chantier_introuvable';
+      end if;
+      if v_ch_statut = 'termine' then
+        raise exception 'Acceptation refusée : le chantier est terminé' using errcode = 'P0001', detail = 'chantier_termine';
+      elsif v_ch_statut = 'suspendu' then
+        raise exception 'Acceptation refusée : le chantier est suspendu' using errcode = 'P0001', detail = 'chantier_suspendu';
+      end if;
+      if v_ch_archive then
+        raise exception 'Acceptation refusée : le chantier est archivé' using errcode = 'P0001', detail = 'chantier_archive';
+      end if;
+    end if;
+    select f.siren into v_four_siren from public.fournisseurs f where f.id = v_ag_four for share;
+    -- Fournisseur déduit de l'agence ; SIREN de l'identité = celui de l'entreprise s'il est connu. Si une AUTRE facture a déjà ce SIREN + numéro,
+    -- l'index factures_identite_sans_doublon refuse (comme factures_acceptees_sans_doublon aujourd'hui).
+    update public.factures_identite set
+      etablissement_id = v_ag_id, fournisseur_id = v_ag_four, chantier_id = new.chantier_id,
+      fournisseur_siren = coalesce(v_four_siren, fournisseur_siren)
+    where id = old.id;
+  end if;
+  insert into public.factures_decisions (facture_id, decision, decide_par, decide_par_id, motif_refus, motif_acceptation, alertes_a_la_decision, acceptee_malgre_alerte)
+  values (old.id, case new.statut when 'acceptee' then 'accepter' else 'refuser' end, coalesce(new.decide_par, ''), new.decide_par_id,
+          new.motif_refus, new.motif_acceptation, new.alertes_a_la_decision,
+          coalesce(new.acceptee_malgre_alerte, false));   -- les contraintes de factures_decisions refusent les combinaisons fausses (comme aujourd'hui)
+  if new.statut = 'acceptee' then
+    perform public.rattacher_lignes_facture_interne(old.id, v_ag_four, new.decide_par, new.decide_par_id);
+  end if;
+  return new;
+end $$;
+
 -- 072, mot pour mot ; seul le test « corrigée » change.
 create or replace function public.relecture_remplacer_lignes(p_facture_id uuid, p_lignes jsonb, p_qui text)
 returns integer language plpgsql
@@ -731,7 +938,8 @@ begin
   end if;
   return v_nouvelles;
 end $$;
-revoke all on function public.relecture_remplacer_lignes(uuid, jsonb, text) from public;
+-- 007 redonne « exécuter » à robot_reflets et à indicateurs à chaque rejeu : retiré ici un par un (seul le rôle de lecture l'appelle).
+revoke all on function public.relecture_remplacer_lignes(uuid, jsonb, text) from public, porte, robot_reflets, indicateurs;
 grant execute on function public.relecture_remplacer_lignes(uuid, jsonb, text) to robot_lecture;
 
 -- ------------------------------------------------------------------ 11. Droits (posés un par un : 007 redonne « exécuter » à robot_reflets et à indicateurs à chaque rejeu)
