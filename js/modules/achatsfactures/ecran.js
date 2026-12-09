@@ -9,7 +9,7 @@
 // la colonne est filtrée) ; chaque colonne se trie ; la ligne ouvre la facture. Le Kanban et la Liste ont les mêmes filtres.
 // A64 (30/11/2026, décision du titulaire) : les factures de TEST (vue v_factures_test, migration 036) : étiquette [TEST] orange, menu « Marquer comme test » / « Ce n'est plus un test »,
 // filtre « Tests », 2e ligne des têtes de colonnes ; « + Facture » en mode test marque la nouvelle facture. Sans la vue (036 pas installée, Supabase) : ni menu ni filtre.
-import { h, icone, remplir, dialogue, confirmer, toast, ouvrirMenu, lirePreference, ecrirePreference, iconeInfo } from '../../os/ui.js';
+import { h, icone, remplir, dialogue, confirmer, toast, ouvrirMenu, lirePreference, ecrirePreference, iconeInfo, valeurManquante } from '../../os/ui.js';
 import { ouManque, badgeAvecBulle } from '../achatscommun/donnee-manquante.js';
 import { lien, naviguer, remplacerAdresse } from '../../os/router.js';
 import { annoncerCompteur } from '../../os/badges.js';
@@ -65,10 +65,14 @@ export const MESSAGE_AJOUT_TEST_A_COMPLETER = 'Facture de test ajoutée : la lec
 const ICONES_ETAT = { 'non-regle': 'link', reconnexion: 'triangle-alert', illisible: 'triangle-alert' };
 const CLASSE_STATUT = { a_valider: 'badge-attention', acceptee: 'badge-succes', refusee: 'badge-retard' };
 const CLASSE_TON = { attention: 'badge-attention', retard: 'badge-retard', neutre: '' };
+const BULLE_POURQUOI_AUCUNE = 'Aucune alerte.';
+const BULLE_POURQUOI_DECIDEE = 'Facture déjà décidée : plus de contrôle.';
+const BULLE_POURQUOI_NON_FAITS = 'Contrôles non faits dans la liste : ouvre la facture.';
 const COLONNES = [
   { id: 'fournisseur', libelle: 'Fournisseur' }, { id: 'numero', libelle: 'N°' }, { id: 'date', libelle: 'Date' }, { id: 'chantier', libelle: 'Chantier' },
   { id: 'montant', libelle: 'Montant TTC', classe: 'col-montant' }, { id: 'statut', libelle: 'Statut' }, { id: 'decision', libelle: 'Décidée le/par' },
   { id: 'controles', libelle: 'Contrôles', classe: 'col-pastille' },
+  { id: 'pourquoi', libelle: 'Détail des contrôles', classe: 'col-pourquoi', surDemande: true, sansTri: true }, // masquée par défaut (bouton « Colonnes ») : la raison de chaque alerte, lue dans les pastilles déjà calculées
 ];
 
 /** Montre l'état de l'accès quand il n'est pas bon (connexion non réglée, badge à renouveler, réglages illisibles), avec le bouton qui convient. */
@@ -344,6 +348,14 @@ export function rendreEcran(conteneur, { filtre = null, vues = null } = {}) {
       h('div', { class: 'colonne-corps' }, groupes[s.id].length === 0 ? vide(s) : groupes[s.id].map(carte)))));
   }
 
+  /** Colonne « Détail des contrôles » : une ligne par alerte (le rouge avant l'orange, le mot écrit devant) ; sans alerte, « – » et son ⓘ qui dit pourquoi. */
+  function caseDePourquoi(f, p) {
+    const points = Array.isArray(p.points) ? [...p.points].sort((a, b) => Number(b.rouge) - Number(a.rouge)) : [];
+    if (points.length > 0) return h('td', { class: 'col-pourquoi', dataset: { libelle: 'Détail des contrôles', role: 'pourquoi' } }, points.map((a) => h('div', { class: 'pourquoi-ligne', dataset: { niveau: a.rouge ? 'rouge' : 'orange' } }, h('strong', {}, a.rouge ? 'Anomalie' : 'À vérifier'), ` · ${a.message}`)));
+    const bulle = f.statut !== 'a_valider' ? BULLE_POURQUOI_DECIDEE : (p.niveau === 'ok' || p.texte === 'Rien de spécial' ? BULLE_POURQUOI_AUCUNE : BULLE_POURQUOI_NON_FAITS);
+    return h('td', { class: 'col-pourquoi', dataset: { libelle: 'Détail des contrôles', role: 'pourquoi' } }, valeurManquante(bulle, 'Détail des contrôles'));
+  }
+
   /** Ligne du tableau de la page facture-dev : une case sans information montre « – » et son ⓘ (M1 à M5) ; la ligne reste visible. */
   function ligneVues(f) {
     const nom = nomFournisseurAffiche(f);
@@ -360,6 +372,7 @@ export function rendreEcran(conteneur, { filtre = null, vues = null } = {}) {
       controles: h('td', { class: 'col-pastille', dataset: { libelle: 'Contrôles', role: 'controles' } }, p.texte === PASTILLE_INCONNUE.texte
         ? h('span', { class: 'controles-inconnus' }, pastilleDe(f), h('span', { class: 'aide' }, MOT_CONTROLES_INCONNUS), iconeInfo(BULLES_CASES.controles, 'Contrôles'))
         : pastilleDe(f)),
+      pourquoi: caseDePourquoi(f, p),
     };
     return h('tr', { class: 'ligne-liste', tabIndex: 0, dataset: { facture: f.id }, 'aria-label': `Examiner la facture : ${nom}`, onclick: surOuverture(f), onkeydown: surOuverture(f) },
       colonnesAffichees().map((c) => cases[c.id]),
@@ -367,11 +380,11 @@ export function rendreEcran(conteneur, { filtre = null, vues = null } = {}) {
   }
 
   /** Les colonnes du tableau : toutes dans l'ancienne page ; dans la page à vues, celles que la personne a choisies, dans son ordre (PR P8). */
-  const colonnesAffichees = () => (prefs ? prefs.ids().map((id) => COLONNES.find((c) => c.id === id)).filter(Boolean) : COLONNES);
+  const colonnesAffichees = () => (prefs ? prefs.ids().map((id) => COLONNES.find((c) => c.id === id)).filter(Boolean) : COLONNES.filter((c) => !c.surDemande));
 
   function rendreTableau(liste) {
     // Chaque en-tête : le bouton de tri (clic = trier, re-clic = sens inverse) et, à côté, l'entonnoir qui ouvre « Filtres » sur le groupe de la colonne.
-    const entetes = colonnesAffichees().map((c) => h('th', { scope: 'col', class: c.classe ?? '', dataset: { colonne: c.id }, 'aria-sort': tri.critere === c.id ? (tri.sens === 'asc' ? 'ascending' : 'descending') : 'none' },
+    const entetes = colonnesAffichees().map((c) => c.sansTri ? h('th', { scope: 'col', class: c.classe ?? '', dataset: { colonne: c.id } }, h('div', { class: 'entete-colonne' }, h('span', { class: 'tri' }, c.libelle))) : h('th', { scope: 'col', class: c.classe ?? '', dataset: { colonne: c.id }, 'aria-sort': tri.critere === c.id ? (tri.sens === 'asc' ? 'ascending' : 'descending') : 'none' },
       h('div', { class: 'entete-colonne' },
         h('button', { type: 'button', class: 'tri', dataset: { tri: c.id }, onclick: () => changerTri(triApresClicColonne(tri, c.id)) },
           c.libelle, tri.critere === c.id ? icone(tri.sens === 'asc' ? 'arrow-up' : 'arrow-down', { taille: 12 }) : null),

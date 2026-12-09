@@ -22,7 +22,8 @@ export function niveauPastille(controles, facture) {
     const rouge = controles.some((c) => c.etat === 'anomalie');
     const cites = points.slice(0, 2).map((p) => p.message).join(' ; ');
     const reste = points.length > 2 ? ` (et ${points.length - 2} autre${points.length - 2 > 1 ? 's' : ''})` : '';
-    return { niveau: 'danger', rouge, texte: `${rouge ? 'Anomalie' : 'À vérifier'} : ${cites}${reste}` };
+    // `points` : toutes les alertes, avec leur niveau et leur phrase, pour la colonne « Détail des contrôles » de la liste (aucun calcul de plus).
+    return { niveau: 'danger', rouge, texte: `${rouge ? 'Anomalie' : 'À vérifier'} : ${cites}${reste}`, points: points.map((p) => ({ rouge: p.niveau === 'rouge', message: p.message })) };
   }
   if (controles.length === 8 && controles.every((c) => c.etat === 'ok')) return { niveau: 'ok', rouge: false, texte: 'Contrôles automatiques : tout va bien' };
   if (problemeLecture(facture)) return { ...GRISE_ILLISIBLE };

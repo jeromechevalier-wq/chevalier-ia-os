@@ -190,3 +190,7 @@ html body .examiner-bloc .tableau-lignes td.case-nombre[data-libelle='Qté'] { w
    (celles de .pastille-statut, css/crm.css : texte --fs-petit, marge --esp-4), et non plus une taille minuscule. */
 .page-examiner .compteur-liste { display: flex; align-items: center; gap: var(--esp-3); }
 .page-examiner .compteur-liste .badge { padding: 2px var(--esp-4); font-size: var(--fs-petit); }
+
+/* Colonne « Détail des contrôles » (masquée par défaut) : une alerte par ligne, le texte passe à la ligne sans casser le tableau ; même taille que les autres colonnes. */
+.tableau-factures td.col-pourquoi, .tableau-factures th.col-pourquoi { min-width: 240px; max-width: 420px; white-space: normal; overflow-wrap: anywhere; text-align: left; }
+.tableau-factures .pourquoi-ligne + .pourquoi-ligne { margin-top: var(--esp-1); }
