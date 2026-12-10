@@ -229,7 +229,7 @@ create or replace function pg_temp.droits_lecture_attendus() returns text langua
       'est_email(text)', 'acteurs_sans_personne()', 'est_qui_valide(text)', 'est_par_ou_valide(text)', 'liste_actions_journal()',
       'par_ou_courant()', 'socle_par_ou()', 'socle_id_fige()', 'journal_qui_verifie()', 'qui_verifie()',
       -- ce que traverse l'écriture du scan et des lignes
-      'ligne_facture_est_vide(text,numeric,numeric)',   -- 075 : la règle « ligne vide » des vues lignes_facture et factures (ne lit rien)
+      'designation_est_vide(text)','ligne_facture_est_vide(text,numeric,numeric)',    -- 075 : la règle « ligne vide » des vues lignes_facture et factures (ne lit rien)
       'est_source_nom_valide(text)', 'cles_facture(jsonb,text)', 'luhn_valide(text)', 'cles_lues_facture(uuid)', 'factures_recaler_cles(uuid)', 'statut_de_facture(uuid)',
       'lecture_plusieurs_documents()', 'relecture_factures()', 'relecture_remplacer_lignes(uuid,jsonb,text)', 'remplacer_lignes_facture(uuid,jsonb,text,uuid)', 'normaliser_texte(text)', 'normaliser_unite(text)', 'journaliser_modification(text,uuid,text,text,uuid,jsonb,jsonb)',
       -- 074 : ce que traversent maintenant cles_lues_facture et les deux cadenas de la relecture (« corrigée » = une correction EN VIGUEUR). Lectures seulement.

@@ -4,6 +4,10 @@ Mise à jour : **09/11/2026, nuit « GO NUIT »** (PR 562 à 567) ; avant : **08
 
 - **Courrier PR 7a (03/12/2026) : lecture des factures (`functions/src/base/lecture-factures/`, `outils/lecture-factures/`) : absente chez les clients** (Achats est `seulJerome`, aucune fonction exportée, rien n'est branché). Après fusion : relancer `npm ci --prefix functions` dans le dossier principal (nouvelles bibliothèques `pdfjs-dist` et `fast-xml-parser`).
 
+## Base : restes de la PR 1067 (M16 1b, correction des lignes, notés le 10/12/2026)
+- **« Même code » à reprendre après la PR 1057** : `lignes_semblables_liste` et le verrou des lignes sœurs (`ligne_dans_un_suivi`, migration 075) comparent le code affiché normalisé par `normaliser_reference` ; quand la référence utile de la PR 1057 sera fusionnée, les faire passer par elle (et retester `75`).
+- **Ajouter une ligne à la main** (critères 7 et 26 du brief M16) : migration suivante (« 1c »).
+
 ## Onglets : ancien champ `defilement` à retirer (A13)
 - La hauteur de défilement est retenue par la coque (`js/os/shell.js`, `js/os/postes.js`). Dans les `ecran.js` d'`achatsarticles`, `achatsfournisseurs` et `achatschantiers`, le champ `defilement` de l'état d'onglet et les `conteneur.scrollTop` sont sans effet (c'est la fenêtre qui défile) : à retirer dans une PR qui touche ces écrans, avec les tests de texte qui les lisent.
 

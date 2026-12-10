@@ -25,7 +25,7 @@
 -- CHANGEMENTS DE COMPORTEMENT à annoncer : (a) un robot qui remplace les lignes d'une facture dont une ligne est corrigée est refusé
 -- (lignes_corrigees_a_la_main) ; (b) une ligne LUE « vide » (désignation « – » ou « - », montant et prix à 0 ou vides) n'est plus dans lignes_facture.
 --
--- REJEU : tout rejeu va jusqu'à la DERNIÈRE migration. APRÈS un rejeu de 004, 005, 011 ou 074 (qui redéfinissent lignes_facture, la vue factures,
+-- REJEU : tout rejeu va jusqu'à la DERNIÈRE migration. APRÈS un rejeu de 004, 005, 007 (droits), 011 ou 074 (qui redéfinissent lignes_facture, la vue factures,
 -- remplacer_lignes_facture, rattacher_lignes_facture_interne ou revenir_valeur_lue), REJOUER 075. Les vues lignes_facture et factures gardent EXACTEMENT
 -- leurs colonnes : un rejeu de 004 reste possible ; les colonnes nouvelles sont dans lignes_facture_detail. Aucune ligne existante n'est modifiée. Rejouable.
 -- Retour arrière : restaurer la sauvegarde prise juste avant.
@@ -67,6 +67,13 @@ create table if not exists public.lignes_facture_corrigees (
   champs_corriges text[] not null default '{}'::text[] check (champs_corriges <@ public.liste_champs_ligne_facture())
 );
 select public.poser_socle('lignes_facture_corrigees');
+-- Une quantité, un prix ou un montant de 11 chiffres ou plus ferait déborder les colonnes numeric(12,2) des vues : refusé (corriger_ligne répond « correction_invalide »).
+alter table public.lignes_facture_corrigees drop constraint if exists lignes_facture_corrigees_quantite_borne;
+alter table public.lignes_facture_corrigees add constraint lignes_facture_corrigees_quantite_borne check (quantite is null or abs(quantite) < 10000000000);
+alter table public.lignes_facture_corrigees drop constraint if exists lignes_facture_corrigees_prix_borne;
+alter table public.lignes_facture_corrigees add constraint lignes_facture_corrigees_prix_borne check (prix_unitaire_ht is null or abs(prix_unitaire_ht) < 10000000000);
+alter table public.lignes_facture_corrigees drop constraint if exists lignes_facture_corrigees_montant_borne;
+alter table public.lignes_facture_corrigees add constraint lignes_facture_corrigees_montant_borne check (montant_ht is null or abs(montant_ht) < 10000000000);
 alter table public.lignes_facture_corrigees drop constraint if exists lignes_facture_corrigees_facture_fk;
 alter table public.lignes_facture_corrigees add constraint lignes_facture_corrigees_facture_fk foreign key (espace_id, facture_id) references public.factures_identite (espace_id, id);
 create unique index if not exists lignes_facture_corrigees_ligne_unique on public.lignes_facture_corrigees (espace_id, ligne_id);
@@ -103,10 +110,15 @@ create trigger ab_lignes_corrigees_garde before insert or update on public.ligne
 -- ------------------------------------------------------------------ 2. Les vues de lignes
 -- Une ligne VIDE (« retirée » sans bouton) : désignation vide ou « – », ET montant et prix à 0 ou vides. Écrit une seule fois, pour la vue de détail et pour
 -- la somme des lignes de la vue factures. Sans « set search_path » : c'est voulu, pour qu'elle s'intègre dans les vues (comme les aides de 074).
+-- Une désignation « vide » : rien, ou un simple tiret. La liste est écrite ici, une seule fois.
+create or replace function public.designation_est_vide(p_designation text) returns boolean
+language sql immutable parallel safe as $$
+  select btrim(coalesce(p_designation, '')) in ('', '–', '-', '—')
+$$;
 create or replace function public.ligne_facture_est_vide(p_designation text, p_montant_ht numeric, p_prix_unitaire_ht numeric)
 returns boolean
 language sql immutable parallel safe as $$
-  select btrim(coalesce(p_designation, '')) in ('', '–', '-', '—') and coalesce(p_montant_ht, 0) = 0 and coalesce(p_prix_unitaire_ht, 0) = 0
+  select public.designation_est_vide(p_designation) and coalesce(p_montant_ht, 0) = 0 and coalesce(p_prix_unitaire_ht, 0) = 0
 $$;
 -- 2.1 TOUTES les lignes en cours d'une facture : la valeur courante (corrigée si le champ est corrigé, sinon lue), la valeur lue à côté, les champs corrigés.
 -- ligne_vide : désignation vide, « – » ou « - », ET montant et prix unitaire vides ou à 0 (une ligne « retirée » par la personne, ou lue ainsi).
@@ -171,7 +183,8 @@ select v.id, v.chantier_id, v.fournisseur, v.numero, v.date_facture, v.montant_h
             when v.montant_ht is null or lg.somme is null then 'lues'
             when abs((case when v.type_document = 'avoir' then abs(lg.somme) else lg.somme end) - v.montant_ht) <= 0.01 * (lg.n + 1) then 'lues'
             else 'somme_ecart' end::text as lignes_etat,
-       case when lg.n = 0 then null else round(lg.somme, 2) end::numeric(12,2) as lignes_somme_ht,
+       -- 075 : une somme trop grande pour la colonne ne casse jamais la lecture de la vue (elle s'affiche vide).
+       case when lg.n = 0 or abs(lg.somme) >= 10000000000 then null else round(lg.somme, 2) end::numeric(12,2) as lignes_somme_ht,
        v.archivee_le, v.archivee_par, v.courriel_id
 from (
   select i.id, i.chantier_id,
@@ -275,7 +288,7 @@ begin
               where c.facture_id = p_facture_id and (c.ajoutee_a_la_main or cardinality(c.champs_corriges) > 0)) then
     raise exception 'Les lignes de cette facture ont été corrigées à la main : elles ne se remplacent plus' using errcode = 'P0001', detail = 'lignes_corrigees_a_la_main';
   end if;
-  select coalesce(jsonb_agg(to_jsonb(l) order by l.position), '[]'::jsonb) into v_avant from public.lignes_facture l where l.facture_id = p_facture_id;
+  select coalesce(jsonb_agg(to_jsonb(l) order by l.position), '[]'::jsonb) into v_avant from public.lignes_facture_detail l where l.facture_id = p_facture_id;   -- 075 : le détail, pour que le journal garde aussi les lignes vides
   -- Les anciennes lignes et leurs liens sont ARCHIVÉS (jamais effacés).
   update public.lignes_facture_articles a set archive_le = now()
    where a.archive_le is null and a.ligne_id in (select l.id from public.lignes_facture_lues l where l.facture_id = p_facture_id and l.archive_le is null);
@@ -312,7 +325,7 @@ begin
   perform set_config('app.rattachement_interne', p_facture_id::text, true);
   for l in select * from public.lignes_facture where facture_id = p_facture_id order by position loop
     -- 075 : désignation effacée (ou « – ») mais montant ou prix non nul.
-    if btrim(coalesce(l.designation, '')) in ('', '–', '-', '—') then
+    if public.designation_est_vide(l.designation) then
       raise exception 'Acceptation annulée : la ligne % n''a pas de désignation (donne-lui un nom, ou mets son montant et son prix à 0 pour la retirer)', l.position
         using errcode = 'P0001', detail = 'ligne_sans_designation', hint = l.position::text;
     end if;
@@ -333,25 +346,70 @@ begin
 end $$;
 
 -- ------------------------------------------------------------------ 4. Aides de lecture des fonctions de la porte
--- Une ligne est « verrouillée par son état » si une personne s'est déjà appuyée sur ses chiffres : elle est contestée (051), « à négocier » (052), ou son prix
--- a été accepté comme prix de référence (« Accepter le nouveau prix », 051 : la décision ne garde pas la ligne, le journal si). La contestation et la
--- négociation couvrent toutes les lignes du même article sur la facture (quand la ligne est déjà reliée à son article).
+-- Le VERROU D'ÉTAT d'une ligne (décision de Jérôme) : il ne tient QUE tant que la contestation, la négociation ou la décision est EN COURS. Une fois
+-- close ou archivée, la ligne se corrige de nouveau, avec un avertissement (« les hausses et le suivi seront recalculés »).
+--   * contestation en cours (051) : non archivée et sans résultat noté ;
+--   * négociation en cours (052) : décision « à négocier » non archivée et sans résultat noté ;
+--   * prix accepté depuis la facture (051) : tant que cette décision « acceptée » est en vigueur (non archivée) ; la décision ne garde pas la ligne, le journal si.
+-- lignes_origines_suivi rend, pour une facture, les lignes d'origine de ces suivis, avec leur article et « en cours » ou non.
+create or replace function public.lignes_origines_suivi(p_facture_id uuid) returns table(ligne_id uuid, article_fournisseur_id uuid, en_cours boolean)
+language sql stable
+set search_path = public, pg_temp as $$
+  select c.ligne_id, c.article_fournisseur_id,
+         c.archive_le is null and not exists (select 1 from public.resultats_contestations r where r.contestation_id = c.id and r.archive_le is null)
+    from public.contestations c where c.facture_id = p_facture_id
+  union all
+  select d.ligne_origine_id, d.article_fournisseur_id,
+         d.archive_le is null and d.decision = 'a_negocier'
+         and not exists (select 1 from public.resultats_decisions r where r.decision_id = d.id and r.archive_le is null)
+    from public.decisions_hausses d where d.facture_origine_id = p_facture_id
+  union all
+  select l.id, d.article_fournisseur_id, d.archive_le is null
+    from public.lignes_facture_lues l
+    join public.journal_modifications j on j.table_nom = 'decisions_hausses' and j.action = 'creation'
+                                       and j.apres ->> 'decision' = 'acceptee' and j.apres ->> 'ligne_id' = l.id::text
+    join public.decisions_hausses d on d.id = j.enregistrement_id
+   where l.facture_id = p_facture_id
+$$;
+
+-- La ligne est-elle touchée par un de ces suivis ? Elle l'est si elle en est la ligne d'origine, si elle est reliée au même article, ou (ligne « sœur » pas
+-- encore reliée) si elle a le même code normalisé que la ligne d'origine, ou, sans code, la même désignation et la même unité normalisées.
+-- p_en_cours = vrai : seulement les suivis en cours (le verrou) ; faux : seulement les suivis clos ou archivés (l'avertissement).
+create or replace function public.ligne_dans_un_suivi(p_ligne_id uuid, p_en_cours boolean) returns boolean
+language sql stable
+set search_path = public, pg_temp as $$
+  select exists (
+    select 1
+      from public.lignes_facture_detail m
+      join public.lignes_origines_suivi(m.facture_id) o on o.en_cours = p_en_cours
+      left join public.lignes_facture_detail g on g.id = o.ligne_id
+     where m.id = p_ligne_id
+       and (o.ligne_id = m.id
+            or m.article_fournisseur_id = o.article_fournisseur_id
+            or (m.article_fournisseur_id is null and g.id is not null
+                and ((public.normaliser_reference(m.reference_fournisseur) is not null
+                      and public.normaliser_reference(m.reference_fournisseur) = public.normaliser_reference(g.reference_fournisseur))
+                     or (public.normaliser_reference(m.reference_fournisseur) is null and public.normaliser_reference(g.reference_fournisseur) is null
+                         and m.designation_normalisee is not distinct from g.designation_normalisee
+                         and m.unite_normalisee is not distinct from g.unite_normalisee)))))
+$$;
+
 create or replace function public.ligne_verrouillee_etat(p_ligne_id uuid) returns boolean
 language sql stable
 set search_path = public, pg_temp as $$
-  select exists (select 1 from public.contestations c where c.ligne_id = p_ligne_id)
-      or exists (select 1 from public.decisions_hausses d where d.ligne_origine_id = p_ligne_id)
-      or exists (select 1
-                   from public.lignes_facture_lues l
-                   join public.lignes_facture_articles a on a.ligne_id = l.id and a.archive_le is null
-                  where l.id = p_ligne_id
-                    and (exists (select 1 from public.contestations c
-                                  where c.facture_id = l.facture_id and c.article_fournisseur_id = a.article_fournisseur_id)
-                         or exists (select 1 from public.decisions_hausses d
-                                     where d.facture_origine_id = l.facture_id and d.article_fournisseur_id = a.article_fournisseur_id)))
-      or exists (select 1 from public.journal_modifications j
-                  where j.table_nom = 'decisions_hausses' and j.action = 'creation'
-                    and j.apres ->> 'decision' = 'acceptee' and j.apres ->> 'ligne_id' = p_ligne_id::text)
+  select public.ligne_dans_un_suivi(p_ligne_id, true)
+$$;
+
+-- Sur une ligne verrouillée, le taux de TVA se corrige toujours ; la désignation aussi, SAUF si la ligne n'a ni code ni lien vers un article : sa désignation
+-- est alors ce qui la rattache à son article, elle ne bouge pas non plus.
+create or replace function public.ligne_champ_permis_sous_verrou(p_ligne_id uuid, p_champ text) returns boolean
+language sql stable
+set search_path = public, pg_temp as $$
+  select p_champ = 'ligne_taux_tva'
+      or (p_champ = 'ligne_designation'
+          and exists (select 1 from public.lignes_facture_detail d
+                       where d.id = p_ligne_id
+                         and (public.normaliser_reference(d.reference_fournisseur) is not null or d.article_fournisseur_id is not null)))
 $$;
 
 -- Les AUTRES lignes de la même facture « semblables » à celle-ci : même code fournisseur affiché (normalisé des deux côtés) ; si la ligne n'a pas de code,
@@ -415,8 +473,12 @@ set search_path = public, pg_temp as $$
 begin
   select a.avertissements, a.autre_facture_id into avertissements, autre_facture_id from public.avertissements_correction_facture(p_facture_id, null, null) a;
   if exists (select 1 from public.lignes_facture_detail d
-              where d.id = any (p_lignes) and not d.ligne_vide and btrim(coalesce(d.designation, '')) in ('', '–', '-', '—')) then
+              where d.id = any (p_lignes) and not d.ligne_vide and public.designation_est_vide(d.designation)) then
     avertissements := array_append(avertissements, 'ligne_sans_designation'::text);
+  end if;
+  -- Une ligne dont la contestation, la négociation ou la décision est close ou archivée se corrige, mais on prévient : les hausses et le suivi sont recalculés.
+  if exists (select 1 from unnest(p_lignes) x where public.ligne_dans_un_suivi(x, false)) then
+    avertissements := array_append(avertissements, 'hausses_et_suivi_recalcules'::text);
   end if;
 end $$;
 
@@ -461,8 +523,8 @@ begin
   if not found then
     raise exception 'Ligne de facture introuvable' using errcode = 'P0001', detail = 'ligne_introuvable';
   end if;
-  if v_champ not in ('ligne_designation', 'ligne_taux_tva') and public.ligne_verrouillee_etat(p_ligne_id) then
-    raise exception 'Cette ligne est contestée, à négocier ou son prix a été accepté : seuls sa désignation et son taux de TVA se corrigent'
+  if public.ligne_verrouillee_etat(p_ligne_id) and not public.ligne_champ_permis_sous_verrou(p_ligne_id, v_champ) then
+    raise exception 'Cette ligne est contestée, à négocier ou son prix vient d''être accepté : tant que c''est en cours, seuls sa désignation (si elle a un code ou un article) et son taux de TVA se corrigent'
       using errcode = 'P0001', detail = 'ligne_verrouillee_etat';
   end if;
   if coalesce(p_appliquer_meme_code, false) then
@@ -475,6 +537,10 @@ begin
   insert into public.factures_corrections (facture_id, ligne_id, champ, valeur, genre, motif_type, lot_id)
   values (v_facture, p_ligne_id, v_champ, v_valeur, 'correction', v_motif, v_lot)
   returning * into v_c;
+  -- 11 chiffres ou plus : les colonnes numeric(12,2) des vues déborderaient (la valeur est déjà un nombre : le déclencheur de 074 l'a contrôlée).
+  if v_champ in ('ligne_quantite', 'ligne_prix_unitaire_ht', 'ligne_montant_ht') and v_c.valeur is not null and abs(v_c.valeur::numeric) >= 10000000000 then
+    raise exception 'Nombre trop grand (10 chiffres au plus avant la virgule)' using errcode = 'P0001', detail = 'correction_invalide';
+  end if;
   perform public.lignes_corrigees_ecrire(v_facture, p_ligne_id, v_champ, v_c.valeur, true);
   foreach v_autre in array v_autres loop
     insert into public.factures_corrections (facture_id, ligne_id, champ, valeur, genre, motif_type, lot_id)
@@ -502,7 +568,7 @@ set search_path = public, pg_temp as $$
 declare
   v_par_ou text := public.par_ou_courant();
   v_champ text := lower(btrim(coalesce(p_champ, '')));
-  v_c public.factures_corrections%rowtype; v_a record; v_x record; v_lignes uuid[] := '{}'::uuid[];
+  v_c public.factures_corrections%rowtype; v_a record; v_x record; v_lignes uuid[] := '{}'::uuid[]; v_ignorees integer := 0;
 begin
   if v_par_ou is null or v_par_ou not in ('ecran', 'assistant', 'assistant:claude', 'assistant:chatgpt') then
     raise exception 'Une facture se corrige à l''écran ou par l''assistant d''une personne' using errcode = 'P0001', detail = 'voie_refusee';
@@ -517,8 +583,8 @@ begin
     if not found then
       raise exception 'Facture introuvable' using errcode = 'P0001', detail = 'facture_introuvable';
     end if;
-    if p_lot_id is null and v_champ not in ('ligne_designation', 'ligne_taux_tva') and public.ligne_verrouillee_etat(p_ligne_id) then
-      raise exception 'Cette ligne est contestée, à négocier ou son prix a été accepté : seuls sa désignation et son taux de TVA se corrigent'
+    if p_lot_id is null and public.ligne_verrouillee_etat(p_ligne_id) and not public.ligne_champ_permis_sous_verrou(p_ligne_id, v_champ) then
+      raise exception 'Cette ligne est contestée, à négocier ou son prix vient d''être accepté : tant que c''est en cours, seuls sa désignation (si elle a un code ou un article) et son taux de TVA se corrigent'
         using errcode = 'P0001', detail = 'ligne_verrouillee_etat';
     end if;
     perform set_config('app.m16_porte', '1', true);
@@ -530,6 +596,11 @@ begin
               or (p_lot_id is null and e.ligne_id = p_ligne_id and e.champ = v_champ))
        order by e.ligne_id, e.champ
     loop
+      -- Annulation d'un lot : une ligne verrouillée entre-temps, dont ce champ n'est pas permis, est laissée telle quelle (comptée dans lignes_ignorees).
+      if p_lot_id is not null and public.ligne_verrouillee_etat(v_x.ligne_id) and not public.ligne_champ_permis_sous_verrou(v_x.ligne_id, v_x.champ) then
+        v_ignorees := v_ignorees + 1;
+        continue;
+      end if;
       insert into public.factures_corrections (facture_id, ligne_id, champ, valeur, genre, motif_type, lot_id)
       values (p_facture_id, v_x.ligne_id, v_x.champ, null, 'retour_lue', 'non_precise', p_lot_id)
       returning * into v_c;
@@ -537,6 +608,9 @@ begin
       v_lignes := v_lignes || v_x.ligne_id;
     end loop;
     perform set_config('app.m16_porte', '', true);
+    if cardinality(v_lignes) = 0 and v_ignorees > 0 then
+      raise exception 'Les lignes de ce lot sont verrouillées (contestation ou négociation en cours)' using errcode = 'P0001', detail = 'ligne_verrouillee_etat';
+    end if;
     if cardinality(v_lignes) = 0 then
       raise exception 'Il n''y a pas de correction en vigueur à annuler' using errcode = 'P0001', detail = 'rien_a_annuler';
     end if;
@@ -544,7 +618,7 @@ begin
     return jsonb_build_object('ok', true, 'avertissements', to_jsonb(v_a.avertissements), 'correction_id', v_c.id, 'lot_id', p_lot_id,
                               'ligne_id', case when p_lot_id is null then p_ligne_id end, 'champ', case when p_lot_id is null then v_champ else v_c.champ end,
                               'valeur', null, 'valeur_lue', case when p_lot_id is null then v_c.valeur_lue end,
-                              'lignes_touchees', cardinality(v_lignes), 'autre_facture_id', v_a.autre_facture_id);
+                              'lignes_touchees', cardinality(v_lignes), 'lignes_ignorees', v_ignorees, 'autre_facture_id', v_a.autre_facture_id);
   end if;
 
   -- ---- Un champ d'en-tête (074, mot pour mot)
@@ -587,7 +661,7 @@ begin
   -- Écritures et aides d'écriture : la personne (rôle porte) seulement. Jamais un robot, jamais les indicateurs.
   foreach f in array array['corriger_ligne(uuid, text, text, boolean, text, text, uuid)', 'revenir_valeur_lue(uuid, uuid, text, uuid, text, uuid)',
                            'lignes_corrigees_ecrire(uuid, uuid, text, text, boolean)', 'lignes_semblables(uuid)', 'lignes_semblables_liste(uuid)',
-                           'ligne_verrouillee_etat(uuid)', 'avertissements_correction_ligne(uuid, uuid[])', 'correction_facture_lignes()'] loop
+                           'ligne_verrouillee_etat(uuid)', 'lignes_origines_suivi(uuid)', 'ligne_dans_un_suivi(uuid, boolean)', 'ligne_champ_permis_sous_verrou(uuid, text)', 'avertissements_correction_ligne(uuid, uuid[])', 'correction_facture_lignes()'] loop
     execute format('revoke all on function public.%s from public, indicateurs, robot_reflets, robot_lecture', f);
     execute format('grant execute on function public.%s to porte', f);
   end loop;
@@ -599,6 +673,8 @@ begin
   -- La règle « ligne vide » est dans les vues lignes_facture et factures : chaque rôle qui les lit doit pouvoir la lancer (elle ne lit rien).
   revoke all on function public.ligne_facture_est_vide(text, numeric, numeric) from public, robot_courrier;
   grant execute on function public.ligne_facture_est_vide(text, numeric, numeric) to porte, robot_reflets, indicateurs, robot_lecture;
+  revoke all on function public.designation_est_vide(text) from public, robot_courrier;
+  grant execute on function public.designation_est_vide(text) to porte, robot_reflets, indicateurs, robot_lecture;
 end $$;
 
 -- ------------------------------------------------------------------ 7. Registre, listes et mode d'emploi, puis la copie dans chaque espace (050)

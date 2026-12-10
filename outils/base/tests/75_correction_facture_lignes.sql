@@ -167,8 +167,21 @@ begin
   r := public.corriger_ligne(l2, 'ligne_remise_pct', '100');
   r := public.corriger_ligne(l2, 'ligne_taux_tva', '0');
   perform pg_temp.egal((select remise_pct::text || '|' || taux_tva::text from public.lignes_facture where id = l2), '100|0', '14 : remise et TVA aux bornes acceptées');
+  -- 14 : 11 chiffres avant la virgule : refusé (les colonnes des vues déborderaient) ; 10 chiffres : accepté ; la vue factures se lit toujours.
+  perform pg_temp.doit_echouer(format('select public.corriger_ligne(%L, %L, %L)', l2, 'ligne_montant_ht', '10000000000'), 'correction_invalide');
+  perform pg_temp.doit_echouer(format('select public.corriger_ligne(%L, %L, %L)', l2, 'ligne_quantite', '-10000000000'), 'correction_invalide');
+  perform pg_temp.doit_echouer(format('select public.corriger_ligne(%L, %L, %L)', l2, 'ligne_prix_unitaire_ht', '12345678901.5'), 'correction_invalide');
   select count(*) into v_n from public.factures_corrections where ligne_id = l2;
   perform pg_temp.egal(v_n, 5, '14 : une valeur refusée n''écrit rien dans l''historique');
+  r := public.corriger_ligne(l2, 'ligne_montant_ht', '9999999999.99');
+  r := public.corriger_ligne(l1, 'ligne_montant_ht', '9999999999.99');
+  perform pg_temp.egal((select lignes_somme_ht is null and lignes_etat is not null from public.factures where id = v_f), true,
+    '14 : 11 chiffres refusé, la vue factures se lit toujours (une somme trop grande s''affiche vide)');
+  perform pg_temp.egal((select count(*)::int from public.lignes_facture where facture_id = v_f), 2, '14 : lignes_facture se lit toujours');
+  r := public.revenir_valeur_lue(v_f, l1, 'ligne_montant_ht', null);
+  r := public.corriger_ligne(l2, 'ligne_montant_ht', '-100.5');
+  perform pg_temp.egal((select lignes_somme_ht from public.factures where id = v_f), 899.50::numeric(12,2), '14 : la somme revient dès que les montants sont raisonnables');
+  select count(*) into v_n from public.factures_corrections where ligne_id = l2;
 end $$;
 
 -- ------------------------------------------------------------------ Critères 6, 13 et 19 : ligne vide, ligne sans désignation, somme des lignes
@@ -376,6 +389,56 @@ begin
   perform pg_temp.egal((select count(*)::int from public.v_lignes_prix_reference x where x.ligne_id = l), 0, '20 : après la correction (100 €) : elle n''y est plus');
   r := public.revenir_valeur_lue(v_c, l, 'ligne_montant_ht', null);
   perform pg_temp.egal((select count(*)::int from public.v_lignes_prix_reference x where x.ligne_id = l), 1, '20 : la valeur lue remise : elle y revient');
+
+  -- 11 (ligne « sœur ») : la 2e ligne du même code, pas encore reliée à l'article, est verrouillée comme la ligne d'origine de la négociation en cours.
+  l := pg_temp.lig(v_n1, 1); lb := pg_temp.lig(v_n1, 2);
+  perform pg_temp.egal((select count(*)::int from public.lignes_facture_articles a where a.ligne_id = lb), 0, '11 : la ligne sœur n''est pas encore reliée à un article');
+  perform pg_temp.doit_echouer(format('select public.corriger_ligne(%L, %L, %L)', lb, 'ligne_quantite', '3'), 'ligne_verrouillee_etat');
+  perform pg_temp.doit_echouer(format('select public.corriger_ligne(%L, %L, %L)', lb, 'ligne_reference', 'AUTRE'), 'ligne_verrouillee_etat');
+  -- 11 (décision de Jérôme) : le verrou ne tient que tant que c'est EN COURS. La négociation close (résultat noté), la ligne se corrige, avec un avertissement.
+  select d.id into v_d from public.decisions_hausses d where d.ligne_origine_id = l and d.archive_le is null;
+  perform public.noter_resultat_decision(v_d, 'refuse', null, null, 'Pas de remise', 'alice@exemple.test');
+  r := public.corriger_ligne(l, 'ligne_quantite', '10');
+  perform pg_temp.egal(pg_temp.a(r, 'hausses_et_suivi_recalcules'), true, '11 : négociation close : la ligne se corrige, avec l''avertissement « hausses et suivi recalculés »');
+  r := public.corriger_ligne(lb, 'ligne_quantite', '1');
+  perform pg_temp.egal(pg_temp.a(r, 'hausses_et_suivi_recalcules'), true, '11 : la ligne sœur aussi');
+  r := public.revenir_valeur_lue(v_n1, l, 'ligne_quantite', null);
+  perform pg_temp.egal(pg_temp.a(r, 'hausses_et_suivi_recalcules'), true, '11 : le retour à la valeur lue aussi');
+  -- Une ligne jamais contestée ni négociée : pas cet avertissement.
+  r := public.corriger_ligne(pg_temp.lig(v_ref, 1), 'ligne_quantite', '3');
+  perform pg_temp.egal(pg_temp.a(r, 'hausses_et_suivi_recalcules'), false, '11 : une ligne sans suivi n''a pas cet avertissement');
+  -- La contestation close (résultat noté) : la ligne contestée se corrige de nouveau.
+  l := pg_temp.lig(pg_temp.id('espace-a/F11-CON'), 1);
+  perform pg_temp.doit_echouer(format('select public.corriger_ligne(%L, %L, %L)', l, 'ligne_quantite', '9'), 'ligne_verrouillee_etat');
+  perform public.noter_resultat_contestation((select c.id from public.contestations c where c.ligne_id = l), 'refuse', null, 'Refusé par le fournisseur', 'alice@exemple.test');
+  r := public.corriger_ligne(l, 'ligne_quantite', '9');
+  perform pg_temp.egal(pg_temp.a(r, 'hausses_et_suivi_recalcules'), true, '11 : contestation close : la ligne se corrige, avec l''avertissement');
+  -- Le prix accepté depuis la facture : la décision est toujours en vigueur, la ligne reste verrouillée.
+  perform pg_temp.doit_echouer(format('select public.corriger_ligne(%L, %L, %L)', pg_temp.lig(v_n2, 1), 'ligne_quantite', '9'), 'ligne_verrouillee_etat');
+end $$;
+
+-- 11 : une ligne verrouillée SANS code et sans lien vers un article : sa désignation ne se corrige pas non plus (elle seule la rattache à son article).
+do $$
+declare v_j date := (select j from jour); v_f uuid; l uuid; v_art uuid; v_p numeric; r jsonb; v_x record;
+begin
+  perform pg_temp.accepter(pg_temp.fa('SC-1', v_j - 200, jsonb_build_array(pg_temp.lg(null, 'Article sans code', 10, 900))));
+  perform pg_temp.accepter(pg_temp.fa('SC-2', v_j - 40, jsonb_build_array(pg_temp.lg(null, 'Article sans code', 10, 1000))));
+  select a.article_fournisseur_id into v_art from public.lignes_facture_articles a where a.ligne_id = pg_temp.lig(pg_temp.id('espace-a/SC-2'), 1) and a.archive_le is null;
+  select e.date_dernier, e.prix_dernier into v_x from public.v_hausses_etat e where e.article_fournisseur_id = v_art;
+  perform public.decider_hausse(v_art, 'acceptee', v_x.date_dernier, v_x.prix_dernier, 'alice@exemple.test');
+  v_f := pg_temp.fa('SC-3', v_j - 2, jsonb_build_array(pg_temp.lg(null, 'Article sans code', 10, 1050), pg_temp.lg(null, 'Article sans code', 1, 100)));
+  l := pg_temp.lig(v_f, 1);
+  select x.prix_facture into v_p from public.v_lignes_prix_reference x where x.ligne_id = l;
+  perform pg_temp.egal(v_p is not null, true, '11 : la ligne sans code est au-dessus du prix de référence');
+  perform public.mettre_a_negocier_ligne(l, v_p, 'alice@exemple.test');
+  perform pg_temp.egal((select count(*)::int from public.lignes_facture_articles a where a.ligne_id = l and a.archive_le is null), 0, '11 : la ligne sans code n''est pas reliée');
+  perform pg_temp.doit_echouer(format('select public.corriger_ligne(%L, %L, %L)', l, 'ligne_designation', 'Autre nom'), 'ligne_verrouillee_etat');
+  perform pg_temp.doit_echouer(format('select public.corriger_ligne(%L, %L, %L)', l, 'ligne_montant_ht', '1000'), 'ligne_verrouillee_etat');
+  r := public.corriger_ligne(l, 'ligne_taux_tva', '10');
+  perform pg_temp.egal(r ->> 'ok', 'true', '11 : sur cette ligne, seul le taux de TVA se corrige');
+  -- La ligne sœur sans code (même désignation et même unité normalisées) : verrouillée de la même façon.
+  perform pg_temp.doit_echouer(format('select public.corriger_ligne(%L, %L, %L)', pg_temp.lig(v_f, 2), 'ligne_designation', 'Autre nom'), 'ligne_verrouillee_etat');
+  perform pg_temp.doit_echouer(format('select public.corriger_ligne(%L, %L, %L)', pg_temp.lig(v_f, 2), 'ligne_quantite', '2'), 'ligne_verrouillee_etat');
 end $$;
 
 -- ------------------------------------------------------------------ Critère 15 : une ligne corrigée ne se remplace plus
@@ -498,10 +561,10 @@ begin
 end $$;
 select pg_temp.entrer('espace-a', 'alice@exemple.test');
 select pg_temp.egal((select count(*)::int from public.lignes_facture_corrigees c where c.designation = 'Ciment de B'), 0, '23 : l''espace A ne voit pas la correction de B');
--- Un robot ne passe pas le cadenas, même en posant la marque lui-même.
+-- Un robot n'écrit pas la table d'état, même en posant la marque lui-même : il n'en a pas le droit (et le cadenas le refuserait ensuite).
 select pg_temp.voie('');
 select pg_temp.robot('n8n');
 select set_config('app.m16_porte', '1', false);
-select pg_temp.doit_echouer(format('insert into public.lignes_facture_corrigees (ligne_id, facture_id) values (%L, %L)', pg_temp.lig(pg_temp.id('espace-a/F3'), 2), pg_temp.id('espace-a/F3')), null);
+select pg_temp.doit_echouer(format('insert into public.lignes_facture_corrigees (ligne_id, facture_id) values (%L, %L)', pg_temp.lig(pg_temp.id('espace-a/F3'), 2), pg_temp.id('espace-a/F3')), 'MESSAGE:permission denied for table lignes_facture_corrigees');
 select set_config('app.m16_porte', '', false);
 reset role;
