@@ -229,6 +229,8 @@ end $$;
 -- (2) Après avoir REJOUÉ la migration 007 (elle redonne des droits à tous les rôles, comme à chaque rejeu complet), dans une transaction annulée à la fin.
 begin;
 \ir ../migrations/007_droits_et_registre.sql
+-- 007 vide la personne et la voie de la session : on les remet.
+select pg_temp.devant('espace-a', 'alice@exemple.test');
 do $$
 declare v_role text; v_nom text; v_res text; v_sql text;
 begin
@@ -321,7 +323,7 @@ reset role;
 -- Les vrais identifiants de l'espace a (société, échéance, historique), relevés d'abord, puis essayés depuis l'espace b.
 set role porte;
 select pg_temp.devant('espace-a', 'alice@exemple.test');
-create temp table t82_ids_a as select null::uuid as societe, null::uuid as echeance, null::uuid as historique;
+create temp table t82_ids_a (societe uuid, echeance uuid, historique uuid);
 grant select, update on t82_ids_a to public;
 do $$
 declare v_s uuid; v_r jsonb;
