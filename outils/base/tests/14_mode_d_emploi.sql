@@ -138,7 +138,9 @@ begin
   values ('Fournisseur MARQA', 'AV-1', 100, jsonb_build_object('fournisseur', jsonb_build_object('siren', pg_temp.siren('7300002')))) returning id into v_f;
   perform pg_temp.redevenir('porte', 'alice-marqa@exemple.test');
   create temp table a_valider as select v_f as id;
+  perform set_config('app.par_ou', 'ecran', false);   -- 074 : le numéro ne se corrige qu'à l'écran
   update public.factures set numero = 'AV-1 corrigé' where id = v_f;   -- une correction
+  perform set_config('app.par_ou', '', false);
   insert into public.suggestions_refusees_tous (article_fournisseur_id, refuse_par, article_reference_id, coefficient)
   values ((select article_id from ids_a), 'alice-marqa@exemple.test', (select reference_id from ids_a), 1);
   insert into public.suggestions_tentees (article_fournisseur_id) values ((select article_id from ids_a));
@@ -283,6 +285,8 @@ do $$ begin
 end $$;
 set role porte;
 grant select on a_valider to public;
+-- 074 : l'essai réel est celui de l'ÉCRAN (le numéro d'une facture ne se corrige que par cette voie) ; la voie est remise à vide après le bloc.
+select set_config('app.par_ou', 'ecran', false);
 
 do $$
 declare m record; v_id text; v_res text; v_fautes text := ''; v_ecarts text := ''; v_decidee text := (select facture_id from ids_a)::text;
@@ -344,4 +348,5 @@ begin
   if v_fautes <> '' then raise exception 'Le mode d''emploi ne dit pas la même chose que les vrais verrous :%', v_fautes; end if;
   if v_ecarts <> '' then raise notice 'Écarts connus (à cadenasser) :%', v_ecarts; end if;
 end $$;
+select set_config('app.par_ou', '', false);
 reset role;

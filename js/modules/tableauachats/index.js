@@ -4,9 +4,12 @@
 import { creerEcransDifferes } from '../../os/ecrans-differes.js';
 import { compterHaussesATraiter } from './donnees.js';
 import { CLE_COMPTEUR_HAUSSES } from './compteur-hausses.js';
-import { CLE_COMPTEUR_NEGOCIATIONS, CLE_COMPTEUR_FOURNISSEURS_NEGOCIATIONS, lireNegociationsPartage } from '../achatscommun/periode-base.js';
+import { fournirDecisionFiche, CLE_COMPTEUR_NEGOCIATIONS, CLE_COMPTEUR_FOURNISSEURS_NEGOCIATIONS, lireNegociationsPartage } from '../achatscommun/periode-base.js';
 import { annoncerCompteur } from '../../os/badges.js';
 import { compterNegociations } from '../achatscommun/negociations-donnees.js';
+
+// La fiche d'un article (module Articles) montre la décision sur le prix : ce module pose son chargeur (aucun module n'importe un autre).
+fournirDecisionFiche(() => import('./decision-fiche.js'));
 
 const E = creerEcransDifferes(() => import('./ecrans.js'));
 export const afficher = E.afficher;

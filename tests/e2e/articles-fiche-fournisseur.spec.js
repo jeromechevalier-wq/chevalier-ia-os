@@ -56,7 +56,7 @@ test('2 « Dernier prix » montre le prix et la date', async ({ page }) => {
   await demarrer(page, { route: 'achatsarticles/lu/r1/a1' });
   await attendre(page, LU);
   const date = jour(30).split('-').reverse().join('/');
-  await expect(page.locator(`${LU} [data-role="dernier-prix-lu"]`)).toHaveText(new RegExp(`^110,00\\s€ · le ${date}$`));
+  await expect(page.locator(`${LU} [data-role="dernier-prix-lu"]`)).toHaveText(new RegExp(`^110,00\\s€ / unité · le ${date}$`));
   await page.locator(`${LU} [data-role="bloc-resume-lu"]`).screenshot({ path: `${DOSSIER}2-resume.png`, animations: 'disabled' });
 });
 

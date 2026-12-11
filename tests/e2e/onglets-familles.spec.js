@@ -94,7 +94,7 @@ async function deuxFournisseurs(page) {
   await expect.poll(() => sousNoms(page)).toEqual(['Fiche fournisseur', 'FA-2026-0412']);
 }
 
-test('1 le menu = une page : Devis, Réglages (menu du compte), Hausses de prix et Chantiers s’affichent sans ajouter d’onglet ; l’entrée cliquée s’allume', async ({ page }) => {
+test('1 le menu = une page : Devis, Réglages (menu du compte), Prix en hausse et Chantiers s’affichent sans ajouter d’onglet ; l’entrée cliquée s’allume', async ({ page }) => {
   await demarrer(page);
   await troisChantiers(page);
   await clicMenu(page, 'devis/liste');
@@ -102,7 +102,7 @@ test('1 le menu = une page : Devis, Réglages (menu du compte), Hausses de prix 
   await choisirDansMenuUtilisateur(page, 'Réglages');
   await expect.poll(() => hash(page)).toMatch(/^#\/reglages/);
   expect(await noms(page)).toEqual([]);
-  await clicMenu(page, 'tableauachats/tableau/hausses');
+  await clicMenu(page, 'tableauachats/prix-en-hausse');
   expect(await noms(page)).toEqual([]);
   await expect(page.locator(CADRE)).toBeHidden();
   await haut(page, '5-menu-aucun-onglet');

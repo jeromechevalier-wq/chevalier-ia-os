@@ -29,7 +29,7 @@ const vue = (v) => Object.freeze({ ...v, criteres: Object.freeze({ ...v.criteres
 
 /** Les 5 vues fournies (06/12/2026 : « En discussion » n'est plus une pastille mais une vue ; « Négociations » = « À négocier » + « En discussion »), dans l'ordre du bouton « Vue ▾ ». `tri: null` = le tri de la personne ; `compteur` : seulement « À décider » (D9), la clé du chiffre du menu « Hausses de prix ». */
 export const VUES_HAUSSES = Object.freeze([
-  vue({ id: 'a-traiter', nom: MOTS_ETATS.a_traiter, libelleMenu: 'Hausses de prix', typeListe: TYPE_LISTE_HAUSSES, origine: 'fournie', criteres: { etat: 'a_traiter', texte: 'hausses à décider (poids fort, sans décision à jour)' }, tri: null, compteur: { cle: CLE_COMPTEUR_HAUSSES }, texteVide: TEXTES_VIDE_VUE['a-traiter'] }),
+  vue({ id: 'a-traiter', nom: MOTS_ETATS.a_traiter, libelleMenu: 'Prix en hausse', typeListe: TYPE_LISTE_HAUSSES, origine: 'fournie', criteres: { etat: 'a_traiter', texte: 'hausses à décider (poids fort, sans décision à jour)' }, tri: null, compteur: { cle: CLE_COMPTEUR_HAUSSES }, texteVide: TEXTES_VIDE_VUE['a-traiter'] }),
   // `libelleMenu: null` : l'entrée « Négociations » du menu ouvre la liste des fournisseurs, pas cette vue.
   vue({ id: 'negociations', nom: 'Négociations', libelleMenu: null, typeListe: TYPE_LISTE_HAUSSES, origine: 'fournie', criteres: { etats: ETAPES_NEGOCIATION, texte: 'négociations à traiter (fournisseur pas encore contacté, ou contacté et réponse attendue)' }, tri: null, compteur: null, texteVide: TEXTES_VIDE_VUE.negociations,
     // « État » (l'étape de chaque ligne) est ajoutée à un ancien choix de colonnes qui ne l'avait pas ; elle reste masquable.

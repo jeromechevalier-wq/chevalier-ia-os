@@ -12,6 +12,7 @@ import { decisionDuLien } from './negociations-logique.js';
 import { NEGOCIATIONS_A_VUES, adresseDeVue, vueDeSegments } from './vues-negociations.js';
 import { etatDepartDuPoste, etatApresChangementDeVue, etatValide } from './etat-negociations.js';
 import { negociationsAVues } from '../achatscommun/negociations-vues-branche.js';
+import { posteDeArticle, posteDeArticleSeul } from '../achatscommun/onglet-article-liens.js';
 import { posteDeFournisseur } from '../achatscommun/onglet-fournisseur-liens.js';
 import { HAUSSES_A_VUES, adresseDeVue as adresseDeVueHausses, vueDeSegments as vueDeSegmentsHausses } from './vues-hausses.js';
 import { etatDepartDuPoste as etatDepartHausses, etatSansPastilleDiscussion, AVIS_DISCUSSION_EN_VUE } from './etat-hausses.js';
@@ -73,6 +74,41 @@ function quitter() {
 /** Arrêt du module (index.js, `arreter`) : l'écran monté. */
 export function arreterEcrans() { quitter(); }
 
+export const ROUTE_PRIX_EN_HAUSSE = 'tableauachats/prix-en-hausse';
+const adresseListe = (id) => (id === vueDeSegmentsHausses([], true).vue ? ROUTE_PRIX_EN_HAUSSE : `${ROUTE_PRIX_EN_HAUSSE}/${id}`);
+// Les lignes dépliées de la liste, gardées le temps de la séance (retour depuis un onglet d'article).
+const deplis = new Set();
+
+/** Un clic dans la liste : l'article interne s'ouvre en onglet (ou l'article fournisseur seul) ; faux sans le module Articles (le détail s'ouvre alors sous le tableau, comme avant). */
+function ouvrirArticleDe(poste) {
+  return (g, article = null) => {
+    if (!poste?.ouvrirOnglet || !document.querySelector('.menu a.menu-entree[data-chemin^="achatsarticles/"]')) return false;
+    const cible = g.sansGroupe ? posteDeArticleSeul(g.articles[0].article_fournisseur_id, g.nom)
+      : posteDeArticle(g.cle.slice('ref:'.length), g.nom, article && article.origine_rapprochement === 'valide' ? { lu: article.article_fournisseur_id } : null);
+    try { poste.ouvrirOnglet(cible); return true; } catch { return false; }
+  };
+}
+
+/** Menu « Prix en hausse » (décision du 07/12/2026) : la liste des articles au gabarit à vues, les mêmes vues, filtres, colonnes, états et export que « Prix et hausses ». */
+function afficherPrixEnHausse(conteneur, segs, poste) {
+  quitter();
+  vider(conteneur);
+  ajouterFeuille();
+  const famille = vueDeSegmentsHausses(segs, true);
+  if (famille.inconnue || segs[0] === famille.vue && adresseListe(famille.vue) === ROUTE_PRIX_EN_HAUSSE) remplacerAdresse(adresseListe(famille.vue));
+  const surPremierNombre = (promesse) => {
+    nombreDeLEcran = promesse;
+    promesse.then(() => { if (nombreDeLEcran === promesse) nombreDeLEcran = null; });
+  };
+  const etatDepart = etatDepartHausses(etatSansPastilleDiscussion(poste?.etat ?? null).etat, famille.vue);
+  montee = rendreEcran(conteneur, { hausses: true, surPremierNombre, liste: { deplis, ouvrir: ouvrirArticleDe(poste) }, vues: {
+    aVues: true, vueId: famille.vue, surHausses: true, adresseDe: adresseListe, avis: famille.inconnue ? AVIS_VUE_INCONNUE_HAUSSES : null,
+    etatDepart, surEtat: poste ? garderDe(poste) : null,
+  } });
+  conteneur.scrollTop = 0;
+  return quitter;
+}
+
 export function afficher(conteneur, segs, ctx = {}) {
   const poste = ctx?.poste ?? null;
   // Décision de Jérôme du 02/12/2026 : la fiche d'appel imprimable est retirée. Un ancien lien tableauachats/appel/<fournisseur> tombe sur « Prix et hausses » (jamais une page vide).
@@ -106,6 +142,7 @@ export function afficher(conteneur, segs, ctx = {}) {
     conteneur.scrollTop = 0;
     return quitter;
   }
+  if (segs[0] === 'prix-en-hausse') return afficherPrixEnHausse(conteneur, segs.slice(1), poste);
   if (segs[0] !== 'tableau') {
     naviguer('tableauachats/tableau', { remplacer: true });
     return quitter;

@@ -66,12 +66,12 @@ test('P5.1 premier affichage : AUCUN onglet (plus d’onglet « Accueil »), ran
   expect(await plusClair(), 'autre thème').toBe(true);
 });
 
-test('P5.2 un clic sur « Négociations » puis « Hausses de prix » affiche la page SANS créer d’onglet ; la barre n’a pas bougé @smoke', async ({ page }) => {
+test('P5.2 un clic sur « Négociations » puis « Prix en hausse » affiche la page SANS créer d’onglet ; la barre n’a pas bougé @smoke', async ({ page }) => {
   await ouvrirFournisseur(page, 'Alpha Matériaux');
   await clicMenu(page, 'tableauachats/negociations');
   expect(await noms(page)).toEqual([]); // page hors famille : aucune barre
   await clicMenu(page, 'tableauachats/negociations');
-  await clicMenu(page, 'tableauachats/tableau/hausses');
+  await clicMenu(page, 'tableauachats/prix-en-hausse');
   expect(await noms(page)).toEqual([]);
   await clicMenu(page, 'achatsfactures/liste');
   await expect.poll(() => noms(page)).toEqual(['Alpha Matéri…fiche à créer']); // l'onglet de la famille est toujours là, jamais un onglet de liste

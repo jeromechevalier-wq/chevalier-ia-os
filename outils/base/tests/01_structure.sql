@@ -151,6 +151,9 @@ begin
      and a.attname ~ '_id$' and a.attname not in ('espace_id', 'decide_par_id', 'confirme_par_id', 'revoque_par_id', 'qui_id', 'saisi_par_id', 'conteste_par_id', 'contacte_par_id', 'note_suivi_par_id', 'auteur_id',
                                                    'workflow_id', 'execution_id', 'enregistrement_id')
      and a.atttypid = 'uuid'::regtype
+     -- 074 (exceptions écrites, cette table seulement) : lot_id ne désigne aucune table (il relie les écritures d'un même geste) ; ligne_id désigne une ligne lue
+     -- OU une ligne ajoutée à la main : pas de clé étrangère possible, le déclencheur factures_corrections_avant vérifie que la ligne existe (test 74).
+     and not (c.relname = 'factures_corrections' and a.attname in ('ligne_id', 'lot_id'))
      and not exists (select 1 from pg_constraint k where k.conrelid = c.oid and k.contype = 'f' and a.attnum = any (k.conkey));
   if v_liste is not null then raise exception 'Règle 9 : colonnes sans clé étrangère : %', v_liste; end if;
 

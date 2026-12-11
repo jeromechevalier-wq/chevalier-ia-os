@@ -55,9 +55,12 @@ begin
   insert into public.factures (numero, montant_ht, extraction) values ('L-2', 100, jsonb_build_object('fournisseur', jsonb_build_object('siren', v_siren)))
     returning id into v_f;
   perform pg_temp.redevenir('porte', 'alice@exemple.test');
+  -- 074 : le numéro ne se corrige qu'à l'écran (la voie est posée par la porte).
+  perform set_config('app.par_ou', 'ecran', false);
   perform pg_temp.doit_echouer(format('insert into public.factures_corrections (facture_id, champ, valeur, motif_type) values (%L, ''numero'', ''L-3'', ''parce que'')', v_f),
     'MESSAGE:factures_corrections_motif_type_liste');
   insert into public.factures_corrections (facture_id, champ, valeur, motif_type) values (v_f, 'numero', 'L-3', 'erreur_de_lecture');
+  perform set_config('app.par_ou', '', false);
 
   -- Le journal : qui, action, table, par où.
   perform pg_temp.doit_echouer('select public.journaliser_modification(''chantiers'', null, ''modification'', ''validé par Claude'', null, null, null)',

@@ -148,9 +148,32 @@ function ajouter(el, enfants) {
 
 /** Vide un élément puis y ajoute des enfants (les valeurs nulles sont ignorées). */
 export function remplir(el, ...enfants) {
+  const defilements = lireDefilements(el);
   vider(el);
   ajouter(el, enfants);
+  if (defilements.length) rendreDefilements(el, defilements);
   return el;
+}
+
+// Un tableau redessiné garde son défilement horizontal (tri, filtre, relecture : l'ascenseur ne revient pas à gauche).
+// Seulement si les colonnes sont les mêmes (même en-tête) : un autre tableau repart à gauche, comme avant.
+const BOITES_TABLEAU = '.zone-tableau, .ta-defile';
+const signature = (boite) => Array.from(boite.querySelectorAll('thead th'), (th) => th.dataset?.colonne ?? th.textContent.trim()).join('|');
+function lireDefilements(el) {
+  if (typeof el.querySelectorAll !== 'function') return [];
+  return Array.from(el.querySelectorAll(BOITES_TABLEAU)).map((b) => ({ gauche: b.scrollLeft, signature: signature(b) })).filter((d) => d.gauche > 0 && d.signature);
+}
+function rendreDefilements(el, defilements) {
+  const appliquer = () => {
+    const boites = Array.from(el.querySelectorAll(BOITES_TABLEAU));
+    for (const d of defilements) {
+      const boite = boites.find((b) => signature(b) === d.signature);
+      if (boite && boite.scrollLeft !== d.gauche) boite.scrollLeft = d.gauche;
+    }
+  };
+  appliquer();
+  // l'ajustement des tableaux (largeurs, mode serré) a lieu après le dessin : on rétablit une fois de plus après lui.
+  if (typeof requestAnimationFrame === 'function') requestAnimationFrame(() => requestAnimationFrame(appliquer));
 }
 
 export function vider(el) {

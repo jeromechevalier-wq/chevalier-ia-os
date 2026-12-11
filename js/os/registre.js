@@ -566,7 +566,7 @@ export const GROUPES_MENU = geler([
       ] },
       { titre: 'Surveiller les prix', entrees: [
         // Plan C8 (dessin validé le 30/11/2026, point 1) : le nombre de hausses à décider (Poids € A, sans décision), compté par la base ; le nombre seul dans le badge (« 20 »).
-        { module: 'tableauachats', chemin: 'tableauachats/tableau/hausses', libelle: 'Hausses de prix', icone: 'arrow-up', compteur: { cle: 'achats.hausses-a-traiter', couleur: 'jaune', texte: 'hausses à décider' } },
+        { module: 'tableauachats', chemin: 'tableauachats/prix-en-hausse', libelle: 'Prix en hausse', icone: 'arrow-up', compteur: { cle: 'achats.hausses-a-traiter', couleur: 'jaune', texte: 'hausses à décider' } },
         // « Négociations » : la liste des fournisseurs filtrée sur « À décider », « À négocier » et « En négociation » (le module reste `tableauachats` : c'est lui qui compte). Le nombre jaune
         // = les FOURNISSEURS montrés par ce filtre (même calcul que la liste, achatscommun/statuts-fournisseurs.js). L'ancien écran garde son entrée le temps des essais (sans nombre).
         { module: 'tableauachats', chemin: 'achatsfournisseurs/liste/negociations', libelle: 'Négociations', icone: 'handshake', compteur: { cle: 'achats.negociations-fournisseurs', couleur: 'jaune', texte: 'fournisseurs avec une négociation en cours' } },

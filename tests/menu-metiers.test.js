@@ -56,9 +56,9 @@ test('LA-3 « Rapprochement BL », « Factures », « Comptes » : trois entrée
   assert.ok(!blocsDuMenu(['achatsfournisseurs'])[0].sections.flat().some((x) => x.bientot));
 });
 
-test('3 C8-3 « Hausses de prix » : le nombre de hausses À TRAITER (compté par la base), le nombre seul dans le badge ; ouvre Prix et hausses (pastille « À traiter »)', () => {
-  const e = entree('Hausses de prix');
-  assert.equal(e.chemin, 'tableauachats/tableau/hausses');
+test('3 C8-3 « Prix en hausse » : le nombre de hausses À TRAITER (compté par la base), le nombre seul dans le badge ; ouvre Prix et hausses (pastille « À traiter »)', () => {
+  const e = entree('Prix en hausse');
+  assert.equal(e.chemin, 'tableauachats/prix-en-hausse');
   assert.equal(e.compteur.couleur, 'jaune');
   assert.equal(e.compteur.cle, CLE_COMPTEUR_HAUSSES);
   assert.equal(CLE_COMPTEUR_HAUSSES, 'achats.hausses-a-traiter');
@@ -70,7 +70,7 @@ test('3 C8-3 « Hausses de prix » : le nombre de hausses À TRAITER (compté pa
   assert.equal(e.compteur.texte, 'hausses à décider');
 });
 
-test('3b « Négociations » (négociation des hausses, PR B1) : sous « Hausses de prix », nombre jaune des fournisseurs avec une négociation en cours, route exacte, coche verte à 0', () => {
+test('3b « Négociations » (négociation des hausses, PR B1) : sous « Prix en hausse », nombre jaune des fournisseurs avec une négociation en cours, route exacte, coche verte à 0', () => {
   const e = entree('Négociations');
   assert.equal(e.chemin, 'achatsfournisseurs/liste/negociations'); // 06/12/2026 : la liste des fournisseurs filtrée « Négociations en cours »
   // L'ancien écran garde son entrée le temps des essais, sous un autre libellé et sans nombre (un seul sur les deux).
@@ -85,7 +85,7 @@ test('3b « Négociations » (négociation des hausses, PR B1) : sous « Hausses
   assert.equal(texteCompteur(0, e.compteur), '✓');
   assert.equal(texteCompteur(null, e.compteur), '', 'lecture inconnue : rien, jamais un faux 0');
   const libelles = blocsDuMenu(['tableauachats'])[0].sections.flat().map((x) => x.libelle);
-  assert.ok(libelles.indexOf('Négociations') === libelles.indexOf('Hausses de prix') + 1, 'juste sous « Hausses de prix »');
+  assert.ok(libelles.indexOf('Négociations') === libelles.indexOf('Prix en hausse') + 1, 'juste sous « Prix en hausse »');
 });
 
 test('4 « Articles à rapprocher » : nombre gris des suggestions de l’IA à valider ; ouvre Articles avec la pastille « Suggestions IA à valider » allumée', async () => {
@@ -127,7 +127,7 @@ test('10 compteur : 0 = coche verte, inconnu (lecture en cours ou en échec) = r
   assert.equal(texteCompteur(0), '✓');
   assert.equal(texteCompteur(null), '');
   assert.equal(texteCompteur(53), '53');
-  // Mots autour du nombre (mécanisme gardé : « IA 94 » d'Articles à rapprocher s'en sert ; « Hausses de prix » montre le nombre seul depuis le plan C8) ; la coche reste seule à 0.
+  // Mots autour du nombre (mécanisme gardé : « IA 94 » d'Articles à rapprocher s'en sert ; « Prix en hausse » montre le nombre seul depuis le plan C8) ; la coche reste seule à 0.
   const hausses = { apres: 'nouvelles', apresUn: 'nouvelle' };
   assert.equal(texteCompteur(3, hausses), '3 nouvelles');
   assert.equal(texteCompteur(1, hausses), '1 nouvelle');

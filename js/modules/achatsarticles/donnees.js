@@ -256,3 +256,20 @@ export async function compterSuggestions(client) {
   if (a.tronque || r.tronque) return null;
   return nombreSuggestions(a.lignes, r.lignes);
 }
+
+/**
+ * « Prix en hausse » (08/12/2026) : les achats des articles reliés AUTOMATIQUEMENT à cet article interne (même vue, aucune écriture). La liste les compte : la fiche doit les montrer.
+ */
+export const COLONNES_LIGNES_AUTOMATIQUES = Object.freeze([...COLONNES_LIGNES_FICHE, 'designation', 'coefficient', 'article_reference_id', 'origine_rapprochement']);
+export async function lireLignesAutomatiques(refId, client) {
+  if (!client) client = await clientParDefaut();
+  const r = await client.lire('v_td_prix_lignes', { colonnes: COLONNES_LIGNES_AUTOMATIQUES, filtres: [['article_reference_id', 'eq', String(refId)], ['origine_rapprochement', 'eq', 'automatique']], tri: [{ col: 'date_prix', asc: false }, { col: 'ligne_id', asc: true }] });
+  if (r.tronque) throw new Error('Lecture des achats rapprochés automatiquement incomplète');
+  const n = (v) => { if (v === null || v === undefined || v === '') return null; const x = Number(v); return Number.isFinite(x) ? x : null; };
+  const t = (v) => (v === null || v === undefined || v === '' ? null : String(v));
+  return r.lignes.filter((x) => String(x.article_reference_id) === String(refId) && x.origine_rapprochement === 'automatique').map((x) => ({
+    ligne_id: String(x.ligne_id), article_fournisseur_id: t(x.article_fournisseur_id), date_prix: String(x.date_prix ?? ''), fournisseur: t(x.fournisseur), designation: t(x.designation), coefficient: n(x.coefficient),
+    unite: t(x.unite), quantite: n(x.quantite) ?? 0, montant_ht: n(x.montant_ht) ?? 0, unite_reference: t(x.unite_reference), prix_unite_reference: n(x.prix_unite_reference),
+    facture_id: t(x.facture_id), numero: t(x.numero), chantier_id: t(x.chantier_id), chantier: t(x.chantier),
+  }));
+}

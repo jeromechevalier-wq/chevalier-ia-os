@@ -101,12 +101,19 @@ export async function poserBase(page, modes = {}) {
           // La base prend la décision : l'article quitte « à décider » (le chiffre du menu, relu, baisse comme chez le vrai serveur).
           const art = corps.article_fournisseur_id ?? corps.articleId ?? corps.article_id;
           if (art && window.__mode.c8?.aTraiter) window.__mode.c8 = { ...window.__mode.c8, aTraiter: window.__mode.c8.aTraiter.filter((x) => x.article_fournisseur_id !== art) };
+          // `creerNegociation` : comme la base, « À négocier » fait naître la négociation de cette décision.
+          if (window.__mode.creerNegociation && corps.decision === 'a_negocier') {
+            const id = `dec-${window.__actions.length}`, k = window.__mode.creerNegociation;
+            window.__mode.negociations = [...window.__mode.negociations, { ...k.negociation, decision_id: id }];
+            window.__mode.discussions = [...window.__mode.discussions, { ...k.discussion, decision_id: id }];
+          }
           return rep(200, { ok: true, decision_id: `dec-${window.__actions.length}` });
         }
         if (!u.pathname.startsWith('/rest/v1/')) return rep(404, { message: 'inconnu' });
         const vue = u.pathname.replace('/rest/v1/', '');
         const debut = Number(u.searchParams.get('offset') || 0);
         const lot = Number(u.searchParams.get('limit') || 1000);
+        if (window.__mode.panneNegociations && (vue === 'v_negociations' || vue === 'v_discussions')) return rep(400, { message: 'panne simulée' });
         if (window.__mode.panne) return rep(500, { message: 'panne simulée' });
         if (window.__mode.pannePrix && vue.startsWith('v_td_prix')) return rep(500, { message: 'panne simulée' });
         if (window.__mode.panneRapprochements && vue === 'rapprochements_articles') return rep(500, { message: 'panne simulée' });
@@ -151,6 +158,8 @@ export async function poserBase(page, modes = {}) {
           const lk = (vue === 'v_hausses_calcul_surcout' ? k.lignes : k.detail) ?? [];
           return rep(200, lk, { 'Content-Range': lk.length ? `0-${lk.length - 1}/${lk.length}` : '*/0' });
         }
+        // `tables` : des tables entières données par un test (la fiche d'un article, « Prix en hausse »).
+        if (window.__mode.tables?.[vue]) { const t = window.__mode.tables[vue].slice(debut, debut + lot); return rep(200, t, { 'Content-Range': t.length ? `${debut}-${debut + t.length - 1}/${window.__mode.tables[vue].length}` : `*/${window.__mode.tables[vue].length}` }); }
         const enPlus = vue === 'v_td_prix_lignes' ? window.__mode.lignesEnPlus : vue === 'v_td_prix_evolution' ? window.__mode.evolutionEnPlus : null;
         const lignes = enPlus ? [...donnees[vue], ...enPlus] : donnees[vue];
         if (!lignes) return rep(404, { message: 'inconnu' });
