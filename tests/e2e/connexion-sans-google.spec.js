@@ -6,7 +6,7 @@ import { readFile } from 'node:fs/promises';
 import { fileURLToPath } from 'node:url';
 import { createServer } from 'node:http';
 import { randomBytes } from 'node:crypto';
-import { test, expect, ecrireDocument, connecter, URL_APP, JEROME, PROJET, FIRESTORE, AUTH } from './outils.js';
+import { test, expect, ecrireDocument, connecter, connecterCompte, URL_APP, JEROME, PROJET, FIRESTORE, AUTH } from './outils.js';
 import { semerFicheEmulateur } from '../_fiche-emulateur.js';
 import { creerRouteurOauth } from '../../functions/src/oauth/routeur.js';
 import { creerAccesMemoire } from '../../functions/src/coeur/donnees.js';
@@ -214,6 +214,7 @@ test('3 lien e-mail : un membre entre, sur un clic, et le code disparaît de l�
   await capturer(page, '3-lien-confirmer');
   await finaliser(page);
   await expect(page.locator('.coquille')).toBeVisible();
+  await expect(page.getByText('déjà connecté avec'), 'la connexion normale par le lien n’affiche aucun avertissement').toHaveCount(0);
   expect(page.url()).not.toContain('oobCode');
   expect(await page.evaluate(() => window.__chevalierTest.fournisseurDeSession())).toBe('password');
   expect(await page.evaluate(() => localStorage.getItem('chevalier-os.connexion-lien'))).toBeNull();
@@ -228,6 +229,22 @@ test('3 lien e-mail : un non-membre est refusé, après le même message d’env
   await expect(page.getByText(REFUS)).toBeVisible();
   await expect(page.locator('.coquille')).toHaveCount(0);
   await capturer(page, '3-lien-non-membre-refuse');
+});
+
+test('3 lien ouvert alors qu’un autre compte est déjà connecté : message clair, on reste sur ce compte', async ({ page }) => {
+  await semerPublic({ connexion: ALLUME });
+  await page.goto(`${URL_APP}#/crm/accueil`);
+  const autre = adresseNeuve('autre');
+  const lien = await demanderLien(page, autre);
+  await pret(page);
+  await connecterCompte(page, JEROME);
+  await expect(page.locator('.coquille')).toBeVisible();
+  await page.goto(lien);
+  await expect(page.locator('.toast')).toContainText(`Vous êtes déjà connecté avec ${JEROME} : le lien reçu par e-mail n’a pas été utilisé.`);
+  await expect(page.locator('.coquille')).toBeVisible();
+  expect(page.url()).not.toContain('oobCode');
+  expect(await page.evaluate(() => window.__chevalierTest.fournisseurDeSession())).toBe('google.com');
+  await capturer(page, '3-lien-autre-compte-deja-connecte');
 });
 
 test('3 lien e-mail d’un client : retour sur son espace ; autre navigateur, adresse fausse, puis lien déjà utilisé', async ({ page }) => {
@@ -303,7 +320,7 @@ test('4 page d’autorisation : Microsoft non vérifié est déconnecté avec l�
   await capturer(page, '4-oauth-microsoft-non-verifie');
 });
 
-test('4 bis émulateur (TÉMOIN D’UN RISQUE) : après « Microsoft non vérifié puis lien », l’émulateur garde Microsoft et le laisse entrer', async ({ page }) => {
+test('4 bis comportement de l’émulateur, différent du vrai Firebase d’après la doc : après « Microsoft non vérifié puis lien », Microsoft est gardé et entre', async ({ page }) => {
   test.info().annotations.push({ type: 'erreurs-reseau-attendues' });
   const email = adresseNeuve('societe');
   const fournisseurs = async () => {
@@ -326,8 +343,9 @@ test('4 bis émulateur (TÉMOIN D’UN RISQUE) : après « Microsoft non vérifi
     const apres3 = await fournisseurs();
     console.log('4 bis (émulateur) :', JSON.stringify({ apresMicrosoft: apres1, apresLien: apres2, microsoftEnsuite: essai, apres: apres3 }));
     expect(apres1).toEqual({ verifie: false, moyens: ['microsoft.com'] });
-    // CE QUE FAIT L'ÉMULATEUR (pas forcément le vrai Firebase) : le lien rend le compte « vérifié » sans retirer Microsoft, et celui qui détient ce compte
-    // Microsoft entre ensuite. C'est pourquoi rien ne doit être allumé avant l'essai sur un vrai projet (docs/connexion-sans-google.md, « Avant d'allumer »).
+    // CE QUE FAIT L'ÉMULATEUR : le lien rend le compte « vérifié » sans retirer Microsoft, et celui qui détient ce compte Microsoft entre ensuite.
+    // D'après la documentation, le vrai Firebase retire au contraire les moyens non vérifiés et coupe les sessions (pas essayé en réel :
+    // https://firebase.google.com/docs/auth/web/email-link-auth ; docs/connexion-sans-google.md, « À faire AVANT d'allumer »).
     expect(apres2).toEqual({ verifie: true, moyens: ['microsoft.com', 'password'] });
     expect(essai).toBe('connecte');
     await expect(page.getByText(`${email} · éditeur`)).toBeVisible();

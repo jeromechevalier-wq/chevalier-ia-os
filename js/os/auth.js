@@ -17,8 +17,9 @@ import { auth, db, MODE_EMULATEURS, CROCHETS_TEST } from './firebase.js';
 import { cheminMembre, lireCompteAvecReprises, MESSAGE_CONNEXION_IMPOSSIBLE, suiviGenerations } from './membres.js';
 import { lirePublic, lireEcran, crmOuvert, definirModeCrm, viderComptesMaison, MESSAGE_ECRAN_ABSENT } from './comptes-maison.js';
 import { retenirPublic } from './identite-maison.js';
+import { toast } from './ui.js';
 import {
-  retenirMoyens, moyensDeConnexion, messageErreurEnvoi, erreurFinDeLien, decisionMicrosoft, adresseRetourLien, adresseDeLien, espaceDuLien, adresseSansLien,
+  retenirMoyens, moyensDeConnexion, avisLienDejaConnecte, messageErreurEnvoi, erreurFinDeLien, decisionMicrosoft, adresseRetourLien, adresseDeLien, espaceDuLien, adresseSansLien,
   CLE_LIEN, MESSAGE_LIEN_ENVOYE, MESSAGE_AUTRE_MOYEN,
 } from './connexion-logique.js';
 
@@ -224,6 +225,7 @@ export function surveillerCompte(rappel, { client = null } = {}) {
   const generations = suiviGenerations();
   let refus = false;
   let utiliserLien = false; // compte Microsoft à l'adresse non prouvée : on oriente vers le lien par e-mail
+  let auChargement = true; // le premier état reçu : une session déjà ouverte quand la page arrive
   // Retour d'une connexion par redirection (téléphone, appli installée) : seulement si on en a lancé une.
   let redirectionEnCours = false;
   try { redirectionEnCours = sessionStorage.getItem(CLE_REDIRECTION) === '1'; sessionStorage.removeItem(CLE_REDIRECTION); } catch { /* stockage indisponible */ }
@@ -234,6 +236,8 @@ export function surveillerCompte(rappel, { client = null } = {}) {
   }
   return onAuthStateChanged(auth, async (user) => {
     const g = generations.nouvelle();
+    const dejaOuverte = auChargement && !!user;
+    auChargement = false;
     const perime = () => generations.perimee(g) || (user && auth.currentUser?.uid !== user.uid); // état changé pendant une attente : on se tait
     if (!user) {
       if (!client) viderComptesMaison();
@@ -241,6 +245,10 @@ export function surveillerCompte(rappel, { client = null } = {}) {
       refus = false;
       utiliserLien = false;
       return;
+    }
+    if (dejaOuverte && lienDeConnexionPresent()) { // un lien ouvert alors qu'un compte est déjà connecté : on le dit au lieu de l'ignorer
+      const avis = avisLienDejaConnecte(user.email, lienMemorise()?.email);
+      if (avis) toast(avis, { type: 'erreur', duree: 15_000 });
     }
     nettoyerAdresseDuLien(); // déjà connecté : le code d'un lien ne reste pas dans la barre d'adresse
     if (user.emailVerified !== true && moyensDeConnexion().microsoft) {

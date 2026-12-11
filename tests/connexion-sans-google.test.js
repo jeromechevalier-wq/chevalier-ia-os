@@ -15,8 +15,8 @@ import { etapesDeConnexion, MODE_EMPLOI, MODE_EMPLOI_RACINE } from '../js/module
 import { creerRouteurOauth } from '../functions/src/oauth/routeur.js';
 import { creerRouteurOauthClients } from '../functions/src/clients/routeur-oauth.js';
 import { creerEspaces } from '../functions/src/clients/espaces.js';
-import { creerLecteurMoyens, DUREE_CACHE_MOYENS_MS } from '../functions/src/oauth/moyens.js';
-import { pageAutorisation, AIDE_LIEN_EMAIL } from '../functions/src/oauth/page.js';
+import { creerLecteurMoyens, DUREE_CACHE_MOYENS_MS, DELAI_LECTURE_MOYENS_MS } from '../functions/src/oauth/moyens.js';
+import { pageAutorisation, aideLienEmail } from '../functions/src/oauth/page.js';
 import { pageAutorisationClient } from '../functions/src/clients/page.js';
 import { creerAccesMemoire } from '../functions/src/coeur/donnees.js';
 
@@ -57,6 +57,20 @@ describe('La règle unique des fournisseurs', () => {
     assert.deepEqual(await lire(), ALLUME, 'la panne n’a pas été gardée');
     assert.equal(lectures, 4);
   });
+  test('1 serveur : une lecture trop lente (plus de 2 s) = éteint, et ce n’est pas gardé', async () => {
+    assert.equal(DELAI_LECTURE_MOYENS_MS, 2000);
+    let lente = true;
+    let lectures = 0;
+    let minuteur;
+    const lire = creerLecteurMoyens({ delaiMs: 20, donnees: { document: () => { lectures += 1; return lente ? new Promise((ok) => { minuteur = setTimeout(() => ok({ connexion: ALLUME }), 5000); }) : Promise.resolve({ connexion: ALLUME }); } } });
+    const debut = Date.now();
+    assert.equal(await lire(), undefined);
+    assert.ok(Date.now() - debut < 2000, 'on n’a pas attendu la base');
+    clearTimeout(minuteur);
+    lente = false;
+    assert.deepEqual(await lire(), ALLUME, 'la lecture suivante relit');
+    assert.equal(lectures, 2);
+  });
   test('1 serveur : aucune variable d’environnement ni paramètre d’adresse n’allume ; la plateforme des clients n’injecte rien', () => {
     for (const f of ['functions/src/oauth/moyens.js', 'js/os/connexion-moyens.js']) assert.doesNotMatch(readFileSync(join(RACINE, f), 'utf8'), /process\.env|searchParams/);
     for (const f of ['functions/src/index.js', 'functions-plateforme/src/mcp-clients.js']) assert.doesNotMatch(readFileSync(join(RACINE, f), 'utf8'), /lireMoyens/);
@@ -89,6 +103,10 @@ describe('Écran : décisions et adresses', () => {
     assert.equal(L.messageErreurEnvoi('auth/quota-exceeded'), L.MESSAGE_QUOTA);
     assert.equal(L.messageErreurEnvoi('auth/invalid-email'), L.MESSAGE_ADRESSE_INVALIDE);
     for (const code of ['auth/admin-restricted-operation', 'auth/user-disabled', 'auth/user-not-found']) assert.equal(L.messageErreurEnvoi(code), null, `${code} : même message qu’un envoi réussi`);
+  });
+  test('3 lien ouvert alors qu’un compte est déjà connecté : un message, sauf si le lien a été demandé pour ce même compte', () => {
+    assert.equal(L.avisLienDejaConnecte('a@exemple.test', 'A@exemple.test '), null);
+    for (const duLien of ['b@exemple.test', undefined, '']) assert.match(L.avisLienDejaConnecte('a@exemple.test', duLien), /déjà connecté avec a@exemple\.test.*n’a pas été utilisé/);
   });
   test('4 Microsoft à l’adresse non prouvée : vers le lien, ou refus normal si le lien est éteint', () => {
     const cas = (fournisseur, emailVerifie, m) => L.decisionMicrosoft({ fournisseur, emailVerifie, moyens: moyensAllumes(m) });
@@ -125,10 +143,17 @@ describe('Page OAuth (les deux)', () => {
   test('2 allumé : bouton Microsoft et phrase d’aide, sans champ d’adresse ni envoi de lien', () => {
     for (const html of pages(moyensAllumes(ALLUME))) {
       assert.match(html, /id="se-connecter-microsoft">Se connecter avec Microsoft</);
-      assert.ok(html.includes(AIDE_LIEN_EMAIL.replaceAll("'", '&#39;')));
+      assert.ok(html.includes(aideLienEmail(true).replaceAll("'", '&#39;')));
       assert.match(html, /new OAuthProvider\('microsoft\.com'\)/);
       assert.doesNotMatch(html, /<input|<form|sendSignInLinkToEmail|signInWithEmailLink|sendEmailVerification/);
     }
+  });
+  test('2 lien allumé sans Microsoft : la phrase d’aide ne cite pas Microsoft', () => {
+    for (const html of pages(moyensAllumes(['lienEmail']))) {
+      assert.match(html, /Pas de compte Google \? Connecte-toi/);
+      assert.doesNotMatch(html, /Microsoft/);
+    }
+    assert.match(aideLienEmail(true), /^Pas de compte Google ou Microsoft \?/);
   });
   test('2 le script de la page reste du JavaScript valide dans les quatre réglages', async () => {
     const { Script } = await import('node:vm');
@@ -258,7 +283,7 @@ describe('Jeton d’un lien e-mail (émulateur Auth)', () => {
     assert.equal(jeton.email_verified, true);
   });
 
-  test('4 bis émulateur (TÉMOIN D’UN RISQUE) : un compte à mot de passe non vérifié garde son mot de passe après un lien sur la même adresse', { skip: !hote && 'sans émulateur Auth' }, async () => {
+  test('4 bis comportement de l’émulateur, différent du vrai Firebase d’après la doc : un compte à mot de passe non vérifié garde son mot de passe après un lien sur la même adresse', { skip: !hote && 'sans émulateur Auth' }, async () => {
     const email = `mdp-${randomBytes(6).toString('hex')}@exemple.test`;
     const motDePasse = randomBytes(12).toString('base64url');
     const appel = async (action, corps) => {

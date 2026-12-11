@@ -5,7 +5,7 @@ Mise à jour : **09/11/2026, nuit « GO NUIT »** (PR 562 à 567) ; avant : **08
 - **Courrier PR 7a (03/12/2026) : lecture des factures (`functions/src/base/lecture-factures/`, `outils/lecture-factures/`) : absente chez les clients** (Achats est `seulJerome`, aucune fonction exportée, rien n'est branché). Après fusion : relancer `npm ci --prefix functions` dans le dossier principal (nouvelles bibliothèques `pdfjs-dist` et `fast-xml-parser`).
 
 ## Connexion sans compte Google (Microsoft, lien par e-mail), livrée ÉTEINTE le 11/12/2026
-- **Avant d'allumer (décision de Jérôme)** : essai sur un vrai projet de test et, selon le résultat, fonctions bloquantes Identity Platform ou risque accepté par écrit. L'émulateur laisse entrer un compte créé d'avance par un tiers une fois que le vrai membre a utilisé son lien. Détail : `docs/connexion-sans-google.md`.
+- **Avant d'allumer (décision de Jérôme)** : risque principal = un tiers crée un compte non vérifié sur l'adresse d'un membre, déclenche lui-même l'e-mail de vérification et entre si le membre clique (vaut aussi avec Microsoft seul). Parade proposée, pas écrite : fonction bloquante « avant création » (Identity Platform, par projet) refusant tout compte non Google à adresse non vérifiée, à confirmer par un essai réel. Détail : `docs/connexion-sans-google.md`.
 - **Absent chez les clients : interrupteur** (`reglages_maison/public` illisible sur la plateforme ; le serveur des clients n'accepte que Google). Le message d'adresse invalide de `functions-plateforme/src/espace.js` dit encore « adresse Google » : à neutraliser avec l'interrupteur des clients.
 
 ## Base : restes de la PR 1067 (M16 1b, correction des lignes, notés le 10/12/2026)

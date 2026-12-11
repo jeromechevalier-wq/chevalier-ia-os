@@ -54,6 +54,16 @@ export function decisionMicrosoft({ fournisseur, emailVerifie, moyens: m }) {
   return m?.lienEmail === true ? 'lien' : 'refus';
 }
 
+/**
+ * Un lien de connexion est ouvert alors qu'un compte est déjà connecté : le lien n'est pas utilisé, on le dit.
+ * Rend null seulement si le lien a été demandé (dans ce navigateur) pour ce même compte.
+ */
+export function avisLienDejaConnecte(emailConnecte, emailDuLien) {
+  const net = (e) => String(e ?? '').trim().toLowerCase();
+  if (net(emailDuLien) && net(emailDuLien) === net(emailConnecte)) return null;
+  return `Vous êtes déjà connecté avec ${emailConnecte} : le lien reçu par e-mail n’a pas été utilisé. Pour changer de compte, déconnectez-vous puis ouvrez de nouveau ce lien.`;
+}
+
 // ---------------------------------------------------------------- adresses du lien e-mail
 
 export const CLE_LIEN = 'chevalier-os.connexion-lien';

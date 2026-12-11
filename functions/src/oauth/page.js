@@ -9,7 +9,8 @@
 import { redirectionBoucleLocale } from './boucle-locale.js';
 import { autreMoyenAllume } from '../../partage/connexion-moyens.js';
 const FIREBASE = 'https://www.gstatic.com/firebasejs/12.19.0';
-export const AIDE_LIEN_EMAIL = 'Pas de compte Google ou Microsoft ? Connecte-toi d’abord à l’application dans ce navigateur avec le lien reçu par e-mail, puis relance la connexion depuis ton assistant.';
+/** La phrase d'aide du lien par e-mail ; elle ne cite Microsoft que si son bouton est là. */
+export const aideLienEmail = (microsoft) => `Pas de compte Google${microsoft ? ' ou Microsoft' : ''} ? Connecte-toi d’abord à l’application dans ce navigateur avec le lien reçu par e-mail, puis relance la connexion depuis ton assistant.`;
 const AUTRE_MOYEN = 'Cette adresse a déjà un accès par un autre moyen de connexion. Utilise le même moyen que la première fois.';
 /** Adresse réservée de Firebase Hosting qui donne la configuration web du projet du site. */
 export const ADRESSE_CONFIG_HEBERGEMENT = '/__/firebase/init.json';
@@ -85,7 +86,7 @@ ${avertissementLocal}
   <p>Pour continuer, connecte-toi${neutre ? '' : ' avec ton compte Google'}.</p>
   <button type="button" class="principal" id="se-connecter">Se connecter avec Google</button>${microsoft ? `
   <button type="button" id="se-connecter-microsoft">Se connecter avec Microsoft</button>` : ''}${moyens?.lienEmail === true ? `
-  <p class="discret" id="aide-lien">${echapper(AIDE_LIEN_EMAIL)}</p>` : ''}
+  <p class="discret" id="aide-lien">${echapper(aideLienEmail(microsoft))}</p>` : ''}
 </div>
 <div id="etat-consentement" hidden>
   <p>Connecté en tant que <strong id="compte"></strong>.</p>
