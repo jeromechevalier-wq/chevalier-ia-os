@@ -500,10 +500,11 @@ export function champIntelligent({
       } }, ...contenu);
     return { ligne: h('li', { role: 'presentation', class: 'suggestion-ligne' }, a), option: a };
   }
-  /** Une ligne d'état de la recherche : `erreur` (rouge doux + « Réessayer ») ou `indisponible` (grise, avec un ⓘ qui dit pourquoi). Jamais la couleur seule : le texte dit l'état. */
+  /** Une ligne d'état de la recherche : `erreur` (rouge doux), `indisponible` (grise, avec un ⓘ qui dit pourquoi) ou `attente` (grise) ; « Réessayer » si `reessayer`. Jamais la couleur seule : le texte dit l'état. */
   function ligneStatut(st) {
     const erreur = st.etat === 'erreur';
-    return h('li', { class: `suggestion-statut ${erreur ? 'erreur' : 'indisponible'}`, role: 'presentation', dataset: { role: 'statut-recherche', etat: erreur ? 'erreur' : 'indisponible' },
+    const etat = erreur || st.etat === 'attente' ? st.etat : 'indisponible';
+    return h('li', { class: `suggestion-statut ${erreur ? 'erreur' : 'indisponible'}`, role: 'presentation', dataset: { role: 'statut-recherche', etat },
       onmousedown: (e) => {
         // Un clic sur le ⓘ ne ferme plus la liste : le ⓘ prend le focus (sinon le champ le perd et la liste se ferme avant que la bulle ne s'ouvre).
         e.preventDefault();
@@ -512,7 +513,7 @@ export function champIntelligent({
       } },
     h('span', { class: 'suggestion-statut-texte' }, st.texte),
     !erreur && st.info ? iconeInfo(st.info, 'recherche') : null,
-    erreur && st.reessayer ? h('button', { type: 'button', class: 'bouton bouton-secondaire bouton-petit', dataset: { role: 'reessayer-recherche' }, onmousedown: (e) => e.preventDefault(), onclick: () => { ouvrir(); entree.focus(); } }, 'Réessayer') : null);
+    st.reessayer ? h('button', { type: 'button', class: 'bouton bouton-secondaire bouton-petit', dataset: { role: 'reessayer-recherche' }, onmousedown: (e) => e.preventDefault(), onclick: () => { st.relancer?.(); ouvrir(); entree.focus(); } }, 'Réessayer') : null);
   }
   function ouvrir(depuisFocus = false) {
     const saisie = depuisFocus && choix && !multiple ? '' : entree.value;

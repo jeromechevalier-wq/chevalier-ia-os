@@ -1,35 +1,132 @@
-// Recherche globale des Achats (H5, décisions de Jérôme du 05/12/2026, questions 13 et 14) : factures, fournisseurs, chantiers, articles.
-// La recherche des achats passera par UNE porte du serveur (partagée avec le MCP), jamais par la mémoire de l'écran (elle ne verrait que ce qui est déjà chargé).
-// Cette porte n'existe pas encore (autre PR, relecture Fable) : tant que `PORTE_RECHERCHE_ACHATS` est vide, chaque module Achats répond par un statut « indisponible » qui est
-// montré en GRIS avec un ⓘ (pas de rouge : rien n'est cassé). Aucune porte n'est codée ici, aucun code serveur n'est touché.
-// Contrat de la future porte : `porte(type, saisie, { tout }) → { groupes: [{ titre, resultats }], statuts? }` ; chaque résultat porte `chemin` (voir `cheminListeUneLigne` pour un chantier ou un article).
-
-/** La porte du serveur, quand elle existera (une fonction, voir le contrat ci-dessus). Vide aujourd'hui. */
-export const PORTE_RECHERCHE_ACHATS = null;
+// Recherche globale des modules Achats (H5, décisions 7, 12, 13, 14 du 05/12/2026). Les quatre modules Achats répondent à `api.rechercher` par ce SEUL fichier.
+// La recherche passe par UNE porte du serveur, `rechercher_achats` (lecture seule, la même pour l'assistant : functions/…/recherche-achats.js). La coque cherche de façon
+// IMMÉDIATE (`api.rechercher` rend tout de suite ce qu'il sait) : ce fichier garde les réponses en mémoire une minute, envoie UN seul appel pour les quatre types
+// (un quart de seconde après la dernière lettre tapée), rend « Recherche dans les achats… » en attendant, puis prévient l'écran (événement EVENEMENT_RECHERCHE).
+// Un échec est DIT en gris, avec un ⓘ (pourquoi) et « Réessayer » ; jamais un faux « Aucun résultat ».
+// Décision 12 : un chantier ou un article cliqué ouvre la liste de ce type avec cette seule ligne (un article INTERNE ouvre sa fiche : la liste d'une ligne ne sait montrer qu'un article de fournisseur).
+import { EVENEMENT_RECHERCHE } from '../../os/recherche-logique.js';
 
 export const TYPES_ACHATS = Object.freeze(['Fournisseurs', 'Factures', 'Chantiers', 'Articles']);
+export const ACTION_RECHERCHE = 'rechercher_achats';
+export const DELAI_SAISIE_MS = 250;
+export const DUREE_MEMOIRE_MS = 60000;
+export const TEXTE_ATTENTE = 'Recherche dans les achats…';
 
-export const TEXTE_ACHATS_INDISPONIBLES = 'Les factures, fournisseurs, chantiers et articles ne sont pas encore cherchables ici.';
-export const INFO_ACHATS_INDISPONIBLES = "La recherche des achats passera par une porte du serveur qui n'est pas encore ouverte. En attendant, utilise le champ de recherche de chaque liste.";
+/** Les raisons d'un échec : la ligne grise (`texte`) et sa bulle ⓘ (`info`). */
+export const ECHECS = Object.freeze({
+  'non-regle': { texte: 'Les achats n\'ont pas été cherchés : la base n\'est pas réglée.', info: 'Règle la connexion dans Réglages > Connexion à la base, puis clique « Réessayer ».' },
+  reconnexion: { texte: 'Les achats n\'ont pas été cherchés : l\'accès à la base est à revérifier.', info: 'Déconnecte-toi puis reconnecte-toi, ou ouvre un écran des Achats et clique « Revérifier ».' },
+  illisible: { texte: 'Les achats n\'ont pas été cherchés : les réglages de la base sont illisibles.', info: 'La connexion à la base n\'a pas pu être lue. Vérifie le réseau, puis clique « Réessayer ».' },
+  ancienne: { texte: 'Les achats ne sont pas encore cherchables.', info: 'La recherche des fournisseurs, factures, chantiers et articles n\'est pas encore installée sur le serveur de cette base. En attendant, cherche dans la liste de chaque écran des Achats.' },
+  panne: { texte: 'Les achats n\'ont pas pu être cherchés.', info: 'La base n\'a pas répondu. Vérifie le réseau, puis clique « Réessayer ».' },
+});
 
-/**
- * Réponse d'un module Achats à la recherche globale. `type` : « Fournisseurs », « Factures », « Chantiers » ou « Articles ».
- * Sans porte : un statut gris, le MÊME (clé commune) pour les quatre modules, que la coque ne montre qu'une fois (les types s'additionnent).
- */
-export function rechercherAchats(type, saisie, { tout = false, porte = PORTE_RECHERCHE_ACHATS } = {}) {
-  if (typeof porte !== 'function') {
-    return { groupes: [], statuts: [{ cle: 'achats-porte-absente', etat: 'indisponible', texte: TEXTE_ACHATS_INDISPONIBLES, info: INFO_ACHATS_INDISPONIBLES, types: [type] }] };
-  }
-  return porte(type, saisie, { tout });
-}
-
-/**
- * Où mène un clic sur un chantier ou un article (décision 12) : la liste du type avec CETTE seule ligne (pas d'onglet de fiche). Une adresse sans identifiant n'existe pas : null.
- * Factures et fournisseurs ont leur onglet de fiche (achatsfactures/fournisseur/…), décidé par la porte quand elle existera.
- */
+/** Décision 12 : l'adresse « liste du type, avec cette seule ligne » d'un chantier ou d'un article de fournisseur. Les autres types ouvrent leur fiche. */
 export function cheminListeUneLigne(type, id) {
   const identifiant = String(id ?? '').trim();
   if (!identifiant) return null;
   const base = { Chantiers: 'achatschantiers/liste', Articles: 'achatsarticles/liste' }[type];
   return base ? `${base}/${encodeURIComponent(identifiant)}` : null;
+}
+
+// Mêmes mots et mêmes formats que l'écran des Factures (achatsfactures/logique.js, qu'un fichier commun n'importe pas : verrou « A5 ») ; un test les compare.
+export const STATUTS_FACTURE = Object.freeze({ a_valider: 'À valider', acceptee: 'Acceptée', refusee: 'Refusée' });
+export const dateCourte = (v) => { const m = /^(\d{4})-(\d{2})-(\d{2})/.exec(String(v ?? '')); return m ? `${m[3]}/${m[2]}/${m[1]}` : null; };
+export const enEuros = (n) => n.toLocaleString('fr-FR', { style: 'currency', currency: 'EUR' });
+
+const joindre = (...morceaux) => morceaux.filter(Boolean).join(' · ') || undefined;
+const siren = (s) => (s ? `SIREN ${s.replace(/(\d{3})(?=\d)/g, '$1 ')}` : null);
+
+/**
+ * Une ligne de la réponse du serveur → un résultat de la liste : { id, libelle, sousTitre, chemin }. Le nom court passe devant le vrai nom (migration 062).
+ * `liens` : les adresses des onglets de fournisseur (./onglet-fournisseur-liens.js), chargées avec la réponse : rien de plus au démarrage de l'application.
+ */
+export const EN_RESULTAT = Object.freeze({
+  Fournisseurs: (f, liens) => ({ id: f.id, libelle: f.nomCourt || f.nom, sousTitre: joindre(f.nomCourt ? f.nom : null, siren(f.siren), f.test ? 'Fournisseur de test' : null), chemin: liens.adresseFournisseur(f.id) }),
+  Factures: (f, liens) => ({
+    id: f.id,
+    libelle: f.numero ? `Facture ${f.numero}` : 'Facture sans numéro',
+    sousTitre: joindre(f.fournisseurCourt || f.fournisseur || 'Fournisseur inconnu', dateCourte(f.dateFacture),
+      typeof f.montantTtc === 'number' ? enEuros(f.avoir ? -Math.abs(f.montantTtc) : f.montantTtc) : null, STATUTS_FACTURE[f.statut], f.archivee ? 'Archivée' : null, f.test ? 'Test' : null),
+    // La « chose parente » d'une facture est son fournisseur (D13) : son onglet, avec la facture dessous ; sans fiche, l'onglet du nom lu sur la facture.
+    chemin: f.fournisseurId ? liens.adresseFournisseur(f.fournisseurId, f.id) : liens.adresseSansFiche(f.fournisseur, f.id),
+  }),
+  Chantiers: (c) => ({ id: c.id, libelle: c.nom, sousTitre: joindre(c.code, c.client, c.archive ? 'Archivé' : null), chemin: cheminListeUneLigne('Chantiers', c.id) }),
+  Articles: (a) => (a.genre === 'interne'
+    ? { id: a.id, libelle: a.nom, sousTitre: 'Article interne', chemin: `achatsarticles/article/${encodeURIComponent(a.id)}` }
+    : { id: a.id, libelle: a.nomCourt || a.nom, sousTitre: joindre(a.nomCourt ? a.nom : null, a.fournisseurCourt || a.fournisseur, a.reference ? `Réf. ${a.reference}` : null), chemin: cheminListeUneLigne('Articles', a.id) }),
+});
+
+/**
+ * La porte vue par l'écran : porte(type, saisie, { tout }) → { groupes: [{ titre, resultats }], statuts? }, sans attendre.
+ * `appeler(saisie, tout)` : la réponse du serveur, ou une erreur dont `raison` est une clé d'ECHECS. `prevenir()` : une réponse (ou un échec) vient d'arriver.
+ */
+export function creerPorteRecherche({ appeler, chargerLiens = () => import('./onglet-fournisseur-liens.js'), prevenir = () => {}, delai = DELAI_SAISIE_MS, duree = DUREE_MEMOIRE_MS, maintenant = Date.now, planifier = (f, ms) => setTimeout(f, ms), annuler = (m) => clearTimeout(m) }) {
+  const memoire = new Map(); // clé → { etat: 'attente' | 'ok' | 'echec', donnees?, raison?, expire? }
+  const enRetard = new Map(); // tout → { cle, minuteur } : la saisie pas encore envoyée (une lettre de plus la remplace)
+
+  function demander(cle, saisie, tout) {
+    const avant = enRetard.get(tout);
+    if (avant) { annuler(avant.minuteur); memoire.delete(avant.cle); }
+    const entree = { etat: 'attente' };
+    memoire.set(cle, entree);
+    const minuteur = planifier(async () => {
+      enRetard.delete(tout);
+      try {
+        const [donnees, liens] = await Promise.all([appeler(saisie, tout), chargerLiens()]);
+        Object.assign(entree, { etat: 'ok', donnees, liens });
+      } catch (e) {
+        console.warn('Recherche : les achats n’ont pas pu être cherchés', e?.raison ?? e?.message);
+        Object.assign(entree, { etat: 'echec', raison: ECHECS[e?.raison] ? e.raison : 'panne' });
+      }
+      entree.expire = maintenant() + duree;
+      prevenir();
+    }, delai);
+    enRetard.set(tout, { cle, minuteur });
+    return entree;
+  }
+
+  return function porte(type, saisie, { tout = false } = {}) {
+    const s = String(saisie ?? '').replace(/\s+/g, ' ').trim().slice(0, 80);
+    const cle = `${tout ? 1 : 0}:${s.toLowerCase()}`;
+    for (const [k, v] of memoire) if (v.expire && v.expire <= maintenant()) memoire.delete(k);
+    const entree = memoire.get(cle) ?? demander(cle, s, tout);
+    const dire = (cleStatut, raison) => ({ cle: cleStatut, etat: 'indisponible', ...ECHECS[raison], types: [type], reessayer: true, relancer: () => { memoire.delete(cle); } });
+    if (entree.etat === 'attente') return { groupes: [], statuts: [{ cle: 'achats-attente', etat: 'attente', texte: TEXTE_ATTENTE, types: [type] }] };
+    if (entree.etat === 'echec') return { groupes: [], statuts: [dire('achats-echec', entree.raison)] };
+    const nom = type.toLowerCase();
+    if (entree.donnees?.erreurs?.includes(nom)) return { groupes: [], statuts: [dire('achats-erreur-type', 'panne')] };
+    const groupes = [{ titre: type, resultats: (entree.donnees?.[nom]?.resultats ?? []).map((x) => EN_RESULTAT[type](x, entree.liens)) }];
+    const partiel = entree.donnees?.partiels?.includes(nom);
+    return {
+      groupes,
+      statuts: partiel ? [{ cle: 'achats-partiel', etat: 'attente', texte: 'La base des achats est très grande : certains résultats peuvent manquer.', types: [type] }] : [],
+    };
+  };
+}
+
+const echec = (raison, message) => Object.assign(new Error(message ?? raison), { raison });
+
+/** Le vrai appel : la porte de la base (js/os/acces-base.js, chargé seulement à la première recherche). */
+async function appelerServeur(saisie, tout) {
+  const { verifierAcces, clientBase } = await import('../../os/acces-base.js');
+  const { etat } = await verifierAcces();
+  if (etat !== 'connecte') throw echec(etat);
+  const base = clientBase();
+  if (base.estSupabase()) throw echec('ancienne');
+  try {
+    return await base.action(ACTION_RECHERCHE, { saisie, tout });
+  } catch (e) {
+    if (e?.codeServeur === 'action_inconnue') throw echec('ancienne');
+    throw echec(e?.code === 'reconnexion' ? 'reconnexion' : 'panne', e?.message);
+  }
+}
+
+export const PORTE_RECHERCHE_ACHATS = creerPorteRecherche({
+  appeler: appelerServeur,
+  prevenir: () => globalThis.window?.dispatchEvent(new Event(EVENEMENT_RECHERCHE)),
+});
+
+export function rechercherAchats(type, saisie, { tout = false, porte = PORTE_RECHERCHE_ACHATS } = {}) {
+  return porte(type, saisie, { tout });
 }

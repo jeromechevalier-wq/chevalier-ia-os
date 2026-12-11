@@ -28,6 +28,7 @@ import { creerServiceAjout } from './base/ajout-facture.js';
 import { creerOuvreurCloudSql } from './base/cloudsql.js';
 import { creerAssistantAchats } from './base/assistant-achats.js';
 import { creerServiceAchatsBase, ligneDeJournalAchatsBase } from './base/achats-base.js';
+import { creerServiceRechercheAchats, avecRecherche, rechercheDeLAssistant } from './base/recherche-achats.js';
 import { creerServiceCourrierActions } from './base/courrier-actions.js';
 import { creerAssistantCourrier } from './base/assistant-courrier.js';
 import { modulesActifsMaison } from './mcp/outils-maison.js';
@@ -195,14 +196,21 @@ const lecteurSecretsPorte = creerLecteurSecrets();
 // Route /action de la porte (PR A6, 28/11/2026, « une porte par action ») : archiver et désarchiver une facture d'achat, pour l'écran (jeton vérifié) ET pour n8n (clé),
 // par le service des Achats (base/achats-base.js) : qui = l'e-mail vérifié (ou « n8n »), par où = la voie. Même connecteur et même configuration que la porte.
 const ouvreurPorte = creerOuvreurCloudSql();
-const serviceAchatsPorte = creerServiceAchatsBase({
+// Recherche des achats (H5) : la même pour l'écran (action `rechercher_achats` de la porte) et pour l'assistant ; lecture seule (base/recherche-achats.js).
+const rechercheAchats = creerServiceRechercheAchats({
+  lireConfiguration: creerLecteurConfiguration({ lireSecret: lecteurSecretsPorte }),
+  ouvrirConnexion: ouvreurPorte,
+  estCompteAutorise: (email) => emailDans(comptesAutorises, email, 'minuscules'),
+  journal: (e) => process.stdout.write(`${JSON.stringify({ evenement: 'achats_recherche', ...e })}\n`),
+});
+const serviceAchatsPorte = avecRecherche(creerServiceAchatsBase({
   lireConfiguration: creerLecteurConfiguration({ lireSecret: lecteurSecretsPorte }),
   ouvrirConnexion: ouvreurPorte,
   estCompteAutorise: (email) => emailDans(comptesAutorises, email, 'minuscules'),
   chercherEntreprise: creerChercheurEntreprise({ origine: 'saisie' }), // A49 : pré-remplissage de « + Fournisseur » (annuaire officiel ; muet = rien de pré-rempli)
   comptesEssai: COMPTES_BASE, // A41 : la case « fournisseur d'essai » (le compte de Jérôme seul, voie de l'écran)
   journal: (e) => process.stdout.write(`${ligneDeJournalAchatsBase(e)}\n`),
-});
+}), rechercheAchats);
 // Courrier (PR 3, 03/12/2026) : le service des ACTIONS (trier, ajouter et retirer une règle) sert la route /action de la porte, avec celui des Achats ; l'écran seul y a accès (n8n et
 // les assistants sont refusés avant la base). Les modules allumés de la maison (Firestore, reglages_maison/ecran, même lecture que le serveur MCP) décident quelles étiquettes sont
 // actives. Réservé au CRM de Jérôme (pas de Cloud SQL ailleurs), comme basePorte (RESERVEES_JEROME, .github/A-FAIRE.md).
@@ -341,6 +349,8 @@ const assistantAchats = creerAssistantAchats({
   lireSecret: lecteurSecretsPorte,
   journal: (e) => process.stdout.write(`${JSON.stringify({ evenement: 'achats_assistant', action: e?.action, statut: e?.statut, code: e?.code })}\n`),
 });
+
+assistantAchats.rechercher = rechercheDeLAssistant(rechercheAchats); // outil rechercher_achats
 
 // Le Courrier lu par l'assistant (outils MCP lister_courrier, lire_courrier, lire_regles_courrier : lecture seule, tout texte d'e-mail entre balises). Mêmes injections que assistantAchats.
 const assistantCourrier = creerAssistantCourrier({
