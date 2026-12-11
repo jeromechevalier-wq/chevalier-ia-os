@@ -5,7 +5,7 @@
 import { formater, nombre } from './formats-prix.js';
 import { jjmm, parQui, jourParis } from './qui-quand.js';
 import { alarmesParArticle, nomArticle, articleAvecReference, numeroFacture, quantiteUnite, articleUnite, depassementsParLigne, enDepassement } from './contestations.js';
-import { ETATS_DISCUSSION, LIBELLES_RESULTAT_DISCUSSION, LIBELLES_ETAT_DISCUSSION, NEGOCIATION_TERMINEE } from './negociations.js';
+import { ETATS_DISCUSSION, LIBELLES_ETAT_DISCUSSION, NEGOCIATION_TERMINEE } from './negociations.js';
 import { arrondiSurcout } from './ecarts.js';
 import { libelleUniteAchat } from './unite-achat.js';
 
@@ -29,8 +29,8 @@ export const TEXTES = Object.freeze({
   aNegocier: 'À négocier',
   noterResultat: 'Noter le résultat',
   changer: 'changer',
-  voirNegociations: 'Voir dans les négociations',
-  misDeCote: 'Mis de côté : tu contacteras le fournisseur depuis la table des négociations.',
+  ficheFournisseur: 'Fiche du fournisseur',
+  misDeCote: 'Mis de côté : tu contacteras le fournisseur depuis la fiche du fournisseur.',
   contacte: 'Fournisseur contacté : note le résultat quand il aura répondu.',
   refuseeAide: 'Terminé sans nouveau prix : le prix de référence reste celui d’avant.',
   clore: '✓ Clore la négociation', // clore est toujours explicite : le bouton principal dit le prix
@@ -45,8 +45,6 @@ export const TEXTES = Object.freeze({
   etatLabel: 'État de la négociation',
   negociationsFacture: 'Négociations de cette facture',
 });
-/** Les deux choix de la fenêtre « Résultat » (colonne `resultat` de la porte : obtenu | refuse). */
-export const CHOIX_RESULTAT = LIBELLES_RESULTAT_DISCUSSION; // une seule source : negociations.js (copié vers l'assistant)
 
 /** Pourquoi l'état de la négociation d'un article ne peut pas être montré (« – » suivi d'un ⓘ) : une phrase vraie pour chaque cas, jamais une autre. */
 export const RAISONS_ETAT = Object.freeze({

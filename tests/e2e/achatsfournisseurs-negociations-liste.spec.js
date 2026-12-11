@@ -216,7 +216,7 @@ test('N6-coherence A15-2 : le chiffre du menu = le nombre de lignes de la liste 
   await ouvrir(page, MENU_NEG);
   await expect(lignes(page)).toHaveCount(4); // N4 : « Terminé » compris dans la liste, pas dans le chiffre du menu
   await expect(chiffreMenu(page)).toContainText('3');
-  await expect(entree(page, 'tableauachats/negociations').locator('[data-role="compteur-menu"]:visible')).toHaveCount(0);
+  await expect(entree(page, 'tableauachats/negociations')).toHaveCount(0); // N5 : l'ancien écran et son compteur n'existent plus
   await capturer(page, 'A15-2-chiffre-du-menu');
   await entree(page, MENU_FOURN).click();
   await page.locator('th[data-colonne="negociation"] button.tri').click();
@@ -225,7 +225,7 @@ test('N6-coherence A15-2 : le chiffre du menu = le nombre de lignes de la liste 
   await expect.poll(async () => (await noms(page))[2]).toBe('Fournisseur de test A');
 });
 
-test('N7-menu : « Négociations » seule sur la liste filtrée, « Fournisseurs » seule sur la liste, l’ancien écran sur son entrée', async ({ page }) => {
+test('N7-menu : « Négociations » seule sur la liste filtrée, « Fournisseurs » seule sur la liste ; l’ancien écran n’a plus d’entrée', async ({ page }) => {
   await poserBase(page);
   await ouvrir(page, MENU_NEG);
   await expect.poll(() => allumees(page)).toEqual(['Négociations']);
@@ -236,8 +236,7 @@ test('N7-menu : « Négociations » seule sur la liste filtrée, « Fournisseurs
   await ligne(page, 'f-a').locator('[data-action="ouvrir-fiche"]').click();
   await expect(page).toHaveURL(/achatsfactures\/fournisseur\/f-a/);
   await expect.poll(() => allumees(page)).toEqual(['Fournisseurs']);
-  await entree(page, 'tableauachats/negociations').click();
-  await expect.poll(() => allumees(page)).toEqual(['Négociations (ancien écran)']);
+  await expect(entree(page, 'tableauachats/negociations')).toHaveCount(0);
 });
 
 test('N8-adresses : les adresses d’avant gardent leur sens ; la fiche sous « negociations » s’ouvre ; l’écran déjà monté n’est pas remonté', async ({ page }) => {
@@ -252,21 +251,32 @@ test('N8-adresses : les adresses d’avant gardent leur sens ; la fiche sous « 
   await expect(lignes(page)).toHaveCount(5);
   expect(await page.locator('.page-fournisseurs').evaluate((e) => e.__marque)).toBe(1);
   await expect(page.getByRole('searchbox', { name: 'Rechercher un fournisseur' })).toHaveValue('test');
-  const adresses = [
-    ['achatsfournisseurs/liste', '.page-fournisseurs'], ['achatsfournisseurs/liste/f-a', null], ['achatsfactures/fournisseur/f-a', null], ['tableauachats/negociations', '.page-negociations'],
-    ['tableauachats/negociations/en-cours', '.page-negociations'], ['tableauachats/negociations/toutes', '.page-negociations'], ['tableauachats/negociations/fermees', '.page-negociations'],
-    ['tableauachats/negociations/a-traiter', null], ['tableauachats/negociations/decision/d1', '.page-negociations'], ['tableauachats/tableau/hausses', null],
-  ];
+  const adresses = [['achatsfournisseurs/liste', '.page-fournisseurs'], ['achatsfournisseurs/liste/f-a', null], ['achatsfactures/fournisseur/f-a', null], ['tableauachats/tableau/hausses', null]];
   for (const [route, selecteur] of adresses) {
     await page.evaluate((r) => { location.hash = `#/${r}`; }, route);
     if (selecteur) await expect(page.locator(selecteur), route).toBeVisible();
-    // L'ancienne adresse d'une fiche mène à l'onglet du fournisseur ; « a-traiter » est l'adresse de départ de l'ancien écran.
-    const attendue = route === 'achatsfournisseurs/liste/f-a' ? 'achatsfactures/fournisseur/f-a' : route === 'tableauachats/negociations/a-traiter' ? 'tableauachats/negociations' : route;
-    await expect(page, route).toHaveURL(new RegExp(`#/${attendue}(/a-traiter)?$`));
+    // L'ancienne adresse d'une fiche mène à l'onglet du fournisseur.
+    const attendue = route === 'achatsfournisseurs/liste/f-a' ? 'achatsfactures/fournisseur/f-a' : route;
+    await expect(page, route).toHaveURL(new RegExp(`#/${attendue}$`));
   }
-  await page.evaluate(() => { location.hash = '#/tableauachats/negociations'; });
-  await expect(page.locator('.page-negociations')).toBeVisible();
-  await capturer(page, 'N8-ancien-ecran-intact');
+  // N5-02 : les adresses de l'ancien écran « Négociations » ouvrent la liste des négociations (jamais une page vide).
+  for (const ancienne of ['tableauachats/negociations', 'tableauachats/negociations/en-cours', 'tableauachats/negociations/toutes', 'tableauachats/negociations/a-traiter', 'tableauachats/negociations/dev', 'tableauachats/negociations/dev/toutes']) {
+    await page.evaluate((r) => { location.hash = `#/${r}`; }, ancienne);
+    await expect(page, ancienne).toHaveURL(/#\/achatsfournisseurs\/liste\/negociations$/);
+    await expect(page.locator('.page-fournisseurs'), ancienne).toBeVisible();
+  }
+  // N5-03 : une décision connue ouvre la fiche de son fournisseur, la ligne de l'article en évidence ; une décision inconnue ouvre la liste avec l'avis.
+  await page.evaluate(() => { location.hash = '#/tableauachats/negociations/decision/inconnue'; });
+  await expect(page).toHaveURL(/#\/achatsfournisseurs\/liste\/negociations$/);
+  await expect(page.locator('[data-role="avis-negociation-introuvable"]')).toHaveText('Cette négociation n’a pas été retrouvée : voici la liste des négociations.');
+  await capturer(page, 'N5-03-decision-introuvable');
+  await page.evaluate(() => { location.hash = '#/tableauachats/negociations/decision/d1'; });
+  await expect(page).toHaveURL(/#\/achatsfactures\/fournisseur\/f-a$/);
+  await expect(page.locator('[data-role="ligne-en-cours"][data-decision="d1"][data-evidence="1"]')).toBeVisible();
+  await capturer(page, 'N5-03-decision-en-evidence');
+  // N5-06 : la liste des articles `liste/negociations/<fournisseur>` ouvre la fiche de ce fournisseur.
+  await page.evaluate(() => { location.hash = '#/achatsarticles/liste/negociations/f-a'; });
+  await expect(page).toHaveURL(/#\/achatsfactures\/fournisseur\/f-a$/);
   await page.evaluate(() => { location.hash = '#/achatsfournisseurs/liste/negociations/f-a'; });
   await expect(page).toHaveURL(/achatsfactures\/fournisseur\/f-a/);
 });

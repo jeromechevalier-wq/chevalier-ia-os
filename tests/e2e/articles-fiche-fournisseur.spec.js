@@ -235,7 +235,7 @@ test('13 une facture s’ouvre en sous-onglet du même onglet ; la case cochée 
   expect(await hash(page)).toBe('#/achatsfactures/article-seul/a7/fa1');
 });
 
-test('9 (suite) depuis la vue « Négociations » de la liste, un article jamais rapproché ouvre aussi son onglet ; au retour la vue est gardée', async ({ page }) => {
+test('9 (suite) depuis la liste (négociation en cours sur l’article), un article jamais rapproché ouvre aussi son onglet ; au retour la vue est gardée', async ({ page }) => {
   const t = tables();
   t.v_negociations = [{ decision_id: 'd1', article_fournisseur_id: 'a7', fournisseur_id: 'f3', etat: 'a_negocier', depuis: `${jour(-20)}T10:00:00Z`, decide_le: `${jour(-20)}T10:00:00Z`, decision_archivee_le: null, terminee_sans_resultat: false }];
   t.v_discussions = [{ decision_id: 'd1', article_fournisseur_id: 'a7', etat: 'a_negocier', decision_archivee_le: null }];
@@ -244,13 +244,11 @@ test('9 (suite) depuis la vue « Négociations » de la liste, un article jamais
   t.v_journal_negociation = [];
   await demarrer(page, { tables: t });
   await expect(ligne(page, 'a7')).toBeVisible();
-  await page.locator('[data-action="ouvrir-vues"]').click();
-  await page.locator('#menu-vues').getByRole('menuitem', { name: /^Négociations\s*\d*$/ }).click();
-  await expect(page.getByRole('heading', { name: 'Négociations', level: 1 })).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'Articles', level: 1 })).toBeVisible(); // N5 : la vue « Négociations » est retirée ; la vue « Articles » est gardée au retour
   await ligne(page, 'a7').locator('td').nth(2).click();
   await attendre(page, SEUL);
   expect(await hash(page)).toBe('#/achatsarticles/seul/a7');
   await expect(page.locator('.dialogue-association')).toHaveCount(0);
   await page.locator('.menu a.menu-entree[data-chemin="achatsarticles/liste"]').click();
-  await expect(page.getByRole('heading', { name: 'Négociations', level: 1 })).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'Articles', level: 1 })).toBeVisible();
 });

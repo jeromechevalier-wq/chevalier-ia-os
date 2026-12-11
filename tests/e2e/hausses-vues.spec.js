@@ -15,7 +15,7 @@ const noms = (page) => onglets(page).evaluateAll((els) => els.map((e) => e.getAt
 const actif = (page) => page.locator(`${BARRE} [role="tab"][aria-selected="true"]`);
 const entree = (page, chemin) => page.locator(`.menu a.menu-entree[data-chemin="${chemin}"]`);
 const MENU_HAUSSES = 'tableauachats/prix-en-hausse';
-const MENU_NEG = 'tableauachats/negociations';
+const MENU_NEG = 'crm/affaires'; // une autre page du menu, hors famille (l'ancien écran « Négociations » est retiré, N5)
 const hash = (page) => page.evaluate(() => location.hash);
 const ecran = (page) => page.locator('.page-tableauachats');
 const prix = (page) => page.locator('.ta-grille[data-onglet="prix"]');
@@ -105,7 +105,7 @@ test('P9.8 « Vue ▾ » : 5 vues, coche sur la courante, adresse remplacée san
   await boutonVue(page).click();
   const menu = page.locator('#menu-vues');
   await expect(menu).toContainText('Vues fournies');
-  await expect(menu.getByRole('menuitem')).toHaveText(['À décider2', 'Négociations2', 'À négocier1', 'En discussion1', 'Tous les prix', 'Enregistrer comme nouvelle vue…']); // PR P8 : l'entrée « + Enregistrer… » est arrivée, en dernier
+  await expect(menu.getByRole('menuitem')).toHaveText(['À décider2', 'À négocier1', 'En discussion1', 'Tous les prix', 'Enregistrer comme nouvelle vue…']); // PR P8 : l'entrée « + Enregistrer… » est arrivée, en dernier
   await expect(menu.getByRole('menuitem', { name: /^À décider/ })).toBeVisible();
   await expect(menu.locator('.menu-pop-separateur + [data-action="enregistrer-vue"]')).toBeVisible();
   await capture(page, 'P9.8-menu-vue');

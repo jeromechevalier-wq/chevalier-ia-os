@@ -20,7 +20,6 @@ export { nomArticle, TEXTE_NON_RAPPROCHE_COURT, raisonCourte, enJeuDe, lettresSe
 
 export const TITRE = 'Négociations';
 export const EXPLICATION = 'Toutes tes négociations de prix : à négocier, en négociation ou terminé. Une négociation naît du bouton « À négocier » d’une facture plus chère que le prix de référence, ou d’une carte de Prix et hausses.';
-export const ROUTE_NEGOCIATIONS = 'tableauachats/negociations';
 export const ROUTE_HAUSSES = 'tableauachats/prix-en-hausse';
 /** Le texte des lignes de plus de 3 lignes (affichage seulement : le texte entier reste dans la base et l'export). */
 export const LIGNES_AFFICHEES = 3;
@@ -32,8 +31,6 @@ export const TEXTES = Object.freeze({
   videAide: 'Pour en commencer une : menu « Prix en hausse », ouvre un article en hausse, puis clique « À négocier ». Une négociation naît aussi du bouton « À négocier » d’une facture plus chère que le prix de référence.',
   videBouton: 'Ouvrir les hausses de prix',
   rienEnCours: 'Aucune négociation en cours.',
-  decisionDepuisCarte: 'Ligne ouverte depuis Prix et hausses.',
-  decisionIntrouvable: 'Cette négociation est introuvable : elle a peut-être été archivée. Voici la table normale.',
   rechercheVide: 'Aucune négociation ne correspond à ta recherche.',
   erreur: 'Impossible de lire les négociations.',
   erreurAide: 'Vérifie ta connexion, puis réessaie.',
@@ -78,20 +75,6 @@ export function pastilleEtat(l) {
   const etat = ETATS_DISCUSSION.includes(l.etat_discussion) ? l.etat_discussion : 'a_negocier';
   return { classe: CLASSES_PASTILLE_ETAT[etat], libelle: LIBELLES_ETAT_DISCUSSION[etat] };
 }
-/** La ligne sous la pastille d'état : « contacté le 05/12 » (en discussion), « le 02/12 » (accord, refusée), « plus de 14 jours sans résultat » (en retard : 14 jours depuis la mise « À négocier », même après le contact), « fin le 30/11 » (terminée). */
-export function sousPastille(l) {
-  const e = l.etat_discussion;
-  if (e === 'a_negocier' || e === 'en_discussion') {
-    const contact = e === 'en_discussion' ? jjmm(l.contacte_le) : '';
-    if (l.en_retard) return { texte: contact ? `contacté le ${contact} · ${TEXTES_MANQUANTS.enRetard}` : TEXTES_MANQUANTS.enRetard, retard: true };
-    return contact ? { texte: `contacté le ${contact}`, retard: false } : null;
-  }
-  if (e === 'terminee') return l.terminee_sans_resultat ? { texte: TEXTES_MANQUANTS.termineeSansResultat, retard: false } : l.fin_le ? { texte: `fin le ${jjmm(l.fin_le)}`, retard: false } : null;
-  const quand = jjmm(l.saisi_le);
-  return quand ? { texte: `le ${quand}`, retard: false } : null;
-}
-/** La ligne est en retard (trait orange) : « À négocier » ou « En discussion » depuis plus de 14 jours (l'état de v_negociations les regroupe). */
-export const estEnRetard = (l) => l.en_retard === true && ETATS_DISCUSSION_A_TRAITER.includes(l.etat_discussion);
 /** L'action de la ligne (dessin validé) : 'contacter' (bouton jaune, avec un lien « Noter le résultat »), 'noter', 'changer', ou 'remplacee' (« – » ⓘ : une décision plus récente l'a remplacée). */
 export function actionDe(l) {
   switch (l.etat_discussion) {
@@ -132,7 +115,7 @@ export function textesPrixObtenu(l) {
   if (l.terminee_sans_resultat) return { montant: null, raison: TEXTES_MANQUANTS.termineeSansResultat };
   if (e === 'refusee') return { montant: null, raison: `le prix reste ${l.prix_avant !== null ? prix(l.prix_avant) : 'le même'}` };
   const montant = l.prix_obtenu !== null ? prix(l.prix_obtenu) : null;
-  if (montant === null && e === 'terminee' && l.resultat === 'refuse') return { montant: null, raison: 'refus remplacé par une décision plus récente' };
+  if (montant === null && e === 'terminee' && l.resultat === 'refuse') return { montant: null, raison: 'ancien résultat remplacé par une décision plus récente' };
   if (montant === null) return { montant: null, raison: TEXTES_MANQUANTS.pasEncoreDeResultat };
   if (e === 'terminee') {
     const debut = jjmm(l.saisi_le), fin = jjmm(l.fin_le ?? l.date_fin);

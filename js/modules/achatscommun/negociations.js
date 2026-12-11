@@ -24,9 +24,7 @@ export const RESULTATS_CONTESTATION = Object.freeze(['avoir_obtenu', 'refuse']);
 export const LIBELLES_RESULTAT_CONTESTATION = Object.freeze({ avoir_obtenu: 'Avoir ou facture corrigée obtenu', refuse: 'Refusé : le fournisseur maintient son prix' });
 /** Les résultats qu'une personne peut noter (liste fermée de la base, liste_resultats_decision()). */
 export const RESULTATS = Object.freeze(['obtenu', 'refuse']);
-export const LIBELLES_RESULTAT = Object.freeze({ obtenu: 'J’ai obtenu un prix', refuse: 'Refusé' });
-/** ANCIENNE règle, seulement pour l'écran « Négociations (ancien écran) », appelé à disparaître (colonne `en_retard` de la base). Partout ailleurs : `inactiviteNegociation`. */
-export const JOURS_RETARD = 14;
+export const LIBELLES_RESULTAT = Object.freeze({ obtenu: 'J’ai obtenu un prix', refuse: 'Terminé sans nouveau prix' }); // N5 : plus de mot « refus » à l'écran (la valeur `refuse` de la base ne change pas)
 
 // ------------------------------------------------------------------ Sans nouvelles depuis (règle validée le 07/12/2026)
 // Pour une négociation ouverte (« À négocier » ou « En discussion ») : le nombre de jours depuis la PLUS RÉCENTE de la décision, d'un contact ou d'une note de suivi (une note remet
@@ -114,7 +112,7 @@ export const LIBELLES_ETAT_DISCUSSION = Object.freeze({ a_negocier: 'À négocie
 export const LIBELLES_FILTRE_ETAT = Object.freeze({ ...LIBELLES_ETAT_DISCUSSION, refusee: `${NEGOCIATION_TERMINEE} (sans nouveau prix)`, terminee: `${NEGOCIATION_TERMINEE} (remplacé)` });
 export const libelleEtatDiscussion = (etat) => LIBELLES_ETAT_DISCUSSION[etat] ?? (etat ? String(etat) : '');
 /** Le résultat noté (colonne `resultat` : obtenu | refuse) en mots. */
-export const LIBELLES_RESULTAT_DISCUSSION = Object.freeze({ obtenu: 'Accord obtenu', refuse: 'Le fournisseur refuse' });
+export const LIBELLES_RESULTAT_DISCUSSION = Object.freeze({ obtenu: 'Accord obtenu', refuse: 'Terminé sans nouveau prix' });
 /** Les trois mots des prix, écrits une seule fois. */
 export const MOTS = Object.freeze({ prixConvenu: 'Prix convenu', sommeRemboursee: 'Somme remboursée', prixReference: 'Prix de référence' });
 /**
@@ -133,7 +131,6 @@ export function etatDepuisNegociation(ligne) {
 export const TEXTES_MANQUANTS = Object.freeze({
   pasEncoreDeResultat: 'pas encore de résultat',
   termineeSansResultat: 'terminée sans résultat',
-  enRetard: `plus de ${JOURS_RETARD} jours sans résultat`,
   economiesSansAchat: 'pas d’achat sur la période : pas assez de données pour le calculer',
   economiesSansPrixMoyen: 'pas assez de données pour le calculer (prix moyen inconnu)',
   economiesMoyenZero: '0 € (le prix convenu n’est pas plus bas que le prix moyen d’avant)',

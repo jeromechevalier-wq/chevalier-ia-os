@@ -1,4 +1,4 @@
-// Écran « Articles » en page à vues : bouton « Vue », « Colonnes », vue « Négociations ». Base simulée (données inventées), ordinateur seulement.
+// Écran « Articles » en page à vues : bouton « Vue », « Colonnes », colonnes et filtres de négociation (la vue « Négociations » est retirée, N5). Base simulée (données inventées), ordinateur seulement.
 import { fileURLToPath } from 'node:url';
 import { readFile } from 'node:fs/promises';
 import { test, expect, connecter, ecrireDocument, jour } from './outils.js';
@@ -35,80 +35,94 @@ const lignes = (page) => page.locator('tr[data-article]').evaluateAll((l) => l.m
 
 test.beforeEach(({}, info) => { test.skip(info.project.name === 'telephone', 'ordinateur seulement'); });
 
-test('V1 le menu « Vue » : deux vues fournies, le nombre de la vue « Négociations », « Colonnes »', async ({ page }) => {
+/** Dans « Articles » : affiche les colonnes de négociation (masquées par défaut) par « Colonnes ». */
+async function montrerNegociation(page, colonnes = ['negociation', 'nouvelles', 'hausse']) {
+  await page.locator('[data-action="colonnes"]').click();
+  for (const c of colonnes) await page.locator(`.dialogue-colonnes input[data-colonne="${c}"]`).check();
+  await page.locator('.dialogue-colonnes').getByRole('button', { name: 'Appliquer' }).click();
+}
+/** Coche des cases du groupe « État de la négociation » de « Filtres » (par leur nom), puis « Appliquer ». */
+async function filtrerEtats(page, noms, { aRelancer = false } = {}) {
+  if (!(await page.locator('.tableau-articles th[data-colonne="negociation"]').count())) await montrerNegociation(page, ['negociation']); // le filtre d'état existe quand la colonne est affichée
+  await page.locator('[data-action="ouvrir-filtres"]').click();
+  const groupe = page.locator('.dialogue-filtres [data-groupe="negociation"]');
+  for (const n of noms) await groupe.getByLabel(n).check();
+  if (aRelancer) await page.locator('.dialogue-filtres').getByLabel('À relancer').check();
+  await page.getByRole('button', { name: 'Appliquer' }).click();
+}
+
+test('V1 N5-05 le menu « Vue » : une seule vue fournie « Articles » ; la vue « Négociations » n’existe plus ; « Colonnes » reste', async ({ page }) => {
   await ouvrir(page);
   await expect.poll(() => entetes(page)).toEqual(['article', 'fournisseur', 'prix', 'achete', 'poids', 'surcout', 'rapprochement']);
   await expect(page.locator('.compteur-liste')).toHaveText('7 articles · 3 à rapprocher · 2 suggestions IA à valider · 2 rapprochés');
   await expect(page.locator('[data-action="colonnes"]')).toBeEnabled();
   await page.locator('[data-action="ouvrir-vues"]').click();
-  await expect(page.locator('#menu-vues')).toContainText('Négociations');
-  await expect(page.locator('#menu-vues')).toContainText('3');
+  await expect(page.locator('#menu-vues')).toContainText('Articles');
+  await expect(page.locator('#menu-vues')).not.toContainText('Négociations');
   await capturer(page, 'V1-menu-vue');
 });
 
-test('V2 « Négociations » : ses colonnes, les trois statuts, le plus long silence d’abord, ni cases ni pastilles ; au retour, tout revient', async ({ page }) => {
+test('V2 N5-05 les colonnes « État de la négociation », « Sans nouvelles depuis » et « Hausse » de la vue « Articles » ; le plus long silence d’abord par tri', async ({ page }) => {
   await ouvrir(page);
-  await page.locator('tr[data-article="a5"] input[type="checkbox"]').check();
-  await choisirVue(page, 'Négociations');
-  await expect(page.getByRole('heading', { name: 'Négociations', level: 1 })).toBeVisible();
-  await expect.poll(() => entetes(page)).toEqual(['article', 'fournisseur', 'prix', 'negociation', 'nouvelles', 'hausse']);
-  await expect.poll(() => lignes(page)).toEqual(['a1', 'a4', 'a3']);
-  await expect(page.locator('[data-role="phrase-liste"]')).toContainText('3 articles · trié par Sans nouvelles depuis ↓ · vue : à décider, à négocier ou en négociation');
+  await montrerNegociation(page);
+  await expect.poll(() => entetes(page)).toEqual(expect.arrayContaining(['negociation', 'nouvelles', 'hausse']));
+  await expect(page.locator('.tableau-articles th[data-colonne="negociation"]')).toContainText('État de la négociation');
   await expect(page.locator('tr[data-article="a1"] [data-role="statut-article"]')).toHaveText('En négociation');
   await expect(page.locator('tr[data-article="a1"] [data-role="nouvelles-jours"]')).toHaveText('⚠ 37 jours · à relancer');
-  await expect(page.locator('tr[data-article="a4"] [data-role="nouvelles-jours"]')).toHaveText('⚠ 20 jours · à relancer'); // N2 : à relancer à partir de 7 jours
+  await expect(page.locator('tr[data-article="a4"] [data-role="nouvelles-jours"]')).toHaveText('⚠ 20 jours · à relancer'); // à relancer à partir de 7 jours
   await expect(page.locator('tr[data-article="a3"] [data-role="statut-article"]')).toHaveText('À décider');
-  await expect(page.locator('.tableau-articles input[type="checkbox"]')).toHaveCount(0);
-  await expect(page.locator('.barre-action-articles')).toBeHidden();
-  await expect(page.locator('.vues-et-poids')).toBeHidden();
-  await expect(page.locator('[data-action="exporter-articles"]')).toBeEnabled();
-  await expect(page.locator('[data-action="demander-suggestions"]')).toBeEnabled();
+  await expect(page.locator('tr[data-article]')).toHaveCount(7); // aucun filtre d'état : toute la liste
+  await page.locator('.tableau-articles [data-tri="nouvelles"]').click();
+  await expect(page.locator('.tableau-articles th[data-colonne="nouvelles"]')).toHaveAttribute('aria-sort', 'descending'); // le plus long silence d'abord
   await capturer(page, 'V2-negociations');
   await page.locator('tr[data-article="a3"] [data-role="sans-nouvelles"] button').click();
   await expect(page.getByText('Rien à relancer : aucune décision prise.')).toBeVisible();
   await capturer(page, 'V3-bulle');
-  await page.keyboard.press('Escape');
-  await choisirVue(page, 'Articles');
-  await expect(page.locator('tr[data-article]')).toHaveCount(7);
-  await expect(page.locator('tr[data-article="a5"] input[type="checkbox"]')).toBeChecked();
 });
 
-test('V4 la recherche reste d’une vue à l’autre ; « Terminé » se coche dans « Filtres »', async ({ page }) => {
+test('V4 N5-05 le filtre « État de la négociation » (À décider, À négocier, En négociation, Terminé) et « À relancer » à 7 jours ; la recherche se combine', async ({ page }) => {
   await ouvrir(page);
-  await page.getByRole('searchbox', { name: 'Rechercher un article' }).fill('vis');
-  await choisirVue(page, 'Négociations');
-  await expect.poll(() => lignes(page)).toEqual(['a4', 'a3']);
-  await page.getByRole('searchbox', { name: 'Rechercher un article' }).fill('');
+  await montrerNegociation(page, ['negociation']);
   await page.locator('[data-action="ouvrir-filtres"]').click();
   const groupe = page.locator('.dialogue-filtres [data-groupe="negociation"]');
-  await expect(groupe.locator('input:checked')).toHaveCount(3);
-  await groupe.getByLabel('Terminé').check();
+  await expect(groupe.getByLabel('À décider')).toBeVisible();
+  await expect(groupe.getByLabel('À négocier')).toBeVisible();
+  await expect(groupe.getByLabel('En négociation')).toBeVisible();
+  await expect(groupe.getByLabel('Terminé')).toBeVisible();
   await capturer(page, 'V4-filtres');
+  for (const n of ['À décider', 'À négocier', 'En négociation']) await groupe.getByLabel(n).check();
   await page.getByRole('button', { name: 'Appliquer' }).click();
-  await expect(page.locator('tr[data-article]')).toHaveCount(4);
-  await expect(page.locator('tr[data-article="a7"] [data-role="statut-article"]')).toHaveText('Terminé');
+  await expect.poll(() => lignes(page)).toEqual(expect.arrayContaining(['a1', 'a3', 'a4'])); // les groupes dont un article est en négociation
+  await expect.poll(() => lignes(page)).toHaveLength(4);
+  await page.locator('[data-action="ouvrir-filtres"]').click();
+  await page.locator('.dialogue-filtres').getByLabel('À relancer').check();
+  await page.getByRole('button', { name: 'Appliquer' }).click();
+  await expect.poll(() => lignes(page)).toEqual(expect.arrayContaining(['a1', 'a4']));
+  await expect.poll(() => lignes(page)).not.toContain('a3');
+  await page.getByRole('searchbox', { name: 'Rechercher un article' }).fill('vis');
+  await expect.poll(() => lignes(page)).toContain('a4');
 });
 
-test('V5 « Colonnes » d’une vue ne change pas l’autre ; « Rapprochés » garde les colonnes choisies', async ({ page }) => {
+test('V5 « Colonnes » de la vue « Articles » : le choix se garde ; « Rapprochés » garde les colonnes choisies', async ({ page }) => {
   await ouvrir(page);
-  await choisirVue(page, 'Négociations');
   await page.locator('[data-action="colonnes"]').click();
-  await page.locator('.dialogue-colonnes input[data-colonne="rapprochement"]').check();
-  await page.locator('.dialogue-colonnes input[data-colonne="prix"]').uncheck();
+  await page.locator('.dialogue-colonnes input[data-colonne="rapprochement"]').uncheck();
+  await page.locator('.dialogue-colonnes input[data-colonne="negociation"]').check();
   await capturer(page, 'V5-colonnes');
   await page.getByRole('button', { name: 'Appliquer' }).click();
-  await expect.poll(() => entetes(page)).toEqual(['article', 'fournisseur', 'negociation', 'nouvelles', 'hausse', 'rapprochement']);
-  await choisirVue(page, 'Articles');
-  await expect.poll(() => entetes(page)).toEqual(['article', 'fournisseur', 'prix', 'achete', 'poids', 'surcout', 'rapprochement']);
+  await expect.poll(() => entetes(page)).toEqual(expect.arrayContaining(['negociation']));
+  await expect.poll(() => entetes(page)).not.toContain('rapprochement');
   await page.locator('[data-filtre="valide"]').click();
   await expect(page.locator('[data-action="colonnes"]')).toBeEnabled();
-  await expect.poll(() => entetes(page)).toEqual(['article', 'fournisseur', 'prix', 'achete', 'poids', 'surcout', 'rapprochement']);
+  await expect.poll(() => entetes(page)).toContain('negociation');
   await capturer(page, 'V6-rapproches');
 });
 
-test('V7 « Enregistrer comme nouvelle vue » : elle part des colonnes affichées et revient par « Mes vues »', async ({ page }) => {
+test('V7 « Enregistrer comme nouvelle vue » : elle part des colonnes et filtres affichés (dont l’état de négociation) et revient par « Mes vues »', async ({ page }) => {
   await ouvrir(page);
-  await choisirVue(page, 'Négociations');
+  await montrerNegociation(page);
+  await filtrerEtats(page, ['À décider', 'À négocier', 'En négociation']);
+  await expect.poll(() => lignes(page)).toHaveLength(4);
   await page.locator('[data-action="ouvrir-vues"]').click();
   await page.locator('[data-action="enregistrer-vue"]').click();
   await page.locator('[data-role="nom-vue"]').fill('Mes relances');
@@ -117,30 +131,31 @@ test('V7 « Enregistrer comme nouvelle vue » : elle part des colonnes affichée
   await choisirVue(page, 'Articles');
   await expect(page.locator('tr[data-article]')).toHaveCount(7);
   await choisirVue(page, 'Mes relances');
-  await expect.poll(() => entetes(page)).toEqual(['article', 'fournisseur', 'prix', 'negociation', 'nouvelles', 'hausse']);
-  await expect(page.locator('tr[data-article]')).toHaveCount(3);
+  await expect.poll(() => entetes(page)).toEqual(expect.arrayContaining(['negociation', 'nouvelles']));
+  await expect(page.locator('tr[data-article]')).toHaveCount(4);
 });
 
-test('V8 aucune négociation : « 0 ✓ » et le retour à tous les articles', async ({ page }) => {
+test('V8 aucun article ne correspond au filtre d’état : la phrase vide et le retour à tous les articles', async ({ page }) => {
   await ouvrir(page, { tables: { ...AVEC_NEGOCIATIONS(), v_negociations: [], v_discussions: [], v_hausses_a_traiter: [] } });
-  await choisirVue(page, 'Négociations');
-  await expect(page.locator('[data-role="phrase-liste"]')).toContainText('Aucune négociation en cours.');
+  await filtrerEtats(page, ['En négociation']);
+  await expect(page.getByText('Aucun article ne correspond à ta recherche ou à tes filtres.')).toBeVisible();
   await capturer(page, 'V8-vide');
-  await page.locator('[data-action="voir-tous-les-articles"]').click();
+  await page.getByRole('button', { name: 'Voir toutes les lignes' }).click();
   await expect(page.locator('tr[data-article]')).toHaveCount(7);
 });
 
-test('V9 négociations illisibles : la phrase et « Réessayer » ; la vue « Articles » reste entière', async ({ page }) => {
+test('V9 négociations illisibles : « Le filtre d’état n’est pas appliqué. » et « Réessayer » ; la vue « Articles » reste entière', async ({ page }) => {
   test.info().annotations.push({ type: 'erreurs-reseau-attendues', description: 'la base simulée répond une erreur exprès' });
   await ouvrir(page, { pannes: ['v_negociations'] });
   await expect(page.locator('tr[data-article]')).toHaveCount(7);
-  await choisirVue(page, 'Négociations');
+  await filtrerEtats(page, ['Terminé']);
   await expect(page.locator('[data-role="negociations-panne"]')).toContainText('les négociations n’ont pas pu être lues');
-  await expect(page.locator('tr[data-article]')).toHaveCount(0);
+  await expect(page.locator('[data-role="negociations-panne"]')).toContainText('Le filtre d’état n’est pas appliqué.');
+  await expect(page.locator('tr[data-article]')).toHaveCount(7);
   await capturer(page, 'V9-illisible');
   await page.evaluate(() => window.__corrigerPannes());
   await page.locator('[data-action="reessayer-negociations"]').click();
-  await expect(page.locator('tr[data-article]')).toHaveCount(3);
+  await expect(page.locator('tr[data-article]')).toHaveCount(1);
 });
 
 /** Dans « Articles » : affiche la colonne « État » puis coche « Terminé » dans « Filtres ». */
@@ -188,19 +203,17 @@ for (const [cas, options, texte] of [
   });
 }
 
-test('V12 quitter une de mes vues remet le tri de la vue fournie choisie', async ({ page }) => {
+test('V12 quitter une de mes vues remet le tri de la vue fournie', async ({ page }) => {
   await ouvrir(page);
-  await choisirVue(page, 'Négociations');
   await page.locator('.tableau-articles thead th[data-colonne="fournisseur"] button').first().click();
   await page.locator('[data-action="ouvrir-vues"]').click();
   await page.locator('[data-action="enregistrer-vue"]').click();
   await page.locator('[data-role="nom-vue"]').fill('Par fournisseur');
   await page.getByRole('button', { name: 'Enregistrer' }).click();
   await expect(page.getByRole('heading', { name: 'Par fournisseur', level: 1 })).toBeVisible();
-  const phrase = page.locator('[data-role="phrase-liste"]');
-  await expect(phrase).toContainText('trié par Fournisseur');
-  await choisirVue(page, 'Négociations');
-  await expect(phrase).toContainText('trié par Sans nouvelles depuis ↓');
+  await expect(page.locator('.tableau-articles th[data-colonne="fournisseur"]')).toHaveAttribute('aria-sort', /ascending|descending/);
+  await choisirVue(page, 'Articles');
+  await expect(page.locator('.tableau-articles th[data-colonne="fournisseur"]')).not.toHaveAttribute('aria-sort', /ascending|descending/);
 });
 
 // « Avoir envisageable » (PR 4) : le montant est lu dans la base (v_avoirs_envisageables, rang 1), jamais calculé à l'écran.
@@ -209,23 +222,23 @@ const caseAvoir = (page, id) => page.locator(`tr[data-article="${id}"] [data-rol
 const bulleAvoir = (page, id) => caseAvoir(page, id).locator('[data-role="donnee-manquante"] [role="tooltip"]');
 /** « Avoir envisageable » est masquée par défaut : on la remet par « Colonnes ». */
 async function montrerAvoir(page) {
-  await expect.poll(() => entetes(page)).toEqual(['article', 'fournisseur', 'prix', 'negociation', 'nouvelles', 'hausse']);
   await page.locator('[data-action="colonnes"]').click();
+  await page.locator('.dialogue-colonnes input[data-colonne="negociation"]').check();
   await page.locator('.dialogue-colonnes input[data-colonne="avoir"]').check();
   await page.locator('.dialogue-colonnes').getByRole('button', { name: 'Appliquer' }).click();
 }
 
-test('AVL-1 « Avoir envisageable » dans « Négociations » : le montant lu ; « À décider » = « – ⓘ » ; tri par l’en-tête ; absente de la vue « Articles » ; export', async ({ page }) => {
+test('AVL-1 « Avoir envisageable » dans « Articles » (colonne à afficher) : le montant lu ; « À décider » = « – ⓘ » ; tri par l’en-tête ; export', async ({ page }) => {
   await ouvrir(page, { tables: { ...AVEC_NEGOCIATIONS(), v_avoirs_envisageables: [avoirLu('d1', 'a1', 100), avoirLu('d2', 'a4', 250)] } });
   await expect(page.locator('.tableau-articles th[data-colonne="avoir"]')).toHaveCount(0);
-  await choisirVue(page, 'Négociations');
   await montrerAvoir(page);
+  await filtrerEtats(page, ['À décider', 'À négocier', 'En négociation']);
   await expect(caseAvoir(page, 'a1')).toHaveText(/^100\s€$/);
   await expect(caseAvoir(page, 'a4')).toHaveText(/^250\s€$/);
   await expect(bulleAvoir(page, 'a3')).toHaveText('Rien à calculer : aucune décision de négocier n’a été prise.');
   await capturer(page, 'AVL-1-articles');
   await page.locator('.tableau-articles [data-tri="avoir"]').click();
-  await expect.poll(() => lignes(page)).toEqual(['a4', 'a1', 'a3']);
+  await expect(page.locator('.tableau-articles th[data-colonne="avoir"]')).toHaveAttribute('aria-sort', 'descending');
   const [fichier] = await Promise.all([page.waitForEvent('download'), page.locator('[data-action="exporter-articles"]').click()]);
   const texte = (await readFile(await fichier.path())).toString('utf8');
   expect(texte.split('\r\n')[0].endsWith(';Avoir envisageable (€);Remarque avoir')).toBe(true);
@@ -235,13 +248,13 @@ test('AVL-1 « Avoir envisageable » dans « Négociations » : le montant lu ; 
 test('AVL-2 base sans le calcul : « – ⓘ » sur chaque négociation, la liste reste entière', async ({ page }) => {
   test.info().annotations.push({ type: 'erreurs-reseau-attendues', description: 'la base simulée n’a pas la vue' });
   await ouvrir(page);
-  await choisirVue(page, 'Négociations');
   await montrerAvoir(page);
+  await filtrerEtats(page, ['À décider', 'À négocier', 'En négociation']);
   await expect(bulleAvoir(page, 'a1')).toHaveText('Ce calcul n’est pas encore disponible dans cet espace.');
-  await expect(page.locator('tr[data-article]')).toHaveCount(3);
+  await expect(page.locator('tr[data-article]')).toHaveCount(4);
 });
 
-test('HA-1 « Hausse sur un an » dans « Négociations » : visible par défaut, (110 − 100) × 10 = 100 €, triable et exportée', async ({ page }) => {
+test('HA-1 « Hausse sur un an » dans « Articles » (colonne à afficher) : (110 − 100) × 10 = 100 €, triable et exportée', async ({ page }) => {
   const prix = (article_fournisseur_id) => ({ article_fournisseur_id, en_hausse: true, a_traiter: true, nb_dates: 2, prix_premier: 100, prix_dernier: 110 });
   const tables = AVEC_NEGOCIATIONS();
   tables.v_hausses_etat = ['a1', 'a3', 'a4'].map(prix);
@@ -249,7 +262,8 @@ test('HA-1 « Hausse sur un an » dans « Négociations » : visible par défaut
   tables.v_negociations = tables.v_negociations.map((n) => ({ ...n, quantite_an: 10 }));
   tables.v_td_prix_lignes = [{ date_prix: '2024-01-15' }];
   await ouvrir(page, { tables });
-  await choisirVue(page, 'Négociations');
+  await montrerNegociation(page, ['negociation', 'hausse']);
+  await filtrerEtats(page, ['À décider', 'À négocier', 'En négociation']);
   const hausse = page.locator('tr[data-article="a1"] [data-role="hausse-liste-article"]');
   await expect(hausse).toHaveText(/^≈ 100\s€$/);
   await capturer(page, 'HA-1-articles');
