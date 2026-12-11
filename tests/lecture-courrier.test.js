@@ -44,7 +44,7 @@ describe('PR 7b : l\'action de l\'écran', () => {
     const s = serviceInterdit();
     assert.deepEqual(s.actions, [ACTION]);
     assert.deepEqual(ACTIONS_LECTURE, [ACTION]);
-    for (const voie of ['n8n', 'assistant', 'assistant_claude', 'assistant_chatgpt', 'robot_courrier', 'robot_lecture', undefined]) {
+    for (const voie of ['n8n', 'assistant', 'assistant_claude', 'assistant_chatgpt', 'robot_courrier', 'robot_lecture', 'routine', undefined]) {
       await assert.rejects(s.executer({ voie, email: 'jerome@exemple.test' }, { action: ACTION, fiche_id: FICHE }), (e) => e.statut === 403 && e.code === 'voie_refusee', `voie ${voie}`);
     }
     const ecran = { voie: 'navigateur', email: 'lea@exemple.test' };

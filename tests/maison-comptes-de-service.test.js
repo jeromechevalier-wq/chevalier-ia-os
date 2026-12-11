@@ -17,6 +17,8 @@ const AVANT_OS = Object.freeze({
   achatsLireFacturesCourrier: "porte-serveur@chevalier-ia-os.iam.gserviceaccount.com", // ajoutée le 03/12/2026 (Courrier PR 7b : lecture planifiée des factures), compte déjà existant
   automatisationsAdmin: "automatisations-serveur@chevalier-ia-os.iam.gserviceaccount.com",
   courrierReleve: "porte-serveur@chevalier-ia-os.iam.gserviceaccount.com", // ajoutée le 07/12/2026 (Courrier PR 5 : relève des boîtes), compte déjà existant
+  pontTresorerieRoutine: "porte-serveur@chevalier-ia-os.iam.gserviceaccount.com", // ajoutée le 11/12/2026 (Trésorerie PR 2 : pont des Achats), compte déjà existant
+  pontTresorerieControle: "porte-serveur@chevalier-ia-os.iam.gserviceaccount.com", // ajoutée le 11/12/2026 (Trésorerie PR 2 : contrôle de nuit), compte déjà existant
   automatisationsDecider: "porte-serveur@chevalier-ia-os.iam.gserviceaccount.com",
   automatisationsInterneHoraire: "automatisations-serveur@chevalier-ia-os.iam.gserviceaccount.com",
   automatisationsRenommer: "porte-serveur@chevalier-ia-os.iam.gserviceaccount.com",

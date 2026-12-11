@@ -1,0 +1,138 @@
+#!/usr/bin/env node
+// Joue le VRAI pont des Achats vers la Trésorerie (functions/src/base/pont-tresorerie.js, PR 2, migration 083) devant un PostgreSQL 17 JETABLE où le plan (outils/base/migrations, 083 comprise)
+// est installé. Lancé à part, comme tester-lecture.mjs :   node outils/base/tester-pont.mjs
+// Ce qu'il prouve avec DEUX connexions réelles (pas des doubles) : la course de deux ajouts de la même facture (une ligne, une échéance, une ligne d'historique, aucune erreur), un passage complet
+// du service, la sortie en une requête sans jour J, et le contrôle de nuit joué en lecture seule (set_config permis, lecture sous la règle restrictive, rien d'écrit).
+// Données INVENTÉES. Mêmes prudences que tester-porte.mjs : refuse PGHOST / DATABASE_URL, prise locale seulement, arrêt par « pg_ctl stop -D », effacement du seul dossier temporaire créé.
+import assert from 'node:assert/strict';
+import { spawnSync } from 'node:child_process';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import { createRequire } from 'node:module';
+import { fileURLToPath, pathToFileURL } from 'node:url';
+
+if (process.env.PGHOST || process.env.PGHOSTADDR || process.env.DATABASE_URL) {
+  console.error('Refus : PGHOST, PGHOSTADDR ou DATABASE_URL est défini. Ce script ne joue que sur une base jetable : retire ces variables.');
+  process.exit(2);
+}
+const RACINE_DEPOT = path.join(path.dirname(fileURLToPath(import.meta.url)), '..', '..');
+const BIN = process.env.PG_BIN || path.join(os.homedir(), 'Applications/Postgres.app/Contents/Versions/17/bin');
+for (const n of ['initdb', 'pg_ctl', 'psql']) if (!fs.existsSync(path.join(BIN, n))) { console.error(`Introuvable : ${path.join(BIN, n)}`); process.exit(2); }
+const ENV = { PATH: process.env.PATH || '/usr/bin:/bin', HOME: os.homedir(), TMPDIR: os.tmpdir(), LC_ALL: 'C' };
+const lancer = (n, a, entree) => spawnSync(path.join(BIN, n), a, { encoding: 'utf8', env: ENV, ...(entree ? { input: entree } : {}) });
+
+const racine = fs.mkdtempSync(path.join(os.tmpdir(), 'pp-'));
+const D = path.join(racine, 'd');
+const port = 55001 + Math.floor(Math.random() * 4900);
+let demarre = false;
+let echecs = 0;
+const verifier = async (nom, fn) => { try { await fn(); console.log(`ok   ${nom}`); } catch (e) { echecs += 1; console.log(`ÉCHEC ${nom} : ${e.message}`); } };
+
+try {
+  let r = lancer('initdb', ['-D', D, '-U', 'plan_admin', '--auth=trust', '-E', 'UTF8', '--locale=C', '--no-instructions']);
+  if (r.status) throw new Error(r.stderr);
+  r = lancer('pg_ctl', ['start', '-D', D, '-w', '-l', path.join(racine, 'log'), '-o', `-k "${racine}" -p ${port} -c listen_addresses='' -c fsync=off`]);
+  if (r.status) throw new Error(r.stderr);
+  demarre = true;
+  const psql = (base, args, entree) => lancer('psql', ['-X', '-q', '-v', 'ON_ERROR_STOP=1', '-h', racine, '-p', String(port), '-U', 'plan_admin', '-d', base, ...args], entree);
+  r = psql('postgres', ['-c', 'create database plan']);
+  if (r.status) throw new Error(r.stderr);
+  const dossier = path.join(RACINE_DEPOT, 'outils/base/migrations');
+  for (const f of fs.readdirSync(dossier).filter((x) => x.endsWith('.sql')).sort()) {
+    r = psql('plan', ['-f', path.join(dossier, f)]);
+    if (r.status) throw new Error(`${f} : ${r.stderr}`);
+  }
+  r = psql('plan', ['-c', 'create role porte_fn login noinherit in role porte']);
+  if (r.status) throw new Error(r.stderr);
+  r = psql('plan', ['-c', "select public.preparer_espace('esp-a'); select public.preparer_espace('esp-b')"]);
+  if (r.status) throw new Error(r.stderr);
+  const admin = (sql) => { const x = psql('plan', ['-At'], sql); if (x.status) throw new Error(x.stderr); return x.stdout.trim().split('\n').pop(); };
+
+  // Données inventées : alice dans la liste de l'espace a ; trois factures arrivées « maintenant » ; le jour J est posé par la fonction de l'écran (alice, voie écran).
+  admin(`select set_config('app.espace_id', 'esp-a', false), set_config('app.utilisateur', 'migration', false);
+    insert into public.tresorerie_acces (utilisateur) values ('alice@exemple.test');
+    select set_config('app.utilisateur', 'n8n', false);
+    set role robot_reflets;
+    insert into public.factures (fournisseur, numero, date_facture, montant_ht, montant_tva, montant_ttc, type_document, extraction)
+      select 'Fournisseur A', 'FA-' || n, date '2026-11-02', 100, 0, 100, 'facture', jsonb_build_object('numero', 'FA-' || n, 'echeance', '2027-01-15', 'fournisseur', jsonb_build_object('siren', (select v from (select '7400001' || lpad(i::text, 2, '0') as v from generate_series(0, 99) i) x where public.luhn_valide(v) limit 1))) from generate_series(1, 3) n;`);
+  r = psql('plan', ['-At'], `set role porte; select set_config('app.espace_id', 'esp-a', false), set_config('app.utilisateur', 'alice@exemple.test', false), set_config('app.par_ou', 'ecran', false);
+    select public.tresorerie_regler_depart((now() at time zone 'Europe/Paris')::date)`);
+  if (r.status) throw new Error(r.stderr);
+
+  const require = createRequire(path.join(RACINE_DEPOT, 'functions/package.json'));
+  const pg = require('pg');
+  const { creerTypes } = await import(pathToFileURL(path.join(RACINE_DEPOT, 'functions/src/pilotage/postgres.js')));
+  const pb = await import(pathToFileURL(path.join(RACINE_DEPOT, 'functions/src/base/porte-base.js')));
+  const pt = await import(pathToFileURL(path.join(RACINE_DEPOT, 'functions/src/base/pont-tresorerie.js')));
+  const pool = new pg.Pool({ host: racine, port, user: 'porte_fn', database: 'plan', max: 6, types: creerTypes(pg.types) });
+  const ouvrir = async () => { const c = await pool.connect(); return { interroger: (s, v) => (v?.length ? c.query(s, v) : c.query(s)), liberer: (x) => c.release(x ? true : undefined) }; };
+  let espace = 'esp-a';
+  const configuration = async () => pb.validerConfiguration(JSON.stringify({ instance: 'projet-essai:europe-west9:base', base: 'plan', utilisateur: 'porte_fn', mot_de_passe: 'x', espace, bucket: 'reserve-essai', cle_liens: 'k'.repeat(48), origines: ['https://exemple.test'] }));
+  const journal = [];
+  const service = () => pt.creerServicePont({ lireConfiguration: configuration, ouvrirConnexion: ouvrir, journal: (e) => journal.push(e) });
+  const compter = (sql) => Number(admin(`select set_config('app.espace_id', 'esp-a', false), set_config('app.utilisateur', 'migration', false); ${sql}`));
+
+  await verifier('course : deux connexions réelles ajoutent la MÊME facture en même temps : une ligne, une échéance, une ligne d\'historique, aucune erreur, un seul « fait »', async () => {
+    const acces = pb.creerAccesBase({ ouvrirConnexion: ouvrir });
+    const cfg = await configuration();
+    const f = admin(`select set_config('app.espace_id', 'esp-a', false), set_config('app.utilisateur', 'migration', false); select id from public.factures_identite order by cree_le limit 1`);
+    const ROBOT = { voie: 'routine', utilisateur: pb.UTILISATEUR_ROUTINE };
+    const tour = () => acces.dansTransaction(cfg, ROBOT, false, async (cx) => (await cx.interroger('select public.tresorerie_pont_ajouter($1::uuid) as r', [f])).rows[0].r);
+    const rendus = await Promise.all([tour(), tour(), tour()]);
+    assert.equal(rendus.filter((x) => x.fait).length, 1, 'un seul ajout fait');
+    assert.equal(rendus.filter((x) => x.existait).length, 2, 'les deux autres disent « existait »');
+    assert.equal(compter(`select count(*) from public.tresorerie_lignes where facture_id = '${f}'`), 1);
+    assert.equal(compter(`select count(*) from public.tresorerie_echeances e join public.tresorerie_lignes l on l.id = e.ligne_id where l.facture_id = '${f}'`), 1);
+    assert.equal(compter(`select count(*) from public.tresorerie_historique h join public.tresorerie_lignes l on l.id = h.ligne_id where l.facture_id = '${f}' and h.action = 'creer_ligne'`), 1);
+  });
+
+  await verifier('un passage complet du service ajoute les deux autres factures et pose les dates lues ; rejoué, il ne fait rien', async () => {
+    const s = service();
+    const b = await s.passage();
+    assert.equal(b.erreurs, 0);
+    assert.equal(b.ajoutees, 2);
+    assert.equal(compter('select count(*) from public.tresorerie_lignes'), 3);
+    const b2 = await s.passage();
+    assert.deepEqual([b2.ajoutees, b2.retirees, b2.remises, b2.datees, b2.erreurs], [0, 0, 0, 0, 0]);
+    assert.equal(journal.at(-1).severity, 'INFO');
+  });
+
+  await verifier('l\'espace b n\'a pas de jour J : une passe sort en une requête, sans erreur, sans rien écrire', async () => {
+    espace = 'esp-b';
+    const avant = journal.length;
+    const b = await service().passage();
+    assert.equal(b.rien, 'jour_j_non_regle');
+    assert.equal(journal.at(-1).severity, 'INFO');
+    assert.ok(journal.length > avant);
+    espace = 'esp-a';
+  });
+
+  await verifier('le contrôle de nuit : lecture seule réelle (set_config puis lecture sous la règle restrictive), sans écart, une ligne de journal INFO', async () => {
+    const lignes = compter('select count(*) from public.tresorerie_lignes');
+    const histo = compter('select count(*) from public.tresorerie_historique');
+    const r2 = await service().controleDeNuit({ reparer: async () => ({}) });
+    assert.equal(r2.ecart, false, JSON.stringify(r2));
+    assert.equal(r2.controle.jour_j, true);
+    assert.equal(journal.at(-1).severity, 'INFO');
+    assert.equal(compter('select count(*) from public.tresorerie_lignes'), lignes);
+    assert.equal(compter('select count(*) from public.tresorerie_historique'), histo);
+  });
+
+  await verifier('une écriture tentée en lecture seule par la routine est refusée par la base', async () => {
+    const acces = pb.creerAccesBase({ ouvrirConnexion: ouvrir });
+    const cfg = await configuration();
+    await assert.rejects(acces.dansTransaction(cfg, { voie: 'routine', utilisateur: pb.UTILISATEUR_ROUTINE }, true, async (cx) => cx.interroger('select public.tresorerie_pont_dater(gen_random_uuid())')),
+      (e) => e.code === '25006' || /read-only|lecture seule/i.test(String(e.message)));
+  });
+
+  await pool.end();
+} catch (e) {
+  echecs += 1;
+  console.error(e.stack || e.message);
+} finally {
+  if (demarre) lancer('pg_ctl', ['stop', '-D', D, '-m', 'fast', '-w']);
+  fs.rmSync(racine, { recursive: true, force: true });
+}
+if (echecs) { console.error(`${echecs} échec(s).`); process.exit(1); }
+console.log('Tout est vert.');

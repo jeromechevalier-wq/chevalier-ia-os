@@ -61,9 +61,9 @@ begin
               and exists (select 1 from pg_policy p where p.polrelid = c.oid and p.polname = 'espace_courant' and p.polcmd = '*'
                              and pg_get_expr(p.polqual, p.polrelid) = '(espace_id = espace_courant())'
                              and pg_get_expr(p.polwithcheck, p.polrelid) = '(espace_id = espace_courant())')
-              -- Une seule règle par table, sauf EXCEPTION NOMMÉE (082) : les six tables de données de la trésorerie en ont exactement deux, la règle de l'espace (ci-dessus,
+              -- Une seule règle par table, sauf EXCEPTION NOMMÉE (082) : les sept tables de données de la trésorerie (083 : tresorerie_reglages en plus) en ont exactement deux, la règle de l'espace (ci-dessus,
               -- inchangée) et une règle RESTRICTIVE « tresorerie_acces_ouvert » dont toute la condition est l'appel de la fonction du même nom.
-              and (case when c.relname in ('tresorerie_societes', 'tresorerie_repetitions', 'tresorerie_lignes', 'tresorerie_echeances', 'tresorerie_soldes', 'tresorerie_historique')
+              and (case when c.relname in ('tresorerie_societes', 'tresorerie_repetitions', 'tresorerie_lignes', 'tresorerie_echeances', 'tresorerie_soldes', 'tresorerie_historique', 'tresorerie_reglages')
                         then (select count(*) from pg_policy p where p.polrelid = c.oid) = 2
                              and exists (select 1 from pg_policy p where p.polrelid = c.oid and p.polname = 'tresorerie_acces_ouvert' and not p.polpermissive and p.polcmd = '*'
                                             and pg_get_expr(p.polqual, p.polrelid) = 'tresorerie_acces_ouvert()'
@@ -409,6 +409,7 @@ select pg_temp.entrer(null, null);
 \ir ../migrations/079_appel_negociation.sql
 \ir ../migrations/080_ibans_arrivee.sql
 \ir ../migrations/082_tresorerie.sql
+\ir ../migrations/083_tresorerie_pont.sql
 \ir aides.inc
 select pg_temp.e1('après le retour arrière puis l''installation');
 do $$
