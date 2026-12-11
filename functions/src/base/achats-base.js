@@ -48,6 +48,12 @@ export const MESSAGE_REFUS_BASE = 'La base a refusé la demande.';
 export const MESSAGE_A_NEGOCIER_PAS_INSTALLE = 'Ce geste n’est pas encore installé dans la base de cette maison (la mise à jour « À négocier » n’est pas encore faite).';
 /** 053 : la base de cette maison n'a pas encore la note de suivi (la note seule, sans résultat). */
 export const MESSAGE_SUIVI_PAS_INSTALLE = 'La note seule n’est pas encore installée dans la base de cette maison.';
+/** 079 : la base de cette maison n'a pas encore « noter un appel » ni « Annuler » un contact. */
+export const MESSAGE_APPEL_PAS_INSTALLE = 'La note d’appel n’est pas encore installée dans la base de cette maison.';
+/** 079 (décision de Jérôme du 11/12/2026) : plus de refus noté ; le dernier prix facturé se note s'il ne baisse pas. La base garde « refuse » pour les anciennes données. */
+export const MESSAGE_REFUS_RETIRE = 'Il n’y a plus de refus : note le prix que tu vas payer (le dernier prix facturé s’il ne baisse pas).';
+/** 079 : un appel sans note ni prix. */
+export const MESSAGE_APPEL_VIDE = 'Écris une note ou un prix avant d’enregistrer.';
 export const MESSAGE_SOMME_PAS_INSTALLEE = 'La somme remboursée n’est pas encore installée dans la base de cette maison : note le résultat sans cette somme.';
 export const MESSAGE_ACCES_BASE = 'Accès refusé par la base.';
 export const MESSAGE_A_VALIDER = 'Une facture « à valider » ne s\'archive pas : accepte-la ou refuse-la d\'abord.';
@@ -419,6 +425,8 @@ const DEFINITIONS = Object.freeze({
     // 052 : la somme remboursée est facultative et n'est passée à la base QUE si elle est donnée : une base sans 052 ne connaît pas cet argument (« argument_inconnu »).
     args: (d) => ({ p_decision_id: d.decision_id, p_resultat: d.resultat, p_prix_obtenu: d.prix_obtenu ?? null, p_date_fin: d.date_fin ?? null, p_note: d.note ?? null,
       ...(d.somme_remboursee === undefined || d.somme_remboursee === null ? {} : { p_somme_remboursee: d.somme_remboursee }) }),
+    // 079 (décision de Jérôme du 11/12/2026) : AUCUN refus. La clé `resultat` reste (l'écran envoie « obtenu ») ; « refuse » est refusé ici, sur toutes les voies, avant la base.
+    controle: (d) => (d.resultat === 'refuse' ? { statut: 409, code: 'refus_retire', message: MESSAGE_REFUS_RETIRE } : null),
   }),
   // 052 (« À négocier ») : mettre une ligne de facture à négocier. La demande dit le prix facturé que la personne a VU (prix_facture de v_lignes_prix_reference) :
   // la base refuse s'il a changé (prix_change) ou si la ligne n'est plus au-dessus du prix de référence (pas_de_depassement). Marche quel que soit le genre du prix
@@ -477,6 +485,29 @@ const DEFINITIONS = Object.freeze({
   }),
   // 074 et 075 (M16) : corriger ce qui a été lu. Voies, formes et réponses : base/achats-correction.js.
   ...DEFINITIONS_CORRECTION,
+  // 079 (N2, 11/12/2026) : « noter un appel » pour tout un fournisseur : UNE note recopiée sur chaque négociation ouverte, un prix facultatif par article (il ferme la
+  // négociation de cet article, même plus cher que le dernier payé : jamais refusé pour cela). L'identifiant d'appel est fait par la BASE. Une personne seulement, jamais n8n.
+  // Ni note ni prix : refus 400 avant la base. Réponse en LISTE BLANCHE (reponseAppel).
+  noter_appel_fournisseur: Object.freeze({
+    fonction: 'noter_appel_fournisseur', personne: true, rendAppel: true, pasInstalle: MESSAGE_APPEL_PAS_INSTALLE,
+    cles: Object.freeze({ fournisseur_id: 'uuid', note: 'note?', prix: 'prix_articles?' }),
+    controle: (d) => ((typeof d.note !== 'string' || !d.note.trim()) && !(Array.isArray(d.prix) && d.prix.length)
+      ? { statut: 400, code: 'appel_vide', message: MESSAGE_APPEL_VIDE } : null),
+    args: (d) => ({ p_fournisseur_id: d.fournisseur_id, p_note: typeof d.note === 'string' ? d.note : null,
+      p_prix: Array.isArray(d.prix) ? d.prix.map((x) => ({ decision_id: x.decision_id, prix: x.prix })) : null }),
+  }),
+  // 079 : « message copié » : le contact de plusieurs articles d'un coup, sous un même identifiant d'appel (rendu ; vide si rien n'a été écrit : double clic du même jour).
+  noter_contacts_groupes: Object.freeze({
+    fonction: 'noter_contacts_groupes', personne: true, rend: 'appel_id', pasInstalle: MESSAGE_APPEL_PAS_INSTALLE,
+    cles: Object.freeze({ decision_ids: 'uuids' }),
+    args: (d) => ({ p_decision_ids: d.decision_ids }),
+  }),
+  // 079 : « Annuler » le dernier contact (même personne, même jour, rien noté depuis), pour tous les articles donnés, tout ou rien. Rien de rendu.
+  annuler_contacts_groupes: Object.freeze({
+    fonction: 'annuler_contacts_groupes', personne: true, pasInstalle: MESSAGE_APPEL_PAS_INSTALLE,
+    cles: Object.freeze({ decision_ids: 'uuids' }),
+    args: (d) => ({ p_decision_ids: d.decision_ids }),
+  }),
 });
 /** 044 : les périodes possibles des Achats, en mois (liste fermée de la base, liste_periodes_mois()). */
 export const PERIODES_ACHATS = Object.freeze([12, 24]);
@@ -550,6 +581,10 @@ const valeurPermise = (sorte, v) => {
   if (sorte === 'nom_champ') return typeof v === 'string' && /^[a-z][a-z_]{0,39}$/.test(v);
   if (sorte === 'nom_champ?') return v === undefined || v === null || valeurPermise('nom_champ', v);
   if (sorte === 'valeur_corrigee') return v === null || (typeof v === 'string' && v.length <= 1000) || (typeof v === 'number' && Number.isFinite(v));
+  // 079 : les prix d'un appel : absents, null, ou 0 à 200 objets simples exactement { decision_id (uuid), prix (sorte 'prix') }, sans doublon de decision_id.
+  if (sorte === 'prix_articles?') return v === undefined || v === null || (Array.isArray(v) && v.length <= 200
+    && v.every((x) => objetSimple(x) && Object.keys(x).length === 2 && valeurPermise('uuid', x.decision_id) && valeurPermise('prix', x.prix))
+    && new Set(v.map((x) => x.decision_id.toLowerCase())).size === v.length);
   if (sorte === 'raisons?') return v === undefined || v === null || (Array.isArray(v) && v.length >= 1 && v.length <= RAISONS_ALERTE.length
     && new Set(v).size === v.length && v.every((r) => RAISONS_ALERTE.includes(r)));
   return false;
@@ -569,6 +604,7 @@ export const ACTIONS_ACHATSBASE_A_BLANC = Object.freeze([
   'decider_hausse', 'noter_resultat_decision', 'mettre_a_negocier_ligne', 'noter_contact_decision', 'noter_suivi_decision', 'contester_prix_ligne',
   'noter_resultat_contestation', 'accepter_prix_ligne', 'regler_periode_achats', 'regler_lecture_factures_moteur',
   'corriger_champ', 'corriger_ligne', 'ajouter_ligne', 'revenir_valeur_lue', 'lignes_semblables',
+  'noter_appel_fournisseur', 'noter_contacts_groupes', 'annuler_contacts_groupes', // 079 (N2)
 ]);
 /** Refusées à blanc : l'annuaire officiel est un service EXTÉRIEUR, sans base (rien à annuler, et un essai ne doit rien envoyer dehors). */
 export const ACTIONS_ACHATSBASE_REFUSEES_A_BLANC = Object.freeze(['chercher_entreprise']);
@@ -694,6 +730,34 @@ const DETAILS_PAR_ACTION = Object.freeze({
     pas_de_depassement: [409, 'Cette ligne n’est plus au-dessus du prix de référence : recharge la page.'],
     prix_change: [409, 'Le prix de la facture a changé depuis l’affichage : recharge la page.'],
   }),
+  // 079 (N2) : noter un appel, « message copié » pour plusieurs articles, « Annuler » un contact.
+  noter_appel_fournisseur: Object.freeze({
+    qui_obligatoire: [403, MESSAGE_PERSONNE],
+    fournisseur_introuvable: [404, 'Ce fournisseur n’existe pas (ou plus) : recharge la page.'],
+    appel_vide: [400, MESSAGE_APPEL_VIDE],
+    note_trop_longue: [400, 'La note est trop longue (20 000 caractères au plus).'],
+    prix_invalide: [400, 'Un prix doit être un nombre plus grand que 0.'],
+    prix_en_double: [400, 'Un même article a reçu deux prix : garde-en un seul.'],
+    decision_pas_de_ce_fournisseur: [409, 'Un des articles n’est pas (ou plus) en négociation chez ce fournisseur : recharge la page.'],
+    decision_changee: [409, 'La décision sur un des articles a changé depuis l’affichage (une nouvelle décision a été prise) : recharge la page.'],
+    negociation_deja_fermee: [409, 'La négociation d’un des articles est déjà terminée : change son prix avec « Changer le prix ».'],
+    aucune_negociation_ouverte: [409, 'Aucune négociation en cours chez ce fournisseur.'],
+    decision_figee: [409, 'L’appel n’a pas pu être enregistré : la base n’est pas à jour.'],
+  }),
+  noter_contacts_groupes: Object.freeze({
+    qui_obligatoire: [403, MESSAGE_PERSONNE],
+    decision_introuvable: [404, 'Une des lignes à négocier n’existe pas (ou plus) : recharge la page.'],
+    decision_changee: [409, 'Le prix de référence d’un des articles a changé depuis l’affichage (la ligne a été remplacée) : recharge la page.'],
+    pas_a_negocier: [409, 'Un des articles n’est pas « À négocier » : il n’y a pas de contact à noter. Recharge la page.'],
+  }),
+  annuler_contacts_groupes: Object.freeze({
+    qui_obligatoire: [403, MESSAGE_PERSONNE],
+    annulation_impossible: [409, 'Ce contact ne peut plus être annulé : une note ou un prix a été noté depuis, ou il date d’un autre jour.'],
+    rien_a_annuler: [409, 'Il n’y a pas de contact à annuler : recharge la page.'],
+    decision_introuvable: [404, 'Une des lignes à négocier n’existe pas (ou plus) : recharge la page.'],
+    decision_changee: [409, 'Le prix de référence d’un des articles a changé depuis l’affichage (la ligne a été remplacée) : recharge la page.'],
+    decision_figee: [409, 'L’annulation n’a pas pu être enregistrée : la base n’est pas à jour.'],
+  }),
   // 044 : la période des Achats.
   regler_periode_achats: Object.freeze({
     periode_inconnue: [400, MESSAGE_PERIODE_INCONNUE],
@@ -776,6 +840,7 @@ export function traduireErreurAchats(e, action = null, d = null) {
  */
 function reponseDe(def, rendu) {
   if (def.rendCorrection) return reponseCorrection(rendu, def.rendCorrection); // M16 : la base rend un objet (jsonb)
+  if (def.rendAppel) return reponseAppel(rendu); // 079 : la base rend un objet (jsonb)
   if (!def.rend) return { ok: true };
   if (typeof def.rend === 'string') return typeof rendu === 'string' && UUID.test(rendu) ? { ok: true, [def.rend]: rendu } : { ok: true };
   const ligne = Array.isArray(rendu) ? rendu[0] : rendu;
@@ -786,6 +851,23 @@ function reponseDe(def, rendu) {
     const bonne = sorte === 'uuid' ? typeof v === 'string' && UUID.test(v) : sorte === 'etat' ? ETATS_IBAN_RENDUS.includes(v) : typeof v === 'boolean';
     if (bonne) r[nom] = v;
   }
+  return r;
+}
+
+/**
+ * 079 : la réponse de « noter un appel » (jsonb de la base) en LISTE BLANCHE : appel_id (uuid) et articles (decision_id uuid, ferme booléen, prix nombre ou null,
+ * a_relancer_le AAAA-MM-JJ ou null). Un article mal formé n'est pas rendu ; jamais une valeur inattendue renvoyée à l'écran.
+ */
+export function reponseAppel(rendu) {
+  const r = { ok: true };
+  if (!objetSimple(rendu)) return r;
+  if (typeof rendu.appel_id === 'string' && UUID.test(rendu.appel_id)) r.appel_id = rendu.appel_id;
+  const jour = (v) => typeof v === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(v) && dateExiste(v);
+  r.articles = (Array.isArray(rendu.articles) ? rendu.articles : [])
+    .filter((a) => objetSimple(a) && typeof a.decision_id === 'string' && UUID.test(a.decision_id) && typeof a.ferme === 'boolean')
+    .slice(0, 500)
+    .map((a) => ({ decision_id: a.decision_id, ferme: a.ferme, prix: typeof a.prix === 'number' && Number.isFinite(a.prix) ? a.prix : null,
+      a_relancer_le: jour(a.a_relancer_le) ? a.a_relancer_le : null }));
   return r;
 }
 
@@ -898,7 +980,7 @@ export function creerServiceAchatsBase({ lireConfiguration, ouvrirConnexion, est
         const parQui = def.sansQui ? {} : { p_qui: qui };
         const r = malgre ? sqlRpc(def.malgre.fonction, { ...def.args(d), ...def.malgre.args(d), ...parQui }, cat) : sqlRpc(def.fonction, { ...def.args(d), ...parQui }, cat);
         const res = await cx.interroger(r.sql, r.valeurs);
-        return def.rend || def.rendCorrection ? resultatRpc(r.forme, res?.rows ?? []) : null;
+        return def.rend || def.rendCorrection || def.rendAppel ? resultatRpc(r.forme, res?.rows ?? []) : null;
       });
     } catch (e) {
       refuser(traduireErreurAchats(e, action, d));

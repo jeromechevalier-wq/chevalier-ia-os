@@ -201,6 +201,7 @@ export const RPC_INTERDITES_N8N = Object.freeze(['poser_socle', 'poser_reflet', 
   'lister_preferences_personnes', 'enregistrer_preference_personne', 'retirer_preference_personne',
   'regler_periode_achats', // 044 : la période des Achats, réglée depuis l'écran seulement (la base refait le contrôle : app.par_ou = 'ecran')
   'corriger_champ', 'corriger_ligne', 'ajouter_ligne', 'revenir_valeur_lue', 'lignes_semblables', // 074 et 075 (M16) : corriger ce qui a été lu, une personne seulement
+  'noter_appel_fournisseur', 'noter_contacts_groupes', 'annuler_contacts_groupes', // 079 (N2) : noter un appel, « message copié », « Annuler » un contact : gestes d'une personne
   'regler_lecture_factures_moteur']); // 058 : le moteur de lecture des factures, réglé par Jérôme seul depuis l'écran (le serveur contrôle l'identité)
 /**
  * A1 (29/11/2026) : la voie de n8n FERMÉE. La marque est une fonction de la base (porte_n8n_fermee, créée par fermer_voie_n8n() de 023, retirée par

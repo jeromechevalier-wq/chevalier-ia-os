@@ -156,6 +156,8 @@ begin
      and not (c.relname = 'factures_corrections' and a.attname in ('ligne_id', 'lot_id'))
      -- 075 : même exception : ligne_id désigne une ligne lue (et, à la migration suivante, une ligne ajoutée à la main) ; le cadenas de la table vérifie (test 75).
      and not (c.relname = 'lignes_facture_corrigees' and a.attname = 'ligne_id')
+     -- 079 : même exception que lot_id : appel_id ne désigne aucune table (il relie les lignes du journal d'un même appel, fait par la base) ; annule_id a sa clé.
+     and not (c.relname = 'journal_negociation' and a.attname = 'appel_id')
      and not exists (select 1 from pg_constraint k where k.conrelid = c.oid and k.contype = 'f' and a.attnum = any (k.conkey));
   if v_liste is not null then raise exception 'Règle 9 : colonnes sans clé étrangère : %', v_liste; end if;
 

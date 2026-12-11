@@ -1226,7 +1226,7 @@ export function creerAssistantAchats({
       const lireJournal = async (ids) => {
         if (!ids.length) return new Map();
         if (!lire.aColonne(VUE_JOURNAL_NEGOCIATION, 'ecrit_le')) return null;
-        const lues = (await lire(VUE_JOURNAL_NEGOCIATION, { colonnes: [...COLONNES_JOURNAL_NEGOCIATION], filtres: [['decision_id', `in.(${ids.join(',')})`], ['type', 'in.(contact,suivi)']], tri: ['ecrit_le.desc', 'id'], limite: LIMITE_MAX })).lignes;
+        const lues = (await lire(VUE_JOURNAL_NEGOCIATION, { colonnes: [...COLONNES_JOURNAL_NEGOCIATION], filtres: [['decision_id', `in.(${ids.join(',')})`], ['type', 'in.(contact,suivi,contact_annule)']], tri: ['ecrit_le.desc', 'id'], limite: LIMITE_MAX })).lignes;
         if (lues.length >= LIMITE_MAX) return null;
         const parId = new Map(ids.map((id) => [id, []]));
         for (const l of lues) parId.get(l.decision_id)?.push(l);
@@ -1313,11 +1313,13 @@ export function creerAssistantAchats({
   }
 
   /**
-   * « À négocier » : noter le résultat d'une ligne par le service des Achats (voie de l'assistant) : un accord (prix convenu, somme remboursée et date de fin facultatives) ou un refus
-   * du fournisseur. La base copie les prix d'avant et garde l'historique ; les refus (prix, date, somme) viennent de la porte, rien n'est recopié ici.
+   * « À négocier » : noter le résultat d'une ligne par le service des Achats (voie de l'assistant) : un accord (prix convenu obligatoire, somme remboursée et date de fin facultatives).
+   * 079 (décision de Jérôme du 11/12/2026) : plus de refus ; le service envoie toujours « obtenu » (la porte refuse « refuse » sur toutes les voies : refus_retire).
+   * La base copie les prix d'avant et garde l'historique ; les refus (prix, date, somme) viennent de la porte, rien n'est recopié ici.
    */
-  async function noterResultatNegociation({ email, decisionId, resultat, prixConvenu = null, sommeRemboursee = null, dateFin = null, note = null, voie = 'assistant', reserver = async () => {} }) {
+  async function noterResultatNegociation({ email, decisionId, prixConvenu = null, sommeRemboursee = null, dateFin = null, note = null, voie = 'assistant', reserver = async () => {} }) {
     const e = await controler(email, 'ecrire');
+    const resultat = 'obtenu';
     const demande = { action: 'noter_resultat_decision', decision_id: decisionId, resultat,
       ...(prixConvenu !== null && prixConvenu !== undefined ? { prix_obtenu: prixConvenu } : {}), ...(dateFin ? { date_fin: dateFin } : {}),
       ...(sommeRemboursee !== null && sommeRemboursee !== undefined ? { somme_remboursee: sommeRemboursee } : {}),
@@ -1350,6 +1352,30 @@ export function creerAssistantAchats({
     return { ok: true, decisionId: r.decision_id ?? decisionId };
   }
 
+  /**
+   * 079 (N2) : noter un APPEL au fournisseur : une note pour toutes ses négociations ouvertes et, pour un article dont il a donné le prix, ce prix (la négociation de cet article
+   * est fermée ; un prix plus cher que le dernier payé est accepté). L'appel vaut contact. Même porte que l'écran ; l'identifiant d'appel est fait par la base.
+   * `prix` : liste { decisionId, prix }. Rend le résumé : pour chaque article, fermé (et à quel prix) ou en cours (à relancer le …).
+   */
+  async function noterAppelNegociation({ email, fournisseurId, note = null, prix = [], voie = 'assistant', reserver = async () => {} }) {
+    const e = await controler(email, 'ecrire');
+    const liste = Array.isArray(prix) ? prix.map((x) => ({ decision_id: x?.decisionId, prix: x?.prix })) : [];
+    const demande = { action: 'noter_appel_fournisseur', fournisseur_id: fournisseurId,
+      ...(typeof note === 'string' && note.trim() ? { note } : {}), ...(liste.length ? { prix: liste } : {}) };
+    const r = await geste(e, voie, reserver, demande, 'noter_appel_fournisseur');
+    return {
+      ok: true, fournisseurId, ...(r.appel_id ? { appelId: r.appel_id } : {}),
+      articles: (r.articles ?? []).map((a) => ({ decisionId: a.decision_id, ferme: a.ferme, prixConvenu: a.prix, aRelancerLe: a.a_relancer_le })),
+    };
+  }
+
+  /** 079 (N2) : « Annuler » le dernier contact d'une ligne (même personne, même jour, rien noté depuis) ; sans autre contact, la ligne redevient « À négocier ». */
+  async function annulerContactNegociation({ email, decisionId, voie = 'assistant', reserver = async () => {} }) {
+    const e = await controler(email, 'ecrire');
+    await geste(e, voie, reserver, { action: 'annuler_contacts_groupes', decision_ids: [decisionId] }, 'annuler_contacts_groupes');
+    return { ok: true, decisionId };
+  }
+
   /** 051 : « Accepter le nouveau prix » depuis une facture : le prix facturé devient le prix de référence de l'article (nouvelle décision « Acceptée »). */
   async function accepterPrixFacture({ email, ligneId, prixFacture, voie = 'assistant', reserver = async () => {} }) {
     const e = await controler(email, 'ecrire');
@@ -1359,5 +1385,6 @@ export function creerAssistantAchats({
 
   return { droitsDe, controler, listerFactures, lireFacture, listerChantiers, listerAgences, validerFacture, refuserFacture, archiverFacture, marquerTestFacture, demarquerTestFacture, relierChantier, creerAgence, verifierAjout, deposerFacture, listerHausses, deciderHausse, listerSurcoutFournisseurs, listerNegociations, noterResultatNegociation,
     mettreANegocierFacture, noterContactNegociation, noterSuiviNegociation, accepterPrixFacture,
-    corrigerFacture, corrigerLigne, ajouterLigneFacture, remettreValeurLue, lireCorrections };
+    corrigerFacture, corrigerLigne, ajouterLigneFacture, remettreValeurLue, lireCorrections,
+    noterAppelNegociation, annulerContactNegociation }; // 079 (N2)
 }
