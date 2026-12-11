@@ -61,7 +61,14 @@ begin
               and exists (select 1 from pg_policy p where p.polrelid = c.oid and p.polname = 'espace_courant' and p.polcmd = '*'
                              and pg_get_expr(p.polqual, p.polrelid) = '(espace_id = espace_courant())'
                              and pg_get_expr(p.polwithcheck, p.polrelid) = '(espace_id = espace_courant())')
-              and (select count(*) from pg_policy p where p.polrelid = c.oid) = 1);
+              -- 081 : les tables `previsionnel_%` ont EXACTEMENT deux règles : espace_courant (inchangée) et previsionnel_ecran_seulement (restrictive, pour tous les
+              -- rôles, rôle porte ET voie « ecran », lue mot pour mot) ; toutes les autres tables n'en ont qu'une.
+              and (select count(*) from pg_policy p where p.polrelid = c.oid) = case when c.relname like 'previsionnel\_%' then 2 else 1 end
+              and (c.relname not like 'previsionnel\_%'
+                   or exists (select 1 from pg_policy p where p.polrelid = c.oid and p.polname = 'previsionnel_ecran_seulement' and p.polcmd = '*' and not p.polpermissive
+                                 and p.polroles = '{0}'::oid[]
+                                 and pg_get_expr(p.polqual, p.polrelid) = '((CURRENT_USER = ''porte''::name) AND (COALESCE(current_setting(''app.par_ou''::text, true), ''''::text) = ''ecran''::text))'
+                                 and pg_get_expr(p.polwithcheck, p.polrelid) = '((CURRENT_USER = ''porte''::name) AND (COALESCE(current_setting(''app.par_ou''::text, true), ''''::text) = ''ecran''::text))')));
   if v is not null then raise exception 'E1 (%) : sécurité par ligne par espace absente, non forcée ou différente : %', p_quand, v; end if;
   select string_agg(c.relname, ', ' order by c.relname) into v from pg_class c
    where c.relnamespace = 'public'::regnamespace and c.relkind in ('r', 'p')
@@ -401,6 +408,7 @@ select pg_temp.entrer(null, null);
 \ir ../migrations/078_contacts_fournisseur.sql
 \ir ../migrations/079_appel_negociation.sql
 \ir ../migrations/080_ibans_arrivee.sql
+\ir ../migrations/081_previsionnel.sql
 \ir aides.inc
 select pg_temp.e1('après le retour arrière puis l''installation');
 do $$
