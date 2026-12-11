@@ -2,7 +2,8 @@
 import { demarrerPwa } from './os/pwa.js';
 import { surveillerTableaux } from './os/tableaux-ajustes.js';
 import { appliquerTheme, afficherConnexion, monterCoquille, ESPACE_RACINE, espaceRacineAffiche, nommerOngletMaison } from './os/shell.js';
-import { surveillerCompte, connecter, deconnecter, preparerCrm, MESSAGE_REFUS } from './os/auth.js';
+import { surveillerCompte, connecter, deconnecter, preparerCrm, reprendreEspaceDuLien, MESSAGE_REFUS } from './os/auth.js';
+import { MESSAGE_UTILISER_LIEN } from './os/connexion-logique.js';
 import { MESSAGE_PUBLIC_ABSENT, MESSAGE_PANNE_REGLAGES, configurationNeutre, modulesEcranBrut, modulesMasquesEcranBrut, besoinsEcranBrut } from './os/comptes-maison.js';
 import { modulesDeLaMaison, lireModulesMasques, modulesDeLaCoquille, moduleDeLaRoute } from './os/maison-modules.js';
 import { lireBesoinsMaison, ROUTE_VILLAGE, routeDuBesoin } from './os/maison-village.js';
@@ -46,6 +47,7 @@ afficherBandeauServeurTest(); // serveur de test (PR 2, 06/12/2026) : bandeau pe
 afficherBandeauOrdinateur(); // pas de version téléphone (01/12/2026) : sur un petit écran tactile, rappel « zoome avec deux doigts », chez Jérôme comme chez les clients
 
 const racine = document.getElementById('app');
+reprendreEspaceDuLien(); // lien de connexion demandé depuis la page d'un client : on revient sur son espace, avant de choisir l'écran
 let session = null; // { compte, coquille, apis: Map(id → api), vue: { cle, quitter } }
 let arretRoute = null;
 let arretLiens = null;
@@ -87,7 +89,8 @@ async function demarrerCrm() {
       await ouvrirSession(ev.compte);
     } else if (ev.etat === 'deconnecte') {
       fermerSession();
-      afficherConnexion(racine, { message: ev.refus ? MESSAGE_REFUS : '', surConnexion: lancerConnexion });
+      const refus = ev.utiliserLien ? MESSAGE_UTILISER_LIEN : MESSAGE_REFUS;
+      afficherConnexion(racine, { message: ev.refus ? refus : '', surConnexion: lancerConnexion, lienEnAvant: ev.utiliserLien === true });
     } else if (ev.etat === 'erreur') {
       if (ev.recharger && !session) { afficherPanne(ev.message); return; } // lecture de reglages_maison/ecran impossible : le compte reste connecté, on propose de recharger
       toast(ev.message, { type: 'erreur' });

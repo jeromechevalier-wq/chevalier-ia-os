@@ -19,7 +19,7 @@ import { test, expect, connecter, connecterCompte, ecrireDocument, creerPersonne
 // (moins 9 % : son accueil EST un écran du module Affaires, dont les fiches importent les écrans des Projets ; chez lui, seule la page Réglages et quelques fichiers quittent
 // le démarrage). Le plafond de Jérôme reste sous 258 ; celui du client reste sous les 181 d'avant (marge courte, 8 fichiers : un chantier qui en ajoute le dit dans sa PR).
 const PLAFOND_JEROME = 228;
-const PLAFOND_CLIENT = 175; // 172 avant la solution 1 de docs/etude-lenteur-affichage.md (07/12/2026) : + 3 petits fichiers du noyau (reperes.js, prechargement-modules.js, prechargement-liste.js)
+const PLAFOND_CLIENT = 178; // + 3 : connexion-moyens.js, connexion-logique.js, connexion-ecrans.js (se connecter sans compte Google, 11/12/2026) ; avant, 175 : 172 avant la solution 1 de docs/etude-lenteur-affichage.md (07/12/2026) : + 3 petits fichiers du noyau (reperes.js, prechargement-modules.js, prechargement-liste.js)
 const ALICE = 'alice@exemple.test';
 const MESSAGE = 'Impossible de charger cette partie de l’application.';
 // Le noyau = l'entrée et les fichiers préchargés par index.html (liste tenue à jour par scripts/prechargement.js, vérifiée par tests/prechargement.test.js).

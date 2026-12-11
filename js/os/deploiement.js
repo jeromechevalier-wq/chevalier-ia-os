@@ -39,7 +39,8 @@ export const ETAPES_COQUE = geler([
     racineManuelle: true, reparationRacine: 'Les comptes autorisés de cet espace sont fixés dans le code : vérifie qu’ils sont les bons, puis coche.',
     lien: `${DOCS}nouveau-client.md` },
   { id: 'connexion', groupe: 'pendant', libelle: 'Connexion vérifiée (fiche de test créée puis supprimée)', module: null, type: 'manuel',
-    reparation: 'Ouvre l’adresse de l’espace, connecte-toi avec ton compte Google, crée une fiche de test puis supprime-la.', lien: `${DOCS}deploiement-client.md` },
+    reparation: 'Ouvre l’adresse de l’espace, connecte-toi avec ton compte Google, crée une fiche de test puis supprime-la.', lien: `${DOCS}deploiement-client.md`,
+    reparationNeutre: 'Ouvre l’adresse de l’espace, connecte-toi, crée une fiche de test puis supprime-la.' }, // affichée quand un autre moyen que Google est allumé
   { id: 'bienvenue', groupe: 'pendant', libelle: 'E-mail de bienvenue envoyé', module: null, type: 'manuel',
     reparation: 'L’administrateur de la plateforme envoie l’e-mail de bienvenue (adresse de l’espace, mode d’emploi court, comment demander de l’aide).', lien: `${DOCS}deploiement-client.md` },
   { id: 'mcp', groupe: 'pendant', libelle: 'ChatGPT (MCP) configuré', module: null, type: 'manuel',

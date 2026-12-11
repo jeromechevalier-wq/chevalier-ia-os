@@ -1600,6 +1600,25 @@ test('J5-1 « Nos contrôles » : « Destinataire » lit Réglages > Mon espace 
   await page.getByRole('dialog').screenshot({ path: `${DOSSIER}J5-1-fenetre-${info.project.name}.png` });
 });
 
+// 11/12/2026 : « Destinataire » compare le nom sans forme juridique (en tête ou en fin), sans espaces ni ponctuation. Noms inventés.
+for (const [cas, nom, etat, phrase] of [
+  ['DEST-1 forme juridique et barre oblique : nom concordant (orange, jamais vert)', 'Scop/Entreprise Test', 'alerte', 'Sans SIREN ni SIRET : nom concordant'],
+  ['DEST-2 un nom vraiment différent reste une anomalie (pas de comparaison par morceau)', 'Entreprise Test Services', 'anomalie', 'Adressée à « Entreprise Test Services »'],
+]) {
+  test(`${cas}`, async ({ page }, info) => {
+    await page.setViewportSize({ width: 1280, height: 1900 });
+    const a1 = listeComplete().find((f) => f.id === 'a1');
+    const extraction = { ...a1.extraction, destinataire: { nom, siret: null, siren: null, adresse: null } };
+    await ecrireDocument('reglages_maison/identite', { raison_sociale: 'SCOP ENTREPRISE TEST', siren: '987654324', adresse_ligne1: '', adresse_ligne2: '', code_postal: '', ville: '', ligne_journal: 'ligneAdmin0000001' });
+    await ouvrirExaminer(page, 'a1', { remplacements: { a1: { extraction } } });
+    await versVerifications(page);
+    const destinataire = bloc(page, 'controles').locator('li[data-controle="destinataire"]');
+    await expect(destinataire).toHaveAttribute('data-etat', etat);
+    await expect(destinataire).toContainText(phrase);
+    await bloc(page, 'controles').screenshot({ path: `${DOSSIER}${cas.slice(0, 6)}-destinataire-${info.project.name}.png` });
+  });
+}
+
 // Retouche du 07/12/2026 : le PDF de la fiche facture dans un cadre A4, la page entière, avec « Page x sur N ».
 const numeroPage = (page) => page.locator('[data-role="numero-page"]');
 const boutonPage = (page, sens) => page.locator(`[data-action="page-${sens}"]`);

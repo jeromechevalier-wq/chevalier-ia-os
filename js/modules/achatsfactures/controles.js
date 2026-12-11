@@ -126,6 +126,20 @@ function controleNumero(x, essai) {
 }
 
 // ---------- 3. Destinataire ----------
+// Même liste et même règle que `memeNom` de functions/src/base/lecture-factures/moteur.js (à garder alignés).
+export const FORMES_JURIDIQUES = new Set(['sas', 'sasu', 'sarl', 'eurl', 'sa', 'sci', 'snc', 'scop', 'selarl', 'earl', 'gaec', 'ei', 'eirl', 'scea', 'sca', 'scm', 'sccv', 'sel', 'selas', 'association']);
+/**
+ * Le nom d'une entreprise réduit à l'essentiel, pour le comparer : accents, majuscules, ponctuation et ESPACES ignorés, forme juridique retirée en tête
+ * et en fin seulement (« Scop/Nom04 », « NOM 04 », « SCOP Nom04 » et « S.C.O.P. Nom04 » donnent tous « nom04 »). Jamais par morceau : « Nom04 Services »
+ * donne « nom04services ». Un nom fait seulement d'une forme juridique donne '' (jamais reconnu).
+ */
+export function nomEssentiel(s) {
+  const mots = normaliser(String(s ?? '').replace(/\./g, '')).split(' ').filter(Boolean);
+  let [debut, fin] = [0, mots.length];
+  while (debut < fin && FORMES_JURIDIQUES.has(mots[debut])) debut++;
+  while (fin > debut && FORMES_JURIDIQUES.has(mots[fin - 1])) fin--;
+  return mots.slice(debut, fin).join('');
+}
 /**
  * `identite` : { nom, noms: [...], siren, siret, adresseMots: [...] } de l'espace qui reçoit les factures, donnée par l'appelant (jamais écrite ici).
  * Sans identité (null) : « indisponible » (gris, jamais vert, pas « à confirmer »), avec la phrase qui explique pourquoi.
@@ -135,9 +149,10 @@ export function controleDestinataire(x, identite = null) {
   if (!x) return { ...base, etat: 'indisponible', phrase: 'Facture non analysée' };
   if (identite?.illisible) return { ...base, etat: 'indisponible', phrase: PHRASE_IDENTITE_ILLISIBLE };
   if (!identite || !identite.siren) return { ...base, etat: 'indisponible', phrase: PHRASE_IDENTITE_ABSENTE };
+  // Un nom reconnu reste orange (« nom concordant »), jamais vert : seul un numéro SIREN ou SIRET identique donne le vert.
   const estNomConnu = (nom) => {
-    const n = normaliser(nom);
-    return (identite.noms ?? []).some((c) => normaliser(c) === n);
+    const n = nomEssentiel(nom);
+    return n !== '' && (identite.noms ?? []).some((c) => nomEssentiel(c) === n);
   };
   const d = x.destinataire ?? {}; // une extraction sans destinataire ne casse jamais la page
   const siren = d.siren?.replace(/\D/g, '') || (d.siret ? d.siret.replace(/\D/g, '').slice(0, 9) : '');
