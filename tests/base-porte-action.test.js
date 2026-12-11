@@ -258,7 +258,8 @@ describe('A6 route /action de la porte (écran et n8n)', () => {
       'valider_rapprochement', 'refuser_suggestion', 'reprendre_suggestion', 'dissocier_rapprochement', 'defaire_groupe', 'annuler_refus_suggestion', 'oublier_refus_suggestion',
       'marquer_test_facture', 'demarquer_test_facture', 'marquer_sans_equivalent', 'decider_hausse', 'noter_resultat_decision',
       'mettre_a_negocier_ligne', 'noter_contact_decision', 'noter_suivi_decision',
-      'contester_prix_ligne', 'noter_resultat_contestation', 'accepter_prix_ligne', 'regler_periode_achats', 'regler_lecture_factures_moteur'], 'liste fermée : ajouter une action = une ligne + ses tests (PR 7b : regler_lecture_factures_moteur ; A18 : V5 ; 062 : NC-3 ; A1 ; A32 ; A43 b ; A57 ; 040 ; A75 ; A64 ; 043 : H-P1 à H-P5 ; 048 : NG-P1 à NG-P5 ; 051 : S9 et S10 ; 044 : PE-P1 à PE-P5 ; 052 : AN-P1 à AN-P6)');
+      'contester_prix_ligne', 'noter_resultat_contestation', 'accepter_prix_ligne', 'regler_periode_achats', 'regler_lecture_factures_moteur',
+      'corriger_champ', 'corriger_ligne', 'ajouter_ligne', 'revenir_valeur_lue', 'lignes_semblables'], 'liste fermée : ajouter une action = une ligne + ses tests (PR 7b : regler_lecture_factures_moteur ; A18 : V5 ; 062 : NC-3 ; A1 ; A32 ; A43 b ; A57 ; 040 ; A75 ; A64 ; 043 : H-P1 à H-P5 ; 048 : NG-P1 à NG-P5 ; 051 : S9 et S10 ; 044 : PE-P1 à PE-P5 ; 052 : AN-P1 à AN-P6)');
   });
 
   test('A6-7b porte pas branchée (secret absent) → 503 « pas branchée », rien n’est ouvert', async () => {

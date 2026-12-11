@@ -172,6 +172,18 @@ export function sirenDe(x) {
   return candidat && luhnValide(candidat) ? candidat : null;
 }
 
+/**
+ * M16 : LA seule aide « SIREN / SIRET affiché » (corrigé à la main, sinon lu). `etat` : la ligne de la vue v_factures_corrections_etat de cette facture
+ * (absente : base sans la correction à la main, ou rien de corrigé : la facture est rendue telle quelle). Corrigé : la lecture brute ne compte plus, ni pour
+ * le SIREN ni pour le SIRET (une correction de 9 chiffres laisse le SIRET vide).
+ */
+export function avecSirenAffiche(f, etat) {
+  if (!f || !etat?.siren_saisi_a_la_main) return f;
+  const siren = etat.fournisseur_siren_affiche ?? null;
+  const siret = etat.fournisseur_siret_affiche ?? null;
+  return { ...f, fournisseur_siren: siren, extraction: { ...(f.extraction ?? {}), fournisseur: { ...(f.extraction?.fournisseur ?? {}), siren, siret } } };
+}
+
 /** Numéro normalisé : chaque groupe de caractères qui n'est ni lettre ni chiffre devient UN tiret, tirets de début et de fin retirés, majuscules ;
  *  zéros de tête retirés seulement si le numéro est entièrement numérique. « A-1 » ≠ « A1 », « 2026-1-12 » ≠ « 2026-11-2 », « 0012 » = « 12 ». null si vide.
  *  Même règle que la base (migration 008). */

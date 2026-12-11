@@ -281,10 +281,12 @@ describe('051 + 052 : le prix de référence et « À négocier » depuis une fa
     for (const o of [lister_negociations_achat, outils.surcout_fournisseurs_achat]) assert.equal(z.strictObject(o.schema).safeParse({ email: 'pirate@exemple.test' }).success, false, o.nom);
   });
 
-  test('S11 les outils d’avant gardent leur nom (rien de perdu) : 21 − 3 + 2 + 1 = 21 outils, dans l’ordre', () => {
+  test('S11 les outils d’avant gardent leur nom (rien de perdu) : 21 − 3 + 2 + 1 = 21 outils, puis les 5 de M16, dans l’ordre', () => {
     assert.deepEqual(OUTILS_ACHATS.map((o) => o.nom), ['lister_factures_achat', 'lire_facture_achat', 'lister_chantiers_achat', 'lister_agences_achat', 'valider_facture_achat', 'refuser_facture_achat',
       'archiver_facture_achat', 'relier_facture_achat_chantier', 'creer_agence_achat', 'ajouter_facture_achat', 'marquer_test_facture_achat', 'demarquer_test_facture_achat',
       'lister_hausses_achat', 'decider_hausse_achat', 'lister_negociations_achat', 'mettre_a_negocier_facture_achat', 'noter_contact_negociation_achat', 'noter_suivi_negociation_achat', 'noter_resultat_negociation_achat',
-      'accepter_prix_facture_achat', 'surcout_fournisseurs_achat']);
+      'accepter_prix_facture_achat', 'surcout_fournisseurs_achat',
+      // M16 (074 et 075) : corriger ce qui a été lu, ajoutés à la fin.
+      'corriger_facture_achat', 'corriger_ligne_facture_achat', 'ajouter_ligne_facture_achat', 'remettre_valeur_lue_facture_achat', 'lire_corrections_achat']);
   });
 });

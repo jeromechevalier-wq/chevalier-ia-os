@@ -13,7 +13,10 @@ export const REFUS_RELECTURE = Object.freeze({
   introuvable: [404, 'fiche_introuvable', 'Facture introuvable.'],
   archivee: [409, 'facture_archivee', 'Facture archivée : elle n\'est pas relue.'],
   decidee: [409, 'facture_decidee', 'Seule une facture « À valider » peut être relue.'],
-  corrigee: [409, 'facture_corrigee', 'Facture corrigée à la main : elle n\'est pas relue.'],
+  corrigee: [409, 'facture_corrigee', 'Facture corrigée à la main : annule les corrections pour la relire.'],
+  ligne_ajoutee: [409, 'facture_corrigee', 'Cette facture a une ligne ajoutée à la main : elle ne peut plus être relue par l\'IA.'],
+  // Base sans la migration 074 : rien ne permet d'annuler une correction.
+  corrigee_ancienne: [409, 'facture_corrigee', 'Facture corrigée à la main : elle n\'est pas relue.'],
   pas_lue: [409, 'facture_pas_lue', 'Cette facture n\'a pas encore de lecture ou de lignes à compléter.'],
   fichier: [409, 'fichier_introuvable', 'Le PDF de cette facture est introuvable.'],
   rien: [409, 'rien_a_ajouter', 'Rien à ajouter : la lecture actuelle ne relève ni numéro de BL ni prix imprimé de plus.'],
@@ -31,8 +34,13 @@ const SQL_REMPLACER = 'select public.relecture_remplacer_lignes($1, $2::jsonb, $
 const SQL_VERROU = 'select pg_advisory_xact_lock(hashtextextended($1, 0))';
 // La même ligne que celle que verrouillent les décisions : aucune ne passe entre le contrôle et l'ajout.
 const SQL_VERROU_FICHE = 'select 1 from public.factures_identite where id = $1 for update';
-const SQL_ETAT = 'select i.archive_le is not null as archivee, public.statut_de_facture(i.id) as statut, '
-  + 'exists (select 1 from public.factures_corrections c where c.facture_id = i.id and c.archive_le is null) as corrigee, '
+// M16 (migration 074) : « corrigée » = une correction EN VIGUEUR, en-tête ou lignes (une correction annulée ne compte plus) ; une ligne ajoutée à la main a sa phrase.
+const SQL_CORRECTIONS_INSTALLEES = 'select to_regprocedure(\'public.facture_a_corrections_en_vigueur(uuid)\') is not null as ok';
+const sqlEtat = (m16) => 'select i.archive_le is not null as archivee, public.statut_de_facture(i.id) as statut, '
+  + (m16
+    ? 'public.facture_a_corrections_en_vigueur(i.id) as corrigee, '
+      + 'exists (select 1 from public.factures_corrections c where c.facture_id = i.id and c.archive_le is null and c.genre = \'ajout_ligne\') as ligne_ajoutee, '
+    : 'exists (select 1 from public.factures_corrections c where c.facture_id = i.id and c.archive_le is null) as corrigee, ')
   // L'ajout d'un scan recale les références de la fiche (004) : on ne relit que si elles sont déjà celles du scan affiché.
   + '(k.siren, k.numero_normalise) is not distinct from (i.fournisseur_siren, i.numero_normalise) as cles_a_jour '
   + 'from public.factures_identite i cross join lateral public.cles_lues_facture(i.id) k where i.id = $1';
@@ -116,11 +124,13 @@ export function completer(ancienne, nouvelle, { le, scan }) {
  */
 export async function relireFacture({ lireFacture, acces, robot, config, factureId, qui, stockage, espace, maintenant = Date.now }) {
   const etat = async (cx) => {
-    const e = (await cx.interroger(SQL_ETAT, [factureId])).rows[0];
+    const m16 = Boolean((await cx.interroger(SQL_CORRECTIONS_INSTALLEES)).rows[0]?.ok);
+    const e = (await cx.interroger(sqlEtat(m16), [factureId])).rows[0];
     if (!e) throw refus('introuvable');
     if (e.archivee) throw refus('archivee');
     if (e.statut !== 'a_valider') throw refus('decidee');
-    if (e.corrigee) throw refus('corrigee');
+    if (e.ligne_ajoutee) throw refus('ligne_ajoutee');
+    if (e.corrigee) throw refus(m16 ? 'corrigee' : 'corrigee_ancienne');
     if (!e.cles_a_jour) throw refus('cles');
     const scan = (await cx.interroger(SQL_SCAN_AFFICHE, [factureId])).rows[0];
     const lignes = (await cx.interroger(SQL_LIGNES_EN_COURS, [factureId])).rows;
@@ -171,7 +181,7 @@ export async function relireFacture({ lireFacture, acces, robot, config, facture
       try {
         await cx.interroger(SQL_REMPLACER, [factureId, JSON.stringify(document.lignes), qui]);
       } catch (e) {
-        const cle = { relecture_saisie: 'saisie', relecture_association: 'association', relecture_refusee: 'changee' }[e?.detail];
+        const cle = { relecture_saisie: 'saisie', relecture_association: 'association', relecture_refusee: 'changee', lignes_corrigees_a_la_main: 'corrigee' }[e?.detail];
         if (cle) throw refus(cle);   // la transaction entière est annulée, scan compris
         throw e;
       }
