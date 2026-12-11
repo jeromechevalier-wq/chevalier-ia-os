@@ -106,7 +106,7 @@ const ouvrirDirigeant = async (page) => {
 };
 const caseEco = (page) => page.locator('[data-role="economies-obtenues"]');
 
-test('B4-7 le MÊME cadre « À négocier chez ce fournisseur » dans le détail d’un fournisseur du Tableau de bord, juste sous la carte du nom', async ({ page }, info) => {
+test('B4-7 le MÊME cadre « Négociations chez ce fournisseur » dans le détail d’un fournisseur du Tableau de bord, juste sous la carte du nom', async ({ page }, info) => {
   await poserBase(page);
   await connecter(page, undefined, { route: 'tableauachats/tableau' });
   await page.locator('.ta-onglets [data-onglet="fournisseurs"]').click();
@@ -116,7 +116,8 @@ test('B4-7 le MÊME cadre « À négocier chez ce fournisseur » dans le détail
   const cadre = detail.locator('[data-role="negociation-detail"] [data-role="negociation-fiche"]');
   await expect(cadre.locator('[data-role="ligne-negociation"]')).toHaveCount(2);
   await expect(cadre.locator('[data-role="surcout-dernier-total"]')).toContainText(/≈\s*700\s*€\s*au dernier prix/);
-  await expect(cadre.locator('[data-role="legende-fournisseurs"] .cg-lettre')).toHaveText(['A', 'B', 'C']);
+  await expect(cadre.locator('h3')).toHaveText('Négociations chez ce fournisseur');
+  await expect(cadre.locator('[data-role="legende-fournisseurs"]')).toHaveCount(0); // plus de lettres : les noms
   // Juste sous la carte du nom : dans l'ordre du détail, le cadre vient avant le tableau des agences.
   const ordre = await detail.evaluate((d) => [...d.children].map((e) => (e.querySelector('[data-role="negociation-fiche"]') ? 'negociation' : e.querySelector('h3')?.textContent ?? '')));
   expect(ordre.indexOf('negociation')).toBe(1);

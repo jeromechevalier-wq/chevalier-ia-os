@@ -10,6 +10,9 @@ const encoder = (id) => encodeURIComponent(String(id));
 /** L'adresse (sans « # ») de l'onglet d'un fournisseur, avec en plus sa facture ouverte dessous quand `factureId` est donné. Les identifiants passent par `encodeURIComponent`. */
 export const adresseFournisseur = (fournisseurId, factureId = null) => `achatsfactures/fournisseur/${encoder(fournisseurId)}${factureId === null || factureId === undefined || factureId === '' ? '' : `/${encoder(factureId)}`}`;
 
+/** L'adresse (sans « # ») de la vue « Négociations » des Articles, sur les hausses « à décider » d'un fournisseur (lue par js/modules/achatsarticles/ecrans.js). */
+export const adresseADecider = (fournisseurId) => `achatsarticles/liste/negociations/${encoder(fournisseurId)}`;
+
 /** Le poste de l'onglet d'un fournisseur, sans facture : { cle, type, titre, adresse }. Titre = le nom nettoyé, sinon « Fournisseur » (jamais vide ; texte brut, jamais interprété). */
 export function posteDeFournisseur(id, nom) {
   const titre = typeof nom === 'string' && nom.trim() ? nom.trim() : 'Fournisseur';

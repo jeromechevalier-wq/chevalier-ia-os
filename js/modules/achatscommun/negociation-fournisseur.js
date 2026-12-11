@@ -8,6 +8,7 @@
 import { CORRECTION_IMPOSSIBLE } from './negociations.js';
 import { formater, nombre } from './formats-prix.js';
 import { arrondiSurcout } from './ecarts.js';
+import { nomFournisseurParNom } from './noms-courts.js';
 import { eurosCalcul, quantiteCalcul, moisLibelle, moisExacts, lireCalcul, RAISONS_SURCOUT } from './calcul-surcout.js';
 import { TEXTES_MANQUANTS, raisonEnJeu, estPasDEconomie, inactiviteNegociation } from './negociations.js';
 import { prenomDe } from './qui-quand.js';
@@ -20,9 +21,14 @@ const environ = (n) => `≈${NBSP}${eurosCalcul(n)}`;
 
 /** Les textes fixes (cadre, bulles, fiche d'appel, case Dirigeant). */
 export const TEXTES = Object.freeze({
-  titreCadre: 'À négocier chez ce fournisseur',
-  aideCadre: 'Les articles de ce fournisseur sur lesquels tu as cliqué « À négocier », tant que le résultat n’est pas noté. Les montants sont les mêmes que dans Prix et hausses.',
-  videANegocier: 'Aucun article à négocier chez ce fournisseur.',
+  titreCadre: 'Négociations chez ce fournisseur',
+  aideCadre: 'Les articles de ce fournisseur que tu négocies, et ceux dont la hausse reste à décider. Les montants sont les mêmes que dans Prix en hausse et Négociations.',
+  videANegocier: 'Aucun article en négociation chez ce fournisseur.',
+  videTout: 'Aucune hausse à décider ni négociation chez ce fournisseur.',
+  bulleHausse: 'Ce que les hausses de prix coûtent en plus par an : (prix d’aujourd’hui − prix du début de la période) × ce que tu achètes en un an.',
+  introSurcout: 'Ce que tu paies en trop par rapport au fournisseur le moins cher. Ce n’est pas la hausse.',
+  rienAComparerTous: 'Rien à comparer : aucun de ces articles n’est rapproché d’un article d’un autre fournisseur.',
+  rienAComparerArticle: 'Rien à comparer : cet article n’est rapproché d’aucun article d’un autre fournisseur. Le surcoût sur un an ne peut donc pas se calculer.',
   videNegocie: 'Aucun prix convenu chez ce fournisseur pour l’instant.',
   erreurCadre: 'Les négociations n’ont pas pu être lues.',
   lectureCadre: 'Lecture des négociations…',
@@ -111,8 +117,11 @@ export function lettreDe(lettres, id, nom = null) {
   }
   return null;
 }
-/** « chez B », ou « chez <nom> » quand la lettre est inconnue. */
-const chezQui = (lettres, id, nom) => { const l = lettreDe(lettres, id, nom); return l ? l.lettre : nom || 'un autre fournisseur'; };
+/** Le nom écrit après « chez » dans le cadre d'un fournisseur (décisions des 07/12 et 09/12 : le nom court, jamais une lettre) ; sans nom court : le vrai nom. */
+function nomEcrit(nomsCourts, id, nom) {
+  return (id && nomsCourts?.fournisseurs?.get(String(id))) || nomFournisseurParNom(nom, nomsCourts) || 'un autre fournisseur';
+}
+const depenseTexte = (n) => (Number.isFinite(n) && n > 0 ? `${formater(n, 'euros0').replace(/[  ]/g, NBSP)}${NBSP}HT` : null);
 
 /**
  * La légende des lettres : une entrée par fournisseur présent, du A au Z : { id, lettre, nom, depense (« 38 400 € HT » ou null), ceFournisseur }.
@@ -127,11 +136,11 @@ export function legendeLettres(ids, lettres, { fournisseurId = null } = {}) {
     if (!cle || vus.has(cle) || !lettres.has(cle)) continue;
     vus.add(cle);
     const l = lettres.get(cle);
-    liste.push({ id: cle, lettre: l.lettre, rang: l.rang ?? 0, nom: l.nom || 'Fournisseur sans nom', depense: Number.isFinite(l.depense) && l.depense > 0 ? `${formater(l.depense, 'euros0').replace(/[  ]/g, NBSP)}${NBSP}HT` : null, ceFournisseur: fournisseurId !== null && cle === String(fournisseurId) });
+    liste.push({ id: cle, lettre: l.lettre, rang: l.rang ?? 0, nom: l.nom || 'Fournisseur sans nom', depense: depenseTexte(l.depense), ceFournisseur: fournisseurId !== null && cle === String(fournisseurId) });
   }
   return liste.sort((a, b) => a.rang - b.rang || a.lettre.localeCompare(b.lettre));
 }
-/** « A = Établissements … · B = … » (la dernière ligne de chaque bulle). */
+/** « A = Établissements … · B = … » (la dernière ligne des bulles de la case Dirigeant). */
 export const phraseLegende = (legende) => legende.map((e) => `${e.lettre} = ${e.nom}${e.ceFournisseur ? ' (ce fournisseur)' : ''}`).join(' · ');
 
 // ------------------------------------------------------------------ Le modèle d'un fournisseur
@@ -139,20 +148,22 @@ const parNom = (a, b) => nomArticle(a).localeCompare(nomArticle(b), 'fr') || Str
 const premier = (liste, champ) => { for (const l of liste) if (l[champ] !== null && l[champ] !== undefined) return l[champ]; return null; };
 
 /**
- * « Le moins cher ailleurs » d'une ligne (au dernier prix ou au prix moyen) : { texte, lettre, prix, raison }. `calcul` : la ligne lue (lireCalcul) ou undefined (l'article n'est pas dans la
+ * « Le moins cher ailleurs » d'une ligne (au dernier prix ou au prix moyen) : { texte, qui (nom écrit), fournisseurId, prix, nom (vrai nom), raison }. `calcul` : la ligne lue (lireCalcul) ou undefined (l'article n'est pas dans la
  * vue : il n'est plus cher dans aucun des deux calculs) ; `lecture` : faux quand v_hausses_calcul_surcout n'a pas pu être lue (« pas disponible pour l'instant »).
  */
-function moinsCher({ calcul, lecture, moyen, lettres, fournisseurDe, rapproche = true }) {
-  if (!lecture) return { texte: TEXTES.moinsCherIndisponible, lettre: null, prix: null, raison: true };
+function moinsCher({ calcul, lecture, moyen, lettres, fournisseurDe, nomsCourts = null, rapproche = true }) {
+  const sans = (t, pasRapproche = false) => ({ texte: t, qui: null, fournisseurId: null, prix: null, raison: true, pasRapproche });
+  if (!lecture) return sans(TEXTES.moinsCherIndisponible);
   // Un article pas rapproché n'a rien à comparer : ce n'est PAS « le moins cher » (relecture Fable de la PR 899, bloquant 1).
-  if (!rapproche) return { texte: TEXTES.rienAComparer, lettre: null, prix: null, raison: true };
+  if (!rapproche) return sans(TEXTES.rienAComparer, true);
   const id = calcul ? (moyen ? calcul.moinsCherMoyenId : calcul.moinsCherId) : null;
   const p = calcul ? (moyen ? calcul.prixMoyenMoinsCher : calcul.prixMoinsCher) : null;
-  if (!calcul || !id || p === null) return { texte: TEXTES.aucunMoinsCher, lettre: null, prix: null, raison: true };
+  if (!calcul || !id || p === null) return sans(TEXTES.aucunMoinsCher);
   const nom = (moyen ? calcul.fournisseurMoinsCherMoyen : calcul.fournisseurMoinsCher) || '';
   const fid = typeof fournisseurDe === 'function' ? fournisseurDe(id) : (fournisseurDe instanceof Map ? fournisseurDe.get(id) : null);
-  const qui = chezQui(lettres, fid, nom);
-  return { texte: `${prix(p)} chez ${qui}`, lettre: lettreDe(lettres, fid, nom)?.lettre ?? null, fournisseurId: lettreDe(lettres, fid, nom)?.id ?? fid ?? null, prix: p, nom, raison: false };
+  const connu = lettreDe(lettres, fid, nom)?.id ?? fid ?? null;
+  const qui = nomEcrit(nomsCourts, connu, nom || lettres?.get?.(String(connu))?.nom);
+  return { texte: `${prix(p)} chez ${qui}`, qui, fournisseurId: connu, prix: p, nom, raison: false };
 }
 
 /**
@@ -171,9 +182,10 @@ function montantLigne(l, moyen) {
 /**
  * Le modèle du cadre d'un fournisseur (et de sa fiche d'appel). Entrées : `lignes` (lignes de v_negociations déjà passées par enLigne), `totaux` (la ligne de v_negociations_totaux du
  * fournisseur, ou null), `calculs` (Map article → ligne brute de v_hausses_calcul_surcout, ou null si la lecture a échoué), `fournisseurDe` (article → identifiant du fournisseur, pour la
- * lettre du moins cher), `lettres` (Map identifiant → { lettre, rang, depense, nom }, ou null), `lettresFiables` (faux : les lettres sont rangées par nom, la note le dit).
+ * fournisseur du moins cher), `lettres` (Map identifiant → { lettre, rang, depense, nom }, ou null : la dépense de chacun), `lettresFiables` (faux : les dépenses n'ont pas pu être lues),
+ * `nomsCourts` (le dictionnaire de noms-courts.js, ou null : les vrais noms).
  */
-export function modeleFournisseur({ fournisseurId, lignes, totaux = null, calculs = null, fournisseurDe = null, lettres = null, lettresFiables = true, journal = null, maintenant = new Date() } = {}) {
+export function modeleFournisseur({ fournisseurId, lignes, totaux = null, calculs = null, fournisseurDe = null, lettres = null, lettresFiables = true, nomsCourts = null, periode = null, journal = null, maintenant = new Date() } = {}) {
   // « Sans nouvelles depuis » : seulement avec un journal lu en entier (jamais un retard calculé sur des données partielles).
   const evenements = journal && journal.lu !== false && !journal.tronque ? journal.evenements ?? [] : null;
   const id = fournisseurId === null || fournisseurId === undefined ? null : String(fournisseurId);
@@ -187,10 +199,10 @@ export function modeleFournisseur({ fournisseurId, lignes, totaux = null, calcul
     return {
       id: l.decision_id, articleId: l.article_fournisseur_id, nom: nomArticle(l), reference: l.reference_fournisseur, unite: l.unite_prix,
       inactivite: inactiviteNegociation({ decideLe: l.depuis, evenements: evenements?.filter((e) => String(e.decision_id) === l.decision_id) ?? null }, maintenant),
-      depuis: l.depuis ? `à négocier depuis le ${jourMois(l.depuis)}` : 'à négocier',
+      depuis: l.depuis ? `depuis le ${jourMois(l.depuis)}` : null, depuisLe: l.depuis,
       dernier: { prix: l.prix_avant !== null ? prix(l.prix_avant) : null, quand: l.date_avant ? `le ${jourMois(l.date_avant)}` : '' },
       moyen: { prix: l.prix_moyen_avant !== null ? prix(l.prix_moyen_avant) : null, manque: l.prix_moyen_avant === null ? 'prix moyen inconnu' : null },
-      moinsCher: { dernier: moinsCher({ calcul, lecture, moyen: false, lettres, fournisseurDe, rapproche: Boolean(l.reference_decision_id) }), moyen: moinsCher({ calcul, lecture, moyen: true, lettres, fournisseurDe, rapproche: Boolean(l.reference_decision_id) }) },
+      moinsCher: Object.fromEntries(['dernier', 'moyen'].map((cle) => [cle, moinsCher({ calcul, lecture, moyen: cle === 'moyen', lettres, fournisseurDe, nomsCourts, rapproche: Boolean(l.reference_decision_id) })])),
       surcout: { dernier: montantLigne(l, false), moyen: montantLigne(l, true) },
       quantiteAn: l.quantite_an !== null ? quantiteAvecUnite(l.quantite_an, l.unite_prix) : null,
       calcul: calcul ?? null,
@@ -213,8 +225,17 @@ export function modeleFournisseur({ fournisseurId, lignes, totaux = null, calcul
   const economiesMoyen = totaux ? nombre(totaux.economies_an_moyen) : (negociees.some((l) => l.economies_an_moyen !== null) ? sommeCentimes(negociees.map((l) => l.economies_an_moyen).filter((v) => v !== null)) : null);
   const sansMontant = rangees.filter((r) => !r.surcout.dernier.montant || !r.surcout.moyen.montant).length;
   const idsLegende = [id, ...rangees.flatMap((r) => [r.moinsCher.dernier.fournisseurId, r.moinsCher.moyen.fournisseurId])];
+  // « Préparer l'appel » : les AUTRES fournisseurs de ces articles et leur dépense (ils étaient dans la légende du cadre), le plus gros d'abord.
+  const autres = new Map();
+  for (const mc of rangees.flatMap((r) => [r.moinsCher.dernier, r.moinsCher.moyen])) {
+    const cle = mc.raison ? null : mc.fournisseurId ?? mc.qui;
+    if (!cle || cle === id || autres.has(cle)) continue;
+    const brut = lettres?.get?.(cle)?.depense;
+    autres.set(cle, { nom: mc.qui, nomComplet: mc.nom, brut: Number.isFinite(brut) ? brut : 0, depense: depenseTexte(brut) });
+  }
   return {
-    fournisseurId: id, mois, lettresFiables, avecLettres: lettres instanceof Map && lettres.size > 0,
+    fournisseurId: id, mois, periode, lettresFiables, avecLettres: lettres instanceof Map && lettres.size > 0,
+    autres: [...autres.values()].sort((a, b) => b.brut - a.brut || a.nom.localeCompare(b.nom, 'fr')),
     nbANegocier: aNegocier.length, aNegocier: rangees, lignesANegocier: aNegocier,
     surcout: { dernier: montantTexte(surcoutDernier), moyen: montantTexte(surcoutMoyen), brutDernier: surcoutDernier, brutMoyen: surcoutMoyen,
       nbSansMontant: surcoutDernier !== null || surcoutMoyen !== null ? sansMontant : 0,
@@ -236,7 +257,26 @@ export function phraseNegociees(modele) {
   return `${n} ${n > 1 ? 'articles négociés' : 'article négocié'} : ${detail}.`;
 }
 
-// ------------------------------------------------------------------ Les quatre ⓘ
+// ------------------------------------------------------------------ Les statuts des articles (les mots du Kanban) : le résumé du titre, le détail de la hausse, la ligne « à décider »
+const MOTS_STATUT = Object.freeze([['a_negocier', 'à négocier'], ['en_negociation', 'en négociation'], ['a_decider', 'à décider']]);
+const nombreAu = (statuts, cle) => statuts?.[cle]?.length ?? 0;
+const comptes = (statuts) => MOTS_STATUT.filter(([cle]) => nombreAu(statuts, cle)).map(([cle, mot]) => `${nombreAu(statuts, cle)} ${mot}`);
+/** « 1 en négociation · 6 à décider » ; '' quand aucun article n'est en cours. */
+export const resumeStatuts = (statuts) => comptes(statuts).join(' · ');
+/** Sous « Hausse sur un an » : les articles que compte le montant, « 7 articles : 1 en négociation, 6 à décider » ; sans article en cours, les terminés ; sinon null. */
+export function phraseArticlesHausse(statuts) {
+  const enCours = MOTS_STATUT.reduce((n, [cle]) => n + nombreAu(statuts, cle), 0);
+  const articles = (n) => `${n} article${n > 1 ? 's' : ''}`;
+  if (enCours) return `${articles(enCours)} : ${comptes(statuts).join(', ')}`;
+  const finis = nombreAu(statuts, 'termine');
+  return finis ? `${articles(finis)} terminé${finis > 1 ? 's' : ''}` : null;
+}
+/** « 6 autres hausses sont à décider chez ce fournisseur. » (« autres » seulement quand le cadre montre déjà des articles). */
+export function phraseADecider(n, { autres = false } = {}) {
+  return n > 1 ? `${n} ${autres ? 'autres ' : ''}hausses sont à décider chez ce fournisseur.` : `1 ${autres ? 'autre ' : ''}hausse est à décider chez ce fournisseur.`;
+}
+
+// ------------------------------------------------------------------ Les ⓘ des calculs
 /** Le texte de la ligne d'un article dans la bulle du surcoût (« Parpaing creux 20 : (108,00 € − 102,00 € chez B) × 50 palette × 12 ÷ 12 = 300 € »), ou sa raison. */
 function ligneSurcout(r, moyen) {
   const c = r.calcul;
@@ -248,12 +288,12 @@ function ligneSurcout(r, moyen) {
   const moisTexte = c.mois !== null ? moisExacts(c.mois) : '?';
   const a = moyen ? c.prixMoyen : c.prixDernier;
   const b = moyen ? c.prixMoyenMoinsCher : c.prixMoinsCher;
-  const chez = mc.lettre ? ` chez ${mc.lettre}` : '';
+  const chez = mc.qui ? ` chez ${mc.qui}` : '';
   return { texte: `${r.nom} : (${prix(a)} ${MOINS} ${prix(b)}${chez}) × ${quantiteAvecUnite(c.quantite, c.unite ?? r.unite)} × 12 ÷ ${moisTexte} = ${eurosCalcul(montant)}`, brut: montant, raison: false };
 }
 
 /**
- * Les deux bulles du surcoût d'un fournisseur (dessin v2 4a) : { dernier, moyen }, chacune { titre, formule, lignes[{texte, brut}], total, legende, note, sommeLignes }.
+ * Les deux calculs du surcoût d'un fournisseur (dessin v2 4a) : { dernier, moyen }, chacun { titre, formule, lignes[{texte, brut}], total, legende (vide : noms écrits en clair), note, sommeLignes }.
  * `sommeLignes` : la somme des lignes (au centime), comparée au total de la base par les tests ; le « Total » écrit est celui de la base.
  */
 export function bullesSurcout(modele) {
@@ -269,14 +309,14 @@ export function bullesSurcout(modele) {
     const formule = moyen
       ? `= (prix moyen ${MOINS} prix moyen du moins cher) × quantité achetée × 12 ÷ mois couverts (${moisTexte}). Prix moyen = total HT payé ÷ quantité.`
       : `= (dernier prix ${MOINS} dernier prix du moins cher) × quantité achetée × 12 ÷ mois couverts (${moisTexte}).`;
-    const autres = moyen && modele.aNegocier.filter((r) => r.moinsCher.moyen.lettre && r.moinsCher.dernier.lettre && r.moinsCher.moyen.lettre !== r.moinsCher.dernier.lettre);
+    const autres = moyen && modele.aNegocier.filter((r) => r.moinsCher.moyen.qui && r.moinsCher.dernier.qui && r.moinsCher.moyen.qui !== r.moinsCher.dernier.qui);
     const note = moyen
-      ? `Au prix moyen, le moins cher peut être un autre fournisseur${autres && autres.length ? ` (ici ${autres.map((r) => `${r.moinsCher.moyen.lettre} pour ${r.nom}`).join(', ')})` : ''}.`
-      : 'Les mêmes chiffres que dans Prix et hausses.';
+      ? `Au prix moyen, le moins cher peut être un autre fournisseur${autres && autres.length ? ` (ici ${autres.map((r) => `${r.moinsCher.moyen.qui} pour ${r.nom}`).join(', ')})` : ''}.`
+      : 'Les mêmes chiffres que dans Prix en hausse.';
     return {
       cle: moyen ? 'moyen' : 'dernier', titre, formule, lignes, sommeLignes: valeurs.length ? sommeCentimes(valeurs) : null,
       total: brut !== null ? `Total : ${exactEtArrondi(brut)}.` : `Total : ${modele.surcout[moyen ? 'raisonMoyen' : 'raisonDernier'] ?? TEXTES.sansRaison}.`,
-      note, legende: phraseLegende(modele.legende),
+      note, legende: '',
     };
   };
   return { dernier: construire(false), moyen: construire(true) };

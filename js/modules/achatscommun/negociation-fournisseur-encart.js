@@ -7,7 +7,7 @@ import { jjmm } from './qui-quand.js';
 import { TEXTES as TEXTES_NEGOCIER, TEXTES_CONTACT, corpsContact, corpsSuivi, lignesTexte } from './a-negocier.js';
 import { enteteMoyen, phraseNegociees } from './negociation-fournisseur.js';
 import { etatDeLigne, ligneContact } from './negociation-fournisseur-suivi.js';
-import { TEXTES_ENCART, texteContactGroupe, texteAppel, bilanEnvois, libelleFait } from './negociation-fournisseur-contact.js';
+import { TEXTES_ENCART, texteContactGroupe, texteAppel, bilanEnvois, libelleFait, depenseAutre } from './negociation-fournisseur-contact.js';
 
 const bouton = (classe, action, contenu, onclick, plus = {}) => h('button', { type: 'button', class: `bouton ${classe} bouton-petit`, dataset: { action }, onclick, ...plus }, contenu);
 
@@ -232,6 +232,9 @@ export function creerEncartNegociation({ gestes, vivant = () => true, apresEcrit
         h('div', {}, 'Moins cher ailleurs : ', r.moinsCher.dernier.texte, ' · Quantité sur un an : ', valeur(r.quantiteAn, 'Pas assez d’achats pour la calculer.', 'Quantité sur un an')),
         h('div', {}, 'Surcoût sur un an : au dernier prix ', surcout(r.surcout.dernier, 'Surcoût au dernier prix'), ' · au prix moyen ', surcout(r.surcout.moyen, 'Surcoût au prix moyen'))))),
       deja ? h('p', { class: 'cs-note', dataset: { role: 'appel-deja' } }, `Déjà négocié chez ce fournisseur : ${deja}`) : null,
+      m.autres?.length ? h('div', { dataset: { role: 'appel-autres' } }, h('p', { class: 'nf-legende-titre' }, `${TEXTES_ENCART.autres} :`),
+        h('ul', { class: 'nf-encart-articles' }, m.autres.map((a) => h('li', { title: a.nomComplet && a.nomComplet !== a.nom ? a.nomComplet : null }, h('b', {}, a.nom), ' : ',
+          !a.depense && !m.lettresFiables ? valeurManquante('Dépense non lue : les dépenses des fournisseurs n’ont pas pu être lues.', `Dépense de ${a.nom}`) : depenseAutre(a, m))))) : null,
       message, zone,
       h('div', { class: 'nf-encart-actions' }, bouton('bouton-secondaire', 'fermer-encart', TEXTES_ENCART.fermer, fermer)),
     ];

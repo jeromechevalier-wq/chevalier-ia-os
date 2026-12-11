@@ -272,3 +272,15 @@ L'entrée « Négociations » ouvre la liste des fournisseurs (`achatsfournisseu
 ## Vue « Négociations » de Prix et hausses (07/12/2026)
 
 Le bouton « Vue ▾ » de « Prix et hausses » propose cinq vues ; « Négociations » (adresse `tableauachats/tableau/hausses/negociations`) réunit « À négocier » et « En discussion ». La colonne « État » y est toujours affichée et montre l'étape de négociation de la ligne. Aucune entrée de menu n'ouvre cette vue : « Négociations » du menu reste la liste des fournisseurs. La table ne montre que les articles achetés sur la sélection du haut. L'ancien écran n'est pas retiré : ses filtres, tris, vues, colonnes au choix et son export propres aux négociations ne sont pas tous repris ailleurs.
+
+## Fiche d'un fournisseur : « Négociations chez ce fournisseur » (une carte par article, 09/12/2026)
+
+Le bloc s'appelait « À négocier chez ce fournisseur » et montrait un tableau. Il montre maintenant, dans l'ordre :
+
+1. Trois chiffres : « Hausse sur un an » (le même que la liste des fournisseurs, avec le nombre d'articles par statut), « Avoir envisageable », « Surcoût sur un an » (au dernier prix et au prix moyen, un seul ⓘ pour les deux calculs).
+2. « Contacter le fournisseur » et « Préparer l'appel » (la liste des autres fournisseurs de ces articles et leur dépense est dans « Préparer l'appel »).
+3. Une carte par article à négocier ou en négociation : prix, dates, « sans nouvelles depuis », comparaison, note, facture d'origine, « Noter le résultat », « Noter un suivi » (ouvre le champ et « Enregistrer la note »).
+4. Les hausses « à décider » du fournisseur, avec un lien vers la vue « Négociations » des Articles filtrée sur lui (adresse `achatsarticles/liste/negociations/<fournisseur>`).
+5. « Négociations terminées » (avec les économies obtenues) et « Historique », repliés.
+
+Sans hausse à décider ni négociation, le bloc est replié et dit « aucune négociation ». La dépense du fournisseur sur la période est une ligne de « Détails ». Aucune lecture nouvelle dans la base hormis les noms courts, aucune écriture nouvelle. Affichage : `js/modules/achatscommun/negociation-fournisseur-vue.js`.

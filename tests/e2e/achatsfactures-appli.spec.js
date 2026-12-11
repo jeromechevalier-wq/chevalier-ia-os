@@ -461,7 +461,7 @@ test('6 / I13 fiche fournisseur : en lecture seule, l\'IBAN masqué avec sa past
   await attendreFacture(page, 'FA-2026-0412');
   await ouvrirFicheFournisseur(page);
   await expect(fiche(page)).toHaveAttribute('data-mode', 'lecture');
-  await expect(fiche(page).locator('dt')).toHaveText(['Nom', 'Nom court', 'SIREN', 'SIRET', 'Agence(s)', 'E-mail', 'IBAN', 'Nombre de factures', 'Dernière facture']); // A46 : plus de ligne « Adresse » ; 05/12/2026 : le SIRET avant les agences (dessins de la fiche harmonisée)
+  await expect(fiche(page).locator('dt')).toHaveText(['Nom', 'Nom court', 'SIREN', 'SIRET', 'Agence(s)', 'E-mail', 'IBAN', 'Nombre de factures', 'Dernière facture', 'Dépensé sur 12 mois']); // 09/12/2026 : la dépense passe du cadre de négociation à « Détails » ; A46 : plus de ligne « Adresse » ; 05/12/2026 : le SIRET avant les agences (dessins de la fiche harmonisée)
   await expect(fiche(page).locator('[data-ligne="iban"] [data-role="iban-montre"]')).toHaveText('FR78 •••• 5678'); // jamais l'IBAN entier
   await expect(fiche(page).locator('[data-ligne="iban"] .af-iban-montre [data-role="pastille-iban"]')).toHaveText('IBAN vérifié');
   await expect(fiche(page).locator('[data-ligne="iban"] [data-role="cadenas"]')).toHaveCount(1); // l'IBAN ne se tape pas ici (phrase vue par I13 cadenas)

@@ -162,7 +162,7 @@ test('H5 colonne de gauche étroite : bloc Résumé (Nom, Nom court, SIREN, SIRE
   await demarrer(page);
   const libelles = (loc) => loc.locator('.af-fiche-ligne dt').allTextContents();
   expect(await libelles(resume(page))).toEqual(['Nom', 'Nom court', 'SIREN', 'SIRET', 'Agence(s)', 'E-mail', 'IBAN']); // 062 : « Nom court » juste après « Nom »
-  expect(await libelles(details(page))).toEqual(['Nombre de factures', 'Dernière facture']);
+  expect(await libelles(details(page))).toEqual(['Nombre de factures', 'Dernière facture', 'Dépensé sur 12 mois']); // la dépense était dans la légende du cadre de négociation
   const g = await gauche(page).boundingBox();
   const d = await droite(page).boundingBox();
   expect(g.width).toBeLessThan(d.width); // colonne étroite à gauche, comme l'organisation (5 / 6)
@@ -355,7 +355,7 @@ test('H14c double clic sur la case « Fournisseur de test » : un seul envoi à 
   expect(await appels(page, '/action/modifier_fournisseur')).toHaveLength(1);
 });
 
-test('H15 « À négocier chez ce fournisseur » est dans la colonne de droite, OUVERT au départ (réponse 6), avec ses articles', async ({ page }) => {
+test('H15 « Négociations chez ce fournisseur » est dans la colonne de droite, OUVERT au départ (réponse 6), avec ses articles', async ({ page }) => {
   await demarrer(page);
   const b = bloc(page, 'negociation-fiche');
   await expect(droite(page).locator('section[data-role="negociation-fiche"]')).toHaveCount(1);
@@ -382,7 +382,7 @@ test('H16 « Payé en trop, mois par mois » est dans la colonne de droite, REPL
 
 test('H17 cas vide et donnée manquante : les blocs restent visibles et disent pourquoi (« Aucun article… », « – ⓘ ») ; rien ne disparaît', async ({ page }) => {
   await demarrer(page, { negociation: NEGOCIATION_VIDE, surcout: null });
-  await expect(bloc(page, 'negociation-fiche')).toContainText('Aucun article à négocier chez ce fournisseur.');
+  await expect(bloc(page, 'negociation-fiche')).toContainText('Aucun article en négociation chez ce fournisseur.');
   const surcout = bloc(page, 'surcout-fiche');
   await expect(surcout).toBeVisible();
   await expect(surcout.locator('[data-role="bloc-resume"] [data-role="donnee-manquante"]')).toHaveText('–', { useInnerText: true });

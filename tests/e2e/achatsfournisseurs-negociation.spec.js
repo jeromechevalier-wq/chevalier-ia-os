@@ -1,9 +1,9 @@
-// Négociation des hausses, partie 1, PR B2 (01/12/2026, dessins v2 validés par Jérôme, diapos 3 et 4) : le cadre « À négocier chez ce fournisseur » dans LA fiche commune du fournisseur (écran
-// Fournisseurs) et ses quatre ⓘ. Un test par point (le nom commence par son numéro), une capture par point.
-//  B4-1 le cadre : deux montants, légende des lettres en pastilles, une ligne par article (dernier prix daté, prix moyen, moins cher ailleurs avec sa lettre, deux surcoûts) ;
+// Négociation des hausses : le cadre « Négociations chez ce fournisseur » dans LA fiche commune du fournisseur (écran Fournisseurs). Depuis le dessin « une carte par article » (validé le
+// 09/12/2026) : critères F1 à F22 en fin de fichier ; les tests B4, B5 et AV d'origine suivent le même cadre. Un test par point (le nom commence par son numéro), une capture par point.
+//  B4-1 le cadre : deux montants, une carte par article (dernier prix daté, prix moyen, moins cher ailleurs avec son nom, deux surcoûts) ;
 //  B4-2 « Préparer l'appel » (de retour le 07/12/2026, encart sous les boutons) et « Économies obtenues chez ce fournisseur » ; B4-3 cas vide ; B4-4 cas d'erreur + « Réessayer » ;
 //  B4-5 donnée manquante dite (calculs absents, prix moyen inconnu) ; B4-6 le cadre se lit seul : la fiche et la liste s'affichent d'abord, rien ne bouge sans besoin ;
-//  B5-1 à B5-4 les quatre ⓘ (surcoût au dernier prix, au prix moyen, économies au dernier prix, au prix moyen) : calcul ligne par ligne, total de la base, légende.
+//  B5-1 à B5-4 les ⓘ de calcul (un seul pour les deux surcoûts, un par montant d'économies) : calcul ligne par ligne, total de la base.
 // Réseau SIMULÉ (window.__accesBase), aucun appel réel. Fournisseurs et montants inventés. Ordinateur seulement (pas de version téléphone, décision du 01/12/2026).
 // Captures : par défaut tests/e2e/captures/achatsfournisseurs-negociation/ ; la variable CAPTURES_NEGOCIATION_B2 les range ailleurs (elles ne se commitent jamais).
 import { fileURLToPath } from 'node:url';
@@ -92,7 +92,13 @@ async function poserBase(page, donnees = jeu(), modes = {}) {
         if (vue === 'etablissements_fournisseur') return liste([]);
         if (vue === 'factures') return liste([]);
         if (vue === 'ibans_faux') return inconnu();
-        if (vue === 'v_hausses_a_traiter') return liste([]);
+        if (vue === 'v_hausses_a_traiter') return liste((etat.aDecider ?? []).map((id) => ({ article_fournisseur_id: id })));
+        if (vue === 'v_hausses_etat' && etat.haussesEtat) return liste(filtrer(etat.haussesEtat, u, 'article_fournisseur_id'));
+        if (vue === 'articles_fournisseur' && etat.articlesFournisseur) return liste(filtrer(etat.articlesFournisseur, u, 'id'));
+        if (vue === 'v_hausses_cartes' && etat.cartes) return liste(filtrer(etat.cartes, u, 'article_fournisseur_id'));
+        if (vue === 'v_td_prix_lignes' && etat.prixLignes) return liste(etat.prixLignes);
+        if (vue === 'v_discussions' && etat.discussions) return liste(filtrer(etat.discussions, u, 'article_fournisseur_id'));
+        if (vue === 'v_discussions_suivi' && etat.discussions) return liste([]);
         if (vue === 'v_negociations') return selon(window.__mode.negociations) ?? liste(filtrer(etat.negociations, u, 'fournisseur_id'));
         if (vue === 'v_negociations_totaux') return selon(window.__mode.totaux) ?? liste(etat.totaux);
         if (vue === 'v_hausses_calcul_surcout') return selon(window.__mode.calculs) ?? liste(filtrer(etat.calculs, u, 'article_fournisseur_id'));
@@ -121,35 +127,26 @@ const ouvrirBulle = async (page, role) => {
   return d;
 };
 
-test('B4-1 le cadre « À négocier chez ce fournisseur » : deux montants, légende des lettres en pastilles, une ligne par article avec ses deux surcoûts', async ({ page }, info) => {
+test('B4-1 le cadre « Négociations chez ce fournisseur » : deux montants de surcoût, une carte par article avec ses deux surcoûts', async ({ page }, info) => {
   await poserBase(page);
   await ouvrirFiche(page, NOM_A);
-  await expect(cadre(page).locator('h3')).toHaveText('À négocier chez ce fournisseur');
+  await expect(cadre(page).locator('h3')).toHaveText('Négociations chez ce fournisseur');
   await expect(lignesCadre(page)).toHaveCount(2);
   const resume = cadre(page).locator('[data-role="negociation-resume"]');
-  await expect(resume).toContainText('2 articles · surcoût sur un an :');
+  await expect(resume).toContainText('Surcoût sur un an');
   await expect(resume.locator('[data-role="surcout-dernier-total"]')).toContainText(/≈\s*700\s*€\s*au dernier prix/);
   await expect(resume.locator('[data-role="surcout-moyen-total"]')).toContainText(/≈\s*220\s*€\s*au prix moyen sur 12 mois/);
-  // La légende : A = ce fournisseur, puis B et C, classés par dépense, chaque lettre en pastille (la feuille de style commune est chargée).
-  const legende = cadre(page).locator('[data-role="legende-fournisseurs"]');
-  await expect(legende).toContainText('classés par dépense sur 12 mois');
-  await expect(legende.locator('.nf-legende-ligne')).toHaveCount(3);
-  await expect(legende.locator('.nf-legende-ligne').first()).toContainText('(ce fournisseur)');
-  await expect(legende.locator('.cg-lettre')).toHaveText(['A', 'B', 'C']);
-  const pastille = await legende.locator('.cg-lettre').first().evaluate((e) => ({ fond: getComputedStyle(e).backgroundColor, rayon: getComputedStyle(e).borderRadius }));
-  expect(pastille.fond).not.toBe('rgba(0, 0, 0, 0)');
-  expect(pastille.rayon).not.toBe('0px');
   const parpaing = lignesCadre(page).filter({ hasText: 'Parpaing creux 20' });
   await expect(parpaing.locator('[data-role="dernier-prix"]')).toContainText(/108,00\s*€/);
   await expect(parpaing.locator('[data-role="dernier-prix"]')).toContainText('le 20/11');
   await expect(parpaing.locator('[data-role="prix-moyen"]')).toContainText(/103,00\s*€/);
-  await expect(parpaing.locator('[data-role="moins-cher"]')).toContainText(/102,00\s*€ chez B/);
-  await expect(parpaing.locator('[data-role="moins-cher"]')).toContainText(/moyen : 101,00\s*€ chez B/);
+  await expect(parpaing.locator('[data-role="moins-cher"]')).toContainText(`${'102,00'}`);
+  await expect(parpaing.locator('[data-role="moins-cher"]')).toContainText(`chez ${NOM_B}`);
+  await expect(parpaing.locator('[data-role="moins-cher"]')).toContainText(/au prix moyen : 101,00\s*€ chez/);
   await expect(parpaing.locator('[data-role="surcout-dernier"]')).toContainText(/≈\s*300\s*€/);
   await expect(parpaing.locator('[data-role="surcout-moyen"]')).toContainText(/≈\s*100\s*€/);
-  await expect(parpaing).toContainText('à négocier depuis le 01/12');
-  await expect(lignesCadre(page).filter({ hasText: 'Sable 0/4' }).locator('[data-role="moins-cher"]')).toContainText(/moyen : 100,50\s*€ chez C/);
-  await expect(cadre(page).locator('th').filter({ hasText: 'Prix moyen sur 12 mois' })).toBeVisible();
+  await expect(parpaing).toContainText('depuis le 01/12');
+  await expect(lignesCadre(page).filter({ hasText: 'Sable 0/4' }).locator('[data-role="moins-cher"]')).toContainText(new RegExp(`au prix moyen : 100,50\\s*€ chez ${NOM_C}`));
   expect(await sansDefilementHorizontal(page)).toBe(true);
   await cadre(page).scrollIntoViewIfNeeded();
   await capturer(page, info, 'B4-1-cadre-fiche');
@@ -159,6 +156,7 @@ test('B4-2 « Préparer l’appel » de retour (décision du 06/12/2026), sans n
   await poserBase(page);
   await ouvrirFiche(page, NOM_A);
   await expect(cadre(page).locator('button[data-action="preparer-appel"]')).toHaveText('Préparer l’appel');
+  await cadre(page).locator('[data-role="negociations-terminees"] > summary').click(); // les économies sont avec les négociations terminées, repliées
   const eco = cadre(page).locator('[data-role="economies-fiche"]');
   await expect(eco).toContainText('Économies obtenues chez ce fournisseur :');
   await expect(eco.locator('[data-role="economies-dernier-total"]')).toContainText(/≈\s*1\s*200\s*€\/an\s*au dernier prix/);
@@ -168,13 +166,14 @@ test('B4-2 « Préparer l’appel » de retour (décision du 06/12/2026), sans n
   await capturer(page, info, 'B4-2-appel-et-economies');
 });
 
-test('B4-3 cas vide : un fournisseur sans négociation dit « Aucun article à négocier chez ce fournisseur » et « Aucun prix convenu pour l’instant », sans montant ni légende inventés', async ({ page }, info) => {
+test('B4-3 cas vide : un fournisseur sans hausse ni négociation dit une seule phrase, bloc replié, sans montant inventé', async ({ page }, info) => {
   await poserBase(page);
   await ouvrirFiche(page, NOM_B);
-  await expect(cadre(page).locator('[data-role="negociation-vide"]')).toHaveText('Aucun article à négocier chez ce fournisseur.');
-  await expect(cadre(page).locator('[data-role="economies-vide"]')).toHaveText('Aucun prix convenu chez ce fournisseur pour l’instant.');
-  await expect(cadre(page).locator('[data-action="preparer-appel"]')).toBeDisabled();
-  await expect(cadre(page).locator('[data-role="legende-fournisseurs"]')).toHaveCount(0);
+  await expect(cadre(page).locator('[data-role="bloc-resume"]')).toContainText('aucune négociation');
+  await cadre(page).locator('[data-action="basculer-bloc"]').click();
+  await expect(cadre(page).locator('[data-role="negociation-vide"]')).toHaveText('Aucune hausse à décider ni négociation chez ce fournisseur.');
+  await expect(cadre(page).locator('[data-role="chiffres"]')).toHaveCount(0);
+  await expect(cadre(page)).not.toContainText('€');
   await capturer(page, info, 'B4-3-cas-vide');
 });
 
@@ -232,7 +231,7 @@ test('B4-5b total sans montant : « – ⓘ » (la bulle dit pourquoi) puis le �
   await expect(lignesCadre(page)).toHaveCount(2);
   const total = cadre(page).locator('[data-role="surcout-moyen-total"]');
   await attendreTiretInfo(total, /^Pas assez de données pour le calculer.*\.$/);
-  await expect(total.locator('[data-role="voir-calcul-surcout-moyen-total"]')).toHaveCount(1); // le ⓘ du calcul ligne par ligne est gardé
+  await expect(cadre(page).locator('[data-role="voir-calcul-surcout"]')).toHaveCount(1); // le ⓘ du calcul ligne par ligne est gardé
   expect((await total.innerText()).replace(/\s+/g, ' ')).not.toMatch(/pas assez de données|voir tout/i); // plus de phrase dans la case
   await expect(cadre(page).locator('[data-role="surcout-dernier-total"]')).toContainText(/≈\s*700\s*€/); // l'autre total ne change pas
   await expect(cadre(page).locator('[data-role="negociation-sans-montant"]')).toHaveText('2 articles sans montant : pas assez de données pour le calculer');
@@ -257,33 +256,33 @@ test('B4-6 la liste et la fiche s’affichent d’abord : le cadre dit « Lectur
   await capturer(page, info, 'B4-6-lecture-puis-cadre');
 });
 
-test('B5-1 ⓘ du surcoût au dernier prix : le calcul ligne par ligne, le total de la base, « mêmes chiffres que dans Prix et hausses » et la légende des lettres', async ({ page }, info) => {
+test('B5-1 ⓘ du surcoût : le calcul au dernier prix ligne par ligne, le total de la base, « mêmes chiffres que dans Prix en hausse », les fournisseurs par leur nom', async ({ page }, info) => {
   await poserBase(page);
   await ouvrirFiche(page, NOM_A);
   await expect(lignesCadre(page)).toHaveCount(2);
-  const bulle = await ouvrirBulle(page, 'voir-calcul-surcout-dernier-total');
-  await expect(bulle.locator('[data-role="voir-calcul-surcout-dernier-total-titre"]')).toContainText(/Surcoût au dernier prix ≈\s*700\s*€\/an/);
+  const bulle = await ouvrirBulle(page, 'voir-calcul-surcout');
+  await expect(bulle.locator('[data-role="surcout-dernier-titre"]')).toContainText(/Surcoût au dernier prix ≈\s*700\s*€\/an/);
   const lignes = bulle.locator('[data-role="ligne-bulle"]');
-  await expect(lignes).toHaveCount(2);
-  await expect(lignes.nth(0)).toContainText(/Parpaing creux 20 : \(108,00\s*€ − 102,00\s*€ chez B\) × 50 palettes × 12 ÷ 12 = 300\s*€/);
-  await expect(lignes.nth(1)).toContainText(/Sable 0\/4 : \(106,00\s*€ − 101,00\s*€ chez B\) × 80 tonnes × 12 ÷ 12 = 400\s*€/);
-  await expect(bulle.locator('[data-role="total-bulle"]')).toContainText(/Total : 700\s*€\./);
-  await expect(bulle.locator('[data-role="note-bulle"]')).toHaveText('Les mêmes chiffres que dans Prix et hausses.');
-  await expect(bulle.locator('[data-role="legende-bulle"]')).toContainText(`A = ${NOM_A} (ce fournisseur) · B = ${NOM_B} · C = ${NOM_C}`);
+  await expect(lignes).toHaveCount(4); // deux articles, deux calculs
+  expect(esp(await lignes.nth(0).textContent())).toBe(`Parpaing creux 20 : (108,00 € − 102,00 € chez ${NOM_B}) × 50 palettes × 12 ÷ 12 = 300 €`);
+  expect(esp(await lignes.nth(1).textContent())).toBe(`Sable 0/4 : (106,00 € − 101,00 € chez ${NOM_B}) × 80 tonnes × 12 ÷ 12 = 400 €`);
+  await expect(bulle.locator('[data-role="total-bulle"]').first()).toContainText(/Total : 700\s*€\./);
+  await expect(bulle.locator('[data-role="note-bulle"]').first()).toHaveText('Les mêmes chiffres que dans Prix en hausse.');
+  await expect(bulle.locator('[data-role="legende-bulle"]')).toHaveCount(0);
   await bulle.scrollIntoViewIfNeeded();
   await capturer(page, info, 'B5-1-bulle-surcout-dernier');
 });
 
-test('B5-2 ⓘ du surcoût au prix moyen : le moins cher peut être un autre fournisseur (C pour le sable), dit dans la bulle', async ({ page }, info) => {
+test('B5-2 ⓘ du surcoût : au prix moyen, le moins cher peut être un autre fournisseur (le sable), dit dans la bulle', async ({ page }, info) => {
   await poserBase(page);
   await ouvrirFiche(page, NOM_A);
-  const bulle = await ouvrirBulle(page, 'voir-calcul-surcout-moyen-total');
-  await expect(bulle.locator('[data-role="voir-calcul-surcout-moyen-total-titre"]')).toContainText(/Surcoût au prix moyen sur 12 mois ≈\s*220\s*€\/an/);
+  const bulle = await ouvrirBulle(page, 'voir-calcul-surcout');
+  await expect(bulle.locator('[data-role="surcout-moyen-titre"]')).toContainText(/Surcoût au prix moyen sur 12 mois ≈\s*220\s*€\/an/);
   const lignes = bulle.locator('[data-role="ligne-bulle"]');
-  await expect(lignes.nth(0)).toContainText(/Parpaing creux 20 : \(103,00\s*€ − 101,00\s*€ chez B\) × 50 palettes × 12 ÷ 12 = 100\s*€/);
-  await expect(lignes.nth(1)).toContainText(/Sable 0\/4 : \(102,00\s*€ − 100,50\s*€ chez C\) × 80 tonnes × 12 ÷ 12 = 120\s*€/);
-  await expect(bulle.locator('[data-role="total-bulle"]')).toContainText(/Total : 220\s*€\./);
-  await expect(bulle.locator('[data-role="note-bulle"]')).toContainText('le moins cher peut être un autre fournisseur');
+  expect(esp(await lignes.nth(2).textContent())).toBe(`Parpaing creux 20 : (103,00 € − 101,00 € chez ${NOM_B}) × 50 palettes × 12 ÷ 12 = 100 €`);
+  expect(esp(await lignes.nth(3).textContent())).toBe(`Sable 0/4 : (102,00 € − 100,50 € chez ${NOM_C}) × 80 tonnes × 12 ÷ 12 = 120 €`);
+  await expect(bulle.locator('[data-role="total-bulle"]').nth(1)).toContainText(/Total : 220\s*€\./);
+  await expect(bulle.locator('[data-role="note-bulle"]').nth(1)).toContainText('le moins cher peut être un autre fournisseur');
   await bulle.scrollIntoViewIfNeeded();
   await capturer(page, info, 'B5-2-bulle-surcout-moyen');
 });
@@ -291,6 +290,7 @@ test('B5-2 ⓘ du surcoût au prix moyen : le moins cher peut être un autre fou
 test('B5-3 ⓘ des économies au dernier prix : (dernier prix au moment de la décision − prix convenu) × quantité, avec les dates, total de la base', async ({ page }, info) => {
   await poserBase(page);
   await ouvrirFiche(page, NOM_A);
+  await cadre(page).locator('[data-role="negociations-terminees"] > summary').click();
   const bulle = await ouvrirBulle(page, 'voir-calcul-economies-dernier-total');
   await expect(bulle.locator('[data-role="voir-calcul-economies-dernier-total-titre"]')).toContainText(/Économies au dernier prix ≈\s*1\s*200\s*€\/an/);
   await expect(bulle.locator('[data-role="ligne-bulle"]').first()).toContainText(/Ciment CEM II 35 kg : \(105,00\s*€ le 18\/11 − 95,00\s*€ obtenu le 02\/12\) × 120 palettes × 12 ÷ 12 = 1\s*200\s*€/);
@@ -302,12 +302,13 @@ test('B5-3 ⓘ des économies au dernier prix : (dernier prix au moment de la d�
 test('B5-4 ⓘ des économies au prix moyen : (prix moyen au jour où le résultat a été noté − prix convenu) × quantité ; les deux bulles s’ouvrent sans JavaScript (HTML natif)', async ({ page }, info) => {
   await poserBase(page);
   await ouvrirFiche(page, NOM_A);
+  await cadre(page).locator('[data-role="negociations-terminees"] > summary').click();
   const bulle = await ouvrirBulle(page, 'voir-calcul-economies-moyen-total');
   await expect(bulle.locator('[data-role="voir-calcul-economies-moyen-total-titre"]')).toContainText(/Économies au prix moyen sur 12 mois ≈\s*720\s*€\/an/);
   await expect(bulle.locator('[data-role="ligne-bulle"]').first()).toContainText(/Ciment CEM II 35 kg : \(101,00\s*€ − 95,00\s*€ obtenu le 02\/12\) × 120 palettes × 12 ÷ 12 = 720\s*€/);
   await expect(bulle.locator('[data-role="total-bulle"]')).toContainText(/Total : 720\s*€\./);
-  // Les quatre ⓘ sont de vrais <details> : un clic sur le <summary> suffit, aucun script de la page n'est nécessaire.
-  expect(await cadre(page).locator('details.cs-calcul[data-role^="voir-calcul-"]').count()).toBeGreaterThanOrEqual(4);
+  // Les ⓘ de calcul (surcoût, deux économies) sont de vrais <details> : un clic sur le <summary> suffit, aucun script de la page n'est nécessaire.
+  expect(await cadre(page).locator('details.cs-calcul[data-role^="voir-calcul-"]').count()).toBeGreaterThanOrEqual(3);
   await bulle.scrollIntoViewIfNeeded();
   await capturer(page, info, 'B5-4-bulle-economies-moyen');
 });
@@ -319,7 +320,7 @@ test('N32-journal-absent la fiche se dessine comme avant sans la table du journa
   await poserBase(page);
   await ouvrirFiche(page, NOM_A);
   await expect(lignesCadre(page)).toHaveCount(2);
-  await expect(cadre(page).locator('[data-role="economies-fiche"]')).toBeVisible();
+  await expect(cadre(page).locator('[data-role="economies-fiche"]')).toHaveCount(1);
   await expect.poll(() => page.evaluate(() => window.__lectures.v_journal_negociation ?? 0)).toBeGreaterThan(0); // lu par la liste et par la fiche
   await expect(cadre(page).locator('[data-role="negociation-historique"]')).toHaveCount(0);
   await expect(cadre(page).locator('[data-role="negociation-erreur"]')).toHaveCount(0);
@@ -346,6 +347,7 @@ test('N32-historique avec le journal : une ligne par événement, rangées par a
   ] }));
   await ouvrirFiche(page, NOM_A);
   const historique = cadre(page).locator('[data-role="negociation-historique"]');
+  await historique.locator('> summary').click();
   await expect(historique.locator('[data-role="historique-article"]')).toHaveCount(2);
   const lignes = (await historique.locator('[data-role="historique-ligne"]').allTextContents()).map(esp);
   expect(lignes).toEqual([
@@ -372,10 +374,11 @@ test('AV-1 « Avoir envisageable » : par article et total du fournisseur, déta
   await poserBase(page, jeu({ avoirs: AVOIRS() }));
   await ouvrirFiche(page, NOM_A);
   const par = cadre(page).locator('[data-role="avoir-article"][data-decision="d-par"]');
-  await expect(par).toContainText(/Avoir envisageable : 280\s*€ \(2 factures depuis la hausse de novembre\)/);
+  await expect(par).toContainText(/Avoir envisageable 280\s*€/);
+  await expect(par).toContainText('(2 factures depuis la hausse de novembre)');
   await attendreTiretInfo(cadre(page).locator('[data-role="avoir-article"][data-decision="d-sab"]'), /facture en hausse a été refusée : rien n’a été payé/);
   const total = cadre(page).locator('[data-role="avoir-fournisseur"]');
-  await expect(total).toContainText(/Avoir envisageable chez ce fournisseur : 280\s*€ · 1 article sans calcul/);
+  await expect(total).toContainText(/Avoir envisageable[\s\S]*280\s*€[\s\S]*1 article sans calcul/);
   await page.evaluate(() => { document.documentElement.dataset.theme = 'clair'; });
   await rogner(page, info, 'AV-1-avoir');
   await page.evaluate(() => { document.documentElement.dataset.theme = 'sombre'; });
@@ -405,8 +408,264 @@ test('2 la fiche dit « sans nouvelles depuis » par article : « ⚠ … à rel
   await poserBase(page, donnees);
   await ouvrirFiche(page, NOM_A);
   const de = (nom) => lignesCadre(page).filter({ hasText: nom }).locator('[data-role="sans-nouvelles"]');
-  await expect(de('Parpaing creux 20')).toContainText('sans nouvelles depuis ⚠ 37 jours · à relancer · dernière décision le');
-  await expect(de('Sable 0/4')).toContainText('sans nouvelles depuis 3 jours · dernière note le');
+  // La date de la décision est déjà écrite sur la ligne (« depuis le … ») : elle n'est pas répétée ; celle d'une note, si.
+  await expect(de('Parpaing creux 20')).toHaveText('sans nouvelles depuis ⚠ 37 jours · à relancer');
+  await expect(de('Sable 0/4')).toContainText('sans nouvelles depuis 3 jours (dernière note le');
   await expect(cadre(page)).not.toContainText('14 jours');
   await capturer(page, info, '2-fiche');
+});
+
+// ------------------------------------------------------------------ Dessin « une carte par article » (validé le 09/12/2026) : un test et une capture par critère (F1 à F22 de la spec).
+const maintenant = () => new Date().toISOString();
+const discussion = (x) => ({ decision_id: 'd-par', article_fournisseur_id: 'art-par', etat: 'en_discussion', decision_archivee_le: null, decide_par: 'gestion@exemple.fr', decide_le: maintenant(), prix_decision: 31.5, contacte_le: maintenant(), contacte_par: 'gestion@exemple.fr',
+  facture_origine_id: null, facture_origine_numero: null, facture_origine_date: null, ligne_origine_id: null, prix_facture_origine: null, quantite_origine: null, ecart_demande: null, prix_reference_garde: null, resultat_id: null, resultat: null, prix_obtenu: null, somme_remboursee: null, ...x });
+const A_DECIDER = [1, 2, 3, 4, 5, 6].map((i) => `art-h${i}`);
+const etatHausse = (id, x = {}) => ({ article_fournisseur_id: id, nb_dates: 3, date_premier: jour(-300), date_dernier: jour(-20), prix_premier: 24, prix_dernier: 29, variation_pct: 20, en_hausse: true, a_traiter: true, ...x });
+/** Le cas du dessin : un article en négociation sans comparaison ni facture d'origine, six hausses à décider, un avoir sur une facture. Noms et montants inventés. */
+function jeuDessin(x = {}) {
+  const base = jeu();
+  return {
+    ...base,
+    negociations: [neg({ decision_id: 'd-par', article_fournisseur_id: 'art-par', designation: 'Parpaing creux 20', reference_fournisseur: 'PAR20', depuis: jour(0), jours_depuis: 0, prix_avant: 31.5, date_avant: jour(-20), prix_moyen_avant: 25.4, quantite_periode: 240, quantite_an: 240,
+      surcout_an: null, surcout_an_moyen: null, en_jeu_an: null, en_jeu_an_moyen: null, reference_decision_id: null })],
+    totaux: [], calculs: [], journal: [],
+    discussions: [discussion({})],
+    aDecider: A_DECIDER,
+    haussesEtat: [etatHausse('art-par', { prix_premier: 23, prix_dernier: 31.5, a_traiter: false }), ...A_DECIDER.map((id) => etatHausse(id))],
+    articlesFournisseur: A_DECIDER.map((id) => ({ id, fournisseur_id: 'f-a' })),
+    cartes: [{ article_fournisseur_id: 'art-par', quantite_periode: 240 }, ...A_DECIDER.map((id) => ({ article_fournisseur_id: id, quantite_periode: 100 }))],
+    prixLignes: [{ date_prix: jour(-700) }],
+    avoirs: [ligneAvoir({ total: 480, nb_factures: 1, depuis: `${new Date().getFullYear()}-04-05` })],
+    ...x,
+  };
+}
+const ouvrirDessin = async (page, donnees = jeuDessin()) => {
+  await page.setViewportSize({ width: 1280, height: 1000 });
+  await poserBase(page, donnees);
+  await ouvrirFiche(page, NOM_A);
+  await expect(cadre(page).locator('[data-role="negociation-lecture"]')).toHaveCount(0);
+};
+const chiffres = (page) => cadre(page).locator('[data-role="chiffres"] > *');
+
+test('F1 le bloc s’appelle « Négociations chez ce fournisseur »', async ({ page }, info) => {
+  await ouvrirDessin(page);
+  await expect(cadre(page).locator('h3')).toHaveText('Négociations chez ce fournisseur');
+  await expect(cadre(page)).not.toContainText('À négocier chez ce fournisseur');
+  await rogner(page, info, 'F1-titre');
+});
+
+test('F2 la ligne du titre résume « 1 en négociation · 6 à décider », bloc ouvert ou replié', async ({ page }, info) => {
+  await ouvrirDessin(page);
+  const resume = cadre(page).locator('[data-role="bloc-resume"]');
+  await expect(resume).toContainText('1 en négociation · 6 à décider');
+  await cadre(page).locator('[data-action="basculer-bloc"]').click();
+  await expect(chiffres(page).first()).toBeHidden();
+  await expect(resume).toContainText('1 en négociation · 6 à décider');
+  await rogner(page, info, 'F2-replie');
+});
+
+test('F3 exactement trois chiffres en haut, dans l’ordre : hausse, avoir, surcoût', async ({ page }, info) => {
+  await ouvrirDessin(page);
+  await expect(chiffres(page)).toHaveCount(3);
+  await expect(chiffres(page).nth(0)).toContainText('Hausse sur un an');
+  await expect(chiffres(page).nth(1)).toContainText('Avoir envisageable');
+  await expect(chiffres(page).nth(1)).toContainText(/480\s*€/);
+  await expect(chiffres(page).nth(2)).toContainText('Surcoût sur un an');
+  // Côte à côte sur un écran d'ordinateur.
+  const hauts = await chiffres(page).evaluateAll((l) => l.map((e) => Math.round(e.getBoundingClientRect().top)));
+  expect(new Set(hauts).size).toBeLessThanOrEqual(2);
+  await rogner(page, info, 'F3-trois-chiffres');
+});
+
+test('F4 sous la hausse : « 7 articles : 1 en négociation, 6 à décider »', async ({ page }, info) => {
+  await ouvrirDessin(page);
+  const hausse = cadre(page).locator('[data-role="hausse-fournisseur"]');
+  await expect(hausse.locator('[data-role="hausse-montant"]')).toContainText('€');
+  await expect(hausse.locator('[data-role="hausse-fournisseur-sous"]')).toHaveText('7 articles : 1 en négociation, 6 à décider');
+  await rogner(page, info, 'F4-hausse');
+});
+
+test('F5 avec des comparaisons : deux montants sur la ligne du surcoût et un seul ⓘ qui montre les deux calculs', async ({ page }, info) => {
+  await page.setViewportSize({ width: 1280, height: 1000 });
+  await poserBase(page);
+  await ouvrirFiche(page, NOM_A);
+  const surcout = cadre(page).locator('[data-role="negociation-resume"]');
+  await expect(surcout).toContainText(/≈\s*700\s*€\s*au dernier prix\s*·\s*≈\s*220\s*€\s*au prix moyen sur 12 mois/);
+  await expect(surcout.locator('summary')).toHaveCount(1);
+  const bulle = await ouvrirBulle(page, 'voir-calcul-surcout');
+  await expect(bulle.locator('[data-role="surcout-dernier-titre"]')).toContainText('Surcoût au dernier prix');
+  await expect(bulle.locator('[data-role="surcout-moyen-titre"]')).toContainText('Surcoût au prix moyen');
+  await rogner(page, info, 'F5-deux-montants');
+});
+
+test('F6 sans aucune comparaison : « Surcoût sur un an » montre un seul « – » et un seul ⓘ', async ({ page }, info) => {
+  await ouvrirDessin(page);
+  await attendreTiretInfo(cadre(page).locator('[data-role="negociation-resume"]'), /aucun de ces articles n’est rapproché d’un article d’un autre fournisseur/);
+  await rogner(page, info, 'F6-sans-comparaison');
+});
+
+test('F7 « Contacter le fournisseur » et « Préparer l’appel » sont juste sous les trois chiffres', async ({ page }, info) => {
+  await ouvrirDessin(page);
+  const bas = await cadre(page).locator('[data-role="chiffres"]').boundingBox();
+  const contacter = cadre(page).getByRole('button', { name: /Contacter le fournisseur/ });
+  const appel = cadre(page).getByRole('button', { name: /Préparer l’appel/ });
+  await expect(contacter).toBeVisible();
+  await expect(appel).toBeVisible();
+  const b = await contacter.boundingBox();
+  const carte = await lignesCadre(page).first().boundingBox();
+  expect(b.y).toBeGreaterThanOrEqual(bas.y + bas.height);
+  expect(b.y - (bas.y + bas.height)).toBeLessThan(40);
+  expect(b.y).toBeLessThan(carte.y);
+  await rogner(page, info, 'F7-boutons');
+});
+
+test('F8 chaque article en négociation est une carte, sans tableau ni en-têtes de colonnes', async ({ page }, info) => {
+  await page.setViewportSize({ width: 1280, height: 1100 });
+  await poserBase(page);
+  await ouvrirFiche(page, NOM_A);
+  await expect(cadre(page).locator('li.nf-carte')).toHaveCount(2);
+  await expect(cadre(page).locator('table')).toHaveCount(0);
+  await expect(cadre(page)).not.toContainText('Moins cher ailleurs aujourd’hui');
+  await rogner(page, info, 'F8-cartes');
+});
+
+test('F9 la date du contact n’est écrite qu’une fois : « depuis le … · contacté le … · sans nouvelles depuis … »', async ({ page }, info) => {
+  await ouvrirDessin(page);
+  const dates = lignesCadre(page).first().locator('[data-role="dates"]');
+  await expect(dates).toContainText(/depuis le \d\d\/\d\d · contacté le \d\d\/\d\d · sans nouvelles depuis 0 jour/);
+  expect((await lignesCadre(page).first().innerText()).match(/contacté le/g)).toHaveLength(1);
+  await rogner(page, info, 'F9-dates');
+});
+
+test('F10 un article « En négociation » ne dit plus « à négocier depuis »', async ({ page }, info) => {
+  await ouvrirDessin(page);
+  await expect(lignesCadre(page).first().locator('[data-role="pastille-etat"]')).toHaveText('En négociation');
+  await expect(lignesCadre(page).first()).not.toContainText(/à négocier depuis/i);
+  await rogner(page, info, 'F10-pastille');
+});
+
+test('F11 sans comparaison (plusieurs articles) : une seule ligne « Moins cher ailleurs : – ⓘ » par carte, aucun autre tiret de surcoût', async ({ page }, info) => {
+  await page.setViewportSize({ width: 1280, height: 1100 });
+  const d = jeu({ calculs: [] });
+  d.negociations = d.negociations.map((l) => ({ ...l, reference_decision_id: null, surcout_an: null, surcout_an_moyen: null, en_jeu_an: null, en_jeu_an_moyen: null }));
+  d.totaux = [];
+  await poserBase(page, d);
+  await ouvrirFiche(page, NOM_A);
+  for (const i of [0, 1]) {
+    await expect(lignesCadre(page).nth(i).locator('[data-role="moins-cher"]')).toHaveCount(1);
+    await attendreTiretInfo(lignesCadre(page).nth(i).locator('[data-role="moins-cher"]'), /cet article n’est rapproché d’aucun article d’un autre fournisseur/);
+    await expect(lignesCadre(page).nth(i)).not.toContainText('Surcoût sur un an');
+  }
+  await rogner(page, info, 'F11-une-ligne');
+});
+
+test('F12 les autres fournisseurs sont écrits par leur nom : ni lettre ni cadre « Les fournisseurs de ces articles »', async ({ page }, info) => {
+  await page.setViewportSize({ width: 1280, height: 1100 });
+  await poserBase(page);
+  await ouvrirFiche(page, NOM_A);
+  await expect(lignesCadre(page).first().locator('[data-role="moins-cher"]')).toContainText(`chez ${NOM_B}`);
+  await expect(cadre(page).locator('[data-role="legende-fournisseurs"], .nf-lettre, .ct-lettre')).toHaveCount(0);
+  await expect(cadre(page)).not.toContainText('Les fournisseurs de ces articles');
+  await rogner(page, info, 'F12-noms');
+});
+
+test('F13 la dépense passe dans « Détails » ; les autres fournisseurs et leur dépense sont dans « Préparer l’appel »', async ({ page }, info) => {
+  await page.setViewportSize({ width: 1280, height: 1100 });
+  await poserBase(page);
+  await ouvrirFiche(page, NOM_A);
+  const ligne = page.locator('[data-ligne="depense"]');
+  await expect(ligne).toContainText('Dépensé sur 12 mois');
+  await expect(ligne).toContainText(/38\s*400\s*€\s*HT/);
+  await cadre(page).getByRole('button', { name: /Préparer l’appel/ }).click();
+  const autres = cadre(page).locator('[data-role="appel-autres"]');
+  await expect(autres).toContainText(NOM_B);
+  await expect(autres).toContainText(/21\s*700\s*€\s*HT sur 12 mois/);
+  await expect(autres).toContainText(NOM_C);
+  await page.screenshot({ path: `${DOSSIER}F13-depense-et-appel-${info.project.name}.png`, fullPage: true, animations: 'disabled' });
+});
+
+test('F14 sans facture d’origine : « facture d’origine : – ⓘ » avec un seul ⓘ', async ({ page }, info) => {
+  await ouvrirDessin(page);
+  await attendreTiretInfo(lignesCadre(page).first().locator('[data-role="origine"]'), /Article décidé sans facture d’origine/);
+  await rogner(page, info, 'F14-sans-facture');
+});
+
+test('F14 bis avec une facture d’origine : numéro, prix facturé, référence et « Ouvrir la facture »', async ({ page }, info) => {
+  await ouvrirDessin(page, jeuDessin({ discussions: [discussion({ facture_origine_id: 'fac-1', facture_origine_numero: 'FA-1042', facture_origine_date: '2026-11-20', prix_facture_origine: 31.5, prix_reference_garde: 24 })] }));
+  const origine = lignesCadre(page).first().locator('[data-role="origine"]');
+  await expect(origine).toContainText(/Facture n° FA-1042 du 20\/11 · facturé 31,50\s*€ · référence 24,00\s*€/);
+  await expect(origine.locator('[data-role="ouvrir-facture"]')).toHaveText('Ouvrir la facture');
+  await rogner(page, info, 'F14-avec-facture');
+});
+
+test('F15 « Noter un suivi » ouvre le champ ; son bouton s’appelle « Enregistrer la note »', async ({ page }, info) => {
+  await ouvrirDessin(page);
+  const carte = lignesCadre(page).first();
+  await expect(carte.locator('[data-champ="suivi"]')).toBeHidden();
+  await carte.locator('[data-action="ouvrir-suivi"]').click();
+  await expect(carte.locator('[data-champ="suivi"]')).toBeFocused();
+  await expect(carte.locator('[data-action="enregistrer-suivi"]')).toHaveText('Enregistrer la note');
+  await carte.locator('[data-champ="suivi"]').fill('Rappeler jeudi');
+  await rogner(page, info, 'F15-enregistrer-la-note');
+});
+
+test('F16 « 6 autres hausses sont à décider chez ce fournisseur. Voir ces articles » mène à la vue « Négociations » des Articles', async ({ page }, info) => {
+  await ouvrirDessin(page);
+  const ligne = cadre(page).locator('[data-role="a-decider"]');
+  await expect(ligne).toContainText('6 autres hausses sont à décider chez ce fournisseur.');
+  await expect(ligne.locator('[data-role="voir-a-decider"]')).toHaveAttribute('href', /achatsarticles\/liste\/negociations\/f-a$/);
+  await rogner(page, info, 'F16-a-decider');
+});
+
+test('F17 aucune négociation terminée : une seule phrase, ni « Aucun prix convenu » ni « (0) »', async ({ page }, info) => {
+  await ouvrirDessin(page);
+  await expect(cadre(page).locator('[data-role="terminees-vide"]')).toHaveText('Aucune négociation terminée chez ce fournisseur.');
+  await expect(cadre(page)).not.toContainText('Aucun prix convenu');
+  await expect(cadre(page)).not.toContainText('(0)');
+  await rogner(page, info, 'F17-aucune-terminee');
+});
+
+test('F18 « Négociations terminées (1) » est replié ; ouvert : les économies obtenues puis la liste avec « Changer le prix »', async ({ page }, info) => {
+  await page.setViewportSize({ width: 1280, height: 1100 });
+  await poserBase(page);
+  await ouvrirFiche(page, NOM_A);
+  const tiroir = cadre(page).locator('[data-role="negociations-terminees"]');
+  await expect(tiroir.locator('> summary')).toHaveText('Négociations terminées (1)');
+  await expect(tiroir.locator('[data-role="economies-fiche"]')).toBeHidden();
+  await tiroir.locator('> summary').click();
+  await expect(tiroir.locator('[data-role="economies-fiche"]')).toContainText(/≈\s*1\s*200\s*€\/an/);
+  await expect(tiroir.locator('[data-role="negociation-terminee"]')).toHaveCount(1);
+  await rogner(page, info, 'F18-terminees');
+});
+
+test('F19 « Historique (N) » est replié', async ({ page }, info) => {
+  await ouvrirDessin(page, jeuDessin({ journal: [{ id: 1, decision_id: 'd-par', article_fournisseur_id: 'art-par', type: 'contact', ecrit_le: maintenant(), ecrit_par: 'gestion@exemple.fr', par_ou: 'ecran', note: null }] }));
+  const histo = cadre(page).locator('[data-role="negociation-historique"]');
+  await expect(histo.locator('> summary')).toHaveText('Historique (1)');
+  await expect(histo.locator('[data-role="historique-ligne"]')).toBeHidden();
+  await rogner(page, info, 'F19-historique-replie');
+  await histo.locator('> summary').click();
+  await expect(histo.locator('[data-role="historique-ligne"]')).toHaveCount(1);
+});
+
+test('F21 ni hausse à décider ni négociation : bloc replié, « aucune négociation », la phrase à l’intérieur ; le repli n’est pas retenu', async ({ page }, info) => {
+  await page.setViewportSize({ width: 1280, height: 1000 });
+  await poserBase(page, jeu({ negociations: [], totaux: [], calculs: [] }));
+  await ouvrirFiche(page, NOM_A);
+  await expect(cadre(page).locator('[data-role="bloc-resume"]')).toContainText('aucune négociation');
+  await expect(cadre(page)).toHaveAttribute('data-ouvert', '0');
+  await cadre(page).locator('[data-action="basculer-bloc"]').click();
+  await expect(cadre(page).locator('[data-role="negociation-vide"]')).toHaveText('Aucune hausse à décider ni négociation chez ce fournisseur.');
+  await rogner(page, info, 'F21-rien');
+});
+
+test('F22 le cas du dessin tient avec 5 ⓘ au plus', async ({ page }, info) => {
+  await ouvrirDessin(page);
+  await expect(lignesCadre(page)).toHaveCount(1);
+  const n = await cadre(page).locator('[data-role="donnee-manquante"], [data-role="info"]:not([data-role="donnee-manquante"] [data-role="info"]), details.cs-calcul').filter({ visible: true }).count();
+  expect(n).toBeLessThanOrEqual(5);
+  await page.evaluate(() => { document.documentElement.dataset.theme = 'sombre'; });
+  await rogner(page, info, 'F22-cas-du-dessin-sombre');
+  await page.evaluate(() => { document.documentElement.dataset.theme = 'clair'; });
+  await rogner(page, info, 'F22-cas-du-dessin-clair');
 });

@@ -1,6 +1,6 @@
-// Code partagé des modules Achats (Négociations, PR 2a, 07/12/2026) : sous CHAQUE négociation ouverte du cadre du fournisseur, la rangée « suivi » : l'état (« À négocier » ou « En discussion »,
-// lu dans v_discussions : aucune règle d'état ici), la dernière note, l'origine (facture, prix facturé, prix de référence) et, quand l'hôte fournit `gestes`, les actions qui existent déjà :
-// « Noter le résultat » (fenêtre commune) et « Noter un suivi » (la note seule). Donnée manquante : « – » suivi du ⓘ.
+// Code partagé des modules Achats (Négociations, PR 2a, 07/12/2026 ; en cartes depuis le 11/12/2026) : le suivi de CHAQUE négociation ouverte du cadre du fournisseur : l'état (« À négocier » ou
+// « En négociation », lu dans v_discussions : aucune règle d'état ici), les dates, la dernière note, l'origine (facture, prix facturé, prix de référence) et, quand l'hôte fournit `gestes`,
+// les actions qui existent déjà : « Noter le résultat » (fenêtre commune) et « Noter un suivi » (la note seule). Donnée manquante : « – » suivi du ⓘ.
 import { h, icone, valeurManquante } from '../../os/ui.js';
 import { lien } from '../../os/router.js';
 import { formater } from './formats-prix.js';
@@ -13,8 +13,9 @@ export const TEXTES_SUIVI = Object.freeze({
   pasInstalle: 'Pas disponible pour l’instant : la mise à jour « À négocier » n’est pas encore installée dans la base de cette maison.',
   dateContact: 'Date du contact non lue : la négociation est marquée contactée sans date.',
   sansFacture: 'Article décidé sans facture d’origine.',
+  sansFactureNiReference: 'Article décidé sans facture d’origine : pas de prix facturé ni de prix de référence à montrer.',
   champ: 'Noter un suivi',
-  enregistrer: 'Enregistrer',
+  enregistrer: 'Enregistrer la note',
   ouvrirFacture: 'Ouvrir la facture',
 });
 
@@ -33,29 +34,43 @@ export function etatDeLigne(discussions, ligne) {
 /** La ligne telle que la lit la fenêtre « Contacter le fournisseur » : la négociation (v_negociations) et sa discussion (v_discussions) jointes. */
 export const ligneContact = (ligne, d) => ({ ...ligne, ...d, etat: ligne.etat, prix_avant: ligne.prix_avant, etat_discussion: d.etat, discussion: d });
 
-function pastille({ d, raison }) {
+/** La pastille d'état, à côté du nom de l'article (la date du contact est écrite une seule fois, avec les autres dates). */
+export function pastilleEtat({ d, raison }) {
   if (!d) return h('span', { dataset: { role: 'etat-negociation' } }, valeurManquante(raison, 'État de la négociation'));
-  const discussion = d.etat === 'en_discussion';
-  const quand = jjmm(d.contacte_le);
   return h('span', { dataset: { role: 'etat-negociation' } },
-    h('span', { class: `ct-pastille ct-pastille-${discussion ? 'discussion' : 'negocier'}`, dataset: { role: 'pastille-etat', etat: d.etat } }, libelleEtatDiscussion(d.etat)),
-    discussion ? h('span', { class: 'nf-contacte', dataset: { role: 'contacte-le' } }, ' contacté le ', quand || valeurManquante(TEXTES_SUIVI.dateContact, 'Date du contact')) : null);
+    h('span', { class: `ct-pastille ct-pastille-${d.etat === 'en_discussion' ? 'discussion' : 'negocier'}`, dataset: { role: 'pastille-etat', etat: d.etat } }, libelleEtatDiscussion(d.etat)));
 }
 
-function origine({ d, raison }) {
-  const bloc = (...enfants) => h('p', { class: 'nf-origine', dataset: { role: 'origine' } }, enfants);
-  if (!d) return bloc('Origine : ', valeurManquante(raison, 'Origine de la négociation'));
+/** « contacté le 04/12 » d'une négociation contactée ; « contacté le – ⓘ » sans date ; null sinon. */
+export function contacteLe({ d }) {
+  if (d?.etat !== 'en_discussion') return null;
+  return h('span', { dataset: { role: 'contacte-le' } }, 'contacté le ', jjmm(d.contacte_le) || valeurManquante(TEXTES_SUIVI.dateContact, 'Date du contact'));
+}
+
+/**
+ * L'origine : { court, noeud }. Sans facture d'origine ni prix de référence : « Facture d'origine : – ⓘ » (une seule cause, un seul ⓘ), assez courte (`court`) pour suivre les dates.
+ * Avec une facture : la ligne complète et « Ouvrir la facture ».
+ */
+export function origine({ d, raison }) {
+  const bloc = (court, ...enfants) => ({ court, noeud: h(court ? 'span' : 'p', { class: 'nf-origine', dataset: { role: 'origine' } }, enfants) });
+  if (!d) return bloc(false, 'Origine : ', valeurManquante(raison, 'Origine de la négociation'));
   const prix = (v, pourquoi, libelle) => (v !== null ? formater(v, 'prix') : valeurManquante(pourquoi, libelle));
-  const facture = d.facture_origine_id
-    ? [`Facture n° ${numeroFacture(d.facture_origine_numero)}${d.facture_origine_date ? ` du ${jjmm(d.facture_origine_date)}` : ''} · facturé `, prix(d.prix_facture_origine, TEXTES_CONTACT.prixInconnu, 'Prix facturé')]
-    : ['Facture d’origine : ', valeurManquante(TEXTES_SUIVI.sansFacture, 'Facture d’origine')];
-  return bloc(...facture, ' · référence ', prix(d.prix_reference_garde, TEXTES_CONTACT.sansReference, 'Prix de référence'),
-    d.facture_origine_id ? ' · ' : null,
-    d.facture_origine_id ? h('a', { class: 'ct-lien', href: lien(`achatsfactures/examiner/${d.facture_origine_id}`), dataset: { role: 'ouvrir-facture' } }, TEXTES_SUIVI.ouvrirFacture) : null);
+  if (!d.facture_origine_id) {
+    const sansReference = d.prix_reference_garde === null;
+    return bloc(sansReference, sansReference ? 'facture d’origine : ' : 'Facture d’origine : ',
+      valeurManquante(sansReference ? TEXTES_SUIVI.sansFactureNiReference : TEXTES_SUIVI.sansFacture, 'Facture d’origine'),
+      sansReference ? null : [' · référence ', formater(d.prix_reference_garde, 'prix')]);
+  }
+  return bloc(false, `Facture n° ${numeroFacture(d.facture_origine_numero)}${d.facture_origine_date ? ` du ${jjmm(d.facture_origine_date)}` : ''} · facturé `, prix(d.prix_facture_origine, TEXTES_CONTACT.prixInconnu, 'Prix facturé'),
+    ' · référence ', prix(d.prix_reference_garde, TEXTES_CONTACT.sansReference, 'Prix de référence'), ' · ',
+    h('a', { class: 'ct-lien', href: lien(`achatsfactures/examiner/${d.facture_origine_id}`), dataset: { role: 'ouvrir-facture' } }, TEXTES_SUIVI.ouvrirFacture));
 }
 
-/** Les actions d'UN article : résultat et note (le contact est groupé, au-dessus du tableau). État illisible : tout est grisé (la raison est dans le ⓘ de la pastille). */
-function actions({ ligne, etat, brouillons, surResultat, surSuivi }) {
+/**
+ * Les actions d'UN article : résultat et note (le contact est groupé, au-dessus des cartes). « Noter un suivi » ouvre le champ et « Enregistrer la note » (il reste ouvert quand une saisie
+ * attend : `ouverts` et `brouillons` survivent aux redessins). État illisible : tout est grisé (la raison est dans le ⓘ de la pastille).
+ */
+export function actionsArticle({ ligne, etat, brouillons, ouverts, surResultat, surSuivi }) {
   const { d } = etat;
   const id = ligne.decision_id;
   const discussion = d?.etat === 'en_discussion';
@@ -66,19 +81,13 @@ function actions({ ligne, etat, brouillons, surResultat, surSuivi }) {
   champ.value = brouillons.get(id) ?? '';
   const enregistrer = h('button', { type: 'button', class: 'bouton bouton-secondaire bouton-petit', disabled: !d || !champ.value.trim(), dataset: { action: 'enregistrer-suivi', decision: id }, onclick: () => { void surSuivi(ligne, enregistrer); } }, TEXTES_SUIVI.enregistrer);
   champ.addEventListener('input', () => { brouillons.set(id, champ.value); enregistrer.disabled = !champ.value.trim(); });
-  return h('div', { class: 'nf-gestes', dataset: { role: 'gestes' } },
-    h('div', { class: 'ct-bandeau-actions' }, resultat),
-    h('div', { class: 'nf-suivi' }, h('label', { class: 'nf-sous', for: `nf-suivi-${id}` }, TEXTES_SUIVI.champ), champ, enregistrer));
-}
-
-/** La rangée sous un article. Sans `gestes` (hôte en lecture seule) : l'état, la note et l'origine, aucun bouton. */
-export function rangeeSuivi({ ligne, discussions, gestes = null }) {
-  const etat = etatDeLigne(discussions, ligne);
-  const note = noteSuiviVisible(etat.d);
-  return h('tr', { class: 'nf-rangee-suivi', dataset: { role: 'ligne-suivi', decision: ligne.decision_id } },
-    h('td', { colspan: '5' },
-      h('div', { class: 'nf-etat' }, pastille(etat),
-        note ? h('span', { class: 'nf-note', title: note, dataset: { role: 'note-suivi' } }, `Note : ${note}`) : null),
-      origine(etat),
-      gestes ? actions({ ligne, etat, ...gestes }) : null));
+  const zone = h('div', { class: 'nf-suivi', id: `nf-suivi-zone-${id}`, hidden: !(ouverts.has(id) || champ.value) },
+    h('label', { class: 'nf-sous', for: `nf-suivi-${id}` }, TEXTES_SUIVI.champ), champ, enregistrer);
+  const ouvrir = h('button', { type: 'button', class: 'bouton bouton-secondaire bouton-petit', disabled: !d, 'aria-controls': zone.id, 'aria-expanded': String(!zone.hidden), dataset: { action: 'ouvrir-suivi', decision: id },
+    onclick: () => {
+      zone.hidden = !zone.hidden;
+      ouvrir.setAttribute('aria-expanded', String(!zone.hidden));
+      if (zone.hidden) ouverts.delete(id); else { ouverts.add(id); champ.focus(); }
+    } }, TEXTES_SUIVI.champ);
+  return h('div', { class: 'nf-gestes', dataset: { role: 'gestes' } }, h('div', { class: 'nf-gestes-boutons' }, resultat, ouvrir), zone);
 }

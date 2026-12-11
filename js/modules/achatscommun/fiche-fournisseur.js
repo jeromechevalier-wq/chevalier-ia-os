@@ -20,7 +20,7 @@ import { bulleCadenas } from './cadenas.js';
 import { PHRASE_SIRET } from './cles-metier.js';
 import { fenetreIban, pastilleIban, feuilleCommune } from './fenetre-iban.js';
 import { creerBlocSurcout } from './surcout-fournisseurs-vue.js';
-import { creerCadreNegociation } from './negociation-fournisseur-vue.js';
+import { creerCadreNegociation, libelleDepense } from './negociation-fournisseur-vue.js';
 import { periodeAchats } from './periode.js';
 import { creerBlocFactures } from './factures-fournisseur-bloc.js';
 import { adresseFournisseur } from './onglet-fournisseur-liens.js';
@@ -176,13 +176,17 @@ export function creerFicheFournisseur({ donnees, rechargerFournisseurs, dessiner
       placeholder: 'Sans nom court', maxlength: LIMITE_NOM_COURT_FOURNISSEUR, aide: AIDE_NOM_COURT, desactive: fo.nomCourtRaison ?? null,
       avertir: (v) => (nomCourtFournisseurPris(normaliserSaisieNomCourt(v), fo.id, fo.nomsCourts) ? AVERTISSEMENT_DOUBLON_FOURNISSEUR : null),
     });
+    // La dépense de CE fournisseur (avant : dans la légende du cadre de négociation) : une ligne de « Détails », remplie par la lecture du cadre.
+    const negociation = blocNegociation(fo);
+    const depense = cadres.get(String(fo.id))?.depense ?? null;
     const lignesFiche = lignesSelonModeEmploi(lireModeEmploi(), 'fournisseurs', [
       ...lignesFournisseur,
       { cle: 'iban', libelle: 'IBAN', valeur: valeurIban(fo, liste), cadenas: PHRASE_IBAN, manque: bulleLigneFiche(fo, 'iban') },
       { cle: 'nb', libelle: 'Nombre de factures', valeur: fo.nbFactures === null ? '—' : String(fo.nbFactures), manque: bulleLigneFiche(fo, 'nb') },
       { cle: 'derniere', libelle: 'Dernière facture', valeur: fo.derniere ? dateFr(fo.derniere) : '—', manque: bulleLigneFiche(fo, 'derniere') },
+      ...(depense ? [{ cle: 'depense', libelle: libelleDepense(periodeAchats()), valeur: depense }] : []),
     ]);
-    const clesDetails = ['nb', 'derniere'];
+    const clesDetails = ['nb', 'derniere', ...(depense ? ['depense'] : [])];
     const alerte = fo.changement ? h('div', { class: 'af-alerte', role: 'status', dataset: { role: 'alerte-iban-fiche' } }, icone('triangle-alert', { taille: 16 }),
       h('div', {}, h('b', {}, `L’IBAN a été changé le ${dateFr(fo.changement.date)}`), h('span', {}, 'Ses prochaines factures portent une alerte orange : appelle le fournisseur sur un numéro que tu connais déjà avant de payer.'))) : null;
     // Réponse 4 de Jérôme : « Historique des IBAN » en bloc repliable sous « Détails », seulement s'il existe (replié au départ, avec « · N ancien(s) » ou « · N vérification(s) »).
@@ -208,7 +212,7 @@ export function creerFicheFournisseur({ donnees, rechargerFournisseurs, dessiner
         entete: (barre) => enteteFournisseur(fo, barre),
         bandeau: alerte,
         gauche: [historique?.element].filter(Boolean),
-        droite: [blocNegociation(fo), blocSurcout(fo), blocFactures(fo)].filter(Boolean),
+        droite: [negociation, blocSurcout(fo), blocFactures(fo)].filter(Boolean),
       },
       surEnregistrer: peut ? async (brute) => {
         // Un champ cadenassé par le mode d'emploi n'est jamais envoyé ; seuls les champs saisis sont vérifiés.
@@ -292,7 +296,7 @@ export function creerFicheFournisseur({ donnees, rechargerFournisseurs, dessiner
     return b.bloc.element;
   }
   /**
-   * Négociation des hausses (PR B2, dessins v2 validés du 01/12) : le cadre « À négocier chez ce fournisseur » (articles, deux montants, légende des lettres, « Préparer l'appel », économies obtenues),
+   * Négociation des hausses : le cadre « Négociations chez ce fournisseur » (trois chiffres, « Contacter » et « Préparer l'appel », une carte par article, les terminées),
    * dans LA fiche commune (A53) : le même sur l'écran Fournisseurs, dans le volet de Factures et dans le détail du Tableau de bord. Il se lit une fois par fournisseur ouvert et se redessine sur place ;
    * un redessin de la fiche (après « Modifier ») ne relit rien. Sans la lecture dans `donnees()` (fiche de test), pas de cadre.
    */
@@ -305,7 +309,7 @@ export function creerFicheFournisseur({ donnees, rechargerFournisseurs, dessiner
       let d = null;
       try { d = donnees(); } catch { d = null; }
       if (!d || typeof d.lireNegociation !== 'function') return null;
-      c = creerCadreNegociation({ fournisseurId: id, lire: d.lireNegociation, gestes: d.gestesNegociation ?? null, vivant, ecran: ECRAN_FICHE, ouvertParDefaut: true }); // réponse 6 : « À négocier » ouvert au départ, « Payé en trop » replié
+      c = creerCadreNegociation({ fournisseurId: id, lire: d.lireNegociation, gestes: d.gestesNegociation ?? null, vivant, ecran: ECRAN_FICHE, ouvertParDefaut: true }); // réponse 6 : les négociations ouvertes au départ, « Payé en trop » replié
       cadres.set(id, c);
     }
     return c.element;
