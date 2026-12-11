@@ -255,7 +255,7 @@ test('A.8 même écran quel que soit le canal d\'arrivée : trois provenances (s
   const comparable = ({ tout, ...reste }) => reste;
   expect(comparable(vus[1])).toEqual(comparable(vus[0]));
   expect(comparable(vus[2])).toEqual(comparable(vus[0]));
-  expect(vus[0].blocs).toEqual(['decision', 'champs', 'lignes', 'controles']);
+  expect(vus[0].blocs).toEqual(['decision', 'champs', 'lignes', 'controles', 'historique']); // M16 : l'historique des corrections, replié en bas
 });
 
 test('A.9 plus de message d\'e-mail dans Examiner : ni bloc « Message de l\'expéditeur », ni « Voir le courriel complet », ni texte « pas arrivée par courriel » ; l\'e-mail n\'est pas lu à l\'ouverture', async ({ page }, info) => {

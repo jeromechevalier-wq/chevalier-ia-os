@@ -132,7 +132,8 @@ async function ouvrirA1(page, options) {
   await connecter(page, undefined, { route: 'achatsfactures/fournisseur/fo1/a1' });
   await expect(page.locator('table.tableau-lignes tbody tr[data-ligne]')).toHaveCount(3);
 }
-const colonnes = (page) => page.locator('table.tableau-lignes thead th').allTextContents();
+// La dernière colonne (M16) porte le crayon et n'a pas de titre.
+const colonnes = (page) => page.locator('table.tableau-lignes thead th:not(.corr-cellule)').allTextContents();
 
 test('5 sans remise et avec un seul taux : ni « Remise » ni « TVA », le taux dit près du total ; les bons en intertitres', async ({ page }) => {
   await ouvrirA1(page, { lignesA1: SIMPLES, retouches: { a1: { extraction: { bons: BONS, lignes_lues: LUES, regle_fournisseur: 'simc' } } } });

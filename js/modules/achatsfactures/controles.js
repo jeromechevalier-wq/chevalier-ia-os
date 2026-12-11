@@ -113,6 +113,7 @@ function controleNumero(x, essai) {
   const a = x.annuaire;
   // Relecture Fable (PR 830) : vert « essai » seulement si l'annuaire a répondu « inconnu » ; annuaire en panne ou non interrogé = « non fait », comme pour les autres.
   if (essai === true && a?.interroge && a.disponible !== false && a.trouve === false) return { ...base, etat: 'ok', essai: true, phrase: PHRASE_SIRET_ESSAI };
+  if (!a && x.numero_saisi_a_la_main) return { ...base, etat: 'indisponible', aConfirmer: true, phrase: 'Non contrôlé : numéro saisi à la main' };
   if (!a || !a.interroge || a.disponible === false) return { ...base, etat: 'indisponible', aConfirmer: true, phrase: 'Non contrôlé : annuaire indisponible' };
   if (a.trouve === false) return { ...base, etat: 'anomalie', phrase: `SIRET ${siret} inconnu de l’annuaire` };
   if (a.actif === false) return { ...base, etat: 'anomalie', phrase: `Entreprise fermée : ${a.denomination ?? siret}` };
@@ -176,7 +177,7 @@ export function sirenDe(x) {
  * M16 : LA seule aide « SIREN / SIRET affiché » (corrigé à la main, sinon lu). `etat` : la ligne de la vue v_factures_corrections_etat de cette facture
  * (absente : base sans la correction à la main, ou rien de corrigé : la facture est rendue telle quelle). Corrigé : la lecture brute ne compte plus, ni pour
  * le SIREN ni pour le SIRET (une correction de 9 chiffres laisse le SIRET vide). Un numéro différent du numéro lu retire aussi la réponse de l'annuaire :
- * elle parlait de l'ancien (le contrôle dit alors « Non contrôlé : annuaire indisponible »).
+ * elle parlait de l'ancien (le contrôle dit alors « Non contrôlé : numéro saisi à la main »).
  */
 export function avecSirenAffiche(f, etat) {
   if (!f || !etat?.siren_saisi_a_la_main) return f;
@@ -187,7 +188,7 @@ export function avecSirenAffiche(f, etat) {
   const siretLu = chiffres(lu?.siret).length === 14 ? chiffres(lu.siret) : '';
   const sirenLu = siretLu ? siretLu.slice(0, 9) : chiffres(lu?.siren);
   const extraction = { ...(f.extraction ?? {}), fournisseur: { ...(lu ?? {}), siren, siret } };
-  if (chiffres(siret) !== siretLu || chiffres(siren) !== sirenLu) delete extraction.annuaire;
+  if (chiffres(siret) !== siretLu || chiffres(siren) !== sirenLu) { delete extraction.annuaire; extraction.numero_saisi_a_la_main = true; }
   return { ...f, fournisseur_siren: siren, extraction };
 }
 

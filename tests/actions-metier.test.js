@@ -204,7 +204,9 @@ describe('A6 archiver et désarchiver : la porte (Cloud SQL) ou le webhook (Supa
       'regler_lecture_factures_moteur', // 058 : le réglage de la lecture des factures
       'noter_resultat_decision', // + 048 (voir NG-A1)
       'contester_prix_ligne', 'noter_resultat_contestation', 'accepter_prix_ligne', // + 051 (voir S9)
-      'mettre_a_negocier_ligne', 'noter_contact_decision', 'noter_suivi_decision']); // + 052 + 053 (voir AN-A1)
+      'mettre_a_negocier_ligne', 'noter_contact_decision', 'noter_suivi_decision',
+      'corriger_champ', 'corriger_ligne', 'ajouter_ligne', 'revenir_valeur_lue', 'lignes_semblables', // + M16 (074, 075) : corriger à la main ce qui a été lu
+    ]); // + 052 + 053 (voir AN-A1)
   });
 
   test('A32-2 changer de chantier : /action/changer_chantier derrière une base Cloud SQL (même corps, aucun ticket) ; base Supabase : refusé sans rien envoyer', async () => {
