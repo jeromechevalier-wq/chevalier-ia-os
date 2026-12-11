@@ -283,6 +283,8 @@ do $$ begin
   insert into public.preferences_personnes (utilisateur, genre, type_liste, cle, contenu)
     values ('alice-marqa@exemple.test', 'vue', 'factures', 'Essai du mode d''emploi', '{"filtre": {}}'::jsonb);
 end $$;
+-- La trésorerie (082) : la liste des personnes qui la voient, écrite par le propriétaire de la base (le geste d'installation) ; la porte ne l'écrit pas.
+insert into public.tresorerie_acces (utilisateur) values ('alice-marqa@exemple.test');
 set role porte;
 grant select on a_valider to public;
 -- La correction des lignes d'une facture (075) : une ligne d'état (donnée inventée), écrite sous le rôle de la porte avec la marque que posent les
@@ -303,6 +305,18 @@ do $$ begin
   insert into public.contacts_fournisseur (fournisseur_id, nom, telephone, email, principal)
     values ((select id from public.fournisseurs order by cree_le, id limit 1), 'Contact du mode d''emploi', '04 00 00 00 00', 'contact-essai@exemple.test', true);
   perform set_config('app.contacts_fournisseur_porte', '', true);
+end $$;
+-- La trésorerie (082) : une ligne dans chaque table, écrites PAR LES FONCTIONS du module (seule façon d'y écrire), sous le rôle de la porte, voie « écran » le temps du bloc
+-- (la règle de sécurité par ligne ne montre rien aux autres voies). Données inventées.
+do $$
+declare v_avant text := coalesce(current_setting('app.par_ou', true), ''); v_s uuid;
+begin
+  perform set_config('app.par_ou', 'ecran', false);
+  v_s := (public.tresorerie_creer_societe('Société A', 'fournisseur') ->> 'id')::uuid;
+  perform public.tresorerie_ajouter_ligne(v_s, 'F-1', public.tresorerie_aujourdhui(), 100, false, public.tresorerie_aujourdhui() + 10, 'virement', false);
+  perform public.tresorerie_saisir_solde(1000, public.tresorerie_aujourdhui());
+  perform public.tresorerie_creer_repetition(v_s, 'mois', 5, 100, 'virement', false);
+  perform set_config('app.par_ou', v_avant, false);
 end $$;
 -- 074 : l'essai réel est celui de l'ÉCRAN (le numéro d'une facture ne se corrige que par cette voie) ; la voie est remise à vide après le bloc.
 select set_config('app.par_ou', 'ecran', false);
