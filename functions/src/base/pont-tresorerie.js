@@ -35,7 +35,7 @@ const silencieux = (e) => e instanceof ConfigurationAbsente || CODES_SILENCE.has
 /** Une ligne du journal du serveur : liste blanche, nombres et codes seulement (jamais un texte de facture ; le seul identifiant admis est l'uuid d'une facture). */
 export function ligneDeJournalPont(entree) {
   const ligne = { severity: entree?.severity === 'ERROR' ? 'ERROR' : 'INFO', message: typeof entree?.message === 'string' ? entree.message.slice(0, 120) : 'pont tresorerie' };
-  for (const c of ['action', 'code', 'motif', 'dureeMs', 'ajoutees', 'retirees', 'remises', 'datees', 'erreurs', 'restantes', 'jour_j', 'a', 'c', 'd', 'g', 'f', 'reparees']) {
+  for (const c of ['action', 'code', 'motif', 'dureeMs', 'ajoutees', 'retirees', 'remises', 'datees', 'erreurs', 'restantes', 'jour_j', 'a', 'c', 'd', 'e', 'g', 'f', 'reparees']) {
     const v = entree?.[c];
     if (v === undefined || v === null) continue;
     ligne[c] = typeof v === 'string' ? v.slice(0, 40) : v;
@@ -62,10 +62,12 @@ export function creerServicePont({ lireConfiguration, ouvrirConnexion, maintenan
   }
 
   /** Un passage : ajouter, retirer, remettre, dater, page par page. Rend le bilan (nombres). Ne lève pas pour une facture qui échoue : elle est comptée et sautée. */
-  async function passage({ budgetMs = BUDGET_PASSAGE_MS } = {}) {
+  async function passage({ budgetMs = BUDGET_PASSAGE_MS, sansJournal = false } = {}) {
     const debut = maintenant();
     const bilan = { ajoutees: 0, retirees: 0, remises: 0, datees: 0, erreurs: 0, restantes: 0 };
-    const sortie = (motif, severity = 'INFO') => { journal({ severity, message: `pont tresorerie : ${motif}`, action: 'pont_passage', motif, dureeMs: maintenant() - debut, ...bilan }); return { ...bilan, rien: motif }; };
+    // Les sorties « normales » de la passe de 5 minutes (pas branchée, pas installée, jour J non réglé) n'écrivent RIEN : 288 lignes par jour de bruit sinon (brief §3.3).
+    const MUETS = new Set(['pas_branchee', 'pas_installe', 'jour_j_non_regle']);
+    const sortie = (motif, severity = 'INFO') => { if (!MUETS.has(motif) && !sansJournal) journal({ severity, message: `pont tresorerie : ${motif}`, action: 'pont_passage', motif, dureeMs: maintenant() - debut, ...bilan }); return { ...bilan, rien: motif }; };
     let config;
     try { config = await lireConfiguration(); } catch (e) {
       if (e instanceof ConfigurationAbsente) return sortie('pas_branchee');
@@ -78,8 +80,7 @@ export function creerServicePont({ lireConfiguration, ouvrirConnexion, maintenan
       if (silencieux(e)) return sortie('pas_installe');
       if (estRefus(e)) return sortie('acces_refuse', 'ERROR');
       if (e instanceof ErreurConnexionBase || estCoupure(e)) return sortie('base_injoignable', 'ERROR');
-      journal({ severity: 'ERROR', message: 'pont tresorerie : panne inattendue', action: 'pont_passage', code: String(e?.code ?? 'inconnu').slice(0, 20) });
-      throw e;
+      return sortie('panne', 'ERROR');
     }
     let refuse = false;
     for (const { nom, liste, geste } of LISTES) {
@@ -94,7 +95,7 @@ export function creerServicePont({ lireConfiguration, ouvrirConnexion, maintenan
           if (silencieux(e)) return sortie('pas_installe');
           if (estRefus(e)) return sortie('acces_refuse', 'ERROR');
           bilan.erreurs += 1;
-          journal({ severity: 'ERROR', message: `pont tresorerie : liste ${nom} illisible`, action: 'pont_liste', code: String(e?.code ?? 'inconnu').slice(0, 20) });
+          if (!sansJournal) journal({ severity: 'ERROR', message: `pont tresorerie : liste ${nom} illisible`, action: 'pont_liste', code: String(e?.code ?? 'inconnu').slice(0, 20) });
           break;
         }
         if (!page.length) break;
@@ -106,7 +107,7 @@ export function creerServicePont({ lireConfiguration, ouvrirConnexion, maintenan
           } catch (e) {
             if (estRefus(e)) refuse = true;
             bilan.erreurs += 1;
-            journal({ severity: 'ERROR', message: `pont tresorerie : ${nom} refusée ou en échec`, action: 'pont_geste', code: String(e?.code ?? 'inconnu').slice(0, 20), cibleId: ligne.cible_id });
+            if (!sansJournal) journal({ severity: 'ERROR', message: `pont tresorerie : ${nom} refusée ou en échec`, action: 'pont_geste', code: String(e?.code ?? 'inconnu').slice(0, 20), cibleId: ligne.cible_id });
           }
         }
         const derniere = page[page.length - 1];
@@ -119,22 +120,23 @@ export function creerServicePont({ lireConfiguration, ouvrirConnexion, maintenan
   }
 
   /** Le contrôle de nuit : un passage de réparation, puis le contrôle en LECTURE SEULE. Une ligne de journal, au format fixe ; ERROR si (a), (c), (d) ou (g) n'est pas à zéro. */
-  async function controleDeNuit({ reparer = passage } = {}) {
+  async function controleDeNuit({ reparer = () => passage({ sansJournal: true }) } = {}) {
     const debut = maintenant();
     let config;
     try { config = await lireConfiguration(); } catch (e) {
       if (e instanceof ConfigurationAbsente) return { rien: 'pas_branchee' };
-      journal({ severity: 'ERROR', message: 'pont tresorerie : contrôle de nuit : configuration illisible', action: 'pont_controle' });
+      journal({ severity: 'ERROR', message: MESSAGE_ALERTE_CONTROLE, action: 'pont_controle', motif: 'configuration_illisible' });
       return { rien: 'configuration_illisible' };
     }
     let reparees = 0;
-    try { const b = await reparer(); reparees = (b?.ajoutees ?? 0) + (b?.retirees ?? 0) + (b?.remises ?? 0) + (b?.datees ?? 0); } catch { /* le contrôle voit alors les écarts restants */ }
+    let erreursReparation = 0;
+    try { const b = await reparer(); reparees = (b?.ajoutees ?? 0) + (b?.retirees ?? 0) + (b?.remises ?? 0) + (b?.datees ?? 0); erreursReparation = Number(b?.erreurs) || 0; } catch { /* le contrôle voit alors les écarts restants */ }
     let c;
     try {
       c = await acces.dansTransaction(config, ROBOT, true, async (cx) => (await cx.interroger(SQL_CONTROLE)).rows[0]?.controle ?? null);
     } catch (e) {
       if (silencieux(e)) return { rien: 'pas_installe' };
-      journal({ severity: 'ERROR', message: 'pont tresorerie : contrôle de nuit impossible', action: 'pont_controle', code: String(e?.code ?? 'inconnu').slice(0, 20), dureeMs: maintenant() - debut });
+      journal({ severity: 'ERROR', message: MESSAGE_ALERTE_CONTROLE, action: 'pont_controle', motif: 'controle_impossible', code: String(e?.code ?? 'inconnu').slice(0, 20), dureeMs: maintenant() - debut });
       return { rien: 'controle_impossible' };
     }
     if (!c || c.jour_j === false) {
@@ -142,11 +144,11 @@ export function creerServicePont({ lireConfiguration, ouvrirConnexion, maintenan
       return { rien: 'jour_j_non_regle' };
     }
     const n = (v) => Number(v) || 0;
-    const ecart = n(c.a) + n(c.c) + n(c.d) + n(c.g) > 0;
+    const ecart = n(c.a) + n(c.c) + n(c.d) + n(c.g) + erreursReparation > 0;
     journal({
       severity: ecart ? 'ERROR' : 'INFO',
       message: ecart ? MESSAGE_ALERTE_CONTROLE : 'pont tresorerie : contrôle de nuit sans écart',
-      action: 'pont_controle', a: n(c.a), c: n(c.c), d: n(c.d), g: n(c.g), f: n(c.f), reparees, dureeMs: maintenant() - debut,
+      action: 'pont_controle', a: n(c.a), c: n(c.c), d: n(c.d), e: n(c.e), g: n(c.g), f: n(c.f), erreurs: erreursReparation, reparees, dureeMs: maintenant() - debut,
     });
     return { ecart, controle: c, reparees };
   }

@@ -45,7 +45,7 @@ describe('PR 2 de la Trésorerie : le pont', () => {
     const r = await s.passage();
     assert.equal(r.rien, 'jour_j_non_regle');
     assert.equal(base.appels.filter((a) => /tresorerie_pont_/.test(a.sql)).length, 1, 'une seule requête métier');
-    assert.equal(journal.at(-1).severity, 'INFO');
+    assert.equal(journal.length, 0, 'C4 : la passe de 5 minutes n\'écrit aucune ligne de journal quand le jour J n\'est pas réglé');
   });
 
   test('T-PR2.7 (3)(4) 40 factures en échec ne bloquent pas la 41e ; les erreurs sont comptées, journalisées avec le code et l\'uuid seulement', async () => {
@@ -84,15 +84,21 @@ describe('PR 2 de la Trésorerie : le pont', () => {
       const e = new Error('absent'); e.code = code;
       const { s, journal } = service(fausseBase({ echecDepart: e }));
       assert.equal((await s.passage()).rien, 'pas_installe');
-      assert.equal(journal.at(-1).severity, 'INFO');
+      assert.equal(journal.length, 0, 'C4 : migration absente : aucune ligne de journal');
     }
     for (const e of [Object.assign(new Error('refus'), { code: '42501' }), Object.assign(new Error('refus'), { code: 'P0001', detail: 'acces_refuse' })]) {
       const { s, journal } = service(fausseBase({ echecDepart: e }));
       assert.equal((await s.passage()).rien, 'acces_refuse');
       assert.equal(journal.at(-1).severity, 'ERROR', 'un refus de la base n\'est jamais silencieux');
     }
-    const s2 = creerServicePont({ lireConfiguration: async () => { throw new ConfigurationAbsente('x'); }, ouvrirConnexion: async () => { throw new Error('jamais'); }, journal: () => {} });
+    const j2 = [];
+    const s2 = creerServicePont({ lireConfiguration: async () => { throw new ConfigurationAbsente('x'); }, ouvrirConnexion: async () => { throw new Error('jamais'); }, journal: (e) => j2.push(e) });
     assert.equal((await s2.passage()).rien, 'pas_branchee');
+    assert.equal(j2.length, 0, 'C4 : pas branchée : aucune ligne de journal');
+    const e3 = Object.assign(new Error('inattendue'), { code: 'XX000' });
+    const { s: s3, journal: j3 } = service(fausseBase({ echecDepart: e3 }));
+    assert.equal((await s3.passage()).rien, 'panne', 'M2 : une panne inattendue est rendue, pas relancée');
+    assert.equal(j3.at(-1).severity, 'ERROR');
   });
 
   test('budget : au-delà de la durée, le passage s\'arrête proprement', async () => {
@@ -131,7 +137,33 @@ describe('PR 2 de la Trésorerie : le pont', () => {
     r = await s.controleDeNuit({ reparer: async () => ({ ajoutees: 2 }) });
     assert.equal(r.ecart, false, '(f) est une information, jamais une erreur');
     assert.equal(journal.at(-1).severity, 'INFO'); assert.equal(journal.at(-1).reparees, 2);
-    for (const e of [{ ...journal.at(-1) }]) assert.ok(Object.keys(JSON.parse(ligneDeJournalPont(e))).every((k) => ['severity', 'message', 'action', 'a', 'c', 'd', 'g', 'f', 'reparees', 'dureeMs'].includes(k)));
+    for (const e of [{ ...journal.at(-1) }]) assert.ok(Object.keys(JSON.parse(ligneDeJournalPont(e))).every((k) => ['severity', 'message', 'action', 'a', 'c', 'd', 'e', 'g', 'f', 'erreurs', 'reparees', 'dureeMs'].includes(k)));
+  });
+
+  test('C5 toute ERREUR du contrôle de nuit porte le message fixe de l\'alerte (refus, configuration illisible, réparation en échec)', async () => {
+    const refus = Object.assign(new Error('refus'), { code: '42501' });
+    let { s, journal } = service(fausseBase({ controle: { jour_j: true, a: 0, c: 0, d: 0, g: 0, f: 0 } }), {});
+    ({ s, journal } = service({ ...fausseBase({}), ouvrir: fausseBase({ echecDepart: refus }).ouvrir }));
+    // contrôle refusé par la base : l'ouverture échoue sur la requête de contrôle
+    const baseRefus = { appels: [], ouvrir: async () => ({ liberer() {}, async interroger(sql) { if (/tresorerie_pont_controle/.test(sql)) throw refus; return { rows: [] }; } }) };
+    ({ s, journal } = service(baseRefus));
+    await s.controleDeNuit({ reparer: async () => ({}) });
+    assert.equal(journal.at(-1).severity, 'ERROR'); assert.equal(journal.at(-1).message, MESSAGE_ALERTE_CONTROLE);
+    const j2 = [];
+    const s2 = creerServicePont({ lireConfiguration: async () => { throw new Error('illisible'); }, ouvrirConnexion: async () => { throw new Error('jamais'); }, journal: (e) => j2.push(e) });
+    await s2.controleDeNuit();
+    assert.ok(j2.length > 0 && j2.every((e) => e.severity !== 'ERROR' || e.message === MESSAGE_ALERTE_CONTROLE));
+    const baseOk = fausseBase({ controle: { jour_j: true, a: 0, c: 0, d: 0, g: 0, f: 0 } });
+    ({ s, journal } = service(baseOk));
+    const r = await s.controleDeNuit({ reparer: async () => ({ erreurs: 2 }) });
+    assert.equal(r.ecart, true, 'une réparation en échec est un écart');
+    assert.equal(journal.at(-1).message, MESSAGE_ALERTE_CONTROLE);
+    // le passage de réparation du contrôle n'écrit aucune ligne de journal à lui
+    const base3 = fausseBase({ controle: { jour_j: true, a: 0, c: 0, d: 0, g: 0, f: 0 }, listes: { tresorerie_pont_a_ajouter: (v) => (v[0] === null ? [{ cible_id: uuid(1), arrivee: 'a' }] : []) },
+      geste: () => { throw Object.assign(new Error('x'), { code: '23505' }); } });
+    ({ s, journal } = service(base3));
+    await s.controleDeNuit();
+    assert.ok(journal.filter((e) => e.severity === 'ERROR').every((e) => e.message === MESSAGE_ALERTE_CONTROLE), 'C5 : aucune autre ERREUR dans le contrôle');
   });
 
   test('le contrôle de nuit se joue en lecture seule', async () => {

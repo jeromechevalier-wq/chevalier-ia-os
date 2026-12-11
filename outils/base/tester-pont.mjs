@@ -98,13 +98,51 @@ try {
     assert.equal(journal.at(-1).severity, 'INFO');
   });
 
+  // M1 : vraies courses à deux ou trois connexions pour retirer / remettre / dater : un seul « fait », aucune erreur, un seul historique.
+  const ROBOT_ROUTINE = () => ({ voie: 'routine', utilisateur: pb.UTILISATEUR_ROUTINE });
+  const geste = async (nom, id) => {
+    const acces = pb.creerAccesBase({ ouvrirConnexion: ouvrir });
+    const cfg = await configuration();
+    return acces.dansTransaction(cfg, ROBOT_ROUTINE(), false, async (cx) => (await cx.interroger(`select public.${nom}($1::uuid) as r`, [id])).rows[0].r);
+  };
+  await verifier('course : retirer / remettre la MÊME ligne en même temps : un seul « fait » chaque fois, un seul historique', async () => {
+    const lignes = admin(`select set_config('app.espace_id', 'esp-a', false), set_config('app.utilisateur', 'migration', false); select string_agg(id::text, ',') from (select id from public.tresorerie_lignes order by cree_le limit 1) x`);
+    const l = lignes.split(',')[0];
+    const f = admin(`select set_config('app.espace_id', 'esp-a', false), set_config('app.utilisateur', 'migration', false); select facture_id from public.tresorerie_lignes where id = '${l}'`);
+    admin(`select set_config('app.espace_id', 'esp-a', false), set_config('app.utilisateur', 'migration', false);
+      update public.factures set statut = 'refusee', motif_refus = 'Doublon (essai)', decide_par = 'bob@exemple.test', decide_par_id = gen_random_uuid() where id = '${f}'`);
+    const retirer = await Promise.all([geste('tresorerie_pont_retirer', l), geste('tresorerie_pont_retirer', l), geste('tresorerie_pont_retirer', l)]);
+    assert.equal(retirer.filter((x) => x.fait).length, 1, 'un seul retrait');
+    assert.equal(compter(`select count(*) from public.tresorerie_historique where ligne_id = '${l}' and action = 'retrait_auto'`), 1);
+    admin(`select set_config('app.espace_id', 'esp-a', false), set_config('app.utilisateur', 'migration', false);
+      select public.rouvrir_facture('${f}', 'Réouverture (essai)', 'bob@exemple.test')`);
+    const remettre = await Promise.all([geste('tresorerie_pont_remettre', l), geste('tresorerie_pont_remettre', l), geste('tresorerie_pont_remettre', l)]);
+    assert.equal(remettre.filter((x) => x.fait).length, 1, 'une seule remise');
+    assert.equal(compter(`select count(*) from public.tresorerie_historique where ligne_id = '${l}' and action = 'remise_auto'`), 1);
+  });
+  await verifier('course : dater la MÊME ligne en même temps : une seule date lue, un seul historique « date_lue »', async () => {
+    const ligne = admin(`select set_config('app.espace_id', 'esp-a', false), set_config('app.utilisateur', 'migration', false);
+      select l.id from public.tresorerie_lignes l join public.tresorerie_echeances e on e.ligne_id = l.id and e.date_lue is not null
+       where l.origine = 'achats' order by l.cree_le offset 1 limit 1`);
+    assert.ok(ligne, 'une ligne datée sert de modèle');
+    // Une ligne SANS date lue : on en fabrique une en retirant la date lue d'une ligne de test sous la règle du propriétaire (désactiver le cadenas le temps de l'essai).
+    const l = ligne;
+    admin(`select set_config('app.espace_id', 'esp-a', false), set_config('app.utilisateur', 'migration', false);
+      alter table public.tresorerie_echeances disable trigger ab_tresorerie_garde;
+      update public.tresorerie_echeances set date_lue = null where ligne_id = '${l}';
+      alter table public.tresorerie_echeances enable trigger ab_tresorerie_garde`);
+    const rendus = await Promise.all([geste('tresorerie_pont_dater', l), geste('tresorerie_pont_dater', l), geste('tresorerie_pont_dater', l)]);
+    assert.equal(rendus.filter((x) => x.fait).length, 1, 'une seule date posée');
+    assert.equal(compter(`select count(*) from public.tresorerie_historique where ligne_id = '${l}' and action = 'date_lue'`), 1);
+  });
+
   await verifier('l\'espace b n\'a pas de jour J : une passe sort en une requête, sans erreur, sans rien écrire', async () => {
     espace = 'esp-b';
     const avant = journal.length;
-    const b = await service().passage();
+    let b;
+    try { b = await service().passage(); } finally { espace = 'esp-a'; }
     assert.equal(b.rien, 'jour_j_non_regle');
-    assert.equal(journal.at(-1).severity, 'INFO');
-    assert.ok(journal.length > avant);
+    assert.equal(journal.length, avant, 'C4 : la passe de 5 minutes sans jour J n\'écrit aucune ligne de journal');
     espace = 'esp-a';
   });
 

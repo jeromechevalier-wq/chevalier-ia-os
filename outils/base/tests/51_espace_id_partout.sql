@@ -69,8 +69,10 @@ begin
               and (case when c.relname in ('tresorerie_societes', 'tresorerie_repetitions', 'tresorerie_lignes', 'tresorerie_echeances', 'tresorerie_soldes', 'tresorerie_historique', 'tresorerie_reglages')
                         then (select count(*) from pg_policy p where p.polrelid = c.oid) = 2
                              and exists (select 1 from pg_policy p where p.polrelid = c.oid and p.polname = 'tresorerie_acces_ouvert' and not p.polpermissive and p.polcmd = '*'
-                                            and pg_get_expr(p.polqual, p.polrelid) = 'tresorerie_acces_ouvert()'
-                                            and pg_get_expr(p.polwithcheck, p.polrelid) = 'tresorerie_acces_ouvert()')
+                                            -- 083 (point C1) : la condition de la règle dépend de la table (écran seulement, ou écran ou routine bornée aux lignes d'Achats) ;
+                                            -- elle appelle toujours une fonction « tresorerie_acces_… » et reste restrictive.
+                                            and pg_get_expr(p.polqual, p.polrelid) ~ 'tresorerie_acces_(ouvert|ecran)\(\)'
+                                            and pg_get_expr(p.polwithcheck, p.polrelid) ~ 'tresorerie_acces_(ouvert|ecran)\(\)')
                         when c.relname like 'previsionnel\_%'
                         then (select count(*) from pg_policy p where p.polrelid = c.oid) = 2
                              and exists (select 1 from pg_policy p where p.polrelid = c.oid and p.polname = 'previsionnel_ecran_seulement' and p.polcmd = '*' and not p.polpermissive

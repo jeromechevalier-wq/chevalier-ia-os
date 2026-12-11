@@ -12,6 +12,9 @@
 --      seulement par tresorerie_regler_depart() (voie écran, personne listée). Tant qu'il n'est pas posé, le pont n'ajoute rien.
 --   4. Une porte de la routine, BORNÉE par la base (modèle : 071) : tresorerie_entrer_pont() exige rôle porte + « par où » robot:routine + personne robot:routine ; la règle restrictive
 --      s'ouvre à elle seulement avec le drapeau app.tresorerie_pont ; tresorerie_entrer() (l'écran) exige désormais « par où » = ecran : aucune fonction de la PR 1 ne s'ouvre à la routine.
+--      RELECTURE (11/12/2026) : les règles de sécurité par ligne sont PAR TABLE (sociétés, soldes, dépenses qui reviennent : écran seulement ; lignes, échéances, historique : la routine ne voit que
+--      les lignes d'Achats ; jour J : lu par les deux, écrit par l'écran) et le cadenas tresorerie_garde() BORNE ce que la routine écrit (erreur « pont_borne »). Une ligne dont une échéance est
+--      déjà réglée ou en délégation n'est jamais retirée par la routine (le contrôle la compte à part, clé « e »).
 --   5. Quatre fonctions d'ÉCRITURE de la routine (tresorerie_pont_ajouter, _retirer, _remettre, _dater), quatre LISTES (tresorerie_pont_a_ajouter, _a_retirer, _a_remettre, _a_dater),
 --      tresorerie_pont_depart() et tresorerie_pont_controle() (nombres du contrôle de nuit). Chaque écriture revérifie SA condition sous le verrou et n'écrit rien si elle n'est plus vraie.
 --   6. Une vue tresorerie_v_dates_lues (la date lue de chaque échéance, remplacée ou non) : après un découpage, la date lue reste sur l'échéance remplacée (point M7 de la relecture de la PR 1).
@@ -87,22 +90,106 @@ create policy tresorerie_acces_ouvert on public.tresorerie_reglages as restricti
 -- ------------------------------------------------------------------ 4. La porte de la routine
 -- tresorerie_acces_ouvert() : inchangé pour l'écran ; ouvert à la routine SEULEMENT avec rôle porte, « par où » robot:routine, personne robot:routine, drapeau app.tresorerie_pont
 -- (posé par tresorerie_entrer_pont) et un espace posé : le drapeau seul, ou la voie seule, ne suffit pas.
-create or replace function public.tresorerie_acces_ouvert() returns boolean
+create or replace function public.tresorerie_acces_ecran() returns boolean
 language plpgsql stable
 set search_path = public, pg_temp as $$
-declare v_espace text; v_qui text; v_par_ou text;
+declare v_espace text; v_qui text;
 begin
   if current_user::text <> 'porte' then return false; end if;
-  v_par_ou := coalesce(current_setting('app.par_ou', true), '');
+  if coalesce(current_setting('app.par_ou', true), '') <> 'ecran' then return false; end if;
   v_espace := public.espace_courant();
   v_qui := public.utilisateur_courant();
   if coalesce(v_espace, '') = '' or coalesce(btrim(v_qui), '') = '' then return false; end if;
-  if v_par_ou = 'robot:routine' then
-    return v_qui = 'robot:routine' and coalesce(current_setting('app.tresorerie_pont', true), '') = '1';
-  end if;
-  if v_par_ou <> 'ecran' then return false; end if;
   return exists (select 1 from public.tresorerie_acces a
                   where a.espace_id = v_espace and lower(a.utilisateur) = lower(v_qui) and a.actif and a.archive_le is null);
+end $$;
+
+create or replace function public.tresorerie_acces_pont() returns boolean
+language plpgsql stable
+set search_path = public, pg_temp as $$
+begin
+  if current_user::text <> 'porte' then return false; end if;
+  if coalesce(current_setting('app.par_ou', true), '') <> 'robot:routine' then return false; end if;
+  if coalesce(public.espace_courant(), '') = '' or coalesce(public.utilisateur_courant(), '') <> 'robot:routine' then return false; end if;
+  return coalesce(current_setting('app.tresorerie_pont', true), '') = '1';
+end $$;
+
+create or replace function public.tresorerie_acces_ouvert() returns boolean
+language plpgsql stable
+set search_path = public, pg_temp as $$
+begin
+  return public.tresorerie_acces_ecran() or public.tresorerie_acces_pont();
+end $$;
+
+-- LES RÈGLES PAR TABLE (point C1 de la relecture) : la routine n'est PAS un passe-partout. Sociétés, dépenses qui reviennent et soldes : l'écran seulement ; le jour J : lu par les deux,
+-- écrit par l'écran ; lignes : la routine ne voit que celles d'Achats ; échéances et historique : seulement ceux d'une ligne d'Achats.
+do $$
+declare t text;
+begin
+  foreach t in array array['tresorerie_societes', 'tresorerie_repetitions', 'tresorerie_soldes'] loop
+    execute format('drop policy if exists tresorerie_acces_ouvert on public.%I', t);
+    execute format('create policy tresorerie_acces_ouvert on public.%I as restrictive for all to public using (public.tresorerie_acces_ecran()) with check (public.tresorerie_acces_ecran())', t);
+  end loop;
+  drop policy if exists tresorerie_acces_ouvert on public.tresorerie_reglages;
+  create policy tresorerie_acces_ouvert on public.tresorerie_reglages as restrictive for all to public using (public.tresorerie_acces_ouvert()) with check (public.tresorerie_acces_ecran());
+  drop policy if exists tresorerie_acces_ouvert on public.tresorerie_lignes;
+  create policy tresorerie_acces_ouvert on public.tresorerie_lignes as restrictive for all to public
+    using (public.tresorerie_acces_ecran() or (public.tresorerie_acces_pont() and origine = 'achats'))
+    with check (public.tresorerie_acces_ecran() or (public.tresorerie_acces_pont() and origine = 'achats'));
+  drop policy if exists tresorerie_acces_ouvert on public.tresorerie_echeances;
+  create policy tresorerie_acces_ouvert on public.tresorerie_echeances as restrictive for all to public
+    using (public.tresorerie_acces_ecran() or (public.tresorerie_acces_pont() and exists (select 1 from public.tresorerie_lignes l where l.id = ligne_id and l.origine = 'achats')))
+    with check (public.tresorerie_acces_ecran() or (public.tresorerie_acces_pont() and exists (select 1 from public.tresorerie_lignes l where l.id = ligne_id and l.origine = 'achats')));
+  drop policy if exists tresorerie_acces_ouvert on public.tresorerie_historique;
+  create policy tresorerie_acces_ouvert on public.tresorerie_historique as restrictive for all to public
+    using (public.tresorerie_acces_ecran() or (public.tresorerie_acces_pont() and ligne_id is not null
+           and exists (select 1 from public.tresorerie_lignes l where l.id = ligne_id and l.origine = 'achats')))
+    with check (public.tresorerie_acces_ecran() or (public.tresorerie_acces_pont() and ligne_id is not null
+           and exists (select 1 from public.tresorerie_lignes l where l.id = ligne_id and l.origine = 'achats')));
+end $$;
+
+-- Le cadenas des tables (reprend celui de 082) + les BORNES de la routine (point C1) : la routine écrit seulement l'insertion d'une ligne d'Achats et de son échéance de rang 1 sans montant,
+-- la mise à jour de archive_le / commentaire_retrait / retrait_auto d'une ligne, la date lue d'une échéance, et quatre actions de l'historique. Tout le reste : refusé par la base.
+create or replace function public.tresorerie_garde() returns trigger
+language plpgsql
+set search_path = public, pg_temp as $$
+declare
+  v_roles text[] := array['robot_reflets', 'indicateurs', 'robot_lecture', 'robot_courrier'];
+  v_robot boolean := current_user::text = any (v_roles)
+                     or (not coalesce((select r.rolsuper from pg_roles r where r.rolname = current_user), false)
+                         and exists (select 1 from pg_roles r where r.rolname = any (v_roles) and pg_has_role(current_user, r.oid, 'USAGE')));
+  v_pont boolean := coalesce(current_setting('app.par_ou', true), '') = 'robot:routine';
+  v_socle text[] := array['modifie_le', 'modifie_par', 'archive_le', 'archive_par', 'par_ou'];
+  v_ok boolean := false;
+begin
+  if v_robot or coalesce(current_setting('app.tresorerie_porte', true), '') <> '1' then
+    raise exception 'La trésorerie ne s''écrit que par ses boutons' using errcode = 'P0001', detail = 'tresorerie_par_fonction';
+  end if;
+  if v_pont then
+    if tg_table_name = 'tresorerie_lignes' and tg_op = 'INSERT' then
+      v_ok := new.origine = 'achats' and new.facture_id is not null and new.societe_id is null and new.repetition_id is null and new.numero is null and new.date_piece is null
+              and new.montant_ttc is null and not new.avoir and not new.urgent and not new.a_confirmer and new.commentaire_retrait is null
+              and not new.retrait_auto and not new.pont_fige and new.archive_le is null;
+    elsif tg_table_name = 'tresorerie_lignes' and tg_op = 'UPDATE' then
+      v_ok := (to_jsonb(new) - (v_socle || array['commentaire_retrait', 'retrait_auto'])) = (to_jsonb(old) - (v_socle || array['commentaire_retrait', 'retrait_auto']));
+    elsif tg_table_name = 'tresorerie_echeances' and tg_op = 'INSERT' then
+      v_ok := new.rang = 1 and new.montant is null and new.date_saisie is null and new.moyen is null and new.regle_le is null and new.coche_le is null and new.coche_par is null
+              and not new.delegation and new.delegation_payee_le is null and new.remplacee_le is null;
+    elsif tg_table_name = 'tresorerie_echeances' and tg_op = 'UPDATE' then
+      v_ok := (to_jsonb(new) - (v_socle || array['date_lue'])) = (to_jsonb(old) - (v_socle || array['date_lue']));
+    elsif tg_table_name = 'tresorerie_historique' and tg_op = 'INSERT' then
+      v_ok := new.action = any (array['creer_ligne', 'retrait_auto', 'remise_auto', 'date_lue']);
+    end if;
+    if not v_ok then
+      raise exception 'La routine du pont ne peut pas écrire cela' using errcode = 'P0001', detail = 'pont_borne';
+    end if;
+  end if;
+  if tg_table_name = 'tresorerie_echeances' and tg_op = 'UPDATE' then
+    if old.date_lue is not null and new.date_lue is distinct from old.date_lue then
+      raise exception 'La date lue sur la facture ne s''écrase pas : la nouvelle date s''écrit à côté' using errcode = 'P0001', detail = 'date_lue_figee';
+    end if;
+  end if;
+  return new;
 end $$;
 
 -- L'écran : « par où » = ecran exigé (aucune fonction de la PR 1 ne s'ouvre à la routine, même si le drapeau traîne).
@@ -165,6 +252,12 @@ language sql stable
 set search_path = public, pg_temp as $$
   select h.echeance_id from public.tresorerie_historique h where h.ligne_id = p_ligne_id and h.action = 'creer_ligne' order by h.ordre limit 1 $$;
 
+-- Une ligne ENGAGÉE : une de ses échéances est déjà réglée ou en délégation. La routine n'y touche pas (décision prise seul, M4) : le contrôle de nuit la compte à part.
+create or replace function public.tresorerie_ligne_engagee(p_ligne_id uuid) returns boolean
+language sql stable
+set search_path = public, pg_temp as $$
+  select exists (select 1 from public.tresorerie_echeances e where e.ligne_id = p_ligne_id and (e.regle_le is not null or e.delegation)) $$;
+
 -- Une facture refusée, ou d'essai : sa ligne n'a pas sa place dans la trésorerie.
 create or replace function public.tresorerie_facture_a_ecarter(p_facture_id uuid) returns boolean
 language sql stable
@@ -178,11 +271,15 @@ set search_path = public, pg_temp as $$
 declare v_qui text := public.tresorerie_entrer(); v_r public.tresorerie_reglages%rowtype; v_id uuid; v_av jsonb := '[]'::jsonb;
 begin
   if p_date is null then perform public.tresorerie_refuser('date_obligatoire', 'Donne le jour de départ'); end if;
-  select * into v_r from public.tresorerie_reglages for update;
-  if not found then
-    insert into public.tresorerie_reglages (depart_le) values (p_date) returning id into v_id;
+  if p_date < public.tresorerie_aujourdhui() - 90 then
+    v_av := public.tresorerie_avertir(v_av, 'depart_ancien', 'Ce jour est très ancien : beaucoup de factures vont s''ajouter à la trésorerie');
+  end if;
+  -- Deux premiers réglages en même temps : l'index unique tranche (on conflict), le perdant relit la ligne du gagnant et la met à jour.
+  insert into public.tresorerie_reglages (depart_le) values (p_date) on conflict (espace_id) do nothing returning id into v_id;
+  if v_id is not null then
     perform public.tresorerie_historiser('regler_depart', null, null, null, null, null, null, jsonb_build_object('depart_le', p_date));
   else
+    select * into v_r from public.tresorerie_reglages for update;
     v_id := v_r.id;
     if v_r.depart_le is distinct from p_date then
       -- Avancer le jour J à une date plus ancienne ajoute les lignes des factures arrivées entre les deux dates (voulu) : on le dit. Le repousser n'efface rien.
@@ -264,7 +361,7 @@ end $$;
 create or replace function public.tresorerie_defaire(p_historique_id uuid) returns jsonb
 language plpgsql
 set search_path = public, pg_temp as $$
-declare v_qui text := public.tresorerie_entrer(); v_h public.tresorerie_historique%rowtype; v_a jsonb; v_e jsonb; v_hid uuid;
+declare v_qui text := public.tresorerie_entrer(); v_h public.tresorerie_historique%rowtype; v_a jsonb; v_e jsonb; v_hid uuid; v_apres jsonb;
 begin
   select * into v_h from public.tresorerie_historique where id = p_historique_id;
   if not found or v_h.ligne_id is null or v_h.action <> all (array['changer_date', 'regler', 'remettre_a_payer', 'urgent', 'delegation', 'corriger', 'retirer', 'remettre']) then
@@ -298,11 +395,24 @@ begin
       update public.tresorerie_echeances set date_saisie = (v_e ->> 'date_saisie')::date, moyen = v_e ->> 'moyen' where id = (v_e ->> 'id')::uuid;
     end loop;
   elsif v_h.action = 'retirer' then
-    update public.tresorerie_lignes set archive_le = null, commentaire_retrait = v_a ->> 'commentaire_retrait', retrait_auto = false, pont_fige = true where id = v_h.ligne_id;
+    -- Si la ligne était DÉJÀ retirée avant (par la routine, que la personne avait adoptée), « Défaire » rend l'état d'avant : toujours retirée (jamais visible par erreur).
+    if coalesce((v_a ->> 'archive')::boolean, false) then
+      update public.tresorerie_lignes set commentaire_retrait = v_a ->> 'commentaire_retrait', retrait_auto = coalesce((v_a ->> 'retrait_auto')::boolean, false),
+             pont_fige = coalesce((v_a ->> 'pont_fige')::boolean, false) where id = v_h.ligne_id;
+    else
+      update public.tresorerie_lignes set archive_le = null, commentaire_retrait = v_a ->> 'commentaire_retrait', retrait_auto = false, pont_fige = true where id = v_h.ligne_id;
+    end if;
   elsif v_h.action = 'remettre' then
     update public.tresorerie_lignes set archive_le = now(), commentaire_retrait = v_a ->> 'commentaire_retrait', retrait_auto = false, pont_fige = true where id = v_h.ligne_id;
   end if;
-  v_hid := public.tresorerie_historiser('defaire', v_h.ligne_id, v_h.echeance_id, v_h.societe_id, null, null, v_h.apres, v_h.avant, v_h.id);
+  -- L'« après » de « Défaire » est l'état RELU de la ligne (jamais une copie de l'« avant » de l'action défaite).
+  if v_h.action in ('retirer', 'remettre') then
+    select jsonb_build_object('archive', l.archive_le is not null, 'commentaire_retrait', l.commentaire_retrait, 'retrait_auto', l.retrait_auto, 'pont_fige', l.pont_fige)
+      into v_apres from public.tresorerie_lignes l where l.id = v_h.ligne_id;
+  else
+    v_apres := v_h.avant;
+  end if;
+  v_hid := public.tresorerie_historiser('defaire', v_h.ligne_id, v_h.echeance_id, v_h.societe_id, null, null, v_h.apres, v_apres, v_h.id);
   perform public.tresorerie_sortir();
   return public.tresorerie_resultat(v_hid, '[]'::jsonb);
 end $$;
@@ -346,7 +456,7 @@ declare v_qui text := public.tresorerie_entrer_pont(); v_l public.tresorerie_lig
 begin
   select * into v_l from public.tresorerie_lignes where id = p_ligne_id for update;
   if not found or v_l.origine <> 'achats' or v_l.facture_id is null or v_l.archive_le is not null or v_l.pont_fige
-     or not public.tresorerie_facture_a_ecarter(v_l.facture_id) then
+     or not public.tresorerie_facture_a_ecarter(v_l.facture_id) or public.tresorerie_ligne_engagee(v_l.id) then
     perform public.tresorerie_sortir();
     return jsonb_build_object('ok', true, 'fait', false);
   end if;
@@ -450,7 +560,7 @@ begin
       from public.tresorerie_lignes l
      where l.origine = 'achats' and l.facture_id is not null and l.archive_le is null and not l.pont_fige
        and (p_apres_le is null or (l.cree_le, l.id) > (p_apres_le, coalesce(p_apres_id, '00000000-0000-0000-0000-000000000000'::uuid)))
-       and public.tresorerie_facture_a_ecarter(l.facture_id)
+       and public.tresorerie_facture_a_ecarter(l.facture_id) and not public.tresorerie_ligne_engagee(l.id)
      order by l.cree_le, l.id
      limit least(greatest(coalesce(p_limite, 50), 1), 500);
   perform public.tresorerie_sortir();
@@ -487,6 +597,7 @@ begin
        and (p_apres_le is null or (l.cree_le, l.id) > (p_apres_le, coalesce(p_apres_id, '00000000-0000-0000-0000-000000000000'::uuid)))
        and exists (select 1 from public.tresorerie_echeances e where e.id = public.tresorerie_origine_echeance(l.id) and e.date_lue is null)
        and exists (select 1 from public.factures_scans s where s.facture_id = l.facture_id and public.tresorerie_date_sure(s.extraction ->> 'echeance') is not null)
+       and public.tresorerie_echeance_lue(l.facture_id) is not null
      order by l.cree_le, l.id
      limit least(greatest(coalesce(p_limite, 50), 1), 500);
   perform public.tresorerie_sortir();
@@ -498,29 +609,41 @@ end $$;
 create or replace function public.tresorerie_pont_controle() returns jsonb
 language plpgsql
 set search_path = public, pg_temp as $$
-declare v_qui text := public.tresorerie_entrer_pont(); v_depart date; v_a integer; v_c integer; v_d integer; v_g integer; v_f integer;
+declare v_qui text := public.tresorerie_entrer_pont(); v_depart date; v_a integer; v_c integer; v_d integer; v_e integer; v_g integer; v_f integer;
 begin
   select r.depart_le into v_depart from public.tresorerie_reglages r;
   if v_depart is null then
     perform public.tresorerie_sortir();
-    return jsonb_build_object('jour_j', false, 'a', 0, 'c', 0, 'd', 0, 'g', 0, 'f', 0);
+    return jsonb_build_object('jour_j', false, 'a', 0, 'c', 0, 'd', 0, 'e', 0, 'g', 0, 'f', 0);
   end if;
+  -- (a) : une facture arrivée depuis moins de 10 minutes n'est pas encore un écart (la routine passe toutes les 5 minutes).
   select count(*)::int into v_a from public.factures_identite i
-   where i.cree_le >= (v_depart::timestamp at time zone 'Europe/Paris')
+   where i.cree_le >= (v_depart::timestamp at time zone 'Europe/Paris') and i.cree_le < clock_timestamp() - interval '10 minutes'
      and not exists (select 1 from public.tresorerie_lignes l where l.facture_id = i.id)
      and not exists (select 1 from public.v_factures_test t where t.facture_id = i.id);
   select count(*)::int into v_c from public.tresorerie_lignes l
-   where l.origine = 'achats' and l.facture_id is not null and l.archive_le is null and not l.pont_fige and public.tresorerie_facture_a_ecarter(l.facture_id);
+   where l.origine = 'achats' and l.facture_id is not null and l.archive_le is null and not l.pont_fige and public.tresorerie_facture_a_ecarter(l.facture_id)
+     and not public.tresorerie_ligne_engagee(l.id);
+  -- (e) information : facture refusée ou d'essai dont une échéance est déjà réglée ou en délégation (la routine n'y touche pas : à voir par une personne).
+  select count(*)::int into v_e from public.tresorerie_lignes l
+   where l.origine = 'achats' and l.facture_id is not null and l.archive_le is null and not l.pont_fige and public.tresorerie_facture_a_ecarter(l.facture_id)
+     and public.tresorerie_ligne_engagee(l.id);
   select count(*)::int into v_d from public.tresorerie_lignes l
    where l.origine = 'achats' and l.facture_id is not null and l.archive_le is not null and l.retrait_auto and not l.pont_fige and not public.tresorerie_facture_a_ecarter(l.facture_id);
-  select count(*) filter (where x.date_lue is null and x.lue is not null),
-         count(*) filter (where x.date_lue is not null and x.lue is not null and x.lue <> x.date_lue)
-    into v_g, v_f
-    from (select (select e.date_lue from public.tresorerie_echeances e where e.id = public.tresorerie_origine_echeance(l.id)) as date_lue,
-                 public.tresorerie_echeance_lue(l.facture_id) as lue
-            from public.tresorerie_lignes l where l.origine = 'achats' and l.facture_id is not null) x;
+  -- (g) : seulement les lignes dont l'échéance d'origine n'a pas de date lue (la vue lourde « factures » n'est lue que pour celles-là).
+  select count(*)::int into v_g from public.tresorerie_lignes l
+   where l.origine = 'achats' and l.facture_id is not null
+     and exists (select 1 from public.tresorerie_echeances e where e.id = public.tresorerie_origine_echeance(l.id) and e.date_lue is null)
+     and public.tresorerie_echeance_lue(l.facture_id) is not null;
+  -- (f) information seulement, BORNÉE aux 200 lignes d'Achats les plus récentes qui ont une date lue.
+  select count(*)::int into v_f from (
+    select e.date_lue, public.tresorerie_echeance_lue(l.facture_id) as lue
+      from public.tresorerie_lignes l join public.tresorerie_echeances e on e.id = public.tresorerie_origine_echeance(l.id)
+     where l.origine = 'achats' and l.facture_id is not null and e.date_lue is not null
+     order by l.cree_le desc, l.id limit 200) x
+   where x.lue is not null and x.lue <> x.date_lue;
   perform public.tresorerie_sortir();
-  return jsonb_build_object('jour_j', true, 'depart_le', v_depart, 'a', v_a, 'c', v_c, 'd', v_d, 'g', v_g, 'f', v_f);
+  return jsonb_build_object('jour_j', true, 'depart_le', v_depart, 'a', v_a, 'c', v_c, 'd', v_d, 'e', v_e, 'g', v_g, 'f', v_f);
 end $$;
 
 -- ------------------------------------------------------------------ 10. La vue des dates lues (security_invoker)

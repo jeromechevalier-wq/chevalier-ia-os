@@ -2,6 +2,8 @@
 -- personne listée) et la porte n'a plus le droit d'exécuter tresorerie_entrer_pont ni les fonctions tresorerie_pont_*. Ce n'est PAS une migration (joué par le test 83).
 -- GARDÉ exprès : « robot:routine » dans est_par_ou_valide et acteurs_sans_personne (des lignes d'historique portent cette valeur), la liste étendue des actions de l'historique, les colonnes
 -- retrait_auto et pont_fige, la table tresorerie_reglages (le jour J) avec la fonction tresorerie_regler_depart, la vue tresorerie_v_dates_lues et TOUTES les lignes (rien n'est effacé).
+-- ATTENTION APRÈS CE RETOUR ARRIÈRE : la routine du serveur (toutes les 5 minutes) continue de tourner ; la base lui répond « acces_refuse », et elle écrit donc une ligne ERREUR « acces_refuse »
+-- dans le journal du serveur toutes les 5 minutes tant que 083 n'est pas réinstallée (ou que la routine n'est pas coupée). C'est voulu : un refus n'est jamais silencieux.
 -- Pour réinstaller : migrations/083_tresorerie_pont.sql (rejouable). Utilisation : compte propriétaire des tables, psql -X -v ON_ERROR_STOP=1, depuis outils/base,
 -- en une transaction (set local lock_timeout = '5s'). Rejouable.
 

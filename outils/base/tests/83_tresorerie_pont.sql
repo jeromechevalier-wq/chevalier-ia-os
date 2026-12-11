@@ -32,6 +32,11 @@ begin
   values (p_nom, p_num, p_date, p_ttc, case when p_ttc is null then null else 0 end, p_ttc, p_type,
           jsonb_strip_nulls(jsonb_build_object('numero', p_num, 'echeance', p_echeance, 'fournisseur', jsonb_build_object('siren', pg_temp.siren('7400001')))))
   returning id into v_f;
+  -- M5 : le contrôle (a) ignore les factures arrivées depuis moins de 10 minutes : la facture « arrive » ici il y a 11 minutes (jamais de quoi changer de jour).
+  reset role;
+  alter table public.factures_identite disable trigger aa_socle_qui_et_quand;   -- ce déclencheur fige cree_le : on le coupe le temps de reculer l'heure d'arrivée
+  update public.factures_identite set cree_le = cree_le - interval '11 minutes' where id = v_f;
+  alter table public.factures_identite enable trigger aa_socle_qui_et_quand;
   perform pg_temp.redevenir(v_role, v_qui);
   return v_f;
 end $$;
@@ -538,7 +543,7 @@ begin
   perform set_config('app.tresorerie_porte', '', true);
   -- Le drapeau du pont posé À LA MAIN, sans l'identité de la routine : toujours fermé.
   perform set_config('app.tresorerie_pont', '1', true);
-  perform pg_temp.egal(public.tresorerie_acces_ouvert(), true, 'T-PR2.8 : (contrôle de l''essai) voie routine + drapeau : ouvert (seule la fonction d''entrée le pose)');
+  perform pg_temp.egal(public.tresorerie_acces_ouvert(), true, 'T-PR2.8 : (contrôle de l''essai) voie routine + drapeau : la fonction d''accès s''ouvre, mais seulement aux lignes d''Achats (règles par table, test C1 plus bas)');
   perform set_config('app.tresorerie_pont', '', true);
 end $$;
 -- (2) Les fonctions du pont par une autre voie ou une autre personne : acces_refuse.
@@ -736,6 +741,90 @@ begin
   perform pg_temp.passe();
   v := public.tresorerie_pont_controle();
   perform pg_temp.egal((v ->> 'a')::int + (v ->> 'c')::int + (v ->> 'd')::int + (v ->> 'g')::int, 0, 'T-PR2.10 : jeu sain : (a), (c), (d), (g) à zéro après la passe');
+end $$;
+reset role;
+
+-- ------------------------------------------------------------------ Relecture de la PR 2 : C1 (la routine n'est pas un passe-partout), C2, C3 (« Défaire »), M4 (ligne engagée)
+select pg_temp.entrer('espace-a', 'bob@exemple.test');
+do $$
+begin
+  insert into t83 values ('c2', pg_temp.facture('Fournisseur A', 'FA-30', 100, 'facture', null)), ('m4', pg_temp.facture('Fournisseur A', 'FA-31', 100, 'facture', null));
+end $$;
+set role porte;
+select pg_temp.routine('espace-a');
+do $$ begin perform pg_temp.passe(); end $$;
+-- C1 : APRÈS tresorerie_entrer_pont (drapeaux posés), la routine ne lit ni les soldes, ni les sociétés, ni les dépenses qui reviennent, ni une ligne qui n'est pas d'Achats ; elle n'écrit rien de plus.
+do $$
+begin
+  perform public.tresorerie_entrer_pont();
+  perform pg_temp.egal((select count(*)::int from public.tresorerie_soldes), 0, 'C1 : après entrer_pont, la routine ne lit aucun solde');
+  perform pg_temp.egal((select count(*)::int from public.tresorerie_societes), 0, 'C1 : ni aucune société');
+  perform pg_temp.egal((select count(*)::int from public.tresorerie_repetitions), 0, 'C1 : ni aucune dépense qui revient');
+  perform pg_temp.egal((select count(*)::int from public.tresorerie_lignes where origine <> 'achats'), 0, 'C1 : ni aucune ligne saisie à la main');
+  perform pg_temp.egal((select count(*)::int > 0 from public.tresorerie_lignes where origine = 'achats'), true, 'C1 : elle voit les lignes d''Achats (c''est son travail)');
+  perform pg_temp.egal((select count(*)::int from public.tresorerie_historique h where h.ligne_id is null), 0, 'C1 : et pas l''historique des sociétés ni des soldes');
+  perform pg_temp.doit_echouer('insert into public.tresorerie_soldes (montant, date_solde, saisi_le) values (1, current_date, now())', null);
+  perform pg_temp.doit_echouer('insert into public.tresorerie_societes (nom, sens) values (''Société Z'', ''client'')', null);
+  perform pg_temp.doit_echouer('insert into public.tresorerie_reglages (depart_le) values (current_date)', null);
+  perform pg_temp.doit_echouer('update public.tresorerie_reglages set depart_le = current_date', null);
+  perform pg_temp.doit_echouer('update public.tresorerie_lignes set urgent = true where origine = ''achats''', 'pont_borne');
+  perform pg_temp.doit_echouer('update public.tresorerie_lignes set montant_ttc = 1 where origine = ''achats''', 'pont_borne');
+  perform pg_temp.doit_echouer('update public.tresorerie_lignes set pont_fige = true where origine = ''achats''', 'pont_borne');
+  perform pg_temp.doit_echouer('update public.tresorerie_echeances set montant = 5', 'pont_borne');
+  perform pg_temp.doit_echouer('update public.tresorerie_echeances set regle_le = current_date', 'pont_borne');
+  perform pg_temp.doit_echouer('insert into public.tresorerie_lignes (facture_id, origine, montant_ttc) values (gen_random_uuid(), ''achats'', 100)', null);
+  perform pg_temp.doit_echouer('insert into public.tresorerie_lignes (origine) values (''saisie'')', null);
+  perform pg_temp.doit_echouer('insert into public.tresorerie_historique (action, qui, quand) values (''regler'', ''robot:routine'', now())', null);
+  perform public.tresorerie_sortir();
+end $$;
+-- M4 : une ligne dont l'échéance est déjà RÉGLÉE n'est pas retirée par la routine, même si la facture est refusée ; le contrôle la compte à part (e), pas en (c).
+select pg_temp.devant('espace-a', 'alice@exemple.test');
+do $$
+declare v_e uuid := (select e.id from public.tresorerie_echeances e join public.tresorerie_lignes l on l.id = e.ligne_id where l.facture_id = (select id from t83 where cle = 'm4') and e.remplacee_le is null);
+begin
+  perform public.tresorerie_regler(v_e);
+end $$;
+reset role;
+select pg_temp.entrer('espace-a', 'bob@exemple.test');
+select pg_temp.refuser((select id from t83 where cle = 'c2'));
+select pg_temp.refuser((select id from t83 where cle = 'm4'));
+set role porte;
+select pg_temp.routine('espace-a');
+do $$
+declare v_n jsonb; v jsonb;
+begin
+  perform pg_temp.egal((select count(*)::int from public.tresorerie_pont_a_retirer(null, null, 500)), 1, 'M4 : seule la ligne non réglée est dans la liste à retirer');
+  v_n := pg_temp.passe();
+  perform pg_temp.egal((v_n ->> 'retirer')::int, 1, 'M4 : la routine retire la ligne de c2 mais pas celle de m4 (échéance réglée)');
+  perform pg_temp.egal((public.tresorerie_pont_retirer((select id from public.tresorerie_lignes where facture_id = (select id from t83 where cle = 'm4'))) ->> 'fait')::boolean, false, 'M4 : retirer directement la ligne réglée : rien');
+  v := public.tresorerie_pont_controle();
+  perform pg_temp.egal((v ->> 'e')::int, 1, 'M4 : le contrôle la compte à part (e)');
+  perform pg_temp.egal((v ->> 'c')::int, 0, 'M4 : et pas en (c)');
+end $$;
+-- C2 et C3 : une personne adopte le retrait de la routine, puis « Défaire » : la ligne reste RETIRÉE, l'état d'avant est rendu, l'historique dit la vérité.
+select pg_temp.devant('espace-a', 'alice@exemple.test');
+do $$
+declare v_l uuid := (select id from public.tresorerie_lignes where facture_id = (select id from t83 where cle = 'c2')); v_h uuid; v_a jsonb;
+begin
+  perform public.tresorerie_retirer_ligne(v_l, 'Doublon confirmé');
+  perform pg_temp.egal((select l.archive_le is not null and l.pont_fige and not l.retrait_auto from public.tresorerie_lignes l where l.id = v_l), true, 'C2 : alice a adopté le retrait (retirée, figée, non automatique)');
+  v_h := (select h.id from public.tresorerie_historique h where h.ligne_id = v_l and h.action = 'retirer' order by h.ordre desc limit 1);
+  perform public.tresorerie_defaire(v_h);
+  perform pg_temp.egal((select l.archive_le is not null from public.tresorerie_lignes l where l.id = v_l), true, 'C2 : « Défaire » ne rend PAS visible une facture refusée : la ligne reste retirée');
+  perform pg_temp.egal((select l.retrait_auto and not l.pont_fige from public.tresorerie_lignes l where l.id = v_l), true, 'C2 : retrait automatique et non figé, comme avant l''adoption');
+  perform pg_temp.egal((select l.commentaire_retrait from public.tresorerie_lignes l where l.id = v_l), 'facture refusée ou d''essai dans les Achats', 'C2 : la raison de la routine est rendue');
+  select h.apres into v_a from public.tresorerie_historique h where h.ligne_id = v_l and h.action = 'defaire' order by h.ordre desc limit 1;
+  perform pg_temp.egal(v_a, jsonb_build_object('archive', true, 'commentaire_retrait', 'facture refusée ou d''essai dans les Achats', 'retrait_auto', true, 'pont_fige', false), 'C3 : l''« après » de « Défaire » est l''état relu de la ligne');
+end $$;
+-- C3 : une ligne VISIBLE retirée par une personne puis défaite : l'« après » dit visible et figée.
+do $$
+declare v_l uuid := (select id from public.tresorerie_lignes where facture_id = (select id from t83 where cle = 'm4')); v_a jsonb;
+begin
+  perform public.tresorerie_retirer_ligne(v_l, 'Refusée mais déjà réglée');
+  perform public.tresorerie_defaire((select h.id from public.tresorerie_historique h where h.ligne_id = v_l and h.action = 'retirer' order by h.ordre desc limit 1));
+  select h.apres into v_a from public.tresorerie_historique h where h.ligne_id = v_l and h.action = 'defaire' order by h.ordre desc limit 1;
+  perform pg_temp.egal(v_a ->> 'archive', 'false', 'C3 : ligne visible après « Défaire » : l''« après » dit non retirée');
+  perform pg_temp.egal(v_a ->> 'pont_fige', 'true', 'C3 : et figée (une personne a agi)');
 end $$;
 reset role;
 
