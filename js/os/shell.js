@@ -478,6 +478,9 @@ export function monterCoquille(racine, compte, { surDeconnexion, apis = new Map(
   let routeCourante = ''; // la route affichée : sa famille est celle de la barre quand aucun onglet n'est actif
   const adresseActuelle = (adresse) => { try { return decodeURIComponent(adresse) === decodeURIComponent(location.hash); } catch { return adresse === location.hash; } }; // le navigateur peut encoder l'adresse
   let fermetureSousEnAttente = null; // { cle, cleSous } : le sous-onglet actif qu'on ferme ne disparaît qu'à l'arrivée de l'adresse voisine (comme la fermeture d'un onglet du haut)
+  // Un geste sur les onglets (clic, « ▾ N autres », ✕) affiche la page EN HAUT, recherche et « + » visibles (bug du 09/12/2026). La hauteur retenue ne vaut plus que pour le retour arrière et les liens.
+  let versLeHaut = false;
+  const allerAUnOnglet = (adresse) => { if (adresseActuelle(adresse)) return; versLeHaut = true; location.hash = adresse; };
   // UNE barre par famille (06/12/2026) : la barre ne montre que les onglets de la famille affichée ; aucun onglet à montrer = rangée masquée (`.coquille.sans-postes` : hauteur 0).
   const familleCourante = () => { try { return familleAffichee(magasinPostes, routeCourante, accueil || null); } catch { return null; } };
   const dessinerPostes = () => {
@@ -504,9 +507,10 @@ export function monterCoquille(racine, compte, { surDeconnexion, apis = new Map(
         if (!cible) return;
         if (adresseActuelle(cible.adresse)) { magasinPostes.fermerSous(cle, cleSous); dessinerPostes(); return; } // naviguer ne ferait rien
         fermetureSousEnAttente = { cle, cleSous };
-        location.hash = cible.adresse;
+        allerAUnOnglet(cible.adresse);
       } catch (e) { console.warn('onglets : fermeture du sous-onglet impossible', e?.message); }
     },
+    surChoixSousCache(sous) { allerAUnOnglet(sous.adresse); },
   });
   // La page de retour par défaut d'une famille, seulement si le menu de l'espace l'a (module absent : l'accueil de la coque, sans onglet).
   const pageDefautDisponible = (famille) => {
@@ -518,6 +522,7 @@ export function monterCoquille(racine, compte, { surDeconnexion, apis = new Map(
     const adresse = cible.adresse ?? lien(cible.route ?? accueil);
     if (adresseActuelle(adresse)) { cles.forEach((c) => magasinPostes.fermer(c)); activerPostes(routeCourante); return; } // naviguer ne ferait rien
     fermetureEnAttente = cles;
+    versLeHaut = true;
     if (cible.adresse) location.hash = cible.adresse; else naviguer(cible.route ?? accueil);
   };
   const barrePostes = creerBarrePostes({
@@ -544,10 +549,15 @@ export function monterCoquille(racine, compte, { surDeconnexion, apis = new Map(
         fermerEtAller(cles, cibleSansOnglet({ dernierePage: magasinPostes.dernierePage(), pageDefaut: pageDefautDisponible(famille) }));
       } catch (e) { console.warn('onglets : fermeture impossible', e?.message); }
     },
-    surChoixCache(poste) { if (!adresseActuelle(poste.adresse)) location.hash = poste.adresse; },
+    surChoixCache(poste) { allerAUnOnglet(poste.adresse); },
   });
   // A13 : la recherche part avec la page ; onglets et sous-onglets restent collés en haut, dans un seul conteneur. Le bandeau « mode test » reste hors de lui (il défile).
   const barresCollantes = h('div', { class: 'barres-collantes' }, barrePostes.element, barreSousPostes.element);
+  barresCollantes.addEventListener('click', (e) => {
+    const onglet = e.target.closest?.('a[role="tab"]');
+    // Un clic qui ouvre ailleurs (Ctrl, Cmd, Maj) ou sur l'onglet déjà affiché ne change rien ici.
+    if (onglet && !(e.ctrlKey || e.metaKey || e.shiftKey || e.altKey) && !adresseActuelle(onglet.getAttribute('href'))) versLeHaut = true;
+  });
   const zone = h('div', { class: 'zone' }, barreOutils, barresCollantes, bandeauTest, contenu);
   const coquille = h('div', { class: 'coquille', dataset: { menu: elargi ? 'elargi' : 'replie' } }, barreHaut, menu, voile, zone);
   racine.append(coquille);
@@ -586,6 +596,7 @@ export function monterCoquille(racine, compte, { surDeconnexion, apis = new Map(
   });
   const arretAnnulationDemande = surNavigationAnnulee(() => postesDeEcran.effacer());
   const arretAnnulationSous = surNavigationAnnulee(() => { fermetureSousEnAttente = null; }); // « Rester » : le sous-onglet qu'on voulait fermer reste ouvert
+  const arretAnnulationHaut = surNavigationAnnulee(() => { versLeHaut = false; }); // « Rester » : le geste sur les onglets n'a mené nulle part
 
   const ignorerTouche = (e) => {
     const cible = e.target;
@@ -619,7 +630,7 @@ export function monterCoquille(racine, compte, { surDeconnexion, apis = new Map(
   document.addEventListener('keydown', surToucheTiroir);
   document.addEventListener('keydown', surToucheRepli);
 
-  // Hauteur retenue (A13) : notée en quittant un onglet, rendue quand son contenu est revenu. Onglet nouveau, page sans onglet : en haut.
+  // Hauteur retenue (A13) : notée en quittant un onglet, rendue quand son contenu est revenu par le retour arrière ou un lien. Geste sur les onglets, onglet nouveau, page sans onglet : en haut.
   let lieu = null; // { cle, adresse } de l'onglet affiché (null : une page)
   let arrivee = false; // une vraie navigation attend d'être affichée (jamais une redirection, une adresse remplacée ni une relecture)
   let restauration = null;
@@ -664,7 +675,9 @@ export function monterCoquille(racine, compte, { surDeconnexion, apis = new Map(
     activerPostes(route);
     if (!arrivee) return;
     arrivee = false;
-    const y = lieu ? magasinPostes.lireHauteur(lieu.cle, lieu.adresse) : 0;
+    const parOnglet = versLeHaut;
+    versLeHaut = false;
+    const y = lieu && !parOnglet ? magasinPostes.lireHauteur(lieu.cle, lieu.adresse) : 0;
     if (y > 0) restauration = rendreHauteur(y, zone);
   }
   const descriptionsEntrees = () => entrees.map((a) => ({ chemin: a.dataset.chemin, prefixe: a.dataset.prefixe, libelle: a.dataset.infobulle }));
@@ -695,5 +708,5 @@ export function monterCoquille(racine, compte, { surDeconnexion, apis = new Map(
   }
   // Un écran qui éteint le filtre de son adresse (remplacerAdresse, A21) ne recharge rien : le menu rallume quand même l'entrée de la nouvelle adresse.
   const arretRemplacement = surAdresseRemplacee((route) => activer(route));
-  return { contenu, activer, posteDeEcran: (route) => postesDeEcran.posteDeEcran(route), rechercherTout: (saisie) => chercher(saisie, { tout: true }), ouvrirDansOnglet, majClient, arreter: () => { window.removeEventListener('hashchange', surDepart); restauration?.arreter(); history.scrollRestoration = reglageDefilement; arretRemplacement(); arretAnnulation(); arretAnnulationDemande(); arretAnnulationSous(); barrePostes.arreter(); barreSousPostes.arreter(); arretsEcoutes.forEach((f) => { try { f?.(); } catch { /* déjà arrêtée */ } }); arretAffichageBadges(); for (const { entree } of entreesBadge) definirBadge(entree.module, 0); compteursVivants = false; clearTimeout(minuteurCompteurs); arretSuiviCompteurs(); arretAffichageCompteurs(); for (const { entree } of entreesCompteur) annoncerCompteur(entree.compteur.cle, null); document.removeEventListener('keydown', surTouche); document.removeEventListener('keydown', surToucheTiroir); document.removeEventListener('keydown', surToucheRepli); window.removeEventListener('resize', surRedimension); surBascule.removeEventListener?.('change', majRepli); } };
+  return { contenu, activer, posteDeEcran: (route) => postesDeEcran.posteDeEcran(route), rechercherTout: (saisie) => chercher(saisie, { tout: true }), ouvrirDansOnglet, majClient, arreter: () => { window.removeEventListener('hashchange', surDepart); restauration?.arreter(); history.scrollRestoration = reglageDefilement; arretRemplacement(); arretAnnulation(); arretAnnulationDemande(); arretAnnulationSous(); arretAnnulationHaut(); barrePostes.arreter(); barreSousPostes.arreter(); arretsEcoutes.forEach((f) => { try { f?.(); } catch { /* déjà arrêtée */ } }); arretAffichageBadges(); for (const { entree } of entreesBadge) definirBadge(entree.module, 0); compteursVivants = false; clearTimeout(minuteurCompteurs); arretSuiviCompteurs(); arretAffichageCompteurs(); for (const { entree } of entreesCompteur) annoncerCompteur(entree.compteur.cle, null); document.removeEventListener('keydown', surTouche); document.removeEventListener('keydown', surToucheTiroir); document.removeEventListener('keydown', surToucheRepli); window.removeEventListener('resize', surRedimension); surBascule.removeEventListener?.('change', majRepli); } };
 }
