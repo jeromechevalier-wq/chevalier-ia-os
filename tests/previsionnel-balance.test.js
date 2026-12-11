@@ -17,12 +17,12 @@ const LETTRES = 'ABCDEFGH';
 function balance({ haut = [], titres = ['Compte', 'Intitulé', 'Débit', 'Crédit'], lignes = [], onglet = 'Balance' }) {
   const rows = []; let r = 1;
   const txt = (ref, t) => `<c r="${ref}" t="inlineStr"><is><t>${esc(t)}</t></is></c>`;
-  const m = (ref, v) => (v == null ? '' : typeof v === 'string' ? txt(ref, v) : `<c r="${ref}"><v>${dec(v)}</v></c>`);
-  for (const h of haut) rows.push(`<row r="${r}">${txt('A' + r, h)}</row>`), r++;
+  const cellule = (ref, v) => (v == null ? '' : typeof v === 'string' ? txt(ref, v) : `<c r="${ref}"><v>${dec(v)}</v></c>`);
+  for (const h of haut) { rows.push(`<row r="${r}">${[].concat(h).map((v, i) => (typeof v === 'number' ? `<c r="${LETTRES[i] + r}"><v>${v}</v></c>` : cellule(LETTRES[i] + r, v))).join('')}</row>`); r++; }
   rows.push(`<row r="${r}">${titres.map((t, i) => txt(LETTRES[i] + r, t)).join('')}</row>`); r++;
-  for (const [compte, nom, d, k] of lignes) {
+  for (const [compte, ...autres] of lignes) {
     const c = typeof compte === 'number' ? `<c r="A${r}"><v>${compte}</v></c>` : txt('A' + r, compte);
-    rows.push(`<row r="${r}">${c}${txt('B' + r, nom)}${m('C' + r, d)}${m('D' + r, k)}</row>`); r++;
+    rows.push(`<row r="${r}">${c}${autres.map((v, i) => cellule(LETTRES[i + 1] + r, v)).join('')}</row>`); r++;
   }
   const feuille = `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>\n<worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main"><sheetData>${rows.join('')}</sheetData></worksheet>`;
   const wb = `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>\n<workbook xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships"><sheets><sheet name="${esc(onglet)}" sheetId="1" r:id="rId1"/></sheets></workbook>`;
@@ -174,5 +174,79 @@ describe('Prévisionnel PR 3 : balance', () => {
     // un montant illisible : la ligne est ignorée et on le dit
     const x = lireBalance(balance({ haut: HAUT('01/01/2026', '31/01/2026'), lignes: [[601000, 'x', 100, null], [641000, 'y', 'abc', null]] }));
     assert.equal(x.comptes.length, 1);
+  });
+
+  test('3.1 période : dates ISO et dates Excel lues juste ; « du … au … » d\'abord ; exactement deux dates sinon pas de période ; un code ou un téléphone collé n\'est pas une date', () => {
+    const L = [[601000, 'x', 100, null]];
+    const p = (haut) => lireBalance(balance({ haut, lignes: L })).periode;
+    const jan = { debut: { annee: 2026, mois: 1, jour: 1 }, fin: { annee: 2026, mois: 1, jour: 31 } };
+    assert.deepEqual(p(['Période : 2026-01-01 au 2026-01-31']), jan);        // ISO (ne devient pas 26/01/2001)
+    assert.deepEqual(p([['du 01/01/2026', 'au 31/01/2026']]), jan);          // deux cellules : exactement 2 dates → lues
+    assert.deepEqual(p([['01/01/2026', '31/01/2026']]), jan);
+    assert.deepEqual(p([[46023, 46053]]), jan);                               // dates Excel (1er et 31 janvier 2026)
+    assert.deepEqual(p(['Dossier 04/05/2026 : période du 01/01/2026 au 31/01/2026']), jan); // « du … au … » d'abord
+    assert.equal(p(['Édité le 15/02/2026', 'du 01/01/2026 au 31/01/2026']) !== null, true);
+    assert.equal(p(['1.01/01/2026 au 31/01/2026']), null);                    // un chiffre ou un point collé : pas une date
+    assert.equal(p(['01/01/2026', '31/01/2026', '15/02/2026']), null);       // trois dates sans « du … au » : on ne devine pas
+    const sans = lireBalance(balance({ haut: ['Balance 2026'], lignes: L }));
+    assert.equal(sans.periode, null); assert.ok(sans.avertissements.some((a) => /période/.test(a)));
+    assert.equal(lireBalance(balance({ haut: [[75004, 612345678]], lignes: L })).periode, null); // code postal, téléphone
+  });
+
+  test('3.7 plusieurs colonnes Débit / Crédit : celles du report, de N-1 ou « à nouveau » sont écartées ; soldes et mouvements ensemble : les soldes ; sans « solde », la dernière paire + avertissement', () => {
+    const h = HAUT('01/01/2026', '31/01/2026');
+    const ensemble = lireBalance(balance({ haut: h, titres: ['Compte', 'Intitulé', 'Débit N-1', 'Crédit N-1', 'Mouvements débit', 'Mouvements crédit', 'Solde débiteur', 'Solde créditeur'], lignes: [[601000, 'x', 1, 1, 5000, 100, 4900, 0]] }));
+    assert.deepEqual(ensemble.comptes[0], { compte: '601000', classe: 6, debit: 4900, credit: 0, solde: 4900 });
+    const report = lireBalance(balance({ haut: h, titres: ['Compte', 'Intitulé', 'Report débit', 'Report crédit', 'Débit', 'Crédit'], lignes: [[601000, 'x', 7, 7, 5000, 100]] }));
+    assert.deepEqual([report.comptes[0].debit, report.comptes[0].credit], [5000, 100]); assert.deepEqual(report.avertissements, []);
+    const deux = lireBalance(balance({ haut: h, titres: ['Compte', 'Intitulé', 'Débit', 'Crédit', 'Débit', 'Crédit'], lignes: [[601000, 'x', 1, 1, 5000, 100]] }));
+    assert.deepEqual([deux.comptes[0].debit, deux.comptes[0].credit], [5000, 100]); assert.ok(deux.avertissements.some((a) => /Plusieurs colonnes/.test(a)));
+  });
+
+  test('3.1 comptes en double, sous-totaux, numéros en tête de cellule, numéros illisibles, aucun compte lu', () => {
+    const h = HAUT('01/01/2026', '31/01/2026');
+    const b = lireBalance(balance({ haut: h, lignes: [[601000, 'x', 100, null], [601000, 'x', 300, null], ['6010', 'sous-total', 400, null], ['641000 - Poste 1', '', 500, null], ['606.100', '', 700, null], ['606 200', '', 900, null], ['65', 'trop court', 1, 1], ['Total', '', 5, 5]] }));
+    assert.deepEqual(b.comptes.map((c) => [c.compte, c.debit]), [['601000', 300], ['641000', 500], ['606100', 700], ['606200', 900]]); // la dernière rangée d'un doublon, sous-total écarté
+    assert.ok(b.avertissements.some((a) => /plusieurs fois/.test(a))); assert.ok(b.avertissements.some((a) => /sous-total/.test(a))); assert.ok(b.avertissements.some((a) => /numéro de compte illisible/.test(a)));
+    assert.ok(!JSON.stringify(b.avertissements).includes('trop court'));
+    const aucun = lireBalance(balance({ haut: h, lignes: [['401000', 'tiers', 1, 1]] }));
+    assert.deepEqual(aucun.comptes, []); assert.ok(aucun.avertissements.some((a) => /Aucun compte/.test(a)));
+  });
+
+  test('3.2 montants écrits à la française : « - » vaut 0, (100,00) est négatif, 1.234,56 et « 1 234,56 € » lus, 1.234 ambigu → ligne ignorée avec avertissement', () => {
+    const b = lireBalance(balance({ haut: HAUT('01/01/2026', '31/01/2026'), lignes: [[601000, 'a', '1.234,56', '-'], [641000, 'b', '1 234,56 €', '(100,00)'], [606000, 'c', '1.234', '1'], [706000, 'd', '-', '0,5']] }));
+    assert.deepEqual(b.comptes.map((c) => [c.compte, c.debit, c.credit]), [['601000', 123456, 0], ['641000', 123456, -10000], ['706000', 0, 50]]);
+    assert.ok(b.avertissements.some((a) => /montant illisible/.test(a)));
+  });
+
+  test('3.4 ranger : motif sans calcul → ce motif seulement, pas de « absent » ; ligne candidate d\'une question ouverte pas « absente » ; deux correspondances pour un compte : la plus récente gagne ; compte numérique accepté', () => {
+    const vide = ranger(calculerMois(mars(), null, { mois: 3 }), [{ id: 'a', numero: '601' }]);
+    assert.equal(vide.motif, MOTIF_PRECEDENTE_ABSENTE); assert.deepEqual([vide.lignes, vide.absentes], [[], []]);
+    const c = calculerMois(mars(), fevrier(), { mois: 3 });
+    const r = ranger(c, [{ id: 'A', numero: '601' }, { id: 'B', numero: '601' }]);
+    assert.equal(r.questions.length, 2); assert.deepEqual(r.absentes, []);
+    const r2 = ranger(c, [{ id: 'A', numero: '60' }, { id: 'B', numero: '70' }], [{ compte: '601000', ligneId: 'A' }, { compte: 601000, ligneId: 'B' }]);
+    assert.ok(r2.lignes.find((l) => l.ligneId === 'B').comptes.some((x) => x.compte === '601000'));
+    assert.equal(ranger(c, [{ id: 'A', numero: 6010, }]).lignes[0].ligneId, 'A'); // numéro écrit comme un nombre
+    assert.equal(r.absentes.length, 0);
+    const abs = ranger(c, [{ id: 'L', numero: '613' }]).absentes[0];
+    assert.equal(abs.motif, 'Ce compte n\'apparaît pas dans la balance de ce mois.');
+  });
+
+  test('3.2 mois et années : les deux balances doivent se suivre (même début d\'exercice) ; mois entier de 1 à 12', () => {
+    const autre = lireBalance(balance({ haut: HAUT('01/01/2025', '28/02/2025'), lignes: lignesFev }));
+    const c = calculerMois(mars(), autre, { mois: 3 });
+    assert.ok(c.avertissements.some((a) => /précédente ne s'arrête pas/.test(a))); assert.ok(c.avertissements.some((a) => /même jour/.test(a)));
+    for (const mauvais of [0, 13, 2.5, '3']) assert.throws(() => calculerMois(mars(), fevrier(), { mois: mauvais }), (e) => e instanceof ErreurPrevisionnel);
+    assert.throws(() => calculerMois(mars(), fevrier(), { mois: 3, moisDebutExercice: 14 }), ErreurPrevisionnel);
+  });
+
+  test('3.x entrées refusées par une phrase claire (ErreurPrevisionnel)', () => {
+    const refus = (fn) => assert.throws(fn, (e) => e instanceof ErreurPrevisionnel && e.message.length > 10);
+    refus(() => lireBalance(null)); refus(() => lireBalance('texte')); refus(() => lireBalance(Buffer.alloc(0)));
+    refus(() => calculerMois(null, null)); refus(() => calculerMois({}, null)); refus(() => calculerMois(mars(), {}));
+    const c = calculerMois(mars(), fevrier(), { mois: 3 });
+    refus(() => ranger(null, [])); refus(() => ranger({}, [])); refus(() => ranger(c, null)); refus(() => ranger(c, [null])); refus(() => ranger(c, [], null)); refus(() => ranger(c, [], [null]));
+    refus(() => repondreCompte(null, 'A'));
   });
 });
