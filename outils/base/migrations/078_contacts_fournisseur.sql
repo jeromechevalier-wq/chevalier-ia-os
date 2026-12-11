@@ -1,5 +1,5 @@
 -- 078 : plusieurs CONTACTS par fournisseur (nom, téléphone, e-mail), un « principal » affiché en premier (décision du propriétaire du 11/12/2026, fiche fournisseur
--- et négociation, brief N1). PAS ENCORE INSTALLÉE. Installation : avec l'accord du propriétaire, base d'essai d'abord, une sauvegarde avant et une répétition à blanc ;
+-- et négociation, brief N1). INSTALLÉE chez SCAB 04 le 11/12/2026 (base d'essai puis production). Installation : avec l'accord du propriétaire, base d'essai d'abord, une sauvegarde avant et une répétition à blanc ;
 -- l'espace pilote prévenu. Prérequis : 021 (colonne fournisseurs.email) et 050 (espace_modele, espaces_connus, preparer_espaces). Ne dépend ni de 077, ni de 079, ni de 080.
 --
 -- Ce que fait ce fichier :

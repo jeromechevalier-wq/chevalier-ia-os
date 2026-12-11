@@ -1,5 +1,5 @@
 -- 080 : l'heure d'ARRIVÉE de chaque IBAN d'une facture (11/12/2026, « IBAN connu par l'historique »).
--- PAS ENCORE INSTALLÉE. Installation : avec l'accord du propriétaire, une sauvegarde avant et une répétition à blanc. Ne dépend que de 003 et 004.
+-- INSTALLÉE chez SCAB 04 le 11/12/2026 (base d'essai puis production). Installation : avec l'accord du propriétaire, une sauvegarde avant et une répétition à blanc. Ne dépend que de 003 et 004.
 -- Numéro 080 : 077 est pris par une PR ouverte, 078 et 079 sont réservés.
 --
 -- Pourquoi : la vue `factures` montre l'IBAN du DERNIER scan d'une facture, mais son heure de création (`created_at`) est celle du PREMIER. Un second scan
