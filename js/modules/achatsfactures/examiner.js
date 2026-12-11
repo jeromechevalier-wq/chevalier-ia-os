@@ -274,7 +274,7 @@ export function rendreExaminer(conteneur, factureId, options = {}) {
     if (!attendrePrix) void controle.then((prixLu) => appliquerPrix(prixLu, c));
     const siren = f.fournisseur_siren ?? sirenDe(f.extraction);
     const iban = f.iban_normalise ?? normaliserIban(f.extraction?.iban);
-    const [li, me, ai, ib, ch, ag, fx, es, te, rp, qui, nc, co] = await Promise.allSettled([
+    const [li, me, ai, ib, ch, ag, fx, es, te, rp, qui, nc, co, hi] = await Promise.allSettled([
       dn.listerLignes(f.id),
       siren ? dn.listerMemeFournisseur(siren, f.id) : Promise.resolve([]),
       siren && iban ? dn.listerMemeIbanAilleurs(iban, siren, f.id) : Promise.resolve([]),
@@ -283,7 +283,8 @@ export function rendreExaminer(conteneur, factureId, options = {}) {
       typeof dn.lireTestFacture === 'function' ? dn.lireTestFacture(f.id) : Promise.resolve(null),
       f.statut === 'a_valider' && !repriseFaite && typeof dn.lireReprise === 'function' ? dn.lireReprise(f.id) : Promise.resolve(null), chargerIdentiteEspace(),
       typeof dn.lireNomsCourts === 'function' ? dn.lireNomsCourts() : Promise.resolve(null),
-      typeof dn.lireCorrectionsFacture === 'function' && etatCorrection ? dn.lireCorrectionsFacture({ id: f.id, etatCorrection }) : Promise.resolve(null)]);
+      typeof dn.lireCorrectionsFacture === 'function' && etatCorrection ? dn.lireCorrectionsFacture({ id: f.id, etatCorrection }) : Promise.resolve(null),
+      siren && iban && typeof dn.lireHistorique === 'function' ? dn.lireHistorique(siren, iban) : Promise.resolve(null)]); // 11/12/2026 : IBAN connu par l'historique
     if (!vivant || n !== numeroLecture) return;
     if (attendrePrix) {
       const prixLu = await controle;
@@ -294,7 +295,7 @@ export function rendreExaminer(conteneur, factureId, options = {}) {
     const correction = val(co);
     // M16 : `toutesLignes` = ce que la fiche montre (lignes vides et ajoutées comprises) ; `lignes` = celles qui comptent (sans les lignes vides), pour les contrôles.
     const toutesLignes = correction?.lignes ?? val(li);
-    d = { f, correction, toutesLignes, lignes: correction?.lignes ? correction.lignes.filter((l) => !l.ligne_vide) : val(li), meme: val(me), ailleurs: val(ai), ibans: val(ib), faux: val(fx), essais: val(es), tests: val(te), chantiers: val(ch), agences: val(ag), memeEnEchec: me.status === 'rejected', identite: val(qui), nomsCourts: val(nc) };
+    d = { f, correction, toutesLignes, lignes: correction?.lignes ? correction.lignes.filter((l) => !l.ligne_vide) : val(li), meme: val(me), ailleurs: val(ai), ibans: val(ib), faux: val(fx), essais: val(es), tests: val(te), chantiers: val(ch), agences: val(ag), memeEnEchec: me.status === 'rejected', identite: val(qui), nomsCourts: val(nc), historique: val(hi) };
     d.f = nommer(d.f);
     lecture = 'ok'; peutEtreAncienne = false;
     // Suggestion d'agence : seulement si la personne n'a encore rien choisi (et que son choix existe encore sinon).
@@ -398,7 +399,7 @@ export function rendreExaminer(conteneur, factureId, options = {}) {
   const essaiDe = (f) => factureDeFournisseurEssai(f, d?.essais ?? null);
   // A64 : l'étiquette [TEST] de la facture : lue dans v_factures_test (036) ; sans la vue, son fournisseur de test (affichage seulement).
   const estFactureTest = (f) => (d?.tests ? d.tests.has(f.id) : essaiDe(f));
-  const controlesDe = () => controlerFacture(d.f, d.meme, d.ailleurs, d.lignes, d.ibans, d.identite ?? null, d.faux, { fournisseurEssai: essaiDe(d.f) });
+  const controlesDe = () => controlerFacture(d.f, d.meme, d.ailleurs, d.lignes, d.ibans, d.identite ?? null, d.faux, { fournisseurEssai: essaiDe(d.f), historique: d.historique ?? null });
   // Règle du 02/12/2026 (« – » suivi d'un ⓘ) : un champ que la lecture n'a pas trouvé montre « – ⓘ » ; `bulle` dit pourquoi (par défaut : « Non lu sur la facture. »).
   const ligneChamp = (libelle, valeur, cle, bulle = lecturePasFinie(d?.f)?.bulle ?? BULLES_FACTURE.nonLu) => h('div', { class: 'champ-lu', dataset: { champ: cle } }, h('span', { class: 'etiquette' }, libelle), h('span', { class: 'valeur-lue' }, ouManque(valeur, bulle, libelle)));
 

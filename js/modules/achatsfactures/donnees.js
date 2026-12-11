@@ -11,6 +11,7 @@ import { favorisDeReponse } from './favoris.js';
 import { vueParId, filtresBaseDeLaVue, appliquerVue } from './vues.js';
 import { MAXIMUM_FACTURES } from './pastilles.js';
 import { avecTypeRetrait, lireIbansFaux } from '../achatscommun/ibans-faux.js';
+import { lireHistoriqueIban } from '../achatscommun/ibans-faux.js';
 import { lireEssais, lireFacturesTest } from '../achatscommun/essai.js';
 import { attendreNomsCourts, nomFournisseurParSiren, nomFournisseurParAgence } from '../achatscommun/noms-courts.js';
 import { factureDeFournisseurEssai } from './controles.js';
@@ -180,6 +181,8 @@ export function creerDonnees({ client, actions }) {
 
   /** A41 : les fournisseurs d'essai ({ ids, sirens }), ou null (027 pas installée, Supabase, lecture en échec : aucun). */
   const chargerEssais = () => lireEssais(valeur(client));
+  /** 11/12/2026 : les IBAN connus par l'historique de l'espace (achatscommun/ibans-faux.js), ou null (pas de mise en service réglée, ou illisible : comme avant). */
+  const chargerHistoriqueIban = () => lireHistoriqueIban(valeur(client));
 
   /** Favoris (chantier, entreprise) de la personne connectée. */
   async function chargerFavoris() {
@@ -229,5 +232,5 @@ export function creerDonnees({ client, actions }) {
     return { ids: appliquerVue(r.lignes, vueParId('a-controler')).map((f) => f.id), complete: !r.tronque };
   }
 
-  return { listerAValider, chargerFactures, chargerNombreLignes, chargerIbansConfirmes, chargerIbansFaux, chargerEssais, chargerFavoris, basculerFavori, compterFacturesAValider, lireFicheAjoutee, archiver, desarchiver, marquerTest };
+  return { listerAValider, chargerFactures, chargerNombreLignes, chargerIbansConfirmes, chargerIbansFaux, chargerEssais, chargerHistoriqueIban, chargerFavoris, basculerFavori, compterFacturesAValider, lireFicheAjoutee, archiver, desarchiver, marquerTest };
 }

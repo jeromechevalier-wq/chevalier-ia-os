@@ -88,6 +88,9 @@ export const RPC_NAVIGATEUR = Object.freeze(['lister_favoris_os', 'basculer_favo
 export const LECTURES_NAVIGATEUR = Object.freeze([
   'articles_fournisseur', 'articles_reference', 'chantiers', 'etablissements_fournisseur', 'factures', 'fournisseurs',
   'fournisseurs_a_verifier', 'ibans_confirmes', 'ibans_faux', 'ibans_saisis', 'lignes_facture', 'mode_emploi_champs', 'mode_emploi_objets', 'rapprochements_articles',
+  // 11/12/2026 (IBAN connu par l'historique, migration 080) : pour chaque facture et chaque IBAN, l'heure d'arrivée du premier scan qui le porte (une vue, jamais la
+  // table des scans ; aucune donnée lue sur le PDF hors l'IBAN normalisé). Lue par achatscommun/ibans-faux.js (lireHistoriqueIban).
+  'v_factures_ibans_arrivee',
   'v_td_chantiers', 'v_td_factures', 'v_td_fournisseurs_agences', 'v_td_fournisseurs_factures', 'v_td_fournisseurs_fiches',
   'v_td_prix_evolution', 'v_td_prix_lignes', 'v_td_prix_ponts',
   'v_ibans_saisis_etat', // A71 (033) : l'état d'un IBAN saisi à la main, calculé par la base (« suspect » et sa raison)
@@ -148,6 +151,8 @@ export const LECTURES_NAVIGATEUR = Object.freeze([
 // 043 (idée 13) : v_hausses_etat, et articles_fournisseur (désignation, référence, unité, fournisseur de l'article), pour l'outil
 // lister_hausses_achat (montrer le prix, la variation et le fournisseur avant de décider).
 export const LECTURES_ASSISTANT = Object.freeze(['factures', 'chantiers', 'etablissements_fournisseur', 'fournisseurs', 'lignes_facture', 'ibans_confirmes', 'ibans_faux', 'mode_emploi_objets', 'mode_emploi_champs',
+  // 11/12/2026 (080) : l'heure d'arrivée des IBAN des factures, pour le contrôle « IBAN et historique » (IBAN connu par l'historique), seulement le fournisseur de la facture lue.
+  'v_factures_ibans_arrivee',
   'v_factures_test', 'v_hausses_etat', 'articles_fournisseur',
   // 044 : la période de l'espace (l'assistant la dit, ne la règle pas) et le surcoût par rapport au moins cher du groupe.
   'v_reglages_achats', 'v_hausses_cartes',

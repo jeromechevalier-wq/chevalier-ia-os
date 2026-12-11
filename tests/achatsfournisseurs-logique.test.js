@@ -221,9 +221,9 @@ describe('B5. filtre par état (celui de la pastille du fournisseur)', () => {
     assert.deepEqual(pastillesFournisseurs(c).map((p) => p.libelle), ['État : IBAN suspect', 'État : IBAN faux']);
     assert.deepEqual(retirerCritereFournisseur(c, { cle: 'etat', valeur: 'suspect', libelle: '' }), { recherche: 'x', etats: ['faux'] });
   });
-  test('B5c. les cinq états ont le mot du lexique', () => {
-    assert.deepEqual([...ETATS_FOURNISSEUR], ['faux', 'suspect', 'a_verifier', 'ancien', 'verifie']);
-    assert.deepEqual(ETATS_FOURNISSEUR.map((e) => LIBELLE_ETAT_FOURNISSEUR[e]), ['IBAN faux', 'IBAN suspect', 'IBAN à vérifier', 'Ancien IBAN', 'IBAN vérifié']);
+  test('B5c. les états ont le mot du lexique (11/12/2026 : + masqué, + connu par l’historique)', () => {
+    assert.deepEqual([...ETATS_FOURNISSEUR], ['faux', 'suspect', 'a_verifier', 'ancien', 'masque', 'connu', 'verifie']);
+    assert.deepEqual(ETATS_FOURNISSEUR.map((e) => LIBELLE_ETAT_FOURNISSEUR[e]), ['IBAN faux', 'IBAN suspect', 'IBAN à vérifier', 'Ancien IBAN', 'IBAN masqué (prélèvement)', 'IBAN connu par l’historique', 'IBAN vérifié']);
   });
 });
 
