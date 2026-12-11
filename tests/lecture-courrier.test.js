@@ -480,6 +480,53 @@ describe('Relecture de la PR 1018', () => {
   });
 });
 
+describe('M16 : lignes corrigées à la main pendant la lecture', () => {
+  const FACTURE = '22222222-2222-4222-8222-222222222222';
+  const SCAN = Object.freeze({ id: '33333333-3333-4333-8333-333333333333', facture_id: FACTURE, fichier_path: 'courrier/exemple.pdf', piece_jointe: 'exemple' });
+  const LU = Object.freeze({ ok: true, appels: [], lignes: [{ designation: 'Tube (inventé)', montant_ht: 100 }], scan: { fournisseur: 'Fournisseur Exemple', extraction: {} } });
+  /** Un faux pg qui note chaque requête ; remplacer les lignes lève `erreur`. */
+  function monter(erreur) {
+    const sqls = [];
+    const evenements = [];
+    const ouvrir = async () => ({
+      async interroger(sql) {
+        sqls.push(sql);
+        if (sql.includes('remplacer_lignes_facture($1')) { if (erreur) throw erreur; return { rows: [{ n: 1 }] }; }
+        if (sql.includes('as lue')) return { rows: [{ lue: false }] };
+        if (sql.includes('statut_de_facture($1)')) return { rows: [{ statut: 'a_valider' }] };
+        return { rows: [] };
+      },
+      liberer() {},
+    });
+    const s = creerServiceLecture({ lireConfiguration: lireConfigurationInterdite, ouvrirConnexion: ouvrir, stockage: { lire: async () => null }, lireSecret: async () => 'x', modele: 'exemple/modele', journal: (e) => evenements.push(e) });
+    return { sqls, evenements, ecrire: () => s.ecrire({ espace: 'espace-essai' }, SCAN, 1, LU, 'planifie') };
+  }
+  const apres = (sqls) => sqls.slice(sqls.indexOf('savepoint lignes_lues'));
+
+  test('9 refus « corrigées à la main » : retour au point de reprise, le scan est gardé (commit), résultat « lue », la fiche est notée dans la trace', async () => {
+    const e = monter(Object.assign(new Error('refus'), { code: 'P0001', detail: 'lignes_corrigees_a_la_main' }));
+    assert.equal(await e.ecrire(), 'lue');
+    const suite = apres(e.sqls);
+    assert.deepEqual([suite[0], suite[2], suite[3], suite[4]], ['savepoint lignes_lues', 'rollback to savepoint lignes_lues', 'release savepoint lignes_lues', 'commit']);
+    assert.ok(e.sqls.findIndex((q) => q.startsWith('insert into public.factures_scans')) < e.sqls.indexOf('savepoint lignes_lues'), 'le scan est écrit avant le point de reprise');
+    const l = JSON.parse(ligneDeJournalLecture(e.evenements.at(-1)));
+    assert.deepEqual([l.code, l.message, l.factureId], ['lignes_corrigees_a_la_main', 'lignes non remplacées : corrigées à la main', FACTURE]);
+    assert.ok(!JSON.stringify(e.evenements).includes('Tube'));
+    assert.ok(!('factureId' in JSON.parse(ligneDeJournalLecture({ factureId: 'pas un identifiant' }))));
+  });
+
+  test('9 sans refus : point de reprise relâché, aucune trace ; toute autre erreur est relancée et la transaction annulée', async () => {
+    const bien = monter(null);
+    assert.equal(await bien.ecrire(), 'lue');
+    assert.deepEqual([apres(bien.sqls)[2], apres(bien.sqls)[3]], ['release savepoint lignes_lues', 'commit']);
+    assert.equal(bien.evenements.length, 0);
+    const autre = Object.assign(new Error('panne'), { code: 'P0001', detail: 'autre_refus' });
+    const e = monter(autre);
+    await assert.rejects(e.ecrire(), (x) => x === autre);
+    assert.ok(e.sqls.includes('rollback') && !e.sqls.includes('commit') && !e.sqls.includes('rollback to savepoint lignes_lues'));
+  });
+});
+
 describe('Lectures en parallèle (10/12/2026)', () => {
   const scans = Array.from({ length: 25 }, (_, i) => ({ id: `s${i + 1}`, facture_id: `f${i + 1}`, fichier_path: `courrier/${i + 1}`, piece_jointe: 'x' }));
   const octets = pdf({ texte: 'Facture FA-2026-0042 Fournisseur Exemple SARL Total TTC 120,00 EUR' });

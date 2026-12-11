@@ -100,6 +100,8 @@ const SQL_DEJA_LA = 'select i.id from public.factures_identite i, public.cles_fa
 const SQL_SCAN_SUIVANT = 'insert into public.factures_scans (source_nom, source_ref, fichier_path, piece_jointe, fournisseur, numero, date_facture, montant_ht, montant_tva, montant_ttc, type_document, extraction) '
   + 'values (\'lecture:courrier\', $1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11::jsonb) returning facture_id';
 const SQL_LIGNES = 'select public.remplacer_lignes_facture($1, $2::jsonb, $3, null) as n';
+// M16 (migration 075) : la base refuse de remplacer des lignes corrigées à la main (detail lignes_corrigees_a_la_main).
+const LIGNES_CORRIGEES = 'lignes_corrigees_a_la_main';
 const SQL_COUT = 'insert into public.couts_ia (courriel_id, cle_fiche, piece_jointe, workflow, etape, declencheur, nb_elements, modele, jetons_entree, jetons_sortie, cle_openrouter, cout_eur, taux_usd_eur, date_taux, source_nom, source_ref) '
   + 'values (null, $1, $2, \'lecture-factures\', $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, \'openrouter\', $13)';
 
@@ -121,7 +123,7 @@ function traduire(e) {
  *  - stockage : { lire(bucket, nom) → { contenu } | null } (le fichier du scan, rangé par la porte d'Achats sous `factures/courrier/...`) ;
  *  - lireSecret(nom) : async → la clé OpenRouter (nom : nomSecretLecture(espace)), lue À L'EXÉCUTION, jamais gardée ni journalisée ;
  *  - modele : le modèle de lecture (vide = lecture refusée) ; modeleSecours ; creerClient({ cle }) : le client IA (les tests injectent un faux, jamais le vrai service) ;
- *  - maintenant, journal(evenement) : { action, statut, code, motif, dureeMs, nombres… } seulement (jamais d'identifiant, de nom de fichier ni de texte de facture).
+ *  - maintenant, journal(evenement) : { action, statut, code, motif, dureeMs, nombres… } seulement (jamais de nom de fichier ni de texte de facture ; un identifiant de fiche seulement pour les lignes non remplacées).
  *  - comptesRelecture : les comptes qui peuvent demander `relire: true` (base/relecture-facture.js) ; vide (défaut) = personne.
  * Rend `{ executer(appelant, demande), actions, routine(options), traiter, ... }`.
  */
@@ -192,6 +194,22 @@ export function creerServiceLecture({
   const nonSaisi = (d) => ({ numero: d.numero, date: d.date_facture, total_ht: d.montant_ht, type_document: d.type_document });
 
   /**
+   * Remplace les lignes d'une facture par celles qui viennent d'être lues. Un point de reprise autour de l'appel : sans lui, un refus de la base annule TOUTE la
+   * transaction (scan compris). Lignes corrigées à la main : elles restent, le scan est gardé, la lecture est notée (donc pas retentée). Toute autre erreur remonte.
+   */
+  async function ecrireLignes(cx, factureId, lignes) {
+    await cx.interroger('savepoint lignes_lues');
+    try {
+      await cx.interroger(SQL_LIGNES, [factureId, JSON.stringify(lignes), UTILISATEUR_ROBOT_LECTURE]);
+    } catch (e) {
+      if (e?.detail !== LIGNES_CORRIGEES) throw e;
+      await cx.interroger('rollback to savepoint lignes_lues');
+      journal({ action: 'lecture_planifiee', statut: 'refus', code: LIGNES_CORRIGEES, message: 'lignes non remplacées : corrigées à la main', factureId });
+    }
+    await cx.interroger('release savepoint lignes_lues');
+  }
+
+  /**
    * Les documents 2, 3... d'un même PDF : une fiche chacun, dans la MÊME transaction que le premier (tout ou rien ; rejouée, la lecture est déjà là : rien de doublé).
    * Un document dont le fournisseur et le numéro sont déjà une facture n'est pas ajouté. Sans la migration 069, aucun n'est ajouté et la première fiche les liste (jamais de perte silencieuse).
    */
@@ -209,7 +227,7 @@ export function creerServiceLecture({
       try {
         const fiche = (await cx.interroger(SQL_SCAN_SUIVANT, [`${scan.id}/${essai}/${i + 2}`, scan.fichier_path, scan.piece_jointe,
           d.fournisseur, d.numero, d.date_facture, d.montant_ht, d.montant_tva, d.montant_ttc, d.type_document, extraction])).rows[0].facture_id;
-        if (lignes.length) await cx.interroger(SQL_LIGNES, [fiche, JSON.stringify(lignes), UTILISATEUR_ROBOT_LECTURE]);
+        if (lignes.length) await ecrireLignes(cx, fiche, lignes);
         await cx.interroger('release savepoint document_suivant');
       } catch (e) {
         await cx.interroger('rollback to savepoint document_suivant');
@@ -275,7 +293,7 @@ export function creerServiceLecture({
       await cx.interroger(SQL_SCAN_LECTURE, [`${scan.id}/${essai}`, scan.facture_id, scan.fichier_path, scan.piece_jointe,
         s?.fournisseur ?? null, s?.numero ?? null, s?.date_facture ?? null, s?.montant_ht ?? null, s?.montant_tva ?? null, s?.montant_ttc ?? null, s?.type_document ?? 'facture',
         s ? JSON.stringify(s.extraction) : null, lu.ok ? null : String(lu.erreur).slice(0, 300)]);
-      if (lu.ok && lu.lignes.length) await cx.interroger(SQL_LIGNES, [scan.facture_id, JSON.stringify(lu.lignes), UTILISATEUR_ROBOT_LECTURE]);
+      if (lu.ok && lu.lignes.length) await ecrireLignes(cx, scan.facture_id, lu.lignes);
       return 'lue';
     }));
   }
@@ -490,7 +508,7 @@ export function creerServiceLecture({
   return { executer, actions: ACTIONS_LECTURE, routine, traiter, reserver, ecrire };
 }
 
-/** Une ligne du journal du serveur : liste blanche de champs, valeurs courtes (jamais d'identifiant ni de texte de facture). */
+/** Une ligne du journal du serveur : liste blanche de champs, valeurs courtes (jamais de texte de facture ; le seul identifiant est `factureId`, un uuid, pour retrouver la fiche dont les lignes n'ont pas été remplacées). */
 export function ligneDeJournalLecture(entree) {
   const ligne = { severity: entree?.statut === 'erreur' ? 'ERROR' : 'INFO', message: typeof entree?.message === 'string' ? entree.message.slice(0, 60) : 'lecturecourrier' };
   for (const c of ['action', 'statut', 'code', 'motif', 'dureeMs', 'lus', 'lus_en_erreur', 'a_reessayer', 'passes', 'plafonds', 'erreurs', 'restants', 'secours']) {
@@ -498,5 +516,6 @@ export function ligneDeJournalLecture(entree) {
     if (v === undefined || v === null) continue;
     ligne[c] = typeof v === 'string' ? v.slice(0, 40) : v;
   }
+  if (typeof entree?.factureId === 'string' && UUID.test(entree.factureId)) ligne.factureId = entree.factureId;
   return JSON.stringify(ligne);
 }

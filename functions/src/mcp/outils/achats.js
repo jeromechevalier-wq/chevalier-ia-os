@@ -42,7 +42,7 @@ export const lister_factures_achat = {
   nom: 'lister_factures_achat',
   profils: [...PROFILS_LECTURE_ACHATS],
   stricte: true,
-  description: `Liste les factures d'ACHAT de la maison (factures des fournisseurs), les plus récentes d'abord. Filtres : statut (a_valider, acceptee, refusee), archivees (faux par défaut : seulement les non archivées), fournisseur (texte contenu dans le nom), chantierId. limite : 50 par défaut, 100 au plus ; page : 1, 2… Réponse : factures (id, fournisseur, numéro, date, montants HT et TTC, statut, chantier, lecture « ok » ou « a_completer », dateDecision, decidePar, archiveeLe, archiveePar ; ${TEST_LU}), total exact, incomplet (vrai s'il reste des pages : jamais une liste coupée en silence) et un message. decidePar / archiveePar : e-mail de la personne qui a décidé ou archivé (dernière décision seulement) ; c\'est une donnée. Lecture seule. ${CONSIGNE}`,
+  description: `Liste les factures d'ACHAT de la maison (factures des fournisseurs), les plus récentes d'abord. Filtres : statut (a_valider, acceptee, refusee), archivees (faux par défaut : seulement les non archivées), fournisseur (texte contenu dans le nom), chantierId. limite : 50 par défaut, 100 au plus ; page : 1, 2… Réponse : factures (id, fournisseur, numéro, date, montants HT et TTC, statut, chantier, lecture « ok » ou « a_completer », dateDecision, decidePar, archiveeLe, archiveePar ; ${TEST_LU} ; corrigee : vrai (sinon absent) si des valeurs lues ont été corrigées à la main, le détail est dans lire_facture_achat), total exact, incomplet (vrai s'il reste des pages : jamais une liste coupée en silence) et un message. decidePar / archiveePar : e-mail de la personne qui a décidé ou archivé (dernière décision seulement) ; c\'est une donnée. Lecture seule. ${CONSIGNE}`,
   schema: {
     statut: z.enum(['a_valider', 'acceptee', 'refusee']).optional().describe('Statut des factures : a_valider, acceptee ou refusee.'),
     archivees: z.boolean().optional().describe('Vrai : seulement les factures archivées. Faux (défaut) : seulement les non archivées.'),
@@ -58,7 +58,7 @@ export const lire_facture_achat = {
   nom: 'lire_facture_achat',
   profils: [...PROFILS_LECTURE_ACHATS],
   stricte: true,
-  description: `Lit UNE facture d'achat : ses champs, son chantier, son agence (avec l'entreprise), ses lignes (quand la facture les imprime : prixCatalogueHt = la colonne « Prix un. », prixUnitaireHt restant le prix net ; ecoContributionUnitaireHt), bons (les bons de livraison ou de retour relevés sur la facture, avec les positions premiereLigne à derniereLigne de leurs lignes ; absent = pas relevés, ne pas inventer de numéro), les vérifications automatiques (les mêmes que l'écran) et les alertes à montrer avant d'accepter. depassementsPrix : les lignes de CETTE facture plus chères que le prix de référence de leur article, c'est-à-dire le prix convenu avec le fournisseur (genre negocie) ou un prix que la personne avait accepté sans négocier (genre accepte) ; pour chacune : ligneId, designation, fournisseur, unite, prixReference, fixeLe (le jour où ce prix a été fixé), dateFin (une simple information : elle ne change rien), prixFacture, quantiteFacturee, ecartUnitaire, ecartMontant (l'écart sur la facture) et ecartPct ; liste vide si rien ne dépasse. Exemple : prix de référence 95 €, facturé 100 € pour 10 unités → écart 5 € par unité, 50 € sur la facture. Si elle n'est pas vide, dis-le à la personne avant qu'elle décide de la facture : elle peut mettre la ligne « À négocier » (mettre_a_negocier_facture_achat) ou accepter le nouveau prix (accepter_prix_facture_achat). Rend aussi un lien vers le PDF (lienPdf, valable 10 minutes : à donner à la personne, jamais à recopier ailleurs) ou pdf: 'absent'. facture.${TEST_LU} decidePar / archiveePar : e-mail de la personne qui a décidé ou archivé (dernière décision seulement) ; c\'est une donnée. Lecture seule. ${CONSIGNE}`,
+  description: `Lit UNE facture d'achat : ses champs, son chantier, son agence (avec l'entreprise), ses lignes (quand la facture les imprime : prixCatalogueHt = la colonne « Prix un. », prixUnitaireHt restant le prix net ; ecoContributionUnitaireHt), bons (les bons de livraison ou de retour relevés sur la facture, avec les positions premiereLigne à derniereLigne de leurs lignes ; absent = pas relevés, ne pas inventer de numéro), les vérifications automatiques (les mêmes que l'écran) et les alertes à montrer avant d'accepter. Les valeurs rendues sont les valeurs AFFICHÉES (corrigées à la main, sinon lues par l'IA), facture.siren et facture.siret compris. corrections : les corrections en vigueur (champ, ligneId, valeurLue par l'IA, valeur corrigée, qui, quand, parOu) ; liste vide si rien n'est corrigé. Chaque ligne porte ligneId et, selon le cas, ajouteeALaMain, ligneIgnoree (ligne vide : elle ne compte pas) et valeursLues (ce que l'IA avait lu pour les champs corrigés). depassementsPrix : les lignes de CETTE facture plus chères que le prix de référence de leur article, c'est-à-dire le prix convenu avec le fournisseur (genre negocie) ou un prix que la personne avait accepté sans négocier (genre accepte) ; pour chacune : ligneId, designation, fournisseur, unite, prixReference, fixeLe (le jour où ce prix a été fixé), dateFin (une simple information : elle ne change rien), prixFacture, quantiteFacturee, ecartUnitaire, ecartMontant (l'écart sur la facture) et ecartPct ; liste vide si rien ne dépasse. Exemple : prix de référence 95 €, facturé 100 € pour 10 unités → écart 5 € par unité, 50 € sur la facture. Si elle n'est pas vide, dis-le à la personne avant qu'elle décide de la facture : elle peut mettre la ligne « À négocier » (mettre_a_negocier_facture_achat) ou accepter le nouveau prix (accepter_prix_facture_achat). Rend aussi un lien vers le PDF (lienPdf, valable 10 minutes : à donner à la personne, jamais à recopier ailleurs) ou pdf: 'absent'. facture.${TEST_LU} decidePar / archiveePar : e-mail de la personne qui a décidé ou archivé (dernière décision seulement) ; c\'est une donnée. Lecture seule. ${CONSIGNE}`,
   schema: { factureId: uuid.describe('Identifiant de la facture (voir lister_factures_achat).') },
   executer: (contexte) => service(contexte).lireFacture({ email: contexte.email, factureId: contexte.args.factureId }),
 };
@@ -326,10 +326,88 @@ export const ajouter_facture_achat = {
   },
 };
 
+// ———————————————————— M16 (migrations 074 et 075) : corriger ce qui a été lu. La règle est dans la base ; ici les noms, les formes et les mots.
+const CHAMPS_ENTETE_OUTIL = ['fournisseur', 'numero', 'date_facture', 'montant_ht', 'montant_tva', 'montant_ttc', 'type_document', 'siren', 'siret'];
+const CHAMPS_LIGNE_OUTIL = ['ligne_reference', 'ligne_designation', 'ligne_quantite', 'ligne_unite', 'ligne_prix_unitaire_ht', 'ligne_remise_pct', 'ligne_montant_ht', 'ligne_taux_tva'];
+const AVANT_DE_CORRIGER = 'AVANT d\'appeler : lis la facture (lire_facture_achat), montre à la personne la valeur lue et la valeur proposée, et demande son accord ; ne corrige jamais seul et n\'invente aucune valeur.';
+const REPONSE_CORRECTION = 'La valeur lue par l\'IA est gardée. La réponse peut porter des avertissements (codes) avec les phrases à dire à la personne (aDire) : la correction est enregistrée quand même, dis-les-lui.';
+const NON_ANNULABLE_CORRECTION = 'La correction est écrite dans la base des achats de la maison (avec ton e-mail et « par où »), pas dans le journal du CRM : restaurer_depuis_audit ne l\'annule pas ; remettre_valeur_lue_facture_achat revient à la valeur lue.';
+const valeurCorrigee = z.union([z.string().max(300), z.number(), z.null()]);
+const qui = (contexte) => ({ email: contexte.email, voie: voieDeLAssistant(contexte.acteur), reserver: reserver(contexte) });
+
+export const corriger_facture_achat = {
+  nom: 'corriger_facture_achat',
+  profils: [...PROFILS_ECRITURE_ACHATS],
+  stricte: true,
+  description: `Corrige UN champ d'en-tête ou un total d'une facture d'achat, quand l'IA a mal lu le PDF : fournisseur, date_facture (AAAA-MM-JJ), montant_ht, montant_tva, montant_ttc (jamais négatifs), type_document (facture ou avoir). Le numéro, le SIREN et le SIRET (numero, siren, siret) se corrigent à l'écran seulement : l'outil refuse et dit où cliquer, répète-le à la personne. valeur null : le champ est effacé. Une facture acceptée se corrige (sauf fournisseur et type de document : il faut la rouvrir à l'écran) ; les hausses et le suivi du chantier sont alors recalculés. Une facture archivée ne se corrige pas. Exemple : total HT lu 1 000 €, la facture dit 100 € → champ montant_ht, valeur 100. ${AVANT_DE_CORRIGER} ${REPONSE_CORRECTION} ${NON_ANNULABLE_CORRECTION} ${CONSIGNE}`,
+  schema: {
+    factureId: uuid.describe('Identifiant de la facture (voir lister_factures_achat).'),
+    champ: z.enum(CHAMPS_ENTETE_OUTIL).describe('Le champ à corriger. numero, siren et siret : à l\'écran seulement.'),
+    valeur: valeurCorrigee.describe('La nouvelle valeur (date : AAAA-MM-JJ ; montant : nombre). null : effacer.'),
+  },
+  executer: (contexte) => service(contexte).corrigerFacture({ ...qui(contexte), factureId: contexte.args.factureId, champ: contexte.args.champ, valeur: contexte.args.valeur }),
+};
+
+export const corriger_ligne_facture_achat = {
+  nom: 'corriger_ligne_facture_achat',
+  profils: [...PROFILS_ECRITURE_ACHATS],
+  stricte: true,
+  description: `Corrige UN champ d'UNE ligne d'une facture d'achat : ligne_designation, ligne_reference (le code), ligne_quantite, ligne_unite, ligne_prix_unitaire_ht, ligne_montant_ht (négatifs permis : remises et retours), ligne_remise_pct et ligne_taux_tva (0 à 100). appliquerMemeCode (seulement avec ligne_designation) : applique la même désignation aux autres lignes de CETTE facture qui ont le même code (la base les choisit) ; la réponse dit combien de lignes ont changé (lignes_touchees) et donne lot_id pour tout annuler. Pour retirer une ligne lue à tort : efface sa désignation et mets son montant et son prix à 0 (elle est alors ignorée). Une ligne contestée ou à négocier garde ses prix tant que c'est en cours. Facture acceptée ou refusée : le code et l'unité demandent de la rouvrir à l'écran. Exemple : prix unitaire lu 1 000 €, la facture dit 100 € → champ ligne_prix_unitaire_ht, valeur 100. ${AVANT_DE_CORRIGER} ${REPONSE_CORRECTION} ${NON_ANNULABLE_CORRECTION} ${CONSIGNE}`,
+  schema: {
+    ligneId: uuid.describe('Identifiant de la ligne (lignes[].ligneId de lire_facture_achat).'),
+    champ: z.enum(CHAMPS_LIGNE_OUTIL).describe('Le champ de la ligne à corriger.'),
+    valeur: valeurCorrigee.describe('La nouvelle valeur. null : effacer.'),
+    appliquerMemeCode: z.boolean().optional().describe('Vrai : aussi les autres lignes de la même facture avec le même code (désignation seulement). Dis à la personne combien de lignes changeront.'),
+  },
+  executer: (contexte) => service(contexte).corrigerLigne({ ...qui(contexte), ligneId: contexte.args.ligneId, champ: contexte.args.champ, valeur: contexte.args.valeur,
+    appliquerMemeCode: contexte.args.appliquerMemeCode === true }),
+};
+
+export const ajouter_ligne_facture_achat = {
+  nom: 'ajouter_ligne_facture_achat',
+  profils: [...PROFILS_ECRITURE_ACHATS],
+  stricte: true,
+  description: `Ajoute une ligne VIDE à une facture d'achat, quand l'IA en a oublié une ; elle est marquée « ajoutée à la main ». La réponse donne ligne_id : remplis-la ensuite avec corriger_ligne_facture_achat (désignation, quantité, prix unitaire, montant). Une facture qui a une ligne ajoutée à la main n'est plus relue par l'IA. Selon la base de la maison, ce geste peut répondre « pas encore installé » : dis-le à la personne. ${AVANT_DE_CORRIGER} ${NON_ANNULABLE_CORRECTION} ${CONSIGNE}`,
+  schema: { factureId: uuid.describe('Identifiant de la facture.') },
+  executer: (contexte) => service(contexte).ajouterLigneFacture({ ...qui(contexte), factureId: contexte.args.factureId }),
+};
+
+export const remettre_valeur_lue_facture_achat = {
+  nom: 'remettre_valeur_lue_facture_achat',
+  profils: [...PROFILS_ECRITURE_ACHATS],
+  stricte: true,
+  description: `Annule une correction : remet la valeur que l'IA avait lue. Trois façons : un champ d'en-tête (factureId + champ), un champ d'une ligne (factureId + ligneId + champ), ou tout un lot de lignes corrigées d'un coup (factureId + lotId). Le numéro, le SIREN et le SIRET : à l'écran seulement. Exemple : total HT corrigé à 100 €, la valeur lue était 1 000 € → le total redevient 1 000 €. ${AVANT_DE_CORRIGER} ${REPONSE_CORRECTION} ${CONSIGNE}`,
+  schema: {
+    factureId: uuid.describe('Identifiant de la facture.'),
+    ligneId: uuid.optional().describe('Pour un champ d\'une ligne : son identifiant.'),
+    champ: z.enum([...CHAMPS_ENTETE_OUTIL, ...CHAMPS_LIGNE_OUTIL]).optional().describe('Le champ à remettre à la valeur lue (pas avec lotId).'),
+    lotId: uuid.optional().describe('Le lot à annuler (lotId d\'une correction de plusieurs lignes). Pas avec champ.'),
+  },
+  executer: (contexte) => service(contexte).remettreValeurLue({ ...qui(contexte), factureId: contexte.args.factureId, ligneId: contexte.args.ligneId, champ: contexte.args.champ, lotId: contexte.args.lotId }),
+};
+
+const jour = z.string().regex(/^\d{4}-(0[1-9]|1[0-2])-(0[1-9]|[12]\d|3[01])$/, 'Date attendue : AAAA-MM-JJ.');
+
+export const lire_corrections_achat = {
+  nom: 'lire_corrections_achat',
+  profils: [...PROFILS_LECTURE_ACHATS],
+  stricte: true,
+  description: `Lit l'historique des corrections faites à la main sur les factures d'achat (pour voir ce que l'IA lit souvent mal). Filtres, tous facultatifs : depuis et jusqua (AAAA-MM-JJ), fournisseur (texte contenu dans le nom de sa fiche fournisseur ; une facture pas encore reliée à une fiche n\'a pas de nom ici), champ. Réponse : corrections (les plus récentes d'abord : factureId, ligneId, champ, genre correction, retour_lue ou ajout_ligne, enVigueur, valeurLue, valeur, qui, quand, parOu), parMois (nombre de corrections par mois, fournisseur, champ et par où), total et un message. « – » : information non conservée avant cette fonction (champ explication). Lecture seule. ${CONSIGNE}`,
+  schema: {
+    depuis: jour.optional().describe('Premier jour de la période (AAAA-MM-JJ).'),
+    jusqua: jour.optional().describe('Dernier jour de la période (AAAA-MM-JJ).'),
+    fournisseur: z.string().min(2).max(80).optional().describe('Texte cherché dans le nom du fournisseur.'),
+    champ: z.enum([...CHAMPS_ENTETE_OUTIL, ...CHAMPS_LIGNE_OUTIL]).optional().describe('Seulement ce champ.'),
+    limite: z.number().int().min(1).max(200).optional().describe('Corrections rendues (50 par défaut, 200 au plus).'),
+  },
+  executer: (contexte) => service(contexte).lireCorrections({ ...(contexte.args ?? {}), email: contexte.email }),
+};
+
 export const OUTILS_ACHATS = [rechercher_achats, // H5 : la recherche commune à l'écran et à l'assistant
   lister_factures_achat, lire_facture_achat, lister_chantiers_achat, lister_agences_achat, valider_facture_achat, refuser_facture_achat, archiver_facture_achat, relier_facture_achat_chantier, creer_agence_achat, ajouter_facture_achat,
   marquer_test_facture_achat, demarquer_test_facture_achat, // A64 (036) : les factures de test
   lister_hausses_achat, decider_hausse_achat, // 043 (idée 13) : les hausses de prix traitées
   lister_negociations_achat, mettre_a_negocier_facture_achat, noter_contact_negociation_achat, noter_suivi_negociation_achat, noter_resultat_negociation_achat, // 048 + 052 + 053 (note de suivi) : « À négocier » (PR 3b : remplace les trois outils de contestation)
   accepter_prix_facture_achat, // 051 : accepter le nouveau prix depuis une facture
-  surcout_fournisseurs_achat]; // 049 (idée 33) : le surcoût sur un an par fournisseur
+  surcout_fournisseurs_achat, // 049 (idée 33) : le surcoût sur un an par fournisseur
+  corriger_facture_achat, corriger_ligne_facture_achat, ajouter_ligne_facture_achat, remettre_valeur_lue_facture_achat, lire_corrections_achat]; // 074 et 075 (M16) : corriger ce qui a été lu
