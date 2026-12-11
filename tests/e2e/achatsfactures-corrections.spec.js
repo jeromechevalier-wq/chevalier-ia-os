@@ -25,12 +25,13 @@ const factures = (surA1) => listeComplete().map((f) => {
   const base = { ...r, chantier_id: null, etablissement_id: null, fichier_path: `espace-essai/${f.id}.pdf`, courriel_id: null, email_message_id: null, alertes_a_la_decision: null, motif_acceptation: null, archivee_par: null };
   if (f.id !== 'a1') return base;
   const montants = { montant_ht: 600, montant_tva: 120, montant_ttc: 720 };
-  return { ...base, ...montants, lignes_somme_ht: 600, extraction: { ...base.extraction, ...montants }, ...surA1 };
+  return { ...base, ...montants, lignes_somme_ht: 600, lignes_etat: 'lues', extraction: { ...base.extraction, ...montants }, ...surA1 };
 });
 
-/** `options` : { a1 (champs de la facture), lignes, historique, sansBase (base sans la correction), ajoutAbsent, discussions, doublons, refus: { code, message, statut }, historiqueEnPanne }. */
+/** `options` : { a1 (champs de la facture), lignes, historique, sansBase (base sans la correction), ajoutAbsent, discussions, doublons, refus: { code, message, statut }, historiqueEnPanne, avecAjout (la base sait ajouter une ligne) }. */
 async function poser(page, options = {}) {
   await page.addInitScript(() => { window.__facturesAncienne = true; });
+  if (options.avecAjout) await page.addInitScript(() => { window.__ajoutDeLigne = true; });
   await page.addInitScript(({ liste: facturesDepart, chantiers, agences, fournisseurs, lignes, historique, sansBase, ajoutAbsent, discussions, doublons, refus, historiqueEnPanne }) => {
     const faux = { factures: facturesDepart, lignes, historique, discussions, doublons, refus, siret: null, saisi: false };
     window.__faux = faux;
@@ -81,7 +82,14 @@ async function poser(page, options = {}) {
       noter({ ligne_id: h.ligne_id, champ: h.champ, valeur_lue: h.valeur_lue, genre: 'retour_lue', en_vigueur: false });
     };
     const semblables = (l) => faux.lignes.filter((x) => x.id !== l.id && (l.reference_fournisseur ? x.reference_fournisseur === l.reference_fournisseur : !x.reference_fournisseur && x.designation === l.designation));
-    const geste = (nom, corps) => {
+    // Comme la base : après chaque geste, la somme des lignes et leur état sont recalculés.
+    const majSomme = () => {
+      const f = faux.factures.find((x) => x.id === 'a1');
+      f.lignes_somme_ht = faux.lignes.filter((l) => !l.ligne_vide).reduce((s, l) => s + Math.round(Number(l.montant_ht ?? 0) * 100), 0) / 100;
+      f.lignes_etat = Math.abs(f.lignes_somme_ht - f.montant_ht) <= 0.02 ? 'lues' : 'somme_ecart';
+    };
+    const geste = (nom, corps) => { const r = faireGeste(nom, corps); if (nom !== 'lignes_semblables' && r.ok) majSomme(); return r; };
+    const faireGeste = (nom, corps) => {
       if (nom === 'lignes_semblables') {
         const l = faux.lignes.find((x) => x.id === corps.ligne_id);
         return rep({ ok: true, critere: l.reference_fournisseur ? 'code' : 'designation_lue', cle: l.reference_fournisseur ?? l.designation, nombre: semblables(l).length });
@@ -190,7 +198,7 @@ test('1 un crayon par champ et par ligne ; Entrée enregistre, Échap annule ; a
   await page.keyboard.press('Enter');
   await expect(champ(page, 'numero').locator('.valeur-lue')).toHaveText('FA-2026-0413');
   expect(await gestes(page)).toEqual([{ nom: 'corriger_champ', facture_id: 'a1', champ: 'numero', valeur: 'FA-2026-0413' }]);
-  await expect(champ(page, 'numero').locator('[data-role="lu-par-ia"]')).toContainText('FA-2026-0412');
+  await expect(champ(page, 'numero').locator('[data-role="valeur-lue-sur-la-facture"]')).toContainText('Lu sur la facture : FA-2026-0412');
   await expect(page.locator('[data-role="examiner"]')).not.toContainText(/\bcorrigée?\b(?! :)/i);
 });
 
@@ -205,7 +213,7 @@ test('2 corriger une désignation : elle s’affiche, « Corrections (1) », la 
   await expect(bloc(page, 'historique')).not.toHaveAttribute('open', '');
   await bloc(page, 'historique').locator('summary').click();
   await expect(bloc(page, 'historique').locator('tbody tr')).toContainText(['Sable fin 25 kg']);
-  await expect(bloc(page, 'historique').locator('thead')).toContainText('Lu par l’IA');
+  await expect(bloc(page, 'historique').locator('thead')).toContainText('Lu sur la facture');
   await capturer(page, '02-designation-corrigee-historique', bloc(page, 'historique'));
 });
 
@@ -234,11 +242,58 @@ test('3 sur un champ déjà corrigé, « Remettre cette valeur » écrit le reto
   expect((await gestes(page)).at(-1)).toEqual({ nom: 'revenir_valeur_lue', facture_id: 'a1', champ: 'numero' });
 });
 
+test('2 fournisseur corrigé alors qu’une fiche est rattachée : le nom corrigé s’affiche, la fiche en petit, le crayon ouvre la même valeur', async ({ page }) => {
+  await ouvrir(page);
+  const valeur = champ(page, 'fournisseur').locator('.valeur-lue');
+  await expect(valeur).toContainText('Point Q Matériaux');
+  await crayonChamp(page, 'fournisseur').click();
+  await expect(saisie(page, 'fournisseur')).toHaveValue('Point Q Matériaux');
+  await saisie(page, 'fournisseur').fill('Quincaillerie Orvaline');
+  await enregistrer(page);
+  await expect(valeur).toContainText('Quincaillerie Orvaline');
+  await expect(valeur.locator('[data-role="fiche-rattachee"]')).toHaveText('fiche fournisseur : Point Q Matériaux');
+  await capturer(page, '02b-fournisseur-corrige', champ(page, 'fournisseur'));
+  await crayonChamp(page, 'fournisseur').click();
+  await expect(saisie(page, 'fournisseur')).toHaveValue('Quincaillerie Orvaline');
+});
+
+test('3 dans une ligne, « Remettre cette valeur » ne ferme pas la saisie et ne perd rien de ce qui est tapé ailleurs', async ({ page }) => {
+  await ouvrir(page);
+  await crayonLigne(page, 5).click();
+  await saisie(page, 'ligne_designation').fill('Sable fin 35 kg');
+  await enregistrer(page);
+  await crayonLigne(page, 5).click();
+  await saisie(page, 'ligne_quantite').fill('7');
+  await saisie(page, 'ligne_designation').fill('');
+  await page.locator('[data-pour="ligne_designation"] [data-action="remettre-valeur"]').click();
+  await expect(saisie(page, 'ligne_designation')).toHaveValue('Sable fin 25 kg');
+  await expect(saisie(page, 'ligne_quantite')).toHaveValue('7');
+  expect((await gestes(page)).at(-1)).toEqual({ nom: 'revenir_valeur_lue', facture_id: 'a1', champ: 'ligne_designation', ligne_id: 'li5' });
+  await enregistrer(page);
+  await expect(rang(page, 5).locator('td[data-libelle="Qté"]')).toContainText('7');
+  expect((await gestes(page)).at(-1)).toMatchObject({ nom: 'corriger_ligne', champ: 'ligne_quantite' });
+});
+
+test('4 la case est grisée si le code change dans la même saisie ou si la désignation est vide', async ({ page }) => {
+  await ouvrir(page);
+  await crayonLigne(page, 1).click();
+  const coche = page.locator('[data-case-ligne="ligne_designation"] [data-role="meme-code"] input');
+  await expect(coche).toBeEnabled();
+  await coche.check();
+  await saisie(page, 'ligne_reference').fill('CI-35');
+  await expect(coche).toBeDisabled();
+  await expect(coche).not.toBeChecked();
+  await saisie(page, 'ligne_reference').fill('CI-25');
+  await expect(coche).toBeEnabled();
+  await saisie(page, 'ligne_designation').fill('');
+  await expect(coche).toBeDisabled();
+});
+
 test('4 « appliquer aux autres lignes du même code » : décochée par défaut, « 4 lignes mises à jour », puis annulation du lot', async ({ page }) => {
   await ouvrir(page);
   await crayonLigne(page, 1).click();
   const memeCode = page.locator('[data-role="meme-code"]');
-  await expect(memeCode).toContainText('Appliquer aux 3 autres lignes du code CI-25');
+  await expect(memeCode).toContainText('Appliquer cette désignation aux 3 autres lignes du code CI-25');
   await expect(memeCode.locator('input')).not.toBeChecked();
   await saisie(page, 'ligne_designation').fill('Ciment 25 kg');
   await memeCode.locator('input').check();
@@ -250,6 +305,7 @@ test('4 « appliquer aux autres lignes du même code » : décochée par défaut
   await capturer(page, '04b-lot-mis-a-jour', lot);
   await lot.getByRole('button', { name: 'Annuler pour ces 4 lignes' }).click();
   for (const n of [1, 2, 3, 4]) await expect(rang(page, n)).toContainText('CIMNT 25KG');
+  await expect(page.getByText('Modification annulée sur les 4 lignes')).toBeVisible();
   expect((await gestes(page)).at(-1)).toEqual({ nom: 'revenir_valeur_lue', facture_id: 'a1', lot_id: 'lot1' });
 });
 
@@ -258,7 +314,7 @@ test('4 sans code : le texte parle de la désignation lue ; sans ligne semblable
   lignes.push({ ...lignes[5], id: 'li7', position: 7 });
   await ouvrir(page, { lignes, a1: { montant_ht: 700 } });
   await crayonLigne(page, 6).click();
-  await expect(page.locator('[data-role="meme-code"]')).toContainText('Appliquer à l’autre ligne qui porte la même désignation lue');
+  await expect(page.locator('[data-role="meme-code"]')).toContainText('Appliquer cette désignation à l’autre ligne qui porte la même désignation lue');
   await page.keyboard.press('Escape');
   await crayonLigne(page, 5).click();
   await expect(page.locator('[data-role="saisie-ligne"]')).toBeVisible();
@@ -276,12 +332,20 @@ test('5 effacer la désignation et mettre les montants à 0 : la ligne reste vis
   await expect(rang(page, 6).locator('[data-role="ligne-ignoree"]')).toContainText('ligne ignorée');
   await expect(rang(page, 6).locator('[data-role="ligne-ignoree"] [role="tooltip"]')).toHaveText('Cette ligne est vide : elle sera ignorée à l’acceptation et dans les hausses.');
   await expect(bloc(page, 'lignes').getByRole('button', { name: /retirer|supprimer/i })).toHaveCount(0);
+  await expect(rang(page, 6).locator('[data-role="donnee-manquante"]')).toHaveCount(0);
   await rang(page, 6).locator('[data-role="ligne-ignoree"] button').click();
   await capturer(page, '05-ligne-ignoree', rang(page, 6));
 });
 
-test('6 ajouter une ligne : elle s’ouvre vide, marquée « ajoutée à la main », compte dans le total, valeur lue « – ⓘ »', async ({ page }) => {
-  await ouvrir(page, { a1: { montant_ht: 650, montant_tva: 130, montant_ttc: 780 } });
+test('6 tant que la base ne sait pas ajouter une ligne, le bouton « + Ajouter une ligne » n’est pas montré', async ({ page }) => {
+  await ouvrir(page);
+  await expect(page.locator('[data-action="corriger"]').first()).toBeVisible();
+  await expect(page.locator('[data-action="ajouter-ligne"]')).toHaveCount(0);
+  await capturer(page, '06c-ajout-pas-installe', bloc(page, 'lignes').locator('tbody tr').last());
+});
+
+test('6 le jour où la base le sait : la ligne s’ouvre vide, marquée une seule fois « ajoutée à la main », compte dans le total', async ({ page }) => {
+  await ouvrir(page, { avecAjout: true, a1: { montant_ht: 650, montant_tva: 130, montant_ttc: 780 } });
   await page.locator('[data-action="ajouter-ligne"]').click();
   await expect(page.locator('[data-role="saisie-ligne"]')).toBeVisible();
   await expect(saisie(page, 'ligne_designation')).toHaveValue('');
@@ -289,22 +353,23 @@ test('6 ajouter une ligne : elle s’ouvre vide, marquée « ajoutée à la main
   await saisie(page, 'ligne_quantite').fill('1');
   await saisie(page, 'ligne_prix_unitaire_ht').fill('50');
   await saisie(page, 'ligne_montant_ht').fill('50');
-  await expect(page.locator('[data-role="suggestion"][data-pour="ligne_montant_ht"] [data-role="donnee-manquante"]')).toBeVisible();
+  await expect(page.locator('[data-role="saisie-ajoutee"]')).toHaveText('Ligne ajoutée à la main : rien n’a été lu sur la facture.');
+  await expect(page.locator('[data-role="saisie-ligne"] [data-role="donnee-manquante"]')).toHaveCount(0);
   await capturer(page, '06-ligne-ajoutee-saisie', page.locator('[data-role="saisie-ligne"]'));
   await enregistrer(page);
   await expect(rang(page, 7).locator('[data-role="ligne-ajoutee"]')).toContainText('ajoutée à la main');
+  await expect(rang(page, 7).locator('[data-role="donnee-manquante"]')).toHaveCount(0);
   // 600 + 50 = 650 = total HT : aucun avertissement sur la somme.
   await expect(page.locator('[data-avertissement="somme_lignes_ne_fait_pas_ht"]')).toHaveCount(0);
   await capturer(page, '06b-ligne-ajoutee', rang(page, 7));
 });
 
-test('6 base qui ne sait pas encore ajouter une ligne : la phrase le dit et le bouton se grise', async ({ page }) => {
-  await ouvrir(page, { ajoutAbsent: true });
+test('6 bouton montré mais refus « pas installé » : la phrase le dit et le bouton se grise', async ({ page }) => {
+  await ouvrir(page, { avecAjout: true, ajoutAbsent: true });
   const bouton = page.locator('[data-action="ajouter-ligne"]');
   await bouton.click();
   await expect(page.locator('[data-erreur="lignes"]')).toHaveText('Ajouter une ligne à la main n’est pas encore installé dans la base de cette maison.');
   await expect(bouton).toHaveAttribute('aria-disabled', 'true');
-  await capturer(page, '06c-ajout-pas-installe', bouton);
 });
 
 test('7 les avertissements en jaune ne bloquent jamais : somme, HT + TVA, SIREN, doublon', async ({ page }) => {
@@ -318,6 +383,7 @@ test('7 les avertissements en jaune ne bloquent jamais : somme, HT + TVA, SIREN,
   await enregistrer(page);
   const attention = page.locator('[data-role="avertissements-correction"]');
   for (const code of ['somme_lignes_ne_fait_pas_ht', 'ht_tva_ttc_ecart', 'siren_invalide', 'doublon_possible']) await expect(attention.locator(`[data-avertissement="${code}"]`)).toContainText('Attention');
+  await expect(attention).not.toContainText('Tu peux enregistrer');
   await expect(attention.locator('[data-role="autre-facture"]')).toHaveAttribute('href', /achatsfactures\/examiner\/h9$/);
   await capturer(page, '07-avertissements', attention);
 });
@@ -342,7 +408,7 @@ test('8 facture acceptée : un prix se corrige après confirmation ; fournisseur
   await ouvrir(page, { a1: { statut: 'acceptee', date_decision: '2026-11-25T10:00:00Z', decide_par: 'test@exemple.example', chantier_id: 'c1' } });
   await crayonChamp(page, 'numero').click();
   const aRouvrir = champ(page, 'numero').locator('[data-role="a-rouvrir"]');
-  await expect(aRouvrir).toContainText('Pour changer ce champ, rouvre d’abord la facture.');
+  await expect(aRouvrir).toContainText(/Pour changer « [^»]*(N°|Numéro)[^»]* », rouvre d’abord la facture\./i);
   await expect(aRouvrir.getByRole('button', { name: 'Rouvrir' })).toBeVisible();
   await capturer(page, '08-acceptee-rouvrir', aRouvrir);
   await crayonLigne(page, 5).click();
@@ -375,7 +441,16 @@ test('9 ligne en négociation : prix, quantité, montant, remise, unité et code
   await capturer(page, '09-ligne-en-negociation', page.locator('[data-role="saisie-ligne"]'));
 });
 
-test('10 SIREN corrigé : « SIREN saisi à la main » dans Nos contrôles, la valeur lue reste visible, l’agence proposée suit le SIRET', async ({ page }) => {
+test('10 un SIRET retapé à l’identique, avec ou sans espaces, n’écrit rien', async ({ page }) => {
+  await ouvrir(page);
+  await crayonChamp(page, 'siren').click();
+  await saisie(page, 'siren').fill('500 000 005 00008');
+  await enregistrer(page);
+  await expect(saisie(page, 'siren')).toHaveCount(0);
+  expect(await gestes(page)).toEqual([]);
+});
+
+test('10 SIREN corrigé : « SIREN / SIRET saisi à la main » dans Nos contrôles, la valeur lue reste visible, l’agence proposée suit le SIRET', async ({ page }) => {
   await ouvrir(page);
   const agence = bloc(page, 'decision').getByRole('combobox', { name: 'Agence du fournisseur' });
   await expect(agence).toHaveValue(/Agence Nord/);
@@ -383,9 +458,10 @@ test('10 SIREN corrigé : « SIREN saisi à la main » dans Nos contrôles, la v
   await saisie(page, 'siren').fill('500 000 013 00002');
   await enregistrer(page);
   await expect(champ(page, 'siret').locator('.valeur-lue')).toContainText('50000001300002');
-  await expect(champ(page, 'siret').locator('[data-role="lu-par-ia"]')).toContainText('50000000500008');
+  await expect(champ(page, 'siret').locator('[data-role="valeur-lue-sur-la-facture"]')).toContainText('50000000500008');
   const controle = bloc(page, 'controles').locator('[data-controle="siren-saisi"]');
-  await expect(controle).toContainText('SIREN saisi à la main');
+  await expect(controle).toContainText('SIREN / SIRET saisi à la main');
+  await expect(bloc(page, 'controles')).toContainText('Non contrôlé : numéro saisi à la main');
   await expect(controle).toContainText('50000001300002');
   expect(await gestes(page)).toEqual([{ nom: 'corriger_champ', facture_id: 'a1', champ: 'siret', valeur: '50000001300002' }]);
   await expect(agence).toHaveValue(/Agence Centre/);
@@ -428,7 +504,7 @@ test('13 base sans la correction à la main : la fiche se lit, les crayons sont 
   await expect(grises).toHaveCount(8);
   await expect(grises.first().locator('[role="tooltip"]')).toHaveText('Pas encore possible avec cette base.');
   await expect(bloc(page, 'lignes').locator('[data-role="crayon-grise"]')).toHaveCount(6);
-  await expect(page.locator('[data-action="ajouter-ligne"]')).toHaveAttribute('aria-disabled', 'true');
+  await expect(page.locator('[data-action="ajouter-ligne"]')).toHaveCount(0);
   await expect(bloc(page, 'historique').locator('summary')).toHaveText('Corrections');
   await grises.nth(1).click();
   await capturer(page, '13-base-pas-a-jour', bloc(page, 'champs'));
@@ -456,7 +532,7 @@ test('14 Réglages > Achats : « Exporter les corrections » télécharge tout l
   const [fichier] = await Promise.all([page.waitForEvent('download'), bouton.click()]);
   expect(fichier.suggestedFilename()).toMatch(/^corrections-factures-\d{4}-\d{2}-\d{2}\.csv$/);
   const texte = await readFile(await fichier.path(), 'utf8');
-  for (const t of ['Lu par l’IA', 'FA-2026-0412', 'FA-2026-0413', 'écran']) expect(texte).toContain(t);
+  for (const t of ['Lu sur la facture', 'FA-2026-0412', 'FA-2026-0413', 'écran']) expect(texte).toContain(t);
   await capturer(page, '14-export-corrections', page.locator('#reglages-export-achatsfactures'), 240);
 });
 

@@ -9,7 +9,16 @@ export const PHRASE_BASE_PAS_A_JOUR = 'Pas encore possible avec cette base.';
 export const PHRASE_SOUCI = 'La base a un souci, réessaie dans un instant.';
 export const PHRASE_CHANGEE = 'Cette facture a changé : recharge la page.';
 export const PHRASE_ARCHIVEE_CORRECTION = 'Facture archivée. Désarchive-la d’abord.';
-export const PHRASE_ROUVRIR = 'Pour changer ce champ, rouvre d’abord la facture.';
+/** « Pour changer « Numéro », rouvre d’abord la facture. » (`libelles` : le ou les champs). */
+export function phraseRouvrir(...libelles) {
+  const noms = libelles.map((l) => `« ${l} »`);
+  return `Pour changer ${noms.length > 1 ? `${noms.slice(0, -1).join(', ')} et ${noms.at(-1)}` : noms[0]}, rouvre d’abord la facture.`;
+}
+export const PHRASE_ROUVRIR_AJOUT = 'Pour ajouter une ligne, rouvre d’abord la facture.';
+// La base ne sait pas encore AJOUTER une ligne (la migration qui le fera n'existe pas) : le bouton est caché. À passer à `true` avec cette migration.
+const AJOUT_DE_LIGNE_INSTALLE = false;
+/** `window.__ajoutDeLigne` : crochet des tests, pour garder le parcours d'ajout vérifié d'ici là. */
+export const ajoutDeLignePossible = () => AJOUT_DE_LIGNE_INSTALLE || globalThis.__ajoutDeLigne === true;
 export const PHRASE_ACCEPTEE = 'Cette facture est acceptée : les hausses et le suivi du chantier seront recalculés.';
 export const PHRASE_AJOUT_PAS_INSTALLE = 'Ajouter une ligne à la main n’est pas encore installé dans la base de cette maison.';
 export const PHRASE_PAS_INSTALLEE = 'La correction à la main n’est pas encore installée dans la base de cette maison.';
@@ -17,7 +26,7 @@ export const PHRASE_HISTORIQUE_ABSENT = 'L’historique des corrections n’est 
 export const PHRASE_HISTORIQUE_PANNE = 'L’historique des corrections n’a pas pu être lu : recharge la page.';
 export const BULLE_SIREN = 'Non lu sur la facture : clique ✎ pour le saisir.';
 export const BULLE_NON_CONSERVE = 'Non conservé avant cette fonction.';
-export const BULLE_AJOUTEE = 'Aucune valeur lue par l’IA : ligne ajoutée à la main.';
+export const BULLE_AJOUTEE = 'Ligne ajoutée à la main : rien n’a été lu sur la facture.';
 export const BULLE_NON_LU = 'Non lu sur la facture.';
 export const BULLE_LIGNE_VIDE = 'Cette ligne est vide : elle sera ignorée à l’acceptation et dans les hausses.';
 export const BULLE_NEGOCIATION = 'Cette ligne est en négociation : son prix ne se corrige pas.';
@@ -90,6 +99,8 @@ export function lireSaisie(champ, saisie) {
     const chiffres = t.replace(/[\s.-]/g, '');
     return /^(\d{9}|\d{14})$/.test(chiffres) ? { valeur: chiffres } : { erreur: 'Un SIREN a 9 chiffres, un SIRET en a 14.' };
   }
+  // Seule la virgule sépare les décimales : « 1.234 » voudrait dire mille deux cent trente-quatre ou un virgule deux, on ne devine pas.
+  if (t.includes('.')) return { erreur: 'Écris les décimales avec une virgule, sans point : 1234,50.' };
   const compact = t.replace(/[\s  €%]/g, '').replace(',', '.');
   const n = /^-?(\d+(\.\d+)?|\.\d+)$/.test(compact) ? Number(compact) : NaN;
   if (!Number.isFinite(n) || Math.abs(n) >= 1e10) return { erreur: 'Écris un nombre, par exemple 100,50.' };
@@ -103,6 +114,7 @@ export function inchange(champ, valeurSaisie, valeurActuelle) {
   if (vide(valeurSaisie) || vide(valeurActuelle)) return vide(valeurSaisie) && vide(valeurActuelle);
   if (['total', 'nombre', 'pourcent'].includes(meta(champ).sorte)) return Number(valeurSaisie) === Number(valeurActuelle);
   if (meta(champ).sorte === 'date') return String(valeurSaisie) === String(valeurActuelle).slice(0, 10);
+  if (meta(champ).sorte === 'siren') return String(valeurSaisie).replace(/\D/g, '') === String(valeurActuelle).replace(/\D/g, '');
   return String(valeurSaisie) === String(valeurActuelle).trim();
 }
 
@@ -142,15 +154,15 @@ export const PHRASE_DOUBLON = 'Une facture de ce fournisseur porte déjà ce num
  * Les avertissements à montrer : ceux qui se voient dans les données (ils restent après un rechargement), plus ceux de la réponse de la dernière écriture.
  * Somme des lignes et HT + TVA : seulement si la facture a été corrigée (sinon « Nos contrôles » le disent déjà). Rend [{ code, texte, autre? }].
  */
-export function avertissements({ f, lignes = null, fiche = null, doublons = [], codes = [], autreFacture = null }) {
+export function avertissements({ f, fiche = null, doublons = [], codes = [], autreFacture = null }) {
   const liste = [];
   const corrigee = Number(fiche?.nb_corrections_en_vigueur ?? 0) > 0 || codes.length > 0;
-  const montants = (lignes ?? []).filter((l) => !l.ligne_vide).map((l) => centimes(l.montant_ht));
   const ht = centimes(f?.montant_ht);
-  if (corrigee && montants.length && ht !== null && montants.every((x) => x !== null)) {
-    const somme = montants.reduce((a, b) => a + b, 0);
-    if (Math.abs(somme - ht) > 2) liste.push({ code: 'somme_lignes_ne_fait_pas_ht', texte: `Les lignes font ${euros(somme / 100)} et le total HT est ${euros(ht / 100)}. Tu peux enregistrer quand même.` });
-  } else if (codes.includes('somme_lignes_ne_fait_pas_ht')) liste.push({ code: 'somme_lignes_ne_fait_pas_ht', texte: 'La somme des lignes ne fait plus le total HT de la facture. Tu peux enregistrer quand même.' });
+  // La somme des lignes : c'est la base qui juge (lignes_etat et lignes_somme_ht, avoirs compris), jamais un calcul de la page.
+  if (corrigee && f?.lignes_etat === 'somme_ecart') {
+    const connus = !vide(f.lignes_somme_ht) && !vide(f.montant_ht);
+    liste.push({ code: 'somme_lignes_ne_fait_pas_ht', texte: connus ? `Les lignes font ${euros(Number(f.lignes_somme_ht))} et le total HT est ${euros(Number(f.montant_ht))}.` : 'La somme des lignes ne fait pas le total HT de la facture.' });
+  }
   const [tva, ttc] = [centimes(f?.montant_tva), centimes(f?.montant_ttc)];
   if (corrigee && ht !== null && tva !== null && ttc !== null) {
     if (Math.abs(ht + tva - ttc) > 2) liste.push({ code: 'ht_tva_ttc_ecart', texte: `Le total HT plus la TVA font ${euros((ht + tva) / 100)} et le total TTC est ${euros(ttc / 100)}.` });
@@ -214,7 +226,7 @@ export function lignesHistorique(historique, lignes = []) {
   });
 }
 
-export const ENTETES_CORRECTIONS = Object.freeze(['Quand', 'Qui', 'Fournisseur', 'Facture', 'Champ', 'Lu par l’IA', 'Corrigé en', 'En vigueur', 'Par où', 'Remarque']);
+export const ENTETES_CORRECTIONS = Object.freeze(['Quand', 'Qui', 'Fournisseur', 'Facture', 'Champ', 'Lu sur la facture', 'Corrigé en', 'En vigueur', 'Par où', 'Remarque']);
 /** L'export « Corrections » (v_corrections_facture, tout l'historique). `numeros` : Map facture_id → numéro de la facture. */
 export function correctionsCsv(rangs, numeros = new Map()) {
   return construireCsv(ENTETES_CORRECTIONS, (rangs ?? []).map((x) => [

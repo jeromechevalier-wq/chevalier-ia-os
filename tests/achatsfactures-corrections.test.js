@@ -1,7 +1,7 @@
 // M16 écran : la logique pure de la correction à la main (aucun écran, aucun réseau). Les parcours sont dans e2e/achatsfactures-corrections.spec.js.
 import { describe, test } from 'node:test';
 import assert from 'node:assert/strict';
-import { lireSaisie, versSaisie, inchange, demandeReouverture, avertissements, lignesHistorique, correctionsCsv, phraseErreur, lectureDeLigne, PHRASE_SOUCI, PHRASE_CHANGEE, BULLE_NON_CONSERVE } from '../js/modules/achatsfactures/corrections-logique.js';
+import { lireSaisie, versSaisie, inchange, demandeReouverture, avertissements, lignesHistorique, correctionsCsv, phraseErreur, lectureDeLigne, phraseRouvrir, PHRASE_SOUCI, PHRASE_CHANGEE, BULLE_NON_CONSERVE } from '../js/modules/achatsfactures/corrections-logique.js';
 import { lectureQuiColle } from '../js/modules/achatsfactures/lignes-facture.js';
 import { ligneBloquee, permisSurLigneBloquee } from '../js/modules/achatscommun/correction-suivis.js';
 import { lireEtatCorrection, lireCorrections } from '../js/modules/achatsfactures/corrections-donnees.js';
@@ -22,10 +22,18 @@ describe('M16 saisie', () => {
     assert.equal(versSaisie('date_facture', '2026-03-05'), '05/03/2026');
     assert.equal(inchange('montant_ht', '100.00', 100), true);
   });
+  test('8 « 1.234 » est ambigu : seule la virgule sépare les décimales ; un SIRET retapé avec ou sans espaces est inchangé', () => {
+    for (const t of ['1.234', '12.50', '1.234,50']) assert.match(lireSaisie('montant_ht', t).erreur, /virgule/, t);
+    assert.deepEqual(lireSaisie('montant_ht', '1 234,5'), { valeur: '1234.5' });
+    assert.equal(inchange('siren', lireSaisie('siren', '500 000 005 00008').valeur, '50000000500008'), true);
+    assert.equal(inchange('siren', '50000000500008', '500 000 005 00008'), true);
+    assert.equal(inchange('siren', '500000005', '50000000500008'), false);
+  });
   test('8 facture décidée : fournisseur, numéro, SIREN, type, code et unité demandent de rouvrir ; un prix, non', () => {
     for (const c of ['fournisseur', 'numero', 'siren', 'type_document', 'ligne_reference', 'ligne_unite']) assert.equal(demandeReouverture({ statut: 'acceptee' }, c), true, c);
     for (const c of ['montant_ht', 'ligne_prix_unitaire_ht', 'ligne_designation']) assert.equal(demandeReouverture({ statut: 'acceptee' }, c), false, c);
     assert.equal(demandeReouverture({ statut: 'a_valider' }, 'numero'), false);
+    assert.equal(phraseRouvrir('Code', 'Unité'), 'Pour changer « Code » et « Unité », rouvre d’abord la facture.');
   });
 });
 
@@ -58,11 +66,16 @@ describe('M16 bons de livraison et prix imprimés', () => {
 });
 
 describe('M16 avertissements et historique', () => {
-  test('7 sans correction, rien (les contrôles habituels le disent déjà) ; avec, la somme et HT + TVA', () => {
-    const f = { montant_ht: 650, montant_tva: 120, montant_ttc: 720 };
-    const lignes = [ligne({ montant_ht: 600 })];
-    assert.deepEqual(avertissements({ f, lignes, fiche: { nb_corrections_en_vigueur: 0 } }), []);
-    assert.deepEqual(avertissements({ f, lignes, fiche: { nb_corrections_en_vigueur: 1 } }).map((a) => a.code), ['somme_lignes_ne_fait_pas_ht', 'ht_tva_ttc_ecart']);
+  test('7 sans correction, rien ; avec, la somme (c’est la base qui juge, avoirs compris) et HT + TVA', () => {
+    const f = { montant_ht: 650, montant_tva: 120, montant_ttc: 720, lignes_etat: 'somme_ecart', lignes_somme_ht: 600 };
+    assert.deepEqual(avertissements({ f, fiche: { nb_corrections_en_vigueur: 0 } }), []);
+    const a = avertissements({ f, fiche: { nb_corrections_en_vigueur: 1 } });
+    assert.deepEqual(a.map((x) => x.code), ['somme_lignes_ne_fait_pas_ht', 'ht_tva_ttc_ecart']);
+    assert.match(a[0].texte, /600,00.*650,00/);
+    assert.doesNotMatch(a[0].texte, /enregistrer/i);
+    // Un avoir dont la base dit « lues » : aucun avertissement, même si les lignes sont négatives.
+    const avoir = { montant_ht: 100, montant_tva: 20, montant_ttc: 120, type_document: 'avoir', lignes_etat: 'lues', lignes_somme_ht: -100 };
+    assert.deepEqual(avertissements({ f: avoir, fiche: { nb_corrections_en_vigueur: 1 } }), []);
   });
   test('11 historique : le plus récent d’abord, la correction annulée est marquée, une ancienne dit « non conservé »', () => {
     const h = [
