@@ -105,8 +105,9 @@ export const messageApres = (r) => (r?.geste === 'exact' ? (r.resultat?.existait
 /** États « à vérifier » : ceux qui demandent un appel (compteur, bouton de la fiche). */
 export const ETATS_A_VERIFIER = Object.freeze(['suspect', 'a_verifier']);
 export const aVerifier = (etat) => ETATS_A_VERIFIER.includes(etat);
-/** États pour lesquels le bouton « J'ai vérifié / J'ai appelé » est montré : un IBAN vérifié aussi, pour pouvoir le déclarer faux (relecture Fable PR 808). */
-export const ETATS_AVEC_BOUTON = Object.freeze(['suspect', 'a_verifier', 'verifie']);
+/** États pour lesquels le bouton « J'ai vérifié / J'ai appelé » est montré : un IBAN vérifié aussi, pour pouvoir le déclarer faux (relecture Fable PR 808).
+ *  11/12/2026 : un IBAN connu par l'historique aussi (une personne peut le vérifier ou le déclarer faux : sa décision l'emporte toujours sur la règle). */
+export const ETATS_AVEC_BOUTON = Object.freeze(['suspect', 'a_verifier', 'connu', 'verifie']);
 export const avecBouton = (etat) => ETATS_AVEC_BOUTON.includes(etat);
 
 /** Réponse obligatoire : de 3 à `max` caractères après les espaces du bord. */

@@ -51,7 +51,7 @@ export async function lireIbansSaisis(c) {
 }
 
 /** Ordre des états, du plus risqué au moins risqué : le même que ORDRE_ETATS_IBAN de fiche-fournisseur-logique.js (recopié ici : pas d'import croisé). */
-const ORDRE_ETATS_IBAN = Object.freeze(['faux', 'suspect', 'a_verifier', 'ancien', 'verifie']);
+const ORDRE_ETATS_IBAN = Object.freeze(['faux', 'suspect', 'a_verifier', 'ancien', 'masque', 'connu', 'verifie']);
 
 /** A71 : la base a-t-elle donné l'état de cet IBAN saisi ? (Alors l'écran ne recalcule pas « vu sur la facture d'un autre fournisseur ».) */
 export const etatBaseConnu = (saisies) => (saisies ?? []).some((s) => typeof s?.code_base === 'string');

@@ -42,8 +42,9 @@ const lignesFactices = (n) => Array.from({ length: n }, (_, i) => ({ position: i
  *  `ibansConfirmes` : les vérifications d'IBAN (null = lecture échouée : jamais de vert sur les contrôles d'IBAN) ; `ibansFaux` : les IBAN déclarés faux (019 ; null = lecture échouée).
  *  `nombreLignes` : null si leur lecture a échoué : le contrôle « Lignes » est alors écarté (jamais vert, jamais de faux danger), et seul un vrai point des 7 autres contrôles donne un danger.
  *  `identite` : identité de l'espace pour le contrôle « Destinataire » (null = non vérifié, voir controles.js).
- *  `essais` (A41) : { sirens: Set } des fournisseurs d'essai (achatscommun/essai.js), ou null : contrôle SIRET de ces fournisseurs sans l'annuaire. */
-export function calculerPastilles(toutes, nombreLignes, complete, analysesLues, ibansConfirmes, identite = null, ibansFaux = [], essais = null) {
+ *  `essais` (A41) : { sirens: Set } des fournisseurs d'essai (achatscommun/essai.js), ou null : contrôle SIRET de ces fournisseurs sans l'annuaire.
+ *  `historique` (11/12/2026) : les IBAN connus par l'historique de l'espace (controles.js, historiqueDepuisFactures), ou null (comme avant). */
+export function calculerPastilles(toutes, nombreLignes, complete, analysesLues, ibansConfirmes, identite = null, ibansFaux = [], essais = null, historique = null) {
   const resultat = {};
   const incomplete = !complete || toutes.length >= MAXIMUM_FACTURES;
   const parSiren = {};
@@ -64,7 +65,7 @@ export function calculerPastilles(toutes, nombreLignes, complete, analysesLues, 
       if (siren) { const g = (parSiren[siren] ?? []).filter((a) => a.id !== f.id); memes = incomplete || g.length >= LIMITE_HISTORIQUE ? null : g; }
       let ailleurs = [];
       if (siren && iban) { const g = (parIban[iban] ?? []).filter((a) => a.id !== f.id && !!a.fournisseur_siren && a.fournisseur_siren !== siren); ailleurs = incomplete || g.length >= LIMITE_IBAN_AILLEURS ? null : g; }
-      const options = { fournisseurEssai: factureDeFournisseurEssai(f, essais) };
+      const options = { fournisseurEssai: factureDeFournisseurEssai(f, essais), historique };
       if (nombreLignes === null) {
         // Lignes illisibles : on ne passe pas `null` (cela compterait comme une alerte partout) ; on retire ce contrôle et on juge les 7 autres.
         const sept = controlerFacture(f, memes, ailleurs, [], ibansConfirmes, identite, ibansFaux, options).filter((c) => c.id !== 'lignes');

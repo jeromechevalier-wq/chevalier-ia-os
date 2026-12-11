@@ -49,7 +49,7 @@ import { creerVillageOr } from './coeur/village-or.js';
 import { creerVerificateurAchat } from './base/village-achats.js';
 import { creerDevisBase } from './base/devis-base.js';
 import { creerAppelDevisBase, ligneDeJournalDevisBase } from './devisbase-appel.js';
-import { lireReglageDevisEcran, lireIdentiteAchats } from './coeur/config.js';
+import { lireReglageDevisEcran, lireIdentiteAchats, lireMiseEnServiceAchats } from './coeur/config.js';
 import { onDocumentUpdated } from 'firebase-functions/v2/firestore';
 import { creerAppelDevisPdf, creerAppelDevisPdfLien, ligneDeJournalDevisPdf } from './devis/pdf-appel.js';
 import { creerDeclencheurPdf } from './devis/pdf-declencheur.js';
@@ -349,6 +349,7 @@ const assistantAchats = creerAssistantAchats({
   },
   lireAdresseN8n: () => texteDe('n8n_url'),
   lireIdentite: () => lireIdentiteAchats(donnees),
+  lireMiseEnService: () => lireMiseEnServiceAchats(donnees), // 11/12/2026 : IBAN connu par l'historique (lecture seule, coeur/config.js)
   stockage: creerStockageGcs(), // ajout direct d'une facture par notre code (base/ajout-facture.js)
   lireSecret: lecteurSecretsPorte,
   lireLimiteJour: lireLimiteLecturesIa,

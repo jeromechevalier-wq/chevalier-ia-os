@@ -549,7 +549,7 @@ export function rendreEcran(conteneur, { lire = lireFournisseurs, gestes = geste
     if (!vivant || numero !== rafraichissement) return;
     if (!creation) { try { creation = await gestesCreation(); } catch { creation = null; } }
     if (!vivant || numero !== rafraichissement) return;
-    toutes = fournisseursDepuis(lignesIban(r.file, r.confirmations, r.faux, r.saisis), r.fournisseurs, r.nomsCourts ?? null);
+    toutes = fournisseursDepuis(lignesIban(r.file, r.confirmations, r.faux, r.saisis, r.historique ?? null), r.fournisseurs, r.nomsCourts ?? null);
     essais = r.essais ?? null;
     if (silencieux && zone) { avis.textContent = r.message; avis.hidden = !r.message; dessinerZone(); return; }
     dessinerPage(r.message);
@@ -680,7 +680,7 @@ export function rendreEcran(conteneur, { lire = lireFournisseurs, gestes = geste
     const factures = f.nbFactures === null ? valeurManquante(BULLES_LISTE_FOURNISSEURS.factures, 'Factures') : [String(f.nbFactures), f.derniere ? h('span', { class: 'aide' }, ` · dernière le ${dateFr(f.derniere)}`) : null];
     // Le bouton de la ligne vise son IBAN le plus à risque parmi ceux à vérifier ; sinon l'IBAN vérifié montré (pour pouvoir le déclarer faux, relecture Fable PR 808).
     // Les autres IBAN ont leur bouton dans la liste dépliée.
-    const cible = f.aVerifier[0] ?? (f.montre?.etat === 'verifie' ? f.montre : null);
+    const cible = f.aVerifier[0] ?? (['verifie', 'connu'].includes(f.montre?.etat) ? f.montre : null); // 11/12/2026 : connu par l'historique aussi
     const cellules = {
       fournisseur: () => h('td', { dataset: { libelle: 'Fournisseur' } }, h('button', {
         type: 'button', class: 'cellule-nom lien-fiche', dataset: { action: 'ouvrir-fiche', fournisseur: f.fournisseurId }, title: 'Ouvrir la fiche',

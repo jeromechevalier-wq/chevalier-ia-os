@@ -159,7 +159,7 @@ export function creerFicheFournisseur({ donnees, rechargerFournisseurs, dessiner
       aFaire ? boutonVerifier(fo, aFaire) : null,
       fo.ibansLus && fo.confirmation ? h('button', { type: 'button', class: 'bouton bouton-secondaire', dataset: { action: 'iban-change' }, onclick: () => { void changerIban(fo); } }, icone('triangle-alert', { taille: 16 }), LIBELLE_CHANGE) : null,
       // A48 : sans IBAN en cours (aucun, ou seulement d'anciens ou de faux, par exemple juste après « Oui, il a changé d'IBAN ») ; grisé chez Supabase, raison dessous.
-      fo.ibansLus && !fo.ibans.some((x) => ['verifie', 'a_verifier', 'suspect'].includes(x.etat)) ? boutonSaisir(fo) : null,
+      fo.ibansLus && !fo.ibans.some((x) => ['verifie', 'connu', 'a_verifier', 'suspect'].includes(x.etat)) ? boutonSaisir(fo) : null,
     ].filter(Boolean);
     // E-mail : seulement celui saisi à la main ; sans saisie, « – ⓘ » (composant commun, règle du 02/12/2026). L'e-mail d'origine des factures n'est plus jamais repris (D36).
     const valeurEmail = fo.emailSaisi ?? valeurManquante(BULLE_EMAIL_FOURNISSEUR, 'E-mail');

@@ -545,7 +545,7 @@ describe('I7 états de l’IBAN (etatIban)', () => {
   const faux = (o = {}) => ({ id: 'z', siren: S, iban: IBAN_FR, declare_le: '2026-11-25T10:00:00Z', reponse: 'Le gérant dit que ce n’est pas son compte', ...o })
   const etat = (verifications, o = {}) => etatIban({ iban: IBAN_FR, siren: S, verifications, faux: [], ...o })
 
-  test('I7-1 les cinq états, avec leur mot du lexique et leur couleur', () => {
+  test('I7-1 les états, avec leur mot du lexique et leur couleur (11/12/2026 : + connu par l’historique, + masqué)', () => {
     expect(etat([v()]).etat).toBe('verifie')
     expect(etat([]).etat).toBe('a_verifier')
     expect(etat([v({ siren: AUTRE })]).etat).toBe('suspect')
@@ -553,6 +553,7 @@ describe('I7 états de l’IBAN (etatIban)', () => {
     expect(etat([v({ revoque_le: '2026-11-20T10:00:00Z', motif_revocation_type: 'iban_change' })]).etat).toBe('ancien')
     expect(Object.fromEntries(Object.entries(ETATS_IBAN).map(([k, x]) => [k, `${x.mot}|${x.couleur}`]))).toEqual({
       verifie: 'IBAN vérifié|ok', a_verifier: 'IBAN à vérifier|alerte', suspect: 'IBAN suspect|anomalie', faux: 'IBAN faux|anomalie', ancien: 'Ancien IBAN|alerte',
+      connu: 'IBAN connu par l’historique|ok', masque: 'IBAN masqué (prélèvement)|neutre',
     })
   })
   test('I7-2 chaque raison de « suspect » : vérifié ailleurs, vérification annulée, autre IBAN vérifié, invalide, vu ailleurs', () => {
