@@ -45,7 +45,6 @@ describe('U3 chaque écran passe par la fonction commune', () => {
     ['tableau de comparaison', 'js/modules/achatsarticles/tableau-groupe.js', 'prixAvecUnite'],
     ['fenêtre Groupe', 'js/modules/achatsarticles/ecran-association.js', 'contenuPrix'],
     ['hausses (Prix et hausses)', 'js/modules/tableauachats/onglet-prix.js', 'prixAvecUnite'],
-    ['négociations', 'js/modules/tableauachats/negociations.js', 'prixAvecUnite'],
     ['page Examiner d’une facture', 'js/modules/achatsfactures/examiner.js', 'prixAvecUnite'],
     ['courbes', 'js/modules/achatscommun/courbe-groupe.js', 'libelleUniteAchat'],
   ];

@@ -41,7 +41,7 @@ async function unParArticle(articles, ecrire) {
   const reussis = [];
   const refus = [];
   for (const a of articles) {
-    try { await ecrire(a); reussis.push(a); } catch (e) { refus.push({ article: a, nom: a.nom, raison: e?.message || 'refusé' }); }
+    try { await ecrire(a); reussis.push(a); } catch (e) { refus.push({ article: a, nom: a.nom, raison: e?.message || 'impossible' }); }
   }
   return { reussis, refus };
 }

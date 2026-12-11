@@ -32,6 +32,8 @@ test('un groupe passe par un seul de ses articles et garde ses totaux entiers', 
   assert.equal(ouvertDOffice(n, { ...CRITERES_ARTICLES_VIDES, recherche: 'béton' }), false); // trouvé par son propre nom : reste replié
   assert.equal(ouvertDOffice(n, { ...CRITERES_ARTICLES_VIDES, fournisseurs: ['Deux'] }), true);
   assert.equal(ouvertDOffice(n, { ...CRITERES_ARTICLES_VIDES, poids: ['A'] }), false);
+  assert.equal(ouvertDOffice(n, { ...CRITERES_ARTICLES_VIDES, statuts: ['en_discussion'] }), true, 'N5 : le filtre d\u2019état de négociation déplie les groupes');
+  assert.equal(ouvertDOffice(n, { ...CRITERES_ARTICLES_VIDES, aRelancer: true }), true, 'N5 : « À relancer » aussi');
 });
 test('« N fournisseurs », ou « 1 fournisseur · N articles »', () => {
   assert.equal(texteFournisseursGroupe({ fournisseursAffiches: ['Un', 'Deux'], nb: 2 }), '2 fournisseurs');

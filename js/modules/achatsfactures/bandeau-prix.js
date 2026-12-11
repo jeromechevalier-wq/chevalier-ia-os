@@ -1,12 +1,13 @@
 // Module Achats « Factures », page d'une facture (« À négocier », PR 2, 03/12/2026, spec v2 § 4) : les BANDEAUX « plus cher que le prix de référence », un par ARTICLE, sous le titre
 // et sur toute la largeur de la page :
 //   - rouge  : une ligne (ou plusieurs du même article) dépasse le prix de référence : « Accepter le nouveau prix » et « À négocier » (toujours les deux, quelle que soit l'origine du prix) ;
-//   - orange : l'article est dans la table des négociations (à négocier, en discussion) ou le fournisseur a refusé ; la facture n'est jamais bloquée ;
+//   - orange : l'article est en négociation (à négocier, en négociation) ou sa négociation s'est terminée sans nouveau prix ; la facture n'est jamais bloquée ;
 //   - un accord noté mais la facture sonne encore : le bandeau rouge, avec la pastille de l'accord.
 // Ce fichier ne lit rien et n'écrit rien : il dessine ce que la logique commune décide (achatscommun/a-negocier.js) et appelle les gestes fournis par la page.
 // Base sans 052 ou lecture de l'état en panne : le bandeau reste utilisable, l'état de la négociation s'écrit « – » suivi d'un ⓘ qui dit pourquoi.
 import { h, icone, valeurManquante } from '../../os/ui.js';
 import { lien } from '../../os/router.js';
+import { adresseFournisseur } from '../achatscommun/onglet-fournisseur-liens.js';
 import { formater } from '../achatscommun/formats-prix.js';
 import { feuilleCommune } from '../achatscommun/fenetre-iban.js';
 import {
@@ -27,7 +28,7 @@ function cadreLettre(x, lettre) {
  * `lettres` : Map fournisseur → { lettre, depense } ; `moi` : l'adresse de la personne connectée ; `occupe` : une écriture est en cours (boutons éteints) ; `erreur` : la phrase d'un refus de
  * la porte ; `gestes` : { aNegocier(alarme), accepter(alarme), noterResultat(bandeau) }. Rend un élément, ou null s'il n'y a rien à montrer.
  */
-export function dessinerBandeauxPrix({ prix, enCours = false, factureId = '', statut, lettres = new Map(), moi = '', occupe = false, erreur = '', gestes }) {
+export function dessinerBandeauxPrix({ prix, enCours = false, factureId = '', fournisseurFacture = '', statut, lettres = new Map(), moi = '', occupe = false, erreur = '', gestes }) {
   if (!prix && enCours) {
     feuilleCommune();
     return h('div', { class: 'ct-bandeaux ct-controle-en-cours', role: 'status', dataset: { role: 'controle-prix-en-cours' } },
@@ -43,7 +44,9 @@ export function dessinerBandeauxPrix({ prix, enCours = false, factureId = '', st
   const bouton = (libelle, action, nomIcone, surClic, article) => h('button', { type: 'button', class: 'bouton bouton-secondaire bouton-petit', disabled: occupe, dataset: { action, article }, onclick: surClic },
     nomIcone ? icone(nomIcone, { taille: 16 }) : null, libelle);
   const lienBouton = (libelle, action, surClic, article) => h('button', { type: 'button', class: 'ct-lien', disabled: occupe, dataset: { action, article }, onclick: surClic }, libelle);
-  const lienNegociations = () => h('a', { class: 'ct-lien', href: lien('tableauachats/negociations'), dataset: { action: 'voir-negociations' } }, TEXTES.voirNegociations);
+  // N5 : « Fiche du fournisseur » (l'ancien « Voir dans les négociations » menait à l'écran retiré) ; sans fournisseur relié : « – ⓘ » qui dit pourquoi (la ligne ne disparaît pas).
+  const lienNegociations = (fournisseurId) => ((fournisseurId || fournisseurFacture) ? h('a', { class: 'ct-lien', href: lien(adresseFournisseur(fournisseurId || fournisseurFacture)), dataset: { action: 'fiche-fournisseur' } }, TEXTES.ficheFournisseur)
+    : h('span', { class: 'aide', dataset: { role: 'fiche-absente' } }, `${TEXTES.ficheFournisseur} : `, valeurManquante('Le fournisseur de cet article n’a pas de fiche reliée.', TEXTES.ficheFournisseur)));
   const pastille = (d, unite = '') => { const p = pastilleEtat(d, moi, factureId, { unite }); return [h('span', { class: `ct-pastille ct-pastille-${p.classe}`, dataset: { role: 'pastille-negociation', etat: p.etat } }, p.libelle),
     p.detail ? h('span', { class: 'ct-pastille-detail', dataset: { role: 'detail-negociation' } }, p.detail) : null]; };
   const etatLigne = ligneEtatNegociation(prix.lecture ?? 'ok');
@@ -68,12 +71,12 @@ export function dessinerBandeauxPrix({ prix, enCours = false, factureId = '', st
           cadreLettre(a, l),
           h('div', { class: 'ct-bandeau-actions' }, accepter, peutMettreANegocier(b) ? bouton(TEXTES.aNegocier, 'a-negocier', 'flag', () => gestes.aNegocier(a), b.cle) : null)));
     }
-    // Orange : la négociation est ouverte (ici ou ailleurs) ou refusée.
+    // Orange : la négociation est ouverte (ici ou ailleurs) ou terminée sans nouveau prix.
     const phrase = b.variante === 'ailleurs' ? phraseDeja(d) : b.variante === 'refus' ? TEXTES.refuseeAide : d.etat === 'en_discussion' ? TEXTES.contacte : TEXTES.misDeCote;
     return h('section', { ...base, role: 'status' },
       h('span', { class: 'ct-bandeau-icone', 'aria-hidden': 'true' }, icone('clock', { taille: 18 })),
       h('div', { class: 'ct-bandeau-corps' },
-        h('p', { class: 'ct-bandeau-ligne-pastille' }, pastille(d, b.alarme?.unite_prix), peutChanger(b) ? lienBouton(TEXTES.changer, 'changer-resultat', () => gestes.noterResultat(b), b.cle) : null, lienNegociations()),
+        h('p', { class: 'ct-bandeau-ligne-pastille' }, pastille(d, b.alarme?.unite_prix), peutChanger(b) ? lienBouton(TEXTES.changer, 'changer-resultat', () => gestes.noterResultat(b), b.cle) : null, lienNegociations(a?.fournisseur_id)),
         ligneNote(d),
         h('p', { class: 'ct-bandeau-phrase', dataset: { role: 'bandeau-phrase' } }, phraseSuivie(a, { lettre: l?.lettre ?? '' })),
         h('p', { class: 'ct-bandeau-aide', dataset: { role: 'bandeau-aide' } }, phrase),
@@ -92,7 +95,7 @@ export function dessinerBandeauxPrix({ prix, enCours = false, factureId = '', st
       h('span', { class: 'ct-bandeau-icone', 'aria-hidden': 'true' }, icone(ouvert ? 'clock' : 'handshake', { taille: 18 })),
       h('div', { class: 'ct-bandeau-corps' },
         article ? h('p', { class: 'ct-bandeau-phrase', dataset: { role: 'bandeau-phrase' } }, `${articleAvecReference(article)}${lettre?.lettre || article.fournisseur ? ` · ${lettre?.lettre ? `chez ${lettre.lettre}` : article.fournisseur}` : ''}`) : null,
-        h('p', { class: 'ct-bandeau-ligne-pastille' }, pastille(d, b.alarme?.unite_prix), peutChanger(b) ? lienBouton(TEXTES.changer, 'changer-resultat', () => gestes.noterResultat(b), p.cle) : null, lienNegociations()),
+        h('p', { class: 'ct-bandeau-ligne-pastille' }, pastille(d, b.alarme?.unite_prix), peutChanger(b) ? lienBouton(TEXTES.changer, 'changer-resultat', () => gestes.noterResultat(b), p.cle) : null, lienNegociations(p.article?.fournisseur_id)),
         ligneNote(d)));
   });
   return h('div', { class: 'ct-bandeaux', dataset: { role: 'bandeaux-prix' } },

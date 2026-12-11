@@ -10,10 +10,9 @@ import { MESSAGE_PAS_INSTALLE, MESSAGE_SUIVI_PAS_INSTALLE } from '../achatscommu
 import { ouvrirResultatLigne } from './resultat-ligne.js';
 import { creerGestesNegociation } from '../achatscommun/negociation-fournisseur-gestes.js';
 import { TEXTES_CARTE, contacterGrise, encartDeCarte, piedCarte } from './carte-article.js';
-import { lien } from '../../os/router.js';
 import { feuilleCommune } from '../achatscommun/fenetre-iban.js';
 import { MOTS_ETATS, CLASSES_ETATS } from './etat-articles.js';
-import { nomArticle, lienNegociationDecision } from './negociations-logique.js';
+import { nomArticle } from './negociations-logique.js';
 import { TEXTES as TEXTES_NEGOCIER, noteSuiviVisible, PHRASE_REMPLACEMENT, TITRE_CLORE, TITRE_REMPLACER } from '../achatscommun/a-negocier.js';
 
 let moi = '';
@@ -76,16 +75,13 @@ export function zoneDecision({ articleId, carte, hausses, filtres, surDecision =
   function dessiner() {
     const hausse = hausses[index()] ?? null;
     // Négociation des hausses (048, PR B1) : l'état vient de v_negociations (lue après l'affichage), jamais recalculé ici. `neg` : la négociation de la décision en cours ;
-    // `res` : sa pastille de résultat (Négocié, Refusé, Terminé), sinon null. Partie 2 : `neg` sert aussi à la phrase du retour « à décider » (prix négocié dépassé).
+    // `res` : sa pastille de résultat (Négocié, Terminé), sinon null. Partie 2 : `neg` sert aussi à la phrase du retour « à décider » (prix négocié dépassé).
     const neg = hausse ? negociation(articleId, hausse.decision_id ?? null) : null;
     const e = etatZone({ hausse, carte, filtres, moi, ouvert, negociation: neg });
     const res = pastilleResultat(neg, moi);
     racine.dataset.etat = e.genre;
     if (res) racine.dataset.resultat = res.resultat; else delete racine.dataset.resultat;
-    // « Voir dans les négociations » (retouche R1, 03/12/2026) : à côté de « changer », quand l'article a une négociation encore lisible (pas « Terminée ») ; il ouvre la table avec la recherche
-    // pré-remplie par le nom de l'article (pas encore de focus sur une ligne : l'écran le dit en tête de table), les cinq états cochés pour que la ligne s'y trouve.
-    const voirNeg = neg && neg.etat_discussion !== 'terminee' && !neg.terminee_sans_resultat
-      ? h('a', { class: 'ta-lien ta-hausse-voir-negociations', href: lien(lienNegociationDecision(neg.decision_id)), dataset: { action: 'voir-dans-negociations', decision: neg.decision_id ?? '' } }, TEXTES_NEGOCIER.voirNegociations) : null;
+    // N5 (11/12/2026) : « Voir dans les négociations » a disparu avec l'ancien écran ; le lien « Fiche du fournisseur » du pied de la carte (piedCarte, carte-article.js) mène à la fiche du fournisseur.
     // « À négocier » ou « En discussion » (négociation ouverte) ; juste après la décision, la négociation n'est pas encore relue : la décision suffit.
     const ouverte = Boolean(hausse) && (neg ? peutNoter(neg) && !neg.terminee_sans_resultat : hausse.decision === 'a_negocier' && !hausse.a_traiter);
     poserPied(ouverte, neg);
@@ -155,7 +151,7 @@ export function zoneDecision({ articleId, carte, hausses, filtres, surDecision =
         ? h('p', { class: 'ta-hausse-note', dataset: { role: 'hausse-note' } }, 'Note : ', valeurManquante(TEXTES_CARTE.sansNote, 'Note')) : null;
       remplir(racine, rangee, h('p', { class: 'ta-hausse-ligne' },
         h('span', { class: `ta-hausse-pastille ${mot.classe}`, dataset: { role: 'hausse-pastille', decision: mot.decision } }, mot.texte),
-        changer ? h('button', { type: 'button', class: 'ta-lien ta-hausse-changer-avis', dataset: { action: 'hausse-changer' }, onclick: () => { ouvert = true; dessiner(); } }, TEXTE_CHANGER) : null, voirNeg),
+        changer ? h('button', { type: 'button', class: 'ta-lien ta-hausse-changer-avis', dataset: { action: 'hausse-changer' }, onclick: () => { ouvert = true; dessiner(); } }, TEXTE_CHANGER) : null),
       ligneNote(neg) ?? sansNote, neg ? h('p', { class: 'ta-hausse-ligne' }, noter()) : null);
       return;
     }
@@ -166,12 +162,12 @@ export function zoneDecision({ articleId, carte, hausses, filtres, surDecision =
         // C5 : article « À négocier » ou « En discussion » qui n'est pas en hausse sur la période mais dont la carte existe : la pastille de son état, « Noter le résultat » et le lien, comme la colonne « État ».
         if (!peutNoter(neg) || neg.terminee_sans_resultat) { remplir(racine); racine.hidden = true; return; }
         racine.hidden = false;
-        remplir(racine, h('p', { class: 'ta-hausse-ligne' }, h('span', { class: `ta-hausse-pastille ${CLASSES_ETATS[neg.etat_discussion]}`, dataset: { role: 'hausse-pastille', decision: neg.etat_discussion } }, MOTS_ETATS[neg.etat_discussion]), voirNeg), ligneNote(neg), h('p', { class: 'ta-hausse-ligne' }, noter()));
+        remplir(racine, h('p', { class: 'ta-hausse-ligne' }, h('span', { class: `ta-hausse-pastille ${CLASSES_ETATS[neg.etat_discussion]}`, dataset: { role: 'hausse-pastille', decision: neg.etat_discussion } }, MOTS_ETATS[neg.etat_discussion])), ligneNote(neg), h('p', { class: 'ta-hausse-ligne' }, noter()));
         return;
       }
       racine.hidden = false;
       const pr = h('p', { class: 'ta-hausse-ligne' }, h('span', { class: `ta-hausse-pastille ${res.classe}`, dataset: { role: 'hausse-pastille', decision: 'resultat' } }, res.libelle),
-        ouvert ? null : h('button', { type: 'button', class: 'ta-lien ta-hausse-changer-avis', dataset: { action: 'hausse-changer' }, onclick: () => { ouvert = true; dessiner(); } }, TEXTE_CHANGER), ouvert ? null : voirNeg);
+        ouvert ? null : h('button', { type: 'button', class: 'ta-lien ta-hausse-changer-avis', dataset: { action: 'hausse-changer' }, onclick: () => { ouvert = true; dessiner(); } }, TEXTE_CHANGER));
       remplir(racine, pr, ouvert ? h('div', { class: 'ta-hausse-boutons' }, noter(), h('button', { type: 'button', class: 'ta-lien', dataset: { action: 'hausse-garder' }, onclick: () => { ouvert = false; dessiner(); } }, 'Garder le résultat')) : null);
       return;
     }
@@ -179,9 +175,9 @@ export function zoneDecision({ articleId, carte, hausses, filtres, surDecision =
     const phrase = e.phrase ? h('p', { class: 'ta-hausse-phrase', dataset: { role: 'hausse-phrase' } }, e.phrase) : null;
     const pastille = (p, avecLien) => h('p', { class: 'ta-hausse-ligne' },
       h('span', { class: `ta-hausse-pastille ${p.classe}`, dataset: { role: 'hausse-pastille', decision: p.decision } }, textePastille(p)),
-      avecLien ? h('button', { type: 'button', class: 'ta-lien ta-hausse-changer-avis', dataset: { action: 'hausse-changer' }, onclick: () => { ouvert = true; dessiner(); } }, TEXTE_CHANGER) : null, avecLien ? voirNeg : null);
+      avecLien ? h('button', { type: 'button', class: 'ta-lien ta-hausse-changer-avis', dataset: { action: 'hausse-changer' }, onclick: () => { ouvert = true; dessiner(); } }, TEXTE_CHANGER) : null);
     const pastilleRes = (avecLien = false) => h('p', { class: 'ta-hausse-ligne' }, h('span', { class: `ta-hausse-pastille ${res.classe}`, dataset: { role: 'hausse-pastille', decision: 'resultat' } }, res.libelle),
-      avecLien ? h('button', { type: 'button', class: 'ta-lien ta-hausse-changer-avis', dataset: { action: 'hausse-changer' }, onclick: () => { ouvert = true; dessiner(); } }, TEXTE_CHANGER) : null, avecLien ? voirNeg : null);
+      avecLien ? h('button', { type: 'button', class: 'ta-lien ta-hausse-changer-avis', dataset: { action: 'hausse-changer' }, onclick: () => { ouvert = true; dessiner(); } }, TEXTE_CHANGER) : null);
     if (e.genre === 'sans_achat') {
       // 060 : aucun achat sur la période de l'espace : le bouton « À négocier » reste visible mais grisé (la base refuserait : aucun_achat), « – ⓘ » dit pourquoi.
       const negocier = BOUTONS_DECISION.find((b) => b.decision === 'a_negocier');

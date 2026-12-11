@@ -20,6 +20,7 @@ import { fenetreResultat } from './fenetre-resultat.js';
 import { TEXTES as TEXTES_NEGOCIER, alarmeDeNegociation, lignePrixAvant, discussionDeNegociation } from './a-negocier.js';
 import { NEGOCIATION_TERMINEE, etatDepuisNegociation } from './negociations.js';
 import { recompterNegociations, recompterHaussesATraiter } from './periode-base.js';
+import { appliquerEvidence } from './negociation-evidence.js';
 
 /** Le texte de la bulle de chaque case sans valeur du cadre (règle du 02/12/2026 : « – » suivi d'un ⓘ ; les mêmes mots que le tableau Négociations pour les deux prix). */
 export const BULLES_CADRE = Object.freeze({
@@ -251,6 +252,7 @@ export function creerCadreNegociation({ fournisseurId, lire, vivant = () => true
       avoirs: modeleAvoirs(modele.aNegocier, r.avoirs),
     });
     gardeFocus();
+    appliquerEvidence(bloc.element); // ancienne adresse d'une décision : sa ligne est mise en évidence
   }
   /** `silencieux` (après un geste) : le cadre reste affiché pendant la relecture ; rend false si elle échoue. */
   async function recharger({ silencieux = false } = {}) {

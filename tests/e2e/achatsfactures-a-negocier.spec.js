@@ -261,10 +261,10 @@ test('F2 « À négocier » : le geste de la porte part, le bandeau devient oran
   expect(await actions(page, 'mettre_a_negocier_ligne')).toEqual([{ ligne_id: 'l1', prix_facture: 100 }]);
   expect(await page.evaluate(() => window.__actions.map((a) => a.action))).toEqual(['mettre_a_negocier_ligne']);
   await expect(b.locator('[data-role="pastille-negociation"]')).toHaveText('À négocier · par toi le 04/12');
-  await expect(b.locator('[data-role="bandeau-aide"]')).toHaveText('Mis de côté : tu contacteras le fournisseur depuis la table des négociations.');
+  await expect(b.locator('[data-role="bandeau-aide"]')).toHaveText('Mis de côté : tu contacteras le fournisseur depuis la fiche du fournisseur.');
   await expect(b.locator('[data-role="pas-bloquee"]')).toHaveText('La facture n’est pas bloquée : tu peux l’accepter ou la refuser comme d’habitude.');
-  await expect(b.locator('[data-action="voir-negociations"]')).toHaveText('Voir dans les négociations');
-  await expect(b.locator('[data-action="voir-negociations"]')).toHaveAttribute('href', /#\/.*tableauachats\/negociations$/);
+  await expect(b.locator('[data-action="fiche-fournisseur"]')).toHaveText('Fiche du fournisseur');
+  await expect(b.locator('[data-action="fiche-fournisseur"]')).toHaveAttribute('href', /#\/.*achatsfactures\/fournisseur\/[^/]+$/);
   await expect(b.locator('[data-action="accepter-prix"]')).toBeVisible();
   await expect(b.locator('[data-action="a-negocier"]')).toHaveCount(0);
   expect(await texteDe(b.locator('[data-role="lettre-utilisee"]'))).toMatch(/A\s*Établissements Marchand Matériaux du Sud/);
@@ -279,9 +279,9 @@ test('F2 cas d’erreur : la porte refuse (la ligne n’est plus au-dessus du pr
   await expect(page.locator('[data-bloc="decision"] [data-action="refuser"]')).toBeEnabled();
   await capturer(page, info, 'F2-cas-erreur-refus-de-la-porte');
 });
-test('F2 le nombre jaune « Négociations » est recompté sans recharger après « À négocier »', async ({ page }) => {
+test('F2 le nombre jaune « Négociations » (fournisseurs, lus dans v_negociations) est recompté sans recharger après « À négocier » ; plus de lecture de v_negociations_a_traiter (N5)', async ({ page }) => {
   await ouvrir(page);
-  const comptes = () => page.evaluate(() => window.__requetes.filter((r) => r.chemin.endsWith('/v_negociations_a_traiter')).length);
+  const comptes = () => page.evaluate(() => window.__requetes.filter((r) => r.chemin.endsWith('/v_negociations')).length);
   const avant = await comptes();
   await bandeaux(page).locator('[data-action="a-negocier"]').click();
   await expect(bandeaux(page)).toHaveAttribute('data-genre', 'orange');
@@ -294,7 +294,7 @@ test('F3 article déjà à négocier depuis une AUTRE facture : « Déjà à né
   const b = bandeaux(page);
   await expect(b).toHaveAttribute('data-variante', 'ailleurs');
   await expect(b.locator('[data-role="bandeau-aide"]')).toHaveText('Déjà à négocier depuis la facture n° FA-0987 du 01/12.');
-  await expect(b.locator('[data-action="voir-negociations"]')).toBeVisible();
+  await expect(b.locator('[data-action="fiche-fournisseur"]')).toBeVisible();
   await expect(b.locator('[data-action="accepter-prix"]')).toBeVisible();
   await expect(b.locator('[data-action="a-negocier"]')).toHaveCount(0);
   await capturer(page, info, 'F3-deja-a-negocier-autre-facture');
@@ -579,7 +579,7 @@ test('C1 facture ACCEPTÉE, accord noté, plus aucune alarme : le petit bandeau 
   await expect(p.locator('[data-role="pastille-negociation"]')).toHaveText('Terminé');
   expect(await texteDe(p.locator('[data-role="detail-negociation"]'))).toMatch(/^.*97,00 €.* · remboursé 50,00 €$/);
   await expect(p.locator('[data-action="changer-resultat"]')).toHaveText('changer');
-  await expect(p.locator('[data-action="voir-negociations"]')).toHaveText('Voir dans les négociations');
+  await expect(p.locator('[data-action="fiche-fournisseur"]')).toHaveText('Fiche du fournisseur');
   await expect(bandeaux(page)).toHaveCount(0);
   await capturer(page, info, 'C1-petit-bandeau-facture-acceptee-accord');
   await p.locator('[data-action="changer-resultat"]').click(); // la fenêtre garde l'unité et le nom de l'article lus dans v_negociations
@@ -596,7 +596,7 @@ test('C1 après « Accepter le nouveau prix » : la pastille reste en petit band
   await expect(p).toHaveCount(1);
   await expect(p.locator('[data-role="pastille-negociation"]')).toHaveText('Terminé');
   await expect(p.locator('[data-action="changer-resultat"]')).toHaveCount(0);
-  await expect(p.locator('[data-action="voir-negociations"]')).toBeVisible();
+  await expect(p.locator('[data-action="fiche-fournisseur"]')).toBeVisible();
   await capturer(page, info, 'C1-petit-bandeau-apres-accepter-terminee');
 });
 test('C1 négociation ouverte depuis cette facture qui ne sonne plus : petit bandeau « À négocier · par toi le 04/12 »', async ({ page }) => {

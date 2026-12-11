@@ -880,7 +880,7 @@ export function rendreExaminer(conteneur, factureId, options = {}) {
     if (r?.ok) { await apresGestePrix(r.resultat?.suivi ? TEXTES_NEGOCIER.noteEnregistree : TEXTES_NEGOCIER.resultatEnregistre); return; }
     if (refus) await charger(true, null, { attendrePrix: true });
   }
-  const bandeauxPrix = () => dessinerBandeauxPrix({ prix, enCours: prixEnCours, factureId: d.f.id, statut: d.f.statut, lettres, moi, occupe, erreur: erreurPrix,
+  const bandeauxPrix = () => dessinerBandeauxPrix({ prix, enCours: prixEnCours, factureId: d.f.id, fournisseurFacture: d.f.fiche_fournisseur?.id ?? '', statut: d.f.statut, lettres, moi, occupe, erreur: erreurPrix,
     gestes: { aNegocier: (a) => { void mettreANegocier(a); }, accepter: (a) => { void accepterPrix(a); }, noterResultat: (b) => { void noterResultat(b); } } });
 
   // ------------------------------------------------------------ dessin de la page

@@ -45,13 +45,13 @@ export function texteContactGroupe(articles, { entreprise = '' } = {}) {
   return ['Bonjour,', '', ...articles.flatMap((a) => [...phrasesArticle(a.ligne, a.hausse), '']), QUESTION, 'Cordialement,', ...(societe ? [societe] : [])].join('\n');
 }
 
-/** « 3 sur 4 enregistrés, 1 refusé : Sable 0/4 : <raison> » : le résultat est dit article par article, jamais un refus passé sous silence. */
+/** « 3 sur 4 enregistrés, 1 non enregistré : Sable 0/4 : <raison> » : le résultat est dit article par article, jamais un échec passé sous silence. */
 export function bilanEnvois(total, refus, { note = false } = {}) {
   const ok = total - refus.length;
   const s = ok > 1 ? 's' : '';
   const debut = `${ok} sur ${total} ${note ? `note${s} enregistrée${s}` : `enregistré${s}`}`;
   if (!refus.length) return `${debut}.`;
-  return `${debut}, ${refus.length} refusé${refus.length > 1 ? 's' : ''} : ${refus.map((r) => `${r.nom} : ${r.raison}`).join(' ; ')}`;
+  return `${debut}, ${refus.length} non enregistré${refus.length > 1 ? 's' : ''} : ${refus.map((r) => `${r.nom} : ${r.raison}`).join(' ; ')}`;
 }
 
 const montant = (m) => m.montant ?? m.raison ?? TEXTES.sansRaison;

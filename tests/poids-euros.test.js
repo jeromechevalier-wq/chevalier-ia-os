@@ -41,12 +41,12 @@ describe('A75-1.3 « Poids € » : fonctions pures', () => {
 });
 
 describe('POIDS « Fort / Moyen / Faible » : affichage seulement', () => {
-  test('POIDS-1 les colonnes mémorisées avant la colonne « Poids » ne la cachent pas dans « Articles », et elle ne s’ajoute pas à « Négociations »', () => {
+  test('POIDS-1 les colonnes mémorisées avant la colonne « Poids » ne la cachent pas dans « Articles » (la vue « Négociations » est retirée, N5)', () => {
     const connues = COLONNES_ARTICLES.map((c) => c.id).filter((id) => id !== 'poids');
     const choix = { colonnes: ['article', 'achete', 'rapprochement'], connues };
     assert.deepEqual(colonnesDeVueFournie(COLONNES_ARTICLES, { parVue: { tous: choix } }, vueArticles('tous')), ['article', 'achete', 'poids', 'rapprochement']);
     assert.ok(colonnesDeVueFournie(COLONNES_ARTICLES, { choixListe: choix }, vueArticles('tous')).includes('poids'));
-    assert.ok(!colonnesDeVueFournie(COLONNES_ARTICLES, { parVue: { negociations: choix } }, vueArticles('negociations')).includes('poids'));
+    assert.equal(vueArticles('negociations').id, 'tous'); // une vue inconnue (l'ancienne « Négociations ») retombe sur « Articles »
   });
   test('POIDS-5 les valeurs rangées restent A, B, C ; seuls les mots changent', () => {
     assert.deepEqual([...CLASSES_POIDS], ['A', 'B', 'C']);

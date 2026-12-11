@@ -11,7 +11,6 @@ import {
   lignesFenetreColonnes, nomPropre, preferencesDeReponse, verifierNomVue, tailleEnBase, texteTriCache, DETAIL_CONTENU_TROP_GROS,
 } from '../js/modules/achatscommun/preferences-listes.js';
 import { etatInitial as etatFactures, etatValide as etatFacturesValide } from '../js/modules/achatsfactures/etat-vues.js';
-import { etatInitial as etatNegociations, etatValide as etatNegociationsValide } from '../js/modules/tableauachats/etat-negociations.js';
 import { etatInitial as etatHausses, etatValide as etatHaussesValide } from '../js/modules/tableauachats/etat-hausses.js';
 
 const RACINE = fileURLToPath(new URL('..', import.meta.url));
@@ -100,11 +99,6 @@ test('P8.5 ce qu\'une vue enregistrée garde, pour les trois listes : filtres aj
   assert.deepEqual(rangeF.tri, { critere: 'montant', sens: 'asc' });
   assert.equal(etatFacturesValide(rangeF), true);
   assert.equal(f.recherche, 'point', 'l\'état reçu n\'est pas modifié');
-  const n = { ...etatNegociations('en-cours'), recherche: 'acier', ligneOuverte: 'd1' };
-  n.filtresAjoutes.etats = ['a_negocier'];
-  const rangeN = etatDeVue(n);
-  assert.deepEqual([rangeN.recherche, rangeN.ligneOuverte, rangeN.page], ['', null, null]);
-  assert.equal(etatNegociationsValide(rangeN), true);
   const h = { ...etatHausses('a-traiter'), recherche: 'rond', page: 3, ligneOuverte: 'ref:x', masques: { 'ref:x': ['a'] } };
   h.filtresAjoutes.hausses = true;
   const rangeH = etatDeVue(h, { pageDeDepart: 0 });
@@ -129,7 +123,7 @@ test('P8.6 la barre commune : « Colonnes » et « Enregistrer comme nouvelle vu
   assert.match(barre, /'Revenir aux colonnes par défaut'/);
   const ecran = sansComm(lire('js/modules/achatscommun/preferences-listes-ecran.js'));
   assert.match(ecran, /from '\.\.\/crm\/barre-liste\.js'/);
-  for (const [chemin, type] of [['js/modules/achatsfactures/ecran.js', 'facture'], ['js/modules/tableauachats/negociations.js', 'negociation'], ['js/modules/tableauachats/onglet-prix.js', 'hausse']]) {
+  for (const [chemin, type] of [['js/modules/achatsfactures/ecran.js', 'facture'], ['js/modules/tableauachats/onglet-prix.js', 'hausse']]) {
     const code = sansComm(lire(chemin));
     assert.match(code, new RegExp(`creerPreferencesListe\\(\\{ typeListe: '${type}'`), `${chemin} : préférences du type « ${type} »`);
     assert.match(code, /surEnregistrer: \(\) => \{ void prefs\.enregistrerNouvelle\(\); \}/, chemin);
@@ -138,7 +132,6 @@ test('P8.6 la barre commune : « Colonnes » et « Enregistrer comme nouvelle vu
   }
   // rien ne change tant que l'interrupteur est éteint : les préférences ne sont créées que dans le mode « vues »
   assert.match(sansComm(lire('js/modules/achatsfactures/ecran.js')), /const prefs = dev \? creerPreferencesListe\(/);
-  assert.match(sansComm(lire('js/modules/tableauachats/negociations.js')), /const prefs = dev \? creerPreferencesListe\(/);
   assert.match(sansComm(lire('js/modules/tableauachats/onglet-prix.js')), /if \(vues\) \{\s*if \(!vues\.prefs\) \{\s*vues\.prefs = creerPreferencesListe\(/);
 });
 
@@ -188,9 +181,6 @@ test('P8.27 la page rangée dans une vue : jamais un 0 pour Factures et Négocia
   assert.equal(etatDeVue(f).page, null);
   assert.equal(etatFacturesValide(etatDeVue(f)), true);
   assert.equal(etatFacturesValide({ ...f, page: 0 }), false, 'une page 0 n\'est pas valable pour les Factures : elle ne doit jamais être rangée');
-  const n = { ...etatNegociations('toutes'), page: 2 };
-  assert.equal(etatDeVue(n).page, null);
-  assert.equal(etatNegociationsValide(etatDeVue(n)), true);
   const h = { ...etatHausses('tous'), page: 4 };
   assert.equal(etatDeVue(h, { pageDeDepart: 0 }).page, 0);
   assert.equal(etatHaussesValide(etatDeVue(h, { pageDeDepart: 0 })), true);
