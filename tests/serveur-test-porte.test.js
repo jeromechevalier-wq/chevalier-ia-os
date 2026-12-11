@@ -91,7 +91,7 @@ describe('P3 la porte de test ne touche à rien de la production', () => {
     }
   });
   test('P3.3 chaque service de la porte de test reçoit la configuration de TEST (celle de la porte), et la lecture par IA n\'est pas branchée (clé de production)', () => {
-    assert.equal((fichierPorte.match(/lireConfiguration,/g) ?? []).length, 3, 'porte, Achats et Courrier lisent la même configuration de test');
+    assert.equal((fichierPorte.match(/lireConfiguration,/g) ?? []).length, 4, 'porte, Achats, recherche des Achats et Courrier lisent la même configuration de test');
     assert.match(fichierPorte, /serviceLecture: null,/);
     assert.ok(!/creerServiceLecture\(/.test(fichierPorte));
   });

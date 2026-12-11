@@ -15,7 +15,7 @@ import { connexionNeutre, maisonNeutre, nomAfficheMaison, logoMaison } from './i
 import { titreOnglet } from './serveur.js';
 import { pagesTechniquesCachees } from './acces-reserve.js';
 import { ajouterPhotosConnexion } from './connexion-photos.js';
-import { saisieAssezLongue, limiterGroupes, fusionnerStatuts, texteErreurModule, iconeDuType, routeResultats } from './recherche-logique.js';
+import { saisieAssezLongue, limiterGroupes, fusionnerStatuts, texteErreurModule, iconeDuType, routeResultats, texteAucunResultat, ordonnerGroupes, EVENEMENT_RECHERCHE } from './recherche-logique.js';
 
 // Routes sans entrée de menu -> entrée allumée à leur place (l'écran principal de leur module).
 /** Écrans d'une « application de module » (règle générale du 27/11/2026, docs/consignes-ui.md) : pas de menu à gauche ni de barre du haut de la coque ; l'écran porte son propre en-tête
@@ -431,15 +431,19 @@ export function monterCoquille(racine, compte, { surDeconnexion, apis = new Map(
         statuts.push({ cle: `erreur:${id}`, etat: 'erreur', texte: texteErreurModule(api.typesRecherche, nomDuModule(id)), types: api.typesRecherche || [], reessayer: true });
       }
     }
-    return { groupes: groupes.map((g) => ({ ...g, icone: g.icone ?? iconeDuType(g.titre) })), statuts: fusionnerStatuts(statuts) };
+    return { groupes: ordonnerGroupes(groupes).map((g) => ({ ...g, icone: g.icone ?? iconeDuType(g.titre) })), statuts: fusionnerStatuts(statuts) };
   };
   // La page « Résultats » est un onglet de travail (décision 11, famille « Recherche ») : son adresse est une route de chose, elle ouvre ou retrouve SON onglet ; un résultat qui est une chose ouvre l'onglet
   // de cette chose ; un résultat qui est une page s'affiche sans onglet (le menu = une page, 06/12/2026).
   const ouvrirDansOnglet = (route) => { naviguer(route); };
+  let statutsAffiches = [];
   const recherche = champIntelligent({
     etiquette: 'Rechercher', placeholder: 'Rechercher (/)', icone: 'search', classe: 'recherche-globale',
+    // « Aucun résultat » seulement quand tout a répondu : ni attente, ni type qui n'a pas pu être cherché (sa ligne le dit).
+    messageVide: (saisie) => (saisieAssezLongue(saisie) && !statutsAffiches.length ? texteAucunResultat(saisie) : null),
     fournir: (saisie) => {
       const r = chercher(saisie);
+      statutsAffiches = r.statuts;
       return { groupes: limiterGroupes(r.groupes), statuts: r.statuts }; // 3 résultats par groupe (décision 9)
     },
     pied: (saisie) => ({ pied: true, saisie: String(saisie).replace(/\s+/g, ' ').trim(), libelle: `Voir tous les résultats pour « ${String(saisie).replace(/\s+/g, ' ').trim()} »`, chemin: routeResultats(saisie) }),
@@ -453,6 +457,8 @@ export function monterCoquille(racine, compte, { surDeconnexion, apis = new Map(
     },
   });
   recherche.entree.dataset.role = 'recherche-globale';
+  // Une réponse du serveur arrive après la frappe (recherche des achats) : la liste ouverte se redessine.
+  window.addEventListener(EVENEMENT_RECHERCHE, () => { if (document.activeElement === recherche.entree) recherche.entree.dispatchEvent(new Event('input')); });
   // Entrée sans flèche : ouvre le premier résultat.
   recherche.entree.addEventListener('keydown', (e) => {
     if (e.key !== 'Enter' || recherche.entree.getAttribute('aria-activedescendant')) return;

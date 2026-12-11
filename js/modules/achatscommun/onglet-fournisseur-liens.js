@@ -13,6 +13,20 @@ export const adresseFournisseur = (fournisseurId, factureId = null) => `achatsfa
 /** L'adresse (sans « # ») de la vue « Négociations » des Articles, sur les hausses « à décider » d'un fournisseur (lue par js/modules/achatsarticles/ecrans.js). */
 export const adresseADecider = (fournisseurId) => `achatsarticles/liste/negociations/${encoder(fournisseurId)}`;
 
+// Fournisseur sans fiche (gabarit à deux niveaux, 05/12/2026) : l'onglet porte le NOM LU SUR LA FACTURE ; sans nom lisible, un seul onglet « Fournisseur inconnu ».
+// Le format de l'adresse est lu à UN seul endroit côté coque (js/os/postes-coque.js, POSTES_DE_CHOSE : type, valeur `sansNom`) ; un test les rend solidaires.
+export const TYPE_POSTE_SANS_FICHE = 'fournisseur-sans-fiche';
+export const SANS_NOM_LISIBLE = '_inconnu';
+export const LIMITE_NOM_ADRESSE = 120;
+
+/** Le nom lu sur la facture, prêt pour une adresse : sans « / », « \ », « ? » ni « # » (un seul segment), espaces nettoyés, 120 caractères au plus. '' = aucun nom lisible. */
+// « % » est retiré (il casserait le décodage de l'adresse), ainsi que les caractères de contrôle et d'inversion du sens de lecture.
+export const nomLuPourAdresse = (nom) => (typeof nom === 'string'
+  ? nom.replace(/%/g, '').replace(/[/\\?#\u0000-\u001f\u007f-\u009f\u200e\u200f\u202a-\u202e\u2066-\u2069]+/g, ' ').replace(/\s+/g, ' ').trim().slice(0, LIMITE_NOM_ADRESSE).trim() : '');
+
+/** L'adresse de l'onglet d'un fournisseur SANS fiche (nom lu sur la facture), avec en plus sa facture ouverte en sous-onglet quand `factureId` est donné. */
+export const adresseSansFiche = (nom, factureId = null) => `achatsfactures/fournisseur-sans-fiche/${encoder(nomLuPourAdresse(nom) || SANS_NOM_LISIBLE)}${factureId === null || factureId === undefined || factureId === '' ? '' : `/${encoder(factureId)}`}`;
+
 /** Le poste de l'onglet d'un fournisseur, sans facture : { cle, type, titre, adresse }. Titre = le nom nettoyé, sinon « Fournisseur » (jamais vide ; texte brut, jamais interprété). */
 export function posteDeFournisseur(id, nom) {
   const titre = typeof nom === 'string' && nom.trim() ? nom.trim() : 'Fournisseur';

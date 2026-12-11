@@ -3,8 +3,12 @@
 //  - Décision 9 : la liste déroulante montre 3 résultats par groupe ; la page Résultats montre tout (`tout: true`).
 //  - Décision 14 : un type qui n'a pas pu être cherché est DIT (statut « erreur », avec « Réessayer ») ; un type pas encore branché est dit en gris, avec un ⓘ (statut « indisponible »).
 //  - Décision 11 : à gauche de la page, les types avec leur compteur ; les types à 0 passent en bas, grisés.
-// Un statut : { cle (un statut de même clé n'est montré qu'une fois), etat: 'erreur' | 'indisponible', texte, types?: [titres de types concernés], reessayer?: bool }.
+// Un statut : { cle (un statut de même clé n'est montré qu'une fois), etat: 'erreur' | 'indisponible' | 'attente', texte, info?, types?: [titres de types concernés], reessayer?: bool, relancer?: () => void }.
+//  « attente » : la réponse d'une porte du serveur n'est pas encore là ; le module envoie EVENEMENT_RECHERCHE sur `window` quand elle arrive (l'écran relit alors la recherche).
 
+export const EVENEMENT_RECHERCHE = 'recherche:arrivee';
+export const texteAucunResultat = (saisie) => `Aucun résultat pour « ${String(saisie ?? '').replace(/\s+/g, ' ').trim()} ».`;
+export const etatDuStatut = (s) => (s?.etat === 'erreur' || s?.etat === 'attente' ? s.etat : 'indisponible');
 export const MIN_LETTRES_RECHERCHE = 2;
 export const LIMITE_PAR_GROUPE = 3;
 export const TEXTE_MOINS_DE_2_LETTRES = 'Tape au moins 2 lettres.';
@@ -21,6 +25,13 @@ export const iconeDuType = (titre) => ICONES_TYPES[titre] ?? 'search';
 /** Nombre de lettres de la saisie, espaces de côté. */
 export const lettres = (saisie) => String(saisie ?? '').replace(/\s+/g, ' ').trim().length;
 export const saisieAssezLongue = (saisie) => lettres(saisie) >= MIN_LETTRES_RECHERCHE;
+
+/** Les groupes des Achats dans l'ordre du dessin (Fournisseurs, Factures, Chantiers, Articles), quel que soit l'ordre des modules ; les autres groupes ne bougent pas. */
+export function ordonnerGroupes(groupes) {
+  const achats = (groupes || []).filter((g) => ORDRE_TYPES.includes(g?.titre)).sort((a, b) => ORDRE_TYPES.indexOf(a.titre) - ORDRE_TYPES.indexOf(b.titre));
+  let i = 0;
+  return (groupes || []).map((g) => (ORDRE_TYPES.includes(g?.titre) ? achats[i++] : g));
+}
 
 /** Les `n` premiers résultats de chaque groupe (la liste déroulante). Un groupe vide n'est pas rendu. Les groupes ne sont jamais modifiés. */
 export function limiterGroupes(groupes, n = LIMITE_PAR_GROUPE) {

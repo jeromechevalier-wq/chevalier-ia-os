@@ -34,7 +34,7 @@ describe('A64 : factures de test par l’assistant', () => {
 
   test('A64-11 deux outils d’écriture, profils d’écriture, noms distincts des outils du mode test des fiches', () => {
     const noms = OUTILS_ACHATS.map((o) => o.nom);
-    assert.equal(OUTILS_ACHATS.length, 21); // 053 (note de suivi) : + noter_suivi_negociation_achat ; 052 (« À négocier », PR 3b) : 21 − 3 outils de contestation + mettre_a_negocier_facture_achat et noter_contact_negociation_achat ; avant : + 051 : lister_contestations_achat, contester_prix_achat, noter_resultat_contestation_achat, accepter_prix_facture_achat ; avant : // + 043 : lister_hausses_achat et decider_hausse_achat ; + idée 33 (049) : surcout_fournisseurs_achat ; + 048 : lister_negociations_achat et noter_resultat_negociation_achat
+    assert.equal(OUTILS_ACHATS.length, 22); // 053 (note de suivi) : + noter_suivi_negociation_achat ; 052 (« À négocier », PR 3b) : 21 − 3 outils de contestation + mettre_a_negocier_facture_achat et noter_contact_negociation_achat ; avant : + 051 : lister_contestations_achat, contester_prix_achat, noter_resultat_contestation_achat, accepter_prix_facture_achat ; avant : // + 043 : lister_hausses_achat et decider_hausse_achat ; + idée 33 (049) : surcout_fournisseurs_achat ; + 048 : lister_negociations_achat et noter_resultat_negociation_achat
     for (const o of [marquer_test_facture_achat, demarquer_test_facture_achat]) {
       assert.ok(noms.includes(o.nom));
       assert.deepEqual(o.profils, [...PROFILS_ECRITURE_ACHATS]);
