@@ -42,6 +42,9 @@ begin
     end if;
     -- Règle 7 : chaque table a son journal automatique (sauf le journal lui-même et le registre, qui change par migration).
     if r.relname not in ('journal_modifications', 'registre_tables', 'mode_emploi_objets', 'mode_emploi_champs')
+       -- 082 (exception nommée) : les tables de la trésorerie n'ont PAS de journal automatique (journal_modifications est lisible par n8n : des salaires s'y verraient) ;
+       -- leur historique propre est en ajout seul. Seule tresorerie_acces (aucun montant) garde le journal automatique.
+       and not (r.relname like 'tresorerie\_%' and r.relname <> 'tresorerie_acces')
        and not exists (select 1 from pg_trigger g where g.tgrelid = r.oid and g.tgname = 'zz_socle_journal') then
       raise exception 'Règle 7 : % n''a pas le déclencheur du journal', r.relname;
     end if;
@@ -70,7 +73,11 @@ begin
 
   -- C2 : aucune autre règle de sécurité par ligne (ex. « lecture indicateurs USING (true) » d'avant) : la seule est celle de l'espace.
   select string_agg(p.polrelid::regclass::text || '.' || p.polname, ', ') into v_liste from pg_policy p
-    join pg_class c on c.oid = p.polrelid where c.relnamespace = 'public'::regnamespace and p.polname <> 'espace_courant';
+    join pg_class c on c.oid = p.polrelid where c.relnamespace = 'public'::regnamespace and p.polname <> 'espace_courant'
+     -- 082 (exception nommée) : la règle « restrictive » de la trésorerie (accès réservé à une liste de personnes), seulement sous ce nom, sur ces six tables,
+     -- et seulement restrictive. Elle s'ajoute à la règle de l'espace, qui reste.
+     and not (p.polname = 'tresorerie_acces_ouvert' and not p.polpermissive and c.relname in ('tresorerie_societes', 'tresorerie_repetitions', 'tresorerie_lignes',
+                                                                                              'tresorerie_echeances', 'tresorerie_soldes', 'tresorerie_historique'));
   if v_liste is not null then raise exception 'C2 : règles en trop : %', v_liste; end if;
 
   -- C2 : toutes les vues en security_invoker.

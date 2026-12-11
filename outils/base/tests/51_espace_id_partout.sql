@@ -61,7 +61,14 @@ begin
               and exists (select 1 from pg_policy p where p.polrelid = c.oid and p.polname = 'espace_courant' and p.polcmd = '*'
                              and pg_get_expr(p.polqual, p.polrelid) = '(espace_id = espace_courant())'
                              and pg_get_expr(p.polwithcheck, p.polrelid) = '(espace_id = espace_courant())')
-              and (select count(*) from pg_policy p where p.polrelid = c.oid) = 1);
+              -- Une seule règle par table, sauf EXCEPTION NOMMÉE (082) : les six tables de données de la trésorerie en ont exactement deux, la règle de l'espace (ci-dessus,
+              -- inchangée) et une règle RESTRICTIVE « tresorerie_acces_ouvert » dont toute la condition est l'appel de la fonction du même nom.
+              and (case when c.relname in ('tresorerie_societes', 'tresorerie_repetitions', 'tresorerie_lignes', 'tresorerie_echeances', 'tresorerie_soldes', 'tresorerie_historique')
+                        then (select count(*) from pg_policy p where p.polrelid = c.oid) = 2
+                             and exists (select 1 from pg_policy p where p.polrelid = c.oid and p.polname = 'tresorerie_acces_ouvert' and not p.polpermissive and p.polcmd = '*'
+                                            and pg_get_expr(p.polqual, p.polrelid) = 'tresorerie_acces_ouvert()'
+                                            and pg_get_expr(p.polwithcheck, p.polrelid) = 'tresorerie_acces_ouvert()')
+                        else (select count(*) from pg_policy p where p.polrelid = c.oid) = 1 end));
   if v is not null then raise exception 'E1 (%) : sécurité par ligne par espace absente, non forcée ou différente : %', p_quand, v; end if;
   select string_agg(c.relname, ', ' order by c.relname) into v from pg_class c
    where c.relnamespace = 'public'::regnamespace and c.relkind in ('r', 'p')
@@ -401,6 +408,7 @@ select pg_temp.entrer(null, null);
 \ir ../migrations/078_contacts_fournisseur.sql
 \ir ../migrations/079_appel_negociation.sql
 \ir ../migrations/080_ibans_arrivee.sql
+\ir ../migrations/082_tresorerie.sql
 \ir aides.inc
 select pg_temp.e1('après le retour arrière puis l''installation');
 do $$
