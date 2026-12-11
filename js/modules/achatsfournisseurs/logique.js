@@ -1,8 +1,8 @@
 // Module Achats « Fournisseurs » : règles pures (aucun réseau, aucun écran). Refonte PR A15-2 (29/11/2026) : UNE ligne par fournisseur, l'état de chacun de ses IBAN
 // calculé par LA fonction commune `etatIban` (js/modules/achatsfactures/controles.js), avec les mots du lexique IBAN de docs/consignes-ui.md.
 // « IBAN vérifié » ne veut JAMAIS dire « fournisseur sûr » : une vérification dit seulement qu'une personne a vérifié cet IBAN pour ce fournisseur.
-import { STATUTS_FOURNISSEUR, STATUTS_EN_COURS, LIBELLES_STATUT, articlesAuxStatuts } from '../achatscommun/statuts-fournisseurs.js';
-export { STATUTS_FOURNISSEUR, STATUTS_EN_COURS, LIBELLES_STATUT, articlesAuxStatuts };
+import { STATUTS_FOURNISSEUR, STATUTS_EN_COURS, STATUTS_VUE_NEGOCIATIONS, LIBELLES_STATUT, articlesAuxStatuts } from '../achatscommun/statuts-fournisseurs.js';
+export { STATUTS_FOURNISSEUR, STATUTS_EN_COURS, STATUTS_VUE_NEGOCIATIONS, LIBELLES_STATUT, articlesAuxStatuts };
 import { ETATS_IBAN, etatIban, ibanValide, normaliserIban } from '../achatsfactures/controles.js';
 import { aVerifier, cibleIban, nomVerifieAilleurs } from '../achatscommun/gestes-iban.js';
 import { moisAvant } from '../achatscommun/periode.js';
@@ -218,12 +218,13 @@ export function colonneFiltreeFournisseur(c, colonne) {
 }
 
 /** Recherche : nom, SIREN ou un de ses IBAN, avec ou sans espaces. Chaque mot saisi doit se trouver quelque part (sans casse ni accents), ou toute la saisie dans un IBAN. */
-export function correspondRechercheFournisseur(f, recherche) {
+export function correspondRechercheFournisseur(f, recherche, articles = []) {
   const q = normaliser(recherche);
   if (!q) return true;
   const ibans = f.ibans.map((x) => x.iban);
   if (sansEspaces(recherche).length >= 2 && ibans.some((i) => sansEspaces(i).includes(sansEspaces(recherche)))) return true;
-  const texte = normaliser(`${f.nom ?? ''} ${f.nomCourt ?? ''} ${f.siren ?? ''} ${ibans.join(' ')}`); // 062 : on trouve par le nom court ET par le vrai nom
+  // N4 (D3) : on trouve aussi un fournisseur par le nom ou la référence d'un de ses articles en négociation (`articles` : { designation, reference }).
+  const texte = normaliser(`${f.nom ?? ''} ${f.nomCourt ?? ''} ${f.siren ?? ''} ${ibans.join(' ')} ${articles.map((a) => `${a.designation ?? ''} ${a.reference ?? ''}`).join(' ')}`); // 062 : on trouve par le nom court ET par le vrai nom
   return q.split(/\s+/).filter(Boolean).every((m) => texte.includes(m));
 }
 
@@ -231,7 +232,7 @@ export function correspondRechercheFournisseur(f, recherche) {
  * Un filtre par colonne, puis la recherche. Fournisseur : son nom (plusieurs possibles) ; IBAN : un de ses IBAN contient le texte (avec ou sans espaces ; un fournisseur
  * sans IBAN ne passe pas) ; État : l'état du fournisseur (celui de sa pastille) ; Factures : son nombre de factures, bornes comprises (inconnu : ne passe pas).
  */
-export function filtrerFournisseurs(fournisseurs, c, valeurSurcout = () => null, ligneNegociation = () => null, lectureNegociations = 'lues') {
+export function filtrerFournisseurs(fournisseurs, c, valeurSurcout = () => null, ligneNegociation = () => null, lectureNegociations = 'lues', articlesDe = () => []) {
   const iban = sansEspaces(c.iban);
   const de = nombreSaisi(c.facturesDe);
   const a = nombreSaisi(c.facturesA);
@@ -254,8 +255,20 @@ export function filtrerFournisseurs(fournisseurs, c, valeurSurcout = () => null,
     // Statuts de négociation : gardé s'il a au moins un article dans un des statuts cochés. Pas encore lu ('attente') : aucun fournisseur n'est gardé pour l'instant (l'écran le dit) ;
     // lecture en échec ('echec') : le critère ne s'applique pas, la liste reste complète (jamais une liste vide qui laisserait croire qu'il n'y a rien).
     if ((c.statuts?.length ?? 0) > 0 && lectureNegociations !== 'echec' && articlesAuxStatuts(ligneNegociation(f), c.statuts) === 0) return false;
-    return correspondRechercheFournisseur(f, c.recherche);
+    return correspondRechercheFournisseur(f, c.recherche, articlesDe(f));
   });
+}
+
+/** Les articles d'un fournisseur qu'on peut chercher par leur nom ou leur référence : tous ceux qui ont une négociation (`ligne` de la Map des statuts). */
+export const articlesCherchables = (ligne) => STATUTS_FOURNISSEUR.flatMap((s) => ligne?.statuts?.[s] ?? []).filter((a) => a.designation || a.reference);
+
+/** « article : … » : l'article qui a fait trouver le fournisseur quand son nom (ou son SIREN, son IBAN) ne correspond pas à la recherche ; null sinon. */
+export function articleTrouve(f, recherche, articles) {
+  const q = normaliser(recherche);
+  if (!q || correspondRechercheFournisseur(f, recherche)) return null;
+  const mots = q.split(/\s+/).filter(Boolean);
+  const a = (articles ?? []).find((x) => { const t = normaliser(`${x.designation ?? ''} ${x.reference ?? ''}`); return mots.every((m) => t.includes(m)); });
+  return a ? (a.designation ?? a.reference) : null;
 }
 
 /** Pastilles des filtres actifs, dans l'ordre des colonnes : [{ cle, valeur, libelle }]. */
@@ -300,6 +313,26 @@ export const BULLES_NEGOCIATION = Object.freeze({
   rienARelancer: 'Rien à relancer : aucune décision prise.',
 });
 
+/** N4 : « fermé le … » d'une carte ou d'une ligne sans date lisible (le journal des résultats n'a pas donné le jour). */
+export const BULLES_FERMETURE = Object.freeze({ inconnue: 'Date de fermeture inconnue : le jour où la négociation s’est fermée n’a pas pu être lu.' });
+export const TEXTE_OUVRIR_HAUSSES = 'Ouvrir les hausses de prix';
+export const ROUTE_HAUSSES = 'tableauachats/prix-en-hausse';
+export const TEXTE_EXPORT_LISTE = 'Exporter la liste';
+export const TEXTE_EXPORT_DETAIL = 'Exporter le détail par article';
+export const LIBELLE_OU = 'Où on en est';
+export const BULLE_OU_ILLISIBLE = 'Pas disponible pour l’instant : les négociations n’ont pas pu être lues.';
+/** « 02/12 » d'un jour AAAA-MM-JJ. */
+export const jjmmDe = (jour) => (typeof jour === 'string' && /^\d{4}-\d{2}-\d{2}/.test(jour) ? `${jour.slice(8, 10)}/${jour.slice(5, 7)}` : null);
+/**
+ * N4 : le contenu de la colonne « Où on en est » d'un fournisseur (`ligne` de la Map des statuts) : { relancer: jours | null (à relancer à partir de 7 jours), pastilles: [{ statut, texte }]
+ * (« N à décider », « N à négocier », « N en négociation »), ferme: { le } | null (« fermé le jj/mm » seulement quand tout est réglé) }. Aucun article : null.
+ */
+export function ouOnEnEst(ligne) {
+  if (!ligne || !STATUTS_FOURNISSEUR.some((s) => ligne.statuts?.[s]?.length)) return null;
+  const pastilles = ['a_decider', 'a_negocier', 'en_negociation'].filter((s) => ligne.statuts[s].length).map((s) => ({ statut: s, texte: `${ligne.statuts[s].length} ${LIBELLES_STATUT[s].toLowerCase()}` }));
+  return { relancer: ligne.inactivite?.aRelancer === true ? ligne.inactivite.jours : null, pastilles, ferme: pastilles.length ? null : { le: ligne.fermeLe ?? null } };
+}
+
 /** Les lignes de la case « Négociations » : une par statut présent (« 2 à négocier », « 1 en négociation », « 2 terminés »). */
 export const lignesStatuts = (ligne) => STATUTS_FOURNISSEUR.map((s) => {
   const n = ligne?.statuts?.[s]?.length ?? 0;
@@ -333,6 +366,8 @@ export const CRITERES_TRI_FOURNISSEURS = Object.freeze([
   // « Sans nouvelles depuis » (07/12/2026) : le silence le plus long d'abord ; sans négociation ou date illisible : en dernier, dans les deux sens.
   { id: 'nouvelles', libelle: 'Sans nouvelles depuis', sens: 'desc', menu: false },
   { id: 'hausse', libelle: 'Hausse sur un an', sens: 'desc', menu: false },
+  // N4 (11/12/2026) : « Où on en est » et le tri de départ de la vue « Négociations » : à relancer d'abord (le plus de jours en premier), puis les fournisseurs avec une hausse à décider, puis la hausse sur un an.
+  { id: 'priorite', libelle: 'À relancer d’abord', sens: 'desc', menu: false },
   // « Avoir envisageable » : le plus gros montant d'abord ; sans montant : en dernier, dans les deux sens.
   { id: 'avoir', libelle: 'Avoir envisageable', sens: 'desc', menu: false },
   // A39 : critères de colonne seulement (absents du menu « Trier par », sauf quand ils sont le critère courant). État : le plus à risque d'abord.
@@ -353,8 +388,18 @@ export function lireTriFournisseurs(texte) {
   return CRITERES_TRI_FOURNISSEURS.some((c) => c.id === critere) && (sens === 'asc' || sens === 'desc') ? { critere, sens } : { ...TRI_FOURNISSEURS_DEFAUT };
 }
 
+/**
+ * N4 : la clé du tri « à relancer d'abord » d'un fournisseur (`ligne` de la Map des statuts, `hausse` : son montant sur un an ou null). Un nombre : à relancer (le plus de jours d'abord)
+ * > a au moins une hausse à décider > le montant de la hausse sur un an. null : négociations non lues.
+ */
+export function prioriteFournisseur(ligne, hausse = null) {
+  if (!ligne) return 0;
+  const relancer = ligne.inactivite?.aRelancer === true;
+  return (relancer ? 1e15 + Math.min(ligne.inactivite.jours, 9999) * 1e10 : 0) + ((ligne.statuts?.a_decider?.length ?? 0) > 0 ? 1e9 : 0) + Math.min(Math.max(Number(hausse) || 0, 0), 999999999);
+}
+
 /** Tri stable. `defaut` : l'ordre de `fournisseursDepuis` (inversable). Une valeur absente est rangée en dernier dans les deux sens. */
-export function trierFournisseurs(lignes, tri, valeurSurcout = () => null, valeurTotal = () => null, valeurNegociation = () => null, valeurNouvelles = () => null, valeurAvoir = () => null, valeurHausse = () => null) {
+export function trierFournisseurs(lignes, tri, valeurSurcout = () => null, valeurTotal = () => null, valeurNegociation = () => null, valeurNouvelles = () => null, valeurAvoir = () => null, valeurHausse = () => null, valeurPriorite = () => null) {
   const signe = tri.sens === 'asc' ? 1 : -1;
   const cle = (l) => {
     switch (tri.critere) {
@@ -367,12 +412,13 @@ export function trierFournisseurs(lignes, tri, valeurSurcout = () => null, valeu
       case 'nouvelles': return valeurNouvelles(l) ?? null; // aucune négociation, ou date illisible : en dernier
       case 'avoir': return valeurAvoir(l) ?? null; // sans montant : en dernier
       case 'hausse': return valeurHausse(l) ?? null; // sans montant : en dernier
+      case 'priorite': return valeurPriorite(l) ?? null; // négociations non lues : en dernier
       case 'iban': return l.montre?.iban ?? null;
       case 'etat': return l.etat ? rangEtat(l.etat) : null; // sans IBAN : en dernier
       default: return null;
     }
   };
-  if (!['nom', 'factures', 'derniere', 'surcout', 'total', 'negociation', 'nouvelles', 'avoir', 'hausse', 'iban', 'etat'].includes(tri.critere)) return tri.sens === 'asc' ? [...lignes] : [...lignes].reverse();
+  if (!['nom', 'factures', 'derniere', 'surcout', 'total', 'negociation', 'nouvelles', 'avoir', 'hausse', 'priorite', 'iban', 'etat'].includes(tri.critere)) return tri.sens === 'asc' ? [...lignes] : [...lignes].reverse();
   return lignes
     .map((l, i) => ({ l, i, k: cle(l) }))
     .sort((a, b) => {

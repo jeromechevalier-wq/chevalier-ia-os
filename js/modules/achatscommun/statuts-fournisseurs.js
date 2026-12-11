@@ -5,15 +5,30 @@
 // Une source en échec ou coupée = null : l'écran dit « – ⓘ », jamais un nombre partiel.
 import { aTraiter } from './a-decider.js';
 import { negociationOuverte } from './etat-articles.js';
-import { lignesEcran, negociationDe } from './negociations-lignes.js';
+import { lignesEcran, negociationDe, jourSeul } from './negociations-lignes.js';
 import { inactiviteNegociation, plusAncienneInactivite } from './negociations.js';
 import { VUE_NEGOCIATIONS, vueAbsente } from './negociations-donnees.js';
 import { VUE_HAUSSES, COLONNES_HAUSSES, enEtatHausse } from './hausses-etat-lecture.js';
 
 export const STATUTS_FOURNISSEUR = Object.freeze(['a_decider', 'a_negocier', 'en_negociation', 'termine']);
-/** Les trois cases cochées par l'entrée de menu « Négociations » (« Terminé » est proposé décoché). */
+/** Les trois statuts « en cours » : ce que compte le chiffre jaune du menu « Négociations » (« Terminé » n'y est jamais compté). */
 export const STATUTS_EN_COURS = Object.freeze(['a_decider', 'a_negocier', 'en_negociation']);
+/** N4 (11/12/2026, dessin validé) : l'entrée de menu « Négociations » arrive avec les QUATRE cases cochées, « Terminé » comprise (le filtre Statut permet de la cacher). */
+export const STATUTS_VUE_NEGOCIATIONS = STATUTS_FOURNISSEUR;
 export const LIBELLES_STATUT = Object.freeze({ a_decider: 'À décider', a_negocier: 'À négocier', en_negociation: 'En négociation', termine: 'Terminé' });
+
+/** N4 : le nom et la référence d'un article (la recherche de la liste trouve un fournisseur par eux) ; `fermeLe` : le jour où sa dernière négociation s'est fermée (le résultat noté, sinon la fin). */
+const nomsArticle = (l) => ({ designation: texte(l?.designation), reference: texte(l?.reference_fournisseur) });
+const fermeLeDe = (lignes) => lignes.map((l) => jourSeul(l.saisi_le) ?? jourSeul(l.fin_le) ?? jourSeul(l.decision_archivee_le)).filter(Boolean).sort().at(-1) ?? null;
+
+/**
+ * N4 (D15) : UNE seule carte par fournisseur, dans la colonne de l'étape la plus avancée encore ouverte : « En négociation » (au moins un article contacté et pas fermé), sinon « À négocier »,
+ * sinon « À décider », sinon « Terminé ». Les autres statuts s'écrivent en pastilles sur la carte. Rend null pour un fournisseur sans aucun article.
+ */
+export function colonneKanban(ligne) {
+  const s = ligne?.statuts;
+  return ['en_negociation', 'a_negocier', 'a_decider', 'termine'].find((x) => (s?.[x]?.length ?? 0) > 0) ?? null;
+}
 
 const parStatutVide = () => ({ a_decider: [], a_negocier: [], en_negociation: [], termine: [] });
 const texte = (v) => (v === null || v === undefined || String(v) === '' ? null : String(v));
@@ -48,14 +63,16 @@ export function statutsParFournisseur({ negociations = [], aDecider = new Set(),
     const neg = negociationDe(lignes, id);
     if (negociationOuverte(neg)) {
       const inactivite = journal === null ? null : inactiviteNegociation({ decideLe: neg.depuis ?? neg.decide_le, evenements: evenements.get(String(neg.decision_id)) ?? [] }, maintenant);
-      ajouter(neg.fournisseur_id, neg.etat_discussion === 'en_discussion' ? 'en_negociation' : 'a_negocier', { id, inactivite });
+      ajouter(neg.fournisseur_id, neg.etat_discussion === 'en_discussion' ? 'en_negociation' : 'a_negocier', { id, inactivite, ...nomsArticle(neg) });
     } else if (aDecider.has(id)) ajouter(texte(fournisseurDe.get(id)), 'a_decider', { id, inactivite: null });
-    else if (lignes.length) ajouter((neg ?? lignes[0]).fournisseur_id, 'termine', { id, inactivite: null });
+    else if (lignes.length) ajouter((neg ?? lignes[0]).fournisseur_id, 'termine', { id, inactivite: null, fermeLe: fermeLeDe(lignes), ...nomsArticle(neg ?? lignes[0]) });
   }
   for (const f of resultat.values()) {
     const ouverts = [...f.statuts.a_negocier, ...f.statuts.en_negociation];
     f.nombre = ouverts.length;
     f.inactivite = plusAncienneInactivite(ouverts.map((a) => a.inactivite));
+    f.fermeLe = [...f.statuts.termine].map((a) => a.fermeLe).filter(Boolean).sort().at(-1) ?? null;
+    f.colonne = colonneKanban(f);
   }
   return resultat;
 }
@@ -129,7 +146,7 @@ export async function lireStatutsFournisseurs(client = null, maintenant = new Da
       };
       const [negos, disc, aVoir] = await Promise.all([
         // `negociationsLues` : la fiche d'UN fournisseur a déjà lu ses négociations (seule sa ligne est alors juste).
-        negociationsLues ?? lireTout(c, VUE_NEGOCIATIONS, { colonnes: ['decision_id', 'article_fournisseur_id', 'fournisseur_id', 'etat', 'depuis', 'decide_le', 'decision_archivee_le', 'terminee_sans_resultat'], tri: ['decision_id'] }),
+        negociationsLues ?? lireTout(c, VUE_NEGOCIATIONS, { colonnes: ['decision_id', 'article_fournisseur_id', 'fournisseur_id', 'etat', 'depuis', 'decide_le', 'decision_archivee_le', 'terminee_sans_resultat', 'designation', 'reference_fournisseur', 'saisi_le', 'fin_le'], tri: ['decision_id'] }),
         discussions(),
         // `aDeciderIds` (Kanban, « Poids € » autre que A) : les candidats choisis à la place de v_hausses_a_traiter, qui ne rend que le poids A.
         aDeciderIds ? aDeciderIds.map((id) => ({ article_fournisseur_id: id })) : lireTout(c, 'v_hausses_a_traiter', { colonnes: ['article_fournisseur_id'], tri: ['article_fournisseur_id'] }),
