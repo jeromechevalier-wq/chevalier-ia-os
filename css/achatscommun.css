@@ -284,3 +284,19 @@ a.ct-lien { display: inline; }
 /* A15 : le détail écrit à côté d'une pastille d'état, et « Prix accepté » en simple mention. */
 .ct-pastille-detail { margin-inline-start: var(--esp-4); font-size: var(--fs-petit); color: var(--texte); overflow-wrap: anywhere; }
 .ac-mention-etat { display: inline-block; font-size: var(--fs-petit); }
+
+/* Fiche fournisseur, négociation simplifiée (N3, 11/12/2026) : phrase, contacts, « Pour toi seulement », lignes d'articles, note d'appel. Couleurs : jetons du thème (clair et sombre). */
+.nf-phrase { margin: 0; font-weight: var(--poids-moyen); }
+.nf-section { display: flex; flex-direction: column; gap: var(--esp-3); min-width: 0; }
+.nf-lignes-articles, .nf-prix-liste, .nf-contacts-liste, .nf-historique-liste { margin: 0; padding: 0; list-style: none; display: flex; flex-direction: column; gap: var(--esp-3); }
+.nf-ligne-article, .nf-contact-ligne, .nf-prix-ligne { display: flex; flex-wrap: wrap; align-items: center; gap: var(--esp-2) var(--esp-3); min-width: 0; overflow-wrap: anywhere; }
+.nf-pour-toi { display: flex; flex-direction: column; gap: var(--esp-3); padding: var(--esp-4) var(--esp-5); border-left: 4px solid var(--accent-trait); border-radius: var(--rayon); background: var(--panneau2); }
+.nf-pour-toi p { margin: 0; }
+.nf-contacts, .nf-message, .nf-note-appel { display: flex; flex-direction: column; gap: var(--esp-3); min-width: 0; }
+.nf-contact-actions { display: inline-flex; flex-wrap: wrap; gap: var(--esp-3); margin-inline-start: auto; }
+.nf-contact-form { display: flex; flex-wrap: wrap; gap: var(--esp-3); align-items: center; }
+.nf-prix-champ { inline-size: 7rem; }
+.nf-avertissement { margin: 0; }
+.nf-bilan { margin: 0; padding: var(--esp-3) var(--esp-4); border-radius: var(--rayon); border: 1px solid var(--succes); display: flex; flex-wrap: wrap; gap: var(--esp-3); align-items: center; }
+.nf-encart-coches { list-style: none; padding-left: 0; }
+.nf-historique-suite summary { cursor: pointer; }

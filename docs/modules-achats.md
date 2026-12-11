@@ -290,17 +290,18 @@ L'entrée « Négociations » ouvre la liste des fournisseurs (`achatsfournisseu
 
 Le bouton « Vue ▾ » de « Prix et hausses » propose cinq vues ; « Négociations » (adresse `tableauachats/tableau/hausses/negociations`) réunit « À négocier » et « En discussion ». La colonne « État » y est toujours affichée et montre l'étape de négociation de la ligne. Aucune entrée de menu n'ouvre cette vue : « Négociations » du menu reste la liste des fournisseurs. La table ne montre que les articles achetés sur la sélection du haut. L'ancien écran n'est pas retiré : ses filtres, tris, vues, colonnes au choix et son export propres aux négociations ne sont pas tous repris ailleurs.
 
-## Fiche d'un fournisseur : « Négociations chez ce fournisseur » (une carte par article, 09/12/2026)
+## Fiche d'un fournisseur : « Négociations chez ce fournisseur » (négociation simplifiée, PR N3, 11/12/2026)
 
-Le bloc s'appelait « À négocier chez ce fournisseur » et montrait un tableau. Il montre maintenant, dans l'ordre :
+Remplace le dessin « une carte par article » du 09/12/2026 (plus de trois chiffres, de cartes, de « Noter un suivi », de « Noter le résultat » ni de « Préparer l'appel »). Le bloc montre, dans l'ordre :
 
-1. Trois chiffres : « Hausse sur un an » (le même que la liste des fournisseurs, avec le nombre d'articles par statut), « Avoir envisageable », « Surcoût sur un an » (au dernier prix et au prix moyen, un seul ⓘ pour les deux calculs).
-2. « Contacter le fournisseur » et « Préparer l'appel » (la liste des autres fournisseurs de ces articles et leur dépense est dans « Préparer l'appel »).
-3. Une carte par article à négocier ou en négociation : prix, dates, « sans nouvelles depuis », comparaison, note, facture d'origine, « Noter le résultat », « Noter un suivi » (ouvre le champ et « Enregistrer la note »).
-4. Les hausses « à décider » du fournisseur, avec un lien vers la vue « Négociations » des Articles filtrée sur lui (adresse `achatsarticles/liste/negociations/<fournisseur>`).
-5. « Négociations terminées » (avec les économies obtenues) et « Historique », repliés.
+1. Une phrase : « Leurs hausses te coûtent environ X € par an. » (le même montant que « Prix en hausse » ; « – ⓘ » avec sa raison s'il n'est pas calculable).
+2. « Contacter le fournisseur » : sous le bouton, les **contacts** (le principal d'abord, tel et e-mail cliquables, ajouter, modifier, rendre principal, retirer avec confirmation puis « Annuler » 8 secondes), un cadre **« Pour toi seulement, jamais envoyé »** (avoir possible, surcoût sur un an avec son ⓘ de calcul, moins cher ailleurs, déjà négocié, autres fournisseurs, « Copier pour moi ») et le **message** à copier (une case par article en cours, toutes cochées au départ). « Copier » note le contact des articles cochés, sous un identifiant d'appel ; « Annuler » (avec cet identifiant, pas sans) remet « pas encore contacté ».
+3. **Les articles en cours** : « nom · ancien → nouveau · contacté il y a N jours · ⚠ à relancer (7 jours) », le détail (dernier prix, prix moyen, comparaison, note, facture d'origine) dans un ⓘ. Les plus en retard d'abord.
+4. **La note d'un appel**, ouverte sans clic : ce qu'il a dit, un prix par article (« (payé : X €) » le recopie). Un prix saisi ferme la négociation, un avertissement le dit avant ; « Enregistrer » est grisé tant qu'il n'y a ni note ni prix. Le résumé dit pour chaque article « fermé à X € » ou « en cours ; à relancer le jj/mm » (date lue dans la réponse de la porte, jamais recalculée). Note et prix restent dans la case, article par fournisseur, jusqu'à un enregistrement réussi.
+5. **Les nouvelles hausses** (à décider) : « Négocier » ou « Accepter » depuis la fiche ; un article déjà négocié dit « obtenu X → facturé Y ».
+6. « Négociations terminées » (avec les économies obtenues, « Changer le prix ») et « Historique » repliés ; l'historique montre **une ligne par appel** (les contacts annulés n'y sont pas).
 
-Sans hausse à décider ni négociation, le bloc est replié et dit « aucune négociation ». La dépense du fournisseur sur la période est une ligne de « Détails ». Aucune lecture nouvelle dans la base hormis les noms courts, aucune écriture nouvelle. Affichage : `js/modules/achatscommun/negociation-fournisseur-vue.js`.
+La fiche remplace le champ « E-mail » par **« Contacts »** (le principal en résumé) ; la fenêtre « + Fournisseur » garde son champ E-mail. Aucun mot « refus », « perdu » ni « Terminer ». Sans migration 079, « Enregistrer » est grisé (« Pas disponible pour l'instant. ») et l'historique se lit comme avant ; sans 078, les contacts disent « – ⓘ ». Les gestes passent par les portes de N1 et N2 (`ajouter_contact_fournisseur`, `modifier_contact_fournisseur`, `retirer_contact_fournisseur`, `remettre_contact_fournisseur`, `noter_appel_fournisseur`, `noter_contacts_groupes`, `annuler_contacts_groupes`) et `decider_hausse`. Code : `negociation-fournisseur-simple.js` (modèle pur testé), `negociation-fournisseur-simple-vue.js` (le corps), `negociation-fournisseur-vue.js` (le cadre).
 
 ## Fiche fournisseur et négociation : contacts, appel, relance à 7 jours (PR N1 et N2, 11/12/2026)
 

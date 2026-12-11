@@ -161,13 +161,10 @@ export function creerFicheFournisseur({ donnees, rechargerFournisseurs, dessiner
       // A48 : sans IBAN en cours (aucun, ou seulement d'anciens ou de faux, par exemple juste après « Oui, il a changé d'IBAN ») ; grisé chez Supabase, raison dessous.
       fo.ibansLus && !fo.ibans.some((x) => ['verifie', 'connu', 'a_verifier', 'suspect'].includes(x.etat)) ? boutonSaisir(fo) : null,
     ].filter(Boolean);
-    // E-mail : seulement celui saisi à la main ; sans saisie, « – ⓘ » (composant commun, règle du 02/12/2026). L'e-mail d'origine des factures n'est plus jamais repris (D36).
-    const valeurEmail = fo.emailSaisi ?? valeurManquante(BULLE_EMAIL_FOURNISSEUR, 'E-mail');
     const lignesFournisseur = [
       { cle: 'nom', champBase: 'nom', libelle: 'Nom', valeur: fo.nom, modifiable: true }, { cle: 'siren', champBase: 'siren', libelle: 'SIREN', valeur: fo.siren ?? '—', manque: BULLES_FICHE_FOURNISSEUR.siren },
       ...lignesSiret(fo.agences), // A46 : plus de ligne « Adresse » (pas d'adresse de siège ; les villes sont dans « Agence(s) ») ; le SIRET est avant les agences (dessins du 05/12/2026)
       { cle: 'agences', libelle: 'Agence(s)', valeur: agences, manque: bulleLigneFiche(fo, 'agences') },
-      { cle: 'email', champBase: 'email', libelle: 'E-mail', valeur: valeurEmail, saisie: fo.emailSaisi ?? '', modifiable: true, placeholder: 'compta@fournisseur.fr' },
     ];
     // 062 (nom court, dessins validés du 06/12/2026) : « Nom court » juste sous « Nom » ; en lecture, la valeur ou « – ⓘ » ; l'en-tête garde le VRAI nom ; grisé avec sa raison
     // quand la colonne n'existe pas (définitif) ; 14 caractères au plus avec compteur ; un doublon avertit sans bloquer.
@@ -179,8 +176,10 @@ export function creerFicheFournisseur({ donnees, rechargerFournisseurs, dessiner
     // La dépense de CE fournisseur (avant : dans la légende du cadre de négociation) : une ligne de « Détails », remplie par la lecture du cadre.
     const negociation = blocNegociation(fo);
     const depense = cadres.get(String(fo.id))?.depense ?? null;
+    const contactsFiche = cadres.get(String(fo.id))?.contacts ?? null; // D10 : à la place du champ « E-mail »
     const lignesFiche = lignesSelonModeEmploi(lireModeEmploi(), 'fournisseurs', [
       ...lignesFournisseur,
+      ...(contactsFiche ? [{ cle: 'contacts', libelle: 'Contacts', valeur: contactsFiche }] : []),
       { cle: 'iban', libelle: 'IBAN', valeur: valeurIban(fo, liste), cadenas: PHRASE_IBAN, manque: bulleLigneFiche(fo, 'iban') },
       { cle: 'nb', libelle: 'Nombre de factures', valeur: fo.nbFactures === null ? '—' : String(fo.nbFactures), manque: bulleLigneFiche(fo, 'nb') },
       { cle: 'derniere', libelle: 'Dernière facture', valeur: fo.derniere ? dateFr(fo.derniere) : '—', manque: bulleLigneFiche(fo, 'derniere') },

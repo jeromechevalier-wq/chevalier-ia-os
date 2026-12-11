@@ -18,6 +18,8 @@ import { lireAvoirsFournisseur } from './negociation-fournisseur-avoir.js';
 import { lireDetailsHausse } from './hausse-an.js';
 import { lireStatutsFournisseurs } from './statuts-fournisseurs.js';
 import { attendreNomsCourts } from './noms-courts.js';
+import { vueAbsente } from './negociations-donnees.js';
+import { VUE_HAUSSES, COLONNES_HAUSSES, enEtatHausse } from './hausses-etat-lecture.js';
 
 const acces = () => import('../../os/acces-base.js');
 export const VUE_FACTURES_FOURNISSEURS = 'v_td_fournisseurs_factures';
@@ -25,6 +27,45 @@ export const COLONNES_FACTURES_LETTRES = Object.freeze(['facture_id', 'fournisse
 export const TABLE_ARTICLES = 'articles_fournisseur';
 export const VUE_JOURNAL = 'v_journal_negociation';
 export const COLONNES_JOURNAL = Object.freeze(['id', 'decision_id', 'article_fournisseur_id', 'type', 'ecrit_le', 'auteur', 'texte', 'prix_obtenu', 'somme_remboursee', 'date_fin']);
+/** 079 (N2) : un appel regroupe ses lignes (`appel_id`), une annulation renvoie à la ligne annulée (`annule_id`, `annule`). Lues d'abord ; une base sans 079 retombe sur les colonnes d'avant. */
+export const COLONNES_JOURNAL_APPEL = Object.freeze([...COLONNES_JOURNAL, 'appel_id', 'annule_id', 'annule']);
+export const VUE_CONTACTS = 'v_contacts_fournisseur';
+export const COLONNES_CONTACTS = Object.freeze(['id', 'fournisseur_id', 'nom', 'telephone', 'email', 'principal', 'cree_le']);
+
+/**
+ * Les contacts d'un fournisseur (N1, 078) : { lecture: 'ok' | 'panne' | 'absente', lignes }. Facultatif : une base sans 078 (`absente`) ou une panne ne cache jamais le cadre,
+ * l'écran dit « Aucun contact » ou « Contacts : – ⓘ ». Ne lève jamais.
+ */
+export async function lireContactsFournisseur(fournisseurId, client) {
+  try {
+    const c = client ?? (await clientParDefaut());
+    const r = await c.lire('v_contacts_fournisseur', { colonnes: [...COLONNES_CONTACTS], filtres: [['fournisseur_id', 'eq', String(fournisseurId)]], tri: [{ col: 'principal', asc: false }, 'cree_le', 'id'] });
+    if (r.tronque) return { lecture: 'panne', lignes: [] };
+    return { lecture: 'ok', lignes: r.lignes ?? [] };
+  } catch (e) {
+    if (vueAbsente(e)) return { lecture: 'absente', lignes: [] };
+    console.warn('Négociations : contacts illisibles', e?.code ?? e?.message);
+    return { lecture: 'panne', lignes: [] };
+  }
+}
+
+/** Les lignes de v_hausses_etat des articles « à décider » (pour « Négocier » et « Accepter » : le corps de la décision) et leurs noms : { etats (Map article → ligne), articles }, ou null. Ne lève jamais. */
+export async function lireHaussesADecider(ids, client) {
+  const liste = [...new Set((ids ?? []).filter(Boolean).map(String))];
+  if (!liste.length) return { etats: new Map(), articles: [] };
+  try {
+    const c = client ?? (await clientParDefaut());
+    const r = await c.lire(VUE_HAUSSES, { colonnes: [...COLONNES_HAUSSES], filtres: [['article_fournisseur_id', 'in', liste]], tri: ['article_fournisseur_id'] });
+    const etats = new Map((r.lignes ?? []).map(enEtatHausse).map((x) => [x.article_fournisseur_id, x]));
+    // Le nom et l'unité de chaque article (facultatifs : sans eux, « Article fournisseur sans nom » et un prix sans unité).
+    let articles = [];
+    try { articles = (await c.lire(TABLE_ARTICLES, { colonnes: ['id', 'designation', 'reference', 'unite'], filtres: [['id', 'in', liste]], tri: ['id'] })).lignes ?? []; } catch { articles = []; }
+    return { etats, articles };
+  } catch (e) {
+    console.warn('Négociations : hausses à décider illisibles', e?.code ?? e?.message);
+    return null;
+  }
+}
 
 /**
  * L'historique des négociations de ces articles (journal en ajout seul, migration 063) : { evenements, tronque, lu }. `lu` faux : pas lu (« Sans nouvelles depuis » ne se calcule pas). TOUJOURS facultatif : une base sans la migration ou une panne rend un
@@ -32,14 +73,21 @@ export const COLONNES_JOURNAL = Object.freeze(['id', 'decision_id', 'article_fou
  */
 export async function lireJournalNegociation(articles, client) {
   const ids = [...new Set((articles ?? []).filter(Boolean).map(String))];
-  if (!ids.length) return { evenements: [], tronque: false, lu: true };
+  if (!ids.length) return { evenements: [], tronque: false, lu: true, appelDisponible: true };
+  const c = client ?? (await clientParDefaut().catch(() => null));
+  if (!c) return { evenements: [], tronque: false, lu: false, appelDisponible: false };
+  const lire = (colonnes) => c.lire(VUE_JOURNAL, { colonnes: [...colonnes], filtres: [['article_fournisseur_id', 'in', ids]], tri: [{ col: 'ecrit_le', asc: false }, { col: 'id', asc: false }] });
   try {
-    const c = client ?? (await clientParDefaut());
-    const r = await c.lire(VUE_JOURNAL, { colonnes: [...COLONNES_JOURNAL], filtres: [['article_fournisseur_id', 'in', ids]], tri: [{ col: 'ecrit_le', asc: false }, { col: 'id', asc: false }] });
-    return { evenements: r.lignes ?? [], tronque: r.tronque === true, lu: true };
+    let appelDisponible = true;
+    let r;
+    try { r = await lire(COLONNES_JOURNAL_APPEL); } catch (e) {
+      // Sans 079 les trois colonnes n'existent pas : on relit comme avant, et l'écran ne propose ni « Enregistrer » ni « Annuler » (la porte de l'appel n'existe pas non plus).
+      if (e?.statut === 400 || e?.statut === 404 || vueAbsente(e)) { appelDisponible = false; r = await lire(COLONNES_JOURNAL); } else throw e;
+    }
+    return { evenements: r.lignes ?? [], tronque: r.tronque === true, lu: true, appelDisponible };
   } catch (e) {
     console.warn('Négociations : historique illisible, le cadre reste sans lui', e?.code ?? e?.message);
-    return { evenements: [], tronque: false, lu: false };
+    return { evenements: [], tronque: false, lu: false, appelDisponible: false };
   }
 }
 
@@ -105,7 +153,7 @@ export async function lireNegociationFournisseur(fournisseurId, client) {
   const nom = lignes.find((l) => l.fournisseur)?.fournisseur ?? '';
   const articles = lignes.filter((l) => l.etat === 'a_negocier').map((l) => l.article_fournisseur_id).filter(Boolean);
   await periodePrete(c);
-  const [t, k, f, j, d, a, u, n] = await Promise.allSettled([
+  const [t, k, f, j, d, a, u, n, ct] = await Promise.allSettled([
     lireTotauxNegociations(c),
     articles.length ? lireCalculsSurcout(articles, c) : Promise.resolve(new Map()),
     lireLettresFournisseurs([{ fournisseur_id: id, fournisseur: nom }], c),
@@ -114,11 +162,15 @@ export async function lireNegociationFournisseur(fournisseurId, client) {
     articles.length ? lireAvoirsFournisseur(id, c) : Promise.resolve({ lecture: 'ok', lignes: [] }), // « Avoir envisageable » (066) ; facultatif
     lireHausseFournisseur(id, c, brutes), // « Hausse sur un an » ; facultatif
     attendreNomsCourts(c), // le nom court des autres fournisseurs (062) ; facultatif : sans lui, les vrais noms
+    lireContactsFournisseur(id, c), // N1 (078) ; facultatif
   ]);
   const lettres = f.status === 'fulfilled' ? f.value : { lettres: lettresFournisseurs([], null, [{ fournisseur_id: id, fournisseur: nom }]), fiables: false };
   const calculs = k.status === 'fulfilled' ? k.value : null;
   const fournisseurDe = await lireFournisseursDesMoinsChers(calculs, c);
+  const hausse = u.status === 'fulfilled' ? u.value : null;
+  const haussesEtat = await lireHaussesADecider((hausse?.ligne?.statuts?.a_decider ?? []).map((x) => x.id), c);
   return {
+    contacts: ct.status === 'fulfilled' ? ct.value : { lecture: 'panne', lignes: [] }, haussesEtat: haussesEtat?.etats ?? null, articlesADecider: haussesEtat?.articles ?? [],
     lignes, nom, fournisseurDe,
     hausse: u.status === 'fulfilled' ? u.value : null,
     totaux: t.status === 'fulfilled' ? t.value.parFournisseur.get(id) ?? null : null,
@@ -126,7 +178,7 @@ export async function lireNegociationFournisseur(fournisseurId, client) {
     lettres: lettres.lettres, lettresFiables: lettres.fiables, mois: periodeAchats(),
     nomsCourts: n.status === 'fulfilled' ? n.value : null,
     avoirs: a.status === 'fulfilled' ? a.value : { lecture: 'panne', lignes: [] },
-    journal: j.status === 'fulfilled' ? j.value : { evenements: [], tronque: false, lu: false },
+    journal: j.status === 'fulfilled' ? j.value : { evenements: [], tronque: false, lu: false, appelDisponible: false },
     discussions: d.status === 'fulfilled' ? { lecture: d.value.absente ? 'absente' : 'ok', lignes: d.value.lignes } : { lecture: 'panne', lignes: [] },
   };
 }

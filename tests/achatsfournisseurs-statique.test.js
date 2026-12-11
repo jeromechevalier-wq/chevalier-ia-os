@@ -112,12 +112,16 @@ test('B4-1 cadre « À négocier chez ce fournisseur » : une raison de manque d
   const vue = code('js/modules/achatscommun/negociation-fournisseur-vue.js');
   assert.match(vue, /estInformation\(t\) \? t : valeurManquante\(bulleDeRaison\(t\), libelle\)/);
   assert.doesNotMatch(vue, /voir tout|nf-voir|'prix inconnu'|'dépense non lue'/);
-  assert.match(vue, /r\.dernier\.prix \?\? valeurManquante\(BULLES_CADRE\.dernierPrixInconnu, 'Dernier prix'\)/);
-  assert.match(vue, /r\.moyen\.prix \?\? valeurManquante\(BULLES_CADRE\.prixMoyenInconnu, 'Prix moyen'\)/);
+  // N3 (11/12/2026) : les cartes n'existent plus ; le dernier prix et le prix moyen d'un article sont dans le ⓘ « détail » de sa ligne « En cours » (même règle : « – ⓘ » et sa raison).
+  const simple = code('js/modules/achatscommun/negociation-fournisseur-simple-vue.js');
+  assert.match(simple, /x\.r\.dernier\.prix \?\? valeurManquante\(TEXTES_SIMPLE\.bullePayeInconnu, 'Dernier prix'\)/);
+  assert.match(simple, /x\.r\.moyen\.prix \?\? valeurManquante\('Prix moyen inconnu : pas assez d’achats sur la période pour le calculer\.', 'Prix moyen'\)/);
   assert.doesNotMatch(vue, TIRET_SEUL);
+  assert.doesNotMatch(simple, TIRET_SEUL);
 });
-test('B4-2 cas 2 : le résumé sous le titre du cadre (« N articles sans montant : pas assez de données pour le calculer ») garde sa phrase', () => {
-  assert.match(code('js/modules/achatscommun/negociation-fournisseur-vue.js'), /'articles sans montant' : 'article sans montant'\} : pas assez de données pour le calculer`/);
+test('B4-2 cas 2 (N3) : la phrase « N articles sans montant » est retirée avec les trois cases de chiffres ; le surcoût qui manque reste dit (« – ⓘ ») dans « Pour toi seulement »', () => {
+  assert.doesNotMatch(code('js/modules/achatscommun/negociation-fournisseur-vue.js'), /articles sans montant/);
+  assert.match(code('js/modules/achatscommun/negociation-fournisseur-simple-vue.js'), /modele\.surcout\.raisonDernier \?\? TEXTES\.sansRaison, 'Surcoût sur un an'/);
 });
 test('B4-3 cas 8 : dans les bulles de calcul et les phrases du cadre, plus aucun tiret seul : la raison en toutes lettres', async () => {
   const logique = code('js/modules/achatscommun/negociation-fournisseur.js');
