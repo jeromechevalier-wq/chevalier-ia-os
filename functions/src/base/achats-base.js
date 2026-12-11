@@ -21,6 +21,8 @@
 //     048 du 01/12/2026 (négociation des hausses, partie 1) : noter le résultat d'une négociation, Obtenu (nouveau prix, date de fin facultative) ou Refusé ;
 //     051 du 02/12/2026 (négociation des hausses, partie 2) : contester le prix d'une ligne de facture plus cher que le prix négocié, noter le résultat de la
 //     contestation (avoir obtenu ou refusé), accepter le nouveau prix depuis une facture (il devient le prix de référence)) ;
+//     074 et 075 (M16, 11/12/2026) : corriger à la main ce qui a été lu (champ d'en-tête, champ d'une ligne, ajout d'une ligne, retour à la valeur lue) : définitions,
+//     contrôles de forme et phrases dans base/achats-correction.js ;
 //     une action « personne » (IBAN, décisions sur une facture, rapprochements) est refusée à n8n AVANT la base (décision de Jérôme du 29/11/2026 :
 //     n8n n'accepte ni ne refuse une facture) ;
 //  3. demande : clés permises seulement, chaque valeur contrôlée (uuid, texte de 3 à 500 caractères, nombre, date, alertes…) AVANT d'ouvrir la base ;
@@ -32,6 +34,9 @@
 import { creerAccesBase, ConfigurationAbsente, UTILISATEUR_N8N, exigerEssaiABlanc, refusEssaiABlancImpossible } from './porte-base.js';
 import { ErreurPorte, sqlRpc, resultatRpc } from './porte-requetes.js';
 import { ErreurConnexionBase } from './cloudsql.js';
+import {
+  DEFINITIONS_CORRECTION, MESSAGES_CORRECTION, VOIES_CORRECTION, DETAILS_PAS_INSTALLE, phraseOuCliquer, phraseLigneSansDesignation, reponseCorrection,
+} from './achats-correction.js';
 
 export const MESSAGE_ACCES_REFUSE = 'Accès à la base refusé.';
 export const MESSAGE_PAS_BRANCHEE = 'La base n\'est pas encore branchée.';
@@ -43,6 +48,8 @@ export const MESSAGE_REFUS_BASE = 'La base a refusé la demande.';
 export const MESSAGE_A_NEGOCIER_PAS_INSTALLE = 'Ce geste n’est pas encore installé dans la base de cette maison (la mise à jour « À négocier » n’est pas encore faite).';
 /** 053 : la base de cette maison n'a pas encore la note de suivi (la note seule, sans résultat). */
 export const MESSAGE_SUIVI_PAS_INSTALLE = 'La note seule n’est pas encore installée dans la base de cette maison.';
+/** 078 : la base de cette maison n'a pas encore les contacts des fournisseurs. */
+export const MESSAGE_CONTACTS_PAS_INSTALLES = 'Les contacts des fournisseurs ne sont pas encore installés dans la base de cette maison.';
 export const MESSAGE_SOMME_PAS_INSTALLEE = 'La somme remboursée n’est pas encore installée dans la base de cette maison : note le résultat sans cette somme.';
 export const MESSAGE_ACCES_BASE = 'Accès refusé par la base.';
 export const MESSAGE_A_VALIDER = 'Une facture « à valider » ne s\'archive pas : accepte-la ou refuse-la d\'abord.';
@@ -470,6 +477,27 @@ const DEFINITIONS = Object.freeze({
     fonction: 'regler_lecture_factures_moteur', personne: true, ecranSeulement: true,
     cles: Object.freeze({ moteur: 'moteur_lecture' }), args: (d) => ({ p_moteur: d.moteur }),
   }),
+  // 074 et 075 (M16) : corriger ce qui a été lu. Voies, formes et réponses : base/achats-correction.js.
+  ...DEFINITIONS_CORRECTION,
+  // 078 (fiche fournisseur, N1) : plusieurs contacts par fournisseur (nom, téléphone, e-mail ; un « principal »). Une personne seulement (écran ou assistant), jamais n8n.
+  // La base range les valeurs, refuse les doublons et tient le principal ; chaque fonction rend l'identifiant du contact. Base sans 078 : « pas encore installés ».
+  ajouter_contact_fournisseur: Object.freeze({
+    fonction: 'ajouter_contact_fournisseur', personne: true, rend: 'contact_id', pasInstalle: MESSAGE_CONTACTS_PAS_INSTALLES,
+    cles: Object.freeze({ fournisseur_id: 'uuid', nom: 'court?', telephone: 'court?', email: 'adresse?', principal: 'booleen?' }),
+    args: (d) => ({ p_fournisseur_id: d.fournisseur_id, p_nom: d.nom ?? null, p_telephone: d.telephone ?? null, p_email: d.email ?? null, p_principal: d.principal === true }),
+  }),
+  modifier_contact_fournisseur: Object.freeze({
+    fonction: 'modifier_contact_fournisseur', personne: true, rend: 'contact_id', pasInstalle: MESSAGE_CONTACTS_PAS_INSTALLES,
+    cles: Object.freeze({ id: 'uuid', champs: 'champs_contact' }), args: (d) => ({ p_id: d.id, p_champs: d.champs }),
+  }),
+  retirer_contact_fournisseur: Object.freeze({
+    fonction: 'retirer_contact_fournisseur', personne: true, rend: 'contact_id', pasInstalle: MESSAGE_CONTACTS_PAS_INSTALLES,
+    cles: Object.freeze({ id: 'uuid' }), args: (d) => ({ p_id: d.id }),
+  }),
+  remettre_contact_fournisseur: Object.freeze({
+    fonction: 'remettre_contact_fournisseur', personne: true, rend: 'contact_id', pasInstalle: MESSAGE_CONTACTS_PAS_INSTALLES,
+    cles: Object.freeze({ id: 'uuid' }), args: (d) => ({ p_id: d.id }),
+  }),
 });
 /** 044 : les périodes possibles des Achats, en mois (liste fermée de la base, liste_periodes_mois()). */
 export const PERIODES_ACHATS = Object.freeze([12, 24]);
@@ -487,6 +515,11 @@ export const NOTE_MAX = 20_000;
  *  La base refait le contrôle (champs permis, longueurs). */
 const champsPermis = (v) => objetSimple(v) && Object.keys(v).length >= 1 && Object.keys(v).length <= 5
   && Object.entries(v).every(([k, x]) => /^[a-z][a-z_]{0,39}$/.test(k) && (k === 'essai' ? typeof x === 'boolean' : (x === null || (typeof x === 'string' && x.length <= 300))));
+/** 078 : `champs` de modifier_contact_fournisseur : un objet simple, 1 à 4 clés parmi nom, telephone, email (texte de 300 caractères au plus, ou null) et principal (true
+ *  seulement : on désigne un autre principal, on ne retire pas le principal). La base refait le contrôle (formats, doublons). */
+const CHAMPS_CONTACT = Object.freeze(['nom', 'telephone', 'email', 'principal']);
+const champsContactPermis = (v) => objetSimple(v) && Object.keys(v).length >= 1 && Object.keys(v).length <= 4
+  && Object.entries(v).every(([k, x]) => CHAMPS_CONTACT.includes(k) && (k === 'principal' ? x === true : (x === null || (typeof x === 'string' && x.length <= 300))));
 /** A41 : la demande touche-t-elle la case « fournisseur d'essai » ? */
 const toucheEssai = (action, d) => action === 'modifier_fournisseur' && objetSimple(d.champs) && Object.hasOwn(d.champs, 'essai');
 /** `champs` de modifier_chantier (A1) : un objet simple, 1 à 10 clés, valeurs texte (500 caractères au plus), nombre fini, booléen ou null. La base dit quels champs sont permis. */
@@ -513,6 +546,7 @@ const valeurPermise = (sorte, v) => {
   if (sorte === 'court') return typeof v === 'string' && v.trim().length >= 1 && v.length <= 200;
   if (sorte === 'court?') return v === undefined || v === null || (typeof v === 'string' && v.length <= 200);
   if (sorte === 'champs') return champsPermis(v);
+  if (sorte === 'champs_contact') return champsContactPermis(v); // 078
   if (sorte === 'texte?') return v === undefined || v === null || valeurPermise('texte', v);
   if (sorte === 'adresse?') return v === undefined || v === null || (typeof v === 'string' && v.length <= 300);
   if (sorte === 'nombre?') return v === undefined || v === null || (typeof v === 'number' && Number.isFinite(v));
@@ -539,6 +573,10 @@ const valeurPermise = (sorte, v) => {
   if (sorte === 'iban?') return v === undefined || v === null || (typeof v === 'string' && v.length <= 64);
   if (sorte === 'booleen?') return v === undefined || v === null || typeof v === 'boolean';
   if (sorte === 'numero') return typeof v === 'string' && /^(\d{9}|\d{14})$/.test(v.replace(/\s/g, ''));
+  // M16 : le nom d'un champ (la liste permise dépend de la porte) et la valeur corrigée (null = champ effacé ; la forme dépend du champ, contrôlée juste après).
+  if (sorte === 'nom_champ') return typeof v === 'string' && /^[a-z][a-z_]{0,39}$/.test(v);
+  if (sorte === 'nom_champ?') return v === undefined || v === null || valeurPermise('nom_champ', v);
+  if (sorte === 'valeur_corrigee') return v === null || (typeof v === 'string' && v.length <= 1000) || (typeof v === 'number' && Number.isFinite(v));
   if (sorte === 'raisons?') return v === undefined || v === null || (Array.isArray(v) && v.length >= 1 && v.length <= RAISONS_ALERTE.length
     && new Set(v).size === v.length && v.every((r) => RAISONS_ALERTE.includes(r)));
   return false;
@@ -557,6 +595,8 @@ export const ACTIONS_ACHATSBASE_A_BLANC = Object.freeze([
   'defaire_groupe', 'annuler_refus_suggestion', 'oublier_refus_suggestion', 'marquer_test_facture', 'demarquer_test_facture', 'marquer_sans_equivalent',
   'decider_hausse', 'noter_resultat_decision', 'mettre_a_negocier_ligne', 'noter_contact_decision', 'noter_suivi_decision', 'contester_prix_ligne',
   'noter_resultat_contestation', 'accepter_prix_ligne', 'regler_periode_achats', 'regler_lecture_factures_moteur',
+  'corriger_champ', 'corriger_ligne', 'ajouter_ligne', 'revenir_valeur_lue', 'lignes_semblables',
+  'ajouter_contact_fournisseur', 'modifier_contact_fournisseur', 'retirer_contact_fournisseur', 'remettre_contact_fournisseur', // 078
 ]);
 /** Refusées à blanc : l'annuaire officiel est un service EXTÉRIEUR, sans base (rien à annuler, et un essai ne doit rien envoyer dehors). */
 export const ACTIONS_ACHATSBASE_REFUSEES_A_BLANC = Object.freeze(['chercher_entreprise']);
@@ -575,6 +615,25 @@ export const DETAILS_REFUS = Object.freeze({
   ...MESSAGES_GESTES,
   ...MESSAGES_CREATION,
   ...MESSAGES_TEST, // A64 (036)
+  ...MESSAGES_CORRECTION, // 074 et 075 (M16) ; facture_introuvable : déjà là
+});
+/** 078 : les refus des fonctions des contacts d'un fournisseur, en français (aucun code montré). */
+export const MESSAGES_CONTACTS = Object.freeze({
+  qui_obligatoire: [403, MESSAGE_PERSONNE],
+  fournisseur_introuvable: [404, 'Ce fournisseur n’existe pas (ou plus) : recharge la page.'],
+  contact_vide: [400, 'Donne au moins un nom, un téléphone ou un e-mail.'],
+  email_invalide: [400, 'Cette adresse e-mail n’est pas valide.'],
+  telephone_invalide: [400, 'Ce numéro de téléphone n’est pas valide : seulement des chiffres, des espaces et + . - ( ).'],
+  texte_trop_long: [400, 'Le nom est trop long (200 caractères au plus).'],
+  trop_de_contacts: [409, 'Ce fournisseur a déjà 10 contacts : retire-en un avant d’en ajouter un autre.'],
+  contact_en_double: [409, 'Ce fournisseur a déjà un contact avec cet e-mail ou ce téléphone.'],
+  contact_introuvable: [404, 'Ce contact n’existe pas (ou plus) : recharge la page.'],
+  champ_inconnu: [400, 'Seuls le nom, le téléphone, l’e-mail et « principal » d’un contact se modifient.'],
+  champs_invalides: [400, 'Le nom, le téléphone et l’e-mail d’un contact sont des textes.'],
+  contact_retire: [409, 'Ce contact a été retiré : remets-le d’abord.'],
+  principal_obligatoire: [409, 'Il faut un contact principal : choisis un autre contact comme principal.'],
+  contact_par_bouton: [409, 'Un contact se saisit sur la fiche du fournisseur.'],
+  cle_metier_figee: [409, 'Un contact ne change pas de fournisseur.'],
 });
 /** Refus propres à une action (même code, autre phrase) : un fournisseur sans SIREN ne veut pas dire la même chose pour un IBAN et pour une agence. */
 const DETAILS_PAR_ACTION = Object.freeze({
@@ -692,6 +751,11 @@ const DETAILS_PAR_ACTION = Object.freeze({
     moteur_inconnu: [400, MESSAGE_MOTEUR_INCONNU],
     reglage_par_ecran: [403, MESSAGE_REGLAGE_PAR_ECRAN],
   }),
+  // 078 : les contacts d'un fournisseur (une phrase pour chaque refus de la base).
+  ajouter_contact_fournisseur: MESSAGES_CONTACTS,
+  modifier_contact_fournisseur: MESSAGES_CONTACTS,
+  retirer_contact_fournisseur: MESSAGES_CONTACTS,
+  remettre_contact_fournisseur: MESSAGES_CONTACTS,
 });
 
 /** A48 et A49 : les états d'un IBAN que la base rend (028, etat_iban_saisi) ; toute autre valeur n'est pas rendue. */
@@ -734,6 +798,9 @@ export function traduireErreurAchats(e, action = null, d = null) {
   if (code === 'P0001') {
     const detail = typeof e.detail === 'string' ? e.detail : '';
     if (detail === 'acces_base_refuse') return new ErreurPorte(403, 'acces_refuse', MESSAGE_ACCES_REFUSE, 'acces_base_refuse');
+    // M16 : une base qui n'a qu'une partie de la mise à jour ; et la ligne sans nom qui empêche d'accepter (la base donne son numéro dans `hint`).
+    if (Object.hasOwn(DETAILS_PAS_INSTALLE, detail)) return new ErreurPorte(503, 'pas_installe', DETAILS_PAS_INSTALLE[detail]);
+    if (detail === 'ligne_sans_designation') return new ErreurPorte(409, detail, phraseLigneSansDesignation(e.hint));
     // A49 : le SIREN est déjà connu ; l'identifiant de la fiche existante (hint de la base, seulement s'il a la forme d'un uuid) va dans `details` : l'écran ouvre la fiche.
     if (detail === 'fournisseur_existe') {
       const [statut, message] = DETAILS_REFUS.fournisseur_existe;
@@ -759,6 +826,7 @@ export function traduireErreurAchats(e, action = null, d = null) {
  * Jamais une valeur inventée.
  */
 function reponseDe(def, rendu) {
+  if (def.rendCorrection) return reponseCorrection(rendu, def.rendCorrection); // M16 : la base rend un objet (jsonb)
   if (!def.rend) return { ok: true };
   if (typeof def.rend === 'string') return typeof rendu === 'string' && UUID.test(rendu) ? { ok: true, [def.rend]: rendu } : { ok: true };
   const ligne = Array.isArray(rendu) ? rendu[0] : rendu;
@@ -813,6 +881,10 @@ export function creerServiceAchatsBase({ lireConfiguration, ouvrirConnexion, est
     if (Object.entries(def.cles).some(([k, sorte]) => !valeurPermise(sorte, d[k]))) refuser(new ErreurPorte(400, 'demande_invalide', MESSAGE_DEMANDE_INVALIDE));
     // A40 : un champ qui ne change jamais (le code d'un chantier) est refusé ici, même s'il porte la valeur actuelle.
     if (def.champsFiges && Object.keys(d.champs).some((k) => def.champsFiges.includes(k))) refuser(new ErreurPorte(409, 'chantier_code_fige', MESSAGE_CODE_CHANTIER_FIGE));
+    // M16 : corriger ce qui a été lu : liste POSITIVE des voies (l'écran et les assistants), puis la forme de chaque valeur, avant la base.
+    if (def.correction && !VOIES_CORRECTION.includes(appelant.voie)) refuser(new ErreurPorte(403, 'voie_refusee', MESSAGES_CORRECTION.voie_refusee[1]));
+    const malForme = def.controle?.(d);
+    if (malForme) refuser(new ErreurPorte(malForme.statut, malForme.code, malForme.message));
     // Les gestes d'une personne (IBAN, décisions, rapprochements) : jamais par n8n (la base exige un e-mail dans confirme_par, decide_par, valide_par…).
     // 044 : un réglage de l'écran (la période des Achats) : jamais par n8n ni par un assistant, avant la base.
     if (def.ecranSeulement && appelant.voie !== 'navigateur') refuser(new ErreurPorte(403, 'reglage_par_ecran', MESSAGE_REGLAGE_PAR_ECRAN));
@@ -841,6 +913,10 @@ export function creerServiceAchatsBase({ lireConfiguration, ouvrirConnexion, est
       if (!autorise) refuser(new ErreurPorte(403, 'acces_refuse', MESSAGE_ACCES_REFUSE));
     }
 
+    // M16 : numéro, SIREN et SIRET par l'écran seulement. Un assistant reçoit où cliquer, avec la valeur qu'il proposait (jamais journalisée). La base le refuse aussi.
+    const champEcran = def.champEcran?.(d);
+    if (champEcran && appelant.voie !== 'navigateur') refuser(new ErreurPorte(409, 'champ_ecran_seulement', phraseOuCliquer(champEcran, typeof d.valeur === 'string' || typeof d.valeur === 'number' ? String(d.valeur).trim() : '')));
+
     // Essai à blanc : une action hors de la liste (l'annuaire, service extérieur) est refusée ICI, avant tout appel dehors.
     if (aBlanc && !ACTIONS_ACHATSBASE_A_BLANC.includes(action)) refuser(refusEssaiABlancImpossible());
 
@@ -868,11 +944,12 @@ export function creerServiceAchatsBase({ lireConfiguration, ouvrirConnexion, est
     // 4. UNE transaction : la base applique sa règle et écrit qui (app.utilisateur, p_qui) et par où (app.par_ou). À blanc : la même, annulée à la fin (rollback).
     let rendu = null;
     try {
-      rendu = await acces.dansTransaction(config, { voie: appelant.voie, utilisateur: qui, ...(aBlanc ? { aBlanc: true } : {}) }, false, async (cx, cat) => {
+      rendu = await acces.dansTransaction(config, { voie: appelant.voie, utilisateur: qui, ...(aBlanc ? { aBlanc: true } : {}) }, def.lectureSeule === true, async (cx, cat) => {
         const malgre = def.malgre && d.malgre_alerte === true;
-        const r = malgre ? sqlRpc(def.malgre.fonction, { ...def.args(d), ...def.malgre.args(d), p_qui: qui }, cat) : sqlRpc(def.fonction, { ...def.args(d), p_qui: qui }, cat);
+        const parQui = def.sansQui ? {} : { p_qui: qui };
+        const r = malgre ? sqlRpc(def.malgre.fonction, { ...def.args(d), ...def.malgre.args(d), ...parQui }, cat) : sqlRpc(def.fonction, { ...def.args(d), ...parQui }, cat);
         const res = await cx.interroger(r.sql, r.valeurs);
-        return def.rend ? resultatRpc(r.forme, res?.rows ?? []) : null;
+        return def.rend || def.rendCorrection ? resultatRpc(r.forme, res?.rows ?? []) : null;
       });
     } catch (e) {
       refuser(traduireErreurAchats(e, action, d));

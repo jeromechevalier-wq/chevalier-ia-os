@@ -87,10 +87,14 @@ export function familleDeType(type) {
   return POSTES_DE_CHOSE.find((t) => t.type === type)?.famille ?? null;
 }
 
-/** La famille d'une PAGE (route qui n'est pas une chose), par début de route ; null hors de toute famille (Devis, Réglages, Hausses de prix, crm/accueil…). L'accueil d'un espace qui EST une liste
+// Des pages dont l'adresse commence comme une famille mais qui n'en font PAS partie : « Négociations » (entrée du menu) est la liste des fournisseurs filtrée, elle n'a aucune barre.
+const PAGES_HORS_FAMILLE = Object.freeze(['achatsfournisseurs/liste/negociations']);
+
+/** La famille d'une PAGE (route qui n'est pas une chose), par début de route ; null hors de toute famille (Devis, Réglages, Hausses de prix, Négociations, crm/accueil…). L'accueil d'un espace qui EST une liste
  *  d'une famille (achatsfournisseurs/liste) garde sa famille : la barre ne disparaît pas. `accueil` : gardé pour la signature, sans effet. */
 export function familleDePage(route, accueil = null) {
   if (typeof route !== 'string' || route === '') return null;
+  if (PAGES_HORS_FAMILLE.some((p) => route === p || route.startsWith(`${p}/`))) return null;
   return FAMILLES_DE_TRAVAIL.find((f) => f.prefixes.some((p) => route === p || route.startsWith(`${p}/`)))?.id ?? null;
 }
 

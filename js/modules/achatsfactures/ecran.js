@@ -41,13 +41,13 @@ import {
   actionArchivage, archiverPuisRelire, annulerArchivage, colonneFiltree, criteresActifs, dateFr, dateHeureFr, dateJourFichier, eurosFacture, filtrer, lireTri, lireVue,
   nomChantier, nomFournisseurAffiche, nomAConfirmer, titreNomFournisseur, nomFiltreFournisseur, nombreFiltres, pastillesCarte, pastillesFiltres, regrouper, retirerCritere, selonVue, texteCompteur, texteTete, texteTri, textesArchivage,
   totauxAvecTests, texteTeteTests, OPTIONS_FILTRE_TESTS, proposerFiltreTests, trier, triApresClicColonne, valeursDeFiltre, DUREE_ANNULATION, DUREE_MESSAGE, MESSAGE_ANALYSES_NON_LUES, MESSAGE_PEUT_ETRE_ANCIENNE, MESSAGE_LISTE_INCOMPLETE, MESSAGE_REMIS,
-  MESSAGE_ERREUR_PAR_DEFAUT, BULLES_FACTURE, lecturePasFinie,
+  MESSAGE_ERREUR_PAR_DEFAUT, BULLES_FACTURE, lecturePasFinie, texteBandeauLimite,
 } from './logique.js';
 
 /** Facture venue du Courrier pas encore lue : la bulle des cases vides dit « Lecture en cours » (ou « Pas lue »), pas « Non lu sur la facture ». */
 const bulleNonLue = (f) => lecturePasFinie(f)?.bulle ?? BULLES_FACTURE.nonLu;
 /** Le badge « Lecture en cours » / « Pas lue » avec son ⓘ ; rien pour une facture lue ou arrivée par un autre chemin. */
-const badgeLecture = (f) => { const l = lecturePasFinie(f); return l ? badgeAvecBulle(l.libelle, l.bulle, { role: 'lecture-differee', classe: l.etat === 'en_cours' ? 'lecture-en-cours' : 'lecture-pas-lue' }) : null; };
+const badgeLecture = (f) => { const l = lecturePasFinie(f); return l ? badgeAvecBulle(l.libelle, l.bulle, { role: 'lecture-differee', classe: l.etat === 'pas_lue' ? 'lecture-pas-lue' : 'lecture-en-cours' }) : null; };
 
 export const TITRE = 'Factures';
 export const AIDE = 'Les factures de l’espace, lues dans la base.';
@@ -187,6 +187,7 @@ export function rendreEcran(conteneur, { filtre = null, vues = null } = {}) {
   let messageLecture = '';
   let numeroLecture = 0; // chaque lecture prend un numéro ; une lecture plus récente rend la précédente caduque (sa réponse tardive est ignorée)
   let peutEtreAncienne = false; // une relecture silencieuse (après archivage) a échoué : la liste affichée peut ne pas être à jour
+  let limiteLecture = null; // { limite, nombre } : la limite du jour des lectures par l'IA est atteinte et des factures attendent
   let occupe = false;
   let vueId = dev ? (depart?.vue ?? (vueParId(vues.vueId) ? vues.vueId : VUES_FACTURES[0].id)) : null;
   let criteres = dev ? { ...CRITERES_VIDES, ...(depart?.filtresAjoutes ?? {}), recherche: depart?.recherche ?? '' } : criteresDuFiltre(filtre, CRITERES_VIDES);
@@ -252,17 +253,19 @@ export function rendreEcran(conteneur, { filtre = null, vues = null } = {}) {
       return;
     }
     if (!vivant || numero !== numeroLecture) return;
-    const [nb, ib, fa, fx, es, qui] = await Promise.allSettled([d.chargerNombreLignes(lue.liste), d.chargerIbansConfirmes(), d.chargerFavoris(), typeof d.chargerIbansFaux === 'function' ? d.chargerIbansFaux() : Promise.resolve([]),
-      typeof d.chargerEssais === 'function' ? d.chargerEssais() : Promise.resolve(null), chargerIdentiteEspace()]);
+    const [nb, ib, fa, fx, es, qui, hi] = await Promise.allSettled([d.chargerNombreLignes(lue.liste), d.chargerIbansConfirmes(), d.chargerFavoris(), typeof d.chargerIbansFaux === 'function' ? d.chargerIbansFaux() : Promise.resolve([]),
+      typeof d.chargerEssais === 'function' ? d.chargerEssais() : Promise.resolve(null), chargerIdentiteEspace(),
+      typeof d.chargerHistoriqueIban === 'function' ? d.chargerHistoriqueIban() : Promise.resolve(null)]); // 11/12/2026 : IBAN connus par l'historique
     if (!vivant || numero !== numeroLecture) return;
     toutes = lue.liste; complete = lue.complete; analysesLues = lue.analysesLues; messageLecture = lue.complete ? '' : lue.message;
     testsLus = lue.testsLus === true;
+    limiteLecture = lue.limiteLecture ?? null;
     fichesLues = lue.fichesLues === true;
     if (!testsLus && criteres.tests) criteres = { ...criteres, tests: '' }; // filtre impossible sans la vue : jamais de liste vidée par un filtre invisible
     lecture = 'ok'; peutEtreAncienne = false;
     essais = es.status === 'fulfilled' ? es.value : null;
     // A41 : l'identité de l'espace (réglages de la maison) pour le contrôle « Destinataire » ; les fournisseurs de test pour le contrôle SIRET.
-    pastilles = calculerPastilles(toutes, nb.status === 'fulfilled' ? nb.value : null, complete, analysesLues, ib.status === 'fulfilled' ? ib.value : null, qui.status === 'fulfilled' ? qui.value : null, fx.status === 'fulfilled' ? fx.value : null, essais);
+    pastilles = calculerPastilles(toutes, nb.status === 'fulfilled' ? nb.value : null, complete, analysesLues, ib.status === 'fulfilled' ? ib.value : null, qui.status === 'fulfilled' ? qui.value : null, fx.status === 'fulfilled' ? fx.value : null, essais, hi.status === 'fulfilled' ? hi.value : null);
     favorisDispo = fa.status === 'fulfilled';
     if (favorisDispo) favoris.charger(fa.value);
     const aExaminer = nombreAExaminer(toutes, complete);
@@ -468,6 +471,7 @@ export function rendreEcran(conteneur, { filtre = null, vues = null } = {}) {
     alerteListe.hidden = !(pret && !complete);
     alerteListe.textContent = pret && !complete ? [MESSAGE_LISTE_INCOMPLETE, messageLecture].filter(Boolean).join(' ') : '';
     const mots = [];
+    if (pret && limiteLecture) mots.push(texteBandeauLimite(limiteLecture.limite, limiteLecture.nombre));
     if (pret && !analysesLues) mots.push(MESSAGE_ANALYSES_NON_LUES);
     if (pret && peutEtreAncienne) mots.push(MESSAGE_PEUT_ETRE_ANCIENNE);
     if (pret && !favorisDispo) mots.push('Les favoris ne sont pas disponibles pour l’instant.');

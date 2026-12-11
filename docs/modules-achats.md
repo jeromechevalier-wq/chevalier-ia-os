@@ -249,6 +249,22 @@ Dans le bloc « Comparaison des fournisseurs » de la fiche d'un article interne
 
 Un nom court (14 caractères au plus pour un fournisseur, 24 pour un article fournisseur) s'affiche dans les tableaux à la place du nom complet, qui reste en infobulle, dans la fiche, dans la recherche et dans les exports (colonne « Nom court » en dernier). Il se règle dans la fiche (compteur « N / max », avertissement non bloquant en cas de doublon). Le dictionnaire des noms courts est lu à part (tolérant, 3 s au plus, 60 s de cache) : si la migration 062 n'est pas installée, les écrans montrent les vrais noms. Le nom affiché n'est jamais une clé de regroupement. Porte : `modifier_article_fournisseur` (écran et assistant, jamais n8n). Absent chez les clients : sans objet, le code est commun. **Ne pas saisir de nom court avant la PR de suite qui branche Prix et hausses, Négociations et les autres onglets (cohérence entre écrans).** Écrans pas encore branchés : Tableau des achats (Prix et hausses, Négociations, Contestations, Fournisseurs, Chantiers, courbes, surcoût, bandeau), arbre « Articles », exports des articles et du Tableau des achats, assistants.
 
+## IBAN connu par l’historique et IBAN masqué (11/12/2026)
+
+Décision de Jérôme : un IBAN lu sur une ancienne facture importée est considéré comme connu. Aucune donnée modifiée ; une vue en lecture seule (migration 080).
+- **Le réglage** : le jour de mise en service des Achats de la maison, champ `achats_mise_en_service` (« AAAA-MM-JJ ») de `reglages_maison/ecran`. Le navigateur le lit, ne l’écrit jamais (les règles Firestore n’ouvrent aucune écriture de ce document) ; seul l’administrateur l’écrit (SDK d’administration ou API Firestore). Sans ce champ, avec une date mal écrite ou une date **dans le futur** : rien ne change.
+- **Quelle date régler** : le jour où l’espace commence à recevoir ses factures **en direct** (courrier, n8n), c’est-à-dire juste à la fin de l’import de l’historique, **pas plus tard**. Tout ce qui arrive après cette date doit passer par une vérification : une date réglée trop tard ferait passer pour « connu » un IBAN reçu en direct.
+- **La règle** (une seule fonction, `historiqueDepuisFactures`, `js/modules/achatsfactures/controles.js`, pour les écrans et l’assistant ; lecture par des VUES seulement, jamais la table des scans) : un couple (SIREN, IBAN) est « IBAN connu par l’historique » s’il est porté par au moins une facture (vue `factures`) :
+  - dont le scan qui PORTE cet IBAN est arrivé dans la base avant minuit (heure de Paris) du jour de mise en service (vue `v_factures_ibans_arrivee`, 080 : l’heure du premier scan qui porte l’IBAN, écrite par la base) ;
+  - qui n’a jamais eu d’autre IBAN ;
+  - datée d’avant ce jour, non refusée, avec une clé de contrôle correcte et un SIREN à 9 chiffres ;
+  - et si aucune facture **acceptée** de ce SIREN ne porte un autre IBAN sans porter celui-ci : « IBAN différent des factures acceptées » passe toujours devant (anomalie sur la facture, « à vérifier » dans la liste et la fiche).
+- **Pourquoi l’heure d’arrivée du scan** : la date écrite sur le PDF, un fraudeur l’écrit comme il veut ; l’heure d’arrivée, c’est la base qui l’écrit. Une facture antidatée envoyée après la mise en service ne devient jamais « connue ». Un second scan arrivé plus tard sur une vieille facture (même si le premier n’avait pas d’IBAN) non plus : c’est l’heure du scan qui porte l’IBAN qui compte, pas celle de la facture.
+- **IBAN masqué** (des X, par exemple sur un avis de prélèvement) : « IBAN masqué (prélèvement) », gris, sans alerte.
+- **Les alertes qui restent** : un IBAN nouveau ou différent arrivé après la mise en service (orange) ; le même IBAN chez deux SIREN (rouge) ; une clé de contrôle fausse ; un IBAN déclaré faux ; un IBAN différent des factures acceptées. Une vérification ou un « faux » humain l’emporte toujours sur la règle.
+- **Sans la vue 080** (base pas encore installée), ou si une lecture échoue : comportement d’avant, jamais plus de vert.
+- **Partout pareil** : liste et fiche des fournisseurs, export, pastilles et contrôle « IBAN et historique » des factures, et l’assistant (serveur MCP, `lire_facture_achat` et validation ; ses lectures passent par un point de sauvegarde : un échec ne gâche pas la transaction). L’assistant n’existe pas chez les clients de la plateforme (réservé aux maisons Cloud SQL) : rien à brancher dans `functions-plateforme/`.
+
 ## Ce qui n'est PAS fait
 
 Liste vivante : `.github/A-FAIRE.md` (parties « modules Achats »). En bref :
@@ -285,3 +301,12 @@ Le bloc s'appelait « À négocier chez ce fournisseur » et montrait un tableau
 5. « Négociations terminées » (avec les économies obtenues) et « Historique », repliés.
 
 Sans hausse à décider ni négociation, le bloc est replié et dit « aucune négociation ». La dépense du fournisseur sur la période est une ligne de « Détails ». Aucune lecture nouvelle dans la base hormis les noms courts, aucune écriture nouvelle. Affichage : `js/modules/achatscommun/negociation-fournisseur-vue.js`.
+
+## Limite du jour des factures lues par l'IA (11/12/2026)
+
+- Au plus **200 factures lues par l'IA par jour** (heure de Paris) et par espace, qu'elles arrivent par Courrier, par « + Facture » ou par l'assistant. Les factures lues par code (sans IA) ne comptent pas et continuent d'être lues.
+- Ce qui compte : chaque facture envoyée à l'IA dans la journée, une seule fois même réessayée, que la lecture ait réussi ou non (un essai arrêté par un 429 compte aussi). Ne comptent pas : les factures lues par code ou Factur-X, et celles qui attendent.
+- Limite atteinte : plus de lecture, aucune facture perdue, aucun essai consommé. L'écran des factures dit « En attente » et pourquoi. La lecture reprend seule le lendemain.
+- Un e-mail d'alerte par jour : le serveur écrit une ligne de journal, Cloud Monitoring envoie l'e-mail. L'alerte se crée une fois par maison avec `node scripts/maison/alerte-limite-lecture.js` (essai à blanc sans `--oui`).
+- Autre limite (gros import prévu) : champ `lectures_ia_par_jour` (nombre) de la fiche `reglages_maison/maison`, réglable par l'administrateur seul ; le retirer après l'import. Le plafond des dépôts à la main suit quand la limite est relevée (il reste 60 par heure et par personne).
+- Réponse « trop de demandes » (429) du service d'IA : le passage s'arrête, sans modèle de secours, et l'essai est rendu (repris 8 minutes plus tard, 5 fois au plus ; ensuite l'essai compte).

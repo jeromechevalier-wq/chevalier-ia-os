@@ -71,7 +71,7 @@ export function changementDansConfirmations(miennes, maintenant = new Date()) {
 const instantDe = (v) => { const t = v ? Date.parse(v) : NaN; return Number.isNaN(t) ? -Infinity : t; };
 const plusRecente = (a, b) => (instantDe(a) >= instantDe(b) ? a : b);
 /** Ordre des états, du plus risqué au moins risqué (lexique IBAN). */
-export const ORDRE_ETATS_IBAN = Object.freeze(['faux', 'suspect', 'a_verifier', 'ancien', 'verifie']);
+export const ORDRE_ETATS_IBAN = Object.freeze(['faux', 'suspect', 'a_verifier', 'ancien', 'masque', 'connu', 'verifie']); // 11/12/2026 : masqué, connu par l'historique
 const rangIban = (e) => { const i = ORDRE_ETATS_IBAN.indexOf(e); return i < 0 ? ORDRE_ETATS_IBAN.length : i; };
 
 /**
@@ -82,7 +82,7 @@ const rangIban = (e) => { const i = ORDRE_ETATS_IBAN.indexOf(e); return i < 0 ? 
  * vérifiable avec l'avertissement « facture refusée ») ; `fauxAilleurs` : en plus, il est déclaré faux pour un AUTRE SIREN (la base exige alors cet avertissement) ;
  * `nomAilleurs` : le nom du fournisseur pour qui il est déjà vérifié (seconde confirmation), d'après `nomsFournisseurs` ({ id, siren, nom } de la table), ou null.
  */
-export function ibansDuFournisseur(fo, { mesVerifs, mesFaux, mesFactures, toutesVerifs, tousFaux, toutesFactures, mesSaisis = [], nomsFournisseurs = [] }) {
+export function ibansDuFournisseur(fo, { mesVerifs, mesFaux, mesFactures, toutesVerifs, tousFaux, toutesFactures, mesSaisis = [], nomsFournisseurs = [], historique = null }) {
   const vus = new Map();
   const vu = (iban) => {
     const i = normaliserIban(iban);
@@ -110,7 +110,7 @@ export function ibansDuFournisseur(fo, { mesVerifs, mesFaux, mesFactures, toutes
     // l'état de la base est pris (etatAvecBase). Sans lui (033 pas installée, Supabase, panne), le calcul d'avant.
     const parLaBase = x.saisi && etatBaseConnu(x.saisies);
     const vuAilleurs = !parLaBase && (toutesFactures ?? []).some((f) => f.fournisseur_siren && fo.siren && f.fournisseur_siren !== fo.siren && normaliserIban(f.iban_normalise) === x.iban);
-    const calcule = etatIban({ iban: x.iban, siren: fo.siren, verifications: toutesVerifs, faux: tousFaux, vuAilleurs });
+    const calcule = etatIban({ iban: x.iban, siren: fo.siren, verifications: toutesVerifs, faux: tousFaux, vuAilleurs, historique }); // 11/12/2026 : historique de l'espace
     const e = parLaBase ? etatAvecBase(calcule, x.saisies) : calcule;
     const surRefusee = x.surRefusee && x.factureId === null; // A78
     return { iban: x.iban, etat: e.etat, code: e.code, raison: e.raison, vuLe: x.vuLe, verifieLe: e.verification?.confirme_le ?? null, declareLe: e.declaration?.declare_le ?? null,
@@ -135,7 +135,7 @@ export function adresseLueDeLAgence(id, factures) {
   return avec[0] ? avec[0].extraction.fournisseur.adresse.trim().replace(/\s*\n\s*/g, ', ') : null;
 }
 
-export function fournisseursDuVolet({ fournisseurs = [], agences = [], agencesLues = true, ibans = null, faux = [], factures = null, emailsLus = false, saisis = [], essais = null, nomsCourts = null }, maintenant = new Date()) {
+export function fournisseursDuVolet({ fournisseurs = [], agences = [], agencesLues = true, ibans = null, faux = [], factures = null, emailsLus = false, saisis = [], essais = null, nomsCourts = null, historique = null }, maintenant = new Date()) {
   return fournisseurs.map((fo) => {
     // A46 (29/11/2026) : une adresse appartient à une agence. `adresseLue` : l'adresse du fournisseur lue sur la facture la plus récente reliée à CETTE agence
     // (seules les factures dont l'analyse est lue la portent, c'est-à-dire celles à valider) ; null s'il n'y en a pas (la fiche n'écrit alors rien).
@@ -147,7 +147,7 @@ export function fournisseursDuVolet({ fournisseurs = [], agences = [], agencesLu
     const parDate = mesFactures ? [...mesFactures].sort((a, b) => String(b.date_facture ?? b.created_at ?? '').localeCompare(String(a.date_facture ?? a.created_at ?? ''))) : [];
     const ibansLus = mesIbans !== null && mesFaux !== null;
     const mesSaisis = (saisis ?? []).filter((x) => x.fournisseur_id === fo.id); // A48 : null (illisibles) = aucun
-    const liste = ibansLus ? ibansDuFournisseur({ siren: fo.siren ?? null }, { mesVerifs: mesIbans, mesFaux, mesFactures, toutesVerifs: ibans, tousFaux: faux, toutesFactures: factures, mesSaisis, nomsFournisseurs: fournisseurs }) : [];
+    const liste = ibansLus ? ibansDuFournisseur({ siren: fo.siren ?? null }, { mesVerifs: mesIbans, mesFaux, mesFactures, toutesVerifs: ibans, tousFaux: faux, toutesFactures: factures, mesSaisis, nomsFournisseurs: fournisseurs, historique }) : [];
     const verifies = liste.filter((x) => x.etat === 'verifie').sort((a, b) => instantDe(b.verifieLe) - instantDe(a.verifieLe));
     const montre = verifies[0] ?? [...liste].sort((a, b) => instantDe(b.vuLe) - instantDe(a.vuLe))[0] ?? null;
     return {
@@ -326,7 +326,8 @@ export function ibanDuBouton(fo, possibles = (cible) => possibilites(cible)) {
   if (!fo?.ibansLus) return null;
   const risques = (fo.ibans ?? []).filter((x) => aVerifier(x.etat));
   const utile = risques.find((x) => { const p = possibles(cibleIban(fo, x)); return p?.exact?.ok === true || p?.faux?.ok === true; });
-  return utile ?? risques[0] ?? null;
+  // 11/12/2026 : sans IBAN à risque, un IBAN connu par l'historique garde le bouton (une personne peut le vérifier ou le déclarer faux).
+  return utile ?? risques[0] ?? (fo.ibans ?? []).find((x) => x.etat === 'connu') ?? null;
 }
 /**
  * Réponse 1 de Jérôme (30/11/2026) : « L'IBAN est faux » sur un IBAN DÉJÀ VÉRIFIÉ reste possible depuis la fiche, une seule fois, dans le détail de la ligne IBAN :

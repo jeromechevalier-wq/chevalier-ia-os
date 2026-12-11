@@ -88,6 +88,9 @@ export const RPC_NAVIGATEUR = Object.freeze(['lister_favoris_os', 'basculer_favo
 export const LECTURES_NAVIGATEUR = Object.freeze([
   'articles_fournisseur', 'articles_reference', 'chantiers', 'etablissements_fournisseur', 'factures', 'fournisseurs',
   'fournisseurs_a_verifier', 'ibans_confirmes', 'ibans_faux', 'ibans_saisis', 'lignes_facture', 'mode_emploi_champs', 'mode_emploi_objets', 'rapprochements_articles',
+  // 11/12/2026 (IBAN connu par l'historique, migration 080) : pour chaque facture et chaque IBAN, l'heure d'arrivée du premier scan qui le porte (une vue, jamais la
+  // table des scans ; aucune donnée lue sur le PDF hors l'IBAN normalisé). Lue par achatscommun/ibans-faux.js (lireHistoriqueIban).
+  'v_factures_ibans_arrivee',
   'v_td_chantiers', 'v_td_factures', 'v_td_fournisseurs_agences', 'v_td_fournisseurs_factures', 'v_td_fournisseurs_fiches',
   'v_td_prix_evolution', 'v_td_prix_lignes', 'v_td_prix_ponts',
   'v_ibans_saisis_etat', // A71 (033) : l'état d'un IBAN saisi à la main, calculé par la base (« suspect » et sa raison)
@@ -133,6 +136,12 @@ export const LECTURES_NAVIGATEUR = Object.freeze([
   'v_courrier', 'v_courrier_compteurs', 'v_courrier_regles_etat', 'v_courrier_bandeau', 'v_courrier_etiquettes', 'v_courrier_sans_piece_mois',
   // 071 : les pièces laissées à valider parce que leur expéditeur n'est pas encore autorisé. Pas pour l'assistant.
   'v_courrier_expediteurs_inconnus',
+  // 074 et 075 (M16) : toutes les lignes d'une facture (valeurs corrigées et lues), l'historique des corrections et son total par mois, les doublons possibles,
+  // le SIREN et le SIRET affichés avec le nombre de corrections, et les corrections de lignes en vigueur (le lot à annuler : écran seulement).
+  // Ouvertes AVANT l'écran qui les lira. La table lignes_facture_corrigees n'est jamais lue en direct.
+  'lignes_facture_detail', 'v_corrections_facture', 'v_corrections_du_mois', 'v_factures_doublons_possibles', 'v_factures_corrections_etat', 'v_lignes_corrections_en_vigueur',
+  // 078 (fiche fournisseur, N1) : les contacts actifs d'un fournisseur, principal d'abord. Ouverte AVANT l'écran qui la lira (N3). La table contacts_fournisseur n'est jamais lue en direct.
+  'v_contacts_fournisseur',
 ]);
 /**
  * Tables que l'ASSISTANT (serveur MCP d'une maison) peut lire : sous-ensemble strict de LECTURES_NAVIGATEUR (verrouillé par un test). Jamais : tickets, favoris, journal.
@@ -144,6 +153,8 @@ export const LECTURES_NAVIGATEUR = Object.freeze([
 // 043 (idée 13) : v_hausses_etat, et articles_fournisseur (désignation, référence, unité, fournisseur de l'article), pour l'outil
 // lister_hausses_achat (montrer le prix, la variation et le fournisseur avant de décider).
 export const LECTURES_ASSISTANT = Object.freeze(['factures', 'chantiers', 'etablissements_fournisseur', 'fournisseurs', 'lignes_facture', 'ibans_confirmes', 'ibans_faux', 'mode_emploi_objets', 'mode_emploi_champs',
+  // 11/12/2026 (080) : l'heure d'arrivée des IBAN des factures, pour le contrôle « IBAN et historique » (IBAN connu par l'historique), seulement le fournisseur de la facture lue.
+  'v_factures_ibans_arrivee',
   'v_factures_test', 'v_hausses_etat', 'articles_fournisseur',
   // 044 : la période de l'espace (l'assistant la dit, ne la règle pas) et le surcoût par rapport au moins cher du groupe.
   'v_reglages_achats', 'v_hausses_cartes',
@@ -161,7 +172,11 @@ export const LECTURES_ASSISTANT = Object.freeze(['factures', 'chantiers', 'etabl
   // Pas le compteur, ni l'historique complet, ni v_prix_reference seule.
   'v_lignes_prix_reference',
   // 056 (Courrier, PR 3) : les pièces et leur proposition (lister_courrier, lire_courrier) et les règles avec leur bilan (lire_regles_courrier). Jamais une table courrier_*.
-  'v_courrier', 'v_courrier_regles_etat', 'v_journal_negociation']);
+  'v_courrier', 'v_courrier_regles_etat', 'v_journal_negociation',
+  // 074 et 075 (M16) : lire_facture_achat (valeurs corrigées, valeurs lues, SIREN affiché), le repère « corrigée » de lister_factures_achat et lire_corrections_achat.
+  'lignes_facture_detail', 'v_corrections_facture', 'v_corrections_du_mois', 'v_factures_doublons_possibles', 'v_factures_corrections_etat',
+  // 078 : les contacts d'un fournisseur (lister_contacts_fournisseur_achat).
+  'v_contacts_fournisseur']);
 /** La seule fonction de la base que l'assistant appelle : un ticket neuf à usage unique pour UN appel à n8n (toute écriture passe par n8n). */
 export const RPC_ASSISTANT = Object.freeze(['demander_ticket_n8n']);
 /** Fonctions d'installation de la base : jamais par la porte, même pour n8n. */
@@ -189,7 +204,9 @@ export const RPC_INTERDITES_N8N = Object.freeze(['poser_socle', 'poser_reflet', 
   // 059 : une préférence est celle d'une personne devant son écran ; n8n n'a pas de personne (refus AVANT d'ouvrir la base ; la base refuse aussi : app.par_ou = 'ecran' seulement).
   'lister_preferences_personnes', 'enregistrer_preference_personne', 'retirer_preference_personne',
   'regler_periode_achats', // 044 : la période des Achats, réglée depuis l'écran seulement (la base refait le contrôle : app.par_ou = 'ecran')
-  'regler_lecture_factures_moteur']); // 058 : le moteur de lecture des factures, réglé par Jérôme seul depuis l'écran (le serveur contrôle l'identité)
+  'corriger_champ', 'corriger_ligne', 'ajouter_ligne', 'revenir_valeur_lue', 'lignes_semblables', // 074 et 075 (M16) : corriger ce qui a été lu, une personne seulement
+  'regler_lecture_factures_moteur', // 058 : le moteur de lecture des factures, réglé par Jérôme seul depuis l'écran (le serveur contrôle l'identité)
+  'ajouter_contact_fournisseur', 'modifier_contact_fournisseur', 'retirer_contact_fournisseur', 'remettre_contact_fournisseur']); // 078 : les contacts d'un fournisseur, gestes d'une personne
 /**
  * A1 (29/11/2026) : la voie de n8n FERMÉE. La marque est une fonction de la base (porte_n8n_fermee, créée par fermer_voie_n8n() de 023, retirée par
  * rouvrir_voie_n8n()) : la porte la voit dans le catalogue du rôle de n8n (cache de 5 minutes au plus). Avec la marque, n8n n'a plus que ces listes FERMÉES.
@@ -200,7 +217,9 @@ export const RPC_PERMISES_N8N = Object.freeze(['consommer_ticket_porte', 'rempla
 export const TABLES_ECRITES_PAR_N8N = Object.freeze(['factures', 'n8n_executions', 'couts_ia', 'courriels_recus', 'openrouter_cles_releves']);
 /** Colonnes de décision d'une facture : jamais écrites par n8n une fois la voie fermée (POST : `statut` permis seulement s'il vaut a_valider, l'ajout l'envoie). */
 export const COLONNES_FACTURE_FERMEES_N8N = Object.freeze(['statut', 'decide_par', 'decide_par_id', 'date_decision', 'motif_refus', 'motif_acceptation',
-  'alertes_a_la_decision', 'acceptee_malgre_alerte', 'archivee_le', 'archivee_par', 'chantier_id', 'etablissement_id', 'fournisseur_id']);
+  'alertes_a_la_decision', 'acceptee_malgre_alerte', 'archivee_le', 'archivee_par', 'chantier_id', 'etablissement_id', 'fournisseur_id',
+  // 074 (M16) : ce que la correction à la main affiche en plus (vue v_factures_corrections_etat ; fermé ici aussi, au cas où la vue factures les porterait un jour).
+  'fournisseur_siren_affiche', 'fournisseur_siret_affiche', 'nb_corrections_en_vigueur', 'lecture_corrigee']);
 const REFUS_FONCTION = () => new ErreurPorte(403, 'fonction_refusee', 'Fonction refusée.');
 const REFUS_ECRITURE = () => new ErreurPorte(403, 'ecriture_refusee', 'Écriture directe refusée : passe par l\'action prévue.');
 /** Voie n8n fermée : la fonction appelée doit être dans RPC_PERMISES_N8N (lève sinon). Sans la marque dans le catalogue : rien n'est contrôlé de plus. */

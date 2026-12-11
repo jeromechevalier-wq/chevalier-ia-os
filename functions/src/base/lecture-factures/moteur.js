@@ -30,8 +30,8 @@ const EXTRA_PRINCIPAL = Object.freeze({ reasoning: { effort: 'low' }, max_tokens
 const EXTRA_SECOURS = Object.freeze({ reasoning: { effort: 'low' }, max_tokens: JETONS_SORTIE_MAX, temperature: undefined });
 export const ERREUR_RELEVE = 'Relevé de factures, pas une facture : rien à saisir.';
 export const ERREUR_REPONSE_COUPEE = 'Lecture impossible : la réponse de l\'IA est coupée (facture trop longue).';
-/** Refus de la clé ou du solde : un second modèle serait refusé de la même façon. */
-const STATUTS_SANS_SECOURS = new Set([401, 402]);
+/** Refus de la clé ou du solde : un second modèle serait refusé de la même façon. 429 (trop de demandes) : on s'arrête et on réessaie plus tard, sans payer le secours. */
+const STATUTS_SANS_SECOURS = new Set([401, 402, 429]);
 /** Écart d'arrondi accepté dans les comptes : 5 centimes. */
 export const TOLERANCE_EUROS = 0.05;
 
@@ -111,11 +111,18 @@ export function destinataireSur(v) {
   return { nom: texteSur(d.nom, 200), adresse: texteSur(d.adresse, 300), siren, siret };
 }
 const FORMES_JURIDIQUES = new Set(['sas', 'sasu', 'sarl', 'eurl', 'sa', 'sci', 'snc', 'scop', 'selarl', 'earl', 'gaec', 'ei', 'eirl', 'scea', 'sca', 'scm', 'sccv', 'sel', 'selas', 'association']);
-/** Le même nom d'entreprise : accents, majuscules et ponctuation ignorés ; la forme juridique ne compte que si les deux noms en portent une différente. Jamais « à peu près » : un nom qui en contient un autre reste différent. */
-function memeNom(a, b, exact = false) {
+/**
+ * Le même nom d'entreprise : accents, majuscules, ponctuation et espaces ignorés (« Scop/Nom04 » = « NOM 04 ») ; forme juridique retirée en tête et en fin
+ * (même règle que `nomEssentiel` de js/modules/achatsfactures/controles.js, à garder alignés) ; elle ne compte que si les deux noms en portent une différente.
+ * Jamais « à peu près » : un nom qui en contient un autre reste différent.
+ */
+export function memeNom(a, b, exact = false) {
   const couper = (n) => {
     const mots = normaliserTexte(String(n ?? '').replace(/\./g, '')).split(' ').filter(Boolean);
-    return { nom: mots.filter((m) => !FORMES_JURIDIQUES.has(m)).join(' '), forme: mots.filter((m) => FORMES_JURIDIQUES.has(m)).join(' ') };
+    let [debut, fin] = [0, mots.length];
+    while (debut < fin && FORMES_JURIDIQUES.has(mots[debut])) debut++;
+    while (fin > debut && FORMES_JURIDIQUES.has(mots[fin - 1])) fin--;
+    return { nom: mots.slice(debut, fin).join(''), forme: [...mots.slice(0, debut), ...mots.slice(fin)].join(' ') };
   };
   const x = couper(a); const y = couper(b);
   return x.nom !== '' && x.nom === y.nom && (x.forme === y.forme || (!exact && (!x.forme || !y.forme)));
@@ -410,7 +417,8 @@ async function lireParCode({ regle, tri, commun, modele, espace, avertissements 
           secours = secours || r.secours;
           if (r.json && r.json !== COUPEE && juger(r.json)) { forme = mettreEnForme(avecFournisseur(r.json), { typeAvoir: d.avoir, espace }); lecture = 'ia'; }
         } catch (e) {
-          if (!(e instanceof ErreurIaTransitoire)) throw e;   // tout échec de l'IA (clé et crédit refusés compris) : la lecture par code reste, avec son alerte
+          // Tout échec de l'IA (clé et crédit refusés compris) : la lecture par code reste, avec son alerte. Sauf 429 : la facture attend et sera relue.
+          if (!(e instanceof ErreurIaTransitoire) || e.statut === 429) throw e;
         }
       }
       if (forme.scan.montant_ht !== null && lignesFausses(forme.lignes, forme.scan.montant_ht)) propres.push('somme_lignes_differente_ht');

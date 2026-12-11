@@ -6,12 +6,15 @@ import { LIMITE_HISTORIQUE, LIMITE_IBAN_AILLEURS } from './pastilles.js';
 import { attendreNomsCourts } from '../achatscommun/noms-courts.js';
 import { colonnesIbans, lireIbansFaux, TABLE_IBANS, TABLE_FACTURES, TABLE_CHANTIERS, TABLE_AGENCES } from './donnees.js';
 import { corpsCreationAgence } from './agences.js';
+import { marquerAttenteLecture } from './logique.js';
 import { corpsCreationChantier } from './logique-appli.js';
 import { lireEssais, lireFacturesTest } from '../achatscommun/essai.js';
 import { corpsLiaison, corpsRouverture, construireCorps, corpsChangementChantier } from './decision.js';
 import { estBaseSupabase } from '../achatscommun/ibans-faux.js';
+import { lireHistoriqueIban } from '../achatscommun/ibans-faux.js';
 import { lireDepassementsFacture, lireDiscussionsArticles, lireDiscussionsFacture, lireNegociationsDecisions, geste, noterSuivi as noterSuiviGeste } from '../achatscommun/a-negocier-donnees.js';
 import { lireLettresFournisseurs } from '../achatscommun/negociation-fournisseur-donnees.js';
+import { lireEtatCorrection, lireCorrections, factureAffichee } from './corrections-donnees.js';
 
 export const COLONNES_FACTURE_EXAMINER = ['id', 'chantier_id', 'fournisseur', 'numero', 'date_facture', 'montant_ht', 'montant_tva', 'montant_ttc', 'statut', 'motif_refus', 'date_decision', 'decide_par',
   'fichier_path', 'created_at', 'extraction', 'extraction_erreur', 'alertes_a_la_decision', 'acceptee_malgre_alerte', 'motif_acceptation', 'fournisseur_siren', 'numero_normalise',
@@ -36,14 +39,19 @@ export function creerDonneesExaminer({ client, actions }) {
   /** Une facture par son identifiant (null si introuvable), avec le nom de son chantier (jointure refaite ici). Lève une erreur si la lecture échoue. */
   async function lireFacture(id) {
     const c = valeur(client);
+    // M16 : l'état des corrections part en même temps ; un SIREN ou un SIRET saisi à la main remplace la lecture (contrôles, IBAN, agence proposée).
+    const etatCorrection = lireEtatCorrection(c, id);
     const r = await c.lire(TABLE_FACTURES, { colonnes: COLONNES_FACTURE_EXAMINER, filtres: [['id', 'eq', id]], tri: ['id'] });
-    const f = r.lignes[0];
-    if (!f) return null;
+    if (!r.lignes[0]) return null;
+    const correction = await etatCorrection;
+    const f = factureAffichee(r.lignes[0], correction);
     let chantiers = null;
     if (f.chantier_id) {
       try { const ch = await c.lire(TABLE_CHANTIERS, { colonnes: ['id', 'nom'], filtres: [['id', 'eq', f.chantier_id]], tri: ['id'] }); chantiers = ch.lignes[0] ? { nom: ch.lignes[0].nom } : null; } catch { chantiers = null; }
     }
-    return { ...f, archivee_le: f.archivee_le ?? null, chantiers };
+    const { liste: [lue] } = await marquerAttenteLecture([{ ...f, archivee_le: f.archivee_le ?? null, chantiers }], actions);
+    // Non énumérable : la facture garde la même forme qu'avant pour tous ses autres lecteurs.
+    return Object.defineProperty(lue, 'etatCorrection', { value: correction, writable: true });
   }
 
   /** Autres factures du même fournisseur (même SIREN). Renvoie null si la liste est incomplète (limite atteinte) ; lève une erreur si la lecture échoue (l'appelant passe alors null aux contrôles). */
@@ -89,6 +97,19 @@ export function creerDonneesExaminer({ client, actions }) {
     return r.lignes;
   }
 
+  /** M16 : lignes détaillées, historique, doublons et suivis en cours d'une facture (voir corrections-donnees.js). Ne lève jamais. */
+  const lireCorrectionsFacture = (f) => lireCorrections(valeur(client), f.id, f.etatCorrection ?? { disponible: 'absente', fiche: null });
+  /** M16 : les gestes de la correction à la main, tous par la porte (la personne et le « par où » sont posés par le serveur). `lignes_semblables` ne fait que compter. */
+  const corriger = (nom, corps) => valeur(actions).appelerActionMetier(nom, corps);
+  const gestesDeCorrection = () => ({
+    corrigerChamp: (factureId, champ, v) => corriger('corriger_champ', { facture_id: factureId, champ, valeur: v }),
+    corrigerLigne: (ligneId, champ, v, memeCode = false) => corriger('corriger_ligne', { ligne_id: ligneId, champ, valeur: v, ...(memeCode ? { appliquer_meme_code: true } : {}) }),
+    ajouterLigne: (factureId) => corriger('ajouter_ligne', { facture_id: factureId }),
+    revenirChamp: (factureId, champ, ligneId = null) => corriger('revenir_valeur_lue', { facture_id: factureId, champ, ...(ligneId ? { ligne_id: ligneId } : {}) }),
+    revenirLot: (factureId, lotId) => corriger('revenir_valeur_lue', { facture_id: factureId, lot_id: lotId }),
+    lignesSemblables: (ligneId) => corriger('lignes_semblables', { ligne_id: ligneId }),
+  });
+
   /** Agence et chantier d'avant la dernière réouverture (068), ou null (jamais rouverte). Lève une erreur si la vue est absente ou illisible : l'écran garde alors son comportement ordinaire. */
   async function lireReprise(factureId) {
     const r = await valeur(client).lire(VUE_REPRISE, { colonnes: COLONNES_REPRISE, filtres: [['facture_id', 'eq', factureId]], tri: ['facture_id'] });
@@ -109,6 +130,8 @@ export function creerDonneesExaminer({ client, actions }) {
 
   /** A41 : les fournisseurs d'essai ({ ids, sirens }), ou null (aucun connu : contrôle SIRET normal). */
   const listerEssais = () => lireEssais(valeur(client));
+  /** 11/12/2026 : ce couple (SIREN, IBAN) est-il connu par l'historique ? L'historique de CE couple seulement (achatscommun/ibans-faux.js), ou null (comme avant). */
+  const lireHistorique = (siren, iban) => lireHistoriqueIban(valeur(client), undefined, { siren, iban });
   /** A64 : la facture est-elle une facture de test ? Map (vide si non) lue dans v_factures_test, ou null (036 pas installée, Supabase, échec : on ne sait pas). */
   const lireTestFacture = (id) => lireFacturesTest(valeur(client), id);
 
@@ -141,6 +164,6 @@ export function creerDonneesExaminer({ client, actions }) {
   // La note seule (053) : sa propre phrase quand la base ne l'a pas (celle de `geste` parle d'accepter le nouveau prix : fausse ici).
   const noterSuivi = (corps) => noterSuiviGeste(corps, valeur(actions));
 
-  return { lireFacture, listerMemeFournisseur, listerMemeIbanAilleurs, listerChantiers, listerAgences, lireNomsCourts, listerLignes, lireReprise, listerIbansConfirmes, listerIbansFaux, listerEssais, lireTestFacture, lienPdf, decider, creerAgence, creerChantier, archiver, desarchiver, rouvrir, relier,
-    changerChantier, estSupabase, lireDepassements, lireDiscussions, lireDiscussionsDeFacture, lireNegociations, lireLettres, mettreANegocier, accepterPrix, noterResultat, noterSuivi };
+  return { lireFacture, listerMemeFournisseur, listerMemeIbanAilleurs, listerChantiers, listerAgences, lireNomsCourts, listerLignes, lireReprise, listerIbansConfirmes, listerIbansFaux, listerEssais, lireHistorique, lireTestFacture, lienPdf, decider, creerAgence, creerChantier, archiver, desarchiver, rouvrir, relier,
+    changerChantier, estSupabase, lireCorrectionsFacture, gestesDeCorrection, lireDepassements, lireDiscussions, lireDiscussionsDeFacture, lireNegociations, lireLettres, mettreANegocier, accepterPrix, noterResultat, noterSuivi };
 }

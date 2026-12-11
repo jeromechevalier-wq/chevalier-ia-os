@@ -12,7 +12,7 @@ import { OUTILS_ACHATS } from './mcp/outils/achats.js';
 import { OUTILS_COURRIER } from './mcp/outils/courrier.js';
 import { OUTILS_DEVISBASE } from './mcp/outils/devis-base.js';
 import { adresseFonction, adresseSite, compteDeService, projetCourant } from './securite/maison.js';
-import { texteDe, comptesAutorises, emailDans } from './securite/reglages-maison.js';
+import { texteDe, comptesAutorises, emailDans, lireReglagesMaison } from './securite/reglages-maison.js';
 import { creerAccesFirestore } from './coeur/donnees.js';
 import { creerMagasin } from './securite/jetons.js';
 import { creerLimiteur } from './securite/limites.js';
@@ -49,7 +49,7 @@ import { creerVillageOr } from './coeur/village-or.js';
 import { creerVerificateurAchat } from './base/village-achats.js';
 import { creerDevisBase } from './base/devis-base.js';
 import { creerAppelDevisBase, ligneDeJournalDevisBase } from './devisbase-appel.js';
-import { lireReglageDevisEcran, lireIdentiteAchats } from './coeur/config.js';
+import { lireReglageDevisEcran, lireIdentiteAchats, lireMiseEnServiceAchats } from './coeur/config.js';
 import { onDocumentUpdated } from 'firebase-functions/v2/firestore';
 import { creerAppelDevisPdf, creerAppelDevisPdfLien, ligneDeJournalDevisPdf } from './devis/pdf-appel.js';
 import { creerDeclencheurPdf } from './devis/pdf-declencheur.js';
@@ -232,6 +232,8 @@ const serviceCourrierPorte = creerServiceCourrierActions({
 // de la porte doit en être membre : geste de la procédure de la 058). Modèles (décision du 07/12/2026) : DeepSeek Flash, Claude Haiku en secours et pour les scans.
 // Elle ne sert que la maison qui a la base ET son secret de clé. La clé OpenRouter est lue À L'EXÉCUTION dans le secret `<ESPACE>_OPENROUTER_ACHATS` (jamais defineSecret).
 // Réservé au CRM de Jérôme (pas de Cloud SQL ailleurs), comme basePorte (RESERVEES_JEROME, .github/A-FAIRE.md).
+// Limite des factures lues par l'IA par jour (base/lecture-limite.js) : 200, sauf champ `lectures_ia_par_jour` de reglages_maison/maison.
+const lireLimiteLecturesIa = async () => (await lireReglagesMaison()).lectures_ia_par_jour;
 const serviceLecturePorte = creerServiceLecture({
   lireConfiguration: creerLecteurConfiguration({ lireSecret: lecteurSecretsPorte }),
   ouvrirConnexion: ouvreurPorte,
@@ -240,6 +242,7 @@ const serviceLecturePorte = creerServiceLecture({
   lireIdentite: () => lireIdentiteAchats(donnees),
   chercherEntreprise: creerChercheurEntreprise({ origine: 'lecture' }), // contrôle « SIRET du fournisseur » : l'annuaire officiel, rangé avec la lecture
   comptesRelecture: COMPTES_BASE, // « relire: true » (base/relecture-facture.js, migration 070) : le compte de Jérôme seul, par l'écran
+  lireLimiteJour: lireLimiteLecturesIa,
   journal: (e) => process.stdout.write(`${ligneDeJournalLecture(e)}\n`),
 });
 // Routine : TOUTES LES 2 MINUTES (07/12/2026 : « + Facture » passe par elle, elle ne coûte qu'une requête quand il n'y a rien ; « toutes les heures » avant), au plus 30 factures (10 en même temps, d'où 2 Gio) par passage, les plus anciennes d'abord. Sans base, sans les tables de la 058, sans modèle choisi ou sans facture à lire : elle finit sans erreur
@@ -294,6 +297,7 @@ export const basePorte = onRequest(
     serviceLecture: serviceLecturePorte,
     // « + Facture » (07/12/2026) : base/ajout-facture.js ; écran seulement. Réservé à la maison qui a la base, comme basePorte.
     serviceAjout: creerServiceAjout({
+      lireLimiteJour: lireLimiteLecturesIa,
       lireConfiguration: creerLecteurConfiguration({ lireSecret: lecteurSecretsPorte }),
       ouvrirConnexion: ouvreurPorte,
       stockage: creerStockageGcs(),
@@ -345,8 +349,10 @@ const assistantAchats = creerAssistantAchats({
   },
   lireAdresseN8n: () => texteDe('n8n_url'),
   lireIdentite: () => lireIdentiteAchats(donnees),
+  lireMiseEnService: () => lireMiseEnServiceAchats(donnees), // 11/12/2026 : IBAN connu par l'historique (lecture seule, coeur/config.js)
   stockage: creerStockageGcs(), // ajout direct d'une facture par notre code (base/ajout-facture.js)
   lireSecret: lecteurSecretsPorte,
+  lireLimiteJour: lireLimiteLecturesIa,
   journal: (e) => process.stdout.write(`${JSON.stringify({ evenement: 'achats_assistant', action: e?.action, statut: e?.statut, code: e?.code })}\n`),
 });
 

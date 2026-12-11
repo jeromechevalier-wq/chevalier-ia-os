@@ -6,13 +6,16 @@
 // Écart avec l'appli d'origine : elle lisait les factures AVEC leurs jointures (`chantiers(nom)`, `etablissements_fournisseur(siret)`) ; le client de la base ne lit que des colonnes nommées
 // d'une seule table : les chantiers et les agences sont lus à part, puis rattachés ici (même résultat : `f.chantiers = { nom }`, `f.etablissements_fournisseur = { siret }`).
 // De même, « combien de lignes par facture à valider » se lit sur `lignes_facture` filtrée par identifiants (par paquets), sans la jointure `factures!inner(statut)`.
+import { avecSirenAffiche } from './controles.js';
 import { favorisDeReponse } from './favoris.js';
 import { vueParId, filtresBaseDeLaVue, appliquerVue } from './vues.js';
 import { MAXIMUM_FACTURES } from './pastilles.js';
 import { avecTypeRetrait, lireIbansFaux } from '../achatscommun/ibans-faux.js';
+import { lireHistoriqueIban } from '../achatscommun/ibans-faux.js';
 import { lireEssais, lireFacturesTest } from '../achatscommun/essai.js';
 import { attendreNomsCourts, nomFournisseurParSiren, nomFournisseurParAgence } from '../achatscommun/noms-courts.js';
 import { factureDeFournisseurEssai } from './controles.js';
+import { marquerAttenteLecture } from './logique.js';
 
 export const TABLE_FACTURES = 'factures';
 /** Colonnes légères de la liste : pas le texte brut du PDF ni l'analyse (`extraction`, lourde : lue à part, seulement pour les factures « à valider »). */
@@ -125,20 +128,25 @@ export function creerDonnees({ client, actions }) {
     try { const fo = await c.lire(TABLE_FICHES_FOURNISSEURS, { colonnes: COLONNES_FICHES_FOURNISSEURS, tri: ['id'] }); fiches = fo.tronque ? [] : fo.lignes; fichesLues = !fo.tronque; } catch { fiches = []; }
     const complete = !lue.tronque && lue.lignes.length < MAXIMUM_FACTURES;
     const nomsCourts = await attendreNomsCourts(c); // 062 : jamais d'exception ; vrais noms si illisible ou trop lent
-    const liste = rattacher(lue.lignes, chantiers.lignes, agences, fiches, nomsCourts);
+    const { liste, limite: limiteLecture } = await marquerAttenteLecture(rattacher(lue.lignes, chantiers.lignes, agences, fiches, nomsCourts), actions);
     const message = [lue.message, chantiers.message].filter(Boolean).join(' ');
     const tests = await lireFacturesTest(c);
     const essais = tests ? null : await lireEssais(c);
     const testsLus = tests !== null;
+    // M16 : les SIREN saisis à la main (liste vide si la base ne connaît pas la correction à la main).
+    // Chargé à la demande : rien de plus au démarrage de l'application. Échec de chargement : la liste reste, avec la lecture d'origine.
+    const sirens = await import('./corrections-sirens.js').then((m) => m.lireSirensCorriges(c)).catch(() => new Map());
     // Analyses : seulement les factures à valider ; lecture incomplète ou en échec = liste sans analyses (jamais de contrôle sans l'analyse).
     try {
       const a = await c.lire(TABLE_FACTURES, { colonnes: COLONNES_ANALYSES, filtres: [['statut', 'eq', 'a_valider']], tri: ['id'] });
       if (a.tronque) throw new Error('Lecture des analyses incomplète');
       const par = {};
       for (const l of a.lignes) par[l.id] = l.extraction;
-      return { liste: marquerTests(fusionnerExtractions(liste, par), tests, essais), complete, analysesLues: true, testsLus, message, fichesLues: fichesLues && agencesLues };
+      // M16 : un SIREN ou un SIRET saisi à la main remplace la lecture, comme sur la fiche (pastilles de contrôle, agence proposée).
+      const corrigee = fusionnerExtractions(liste, par).map((f) => (sirens.has(f.id) ? avecSirenAffiche(f, sirens.get(f.id)) : f));
+      return { liste: marquerTests(corrigee, tests, essais), complete, analysesLues: true, testsLus, message, fichesLues: fichesLues && agencesLues, limiteLecture };
     } catch {
-      return { liste: marquerTests(liste, tests, essais), complete, analysesLues: false, testsLus, message, fichesLues: fichesLues && agencesLues };
+      return { liste: marquerTests(liste, tests, essais), complete, analysesLues: false, testsLus, message, fichesLues: fichesLues && agencesLues, limiteLecture };
     }
   }
 
@@ -173,6 +181,8 @@ export function creerDonnees({ client, actions }) {
 
   /** A41 : les fournisseurs d'essai ({ ids, sirens }), ou null (027 pas installée, Supabase, lecture en échec : aucun). */
   const chargerEssais = () => lireEssais(valeur(client));
+  /** 11/12/2026 : les IBAN connus par l'historique de l'espace (achatscommun/ibans-faux.js), ou null (pas de mise en service réglée, ou illisible : comme avant). */
+  const chargerHistoriqueIban = () => lireHistoriqueIban(valeur(client));
 
   /** Favoris (chantier, entreprise) de la personne connectée. */
   async function chargerFavoris() {
@@ -222,5 +232,5 @@ export function creerDonnees({ client, actions }) {
     return { ids: appliquerVue(r.lignes, vueParId('a-controler')).map((f) => f.id), complete: !r.tronque };
   }
 
-  return { listerAValider, chargerFactures, chargerNombreLignes, chargerIbansConfirmes, chargerIbansFaux, chargerEssais, chargerFavoris, basculerFavori, compterFacturesAValider, lireFicheAjoutee, archiver, desarchiver, marquerTest };
+  return { listerAValider, chargerFactures, chargerNombreLignes, chargerIbansConfirmes, chargerIbansFaux, chargerEssais, chargerHistoriqueIban, chargerFavoris, basculerFavori, compterFacturesAValider, lireFicheAjoutee, archiver, desarchiver, marquerTest };
 }

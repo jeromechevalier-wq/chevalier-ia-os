@@ -36,8 +36,9 @@ export const ibanLisible = (iban) => (normaliserIban(iban) ?? String(iban ?? '')
 
 // ------------------------------------------------------------------ les états (mots du lexique)
 
-/** Les cinq états, du plus risqué au moins risqué : c'est l'ordre du tri et celui qui choisit la pastille d'un fournisseur (son IBAN le plus à risque). */
-export const ETATS_FOURNISSEUR = Object.freeze(['faux', 'suspect', 'a_verifier', 'ancien', 'verifie']);
+/** Les états, du plus risqué au moins risqué : c'est l'ordre du tri et celui qui choisit la pastille d'un fournisseur (son IBAN le plus à risque).
+ *  11/12/2026 : « IBAN masqué (prélèvement) » et « IBAN connu par l'historique » (sans alerte), entre « Ancien IBAN » et « IBAN vérifié ». */
+export const ETATS_FOURNISSEUR = Object.freeze(['faux', 'suspect', 'a_verifier', 'ancien', 'masque', 'connu', 'verifie']);
 export const LIBELLE_ETAT_FOURNISSEUR = Object.freeze(Object.fromEntries(ETATS_FOURNISSEUR.map((e) => [e, ETATS_IBAN[e].mot])));
 const RANG = Object.fromEntries(ETATS_FOURNISSEUR.map((e, i) => [e, i]));
 export const rangEtat = (e) => RANG[e] ?? ETATS_FOURNISSEUR.length;
@@ -59,8 +60,9 @@ const cleCouple = (fournisseurId, iban) => `${fournisseurId}|${normaliserIban(ib
  * `verifications` : TOUTES les vérifications lues (celles des autres fournisseurs servent à dire « vérifié pour un autre fournisseur »). `faux` : les IBAN déclarés faux.
  * A78 (037) : `surRefusee` (la vue dit `vu_seulement_sur_refusee` et aucune facture à vérifier n'existe pour ce couple), `fauxAilleurs` (en plus, déclaré faux pour un
  * AUTRE SIREN) et `nomAilleurs` (le nom du fournisseur pour qui il est déjà vérifié, ou null) : la fenêtre en tire ses avertissements.
+ * `historique` (11/12/2026) : l'historique de l'espace (achatscommun/ibans-faux.js) ; null = pas de mise en service réglée ou lecture impossible (comme avant).
  */
-export function lignesIban(file, verifications, faux = [], saisis = []) {
+export function lignesIban(file, verifications, faux = [], saisis = [], historique = null) {
   const couples = new Map();
   const ajouter = (fournisseurId, siren, nom, iban) => {
     const k = cleCouple(fournisseurId, iban);
@@ -106,7 +108,7 @@ export function lignesIban(file, verifications, faux = [], saisis = []) {
     if (c.saisi && c.nbFactures === null && !etatBaseConnu(c.saisies) && [...(sirensParIban.get(c.iban) ?? [])].some((s) => s && s !== c.siren)) c.vuAilleurs = true;
   }
   return [...couples.values()].map(({ vuAilleurs, saisies, refusee, ...c }) => {
-    const calcule = etatIban({ iban: c.iban, siren: c.siren, verifications, faux, vuAilleurs });
+    const calcule = etatIban({ iban: c.iban, siren: c.siren, verifications, faux, vuAilleurs, historique });
     const e = c.saisi && etatBaseConnu(saisies) ? etatAvecBase(calcule, saisies) : calcule;
     const surRefusee = refusee && !c.factureId; // A78
     return { ...c, etat: e.etat, code: e.code, raison: e.raison, verifieLe: e.verification?.confirme_le ?? null, verificationId: e.verification?.id ?? null,

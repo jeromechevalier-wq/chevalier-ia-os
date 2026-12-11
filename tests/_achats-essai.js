@@ -186,6 +186,11 @@ function filtrer(lignes, where, valeurs) {
     else if ((x = t.match(/^"(\w+)" = any\(\$(\d+)\)$/))) f = (l) => valeurs[x[2] - 1].includes(String(l[x[1]]));
     else if ((x = t.match(/^"(\w+)"::text ilike \$(\d+)$/))) { const re = regexLike(valeurs[x[2] - 1]); f = (l) => re.test(String(l[x[1]] ?? '')); }
     else if ((x = t.match(/^"(\w+)" (=|<>) \$(\d+)$/))) f = (l) => (String(l[x[1]]) === String(valeurs[x[3] - 1])) === (x[2] === '=');
+    // 11/12/2026 (IBAN connu par l'historique) : comparaisons de dates ISO (même format partout : l'ordre des textes est celui des dates)
+    else if ((x = t.match(/^"(\w+)" (<|<=|>|>=) \$(\d+)$/))) {
+      const v = String(valeurs[x[3] - 1]);
+      f = (l) => { const a = l[x[1]]; if (a === null || a === undefined) return false; const s = String(a); return x[2] === '<' ? s < v : x[2] === '<=' ? s <= v : x[2] === '>' ? s > v : s >= v; };
+    }
     else throw new Error(`condition non comprise par le faux pg : ${t}`);
     return neg ? (l) => !f(l) : f;
   });
@@ -209,7 +214,7 @@ export function fausseBase({ donnees = donneesDeBase(), panne = null, ticket = n
       if (sql === SQL_CATALOGUE_RELATIONS) return { rows: relations };
       if (sql === SQL_CATALOGUE_FONCTIONS) return { rows: fonctions }; // `fonctions` : un catalogue plus petit = une base à laquelle une migration (052) manque
       if (sql.startsWith('begin')) { transactions.push({ lectureSeule: sql === 'begin read only' }); return { rows: [] }; }
-      if (/^(commit|rollback|set local role)/.test(sql) || sql.startsWith("select set_config('app.espace_id'")) return { rows: [] };
+      if (/^(commit|rollback|set local role|savepoint |release savepoint )/.test(sql) || sql.startsWith("select set_config('app.espace_id'")) return { rows: [] };
       if (sql.includes('"demander_ticket_n8n"')) { tickets += 1; return { rows: [{ valeur: ticket ? ticket(valeurs[0]) : `ticket-${tickets}` }] }; }
       if (/^(insert|update|delete)/i.test(sql)) throw new Error(`écriture SQL interdite à l'assistant : ${sql.slice(0, 60)}`);
       const archive = sql.match(/^select public\."((?:des)?archiver_facture)"\(/);
@@ -252,6 +257,7 @@ export function fauxReseau(repondre = () => reponse(200, { ok: true })) {
 /** Service prêt à l'emploi ; tout se surcharge. */
 export function service({
   base = fausseBase(), reseau = fauxReseau(), comptes = [EMAIL], connexion = CONNEXION, n8n = N8N, config = async () => CONFIG, maintenant = () => 1_800_000_000_000, journal = [], ouvertures = { n: 0 }, identite,
+  miseEnService,
 } = {}) {
   const s = creerAssistantAchats({
     lireConfiguration: config,
@@ -261,6 +267,7 @@ export function service({
     lireAdresseN8n: async () => n8n,
     reseau: reseau.reseau,
     ...(identite ? { lireIdentite: identite } : {}),
+    ...(miseEnService ? { lireMiseEnService: miseEnService } : {}),
     maintenant,
     journal: (e) => journal.push(e),
   });

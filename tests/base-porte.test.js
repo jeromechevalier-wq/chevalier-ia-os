@@ -364,7 +364,12 @@ describe('3 ce que chaque voie peut faire', () => {
     }
     // 053 (note de suivi) : v_discussions_suivi est lue par l'écran (a-negocier-donnees.js, PR B) : plus aucune exception, comme les autres vues.
     // Courrier V1 (PR 8 et 9, 03 et 05/12/2026) : l'écran du Courrier et ses Réglages (js/modules/courrier) lisent TOUTES les vues v_courrier* (règles et leur bilan, e-mails sans pièce : PR 9) : plus aucune exemption.
-    for (const nom of LECTURES_NAVIGATEUR) assert.match(texte, new RegExp(`['"]${nom}['"]|\\b${nom}:`), nom);
+    // M16 écran (11/12/2026) : l'écran de correction lit les vues de la correction à la main (corrections-donnees.js) : la liste d'attente est vide.
+    // Seule la revue du mois n'a PAS d'écran, par décision (« revue mensuelle sans écran », 074) : elle reste ouverte à la lecture.
+    const SANS_ECRAN_PAR_DECISION = ['v_corrections_du_mois'];
+    // 078 (N1, 11/12/2026) : les contacts d'un fournisseur sont ouverts AVANT l'écran de la fiche fournisseur (N3), qui vide cette liste d'attente.
+    const ATTENDENT_L_ECRAN = ['v_contacts_fournisseur'];
+    for (const nom of LECTURES_NAVIGATEUR.filter((n) => !SANS_ECRAN_PAR_DECISION.includes(n) && !ATTENDENT_L_ECRAN.includes(n))) assert.match(texte, new RegExp(`['"]${nom}['"]|\\b${nom}:`), nom);
   });
   test('CS-8 les deux vues lisibles par l’écran ; l’assistant lit les chiffres, pas les lignes', () => {
     assert.ok(LECTURES_NAVIGATEUR.includes('v_hausses_calcul_surcout'), '047 : les chiffres des deux montants, lus par l’écran');
