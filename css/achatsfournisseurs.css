@@ -116,7 +116,11 @@
 .kanban-negociations .carte-negociation { cursor: pointer; }
 .kanban-negociations .carte-negociation:focus-visible { outline: 2px solid var(--accent-trait); outline-offset: 2px; }
 .kanban-negociations .carte-nom { font-weight: var(--poids-gras, 700); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.kanban-negociations .carte-relancer { color: var(--retard); font-weight: var(--poids-moyen); font-size: var(--fs-menu); }
+.kanban-negociations .carte-relancer, .tableau-fournisseurs .pastille-relancer { display: inline-block; align-self: flex-start; color: var(--retard); font-weight: var(--poids-moyen); font-size: var(--fs-menu); border: 1px solid var(--retard); border-radius: 999px; padding: 0 var(--esp-3); background: color-mix(in srgb, var(--retard) 10%, transparent); white-space: nowrap; }
+/* N4 (11/12/2026) : « 1 à décider », « 1 à négocier » sur la carte d'un fournisseur ; la même chose dans la colonne « Où on en est » de la liste. */
+.kanban-negociations .carte-pastilles, .tableau-fournisseurs .ou-statuts { display: flex; flex-wrap: wrap; gap: var(--esp-2); align-items: center; }
+.kanban-negociations .carte-pastille, .tableau-fournisseurs .pastille-ou { display: inline-block; font-size: var(--fs-menu); color: var(--texte2); border: 1px solid var(--bordure); border-radius: 999px; padding: 0 var(--esp-3); white-space: nowrap; }
+.tableau-fournisseurs .article-trouve { display: block; }
 .kanban-negociations .carte-nombre { font-size: var(--fs-menu); }
 .page-fournisseurs .bouton-colonnes-vue { display: inline-flex; align-items: center; gap: var(--esp-2); }
 .page-fournisseurs .zone-poids[hidden], .page-fournisseurs .zone-bascule[hidden] { display: none; }

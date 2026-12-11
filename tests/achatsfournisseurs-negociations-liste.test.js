@@ -5,11 +5,12 @@ import test, { describe } from 'node:test';
 import assert from 'node:assert/strict';
 import {
   CRITERES_FOURNISSEURS_VIDES, CRITERES_TRI_FOURNISSEURS, colonneFiltreeFournisseur, filtrerFournisseurs, lireAdresseFournisseurs, lignesStatuts,
-  nombreFiltresFournisseurs, pastillesFournisseurs, retirerCritereFournisseur, ROUTE_NEGOCIATIONS, trierFournisseurs,
+  nombreFiltresFournisseurs, pastillesFournisseurs, retirerCritereFournisseur, ROUTE_NEGOCIATIONS, trierFournisseurs, ouOnEnEst, prioriteFournisseur, articleTrouve,
 } from '../js/modules/achatsfournisseurs/logique.js';
 import { ENTETES_FOURNISSEURS, fournisseursCsv, comptesCsv } from '../js/modules/achatsfournisseurs/csv.js';
 import { lireTotauxNegociations } from '../js/modules/achatscommun/negociations-donnees.js';
-import { lireBasePartagee, oublierStatutsPartages, lireStatutsFournisseurs, nombreFournisseursEnCours, statutsParFournisseur, STATUTS_EN_COURS } from '../js/modules/achatscommun/statuts-fournisseurs.js';
+import { lireBasePartagee, oublierStatutsPartages, lireStatutsFournisseurs, nombreFournisseursEnCours, statutsParFournisseur, colonneKanban, STATUTS_EN_COURS } from '../js/modules/achatscommun/statuts-fournisseurs.js';
+import { fichierNegociations, fichierNegociationsDetail } from '../js/modules/achatscommun/negociations-lignes.js';
 import { lignesEcran } from '../js/modules/achatscommun/negociations-lignes.js';
 import { texteVue, vueParId } from '../js/modules/achatsfournisseurs/vues.js';
 import { entreesAllumees } from '../js/os/postes-coque.js';
@@ -72,7 +73,9 @@ describe('R4 phrase de la vue', () => {
   test('R4 « Terminé » seul coché est dit « terminé », jamais « tous les fournisseurs »', () => {
     const vue = vueParId('negociations');
     assert.equal(texteVue({ statuts: ['termine'] }, vue), 'au moins un article terminé');
-    assert.equal(texteVue({ statuts: [...STATUTS_EN_COURS, 'termine'] }, vue), 'au moins un article à décider, à négocier ou en négociation');
+    // N4 : l'entrée de menu arrive avec les QUATRE cases cochées (Terminé comprise) ; Terminé décochée, on retrouve les trois « en cours ».
+    assert.equal(texteVue({ statuts: [...STATUTS_EN_COURS, 'termine'] }, vue), 'au moins un article à décider, à négocier, en négociation ou terminé');
+    assert.equal(texteVue({ statuts: [...STATUTS_EN_COURS] }, vue), 'au moins un article à décider, à négocier ou en négociation');
     assert.equal(texteVue({ statuts: [] }, vue), 'tous les fournisseurs');
   });
 });
@@ -80,13 +83,14 @@ describe('R4 phrase de la vue', () => {
 describe('N10 export', () => {
   const lignesCsv = (neg) => fournisseursCsv(liste, null, null, neg).split('\r\n').filter(Boolean);
   test('N10 « Articles en négociation » à sa place, « Articles à décider » et « Articles terminés » à la fin ; vide sans article', () => {
-    assert.deepEqual([ENTETES_FOURNISSEURS.at(-6), ...ENTETES_FOURNISSEURS.slice(-4)], ['Articles en négociation', 'Articles à décider', 'Articles terminés', 'Avoir envisageable (€)', 'Hausse sur un an (€)']);
+    assert.deepEqual([ENTETES_FOURNISSEURS.at(-7), ...ENTETES_FOURNISSEURS.slice(-5, -1)], ['Articles en négociation', 'Articles à décider', 'Articles terminés', 'Avoir envisageable (€)', 'Hausse sur un an (€)']);
+    assert.equal(ENTETES_FOURNISSEURS.at(-1), 'À relancer (jours)'); // N4 : la colonne ajoutée À LA FIN
     const l = lignesCsv({ lues: true, valeurDe: valeur, comptesDe: (x) => comptesCsv(ligneDe(x)) });
-    assert.deepEqual(l.slice(1).map((x) => { const c = x.split(';'); return [c.at(-6), c.at(-4), c.at(-3)]; }), [['1', '', ''], ['2', '1', ''], ['', '', '1']]);
+    assert.deepEqual(l.slice(1).map((x) => { const c = x.split(';'); return [c.at(-7), c.at(-5), c.at(-4)]; }), [['1', '', ''], ['2', '1', ''], ['', '', '1']]);
   });
   test('N10 nombre non lu : colonnes vides et « Remarque » le dit', () => {
     const l = lignesCsv({ lues: false });
-    assert.ok(l.slice(1).every((x) => x.endsWith(';;;;;;') && x.includes('Articles en négociation, à décider et terminés : pas disponible pour l’instant')));
+    assert.ok(l.slice(1).every((x) => x.endsWith(';;;;;;;') && x.includes('Articles en négociation, à décider et terminés : pas disponible pour l’instant')));
   });
 });
 
@@ -195,9 +199,10 @@ test('Kanban : données manquantes dites, somme des seuls calculables, repère �
   assert.equal(montantArticle('a_decider', 'a', detailsEssai({ quantites: new Map() })).raison, RAISONS_MONTANT.quantite);
   for (const q of [0, -5]) assert.equal(montantArticle('a_decider', 'a', detailsEssai({ quantites: new Map([['a', q]]) })).raison, RAISONS_MONTANT.quantiteNulle);
   assert.equal(montantArticle('a_negocier', 'a', null).raison, RAISONS_MONTANT.nonLu);
-  const c = carteKanban('a_negocier', [{ id: 'a', inactivite: { jours: 31, aRelancer: true } }, { id: 'b', inactivite: { jours: 1, aRelancer: false } }], detailsEssai());
-  assert.deepEqual([c.nombre, c.total, c.sansCalcul, c.relancer], [2, 100, 1, true]);
-  assert.equal(carteKanban('a_negocier', [{ id: 'a', inactivite: null }], detailsEssai()).relancer, null);
+  const ligne = (statuts, extra = {}) => { const l = { statuts: { a_decider: [], a_negocier: [], en_negociation: [], termine: [], ...statuts }, ...extra }; l.colonne = colonneKanban(l); return l; };
+  const c = carteKanban(ligne({ a_negocier: [{ id: 'a', inactivite: { jours: 31, aRelancer: true } }, { id: 'b', inactivite: { jours: 1, aRelancer: false } }] }, { inactivite: { jours: 31, aRelancer: true } }), detailsEssai());
+  assert.deepEqual([c.statut, c.nombre, c.total, c.sansCalcul, c.relancer, c.jours], ['a_negocier', 2, 100, 1, true, 31]);
+  assert.equal(carteKanban(ligne({ a_negocier: [{ id: 'a', inactivite: null }] }), detailsEssai()).relancer, null);
 });
 
 test('Kanban : une seule date d’achat = pas de prix d’avant (jamais « 0 € ») ; la négociation sans quantité de la base prend celle des achats', () => {
@@ -215,5 +220,63 @@ test('Kanban : mois couverts comme la base (046) : la période, sinon l’âge d
 });
 
 test('Kanban : journal illisible = pas de date de contact', () => {
-  assert.equal(carteKanban('en_negociation', [{ id: 'a', inactivite: null }], detailsEssai({ contacts: null })).contactIllisible, true);
+  const ligne = { statuts: { a_decider: [], a_negocier: [], en_negociation: [{ id: 'a', inactivite: null }], termine: [] } };
+  assert.equal(carteKanban({ ...ligne, colonne: colonneKanban(ligne) }, detailsEssai({ contacts: null })).contactIllisible, true);
+});
+
+const lg = (statuts, extra = {}) => ({ statuts: { a_decider: [], a_negocier: [], en_negociation: [], termine: [], ...statuts }, ...extra });
+
+test('N4-02/03/04 colonneKanban : la colonne la plus avancée ; « Terminé » seulement quand il ne reste rien d’ouvert', () => {
+  assert.equal(colonneKanban(lg({ en_negociation: [{}], a_decider: [{}] })), 'en_negociation');
+  assert.equal(colonneKanban(lg({ termine: [{}], en_negociation: [{}] })), 'en_negociation');
+  assert.equal(colonneKanban(lg({ termine: [{}], a_negocier: [{}] })), 'a_negocier');
+  assert.equal(colonneKanban(lg({ a_negocier: [{}], a_decider: [{}] })), 'a_negocier');
+  assert.equal(colonneKanban(lg({ a_decider: [{}] })), 'a_decider');
+  assert.equal(colonneKanban(lg({ termine: [{}, {}] })), 'termine');
+  assert.equal(colonneKanban(lg({})), null);
+});
+
+test('N4-05/08 ouOnEnEst : « à relancer (N j) » seulement à partir de 7 jours ; un fournisseur fermé dit « fermé le » ; sans article : null', () => {
+  assert.deepEqual(ouOnEnEst(lg({ en_negociation: [{}], a_decider: [{}] }, { inactivite: { jours: 7, aRelancer: true } })), { relancer: 7, pastilles: [{ statut: 'a_decider', texte: '1 à décider' }, { statut: 'en_negociation', texte: '1 en négociation' }], ferme: null });
+  assert.equal(ouOnEnEst(lg({ a_negocier: [{}] }, { inactivite: { jours: 6, aRelancer: false } })).relancer, null);
+  assert.equal(ouOnEnEst(lg({ a_negocier: [{}] }, { inactivite: null })).relancer, null); // date inconnue : jamais de pastille inventée
+  assert.deepEqual(ouOnEnEst(lg({ termine: [{}] }, { fermeLe: '2026-12-06' })).ferme, { le: '2026-12-06' });
+  assert.equal(ouOnEnEst(lg({})), null);
+  assert.equal(ouOnEnEst(undefined), null);
+});
+
+test('N4-08 prioriteFournisseur : à relancer d’abord (le plus ancien en premier), puis « à décider », puis la hausse', () => {
+  const relancer = (j) => lg({ en_negociation: [{}] }, { inactivite: { jours: j, aRelancer: j >= 7 } });
+  assert.ok(prioriteFournisseur(relancer(30)) > prioriteFournisseur(relancer(8)));
+  assert.ok(prioriteFournisseur(relancer(7)) > prioriteFournisseur(lg({ a_decider: [{}] }), 99999));
+  assert.ok(prioriteFournisseur(lg({ a_decider: [{}] })) > prioriteFournisseur(lg({ a_negocier: [{}] }), 5000));
+  assert.ok(prioriteFournisseur(lg({ a_negocier: [{}] }), 200) > prioriteFournisseur(lg({ a_negocier: [{}] }), 100));
+  assert.equal(prioriteFournisseur(undefined), 0);
+});
+
+test('N4-09 articleTrouve : le nom ou la référence d’un article trouve son fournisseur ; rien si le nom du fournisseur suffit', () => {
+  const four = { nom: 'Fournisseur de test A', nomCourt: null, siren: null, ibans: [], etat: null, nbFactures: null };
+  const articles = [{ designation: 'Ciment gris 35 kg', reference: 'REF-CIM-77' }, { designation: 'Parpaing creux', reference: null }];
+  assert.equal(articleTrouve(four, 'ciment', articles), 'Ciment gris 35 kg');
+  assert.equal(articleTrouve(four, 'ref-cim', articles), 'Ciment gris 35 kg');
+  assert.equal(articleTrouve(four, 'gris 35', articles), 'Ciment gris 35 kg');
+  assert.equal(articleTrouve(four, 'fournisseur de test', articles), null);
+  assert.equal(articleTrouve(four, 'introuvable', articles), null);
+  assert.equal(articleTrouve(four, 'test ciment', articles), 'Ciment gris 35 kg'); // un mot du nom + un mot de l'article : la mention dit l'article
+  assert.equal(articleTrouve(four, 'fournisseur test', articles), null); // tout dans le nom : pas de mention
+  assert.equal(articleTrouve(four, '', articles), null);
+});
+
+test('N4-11 export détaillé : les colonnes de l’ancien export, plus « Sans nouvelles depuis (jours) » ; fermé = vide ; non lu = dit', () => {
+  const l = (x) => ({ decision_id: x.id, article_fournisseur_id: `a-${x.id}`, fournisseur_id: 'f', etat: 'a_negocier', etat_discussion: 'a_negocier', designation: `Article ${x.id}`, ...x });
+  const lignesNeg = [l({ id: 'd1' }), l({ id: 'd2', etat_discussion: 'accord', etat: 'negociee' }), l({ id: 'd3', etat_discussion: 'en_discussion' })];
+  const base = fichierNegociations(lignesNeg, new Map(), '2026-12-11');
+  const detail = fichierNegociationsDetail(lignesNeg, new Map(), '2026-12-11', (x) => (x.decision_id === 'd1' ? { jours: 9 } : null));
+  // Les 30 en-têtes de l'ancien export, écrits en dur (aucune colonne ne doit manquer), puis la colonne ajoutée.
+  const ANCIENS = ["Article fournisseur","Référence","Fournisseur (lettre)","Fournisseur","État","Depuis","Résultat noté le","Noté par","Dernier prix facturé","Date du dernier prix facturé","Prix moyen sur 12 mois","Mois couverts","Prix convenu","Accord valable jusqu’au","Note","Surcoût sur un an : au dernier prix","Surcoût sur un an : au prix moyen","Surcoût sur un an : nature","Remarque","Facture d’origine","Date de la facture","Prix de référence","Prix facturé sur la facture d’origine","Écart demandé","Somme remboursée","Quantité","Contacté le","Contacté par","Prix de référence avant la négociation","Note de suivi"];
+  assert.deepEqual(base.entetes, ANCIENS);
+  assert.deepEqual(detail.entetes, [...ANCIENS, 'Sans nouvelles depuis (jours)']);
+  assert.deepEqual(detail.lignes.map((r) => r.at(-1)), ['9', '', '']);
+  assert.match(detail.lignes[2][detail.entetes.indexOf('Remarque')], /Sans nouvelles depuis : pas disponible pour l’instant/);
+  assert.equal(detail.lignes[1][detail.entetes.indexOf('Remarque')], base.lignes[1][base.entetes.indexOf('Remarque')]); // un article fermé : rien de plus
 });
