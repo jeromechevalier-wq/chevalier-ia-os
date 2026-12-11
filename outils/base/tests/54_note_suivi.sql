@@ -637,6 +637,7 @@ begin
 end $$;
 -- La garde de 052 octet pour octet : un rejeu de 052 donne le même texte que 053-revenir.
 \ir ../migrations/052_a_negocier.sql
+\ir ../migrations/073_references_fourre_tout.sql   -- 073 refait la règle des références dans les vues
 do $$ begin
   perform pg_temp.egal((select md5(prosrc) from pg_proc where proname = 'decisions_hausses_garde' and pronamespace = 'public'::regnamespace), (select garde from apres_retour),
                        'X3 : après 053-revenir, la garde est ÉGALE à celle d''un rejeu de 052 (octet pour octet)');
@@ -679,6 +680,7 @@ do $$ begin raise exception 'X4 : 053-revenir.sql aurait dû refuser (052 absent
 -- (Le refus de 053 sans 052 est un « raise » en tête du fichier, comme celui de 052 sans 051 : il arrête une installation jouée avec ON_ERROR_STOP, comme toutes les migrations ; un test ne peut pas le lire proprement,
 -- car psql ne garde que la DERNIÈRE erreur d'une transaction annulée.)
 \ir ../migrations/052_a_negocier.sql
+\ir ../migrations/073_references_fourre_tout.sql   -- 073 refait la règle des références dans les vues
 \ir ../migrations/053_note_suivi.sql
 select pg_temp.entrer('espace-a', 'suivi-marqa@exemple.test');
 do $$

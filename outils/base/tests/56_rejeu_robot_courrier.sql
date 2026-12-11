@@ -218,6 +218,7 @@ select pg_temp.entrer(null, '');
 \ir ../migrations/070_relecture_facture.sql
 \ir ../migrations/071_courrier_tri_automatique.sql
 \ir ../migrations/072_relecture_remplace_lignes.sql
+\ir ../migrations/073_references_fourre_tout.sql
 \ir ../migrations/074_correction_facture_entete.sql
 \ir ../migrations/075_correction_facture_lignes.sql
 \ir ../migrations/076_droits_fonctions_067_072.sql
