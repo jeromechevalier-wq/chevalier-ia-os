@@ -151,7 +151,8 @@ export function rendreExaminer(conteneur, factureId, options = {}) {
       return h('p', { class: 'aide suivi-lecture', role: 'status', dataset: { role: 'probleme-lecture' } }, h('span', {}, TEXTE_LECTURE_LONGUE),
         h('button', { type: 'button', class: 'bouton bouton-secondaire bouton-petit', dataset: { action: 'verifier-lecture' }, onclick: reprendreSuivi }, 'Vérifier'));
     }
-    return h('p', { class: enCours ? 'aide suivi-lecture' : 'erreur', role: 'alert', dataset: { role: 'probleme-lecture' } },
+    const attend = lecturePasFinie(f)?.etat === 'en_attente';   // limite du jour : une explication, pas une panne
+    return h('p', { class: enCours ? 'aide suivi-lecture' : attend ? 'aide' : 'erreur', role: 'alert', dataset: { role: 'probleme-lecture' } },
       enCours ? h('span', { class: 'rond-lecture', 'aria-hidden': 'true', dataset: { role: 'rond-lecture' } }) : null, probleme);
   }
   let zonePdf = null;

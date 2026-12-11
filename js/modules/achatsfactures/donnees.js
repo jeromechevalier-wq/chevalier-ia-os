@@ -14,6 +14,7 @@ import { lireHistoriqueIban } from '../achatscommun/ibans-faux.js';
 import { lireEssais, lireFacturesTest } from '../achatscommun/essai.js';
 import { attendreNomsCourts, nomFournisseurParSiren, nomFournisseurParAgence } from '../achatscommun/noms-courts.js';
 import { factureDeFournisseurEssai } from './controles.js';
+import { marquerAttenteLecture } from './logique.js';
 
 export const TABLE_FACTURES = 'factures';
 /** Colonnes légères de la liste : pas le texte brut du PDF ni l'analyse (`extraction`, lourde : lue à part, seulement pour les factures « à valider »). */
@@ -126,7 +127,7 @@ export function creerDonnees({ client, actions }) {
     try { const fo = await c.lire(TABLE_FICHES_FOURNISSEURS, { colonnes: COLONNES_FICHES_FOURNISSEURS, tri: ['id'] }); fiches = fo.tronque ? [] : fo.lignes; fichesLues = !fo.tronque; } catch { fiches = []; }
     const complete = !lue.tronque && lue.lignes.length < MAXIMUM_FACTURES;
     const nomsCourts = await attendreNomsCourts(c); // 062 : jamais d'exception ; vrais noms si illisible ou trop lent
-    const liste = rattacher(lue.lignes, chantiers.lignes, agences, fiches, nomsCourts);
+    const { liste, limite: limiteLecture } = await marquerAttenteLecture(rattacher(lue.lignes, chantiers.lignes, agences, fiches, nomsCourts), actions);
     const message = [lue.message, chantiers.message].filter(Boolean).join(' ');
     const tests = await lireFacturesTest(c);
     const essais = tests ? null : await lireEssais(c);
@@ -137,9 +138,9 @@ export function creerDonnees({ client, actions }) {
       if (a.tronque) throw new Error('Lecture des analyses incomplète');
       const par = {};
       for (const l of a.lignes) par[l.id] = l.extraction;
-      return { liste: marquerTests(fusionnerExtractions(liste, par), tests, essais), complete, analysesLues: true, testsLus, message, fichesLues: fichesLues && agencesLues };
+      return { liste: marquerTests(fusionnerExtractions(liste, par), tests, essais), complete, analysesLues: true, testsLus, message, fichesLues: fichesLues && agencesLues, limiteLecture };
     } catch {
-      return { liste: marquerTests(liste, tests, essais), complete, analysesLues: false, testsLus, message, fichesLues: fichesLues && agencesLues };
+      return { liste: marquerTests(liste, tests, essais), complete, analysesLues: false, testsLus, message, fichesLues: fichesLues && agencesLues, limiteLecture };
     }
   }
 

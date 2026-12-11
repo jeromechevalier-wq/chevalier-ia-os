@@ -30,8 +30,8 @@ const EXTRA_PRINCIPAL = Object.freeze({ reasoning: { effort: 'low' }, max_tokens
 const EXTRA_SECOURS = Object.freeze({ reasoning: { effort: 'low' }, max_tokens: JETONS_SORTIE_MAX, temperature: undefined });
 export const ERREUR_RELEVE = 'Relevé de factures, pas une facture : rien à saisir.';
 export const ERREUR_REPONSE_COUPEE = 'Lecture impossible : la réponse de l\'IA est coupée (facture trop longue).';
-/** Refus de la clé ou du solde : un second modèle serait refusé de la même façon. */
-const STATUTS_SANS_SECOURS = new Set([401, 402]);
+/** Refus de la clé ou du solde : un second modèle serait refusé de la même façon. 429 (trop de demandes) : on s'arrête et on réessaie plus tard, sans payer le secours. */
+const STATUTS_SANS_SECOURS = new Set([401, 402, 429]);
 /** Écart d'arrondi accepté dans les comptes : 5 centimes. */
 export const TOLERANCE_EUROS = 0.05;
 
@@ -410,7 +410,8 @@ async function lireParCode({ regle, tri, commun, modele, espace, avertissements 
           secours = secours || r.secours;
           if (r.json && r.json !== COUPEE && juger(r.json)) { forme = mettreEnForme(avecFournisseur(r.json), { typeAvoir: d.avoir, espace }); lecture = 'ia'; }
         } catch (e) {
-          if (!(e instanceof ErreurIaTransitoire)) throw e;   // tout échec de l'IA (clé et crédit refusés compris) : la lecture par code reste, avec son alerte
+          // Tout échec de l'IA (clé et crédit refusés compris) : la lecture par code reste, avec son alerte. Sauf 429 : la facture attend et sera relue.
+          if (!(e instanceof ErreurIaTransitoire) || e.statut === 429) throw e;
         }
       }
       if (forme.scan.montant_ht !== null && lignesFausses(forme.lignes, forme.scan.montant_ht)) propres.push('somme_lignes_differente_ht');
