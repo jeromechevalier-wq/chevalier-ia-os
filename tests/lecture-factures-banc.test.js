@@ -79,6 +79,8 @@ describe('PR 7a : banc d\'essai et conversion', () => {
     const parcourir = (dossier) => { for (const e of readdirSync(dossier, { withFileTypes: true })) { const c = join(dossier, e.name); if (e.isDirectory()) parcourir(c); else if (e.name.endsWith('.js')) tous.push(c); } };
     parcourir(fileURLToPath(racine));
     const importeurs = tous.filter((f) => !f.includes(`${sep}lecture-factures${sep}`) && /lecture-factures\//.test(readFileSync(f, 'utf8'))).map((f) => f.slice(fileURLToPath(racine).length));
-    assert.deepEqual(importeurs, ['base/lecture-courrier.js']);
+    // base/relire-identite.js (11/12/2026) lit le texte d'un PDF SANS IA : il ne prend que le lecteur de PDF et l'analyse du SIREN, jamais le moteur ni le client d'IA.
+    assert.deepEqual(importeurs, ['base/lecture-courrier.js', 'base/relire-identite.js']);
+    assert.deepEqual([...readFileSync(new URL('base/relire-identite.js', racine), 'utf8').matchAll(/lecture-factures\/([a-z-]+)\.js'/g)].map((m) => m[1]).sort(), ['identite-vendeur', 'pdf']);
   });
 });

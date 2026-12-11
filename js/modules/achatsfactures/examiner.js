@@ -2,7 +2,7 @@
 // Sur téléphone : une page à la fois (deux onglets, « Facture » et « Vérifications »), jamais de défilement horizontal.
 // LECTURES : seulement par le client de la base (donnees-examiner.js) ; ÉCRITURES (accepter, refuser, créer une agence, archiver, rouvrir, relier, changer de chantier) : seulement par la couche des actions métier ; n8n garde les règles.
 // Une lecture porte un numéro : la réponse d'une lecture plus récente (ou d'un écran quitté) est ignorée. La page est relue après chaque écriture. Trois cas partout : chargement, cas vide (facture introuvable), cas d'erreur avec « Réessayer ».
-import { h, icone, remplir, confirmer, toast, lirePreference, ecrirePreference, champIntelligent, valeurManquante } from '../../os/ui.js';
+import { h, icone, remplir, confirmer, toast, lirePreference, ecrirePreference, champIntelligent, valeurManquante, ouvrirMenu } from '../../os/ui.js';
 import { lien } from '../../os/router.js';
 import { clientBase, actionsBase, verifierAcces, obtenirBadge } from '../../os/acces-base.js';
 import { CODES_A_RECHARGER } from '../../os/actions-metier.js';
@@ -13,6 +13,7 @@ import { relireApresDecision } from './compteur-menu.js';
 import { creerDonnees, ficheDeFacture, nomCourtDeFacture } from './donnees.js';
 import { enteteListe } from '../crm/barre-liste.js';
 import { creerDonneesExaminer } from './donnees-examiner.js';
+import { entreesIdentite, relireIdentiteDeFacture } from './relire-identite.js';
 import { creerZonePdf } from './pdf-lecteur.js';
 import { colonnesUtiles, bonsDe, intertitres, aDesBonsLisibles, BULLE_BL_NON_RELEVE, prixImprime, aDeuxPrix, lectureQuiColle } from './lignes-facture.js';
 import { chargement as chargementListe, etatErreur, etatVide } from './composants.js';
@@ -894,9 +895,23 @@ export function rendreExaminer(conteneur, factureId, options = {}) {
     surRendu?.({ etat: etatAcces === 'chargement' || (etatAcces === 'connecte' && lecture === 'chargement') ? 'chargement' : etatAcces !== 'connecte' ? 'acces' : lecture === 'ok' && d ? 'ok' : lecture === 'erreur' ? 'erreur' : 'introuvable', f: lecture === 'ok' && d ? d.f : null });
   }
 
+  /** Le menu « … » de la facture, en haut à droite. Une seule entrée aujourd'hui : « Relire le nom et le SIRET », pour une facture sans SIREN ; sans entrée, pas de bouton. */
+  function menuFacture() {
+    if (lecture !== 'ok' || !d || etatAcces !== 'connecte' || donnees().estSupabase()) return null;
+    const entrees = entreesIdentite(d.f, () => {
+      if (occupe) return;
+      const id = d.f.id;
+      void relireIdentiteDeFacture({ relire: (ecrire) => donnees().relireIdentite(id, ecrire), surEcrit: () => charger(true), vivant: () => vivant });
+    });
+    if (!entrees.length) return null;
+    return h('button', { type: 'button', class: 'bouton-icone', 'aria-label': 'Actions de la facture', 'aria-haspopup': 'menu', dataset: { action: 'menu-facture' },
+      onclick: (e) => { e.stopPropagation(); ouvrirMenu(e.currentTarget, entrees); } }, icone('ellipsis', { taille: 16 }));
+  }
+
   function dessiner() {
     const titre = d ? nomFournisseurAffiche(d.f) : 'Facture';
-    const tete = enteteListe({ titre: h('h1', options.focusTitre ? { tabIndex: -1, dataset: { role: 'titre-facture' } } : {}, d && titreTete ? titreTete(d.f) : titre), retour, actions: [...actionsTete, ...(navFactures ? [navFactures.element] : [])],
+    const menu = menuFacture();
+    const tete = enteteListe({ titre: h('h1', options.focusTitre ? { tabIndex: -1, dataset: { role: 'titre-facture' } } : {}, d && titreTete ? titreTete(d.f) : titre), retour, actions: [...actionsTete, ...(navFactures ? [navFactures.element] : []), ...(menu ? [menu] : [])],
       compteur: d ? h('span', { class: 'compteur-liste' }, h('span', { class: `badge ${CLASSE_STATUT[d.f.statut] ?? ''}`, dataset: { role: 'statut' } }, LIBELLE_STATUT[d.f.statut] ?? d.f.statut), d.f.numero ? ` N° ${d.f.numero}` : '') : null });
     if (etatAcces === 'chargement' || (etatAcces === 'connecte' && lecture === 'chargement')) { remplir(racine, tete, chargementListe()); return; }
     if (etatAcces !== 'connecte') { const z = h('div', {}); dessinerEtatAcces(z, etatAcces, (forcer) => verifier(forcer)); remplir(racine, tete, z); return; }

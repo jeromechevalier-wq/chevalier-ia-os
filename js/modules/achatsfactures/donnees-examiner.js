@@ -123,6 +123,8 @@ export function creerDonneesExaminer({ client, actions }) {
   const creerChantier = (champs) => valeur(actions).appelerActionMetier('creer_chantier', corpsCreationChantier(champs));
   const archiver = (id) => valeur(actions).appelerActionMetier('archiver', { facture_id: id });
   const desarchiver = (id) => valeur(actions).appelerActionMetier('desarchiver', { facture_id: id });
+  /** « Relire le nom et le SIRET » : sans `ecrire`, un essai à blanc. Par la porte seulement (jamais n8n). */
+  const relireIdentite = (id, ecrire = false) => valeur(actions).relireIdentite({ fiche_id: id, ...(ecrire ? { ecrire: true } : {}) });
   const rouvrir = (id, motif) => valeur(actions).appelerActionMetier('rouvrir', corpsRouverture(id, motif));
   const relier = (id, chantierId) => valeur(actions).appelerActionMetier('relier_chantier', corpsLiaison(id, chantierId));
   // A32 : changer le chantier d'une facture déjà reliée (porte seulement : une base Supabase ne l'a pas, l'écran grise le bouton).
@@ -142,5 +144,5 @@ export function creerDonneesExaminer({ client, actions }) {
   const noterSuivi = (corps) => noterSuiviGeste(corps, valeur(actions));
 
   return { lireFacture, listerMemeFournisseur, listerMemeIbanAilleurs, listerChantiers, listerAgences, lireNomsCourts, listerLignes, lireReprise, listerIbansConfirmes, listerIbansFaux, listerEssais, lireTestFacture, lienPdf, decider, creerAgence, creerChantier, archiver, desarchiver, rouvrir, relier,
-    changerChantier, estSupabase, lireDepassements, lireDiscussions, lireDiscussionsDeFacture, lireNegociations, lireLettres, mettreANegocier, accepterPrix, noterResultat, noterSuivi };
+    changerChantier, estSupabase, relireIdentite, lireDepassements, lireDiscussions, lireDiscussionsDeFacture, lireNegociations, lireLettres, mettreANegocier, accepterPrix, noterResultat, noterSuivi };
 }

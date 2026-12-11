@@ -216,6 +216,12 @@ export function creerActions({ lireConnexion, demanderTicket, fetchImpl, modeEmu
     }
   }
 
-  return { appelerWebhook, appelerActionMetier, validerFacture, demanderSuggestions, ajouterFacture, deposerFacture };
+  /** « Relire le nom et le SIRET » d'une facture (11/12/2026) : `{ fiche_id, ecrire? }`, par la porte seulement (jamais n8n ; base Supabase : refusé, rien n'est envoyé). */
+  async function relireIdentite(champs) {
+    if (typeof action !== 'function' || estConnexionSupabase(lireConnexion())) throw new ErreurAction(MESSAGE_PAS_CETTE_BASE, 'non_disponible');
+    return parLaPorte('achats_lancer_lecture_identite', champs);
+  }
+
+  return { appelerWebhook, appelerActionMetier, validerFacture, demanderSuggestions, ajouterFacture, deposerFacture, relireIdentite };
 }
 

@@ -640,6 +640,59 @@ try {
       insert into public.factures_scans (source_nom, source_ref, fichier_path, piece_jointe, numero, extraction) values ('lecture:courrier', '${id}/1/9', '${chemin}', 'x', '${numero}', '{"numero":"${numero}","fournisseur":{"siret":"${siret}"}}'::jsonb)`), /existe déjà/);
   });
 
+  await verifier('077 « Relire le nom et le SIRET » : essai à blanc, écriture par l\'écran et par l\'assistant ; jamais sur une facture corrigée, décidée ou déjà numérotée', async () => {
+    const { cleLuhn, cleTva } = await import(pathToFileURL(path.join(RACINE_DEPOT, 'functions/src/base/lecture-factures/identite-vendeur.js')));
+    const aa = await import(pathToFileURL(path.join(RACINE_DEPOT, 'functions/src/base/assistant-achats.js')));
+    const completer = (debut, n) => { for (let i = 0; ; i += 1) { const v = debut + String(i).padStart(n - debut.length, '0'); if (cleLuhn(v)) return v; } };
+    const V = completer('9000001', 9); const SIRET = completer(`${V}000`, 14); const NOUS = completer('9000003', 9);
+    const document = Buffer.from(pdf({ rangees: [['Fournisseur Exemple SAS', '12 rue des Essais', `SIRET : ${SIRET}`, `TVA intracommunautaire : FR${cleTva(V)}${V}`, 'Total TTC | 120,00 EUR']] }));
+    const lireIdentite = async () => ({ fiche: { siren: NOUS, raison_sociale: 'Atelier Fictif' } });
+    const chercherEntreprise = async () => ({ disponible: true, trouve: true, actif: true, nom: 'FOURNISSEUR EXEMPLE' });
+    const ecran = lc.creerServiceLecture({ lireConfiguration: configuration, ouvrirConnexion: ouvrir, stockage, lireSecret: async () => { throw new Error('aucun secret'); }, modele: null, lireIdentite, chercherEntreprise, journal: () => {} });
+    const contexte = (qui, parOu, role) => `select set_config('app.espace_id', '${espace}', false), set_config('app.utilisateur', '${qui}', false), set_config('app.par_ou', '${parOu}', false); set role ${role};`;
+    const ancienne = (numero) => {
+      const chemin = `identite/${randomUUID()}.pdf`;
+      fichiers.set(`reserve-essai/factures/${chemin}`, document);
+      return admin(`${contexte('n8n', 'n8n', 'robot_reflets')}
+        insert into public.factures_scans (source_nom, source_ref, fichier_path, fournisseur, numero, date_facture, montant_ht, montant_tva, montant_ttc, extraction)
+        values ('courriel', '${chemin}', '${chemin}', 'Fournisseur Exemple', '${numero}', '2026-11-02', 100, 20, 120, '{"iban": null, "garde": "oui", "fournisseur": {"nom": "Fournisseur Exemple", "siren": null, "siret": null}}') returning facture_id;`);
+    };
+    const relire = (fiche, ecrire) => ecran.executer(ECRAN, { action: 'achats_lancer_lecture_identite', fiche_id: fiche, ...(ecrire ? { ecrire: true } : {}) });
+    const scans = (fiche) => nb(`select count(*) from public.factures_scans where facture_id = '${fiche}'`);
+    const sirenDe = (fiche) => admin(`select coalesce(fournisseur_siren, '-') from public.factures_identite where id = '${fiche}'`);
+
+    const f = ancienne('ID-1');
+    const essai = await relire(f, false);
+    assert.deepEqual([essai.trouve, essai.ecrit, essai.siren, essai.siret, essai.installee, essai.doublon], [true, false, V, SIRET, true, false], JSON.stringify(essai));
+    assert.equal(scans(f), 1, 'essai à blanc : rien d\'écrit');
+    const ecrit = await relire(f, true);
+    assert.equal(ecrit.ecrit, true, JSON.stringify(ecrit));
+    assert.equal(scans(f), 2);
+    assert.equal(sirenDe(f), V);
+    assert.equal(admin(`select extraction ->> 'garde' from public.factures_scans where facture_id = '${f}' order by rang desc limit 1`), 'oui', 'le reste de la lecture est gardé');
+    assert.equal(nb(`select count(*) from public.journal_modifications where qui = 'lea@exemple.test' and apres ->> 'relecture_identite_de' = '${f}'`), 1, 'journal : qui a demandé');
+    await assert.rejects(relire(f, true), (e) => e.code === 'identite_deja_lue');
+
+    const corrigee = ancienne('ID-2');
+    admin(`${contexte('alice@exemple.test', 'ecran', 'porte')} update public.factures set montant_tva = 21 where id = '${corrigee}'; select 1`);
+    await assert.rejects(relire(corrigee, true), (e) => e.code === 'facture_corrigee');
+    assert.equal(scans(corrigee), 1, 'la correction à la main n\'est jamais recouverte');
+
+    const decidee = ancienne('ID-4');
+    admin(`${contexte('alice@exemple.test', 'ecran', 'porte')} update public.factures set statut = 'refusee', motif_refus = 'Essai inventé', decide_par = 'alice@exemple.test', decide_par_id = '${randomUUID()}' where id = '${decidee}'; select 1`);
+    await assert.rejects(relire(decidee, true), (e) => e.code === 'facture_decidee');
+    assert.equal(scans(decidee), 1, 'une facture décidée n\'est pas relue');
+
+    const g = ancienne('ID-3');
+    const assistant = aa.creerAssistantAchats({ lireConfiguration: configuration, ouvrirConnexion: ouvrir, estCompteAutorise: async (e) => e === 'lea@exemple.test', lireIdentite, stockage, chercherEntreprise });
+    const blanc = await assistant.relireIdentiteFacture({ email: 'lea@exemple.test', factureId: g });
+    assert.deepEqual([blanc.trouve, blanc.ecrit, scans(g)], [true, false, 1]);
+    await assert.rejects(assistant.relireIdentiteFacture({ email: 'inconnu@exemple.test', factureId: g, ecrire: true }), (e) => e.code === 'acces_refuse');
+    assert.equal((await assistant.relireIdentiteFacture({ email: 'lea@exemple.test', factureId: g, ecrire: true })).ecrit, true);
+    assert.equal(sirenDe(g), V);
+    await assert.rejects(relire(randomUUID(), false), (e) => e.code === 'fiche_introuvable');
+  });
+
   await verifier('7b.11 la connexion revient propre après la lecture', async () => {
     const c = await pool.connect();
     try { const x = (await c.query("select current_user as u, coalesce(current_setting('app.espace_id', true), '') as e")).rows[0]; assert.deepEqual(x, { u: 'porte_fn', e: '' }); } finally { c.release(); }

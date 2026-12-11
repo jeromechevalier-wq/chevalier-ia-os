@@ -231,7 +231,7 @@ create or replace function pg_temp.droits_lecture_attendus() returns text langua
       -- ce que traverse l'écriture du scan et des lignes
       'designation_est_vide(text)','ligne_facture_est_vide(text,numeric,numeric)',    -- 075 : la règle « ligne vide » des vues lignes_facture et factures (ne lit rien)
       'est_source_nom_valide(text)', 'cles_facture(jsonb,text)', 'luhn_valide(text)', 'cles_lues_facture(uuid)', 'factures_recaler_cles(uuid)', 'statut_de_facture(uuid)',
-      'lecture_plusieurs_documents()', 'relecture_factures()', 'relecture_remplacer_lignes(uuid,jsonb,text)', 'remplacer_lignes_facture(uuid,jsonb,text,uuid)', 'normaliser_texte(text)', 'normaliser_unite(text)', 'journaliser_modification(text,uuid,text,text,uuid,jsonb,jsonb)',
+      'lecture_plusieurs_documents()', 'relecture_factures()', 'relecture_identite()', 'relecture_remplacer_lignes(uuid,jsonb,text)', 'remplacer_lignes_facture(uuid,jsonb,text,uuid)', 'normaliser_texte(text)', 'normaliser_unite(text)', 'journaliser_modification(text,uuid,text,text,uuid,jsonb,jsonb)',
       -- 074 : ce que traversent maintenant cles_lues_facture et les deux cadenas de la relecture (« corrigée » = une correction EN VIGUEUR). Lectures seulement.
       'scan_affiche_facture(uuid)', 'corrections_entete_dernieres(uuid)', 'corrections_entete_en_vigueur(uuid)', 'nb_corrections_en_vigueur(uuid)',
       'facture_a_corrections_en_vigueur(uuid)']) f) s

@@ -143,6 +143,19 @@ export const demarquer_test_facture_achat = {
   executer: (contexte) => service(contexte).demarquerTestFacture({ email: contexte.email, voie: voieDeLAssistant(contexte.acteur), factureId: contexte.args.factureId, reserver: reserver(contexte) }),
 };
 
+/** « Relire le nom et le SIRET » (11/12/2026) : la même porte que l'entrée du menu de la facture à l'écran. Sans IA. */
+export const relire_identite_facture_achat = {
+  nom: 'relire_identite_facture_achat',
+  profils: [...PROFILS_ECRITURE_ACHATS],
+  stricte: true,
+  description: `Relit le PDF déjà rangé d'une facture d'achat « À valider » qui n'a PAS de SIREN, sans IA ni coût, pour retrouver le SIREN et le SIRET du fournisseur (et son nom s'il manque). Sans ecrire (défaut) : ESSAI À BLANC, rien n'est écrit ; montre à la personne le nom, le SIRET et le SIREN trouvés, puis, avec son accord seulement, rappelle avec ecrire: true. Si trouve est faux, rien n'a été écrit : redis la raison (message) telle quelle et ne propose pas de numéro toi-même. Une facture décidée, archivée, corrigée à la main ou qui a déjà un SIREN est refusée. Réponse : trouve, ecrit, nom, siren, siret, preuves, annuaire, doublon (une autre facture porte déjà ce numéro chez ce fournisseur : dis-le), installee, message. ${CONSIGNE} ${NON_ANNULABLE}`,
+  schema: {
+    factureId: uuid.describe('Identifiant de la facture (voir lister_factures_achat).'),
+    ecrire: z.boolean().optional().describe('Vrai : écrire ce qui a été trouvé, après accord de la personne. Absent ou faux : essai à blanc.'),
+  },
+  executer: (contexte) => service(contexte).relireIdentiteFacture({ email: contexte.email, voie: voieDeLAssistant(contexte.acteur), factureId: contexte.args.factureId, ecrire: contexte.args.ecrire === true, reserver: reserver(contexte) }),
+};
+
 /** 043 (idée 13) : les hausses de prix traitées. Mots communs aux deux outils. */
 const DECISIONS_HAUSSE_MOTS = 'acceptee (« Acceptée » : la hausse est acceptée telle quelle), a_negocier (« À négocier » : la personne va en parler au fournisseur)';
 const HAUSSE_REGLES = 'Une hausse = un article acheté à au moins 2 dates sur la période de l\'espace (24 mois par défaut, 12 ou 24 : réglée dans l\'écran Réglages des Achats ; l\'assistant la lit, ne la règle pas), dont le dernier prix est au moins 0,05 % plus cher que le premier (prix en unité de référence quand l\'article est rapproché). « acceptee » ne se décide que sur une hausse (un prix en baisse ou stable est refusé) ; Par l\'assistant, a_negocier se décide sur les articles rendus par lister_hausses_achat (en hausse) ; pour un article stable ou en baisse, la personne clique « À négocier » dans Prix et hausses. Une décision vaut pour le prix vu : si le prix remonte, si le rapprochement change ou si la fenêtre de la période glisse (ou si la période change), l\'article redevient « à décider ». On change d\'avis en décidant de nouveau : l\'ancienne décision est gardée dans l\'historique.';
@@ -330,4 +343,5 @@ export const OUTILS_ACHATS = [lister_factures_achat, lire_facture_achat, lister_
   lister_hausses_achat, decider_hausse_achat, // 043 (idée 13) : les hausses de prix traitées
   lister_negociations_achat, mettre_a_negocier_facture_achat, noter_contact_negociation_achat, noter_suivi_negociation_achat, noter_resultat_negociation_achat, // 048 + 052 + 053 (note de suivi) : « À négocier » (PR 3b : remplace les trois outils de contestation)
   accepter_prix_facture_achat, // 051 : accepter le nouveau prix depuis une facture
-  surcout_fournisseurs_achat]; // 049 (idée 33) : le surcoût sur un an par fournisseur
+  surcout_fournisseurs_achat, // 049 (idée 33) : le surcoût sur un an par fournisseur
+  relire_identite_facture_achat]; // 077 : « Relire le nom et le SIRET » d'une facture sans SIREN
