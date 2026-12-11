@@ -397,7 +397,7 @@ test('AV-2 base sans le calcul : « – » avec son ⓘ sans jargon, le cadre ga
   await rogner(page, info, 'AV-2-sans-calcul');
 });
 
-test('2 la fiche dit « sans nouvelles depuis » par article : « ⚠ … à relancer » au-delà de 30 jours, la note remet à zéro, plus aucun « 14 jours »', async ({ page }, info) => {
+test('2 la fiche dit « sans nouvelles depuis » par article : « ⚠ … à relancer » à partir de 7 jours (N2-11), la note remet à zéro, plus aucun « 14 jours »', async ({ page }, info) => {
   const donnees = jeu();
   donnees.negociations[0] = { ...donnees.negociations[0], depuis: jour(-37), en_retard: true };
   donnees.negociations[1] = { ...donnees.negociations[1], depuis: jour(-50), en_retard: true };

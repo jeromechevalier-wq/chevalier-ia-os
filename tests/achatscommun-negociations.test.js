@@ -1,7 +1,7 @@
 // 048 (négociation des hausses, partie 1) : le code commun des négociations (js/modules/achatscommun/negociations.js et negociations-donnees.js), partagé par
 // l'écran (PR B) et l'assistant. Fichier de mots (n'importe que calcul-surcout.js, copié vers functions/partage/ par scripts/preparer-fonctions.js) ; lecteurs testés avec un faux client.
 // Données inventées ; exemples à partir de 100 €.
-import { inactiviteNegociation, plusAncienneInactivite, texteSansNouvelles, detailSansNouvelles } from '../js/modules/achatscommun/negociations.js';
+import { inactiviteNegociation, plusAncienneInactivite, texteSansNouvelles, detailSansNouvelles, sansContactsAnnules, JOURS_SANS_NOUVELLES } from '../js/modules/achatscommun/negociations.js';
 import { test, describe } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
@@ -22,10 +22,30 @@ const importsDuFichier = new Function(`${SOURCE_IMPORTS}; return importsDuFichie
 describe('Sans nouvelles depuis : la règle unique', () => {
   const maintenant = new Date('2026-12-07T12:00:00Z');
   const r = (decideLe, evenements = []) => inactiviteNegociation({ decideLe, evenements }, maintenant);
-  test('1 le seuil : 30 jours pas encore, 31 jours à relancer', () => {
-    assert.deepEqual([r('2026-11-07').jours, r('2026-11-07').aRelancer, r('2026-11-06').jours, r('2026-11-06').aRelancer], [30, false, 31, true]);
-    assert.equal(texteSansNouvelles(r('2026-11-06')), '⚠ 31 jours · à relancer');
-    assert.equal(texteSansNouvelles(r('2026-11-07')), '30 jours');
+  test('N2-11 le seuil : 6 jours pas encore, 7 jours à relancer', () => {
+    assert.deepEqual([r('2026-12-01').jours, r('2026-12-01').aRelancer, r('2026-11-30').jours, r('2026-11-30').aRelancer], [6, false, 7, true]);
+    assert.equal(texteSansNouvelles(r('2026-11-30')), '⚠ 7 jours · à relancer');
+    assert.equal(texteSansNouvelles(r('2026-12-01')), '6 jours');
+    assert.equal(JOURS_SANS_NOUVELLES, 7);
+  });
+  test('N2-11 un contact annulé ne compte pas (sansContactsAnnules) ; une relance annulée laisse le premier contact', () => {
+    // Contact le 06/12 à 10 h, annulé le même jour : la dernière nouvelle reste la décision.
+    const annule = [{ id: 1, type: 'contact', ecrit_le: '2026-12-06T09:00:00Z' }, { id: 2, type: 'contact_annule', ecrit_le: '2026-12-06T09:05:00Z' }];
+    const i = r('2026-11-20', annule);
+    assert.deepEqual([i.quoi, i.jours, i.aRelancer], ['decision', 17, true]);
+    assert.deepEqual(sansContactsAnnules(annule), []);
+    // Premier contact le 25/11, relance le 06/12 annulée : le 25/11 compte.
+    const relance = [{ id: 1, type: 'contact', ecrit_le: '2026-11-25T09:00:00Z' }, ...annule.map((e) => ({ ...e, id: e.id + 1 }))];
+    assert.deepEqual(sansContactsAnnules(relance).map((e) => e.id), [1]);
+    assert.deepEqual([r('2026-11-20', relance).le, r('2026-11-20', relance).quoi], ['2026-11-25', 'contact']);
+    // Pas d'annulation : la liste est rendue telle quelle (une copie) ; une autre décision n'est pas touchée ; un contact écrit après l'annulation reste.
+    const sans = [{ id: 1, type: 'contact', ecrit_le: '2026-12-06T09:00:00Z' }];
+    assert.deepEqual(sansContactsAnnules(sans), sans);
+    assert.notEqual(sansContactsAnnules(sans), sans);
+    const deux = [{ decision_id: 'a', type: 'contact', ecrit_le: '2026-12-06T09:00:00Z' }, { decision_id: 'b', type: 'contact', ecrit_le: '2026-12-06T09:01:00Z' },
+      { decision_id: 'a', type: 'contact_annule', ecrit_le: '2026-12-06T09:05:00Z' }, { decision_id: 'a', type: 'contact', ecrit_le: '2026-12-06T10:00:00Z' }];
+    assert.deepEqual(sansContactsAnnules(deux).map((e) => `${e.decision_id}${e.ecrit_le.slice(11, 13)}`), ['b09', 'a10']);
+    assert.equal(sansContactsAnnules(null), null);
   });
   test('1 la plus récente de la décision, des contacts et des notes ; un résultat ne compte pas ; jour de Paris', () => {
     const i = r('2026-10-01', [{ type: 'contact', ecrit_le: '2026-11-17T10:00:00Z' }, { type: 'suivi', ecrit_le: '2026-12-03T23:30:00Z' }, { type: 'resultat', ecrit_le: '2026-12-07T10:00:00Z' }]);

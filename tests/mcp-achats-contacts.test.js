@@ -32,9 +32,9 @@ function donnees() {
 const contexte = (s, args, acteur = 'claude-ai-essai') => ({ email: EMAIL, args, acteur, achats: () => s });
 
 describe('078 (N1) : les contacts d’un fournisseur par l’assistant', () => {
-  test('N1-15 les 4 outils sont à la fin de la liste, profils de lecture et d’écriture, schémas stricts, aucun nom ni numéro réel dans les descriptions', () => {
+  test('N1-15 les 4 outils sont à la fin de la liste (avant les 2 de 079), profils de lecture et d’écriture, schémas stricts, aucun nom ni numéro réel dans les descriptions', () => {
     const nouveaux = [lister_contacts_fournisseur_achat, ajouter_contact_fournisseur_achat, modifier_contact_fournisseur_achat, retirer_contact_fournisseur_achat];
-    assert.deepEqual(OUTILS_ACHATS.slice(-4), nouveaux);
+    assert.deepEqual(OUTILS_ACHATS.slice(-6, -2), nouveaux); // 079 (N2) : les 2 outils de l'appel viennent après
     assert.deepEqual(lister_contacts_fournisseur_achat.profils, [...PROFILS_LECTURE_ACHATS]);
     for (const o of nouveaux.slice(1)) assert.deepEqual(o.profils, [...PROFILS_ECRITURE_ACHATS], o.nom);
     for (const o of nouveaux) {
