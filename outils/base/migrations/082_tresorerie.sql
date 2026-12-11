@@ -2,7 +2,7 @@
 -- PAS ENCORE INSTALLÉE. Installation : avec l'accord du propriétaire, base d'essai d'abord, une sauvegarde avant et une répétition à blanc ; l'espace
 -- concerné prévenu. Le module n'est destiné qu'à UN espace, mais ses tables existent (vides) dans toutes les bases (génériques : préfixe tresorerie_).
 -- Prérequis : 004 (factures_identite), 050 (espace_modele, espaces_connus, preparer_espaces), 054 (rôle robot_courrier), la vue public.factures (075) et
--- public.fournisseurs. Ne dépend ni de 077, ni de 079, ni de 080 ; le numéro 081 est réservé à un autre module.
+-- public.fournisseurs. Ne dépend ni de 077, ni de 079, ni de 080, ni de 081 (Prévisionnel).
 --
 -- Ce que fait ce fichier :
 --   1. Sept tables, toutes du socle (espace_id, qui et quand, jamais de suppression) SANS journal automatique (décision 1 : journal_modifications est lisible par

@@ -4,6 +4,10 @@ Mise à jour : **09/11/2026, nuit « GO NUIT »** (PR 562 à 567) ; avant : **08
 
 - **Courrier PR 7a (03/12/2026) : lecture des factures (`functions/src/base/lecture-factures/`, `outils/lecture-factures/`) : absente chez les clients** (Achats est `seulJerome`, aucune fonction exportée, rien n'est branché). Après fusion : relancer `npm ci --prefix functions` dans le dossier principal (nouvelles bibliothèques `pdfjs-dist` et `fast-xml-parser`).
 
+## Prévisionnel : PR 4, la base (11/12/2026)
+- **Absent chez les clients de la plateforme (pas de base de données SQL)** : la migration `outils/base/migrations/081_previsionnel.sql` n'existe que dans la base des maisons. Pas installée : installation avec l'accord de Jérôme, sauvegarde avant, répétition à blanc ; après tout rejeu de 007, rejouer 081.
+- **Restes (PR suivantes)** : le serveur qui vérifie la PERSONNE avant d'ouvrir la porte (PR 5) ; le dépôt Excel (PR 1) ; l'écran. La base ne connaît aucune liste de personnes.
+
 ## Connexion sans compte Google (Microsoft, lien par e-mail), livrée ÉTEINTE le 11/12/2026
 - **Avant d'allumer (décision de Jérôme)** : risque principal = un tiers crée un compte non vérifié sur l'adresse d'un membre, déclenche lui-même l'e-mail de vérification et entre si le membre clique (vaut aussi avec Microsoft seul). Parade proposée, pas écrite : fonction bloquante « avant création » (Identity Platform, par projet) refusant tout compte non Google à adresse non vérifiée, à confirmer par un essai réel. Détail : `docs/connexion-sans-google.md`.
 - **Absent chez les clients : interrupteur** (`reglages_maison/public` illisible sur la plateforme ; le serveur des clients n'accepte que Google). Le message d'adresse invalide de `functions-plateforme/src/espace.js` dit encore « adresse Google » : à neutraliser avec l'interrupteur des clients.
