@@ -15,6 +15,7 @@ import { connexionNeutre, maisonNeutre, nomAfficheMaison, logoMaison } from './i
 import { titreOnglet } from './serveur.js';
 import { pagesTechniquesCachees } from './acces-reserve.js';
 import { ajouterPhotosConnexion } from './connexion-photos.js';
+import { moyensSurLEcran } from './connexion-ecrans.js';
 import { saisieAssezLongue, limiterGroupes, fusionnerStatuts, texteErreurModule, iconeDuType, routeResultats, texteAucunResultat, ordonnerGroupes, EVENEMENT_RECHERCHE } from './recherche-logique.js';
 
 // Routes sans entrée de menu -> entrée allumée à leur place (l'écran principal de leur module).
@@ -70,13 +71,15 @@ export function baguette(taille = 28) {
 
 // ---------------------------------------------------------------- écran de connexion
 
-export function afficherConnexion(racine, { message = '', surConnexion, enCours = false }) {
+export function afficherConnexion(racine, { message = '', surConnexion, enCours = false, lienEnAvant = false }) {
   vider(racine);
   document.body.classList.add('page-connexion');
   const bouton = h('button', { type: 'button', class: 'bouton bouton-google', disabled: enCours, onclick: async () => {
     bouton.disabled = true;
     try { await surConnexion(); } finally { bouton.disabled = false; }
   } }, icone('log-in', { taille: 18 }), 'Se connecter avec Google');
+  // Moyens éteints : `moyens` ne contient que le bouton Google (docs/connexion-sans-google.md).
+  const moyens = moyensSurLEcran({ boutonGoogle: bouton, classe: 'bouton bouton-connexion-autre', lienEnAvant });
   const marque = h('div', { class: 'connexion-marque' }, h('img', { src: 'assets/logo/marque-inverse.svg', alt: '', width: '28', height: '28' }), h('span', {}, 'Chevalier IA'));
   const refus = message ? h('p', { class: 'message-refus', role: 'alert' }, icone('triangle-alert', { taille: 16 }), message) : null;
   if (connexionNeutre()) {
@@ -92,7 +95,7 @@ export function afficherConnexion(racine, { message = '', surConnexion, enCours 
           h('h1', {}, nomAfficheMaison())),
         h('p', { class: 'connexion-lead' }, 'Accès réservé aux comptes autorisés.'),
         refus,
-        bouton));
+        ...moyens));
     racine.append(ecran);
     ajouterPhotosConnexion(ecran).catch(() => {});
     return;
@@ -106,7 +109,7 @@ export function afficherConnexion(racine, { message = '', surConnexion, enCours 
     h('h1', {}, 'Chevalier IA OS'),
     h('p', { class: 'connexion-lead' }, 'L’espace de travail de Jérôme et Charles.'),
     refus,
-    bouton,
+    ...moyens,
     h('p', { class: 'connexion-pied' }, 'Accès réservé aux comptes autorisés.')));
 }
 

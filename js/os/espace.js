@@ -1,9 +1,11 @@
 // Page d'un client de la plateforme : #/espace/<client> (chantier 5). Lit la fiche de marque (publique), applique couleurs, logo,
-// images et texte d'accueil, puis propose la connexion Google. L'appartenance au client est vérifiée par surveillerCompte(…, { client }).
+// images et texte d'accueil, puis propose la connexion (Google ; Microsoft et lien e-mail si allumés). L'appartenance au client est vérifiée par surveillerCompte(…, { client }).
 // Rien ici ne protège les données : la vraie protection est dans les règles Firestore (firestore.plateforme.rules).
 import { doc, getDoc } from 'https://www.gstatic.com/firebasejs/12.19.0/firebase-firestore.js';
 import { db } from './firebase.js';
 import { surveillerCompte, connecter, deconnecter } from './auth.js';
+import { moyensSurLEcran } from './connexion-ecrans.js';
+import { MESSAGE_UTILISER_LIEN } from './connexion-logique.js';
 import { routeCourante } from './router.js';
 import { modulesActifsDuClient } from './registre.js';
 import { ouvrirEspaceModules } from './espace-modules.js';
@@ -57,7 +59,7 @@ export function pageSansEspace(racine) {
     h('a', { class: 'bouton espace-bouton', href: './' }, "Retour à l'accueil")));
 }
 
-function pageConnexion(racine, marque, { message = '', surConnexion, recharger = false }) {
+function pageConnexion(racine, marque, { message = '', surConnexion, recharger = false, client = null, lienEnAvant = false }) {
   // Panne passagère : le compte reste connecté, on propose de réessayer (rechargement) au lieu de reconnecter.
   const bouton = recharger
     ? h('button', { type: 'button', class: 'bouton espace-bouton', onclick: () => location.reload() }, 'Réessayer')
@@ -71,7 +73,7 @@ function pageConnexion(racine, marque, { message = '', surConnexion, recharger =
     h('h1', {}, marque.nom),
     marque.accueil ? h('p', { class: 'espace-accueil' }, marque.accueil) : null,
     message ? h('p', { class: 'message-refus', role: 'alert' }, icone('triangle-alert', { taille: 16 }), message) : null,
-    bouton,
+    ...(recharger ? [bouton] : moyensSurLEcran({ boutonGoogle: bouton, classe: 'bouton espace-bouton bouton-connexion-autre', client, lienEnAvant })),
     h('p', { class: 'espace-pied' }, 'Accès réservé aux membres de cet espace.'),
     galerie.length ? h('div', { class: 'espace-galerie' }, galerie.map((i) => h('img', { src: i.url, alt: i.alt, loading: 'lazy', width: '400', height: '300' }))) : null));
 }
@@ -151,8 +153,9 @@ export async function demarrerEspace(racine) {
       import('../modules/rdv/index.js').then((m) => m.oublierFiltres()).catch(() => {});
       import('../modules/automatisations/ecran.js').then((m) => m.oublierFiltresAutomatisations()).catch(() => {});
       document.body.classList.add('page-espace');
-      if (ev.etat === 'deconnecte') pageConnexion(racine, marque, { message: ev.refus ? MESSAGE_REFUS_ESPACE : '', surConnexion: seConnecter });
-      else if (ev.etat === 'erreur') pageConnexion(racine, marque, { message: ev.message, surConnexion: seConnecter, recharger: ev.recharger === true });
+      const refus = ev.utiliserLien ? MESSAGE_UTILISER_LIEN : MESSAGE_REFUS_ESPACE;
+      if (ev.etat === 'deconnecte') pageConnexion(racine, marque, { message: ev.refus ? refus : '', surConnexion: seConnecter, client, lienEnAvant: ev.utiliserLien === true });
+      else if (ev.etat === 'erreur') pageConnexion(racine, marque, { message: ev.message, surConnexion: seConnecter, recharger: ev.recharger === true, client });
     }
   }, { client });
 }
