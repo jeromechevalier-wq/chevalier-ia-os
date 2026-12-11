@@ -1,5 +1,5 @@
--- 81 : la base du module Prévisionnel (migration 081). Données INVENTÉES seulement (« Salarié 1 », comptes 6xxxxx / 7xxxxx, montants en euros, à partir de 100 €).
---   4.1  espace_id, sécurité par ligne forcée, registre, mode d'emploi, onze tables, ajout seul sur cinq, aucun journal automatique ;
+-- 81 : la base du module Prévisionnel (migration 081). Données INVENTÉES seulement (« Salarié 1 », comptes 6xxxxx / 7xxxxx, montants en euros).
+--   4.1  espace_id, sécurité par ligne forcée, registre, mode d'emploi, douze tables, ajout seul sur six, aucun journal automatique ;
 --   4.2  rejouable (la migration est rejouée ici une troisième fois) ; le mode « comme Cloud SQL » rejoue ce même fichier avec un compte sans superutilisateur ;
 --   4.3  un changement complet (qui, quand, mois, ligne, ancienne, nouvelle, par où, origine) ; UPDATE et DELETE refusés ;
 --   4.4  la valeur lue est conservée ; « revenir à la valeur lue » AJOUTE un changement ;
@@ -12,7 +12,8 @@
 --   4.10 le chiffre du fichier du client devient courant ; « revenir » ajoute « retour_ancien » ; « c'est bon » n'ajoute qu'une confirmation ;
 --   4.11 un solde hors des classes 6 et 7 est refusé ;
 --   4.12 deux changements successifs et une ancienne valeur vue périmée ;
---   4.13 case inconnue : l'ancienne valeur est celle du fichier du client.
+--   4.13 case inconnue : l'ancienne valeur est celle du fichier du client ;
+--   4.14 corrections après relecture : retour à vide, avertissements justes, document retiré d'un mois validé, montants, ligne archivée, gestes sur les mois, fichier d'origine.
 \ir aides.inc
 
 -- Petits outils (donnée = la vue des cases, lue par la porte).
@@ -48,7 +49,7 @@ begin
   perform public.previsionnel_ajouter_ligne(2026, 'lecture_4', 'charges', 'Ligne du fichier', '646000', false, 5);
   perform public.previsionnel_ajouter_ligne(2026, 'lecture_5', 'charges', 'Ligne du retour', '647000', false, 6);
   perform public.previsionnel_ajouter_ligne(2026, 'lecture_6', 'charges', 'Ligne retirée', '648000', false, 7);
-  -- Trois documents actifs (une balance de mars, une de février, un bulletin) : une valeur lue de 100 € sur le salarié 1 en mars.
+  -- Trois documents actifs (une balance de mars, une de février, un bulletin) : une valeur lue de 10 000 € sur le salarié 1 en mars.
   v_d := (public.previsionnel_ajouter_document('balance', 'balance-mars.pdf', md5('mars') || md5('m'), 'previsionnel/2026/balance-mars', 'application/pdf', date '2026-03-01') ->> 'document_id')::uuid;
   perform public.previsionnel_ajouter_document('balance', 'balance-fevrier.pdf', md5('fev') || md5('f'), 'previsionnel/2026/balance-fevrier', 'application/pdf', date '2026-02-01');
   perform public.previsionnel_ajouter_document('bulletin', 'bulletin-1.pdf', md5('bul') || md5('b'), 'previsionnel/2026/bulletin-1', 'application/pdf', date '2026-03-01', 'M001');
@@ -63,9 +64,9 @@ select set_config('app.par_ou', '', false);
 do $$
 declare v text; t text;
   v_tables text[] := array['previsionnel_fichiers', 'previsionnel_rubriques', 'previsionnel_lignes', 'previsionnel_mois', 'previsionnel_documents', 'previsionnel_soldes',
-                           'previsionnel_valeurs_lues', 'previsionnel_changements', 'previsionnel_confirmations', 'previsionnel_correspondances', 'previsionnel_questions'];
+                           'previsionnel_valeurs_lues', 'previsionnel_changements', 'previsionnel_confirmations', 'previsionnel_correspondances', 'previsionnel_questions', 'previsionnel_gestes_mois'];
 begin
-  perform pg_temp.egal((select count(*)::int from pg_class c where c.relnamespace = 'public'::regnamespace and c.relkind = 'r' and c.relname like 'previsionnel\_%'), 11, '4.1 : onze tables du module');
+  perform pg_temp.egal((select count(*)::int from pg_class c where c.relnamespace = 'public'::regnamespace and c.relkind = 'r' and c.relname like 'previsionnel\_%'), 12, '4.1 : douze tables du module');
   foreach t in array v_tables loop
     perform pg_temp.egal((select c.relrowsecurity and c.relforcerowsecurity from pg_class c where c.oid = ('public.' || t)::regclass), true, '4.1 : sécurité par ligne forcée sur ' || t);
     perform pg_temp.egal((select a.attnotnull from pg_attribute a where a.attrelid = ('public.' || t)::regclass and a.attname = 'espace_id'), true, '4.1 : espace_id obligatoire sur ' || t);
@@ -77,8 +78,8 @@ begin
     perform pg_temp.egal((select count(*)::int from pg_trigger g where g.tgrelid = ('public.' || t)::regclass and g.tgname in ('aa_socle_qui_et_quand', 'az_socle_par_ou', 'ab_socle_id_fige', 'aa_socle_pas_de_suppression')), 4,
       '4.1 : qui et quand, par où, identifiant figé, pas de suppression sur ' || t);
   end loop;
-  -- Ajout seul : cinq tables ; les six autres peuvent être modifiées par porte.
-  perform pg_temp.egal((select count(*)::int from pg_trigger g join pg_proc p on p.oid = g.tgfoid where g.tgrelid::regclass::text like 'previsionnel\_%' and p.proname = 'ajout_seul'), 5, '4.1 : cinq tables en ajout seul');
+  -- Ajout seul : six tables ; les six autres peuvent être modifiées par porte.
+  perform pg_temp.egal((select count(*)::int from pg_trigger g join pg_proc p on p.oid = g.tgfoid where g.tgrelid::regclass::text like 'previsionnel\_%' and p.proname = 'ajout_seul'), 6, '4.1 : six tables en ajout seul');
   -- Montants en euros numeric(14,2), jamais bigint ni nombre à virgule flottante.
   select string_agg(c.relname || '.' || a.attname, ', ') into v from pg_attribute a join pg_class c on c.oid = a.attrelid
    where c.relnamespace = 'public'::regnamespace and c.relkind = 'r' and c.relname like 'previsionnel\_%' and a.attnum > 0 and not a.attisdropped
@@ -96,8 +97,8 @@ select public.preparer_espace('espace-a');
 select pg_temp.entrer('espace-a', 'alice-prev@exemple.test');
 do $$
 begin
-  perform pg_temp.egal((select count(*)::int from public.registre_tables where espace_id = 'espace-a' and nom_table like 'previsionnel\_%' and nature = 'source' and archive_le is null), 11, '4.1 : onze tables au registre de l''espace');
-  perform pg_temp.egal((select count(*)::int from public.mode_emploi_objets where espace_id = 'espace-a' and objet like 'previsionnel\_%'), 11, '4.1 : onze objets au mode d''emploi');
+  perform pg_temp.egal((select count(*)::int from public.registre_tables where espace_id = 'espace-a' and nom_table like 'previsionnel\_%' and nature = 'source' and archive_le is null), 12, '4.1 : douze tables au registre de l''espace');
+  perform pg_temp.egal((select count(*)::int from public.mode_emploi_objets where espace_id = 'espace-a' and objet like 'previsionnel\_%'), 12, '4.1 : douze objets au mode d''emploi');
   perform pg_temp.egal((select count(*)::int from public.mode_emploi_champs c where c.espace_id = 'espace-a' and c.objet like 'previsionnel\_%'),
     (select count(*)::int from pg_attribute a join pg_class k on k.oid = a.attrelid where k.relnamespace = 'public'::regnamespace and k.relname like 'previsionnel\_%' and k.relkind = 'r' and a.attnum > 0 and not a.attisdropped),
     '4.1 : une ligne du mode d''emploi par colonne');
@@ -105,7 +106,7 @@ end $$;
 select pg_temp.entrer(public.espace_modele(), 'migration');
 do $$
 begin
-  perform pg_temp.egal((select count(*)::int from public.registre_tables where espace_id = public.espace_modele() and nom_table like 'previsionnel\_%'), 11, '4.1 : onze tables au registre du modèle');
+  perform pg_temp.egal((select count(*)::int from public.registre_tables where espace_id = public.espace_modele() and nom_table like 'previsionnel\_%'), 12, '4.1 : douze tables au registre du modèle');
 end $$;
 select pg_temp.entrer('espace-a', 'alice-prev@exemple.test');
 
@@ -171,7 +172,7 @@ begin
   perform pg_temp.egal(v, 'previsionnel_correspondances, previsionnel_documents, previsionnel_lignes, previsionnel_mois, previsionnel_questions, previsionnel_rubriques',
     '4.3 : update seulement sur six tables');
   perform pg_temp.egal((select count(*)::int from pg_class c where c.relnamespace = 'public'::regnamespace and c.relname like 'previsionnel\_%' and c.relkind = 'r'
-                          and has_table_privilege('porte', c.oid, 'SELECT') and has_table_privilege('porte', c.oid, 'INSERT')), 11, '4.3 : select et insert sur les onze tables');
+                          and has_table_privilege('porte', c.oid, 'SELECT') and has_table_privilege('porte', c.oid, 'INSERT')), 12, '4.3 : select et insert sur les douze tables');
 end $$;
 -- Les triggers d'ajout seul refusent aussi un compte qui passerait la sécurité par ligne (superutilisateur : le mode « comme Cloud SQL » n'a pas ce passe-droit).
 do $$
@@ -321,6 +322,7 @@ select pg_temp.doit_echouer($q$update public.previsionnel_mois set valide_par = 
 select pg_temp.doit_echouer($q$update public.previsionnel_mois set valide_le = now()$q$, 'validation_par_fonction');
 select pg_temp.entrer('espace-a', 'n8n');
 select pg_temp.doit_echouer($q$select public.previsionnel_valider_mois(2026, 6)$q$, 'personne_requise');
+select pg_temp.doit_echouer($q$select public.previsionnel_rouvrir_mois(2026, 3)$q$, 'personne_requise');
 select pg_temp.entrer('espace-a', 'alice-prev@exemple.test');
 
 -- ------------------------------------------------------------------ 4.10 : le chiffre du fichier du client devient courant ; « revenir » ajoute « retour_ancien » ; « c'est bon » n'ajoute qu'une confirmation
@@ -440,6 +442,86 @@ begin
   perform pg_temp.egal((select ancienne from public.previsionnel_changements where id = (v_j ->> 'changement_id')::uuid), 99999::numeric, '4.13 : case redevenue inconnue : ancienne = ancienne_fichier');
 end $$;
 
+-- ------------------------------------------------------------------ 4.14 : corrections après relecture (retour à vide, avertissements justes, document retiré, montants, ligne archivée, gestes sur les mois, fichier d'origine)
+do $$
+declare v_j jsonb; v_d uuid; v_ch uuid; v_f uuid; v_n integer;
+begin
+  perform public.previsionnel_ajouter_ligne(2026, 'c14_ligne', 'charges', 'Ligne de contrôle', '649000', false, 8);
+  v_d := (public.previsionnel_ajouter_document('balance', 'balance-juillet.pdf', md5('juil') || md5('j'), 'previsionnel/2026/balance-juillet', 'application/pdf', date '2026-07-01') ->> 'document_id')::uuid;
+  perform public.previsionnel_ajouter_valeur_lue(pg_temp.lg('c14_ligne'), 7, 10000, v_d, 'code');
+  -- C1 : valeur lue 10 000 ; la personne vide la case ; le fichier du client apporte 15 000 ; « revenir » : la case redevient VIDE (pas 10 000).
+  perform public.previsionnel_changer_montant(pg_temp.lg('c14_ligne'), 7, null, 'saisie', 10000);
+  perform pg_temp.egal(pg_temp.mt('c14_ligne', 7), null::numeric, '4.14 C1 : la personne a vidé la case');
+  v_j := public.previsionnel_changer_montant(pg_temp.lg('c14_ligne'), 7, 15000, 'fichier_client', null);
+  v_ch := (v_j ->> 'changement_id')::uuid;
+  perform pg_temp.egal((select origine_avant from public.previsionnel_changements where id = v_ch), 'main', '4.14 C1 : l''origine d''avant est « main » même si la case était vide');
+  perform public.previsionnel_confirmer_fichier(v_ch, 'revenir');
+  perform pg_temp.egal(pg_temp.mt('c14_ligne', 7), null::numeric, '4.14 C1 : « revenir » rend la case vide, pas la valeur lue');
+  perform pg_temp.egal(pg_temp.cs('c14_ligne', 7) ->> 'dernier_origine', 'main', '4.14 C1 : le dernier changement garde l''origine « main » (la case ne retourne pas au document)');
+  -- C2 : case inconnue, correction avec ancienne vue = ancienne du fichier : aucun avertissement ; différente : avertissement.
+  v_j := public.previsionnel_changer_montant(pg_temp.lg('c14_ligne'), 8, 12000, 'correction', 10000, 10000);
+  perform pg_temp.egal(pg_temp.avert(v_j, 'valeur_changee_entre_temps'), false, '4.14 C2 : ancienne vue = ancienne du fichier : pas d''avertissement');
+  v_j := public.previsionnel_changer_montant(pg_temp.lg('c14_ligne'), 9, 12000, 'correction', 10000, 9000);
+  perform pg_temp.egal(pg_temp.avert(v_j, 'valeur_changee_entre_temps'), true, '4.14 C2 : ancienne vue différente de celle du fichier : avertissement');
+  -- C8 : le changement venu du fichier garde le fichier (et le document) d'où il vient ; une saisie n'en garde aucun.
+  select id into v_f from public.previsionnel_fichiers where annee = 2026 order by cree_le desc, id desc limit 1;
+  v_j := public.previsionnel_changer_montant(pg_temp.lg('c14_ligne'), 10, 22000, 'fichier_client', null, null);
+  perform pg_temp.egal((select fichier_id from public.previsionnel_changements where id = (v_j ->> 'changement_id')::uuid), v_f, '4.14 C8 : fichier_id = le dernier fichier de l''année par défaut');
+  v_j := public.previsionnel_changer_montant(pg_temp.lg('c14_ligne'), 10, 23000, 'fichier_client', 22000, null, v_f, v_d);
+  perform pg_temp.egal((select fichier_id from public.previsionnel_changements where id = (v_j ->> 'changement_id')::uuid), v_f, '4.14 C8 : fichier_id donné');
+  perform pg_temp.egal((select document_id from public.previsionnel_changements where id = (v_j ->> 'changement_id')::uuid), v_d, '4.14 C8 : document_id donné');
+  v_j := public.previsionnel_changer_montant(pg_temp.lg('c14_ligne'), 10, 24000, 'saisie', 23000);
+  perform pg_temp.egal((select fichier_id from public.previsionnel_changements where id = (v_j ->> 'changement_id')::uuid), null::uuid, '4.14 C8 : une saisie n''a pas de fichier');
+  -- C3 : un document retiré marque aussi un mois VALIDÉ dont une valeur lue vient de lui, même sans période.
+  v_d := (public.previsionnel_ajouter_document('balance', 'balance-sans-periode.pdf', md5('sp') || md5('s'), 'previsionnel/2026/sans-periode', 'application/pdf', null) ->> 'document_id')::uuid;
+  perform public.previsionnel_ajouter_valeur_lue(pg_temp.lg('c14_ligne'), 11, 18000, v_d, 'code');
+  perform public.previsionnel_valider_mois(2026, 11);
+  v_j := public.previsionnel_retirer_document(v_d);
+  perform pg_temp.egal(pg_temp.avert(v_j, 'mois_valide'), true, '4.14 C3 : retirer un document d''un mois validé avertit');
+  perform pg_temp.egal((select modifie_apres_validation from public.previsionnel_mois where annee = 2026 and mois = 11), true, '4.14 C3 : le mois validé est marqué « modifié après validation »');
+  -- C7 : chaque validation et chaque réouverture laisse un geste (ajout seul), même quand le mois est revalidé.
+  perform public.previsionnel_valider_mois(2026, 11);
+  perform public.previsionnel_rouvrir_mois(2026, 11);
+  select count(*)::int into v_n from public.previsionnel_gestes_mois where annee = 2026 and mois = 11 and geste = 'valide';
+  perform pg_temp.egal(v_n, 2, '4.14 C7 : deux validations gardées');
+  select count(*)::int into v_n from public.previsionnel_gestes_mois where annee = 2026 and mois = 11 and geste = 'rouvert';
+  perform pg_temp.egal(v_n, 1, '4.14 C7 : une réouverture gardée');
+  perform pg_temp.egal((select count(*)::int from public.previsionnel_gestes_mois where annee = 2026 and mois = 11 and cree_par = 'alice-prev@exemple.test' and par_ou = 'ecran'), 3, '4.14 C7 : qui et par où sont notés');
+  -- Mineurs : une correspondance existante vers une AUTRE ligne ; un état de ligne inconnu.
+  perform public.previsionnel_ajouter_correspondance('compte', '649000', pg_temp.lg('c14_ligne'), 2026);
+  perform pg_temp.egal(pg_temp.avert(public.previsionnel_ajouter_correspondance('compte', '649000', pg_temp.lg('c14_ligne'), 2026), 'deja_presente'), true, '4.14 : même correspondance, même ligne : avertissement « deja_presente »');
+end $$;
+select pg_temp.doit_echouer($q$select public.previsionnel_ajouter_correspondance('compte', '649000', pg_temp.lg('salarie_1'), 2026)$q$, 'correspondance_autre_ligne');
+select pg_temp.doit_echouer($q$select public.previsionnel_changer_etat_ligne(pg_temp.lg('c14_ligne'), 'nimporte')$q$, 'etat_inconnu');
+select pg_temp.doit_echouer($q$update public.previsionnel_gestes_mois set geste = 'valide'$q$, null);
+select pg_temp.doit_echouer($q$delete from public.previsionnel_gestes_mois$q$, null);
+-- C4 : un montant doit être un vrai montant partout : NaN, plus de 12 chiffres, plus de 2 décimales ; un solde n'est jamais négatif.
+select pg_temp.doit_echouer($q$select public.previsionnel_ajouter_solde(pg_temp.doc('balance-mars.pdf'), '602000', -100, 0)$q$, 'montant_invalide');
+select pg_temp.doit_echouer($q$select public.previsionnel_ajouter_solde(pg_temp.doc('balance-mars.pdf'), '602000', 0, -100)$q$, 'montant_invalide');
+select pg_temp.doit_echouer($q$select public.previsionnel_ajouter_solde(pg_temp.doc('balance-mars.pdf'), '602000', 10000000000000, 0)$q$, 'montant_invalide');
+select pg_temp.doit_echouer($q$select public.previsionnel_ajouter_solde(pg_temp.doc('balance-mars.pdf'), '602000', 100.123, 0)$q$, 'montant_invalide');
+select pg_temp.doit_echouer($q$select public.previsionnel_ajouter_solde(pg_temp.doc('balance-mars.pdf'), '602000', 'NaN'::numeric, 0)$q$, 'montant_invalide');
+select pg_temp.doit_echouer($q$select public.previsionnel_changer_montant(pg_temp.lg('c14_ligne'), 5, 'NaN'::numeric, 'saisie', null)$q$, 'montant_invalide');
+select pg_temp.doit_echouer($q$select public.previsionnel_changer_montant(pg_temp.lg('c14_ligne'), 5, 100.123, 'saisie', null)$q$, 'montant_invalide');
+select pg_temp.doit_echouer($q$select public.previsionnel_changer_montant(pg_temp.lg('c14_ligne'), 5, 100, 'saisie', 'NaN'::numeric)$q$, 'montant_invalide');
+select pg_temp.doit_echouer($q$select public.previsionnel_changer_montant(pg_temp.lg('c14_ligne'), 5, 100, 'fichier_client', null, 10000000000000)$q$, 'montant_invalide');
+select pg_temp.doit_echouer($q$select public.previsionnel_ajouter_valeur_lue(pg_temp.lg('c14_ligne'), 5, 'NaN'::numeric, pg_temp.doc('balance-mars.pdf'), 'code')$q$, 'montant_invalide');
+-- C5 : une ligne archivée ne reçoit plus rien.
+do $$
+begin
+  perform public.previsionnel_ajouter_ligne(2026, 'c14_archivee', 'charges', 'Ligne archivée', '649100', false, 9);
+  update public.previsionnel_lignes set archive_le = now() where cle = 'c14_archivee';
+end $$;
+select pg_temp.doit_echouer($q$select public.previsionnel_changer_montant(pg_temp.lg('c14_archivee'), 1, 100, 'saisie', null)$q$, 'ligne_archivee');
+select pg_temp.doit_echouer($q$select public.previsionnel_ajouter_valeur_lue(pg_temp.lg('c14_archivee'), 1, 100, pg_temp.doc('balance-mars.pdf'), 'code')$q$, 'ligne_archivee');
+select pg_temp.doit_echouer($q$select public.previsionnel_revenir_valeur_lue(pg_temp.lg('c14_archivee'), 1)$q$, 'ligne_archivee');
+select pg_temp.doit_echouer($q$select public.previsionnel_changer_etat_ligne(pg_temp.lg('c14_archivee'), 'partie')$q$, 'ligne_archivee');
+select pg_temp.doit_echouer($q$select public.previsionnel_ajouter_correspondance('compte', '649100', pg_temp.lg('c14_archivee'), 2026)$q$, 'ligne_archivee');
+select pg_temp.doit_echouer($q$select public.previsionnel_poser_question('autre', 'essai', 'Une question ?', pg_temp.lg('c14_archivee'), 1)$q$, 'ligne_archivee');
+-- C6 : l'identifiant d'une ligne de l'espace A est gardé pour l'essai de l'espace B (4.8).
+create temp table essai_id_a as select id from public.previsionnel_lignes where cle = 'salarie_1';
+grant select on essai_id_a to public;
+
 -- ------------------------------------------------------------------ 4.8 : isolement entre espaces
 reset role;
 select pg_temp.entrer('espace-b', 'bob-prev@exemple.test');
@@ -449,15 +531,22 @@ do $$
 declare t text;
 begin
   foreach t in array array['previsionnel_fichiers', 'previsionnel_rubriques', 'previsionnel_lignes', 'previsionnel_mois', 'previsionnel_documents', 'previsionnel_soldes',
-                           'previsionnel_valeurs_lues', 'previsionnel_changements', 'previsionnel_confirmations', 'previsionnel_correspondances', 'previsionnel_questions'] loop
+                           'previsionnel_valeurs_lues', 'previsionnel_changements', 'previsionnel_confirmations', 'previsionnel_correspondances', 'previsionnel_questions', 'previsionnel_gestes_mois'] loop
     perform pg_temp.egal(pg_temp.nb(t), 0, '4.8 : l''espace B ne voit rien de ' || t);
   end loop;
   perform pg_temp.egal((select count(*)::int from public.v_previsionnel_cases), 0, '4.8 : l''espace B ne voit aucune case');
   perform pg_temp.egal((select count(*)::int from public.previsionnel_lignes), 0, '4.8 : ni ligne');
 end $$;
-select pg_temp.doit_echouer($q$select public.previsionnel_changer_montant((select id from public.previsionnel_lignes limit 1), 1, 100, 'saisie', null)$q$, 'ligne_introuvable');
+-- C6 : l'identifiant d'une ligne de A, connu de B : introuvable, invisible, et aucune écriture directe.
+do $$ begin perform pg_temp.egal((select count(*)::int from essai_id_a), 1, '4.8 : l''identifiant de la ligne de A est gardé'); end $$;
+select pg_temp.doit_echouer($q$select public.previsionnel_changer_montant((select id from essai_id_a), 1, 100, 'saisie', null)$q$, 'ligne_introuvable');
+select pg_temp.doit_echouer($q$select public.previsionnel_ajouter_valeur_lue((select id from essai_id_a), 1, 100, gen_random_uuid(), 'code')$q$, 'ligne_introuvable');
+select pg_temp.doit_echouer($q$select public.previsionnel_changer_etat_ligne((select id from essai_id_a), 'partie')$q$, 'ligne_introuvable');
+do $$ begin perform pg_temp.egal((select count(*)::int from public.previsionnel_lignes where id = (select id from essai_id_a)), 0, '4.8 : la ligne de A est invisible pour B'); end $$;
+select pg_temp.doit_echouer($q$insert into public.previsionnel_changements (ligne_id, mois, ancienne, nouvelle, genre, origine, origine_avant)
+  values ((select id from essai_id_a), 1, null, 100, 'saisie', 'main', 'vide')$q$, null);
 select pg_temp.doit_echouer($q$insert into public.previsionnel_changements (ligne_id, mois, ancienne, nouvelle, genre, origine, origine_avant, espace_id)
-  values ((select id from public.previsionnel_lignes limit 1), 1, null, 100, 'saisie', 'main', 'vide', 'espace-a')$q$, null);
+  values ((select id from essai_id_a), 1, null, 100, 'saisie', 'main', 'vide', 'espace-a')$q$, null);
 -- Les mêmes clés d'unicité vivent dans les deux espaces (unicité par espace).
 do $$
 declare v_r jsonb;
@@ -517,7 +606,7 @@ do $$
 declare v text; t text; r text; f record; v_tables text[];
 begin
   select array_agg(c.relname::text order by c.relname) into v_tables from pg_class c where c.relnamespace = 'public'::regnamespace and c.relkind in ('r', 'v') and (c.relname like 'previsionnel\_%' or c.relname = 'v_previsionnel_cases');
-  perform pg_temp.egal(array_length(v_tables, 1), 12, '4.9 : onze tables et une vue');
+  perform pg_temp.egal(array_length(v_tables, 1), 13, '4.9 : douze tables et une vue');
   -- Aucun droit, d'aucune sorte (tables et colonnes), pour les quatre autres rôles.
   select string_agg(r2.rolname || ' ' || t2 || ' ' || p.p, ', ') into v
     from unnest(array['robot_reflets', 'indicateurs', 'robot_courrier', 'robot_lecture']) r2(rolname), unnest(v_tables) t2,
@@ -544,13 +633,13 @@ begin
    where p.pronamespace = 'public'::regnamespace and p.proname like 'liste\_previsionnel\_%'
      and not (has_function_privilege('porte', p.oid, 'EXECUTE') and has_function_privilege('robot_reflets', p.oid, 'EXECUTE'));
   if v is not null then raise exception '4.9 : listes non exécutables par porte et robot_reflets : %', v; end if;
-  perform pg_temp.egal((select count(*)::int from pg_proc p where p.pronamespace = 'public'::regnamespace and p.proname like 'liste\_previsionnel\_%'), 12, '4.9 : douze listes fermées');
+  perform pg_temp.egal((select count(*)::int from pg_proc p where p.pronamespace = 'public'::regnamespace and p.proname like 'liste\_previsionnel\_%'), 13, '4.9 : treize listes fermées');
   -- Les droits de porte après le rejeu : les mêmes qu'avant.
   select string_agg(c.relname || ':' || p.p, ', ') into v from pg_class c cross join (values ('DELETE'), ('TRUNCATE'), ('REFERENCES'), ('TRIGGER')) p(p)
    where c.relname = any (v_tables) and has_table_privilege('porte', c.oid, p.p);
   if v is not null then raise exception '4.9 : porte a des droits en trop : %', v; end if;
   perform pg_temp.egal((select count(*)::int from pg_class c where c.relname = any (v_tables) and c.relkind = 'r' and has_table_privilege('porte', c.oid, 'UPDATE')), 6, '4.9 : update sur six tables');
-  perform pg_temp.egal((select count(*)::int from pg_policy p where p.polrelid::regclass::text like 'previsionnel\_%'), 22, '4.9 : deux règles par table, rien de plus après le rejeu');
+  perform pg_temp.egal((select count(*)::int from pg_policy p where p.polrelid::regclass::text like 'previsionnel\_%'), 24, '4.9 : deux règles par table, rien de plus après le rejeu');
 end $$;
 
 -- (c) Les autres rôles ne lisent rien et ne lancent rien, même en posant « ecran » eux-mêmes.
@@ -592,7 +681,7 @@ end $$;
 -- Même si un droit était donné par erreur (essai annulé), la règle de sécurité par ligne arrête un robot qui pose lui-même la voie « ecran ».
 begin;
 grant select, insert on public.previsionnel_changements, public.previsionnel_lignes to robot_reflets;
-grant execute on function public.previsionnel_changer_montant(uuid, integer, numeric, text, numeric, numeric) to robot_reflets;
+grant execute on function public.previsionnel_changer_montant(uuid, integer, numeric, text, numeric, numeric, uuid, uuid) to robot_reflets;
 set role robot_reflets;
 select pg_temp.entrer('espace-a', 'n8n');
 select set_config('app.par_ou', 'ecran', false);
@@ -614,7 +703,7 @@ begin
   perform set_config('app.espace_id', 'espace-a', false);
   perform set_config('app.utilisateur', 'alice-prev@exemple.test', false);
   set role porte;
-  foreach v_voie in array array['assistant', 'assistant:claude', 'assistant:chatgpt', 'n8n', 'n8n:flux-essai#12', 'base', 'migration', ''] loop
+  foreach v_voie in array array['assistant', 'assistant:claude', 'assistant:chatgpt', 'n8n', 'n8n:flux-essai#12', 'robot:courrier', 'robot:lecture', 'base', 'migration', ''] loop
     perform set_config('app.par_ou', v_voie, false);
     perform pg_temp.egal(pg_temp.nb('previsionnel_changements'), 0, '4.9 : porte en voie « ' || v_voie || ' » ne lit aucun changement');
     perform pg_temp.egal(pg_temp.nb('previsionnel_lignes'), 0, '4.9 : porte en voie « ' || v_voie || ' » ne lit aucune ligne');

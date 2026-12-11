@@ -75,6 +75,7 @@ create or replace function public.liste_previsionnel_reponses() returns text[] l
 create or replace function public.liste_previsionnel_genres_correspondances() returns text[] language sql immutable parallel safe as $$ select array['compte', 'matricule']::text[] $$;
 create or replace function public.liste_previsionnel_genres_questions() returns text[] language sql immutable parallel safe as
 $$ select array['correction_ou_nouveau_chiffre', 'compte_inconnu', 'matricule_inconnu', 'document_autre_mois', 'doublon_possible', 'ligne_disparue', 'autre']::text[] $$;
+create or replace function public.liste_previsionnel_gestes_mois() returns text[] language sql immutable parallel safe as $$ select array['valide', 'rouvert']::text[] $$;
 create or replace function public.liste_previsionnel_etats_questions() returns text[] language sql immutable parallel safe as
 $$ select array['ouverte', 'repondue', 'sans_objet']::text[] $$;
 
@@ -201,7 +202,8 @@ create table if not exists public.previsionnel_changements (
   genre text not null,
   origine text not null,
   origine_avant text not null,
-  document_id uuid
+  document_id uuid,
+  fichier_id uuid                                                         -- pour un changement venu du fichier du client : le fichier Excel déposé
 );
 select public.poser_socle('previsionnel_changements', true, false);
 create index if not exists previsionnel_changements_case_idx on public.previsionnel_changements (espace_id, ligne_id, mois, ordre desc);
@@ -245,6 +247,16 @@ create unique index if not exists previsionnel_questions_une_ouverte on public.p
   where etat = 'ouverte' and ligne_id is not null and mois is not null;
 create index if not exists previsionnel_questions_etat_idx on public.previsionnel_questions (espace_id, etat);
 
+-- 2.12 Les gestes sur les mois (ajout seul) : validé, rouvert ; qui = cree_par, quand = cree_le, par où = par_ou. Garde l'histoire que previsionnel_mois (dernière validation) écrase.
+create table if not exists public.previsionnel_gestes_mois (
+  id uuid primary key default gen_random_uuid(),
+  annee integer not null check (annee between 2000 and 2100),
+  mois integer not null check (mois between 1 and 12),
+  geste text not null
+);
+select public.poser_socle('previsionnel_gestes_mois', true, false);
+create index if not exists previsionnel_gestes_mois_idx on public.previsionnel_gestes_mois (espace_id, annee, mois, cree_le desc);
+
 -- Les liens entre tables (toujours avec espace_id : un lien ne peut viser une ligne d'un autre espace).
 do $$
 declare
@@ -258,6 +270,7 @@ declare
     ['previsionnel_valeurs_lues', 'solde_precedent_id', 'previsionnel_soldes'],
     ['previsionnel_changements', 'ligne_id', 'previsionnel_lignes'],
     ['previsionnel_changements', 'document_id', 'previsionnel_documents'],
+    ['previsionnel_changements', 'fichier_id', 'previsionnel_fichiers'],
     ['previsionnel_confirmations', 'changement_id', 'previsionnel_changements'],
     ['previsionnel_correspondances', 'ligne_id', 'previsionnel_lignes'],
     ['previsionnel_questions', 'ligne_id', 'previsionnel_lignes']];
@@ -277,22 +290,32 @@ create or replace function public.previsionnel_mois_cadenas() returns trigger
 language plpgsql
 set search_path = public, pg_temp as $$
 begin
-  if (new.valide_le is distinct from old.valide_le or new.valide_par is distinct from old.valide_par)
-     and coalesce(current_setting('app.previsionnel_porte', true), '') <> '1' then
+  if coalesce(current_setting('app.previsionnel_porte', true), '') = '1' then return new; end if;
+  if (tg_op = 'INSERT' and (new.valide_le is not null or new.valide_par is not null or new.etat = 'valide'))
+     or (tg_op = 'UPDATE' and (new.valide_le is distinct from old.valide_le or new.valide_par is distinct from old.valide_par)) then
     raise exception 'La validation d''un mois s''écrit par previsionnel_valider_mois seulement' using errcode = 'P0001', detail = 'validation_par_fonction';
   end if;
   return new;
 end $$;
 drop trigger if exists previsionnel_mois_cadenas on public.previsionnel_mois;
-create trigger previsionnel_mois_cadenas before update on public.previsionnel_mois for each row execute function public.previsionnel_mois_cadenas();
+create trigger previsionnel_mois_cadenas before insert or update on public.previsionnel_mois for each row execute function public.previsionnel_mois_cadenas();
 
--- Les cinq tables en ajout seul : aucune ligne ne se modifie (le déclencheur refuse, même pour le compte propriétaire sans sécurité par ligne).
+-- Les six tables en ajout seul : aucune ligne ne se modifie (le déclencheur refuse, même pour le compte propriétaire sans sécurité par ligne).
 do $$
 declare t text;
 begin
-  foreach t in array array['previsionnel_fichiers', 'previsionnel_soldes', 'previsionnel_valeurs_lues', 'previsionnel_changements', 'previsionnel_confirmations'] loop
+  foreach t in array array['previsionnel_fichiers', 'previsionnel_soldes', 'previsionnel_valeurs_lues', 'previsionnel_changements', 'previsionnel_confirmations', 'previsionnel_gestes_mois'] loop
     execute format('drop trigger if exists %I on public.%I', t || '_ajout_seul', t);
     execute format('create trigger %I before update on public.%I for each row execute function public.ajout_seul()', t || '_ajout_seul', t);
+  end loop;
+end $$;
+
+-- Durcissement : jamais de journal automatique sur ces tables (un rejeu de poser_socle(…, true, true) par erreur y copierait les salaires).
+do $$
+declare t text;
+begin
+  for t in select c.relname from pg_class c where c.relnamespace = 'public'::regnamespace and c.relkind = 'r' and c.relname like 'previsionnel\_%' loop
+    execute format('drop trigger if exists zz_socle_journal on public.%I', t);
   end loop;
 end $$;
 
@@ -301,7 +324,7 @@ do $$
 declare t text;
 begin
   foreach t in array array['previsionnel_fichiers', 'previsionnel_rubriques', 'previsionnel_lignes', 'previsionnel_mois', 'previsionnel_documents', 'previsionnel_soldes',
-                           'previsionnel_valeurs_lues', 'previsionnel_changements', 'previsionnel_confirmations', 'previsionnel_correspondances', 'previsionnel_questions'] loop
+                           'previsionnel_valeurs_lues', 'previsionnel_changements', 'previsionnel_confirmations', 'previsionnel_correspondances', 'previsionnel_questions', 'previsionnel_gestes_mois'] loop
     execute format('drop policy if exists previsionnel_ecran_seulement on public.%I', t);
     execute format($p$create policy previsionnel_ecran_seulement on public.%I as restrictive for all to public
       using (current_user = 'porte' and coalesce(current_setting('app.par_ou', true), '') = 'ecran')
@@ -356,6 +379,23 @@ begin
     raise exception 'Le prévisionnel s''ouvre par l''écran seulement' using errcode = 'P0001', detail = 'voie_refusee';
   end if;
 end $$;
+
+-- Contrôle commun d'un montant : euros, 12 chiffres avant la virgule au plus, 2 décimales au plus (NaN refusé) ; p_negatif_ok = faux pour un débit ou un crédit.
+create or replace function public.previsionnel_controle_montant(p numeric, p_negatif_ok boolean default true) returns void
+language plpgsql immutable
+set search_path = public, pg_temp as $$
+begin
+  if p is not null and (p = 'NaN'::numeric or p > 999999999999.99 or p < -999999999999.99 or p <> round(p, 2) or (not p_negatif_ok and p < 0)) then
+    raise exception 'Montant invalide (12 chiffres avant la virgule au plus, 2 après)' using errcode = 'P0001', detail = 'montant_invalide';
+  end if;
+end $$;
+
+-- D'où venait la valeur d'avant : le dernier changement à la main ou du fichier du client, MÊME si la case a été vidée ; sinon l'origine affichée par la vue.
+create or replace function public.previsionnel_origine_avant(p_dernier_origine text, p_origine text) returns text
+language sql immutable
+set search_path = public, pg_temp as $$
+  select case when p_dernier_origine in ('main', 'fichier_client') then p_dernier_origine else p_origine end
+$$;
 
 -- Ajoute un fichier Excel déposé (ajout seul).
 create or replace function public.previsionnel_ajouter_fichier(p_annee integer, p_nom text, p_sha256 text, p_chemin text, p_taille bigint, p_cases_changees integer default 0)
@@ -412,6 +452,10 @@ begin
   perform public.previsionnel_voie_ecran();
   select * into v_l from public.previsionnel_lignes where id = p_ligne for update;
   if not found then raise exception 'Ligne introuvable' using errcode = 'P0001', detail = 'ligne_introuvable'; end if;
+  if v_l.archive_le is not null then raise exception 'Cette ligne est archivée' using errcode = 'P0001', detail = 'ligne_archivee'; end if;
+  if p_etat is null or p_etat <> all (public.liste_previsionnel_etats_lignes()) then
+    raise exception 'État de ligne inconnu' using errcode = 'P0001', detail = 'etat_inconnu';
+  end if;
   if v_l.etat = p_etat then v_av := array_append(v_av, 'etat_inchange'); end if;
   update public.previsionnel_lignes set etat = p_etat where id = p_ligne;
   return jsonb_build_object('ok', true, 'avertissements', to_jsonb(v_av));
@@ -463,6 +507,19 @@ begin
       update public.previsionnel_mois set modifie_apres_validation = true where id = v_m.id;
     end if;
   end if;
+  -- Les mois dont une valeur lue vient de ce document (ou le précédait) : validés → on le note et on avertit.
+  for v_m in
+    select m.* from public.previsionnel_mois m
+     where m.etat = 'valide'
+       and exists (select 1 from public.previsionnel_valeurs_lues vl
+                     join public.previsionnel_lignes l on l.id = vl.ligne_id and l.espace_id = vl.espace_id
+                    where vl.mois = m.mois and l.annee = m.annee
+                      and (vl.document_id = p_document or vl.document_precedent_id = p_document))
+     for update of m
+  loop
+    if not ('mois_valide' = any (v_av)) then v_av := array_append(v_av, 'mois_valide'); end if;
+    update public.previsionnel_mois set modifie_apres_validation = true where id = v_m.id;
+  end loop;
   return jsonb_build_object('ok', true, 'avertissements', to_jsonb(v_av));
 end $$;
 
@@ -476,6 +533,8 @@ begin
   if p_compte is null or p_compte !~ '^[67][0-9]{1,11}$' then
     raise exception 'Seuls les comptes de classe 6 et 7 sont gardés' using errcode = 'P0001', detail = 'compte_hors_classes_6_7';
   end if;
+  perform public.previsionnel_controle_montant(p_debit, false);
+  perform public.previsionnel_controle_montant(p_credit, false);
   insert into public.previsionnel_soldes (document_id, compte, debit, credit) values (p_document, p_compte, coalesce(p_debit, 0), coalesce(p_credit, 0)) returning id into v_id;
   return jsonb_build_object('ok', true, 'avertissements', '[]'::jsonb, 'solde_id', v_id);
 end $$;
@@ -494,11 +553,11 @@ declare
 begin
   perform public.previsionnel_voie_ecran();
   if p_mois is null or p_mois not between 1 and 12 then raise exception 'Mois invalide' using errcode = 'P0001', detail = 'mois_invalide'; end if;
-  if p_montant is null or p_montant > 999999999999.99 or p_montant < -999999999999.99 or p_montant <> round(p_montant, 2) then
-    raise exception 'Montant invalide (12 chiffres avant la virgule au plus, 2 après)' using errcode = 'P0001', detail = 'montant_invalide';
-  end if;
+  if p_montant is null then raise exception 'Montant invalide' using errcode = 'P0001', detail = 'montant_invalide'; end if;
+  perform public.previsionnel_controle_montant(p_montant);
   select * into v_l from public.previsionnel_lignes where id = p_ligne for update;
   if not found then raise exception 'Ligne introuvable' using errcode = 'P0001', detail = 'ligne_introuvable'; end if;
+  if v_l.archive_le is not null then raise exception 'Cette ligne est archivée' using errcode = 'P0001', detail = 'ligne_archivee'; end if;
   select etat into v_doc_etat from public.previsionnel_documents where id = p_document;
   if v_doc_etat is null then raise exception 'Document introuvable' using errcode = 'P0001', detail = 'document_introuvable'; end if;
   if v_doc_etat <> 'actif' then v_av := array_append(v_av, 'document_pas_actif'); end if;
@@ -530,23 +589,24 @@ end $$;
 -- L'ancienne valeur est LUE ICI, sous verrou de la ligne ; si p_ancienne_vue (ce que la personne voyait) diffère, on enregistre avec la vraie et on avertit
 -- « valeur_changee_entre_temps ». Une case inconnue de la base (rien lu, rien changé) : l'ancienne est p_ancienne_fichier (ce que disait le fichier du client).
 create or replace function public.previsionnel_changer_montant(p_ligne uuid, p_mois integer, p_nouvelle numeric, p_genre text, p_ancienne_vue numeric,
-                                                             p_ancienne_fichier numeric default null)
+                                                             p_ancienne_fichier numeric default null, p_fichier uuid default null, p_document uuid default null)
 returns jsonb language plpgsql
 set search_path = public, pg_temp as $$
 declare
   v_av text[] := array[]::text[]; v_l public.previsionnel_lignes%rowtype; v_m public.previsionnel_mois%rowtype; v_c record;
-  v_ancienne numeric; v_origine_avant text; v_origine text; v_id uuid;
+  v_ancienne numeric; v_origine_avant text; v_origine text; v_id uuid; v_fichier uuid;
 begin
   perform public.previsionnel_voie_ecran();
   if p_mois is null or p_mois not between 1 and 12 then raise exception 'Mois invalide' using errcode = 'P0001', detail = 'mois_invalide'; end if;
-  if p_nouvelle is not null and (p_nouvelle > 999999999999.99 or p_nouvelle < -999999999999.99 or p_nouvelle <> round(p_nouvelle, 2)) then
-    raise exception 'Montant invalide (12 chiffres avant la virgule au plus, 2 après)' using errcode = 'P0001', detail = 'montant_invalide';
-  end if;
+  perform public.previsionnel_controle_montant(p_nouvelle);
+  perform public.previsionnel_controle_montant(p_ancienne_vue);
+  perform public.previsionnel_controle_montant(p_ancienne_fichier);
   if p_genre is null or p_genre not in ('saisie', 'correction', 'fichier_client', 'doublon_tranche') then
     raise exception 'Genre de changement refusé ici' using errcode = 'P0001', detail = 'genre_refuse';
   end if;
   select * into v_l from public.previsionnel_lignes where id = p_ligne for update;
   if not found then raise exception 'Ligne introuvable' using errcode = 'P0001', detail = 'ligne_introuvable'; end if;
+  if v_l.archive_le is not null then raise exception 'Cette ligne est archivée' using errcode = 'P0001', detail = 'ligne_archivee'; end if;
   if v_l.etat = 'partie' then v_av := array_append(v_av, 'ligne_partie'); end if;
   if v_l.calculee then v_av := array_append(v_av, 'ligne_calculee'); end if;
   select * into v_m from public.previsionnel_mois where annee = v_l.annee and mois = p_mois for update;
@@ -557,17 +617,21 @@ begin
   select * into v_c from public.v_previsionnel_cases where ligne_id = p_ligne and mois = p_mois;
   if v_c.connue then
     v_ancienne := v_c.montant;
-    v_origine_avant := v_c.origine;
+    v_origine_avant := public.previsionnel_origine_avant(v_c.dernier_origine, v_c.origine);
     if p_ancienne_vue is distinct from v_c.montant then v_av := array_append(v_av, 'valeur_changee_entre_temps'); end if;
   else
     v_ancienne := p_ancienne_fichier;
     v_origine_avant := case when p_ancienne_fichier is null then 'vide' else 'fichier_client' end;
-    if p_ancienne_vue is not null and p_genre <> 'fichier_client' then v_av := array_append(v_av, 'valeur_changee_entre_temps'); end if;
+    if p_genre <> 'fichier_client' and p_ancienne_vue is distinct from p_ancienne_fichier then v_av := array_append(v_av, 'valeur_changee_entre_temps'); end if;
   end if;
   v_origine := case when p_genre = 'fichier_client' then 'fichier_client' else 'main' end;
   if p_nouvelle is not distinct from v_ancienne then v_av := array_append(v_av, 'inchange'); end if;
-  insert into public.previsionnel_changements (ligne_id, mois, ancienne, nouvelle, genre, origine, origine_avant)
-  values (p_ligne, p_mois, v_ancienne, p_nouvelle, p_genre, v_origine, v_origine_avant) returning id into v_id;
+  v_fichier := p_fichier;
+  if p_genre = 'fichier_client' and v_fichier is null then
+    select f.id into v_fichier from public.previsionnel_fichiers f where f.annee = v_l.annee order by f.cree_le desc, f.id desc limit 1;
+  end if;
+  insert into public.previsionnel_changements (ligne_id, mois, ancienne, nouvelle, genre, origine, origine_avant, fichier_id, document_id)
+  values (p_ligne, p_mois, v_ancienne, p_nouvelle, p_genre, v_origine, v_origine_avant, case when p_genre = 'fichier_client' then v_fichier end, p_document) returning id into v_id;
   return jsonb_build_object('ok', true, 'avertissements', to_jsonb(v_av), 'changement_id', v_id, 'ancienne', v_ancienne, 'nouvelle', p_nouvelle);
 end $$;
 
@@ -581,6 +645,7 @@ begin
   if p_mois is null or p_mois not between 1 and 12 then raise exception 'Mois invalide' using errcode = 'P0001', detail = 'mois_invalide'; end if;
   select * into v_l from public.previsionnel_lignes where id = p_ligne for update;
   if not found then raise exception 'Ligne introuvable' using errcode = 'P0001', detail = 'ligne_introuvable'; end if;
+  if v_l.archive_le is not null then raise exception 'Cette ligne est archivée' using errcode = 'P0001', detail = 'ligne_archivee'; end if;
   select * into v_m from public.previsionnel_mois where annee = v_l.annee and mois = p_mois for update;
   if found and v_m.etat = 'valide' then
     v_av := array_append(v_av, 'mois_valide');
@@ -589,7 +654,7 @@ begin
   select * into v_c from public.v_previsionnel_cases where ligne_id = p_ligne and mois = p_mois;
   if v_c.valeur_lue is null then v_av := array_append(v_av, 'aucune_valeur_lue'); end if;
   insert into public.previsionnel_changements (ligne_id, mois, ancienne, nouvelle, genre, origine, origine_avant)
-  values (p_ligne, p_mois, v_c.montant, v_c.valeur_lue, 'retour_valeur_lue', 'document', v_c.origine) returning id into v_id;
+  values (p_ligne, p_mois, v_c.montant, v_c.valeur_lue, 'retour_valeur_lue', 'document', public.previsionnel_origine_avant(v_c.dernier_origine, v_c.origine)) returning id into v_id;
   update public.previsionnel_questions set etat = 'repondue', reponse = '{"choix": "nouveau_chiffre"}'::jsonb, repondu_le = now(), repondu_par = public.utilisateur_courant()
    where ligne_id = p_ligne and mois = p_mois and genre = 'correction_ou_nouveau_chiffre' and etat = 'ouverte' and public.est_personne_valide(public.utilisateur_courant());
   return jsonb_build_object('ok', true, 'avertissements', to_jsonb(v_av), 'changement_id', v_id, 'ancienne', v_c.montant, 'nouvelle', v_c.valeur_lue);
@@ -627,7 +692,7 @@ begin
       update public.previsionnel_mois set modifie_apres_validation = true where id = v_m.id;
     end if;
     insert into public.previsionnel_changements (ligne_id, mois, ancienne, nouvelle, genre, origine, origine_avant)
-    values (v_ch.ligne_id, v_ch.mois, v_c.montant, v_ch.ancienne, 'retour_ancien', v_ch.origine_avant, v_c.origine) returning id into v_id;
+    values (v_ch.ligne_id, v_ch.mois, v_c.montant, v_ch.ancienne, 'retour_ancien', v_ch.origine_avant, public.previsionnel_origine_avant(v_c.dernier_origine, v_c.origine)) returning id into v_id;
   end if;
   return jsonb_build_object('ok', true, 'avertissements', to_jsonb(v_av), 'confirmation_id', v_conf, 'changement_id', v_id);
 end $$;
@@ -655,6 +720,7 @@ begin
   on conflict (espace_id, annee, mois) do update set etat = 'valide', valide_le = now(), valide_par = public.utilisateur_courant(), modifie_apres_validation = false
   returning id into v_id;
   perform set_config('app.previsionnel_porte', '', true);
+  insert into public.previsionnel_gestes_mois (annee, mois, geste) values (p_annee, p_mois, 'valide');
   return jsonb_build_object('ok', true, 'avertissements', to_jsonb(v_av), 'mois_id', v_id);
 end $$;
 
@@ -665,11 +731,15 @@ set search_path = public, pg_temp as $$
 declare v_av text[] := array[]::text[]; v_m public.previsionnel_mois%rowtype;
 begin
   perform public.previsionnel_voie_ecran();
+  if not public.est_personne_valide(public.utilisateur_courant()) then
+    raise exception 'Un mois se rouvre au nom d''une personne' using errcode = 'P0001', detail = 'personne_requise';
+  end if;
   select * into v_m from public.previsionnel_mois where annee = p_annee and mois = p_mois for update;
   if not found or v_m.etat = 'ouvert' then
     return jsonb_build_object('ok', true, 'avertissements', '["mois_deja_ouvert"]'::jsonb);
   end if;
   update public.previsionnel_mois set etat = 'ouvert', modifie_apres_validation = false where id = v_m.id;
+  insert into public.previsionnel_gestes_mois (annee, mois, geste) values (p_annee, p_mois, 'rouvert');
   return jsonb_build_object('ok', true, 'avertissements', to_jsonb(v_av), 'mois_id', v_m.id);
 end $$;
 
@@ -677,13 +747,17 @@ end $$;
 create or replace function public.previsionnel_ajouter_correspondance(p_genre text, p_cle text, p_ligne uuid, p_annee_debut integer) returns jsonb
 language plpgsql
 set search_path = public, pg_temp as $$
-declare v_id uuid; v_av text[] := array[]::text[];
+declare v_id uuid; v_av text[] := array[]::text[]; v_arch timestamptz; v_ligne_existante uuid;
 begin
   perform public.previsionnel_voie_ecran();
-  perform 1 from public.previsionnel_lignes where id = p_ligne for update;
+  select archive_le into v_arch from public.previsionnel_lignes where id = p_ligne for update;
   if not found then raise exception 'Ligne introuvable' using errcode = 'P0001', detail = 'ligne_introuvable'; end if;
-  select id into v_id from public.previsionnel_correspondances where genre = p_genre and cle = p_cle and annee_debut = p_annee_debut and archive_le is null;
+  if v_arch is not null then raise exception 'Cette ligne est archivée' using errcode = 'P0001', detail = 'ligne_archivee'; end if;
+  select id, ligne_id into v_id, v_ligne_existante from public.previsionnel_correspondances where genre = p_genre and cle = p_cle and annee_debut = p_annee_debut and archive_le is null;
   if v_id is not null then
+    if v_ligne_existante is distinct from p_ligne then
+      raise exception 'Cette correspondance existe déjà vers une autre ligne' using errcode = 'P0001', detail = 'correspondance_autre_ligne';
+    end if;
     return jsonb_build_object('ok', true, 'avertissements', '["deja_presente"]'::jsonb, 'correspondance_id', v_id);
   end if;
   insert into public.previsionnel_correspondances (genre, cle, ligne_id, annee_debut) values (p_genre, p_cle, p_ligne, p_annee_debut) returning id into v_id;
@@ -711,12 +785,13 @@ end $$;
 create or replace function public.previsionnel_poser_question(p_genre text, p_objet text, p_texte text, p_ligne uuid default null, p_mois integer default null)
 returns jsonb language plpgsql
 set search_path = public, pg_temp as $$
-declare v_id uuid;
+declare v_id uuid; v_arch timestamptz;
 begin
   perform public.previsionnel_voie_ecran();
   if p_ligne is not null then
-    perform 1 from public.previsionnel_lignes where id = p_ligne for update;
+    select archive_le into v_arch from public.previsionnel_lignes where id = p_ligne for update;
     if not found then raise exception 'Ligne introuvable' using errcode = 'P0001', detail = 'ligne_introuvable'; end if;
+    if v_arch is not null then raise exception 'Cette ligne est archivée' using errcode = 'P0001', detail = 'ligne_archivee'; end if;
     select id into v_id from public.previsionnel_questions where ligne_id = p_ligne and mois is not distinct from p_mois and genre = p_genre and etat = 'ouverte';
     if v_id is not null then
       return jsonb_build_object('ok', true, 'avertissements', '["question_deja_ouverte"]'::jsonb, 'question_id', v_id);
@@ -782,7 +857,10 @@ insert into public.registre_tables (nom_table, nature, verite_ou, robot, a_valid
    'Pas de clé métier verrouillée : une correspondance est unique par espace, genre, clé et année de début tant qu''elle n''est pas archivée (index).'),
   ('previsionnel_questions', 'source', null, null, false,
    'Les questions posées à la personne (garder la correction ou prendre le nouveau chiffre, compte inconnu…) et leur réponse.',
-   'Une question n''a pas de clé métier : une seule question ouverte par case et par genre.')
+   'Une question n''a pas de clé métier : une seule question ouverte par case et par genre.'),
+  ('previsionnel_gestes_mois', 'source', null, null, false,
+   'Les gestes sur les mois (validé, rouvert) : qui, quand, par où. Ajout seul : garde l''histoire que la fiche du mois écrase.',
+   'Ajout seul : un geste est une ligne de plus.')
 on conflict (espace_id, nom_table) do update set nature = excluded.nature, verite_ou = excluded.verite_ou, robot = excluded.robot,
   a_valider_par_jerome = excluded.a_valider_par_jerome, explication = excluded.explication, raison_sans_cle_metier = excluded.raison_sans_cle_metier;
 
@@ -801,6 +879,8 @@ select public.poser_contrainte_liste('previsionnel_changements', 'previsionnel_c
 -- Une décision est toujours prise par une personne (règle 14) : e-mail seulement pour « qui » (cree_par) d'un changement et d'une réponse.
 select public.poser_contrainte_liste('previsionnel_changements', 'previsionnel_changements_personne_liste', 'public.est_personne_valide(cree_par)');
 select public.poser_contrainte_liste('previsionnel_confirmations', 'previsionnel_confirmations_personne_liste', 'public.est_personne_valide(cree_par)');
+select public.poser_contrainte_liste('previsionnel_gestes_mois', 'previsionnel_gestes_mois_geste_liste', 'geste = any (public.liste_previsionnel_gestes_mois())');
+select public.poser_contrainte_liste('previsionnel_gestes_mois', 'previsionnel_gestes_mois_personne_liste', 'public.est_personne_valide(cree_par)');
 select public.poser_contrainte_liste('previsionnel_confirmations', 'previsionnel_confirmations_reponse_liste', 'reponse = any (public.liste_previsionnel_reponses())');
 select public.poser_contrainte_liste('previsionnel_correspondances', 'previsionnel_correspondances_genre_liste', 'genre = any (public.liste_previsionnel_genres_correspondances())');
 select public.poser_contrainte_liste('previsionnel_questions', 'previsionnel_questions_genre_liste', 'genre = any (public.liste_previsionnel_genres_questions())');
@@ -819,6 +899,7 @@ select public.poser_listes_socle('previsionnel_changements');
 select public.poser_listes_socle('previsionnel_confirmations');
 select public.poser_listes_socle('previsionnel_correspondances');
 select public.poser_listes_socle('previsionnel_questions');
+select public.poser_listes_socle('previsionnel_gestes_mois');
 select public.poser_liste_tables_journal();
 select public.poser_par_ou('previsionnel_fichiers');
 select public.poser_par_ou('previsionnel_rubriques');
@@ -831,6 +912,7 @@ select public.poser_par_ou('previsionnel_changements');
 select public.poser_par_ou('previsionnel_confirmations');
 select public.poser_par_ou('previsionnel_correspondances');
 select public.poser_par_ou('previsionnel_questions');
+select public.poser_par_ou('previsionnel_gestes_mois');
 select public.poser_id_fige('previsionnel_fichiers');
 select public.poser_id_fige('previsionnel_rubriques');
 select public.poser_id_fige('previsionnel_lignes');
@@ -842,6 +924,7 @@ select public.poser_id_fige('previsionnel_changements');
 select public.poser_id_fige('previsionnel_confirmations');
 select public.poser_id_fige('previsionnel_correspondances');
 select public.poser_id_fige('previsionnel_questions');
+select public.poser_id_fige('previsionnel_gestes_mois');
 
 -- Le mode d'emploi : une ligne par table et par colonne (règles générales de 013).
 select public.remplir_mode_emploi();
@@ -853,13 +936,13 @@ do $$
 declare t text; f record;
 begin
   foreach t in array array['previsionnel_fichiers', 'previsionnel_rubriques', 'previsionnel_lignes', 'previsionnel_mois', 'previsionnel_documents', 'previsionnel_soldes',
-                           'previsionnel_valeurs_lues', 'previsionnel_changements', 'previsionnel_confirmations', 'previsionnel_correspondances', 'previsionnel_questions',
+                           'previsionnel_valeurs_lues', 'previsionnel_changements', 'previsionnel_confirmations', 'previsionnel_correspondances', 'previsionnel_questions', 'previsionnel_gestes_mois',
                            'v_previsionnel_cases'] loop
     execute format('revoke all on public.%I from public, porte, robot_reflets, indicateurs, robot_courrier, robot_lecture', t);
   end loop;
   -- porte : lire et ajouter partout ; modifier seulement six tables (les cinq autres sont en ajout seul).
   foreach t in array array['previsionnel_fichiers', 'previsionnel_rubriques', 'previsionnel_lignes', 'previsionnel_mois', 'previsionnel_documents', 'previsionnel_soldes',
-                           'previsionnel_valeurs_lues', 'previsionnel_changements', 'previsionnel_confirmations', 'previsionnel_correspondances', 'previsionnel_questions'] loop
+                           'previsionnel_valeurs_lues', 'previsionnel_changements', 'previsionnel_confirmations', 'previsionnel_correspondances', 'previsionnel_questions', 'previsionnel_gestes_mois'] loop
     execute format('grant select, insert on public.%I to porte', t);
   end loop;
   foreach t in array array['previsionnel_mois', 'previsionnel_documents', 'previsionnel_lignes', 'previsionnel_rubriques', 'previsionnel_questions', 'previsionnel_correspondances'] loop

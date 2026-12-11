@@ -48,6 +48,11 @@ begin
        and not exists (select 1 from pg_trigger g where g.tgrelid = r.oid and g.tgname = 'zz_socle_journal') then
       raise exception 'Règle 7 : % n''a pas le déclencheur du journal', r.relname;
     end if;
+    -- ... et l'exception tient dans les DEUX sens : une table `previsionnel_%` qui reçoit un journal automatique fait échouer le test (fuite de salaires).
+    if r.relname like 'previsionnel\_%'
+       and exists (select 1 from pg_trigger g where g.tgrelid = r.oid and g.tgname = 'zz_socle_journal') then
+      raise exception 'Règle 7 (exception 081) : % ne doit PAS avoir de journal automatique', r.relname;
+    end if;
   end loop;
 
   -- Règle 1 : toute unicité d'une table à espace commence par espace_id (sauf la clé primaire uuid, unique partout).
