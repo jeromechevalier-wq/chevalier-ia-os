@@ -133,6 +133,21 @@ function blocTerminees(entrees, m, { etat = {}, surChanger = null } = {}, enTete
     enTete, obtenues, h('ul', { class: 'nf-terminees-liste' }, entrees.map(ligne)));
 }
 
+/** Le champ qui a le focus dans `racine` (note, prix, contact…) le garde, avec sa sélection, quand le cadre se redessine : rend la fonction qui le remet. */
+function retenirFocus(racine) {
+  const actif = document.activeElement;
+  if (!actif || actif === document.body || !racine.contains(actif) || !('selectionStart' in actif)) return () => {};
+  const { role, decision, champ } = actif.dataset;
+  const debut = actif.selectionStart, fin = actif.selectionEnd;
+  return () => {
+    const sel = [role ? `[data-role="${role}"]` : '', decision ? `[data-decision="${decision}"]` : '', champ ? `[data-champ="${champ}"]` : ''].join('');
+    const cible = sel ? racine.querySelector(sel) : null;
+    if (!cible || cible === document.activeElement) return;
+    cible.focus({ preventScroll: true });
+    try { cible.setSelectionRange(debut, fin); } catch { /* type sans sélection */ }
+  };
+}
+
 // ------------------------------------------------------------------ Le cadre
 /**
  * Crée le cadre : { element, dessiner(p), liberer() }. `element` est une <section> qui GARDE sa place ; `dessiner` la remplit sur place selon `p.etat` :
@@ -202,10 +217,15 @@ export function creerCadreNegociation({ fournisseurId, lire, vivant = () => true
   const contacts = h('span', { dataset: { role: 'contacts-fiche' } }, '…');
   function remplirContacts(r) {
     const m = modeleContacts(r?.contacts);
-    if (!m.lu) { contacts.replaceChildren('Contacts : ', valeurManquante(r?.contacts?.lecture === 'absente' ? 'Pas disponible pour l’instant.' : 'Pas disponible pour l’instant : les contacts n’ont pas pu être lus.', 'Contacts')); return; }
+    if (!m.lu) { contacts.replaceChildren(valeurManquante(r?.contacts?.lecture === 'absente' ? 'Pas disponible pour l’instant.' : 'Pas disponible pour l’instant : les contacts n’ont pas pu être lus.', 'Contacts')); return; }
     if (!m.contacts.length) { contacts.replaceChildren(valeurManquante('Aucun contact saisi : ajoute-le avec « Contacter le fournisseur », dans la colonne de droite.', 'Contacts')); return; } // « – ⓘ » : la ligne reste et dit pourquoi
     const p0 = m.contacts[0];
-    contacts.replaceChildren([p0.nom, p0.telephone, p0.email].filter(Boolean).join(' · ') || 'Contact sans détail', m.contacts.length > 1 ? ` (+ ${m.contacts.length - 1} autre${m.contacts.length > 2 ? 's' : ''})` : '');
+    const ligne = (c) => [c.nom, c.telephone, c.email].filter(Boolean).join(' · ') || 'Contact sans détail';
+    // Plusieurs contacts : « (+ 1 autre) » se déplie (HTML natif) et montre la liste ; la gestion complète reste dans « Contacter le fournisseur ».
+    contacts.replaceChildren(ligne(p0), m.contacts.length > 1
+      ? h('details', { class: 'nf-contacts-plus', dataset: { role: 'contacts-autres' } }, h('summary', {}, ` (+ ${m.contacts.length - 1} autre${m.contacts.length > 2 ? 's' : ''})`),
+        h('ul', { class: 'nf-contacts-liste' }, m.contacts.slice(1).map((c) => h('li', {}, ligne(c)))))
+      : null);
   }
   function remplirDepense(r) {
     const texte = r?.lettresFiables ? legendeLettres([fournisseurId], r.lettres)[0]?.depense ?? null : null;
@@ -214,8 +234,8 @@ export function creerCadreNegociation({ fournisseurId, lire, vivant = () => true
     if (libelle && r?.mois) libelle.textContent = libelleDepense(r.mois);
   }
   // Le corps du cadre (contacts, message, en cours, nouvelles hausses, note d'appel, terminées, historique) : son état (brouillon de la note et des prix) vit ici, par fournisseur.
-  const corps = creerCorpsSimple({ fournisseurId, gestes, vivant, repeindre: () => { if (dernier && vivant()) dessinerLecture(); }, recharger: (o) => recharger(o), surGeste: () => { void recompterNegociations(); surGeste?.(); },
-    changer: (t) => changer(t), terminees, historiqueEtat, aides: { blocTerminees, tiroir, comparaison, celluleRaison, contenuBulle } });
+  const corps = creerCorpsSimple({ fournisseurId, gestes, vivant, repeindre: () => { if (dernier && vivant()) dessinerLecture(); }, recharger: (o) => recharger(o), surGeste: (o = {}) => { void recompterNegociations(); if (o.recompter) void recompterHaussesATraiter(); surGeste?.(); },
+    changer: (t) => changer(t), terminees, historiqueEtat, aides: { blocTerminees, tiroir, comparaison, celluleRaison, contenuBulle, estInformation } });
 
   function dessinerLecture() {
     const r = dernier;
@@ -224,11 +244,13 @@ export function creerCadreNegociation({ fournisseurId, lire, vivant = () => true
     remplirContacts(r);
     const lignes = new Map(r.lignes.map((l) => [l.decision_id, l]));
     const termineesModele = modeleTerminees(r.lignes, r.discussions);
+    const gardeFocus = retenirFocus(bloc.element);
     bloc.dessiner({
       etat: 'ok', modele, fournisseurId, surReessayer: () => recharger(),
       rendreSimple: () => corps.rendre(r, { modele, lignes, terminees: termineesModele }),
       avoirs: modeleAvoirs(modele.aNegocier, r.avoirs),
     });
+    gardeFocus();
   }
   /** `silencieux` (après un geste) : le cadre reste affiché pendant la relecture ; rend false si elle échoue. */
   async function recharger({ silencieux = false } = {}) {

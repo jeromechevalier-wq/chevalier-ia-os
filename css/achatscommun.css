@@ -159,19 +159,6 @@
 .nf-tiroirs > p { margin: 0; }
 .nf-terminees summary, .nf-historique summary { cursor: pointer; font-weight: var(--poids-moyen); }
 .nf-terminees > * + * { margin-block-start: var(--esp-3); }
-.nf-chiffres { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 150px), 1fr)); gap: var(--esp-3); min-width: 0; }
-.nf-chiffre-case { display: flex; flex-direction: column; gap: var(--esp-2); min-width: 0; padding: var(--esp-4) var(--esp-5); border-radius: var(--rayon); background: var(--panneau2); }
-.nf-chiffre-case p { margin: 0; }
-.nf-chiffre-titre { color: var(--texte2); font-size: var(--fs-petit); }
-.nf-chiffre-valeur { font-size: var(--fs-section); font-weight: var(--poids-moyen); font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
-.nf-chiffre-valeur .nf-montant { display: inline-block; }
-.nf-chiffre-valeur .nf-libelle { font-weight: var(--poids-normal); }
-.nf-chiffre-valeur .cs-calcul { font-size: var(--fs-petit); font-weight: var(--poids-normal); }
-.nf-cartes { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: var(--esp-4); }
-.nf-carte { min-width: 0; padding: var(--esp-4) var(--esp-6); border: 1px solid var(--bordure); border-radius: var(--rayon); }
-.nf-carte-corps { display: flex; flex-direction: column; gap: var(--esp-2); min-width: 0; }
-.nf-carte-corps p { margin: 0; }
-.nf-carte-tete { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--esp-2) var(--esp-4); }
 .nf-fait { overflow-wrap: anywhere; font-variant-numeric: tabular-nums; }
 .nf-fait [data-role="hausse-montant"] { white-space: nowrap; }
 .nf-dates { color: var(--texte2); font-size: var(--fs-petit); }
@@ -180,7 +167,7 @@
 .nf-terminee p { margin: 0 0 var(--esp-1); }
 .nf-libelle, .nf-sous, .nf-raison { color: var(--texte2); font-size: var(--fs-petit); }
 .nf-sous { display: block; }
-.nf-relancer { color: var(--retard); font-weight: var(--poids-moyen); }
+.nf-relancer { display: inline-block; color: var(--retard); font-weight: var(--poids-moyen); font-size: var(--fs-menu); border: 1px solid var(--retard); border-radius: 999px; padding: 0 var(--esp-3); background: color-mix(in srgb, var(--retard) 10%, transparent); white-space: nowrap; } /* la même pastille que la carte du Kanban */
 .nf-raison { overflow-wrap: anywhere; }
 .nf-legende-titre { margin: 0; font-size: var(--fs-petit); }
 .nf-contacte, .nf-origine { color: var(--texte2); font-size: var(--fs-petit); }
@@ -296,7 +283,10 @@ a.ct-lien { display: inline; }
 .nf-contact-actions { display: inline-flex; flex-wrap: wrap; gap: var(--esp-3); margin-inline-start: auto; }
 .nf-contact-form { display: flex; flex-wrap: wrap; gap: var(--esp-3); align-items: center; }
 .nf-prix-champ { inline-size: 7rem; }
-.nf-avertissement { margin: 0; }
+.nf-avertissement { margin: 0; padding: var(--esp-3) var(--esp-4); border: 1px solid var(--attention); border-radius: var(--rayon); background: color-mix(in srgb, var(--attention) 14%, transparent); }
+.cs-lien-detail { cursor: pointer; color: var(--texte2); font-size: var(--fs-petit); text-decoration: underline; list-style: none; display: inline; }
+.cs-calcul-lien { display: inline-block; }
 .nf-bilan { margin: 0; padding: var(--esp-3) var(--esp-4); border-radius: var(--rayon); border: 1px solid var(--succes); display: flex; flex-wrap: wrap; gap: var(--esp-3); align-items: center; }
 .nf-encart-coches { list-style: none; padding-left: 0; }
 .nf-historique-suite summary { cursor: pointer; }
+.nf-contacts-plus { display: inline; } .nf-contacts-plus > summary { display: inline; cursor: pointer; color: var(--texte2); }

@@ -265,11 +265,14 @@ test('N23-curseur : la relecture du cadre après « Copier » ne fait pas sortir
   await expect(cadre(page).locator('[data-role="texte-contact"]')).toBeVisible();
   const note = cadre(page).locator('[data-role="note-appel"]');
   await note.click();
-  await note.pressSequentially('Début ');
-  await cadre(page).locator('[data-action="copier-texte"]').click();
+  await note.pressSequentially('Rappeler');
+  await page.keyboard.press('ArrowLeft');
+  // « Copier » (clic fait par le script : le focus reste dans la note) relit puis redessine le cadre
+  await page.evaluate(() => document.querySelector('[data-action="copier-texte"]').click());
   await expect(cadre(page).locator('[data-role="copie-notee"]')).toBeVisible();
-  await note.pressSequentially('fin');
-  await expect(note).toHaveValue('Début fin');
+  await expect(note).toBeFocused();
+  await page.keyboard.type('X');
+  await expect(note).toHaveValue('RappeleXr');
 });
 
 const ARTICLE_KG = (x = {}) => jeu({

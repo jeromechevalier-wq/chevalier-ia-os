@@ -249,7 +249,7 @@ test('H9 Contacts sans valeur : « – ⓘ » avec sa bulle (règle du « – �
   await demarrer(page);
   const manque = resume(page).locator('[data-ligne="contacts"] [data-role="donnee-manquante"]');
   await expect(manque).toHaveText('–', { useInnerText: true });
-  await expect(manque.locator('[role="tooltip"]')).toHaveText('Pas disponible pour l’instant.'); // ici la liste des contacts n'est pas lisible (vue absente du faux serveur) : la bulle le dit ; sans contact, c'est « Aucun contact saisi… » (test N3 de la fiche)
+  await expect(manque.locator('[role="tooltip"]')).toHaveText('Aucun contact saisi : ajoute-le avec « Contacter le fournisseur », dans la colonne de droite.');
   await manque.locator('button[data-role="info"]').click();
   await expect(manque.locator('[role="tooltip"]')).toBeVisible();
   await capture(page, 'H9-contacts-manquants', { clip: { x: 0, y: 330, width: 640, height: 470 } });

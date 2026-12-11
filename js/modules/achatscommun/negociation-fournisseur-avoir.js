@@ -163,16 +163,6 @@ function bulle(blocs, total) {
   ].filter(Boolean) });
 }
 
-/** L'avoir d'UN article, sur sa carte : le montant, sa précision et le détail facture par facture, ou « – ⓘ ». */
-export function avoirCarte(modele, decisionId) {
-  const a = modele?.parDecision.get(decisionId);
-  if (!a) return null;
-  return h('span', { dataset: { role: 'avoir-article', decision: decisionId } },
-    'Avoir envisageable ',
-    a.total === null ? valeurManquante(a.pourquoi, TEXTES_AVOIR.libelle)
-      : [h('strong', { dataset: { role: 'avoir-montant' } }, eurosCalcul(a.total)), ' ', bulle([[null, a]], a.total), a.precision ? ` (${a.precision})` : null]);
-}
-
 /**
  * Le chiffre « Avoir envisageable » du haut du cadre : { valeur, info (le ⓘ du détail, à côté du libellé, ou null), sous }. Sans aucun montant : « – ⓘ » (une seule bulle).
  */

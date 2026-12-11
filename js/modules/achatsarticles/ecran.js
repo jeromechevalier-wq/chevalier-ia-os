@@ -95,7 +95,6 @@ function pastillesDeLigne(pastilles, { etat = null, nom, ouvrirFiche }) {
 
 const BULLE_ETAT_GROUPE = 'Un article interne n’a pas d’état à lui : déplie la ligne pour voir celui de chaque article fournisseur.';
 const BULLE_AVOIR_GROUPE = 'Le montant se lit article par article : déplie la ligne pour voir celui de chaque article fournisseur.';
-const FOURNISSEUR_NON_RETROUVE = 'Fournisseur non retrouvé'; // « Voir ces articles » d'une fiche dont aucun article n'est dans la liste
 
 /** Carte d'état de l'accès (même rendu que celui des autres écrans Achats) quand la base n'est pas prête. `relancer(forcer)` relit l'accès. */
 function carteEtat(zone, etat, relancer) {
@@ -126,10 +125,9 @@ export function departGarde(etat) {
 /** Monte l'écran dans `conteneur`. Rend la fonction d'arrêt (une réponse tardive d'un écran quitté est ignorée). */
 /** `seul` (H5, décision 12 du 05/12/2026) : identifiant d'un article (adresse `achatsarticles/liste/<id>`, ouverte depuis un résultat de la recherche globale) : la liste ne montre que cette ligne, sans filtre ni départ « Poids € », avec une pastille qui ramène à toute la liste. */
 /** `poste` : l'onglet de travail donné par la coque (onglets à deux niveaux) : un clic de ligne d'un article groupé ouvre l'ONGLET de l'article ; sans lui, la fenêtre « Groupe » comme avant (repli). Il garde aussi la recherche, les filtres, le tri et le défilement de la liste (`poste.garder`).
- *  `aDeciderDe` : identifiant d'un fournisseur (adresse `achatsarticles/liste/negociations/<id>`, « Voir ces articles » de sa fiche) : la vue « Négociations », filtres « À décider » et ce fournisseur (retirables), puis l'adresse redevient celle de la liste.
  *  `ouvrirGroupe` : identifiant d'un article interne (adresse `achatsarticles/liste/groupe/<id>`, « Modifier » de la fiche) : la fenêtre « Groupe » s'ouvre dès la première lecture, puis l'adresse redevient celle de la liste. */
 /** `filtre` (A21) : dernier segment de l'adresse (`suggestions` = filtre « Suggestions IA à valider » déjà allumé, ouvert depuis « Articles à grouper » du menu). */
-export function rendreEcran(conteneur, { lire: lireTout = lireDonnees, lireLePoids = lirePoids, lireLesVilles = lireVilles, lireLesPrix = lirePrixArticles, lireLesSurcouts = lireSurcoutsArticles, lireTousLesSurcouts = lireTousSurcoutsArticles, lireLesCalculs = lireCalculsSurcout, lireLeDetail = lireDetailSurcout, lireLesStatuts = () => lireStatutsFournisseurs(null, new Date(), { consommateur: 'articles' }), lireLesAvoirs = lireAvoirsListe, lireLesHausses = lireDetailsHausse, chargerEcharts, filtre = null, seul = null, poste = null, ouvrirGroupe = null, aDeciderDe = null, ongletArticle = true, ongletRapprochement = true } = {}) {
+export function rendreEcran(conteneur, { lire: lireTout = lireDonnees, lireLePoids = lirePoids, lireLesVilles = lireVilles, lireLesPrix = lirePrixArticles, lireLesSurcouts = lireSurcoutsArticles, lireTousLesSurcouts = lireTousSurcoutsArticles, lireLesCalculs = lireCalculsSurcout, lireLeDetail = lireDetailSurcout, lireLesStatuts = () => lireStatutsFournisseurs(null, new Date(), { consommateur: 'articles' }), lireLesAvoirs = lireAvoirsListe, lireLesHausses = lireDetailsHausse, chargerEcharts, filtre = null, seul = null, poste = null, ouvrirGroupe = null, ongletArticle = true, ongletRapprochement = true } = {}) {
   let vivant = true;
   // Toutes les lectures de l'écran (premier chargement, relectures après une action, fenêtre « Association ») SANS la vue lente du « Poids € » :
   // elle est lue à part (chargerPoids), une fois, et ses chiffres sont gardés (le poids ne change que quand des factures sont acceptées).
@@ -172,21 +170,21 @@ export function rendreEcran(conteneur, { lire: lireTout = lireDonnees, lireLePoi
   // Onglets à deux niveaux : la recherche, les filtres, le tri et le défilement sont gardés dans l'onglet de la liste et repris au retour (un état illisible = départ habituel).
   // « liste/groupe/<id> » n'est qu'une adresse de passage : la liste reprend quand même son état. Rang 4 : « liste/suggestions » (Articles à grouper) reprend le sien aussi (recherche, filtres, tri, défilement,
   // départ « Poids € » déjà posé) au retour d'un onglet de rapprochement, tant que le filtre « Suggestions IA à valider » que l'adresse demande est encore allumé dans l'état gardé (sinon l'adresse l'emporte).
-  const gardeBrute = seul === null && aDeciderDe === null ? departGarde(poste?.etat) : null;
+  const gardeBrute = seul === null ? departGarde(poste?.etat) : null;
   const gardeDepart = gardeBrute && (filtre === null || (filtre === FILTRE_SUGGESTIONS && filtreEncorePose(gardeBrute.criteres))) ? gardeBrute : null;
   let defilementRepris = false;
   let retourVersArticle = null; // { id, nom } : la fenêtre « Groupe » a été ouverte par « Modifier » d'une fiche d'article ; sa fermeture ramène à cet onglet
   let dernierDefilement = Number.isFinite(gardeDepart?.defilement) ? gardeDepart.defilement : 0; // la DERNIÈRE position vue : garderEtat ne réécrit jamais celle du montage
-  let criteres = gardeDepart ? gardeDepart.criteres : filtre === FILTRE_SUGGESTIONS ? appliquerFiltreRapide(CRITERES_ARTICLES_VIDES, 'suggere') : aDeciderDe !== null ? { ...CRITERES_ARTICLES_VIDES, statuts: ['a_decider'] } : CRITERES_ARTICLES_VIDES;
+  let criteres = gardeDepart ? gardeDepart.criteres : filtre === FILTRE_SUGGESTIONS ? appliquerFiltreRapide(CRITERES_ARTICLES_VIDES, 'suggere') : CRITERES_ARTICLES_VIDES;
   let filtreAdresse = filtreEncorePose(criteres); // filtre venu de l'adresse : éteint, l'adresse redevient celle de la liste sans filtre
-  let tri = gardeDepart?.tri ?? (aDeciderDe !== null ? { ...TRI_NEGOCIATIONS } : TRI_ARTICLES_DEFAUT);
+  let tri = gardeDepart?.tri ?? TRI_ARTICLES_DEFAUT;
   let selection = gardeDepart?.selection ? [...gardeDepart.selection] : []; // les cases cochées reviennent avec la liste (rang 4) ; celles d'articles déjà rapprochés sont retirées au premier chargement
   // Les lignes d'article interne ouvertes ou fermées À LA MAIN (identifiant → vrai / faux), gardées dans l'onglet ; sans choix : repliée, sauf si la recherche ou le fournisseur l'ouvre (ouvertDOffice).
   let deplis = new Map(Object.entries(gardeDepart?.deplis ?? {}));
   let cleOuverture = null; // recherche et filtres d'articles : quand ils changent, les fermetures à la main sont oubliées (une nouvelle recherche rouvre)
   // Page à vues (07/12/2026). Une adresse (suggestions, un seul article, un groupe) ouvre toujours la vue « Articles ».
-  const adresse = filtre !== null || seul !== null || ouvrirGroupe !== null || aDeciderDe !== null;
-  let vueId = aDeciderDe !== null ? VUE_NEGOCIATIONS_ARTICLES : !adresse && gardeDepart?.vue ? gardeDepart.vue : VUE_TOUS;
+  const adresse = filtre !== null || seul !== null || ouvrirGroupe !== null;
+  let vueId = !adresse && gardeDepart?.vue ? gardeDepart.vue : VUE_TOUS;
   // Ce que la vue « Articles » a et que « Négociations » masque (filtres en un clic, « Poids € », tri) : mis de côté en la quittant, rendu au retour.
   let memoire = vueId === VUE_NEGOCIATIONS_ARTICLES ? (gardeDepart?.memoire ?? {}) : null;
   let persoAttendu = !adresse ? (gardeDepart?.perso ?? null) : null;
@@ -303,7 +301,7 @@ export function rendreEcran(conteneur, { lire: lireTout = lireDonnees, lireLePoi
   };
   // Mode « seul » (ouvert depuis la recherche globale) : un geste sur la recherche ou sur un filtre rend la liste entière (l'adresse redevient celle de la liste), sans remonter l'écran.
   const sortirDuSeul = () => { if (seul === null) return; seul = null; remplacerAdresse(ROUTE_LISTE); };
-  let utilisateurAChange = filtreAdresse || seul !== null || aDeciderDe !== null || gardeDepart !== null; // A21 : un filtre venu de l'adresse est un choix ; le départ « Poids € » ne le remplace pas
+  let utilisateurAChange = filtreAdresse || seul !== null || gardeDepart !== null; // A21 : un filtre venu de l'adresse est un choix ; le départ « Poids € » ne le remplace pas
 
   // ---------------------------------------------------------------- éléments fixes
   const compteur = h('span', { class: 'compteur-liste', 'aria-live': 'polite' });
@@ -826,7 +824,6 @@ export function rendreEcran(conteneur, { lire: lireTout = lireDonnees, lireLePoi
     try {
       const lues = await lire(); if (mien !== numeroLecture || !vivant) return; donnees = lues; erreur = null;
       if (selection.length > 0) { const connus = new Set((lues.articles ?? []).map((a) => String(a.id))); selection = selection.filter((i) => connus.has(String(i))); } // un article disparu ne reste pas coché
-      filtrerSurLeFournisseurDemande();
       poserDepart();
     } catch (e) {
       if (mien !== numeroLecture || !vivant) return;
@@ -837,16 +834,6 @@ export function rendreEcran(conteneur, { lire: lireTout = lireDonnees, lireLePoi
     if (reconnexion) { donnees = null; carteEtat(zoneEtat, 'reconnexion', demarrer); }
     maj();
     if (silencieux && !reconnexion) { void chargerStatuts(); void chargerSurcouts(true); } // relecture après une écriture : les surcoûts suivent (anciens chiffres gardés pendant la lecture)
-  }
-
-  /** « Voir ces articles » : le filtre « Fournisseur » se pose sur son nom dès que la liste est lue (une seule fois), puis l'adresse redevient celle de la liste. */
-  function filtrerSurLeFournisseurDemande() {
-    if (aDeciderDe === null) return;
-    const noms = [...new Set(liste().filter((x) => String(x.article.fournisseur_id) === aDeciderDe).map((x) => x.fournisseur))];
-    // Aucun article de ce fournisseur dans la liste : un filtre qui ne montre rien (retirable), jamais les articles de tous les fournisseurs.
-    criteres = { ...criteres, fournisseurs: noms.length > 0 ? noms : [FOURNISSEUR_NON_RETROUVE] };
-    aDeciderDe = null;
-    remplacerAdresse(ROUTE_LISTE);
   }
 
   /**

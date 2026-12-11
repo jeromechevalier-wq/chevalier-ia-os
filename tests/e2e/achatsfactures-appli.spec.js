@@ -119,6 +119,7 @@ async function poserFauxReseau(page, options = {}) {
       if (u.pathname === '/rest/v1/articles_reference') return faux.referencesEnPanne ? rep({ message: 'panne' }, 500) : liste(faux.references); // `faux.referencesEnPanne` : liste illisible
       if (u.pathname === '/rest/v1/articles_fournisseur') return liste(faux.articles);
       if (u.pathname === '/rest/v1/courriels_recus') return liste([]);
+      if (u.pathname === '/rest/v1/v_contacts_fournisseur') return liste([]); // N3 : la ligne « Contacts » de la fiche (aucun contact)
       if (u.pathname === '/rest/v1/lignes_facture') return liste(u.searchParams.get('facture_id') === 'eq.a1' ? lignesA1 : []);
       if (u.pathname === '/rest/v1/ibans_confirmes') return liste(faux.ibans);
       if (u.pathname === '/rest/v1/ibans_saisis') return liste(faux.ibansSaisis); // A48 (028)
@@ -1889,7 +1890,7 @@ test('V6 fiche fournisseur : « Modifier » le nom et l\'e-mail ; seul ce qui a 
   // N3 (11/12/2026) : le champ « E-mail » est remplacé par « Contacts » ; sans contact, la ligne reste avec « – » + ⓘ (jamais l'adresse d'envoi d'une facture).
   await expect(fiche(page).locator('[data-ligne="email"]')).toHaveCount(0);
   await expect(fiche(page).locator('[data-ligne="contacts"] dd [data-role="donnee-manquante"]')).toHaveText('–', { useInnerText: true });
-  await expect(fiche(page).locator('[data-ligne="contacts"] dd [role="tooltip"]')).toHaveText('Pas disponible pour l’instant.'); // ici la liste des contacts n'est pas lisible (vue absente du faux serveur) : la bulle le dit ; sans contact, c'est « Aucun contact saisi… » (test N3 de la fiche)
+  await expect(fiche(page).locator('[data-ligne="contacts"] dd [role="tooltip"]')).toHaveText('Aucun contact saisi : ajoute-le avec « Contacter le fournisseur », dans la colonne de droite.');
   await capturer(page, info, 'V6-fiche-fournisseur-sans-email');
   await fiche(page).locator('[data-action="modifier-fiche"]').click();
   await expect(fiche(page)).toHaveAttribute('data-mode', 'modification');

@@ -260,31 +260,3 @@ test('HA-1 « Hausse sur un an » dans « Négociations » : visible par défaut
   expect(texte.split('\r\n')[0]).toContain(';Hausse sur un an (€);Remarque hausse');
   expect(texte).toContain(';100;');
 });
-
-test('F16 bis « Voir ces articles » de la fiche d’un fournisseur : la vue « Négociations », filtrée sur « À décider » et ce fournisseur, deux filtres qu’on peut retirer', async ({ page }) => {
-  await page.setViewportSize({ width: 1280, height: 800 });
-  await ecrireDocument('base_parametres/connexion', FICHE());
-  await poserFauxPreferences(page, { preferences: [] });
-  await installerFausseBase(page, { tables: AVEC_NEGOCIATIONS() });
-  await connecter(page, undefined, { route: 'achatsarticles/liste/negociations/f1' });
-  await expect(page.getByRole('heading', { name: 'Négociations', level: 1 })).toBeVisible();
-  await expect.poll(() => lignes(page)).toEqual(['a3']); // a1 (f1) est en négociation, a4 est chez un autre fournisseur
-  await expect(page.locator('tr[data-article="a3"] [data-role="statut-article"]')).toHaveText('À décider');
-  await expect.poll(() => page.url()).toMatch(/achatsarticles\/liste$/);
-  await capturer(page, 'F16-articles-a-decider');
-  await page.locator('[data-action="ouvrir-filtres"]').click();
-  await expect(page.locator('.dialogue-filtres [data-groupe="negociation"] input:checked')).toHaveCount(1);
-});
-
-test('F16 ter fournisseur sans article dans la liste : rien n’est montré, jamais les articles de tous les fournisseurs', async ({ page }) => {
-  await page.setViewportSize({ width: 1280, height: 800 });
-  await ecrireDocument('base_parametres/connexion', FICHE());
-  await poserFauxPreferences(page, { preferences: [] });
-  await installerFausseBase(page, { tables: AVEC_NEGOCIATIONS() });
-  await connecter(page, undefined, { route: 'achatsarticles/liste/negociations/f-inconnu' });
-  await expect(page.getByRole('heading', { name: 'Négociations', level: 1 })).toBeVisible();
-  await expect(page.getByText('Fournisseur non retrouvé').first()).toBeVisible();
-  await expect(page.locator('tr[data-article]')).toHaveCount(0);
-  await capturer(page, 'F16-fournisseur-non-retrouve');
-});
-

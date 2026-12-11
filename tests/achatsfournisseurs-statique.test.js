@@ -121,7 +121,7 @@ test('B4-1 cadre « À négocier chez ce fournisseur » : une raison de manque d
 });
 test('B4-2 cas 2 (N3) : la phrase « N articles sans montant » est retirée avec les trois cases de chiffres ; le surcoût qui manque reste dit (« – ⓘ ») dans « Pour toi seulement »', () => {
   assert.doesNotMatch(code('js/modules/achatscommun/negociation-fournisseur-vue.js'), /articles sans montant/);
-  assert.match(code('js/modules/achatscommun/negociation-fournisseur-simple-vue.js'), /modele\.surcout\.raisonDernier \?\? TEXTES\.sansRaison, 'Surcoût sur un an'/);
+  assert.match(code('js/modules/achatscommun/negociation-fournisseur-simple-vue.js'), /sc\.raisonDernier \?\? TEXTES\.sansRaison, 'Surcoût sur un an'/);
 });
 test('B4-3 cas 8 : dans les bulles de calcul et les phrases du cadre, plus aucun tiret seul : la raison en toutes lettres', async () => {
   const logique = code('js/modules/achatscommun/negociation-fournisseur.js');

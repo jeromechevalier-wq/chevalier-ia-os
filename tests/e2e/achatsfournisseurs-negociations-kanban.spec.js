@@ -306,6 +306,7 @@ test('H1 : « Hausse sur un an » : le même montant sur les cartes, dans la lis
   const fiche = page.locator('[data-role="negociation-fiche"]').filter({ visible: true });
   // La fiche « négociation simplifiée » (N3) dit le même montant dans sa phrase (plus de cartes par article) ; l'avoir est dans « Pour toi seulement ».
   await expect(fiche.locator('[data-role="phrase-hausse"]')).toContainText(/environ 400\s€ par an/);
+  await expect(fiche.locator('[data-role="hausse-article"][data-decision="d1"] [data-role="hausse-montant"]')).toHaveText(/^≈ 100\s€$/); // la hausse de chaque article, comme sur sa carte (fonction gardée)
   await fiche.locator('[data-action="contacter-groupe"]').click();
   await expect(fiche.locator('[data-role="pour-toi-avoir"]')).toBeVisible();
   await fiche.screenshot({ path: `${DOSSIER}H1-fiche.png`, animations: 'disabled' });

@@ -6,9 +6,9 @@
 // aucun prénom écrit en dur (seul le nom lu dans les données, pour l'historique).
 import { formater, nombre } from './formats-prix.js';
 import { jourParis, prixEnvoye, prenomDe } from './qui-quand.js';
-import { sansContactsAnnules } from './negociations.js';
+import { sansContactsAnnules, etatDepuisNegociation } from './negociations.js';
 import { nomArticle, jourMois, phraseEvenement } from './negociation-fournisseur.js';
-import { lireSaisie, enDiscussion } from './a-negocier.js';
+import { lireSaisie, enDiscussion, remplaceNegociation } from './a-negocier.js';
 import { prixParUnite } from './unite-achat.js';
 
 const texte = (v) => (v === null || v === undefined || String(v).trim() === '' ? null : String(v));
@@ -131,7 +131,8 @@ export function lignesEnCours({ modele, lignes, discussions, details, evenements
     const ligne = lignes?.get?.(r.id) ?? null;
     const d = parDecision.get(String(r.id)) ?? null;
     const prixArticle = details?.prix?.get?.(String(r.articleId)) ?? null;
-    const jour = dernierContact(d, evenementsDe(r.id));
+    // La dernière nouvelle : un contact OU une note d'appel (`inactivite.le`, la même date que « à relancer ») ; sans nouvelle depuis la décision : « pas encore contacté ».
+    const jour = r.inactivite && r.inactivite.quoi !== 'decision' ? r.inactivite.le : dernierContact(d, evenementsDe(r.id));
     const contacteJours = jour && aujourdhui ? ecartJours(jour, aujourdhui) : null;
     const premier = nombre(prixArticle?.prix_premier);
     const ancien = nombre(d?.prix_reference_garde) ?? (premier !== null && Number(prixArticle?.nb_dates) >= 2 ? premier : null);
@@ -157,10 +158,15 @@ export function lignesNouvellesHausses({ statuts, hausseEtat, lignes, noms, arti
   const unites = new Map((articles ?? []).filter((a) => a?.id).map((a) => [String(a.id), texte(a.unite)]));
   const ids = (statuts?.a_decider ?? []).map((a) => String(a.id));
   const obtenus = new Map();
+  const terminees = new Map(); // la dernière négociation terminée de l'article, de n'importe quelle issue (pour la règle « remplacer »)
   for (const l of lignes ?? []) {
-    if (l?.etat !== 'negociee' || l.resultat !== 'obtenu' || l.prix_obtenu === null || l.prix_obtenu === undefined) continue;
-    const avant = obtenus.get(String(l.article_fournisseur_id));
-    if (!avant || String(l.saisi_le ?? '') > String(avant.saisi_le ?? '')) obtenus.set(String(l.article_fournisseur_id), l);
+    if (l?.etat !== 'negociee') continue;
+    const cle = String(l.article_fournisseur_id);
+    const derniere = terminees.get(cle);
+    if (!derniere || String(l.saisi_le ?? '') > String(derniere.saisi_le ?? '')) terminees.set(cle, l);
+    if (l.resultat !== 'obtenu' || l.prix_obtenu === null || l.prix_obtenu === undefined) continue;
+    const avant = obtenus.get(cle);
+    if (!avant || String(l.saisi_le ?? '') > String(avant.saisi_le ?? '')) obtenus.set(cle, l);
   }
   return ids.map((id) => {
     const etat = hausseEtat?.get?.(id) ?? null;
@@ -172,7 +178,8 @@ export function lignesNouvellesHausses({ statuts, hausseEtat, lignes, noms, arti
       articleId: id, nom, etat, unite: fin?.unite_prix ?? unites.get(id) ?? null,
       obtenu: fin ? nombre(fin.prix_obtenu) : null,
       ancien: fin ? null : (premier !== null && Number(etat?.nb_dates) >= 2 ? premier : null), nouveau,
-      remplace: etat?.decision === 'a_negocier' && etat?.a_traiter === true && Boolean(fin),
+      // La même règle que la carte de Prix en hausse (remplaceNegociation) : une ancienne négociation terminée (accord ou refusée) est remplacée après confirmation.
+      remplace: remplaceNegociation(etat, terminees.has(id) ? { etat_discussion: etatDepuisNegociation(terminees.get(id)) } : null),
     };
   }).sort((a, b) => a.nom.localeCompare(b.nom, 'fr'));
 }
@@ -201,7 +208,7 @@ export function lirePrixSaisi(valeur) {
 export function avertissementsPrix(rangees, saisies) {
   return rangees.flatMap((r) => {
     const p = lirePrixSaisi(saisies?.get?.(r.id) ?? saisies?.[r.id] ?? '');
-    return p.prix !== undefined ? [{ id: r.id, nom: r.nom, prix: p.prix, texte: `⚠ En enregistrant, la négociation du ${r.nom} sera fermée à ${prix(p.prix)}. Il ne sera plus dans tes négociations.` }] : [];
+    return p.prix !== undefined ? [{ id: r.id, nom: r.nom, prix: p.prix, prixTexte: prix(p.prix), texte: `⚠ En enregistrant, la négociation du ${r.nom} sera fermée à ${prix(p.prix)}. Il ne sera plus dans tes négociations.` }] : [];
   });
 }
 /**
@@ -252,6 +259,8 @@ export function historiqueParAppel(evenements, lignes) {
   const noms = new Map((lignes ?? []).filter((l) => l?.article_fournisseur_id).map((l) => [String(l.article_fournisseur_id), nomArticle(l)]));
   const valides = sansContactsAnnules(Array.isArray(evenements) ? evenements : []).filter((e) => e && e.type !== 'contact_annule' && e.annule !== true);
   const appelsAvecTexte = new Set(valides.filter((e) => (e.type === 'suivi' || e.type === 'resultat') && texte(e.appel_id)).map((e) => String(e.appel_id)));
+  const appelsAvecNote = new Set(valides.filter((e) => e.type === 'suivi' && texte(e.appel_id)).map((e) => String(e.appel_id)));
+  const entetes = new Set(); // les appels sans note dont la PREMIÈRE ligne de prix porte déjà la date et l'auteur
   const vus = new Set();
   const sortie = [];
   const auteurDe = (e) => (texte(e.auteur) ? prenomDe(e.auteur) : null);
@@ -272,6 +281,13 @@ export function historiqueParAppel(evenements, lignes) {
       sortie.push({ ...base, cle, phrase: appel ? TEXTES_SIMPLE.messageCopie : 'Fournisseur contacté.' });
     } else if (e.type === 'resultat') {
       const nom = noms.get(String(e.article_fournisseur_id)) ?? 'Article';
+      if (appel) { // le résultat d'un appel : « Nom : fermé à 28,00 € », sans répéter la note, la date ni l'auteur de la ligne de l'appel
+        const prixObtenu = nombre(e.prix_obtenu);
+        const porteLaDate = !appelsAvecNote.has(appel) && !entetes.has(appel); // sans note, la première ligne de prix dit quand et qui ; les suivantes non
+        entetes.add(appel);
+        sortie.push({ ...(porteLaDate ? base : { quand: null, jour: base.jour, auteur: null, type: e.type }), cle: `resultat:${e.id ?? sortie.length}`, phrase: prixObtenu !== null ? `${nom} : fermé à ${prix(prixObtenu)}` : `${nom} : fermé`, deAppel: true });
+        continue;
+      }
       const p = phraseEvenement(e);
       if (!p) continue;
       sortie.push({ ...base, cle: `resultat:${e.id ?? sortie.length}`, phrase: `${nom} : ${p}` });

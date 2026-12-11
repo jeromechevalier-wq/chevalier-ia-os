@@ -24,7 +24,6 @@ export const TEXTES = Object.freeze({
   titreCadre: 'Négociations chez ce fournisseur',
   aideCadre: 'Les articles de ce fournisseur que tu négocies, et ceux dont la hausse reste à décider. Les montants sont les mêmes que dans Prix en hausse et Négociations.',
   videANegocier: 'Aucun article en négociation chez ce fournisseur.',
-  videTout: 'Aucune hausse à décider ni négociation chez ce fournisseur.',
   bulleHausse: 'Ce que les hausses de prix coûtent en plus par an : (prix d’aujourd’hui − prix du début de la période) × ce que tu achètes en un an.',
   introSurcout: 'Ce que tu paies en trop par rapport au fournisseur le moins cher. Ce n’est pas la hausse.',
   rienAComparerTous: 'Rien à comparer : aucun de ces articles n’est rapproché d’un article d’un autre fournisseur.',
@@ -256,25 +255,6 @@ export function phraseNegociees(modele) {
   if (n === 0) return null;
   const detail = modele.negociees.map((x) => `${x.nom}, ${x.prixAvant ?? TEXTES.prixInconnu} → ${x.prixObtenu ?? TEXTES.prixInconnu}${x.quand ? ` le ${x.quand}` : ''}`).join(' ; ');
   return `${n} ${n > 1 ? 'articles négociés' : 'article négocié'} : ${detail}.`;
-}
-
-// ------------------------------------------------------------------ Les statuts des articles (les mots du Kanban) : le résumé du titre, le détail de la hausse, la ligne « à décider »
-const MOTS_STATUT = Object.freeze([['a_negocier', 'à négocier'], ['en_negociation', 'en négociation'], ['a_decider', 'à décider']]);
-const nombreAu = (statuts, cle) => statuts?.[cle]?.length ?? 0;
-const comptes = (statuts) => MOTS_STATUT.filter(([cle]) => nombreAu(statuts, cle)).map(([cle, mot]) => `${nombreAu(statuts, cle)} ${mot}`);
-/** « 1 en négociation · 6 à décider » ; '' quand aucun article n'est en cours. */
-export const resumeStatuts = (statuts) => comptes(statuts).join(' · ');
-/** Sous « Hausse sur un an » : les articles que compte le montant, « 7 articles : 1 en négociation, 6 à décider » ; sans article en cours, les terminés ; sinon null. */
-export function phraseArticlesHausse(statuts) {
-  const enCours = MOTS_STATUT.reduce((n, [cle]) => n + nombreAu(statuts, cle), 0);
-  const articles = (n) => `${n} article${n > 1 ? 's' : ''}`;
-  if (enCours) return `${articles(enCours)} : ${comptes(statuts).join(', ')}`;
-  const finis = nombreAu(statuts, 'termine');
-  return finis ? `${articles(finis)} terminé${finis > 1 ? 's' : ''}` : null;
-}
-/** « 6 autres hausses sont à décider chez ce fournisseur. » (« autres » seulement quand le cadre montre déjà des articles). */
-export function phraseADecider(n, { autres = false } = {}) {
-  return n > 1 ? `${n} ${autres ? 'autres ' : ''}hausses sont à décider chez ce fournisseur.` : `1 ${autres ? 'autre ' : ''}hausse est à décider chez ce fournisseur.`;
 }
 
 // ------------------------------------------------------------------ Les ⓘ des calculs
