@@ -6,6 +6,7 @@
 // Écart avec l'appli d'origine : elle lisait les factures AVEC leurs jointures (`chantiers(nom)`, `etablissements_fournisseur(siret)`) ; le client de la base ne lit que des colonnes nommées
 // d'une seule table : les chantiers et les agences sont lus à part, puis rattachés ici (même résultat : `f.chantiers = { nom }`, `f.etablissements_fournisseur = { siret }`).
 // De même, « combien de lignes par facture à valider » se lit sur `lignes_facture` filtrée par identifiants (par paquets), sans la jointure `factures!inner(statut)`.
+import { avecSirenAffiche } from './controles.js';
 import { favorisDeReponse } from './favoris.js';
 import { vueParId, filtresBaseDeLaVue, appliquerVue } from './vues.js';
 import { MAXIMUM_FACTURES } from './pastilles.js';
@@ -130,13 +131,18 @@ export function creerDonnees({ client, actions }) {
     const tests = await lireFacturesTest(c);
     const essais = tests ? null : await lireEssais(c);
     const testsLus = tests !== null;
+    // M16 : les SIREN saisis à la main (liste vide si la base ne connaît pas la correction à la main).
+    // Chargé à la demande : rien de plus au démarrage de l'application. Échec de chargement : la liste reste, avec la lecture d'origine.
+    const sirens = await import('./corrections-sirens.js').then((m) => m.lireSirensCorriges(c)).catch(() => new Map());
     // Analyses : seulement les factures à valider ; lecture incomplète ou en échec = liste sans analyses (jamais de contrôle sans l'analyse).
     try {
       const a = await c.lire(TABLE_FACTURES, { colonnes: COLONNES_ANALYSES, filtres: [['statut', 'eq', 'a_valider']], tri: ['id'] });
       if (a.tronque) throw new Error('Lecture des analyses incomplète');
       const par = {};
       for (const l of a.lignes) par[l.id] = l.extraction;
-      return { liste: marquerTests(fusionnerExtractions(liste, par), tests, essais), complete, analysesLues: true, testsLus, message, fichesLues: fichesLues && agencesLues };
+      // M16 : un SIREN ou un SIRET saisi à la main remplace la lecture, comme sur la fiche (pastilles de contrôle, agence proposée).
+      const corrigee = fusionnerExtractions(liste, par).map((f) => (sirens.has(f.id) ? avecSirenAffiche(f, sirens.get(f.id)) : f));
+      return { liste: marquerTests(corrigee, tests, essais), complete, analysesLues: true, testsLus, message, fichesLues: fichesLues && agencesLues };
     } catch {
       return { liste: marquerTests(liste, tests, essais), complete, analysesLues: false, testsLus, message, fichesLues: fichesLues && agencesLues };
     }

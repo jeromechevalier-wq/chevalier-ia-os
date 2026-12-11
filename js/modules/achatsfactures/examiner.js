@@ -2,7 +2,7 @@
 // Sur téléphone : une page à la fois (deux onglets, « Facture » et « Vérifications »), jamais de défilement horizontal.
 // LECTURES : seulement par le client de la base (donnees-examiner.js) ; ÉCRITURES (accepter, refuser, créer une agence, archiver, rouvrir, relier, changer de chantier) : seulement par la couche des actions métier ; n8n garde les règles.
 // Une lecture porte un numéro : la réponse d'une lecture plus récente (ou d'un écran quitté) est ignorée. La page est relue après chaque écriture. Trois cas partout : chargement, cas vide (facture introuvable), cas d'erreur avec « Réessayer ».
-import { h, icone, remplir, confirmer, toast, lirePreference, ecrirePreference, champIntelligent, valeurManquante } from '../../os/ui.js';
+import { h, icone, iconeInfo, remplir, confirmer, toast, lirePreference, ecrirePreference, champIntelligent, valeurManquante } from '../../os/ui.js';
 import { lien } from '../../os/router.js';
 import { clientBase, actionsBase, verifierAcces, obtenirBadge } from '../../os/acces-base.js';
 import { CODES_A_RECHARGER } from '../../os/actions-metier.js';
@@ -36,6 +36,8 @@ import { navigateurDocuments } from '../achatscommun/navigateur-documents.js';
 import { creerSuiviLecture, saisieEnCours, TEXTE_LECTURE_LONGUE } from './suivi-lecture.js';
 import { LIBELLE_STATUT, actionArchivage, textesArchivage, euros, eurosFacture, dateFr, dateHeureFr, estAvoir, nomFournisseur, nomFournisseurAffiche, nomLuDifferent, nomAConfirmer, DUREE_MESSAGE, BULLES_FACTURE, lecturePasFinie } from './logique.js';
 import { prixAvecUnite } from '../achatscommun/prix-unite.js';
+import { creerCorrections } from './corrections.js';
+import { BULLE_SIREN, BULLE_LIGNE_VIDE, BULLE_AJOUTEE, correctionEnVigueur } from './corrections-logique.js';
 
 const CLASSE_STATUT = { a_valider: 'badge-attention', acceptee: 'badge-succes', refusee: 'badge-retard' };
 const MESSAGE_LECTURE = 'Impossible de charger cette facture. Vérifie ta connexion, puis réessaie.';
@@ -82,6 +84,9 @@ export const ecritArchivage = (archivee) => ({
   corriger: (f) => ({ ...f, archivee_le: archivee ? (f.archivee_le ?? new Date().toISOString()) : null }),
 });
 const nombre = (n) => (typeof n === 'number' && Number.isFinite(n) ? n.toLocaleString('fr-FR', { maximumFractionDigits: 3 }) : '—');
+// M16 : quand la ligne se corrige, la bulle d'une case vide dit quoi faire.
+const BULLE_QUANTITE = 'Cette ligne n’a pas de quantité lue : clique ✎ pour la saisir.';
+const BULLE_PRIX = 'Cette ligne n’a pas de prix lu : clique ✎ pour le saisir.';
 
 /**
  * Monte la page dans `conteneur` pour la facture `factureId`. Renvoie la fonction d'arrêt.
@@ -180,6 +185,13 @@ export function rendreExaminer(conteneur, factureId, options = {}) {
     surPerimee();
   }
   const donnees = () => creerDonneesExaminer({ client: clientBase(), actions: actionsBase() });
+  // M16 : corriger à la main ce qui a été lu (crayons, saisie, avertissements, historique : corrections.js). Après chaque écriture la fiche est relue.
+  const corrections = creerCorrections({
+    d: () => d, occupe: () => occupe, poserOccupe, vivant: () => vivant, redessiner: () => rendre(), relire: () => charger(true), rouvrir: () => { void rouvrir(); },
+    gestes: () => donnees().gestesDeCorrection(),
+    // SIREN ou SIRET corrigé : une agence qui n'avait été que devinée est proposée de nouveau, d'après le numéro corrigé.
+    surSirenCorrige: () => { if (agenceDevinee) { choixAgence = null; agenceDevinee = false; } },
+  });
   // Courrier V1, PR 8 (critère 8.9) : le navigateur « ‹ N sur M › » est le SEUL ajout de cet écran (option `navigateur` : lecture de la liste des factures à valider, navigateur.js).
   // Il est lu une fois, après l'affichage de la facture (jamais avant), et une lecture en échec n'ajoute rien.
   let navFactures = null;
@@ -191,7 +203,7 @@ export function rendreExaminer(conteneur, factureId, options = {}) {
     if (!vivant || !n) return;
     // Les flèches sont éteintes pendant une écriture ET tant qu'un choix n'est pas validé (chantier, agence choisie à la main, motif) : on ne perd jamais ce qui est saisi.
     const choixNonValides = () => Boolean(d?.f?.statut === 'a_valider' && ((choixChantier && !chantierRepris) || motifAccept.trim() || (choixAgence && !agenceDevinee && !agenceReprise)));
-    navFactures = navigateurDocuments(n, { enCours: () => occupe || choixNonValides() });
+    navFactures = navigateurDocuments(n, { enCours: () => occupe || choixNonValides() || corrections.enSaisie() });
     rendre();
   }
 
@@ -233,6 +245,7 @@ export function rendreExaminer(conteneur, factureId, options = {}) {
     if (!silencieux) { lecture = 'chargement'; rendre(); }
     const dn = donnees();
     let f;
+    let etatCorrection = null;
     try {
       f = await dn.lireFacture(factureId);
       for (const ms of ecrit ? DELAIS_RELECTURE_MS : []) {
@@ -241,6 +254,7 @@ export function rendreExaminer(conteneur, factureId, options = {}) {
         if (!vivant || n !== numeroLecture) return;
         f = await dn.lireFacture(factureId);
       }
+      etatCorrection = f?.etatCorrection ?? null;
       if (f && ecrit && !ecrit.attendu(f)) f = ecrit.corriger(f);
     } catch (e) {
       if (!vivant || n !== numeroLecture) return;
@@ -259,7 +273,7 @@ export function rendreExaminer(conteneur, factureId, options = {}) {
     if (!attendrePrix) void controle.then((prixLu) => appliquerPrix(prixLu, c));
     const siren = f.fournisseur_siren ?? sirenDe(f.extraction);
     const iban = f.iban_normalise ?? normaliserIban(f.extraction?.iban);
-    const [li, me, ai, ib, ch, ag, fx, es, te, rp, qui, nc] = await Promise.allSettled([
+    const [li, me, ai, ib, ch, ag, fx, es, te, rp, qui, nc, co] = await Promise.allSettled([
       dn.listerLignes(f.id),
       siren ? dn.listerMemeFournisseur(siren, f.id) : Promise.resolve([]),
       siren && iban ? dn.listerMemeIbanAilleurs(iban, siren, f.id) : Promise.resolve([]),
@@ -267,7 +281,8 @@ export function rendreExaminer(conteneur, factureId, options = {}) {
       typeof dn.listerEssais === 'function' ? dn.listerEssais() : Promise.resolve(null),
       typeof dn.lireTestFacture === 'function' ? dn.lireTestFacture(f.id) : Promise.resolve(null),
       f.statut === 'a_valider' && !repriseFaite && typeof dn.lireReprise === 'function' ? dn.lireReprise(f.id) : Promise.resolve(null), chargerIdentiteEspace(),
-      typeof dn.lireNomsCourts === 'function' ? dn.lireNomsCourts() : Promise.resolve(null)]);
+      typeof dn.lireNomsCourts === 'function' ? dn.lireNomsCourts() : Promise.resolve(null),
+      typeof dn.lireCorrectionsFacture === 'function' && etatCorrection ? dn.lireCorrectionsFacture({ id: f.id, etatCorrection }) : Promise.resolve(null)]);
     if (!vivant || n !== numeroLecture) return;
     if (attendrePrix) {
       const prixLu = await controle;
@@ -275,7 +290,10 @@ export function rendreExaminer(conteneur, factureId, options = {}) {
       if (c === numeroControle) { prix = prixLu.prix; lettres = prixLu.lettres; prixEnCours = false; }
     }
     const val = (r) => (r.status === 'fulfilled' ? r.value : null);
-    d = { f, lignes: val(li), meme: val(me), ailleurs: val(ai), ibans: val(ib), faux: val(fx), essais: val(es), tests: val(te), chantiers: val(ch), agences: val(ag), memeEnEchec: me.status === 'rejected', identite: val(qui), nomsCourts: val(nc) };
+    const correction = val(co);
+    // M16 : `toutesLignes` = ce que la fiche montre (lignes vides et ajoutées comprises) ; `lignes` = celles qui comptent (sans les lignes vides), pour les contrôles.
+    const toutesLignes = correction?.lignes ?? val(li);
+    d = { f, correction, toutesLignes, lignes: correction?.lignes ? correction.lignes.filter((l) => !l.ligne_vide) : val(li), meme: val(me), ailleurs: val(ai), ibans: val(ib), faux: val(fx), essais: val(es), tests: val(te), chantiers: val(ch), agences: val(ag), memeEnEchec: me.status === 'rejected', identite: val(qui), nomsCourts: val(nc) };
     d.f = nommer(d.f);
     lecture = 'ok'; peutEtreAncienne = false;
     // Suggestion d'agence : seulement si la personne n'a encore rien choisi (et que son choix existe encore sinon).
@@ -389,18 +407,25 @@ export function rendreExaminer(conteneur, factureId, options = {}) {
   /** Le champ « Fournisseur » : le nom de la fiche (sinon le nom lu), l'étiquette [TEST], et en petit le nom lu quand il diffère. */
   function valeurFournisseur(f) {
     const lu = nomLuDifferent(f);
+    // Nom corrigé à la main : ce n'est plus « lu sur la facture » (la valeur lue est dite à part, « Lu par l'IA »).
+    const saisi = Boolean(correctionEnVigueur(d.correction?.historique, 'fournisseur'));
     return [f.fiche_fournisseur?.nom ?? nomFournisseur(f), estFactureTest(f) ? [' ', etiquetteTest()] : null,
-      lu ? h('small', { class: 'aide', style: { display: 'block' }, dataset: { role: 'nom-lu' } }, `lu sur la facture : ${lu}`) : null].flat().filter(Boolean);
+      lu ? h('small', { class: 'aide', style: { display: 'block' }, dataset: { role: 'nom-lu' } }, `${saisi ? 'sur la facture' : 'lu sur la facture'} : ${lu}`) : null].flat().filter(Boolean);
   }
 
   function blocChamps(f) {
-    const x = f.extraction?.fournisseur ?? null;
-    return h('section', { class: 'carte-section examiner-bloc', dataset: { bloc: 'champs' } }, h('h2', {}, 'La facture'),
+    const nonLu = lecturePasFinie(f)?.bulle ?? BULLES_FACTURE.nonLu;
+    // Un champ avec son crayon (M16) ; la donnée manquante garde son « – ⓘ ».
+    const corrigeable = (libelle, valeur, cle, champ, bulle = nonLu) => corrections.champEntete({ cle, champ, libelle, valeur: ouManque(valeur, bulle, libelle) });
+    const fiche = d.correction?.fiche ?? null;
+    const numero = fiche ? fiche.fournisseur_siret_affiche ?? fiche.fournisseur_siren_affiche : f.extraction?.fournisseur?.siret;
+    return h('section', { class: 'carte-section examiner-bloc', dataset: { bloc: 'champs' } }, h('h2', {}, 'La facture'), corrections.messageArchivee(), corrections.bandeau(),
       h('div', { class: 'champs-lus' },
-        ligneChamp('Fournisseur', valeurFournisseur(f), 'fournisseur'), ligneChamp('Numéro', champOuTiret(f.numero), 'numero'),
-        ligneChamp('Date', dateFr(f.date_facture), 'date'), ligneChamp('Total HT', eurosFacture(f.montant_ht, f), 'ht'),
-        ligneChamp(libelleTva(), eurosFacture(f.montant_tva, f), 'tva'), ligneChamp('Total TTC', eurosFacture(f.montant_ttc, f), 'ttc'),
-        ligneChamp('SIRET lu', champOuTiret(x?.siret), 'siret'),
+        corrigeable('Fournisseur', valeurFournisseur(f), 'fournisseur', 'fournisseur'), corrigeable('Numéro', champOuTiret(f.numero), 'numero', 'numero'),
+        corrigeable('Date', dateFr(f.date_facture), 'date', 'date_facture'), corrigeable('Total HT', eurosFacture(f.montant_ht, f), 'ht', 'montant_ht'),
+        corrigeable(libelleTva(), eurosFacture(f.montant_tva, f), 'tva', 'montant_tva'), corrigeable('Total TTC', eurosFacture(f.montant_ttc, f), 'ttc', 'montant_ttc'),
+        corrigeable(fiche ? 'SIREN / SIRET' : 'SIRET lu', champOuTiret(numero), 'siret', 'siren', fiche ? lecturePasFinie(f)?.bulle ?? BULLE_SIREN : nonLu),
+        corrigeable('Type', estAvoir(f) ? 'Avoir' : 'Facture', 'type', 'type_document'),
         ligneChamp('Reçue le', f.created_at ? dateHeureFr(f.created_at) : '—', 'recue', BULLES_FACTURE.recue)),
       estAvoir(f) ? h('p', { class: 'aide' }, 'C’est un avoir : les montants sont comptés en négatif.') : null);
   }
@@ -408,38 +433,50 @@ export function rendreExaminer(conteneur, factureId, options = {}) {
   function blocLignes() {
     // Le prix unitaire d'une ligne au-dessus du prix de référence est en rouge, avec dessous « réf. 95,00 € » (« Remise » et « TVA » seulement quand elles ont du sens (lignes-facture.js).
     const audessus = depassementsParLigne(prix?.depassements);
+    const lignes = d.toutesLignes;
     // Comme sur le PDF : « Prix un. » et « Prix net » quand la facture porte les deux, sinon une seule colonne (le prix enregistré reste le prix net).
-    const lu = lectureQuiColle(d.f.extraction, d.lignes); // lignes modifiées depuis la lecture : ni bons ni prix imprimés
-    const deuxPrix = aDeuxPrix(lu, d.lignes);
+    const lu = lectureQuiColle(d.f.extraction, lignes); // lignes relues depuis : ni bons ni prix imprimés (une correction à la main ne les retire pas)
+    const nbLues = (lignes ?? []).filter((l) => !l.ajoutee_a_la_main).length;
+    const deuxPrix = aDeuxPrix(lu, lignes);
     const nomPrix = deuxPrix ? 'Prix net HT' : 'Prix unitaire HT';
+    // M16 : quand la ligne se corrige, la bulle d'une case vide dit quoi faire.
+    const peutCorriger = Boolean(d.correction?.lignes) && !d.f.archivee_le;
     const celluleCatalogue = (l) => { const p = prixImprime(lu, 'prix_catalogue', l.position); return h('td', { class: 'montant', dataset: { libelle: 'Prix un. HT', role: 'prix-catalogue' } }, prixAvecUnite(p, l.unite, { libelle: 'Prix un. HT' }) ?? '—'); };
     const cellulePrix = (l) => {
       const dep = l.id ? audessus.get(l.id) : null;
-      const prix = l.prix_unitaire_ht ?? prixImprime(lu, 'eco_unitaires', l.position); // éco-contribution : le montant unitaire imprimé
-      if (!dep) return h('td', { class: 'montant', dataset: { libelle: nomPrix } }, prixAvecUnite(prix, l.unite, { libelle: nomPrix }) ?? ouManque(euros(prix), BULLES_FACTURE.nonLu, nomPrix));
+      const efface = l.champs_corriges?.includes('ligne_prix_unitaire_ht');
+      const prix = l.prix_unitaire_ht ?? (efface || l.ajoutee_a_la_main ? null : prixImprime(lu, 'eco_unitaires', l.position)); // éco-contribution : le montant unitaire imprimé
+      if (!dep) return h('td', { class: 'montant', dataset: { libelle: nomPrix } }, prixAvecUnite(prix, l.unite, { libelle: nomPrix }) ?? (peutCorriger ? ouManque(euros(prix), BULLE_PRIX, nomPrix) : ouManque(euros(prix), BULLES_FACTURE.nonLu, nomPrix)));
       return h('td', { class: 'montant ct-prix-depasse', dataset: { libelle: nomPrix, role: 'prix-depasse' } }, h('span', { class: 'ct-prix-rouge' }, prixAvecUnite(l.prix_unitaire_ht, l.unite, { libelle: nomPrix }) ?? euros(l.prix_unitaire_ht)),
         h('span', { class: 'ct-prix-mention', dataset: { role: 'prix-mention' } }, mentionLigne(dep, l)));
     };
+    const celluleDesignation = (l) => h('td', { dataset: { libelle: 'Désignation' } }, ouManque(champOuTiret(l.designation), BULLES_FACTURE.nonLu, 'Désignation'),
+      l.ajoutee_a_la_main ? h('small', { class: 'aide corr-mention', dataset: { role: 'ligne-ajoutee' } }, 'ajoutée à la main', iconeInfo(BULLE_AJOUTEE, 'Ligne ajoutée à la main')) : null,
+      l.ligne_vide ? h('small', { class: 'aide corr-mention', dataset: { role: 'ligne-ignoree' } }, 'ligne ignorée', iconeInfo(BULLE_LIGNE_VIDE, 'Ligne ignorée')) : null);
     const utiles = colonnesUtiles(d.lignes ?? []);
     const colonnes = ['Réf.', 'Désignation', 'Qté', deuxPrix ? 'Prix un. HT' : null, nomPrix, utiles.remise ? 'Remise' : null, 'Total HT', utiles.tva ? 'TVA' : null].filter(Boolean);
-    const bons = bonsDe(lu, d.lignes?.length ?? 0);
-    const titres = intertitres(bons, d.lignes?.length ?? 0);
-    const rangsBons = (position) => (titres.get(position) ?? []).map((t) => h('tr', { class: 'ligne-bon', dataset: { role: 'bon' } }, h('th', { scope: 'colgroup', colspan: String(colonnes.length) }, t)));
-    const blNonReleve = !bons.length && d.lignes?.length && aDesBonsLisibles(d.f)
+    const avecCrayon = !d.f.archivee_le;
+    const nbColonnes = colonnes.length + (avecCrayon ? 1 : 0);
+    const bons = bonsDe(lu, nbLues);
+    const titres = intertitres(bons, nbLues);
+    const rangsBons = (position) => (titres.get(position) ?? []).map((t) => h('tr', { class: 'ligne-bon', dataset: { role: 'bon' } }, h('th', { scope: 'colgroup', colspan: String(nbColonnes) }, t)));
+    const blNonReleve = !bons.length && lignes?.length && aDesBonsLisibles(d.f)
       ? h('p', { class: 'bl-non-releve', dataset: { role: 'bl-non-releve' } }, 'Numéros de BL : ', ouManque('—', BULLE_BL_NON_RELEVE, 'Numéros de BL')) : null;
-    const corps = d.lignes === null
+    const rang = (l) => corrections.rangSaisie(l, nbColonnes) ?? h('tr', { class: l.ligne_vide ? 'ligne-vide' : null, dataset: { ligne: String(l.position) } },
+      // « Remise » : une ligne SANS remise n'est pas une donnée manquante (décision du 02/12/2026) : « — » comme avant, pas un ⓘ par ligne.
+      h('td', { dataset: { libelle: 'Réf.' } }, ouManque(champOuTiret(l.reference_fournisseur), BULLES_FACTURE.nonLu, 'Réf.')), celluleDesignation(l),
+      h('td', { dataset: { libelle: 'Qté' } }, nombre(l.quantite) === '—' ? ouManque('—', peutCorriger ? BULLE_QUANTITE : BULLES_FACTURE.nonLu, 'Qté') : `${nombre(l.quantite)}${l.unite ? ` ${l.unite}` : ''}`), deuxPrix ? celluleCatalogue(l) : null, cellulePrix(l),
+      utiles.remise ? h('td', { dataset: { libelle: 'Remise' } }, l.remise_pct ? `${nombre(l.remise_pct)} %` : '—') : null, h('td', { class: 'montant', dataset: { libelle: 'Total HT' } }, ouManque(euros(l.montant_ht), BULLES_FACTURE.nonLu, 'Total HT')),
+      utiles.tva ? h('td', { dataset: { libelle: 'TVA' } }, l.taux_tva === null || l.taux_tva === undefined ? ouManque('—', BULLES_FACTURE.nonLu, 'TVA') : `${nombre(l.taux_tva)} %`) : null,
+      corrections.celluleCrayon(l));
+    const corps = lignes === null
       ? h('p', { class: 'erreur', role: 'alert', dataset: { etat: 'lignes-illisibles' } }, 'Les lignes n’ont pas pu être lues. Le contrôle « Lignes » n’est pas fait : regarde le PDF.')
-      : d.lignes.length === 0
+      : lignes.length === 0
         ? h('p', { class: 'aide', dataset: { etat: 'lignes-vides' } }, 'Aucune ligne lue sur cette facture.')
         : h('div', { class: 'zone-tableau' }, h('table', { class: 'tableau tableau-lignes' },
-          h('thead', {}, h('tr', {}, colonnes.map((t) => h('th', { scope: 'col' }, t)))),
-          h('tbody', {}, d.lignes.flatMap((l, i) => [...rangsBons(i + 1), h('tr', { dataset: { ligne: String(l.position) } },
-            // « Remise » : une ligne SANS remise n'est pas une donnée manquante (décision du 02/12/2026) : « — » comme avant, pas un ⓘ par ligne.
-            h('td', { dataset: { libelle: 'Réf.' } }, ouManque(champOuTiret(l.reference_fournisseur), BULLES_FACTURE.nonLu, 'Réf.')), h('td', { dataset: { libelle: 'Désignation' } }, ouManque(champOuTiret(l.designation), BULLES_FACTURE.nonLu, 'Désignation')),
-            h('td', { dataset: { libelle: 'Qté' } }, nombre(l.quantite) === '—' ? ouManque('—', BULLES_FACTURE.nonLu, 'Qté') : `${nombre(l.quantite)}${l.unite ? ` ${l.unite}` : ''}`), deuxPrix ? celluleCatalogue(l) : null, cellulePrix(l),
-            utiles.remise ? h('td', { dataset: { libelle: 'Remise' } }, l.remise_pct ? `${nombre(l.remise_pct)} %` : '—') : null, h('td', { class: 'montant', dataset: { libelle: 'Total HT' } }, ouManque(euros(l.montant_ht), BULLES_FACTURE.nonLu, 'Total HT')),
-            utiles.tva ? h('td', { dataset: { libelle: 'TVA' } }, l.taux_tva === null || l.taux_tva === undefined ? ouManque('—', BULLES_FACTURE.nonLu, 'TVA') : `${nombre(l.taux_tva)} %`) : null)]))));
-    return h('section', { class: 'carte-section examiner-bloc', dataset: { bloc: 'lignes' } }, h('h2', {}, 'Les lignes'), blNonReleve, corps);
+          h('thead', {}, h('tr', {}, colonnes.map((t) => h('th', { scope: 'col' }, t)), avecCrayon ? h('th', { scope: 'col', class: 'corr-cellule', 'aria-label': 'Corriger' }) : null)),
+          h('tbody', {}, lignes.flatMap((l, i) => [...rangsBons(i + 1), rang(l)]))));
+    return h('section', { class: 'carte-section examiner-bloc', dataset: { bloc: 'lignes' } }, h('h2', {}, 'Les lignes'), blNonReleve, corps, lignes === null ? null : corrections.sousLeTableau());
   }
 
   function blocControles(tous) {
@@ -451,7 +488,7 @@ export function rendreExaminer(conteneur, factureId, options = {}) {
       h('span', { class: 'controle-texte' }, h('b', {}, c.titre), h('span', { class: 'controle-etat' }, ` · ${TEXTE_ETAT[c.etat] ?? c.etat}`), h('span', { class: 'controle-phrase' }, c.phrase)));
     return h('section', { class: 'carte-section examiner-bloc', dataset: { bloc: 'controles' }, id: 'nos-controles' },
       h('h2', {}, 'Nos contrôles'), h('p', { class: 'aide', dataset: { role: 'synthese' } }, synthese(controles, decidee)),
-      h('ul', { class: 'liste-controles' }, controles.map(ligne)),
+      h('ul', { class: 'liste-controles' }, controles.map(ligne), corrections.controlesEnPlus()),
       d.memeEnEchec ? h('p', { class: 'erreur', role: 'alert' }, 'Historique du fournisseur illisible : contrôles liés non faits') : null,
       h('button', { type: 'button', class: 'bouton bouton-secondaire', dataset: { action: 'nos-controles' }, onclick: () => fenetreControles() }, icone('info', { taille: 16 }), 'Nos contrôles anti-arnaque'));
   }
@@ -855,7 +892,7 @@ export function rendreExaminer(conteneur, factureId, options = {}) {
     const probleme = problemeLecture(f);
     return h('div', { class: 'examiner-panneau', dataset: { role: 'panneau-verifications' } },
       ligneDeLecture(f, probleme),
-      blocDecision(), blocChamps(f), blocLignes(), blocControles(controles));
+      blocDecision(), blocChamps(f), blocLignes(), blocControles(controles), corrections.historique());
   }
 
   let observateurLargeur = null;
@@ -910,6 +947,7 @@ export function rendreExaminer(conteneur, factureId, options = {}) {
     grille.append(h('div', { class: 'examiner-pdf', dataset: { role: 'colonne-pdf' } }, barrePdf(d.f)), dessinerPoignee(grille), panneau(d.f));
     if (focusAPoser) { focusAPoser = false; queueMicrotask(() => { if (vivant) tete.querySelector('h1')?.focus(); }); }
     remplir(racine, tete, peutEtreAncienne ? h('p', { class: 'aide', role: 'status' }, 'La page n’a pas pu être relue : elle n’est peut-être pas à jour. Recharge-la pour la rafraîchir.') : null, bandeauxPrix(), onglets, grille);
+    corrections.apresDessin(racine);
   }
 
   rendre();

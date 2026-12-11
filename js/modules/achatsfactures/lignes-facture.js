@@ -20,10 +20,14 @@ export function colonnesUtiles(lignes) {
 }
 
 /** L'analyse, seulement si les lignes enregistrées sont encore celles qu'elle a lues (même nombre, même montant HT à chaque position) ; sinon null : ni bons ni prix imprimés. */
-export function lectureQuiColle(extraction, lignes) {
+export function lectureQuiColle(extraction, toutes) {
   const lues = extraction?.lignes_lues;
+  // M16 : on compare le montant LU (valeur_lue_montant_ht) et on ignore les lignes ajoutées à la main, comme l'assistant : une correction ne fait pas
+  // disparaître les bons de livraison ni les prix imprimés.
+  const lignes = Array.isArray(toutes) ? toutes.filter((l) => !l.ajoutee_a_la_main) : null;
   const cts = (v) => (v === null || v === undefined || v === '' ? null : Math.round(Number(v) * 100));
-  return Array.isArray(lues) && Array.isArray(lignes) && lues.length === lignes.length && lignes.every((l, i) => Number(l.position) === i + 1 && cts(l.montant_ht) === cts(lues[i])) ? extraction : null;
+  const montantLu = (l) => (l.valeur_lue_montant_ht !== undefined ? l.valeur_lue_montant_ht : l.montant_ht);
+  return Array.isArray(lues) && lignes && lues.length === lignes.length && lignes.every((l, i) => Number(l.position) === i + 1 && cts(montantLu(l)) === cts(lues[i])) ? extraction : null;
 }
 
 /** Les bons enregistrés, s'ils collent aux lignes (position 1 à n) ; sinon liste vide : jamais un numéro de BL posé au mauvais endroit. */

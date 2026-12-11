@@ -1,0 +1,399 @@
+// M16 (11/12/2026) : les morceaux d'écran de la correction à la main, posés sur la page « Examiner » : un crayon par champ, la saisie à la place de la valeur (Entrée
+// enregistre, Échap annule), la valeur lue proposée quand on efface, « + Ajouter une ligne », les avertissements (jamais bloquants) et l'historique replié en bas.
+// Aucune marque « corrigé » sur une ligne ni sur un champ ; aucun bouton « retirer » (on efface la désignation et on met les montants à 0).
+// La logique est dans corrections-logique.js ; les lectures et les gestes (par la porte) dans corrections-donnees.js. Après chaque écriture, la fiche est relue.
+import { h, icone, iconeInfo, valeurManquante, confirmer, toast } from '../../os/ui.js';
+import { lien } from '../../os/router.js';
+import { DUREE_MESSAGE } from './logique.js';
+import {
+  CHAMPS_ENTETE, CHAMPS_LIGNE, afficherValeur, versSaisie, lireSaisie, inchange, demandeReouverture, correctionEnVigueur, lectureDeLigne,
+  avertissements, phraseErreur, lignesHistorique, PHRASE_BASE_PAS_A_JOUR, PHRASE_SOUCI, PHRASE_ARCHIVEE_CORRECTION, PHRASE_ROUVRIR, PHRASE_ACCEPTEE, PHRASE_HISTORIQUE_ABSENT,
+  PHRASE_HISTORIQUE_PANNE, BULLE_NON_CONSERVE, BULLE_AJOUTEE, BULLE_NON_LU, BULLE_NEGOCIATION,
+} from './corrections-logique.js';
+import { ligneBloquee, permisSurLigneBloquee } from '../achatscommun/correction-suivis.js';
+
+const VIDES = new Set(['', '–', '-', '—']);
+
+/**
+ * `page` (donnée par l'Examiner) : { d(), occupe(), poserOccupe(v), vivant(), redessiner(), relire(), rouvrir(), gestes(), surSirenCorrige() }.
+ */
+export function creerCorrections(page) {
+  let edition = null; // { genre: 'entete' | 'ligne' | 'rouvrir', champ, ligneId, saisies, initiales, erreurs, erreur, semblables, appliquer, focus }
+  let codes = []; // avertissements rendus par la porte à la dernière écriture
+  let autreFacture = null;
+  let lot = null; // { lotId, nombre } : « 4 lignes mises à jour · Annuler pour ces 4 lignes »
+  let erreurLignes = '';
+  let ajoutIndisponible = false;
+  let historiqueOuvert = false;
+  let erreurHistorique = '';
+
+  const corr = () => page.d()?.correction ?? null;
+  const facture = () => page.d().f;
+  const archivee = () => Boolean(facture().archivee_le);
+  const raisonIndisponible = (etat) => (etat === 'ok' ? null : etat === 'panne' ? PHRASE_SOUCI : PHRASE_BASE_PAS_A_JOUR);
+  const raisonEntete = () => raisonIndisponible(corr()?.disponible ?? 'absente');
+  const raisonLignes = () => raisonEntete() ?? raisonIndisponible(corr()?.lignesEtat ?? 'absente');
+
+  // ---------------------------------------------------------------- petits morceaux
+  const crayon = (nom, onclick, donnees) => h('button', { type: 'button', class: 'bouton-icone crayon', 'aria-label': `Corriger : ${nom}`, title: 'Corriger', disabled: page.occupe(),
+    dataset: { action: 'corriger', ...donnees }, onclick }, icone('pencil', { taille: 14 }));
+  /** Le crayon grisé : le même dessin, et la bulle commune qui dit pourquoi (survol, focus ou clic). */
+  function crayonGrise(raison, nom, donnees) {
+    const b = iconeInfo(raison, nom);
+    b.classList.add('crayon', 'crayon-grise');
+    b.dataset.role = 'crayon-grise';
+    Object.assign(b.dataset, donnees);
+    b.querySelector('svg')?.replaceWith(icone('pencil', { taille: 14 }));
+    return b;
+  }
+  const blocRouvrir = () => h('div', { class: 'corr-rouvrir', role: 'note', dataset: { role: 'a-rouvrir' } }, h('span', {}, PHRASE_ROUVRIR),
+    h('button', { type: 'button', class: 'bouton bouton-secondaire bouton-petit', disabled: page.occupe(), dataset: { action: 'rouvrir-pour-corriger' }, onclick: () => { edition = null; page.rouvrir(); } }, 'Rouvrir'));
+
+  const fermer = () => { edition = null; page.redessiner(); };
+  function touches(e, enregistrer) {
+    if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); fermer(); return; }
+    if (e.key === 'Enter' && e.target.tagName !== 'BUTTON') { e.preventDefault(); void enregistrer(); }
+  }
+
+  /** Facture acceptée : la personne confirme AVANT l'écriture. */
+  async function confirme() {
+    if (facture().statut !== 'acceptee') return true;
+    return confirmer('Corriger une facture acceptée', `${PHRASE_ACCEPTEE} Tu confirmes ?`, { libelleOk: 'Oui, corriger' });
+  }
+
+  /** Après une écriture réussie : on garde ses avertissements, puis la fiche est relue. */
+  async function apres(reponse, { siren = false } = {}) {
+    codes = Array.isArray(reponse?.avertissements) ? reponse.avertissements : [];
+    autreFacture = reponse?.autre_facture_id ?? null;
+    erreurLignes = ''; erreurHistorique = '';
+    if (siren) page.surSirenCorrige();
+    await page.relire();
+  }
+
+  /** Un geste hors saisie (remettre la valeur lue, annuler un lot) : `surErreur(phrase)` si la porte refuse. */
+  async function geste(action, surErreur, options = {}) {
+    if (page.occupe() || !(await confirme()) || !page.vivant()) return;
+    page.poserOccupe(true);
+    let r;
+    try { r = await action(); } catch (e) {
+      page.poserOccupe(false);
+      if (!page.vivant()) return;
+      surErreur(phraseErreur(e)); page.redessiner();
+      return;
+    }
+    page.poserOccupe(false);
+    edition = null; lot = null;
+    if (!page.vivant()) return;
+    await apres(r, options);
+    if (page.vivant()) toast('Valeur lue remise', { duree: DUREE_MESSAGE });
+  }
+
+  /** Sous un champ en saisie : champ effacé, la valeur lue est proposée ; champ déjà corrigé, la valeur lue est rappelée. Rien n'est écrit tant qu'on ne valide pas. */
+  function suggestion(champ, { corrigee, lue, ajoutee }, ligneId) {
+    const zone = h('span', { class: 'corr-suggestion', dataset: { role: 'suggestion', pour: champ } });
+    const texteLu = () => (ajoutee ? valeurManquante(BULLE_AJOUTEE, 'Valeur lue') : afficherValeur(champ, lue) === null ? valeurManquante(BULLE_NON_LU, 'Valeur lue') : h('b', {}, afficherValeur(champ, lue)));
+    const maj = () => {
+      const saisie = String(edition?.saisies?.[champ] ?? '').trim();
+      const effacee = champ === 'ligne_designation' ? VIDES.has(saisie) : saisie === '';
+      if (effacee) {
+        const remettre = !ajoutee && afficherValeur(champ, lue) !== null
+          ? h('button', { type: 'button', class: 'bouton bouton-discret bouton-petit', dataset: { action: 'remettre-valeur' }, onclick: () => {
+            if (corrigee) { void geste(() => page.gestes().revenirChamp(facture().id, champ, ligneId), (m) => { if (edition) edition.erreur = m; }, { siren: champ === 'siren' }); return; }
+            // Rien n'avait été corrigé : la valeur revient simplement dans la case, sans écriture.
+            edition.saisies[champ] = versSaisie(champ, lue);
+            const entree = zone.parentElement?.querySelector(`[data-saisie="${champ}"]`);
+            if (entree) { entree.value = edition.saisies[champ]; entree.focus(); }
+            maj();
+          } }, 'Remettre cette valeur') : null;
+        zone.replaceChildren(h('span', {}, 'Lu sur la facture : '), texteLu(), ...(remettre ? [h('span', { 'aria-hidden': 'true' }, ' · '), remettre] : []));
+      } else if (corrigee || ajoutee) zone.replaceChildren(h('span', {}, 'Lu par l’IA : '), texteLu());
+      else zone.replaceChildren();
+    };
+    maj();
+    return { element: zone, maj };
+  }
+
+  function entreeDe(champ, libelle, surSaisie, { desactive = false } = {}) {
+    const commun = { class: 'champ corr-saisie', 'aria-label': libelle, disabled: desactive || page.occupe(), dataset: { saisie: champ }, onfocus: () => { if (edition) edition.focus = champ; } };
+    if (champ === 'type_document') {
+      const s = h('select', { ...commun, onchange: (e) => { edition.saisies[champ] = e.target.value; surSaisie(); } }, h('option', { value: 'facture' }, 'Facture'), h('option', { value: 'avoir' }, 'Avoir'));
+      s.value = edition.saisies[champ] ?? 'facture';
+      return s;
+    }
+    const m = CHAMPS_LIGNE[champ] ?? CHAMPS_ENTETE[champ];
+    const i = h('input', { ...commun, type: 'text', autocomplete: 'off', inputmode: ['total', 'nombre', 'pourcent'].includes(m.sorte) ? 'decimal' : null,
+      placeholder: m.sorte === 'date' ? 'JJ/MM/AAAA' : null, oninput: (e) => { edition.saisies[champ] = e.target.value; surSaisie(); } });
+    i.value = edition.saisies[champ] ?? '';
+    return i;
+  }
+
+  const boutonsSaisie = (enregistrer) => h('div', { class: 'corr-boutons' },
+    h('button', { type: 'button', class: 'bouton bouton-secondaire bouton-petit', disabled: page.occupe(), dataset: { action: 'enregistrer-correction' }, onclick: () => { void enregistrer(); } }, 'Enregistrer'),
+    h('button', { type: 'button', class: 'bouton bouton-discret bouton-petit', disabled: page.occupe(), dataset: { action: 'annuler-correction' }, onclick: fermer }, 'Annuler'));
+
+  // ---------------------------------------------------------------- en-tête
+  /** La valeur courante d'un champ d'en-tête (le SIREN / SIRET : corrigé, sinon lu). */
+  function valeurEntete(champ) {
+    const f = facture();
+    if (champ === 'siren') {
+      const fiche = corr()?.fiche;
+      return fiche ? fiche.fournisseur_siret_affiche ?? fiche.fournisseur_siren_affiche ?? null : f.extraction?.fournisseur?.siret ?? null;
+    }
+    if (champ === 'type_document') return f.type_document === 'avoir' ? 'avoir' : 'facture';
+    return f[champ] ?? null;
+  }
+
+  async function enregistrerEntete() {
+    if (!edition || page.occupe()) return;
+    const champ = edition.champ;
+    const lu = lireSaisie(champ, edition.saisies[champ]);
+    if (lu.erreur) { edition.erreur = lu.erreur; page.redessiner(); return; }
+    if (inchange(champ, lu.valeur, valeurEntete(champ))) { fermer(); return; }
+    if (!(await confirme()) || !page.vivant() || !edition) return;
+    page.poserOccupe(true); edition.erreur = ''; page.redessiner();
+    const envoye = champ === 'siren' ? (lu.valeur?.length === 9 ? 'siren' : 'siret') : champ;
+    let r;
+    try { r = await page.gestes().corrigerChamp(facture().id, envoye, lu.valeur); } catch (e) {
+      page.poserOccupe(false);
+      if (!page.vivant()) return;
+      if (edition) edition.erreur = phraseErreur(e);
+      page.redessiner();
+      return;
+    }
+    page.poserOccupe(false);
+    edition = null; lot = null;
+    if (page.vivant()) await apres(r, { siren: champ === 'siren' });
+  }
+
+  /**
+   * Un champ d'en-tête : { cle (data-champ de la page), champ (nom pour la porte), libelle, valeur (nœud ou texte affiché) }.
+   * Rend la case entière : la valeur et son crayon, ou la saisie à sa place.
+   */
+  function champEntete({ cle, champ, libelle, valeur }) {
+    const boite = (...contenu) => h('div', { class: 'champ-lu', dataset: { champ: cle } }, h('span', { class: 'etiquette' }, libelle), ...contenu);
+    if (archivee()) return boite(h('span', { class: 'valeur-lue' }, valeur));
+    const raison = raisonEntete();
+    const c = correctionEnVigueur(corr()?.historique, champ);
+    if (!raison && edition?.genre === 'entete' && edition.champ === champ) {
+      const sug = champ === 'type_document' ? null : suggestion(champ, { corrigee: Boolean(c), lue: c ? c.valeur_lue : valeurEntete(champ), ajoutee: false }, null);
+      const caseSaisie = boite(entreeDe(champ, libelle, () => sug?.maj()), sug?.element ?? null,
+        edition.erreur ? h('p', { class: 'erreur', role: 'alert', dataset: { erreur: 'correction' } }, edition.erreur) : null, boutonsSaisie(enregistrerEntete));
+      caseSaisie.classList.add('en-saisie');
+      caseSaisie.addEventListener('keydown', (e) => touches(e, enregistrerEntete));
+      return caseSaisie;
+    }
+    const donnees = { champCorrige: champ };
+    const bouton = raison ? crayonGrise(raison, libelle, donnees) : crayon(libelle, () => {
+      edition = demandeReouverture(facture(), champ) ? { genre: 'rouvrir', champ }
+        : { genre: 'entete', champ, saisies: { [champ]: versSaisie(champ, valeurEntete(champ)) }, erreur: '', focus: champ };
+      page.redessiner();
+    }, donnees);
+    // La valeur lue par l'IA reste visible à côté d'un champ d'en-tête corrigé (jamais sur les lignes).
+    const lueParIa = c && !raison ? h('small', { class: 'aide', dataset: { role: 'lu-par-ia' } }, 'Lu par l’IA : ', afficherValeur(champ, c.valeur_lue) ?? valeurManquante(c.par_ou ? BULLE_NON_LU : BULLE_NON_CONSERVE, 'Lu par l’IA')) : null;
+    return boite(h('span', { class: 'corr-valeur' }, h('span', { class: 'valeur-lue' }, valeur), bouton), lueParIa,
+      edition?.genre === 'rouvrir' && edition.champ === champ ? blocRouvrir() : null);
+  }
+
+  const messageArchivee = () => (archivee() ? h('p', { class: 'aide', dataset: { role: 'correction-archivee' } }, PHRASE_ARCHIVEE_CORRECTION) : null);
+
+  // ---------------------------------------------------------------- lignes
+  const lignesDetail = () => corr()?.lignes ?? [];
+
+  function ouvrirLigne(l) {
+    const saisies = {};
+    for (const [champ, m] of Object.entries(CHAMPS_LIGNE)) saisies[champ] = versSaisie(champ, l[m.colonne]);
+    edition = { genre: 'ligne', ligneId: l.id, saisies, initiales: { ...saisies }, erreurs: {}, erreur: '', semblables: null, appliquer: false, focus: 'ligne_designation' };
+    const moi = edition;
+    // Combien d'autres lignes sont semblables : c'est la base qui le dit, jamais la page. Un échec : la case n'apparaît pas.
+    void page.gestes().lignesSemblables(l.id).then((r) => { moi.semblables = r; if (edition === moi) moi.majSemblables?.(); }).catch((e) => console.warn('Facture : lignes semblables', e?.code ?? e?.message));
+    page.redessiner();
+  }
+
+  async function enregistrerLigne() {
+    if (edition?.genre !== 'ligne' || page.occupe()) return;
+    const moi = edition;
+    moi.erreurs = {}; moi.erreur = '';
+    const envois = [];
+    for (const champ of Object.keys(CHAMPS_LIGNE)) {
+      const memeCode = champ === 'ligne_designation' && moi.appliquer;
+      if (moi.saisies[champ] === moi.initiales[champ] && !memeCode) continue;
+      const lu = lireSaisie(champ, moi.saisies[champ]);
+      if (lu.erreur) moi.erreurs[champ] = lu.erreur;
+      else if (memeCode || !inchange(champ, lu.valeur, lireSaisie(champ, moi.initiales[champ]).valeur)) envois.push({ champ, valeur: lu.valeur, memeCode });
+    }
+    // Une erreur de format : rien n'est envoyé, la saisie reste.
+    if (Object.keys(moi.erreurs).length) { page.redessiner(); return; }
+    if (!envois.length) { fermer(); return; }
+    if (!(await confirme()) || !page.vivant() || edition !== moi) return;
+    // La désignation en dernier : les avertissements rendus parlent alors de la ligne complète.
+    envois.sort((a, b) => Number(a.champ === 'ligne_designation') - Number(b.champ === 'ligne_designation'));
+    page.poserOccupe(true); page.redessiner();
+    let r = null;
+    let nouveauLot = null;
+    const vus = new Set();
+    for (const e of envois) {
+      try { r = await page.gestes().corrigerLigne(moi.ligneId, e.champ, e.valeur, e.memeCode); } catch (err) {
+        page.poserOccupe(false);
+        if (!page.vivant()) return;
+        moi.erreurs[e.champ] = phraseErreur(err);
+        // Les champs déjà enregistrés sont relus ; la saisie reste ouverte sur le reste.
+        if (r) await apres(r); else page.redessiner();
+        return;
+      }
+      moi.initiales[e.champ] = moi.saisies[e.champ];
+      for (const c of r.avertissements ?? []) if (c === 'lignes_ignorees') vus.add(c);
+      if (e.memeCode && r.lot_id && r.lignes_touchees > 1) nouveauLot = { lotId: r.lot_id, nombre: r.lignes_touchees };
+    }
+    page.poserOccupe(false);
+    edition = null; lot = nouveauLot;
+    if (page.vivant()) await apres({ ...r, avertissements: [...new Set([...(r.avertissements ?? []), ...vus])] });
+  }
+
+  /** La case en fin de ligne : le crayon (grisé avec sa raison si la base ne le permet pas). */
+  function celluleCrayon(l) {
+    if (archivee()) return null;
+    const raison = raisonLignes();
+    const nom = `ligne ${l.position}`;
+    return h('td', { class: 'corr-cellule' }, raison ? crayonGrise(raison, nom, { ligneCorrigee: String(l.position) }) : crayon(nom, () => ouvrirLigne(l), { ligneCorrigee: String(l.position) }));
+  }
+
+  /** La saisie d'une ligne, sur toute la largeur du tableau, à la place de la ligne. Rend null si cette ligne n'est pas en saisie. */
+  function rangSaisie(l, nbColonnes) {
+    if (archivee() || raisonLignes() || edition?.genre !== 'ligne' || edition.ligneId !== l.id) return null;
+    const moi = edition;
+    const suivi = ligneBloquee(l, lignesDetail(), corr()?.suivis);
+    let aRouvrir = false;
+    const cases = Object.entries(CHAMPS_LIGNE).map(([champ, m]) => {
+      const bloque = suivi && !permisSurLigneBloquee(l, champ);
+      const decidee = !bloque && demandeReouverture(facture(), champ);
+      if (decidee) aRouvrir = true;
+      const sug = bloque || decidee ? null : suggestion(champ, lectureDeLigne(l, champ), l.id);
+      const raison = bloque ? BULLE_NEGOCIATION : decidee ? PHRASE_ROUVRIR : null;
+      return h('div', { class: `corr-case${champ === 'ligne_designation' ? ' corr-large' : ''}`, dataset: { caseLigne: champ } },
+        h('span', { class: 'etiquette' }, m.libelle, raison ? iconeInfo(raison, m.libelle) : null),
+        entreeDe(champ, m.libelle, () => sug?.maj(), { desactive: Boolean(raison) }), sug?.element ?? null,
+        moi.erreurs[champ] ? h('p', { class: 'erreur', role: 'alert', dataset: { erreur: champ } }, moi.erreurs[champ]) : null);
+    });
+    const zoneMemeCode = h('div', { class: 'corr-meme-code', dataset: { role: 'meme-code' } });
+    moi.majSemblables = () => {
+      const s = moi.semblables;
+      if (!s || !(s.nombre > 0)) { zoneMemeCode.replaceChildren(); return; }
+      const n = s.nombre;
+      const texte = s.critere === 'code' ? `Appliquer ${n === 1 ? 'à l’autre ligne' : `aux ${n} autres lignes`} du code ${s.cle}`
+        : `Appliquer ${n === 1 ? 'à l’autre ligne qui porte' : `aux ${n} autres lignes qui portent`} la même désignation lue`;
+      const coche = h('input', { type: 'checkbox', onchange: (e) => { moi.appliquer = e.target.checked; } });
+      coche.checked = moi.appliquer;
+      zoneMemeCode.replaceChildren(h('label', {}, coche, ' ', texte));
+    };
+    moi.majSemblables();
+    const contenu = h('div', { class: 'corr-ligne', dataset: { role: 'saisie-ligne' } }, h('div', { class: 'corr-grille' }, cases), zoneMemeCode,
+      aRouvrir ? blocRouvrir() : null, boutonsSaisie(enregistrerLigne));
+    contenu.addEventListener('keydown', (e) => touches(e, enregistrerLigne));
+    return h('tr', { class: 'rang-saisie', dataset: { ligne: String(l.position) } }, h('td', { colspan: String(nbColonnes) }, contenu));
+  }
+
+  async function ajouterLigne() {
+    if (page.occupe()) return;
+    if (demandeReouverture(facture(), 'ligne_reference')) { edition = { genre: 'rouvrir', champ: 'ajout' }; page.redessiner(); return; }
+    page.poserOccupe(true); erreurLignes = ''; page.redessiner();
+    let r;
+    try { r = await page.gestes().ajouterLigne(facture().id); } catch (e) {
+      page.poserOccupe(false);
+      if (!page.vivant()) return;
+      if (e?.code === 'pas_installe') ajoutIndisponible = true;
+      erreurLignes = phraseErreur(e, { ajout: true }); page.redessiner();
+      return;
+    }
+    page.poserOccupe(false);
+    lot = null; edition = null;
+    if (!page.vivant()) return;
+    await apres(r);
+    const nouvelle = lignesDetail().find((x) => x.id === r.ligne_id);
+    if (page.vivant() && nouvelle) ouvrirLigne(nouvelle);
+  }
+
+  /** Sous le tableau : le compte rendu d'un lot (avec « Annuler »), et « + Ajouter une ligne ». */
+  function sousLeTableau() {
+    if (archivee()) return null;
+    const raison = raisonLignes();
+    // La base ne sait pas encore ajouter une ligne : le bouton reste, grisé, et la phrase le dit (on ne le sait qu'après un premier essai).
+    const bloque = Boolean(raison) || ajoutIndisponible;
+    const ajouter = h('button', { type: 'button', class: 'bouton bouton-secondaire bouton-petit', disabled: page.occupe(), 'aria-disabled': bloque ? 'true' : null,
+      dataset: { action: 'ajouter-ligne' }, onclick: () => { if (!bloque) void ajouterLigne(); } }, icone('plus', { taille: 14 }), 'Ajouter une ligne');
+    return h('div', { class: 'corr-sous-tableau' },
+      lot ? h('p', { class: 'corr-lot', role: 'status', dataset: { role: 'lot' } }, `${lot.nombre} lignes mises à jour · `,
+        h('button', { type: 'button', class: 'bouton bouton-discret bouton-petit', disabled: page.occupe(), dataset: { action: 'annuler-lot' },
+          onclick: () => { const l = lot; void geste(() => page.gestes().revenirLot(facture().id, l.lotId), (m) => { erreurLignes = m; }); } }, `Annuler pour ces ${lot.nombre} lignes`)) : null,
+      erreurLignes ? h('p', { class: 'erreur', role: 'alert', dataset: { erreur: 'lignes' } }, erreurLignes) : null,
+      h('div', { class: 'corr-ajout' }, ajouter, raison ? iconeInfo(raison, 'Ajouter une ligne') : null),
+      edition?.genre === 'rouvrir' && edition.champ === 'ajout' ? blocRouvrir() : null);
+  }
+
+  // ---------------------------------------------------------------- avertissements
+  const listeAvertissements = () => (corr()?.disponible === 'ok'
+    ? avertissements({ f: facture(), lignes: corr().lignes, fiche: corr().fiche, doublons: corr().doublons, codes, autreFacture }) : []);
+
+  function bandeau() {
+    const liste = listeAvertissements();
+    if (!liste.length) return null;
+    return h('div', { class: 'corr-attention', role: 'status', dataset: { role: 'avertissements-correction' } }, liste.map((a) => h('p', { dataset: { avertissement: a.code } },
+      icone('triangle-alert', { taille: 16 }), h('span', {}, h('b', {}, 'Attention : '), a.texte,
+        a.autre ? [' ', h('a', { href: lien(`achatsfactures/examiner/${a.autre}`), dataset: { role: 'autre-facture' } }, 'Ouvrir l’autre facture')] : null))));
+  }
+
+  /** Les lignes ajoutées à « Nos contrôles » (hors de la synthèse : elles n'empêchent ni ne conditionnent l'acceptation). */
+  function controlesEnPlus() {
+    const fiche = corr()?.fiche;
+    const item = (id, etat, nomIcone, titre, phrase) => h('li', { class: `controle controle-${etat}`, dataset: { controle: id, etat } },
+      h('span', { class: 'controle-icone', 'aria-hidden': 'true' }, icone(nomIcone, { taille: 18 })), h('span', { class: 'controle-texte' }, h('b', {}, titre), h('span', { class: 'controle-phrase' }, phrase)));
+    const numero = fiche?.fournisseur_siret_affiche ?? fiche?.fournisseur_siren_affiche;
+    return [
+      fiche?.siren_saisi_a_la_main ? item('siren-saisi', 'indisponible', 'info', 'SIREN saisi à la main', numero ? `Les contrôles utilisent ${numero}.` : 'Le numéro a été effacé à la main.') : null,
+      ...listeAvertissements().map((a) => item(`correction-${a.code}`, 'alerte', 'triangle-alert', 'Attention', a.texte)),
+    ].filter(Boolean);
+  }
+
+  // ---------------------------------------------------------------- historique
+  function historique() {
+    const c = corr();
+    const etat = c?.historiqueEtat ?? 'absente';
+    const rangs = etat === 'ok' ? lignesHistorique(c.historique, c.lignes) : [];
+    const manque = (valeur, bulle, nom) => valeur ?? valeurManquante(bulle, nom);
+    const bouton = (texte, donnees, action) => h('button', { type: 'button', class: 'bouton bouton-discret bouton-petit', disabled: page.occupe(), dataset: donnees, onclick: action }, texte);
+    const corps = etat !== 'ok' ? h('p', { class: 'aide', dataset: { etat: 'historique-illisible' } }, etat === 'panne' ? PHRASE_HISTORIQUE_PANNE : PHRASE_HISTORIQUE_ABSENT)
+      : !rangs.length ? h('p', { class: 'aide', dataset: { etat: 'historique-vide' } }, 'Aucune correction sur cette facture.')
+        : h('div', { class: 'zone-tableau' }, h('table', { class: 'tableau corr-tableau-historique' },
+          h('thead', {}, h('tr', {}, ['Quand', 'Qui', 'Champ', 'Lu par l’IA', 'Corrigé en', 'Par où'].map((t) => h('th', { scope: 'col' }, t)))),
+          h('tbody', {}, rangs.map((r) => {
+            const nombreLot = r.lotId ? c.lots.get(r.lotId) ?? 0 : 0;
+            return h('tr', { dataset: { correction: r.id } },
+              h('td', {}, manque(r.quand, BULLE_NON_CONSERVE, 'Quand')), h('td', {}, manque(r.qui, BULLE_NON_CONSERVE, 'Qui')), h('td', {}, r.champ),
+              h('td', {}, manque(r.lue, r.lueManque, 'Lu par l’IA')),
+              h('td', {}, r.nouvelle, r.remise ? h('small', { class: 'aide' }, ' (remis à la valeur lue)') : null,
+                r.annulable && !archivee() ? h('div', {}, bouton('Remettre la valeur lue', { action: 'historique-remettre' }, () => { void geste(() => page.gestes().revenirChamp(facture().id, r.nomChamp, r.ligneId), (m) => { erreurHistorique = m; }, { siren: r.nomChamp === 'siren' }); })) : null,
+                r.annulable && !archivee() && nombreLot > 1 ? h('div', {}, bouton(`Annuler pour ces ${nombreLot} lignes`, { action: 'historique-annuler-lot' }, () => { void geste(() => page.gestes().revenirLot(facture().id, r.lotId), (m) => { erreurHistorique = m; }); })) : null),
+              h('td', {}, manque(r.parOu, BULLE_NON_CONSERVE, 'Par où')));
+          }))));
+    const bloc = h('details', { class: 'carte-section examiner-bloc corr-historique', dataset: { bloc: 'historique' }, ontoggle: (e) => { historiqueOuvert = e.target.open; } },
+      h('summary', {}, etat === 'ok' ? `Corrections (${rangs.length})` : 'Corrections'),
+      erreurHistorique ? h('p', { class: 'erreur', role: 'alert', dataset: { erreur: 'historique' } }, erreurHistorique) : null, corps);
+    bloc.open = historiqueOuvert;
+    return bloc;
+  }
+
+  /** Après un redessin pendant une saisie : le curseur revient où il était. */
+  function apresDessin(racine) {
+    const nom = edition?.focus;
+    if (!nom) return;
+    queueMicrotask(() => {
+      const doc = racine.ownerDocument;
+      if (doc.activeElement && doc.activeElement !== doc.body) return;
+      racine.querySelector(`[data-saisie="${nom}"]:not([disabled])`)?.focus({ preventScroll: true });
+    });
+  }
+
+  /** Une saisie est-elle ouverte ? (on ne quitte pas la facture et on ne la redessine pas toute seule) */
+  const enSaisie = () => edition?.genre === 'entete' || edition?.genre === 'ligne';
+
+  return { champEntete, messageArchivee, celluleCrayon, rangSaisie, sousLeTableau, bandeau, controlesEnPlus, historique, apresDessin, enSaisie, raisonEntete };
+}
