@@ -207,6 +207,7 @@ test('N4-08 : « Liste » montre Fournisseur, Hausse sur un an, Où on en est ; 
   await expect(ligneListe(page, 'f-trois').locator('[data-role="ou-statuts"] .pastille-ou')).toHaveText(['1 à négocier']);
   await expect(ligneListe(page, 'f-cinq').locator('[data-role="ou-ferme"]')).toHaveText(`fermé le ${jjmm(-5)}`);
   await expect(ligneListe(page, 'f-un').locator('td.col-hausse [data-role="hausse-montant"]')).toHaveText(/^≈ 200\s€$/); // la même somme que sa carte
+  await expect(ligneListe(page, 'f-cinq').locator('td.col-hausse [data-role="hausse-montant"]')).toHaveText(/^≈ 50\s€$/); // « Terminé » : pas de montant sur la carte (dessin validé), il reste dans la liste
   await expect(page.locator('.page-fournisseurs [data-role="phrase-suite"]')).toContainText('trié par À relancer d’abord');
   await capturer(page, 'N4-08-liste');
 });
@@ -219,6 +220,8 @@ test('N4-09 : la recherche d’un nom d’article en négociation (ou de sa réf
   await expect(page.locator('tr.ligne-liste')).toHaveCount(1);
   await expect(ligneListe(page, 'f-trois').locator('[data-role="article-trouve"]')).toHaveText('article : Ciment gris');
   await capturer(page, 'N4-09-recherche-par-article');
+  await recherche.fill('trois ciment'); // un mot du nom du fournisseur + un mot de l'article : la mention dit quand même l'article
+  await expect(ligneListe(page, 'f-trois').locator('[data-role="article-trouve"]')).toHaveText('article : Ciment gris');
   await recherche.fill('REF-CIM');
   await expect(page.locator('tr.ligne-liste')).toHaveCount(1);
   await recherche.fill('fournisseur deux'); // par son nom : aucune mention d'article
@@ -247,7 +250,7 @@ test('N4-11 : « Exporter le détail par article » : une ligne par article, ave
   await ouvrirListe(page);
   await expect(page.locator('[data-action="exporter-fournisseurs"]')).toBeEnabled();
   await page.locator('[data-action="exporter-fournisseurs"]').click();
-  await expect(page.locator('.menu-pop .menu-pop-entree')).toHaveText(['Exporter la liste', 'Exporter le détail par article']);
+  await expect(page.locator('.menu-pop .menu-pop-entree')).toHaveText(['Exporter la liste', 'Exporter le détail par article (toutes les négociations)']);
   await capturer(page, 'N4-11-menu-export');
   const [fichierListe] = await Promise.all([page.waitForEvent('download'), page.locator('.menu-pop .menu-pop-entree', { hasText: 'Exporter la liste' }).click()]);
   const liste = (await readFile(await fichierListe.path(), 'utf8')).split('\r\n').filter(Boolean);
@@ -339,4 +342,15 @@ test('N4-13 colonne vide : « Aucun fournisseur » ; colonne cachée par le filt
   await expect(colonne(page, 'en_negociation').locator('.colonne-vide')).toHaveText('Aucun fournisseur');
   await expect(carte(page, 'a_decider', 'f-quatre')).toBeVisible();
   await capturer(page, 'N4-13-colonne-vide');
+});
+
+test('N4-13 lecture illisible en Liste : l’avis + « Réessayer », la liste complète reste, aucun nombre annoncé', async ({ page }) => {
+  await poserBase(page, 'panne');
+  await page.addInitScript(() => { localStorage.setItem('chevalier-os.vue.achatsfournisseurs.negociations', 'liste'); });
+  await ouvrir(page);
+  await expect(page.locator('[data-role="avis-negociations"]')).toContainText('Les négociations n’ont pas pu être lues');
+  await expect(page.locator('[data-action="reessayer-negociations"]')).toHaveText('Réessayer');
+  await expect(page.locator('tr.ligne-liste')).toHaveCount(5);
+  await expect(page.locator('.page-fournisseurs [data-role="phrase-liste"]')).not.toContainText('5 fournisseurs');
+  await capturer(page, 'N4-13-illisible-liste');
 });

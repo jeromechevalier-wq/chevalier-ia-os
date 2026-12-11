@@ -151,14 +151,23 @@ test('N3-filtre A15-4 : décocher « Terminé » le cache (sans pastille) ; les 
   await expect(page).toHaveURL(/liste\/negociations$/);
   await capturer(page, 'A15-4-termine-decoche');
   await page.locator('[data-action="filtres"]').click();
-  await (await cocher(page, 'termine')).uncheck();
-  await page.locator('.dialogue-filtres input[data-cle="statuts"][data-valeur="a_decider"]').uncheck();
+  await (await cocher(page, 'a_decider')).uncheck(); // « Terminé » est déjà décoché depuis l'étape d'avant
   for (const v of ['a_negocier', 'en_negociation']) await page.locator(`.dialogue-filtres input[data-cle="statuts"][data-valeur="${v}"]`).uncheck();
   await page.locator('.dialogue-filtres').getByRole('button', { name: 'Appliquer' }).click();
   await expect(lignes(page)).toHaveCount(5);
   await expect(phrase(page)).toContainText('vue : tous les fournisseurs');
   await expect(page).toHaveURL(/liste\/negociations$/);
   await entree(page, MENU_FOURN).click();
+  // « Tous les fournisseurs » : cocher « Terminé » montre les terminés, avec sa pastille retirable (le filtre de la liste, pas ceux de la vue).
+  await page.locator('[data-action="filtres"]').click();
+  await (await cocher(page, 'termine')).check();
+  await page.locator('.dialogue-filtres').getByRole('button', { name: 'Appliquer' }).click();
+  await expect(lignes(page)).toHaveCount(1);
+  await expect(pastilles(page)).toHaveText(['Statut : Terminé']);
+  await expect(page).toHaveURL(/#\/achatsfournisseurs\/liste$/);
+  await capturer(page, 'A15-4-termine-coche');
+  await pastilles(page).first().getByRole('button', { name: /Retirer le filtre/ }).click();
+  await expect(lignes(page)).toHaveCount(5);
   await page.locator('[data-action="filtres"]').click();
   await (await cocher(page, 'a_negocier')).check();
   await page.locator('.dialogue-filtres').getByRole('button', { name: 'Appliquer' }).click();
@@ -290,8 +299,8 @@ test('N10-export A15-8 : « Articles en négociation » garde ses nombres ; « A
   const contenu = await readFile(await (await attente).path(), 'utf8');
   const rangs = contenu.trim().split('\r\n');
   expect(rangs[0].endsWith(';Articles en négociation;Sans nouvelles depuis (jours);Articles à décider;Articles terminés;Avoir envisageable (€);Hausse sur un an (€);À relancer (jours)')).toBe(true);
-  const lignesCsv = rangs.slice(1).map((r) => r.split(';').slice(-7, -3).join('|')).sort();
-  expect(lignesCsv).toEqual(['1|20||', '2|37|1|', '||1|', '|||1'].sort()); // A, B, D, C (« Terminé » est dans la liste au départ)
+  const lignesCsv = rangs.slice(1).map((r) => r.split(';').slice(-7, -3).join('|'));
+  expect(lignesCsv).toEqual(['2|37|1|', '1|20||', '||1|', '|||1']); // dans l'ordre du tri « à relancer d'abord » : A, B, D, puis C (« Terminé » est dans la liste au départ)
 });
 
 const nouvelles = (page, id) => ligne(page, id).locator('td.col-nouvelles');

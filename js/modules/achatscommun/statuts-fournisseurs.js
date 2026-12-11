@@ -4,6 +4,7 @@
 // aTraiter de Prix et hausses, Poids € A) ; sinon « Terminé » s'il a eu une négociation (accord, refusée, remplacée). « Prix accepté » n'est pas un statut.
 // Une source en échec ou coupée = null : l'écran dit « – ⓘ », jamais un nombre partiel.
 import { aTraiter } from './a-decider.js';
+import { jourParis } from './qui-quand.js';
 import { negociationOuverte } from './etat-articles.js';
 import { lignesEcran, negociationDe, jourSeul } from './negociations-lignes.js';
 import { inactiviteNegociation, plusAncienneInactivite } from './negociations.js';
@@ -19,7 +20,7 @@ export const LIBELLES_STATUT = Object.freeze({ a_decider: 'À décider', a_negoc
 
 /** N4 : le nom et la référence d'un article (la recherche de la liste trouve un fournisseur par eux) ; `fermeLe` : le jour où sa dernière négociation s'est fermée (le résultat noté, sinon la fin). */
 const nomsArticle = (l) => ({ designation: texte(l?.designation), reference: texte(l?.reference_fournisseur) });
-const fermeLeDe = (lignes) => lignes.map((l) => jourSeul(l.saisi_le) ?? jourSeul(l.fin_le) ?? jourSeul(l.decision_archivee_le)).filter(Boolean).sort().at(-1) ?? null;
+const fermeLeDe = (lignes) => lignes.map((l) => (l.saisi_le ? jourParis(l.saisi_le) : '') || (l.fin_le ? jourParis(l.fin_le) : '') || (l.decision_archivee_le ? jourParis(l.decision_archivee_le) : '')).filter(Boolean).sort().at(-1) ?? null;
 
 /**
  * N4 (D15) : UNE seule carte par fournisseur, dans la colonne de l'étape la plus avancée encore ouverte : « En négociation » (au moins un article contacté et pas fermé), sinon « À négocier »,

@@ -42,7 +42,7 @@ function carte({ f, ligne, details, enLecture, essai, surOuverture }) {
   statut === 'termine' ? h('span', { class: 'carte-sous', dataset: { role: 'ferme' } }, 'fermé le ', c.fermeLe ? jourMois(c.fermeLe) : valeurManquante(BULLES_FERMETURE.inconnue, 'Date de fermeture')) : null,
   c.autres.length ? h('span', { class: 'carte-pastilles', dataset: { role: 'autres-statuts' } }, c.autres.map((a) => h('span', { class: 'carte-pastille', dataset: { statut: a.statut } }, TEXTES_PASTILLE[a.statut](a.nombre)))) : null,
   c.relancer === true ? h('span', { class: 'carte-relancer', dataset: { role: 'relancer' } }, `⚠ à relancer (${c.jours} j)`)
-    : c.relancer === null ? h('span', { class: 'carte-sous', dataset: { role: 'relancer-illisible' } }, valeurManquante(BULLE_SANS_NOUVELLES_ILLISIBLE, 'À relancer')) : null);
+    : c.relancer === null ? h('span', { class: 'carte-sous', dataset: { role: 'relancer-illisible' } }, 'Sans nouvelles depuis : ', valeurManquante(BULLE_SANS_NOUVELLES_ILLISIBLE, 'À relancer')) : null);
 }
 
 /**

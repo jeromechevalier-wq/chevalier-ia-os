@@ -702,7 +702,7 @@ export function rendreEcran(conteneur, { lire = lireFournisseurs, gestes = geste
     const factures = f.nbFactures === null ? valeurManquante(BULLES_LISTE_FOURNISSEURS.factures, 'Factures') : [String(f.nbFactures), f.derniere ? h('span', { class: 'aide' }, ` · dernière le ${dateFr(f.derniere)}`) : null];
     // Le bouton de la ligne vise son IBAN le plus à risque parmi ceux à vérifier ; sinon l'IBAN vérifié montré (pour pouvoir le déclarer faux, relecture Fable PR 808).
     // Les autres IBAN ont leur bouton dans la liste dépliée.
-    const trouve = surNegociations && criteres.recherche && affichees() instanceof Map ? articleTrouve(f, criteres.recherche, articlesCherchables(ligneNegociation(f))) : null; // N4 : « article : … » quand la recherche a trouvé le fournisseur par un de ses articles
+    const trouve = criteres.recherche && affichees() instanceof Map ? articleTrouve(f, criteres.recherche, articlesCherchables(ligneNegociation(f))) : null; // N4 : « article : … » quand la recherche a trouvé le fournisseur par un de ses articles
     const cible = f.aVerifier[0] ?? (['verifie', 'connu'].includes(f.montre?.etat) ? f.montre : null); // 11/12/2026 : connu par l'historique aussi
     const cellules = {
       fournisseur: () => h('td', { dataset: { libelle: 'Fournisseur' } }, h('button', {
@@ -768,7 +768,7 @@ export function rendreEcran(conteneur, { lire = lireFournisseurs, gestes = geste
     phrase.hidden = toutes.length === 0;
     const critere = CRITERES_TRI_FOURNISSEURS.find((c) => c.id === tri.critere)?.libelle ?? tri.critere;
     const enLecture = surNegociations && affichees() === undefined;
-    compteur.textContent = !toutes.length ? '' : !surNegociations ? texteCompteur(toutes, visibles.length) : enLecture ? '… fournisseurs' : `${visibles.length} fournisseur${visibles.length > 1 ? 's' : ''}`;
+    compteur.textContent = !toutes.length ? '' : !surNegociations ? texteCompteur(toutes, visibles.length) : enLecture || affichees() === null ? '… fournisseurs' : `${visibles.length} fournisseur${visibles.length > 1 ? 's' : ''}`;
     const vueEnMots = affichees() === null ? '' : texteVue(criteres, vueFournie()); // illisibles : le filtre ne s'applique pas, aucun critère annoncé
     remplir(suitePhrase, toutes.length ? [' · trié par ', h('strong', {}, `${critere} ${flecheTri(tri.sens)}`), vueEnMots ? [' · vue : ', h('strong', {}, vueEnMots)] : null] : null);
   }
@@ -829,7 +829,9 @@ export function rendreEcran(conteneur, { lire = lireFournisseurs, gestes = geste
       h('button', { type: 'button', class: 'bouton bouton-secondaire', dataset: { action: 'reessayer-total' }, onclick: () => { lancerDepenses(); dessinerZone(); } }, icone('refresh-cw', { taille: 16 }), 'Réessayer')) : null;
     // Lecture des négociations en échec avec le filtre posé : on le dit, la liste complète reste affichée (jamais « aucun fournisseur »).
     const avisNegociations = criteres.statuts.length && affichees() === null ? h('p', { class: 'aide', role: 'status', dataset: { role: 'avis-negociations' } }, TEXTE_NEGOCIATIONS_ECHEC) : null;
-    remplir(zone, bandeauTotal, avisNegociations, h('div', { class: 'zone-tableau' }, h('table', { class: 'tableau tableau-fournisseurs' },
+    // N4-13 : « Réessayer » aussi en Liste (relit les négociations ; la liste complète reste affichée).
+    const reessayerNegociations = avisNegociations ? h('button', { type: 'button', class: 'bouton bouton-secondaire', dataset: { action: 'reessayer-negociations' }, onclick: () => { lancerNegociations(); dessinerZone(); } }, icone('refresh-cw', { taille: 16 }), 'Réessayer') : null;
+    remplir(zone, bandeauTotal, avisNegociations, reessayerNegociations, h('div', { class: 'zone-tableau' }, h('table', { class: 'tableau tableau-fournisseurs' },
       h('thead', {}, h('tr', {}, entetes(), surNegociations ? null : h('th', { scope: 'col', class: 'col-actions' }, h('span', { class: 'sr-only' }, 'Actions')))),
       h('tbody', {}, visibles.flatMap(ligneTableau)))));
   }

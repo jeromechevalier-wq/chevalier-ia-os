@@ -262,6 +262,8 @@ test('N4-09 articleTrouve : le nom ou la référence d’un article trouve son f
   assert.equal(articleTrouve(four, 'gris 35', articles), 'Ciment gris 35 kg');
   assert.equal(articleTrouve(four, 'fournisseur de test', articles), null);
   assert.equal(articleTrouve(four, 'introuvable', articles), null);
+  assert.equal(articleTrouve(four, 'test ciment', articles), 'Ciment gris 35 kg'); // un mot du nom + un mot de l'article : la mention dit l'article
+  assert.equal(articleTrouve(four, 'fournisseur test', articles), null); // tout dans le nom : pas de mention
   assert.equal(articleTrouve(four, '', articles), null);
 });
 
@@ -270,8 +272,10 @@ test('N4-11 export détaillé : les colonnes de l’ancien export, plus « Sans 
   const lignesNeg = [l({ id: 'd1' }), l({ id: 'd2', etat_discussion: 'accord', etat: 'negociee' }), l({ id: 'd3', etat_discussion: 'en_discussion' })];
   const base = fichierNegociations(lignesNeg, new Map(), '2026-12-11');
   const detail = fichierNegociationsDetail(lignesNeg, new Map(), '2026-12-11', (x) => (x.decision_id === 'd1' ? { jours: 9 } : null));
-  assert.deepEqual(detail.entetes.slice(0, -1), base.entetes);
-  assert.equal(detail.entetes.at(-1), 'Sans nouvelles depuis (jours)');
+  // Les 30 en-têtes de l'ancien export, écrits en dur (aucune colonne ne doit manquer), puis la colonne ajoutée.
+  const ANCIENS = ["Article fournisseur","Référence","Fournisseur (lettre)","Fournisseur","État","Depuis","Résultat noté le","Noté par","Dernier prix facturé","Date du dernier prix facturé","Prix moyen sur 12 mois","Mois couverts","Prix convenu","Accord valable jusqu’au","Note","Surcoût sur un an : au dernier prix","Surcoût sur un an : au prix moyen","Surcoût sur un an : nature","Remarque","Facture d’origine","Date de la facture","Prix de référence","Prix facturé sur la facture d’origine","Écart demandé","Somme remboursée","Quantité","Contacté le","Contacté par","Prix de référence avant la négociation","Note de suivi"];
+  assert.deepEqual(base.entetes, ANCIENS);
+  assert.deepEqual(detail.entetes, [...ANCIENS, 'Sans nouvelles depuis (jours)']);
   assert.deepEqual(detail.lignes.map((r) => r.at(-1)), ['9', '', '']);
   assert.match(detail.lignes[2][detail.entetes.indexOf('Remarque')], /Sans nouvelles depuis : pas disponible pour l’instant/);
   assert.equal(detail.lignes[1][detail.entetes.indexOf('Remarque')], base.lignes[1][base.entetes.indexOf('Remarque')]); // un article fermé : rien de plus

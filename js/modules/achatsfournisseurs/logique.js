@@ -266,7 +266,9 @@ export const articlesCherchables = (ligne) => STATUTS_FOURNISSEUR.flatMap((s) =>
 export function articleTrouve(f, recherche, articles) {
   const q = normaliser(recherche);
   if (!q || correspondRechercheFournisseur(f, recherche)) return null;
-  const mots = q.split(/\s+/).filter(Boolean);
+  // Les mots que le fournisseur couvre déjà (« trois » dans « Fournisseur trois ») ne comptent pas : l'article est celui qui porte les AUTRES mots (« ciment »).
+  const mots = q.split(/\s+/).filter(Boolean).filter((m) => !correspondRechercheFournisseur(f, m));
+  if (!mots.length) return null;
   const a = (articles ?? []).find((x) => { const t = normaliser(`${x.designation ?? ''} ${x.reference ?? ''}`); return mots.every((m) => t.includes(m)); });
   return a ? (a.designation ?? a.reference) : null;
 }
@@ -318,7 +320,7 @@ export const BULLES_FERMETURE = Object.freeze({ inconnue: 'Date de fermeture inc
 export const TEXTE_OUVRIR_HAUSSES = 'Ouvrir les hausses de prix';
 export const ROUTE_HAUSSES = 'tableauachats/prix-en-hausse';
 export const TEXTE_EXPORT_LISTE = 'Exporter la liste';
-export const TEXTE_EXPORT_DETAIL = 'Exporter le détail par article';
+export const TEXTE_EXPORT_DETAIL = 'Exporter le détail par article (toutes les négociations)'; // ignore la recherche et les filtres
 export const LIBELLE_OU = 'Où on en est';
 export const BULLE_OU_ILLISIBLE = 'Pas disponible pour l’instant : les négociations n’ont pas pu être lues.';
 /** « 02/12 » d'un jour AAAA-MM-JJ. */
@@ -367,7 +369,7 @@ export const CRITERES_TRI_FOURNISSEURS = Object.freeze([
   { id: 'nouvelles', libelle: 'Sans nouvelles depuis', sens: 'desc', menu: false },
   { id: 'hausse', libelle: 'Hausse sur un an', sens: 'desc', menu: false },
   // N4 (11/12/2026) : « Où on en est » et le tri de départ de la vue « Négociations » : à relancer d'abord (le plus de jours en premier), puis les fournisseurs avec une hausse à décider, puis la hausse sur un an.
-  { id: 'priorite', libelle: 'À relancer d’abord', sens: 'desc', menu: false },
+  { id: 'priorite', libelle: 'À relancer d’abord', sens: 'desc', menu: true },
   // « Avoir envisageable » : le plus gros montant d'abord ; sans montant : en dernier, dans les deux sens.
   { id: 'avoir', libelle: 'Avoir envisageable', sens: 'desc', menu: false },
   // A39 : critères de colonne seulement (absents du menu « Trier par », sauf quand ils sont le critère courant). État : le plus à risque d'abord.
