@@ -764,11 +764,15 @@ grant select on t83_empreinte to public;
 \ir ../migrations/083_tresorerie_pont.sql
 \ir ../migrations/083_tresorerie_pont.sql
 do $$
+declare declare_espace_avant text;
 begin
   perform pg_temp.egal((select nb_fonctions from t83_empreinte), (select count(*) from pg_proc p where p.pronamespace = 'public'::regnamespace and p.proname like 'tresorerie\_%'), 'T-PR2.13 : rejouée deux fois, mêmes fonctions');
   perform pg_temp.egal((select corps from t83_empreinte), (select string_agg(md5(pg_get_functiondef(p.oid)), ',' order by p.oid::regprocedure::text) from pg_proc p where p.pronamespace = 'public'::regnamespace and p.proname like 'tresorerie\_%'), 'T-PR2.13 : rejouée deux fois, mêmes corps de fonctions');
   perform pg_temp.egal((select droits from t83_empreinte), (select string_agg(p.oid::regprocedure::text || ':' || coalesce(p.proacl::text, ''), E'\n' order by p.oid::regprocedure::text) from pg_proc p where p.pronamespace = 'public'::regnamespace and p.proname like 'tresorerie\_%'), 'T-PR2.13 : rejouée deux fois, mêmes droits');
+  declare_espace_avant := current_setting('app.espace_id', true);
+  perform set_config('app.espace_id', public.espace_modele(), false);
   perform pg_temp.egal((select count(*)::int from public.registre_tables where nom_table = 'tresorerie_reglages' and espace_id = public.espace_modele()), 1, 'T-PR2.13 : une seule ligne de registre');
+  perform set_config('app.espace_id', coalesce(declare_espace_avant, ''), false);
 end $$;
 -- Le retour arrière.
 select pg_temp.devant('espace-a', 'alice@exemple.test');
