@@ -22,7 +22,7 @@ export const TEXTES_ENCART = Object.freeze({
 });
 
 /** La dépense d'un des autres fournisseurs, en toutes lettres (texte copié). */
-export const depenseAutre = (a, modele) => (a.depense ? `${a.depense}${modele.periode ? ` sur ${modele.periode} mois` : ''}` : modele.lettresFiables ? 'aucune dépense sur la période' : 'dépense non lue');
+export const depenseAutre = (a, modele) => (a.depense ? `${a.depense}${modele.periode ? ` sur ${modele.periode} mois` : ''}` : a.nonLue ? 'dépense non lue' : 'aucune dépense sur la période');
 
 /** « ✓ C'est fait, je l'ai contacté (2 articles) » : le nombre d'articles cochés. */
 export const libelleFait = (n) => `${TEXTES_CONTACT.fait} (${n} article${n > 1 ? 's' : ''})`;

@@ -118,6 +118,8 @@ test('B4-7 le MÊME cadre « Négociations chez ce fournisseur » dans le détai
   await expect(cadre.locator('[data-role="surcout-dernier-total"]')).toContainText(/≈\s*700\s*€\s*au dernier prix/);
   await expect(cadre.locator('h3')).toHaveText('Négociations chez ce fournisseur');
   await expect(cadre.locator('[data-role="legende-fournisseurs"]')).toHaveCount(0); // plus de lettres : les noms
+  // La dépense du fournisseur est dans la carte du détail.
+  await expect(detail.locator('[data-ligne="depense"]')).toContainText(/Dépensé sur 12 mois : [\d\s]+€ HT/);
   // Juste sous la carte du nom : dans l'ordre du détail, le cadre vient avant le tableau des agences.
   const ordre = await detail.evaluate((d) => [...d.children].map((e) => (e.querySelector('[data-role="negociation-fiche"]') ? 'negociation' : e.querySelector('h3')?.textContent ?? '')));
   expect(ordre.indexOf('negociation')).toBe(1);

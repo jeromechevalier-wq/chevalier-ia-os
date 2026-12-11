@@ -231,7 +231,8 @@ export function modeleFournisseur({ fournisseurId, lignes, totaux = null, calcul
     const cle = mc.raison ? null : mc.fournisseurId ?? mc.qui;
     if (!cle || cle === id || autres.has(cle)) continue;
     const brut = lettres?.get?.(cle)?.depense;
-    autres.set(cle, { nom: mc.qui, nomComplet: mc.nom, brut: Number.isFinite(brut) ? brut : 0, depense: depenseTexte(brut) });
+    // Sans identifiant, sa dépense ne peut pas être retrouvée : « non lue », jamais « aucune ».
+    autres.set(cle, { nom: mc.qui, nomComplet: mc.nom, brut: Number.isFinite(brut) ? brut : 0, depense: depenseTexte(brut), nonLue: !lettresFiables || !mc.fournisseurId });
   }
   return {
     fournisseurId: id, mois, periode, lettresFiables, avecLettres: lettres instanceof Map && lettres.size > 0,

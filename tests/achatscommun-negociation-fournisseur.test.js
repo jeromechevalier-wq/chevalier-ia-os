@@ -4,6 +4,7 @@ import { test, describe } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { enLigne, modeleFournisseur, bullesSurcout, bullesEconomies, modeleDirigeant, legendeLettres, phraseLegende, phraseNegociees, montantTexte, sommeCentimes, TEXTES, jourParis, modeleTerminees } from '../js/modules/achatscommun/negociation-fournisseur.js';
+import { depenseAutre } from '../js/modules/achatscommun/negociation-fournisseur-contact.js';
 import { phraseResultat, contexteResultat } from '../js/modules/achatscommun/a-negocier.js';
 import { lettresFournisseurs } from '../js/modules/achatscommun/lettres.js';
 import { lireNegociationFournisseur, lireNegociationsEspace, lireLettresFournisseurs } from '../js/modules/achatscommun/negociation-fournisseur-donnees.js';
@@ -43,6 +44,13 @@ const lignesA = [PARPAING, SABLE, CIMENT].map(enLigne);
 const modeleA = () => modeleFournisseur({ fournisseurId: 'f-a', lignes: lignesA, totaux: TOTAUX_A, calculs: CALCULS, lettres: LETTRES });
 
 describe('B4 : le cadre « À négocier chez ce fournisseur »', () => {
+  test('F13 un autre fournisseur sans identifiant : sa dépense est « non lue », jamais « aucune dépense »', () => {
+    const calculs = new Map([['art-par', { ...CALCULS.get('art-par'), fournisseur_moins_cher: 'Fournisseur sans fiche', fournisseur_moins_cher_moyen: 'Fournisseur sans fiche' }]]);
+    const m = modeleFournisseur({ fournisseurId: 'f-a', lignes: [enLigne(PARPAING)], calculs, lettres: LETTRES });
+    assert.equal(m.autres.length, 1);
+    assert.equal(m.autres[0].nonLue, true);
+    assert.equal(depenseAutre(m.autres[0], m), 'dépense non lue');
+  });
   test('B4-1 les deux montants du cadre viennent de la base (≈ 700 € au dernier prix, ≈ 220 € au prix moyen sur 12 mois) et sont les mêmes que dans Prix et hausses', () => {
     const m = modeleA();
     assert.equal(esp(m.surcout.dernier), '≈ 700 €');

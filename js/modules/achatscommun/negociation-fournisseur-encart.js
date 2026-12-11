@@ -234,7 +234,7 @@ export function creerEncartNegociation({ gestes, vivant = () => true, apresEcrit
       deja ? h('p', { class: 'cs-note', dataset: { role: 'appel-deja' } }, `Déjà négocié chez ce fournisseur : ${deja}`) : null,
       m.autres?.length ? h('div', { dataset: { role: 'appel-autres' } }, h('p', { class: 'nf-legende-titre' }, `${TEXTES_ENCART.autres} :`),
         h('ul', { class: 'nf-encart-articles' }, m.autres.map((a) => h('li', { title: a.nomComplet && a.nomComplet !== a.nom ? a.nomComplet : null }, h('b', {}, a.nom), ' : ',
-          !a.depense && !m.lettresFiables ? valeurManquante('Dépense non lue : les dépenses des fournisseurs n’ont pas pu être lues.', `Dépense de ${a.nom}`) : depenseAutre(a, m))))) : null,
+          !a.depense && a.nonLue ? valeurManquante(m.lettresFiables ? 'Dépense non lue : ce fournisseur n’a pas pu être identifié.' : 'Dépense non lue : les dépenses des fournisseurs n’ont pas pu être lues.', `Dépense de ${a.nom}`) : depenseAutre(a, m))))) : null,
       message, zone,
       h('div', { class: 'nf-encart-actions' }, bouton('bouton-secondaire', 'fermer-encart', TEXTES_ENCART.fermer, fermer)),
     ];

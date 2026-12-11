@@ -92,7 +92,7 @@ async function poserBase(page, donnees = jeu(), modes = {}) {
         if (vue === 'etablissements_fournisseur') return liste([]);
         if (vue === 'factures') return liste([]);
         if (vue === 'ibans_faux') return inconnu();
-        if (vue === 'v_hausses_a_traiter') return liste((etat.aDecider ?? []).map((id) => ({ article_fournisseur_id: id })));
+        if (vue === 'v_hausses_a_traiter') return selon(window.__mode.aDecider) ?? liste((etat.aDecider ?? []).map((id) => ({ article_fournisseur_id: id })));
         if (vue === 'v_hausses_etat' && etat.haussesEtat) return liste(filtrer(etat.haussesEtat, u, 'article_fournisseur_id'));
         if (vue === 'articles_fournisseur' && etat.articlesFournisseur) return liste(filtrer(etat.articlesFournisseur, u, 'id'));
         if (vue === 'v_hausses_cartes' && etat.cartes) return liste(filtrer(etat.cartes, u, 'article_fournisseur_id'));
@@ -534,6 +534,8 @@ test('F9 la date du contact n’est écrite qu’une fois : « depuis le … · 
   const dates = lignesCadre(page).first().locator('[data-role="dates"]');
   await expect(dates).toContainText(/depuis le \d\d\/\d\d · contacté le \d\d\/\d\d · sans nouvelles depuis 0 jour/);
   expect((await lignesCadre(page).first().innerText()).match(/contacté le/g)).toHaveLength(1);
+  // Les dates sont la ligne 2 de la carte, juste sous le nom.
+  await expect(lignesCadre(page).first().locator('[data-role="ligne-suivi"] > :nth-child(2)')).toHaveAttribute('data-role', 'dates');
   await rogner(page, info, 'F9-dates');
 });
 
@@ -668,4 +670,26 @@ test('F22 le cas du dessin tient avec 5 ⓘ au plus', async ({ page }, info) => 
   await rogner(page, info, 'F22-cas-du-dessin-sombre');
   await page.evaluate(() => { document.documentElement.dataset.theme = 'clair'; });
   await rogner(page, info, 'F22-cas-du-dessin-clair');
+});
+
+test('F16 sans le module « Articles » : la phrase des hausses à décider reste, sans lien', async ({ page }, info) => {
+  await page.addInitScript(() => {
+    new MutationObserver(() => document.querySelectorAll('.menu a.menu-entree[data-chemin^="achatsarticles/"]').forEach((e) => e.remove())).observe(document, { childList: true, subtree: true });
+  });
+  await ouvrirDessin(page);
+  const ligne = cadre(page).locator('[data-role="a-decider"]');
+  await expect(ligne).toHaveText('6 autres hausses sont à décider chez ce fournisseur.');
+  await expect(cadre(page).locator('[data-role="voir-a-decider"]')).toHaveCount(0);
+  await rogner(page, info, 'F16-sans-module-articles');
+});
+
+test('F4 hausse non lue : la carte dit « hausse sur un an – ⓘ »', async ({ page }, info) => {
+  test.info().annotations.push({ type: 'erreurs-reseau-attendues', description: 'la base simulée répond une erreur exprès' });
+  await page.setViewportSize({ width: 1280, height: 1000 });
+  await poserBase(page, jeuDessin(), { aDecider: 'panne' });
+  await ouvrirFiche(page, NOM_A);
+  const hausse = lignesCadre(page).first().locator('[data-role="hausse-article"]');
+  await expect(hausse).toContainText('hausse sur un an –');
+  await attendreTiretInfo(hausse, 'Montant pas disponible pour l’instant : les prix n’ont pas pu être lus.');
+  await rogner(page, info, 'F4-hausse-non-lue');
 });

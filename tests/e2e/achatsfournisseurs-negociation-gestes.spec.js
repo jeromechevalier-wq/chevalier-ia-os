@@ -148,7 +148,7 @@ test('N13-resultat : « Noter le résultat » (fenêtre commune) appelle noter_r
   await page.screenshot({ path: `${DOSSIER}N13-resultat.png`, animations: 'disabled' });
   await fenetre.getByRole('button', { name: /Clore la négociation|Corriger le prix/ }).click();
   await expect(cadre(page).locator('[data-role="ligne-suivi"]')).toHaveCount(1);
-  await cadre(page).locator('[data-role="negociations-terminees"] > summary').click();
+  await expect(cadre(page).locator('[data-role="negociations-terminees"]')).toHaveAttribute('open', ''); // ouvert tout seul après le résultat
   await expect(cadre(page).locator('[data-role="economies-fiche"]')).toBeVisible();
   expect(await actions(page)).toEqual([{ action: 'noter_resultat_decision', corps: { decision_id: 'd-sab', resultat: 'obtenu', prix_obtenu: 100, note: 'Rappeler jeudi' } }]);
 });
@@ -558,7 +558,8 @@ const ARTICLE_KG = (x = {}) => jeu({
 const terminees = (page) => cadre(page).locator('[data-role="negociations-terminees"]');
 const terminee = (page, d) => terminees(page).locator(`[data-role="negociation-terminee"][data-decision="${d}"]`);
 async function deplier(page) {
-  await terminees(page).locator('> summary').click();
+  await expect(terminees(page)).toBeVisible();
+  if ((await terminees(page).getAttribute('open')) === null) await terminees(page).locator('> summary').click(); // déjà ouvert après un résultat noté
   await terminees(page).scrollIntoViewIfNeeded();
 }
 const photo = async (page, nom) => { await page.waitForTimeout(400); await page.screenshot({ path: `${DOSSIER}${nom}.png`, animations: 'disabled' }); };
@@ -677,3 +678,21 @@ test('N26-prefill sans aucun prix : case vide et « Clore la négociation » ina
   await f.locator('[data-champ="prix-convenu"]').fill('3,9');
   await expect(f.getByRole('button', { name: /Clore la négociation|Corriger le prix/ })).toBeEnabled();
 });
+
+test('N27-dernier-resultat : après le dernier résultat noté, le cadre reste ouvert, dit « aucune en cours · 1 terminée » et le tiroir des terminées est ouvert', async ({ page }) => {
+  const d = jeu();
+  await poserBase(page, jeu({ negociations: [d.negociations[1]], discussions: [d.discussions[1]] }));
+  await ouvrirFiche(page);
+  await expect(cadre(page).locator('[data-role="ligne-suivi"]')).toHaveCount(1);
+  await bouton(page, 'd-sab', 'noter-resultat').click();
+  const f = page.locator('.dialogue-resultat');
+  await f.locator('[data-champ="prix-convenu"]').fill('100');
+  await f.getByRole('button', { name: /Clore la négociation|Corriger le prix/ }).click();
+  await expect(cadre(page).locator('[data-role="ligne-suivi"]')).toHaveCount(0);
+  await expect(cadre(page).locator('[data-role="bloc-resume"]')).toContainText('aucune en cours · 1 terminée');
+  await expect(cadre(page)).toHaveAttribute('data-ouvert', '1');
+  await expect(cadre(page).locator('[data-role="negociations-terminees"]')).toHaveAttribute('open', '');
+  await expect(cadre(page).locator('[data-role="negociation-terminee"]')).toBeVisible();
+  await capturer(page, 'N27-dernier-resultat');
+});
+

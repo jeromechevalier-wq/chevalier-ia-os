@@ -95,6 +95,7 @@ function pastillesDeLigne(pastilles, { etat = null, nom, ouvrirFiche }) {
 
 const BULLE_ETAT_GROUPE = 'Un article interne n’a pas d’état à lui : déplie la ligne pour voir celui de chaque article fournisseur.';
 const BULLE_AVOIR_GROUPE = 'Le montant se lit article par article : déplie la ligne pour voir celui de chaque article fournisseur.';
+const FOURNISSEUR_NON_RETROUVE = 'Fournisseur non retrouvé'; // « Voir ces articles » d'une fiche dont aucun article n'est dans la liste
 
 /** Carte d'état de l'accès (même rendu que celui des autres écrans Achats) quand la base n'est pas prête. `relancer(forcer)` relit l'accès. */
 function carteEtat(zone, etat, relancer) {
@@ -842,7 +843,8 @@ export function rendreEcran(conteneur, { lire: lireTout = lireDonnees, lireLePoi
   function filtrerSurLeFournisseurDemande() {
     if (aDeciderDe === null) return;
     const noms = [...new Set(liste().filter((x) => String(x.article.fournisseur_id) === aDeciderDe).map((x) => x.fournisseur))];
-    if (noms.length > 0) criteres = { ...criteres, fournisseurs: noms };
+    // Aucun article de ce fournisseur dans la liste : un filtre qui ne montre rien (retirable), jamais les articles de tous les fournisseurs.
+    criteres = { ...criteres, fournisseurs: noms.length > 0 ? noms : [FOURNISSEUR_NON_RETROUVE] };
     aDeciderDe = null;
     remplacerAdresse(ROUTE_LISTE);
   }

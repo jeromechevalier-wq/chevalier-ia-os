@@ -104,7 +104,7 @@ function comparaison(r, { dejaDit }) {
 
 /** La hausse d'un article, comme sur sa carte du Kanban. */
 function hausseDeLArticle(hausse, r) {
-  if (!hausse) return null;
+  if (!hausse) return h('span', { dataset: { role: 'hausse-article', decision: r.id } }, 'hausse sur un an ', valeurManquante(`${RAISONS_MONTANT.nonLu}.`, LIBELLE_HAUSSE));
   const statut = Object.entries(hausse.ligne?.statuts ?? {}).find(([, l]) => l.some((a) => String(a.id) === String(r.articleId)))?.[0];
   return h('span', { dataset: { role: 'hausse-article', decision: r.id } }, 'hausse sur un an ', celluleHausse(hausseArticle(statut, r.articleId, hausse.details)));
 }
@@ -120,6 +120,12 @@ function carteArticle(r, { ligne, discussions, gestes, hausse, avoirs, mois, seu
   const avoir = seul ? null : avoirCarte(avoirs, r.id);
   const corps = [
     h('div', { class: 'nf-carte-tete' }, h('span', { class: 'nf-nom' }, r.nom), etat ? pastilleEtat(etat) : null),
+    h('p', { class: 'nf-fait nf-dates', dataset: { role: 'dates' } }, enLigneAvecPoints([
+      r.depuis ?? h('span', {}, 'depuis le ', valeurManquante(MANQUE.depuis, 'Date de la décision')),
+      etat ? contacteLe(etat) : null,
+      sansNouvelles(r, etat?.d),
+      source?.court ? source.noeud : null,
+    ])),
     h('p', { class: 'nf-fait' }, enLigneAvecPoints([
       h('span', { dataset: { role: 'dernier-prix' } }, 'Dernier prix ', r.dernier.prix ?? valeurManquante(BULLES_CADRE.dernierPrixInconnu, 'Dernier prix'), r.dernier.prix && r.dernier.quand ? ` (${r.dernier.quand})` : null),
       h('span', { dataset: { role: 'prix-moyen' } }, `${enteteMoyen(mois).toLowerCase()} `, r.moyen.prix ?? valeurManquante(BULLES_CADRE.prixMoyenInconnu, 'Prix moyen')),
@@ -127,12 +133,6 @@ function carteArticle(r, { ligne, discussions, gestes, hausse, avoirs, mois, seu
     ])),
     avoir ? h('p', { class: 'nf-fait' }, avoir) : null,
     ...comparaison(r, { dejaDit: seul && surcoutManquant }),
-    h('p', { class: 'nf-fait nf-dates', dataset: { role: 'dates' } }, enLigneAvecPoints([
-      r.depuis ?? h('span', {}, 'depuis le ', valeurManquante(MANQUE.depuis, 'Date de la décision')),
-      etat ? contacteLe(etat) : null,
-      sansNouvelles(r, etat?.d),
-      source?.court ? source.noeud : null,
-    ])),
     note ? h('p', { class: 'nf-note', title: note, dataset: { role: 'note-suivi' } }, `Note : ${note}`) : null,
     source && !source.court ? source.noeud : null,
     ligne && gestes ? actionsArticle({ ligne, etat, ...gestes }) : null,
@@ -235,13 +235,16 @@ function blocTerminees(entrees, m, { etat = {}, surChanger = null } = {}, enTete
     enTete, obtenues, h('ul', { class: 'nf-terminees-liste' }, entrees.map(ligne)));
 }
 
-/** La ligne « N autres hausses sont à décider chez ce fournisseur. Voir ces articles » ; statuts illisibles : « – ⓘ » ; aucune : rien. */
+/** Le module « Articles » est-il ouvert dans cet espace ? Son entrée est au menu (la même règle que le Tableau de bord). */
+const articlesAuMenu = () => Boolean(document.querySelector('.menu a.menu-entree[data-chemin^="achatsarticles/"]'));
+
+/** La ligne « N autres hausses sont à décider chez ce fournisseur. Voir ces articles » (sans le lien quand le module « Articles » n'est pas ouvert) ; statuts illisibles : « – ⓘ » ; aucune : rien. */
 function ligneADecider(hausse, fournisseurId, autres) {
   if (!hausse) return h('p', { class: 'nf-a-decider', dataset: { role: 'a-decider' } }, 'Hausses à décider : ', valeurManquante('Pas disponible pour l’instant : les hausses à décider n’ont pas pu être comptées.', 'Hausses à décider'));
   const n = hausse.ligne?.statuts.a_decider.length ?? 0;
   if (!n) return null;
   return h('p', { class: 'nf-a-decider', dataset: { role: 'a-decider' } }, `${phraseADecider(n, { autres })} `,
-    h('a', { class: 'ct-lien', href: lien(adresseADecider(fournisseurId)), dataset: { role: 'voir-a-decider' } }, n > 1 ? 'Voir ces articles' : 'Voir cet article'));
+    articlesAuMenu() ? h('a', { class: 'ct-lien', href: lien(adresseADecider(fournisseurId)), dataset: { role: 'voir-a-decider' } }, n > 1 ? 'Voir ces articles' : 'Voir cet article') : null);
 }
 
 // ------------------------------------------------------------------ Le cadre
@@ -258,7 +261,7 @@ export function creerBlocNegociation({ ecran = null, ouvertParDefaut = false } =
   const repliable = ecran ? creerBlocRepliable({ ecran, cle: 'negociation', titre: TEXTES.titreCadre, ouvertParDefaut, role: 'negociation-fiche' }) : null;
   const element = repliable ? repliable.element : h('section', { class: 'nf-cadre', 'aria-label': TEXTES.titreCadre, dataset: { role: 'negociation-fiche' } });
   const liberer = () => {};
-  let videReplie = false; // le bloc sans rien est replié au premier dessin seulement : ensuite la main est à la personne
+  let dejaDessine = false; // le bloc sans rien n'est replié qu'au PREMIER dessin complet : ensuite (dernier résultat noté, par exemple) la main est à la personne
   /** Pose le cadre : `corps` (les enfants sous le titre), `resume` (sur la ligne du titre). */
   function poser(info, corps, resume) {
     if (repliable) { repliable.mettre({ info, resume, corps: corps.filter(Boolean) }); return; }
@@ -289,12 +292,15 @@ export function creerBlocNegociation({ ecran = null, ouvertParDefaut = false } =
     const rien = Boolean(p.hausse) && !statuts && m.nbANegocier === 0;
     const terminees = p.terminees ?? [];
     const historique = blocHistorique(p.historique, p.historiqueTronque, p.historiqueEtat);
+    const premierDessin = !dejaDessine;
+    dejaDessine = true;
+    const aucuneEnCours = terminees.length ? `aucune en cours · ${terminees.length} terminée${terminees.length > 1 ? 's' : ''}` : null;
     if (rien) {
       // La hausse des articles terminés (montrée par la liste des fournisseurs) reste lisible, dans leur tiroir.
       const x = terminees.length ? hausseFournisseur(p.hausse.ligne, p.hausse.details) : null;
       poser(info, [h('p', { class: 'nf-vide', dataset: { role: 'negociation-vide' } }, TEXTES.videTout),
-        terminees.length ? blocTerminees(terminees, m, p.terminaison, h('p', { dataset: { role: 'hausse-fournisseur' } }, `${LIBELLE_HAUSSE} (articles terminés) : `, celluleHausse(x))) : null, historique], 'aucune négociation');
-      if (!videReplie) { videReplie = true; repliable?.replier({ retenir: false }); }
+        terminees.length ? blocTerminees(terminees, m, p.terminaison, h('p', { dataset: { role: 'hausse-fournisseur' } }, `${LIBELLE_HAUSSE} (articles terminés) : `, celluleHausse(x))) : null, historique], aucuneEnCours ?? 'aucune négociation');
+      if (premierDessin) repliable?.replier({ retenir: false });
       return;
     }
     const avoir = chiffreAvoir(p.avoirs);
@@ -313,7 +319,7 @@ export function creerBlocNegociation({ ecran = null, ouvertParDefaut = false } =
       h('div', { class: 'nf-tiroirs' }, blocTerminees(terminees, m, p.terminaison), historique),
     ];
     // Le chiffre clé reste visible bloc replié (rien n'est perdu en repliant).
-    poser(info, enfants, statuts || (m.nbANegocier ? `${m.nbANegocier} en cours` : 'aucune en cours'));
+    poser(info, enfants, statuts || (m.nbANegocier ? `${m.nbANegocier} en cours` : aucuneEnCours ?? 'aucune en cours'));
   }
   return { element, dessiner, liberer };
 }
@@ -340,7 +346,7 @@ export function creerCadreNegociation({ fournisseurId, lire, vivant = () => true
   function remplirDepense(r) {
     const texte = r?.lettresFiables ? legendeLettres([fournisseurId], r.lettres)[0]?.depense ?? null : null;
     depense.replaceChildren(texte ?? (r?.lettresFiables ? `aucune dépense sur ${r.mois ?? periodeAchats()} mois` : valeurManquante(BULLES_CADRE.depenseNonLue, 'Dépensé')));
-    const libelle = depense.closest('[data-ligne="depense"]')?.querySelector('dt');
+    const libelle = depense.closest('[data-ligne="depense"]')?.querySelector('dt, [data-role="depense-libelle"]');
     if (libelle && r?.mois) libelle.textContent = libelleDepense(r.mois);
   }
   // « Contacter le fournisseur » groupé et « Préparer l'appel » : seulement quand l'hôte fournit les gestes.
@@ -400,7 +406,7 @@ export function creerCadreNegociation({ fournisseurId, lire, vivant = () => true
     const r = await fenetreResultat({ discussion: d, alarme: alarmeDeNegociation(ligne), details: ligne, factureId: d.facture_origine_id ?? '', complement: lignePrixAvant(ligne, libelle), ecrire: surveiller(gestes.noterResultat), ecrireSuivi: surveiller(gestes.noterSuivi) });
     if (!r?.ok || !vivant()) return false;
     if (r.resultat?.suivi) await apresGeste(TEXTES_NEGOCIER.noteEnregistree);
-    else { brouillons.delete(ligne.decision_id); await apresGeste(TEXTES_NEGOCIER.resultatEnregistre, [recompterNegociations, recompterHaussesATraiter]); }
+    else { brouillons.delete(ligne.decision_id); terminees.ouvert = true; await apresGeste(TEXTES_NEGOCIER.resultatEnregistre, [recompterNegociations, recompterHaussesATraiter]); }
     return true;
   });
   /** « Changer le prix » d'une négociation terminée : la même fenêtre, pré-remplie. Sans v_discussions (base sans 052), la négociation est reconstruite depuis v_negociations. */

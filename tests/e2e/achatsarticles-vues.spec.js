@@ -275,3 +275,16 @@ test('F16 bis « Voir ces articles » de la fiche d’un fournisseur : la vue «
   await page.locator('[data-action="ouvrir-filtres"]').click();
   await expect(page.locator('.dialogue-filtres [data-groupe="negociation"] input:checked')).toHaveCount(1);
 });
+
+test('F16 ter fournisseur sans article dans la liste : rien n’est montré, jamais les articles de tous les fournisseurs', async ({ page }) => {
+  await page.setViewportSize({ width: 1280, height: 800 });
+  await ecrireDocument('base_parametres/connexion', FICHE());
+  await poserFauxPreferences(page, { preferences: [] });
+  await installerFausseBase(page, { tables: AVEC_NEGOCIATIONS() });
+  await connecter(page, undefined, { route: 'achatsarticles/liste/negociations/f-inconnu' });
+  await expect(page.getByRole('heading', { name: 'Négociations', level: 1 })).toBeVisible();
+  await expect(page.getByText('Fournisseur non retrouvé').first()).toBeVisible();
+  await expect(page.locator('tr[data-article]')).toHaveCount(0);
+  await capturer(page, 'F16-fournisseur-non-retrouve');
+});
+
