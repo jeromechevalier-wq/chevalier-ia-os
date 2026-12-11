@@ -3,6 +3,8 @@
 // Tout passe par la fonction serveur « espaceReglages » (mon-espace-donnees.js) : les règles Firestore et Storage interdisent d'écrire depuis le navigateur.
 // Un seul formulaire (nom, couleur, texte d'accueil, logo choisi) avec UN bouton « Enregistrer » ; les images et les membres agissent tout de suite.
 // Un retrait (logo, image, membre) : confirmation, puis « Retiré · Annuler » pendant 8 secondes (retrait.js). Seuls les éditeurs sont proposés les gestes ; le serveur revérifie.
+import { moyensDeConnexion } from './connexion-logique.js';
+import { autreMoyenAllume } from './connexion-moyens.js';
 import { h, icone, remplir, toast, confirmer } from './ui.js';
 import { accentPourTheme, SURFACES_THEME, initialeMarque, normaliserCouleur, MARQUE_NEUTRE } from './marque.js';
 import { lireMarqueEspace, lireMembresEspace, appelerEspace } from './mon-espace-donnees.js';
@@ -364,7 +366,8 @@ function formulaireMembres(zone, membres, ctx) {
     });
   }
 
-  const adresse = h('input', { type: 'email', class: 'champ', id: 'membre-adresse', name: 'adresse', 'aria-label': 'Adresse Google du nouveau membre', placeholder: 'prenom@gmail.com', autocomplete: 'off', autocapitalize: 'off', spellcheck: false, maxlength: '120', dataset: { champ: 'adresse-membre' } });
+  const autresMoyens = autreMoyenAllume(moyensDeConnexion()); // « Google » n'est écrit que si c'est le seul moyen de connexion
+  const adresse = h('input', { type: 'email', class: 'champ', id: 'membre-adresse', name: 'adresse', 'aria-label': autresMoyens ? 'Adresse e-mail du nouveau membre' : 'Adresse Google du nouveau membre', placeholder: 'prenom@gmail.com', autocomplete: 'off', autocapitalize: 'off', spellcheck: false, maxlength: '120', dataset: { champ: 'adresse-membre' } });
   const role = h('select', { class: 'champ', id: 'membre-role', 'aria-label': 'Rôle du nouveau membre', dataset: { champ: 'role-nouveau-membre' } },
     h('option', { value: 'editeur' }, 'Éditeur : consulte et modifie'), h('option', { value: 'lecteur', selected: true }, 'Lecteur : consulte seulement'));
   const boutonAjout = h('button', { type: 'submit', class: 'bouton bouton-principal', dataset: { action: 'ajouter-membre' } }, icone('plus', { taille: 16 }), 'Ajouter un membre');
@@ -379,10 +382,10 @@ function formulaireMembres(zone, membres, ctx) {
       adresse.value = '';
     } finally { boutonAjout.disabled = false; }
   } },
-  h('div', { class: 'bloc-champ mon-espace-champ' }, h('label', { class: 'etiquette', for: 'membre-adresse' }, 'Adresse Google'), adresse),
+  h('div', { class: 'bloc-champ mon-espace-champ' }, h('label', { class: 'etiquette', for: 'membre-adresse' }, autresMoyens ? 'Adresse e-mail' : 'Adresse Google'), adresse),
   h('div', { class: 'bloc-champ mon-espace-champ' }, h('label', { class: 'etiquette', for: 'membre-role' }, 'Rôle'), role),
   boutonAjout,
-  h('p', { class: 'aide mon-espace-ajout-aide' }, 'La personne doit se connecter avec le compte Google de cette adresse.'));
+  h('p', { class: 'aide mon-espace-ajout-aide' }, autresMoyens ? 'La personne doit se connecter avec cette adresse.' : 'La personne doit se connecter avec le compte Google de cette adresse.'));
 
   function afficher() {
     remplir(conteneur,

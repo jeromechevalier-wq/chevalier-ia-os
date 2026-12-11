@@ -40,6 +40,16 @@ export const MODE_EMPLOI_RACINE = Object.freeze([
 /** Le même mode d'emploi dans la maison neutre d'un client (identite-maison.js) : « l'administrateur » au lieu de Jérôme. */
 export const MODE_EMPLOI_MAISON = Object.freeze(MODE_EMPLOI_RACINE.map((e) => Object.freeze({ ...e, texte: e.texte.replace('demande à Jérôme', 'demande à l’administrateur') })));
 
+/**
+ * Quand un autre moyen de connexion que Google est allumé (docs/connexion-sans-google.md), la 2e étape ne parle plus de Google.
+ * `autres` faux (cas normal) : les étapes telles quelles.
+ */
+export function etapesDeConnexion(etapes, autres) {
+  if (!autres) return etapes;
+  const compte = etapes === MODE_EMPLOI ? 'utilise l\'adresse e-mail qui figure dans la liste des membres ci-dessous' : 'utilise ton compte autorisé';
+  return etapes.map((e, i) => (i === 1 ? { titre: 'Connecte-toi', texte: `Une page de connexion s'ouvre : ${compte}. Un autre compte est refusé.` } : e));
+}
+
 /** Ligne discrète sous le mode d'emploi. */
 export const PHRASE_AUSSI = 'Ça marche aussi avec Claude ou Gemini.';
 
