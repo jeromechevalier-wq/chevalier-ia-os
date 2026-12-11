@@ -4,9 +4,8 @@
 import { creerEcransDifferes } from '../../os/ecrans-differes.js';
 import { compterHaussesATraiter } from './donnees.js';
 import { CLE_COMPTEUR_HAUSSES } from './compteur-hausses.js';
-import { fournirDecisionFiche, CLE_COMPTEUR_NEGOCIATIONS, CLE_COMPTEUR_FOURNISSEURS_NEGOCIATIONS, lireNegociationsPartage } from '../achatscommun/periode-base.js';
+import { fournirDecisionFiche, CLE_COMPTEUR_FOURNISSEURS_NEGOCIATIONS } from '../achatscommun/periode-base.js';
 import { annoncerCompteur } from '../../os/badges.js';
-import { compterNegociations } from '../achatscommun/negociations-donnees.js';
 
 // La fiche d'un article (module Articles) montre la décision sur le prix : ce module pose son chargeur (aucun module n'importe un autre).
 fournirDecisionFiche(() => import('./decision-fiche.js'));
@@ -28,7 +27,6 @@ export function arreter() {
 
 /** Compteur du menu par métiers (A21, plan C8) : nombre de hausses à décider, compté par la base. Une erreur de lecture est levée (la coque n'affiche rien). */
 export async function lireCompteurMenu(cle) {
-  if (cle === CLE_COMPTEUR_NEGOCIATIONS) return lireNegociationsPartage(() => compterNegociations()); // « Négociations » : compté par la base, null si la vue n'existe pas encore (jamais un faux 0)
   if (cle === CLE_COMPTEUR_FOURNISSEURS_NEGOCIATIONS) { // entrée « Négociations » : les fournisseurs de son filtre ; null si illisible (chargé à la demande : le montage reste léger)
     const { lireStatutsFournisseurs, nombreFournisseursEnCours } = await import('../achatscommun/statuts-fournisseurs.js');
     return nombreFournisseursEnCours(await lireStatutsFournisseurs(null, new Date(), { sansJournal: true, consommateur: 'menu' }));

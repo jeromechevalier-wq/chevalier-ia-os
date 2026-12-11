@@ -6,7 +6,7 @@ import { test, describe } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import {
-  ETATS_NEGOCIATION, ETATS_EN_COURS, LIBELLES_ETAT, RESULTATS, JOURS_RETARD, TEXTES_MANQUANTS, libelleEtat, raisonEnJeu,
+  ETATS_NEGOCIATION, ETATS_EN_COURS, LIBELLES_ETAT, RESULTATS, TEXTES_MANQUANTS, libelleEtat, raisonEnJeu,
 } from '../js/modules/achatscommun/negociations.js';
 import { RAISONS_SURCOUT } from '../js/modules/achatscommun/calcul-surcout.js';
 import {
@@ -66,7 +66,7 @@ describe('048 : les mots des négociations (fichier pur, copié pour l’assista
     assert.deepEqual(ETATS_NEGOCIATION.map(libelleEtat), ['À négocier', 'Négociée', 'Terminée', 'Refusée']);
     assert.deepEqual(Object.keys(LIBELLES_ETAT), [...ETATS_NEGOCIATION, 'contestee', 'avoir_obtenu']); // partie 2 : les deux états des contestations
     assert.deepEqual([...RESULTATS], ['obtenu', 'refuse']);
-    assert.equal(JOURS_RETARD, 14);
+    assert.equal(TEXTES_MANQUANTS.enRetard, undefined); // N5 : le retard de 14 jours n’existe plus (l’ancien écran est retiré)
     assert.equal(libelleEtat(null), '');
     assert.equal(libelleEtat('autre'), 'autre', 'un état inconnu garde son texte (jamais une case vide)');
     assert.doesNotMatch(JSON.stringify(TEXTES_MANQUANTS), /changer de fournisseur/i);

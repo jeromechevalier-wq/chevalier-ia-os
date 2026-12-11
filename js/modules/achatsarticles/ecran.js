@@ -6,7 +6,7 @@
 // son seul bouton dépend de la sélection (selection.js) : « Rapprocher ces N articles » ou « Ajouter au groupe « … » » (deux groupes cochés : pas de bouton, un texte d'aide).
 // Les cases ne sont jamais grisées. Sortir un article d'un groupe se fait dans la fenêtre du groupe (décocher puis « Enregistrer »), jamais dans la barre.
 // « Tous les articles » est un tableau à DÉPLIER (07/12/2026) : une ligne par article interne d'au moins 2 articles validés (▸ / ▾), ses articles en retrait ; une ligne simple pour le reste (arbre.js).
-// La vue « Négociations » reste un tableau à plat. « Rapprochés » : le même tableau, avec les règles de filtre de lignesAssociations.
+// « Rapprochés » : le même tableau, avec les règles de filtre de lignesAssociations.
 //
 // L'écran est construit une fois ; `maj()` met à jour ce qui change (compteur, filtres, tableau, barre d'action) sans toucher au champ de recherche (le focus ne saute jamais).
 // Vue table (A39, partie 2, règles validées le 29/11/2026) : chaque colonne du tableau affiché (une ligne par article, ou l'onglet « Rapprochés ») se filtre selon son type
@@ -21,15 +21,15 @@ import { lien, naviguer, remplacerAdresse } from '../../os/router.js';
 import { annoncerCompteur } from '../../os/badges.js';
 import { CLE_COMPTEUR_ARTICLES, FILTRE_SUGGESTIONS, ROUTE_LISTE, filtreEncorePose } from './compteur-menu.js';
 import { obtenirBadge, verifierAcces } from '../../os/acces-base.js';
-import { barreListe, enteteListe, boutonVue, phraseListe } from '../crm/barre-liste.js';
+import { barreListe, enteteListe, boutonVue } from '../crm/barre-liste.js';
 import { creerPreferencesListe } from '../achatscommun/preferences-listes-ecran.js';
-import { construirePhrase, BULLE_VUE_ILLISIBLE } from '../achatscommun/vues-communes.js';
+import { BULLE_VUE_ILLISIBLE } from '../achatscommun/vues-communes.js';
 import { lireStatutsFournisseurs, LIBELLES_STATUT } from '../achatscommun/statuts-fournisseurs.js';
 import { texteSansNouvelles, detailSansNouvelles } from '../achatscommun/negociations.js';
 import { pastilleEtat } from '../achatscommun/pastille-etat.js';
 import {
-  TYPE_LISTE, VUE_TOUS, VUE_NEGOCIATIONS_ARTICLES, VUES_ARTICLES, vueArticles, COLONNES_ARTICLES, TEXTE_VUE_NEGOCIATIONS, TEXTE_AUCUNE_NEGOCIATION, TEXTE_NEGOCIATIONS_ILLISIBLES, TEXTE_NEGOCIATIONS_EN_LECTURE,
-  BULLE_SANS_STATUT, CLASSES_STATUT, TRI_NEGOCIATIONS, criteresDeTri, triConnu, triApresClic, statutsParArticle, filtrerNegociation, nombreEnCours, pastillesNegociation,
+  TYPE_LISTE, VUE_TOUS, VUES_ARTICLES, vueArticles, COLONNES_ARTICLES, TEXTE_NEGOCIATIONS_ILLISIBLES, TEXTE_NEGOCIATIONS_EN_LECTURE, vueEtStatutsDAvant,
+  BULLE_SANS_STATUT, CLASSES_STATUT, criteresDeTri, triConnu, triApresClic, statutsParArticle, filtrerNegociation, pastillesNegociation,
   retirerPastilleNegociation, trierAvecNegociation, TEXTE_FILTRE_ETAT_NON_APPLIQUE, bulleSansNouvelles, cellulesExport, avoirArticle, celluleExportAvoir, hausseDArticle, filtresDeVue, etatValide,
 } from './vue-negociations.js';
 import { texteAcces, TEXTE_CHARGEMENT } from '../achatscommun/etat.js';
@@ -116,7 +116,10 @@ export function departGarde(etat) {
     if (!etat || typeof etat !== 'object' || !etat.criteres || typeof etat.criteres !== 'object') return null;
     const criteres = { ...CRITERES_ARTICLES_VIDES, ...JSON.parse(JSON.stringify(etat.criteres)) };
     const t = triConnu(etat.tri) ? { critere: etat.tri.critere, sens: etat.tri.sens } : null;
-    const vues = VUES_ARTICLES.some((v) => v.id === etat.vue) ? { vue: etat.vue, ...(etat.memoire && typeof etat.memoire === 'object' ? { memoire: JSON.parse(JSON.stringify(etat.memoire)) } : {}), ...(typeof etat.perso === 'string' ? { perso: etat.perso } : {}) } : {};
+    // Un état gardé de l'ancienne vue « Négociations » (retirée le 11/12/2026) s'ouvre sur « Articles » avec le filtre d'état « en cours » : mêmes lignes, rien ne se perd.
+    const ancien = etat.vue === 'negociations';
+    if (ancien) criteres.statuts = vueEtStatutsDAvant(etat.vue, criteres.statuts).statuts;
+    const vues = VUES_ARTICLES.some((v) => v.id === etat.vue) || ancien ? { vue: VUE_TOUS, ...(typeof etat.perso === 'string' ? { perso: etat.perso } : {}) } : {};
     const deplis = etat.deplis && typeof etat.deplis === 'object' ? Object.fromEntries(Object.entries(etat.deplis).filter(([, v]) => typeof v === 'boolean').slice(0, 500)) : {};
     return { ...vues, ...(Object.keys(deplis).length ? { deplis } : {}), criteres, tri: t, defilement: Number.isFinite(etat.defilement) ? etat.defilement : 0, selection: Array.isArray(etat.selection) ? etat.selection.filter((i) => typeof i === 'string' || typeof i === 'number').slice(0, 500) : [] };
   } catch { return null; }
@@ -185,10 +188,7 @@ export function rendreEcran(conteneur, { lire: lireTout = lireDonnees, lireLePoi
   // Page à vues (07/12/2026). Une adresse (suggestions, un seul article, un groupe) ouvre toujours la vue « Articles ».
   const adresse = filtre !== null || seul !== null || ouvrirGroupe !== null;
   let vueId = !adresse && gardeDepart?.vue ? gardeDepart.vue : VUE_TOUS;
-  // Ce que la vue « Articles » a et que « Négociations » masque (filtres en un clic, « Poids € », tri) : mis de côté en la quittant, rendu au retour.
-  let memoire = vueId === VUE_NEGOCIATIONS_ARTICLES ? (gardeDepart?.memoire ?? {}) : null;
   let persoAttendu = !adresse ? (gardeDepart?.perso ?? null) : null;
-  const enNegociations = () => vueId === VUE_NEGOCIATIONS_ARTICLES;
   // Les statuts de négociation : la même lecture que la liste des fournisseurs (une seule règle). undefined = en lecture | null = illisible | Map article → { statut, inactivite }.
   let statuts;
   let numeroStatuts = 0;
@@ -241,29 +241,12 @@ export function rendreEcran(conteneur, { lire: lireTout = lireDonnees, lireLePoi
     colonneTriee: () => COLONNES_ARTICLES.find((c) => c.tri === tri.critere)?.id ?? null, vueFournie: () => vueArticles(vueId) });
   const colonnesAffichees = () => prefs.ids().map((id) => COLONNES_ARTICLES.find((c) => c.id === id)).filter(Boolean);
   const etatCourant = () => ({ typeListe: TYPE_LISTE, vue: vueId, filtresAjoutes: filtresDeVue(criteres), recherche: criteres.recherche, tri: { critere: tri.critere, sens: tri.sens }, page: null, ligneOuverte: null });
-  /** Change de vue fournie : la recherche et les filtres restent ; ce que « Négociations » masque est mis de côté puis rendu. */
-  function poserVue(id) {
-    if (id === vueId) return;
-    if (id === VUE_NEGOCIATIONS_ARTICLES) {
-      memoire = { etats: criteres.etats ?? [], poids: criteres.poids ?? [], tailles: criteres.tailles ?? [], statuts: criteres.statuts ?? [], aRelancer: criteres.aRelancer === true, tri };
-      criteres = { ...criteres, etats: [], poids: [], tailles: [], statuts: [], aRelancer: false };
-      tri = { ...TRI_NEGOCIATIONS };
-    } else {
-      const { tri: ancien, ...filtres } = memoire ?? {};
-      criteres = { ...criteres, etats: [], poids: [], tailles: [], statuts: [], aRelancer: false, ...filtres };
-      tri = triConnu(ancien) ? ancien : TRI_ARTICLES_DEFAUT;
-      memoire = null;
-    }
-    vueId = id;
-  }
   /** Quitter une de mes vues retire ses filtres (la recherche reste) et remet le tri et le départ de la vue fournie visée. */
-  function quitterVuePerso(cible) {
+  function quitterVuePerso() {
     if (!prefs.active()) return;
     prefs.activer(null);
     criteres = { ...CRITERES_ARTICLES_VIDES, recherche: criteres.recherche };
-    vueId = cible;
-    memoire = cible === VUE_NEGOCIATIONS_ARTICLES ? {} : null;
-    tri = cible === VUE_NEGOCIATIONS_ARTICLES ? { ...TRI_NEGOCIATIONS } : TRI_ARTICLES_DEFAUT;
+    tri = TRI_ARTICLES_DEFAUT;
     departPose = false;
     utilisateurAChange = criteres.recherche !== '';
   }
@@ -271,14 +254,15 @@ export function rendreEcran(conteneur, { lire: lireTout = lireDonnees, lireLePoi
     sortirDuSeul();
     const perso = prefs.vuePerso(id);
     persoAttendu = null; // un choix fait pendant la lecture des vues enregistrées l'emporte
-    quitterVuePerso(perso ? perso.etat.vue : id);
+    quitterVuePerso();
     if (perso) {
-      poserVue(perso.etat.vue);
       prefs.activer(perso);
       criteres = { ...CRITERES_ARTICLES_VIDES, ...JSON.parse(JSON.stringify(perso.etat.filtresAjoutes)), recherche: criteres.recherche };
+      // Une vue enregistrée depuis l'ancienne vue « Négociations » s'ouvre sur « Articles » avec le filtre d'état « en cours ».
+      criteres.statuts = vueEtStatutsDAvant(perso.etat.vue, criteres.statuts).statuts;
       tri = { ...perso.etat.tri };
       utilisateurAChange = true;
-    } else poserVue(id);
+    }
     poserDepart();
     maj();
   }
@@ -297,7 +281,7 @@ export function rendreEcran(conteneur, { lire: lireTout = lireDonnees, lireLePoi
   const garderEtat = (avecDefilement = false) => {
     if (seul !== null || ouvrirGroupe !== null || !poste?.garder) return;
     if (avecDefilement) dernierDefilement = Math.max(0, Math.round(conteneur.scrollTop));
-    try { poste.garder({ vue: vueId, ...(memoire ? { memoire: JSON.parse(JSON.stringify(memoire)) } : {}), ...((prefs.active()?.id ?? persoAttendu) ? { perso: prefs.active()?.id ?? persoAttendu } : {}), criteres: JSON.parse(JSON.stringify(criteres)), tri: { critere: tri.critere, sens: tri.sens }, defilement: dernierDefilement, selection: [...selection], ...(deplis.size ? { deplis: Object.fromEntries(deplis) } : {}) }); } catch { /* l'état de l'onglet n'est pas gardé : la liste marche quand même */ }
+    try { poste.garder({ vue: vueId, ...((prefs.active()?.id ?? persoAttendu) ? { perso: prefs.active()?.id ?? persoAttendu } : {}), criteres: JSON.parse(JSON.stringify(criteres)), tri: { critere: tri.critere, sens: tri.sens }, defilement: dernierDefilement, selection: [...selection], ...(deplis.size ? { deplis: Object.fromEntries(deplis) } : {}) }); } catch { /* l'état de l'onglet n'est pas gardé : la liste marche quand même */ }
   };
   // Mode « seul » (ouvert depuis la recherche globale) : un geste sur la recherche ou sur un filtre rend la liste entière (l'adresse redevient celle de la liste), sans remonter l'écran.
   const sortirDuSeul = () => { if (seul === null) return; seul = null; remplacerAdresse(ROUTE_LISTE); };
@@ -315,8 +299,7 @@ export function rendreEcran(conteneur, { lire: lireTout = lireDonnees, lireLePoi
   const boutonSuggestions = h('button', { type: 'button', class: 'bouton bouton-principal', disabled: true, dataset: { action: 'demander-suggestions' }, onclick: () => { void demander(); } }, icone('sparkles', { taille: 16 }), 'Demander des suggestions à l’IA');
   // A36 (décision de Jérôme du 29/11/2026) : table reflet des factures des fournisseurs, pas de bouton « + » (on n'y crée rien à la main).
   const zoneTitre = h('div', { class: 'titre-avec-aide zone-titre-vue' });
-  const zonePhrase = h('div', { class: 'zone-phrase', 'aria-live': 'polite' });
-  const entete = enteteListe({ titre: zoneTitre, compteur: h('div', {}, compteur, zonePhrase), actions: [boutonExporter, boutonSuggestions] });
+  const entete = enteteListe({ titre: zoneTitre, compteur, actions: [boutonExporter, boutonSuggestions] });
   const zoneStatuts = h('div', { class: 'bandeau-surcout', role: 'status', hidden: true, dataset: { role: 'negociations-panne' } });
   const blocSuggestions = h('p', { class: 'aide', role: 'status', hidden: true }, 'L’IA regarde tous les articles pas encore rapprochés pour trouver ceux qui sont le même produit : ça peut prendre jusqu’à quatre minutes. Rien n’est validé sans toi.');
   const blocIA = h('div', { class: 'bandeau-ia', role: 'status', hidden: true });
@@ -359,11 +342,10 @@ export function rendreEcran(conteneur, { lire: lireTout = lireDonnees, lireLePoi
   // 040 : les refus en cours de la lecture, pour la pastille « Refusé par … » et la fenêtre Association. Les noms des membres de l'espace ne sont pas lus
   // ici (module à un seul compte, sans identifiant d'espace) : le prénom vient de l'adresse (prenomDe, repli b).
   const contexteRefus = () => ({ parArticle: refusParArticle(donnees?.refus), moi, membres: null, references: donnees?.references ?? [] });
-  /** Les articles que l'écran retient, à plat (l'export) : « Négociations » comme avant ; ailleurs les lignes du tableau qui ne sont pas grisées « hors filtre ». */
+  /** Les articles que l'écran retient, à plat (l'export) : les lignes du tableau qui ne sont pas grisées « hors filtre ». */
   function affiches() {
     const toute = liste();
     if (seul !== null) return toute.filter((x) => String(x.article.id) === String(seul));
-    if (enNegociations()) return trierAvecNegociation(filtrerNegociation(filtrerArticles(toute, criteres), statuts, criteres, vueId), tri, statuts, valeurSurcoutArticle, valeurAvoirArticle, valeurHausseArticle);
     const ids = idsDansLeFiltre(arbre(toute));
     return trierAvecNegociation(toute.filter((x) => ids.has(x.article.id)), tri, statuts, valeurSurcoutArticle, valeurAvoirArticle, valeurHausseArticle);
   }
@@ -374,7 +356,7 @@ export function rendreEcran(conteneur, { lire: lireTout = lireDonnees, lireLePoi
     const parAssociation = vueAssociationsActive(criteres);
     // En « Rapprochés », « Article » et « Acheté » portent sur l'article interne (lignesAssociations) : pas une seconde fois article par article. « Prix » porte sur le prix affiché de chaque ligne.
     const criteresArticles = parAssociation ? { ...criteres, article: '', acheteDe: '', acheteA: '' } : criteres;
-    return construireArbre({ ...outils, passants: filtrerNegociation(filtrerArticles(surPrixAffiche(toute), criteresArticles), statuts, criteres, vueId),
+    return construireArbre({ ...outils, passants: filtrerNegociation(filtrerArticles(surPrixAffiche(toute), criteresArticles), statuts, criteres),
       associations: parAssociation ? lignesAssociations(toute, criteres, tri, valeurSurcoutGroupe) : null });
   }
   function majTitre() {
@@ -384,7 +366,7 @@ export function rendreEcran(conteneur, { lire: lireTout = lireDonnees, lireLePoi
     if (zoneTitre.dataset.cle === cle) return;
     zoneTitre.dataset.cle = cle;
     remplir(zoneTitre, boutonVue({ nom: perso?.nom ?? vueArticles(vueId).nom, courante: perso?.id ?? vueId, surChoix: choisirVue,
-      groupes: () => [{ titre: 'Vues fournies', vues: VUES_ARTICLES.map((v) => ({ id: v.id, nom: v.nom, lisible: true, nombre: v.id === VUE_NEGOCIATIONS_ARTICLES ? nombreEnCours(liste(), statuts) : undefined })) }, prefs.groupeMesVues()],
+      groupes: () => [{ titre: 'Vues fournies', vues: VUES_ARTICLES.map((v) => ({ id: v.id, nom: v.nom, lisible: true, })) }, prefs.groupeMesVues()],
       surEnregistrer: () => { void prefs.enregistrerNouvelle(); }, surRetirer: (id) => { void prefs.retirer(id); } }), iconeInfo(EXPLICATION, 'articles'));
   }
 
@@ -401,9 +383,7 @@ export function rendreEcran(conteneur, { lire: lireTout = lireDonnees, lireLePoi
     boutonSuggestions.setAttribute('aria-busy', suggestionsEnCours ? 'true' : 'false');
     remplir(boutonSuggestions, icone('sparkles', { taille: 16 }), suggestionsEnCours ? 'L’IA réfléchit…' : 'Demander des suggestions à l’IA');
     majTitre();
-    compteur.textContent = avecDonnees && !enNegociations() ? texteCompteur(toute) : '';
-    compteur.hidden = enNegociations();
-    if (!(avecDonnees && enNegociations() && statuts instanceof Map)) vider(zonePhrase);
+    compteur.textContent = avecDonnees ? texteCompteur(toute) : '';
     blocSuggestions.hidden = !suggestionsEnCours;
     blocIA.hidden = resultatIA === null;
     blocErreurAction.hidden = !erreurAction; blocErreurAction.textContent = erreurAction;
@@ -421,7 +401,7 @@ export function rendreEcran(conteneur, { lire: lireTout = lireDonnees, lireLePoi
     else if (prete && toute.length === 0) remplir(zoneEtat, h('div', { class: 'etat-vide carte-section', role: 'status', dataset: { etat: 'vide' } }, h('p', {}, TEXTE_VIDE)));
     else if (!donnees) { /* la carte d'état de l'accès reste affichée */ } else vider(zoneEtat);
     zoneContenu.hidden = !avecDonnees;
-    page.classList.toggle('avec-barre', avecDonnees && !enNegociations() && analyserSelection(toute, selection).type !== 'aucune');
+    page.classList.toggle('avec-barre', avecDonnees && analyserSelection(toute, selection).type !== 'aucune');
     if (!avecDonnees) return;
 
     // Barre : filtres en un clic (avec leur nombre), « Filtres », pastilles, tri.
@@ -437,8 +417,7 @@ export function rendreEcran(conteneur, { lire: lireTout = lireDonnees, lireLePoi
     poids.maj({ choisis: criteres.poids ?? [], comptes: comptesPoids(toute.map((x) => x.poids?.classe)), enCours: poidsEtat === null || poidsEtat === 'calcul',
       desactive: poidsEtat === 'absent' || poidsEtat === 'erreur', raison: poidsEtat === 'erreur' ? TEXTE_POIDS_ERREUR : TEXTE_POIDS_INDISPONIBLE,
       reessayer: poidsEtat === 'erreur' ? () => { void chargerPoids(); } : null });
-    const parAssociation = !enNegociations() && vueAssociationsActive(criteres);
-    vuesEtPoids.hidden = enNegociations();
+    const parAssociation = vueAssociationsActive(criteres);
     const pastilles = [...pastillesArticles(criteres, parAssociation).filter((p) => actif === null || p.cle !== 'etats'), ...pastillesNegociation(criteres)];
     const uneLigne = seul !== null ? liste().find((x) => String(x.article.id) === String(seul)) : null;
     remplir(zonePastilles,
@@ -455,31 +434,16 @@ export function rendreEcran(conteneur, { lire: lireTout = lireDonnees, lireLePoi
     boutonSens.setAttribute('aria-label', `Sens du tri : ${croissant ? 'croissant' : 'décroissant'}. Inverser le sens`);
     remplir(boutonSens, icone(croissant ? 'arrow-up' : 'arrow-down', { taille: 16 }));
 
-    // Tableau : à déplier (« Articles »), à plat (« Négociations »).
-    const lignes = enNegociations() ? affiches() : arbre(toute);
+    // Tableau : à déplier.
+    const lignes = arbre(toute);
     const nb = lignes.length;
-    // Vue « Négociations » : la phrase sous le titre, puis ce qui manque (lecture en cours, illisible, aucune négociation).
-    const lignesVue = enNegociations() ? nombreEnCours(toute, statuts) : undefined;
-    if (enNegociations() && statuts instanceof Map) {
-      remplir(zonePhrase, phraseListe(construirePhrase({
-        nom: { un: 'article', plusieurs: 'articles' }, nombre: nb, tri: { libelle: criteresDeTri().find((c) => c.id === tri.critere)?.libelle ?? '', sens: tri.sens }, texteVue: TEXTE_VUE_NEGOCIATIONS,
-        recherche: criteres.recherche, complete: !donnees.tronque, lignesVue, texteVideVue: TEXTE_AUCUNE_NEGOCIATION,
-      })));
-    }
     // Un filtre d'état posé sans les statuts (en lecture ou illisibles) : la liste reste entière, le bandeau le dit.
-    const filtreEnAttente = !enNegociations() && pastillesNegociation(criteres).length > 0 && !(statuts instanceof Map);
-    zoneStatuts.hidden = !(filtreEnAttente || (statuts === null && (enNegociations() || prefs.ids().some((id) => id === 'negociation' || id === 'nouvelles' || id === 'avoir' || id === 'hausse'))));
+    const filtreEnAttente = pastillesNegociation(criteres).length > 0 && !(statuts instanceof Map);
+    zoneStatuts.hidden = !(filtreEnAttente || (statuts === null && (prefs.ids().some((id) => id === 'negociation' || id === 'nouvelles' || id === 'avoir' || id === 'hausse'))));
     if (!zoneStatuts.hidden) remplir(zoneStatuts, h('span', { class: 'aide' }, [statuts === null ? TEXTE_NEGOCIATIONS_ILLISIBLES : TEXTE_NEGOCIATIONS_EN_LECTURE, filtreEnAttente ? TEXTE_FILTRE_ETAT_NON_APPLIQUE : ''].filter(Boolean).join(' ')),
       statuts !== null ? null : h('button', { type: 'button', class: 'bouton bouton-secondaire', dataset: { action: 'reessayer-negociations' }, onclick: () => { void chargerStatuts(); } }, icone('refresh-cw', { taille: 16 }), 'Réessayer'));
     const toutVoir = h('button', { type: 'button', class: 'bouton bouton-secondaire', dataset: { action: 'tout-afficher' }, title: 'Retire les filtres et montre toutes les lignes', onclick: () => { utilisateurAChange = true; criteres = CRITERES_ARTICLES_VIDES; maj(); } }, 'Voir toutes les lignes');
-    let vide = null;
-    if (nb === 0) {
-      if (!enNegociations()) vide = [h('p', {}, texteAucunResultat(criteres)), toutVoir];
-      else if (statuts === undefined) vide = h('p', { dataset: { role: 'negociations-lecture' } }, TEXTE_NEGOCIATIONS_EN_LECTURE);
-      else if (statuts !== null) vide = lignesVue === 0
-        ? [h('p', {}, TEXTE_AUCUNE_NEGOCIATION), h('button', { type: 'button', class: 'bouton bouton-secondaire', dataset: { action: 'voir-tous-les-articles' }, onclick: () => choisirVue(VUE_TOUS) }, 'Voir tous les articles')]
-        : [h('p', {}, texteAucunResultat(criteres)), toutVoir];
-    }
+    const vide = nb === 0 ? [h('p', {}, texteAucunResultat(criteres)), toutVoir] : null;
     zoneVide.hidden = !vide;
     if (vide) remplir(zoneVide, vide);
     if (nb === 0) vider(zoneTableau);
@@ -502,7 +466,7 @@ export function rendreEcran(conteneur, { lire: lireTout = lireDonnees, lireLePoi
         h('button', { type: 'button', class: 'tri', dataset: { tri: c.tri }, onclick: () => { utilisateurAChange = true; tri = triApresClic(tri, c.tri); maj(); } },
           c.libelle, tri.critere === c.tri ? icone(tri.sens === 'asc' ? 'arrow-up' : 'arrow-down', { taille: 12 }) : null),
         c.id === 'avoir' ? iconeInfo(TEXTES_AVOIR.colonne, c.libelle) :  c.id === 'hausse' ? iconeInfo(BULLE_MONTANT, c.libelle) : c.id === 'surcout' ? [iconeInfo(TEXTE_INFO_SURCOUT, c.libelle), h('span', { class: 'sr-only', role: 'status', dataset: { role: 'surcout-statut' } }, surcoutsLus === undefined ? TEXTE_SURCOUT_EN_LECTURE : '')]
-          : [c.id === 'poids' ? iconeInfo(TEXTE_POIDS_CLASSES, c.libelle, { roleTexte: 'info-poids' }) : null, c.id === 'poids' && enNegociations() ? null : entonnoirColonne({ colonne: c.id, libelle: c.libelle, filtree: c.id === 'negociation' ? (criteres.statuts?.length ?? 0) > 0 : c.id === 'nouvelles' ? criteres.aRelancer === true : colonneFiltreeArticle(criteres, c.id, parAssociation), auClic: (colonne) => { void ouvrirLesFiltres(colonne); } })])));
+          : [c.id === 'poids' ? iconeInfo(TEXTE_POIDS_CLASSES, c.libelle, { roleTexte: 'info-poids' }) : null, entonnoirColonne({ colonne: c.id, libelle: c.libelle, filtree: c.id === 'negociation' ? (criteres.statuts?.length ?? 0) > 0 : c.id === 'nouvelles' ? criteres.aRelancer === true : colonneFiltreeArticle(criteres, c.id, parAssociation), auClic: (colonne) => { void ouvrirLesFiltres(colonne); } })])));
   }
 
   /** La case « Dernier prix HT » d'un article validé : le prix ramené à l'unité de l'article interne (comme la fiche), le prix facturé dessous s'il diffère, « le moins cher ». */
@@ -515,21 +479,19 @@ export function rendreEcran(conteneur, { lire: lireTout = lireDonnees, lireLePoi
       moinsCher ? h('span', { class: 'arbre-sous' }, h('span', { class: 'badge badge-succes', dataset: { role: 'moins-cher' } }, TEXTE_BADGE_MOINS_CHER.toLowerCase())) : null];
   }
 
-  /** `noeuds` : les lignes de premier niveau (arbre.js), ou en « Négociations » les articles à plat. */
+  /** `noeuds` : les lignes de premier niveau (arbre.js). */
   function tableauArticles(noeuds, toute) {
     const tailles = taillesGroupes(toute), taillesSuggestions = taillesAvecSuggestions(toute);
     const refus = contexteRefus();
     const colonnes = colonnesAffichees();
-    const plat = enNegociations();
-    const avecCases = !plat; // « Négociations » : ni case à cocher ni barre de rapprochement
-    const groupes = plat ? new Map() : groupesDe(toute);
-    const parAssociation = !plat && vueAssociationsActive(criteres);
+    const groupes = groupesDe(toute);
+    const parAssociation = vueAssociationsActive(criteres);
     const cle = JSON.stringify([criteres.recherche, criteres.article, criteres.fournisseurs]);
     if (cleOuverture !== null && cle !== cleOuverture) for (const [id, v] of deplis) { if (!v) deplis.delete(id); }
     cleOuverture = cle;
 
     const nomArticle = (x, enfant, hors) => {
-      const interne = !plat && !enfant && sansEquivalent(x, groupes);
+      const interne = !enfant && sansEquivalent(x, groupes);
       const nom = interne ? x.reference.nom : x.designationAffichee;
       return [h('button', { type: 'button', class: 'lien-ligne', 'aria-label': `Ouvrir : ${x.designationAffichee}`, onclick: () => ouvrir(x) },
         h('span', { class: 'cellule-nom', title: interne ? x.article.designation : libelleAvecSurvol(x.article.nom_court, x.article.designation).titre || null }, nom)),
@@ -541,17 +503,17 @@ export function rendreEcran(conteneur, { lire: lireTout = lireDonnees, lireLePoi
     };
     const cellules = {
       article: (x, enfant, o) => h('td', { dataset: { libelle: 'Article fournisseur' } },
-        plat ? nomArticle(x, enfant) : h('div', { class: `arbre-nom${enfant ? ' arbre-enfant' : ''}` },
+        h('div', { class: `arbre-nom${enfant ? ' arbre-enfant' : ''}` },
           h('span', { class: 'arbre-marge', 'aria-hidden': 'true' }, enfant ? '↳' : ''), h('div', {}, nomArticle(x, enfant, o.hors)))),
       fournisseur: (x) => h('td', { dataset: { libelle: 'Fournisseur' }, title: libelleAvecSurvol(x.article.fournisseurs?.nom_court, x.fournisseur).titre || null }, x.fournisseurAffiche),
-      prix: (x, enfant, o) => h('td', { class: 'montant', dataset: { libelle: 'Dernier prix HT', role: 'prix-article' } }, !plat && x.etat === 'valide' && x.reference && estLienValide(x, x.reference.id) ? prixValide(x, o.moinsCher) : (prixAvecUnite(x.stats.dernierPrix, x.article.unite, { libelle: 'Dernier prix HT' }) ?? ouManque(euros(x.stats.dernierPrix), BULLES_ARTICLES.prix, 'Dernier prix HT'))),
+      prix: (x, enfant, o) => h('td', { class: 'montant', dataset: { libelle: 'Dernier prix HT', role: 'prix-article' } }, x.etat === 'valide' && x.reference && estLienValide(x, x.reference.id) ? prixValide(x, o.moinsCher) : (prixAvecUnite(x.stats.dernierPrix, x.article.unite, { libelle: 'Dernier prix HT' }) ?? ouManque(euros(x.stats.dernierPrix), BULLES_ARTICLES.prix, 'Dernier prix HT'))),
       achete: (x) => h('td', { class: 'montant cellule-achete', dataset: { libelle: libelleAchete() } }, h('span', { class: 'texte-achete' }, acheteOuManque(texteAchete(x)))),
       poids: (x) => celluleDePoids(x.poids?.classe ?? null),
       surcout: (x) => h('td', { class: 'montant col-surcout', dataset: { libelle: 'Surcoût sur un an', role: 'surcout-article' } }, celluleSurcout(caseSurcoutArticle(x))),
       // Ligne dépliée : le groupe est déjà dit par la ligne parent ; la case reste vide.
       rapprochement: (x, enfant) => h('td', { class: 'cellule-pastille', dataset: { libelle: 'Rapprochement' } },
         enfant ? null : pastillesDeLigne(pastillesLigne(x, tailles, taillesSuggestions, refus), { etat: x.etat, nom: x.designationAffichee, ouvrirFiche: () => ouvrir(x) })),
-      negociation: (x) => h('td', { dataset: { libelle: 'État', role: 'etat-negociation' } }, celluleEtat(x)),
+      negociation: (x) => h('td', { dataset: { libelle: 'État de la négociation', role: 'etat-negociation' } }, celluleEtat(x)),
       nouvelles: (x) => h('td', { dataset: { libelle: 'Sans nouvelles depuis', role: 'sans-nouvelles' } }, celluleNouvelles(x)),
       hausse: (x) => h('td', { class: 'montant', dataset: { libelle: LIBELLE_HAUSSE, role: 'hausse-liste-article' } }, celluleHausseListe(x)),
       avoir: (x) => h('td', { class: 'montant', dataset: { libelle: TEXTES_AVOIR.libelle, role: 'avoir-liste-article' } }, celluleAvoir(x)),
@@ -559,11 +521,11 @@ export function rendreEcran(conteneur, { lire: lireTout = lireDonnees, lireLePoi
 
     function ligneArticle(x, { enfant = false, hors = false, moinsCher = false } = {}) {
       const id = x.article.id;
-      const coche = avecCases && selection.includes(id);
-      const association = !plat && !enfant && sansEquivalent(x, groupes) ? x.reference.id : null;
+      const coche = selection.includes(id);
+      const association = !enfant && sansEquivalent(x, groupes) ? x.reference.id : null;
       return h('tr', { class: `ligne-liste ligne-statique${enfant ? ' ligne-enfant' : ''}${hors ? ' ligne-hors-filtre' : ''}${coche ? ' ligne-cochee' : ''}`, dataset: { article: id, ...(association ? { association } : {}), ...(enfant ? { parent: x.reference.id } : {}) },
         tabIndex: 0, 'aria-label': `Ouvrir : ${x.designationAffichee}, ${x.fournisseurAffiche}`, onclick: surOuverture(() => ouvrir(x)), onkeydown: surOuverture(() => ouvrir(x)) },
-        avecCases ? h('td', { class: 'cellule-coche' }, h('label', { class: 'coche-article' }, h('input', { type: 'checkbox', checked: coche, 'aria-label': `Cocher : ${x.designationAffichee}, ${x.fournisseurAffiche}`, onchange: () => bascule(id) }))) : null,
+        h('td', { class: 'cellule-coche' }, h('label', { class: 'coche-article' }, h('input', { type: 'checkbox', checked: coche, 'aria-label': `Cocher : ${x.designationAffichee}, ${x.fournisseurAffiche}`, onchange: () => bascule(id) }))),
         colonnes.map((c) => cellules[c.id](x, enfant, { hors, moinsCher })));
     }
 
@@ -584,7 +546,7 @@ export function rendreEcran(conteneur, { lire: lireTout = lireDonnees, lireLePoi
         // A75 : même règle que les lignes d'articles (pastillesReference) : « Article interne · N », puis « ✨ N suggestions » s'il en reste.
         rapprochement: () => h('td', { class: 'cellule-pastille', dataset: { libelle: 'Rapprochement' } },
           pastillesDeLigne(pastillesReference({ nom: g.nom, nbValides: g.nb, nbSuggeres: g.nbSuggeres, avecNom: false }), { nom: `l’article interne ${g.nom}`, ouvrirFiche: ouvrirGroupeLigne })),
-        negociation: () => h('td', { dataset: { libelle: 'État', role: 'etat-negociation' } }, valeurManquante(BULLE_ETAT_GROUPE, 'État')),
+        negociation: () => h('td', { dataset: { libelle: 'État de la négociation', role: 'etat-negociation' } }, valeurManquante(BULLE_ETAT_GROUPE, 'État de la négociation')),
         nouvelles: () => h('td', { dataset: { libelle: 'Sans nouvelles depuis', role: 'sans-nouvelles' } }, valeurManquante(BULLE_ETAT_GROUPE, 'Sans nouvelles depuis')),
         hausse: () => h('td', { class: 'montant', dataset: { libelle: LIBELLE_HAUSSE, role: 'hausse-liste-association' } }, valeurManquante(BULLE_AVOIR_GROUPE, LIBELLE_HAUSSE)),
         avoir: () => h('td', { class: 'montant', dataset: { libelle: TEXTES_AVOIR.libelle, role: 'avoir-liste-association' } }, valeurManquante(BULLE_AVOIR_GROUPE, TEXTES_AVOIR.libelle)),
@@ -601,15 +563,14 @@ export function rendreEcran(conteneur, { lire: lireTout = lireDonnees, lireLePoi
     }
 
     const corps = noeuds.flatMap((n) => {
-      if (plat) return [ligneArticle(n)];
       if (n.type === 'article') return [ligneArticle(n.x)];
       const ouvert = deplis.get(n.id) ?? (seul !== null || ouvertDOffice(n, criteres));
       const moinsChers = moinsChersDe(n.groupe);
       return [ligneGroupe(n, ouvert), ...(ouvert ? n.enfants.map((x) => ligneArticle(x, { enfant: true, hors: n.horsFiltre.has(x.article.id), moinsCher: moinsChers.has(x.article.id) })) : [])];
     });
-    const enTetes = plat ? colonnes : colonnes.map((c) => (c.id === 'article' ? { ...c, libelle: 'Article' } : c));
-    return h('div', { class: 'zone-tableau' }, h('table', { class: `tableau tableau-articles tableau-liste-unique${plat ? ' sans-cases' : ' tableau-arbre'}` }, largeursColonnes([...(avecCases ? ['coche'] : []), ...colonnes.map((c) => c.id)]),
-      h('thead', {}, h('tr', {}, avecCases ? h('th', { scope: 'col', class: 'col-coche' }, h('span', { class: 'sr-only' }, 'Cocher')) : null, entetes(enTetes, parAssociation))),
+    const enTetes = colonnes.map((c) => (c.id === 'article' ? { ...c, libelle: 'Article' } : c));
+    return h('div', { class: 'zone-tableau' }, h('table', { class: `tableau tableau-articles tableau-liste-unique tableau-arbre` }, largeursColonnes(['coche', ...colonnes.map((c) => c.id)]),
+      h('thead', {}, h('tr', {}, h('th', { scope: 'col', class: 'col-coche' }, h('span', { class: 'sr-only' }, 'Cocher')), entetes(enTetes, parAssociation))),
       h('tbody', {}, corps)));
   }
 
@@ -684,7 +645,7 @@ export function rendreEcran(conteneur, { lire: lireTout = lireDonnees, lireLePoi
   /** Barre d'action : seulement avec une case cochée ; un bouton (ou un texte d'aide), jamais de case grisée. */
   function majBarreAction() {
     const analyse = analyserSelection(liste(), selection);
-    const sansBarre = analyse.type === 'aucune' || enNegociations();
+    const sansBarre = analyse.type === 'aucune';
     barreAction.hidden = sansBarre;
     page.classList.toggle('avec-barre', !sansBarre);
     if (sansBarre) { vider(barreAction); return; }
@@ -796,9 +757,9 @@ export function rendreEcran(conteneur, { lire: lireTout = lireDonnees, lireLePoi
   }
 
   async function ouvrirLesFiltres(groupe = null) {
-    const nouveaux = await ouvrirFiltres({ criteres, fournisseurs: fournisseursDe(liste()), parAssociation: !enNegociations() && vueAssociationsActive(criteres), avecPoids: !enNegociations(), raisonPoids: poidsEtat === 'ok' ? '' : poidsEtat === 'erreur' ? TEXTE_POIDS_ERREUR : TEXTE_POIDS_INDISPONIBLE, groupe: typeof groupe === 'string' ? groupe : null, vue: vueId,
-      // Les groupes « État » et « Sans nouvelles depuis » : dans « Négociations », ou quand leur colonne est affichée ou déjà filtrée.
-      avecNegociation: enNegociations() || pastillesNegociation(criteres).length > 0 || prefs.ids().some((id) => id === 'negociation' || id === 'nouvelles') });
+    const nouveaux = await ouvrirFiltres({ criteres, fournisseurs: fournisseursDe(liste()), parAssociation: vueAssociationsActive(criteres), avecPoids: true, raisonPoids: poidsEtat === 'ok' ? '' : poidsEtat === 'erreur' ? TEXTE_POIDS_ERREUR : TEXTE_POIDS_INDISPONIBLE, groupe: typeof groupe === 'string' ? groupe : null,
+      // Les groupes « État de la négociation » et « Sans nouvelles depuis » : quand leur colonne est affichée ou déjà filtrée.
+      avecNegociation: pastillesNegociation(criteres).length > 0 || prefs.ids().some((id) => id === 'negociation' || id === 'nouvelles') });
     if (nouveaux && vivant) { sortirDuSeul(); utilisateurAChange = true; criteres = nouveaux; maj(); }
   }
 
@@ -843,7 +804,7 @@ export function rendreEcran(conteneur, { lire: lireTout = lireDonnees, lireLePoi
    * recherche, ni au tri entre-temps, et qu'aucune case n'est cochée (sinon son choix reste, rien ne saute, la ligne cochée ne disparaît pas).
    */
   function poserDepart() {
-    if (departPose || !donnees || poidsEtat !== 'ok' || enNegociations()) return; // « Négociations » : le départ attend le retour à « Articles »
+    if (departPose || !donnees || poidsEtat !== 'ok') return;
     departPose = true;
     if (utilisateurAChange || selection.length > 0) return;
     const depart = poidsDeDepart(comptesPoids(liste().map((x) => x.poids?.classe)));

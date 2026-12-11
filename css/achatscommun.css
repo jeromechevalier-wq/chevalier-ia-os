@@ -277,6 +277,7 @@ a.ct-lien { display: inline; }
 .nf-section { display: flex; flex-direction: column; gap: var(--esp-3); min-width: 0; }
 .nf-lignes-articles, .nf-prix-liste, .nf-contacts-liste, .nf-historique-liste { margin: 0; padding: 0; list-style: none; display: flex; flex-direction: column; gap: var(--esp-3); }
 .nf-ligne-article, .nf-contact-ligne, .nf-prix-ligne { display: flex; flex-wrap: wrap; align-items: center; gap: var(--esp-2) var(--esp-3); min-width: 0; overflow-wrap: anywhere; }
+.nf-ligne-article[data-evidence="1"] { outline: 2px solid var(--accent-trait); outline-offset: 2px; border-radius: var(--rayon); }
 .nf-pour-toi { display: flex; flex-direction: column; gap: var(--esp-3); padding: var(--esp-4) var(--esp-5); border-left: 4px solid var(--accent-trait); border-radius: var(--rayon); background: var(--panneau2); }
 .nf-pour-toi p { margin: 0; }
 .nf-contacts, .nf-message, .nf-note-appel { display: flex; flex-direction: column; gap: var(--esp-3); min-width: 0; }

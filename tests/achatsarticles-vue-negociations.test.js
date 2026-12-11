@@ -1,7 +1,8 @@
-// Écran « Articles » en page à vues : la logique de la vue « Négociations » (statuts rangés par article, filtres, tri, bulles, vue enregistrée). Données inventées.
+// Écran « Articles » : la vue « Négociations » est retirée (N5, 11/12/2026) ; ce qui reste, et qui est testé ici : les colonnes et filtres de négociation de la vue « Articles » (statuts rangés par article,
+// filtre « État de la négociation » et « À relancer », tri, bulles, export, ancienne vue enregistrée qui s'ouvre sur « Articles » filtrée). Données inventées.
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { VUES_ARTICLES, VUE_TOUS, VUE_NEGOCIATIONS_ARTICLES, statutsParArticle, filtrerNegociation, statutsARanger, nombreEnCours, trierAvecNegociation, bulleSansNouvelles, cellulesExport, etatValide, filtresDeVue,
+import { VUES_ARTICLES, VUE_TOUS, VUE_ANCIENNE_NEGOCIATIONS, vueEtStatutsDAvant, statutsParArticle, filtrerNegociation, trierAvecNegociation, bulleSansNouvelles, cellulesExport, etatValide, filtresDeVue,
   BULLE_RIEN_A_RELANCER, BULLE_SANS_NEGOCIATION_ARTICLE } from '../js/modules/achatsarticles/vue-negociations.js';
 import { articlesCsv, ENTETES } from '../js/modules/achatsarticles/export.js';
 import { statutsParFournisseur } from '../js/modules/achatscommun/statuts-fournisseurs.js';
@@ -13,23 +14,23 @@ const statuts = statutsParArticle(new Map([['f1', { statuts: {
   a_decider: [{ id: 'a', inactivite: null }], a_negocier: [{ id: 'b', inactivite: { jours: 6, aRelancer: false } }], en_negociation: [{ id: 'c', inactivite: { jours: 7, aRelancer: true } }], termine: [{ id: 'd', inactivite: null }] } }]]));
 const ids = (l) => l.map((x) => x.article.id);
 
-test('les deux vues fournies et leurs colonnes', () => {
-  assert.deepEqual(VUES_ARTICLES.map((v) => [v.nom, v.colonnes]), [
-    ['Articles', ['article', 'fournisseur', 'prix', 'achete', 'poids', 'surcout', 'rapprochement']],
-    ['Négociations', ['article', 'fournisseur', 'prix', 'negociation', 'nouvelles', 'hausse']],
-  ]);
+test('N5-05 une seule vue fournie, « Articles » ; la vue « Négociations » n’existe plus', () => {
+  assert.deepEqual(VUES_ARTICLES.map((v) => [v.nom, v.colonnes]), [['Articles', ['article', 'fournisseur', 'prix', 'achete', 'poids', 'surcout', 'rapprochement']]]);
+  assert.equal(VUES_ARTICLES.some((v) => v.id === VUE_ANCIENNE_NEGOCIATIONS), false);
 });
 
-test('« Négociations » retient les trois statuts en cours ; « Terminé » se coche à part ; illisible : vue vide, « Articles » entière', () => {
-  assert.deepEqual(ids(filtrerNegociation(liste, statuts, {}, VUE_NEGOCIATIONS_ARTICLES)), ['a', 'b', 'c']);
-  assert.deepEqual(ids(filtrerNegociation(liste, statuts, { statuts: ['termine'] }, VUE_NEGOCIATIONS_ARTICLES)), ['d']);
-  assert.deepEqual(ids(filtrerNegociation(liste, statuts, { aRelancer: true }, VUE_NEGOCIATIONS_ARTICLES)), ['c']);
-  assert.deepEqual(ids(filtrerNegociation(liste, statuts, {}, VUE_TOUS)), ids(liste));
-  assert.deepEqual(filtrerNegociation(liste, null, {}, VUE_NEGOCIATIONS_ARTICLES), []);
-  assert.equal(filtrerNegociation(liste, null, { statuts: ['termine'] }, VUE_TOUS).length, 5);
-  assert.deepEqual(statutsARanger(['en_negociation', 'a_decider', 'a_negocier'], VUE_NEGOCIATIONS_ARTICLES), []);
-  assert.equal(nombreEnCours(liste, statuts), 3);
-  assert.equal(nombreEnCours(liste, null), undefined);
+test('N5-05 le filtre « État de la négociation » (À décider, À négocier, En négociation, Terminé) et « À relancer » marchent dans la vue « Articles » ; illisible : liste entière', () => {
+  assert.deepEqual(ids(filtrerNegociation(liste, statuts, {})), ids(liste));
+  assert.deepEqual(ids(filtrerNegociation(liste, statuts, { statuts: ['a_negocier', 'en_negociation'] })), ['b', 'c']);
+  assert.deepEqual(ids(filtrerNegociation(liste, statuts, { statuts: ['termine'] })), ['d']);
+  assert.deepEqual(ids(filtrerNegociation(liste, statuts, { aRelancer: true })), ['c']);
+  assert.deepEqual(ids(filtrerNegociation(liste, null, { statuts: ['termine'] })), ids(liste));
+});
+
+test('N5-05 une ancienne vue « Négociations » (état gardé, vue enregistrée) s’ouvre sur « Articles » avec les statuts en cours', () => {
+  assert.deepEqual(vueEtStatutsDAvant(VUE_ANCIENNE_NEGOCIATIONS, []), { vue: VUE_TOUS, statuts: ['a_decider', 'a_negocier', 'en_negociation'] });
+  assert.deepEqual(vueEtStatutsDAvant(VUE_ANCIENNE_NEGOCIATIONS, ['termine']), { vue: VUE_TOUS, statuts: ['termine'] });
+  assert.deepEqual(vueEtStatutsDAvant(VUE_TOUS, ['a_negocier']), { vue: VUE_TOUS, statuts: ['a_negocier'] });
 });
 
 test('N2-11 la règle des statuts est celle des fournisseurs (6 jours : pas encore ; 7 : à relancer)', () => {
@@ -55,8 +56,8 @@ test('chaque case sans valeur dit pourquoi ; l’export aussi', () => {
   assert.deepEqual(cellulesExport(null, ligne('c')), { etat: 'non lu', jours: null });
 });
 
-test('une vue enregistrée est relue ; un état abîmé est refusé', () => {
-  const etat = { typeListe: 'article', vue: 'negociations', filtresAjoutes: filtresDeVue({ fournisseurs: ['F'], aRelancer: true }), tri: { critere: 'nouvelles', sens: 'desc' } };
+test('une vue enregistrée est relue (même l’ancienne « Négociations ») ; un état abîmé est refusé', () => {
+  const etat = { typeListe: 'article', vue: VUE_ANCIENNE_NEGOCIATIONS, filtresAjoutes: filtresDeVue({ fournisseurs: ['F'], aRelancer: true }), tri: { critere: 'nouvelles', sens: 'desc' } };
   assert.equal(etatValide(etat), true);
   assert.equal(etatValide({ ...etat, vue: 'disparue' }), false);
   assert.equal(etatValide({ ...etat, tri: { critere: 'x', sens: 'asc' } }), false);

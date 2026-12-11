@@ -1,5 +1,6 @@
-// Écran « Articles » en page à vues (07/12/2026) : la vue « Articles » (toute la liste, comme avant) et la vue « Négociations » (les articles à décider, à négocier ou en négociation).
-// LOGIQUE PURE, sans écran ni réseau (testée par node). La règle des statuts et de « Sans nouvelles depuis » n'est PAS ici : elle vient de achatscommun/statuts-fournisseurs.js
+// Écran « Articles » en page à vues (07/12/2026) : la vue « Articles » (toute la liste). La vue « Négociations » est retirée (11/12/2026, PR N5 : les négociations sont dans le menu « Négociations »,
+// une carte par fournisseur) ; ce fichier garde ce qu'elle avait d'unique, dans la vue « Articles » : les colonnes « État de la négociation », « Sans nouvelles depuis », « Avoir envisageable »,
+// les filtres « État de la négociation » et « À relancer », leur export. LOGIQUE PURE, sans écran ni réseau (testée par node). La règle des statuts et de « Sans nouvelles depuis » n'est PAS ici : elle vient de achatscommun/statuts-fournisseurs.js
 // (la même que la liste des fournisseurs et le chiffre du menu) ; ce fichier ne fait que la ranger par article.
 import { STATUTS_FOURNISSEUR, STATUTS_EN_COURS, LIBELLES_STATUT } from '../achatscommun/statuts-fournisseurs.js';
 import { BULLE_SANS_NOUVELLES_ILLISIBLE } from '../achatscommun/negociations.js';
@@ -10,7 +11,8 @@ import { CRITERES_TRI_ARTICLES, trierArticles } from './logique.js';
 
 export const TYPE_LISTE = 'article';
 export const VUE_TOUS = 'tous';
-export const VUE_NEGOCIATIONS_ARTICLES = 'negociations';
+/** Identifiant de l'ancienne vue « Négociations » : seulement pour relire un état gardé ou une vue enregistrée d'avant (elle s'ouvre sur « Articles » avec le filtre d'état « en cours »). */
+export const VUE_ANCIENNE_NEGOCIATIONS = 'negociations';
 /** Les colonnes de la liste (toutes cochables dans chaque vue ; la première est fixe) : `id` = groupe de la fenêtre « Filtres », `tri` = critère de tri de l'en-tête. */
 export const COLONNES_ARTICLES = [
   { id: 'article', libelle: 'Article fournisseur', tri: 'designation' }, { id: 'fournisseur', libelle: 'Fournisseur', tri: 'fournisseur' },
@@ -19,18 +21,15 @@ export const COLONNES_ARTICLES = [
   { id: 'poids', libelle: 'Poids', tri: 'poids', surDemande: true },
   { id: 'surcout', libelle: 'Surcoût sur un an', tri: 'surcout', classe: 'col-montant' }, // lu après l'affichage de la liste (une lecture des cartes)
   { id: 'rapprochement', libelle: 'Rapprochement', tri: 'etat' },
-  { id: 'negociation', libelle: 'État', tri: 'statut' },
+  { id: 'negociation', libelle: 'État de la négociation', tri: 'statut' },
   { id: 'nouvelles', libelle: 'Sans nouvelles depuis', tri: 'nouvelles' },
   { id: 'hausse', libelle: 'Hausse sur un an', tri: 'hausse', classe: 'col-montant', surDemande: true }, // le même calcul que les cartes du Kanban
   { id: 'avoir', libelle: 'Avoir envisageable', tri: 'avoir', classe: 'col-montant', surDemande: true }, // lu dans la base (066) seulement quand la colonne, le tri ou l'export en ont besoin
 ];
 export const VUES_ARTICLES = Object.freeze([
   Object.freeze({ id: VUE_TOUS, nom: 'Articles', colonnes: Object.freeze(['article', 'fournisseur', 'prix', 'achete', 'poids', 'surcout', 'rapprochement']) }),
-  Object.freeze({ id: VUE_NEGOCIATIONS_ARTICLES, nom: 'Négociations', colonnes: Object.freeze(['article', 'fournisseur', 'prix', 'negociation', 'nouvelles', 'hausse']) }),
 ]);
 export const vueArticles = (id) => VUES_ARTICLES.find((v) => v.id === id) ?? VUES_ARTICLES[0];
-export const TEXTE_VUE_NEGOCIATIONS = 'à décider, à négocier ou en négociation';
-export const TEXTE_AUCUNE_NEGOCIATION = 'Aucune négociation en cours.';
 export const TEXTE_NEGOCIATIONS_ILLISIBLES = 'Pas disponible pour l’instant : les négociations n’ont pas pu être lues.';
 export const TEXTE_NEGOCIATIONS_EN_LECTURE = 'Lecture des négociations…';
 export const TEXTE_FILTRE_ETAT_NON_APPLIQUE = 'Le filtre d’état n’est pas appliqué.';
@@ -43,11 +42,10 @@ export const CLASSES_STATUT = Object.freeze({ a_decider: 'ta-etat-neutre', a_neg
 
 export const CRITERES_TRI_NEGOCIATION = Object.freeze([
   Object.freeze({ id: 'nouvelles', libelle: 'Sans nouvelles depuis', sens: 'desc' }),
-  Object.freeze({ id: 'statut', libelle: 'État', sens: 'asc', menu: false }),
+  Object.freeze({ id: 'statut', libelle: 'État de la négociation', sens: 'asc', menu: false }),
   Object.freeze({ id: 'avoir', libelle: 'Avoir envisageable', sens: 'desc', menu: false }),
   Object.freeze({ id: 'hausse', libelle: 'Hausse sur un an', sens: 'desc', menu: false }),
 ]);
-export const TRI_NEGOCIATIONS = Object.freeze({ critere: 'nouvelles', sens: 'desc' });
 export const criteresDeTri = () => [...CRITERES_TRI_ARTICLES, ...CRITERES_TRI_NEGOCIATION];
 export const triConnu = (t) => Boolean(t) && ['asc', 'desc'].includes(t.sens) && criteresDeTri().some((c) => c.id === t.critere);
 export function triApresClic(tri, critere) {
@@ -65,29 +63,24 @@ export function statutsParArticle(map) {
 }
 const de = (statuts, x) => (statuts instanceof Map ? statuts.get(String(x.article.id)) ?? null : null);
 
-/** Les statuts retenus : ceux cochés ; dans la vue « Négociations », rien de coché = les trois « en cours ». */
-export const statutsVoulus = (criteres, vue) => (criteres.statuts?.length ? criteres.statuts : vue === VUE_NEGOCIATIONS_ARTICLES ? STATUTS_EN_COURS : []);
-/** Ce que la fenêtre « Filtres » range : les trois « en cours » dans la vue « Négociations » = le départ de la vue, donc aucun filtre ajouté. */
-export const statutsARanger = (coches, vue) => {
-  const s = STATUTS_FOURNISSEUR.filter((x) => coches.includes(x));
-  return vue === VUE_NEGOCIATIONS_ARTICLES && s.length === STATUTS_EN_COURS.length && STATUTS_EN_COURS.every((x) => s.includes(x)) ? [] : s;
-};
-/** Les lignes d'une vue après les filtres « État » et « À relancer ». Statuts pas lus : la vue « Négociations » est vide (l'écran dit pourquoi), la vue « Articles » reste entière. */
-export function filtrerNegociation(liste, statuts, criteres, vue) {
-  if (!(statuts instanceof Map)) return vue === VUE_NEGOCIATIONS_ARTICLES ? [] : liste;
-  const voulus = statutsVoulus(criteres, vue);
+/** Les statuts retenus : ceux cochés (aucun coché = pas de filtre d'état). */
+export const statutsVoulus = (criteres) => (criteres.statuts?.length ? criteres.statuts : []);
+/** Les lignes après les filtres « État de la négociation » et « À relancer ». Statuts pas lus (en lecture ou illisibles) : la liste reste entière (l'écran le dit). */
+export function filtrerNegociation(liste, statuts, criteres) {
+  if (!(statuts instanceof Map)) return liste;
+  const voulus = statutsVoulus(criteres);
   return liste.filter((x) => {
     const s = de(statuts, x);
     if (voulus.length && !voulus.includes(s?.statut)) return false;
     return !criteres.aRelancer || s?.inactivite?.aRelancer === true;
   });
 }
-/** Le nombre de la vue « Négociations » dans le menu « Vue ▾ », ou undefined (pas lu). */
-export const nombreEnCours = (liste, statuts) => (statuts instanceof Map ? liste.filter((x) => STATUTS_EN_COURS.includes(de(statuts, x)?.statut)).length : undefined);
+/** Une ancienne vue enregistrée ou un état gardé de la vue « Négociations » : { vue: 'tous', statuts } (la vue « Articles » avec le filtre d'état « en cours », donc les mêmes lignes). */
+export const vueEtStatutsDAvant = (vue, statuts) => (vue === VUE_ANCIENNE_NEGOCIATIONS ? { vue: VUE_TOUS, statuts: statuts?.length ? statuts : [...STATUTS_EN_COURS] } : { vue, statuts: statuts ?? [] });
 
 /** Filtres en pastilles (en plus de ceux de logique.js). */
 export const pastillesNegociation = (c) => [
-  ...(c.statuts ?? []).map((s) => ({ cle: 'statuts', valeur: s, libelle: `État : ${LIBELLES_STATUT[s] ?? s}` })),
+  ...(c.statuts ?? []).map((s) => ({ cle: 'statuts', valeur: s, libelle: `État de la négociation : ${LIBELLES_STATUT[s] ?? s}` })),
   ...(c.aRelancer ? [{ cle: 'aRelancer', valeur: true, libelle: LIBELLE_A_RELANCER }] : []),
 ];
 export const retirerPastilleNegociation = (c, p) => (p.cle === 'statuts' ? { ...c, statuts: c.statuts.filter((s) => s !== p.valeur) } : { ...c, aRelancer: false });
@@ -149,7 +142,7 @@ export const filtresDeVue = (c) => ({
 /** Une vue enregistrée est-elle encore lisible ? */
 export function etatValide(e) {
   const f = e?.filtresAjoutes;
-  return e?.typeListe === TYPE_LISTE && VUES_ARTICLES.some((v) => v.id === e.vue) && triConnu(e.tri) && Boolean(f) && typeof f === 'object'
+  return e?.typeListe === TYPE_LISTE && (VUES_ARTICLES.some((v) => v.id === e.vue) || e.vue === VUE_ANCIENNE_NEGOCIATIONS) && triConnu(e.tri) && Boolean(f) && typeof f === 'object'
     && CLES_LISTES.every((k) => f[k] === undefined || (Array.isArray(f[k]) && f[k].every((x) => typeof x === 'string')))
     && CLES_TEXTES.every((k) => f[k] === undefined || typeof f[k] === 'string');
 }
