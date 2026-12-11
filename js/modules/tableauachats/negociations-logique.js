@@ -15,6 +15,8 @@ import { jourSeul, enNegociation, joindreDiscussion, lignesEcran, negociationDe 
 export { enNegociation, joindreDiscussion, lignesEcran, negociationDe };
 import { prixReferenceActuel } from '../achatscommun/a-negocier.js';
 import { phraseBulle } from '../achatscommun/donnee-manquante.js';
+import { nomArticle, TEXTE_NON_RAPPROCHE_COURT, raisonCourte, enJeuDe, lettresSecours, fichierNegociations } from '../achatscommun/negociations-lignes.js';
+export { nomArticle, TEXTE_NON_RAPPROCHE_COURT, raisonCourte, enJeuDe, lettresSecours, fichierNegociations };
 
 export const TITRE = 'Négociations';
 export const EXPLICATION = 'Toutes tes négociations de prix : à négocier, en négociation ou terminé. Une négociation naît du bouton « À négocier » d’une facture plus chère que le prix de référence, ou d’une carte de Prix et hausses.';
@@ -54,8 +56,7 @@ export const discussionDeLigne = discussionDeNegociation;
 export const lienNegociationDecision = (id) => `tableauachats/negociations/decision/${encodeURIComponent(String(id ?? ''))}`;
 export const decisionDuLien = (segs) => (segs?.[1] === 'decision' ? String((segs ?? []).slice(2).join('/')).trim() : '');
 
-/** Le nom d'un article pour l'écran : la désignation, sinon la référence du fournisseur (jamais une case vide). */
-export const nomArticle = (l) => l.designation ?? l.reference_fournisseur ?? 'Article fournisseur sans nom';
+
 
 // ------------------------------------------------------------------ Les mots
 /** « 6 jours », « 1 jour », « aujourd’hui » (nombre de jours depuis le début, lu dans la base). */
@@ -144,22 +145,7 @@ export function textesPrixObtenu(l) {
  * Prix et hausses (arrondiSurcout : « ≈ 1 200 € ») ; genre : « economies » (vert) ou « surcout » (orange) ; sans montant, `raison` dit pourquoi (mêmes mots que la base, la carte et l'assistant).
  * `nombre` sert au tri (null = en bas).
  */
-/** Le texte COURT d'une case sans montant (3 lignes au plus dans la colonne étroite) ; la phrase entière s'ouvre dans la ligne « voir tout ». */
-export const TEXTE_NON_RAPPROCHE_COURT = 'article pas rapproché : rien à comparer';
-export const raisonCourte = (raison) => (raison === TEXTES_MANQUANTS.nonRapproche ? TEXTE_NON_RAPPROCHE_COURT : raison);
-export function enJeuDe(l, moyen = false) {
-  const n = moyen ? l.en_jeu_an_moyen : l.en_jeu_an;
-  const genre = l.genre_en_jeu;
-  if (n !== null && n > 0 && genre) {
-    const arrondi = arrondiSurcout(n);
-    if (arrondi > 0) return { nombre: n, montant: `≈${NBSP}${eurosCalcul(arrondi)}`, genre, raison: null };
-    return { nombre: n, montant: null, genre, raison: 'moins de 1 €', court: 'moins de 1 €' };
-  }
-  const raison = raisonEnJeu(l, moyen);
-  if (n === 0 && !raison) return { nombre: 0, montant: `0 ${'€'}`, genre, raison: null };
-  const entiere = raison ?? 'pas assez de données pour le calculer';
-  return { nombre: n !== null && n >= 0 ? n : null, montant: null, genre: null, raison: entiere, court: raisonCourte(entiere) };
-}
+
 
 // ------------------------------------------------------------------ Donnée manquante : « – » suivi d'un ⓘ (règle de Jérôme du 02/12/2026, docs/consignes-ui.md)
 /** Le texte de la bulle de chaque case sans valeur du tableau (la case montre « – » et le ⓘ commun ; jamais de phrase dans la case). */
@@ -426,38 +412,10 @@ export function legendeFournisseurs(lignes, lettres) {
 }
 /** La dépense d'une ligne de légende : « 38 400 € HT » (arrondie à l'euro), ou rien si la dépense n'est pas connue. */
 export const texteDepense = (d) => (d === null || d === undefined ? '' : `${formater(Math.round(d), 'euros0')} HT`);
-/** Les lettres quand la lecture des dépenses a échoué : par ordre alphabétique des fournisseurs de la liste (le texte de l'écran le dit). */
-export function lettresSecours(lignes) {
-  const noms = new Map();
-  for (const l of lignes ?? []) if (l.fournisseur_id && !noms.has(l.fournisseur_id)) noms.set(l.fournisseur_id, l.fournisseur);
-  const ordre = [...noms.entries()].sort((a, b) => a[1].localeCompare(b[1], 'fr') || a[0].localeCompare(b[0]));
-  const lettre = (i) => (i < 26 ? String.fromCharCode(65 + i) : `${lettre(Math.floor(i / 26) - 1)}${lettre(i % 26)}`);
-  return new Map(ordre.map(([id, nom], rang) => [id, { lettre: lettre(rang), rang, depense: null, nom }]));
-}
+
 
 // ------------------------------------------------------------------ Le texte long : 3 lignes au plus, « voir tout »
 // « voir tout » ne dépend d'aucun nombre de caractères : l'écran MESURE chaque texte après l'avoir affiché (scrollHeight > clientHeight) et montre le lien seulement s'il est coupé.
 
 // ------------------------------------------------------------------ L'export
-/** Le fichier de l'export : les lignes AFFICHÉES, textes entiers (note complète), les deux montants en nombres, la lettre ET le nom du fournisseur. */
-export function fichierNegociations(lignes, lettres = new Map(), jour = '') {
-  const num = (v) => (typeof v === 'number' && Number.isFinite(v) ? v : null);
-  const date = (v) => (v ? formater(v, 'date') : '');
-  const personne = (v) => (v ? parQui(v, '').replace(/^par /, '') : '');
-  const remarque = (l) => [enJeuDe(l, false).raison && enJeuDe(l, false).nombre === null ? `Dernier prix : ${enJeuDe(l, false).raison}` : '', enJeuDe(l, true).raison && enJeuDe(l, true).nombre === null ? `Prix moyen : ${enJeuDe(l, true).raison}` : '',
-    l.manque_discussion ? 'Facture d’origine, prix de référence et somme remboursée : pas disponibles pour l’instant' : prixReferenceActuel(l).montant === null ? (l.etat_discussion === 'terminee' ? 'Prix de référence : remplacée par une décision plus récente' : 'Prix de référence : pas encore de prix de référence (aucun prix accepté ni convenu)') : ''].filter(Boolean).join(' ; ');
-  return {
-    nom: 'negociations',
-    // Les colonnes nouvelles sont aux places des six colonnes « contestation » d'avant (« Type » est retirée) ; « Quantité », « Contacté le » et « Contacté par » sont à la fin.
-    entetes: ['Article fournisseur', 'Référence', 'Fournisseur (lettre)', 'Fournisseur', 'État', 'Depuis', 'Résultat noté le', 'Noté par', 'Dernier prix facturé', 'Date du dernier prix facturé', 'Prix moyen sur 12 mois', 'Mois couverts',
-      'Prix convenu', 'Accord valable jusqu’au', 'Note', 'Surcoût sur un an : au dernier prix', 'Surcoût sur un an : au prix moyen', 'Surcoût sur un an : nature', 'Remarque',
-      'Facture d’origine', 'Date de la facture', 'Prix de référence', 'Prix facturé sur la facture d’origine', 'Écart demandé', 'Somme remboursée', 'Quantité', 'Contacté le', 'Contacté par', 'Prix de référence avant la négociation', 'Note de suivi'],
-    lignes: (lignes ?? []).map((l) => [nomArticle(l), l.reference_fournisseur ?? '', lettres.get(l.fournisseur_id)?.lettre ?? '', l.fournisseur, LIBELLES_FILTRE_ETAT[l.etat_discussion] ?? l.etat_discussion, date(l.depuis),
-      date(jourSeul(l.saisi_le)), personne(l.saisi_par), num(l.prix_avant), date(l.date_avant), num(l.prix_moyen_avant), num(l.mois_couverts_avant ?? l.mois_couverts),
-      num(l.prix_obtenu), date(l.date_fin), l.note ?? '', num(l.en_jeu_an), num(l.en_jeu_an_moyen), l.genre_en_jeu === 'economies' ? 'économies' : l.genre_en_jeu === 'surcout' ? 'surcoût' : '',
-      remarque(l),
-      l.facture_origine_id ? numeroFacture(l.facture_origine_numero) : '', date(l.facture_origine_date), num(prixReferenceActuel(l).montant), num(l.prix_facture_origine), num(l.ecart_demande), num(l.somme_remboursee),
-      num(l.quantite_origine), date(jourSeul(l.contacte_le)), personne(l.contacte_par), num(l.prix_reference_garde), noteSuiviVisible(l) ?? '']),
-    jour,
-  };
-}
+
