@@ -1,6 +1,6 @@
 -- 079 : « NOTER UN APPEL » pour tout un fournisseur, « ANNULER » un contact, et l'identifiant d'appel commun (décisions de Jérôme du 11/12/2026 : « une note pour tout le fournisseur,
 -- un prix facultatif par article, un seul Enregistrer » ; « copier le message note contacté, avec Annuler »).
--- PAS ENCORE INSTALLÉE. Installation : base d'essai d'abord (répétition à blanc, une transaction, sauvegarde avant), puis la vraie base avec l'accord de Jérôme.
+-- INSTALLÉE dans l'espace pilote le 11/12/2026 (base d'essai puis production). Installation : base d'essai d'abord (répétition à blanc, une transaction, sauvegarde avant), puis la vraie base avec l'accord de Jérôme.
 -- Garde : 063 présente (les trois portes et journal_negociation). Ne dépend ni de 077, ni de 078, ni de 080 (numéro 079 réservé par l'en-tête de 080).
 -- ATTENTION : NE JAMAIS rejouer 052, 053 ou 063 SEULE après 079 : elles remettent la garde et le contact d'avant (sans l'identifiant d'appel ni l'annulation).
 -- Tout rejeu va jusqu'à la dernière migration (079 refait tout ; 063 ne rétrécit plus la vue du journal quand 079 l'a élargie).
