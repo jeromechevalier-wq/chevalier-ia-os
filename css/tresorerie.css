@@ -11,8 +11,8 @@
 .tresorerie-bandeau { display: flex; align-items: center; gap: var(--esp-4); padding: var(--esp-5) var(--esp-7); border: 1px solid var(--retard); border-radius: var(--rayon); background: var(--retard-fond); color: var(--texte); }
 .tresorerie-bandeau .icone { flex: none; color: var(--retard); }
 
-/* Barre d'outils : boutons pas encore prêts, grisés mais présents. */
-.tresorerie-outils { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: var(--esp-4); }
+/* Barre d'outils (dans la barre du titre, à droite, comme le dessin 1) : boutons pas encore prêts, grisés mais présents. */
+.tresorerie-outils { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: var(--esp-4); margin-left: auto; }
 .tresorerie-grise { opacity: .55; cursor: not-allowed; }
 
 /* Gros boutons-filtres : TOUJOURS visibles, sur une ligne (jamais dans une liste déroulante) ; deux lignes seulement sur une fenêtre étroite. */
@@ -39,7 +39,8 @@
 .tresorerie-titre-vue { margin: 0; font-size: var(--fs-section); font-weight: var(--poids-moyen); }
 
 /* Tableau façon Excel : cases calculées, grises, rien ne se tape. */
-.tresorerie-zone { min-width: 0; }
+.page-tresorerie .tresorerie-zone { min-width: 0; overflow: visible; }   /* la liste du filtre PAR s'ouvre en entier, même sur un tableau court (jamais coupée) ; le tableau est à largeur fixe : rien à faire défiler */
+.tresorerie-fenetre-moyen .liste-a-cases-recherche { display: none; }   /* 6 valeurs : pas de champ « Rechercher » (écart écrit dans la PR) */
 .tableau-tresorerie { width: 100%; table-layout: fixed; border-collapse: collapse; }
 .tableau-tresorerie th { position: relative; background: var(--attention); color: var(--sur-retard); text-align: left; font-size: var(--fs-petit); font-weight: var(--poids-moyen); letter-spacing: .02em; padding: var(--esp-4) var(--esp-4); }
 .tableau-tresorerie td { padding: var(--esp-4); border: 1px solid var(--bordure); vertical-align: top; overflow-wrap: anywhere; background: var(--panneau); }
@@ -90,7 +91,7 @@
 .tresorerie-total-delegation:focus-visible { outline: 2px solid var(--accent-trait); outline-offset: 2px; border-radius: var(--rayon-petit); }
 
 /* Onglets en bas, comme dans Excel : la bande défile seule, jamais la page. */
-.tresorerie-onglets { display: flex; flex-wrap: nowrap; gap: var(--esp-1); overflow-x: auto; padding-bottom: var(--esp-2); scrollbar-width: thin; }
+.tresorerie-onglets { display: flex; flex-wrap: nowrap; gap: var(--esp-1); overflow-x: auto; padding: var(--esp-2); border: 1px solid var(--bordure); border-radius: var(--rayon); background: var(--panneau2); scrollbar-width: thin; }   /* bande grise d'onglets, comme dans Excel (dessin 1) */
 .tresorerie-onglet { flex: none; padding: var(--esp-3) var(--esp-6); border: 1px solid var(--bordure-forte); border-radius: var(--rayon-petit); background: var(--panneau2); color: var(--texte); font: inherit; font-size: var(--fs-petit); cursor: pointer; white-space: nowrap; }
 .tresorerie-onglet:hover { background: var(--survol); }
 .tresorerie-onglet.actif { background: var(--panneau); border-color: var(--accent-trait); font-weight: var(--poids-moyen); box-shadow: inset 0 -2px 0 var(--accent-trait); }

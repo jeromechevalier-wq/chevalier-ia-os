@@ -141,9 +141,14 @@ export const MESSAGE_ERREUR_DEFAUT = 'Impossible de lire la trésorerie. Réessa
 /** Codes qui ne se règlent pas en réessayant : pas de bouton « Réessayer ». */
 export const CODES_SANS_REESSAI = Object.freeze(['tresorerie_droit_refuse', 'non_installe']);
 
+/**
+ * `acces` : vrai pour un 401/403 que le serveur n'a pas expliqué par un de nos codes (jeton périmé, `acces_refuse`…) : l'écran montre alors l'écran d'accès « Revérifier » (comme le Courrier),
+ * jamais « Réessaie dans un instant » en boucle. `supabase.js` rend `code: 'reconnexion'` pour tout 401/403.
+ */
 export function messageErreur(erreur) {
   const code = typeof erreur?.codeServeur === 'string' ? erreur.codeServeur : '';
-  return { texte: Object.hasOwn(MESSAGES_ERREUR, code) ? MESSAGES_ERREUR[code] : MESSAGE_ERREUR_DEFAUT, reessayer: !CODES_SANS_REESSAI.includes(code), code };
+  const connu = Object.hasOwn(MESSAGES_ERREUR, code);
+  return { texte: connu ? MESSAGES_ERREUR[code] : MESSAGE_ERREUR_DEFAUT, reessayer: !CODES_SANS_REESSAI.includes(code), code, acces: !connu && erreur?.code === 'reconnexion' };
 }
 
 /** Le texte du cas vide : « Rien ici. » quand un filtre est actif (bouton autre que « Tout », ou filtre PAR), sinon « Aucune facture ce mois-ci. ». */

@@ -114,6 +114,21 @@ export const voitTresorerie = (email) => {
   return !!e && (titulaires.includes(e) || comptesTresorerie.includes(e));
 };
 
+/**
+ * Masque la Trésorerie pour un compte qui n'en a pas le droit : ni entrée de menu, ni route, jamais l'accueil. Fonction pure (testée dans tests/maison-modules.test.js, T-PR3.24).
+ * `choix` : { modules, accueil } ; `voit` : le compte voit-il la Trésorerie ; `masques` : modules cachés ; `moduleDeLaRoute` : route → identifiant. Rend un nouvel objet quand il faut masquer.
+ */
+export function sansTresorerieSiNonAutorise(choix, { voit, masques = [], moduleDeLaRoute }) {
+  if (voit) return choix;
+  const modules = choix.modules.filter((m) => m.id !== 'tresorerie');
+  let accueil = choix.accueil;
+  if (moduleDeLaRoute(accueil) === 'tresorerie') {
+    const m = modules.find((x) => x.id !== 'console' && !masques.includes(x.id));
+    accueil = m ? (m.entreeMenu || m.ecrans?.[0]?.route || 'reglages') : 'reglages';
+  }
+  return { ...choix, modules, accueil };
+}
+
 /** Le CRM de la maison est-il ouvert (document `public` lu, mode_crm vrai) ? Faux tant que rien n'est lu. */
 export const crmOuvert = () => modeCrm;
 export function definirModeCrm(valeur) { modeCrm = valeur === true; }

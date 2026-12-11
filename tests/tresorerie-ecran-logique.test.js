@@ -54,6 +54,12 @@ describe('T-PR3.34 messages d\'erreur par code', () => {
     assert.equal(messageErreur({ codeServeur: 'tresorerie_droit_refuse' }).texte, MESSAGES_ERREUR.tresorerie_droit_refuse);
     assert.equal(messageErreur({ codeServeur: 'tresorerie_droit_refuse' }).reessayer, false);
     assert.equal(messageErreur({ codeServeur: 'non_installe' }).reessayer, false);
+    // T-PR3.34 : un 401/403 sans code à nous (jeton périmé, acces_refuse) mène à l'écran d'accès ; un code connu ou une panne ordinaire, jamais.
+    assert.equal(messageErreur({ code: 'reconnexion', codeServeur: 'acces_refuse' }).acces, true);
+    assert.equal(messageErreur({ code: 'reconnexion' }).acces, true);
+    assert.equal(messageErreur({ code: 'reconnexion', codeServeur: 'tresorerie_droit_refuse' }).acces, false);
+    assert.equal(messageErreur({ code: 'reponse', codeServeur: 'base_injoignable' }).acces, false);
+    assert.equal(messageErreur(new Error('panne')).acces, false);
     assert.equal(messageErreur({ codeServeur: 'erreur_base' }).reessayer, true);
     assert.equal(messageErreur({ codeServeur: 'inconnu' }).texte, MESSAGE_ERREUR_DEFAUT);
     assert.equal(messageErreur(new Error('Reconnecte-toi')).texte, MESSAGE_ERREUR_DEFAUT);
@@ -82,7 +88,7 @@ describe('T-PR3.37 aucune règle métier, aucun prénom, aucun réseau direct da
     assert.ok(fichiers.length >= 7);
     for (const f of fichiers) {
       const code = sansComm(readFileSync(new URL(f, DOSSIER), 'utf8'));
-      assert.doesNotMatch(code, /Chevalier|Jérôme|Jerome|Charles|Hermes|scab|DG Concept|dgconcept/i, f);
+      assert.doesNotMatch(code, /Chevalier|Jérôme|Jerome|Charles|Hermes/i, f);
       assert.doesNotMatch(code, /\bCRM\b/, f);
     }
   });

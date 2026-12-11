@@ -4,7 +4,7 @@ import { surveillerTableaux } from './os/tableaux-ajustes.js';
 import { appliquerTheme, afficherConnexion, monterCoquille, ESPACE_RACINE, espaceRacineAffiche, nommerOngletMaison } from './os/shell.js';
 import { surveillerCompte, connecter, deconnecter, preparerCrm, reprendreEspaceDuLien, MESSAGE_REFUS } from './os/auth.js';
 import { MESSAGE_UTILISER_LIEN } from './os/connexion-logique.js';
-import { MESSAGE_PUBLIC_ABSENT, MESSAGE_PANNE_REGLAGES, configurationNeutre, voitTresorerie, modulesEcranBrut, modulesMasquesEcranBrut, besoinsEcranBrut } from './os/comptes-maison.js';
+import { MESSAGE_PUBLIC_ABSENT, MESSAGE_PANNE_REGLAGES, configurationNeutre, voitTresorerie, sansTresorerieSiNonAutorise, modulesEcranBrut, modulesMasquesEcranBrut, besoinsEcranBrut } from './os/comptes-maison.js';
 import { modulesDeLaMaison, lireModulesMasques, modulesDeLaCoquille, moduleDeLaRoute } from './os/maison-modules.js';
 import { lireBesoinsMaison, ROUTE_VILLAGE, routeDuBesoin } from './os/maison-village.js';
 import { monterVillage } from './os/village-ecran.js';
@@ -143,12 +143,8 @@ async function ouvrirSession(compte) {
   fermerSession();
   const generation = ++generationSession;
   const caches = lireModulesMasques(modulesMasquesEcranBrut()); // modules cachés (A51) : montés et démarrés, hors du menu ; jamais l'accueil
-  const choix = modulesDeLaMaison(MODULES_TOUS, { titulaire: peutVoirConsole(compte), brut: modulesEcranBrut(), masques: caches.masques });
-  // Trésorerie (12/12/2026) : un compte sans le droit ne la voit pas du tout (ni menu, ni route) ; montre ou cache seulement, le serveur et la base contrôlent la personne.
-  if (!voitTresorerie(compte?.email)) {
-    choix.modules = choix.modules.filter((m) => m.id !== 'tresorerie');
-    if (moduleDeLaRoute(choix.accueil) === 'tresorerie') { const m = choix.modules.find((x) => x.id !== 'console' && !caches.masques.includes(x.id)); choix.accueil = m ? (m.entreeMenu || m.ecrans?.[0]?.route || 'reglages') : 'reglages'; }
-  }
+  // Trésorerie (12/12/2026) : un compte sans le droit ne la voit pas du tout (ni menu, ni route) ; montre ou cache seulement, le serveur et la base contrôlent la personne (js/os/comptes-maison.js).
+  const choix = sansTresorerieSiNonAutorise(modulesDeLaMaison(MODULES_TOUS, { titulaire: peutVoirConsole(compte), brut: modulesEcranBrut(), masques: caches.masques }), { voit: voitTresorerie(compte?.email), masques: caches.masques, moduleDeLaRoute });
   // Serveur de test (J5, 06/12/2026) : Achats et Courrier seulement ; ni Devis, ni village, ni Console. Les réglages `modules` et `besoins` de Firestore sont ceux de la production (partagés) : ils ne décident pas ici.
   const serveurTest = serveurDuNavigateur() === SERVEUR_TEST;
   if (serveurTest) { choix.modules = modulesDuServeur(choix.modules, SERVEUR_TEST); choix.accueil = accueilDuServeurTest(choix.modules); }

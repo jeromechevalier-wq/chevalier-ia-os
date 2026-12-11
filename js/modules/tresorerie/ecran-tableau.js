@@ -18,8 +18,8 @@ const vueDe = (bouton) => VUE_DU_BOUTON[bouton] ?? 'mois';
 const moyenDe = (l) => l.moyen ?? 'non_renseigne';
 
 /** Un bouton grisé : présent, mais pas encore prêt (« Bientôt disponible » au survol et au clic ; aucun appel). */
-const boutonBientot = (libelle, nomIcone = null) => h('button', {
-  type: 'button', class: 'bouton bouton-petit bouton-secondaire tresorerie-grise', 'aria-disabled': 'true', title: TEXTES.bientot, dataset: { role: 'bientot', bouton: libelle },
+const boutonBientot = (libelle, nomIcone = null, principal = false) => h('button', {
+  type: 'button', class: `bouton bouton-petit ${principal ? 'bouton-principal' : 'bouton-secondaire'} tresorerie-grise`, 'aria-disabled': 'true', title: TEXTES.bientot, dataset: { role: 'bientot', bouton: libelle },
   onclick: (e) => { e.preventDefault(); toast(TEXTES.bientot); },
 }, nomIcone ? icone(nomIcone, { taille: 16 }) : null, libelle);
 
@@ -37,9 +37,12 @@ export function rendreTableau(conteneur, { donnees, verifier = verifierAcces }) 
   let reponse = null;
   let fenetreMoyen = null;
 
+  // Barre du titre (dessin 1) : le titre, la copie de secours, puis à droite les boutons pas encore prêts, grisés mais présents (aucun appel).
   const entete = h('header', { class: 'page-tete tresorerie-tete' },
     h('h1', { class: 'tresorerie-titre' }, TEXTES.titre),
-    h('p', { class: 'tresorerie-copie', dataset: { role: 'copie' } }, TEXTES.copie, ' ', iconeInfo(TEXTES.copieInfo, TEXTES.copie)));
+    h('p', { class: 'tresorerie-copie', dataset: { role: 'copie' } }, TEXTES.copie, ' ', iconeInfo(TEXTES.copieInfo, TEXTES.copie)),
+    h('div', { class: 'tresorerie-outils', dataset: { role: 'outils' } },
+      boutonBientot('Excel', 'download'), boutonBientot('Imprimer', 'printer'), boutonBientot('Modifier une facture', 'pencil'), boutonBientot('+ Facture', null, true)));
   const corps = h('div', { class: 'tresorerie-corps', dataset: { role: 'corps' } });
   page.append(entete, corps);
 
@@ -56,11 +59,6 @@ export function rendreTableau(conteneur, { donnees, verifier = verifierAcces }) 
     const { nb, total } = reponse.bandeau;
     if (!nb) return null;
     return h('div', { class: 'tresorerie-bandeau', role: 'alert', dataset: { role: 'bandeau' } }, icone('triangle-alert', { taille: 18 }), h('span', {}, texteBandeau(nb, total)));
-  }
-
-  function dessinerBarreOutils() {
-    return h('div', { class: 'tresorerie-outils', dataset: { role: 'outils' } },
-      boutonBientot('Excel', 'download'), boutonBientot('Imprimer'), boutonBientot('Modifier une facture', 'pencil'), boutonBientot('+ Facture'));
   }
 
   function dessinerFiltres() {
@@ -156,15 +154,17 @@ export function rendreTableau(conteneur, { donnees, verifier = verifierAcces }) 
   function dessinerTableau(lignes) {
     const { bouton, moyens } = lireEtat();
     const titre = TITRES_VUES[reponse.vue] ?? (bouton === 'delegation' ? TITRE_DELEGATION : null);
-    if (!lignes.length) {
-      return [titre ? h('h2', { class: 'tresorerie-titre-vue', dataset: { role: 'titre-vue' } }, titre) : null,
-        h('div', { class: 'etat-vide carte-section', role: 'status', dataset: { etat: 'vide' } }, h('p', {}, texteVide(bouton !== 'tout' || moyens.length > 0)))];
-    }
+    const filtreActif = bouton !== 'tout' || moyens.length > 0;
+    const vide = lignes.length ? null : h('div', { class: 'etat-vide carte-section', role: 'status', dataset: { etat: 'vide' } }, h('p', {}, texteVide(filtreActif)));
+    const titreVue = titre ? h('h2', { class: 'tresorerie-titre-vue', dataset: { role: 'titre-vue' } }, titre) : null;
+    if (vide && !filtreActif) return [titreVue, vide];   // un mois sans aucune facture : pas de tableau
+    // Un filtre qui vide la liste garde l'en-tête (et son entonnoir PAR) : on peut toujours retirer le filtre.
     const entetes = [['nom', TEXTES.colonnes.nom], ['numero', TEXTES.colonnes.numero], ['date', TEXTES.colonnes.date], ['montant', TEXTES.colonnes.montant], ['echeance', TEXTES.colonnes.echeance], ['etat', TEXTES.colonnes.etat], ['regleLe', TEXTES.colonnes.regleLe]]
       .map(([id, libelle]) => h('th', { scope: 'col', dataset: { colonne: id } }, libelle));
     const rangees = lignes.map((l, i) => dessinerLigne(l, i > 0 ? lignes[i - 1] : null));
-    return [titre ? h('h2', { class: 'tresorerie-titre-vue', dataset: { role: 'titre-vue' } }, titre) : null,
-      h('div', { class: 'zone-tableau tresorerie-zone' }, h('table', { class: 'tableau tableau-tresorerie' }, h('thead', {}, h('tr', {}, [...entetes, enteteMoyen()])), h('tbody', {}, rangees)))];
+    return [titreVue,
+      h('div', { class: 'zone-tableau tresorerie-zone' }, h('table', { class: 'tableau tableau-tresorerie' }, h('thead', {}, h('tr', {}, [...entetes, enteteMoyen()])), h('tbody', {}, rangees))),
+      vide];
   }
 
   function dessinerPied() {
@@ -174,7 +174,7 @@ export function rendreTableau(conteneur, { donnees, verifier = verifierAcces }) 
       h('span', { class: 'tresorerie-pied-titre' }, reponse.vue === 'mois' ? TEXTES.totauxOnglet : 'Totaux de la liste'),
       h('span', { class: 'tresorerie-total', dataset: { role: 'total-a-payer' } }, `${TEXTES.totalPayer} : `, h('strong', {}, eurosTotal(totaux.a_payer))),
       h('span', { class: 'tresorerie-total', dataset: { role: 'total-a-recevoir' } }, `${TEXTES.totalRecevoir} : `, h('strong', {}, eurosTotal(totaux.a_recevoir))),
-      h('button', { type: 'button', class: `tresorerie-total tresorerie-total-delegation${bouton === 'delegation' ? ' actif' : ''}`, 'aria-pressed': String(bouton === 'delegation'), dataset: { role: 'total-delegation' }, onclick: () => choisirBouton('delegation') },
+      h('button', { type: 'button', class: `tresorerie-total tresorerie-total-delegation${bouton === 'delegation' ? ' actif' : ''}`, 'aria-pressed': String(bouton === 'delegation'), dataset: { role: 'total-delegation' }, onclick: () => choisirBouton(bouton === 'delegation' ? 'tout' : 'delegation') },   // un second clic décoche
         `${TITRE_DELEGATION} : `, h('strong', {}, eurosTotal(totaux.delegation))));
   }
 
@@ -193,7 +193,7 @@ export function rendreTableau(conteneur, { donnees, verifier = verifierAcces }) 
   function dessiner() {
     if (!vivant || !reponse) return;
     const lignes = lignesVisibles();
-    remplir(corps, dessinerBandeau(), dessinerBarreOutils(), dessinerFiltres(), dessinerPastilleMoyen(), ...dessinerTableau(lignes), dessinerPied(), dessinerOnglets());
+    remplir(corps, dessinerBandeau(), dessinerFiltres(), dessinerPastilleMoyen(), ...dessinerTableau(lignes), dessinerPied(), dessinerOnglets());
     const actif = corps.querySelector('.tresorerie-onglet.actif');
     const bande = corps.querySelector('.tresorerie-onglets');
     if (actif && bande) bande.scrollLeft = Math.max(0, actif.offsetLeft - (bande.clientWidth - actif.offsetWidth) / 2);   // l'onglet courant est visible à l'ouverture (la bande défile seule, jamais la page)
@@ -210,7 +210,7 @@ export function rendreTableau(conteneur, { donnees, verifier = verifierAcces }) 
   }
 
   // ————— La lecture —————
-  async function lire() {
+  async function lire(reprise = false) {
     const n = ++numero;
     const { mois, bouton } = lireEtat();
     if (!reponse) remplir(corps, zoneChargement(TEXTES.chargement));
@@ -222,6 +222,8 @@ export function rendreTableau(conteneur, { donnees, verifier = verifierAcces }) 
     } catch (e) {
       if (!vivant || n !== numero) return;
       const m = messageErreur(e);
+      if (m.code === 'demande_invalide' && !reprise) { poserEtat({ mois: null, bouton: 'tout' }); return lire(true); }   // un mois mémorisé dont l'onglet a disparu ne boucle pas : on repart du mois courant, une seule fois
+      if (m.acces) { reponse = null; dessinerAcces(corps, 'reconnexion', demarrer); return; }   // jeton périmé ou accès refusé sans code à nous : l'écran d'accès, pas un message qui boucle
       reponse = null;
       remplir(corps, zoneErreur(m.texte, m.reessayer ? () => { reponse = null; demarrer(false); } : null, TEXTES.reessayer, m.code));
       return;

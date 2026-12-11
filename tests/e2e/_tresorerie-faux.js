@@ -33,16 +33,18 @@ export const LIGNES = () => [
 ];
 
 /**
- * `options` : { lignes, aujourdhui, refus: { statut, code, message } (la porte refuse), enAttente (la lecture ne rend rien tant que `window.__liberer()` n'est pas appelé) }.
+ * `options` : { lignes, aujourdhui, refus: { statut, code, message } (la porte refuse), enAttente (toute lecture ne rend rien tant que `window.__liberer()` n'est pas appelé),
+ * retarde: ['2026-11'] (une lecture de ce mois reste en attente jusqu'à `window.__liberer()` : la vraie course entre deux clics), sansMois: ['2026-11'] (ce mois n'existe plus : le serveur répond `demande_invalide`),
+ * sansConnexion (la fiche de connexion à la base n'est pas écrite : « connexion non réglée »), vue : 'mois' par défaut }.
  * À poser AVANT `connecter`. `window.__appels` : tous les appels (chemin, méthode, corps) ; une écriture serait vue ici.
  */
 export async function poserFauxTresorerie(page, options = {}) {
-  await ecrireDocument('base_parametres/connexion', FICHE());
+  if (!options.sansConnexion) await ecrireDocument('base_parametres/connexion', FICHE());
   const lignes = options.lignes ?? LIGNES();
   const aujourdhui = options.aujourdhui ?? AUJOURDHUI;
   const reponses = {};
   const mois = construireTableau(lignes, { aujourdhui }).onglets.map((o) => o.mois);
-  for (const m of mois) reponses[`${m}|mois`] = construireTableau(lignes, { aujourdhui, mois: m });
+  for (const m of mois) if (!(options.sansMois ?? []).includes(m)) reponses[`${m}|mois`] = construireTableau(lignes, { aujourdhui, mois: m });
   reponses['|mois'] = construireTableau(lignes, { aujourdhui });
   for (const vue of ['en_retard', 'sans_date']) reponses[`|${vue}`] = construireTableau(lignes, { aujourdhui, vue });
   await page.addInitScript(({ reponses: pre, opts }) => {
@@ -56,7 +58,7 @@ export async function poserFauxTresorerie(page, options = {}) {
       if (u.pathname === '/action/tresorerie_lire_tableau' && init.method === 'POST') {
         window.__lectures += 1;
         if (opts.refus) return rep({ code: opts.refus.code, message: opts.refus.message }, opts.refus.statut);
-        if (opts.enAttente) await new Promise((suite) => { window.__liberer = suite; });
+        if (opts.enAttente || (corps?.vue === 'mois' && corps?.mois && opts.retarde.includes(corps.mois))) await new Promise((suite) => { window.__liberer = suite; });
         const vue = corps?.vue ?? 'mois';
         const r = pre[`${vue === 'mois' ? (corps?.mois ?? '') : ''}|${vue}`];   // une vue « tous les mois » ignore le mois, comme le serveur
         return r ? rep({ ...r, ok: true }) : rep({ code: 'demande_invalide', message: 'Demande invalide.' }, 400);
@@ -64,6 +66,6 @@ export async function poserFauxTresorerie(page, options = {}) {
       return rep({ code: 'introuvable', message: 'Introuvable.' }, 404);
     };
     window.__accesBase = { fetchImpl, jeton: 'jeton-fictif', claims: { role: 'authenticated', espace_base: 'espace-essai' } };
-  }, { reponses, opts: { refus: options.refus ?? null, enAttente: options.enAttente === true } });
+  }, { reponses, opts: { refus: options.refus ?? null, enAttente: options.enAttente === true, retarde: options.retarde ?? [] } });
   return reponses;
 }
