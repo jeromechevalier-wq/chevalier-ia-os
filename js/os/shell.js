@@ -15,7 +15,7 @@ import { connexionNeutre, maisonNeutre, nomAfficheMaison, logoMaison } from './i
 import { titreOnglet } from './serveur.js';
 import { pagesTechniquesCachees } from './acces-reserve.js';
 import { ajouterPhotosConnexion } from './connexion-photos.js';
-import { saisieAssezLongue, limiterGroupes, fusionnerStatuts, texteErreurModule, iconeDuType, routeResultats } from './recherche-logique.js';
+import { saisieAssezLongue, limiterGroupes, fusionnerStatuts, texteErreurModule, iconeDuType, routeResultats, texteAucunResultat, ordonnerGroupes, EVENEMENT_RECHERCHE } from './recherche-logique.js';
 
 // Routes sans entrée de menu -> entrée allumée à leur place (l'écran principal de leur module).
 /** Écrans d'une « application de module » (règle générale du 27/11/2026, docs/consignes-ui.md) : pas de menu à gauche ni de barre du haut de la coque ; l'écran porte son propre en-tête
@@ -431,15 +431,19 @@ export function monterCoquille(racine, compte, { surDeconnexion, apis = new Map(
         statuts.push({ cle: `erreur:${id}`, etat: 'erreur', texte: texteErreurModule(api.typesRecherche, nomDuModule(id)), types: api.typesRecherche || [], reessayer: true });
       }
     }
-    return { groupes: groupes.map((g) => ({ ...g, icone: g.icone ?? iconeDuType(g.titre) })), statuts: fusionnerStatuts(statuts) };
+    return { groupes: ordonnerGroupes(groupes).map((g) => ({ ...g, icone: g.icone ?? iconeDuType(g.titre) })), statuts: fusionnerStatuts(statuts) };
   };
   // La page « Résultats » est un onglet de travail (décision 11, famille « Recherche ») : son adresse est une route de chose, elle ouvre ou retrouve SON onglet ; un résultat qui est une chose ouvre l'onglet
   // de cette chose ; un résultat qui est une page s'affiche sans onglet (le menu = une page, 06/12/2026).
   const ouvrirDansOnglet = (route) => { naviguer(route); };
+  let statutsAffiches = [];
   const recherche = champIntelligent({
     etiquette: 'Rechercher', placeholder: 'Rechercher (/)', icone: 'search', classe: 'recherche-globale',
+    // « Aucun résultat » seulement quand tout a répondu : ni attente, ni type qui n'a pas pu être cherché (sa ligne le dit).
+    messageVide: (saisie) => (saisieAssezLongue(saisie) && !statutsAffiches.length ? texteAucunResultat(saisie) : null),
     fournir: (saisie) => {
       const r = chercher(saisie);
+      statutsAffiches = r.statuts;
       return { groupes: limiterGroupes(r.groupes), statuts: r.statuts }; // 3 résultats par groupe (décision 9)
     },
     pied: (saisie) => ({ pied: true, saisie: String(saisie).replace(/\s+/g, ' ').trim(), libelle: `Voir tous les résultats pour « ${String(saisie).replace(/\s+/g, ' ').trim()} »`, chemin: routeResultats(saisie) }),
@@ -453,6 +457,8 @@ export function monterCoquille(racine, compte, { surDeconnexion, apis = new Map(
     },
   });
   recherche.entree.dataset.role = 'recherche-globale';
+  // Une réponse du serveur arrive après la frappe (recherche des achats) : la liste ouverte se redessine.
+  window.addEventListener(EVENEMENT_RECHERCHE, () => { if (document.activeElement === recherche.entree) recherche.entree.dispatchEvent(new Event('input')); });
   // Entrée sans flèche : ouvre le premier résultat.
   recherche.entree.addEventListener('keydown', (e) => {
     if (e.key !== 'Enter' || recherche.entree.getAttribute('aria-activedescendant')) return;
@@ -472,6 +478,9 @@ export function monterCoquille(racine, compte, { surDeconnexion, apis = new Map(
   let routeCourante = ''; // la route affichée : sa famille est celle de la barre quand aucun onglet n'est actif
   const adresseActuelle = (adresse) => { try { return decodeURIComponent(adresse) === decodeURIComponent(location.hash); } catch { return adresse === location.hash; } }; // le navigateur peut encoder l'adresse
   let fermetureSousEnAttente = null; // { cle, cleSous } : le sous-onglet actif qu'on ferme ne disparaît qu'à l'arrivée de l'adresse voisine (comme la fermeture d'un onglet du haut)
+  // Un geste sur les onglets (clic, « ▾ N autres », ✕) affiche la page EN HAUT, recherche et « + » visibles (bug du 09/12/2026). La hauteur retenue ne vaut plus que pour le retour arrière et les liens.
+  let versLeHaut = false;
+  const allerAUnOnglet = (adresse) => { if (adresseActuelle(adresse)) return; versLeHaut = true; location.hash = adresse; };
   // UNE barre par famille (06/12/2026) : la barre ne montre que les onglets de la famille affichée ; aucun onglet à montrer = rangée masquée (`.coquille.sans-postes` : hauteur 0).
   const familleCourante = () => { try { return familleAffichee(magasinPostes, routeCourante, accueil || null); } catch { return null; } };
   const dessinerPostes = () => {
@@ -498,9 +507,10 @@ export function monterCoquille(racine, compte, { surDeconnexion, apis = new Map(
         if (!cible) return;
         if (adresseActuelle(cible.adresse)) { magasinPostes.fermerSous(cle, cleSous); dessinerPostes(); return; } // naviguer ne ferait rien
         fermetureSousEnAttente = { cle, cleSous };
-        location.hash = cible.adresse;
+        allerAUnOnglet(cible.adresse);
       } catch (e) { console.warn('onglets : fermeture du sous-onglet impossible', e?.message); }
     },
+    surChoixSousCache(sous) { allerAUnOnglet(sous.adresse); },
   });
   // La page de retour par défaut d'une famille, seulement si le menu de l'espace l'a (module absent : l'accueil de la coque, sans onglet).
   const pageDefautDisponible = (famille) => {
@@ -512,6 +522,7 @@ export function monterCoquille(racine, compte, { surDeconnexion, apis = new Map(
     const adresse = cible.adresse ?? lien(cible.route ?? accueil);
     if (adresseActuelle(adresse)) { cles.forEach((c) => magasinPostes.fermer(c)); activerPostes(routeCourante); return; } // naviguer ne ferait rien
     fermetureEnAttente = cles;
+    versLeHaut = true;
     if (cible.adresse) location.hash = cible.adresse; else naviguer(cible.route ?? accueil);
   };
   const barrePostes = creerBarrePostes({
@@ -538,10 +549,15 @@ export function monterCoquille(racine, compte, { surDeconnexion, apis = new Map(
         fermerEtAller(cles, cibleSansOnglet({ dernierePage: magasinPostes.dernierePage(), pageDefaut: pageDefautDisponible(famille) }));
       } catch (e) { console.warn('onglets : fermeture impossible', e?.message); }
     },
-    surChoixCache(poste) { if (!adresseActuelle(poste.adresse)) location.hash = poste.adresse; },
+    surChoixCache(poste) { allerAUnOnglet(poste.adresse); },
   });
   // A13 : la recherche part avec la page ; onglets et sous-onglets restent collés en haut, dans un seul conteneur. Le bandeau « mode test » reste hors de lui (il défile).
   const barresCollantes = h('div', { class: 'barres-collantes' }, barrePostes.element, barreSousPostes.element);
+  barresCollantes.addEventListener('click', (e) => {
+    const onglet = e.target.closest?.('a[role="tab"]');
+    // Un clic qui ouvre ailleurs (Ctrl, Cmd, Maj) ou sur l'onglet déjà affiché ne change rien ici.
+    if (onglet && !(e.ctrlKey || e.metaKey || e.shiftKey || e.altKey) && !adresseActuelle(onglet.getAttribute('href'))) versLeHaut = true;
+  });
   const zone = h('div', { class: 'zone' }, barreOutils, barresCollantes, bandeauTest, contenu);
   const coquille = h('div', { class: 'coquille', dataset: { menu: elargi ? 'elargi' : 'replie' } }, barreHaut, menu, voile, zone);
   racine.append(coquille);
@@ -580,6 +596,7 @@ export function monterCoquille(racine, compte, { surDeconnexion, apis = new Map(
   });
   const arretAnnulationDemande = surNavigationAnnulee(() => postesDeEcran.effacer());
   const arretAnnulationSous = surNavigationAnnulee(() => { fermetureSousEnAttente = null; }); // « Rester » : le sous-onglet qu'on voulait fermer reste ouvert
+  const arretAnnulationHaut = surNavigationAnnulee(() => { versLeHaut = false; }); // « Rester » : le geste sur les onglets n'a mené nulle part
 
   const ignorerTouche = (e) => {
     const cible = e.target;
@@ -613,7 +630,7 @@ export function monterCoquille(racine, compte, { surDeconnexion, apis = new Map(
   document.addEventListener('keydown', surToucheTiroir);
   document.addEventListener('keydown', surToucheRepli);
 
-  // Hauteur retenue (A13) : notée en quittant un onglet, rendue quand son contenu est revenu. Onglet nouveau, page sans onglet : en haut.
+  // Hauteur retenue (A13) : notée en quittant un onglet, rendue quand son contenu est revenu par le retour arrière ou un lien. Geste sur les onglets, onglet nouveau, page sans onglet : en haut.
   let lieu = null; // { cle, adresse } de l'onglet affiché (null : une page)
   let arrivee = false; // une vraie navigation attend d'être affichée (jamais une redirection, une adresse remplacée ni une relecture)
   let restauration = null;
@@ -658,7 +675,9 @@ export function monterCoquille(racine, compte, { surDeconnexion, apis = new Map(
     activerPostes(route);
     if (!arrivee) return;
     arrivee = false;
-    const y = lieu ? magasinPostes.lireHauteur(lieu.cle, lieu.adresse) : 0;
+    const parOnglet = versLeHaut;
+    versLeHaut = false;
+    const y = lieu && !parOnglet ? magasinPostes.lireHauteur(lieu.cle, lieu.adresse) : 0;
     if (y > 0) restauration = rendreHauteur(y, zone);
   }
   const descriptionsEntrees = () => entrees.map((a) => ({ chemin: a.dataset.chemin, prefixe: a.dataset.prefixe, libelle: a.dataset.infobulle }));
@@ -689,5 +708,5 @@ export function monterCoquille(racine, compte, { surDeconnexion, apis = new Map(
   }
   // Un écran qui éteint le filtre de son adresse (remplacerAdresse, A21) ne recharge rien : le menu rallume quand même l'entrée de la nouvelle adresse.
   const arretRemplacement = surAdresseRemplacee((route) => activer(route));
-  return { contenu, activer, posteDeEcran: (route) => postesDeEcran.posteDeEcran(route), rechercherTout: (saisie) => chercher(saisie, { tout: true }), ouvrirDansOnglet, majClient, arreter: () => { window.removeEventListener('hashchange', surDepart); restauration?.arreter(); history.scrollRestoration = reglageDefilement; arretRemplacement(); arretAnnulation(); arretAnnulationDemande(); arretAnnulationSous(); barrePostes.arreter(); barreSousPostes.arreter(); arretsEcoutes.forEach((f) => { try { f?.(); } catch { /* déjà arrêtée */ } }); arretAffichageBadges(); for (const { entree } of entreesBadge) definirBadge(entree.module, 0); compteursVivants = false; clearTimeout(minuteurCompteurs); arretSuiviCompteurs(); arretAffichageCompteurs(); for (const { entree } of entreesCompteur) annoncerCompteur(entree.compteur.cle, null); document.removeEventListener('keydown', surTouche); document.removeEventListener('keydown', surToucheTiroir); document.removeEventListener('keydown', surToucheRepli); window.removeEventListener('resize', surRedimension); surBascule.removeEventListener?.('change', majRepli); } };
+  return { contenu, activer, posteDeEcran: (route) => postesDeEcran.posteDeEcran(route), rechercherTout: (saisie) => chercher(saisie, { tout: true }), ouvrirDansOnglet, majClient, arreter: () => { window.removeEventListener('hashchange', surDepart); restauration?.arreter(); history.scrollRestoration = reglageDefilement; arretRemplacement(); arretAnnulation(); arretAnnulationDemande(); arretAnnulationSous(); arretAnnulationHaut(); barrePostes.arreter(); barreSousPostes.arreter(); arretsEcoutes.forEach((f) => { try { f?.(); } catch { /* déjà arrêtée */ } }); arretAffichageBadges(); for (const { entree } of entreesBadge) definirBadge(entree.module, 0); compteursVivants = false; clearTimeout(minuteurCompteurs); arretSuiviCompteurs(); arretAffichageCompteurs(); for (const { entree } of entreesCompteur) annoncerCompteur(entree.compteur.cle, null); document.removeEventListener('keydown', surTouche); document.removeEventListener('keydown', surToucheTiroir); document.removeEventListener('keydown', surToucheRepli); window.removeEventListener('resize', surRedimension); surBascule.removeEventListener?.('change', majRepli); } };
 }

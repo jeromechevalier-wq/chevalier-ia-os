@@ -14,7 +14,7 @@ export const CLE_FICHE = 'fiche'; // valeur de data-sous du sous-onglet « fiche
  * @param {{ surFermer: (cle:string, cleSous:string)=>void }} rappels
  * @returns {{ element: HTMLElement, maj: (poste:object|null)=>void, recalculer: ()=>void, arreter: ()=>void }}
  */
-export function creerBarreSousPostes({ surFermer }) {
+export function creerBarreSousPostes({ surFermer, surChoixSousCache = (s) => { if (location.hash !== s.adresse) location.hash = s.adresse; } }) {
   const liste = h('div', { class: 'barre-sous-postes', role: 'tablist', dataset: { role: 'barre-sous-postes' } });
   const autres = h('button', { type: 'button', class: 'barre-sous-postes-autres', hidden: true, 'aria-haspopup': 'menu', 'aria-expanded': 'false', dataset: { role: 'sous-postes-autres' } });
   const element = h('div', { class: 'barre-sous-postes-cadre', hidden: true, dataset: { role: 'barre-sous-postes-cadre' } }, liste, autres);
@@ -81,7 +81,7 @@ export function creerBarreSousPostes({ surFermer }) {
 
   autres.addEventListener('click', () => {
     if (autres.getAttribute('aria-expanded') === 'true') { fermerMenu?.(); return; }
-    const items = caches.map((i) => elements()[i]).filter(Boolean).map((s) => ({ libelle: s.titre.trim() === '' ? 'Sans titre' : s.titre, icone: s.icone, action: () => { if (location.hash !== s.adresse) location.hash = s.adresse; } }));
+    const items = caches.map((i) => elements()[i]).filter(Boolean).map((s) => ({ libelle: s.titre.trim() === '' ? 'Sans titre' : s.titre, icone: s.icone, action: () => surChoixSousCache(s) }));
     autres.setAttribute('aria-expanded', 'true');
     fermerMenu = ouvrirMenu(autres, items, { placement: 'bas', id: 'menu-sous-postes-autres' });
   });

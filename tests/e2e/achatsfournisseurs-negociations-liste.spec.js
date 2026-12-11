@@ -542,3 +542,26 @@ test('AVL-4 base sans le calcul : « – ⓘ », et l’export le dit', async ({
   const [fichier] = await Promise.all([page.waitForEvent('download'), page.locator('[data-action="exporter-fournisseurs"]').click()]);
   expect((await readFile(await fichier.path())).toString('utf8')).toContain('Avoir envisageable : Ce calcul n’est pas encore disponible dans cet espace.');
 });
+
+// Bug du 09/12/2026 : « Négociations » (entrée du menu) est une page hors famille, elle n'a AUCUNE barre d'onglets.
+test('BUG-2 « Négociations » au menu : aucune barre d’onglets, même avec deux fournisseurs ouverts ; ils reviennent sur « Fournisseurs »', async ({ page }) => {
+  await poserBase(page);
+  await ouvrir(page);
+  const onglets = page.locator('[data-role="barre-postes"] [role="tab"]');
+  const cadre = page.locator('.barre-postes-cadre');
+  await ligne(page, 'f-a').locator('[data-action="ouvrir-fiche"]').click();
+  await expect(onglets).toHaveCount(1);
+  await entree(page, MENU_FOURN).click();
+  await ligne(page, 'f-b').locator('[data-action="ouvrir-fiche"]').click();
+  await expect(onglets).toHaveCount(2);
+  await entree(page, MENU_NEG).click();
+  await expect(titre(page)).toHaveText('Négociations');
+  await expect(lignes(page)).toHaveCount(3); // la lecture se termine : plus de « Les négociations ne sont pas encore lues »
+  await expect(onglets).toHaveCount(0);
+  await expect(cadre).toBeHidden();
+  await expect(page.locator('[data-role="barre-sous-postes"]')).toBeHidden();
+  await page.screenshot({ path: fileURLToPath(new URL('./captures/bugs-barre-onglets/2-negociations-sans-barre.png', import.meta.url)), animations: 'disabled' });
+  await entree(page, MENU_FOURN).click();
+  await expect(onglets).toHaveCount(2); // cachés, jamais perdus
+  await expect(cadre).toBeVisible();
+});

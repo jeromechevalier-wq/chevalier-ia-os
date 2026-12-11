@@ -1,6 +1,6 @@
 // La LECTURE des factures venues de Courrier (module Courrier V1, PR 7b, migration 058 ; spec §2.10, critères 7b.1 à 7b.16). Le service de lecture d'Achats, côté serveur.
 // Deux entrées, UNE seule mécanique (`traiter`) :
-//   - la routine planifiée, TOUTES LES 2 MINUTES (07/12/2026 ; « toutes les heures » avant : « + Facture » passe aussi par elle) : lit au plus 10 scans « courriel:courrier » qui n'ont pas encore de scan « lecture:courrier », du plus ancien (7b.11, 7b.15) ;
+//   - la routine planifiée, TOUTES LES 2 MINUTES (07/12/2026 ; « toutes les heures » avant : « + Facture » passe aussi par elle) : lit au plus 30 scans « courriel:courrier » qui n'ont pas encore de scan « lecture:courrier », 10 à la fois, du plus ancien (7b.11, 7b.15) ;
 //   - l'action de l'écran `achats_lancer_lecture_courrier` (7b.13) : lance la lecture d'UNE fiche tout de suite, sans attendre la routine. Écran seulement : n8n et les assistants sont refusés
 //     AVANT la base, ce n'est pas un outil MCP. Traitée à part dans /action : contrôle sous la voie de l'écran (transaction courte, lecture seule), puis la lecture ouvre SES transactions
 //     sous la voie `robot_lecture` (rôle Postgres `robot_lecture`, par où « robot:lecture »). Elle ne rend rien à afficher.
@@ -42,8 +42,15 @@ export const VOIES_LECTURE = Object.freeze(['navigateur']);
 export const ACTIONS_LECTURE = Object.freeze([ACTION_LANCER_LECTURE]);
 /** La personne qui écrit : la voie de la lecture (rôle Postgres `robot_lecture`). */
 const ROBOT = Object.freeze({ voie: 'robot_lecture', utilisateur: UTILISATEUR_ROBOT_LECTURE });
-/** Au plus 10 scans par passage de la routine, les plus anciens d'abord (D34). */
-export const LECTURES_PAR_PASSAGE = 10;
+/** Au plus 30 scans par passage de la routine, les plus anciens d'abord (D34 ; 10 avant le 10/12/2026). */
+export const LECTURES_PAR_PASSAGE = 30;
+/**
+ * Au plus 10 scans lus EN MÊME TEMPS (10/12/2026). Les transactions restent courtes et attendent leur tour sur les 3 connexions du pool ; les écritures finales passent une par une
+ * (deux factures d'un même fournisseur nouveau ne se marchent pas dessus). La mémoire de la fonction planifiée est réglée pour 10 PDF de 10 Mo (index.js).
+ */
+export const LECTURES_EN_PARALLELE = 10;
+/** Écart minimal entre deux départs vers l'annuaire officiel (5 par seconde au plus : il refuse les rafales). */
+export const ECART_ANNUAIRE_MS = 200;
 /** Nombre d'essais au plus par scan (7b.15 bis). */
 export const ESSAIS_MAX = 3;
 /** Une « lecture commencée » de moins de 8 minutes est en cours : on ne fait pas l'essai suivant (plus long que la plus longue lecture possible : contrôle 10 s + PDF 20 s + 120 s + 200 s + annuaire 21 s = 6 min 11). */
@@ -71,7 +78,7 @@ const CODES_PAS_INSTALLE = new Set(['42P01', '42704', '22023', '42501', '3F000']
 const SQL_A_LIRE = 'select s.id, s.facture_id, s.fichier_path, s.piece_jointe from public.factures_scans s '
   + 'where s.source_nom = \'courriel:courrier\' and s.facture_id is not null and s.fichier_path is not null '
   + 'and not exists (select 1 from public.factures_scans l where l.source_nom = \'lecture:courrier\' and left(l.source_ref, 36) = s.id::text) '
-  // Un scan qui attend son prochain essai ne prend pas une des 10 places.
+  // Un scan qui attend son prochain essai ne prend pas une des 30 places.
   + `and not exists (select 1 from public.factures_lectures_courrier w where w.scan_id = s.id and ${enAttente('w')}) `
   // Une facture déjà décidée n'est plus lue, sauf UNE fois (migration 069, aucun essai encore) pour les documents suivants de son PDF, lus par code et sans IA.
   + 'and (public.statut_de_facture(s.facture_id) = \'a_valider\' or (to_regprocedure(\'public.lecture_plusieurs_documents()\') is not null '
@@ -130,6 +137,21 @@ export function creerServiceLecture({
   if (typeof lireSecret !== 'function') throw new TypeError('creerServiceLecture : lireSecret est obligatoire');
   const acces = creerAccesBase({ ouvrirConnexion, maintenant });
   const modeleChoisi = () => typeof modele === 'string' && modele.trim().length > 0;
+
+  let fileEcritures = Promise.resolve();
+  /** Les écritures de lecture, une à la fois ; l'échec de l'une ne bloque pas la suivante. */
+  const aSonTour = (travail) => {
+    const p = fileEcritures.then(travail);
+    fileEcritures = p.catch(() => {});
+    return p;
+  };
+  let prochainAnnuaire = 0;
+  const attendreAnnuaire = async () => {
+    const t = Date.now();
+    const depart = Math.max(t, prochainAnnuaire);
+    prochainAnnuaire = depart + ECART_ANNUAIRE_MS;
+    if (depart > t) await new Promise((fin) => setTimeout(fin, depart - t));
+  };
 
   /** Étape 1 (transaction courte) : réserver le prochain essai. Rend { etat, essai } ; états : reserve, passe, deja_lue, en_cours, decidee, plafond. */
   async function reserver(config, scan) {
@@ -242,7 +264,7 @@ export function creerServiceLecture({
       const numero = f?.siret ?? f?.siren;
       if (!numero) continue;
       if (!vus.has(numero)) {
-        const reponse = enPanne ? null : await Promise.resolve().then(() => chercherEntreprise(numero, limites)).catch(() => null);
+        const reponse = enPanne ? null : await attendreAnnuaire().then(() => chercherEntreprise(numero, limites)).catch(() => null);
         enPanne = !reponse?.disponible;
         vus.set(numero, reponse);
       }
@@ -259,7 +281,7 @@ export function creerServiceLecture({
    */
   async function ecrire(config, scan, essai, lu, declencheur) {
     await noterCouts(config, scan, essai, lu.appels, declencheur, lu.ok ? lu.lignes.length : null);
-    return acces.dansTransaction(config, ROBOT, false, async (cx) => {
+    return aSonTour(() => acces.dansTransaction(config, ROBOT, false, async (cx) => {
       await cx.interroger(SQL_VERROU_ATTENDU, [`lecture_courrier:${config.espace}:${scan.id}`]);
       if ((await cx.interroger(SQL_LUE, [scan.id])).rows[0]?.lue) return 'deja_lue';
       if ((await cx.interroger(SQL_STATUT, [scan.facture_id])).rows[0]?.statut !== 'a_valider') {
@@ -273,7 +295,7 @@ export function creerServiceLecture({
         s ? JSON.stringify(s.extraction) : null, lu.ok ? null : String(lu.erreur).slice(0, 300)]);
       if (lu.ok && lu.lignes.length) await ecrireLignes(cx, scan.facture_id, lu.lignes);
       return 'lue';
-    });
+    }));
   }
 
   /** Vrai si ce scan appelle un geste (lecture, ou fermeture au 3e essai) : sinon, inutile de contrôler le service d'IA. */
@@ -395,23 +417,23 @@ export function creerServiceLecture({
       bilan.erreur = 'cle_ia_absente';
     }
     let refusDit = false;
+    let arret = false;   // le service d'IA refuse : plus aucun scan n'est démarré (ceux déjà partis finissent)
+    let suivant = 0;     // le prochain scan à démarrer, les plus anciens d'abord
     const controle = controleur(config, client, DELAIS_IA_ROUTINE, 'planifie');
-    for (const [i, scan] of scans.entries()) {
-      if (maintenant() - debut > budgetMs) { bilan.restants += scans.length - i; break; }
+    const lireUn = async (scan) => {
       try {
         const { resultat, statut, secours } = await traiter(config, scan, client, 'planifie', DELAIS_IA_ROUTINE, controle);
         if (resultat === 'refusee') {   // clé, crédit ou modèle refusé : rien n'est consommé, tout reste à lire
           if (client && !refusDit) { refusDit = true; journal({ action: 'lecture_planifiee', statut: 'erreur', code: `ia_refuse_${statut}` }); }
           bilan.restants += 1;
-          continue;   // les suivants qui se lisent sans IA le sont quand même
+          return;   // les suivants qui se lisent sans IA le sont quand même
         }
         if (secours) bilan.secours += 1;   // combien de factures ont eu besoin du modèle de secours
         if (resultat === 'lue') bilan.lus += 1; else if (resultat === 'lue_en_erreur') bilan.lus_en_erreur += 1; else if (resultat === 'a_reessayer') {
           bilan.a_reessayer += 1;
-          if (STATUTS_REFUS.includes(statut)) {   // refus du service d'IA (clé, solde, modèle) : inutile d'insister avec les autres scans
+          if (STATUTS_REFUS.includes(statut) && !arret) {   // refus du service d'IA (clé, solde, modèle) : inutile d'insister avec les autres scans
+            arret = true;
             journal({ action: 'lecture_planifiee', statut: 'erreur', code: `ia_refuse_${statut}` });
-            bilan.restants += scans.length - i - 1;
-            break;
           }
         }
         else if (resultat === 'plafond') bilan.plafonds += 1; else bilan.passes += 1;
@@ -419,7 +441,13 @@ export function creerServiceLecture({
         bilan.erreurs += 1;
         journal({ action: 'lecture_planifiee', statut: 'erreur', code: `scan:${String(e?.code ?? e?.name ?? 'inconnue').replace(/[^A-Za-z0-9_]/g, '_').slice(0, 30)}` });
       }
-    }
+    };
+    // Chaque place prend le scan suivant dès qu'elle est libre ; passé le budget de temps, aucune n'en démarre un autre.
+    const place = async () => {
+      while (!arret && suivant < scans.length && maintenant() - debut <= budgetMs) await lireUn(scans[suivant++]);
+    };
+    await Promise.all(Array.from({ length: Math.min(LECTURES_EN_PARALLELE, scans.length) }, place));
+    bilan.restants += scans.length - suivant;
     journal({ action: 'lecture_planifiee', statut: 'ok', ...bilan, dureeMs: maintenant() - debut });
     return bilan;
   }

@@ -126,7 +126,7 @@ describe('M16 : la correction à la main par l’assistant', () => {
 
   test('14 quatre outils d’écriture et un de lecture : profils, schémas stricts, prudence dite, champs alignés sur le serveur', () => {
     const ecritures = [corriger_facture_achat, corriger_ligne_facture_achat, ajouter_ligne_facture_achat, remettre_valeur_lue_facture_achat];
-    assert.equal(OUTILS_ACHATS.length, 26);
+    assert.equal(OUTILS_ACHATS.length, 27);
     for (const o of ecritures) {
       assert.ok(OUTILS_ACHATS.includes(o), o.nom);
       assert.match(o.nom, /_achat$/);
