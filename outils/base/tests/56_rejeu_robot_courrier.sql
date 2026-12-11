@@ -222,6 +222,7 @@ select pg_temp.entrer(null, '');
 \ir ../migrations/074_correction_facture_entete.sql
 \ir ../migrations/075_correction_facture_lignes.sql
 \ir ../migrations/076_droits_fonctions_067_072.sql
+\ir ../migrations/078_contacts_fournisseur.sql
 \ir ../migrations/079_appel_negociation.sql
 \ir ../migrations/080_ibans_arrivee.sql
 \ir aides.inc

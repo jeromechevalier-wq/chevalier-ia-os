@@ -10,7 +10,7 @@ import { pdf, xmlFacturX } from './_pdf-essai.js';
 import { creerServiceLecture, ligneDeJournalLecture, nomSecretLecture, ACTIONS_LECTURE, ESSAIS_MAX, LECTURES_PAR_PASSAGE, LECTURES_EN_PARALLELE } from '../functions/src/base/lecture-courrier.js';
 import { completer, completerRemplacement, remplacable } from '../functions/src/base/relecture-facture.js';
 import { creerServiceAchatsBase, MESSAGE_MOTEUR_LECTURE_RESERVE } from '../functions/src/base/achats-base.js';
-import { ROLES, PAR_OU, UTILISATEUR_ROBOT_LECTURE, ConfigurationAbsente } from '../functions/src/base/porte-base.js';
+import { ROLES, PAR_OU, UTILISATEUR_ROBOT_LECTURE, ConfigurationAbsente, RPC_INTERDITES_N8N } from '../functions/src/base/porte-base.js';
 import { lirePdf } from '../functions/src/base/lecture-factures/pdf.js';
 import { lireFacturX } from '../functions/src/base/lecture-factures/facturx.js';
 import { decoderEntites } from '../functions/src/base/lecture-factures/xml-sur.js';
@@ -188,7 +188,8 @@ describe('PR 7b : l\'interrupteur lecture_factures_moteur (7b.6)', () => {
   test('7b.6 valeur hors liste refusée avant la base ; l\'action existe dans la liste fermée et est interdite à n8n par /rpc', async () => {
     await assert.rejects(service().executer({ voie: 'navigateur', email: 'jerome@exemple.test' }, { action: 'regler_lecture_factures_moteur', moteur: 'autre' }), (e) => e.statut === 400);
     await assert.rejects(service().executer({ voie: 'navigateur', email: 'jerome@exemple.test' }, { action: 'regler_lecture_factures_moteur' }), (e) => e.statut === 400);
-    assert.match(lire('functions/src/base/porte-base.js'), /'regler_lecture_factures_moteur'\]\)/);
+    assert.match(lire('functions/src/base/porte-base.js'), /'regler_lecture_factures_moteur'[,\]]/); // 078 : la liste RPC_INTERDITES_N8N continue après (contacts d'un fournisseur)
+    assert.ok(RPC_INTERDITES_N8N.includes('regler_lecture_factures_moteur'));
   });
 
   test('7b.6 « + Facture » est câblé sur l\'interrupteur par le SERVEUR seul (07/12/2026) : l\'écran ne le lit pas', () => {

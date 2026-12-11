@@ -48,6 +48,8 @@ export const MESSAGE_REFUS_BASE = 'La base a refusé la demande.';
 export const MESSAGE_A_NEGOCIER_PAS_INSTALLE = 'Ce geste n’est pas encore installé dans la base de cette maison (la mise à jour « À négocier » n’est pas encore faite).';
 /** 053 : la base de cette maison n'a pas encore la note de suivi (la note seule, sans résultat). */
 export const MESSAGE_SUIVI_PAS_INSTALLE = 'La note seule n’est pas encore installée dans la base de cette maison.';
+/** 078 : la base de cette maison n'a pas encore les contacts des fournisseurs. */
+export const MESSAGE_CONTACTS_PAS_INSTALLES = 'Les contacts des fournisseurs ne sont pas encore installés dans la base de cette maison.';
 /** 079 : la base de cette maison n'a pas encore « noter un appel » ni « Annuler » un contact. */
 export const MESSAGE_APPEL_PAS_INSTALLE = 'La note d’appel n’est pas encore installée dans la base de cette maison.';
 /** 079 (décision de Jérôme du 11/12/2026) : plus de refus noté ; le dernier prix facturé se note s'il ne baisse pas. La base garde « refuse » pour les anciennes données. */
@@ -485,6 +487,25 @@ const DEFINITIONS = Object.freeze({
   }),
   // 074 et 075 (M16) : corriger ce qui a été lu. Voies, formes et réponses : base/achats-correction.js.
   ...DEFINITIONS_CORRECTION,
+  // 078 (fiche fournisseur, N1) : plusieurs contacts par fournisseur (nom, téléphone, e-mail ; un « principal »). Une personne seulement (écran ou assistant), jamais n8n.
+  // La base range les valeurs, refuse les doublons et tient le principal ; chaque fonction rend l'identifiant du contact. Base sans 078 : « pas encore installés ».
+  ajouter_contact_fournisseur: Object.freeze({
+    fonction: 'ajouter_contact_fournisseur', personne: true, rend: 'contact_id', pasInstalle: MESSAGE_CONTACTS_PAS_INSTALLES,
+    cles: Object.freeze({ fournisseur_id: 'uuid', nom: 'court?', telephone: 'court?', email: 'adresse?', principal: 'booleen?' }),
+    args: (d) => ({ p_fournisseur_id: d.fournisseur_id, p_nom: d.nom ?? null, p_telephone: d.telephone ?? null, p_email: d.email ?? null, p_principal: d.principal === true }),
+  }),
+  modifier_contact_fournisseur: Object.freeze({
+    fonction: 'modifier_contact_fournisseur', personne: true, rend: 'contact_id', pasInstalle: MESSAGE_CONTACTS_PAS_INSTALLES,
+    cles: Object.freeze({ id: 'uuid', champs: 'champs_contact' }), args: (d) => ({ p_id: d.id, p_champs: d.champs }),
+  }),
+  retirer_contact_fournisseur: Object.freeze({
+    fonction: 'retirer_contact_fournisseur', personne: true, rend: 'contact_id', pasInstalle: MESSAGE_CONTACTS_PAS_INSTALLES,
+    cles: Object.freeze({ id: 'uuid' }), args: (d) => ({ p_id: d.id }),
+  }),
+  remettre_contact_fournisseur: Object.freeze({
+    fonction: 'remettre_contact_fournisseur', personne: true, rend: 'contact_id', pasInstalle: MESSAGE_CONTACTS_PAS_INSTALLES,
+    cles: Object.freeze({ id: 'uuid' }), args: (d) => ({ p_id: d.id }),
+  }),
   // 079 (N2, 11/12/2026) : « noter un appel » pour tout un fournisseur : UNE note recopiée sur chaque négociation ouverte, un prix facultatif par article (il ferme la
   // négociation de cet article, même plus cher que le dernier payé : jamais refusé pour cela). L'identifiant d'appel est fait par la BASE. Une personne seulement, jamais n8n.
   // Ni note ni prix : refus 400 avant la base. Réponse en LISTE BLANCHE (reponseAppel).
@@ -526,6 +547,11 @@ export const NOTE_MAX = 20_000;
  *  La base refait le contrôle (champs permis, longueurs). */
 const champsPermis = (v) => objetSimple(v) && Object.keys(v).length >= 1 && Object.keys(v).length <= 5
   && Object.entries(v).every(([k, x]) => /^[a-z][a-z_]{0,39}$/.test(k) && (k === 'essai' ? typeof x === 'boolean' : (x === null || (typeof x === 'string' && x.length <= 300))));
+/** 078 : `champs` de modifier_contact_fournisseur : un objet simple, 1 à 4 clés parmi nom, telephone, email (texte de 300 caractères au plus, ou null) et principal (true
+ *  seulement : on désigne un autre principal, on ne retire pas le principal). La base refait le contrôle (formats, doublons). */
+const CHAMPS_CONTACT = Object.freeze(['nom', 'telephone', 'email', 'principal']);
+const champsContactPermis = (v) => objetSimple(v) && Object.keys(v).length >= 1 && Object.keys(v).length <= 4
+  && Object.entries(v).every(([k, x]) => CHAMPS_CONTACT.includes(k) && (k === 'principal' ? x === true : (x === null || (typeof x === 'string' && x.length <= 300))));
 /** A41 : la demande touche-t-elle la case « fournisseur d'essai » ? */
 const toucheEssai = (action, d) => action === 'modifier_fournisseur' && objetSimple(d.champs) && Object.hasOwn(d.champs, 'essai');
 /** `champs` de modifier_chantier (A1) : un objet simple, 1 à 10 clés, valeurs texte (500 caractères au plus), nombre fini, booléen ou null. La base dit quels champs sont permis. */
@@ -552,6 +578,7 @@ const valeurPermise = (sorte, v) => {
   if (sorte === 'court') return typeof v === 'string' && v.trim().length >= 1 && v.length <= 200;
   if (sorte === 'court?') return v === undefined || v === null || (typeof v === 'string' && v.length <= 200);
   if (sorte === 'champs') return champsPermis(v);
+  if (sorte === 'champs_contact') return champsContactPermis(v); // 078
   if (sorte === 'texte?') return v === undefined || v === null || valeurPermise('texte', v);
   if (sorte === 'adresse?') return v === undefined || v === null || (typeof v === 'string' && v.length <= 300);
   if (sorte === 'nombre?') return v === undefined || v === null || (typeof v === 'number' && Number.isFinite(v));
@@ -605,6 +632,7 @@ export const ACTIONS_ACHATSBASE_A_BLANC = Object.freeze([
   'decider_hausse', 'noter_resultat_decision', 'mettre_a_negocier_ligne', 'noter_contact_decision', 'noter_suivi_decision', 'contester_prix_ligne',
   'noter_resultat_contestation', 'accepter_prix_ligne', 'regler_periode_achats', 'regler_lecture_factures_moteur',
   'corriger_champ', 'corriger_ligne', 'ajouter_ligne', 'revenir_valeur_lue', 'lignes_semblables',
+  'ajouter_contact_fournisseur', 'modifier_contact_fournisseur', 'retirer_contact_fournisseur', 'remettre_contact_fournisseur', // 078
   'noter_appel_fournisseur', 'noter_contacts_groupes', 'annuler_contacts_groupes', // 079 (N2)
 ]);
 /** Refusées à blanc : l'annuaire officiel est un service EXTÉRIEUR, sans base (rien à annuler, et un essai ne doit rien envoyer dehors). */
@@ -625,6 +653,24 @@ export const DETAILS_REFUS = Object.freeze({
   ...MESSAGES_CREATION,
   ...MESSAGES_TEST, // A64 (036)
   ...MESSAGES_CORRECTION, // 074 et 075 (M16) ; facture_introuvable : déjà là
+});
+/** 078 : les refus des fonctions des contacts d'un fournisseur, en français (aucun code montré). */
+export const MESSAGES_CONTACTS = Object.freeze({
+  qui_obligatoire: [403, MESSAGE_PERSONNE],
+  fournisseur_introuvable: [404, 'Ce fournisseur n’existe pas (ou plus) : recharge la page.'],
+  contact_vide: [400, 'Donne au moins un nom, un téléphone ou un e-mail.'],
+  email_invalide: [400, 'Cette adresse e-mail n’est pas valide.'],
+  telephone_invalide: [400, 'Ce numéro de téléphone n’est pas valide : seulement des chiffres, des espaces et + . - ( ).'],
+  texte_trop_long: [400, 'Le nom est trop long (200 caractères au plus).'],
+  trop_de_contacts: [409, 'Ce fournisseur a déjà 10 contacts : retire-en un avant d’en ajouter un autre.'],
+  contact_en_double: [409, 'Ce fournisseur a déjà un contact avec cet e-mail ou ce téléphone.'],
+  contact_introuvable: [404, 'Ce contact n’existe pas (ou plus) : recharge la page.'],
+  champ_inconnu: [400, 'Seuls le nom, le téléphone, l’e-mail et « principal » d’un contact se modifient.'],
+  champs_invalides: [400, 'Le nom, le téléphone et l’e-mail d’un contact sont des textes.'],
+  contact_retire: [409, 'Ce contact a été retiré : remets-le d’abord.'],
+  principal_obligatoire: [409, 'Il faut un contact principal : choisis un autre contact comme principal.'],
+  contact_par_bouton: [409, 'Un contact se saisit sur la fiche du fournisseur.'],
+  cle_metier_figee: [409, 'Un contact ne change pas de fournisseur.'],
 });
 /** Refus propres à une action (même code, autre phrase) : un fournisseur sans SIREN ne veut pas dire la même chose pour un IBAN et pour une agence. */
 const DETAILS_PAR_ACTION = Object.freeze({
@@ -770,6 +816,11 @@ const DETAILS_PAR_ACTION = Object.freeze({
     moteur_inconnu: [400, MESSAGE_MOTEUR_INCONNU],
     reglage_par_ecran: [403, MESSAGE_REGLAGE_PAR_ECRAN],
   }),
+  // 078 : les contacts d'un fournisseur (une phrase pour chaque refus de la base).
+  ajouter_contact_fournisseur: MESSAGES_CONTACTS,
+  modifier_contact_fournisseur: MESSAGES_CONTACTS,
+  retirer_contact_fournisseur: MESSAGES_CONTACTS,
+  remettre_contact_fournisseur: MESSAGES_CONTACTS,
 });
 
 /** A48 et A49 : les états d'un IBAN que la base rend (028, etat_iban_saisi) ; toute autre valeur n'est pas rendue. */

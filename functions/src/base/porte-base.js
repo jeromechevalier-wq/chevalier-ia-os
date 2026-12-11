@@ -140,6 +140,8 @@ export const LECTURES_NAVIGATEUR = Object.freeze([
   // le SIREN et le SIRET affichés avec le nombre de corrections, et les corrections de lignes en vigueur (le lot à annuler : écran seulement).
   // Ouvertes AVANT l'écran qui les lira. La table lignes_facture_corrigees n'est jamais lue en direct.
   'lignes_facture_detail', 'v_corrections_facture', 'v_corrections_du_mois', 'v_factures_doublons_possibles', 'v_factures_corrections_etat', 'v_lignes_corrections_en_vigueur',
+  // 078 (fiche fournisseur, N1) : les contacts actifs d'un fournisseur, principal d'abord. Ouverte AVANT l'écran qui la lira (N3). La table contacts_fournisseur n'est jamais lue en direct.
+  'v_contacts_fournisseur',
 ]);
 /**
  * Tables que l'ASSISTANT (serveur MCP d'une maison) peut lire : sous-ensemble strict de LECTURES_NAVIGATEUR (verrouillé par un test). Jamais : tickets, favoris, journal.
@@ -172,7 +174,9 @@ export const LECTURES_ASSISTANT = Object.freeze(['factures', 'chantiers', 'etabl
   // 056 (Courrier, PR 3) : les pièces et leur proposition (lister_courrier, lire_courrier) et les règles avec leur bilan (lire_regles_courrier). Jamais une table courrier_*.
   'v_courrier', 'v_courrier_regles_etat', 'v_journal_negociation',
   // 074 et 075 (M16) : lire_facture_achat (valeurs corrigées, valeurs lues, SIREN affiché), le repère « corrigée » de lister_factures_achat et lire_corrections_achat.
-  'lignes_facture_detail', 'v_corrections_facture', 'v_corrections_du_mois', 'v_factures_doublons_possibles', 'v_factures_corrections_etat']);
+  'lignes_facture_detail', 'v_corrections_facture', 'v_corrections_du_mois', 'v_factures_doublons_possibles', 'v_factures_corrections_etat',
+  // 078 : les contacts d'un fournisseur (lister_contacts_fournisseur_achat).
+  'v_contacts_fournisseur']);
 /** La seule fonction de la base que l'assistant appelle : un ticket neuf à usage unique pour UN appel à n8n (toute écriture passe par n8n). */
 export const RPC_ASSISTANT = Object.freeze(['demander_ticket_n8n']);
 /** Fonctions d'installation de la base : jamais par la porte, même pour n8n. */
@@ -201,8 +205,9 @@ export const RPC_INTERDITES_N8N = Object.freeze(['poser_socle', 'poser_reflet', 
   'lister_preferences_personnes', 'enregistrer_preference_personne', 'retirer_preference_personne',
   'regler_periode_achats', // 044 : la période des Achats, réglée depuis l'écran seulement (la base refait le contrôle : app.par_ou = 'ecran')
   'corriger_champ', 'corriger_ligne', 'ajouter_ligne', 'revenir_valeur_lue', 'lignes_semblables', // 074 et 075 (M16) : corriger ce qui a été lu, une personne seulement
-  'noter_appel_fournisseur', 'noter_contacts_groupes', 'annuler_contacts_groupes', // 079 (N2) : noter un appel, « message copié », « Annuler » un contact : gestes d'une personne
-  'regler_lecture_factures_moteur']); // 058 : le moteur de lecture des factures, réglé par Jérôme seul depuis l'écran (le serveur contrôle l'identité)
+  'regler_lecture_factures_moteur', // 058 : le moteur de lecture des factures, réglé par Jérôme seul depuis l'écran (le serveur contrôle l'identité)
+  'ajouter_contact_fournisseur', 'modifier_contact_fournisseur', 'retirer_contact_fournisseur', 'remettre_contact_fournisseur', // 078 : les contacts d'un fournisseur, gestes d'une personne
+  'noter_appel_fournisseur', 'noter_contacts_groupes', 'annuler_contacts_groupes']); // 079 (N2) : noter un appel, « message copié », « Annuler » un contact : gestes d'une personne
 /**
  * A1 (29/11/2026) : la voie de n8n FERMÉE. La marque est une fonction de la base (porte_n8n_fermee, créée par fermer_voie_n8n() de 023, retirée par
  * rouvrir_voie_n8n()) : la porte la voit dans le catalogue du rôle de n8n (cache de 5 minutes au plus). Avec la marque, n8n n'a plus que ces listes FERMÉES.
