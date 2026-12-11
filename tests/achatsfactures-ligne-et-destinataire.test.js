@@ -6,7 +6,7 @@ import { avertissements, ecartDeLigne } from '../js/modules/achatsfactures/corre
 import { controleDestinataire, nomEssentiel } from '../js/modules/achatsfactures/controles.js';
 import { memeNom } from '../functions/src/base/lecture-factures/moteur.js';
 
-const L = (o) => ({ id: `l${o.position}`, position: 1, quantite: 1, prix_unitaire_ht: 100, remise_pct: null, montant_ht: 100, ...o });
+const L = (o) => ({ id: `l${o.position}`, position: 1, quantite: 1, prix_unitaire_ht: 100, remise_pct: null, montant_ht: 100, champs_corriges: ['ligne_prix_unitaire_ht'], ...o });
 const corrigee = { nb_corrections_en_vigueur: 1 };
 const sansCorrection = { nb_corrections_en_vigueur: 0 };
 const texteDe = (liste) => liste.filter((a) => a.code.startsWith('ligne_qte_prix_ecart')).map((a) => a.texte.replace(/\s/g, ' '));
@@ -29,12 +29,18 @@ describe('1 : quantité × prix unitaire ≠ total de la ligne', () => {
     assert.equal(ecartDeLigne(L({ quantite: -1, prix_unitaire_ht: 100, montant_ht: -100 })), null);
     assert.equal(ecartDeLigne(L({ quantite: 1, prix_unitaire_ht: 100, montant_ht: -100 })), null);
   });
+  test('1c2 : tolérance = max(0,02 €, |quantité| × 0,005 €) : un prix imprimé arrondi n’est pas une erreur', () => {
+    assert.equal(ecartDeLigne(L({ quantite: 1250, prix_unitaire_ht: 0.37, montant_ht: 460.25 })), null); // écart 2,25 € ≤ 6,25 €
+    assert.equal(ecartDeLigne(L({ quantite: -1250, prix_unitaire_ht: 0.37, montant_ht: -460.25 })), null);
+    assert.ok(ecartDeLigne(L({ quantite: 1250, prix_unitaire_ht: 0.37, montant_ht: 455 }))); // écart 7,50 € > 6,25 €
+    assert.ok(ecartDeLigne(L({ quantite: 2, prix_unitaire_ht: 100, montant_ht: 199.97 }))); // 2 unités : la tolérance reste 0,02 €
+  });
   test('1d : rien si une valeur manque, ni pour une ligne ignorée', () => {
     for (const o of [{ quantite: null }, { prix_unitaire_ht: null }, { montant_ht: null }, { quantite: '' }, { ligne_vide: true, montant_ht: 5 }]) {
       assert.equal(ecartDeLigne(L({ montant_ht: 50, ...o })), null, JSON.stringify(o));
     }
   });
-  test('1e : seulement si la facture a été corrigée ; jamais bloquant (un avertissement parmi les autres), dans l’ordre des lignes', () => {
+  test('1e : seulement si la facture a été corrigée, et sur les lignes touchées à la main ; jamais bloquant (un avertissement parmi les autres), dans l’ordre des lignes', () => {
     const lignes = [L({ position: 3, prix_unitaire_ht: 10, montant_ht: 20 }), L({ position: 1, prix_unitaire_ht: 121, montant_ht: 120 }), L({ position: 2 })];
     const f = { montant_ht: 100, montant_tva: 20, montant_ttc: 120 };
     assert.deepEqual(texteDe(avertissements({ f, fiche: sansCorrection, lignes })), []);
@@ -44,6 +50,12 @@ describe('1 : quantité × prix unitaire ≠ total de la ligne', () => {
     assert.match(t[1], /^Ligne 3 : 1 × 10,00 € font 10,00 €, mais le total de la ligne est 20,00 €\.$/);
     // Une correction tout juste faite (codes de la réponse) compte aussi comme « corrigée ».
     assert.equal(texteDe(avertissements({ f, fiche: sansCorrection, codes: ['hausses_et_suivi_recalcules'], lignes })).length, 2);
+    // Seulement les lignes corrigées ou ajoutées à la main : une ligne lue telle quelle n'est jamais signalée.
+    const lues = [L({ position: 1, prix_unitaire_ht: 121, montant_ht: 120, champs_corriges: [] }), L({ position: 2, prix_unitaire_ht: 10, montant_ht: 20, champs_corriges: null }),
+      L({ position: 3, prix_unitaire_ht: 10, montant_ht: 20, champs_corriges: [], ajoutee_a_la_main: true })];
+    const t2 = texteDe(avertissements({ f, fiche: corrigee, lignes: lues }));
+    assert.equal(t2.length, 1);
+    assert.match(t2[0], /^Ligne 3 :/);
     // Sans lignes : rien ne casse.
     assert.deepEqual(texteDe(avertissements({ f, fiche: corrigee })), []);
   });

@@ -151,7 +151,8 @@ export const PHRASE_SIREN_INVALIDE = 'Ce numéro ne passe pas le contrôle : la 
 export const PHRASE_DOUBLON = 'Une facture de ce fournisseur porte déjà ce numéro.';
 
 /**
- * Une ligne dont quantité × prix unitaire ne fait pas son total HT (2 centimes de tolérance), ou null. Rien si une des trois valeurs manque, ni pour une ligne ignorée.
+ * Une ligne dont quantité × prix unitaire ne fait pas son total HT, ou null. Tolérance : 2 centimes, ou un demi-centime par unité si c'est plus
+ * (prix imprimé arrondi : 1 250 × 0,37 € pour 460,25 € n'est pas une erreur). Rien si une des trois valeurs manque, ni pour une ligne ignorée.
  * Le prix rangé est d'ordinaire le prix NET (après remise : lecture, Factur-X) ; une correction à la main peut y mettre le prix brut avec la remise à côté.
  * Les deux lectures sont donc acceptées (q × p, et q × p moins la remise) : on ne prévient que si AUCUNE ne fait le total. Signes ignorés (retours, avoirs).
  */
@@ -162,7 +163,8 @@ export function ecartDeLigne(l) {
   const remise = !vide(l.remise_pct) && Number(l.remise_pct) > 0 && Number(l.remise_pct) <= 100 ? Number(l.remise_pct) : 0;
   const brut = q * p;
   const net = brut * (1 - remise / 100);
-  const proche = (v) => Math.abs(Math.round(Math.abs(v) * 100) - Math.round(Math.abs(total) * 100)) <= 2;
+  const tolerance = Math.max(2, Math.abs(q) * 0.5); // en centimes : max(0,02 €, |quantité| × 0,005 €)
+  const proche = (v) => Math.abs(Math.round(Math.abs(v) * 100) - Math.round(Math.abs(total) * 100)) <= tolerance;
   if (proche(brut) || (remise && proche(net))) return null;
   const quoi = `${nombreFr(q)} × ${euros(p)}${remise ? ` moins ${nombreFr(remise)} % de remise` : ''}`;
   return { position: l.position ?? null, texte: `Ligne ${l.position ?? '?'} : ${quoi} font ${euros(Math.round(net * 100) / 100)}, mais le total de la ligne est ${euros(total)}.` };
@@ -170,7 +172,7 @@ export function ecartDeLigne(l) {
 
 /**
  * Les avertissements à montrer : ceux qui se voient dans les données (ils restent après un rechargement), plus ceux de la réponse de la dernière écriture.
- * Somme des lignes, HT + TVA et quantité × prix de chaque ligne : seulement si la facture a été corrigée (sinon « Nos contrôles » le disent déjà).
+ * Somme des lignes, HT + TVA et quantité × prix de chaque ligne corrigée ou ajoutée à la main : seulement si la facture a été corrigée (sinon « Nos contrôles » le disent déjà).
  * Rend [{ code, texte, autre? }].
  */
 export function avertissements({ f, fiche = null, doublons = [], codes = [], autreFacture = null, lignes = [] }) {
@@ -187,7 +189,9 @@ export function avertissements({ f, fiche = null, doublons = [], codes = [], aut
     if (Math.abs(ht + tva - ttc) > 2) liste.push({ code: 'ht_tva_ttc_ecart', texte: `Le total HT plus la TVA font ${euros((ht + tva) / 100)} et le total TTC est ${euros(ttc / 100)}.` });
   } else if (codes.includes('ht_tva_ttc_ecart')) liste.push({ code: 'ht_tva_ttc_ecart', texte: 'Le total HT plus la TVA ne fait pas le total TTC.' });
   if (corrigee) {
-    for (const l of [...(lignes ?? [])].sort((a, b) => Number(a.position ?? 0) - Number(b.position ?? 0))) {
+    // Seulement les lignes touchées à la main (corrigées ou ajoutées) : une ligne lue telle quelle n'est jamais signalée ici.
+    const touchees = (lignes ?? []).filter((l) => l.ajoutee_a_la_main || (Array.isArray(l.champs_corriges) && l.champs_corriges.length > 0));
+    for (const l of [...touchees].sort((a, b) => Number(a.position ?? 0) - Number(b.position ?? 0))) {
       const e = ecartDeLigne(l);
       if (e) liste.push({ code: `ligne_qte_prix_ecart-${l.position ?? l.id}`, texte: e.texte });
     }
