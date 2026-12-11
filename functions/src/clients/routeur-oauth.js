@@ -3,8 +3,8 @@
 //   GET  /.well-known/oauth-protected-resource/mcp/<client>    à qui s'adresser pour se connecter (identique pour tout identifiant bien formé : ne dit rien du client)
 //   GET  /.well-known/oauth-authorization-server/mcp/<client>  adresses des routes ci-dessous (« serveur d'autorisation » propre au client)
 //   POST /oauth/<client>/register                              enregistrement de l'assistant (sans stockage)
-//   GET  /oauth/<client>/authorize                             connexion Google + consentement, aux couleurs du client
-//   POST /oauth/<client>/approve                               appelé par cette page, avec le jeton d'identité Google
+//   GET  /oauth/<client>/authorize                             connexion (Google ; Microsoft si allumé) + consentement, aux couleurs du client
+//   POST /oauth/<client>/approve                               appelé par cette page, avec le jeton d'identité
 //   POST /oauth/<client>/token                                 échange du code, renouvellement
 // Refus neutre : client inconnu, désactivé, module « mcp » éteint, compte d'un autre espace -> mêmes réponses (aucun détail sur ce qui existe).
 import { randomBytes } from 'node:crypto';
@@ -18,6 +18,7 @@ import { ESPACE_JEROME } from '../coeur/n8n-sortie.js';
 import { pageAutorisationClient } from './page.js';
 import { MESSAGE_REFUS_ESPACE } from '../../partage/marque.js';
 import { emailNormalise } from '../../partage/membres.js';
+import { autreMoyenAllume, fournisseurAccepte, moyensAllumes } from '../../partage/connexion-moyens.js';
 
 const optionsDemande = () => Object.freeze({ redirectionAutorisee, origine: emetteurPlateforme(), messageRedirection: "Adresse de retour non autorisée : seuls Claude, Claude Code et ChatGPT peuvent se connecter." });
 const MESSAGE_INDISPONIBLE = "Ce lien de connexion n'est pas disponible.";
@@ -29,10 +30,12 @@ const motifs = [
 
 /**
  * `verifierIdToken(jeton)` : { email, emailVerifie, fournisseur } ou lève ; `espaces` : creerEspaces() ; les deux sont injectés (testables).
+ * `lireMoyens()` : moyens de connexion allumés (js/os/connexion-moyens.js). Sur la plateforme des clients il n'y a PAS d'interrupteur : Google seul ; seuls les essais l'injectent.
  * `traiter(req, res, infos)` rend true si la requête était une route OAuth (réponse envoyée), false sinon.
  * `verifierAcces(bearer, client)` : { jeton, acteur, profil, client, role, actifs, actif } si le jeton d'accès est valable POUR CE CLIENT, sinon null.
  */
-export function creerRouteurOauthClients({ donnees, verifierIdToken, espaces, maintenant = () => Date.now(), limitePostParMinute = 60, horlogeLimite = () => Date.now() }) {
+export function creerRouteurOauthClients({ donnees, verifierIdToken, espaces, maintenant = () => Date.now(), limitePostParMinute = 60, horlogeLimite = () => Date.now(), lireMoyens = async () => [] }) {
+  const moyensActuels = async () => moyensAllumes(await lireMoyens().catch(() => undefined));
   const autoriseEcriture = creerFenetre({ max: limitePostParMinute, ms: 60_000, maintenant: horlogeLimite });
 
   /** Qui a le droit d'ouvrir une connexion à ce client, et avec quel profil : relu à chaque échange, renouvellement et appel. */
@@ -55,16 +58,17 @@ export function creerRouteurOauthClients({ donnees, verifierIdToken, espaces, ma
     if (!demande) { infos.code = 'oauth_demande'; return repondre(res, 400, { error: 'invalid_request', message: erreur }); }
     if (corps.decision === 'deny') { infos.code = 'oauth_refus'; return repondre(res, 200, { redirect: adresseRetour(demande, { error: 'access_denied' }) }); }
     if (corps.decision !== 'allow') { infos.code = 'oauth_demande'; return repondre(res, 400, { error: 'invalid_request' }); }
+    const moyens = await moyensActuels();
     let identite;
     try {
       identite = await verifierIdToken(texte(corps.id_token) ?? '');
     } catch {
       infos.code = 'oauth_identite';
-      return repondre(res, 401, { error: 'identite_refusee', message: 'Connexion Google non reconnue. Reconnecte-toi.' });
+      return repondre(res, 401, { error: 'identite_refusee', message: autreMoyenAllume(moyens) ? 'Connexion non reconnue. Reconnecte-toi.' : 'Connexion Google non reconnue. Reconnecte-toi.' });
     }
-    // Un seul refus pour tout : compte non vérifié, pas Google, client inconnu ou désactivé, module éteint, compte d'un autre espace.
+    // Un seul refus pour tout : compte non vérifié, moyen de connexion non accepté, client inconnu ou désactivé, module éteint, compte d'un autre espace.
     const email = typeof identite?.email === 'string' ? identite.email.toLowerCase() : '';
-    const permis = identite?.emailVerifie === true && identite.fournisseur === 'google.com' && email && (await controle(client)(email, null));
+    const permis = identite?.emailVerifie === true && fournisseurAccepte(identite.fournisseur, moyens) && email && (await controle(client)(email, null));
     if (!permis) {
       infos.code = 'oauth_compte_refuse';
       return repondre(res, 403, { error: 'compte_non_autorise', message: MESSAGE_REFUS_ESPACE });
@@ -123,8 +127,9 @@ export function creerRouteurOauthClients({ donnees, verifierIdToken, espaces, ma
     const { demande, erreur } = validerDemande(Object.fromEntries(new URL(req.url || '/', 'http://local').searchParams), optionsDemande());
     const espace = demande ? await espaces.charger(client) : null;
     infos.code = espace ? 'oauth_page' : 'oauth_demande';
+    const html = espace ? pageAutorisationClient(demande, espace, { moyens: await moyensActuels() }) : pageErreur(demande ? MESSAGE_INDISPONIBLE : erreur);
     res.writeHead(espace ? 200 : 400, ENTETES_PAGE);
-    res.end(espace ? pageAutorisationClient(demande, espace) : pageErreur(demande ? MESSAGE_INDISPONIBLE : erreur));
+    res.end(html);
   }
 
   return {

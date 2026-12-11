@@ -1,11 +1,16 @@
-// Page d'autorisation OAuth (GET /oauth/authorize) : connexion Google (la même que l'appli, via Firebase Auth), puis écran de consentement.
-// Le serveur ne fait confiance qu'à ce qu'il revérifie (POST /oauth/approve : jeton d'identité Google contrôlé, compte autorisé, demande revalidée).
+// Page d'autorisation OAuth (GET /oauth/authorize) : connexion (la même que l'appli, via Firebase Auth), puis écran de consentement.
+// Le serveur ne fait confiance qu'à ce qu'il revérifie (POST /oauth/approve : jeton d'identité contrôlé, moyen de connexion accepté, compte autorisé, demande revalidée).
+// Google toujours ; bouton Microsoft si allumé. Avec le lien par e-mail allumé, la page ne fait qu'EXPLIQUER : elle ne demande aucune adresse et n'envoie AUCUN lien
+// (sinon un attaquant ferait envoyer à sa victime un vrai e-mail qui l'amènerait à autoriser la session de l'attaquant) ; elle réutilise la session ouverte dans l'appli.
 // Rien de ce que contient la page n'est un secret. La configuration Firebase du navigateur n'est plus écrite ici (chantier 0, 25/11/2026) : la page la lit à l'adresse
 // réservée de Firebase Hosting, /__/firebase/init.json, sur le site même qui la sert (le CRM de Jérôme ou la plateforme), et force authDomain = <projet>.web.app
 // (comme l'appli : init.json donne <projet>.firebaseapp.com).
 
 import { redirectionBoucleLocale } from './boucle-locale.js';
+import { autreMoyenAllume } from '../../partage/connexion-moyens.js';
 const FIREBASE = 'https://www.gstatic.com/firebasejs/12.19.0';
+export const AIDE_LIEN_EMAIL = 'Pas de compte Google ou Microsoft ? Connecte-toi d’abord à l’application dans ce navigateur avec le lien reçu par e-mail, puis relance la connexion depuis ton assistant.';
+const AUTRE_MOYEN = 'Cette adresse a déjà un accès par un autre moyen de connexion. Utilise le même moyen que la première fois.';
 /** Adresse réservée de Firebase Hosting qui donne la configuration web du projet du site. */
 export const ADRESSE_CONFIG_HEBERGEMENT = '/__/firebase/init.json';
 
@@ -45,8 +50,8 @@ export function pageErreur(message) {
 
 /** `demande` : { client_id, redirect_uri, code_challenge, state?, resource? }, déjà validée par le serveur. */
 /**
- * `options` (MCP des clients, clients/page.js) : { titre, titreOnglet, droits (HTML déjà sûr), pied (texte), urlApprouver, styleEnPlus, entete (HTML déjà sûr) }.
- * Sans options : la page de Jérôme, inchangée.
+ * `options` (MCP des clients, clients/page.js) : { titre, titreOnglet, droits (HTML déjà sûr), pied (texte), urlApprouver, styleEnPlus, entete (HTML déjà sûr), moyens }.
+ * Sans options : la page de Jérôme, inchangée (Google seul).
  */
 export function pageAutorisation(demande, options = {}) {
   const {
@@ -58,7 +63,15 @@ export function pageAutorisation(demande, options = {}) {
     urlApprouver = '/oauth/approve',
     styleEnPlus = '',
     entete = '',
+    moyens,
   } = options;
+  const microsoft = moyens?.microsoft === true;
+  const neutre = autreMoyenAllume(moyens);
+  const echecConnexion = neutre ? 'La connexion a échoué. Réessaie.' : 'La connexion Google a échoué. Réessaie.';
+  // Compte Microsoft à l'adresse non prouvée (domaine d'entreprise) : déconnexion et explication ; jamais d'e-mail de vérification.
+  const refusMicrosoft = moyens?.lienEmail === true
+    ? 'Pour des raisons de sécurité, connecte-toi d’abord à l’application dans ce navigateur avec le lien reçu par e-mail, puis relance la connexion depuis ton assistant.'
+    : "Ce compte n'est pas autorisé.";
   // Boucle locale (Claude Code sur l'ordinateur) : le code part vers un programme de CET ordinateur. Cet avertissement est la protection principale
   // (n'importe quel programme de l'ordinateur peut lancer la demande) : il est toujours affiché, quelle que soit la page appelante, et en texte échappé.
   const local = redirectionBoucleLocale(demande?.redirect_uri);
@@ -69,8 +82,10 @@ export function pageAutorisation(demande, options = {}) {
 <h1>${echapper(titre)}</h1>
 ${avertissementLocal}
 <div id="etat-connexion" hidden>
-  <p>Pour continuer, connecte-toi avec ton compte Google.</p>
-  <button type="button" class="principal" id="se-connecter">Se connecter avec Google</button>
+  <p>Pour continuer, connecte-toi${neutre ? '' : ' avec ton compte Google'}.</p>
+  <button type="button" class="principal" id="se-connecter">Se connecter avec Google</button>${microsoft ? `
+  <button type="button" id="se-connecter-microsoft">Se connecter avec Microsoft</button>` : ''}${moyens?.lienEmail === true ? `
+  <p class="discret" id="aide-lien">${echapper(AIDE_LIEN_EMAIL)}</p>` : ''}
 </div>
 <div id="etat-consentement" hidden>
   <p>Connecté en tant que <strong id="compte"></strong>.</p>
@@ -89,7 +104,7 @@ ${avertissementLocal}
 <script type="application/json" id="demande">${jsonSur(demande)}</script>
 <script type="module">
 import { initializeApp } from '${FIREBASE}/firebase-app.js';
-import { getAuth, GoogleAuthProvider, signInWithPopup, signInWithRedirect, getRedirectResult, onAuthStateChanged, signOut } from '${FIREBASE}/firebase-auth.js';
+import { getAuth, GoogleAuthProvider, ${microsoft ? 'OAuthProvider, ' : ''}signInWithPopup, signInWithRedirect, getRedirectResult, onAuthStateChanged, signOut } from '${FIREBASE}/firebase-auth.js';
 const lire = (id) => JSON.parse(document.getElementById(id).textContent);
 const demande = lire('demande');
 const $ = (id) => document.getElementById(id);
@@ -130,24 +145,32 @@ async function envoyer(decision) {
   for (const id of ['autoriser', 'refuser', 'changer']) $(id).disabled = false;
 }
 
-$('se-connecter').addEventListener('click', async () => {
+const echec = (e) => dire(${neutre ? `e && e.code === 'auth/account-exists-with-different-credential' ? ${jsonSur(AUTRE_MOYEN)} : ` : ''}${jsonSur(echecConnexion)});
+async function connecter(choisi) {
   dire('');
   try {
-    if (mobile()) await signInWithRedirect(auth, fournisseur());
-    else await signInWithPopup(auth, fournisseur());
+    if (mobile()) await signInWithRedirect(auth, choisi());
+    else await signInWithPopup(auth, choisi());
   } catch (e) {
-    if (e && (e.code === 'auth/popup-blocked' || e.code === 'auth/operation-not-supported-in-this-environment')) { await signInWithRedirect(auth, fournisseur()); return; }
-    if (!e || (e.code !== 'auth/popup-closed-by-user' && e.code !== 'auth/cancelled-popup-request')) dire('La connexion Google a échoué. Réessaie.');
+    if (e && (e.code === 'auth/popup-blocked' || e.code === 'auth/operation-not-supported-in-this-environment')) { await signInWithRedirect(auth, choisi()); return; }
+    if (!e || (e.code !== 'auth/popup-closed-by-user' && e.code !== 'auth/cancelled-popup-request')) echec(e);
   }
-});
+}
+$('se-connecter').addEventListener('click', () => connecter(fournisseur));${microsoft ? `
+const microsoft = () => { const p = new OAuthProvider('microsoft.com'); p.setCustomParameters({ prompt: 'select_account' }); return p; };
+$('se-connecter-microsoft').addEventListener('click', () => connecter(microsoft));` : ''}
 $('autoriser').addEventListener('click', () => envoyer('allow'));
 $('refuser').addEventListener('click', () => envoyer('deny'));
 $('changer').addEventListener('click', async () => { await signOut(auth); });
-onAuthStateChanged(auth, (u) => {
+onAuthStateChanged(auth, ${microsoft ? 'async ' : ''}(u) => {${microsoft ? `
+  if (u && !u.emailVerified) {
+    const session = await u.getIdTokenResult().catch(() => null);
+    if (session && session.signInProvider === 'microsoft.com') { dire(${jsonSur(refusMicrosoft)}); await signOut(auth); return; }
+  }` : ''}
   utilisateur = u;
   if (u) { $('compte').textContent = u.email || ''; montrer('consentement'); } else montrer('connexion');
 });
-getRedirectResult(auth).catch(() => dire('La connexion Google a échoué. Réessaie.'));
+getRedirectResult(auth).catch(echec);
 </script>`;
-  return enveloppe(titreOnglet, corps, styleEnPlus);
+  return enveloppe(titreOnglet, corps, moyens?.lienEmail === true ? `${styleEnPlus}#aide-lien{margin-top:12px}` : styleEnPlus);
 }
