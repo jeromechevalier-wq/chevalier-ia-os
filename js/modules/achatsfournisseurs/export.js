@@ -2,8 +2,9 @@
 import { h, icone, toast } from '../../os/ui.js';
 import { dateJourFichier, fournisseursDepuis, lignesIban } from './logique.js';
 import { periodeAchats } from '../achatscommun/periode.js';
-import { fournisseursCsv, nomFichierFournisseurs, comptesCsv, TEXTE_RIEN_A_EXPORTER } from './csv.js';
-import { lireFournisseurs, lireSurcouts, lireFacturesDepense, lireNegociationsFournisseurs, lireDetailsKanban } from './donnees.js';
+import { fournisseursCsv, nomFichierFournisseurs, comptesCsv, construireCsv, TEXTE_RIEN_A_EXPORTER } from './csv.js';
+import { lireFournisseurs, lireSurcouts, lireFacturesDepense, lireNegociationsFournisseurs, lireDetailsKanban, lireDetailNegociations } from './donnees.js';
+import { fichierNegociationsDetail } from '../achatscommun/negociations-lignes.js';
 import { totauxDepenses, valeurTotal } from './logique.js';
 import { hausseFournisseur, exportHausse } from '../achatscommun/hausse-an.js';
 import { TEXTES_AVOIR, lireAvoirsListe, avoirDeListe } from '../achatscommun/negociation-fournisseur-avoir.js';
@@ -23,6 +24,24 @@ export function exporterLignes(lignes, surcouts = null, totaux = null, negociati
   if (!lignes.length) return false;
   telechargerCsv(nomFichierFournisseurs(dateJourFichier()), fournisseursCsv(lignes, surcouts, totaux, negociations));
   return true;
+}
+
+/**
+ * N4 (D2) : « Exporter le détail par article » : une ligne par article en négociation, TOUTES les colonnes de l'ancien export + « Sans nouvelles depuis (jours) ». `joursDe(ligne)` : l'inactivité
+ * de l'écran pour cette ligne (ou null). Renvoie true si le fichier est parti ; ne lève jamais (un échec de lecture est dit dans un message).
+ */
+export async function exporterDetailNegociations({ lire = lireDetailNegociations, joursDe = () => null } = {}) {
+  try {
+    const { negociations, lettres } = await lire();
+    if (!negociations.length) { toast(TEXTE_RIEN_A_EXPORTER); return false; }
+    const fichier = fichierNegociationsDetail(negociations, lettres, dateJourFichier(), joursDe);
+    telechargerCsv(`fournisseurs-${fichier.nom}-${dateJourFichier()}.csv`, construireCsv(fichier.entetes, fichier.lignes));
+    return true;
+  } catch (e) {
+    console.warn('Export du détail des négociations impossible', e?.code ?? e?.message);
+    toast('Export impossible : vérifie ta connexion à la base, puis réessaie.', { type: 'erreur' });
+    return false;
+  }
 }
 
 /** Lit tous les fournisseurs et fabrique le fichier de sauvegarde, sans le télécharger : { nom, contenu, message, nombre }. Lève l'erreur de lecture.
