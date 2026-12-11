@@ -172,6 +172,25 @@ export function sirenDe(x) {
   return candidat && luhnValide(candidat) ? candidat : null;
 }
 
+/**
+ * M16 : LA seule aide « SIREN / SIRET affiché » (corrigé à la main, sinon lu). `etat` : la ligne de la vue v_factures_corrections_etat de cette facture
+ * (absente : base sans la correction à la main, ou rien de corrigé : la facture est rendue telle quelle). Corrigé : la lecture brute ne compte plus, ni pour
+ * le SIREN ni pour le SIRET (une correction de 9 chiffres laisse le SIRET vide). Un numéro différent du numéro lu retire aussi la réponse de l'annuaire :
+ * elle parlait de l'ancien (le contrôle dit alors « Non contrôlé : annuaire indisponible »).
+ */
+export function avecSirenAffiche(f, etat) {
+  if (!f || !etat?.siren_saisi_a_la_main) return f;
+  const siren = etat.fournisseur_siren_affiche ?? null;
+  const siret = etat.fournisseur_siret_affiche ?? null;
+  const chiffres = (v) => String(v ?? '').replace(/\D/g, '');
+  const lu = f.extraction?.fournisseur;
+  const siretLu = chiffres(lu?.siret).length === 14 ? chiffres(lu.siret) : '';
+  const sirenLu = siretLu ? siretLu.slice(0, 9) : chiffres(lu?.siren);
+  const extraction = { ...(f.extraction ?? {}), fournisseur: { ...(lu ?? {}), siren, siret } };
+  if (chiffres(siret) !== siretLu || chiffres(siren) !== sirenLu) delete extraction.annuaire;
+  return { ...f, fournisseur_siren: siren, extraction };
+}
+
 /** Numéro normalisé : chaque groupe de caractères qui n'est ni lettre ni chiffre devient UN tiret, tirets de début et de fin retirés, majuscules ;
  *  zéros de tête retirés seulement si le numéro est entièrement numérique. « A-1 » ≠ « A1 », « 2026-1-12 » ≠ « 2026-11-2 », « 0012 » = « 12 ». null si vide.
  *  Même règle que la base (migration 008). */

@@ -364,7 +364,9 @@ describe('3 ce que chaque voie peut faire', () => {
     }
     // 053 (note de suivi) : v_discussions_suivi est lue par l'écran (a-negocier-donnees.js, PR B) : plus aucune exception, comme les autres vues.
     // Courrier V1 (PR 8 et 9, 03 et 05/12/2026) : l'écran du Courrier et ses Réglages (js/modules/courrier) lisent TOUTES les vues v_courrier* (règles et leur bilan, e-mails sans pièce : PR 9) : plus aucune exemption.
-    for (const nom of LECTURES_NAVIGATEUR) assert.match(texte, new RegExp(`['"]${nom}['"]|\\b${nom}:`), nom);
+    // M16 serveur (11/12/2026, brief point B5) : les vues de la correction à la main sont ouvertes AVANT l'écran qui les lira. La PR « M16 écran » vide cette liste.
+    const ATTENDENT_L_ECRAN = ['lignes_facture_detail', 'v_corrections_facture', 'v_corrections_du_mois', 'v_factures_doublons_possibles', 'v_factures_corrections_etat', 'v_lignes_corrections_en_vigueur'];
+    for (const nom of LECTURES_NAVIGATEUR.filter((n) => !ATTENDENT_L_ECRAN.includes(n))) assert.match(texte, new RegExp(`['"]${nom}['"]|\\b${nom}:`), nom);
   });
   test('CS-8 les deux vues lisibles par l’écran ; l’assistant lit les chiffres, pas les lignes', () => {
     assert.ok(LECTURES_NAVIGATEUR.includes('v_hausses_calcul_surcout'), '047 : les chiffres des deux montants, lus par l’écran');

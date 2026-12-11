@@ -45,7 +45,7 @@ try {
   }
   r = psql('plan', ['-c', 'create role porte_fn login noinherit in role porte, robot_reflets, robot_courrier, robot_lecture']);
   if (r.status) throw new Error(r.stderr);
-  r = psql('plan', ['-c', "select public.preparer_espace('esp-a'); select public.preparer_espace('esp-b'); select public.preparer_espace('esp-c'); select public.preparer_espace('esp-d'); select public.preparer_espace('esp-e'); select public.preparer_espace('esp-f'); select public.preparer_espace('esp-g'); select public.preparer_espace('esp-h'); select public.preparer_espace('esp-i');"]);
+  r = psql('plan', ['-c', "select public.preparer_espace('esp-a'); select public.preparer_espace('esp-b'); select public.preparer_espace('esp-c'); select public.preparer_espace('esp-d'); select public.preparer_espace('esp-e'); select public.preparer_espace('esp-f'); select public.preparer_espace('esp-g'); select public.preparer_espace('esp-h'); select public.preparer_espace('esp-i'); select public.preparer_espace('esp-m');"]);
   if (r.status) throw new Error(r.stderr);
 
   const require = createRequire(path.join(RACINE_DEPOT, 'functions/package.json'));
@@ -652,7 +652,7 @@ try {
   const totalLues = (liste) => liste.reduce((t, x) => t + lecturesDe(x.id), 0);
 
   await verifier('limite du jour : 8 factures partent ensemble, 3 sont lues, les autres n\'ont aucun essai ; un message ; le lendemain la lecture reprend', async () => {
-    remettre(); reserve.clear(); admin("select public.preparer_espace('esp-l')"); espace = 'esp-l';
+    remettre(); reserve.clear(); admin("select public.preparer_espace('esp-lj')"); espace = 'esp-lj';
     try {
       const l = Array.from({ length: 8 }, () => nouveauScan());
       const un = await limite.routine();
@@ -667,25 +667,103 @@ try {
       await limite.executer(ECRAN, { action: 'achats_lancer_lecture_courrier', fiche_id: attend.fiche });
       assert.deepEqual([ia.appels, commencees(attend.id)], [3, 0], 'l\'écran suit la même limite');
       // « Le lendemain » : les lectures commencées et écrites sont vieillies d'un jour.
-      admin("alter table public.factures_lectures_courrier disable trigger user; alter table public.factures_scans disable trigger user; update public.factures_lectures_courrier set le = le - interval '1 day' where espace_id = 'esp-l'; update public.factures_scans set cree_le = cree_le - interval '1 day' where espace_id = 'esp-l'; alter table public.factures_lectures_courrier enable trigger user; alter table public.factures_scans enable trigger user; select 1");
+      admin("alter table public.factures_lectures_courrier disable trigger user; alter table public.factures_scans disable trigger user; update public.factures_lectures_courrier set le = le - interval '1 day' where espace_id = 'esp-lj'; update public.factures_scans set cree_le = cree_le - interval '1 day' where espace_id = 'esp-lj'; alter table public.factures_lectures_courrier enable trigger user; alter table public.factures_scans enable trigger user; select 1");
       await limite.routine();
       assert.deepEqual([ia.appels, totalLues(l)], [6, 6]);
     } finally { espace = 'esp-a'; }
   });
 
   await verifier('429 sur la vraie base : un seul appel, l\'essai rendu est repris avec le même numéro', async () => {
-    remettre(); reserve.clear(); limiteEssai = 50; admin("select public.preparer_espace('esp-m')"); espace = 'esp-m';
+    remettre(); reserve.clear(); limiteEssai = 50; admin("select public.preparer_espace('esp-429')"); espace = 'esp-429';
     try {
       const a = nouveauScan();
       ia.mode = 'refus429';
       const un = await limite.routine();
       assert.deepEqual([ia.appels, un.restants, commencees(a.id), lecturesDe(a.id)], [1, 1, 1, 0], JSON.stringify(un));
       ia.mode = 'ok';
-      admin("alter table public.factures_lectures_courrier disable trigger user; update public.factures_lectures_courrier set le = le - interval '9 minutes' where espace_id = 'esp-m'; alter table public.factures_lectures_courrier enable trigger user; select 1");
+      admin("alter table public.factures_lectures_courrier disable trigger user; update public.factures_lectures_courrier set le = le - interval '9 minutes' where espace_id = 'esp-429'; alter table public.factures_lectures_courrier enable trigger user; select 1");
       await limite.routine();
       assert.deepEqual([commencees(a.id), lecturesDe(a.id)], [1, 1]);
       assert.equal(admin(`select source_ref from public.factures_scans where source_nom = 'lecture:courrier' and facture_id = '${a.fiche}'`), `${a.id}/1`);
     } finally { espace = 'esp-a'; ia.mode = 'ok'; }
+  });
+
+  // ————— M16 (074 et 075) : les portes de la correction à la main, l'assistant, la lecture et la relecture devant la VRAIE base.
+  const aa = await import(pathToFileURL(path.join(RACINE_DEPOT, 'functions/src/base/assistant-achats.js')));
+  const portes = ab.creerServiceAchatsBase({ lireConfiguration: configuration, ouvrirConnexion: ouvrir, estCompteAutorise: async () => true, journal: (e) => journal.push(e) });
+  const assistant = aa.creerAssistantAchats({ lireConfiguration: configuration, ouvrirConnexion: ouvrir, estCompteAutorise: async () => true, lireConnexion: async () => null, lireAdresseN8n: async () => '', journal: (e) => journal.push(e) });
+  const ecran = (demande) => portes.executer(ECRAN, demande);
+  const idLignes = (fiche) => admin(`select set_config('app.espace_id', 'esp-m', false); select string_agg(id::text, ',' order by "position") from public.lignes_facture_detail where facture_id = '${fiche}'`).split(',');
+  const poserLignes = (fiche) => admin(`select set_config('app.espace_id', 'esp-m', false), set_config('app.utilisateur', 'n8n', false), set_config('app.par_ou', 'n8n', false); set role robot_reflets;
+    select public.remplacer_lignes_facture('${fiche}', '[{"designation": "Tube (inventé)", "reference": "TC16", "quantite": 10, "prix_unitaire_ht": 6, "montant_ht": 60}, {"designation": "Tube bis (inventé)", "reference": "TC16", "quantite": 4, "prix_unitaire_ht": 10, "montant_ht": 40}]'::jsonb, 'n8n');`);
+
+  await verifier('M16-1, M16-2, M16-3, M16-7 les portes devant la vraie base : en-tête et lignes corrigés, avertissements, lot, « par où », champs d\'écran refusés à l\'assistant, ajout pas encore installé', async () => {
+    espace = 'esp-m'; remettre();
+    const s1 = nouveauScan();
+    assert.equal((await service.routine()).lus, 1);
+    const r = await ecran({ action: 'corriger_champ', facture_id: s1.fiche, champ: 'montant_ht', valeur: '110' });
+    assert.ok(r.avertissements.includes('somme_lignes_ne_fait_pas_ht') && r.avertissements.includes('ht_tva_ttc_ecart'), JSON.stringify(r));
+    const a = await assistant.corrigerFacture({ email: ECRAN.email, voie: 'assistant_claude', factureId: s1.fiche, champ: 'fournisseur', valeur: 'Fournisseur Corrigé (inventé)' });
+    assert.equal(a.ok, true);
+    assert.equal(admin(`select set_config('app.espace_id', 'esp-m', false); select par_ou from public.v_corrections_facture where facture_id = '${s1.fiche}' and champ = 'fournisseur'`), 'assistant:claude');
+    await assert.rejects(assistant.corrigerFacture({ email: ECRAN.email, voie: 'assistant_claude', factureId: s1.fiche, champ: 'numero', valeur: 'X-1' }), (e) => e.code === 'champ_ecran_seulement' && /crayon/.test(e.message));
+    assert.equal((await ecran({ action: 'corriger_champ', facture_id: s1.fiche, champ: 'siret', valeur: '732 829 320 00074' })).ok, true);
+
+    const [l1, l2] = idLignes(s1.fiche);
+    await ecran({ action: 'corriger_ligne', ligne_id: l2, champ: 'ligne_reference', valeur: 'TC16' });
+    const semblables = await ecran({ action: 'lignes_semblables', ligne_id: l1 });
+    assert.equal(semblables.nombre, 1, JSON.stringify(semblables));
+    const lot = await ecran({ action: 'corriger_ligne', ligne_id: l1, champ: 'ligne_designation', valeur: 'Tube cuivre corrigé (inventé)', appliquer_meme_code: true });
+    assert.equal(lot.lignes_touchees, 2, JSON.stringify(lot));
+    assert.ok(lot.lot_id);
+    await assert.rejects(ecran({ action: 'ajouter_ligne', facture_id: s1.fiche }), (e) => e.code === 'pas_installe' && /Ajouter une ligne/.test(e.message));
+
+    // M16-13 et M16-17 : l'assistant lit la valeur corrigée, la valeur lue, le SIREN affiché.
+    const fiche = await assistant.lireFacture({ email: ECRAN.email, factureId: s1.fiche });
+    assert.equal(fiche.facture.fournisseur, 'Fournisseur Corrigé (inventé)');
+    assert.equal(fiche.facture.siret, '73282932000074');
+    assert.equal(fiche.facture.siren, '732829320');
+    assert.equal(fiche.lignes[0].designation, 'Tube cuivre corrigé (inventé)');
+    assert.match(fiche.lignes[0].valeursLues.designation, /Tube cuivre 16 mm/);
+    assert.ok(fiche.corrections.some((c) => c.champ === 'fournisseur' && /Fournisseur Exemple/.test(c.valeurLue)), JSON.stringify(fiche.corrections));
+    const liste = await assistant.listerFactures({ email: ECRAN.email });
+    assert.equal(liste.factures.find((f) => f.id === s1.fiche).corrigee, true);
+    const histo = await assistant.lireCorrections({ email: ECRAN.email, depuis: '2020-01-01', jusqua: '2099-12-31', champ: 'fournisseur' });
+    assert.equal(histo.total, 1, JSON.stringify(histo));
+    assert.equal(histo.parMois[0].corrections, 1);
+    assert.equal((await assistant.lireCorrections({ email: ECRAN.email, fournisseur: 'inconnu' })).total, 0);
+    assert.equal((await assistant.lireCorrections({ email: ECRAN.email, jusqua: '2001-01-01' })).message, aa.MESSAGE_AUCUNE_CORRECTION);
+
+    // M16-11 : pas de relecture tant qu'une correction est en vigueur ; annulée, la facture se relit de nouveau.
+    const relecteur = lc.creerServiceLecture({ lireConfiguration: configuration, ouvrirConnexion: ouvrir, stockage, lireSecret: async () => 'cle-fausse-de-test', creerClient, comptesRelecture: ['admin@exemple.test'], journal: (e) => journal.push(e) });
+    const relire = () => relecteur.executer({ voie: 'navigateur', email: 'admin@exemple.test' }, { action: 'achats_lancer_lecture_courrier', fiche_id: s1.fiche, relire: true });
+    await assert.rejects(relire(), (e) => e.code === 'facture_corrigee' && e.message === 'Facture corrigée à la main : annule les corrections pour la relire.');
+    await ecran({ action: 'revenir_valeur_lue', facture_id: s1.fiche, lot_id: lot.lot_id });
+    await ecran({ action: 'revenir_valeur_lue', facture_id: s1.fiche, ligne_id: l2, champ: 'ligne_reference' }).catch((e) => assert.equal(e.code, 'rien_a_annuler'));
+    await assert.rejects(relire(), (e) => e.code === 'facture_corrigee', 'les corrections d\'en-tête restent');
+    for (const champ of ['montant_ht', 'fournisseur', 'siret']) await ecran({ action: 'revenir_valeur_lue', facture_id: s1.fiche, champ: champ === 'siret' ? 'siret' : champ });
+    await relire().then(() => {}, (e) => assert.notEqual(e.code, 'facture_corrigee', e.message));
+  });
+
+  await verifier('M16-9, M16-10 des lignes corrigées à la main : la lecture garde son scan sans les remplacer, passe à la facture suivante et ne recommence pas ; l\'appel de n8n est refusé avec son code', async () => {
+    espace = 'esp-m'; remettre();
+    const s1 = nouveauScan();
+    poserLignes(s1.fiche);
+    const [l1] = idLignes(s1.fiche);
+    await ecran({ action: 'corriger_ligne', ligne_id: l1, champ: 'ligne_quantite', valeur: 12 });
+    const s2 = nouveauScan();
+    const bilan = await service.routine();
+    assert.equal(bilan.lus, 2, JSON.stringify(bilan));
+    assert.equal(lecturesDe(s1.id), 1, 'le scan est enregistré');
+    assert.equal(admin(`select set_config('app.espace_id', 'esp-m', false); select string_agg(designation, ' | ' order by "position") from public.lignes_facture_detail where facture_id = '${s1.fiche}'`), 'Tube (inventé) | Tube bis (inventé)', 'les lignes ne sont pas remplacées');
+    assert.equal(lecturesDe(s2.id), 1, 'la facture suivante est lue');
+    assert.equal(lignesDe(s2.fiche), 2);
+    assert.ok(journal.some((e) => e.code === 'lignes_corrigees_a_la_main' && e.message === 'lignes non remplacées : corrigées à la main'));
+    assert.ok(!JSON.stringify(journal).includes('Tube (inventé)'), 'aucune valeur dans le journal');
+    const appels = ia.appels;
+    await service.routine();
+    assert.equal(ia.appels, appels, 'pas de nouvel essai');
+    assert.throws(() => poserLignes(s1.fiche), /corrigées à la main|lignes_corrigees_a_la_main/);
   });
 
   await verifier('7b.11 la connexion revient propre après la lecture', async () => {
