@@ -61,10 +61,11 @@ export function surcoutNonLu(bulle) {
 }
 
 /** Le ⓘ rond, fixe (sans clignotement, Q3), accessible au clavier : un <details> dont le <summary> est le rond ; `contenu` : la bulle (diapo 2). */
-export function boutonVoirCalcul({ contenu, role = 'voir-calcul' }) {
+export function boutonVoirCalcul({ contenu, role = 'voir-calcul', lien = null }) {
   feuilleCommune();
-  return h('details', { class: 'cs-calcul', dataset: { role } },
-    h('summary', { class: 'cs-info', 'aria-label': TEXTE_VOIR_CALCUL, title: TEXTE_VOIR_CALCUL }, h('span', { 'aria-hidden': 'true' }, 'i')),
+  return h('details', { class: lien ? 'cs-calcul cs-calcul-lien' : 'cs-calcul', dataset: { role } },
+    lien ? h('summary', { class: 'cs-lien-detail', title: TEXTE_VOIR_CALCUL }, lien)
+      : h('summary', { class: 'cs-info', 'aria-label': TEXTE_VOIR_CALCUL, title: TEXTE_VOIR_CALCUL }, h('span', { 'aria-hidden': 'true' }, 'i')),
     h('div', { class: 'cs-bulle', dataset: { role: 'bulle-calcul' } }, contenu));
 }
 

@@ -119,6 +119,7 @@ async function poserFauxReseau(page, options = {}) {
       if (u.pathname === '/rest/v1/articles_reference') return faux.referencesEnPanne ? rep({ message: 'panne' }, 500) : liste(faux.references); // `faux.referencesEnPanne` : liste illisible
       if (u.pathname === '/rest/v1/articles_fournisseur') return liste(faux.articles);
       if (u.pathname === '/rest/v1/courriels_recus') return liste([]);
+      if (u.pathname === '/rest/v1/v_contacts_fournisseur') return liste([]); // N3 : la ligne « Contacts » de la fiche (aucun contact)
       if (u.pathname === '/rest/v1/lignes_facture') return liste(u.searchParams.get('facture_id') === 'eq.a1' ? lignesA1 : []);
       if (u.pathname === '/rest/v1/ibans_confirmes') return liste(faux.ibans);
       if (u.pathname === '/rest/v1/ibans_saisis') return liste(faux.ibansSaisis); // A48 (028)
@@ -461,7 +462,7 @@ test('6 / I13 fiche fournisseur : en lecture seule, l\'IBAN masqué avec sa past
   await attendreFacture(page, 'FA-2026-0412');
   await ouvrirFicheFournisseur(page);
   await expect(fiche(page)).toHaveAttribute('data-mode', 'lecture');
-  await expect(fiche(page).locator('dt')).toHaveText(['Nom', 'Nom court', 'SIREN', 'SIRET', 'Agence(s)', 'E-mail', 'IBAN', 'Nombre de factures', 'Dernière facture']); // A46 : plus de ligne « Adresse » ; 05/12/2026 : le SIRET avant les agences (dessins de la fiche harmonisée)
+  await expect(fiche(page).locator('dt')).toHaveText(['Nom', 'Nom court', 'SIREN', 'SIRET', 'Agence(s)', 'Contacts', 'IBAN', 'Nombre de factures', 'Dernière facture', 'Dépensé sur 12 mois']); // 09/12/2026 : la dépense passe du cadre de négociation à « Détails » ; A46 : plus de ligne « Adresse » ; 05/12/2026 : le SIRET avant les agences (dessins de la fiche harmonisée)
   await expect(fiche(page).locator('[data-ligne="iban"] [data-role="iban-montre"]')).toHaveText('FR78 •••• 5678'); // jamais l'IBAN entier
   await expect(fiche(page).locator('[data-ligne="iban"] .af-iban-montre [data-role="pastille-iban"]')).toHaveText('IBAN vérifié');
   await expect(fiche(page).locator('[data-ligne="iban"] [data-role="cadenas"]')).toHaveCount(1); // l'IBAN ne se tape pas ici (phrase vue par I13 cadenas)
@@ -1886,32 +1887,26 @@ test('V6 fiche fournisseur : « Modifier » le nom et l\'e-mail ; seul ce qui a 
   await ouvrirAppli(page);
   await attendreFacture(page, 'FA-2026-0412');
   await ouvrirFicheFournisseur(page);
-  // PR A d'Achats (A.5, D36) : sans e-mail saisi à la main, la case montre « – » + ⓘ (jamais l'adresse d'envoi d'une facture).
-  await expect(fiche(page).locator('[data-ligne="email"] dd [data-role="donnee-manquante"]')).toHaveText('–', { useInnerText: true });
-  await expect(fiche(page).locator('[data-ligne="email"] dd [role="tooltip"]')).toHaveText('Aucun e-mail saisi : ajoute-le à la main dans la fiche du fournisseur.');
+  // N3 (11/12/2026) : le champ « E-mail » est remplacé par « Contacts » ; sans contact, la ligne reste avec « – » + ⓘ (jamais l'adresse d'envoi d'une facture).
+  await expect(fiche(page).locator('[data-ligne="email"]')).toHaveCount(0);
+  await expect(fiche(page).locator('[data-ligne="contacts"] dd [data-role="donnee-manquante"]')).toHaveText('–', { useInnerText: true });
+  await expect(fiche(page).locator('[data-ligne="contacts"] dd [role="tooltip"]')).toHaveText('Aucun contact saisi : ajoute-le avec « Contacter le fournisseur », dans la colonne de droite.');
   await capturer(page, info, 'V6-fiche-fournisseur-sans-email');
   await fiche(page).locator('[data-action="modifier-fiche"]').click();
   await expect(fiche(page)).toHaveAttribute('data-mode', 'modification');
   await expect(fiche(page).locator('[data-champ="nom"]')).toHaveValue('Point Q Matériaux');
-  await expect(fiche(page).locator('[data-champ="email"]')).toHaveValue('');
+  await expect(fiche(page).locator('[data-champ="email"]')).toHaveCount(0); // N3 : plus de champ « E-mail » (les e-mails sont des contacts)
   await expect(fiche(page).locator('[data-champ="iban"], [data-champ="siren"]')).toHaveCount(0); // l'IBAN et le SIREN ne se tapent jamais ici
-  // Cas d'erreur : une adresse invalide est refusée, rien n'est envoyé, la saisie reste.
-  await fiche(page).locator('[data-champ="email"]').fill('pas-une-adresse');
-  await fiche(page).locator('[data-action="enregistrer-fiche"]').click();
-  await expect(fiche(page).locator('[data-erreur="fiche"]')).toHaveText('Cette adresse e-mail n’est pas valide.');
-  expect(await appelsPorte(page)).toEqual([]);
-  await fiche(page).locator('[data-champ="email"]').fill('compta@exemple.test');
   await capturer(page, info, 'V6-fiche-fournisseur-modification');
-  await fiche(page).locator('[data-action="enregistrer-fiche"]').click();
+  await fiche(page).locator('[data-action="annuler-fiche"]').click();
   await expect(fiche(page)).toHaveAttribute('data-mode', 'lecture');
-  await expect(fiche(page).locator('[data-ligne="email"] dd')).toHaveText('compta@exemple.test');
-  expect(await appelsPorte(page)).toEqual([{ action: 'modifier_fournisseur', corps: { id: 'fo1', champs: { email: 'compta@exemple.test' } } }]); // le nom n'a pas changé : il ne part pas
+  expect(await appelsPorte(page)).toEqual([]); // rien n'est envoyé tant que rien n'a changé
   // Puis le nom seul.
   await fiche(page).locator('[data-action="modifier-fiche"]').click();
   await fiche(page).locator('[data-champ="nom"]').fill('Point Q Matériaux Sud');
   await fiche(page).locator('[data-action="enregistrer-fiche"]').click();
   await expect(volet(page).locator('[data-role="fiche-titre"]')).toHaveText('Point Q Matériaux Sud');
-  expect((await appelsPorte(page))[1]).toEqual({ action: 'modifier_fournisseur', corps: { id: 'fo1', champs: { nom: 'Point Q Matériaux Sud' } } });
+  expect((await appelsPorte(page))[0]).toEqual({ action: 'modifier_fournisseur', corps: { id: 'fo1', champs: { nom: 'Point Q Matériaux Sud' } } });
   expect(await gestesPorte(page)).toHaveLength(0); // jamais par le webhook n8n
   await capturer(page, info, 'V6-fiche-fournisseur-enregistree');
   expect(await sansDefilementHorizontal(page)).toBe(true);
@@ -2013,7 +2008,7 @@ test('V9 pas de défilement horizontal : fiche fournisseur en modification et on
   await attendreFacture(page, 'FA-2026-0412');
   await ouvrirFicheFournisseur(page);
   await fiche(page).locator('[data-action="modifier-fiche"]').click();
-  await fiche(page).locator('[data-champ="email"]').fill('une-adresse-tres-longue-pour-voir@exemple.test');
+  await fiche(page).locator('[data-champ="nom"]').fill('Un nom de fournisseur très long pour voir si la fiche déborde en largeur');
   expect(await sansDefilementHorizontal(page)).toBe(true);
   expect(await coupes(fiche(page).locator('dt'))).toEqual([]);
   await capturer(page, info, 'V9-fiche-fournisseur-modification');
