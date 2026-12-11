@@ -287,6 +287,8 @@ describe('051 + 052 : le prix de référence et « À négocier » depuis une fa
       'lister_hausses_achat', 'decider_hausse_achat', 'lister_negociations_achat', 'mettre_a_negocier_facture_achat', 'noter_contact_negociation_achat', 'noter_suivi_negociation_achat', 'noter_resultat_negociation_achat',
       'accepter_prix_facture_achat', 'surcout_fournisseurs_achat',
       // M16 (074 et 075) : corriger ce qui a été lu, ajoutés à la fin.
-      'corriger_facture_achat', 'corriger_ligne_facture_achat', 'ajouter_ligne_facture_achat', 'remettre_valeur_lue_facture_achat', 'lire_corrections_achat']);
+      'corriger_facture_achat', 'corriger_ligne_facture_achat', 'ajouter_ligne_facture_achat', 'remettre_valeur_lue_facture_achat', 'lire_corrections_achat',
+      // 078 (N1) : les contacts d'un fournisseur, ajoutés à la fin.
+      'lister_contacts_fournisseur_achat', 'ajouter_contact_fournisseur_achat', 'modifier_contact_fournisseur_achat', 'retirer_contact_fournisseur_achat']);
   });
 });
