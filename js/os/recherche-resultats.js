@@ -4,7 +4,7 @@
 // Un clic sur un résultat s'ouvre dans SON onglet (`ouvrir`) : la page Résultats reste là pour y revenir sans refaire la recherche.
 import { h, icone, vider, remplir, iconeInfo, valeurManquante } from './ui.js';
 import { lien } from './router.js';
-import { saisieAssezLongue, TEXTE_MOINS_DE_2_LETTRES, typesDeResultats, totalResultats, phraseTypesVides, iconeDuType } from './recherche-logique.js';
+import { saisieAssezLongue, TEXTE_MOINS_DE_2_LETTRES, typesDeResultats, totalResultats, phraseTypesVides, iconeDuType, texteAucunResultat, etatDuStatut, EVENEMENT_RECHERCHE } from './recherche-logique.js';
 
 /**
  * @param {HTMLElement} conteneur
@@ -36,10 +36,10 @@ export function monterResultats(conteneur, { saisie, chercher, ouvrir = null }) 
 
   function ligneStatut(s) {
     const erreur = s.etat === 'erreur';
-    return h('div', { class: `resultats-statut ${erreur ? 'erreur' : 'indisponible'}`, dataset: { role: 'statut-recherche', etat: erreur ? 'erreur' : 'indisponible' } },
+    return h('div', { class: `resultats-statut ${erreur ? 'erreur' : 'indisponible'}`, dataset: { role: 'statut-recherche', etat: etatDuStatut(s) } },
       h('span', {}, s.texte),
       !erreur && s.info ? iconeInfo(s.info, 'recherche') : null,
-      erreur ? h('button', { type: 'button', class: 'bouton bouton-secondaire bouton-petit', dataset: { role: 'reessayer-recherche' }, onclick: () => { lancer(); dessiner(); } }, 'Réessayer') : null);
+      erreur || s.reessayer ? h('button', { type: 'button', class: 'bouton bouton-secondaire bouton-petit', dataset: { role: 'reessayer-recherche' }, onclick: () => { s.relancer?.(); lancer(); dessiner(); } }, 'Réessayer') : null);
   }
 
   function ligneResultat(el) {
@@ -64,7 +64,8 @@ export function monterResultats(conteneur, { saisie, chercher, ouvrir = null }) 
     const longue = saisieAssezLongue(saisie);
     // Un type choisi qui n'existe plus (relance) : retour à « Tout ».
     if (typeChoisi && !types.some((t) => t.titre === typeChoisi)) typeChoisi = null;
-    const attente = longue && enChargement && total === 0;
+    const enRoute = reponse.statuts.some((s) => s.etat === 'attente' && s.cle === 'achats-attente');
+    const attente = longue && (enChargement || enRoute) && total === 0;
     const titre = h('h1', { class: 'resultats-titre', dataset: { role: 'titre-resultats' } }, `« ${saisie} » · `, h('span', {}, attente ? '…' : longue ? `${total} ${total > 1 ? 'résultats' : 'résultat'}` : '–'));
     if (attente) {
       remplir(racine, h('p', { class: 'resultats-sur-titre' }, 'Recherche'), titre, h('p', { class: 'aide', role: 'status', dataset: { role: 'chargement-resultats' } }, 'Chargement des données…'));
@@ -91,7 +92,7 @@ export function monterResultats(conteneur, { saisie, chercher, ouvrir = null }) 
       ...groupes.map((g) => h('div', { class: 'resultats-groupe', dataset: { role: 'groupe-resultats', type: g.titre } },
         h('h2', { class: 'resultats-groupe-titre' }, h('span', { 'aria-hidden': 'true' }, '▾ '), g.titre, ' ', h('span', { class: 'resultats-compteur' }, `· ${g.resultats.length}`)),
         h('div', { class: 'resultats-lignes' }, ...g.resultats.map((el) => ligneResultat(el.icone ? el : { ...el, icone: g.icone ?? iconeDuType(g.titre) }))))),
-      !groupes.length ? h('div', { class: 'resultats-vide', dataset: { role: 'aucun-resultat' } }, h('strong', {}, `Aucun résultat pour « ${saisie} ».`), h('p', { class: 'aide' }, 'Vérifie l’orthographe, ou cherche un morceau du nom, du numéro ou du SIREN.')) : null,
+      !groupes.length ? h('div', { class: 'resultats-vide', dataset: { role: 'aucun-resultat' } }, h('strong', {}, texteAucunResultat(saisie)), h('p', { class: 'aide' }, 'Vérifie l’orthographe, ou cherche un morceau du nom, du numéro ou du SIREN.')) : null,
       ...reponse.statuts.map(ligneStatut),
       phraseTypesVides(types) ? h('p', { class: 'aide', dataset: { role: 'types-vides' } }, phraseTypesVides(types)) : null);
     remplir(racine, h('p', { class: 'resultats-sur-titre' }, 'Recherche'), titre, h('div', { class: 'resultats-corps' }, gauche, droite));
@@ -110,5 +111,8 @@ export function monterResultats(conteneur, { saisie, chercher, ouvrir = null }) 
     if (nouvelle !== derniere || finAttente) { derniere = nouvelle; dessiner(); }
     if (ecoule >= DUREE_RELECTURE_MS) clearInterval(minuteur);
   }, PAS_RELECTURE_MS);
-  return () => { vivant = false; clearInterval(minuteur); vider(racine); racine.remove(); };
+  // La réponse d'une porte du serveur peut arriver après les relectures : on relit à son arrivée.
+  const arrivee = () => { if (!vivant) return; lancer(); const nouvelle = signature(); if (nouvelle !== derniere) { derniere = nouvelle; if (reponse.groupes.some((g) => g.resultats?.length)) enChargement = false; dessiner(); } };
+  window.addEventListener(EVENEMENT_RECHERCHE, arrivee);
+  return () => { vivant = false; clearInterval(minuteur); window.removeEventListener(EVENEMENT_RECHERCHE, arrivee); vider(racine); racine.remove(); };
 }

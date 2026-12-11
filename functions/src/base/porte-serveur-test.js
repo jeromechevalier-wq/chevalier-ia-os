@@ -10,6 +10,7 @@
 import { creerGestionnaireBasePorte, creerLecteurConfiguration, ConfigurationAbsente, creerLecteurCleN8n, creerStockageGcs, ligneDeJournalPorte } from './porte-base.js';
 import { creerOuvreurCloudSql } from './cloudsql.js';
 import { creerServiceAchatsBase, ligneDeJournalAchatsBase } from './achats-base.js';
+import { creerServiceRechercheAchats, avecRecherche } from './recherche-achats.js';
 import { creerServiceCourrierActions } from './courrier-actions.js';
 import { creerChercheurEntreprise } from './annuaire-entreprises.js';
 import { creerLecteurSecrets } from '../securite/secrets.js';
@@ -57,12 +58,15 @@ export function creerGestionnaireBasePorteTest({ verifierJeton, estCompteAutoris
     estCompteAutorise,
     ouvrirConnexion,
     stockage,
-    serviceAchats: creerServiceAchatsBase({
+    serviceAchats: avecRecherche(creerServiceAchatsBase({
       lireConfiguration, ouvrirConnexion, estCompteAutorise,
       chercherEntreprise: creerChercheurEntreprise({ origine: 'saisie' }),
       comptesEssai: comptesBase,
       journal: (e) => process.stdout.write(`${ligneDeJournalAchatsBase(e)}\n`),
-    }),
+    }), creerServiceRechercheAchats({
+      lireConfiguration, ouvrirConnexion, estCompteAutorise,
+      journal: (e) => process.stdout.write(`${JSON.stringify({ evenement: 'achats_recherche', ...e })}\n`),
+    })),
     serviceCourrier: creerServiceCourrierActions({
       lireConfiguration, ouvrirConnexion, lireModulesActifs,
       comptesEssaiABlanc: comptesBase,
