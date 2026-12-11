@@ -185,9 +185,10 @@ export function creerCorpsSimple(ctx) {
       gestes ? (ui.ajout
         ? formulaireContact({ initial: ui.saisie, avecPrincipal: m.contacts.length > 0, surAnnuler: () => { ui.ajout = false; ui.erreurContact = ''; repeindre(); },
           surEnregistrer: async (s) => {
+            ui.saisie = { nom: s.nom, telephone: s.telephone, email: s.email }; // si la porte refuse, la saisie reste
             const corps = corpsAjoutContact(fournisseurId, s);
             if (!corps) { ui.erreurContact = 'Donne au moins un nom, un téléphone ou un e-mail.'; repeindre(); return; }
-            if (await ecrireContact(() => gestes.ajouterContact(corps), 'Contact ajouté.')) ui.ajout = false;
+            if (await ecrireContact(() => gestes.ajouterContact(corps), 'Contact ajouté.')) { ui.ajout = false; ui.saisie = { nom: '', telephone: '', email: '' }; }
           } })
         : bouton('bouton-secondaire', 'contact-ajouter', TEXTES_SIMPLE.ajouterContact, () => { ui.ajout = true; ui.edition = null; ui.erreurContact = ''; repeindre(); })) : null);
   }
@@ -220,14 +221,19 @@ export function creerCorpsSimple(ctx) {
   }
 
   // ---------------------------------------------------------------- le message à envoyer
+  /** Le texte du message pour les articles cochés (vide si aucun). */
+  const texteDesCoches = (o) => {
+    const choisis = o.articles.filter((a) => o.coches.has(a.id));
+    return choisis.length ? texteContactGroupe(choisis.map((a) => ({ ligne: ligneContact(a.ligne, a.d), hausse: a.hausse })), { entreprise: o.entreprise }) : '';
+  };
   async function preparerMessage(cle, articles, nomEntreprise) {
     const [entreprise, lus] = await Promise.all([nomEntreprise(), Promise.all(articles.map(async (a) => {
       const [agence, hausse] = await Promise.all([gestes.lireAgence(a.d.facture_origine_id), a.d.facture_origine_id ? null : gestes.lireHausse(a.ligne.article_fournisseur_id)]);
       return { id: a.id, nom: a.nom, ligne: a.ligne, d: a.d, agence, hausse };
     }))]).catch(() => [null, null]);
     if (ui.message?.cle !== cle || !vivant()) return;
-    if (!lus) { ui.message = { cle, phase: 'pret', texte: '', articles: [] }; repeindre(); return; }
-    ui.message = { cle, phase: 'pret', articles: lus, texte: texteContactGroupe(lus.map((a) => ({ ligne: ligneContact(a.ligne, a.d), hausse: a.hausse })), { entreprise }) };
+    if (!lus) { ui.message = { cle, phase: 'pret', texte: '', articles: [], coches: new Set() }; repeindre(); return; }
+    ui.message = { cle, phase: 'pret', articles: lus, coches: new Set(lus.map((a) => a.id)), entreprise, texte: texteContactGroupe(lus.map((a) => ({ ligne: ligneContact(a.ligne, a.d), hausse: a.hausse })), { entreprise }) };
     repeindre();
   }
   function blocMessage(r, articles, nomFournisseur) {

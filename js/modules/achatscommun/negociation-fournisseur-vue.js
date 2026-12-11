@@ -203,7 +203,7 @@ export function creerCadreNegociation({ fournisseurId, lire, vivant = () => true
   function remplirContacts(r) {
     const m = modeleContacts(r?.contacts);
     if (!m.lu) { contacts.replaceChildren('Contacts : ', valeurManquante(r?.contacts?.lecture === 'absente' ? 'Pas disponible pour l’instant.' : 'Pas disponible pour l’instant : les contacts n’ont pas pu être lus.', 'Contacts')); return; }
-    if (!m.contacts.length) { contacts.replaceChildren('Aucun contact saisi pour ce fournisseur.'); return; }
+    if (!m.contacts.length) { contacts.replaceChildren(valeurManquante('Aucun contact saisi : ajoute-le avec « Contacter le fournisseur », dans la colonne de droite.', 'Contacts')); return; } // « – ⓘ » : la ligne reste et dit pourquoi
     const p0 = m.contacts[0];
     contacts.replaceChildren([p0.nom, p0.telephone, p0.email].filter(Boolean).join(' · ') || 'Contact sans détail', m.contacts.length > 1 ? ` (+ ${m.contacts.length - 1} autre${m.contacts.length > 2 ? 's' : ''})` : '');
   }

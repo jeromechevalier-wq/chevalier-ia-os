@@ -69,15 +69,15 @@ async function poserBase(page, donnees = jeu(), modes = {}, vues = {}) {
           const corps = JSON.parse(init.body || '{}');
           window.__actions.push({ action, corps });
           if (window.__mode.lent) await new Promise((ok) => { window.__liberer = ok; });
+          if (window.__mode.refus) return rep(409, window.__mode.refus);
+          const refus = window.__mode.refusPar?.[`${action}:${corps.decision_id}`];
+          if (refus) return rep(refus.statut ?? 409, refus);
           if (action === 'noter_appel_fournisseur') {
             const ouvertes = etat.negociations.filter((x) => x.etat === 'a_negocier');
             const articles = ouvertes.map((x) => { const p = (corps.prix ?? []).find((y) => y.decision_id === x.decision_id); if (p) x.etat = 'negociee'; return { decision_id: x.decision_id, ferme: Boolean(p), prix: p ? p.prix : null, a_relancer_le: p ? null : '2026-12-18' }; });
             return rep(200, { ok: true, appel_id: 'ap-1', articles });
           }
           if (action === 'noter_contacts_groupes') return rep(200, { ok: true, appel_id: 'ac-1' });
-          if (window.__mode.refus) return rep(409, window.__mode.refus);
-          const refus = window.__mode.refusPar?.[`${action}:${corps.decision_id}`];
-          if (refus) return rep(refus.statut ?? 409, refus);
           const dd = etat.discussions.find((x) => x.decision_id === corps.decision_id);
           const n = etat.negociations.find((x) => x.decision_id === corps.decision_id);
           if (action === 'noter_contact_decision' && dd && !dd.contacte_le) Object.assign(dd, { etat: 'en_discussion', contacte_le: new Date().toISOString() });
@@ -145,7 +145,7 @@ test('N11-fiche : chaque article en cours est une ligne « nom · ancien → nou
 });
 
 test('N13-refus : la porte refuse la note d’appel : la phrase de la porte est dite, la note et le prix restent remplis', async ({ page }) => {
-  await poserBase(page, jeu(), { refus: { code: 'P0001', message: 'Cet appel ne peut pas être noté : la négociation est déjà fermée.' } });
+  await poserBase(page, jeu(), { refus: { code: 'P0001', message: 'Cet appel ne peut pas être noté : la négociation est déjà fermée.', details: 'refus' } });
   await ouvrir(page);
   await cadre(page).locator('[data-role="note-appel"]').fill('Il baisse.');
   await cadre(page).locator('[data-role="prix-article"][data-decision="d-par"]').fill('90');
@@ -246,12 +246,12 @@ test('N18-sans-date-ni-note : « contacté – ⓘ » sans date ; sans facture d
 });
 
 test('N24-note-refusee : la note refusée pour un article seul : la phrase de la porte est dite, les saisies sont gardées et on peut réessayer', async ({ page }) => {
-  await poserBase(page, jeu(), { refus: { code: 'P0001', message: 'Pas possible maintenant.' } });
+  await poserBase(page, jeu(), { refus: { code: 'P0001', message: 'Pas possible maintenant.', details: 'refus' } });
   await ouvrir(page);
   await cadre(page).locator('[data-role="note-appel"]').fill('À réessayer.');
   await cadre(page).locator('[data-action="enregistrer-appel"]').click();
   await expect(cadre(page).locator('[data-role="erreur-appel"]')).toHaveText('Pas possible maintenant.');
-  await page.evaluate(() => { window.__mode.refus = null; });
+  await page.evaluate(() => { window.__mode.refus = null; window.__mode.refusPar = null; });
   await cadre(page).locator('[data-action="enregistrer-appel"]').click();
   await expect(cadre(page).locator('[data-role="resume-appel"]')).toBeVisible();
   expect((await actions(page)).filter((a) => a.action === 'noter_appel_fournisseur')).toHaveLength(2);

@@ -33,7 +33,7 @@ import { initiales, masquerIban, motifChangementIban, texteHistoriqueIban, MESSA
   ibanDuBouton, ibanFauxDeLaFiche, autresIbans } from './fiche-fournisseur-logique.js';
 
 /** Bulle du « – ⓘ » de la case E-mail quand rien n'est saisi à la main (PR A d'Achats, A.5, D36). */
-export const BULLE_EMAIL_FOURNISSEUR = 'Aucun e-mail saisi : ajoute-le à la main dans la fiche du fournisseur.';
+export const BULLE_CONTACTS_FOURNISSEUR = 'Aucun contact saisi : ajoute-le avec « Contacter le fournisseur », dans la colonne de droite.'; // N3 : remplace la bulle de l'ancien champ « E-mail »
 const NOTE_VERIFIE = 'Si le fournisseur t’annonce un nouvel IBAN, clique sur « Le fournisseur a changé d’IBAN » : l’IBAN vérifié deviendra un ancien IBAN.';
 const NOTE_A_VERIFIER = 'Un IBAN à vérifier ou suspect se vérifie avec « J’ai vérifié / J’ai appelé ». Chaque facture reste contrôlée (IBAN nouveau ou changé = alerte).';
 
@@ -179,7 +179,7 @@ export function creerFicheFournisseur({ donnees, rechargerFournisseurs, dessiner
     const contactsFiche = cadres.get(String(fo.id))?.contacts ?? null; // D10 : à la place du champ « E-mail »
     const lignesFiche = lignesSelonModeEmploi(lireModeEmploi(), 'fournisseurs', [
       ...lignesFournisseur,
-      ...(contactsFiche ? [{ cle: 'contacts', libelle: 'Contacts', valeur: contactsFiche }] : []),
+      { cle: 'contacts', libelle: 'Contacts', valeur: contactsFiche ?? valeurManquante(BULLE_CONTACTS_FOURNISSEUR, 'Contacts') }, // la ligne reste, avec « – ⓘ » s'il n'y a aucun contact
       { cle: 'iban', libelle: 'IBAN', valeur: valeurIban(fo, liste), cadenas: PHRASE_IBAN, manque: bulleLigneFiche(fo, 'iban') },
       { cle: 'nb', libelle: 'Nombre de factures', valeur: fo.nbFactures === null ? '—' : String(fo.nbFactures), manque: bulleLigneFiche(fo, 'nb') },
       { cle: 'derniere', libelle: 'Dernière facture', valeur: fo.derniere ? dateFr(fo.derniere) : '—', manque: bulleLigneFiche(fo, 'derniere') },

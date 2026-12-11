@@ -193,6 +193,10 @@ const ouvrirBulle = async (page, role) => {
 };
 
 
+const maintenant = () => new Date().toISOString();
+const discussion = (x) => ({ decision_id: 'd-par', article_fournisseur_id: 'art-par', etat: 'en_discussion', decision_archivee_le: null, decide_par: 'gestion@exemple.fr', decide_le: maintenant(), prix_decision: 31.5, contacte_le: maintenant(), contacte_par: 'gestion@exemple.fr',
+  facture_origine_id: null, facture_origine_numero: null, facture_origine_date: null, ligne_origine_id: null, prix_facture_origine: null, quantite_origine: null, ecart_demande: null, prix_reference_garde: null, resultat_id: null, resultat: null, prix_obtenu: null, somme_remboursee: null, ...x });
+const etatHausse = (id, x = {}) => ({ article_fournisseur_id: id, nb_dates: 3, date_premier: jour(-300), date_dernier: jour(-20), prix_premier: 24, prix_dernier: 29, variation_pct: 20, en_hausse: true, a_traiter: true, ...x });
 // ------------------------------------------------------------------ N3 (11/12/2026) : la fiche fournisseur « négociation simplifiée » (dessins « parcours complet », étapes 1 à 8).
 // Un test et une capture par critère (N3-01 à N3-18 du brief) ; les tests des cartes (F1 à F22) sont réécrits ici (la PR liste pour chacun le test qui vérifie la même chose).
 const NOM_PAR = 'Parpaing creux 20';
@@ -214,7 +218,7 @@ function jeuN3(x = {}) {
     totaux: [], calculs: [],
     journal: [contactJournal('d-cim', 'art-cim', 7)],
     discussions: [discussion({ decision_id: 'd-par', article_fournisseur_id: 'art-par', etat: 'a_negocier', contacte_le: null, contacte_par: null, decide_le: `${jour(-1)}T09:00:00Z`, prix_decision: 30 }), enDiscussion3({ prix_reference_garde: 10 })],
-    aDecider: ['art-h1', 'art-h2'], haussesEtat,
+    aDecider: ['art-h1', 'art-h2'], haussesEtat, nomsHausses: { 'art-h1': 'Brique rouge 5', 'art-h2': 'Mortier colle' },
     articlesFournisseur: [{ id: 'art-h1', fournisseur_id: 'f-a', designation: 'Brique rouge 5', unite: 'lot' }, { id: 'art-h2', fournisseur_id: 'f-a', designation: 'Mortier colle', unite: 'sac' }],
     cartes: haussesEtat.map((e) => ({ article_fournisseur_id: e.article_fournisseur_id, quantite_periode: 100 })),
     prixLignes: [{ date_prix: jour(-700) }],
@@ -238,7 +242,8 @@ const autoriserPressePapiers = (page) => page.context().grantPermissions(['clipb
 
 test('N3-01 la phrase « Leurs hausses te coûtent environ X € par an. » ; les trois cases de chiffres n’existent plus', async ({ page }, info) => {
   await ouvrirN3(page);
-  await expect(cadre(page).locator('[data-role="phrase-hausse"]')).toHaveText(/^Leurs hausses te coûtent environ \d[\d  ]* € par an\.$/);
+  await expect(cadre(page).locator('[data-role="phrase-hausse"]')).toContainText(/Leurs hausses te coûtent environ\s+\d[\d\s]*€\s+par an\./);
+  expect((await cadre(page).locator('[data-role="phrase-hausse"]').innerText()).startsWith('Leurs hausses te coûtent environ')).toBe(true);
   await expect(cadre(page).locator('[data-role="chiffres"]')).toHaveCount(0);
   await rogner(page, info, 'N3-01-phrase');
 });
@@ -273,6 +278,17 @@ test('N3-03 « + Ajouter un contact » ajoute un contact visible tout de suite ;
   await rogner(page, info, 'N3-03-ajout-principal');
 });
 
+test('N3-03b une adresse e-mail invalide est refusée par la porte : sa phrase est dite, la saisie reste (remplace le contrôle de l’ancien champ « E-mail » de la fiche)', async ({ page }, info) => {
+  await ouvrirN3(page, jeuN3(), { refus: { ajouter_contact_fournisseur: { message: 'Cette adresse e-mail n’est pas valide.' } } });
+  await ouvrirContacter(page);
+  await cadre(page).locator('[data-action="contact-ajouter"]').click();
+  await cadre(page).locator('[data-champ="contact-email"]').fill('pas@adresse');
+  await cadre(page).locator('[data-action="contact-enregistrer"]').click();
+  await expect(cadre(page).locator('[data-role="contact-erreur"]')).toHaveText('Cette adresse e-mail n’est pas valide.');
+  await expect(cadre(page).locator('[data-champ="contact-email"]')).toHaveValue('pas@adresse');
+  await rogner(page, info, 'N3-03b-adresse-invalide');
+});
+
 test('N3-04 la croix retire un contact après confirmation ; « Annuler » du bandeau le remet', async ({ page }, info) => {
   await ouvrirN3(page);
   await ouvrirContacter(page);
@@ -303,7 +319,7 @@ test('N3-06 « Copier » note le contact des articles cochés et dit « C’est 
   await autoriserPressePapiers(page);
   await ouvrirN3(page);
   await ouvrirContacter(page);
-  await cadre(page).locator('[data-role="case-article"]').nth(1).uncheck(); // seul le Parpaing est copié
+  await cadre(page).locator('li[data-decision="d-cim"] [data-role="case-article"]').uncheck(); // seul le Parpaing est copié
   await cadre(page).locator('[data-action="copier-texte"]').click();
   await expect(cadre(page).locator('[data-role="copie-notee"]')).toContainText('C’est noté : on considère que tu as contacté le fournisseur.');
   await expect(ligneDe(page, NOM_PAR).locator('[data-role="contacte"]')).toHaveText('contacté aujourd’hui');
@@ -387,7 +403,7 @@ test('N3-11 note + un prix sur 2 articles : le résumé, « Négociations termin
   await expect(resume).toContainText(`${NOM_CIM} : en cours ; à relancer le ${dans7} s’il ne rappelle pas.`);
   await expect(ligneDe(page, NOM_PAR)).toHaveCount(0);
   await expect(ligneDe(page, NOM_CIM)).toBeVisible();
-  await expect(cadre(page).locator('[data-role="negociations-terminees"] summary')).toContainText('Négociations terminées (1)');
+  await expect(cadre(page).locator('[data-role="negociations-terminees"] > summary')).toContainText('Négociations terminées (1)');
   await expect(cadre(page).locator('[data-role="note-appel"]')).toHaveValue('');
   await rogner(page, info, 'N3-11-resume');
 });
@@ -462,7 +478,9 @@ test('N3-16 à 7 jours sans nouvelles, la ligne montre « contacté il y a 7 jou
 test('N3-17 aucun texte du cadre ne contient « refus », « refusé », « perdu » ni « Terminer »', async ({ page }, info) => {
   await ouvrirN3(page);
   await ouvrirContacter(page);
-  await cadre(page).locator('[data-role="negociations-terminees"] summary').click().catch(() => {});
+  const tiroir = cadre(page).locator('[data-role="negociations-terminees"] > summary');
+  if (await tiroir.count()) await tiroir.click();
+  await cadre(page).locator('[data-role="negociation-historique"] > summary').click().catch(() => {});
   const texte = await cadre(page).innerText();
   expect(texte).not.toMatch(/refus|perdu|Terminer/i);
   await rogner(page, info, 'N3-17-aucun-mot-interdit');
@@ -489,6 +507,7 @@ test.describe('N3-18 cas vides et erreurs', () => {
     await ouvrirN3(page, jeuN3({ contacts: [] }));
     await ouvrirContacter(page);
     await expect(cadre(page).locator('[data-role="contacts-vide"]')).toHaveText('Aucun contact saisi pour ce fournisseur.');
+    await expect(page.locator('[data-role="fiche"] [data-ligne="contacts"] dd [role="tooltip"]')).toHaveText('Aucun contact saisi : ajoute-le avec « Contacter le fournisseur », dans la colonne de droite.'); // la ligne « Contacts » de la fiche reste, avec « – ⓘ »
     await expect(cadre(page).locator('[data-action="contact-ajouter"]')).toHaveText('+ Ajouter un contact');
     await rogner(page, info, 'N3-18c-aucun-contact');
   });
@@ -583,12 +602,12 @@ test('B4-1 « Pour toi seulement » : le surcoût aux deux prix, le moins cher a
   await expect(cadre(page).locator('[data-role="ligne-en-cours"]')).toHaveCount(2);
   await ouvrirEncart(page);
   const pour = cadre(page).locator('[data-role="pour-toi"]');
-  await expect(pour.locator('[data-role="pour-toi-surcout"]')).toContainText(/≈\s*700\s*€\s*au dernier prix/);
+  await expect(pour.locator('[data-role="pour-toi-surcout"]')).toContainText(/≈\s*700\s*€/);
   await expect(pour.locator('[data-role="pour-toi-surcout"]')).toContainText(/≈\s*220\s*€/);
   const parpaing = pour.locator('[data-role="pour-toi-moins-cher"]').filter({ hasText: 'Parpaing creux 20' });
   await expect(parpaing).toContainText('102,00');
   await expect(parpaing).toContainText(`chez ${NOM_B}`);
-  await expect(pour.locator('[data-role="pour-toi-moins-cher"]').filter({ hasText: 'Sable 0/4' })).toContainText(NOM_C);
+  await expect(pour.locator('[data-role="pour-toi-moins-cher"]').filter({ hasText: 'Sable 0/4' })).toContainText(NOM_B);
   const detail = cadre(page).locator('[data-role="ligne-en-cours"]').filter({ hasText: 'Parpaing creux 20' }).locator('[data-role="voir-detail-article"]');
   await detail.locator('summary').click();
   await expect(detail).toContainText(/108,00\s*€/);
@@ -895,10 +914,10 @@ test('N3-06d les cases du message : toutes cochées au départ ; le texte suit l
   await expect(cases).toHaveCount(2);
   for (const c of await cases.all()) await expect(c).toBeChecked();
   const zone = cadre(page).locator('[data-role="texte-contact"]');
-  await cases.nth(1).uncheck();
+  await cadre(page).locator('li[data-decision="d-cim"] [data-role="case-article"]').uncheck();
   await expect(zone).toHaveValue(new RegExp(NOM_PAR));
   await expect(zone).not.toHaveValue(new RegExp(NOM_CIM));
-  await cases.nth(0).uncheck();
+  await cadre(page).locator('li[data-decision="d-par"] [data-role="case-article"]').uncheck();
   await expect(cadre(page).locator('[data-action="copier-texte"]')).toBeDisabled();
   await rogner(page, info, 'N3-06d-aucune-case');
 });

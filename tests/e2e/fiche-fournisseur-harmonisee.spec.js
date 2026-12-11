@@ -105,7 +105,7 @@ test('H2 « Modifier » est en haut à droite (bouton jaune) ; en modification, 
   await expect(tete(page).locator('[data-action="annuler-fiche"]')).toBeVisible();
   await expect(tete(page).locator('[data-action="enregistrer-fiche"]')).toBeVisible();
   await expect(resume(page).locator('input[data-champ="nom"]')).toHaveValue('Point Q Matériaux');
-  await expect(resume(page).locator('input[data-champ="email"]')).toBeVisible();
+  await expect(resume(page).locator('input[data-champ="nom_court"]')).toBeVisible(); // N3 : plus de champ « E-mail » (remplacé par les contacts)
   await capture(page, 'H2-modifier', { clip: { x: 0, y: 0, width: 1280, height: 560 } });
   await tete(page).locator('[data-action="annuler-fiche"]').click();
   await expect(tete(page).locator('[data-action="modifier-fiche"]')).toBeFocused();
@@ -158,10 +158,10 @@ test('H4 « J’ai vérifié / J’ai appelé » et « Le fournisseur a changé 
   await capture(page, 'H4-boutons-en-haut', { clip: { x: 0, y: 0, width: 1280, height: 330 } });
 });
 
-test('H5 colonne de gauche étroite : bloc Résumé (Nom, Nom court, SIREN, SIRET, Agence(s), E-mail, IBAN) et bloc Détails (Nombre de factures, Dernière facture) ; mêmes lignes qu’avant, plus « Nom court » (062)', async ({ page }) => {
+test('H5 colonne de gauche étroite : bloc Résumé (Nom, Nom court, SIREN, SIRET, Agence(s), Contacts, IBAN) et bloc Détails (Nombre de factures, Dernière facture) ; mêmes lignes qu’avant, plus « Nom court » (062)', async ({ page }) => {
   await demarrer(page);
   const libelles = (loc) => loc.locator('.af-fiche-ligne dt').allTextContents();
-  expect(await libelles(resume(page))).toEqual(['Nom', 'Nom court', 'SIREN', 'SIRET', 'Agence(s)', 'E-mail', 'IBAN']); // 062 : « Nom court » juste après « Nom »
+  expect(await libelles(resume(page))).toEqual(['Nom', 'Nom court', 'SIREN', 'SIRET', 'Agence(s)', 'Contacts', 'IBAN']); // N3 : « Contacts » remplace « E-mail » ; 062 : « Nom court » juste après « Nom »
   expect(await libelles(details(page))).toEqual(['Nombre de factures', 'Dernière facture', 'Dépensé sur 12 mois']); // la dépense était dans la légende du cadre de négociation
   const g = await gauche(page).boundingBox();
   const d = await droite(page).boundingBox();
@@ -245,14 +245,14 @@ test('H8 « + Ajouter » : lien jaune sous les agences (classe commune des « + 
   await capture(page, 'H8-ajouter-agence');
 });
 
-test('H9 E-mail sans valeur : « – ⓘ » avec sa bulle (règle du « – ⓘ ») dans le Résumé', async ({ page }) => {
+test('H9 Contacts sans valeur : « – ⓘ » avec sa bulle (règle du « – ⓘ ») dans le Résumé', async ({ page }) => {
   await demarrer(page);
-  const manque = resume(page).locator('[data-ligne="email"] [data-role="donnee-manquante"]');
+  const manque = resume(page).locator('[data-ligne="contacts"] [data-role="donnee-manquante"]');
   await expect(manque).toHaveText('–', { useInnerText: true });
-  await expect(manque.locator('[role="tooltip"]')).toHaveText('Aucun e-mail saisi : ajoute-le à la main dans la fiche du fournisseur.');
+  await expect(manque.locator('[role="tooltip"]')).toHaveText('Pas disponible pour l’instant.'); // ici la liste des contacts n'est pas lisible (vue absente du faux serveur) : la bulle le dit ; sans contact, c'est « Aucun contact saisi… » (test N3 de la fiche)
   await manque.locator('button[data-role="info"]').click();
   await expect(manque.locator('[role="tooltip"]')).toBeVisible();
-  await capture(page, 'H9-email-manquant', { clip: { x: 0, y: 330, width: 640, height: 470 } });
+  await capture(page, 'H9-contacts-manquants', { clip: { x: 0, y: 330, width: 640, height: 470 } });
 });
 
 test('H10 IBAN : pastille d’état, « L’IBAN est faux » restent dans la ligne IBAN du Résumé (colonne étroite)', async ({ page }) => {
@@ -360,7 +360,7 @@ test('H15 « Négociations chez ce fournisseur » est dans la colonne de droite,
   const b = bloc(page, 'negociation-fiche');
   await expect(droite(page).locator('section[data-role="negociation-fiche"]')).toHaveCount(1);
   await expect(b).toHaveAttribute('data-ouvert', '1');
-  await expect(b.locator('[data-role="ligne-negociation"]')).toHaveCount(2);
+  await expect(b.locator('[data-role="ligne-en-cours"], [data-role="ligne-nouvelle-hausse"]')).toHaveCount(2); // N3 : une ligne par article (plus de cartes)
   const g = await gauche(page).boundingBox();
   const x = await b.boundingBox();
   expect(x.x).toBeGreaterThan(g.x + g.width - 1);
@@ -382,11 +382,11 @@ test('H16 « Payé en trop, mois par mois » est dans la colonne de droite, REPL
 
 test('H17 cas vide et donnée manquante : les blocs restent visibles et disent pourquoi (« Aucun article… », « – ⓘ ») ; rien ne disparaît', async ({ page }) => {
   await demarrer(page, { negociation: NEGOCIATION_VIDE, surcout: null });
-  await expect(bloc(page, 'negociation-fiche')).toContainText('Aucun article en négociation chez ce fournisseur.');
+  await expect(bloc(page, 'negociation-fiche')).toContainText('aucune en cours'); // N3 : le résumé du cadre dit qu'il n'y a rien en cours (plus de phrase « Aucun article… »)
   const surcout = bloc(page, 'surcout-fiche');
   await expect(surcout).toBeVisible();
   await expect(surcout.locator('[data-role="bloc-resume"] [data-role="donnee-manquante"]')).toHaveText('–', { useInnerText: true });
-  await expect(resume(page).locator('[data-ligne="email"] [data-role="donnee-manquante"]')).toHaveCount(1);
+  await expect(resume(page).locator('[data-ligne="contacts"] [data-role="donnee-manquante"]')).toHaveCount(1);
   await expect(resume(page).locator('[data-ligne]')).toHaveCount(7); // 062 : six lignes d'avant + « Nom court »
   // 062 : sans nom court, la ligne reste visible avec « – ⓘ » (la bulle dit pourquoi)
   const nomCourt = resume(page).locator('.af-fiche-ligne', { has: page.locator('dt', { hasText: /^Nom court$/ }) });

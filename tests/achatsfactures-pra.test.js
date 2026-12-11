@@ -18,7 +18,7 @@ import { COLONNES_FACTURE_EXAMINER, COLONNES_LIEES } from '../js/modules/achatsf
 import { COLONNES_FACTURES } from '../js/modules/achatsfactures/donnees.js';
 import { fournisseursDuVolet } from '../js/modules/achatsfactures/logique-appli.js';
 import { COLONNES_FACTURES_FICHE } from '../js/modules/achatscommun/fiche-fournisseur-donnees.js';
-import { BULLE_EMAIL_FOURNISSEUR } from '../js/modules/achatscommun/fiche-fournisseur.js';
+import { BULLE_CONTACTS_FOURNISSEUR } from '../js/modules/achatscommun/fiche-fournisseur.js';
 import { COLONNES_FACTURE, COLONNES_LIEES as LIEES_MCP, COLONNES_LISTE } from '../functions/src/base/assistant-achats.js';
 import { lire_facture_achat, lister_factures_achat } from '../functions/src/mcp/outils/achats.js';
 import { service, F1, EMAIL } from './_achats-essai.js';
@@ -138,9 +138,9 @@ describe('A.5 l’expéditeur n’est jamais utilisé côté Factures', () => {
     const [avec] = fournisseursDuVolet(lecture(' compta@exemple.test '), MAINTENANT);
     assert.deepEqual([avec.emailSaisi, avec.email], ['compta@exemple.test', 'compta@exemple.test']);
   });
-  test('A.5 la case e-mail sans saisie montre « – » + ⓘ, bulle exacte (composant valeurManquante) ; la liste des colonnes lues par la fiche n’a plus l’e-mail d’envoi', () => {
-    assert.equal(BULLE_EMAIL_FOURNISSEUR, 'Aucun e-mail saisi : ajoute-le à la main dans la fiche du fournisseur.');
-    assert.match(lire('js/modules/achatscommun/fiche-fournisseur.js'), /valeurManquante\(BULLE_EMAIL_FOURNISSEUR, 'E-mail'\)/);
+  test('N3 (remplace A.5) la ligne « Contacts » sans contact montre « – » + ⓘ, bulle exacte (composant valeurManquante) ; la liste des colonnes lues par la fiche n’a plus l’e-mail d’envoi', () => {
+    assert.equal(BULLE_CONTACTS_FOURNISSEUR, 'Aucun contact saisi : ajoute-le avec « Contacter le fournisseur », dans la colonne de droite.');
+    assert.match(lire('js/modules/achatscommun/fiche-fournisseur.js'), /valeurManquante\(BULLE_CONTACTS_FOURNISSEUR, 'Contacts'\)/);
     assert.ok(!COLONNES_FACTURES_FICHE.includes('email_expediteur'));
   });
   test('A.5 la bulle expediteur d’Examiner n’existe plus (ménage PR 4 : la fenêtre « Contester » et ses champs sont retirés)', () => {
