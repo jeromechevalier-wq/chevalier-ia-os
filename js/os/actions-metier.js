@@ -82,6 +82,8 @@ export const ACTIONS_PAR_LA_PORTE = Object.freeze({
   mettre_a_negocier_ligne: 'mettre_a_negocier_ligne', noter_contact_decision: 'noter_contact_decision',
   // 053 (note de suivi, PR A) : la note seule d'une ligne « à négocier » ou « en discussion », sans résultat (n'existe que par la porte). L'écran arrive dans la PR suivante.
   noter_suivi_decision: 'noter_suivi_decision',
+  // M16 (074, 075) : corriger à la main ce qui a été lu sur une facture (n'existe que par la porte). `lignes_semblables` ne fait que compter.
+  corriger_champ: 'corriger_champ', corriger_ligne: 'corriger_ligne', ajouter_ligne: 'ajouter_ligne', revenir_valeur_lue: 'revenir_valeur_lue', lignes_semblables: 'lignes_semblables',
   // 078 (fiche fournisseur, N1) : les contacts d'un fournisseur (n'existent que par la porte, voir ACTIONS_PORTE_SEULEMENT). L'écran arrive avec N3.
   ajouter_contact_fournisseur: 'ajouter_contact_fournisseur', modifier_contact_fournisseur: 'modifier_contact_fournisseur',
   retirer_contact_fournisseur: 'retirer_contact_fournisseur', remettre_contact_fournisseur: 'remettre_contact_fournisseur',
@@ -96,6 +98,7 @@ const CHAMPS_POUR_LA_PORTE = Object.freeze({
 export const ACTIONS_PORTE_SEULEMENT = Object.freeze(['iban_faux', 'modifier_fournisseur', 'modifier_article_fournisseur', 'modifier_agence', 'ajouter_agence', 'changer_chantier', 'defaire_groupe', 'saisir_iban', 'creer_fournisseur', 'chercher_entreprise',
   'marquer_test_facture', 'demarquer_test_facture', 'marquer_sans_equivalent', 'oublier_refus_suggestion', 'decider_hausse', 'regler_periode_achats', 'regler_lecture_factures_moteur', 'noter_resultat_decision',
   'contester_prix_ligne', 'noter_resultat_contestation', 'accepter_prix_ligne', 'mettre_a_negocier_ligne', 'noter_contact_decision', 'noter_suivi_decision',
+  'corriger_champ', 'corriger_ligne', 'ajouter_ligne', 'revenir_valeur_lue', 'lignes_semblables',
   'ajouter_contact_fournisseur', 'modifier_contact_fournisseur', 'retirer_contact_fournisseur', 'remettre_contact_fournisseur']);
 /**
  * PR A57 : action de la porte qui a, pour une base Supabase (la maison de Jérôme), une action d'avant qui fait le même geste. Son n8n ne connaît pas

@@ -82,7 +82,7 @@
 .examiner-panneau .examiner-bloc[data-bloc='lignes'] { padding-inline: var(--esp-5); }
 .examiner-bloc .tableau-lignes th, .examiner-bloc .tableau-lignes td { padding: var(--esp-3) var(--esp-2); }
 /* Panneau serré : la règle commune des tableaux (os.css) élargirait ces marges ; on les garde petites et on réduit un peu le texte pour que les montants restent entiers. */
-html body .tableau-serre table.tableau-lignes th, html body .tableau-serre table.tableau-lignes td { padding-inline: var(--esp-2); font-size: .92em; }
+html body .tableau-serre table.tableau-lignes th, html body .tableau-serre table.tableau-lignes td { padding-inline: var(--esp-1); font-size: .92em; } /* M16 : marges encore plus petites, la colonne du crayon doit tenir */
 /* Un prix et son unité restent sur une ligne en mode serré (os.css y permet le retour à la ligne à toute case sans `case-nombre`) : la désignation cède la place.
    Si le tableau dépasse encore (très serré), l'unité passe sous le prix ; le nombre, lui, ne se coupe jamais. */
 html body .tableau-serre:not(.tableau-tres-serre) table.tableau-lignes td.montant { white-space: nowrap; }
@@ -198,3 +198,41 @@ html body .examiner-bloc .tableau-lignes td.case-nombre[data-libelle='Qté'] { w
 /* Colonne « Détail des contrôles » (masquée par défaut) : une alerte par ligne, le texte passe à la ligne sans casser le tableau ; même taille que les autres colonnes. */
 .tableau-factures td.col-pourquoi, .tableau-factures th.col-pourquoi { min-width: 240px; max-width: 420px; white-space: normal; overflow-wrap: anywhere; text-align: left; }
 .tableau-factures .pourquoi-ligne + .pourquoi-ligne { margin-top: var(--esp-1); }
+
+/* M16 : corriger à la main ce qui a été lu (corrections.js). Couleurs : variables du thème seulement (clair et sombre). */
+.corr-valeur { display: flex; align-items: center; gap: var(--esp-2); min-width: 0; }
+.page-examiner .crayon { flex: none; width: 24px; height: 24px; min-height: 24px; padding: 0; display: inline-flex; align-items: center; justify-content: center; color: var(--texte2); }
+.page-examiner .crayon:hover:not(:disabled) { color: var(--texte); }
+.page-examiner .crayon-grise { opacity: .45; cursor: not-allowed; }
+.page-examiner .crayon-grise:hover, .page-examiner .crayon-grise:focus-visible, .page-examiner .crayon-grise.ouvert { opacity: 1; }
+.champ-lu.en-saisie { grid-column: 1 / -1; gap: var(--esp-2); }
+.corr-saisie { width: 100%; min-width: 0; box-sizing: border-box; }
+.corr-suggestion { color: var(--texte2); font-size: var(--fs-menu); overflow-wrap: anywhere; }
+.corr-suggestion:empty { display: none; }
+.corr-boutons { display: flex; flex-wrap: wrap; gap: var(--esp-3); }
+.corr-rouvrir { display: flex; flex-wrap: wrap; align-items: center; gap: var(--esp-3); font-size: var(--fs-menu); }
+.corr-cellule { width: 1%; white-space: nowrap; }
+/* La colonne du crayon reste la plus étroite possible : les montants gardent leur place (aucun tableau coupé, aucun montant sur deux lignes). */
+html body .examiner-bloc table.tableau-lignes th.corr-cellule, html body .examiner-bloc table.tableau-lignes td.corr-cellule { padding-inline: 0 2px; }
+.page-examiner .tableau-lignes .crayon { width: 20px; }
+/* « 1 234,56 € / plaque » reste sur une ligne tant que c'est possible : c'est la désignation qui se resserre (en dernier recours, il passe à la ligne). */
+html body .tableau-serre:not(.tableau-tres-serre) table.tableau-lignes td.montant .prix-unite { white-space: nowrap; }
+.corr-ligne { display: flex; flex-direction: column; gap: var(--esp-3); padding: var(--esp-2) 0; text-align: left; white-space: normal; }
+.corr-grille { display: grid; grid-template-columns: repeat(auto-fit, minmax(140px, 1fr)); gap: var(--esp-3); align-items: start; }
+.corr-case { display: flex; flex-direction: column; gap: var(--esp-1); min-width: 0; }
+.corr-case.corr-large { grid-column: 1 / -1; }
+.corr-case .erreur { margin: 0; }
+.corr-case > .etiquette { display: flex; align-items: center; gap: var(--esp-1); white-space: nowrap; min-height: 18px; }
+.corr-saisie:disabled { opacity: .5; cursor: not-allowed; }
+.corr-meme-code:empty { display: none; }
+.corr-mention { display: inline-flex; align-items: center; gap: var(--esp-1); margin-left: var(--esp-2); }
+.tableau-lignes tr.ligne-vide > td { color: var(--texte2); background: var(--panneau2); }
+.corr-sous-tableau { display: flex; flex-direction: column; align-items: flex-start; gap: var(--esp-3); margin-top: var(--esp-3); }
+.corr-sous-tableau p { margin: 0; }
+.corr-ajout { display: flex; align-items: center; gap: var(--esp-2); }
+.corr-attention { display: flex; flex-direction: column; gap: var(--esp-2); padding: var(--esp-3) var(--esp-4); border: 1px solid var(--attention); border-left-width: 4px; border-radius: var(--rayon); background: color-mix(in srgb, var(--attention) 12%, transparent); color: var(--texte); }
+.corr-attention p { display: flex; gap: var(--esp-3); align-items: flex-start; margin: 0; }
+.corr-attention svg { flex: none; margin-top: 2px; color: var(--attention); }
+.corr-historique > summary { cursor: pointer; font-size: var(--fs-section); font-weight: var(--poids-moyen); }
+.corr-historique[open] > summary { margin-bottom: var(--esp-3); }
+html body .corr-historique table.corr-tableau-historique th, html body .corr-historique table.corr-tableau-historique td { padding: var(--esp-2); font-size: var(--fs-menu); white-space: normal; vertical-align: top; overflow-wrap: anywhere; }

@@ -16,6 +16,8 @@ begin
     perform pg_temp.egal(has_table_privilege(v_r, 'public.v_contacts_fournisseur', 'select'), v_r = 'porte', 'N1-01 la vue : lecture par ' || v_r);
     perform pg_temp.egal(has_table_privilege(v_r, 'public.contacts_fournisseur', 'select'), v_r = 'porte', 'N1-01 la table : lecture par ' || v_r);
     perform pg_temp.egal(has_table_privilege(v_r, 'public.contacts_fournisseur', 'delete'), false, 'N1-01 la table : jamais d''effacement par ' || v_r);
+    perform pg_temp.egal(has_table_privilege(v_r, 'public.contacts_fournisseur', 'insert'), v_r = 'porte', 'N1-01 la table : écriture (insert) par ' || v_r);
+    perform pg_temp.egal(has_table_privilege(v_r, 'public.contacts_fournisseur', 'update'), v_r = 'porte', 'N1-01 la table : écriture (update) par ' || v_r);
   end loop;
   perform pg_temp.egal(has_table_privilege('porte', 'public.contacts_fournisseur', 'insert'), true, 'N1-01 porte écrit la table (par les fonctions)');
 end $$;
@@ -210,6 +212,34 @@ begin
   -- Le fournisseur de peupler (sans e-mail) n'a pas de contact.
   perform pg_temp.egal((select count(*)::int from public.contacts_fournisseur where fournisseur_id = (select fournisseur_id from ids_b)), 0, 'N1-17 sans e-mail : aucun contact');
 end $$;
+-- Relecture Fable I1 : l'e-mail du fournisseur CHANGE et un contact actif porte l'ancien (sans la casse) : ce contact prend le nouveau (journalisé) ;
+-- si un contact actif porte déjà le nouveau, rien ne change ; un e-mail vidé ne touche à rien. M6 : l'espace fine insécable (U+202F) est acceptée dans un téléphone.
+do $$
+declare v_four uuid; v_c uuid; v_autre uuid; v_n int;
+begin
+  select f.fournisseur_id into v_four from public.creer_fournisseur(pg_temp.siren('7800014'), 'Fournisseur Suivi', null, 'achats@exemple.test', null, false, 'alice-marqa@exemple.test') f;
+  v_c := (select id from public.contacts_fournisseur where fournisseur_id = v_four and actif);
+  v_autre := public.ajouter_contact_fournisseur(v_four, 'Autre', '04' || chr(8239) || '00' || chr(8239) || '00 00 14', null, false, 'alice-marqa@exemple.test');
+  perform pg_temp.egal((select telephone from public.contacts_fournisseur where id = v_autre), '04 00 00 00 14', 'M6 espace fine insécable acceptée et rangée en espace simple');
+  perform public.modifier_fournisseur(v_four, '{"email": "Commandes@exemple.test"}', 'alice-marqa@exemple.test');
+  perform pg_temp.egal((select email from public.contacts_fournisseur where id = v_c), 'Commandes@exemple.test', 'I1 le contact qui portait l''ancien e-mail prend le nouveau');
+  perform pg_temp.egal((select count(*)::int from public.contacts_fournisseur where fournisseur_id = v_four), 2, 'I1 aucun contact créé');
+  perform pg_temp.egal((select count(*)::int from public.journal_modifications where table_nom = 'contacts_fournisseur' and enregistrement_id = v_c and action = 'modification'
+                         and qui = 'alice-marqa@exemple.test' and avant ->> 'email' = 'achats@exemple.test' and apres ->> 'email' = 'Commandes@exemple.test'), 1, 'I1 journalisé (avant, après, la personne)');
+  -- Changement de casse seulement : le contact ne bouge pas (même e-mail).
+  perform public.modifier_fournisseur(v_four, '{"email": "commandes@exemple.test"}', 'alice-marqa@exemple.test');
+  perform pg_temp.egal((select email from public.contacts_fournisseur where id = v_c), 'Commandes@exemple.test', 'I1 même e-mail à la casse près : rien ne change');
+  -- Un autre contact actif porte déjà le nouvel e-mail : rien ne change.
+  perform public.modifier_contact_fournisseur(v_autre, '{"email": "compta@exemple.test"}', 'alice-marqa@exemple.test');
+  perform public.modifier_fournisseur(v_four, '{"email": "COMPTA@exemple.test"}', 'alice-marqa@exemple.test');
+  perform pg_temp.egal((select email from public.contacts_fournisseur where id = v_c), 'Commandes@exemple.test', 'I1 nouvel e-mail déjà porté par un autre contact : rien ne change');
+  -- E-mail vidé : rien.
+  v_n := (select count(*)::int from public.journal_modifications where table_nom = 'contacts_fournisseur' and enregistrement_id in (v_c, v_autre));
+  perform public.modifier_fournisseur(v_four, '{"email": null}', 'alice-marqa@exemple.test');
+  perform pg_temp.egal((select string_agg(coalesce(email, '-'), ',' order by lower(email)) from public.contacts_fournisseur where fournisseur_id = v_four and actif),
+                       'Commandes@exemple.test,compta@exemple.test', 'I1 e-mail vidé : les contacts ne bougent pas');
+  perform pg_temp.egal((select count(*)::int from public.journal_modifications where table_nom = 'contacts_fournisseur' and enregistrement_id in (v_c, v_autre)), v_n, 'I1 e-mail vidé : rien au journal');
+end $$;
 reset role;
 
 -- N1-13 : la reprise. Des fournisseurs avec un e-mail ET sans contact (le déclencheur coupé : comme avant la migration), dans les DEUX espaces, puis la migration rejouée.
@@ -267,6 +297,8 @@ declare v_r text;
 begin
   foreach v_r in array array['robot_reflets', 'indicateurs', 'robot_courrier', 'robot_lecture'] loop
     perform pg_temp.egal(has_function_privilege(v_r, 'public.ajouter_contact_fournisseur(uuid, text, text, text, boolean, text, uuid)', 'execute'), false, 'N1-01 rejeu : ' || v_r);
+    perform pg_temp.egal(has_table_privilege(v_r, 'public.contacts_fournisseur', 'insert') or has_table_privilege(v_r, 'public.contacts_fournisseur', 'update'), false,
+                         'N1-01 rejeu : ni insert ni update pour ' || v_r);
   end loop;
   perform pg_temp.egal(has_function_privilege('porte', 'public.ajouter_contact_fournisseur(uuid, text, text, text, boolean, text, uuid)', 'execute'), true, 'N1-01 rejeu : porte');
 end $$;

@@ -13,7 +13,9 @@
 --   4. REPRISE (D10, décision prise seul) : chaque fournisseur qui a un e-mail valide et AUCUN contact (actif ou non) reçoit un contact principal avec cet e-mail
 --      (nom vide, cree_par = migration), dans CHAQUE espace. La colonne fournisseurs.email reste en place, inchangée.
 --   5. D10 bis : un déclencheur sur fournisseurs (après une création, ou un changement d'e-mail) applique la MÊME règle : e-mail valide et aucun contact ACTIF
---      chez ce fournisseur → un contact principal avec cet e-mail (qui = la personne de l'écriture du fournisseur, par où du socle, journalisé). Sinon rien.
+--      chez ce fournisseur → un contact principal avec cet e-mail (qui = la personne de l'écriture du fournisseur, par où du socle, journalisé).
+--      E-mail CHANGÉ (relecture Fable I1) : le contact actif qui portait l'ancien e-mail (sans la casse) prend le nouveau (journalisé « modification »),
+--      sauf si un contact actif porte déjà le nouveau. E-mail vidé : rien. Sinon rien.
 --      creer_fournisseur et modifier_fournisseur ne sont pas réécrites. Un rôle de robot (qui n'a aucun droit sur les contacts) ne déclenche rien.
 --
 -- Refus : errcode P0001 et un code dans « detail » (le service des Achats le traduit en français) : qui_obligatoire, fournisseur_introuvable, contact_vide,
@@ -101,7 +103,7 @@ language plpgsql immutable
 set search_path = public, pg_temp as $$
 begin
   nom := nullif(btrim(regexp_replace(replace(coalesce(p_nom, ''), chr(160), ' '), '\s+', ' ', 'g')), '');
-  telephone := nullif(btrim(regexp_replace(replace(coalesce(p_telephone, ''), chr(160), ' '), '\s+', ' ', 'g')), '');
+  telephone := nullif(btrim(regexp_replace(replace(replace(coalesce(p_telephone, ''), chr(160), ' '), chr(8239), ' '), '\s+', ' ', 'g')), '');
   email := nullif(btrim(coalesce(p_email, '')), '');
   if nom is null and telephone is null and email is null then
     raise exception 'Contact : donne au moins un nom, un téléphone ou un e-mail' using errcode = 'P0001', detail = 'contact_vide';
@@ -310,17 +312,37 @@ select c.id, c.fournisseur_id, c.nom, c.telephone, c.email, c.principal, c.cree_
 create or replace function public.fournisseurs_contact_depuis_email() returns trigger
 language plpgsql
 set search_path = public, pg_temp as $$
-declare v_email text := nullif(btrim(coalesce(new.email, '')), ''); v_id uuid;
+declare v_email text := nullif(btrim(coalesce(new.email, '')), ''); v_ancien text; v_id uuid; v_qui text := coalesce(nullif(btrim(new.modifie_par), ''), 'base');
 begin
+  -- Un e-mail vidé ou invalide ne crée ni ne change rien.
   if v_email is null or char_length(v_email) > 254 or not public.est_email(v_email) then return null; end if;
   if tg_op = 'UPDATE' and new.email is not distinct from old.email then return null; end if;
   -- Un rôle qui ne peut pas écrire les contacts (un robot) ne déclenche rien : l'écriture du fournisseur passe comme avant.
   if not has_table_privilege(current_user, 'public.contacts_fournisseur', 'INSERT') then return null; end if;
+  -- Le même verrou que les fonctions des contacts : un geste sur un contact en même temps attend (pas de deuxième principal, pas de doublon).
+  perform public.contacts_fournisseur_verrou(new.id);
+  -- Relecture Fable (I1) : l'e-mail CHANGE et un contact actif porte l'ancien (sans la casse) : ce contact suit le fournisseur,
+  -- sauf si un contact actif porte déjà le nouvel e-mail (on ne crée pas de doublon).
+  v_ancien := case when tg_op = 'UPDATE' then nullif(btrim(coalesce(old.email, '')), '') end;
+  if v_ancien is not null and lower(v_ancien) <> lower(v_email)
+     and not exists (select 1 from public.contacts_fournisseur c where c.fournisseur_id = new.id and c.actif and lower(c.email) = lower(v_email)) then
+    select c.id into v_id from public.contacts_fournisseur c
+     where c.fournisseur_id = new.id and c.actif and lower(c.email) = lower(v_ancien)
+     order by c.principal desc, c.cree_le, c.id limit 1;
+    if v_id is not null then
+      perform set_config('app.contacts_fournisseur_porte', '1', true);
+      update public.contacts_fournisseur set email = v_email where id = v_id;
+      perform set_config('app.contacts_fournisseur_porte', '', true);
+      perform public.journaliser_modification('contacts_fournisseur', v_id, 'modification', v_qui, null,
+        jsonb_build_object('email', v_ancien), jsonb_build_object('email', v_email, 'raison', 'e-mail du fournisseur changé'));
+      return null;
+    end if;
+  end if;
   if exists (select 1 from public.contacts_fournisseur c where c.fournisseur_id = new.id and c.actif) then return null; end if;
   perform set_config('app.contacts_fournisseur_porte', '1', true);
   insert into public.contacts_fournisseur (fournisseur_id, email, principal) values (new.id, v_email, true) returning id into v_id;
   perform set_config('app.contacts_fournisseur_porte', '', true);
-  perform public.journaliser_modification('contacts_fournisseur', v_id, 'creation', coalesce(nullif(btrim(new.modifie_par), ''), 'base'), null, null,
+  perform public.journaliser_modification('contacts_fournisseur', v_id, 'creation', v_qui, null, null,
     jsonb_build_object('fournisseur_id', new.id, 'email', v_email, 'principal', true, 'raison', 'e-mail du fournisseur'));
   return null;
 end $$;

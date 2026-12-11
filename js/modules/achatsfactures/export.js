@@ -7,6 +7,9 @@ import { creerDonnees } from './donnees.js';
 import { facturesCsv, nomFichierExport } from './export-csv.js';
 import { dateJourFichier } from './logique.js';
 import { telechargerTexte } from './composants.js';
+import { lireToutesCorrections } from './corrections-donnees.js';
+import { correctionsCsv, PHRASE_HISTORIQUE_ABSENT } from './corrections-logique.js';
+import { vueAbsente } from '../achatscommun/negociations-donnees.js';
 
 const lireParDefaut = () => creerDonnees({ client: clientBase(), actions: actionsBase() }).chargerFactures();
 
@@ -37,11 +40,31 @@ export async function exporterFactures({ verifier = () => verifierAcces(), lire 
   }
 }
 
-/** La section « Sauvegarde des factures » de Réglages > Achats : un seul bouton, secondaire. */
+/** M16 : l'historique complet des corrections faites à la main (qui, quand, valeur lue, valeur corrigée). `verifier` et `lire` se remplacent dans les tests. */
+export async function exporterCorrections({ verifier = () => verifierAcces(), lire = () => lireToutesCorrections(clientBase()) } = {}) {
+  try {
+    const { etat } = await verifier();
+    if (etat !== 'connecte') throw new ErreurAcces(texteAcces(etat));
+    const { corrections, numeros } = await lire();
+    if (!corrections.length) { toast('Aucune correction à exporter'); return false; }
+    telechargerTexte(`corrections-factures-${dateJourFichier()}.csv`, correctionsCsv(corrections, numeros));
+    toast('Corrections exportées');
+    return true;
+  } catch (e) {
+    if (e instanceof ErreurAcces) { toast(e.message, { type: 'erreur' }); return false; }
+    if (vueAbsente(e)) { toast(PHRASE_HISTORIQUE_ABSENT, { type: 'erreur' }); return false; }
+    console.warn('Export des corrections impossible', e?.code ?? e?.message);
+    toast('Export impossible', { type: 'erreur' });
+    return false;
+  }
+}
+
+/** La section « Sauvegarde des factures » de Réglages > Achats : les factures, et les corrections faites à la main. */
 export function reglagesExportFactures(page) {
   page.append(h('section', { class: 'carte-section', id: 'reglages-export-achatsfactures' },
     h('h2', {}, icone('download', { taille: 18 }), 'Sauvegarde des factures'),
     h('p', { class: 'aide' }, 'Télécharge toutes tes factures, archivées comprises, dans un fichier pour tableur (sans les coordonnées bancaires). Les factures sont lues dans la base de l’espace : rien n’est écrit.'),
     h('div', { class: 'ligne-boutons' },
-      h('button', { type: 'button', class: 'bouton bouton-secondaire', dataset: { action: 'exporter-factures-toutes' }, onclick: () => exporterFactures() }, icone('download', { taille: 16 }), 'Exporter mes données'))));
+      h('button', { type: 'button', class: 'bouton bouton-secondaire', dataset: { action: 'exporter-factures-toutes' }, onclick: () => exporterFactures() }, icone('download', { taille: 16 }), 'Exporter mes données'),
+      h('button', { type: 'button', class: 'bouton bouton-secondaire', dataset: { action: 'exporter-corrections' }, onclick: () => exporterCorrections() }, icone('download', { taille: 16 }), 'Exporter les corrections'))));
 }

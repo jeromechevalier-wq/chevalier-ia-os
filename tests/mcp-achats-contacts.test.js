@@ -9,7 +9,7 @@ import {
 } from '../functions/src/mcp/outils/achats.js';
 import { MESSAGE_AUCUN_CONTACT, MESSAGE_CONTACT_RIEN_A_MODIFIER } from '../functions/src/base/assistant-achats.js';
 import { MESSAGE_CONTACTS_PAS_INSTALLES } from '../functions/src/base/achats-base.js';
-import { service, fausseBase, donneesDeBase, FONCTIONS, EMAIL, FO1, id } from './_achats-essai.js';
+import { service, fausseBase, donneesDeBase, FONCTIONS, EMAIL, INTRUS, FO1, id } from './_achats-essai.js';
 
 const C1 = id(601);
 const C2 = id(602);
@@ -85,5 +85,15 @@ describe('078 (N1) : les contacts d’un fournisseur par l’assistant', () => {
     const sans = service({ base: fausseBase({ donnees: donnees() }) });
     await assert.rejects(ajouter_contact_fournisseur_achat.executer(contexte(sans.s, { fournisseurId: FO1, nom: 'X' })),
       (err) => err.code === 'pas_installe' && err.message === MESSAGE_CONTACTS_PAS_INSTALLES);
+  });
+
+  test('N1-15 (relecture M3) un compte que la maison n’autorise pas : acces_refuse pour les 3 écritures (et la lecture), sans ouvrir la base', async () => {
+    const e = service({ base: fausseBase({ donnees: donnees(), colonnesEnPlus: VUE, fonctions: FONCTIONS_078 }), comptes: [EMAIL] });
+    const intrus = (args) => ({ email: INTRUS, args, acteur: 'claude-ai-essai', achats: () => e.s });
+    for (const [o, args] of [[ajouter_contact_fournisseur_achat, { fournisseurId: FO1, nom: 'X' }], [modifier_contact_fournisseur_achat, { contactId: C1, nom: 'X' }],
+      [retirer_contact_fournisseur_achat, { contactId: C1 }], [lister_contacts_fournisseur_achat, { fournisseurId: FO1 }]]) {
+      await assert.rejects(o.executer(intrus(args)), (err) => err.code === 'acces_refuse', o.nom);
+    }
+    assert.equal(e.ouvertures.n, 0, 'la base n’a jamais été ouverte');
   });
 });

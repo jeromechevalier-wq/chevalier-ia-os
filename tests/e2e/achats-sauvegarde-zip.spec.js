@@ -189,7 +189,8 @@ test('Z3 les boutons de chaque module restent, repliés sous « Sauvegardes sép
   await ouvrirSeparees(page);
   for (const id of ['achatsfournisseurs', 'achatschantiers', 'achatsarticles', 'achatsfactures', 'tableauachats']) {
     await expect(separees.locator(`#reglages-export-${id}`)).toBeVisible();
-    await expect(separees.locator(`#reglages-export-${id} button`)).toHaveText('Exporter mes données');
+    // M16 : les factures ont un second bouton, « Exporter les corrections ».
+    await expect(separees.locator(`#reglages-export-${id} button`)).toHaveText(id === 'achatsfactures' ? ['Exporter mes données', 'Exporter les corrections'] : ['Exporter mes données']);
   }
   await capturer(page, info, 'Z3-separees');
 });
