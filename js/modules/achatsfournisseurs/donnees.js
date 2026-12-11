@@ -18,6 +18,10 @@ import { periodeAchats } from '../achatscommun/periode.js';
 import { lireStatutsFournisseurs, lireTout, lireParLots } from '../achatscommun/statuts-fournisseurs.js';
 import { VUE_NEGOCIATIONS, vueAbsente } from '../achatscommun/negociations-donnees.js';
 import { VUE_HAUSSES } from '../achatscommun/hausses-etat-lecture.js';
+import { lettresFournisseurs } from '../achatscommun/lettres.js';
+import { fenetrePeriode } from '../achatscommun/courbe-prix.js';
+import { lirePeriodeAchats } from '../achatscommun/periode-base.js';
+import { lettresSecours } from '../achatscommun/negociations-lignes.js';
 
 export const VUE_A_VERIFIER = 'fournisseurs_a_verifier';
 export const TABLE_CONFIRMATIONS = 'ibans_confirmes';
@@ -152,3 +156,17 @@ export async function lirePoidsADecider() {
 
 /** Kanban : les détails de « Hausse sur un an » (achatscommun/hausse-an.js) pour les articles des cartes. `statuts` : la Map de lireStatutsFournisseurs. */
 export const lireDetailsKanban = (statuts) => lireDetailsHausse([...statuts.values()].flatMap((f) => Object.values(f.statuts).flatMap((articles) => articles.map((a) => a.id))));
+
+/**
+ * N4 (D2) : de quoi fabriquer « Exporter le détail par article » du menu « Négociations » : les lignes de l'ancien écran (v_negociations jointe à v_discussions) et les lettres des fournisseurs
+ * (la dépense range A, B, C… ; sans les factures : l'ordre alphabétique). Lève l'erreur de lecture (le bouton dit « Export impossible »). N5 : quand l'ancien écran part, `lireEcranNegociations`
+ * (tableauachats/donnees.js) reste, ou se déplace ici avec ce fichier.
+ */
+export async function lireDetailNegociations() {
+  const { lireEcranNegociations } = await import('../tableauachats/donnees.js');
+  const r = await lireEcranNegociations();
+  try { await lirePeriodeAchats(); } catch (e) { console.warn('Export du détail : période illisible (12 mois)', e?.code ?? e?.message); }
+  const lettres = r.factures === null ? lettresSecours(r.negociations)
+    : lettresFournisseurs(r.factures, fenetrePeriode(), r.negociations.map((l) => ({ fournisseur_id: l.fournisseur_id, fournisseur: l.fournisseur })).filter((p) => p.fournisseur_id));
+  return { negociations: r.negociations, lettres };
+}
