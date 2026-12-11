@@ -121,7 +121,9 @@ begin
   perform pg_temp.egal((select string_agg(genre || ':' || coalesce(valeur, '∅') || ':' || valeur_lue, ',' order by rang) from public.factures_corrections where facture_id = v_f and champ = 'montant_ht'),
     'correction:90.00:100.00,retour_lue:∅:100.00', '4 : l''historique contient la correction puis le retour');
   perform pg_temp.doit_echouer(format('select public.revenir_valeur_lue(%L, null, %L, null)', v_f, 'montant_ht'), 'rien_a_annuler');
-  perform pg_temp.doit_echouer(format('select public.revenir_valeur_lue(%L, gen_random_uuid(), %L, null)', v_f, 'ligne_designation'), 'lignes_pas_installees');
+  -- Depuis 075 (correction des lignes), le retour à la valeur lue d'une ligne existe : pour une ligne sans correction, il n'y a « rien à annuler »
+  -- (avant 075, 074 seule répondait « lignes_pas_installees »).
+  perform pg_temp.doit_echouer(format('select public.revenir_valeur_lue(%L, gen_random_uuid(), %L, null)', v_f, 'ligne_designation'), 'rien_a_annuler');
   r := public.revenir_valeur_lue(v_f, null, 'fournisseur', null);
   r := public.revenir_valeur_lue(v_f, null, 'montant_tva', null);   -- une correction de l'ancien chemin s'annule aussi
   r := public.revenir_valeur_lue(v_f, null, 'montant_ttc', null);
