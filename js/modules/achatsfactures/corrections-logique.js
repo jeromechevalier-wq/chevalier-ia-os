@@ -151,10 +151,29 @@ export const PHRASE_SIREN_INVALIDE = 'Ce numéro ne passe pas le contrôle : la 
 export const PHRASE_DOUBLON = 'Une facture de ce fournisseur porte déjà ce numéro.';
 
 /**
- * Les avertissements à montrer : ceux qui se voient dans les données (ils restent après un rechargement), plus ceux de la réponse de la dernière écriture.
- * Somme des lignes et HT + TVA : seulement si la facture a été corrigée (sinon « Nos contrôles » le disent déjà). Rend [{ code, texte, autre? }].
+ * Une ligne dont quantité × prix unitaire ne fait pas son total HT (2 centimes de tolérance), ou null. Rien si une des trois valeurs manque, ni pour une ligne ignorée.
+ * Le prix rangé est d'ordinaire le prix NET (après remise : lecture, Factur-X) ; une correction à la main peut y mettre le prix brut avec la remise à côté.
+ * Les deux lectures sont donc acceptées (q × p, et q × p moins la remise) : on ne prévient que si AUCUNE ne fait le total. Signes ignorés (retours, avoirs).
  */
-export function avertissements({ f, fiche = null, doublons = [], codes = [], autreFacture = null }) {
+export function ecartDeLigne(l) {
+  if (!l || l.ligne_vide || vide(l.quantite) || vide(l.prix_unitaire_ht) || vide(l.montant_ht)) return null;
+  const [q, p, total] = [Number(l.quantite), Number(l.prix_unitaire_ht), Number(l.montant_ht)];
+  if (![q, p, total].every(Number.isFinite)) return null;
+  const remise = !vide(l.remise_pct) && Number(l.remise_pct) > 0 && Number(l.remise_pct) <= 100 ? Number(l.remise_pct) : 0;
+  const brut = q * p;
+  const net = brut * (1 - remise / 100);
+  const proche = (v) => Math.abs(Math.round(Math.abs(v) * 100) - Math.round(Math.abs(total) * 100)) <= 2;
+  if (proche(brut) || (remise && proche(net))) return null;
+  const quoi = `${nombreFr(q)} × ${euros(p)}${remise ? ` moins ${nombreFr(remise)} % de remise` : ''}`;
+  return { position: l.position ?? null, texte: `Ligne ${l.position ?? '?'} : ${quoi} font ${euros(Math.round(net * 100) / 100)}, mais le total de la ligne est ${euros(total)}.` };
+}
+
+/**
+ * Les avertissements à montrer : ceux qui se voient dans les données (ils restent après un rechargement), plus ceux de la réponse de la dernière écriture.
+ * Somme des lignes, HT + TVA et quantité × prix de chaque ligne : seulement si la facture a été corrigée (sinon « Nos contrôles » le disent déjà).
+ * Rend [{ code, texte, autre? }].
+ */
+export function avertissements({ f, fiche = null, doublons = [], codes = [], autreFacture = null, lignes = [] }) {
   const liste = [];
   const corrigee = Number(fiche?.nb_corrections_en_vigueur ?? 0) > 0 || codes.length > 0;
   const ht = centimes(f?.montant_ht);
@@ -167,6 +186,12 @@ export function avertissements({ f, fiche = null, doublons = [], codes = [], aut
   if (corrigee && ht !== null && tva !== null && ttc !== null) {
     if (Math.abs(ht + tva - ttc) > 2) liste.push({ code: 'ht_tva_ttc_ecart', texte: `Le total HT plus la TVA font ${euros((ht + tva) / 100)} et le total TTC est ${euros(ttc / 100)}.` });
   } else if (codes.includes('ht_tva_ttc_ecart')) liste.push({ code: 'ht_tva_ttc_ecart', texte: 'Le total HT plus la TVA ne fait pas le total TTC.' });
+  if (corrigee) {
+    for (const l of [...(lignes ?? [])].sort((a, b) => Number(a.position ?? 0) - Number(b.position ?? 0))) {
+      const e = ecartDeLigne(l);
+      if (e) liste.push({ code: `ligne_qte_prix_ecart-${l.position ?? l.id}`, texte: e.texte });
+    }
+  }
   const numero = String(fiche?.fournisseur_siret_affiche ?? fiche?.fournisseur_siren_affiche ?? '');
   const sirenFaux = fiche?.siren_saisi_a_la_main && numero && !luhnValide(numero.slice(0, 9));
   if (sirenFaux || codes.includes('siren_invalide')) liste.push({ code: 'siren_invalide', texte: PHRASE_SIREN_INVALIDE });
