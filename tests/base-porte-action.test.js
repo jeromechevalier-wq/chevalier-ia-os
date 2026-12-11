@@ -259,7 +259,8 @@ describe('A6 route /action de la porte (écran et n8n)', () => {
       'marquer_test_facture', 'demarquer_test_facture', 'marquer_sans_equivalent', 'decider_hausse', 'noter_resultat_decision',
       'mettre_a_negocier_ligne', 'noter_contact_decision', 'noter_suivi_decision',
       'contester_prix_ligne', 'noter_resultat_contestation', 'accepter_prix_ligne', 'regler_periode_achats', 'regler_lecture_factures_moteur',
-      'corriger_champ', 'corriger_ligne', 'ajouter_ligne', 'revenir_valeur_lue', 'lignes_semblables'], 'liste fermée : ajouter une action = une ligne + ses tests (PR 7b : regler_lecture_factures_moteur ; A18 : V5 ; 062 : NC-3 ; A1 ; A32 ; A43 b ; A57 ; 040 ; A75 ; A64 ; 043 : H-P1 à H-P5 ; 048 : NG-P1 à NG-P5 ; 051 : S9 et S10 ; 044 : PE-P1 à PE-P5 ; 052 : AN-P1 à AN-P6)');
+      'corriger_champ', 'corriger_ligne', 'ajouter_ligne', 'revenir_valeur_lue', 'lignes_semblables',
+      'ajouter_contact_fournisseur', 'modifier_contact_fournisseur', 'retirer_contact_fournisseur', 'remettre_contact_fournisseur'], 'liste fermée : ajouter une action = une ligne + ses tests (PR 7b : regler_lecture_factures_moteur ; A18 : V5 ; 062 : NC-3 ; A1 ; A32 ; A43 b ; A57 ; 040 ; A75 ; A64 ; 043 : H-P1 à H-P5 ; 048 : NG-P1 à NG-P5 ; 051 : S9 et S10 ; 044 : PE-P1 à PE-P5 ; 052 : AN-P1 à AN-P6)');
   });
 
   test('A6-7b porte pas branchée (secret absent) → 503 « pas branchée », rien n’est ouvert', async () => {
@@ -2016,5 +2017,110 @@ describe('044 (plan C8) : la période des Achats, réglée par l’écran seulem
     for (const v of ['v_hausses_cartes', 'v_reglages_achats']) assert.ok(LECTURES_ASSISTANT.includes(v), v);
     assert.ok(!LECTURES_NAVIGATEUR.includes('reglages_achats') && !LECTURES_ASSISTANT.includes('reglages_achats'), 'la table elle-même : jamais lue en direct');
     assert.ok(FONCTIONS_ACHATSBASE.includes('regler_periode_achats'));
+  });
+});
+
+describe('078 (N1) : les contacts d’un fournisseur par la porte (écran et assistant, jamais n8n ; base avec ET sans 078)', () => {
+  const FOURN = '00000000-0000-4000-8000-0000000000c1';
+  const CONTACT = '00000000-0000-4000-8000-0000000000c2';
+  const FONCTIONS_078 = [...FONCTIONS,
+    { nom: 'ajouter_contact_fournisseur', ensemble: false, composite: false, vide: false, noms: ['p_fournisseur_id', 'p_nom', 'p_telephone', 'p_email', 'p_principal', 'p_qui', 'p_qui_id'], modes: [], types: ['uuid', 'text', 'text', 'text', 'boolean', 'text', 'uuid'] },
+    { nom: 'modifier_contact_fournisseur', ensemble: false, composite: false, vide: false, noms: ['p_id', 'p_champs', 'p_qui', 'p_qui_id'], modes: [], types: ['uuid', 'jsonb', 'text', 'uuid'] },
+    { nom: 'retirer_contact_fournisseur', ensemble: false, composite: false, vide: false, noms: ['p_id', 'p_qui', 'p_qui_id'], modes: [], types: ['uuid', 'text', 'uuid'] },
+    { nom: 'remettre_contact_fournisseur', ensemble: false, composite: false, vide: false, noms: ['p_id', 'p_qui', 'p_qui_id'], modes: [], types: ['uuid', 'text', 'uuid'] }];
+  const base = (fonctions = FONCTIONS_078) => fausseBase((sql) => (/ as valeur$/.test(sql) ? { rows: [{ valeur: CONTACT }] } : { rows: [] }), fonctions);
+  const GESTES_CONTACT = [
+    ['ajouter_contact_fournisseur', { fournisseur_id: FOURN, nom: 'Contact Essai', telephone: '04 00 00 00 00', email: 'contact@exemple.test', principal: true }],
+    ['modifier_contact_fournisseur', { id: CONTACT, champs: { nom: 'Contact Essai bis', email: null } }],
+    ['modifier_contact_fournisseur', { id: CONTACT, champs: { principal: true } }],
+    ['retirer_contact_fournisseur', { id: CONTACT }],
+    ['remettre_contact_fournisseur', { id: CONTACT }],
+  ];
+
+  test('N1-14 l’écran ajoute, modifie, rend principal, retire et remet un contact : la fonction de la base avec qui = l’e-mail vérifié, par où = ecran, rôle porte ; rend contact_id', async () => {
+    for (const [action, corps] of GESTES_CONTACT) {
+      const p = monter({ base: base() });
+      const r = await appeler(p, 'POST', `/action/${action}`, { entetes: NAV, corps });
+      assert.equal(r.statut, 200, `${action} ${r.corps}`);
+      assert.deepEqual(r.json(), { ok: true, contact_id: CONTACT }, action);
+      assert.equal(p.base.sqls()[1], 'set local role porte');
+      assert.deepEqual([p.base.reglages()[1], p.base.reglages()[4]], ['lea@exemple.fr', 'ecran'], action);
+      const a = p.base.journal.find((j) => j.sql.includes(`"${action}"`));
+      assert.ok(a, action);
+      assert.equal(a.valeurs.at(-1), 'lea@exemple.fr', `${action} : p_qui en dernier, jamais lu dans la demande`);
+    }
+    const p = monter({ base: base() });
+    await appeler(p, 'POST', '/action/ajouter_contact_fournisseur', { entetes: NAV, corps: { fournisseur_id: FOURN, nom: 'Seul' } });
+    const a = p.base.journal.find((j) => j.sql.includes('"ajouter_contact_fournisseur"'));
+    assert.match(a.sql, /"p_principal" => \$5::boolean/);
+    assert.deepEqual(a.valeurs, [FOURN, 'Seul', null, null, false, 'lea@exemple.fr'], 'facultatifs absents = null ; principal absent = faux (la base rend le premier principal d’office)');
+    for (const nom of ['ajouter_contact_fournisseur', 'modifier_contact_fournisseur', 'retirer_contact_fournisseur', 'remettre_contact_fournisseur']) {
+      assert.ok(ACTIONS_ACHATSBASE.includes(nom) && FONCTIONS_ACHATSBASE.includes(nom), nom);
+    }
+  });
+
+  test('N1-14 n8n est refusé AVANT la base (403, personne_obligatoire), par /action comme par /rpc', async () => {
+    for (const [action, corps] of GESTES_CONTACT) {
+      const p = monter({ base: base() });
+      const r = await appeler(p, 'POST', `/action/${action}`, { entetes: N8N, corps });
+      assert.deepEqual([r.statut, r.json().code], [403, 'personne_obligatoire'], action);
+      assert.equal(p.base.ouvertures.n, 0, action);
+      assert.ok(RPC_INTERDITES_N8N.includes(action), action);
+      assert.equal((await appeler(monter(), 'POST', `/rest/v1/rpc/${action}`, { entetes: N8N, corps: {} })).statut, 403, action);
+    }
+  });
+
+  test('N1-14 une demande mal formée est refusée (400) AVANT la base : clé en trop, « principal » faux ou en texte, champ inconnu, objet vide, textes trop longs', async () => {
+    const mauvais = [
+      ['ajouter_contact_fournisseur', { fournisseur_id: FOURN, nom: 'X', qui: 'pirate@exemple.test' }],
+      ['ajouter_contact_fournisseur', { fournisseur_id: FOURN, nom: 'X', principal: 'oui' }],
+      ['ajouter_contact_fournisseur', { fournisseur_id: 'pas-un-uuid', nom: 'X' }],
+      ['ajouter_contact_fournisseur', { fournisseur_id: FOURN, nom: 'x'.repeat(201) }],
+      ['ajouter_contact_fournisseur', { fournisseur_id: FOURN, email: `${'x'.repeat(300)}@exemple.test` }],
+      ['modifier_contact_fournisseur', { id: CONTACT, champs: { principal: false } }],
+      ['modifier_contact_fournisseur', { id: CONTACT, champs: { fonction: 'Commercial' } }],
+      ['modifier_contact_fournisseur', { id: CONTACT, champs: {} }],
+      ['modifier_contact_fournisseur', { id: CONTACT, champs: { nom: 12 } }],
+      ['modifier_contact_fournisseur', { id: CONTACT, champs: { nom: 'x'.repeat(301) } }],
+      ['retirer_contact_fournisseur', { id: CONTACT, fournisseur_id: FOURN }],
+      ['remettre_contact_fournisseur', {}],
+    ];
+    for (const [action, corps] of mauvais) {
+      const p = monter({ base: base() });
+      const r = await appeler(p, 'POST', `/action/${action}`, { entetes: NAV, corps });
+      assert.equal(r.statut, 400, `${action} ${JSON.stringify(corps).slice(0, 80)}`);
+      assert.equal(p.base.ouvertures.n, 0, action);
+    }
+  });
+
+  test('N1-16 chaque refus de la base rend une phrase en français, sans code technique', () => {
+    const attendus = {
+      qui_obligatoire: 403, fournisseur_introuvable: 404, contact_vide: 400, email_invalide: 400, telephone_invalide: 400, texte_trop_long: 400, trop_de_contacts: 409,
+      contact_en_double: 409, contact_introuvable: 404, champ_inconnu: 400, champs_invalides: 400, contact_retire: 409, principal_obligatoire: 409, contact_par_bouton: 409,
+    };
+    for (const action of ['ajouter_contact_fournisseur', 'modifier_contact_fournisseur', 'retirer_contact_fournisseur', 'remettre_contact_fournisseur']) {
+      for (const [code, statut] of Object.entries(attendus)) {
+        const e = traduireErreurAchats(erreurPg(code), action);
+        assert.deepEqual([e.statut, e.code], [statut, code], `${action} ${code}`);
+        assert.notEqual(e.message, MESSAGE_REFUS_BASE, `${action} ${code} : une vraie phrase`);
+        assert.ok(e.message.length > 10 && !/[a-z]+_[a-z]+|secrète|pg|P0001/.test(e.message), `${action} ${code} : ${e.message}`);
+      }
+    }
+    assert.equal(traduireErreurAchats(erreurPg('contact_en_double'), 'ajouter_contact_fournisseur').message, 'Ce fournisseur a déjà un contact avec cet e-mail ou ce téléphone.');
+    assert.equal(traduireErreurAchats(erreurPg('trop_de_contacts'), 'ajouter_contact_fournisseur').message, 'Ce fournisseur a déjà 10 contacts : retire-en un avant d’en ajouter un autre.');
+  });
+
+  test('N1-18 base SANS 078 : les 4 gestes rendent 503 « pas installé » avec la phrase des contacts, jamais une erreur brute', async () => {
+    for (const [action, corps] of GESTES_CONTACT) {
+      const p = monter({ base: base(FONCTIONS) });
+      const r = await appeler(p, 'POST', `/action/${action}`, { entetes: NAV, corps });
+      assert.deepEqual([r.statut, r.json().code, r.json().message], [503, 'pas_installe', 'Les contacts des fournisseurs ne sont pas encore installés dans la base de cette maison.'], action);
+    }
+  });
+
+  test('N1-14 la vue des contacts est lisible à l’écran et à l’assistant ; la table jamais en direct', () => {
+    assert.ok(LECTURES_NAVIGATEUR.includes('v_contacts_fournisseur'));
+    assert.ok(LECTURES_ASSISTANT.includes('v_contacts_fournisseur'));
+    assert.ok(!LECTURES_NAVIGATEUR.includes('contacts_fournisseur') && !LECTURES_ASSISTANT.includes('contacts_fournisseur'));
   });
 });

@@ -82,6 +82,9 @@ export const ACTIONS_PAR_LA_PORTE = Object.freeze({
   mettre_a_negocier_ligne: 'mettre_a_negocier_ligne', noter_contact_decision: 'noter_contact_decision',
   // 053 (note de suivi, PR A) : la note seule d'une ligne « à négocier » ou « en discussion », sans résultat (n'existe que par la porte). L'écran arrive dans la PR suivante.
   noter_suivi_decision: 'noter_suivi_decision',
+  // 078 (fiche fournisseur, N1) : les contacts d'un fournisseur (n'existent que par la porte, voir ACTIONS_PORTE_SEULEMENT). L'écran arrive avec N3.
+  ajouter_contact_fournisseur: 'ajouter_contact_fournisseur', modifier_contact_fournisseur: 'modifier_contact_fournisseur',
+  retirer_contact_fournisseur: 'retirer_contact_fournisseur', remettre_contact_fournisseur: 'remettre_contact_fournisseur',
 });
 /** Champs renommés pour la porte (le corps du webhook de Supabase, lui, ne change pas) : la réponse à « Qui as-tu appelé, et à quel numéro ? » s'appelle `reponse` à la porte. */
 const CHAMPS_POUR_LA_PORTE = Object.freeze({
@@ -92,7 +95,8 @@ const CHAMPS_POUR_LA_PORTE = Object.freeze({
 /** Actions qui n'existent QUE par la porte : jamais envoyées au webhook d'une base Supabase (son n8n ne les connaît pas). */
 export const ACTIONS_PORTE_SEULEMENT = Object.freeze(['iban_faux', 'modifier_fournisseur', 'modifier_article_fournisseur', 'modifier_agence', 'ajouter_agence', 'changer_chantier', 'defaire_groupe', 'saisir_iban', 'creer_fournisseur', 'chercher_entreprise',
   'marquer_test_facture', 'demarquer_test_facture', 'marquer_sans_equivalent', 'oublier_refus_suggestion', 'decider_hausse', 'regler_periode_achats', 'regler_lecture_factures_moteur', 'noter_resultat_decision',
-  'contester_prix_ligne', 'noter_resultat_contestation', 'accepter_prix_ligne', 'mettre_a_negocier_ligne', 'noter_contact_decision', 'noter_suivi_decision']);
+  'contester_prix_ligne', 'noter_resultat_contestation', 'accepter_prix_ligne', 'mettre_a_negocier_ligne', 'noter_contact_decision', 'noter_suivi_decision',
+  'ajouter_contact_fournisseur', 'modifier_contact_fournisseur', 'retirer_contact_fournisseur', 'remettre_contact_fournisseur']);
 /**
  * PR A57 : action de la porte qui a, pour une base Supabase (la maison de Jérôme), une action d'avant qui fait le même geste. Son n8n ne connaît pas
  * annuler_refus_suggestion, mais sa base garde encore le refus : « reprendre_suggestion » remet la même suggestion (même référence, même coefficient).
