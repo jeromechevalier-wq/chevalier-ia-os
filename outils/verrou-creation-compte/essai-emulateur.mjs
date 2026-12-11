@@ -1,6 +1,6 @@
 // Essai à la main sur l'émulateur Auth + Functions (jamais lancé par GitHub). Depuis la racine du dépôt :
 //   (cd outils/verrou-creation-compte && npm ci) && firebase emulators:exec --config firebase.verrou.json --only auth,functions --project demo-verrou "node outils/verrou-creation-compte/essai-emulateur.mjs"
-// (a) Google passe ; (b) lien e-mail d'une adresse neuve passe ; (c) mot de passe refusé ; (d) Microsoft non vérifié refusé ; (e) Microsoft vérifié passe ; (f) un membre existant se connecte.
+// (a) Google passe ; (b) lien e-mail d'une adresse neuve passe ; (c) mot de passe refusé ; (d) Microsoft non vérifié refusé ; (e) Microsoft vérifié passe ; (f) un membre existant se connecte ; (f ter) un compte non vérifié d'avant le verrou se connecte par mot de passe.
 import assert from 'node:assert/strict';
 
 const AUTH = process.env.FIREBASE_AUTH_EMULATOR_HOST || '127.0.0.1:9199';
@@ -40,6 +40,11 @@ const admin = await fetch(`http://${AUTH}/identitytoolkit.googleapis.com/v1/proj
 assert.equal(admin.status, 200);
 noter('f membre existant (Google, 2e connexion)', 'passe', await idp('google.com', 'g-3', 'membre@example.test', true));
 noter('f bis membre existant (2e connexion Google, même compte)', 'passe', await idp('google.com', 'g-3', 'membre@example.test', true));
+
+// f ter : le verrou ne se déclenche pas à la CONNEXION. Compte à mot de passe non vérifié « d'avant le verrou », créé par l'API d'administration, puis connecté avec son mot de passe.
+const ancien = await fetch(`http://${AUTH}/identitytoolkit.googleapis.com/v1/projects/${PROJET}/accounts`, { method: 'POST', headers: { 'content-type': 'application/json', authorization: 'Bearer owner' }, body: JSON.stringify({ email: 'ancien@example.test', password: 'Essai-1234567', emailVerified: false, localId: 'ancien-1' }) });
+assert.equal(ancien.status, 200);
+noter('f ter connexion par mot de passe d’un compte non vérifié d’avant le verrou', 'passe', await post('accounts:signInWithPassword', { email: 'ancien@example.test', password: 'Essai-1234567', returnSecureToken: true }));
 
 for (const r of resultats) console.log(`${r.ok ? 'OK  ' : 'ECHEC'} ${r.nom} : attendu ${r.attendu}, statut ${r.statut}${r.erreur ? ` (${r.erreur})` : ''}`);
 if (resultats.some((r) => !r.ok)) process.exit(1);

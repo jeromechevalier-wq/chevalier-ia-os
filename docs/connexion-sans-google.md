@@ -68,19 +68,19 @@ La méthode est ce qui suit le dernier « : » de `event.eventType` (`providers/
 
 ### Avant d'allumer, en plus de la liste plus haut
 1. **Protection contre l'énumération des adresses : obligatoire** (Authentication > Paramètres). D'après la documentation, elle interdit le changement d'adresse direct ; reste celui avec e-mail de confirmation.
-2. **Essai réel** : un compte Google, un changement d'adresse vers une adresse de test, un clic dans l'e-mail reçu : le jeton obtenu ouvre-t-il la base ?
-3. **Parade à décider par Jérôme (pas codée ici)** : contrôler aussi le fournisseur dans les règles, ou une fonction « avant connexion ».
+2. **Essai réel** : un compte Google, un changement d'adresse vers une adresse de test, un clic dans l'e-mail reçu : le jeton obtenu ouvre-t-il la base ? **Essayer aussi la LIAISON d'un moyen e-mail / mot de passe à un compte existant** (`linkWithCredential` par un inconnu entré avec son propre compte Google) : ce n'est pas une création, le verrou ne se déclenche pas ; non vérifié sur le vrai Firebase.
+3. **Parade à décider par Jérôme (pas codée ici)** : contrôler aussi le fournisseur dans les règles, ou une fonction « avant connexion ». Même parade pour la liaison d'un moyen e-mail / mot de passe à un compte existant (le verrou ne la voit pas).
 4. Le fournisseur Anonyme reste éteint.
 
 ### L'installer, projet par projet (à la main, jamais par un workflow)
 Le verrou n'est **ni dans `functions/` ni dans `functions-plateforme/`** : `.github/workflows/firebase-hosting.yml` déploie `--only functions` à chaque fusion sur `main`, et un projet sans Identity Platform refuserait une fonction bloquante. Il a son propre dossier (`outils/verrou-creation-compte/`, avec son `package.json` et son verrou de versions) et sa propre configuration (`firebase.verrou.json`, codebase `verrou`). Aucun workflow ne le nomme (un test le vérifie).
 1. **Identity Platform** : passer le projet à Identity Platform (console Google Cloud > Identity Platform). **Cela change la tarification, et le retour arrière est à vérifier avant de cliquer.**
 2. Depuis la racine du dépôt : `(cd outils/verrou-creation-compte && npm ci)`.
-3. `firebase deploy --only functions --config firebase.verrou.json --project <projet>`, avec un compte qui peut modifier la configuration d'Authentication. Le déploiement enregistre le déclencheur (**un seul déclencheur « avant création » par projet**). Contrôler dans Authentication > Paramètres > Fonctions de blocage.
+3. `firebase deploy --only functions --config firebase.verrou.json --project <projet>` (**un oubli de `--project` déploie sur la production de Jérôme : c'est le projet par défaut de `.firebaserc`**), avec un compte qui peut modifier la configuration d'Authentication. Le déploiement enregistre le déclencheur (**un seul déclencheur « avant création » par projet**). Contrôler dans Authentication > Paramètres > Fonctions de blocage.
 4. **Délai de 7 secondes** : une fonction lente ou en panne fait échouer les **créations** seulement (les connexions de comptes existants continuent).
 
 ### Revenir en arrière
-**Supprimer UNIQUEMENT par** `firebase functions:delete verrouCreationCompte --region europe-west9 --project <projet> --config firebase.verrou.json`, **jamais par la console Google** (sinon le déclencheur reste enregistré sans fonction et plus personne ne peut s'authentifier). Puis contrôler Authentication > Paramètres > Fonctions de blocage : plus de déclencheur « avant création ». (Le `--force` d'un déploiement ne supprime que les fonctions des codebases du fichier déployé : le codebase `verrou` étant distinct, `main` ne peut pas l'effacer.)
+**Un oubli de `--project` agit sur la production de Jérôme (`.firebaserc` par défaut) : toujours l'écrire. Supprimer UNIQUEMENT par** `firebase functions:delete verrouCreationCompte --region europe-west9 --project <projet> --config firebase.verrou.json`, **jamais par la console Google** (sinon le déclencheur reste enregistré sans fonction et **plus aucune création de compte n'est possible**, puisque seul le déclencheur « avant création » existe ; les connexions de comptes existants ne sont pas concernées. Raisonnement tiré du fonctionnement du déclencheur, formule exacte de la documentation officielle de Firebase non vérifiée). Puis contrôler Authentication > Paramètres > Fonctions de blocage : plus de déclencheur « avant création ». (Le `--force` d'un déploiement ne supprime que les fonctions des codebases du fichier déployé : le codebase `verrou` étant distinct, `main` ne peut pas l'effacer.)
 
 ### L'essai sur émulateur (à la main sur le Mac, hors de la suite GitHub)
 ```
@@ -88,7 +88,7 @@ cd <racine du dépôt>
 (cd outils/verrou-creation-compte && npm ci)
 firebase emulators:exec --config firebase.verrou.json --only auth,functions --project demo-verrou "node outils/verrou-creation-compte/essai-emulateur.mjs"
 ```
-Six cas : Google passe ; lien e-mail d'une adresse neuve passe ; mot de passe refusé ; Microsoft non vérifié refusé ; Microsoft vérifié passe ; un membre existant se connecte. Constaté le 11/12/2026 : `eventType` se termine bien par `:emailLink` pour un lien, `:password` pour un mot de passe, `:microsoft.com` / `:google.com` ; `emailVerified` vaut vrai pour un lien (l'émulateur).
+Huit lignes de résultat : a Google vérifié et a bis Google non vérifié passent ; b lien e-mail d'une adresse neuve passe ; c mot de passe refusé ; d Microsoft non vérifié refusé ; e Microsoft vérifié passe ; f et f bis un membre existant se connecte avec Google ; f ter un compte à mot de passe non vérifié « d'avant le verrou » se connecte avec son mot de passe (le verrou ne se déclenche pas à la connexion). Constaté le 11/12/2026 : `eventType` se termine bien par `:emailLink` pour un lien, `:password` pour un mot de passe, `:microsoft.com` / `:google.com` ; `emailVerified` vaut vrai pour un lien (l'émulateur).
 
 ### Ce qui reste à essayer sur le vrai Firebase
 - **Ce que le vrai Firebase envoie pour un lien** (type d'événement et `emailVerified`). L'émulateur ne le prouve pas. La règle accepte `emailLink` quoi que dise `emailVerified`.

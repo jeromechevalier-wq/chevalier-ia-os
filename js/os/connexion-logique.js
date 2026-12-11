@@ -12,7 +12,7 @@ export const moyensDeConnexion = () => moyens;
 export const MESSAGE_LIEN_ENVOYE = 'Lien envoyé. Ouvrez votre boîte mail et cliquez dessus. Pensez aux courriers indésirables.';
 export const MESSAGE_UTILISER_LIEN = 'Pour des raisons de sécurité, utilisez le lien de connexion par e-mail.';
 /** Début du message de refus du verrou « avant création » (outils/verrou-creation-compte/regle.js) : Firebase le renvoie dans l'erreur auth/internal-error. */
-export const DEBUT_REFUS_VERROU = 'Ce compte ne peut pas être créé de cette façon';
+export const DEBUT_REFUS_VERROU = 'Ce compte ne peut pas';
 export const MESSAGE_AUTRE_MOYEN = 'Cette adresse a déjà un accès par un autre moyen de connexion. Utilisez le même moyen que la première fois.';
 export const MESSAGE_QUOTA = 'Trop de demandes pour le moment. Réessayez plus tard, au besoin demain.';
 export const MESSAGE_RESEAU = 'Connexion internet impossible. Vérifiez-la, puis réessayez.';
