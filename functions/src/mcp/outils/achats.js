@@ -10,6 +10,7 @@
 import { z } from 'zod';
 import { emettreLienDepot, DUREE_DEPOT_MS, TAILLE_DEPOT_MAX_OCTETS } from '../../coeur/depot-lien.js';
 import { voieDeLAssistant } from '../voie-assistant.js';
+import { rechercher_achats } from './recherche-achats.js';
 
 export const PROFILS_LECTURE_ACHATS = Object.freeze(['lecture', 'ecriture', 'complet']);
 export const PROFILS_ECRITURE_ACHATS = Object.freeze(['ecriture', 'complet']);
@@ -402,7 +403,8 @@ export const lire_corrections_achat = {
   executer: (contexte) => service(contexte).lireCorrections({ ...(contexte.args ?? {}), email: contexte.email }),
 };
 
-export const OUTILS_ACHATS = [lister_factures_achat, lire_facture_achat, lister_chantiers_achat, lister_agences_achat, valider_facture_achat, refuser_facture_achat, archiver_facture_achat, relier_facture_achat_chantier, creer_agence_achat, ajouter_facture_achat,
+export const OUTILS_ACHATS = [rechercher_achats, // H5 : la recherche commune à l'écran et à l'assistant
+  lister_factures_achat, lire_facture_achat, lister_chantiers_achat, lister_agences_achat, valider_facture_achat, refuser_facture_achat, archiver_facture_achat, relier_facture_achat_chantier, creer_agence_achat, ajouter_facture_achat,
   marquer_test_facture_achat, demarquer_test_facture_achat, // A64 (036) : les factures de test
   lister_hausses_achat, decider_hausse_achat, // 043 (idée 13) : les hausses de prix traitées
   lister_negociations_achat, mettre_a_negocier_facture_achat, noter_contact_negociation_achat, noter_suivi_negociation_achat, noter_resultat_negociation_achat, // 048 + 052 + 053 (note de suivi) : « À négocier » (PR 3b : remplace les trois outils de contestation)

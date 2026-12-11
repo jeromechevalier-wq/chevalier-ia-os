@@ -7,7 +7,7 @@ import { readFileSync, readdirSync } from 'node:fs';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { pdf, xmlFacturX } from './_pdf-essai.js';
-import { creerServiceLecture, ligneDeJournalLecture, nomSecretLecture, ACTIONS_LECTURE, ESSAIS_MAX, LECTURES_PAR_PASSAGE } from '../functions/src/base/lecture-courrier.js';
+import { creerServiceLecture, ligneDeJournalLecture, nomSecretLecture, ACTIONS_LECTURE, ESSAIS_MAX, LECTURES_PAR_PASSAGE, LECTURES_EN_PARALLELE } from '../functions/src/base/lecture-courrier.js';
 import { completer, completerRemplacement, remplacable } from '../functions/src/base/relecture-facture.js';
 import { creerServiceAchatsBase, MESSAGE_MOTEUR_LECTURE_RESERVE } from '../functions/src/base/achats-base.js';
 import { ROLES, PAR_OU, UTILISATEUR_ROBOT_LECTURE, ConfigurationAbsente } from '../functions/src/base/porte-base.js';
@@ -114,7 +114,7 @@ describe('PR 7b : l\'action de l\'écran', () => {
     assert.ok(Object.isFrozen(ROLES) && Object.isFrozen(PAR_OU));
   });
 
-  test('7b.11 la routine passe toutes les 2 minutes (07/12/2026 : « + Facture » passe par elle), un seul exemplaire, déclarée réservée à Jérôme ; au plus 10 scans, 3 essais', () => {
+  test('7b.11 la routine passe toutes les 2 minutes (07/12/2026 : « + Facture » passe par elle), un seul exemplaire, déclarée réservée à Jérôme ; au plus 30 scans dont 10 en même temps, 3 essais', () => {
     const index = lire('functions/src/index.js');
     const m = /export const achatsLireFacturesCourrier = onSchedule\(\s*\{([^}]*)\}/.exec(index);
     assert.ok(m, 'la fonction planifiée existe');
@@ -123,7 +123,9 @@ describe('PR 7b : l\'action de l\'écran', () => {
     assert.match(m[1], /concurrency: 1/);
     assert.match(lire('tests/ecarts-fonctions.test.js'), /achatsLireFacturesCourrier:/);
     assert.match(lire('.github/A-FAIRE.md'), /achatsLireFacturesCourrier|Courrier V1, PR 7b/);
-    assert.equal(LECTURES_PAR_PASSAGE, 10);
+    assert.match(m[1], /memory: '2GiB'/);
+    assert.equal(LECTURES_PAR_PASSAGE, 30);
+    assert.equal(LECTURES_EN_PARALLELE, 10);
     assert.equal(ESSAIS_MAX, 3);
     assert.ok(!/defineSecret|secrets:/.test(index.slice(index.indexOf('achatsLireFacturesCourrier') - 200, index.indexOf('achatsLireFacturesCourrier') + 600)), 'secret lu à l\'exécution, jamais defineSecret');
     assert.equal(nomSecretLecture('exemple1'), 'EXEMPLE1_OPENROUTER_ACHATS');
@@ -522,5 +524,57 @@ describe('M16 : lignes corrigées à la main pendant la lecture', () => {
     const e = monter(autre);
     await assert.rejects(e.ecrire(), (x) => x === autre);
     assert.ok(e.sqls.includes('rollback') && !e.sqls.includes('commit') && !e.sqls.includes('rollback to savepoint lignes_lues'));
+  });
+});
+
+describe('Lectures en parallèle (10/12/2026)', () => {
+  const scans = Array.from({ length: 25 }, (_, i) => ({ id: `s${i + 1}`, facture_id: `f${i + 1}`, fichier_path: `courrier/${i + 1}`, piece_jointe: 'x' }));
+  const octets = pdf({ texte: 'Facture FA-2026-0042 Fournisseur Exemple SARL Total TTC 120,00 EUR' });
+  const BONNE = JSON.stringify({ fournisseur: 'Fournisseur Exemple', numero: 'A1', date: '2026-11-15', total_ht: 100, total_tva: 20, total_ttc: 120, lignes: [{ designation: 'Tube (inventé)', total_ht: 100 }] });
+  const monter = ({ completer: repondre, panne = null }) => {
+    const reserves = []; const ecrits = []; const compte = { ia: 0, maxIa: 0, ecritures: 0, maxEcritures: 0 };
+    const ouvrirConnexion = async () => {
+      let ecrit = false;
+      return { liberer() {}, async interroger(sql, v = []) {
+        if (sql.includes('order by s.rang limit $1')) return { rows: scans };
+        if (sql.includes('pg_try_advisory')) return { rows: [{ pris: true }] };
+        if (sql.includes('pg_advisory_xact_lock(')) { ecrit = true; compte.maxEcritures = Math.max(compte.maxEcritures, ++compte.ecritures); await new Promise((f) => setTimeout(f, 2)); }
+        if (sql === 'commit' && ecrit) { ecrit = false; compte.ecritures -= 1; }
+        if (sql.includes('as lue')) return { rows: [{ lue: false }] };
+        if (sql.includes('statut_de_facture')) return { rows: [{ statut: 'a_valider' }] };
+        if (sql.includes("'commencee'")) reserves.push(v[0]);
+        if (sql.includes("'lecture:courrier', $1")) ecrits.push(v[0]);
+        return { rows: [] };
+      } };
+    };
+    const client = { completer: async () => {
+      compte.maxIa = Math.max(compte.maxIa, ++compte.ia);
+      try { await new Promise((f) => setTimeout(f, 80)); return repondre(); } finally { compte.ia -= 1; }
+    } };
+    const stockage = { lire: async (b, nom) => { if (nom === panne) throw new Error('stockage en panne'); return { contenu: Buffer.from(octets) }; } };
+    const s = creerServiceLecture({ lireConfiguration: async () => ({ espace: 'esp-a', bucket: 'b' }), ouvrirConnexion, stockage, lireSecret: async () => 'x', creerClient: () => client, modele: 'exemple/m' });
+    return { s, reserves, ecrits, compte };
+  };
+
+  test('10 lectures en même temps, jamais plus ; un scan qui échoue n\'arrête pas les autres ; les écritures passent une par une ; les plus anciens partent d\'abord', async () => {
+    const m = monter({ completer: () => ({ texte: BONNE }), panne: 'factures/courrier/3' });
+    const bilan = await m.s.routine();
+    assert.deepEqual([bilan.lus, bilan.erreurs, bilan.restants], [24, 1, 0]);
+    assert.equal(m.compte.maxIa, 10);
+    assert.equal(m.compte.maxEcritures, 1);
+    assert.equal(m.ecrits.length, 24);
+    assert.deepEqual(m.reserves.slice(0, 10).sort(), scans.slice(0, 10).map((x) => x.id).sort());
+  });
+
+  test('le service d\'IA refuse (solde épuisé) : les lectures parties finissent, aucune autre n\'est démarrée', async () => {
+    const m = monter({ completer: () => { throw Object.assign(new Error('refus'), { statut: 402 }); } });
+    const bilan = await m.s.routine();
+    assert.deepEqual([bilan.a_reessayer, bilan.restants, m.reserves.length], [10, 15, 10]);
+  });
+
+  test('budget de temps dépassé : plus aucun scan n\'est démarré', async () => {
+    const m = monter({ completer: () => ({ texte: BONNE }) });
+    const bilan = await m.s.routine({ budgetMs: -1 });
+    assert.deepEqual([bilan.lus, bilan.restants, m.reserves.length], [0, 25, 0]);
   });
 });

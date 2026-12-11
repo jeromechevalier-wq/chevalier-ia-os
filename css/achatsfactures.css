@@ -83,6 +83,10 @@
 .examiner-bloc .tableau-lignes th, .examiner-bloc .tableau-lignes td { padding: var(--esp-3) var(--esp-2); }
 /* Panneau serré : la règle commune des tableaux (os.css) élargirait ces marges ; on les garde petites et on réduit un peu le texte pour que les montants restent entiers. */
 html body .tableau-serre table.tableau-lignes th, html body .tableau-serre table.tableau-lignes td { padding-inline: var(--esp-2); font-size: .92em; }
+/* Un prix et son unité restent sur une ligne en mode serré (os.css y permet le retour à la ligne à toute case sans `case-nombre`) : la désignation cède la place.
+   Si le tableau dépasse encore (très serré), l'unité passe sous le prix ; le nombre, lui, ne se coupe jamais. */
+html body .tableau-serre:not(.tableau-tres-serre) table.tableau-lignes td.montant { white-space: nowrap; }
+.tableau-lignes .prix-nombre { white-space: nowrap; }
 /* La désignation prend toute la place libre ; l'unité de la quantité peut passer dessous (le nombre reste entier). */
 .examiner-bloc .tableau-lignes td[data-libelle='Désignation'] { width: 100%; }
 html body .examiner-bloc .tableau-lignes td.case-nombre[data-libelle='Qté'] { white-space: normal; }
