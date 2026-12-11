@@ -204,9 +204,10 @@ describe('A6 archiver et désarchiver : la porte (Cloud SQL) ou le webhook (Supa
       'regler_lecture_factures_moteur', // 058 : le réglage de la lecture des factures
       'noter_resultat_decision', // + 048 (voir NG-A1)
       'contester_prix_ligne', 'noter_resultat_contestation', 'accepter_prix_ligne', // + 051 (voir S9)
-      'mettre_a_negocier_ligne', 'noter_contact_decision', 'noter_suivi_decision',
+      'mettre_a_negocier_ligne', 'noter_contact_decision', 'noter_suivi_decision', // + 052 + 053 (voir AN-A1)
       'corriger_champ', 'corriger_ligne', 'ajouter_ligne', 'revenir_valeur_lue', 'lignes_semblables', // + M16 (074, 075) : corriger à la main ce qui a été lu
       'ajouter_contact_fournisseur', 'modifier_contact_fournisseur', 'retirer_contact_fournisseur', 'remettre_contact_fournisseur', // + 078 (N1)
+      'noter_appel_fournisseur', 'noter_contacts_groupes', 'annuler_contacts_groupes', // + 079 (N2)
     ]); // + 052 + 053 (voir AN-A1)
   });
 

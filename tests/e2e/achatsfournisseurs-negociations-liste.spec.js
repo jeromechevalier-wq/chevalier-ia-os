@@ -292,17 +292,17 @@ test('N10-export A15-8 : « Articles en négociation » garde ses nombres ; « A
 const nouvelles = (page, id) => ligne(page, id).locator('td.col-nouvelles');
 const jjmm = (n) => `${jour(n).slice(8, 10)}/${jour(n).slice(5, 7)}`;
 
-test('1 colonne « Sans nouvelles depuis » : « ⚠ 37 jours · à relancer » en rouge, « 20 jours », « – ⓘ » ; triable ; plus aucun « en retard »', async ({ page }) => {
+test('1 N2-11 colonne « Sans nouvelles depuis » : « ⚠ 37 jours · à relancer » et « ⚠ 20 jours · à relancer » en rouge (à partir de 7 jours), « – ⓘ » ; triable ; plus aucun « en retard »', async ({ page }) => {
   await poserBase(page);
   await connecter(page, undefined, { route: MENU_FOURN }); // menu replié : l'état de départ de l'application
   await expect(page.locator('th[data-colonne="negociation"] [role="tooltip"]')).toContainText('Articles de ce fournisseur par statut');
   await expect(nouvelles(page, 'f-a').locator('[data-role="nouvelles-jours"]')).toHaveText('⚠ 37 jours · à relancer');
   await expect(nouvelles(page, 'f-a').locator('[data-role="nouvelles-detail"]')).toHaveText(`dernière note le ${jjmm(-37)}`);
-  await expect(nouvelles(page, 'f-b').locator('[data-role="nouvelles-jours"]')).toHaveText('20 jours');
+  await expect(nouvelles(page, 'f-b').locator('[data-role="nouvelles-jours"]')).toHaveText('⚠ 20 jours · à relancer');
   await expect(nouvelles(page, 'f-b').locator('[data-role="nouvelles-detail"]')).toHaveText(`dernier contact le ${jjmm(-20)}`);
   await expect(bulle(nouvelles(page, 'f-c'))).toHaveText('Aucune négociation en cours chez ce fournisseur.');
   await expect(nouvelles(page, 'f-a')).toHaveClass(/col-nouvelles-relancer/);
-  await expect(nouvelles(page, 'f-b')).not.toHaveClass(/col-nouvelles-relancer/);
+  await expect(nouvelles(page, 'f-b')).toHaveClass(/col-nouvelles-relancer/); // 20 jours : à relancer depuis le seuil de 7 jours (N2)
   await expect(page.locator('table.tableau-fournisseurs')).not.toContainText('en retard');
   await capturer(page, '1-colonne');
   const tri = page.locator('th[data-colonne="nouvelles"] button.tri');
