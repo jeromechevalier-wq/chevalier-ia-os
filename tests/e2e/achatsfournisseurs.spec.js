@@ -7,8 +7,8 @@
 // tests/e2e/achatsfactures-appli.spec.js (I16, adresse .supabase.co inventée) et tests/actions-metier.test.js (I16).
 import { fileURLToPath } from 'node:url';
 import { readFile } from 'node:fs/promises';
-import { test, expect, connecter, allerA, attendreCalme, ecrireDocument, estTelephone, ouvrirSectionReglages, cocherFiltre } from './outils.js';
-import { jeuDemo, IBAN, IBAN2, IBAN_NL } from '../fixtures/achats/fournisseurs.js';
+import { test, expect, connecter, allerA, attendreCalme, ecrireDocument, estTelephone, ouvrirSectionReglages, cocherFiltre, ECRAN_PARCOURS } from './outils.js';
+import { jeuDemo, IBAN, IBAN2, IBAN_NL, ligne as ligneVue } from '../fixtures/achats/fournisseurs.js';
 
 const DOSSIER = fileURLToPath(new URL('./captures/achatsfournisseurs/', import.meta.url));
 async function capturer(page, info, nom) {
@@ -53,6 +53,9 @@ async function poserBase(page, jeu = jeuDemo(), claims = { role: 'authenticated'
           // IBAN faux : sans `faux` dans le jeu, la table n'existe pas (la porte répond 404 relation_inconnue, lu comme « liste vide »).
           if (u.pathname === '/rest/v1/ibans_faux') return etat.faux ? pageDe(etat.faux) : rep(404, { code: 'relation_inconnue', message: 'Table ou vue inconnue.' });
           if (u.pathname === '/rest/v1/ibans_saisis') return pageDe(etat.saisis || []); // A48 (028)
+          // 11/12/2026 (IBAN connu par l'historique) : les factures (vue) et leurs désaccords entre scans ; sans `factures` dans le jeu, 404 (l'écran reste comme avant).
+          if (u.pathname === '/rest/v1/factures') return etat.factures ? pageDe(etat.factures) : rep(404, { code: 'relation_inconnue', message: 'Table ou vue inconnue.' });
+          if (u.pathname === '/rest/v1/v_factures_desaccords') return pageDe(etat.desaccords || []);
           // A71 (033) : l'état des IBAN saisis écrit par la base ; sans `etatsSaisis` dans le jeu, la vue n'existe pas (404, l'écran garde son calcul).
           if (u.pathname === '/rest/v1/v_ibans_saisis_etat') return etat.etatsSaisis ? pageDe(etat.etatsSaisis) : rep(404, { code: 'relation_inconnue', message: 'Table ou vue inconnue.' });
           return rep(404, { message: 'inconnu' });
@@ -1007,4 +1010,38 @@ test('I30-2 Fournisseurs : l’icône ⓘ après le titre porte un texte court, 
   await expect(bulle).toBeVisible();
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= document.documentElement.clientWidth + 1)).toBe(true);
   await capturer(page, info, 'I30-2-info-titre');
+});
+
+// 11/12/2026 (décision de Jérôme) : un IBAN lu sur une facture ARRIVÉE avant la mise en service (réglage de la maison) est « IBAN connu par l’historique » ;
+// un IBAN masqué : « IBAN masqué (prélèvement) » ; les alertes « suspect » restent. Données inventées.
+test('H11 mise en service réglée : « IBAN connu par l’historique » (avec sa raison), « IBAN masqué (prélèvement) », le suspect reste suspect', async ({ page }, info) => {
+  await ecrireDocument('reglages_maison/ecran', { ...ECRAN_PARCOURS, achats_mise_en_service: '2026-12-01' });
+  const jeu = jeuDemo();
+  jeu.file.push(ligneVue({ fournisseur_id: 'f-preleve', nom: 'Énergie Fictive', siren: '900000005', iban: 'FR76XXXXXXXXXXXXXXXXXXXX189', nb_factures: 3, derniere_facture_le: '2026-11-21T09:00:00Z', facture_a_confirmer: 'fa-5' }));
+  jeu.fournisseurs.push({ id: 'f-preleve', nom: 'Énergie Fictive' });
+  jeu.factures = [
+    { id: 'fa-1', statut: 'a_valider', fournisseur_siren: '900000001', iban_normalise: IBAN, date_facture: '2026-10-10', created_at: '2026-11-20T09:00:00Z' },
+    { id: 'fa-2', statut: 'a_valider', fournisseur_siren: '900000002', iban_normalise: IBAN2, date_facture: '2026-10-11', created_at: '2026-11-15T09:00:00Z' },
+  ];
+  await poserBase(page, jeu);
+  await ouvrir(page);
+  await expect(etatDe(page, 'f-aciers')).toHaveText('IBAN connu par l’historique');
+  await expect(ligne(page, 'f-aciers').locator('[data-role="raison"]')).toHaveText('Lu sur une facture reçue avant la mise en service du 01/12/2026');
+  await expect(etatDe(page, 'f-negoce')).toHaveText('IBAN suspect'); // même IBAN chez deux SIREN : l'alerte reste, historique ou non
+  await expect(etatDe(page, 'f-preleve')).toHaveText('IBAN masqué (prélèvement)');
+  await expect(compteur(page)).toHaveText('5 fournisseurs · 2 IBAN suspects · 0 IBAN à vérifier');
+  await capturer(page, info, 'H11-historique-et-masque');
+  // La lecture est bornée par l'heure d'ARRIVÉE (created_at, écrite par la base) avant minuit, heure de Paris, du jour réglé ; jamais la table des scans.
+  const lus = (await requetes(page)).filter((x) => x.chemin === '/rest/v1/factures' && x.requete.created_at);
+  expect(lus.map((x) => x.requete.created_at)).toContain('lt.2026-11-30T23:00:00.000Z');
+  expect((await requetes(page)).filter((x) => x.chemin.includes('factures_scans'))).toHaveLength(0);
+});
+
+test('H11 sans mise en service réglée : rien ne change, aucune lecture de l’historique', async ({ page }) => {
+  const jeu = jeuDemo();
+  jeu.factures = [{ id: 'fa-1', statut: 'a_valider', fournisseur_siren: '900000001', iban_normalise: IBAN, date_facture: '2026-10-10', created_at: '2026-11-20T09:00:00Z' }];
+  await poserBase(page, jeu);
+  await ouvrir(page);
+  await expect(etatDe(page, 'f-aciers')).toHaveText('IBAN à vérifier');
+  expect((await requetes(page)).filter((x) => x.chemin === '/rest/v1/v_factures_desaccords')).toHaveLength(0);
 });

@@ -263,6 +263,77 @@ export function ibanValide(brut) {
 const ibanFacture = (f) => f.iban_normalise ?? normaliserIban(f.extraction?.iban);
 const aucunIban = 'Aucun IBAN lu';
 
+// ---------- IBAN masqué et IBAN connu par l'historique (décision du 11/12/2026) ----------
+/** Le mot d'un IBAN masqué par le fournisseur (des X à la place de chiffres : facture payée par prélèvement). */
+export const PHRASE_IBAN_MASQUE = 'IBAN masqué (prélèvement)';
+/**
+ * IBAN masqué : un code pays, puis des chiffres et AU MOINS QUATRE X d'affilée, et une clé de contrôle fausse (un vrai IBAN valide n'est jamais « masqué »).
+ * Quatre X d'affilée : un vrai IBAN n'en porte pas (les lettres d'un IBAN étranger restent rares et jamais en série de X) ; « FR76 XXXX XXXX … 189 » l'est.
+ */
+export function ibanMasque(brut) {
+  const n = normaliserIban(brut);
+  if (!n || !/^[A-Z]{2}[0-9X]{2}[A-Z0-9]*$/.test(n) || !/X{4,}/.test(n.slice(2))) return false;
+  return !ibanValide(n);
+}
+
+/** Jour de mise en service des Achats d'un espace (« AAAA-MM-JJ », une vraie date), ou null (absent, mal écrit : rien ne change, toutes les alertes restent). */
+export function jourMiseEnService(brut) {
+  if (typeof brut !== 'string') return null;
+  const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(brut.trim());
+  if (!m) return null;
+  const d = new Date(Date.UTC(Number(m[1]), Number(m[2]) - 1, Number(m[3])));
+  return d.getUTCFullYear() === Number(m[1]) && d.getUTCMonth() === Number(m[2]) - 1 && d.getUTCDate() === Number(m[3]) ? brut.trim() : null;
+}
+
+/** L'instant (ISO, UTC) de minuit, heure de Paris, au jour de mise en service : une facture arrivée AVANT cet instant fait partie de l'historique. null si le jour est invalide. */
+export function instantMiseEnService(jour) {
+  const j = jourMiseEnService(jour);
+  if (!j) return null;
+  const [a, m, d] = j.split('-').map(Number);
+  const utc = Date.UTC(a, m - 1, d);
+  const p = new Intl.DateTimeFormat('en-GB', { timeZone: 'Europe/Paris', hourCycle: 'h23', year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit' })
+    .formatToParts(new Date(utc)).reduce((x, q) => { x[q.type] = Number(q.value); return x; }, {});
+  const ecart = Date.UTC(p.year, p.month - 1, p.day, p.hour, p.minute) - utc; // avance de Paris sur UTC à cet instant (1 h l'hiver, 2 h l'été)
+  return new Date(utc - ecart).toISOString();
+}
+
+/** Clé d'un couple (fournisseur, IBAN) de l'historique : le SIREN et l'IBAN normalisé. */
+export const cleHistorique = (siren, iban) => `${siren}|${normaliserIban(iban)}`;
+
+/**
+ * L'historique d'un espace, calculé sur les FACTURES (vue `factures`) : { jour, cles: Set de cleHistorique } ou null (pas de date réglée).
+ * Un couple (SIREN, IBAN) est « connu par l'historique » quand une facture au moins :
+ *  - est ARRIVÉE dans notre base avant la mise en service (`created_at` : l'heure de création de son identité, écrite par la base au premier scan,
+ *    jamais par l'expéditeur, n8n ou un écran) ;
+ *  - porte une date de facture AVANT le jour de mise en service (une facture datée après n'est pas de l'historique, même arrivée tôt) ;
+ *  - porte un IBAN à clé de contrôle correcte et le SIREN de ce fournisseur ;
+ *  - n'est pas refusée ;
+ *  - n'a pas reçu, APRÈS la mise en service, un scan avec un autre IBAN (`changees` : Set des identifiants de ces factures, lus dans la vue
+ *    v_factures_desaccords) : sinon un fraudeur renverrait un « ancien » numéro de facture avec son IBAN.
+ * Une facture antidatée arrivée APRÈS la mise en service ne compte jamais : c'est la date d'arrivée chez nous qui décide, pas la date écrite sur le PDF.
+ */
+export function historiqueDepuisFactures(factures, changees, jour) {
+  const j = jourMiseEnService(jour);
+  const limite = instantMiseEnService(j);
+  if (!j || !limite) return null;
+  const avant = Date.parse(limite);
+  const cles = new Set();
+  for (const f of factures ?? []) {
+    const arrive = Date.parse(f?.created_at ?? '');
+    const iban = normaliserIban(f?.iban_normalise);
+    const siren = typeof f?.fournisseur_siren === 'string' && /^\d{9}$/.test(f.fournisseur_siren) ? f.fournisseur_siren : null;
+    const date = typeof f?.date_facture === 'string' ? f.date_facture.slice(0, 10) : null;
+    if (!Number.isFinite(arrive) || arrive >= avant || !iban || !siren || !date || date >= j) continue;
+    if (f.statut === 'refusee' || changees?.has?.(f.id) || !ibanValide(iban)) continue;
+    cles.add(cleHistorique(siren, iban));
+  }
+  return { jour: j, cles };
+}
+/** Le couple (SIREN, IBAN) est-il connu par l'historique ? (`historique` null : jamais.) */
+export const connuParHistorique = (historique, siren, iban) => !!siren && !!historique?.cles?.has?.(cleHistorique(siren, iban));
+/** La raison écrite sous « IBAN connu par l'historique ». */
+export const raisonHistorique = (historique) => `Lu sur une facture reçue avant la mise en service du ${dateFr(historique?.jour ?? null)}`;
+
 // `ibansConfirmes` : la liste des vérifications d'IBAN (table ibans_confirmes) ; `ibansFaux` : la liste des IBAN déclarés faux (table ibans_faux, migration 019 ; vide chez
 // Supabase ou tant que 019 n'est pas installée). null = lecture impossible (jamais de vert sur les contrôles d'IBAN) ; undefined n'est accepté que par les contrôles d'IBAN pris seuls (= liste vide).
 const confirmationsDe = (liste, iban) => (liste ?? []).filter((c) => normaliserIban(c.iban) === iban);
@@ -274,19 +345,24 @@ export function controleIban(f) {
   const base = { id: 'iban', titre: 'IBAN' };
   const iban = ibanFacture(f);
   if (!iban) return { ...base, etat: 'indisponible', phrase: aucunIban };
+  if (ibanMasque(iban)) return { ...base, etat: 'indisponible', phrase: PHRASE_IBAN_MASQUE }; // 11/12/2026 : gris, sans alerte (rien à payer sur cet IBAN)
   if (!ibanValide(iban)) return { ...base, etat: 'anomalie', phrase: 'IBAN invalide : comparer avec le PDF' };
   if (!iban.startsWith('FR')) return { ...base, etat: 'alerte', phrase: `IBAN étranger (${iban.slice(0, 2)}), format valide` };
   return { ...base, etat: 'ok', phrase: 'Format valide' };
 }
 
 // ---------- États de l'IBAN (PR A15-1, lexique IBAN de docs/consignes-ui.md) ----------
-/** Les cinq états d'un IBAN pour un fournisseur, avec le mot du lexique et la couleur des contrôles (ok = vert, alerte = orange, anomalie = rouge). */
+/** Les états d'un IBAN pour un fournisseur, avec le mot du lexique et la couleur des contrôles (ok = vert, alerte = orange, anomalie = rouge, neutre = gris).
+ *  11/12/2026 (décision du titulaire) : « IBAN connu par l'historique » (vert : lu sur une facture reçue avant la mise en service, jamais vérifié par une personne)
+ *  et « IBAN masqué (prélèvement) » (gris, sans alerte). */
 export const ETATS_IBAN = Object.freeze({
   verifie: Object.freeze({ mot: 'IBAN vérifié', couleur: 'ok' }),
   a_verifier: Object.freeze({ mot: 'IBAN à vérifier', couleur: 'alerte' }),
   suspect: Object.freeze({ mot: 'IBAN suspect', couleur: 'anomalie' }),
   faux: Object.freeze({ mot: 'IBAN faux', couleur: 'anomalie' }),
   ancien: Object.freeze({ mot: 'Ancien IBAN', couleur: 'alerte' }),
+  connu: Object.freeze({ mot: 'IBAN connu par l’historique', couleur: 'ok' }),
+  masque: Object.freeze({ mot: PHRASE_IBAN_MASQUE, couleur: 'neutre' }),
 });
 /** Le plus récent d'une liste d'après une date (date absente ou illisible = la plus ancienne). */
 const plusRecent = (liste, champ) => liste.reduce((m, x) => (!m || instant(x[champ]) > instant(m[champ]) ? x : m), null);
@@ -308,11 +384,14 @@ const suspect = (code, raison, extra = {}) => ({ etat: 'suspect', code, raison, 
  *  2. verifie : une vérification ACTIVE de cet IBAN pour ce SIREN (plusieurs IBAN actifs : tous vérifiés) ;
  *  3. suspect « vérifié pour un autre fournisseur » ;
  *  4. sa dernière vérification retirée : type iban_change → ancien ; tout autre type (vide = non_precise) → suspect ;
- *  5. suspect : IBAN invalide ; le fournisseur a un autre IBAN vérifié ; IBAN vu sur la facture d'un autre fournisseur (`vuAilleurs`) ;
- *  6. a_verifier.
+ *  5. masque (11/12/2026) : IBAN masqué par des X (prélèvement), sans alerte ;
+ *  6. suspect : IBAN invalide ; le fournisseur a un autre IBAN vérifié ; IBAN vu sur la facture d'un autre fournisseur (`vuAilleurs`) ;
+ *  7. connu (11/12/2026) : lu sur une facture reçue avant la mise en service (`historique`, voir historiqueDepuisFactures) ;
+ *  8. a_verifier.
+ * Une décision d'une personne (vérification, IBAN faux, retrait) passe toujours AVANT la règle de l'historique.
  * Rend { etat, code, raison (phrase courte sans point final, ou null), verification?, retrait?, declaration? }.
  */
-export function etatIban({ iban, siren, verifications, faux, vuAilleurs = false }) {
+export function etatIban({ iban, siren, verifications, faux, vuAilleurs = false, historique = null }) {
   const i = normaliserIban(iban);
   const declaration = plusRecent((faux ?? []).filter((d) => normaliserIban(d.iban) === i && d.siren === siren), 'declare_le');
   if (declaration) return { etat: 'faux', code: 'declare_faux', raison: `Déclaré faux le ${dateFr(declaration.declare_le ?? null)}${entreParentheses(declaration.reponse)}`, declaration };
@@ -328,32 +407,37 @@ export function etatIban({ iban, siren, verifications, faux, vuAilleurs = false 
     if (type === 'faux') return { etat: 'faux', code: 'declare_faux', raison: `Déclaré faux le ${dateFr(retrait.revoque_le ?? null)}`, retrait };
     return suspect('verification_annulee', `La vérification de cet IBAN a été annulée le ${dateFr(retrait.revoque_le ?? null)}${entreParentheses(retrait.motif_revocation)}`, { retrait });
   }
+  if (ibanMasque(i)) return { etat: 'masque', code: 'masque', raison: null };
   if (!ibanValide(i)) return suspect('invalide', 'Cet IBAN n’est pas valide : il a peut-être été mal lu');
   if (siren && (verifications ?? []).some((c) => c.siren === siren && !c.revoque_le)) return suspect('autre_iban_verifie', 'Ce n’est pas l’IBAN vérifié de ce fournisseur');
   if (vuAilleurs) return suspect('vu_ailleurs', 'Cet IBAN apparaît aussi sur la facture d’un autre fournisseur');
+  if (connuParHistorique(historique, siren, i)) return { etat: 'connu', code: 'connu_historique', raison: raisonHistorique(historique) };
   return { etat: 'a_verifier', code: 'a_verifier', raison: null };
 }
 
 // ---------- 6. IBAN et historique du fournisseur ----------
 /** L'état de l'IBAN (etatIban) décide de la couleur ; sans vérification ni déclaration, l'IBAN est comparé à ceux des factures ACCEPTÉES du même SIREN
  *  (une facture non acceptée ne sert jamais de référence : sinon une fausse facture se validerait elle-même). */
-export function controleIbanHistorique(f, memeFournisseur, ibansConfirmes, ibansFaux = []) {
-  return indisponibleSiVerrou(historique(f, memeFournisseur, ibansConfirmes, ibansFaux), ibansConfirmes, ibansFaux);
+/** `historiqueIban` (11/12/2026) : l'historique de l'espace (historiqueDepuisFactures), ou null (pas de date de mise en service, lecture impossible : comme avant). */
+export function controleIbanHistorique(f, memeFournisseur, ibansConfirmes, ibansFaux = [], historiqueIban = null) {
+  return indisponibleSiVerrou(historique(f, memeFournisseur, ibansConfirmes, ibansFaux, historiqueIban), ibansConfirmes, ibansFaux);
 }
 const minuscule = (t) => t.charAt(0).toLowerCase() + t.slice(1);
-function historique(f, memeFournisseur, ibansConfirmes, ibansFaux) {
+function historique(f, memeFournisseur, ibansConfirmes, ibansFaux, historiqueIban) {
   const base = { id: 'iban-historique', titre: 'IBAN et historique du fournisseur' };
   const iban = ibanFacture(f);
   if (!iban) return { ...base, etat: 'indisponible', phrase: aucunIban };
   const siren = f.fournisseur_siren ?? sirenDe(f.extraction);
   if (!siren) return { ...base, etat: 'indisponible', phrase: PHRASE_SIRET_NON_LU };
-  const e = etatIban({ iban, siren, verifications: ibansConfirmes, faux: ibansFaux });
+  const e = etatIban({ iban, siren, verifications: ibansConfirmes, faux: ibansFaux, historique: historiqueIban });
   if (e.etat === 'faux') return { ...base, etat: 'anomalie', phrase: `IBAN faux : ${minuscule(e.raison)}. Ne pas payer` };
   if (e.etat === 'verifie') {
     const c = e.verification;
     return { ...base, etat: 'ok', phrase: `Vérifié${c.confirme_le ? ` le ${dateFr(c.confirme_le)}` : ''}${entreParentheses(c.moyen_verification)}` };
   }
   if (e.etat === 'ancien') return { ...base, etat: 'alerte', phrase: `Ancien IBAN : ${minuscule(e.raison)}${LEQUEL}` };
+  if (e.etat === 'masque') return { ...base, etat: 'indisponible', phrase: PHRASE_IBAN_MASQUE };
+  if (e.etat === 'connu') return { ...base, etat: 'ok', phrase: `IBAN connu par l’historique : ${minuscule(e.raison)}` };
   // « Vérifié pour un autre fournisseur » est dit par « IBAN partagé » ; « invalide » par « IBAN » : pas deux fois le même rouge.
   if (e.etat === 'suspect' && !['verifie_ailleurs', 'invalide'].includes(e.code)) {
     return { ...base, etat: 'anomalie', phrase: `IBAN suspect : ${minuscule(e.raison)}${APPELER}` };
@@ -419,6 +503,7 @@ function partage(f, ailleurs, memeFournisseur, ibansConfirmes, ibansFaux) {
   // A80 (041) : avant tout le reste (même sans SIRET lu) ; cette phrase passe avant « vérifié pour un autre fournisseur » quand les deux s'appliquent.
   const declaration = ibanFauxAilleurs(f, ibansFaux);
   if (declaration) return { ...base, etat: 'anomalie', confirmation: CONFIRMATION_IBAN_FAUX_AILLEURS, phrase: phraseFauxAilleurs(f, declaration) };
+  if (ibanMasque(iban)) return { ...base, etat: 'indisponible', phrase: PHRASE_IBAN_MASQUE }; // 11/12/2026 : des X ne se comparent pas d'un fournisseur à l'autre
   const siren = f.fournisseur_siren ?? sirenDe(f.extraction);
   if (!siren) return { ...base, etat: 'indisponible', phrase: PHRASE_SIRET_NON_LU };
   // Cet IBAN est vérifié (vérification active) pour un AUTRE SIREN : anomalie, quoi qu'il arrive aux factures.
@@ -487,15 +572,16 @@ export function problemeLecture(f) {
 
 /** Les huit vérifications actives (les trois dernières avant « Lignes » ont besoin des autres factures : même fournisseur, ou même IBAN chez un autre fournisseur ; « Lignes » a besoin des lignes lues, null si leur lecture a échoué).
  *  `identite` : voir `controleDestinataire` (null = destinataire non vérifié). `ibansFaux` : IBAN déclarés faux (019 ; [] si la table n'existe pas, null si sa lecture a échoué).
- *  `fournisseurEssai` (A41) : le fournisseur de la facture est coché « fournisseur d'essai » (voir controleSiret). */
-export function controlerFacture(f, memeFournisseur, ailleursIban, lignes, ibansConfirmes, identite = null, ibansFaux = [], { fournisseurEssai = false } = {}) {
+ *  `fournisseurEssai` (A41) : le fournisseur de la facture est coché « fournisseur d'essai » (voir controleSiret).
+ *  `historique` (11/12/2026) : l'historique de l'espace (historiqueDepuisFactures) ; null = pas de date de mise en service ou lecture impossible (comme avant). */
+export function controlerFacture(f, memeFournisseur, ailleursIban, lignes, ibansConfirmes, identite = null, ibansFaux = [], { fournisseurEssai = false, historique: historiqueIban = null } = {}) {
   const x = f.extraction_erreur ? null : f.extraction;
   const probleme = problemeLecture(f);
   const liste = [controleTotaux(x, f.type_document === 'avoir'), controleSiret(x, fournisseurEssai, f.fournisseur), controleDestinataire(x, identite)];
   const lues = probleme ? liste.map((c) => ({ ...c, phrase: probleme })) : liste;
   const doublon = controleDoublon({ id: f.id, numero: f.numero ?? null, montant_ttc: f.montant_ttc ?? null, date_facture: f.date_facture ?? null, fournisseur_siren: f.fournisseur_siren, numero_normalise: f.numero_normalise, extraction: x }, memeFournisseur);
   const e = { id: f.id, fournisseur_siren: f.fournisseur_siren, iban_normalise: f.iban_normalise, extraction: x };
-  const ibans = [controleIban(e), controleIbanHistorique(e, memeFournisseur, ibansConfirmes, ibansFaux), controleIbanPartage(e, ailleursIban, memeFournisseur, ibansConfirmes, ibansFaux)];
+  const ibans = [controleIban(e), controleIbanHistorique(e, memeFournisseur, ibansConfirmes, ibansFaux, historiqueIban), controleIbanPartage(e, ailleursIban, memeFournisseur, ibansConfirmes, ibansFaux)];
   return [...lues, doublon, ...ibans.map((c) => (probleme ? { ...c, phrase: probleme } : c)), controleLignes(f, lignes)];
 }
 
