@@ -116,7 +116,7 @@ function traduire(e) {
  *  - stockage : { lire(bucket, nom) → { contenu } | null } (le fichier du scan, rangé par la porte d'Achats sous `factures/courrier/...`) ;
  *  - lireSecret(nom) : async → la clé OpenRouter (nom : nomSecretLecture(espace)), lue À L'EXÉCUTION, jamais gardée ni journalisée ;
  *  - modele : le modèle de lecture (vide = lecture refusée) ; modeleSecours ; creerClient({ cle }) : le client IA (les tests injectent un faux, jamais le vrai service) ;
- *  - maintenant, journal(evenement) : { action, statut, code, motif, dureeMs, nombres… } seulement (jamais d'identifiant, de nom de fichier ni de texte de facture).
+ *  - maintenant, journal(evenement) : { action, statut, code, motif, dureeMs, nombres… } seulement (jamais de nom de fichier ni de texte de facture ; un identifiant de fiche seulement pour les lignes non remplacées).
  *  - comptesRelecture : les comptes qui peuvent demander `relire: true` (base/relecture-facture.js) ; vide (défaut) = personne.
  * Rend `{ executer(appelant, demande), actions, routine(options), traiter, ... }`.
  */
@@ -182,7 +182,7 @@ export function creerServiceLecture({
     } catch (e) {
       if (e?.detail !== LIGNES_CORRIGEES) throw e;
       await cx.interroger('rollback to savepoint lignes_lues');
-      journal({ action: 'lecture_planifiee', statut: 'refus', code: LIGNES_CORRIGEES, message: 'lignes non remplacées : corrigées à la main' });
+      journal({ action: 'lecture_planifiee', statut: 'refus', code: LIGNES_CORRIGEES, message: 'lignes non remplacées : corrigées à la main', factureId });
     }
     await cx.interroger('release savepoint lignes_lues');
   }
@@ -480,7 +480,7 @@ export function creerServiceLecture({
   return { executer, actions: ACTIONS_LECTURE, routine, traiter, reserver, ecrire };
 }
 
-/** Une ligne du journal du serveur : liste blanche de champs, valeurs courtes (jamais d'identifiant ni de texte de facture). */
+/** Une ligne du journal du serveur : liste blanche de champs, valeurs courtes (jamais de texte de facture ; le seul identifiant est `factureId`, un uuid, pour retrouver la fiche dont les lignes n'ont pas été remplacées). */
 export function ligneDeJournalLecture(entree) {
   const ligne = { severity: entree?.statut === 'erreur' ? 'ERROR' : 'INFO', message: typeof entree?.message === 'string' ? entree.message.slice(0, 60) : 'lecturecourrier' };
   for (const c of ['action', 'statut', 'code', 'motif', 'dureeMs', 'lus', 'lus_en_erreur', 'a_reessayer', 'passes', 'plafonds', 'erreurs', 'restants', 'secours']) {
@@ -488,5 +488,6 @@ export function ligneDeJournalLecture(entree) {
     if (v === undefined || v === null) continue;
     ligne[c] = typeof v === 'string' ? v.slice(0, 40) : v;
   }
+  if (typeof entree?.factureId === 'string' && UUID.test(entree.factureId)) ligne.factureId = entree.factureId;
   return JSON.stringify(ligne);
 }

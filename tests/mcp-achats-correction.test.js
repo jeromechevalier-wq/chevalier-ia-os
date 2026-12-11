@@ -9,10 +9,10 @@ import {
   corriger_facture_achat, corriger_ligne_facture_achat, ajouter_ligne_facture_achat, remettre_valeur_lue_facture_achat,
 } from '../functions/src/mcp/outils/achats.js';
 import {
-  COLONNES_CORRECTIONS, COLONNES_CORRECTIONS_ETAT, COLONNES_CORRECTIONS_MOIS, COLONNES_LIGNE, MESSAGE_AUCUNE_CORRECTION, MESSAGE_NON_CONSERVE,
+  COLONNES_CORRECTIONS, COLONNES_CORRECTIONS_ETAT, COLONNES_CORRECTIONS_MOIS, COLONNES_LIGNE, MESSAGE_AUCUNE_CORRECTION, MESSAGE_NON_CONSERVE, MESSAGE_RIEN_LU, minuitAParis,
 } from '../functions/src/base/assistant-achats.js';
 import { CHAMPS_ENTETE, CHAMPS_LIGNE, PHRASES_AVERTISSEMENTS, MESSAGE_CORRECTION_PAS_INSTALLEE } from '../functions/src/base/achats-correction.js';
-import { avecSirenAffiche, sirenDe } from '../functions/partage/achats-controles.js';
+import { avecSirenAffiche, sirenDe, controlerFacture } from '../functions/partage/achats-controles.js';
 import { service, fausseBase, donneesDeBase, FONCTIONS, EMAIL, F1, F2, id } from './_achats-essai.js';
 
 const LIGNE = id(401);
@@ -101,6 +101,29 @@ describe('M16 : la correction à la main par l’assistant', () => {
     assert.equal(schema.safeParse({ depuis: '2026-12-01', jusqua: '2026-12-31', fournisseur: 'essai', champ: 'ligne_designation', limite: 200 }).success, true);
   });
 
+  test('13 les bons et les prix imprimés restent après la correction d’un montant et l’ajout d’une ligne à la main', async () => {
+    const d = donneesCorrigees();
+    d.factures[0].extraction = { ...d.factures[0].extraction, lignes_lues: [90], prix_catalogue: { 1: 120 }, bons: [{ type: 'BL', numero: 'BL-1', premiere_ligne: 1, derniere_ligne: 1 }] };
+    d.lignes_facture_detail[0].valeur_lue_montant_ht = 90; // lu 90, corrigé 100
+    d.lignes_facture_detail[1].valeur_lue_montant_ht = null; // ajoutée à la main
+    const r = await aJour(d).s.lireFacture({ email: EMAIL, factureId: F1 });
+    assert.equal(r.bons?.[0].numero, 'BL-1');
+    assert.equal(r.lignes[0].prixCatalogueHt, 120);
+    assert.ok(!('prixCatalogueHt' in r.lignes[1]));
+  });
+
+  test('13 valeur lue absente : « – », l’IA n’avait rien lu ; les jours demandés sont ceux de Paris', async () => {
+    const d = donneesCorrigees();
+    d.v_corrections_facture = [{ ...d.v_corrections_facture[0], valeur_lue: null }];
+    const r = await aJour(d).s.lireCorrections({ email: EMAIL });
+    assert.deepEqual([r.corrections[0].valeurLue, r.corrections[0].explication], ['–', MESSAGE_RIEN_LU]);
+    assert.equal(minuitAParis('2026-12-01'), '2026-11-30T23:00:00.000Z');
+    assert.equal(minuitAParis('2026-07-01'), '2026-06-30T22:00:00.000Z');
+    assert.equal(minuitAParis('2026-03-29'), '2026-03-28T23:00:00.000Z'); // le jour du passage à l'heure d'été
+    assert.equal(minuitAParis('2026-03-29', 1), '2026-03-29T22:00:00.000Z');
+    assert.equal(minuitAParis('2026-12-31', 1), '2026-12-31T23:00:00.000Z');
+  });
+
   test('14 quatre outils d’écriture et un de lecture : profils, schémas stricts, prudence dite, champs alignés sur le serveur', () => {
     const ecritures = [corriger_facture_achat, corriger_ligne_facture_achat, ajouter_ligne_facture_achat, remettre_valeur_lue_facture_achat];
     assert.equal(OUTILS_ACHATS.length, 26);
@@ -158,6 +181,13 @@ describe('M16 : la correction à la main par l’assistant', () => {
     const neuf = avecSirenAffiche(lue, { siren_saisi_a_la_main: true, fournisseur_siren_affiche: '732829320', fournisseur_siret_affiche: null });
     assert.deepEqual([neuf.fournisseur_siren, sirenDe(neuf.extraction), neuf.extraction.fournisseur.siret, neuf.extraction.fournisseur.nom], ['732829320', '732829320', null, 'N']);
     assert.equal(lue.extraction.fournisseur.siret, '12345678900011', 'la lecture n’est pas modifiée');
+    // Numéro différent du numéro lu : la réponse de l'annuaire (sur l'ancien) est retirée de la copie ; identique : gardée.
+    const avecAnnuaire = { ...lue, extraction: { ...lue.extraction, annuaire: { interroge: true, disponible: true, trouve: true, actif: true } } };
+    const autre = avecSirenAffiche(avecAnnuaire, { siren_saisi_a_la_main: true, fournisseur_siren_affiche: '732829320', fournisseur_siret_affiche: '73282932000074' });
+    assert.ok(!('annuaire' in autre.extraction) && 'annuaire' in avecAnnuaire.extraction);
+    assert.ok(controlerFacture(autre, [], [], [], []).some((c) => c.phrase === 'Non contrôlé : annuaire indisponible'));
+    const meme = avecSirenAffiche(avecAnnuaire, { siren_saisi_a_la_main: true, fournisseur_siren_affiche: '123456789', fournisseur_siret_affiche: '12345678900011' });
+    assert.ok('annuaire' in meme.extraction);
     const e = aJour();
     const r = await e.s.lireFacture({ email: EMAIL, factureId: F1 });
     assert.deepEqual([r.facture.siren, r.facture.siret], ['732829320', '73282932000074']);

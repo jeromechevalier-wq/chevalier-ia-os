@@ -97,11 +97,21 @@ export const LIMITE_CORRECTIONS_DEFAUT = 50;
 export const LIMITE_CORRECTIONS_MAX = 200;
 export const MESSAGE_AUCUNE_CORRECTION = 'Aucune correction sur cette période.';
 export const MESSAGE_NON_CONSERVE = '« – » : non conservé avant cette fonction.';
+export const MESSAGE_RIEN_LU = '« – » : l\'IA n\'avait rien lu.';
 /** Champ d'une ligne dans l'historique → colonne de la ligne. */
 const COLONNE_DU_CHAMP_LIGNE = Object.freeze({
   ligne_reference: 'reference_fournisseur', ligne_designation: 'designation', ligne_quantite: 'quantite', ligne_unite: 'unite',
   ligne_prix_unitaire_ht: 'prix_unitaire_ht', ligne_remise_pct: 'remise_pct', ligne_montant_ht: 'montant_ht', ligne_taux_tva: 'taux_tva',
 });
+/** L'instant (UTC) où commence à Paris le jour AAAA-MM-JJ, décalé de `plus` jours. Le changement d'heure a lieu après minuit : l'écart de la veille au soir vaut. */
+export function minuitAParis(jour, plus = 0) {
+  const [a, m, j] = jour.split('-').map(Number);
+  const utc = Date.UTC(a, m - 1, j + plus);
+  const avant = utc - 3 * 3_600_000;
+  const p = Object.fromEntries(new Intl.DateTimeFormat('en-GB', { timeZone: 'Europe/Paris', hourCycle: 'h23', year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit', second: '2-digit' })
+    .formatToParts(avant).map((x) => [x.type, Number(x.value)]));
+  return new Date(utc - (Date.UTC(p.year, p.month - 1, p.day, p.hour, p.minute, p.second) - avant)).toISOString();
+}
 const aVue = (lire, vue, colonne) => typeof lire.aColonne === 'function' && lire.aColonne(vue, colonne);
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -246,18 +256,19 @@ async function lireEtatsCorrections(lire, ids) {
   return new Map(r.lignes.map((l) => [l.facture_id, l]));
 }
 /**
- * M16 : une correction de l'historique pour l'assistant. Une écriture d'avant la fonction n'a ni valeur lue ni « par où » : « – », avec la raison à côté
- * (jamais une case vide, jamais une valeur reconstituée).
+ * M16 : une correction de l'historique pour l'assistant. Une valeur lue absente s'écrit « – », avec la raison à côté (écriture d'avant la fonction, qui n'a pas
+ * non plus de « par où » ; sinon l'IA n'avait rien lu) : jamais une case vide, jamais une valeur reconstituée.
  */
 function correctionRendue(c) {
-  const ajout = c.genre === 'ajout_ligne';
   const ancienne = !c.par_ou;
+  const sansValeurLue = c.valeur_lue === null || c.valeur_lue === undefined || c.valeur_lue === '';
+  const explication = ancienne ? MESSAGE_NON_CONSERVE : (sansValeurLue ? MESSAGE_RIEN_LU : null);
   return {
     factureId: c.facture_id, ligneId: c.ligne_id ?? null, champ: c.champ ?? null,
     genre: c.genre, enVigueur: c.en_vigueur === true,
-    valeurLue: c.valeur_lue ?? (ancienne && !ajout ? '–' : null), valeur: c.valeur ?? null,
+    valeurLue: sansValeurLue ? '–' : c.valeur_lue, valeur: c.valeur ?? null,
     qui: c.qui ?? null, quand: c.quand ?? null, parOu: c.par_ou ?? '–', lotId: c.lot_id ?? null, fournisseur: c.fournisseur ?? null,
-    ...(ancienne ? { explication: MESSAGE_NON_CONSERVE } : {}),
+    ...(explication ? { explication } : {}),
   };
 }
 async function lireCorrectionsDeFacture(lire, factureId) {
@@ -289,11 +300,19 @@ const colonnesFournisseurs = (lire) => [...COLONNES_FOURNISSEURS, ...COLONNES_FO
 const motifContient = (texte) => `ilike.*${String(texte).replace(/[\\*%_]/g, (c) => `\\${c}`)}*`;
 const camel = (cle) => cle.replace(/_([a-z])/g, (_, l) => l.toUpperCase());
 const versCamel = (objet) => Object.fromEntries(Object.entries(objet).filter(([k]) => !COLONNES_JAMAIS_RENDUES.includes(k)).map(([k, v]) => [camel(k), v]));
-/** L'analyse, seulement si les lignes enregistrées sont encore celles qu'elle a lues (même nombre, même montant HT à chaque position) ; sinon null. Même règle que l'écran (lignes-facture.js). */
-function lectureQuiColle(extraction, lignes) {
+/** M16 : les lignes que l'IA a lues (sans celles ajoutées à la main). */
+const lignesLues = (lignes) => lignes.filter((l) => !l.ajoutee_a_la_main);
+/**
+ * L'analyse, seulement si les lignes enregistrées sont encore celles qu'elle a lues (même nombre, même montant HT à chaque position) ; sinon null. Même règle que
+ * l'écran (lignes-facture.js). M16 : on compare le montant LU (valeur_lue_montant_ht) et on ignore les lignes ajoutées à la main : une correction ne fait pas
+ * disparaître les bons ni les prix imprimés.
+ */
+function lectureQuiColle(extraction, toutes) {
   const lues = extraction?.lignes_lues;
+  const lignes = lignesLues(toutes);
   const cts = (v) => (v === null || v === undefined || v === '' ? null : Math.round(Number(v) * 100));
-  return Array.isArray(lues) && lues.length === lignes.length && lignes.every((l, i) => Number(l.position) === i + 1 && cts(l.montant_ht) === cts(lues[i])) ? extraction : null;
+  const montantLu = (l) => (l.valeur_lue_montant_ht !== undefined ? l.valeur_lue_montant_ht : l.montant_ht);
+  return Array.isArray(lues) && lues.length === lignes.length && lignes.every((l, i) => Number(l.position) === i + 1 && cts(montantLu(l)) === cts(lues[i])) ? extraction : null;
 }
 /** { bons: [...] } tiré de l'analyse (jamais rendue entière), seulement s'ils collent aux lignes ; sinon rien. Textes recopiés de la facture : des données. */
 function bonsRendus(extraction, nbLignes) {
@@ -548,9 +567,9 @@ export function creerAssistantAchats({
       chantier: chantierRendu(chantier),
       agence: agenceRendue(agence),
       // M16 : avec la base à jour, toutes les lignes (identifiant, ajoutée à la main, valeurs lues des champs corrigés).
-      lignes: (detail ?? ctx.lignes).map((l) => ({ ...(detail ? ligneDetailRendue(l) : versCamel(l)), ...imprimesRendus(lectureQuiColle(f.extraction, detail ?? ctx.lignes), l.position) })),
+      lignes: (detail ?? ctx.lignes).map((l) => ({ ...(detail ? ligneDetailRendue(l) : versCamel(l)), ...(l.ajoutee_a_la_main ? {} : imprimesRendus(lectureQuiColle(f.extraction, detail ?? ctx.lignes), l.position)) })),
       // Les bons de livraison relevés par la lecture (l'écran les montre en intertitres) ; absent si la lecture n'en a pas relevé.
-      ...bonsRendus(lectureQuiColle(f.extraction, detail ?? ctx.lignes), (detail ?? ctx.lignes).length),
+      ...bonsRendus(lectureQuiColle(f.extraction, detail ?? ctx.lignes), lignesLues(detail ?? ctx.lignes).length),
       controles: controles.map((c) => ({ id: c.id, titre: c.titre, etat: c.etat, phrase: c.phrase })),
       synthese: synthese(controles),
       alertes: alertesAffichees(controles),
@@ -698,7 +717,8 @@ export function creerAssistantAchats({
     const e = await controler(email, 'lire');
     const n = Math.min(Math.max(1, Math.floor(limite)), LIMITE_CORRECTIONS_MAX);
     const communs = [...(fournisseur ? [['fournisseur', motifContient(fournisseur)]] : []), ...(champ ? [['champ', `eq.${champ}`]] : [])];
-    const filtres = [...communs, ...(depuis ? [['quand', `gte.${depuis}T00:00:00`]] : []), ...(jusqua ? [['quand', `lte.${jusqua}T23:59:59.999`]] : [])];
+    // Les jours sont ceux de Paris, comme les mois de v_corrections_du_mois.
+    const filtres = [...communs, ...(depuis ? [['quand', `gte.${minuitAParis(depuis)}`]] : []), ...(jusqua ? [['quand', `lt.${minuitAParis(jusqua, 1)}`]] : [])];
     const mois = [...communs, ...(depuis ? [['mois', `gte.${depuis.slice(0, 7)}-01`]] : []), ...(jusqua ? [['mois', `lte.${jusqua}`]] : [])];
     return transaction(e, true, 'lire_corrections', async (lire) => {
       if (!aVue(lire, VUE_CORRECTIONS, 'correction_id')) return { corrections: [], parMois: [], total: 0, message: MESSAGE_CORRECTION_PAS_INSTALLEE, avertissement: AVERTISSEMENT };
