@@ -322,6 +322,25 @@ end $$;
 -- 074 : l'essai réel est celui de l'ÉCRAN (le numéro d'une facture ne se corrige que par cette voie) ; la voie est remise à vide après le bloc.
 select set_config('app.par_ou', 'ecran', false);
 
+-- Le prévisionnel (081) : une ligne dans chacune des onze tables, écrite SOUS LE RÔLE DE LA PORTE par la voie écran, avec les fonctions du module (les tables n'ont
+-- ni journal automatique ni autre chemin : la règle de sécurité par ligne ne laisse passer que porte + écran). Données inventées.
+do $$
+declare v_r uuid; v_l uuid; v_d uuid; v_d2 uuid; v_s uuid; v_ch uuid;
+begin
+  perform public.previsionnel_ajouter_fichier(2026, 'previsionnel-essai.xlsx', md5('f1') || md5('f2'), 'previsionnel/essai/f1', 1000, 2);
+  v_r := (public.previsionnel_ajouter_rubrique(2026, 'masse_salariale', 'Masse salariale', 'salaires_bruts', 1) ->> 'rubrique_id')::uuid;
+  v_l := (public.previsionnel_ajouter_ligne(2026, 'salarie_1', 'masse_salariale', 'Salarié 1', '641100', false, 1) ->> 'ligne_id')::uuid;
+  v_d := (public.previsionnel_ajouter_document('balance', 'balance-essai.pdf', md5('d1') || md5('d2'), 'previsionnel/essai/d1', 'application/pdf', date '2026-03-01', null) ->> 'document_id')::uuid;
+  v_d2 := (public.previsionnel_ajouter_document('bulletin', 'bulletin-essai.pdf', md5('e1') || md5('e2'), 'previsionnel/essai/e1', 'application/pdf', date '2026-03-01', 'M001') ->> 'document_id')::uuid;
+  v_s := (public.previsionnel_ajouter_solde(v_d, '641100', 10000, 0) ->> 'solde_id')::uuid;
+  perform public.previsionnel_ajouter_valeur_lue(v_l, 3, 10000, v_d, 'code', null, 1, 2, null, v_s, null, array['641100']);
+  v_ch := (public.previsionnel_changer_montant(v_l, 3, 12000, 'fichier_client', null, null) ->> 'changement_id')::uuid;
+  perform public.previsionnel_confirmer_fichier(v_ch, 'c_est_bon');
+  perform public.previsionnel_ajouter_correspondance('compte', '641100', v_l, 2026);
+  perform public.previsionnel_poser_question('autre', 'essai', 'Une question d''essai du mode d''emploi ?', v_l, 3);
+  perform public.previsionnel_valider_mois(2026, 3);
+end $$;
+
 do $$
 declare m record; v_id text; v_res text; v_fautes text := ''; v_ecarts text := ''; v_decidee text := (select facture_id from ids_a)::text;
   v_a_valider text := (select id from a_valider)::text;
