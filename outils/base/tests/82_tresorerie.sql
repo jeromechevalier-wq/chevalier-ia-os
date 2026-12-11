@@ -226,22 +226,9 @@ begin
   end loop;
 end $$;
 
--- (2) Après avoir redonné EXACTEMENT ce que 007 redonne à chaque rejeu (dans une transaction annulée à la fin).
+-- (2) Après avoir REJOUÉ la migration 007 (elle redonne des droits à tous les rôles, comme à chaque rejeu complet), dans une transaction annulée à la fin.
 begin;
-do $$
-declare v_nom text; v_sig text;
-begin
-  for v_nom in select nom from t82_tables loop
-    execute format('grant select, insert, update on public.%I to porte, robot_reflets', v_nom);
-    execute format('grant select on public.%I to indicateurs', v_nom);
-  end loop;
-  for v_nom in select nom from t82_vues loop
-    execute format('grant select on public.%I to porte, robot_reflets, indicateurs', v_nom);
-  end loop;
-  for v_sig in select p.oid::regprocedure::text from pg_proc p where p.pronamespace = 'public'::regnamespace and p.proname like 'tresorerie\_%' loop
-    execute format('grant execute on function %s to porte, robot_reflets, indicateurs', v_sig);
-  end loop;
-end $$;
+\ir ../migrations/007_droits_et_registre.sql
 do $$
 declare v_role text; v_nom text; v_res text; v_sql text;
 begin
@@ -252,6 +239,11 @@ begin
     -- Toute écriture directe est refusée.
     perform pg_temp.egal(left(pg_temp.essai_robot(v_role, 'insert into public.tresorerie_societes (nom, sens) values (''Société Z'', ''client'')'), 7), 'erreur:', 'T1.5 (2) : ' || v_role || ' n''écrit pas directement');
     perform pg_temp.egal(pg_temp.essai_robot(v_role, 'update public.tresorerie_lignes set urgent = true') in ('lignes:0', 'erreur:42501:'), true, 'T1.5 (2) : ' || v_role || ' : update sans effet (0 ligne, ou droit refusé)');
+    -- La liste des personnes : même avec le droit d'écrire redonné par 007, la garde refuse (le propriétaire seul l'écrit).
+    if v_role = 'robot_reflets' then
+      perform pg_temp.egal(pg_temp.essai_robot(v_role, 'insert into public.tresorerie_acces (utilisateur) values (''robot@exemple.test'')'), 'erreur:P0001:tresorerie_acces_proprietaire', 'T1.5 (2) : robot_reflets n''écrit pas la liste des personnes');
+      perform pg_temp.egal(pg_temp.essai_robot(v_role, 'update public.tresorerie_acces set actif = false'), 'erreur:P0001:tresorerie_acces_proprietaire', 'T1.5 (2) : robot_reflets ne change pas la liste des personnes');
+    end if;
     -- Toute fonction d'écriture répond acces_refuse.
     foreach v_sql in array pg_temp.appels() loop
       v_res := pg_temp.essai_robot(v_role, 'select count(*) from (' || v_sql || ') x');
@@ -326,10 +318,24 @@ end $$;
 reset role;
 
 -- ------------------------------------------------------------------ T1.7 : cloisonnement des espaces (alice est listée dans a ET dans b)
+-- Les vrais identifiants de l'espace a (société, échéance, historique), relevés d'abord, puis essayés depuis l'espace b.
 set role porte;
+select pg_temp.devant('espace-a', 'alice@exemple.test');
+create temp table t82_ids_a as select null::uuid as societe, null::uuid as echeance, null::uuid as historique;
+grant select, update on t82_ids_a to public;
+do $$
+declare v_s uuid; v_r jsonb;
+begin
+  v_s := (select id from public.tresorerie_societes order by nom limit 1);
+  v_r := public.tresorerie_ajouter_ligne(v_s, 'ISO-1', null, 10, false, public.tresorerie_aujourdhui() + 3);
+  insert into t82_ids_a values (v_s, (v_r ->> 'echeance_id')::uuid, (select h.id from public.tresorerie_historique h where h.ligne_id = pg_temp.id_de(v_r) limit 1));
+end $$;
 select pg_temp.devant('espace-b', 'alice@exemple.test');
 do $$
 begin
+  perform pg_temp.doit_echouer(format('select public.tresorerie_ajouter_ligne(%L, ''X'', null, 10)', (select societe from t82_ids_a)), 'societe_introuvable');
+  perform pg_temp.doit_echouer(format('select public.tresorerie_regler(%L)', (select echeance from t82_ids_a)), 'echeance_introuvable');
+  perform pg_temp.doit_echouer(format('select public.tresorerie_defaire(%L)', (select historique from t82_ids_a)), 'defaire_impossible');
   perform pg_temp.egal(public.tresorerie_acces_ouvert(), true, 'T1.7 : alice est aussi listée dans l''espace b');
   perform pg_temp.egal((select count(*)::int from public.tresorerie_societes), 0, 'T1.7 : les sociétés de l''espace a sont invisibles depuis l''espace b');
   perform pg_temp.egal((select count(*)::int from public.tresorerie_lignes), 0, 'T1.7 : les lignes de a sont invisibles depuis b');
@@ -566,6 +572,24 @@ begin
   perform pg_temp.doit_echouer(format('select public.tresorerie_decouper(%L, ''[{"montant": 0}]''::jsonb)', v_l), 'parts_invalides');
 end $$;
 
+-- Découper une ligne dont une part est payée par le client (délégation) : refusé, rien n'est remplacé (la délégation payée a regle_le nul par construction).
+do $$
+declare v_l uuid; v_e uuid; v_n int;
+begin
+  v_l := pg_temp.id_de(public.tresorerie_ajouter_ligne((select societe_a from t82_a), 'DEC-1', null, 300, false, public.tresorerie_aujourdhui() + 2));
+  perform public.tresorerie_decouper(v_l, '[{"montant": 100}, {"montant": 200}]'::jsonb);
+  v_e := (select id from public.tresorerie_echeances where ligne_id = v_l and rang = 2 and remplacee_le is null);
+  perform public.tresorerie_delegation(v_e, true);
+  perform public.tresorerie_delegation_payee(v_e, null);
+  select count(*)::int into v_n from public.tresorerie_echeances where ligne_id = v_l;
+  perform pg_temp.doit_echouer(format('select public.tresorerie_decouper(%L, ''[{"montant": 300}]''::jsonb)', v_l), 'delegation_active');
+  perform pg_temp.doit_echouer(format('select public.tresorerie_redecouper_reste(%L, ''[{"montant": 300}]''::jsonb)', v_l), 'delegation_active');
+  perform pg_temp.egal((select count(*)::int from public.tresorerie_echeances where ligne_id = v_l), v_n, 'T3.5 : le refus ne remplace aucune échéance');
+  perform pg_temp.egal((select delegation_payee_le is not null from public.tresorerie_echeances where id = v_e and remplacee_le is null), true, 'T3.5 : la part payée par le client reste en vigueur');
+  -- Corriger la date d'une ligne qui a plusieurs parts : refusé (laquelle changer ?).
+  perform pg_temp.doit_echouer(format('select public.tresorerie_corriger_ligne(%L, ''{"date_echeance": "2030-01-01"}''::jsonb)', v_l), 'plusieurs_parts');
+end $$;
+
 -- ------------------------------------------------------------------ T3.6 : corriger une ligne d'Achats / une ligne saisie
 do $$
 declare v_l uuid := (select facture_ligne from t82_lachats); v_c text; v_s uuid := (select societe_b from t82_a); v_sa uuid := (select societe_a from t82_a); v_x uuid; v_e uuid;
@@ -602,7 +626,7 @@ end $$;
 do $$
 declare v_l uuid; v_n int; v_total numeric;
 begin
-  v_l := pg_temp.id_de(public.tresorerie_ajouter_ligne((select societe_a from t82_a), 'F-700', null, 700, false, public.tresorerie_aujourdhui() + 2));
+  v_l := pg_temp.id_de(public.tresorerie_ajouter_ligne((select societe_a from t82_a), 'F-700', null, 700, false, public.tresorerie_aujourdhui()));
   perform pg_temp.doit_echouer(format('select public.tresorerie_retirer_ligne(%L, '''')', v_l), 'raison_obligatoire');
   perform pg_temp.doit_echouer(format('select public.tresorerie_retirer_ligne(%L, null)', v_l), 'raison_obligatoire');
   select count(*)::int into v_n from public.tresorerie_lignes;
@@ -630,6 +654,7 @@ begin
   perform public.tresorerie_defaire(v_h);
   perform pg_temp.egal((select date_saisie from public.tresorerie_echeances where id = v_e), v_d, 'T3.9 : défaire un changement de date remet l''ancienne');
   perform pg_temp.egal((select count(*)::int from public.tresorerie_historique where ligne_id = v_l and action = 'defaire' and annule_id = v_h), 1, 'T3.9 : une ligne « defaire » écrite, avec annule_id');
+  -- Deux « Défaire » du même changement : le second est refusé (la ligne est verrouillée avant les contrôles « déjà défait » et « dernier changement »).
   perform pg_temp.doit_echouer(format('select public.tresorerie_defaire(%L)', v_h), 'defaire_impossible');
   -- payée puis défaire
   perform public.tresorerie_regler(v_e);

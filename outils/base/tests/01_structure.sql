@@ -44,7 +44,7 @@ begin
     if r.relname not in ('journal_modifications', 'registre_tables', 'mode_emploi_objets', 'mode_emploi_champs')
        -- 082 (exception nommée) : les tables de la trésorerie n'ont PAS de journal automatique (journal_modifications est lisible par n8n : des salaires s'y verraient) ;
        -- leur historique propre est en ajout seul. Seule tresorerie_acces (aucun montant) garde le journal automatique.
-       and not (r.relname like 'tresorerie\_%' and r.relname <> 'tresorerie_acces')
+       and r.relname <> all (array['tresorerie_societes', 'tresorerie_repetitions', 'tresorerie_lignes', 'tresorerie_echeances', 'tresorerie_soldes', 'tresorerie_historique'])
        and not exists (select 1 from pg_trigger g where g.tgrelid = r.oid and g.tgname = 'zz_socle_journal') then
       raise exception 'Règle 7 : % n''a pas le déclencheur du journal', r.relname;
     end if;

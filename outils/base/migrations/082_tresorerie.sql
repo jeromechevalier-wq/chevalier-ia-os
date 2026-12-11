@@ -24,7 +24,7 @@
 -- Refus : errcode P0001 et un code dans « detail » : acces_refuse, societe_introuvable, ligne_introuvable, echeance_introuvable, facture_introuvable, fournisseur_introuvable,
 -- echeance_remplacee, ligne_retiree, champ_achats, champ_inconnu, raison_obligatoire, defaire_impossible, montant_invalide, nom_obligatoire, sens_invalide, famille_invalide,
 -- moyen_invalide, date_obligatoire, parts_invalides, delegation_active, pas_en_delegation, repetition_introuvable, periodicite_invalide, jour_invalide, societe_existe,
--- date_lue_figee ; tresorerie_par_fonction (écriture hors des fonctions) ; tresorerie_acces_proprietaire (la liste des personnes ne s'écrit pas par la porte).
+-- date_lue_figee, plusieurs_parts ; tresorerie_par_fonction (écriture hors des fonctions) ; tresorerie_acces_proprietaire (la liste des personnes ne s'écrit pas par la porte).
 --
 -- REJEU : rejouable (create or replace, if not exists, drop ... if exists avant add constraint). APRÈS un rejeu de 007 (qui redonne des droits à tous les rôles),
 -- REJOUER 082 : l'étape « Droits » retire de nouveau ces droits (la règle de sécurité par ligne protège de toute façon). Tout rejeu complet va jusqu'à la DERNIÈRE migration.
@@ -460,12 +460,15 @@ set search_path = public, pg_temp as $$
 declare v_qui text := public.tresorerie_entrer(); v_l uuid; v_e uuid;
 begin
   if not exists (select 1 from public.factures_identite i where i.id = p_facture_id) then perform public.tresorerie_refuser('facture_introuvable', 'Facture introuvable'); end if;
-  select l.id into v_l from public.tresorerie_lignes l where l.facture_id = p_facture_id;
-  if found then
+  -- Une seule ligne par facture, même si deux appels arrivent en même temps : l'index unique tranche, le perdant relit la ligne du gagnant.
+  insert into public.tresorerie_lignes (facture_id, origine) values (p_facture_id, 'achats')
+    on conflict (espace_id, facture_id) where facture_id is not null do nothing
+    returning id into v_l;
+  if v_l is null then
+    select l.id into v_l from public.tresorerie_lignes l where l.facture_id = p_facture_id;
     perform public.tresorerie_sortir();
     return public.tresorerie_resultat(v_l, '[]'::jsonb) || jsonb_build_object('existait', true);
   end if;
-  insert into public.tresorerie_lignes (facture_id, origine) values (p_facture_id, 'achats') returning id into v_l;
   insert into public.tresorerie_echeances (ligne_id, rang) values (v_l, 1) returning id into v_e;
   perform public.tresorerie_historiser('creer_ligne', v_l, v_e, null, null, null, null, jsonb_build_object('facture_id', p_facture_id, 'origine', 'achats'));
   perform public.tresorerie_sortir();
@@ -552,6 +555,9 @@ begin
   select * into v_l from public.tresorerie_lignes where id = p_ligne_id for update;
   if not found then perform public.tresorerie_refuser('ligne_introuvable', 'Ligne introuvable'); end if;
   if v_l.archive_le is not null then perform public.tresorerie_refuser('ligne_retiree', 'Cette ligne est retirée'); end if;
+  if exists (select 1 from public.tresorerie_echeances e where e.ligne_id = p_ligne_id and e.remplacee_le is null and e.delegation) then
+    perform public.tresorerie_refuser('delegation_active', 'Une part est payée par le client (délégation) : on ne découpe pas cette ligne');
+  end if;
   if p_parts is null or jsonb_typeof(p_parts) <> 'array' or jsonb_array_length(p_parts) = 0 then perform public.tresorerie_refuser('parts_invalides', 'Donne au moins une part'); end if;
   for v_part in select * from jsonb_array_elements(p_parts) loop
     if jsonb_typeof(v_part) <> 'object' or jsonb_typeof(v_part -> 'montant') is distinct from 'number' or (v_part ->> 'montant')::numeric <= 0 then
@@ -641,6 +647,9 @@ begin
   v_societe := case when p_champs ? 'societe_id' then (p_champs ->> 'societe_id')::uuid else v_l.societe_id end;
   v_moyen := case when p_champs ? 'moyen' then p_champs ->> 'moyen' else null end;
   v_date := case when p_champs ? 'date_echeance' then (p_champs ->> 'date_echeance')::date else null end;
+  if p_champs ? 'date_echeance' and (select count(*) from public.tresorerie_echeances e where e.ligne_id = p_ligne_id and e.remplacee_le is null) > 1 then
+    perform public.tresorerie_refuser('plusieurs_parts', 'Cette ligne a plusieurs parts : change la date de chaque part');
+  end if;
   if v_l.facture_id is null and (v_montant is null or v_montant < 0 or v_montant >= 10000000000) then perform public.tresorerie_refuser('montant_invalide', 'Le montant doit être un nombre positif'); end if;
   if p_champs ? 'societe_id' and not exists (select 1 from public.tresorerie_societes s where s.id = v_societe and s.archive_le is null) then
     perform public.tresorerie_refuser('societe_introuvable', 'Société introuvable');
@@ -759,6 +768,8 @@ begin
   if not found or v_h.ligne_id is null or v_h.action <> all (array['changer_date', 'regler', 'remettre_a_payer', 'urgent', 'delegation', 'corriger', 'retirer', 'remettre']) then
     perform public.tresorerie_refuser('defaire_impossible', 'Ce changement ne peut pas être défait');
   end if;
+  -- Verrou de la ligne AVANT les deux contrôles : deux « Défaire » du même changement ne passent pas tous les deux.
+  perform 1 from public.tresorerie_lignes where id = v_h.ligne_id for update;
   if exists (select 1 from public.tresorerie_historique d where d.annule_id = v_h.id) then
     perform public.tresorerie_refuser('defaire_impossible', 'Ce changement est déjà défait');
   end if;
