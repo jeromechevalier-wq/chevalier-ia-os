@@ -93,7 +93,7 @@ describe('Achats par l’assistant : lectures', () => {
     // PR 2b (27/11/2026) : + le mode d'emploi de la base (mode_emploi_champs, mode_emploi_objets), lu aussi par l'écran.
     // PR A15-1 (migration 019) : + les IBAN déclarés faux (ibans_faux), lus par les contrôles d'une facture.
     assert.deepEqual([...LECTURES_ASSISTANT].sort(), ['chantiers', 'etablissements_fournisseur', 'factures', 'fournisseurs', 'ibans_confirmes', 'ibans_faux', 'lignes_facture', 'mode_emploi_champs', 'mode_emploi_objets', 'v_factures_test']
-      .concat(['articles_fournisseur', 'v_hausses_etat'], ['v_reglages_achats', 'v_hausses_cartes'], ['v_hausses_calcul_surcout'], ['v_hausses_surcout_fournisseurs', 'v_hausses_surcout_mois'], ['v_negociations', 'v_negociations_totaux', 'v_journal_negociation'], ['v_lignes_prix_reference', 'v_discussions', 'v_discussions_suivi'], ['v_courrier', 'v_courrier_regles_etat'], ['lignes_facture_detail', 'v_corrections_facture', 'v_corrections_du_mois', 'v_factures_doublons_possibles', 'v_factures_corrections_etat'], ['v_factures_desaccords']).sort()); // + v_factures_desaccords (11/12/2026, IBAN connu par l'historique : une vue, lecture seule) ; + 074 et 075 (M16 : lire_facture_achat et lire_corrections_achat) ; + 056 (Courrier, PR 3 : 3.14, les deux vues lues par lister_courrier, lire_courrier et lire_regles_courrier, jamais une table courrier_*) ; + 052 (« À négocier », PR 3b) : v_discussions, et plus v_contestations ; + A64 ; + 043 (lister_hausses_achat : l'état des hausses et le nom des articles) ; + 044 (la période de l'espace, le surcoût) ; + 047 (C12 : les deux montants, jamais v_hausses_surcout_lignes) ; + 049, idée 33 : sommes par fournisseur et par mois ; + 048 (lister_negociations_achat : les négociations et leurs totaux) ; + 063 (07/12/2026, « sans nouvelles depuis » : les contacts et notes)
+      .concat(['articles_fournisseur', 'v_hausses_etat'], ['v_reglages_achats', 'v_hausses_cartes'], ['v_hausses_calcul_surcout'], ['v_hausses_surcout_fournisseurs', 'v_hausses_surcout_mois'], ['v_negociations', 'v_negociations_totaux', 'v_journal_negociation'], ['v_lignes_prix_reference', 'v_discussions', 'v_discussions_suivi'], ['v_courrier', 'v_courrier_regles_etat'], ['lignes_facture_detail', 'v_corrections_facture', 'v_corrections_du_mois', 'v_factures_doublons_possibles', 'v_factures_corrections_etat'], ['v_factures_ibans_arrivee']).sort()); // + v_factures_ibans_arrivee (080, 11/12/2026, IBAN connu par l'historique : une vue, lecture seule) ; + 074 et 075 (M16 : lire_facture_achat et lire_corrections_achat) ; + 056 (Courrier, PR 3 : 3.14, les deux vues lues par lister_courrier, lire_courrier et lire_regles_courrier, jamais une table courrier_*) ; + 052 (« À négocier », PR 3b) : v_discussions, et plus v_contestations ; + A64 ; + 043 (lister_hausses_achat : l'état des hausses et le nom des articles) ; + 044 (la période de l'espace, le surcoût) ; + 047 (C12 : les deux montants, jamais v_hausses_surcout_lignes) ; + 049, idée 33 : sommes par fournisseur et par mois ; + 048 (lister_negociations_achat : les négociations et leurs totaux) ; + 063 (07/12/2026, « sans nouvelles depuis » : les contacts et notes)
     for (const t of LECTURES_ASSISTANT) assert.ok(LECTURES_NAVIGATEUR.includes(t), `${t} est aussi lisible à l'écran`);
     for (const t of ['tickets_n8n', 'favoris', 'favoris_os', 'journal_modifications', 'courriels_recus']) assert.ok(!LECTURES_ASSISTANT.includes(t), t);
     assert.deepEqual([...RPC_ASSISTANT], ['demander_ticket_n8n']);
@@ -550,5 +550,58 @@ describe('J5 : « Destinataire » par l’assistant lit la fiche Identité léga
   test('J5 avec la fiche : le contrôle est calculé comme à l’écran', async () => {
     const c = await lu(async () => ({ fiche: { raison_sociale: 'Entreprise Exemple', siren: '500000021' } }));
     assert.notEqual(c.phrase, 'SIREN à renseigner : Réglages > Mon espace > Identité légale');
+  });
+});
+
+// 11/12/2026 (relecture Fable PR 1078) : l'assistant et l'IBAN connu par l'historique : même règle que l'écran, des vues seulement, tout échec = comme avant.
+describe('H12 Achats par l’assistant : IBAN connu par l’historique', () => {
+  const SIREN_H = '123456789';
+  const IBAN_H = 'FR7630006000011234567890189';
+  const IBAN_AUTRE = 'FR1420041010050500013M02606';
+  const ARRIVEE = ['facture_id', 'iban_normalise', 'premiere_arrivee_le'];
+  const donneesH = (arrivee = '2026-11-20T10:00:00Z', o = {}) => {
+    const d = donneesDeBase();
+    d.factures[0] = { ...d.factures[0], iban_normalise: IBAN_H, fournisseur_siren: SIREN_H };
+    d.v_factures_ibans_arrivee = arrivee ? [{ facture_id: F1, iban_normalise: IBAN_H, premiere_arrivee_le: arrivee }] : [];
+    return { ...d, ...o };
+  };
+  const controle = (r) => r.controles.find((c) => c.id === 'iban-historique');
+  const lire = async ({ donnees = donneesH(), miseEnService = async () => '2026-12-01', panne = null, vue = true } = {}) => {
+    const base = fausseBase({ donnees, panne, colonnesEnPlus: vue ? { v_factures_ibans_arrivee: ARRIVEE } : {} });
+    const e = service({ base, miseEnService });
+    return { r: await e.s.lireFacture({ email: EMAIL, factureId: F1 }), base };
+  };
+  test('H12-1 facture arrivée avant la mise en service, IBAN arrivé avec elle : vert « IBAN connu par l’historique »', async () => {
+    const { r, base } = await lire();
+    assert.deepEqual([controle(r).etat, controle(r).phrase], ['ok', 'IBAN connu par l’historique : lu sur une facture reçue avant la mise en service du 01/12/2026']);
+    assert.ok(base.tablesLues().includes('v_factures_ibans_arrivee'));
+    assert.ok(!base.tablesLues().includes('factures_scans'));
+    assert.ok(base.sqls().includes('savepoint historique_iban') && base.sqls().includes('release savepoint historique_iban'));
+  });
+  test('H12-2 FRAUDE (B1) : 1er scan sans IBAN avant la date, l’IBAN arrivé APRÈS : pas connu (orange « Premier IBAN »)', async () => {
+    const { r } = await lire({ donnees: donneesH('2026-12-04T09:00:00Z') });
+    assert.equal(controle(r).etat, 'alerte');
+  });
+  test('H12-3 (B2) une facture acceptée de ce SIREN porte un autre IBAN : anomalie, jamais « connu »', async () => {
+    const d = donneesH();
+    d.factures[1] = { ...d.factures[1], fournisseur_siren: SIREN_H, iban_normalise: IBAN_AUTRE };
+    const { r } = await lire({ donnees: d });
+    assert.deepEqual([controle(r).etat, controle(r).phrase], ['anomalie', 'IBAN différent des factures acceptées ; appeler le fournisseur à un numéro déjà connu']);
+  });
+  test('H12-4 (I2) date dans le futur, absente ou illisible : comme avant, et rien n’est lu de l’historique', async () => {
+    for (const miseEnService of [async () => '2099-01-01', async () => undefined, async () => { throw new Error('fiche illisible'); }]) {
+      const { r, base } = await lire({ miseEnService });
+      assert.equal(controle(r).etat, 'alerte');
+      assert.ok(!base.tablesLues().includes('v_factures_ibans_arrivee'));
+      assert.ok(!base.sqls().includes('savepoint historique_iban'));
+    }
+  });
+  test('H12-5 (M1) vue 080 absente, ou panne SQL pendant la lecture : comme avant, la transaction continue (point de sauvegarde rendu)', async () => {
+    const sans = await lire({ vue: false });
+    assert.equal(controle(sans.r).etat, 'alerte');
+    const panne = await lire({ panne: (sql) => { if (/v_factures_ibans_arrivee/.test(sql)) throw new Error('délai dépassé'); return null; } });
+    assert.equal(controle(panne.r).etat, 'alerte');
+    assert.ok(panne.base.sqls().includes('rollback to savepoint historique_iban'));
+    assert.ok(panne.base.sqls().includes('commit'));
   });
 });

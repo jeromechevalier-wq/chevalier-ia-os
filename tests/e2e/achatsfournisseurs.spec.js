@@ -53,9 +53,9 @@ async function poserBase(page, jeu = jeuDemo(), claims = { role: 'authenticated'
           // IBAN faux : sans `faux` dans le jeu, la table n'existe pas (la porte répond 404 relation_inconnue, lu comme « liste vide »).
           if (u.pathname === '/rest/v1/ibans_faux') return etat.faux ? pageDe(etat.faux) : rep(404, { code: 'relation_inconnue', message: 'Table ou vue inconnue.' });
           if (u.pathname === '/rest/v1/ibans_saisis') return pageDe(etat.saisis || []); // A48 (028)
-          // 11/12/2026 (IBAN connu par l'historique) : les factures (vue) et leurs désaccords entre scans ; sans `factures` dans le jeu, 404 (l'écran reste comme avant).
+          // 11/12/2026 (IBAN connu par l'historique) : les factures (vue) et l'arrivée de leurs IBAN (080) ; sans `factures` dans le jeu, 404 (l'écran reste comme avant).
           if (u.pathname === '/rest/v1/factures') return etat.factures ? pageDe(etat.factures) : rep(404, { code: 'relation_inconnue', message: 'Table ou vue inconnue.' });
-          if (u.pathname === '/rest/v1/v_factures_desaccords') return pageDe(etat.desaccords || []);
+          if (u.pathname === '/rest/v1/v_factures_ibans_arrivee') return etat.arrivees ? pageDe(etat.arrivees) : rep(404, { code: 'relation_inconnue', message: 'Table ou vue inconnue.' });
           // A71 (033) : l'état des IBAN saisis écrit par la base ; sans `etatsSaisis` dans le jeu, la vue n'existe pas (404, l'écran garde son calcul).
           if (u.pathname === '/rest/v1/v_ibans_saisis_etat') return etat.etatsSaisis ? pageDe(etat.etatsSaisis) : rep(404, { code: 'relation_inconnue', message: 'Table ou vue inconnue.' });
           return rep(404, { message: 'inconnu' });
@@ -1023,6 +1023,7 @@ test('H11 mise en service réglée : « IBAN connu par l’historique » (avec s
     { id: 'fa-1', statut: 'a_valider', fournisseur_siren: '900000001', iban_normalise: IBAN, date_facture: '2026-10-10', created_at: '2026-11-20T09:00:00Z' },
     { id: 'fa-2', statut: 'a_valider', fournisseur_siren: '900000002', iban_normalise: IBAN2, date_facture: '2026-10-11', created_at: '2026-11-15T09:00:00Z' },
   ];
+  jeu.arrivees = jeu.factures.map((f) => ({ facture_id: f.id, iban_normalise: f.iban_normalise, premiere_arrivee_le: f.created_at }));
   await poserBase(page, jeu);
   await ouvrir(page);
   await expect(etatDe(page, 'f-aciers')).toHaveText('IBAN connu par l’historique');
@@ -1043,5 +1044,5 @@ test('H11 sans mise en service réglée : rien ne change, aucune lecture de l’
   await poserBase(page, jeu);
   await ouvrir(page);
   await expect(etatDe(page, 'f-aciers')).toHaveText('IBAN à vérifier');
-  expect((await requetes(page)).filter((x) => x.chemin === '/rest/v1/v_factures_desaccords')).toHaveLength(0);
+  expect((await requetes(page)).filter((x) => x.chemin === '/rest/v1/v_factures_ibans_arrivee')).toHaveLength(0);
 });

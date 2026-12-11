@@ -7,12 +7,12 @@ import assert from 'node:assert/strict';
 import { test, describe } from 'node:test';
 import { readFileSync } from 'node:fs';
 import {
-  etatIban, historiqueDepuisFactures, jourMiseEnService, instantMiseEnService, ibanMasque, cleHistorique, controleIban, controleIbanHistorique, controleIbanPartage,
+  etatIban, historiqueDepuisFactures, jourMiseEnService, jourEnVigueur, instantMiseEnService, ibanMasque, cleHistorique, controleIban, controleIbanHistorique, controleIbanPartage,
   controlerFacture, alertesAffichees, ETATS_IBAN, PHRASE_IBAN_MASQUE,
 } from '../js/modules/achatsfactures/controles.js';
 import { fournisseursDepuis, lignesIban, LIBELLE_ETAT_FOURNISSEUR } from '../js/modules/achatsfournisseurs/logique.js';
 import { ibansDuFournisseur, ibanDuBouton } from '../js/modules/achatscommun/fiche-fournisseur-logique.js';
-import { lireHistoriqueIban, VUE_FACTURES_HISTORIQUE, VUE_DESACCORDS_HISTORIQUE } from '../js/modules/achatscommun/ibans-faux.js';
+import { lireHistoriqueIban, VUE_FACTURES_HISTORIQUE, VUE_ARRIVEES_HISTORIQUE } from '../js/modules/achatscommun/ibans-faux.js';
 import { remplirComptesMaison, viderComptesMaison, miseEnServiceEcranBrut } from '../js/os/comptes-maison.js';
 import { avecBouton } from '../js/modules/achatscommun/gestes-iban.js';
 
@@ -24,7 +24,10 @@ const IBAN_CLE_FAUSSE = 'FR7630006000011234567890188';
 const MASQUE = 'FR76 XXXX XXXX XXXX XXXX XXXX 189';
 const JOUR = '2026-12-01';
 const scan = (o = {}) => ({ id: 'f1', statut: 'a_valider', fournisseur_siren: S, iban_normalise: IBAN, date_facture: '2026-10-15', created_at: '2026-11-20T08:00:00Z', ...o }); // une ligne de la vue factures
-const hist = (factures, changees = new Set()) => historiqueDepuisFactures(factures, changees, JOUR);
+const MAINTENANT = Date.parse('2026-12-11T10:00:00Z');
+/** Par défaut, chaque facture a UN IBAN, arrivé à son heure de création (comme un 1er scan avec IBAN). */
+const arriveesDe = (factures) => factures.filter((f) => f.iban_normalise).map((f) => ({ facture_id: f.id, iban_normalise: f.iban_normalise, premiere_arrivee_le: f.created_at }));
+const hist = (factures, { arrivees = arriveesDe(factures), acceptees = [] } = {}) => historiqueDepuisFactures(factures, arrivees, acceptees, JOUR, MAINTENANT);
 const ligne = (o = {}) => ({ fournisseur_id: 'fo', siren: S, nom: 'Fournisseur Exemple', iban: IBAN, nb_factures: 3, derniere_facture_le: '2026-11-18T09:00:00Z', facture_a_confirmer: 'f1', vu_chez_autre_siren: false, ...o });
 const conf = (o = {}) => ({ id: 'c1', fournisseur_id: 'fo', siren: S, iban: IBAN, facture_id: 'f1', confirme_le: '2026-12-05T10:00:00Z', revoque_le: null, motif_revocation: null, ...o });
 const facture = (o = {}) => ({ id: 'fx', fournisseur_siren: S, iban_normalise: IBAN, extraction: { fournisseur: { siren: S } }, ...o });
@@ -43,8 +46,17 @@ describe('H1 la règle de l’historique', () => {
     // arrivée à 00 h 30 heure de Paris le jour même : déjà après
     assert.equal(hist([scan({ created_at: '2026-11-30T23:30:00Z' })]).cles.size, 0);
     assert.equal(hist([scan({ created_at: '2026-11-30T22:59:59Z' })]).cles.size, 1);
-    // FRAUDE : un ancien numéro de facture renvoyé après la mise en service avec un autre IBAN (v_factures_desaccords) : ne compte plus
-    assert.equal(hist([scan()], new Set(['f1'])).cles.size, 0);
+  });
+  test('H1b2 FRAUDE (relecture Fable B1) : premier scan SANS IBAN avant la date, second scan AVEC l’IBAN du fraudeur après la date : pas connu', () => {
+    // La vue factures montre l'IBAN du dernier scan et l'heure de création du premier : on juge l'heure du scan qui PORTE l'IBAN (v_factures_ibans_arrivee).
+    const vieille = scan({ created_at: '2026-10-20T08:00:00Z' });
+    assert.equal(hist([vieille], { arrivees: [{ facture_id: 'f1', iban_normalise: IBAN, premiere_arrivee_le: '2026-12-04T09:00:00Z' }] }).cles.size, 0);
+    // aucune ligne d'arrivée pour la facture (vue sans cet IBAN) : pas connu non plus
+    assert.equal(hist([vieille], { arrivees: [] }).cles.size, 0);
+  });
+  test('H1b3 FRAUDE : une facture qui a eu DEUX IBAN est écartée, quel que soit l’ordre d’arrivée', () => {
+    const arrivees = [{ facture_id: 'f1', iban_normalise: IBAN, premiere_arrivee_le: '2026-11-01T08:00:00Z' }, { facture_id: 'f1', iban_normalise: IBAN2, premiere_arrivee_le: '2026-11-02T08:00:00Z' }];
+    assert.equal(hist([scan()], { arrivees }).cles.size, 0);
   });
   test('H1c arrivée avant mais datée du jour de mise en service ou après, ou sans date lue : pas connue', () => {
     assert.equal(hist([scan({ date_facture: '2026-12-01' })]).cles.size, 0);
@@ -65,9 +77,24 @@ describe('H1 la règle de l’historique', () => {
 
 describe('H2 sans date de mise en service, rien ne change', () => {
   test('H2a jour absent ou mal écrit : pas d’historique (null), l’IBAN reste « à vérifier »', () => {
-    assert.equal(historiqueDepuisFactures([scan()], new Set(), undefined), null);
-    assert.equal(historiqueDepuisFactures([scan()], new Set(), '01/12/2026'), null);
+    assert.equal(historiqueDepuisFactures([scan()], arriveesDe([scan()]), [], undefined, MAINTENANT), null);
+    assert.equal(historiqueDepuisFactures([scan()], arriveesDe([scan()]), [], '01/12/2026', MAINTENANT), null);
+    // une lecture manque (vue 080 absente, factures acceptées illisibles) : comme avant
+    assert.equal(historiqueDepuisFactures([scan()], null, [], JOUR, MAINTENANT), null);
+    assert.equal(historiqueDepuisFactures([scan()], arriveesDe([scan()]), null, JOUR, MAINTENANT), null);
     assert.equal(etatIban({ iban: IBAN, siren: S, verifications: [], faux: [], historique: null }).etat, 'a_verifier');
+  });
+});
+
+describe('H2b date de mise en service dans le futur (relecture Fable I2)', () => {
+  test('H2b une date pas encore arrivée vaut « pas de date » : aucun historique, aucune lecture', async () => {
+    assert.equal(jourEnVigueur('2026-12-20', MAINTENANT), null);
+    assert.equal(jourEnVigueur('2026-12-01', MAINTENANT), '2026-12-01');
+    assert.equal(historiqueDepuisFactures([scan()], arriveesDe([scan()]), [], '2026-12-20', MAINTENANT), null);
+    const appels = [];
+    const c = { cleBase: () => 'cloudsql', estSupabase: () => false, lire: async (t) => { appels.push(t); return { lignes: [], tronque: false }; } };
+    assert.equal(await lireHistoriqueIban(c, '2026-12-20', { maintenant: MAINTENANT }), null);
+    assert.equal(appels.length, 0);
   });
 });
 
@@ -104,6 +131,24 @@ describe('H4 les alertes qui restent', () => {
   test('H4c nouvel IBAN apparu après la mise en service : « à vérifier » (orange) ; autre IBAN alors qu’un IBAN est vérifié : suspect', () => {
     assert.equal(etatIban({ iban: IBAN2, siren: S, verifications: [], faux: [], historique: h }).etat, 'a_verifier');
     assert.equal(etatIban({ iban: IBAN2, siren: S, verifications: [conf()], faux: [], historique: hist([scan({ iban_normalise: IBAN2 })]) }).code, 'autre_iban_verifie');
+  });
+  test('H4e (relecture Fable B2) « IBAN différent des factures acceptées » passe devant « connu » : facture, liste et fiche', () => {
+    const acceptees = [{ id: 'fa', statut: 'acceptee', fournisseur_siren: S, iban_normalise: IBAN2 }];
+    const h2 = hist([scan()], { acceptees });
+    assert.equal(h2.cles.size, 0);
+    assert.equal(etatIban({ iban: IBAN, siren: S, verifications: [], faux: [], historique: h2 }).etat, 'a_verifier');
+    const meme = [{ id: 'fa', statut: 'acceptee', iban_normalise: IBAN2 }];
+    assert.deepEqual([controleIbanHistorique(facture(), meme, [], [], h2).etat, controleIbanHistorique(facture(), meme, [], [], h2).phrase], ['anomalie', 'IBAN différent des factures acceptées ; appeler le fournisseur à un numéro déjà connu']);
+    // même si l'historique dit « connu » (calculé sans ces factures), la facture reste en anomalie
+    assert.equal(controleIbanHistorique(facture(), meme, [], [], hist([scan()])).etat, 'anomalie');
+    assert.equal(fournisseursDepuis(lignesIban([ligne()], [], [], [], h2))[0].etat, 'a_verifier');
+    const fiche = ibansDuFournisseur({ siren: S }, { mesVerifs: [], mesFaux: [], mesFactures: [{ id: 'f1', iban_normalise: IBAN, statut: 'a_valider', date_facture: '2026-10-15' }], toutesVerifs: [], tousFaux: [], toutesFactures: [], historique: h2 });
+    assert.notEqual(fiche[0].etat, 'connu');
+    // une facture acceptée qui porte CET IBAN (parmi d'autres) : connu reste possible ; une facture acceptée d'un autre SIREN : sans effet
+    assert.equal(hist([scan()], { acceptees: [...acceptees, { id: 'fb', statut: 'acceptee', fournisseur_siren: S, iban_normalise: IBAN }] }).cles.size, 1);
+    assert.equal(hist([scan()], { acceptees: [{ id: 'fc', statut: 'acceptee', fournisseur_siren: AUTRE, iban_normalise: IBAN2 }] }).cles.size, 1);
+    // une ligne non acceptée dans la liste n'est pas une référence
+    assert.equal(hist([scan()], { acceptees: [{ id: 'fd', statut: 'a_valider', fournisseur_siren: S, iban_normalise: IBAN2 }] }).cles.size, 1);
   });
   test('H4d clé de contrôle fausse non masquée : suspect', () => {
     assert.equal(etatIban({ iban: IBAN_CLE_FAUSSE, siren: S, verifications: [], faux: [], historique: h }).code, 'invalide');
@@ -153,30 +198,43 @@ describe('H7 jour et instant de mise en service', () => {
 describe('H8 le lecteur (des vues seulement, jamais la table des scans)', () => {
   const client = (reponses, appels = []) => ({
     cleBase: () => 'cloudsql', estSupabase: () => false,
-    lire: async (table, o) => { appels.push({ table, ...o }); const r = reponses[table]; if (r instanceof Error) throw r; return r ?? { lignes: [], tronque: false }; },
+    lire: async (table, o) => {
+      appels.push({ table, ...o });
+      const r = typeof reponses[table] === 'function' ? reponses[table](o) : reponses[table];
+      if (r instanceof Error) throw r; return r ?? { lignes: [], tronque: false };
+    },
   });
-  test('H8a lit les factures arrivées avant minuit (Paris) du jour réglé, puis celles qui ont changé d’IBAN après', async () => {
+  const opts = { maintenant: MAINTENANT };
+  test('H8a lit les factures arrivées avant minuit (Paris), les factures acceptées, puis l’arrivée de leurs IBAN (080)', async () => {
     const appels = [];
-    const h = await lireHistoriqueIban(client({ [VUE_FACTURES_HISTORIQUE]: { lignes: [scan(), scan({ id: 'f2', iban_normalise: IBAN2 })], tronque: false }, [VUE_DESACCORDS_HISTORIQUE]: { lignes: [{ facture_id: 'f2' }], tronque: false } }, appels), JOUR);
+    const f2 = scan({ id: 'f2', iban_normalise: IBAN2 });
+    const h = await lireHistoriqueIban(client({
+      [VUE_FACTURES_HISTORIQUE]: (o) => ({ lignes: o.filtres[0][0] === 'statut' ? [] : [scan(), f2], tronque: false }),
+      [VUE_ARRIVEES_HISTORIQUE]: { lignes: [...arriveesDe([scan()]), { facture_id: 'f2', iban_normalise: IBAN2, premiere_arrivee_le: '2026-12-05T08:00:00Z' }], tronque: false },
+    }, appels), JOUR, opts);
     assert.deepEqual([...h.cles], [cleHistorique(S, IBAN)]);
-    assert.deepEqual(appels.map((a) => a.table), ['factures', 'v_factures_desaccords']);
-    assert.deepEqual(appels[0].filtres, [['created_at', 'lt', '2026-11-30T23:00:00.000Z']]);
-    assert.deepEqual(appels[1].filtres, [['nb_ibans', 'gt', '1'], ['dernier_scan_le', 'gte', '2026-11-30T23:00:00.000Z']]);
+    assert.deepEqual(appels.map((a) => a.table).sort(), ['factures', 'factures', 'v_factures_ibans_arrivee']);
+    assert.ok(appels.some((a) => JSON.stringify(a.filtres) === JSON.stringify([['created_at', 'lt', '2026-11-30T23:00:00.000Z']])));
+    assert.ok(appels.some((a) => JSON.stringify(a.filtres) === JSON.stringify([['statut', 'eq', 'acceptee']])));
+    assert.ok(!appels.some((a) => a.table === 'factures_scans'));
   });
-  test('H8b écran d’une facture : seulement le couple (SIREN, IBAN), désaccords parmi ses factures', async () => {
+  test('H8b écran d’une facture : seulement ce fournisseur et cet IBAN', async () => {
     const appels = [];
-    await lireHistoriqueIban(client({ [VUE_FACTURES_HISTORIQUE]: { lignes: [scan()], tronque: false } }, appels), JOUR, { siren: S, iban: 'fr76 3000 6000 0112 3456 7890 189' });
-    assert.deepEqual(appels[0].filtres.slice(1), [['fournisseur_siren', 'eq', S], ['iban_normalise', 'eq', IBAN]]);
-    assert.deepEqual(appels[1].filtres.at(-1), ['facture_id', 'in', ['f1']]);
+    await lireHistoriqueIban(client({ [VUE_FACTURES_HISTORIQUE]: { lignes: [scan()], tronque: false } }, appels), JOUR, { ...opts, siren: S, iban: 'fr76 3000 6000 0112 3456 7890 189' });
+    const candidates = appels.find((a) => a.filtres[0][0] === 'created_at');
+    assert.deepEqual(candidates.filtres.slice(1), [['fournisseur_siren', 'eq', S], ['iban_normalise', 'eq', IBAN]]);
+    assert.deepEqual(appels.find((a) => a.filtres[0][0] === 'statut').filtres, [['statut', 'eq', 'acceptee'], ['fournisseur_siren', 'eq', S]]);
+    assert.deepEqual(appels.find((a) => a.table === VUE_ARRIVEES_HISTORIQUE).filtres, [['facture_id', 'in', ['f1']]]);
   });
-  test('H8c replis : pas de date, Supabase, lecture coupée, panne : null (comportement d’avant), sans aucune lecture quand rien n’est réglé', async () => {
+  test('H8c replis : pas de date, Supabase, lecture coupée, panne, vue 080 absente : null (comportement d’avant), sans aucune lecture quand rien n’est réglé', async () => {
     const appels = [];
-    assert.equal(await lireHistoriqueIban(client({}, appels), undefined), null);
+    assert.equal(await lireHistoriqueIban(client({}, appels), undefined, opts), null);
     assert.equal(appels.length, 0);
-    assert.equal(await lireHistoriqueIban({ ...client({}), cleBase: () => 'supabase', estSupabase: () => true }, JOUR), null);
-    assert.equal(await lireHistoriqueIban(client({ [VUE_FACTURES_HISTORIQUE]: { lignes: [], tronque: true } }), JOUR), null);
-    assert.equal(await lireHistoriqueIban(client({ [VUE_FACTURES_HISTORIQUE]: new Error('panne') }), JOUR), null);
-    assert.equal(await lireHistoriqueIban(client({ [VUE_FACTURES_HISTORIQUE]: { lignes: [scan()], tronque: false }, [VUE_DESACCORDS_HISTORIQUE]: new Error('panne') }), JOUR), null);
+    assert.equal(await lireHistoriqueIban({ ...client({}), cleBase: () => 'supabase', estSupabase: () => true }, JOUR, opts), null);
+    assert.equal(await lireHistoriqueIban(client({ [VUE_FACTURES_HISTORIQUE]: { lignes: [], tronque: true } }), JOUR, opts), null);
+    assert.equal(await lireHistoriqueIban(client({ [VUE_FACTURES_HISTORIQUE]: new Error('panne') }), JOUR, opts), null);
+    const absente = Object.assign(new Error('Table ou vue inconnue.'), { statut: 404, codeServeur: 'relation_inconnue' });
+    assert.equal(await lireHistoriqueIban(client({ [VUE_FACTURES_HISTORIQUE]: { lignes: [scan()], tronque: false }, [VUE_ARRIVEES_HISTORIQUE]: absente }), JOUR, opts), null);
   });
 });
 
@@ -198,9 +256,9 @@ describe('H9 le réglage de la maison', () => {
 });
 
 describe('H10 serveur : porte, assistant, réglage', () => {
-  test('H10a la porte laisse lire la vue des désaccords (jamais la table des scans) au navigateur et à l’assistant', async () => {
+  test('H10a la porte laisse lire la vue 080 (jamais la table des scans) au navigateur et à l’assistant', async () => {
     const { LECTURES_NAVIGATEUR, LECTURES_ASSISTANT } = await import('../functions/src/base/porte-base.js');
-    for (const l of [LECTURES_NAVIGATEUR, LECTURES_ASSISTANT]) { assert.ok(l.includes('v_factures_desaccords')); assert.ok(!l.includes('factures_scans')); }
+    for (const l of [LECTURES_NAVIGATEUR, LECTURES_ASSISTANT]) { assert.ok(l.includes('v_factures_ibans_arrivee')); assert.ok(!l.includes('factures_scans')); }
   });
   test('H10b le réglage côté serveur : la valeur de la fiche d’écran, rien sans base Firestore', async () => {
     const { lireMiseEnServiceAchats } = await import('../functions/src/coeur/config.js');
@@ -210,6 +268,6 @@ describe('H10 serveur : porte, assistant, réglage', () => {
   test('H10c l’assistant passe l’historique aux contrôles de la facture (même règle que l’écran)', () => {
     const code = readFileSync(new URL('../functions/src/base/assistant-achats.js', import.meta.url), 'utf8');
     assert.equal((code.match(/ctx\.faux, \{ historique: ctx\.historique \?\? null \}\)/g) ?? []).length, 2);
-    assert.match(code, /historiqueDepuisFactures\(factures, new Set\(changees\.map/);
+    assert.match(code, /historiqueDepuisFactures\(factures, arrivees, acceptees, jour, maintenant\(\)\)/);
   });
 });

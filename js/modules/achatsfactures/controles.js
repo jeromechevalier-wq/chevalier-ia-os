@@ -300,31 +300,59 @@ export function instantMiseEnService(jour) {
 /** Clé d'un couple (fournisseur, IBAN) de l'historique : le SIREN et l'IBAN normalisé. */
 export const cleHistorique = (siren, iban) => `${siren}|${normaliserIban(iban)}`;
 
-/**
- * L'historique d'un espace, calculé sur les FACTURES (vue `factures`) : { jour, cles: Set de cleHistorique } ou null (pas de date réglée).
- * Un couple (SIREN, IBAN) est « connu par l'historique » quand une facture au moins :
- *  - est ARRIVÉE dans notre base avant la mise en service (`created_at` : l'heure de création de son identité, écrite par la base au premier scan,
- *    jamais par l'expéditeur, n8n ou un écran) ;
- *  - porte une date de facture AVANT le jour de mise en service (une facture datée après n'est pas de l'historique, même arrivée tôt) ;
- *  - porte un IBAN à clé de contrôle correcte et le SIREN de ce fournisseur ;
- *  - n'est pas refusée ;
- *  - n'a pas reçu, APRÈS la mise en service, un scan avec un autre IBAN (`changees` : Set des identifiants de ces factures, lus dans la vue
- *    v_factures_desaccords) : sinon un fraudeur renverrait un « ancien » numéro de facture avec son IBAN.
- * Une facture antidatée arrivée APRÈS la mise en service ne compte jamais : c'est la date d'arrivée chez nous qui décide, pas la date écrite sur le PDF.
- */
-export function historiqueDepuisFactures(factures, changees, jour) {
-  const j = jourMiseEnService(jour);
+/** Le jour de mise en service s'il est EN VIGUEUR (minuit, heure de Paris, déjà passé), sinon null : une date dans le futur vaut « pas de date » (rien ne change). */
+export function jourEnVigueur(brut, maintenant = Date.now()) {
+  const j = jourMiseEnService(brut);
   const limite = instantMiseEnService(j);
-  if (!j || !limite) return null;
-  const avant = Date.parse(limite);
+  return j && limite && Date.parse(limite) <= maintenant ? j : null;
+}
+
+/**
+ * L'historique d'un espace : { jour, cles: Set de cleHistorique } ou null (pas de date en vigueur, ou une lecture manque : comme avant).
+ *  `factures` : lignes de la vue `factures` (id, statut, created_at, date_facture, iban_normalise, fournisseur_siren) ;
+ *  `arrivees` : lignes de la vue v_factures_ibans_arrivee (facture_id, iban_normalise, premiere_arrivee_le : l'heure d'arrivée du PREMIER scan qui porte cet IBAN,
+ *    écrite par l'horloge de la base, jamais par l'expéditeur, n8n ou un écran) ;
+ *  `acceptees` : les factures ACCEPTÉES de l'espace (ou du fournisseur), toutes dates (statut, fournisseur_siren, iban_normalise).
+ * Un couple (SIREN, IBAN) est « connu par l'historique » quand une facture au moins :
+ *  - porte cet IBAN, et le scan qui le porte est ARRIVÉ chez nous avant minuit (heure de Paris) du jour de mise en service : on juge le scan qui porte l'IBAN,
+ *    pas la facture (un 2e scan arrivé plus tard sur une vieille facture n'en profite jamais) ;
+ *  - n'a jamais eu d'autre IBAN (une facture avec deux IBAN est écartée, quel que soit l'ordre d'arrivée) ;
+ *  - est datée d'avant le jour de mise en service, n'est pas refusée, avec un IBAN à clé correcte et un SIREN à 9 chiffres ;
+ * ET si aucune facture ACCEPTÉE de ce SIREN ne porte un AUTRE IBAN sans porter celui-ci (« IBAN différent des factures acceptées » passe toujours devant).
+ * Une facture antidatée arrivée APRÈS la mise en service ne compte jamais : c'est l'heure d'arrivée chez nous qui décide, pas la date écrite sur le PDF.
+ */
+export function historiqueDepuisFactures(factures, arrivees, acceptees, jour, maintenant = Date.now()) {
+  const j = jourEnVigueur(jour, maintenant);
+  if (!j || !Array.isArray(arrivees) || !Array.isArray(acceptees)) return null;
+  const avant = Date.parse(instantMiseEnService(j));
+  const ibansDe = new Map(); // facture → Map(IBAN → heure d'arrivée du 1er scan qui le porte)
+  for (const a of arrivees) {
+    const i = normaliserIban(a?.iban_normalise);
+    if (!a?.facture_id || !i) continue;
+    if (!ibansDe.has(a.facture_id)) ibansDe.set(a.facture_id, new Map());
+    const t = Date.parse(a.premiere_arrivee_le ?? '');
+    const m = ibansDe.get(a.facture_id);
+    m.set(i, Math.min(m.get(i) ?? Infinity, Number.isFinite(t) ? t : Infinity));
+  }
+  const accepteesDe = new Map(); // SIREN → IBAN des factures acceptées
+  for (const a of acceptees) {
+    const i = normaliserIban(a?.iban_normalise);
+    if (a?.statut !== 'acceptee' || !a?.fournisseur_siren || !i) continue;
+    if (!accepteesDe.has(a.fournisseur_siren)) accepteesDe.set(a.fournisseur_siren, new Set());
+    accepteesDe.get(a.fournisseur_siren).add(i);
+  }
   const cles = new Set();
   for (const f of factures ?? []) {
-    const arrive = Date.parse(f?.created_at ?? '');
     const iban = normaliserIban(f?.iban_normalise);
     const siren = typeof f?.fournisseur_siren === 'string' && /^\d{9}$/.test(f.fournisseur_siren) ? f.fournisseur_siren : null;
     const date = typeof f?.date_facture === 'string' ? f.date_facture.slice(0, 10) : null;
-    if (!Number.isFinite(arrive) || arrive >= avant || !iban || !siren || !date || date >= j) continue;
-    if (f.statut === 'refusee' || changees?.has?.(f.id) || !ibanValide(iban)) continue;
+    const cree = Date.parse(f?.created_at ?? '');
+    if (!iban || !siren || !date || date >= j || !Number.isFinite(cree) || cree >= avant) continue;
+    if (f.statut === 'refusee' || !ibanValide(iban)) continue;
+    const ibans = ibansDe.get(f.id);
+    if (!ibans || ibans.size !== 1 || !ibans.has(iban) || !(ibans.get(iban) < avant)) continue;
+    const ok = accepteesDe.get(siren);
+    if (ok && ok.size && !ok.has(iban)) continue;
     cles.add(cleHistorique(siren, iban));
   }
   return { jour: j, cles };
@@ -437,7 +465,12 @@ function historique(f, memeFournisseur, ibansConfirmes, ibansFaux, historiqueIba
   }
   if (e.etat === 'ancien') return { ...base, etat: 'alerte', phrase: `Ancien IBAN : ${minuscule(e.raison)}${LEQUEL}` };
   if (e.etat === 'masque') return { ...base, etat: 'indisponible', phrase: PHRASE_IBAN_MASQUE };
-  if (e.etat === 'connu') return { ...base, etat: 'ok', phrase: `IBAN connu par l’historique : ${minuscule(e.raison)}` };
+  if (e.etat === 'connu') {
+    // « IBAN différent des factures acceptées » passe toujours devant l'historique (relecture Fable PR 1078, B2).
+    const acceptes = memeFournisseur === null ? null : new Set(memeFournisseur.filter((x) => x.id !== f.id && x.statut === 'acceptee').map((x) => normaliserIban(x.iban_normalise)).filter((x) => !!x));
+    if (acceptes && acceptes.size && !acceptes.has(iban)) return { ...base, etat: 'anomalie', phrase: `IBAN différent des factures acceptées${APPELER}` };
+    return { ...base, etat: 'ok', phrase: `IBAN connu par l’historique : ${minuscule(e.raison)}` };
+  }
   // « Vérifié pour un autre fournisseur » est dit par « IBAN partagé » ; « invalide » par « IBAN » : pas deux fois le même rouge.
   if (e.etat === 'suspect' && !['verifie_ailleurs', 'invalide'].includes(e.code)) {
     return { ...base, etat: 'anomalie', phrase: `IBAN suspect : ${minuscule(e.raison)}${APPELER}` };

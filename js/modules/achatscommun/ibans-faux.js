@@ -1,7 +1,7 @@
 // Code partagé des modules Achats (PR A15-1, 29/11/2026) : LE lecteur des IBAN déclarés faux (migration 019) et du type du retrait d'une vérification d'IBAN.
 // Un seul lecteur pour Factures et Fournisseurs (décision A20 du 28/11/2026 : grand socle commun) : le repli « table absente » est une sécurité, écrite une seule fois.
 // Aucun réseau : la connexion à la base est donnée par l'appelant. Imports : la règle pure des contrôles et le réglage de la maison (11/12/2026, historique des IBAN).
-import { historiqueDepuisFactures, instantMiseEnService, jourMiseEnService, normaliserIban } from '../achatsfactures/controles.js';
+import { historiqueDepuisFactures, instantMiseEnService, jourEnVigueur, normaliserIban } from '../achatsfactures/controles.js';
 import { miseEnServiceEcranBrut } from '../../os/comptes-maison.js';
 
 export const TABLE_IBANS_FAUX = 'ibans_faux';
@@ -36,41 +36,43 @@ export async function lireIbansFaux(c, iban = null) {
 }
 
 // ---------- IBAN connu par l'historique (11/12/2026) ----------
-// Code partagé des modules Achats (11/12/2026, décision du titulaire : « un IBAN lu sur une ancienne facture importée est considéré comme connu »).
 // LE lecteur de l'historique des IBAN d'un espace, par des VUES seulement (jamais la table des scans) :
-//  - la vue `factures` : les factures ARRIVÉES dans la base avant la mise en service (`created_at` = heure de création de l'identité, écrite par la base) ;
-//  - la vue `v_factures_desaccords` : les factures qui ont reçu APRÈS la mise en service un scan avec un autre IBAN (elles ne comptent pas).
-// La règle elle-même est pure : historiqueDepuisFactures (achatsfactures/controles.js), la même pour les écrans et pour l'assistant (serveur MCP).
-// Le jour de mise en service est un réglage de la MAISON (champ `achats_mise_en_service` de reglages_maison/ecran, écrit par le SDK d'administration seulement,
-// jamais par le navigateur) : sans lui, rien ne change (null). Aucune écriture, aucune migration ; aucun import réseau : la connexion est donnée par l'appelant.
+//  - `factures` : les factures arrivées avant la mise en service (candidates) et les factures ACCEPTÉES (toutes dates : « IBAN différent des factures acceptées » passe devant) ;
+//  - `v_factures_ibans_arrivee` (migration 080) : pour chaque facture et chaque IBAN, l'heure d'arrivée du premier scan qui le porte (horloge de la base).
+// La règle est pure : historiqueDepuisFactures (achatsfactures/controles.js), la même pour les écrans et pour l'assistant (serveur MCP).
+// Le jour de mise en service est un réglage de la MAISON (champ `achats_mise_en_service` de la fiche d'écran, écrit par l'administrateur seulement) ;
+// absent, mal écrit ou dans le futur : rien ne change (null). Sans la vue 080 (base pas encore installée) : null aussi.
 export const VUE_FACTURES_HISTORIQUE = 'factures';
 export const COLONNES_FACTURES_HISTORIQUE = ['id', 'statut', 'created_at', 'date_facture', 'iban_normalise', 'fournisseur_siren'];
-export const VUE_DESACCORDS_HISTORIQUE = 'v_factures_desaccords';
+export const VUE_ARRIVEES_HISTORIQUE = 'v_factures_ibans_arrivee';
+export const COLONNES_ARRIVEES_HISTORIQUE = ['facture_id', 'iban_normalise', 'premiere_arrivee_le'];
 /** Plafond du mode « une facture » (couple SIREN, IBAN) : au-delà, on ne conclut pas (comme avant). */
 export const PLAFOND_COUPLE = 200;
 
 /**
- * L'historique de l'espace : { jour, cles } (voir historiqueDepuisFactures), ou null : pas de jour de mise en service réglé (ou mal écrit), base Supabase,
- * vue illisible (base plus ancienne, panne), lecture coupée par le plafond de pages. null = comportement d'avant (toutes les alertes restent) : jamais plus vert
- * à cause d'une panne. Ne lève jamais d'erreur.
- * `siren` ET `iban` donnés (écran d'une facture) : seulement les factures de CE couple (une lecture courte) ; sinon tout l'espace (listes).
+ * L'historique de l'espace : { jour, cles } (voir historiqueDepuisFactures), ou null = comportement d'avant (toutes les alertes restent) : pas de date en vigueur,
+ * base Supabase, vue illisible (080 pas installée, panne), lecture coupée par le plafond de pages. Jamais plus vert à cause d'une panne. Ne lève jamais d'erreur.
+ * `siren` ET `iban` donnés (écran d'une facture) : seulement les factures de CE fournisseur (lectures courtes) ; sinon tout l'espace (listes).
  */
-export async function lireHistoriqueIban(c, brut = miseEnServiceEcranBrut(), { siren = null, iban = null } = {}) {
-  const jour = jourMiseEnService(brut);
+export async function lireHistoriqueIban(c, brut = miseEnServiceEcranBrut(), { siren = null, iban = null, maintenant = Date.now() } = {}) {
+  const jour = jourEnVigueur(brut, maintenant);
   if (!jour || !c || estBaseSupabase(c)) return null;
   try {
     const avant = instantMiseEnService(jour);
     const i = normaliserIban(iban);
     const couple = !!siren && !!i;
-    const factures = await c.lire(VUE_FACTURES_HISTORIQUE, { colonnes: COLONNES_FACTURES_HISTORIQUE,
-      filtres: [['created_at', 'lt', avant], ...(couple ? [['fournisseur_siren', 'eq', siren], ['iban_normalise', 'eq', i]] : [])], tri: ['id'] });
-    if (factures.tronque || (couple && factures.lignes.length > PLAFOND_COUPLE)) return null;
-    if (couple && !factures.lignes.length) return historiqueDepuisFactures([], new Set(), jour);
+    const [factures, acceptees] = await Promise.all([
+      c.lire(VUE_FACTURES_HISTORIQUE, { colonnes: COLONNES_FACTURES_HISTORIQUE,
+        filtres: [['created_at', 'lt', avant], ...(couple ? [['fournisseur_siren', 'eq', siren], ['iban_normalise', 'eq', i]] : [])], tri: ['id'] }),
+      c.lire(VUE_FACTURES_HISTORIQUE, { colonnes: ['id', 'statut', 'fournisseur_siren', 'iban_normalise'],
+        filtres: [['statut', 'eq', 'acceptee'], ...(couple ? [['fournisseur_siren', 'eq', siren]] : [])], tri: ['id'] }),
+    ]);
+    if (factures.tronque || acceptees.tronque || (couple && factures.lignes.length > PLAFOND_COUPLE)) return null;
+    if (couple && !factures.lignes.length) return historiqueDepuisFactures([], [], [], jour, maintenant);
     const ids = factures.lignes.map((f) => f.id);
-    const changees = await c.lire(VUE_DESACCORDS_HISTORIQUE, { colonnes: ['facture_id'],
-      filtres: [['nb_ibans', 'gt', '1'], ['dernier_scan_le', 'gte', avant], ...(couple ? [['facture_id', 'in', ids]] : [])], tri: ['facture_id'] });
-    if (changees.tronque) return null;
-    return historiqueDepuisFactures(factures.lignes, new Set(changees.lignes.map((x) => x.facture_id)), jour);
+    const arrivees = await c.lire(VUE_ARRIVEES_HISTORIQUE, { colonnes: COLONNES_ARRIVEES_HISTORIQUE, filtres: couple ? [['facture_id', 'in', ids]] : [], tri: ['facture_id', 'iban_normalise'] });
+    if (arrivees.tronque) return null;
+    return historiqueDepuisFactures(factures.lignes, arrivees.lignes, acceptees.lignes, jour, maintenant);
   } catch (e) {
     console.warn('Achats : historique des IBAN illisible', e?.code ?? e?.message);
     return null;
