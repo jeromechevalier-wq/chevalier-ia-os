@@ -277,7 +277,8 @@ Le bouton « Vue ▾ » de « Prix et hausses » propose cinq vues ; « Négocia
 ## Limite du jour des factures lues par l'IA (11/12/2026)
 
 - Au plus **200 factures lues par l'IA par jour** (heure de Paris) et par espace, qu'elles arrivent par Courrier, par « + Facture » ou par l'assistant. Les factures lues par code (sans IA) ne comptent pas et continuent d'être lues.
+- Ce qui compte : chaque facture envoyée à l'IA dans la journée, une seule fois même réessayée, que la lecture ait réussi ou non (un essai arrêté par un 429 compte aussi). Ne comptent pas : les factures lues par code ou Factur-X, et celles qui attendent.
 - Limite atteinte : plus de lecture, aucune facture perdue, aucun essai consommé. L'écran des factures dit « En attente » et pourquoi. La lecture reprend seule le lendemain.
 - Un e-mail d'alerte par jour : le serveur écrit une ligne de journal, Cloud Monitoring envoie l'e-mail. L'alerte se crée une fois par maison avec `node scripts/maison/alerte-limite-lecture.js` (essai à blanc sans `--oui`).
 - Autre limite (gros import prévu) : champ `lectures_ia_par_jour` (nombre) de la fiche `reglages_maison/maison`, réglable par l'administrateur seul ; le retirer après l'import. Le plafond des dépôts à la main suit quand la limite est relevée (il reste 60 par heure et par personne).
-- Réponse « trop de demandes » (429) du service d'IA : le passage s'arrête, sans modèle de secours, et l'essai est rendu.
+- Réponse « trop de demandes » (429) du service d'IA : le passage s'arrête, sans modèle de secours, et l'essai est rendu (repris 8 minutes plus tard, 5 fois au plus ; ensuite l'essai compte).

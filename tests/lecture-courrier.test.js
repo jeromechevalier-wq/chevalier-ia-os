@@ -589,13 +589,13 @@ describe('Limite du jour, 429 et coupure de la base (11/12/2026)', () => {
   const octets = pdf({ texte: 'Facture FA-2026-0042 Fournisseur Exemple SARL Total TTC 120,00 EUR' });
   const BONNE = JSON.stringify({ fournisseur: 'Fournisseur Exemple', numero: 'A1', date: '2026-11-15', total_ht: 100, total_tva: 20, total_ttc: 120, lignes: [{ designation: 'Tube (inventé)', total_ht: 100 }] });
   /** Une base simulée : les réservations comptent, le verrou du jour tient jusqu'au commit (la vraie base est jouée par outils/base/tester-lecture.mjs). */
-  const monter = ({ repondre = () => ({ texte: BONNE }), lireLimiteJour = null, coupures = {} } = {}) => {
+  const monter = ({ repondre = () => ({ texte: BONNE }), lireLimiteJour = null, coupures = {}, horloge = { t: Date.parse('2026-12-11T09:00:00Z') } } = {}) => {
     const reserves = []; const ecrits = []; const couts = []; const modeles = []; const journal = []; const fichiers = new Map();
     let file = Promise.resolve();
     const ouvrirConnexion = async () => {
       let rendre = null;
       return { liberer() {}, async interroger(sql, v = []) {
-        if (sql.includes('order by s.rang limit $1')) return { rows: scans.filter((x) => !reserves.includes(x.id)) };
+        if (sql.includes('order by s.rang limit $1')) return { rows: scans.filter((x) => !reserves.includes(x.id) && !v[1].includes(x.id)).slice(0, v[0]) };
         if (sql.includes('pg_try_advisory')) return { rows: [{ pris: true }] };
         if (sql.includes('pg_advisory_xact_lock(') && String(v[0]).startsWith('lecture_jour:')) { const avant = file; file = new Promise((f) => { rendre = f; }); await avant; }
         if ((sql === 'commit' || sql === 'rollback') && rendre) { rendre(); rendre = null; }
@@ -617,7 +617,7 @@ describe('Limite du jour, 429 et coupure de la base (11/12/2026)', () => {
     };
     const client = { completer: async ({ modele }) => { modeles.push(modele); await new Promise((f) => setTimeout(f, 10)); return repondre(); } };
     const nouveau = () => creerServiceLecture({ lireConfiguration: async () => ({ espace: 'esp-a', bucket: 'b' }), ouvrirConnexion, stockage, lireSecret: async () => 'x', creerClient: () => client,
-      modele: 'exemple/m', journal: (e) => journal.push(e), lireLimiteJour, delaiRepriseBaseMs: 1 });
+      modele: 'exemple/m', journal: (e) => journal.push(e), lireLimiteJour, delaiRepriseBaseMs: 1, maintenant: () => horloge.t });
     return { s: nouveau(), nouveau, reserves, ecrits, couts, modeles, journal, fichiers };
   };
   const alertes = (j) => j.filter((e) => e.message === MESSAGE_ALERTE_LIMITE);
@@ -643,6 +643,22 @@ describe('Limite du jour, 429 et coupure de la base (11/12/2026)', () => {
     assert.equal(alertes(m.journal).length, 1);
     assert.equal(JSON.parse(ligneDeJournalLecture(alertes(m.journal)[0])).message, MESSAGE_ALERTE_LIMITE);
     assert.equal(JSON.parse(ligneDeJournalLecture(alertes(m.journal)[0])).severity, 'WARNING');
+  });
+
+  test('limite relevée puis atteinte de nouveau : un second message ; la marque en panne ne le retient pas', async () => {
+    let limite = 3;
+    const m = monter({ lireLimiteJour: async () => limite });
+    await m.s.routine();
+    limite = 5;
+    await m.s.routine();
+    assert.deepEqual([m.modeles.length, alertes(m.journal).map((e) => e.limite)], [5, [3, 5]]);
+    assert.deepEqual([...m.fichiers.keys()].filter((k) => k.includes('limite-atteinte')).sort(), ['lecture-factures/limite-atteinte/2026-12-11-3', 'lecture-factures/limite-atteinte/2026-12-11-5']);
+  });
+
+  test('limite atteinte : le passage suivant regarde les factures d\'après, pas les mêmes', async () => {
+    const m = monter({ lireLimiteJour: async () => 0 });
+    const vus = async () => (await m.s.routine()).restants;
+    assert.deepEqual([await vus(), await vus()], [25, 0]);
   });
 
   test('429 : le passage s\'arrête, aucun modèle de secours, l\'essai est rendu', async () => {
