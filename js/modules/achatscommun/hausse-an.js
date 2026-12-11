@@ -8,6 +8,7 @@ import { periodeAchats } from './periode.js';
 import { lireTout, lireParLots, STATUTS_EN_COURS } from './statuts-fournisseurs.js';
 import { VUE_NEGOCIATIONS, vueAbsente } from './negociations-donnees.js';
 import { VUE_HAUSSES } from './hausses-etat-lecture.js';
+import { sansContactsAnnules } from './negociations.js';
 
 export const LIBELLE_HAUSSE = 'Hausse sur un an';
 export const RAISON_SANS_NEGOCIATION_ARTICLE = 'Aucune hausse à décider ni négociation sur cet article';
@@ -95,7 +96,7 @@ export async function lireDetailsHausse(ids, client = null, negociationsLues = n
     const [prix, negos, journal, discussions, cartes, anciens] = await Promise.all([
       lireParLots(c, VUE_HAUSSES, 'article_fournisseur_id', ids, { colonnes: ['article_fournisseur_id', 'nb_dates', 'prix_premier', 'prix_dernier'], tri: ['article_fournisseur_id'] }),
       negociationsLues ?? lireTout(c, VUE_NEGOCIATIONS, { colonnes: ['decision_id', 'article_fournisseur_id', 'resultat', 'prix_obtenu', 'quantite_an', 'decide_le', 'decision_archivee_le'], tri: ['decision_id'] }),
-      secours(lireTout(c, 'v_journal_negociation', { colonnes: ['id', 'decision_id', 'type', 'ecrit_le'], filtres: [['type', 'in', ['contact']]], tri: ['id'] }), null),
+      secours(lireTout(c, 'v_journal_negociation', { colonnes: ['id', 'decision_id', 'type', 'ecrit_le'], filtres: [['type', 'in', ['contact', 'contact_annule']]], tri: ['id'] }), null),
       secours(lireTout(c, 'v_discussions', { colonnes: ['decision_id', 'contacte_le'], tri: ['decision_id'] }), []),
       // La quantité achetée sur la période existe pour TOUT article dans v_hausses_cartes (v_hausses_calcul_surcout, elle, n'a que les articles plus chers qu'ailleurs).
       secours(lireParLots(c, 'v_hausses_cartes', 'article_fournisseur_id', ids, { colonnes: ['article_fournisseur_id', 'quantite_periode'], tri: ['article_fournisseur_id'] }), null),
@@ -105,7 +106,8 @@ export async function lireDetailsHausse(ids, client = null, negociationsLues = n
     const contacts = new Map();
     const noter = (id, le) => { if (le && !(contacts.get(String(id)) > le)) contacts.set(String(id), le); };
     for (const d of discussions) noter(d.decision_id, d.contacte_le);
-    for (const e of journal ?? []) if (e.type === 'contact') noter(e.decision_id, e.ecrit_le);
+    // 079 : un contact annulé n'est jamais la date « contacté le » d'une carte (calculé sans colonne nouvelle : une base sans 079 n'a aucune annulation).
+    for (const e of sansContactsAnnules(journal ?? [])) if (e.type === 'contact') noter(e.decision_id, e.ecrit_le);
     return {
       prix: new Map(prix.map((x) => [String(x.article_fournisseur_id), x])),
       negos,

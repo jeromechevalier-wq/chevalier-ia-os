@@ -56,7 +56,7 @@ test('V2 « Négociations » : ses colonnes, les trois statuts, le plus long sil
   await expect(page.locator('[data-role="phrase-liste"]')).toContainText('3 articles · trié par Sans nouvelles depuis ↓ · vue : à décider, à négocier ou en négociation');
   await expect(page.locator('tr[data-article="a1"] [data-role="statut-article"]')).toHaveText('En négociation');
   await expect(page.locator('tr[data-article="a1"] [data-role="nouvelles-jours"]')).toHaveText('⚠ 37 jours · à relancer');
-  await expect(page.locator('tr[data-article="a4"] [data-role="nouvelles-jours"]')).toHaveText('20 jours');
+  await expect(page.locator('tr[data-article="a4"] [data-role="nouvelles-jours"]')).toHaveText('⚠ 20 jours · à relancer'); // N2 : à relancer à partir de 7 jours
   await expect(page.locator('tr[data-article="a3"] [data-role="statut-article"]')).toHaveText('À décider');
   await expect(page.locator('.tableau-articles input[type="checkbox"]')).toHaveCount(0);
   await expect(page.locator('.barre-action-articles')).toBeHidden();

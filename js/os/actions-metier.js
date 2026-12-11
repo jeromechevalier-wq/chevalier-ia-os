@@ -87,6 +87,8 @@ export const ACTIONS_PAR_LA_PORTE = Object.freeze({
   // 078 (fiche fournisseur, N1) : les contacts d'un fournisseur (n'existent que par la porte, voir ACTIONS_PORTE_SEULEMENT). L'écran arrive avec N3.
   ajouter_contact_fournisseur: 'ajouter_contact_fournisseur', modifier_contact_fournisseur: 'modifier_contact_fournisseur',
   retirer_contact_fournisseur: 'retirer_contact_fournisseur', remettre_contact_fournisseur: 'remettre_contact_fournisseur',
+  // 079 (N2) : noter un appel pour tout un fournisseur, « message copié » pour plusieurs articles, « Annuler » un contact (n'existent que par la porte).
+  noter_appel_fournisseur: 'noter_appel_fournisseur', noter_contacts_groupes: 'noter_contacts_groupes', annuler_contacts_groupes: 'annuler_contacts_groupes',
 });
 /** Champs renommés pour la porte (le corps du webhook de Supabase, lui, ne change pas) : la réponse à « Qui as-tu appelé, et à quel numéro ? » s'appelle `reponse` à la porte. */
 const CHAMPS_POUR_LA_PORTE = Object.freeze({
@@ -99,7 +101,8 @@ export const ACTIONS_PORTE_SEULEMENT = Object.freeze(['iban_faux', 'modifier_fou
   'marquer_test_facture', 'demarquer_test_facture', 'marquer_sans_equivalent', 'oublier_refus_suggestion', 'decider_hausse', 'regler_periode_achats', 'regler_lecture_factures_moteur', 'noter_resultat_decision',
   'contester_prix_ligne', 'noter_resultat_contestation', 'accepter_prix_ligne', 'mettre_a_negocier_ligne', 'noter_contact_decision', 'noter_suivi_decision',
   'corriger_champ', 'corriger_ligne', 'ajouter_ligne', 'revenir_valeur_lue', 'lignes_semblables',
-  'ajouter_contact_fournisseur', 'modifier_contact_fournisseur', 'retirer_contact_fournisseur', 'remettre_contact_fournisseur']);
+  'ajouter_contact_fournisseur', 'modifier_contact_fournisseur', 'retirer_contact_fournisseur', 'remettre_contact_fournisseur',
+  'noter_appel_fournisseur', 'noter_contacts_groupes', 'annuler_contacts_groupes']);
 /**
  * PR A57 : action de la porte qui a, pour une base Supabase (la maison de Jérôme), une action d'avant qui fait le même geste. Son n8n ne connaît pas
  * annuler_refus_suggestion, mais sa base garde encore le refus : « reprendre_suggestion » remet la même suggestion (même référence, même coefficient).

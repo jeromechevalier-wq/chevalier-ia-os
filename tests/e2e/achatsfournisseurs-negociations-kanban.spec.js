@@ -278,8 +278,8 @@ for (const theme of ['sombre', 'clair']) {
   });
 }
 
-for (const [jours, present] of [[29, 0], [30, 0], [31, 1]]) {
-  test(`K12 : à ${jours} jours sans nouvelles, « ⚠ à relancer » ${present ? 'est là' : 'est absent'}`, async ({ page }) => {
+for (const [jours, present] of [[6, 0], [7, 1], [8, 1]]) { // N2-11 : à relancer à partir de 7 jours
+  test(`K12 N2-11 : à ${jours} jours sans nouvelles, « ⚠ à relancer » ${present ? 'est là' : 'est absent'}`, async ({ page }) => {
     await poserBase(page, 'ok', { silence: jours });
     await ouvrir(page);
     await expect(montant(carte(page, 'a_negocier', 'f-un'))).toHaveText(euros(200));

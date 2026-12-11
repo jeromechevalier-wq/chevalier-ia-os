@@ -30,8 +30,9 @@ export const JOURS_RETARD = 14;
 
 // ------------------------------------------------------------------ Sans nouvelles depuis (règle validée le 07/12/2026)
 // Pour une négociation ouverte (« À négocier » ou « En discussion ») : le nombre de jours depuis la PLUS RÉCENTE de la décision, d'un contact ou d'une note de suivi (une note remet
-// à zéro). UN seul seuil, UNE seule couleur : à relancer au-delà de 30 jours (30 : pas encore ; 31 : oui). Jamais calculé sur des données partielles : une date illisible rend null.
-export const JOURS_SANS_NOUVELLES = 30;
+// à zéro ; une note d'appel est une note de suivi). UN seul seuil, UNE seule couleur, partout : à relancer À PARTIR DE 7 jours (décision de Jérôme du 11/12/2026 : 6 jours : pas
+// encore ; 7 : oui ; contacté le 11/12 → à relancer le 18/12). Un contact ANNULÉ (migration 079) ne compte pas. Jamais calculé sur des données partielles : une date illisible rend null.
+export const JOURS_SANS_NOUVELLES = 7;
 export const BULLE_SANS_NOUVELLES_ILLISIBLE = 'Pas disponible pour l’instant : les dates des négociations (décision, contacts, notes) n’ont pas pu être lues.';
 export const BULLE_SANS_NEGOCIATION_OUVERTE = 'Aucune négociation en cours chez ce fournisseur.';
 const MOTS_NOUVELLE = Object.freeze({ decision: 'dernière décision', contact: 'dernier contact', note: 'dernière note' });
@@ -46,15 +47,39 @@ function jourDeParisDe(v) {
 }
 
 /**
- * `decideLe` : la date de la décision ; `evenements` : les lignes du journal de CETTE décision { type: contact | suivi | resultat, ecrit_le } (un résultat ne compte pas), ou null
- * quand le journal n'a pas pu être lu. Rend { jours, le (AAAA-MM-JJ), quoi: decision | contact | note, aRelancer } ou null (donnée illisible).
+ * 079 : les lignes du journal SANS les contacts annulés, sans lire aucune colonne nouvelle (l'écran marche pareil avec une base qui n'a pas 079 : elle n'a aucune ligne
+ * `contact_annule`). Pour chaque `contact_annule`, le contact le plus récent de la même décision, le même jour de Paris, est retiré (l'annulation n'est possible que le jour
+ * même, sur le dernier contact), ainsi que la ligne `contact_annule` elle-même. Les lignes sans `decision_id` gardent la décision de l'appelant (une seule décision).
+ * Rend une NOUVELLE liste (l'entrée n'est pas touchée) ; une entrée qui n'est pas une liste est rendue telle quelle.
+ */
+export function sansContactsAnnules(evenements) {
+  if (!Array.isArray(evenements)) return evenements;
+  const annulations = evenements.filter((e) => e?.type === 'contact_annule');
+  if (!annulations.length) return evenements.slice();
+  const retires = new Set(annulations);
+  const instant = (e) => { const t = Date.parse(e?.ecrit_le); return Number.isNaN(t) ? -Infinity : t; };
+  // Les plus anciennes annulations d'abord : chacune retire le plus récent contact encore là, de sa décision, de son jour (et jamais un contact écrit après elle).
+  for (const a of [...annulations].sort((x, y) => instant(x) - instant(y))) {
+    const jour = jourDeParisDe(a.ecrit_le);
+    const candidats = evenements.filter((e) => e?.type === 'contact' && !retires.has(e) && (e.decision_id ?? null) === (a.decision_id ?? null)
+      && jour && jourDeParisDe(e.ecrit_le) === jour && instant(e) <= instant(a));
+    if (!candidats.length) continue;
+    retires.add(candidats.reduce((x, y) => (instant(y) > instant(x) ? y : x)));
+  }
+  return evenements.filter((e) => !retires.has(e));
+}
+
+/**
+ * `decideLe` : la date de la décision ; `evenements` : les lignes du journal de CETTE décision { type: contact | suivi | resultat | contact_annule, ecrit_le } (un résultat ne
+ * compte pas ; un contact annulé non plus, voir sansContactsAnnules), ou null quand le journal n'a pas pu être lu. Rend { jours, le (AAAA-MM-JJ), quoi: decision | contact | note,
+ * aRelancer } ou null (donnée illisible).
  */
 export function inactiviteNegociation({ decideLe, evenements } = {}, maintenant = new Date()) {
   const aujourdhui = jourDeParisDe(maintenant);
   const decision = jourDeParisDe(decideLe);
   if (!aujourdhui || !decision || !Array.isArray(evenements)) return null;
   let derniere = { le: decision, quoi: 'decision' };
-  for (const e of evenements) {
+  for (const e of sansContactsAnnules(evenements)) {
     const quoi = e?.type === 'contact' ? 'contact' : e?.type === 'suivi' ? 'note' : null;
     if (!quoi) continue;
     const le = jourDeParisDe(e.ecrit_le);
@@ -62,13 +87,13 @@ export function inactiviteNegociation({ decideLe, evenements } = {}, maintenant 
     if (le > derniere.le || (le === derniere.le && RANG_NOUVELLE[quoi] > RANG_NOUVELLE[derniere.quoi])) derniere = { le, quoi };
   }
   const jours = Math.max(0, Math.round((Date.parse(aujourdhui) - Date.parse(derniere.le)) / 86_400_000));
-  return { jours, ...derniere, aRelancer: jours > JOURS_SANS_NOUVELLES };
+  return { jours, ...derniere, aRelancer: jours >= JOURS_SANS_NOUVELLES };
 }
 
 /** L'inactivité d'un fournisseur : la plus ancienne de ses négociations ouvertes ; null s'il n'y en a aucune ou si l'une d'elles est illisible. */
 export const plusAncienneInactivite = (liste) => (liste?.length && liste.every(Boolean) ? liste.reduce((a, b) => (b.jours > a.jours ? b : a)) : null);
 
-/** « 20 jours » ; au-delà du seuil : « ⚠ 37 jours · à relancer » (des mots, pas seulement la couleur). */
+/** « 5 jours » ; à partir du seuil : « ⚠ 9 jours · à relancer » (des mots, pas seulement la couleur). */
 export const texteSansNouvelles = (i) => { const t = `${i.jours} jour${i.jours > 1 ? 's' : ''}`; return i.aRelancer ? `⚠ ${t} · à relancer` : t; };
 /** « dernière note le 31/10 ». */
 export const detailSansNouvelles = (i) => `${MOTS_NOUVELLE[i.quoi]} le ${i.le.slice(8, 10)}/${i.le.slice(5, 7)}`;

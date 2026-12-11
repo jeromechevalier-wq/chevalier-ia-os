@@ -644,7 +644,7 @@ export function rendreEcran(conteneur, { lire = lireFournisseurs, gestes = geste
     return h('span', { class: 'sn-statuts', dataset: { role: 'negociation-statuts' } }, lignes.map((l) => h('span', { class: 'sn-statut', dataset: { statut: l.statut } }, l.texte)));
   }
 
-  /** « Sans nouvelles depuis » : « 20 jours » ou « ⚠ 37 jours · à relancer », avec la date de la dernière nouvelle dessous ; « – ⓘ » sans négociation ouverte ou si une date est illisible. */
+  /** « Sans nouvelles depuis » : « 5 jours » ou « ⚠ 9 jours · à relancer » (à partir de 7 jours), avec la date de la dernière nouvelle dessous ; « – ⓘ » sans négociation ouverte ou si une date est illisible. */
   function celluleNouvelles(f) {
     if (affichees() === undefined) return h('span', { class: 'sf-lecture', role: 'status', title: TEXTE_NEGOCIATIONS_EN_LECTURE, dataset: { role: 'nouvelles-lecture' } }, '…');
     const l = ligneNegociation(f);
