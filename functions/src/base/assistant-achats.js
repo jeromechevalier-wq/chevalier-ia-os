@@ -29,7 +29,7 @@ import { construireCorps, corpsLiaison, motifValide, alerteNomFournisseur, offre
 import { chantierAcceptable, phraseChantierFerme, agencesProposables, sirenDeAgence, agenceEffective, verifierChampsAgence, corpsCreationAgence } from '../../partage/achats-agences.js';
 import { normaliser } from '../../partage/achats-logique.js';
 import { identiteDestinataire, IDENTITE_ILLISIBLE } from '../../partage/achats-identite.js';
-import { creerServiceAchatsBase, VOIES_ASSISTANT } from './achats-base.js';
+import { creerServiceAchatsBase, VOIES_ASSISTANT, MESSAGE_CONTACTS_PAS_INSTALLES } from './achats-base.js';
 import { ErreurPorte } from './porte-requetes.js';
 import { LIMITE_HISTORIQUE, LIMITE_IBAN_AILLEURS } from '../../partage/achats-pastilles.js';
 import { COLONNES_CALCUL_SURCOUT, RAISONS_SURCOUT, raisonsHorsCalcul, lireCalcul, raisonsSurcout, etapesCalculSurcout } from '../../partage/achats-calcul-surcout.js';
@@ -112,6 +112,13 @@ export function minuitAParis(jour, plus = 0) {
     .formatToParts(avant).map((x) => [x.type, Number(x.value)]));
   return new Date(utc - (Date.UTC(p.year, p.month - 1, p.day, p.hour, p.minute, p.second) - avant)).toISOString();
 }
+/** 078 : la vue des contacts d'un fournisseur, ses colonnes lues par l'assistant, et la phrase du cas vide (la même que l'écran de N3). */
+export const VUE_CONTACTS_FOURNISSEUR = 'v_contacts_fournisseur';
+const COLONNES_CONTACTS_FOURNISSEUR = Object.freeze(['id', 'fournisseur_id', 'nom', 'telephone', 'email', 'principal', 'cree_le']);
+const LIMITE_CONTACTS = 20;
+export const MESSAGE_AUCUN_CONTACT = 'Aucun contact saisi pour ce fournisseur.';
+export const MESSAGE_CONTACT_RIEN_A_MODIFIER = 'Dis ce qui change : le nom, le téléphone, l’e-mail ou « principal ».';
+const contactRendu = (c) => ({ contactId: c.id, fournisseurId: c.fournisseur_id, nom: c.nom ?? null, telephone: c.telephone ?? null, email: c.email ?? null, principal: c.principal === true });
 const aVue = (lire, vue, colonne) => typeof lire.aColonne === 'function' && lire.aColonne(vue, colonne);
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -1357,7 +1364,40 @@ export function creerAssistantAchats({
     return { ok: true, ligneId, ...(r.decision_id ? { decisionId: r.decision_id } : {}) };
   }
 
+  // ———————————————————— 078 (fiche fournisseur, N1) : les contacts d'un fournisseur (lecture de la vue ; écritures par les portes du service des Achats)
+
+  /** Les contacts actifs d'un fournisseur, principal d'abord. Base sans 078 : liste vide et « pas encore installés » (jamais une erreur brute). */
+  async function listerContactsFournisseur({ email, fournisseurId }) {
+    const e = await controler(email, 'lire');
+    return transaction(e, true, 'lister_contacts_fournisseur', async (lire) => {
+      if (!aVue(lire, VUE_CONTACTS_FOURNISSEUR, 'id')) return { contacts: [], message: MESSAGE_CONTACTS_PAS_INSTALLES, avertissement: AVERTISSEMENT };
+      const r = await lire(VUE_CONTACTS_FOURNISSEUR, { colonnes: [...COLONNES_CONTACTS_FOURNISSEUR], filtres: [['fournisseur_id', `eq.${fournisseurId}`]],
+        tri: ['principal.desc', 'nom.asc.nullslast', 'cree_le', 'id'], limite: LIMITE_CONTACTS });
+      return { contacts: r.lignes.map(contactRendu), ...(r.lignes.length ? {} : { message: MESSAGE_AUCUN_CONTACT }), avertissement: AVERTISSEMENT };
+    });
+  }
+
+  async function gesteContact({ email, voie = 'assistant', reserver = async () => {} }, demande) {
+    const e = await controler(email, 'ecrire');
+    const r = await geste(e, voie, reserver, demande, demande.action);
+    return { ok: true, ...(r.contact_id ? { contactId: r.contact_id } : {}) };
+  }
+  const ajouterContactFournisseur = ({ fournisseurId, nom, telephone, emailContact, principal, ...qui }) => gesteContact(qui, {
+    action: 'ajouter_contact_fournisseur', fournisseur_id: fournisseurId, ...(nom === undefined ? {} : { nom }), ...(telephone === undefined ? {} : { telephone }),
+    ...(emailContact === undefined ? {} : { email: emailContact }), ...(principal === true ? { principal: true } : {}),
+  });
+  async function modifierContactFournisseur({ contactId, nom, telephone, emailContact, principal, ...qui }) {
+    const champs = {
+      ...(nom === undefined ? {} : { nom }), ...(telephone === undefined ? {} : { telephone }), ...(emailContact === undefined ? {} : { email: emailContact }),
+      ...(principal === true ? { principal: true } : {}),
+    };
+    if (!Object.keys(champs).length) throw new ErreurAchats(MESSAGE_CONTACT_RIEN_A_MODIFIER, 'rien_a_modifier');
+    return gesteContact(qui, { action: 'modifier_contact_fournisseur', id: contactId, champs });
+  }
+  const retirerContactFournisseur = ({ contactId, ...qui }) => gesteContact(qui, { action: 'retirer_contact_fournisseur', id: contactId });
+
   return { droitsDe, controler, listerFactures, lireFacture, listerChantiers, listerAgences, validerFacture, refuserFacture, archiverFacture, marquerTestFacture, demarquerTestFacture, relierChantier, creerAgence, verifierAjout, deposerFacture, listerHausses, deciderHausse, listerSurcoutFournisseurs, listerNegociations, noterResultatNegociation,
     mettreANegocierFacture, noterContactNegociation, noterSuiviNegociation, accepterPrixFacture,
-    corrigerFacture, corrigerLigne, ajouterLigneFacture, remettreValeurLue, lireCorrections };
+    corrigerFacture, corrigerLigne, ajouterLigneFacture, remettreValeurLue, lireCorrections,
+    listerContactsFournisseur, ajouterContactFournisseur, modifierContactFournisseur, retirerContactFournisseur };
 }

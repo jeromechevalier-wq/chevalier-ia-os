@@ -296,6 +296,14 @@ begin
     values (v_l.id, v_l.facture_id, 'Essai du mode d''emploi', array['ligne_designation']);
   perform set_config('app.m16_porte', '', true);
 end $$;
+-- Les contacts d'un fournisseur (078) : un contact (donnée inventée), écrit sous le rôle de la porte avec la marque que posent les fonctions des contacts ;
+-- sans cette marque, rien ne s'y écrit (cadenas : c'est ce que l'essai plus bas vérifie).
+do $$ begin
+  perform set_config('app.contacts_fournisseur_porte', '1', true);
+  insert into public.contacts_fournisseur (fournisseur_id, nom, telephone, email, principal)
+    values ((select id from public.fournisseurs order by cree_le, id limit 1), 'Contact du mode d''emploi', '04 00 00 00 00', 'contact-essai@exemple.test', true);
+  perform set_config('app.contacts_fournisseur_porte', '', true);
+end $$;
 -- 074 : l'essai réel est celui de l'ÉCRAN (le numéro d'une facture ne se corrige que par cette voie) ; la voie est remise à vide après le bloc.
 select set_config('app.par_ou', 'ecran', false);
 
