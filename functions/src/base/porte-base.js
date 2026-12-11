@@ -47,7 +47,7 @@ export const DELAI_TRANSACTION_INACTIVE_MS = 60_000;
  * `assistant` (26/11/2026) : le serveur MCP d'une maison ouvre la base DANS SON PROPRE PROCESSUS (base/assistant-achats.js, par creerAccesBase), avec le rôle du navigateur
  * (lecture, plus la fonction demander_ticket_n8n) : aucune nouvelle entrée publique. L'utilisateur est l'e-mail VÉRIFIÉ de la connexion Google de l'assistant.
  */
-export const ROLES = Object.freeze({ navigateur: 'porte', n8n: 'robot_reflets', assistant: 'porte', assistant_claude: 'porte', assistant_chatgpt: 'porte', robot_courrier: 'robot_courrier', robot_lecture: 'robot_lecture', courrier_auto: 'porte' });
+export const ROLES = Object.freeze({ navigateur: 'porte', n8n: 'robot_reflets', assistant: 'porte', assistant_claude: 'porte', assistant_chatgpt: 'porte', robot_courrier: 'robot_courrier', robot_lecture: 'robot_lecture', courrier_auto: 'porte', routine: 'porte' });
 export const UTILISATEUR_N8N = 'n8n';
 /**
  * Voie `robot_courrier` (module Courrier V1, PR 1, migration 054) : le robot qui lit les boîtes de l'assistant (PR 5) ouvre la base DANS SON PROCESSUS
@@ -67,13 +67,19 @@ export const UTILISATEUR_ROBOT_COURRIER = 'robot:courrier';
  */
 export const UTILISATEUR_ROBOT_LECTURE = 'robot:lecture';
 /**
+ * Voie `routine` (migration 083, 11/12/2026) : une voie NEUTRE pour les routines du serveur qui font le pont entre deux modules (rôle Postgres `porte`, personne et « par où » = `robot:routine`,
+ * un acteur sans personne). Le nom ne dit rien du module : la base ne laisse cette voie appeler que les fonctions écrites pour elle (migration 083), et refuse tout le reste. AUCUNE entrée HTTP :
+ * `identifier` ne rend jamais cette voie.
+ */
+export const UTILISATEUR_ROUTINE = 'robot:routine';
+/**
  * « Par où » de chaque voie (règle 4 de outils/base/REGLES.md, 27/11/2026) : posé dans app.par_ou, la base le recopie dans la colonne par_ou de
  * chaque ligne écrite (migration 012). Valeur écrite ici d'après la voie reconnue, jamais lue dans la requête. n8n : ni workflow ni n° d'exécution (ils viendraient de la requête).
  * Assistant : `assistant_claude` / `assistant_chatgpt` (Devis 0.2.0, PR 4, 28/11/2026) : le nom de l'assistant vient de l'acteur du jeton OAuth VÉRIFIÉ (acteurDuCompte,
  * oauth/magasin.js, d'après l'adresse de retour validée à l'autorisation), choisi côté serveur par la présentation MCP, jamais lu dans une requête HTTP ;
  * `assistant` sans nom quand il n'est pas reconnu (et pour les Achats de l'assistant, inchangés).
  */
-export const PAR_OU = Object.freeze({ navigateur: 'ecran', n8n: 'n8n', assistant: 'assistant', assistant_claude: 'assistant:claude', assistant_chatgpt: 'assistant:chatgpt', robot_courrier: 'robot:courrier', robot_lecture: 'robot:lecture', courrier_auto: 'robot:courrier' });
+export const PAR_OU = Object.freeze({ navigateur: 'ecran', n8n: 'n8n', assistant: 'assistant', assistant_claude: 'assistant:claude', assistant_chatgpt: 'assistant:chatgpt', robot_courrier: 'robot:courrier', robot_lecture: 'robot:lecture', courrier_auto: 'robot:courrier', routine: 'robot:routine' });
 /** Les seules fonctions de la base que le navigateur peut appeler (relevé des écrans Achats, plan du 26/11/2026). */
 export const RPC_NAVIGATEUR = Object.freeze(['lister_favoris_os', 'basculer_favori_os', 'demander_ticket_n8n',
   // 059 (vues et onglets, P8, 03/12/2026) : les préférences d'une personne pour ses listes (colonnes choisies, vues nommées), comme les favoris : par fonction, jamais par la table.

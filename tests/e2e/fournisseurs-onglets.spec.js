@@ -93,7 +93,7 @@ test('P1 clic sur une ligne ouvre l’onglet du fournisseur avec sa fiche', asyn
   await expect(fiche.locator('[data-action="modifier-fiche"]')).toBeVisible();
   await expect(fiche).toContainText('Résumé');
   await expect(fiche).toContainText('Détails');
-  await expect(fiche).toContainText('À négocier');
+  await expect(fiche).toContainText('Négociations chez ce fournisseur'); // N3 : le titre du cadre
   await expect(fiche).toContainText('Payé en trop');
   await expect(page.locator('.page-fournisseurs')).toHaveCount(0); // la liste n'est plus montée derrière
   await capturerHaut(page, 'P1-onglet-fournisseur-ouvert-ordinateur');

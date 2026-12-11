@@ -117,10 +117,9 @@ test('A53-1 un clic sur le nom ouvre la fiche du fournisseur : la même que dans
   await expect(fiche(page).locator('[data-ligne="siren"] .af-valeur')).toHaveText('900000004');
   await expect(fiche(page).locator('[data-role="agences"]')).toContainText('Agence Nord · Valmoran');
   await expect(fiche(page).locator('[data-role="adresse-agence"]')).toHaveText('12 rue Fictive, 04000 Valmoran'); // A46 : l'adresse sous l'agence
-  // PR A d'Achats (A.5, D36) : la facture à valider porte une adresse d'envoi, mais la fiche ne la reprend plus : « – ⓘ » tant qu'aucun e-mail n'est saisi à la main.
-  await expect(fiche(page).locator('[data-ligne="email"] dd')).not.toContainText('quincaillerie.exemple.test');
-  await expect(fiche(page).locator('[data-ligne="email"] dd [data-role="donnee-manquante"]')).toHaveText('–', { useInnerText: true });
-  await expect(fiche(page).locator('[data-ligne="email"] dd [role="tooltip"]')).toHaveText('Aucun e-mail saisi : ajoute-le à la main dans la fiche du fournisseur.');
+  // N3 (11/12/2026) : le champ « E-mail » de la fiche est remplacé par « Contacts » (le principal en résumé, la gestion dans « Contacter le fournisseur ») ; l'adresse d'envoi de la facture n'est toujours pas reprise.
+  await expect(fiche(page).locator('[data-ligne="email"]')).toHaveCount(0);
+  await expect(fiche(page)).not.toContainText('quincaillerie.exemple.test');
   await expect(fiche(page).locator('[data-action="modifier-agence"][data-agence="ag-1"]')).toBeVisible();
   await expect(fiche(page).locator('[data-action="ajouter-agence"]')).toHaveText('Ajouter'); // 05/12/2026 : le lien jaune « + Ajouter » sous les agences
   await expect(fiche(page).locator('[data-action="iban-change"]')).toHaveText('Le fournisseur a changé d’IBAN');
@@ -142,12 +141,8 @@ test('A53-2 « Modifier » marche depuis la page Fournisseurs : l’action de la
   await fiche(page).locator('[data-action="modifier-fiche"]').click();
   await expect(fiche(page)).toHaveAttribute('data-mode', 'modification');
   await expect(fiche(page).locator('[data-champ="iban"], [data-champ="siren"]')).toHaveCount(0); // l'IBAN et le SIREN ne se tapent jamais ici
-  // Cas d'erreur : une adresse invalide est refusée, rien n'est envoyé, la saisie reste.
-  await fiche(page).locator('[data-champ="email"]').fill('pas-une-adresse');
-  await fiche(page).locator('[data-action="enregistrer-fiche"]').click();
-  await expect(fiche(page).locator('[data-erreur="fiche"]')).toHaveText('Cette adresse e-mail n’est pas valide.');
-  expect(await appelsPorte(page)).toEqual([]);
-  await fiche(page).locator('[data-champ="email"]').fill('');
+  // N3 : plus de champ « E-mail » dans la fiche (les e-mails sont des contacts ; l'adresse invalide est refusée par la porte, voir N3-03b dans achatsfournisseurs-negociation).
+  await expect(fiche(page).locator('[data-champ="email"]')).toHaveCount(0);
   await fiche(page).locator('[data-champ="nom"]').fill('Quincaillerie Fictive Sud');
   await capturer(page, info, '2-fiche-modification');
   await fiche(page).locator('[data-action="enregistrer-fiche"]').click();
@@ -231,14 +226,10 @@ test('A53-4 cas d’erreur : la fiche illisible le dit avec « Réessayer » (ja
   await expect(fiche(page).locator('[data-ligne="agences"] dd [data-role="donnee-manquante"]')).toHaveText('–', { useInnerText: true });
   await expect(fiche(page).locator('[data-ligne="agences"] dd [role="tooltip"]')).toHaveText('Aucune agence enregistrée pour ce fournisseur.');
   expect(await fiche(page).innerText()).not.toMatch(/Non lu/);
-  // PR A d'Achats (A.5) : l'E-mail sans saisie montre « – ⓘ » (cela remplace le « cas 9 » du 02/12 : le champ modifiable vide ne reprend plus l'adresse d'envoi, il dit pourquoi il est vide).
-  await expect(fiche(page).locator('[data-ligne="email"] dd [data-role="donnee-manquante"]')).toHaveText('–', { useInnerText: true });
+  // N3 : la ligne « E-mail » n'existe plus (remplacée par « Contacts »).
+  await expect(fiche(page).locator('[data-ligne="email"]')).toHaveCount(0);
   await fiche(page).locator('[data-ligne="agences"] dd button[data-role="info"]').hover();
   await capturer(page, info, 'B7-fiche-agences-tiret-info');
-  // A.5 : la bulle de l'E-mail ouverte dit pourquoi la case est vide.
-  await fiche(page).locator('[data-ligne="email"] dd button[data-role="info"]').hover();
-  await expect(fiche(page).locator('[data-ligne="email"] dd [role="tooltip"]')).toHaveText('Aucun e-mail saisi : ajoute-le à la main dans la fiche du fournisseur.');
-  await capturer(page, info, 'A5-fiche-email-bulle-ouverte');
   await expect(fiche(page).locator('[data-action="verifier-iban"]').last()).toBeVisible(); // IBAN à vérifier : le bouton « J'ai vérifié / J'ai appelé » du bas de la fiche (celui de la liste dépliée est caché, comme dans le volet Factures)
 });
 

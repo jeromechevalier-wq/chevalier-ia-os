@@ -48,6 +48,8 @@ const RESERVEES_JEROME = {
   basePorte: 'ÉCART connu (26/11/2026) : porte des écrans Achats et de n8n vers la base Cloud SQL d\'une maison ; la plateforme des clients n\'a pas de Cloud SQL (voir .github/A-FAIRE.md)',
   achatsLireFacturesCourrier: 'ÉCART connu (Courrier PR 7b, 03/12/2026) : lecture planifiée (toutes les 2 minutes) des factures venues de Courrier ou de « + Facture », dans la base Cloud SQL d\'une maison ; la plateforme des clients n\'a pas de Cloud SQL (voir .github/A-FAIRE.md)',
   courrierReleve: 'ÉCART connu (Courrier PR 5, 07/12/2026) : relève des boîtes de l\'assistant vers la base Cloud SQL d\'une maison ; la plateforme des clients n\'a pas de Cloud SQL',
+  pontTresorerieRoutine: 'ÉCART connu (Trésorerie PR 2, 11/12/2026) : pont des Achats vers la Trésorerie (toutes les 5 minutes) dans la base Cloud SQL d\'une maison ; la plateforme des clients n\'a pas de Cloud SQL (voir .github/A-FAIRE.md)',
+  pontTresorerieControle: 'ÉCART connu (Trésorerie PR 2, 11/12/2026) : contrôle de nuit du pont des Achats vers la Trésorerie, dans la base Cloud SQL d\'une maison ; la plateforme des clients n\'a pas de Cloud SQL (voir .github/A-FAIRE.md)',
   devisBase: 'ÉCART connu (Devis 0.2.0) : catalogue du Devis dans la base Cloud SQL d\'une maison ; la plateforme des clients n\'a pas de Cloud SQL (voir .github/A-FAIRE.md)',
   baseAccorderAcces: 'normal (24/11/2026) : donne ou retire à UN compte l\'accès à la base d\'un espace, Jérôme seul ; avant d\'ouvrir aux clients : conditions de .github/A-FAIRE.md',
   reseauxsociauxReleverMesures: 'ÉCART connu : même relevé lancé à la main par Jérôme, absent chez les clients pour la même raison',

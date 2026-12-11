@@ -138,8 +138,8 @@
 .sf-an-dernier { color: var(--attention); font-weight: var(--poids-moyen); }
 .sf-an-moyen { color: var(--texte2); }
 
-/* ---- Négociation des hausses (PR B2, dessins v2 validés par Jérôme) : le cadre « À négocier chez ce fournisseur » de la fiche commune (et du détail du Tableau de bord), ses quatre ⓘ,
-   la légende des lettres et la case « Économies obtenues » du Dirigeant. Que des jetons : aucune taille, aucun poids écrits en dur. */
+/* ---- Négociation des hausses : le cadre « Négociations chez ce fournisseur » de la fiche commune (et du détail du Tableau de bord) : trois chiffres, une carte par article (dessin validé
+   le 09/12/2026), les tiroirs « Négociations terminées » et « Historique », et la case « Économies obtenues » du Dirigeant. Que des jetons : aucune taille, aucun poids écrits en dur. */
 .nf-cadre { display: flex; flex-direction: column; gap: var(--esp-6); min-width: 0; padding: var(--esp-7); border: 1px solid var(--bordure); border-radius: var(--rayon-carte); background: var(--panneau); }
 .page-tableauachats .ta-negociation { grid-column: 1 / -1; min-width: 0; }
 .nf-entete { display: block; }
@@ -152,41 +152,30 @@
 .nf-montant { display: flex; flex-wrap: wrap; align-items: baseline; gap: var(--esp-2); }
 .nf-chiffre { font-weight: var(--poids-moyen); font-variant-numeric: tabular-nums; }
 .nf-economies .nf-chiffre { color: var(--succes); }
-.nf-historique { display: grid; gap: var(--esp-2); }
+.nf-historique > * + * { margin-block-start: var(--esp-2); }
 .nf-historique p { margin: 0; }
 .nf-historique-liste { margin: var(--esp-1) 0 0; padding-left: var(--esp-5); color: var(--texte2); overflow-wrap: anywhere; }
-.nf-terminees summary { cursor: pointer; font-weight: var(--poids-moyen); }
+.nf-tiroirs { display: flex; flex-direction: column; gap: var(--esp-3); min-width: 0; }
+.nf-tiroirs > p { margin: 0; }
+.nf-terminees summary, .nf-historique summary { cursor: pointer; font-weight: var(--poids-moyen); }
+.nf-terminees > * + * { margin-block-start: var(--esp-3); }
+.nf-fait { overflow-wrap: anywhere; font-variant-numeric: tabular-nums; }
+.nf-fait [data-role="hausse-montant"] { white-space: nowrap; }
+.nf-dates { color: var(--texte2); font-size: var(--fs-petit); }
+.nf-a-decider { margin: 0; padding: var(--esp-3) var(--esp-5); border: 1px dashed var(--bordure-forte, var(--bordure)); border-radius: var(--rayon); }
 .nf-terminees-liste { list-style: none; margin: var(--esp-2) 0 0; padding: 0; display: grid; gap: var(--esp-4); overflow-wrap: anywhere; }
 .nf-terminee p { margin: 0 0 var(--esp-1); }
 .nf-libelle, .nf-sous, .nf-raison { color: var(--texte2); font-size: var(--fs-petit); }
 .nf-sous { display: block; }
-.nf-relancer { color: var(--retard); font-weight: var(--poids-moyen); }
+.nf-relancer { display: inline-block; color: var(--retard); font-weight: var(--poids-moyen); font-size: var(--fs-menu); border: 1px solid var(--retard); border-radius: 999px; padding: 0 var(--esp-3); background: color-mix(in srgb, var(--retard) 10%, transparent); white-space: nowrap; } /* la même pastille que la carte du Kanban */
 .nf-raison { overflow-wrap: anywhere; }
-.nf-voir { display: inline; }
-.nf-voir > summary { display: inline; cursor: pointer; color: var(--lien); text-decoration: underline; list-style: none; }
-.nf-voir > summary::-webkit-details-marker { display: none; }
-.nf-voir-texte { display: block; margin-block-start: var(--esp-2); }
-.nf-legende { display: flex; flex-direction: column; gap: var(--esp-3); padding: var(--esp-4) var(--esp-6); border: 1px solid var(--bordure); border-radius: var(--rayon); background: var(--panneau2); color: var(--texte2); }
 .nf-legende-titre { margin: 0; font-size: var(--fs-petit); }
-.nf-legende-liste { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: var(--esp-2); }
-.nf-legende-ligne { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; gap: var(--esp-4); align-items: baseline; color: var(--texte); overflow-wrap: anywhere; }
-.nf-legende-depense, .nf-ce { color: var(--texte2); font-variant-numeric: tabular-nums; }
-.nf-table { inline-size: 100%; border-collapse: collapse; font-variant-numeric: tabular-nums; }
-.nf-table th, .nf-table td { padding: var(--esp-3) var(--esp-4); border-block-end: 1px solid var(--bordure); text-align: left; vertical-align: top; }
-.nf-table thead th { color: var(--texte2); font-weight: var(--poids-moyen); font-size: var(--fs-petit); }
-.nf-table .nf-droite { text-align: right; }
-.nf-table td { min-inline-size: 11ch; }
-.nf-table tbody th { font-weight: var(--poids-normal); }
-.nf-table tbody tr:has(+ .nf-rangee-suivi) > * { border-block-end: 0; }
-.nf-rangee-suivi p { margin: var(--esp-2) 0 0; }
-.nf-etat { display: flex; flex-wrap: wrap; align-items: baseline; gap: var(--esp-2) var(--esp-5); }
 .nf-contacte, .nf-origine { color: var(--texte2); font-size: var(--fs-petit); }
-.nf-table td.nf-avoir { font-size: var(--fs-petit); }
-.nf-avoir-total { margin: 0; }
-.nf-note { flex: 1 1 24ch; min-width: 0; color: var(--texte2); font-size: var(--fs-petit); overflow-wrap: anywhere; display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; }
-.nf-gestes { display: flex; flex-wrap: wrap; align-items: center; gap: var(--esp-4) var(--esp-7); margin-block-start: var(--esp-3); }
-.nf-gestes .ct-bandeau-actions { align-items: center; margin: 0; }
-.nf-suivi { display: flex; flex: 1 1 32ch; align-items: center; gap: var(--esp-3); min-width: 0; }
+.nf-note { min-width: 0; color: var(--texte2); font-size: var(--fs-petit); overflow-wrap: anywhere; display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; }
+.nf-gestes { display: flex; flex-direction: column; gap: var(--esp-3); margin-block-start: var(--esp-2); }
+.nf-gestes-boutons { display: flex; flex-wrap: wrap; align-items: center; gap: var(--esp-3) var(--esp-4); }
+.nf-suivi { display: flex; align-items: center; gap: var(--esp-3); min-width: 0; }
+.nf-suivi[hidden] { display: none; }
 .nf-suivi textarea.champ { flex: 1; min-width: 0; min-height: 0; resize: vertical; }
 .nf-contact { display: flex; flex-direction: column; gap: var(--esp-4); min-width: 0; }
 .nf-contact-boutons, .nf-encart-actions { display: flex; flex-wrap: wrap; align-items: center; gap: var(--esp-3) var(--esp-4); }
@@ -282,3 +271,22 @@ a.ct-lien { display: inline; }
 /* A15 : le détail écrit à côté d'une pastille d'état, et « Prix accepté » en simple mention. */
 .ct-pastille-detail { margin-inline-start: var(--esp-4); font-size: var(--fs-petit); color: var(--texte); overflow-wrap: anywhere; }
 .ac-mention-etat { display: inline-block; font-size: var(--fs-petit); }
+
+/* Fiche fournisseur, négociation simplifiée (N3, 11/12/2026) : phrase, contacts, « Pour toi seulement », lignes d'articles, note d'appel. Couleurs : jetons du thème (clair et sombre). */
+.nf-phrase { margin: 0; font-weight: var(--poids-moyen); }
+.nf-section { display: flex; flex-direction: column; gap: var(--esp-3); min-width: 0; }
+.nf-lignes-articles, .nf-prix-liste, .nf-contacts-liste, .nf-historique-liste { margin: 0; padding: 0; list-style: none; display: flex; flex-direction: column; gap: var(--esp-3); }
+.nf-ligne-article, .nf-contact-ligne, .nf-prix-ligne { display: flex; flex-wrap: wrap; align-items: center; gap: var(--esp-2) var(--esp-3); min-width: 0; overflow-wrap: anywhere; }
+.nf-pour-toi { display: flex; flex-direction: column; gap: var(--esp-3); padding: var(--esp-4) var(--esp-5); border-left: 4px solid var(--accent-trait); border-radius: var(--rayon); background: var(--panneau2); }
+.nf-pour-toi p { margin: 0; }
+.nf-contacts, .nf-message, .nf-note-appel { display: flex; flex-direction: column; gap: var(--esp-3); min-width: 0; }
+.nf-contact-actions { display: inline-flex; flex-wrap: wrap; gap: var(--esp-3); margin-inline-start: auto; }
+.nf-contact-form { display: flex; flex-wrap: wrap; gap: var(--esp-3); align-items: center; }
+.nf-prix-champ { inline-size: 7rem; }
+.nf-avertissement { margin: 0; padding: var(--esp-3) var(--esp-4); border: 1px solid var(--attention); border-radius: var(--rayon); background: color-mix(in srgb, var(--attention) 14%, transparent); }
+.cs-lien-detail { cursor: pointer; color: var(--texte2); font-size: var(--fs-petit); text-decoration: underline; list-style: none; display: inline; }
+.cs-calcul-lien { display: inline-block; }
+.nf-bilan { margin: 0; padding: var(--esp-3) var(--esp-4); border-radius: var(--rayon); border: 1px solid var(--succes); display: flex; flex-wrap: wrap; gap: var(--esp-3); align-items: center; }
+.nf-encart-coches { list-style: none; padding-left: 0; }
+.nf-historique-suite summary { cursor: pointer; }
+.nf-contacts-plus { display: inline; } .nf-contacts-plus > summary { display: inline; cursor: pointer; color: var(--texte2); }

@@ -265,7 +265,7 @@ test('B5 rien n’est perdu en repliant : le chiffre clé reste lisible bloc fer
   await expect(b.locator('[data-role="total-an-valeur"]').first()).toContainText('≈ 240 €');
   await expect(bloc(page, NEG).locator('[data-role="bloc-resume"]')).toContainText('3 en cours');
   await bloc(page, NEG).locator('[data-action="basculer-bloc"]').click();
-  await expect(bloc(page, NEG).locator('[data-role="ligne-negociation"]')).toHaveCount(3);
+  await expect(bloc(page, NEG).locator('[data-role="ligne-en-cours"]')).toHaveCount(3); // N3 : une ligne par article
   await enBas(page);
   await capture(page, 'B5-rien-perdu');
 });
