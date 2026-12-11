@@ -10,7 +10,8 @@ export { BULLE_UNITE_NON_LUE, libelleUniteAchat, prixParUnite } from './unite-ac
 export function avecUnite(contenu, unite, { libelle = 'Prix' } = {}) {
   const u = libelleUniteAchat(unite);
   const racine = (...fils) => h('span', { class: 'prix-unite', dataset: { role: 'prix-unite' } }, ...fils);
-  return u ? racine(contenu, ` / ${u}`) : racine(contenu, ' ', iconeInfo(BULLE_UNITE_NON_LUE, `${libelle} : unité`));
+  const nombre = h('span', { class: 'prix-nombre' }, contenu); // le tableau des lignes d'une facture l'empêche de se couper
+  return u ? racine(nombre, ` / ${u}`) : racine(nombre, ' ', iconeInfo(BULLE_UNITE_NON_LUE, `${libelle} : unité`));
 }
 
 /** Le même prix pour un écran : « 10,00 € / unité » (voir `avecUnite`). Prix absent : `null` (l'écran garde son « – ⓘ »). */
