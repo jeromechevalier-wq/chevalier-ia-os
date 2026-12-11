@@ -24,6 +24,8 @@ export const LIMITE_COURTE = 8;
 export const LIMITE_TOUT = 200;
 /** Une table se lit par pages de LIMITE_MAX (1000) lignes, 20 pages au plus ; au-delà le type est dit « partiel ». */
 export const PAGES_MAX = 20;
+/** La base n'a que quelques connexions : les tables lues sont gardées 30 s, rangées PAR ESPACE, et servies seulement après le contrôle d'accès. */
+export const DUREE_TABLES_MS = 30000;
 
 export const MESSAGE_ACCES_REFUSE = 'Accès à la base refusé.';
 export const MESSAGE_DEMANDE_INVALIDE = 'Demande invalide : tape au moins 2 caractères (80 au plus).';
@@ -93,10 +95,13 @@ const CHERCHEURS = Object.freeze({
   },
 
   async factures(saisie, { lire, fiches }) {
-    const factures = await lire('factures', { colonnes: ['id', 'numero', 'fournisseur', 'fournisseur_siren', 'etablissement_id', 'date_facture', 'montant_ttc', 'statut', 'archivee_le', 'type_document'], tri: ['id'] });
+    // De la plus récente à la plus ancienne : si la table était trop longue pour être lue en entier, ce sont les vieilles factures qui manqueraient.
+    const factures = await lire('factures', { colonnes: ['id', 'numero', 'fournisseur', 'fournisseur_siren', 'etablissement_id', 'date_facture', 'montant_ttc', 'statut', 'archivee_le', 'type_document'], tri: ['date_facture.desc.nullslast', 'id'] });
     const fo = await fiches();
-    const agences = (await lire('etablissements_fournisseur', { colonnes: ['id', 'siret', 'fournisseur_id'], tri: ['id'] })).lignes;
-    const tests = new Set((await lire('v_factures_test', { colonnes: ['facture_id'], tri: ['facture_id'], facultative: true })).lignes.map((l) => l.facture_id));
+    const etablissements = await lire('etablissements_fournisseur', { colonnes: ['id', 'siret', 'fournisseur_id'], tri: ['id'] });
+    const essais = await lire('v_factures_test', { colonnes: ['facture_id'], tri: ['facture_id'], facultative: true });
+    const agences = etablissements.lignes;
+    const tests = new Set(essais.lignes.map((l) => l.facture_id));
     const parSiren = new Map(fo.lignes.filter((f) => f.siren).map((f) => [f.siren, f]));
     const parId = new Map(fo.lignes.map((f) => [f.id, f]));
     const agenceParId = new Map(agences.map((a) => [a.id, a]));
@@ -117,7 +122,7 @@ const CHERCHEURS = Object.freeze({
       } });
     }
     const jour = (v) => (v.dateFacture instanceof Date ? v.dateFacture.toISOString() : String(v.dateFacture ?? ''));
-    return { trouves: trier(trouves, (a, b) => jour(b).localeCompare(jour(a)) || String(a.id).localeCompare(String(b.id))), partiel: factures.partiel || fo.partiel };
+    return { trouves: trier(trouves, (a, b) => jour(b).localeCompare(jour(a)) || String(a.id).localeCompare(String(b.id))), partiel: [factures, fo, etablissements, essais].some((l) => l.partiel) };
   },
 
   async chantiers(saisie, { lire }) {
@@ -147,7 +152,7 @@ const CHERCHEURS = Object.freeze({
       const r = rang(saisie, { propres: [a.designation, a.nom_court], numeros: [a.reference], autour: [f?.nom, f?.nom_court] });
       if (r !== null) trouves.push({ rang: r, valeur: { id: a.id, genre: 'fournisseur', nom: a.designation, nomCourt: texte(a.nom_court), reference: texte(a.reference), fournisseur: texte(f?.nom), fournisseurCourt: texte(f?.nom_court) } });
     }
-    return { trouves: trier(trouves, (a, b) => (a.genre === b.genre ? parLibelle(a, b) : a.genre === 'interne' ? -1 : 1)), partiel: internes.partiel || arts.partiel };
+    return { trouves: trier(trouves, (a, b) => (a.genre === b.genre ? parLibelle(a, b) : a.genre === 'interne' ? -1 : 1)), partiel: [internes, arts, fo].some((l) => l.partiel) };
   },
 });
 
@@ -156,6 +161,14 @@ const CHERCHEURS = Object.freeze({
 /** Dépendances : les mêmes que le service des Achats (base/achats-base.js). `executer(appelant, demande)` : appelant = { voie, email }, demande = { action, saisie, tout? }. */
 export function creerServiceRechercheAchats({ lireConfiguration, ouvrirConnexion, estCompteAutorise = null, maintenant = Date.now, journal = () => {} }) {
   const acces = creerAccesBase({ ouvrirConnexion, maintenant });
+  const memoire = new Map(); // espace → Map(table → { lecture, expire })
+
+  /** Le tiroir d'UN espace (jamais un autre), débarrassé de ce qui a plus de 30 s. */
+  function tiroirDe(espace) {
+    for (const tables of memoire.values()) for (const [t, g] of tables) if (g.expire <= maintenant()) tables.delete(t);
+    if (!memoire.has(espace)) memoire.set(espace, new Map());
+    return memoire.get(espace);
+  }
 
   async function executer(appelant, demande) {
     const debut = maintenant();
@@ -178,30 +191,49 @@ export function creerServiceRechercheAchats({ lireConfiguration, ouvrirConnexion
     try { config = await lireConfiguration(); } catch (e) { refuser(new ErreurPorte(503, e instanceof ConfigurationAbsente ? 'porte_non_branchee' : 'secret', MESSAGE_PAS_BRANCHEE)); }
 
     const limite = d.tout === true ? LIMITE_TOUT : LIMITE_COURTE;
+    // Ce que CET espace a déjà lu depuis moins de 30 s (les contrôles d'accès ci-dessus sont déjà passés).
+    const tiroir = tiroirDe(config.espace);
+    const gardees = new Map([...tiroir].map(([t, g]) => [t, g.lecture]));
+
+    /** Les quatre types. `cx` : la connexion, ou null quand tout vient de la mémoire. */
+    const chercherTout = async (lire, cx) => {
+      let fichesLues = null; // les fiches fournisseur servent à trois types : lues une fois (une lecture en échec n'est pas gardée)
+      const fiches = async () => (fichesLues ??= await lireFournisseurs(lire));
+      const r = { erreurs: [], partiels: [] };
+      for (const type of TYPES_RECHERCHE) {
+        // Un point de reprise par type : une erreur de la base sur l'un ne fait pas tomber les autres.
+        await cx?.interroger('savepoint recherche_type');
+        try {
+          const { trouves, partiel } = await CHERCHEURS[type](saisie, { lire, fiches });
+          await cx?.interroger('release savepoint recherche_type');
+          r[type] = { total: trouves.length, resultats: trouves.slice(0, limite).map((t) => t.valeur) };
+          if (partiel) r.partiels.push(type);
+        } catch (e) {
+          await cx?.interroger('rollback to savepoint recherche_type');
+          journal({ action: ACTION_RECHERCHE, statut: 'erreur', code: `${type}_${String(e?.code ?? 'erreur')}`.slice(0, 40), dureeMs: maintenant() - debut });
+          r[type] = { total: 0, resultats: [] };
+          r.erreurs.push(type);
+        }
+      }
+      return r;
+    };
+
     let rendu;
     try {
-      rendu = await acces.dansTransaction(config, { voie, utilisateur: qui }, true, async (cx, cat) => {
-        const lire = lecteur(cx, cat);
-        let fichesLues = null; // les fiches fournisseur servent à trois types : lues une fois (une lecture en échec n'est pas gardée)
-        const fiches = async () => (fichesLues ??= await lireFournisseurs(lire));
-        const r = { erreurs: [], partiels: [] };
-        for (const type of TYPES_RECHERCHE) {
-          // Un point de reprise par type : une erreur de la base sur l'un ne fait pas tomber les autres.
-          await cx.interroger('savepoint recherche_type');
-          try {
-            const { trouves, partiel } = await CHERCHEURS[type](saisie, { lire, fiches });
-            await cx.interroger('release savepoint recherche_type');
-            r[type] = { total: trouves.length, resultats: trouves.slice(0, limite).map((t) => t.valeur) };
-            if (partiel) r.partiels.push(type);
-          } catch (e) {
-            await cx.interroger('rollback to savepoint recherche_type');
-            journal({ action: ACTION_RECHERCHE, statut: 'erreur', code: `${type}_${String(e?.code ?? 'erreur')}`.slice(0, 40), dureeMs: maintenant() - debut });
-            r[type] = { total: 0, resultats: [] };
-            r.erreurs.push(type);
-          }
-        }
-        return r;
-      });
+      if (LECTURES_RECHERCHE.every((t) => gardees.has(t))) {
+        rendu = await chercherTout(async (table) => gardees.get(table), null); // aucune connexion prise
+      } else {
+        rendu = await acces.dansTransaction(config, { voie, utilisateur: qui }, true, (cx, cat) => {
+          const lireBase = lecteur(cx, cat);
+          return chercherTout(async (table, options) => {
+            if (gardees.has(table)) return gardees.get(table);
+            const lecture = await lireBase(table, options);
+            gardees.set(table, lecture);
+            tiroir.set(table, { lecture, expire: maintenant() + DUREE_TABLES_MS });
+            return lecture;
+          }, cx);
+        });
+      }
     } catch (e) {
       refuser(e instanceof ErreurPorte ? e : new ErreurPorte(503, e instanceof ErreurConnexionBase ? 'base_injoignable' : 'erreur_base', MESSAGE_SOUCI));
     }

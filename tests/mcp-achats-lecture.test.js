@@ -291,7 +291,7 @@ describe('Achats par l’assistant : lectures', () => {
     const sansCommentaires = (t) => t.replace(/\/\*[\s\S]*?\*\//g, '').replace(/\/\/.*$/gm, '');
     const index = sansCommentaires(readFileSync(new URL('../functions/src/index.js', import.meta.url), 'utf8'));
     assert.ok(!/BASE_PORTE/.test(index), 'le nom des secrets ne vit que dans base/porte-base.js');
-    assert.match(index, /achats: \(\) => assistantAchats/, 'injection paresseuse (assistantAchats est défini après mcp)');
+    assert.match(index, /achats: \(\) => \(\{ \.\.\.assistantAchats, rechercher: /, 'injection paresseuse (assistantAchats est défini après mcp)');
     assert.ok(index.indexOf('const assistantAchats') > index.indexOf('const lecteurSecretsPorte'), 'après lecteurSecretsPorte');
     // mcp/ et coeur/ sont copiés chez les clients : jamais d'import de base/ ni de partage/achats-
     const fichiers = [];

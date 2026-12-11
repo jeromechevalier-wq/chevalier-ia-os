@@ -4,12 +4,12 @@
 import { test, describe } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import { creerServiceRechercheAchats, avecRecherche, rechercheDeLAssistant, rang, ACTION_RECHERCHE, LECTURES_RECHERCHE, LIMITE_COURTE, AVERTISSEMENT_RECHERCHE } from '../functions/src/base/recherche-achats.js';
+import { creerServiceRechercheAchats, avecRecherche, rechercheDeLAssistant, rang, ACTION_RECHERCHE, LECTURES_RECHERCHE, DUREE_TABLES_MS, PAGES_MAX,LIMITE_COURTE, AVERTISSEMENT_RECHERCHE } from '../functions/src/base/recherche-achats.js';
 import { validerConfiguration, LECTURES_NAVIGATEUR, creerGestionnaireBasePorte } from '../functions/src/base/porte-base.js';
-import { SQL_CATALOGUE_RELATIONS, SQL_CATALOGUE_FONCTIONS } from '../functions/src/base/porte-requetes.js';
+import { SQL_CATALOGUE_RELATIONS, SQL_CATALOGUE_FONCTIONS, LIMITE_MAX }from '../functions/src/base/porte-requetes.js';
 import { rechercher_achats } from '../functions/src/mcp/outils/recherche-achats.js';
 import { OUTILS_ACHATS } from '../functions/src/mcp/outils/achats.js';
-import { creerPorteRecherche, EN_RESULTAT, ECHECS, TYPES_ACHATS, DUREE_MEMOIRE_MS, STATUTS_FACTURE, dateCourte, enEuros } from '../js/modules/achatscommun/recherche-achats.js';
+import { creerPorteRecherche, EN_RESULTAT, ECHECS, TYPES_ACHATS, DUREE_MEMOIRE_MS, DELAI_SAISIE_MS, STATUTS_FACTURE, dateCourte, enEuros } from '../js/modules/achatscommun/recherche-achats.js';
 import * as liens from '../js/modules/achatscommun/onglet-fournisseur-liens.js';
 import { LIBELLE_STATUT, dateFr, euros } from '../js/modules/achatsfactures/logique.js';
 
@@ -195,7 +195,8 @@ describe('R4 qui a le droit', () => {
     assert.deepEqual(r.chantiers.resultats.map((c) => c.id), ['c1']);
     assert.throws(() => rechercher_achats.executer({ achats: () => null, args: { saisie: 'villa' } }), /pas branchée/);
     const index = readFileSync(new URL('../functions/src/index.js', import.meta.url), 'utf8');
-    assert.match(index, /assistantAchats\.rechercher = rechercheDeLAssistant\(rechercheAchats\)/);
+    assert.match(index, /achats: \(\) => \(\{ \.\.\.assistantAchats, rechercher: rechercheDeLAssistant\(rechercheAchats\) \}\)/);
+    assert.doesNotMatch(index, /assistantAchats\.rechercher =/);
     assert.match(index, /const serviceAchatsPorte = avecRecherche\(creerServiceAchatsBase\(/);
   });
 });
@@ -211,6 +212,60 @@ describe('R5 un type en panne est dit, les autres répondent', () => {
   test('R5.2 base injoignable : refus 503 avec une phrase, jamais « aucun résultat »', async () => {
     const { chercher } = monter({}, { ouvrirConnexion: async () => { throw new Error('reseau'); } });
     await assert.rejects(chercher('villa'), { statut: 503 });
+  });
+});
+
+describe('R7 ménager la base : tables gardées 30 s, par espace', () => {
+  test('R7.1 pendant 30 s, la recherche suivante ne prend aucune connexion ; ensuite on relit', async () => {
+    let heure = 0;
+    const { chercher, base } = monter({}, { maintenant: () => heure });
+    await chercher('villa');
+    heure = DUREE_TABLES_MS - 1;
+    assert.deepEqual((await chercher('materiaux')).fournisseurs.resultats.map((f) => f.id), ['f1']);
+    assert.equal(base.ouvertures.n, 1);
+    heure = DUREE_TABLES_MS + 1;
+    await chercher('villa');
+    assert.equal(base.ouvertures.n, 2);
+  });
+  test('R7.2 la mémoire d’un espace n’est jamais servie à un autre', async () => {
+    let espace = 'espace-a';
+    const tables = { ...TABLES, chantiers: [{ ...TABLES.chantiers[0], nom: 'Chantier Zorglub' }] };
+    const { chercher, base } = monter({ tables }, { lireConfiguration: async () => ({ ...CONFIG, espace }) });
+    assert.equal((await chercher('zorglub')).chantiers.total, 1);
+    espace = 'espace-b';
+    tables.chantiers = [{ ...TABLES.chantiers[0], id: 'c9', nom: 'Chantier Quetzal' }];
+    assert.equal((await chercher('zorglub')).chantiers.total, 0);
+    assert.equal((await chercher('quetzal')).chantiers.total, 1);
+    assert.equal(base.ouvertures.n, 2);
+    espace = 'espace-a';
+    assert.deepEqual((await chercher('chantier')).chantiers.resultats.map((c) => c.nom), ['Chantier Zorglub']);
+  });
+  test('R7.3 le contrôle d’accès passe AVANT la mémoire : un compte refusé n’en reçoit rien', async () => {
+    let autorise = true;
+    const { chercher } = monter({}, { estCompteAutorise: async () => autorise });
+    await chercher('villa', {}, 'assistant_claude');
+    autorise = false;
+    await assert.rejects(chercher('villa', {}, 'assistant_claude'), { code: 'acces_refuse' });
+    await assert.rejects(chercher('villa', {}, 'n8n'), { code: 'voie_refusee' });
+  });
+  test('R7.4 un type en panne n’est pas gardé : seul lui est redemandé à la base', async () => {
+    const { chercher, base } = monter({ panne: ['chantiers'] });
+    const lues = (t) => base.sqls().filter((s) => s.includes(`from public."${t}"`)).length;
+    await chercher('villa');
+    assert.deepEqual((await chercher('villa')).erreurs, ['chantiers']);
+    assert.deepEqual([lues('chantiers'), lues('factures'), lues('fournisseurs')], [2, 1, 1]);
+  });
+  test('R7.5 les factures sont lues de la plus récente à la plus ancienne', async () => {
+    const { chercher, base } = monter();
+    await chercher('villa');
+    assert.match(base.sqls().find((s) => s.includes('from public."factures"')), /order by .*"date_facture" desc nulls last/i);
+  });
+  test('R7.6 une lecture incomplète, quelle qu’elle soit, est dite « partiel »', async () => {
+    const trop = (modele) => Array.from({ length: LIMITE_MAX * PAGES_MAX }, (_, i) => ({ ...modele, id: `z${i}` }));
+    const agences = await monter({ tables: { ...TABLES, etablissements_fournisseur: trop(TABLES.etablissements_fournisseur[0]) } }).chercher('villa');
+    assert.deepEqual(agences.partiels, ['factures']);
+    const fiches = await monter({ tables: { ...TABLES, fournisseurs: trop(TABLES.fournisseurs[1]) } }).chercher('villa');
+    assert.deepEqual(fiches.partiels, ['fournisseurs', 'factures', 'articles']);
   });
 });
 
@@ -236,6 +291,23 @@ describe('R6 la porte vue par l’écran', () => {
     await e.repondre();
     assert.deepEqual(e.appels, [['villa', false]]);
     assert.equal(e.prevenus(), 1);
+  });
+  test('R6.1b jamais un second appel tant que le premier n’a pas répondu ; seule la dernière saisie part ensuite', async () => {
+    const reponses = [];
+    const e = ecran(() => new Promise((r) => reponses.push(r)));
+    const laisserFaire = () => new Promise((r) => setTimeout(r, 10));
+    e.porte('Factures', 'vil');
+    const premier = e.repondre();
+    await laisserFaire();
+    for (const s of ['vill', 'villa', 'villas']) { e.porte('Factures', s); await e.repondre(); }
+    assert.deepEqual(e.appels, [['vil', false]]);
+    reponses.shift()(REPONSE);
+    await laisserFaire();
+    assert.deepEqual(e.appels, [['vil', false], ['villas', false]]);
+    reponses.shift()(REPONSE);
+    await premier;
+    assert.equal(e.porte('Factures', 'villas').groupes[0].resultats.length, 1);
+    assert.equal(DELAI_SAISIE_MS, 400);
   });
   test('R6.2 la réponse donne des résultats cliquables ; un type sans résultat reste présent avec 0', async () => {
     const e = ecran(async () => REPONSE);

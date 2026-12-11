@@ -113,7 +113,7 @@ export const mcp = onRequest(
   // Outils du catalogue de vente (Devis 0.2.0, PR 4) : seulement si « devisbase » est listé ; ils appellent le MÊME service que l'écran (serviceDevisBase, une porte par action).
   // Le compte `mcp-serveur` a besoin, dans la maison qui a la base, des mêmes droits que pour les Achats de l'assistant (« Client Cloud SQL », accès au secret de la porte) :
   // rien de nouveau si les Achats de l'assistant marchent déjà (à confirmer). Le signal Firestore (devisbase_signaux) est écrit par le même `signaler` que l'écran.
-  creerGestionnaire({ magasin, donnees, limiteur, oauth, stockage: stockageDuProjet, sortieEmail: sortieN8nDevis, pilotage: () => assistantPilotage, achats: () => assistantAchats, outilsAchats: OUTILS_ACHATS, courrier: () => assistantCourrier, outilsCourrier: OUTILS_COURRIER, devisBase: () => serviceDevisBase, outilsDevisBase: OUTILS_DEVISBASE, lienDepot: true }), // `assistantPilotage`, `assistantAchats` et `serviceDevisBase` sont définis plus bas : fonctions paresseuses, sinon ReferenceError au démarrage
+  creerGestionnaire({ magasin, donnees, limiteur, oauth, stockage: stockageDuProjet, sortieEmail: sortieN8nDevis, pilotage: () => assistantPilotage, achats: () => ({ ...assistantAchats, rechercher: rechercheDeLAssistant(rechercheAchats) }), outilsAchats: OUTILS_ACHATS, courrier: () => assistantCourrier, outilsCourrier: OUTILS_COURRIER, devisBase: () => serviceDevisBase, outilsDevisBase: OUTILS_DEVISBASE, lienDepot: true }), // `assistantPilotage`, `assistantAchats` et `serviceDevisBase` sont définis plus bas : fonctions paresseuses, sinon ReferenceError au démarrage
 );
 
 export const porte = onRequest(
@@ -349,8 +349,6 @@ const assistantAchats = creerAssistantAchats({
   lireSecret: lecteurSecretsPorte,
   journal: (e) => process.stdout.write(`${JSON.stringify({ evenement: 'achats_assistant', action: e?.action, statut: e?.statut, code: e?.code })}\n`),
 });
-
-assistantAchats.rechercher = rechercheDeLAssistant(rechercheAchats); // outil rechercher_achats
 
 // Le Courrier lu par l'assistant (outils MCP lister_courrier, lire_courrier, lire_regles_courrier : lecture seule, tout texte d'e-mail entre balises). Mêmes injections que assistantAchats.
 const assistantCourrier = creerAssistantCourrier({

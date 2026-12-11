@@ -1,14 +1,14 @@
 // Recherche globale des modules Achats (H5, décisions 7, 12, 13, 14 du 05/12/2026). Les quatre modules Achats répondent à `api.rechercher` par ce SEUL fichier.
 // La recherche passe par UNE porte du serveur, `rechercher_achats` (lecture seule, la même pour l'assistant : functions/…/recherche-achats.js). La coque cherche de façon
 // IMMÉDIATE (`api.rechercher` rend tout de suite ce qu'il sait) : ce fichier garde les réponses en mémoire une minute, envoie UN seul appel pour les quatre types
-// (un quart de seconde après la dernière lettre tapée), rend « Recherche dans les achats… » en attendant, puis prévient l'écran (événement EVENEMENT_RECHERCHE).
+// (0,4 seconde après la dernière lettre, et jamais tant que l'appel d'avant n'a pas répondu), rend « Recherche dans les achats… » en attendant, puis prévient l'écran (EVENEMENT_RECHERCHE).
 // Un échec est DIT en gris, avec un ⓘ (pourquoi) et « Réessayer » ; jamais un faux « Aucun résultat ».
 // Décision 12 : un chantier ou un article cliqué ouvre la liste de ce type avec cette seule ligne (un article INTERNE ouvre sa fiche : la liste d'une ligne ne sait montrer qu'un article de fournisseur).
 import { EVENEMENT_RECHERCHE } from '../../os/recherche-logique.js';
 
 export const TYPES_ACHATS = Object.freeze(['Fournisseurs', 'Factures', 'Chantiers', 'Articles']);
 export const ACTION_RECHERCHE = 'rechercher_achats';
-export const DELAI_SAISIE_MS = 250;
+export const DELAI_SAISIE_MS = 400;
 export const DUREE_MEMOIRE_MS = 60000;
 export const TEXTE_ATTENTE = 'Recherche dans les achats…';
 
@@ -63,26 +63,36 @@ export const EN_RESULTAT = Object.freeze({
  */
 export function creerPorteRecherche({ appeler, chargerLiens = () => import('./onglet-fournisseur-liens.js'), prevenir = () => {}, delai = DELAI_SAISIE_MS, duree = DUREE_MEMOIRE_MS, maintenant = Date.now, planifier = (f, ms) => setTimeout(f, ms), annuler = (m) => clearTimeout(m) }) {
   const memoire = new Map(); // clé → { etat: 'attente' | 'ok' | 'echec', donnees?, raison?, expire? }
-  const enRetard = new Map(); // tout → { cle, minuteur } : la saisie pas encore envoyée (une lettre de plus la remplace)
+  const file = new Map(); // tout → la DERNIÈRE saisie pas encore envoyée (une lettre de plus la remplace)
+  let enVol = false; // un seul appel à la fois : la base n'a que quelques connexions
+
+  async function partir() {
+    if (enVol) return;
+    const d = [...file.values()].find((x) => x.mure);
+    if (!d) return;
+    file.delete(d.tout);
+    enVol = true;
+    try {
+      const [donnees, liens] = await Promise.all([appeler(d.saisie, d.tout), chargerLiens()]);
+      Object.assign(d.entree, { etat: 'ok', donnees, liens });
+    } catch (e) {
+      console.warn('Recherche : les achats n’ont pas pu être cherchés', e?.raison ?? e?.message);
+      Object.assign(d.entree, { etat: 'echec', raison: ECHECS[e?.raison] ? e.raison : 'panne' });
+    }
+    enVol = false;
+    d.entree.expire = maintenant() + duree;
+    prevenir();
+    await partir();
+  }
 
   function demander(cle, saisie, tout) {
-    const avant = enRetard.get(tout);
+    const avant = file.get(tout);
     if (avant) { annuler(avant.minuteur); memoire.delete(avant.cle); }
     const entree = { etat: 'attente' };
     memoire.set(cle, entree);
-    const minuteur = planifier(async () => {
-      enRetard.delete(tout);
-      try {
-        const [donnees, liens] = await Promise.all([appeler(saisie, tout), chargerLiens()]);
-        Object.assign(entree, { etat: 'ok', donnees, liens });
-      } catch (e) {
-        console.warn('Recherche : les achats n’ont pas pu être cherchés', e?.raison ?? e?.message);
-        Object.assign(entree, { etat: 'echec', raison: ECHECS[e?.raison] ? e.raison : 'panne' });
-      }
-      entree.expire = maintenant() + duree;
-      prevenir();
-    }, delai);
-    enRetard.set(tout, { cle, minuteur });
+    const d = { cle, saisie, tout, entree, mure: false }; // mûre : le délai après la dernière lettre est passé
+    file.set(tout, d);
+    d.minuteur = planifier(() => { d.mure = true; return partir(); }, delai);
     return entree;
   }
 
