@@ -4,6 +4,7 @@
 // Valeurs du moteur : un nombre est exprimé en CENTIMES (100,00 € = 10000) ; un texte ; un booléen ; null (case vide) ; ou une ErreurValeur (#DIV/0!…).
 // Les produits et les quotients gardent cette échelle : (a × b) / 100 et (a × 100) / b, donc un ratio de 0,35 vaut 35 et se réécrit 0.35.
 
+export const LONGUEUR_MAX_FORMULE = 8192; // la limite d'Excel : au-delà, la formule n'est pas lue (ni découpée)
 export class ErreurNonGeree extends Error { constructor(raison) { super(raison); this.name = 'ErreurNonGeree'; this.raison = raison; } }
 export class ErreurValeur { constructor(code) { this.code = code; } toString() { return this.code; } }
 
@@ -34,6 +35,7 @@ export const nomFeuilleDe = (prefixe) => {
 };
 
 export function tokeniser(texte) {
+  if (String(texte).length > LONGUEUR_MAX_FORMULE) throw new ErreurNonGeree('formule trop longue, non gérée');
   const jetons = [];
   let i = 0;
   const n = texte.length;
@@ -142,7 +144,9 @@ export function deplacerRelatives(formule, dl, dc) {
 /** Références d'une formule : [{ feuille (null = la feuille de la formule), c1, l1, c2, l2 }] ; c/l null quand la plage est ouverte (A:C, 3:7). */
 export function referencesDe(formule) {
   const sortie = [];
-  for (const j of tokeniser(formule)) {
+  let jetons;
+  try { jetons = tokeniser(formule); } catch (e) { if (e instanceof ErreurNonGeree) return sortie; throw e; }
+  for (const j of jetons) {
     if (j.k !== 'ref') continue;
     const a = j.a, b = j.b ?? j.a;
     const c1 = a.c ?? null, c2 = b.c ?? null, l1 = a.l ?? null, l2 = b.l ?? null;
@@ -230,6 +234,7 @@ export function analyser(texte) {
 
 // ───────────── calcul ─────────────
 const arrondiBruit = (x) => (Number.isFinite(x) ? Number(x.toPrecision(14)) : x);
+const arrondiCalcul = (x) => (Number.isFinite(x) ? Number(x.toPrecision(14)) : new ErreurValeur('#NUM!'));
 const estErreur = (v) => v instanceof ErreurValeur;
 
 function enNombre(v) {
@@ -259,9 +264,10 @@ export function evaluer(ast, ctx) {
     if (noeud.genre === 'lignes') { c1 = 1; c2 = maxCol; }
     if (noeud.genre === 'colonnes') { l1 = 1; l2 = maxLigne; }
     [c1, c2] = [Math.min(c1, c2), Math.max(c1, c2)]; [l1, l2] = [Math.min(l1, l2), Math.max(l1, l2)];
+    // Toute plage est bornée à la zone réellement utilisée de la feuille : ce qui est au-delà est vide (et ne coûte rien).
     const valeurs = [];
-    for (let l = l1; l <= Math.min(l2, noeud.genre === 'colonnes' || noeud.genre === 'lignes' ? maxLigne : l2); l++) {
-      for (let c = c1; c <= Math.min(c2, noeud.genre === 'colonnes' || noeud.genre === 'lignes' ? maxCol : c2); c++) valeurs.push(ctx.lire(feuille, c, l));
+    for (let l = l1; l <= Math.min(l2, maxLigne); l++) {
+      for (let c = c1; c <= Math.min(c2, maxCol); c++) valeurs.push(ctx.lire(feuille, c, l));
     }
     return valeurs;
   }
@@ -299,11 +305,11 @@ export function evaluer(ast, ctx) {
         }
         const x = enNombre(va), y = enNombre(vb);
         if (estErreur(x)) return x; if (estErreur(y)) return y;
-        if (n.op === '+') return arrondiBruit(x + y);
-        if (n.op === '-') return arrondiBruit(x - y);
-        if (n.op === '*') return arrondiBruit((x * y) / 100);
+        if (n.op === '+') return arrondiCalcul(x + y);
+        if (n.op === '-') return arrondiCalcul(x - y);
+        if (n.op === '*') return arrondiCalcul((x * y) / 100);
         if (y === 0) return new ErreurValeur('#DIV/0!');
-        return arrondiBruit((x * 100) / y);
+        return arrondiCalcul((x * 100) / y);
       }
       case 'fn': return fonction(n);
       default: throw new ErreurNonGeree('formule non gérée');
@@ -333,13 +339,13 @@ export function evaluer(ast, ctx) {
       const chiffres = Math.trunc(d / 100);
       const facteur = 10 ** chiffres;
       const y = Number((Math.abs(x / 100) * facteur).toPrecision(12));
-      return arrondiBruit((Math.sign(x) * Math.round(y) / facteur) * 100);
+      return arrondiCalcul((Math.sign(x) * Math.round(y) / facteur) * 100);
     }
     const liste = nombres(args);
     if (estErreur(liste)) return liste;
-    if (nom === 'SUM') return arrondiBruit(liste.reduce((s, v) => s + v, 0));
-    if (nom === 'MIN') return liste.length ? Math.min(...liste) : 0;
-    if (nom === 'MAX') return liste.length ? Math.max(...liste) : 0;
+    if (nom === 'SUM') return arrondiCalcul(liste.reduce((s, v) => s + v, 0));
+    if (nom === 'MIN') { let m = Infinity; for (const x of liste) if (x < m) m = x; return liste.length ? m : 0; }
+    if (nom === 'MAX') { let m = -Infinity; for (const x of liste) if (x > m) m = x; return liste.length ? m : 0; }
     throw new ErreurNonGeree(`fonction ${nom} non gérée`);
   }
   return ev(ast);

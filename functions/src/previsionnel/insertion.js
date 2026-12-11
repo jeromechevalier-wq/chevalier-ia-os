@@ -2,7 +2,7 @@
 // Seulement dans la plage additionnée (avant la dernière ligne du bloc) : les sommes s'agrandissent toutes seules par le décalage des références.
 import { preparerPourExcel } from './classeur.js';
 import { controlerTotaux, etudierOctets } from './controle.js';
-import { Calcul } from './calcul.js';
+import { Calcul, memeValeur } from './calcul.js';
 import { deplierPartagees, poserCache } from './feuille.js';
 import { analyser, decalerLignes, deplacerRelatives, transformerRefs, referencesDe, numVersCol } from './formules.js';
 import { modifierAttribut, decoderEntites, encoderTexte, lireBalise } from './xml.js';
@@ -16,17 +16,24 @@ const OBSTACLES = [
   [/^xl\/(pivotTables|pivotCache)\//, 'tableau_croise', 'un tableau croisé dynamique'],
   [/^xl\/(comments[^/]*\.xml|threadedComments\/|persons\/)/, 'commentaire', 'des commentaires'],
   [/^xl\/externalLinks\//, 'lien_externe', 'un lien vers un autre classeur'],
+  [/^xl\/(slicers|slicerCaches|timelines|timelineCaches|queryTables|connections\.xml)/, 'objet_interactif', 'des segments, une chronologie ou une requête de données'],
 ];
 const phraseRefus = (quoi) => `Je n'ajoute pas de ligne : le classeur contient ${quoi}, et déplacer des lignes pourrait le casser. Ajoute la ligne dans Excel ; écrire les montants reste possible.`;
 const refus = (code, motif, details) => ({ code, motif, ...(details ? { details } : {}) });
 
 function chercherObstacle(cl, E, pMin) {
+  const nomEchappe = E.nomFeuille.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
   for (const nom of cl.noms()) for (const [re, code, quoi] of OBSTACLES) if (re.test(nom)) return refus(code, phraseRefus(quoi));
   for (const f of cl.feuilles) {
     const m = cl.modeleDe(f);
     const reste = m.entete + m.pied;
     if (/<(drawing|legacyDrawing|oleObjects|controls)[\s/>]/.test(reste)) return refus('graphique', phraseRefus('un graphique, un dessin ou un objet'));
     if (/<tableParts[\s/>]/.test(reste)) return refus('tableau_structure', phraseRefus('un tableau structuré (« Tableau » d\'Excel)'));
+    if (/<extLst[\s>][\s\S]*(?:x14:|<xm:)/.test(reste)) return refus('extension_excel', phraseRefus('des réglages avancés d\'Excel (mises en forme ou validations étendues)'));
+    if (/<hyperlink\b[^>]*\blocation\s*=/.test(reste)) return refus('lien_interne', phraseRefus('un lien vers une autre case du classeur'));
+    if (/<(sortState|customSheetViews)[\s/>]/.test(reste)) return refus('tri_ou_vue', phraseRefus('un tri enregistré ou des vues personnalisées'));
+    if (f.chemin !== E.onglet.chemin && new RegExp(`${nomEchappe}'?!`, 'i').test(reste.replace(/<c\b[\s\S]*?<\/c>/g, ''))) return refus('autre_onglet_cite', phraseRefus(`des mises en forme ou des validations de l'onglet « ${f.nom} » qui citent l'onglet du prévisionnel`));
+    for (const l of m.lignes) for (const c of l.cellules) if (c.f?.type === 'dataTable') return refus('table_de_donnees', phraseRefus(`une table de données (case ${c.ref})`));
     for (const l of m.lignes) for (const c of l.cellules) if (c.f?.type === 'array') {
       const fin = Number((/(\d+)$/.exec(c.f.ref ?? '') ?? [])[1] ?? c.ligne);
       if (f.chemin !== E.onglet.chemin || fin >= pMin - 1) return refus('formule_matricielle', phraseRefus(`une formule matricielle (case ${c.ref})`));
@@ -61,6 +68,26 @@ function renommerLigne(l, nouveauNum) {
   }
 }
 
+/** Cases (ex. « Synthèse!C12 ») dont la formule d'avant n'a plus la même valeur à sa place d'après. `plan` : { p, n } des insertions (numéros d'avant). */
+export function formulesQuiOntChange(avantOctets, apresOctets, nomOnglet, plan) {
+  const A = etudierOctets(avantOctets).calcul, B = etudierOctets(apresOctets).calcul;
+  const nouvelleLigne = (r) => r + plan.reduce((s, x) => s + (x.p <= r ? x.n : 0), 0);
+  const mal = [];
+  for (const fa of A.feuilles.values()) {
+    const estOnglet = fa.nom.toLowerCase() === nomOnglet.toLowerCase();
+    for (const l of fa.m.lignes) for (const c of l.cellules) {
+      if (!c.f) continue;
+      const ligne = estOnglet ? nouvelleLigne(c.ligne) : c.ligne;
+      const fb = B.feuille(fa.nom);
+      if (!fb) continue;
+      const va = A.valeur(fa.nom, c.col, c.ligne), vb = B.valeur(fa.nom, c.col, ligne);
+      if (!memeValeur(va, vb)) mal.push(`${surOnglet(fa, nomOnglet)}${numVersCol(c.col)}${ligne}`);
+    }
+  }
+  return mal;
+}
+const surOnglet = (f, nomOnglet) => (f.nom.toLowerCase() === nomOnglet.toLowerCase() ? '' : `${f.nom}!`);
+
 /**
  * @param {Uint8Array} octets
  * @param {{ rubriqueLigne: number, nombre: number }[]} demandes
@@ -81,6 +108,7 @@ export function insererLignesReserve(octets, demandes) {
   }
   if (!parRubrique.size) return vide(refus('rien_a_faire', 'Aucune ligne à ajouter.'));
   const plan = [...parRubrique.values()].map(({ r, nombre }) => ({ r, n: nombre, p: r.plage.fin })).sort((a, b) => b.p - a.p);
+  if (new Set(plan.map((x) => x.p)).size < plan.length) return vide(refus('rubriques_confondues', 'Deux des rubriques demandées finissent sur la même ligne : je n\'ajoute rien (demande une seule rubrique à la fois pour ce bloc).'));
   const obstacle = chercherObstacle(cl, E, Math.min(...plan.map((x) => x.p)));
   if (obstacle) return vide(obstacle);
 
@@ -164,6 +192,9 @@ export function insererLignesReserve(octets, demandes) {
   preparerPourExcel(cl);
   const apres = cl.assembler();
 
+  // Chaque formule d'avant doit garder sa valeur à sa nouvelle place (ancien numéro de ligne → nouveau) : sinon un décalage est faux, on ne rend rien.
+  const mal = formulesQuiOntChange(octets, apres, f.nom, plan);
+  if (mal.length) return vide(refus('formule_decalee', `Je n'ajoute rien : après l'ajout, la formule de ${mal.length === 1 ? 'la case' : 'les cases'} ${mal.slice(0, 5).join(', ')}${mal.length > 5 ? '…' : ''} ne donne plus le même résultat. Ajoute la ligne dans Excel.`, { cases: mal }));
   const controle = controlerTotaux(octets, apres);
   if (controle.nouveaux.length) return vide(refus('ecart_total', `Je n'ajoute rien : ${controle.nouveaux.map((e) => e.message).join(' ')}`));
 

@@ -27,7 +27,8 @@ export class Calcul {
     if (!c.f) return null;
     if (c.f.type === 'shared' && c.f.texte === '') {
       const m = this.maitres.get(f)?.get(c.f.si);
-      return m ? deplacerRelatives(m.f.texte, c.ligne - m.ligne, c.col - m.col) : '';
+      if (!m) return '';
+      try { return deplacerRelatives(m.f.texte, c.ligne - m.ligne, c.col - m.col); } catch (e) { if (e instanceof ErreurNonGeree) return ''; throw e; }
     }
     return c.f.texte;
   }
@@ -73,7 +74,11 @@ export class Calcul {
       this.memo.set(cle, r);
       return r;
     };
-    if (this.enCours.has(cle)) return { valeur: cache(), calculee: false, raison: 'référence circulaire' };
+    if (this.enCours.has(cle)) {
+      const r = { valeur: cache(), calculee: false, raison: 'référence circulaire' };
+      this.nonCalculees.set(cle, { feuille: f.nom, cellule: numVersCol(c.col) + c.ligne, formule: this.texteFormule(f, c) ?? '', raison: r.raison });
+      return r;
+    }
     if (c.f.type === 'array') return garder('formule matricielle non gérée');
     this.enCours.add(cle);
     try {
@@ -86,6 +91,7 @@ export class Calcul {
       return r;
     } catch (e) {
       if (e instanceof ErreurNonGeree) return garder(e.raison);
+      if (e instanceof RangeError) return garder('formule trop profonde ou trop longue, non gérée');
       throw e;
     } finally { this.enCours.delete(cle); }
   }

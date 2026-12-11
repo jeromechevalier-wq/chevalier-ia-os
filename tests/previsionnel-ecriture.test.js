@@ -145,11 +145,17 @@ describe('Prévisionnel PR 1 : écriture des montants', () => {
     const ok = ecrireMontants(f.octets, 4, [{ ligne: 5, montant: 10000 }]);
     assert.equal(ok.ecrites.length, 1); assert.ok(ok.octets);
     assert.ok(ok.avertissements.some((a) => a.startsWith('Déjà avant moi') && a.includes(`ligne ${sal.ligne}`)), ok.avertissements.join(' | '));
-    // 2. la ligne oubliée par la somme : l'écriture CRÉE un écart (avril) → refus, les lignes sont nommées
+    // 2. la ligne oubliée par la somme : l'écriture CRÉE un écart (avril) → cette ligne seule est refusée et nommée ; l'autre ligne du lot s'écrit (on avertit, on ne bloque pas)
     const dernier = sal.dernier;
-    const refus = ecrireMontants(f.octets, 4, [{ ligne: dernier, montant: 10000 }, { ligne: 5, montant: 10000 }]);
+    const lot = ecrireMontants(f.octets, 4, [{ ligne: dernier, montant: 10000 }, { ligne: 5, montant: 10000 }]);
+    assert.ok(lot.octets); assert.deepEqual(lot.ecrites.map((x) => x.ligne), [5]);
+    assert.deepEqual(lot.refusees.map((x) => [x.ligne, x.raison]), [[dernier, 'ecart_total']]);
+    assert.ok(lot.avertissements.some((a) => a.includes(`ligne ${dernier}`) && a.includes(`ligne ${sal.ligne}`) && a.includes(`${sal.lignes[0]} à ${dernier}`)), lot.avertissements.join(' | '));
+    assert.equal(lireClasseur(lot.octets).lignes.find((l) => l.ligne === dernier).valeurs[4], null, 'la ligne refusée n\'a pas été écrite');
+    // 2 bis. si TOUT le lot crée l'écart : refus complet (aucun fichier), les lignes sont nommées
+    const refus = ecrireMontants(f.octets, 4, [{ ligne: dernier, montant: 10000 }]);
     assert.equal(refus.octets, null); assert.deepEqual(refus.ecrites, []);
-    assert.deepEqual(refus.refusees.map((x) => [x.ligne, x.raison]), [[dernier, 'ecart_total'], [5, 'ecart_total']]);
+    assert.deepEqual(refus.refusees.map((x) => [x.ligne, x.raison]), [[dernier, 'ecart_total']]);
     assert.ok(refus.avertissements.some((a) => a.includes(`ligne ${sal.ligne}`) && a.includes(`${sal.lignes[0]} à ${dernier}`)), refus.avertissements.join(' | '));
     // 3. la même ligne en janvier (déjà remplie, ecraser) change l'écart existant : refus aussi
     assert.equal(ecrireMontants(f.octets, 1, [{ ligne: dernier, montant: 10000 }], { ecraser: true }).octets, null);

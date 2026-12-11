@@ -23,7 +23,7 @@ export function lireClasseur(octets) {
     colonnesMois: Object.fromEntries(Object.entries(E.colsMois).map(([m, c]) => [m, numVersCol(c)])),
     colonneComptes: E.colCompte ? numVersCol(E.colCompte) : null,
     rubriques: E.rubriques.map((r) => ({ ligne: r.ligne, titre: r.titre, plage: { ...r.plage }, lignes: [...r.lignes], horsSomme: [...r.horsSomme] })),
-    lignes: E.lignes.map(({ colLibelle, ...l }) => ({ ...l, valeurs: { ...l.valeurs }, formules: { ...l.formules }, horsSomme: l.horsSomme ?? null })),
+    lignes: E.lignes.map(({ colLibelle, exactes, ...l }) => ({ ...l, valeurs: { ...l.valeurs }, formules: { ...l.formules }, horsSomme: l.horsSomme ?? null })),
     styles: E.stylesCases,
     largeurs: E.largeurs,
     fusions: E.fusions,
@@ -100,11 +100,27 @@ export function ecrireMontants(octets, mois, montants, { ecraser = false } = {})
   const controle = controlerTotaux(octets, apres);
   if (controle.nouveaux.length) {
     const phrase = controle.nouveaux.map((e) => e.message).join(' ');
-    return {
+    const echec = () => ({
       octets: null, ecrites: [],
       refusees: [...refusees, ...plan.map((p) => ({ ligne: p.ligne, raison: 'ecart_total' }))],
       avertissements: [...avertissements, `Je n'écris rien : ${phrase}`],
       ecarts: controle.nouveaux,
+    });
+    // « On avertit, on ne bloque pas » : on ne refuse que les lignes dont le bloc créerait un écart ; les autres lignes s'écrivent.
+    if (controle.nouveaux.some((e) => e.type !== 'total')) return echec();
+    const rubs = new Set(controle.nouveaux.map((e) => e.rubriqueLigne));
+    const dansBloc = (p) => E.rubriques.some((r) => rubs.has(r.ligne) && r.bloc.includes(p.ligne));
+    let fautives = plan.filter((p) => { const L = E.parNum.get(p.ligne); return L.horsSomme != null && rubs.has(L.horsSomme); });
+    if (!fautives.length) fautives = plan.filter(dansBloc);
+    const reste = plan.filter((p) => !fautives.includes(p));
+    if (!fautives.length || !reste.length) return echec();
+    const sous = ecrireMontants(octets, mois, reste.map((p) => ({ ligne: p.ligne, montant: p.montant })), { ecraser });
+    const refusFautives = fautives.map((p) => ({ ligne: p.ligne, raison: 'ecart_total' }));
+    return {
+      ...sous,
+      refusees: [...refusees, ...refusFautives, ...sous.refusees],
+      avertissements: [...new Set([...avertissements.filter((a) => !a.startsWith('Déjà avant moi')), `Je n'ai pas écrit ${fautives.length > 1 ? 'les lignes' : 'la ligne'} ${fautives.map((p) => p.ligne).join(', ')} : ${phrase}`, ...sous.avertissements])],
+      ...(sous.octets === null ? { ecarts: sous.ecarts } : { ecarts: controle.nouveaux }),
     };
   }
   for (const e of controle.existants) avertissements.push(`Déjà avant moi : ${e.message}`);

@@ -121,10 +121,18 @@ export function preparerPourExcel(cl) {
     const nouveau = /\sfullCalcOnLoad\s*=/.test(brut) ? brut.replace(/(\sfullCalcOnLoad\s*=\s*)(?:"[^"]*"|'[^']*')/, '$1"1"') : brut.replace(/^<calcPr/, '<calcPr fullCalcOnLoad="1"');
     wb = wb.slice(0, i) + nouveau + wb.slice(b.fin);
   } else {
-    const ancres = ['</definedNames>', '</externalReferences>', '</functionGroups>', '</sheets>'];
-    const choix = ancres.map((a) => ({ a, k: wb.indexOf(a) })).filter((x) => x.k !== -1).sort((x, y) => y.k - x.k)[0];
-    if (!choix) throw NON_CLASSEUR();
-    const k = choix.k + choix.a.length;
+    // calcPr vient juste après le dernier de ces éléments (ordre du schéma), qu'il soit écrit <x>…</x> ou <x/>.
+    let k = -1;
+    for (const nom of ['sheets', 'functionGroups', 'externalReferences', 'definedNames']) {
+      const m = new RegExp(`<${nom}(?=[\\s/>])`).exec(wb);
+      if (!m) continue;
+      const bal = lireBalise(wb, m.index);
+      if (!bal) continue;
+      let fin = bal.fin;
+      if (!bal.auto) { const f = wb.indexOf(`</${nom}>`, bal.fin); if (f === -1) continue; fin = f + nom.length + 3; }
+      if (fin > k) k = fin;
+    }
+    if (k < 0) throw NON_CLASSEUR();
     wb = wb.slice(0, k) + '<calcPr fullCalcOnLoad="1"/>' + wb.slice(k);
   }
   cl.remplacer('xl/workbook.xml', wb);

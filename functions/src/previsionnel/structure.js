@@ -57,16 +57,25 @@ function valeurCompte(calcul, f, c) {
 
 function colonneComptes(calcul, f, entete, colsMois) {
   const m = new Set(Object.values(colsMois));
+  const premierMois = Math.min(...m);
   for (let r = Math.max(1, entete.ligne - 2); r <= entete.ligne; r++) {
-    for (const c of f.m.parLigne.get(r)?.cellules ?? []) if (!m.has(c.col) && /COMPTE/.test(sansAccent(calcul.brut(f, c) ?? ''))) return c.col;
+    for (const c of f.m.parLigne.get(r)?.cellules ?? []) if (c.col < premierMois && !m.has(c.col) && /COMPTE/.test(sansAccent(calcul.brut(f, c) ?? ''))) return c.col;
   }
-  const compte = new Map();
+  // Sans le mot « compte » : une colonne à gauche des mois, dont les cases (sans formule) ont presque toutes la forme d'un numéro de compte (au moins 4 chiffres).
+  const compte = new Map(), remplies = new Map();
   for (const l of f.m.lignes) {
     if (l.num <= entete.ligne) continue;
-    for (const c of l.cellules) if (!m.has(c.col) && valeurCompte(calcul, f, c) && String(calcul.brut(f, c)).trim().length >= 4) compte.set(c.col, (compte.get(c.col) ?? 0) + 1);
+    for (const c of l.cellules) {
+      if (c.col >= premierMois || c.f) continue;
+      const v = calcul.brut(f, c);
+      if (v == null || (typeof v === 'string' && v.trim() === '')) continue;
+      remplies.set(c.col, (remplies.get(c.col) ?? 0) + 1);
+      const n = valeurCompte(calcul, f, c);
+      if (n && n.length >= 4) compte.set(c.col, (compte.get(c.col) ?? 0) + 1);
+    }
   }
-  const meilleur = [...compte.entries()].sort((a, b) => b[1] - a[1] || a[0] - b[0])[0];
-  return meilleur && meilleur[1] >= 3 ? meilleur[0] : null;
+  const meilleur = [...compte.entries()].filter(([col, n]) => n >= 3 && n * 2 >= remplies.get(col)).sort((a, b) => b[1] - a[1] || a[0] - b[0])[0];
+  return meilleur ? meilleur[0] : null;
 }
 
 function trouverAnnee(calcul, f, entete) {
@@ -134,11 +143,11 @@ export function etudier(cl, calcul = new Calcul(cl)) {
       if (typeof v === 'string' && v.trim() !== '') { libelle = v.trim(); colLibelle = c.col; if (!colsLibelle.includes(c.col)) colsLibelle.push(c.col); break; }
     }
     const compte = valeurCompte(calcul, f, colCompte ? trouverCellule(f.m, colCompte, l.num) : null);
-    const valeurs = {}, formules = {};
+    const valeurs = {}, formules = {}, exactes = {};
     let contenu = false, calculee = false;
     for (let mois = 1; mois <= 12; mois++) {
       const c = trouverCellule(f.m, colsMois[mois], l.num);
-      valeurs[mois] = null; formules[mois] = null;
+      valeurs[mois] = null; formules[mois] = null; exactes[mois] = null;
       if (!c) continue;
       if (c.f) {
         const texte = calcul.texteFormule(f, c);
@@ -147,14 +156,16 @@ export function etudier(cl, calcul = new Calcul(cl)) {
         if (referencesDe(texte).some((r) => (r.feuille != null && r.feuille.toLowerCase() !== nomFeuille.toLowerCase()) || r.l1 == null || r.l1 !== l.num || r.l2 !== l.num)) calculee = true;
         const v = calcul.valeurFormule(f, c).valeur;
         valeurs[mois] = enCentimes(v);
+        exactes[mois] = typeof v === 'number' && Number.isFinite(v) ? v : null;
       } else {
         const v = calcul.brut(f, c);
         if (v != null) contenu = true;
         valeurs[mois] = enCentimes(v);
+        exactes[mois] = typeof v === 'number' && Number.isFinite(v) ? v : null;
       }
     }
     if (!libelle && !compte && !contenu) continue;
-    const ligne = { ligne: l.num, rubriqueLigne: null, libelle, compte, calculee, valeurs, formules, colLibelle };
+    const ligne = { ligne: l.num, rubriqueLigne: null, libelle, compte, calculee, valeurs, formules, exactes, colLibelle };
     lignes.push(ligne); parNum.set(l.num, ligne);
   }
 
@@ -171,9 +182,8 @@ export function etudier(cl, calcul = new Calcul(cl)) {
     if (!additionSeulement(ast)) continue;
     const refs = referencesDe(texte);
     if (!refs.length || refs.some((r) => (r.feuille != null && r.feuille.toLowerCase() !== nomFeuille.toLowerCase()) || r.c1 !== col || r.c2 !== col || r.l1 == null)) continue;
-    const rows = new Set();
-    for (const r of refs) for (let k = r.l1; k <= r.l2; k++) rows.add(k);
-    const min = Math.min(...rows), max = Math.max(...rows);
+    let min = Infinity, max = -Infinity;
+    for (const r of refs) { if (r.l1 < min) min = r.l1; if (r.l2 > max) max = r.l2; }
     if (min <= L.ligne) continue;
     // Entre le titre et la première ligne additionnée, il ne doit rien y avoir.
     let propre = true;
@@ -190,10 +200,12 @@ export function etudier(cl, calcul = new Calcul(cl)) {
     L.rubriqueLigne = r ? r.ligne : null;
   }
   for (const r of rubriques) {
+    // Somme attendue : toutes les lignes de la plage (calculées comprises ; une ligne absente vaut 0), plus les lignes de poste qui se suivent juste après la plage.
     const bloc = [];
-    for (let k = r.plage.debut; parNum.has(k) && !parNum.get(k).calculee; k++) bloc.push(k);
+    for (let k = r.plage.debut; k <= r.plage.fin; k++) if (parNum.has(k)) bloc.push(k);
+    r.horsSomme = [];
+    for (let k = r.plage.fin + 1; parNum.has(k) && !parNum.get(k).calculee; k++) { r.horsSomme.push(k); bloc.push(k); }
     r.bloc = bloc;
-    r.horsSomme = bloc.filter((k) => k > r.plage.fin);
     for (const k of r.horsSomme) parNum.get(k).horsSomme = r.ligne;
   }
 
@@ -203,9 +215,12 @@ export function etudier(cl, calcul = new Calcul(cl)) {
     const L = parNum.get(r.ligne);
     for (let mois = 1; mois <= 12; mois++) {
       if (L.formules[mois] == null) continue;
-      const total = L.valeurs[mois] ?? 0;
-      const somme = r.bloc.reduce((s, k) => s + (parNum.get(k).valeurs[mois] ?? 0), 0);
-      if (total !== somme) ecarts.push({ type: 'total', cle: `total|${indice}|${mois}`, rubriqueLigne: r.ligne, titre: r.titre, mois, total, somme, ecart: total - somme, lignes: r.bloc, message: `Le total de « ${r.titre || 'ligne ' + r.ligne} » (ligne ${r.ligne}) ne retombe pas sur la somme de ses lignes ${r.bloc[0]} à ${r.bloc[r.bloc.length - 1]} (mois ${mois}).` });
+      const totalExact = L.exactes[mois] ?? 0;
+      const sommeExacte = r.bloc.reduce((s, k) => s + (parNum.get(k).exactes[mois] ?? 0), 0);
+      if (Math.abs(totalExact - sommeExacte) < 1e-6) continue;
+      const total = Math.round(totalExact), somme = Math.round(sommeExacte);
+      const diff = totalExact - sommeExacte;
+      ecarts.push({ type: 'total', cle: `total|${indice}|${mois}`, rubriqueLigne: r.ligne, titre: r.titre, mois, total, somme, ecart: Math.sign(diff) * Math.round(Math.abs(diff)), lignes: r.bloc, message: `Le total de « ${r.titre || 'ligne ' + r.ligne} » (ligne ${r.ligne}) ne retombe pas sur la somme de ses lignes ${r.bloc[0]} à ${r.bloc[r.bloc.length - 1]} (mois ${mois}).` });
     }
     for (const k of r.horsSomme) {
       const x = parNum.get(k);

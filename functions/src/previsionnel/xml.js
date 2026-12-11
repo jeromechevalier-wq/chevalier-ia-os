@@ -15,12 +15,12 @@ export function decoderOctets(octets) {
 
 /** Refuse un XML trop gros, une déclaration de type de document ou d'entité, une feuille de style externe, un XML mal formé. */
 export function verifierXml(texte, nom) {
-  if (Buffer.byteLength(texte) > TAILLE_MAX_XML) throw new ErreurPrevisionnel('xml_trop_gros', `Une page du classeur (${nom}) est trop grosse (plus de 8 Mo) : je ne l'ouvre pas.`);
+  if (Buffer.byteLength(texte) > TAILLE_MAX_XML) throw new ErreurPrevisionnel('xml_trop_gros', `Une page du classeur est trop grosse (plus de 8 Mo) : je ne l'ouvre pas.`);
   // `<!` seulement pour un commentaire ou une section de texte brut (CDATA) : jamais <!DOCTYPE ni <!ENTITY.
   if (/<!(?!--|\[CDATA\[)/i.test(texte)) throw new ErreurPrevisionnel('xml_piege', 'Ce classeur contient une déclaration interdite (DTD ou entité) : je ne l\'ouvre pas.');
   if (/<\?xml-stylesheet/i.test(texte)) throw new ErreurPrevisionnel('xml_piege', 'Ce classeur contient une instruction de feuille de style : je ne l\'ouvre pas.');
   const ok = XMLValidator.validate(texte);
-  if (ok !== true) throw new ErreurPrevisionnel('xml_invalide', `Une page du classeur (${nom}) est mal formée : je ne l'ouvre pas.`);
+  if (ok !== true) throw new ErreurPrevisionnel('xml_invalide', `Une page du classeur est mal formée : je ne l'ouvre pas.`);
 }
 
 const TABLEAUX = new Set(['sheet', 'definedName', 'Relationship', 'si', 'r', 'font', 'fill', 'xf', 'rgbColor', 'Override', 'Default']);

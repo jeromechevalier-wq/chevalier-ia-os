@@ -72,12 +72,21 @@ export function lireZip(entree) {
     entrees.push({
       nom, flags, methode, crc, tailleCompressee, tailleReelle,
       heure: octets.readUInt16LE(p + 12), date: octets.readUInt16LE(p + 14),
+      debutLocal: decalageLocal, finLocal: finRecord,
       brutLocal: octets.subarray(decalageLocal, finRecord), // l'enregistrement local entier, recopié tel quel
       centralBrut,
       donnees: octets.subarray(debutDonnees, finDonnees),
     });
     p += 46 + lNom + lExtra + lCommentaire;
   }
+  // Deux éléments ne partagent jamais les mêmes octets (sinon un petit fichier cacherait une bombe) et leurs tailles compressées tiennent dans le fichier.
+  const parPosition = [...entrees].sort((a, b) => a.debutLocal - b.debutLocal);
+  let sommeCompressee = 0;
+  for (let k = 0; k < parPosition.length; k++) {
+    sommeCompressee += parPosition[k].tailleCompressee;
+    if (k > 0 && parPosition[k].debutLocal < parPosition[k - 1].finLocal) throw refus('zip_invalide', 'Ce fichier est abîmé : ses éléments se chevauchent, je ne l\'ouvre pas.');
+  }
+  if (sommeCompressee > octets.length) throw refus('zip_invalide', 'Ce fichier est abîmé : la taille de ses éléments dépasse celle du fichier.');
   const noms = new Set();
   for (const e of entrees) { if (noms.has(e.nom)) throw refus('zip_invalide', 'Ce fichier n\'est pas un classeur Excel (.xlsx) lisible (deux éléments portent le même nom).'); noms.add(e.nom); }
 
