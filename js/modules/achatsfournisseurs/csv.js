@@ -31,7 +31,7 @@ export function construireCsv(entetes, lignes) {
 
 const date = (v) => (v ? dateFr(v) : '');
 
-export const ENTETES_FOURNISSEURS = Object.freeze(['Fournisseur', 'SIREN', 'État', 'Nombre de factures', 'Dernière facture', 'Total dépensé HT (€)', 'Surcoût sur un an au dernier prix (€)', 'Surcoût sur un an au prix moyen (€)', 'Remarque', 'Nom court', 'Articles en négociation', 'Sans nouvelles depuis (jours)', 'Articles à décider', 'Articles terminés', 'Avoir envisageable (€)', 'Hausse sur un an (€)']); // 062 : « Nom court » puis (06/12/2026) « Articles en négociation » À LA FIN (les colonnes déjà utilisées ne bougent pas) ; vide = pas de nom court ; aucun article en négociation, ou nombre non lu
+export const ENTETES_FOURNISSEURS = Object.freeze(['Fournisseur', 'SIREN', 'État', 'Nombre de factures', 'Dernière facture', 'Total dépensé HT (€)', 'Surcoût sur un an au dernier prix (€)', 'Surcoût sur un an au prix moyen (€)', 'Remarque', 'Nom court', 'Articles en négociation', 'Sans nouvelles depuis (jours)', 'Articles à décider', 'Articles terminés', 'Avoir envisageable (€)', 'Hausse sur un an (€)', 'À relancer (jours)']); // N4 (11/12/2026) : « À relancer (jours) » À LA FIN : le nombre de jours quand le fournisseur est à relancer (7 jours et plus), sinon vide. 062 : « Nom court » puis (06/12/2026) « Articles en négociation » À LA FIN (les colonnes déjà utilisées ne bougent pas) ; vide = pas de nom court ; aucun article en négociation, ou nombre non lu
 
 /**
  * Idée 33 : les deux colonnes de surcoût d'un fournisseur : le montant EXACT (deux décimales, virgule). Règle du 02/12/2026 (cas 3 de docs/consignes-ui.md) : jamais de texte dans une colonne
@@ -68,6 +68,7 @@ export function fournisseursCsv(fournisseurs, surcouts = null, totaux = null, ne
     // « Sans nouvelles depuis » : le nombre de jours de l'écran ; aucune négociation (ou nombre non lu, déjà dit) : case vide ; dates illisibles : case vide et « Remarque » le dit. Première ligne du fournisseur seulement.
     const inactivite = nbNegociation > 0 ? negociations.inactiviteDe?.(f) ?? null : null;
     const texteNouvelles = inactivite ? String(inactivite.jours) : '';
+    const joursARelancer = inactivite?.aRelancer ? String(inactivite.jours) : ''; // N4 : seulement à partir de 7 jours
     const remarqueNouvelles = nbNegociation > 0 && !inactivite ? 'Sans nouvelles depuis : pas disponible pour l’instant' : '';
     const comptes = negociations?.lues === true ? negociations.comptesDe?.(f) : null;
     const [texteADecider, texteTermines] = [comptes?.aDecider, comptes?.termines].map((n) => (n > 0 ? String(n) : ''));
@@ -91,8 +92,8 @@ export function fournisseursCsv(fournisseurs, surcouts = null, totaux = null, ne
     const fin = (premiere) => [premiere ? tot : null, dernier, moyen,
       [premiere ? (tot === null ? 'Total dépensé : pas disponible pour l’instant' : [periode, sansDate].filter(Boolean).join(' ; ')) : 'Total dépensé : voir la première ligne de ce fournisseur', remarque, remarqueNegociation, remarqueNouvelles, premiere ? remarqueAvoir : '', premiere ? remarqueHausse : ''].filter(Boolean).join(' ; ')];
     return f.ibans.length
-      ? f.ibans.map((l, i) => [f.nom, f.siren, LIBELLE_ETAT_FOURNISSEUR[l.etat], l.nbFactures === null ? null : String(l.nbFactures), date(l.derniere), ...fin(i === 0), f.nomCourt ?? '', i === 0 ? texteNegociation : '', i === 0 ? texteNouvelles : '', i === 0 ? texteADecider : '', i === 0 ? texteTermines : '', i === 0 ? montantAvoir : null, i === 0 ? montantHausse : null])
-      : [[f.nom, f.siren, null, null, '', ...fin(true), f.nomCourt ?? '', texteNegociation, texteNouvelles, texteADecider, texteTermines, montantAvoir, montantHausse]];
+      ? f.ibans.map((l, i) => [f.nom, f.siren, LIBELLE_ETAT_FOURNISSEUR[l.etat], l.nbFactures === null ? null : String(l.nbFactures), date(l.derniere), ...fin(i === 0), f.nomCourt ?? '', i === 0 ? texteNegociation : '', i === 0 ? texteNouvelles : '', i === 0 ? texteADecider : '', i === 0 ? texteTermines : '', i === 0 ? montantAvoir : null, i === 0 ? montantHausse : null, i === 0 ? joursARelancer : ''])
+      : [[f.nom, f.siren, null, null, '', ...fin(true), f.nomCourt ?? '', texteNegociation, texteNouvelles, texteADecider, texteTermines, montantAvoir, montantHausse, joursARelancer]];
   });
   return construireCsv(ENTETES_FOURNISSEURS, lignes);
 }
