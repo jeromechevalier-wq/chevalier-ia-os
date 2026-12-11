@@ -10,7 +10,8 @@
 //  - comptes_oauth_autorises : comptes qui peuvent connecter un assistant (claude.ai, ChatGPT) au MCP de la maison par l'écran de consentement ;
 //  - proprietaire_par_defaut : propriétaire des fiches créées par un jeton « cia_… » (sans e-mail) sur le serveur de Jérôme ; vide = aucun ;
 //  - n8n_url                 : adresse de base du n8n de la maison (https://hôte, sans chemin) : veille, copie des workflows, contrôle des webhooks ;
-//  - projet_plateforme_lie   : projet Google dont le serveur de Jérôme LIT la base (vue administrateur des automatisations) ; vide = aucune lecture.
+//  - projet_plateforme_lie   : projet Google dont le serveur de Jérôme LIT la base (vue administrateur des automatisations) ; vide = aucune lecture ;
+//  - lectures_ia_par_jour    : nombre entier, seulement pour changer la limite des factures lues par l'IA par jour (200, base/lecture-limite.js), par exemple le temps d'un gros import ; absent ou mal formé = 200.
 import { getApps, initializeApp } from 'firebase-admin/app';
 import { getFirestore } from 'firebase-admin/firestore';
 
@@ -51,6 +52,8 @@ export function validerReglagesMaison(brut) {
     sortie.n8n_url = `https://${u.hostname}`;
   }
   if (sortie.projet_plateforme_lie && !PROJET.test(sortie.projet_plateforme_lie)) throw new ReglagesMaisonIndisponibles('champ projet_plateforme_lie mal formé');
+  // Mal formé : ignoré, jamais un refus d'accès. Les bornes sont recontrôlées là où la valeur sert (base/lecture-limite.js, non copié sur la plateforme).
+  if (Number.isInteger(brut.lectures_ia_par_jour) && brut.lectures_ia_par_jour >= 0) sortie.lectures_ia_par_jour = brut.lectures_ia_par_jour;
   return Object.freeze(sortie);
 }
 

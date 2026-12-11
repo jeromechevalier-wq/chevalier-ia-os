@@ -6,6 +6,7 @@ import { LIMITE_HISTORIQUE, LIMITE_IBAN_AILLEURS } from './pastilles.js';
 import { attendreNomsCourts } from '../achatscommun/noms-courts.js';
 import { colonnesIbans, lireIbansFaux, TABLE_IBANS, TABLE_FACTURES, TABLE_CHANTIERS, TABLE_AGENCES } from './donnees.js';
 import { corpsCreationAgence } from './agences.js';
+import { marquerAttenteLecture } from './logique.js';
 import { corpsCreationChantier } from './logique-appli.js';
 import { lireEssais, lireFacturesTest } from '../achatscommun/essai.js';
 import { corpsLiaison, corpsRouverture, construireCorps, corpsChangementChantier } from './decision.js';
@@ -47,7 +48,7 @@ export function creerDonneesExaminer({ client, actions }) {
     if (f.chantier_id) {
       try { const ch = await c.lire(TABLE_CHANTIERS, { colonnes: ['id', 'nom'], filtres: [['id', 'eq', f.chantier_id]], tri: ['id'] }); chantiers = ch.lignes[0] ? { nom: ch.lignes[0].nom } : null; } catch { chantiers = null; }
     }
-    const lue = { ...f, archivee_le: f.archivee_le ?? null, chantiers };
+    const { liste: [lue] } = await marquerAttenteLecture([{ ...f, archivee_le: f.archivee_le ?? null, chantiers }], actions);
     // Non énumérable : la facture garde la même forme qu'avant pour tous ses autres lecteurs.
     return Object.defineProperty(lue, 'etatCorrection', { value: correction, writable: true });
   }

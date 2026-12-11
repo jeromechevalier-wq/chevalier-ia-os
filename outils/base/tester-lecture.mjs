@@ -87,6 +87,7 @@ try {
     if (ia.porte) await ia.porte;
     if (ia.suite?.length) ia.mode = ia.suite.shift();
     if (ia.mode === 'panne') throw new Error('OpenRouter a répondu 503.');
+    if (ia.mode === 'refus429') { const e = new Error('OpenRouter a répondu 429.'); e.statut = 429; throw e; }
     if (ia.mode === 'refus401') { const e = new Error('OpenRouter a répondu 401.'); e.statut = 401; throw e; }
     return { texte: ia.mode === 'illisible' ? 'ceci n\'est pas du JSON' : (ia.reponse ?? reponseIA()), jetons_entree: 1000, jetons_sortie: 200, cout_dollars: 0.01, duree_ms: 5, id: `gen-essai-${ia.appels}-${randomUUID().slice(0, 8)}`, modele };
   } }; };
@@ -640,6 +641,56 @@ try {
       insert into public.factures_scans (source_nom, source_ref, fichier_path, piece_jointe, numero, extraction) values ('lecture:courrier', '${id}/1/9', '${chemin}', 'x', '${numero}', '{"numero":"${numero}","fournisseur":{"siret":"${siret}"}}'::jsonb)`), /existe déjà/);
   });
 
+  // ————— 11/12/2026 : la limite du jour, sur la vraie base (compte du jour de Paris, verrou entre lectures parallèles, essai rendu sur un 429)
+  const reserve = new Map();
+  const stockageLimite = {
+    async lire(bucket, nom) { if (nom.startsWith('lecture-factures/')) return reserve.has(nom) ? { contenu: reserve.get(nom) } : null; return stockage.lire(bucket, nom); },
+    async ecrire(bucket, nom, contenu, { remplacer }) { if (!remplacer && reserve.has(nom)) { const { ErreurPorte } = await import(pathToFileURL(path.join(RACINE_DEPOT, 'functions/src/base/porte-requetes.js'))); throw new ErreurPorte(409, 'Duplicate', 'déjà là'); } reserve.set(nom, contenu); },
+  };
+  let limiteEssai = 3;
+  let avance = 0;   // l'horloge du service, avancée en même temps que les dates de la base sont reculées
+  const limite = lc.creerServiceLecture({ lireConfiguration: configuration, ouvrirConnexion: ouvrir, stockage: stockageLimite, lireSecret: async () => 'cle-fausse-de-test', modele: 'exemple/modele-de-lecture', creerClient, journal: (e) => journal.push(e), lireLimiteJour: async () => limiteEssai, maintenant: () => Date.now() + avance });
+  const totalLues = (liste) => liste.reduce((t, x) => t + lecturesDe(x.id), 0);
+
+  await verifier('limite du jour : 8 factures partent ensemble, 3 sont lues, les autres n\'ont aucun essai ; un message ; le lendemain la lecture reprend', async () => {
+    remettre(); reserve.clear(); admin("select public.preparer_espace('esp-lj')"); espace = 'esp-lj';
+    try {
+      const l = Array.from({ length: 8 }, () => nouveauScan());
+      const un = await limite.routine();
+      assert.deepEqual([un.lus, un.restants, ia.appels], [3, 5, 3], JSON.stringify(un));
+      assert.equal(l.reduce((t, x) => t + commencees(x.id), 0), 3);
+      await limite.routine();
+      assert.equal(ia.appels, 3);
+      assert.equal(journal.filter((e) => e.statut === 'alerte').length, 1);
+      const etat = await limite.executer(ECRAN, { action: 'achats_lancer_lecture_courrier', etat: true });
+      assert.deepEqual([etat.limite_atteinte, etat.en_attente.length], [true, 5]);
+      const attend = l.find((x) => !lecturesDe(x.id));
+      await limite.executer(ECRAN, { action: 'achats_lancer_lecture_courrier', fiche_id: attend.fiche });
+      assert.deepEqual([ia.appels, commencees(attend.id)], [3, 0], 'l\'écran suit la même limite');
+      // « Le lendemain » : les lectures commencées et écrites sont vieillies d'un jour.
+      admin("alter table public.factures_lectures_courrier disable trigger user; alter table public.factures_scans disable trigger user; update public.factures_lectures_courrier set le = le - interval '1 day' where espace_id = 'esp-lj'; update public.factures_scans set cree_le = cree_le - interval '1 day' where espace_id = 'esp-lj'; alter table public.factures_lectures_courrier enable trigger user; alter table public.factures_scans enable trigger user; select 1");
+      avance += 86_400_000;
+      await limite.routine();
+      assert.deepEqual([ia.appels, totalLues(l)], [6, 6]);
+    } finally { espace = 'esp-a'; }
+  });
+
+  await verifier('429 sur la vraie base : un seul appel, l\'essai rendu est repris avec le même numéro', async () => {
+    remettre(); reserve.clear(); limiteEssai = 50; admin("select public.preparer_espace('esp-429')"); espace = 'esp-429';
+    try {
+      const a = nouveauScan();
+      ia.mode = 'refus429';
+      const un = await limite.routine();
+      assert.deepEqual([ia.appels, un.restants, commencees(a.id), lecturesDe(a.id)], [1, 1, 1, 0], JSON.stringify(un));
+      ia.mode = 'ok';
+      admin("alter table public.factures_lectures_courrier disable trigger user; update public.factures_lectures_courrier set le = le - interval '9 minutes' where espace_id = 'esp-429'; alter table public.factures_lectures_courrier enable trigger user; select 1");
+      avance += 9 * 60_000;
+      await limite.routine();
+      assert.deepEqual([commencees(a.id), lecturesDe(a.id)], [1, 1]);
+      assert.equal(admin(`select source_ref from public.factures_scans where source_nom = 'lecture:courrier' and facture_id = '${a.fiche}'`), `${a.id}/1`);
+    } finally { espace = 'esp-a'; ia.mode = 'ok'; }
+  });
+
   // ————— M16 (074 et 075) : les portes de la correction à la main, l'assistant, la lecture et la relecture devant la VRAIE base.
   const aa = await import(pathToFileURL(path.join(RACINE_DEPOT, 'functions/src/base/assistant-achats.js')));
   const portes = ab.creerServiceAchatsBase({ lireConfiguration: configuration, ouvrirConnexion: ouvrir, estCompteAutorise: async () => true, journal: (e) => journal.push(e) });
@@ -716,6 +767,24 @@ try {
     await service.routine();
     assert.equal(ia.appels, appels, 'pas de nouvel essai');
     assert.throws(() => poserLignes(s1.fiche), /corrigées à la main|lignes_corrigees_a_la_main/);
+  });
+
+  await verifier('429 au 2e essai : repris après 8 minutes (pas 1 h), au plus 5 fois, ensuite l\'essai compte', async () => {
+    remettre(); reserve.clear(); limiteEssai = 50; admin("select public.preparer_espace('esp-rendu')"); espace = 'esp-rendu';
+    let decalage = 0;   // la marque se date avec l'horloge du service, les essais avec celle de la base : les deux avancent ensemble
+    const s = lc.creerServiceLecture({ lireConfiguration: configuration, ouvrirConnexion: ouvrir, stockage: stockageLimite, lireSecret: async () => 'cle-fausse-de-test', modele: 'exemple/modele-de-lecture', creerClient, journal: (e) => journal.push(e), maintenant: () => Date.now() + decalage });
+    const neufMinutes = () => { decalage += 9 * 60_000; admin("alter table public.factures_lectures_courrier disable trigger user; update public.factures_lectures_courrier set le = le - interval '9 minutes' where espace_id = 'esp-rendu'; alter table public.factures_lectures_courrier enable trigger user; select 1"); };
+    try {
+      const a = nouveauScan(); insererAncienne(a.id, 1, 500);
+      ia.mode = 'refus429';
+      await s.routine();
+      assert.deepEqual([commencees(a.id), ia.appels], [2, 1]);
+      await s.routine();
+      assert.equal(ia.appels, 1, 'rendu depuis moins de 8 minutes : en cours');
+      for (let i = 2; i <= 6; i += 1) { neufMinutes(); await s.routine(); assert.deepEqual([commencees(a.id), ia.appels], [2, i], `reprise ${i}`); }
+      neufMinutes(); await s.routine();
+      assert.equal(ia.appels, 6, 'le 6e refus compte : le 2e essai attend son heure');
+    } finally { espace = 'esp-a'; ia.mode = 'ok'; }
   });
 
   await verifier('7b.11 la connexion revient propre après la lecture', async () => {

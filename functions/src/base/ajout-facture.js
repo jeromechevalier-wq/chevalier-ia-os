@@ -11,6 +11,7 @@ import { ErreurConnexionBase } from './cloudsql.js';
 import { SOURCE_NOM_COURRIER } from './achats-pont-courrier.js';
 import { factureDuMemeFichier } from './facture-meme-fichier.js';
 import { nomSecretLecture } from './lecture-courrier.js';
+import { limiteValide } from './lecture-limite.js';
 
 export const ACTION_AJOUTER_FACTURE = 'achats_ajouter_facture';
 export const ORIGINE_AJOUT_DIRECT = '00000000-0000-0000-0000-000000000000';
@@ -64,7 +65,7 @@ const nomPropre = (nom) => (String(nom ?? '').replace(/[^\p{L}\p{N}._ -]/gu, '')
  * Rend `{ actions, executer(appelant, demande) (route /action, écran seulement), moteur(appelant), ajouter({ appelant, octets, nom }) }`. `appelant` = { voie, utilisateur }.
  * `ajouter` rend { etat: 'n8n' } | { etat: 'doublon', factureId, creeLe } | { etat: 'ajoutee', factureId }.
  */
-export function creerServiceAjout({ lireConfiguration, ouvrirConnexion, stockage, lireSecret, maintenant = Date.now, journal = () => {} }) {
+export function creerServiceAjout({ lireConfiguration, ouvrirConnexion, stockage, lireSecret, maintenant = Date.now, journal = () => {}, lireLimiteJour = null }) {
   const acces = creerAccesBase({ ouvrirConnexion, maintenant });
 
   /**
@@ -88,6 +89,13 @@ export function creerServiceAjout({ lireConfiguration, ouvrirConnexion, stockage
       if (droitInconnu && (e?.code === 7 || e?.code === 403 || /PERMISSION_DENIED/.test(String(e?.message)))) return 'notre_code';
       return repli('cle_illisible');
     }
+  }
+
+  /** Le plafond des dépôts par jour suit la limite de lecture quand la maison l'a RELEVÉE (gros import) ; il ne descend jamais sous 200 : au-delà de la limite de lecture, les fiches attendent. */
+  async function plafondDuJour() {
+    let v = null;
+    try { v = typeof lireLimiteJour === 'function' ? await lireLimiteJour() : null; } catch { /* plafond normal */ }
+    return limiteValide(v) ? Math.max(v, AJOUTS_PAR_ESPACE_ET_PAR_JOUR) : AJOUTS_PAR_ESPACE_ET_PAR_JOUR;
   }
 
   const doublonDe = (s) => ({ etat: 'doublon', factureId: s.facture_id, creeLe: dateIso(s.cree_le) });
@@ -118,11 +126,12 @@ export function creerServiceAjout({ lireConfiguration, ouvrirConnexion, stockage
       return deja ? doublon(deja) : { etat: 'n8n' };
     }
     // Le plafond AVANT de ranger quoi que ce soit ; un fichier déjà présent reste annoncé comme tel.
+    const plafond = await plafondDuJour();
     const bloque = await acces.dansTransaction(config, appelant, true, async (cx) => {
       const deja = await chercher(cx);
       if (deja) return doublon(deja);
       const c = (await cx.interroger(SQL_COMPTE, [ORIGINE_AJOUT_DIRECT, appelant.utilisateur])).rows[0] ?? {};
-      if (Number(c.heure ?? 0) >= AJOUTS_PAR_COMPTE_ET_PAR_HEURE || Number(c.jour ?? 0) >= AJOUTS_PAR_ESPACE_ET_PAR_JOUR) throw refus(429, 'trop_d_ajouts');
+      if (Number(c.heure ?? 0) >= AJOUTS_PAR_COMPTE_ET_PAR_HEURE || Number(c.jour ?? 0) >= plafond) throw refus(429, 'trop_d_ajouts', MESSAGES_AJOUT.trop_d_ajouts.replace(`${AJOUTS_PAR_ESPACE_ET_PAR_JOUR} par jour`, `${plafond} par jour`));
       return null;
     });
     if (bloque) return bloque;
