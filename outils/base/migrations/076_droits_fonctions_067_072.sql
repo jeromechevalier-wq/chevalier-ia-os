@@ -1,5 +1,5 @@
 -- 076 : les droits de quatre fonctions de 069, 070 et 071, les mêmes après un seul passage et après un rejeu (11/12/2026).
--- PAS ENCORE INSTALLÉE. Installation : après 072, avec l'accord du propriétaire, une sauvegarde avant et une répétition à blanc.
+-- PAS ENCORE INSTALLÉE. Installation : demande 069, 070 et 071, avec l'accord du propriétaire, une sauvegarde avant et une répétition à blanc.
 -- Ne dépend ni de 073, ni de 074, ni de 075.
 --
 -- Le défaut : 007 donne à porte, robot_reflets et indicateurs le droit de lancer TOUTES les fonctions qui existent quand elle passe. 069, 070 et 071

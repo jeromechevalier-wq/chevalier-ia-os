@@ -285,6 +285,17 @@ do $$ begin
 end $$;
 set role porte;
 grant select on a_valider to public;
+-- La correction des lignes d'une facture (075) : une ligne d'état (donnée inventée), écrite sous le rôle de la porte avec la marque que posent les
+-- fonctions de correction ; sans cette marque, rien ne s'y écrit (cadenas : c'est ce que l'essai plus bas vérifie).
+do $$
+declare v_l record;
+begin
+  select l.id, l.facture_id into v_l from public.lignes_facture_lues l where l.archive_le is null order by l.cree_le, l.id limit 1;
+  perform set_config('app.m16_porte', '1', true);
+  insert into public.lignes_facture_corrigees (ligne_id, facture_id, designation, champs_corriges)
+    values (v_l.id, v_l.facture_id, 'Essai du mode d''emploi', array['ligne_designation']);
+  perform set_config('app.m16_porte', '', true);
+end $$;
 -- 074 : l'essai réel est celui de l'ÉCRAN (le numéro d'une facture ne se corrige que par cette voie) ; la voie est remise à vide après le bloc.
 select set_config('app.par_ou', 'ecran', false);
 
