@@ -12,7 +12,7 @@ import { OUTILS_ACHATS } from './mcp/outils/achats.js';
 import { OUTILS_COURRIER } from './mcp/outils/courrier.js';
 import { OUTILS_DEVISBASE } from './mcp/outils/devis-base.js';
 import { adresseFonction, adresseSite, compteDeService, projetCourant } from './securite/maison.js';
-import { texteDe, comptesAutorises, emailDans, lireReglagesMaison } from './securite/reglages-maison.js';
+import { texteDe, comptesAutorises, comptesJeromeSeul, comptesTresorerie, emailDans, lireReglagesMaison } from './securite/reglages-maison.js';
 import { creerAccesFirestore } from './coeur/donnees.js';
 import { creerMagasin } from './securite/jetons.js';
 import { creerLimiteur } from './securite/limites.js';
@@ -30,6 +30,7 @@ import { creerAssistantAchats } from './base/assistant-achats.js';
 import { creerServiceAchatsBase, ligneDeJournalAchatsBase } from './base/achats-base.js';
 import { creerServiceRechercheAchats, avecRecherche, rechercheDeLAssistant } from './base/recherche-achats.js';
 import { creerServiceCourrierActions } from './base/courrier-actions.js';
+import { creerServiceTresorerie } from './base/tresorerie-base.js';
 import { creerAssistantCourrier } from './base/assistant-courrier.js';
 import { modulesActifsMaison } from './mcp/outils-maison.js';
 import { creerChercheurEntreprise } from './base/annuaire-entreprises.js';
@@ -227,6 +228,16 @@ const serviceCourrierPorte = creerServiceCourrierActions({
   stockage: creerStockageGcs(),   // PR 4 : Courrier recopie le fichier d'une pièce triée Facture ou BL vers le dossier `factures` (porte d'Achats)
   journal: (e) => process.stdout.write(`${JSON.stringify({ evenement: 'courrier_action', action: e?.action, statut: e?.statut, code: e?.code, regle_id: e?.regle_id, dureeMs: e?.dureeMs })}\n`),
 });
+// Trésorerie (module d'un seul client, PR 3) : une seule action de LECTURE, `tresorerie_lire_tableau`, servie par le mécanisme générique des services d'écran de la porte (écran seulement,
+// ni n8n ni assistant). La personne est contrôlée ICI (comptes_tresorerie ou comptes_jerome_seul de la fiche de la maison), la base contrôle sa propre liste. Réservé à la maison qui a la
+// base (RESERVEES_JEROME, .github/A-FAIRE.md) ; absente des autres plateformes.
+const serviceTresoreriePorte = creerServiceTresorerie({
+  lireConfiguration: creerLecteurConfiguration({ lireSecret: lecteurSecretsPorte }),
+  ouvrirConnexion: ouvreurPorte,
+  comptesTresorerie,
+  comptesTitulaires: comptesJeromeSeul,
+  journal: (e) => process.stdout.write(`${JSON.stringify({ evenement: e?.evenement, action: e?.action, statut: e?.statut, code: e?.code, dureeMs: e?.dureeMs })}\n`),
+});
 // Lecture des factures venues de Courrier (PR 7b, migration 058, 03/12/2026) : le service de lecture d'Achats (base/lecture-courrier.js). Il sert l'action de l'écran
 // `achats_lancer_lecture_courrier` (route /action de la porte, écran seulement) ET la routine planifiée ci-dessous. Il ouvre la base sous le rôle `robot_lecture` (le compte de connexion
 // de la porte doit en être membre : geste de la procédure de la 058). Modèles (décision du 07/12/2026) : DeepSeek Flash, Claude Haiku en secours et pour les scans.
@@ -295,6 +306,7 @@ export const basePorte = onRequest(
     serviceAchats: serviceAchatsPorte,
     serviceCourrier: serviceCourrierPorte,
     serviceLecture: serviceLecturePorte,
+    servicesEcran: [serviceTresoreriePorte],
     // « + Facture » (07/12/2026) : base/ajout-facture.js ; écran seulement. Réservé à la maison qui a la base, comme basePorte.
     serviceAjout: creerServiceAjout({
       lireLimiteJour: lireLimiteLecturesIa,

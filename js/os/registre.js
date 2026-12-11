@@ -214,6 +214,26 @@ export const MODULES_DECLARES = geler([
     dependances: [],
   },
   {
+    // Trésorerie (PR 3, 12/12/2026) : module d'UN SEUL client (exception à la règle « d'abord chez Jérôme » du 18/10/2026, décision de Jérôme du 11/12/2026) : le tableau par mois, en LECTURE SEULE,
+    // lu dans la base de l'espace par l'action `tresorerie_lire_tableau` de la porte (jamais n8n, jamais l'assistant : aucun outil MCP). Même régime que les modules Achats : `seulJerome` (jamais sur la
+    // plateforme des clients) et `surReglage` (monté seulement si le champ `modules` de la maison le liste). Un compte sans le droit « salaires » ne voit pas l'entrée (js/os/comptes-maison.js).
+    // Sa propre entrée de menu : il marche sans les Achats. Les fenêtres d'écriture (PR 4), l'écran Sociétés (PR 5) et la Prévision (PR 6) viennent ensuite.
+    id: 'tresorerie',
+    nom: 'Trésorerie',
+    version: '0.1.0',
+    libelleMenu: 'Trésorerie',
+    iconeMenu: 'euro',
+    prefixe: 'tresorerie',
+    seulJerome: true,
+    surReglage: true,
+    reglages: { sections: [], resume: 'Le tableau se lit dans la base de l’espace.' }, // pas de section « Sauvegarde » : l'export vient avec la PR 7 (.github/A-FAIRE.md)
+    entreeMenu: 'tresorerie/tableau',
+    ecrans: [{ route: 'tresorerie/tableau', libelle: 'Trésorerie', icone: 'euro' }],
+    collections: [], // données dans la base de l'espace
+    outilsMcp: [], // jamais d'outil MCP : la trésorerie contient des salaires
+    dependances: [],
+  },
+  {
     // Veille (étape 1, lecture seule) : sources suivies, contenus détectés (vidéos, épisodes, articles) et résumés produits.
     // Les trois tables suivent la règle `module_table`. Elles sont remplies par les workflows n8n (la « porte » viendra à l'étape 2).
     // Pour l'instant seul le CRM de Jérôme (base 1) s'en sert ; un client ne la voit que si Jérôme l'active dans sa fiche.

@@ -1,0 +1,115 @@
+// Module Trésorerie, PR 3 : la logique de l'ÉCRAN (js/modules/tresorerie/logique.js) : formats et textes seulement, aucune règle métier. Aucun réseau, aucune horloge.
+import { test, describe } from 'node:test';
+import assert from 'node:assert/strict';
+import { readFileSync, readdirSync } from 'node:fs';
+import {
+  libelleOnglet, moisAbrege, dateCourte, jourMois, montantCase, eurosTotal, cleNom, etiquetteEcheance, mentionEtat, messageErreur, texteVide, texteBandeau, MESSAGES_ERREUR, BULLES,
+  BOUTONS, TEXTES, MESSAGE_ERREUR_DEFAUT, bulleManquante,
+} from '../js/modules/tresorerie/logique.js';
+import { creerDonnees } from '../js/modules/tresorerie/donnees.js';
+
+const DOSSIER = new URL('../js/modules/tresorerie/', import.meta.url);
+const sansComm = (t) => t.replace(/\/\*[\s\S]*?\*\//g, '').replace(/^\s*\/\/.*$/gm, '').replace(/\s\/\/ .*$/gm, '');
+
+describe('T-PR3.37 formats', () => {
+  test('T-PR3.37 onglets, dates, montants', () => {
+    assert.equal(libelleOnglet('2026-09'), 'SEPTEMBRE 26');
+    assert.equal(libelleOnglet('2027-01'), 'JANVIER 27');
+    assert.equal(libelleOnglet('x'), '');
+    assert.equal(moisAbrege('2026-12'), 'déc.');
+    assert.equal(dateCourte('2026-09-30'), '30/09/26');
+    assert.equal(dateCourte(null), '');
+    assert.equal(jourMois('2026-09-30'), '30/09');
+    assert.equal(montantCase(-10000), '-100,00');
+    assert.equal(montantCase(100000), '+1 000,00');
+    assert.equal(montantCase(null), '');
+    assert.equal(montantCase(1.5), '');
+    assert.match(eurosTotal(10000), /^100,00\s€$/);
+    assert.match(eurosTotal(0), /^0,00\s€$/);
+    assert.equal(cleNom(' Étoile  Sud '), 'etoile sud');
+  });
+  test('T-PR3.37 étiquettes d\'échéance : texte lu et genre', () => {
+    assert.deepEqual(etiquetteEcheance({ type: 'retard', jours: 5 }), { texte: '5 j', lu: '5 jours de retard', genre: 'retard' });
+    assert.equal(etiquetteEcheance({ type: 'retard', jours: 1 }).lu, '1 jour de retard');
+    assert.deepEqual(etiquetteEcheance({ type: 'a_venir', jours: 4 }).genre, 'proche');
+    assert.deepEqual(etiquetteEcheance({ type: 'a_venir', jours: 30 }).genre, 'loin');
+    assert.equal(etiquetteEcheance({ type: 'a_venir', jours: 0 }).texte, 'aujourd’hui');
+    assert.equal(etiquetteEcheance({ type: 'traite', jours: 12 }).texte, 'traite dans 12 j');
+    assert.equal(etiquetteEcheance(null), null);
+  });
+  test('T-PR3.37 mentions d\'état', () => {
+    assert.equal(mentionEtat({ etat: 'paye', paye_en: '2026-12' }), 'payée en déc.');
+    assert.equal(mentionEtat({ etat: 'recu', paye_en: '2026-11' }), 'reçue en nov.');
+    assert.equal(mentionEtat({ etat: 'delegation_reglee', regle_le: '2026-09-30' }), 'réglée par le client le 30/09');
+    assert.equal(mentionEtat({ etat: 'a_payer', paye_en: null }), '');
+  });
+  test('T-PR3.37 bandeau : singulier et pluriel', () => {
+    assert.match(texteBandeau(1, 10000), /^1 facture en retard, 100,00\s€\. Clique sur « En retard » pour la voir\.$/);
+    assert.match(texteBandeau(3, 30000), /^3 factures en retard.*pour les voir\.$/);
+  });
+});
+
+describe('T-PR3.34 messages d\'erreur par code', () => {
+  test('T-PR3.34 chaque code a son texte ; un code inconnu ou absent a le texte par défaut ; « Réessayer » seulement quand il sert', () => {
+    assert.equal(messageErreur({ codeServeur: 'tresorerie_droit_refuse' }).texte, MESSAGES_ERREUR.tresorerie_droit_refuse);
+    assert.equal(messageErreur({ codeServeur: 'tresorerie_droit_refuse' }).reessayer, false);
+    assert.equal(messageErreur({ codeServeur: 'non_installe' }).reessayer, false);
+    assert.equal(messageErreur({ codeServeur: 'erreur_base' }).reessayer, true);
+    assert.equal(messageErreur({ codeServeur: 'inconnu' }).texte, MESSAGE_ERREUR_DEFAUT);
+    assert.equal(messageErreur(new Error('Reconnecte-toi')).texte, MESSAGE_ERREUR_DEFAUT);
+    assert.equal(messageErreur(null).texte, MESSAGE_ERREUR_DEFAUT);
+    assert.equal(messageErreur({ codeServeur: '__proto__' }).texte, MESSAGE_ERREUR_DEFAUT);
+    for (const t of Object.values(MESSAGES_ERREUR)) assert.ok(!/reconnecte/i.test(t));
+  });
+  test('T-PR3.35 cas vides', () => {
+    assert.equal(texteVide(false), 'Aucune facture ce mois-ci.');
+    assert.equal(texteVide(true), 'Rien ici.');
+  });
+});
+
+describe('T-PR3.36 données manquantes', () => {
+  test('T-PR3.36 chaque case manquante a sa bulle ; une ligne des Achats non lue a celle de la lecture ratée', () => {
+    for (const cas of ['echeance', 'numero', 'date', 'nonLue', 'montantAConfirmer', 'moyen', 'dateAVerifier', 'nom', 'montant']) assert.ok(BULLES[cas] && BULLES[cas].length > 10, cas);
+    assert.equal(bulleManquante({ origine: 'achats' }, 'numero'), BULLES.nonLue);
+    assert.equal(bulleManquante({ origine: 'saisie' }, 'numero'), BULLES.numero);
+    assert.equal(bulleManquante({ origine: 'achats' }, 'moyen'), BULLES.moyen);
+  });
+});
+
+describe('T-PR3.37 aucune règle métier, aucun prénom, aucun réseau direct dans le module', () => {
+  const fichiers = readdirSync(DOSSIER).filter((f) => f.endsWith('.js'));
+  test('T-PR3.37 aucun prénom, nom de client ni « CRM » dans le code ou les textes', () => {
+    assert.ok(fichiers.length >= 7);
+    for (const f of fichiers) {
+      const code = sansComm(readFileSync(new URL(f, DOSSIER), 'utf8'));
+      assert.doesNotMatch(code, /Chevalier|Jérôme|Jerome|Charles|Hermes|scab|DG Concept|dgconcept/i, f);
+      assert.doesNotMatch(code, /\bCRM\b/, f);
+    }
+  });
+  test('T-PR3.37 aucun réseau direct, aucune horloge, aucune lecture de table ou de vue : tout passe par l\'action de la porte', () => {
+    for (const f of fichiers) {
+      const code = sansComm(readFileSync(new URL(f, DOSSIER), 'utf8'));
+      assert.doesNotMatch(code, /\bfetch\s*\(|XMLHttpRequest|https?:\/\//, f);
+      assert.doesNotMatch(code, /new Date\(|Date\.now\(/, f);
+      assert.doesNotMatch(code, /\/rest\/v1|v_tresorerie|tresorerie_echeances|\.rpc\(|\.from\(/, f);
+    }
+  });
+  test('T-PR3.37 aucune somme ni report calculés par l\'écran : pas de reduce sur les montants', () => {
+    const code = sansComm(readFileSync(new URL('ecran-tableau.js', DOSSIER), 'utf8'));
+    assert.doesNotMatch(code, /\.reduce\(|montant\s*\+|\+=\s*l\.montant/);
+  });
+  test('T-PR3.37 les boutons de filtre sont ceux du dessin, dans l\'ordre', () => {
+    assert.deepEqual(BOUTONS.map((b) => b.libelle), ['En retard', 'Sans date', 'Tout', 'Urgent', 'À payer', 'À recevoir', 'Cotisations', 'TVA']);
+    assert.equal(TEXTES.titre, 'Trésorerie');
+  });
+});
+
+describe('T-PR3.38 données : une seule lecture, par l\'action de la porte', () => {
+  test('T-PR3.38 lireTableau appelle l\'action avec la vue, et le mois seulement s\'il est donné', async () => {
+    const appels = [];
+    const donnees = creerDonnees({ client: { action: async (nom, corps) => { appels.push([nom, corps]); return { ok: true }; } } });
+    await donnees.lireTableau();
+    await donnees.lireTableau({ mois: '2026-11', vue: 'en_retard' });
+    assert.deepEqual(appels, [['tresorerie_lire_tableau', { vue: 'mois' }], ['tresorerie_lire_tableau', { mois: '2026-11', vue: 'en_retard' }]]);
+  });
+});

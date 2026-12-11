@@ -4,6 +4,7 @@
 //  - reglages_maison/ecran : lu APRÈS la connexion, par les seuls comptes de la fiche serveur (règle firestore.rules) :
 //    { personnes: [{ email, nom, portrait }], comptes_jerome_seul: [e-mails], configuration_crm?: 'neutre' }.
 //    modules (27/11/2026, facultatif) : liste d'identifiants de modules allumés dans cette maison (js/os/maison-modules.js) ; ABSENT = comportement d'avant.
+//    comptes_tresorerie (12/12/2026, facultatif) : e-mails qui voient le module Trésorerie en plus du titulaire (affichage seulement ; liste identique à celle du serveur) ; absent = le titulaire seul.
 //    modules_masques (29/11/2026, facultatif) : modules allumés mais cachés du menu et des Réglages, pour tous les comptes (js/os/maison-modules.js) ; jamais écrit par le navigateur.
 //    source_devis (30/11/2026, facultatif) : où vivent les données du Devis ('sql' = base de l'espace, tout le reste = Firebase ; règle devisSurSql de js/os/maison-modules.js) ; jamais écrit par le navigateur.
 //    besoins (26/11/2026, facultatif) : 1 à 12 besoins du client (27/11/2026 : champs facultatifs `id` et `depart`), dessinés en village à l'accueil (js/os/maison-village.js) ; ABSENT = accueil d'avant.
@@ -24,6 +25,7 @@ const norm = (email) => (typeof email === 'string' ? email.trim().toLowerCase() 
 
 let personnes = []; // [{ email, nom, avatar }]
 let titulaires = []; // e-mails
+let comptesTresorerie = []; // e-mails (champ facultatif `comptes_tresorerie` de `ecran`, AFFICHAGE seulement)
 let modeCrm = false;
 let configurationCrm = ''; // valeur du champ configuration_crm de `ecran` ('' tant que rien n'est lu)
 let besoinsBrut; // valeur brute du champ `besoins` de `ecran` (undefined = champ absent) : rangée et vérifiée par js/os/maison-village.js
@@ -40,6 +42,7 @@ export function remplirComptesMaison(ecran) {
     .filter((p) => p && typeof p === 'object' && norm(p.email))
     .map((p) => ({ email: norm(p.email), nom: typeof p.nom === 'string' && p.nom.trim() ? p.nom.trim() : norm(p.email), avatar: typeof p.portrait === 'string' ? p.portrait : '' }));
   titulaires = (Array.isArray(ecran?.comptes_jerome_seul) ? ecran.comptes_jerome_seul : []).map(norm).filter(Boolean);
+  comptesTresorerie = (Array.isArray(ecran?.comptes_tresorerie) ? ecran.comptes_tresorerie : []).map(norm).filter(Boolean);
   configurationCrm = typeof ecran?.configuration_crm === 'string' ? ecran.configuration_crm : ''; // valeur exacte : seul 'neutre' change quelque chose
   modulesBrut = Array.isArray(ecran?.modules) ? [...ecran.modules] : ecran?.modules ?? undefined; // copie : rien ne remonte vers le document lu
   masquesBrut = Array.isArray(ecran?.modules_masques) ? [...ecran.modules_masques] : ecran?.modules_masques ?? undefined;
@@ -55,6 +58,7 @@ const copieFiche = (b) => (b && typeof b === 'object' && !Array.isArray(b) ? { .
 export function viderComptesMaison() {
   personnes = [];
   titulaires = [];
+  comptesTresorerie = [];
   configurationCrm = '';
   modulesBrut = undefined;
   masquesBrut = undefined;
@@ -99,6 +103,15 @@ export function personneMaison(email) {
 export const estCompteTitulaire = (email) => {
   const e = norm(email);
   return !!e && titulaires.includes(e);
+};
+
+/**
+ * Ce compte voit-il le module Trésorerie ? Le titulaire (comptes_jerome_seul) ou un e-mail du champ facultatif `comptes_tresorerie` (12/12/2026). Champ absent ou vide = le titulaire seul.
+ * AFFICHAGE seulement : le serveur et la base contrôlent la personne à chaque appel.
+ */
+export const voitTresorerie = (email) => {
+  const e = norm(email);
+  return !!e && (titulaires.includes(e) || comptesTresorerie.includes(e));
 };
 
 /** Le CRM de la maison est-il ouvert (document `public` lu, mode_crm vrai) ? Faux tant que rien n'est lu. */

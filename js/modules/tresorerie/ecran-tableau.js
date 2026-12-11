@@ -1,0 +1,247 @@
+// Écran « Trésorerie » : le tableau par mois, en LECTURE SEULE (PR 3). Tout est calculé par le serveur (functions/src/base/tresorerie-onglets.js) : l'écran ne fait aucune somme, aucun
+// report, aucune étiquette de retard ; il choisit des classes à partir de `etat`, `etiquette` et `report`, et filtre par appartenance (`boutons` de chaque ligne), jamais par une règle à lui.
+// Aucun champ saisissable, aucun crayon : on ne tape jamais dans le tableau. « Excel », « Imprimer », « Modifier une facture », « + Facture » et l'onglet « PRÉVISION » sont présents mais
+// grisés (PR 4, 6 et 7) : ils ne font aucun appel.
+import { h, icone, iconeInfo, remplir, vider, valeurManquante, toast } from '../../os/ui.js';
+import { lien } from '../../os/router.js';
+import { verifierAcces } from '../../os/acces-base.js';
+import { listeACases } from '../../os/liste-a-cases.js';
+import { lireEtat, poserEtat } from './etat.js';
+import { dessinerAcces, zoneChargement, zoneErreur } from './acces.js';
+import {
+  BOUTONS, BULLES, MOT_ETAT, MOYENS, TEXTES, TITRES_VUES, TITRE_DELEGATION, bulleManquante, cleNom, dateCourte, etiquetteEcheance, eurosTotal, libelleMoyen, libelleOnglet,
+  mentionEtat, messageErreur, montantCase, texteBandeau, texteVide,
+} from './logique.js';
+
+const VUE_DU_BOUTON = Object.freeze({ en_retard: 'en_retard', sans_date: 'sans_date' });
+const vueDe = (bouton) => VUE_DU_BOUTON[bouton] ?? 'mois';
+const moyenDe = (l) => l.moyen ?? 'non_renseigne';
+
+/** Un bouton grisé : présent, mais pas encore prêt (« Bientôt disponible » au survol et au clic ; aucun appel). */
+const boutonBientot = (libelle, nomIcone = null) => h('button', {
+  type: 'button', class: 'bouton bouton-petit bouton-secondaire tresorerie-grise', 'aria-disabled': 'true', title: TEXTES.bientot, dataset: { role: 'bientot', bouton: libelle },
+  onclick: (e) => { e.preventDefault(); toast(TEXTES.bientot); },
+}, nomIcone ? icone(nomIcone, { taille: 16 }) : null, libelle);
+
+const signeUrgent = () => h('span', { class: 'tresorerie-urgent', dataset: { role: 'urgent' } }, icone('triangle-alert', { taille: 14 }), h('span', { class: 'sr-only' }, TEXTES.urgent));
+
+/**
+ * Monte l'écran dans `conteneur`. `donnees` (donnees.js), `verifier` (l'accès à la base). Rend la fonction d'arrêt (la réponse tardive d'un écran quitté est ignorée).
+ */
+export function rendreTableau(conteneur, { donnees, verifier = verifierAcces }) {
+  const page = h('div', { class: 'page page-tresorerie', dataset: { module: 'tresorerie', ecran: 'tableau' } });
+  vider(conteneur);
+  conteneur.append(page);
+  let vivant = true;
+  let numero = 0;
+  let reponse = null;
+  let fenetreMoyen = null;
+
+  const entete = h('header', { class: 'page-tete tresorerie-tete' },
+    h('h1', { class: 'tresorerie-titre' }, TEXTES.titre),
+    h('p', { class: 'tresorerie-copie', dataset: { role: 'copie' } }, TEXTES.copie, ' ', iconeInfo(TEXTES.copieInfo, TEXTES.copie)));
+  const corps = h('div', { class: 'tresorerie-corps', dataset: { role: 'corps' } });
+  page.append(entete, corps);
+
+  // ————— Ce qui s'affiche —————
+  function lignesVisibles() {
+    const { bouton, moyens } = lireEtat();
+    let lignes = reponse.lignes;
+    if (reponse.vue === 'mois' && bouton !== 'tout') lignes = lignes.filter((l) => l.boutons.includes(bouton)); // appartenance rendue par le serveur
+    if (moyens.length) lignes = lignes.filter((l) => moyens.includes(moyenDe(l)));
+    return lignes;
+  }
+
+  function dessinerBandeau() {
+    const { nb, total } = reponse.bandeau;
+    if (!nb) return null;
+    return h('div', { class: 'tresorerie-bandeau', role: 'alert', dataset: { role: 'bandeau' } }, icone('triangle-alert', { taille: 18 }), h('span', {}, texteBandeau(nb, total)));
+  }
+
+  function dessinerBarreOutils() {
+    return h('div', { class: 'tresorerie-outils', dataset: { role: 'outils' } },
+      boutonBientot('Excel', 'download'), boutonBientot('Imprimer'), boutonBientot('Modifier une facture', 'pencil'), boutonBientot('+ Facture'));
+  }
+
+  function dessinerFiltres() {
+    const { bouton } = lireEtat();
+    return h('div', { class: 'tresorerie-filtres', role: 'group', 'aria-label': 'Filtres', dataset: { role: 'filtres' } }, BOUTONS.map((b) => {
+      const donneesBouton = reponse.boutons[b.id] ?? { nb: 0, total: 0 };
+      const actif = bouton === b.id;
+      const nombre = b.nombre ? ` (${donneesBouton.nb})` : '';
+      const dessous = b.mode === 'complet' ? TEXTES.complet : eurosTotal(donneesBouton.total);
+      return h('button', {
+        type: 'button', class: `tresorerie-filtre${actif ? ' actif' : ''}${b.id === 'en_retard' ? ' tresorerie-filtre-retard' : ''}`, 'aria-pressed': String(actif), dataset: { bouton: b.id },
+        onclick: () => choisirBouton(b.id),
+      }, h('span', { class: 'tresorerie-filtre-libelle' }, actif ? icone('check', { taille: 14 }) : null, b.id === 'urgent' ? signeUrgent() : null, `${b.libelle}${nombre}`),
+      h('span', { class: 'tresorerie-filtre-total' }, dessous));
+    }));
+  }
+
+  function dessinerPastilleMoyen() {
+    const { moyens } = lireEtat();
+    if (!moyens.length) return null;
+    const mots = moyens.map(libelleMoyen).join(', ');
+    return h('div', { class: 'tresorerie-pastilles', dataset: { role: 'pastilles' } },
+      h('button', { type: 'button', class: 'tresorerie-pastille-filtre', 'aria-label': `${TEXTES.retirerFiltre} : ${TEXTES.filtreMoyen} ${mots}`, dataset: { role: 'pastille-par' }, onclick: () => { poserEtat({ moyens: [] }); dessiner(); } },
+        `${TEXTES.filtreMoyen} : ${mots}`, icone('x', { taille: 12 })));
+  }
+
+  // ————— Une ligne —————
+  function celluleNom(l, precedente) {
+    const meme = precedente && l.nom && cleNom(precedente.nom) === cleNom(l.nom);
+    if (!l.nom) return h('td', { class: 'tresorerie-nom', dataset: { libelle: TEXTES.colonnes.nom, role: 'nom' } }, valeurManquante(bulleManquante(l, 'nom'), TEXTES.colonnes.nom), l.urgent ? signeUrgent() : null);
+    if (meme) return h('td', { class: 'tresorerie-nom tresorerie-nom-repete', dataset: { libelle: TEXTES.colonnes.nom, role: 'nom' } });
+    return h('td', { class: 'tresorerie-nom', dataset: { libelle: TEXTES.colonnes.nom, role: 'nom' } },
+      h('span', { class: 'tresorerie-nom-texte', title: l.nom }, l.nom), l.urgent ? signeUrgent() : null);
+  }
+
+  function celluleNumero(l, precedente) {
+    const nomRepete = precedente && l.nom && cleNom(precedente.nom) === cleNom(l.nom);
+    const parts = l.nb_parts > 1 ? h('small', { class: 'tresorerie-parts', dataset: { role: 'parts' } }, `${l.rang} sur ${l.nb_parts}`) : null;
+    return h('td', { dataset: { libelle: TEXTES.colonnes.numero, role: 'numero' } },
+      nomRepete && l.urgent ? signeUrgent() : null,
+      l.numero ? h('span', {}, l.numero) : valeurManquante(bulleManquante(l, 'numero'), TEXTES.colonnes.numero), parts);
+  }
+
+  function celluleMontant(l) {
+    if (l.montant === null) return h('td', { class: 'tresorerie-montant', dataset: { libelle: TEXTES.colonnes.montant, role: 'montant' } }, valeurManquante(bulleManquante(l, 'montant'), TEXTES.colonnes.montant));
+    return h('td', { class: 'tresorerie-montant', dataset: { libelle: TEXTES.colonnes.montant, role: 'montant' } }, montantCase(l.montant),
+      l.a_confirmer ? h('small', { class: 'tresorerie-a-confirmer', dataset: { role: 'a-confirmer' } }, 'montant à confirmer ', iconeInfo(BULLES.montantAConfirmer, 'Montant à confirmer')) : null);
+  }
+
+  function celluleEcheance(l) {
+    if (!l.echeance) return h('td', { dataset: { libelle: TEXTES.colonnes.echeance, role: 'echeance' } }, valeurManquante(BULLES.echeance, TEXTES.colonnes.echeance));
+    const e = etiquetteEcheance(l.etiquette);
+    return h('td', { dataset: { libelle: TEXTES.colonnes.echeance, role: 'echeance' } },
+      h('div', { class: 'tresorerie-echeance' }, h('span', {}, dateCourte(l.echeance)), l.date_a_verifier ? iconeInfo(BULLES.dateAVerifier, 'Date lue à vérifier', { roleTexte: 'bulle-date-a-verifier' }) : null,
+        e ? h('span', { class: `tresorerie-etiquette tresorerie-etiquette-${e.genre}`, dataset: { role: 'etiquette', genre: e.genre } }, h('span', { 'aria-hidden': 'true' }, e.texte), h('span', { class: 'sr-only' }, e.lu)) : null));
+  }
+
+  function celluleEtat(l) {
+    const mention = mentionEtat(l);
+    return h('td', { dataset: { libelle: TEXTES.colonnes.etat, role: 'etat' } }, h('span', { class: 'tresorerie-mot', dataset: { role: 'mot-etat' } }, MOT_ETAT[l.etat] ?? ''),
+      mention ? h('small', { class: 'tresorerie-mention', dataset: { role: 'mention-etat' } }, mention) : null);
+  }
+
+  function dessinerLigne(l, precedente) {
+    return h('tr', { class: `tresorerie-ligne tresorerie-etat-${l.etat}${l.report ? ' tresorerie-report' : ''}`, dataset: { echeance: l.echeance_id, etat: l.etat, report: String(l.report) } },
+      celluleNom(l, precedente), celluleNumero(l, precedente),
+      h('td', { dataset: { libelle: TEXTES.colonnes.date, role: 'date' } }, l.date_piece ? dateCourte(l.date_piece) : valeurManquante(bulleManquante(l, 'date'), TEXTES.colonnes.date)),
+      celluleMontant(l), celluleEcheance(l), celluleEtat(l),
+      h('td', { dataset: { libelle: TEXTES.colonnes.regleLe, role: 'regle-le' } }, l.regle_le ? dateCourte(l.regle_le) : ''),
+      h('td', { dataset: { libelle: TEXTES.colonnes.par, role: 'par' } }, l.moyen ? libelleMoyen(l.moyen) : valeurManquante(BULLES.moyen, TEXTES.colonnes.par)));
+  }
+
+  function enteteMoyen() {
+    const { moyens } = lireEtat();
+    const entonnoir = h('button', {
+      type: 'button', class: `tresorerie-entonnoir${moyens.length ? ' actif' : ''}`, 'aria-haspopup': 'true', 'aria-expanded': String(fenetreMoyen !== null), 'aria-label': `Filtrer par moyen de paiement${moyens.length ? ' (filtre actif)' : ''}`,
+      dataset: { role: 'entonnoir' }, onclick: () => basculerFenetreMoyen(),
+    }, TEXTES.colonnes.par, icone('funnel', { taille: 12 }));
+    return h('th', { scope: 'col', class: 'tresorerie-th-par', dataset: { colonne: 'par' } }, entonnoir, fenetreMoyen);
+  }
+
+  function basculerFenetreMoyen() {
+    if (fenetreMoyen) { fenetreMoyen = null; dessiner(); return; }
+    const liste = listeACases({
+      libelle: 'Moyen de paiement', cle: 'moyen', options: MOYENS.map((m) => ({ valeur: m.valeur, libelle: m.libelle })), choisis: lireEtat().moyens,
+      libelleTout: 'Tous', surChange: (valeurs) => { poserEtat({ moyens: valeurs }); dessiner(); },
+    });
+    fenetreMoyen = h('div', { class: 'tresorerie-fenetre-moyen', dataset: { role: 'fenetre-moyen' }, onkeydown: (e) => { if (e.key === 'Escape') { fenetreMoyen = null; dessiner(); } } }, liste.element);
+    dessiner();
+    fenetreMoyen.querySelector('.liste-a-cases-bouton')?.click();
+  }
+
+  function dessinerTableau(lignes) {
+    const { bouton, moyens } = lireEtat();
+    const titre = TITRES_VUES[reponse.vue] ?? (bouton === 'delegation' ? TITRE_DELEGATION : null);
+    if (!lignes.length) {
+      return [titre ? h('h2', { class: 'tresorerie-titre-vue', dataset: { role: 'titre-vue' } }, titre) : null,
+        h('div', { class: 'etat-vide carte-section', role: 'status', dataset: { etat: 'vide' } }, h('p', {}, texteVide(bouton !== 'tout' || moyens.length > 0)))];
+    }
+    const entetes = [['nom', TEXTES.colonnes.nom], ['numero', TEXTES.colonnes.numero], ['date', TEXTES.colonnes.date], ['montant', TEXTES.colonnes.montant], ['echeance', TEXTES.colonnes.echeance], ['etat', TEXTES.colonnes.etat], ['regleLe', TEXTES.colonnes.regleLe]]
+      .map(([id, libelle]) => h('th', { scope: 'col', dataset: { colonne: id } }, libelle));
+    const rangees = lignes.map((l, i) => dessinerLigne(l, i > 0 ? lignes[i - 1] : null));
+    return [titre ? h('h2', { class: 'tresorerie-titre-vue', dataset: { role: 'titre-vue' } }, titre) : null,
+      h('div', { class: 'zone-tableau tresorerie-zone' }, h('table', { class: 'tableau tableau-tresorerie' }, h('thead', {}, h('tr', {}, [...entetes, enteteMoyen()])), h('tbody', {}, rangees)))];
+  }
+
+  function dessinerPied() {
+    const { totaux } = reponse;
+    const { bouton } = lireEtat();
+    return h('div', { class: 'tresorerie-pied', dataset: { role: 'pied' } },
+      h('span', { class: 'tresorerie-pied-titre' }, reponse.vue === 'mois' ? TEXTES.totauxOnglet : 'Totaux de la liste'),
+      h('span', { class: 'tresorerie-total', dataset: { role: 'total-a-payer' } }, `${TEXTES.totalPayer} : `, h('strong', {}, eurosTotal(totaux.a_payer))),
+      h('span', { class: 'tresorerie-total', dataset: { role: 'total-a-recevoir' } }, `${TEXTES.totalRecevoir} : `, h('strong', {}, eurosTotal(totaux.a_recevoir))),
+      h('button', { type: 'button', class: `tresorerie-total tresorerie-total-delegation${bouton === 'delegation' ? ' actif' : ''}`, 'aria-pressed': String(bouton === 'delegation'), dataset: { role: 'total-delegation' }, onclick: () => choisirBouton('delegation') },
+        `${TITRE_DELEGATION} : `, h('strong', {}, eurosTotal(totaux.delegation))));
+  }
+
+  function dessinerOnglets() {
+    const { bouton } = lireEtat();
+    const dansUneVue = Boolean(VUE_DU_BOUTON[bouton]);
+    const bande = h('div', { class: 'tresorerie-onglets', role: 'tablist', 'aria-label': 'Mois', dataset: { role: 'onglets' } },
+      reponse.onglets.map((o) => {
+        const actif = !dansUneVue && o.mois === reponse.mois;
+        return h('button', { type: 'button', role: 'tab', class: `tresorerie-onglet${actif ? ' actif' : ''}${o.mois === reponse.mois_courant ? ' courant' : ''}`, 'aria-selected': String(actif), dataset: { mois: o.mois }, onclick: () => choisirMois(o.mois) }, libelleOnglet(o.mois));
+      }),
+      h('button', { type: 'button', role: 'tab', class: 'tresorerie-onglet tresorerie-grise', 'aria-disabled': 'true', title: TEXTES.bientot, dataset: { role: 'bientot', bouton: 'PRÉVISION' }, onclick: (e) => { e.preventDefault(); toast(TEXTES.bientot); } }, 'PRÉVISION'));
+    return bande;
+  }
+
+  function dessiner() {
+    if (!vivant || !reponse) return;
+    const lignes = lignesVisibles();
+    remplir(corps, dessinerBandeau(), dessinerBarreOutils(), dessinerFiltres(), dessinerPastilleMoyen(), ...dessinerTableau(lignes), dessinerPied(), dessinerOnglets());
+    const actif = corps.querySelector('.tresorerie-onglet.actif');
+    const bande = corps.querySelector('.tresorerie-onglets');
+    if (actif && bande) bande.scrollLeft = Math.max(0, actif.offsetLeft - (bande.clientWidth - actif.offsetWidth) / 2);   // l'onglet courant est visible à l'ouverture (la bande défile seule, jamais la page)
+  }
+
+  // ————— Les gestes —————
+  function choisirBouton(id) {
+    poserEtat({ bouton: id });
+    if (vueDe(id) !== reponse.vue) lire(); else dessiner();
+  }
+  function choisirMois(mois) {
+    poserEtat({ mois, bouton: 'tout' });   // un onglet de mois revient à « Tout » de ce mois
+    lire();
+  }
+
+  // ————— La lecture —————
+  async function lire() {
+    const n = ++numero;
+    const { mois, bouton } = lireEtat();
+    if (!reponse) remplir(corps, zoneChargement(TEXTES.chargement));
+    try {
+      const rep = await donnees.lireTableau({ mois, vue: vueDe(bouton) });
+      if (!vivant || n !== numero) return;
+      reponse = rep;
+      poserEtat({ mois: rep.mois });
+    } catch (e) {
+      if (!vivant || n !== numero) return;
+      const m = messageErreur(e);
+      reponse = null;
+      remplir(corps, zoneErreur(m.texte, m.reessayer ? () => { reponse = null; demarrer(false); } : null, TEXTES.reessayer, m.code));
+      return;
+    }
+    dessiner();
+  }
+
+  async function demarrer(forcer = false) {
+    const n = ++numero;
+    remplir(corps, zoneChargement(TEXTES.chargement));
+    let etat = 'illisible';
+    try { etat = (await verifier(forcer)).etat; } catch (e) { console.warn('Accès à la base : vérification impossible', e?.code ?? e?.message); }
+    if (!vivant || n !== numero) return;
+    if (etat !== 'connecte') { dessinerAcces(corps, etat, demarrer); return; }
+    await lire();
+  }
+
+  demarrer(false);
+  return () => { vivant = false; };
+}
+
+/** Adresse de l'écran (pour les liens de retour). */
+export const lienTableau = () => lien('tresorerie/tableau');
