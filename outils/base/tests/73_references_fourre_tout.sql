@@ -160,6 +160,32 @@ begin
   perform pg_temp.egal(pg_temp.art('Gravier BL 4', 11) <> (select id from t73 where cle = 'a3'), true, 'F4 code écarté : un libellé nouveau a son article');
 end $$;
 
+-- F2 bis : une décision prise APRÈS l'installation sur un code court non réparti (« 55 ») ne refait pas le mélange.
+do $$
+declare v_qui text := 'alice-marqf@exemple.test'; v_55 uuid := (select id from t73 where cle = 'a55');
+begin
+  perform pg_temp.egal((select laisse_tel_quel from public.articles_fournisseur where id = (select id from t73 where cle = 'a8')), true, 'F2 la marque fixe est posée sur « 8 »');
+  perform public.decider_hausse(e.article_fournisseur_id, 'a_negocier', e.date_dernier, e.prix_dernier, v_qui) from public.v_hausses_etat e where e.article_fournisseur_id = v_55;
+  perform pg_temp.egal((select count(*)::int from public.decisions_hausses where article_fournisseur_id = v_55), 1, 'F2 bis une décision sur « 55 »');
+  perform pg_temp.facture73('H-1b', 8, 'accepter', jsonb_build_array(pg_temp.l('55','Ciment',13)));
+  perform pg_temp.egal(pg_temp.art('Ciment', 13) <> v_55, true, 'F2 bis une autre désignation ne rejoint pas l''article décidé après coup');
+  perform pg_temp.egal((select coalesce(reference, '-') from public.articles_fournisseur where id = pg_temp.art('Ciment', 13)), '-', 'F2 bis elle a son article sans référence');
+end $$;
+update d73 set d = pg_temp.decisions();
+
+-- F3 bis : déclarer vrai un code court qui n'a pas encore d'article.
+do $$
+declare v_four uuid := (select id from t73 where cle = 'four');
+begin
+  perform pg_temp.egal(public.declarer_vraie_reference(v_four, '42', 'migration'), 0, 'F3 bis code sans article : noté');
+  perform pg_temp.egal(public.declarer_vraie_reference(v_four, '42', 'migration'), 0, 'F3 bis deux fois : rien');
+  perform pg_temp.egal((select codes_courts_vrais from public.fournisseurs where id = v_four), array['42'], 'F3 bis sur le fournisseur, une fois');
+  perform pg_temp.facture73('H-1c', 8, 'accepter', jsonb_build_array(pg_temp.l('42','Enduit BL 1',14)));
+  perform pg_temp.facture73('H-1d', 8, 'accepter', jsonb_build_array(pg_temp.l('42','Enduit BL 2',15)));
+  perform pg_temp.egal(pg_temp.art('Enduit BL 2', 15), pg_temp.art('Enduit BL 1', 14), 'F3 bis les deux libellés sont groupés');
+  perform pg_temp.egal((select reference from public.articles_fournisseur where id = pg_temp.art('Enduit BL 1', 14)), '42', 'F3 bis sous le code');
+end $$;
+
 -- F5 : une facture PAS ENCORE reliée. La scie trop chère sonne encore ; les gants (sans décision) et le seau non.
 do $$
 declare v_f uuid;
@@ -177,6 +203,8 @@ select pg_temp.egal((select string_agg(article_fournisseur_id || ':' || prix_fac
 select pg_temp.egal(public.reference_utile((select id from t73 where cle = 'four'), '8', 'zzz'), '8', 'F8 porte');
 select pg_temp.doit_echouer(format('update public.articles_fournisseur set code_fourre_tout = %L where id = %L', 'ZZ', (select id from t73 where cle = 'aGO')), null);
 select pg_temp.doit_echouer(format('update public.articles_fournisseur set vraie_reference = true where id = %L', (select id from t73 where cle = 'aGO')), null);
+select pg_temp.doit_echouer(format('update public.articles_fournisseur set laisse_tel_quel = true where id = %L', (select id from t73 where cle = 'aGO')), null);
+select pg_temp.doit_echouer(format('update public.fournisseurs set codes_courts_vrais = array[%L] where id = %L', '9', (select id from t73 where cle = 'four')), null);
 reset role;
 set role robot_reflets;
 select pg_temp.egal(public.reference_utile((select id from t73 where cle = 'four'), '9', 'zzz'), null::text, 'F8 robot_reflets');
@@ -212,6 +240,7 @@ begin
   perform pg_temp.egal(public.reference_utile(v_four, 'GO', 'colle'), null::text, 'F7 écarté pour ce fournisseur');
   perform pg_temp.egal(public.reference_utile(gen_random_uuid(), 'GO', 'colle'), 'GO', 'F7 pas pour un autre');
   perform pg_temp.egal(public.ecarter_code_fourre_tout(v_four, 'GO', 'migration'), 0, 'F7 deux fois : rien');
+  perform pg_temp.doit_echouer(format('select public.ecarter_code_fourre_tout(%L, %L, %L)', v_four, 'ZZZ', 'migration'), 'code_inconnu');
   perform pg_temp.egal(public.declarer_vraie_reference(v_four, 'GO', 'migration'), 1, 'F7 et on revient');
   perform pg_temp.egal(pg_temp.lignes(v_go), v_avant, 'F7 lignes comme avant');
   perform pg_temp.doit_echouer(format('select public.ecarter_code_fourre_tout(%L, %L, %L)', v_four, '8', 'migration'), 'decisions_a_regarder');
@@ -244,14 +273,19 @@ rollback;
 reset client_min_messages;
 select pg_temp.entrer('espace-f73', 'alice-marqf@exemple.test');
 
--- F10 : retour arrière COMPLET. Chaque ligne d'avant l'installation retrouve son article, dans les deux espaces.
+-- F10 : retour arrière COMPLET. Chaque ligne d'avant l'installation retrouve son article, dans les deux espaces ; les lignes arrivées depuis aussi.
 select pg_temp.egal(pg_temp.deplacees() > 0, true, 'F10 avant : des lignes sont déplacées');
+select pg_temp.egal((select count(*)::int from public.articles_fournisseur where id in (pg_temp.art('Plâtre', 4), pg_temp.art('Ciment', 13)) and reference is null), 2,
+  'F10 avant : deux lignes arrivées depuis sont sur des articles sans référence');
 \ir ../scripts/073-revenir.sql
 select pg_temp.entrer('espace-f73', 'alice-marqf@exemple.test');
 select pg_temp.egal(pg_temp.deplacees(), 0, 'F10 premier espace comme avant');
 select pg_temp.egal((select count(*)::int from public.articles_fournisseur where code_fourre_tout is not null), 0, 'F10 plus aucun code écarté');
 select pg_temp.egal(pg_temp.fiche((select id from t73 where cle = 'a9')), '9|-|vraie|Gants', 'F10 « 9 » a repris sa référence');
 select pg_temp.egal(pg_temp.decisions(), (select d from d73), 'F10 décisions inchangées');
+select pg_temp.egal((select reference from public.articles_fournisseur where id = pg_temp.art('Plâtre', 4)), '12', 'F10 un code apparu depuis a son article');
+select pg_temp.egal(pg_temp.art('Ciment', 13), (select id from t73 where cle = 'a55'), 'F10 la ligne « 55 » arrivée depuis rejoint l''article « 55 »');
+select pg_temp.egal(pg_temp.art('Pioche', 15), (select id from t73 where cle = 'a9'), 'F10 la ligne « 9 » arrivée depuis aussi');
 select pg_temp.egal(public.reference_utile(gen_random_uuid(), '12', 'x'), '12', 'F10 l''ancienne règle');
 select pg_temp.entrer('espace-g73', 'alice-marqf@exemple.test');
 select pg_temp.egal(pg_temp.deplacees(), 0, 'F10 deuxième espace comme avant');

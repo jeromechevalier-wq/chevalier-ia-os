@@ -5,7 +5,9 @@
 --   « sera réparti »                 : l'installation de 073 sépare les produits. À REGARDER : si c'est un seul produit dont la désignation bouge
 --                                      (n° de bon, date, chantier), le protéger avant avec la colonne « pour_le_garder » (set app.vraies_references = '…') ;
 --   « laissé tel quel : décisions »  : rien ne bouge, des décisions ont été prises dessus (voir la liste 2) ;
---   « garde sa référence »           : moins de 3 désignations ; mais une désignation NOUVELLE avec ce code aura son propre article ;
+--   « garde sa référence »           : moins de 3 désignations, rien ne bouge ; mais ensuite toute désignation autre que le nom de l'article,
+--                                      nouvelle OU déjà connue (la 2e), aura son propre article. Si c'est le même produit : le protéger aussi ;
+--   (colonne « jumeau » : un article sans référence de même nom et unité existe déjà ; toutes les lignes le rejoindraient)
 --   « à la main »                    : rien d'automatique (lettres, 3 caractères).
 with c as (
   select a.id, a.fournisseur_id, f.nom as fournisseur, a.reference_normalisee as code, a.designation,
@@ -30,7 +32,7 @@ select case when code !~ '^[0-9]{1,2}$' then 'à la main'
             when designations >= 3 then 'sera réparti'
             else 'garde sa référence' end as traitement,
        fournisseur, code, designation as nom_de_l_article, designations, lignes,
-       case when jumeau then lignes else autres end as lignes_a_deplacer_au_plus,
+       case when jumeau then lignes else autres end as lignes_a_deplacer_au_plus, jumeau,
        decisions, contestations, rapproche, exemples,
        fournisseur_id || ':' || code as pour_le_garder
   from c

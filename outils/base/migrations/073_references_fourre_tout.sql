@@ -5,13 +5,16 @@
 --
 -- La règle (reference_utile) : la référence ne compte pas, et la ligne se groupe par désignation et unité, quand, une fois normalisée,
 --   a. elle fait UN ou DEUX CHIFFRES, sauf s'il existe chez ce fournisseur un article qui porte ce code ET qui a la même désignation, ou qui est déclaré
---      « vraie référence », ou qui porte déjà des décisions (il garde sa référence et continue de recevoir ses lignes) ; ou
+--      « vraie référence », ou qui a été « laissé tel quel » à l'installation (il garde sa référence et continue de recevoir ses lignes), ou si le code
+--      est déclaré vrai sur le fournisseur (code qui n'avait pas encore d'article) ; ou
 --   b. le code a été écarté POUR CE FOURNISSEUR (colonne articles_fournisseur.code_fourre_tout).
 -- Aucune règle automatique sur les LETTRES, même une seule : ce peut être un vrai produit dont la désignation change à chaque ligne (n° de bon de
 -- livraison, date, chantier). Les lettres s'écartent à la main, après avoir regardé les lignes (scripts/073-candidats.sql, lisible AVANT l'installation).
 --
 -- UN ARTICLE QUI PORTE DES DÉCISIONS (hausse, « à négocier », prix négocié, contestation) N'EST PAS RÉPARTI : une décision ne dit pas de quel produit elle
--- parlait et ne se modifie pas ; la séparer la laisserait sur le mauvais produit. Il reste exactement comme avant (il reçoit toujours tout son code).
+-- parlait et ne se modifie pas ; la séparer la laisserait sur le mauvais produit. Il reste exactement comme avant (il reçoit toujours tout son code) :
+-- c'est une marque FIXE (laisse_tel_quel), posée à l'installation (ou à la réinstallation après 073-revenir) seulement. Une décision prise ENSUITE ne
+-- change rien à la règle.
 -- Le propriétaire peut le répartir quand même, en le disant : ecarter_code_fourre_tout(..., true) ; les décisions restent alors sur l'ancien article.
 --
 -- Gestes du propriétaire (compte propriétaire, une transaction, app.espace_id posé, accord et sauvegarde avant sur une vraie base) :
@@ -29,7 +32,7 @@
 --   - s'il existe déjà un article sans référence de la même désignation et unité, TOUTES les lignes déplaçables le rejoignent (l'ancien garde sa référence) ;
 --   - une ligne au journal par article traité : ancien état, lignes déplacées, décisions et rapprochement restés sur l'ancien article.
 -- Les vues v_lignes_prix_reference (052) et v_avoirs_envisageables (066), qui retrouvent « à blanc » l'article d'une ligne pas encore reliée, suivent la
--- même règle. Rejouable. Après un rejeu de 005, 051, 052, 066 ou scripts/052-revenir.sql : rejouer 073.
+-- même règle. Rejouable. Après un rejeu de 005, 007, 051, 052, 066 ou scripts/052-revenir.sql : rejouer 073.
 
 do $$ begin perform set_config('app.utilisateur', 'migration', false); end $$;
 
@@ -45,14 +48,29 @@ do $$ begin
     perform set_config('lock_timeout', '5s', true);
     alter table public.articles_fournisseur add column vraie_reference boolean;
   end if;
+  if not exists (select 1 from pg_attribute where attrelid = 'public.articles_fournisseur'::regclass and attname = 'laisse_tel_quel' and not attisdropped) then
+    perform set_config('lock_timeout', '5s', true);
+    alter table public.articles_fournisseur add column laisse_tel_quel boolean;
+  end if;
+  if not exists (select 1 from pg_attribute where attrelid = 'public.fournisseurs'::regclass and attname = 'codes_courts_vrais' and not attisdropped) then
+    perform set_config('lock_timeout', '5s', true);
+    alter table public.fournisseurs add column codes_courts_vrais text[];
+  end if;
+  -- Installation (la règle n'est pas en place : première fois, ou après 073-revenir) ou simple rejeu ? À regarder AVANT de redéfinir reference_utile.
+  perform set_config('app.installation_073',
+    case when strpos(coalesce(pg_get_functiondef(to_regprocedure('public.reference_utile(uuid, text, text)')), ''), 'code_fourre_tout') > 0 then 'non' else 'oui' end, false);
 end $$;
 create index if not exists articles_fournisseur_code_fourre_tout on public.articles_fournisseur (espace_id, fournisseur_id, code_fourre_tout) where code_fourre_tout is not null;
 
--- Le code écarté et « vraie référence » ne s'écrivent que par les deux gestes du propriétaire (même cadenas que les clés métier de 020).
+-- Ces marques ne s'écrivent que par la migration et les deux gestes du propriétaire (même cadenas que les clés métier de 020).
 do $$ begin
   if not exists (select 1 from pg_trigger where tgrelid = 'public.articles_fournisseur'::regclass and tgname = 'ac_cle_metier_fourre_tout') then
     create trigger ac_cle_metier_fourre_tout before update on public.articles_fournisseur
-      for each row execute function public.cle_metier_garde('toujours', 'code_fourre_tout', 'vraie_reference');
+      for each row execute function public.cle_metier_garde('toujours', 'code_fourre_tout', 'vraie_reference', 'laisse_tel_quel');
+  end if;
+  if not exists (select 1 from pg_trigger where tgrelid = 'public.fournisseurs'::regclass and tgname = 'ac_cle_metier_codes_courts') then
+    create trigger ac_cle_metier_codes_courts before update on public.fournisseurs
+      for each row execute function public.cle_metier_garde('toujours', 'codes_courts_vrais');
   end if;
 end $$;
 
@@ -64,7 +82,6 @@ set search_path = public, pg_temp as $$
       or exists (select 1 from public.contestations c where c.article_fournisseur_id = p_art)
 $$;
 revoke all on function public.article_avec_decisions(uuid) from public;
-grant execute on function public.article_avec_decisions(uuid) to porte, robot_reflets, indicateurs;
 
 -- La référence normalisée si elle désigne le produit de cette ligne, sinon null.
 create or replace function public.reference_utile(p_four uuid, p_ref text, p_designation_normalisee text) returns text
@@ -73,9 +90,11 @@ set search_path = public, pg_temp as $$
   select case
     when r is null then null
     when exists (select 1 from public.articles_fournisseur a where a.fournisseur_id = p_four and a.code_fourre_tout = r) then null
-    when r ~ '^[0-9]{1,2}$' and not exists (select 1 from public.articles_fournisseur a
+    when r ~ '^[0-9]{1,2}$'
+         and not exists (select 1 from public.articles_fournisseur a
            where a.fournisseur_id = p_four and a.reference_normalisee = r
-             and (a.designation_normalisee = p_designation_normalisee or a.vraie_reference or public.article_avec_decisions(a.id))) then null
+             and (a.designation_normalisee = p_designation_normalisee or a.vraie_reference or a.laisse_tel_quel))
+         and not exists (select 1 from public.fournisseurs f where f.id = p_four and r = any (f.codes_courts_vrais)) then null
     else r end
   from (select public.normaliser_reference(p_ref) as r) x
 $$;
@@ -140,7 +159,10 @@ begin
   end if;
   perform pg_advisory_xact_lock(hashtextextended('articles:' || p_four::text, 0));
   select * into v_old from public.articles_fournisseur a where a.fournisseur_id = p_four and a.reference_normalisee = v_code for update;
-  if not found then return 0; end if;
+  if not found then
+    if exists (select 1 from public.articles_fournisseur a where a.fournisseur_id = p_four and a.code_fourre_tout = v_code) then return 0; end if;   -- déjà écarté
+    raise exception 'Code fourre-tout : aucun article de ce fournisseur ne porte le code %', v_code using errcode = 'P0001', detail = 'code_inconnu';
+  end if;
   if not coalesce(p_malgre_decisions, false) and public.article_avec_decisions(v_old.id) then
     raise exception 'Code fourre-tout : l''article « % » porte des décisions qui resteraient peut-être sur le mauvais produit. Les relire, puis ajouter « true » pour répartir quand même.', v_old.designation
       using errcode = 'P0001', detail = 'decisions_a_regarder';
@@ -151,8 +173,9 @@ begin
    where a.fournisseur_id = p_four and a.reference_normalisee is null
      and a.designation_normalisee = v_old.designation_normalisee and a.unite_normalisee = v_old.unite_normalisee;
   update public.articles_fournisseur
-     set code_fourre_tout = v_code, vraie_reference = null, reference = case when v_jumeau is null then null else reference end
+     set code_fourre_tout = v_code, vraie_reference = null, laisse_tel_quel = null, reference = case when v_jumeau is null then null else reference end
    where id = v_old.id;
+  update public.fournisseurs set codes_courts_vrais = array_remove(codes_courts_vrais, v_code) where id = p_four and v_code = any (codes_courts_vrais);
 
   for l in
     select x.id, x.facture_id, x.reference_fournisseur, x.designation, x.unite, x.designation_normalisee, x.unite_normalisee
@@ -195,6 +218,8 @@ revoke all on function public.ecarter_code_fourre_tout(uuid, text, text, boolean
 -- « Ce code est une vraie référence » : protège un code court et, s'il avait été écarté, REVIENT EN ARRIÈRE (l'ancien article reprend sa référence, les
 -- lignes de ce code reviennent chez lui, y compris celles arrivées depuis). Rend le nombre de lignes ramenées. Les articles créés entre-temps restent,
 -- vides ; une ligne dont l'article actuel porte des décisions reste où elle est (comptée au journal). Réservée au compte propriétaire.
+-- Un code d'un ou deux chiffres qui n'a PAS ENCORE d'article est noté sur le fournisseur (codes_courts_vrais) : ses prochaines lignes se groupent sous lui.
+-- Les lignes déjà arrivées sous ce code sans article à lui ne bougent pas.
 create or replace function public.declarer_vraie_reference(p_four uuid, p_code text, p_qui text) returns integer
 language plpgsql
 set search_path = public, pg_temp as $$
@@ -219,7 +244,17 @@ begin
    where a.fournisseur_id = p_four and (a.code_fourre_tout = v_code or a.reference_normalisee = v_code)
    order by (a.code_fourre_tout is not distinct from v_code) desc limit 1 for update;
   if not found then
-    raise exception 'Vraie référence : aucun article de ce fournisseur ne porte le code %', v_code using errcode = 'P0001', detail = 'code_inconnu';
+    if v_code !~ '^[0-9]{1,2}$' or not exists (select 1 from public.fournisseurs f where f.id = p_four) then
+      raise exception 'Vraie référence : aucun article de ce fournisseur ne porte le code %', v_code using errcode = 'P0001', detail = 'code_inconnu';
+    end if;
+    perform set_config('app.utilisateur', 'migration', true);
+    update public.fournisseurs set codes_courts_vrais = array_append(codes_courts_vrais, v_code)
+     where id = p_four and not coalesce(v_code = any (codes_courts_vrais), false);
+    if found then
+      perform public.journaliser_modification('fournisseurs', p_four, 'modification', p_qui, null, null, jsonb_build_object('motif', 'vraie reference', 'code', v_code));
+    end if;
+    perform set_config('app.utilisateur', v_qui_avant, true);
+    return 0;
   end if;
   v_ecarte := v_art.code_fourre_tout is not distinct from v_code;
   v_ref := coalesce(v_art.reference,
@@ -292,16 +327,21 @@ begin
         v_trouves := v_trouves || v_p;
       end if;
     end loop;
+    -- La marque FIXE, à l'installation seulement : les codes courts qui portent déjà des décisions restent tels quels, pour toujours.
+    if current_setting('app.installation_073', true) = 'oui' then
+      update public.articles_fournisseur a set laisse_tel_quel = true
+       where a.espace_id = v_e and a.reference_normalisee ~ '^[0-9]{1,2}$' and a.code_fourre_tout is null and a.vraie_reference is not true
+         and a.laisse_tel_quel is not true and public.article_avec_decisions(a.id);
+    end if;
     for r in select a.id, a.fournisseur_id, a.reference_normalisee as code
                from public.articles_fournisseur a
                join public.lignes_facture l on l.article_fournisseur_id = a.id
-              where a.espace_id = v_e and a.code_fourre_tout is null and a.vraie_reference is not true and a.reference_normalisee ~ '^[0-9]{1,2}$'
+              where a.espace_id = v_e and a.code_fourre_tout is null and a.vraie_reference is not true and a.laisse_tel_quel is not true and a.reference_normalisee ~ '^[0-9]{1,2}$'
               group by a.id, a.fournisseur_id, a.reference_normalisee
              having count(distinct l.designation_normalisee) >= 3
               order by a.fournisseur_id, a.reference_normalisee loop
-      if public.article_avec_decisions(r.id) then
-        raise warning '073 : le code % (article %) porte des décisions : laissé tel quel', r.code, r.id;
-      else
+      -- (Sur un simple rejeu, un article qui a reçu des décisions depuis ne se répartit pas non plus, sans recevoir la marque.)
+      if not public.article_avec_decisions(r.id) then
         perform public.ecarter_code_fourre_tout(r.fournisseur_id, r.code, 'migration');
       end if;
     end loop;
@@ -317,7 +357,9 @@ select public.structure_debut();
 select public.remplir_mode_emploi();
 insert into public.mode_emploi_champs (objet, champ, categorie, modifiable, phrase_cadenas, ecrit_a_la_main)
 values ('articles_fournisseur', 'code_fourre_tout', 'saisi', 'non', 'lu_sur_facture', true),
-       ('articles_fournisseur', 'vraie_reference', 'saisi', 'non', 'lu_sur_facture', true)
+       ('articles_fournisseur', 'vraie_reference', 'saisi', 'non', 'lu_sur_facture', true),
+       ('articles_fournisseur', 'laisse_tel_quel', 'saisi', 'non', 'lu_sur_facture', true),
+       ('fournisseurs', 'codes_courts_vrais', 'saisi', 'non', 'lu_sur_facture', true)
 on conflict (espace_id, objet, champ) do update set categorie = excluded.categorie, modifiable = excluded.modifiable, phrase_cadenas = excluded.phrase_cadenas,
   ecrit_a_la_main = true;
 select public.structure_fin();
