@@ -4,6 +4,10 @@ Mise à jour : **09/11/2026, nuit « GO NUIT »** (PR 562 à 567) ; avant : **08
 
 - **Courrier PR 7a (03/12/2026) : lecture des factures (`functions/src/base/lecture-factures/`, `outils/lecture-factures/`) : absente chez les clients** (Achats est `seulJerome`, aucune fonction exportée, rien n'est branché). Après fusion : relancer `npm ci --prefix functions` dans le dossier principal (nouvelles bibliothèques `pdfjs-dist` et `fast-xml-parser`).
 
+## Prévisionnel : PR 4, la base (11/12/2026)
+- **Absent chez les clients de la plateforme (pas de base de données SQL)** : la migration `outils/base/migrations/081_previsionnel.sql` n'existe que dans la base des maisons. Pas installée : installation avec l'accord de Jérôme, sauvegarde avant, répétition à blanc ; après tout rejeu de 007, rejouer 081.
+- **Restes (PR suivantes)** : le serveur qui vérifie la PERSONNE avant d'ouvrir la porte (PR 5) ; le dépôt Excel (PR 1) ; l'écran. La base ne connaît aucune liste de personnes.
+
 ## Base : restes de la PR 1067 (M16 1b, correction des lignes, notés le 10/12/2026)
 - **« Même code » à reprendre après la PR 1057** : `lignes_semblables_liste` et le verrou des lignes sœurs (`ligne_dans_un_suivi`, migration 075) comparent le code affiché normalisé par `normaliser_reference` ; quand la référence utile de la PR 1057 sera fusionnée, les faire passer par elle (et retester `75`).
 - **Ajouter une ligne à la main** (critères 7 et 26 du brief M16) : migration suivante (« 1c »).
