@@ -18,8 +18,9 @@
 //     seuls en sortent les bons de livraison et les prix imprimés, quand l'empreinte des lignes lues colle encore aux lignes enregistrées (lectureQuiColle).
 // Les alertes d'une facture sont RECALCULÉES ici avec les fonctions de l'écran (js/modules/achatsfactures/, copiées dans functions/partage/achats-…) : l'assistant ne déclare jamais lui-même les alertes.
 // Droits : `droitsDe(email)` rend aujourd'hui { lire: true, ecrire: true } pour tout compte de comptes_autorises ; un rôle par compte se branchera ICI (rien n'est fermé pour plus tard).
-import { creerAccesBase, jetonLien, ConfigurationAbsente, LECTURES_ASSISTANT, RPC_ASSISTANT, DUREE_LIEN_MAX_S, DOSSIERS } from './porte-base.js';
+import { creerAccesBase, jetonLien, ConfigurationAbsente, UTILISATEUR_ROBOT_LECTURE, LECTURES_ASSISTANT, RPC_ASSISTANT, DUREE_LIEN_MAX_S, DOSSIERS } from './porte-base.js';
 import { creerServiceAjout } from './ajout-facture.js';
+import { relireIdentite } from './relire-identite.js';
 import { voieDeLAssistant } from '../mcp/voie-assistant.js';
 import { analyserRequete, sqlLecture, sqlCompte, sqlRpc, resultatRpc, cheminObjet, encoderChemin, LIMITE_MAX } from './porte-requetes.js';
 import { ErreurConnexionBase } from './cloudsql.js';
@@ -286,7 +287,7 @@ function adresseHttps(brute) {
  */
 export function creerAssistantAchats({
   lireConfiguration, ouvrirConnexion, estCompteAutorise, lireConnexion, lireAdresseN8n, lireIdentite = async () => ({}), reseau = (...a) => globalThis.fetch(...a), maintenant = Date.now, journal = () => {},
-  delaiDecisionMs = DELAI_DECISION_MS, delaiAjoutMs = DELAI_MS, stockage = null, lireSecret = null,
+  delaiDecisionMs = DELAI_DECISION_MS, delaiAjoutMs = DELAI_MS, stockage = null, lireSecret = null, chercherEntreprise = null,
 }) {
   /** L'ajout direct par notre code (07/12/2026) : il dit lui-même si l'espace garde n8n. Sans `stockage` ni `lireSecret` : toujours n8n. */
   const ajoutDirect = creerServiceAjout({ lireConfiguration, ouvrirConnexion, stockage, lireSecret, maintenant, journal: (e) => journal({ action: e.action, statut: e.statut, code: e.code }) });
@@ -691,6 +692,31 @@ export function creerAssistantAchats({
   }
   const marquerTestFacture = (a) => marquerTest({ ...a, test: true });
   const demarquerTestFacture = (a) => marquerTest({ ...a, test: false });
+
+  /**
+   * « Relire le nom et le SIRET » (11/12/2026) : la MÊME fonction que l'écran (base/relire-identite.js), sous le rôle de lecture. Sans `ecrire` : essai à blanc, rien n'est écrit
+   * et rien n'est compté dans les plafonds du jeton.
+   */
+  async function relireIdentiteFacture({ email, factureId, ecrire = false, voie = 'assistant', reserver = async () => {} }) {
+    const e = await controler(email, ecrire ? 'ecrire' : 'lire');
+    if (!UUID.test(String(factureId))) throw new ErreurAchats(MESSAGE_INTROUVABLE, 'introuvable');
+    if (!stockage) throw new ErreurAchats(MESSAGE_PAS_BRANCHEE, 'pas_branchee');
+    const config = await configuration();
+    if (ecrire) await reserver();
+    let r;
+    try {
+      r = await relireIdentite({ acces, robot: { voie: 'robot_lecture', utilisateur: UTILISATEUR_ROBOT_LECTURE }, config, factureId, qui: e,
+        parOu: VOIES_ASSISTANT.includes(voie) ? voie : 'assistant', ecrire: ecrire === true, stockage, espace: await identiteAttendue(), chercherEntreprise, maintenant });
+    } catch (err) {
+      if (err instanceof ErreurPorte) throw new ErreurAchats(err.message, err.code);
+      journal({ action: 'relire_identite', statut: 'erreur', code: err instanceof ErreurConnexionBase ? 'base_injoignable' : (typeof err?.code === 'string' ? err.code.slice(0, 20) : 'erreur') });
+      throw new ErreurAchats(MESSAGE_SOUCI, 'base');
+    }
+    const message = !r.trouve ? `Rien n'a été écrit. ${r.message}`
+      : r.ecrit ? 'SIREN ajouté à la facture.'
+        : 'Essai à blanc : rien n\'est écrit. Montre ce qui a été trouvé à la personne et demande son accord avant d\'écrire.';
+    return { ok: true, factureId, ...r, message, avertissement: AVERTISSEMENT };
+  }
 
   async function relierChantier({ email, factureId, chantierId, voie = 'assistant', reserver = async () => {} }) {
     const e = await controler(email, 'ecrire');
@@ -1182,6 +1208,6 @@ export function creerAssistantAchats({
     return { ok: true, ligneId, ...(r.decision_id ? { decisionId: r.decision_id } : {}) };
   }
 
-  return { droitsDe, controler, listerFactures, lireFacture, listerChantiers, listerAgences, validerFacture, refuserFacture, archiverFacture, marquerTestFacture, demarquerTestFacture, relierChantier, creerAgence, verifierAjout, deposerFacture, listerHausses, deciderHausse, listerSurcoutFournisseurs, listerNegociations, noterResultatNegociation,
+  return { droitsDe, controler, listerFactures, lireFacture, listerChantiers, listerAgences, validerFacture, refuserFacture, archiverFacture, marquerTestFacture, demarquerTestFacture, relireIdentiteFacture, relierChantier, creerAgence, verifierAjout, deposerFacture, listerHausses, deciderHausse, listerSurcoutFournisseurs, listerNegociations, noterResultatNegociation,
     mettreANegocierFacture, noterContactNegociation, noterSuiviNegociation, accepterPrixFacture };
 }

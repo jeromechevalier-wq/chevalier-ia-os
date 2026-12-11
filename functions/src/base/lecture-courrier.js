@@ -25,6 +25,7 @@ import { lireFacture, ErreurIaTransitoire, MODELE_LECTURE_FACTURES, MODELE_SECOU
 import { creerClientIA, STATUTS_REFUS } from './lecture-factures/client-ia.js';
 import { dollarsEnEuros, TAUX_DOLLAR_EN_EURO, TAUX_DOLLAR_EN_EURO_DATE } from './lecture-factures/conversion.js';
 import { relireFacture } from './relecture-facture.js';
+import { relireIdentite, ACTION_RELIRE_IDENTITE } from './relire-identite.js';
 import { identiteDestinataire } from '../../partage/achats-identite.js';
 import { randomUUID } from 'node:crypto';
 
@@ -39,7 +40,7 @@ export const MESSAGE_RELECTURE_RESERVEE = 'Seul l’administrateur peut relire u
 
 /** Seule voie ouverte à l'action : l'écran. */
 export const VOIES_LECTURE = Object.freeze(['navigateur']);
-export const ACTIONS_LECTURE = Object.freeze([ACTION_LANCER_LECTURE]);
+export const ACTIONS_LECTURE = Object.freeze([ACTION_LANCER_LECTURE, ACTION_RELIRE_IDENTITE]);   // la seconde : « Relire le nom et le SIRET » (base/relire-identite.js), sans IA
 /** La personne qui écrit : la voie de la lecture (rôle Postgres `robot_lecture`). */
 const ROBOT = Object.freeze({ voie: 'robot_lecture', utilisateur: UTILISATEUR_ROBOT_LECTURE });
 /** Au plus 10 scans par passage de la routine, les plus anciens d'abord (D34). */
@@ -413,7 +414,7 @@ export function creerServiceLecture({
   async function executer(appelant, demande) {
     const debut = maintenant();
     const d = objetSimple(demande) ? demande : {};
-    const action = d.action === ACTION_LANCER_LECTURE ? ACTION_LANCER_LECTURE : null;
+    const action = ACTIONS_LECTURE.includes(d.action) ? d.action : null;
     const noter = (statut, code) => journal({ action: action ?? 'inconnue', statut, ...(code ? { code: String(code).slice(0, 40) } : {}), dureeMs: maintenant() - debut });
     const refuser = (erreur) => { noter(erreur.statut >= 500 ? 'erreur' : 'refus', erreur.code); throw erreur; };
 
@@ -423,6 +424,7 @@ export function creerServiceLecture({
     // Essai à blanc (04/12/2026) : REFUSÉ. Cette action ouvre quatre transactions (contrôle, réservation, écriture, coûts) et appelle une IA entre deux : un rollback n'annulerait
     // ni l'appel payant ni les étapes déjà validées. Refus avant la configuration, la base et l'IA. (La porte refuse déjà : ce service n'a pas de liste `actionsABlanc`.)
     if (appelant?.aBlanc === true) refuser(refusEssaiABlancImpossible());
+    if (action === ACTION_RELIRE_IDENTITE) return executerIdentite(appelant, demande, { noter, refuser });
     if (!objetSimple(demande) || Object.keys(d).some((k) => k !== 'action' && k !== 'fiche_id' && k !== 'relire') || (d.relire !== undefined && d.relire !== true) || typeof d.fiche_id !== 'string' || !UUID.test(d.fiche_id)) refuser(new ErreurPorte(400, 'demande_invalide', MESSAGE_DEMANDE_INVALIDE));
     const qui = typeof appelant.email === 'string' ? appelant.email.trim().toLowerCase() : '';
     if (!qui || !qui.includes('@')) refuser(new ErreurPorte(403, 'acces_refuse', MESSAGE_ACCES_REFUSE));
@@ -457,6 +459,27 @@ export function creerServiceLecture({
     if (resultat === 'refusee') refuser(new ErreurPorte(503, 'lecture_non_reglee', MESSAGE_LECTURE_NON_REGLEE));
     noter('ok', resultat);
     return { ok: true };
+  }
+
+  /**
+   * { action: 'achats_lancer_lecture_identite', fiche_id, ecrire?: true } : « Relire le nom et le SIRET » (tout compte autorisé de l'écran). Sans `ecrire` : essai à blanc, rien n'est écrit.
+   * Aucune clé d'IA n'est lue.
+   */
+  async function executerIdentite(appelant, demande, { noter, refuser }) {
+    if (!objetSimple(demande) || Object.keys(demande).some((k) => !['action', 'fiche_id', 'ecrire'].includes(k)) || (demande.ecrire !== undefined && typeof demande.ecrire !== 'boolean')
+      || typeof demande.fiche_id !== 'string' || !UUID.test(demande.fiche_id)) refuser(new ErreurPorte(400, 'demande_invalide', MESSAGE_DEMANDE_INVALIDE));
+    const qui = typeof appelant.email === 'string' ? appelant.email.trim().toLowerCase() : '';
+    if (!qui || !qui.includes('@')) refuser(new ErreurPorte(403, 'acces_refuse', MESSAGE_ACCES_REFUSE));
+    let config;
+    try { config = await lireConfiguration(); } catch (e) {
+      refuser(new ErreurPorte(503, e instanceof ConfigurationAbsente ? 'porte_non_branchee' : 'secret', MESSAGE_PAS_BRANCHEE));
+    }
+    let bilan;
+    try {
+      bilan = await relireIdentite({ acces, robot: ROBOT, config, factureId: demande.fiche_id, qui, parOu: 'ecran', ecrire: demande.ecrire === true, stockage, espace: await identiteEspace(), chercherEntreprise, maintenant });
+    } catch (e) { refuser(traduire(e)); }
+    noter('ok', !bilan.trouve ? bilan.motif : bilan.ecrit ? 'identite_ecrite' : 'identite_essai');
+    return { ok: true, ...bilan };
   }
 
   return { executer, actions: ACTIONS_LECTURE, routine, traiter, reserver, ecrire };

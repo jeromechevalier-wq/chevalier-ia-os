@@ -339,6 +339,7 @@ const assistantAchats = creerAssistantAchats({
   lireIdentite: () => lireIdentiteAchats(donnees),
   stockage: creerStockageGcs(), // ajout direct d'une facture par notre code (base/ajout-facture.js)
   lireSecret: lecteurSecretsPorte,
+  chercherEntreprise: creerChercheurEntreprise({ origine: 'lecture' }), // « Relire le nom et le SIRET » (base/relire-identite.js)
   journal: (e) => process.stdout.write(`${JSON.stringify({ evenement: 'achats_assistant', action: e?.action, statut: e?.statut, code: e?.code })}\n`),
 });
 

@@ -36,10 +36,23 @@ const FICHE = '11111111-1111-4111-8111-111111111111';
 const ACTION = 'achats_lancer_lecture_courrier';
 
 describe('PR 7b : l\'action de l\'écran', () => {
+  test('077 « Relire le nom et le SIRET » : écran seulement ; n8n, assistants, robots et demande invalide refusés AVANT la base', async () => {
+    const s = serviceInterdit();
+    const action = 'achats_lancer_lecture_identite';
+    for (const voie of ['n8n', 'assistant', 'assistant_claude', 'robot_lecture', undefined]) {
+      await assert.rejects(s.executer({ voie, email: 'lea@exemple.test' }, { action, fiche_id: FICHE }), (e) => e.statut === 403 && e.code === 'voie_refusee', `voie ${voie}`);
+    }
+    const ecran = { voie: 'navigateur', email: 'lea@exemple.test' };
+    for (const demande of [{ action }, { action, fiche_id: 'x' }, { action, fiche_id: FICHE, ecrire: 'oui' }, { action, fiche_id: FICHE, relire: true }, { action, fiche_id: FICHE, siren: '900000100' }]) {
+      await assert.rejects(s.executer(ecran, demande), (e) => e.statut === 400, JSON.stringify(demande));
+    }
+    await assert.rejects(s.executer({ voie: 'navigateur' }, { action, fiche_id: FICHE }), (e) => e.statut === 403);
+    assert.equal(interdite.touche, 0, 'la base n’a jamais été touchée');
+  });
   test('7b.13 l\'action est refusée à n8n, aux assistants et aux robots AVANT la base ; demande invalide refusée avant la base', async () => {
     const s = serviceInterdit();
-    assert.deepEqual(s.actions, [ACTION]);
-    assert.deepEqual(ACTIONS_LECTURE, [ACTION]);
+    assert.deepEqual(s.actions, [ACTION, 'achats_lancer_lecture_identite']);
+    assert.deepEqual(ACTIONS_LECTURE, [ACTION, 'achats_lancer_lecture_identite']);
     for (const voie of ['n8n', 'assistant', 'assistant_claude', 'assistant_chatgpt', 'robot_courrier', 'robot_lecture', undefined]) {
       await assert.rejects(s.executer({ voie, email: 'jerome@exemple.test' }, { action: ACTION, fiche_id: FICHE }), (e) => e.statut === 403 && e.code === 'voie_refusee', `voie ${voie}`);
     }

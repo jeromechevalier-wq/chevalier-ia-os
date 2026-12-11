@@ -50,7 +50,7 @@ const lignesTable = () => listeComplete().map((f) => { const { chantiers, etabli
 /** Faux réseau posé AVANT le chargement : lectures filtrées comme le ferait la base, stockage, tickets et webhooks. `options` : { lectureEnPanne, refusValidation, pdfIllisible, listesEnPanne }. */
 async function poserFauxReseau(page, options = {}) {
   await page.addInitScript(() => { window.__facturesAncienne = true; }); // ce fichier teste l'ANCIENNE page Factures (Kanban, code gardé en sommeil) : la liste livrée est la page à vues
-  await page.addInitScript(({ factures, chantiers, agences, fournisseurs, courriel, lignesA1, lectureEnPanne, refusValidation, listesEnPanne, reponseAjout, porteAjout, retardEcriture, refusChangement, marquageTest, ibansFaux, fauxApresClic, ibansFauxEnPanne, reprises, repriseEnPanne, remplacements }) => {
+  await page.addInitScript(({ factures, chantiers, agences, fournisseurs, courriel, lignesA1, lectureEnPanne, refusValidation, listesEnPanne, reponseAjout, porteAjout, retardEcriture, refusChangement, marquageTest, ibansFaux, fauxApresClic, ibansFauxEnPanne, reprises, repriseEnPanne, remplacements, identite }) => {
     const faux = { reprises, repriseEnPanne, factures: structuredClone(factures), chantiers: structuredClone(chantiers), agences: structuredClone(agences), fournisseurs, refusValidation, lectureEnPanne, listesEnPanne, retardEcriture, refusChangement, ibansFaux, fauxApresClic, ibansFauxEnPanne };
     // `remplacements` : champs changés dans des factures du jeu de départ ({ id: { champ: valeur } }).
     for (const [id, champs] of Object.entries(remplacements ?? {})) Object.assign(faux.factures.find((x) => x.id === id), champs);
@@ -158,6 +158,13 @@ async function poserFauxReseau(page, options = {}) {
       }
       // A64 : marquer une facture de test (porte, 036). `marquageTest` : 'ok' (la base sait le faire) ; absent = action inconnue (base sans 036).
       if (u.pathname === '/action/marquer_test_facture' && init.method === 'POST') return marquageTest === 'ok' ? rep({ ok: true }) : rep({ code: 'action_inconnue', message: 'Action inconnue.' }, 404);
+      // « Relire le nom et le SIRET » (porte, 077) : `identite` = { reponse } ou { erreur: { statut, corps } }. Une écriture pose le SIREN sur la facture du faux réseau.
+      if (u.pathname === '/action/achats_lancer_lecture_identite') {
+        if (identite?.erreur) return rep(identite.erreur.corps, identite.erreur.statut);
+        const r = identite.reponse;
+        if (corps.ecrire && r.trouve) { const fa = faux.factures.find((x) => x.id === corps.fiche_id); fa.fournisseur_siren = r.siren; fa.extraction = { ...fa.extraction, fournisseur: { ...fa.extraction?.fournisseur, siren: r.siren, siret: r.siret } }; }
+        return rep({ ok: true, ...r, ...(r.trouve ? { ecrit: corps.ecrire === true } : {}) });
+      }
       // 07/12/2026 : « + Facture » passe d'abord par la porte ; sans réglage (`porteAjout`), l'espace garde n8n (webhook ci-dessous).
       if (u.pathname === '/action/achats_ajouter_facture') return rep(porteAjout ?? { ok: true, moteur: 'n8n' });
       if (u.pathname === '/ajout') return reponseAjout ? rep(reponseAjout.corps, reponseAjout.statut) : rep({ ok: true, facture_id: 'nouvelle', lecture: 'reussie', lignes_ecrites: true });
@@ -1677,4 +1684,57 @@ test('PA3 le zoom − / % / + et « Ouvrir le PDF dans un nouvel onglet » reste
   await expect.poll(async () => (await marges(page, 1)).bas).toBeGreaterThanOrEqual(0);
   await page.locator('[data-action="zoom-moins"]').click();
   await expect(page.locator('[data-action="zoom-100"]')).toHaveText('75 %');
+});
+
+// « Relire le nom et le SIRET » (077) : le menu « … » d'une facture sans SIREN. Données inventées.
+const SANS_SIREN = { a1: { fournisseur_siren: null, extraction: { numero: 'FA-2026-0412', fournisseur: { nom: 'Point Q Matériaux', siren: null, siret: null } } } };
+const TROUVE = { trouve: true, nom: 'Point Q Matériaux', nom_ajoute: false, siren: SIRET_PP.slice(0, 9), siret: SIRET_PP, preuves: ['siret', 'tva'], annuaire: { disponible: true, nom: 'POINT Q MATERIAUX', actif: true }, doublon: false, installee: true };
+const DOSSIER_IDENTITE = fileURLToPath(new URL('./captures/relire-identite/', import.meta.url));
+const photoIdentite = (page, nom) => page.screenshot({ path: `${DOSSIER_IDENTITE}${nom}.png`, fullPage: false, animations: 'disabled' });
+const ouvrirMenuFacture = (page) => page.locator('[data-role="examiner"] [data-action="menu-facture"]').click();
+const entreeIdentite = (page) => page.getByRole('menuitem', { name: 'Relire le nom et le SIRET' });
+const appelsIdentite = (page) => appelsVers(page, '/action/achats_lancer_lecture_identite');
+
+test('ID1 une facture sans SIREN a le menu « … » avec « Relire le nom et le SIRET » ; l’essai montre ce qui est trouvé, rien n’est écrit avant « Ajouter à la facture » @sans-telephone', async ({ page }) => {
+  await ouvrirExaminer(page, 'a1', { remplacements: SANS_SIREN, identite: { reponse: TROUVE } });
+  await ouvrirMenuFacture(page);
+  await expect(entreeIdentite(page)).toBeVisible();
+  await photoIdentite(page, '1-menu');
+  await entreeIdentite(page).click();
+  const fenetre = page.getByRole('dialog', { name: 'Relire le nom et le SIRET' });
+  await expect(fenetre.locator('[data-role="identite-siren"]')).toContainText('500 000 005');
+  await expect(fenetre.locator('[data-role="identite-siret"]')).toContainText('500 000 005 00008');
+  await photoIdentite(page, '2-trouve');
+  expect(await appelsIdentite(page)).toEqual([{ fiche_id: 'a1' }]);
+  await fenetre.getByRole('button', { name: 'Ajouter à la facture' }).click();
+  await expect(page.getByText('SIREN ajouté à la facture')).toBeVisible();
+  expect(await appelsIdentite(page)).toEqual([{ fiche_id: 'a1' }, { fiche_id: 'a1', ecrire: true }]);
+  // La facture relue a son SIREN : l'entrée n'a plus lieu d'être.
+  await expect(page.locator('[data-role="examiner"] [data-action="menu-facture"]')).toHaveCount(0);
+});
+
+test('ID2 au moindre doute la fenêtre dit « Rien n’a été écrit » et pourquoi ; « Annuler » n’écrit rien @sans-telephone', async ({ page }) => {
+  await ouvrirExaminer(page, 'a1', { remplacements: SANS_SIREN, identite: { reponse: { trouve: false, motif: 'plusieurs_entreprises', message: 'Le PDF porte les numéros de plusieurs entreprises : impossible de savoir lequel est celui du fournisseur.' } } });
+  await ouvrirMenuFacture(page);
+  await entreeIdentite(page).click();
+  const fenetre = page.getByRole('dialog', { name: 'Relire le nom et le SIRET' });
+  await expect(fenetre).toContainText('Rien n’a été écrit.');
+  await expect(fenetre).toContainText('plusieurs entreprises');
+  await expect(fenetre.getByRole('button', { name: 'Ajouter à la facture' })).toHaveCount(0);
+  await photoIdentite(page, '3-rien');
+  await fenetre.getByRole('button', { name: 'Fermer' }).last().click();
+  expect(await appelsIdentite(page)).toEqual([{ fiche_id: 'a1' }]);
+});
+
+test('ID3 refus du serveur (facture corrigée à la main) : son message, rien d’écrit @sans-telephone', async ({ page }) => {
+  await ouvrirExaminer(page, 'a1', { remplacements: SANS_SIREN, identite: { erreur: { statut: 409, corps: { code: 'facture_corrigee', message: 'Facture corrigée à la main : la relecture ne passe jamais par-dessus. Rien n’a été écrit.' } } } });
+  await ouvrirMenuFacture(page);
+  await entreeIdentite(page).click();
+  await expect(page.getByRole('dialog', { name: 'Relire le nom et le SIRET' })).toContainText('Facture corrigée à la main');
+  await photoIdentite(page, '4-refus');
+});
+
+test('ID4 pas de menu sur une facture qui a déjà son SIREN @sans-telephone', async ({ page }) => {
+  await ouvrirExaminer(page, 'a1');
+  await expect(page.locator('[data-role="examiner"] [data-action="menu-facture"]')).toHaveCount(0);
 });

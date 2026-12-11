@@ -59,6 +59,7 @@ Dans la maison d'un client, l'assistant (Claude, ChatGPT) peut travailler sur le
 | `creer_agence_achat` | Crée une agence de fournisseur (et le fournisseur s'il n'existe pas) | ecriture, complet |
 | `marquer_test_facture_achat` | Marque une facture comme facture de test (A64, 036) : elle ne compte plus dans aucun chiffre | ecriture, complet |
 | `demarquer_test_facture_achat` | Retire le repère « test » ; refusé pour la facture d'un fournisseur de test | ecriture, complet |
+| `relire_identite_facture_achat` | « Relire le nom et le SIRET » d'une facture sans SIREN ; essai à blanc par défaut (077) | ecriture, complet |
 | `ajouter_facture_achat` | Rend un lien d'envoi (PDF seulement, 10 Mo au plus, 10 minutes, une seule fois) ; la facture arrive dans « À valider » | ecriture, complet |
 
 **Qui y a droit** :
@@ -247,6 +248,14 @@ Dans le bloc « Comparaison des fournisseurs » de la fiche d'un article interne
 ## Nom court du fournisseur et de l'article fournisseur (06/12/2026)
 
 Un nom court (14 caractères au plus pour un fournisseur, 24 pour un article fournisseur) s'affiche dans les tableaux à la place du nom complet, qui reste en infobulle, dans la fiche, dans la recherche et dans les exports (colonne « Nom court » en dernier). Il se règle dans la fiche (compteur « N / max », avertissement non bloquant en cas de doublon). Le dictionnaire des noms courts est lu à part (tolérant, 3 s au plus, 60 s de cache) : si la migration 062 n'est pas installée, les écrans montrent les vrais noms. Le nom affiché n'est jamais une clé de regroupement. Porte : `modifier_article_fournisseur` (écran et assistant, jamais n8n). Absent chez les clients : sans objet, le code est commun. **Ne pas saisir de nom court avant la PR de suite qui branche Prix et hausses, Négociations et les autres onglets (cohérence entre écrans).** Écrans pas encore branchés : Tableau des achats (Prix et hausses, Négociations, Contestations, Fournisseurs, Chantiers, courbes, surcoût, bandeau), arbre « Articles », exports des articles et du Tableau des achats, assistants.
+
+## « Relire le nom et le SIRET » d'une facture (11/12/2026, migration 077)
+
+Pour une facture « À valider » sans SIREN : menu « … » de la fiche de la facture, ou l'assistant. Le PDF déjà rangé est relu par code, sans IA ni coût et sans n8n. D'abord un essai à blanc (rien n'est écrit), puis « Ajouter à la facture ».
+
+Rien n'est écrit au moindre doute, et la raison est affichée. Un SIREN n'est retenu que s'il est la seule entreprise numérotée du PDF (hors la nôtre), écrit sous deux formes dont un SIRET ou un numéro de TVA à la clé juste, hors du bloc du client ou d'un tiers, et à côté du nom du fournisseur sans autre mot entre les deux. Le SIREN de l'entreprise doit être renseigné dans les réglages.
+
+Une facture décidée, archivée, corrigée à la main ou qui a déjà un SIREN n'est jamais touchée. Rien de ce qui a été lu n'est remplacé : un scan « relecture:identite » est ajouté. Tant que la migration 077 n'est pas installée, seul l'essai à blanc marche.
 
 ## Ce qui n'est PAS fait
 
