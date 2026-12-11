@@ -6,6 +6,7 @@ import { LIMITE_HISTORIQUE, LIMITE_IBAN_AILLEURS } from './pastilles.js';
 import { attendreNomsCourts } from '../achatscommun/noms-courts.js';
 import { colonnesIbans, lireIbansFaux, TABLE_IBANS, TABLE_FACTURES, TABLE_CHANTIERS, TABLE_AGENCES } from './donnees.js';
 import { corpsCreationAgence } from './agences.js';
+import { marquerAttenteLecture } from './logique.js';
 import { corpsCreationChantier } from './logique-appli.js';
 import { lireEssais, lireFacturesTest } from '../achatscommun/essai.js';
 import { corpsLiaison, corpsRouverture, construireCorps, corpsChangementChantier } from './decision.js';
@@ -43,7 +44,8 @@ export function creerDonneesExaminer({ client, actions }) {
     if (f.chantier_id) {
       try { const ch = await c.lire(TABLE_CHANTIERS, { colonnes: ['id', 'nom'], filtres: [['id', 'eq', f.chantier_id]], tri: ['id'] }); chantiers = ch.lignes[0] ? { nom: ch.lignes[0].nom } : null; } catch { chantiers = null; }
     }
-    return { ...f, archivee_le: f.archivee_le ?? null, chantiers };
+    const { liste: [facture] } = await marquerAttenteLecture([{ ...f, archivee_le: f.archivee_le ?? null, chantiers }], actions);
+    return facture;
   }
 
   /** Autres factures du même fournisseur (même SIREN). Renvoie null si la liste est incomplète (limite atteinte) ; lève une erreur si la lecture échoue (l'appelant passe alors null aux contrôles). */

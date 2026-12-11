@@ -19,6 +19,10 @@ import { creerClientIA } from '../functions/src/base/lecture-factures/client-ia.
 import { lireFacture, MODELE_LECTURE_FACTURES, MODELE_SECOURS_FACTURES, MOTEUR_PDF_TEXTE, MOTEUR_PDF_NATIF, TOLERANCE_EUROS, defautsLecture, mettreEnForme } from '../functions/src/base/lecture-factures/moteur.js';
 import { texteEuros } from '../functions/src/base/lecture-factures/conversion.js';
 import { tableauCandidat } from '../outils/lecture-factures/banc.js';
+import { LECTURES_IA_PAR_JOUR, MESSAGE_ALERTE_LIMITE } from '../functions/src/base/lecture-limite.js';
+import { validerReglagesMaison } from '../functions/src/securite/reglages-maison.js';
+import { ErreurPorte } from '../functions/src/base/porte-requetes.js';
+import { principal as creerAlerte } from '../scripts/maison/alerte-limite-lecture.js';
 
 const racine = new URL('..', import.meta.url);
 const lire = (f) => readFileSync(new URL(f, racine), 'utf8');
@@ -458,7 +462,8 @@ describe('Relecture de la PR 1018', () => {
       assert.equal((await client(reponse({}, s)).sonder({ modele: 'm' })).refus, s);
       assert.equal((await client(reponse({ error: { code: s } })).sonder({ modele: 'm' })).refus, s);
     }
-    for (const s of [408, 429, 502, 503]) assert.equal((await client(reponse({}, s)).sonder({ modele: 'm' })).refus, null);
+    for (const s of [408, 502, 503]) assert.equal((await client(reponse({}, s)).sonder({ modele: 'm' })).refus, null);
+    assert.equal((await client(reponse({}, 429)).sonder({ modele: 'm' })).refus, 429, '« trop de demandes » arrête le passage avant tout essai');
   });
 
   test('port, éco-participation et remise : une ligne chacun, sans quantité ni prix ; la somme retombe sur le HT ; un objet n\'est pas un nombre', () => {
@@ -538,7 +543,7 @@ describe('Lectures en parallèle (10/12/2026)', () => {
       return { liberer() {}, async interroger(sql, v = []) {
         if (sql.includes('order by s.rang limit $1')) return { rows: scans };
         if (sql.includes('pg_try_advisory')) return { rows: [{ pris: true }] };
-        if (sql.includes('pg_advisory_xact_lock(')) { ecrit = true; compte.maxEcritures = Math.max(compte.maxEcritures, ++compte.ecritures); await new Promise((f) => setTimeout(f, 2)); }
+        if (sql.includes('pg_advisory_xact_lock(') && String(v[0]).startsWith('lecture_courrier:')) { ecrit = true; compte.maxEcritures = Math.max(compte.maxEcritures, ++compte.ecritures); await new Promise((f) => setTimeout(f, 2)); }
         if (sql === 'commit' && ecrit) { ecrit = false; compte.ecritures -= 1; }
         if (sql.includes('as lue')) return { rows: [{ lue: false }] };
         if (sql.includes('statut_de_facture')) return { rows: [{ statut: 'a_valider' }] };
@@ -576,5 +581,117 @@ describe('Lectures en parallèle (10/12/2026)', () => {
     const m = monter({ completer: () => ({ texte: BONNE }) });
     const bilan = await m.s.routine({ budgetMs: -1 });
     assert.deepEqual([bilan.lus, bilan.restants, m.reserves.length], [0, 25, 0]);
+  });
+});
+
+describe('Limite du jour, 429 et coupure de la base (11/12/2026)', () => {
+  const scans = Array.from({ length: 25 }, (_, i) => ({ id: `s${i + 1}`, facture_id: `f${i + 1}`, fichier_path: `courrier/${i + 1}`, piece_jointe: 'x' }));
+  const octets = pdf({ texte: 'Facture FA-2026-0042 Fournisseur Exemple SARL Total TTC 120,00 EUR' });
+  const BONNE = JSON.stringify({ fournisseur: 'Fournisseur Exemple', numero: 'A1', date: '2026-11-15', total_ht: 100, total_tva: 20, total_ttc: 120, lignes: [{ designation: 'Tube (inventé)', total_ht: 100 }] });
+  /** Une base simulée : les réservations comptent, le verrou du jour tient jusqu'au commit (la vraie base est jouée par outils/base/tester-lecture.mjs). */
+  const monter = ({ repondre = () => ({ texte: BONNE }), lireLimiteJour = null, coupures = {}, horloge = { t: Date.parse('2026-12-11T09:00:00Z') } } = {}) => {
+    const reserves = []; const ecrits = []; const couts = []; const modeles = []; const journal = []; const fichiers = new Map();
+    let file = Promise.resolve();
+    const ouvrirConnexion = async () => {
+      let rendre = null;
+      return { liberer() {}, async interroger(sql, v = []) {
+        if (sql.includes('order by s.rang limit $1')) return { rows: scans.filter((x) => !reserves.includes(x.id) && !v[1].includes(x.id)).slice(0, v[0]) };
+        if (sql.includes('pg_try_advisory')) return { rows: [{ pris: true }] };
+        if (sql.includes('pg_advisory_xact_lock(') && String(v[0]).startsWith('lecture_jour:')) { const avant = file; file = new Promise((f) => { rendre = f; }); await avant; }
+        if ((sql === 'commit' || sql === 'rollback') && rendre) { rendre(); rendre = null; }
+        if (sql.startsWith('with debut')) return { rows: [{ n: reserves.length, deja: reserves.includes(v[0]) }] };
+        if (sql.includes('as lue')) return { rows: [{ lue: false }] };
+        if (sql.includes('statut_de_facture')) return { rows: [{ statut: 'a_valider' }] };
+        if (sql.includes("'commencee'")) { await new Promise((f) => setTimeout(f, 2)); reserves.push(v[0]); }
+        for (const [quoi, marque] of [['cout', 'insert into public.couts_ia'], ['ecriture', "'lecture:courrier', $1"]]) {
+          if (sql.includes(marque) && coupures[quoi] > 0) { coupures[quoi] -= 1; throw Object.assign(new Error('coupée'), { code: '57P01' }); }
+        }
+        if (sql.startsWith('insert into public.couts_ia')) couts.push(v[12]);
+        if (sql.includes("'lecture:courrier', $1")) ecrits.push(v[0]);
+        return { rows: [] };
+      } };
+    };
+    const stockage = {
+      lire: async (b, nom) => (nom.startsWith('lecture-factures/') ? (fichiers.has(nom) ? { contenu: fichiers.get(nom) } : null) : { contenu: Buffer.from(octets) }),
+      ecrire: async (b, nom, contenu, { remplacer }) => { if (!remplacer && fichiers.has(nom)) throw new ErreurPorte(409, 'Duplicate', 'déjà là'); fichiers.set(nom, contenu); },
+    };
+    const client = { completer: async ({ modele }) => { modeles.push(modele); await new Promise((f) => setTimeout(f, 10)); return repondre(); } };
+    const nouveau = () => creerServiceLecture({ lireConfiguration: async () => ({ espace: 'esp-a', bucket: 'b' }), ouvrirConnexion, stockage, lireSecret: async () => 'x', creerClient: () => client,
+      modele: 'exemple/m', journal: (e) => journal.push(e), lireLimiteJour, delaiRepriseBaseMs: 1, maintenant: () => horloge.t });
+    return { s: nouveau(), nouveau, reserves, ecrits, couts, modeles, journal, fichiers };
+  };
+  const alertes = (j) => j.filter((e) => e.message === MESSAGE_ALERTE_LIMITE);
+
+  test('200 par jour par défaut ; réglage de la maison pris tel quel, mal formé ou illisible : 200', async () => {
+    assert.equal(LECTURES_IA_PAR_JOUR, 200);
+    const etat = (lireLimiteJour) => monter({ lireLimiteJour }).s.executer({ voie: 'navigateur', email: 'lea@exemple.test' }, { action: ACTION, etat: true });
+    assert.equal((await etat(null)).limite, 200);
+    assert.equal((await etat(async () => 800)).limite, 800);
+    for (const v of [-1, 1.5, '800', 100000, undefined]) assert.equal((await etat(async () => v)).limite, 200, String(v));
+    assert.equal((await etat(async () => { throw new Error('fiche illisible'); })).limite, 200);
+    assert.equal(validerReglagesMaison({ lectures_ia_par_jour: 800 }).lectures_ia_par_jour, 800);
+    assert.equal('lectures_ia_par_jour' in validerReglagesMaison({ lectures_ia_par_jour: 'beaucoup' }), false, 'mal formé : ignoré, jamais un refus d\'accès');
+  });
+
+  test('10 partent en même temps : jamais plus que la limite ; les autres attendent sans essai consommé ; un seul message par jour, même après redémarrage', async () => {
+    const m = monter({ lireLimiteJour: async () => 7 });
+    const bilan = await m.s.routine();
+    assert.deepEqual([bilan.lus, bilan.restants, bilan.a_reessayer, m.reserves.length, m.modeles.length], [7, 18, 0, 7, 7]);
+    await m.s.routine();
+    await m.nouveau().routine();
+    assert.equal(m.modeles.length, 7);
+    assert.equal(alertes(m.journal).length, 1);
+    assert.equal(JSON.parse(ligneDeJournalLecture(alertes(m.journal)[0])).message, MESSAGE_ALERTE_LIMITE);
+    assert.equal(JSON.parse(ligneDeJournalLecture(alertes(m.journal)[0])).severity, 'WARNING');
+  });
+
+  test('limite relevée puis atteinte de nouveau : un second message ; la marque en panne ne le retient pas', async () => {
+    let limite = 3;
+    const m = monter({ lireLimiteJour: async () => limite });
+    await m.s.routine();
+    limite = 5;
+    await m.s.routine();
+    assert.deepEqual([m.modeles.length, alertes(m.journal).map((e) => e.limite)], [5, [3, 5]]);
+    assert.deepEqual([...m.fichiers.keys()].filter((k) => k.includes('limite-atteinte')).sort(), ['lecture-factures/limite-atteinte/2026-12-11-3', 'lecture-factures/limite-atteinte/2026-12-11-5']);
+  });
+
+  test('limite atteinte : le passage suivant regarde les factures d\'après, pas les mêmes', async () => {
+    const m = monter({ lireLimiteJour: async () => 0 });
+    const vus = async () => (await m.s.routine()).restants;
+    assert.deepEqual([await vus(), await vus()], [25, 0]);
+  });
+
+  test('429 : le passage s\'arrête, aucun modèle de secours, l\'essai est rendu', async () => {
+    const m = monter({ repondre: () => { throw Object.assign(new Error('trop'), { statut: 429 }); } });
+    const bilan = await m.s.routine();
+    assert.deepEqual([bilan.restants, bilan.a_reessayer, bilan.lus_en_erreur], [25, 0, 0]);
+    assert.equal(m.modeles.length, 10, 'les 10 parties, aucune autre');
+    assert.ok(m.modeles.every((x) => x === 'exemple/m'), 'jamais le secours');
+    assert.equal([...m.fichiers.keys()].filter((k) => k.startsWith('lecture-factures/essais-rendus/')).length, 10);
+    assert.ok(m.journal.some((e) => e.code === 'ia_trop_de_demandes'));
+    assert.equal(m.ecrits.length, 0);
+  });
+
+  test('la base coupe en notant le coût ou en écrivant le résultat : réessayé une fois, aucun second appel payant', async () => {
+    const m = monter({ lireLimiteJour: async () => 1, coupures: { cout: 1, ecriture: 1 } });
+    const bilan = await m.s.routine();
+    assert.deepEqual([bilan.lus, bilan.erreurs, m.modeles.length, m.couts.length, m.ecrits.length], [1, 0, 1, 1, 1]);
+  });
+
+  test('l\'alerte e-mail : essai à blanc sans écriture, puis un canal et une politique sur la ligne exacte du serveur', async () => {
+    const ecrits = [];
+    const requete = async ({ methode, url, corps }) => {
+      if (url.includes('/services/')) return { statut: 200, json: { state: 'ENABLED' } };
+      if (methode === 'GET') return { statut: 200, json: {} };
+      ecrits.push(corps);
+      return { statut: 200, json: { name: 'projects/p/notificationChannels/1' } };
+    };
+    const args = ['--projet', 'projet-essai', '--espace', 'esp-a', '--courriel', 'a@exemple.test'];
+    const options = { lireJeton: () => 'j', requete, afficher: () => {} };
+    assert.equal(await creerAlerte(args, options), 'essai');
+    assert.equal(ecrits.length, 0);
+    assert.equal(await creerAlerte([...args, '--oui'], options), 'ecrit');
+    assert.equal(ecrits[1].conditions[0].conditionMatchedLog.filter, `jsonPayload.message="${MESSAGE_ALERTE_LIMITE}"`);
+    assert.deepEqual(ecrits[1].notificationChannels, ['projects/p/notificationChannels/1']);
   });
 });
