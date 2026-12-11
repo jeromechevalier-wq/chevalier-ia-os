@@ -4,6 +4,8 @@ Pour une personne qui n'a qu'une adresse Microsoft, ou une adresse sans Google :
 
 **Livré éteint (11/12/2026). Rien ne change tant que quelqu'un n'a pas allumé, et il ne faut pas allumer avant d'avoir réglé l'encadré ci-dessous.**
 
+**Le verrou ferme la création d'un compte non vérifié. Il NE ferme PAS le changement d'adresse d'un compte existant : un inconnu connecté avec son propre compte Google peut demander à changer son adresse pour celle d'un membre ; si le membre clique dans l'e-mail reçu, l'inconnu entre (les règles ne lisent que `email` et `email_verified`). Ce risque existe déjà avec Google seul ; faisabilité non essayée sur un vrai projet.**
+
 ## À faire AVANT d'allumer, décision de Jérôme
 
 **La base ne regarde qu'une chose : « cette adresse est-elle vérifiée ? ».**
@@ -18,7 +20,7 @@ Pour une personne qui n'a qu'une adresse Microsoft, ou une adresse sans Google :
 
 ### La parade proposée, avant d'allumer
 
-Une fonction bloquante « avant création » (Identity Platform, à activer dans chaque projet) qui **refuse tout compte non Google dont l'adresse n'est pas vérifiée**. Elle n'est pas écrite, et son effet reste à confirmer par un essai réel. L'autre choix est d'accepter le risque par écrit.
+Une fonction bloquante « avant création » (Identity Platform, à activer dans chaque projet) qui **refuse tout compte non Google dont l'adresse n'est pas vérifiée**. Elle est écrite (PR « verrou avant création », voir la section plus bas), **pas installée**, et son effet reste à confirmer par un essai réel. L'autre choix est d'accepter le risque par écrit.
 
 ### Et le lien par e-mail sur un compte créé d'avance ?
 
@@ -33,7 +35,7 @@ L'émulateur de test fait **autrement** (constaté le 11/12/2026, deux tests « 
 
 ### La liste, dans l'ordre
 
-1. **Mettre la parade en place** (ou accepter le risque principal par écrit).
+1. **Installer le verrou** (section « Le verrou avant création ») ou accepter le risque principal par écrit.
 2. **Essayer sur un VRAI projet de test** : un compte non Google à adresse non vérifiée est-il bien refusé à la création ? Après « Microsoft non vérifié puis lien » et « mot de passe non vérifié puis lien », l'ancien moyen est-il retiré et l'ancienne session coupée, comme le dit la documentation ?
 3. **Activer la protection contre l'énumération des adresses** (Firebase > Authentication > Paramètres).
 4. **Garder « un compte par adresse e-mail ».** Ne jamais passer à « plusieurs comptes par adresse ».
@@ -41,6 +43,58 @@ L'émulateur de test fait **autrement** (constaté le 11/12/2026, deux tests « 
 **Couper l'interrupteur ne ferme pas la base.** Il cache les boutons et ferme la connexion des assistants (Claude, ChatGPT), mais les règles de la base ne le lisent pas. Pour fermer vraiment, il faut **désactiver le fournisseur** dans Firebase (Authentication > Méthode de connexion).
 
 **Adresse d'entreprise : le bouton Microsoft ne fait entrer personne.** Firebase ne tient une adresse Microsoft pour vérifiée que pour `@outlook.com` et `@hotmail.com` ([documentation Firebase](https://firebase.google.com/docs/auth/users)). Pour tout autre domaine, la personne est déconnectée avec le message « utilisez le lien de connexion par e-mail ». Pour elle, **seul le lien marche**.
+
+## Le verrou avant création
+
+### Ce qu'il fait
+Une fonction bloquante Identity Platform (`beforeUserCreated`, région `europe-west9`) décide **à la création d'un compte, et seulement à ce moment**. La règle tient dans un fichier sans aucun import, `outils/verrou-creation-compte/regle.js` (test : `tests/verrou-creation-compte.test.js`). Elle ne lit aucune base, n'appelle aucun réseau et n'écrit aucun journal (une panne ou une lenteur bloquerait les inscriptions ; une adresse ne doit jamais se retrouver dans un journal).
+
+| Méthode de création | Résultat |
+| --- | --- |
+| Google (`google.com`) | passe |
+| Lien envoyé par e-mail (`emailLink`) avec une adresse | passe (le lien prouve la boîte) |
+| Adresse déjà vérifiée à la création, avec une adresse | passe (Microsoft `@outlook.com` ou `@hotmail.com`) |
+| Mot de passe, Microsoft non vérifié (domaine d'entreprise), sans adresse, anonyme, méthode absente ou inconnue | **refusé** (`permission-denied`, message neutre en français qui ne dit jamais si l'adresse est connue) |
+
+La méthode est ce qui suit le dernier « : » de `event.eventType` (`providers/cloud.auth/eventTypes/user.beforeCreate:emailLink`). C'est le seul champ qui distingue le lien du mot de passe : `additionalUserInfo.providerId` vaut `password` pour les deux (constaté à l'émulateur) ; la règle ne le lit pas. Pas de fonction « avant connexion ».
+
+**Ce que voit la personne** : un compte Microsoft d'entreprise est refusé **avant** sa création (sans le verrou, il était créé puis déconnecté avec « utilisez le lien de connexion par e-mail »). Firebase renvoie alors `auth/internal-error` avec, dans le message, le texte de la fonction. L'écran (`js/os/auth.js`, fenêtre et retour de redirection) et la page OAuth des assistants (`functions/src/oauth/page.js`) reconnaissent ce texte et affichent la même orientation vers le lien par e-mail.
+
+### Ce qu'il ne couvre pas
+- **Les comptes déjà créés avant le verrou.** Avant d'allumer : les lister (console Firebase > Authentication, ou `firebase auth:export comptes.json --project <projet>` puis chercher `emailVerified: false`) et supprimer ou vérifier chacun à la main.
+- **Les comptes créés par le SDK d'administration** (`createUser`) : le verrou ne se déclenche pas pour eux.
+- **Le fournisseur Anonyme** : il ne déclenche pas le verrou, ni les jetons sur mesure. Il reste **éteint**.
+- **Le changement d'adresse d'un compte existant** (voir l'avertissement en tête de page).
+
+### Avant d'allumer, en plus de la liste plus haut
+1. **Protection contre l'énumération des adresses : obligatoire** (Authentication > Paramètres). D'après la documentation, elle interdit le changement d'adresse direct ; reste celui avec e-mail de confirmation.
+2. **Essai réel** : un compte Google, un changement d'adresse vers une adresse de test, un clic dans l'e-mail reçu : le jeton obtenu ouvre-t-il la base ?
+3. **Parade à décider par Jérôme (pas codée ici)** : contrôler aussi le fournisseur dans les règles, ou une fonction « avant connexion ».
+4. Le fournisseur Anonyme reste éteint.
+
+### L'installer, projet par projet (à la main, jamais par un workflow)
+Le verrou n'est **ni dans `functions/` ni dans `functions-plateforme/`** : `.github/workflows/firebase-hosting.yml` déploie `--only functions` à chaque fusion sur `main`, et un projet sans Identity Platform refuserait une fonction bloquante. Il a son propre dossier (`outils/verrou-creation-compte/`, avec son `package.json` et son verrou de versions) et sa propre configuration (`firebase.verrou.json`, codebase `verrou`). Aucun workflow ne le nomme (un test le vérifie).
+1. **Identity Platform** : passer le projet à Identity Platform (console Google Cloud > Identity Platform). **Cela change la tarification, et le retour arrière est à vérifier avant de cliquer.**
+2. Depuis la racine du dépôt : `(cd outils/verrou-creation-compte && npm ci)`.
+3. `firebase deploy --only functions --config firebase.verrou.json --project <projet>`, avec un compte qui peut modifier la configuration d'Authentication. Le déploiement enregistre le déclencheur (**un seul déclencheur « avant création » par projet**). Contrôler dans Authentication > Paramètres > Fonctions de blocage.
+4. **Délai de 7 secondes** : une fonction lente ou en panne fait échouer les **créations** seulement (les connexions de comptes existants continuent).
+
+### Revenir en arrière
+**Supprimer UNIQUEMENT par** `firebase functions:delete verrouCreationCompte --region europe-west9 --project <projet> --config firebase.verrou.json`, **jamais par la console Google** (sinon le déclencheur reste enregistré sans fonction et plus personne ne peut s'authentifier). Puis contrôler Authentication > Paramètres > Fonctions de blocage : plus de déclencheur « avant création ». (Le `--force` d'un déploiement ne supprime que les fonctions des codebases du fichier déployé : le codebase `verrou` étant distinct, `main` ne peut pas l'effacer.)
+
+### L'essai sur émulateur (à la main sur le Mac, hors de la suite GitHub)
+```
+cd <racine du dépôt>
+(cd outils/verrou-creation-compte && npm ci)
+firebase emulators:exec --config firebase.verrou.json --only auth,functions --project demo-verrou "node outils/verrou-creation-compte/essai-emulateur.mjs"
+```
+Six cas : Google passe ; lien e-mail d'une adresse neuve passe ; mot de passe refusé ; Microsoft non vérifié refusé ; Microsoft vérifié passe ; un membre existant se connecte. Constaté le 11/12/2026 : `eventType` se termine bien par `:emailLink` pour un lien, `:password` pour un mot de passe, `:microsoft.com` / `:google.com` ; `emailVerified` vaut vrai pour un lien (l'émulateur).
+
+### Ce qui reste à essayer sur le vrai Firebase
+- **Ce que le vrai Firebase envoie pour un lien** (type d'événement et `emailVerified`). L'émulateur ne le prouve pas. La règle accepte `emailLink` quoi que dise `emailVerified`.
+- **Le vrai Microsoft `@outlook.com`** à la création (adresse vérifiée ?) et un compte d'entreprise (refusé ?).
+- **L'erreur reçue par le navigateur** pour un refus : vue sur l'émulateur avec le SDK (`auth/internal-error` + texte de la fonction), pas avec une vraie fenêtre Microsoft ni le vrai Firebase.
+- **Les comptes déjà créés** avant le verrou : les lister et les vérifier avant d'allumer.
 
 ## Comment allumer (plus tard)
 
@@ -69,7 +123,8 @@ L'interrupteur n'existe pas sur la plateforme des clients (`reglages_maison/publ
 - `js/os/connexion-moyens.js` : la règle unique « quels fournisseurs sont acceptés » (écran et serveur ; copiée par `scripts/preparer-fonctions.js`).
 - `js/os/connexion-logique.js` (textes, décisions, adresses du lien), `js/os/connexion-ecrans.js` (les boutons), `js/os/auth.js` (appels à Firebase).
 - `functions/src/oauth/moyens.js` (lecture de l'interrupteur par le serveur), `oauth/routeur.js`, `clients/routeur-oauth.js`.
-- Tests : `tests/connexion-sans-google.test.js`, `tests/e2e/connexion-sans-google.spec.js`.
+- Tests : `tests/connexion-sans-google.test.js`, `tests/e2e/connexion-sans-google.spec.js`, `tests/verrou-creation-compte.test.js`.
+- Le verrou : `outils/verrou-creation-compte/` (`regle.js`, `index.js`, `essai-emulateur.mjs`) et `firebase.verrou.json`.
 
 ## Ce qui n'a pas été vérifié
 
