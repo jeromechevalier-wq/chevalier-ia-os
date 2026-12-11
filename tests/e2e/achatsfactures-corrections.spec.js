@@ -388,6 +388,28 @@ test('7 les avertissements en jaune ne bloquent jamais : somme, HT + TVA, SIREN,
   await capturer(page, '07-avertissements', attention);
 });
 
+test('7c quantité × prix unitaire ≠ total de la ligne : avertissement jaune (bandeau et « Nos contrôles »), jamais bloquant ; avec remise, la phrase la dit', async ({ page }) => {
+  await ouvrir(page);
+  const attention = page.locator('[data-role="avertissements-correction"]');
+  await expect(attention).toHaveCount(0); // facture lue, pas encore corrigée : rien
+  await crayonLigne(page, 1).click();
+  await saisie(page, 'ligne_prix_unitaire_ht').fill('121');
+  await enregistrer(page);
+  await expect(rang(page, 1)).toContainText('121,00');
+  const phrase = /Ligne 1 : 1 × 121,00\s€ font 121,00\s€, mais le total de la ligne est 100,00\s€\./;
+  await expect(attention.locator('[data-avertissement="ligne_qte_prix_ecart-1"]')).toContainText(phrase);
+  await expect(bloc(page, 'controles').locator('li[data-controle="correction-ligne_qte_prix_ecart-1"]')).toContainText(phrase);
+  await expect(crayonLigne(page, 2)).toBeEnabled(); // rien n'est bloqué
+  await capturer(page, '07c-ligne-qte-prix', attention);
+  await capturer(page, '07c-ligne-qte-prix-nos-controles', bloc(page, 'controles').locator('li[data-controle="correction-ligne_qte_prix_ecart-1"]'));
+  await crayonLigne(page, 2).click();
+  await saisie(page, 'ligne_remise_pct').fill('10');
+  await saisie(page, 'ligne_montant_ht').fill('80');
+  await enregistrer(page);
+  await expect(attention.locator('[data-avertissement="ligne_qte_prix_ecart-2"]')).toContainText(/Ligne 2 : 1 × 100,00\s€ moins 10 % de remise font 90,00\s€, mais le total de la ligne est 80,00\s€\./);
+  await capturer(page, '07d-ligne-remise', attention);
+});
+
 test('7 une erreur de format est dite sous le champ et la saisie reste ; une quantité négative est acceptée', async ({ page }) => {
   await ouvrir(page);
   await crayonChamp(page, 'date_facture').click();

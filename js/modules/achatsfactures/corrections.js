@@ -369,7 +369,7 @@ export function creerCorrections(page) {
 
   // ---------------------------------------------------------------- avertissements
   const listeAvertissements = () => (corr()?.disponible === 'ok'
-    ? avertissements({ f: facture(), fiche: corr().fiche, doublons: corr().doublons, codes, autreFacture }) : []);
+    ? avertissements({ f: facture(), fiche: corr().fiche, doublons: corr().doublons, codes, autreFacture, lignes: lignesDetail() }) : []);
 
   function bandeau() {
     const liste = listeAvertissements();

@@ -113,7 +113,7 @@ export async function lireStatutsFournisseurs(client = null, maintenant = new Da
     if (!c) { const a = await import('../../os/acces-base.js'); await a.connexionPrete(); c = a.clientBase(); }
     const journal = async () => {
       if (sansJournal) return null; // le chiffre du menu compte des fournisseurs : l'inactivité ne lui sert pas
-      try { return await lireTout(c, 'v_journal_negociation', { colonnes: ['id', 'decision_id', 'type', 'ecrit_le'], filtres: [['type', 'in', ['contact', 'suivi']]], tri: ['id'] }); } catch (e) {
+      try { return await lireTout(c, 'v_journal_negociation', { colonnes: ['id', 'decision_id', 'type', 'ecrit_le'], filtres: [['type', 'in', ['contact', 'suivi', 'contact_annule']]], tri: ['id'] }); } catch (e) {
         if (!vueAbsente(e)) console.warn('Fournisseurs : historique des négociations indisponible', e?.code ?? e?.message);
         return null;
       }

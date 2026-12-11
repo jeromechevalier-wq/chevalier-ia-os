@@ -111,11 +111,18 @@ export function destinataireSur(v) {
   return { nom: texteSur(d.nom, 200), adresse: texteSur(d.adresse, 300), siren, siret };
 }
 const FORMES_JURIDIQUES = new Set(['sas', 'sasu', 'sarl', 'eurl', 'sa', 'sci', 'snc', 'scop', 'selarl', 'earl', 'gaec', 'ei', 'eirl', 'scea', 'sca', 'scm', 'sccv', 'sel', 'selas', 'association']);
-/** Le même nom d'entreprise : accents, majuscules et ponctuation ignorés ; la forme juridique ne compte que si les deux noms en portent une différente. Jamais « à peu près » : un nom qui en contient un autre reste différent. */
-function memeNom(a, b, exact = false) {
+/**
+ * Le même nom d'entreprise : accents, majuscules, ponctuation et espaces ignorés (« Scop/Nom04 » = « NOM 04 ») ; forme juridique retirée en tête et en fin
+ * (même règle que `nomEssentiel` de js/modules/achatsfactures/controles.js, à garder alignés) ; elle ne compte que si les deux noms en portent une différente.
+ * Jamais « à peu près » : un nom qui en contient un autre reste différent.
+ */
+export function memeNom(a, b, exact = false) {
   const couper = (n) => {
     const mots = normaliserTexte(String(n ?? '').replace(/\./g, '')).split(' ').filter(Boolean);
-    return { nom: mots.filter((m) => !FORMES_JURIDIQUES.has(m)).join(' '), forme: mots.filter((m) => FORMES_JURIDIQUES.has(m)).join(' ') };
+    let [debut, fin] = [0, mots.length];
+    while (debut < fin && FORMES_JURIDIQUES.has(mots[debut])) debut++;
+    while (fin > debut && FORMES_JURIDIQUES.has(mots[fin - 1])) fin--;
+    return { nom: mots.slice(debut, fin).join(''), forme: [...mots.slice(0, debut), ...mots.slice(fin)].join(' ') };
   };
   const x = couper(a); const y = couper(b);
   return x.nom !== '' && x.nom === y.nom && (x.forme === y.forme || (!exact && (!x.forme || !y.forme)));

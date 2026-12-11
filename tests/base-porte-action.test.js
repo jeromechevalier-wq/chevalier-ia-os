@@ -13,6 +13,7 @@ import {
   MESSAGE_REFUS_BASE, MESSAGE_ACCES_REFUSE, MESSAGE_PERSONNE, MESSAGES_IBAN, MESSAGE_CLE_FIGEE, traduireErreurAchats, MESSAGE_ESSAI_RESERVE,
   NOTE_MAX, MESSAGE_FOURNISSEUR_EXISTE, MESSAGES_CREATION, reponseAnnuaire, MESSAGE_PERIODE_INCONNUE, MESSAGE_REGLAGE_PAR_ECRAN,
   FONCTIONS_ACHATSBASE, MESSAGES_GESTES, MESSAGES_MOTIF, MESSAGE_IBAN_FAUX_AILLEURS, MESSAGE_DEJA_TRAITEE, MESSAGE_DOUBLON_ACCEPTEE, MESSAGE_ARTICLE_INTROUVABLE, MESSAGE_AGENCE_NON_CREEE, MESSAGE_CODE_CHANTIER_FIGE,
+  MESSAGE_APPEL_PAS_INSTALLE, MESSAGE_REFUS_RETIRE, MESSAGE_APPEL_VIDE, reponseAppel,
 } from '../functions/src/base/achats-base.js';
 import { ErreurConnexionBase } from '../functions/src/base/cloudsql.js';
 import { lireReponseAnnuaire, creerChercheurEntreprise, causeEchecAnnuaire, ADRESSE_ANNUAIRE, DELAI_ANNUAIRE_MS, ESSAIS_ANNUAIRE } from '../functions/src/base/annuaire-entreprises.js';
@@ -260,7 +261,8 @@ describe('A6 route /action de la porte (écran et n8n)', () => {
       'mettre_a_negocier_ligne', 'noter_contact_decision', 'noter_suivi_decision',
       'contester_prix_ligne', 'noter_resultat_contestation', 'accepter_prix_ligne', 'regler_periode_achats', 'regler_lecture_factures_moteur',
       'corriger_champ', 'corriger_ligne', 'ajouter_ligne', 'revenir_valeur_lue', 'lignes_semblables',
-      'ajouter_contact_fournisseur', 'modifier_contact_fournisseur', 'retirer_contact_fournisseur', 'remettre_contact_fournisseur'], 'liste fermée : ajouter une action = une ligne + ses tests (PR 7b : regler_lecture_factures_moteur ; A18 : V5 ; 062 : NC-3 ; A1 ; A32 ; A43 b ; A57 ; 040 ; A75 ; A64 ; 043 : H-P1 à H-P5 ; 048 : NG-P1 à NG-P5 ; 051 : S9 et S10 ; 044 : PE-P1 à PE-P5 ; 052 : AN-P1 à AN-P6)');
+      'ajouter_contact_fournisseur', 'modifier_contact_fournisseur', 'retirer_contact_fournisseur', 'remettre_contact_fournisseur',
+      'noter_appel_fournisseur', 'noter_contacts_groupes', 'annuler_contacts_groupes'], 'liste fermée : ajouter une action = une ligne + ses tests (PR 7b : regler_lecture_factures_moteur ; A18 : V5 ; 062 : NC-3 ; A1 ; A32 ; A43 b ; A57 ; 040 ; A75 ; A64 ; 043 : H-P1 à H-P5 ; 048 : NG-P1 à NG-P5 ; 051 : S9 et S10 ; 044 : PE-P1 à PE-P5 ; 052 : AN-P1 à AN-P6)');
   });
 
   test('A6-7b porte pas branchée (secret absent) → 503 « pas branchée », rien n’est ouvert', async () => {
@@ -1541,11 +1543,11 @@ describe('048 : noter le résultat d’une négociation par la porte (écran, as
     assert.match(a.sql, /"p_prix_obtenu" => \$3::numeric/);
     assert.match(a.sql, /"p_date_fin" => \$4::date/);
     assert.deepEqual(a.valeurs, [DEC, 'obtenu', 95, '2027-03-31', 'Valable pour 10 palettes par commande', 'lea@exemple.fr']);
-    // Refusé : prix, date et note absents → null (la base refuse un prix ou une date sur un refus).
+    // 079 (N2-12) : plus de refus noté ; « refuse » est refusé 409 refus_retire AVANT la base (la base garde « refuse » pour les anciennes données).
     const q = monter({ base: base() });
     const r2 = await appeler(q, 'POST', '/action/noter_resultat_decision', { entetes: NAV, corps: { decision_id: DEC, resultat: 'refuse' } });
-    assert.equal(r2.statut, 200, r2.corps);
-    assert.deepEqual(appelDe(q.base).valeurs, [DEC, 'refuse', null, null, null, 'lea@exemple.fr']);
+    assert.deepEqual([r2.statut, r2.json().code], [409, 'refus_retire']);
+    assert.equal(q.base.ouvertures.n, 0);
   });
 
   test('NG-P2 mal formé : refusé 400 AVANT la base (résultat hors liste, prix illisible, date impossible, note trop longue, clé en trop)', async () => {
@@ -1912,7 +1914,7 @@ describe('053 : la note de suivi seule par la porte (écran, jamais n8n ; sur un
     assert.deepEqual([r2.statut, r2.json().code, r2.json().message], [503, 'pas_installe', 'La note seule n’est pas encore installée dans la base de cette maison.']);
     const c = monter({ base: base(FONCTIONS_SANS_053) });
     assert.equal((await appeler(c, 'POST', '/action/noter_contact_decision', { entetes: NAV, corps: { decision_id: DEC } })).statut, 200, 'le contact marche sans 053');
-    assert.equal((await appeler(monter({ base: base(FONCTIONS_SANS_053) }), 'POST', '/action/noter_resultat_decision', { entetes: NAV, corps: { decision_id: DEC, resultat: 'refuse' } })).statut, 200, 'le résultat marche sans 053');
+    assert.equal((await appeler(monter({ base: base(FONCTIONS_SANS_053) }), 'POST', '/action/noter_resultat_decision', { entetes: NAV, corps: { decision_id: DEC, resultat: 'obtenu', prix_obtenu: 95 } })).statut, 200, 'le résultat marche sans 053');
   });
 
   test('AN-S5 chaque refus de la base a sa phrase en français simple (note vide, trop longue, introuvable, remplacée, pas à négocier, résultat déjà noté)', () => {
@@ -2122,5 +2124,134 @@ describe('078 (N1) : les contacts d’un fournisseur par la porte (écran et ass
     assert.ok(LECTURES_NAVIGATEUR.includes('v_contacts_fournisseur'));
     assert.ok(LECTURES_ASSISTANT.includes('v_contacts_fournisseur'));
     assert.ok(!LECTURES_NAVIGATEUR.includes('contacts_fournisseur') && !LECTURES_ASSISTANT.includes('contacts_fournisseur'));
+  });
+});
+
+describe('079 (N2) : noter un appel, « message copié », « Annuler » un contact par la porte (une personne seulement ; sur une base avec ET sans 079)', () => {
+  const FOU = '00000000-0000-4000-8000-0000000000f1', DA = '00000000-0000-4000-8000-0000000000a1', DB = '00000000-0000-4000-8000-0000000000a2', APPEL = '00000000-0000-4000-8000-0000000000c1';
+  const FONCTIONS_079 = [...FONCTIONS,
+    { nom: 'noter_appel_fournisseur', ensemble: false, composite: false, vide: false, noms: ['p_fournisseur_id', 'p_note', 'p_prix', 'p_qui', 'p_qui_id'], modes: [], types: ['uuid', 'text', 'jsonb', 'text', 'uuid'] },
+    { nom: 'noter_contacts_groupes', ensemble: false, composite: false, vide: false, noms: ['p_decision_ids', 'p_qui', 'p_qui_id'], modes: [], types: ['uuid[]', 'text', 'uuid'] },
+    { nom: 'annuler_contacts_groupes', ensemble: false, composite: false, vide: true, noms: ['p_decision_ids', 'p_qui', 'p_appel_id', 'p_qui_id'], modes: [], types: ['uuid[]', 'text', 'uuid', 'uuid'] },
+  ];
+  const RENDU = { appel_id: APPEL, articles: [{ decision_id: DA, ferme: true, prix: 102, a_relancer_le: null }, { decision_id: DB, ferme: false, prix: null, a_relancer_le: '2026-12-18' }] };
+  const base = (rendu = RENDU, fonctions = FONCTIONS_079) => fausseBase((sql) => (/ as valeur$/.test(sql) ? { rows: [{ valeur: rendu }] } : { rows: [] }), fonctions);
+  const appelDe = (b, nom) => b.journal.find((j) => j.sql.includes(`"${nom}"`));
+  const APPEL_CORPS = { fournisseur_id: FOU, note: 'Appelé ce matin : baisse sur le ciment, rien sur le reste', prix: [{ decision_id: DA, prix: 102 }] };
+
+  test('N2-02 N2-03 N2-04 noter_appel_fournisseur(fournisseur, note, prix en jsonb, qui = e-mail vérifié), par où = ecran, rôle porte ; un prix plus cher passe ; réponse en liste blanche', async () => {
+    const p = monter({ base: base() });
+    const r = await appeler(p, 'POST', '/action/noter_appel_fournisseur', { entetes: NAV, corps: APPEL_CORPS });
+    assert.equal(r.statut, 200, r.corps);
+    assert.deepEqual(r.json(), { ok: true, ...RENDU });
+    assert.equal(p.base.sqls()[1], 'set local role porte');
+    assert.deepEqual([p.base.reglages()[1], p.base.reglages()[4]], ['lea@exemple.fr', 'ecran']);
+    const a = appelDe(p.base, 'noter_appel_fournisseur');
+    assert.match(a.sql, /"p_prix" => \$3::jsonb/);
+    assert.deepEqual(a.valeurs, [FOU, APPEL_CORPS.note, JSON.stringify([{ decision_id: DA, prix: 102 }]), 'lea@exemple.fr']);
+    // Une note seule (prix absent) : p_prix vide ; un prix seul (sans note) : p_note vide. Aucun contrôle « plus cher » : la porte ne connaît pas le dernier prix payé.
+    const q = monter({ base: base() });
+    assert.equal((await appeler(q, 'POST', '/action/noter_appel_fournisseur', { entetes: NAV, corps: { fournisseur_id: FOU, note: 'Rappeler lundi' } })).statut, 200);
+    assert.deepEqual(appelDe(q.base, 'noter_appel_fournisseur').valeurs, [FOU, 'Rappeler lundi', null, 'lea@exemple.fr']);
+    const c = monter({ base: base() });
+    assert.equal((await appeler(c, 'POST', '/action/noter_appel_fournisseur', { entetes: NAV, corps: { fournisseur_id: FOU, prix: [{ decision_id: DA, prix: 1250.5 }] } })).statut, 200);
+    assert.deepEqual(appelDe(c.base, 'noter_appel_fournisseur').valeurs.slice(1, 3), [null, JSON.stringify([{ decision_id: DA, prix: 1250.5 }])]);
+    // La réponse : rien d'autre que appel_id et articles (decision_id, ferme, prix, a_relancer_le) ; un article mal formé n'est pas rendu.
+    assert.deepEqual(reponseAppel({ appel_id: APPEL, secret: 'x', articles: [{ decision_id: DA, ferme: true, prix: 102, a_relancer_le: null, note: 'interne' }, { decision_id: 'x', ferme: true },
+      { decision_id: DB, ferme: 'oui' }, { decision_id: DB, ferme: false, prix: '12', a_relancer_le: '2026-02-31' }] }),
+    { ok: true, appel_id: APPEL, articles: [{ decision_id: DA, ferme: true, prix: 102, a_relancer_le: null }, { decision_id: DB, ferme: false, prix: null, a_relancer_le: null }] });
+    assert.deepEqual(reponseAppel(null), { ok: true });
+  });
+
+  test('N2-05 appel vide (ni note ni prix) : 400 appel_vide AVANT la base ; prix mal formés, doublon, clé en trop : 400 avant la base', async () => {
+    for (const corps of [{ fournisseur_id: FOU }, { fournisseur_id: FOU, note: '   ' }, { fournisseur_id: FOU, prix: [] }, { fournisseur_id: FOU, note: ' ', prix: null }]) {
+      const p = monter();
+      const r = await appeler(p, 'POST', '/action/noter_appel_fournisseur', { entetes: NAV, corps });
+      assert.deepEqual([r.statut, r.json().code, r.json().message], [400, 'appel_vide', MESSAGE_APPEL_VIDE], JSON.stringify(corps));
+      assert.equal(p.base.ouvertures.n, 0);
+    }
+    const mauvais = [{ prix: [{ decision_id: DA, prix: 0 }] }, { prix: [{ decision_id: DA, prix: -1 }] }, { prix: [{ decision_id: DA, prix: '102' }] }, { prix: [{ decision_id: DA }] },
+      { prix: [{ decision_id: DA, prix: 102, qui: 'pirate@exemple.test' }] }, { prix: [{ decision_id: 'pas-un-uuid', prix: 102 }] }, { prix: [{ decision_id: DA, prix: 102 }, { decision_id: DA.toUpperCase(), prix: 103 }] },
+      { prix: { decision_id: DA, prix: 102 } }, { prix: [[DA, 102]] }, { note: 'x'.repeat(NOTE_MAX + 1) }, { note: 'ok', qui: 'pirate@exemple.test' }, { note: 'ok', appel_id: APPEL }, { note: 'ok', fournisseur_id: 'x' }];
+    for (const m of mauvais) {
+      const p = monter();
+      const r = await appeler(p, 'POST', '/action/noter_appel_fournisseur', { entetes: NAV, corps: { fournisseur_id: FOU, ...m } });
+      assert.equal(r.statut, 400, JSON.stringify(m).slice(0, 80));
+      assert.equal(p.base.ouvertures.n, 0);
+    }
+    // Les refus de la base ont chacun leur phrase française et leur statut.
+    const attendus = { qui_obligatoire: 403, fournisseur_introuvable: 404, appel_vide: 400, note_trop_longue: 400, prix_invalide: 400, prix_en_double: 400, decision_pas_de_ce_fournisseur: 409,
+      decision_changee: 409, negociation_deja_fermee: 409, aucune_negociation_ouverte: 409 };
+    for (const [code, statut] of Object.entries(attendus)) {
+      const e = traduireErreurAchats(erreurPg(code), 'noter_appel_fournisseur');
+      assert.equal(e.statut, statut, code);
+      assert.ok(!/pg|secrète|argument|fonction/i.test(e.message), code);
+    }
+  });
+
+  test('N2-08 noter_contacts_groupes(décisions en uuid[]) rend appel_id ; rien d’écrit (double clic du même jour) : { ok } seul ; annuler_contacts_groupes rend { ok }', async () => {
+    const p = monter({ base: base(APPEL) });
+    const r = await appeler(p, 'POST', '/action/noter_contacts_groupes', { entetes: NAV, corps: { decision_ids: [DA, DB] } });
+    assert.equal(r.statut, 200, r.corps);
+    assert.deepEqual(r.json(), { ok: true, appel_id: APPEL });
+    const a = appelDe(p.base, 'noter_contacts_groupes');
+    assert.match(a.sql, /"p_decision_ids" => \$1::uuid\[\]/);
+    assert.deepEqual(a.valeurs, [[DA, DB], 'lea@exemple.fr']);
+    assert.deepEqual((await appeler(monter({ base: base(null) }), 'POST', '/action/noter_contacts_groupes', { entetes: NAV, corps: { decision_ids: [DA] } })).json(), { ok: true });
+    const q = monter({ base: base(null) });
+    const r2 = await appeler(q, 'POST', '/action/annuler_contacts_groupes', { entetes: NAV, corps: { decision_ids: [DA] } });
+    assert.deepEqual([r2.statut, r2.json()], [200, { ok: true }]);
+    assert.deepEqual(appelDe(q.base, 'annuler_contacts_groupes').valeurs, [[DA], 'lea@exemple.fr']);
+    // M1 (relecture) : avec l'appel_id rendu par « message copié », il part à la base (seuls les contacts de cet appel sont annulés) ; un appel_id mal formé est refusé.
+    const q2 = monter({ base: base(null) });
+    const r3 = await appeler(q2, 'POST', '/action/annuler_contacts_groupes', { entetes: NAV, corps: { decision_ids: [DA, DB], appel_id: APPEL } });
+    assert.deepEqual([r3.statut, r3.json()], [200, { ok: true }]);
+    const a3 = appelDe(q2.base, 'annuler_contacts_groupes');
+    assert.match(a3.sql, /"p_appel_id" => \$\d+::uuid/);
+    assert.deepEqual(a3.valeurs, [[DA, DB], APPEL, 'lea@exemple.fr']);
+    assert.equal((await appeler(monter({ base: base(null) }), 'POST', '/action/annuler_contacts_groupes', { entetes: NAV, corps: { decision_ids: [DA], appel_id: 'pas-un-uuid' } })).statut, 400);
+    for (const action of ['noter_contacts_groupes', 'annuler_contacts_groupes']) {
+      for (const corps of [{}, { decision_ids: 'x' }, { decision_ids: ['pas-un-uuid'] }, { decision_ids: [DA], qui: 'pirate@exemple.test' }]) {
+        const m = monter();
+        assert.equal((await appeler(m, 'POST', `/action/${action}`, { entetes: NAV, corps })).statut, 400, `${action} ${JSON.stringify(corps)}`);
+        assert.equal(m.base.ouvertures.n, 0);
+      }
+    }
+    for (const [action, codes] of [['noter_contacts_groupes', { decision_introuvable: 404, decision_changee: 409, pas_a_negocier: 409 }],
+      ['annuler_contacts_groupes', { annulation_impossible: 409, rien_a_annuler: 409, decision_introuvable: 404, decision_changee: 409 }]]) {
+      for (const [code, statut] of Object.entries(codes)) assert.equal(traduireErreurAchats(erreurPg(code), action).statut, statut, `${action} ${code}`);
+    }
+    assert.match(traduireErreurAchats(erreurPg('annulation_impossible'), 'annuler_contacts_groupes').message, /ne peut plus être annulé/);
+  });
+
+  test('N2-13 n8n : refusé 403 (personne_obligatoire) avant la base pour les trois actions, par /action comme par /rpc', async () => {
+    const corps = { noter_appel_fournisseur: APPEL_CORPS, noter_contacts_groupes: { decision_ids: [DA] }, annuler_contacts_groupes: { decision_ids: [DA] } };
+    for (const [action, c] of Object.entries(corps)) {
+      const p = monter({ base: base() });
+      const r = await appeler(p, 'POST', `/action/${action}`, { entetes: N8N, corps: c });
+      assert.deepEqual([r.statut, r.json().code], [403, 'personne_obligatoire'], action);
+      assert.equal(p.base.ouvertures.n, 0);
+      assert.ok(RPC_INTERDITES_N8N.includes(action), action);
+      assert.equal((await appeler(monter(), 'POST', `/rest/v1/rpc/${action}`, { entetes: N8N, corps: {} })).statut, 403, action);
+      assert.ok(FONCTIONS_ACHATSBASE.includes(action), action);
+    }
+  });
+
+  test('N2-12 « refuse » : 409 refus_retire avant la base, avec sa phrase ; « obtenu » passe toujours', async () => {
+    const p = monter({ base: base() });
+    const r = await appeler(p, 'POST', '/action/noter_resultat_decision', { entetes: NAV, corps: { decision_id: DA, resultat: 'refuse', note: 'Le fournisseur ne baisse pas' } });
+    assert.deepEqual([r.statut, r.json().code, r.json().message], [409, 'refus_retire', MESSAGE_REFUS_RETIRE]);
+    assert.equal(p.base.ouvertures.n, 0);
+    assert.match(MESSAGE_REFUS_RETIRE, /Il n’y a plus de refus/);
+  });
+
+  test('N2-15 base SANS 079 : 503 « pas installé » avec sa phrase pour les trois actions, jamais une erreur brute', async () => {
+    const corps = { noter_appel_fournisseur: APPEL_CORPS, noter_contacts_groupes: { decision_ids: [DA] }, annuler_contacts_groupes: { decision_ids: [DA] } };
+    for (const [action, c] of Object.entries(corps)) {
+      const p = monter({ base: base(RENDU, FONCTIONS) });
+      const r = await appeler(p, 'POST', `/action/${action}`, { entetes: NAV, corps: c });
+      assert.deepEqual([r.statut, r.json().code, r.json().message], [503, 'pas_installe', MESSAGE_APPEL_PAS_INSTALLE], action);
+    }
+    assert.equal(MESSAGE_APPEL_PAS_INSTALLE, 'La note d’appel n’est pas encore installée dans la base de cette maison.');
   });
 });

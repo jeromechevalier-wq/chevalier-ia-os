@@ -639,7 +639,7 @@ export function rendreEcran(conteneur, { lire: lireTout = lireDonnees, lireLePoi
     if (statuts === undefined || avoirs === undefined) return lectureStatuts();
     return celluleAvoirListe(avoirArticle(statuts, avoirs, x));
   }
-  /** « 20 jours » ou « ⚠ 37 jours · à relancer », la dernière nouvelle dessous (mêmes mots que la liste des fournisseurs). */
+  /** « 5 jours » ou « ⚠ 9 jours · à relancer » (à partir de 7 jours), la dernière nouvelle dessous (mêmes mots que la liste des fournisseurs). */
   function celluleNouvelles(x) {
     if (statuts === undefined) return lectureStatuts();
     const l = statuts?.get(String(x.article.id)) ?? null;
