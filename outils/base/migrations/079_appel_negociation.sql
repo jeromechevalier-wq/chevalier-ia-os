@@ -194,12 +194,16 @@ end $$;
 -- noter_suivi_decision (la note recopiée). Toutes les lignes du journal écrites portent le même appel_id. Un refus à n'importe quelle étape : rien n'est écrit.
 -- Refus (P0001, detail) : qui_obligatoire, note_trop_longue, prix_invalide, prix_en_double, appel_vide, fournisseur_introuvable, decision_pas_de_ce_fournisseur,
 -- decision_changee, negociation_deja_fermee, aucune_negociation_ouverte.
--- Rend { appel_id, articles: [{ decision_id, ferme, prix, a_relancer_le }] } (a_relancer_le : jour de Paris + 7 pour un article resté ouvert, vide pour un fermé).
+-- Un appel compte TOUJOURS comme une nouvelle (relecture M2, décision du 11/12/2026) : une note identique à la précédente (« Répondeur » deux semaines de suite) écrit quand
+-- même sa ligne de suivi au journal, et le compteur de relance repart.
+-- Rend { appel_id, articles: [{ decision_id, ferme, prix, a_relancer_le }] } ; a_relancer_le, pour un article resté ouvert : jour de Paris + 7 SI l'appel a écrit quelque
+-- chose sur lui (contact ou note) ; sinon la vraie date (dernière nouvelle + 7 : la décision, un contact non annulé ou une note) ; vide pour un article fermé.
 create or replace function public.noter_appel_fournisseur(p_fournisseur_id uuid, p_note text, p_prix jsonb, p_qui text, p_qui_id uuid default null)
 returns jsonb language plpgsql
 set search_path = public, pg_temp as $$
 declare v_note text; v_prix jsonb := coalesce(p_prix, '[]'::jsonb); v_carte jsonb := '{}'::jsonb; v_e jsonb; v_id uuid; v_p numeric;
-  v_ids uuid[]; v_cles uuid[]; v_d record; v_appel uuid := gen_random_uuid(); v_articles jsonb := '[]'::jsonb; v_relance date;
+  v_ids uuid[]; v_cles uuid[]; v_d record; v_appel uuid := gen_random_uuid(); v_articles jsonb := '[]'::jsonb; v_relance date; v_date date;
+  v_dh public.decisions_hausses%rowtype;
 begin
   if char_length(btrim(coalesce(p_qui, ''))) = 0 then
     raise exception 'Appel au fournisseur : l''identité de la personne (qui) est obligatoire' using errcode = 'P0001', detail = 'qui_obligatoire';
@@ -274,9 +278,33 @@ begin
       v_articles := v_articles || jsonb_build_array(jsonb_build_object('decision_id', v_id, 'ferme', true, 'prix', (v_carte ->> v_id::text)::numeric, 'a_relancer_le', null));
     else
       if v_note is not null then
-        perform public.noter_suivi_decision(v_id, v_note, p_qui, p_qui_id);
+        select d.* into v_dh from public.decisions_hausses d where d.id = v_id;
+        if v_dh.note_suivi is not distinct from v_note then
+          -- M2 : la même note qu'avant (noter_suivi_decision n'écrirait rien, c'est son garde-fou du double clic) : un appel est une nouvelle, on l'écrit quand même.
+          perform set_config('app.suivi_hausse', v_id::text, true);
+          update public.decisions_hausses set note_suivi_le = now(), note_suivi_par = btrim(p_qui), note_suivi_par_id = p_qui_id where id = v_id;
+          perform set_config('app.suivi_hausse', '', true);
+          perform public.journaliser_modification('decisions_hausses', v_id, 'modification', p_qui, p_qui_id, to_jsonb(v_dh),
+            jsonb_build_object('raison', 'note de suivi', 'note_longueur', char_length(v_note)));
+          perform set_config('app.journal_negociation_par_fonction', 'oui', true);
+          insert into public.journal_negociation (decision_id, article_fournisseur_id, type, auteur, auteur_id, texte)
+          values (v_id, v_dh.article_fournisseur_id, 'suivi', btrim(p_qui), p_qui_id, v_note);
+          perform set_config('app.journal_negociation_par_fonction', '', true);
+        else
+          perform public.noter_suivi_decision(v_id, v_note, p_qui, p_qui_id);
+        end if;
       end if;
-      v_articles := v_articles || jsonb_build_array(jsonb_build_object('decision_id', v_id, 'ferme', false, 'prix', null, 'a_relancer_le', v_relance));
+      -- M2 : « à relancer le » = aujourd'hui + 7 seulement si l'appel a écrit quelque chose sur cet article ; sinon la vraie date (dernière nouvelle + 7).
+      if exists (select 1 from public.journal_negociation j where j.appel_id = v_appel and j.decision_id = v_id) then
+        v_date := v_relance;
+      else
+        select greatest((d.decide_le at time zone 'Europe/Paris')::date,
+                        (select max((j.ecrit_le at time zone 'Europe/Paris')::date) from public.journal_negociation j
+                          where j.decision_id = d.id and j.type in ('contact', 'suivi')
+                            and not exists (select 1 from public.journal_negociation a where a.annule_id = j.id))) + 7
+          into v_date from public.decisions_hausses d where d.id = v_id;
+      end if;
+      v_articles := v_articles || jsonb_build_array(jsonb_build_object('decision_id', v_id, 'ferme', false, 'prix', null, 'a_relancer_le', v_date));
     end if;
   end loop;
   perform set_config('app.appel_negociation', '', true);
@@ -309,8 +337,11 @@ end $$;
 -- Pour chaque décision : son DERNIER contact non annulé est annulé si (a) il est de la même personne, (b) du même jour de Paris, (c) rien n'a été noté après lui sur cette
 -- décision (ni suivi, ni résultat), et aucun résultat en cours. Effet : une ligne contact_annule (annule_id). S'il ne reste AUCUN contact non annulé, contacte_le,
 -- contacte_par et contacte_par_id sont vidés (la ligne redevient « À négocier ») ; s'il en reste un (c'était une relance), contacte_le garde la date du premier contact.
+-- p_appel_id (facultatif, relecture M1) : celui rendu par noter_contacts_groupes. Donné, seuls les contacts de CET appel sont annulés : une décision dont le contact n'est
+-- pas de cet appel (déjà contactée le matin : « message copié » n'a rien écrit pour elle) est sautée, son contact reste. Aucun contact de cet appel : rien_a_annuler.
 -- Refus : qui_obligatoire, decision_introuvable, decision_changee, rien_a_annuler, annulation_impossible. Le journal reste en ajout seul.
-create or replace function public.annuler_contacts_groupes(p_decision_ids uuid[], p_qui text, p_qui_id uuid default null)
+drop function if exists public.annuler_contacts_groupes(uuid[], text, uuid);   -- la signature sans p_appel_id (jamais installée ; jamais deux versions côte à côte)
+create or replace function public.annuler_contacts_groupes(p_decision_ids uuid[], p_qui text, p_appel_id uuid default null, p_qui_id uuid default null)
 returns void language plpgsql
 set search_path = public, pg_temp as $$
 declare v_id uuid; v_d public.decisions_hausses%rowtype; v_c public.journal_negociation%rowtype; v_n int := 0;
@@ -319,7 +350,6 @@ begin
     raise exception 'Annuler un contact : l''identité de la personne (qui) est obligatoire' using errcode = 'P0001', detail = 'qui_obligatoire';
   end if;
   for v_id in select distinct x from unnest(coalesce(p_decision_ids, '{}')) x where x is not null order by x loop
-    v_n := v_n + 1;
     perform pg_advisory_xact_lock(hashtextextended('resultat:' || public.espace_obligatoire() || ':' || v_id::text, 0));
     select d.* into v_d from public.decisions_hausses d where d.id = v_id for update;
     if not found then
@@ -331,6 +361,10 @@ begin
     select j.* into v_c from public.journal_negociation j
      where j.decision_id = v_id and j.type = 'contact' and not exists (select 1 from public.journal_negociation a where a.annule_id = j.id)
      order by j.ecrit_le desc, j.id desc limit 1;
+    if p_appel_id is not null and (not found or v_c.appel_id is distinct from p_appel_id) then
+      continue;   -- M1 : son dernier contact n'est pas de cet appel : on n'y touche pas
+    end if;
+    v_n := v_n + 1;
     if not found or v_d.decision <> 'a_negocier' then
       raise exception 'Aucun contact à annuler' using errcode = 'P0001', detail = 'rien_a_annuler';
     end if;
@@ -386,7 +420,7 @@ begin
   execute 'grant execute on function public.decisions_hausses_garde() to porte, robot_reflets, indicateurs';
   -- Les gestes d'une personne : par la porte SEULEMENT, jamais n8n, ni le Pilotage, ni les robots du Courrier.
   foreach f in array array['noter_contact_decision(uuid, text, uuid)', 'noter_appel_fournisseur(uuid, text, jsonb, text, uuid)',
-                           'noter_contacts_groupes(uuid[], text, uuid)', 'annuler_contacts_groupes(uuid[], text, uuid)'] loop
+                           'noter_contacts_groupes(uuid[], text, uuid)', 'annuler_contacts_groupes(uuid[], text, uuid, uuid)'] loop
     execute format('revoke all on function public.%s from public, indicateurs, robot_reflets', f);
     foreach r in array array['robot_lecture', 'robot_courrier'] loop
       if exists (select 1 from pg_roles where rolname = r) then

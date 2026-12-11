@@ -1785,7 +1785,7 @@ try {
     await propre();
   });
   // ———————————————— 079 (N2) : noter un appel pour tout un fournisseur, « message copié », « Annuler » un contact, par la vraie porte (écran).
-  await verifier('N2-P1 écran : un appel (note + un prix PLUS CHER que le prix d’avant) ferme l’article au prix donné et note la note sur l’autre ; même appel_id dans le journal ; « message copié » puis « Annuler » le même jour', async () => {
+  await verifier('N2-P1 écran : un appel (note + un prix PLUS CHER que le prix d’avant) ferme l’article au prix donné et note la note sur l’autre ; même appel_id dans le journal ; « message copié » puis « Annuler » le même jour (avec l’appel_id : les autres articles sont sautés)', async () => {
     const nouvelle = (ref) => {
       const x = psql('plan', ['-t', '-A', '-f', AIDES, '-c', "select set_config('app.par_ou', 'ecran', false)", '-c', "select pg_temp.entrer('esp-a', 'lea@exemple.fr')",
         '-c', `select public.article_pour_ligne('${i6.four}', '${ref}', 'Article essai ${ref}', 'sac', null, null, 'lea@exemple.fr', null)`]);
@@ -1818,8 +1818,11 @@ try {
     const c = await appel('POST', '/action/noter_contacts_groupes', NAV('lea'), { decision_ids: [dz] });
     assert.equal(c.statut, 200, JSON.stringify(c.json));
     assert.match(c.json.appel_id, /^[0-9a-f-]{36}$/);
-    const a = await appel('POST', '/action/annuler_contacts_groupes', NAV('lea'), { decision_ids: [dz] });
+    // M1 (relecture) : « Annuler » avec l'appel_id de « message copié » et Y dans la liste : Y (contacté par l'appel d'avant) est sauté, seul Z est annulé.
+    const a = await appel('POST', '/action/annuler_contacts_groupes', NAV('lea'), { decision_ids: [dz, dy], appel_id: c.json.appel_id });
     assert.deepEqual([a.statut, a.json], [200, { ok: true }], JSON.stringify(a.json));
+    assert.equal(admin(`select etat || '|' || (contacte_le is not null)::text from public.v_discussions where decision_id = '${dy}'`), 'en_discussion|true');
+    assert.equal(admin(`select count(*) from public.journal_negociation where decision_id = '${dy}' and type = 'contact_annule'`), '0');
     assert.equal(admin(`select etat || '|' || (contacte_le is null)::text from public.v_discussions where decision_id = '${dz}'`), 'a_negocier|true');
     assert.equal(admin(`select string_agg(type, ',' order by ecrit_le, type) from public.journal_negociation where decision_id = '${dz}'`), 'contact,contact_annule');
     const v = await appel('GET', `/rest/v1/v_journal_negociation?select=type,appel_id,annule&decision_id=eq.${dz}&order=ecrit_le`, NAV('lea'));

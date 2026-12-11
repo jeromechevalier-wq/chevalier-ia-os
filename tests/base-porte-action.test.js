@@ -2026,7 +2026,7 @@ describe('079 (N2) : noter un appel, « message copié », « Annuler » un cont
   const FONCTIONS_079 = [...FONCTIONS,
     { nom: 'noter_appel_fournisseur', ensemble: false, composite: false, vide: false, noms: ['p_fournisseur_id', 'p_note', 'p_prix', 'p_qui', 'p_qui_id'], modes: [], types: ['uuid', 'text', 'jsonb', 'text', 'uuid'] },
     { nom: 'noter_contacts_groupes', ensemble: false, composite: false, vide: false, noms: ['p_decision_ids', 'p_qui', 'p_qui_id'], modes: [], types: ['uuid[]', 'text', 'uuid'] },
-    { nom: 'annuler_contacts_groupes', ensemble: false, composite: false, vide: true, noms: ['p_decision_ids', 'p_qui', 'p_qui_id'], modes: [], types: ['uuid[]', 'text', 'uuid'] },
+    { nom: 'annuler_contacts_groupes', ensemble: false, composite: false, vide: true, noms: ['p_decision_ids', 'p_qui', 'p_appel_id', 'p_qui_id'], modes: [], types: ['uuid[]', 'text', 'uuid', 'uuid'] },
   ];
   const RENDU = { appel_id: APPEL, articles: [{ decision_id: DA, ferme: true, prix: 102, a_relancer_le: null }, { decision_id: DB, ferme: false, prix: null, a_relancer_le: '2026-12-18' }] };
   const base = (rendu = RENDU, fonctions = FONCTIONS_079) => fausseBase((sql) => (/ as valeur$/.test(sql) ? { rows: [{ valeur: rendu }] } : { rows: [] }), fonctions);
@@ -2096,6 +2096,14 @@ describe('079 (N2) : noter un appel, « message copié », « Annuler » un cont
     const r2 = await appeler(q, 'POST', '/action/annuler_contacts_groupes', { entetes: NAV, corps: { decision_ids: [DA] } });
     assert.deepEqual([r2.statut, r2.json()], [200, { ok: true }]);
     assert.deepEqual(appelDe(q.base, 'annuler_contacts_groupes').valeurs, [[DA], 'lea@exemple.fr']);
+    // M1 (relecture) : avec l'appel_id rendu par « message copié », il part à la base (seuls les contacts de cet appel sont annulés) ; un appel_id mal formé est refusé.
+    const q2 = monter({ base: base(null) });
+    const r3 = await appeler(q2, 'POST', '/action/annuler_contacts_groupes', { entetes: NAV, corps: { decision_ids: [DA, DB], appel_id: APPEL } });
+    assert.deepEqual([r3.statut, r3.json()], [200, { ok: true }]);
+    const a3 = appelDe(q2.base, 'annuler_contacts_groupes');
+    assert.match(a3.sql, /"p_appel_id" => \$\d+::uuid/);
+    assert.deepEqual(a3.valeurs, [[DA, DB], APPEL, 'lea@exemple.fr']);
+    assert.equal((await appeler(monter({ base: base(null) }), 'POST', '/action/annuler_contacts_groupes', { entetes: NAV, corps: { decision_ids: [DA], appel_id: 'pas-un-uuid' } })).statut, 400);
     for (const action of ['noter_contacts_groupes', 'annuler_contacts_groupes']) {
       for (const corps of [{}, { decision_ids: 'x' }, { decision_ids: ['pas-un-uuid'] }, { decision_ids: [DA], qui: 'pirate@exemple.test' }]) {
         const m = monter();

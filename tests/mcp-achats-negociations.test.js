@@ -320,7 +320,7 @@ describe('079 (N2) : noter un appel et annuler un contact par l’assistant ; pl
   const FOU = id(701), APPEL = id(951);
   const FONCTIONS_079 = [...FONCTIONS,
     { nom: 'noter_appel_fournisseur', ensemble: false, composite: false, vide: false, noms: ['p_fournisseur_id', 'p_note', 'p_prix', 'p_qui', 'p_qui_id'], modes: [], types: ['uuid', 'text', 'jsonb', 'text', 'uuid'] },
-    { nom: 'annuler_contacts_groupes', ensemble: false, composite: false, vide: true, noms: ['p_decision_ids', 'p_qui', 'p_qui_id'], modes: [], types: ['uuid[]', 'text', 'uuid'] },
+    { nom: 'annuler_contacts_groupes', ensemble: false, composite: false, vide: true, noms: ['p_decision_ids', 'p_qui', 'p_appel_id', 'p_qui_id'], modes: [], types: ['uuid[]', 'text', 'uuid', 'uuid'] },
   ];
   /** Une base avec 079 : chaque appel à `nom` est noté et rend `rendu`. */
   const baseAvec = (nom, rendu, fonctions = FONCTIONS_079) => {

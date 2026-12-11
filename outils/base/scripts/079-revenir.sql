@@ -118,6 +118,7 @@ end $$;
 -- ------------------------------------------------------------------ 2. Les fonctions nouvelles
 drop function if exists public.noter_appel_fournisseur(uuid, text, jsonb, text, uuid);
 drop function if exists public.noter_contacts_groupes(uuid[], text, uuid);
+drop function if exists public.annuler_contacts_groupes(uuid[], text, uuid, uuid);
 drop function if exists public.annuler_contacts_groupes(uuid[], text, uuid);
 
 -- ------------------------------------------------------------------ 3. La vue de 063

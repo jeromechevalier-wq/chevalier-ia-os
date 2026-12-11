@@ -9,7 +9,9 @@
 --   N2-07 : tout ou rien : un prix refusé sur le second article n'écrit rien sur le premier ;
 --   N2-08 : noter_contacts_groupes : 3 articles, le même appel_id, rendu ; double clic : rien, vide rendu ;
 --   N2-09 : contact puis « Annuler » le même jour : plus contactée, de nouveau possible ; une relance annulée garde la date du premier contact ;
---   N2-10 : « Annuler » refusé après une note, un autre jour, ou par une autre personne ; le journal garde le contact ET la ligne contact_annule ; rien n'est modifié.
+--   N2-10 : « Annuler » refusé après une note, un autre jour, ou par une autre personne ; le journal garde le contact ET la ligne contact_annule ; rien n'est modifié ;
+--   M1 (relecture) : « Annuler » avec l'appel_id ne touche que les contacts de CET appel (scénario A : le contact du matin reste ; scénario B : rien de cet appel → rien_a_annuler) ;
+--   M2 (relecture) : un appel avec la même note qu'avant écrit quand même sa ligne ; a_relancer_le = aujourd'hui + 7 seulement si l'appel a écrit sur l'article, sinon la vraie date.
 \ir aides.inc
 set lock_timeout = '20s';
 set statement_timeout = '180s';
@@ -63,6 +65,8 @@ end $$;
 -- ------------------------------------------------------------------ N2-01 : rejeu et droits
 create temp table droits_avant as select pg_temp.droits() as d;
 grant select on droits_avant to public;
+-- Mineur 5 (relecture) : 007 rejouée redonne des droits à tout le monde ; 079 rejouée ensuite les reprend (REGLES.md : « après un rejeu de 007, rejouer 079 »).
+\ir ../migrations/007_droits_et_registre.sql
 \ir ../migrations/079_appel_negociation.sql
 \ir ../migrations/079_appel_negociation.sql
 do $$
@@ -70,7 +74,7 @@ declare f text; r text;
 begin
   perform pg_temp.egal(pg_temp.droits(), (select d from droits_avant), 'N2-01 : les droits des fonctions sont les mêmes après le rejeu');
   foreach f in array array['noter_contact_decision(uuid, text, uuid)', 'noter_appel_fournisseur(uuid, text, jsonb, text, uuid)',
-                           'noter_contacts_groupes(uuid[], text, uuid)', 'annuler_contacts_groupes(uuid[], text, uuid)'] loop
+                           'noter_contacts_groupes(uuid[], text, uuid)', 'annuler_contacts_groupes(uuid[], text, uuid, uuid)'] loop
     perform pg_temp.egal(has_function_privilege('porte', 'public.' || f, 'execute'), true, 'N2-01 : porte lance ' || f);
     foreach r in array array['robot_reflets', 'indicateurs', 'robot_lecture', 'robot_courrier'] loop
       perform pg_temp.egal(has_function_privilege(r, 'public.' || f, 'execute'), false, 'N2-01 : ' || r || ' ne lance pas ' || f);
@@ -311,6 +315,91 @@ do $$ begin
   perform pg_temp.egal(pg_temp.nb('H', 'contact_annule'), 0, 'N2-10 : aucune annulation écrite');
 end $$;
 
+-- ------------------------------------------------------------------ M1 : « Annuler » avec l'appel_id ne touche que les contacts de cet appel
+create temp table four_m as select a.entreprise_id as fournisseur_id
+  from public.creer_agence_et_fournisseur(pg_temp.siren('7900013') || '00012', null, 'Fournisseur M', 'Agence M', 'Ville M', 'alice@exemple.test') a;
+grant select on four_m to public;
+select pg_temp.entrer('espace-a', 'alice@exemple.test');
+do $$
+declare v_f uuid := (select fournisseur_id from four_m); v_appel uuid; v_appel2 uuid;
+begin
+  perform pg_temp.decision('X', pg_temp.article('X', v_f));
+  perform pg_temp.decision('Y', pg_temp.article('Y', v_f));
+  perform pg_temp.decision('Z', pg_temp.article('Z', v_f));
+  -- Scénario A : X contacté le matin, puis « message copié » pour X et Y : seul Y reçoit un contact sous l'appel ; « Annuler » avec l'appel : Y annulé, X garde son contact.
+  perform public.noter_contact_decision(pg_temp.id('X'), 'alice@exemple.test');
+  v_appel := public.noter_contacts_groupes(array[pg_temp.id('X'), pg_temp.id('Y')], 'alice@exemple.test');
+  perform pg_temp.egal((select count(*)::int from public.journal_negociation j where j.appel_id = v_appel), 1, 'M1 : l''appel n''a écrit que le contact de Y');
+  perform public.annuler_contacts_groupes(array[pg_temp.id('X'), pg_temp.id('Y')], 'alice@exemple.test', p_appel_id => v_appel);
+  perform pg_temp.egal(pg_temp.contacte('Y'), false, 'M1 scénario A : Y (contacté par cet appel) n''est plus contacté');
+  perform pg_temp.egal(pg_temp.contacte('X'), true, 'M1 scénario A : X garde son contact du matin');
+  perform pg_temp.egal(pg_temp.nb('X', 'contact_annule'), 0, 'M1 scénario A : aucune annulation écrite pour X');
+  perform pg_temp.egal(pg_temp.nb('Y', 'contact_annule'), 1, 'M1 scénario A : une annulation pour Y');
+  -- Scénario B : plus aucun contact de cet appel dans la liste : rien_a_annuler, rien ne change.
+  perform pg_temp.doit_echouer(format('select public.annuler_contacts_groupes(array[%L, %L]::uuid[], %L, %L::uuid)', pg_temp.id('X'), pg_temp.id('Y'), 'alice@exemple.test', v_appel),
+    'rien_a_annuler');
+  perform pg_temp.doit_echouer(format('select public.annuler_contacts_groupes(array[%L]::uuid[], %L, %L::uuid)', pg_temp.id('X'), 'alice@exemple.test', gen_random_uuid()), 'rien_a_annuler');
+  perform pg_temp.egal(pg_temp.contacte('X'), true, 'M1 scénario B : X toujours contacté');
+  perform pg_temp.egal(pg_temp.nb('X', 'contact_annule'), 0, 'M1 scénario B : toujours aucune annulation pour X');
+  -- Les autres règles restent : un contact de l'appel suivi d'une note ne s'annule plus.
+  v_appel2 := public.noter_contacts_groupes(array[pg_temp.id('Z')], 'alice@exemple.test');
+  perform public.noter_suivi_decision(pg_temp.id('Z'), 'il rappelle', 'alice@exemple.test');
+  perform pg_temp.doit_echouer(format('select public.annuler_contacts_groupes(array[%L]::uuid[], %L, %L::uuid)', pg_temp.id('Z'), 'alice@exemple.test', v_appel2),
+    'annulation_impossible');
+end $$;
+
+-- ------------------------------------------------------------------ M2 : un appel est toujours une nouvelle ; la vraie date de relance
+create temp table four_n as select a.entreprise_id as fournisseur_id
+  from public.creer_agence_et_fournisseur(pg_temp.siren('7900015') || '00012', null, 'Fournisseur N', 'Agence N', 'Ville N', 'alice@exemple.test') a;
+grant select on four_n to public;
+select pg_temp.entrer('espace-a', 'alice@exemple.test');
+do $$
+declare v_f uuid := (select fournisseur_id from four_n); v_r jsonb; v_x jsonb;
+begin
+  perform pg_temp.decision('S', pg_temp.article('S', v_f));
+  perform public.noter_appel_fournisseur(v_f, 'Répondeur', null, 'alice@exemple.test');
+  v_r := public.noter_appel_fournisseur(v_f, '  Répondeur ', null, 'alice@exemple.test');
+  perform pg_temp.egal(pg_temp.nb('S', 'suivi'), 2, 'M2 : la même note deux fois : deux lignes de suivi');
+  perform pg_temp.egal((select count(*)::int from public.journal_negociation j where j.appel_id = (v_r ->> 'appel_id')::uuid and j.type = 'suivi'), 1,
+    'M2 : la ligne du second appel porte son appel_id');
+  perform pg_temp.egal((select d.note_suivi from public.decisions_hausses d where d.id = pg_temp.id('S')), 'Répondeur'::text, 'M2 : la note reste la même');
+  select x into v_x from jsonb_array_elements(v_r -> 'articles') x where (x ->> 'decision_id')::uuid = pg_temp.id('S');
+  perform pg_temp.egal((v_x ->> 'a_relancer_le')::date, (now() at time zone 'Europe/Paris')::date + 7, 'M2 : le compteur repart (aujourd''hui + 7)');
+end $$;
+-- P : décision d'il y a 12 jours, contactée il y a 10 jours (écrites en direct par le compte propriétaire, déclencheurs coupés le temps de vieillir la date).
+do $$ begin
+  perform pg_temp.decision('P', pg_temp.article('P', (select fournisseur_id from four_n)), 10);
+  perform pg_temp.decision('Q', pg_temp.article('Q', (select fournisseur_id from four_n)));
+end $$;
+reset role;
+select pg_temp.entrer('espace-a', 'alice@exemple.test');
+alter table public.decisions_hausses disable trigger user;
+update public.decisions_hausses set decide_le = now() - interval '12 days' where id = pg_temp.id('P');
+alter table public.decisions_hausses enable trigger user;
+do $$ begin
+  perform set_config('app.journal_negociation_reprise', 'oui', true);
+  insert into public.journal_negociation (decision_id, article_fournisseur_id, type, auteur, ecrit_le)
+  select d.id, d.article_fournisseur_id, 'contact', 'premier@exemple.test', d.contacte_le from public.decisions_hausses d where d.id = pg_temp.id('P');
+  perform set_config('app.journal_negociation_reprise', '', true);
+end $$;
+set role porte;
+select pg_temp.entrer('espace-a', 'alice@exemple.test');
+do $$
+declare v_r jsonb; v_x jsonb;
+begin
+  -- Un appel avec un prix pour Q seulement, sans note : rien n'est écrit sur P (déjà contacté) : sa vraie date (contact d'il y a 10 jours + 7), pas aujourd'hui + 7.
+  v_r := public.noter_appel_fournisseur((select fournisseur_id from four_n), null, jsonb_build_array(pg_temp.prix('Q', 95)), 'alice@exemple.test');
+  select x into v_x from jsonb_array_elements(v_r -> 'articles') x where (x ->> 'decision_id')::uuid = pg_temp.id('P');
+  perform pg_temp.egal((select count(*)::int from public.journal_negociation j where j.appel_id = (v_r ->> 'appel_id')::uuid and j.decision_id = pg_temp.id('P')), 0,
+    'M2 : rien d''écrit sur P');
+  perform pg_temp.egal((v_x ->> 'a_relancer_le')::date, ((select d.contacte_le from public.decisions_hausses d where d.id = pg_temp.id('P')) at time zone 'Europe/Paris')::date + 7,
+    'M2 : P garde sa vraie date de relance (dernière nouvelle + 7)');
+  perform pg_temp.egal((v_x ->> 'a_relancer_le')::date < (now() at time zone 'Europe/Paris')::date, true, 'M2 : P est déjà à relancer');
+  -- S (même fournisseur, rien d'écrit non plus par cet appel) : sa dernière note d'aujourd'hui + 7.
+  select x into v_x from jsonb_array_elements(v_r -> 'articles') x where (x ->> 'decision_id')::uuid = pg_temp.id('S');
+  perform pg_temp.egal((v_x ->> 'a_relancer_le')::date, (now() at time zone 'Europe/Paris')::date + 7, 'M2 : S, noté aujourd''hui : aujourd''hui + 7');
+end $$;
+
 -- ------------------------------------------------------------------ Isolement : un espace ne note pas l'appel d'un autre
 select pg_temp.entrer('espace-b', 'bob@exemple.test');
 do $$ begin
@@ -324,13 +413,13 @@ reset role;
 \ir ../scripts/079-revenir.sql
 do $$ begin
   perform pg_temp.egal(to_regprocedure('public.noter_appel_fournisseur(uuid, text, jsonb, text, uuid)') is null, true, '079-revenir retire noter_appel_fournisseur');
-  perform pg_temp.egal(to_regprocedure('public.annuler_contacts_groupes(uuid[], text, uuid)') is null, true, '079-revenir retire annuler_contacts_groupes');
+  perform pg_temp.egal(to_regprocedure('public.annuler_contacts_groupes(uuid[], text, uuid, uuid)') is null, true, '079-revenir retire annuler_contacts_groupes');
   perform pg_temp.egal((select count(*)::int from pg_attribute a where a.attrelid = 'public.v_journal_negociation'::regclass and a.attname = 'appel_id'), 0, '079-revenir : la vue de 063');
   perform pg_temp.egal(has_table_privilege('porte', 'public.v_journal_negociation', 'select'), true, '079-revenir : la porte lit toujours la vue');
 end $$;
 select pg_temp.entrer('espace-a', 'alice@exemple.test');
 do $$ begin
-  perform pg_temp.egal((select count(*)::int from public.journal_negociation j where j.type = 'contact_annule'), 3, '079-revenir garde les lignes du journal');
+  perform pg_temp.egal((select count(*)::int from public.journal_negociation j where j.type = 'contact_annule'), 4, '079-revenir garde les lignes du journal');
 end $$;
 \ir ../migrations/079_appel_negociation.sql
 do $$ begin

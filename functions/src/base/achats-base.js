@@ -502,11 +502,12 @@ const DEFINITIONS = Object.freeze({
     cles: Object.freeze({ decision_ids: 'uuids' }),
     args: (d) => ({ p_decision_ids: d.decision_ids }),
   }),
-  // 079 : « Annuler » le dernier contact (même personne, même jour, rien noté depuis), pour tous les articles donnés, tout ou rien. Rien de rendu.
+  // 079 : « Annuler » le dernier contact (même personne, même jour, rien noté depuis), pour les articles donnés. Rien de rendu. Avec `appel_id` (celui rendu par
+  // noter_contacts_groupes, relecture M1) : seuls les contacts de CET appel sont annulés, les autres articles sont sautés (le contact du matin reste) ; sans lui : tout ou rien.
   annuler_contacts_groupes: Object.freeze({
     fonction: 'annuler_contacts_groupes', personne: true, pasInstalle: MESSAGE_APPEL_PAS_INSTALLE,
-    cles: Object.freeze({ decision_ids: 'uuids' }),
-    args: (d) => ({ p_decision_ids: d.decision_ids }),
+    cles: Object.freeze({ decision_ids: 'uuids', appel_id: 'uuid?' }),
+    args: (d) => ({ p_decision_ids: d.decision_ids, ...(d.appel_id ? { p_appel_id: d.appel_id } : {}) }),
   }),
 });
 /** 044 : les périodes possibles des Achats, en mois (liste fermée de la base, liste_periodes_mois()). */
@@ -681,7 +682,7 @@ const DETAILS_PAR_ACTION = Object.freeze({
     decision_introuvable: [404, 'Cette négociation n’existe pas (ou plus) : recharge la page.'],
     decision_changee: [409, 'La décision a changé depuis l’affichage (une nouvelle décision a été prise) : recharge la page.'],
     pas_a_negocier: [409, 'Cette hausse n’est pas « À négocier » : il n’y a pas de résultat à noter.'],
-    resultat_inconnu: [400, 'Résultat inconnu : un prix convenu (obtenu) ou le refus du fournisseur (refuse).'],
+    resultat_inconnu: [400, 'Résultat inconnu : on note le prix convenu avec le fournisseur.'],
     prix_manquant: [400, 'Donne le prix convenu (plus grand que 0).'],
     // Ces deux refus ne viennent que d'une base SANS 052 (depuis 052, l'écran avertit, il ne bloque pas) : leurs phrases restent, avec les mots de l'écran d'aujourd'hui.
     prix_pas_plus_bas: [409, 'Le prix convenu doit être plus bas que le prix de la décision : sinon, choisis « Le fournisseur refuse ».'],
@@ -753,7 +754,7 @@ const DETAILS_PAR_ACTION = Object.freeze({
   annuler_contacts_groupes: Object.freeze({
     qui_obligatoire: [403, MESSAGE_PERSONNE],
     annulation_impossible: [409, 'Ce contact ne peut plus être annulé : une note ou un prix a été noté depuis, ou il date d’un autre jour.'],
-    rien_a_annuler: [409, 'Il n’y a pas de contact à annuler : recharge la page.'],
+    rien_a_annuler: [409, 'Il n’y a pas de contact à annuler (déjà annulé, ou noté par un autre geste) : recharge la page.'],
     decision_introuvable: [404, 'Une des lignes à négocier n’existe pas (ou plus) : recharge la page.'],
     decision_changee: [409, 'Le prix de référence d’un des articles a changé depuis l’affichage (la ligne a été remplacée) : recharge la page.'],
     decision_figee: [409, 'L’annulation n’a pas pu être enregistrée : la base n’est pas à jour.'],
