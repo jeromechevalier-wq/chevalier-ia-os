@@ -286,10 +286,10 @@ function adresseHttps(brute) {
  */
 export function creerAssistantAchats({
   lireConfiguration, ouvrirConnexion, estCompteAutorise, lireConnexion, lireAdresseN8n, lireIdentite = async () => ({}), reseau = (...a) => globalThis.fetch(...a), maintenant = Date.now, journal = () => {},
-  delaiDecisionMs = DELAI_DECISION_MS, delaiAjoutMs = DELAI_MS, stockage = null, lireSecret = null,
+  delaiDecisionMs = DELAI_DECISION_MS, delaiAjoutMs = DELAI_MS, stockage = null, lireSecret = null, lireLimiteJour = null,
 }) {
   /** L'ajout direct par notre code (07/12/2026) : il dit lui-même si l'espace garde n8n. Sans `stockage` ni `lireSecret` : toujours n8n. */
-  const ajoutDirect = creerServiceAjout({ lireConfiguration, ouvrirConnexion, stockage, lireSecret, maintenant, journal: (e) => journal({ action: e.action, statut: e.statut, code: e.code }) });
+  const ajoutDirect = creerServiceAjout({ lireConfiguration, ouvrirConnexion, stockage, lireSecret, maintenant, lireLimiteJour, journal: (e) => journal({ action: e.action, statut: e.statut, code: e.code }) });
   const acces = creerAccesBase({ ouvrirConnexion, maintenant });
   /** Service des Achats (PR A6) : mêmes injections que l'assistant ; il revérifie le compte autorisé (fermé par défaut) avant d'ouvrir la base. */
   const achatsBase = creerServiceAchatsBase({ lireConfiguration, ouvrirConnexion, estCompteAutorise, maintenant, journal: (e) => journal({ action: e.action, statut: e.statut, code: e.code }) });

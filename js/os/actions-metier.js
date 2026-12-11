@@ -216,6 +216,12 @@ export function creerActions({ lireConnexion, demanderTicket, fetchImpl, modeEmu
     }
   }
 
-  return { appelerWebhook, appelerActionMetier, validerFacture, demanderSuggestions, ajouterFacture, deposerFacture };
+  /** Pourquoi des factures attendent leur lecture : { limite, limite_atteinte, en_attente }, ou null (base Supabase, porte plus ancienne ou de test, panne : l'écran ne change pas). */
+  async function etatLecture() {
+    if (typeof action !== 'function' || estConnexionSupabase(lireConnexion())) return null;
+    try { return await parLaPorte('achats_lancer_lecture_courrier', { etat: true }); } catch { return null; }
+  }
+
+  return { appelerWebhook, appelerActionMetier, validerFacture, demanderSuggestions, ajouterFacture, deposerFacture, etatLecture };
 }
 

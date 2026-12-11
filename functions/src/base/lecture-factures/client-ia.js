@@ -63,14 +63,14 @@ export function creerClientIA({ cle, fetchImpl = globalThis.fetch, url = URL_OPE
     },
     /**
      * Le contrôle d'avant lecture : un appel minuscule (quelques jetons). Rend { refus: statut ou null, appel: la réponse ou null }.
-     * Seul un refus de configuration compte ; une panne passagère (délai, 429, 5xx) laisse la lecture continuer.
+     * Seuls un refus de configuration et « trop de demandes » (429) comptent ; une panne passagère (délai, 5xx) laisse la lecture continuer.
      */
     async sonder({ modele, delaiMs: delaiAppel }) {
       try {
         const appel = await api.completer({ modele, messages: [{ role: 'user', content: 'Réponds « ok ».' }], delaiMs: delaiAppel, extra: { max_tokens: 16, reasoning: { effort: 'none' }, temperature: undefined } });
         return { refus: null, appel };
       } catch (e) {
-        return { refus: STATUTS_REFUS.includes(e?.statut) ? e.statut : null, appel: null };
+        return { refus: STATUTS_REFUS.includes(e?.statut) || e?.statut === 429 ? e.statut : null, appel: null };
       }
     },
   };
