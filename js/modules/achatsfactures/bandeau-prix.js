@@ -28,7 +28,7 @@ function cadreLettre(x, lettre) {
  * `lettres` : Map fournisseur → { lettre, depense } ; `moi` : l'adresse de la personne connectée ; `occupe` : une écriture est en cours (boutons éteints) ; `erreur` : la phrase d'un refus de
  * la porte ; `gestes` : { aNegocier(alarme), accepter(alarme), noterResultat(bandeau) }. Rend un élément, ou null s'il n'y a rien à montrer.
  */
-export function dessinerBandeauxPrix({ prix, enCours = false, factureId = '', statut, lettres = new Map(), moi = '', occupe = false, erreur = '', gestes }) {
+export function dessinerBandeauxPrix({ prix, enCours = false, factureId = '', fournisseurFacture = '', statut, lettres = new Map(), moi = '', occupe = false, erreur = '', gestes }) {
   if (!prix && enCours) {
     feuilleCommune();
     return h('div', { class: 'ct-bandeaux ct-controle-en-cours', role: 'status', dataset: { role: 'controle-prix-en-cours' } },
@@ -45,7 +45,7 @@ export function dessinerBandeauxPrix({ prix, enCours = false, factureId = '', st
     nomIcone ? icone(nomIcone, { taille: 16 }) : null, libelle);
   const lienBouton = (libelle, action, surClic, article) => h('button', { type: 'button', class: 'ct-lien', disabled: occupe, dataset: { action, article }, onclick: surClic }, libelle);
   // N5 : « Fiche du fournisseur » (l'ancien « Voir dans les négociations » menait à l'écran retiré) ; sans fournisseur relié : « – ⓘ » qui dit pourquoi (la ligne ne disparaît pas).
-  const lienNegociations = (fournisseurId) => (fournisseurId ? h('a', { class: 'ct-lien', href: lien(adresseFournisseur(fournisseurId)), dataset: { action: 'fiche-fournisseur' } }, TEXTES.ficheFournisseur)
+  const lienNegociations = (fournisseurId) => ((fournisseurId || fournisseurFacture) ? h('a', { class: 'ct-lien', href: lien(adresseFournisseur(fournisseurId || fournisseurFacture)), dataset: { action: 'fiche-fournisseur' } }, TEXTES.ficheFournisseur)
     : h('span', { class: 'aide', dataset: { role: 'fiche-absente' } }, `${TEXTES.ficheFournisseur} : `, valeurManquante('Le fournisseur de cet article n’a pas de fiche reliée.', TEXTES.ficheFournisseur)));
   const pastille = (d, unite = '') => { const p = pastilleEtat(d, moi, factureId, { unite }); return [h('span', { class: `ct-pastille ct-pastille-${p.classe}`, dataset: { role: 'pastille-negociation', etat: p.etat } }, p.libelle),
     p.detail ? h('span', { class: 'ct-pastille-detail', dataset: { role: 'detail-negociation' } }, p.detail) : null]; };

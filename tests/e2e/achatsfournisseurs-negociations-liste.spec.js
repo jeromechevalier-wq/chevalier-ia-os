@@ -260,7 +260,7 @@ test('N8-adresses : les adresses d’avant gardent leur sens ; la fiche sous « 
     await expect(page, route).toHaveURL(new RegExp(`#/${attendue}$`));
   }
   // N5-02 : les adresses de l'ancien écran « Négociations » ouvrent la liste des négociations (jamais une page vide).
-  for (const ancienne of ['tableauachats/negociations', 'tableauachats/negociations/en-cours', 'tableauachats/negociations/toutes', 'tableauachats/negociations/a-traiter']) {
+  for (const ancienne of ['tableauachats/negociations', 'tableauachats/negociations/en-cours', 'tableauachats/negociations/toutes', 'tableauachats/negociations/a-traiter', 'tableauachats/negociations/dev', 'tableauachats/negociations/dev/toutes']) {
     await page.evaluate((r) => { location.hash = `#/${r}`; }, ancienne);
     await expect(page, ancienne).toHaveURL(/#\/achatsfournisseurs\/liste\/negociations$/);
     await expect(page.locator('.page-fournisseurs'), ancienne).toBeVisible();

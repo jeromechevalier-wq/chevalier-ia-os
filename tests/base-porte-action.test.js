@@ -1596,7 +1596,7 @@ describe('048 : noter le résultat d’une négociation par la porte (écran, as
 
   test('NG-P4 bis prix_pas_plus_bas et date_fin_passee (refus d’une base sans 052) : une phrase en français simple, avec les mots de l’écran, jamais le code brut', () => {
     const phrases = {
-      prix_pas_plus_bas: 'Le prix convenu doit être plus bas que le prix de la décision : sinon, choisis « Le fournisseur refuse ».',
+      prix_pas_plus_bas: 'Le prix convenu doit être plus bas que le prix de la décision : sinon, choisis « Terminé sans nouveau prix ».',
       date_fin_passee: 'La date de fin est déjà passée : choisis une date à venir, ou laisse-la vide.',
     };
     for (const [code, phrase] of Object.entries(phrases)) {

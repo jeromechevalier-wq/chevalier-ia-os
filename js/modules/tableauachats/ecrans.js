@@ -1,8 +1,8 @@
 // Module Achats « Tableau de bord 2 » : tout ce qui DESSINE (étape 4B du temps de chargement, 05/12/2026). Chargé à l'ouverture d'un écran du module ou de ses réglages :
 // index.js (léger) le fait venir par js/os/ecrans-differes.js. Six onglets de graphiques et de tableaux LUS dans la base de l'espace (lecture seule, rien n'est écrit), et « Négociations ».
 // Routes : tableauachats/tableau[/hausses…], tableauachats/negociations[…]. Réglages : une section « Sauvegarde » (export des factures lues ; 043 : et des décisions sur les hausses).
-import { vider } from '../../os/ui.js';
-import { naviguer, remplacerAdresse } from '../../os/router.js';
+import { h, vider } from '../../os/ui.js';
+import { naviguer, remplacerAdresse, lien } from '../../os/router.js';
 import { rendreEcran } from './ecran.js';
 import { reglagesExportTableauAchats, fichierSauvegarde, fichierSauvegardeDecisions, fichierSauvegardeResultats, fichierSauvegardeContestations, fichierSauvegardeResultatsContestations } from './export.js';
 import { zoneSauvegardesAchats } from '../achatscommun/sauvegarde.js';
@@ -117,20 +117,32 @@ export function afficher(conteneur, segs, ctx = {}) {
     quitter();
     const decision = decisionDuLien(segs);
     if (!decision) { naviguer(ROUTE_LISTE_NEGOCIATIONS, { remplacer: true }); return quitter; }
-    vider(conteneur);
     const mien = ++ouverture;
-    void (async () => {
+    const ouvrirDecision = async () => {
+      vider(conteneur);
+      conteneur.append(h('p', { class: 'aide', role: 'status', dataset: { role: 'decision-lecture' } }, 'Lecture de la négociation…'));
       let fournisseurId = null;
       try {
         const lues = await lireEcranNegociations();
         fournisseurId = (lues?.negociations ?? []).find((l) => String(l.decision_id) === decision)?.fournisseur_id ?? null;
-      } catch (e) { console.warn('Ancienne adresse d\u2019une négociation : lecture impossible', e?.code ?? e?.message); }
+      } catch (e) {
+        console.warn('Ancienne adresse d\u2019une négociation : lecture impossible', e?.code ?? e?.message);
+        if (mien !== ouverture) return;
+        // Lecture échouée : on ne dit PAS « pas retrouvée » (elle existe peut-être) ; message d'erreur et « Réessayer ».
+        vider(conteneur);
+        conteneur.append(h('div', { class: 'etat-vide carte-section', role: 'alert', dataset: { etat: 'erreur', role: 'decision-erreur' } },
+          h('p', { class: 'mon-espace-erreur' }, 'Impossible de lire les négociations pour retrouver celle-ci.'),
+          h('button', { type: 'button', class: 'bouton bouton-secondaire', dataset: { action: 'reessayer-decision' }, onclick: () => { void ouvrirDecision(); } }, 'Réessayer'),
+          h('a', { class: 'ct-lien', href: lien(ROUTE_LISTE_NEGOCIATIONS) }, 'Voir la liste des négociations')));
+        return;
+      }
       if (mien !== ouverture) return; // l'écran a été quitté pendant la lecture
       if (fournisseurId) { demanderEvidence(decision); naviguer(adresseFournisseur(fournisseurId), { remplacer: true }); return; }
       oublierEvidence();
       poserAvisListe(AVIS_DECISION_INTROUVABLE);
       naviguer(ROUTE_LISTE_NEGOCIATIONS, { remplacer: true });
-    })();
+    };
+    void ouvrirDecision();
     return () => { ouverture += 1; quitter(); };
   }
   if (segs[0] === 'prix-en-hausse') return afficherPrixEnHausse(conteneur, segs.slice(1), poste);

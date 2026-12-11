@@ -9,6 +9,7 @@ import { LIBELLES_RESULTAT, LIBELLES_RESULTAT_DISCUSSION, LIBELLES_ETAT_DISCUSSI
 import { TEXTES } from '../js/modules/achatscommun/a-negocier.js';
 import { bilanEnvois } from '../js/modules/achatscommun/negociation-fournisseur-contact.js';
 import { VUES_HAUSSES, vueParId, vueDeSegments, AVIS_VUE_RETIREE, estVueRetiree } from '../js/modules/tableauachats/vues-hausses.js';
+import { etatDepartDuPoste, etatInitial } from '../js/modules/tableauachats/etat-hausses.js';
 import { demanderEvidence, appliquerEvidence, oublierEvidence, poserAvisListe, prendreAvisListe, AVIS_DECISION_INTROUVABLE } from '../js/modules/achatscommun/negociation-evidence.js';
 import { decisionDuLien } from '../js/modules/tableauachats/negociations-logique.js';
 
@@ -29,7 +30,7 @@ test('N5-09 les fichiers retirés n’existent plus et aucun fichier (importatio
   for (const p of tous) {
     if (p.endsWith('negociations-retrait.test.js')) continue;
     const t = readFileSync(p, 'utf8');
-    const citations = [...t.matchAll(/(?:from|import\()\s*['"](\.[^'"]+)['"]/g)].map((m) => resolve(dirname(p), m[1]));
+    const citations = [...t.matchAll(/(?:from|import\(|import)\s*['"](\.[^'"]+)['"]/g)].map((m) => resolve(dirname(p), m[1]));
     for (const f of RETIRES) {
       assert.ok(!citations.includes(join(racine, f)), `${p.replace(racine, '')} importe ${f}`);
       assert.ok(!t.includes(`'${f}'`), `${p.replace(racine, '')} cite ${f}`);
@@ -103,4 +104,22 @@ test('N5-10 l’assistant dit « Achats > Négociations »', () => {
   const t = lire('functions/src/mcp/outils/achats.js');
   assert.ok(t.includes('(Achats > Négociations)'));
   assert.ok(!t.includes('Tableau de bord > Négociations'));
+});
+
+test('N5-11 un état gardé depuis l\u2019ancienne vue « Négociations » de Prix en hausse s\u2019ouvre sur « À décider » (jamais une vue vide), l\u2019avis étant dit par l\u2019écran', () => {
+  const garde = { ...etatInitial(), vue: 'negociations' };
+  assert.ok(estVueRetiree('negociations'));
+  const e = etatDepartDuPoste(garde, null);
+  assert.ok(e && e.vue === 'a-traiter', 'état rouvert sur « À décider »');
+  assert.equal(etatDepartDuPoste(garde, 'a-traiter')?.vue, 'a-traiter');
+});
+
+test('N5-12 la mise en évidence marche aussi sur une négociation terminée et ouvre son tiroir', () => {
+  const detail = { open: false, parentElement: null, closest: () => null };
+  const ligne = { dataset: { decision: 'd9' }, setAttribute() {}, scrollIntoView() {}, closest: (s) => (s === 'details' ? detail : null) };
+  const racine = { querySelector() {}, querySelectorAll: (sel) => (sel.includes('negociation-terminee') ? [ligne] : []) };
+  demanderEvidence('d9');
+  assert.equal(appliquerEvidence(racine), true);
+  assert.equal(ligne.dataset.evidence, '1');
+  assert.equal(detail.open, true, 'le tiroir des négociations terminées est ouvert');
 });

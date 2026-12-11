@@ -731,7 +731,7 @@ const DETAILS_PAR_ACTION = Object.freeze({
     resultat_inconnu: [400, 'Résultat inconnu : on note le prix convenu avec le fournisseur.'],
     prix_manquant: [400, 'Donne le prix convenu (plus grand que 0).'],
     // Ces deux refus ne viennent que d'une base SANS 052 (depuis 052, l'écran avertit, il ne bloque pas) : leurs phrases restent, avec les mots de l'écran d'aujourd'hui.
-    prix_pas_plus_bas: [409, 'Le prix convenu doit être plus bas que le prix de la décision : sinon, choisis « Le fournisseur refuse ».'],
+    prix_pas_plus_bas: [409, 'Le prix convenu doit être plus bas que le prix de la décision : sinon, choisis « Terminé sans nouveau prix ».'],
     date_fin_passee: [409, 'La date de fin est déjà passée : choisis une date à venir, ou laisse-la vide.'],
     prix_inutile: [400, 'Un refus n’a ni prix convenu, ni date de fin, ni somme remboursée.'],
     // 052 : la somme remboursée ne peut pas être négative.

@@ -14,9 +14,10 @@ export function demanderEvidence(id, maintenant = Date.now()) { decision = id ? 
 export function appliquerEvidence(racine, maintenant = Date.now()) {
   if (!decision || !racine?.querySelector) return false;
   if (maintenant > decision.avant) { decision = null; return false; }
-  const ligne = [...racine.querySelectorAll('[data-role="ligne-en-cours"][data-decision]')].find((l) => l.dataset.decision === decision.id);
+  const ligne = [...racine.querySelectorAll('[data-role="ligne-en-cours"][data-decision], [data-role="negociation-terminee"][data-decision]')].find((l) => l.dataset.decision === decision.id);
   if (!ligne) return false;
   decision = null;
+  for (let d = ligne.closest?.('details'); d; d = d.parentElement?.closest?.('details')) d.open = true; // une négociation terminée est dans un tiroir : on l'ouvre
   ligne.dataset.evidence = '1';
   ligne.setAttribute('aria-current', 'true');
   try { ligne.scrollIntoView({ block: 'center' }); } catch { /* pas de défilement possible : la ligne reste en évidence */ }
