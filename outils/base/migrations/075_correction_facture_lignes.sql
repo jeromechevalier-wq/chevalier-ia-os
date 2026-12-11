@@ -15,7 +15,8 @@
 --      qu'en 004, sans les lignes vides) ; la vue factures (MÊMES colonnes, copie de 074) : lignes_etat et lignes_somme_ht somment les lignes corrigées ;
 --      v_lignes_corrections_en_vigueur (l'historique rejoué : ce que la table d'état doit contenir).
 --   3. Fonctions de la porte : corriger_ligne, revenir_valeur_lue (074, étendue aux lignes et aux lots), lignes_semblables. Rôle porte seulement.
---   4. Verrous : ligne contestée, « à négocier » ou au prix accepté : code, unité, quantité, prix, remise et montant refusés (ligne_verrouillee_etat).
+--   4. Verrous : ligne contestée ou « à négocier », tant que c'est en cours : code, unité, quantité, prix, remise et montant refusés (ligne_verrouillee_etat).
+--      Un prix accepté ne verrouille pas la ligne.
 --   5. remplacer_lignes_facture (005) refuse dès qu'une correction de ligne est en vigueur (lignes_corrigees_a_la_main) ; le même refus est posé sur la table
 --      des lignes lues (archiver une ligne corrigée). rattacher_lignes_facture_interne (005) : une ligne sans désignation arrête l'acceptation proprement.
 --
@@ -346,11 +347,11 @@ begin
 end $$;
 
 -- ------------------------------------------------------------------ 4. Aides de lecture des fonctions de la porte
--- Le VERROU D'ÉTAT d'une ligne (décision de Jérôme) : il ne tient QUE tant que la contestation, la négociation ou la décision est EN COURS. Une fois
+-- Le VERROU D'ÉTAT d'une ligne (décision de Jérôme) : il ne tient QUE tant que la contestation ou la négociation est EN COURS. Une fois
 -- close ou archivée, la ligne se corrige de nouveau, avec un avertissement (« les hausses et le suivi seront recalculés »).
 --   * contestation en cours (051) : non archivée et sans résultat noté ;
 --   * négociation en cours (052) : décision « à négocier » non archivée et sans résultat noté ;
---   * prix accepté depuis la facture (051) : tant que cette décision « acceptée » est en vigueur (non archivée) ; la décision ne garde pas la ligne, le journal si.
+-- Un prix ACCEPTÉ ne verrouille PAS la ligne (décision de Jérôme du 10/12/2026).
 -- lignes_origines_suivi rend, pour une facture, les lignes d'origine de ces suivis, avec leur article et « en cours » ou non.
 create or replace function public.lignes_origines_suivi(p_facture_id uuid) returns table(ligne_id uuid, article_fournisseur_id uuid, en_cours boolean)
 language sql stable
@@ -363,13 +364,6 @@ set search_path = public, pg_temp as $$
          d.archive_le is null and d.decision = 'a_negocier'
          and not exists (select 1 from public.resultats_decisions r where r.decision_id = d.id and r.archive_le is null)
     from public.decisions_hausses d where d.facture_origine_id = p_facture_id
-  union all
-  select l.id, d.article_fournisseur_id, d.archive_le is null
-    from public.lignes_facture_lues l
-    join public.journal_modifications j on j.table_nom = 'decisions_hausses' and j.action = 'creation'
-                                       and j.apres ->> 'decision' = 'acceptee' and j.apres ->> 'ligne_id' = l.id::text
-    join public.decisions_hausses d on d.id = j.enregistrement_id
-   where l.facture_id = p_facture_id
 $$;
 
 -- La ligne est-elle touchée par un de ces suivis ? Elle l'est si elle en est la ligne d'origine, si elle est reliée au même article, ou (ligne « sœur » pas

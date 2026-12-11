@@ -350,19 +350,17 @@ begin
   perform pg_temp.egal((r ->> 'lignes_touchees') || '|' || (r ->> 'lignes_ignorees') || '|' || pg_temp.des(l), '1|1|Article à négocier (nom corrigé)',
     '8 : la ligne verrouillée par son état est sautée et comptée');
 
-  -- 11 : ligne au prix ACCEPTÉ (« Accepter le nouveau prix » depuis la facture).
+  -- 11 : ligne au prix ACCEPTÉ (« Accepter le nouveau prix » depuis la facture) : PAS de verrou (décision de Jérôme).
   v_n2 := pg_temp.fa('F11-ACP', v_j - 2, jsonb_build_array(pg_temp.lg('REF-ACP', 'Article au prix accepté', 10, 1050)));
   l := pg_temp.lig(v_n2, 1);
-  r := public.corriger_ligne(l, 'ligne_quantite', '10');   -- avant le geste : la ligne se corrige
   select x.prix_facture into v_p from public.v_lignes_prix_reference x where x.ligne_id = l;
   perform public.accepter_prix_ligne(l, v_p, 'alice@exemple.test');
   foreach v_ch in array array['ligne_reference', 'ligne_unite', 'ligne_quantite', 'ligne_prix_unitaire_ht', 'ligne_remise_pct', 'ligne_montant_ht'] loop
-    perform pg_temp.doit_echouer(format('select public.corriger_ligne(%L, %L, %L)', l, v_ch, '1'), 'ligne_verrouillee_etat');
+    r := public.corriger_ligne(l, v_ch, '1');
+    perform pg_temp.egal(r ->> 'ok', 'true', '11 : ligne au prix accepté : ' || v_ch || ' se corrige');
+    r := public.revenir_valeur_lue(v_n2, l, v_ch, null);
+    perform pg_temp.egal(r ->> 'ok', 'true', '11 : ligne au prix accepté : ' || v_ch || ' revient à la valeur lue');
   end loop;
-  perform pg_temp.doit_echouer(format('select public.revenir_valeur_lue(%L, %L, %L, null)', v_n2, l, 'ligne_quantite'), 'ligne_verrouillee_etat');
-  r := public.corriger_ligne(l, 'ligne_designation', 'Article au prix accepté (nom corrigé)');
-  r := public.corriger_ligne(l, 'ligne_taux_tva', '5.5');
-  perform pg_temp.egal(pg_temp.etat(l), 'ligne_designation,ligne_quantite,ligne_taux_tva', '11 : ligne au prix accepté : désignation et TVA permises');
 
   -- 11 : ligne CONTESTÉE (prix négocié à 95 €, facture à 100 €).
   select d.id into v_d from public.decisions_hausses d where d.article_fournisseur_id = pg_temp.art('REF-CON') and d.archive_le is null;
@@ -413,8 +411,9 @@ begin
   perform public.noter_resultat_contestation((select c.id from public.contestations c where c.ligne_id = l), 'refuse', null, 'Refusé par le fournisseur', 'alice@exemple.test');
   r := public.corriger_ligne(l, 'ligne_quantite', '9');
   perform pg_temp.egal(pg_temp.a(r, 'hausses_et_suivi_recalcules'), true, '11 : contestation close : la ligne se corrige, avec l''avertissement');
-  -- Le prix accepté depuis la facture : la décision est toujours en vigueur, la ligne reste verrouillée.
-  perform pg_temp.doit_echouer(format('select public.corriger_ligne(%L, %L, %L)', pg_temp.lig(v_n2, 1), 'ligne_quantite', '9'), 'ligne_verrouillee_etat');
+  -- Le prix accepté depuis la facture : la décision est toujours en vigueur, la ligne se corrige quand même.
+  r := public.corriger_ligne(pg_temp.lig(v_n2, 1), 'ligne_quantite', '9');
+  perform pg_temp.egal(r ->> 'ok', 'true', '11 : le prix accepté ne verrouille pas la ligne');
 end $$;
 
 -- 11 : une ligne verrouillée SANS code et sans lien vers un article : sa désignation ne se corrige pas non plus (elle seule la rattache à son article).
