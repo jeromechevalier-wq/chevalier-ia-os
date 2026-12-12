@@ -231,7 +231,7 @@ describe('11.4 coût : chaque appel à une IA est noté pour une ligne couts_ia'
     assert.equal(sans.appels.length, 0);
   });
   test('11.4 coût : le nom du secret est celui du module, par espace (majuscules, sans tiret)', () => {
-    assert.equal(nomSecretPrevisionnel('scab04'), 'SCAB04_OPENROUTER_PREVISIONNEL');
+    assert.equal(nomSecretPrevisionnel('espaceessai'), 'ESPACEESSAI_OPENROUTER_PREVISIONNEL');
     assert.equal(nomSecretPrevisionnel('mca-etancheite'), 'MCAETANCHEITE_OPENROUTER_PREVISIONNEL');
     assert.equal(typeof MODELE_BALANCE, 'string');
   });
