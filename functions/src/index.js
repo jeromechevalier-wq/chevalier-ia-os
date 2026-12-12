@@ -34,6 +34,7 @@ import { creerServiceRechercheAchats, avecRecherche, rechercheDeLAssistant } fro
 import { creerServiceCourrierActions } from './base/courrier-actions.js';
 import { creerServiceTresorerie } from './base/tresorerie-base.js';
 import { creerServiceCopieTresorerie, ligneDeJournalCopie } from './base/tresorerie-copie.js';
+import { creerServiceCourriel, etatCourriel, ligneDeJournalCourriel, MESSAGE_ALERTE_COURRIEL } from './base/tresorerie-courriel.js';
 import { creerAssistantCourrier } from './base/assistant-courrier.js';
 import { modulesActifsMaison } from './mcp/outils-maison.js';
 import { creerChercheurEntreprise } from './base/annuaire-entreprises.js';
@@ -239,6 +240,9 @@ const serviceTresoreriePorte = creerServiceTresorerie({
   ouvrirConnexion: ouvreurPorte,
   comptesTresorerie,
   comptesTitulaires: comptesJeromeSeul,
+  // PR 9 : l'état de l'e-mail du lundi pour l'écran (jamais une adresse ni un secret) et le lien de l'aperçu.
+  lireEtatCourriel: async (config) => etatCourriel({ fiche: await lireReglagesMaison(), comptesTresorerie, comptesTitulaires: comptesJeromeSeul, lireSecret: lecteurSecretsPorte, espace: config.espace }),
+  adresseApp: () => `${adresseSite()}/#/tresorerie/tableau`,
   journal: (e) => process.stdout.write(`${JSON.stringify({ evenement: e?.evenement, action: e?.action, statut: e?.statut, code: e?.code, dureeMs: e?.dureeMs })}\n`),
 });
 // Copie de nuit de la Trésorerie (PR 8) : DEUX portes pour UN appelant, le robot de copie (voie `robot_copie`, en-tête X-Porte-Cle-Copie, secret BASE_PORTE_COPIE, jamais la clé de n8n) : rendre le fichier Excel du jour
@@ -311,6 +315,36 @@ export const pontTresorerieControle = onSchedule(
 export const tresorerieCopieControle = onSchedule(
   { region: 'europe-west9', schedule: '30 8,14,20 * * *', timeZone: 'Europe/Paris', timeoutSeconds: 120, memory: '256MiB', maxInstances: 1, concurrency: 1, serviceAccount: compteDeService('porte-serveur') },
   async () => { await serviceCopieTresorerie.controle(); },
+);
+// E-mail du lundi de la Trésorerie (PR 9) : TOUTES LES HEURES (à :05, heure de Paris) ; ne fait quelque chose que le jour et l'heure réglés dans la fiche de la maison (défaut : lundi 7 h), et seulement avec des adresses
+// autorisées, le module allumé et le secret d'envoi `<ESPACE>_TRESORERIE_SMTP` (lu à l'exécution). La bibliothèque d'envoi n'est chargée qu'à l'exécution. Échec : une ligne de journal en ERREUR (alerte, scripts/maison/alerte-courriel-tresorerie.js).
+// Réservée à la maison qui a la base (RESERVEES_JEROME, .github/A-FAIRE.md) ; absente des autres plateformes.
+export const tresorerieCourrielLundi = onSchedule(
+  { region: 'europe-west9', schedule: '5 * * * *', timeZone: 'Europe/Paris', timeoutSeconds: 300, memory: '512MiB', maxInstances: 1, concurrency: 1, serviceAccount: compteDeService('porte-serveur') },
+  async () => {
+    try {
+    await creerServiceCourriel({
+      lireConfiguration: creerLecteurConfiguration({ lireSecret: lecteurSecretsPorte }),
+      ouvrirConnexion: ouvreurPorte,
+      lireReglages: lireReglagesMaison,
+      comptesTresorerie,
+      comptesTitulaires: comptesJeromeSeul,
+      lireModulesActifs: lireModulesActifsCourrier,
+      lireSecret: lecteurSecretsPorte,
+      // Un seul e-mail par jour et par espace : un document créé AVANT l'envoi (create échoue s'il existe déjà), rendu seulement si rien n'a pu partir. Compte de la fonction : « Utilisateur Cloud Datastore » (docs/porte-cles.md).
+      verrou: {
+        prendre: async (id) => { try { await getFirestore().collection('tresorerie_courriel_verrous').doc(id).create({ cree_le: FieldValue.serverTimestamp() }); return true; } catch (e) { if (e?.code === 6 || /ALREADY_EXISTS/.test(String(e?.message))) return false; throw e; } },
+        rendre: async (id) => { await getFirestore().collection('tresorerie_courriel_verrous').doc(id).delete(); },
+      },
+      envoyer: async (args) => (await import('./base/tresorerie-courriel-envoi.js')).envoyerCourriel(args),
+      adresseApp: () => `${adresseSite()}/#/tresorerie/tableau`,
+      journal: (e) => process.stdout.write(`${ligneDeJournalCourriel(e)}\n`),
+    }).passage();
+    } catch {
+      // Dernier filet : une panne imprévue du passage est une alerte, jamais un silence.
+      process.stdout.write(`${ligneDeJournalCourriel({ severity: 'ERROR', message: MESSAGE_ALERTE_COURRIEL, evenement: 'tresorerie_courriel', code: 'autre' })}\n`);
+    }
+  },
 );
 // Relève des boîtes de l'assistant (Courrier PR 5, 07/12/2026) : TOUTES LES 5 MINUTES, lecture seule (base/courrier-imap.js), puis la porte de dépôt du Courrier. Les modules de
 // messagerie ne sont chargés qu'à l'exécution (aucun poids pour les autres fonctions). Le mot de passe est lu à l'exécution dans `<ESPACE>_COURRIER_IMAP_<CODE>` (jamais defineSecret).

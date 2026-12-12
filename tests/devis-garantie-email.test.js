@@ -458,7 +458,9 @@ describe('5 aucune portée ni appel d’envoi Gmail dans le code du serveur ni d
     // Un seul fichier envoie (commun/courriel.js), un robot par fichier le charge (demo-vocal/robot.js ; conformite/robot.js, A63 du 30/11/2026), plus le paquet
     // des robots ; rien côté devis ni serveur.
     const ROBOTS = ['scripts/robots/commun/courriel.js', 'scripts/robots/demo-vocal/robot.js', 'scripts/robots/conformite/robot.js', 'scripts/robots/package-lock.json', 'scripts/robots/package.json'];
-    assert.deepEqual(trouves.filter((f) => !ROBOTS.includes(f)), [], `à vérifier : ${trouves.join(', ')}`);
+    // Seconde exception (12/12/2026, Trésorerie PR 9) : l'e-mail du lundi de la Trésorerie, envoyé par UN seul fichier, aux seules personnes autorisées à voir la trésorerie (voir le test dédié plus bas).
+    const TRESORERIE = ['functions/src/base/tresorerie-courriel-envoi.js'];
+    assert.deepEqual(trouves.filter((f) => !ROBOTS.includes(f) && !TRESORERIE.includes(f)), [], `à vérifier : ${trouves.join(', ')}`);
     assert.ok(!/gmail/i.test(ROBOTS.slice(0, 3).map((f) => readFileSync(join(racine, f), 'utf8')).join('\n')), 'les robots n\'utilisent pas l\'API Gmail');
     assert.ok(!/googleapis/i.test(ROBOTS.slice(0, 2).map((f) => readFileSync(join(racine, f), 'utf8')).join('\n')));
     // Conditions de l'exception : un seul destinataire (Jérôme), aucune copie, expéditeur = boîte de Charles (réglage SMTP), signé Charles.
@@ -474,6 +476,16 @@ describe('5 aucune portée ni appel d’envoi Gmail dans le code du serveur ni d
       assert.match(robot, /envoyerCourriel\(\{[^}]*\ba: secrets\.RECAP_DESTINATAIRE\b/);
       assert.match(readFileSync(join(racine, `scripts/robots/${dossier}/rapport.js`), 'utf8'), /Charles, assistant personnel de Jérôme Chevalier/);
     }
+  });
+
+  test('5 e-mail du lundi de la Trésorerie : UN seul fichier envoie, un seul sendMail, sans copie cachée, nodemailer chargé à l\'exécution', () => {
+    const envoi = readFileSync(join(racine, 'functions/src/base/tresorerie-courriel-envoi.js'), 'utf8');
+    const appels = [...envoi.matchAll(/sendMail\(\{([\s\S]*?)\}\);/g)];
+    assert.equal(appels.length, 1, 'un seul sendMail');
+    assert.ok(!/\bbcc\b|replyTo/i.test(envoi), 'aucune copie cachée');
+    assert.match(envoi, /import\('nodemailer'\)/);
+    assert.ok(!/^import .*nodemailer/m.test(envoi), 'chargé à l\'exécution seulement');
+    for (const f of fichiers('functions/src')) if (f !== 'functions/src/base/tresorerie-courriel-envoi.js') assert.ok(!/\bsendMail\b|nodemailer/i.test(readFileSync(join(racine, f), 'utf8')), `${f} : un seul fichier envoie`);
   });
 
   test('5 le seul POST vers n8n part de coeur/n8n-sortie.js et le corps est fixe : action, espace, devisId, demandeId (aucun contenu d’e-mail)', async () => {

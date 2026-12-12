@@ -226,7 +226,7 @@ export const MODULES_DECLARES = geler([
     prefixe: 'tresorerie',
     seulJerome: true,
     surReglage: true,
-    reglages: { sections: [{ id: 'reglages-export-tresorerie', libelle: 'Sauvegarde' }], resume: 'Le tableau se lit dans la base de l’espace.' }, // PR 7 : l'export Excel est dans Réglages > Trésorerie > Sauvegarde
+    reglages: { sections: [{ id: 'reglages-export-tresorerie', libelle: 'Sauvegarde' }, { id: 'reglages-courriel-tresorerie', libelle: 'E-mail hebdomadaire' }], resume: 'Le tableau se lit dans la base de l’espace.' }, // PR 7 : l'export Excel est dans Réglages > Trésorerie > Sauvegarde
     entreeMenu: 'tresorerie/tableau',
     ecrans: [{ route: 'tresorerie/tableau', libelle: 'Trésorerie', icone: 'euro' }, { route: 'tresorerie/societes', libelle: 'Sociétés', icone: 'building-2' }, { route: 'tresorerie/repetitions', libelle: 'Dépenses qui reviennent', icone: 'refresh-cw' }],
     collections: [], // données dans la base de l'espace
