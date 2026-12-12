@@ -20,6 +20,7 @@ const AVANT_OS = Object.freeze({
   pontTresorerieRoutine: "porte-serveur@chevalier-ia-os.iam.gserviceaccount.com", // ajoutée le 11/12/2026 (Trésorerie PR 2 : pont des Achats), compte déjà existant
   pontTresorerieGeneration: "porte-serveur@chevalier-ia-os.iam.gserviceaccount.com", // ajoutée le 12/12/2026 (Trésorerie PR 5 : création des lignes des dépenses qui reviennent), compte déjà existant
   pontTresorerieControle: "porte-serveur@chevalier-ia-os.iam.gserviceaccount.com", // ajoutée le 11/12/2026 (Trésorerie PR 2 : contrôle de nuit), compte déjà existant
+  tresorerieCopieControle: "porte-serveur@chevalier-ia-os.iam.gserviceaccount.com", // ajoutée le 12/12/2026 (Trésorerie PR 8 : contrôle de la copie de nuit), compte déjà existant
   automatisationsDecider: "porte-serveur@chevalier-ia-os.iam.gserviceaccount.com",
   automatisationsInterneHoraire: "automatisations-serveur@chevalier-ia-os.iam.gserviceaccount.com",
   automatisationsRenommer: "porte-serveur@chevalier-ia-os.iam.gserviceaccount.com",

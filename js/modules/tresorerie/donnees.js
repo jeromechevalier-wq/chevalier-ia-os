@@ -5,7 +5,7 @@ import { ACTION_LIRE_TABLEAU } from './logique.js';
 import { ACTIONS_ECRITURE as W, ACTIONS_LECTURE as R } from './logique-fenetres.js';
 import { ACTIONS_ECRITURE_PR5 as W5, ACTIONS_LECTURE_PR5 as R5 } from './logique-societes.js';
 import { ACTION_LIRE_PREVISION, ACTION_SAISIR_SOLDE } from './logique-prevision.js';
-import { ACTION_EXPORTER_EXCEL } from './logique-excel.js';
+import { ACTION_EXPORTER_EXCEL, ACTION_LIRE_COPIE } from './logique-excel.js';
 
 const valeur = (x) => (typeof x === 'function' ? x() : x);
 
@@ -43,6 +43,8 @@ export function creerDonnees({ client }) {
     saisirSolde: (montant, date) => appeler(ACTION_SAISIR_SOLDE, { montant, date }),
     // PR 7 : le fichier Excel (base64, fabriqué par le serveur) : le même pour le bouton « Excel » et la section « Sauvegarde »
     exporterExcel: () => appeler(ACTION_EXPORTER_EXCEL),
+    // PR 8 : la dernière copie de nuit réussie et le dernier échec (section « Sauvegarde » des Réglages)
+    lireCopie: () => appeler(ACTION_LIRE_COPIE),
     // PR 5 : l'écran « Sociétés » et les dépenses qui reviennent
     lireSocietes: () => appeler(R5.societes),
     lireRepetitions: () => appeler(R5.repetitions),

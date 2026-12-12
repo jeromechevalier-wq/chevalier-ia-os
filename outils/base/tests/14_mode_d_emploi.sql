@@ -319,6 +319,16 @@ begin
   perform public.tresorerie_regler_depart(public.tresorerie_aujourdhui());   -- 083 : le jour J du pont (table tresorerie_reglages)
   perform set_config('app.par_ou', v_avant, false);
 end $$;
+-- 085 : le journal des copies de nuit (tresorerie_copies) : une ligne, écrite par la fonction du robot de copie (voie « robot:copie »), puis la voie et la personne d'avant sont remises.
+do $$
+declare v_par text := coalesce(current_setting('app.par_ou', true), ''); v_qui text := coalesce(current_setting('app.utilisateur', true), '');
+begin
+  perform set_config('app.par_ou', 'robot:copie', false);
+  perform set_config('app.utilisateur', 'robot:copie', false);
+  perform public.tresorerie_noter_copie(true, 'ok');
+  perform set_config('app.par_ou', v_par, false);
+  perform set_config('app.utilisateur', v_qui, false);
+end $$;
 -- 074 : l'essai réel est celui de l'ÉCRAN (le numéro d'une facture ne se corrige que par cette voie) ; la voie est remise à vide après le bloc.
 select set_config('app.par_ou', 'ecran', false);
 

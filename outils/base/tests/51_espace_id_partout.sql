@@ -62,17 +62,17 @@ begin
                              and pg_get_expr(p.polqual, p.polrelid) = '(espace_id = espace_courant())'
                              and pg_get_expr(p.polwithcheck, p.polrelid) = '(espace_id = espace_courant())')
               -- Une seule règle par table, sauf EXCEPTIONS NOMMÉES :
-              --   082 : les sept tables de données de la trésorerie (083 : tresorerie_reglages en plus) en ont exactement deux, la règle de l'espace (ci-dessus, inchangée) et une règle RESTRICTIVE
+              --   082 : les sept tables de données de la trésorerie (083 : tresorerie_reglages en plus ; 085 : tresorerie_copies) en ont exactement deux, la règle de l'espace (ci-dessus, inchangée) et une règle RESTRICTIVE
               --         « tresorerie_acces_ouvert » dont toute la condition est l'appel de la fonction du même nom ;
               --   081 : les tables `previsionnel_%` en ont exactement deux, espace_courant (inchangée) et previsionnel_ecran_seulement (restrictive, pour tous les
               --         rôles, rôle porte ET voie « ecran », lue mot pour mot) ; toutes les autres tables n'en ont qu'une.
-              and (case when c.relname in ('tresorerie_societes', 'tresorerie_repetitions', 'tresorerie_lignes', 'tresorerie_echeances', 'tresorerie_soldes', 'tresorerie_historique', 'tresorerie_reglages')
+              and (case when c.relname in ('tresorerie_societes', 'tresorerie_repetitions', 'tresorerie_lignes', 'tresorerie_echeances', 'tresorerie_soldes', 'tresorerie_historique', 'tresorerie_reglages', 'tresorerie_copies')
                         then (select count(*) from pg_policy p where p.polrelid = c.oid) = 2
                              and exists (select 1 from pg_policy p where p.polrelid = c.oid and p.polname = 'tresorerie_acces_ouvert' and not p.polpermissive and p.polcmd = '*'
                                             -- 083 (point C1) : la condition de la règle dépend de la table (écran seulement, ou écran ou routine bornée aux lignes d'Achats) ;
                                             -- elle appelle toujours une fonction « tresorerie_acces_… » et reste restrictive.
-                                            and pg_get_expr(p.polqual, p.polrelid) ~ 'tresorerie_acces_(ouvert|ecran)\(\)'
-                                            and pg_get_expr(p.polwithcheck, p.polrelid) ~ 'tresorerie_acces_(ouvert|ecran)\(\)')
+                                            and pg_get_expr(p.polqual, p.polrelid) ~ 'tresorerie_acces_(ouvert|ecran|copie)\(\)'
+                                            and pg_get_expr(p.polwithcheck, p.polrelid) ~ 'tresorerie_acces_(ouvert|ecran|copie)\(\)')
                         when c.relname like 'previsionnel\_%'
                         then (select count(*) from pg_policy p where p.polrelid = c.oid) = 2
                              and exists (select 1 from pg_policy p where p.polrelid = c.oid and p.polname = 'previsionnel_ecran_seulement' and p.polcmd = '*' and not p.polpermissive
@@ -423,6 +423,7 @@ select pg_temp.entrer(null, null);
 \ir ../migrations/082_tresorerie.sql
 \ir ../migrations/083_tresorerie_pont.sql
 \ir ../migrations/084_tresorerie_societes_repetitions.sql
+\ir ../migrations/085_tresorerie_copie.sql
 \ir aides.inc
 select pg_temp.e1('après le retour arrière puis l''installation');
 do $$

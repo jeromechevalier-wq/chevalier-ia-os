@@ -75,7 +75,7 @@ export const TITRE_DELEGATION = 'Délégation (payée par les clients)';
 export const TEXTES = Object.freeze({
   titre: 'Trésorerie',
   copie: 'Copie de secours : jamais faite',
-  copieInfo: 'La copie de secours de chaque nuit n’est pas encore en service.',
+  copieInfo: 'Aucune copie de secours n’a encore été faite : elle part chaque nuit dès que le dossier de l’entreprise est branché.',
   aucuneFacture: 'Aucune facture ce mois-ci.',
   rienIci: 'Rien ici.',
   chargement: 'Chargement de la trésorerie…',

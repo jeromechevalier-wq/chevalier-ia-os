@@ -89,7 +89,7 @@ export const scenarios = [
       assert.equal(ctx.ouvertures(), avant);
     },
   },
-  ...['n8n', 'assistant', 'assistant_claude', 'assistant_chatgpt', 'robot_courrier', 'robot_lecture', 'courrier_auto'].map((voie) => ({
+  ...['n8n', 'assistant', 'assistant_claude', 'assistant_chatgpt', 'robot_courrier', 'robot_lecture', 'courrier_auto', 'robot_copie'].map((voie) => ({
     nom: `5.2 droits : la voie « ${voie} » est refusée avant la base, sur chaque action`,
     async essai(ctx) {
       const s = ctx.creerService({ previsionnel: [ADRESSE, 'n8n', 'robot'], titulaires: [TITULAIRE] });

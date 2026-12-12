@@ -1,11 +1,12 @@
 // Module Trésorerie, PR 7 : le geste « Excel » (bouton du tableau ET section « Sauvegarde » des Réglages), « Imprimer », et la section « Sauvegarde ». UNE seule fonction `exporterExcel` : les deux
 // boutons font le même appel à la porte `tresorerie_exporter_excel`, le serveur contrôle la personne ; le fichier est fabriqué par le serveur (jamais ici).
-import { h, icone, toast } from '../../os/ui.js';
+import { h, icone, iconeInfo, toast, valeurManquante } from '../../os/ui.js';
 import { clientBase, verifierAcces } from '../../os/acces-base.js';
 import { creerDonnees } from './donnees.js';
 import { enregistrerOctets } from './telecharger.js';
 import { texteAcces } from '../achatscommun/etat.js';
-import { TYPE_XLSX, TEXTES_EXCEL, CLASSE_IMPRESSION, REGLE_PAGE, lireReponseExcel, messageExport, texteCopie } from './logique-excel.js';
+import { TYPE_XLSX, TEXTES_EXCEL, CLASSE_IMPRESSION, REGLE_PAGE, lireReponseExcel, messageExport, texteCopie, etatCopie } from './logique-excel.js';
+import { TEXTES } from './logique.js';
 import { ajouterFeuille } from './feuille.js';
 
 /**
@@ -108,18 +109,40 @@ export function boutonExcel(options = {}) {
   return b;
 }
 
-/** La section « Sauvegarde » de Réglages > Trésorerie : le même fichier, plus la ligne de la copie de nuit (« jamais faite » tant que la copie de nuit n'existe pas). */
-export function reglagesSauvegarde(page) {
+/**
+ * La section « Sauvegarde » de Réglages > Trésorerie : le même fichier, plus la copie de nuit (PR 8) : la date de la dernière copie réussie (ou « jamais faite » + ⓘ) et le dernier échec avec sa cause.
+ * Une lecture seule au serveur (`tresorerie_lire_copie`) ; si elle échoue, les deux lignes restent et disent « – ⓘ » avec la raison (jamais une ligne qui disparaît ni une case vide).
+ */
+export function reglagesSauvegarde(page, { donnees = creerDonnees({ client: clientBase }), verifier = () => verifierAcces() } = {}) {
   ajouterFeuille();
   const bouton = h('button', { type: 'button', class: 'bouton bouton-secondaire', dataset: { action: 'exporter-excel' },
     onclick: () => exporterExcel({ occupe: (oui) => { bouton.disabled = oui; bouton.setAttribute('aria-busy', String(oui)); bouton.lastChild.textContent = oui ? TEXTES_EXCEL.occupe : TEXTES_EXCEL.sauvegardeBouton; } }) },
-  icone('download', { taille: 16 }), h('span', {}, TEXTES_EXCEL.sauvegardeBouton));
+    icone('download', { taille: 16 }), h('span', {}, TEXTES_EXCEL.sauvegardeBouton));
+  // Avant la réponse : un état NEUTRE (« lecture… »), jamais « jamais faite » à tort (la lecture suit la vérification de l'accès).
+  const derniere = h('p', { class: 'aide', dataset: { role: 'copie-derniere' } }, `Copie de secours : ${TEXTES_EXCEL.copieLecture}`);
+  const echec = h('p', { class: 'aide', dataset: { role: 'copie-echec' } }, `${TEXTES_EXCEL.echecTitre} : ${TEXTES_EXCEL.copieLecture}`);
+  const aide = h('p', { class: 'aide', dataset: { role: 'copie-aide' } }, TEXTES_EXCEL.copieAide);
   page.append(h('section', { class: 'carte-section tresorerie-sauvegarde', id: 'reglages-export-tresorerie', dataset: { role: 'sauvegarde' } },
     h('h2', {}, icone('download', { taille: 18 }), TEXTES_EXCEL.sauvegardeTitre),
     h('p', { class: 'aide' }, TEXTES_EXCEL.sauvegardeAide),
     h('p', { class: 'aide' }, TEXTES_EXCEL.sauvegardeAide2),
     h('div', { class: 'ligne-boutons' }, bouton),
     h('h3', { class: 'tresorerie-sauvegarde-sous-titre' }, TEXTES_EXCEL.copieTitre),
-    h('p', { class: 'aide', dataset: { role: 'copie-derniere' } }, texteCopie(null)),
-    h('p', { class: 'aide' }, TEXTES_EXCEL.copieAide)));
+    derniere, echec, aide));
+  const poser = (el, ...contenu) => { el.replaceChildren(...contenu); };
+  (async () => {
+    let rep = null;
+    try { if ((await verifier()).etat === 'connecte') rep = await donnees.lireCopie(); } catch (e) { console.warn('Copie de nuit : lecture impossible', e?.codeServeur ?? e?.code ?? e?.message); }
+    const c = etatCopie(rep);
+    if (c.nonLue) {
+      poser(derniere, 'Copie de secours : ', valeurManquante(TEXTES_EXCEL.copieIllisible, 'Dernière copie'));
+      poser(echec, `${TEXTES_EXCEL.echecTitre} : `, valeurManquante(TEXTES_EXCEL.copieIllisible, 'Dernier échec'));
+      return;
+    }
+    if (c.jamais) { poser(derniere, texteCopie(null), ' ', iconeInfo(TEXTES.copieInfo, TEXTES.copie)); aide.append(` ${TEXTES_EXCEL.copieJamais}`); }
+    else if (c.derniere === null) { poser(derniere, TEXTES_EXCEL.copieAucuneReussie, ' ', iconeInfo(TEXTES_EXCEL.copieAucuneReussieInfo, TEXTES_EXCEL.copieAucuneReussie)); }
+    else { poser(derniere, c.derniere); }
+    poser(echec, c.echec);
+    echec.dataset.etat = c.echec === TEXTES_EXCEL.echecAucun ? 'aucun' : 'echec';
+  })();
 }

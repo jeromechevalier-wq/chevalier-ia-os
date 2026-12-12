@@ -81,6 +81,7 @@ const DEMANDES = {
   // PR 6 : la Prévision
   tresorerie_lire_prevision: {},
   tresorerie_exporter_excel: {},   // PR 7
+  tresorerie_lire_copie: {},   // PR 8
   tresorerie_saisir_solde: { montant: 125000, date: '2026-12-15' },
 };
 
@@ -109,7 +110,7 @@ describe('T-PR4.2 droits : la voie, la personne et la base, AVANT toute écritur
     });
     test(`T-PR4.2 ${action} : n8n, l'assistant, un robot et la routine sont refusés (voie)`, async () => {
       const p = service({ tresorerie: [ADRESSE, 'n8n', 'robot'] });
-      for (const voie of ['n8n', 'assistant', 'assistant_claude', 'assistant_chatgpt', 'robot_courrier', 'robot_lecture', 'courrier_auto', 'routine']) {
+      for (const voie of ['n8n', 'assistant', 'assistant_claude', 'assistant_chatgpt', 'robot_courrier', 'robot_lecture', 'courrier_auto', 'routine', 'robot_copie']) {
         await assert.rejects(p.s.executer({ voie, email: ADRESSE }, { action, ...demande }), refuse(403, 'voie_refusee'));
       }
       assert.equal(p.lectures(), 0);

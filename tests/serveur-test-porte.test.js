@@ -79,7 +79,7 @@ describe('P3 la porte de test ne touche à rien de la production', () => {
     assert.ok(fichierPorte.includes('export function creerGestionnaireBasePorteTest('));
   });
   test('P3.2 le fichier de la porte de test lit les secrets de TEST par son propre lecteur, son propre connecteur, son propre stockage', () => {
-    assert.deepEqual(nomsSecretsPorte('test'), { porte: 'BASE_PORTE_TEST', n8n: 'BASE_PORTE_N8N_TEST' });
+    assert.deepEqual(nomsSecretsPorte('test'), { porte: 'BASE_PORTE_TEST', n8n: 'BASE_PORTE_N8N_TEST', copie: 'BASE_PORTE_COPIE_TEST' });
     assert.match(fichierPorte, /nomsSecretsPorte\('test'\)/);
     assert.match(fichierPorte, /nomSecret: noms\.porte/);
     assert.match(fichierPorte, /nomSecret: noms\.n8n/);

@@ -17,14 +17,16 @@ import { fabriquerClasseurTresorerie, TYPE_XLSX } from './tresorerie-excel.js';
 
 export const PREFIXE_TRESORERIE = 'tresorerie_';
 // La liste fermée, écrite nom par nom (un test la compare aux lectures et aux écritures).
-export const ACTIONS_LECTURE_TRESORERIE = Object.freeze(['tresorerie_lire_tableau', 'tresorerie_lire_fenetre', 'tresorerie_lire_historique', 'tresorerie_lire_retirees', 'tresorerie_chercher_doublon', 'tresorerie_lire_societes', 'tresorerie_lire_repetitions', 'tresorerie_lire_prevision', 'tresorerie_exporter_excel']);
+export const ACTIONS_LECTURE_TRESORERIE = Object.freeze(['tresorerie_lire_tableau', 'tresorerie_lire_fenetre', 'tresorerie_lire_historique', 'tresorerie_lire_retirees', 'tresorerie_chercher_doublon', 'tresorerie_lire_societes', 'tresorerie_lire_repetitions', 'tresorerie_lire_prevision', 'tresorerie_exporter_excel', 'tresorerie_lire_copie']);
 export const ACTIONS_TRESORERIE = Object.freeze([
   'tresorerie_lire_tableau', 'tresorerie_lire_fenetre', 'tresorerie_lire_historique', 'tresorerie_lire_retirees', 'tresorerie_chercher_doublon', 'tresorerie_lire_societes', 'tresorerie_lire_repetitions', 'tresorerie_lire_prevision',
   'tresorerie_regler', 'tresorerie_remettre_a_payer', 'tresorerie_changer_date', 'tresorerie_decouper', 'tresorerie_redecouper_reste', 'tresorerie_marquer_urgent', 'tresorerie_corriger_ligne',
   'tresorerie_delegation', 'tresorerie_delegation_payee', 'tresorerie_retirer_ligne', 'tresorerie_remettre_ligne', 'tresorerie_defaire', 'tresorerie_ajouter_ligne',
   'tresorerie_creer_societe', 'tresorerie_modifier_societe', 'tresorerie_fusionner_societes', 'tresorerie_creer_repetition', 'tresorerie_modifier_repetition', 'tresorerie_arreter_repetition',
-  'tresorerie_saisir_solde', 'tresorerie_exporter_excel',
+  'tresorerie_saisir_solde', 'tresorerie_exporter_excel', 'tresorerie_lire_copie',
 ]);
+/** PR 8 : les causes d'échec d'une copie de nuit (liste FERMÉE, la même que la contrainte de la base, migration 085) ; l'écran écrit lui-même la phrase de chaque code. Jamais un texte libre. */
+export const CODES_ECHEC_COPIE = Object.freeze(['acces_refuse', 'dossier_introuvable', 'espace_plein', 'connexion', 'fichier_refuse', 'autre']);
 export const VOIES_TRESORERIE = Object.freeze(['navigateur']);
 export const LIGNES_MAX = 20_000;
 /** Le fichier Excel rendu par la porte : 12 Mo au plus (jamais une réponse que le navigateur ne saurait pas porter). */
@@ -68,6 +70,8 @@ export const REFUS_BASE = Object.freeze({
   plusieurs_parts: [409, 'Cette facture a plusieurs parts : change la date de chaque part.'],
   champ_achats: [409, 'Ce champ se corrige dans les Achats.'],
   champ_inconnu: [400, 'Rien à corriger.'],
+  copie_limite: [429, 'Trop de remises du fichier aujourd’hui.'],   // PR 8 : la borne de remises par jour
+  copie_invalide: [400, 'Résultat de copie invalide.'],   // PR 8 : la copie de nuit (service du robot, tresorerie-copie.js)
   date_lue_figee: [409, 'La date lue sur la facture ne se remplace pas : la nouvelle date s\'écrit à côté.'],
   raison_obligatoire: [400, 'Dis pourquoi tu retires cette ligne.'],
   montant_invalide: [400, 'Le montant doit être un nombre positif.'],
@@ -225,6 +229,19 @@ export function fabriquerExcelDepuis(lu, { journalerErreur = () => {} } = {}) {
   return fichier;
 }
 
+/** La dernière copie de nuit (vue de la migration 085) : dates en TEXTE (heure de Paris), jamais un objet Date. */
+export const SQL_COPIE = 'select derniere_jour, derniere_quand, echec_jour, echec_quand, echec_code, echec_apres_reussie, nb_copies::int as nb_copies from public.tresorerie_v_copie';
+const FORME_JOUR = /^\d{4}-\d{2}-\d{2}$/;
+const FORME_QUAND = /^\d{4}-\d{2}-\d{2} \d{2}:\d{2}$/;
+/** Une ligne de la vue → ce que lit l'écran (null = jamais). Une date illisible vaut « absente » (jamais une valeur inventée) ; un code inconnu vaut « autre ». */
+export function copieDeLigne(r) {
+  const jour = (v) => (typeof v === 'string' && FORME_JOUR.test(v) ? v : null);
+  const quand = (v) => (typeof v === 'string' && FORME_QUAND.test(v) ? v : null);
+  const derniere = jour(r?.derniere_jour) ? { jour: r.derniere_jour, quand: quand(r.derniere_quand) } : null;
+  const echec = jour(r?.echec_jour) ? { jour: r.echec_jour, quand: quand(r.echec_quand), code: CODES_ECHEC_COPIE.includes(r.echec_code) ? r.echec_code : 'autre', en_cours: r.echec_apres_reussie === true } : null;
+  return { derniere, echec, nb_copies: Number(r?.nb_copies) || 0 };
+}
+
 const LECTURES = Object.freeze({
   tresorerie_lire_societes: {
     cles: [],
@@ -293,6 +310,13 @@ const LECTURES = Object.freeze({
       return { ok: true, nom: f.nom, mime: TYPE_XLSX, contenu: f.octets.toString('base64'), nb_mois: f.mois };
     },
   },
+  // La section « Sauvegarde » (PR 8) : la date de la dernière copie réussie et le dernier échec (jamais un contenu). Le titre du tableau lit la même chose DANS la réponse de `tresorerie_lire_tableau` (même requête, même transaction). Lecture seule, la personne est contrôlée comme pour le tableau.
+  tresorerie_lire_copie: {
+    cles: [],
+    valider: () => ({}),
+    lire: async (cx) => (await cx.interroger(SQL_COPIE)).rows[0] ?? null,
+    construire: (ligne) => ({ ok: true, ...copieDeLigne(ligne) }),
+  },
   tresorerie_lire_tableau: {
     cles: ['mois', 'vue'],
     valider(d) {
@@ -303,12 +327,23 @@ const LECTURES = Object.freeze({
     async lire(cx) {
       const aujourdhui = (await cx.interroger(SQL_AUJOURDHUI)).rows[0]?.aujourdhui;
       const rows = (await cx.interroger(SQL_ECHEANCES)).rows;
-      return { aujourdhui, rows };
+      // PR 8 : la date de la dernière copie de nuit, dans la MÊME transaction (le titre du tableau et la section « Sauvegarde » disent la même chose). Si la vue n'est pas encore installée, ou ne répond pas :
+      // le tableau reste servi (point de reprise, aucune erreur) et la copie vaut `null` = « pas lue » (le titre dit « – », jamais « jamais faite » à tort).
+      let copie = null;
+      try {
+        await cx.interroger('savepoint copie_titre');
+        copie = (await cx.interroger(SQL_COPIE)).rows[0] ?? {};
+        await cx.interroger('release savepoint copie_titre');
+      } catch {
+        copie = null;
+        try { await cx.interroger('rollback to savepoint copie_titre'); } catch { /* la transaction est fermée par l'appelant */ }
+      }
+      return { aujourdhui, rows, copie };
     },
     construire(lu, p) {
       if (typeof lu.aujourdhui !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(lu.aujourdhui)) throw refus(500, 'erreur_base');
       if (lu.rows.length > LIGNES_MAX) throw refus(500, 'trop_de_lignes');   // jamais une coupe silencieuse
-      return construireTableau(lu.rows.map(ligneBrute), { aujourdhui: lu.aujourdhui, mois: p.mois, vue: p.vue });
+      return { ...construireTableau(lu.rows.map(ligneBrute), { aujourdhui: lu.aujourdhui, mois: p.mois, vue: p.vue }), copie: lu.copie === null || lu.copie === undefined ? null : copieDeLigne(lu.copie) };
     },
   },
   // La fenêtre « Modifier une facture » : les sociétés et toutes les factures pas encore payées (plus la ligne cliquée, même payée), du plus utile au plus lisible (nom puis échéance).

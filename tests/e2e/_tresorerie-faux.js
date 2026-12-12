@@ -129,7 +129,7 @@ export async function poserFauxTresorerie(page, options = {}) {
         if (opts.enAttente || (corps?.vue === 'mois' && corps?.mois && opts.retarde.includes(corps.mois))) await new Promise((suite) => { window.__liberer = suite; });
         const vue = corps?.vue ?? 'mois';
         const r = pre[`${vue === 'mois' ? (corps?.mois ?? '') : ''}|${vue}`];   // une vue « tous les mois » ignore le mois, comme le serveur
-        return r ? rep({ ...r, ok: true }) : rep({ code: 'demande_invalide', message: 'Demande invalide.' }, 400);
+        return r ? rep({ ...r, copie: opts.copieTableau === undefined ? opts.copie : opts.copieTableau, ok: true }) : rep({ code: 'demande_invalide', message: 'Demande invalide.' }, 400);
       }
       if (u.pathname === '/action/tresorerie_lire_prevision' && init.method === 'POST') {
         window.__lecturesPrevision = (window.__lecturesPrevision ?? 0) + 1;
@@ -142,6 +142,11 @@ export async function poserFauxTresorerie(page, options = {}) {
         if (opts.refusExcel) return rep({ code: opts.refusExcel.code, message: opts.refusExcel.message }, opts.refusExcel.statut);
         if (opts.excelEnAttente) await new Promise((suite) => { window.__libererExcel = suite; });
         return rep({ ...opts.excel, ok: true });
+      }
+      if (u.pathname === '/action/tresorerie_lire_copie' && init.method === 'POST') {   // PR 8 : la dernière copie de nuit (opts.copie) ; opts.refusCopie = le serveur refuse
+        window.__lecturesCopie = (window.__lecturesCopie ?? 0) + 1;
+        if (opts.refusCopie) return rep({ code: opts.refusCopie.code, message: opts.refusCopie.message }, opts.refusCopie.statut);
+        return rep({ ok: true, ...opts.copie });
       }
       if (u.pathname === '/action/tresorerie_saisir_solde' && init.method === 'POST') {
         window.__saisies = [...(window.__saisies ?? []), corps];
@@ -167,6 +172,7 @@ export async function poserFauxTresorerie(page, options = {}) {
     };
     window.__accesBase = { fetchImpl, jeton: 'jeton-fictif', claims: { role: 'authenticated', espace_base: 'espace-essai' } };
   }, { reponses, opts: {
+    copie: options.copie ?? { derniere: null, echec: null, nb_copies: 0 }, copieTableau: 'copieTableau' in options ? options.copieTableau : undefined, refusCopie: options.refusCopie ?? null,
     excel, refusExcel: options.refusExcel ?? null, excelEnAttente: options.excelEnAttente === true,
     refus: options.refus ?? null, enAttente: options.enAttente === true, retarde: options.retarde ?? [], fenetre: fenetreDe(lignes, aujourdhui), historique: options.historique ?? [], retirees: options.retirees ?? [],
     doublons: options.doublons ?? [], societes: options.societes ?? [], fournisseursLibres: options.fournisseursLibres ?? [], repetitions: options.repetitions ?? [], creees: options.creees ?? 0, aujourdhui,
