@@ -9,6 +9,7 @@ import { construireTableau, construireProchaines, JOURS_PROCHE, JOURS_TRAITE } f
 export const OBJET_COURRIEL = 'Trésorerie, les factures à ne pas oublier';
 export const BOUTON_COURRIEL = 'Ouvrir la trésorerie';
 export const PHRASE_SANS_SOLDE = 'Aucun solde tapé : tape le solde lu à la banque dans la Prévision.';
+export const RAISON_SOLDE_ABSENT = 'pas assez de données : vérifie le solde tapé dans la Prévision';
 export const TEXTE_MONTANT_ABSENT = '– montant à confirmer';
 /** La pièce jointe (le classeur Excel) : jointe, ou absente parce que trop grosse / non fabriquée (le bouton de l'e-mail reste le recours). */
 export const PIECE_ABSENTE = 'Le classeur Excel n\'a pas pu être joint à cet e-mail : télécharge-le depuis la trésorerie (Réglages, Sauvegarde).';
@@ -18,8 +19,8 @@ export const TEXTE_SOCIETE_ABSENTE = '– société non renseignée';
 /** Les rubriques, dans l'ordre de l'e-mail. `vide` : la phrase écrite quand il n'y a rien (l'e-mail part même quand il n'y a rien). */
 export const RUBRIQUES = Object.freeze([
   { id: 'en_retard', titre: 'En retard', vide: 'Rien en retard' },
-  { id: 'lettres', titre: `Lettres de change dans les ${JOURS_TRAITE / 7} semaines`, vide: `Aucune lettre de change dans les ${JOURS_TRAITE / 7} semaines` },
   { id: 'a_payer', titre: `À payer dans les ${JOURS_PROCHE} jours`, vide: `Rien à payer dans les ${JOURS_PROCHE} jours` },
+  { id: 'lettres', titre: `Lettres de change dans les ${JOURS_TRAITE / 7} semaines`, vide: `Aucune lettre de change dans les ${JOURS_TRAITE / 7} semaines` },
   { id: 'a_recevoir', titre: `À recevoir d'ici ${JOURS_PROCHE} jours, retards compris`, vide: `Rien à recevoir d'ici ${JOURS_PROCHE} jours` },
   { id: 'sans_date', titre: 'Date à compléter', vide: 'Aucune facture sans date' },
 ]);
@@ -64,14 +65,20 @@ export function construireCourriel({ lignes, prevision, aujourdhui, lien, piece 
     const mails = brutes.map((x) => ligneDeCourriel(x, aujourdhui, cote));
     return { id, titre: rubriqueDe(id).titre, vide: rubriqueDe(id).vide, nb: nbFactures(brutes), total: somme(mails), lignes: mails, ...plus };
   };
+  const brutesSansDate = sansDate.lignes.filter((x) => x.etat !== 'delegation');
+  const sansDateMails = brutesSansDate.map((x) => ligneDeCourriel(x, aujourdhui, null));
+  const sansDateRubrique = {
+    id: 'sans_date', titre: rubriqueDe('sans_date').titre, vide: rubriqueDe('sans_date').vide, nb: nbFactures(brutesSansDate), total: null, lignes: sansDateMails,
+    totaux: { a_payer: somme(sansDateMails.filter((l) => l.cote === 'payer')), a_recevoir: somme(sansDateMails.filter((l) => l.cote === 'recevoir')) },
+  };
   const rubriques = [
     // « En retard » : le nombre et le total du bandeau de l'écran (une facture coupée en parts ne compte qu'une fois).
     rubrique('en_retard', retard.lignes, 'payer', { nb: retard.bandeau.nb, total: retard.bandeau.total }),
-    rubrique('lettres', proches.lettres, 'payer'),
     rubrique('a_payer', proches.a_payer, 'payer'),
+    rubrique('lettres', proches.lettres, 'payer'),
     rubrique('a_recevoir', proches.a_recevoir, 'recevoir'),
-    // « Date à compléter » : le nombre du bouton « Sans date » ; les totaux à payer et à recevoir restent séparés (jamais un total qui mélange les deux sens).
-    rubrique('sans_date', sansDate.lignes, null, { nb: sansDate.boutons.sans_date.nb, total: null, totaux: { a_payer: sansDate.totaux.a_payer, a_recevoir: sansDate.totaux.a_recevoir } }),
+    // « Date à compléter » : la vue `sans_date` de l'écran, MOINS les délégations de paiement (elles ont leur propre ligne : une facture n'est comptée qu'une fois). Les totaux à payer et à recevoir restent séparés.
+    sansDateRubrique,
   ];
   const delegation = { nb: nbFactures(proches.delegation), total: proches.delegation.reduce((t, x) => t + (Number.isInteger(x.montant) ? Math.abs(x.montant) : 0), 0) };
   const solde = prevision?.saisie
@@ -102,7 +109,7 @@ export function enteteRubrique(r) {
 }
 /** Les phrases du solde (la Prévision) : « – » et la raison quand aucun solde n'est tapé. */
 export const phrasesSolde = (s) => (s.saisi
-  ? [`Solde prévu à la fin du mois : ${s.va_rester === null ? '–' : euros(s.va_rester)}`, `Solde calculé aujourd'hui : ${s.solde_calcule === null ? '–' : euros(s.solde_calcule)}`]
+  ? [`Solde prévu à la fin du mois : ${s.va_rester === null ? `– (${RAISON_SOLDE_ABSENT})` : euros(s.va_rester)}`, `Solde calculé aujourd'hui : ${s.solde_calcule === null ? `– (${RAISON_SOLDE_ABSENT})` : euros(s.solde_calcule)}`]
   : [`Solde prévu : – (${PHRASE_SANS_SOLDE})`]);
 export const phraseDelegation = (d) => `Délégation de paiement (payée par les clients) : ${pluriel(d.nb, 'facture', 'factures')}, ${euros(d.total)}. Elle n'est dans aucune rubrique à payer.`;
 

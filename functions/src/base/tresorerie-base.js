@@ -323,7 +323,8 @@ const LECTURES = Object.freeze({
   tresorerie_lire_courriel: {
     cles: [],
     valider: () => ({}),
-    lire: async (_cx, _p, deps = {}) => (typeof deps.lireEtatCourriel === 'function' ? deps.lireEtatCourriel(deps.config) : { destinataires: 0, copie: 0, refusees: 0, jour: 1, heure: 7, envoi_branche: false }),
+    lire: async () => ({}),   // rien à lire dans la base : l'état vient de la fiche et du secret, lus APRÈS la transaction (executer), jamais dans une connexion tenue
+    horsBase: true,
     construire(etat) {
       if (!etat) throw refus(500, 'erreur_base');
       return { ok: true, destinataires: etat.destinataires, copie: etat.copie, refusees: etat.refusees, jour: etat.jour, heure: etat.heure, envoi_branche: etat.envoi_branche === true };
@@ -477,10 +478,13 @@ export function creerServiceTresorerie({ lireConfiguration, ouvrirConnexion, com
     try {
       lu = await acces.dansTransaction(config, { voie: appelant.voie, utilisateur: qui }, !ecriture, async (cx) => {
         if ((await cx.interroger(SQL_ACCES)).rows[0]?.ouvert !== true) throw refus(403, 'tresorerie_droit_refuse');
-        return ecriture ? ecriture.executer(cx, params) : LECTURES[action].lire(cx, params, { config, lireEtatCourriel });
+        return ecriture ? ecriture.executer(cx, params) : LECTURES[action].lire(cx, params);
       }, null, { repeatableRead: !ecriture && LECTURES[action].repeatableRead === true });
     } catch (e) {
       refuser(traduireErreurTresorerie(e));
+    }
+    if (!ecriture && LECTURES[action].horsBase === true) {
+      try { lu = typeof lireEtatCourriel === 'function' ? await lireEtatCourriel(config) : { destinataires: 0, copie: 0, refusees: 0, jour: 1, heure: 7, envoi_branche: false }; } catch { refuser(refus(500, 'erreur_base')); }
     }
     let reponse;
     try {

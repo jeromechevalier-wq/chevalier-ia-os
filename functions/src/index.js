@@ -34,7 +34,7 @@ import { creerServiceRechercheAchats, avecRecherche, rechercheDeLAssistant } fro
 import { creerServiceCourrierActions } from './base/courrier-actions.js';
 import { creerServiceTresorerie } from './base/tresorerie-base.js';
 import { creerServiceCopieTresorerie, ligneDeJournalCopie } from './base/tresorerie-copie.js';
-import { creerServiceCourriel, etatCourriel, ligneDeJournalCourriel } from './base/tresorerie-courriel.js';
+import { creerServiceCourriel, etatCourriel, ligneDeJournalCourriel, MESSAGE_ALERTE_COURRIEL } from './base/tresorerie-courriel.js';
 import { creerAssistantCourrier } from './base/assistant-courrier.js';
 import { modulesActifsMaison } from './mcp/outils-maison.js';
 import { creerChercheurEntreprise } from './base/annuaire-entreprises.js';
@@ -322,6 +322,7 @@ export const tresorerieCopieControle = onSchedule(
 export const tresorerieCourrielLundi = onSchedule(
   { region: 'europe-west9', schedule: '5 * * * *', timeZone: 'Europe/Paris', timeoutSeconds: 300, memory: '512MiB', maxInstances: 1, concurrency: 1, serviceAccount: compteDeService('porte-serveur') },
   async () => {
+    try {
     await creerServiceCourriel({
       lireConfiguration: creerLecteurConfiguration({ lireSecret: lecteurSecretsPorte }),
       ouvrirConnexion: ouvreurPorte,
@@ -330,10 +331,19 @@ export const tresorerieCourrielLundi = onSchedule(
       comptesTitulaires: comptesJeromeSeul,
       lireModulesActifs: lireModulesActifsCourrier,
       lireSecret: lecteurSecretsPorte,
+      // Un seul e-mail par jour et par espace : un document créé AVANT l'envoi (create échoue s'il existe déjà), rendu seulement si rien n'a pu partir. Compte de la fonction : « Utilisateur Cloud Datastore » (docs/porte-cles.md).
+      verrou: {
+        prendre: async (id) => { try { await getFirestore().collection('tresorerie_courriel_verrous').doc(id).create({ cree_le: FieldValue.serverTimestamp() }); return true; } catch (e) { if (e?.code === 6 || /ALREADY_EXISTS/.test(String(e?.message))) return false; throw e; } },
+        rendre: async (id) => { await getFirestore().collection('tresorerie_courriel_verrous').doc(id).delete(); },
+      },
       envoyer: async (args) => (await import('./base/tresorerie-courriel-envoi.js')).envoyerCourriel(args),
       adresseApp: () => `${adresseSite()}/#/tresorerie/tableau`,
       journal: (e) => process.stdout.write(`${ligneDeJournalCourriel(e)}\n`),
     }).passage();
+    } catch {
+      // Dernier filet : une panne imprévue du passage est une alerte, jamais un silence.
+      process.stdout.write(`${ligneDeJournalCourriel({ severity: 'ERROR', message: MESSAGE_ALERTE_COURRIEL, evenement: 'tresorerie_courriel', code: 'autre' })}\n`);
+    }
   },
 );
 // Relève des boîtes de l'assistant (Courrier PR 5, 07/12/2026) : TOUTES LES 5 MINUTES, lecture seule (base/courrier-imap.js), puis la porte de dépôt du Courrier. Les modules de

@@ -43,14 +43,18 @@ export function validerReglagesMaison(brut) {
     if (!Array.isArray(v) || v.some((e) => typeof e !== 'string' || !EMAIL.test(e.trim()))) throw new ReglagesMaisonIndisponibles(`champ ${champ} mal formé (liste d'adresses e-mail attendue)`);
     sortie[champ] = Object.freeze(v.map((e) => e.trim().toLowerCase()));
   }
+  // E-mail du lundi : une valeur mal formée ne ferme JAMAIS les accès de la maison (elle ne concerne qu'un e-mail) : liste vide (aucun envoi) ou défaut, et un signal que la routine annonce (alerte « reglages »).
+  let malForme = false;
   for (const champ of LISTES_COURRIEL_TRESORERIE) {
     const v = brut[champ] ?? [];
-    if (!Array.isArray(v) || v.some((e) => typeof e !== 'string' || !EMAIL.test(e.trim()))) throw new ReglagesMaisonIndisponibles(`champ ${champ} mal formé (liste d'adresses e-mail attendue)`);
-    sortie[champ] = Object.freeze(v.map((e) => e.trim().toLowerCase()));
+    if (!Array.isArray(v) || v.some((e) => typeof e !== 'string' || !EMAIL.test(e.trim()))) { malForme = true; sortie[champ] = Object.freeze([]); } else sortie[champ] = Object.freeze(v.map((e) => e.trim().toLowerCase()));
   }
-  // Jour (1 = lundi … 7) et heure (0 à 23) de l'e-mail du lundi : mal formé = ignoré, le défaut s'applique (base/tresorerie-courriel.js).
-  if (Number.isInteger(brut.tresorerie_courriel_jour) && brut.tresorerie_courriel_jour >= 1 && brut.tresorerie_courriel_jour <= 7) sortie.tresorerie_courriel_jour = brut.tresorerie_courriel_jour;
-  if (Number.isInteger(brut.tresorerie_courriel_heure) && brut.tresorerie_courriel_heure >= 0 && brut.tresorerie_courriel_heure <= 23) sortie.tresorerie_courriel_heure = brut.tresorerie_courriel_heure;
+  const borne = (v, min, max) => Number.isInteger(v) && v >= min && v <= max;
+  for (const [champ, min, max] of [['tresorerie_courriel_jour', 1, 7], ['tresorerie_courriel_heure', 0, 23]]) {
+    if (brut[champ] === undefined || brut[champ] === null) continue;
+    if (borne(brut[champ], min, max)) sortie[champ] = brut[champ]; else malForme = true;
+  }
+  if (malForme) sortie.tresorerie_courriel_mal_forme = true;
   for (const champ of TEXTES) {
     const v = brut[champ] ?? '';
     if (typeof v !== 'string') throw new ReglagesMaisonIndisponibles(`champ ${champ} mal formé (texte attendu)`);

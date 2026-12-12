@@ -3,7 +3,8 @@
 import { test, describe } from 'node:test';
 import assert from 'node:assert/strict';
 import { construireProchaines } from '../functions/src/base/tresorerie-onglets.js';
-import { construireCourriel, euros, OBJET_COURRIEL, TEXTE_MONTANT_ABSENT, PHRASE_SANS_SOLDE, PIECE_ABSENTE, textePieceJointe } from '../functions/src/base/tresorerie-courriel-contenu.js';
+import { construireCourriel, euros, OBJET_COURRIEL, TEXTE_MONTANT_ABSENT, PHRASE_SANS_SOLDE, PIECE_ABSENTE, textePieceJointe, RAISON_SOLDE_ABSENT } from '../functions/src/base/tresorerie-courriel-contenu.js';
+import { construireTableau } from '../functions/src/base/tresorerie-onglets.js';
 import { etatCourriel, TEXTES_COURRIEL } from '../js/modules/tresorerie/logique-courriel.js';
 
 const AUJOURDHUI = '2026-12-15';
@@ -31,63 +32,115 @@ const previsionDe = (_l, { saisie } = {}) => (saisie ? { saisie, va_rester: 5000
 const prevision = (saisie = null) => previsionDe(LIGNES(), { saisie });
 const contenu = (sur = {}) => construireCourriel({ lignes: LIGNES(), prevision: prevision(), aujourdhui: AUJOURDHUI, lien: 'https://app.exemple.test/#/tresorerie/tableau', ...sur });
 const rub = (c, id) => c.rubriques.find((r) => r.id === id);
+const L = (sur) => ligne({ date_saisie: sur.date_echeance, ...sur });
+const dans = (jours) => { const d = new Date(`${AUJOURDHUI}T00:00:00Z`); d.setUTCDate(d.getUTCDate() + jours); return d.toISOString().slice(0, 10); };
+const ou = (lignes, numero) => construireCourriel({ lignes, prevision: prevision(), aujourdhui: AUJOURDHUI, lien: '' }).rubriques.filter((r) => r.lignes.some((l) => l.numero === numero)).map((r) => r.id);
 
-describe('T-PR9.L1 les rubriques', () => {
-  test('T-PR9.L1 cinq rubriques dans l\'ordre, chacune avec sa phrase quand elle est vide', () => {
-    const c = construireCourriel({ lignes: [], prevision: prevision(), aujourdhui: AUJOURDHUI, lien: '' });
-    assert.deepEqual(c.rubriques.map((r) => r.id), ['en_retard', 'lettres', 'a_payer', 'a_recevoir', 'sans_date']);
-    assert.ok(c.rubriques.every((r) => r.nb === 0 && r.lignes.length === 0 && typeof r.vide === 'string' && r.vide !== ''));
-    assert.match(c.texte, /Rien en retard/);
-    assert.equal(c.objet, OBJET_COURRIEL);
-  });
-  test('T-PR9.L1 « En retard » reprend le nombre et le total de l\'écran : la facture de 100 € du 30/09 est en retard, le reste ne l\'est pas', () => {
+describe('T-PR9.L1 « En retard » = la vue de l\'écran', () => {
+  test('T-PR9.L1 mêmes lignes, même nombre, même total que le bandeau de l\'écran', () => {
+    const e = construireTableau(LIGNES(), { aujourdhui: AUJOURDHUI, vue: 'en_retard' });
     const c = contenu();
+    assert.equal(rub(c, 'en_retard').nb, e.bandeau.nb);
+    assert.equal(rub(c, 'en_retard').total, e.bandeau.total);
     assert.equal(rub(c, 'en_retard').nb, 1);
     assert.equal(rub(c, 'en_retard').total, 10000);
-    assert.match(rub(c, 'en_retard').lignes[0].nom, /Société A/);
   });
-  test('T-PR9.L1 chaque facture est dans UNE seule rubrique ; la délégation n\'est dans aucune rubrique à payer ; une facture réglée n\'apparaît nulle part', () => {
-    const c = contenu();
-    const numeros = c.rubriques.flatMap((r) => r.lignes.map((l) => l.numero)).filter(Boolean);
-    assert.equal(new Set(numeros).size, numeros.length, 'aucun doublon');
-    assert.ok(!numeros.includes('FA-303'), 'délégation absente des rubriques');
-    assert.ok(!numeros.includes('FA-404') && !numeros.includes('FA-505'), 'réglées absentes');
-    assert.equal(c.delegation.nb, 1);
-    assert.match(c.texte, /Délégation de paiement/);
-  });
-  test('T-PR9.L1 une facture sans date entre dans « Date à compléter », son montant absent s\'écrit « – montant à confirmer » et n\'entre dans aucun total', () => {
-    const c = contenu();
-    const r = rub(c, 'sans_date');
-    assert.equal(r.nb, 1);
-    assert.equal(r.lignes[0].montant, null);
-    assert.match(c.texte, new RegExp(TEXTE_MONTANT_ABSENT));
-    assert.equal(r.totaux.a_payer + r.totaux.a_recevoir, 0);
-  });
-  test('T-PR9.L1 « À recevoir » contient le client à échéance proche, retards compris, jamais dans « À payer »', () => {
-    const proches = construireProchaines([
-      ligne({ nom: 'Société E', sens: 'client', numero: 'FC-1', montant_signe: 100000, date_echeance: '2026-12-17', date_saisie: '2026-12-17' }),
-      ligne({ nom: 'Société E', sens: 'client', numero: 'FC-2', montant_signe: 100000, date_echeance: '2026-12-01', date_saisie: '2026-12-01' }),
-      ligne({ nom: 'Société B', numero: 'FA-1', date_echeance: '2026-12-17', date_saisie: '2026-12-17' }),
-    ], { aujourdhui: AUJOURDHUI });
-    assert.deepEqual(proches.a_recevoir.map((x) => x.numero).sort(), ['FC-1', 'FC-2']);
-    assert.deepEqual(proches.a_payer.map((x) => x.numero), ['FA-1']);
+  test('T-PR9.L1 une facture coupée en parts ne compte qu\'une fois', () => {
+    const lignes = [
+      ligne({ numero: 'P-1', ligne_id: 'lp', echeance_id: 'ep1', date_echeance: '2026-11-01', date_saisie: '2026-11-01', montant_signe: -5000, rang: 1, nb_parts: 2 }),
+      ligne({ numero: 'P-1', ligne_id: 'lp', echeance_id: 'ep2', date_echeance: '2026-11-15', date_saisie: '2026-11-15', montant_signe: -5000, rang: 2, nb_parts: 2 }),
+    ];
+    const c = construireCourriel({ lignes, prevision: prevision(), aujourdhui: AUJOURDHUI, lien: '' });
+    const e = construireTableau(lignes, { aujourdhui: AUJOURDHUI, vue: 'en_retard' });
+    assert.equal(rub(c, 'en_retard').nb, 1);
+    assert.equal(rub(c, 'en_retard').nb, e.bandeau.nb);
+    assert.equal(rub(c, 'en_retard').total, e.bandeau.total);
   });
 });
 
-describe('T-PR9.L2 le solde, la pièce jointe, le rendu', () => {
-  test('T-PR9.L2 aucun solde tapé : la phrase le dit avec « – » et la raison ; avec un solde, les deux chiffres de la Prévision', () => {
+describe('T-PR9.L2 chaque ligne dans UNE seule rubrique', () => {
+  test('T-PR9.L2 aucun doublon ; délégation et réglées absentes des rubriques ; l\'ordre est celui de la spec (à payer avant les lettres de change)', () => {
+    const c = contenu();
+    assert.deepEqual(c.rubriques.map((r) => r.id), ['en_retard', 'a_payer', 'lettres', 'a_recevoir', 'sans_date']);
+    const numeros = c.rubriques.flatMap((r) => r.lignes.map((l) => l.numero)).filter(Boolean);
+    assert.equal(new Set(numeros).size, numeros.length);
+    assert.ok(!numeros.includes('FA-303') && !numeros.includes('FA-404') && !numeros.includes('FA-505'));
+    assert.equal(c.delegation.nb, 1);
+  });
+  test('T-PR9.L2 une lettre de change à 5 jours est dans « Lettres de change » seulement, pas dans « À payer »', () => {
+    assert.deepEqual(ou([L({ numero: 'LC-1', moyen: 'traite', date_echeance: dans(5) })], 'LC-1'), ['lettres']);
+    assert.deepEqual(ou([L({ numero: 'V-1', moyen: 'virement', date_echeance: dans(5) })], 'V-1'), ['a_payer']);
+  });
+  test('T-PR9.L2 une délégation sans date n\'est ni dans « Date à compléter » ni comptée deux fois : elle n\'a que sa ligne', () => {
+    const lignes = [ligne({ numero: 'D-1', delegation: true, date_echeance: null, date_saisie: null }), ligne({ numero: 'S-1', date_echeance: null, date_saisie: null, montant_signe: -2000 })];
+    const c = construireCourriel({ lignes, prevision: prevision(), aujourdhui: AUJOURDHUI, lien: '' });
+    assert.deepEqual(rub(c, 'sans_date').lignes.map((l) => l.numero), ['S-1']);
+    assert.equal(rub(c, 'sans_date').nb, 1);
+    assert.equal(c.delegation.nb, 1);
+  });
+});
+
+describe('T-PR9.L3 les bornes (aujourd\'hui, +7, +8, +21, +22 jours, sans date)', () => {
+  test('T-PR9.L3 à payer : aujourd\'hui et +7 dedans, +8 dehors ; lettres de change : +21 dedans, +22 dehors ; sans date à part', () => {
+    const lignes = [
+      L({ numero: 'J0', date_echeance: dans(0) }), L({ numero: 'J7', date_echeance: dans(7) }), L({ numero: 'J8', date_echeance: dans(8) }),
+      L({ numero: 'T21', moyen: 'traite', date_echeance: dans(21) }), L({ numero: 'T22', moyen: 'traite', date_echeance: dans(22) }),
+      ligne({ numero: 'SD', date_echeance: null, date_saisie: null }),
+    ];
+    for (const [n, attendu] of [['J0', ['a_payer']], ['J7', ['a_payer']], ['J8', []], ['T21', ['lettres']], ['T22', []], ['SD', ['sans_date']]]) assert.deepEqual(ou(lignes, n), attendu, n);
+  });
+  test('T-PR9.L3 à recevoir : retards compris, +7 dedans, +8 dehors', () => {
+    const lignes = [L({ numero: 'R1', sens: 'client', montant_signe: 1000, date_echeance: dans(7) }), L({ numero: 'R2', sens: 'client', montant_signe: 1000, date_echeance: dans(8) }), L({ numero: 'R3', sens: 'client', montant_signe: 1000, date_echeance: dans(-30) })];
+    assert.deepEqual(ou(lignes, 'R1'), ['a_recevoir']); assert.deepEqual(ou(lignes, 'R2'), []); assert.deepEqual(ou(lignes, 'R3'), ['a_recevoir']);
+  });
+});
+
+describe('T-PR9.L4 « Date à compléter » = la vue sans_date de l\'écran (moins les délégations)', () => {
+  test('T-PR9.L4 les lignes de la vue, les totaux à payer et à recevoir séparés', () => {
+    const lignes = [ligne({ numero: 'A', date_echeance: null, date_saisie: null, montant_signe: -3000 }), ligne({ numero: 'B', sens: 'client', date_echeance: null, date_saisie: null, montant_signe: 4000 })];
+    const e = construireTableau(lignes, { aujourdhui: AUJOURDHUI, vue: 'sans_date' });
+    const r = rub(construireCourriel({ lignes, prevision: prevision(), aujourdhui: AUJOURDHUI, lien: '' }), 'sans_date');
+    assert.equal(r.nb, e.boutons.sans_date.nb);
+    assert.deepEqual(r.totaux, { a_payer: e.totaux.a_payer, a_recevoir: e.totaux.a_recevoir });
+  });
+});
+
+describe('T-PR9.L5 le solde', () => {
+  test('T-PR9.L5 aucun solde tapé : « – » + la phrase ; avec un solde, les deux chiffres de la Prévision en euros', () => {
     assert.match(contenu().texte, new RegExp(PHRASE_SANS_SOLDE.slice(0, 20)));
     assert.equal(contenu().solde.saisi, false);
     const c = contenu({ prevision: prevision({ montant: 10000000, date: AUJOURDHUI, saisi_jour: AUJOURDHUI }) });
     assert.equal(c.solde.saisi, true);
-    assert.match(c.texte, /Solde prévu à la fin du mois/);
+    assert.match(c.texte, /Solde prévu à la fin du mois : 50\s?000,00\s?€/);
+    assert.match(c.texte, /Solde calculé aujourd'hui : 90\s?000,00\s?€/);
   });
-  test('T-PR9.L2 la pièce jointe : nom cité si jointe, phrase de repli si absente, rien dans l\'aperçu', () => {
-    assert.match(contenu({ piece: { nom: '2026-12-15 tresorerie.xlsx' } }).texte, new RegExp(textePieceJointe('2026-12-15 tresorerie.xlsx').slice(0, 30)));
-    assert.ok(contenu({ piece: null }).texte.includes(PIECE_ABSENTE));
-    assert.ok(!contenu().texte.includes('joint à cet e-mail') && !contenu().texte.includes(PIECE_ABSENTE));
+  test('T-PR9.L5 un solde tapé mais un chiffre non calculable : « – » avec sa raison, jamais une case vide', () => {
+    const c = contenu({ prevision: { saisie: { montant: 0 }, va_rester: null, solde_calcule: null, fin_mois: null } });
+    assert.match(c.texte, new RegExp(`Solde prévu à la fin du mois : – \\(${RAISON_SOLDE_ABSENT.slice(0, 15)}`));
   });
-  test('T-PR9.L2 le HTML : bouton vers l\'écran, tout est échappé, aucune image distante ni script, euros seulement', () => {
+});
+
+describe('T-PR9.L6 rubrique vide', () => {
+  test('T-PR9.L6 chaque rubrique vide dit « Rien… » ; l\'e-mail existe sans aucune ligne', () => {
+    const c = construireCourriel({ lignes: [], prevision: prevision(), aujourdhui: AUJOURDHUI, lien: '' });
+    assert.ok(c.rubriques.every((r) => r.nb === 0 && r.lignes.length === 0 && r.vide));
+    assert.match(c.texte, /Rien en retard/); assert.match(c.texte, /Rien à payer dans les 7 jours/);
+    assert.equal(c.objet, OBJET_COURRIEL);
+  });
+});
+
+describe('T-PR9.L7 montant absent', () => {
+  test('T-PR9.L7 « – montant à confirmer », hors de tout total', () => {
+    const c = contenu();
+    const r = rub(c, 'sans_date');
+    assert.equal(r.lignes[0].montant, null);
+    assert.match(c.texte, new RegExp(TEXTE_MONTANT_ABSENT));
+    assert.equal(r.totaux.a_payer + r.totaux.a_recevoir, 0);
+  });
+});
+
+describe('T-PR9.L8 euros, échappement, texte et HTML', () => {
+  test('T-PR9.L8 aucune image ni script, tout est échappé, euros seulement, bouton vers l\'écran', () => {
     const c = contenu({ lignes: [ligne({ nom: '<script>x</script>', date_echeance: '2026-09-01', date_saisie: '2026-09-01' })] });
     assert.ok(!c.html.includes('<script>'));
     assert.match(c.html, /&lt;script&gt;/);
@@ -96,25 +149,36 @@ describe('T-PR9.L2 le solde, la pièce jointe, le rendu', () => {
     assert.doesNotMatch(c.texte + c.html, /\$|dollar/i);
     assert.match(euros(100000), /1\s?000,00\s?€/);
   });
+  test('T-PR9.L8 le texte et le HTML disent la même chose : chaque titre, ligne et montant du texte est dans le HTML', () => {
+    const c = contenu({ piece: { nom: 'x.xlsx' } });
+    const brut = c.html.replace(/<[^>]*>/g, '\n').replace(/&#9679;/g, '').replace(/&amp;/g, '&').replace(/&#39;/g, "'").replace(/&gt;/g, '>').replace(/&lt;/g, '<');
+    const normaliser = (t) => t.replace(/\s+/g, ' ');
+    const html = normaliser(brut);
+    for (const morceau of c.texte.split('\n').map((l) => l.replace(/^\s*- /, '').trim()).filter((l) => l && !l.startsWith('Ouvrir la trésorerie :'))) {
+      for (const bout of morceau.split(/ : (?=\d|–)/)) assert.ok(html.includes(normaliser(bout.trim())), `absent du HTML : ${bout}`);
+    }
+  });
 });
 
-describe('T-PR9.L3 l\'état de la section des réglages', () => {
+describe('T-PR9.L9 les mots de l\'écran', () => {
   const rep = (sur = {}) => ({ ok: true, destinataires: 2, copie: 0, refusees: 0, jour: 1, heure: 7, envoi_branche: true, ...sur });
-  test('T-PR9.L3 prêt : « Chaque lundi vers 7 h, à 2 personnes. »', () => {
+  test('T-PR9.L9 prêt : « Chaque lundi vers 7 h, à 2 personnes. »', () => {
     const e = etatCourriel(rep());
     assert.equal(e.pret, true);
     assert.equal(e.phrase, 'Chaque lundi vers 7 h, à 2 personnes.');
   });
-  test('T-PR9.L3 aucune adresse = rien ne part, avec une bulle qui dit pourquoi ; envoi pas branché = dit aussi', () => {
+  test('T-PR9.L9 aucune adresse = rien ne part (bulle) ; envoi pas branché = dit aussi', () => {
     const a = etatCourriel(rep({ destinataires: 0 }));
     assert.equal(a.pret, false); assert.equal(a.phrase, TEXTES_COURRIEL.aucuneAdresse); assert.ok(a.bulle);
     const b = etatCourriel(rep({ envoi_branche: false, copie: 1 }));
     assert.equal(b.pret, false); assert.match(b.phrase, /plus 1 personne en copie/); assert.match(b.phrase, /pas encore branché/); assert.ok(b.bulle);
   });
-  test('T-PR9.L3 une réponse illisible ou incomplète : « non lue » (– ⓘ), jamais une phrase inventée', () => {
+  test('T-PR9.L9 réponse illisible : « non lue » (– ⓘ) ; jour et heure réglés se lisent ; la pièce jointe est dite', () => {
     for (const mauvais of [null, undefined, {}, { ok: false }, { ok: true, destinataires: 'x' }]) assert.deepEqual(etatCourriel(mauvais), { nonLue: true });
-  });
-  test('T-PR9.L3 jour et heure réglés se lisent (mardi 9 h)', () => {
     assert.equal(etatCourriel(rep({ jour: 2, heure: 9 })).phrase, 'Chaque mardi vers 9 h, à 2 personnes.');
+    assert.match(contenu({ piece: { nom: '2026-12-15 tresorerie.xlsx' } }).texte, new RegExp(textePieceJointe('2026-12-15 tresorerie.xlsx').slice(0, 30)));
+    assert.ok(contenu({ piece: null }).texte.includes(PIECE_ABSENTE));
+    assert.ok(!contenu().texte.includes(PIECE_ABSENTE));
+    assert.doesNotMatch(Object.values(TEXTES_COURRIEL).join(' '), /Jérôme|Gilles|Jana/);
   });
 });

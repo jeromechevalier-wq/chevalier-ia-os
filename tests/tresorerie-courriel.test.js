@@ -9,6 +9,10 @@ import { validerConfiguration } from '../functions/src/base/porte-base.js';
 import { SQL_CATALOGUE_RELATIONS, SQL_CATALOGUE_FONCTIONS } from '../functions/src/base/porte-requetes.js';
 import { SQL_ACCES, SQL_AUJOURDHUI, SQL_ECHEANCES } from '../functions/src/base/tresorerie-base.js';
 import { SQL_PREVISION, SQL_PREVISION_SEMAINES, SQL_PREVISION_LIGNES } from '../functions/src/base/tresorerie-prevision.js';
+import { traduire, estCourrielTresorerie, OBJET_ECARTE } from '../functions/src/base/courrier-releve.js';
+import { OBJET_COURRIEL } from '../functions/src/base/tresorerie-courriel-contenu.js';
+import { validerReglagesMaison } from '../functions/src/securite/reglages-maison.js';
+import { readdirSync, statSync } from 'node:fs';
 import { creerServiceCourriel, ligneDeJournalCourriel, lireParametres, momentParis, adressesAutorisees, etatCourriel, nomSecretEnvoi, MESSAGE_ALERTE_COURRIEL, PIECE_MAX_OCTETS } from '../functions/src/base/tresorerie-courriel.js';
 import { envoyerCourriel, lireReglageEnvoi, ErreurEnvoi, PREFIXE_ID_MESSAGE } from '../functions/src/base/tresorerie-courriel-envoi.js';
 import { PREFIXES_ID_ECARTES } from '../functions/src/base/courrier-releve.js';
@@ -60,187 +64,332 @@ function fausseBase({ aujourdhui = '2026-12-15', erreurSur = null, erreur = null
   return { ouvrir, journal, sqls: () => journal.map((j) => j.sql) };
 }
 
-function service({ base = fausseBase(), fiche = FICHE, maintenant = LUNDI_7H, secret = REGLAGE, modules = ['tresorerie'], envoyer = null, pieceMaxOctets, comptes = COMPTES, configuration = async () => CONFIG } = {}) {
+function service({ base = fausseBase(), fiche = FICHE, maintenant = LUNDI_7H, secret = REGLAGE, modules = ['tresorerie'], envoyer = null, pieceMaxOctets, comptes = COMPTES, configuration = async () => CONFIG, verrou = null } = {}) {
   const evenements = [];
   const envois = [];
+  const pris = verrou ?? new Set();
   const s = creerServiceCourriel({
     pieceMaxOctets, lireConfiguration: configuration, ouvrirConnexion: base.ouvrir, lireReglages: async () => fiche, ...comptes, lireModulesActifs: async () => modules,
     lireSecret: async () => { if (secret instanceof Error) throw secret; return secret; },
-    envoyer: envoyer ?? (async (args) => { envois.push(args); return { acceptes: args.a.length }; }),
+    envoyer: envoyer ?? (async (args) => { envois.push(args); return { acceptes: args.a.length + args.cc.length, rejetes: 0 }; }),
+    verrou: { prendre: async (id) => { if (pris.has(id)) return false; pris.add(id); return true; }, rendre: async (id) => { pris.delete(id); } },
     adresseApp: () => 'https://site-essai.web.app/#/tresorerie/tableau', maintenant: () => maintenant, dormir: async () => {}, journal: (e) => evenements.push(e),
   });
-  return { s, base, evenements, envois };
+  return { s, base, evenements, envois, pris };
 }
 const erreurs = (p) => p.evenements.filter((e) => e.severity === 'ERROR');
 const AUCUN_DETAIL = /100|1 000|Société|exemple\.test|mdp-|smtp\./i;
+const MARDI_9H = Date.UTC(2026, 11, 15, 8, 5);
 
-describe('T-PR9.S1 quand l\'e-mail part (ou non)', () => {
-  test('T-PR9.S1 le lundi à l\'heure réglée : UN e-mail, aux seules personnes autorisées, la personne non autorisée est comptée sans être citée', async () => {
-    const p = service();
-    const r = await p.s.passage();
-    assert.equal(r.motif, 'envoye');
-    assert.equal(p.envois.length, 1);
-    assert.deepEqual(p.envois[0].a, ['a@exemple.test']);
-    assert.deepEqual(p.envois[0].cc, ['b@exemple.test']);
-    assert.ok(!JSON.stringify(p.envois[0]).includes('intrus@'));
-    const ligne = p.evenements.find((e) => e.motif === 'envoye');
-    assert.equal(ligne.refusees, 1);
-    assert.doesNotMatch(p.evenements.map(ligneDeJournalCourriel).join('\n'), AUCUN_DETAIL);
+describe('T-PR9.S1 les réglages', () => {
+  test('T-PR9.S1 valeurs mal formées = défauts ; dimanche 2 h et 3 h refusés (changement d\'heure) ; liste absente = vide', () => {
+    assert.deepEqual(lireParametres({ tresorerie_courriel_jour: 9, tresorerie_courriel_heure: 'x' }), { a: [], copie: [], jour: 1, heure: 7, malForme: false });
+    for (const heure of [2, 3]) assert.deepEqual(lireParametres({ tresorerie_courriel_jour: 7, tresorerie_courriel_heure: heure, tresorerie_courriel_a: ['a@exemple.test'] }), { a: ['a@exemple.test'], copie: [], jour: 1, heure: 7, malForme: true });
+    assert.equal(lireParametres({ tresorerie_courriel_jour: 7, tresorerie_courriel_heure: 4 }).heure, 4);
+    assert.equal(lireParametres(null).a.length, 0);
   });
-  test('T-PR9.S1 l\'e-mail contient le contenu écrit par le serveur (objet, rubriques, bouton vers l\'écran) et le classeur Excel en pièce jointe', async () => {
-    const p = service();
-    await p.s.passage();
-    const e = p.envois[0];
-    assert.equal(e.objet, 'Trésorerie, les factures à ne pas oublier');
-    assert.match(e.texte, /En retard/);
-    assert.match(e.html, /site-essai\.web\.app\/#\/tresorerie\/tableau/);
-    assert.equal(e.piece.nom, '2026-12-15 tresorerie.xlsx');
-    assert.ok(Buffer.isBuffer(e.piece.contenu) && e.piece.contenu.length > 1000);
-    assert.equal(e.piece.contenu.subarray(0, 2).toString(), 'PK', 'un vrai classeur (zip)');
-    assert.match(e.texte, /joint à cet e-mail/);
+  test('T-PR9.S1 une adresse mal formée dans la fiche NE FERME PAS les accès de la maison : liste vide + signal (jamais d\'exception)', () => {
+    const f = validerReglagesMaison({ comptes_autorises: ['a@exemple.test'], tresorerie_courriel_a: ['pas une adresse'], tresorerie_courriel_copie: 'x', tresorerie_courriel_jour: 12, tresorerie_courriel_heure: 7 });
+    assert.deepEqual([...f.comptes_autorises], ['a@exemple.test']);
+    assert.deepEqual([...f.tresorerie_courriel_a], []); assert.deepEqual([...f.tresorerie_courriel_copie], []);
+    assert.equal(f.tresorerie_courriel_mal_forme, true);
+    assert.equal('tresorerie_courriel_jour' in f, false);
+    assert.equal(validerReglagesMaison({ tresorerie_courriel_a: ['A@Exemple.test'], tresorerie_courriel_jour: 2 }).tresorerie_courriel_mal_forme, undefined);
   });
-  test('T-PR9.S1 pas le bon jour ou pas la bonne heure : rien ne part, la base n\'est même pas ouverte, aucune ligne de journal', async () => {
-    for (const quand of [Date.UTC(2026, 11, 15, 6, 5), Date.UTC(2026, 11, 14, 7, 5), Date.UTC(2026, 11, 14, 5, 5)]) {
-      const p = service({ maintenant: quand });
-      assert.equal((await p.s.passage()).motif, 'pas_l_heure');
-      assert.equal(p.envois.length, 0); assert.equal(p.base.journal.length, 0); assert.equal(p.evenements.length, 0);
-    }
+  test('T-PR9.S1 un réglage mal formé le jour dit : UNE ligne ERREUR « reglages », aucun envoi', async () => {
+    const p = service({ fiche: { ...FICHE, tresorerie_courriel_mal_forme: true } });
+    assert.equal((await p.s.passage()).code, 'reglages');
+    assert.equal(p.envois.length, 0); assert.equal(erreurs(p).length, 1);
   });
-  test('T-PR9.S1 jour et heure sont des réglages : mardi 9 h se déclenche le mardi à 9 h de Paris, pas le lundi', async () => {
-    const fiche = { ...FICHE, tresorerie_courriel_jour: 2, tresorerie_courriel_heure: 9 };
-    assert.equal((await service({ fiche }).s.passage()).motif, 'pas_l_heure');
-    const mardi9h = Date.UTC(2026, 11, 15, 8, 5);
-    assert.equal((await service({ fiche, maintenant: mardi9h }).s.passage()).motif, 'envoye');
-    assert.deepEqual(momentParis(mardi9h), { jour: 2, heure: 9 });
-    assert.deepEqual(lireParametres({ tresorerie_courriel_jour: 9, tresorerie_courriel_heure: 'x' }), { a: [], copie: [], jour: 1, heure: 7 });
+  test('T-PR9.S1 liste vide = aucun envoi, dit sans alerte', async () => {
+    const p = service({ fiche: {} });
+    assert.equal((await p.s.passage()).motif, 'aucun_destinataire');
+    assert.equal(p.envois.length, 0); assert.equal(p.base.journal.length, 0); assert.equal(erreurs(p).length, 0);
   });
-  test('T-PR9.S1 réglage vide = aucun envoi, avec sa raison ; adresses toutes non autorisées = aucun envoi ; module éteint = aucun envoi', async () => {
-    let p = service({ fiche: {} });
-    assert.equal((await p.s.passage()).motif, 'aucun_destinataire'); assert.equal(p.envois.length, 0); assert.equal(p.base.journal.length, 0);
-    p = service({ fiche: { tresorerie_courriel_a: ['intrus@exemple.test'] } });
-    assert.equal((await p.s.passage()).motif, 'destinataires_non_autorises'); assert.equal(p.envois.length, 0);
-    p = service({ modules: ['achats'] });
-    assert.equal((await p.s.passage()).motif, 'module_eteint'); assert.equal(p.envois.length, 0); assert.equal(p.base.journal.length, 0);
+});
+
+describe('T-PR9.S2 les personnes autorisées', () => {
+  test('T-PR9.S2 une adresse non autorisée dans « à » ET dans la COPIE n\'est jamais écrite ; elle est comptée sans être citée', async () => {
+    const p = service({ fiche: { tresorerie_courriel_a: ['a@exemple.test', 'intrus@exemple.test'], tresorerie_courriel_copie: ['b@exemple.test', 'intrus2@exemple.test'] } });
+    assert.equal((await p.s.passage()).motif, 'envoye');
+    assert.deepEqual(p.envois[0].a, ['a@exemple.test']); assert.deepEqual(p.envois[0].cc, ['b@exemple.test']);
+    assert.ok(!JSON.stringify(p.envois[0]).includes('intrus'));
+    assert.equal(p.evenements.find((e) => e.motif === 'envoye').refusees, 2);
+    assert.doesNotMatch(p.evenements.map(ligneDeJournalCourriel).join('\n'), /intrus|@/);
   });
-  test('T-PR9.S1 un titulaire (liste des comptes réservés) est aussi autorisé ; la comparaison ignore la casse et les espaces', async () => {
+  test('T-PR9.S2 aucune adresse autorisée dans « à » : aucun envoi ET une alerte « non_autorises »', async () => {
+    const p = service({ fiche: { tresorerie_courriel_a: ['intrus@exemple.test'] } });
+    assert.equal((await p.s.passage()).code, 'non_autorises');
+    assert.equal(p.envois.length, 0); assert.equal(erreurs(p).length, 1);
+  });
+  test('T-PR9.S2 un titulaire (comptes réservés) est autorisé ; casse et espaces ignorés', async () => {
     const r = await adressesAutorisees([' T@Exemple.test ', 'a@exemple.test', 'x@exemple.test'], COMPTES);
     assert.deepEqual(r.gardees, ['t@exemple.test', 'a@exemple.test']);
     assert.equal(r.refusees, 1);
   });
 });
 
-describe('T-PR9.S2 la lecture', () => {
-  test('T-PR9.S2 lecture seule sous l\'identité du robot de lecture, un seul état, aucune écriture', async () => {
-    const p = service();
-    await p.s.passage();
-    const sqls = p.base.sqls();
-    assert.equal(sqls.filter((x) => x === 'begin isolation level repeatable read read only').length, 1);
-    assert.equal(sqls.filter((x) => x === 'begin').length, 0);
-    for (const q of sqls) assert.doesNotMatch(q, /\b(insert|update|delete|truncate)\b/i, q);
-    const cfg = p.base.journal.find((j) => j.sql.startsWith("select set_config('app.espace_id'"));
-    assert.equal(cfg.valeurs[1], 'robot:copie');
+describe('T-PR9.S3 quand la routine ne fait rien (et quand elle alerte)', () => {
+  test('T-PR9.S3 pas le bon jour ou la bonne heure : rien ne part, la base n\'est pas ouverte, aucune ligne de journal', async () => {
+    for (const quand of [Date.UTC(2026, 11, 15, 6, 5), Date.UTC(2026, 11, 14, 7, 5), Date.UTC(2026, 11, 14, 5, 5)]) {
+      const p = service({ maintenant: quand });
+      assert.equal((await p.s.passage()).motif, 'pas_l_heure');
+      assert.equal(p.envois.length, 0); assert.equal(p.base.journal.length, 0); assert.equal(p.evenements.length, 0);
+    }
   });
-  test('T-PR9.S2 la base injoignable : UNE ligne ERREUR au message fixe, aucun envoi, aucun détail', async () => {
-    const p = service({ base: fausseBase({ erreurSur: SQL_ECHEANCES }) });
-    const r = await p.s.passage();
-    assert.equal(r.motif, 'echec');
+  test('T-PR9.S3 le module éteint est voulu : aucun envoi, pas d\'alerte, base fermée', async () => {
+    const p = service({ modules: ['achats'] });
+    assert.equal((await p.s.passage()).motif, 'module_eteint');
+    assert.equal(p.base.journal.length, 0); assert.equal(erreurs(p).length, 0);
+  });
+  test('T-PR9.S3 le jour dit, avec des adresses réglées : fiche des comptes, configuration, modules, migration absente = UNE alerte chacun (jamais un silence)', async () => {
+    const cas = [
+      ['liste des comptes illisible (= liste vide)', { comptes: { comptesTresorerie: async () => { throw new Error('x'); }, comptesTitulaires: async () => [] } }, 'non_autorises'],
+      ['configuration illisible', { configuration: async () => { throw new Error('x'); } }, 'reglages'],
+      ['migration absente', { base: fausseBase({ erreurSur: SQL_ENTRER_COPIE, erreur: Object.assign(new Error('absente'), { code: '42883' }) }) }, 'pas_installe'],
+    ];
+    for (const [nom, sur, code] of cas) {
+      const p = service(sur);
+      const r = await p.s.passage();
+      assert.equal(r.code, code, nom); assert.equal(p.envois.length, 0, nom); assert.equal(erreurs(p).length, 1, nom);
+    }
+    const p = service({ fiche: { ...FICHE } });
+    p.s = creerServiceCourriel({ lireConfiguration: async () => CONFIG, ouvrirConnexion: p.base.ouvrir, lireReglages: async () => FICHE, ...COMPTES, lireModulesActifs: async () => { throw new Error('x'); }, lireSecret: async () => REGLAGE, envoyer: async () => ({}), maintenant: () => LUNDI_7H, journal: (e) => p.evenements.push(e) });
+    assert.equal((await p.s.passage()).code, 'reglages');
+  });
+  test('T-PR9.S3 une fiche illisible : avertissement, pas d\'alerte (on ne sait pas si c\'est l\'heure)', async () => {
+    const evenements = [];
+    const s = creerServiceCourriel({ lireConfiguration: async () => CONFIG, ouvrirConnexion: async () => { throw new Error('jamais'); }, lireReglages: async () => { throw new Error('x'); }, ...COMPTES, lireModulesActifs: async () => [], lireSecret: async () => REGLAGE, envoyer: async () => ({}), maintenant: () => LUNDI_7H, journal: (e) => evenements.push(e) });
+    assert.equal((await s.passage()).motif, 'fiche_illisible');
+    assert.equal(evenements.filter((e) => e.severity === 'ERROR').length, 0);
+  });
+  test('T-PR9.S3 un état trop gros ou une date invalide : même contrôle que l\'aperçu, alerte « lecture »', async () => {
+    const p = service({ base: fausseBase({ aujourdhui: 'demain' }) });
+    assert.equal((await p.s.passage()).code, 'lecture');
     assert.equal(p.envois.length, 0);
-    assert.deepEqual(erreurs(p).map((e) => e.message), [MESSAGE_ALERTE_COURRIEL]);
-    assert.doesNotMatch(p.evenements.map(ligneDeJournalCourriel).join('\n'), AUCUN_DETAIL);
   });
-  test('T-PR9.S2 la migration pas installée : la routine finit sans bruit', async () => {
-    const p = service({ base: fausseBase({ erreurSur: SQL_ENTRER_COPIE, erreur: Object.assign(new Error('fonction absente'), { code: '42883' }) }) });
-    assert.equal((await p.s.passage()).motif, 'pas_installe');
-    assert.equal(erreurs(p).length, 0);
+  test('T-PR9.S3 le jour et l\'heure sont des réglages ; l\'heure se lit à Paris, en hiver comme en été (lundi 7 h = 6 h ou 5 h UTC)', async () => {
+    const fiche = { ...FICHE, tresorerie_courriel_jour: 2, tresorerie_courriel_heure: 9 };
+    assert.equal((await service({ fiche }).s.passage()).motif, 'pas_l_heure');
+    assert.equal((await service({ fiche, maintenant: MARDI_9H }).s.passage()).motif, 'envoye');
+    assert.deepEqual(momentParis(MARDI_9H), { jour: 2, heure: 9 });
+    assert.deepEqual(momentParis(Date.UTC(2026, 5, 15, 5, 5)), { jour: 1, heure: 7 });   // lundi 15/06/2026, heure d'été
+    assert.deepEqual(momentParis(Date.UTC(2026, 5, 15, 6, 5)), { jour: 1, heure: 8 });
   });
 });
 
-describe('T-PR9.S3 la pièce jointe bornée', () => {
-  test('T-PR9.S3 un classeur plus gros que la borne : l\'e-mail part SANS pièce, avec la phrase de repli et le bouton', async () => {
+describe('T-PR9.S3b la pièce jointe bornée', () => {
+  test('T-PR9.S3b le classeur du jour est joint, un vrai zip', async () => {
+    const p = service();
+    await p.s.passage();
+    const e = p.envois[0];
+    assert.equal(e.piece.nom, '2026-12-15 tresorerie.xlsx');
+    assert.equal(e.piece.contenu.subarray(0, 2).toString(), 'PK');
+    assert.match(e.texte, /joint à cet e-mail/);
+  });
+  test('T-PR9.S3b plus gros que la borne : l\'e-mail part SANS pièce, avec la phrase de repli et le bouton', async () => {
     const p = service({ pieceMaxOctets: 10 });
     assert.equal((await p.s.passage()).motif, 'envoye');
     assert.equal(p.envois[0].piece, null);
-    assert.match(p.envois[0].texte, /n'a pas pu être joint/);
-    assert.match(p.envois[0].html, /Ouvrir la trésorerie/);
+    assert.match(p.envois[0].texte, /n'a pas pu être joint/); assert.match(p.envois[0].html, /Ouvrir la trésorerie/);
     assert.equal(PIECE_MAX_OCTETS, 10 * 1024 * 1024);
   });
 });
 
-describe('T-PR9.S4 les échecs d\'envoi', () => {
-  test('T-PR9.S4 réglage d\'envoi absent ou incomplet : aucun essai, UNE ligne ERREUR « reglage_smtp »', async () => {
-    for (const secret of [new Error('absent'), '{}', 'pas du json']) {
-      const p = service({ secret });
-      assert.equal((await p.s.passage()).code, 'reglage_smtp');
-      assert.equal(p.envois.length, 0);
-      assert.equal(erreurs(p).length, 1);
-      assert.equal(erreurs(p)[0].code, 'reglage_smtp');
-    }
-  });
-  test('T-PR9.S4 un serveur d\'envoi qui échoue : 3 essais, UNE seule ligne ERREUR, code fermé, rien d\'autre dans le journal', async () => {
-    let essais = 0;
-    const p = service({ envoyer: async () => { essais += 1; throw Object.assign(new ErreurEnvoi('smtp_injoignable'), { message: 'smtp.exemple.test 100 € Société A' }); } });
-    const r = await p.s.passage();
-    assert.equal(essais, 3);
-    assert.equal(r.code, 'smtp_injoignable');
-    assert.equal(erreurs(p).length, 1);
+describe('T-PR9.S4 le jour dit : UN envoi, jamais deux', () => {
+  test('T-PR9.S4 un envoi avec le bon objet, les bons « à » et « cc », le contenu du serveur et le lien de l\'écran', async () => {
+    const p = service();
+    assert.equal((await p.s.passage()).motif, 'envoye');
+    assert.equal(p.envois.length, 1);
+    const e = p.envois[0];
+    assert.deepEqual(e.a, ['a@exemple.test']); assert.deepEqual(e.cc, ['b@exemple.test']);
+    assert.equal(e.objet, OBJET_COURRIEL); assert.match(e.texte, /En retard/); assert.match(e.html, /site-essai\.web\.app\/#\/tresorerie\/tableau/);
     assert.doesNotMatch(p.evenements.map(ligneDeJournalCourriel).join('\n'), AUCUN_DETAIL);
   });
-  test('T-PR9.S4 un deuxième essai qui réussit : un seul e-mail parti, aucune ERREUR', async () => {
+  test('T-PR9.S4 un deuxième passage le même jour (ordonnanceur en double) : le verrou du jour l\'arrête, un seul e-mail parti', async () => {
+    const verrou = new Set();
+    const p1 = service({ verrou }); const p2 = service({ verrou });
+    assert.equal((await p1.s.passage()).motif, 'envoye');
+    assert.equal((await p2.s.passage()).motif, 'deja_envoye');
+    assert.equal(p1.envois.length + p2.envois.length, 1);
+    assert.equal(erreurs(p2).length, 0);
+  });
+  test('T-PR9.S4 le verrou ne dépend que de l\'espace et du jour (jamais d\'une adresse ni d\'un montant)', async () => {
+    const p = service();
+    await p.s.passage();
+    assert.deepEqual([...p.pris], ['espaceessai_2026-12-15']);
+  });
+  test('T-PR9.S4 des adresses rejetées par le serveur d\'envoi : l\'e-mail est noté partiel et alerté', async () => {
+    const p = service({ envoyer: async () => ({ acceptes: 1, rejetes: 1 }) });
+    const r = await p.s.passage();
+    assert.equal(r.motif, 'envoye_partiel');
+    assert.equal(erreurs(p).length, 1);
+    assert.equal(p.evenements.find((e) => e.motif === 'envoye').rejetes, 1);
+  });
+});
+
+describe('T-PR9.S5 les échecs d\'envoi', () => {
+  test('T-PR9.S5 un échec AVANT l\'envoi du contenu : 3 essais, UNE seule ligne ERREUR, le verrou est rendu', async () => {
+    let essais = 0;
+    const p = service({ envoyer: async () => { essais += 1; throw new ErreurEnvoi('smtp_injoignable', true); } });
+    const r = await p.s.passage();
+    assert.equal(essais, 3); assert.equal(r.code, 'smtp_injoignable'); assert.equal(erreurs(p).length, 1);
+    assert.equal(p.pris.size, 0);
+    assert.doesNotMatch(p.evenements.map(ligneDeJournalCourriel).join('\n'), AUCUN_DETAIL);
+  });
+  test('T-PR9.S5 un échec PENDANT ou après l\'envoi du contenu : AUCUN nouvel essai (pas de double), le verrou reste, une alerte', async () => {
+    let essais = 0;
+    const p = service({ envoyer: async () => { essais += 1; throw new ErreurEnvoi('smtp_injoignable', false); } });
+    assert.equal((await p.s.passage()).code, 'smtp_injoignable');
+    assert.equal(essais, 1); assert.equal(p.pris.size, 1); assert.equal(erreurs(p).length, 1);
+  });
+  test('T-PR9.S5 un essai à moitié réussi : le 2e essai (après un échec avant contenu) réussit, un seul e-mail parti, aucune ERREUR', async () => {
     let essais = 0; const partis = [];
-    const p = service({ envoyer: async (a) => { essais += 1; if (essais === 1) throw new ErreurEnvoi('autre'); partis.push(a); return { acceptes: 1 }; } });
+    const p = service({ envoyer: async (a) => { essais += 1; if (essais === 1) throw new ErreurEnvoi('smtp_injoignable', true); partis.push(a); return { acceptes: 1, rejetes: 0 }; } });
     assert.equal((await p.s.passage()).motif, 'envoye');
     assert.equal(partis.length, 1); assert.equal(erreurs(p).length, 0);
   });
-  test('T-PR9.S4 un code inventé devient « autre » ; la ligne de journal ne garde que la liste blanche', () => {
+  test('T-PR9.S5 la ligne de journal ne garde que la liste blanche et des codes courts', () => {
     const l = JSON.parse(ligneDeJournalCourriel({ severity: 'ERROR', message: MESSAGE_ALERTE_COURRIEL, code: 'x'.repeat(100), montant: 100, nom: 'Société A', adresse: 'a@exemple.test' }));
     assert.deepEqual(Object.keys(l).sort(), ['code', 'message', 'severity']);
     assert.ok(l.code.length <= 40);
   });
 });
 
-describe('T-PR9.S5 l\'envoi lui-même (faux serveur d\'envoi)', () => {
-  const faux = (sur = {}) => { const appels = []; return { appels, createTransport: (o) => ({ sendMail: async (m) => { appels.push({ o, m }); if (sur.erreur) throw sur.erreur; return { accepted: m.to }; }, close() {} }) }; };
-  const base = { reglage: REGLAGE, a: ['a@exemple.test'], cc: [], objet: 'Objet', texte: 't', html: '<p>h</p>', jour: '2026-12-14' };
-  test('T-PR9.S5 un seul sendMail, expéditeur du réglage, pas de copie cachée, identifiant de message marqué, pièce jointe sous son nom', async () => {
-    const n = faux();
-    await envoyerCourriel({ ...base, cc: ['b@exemple.test'], piece: { nom: 'x.xlsx', contenu: Buffer.from('PK') }, nodemailer: n });
-    assert.equal(n.appels.length, 1);
-    const { m, o } = n.appels[0];
-    assert.equal(m.from, 'Assistant <assistant@exemple.test>');
-    assert.deepEqual(m.to, ['a@exemple.test']); assert.deepEqual(m.cc, ['b@exemple.test']);
-    assert.equal('bcc' in m, false);
-    assert.match(m.messageId, new RegExp(`^<${PREFIXE_ID_MESSAGE}2026-12-14-[0-9a-f]{16}@exemple\\.test>$`));
-    assert.deepEqual(m.attachments.map((x) => x.filename), ['x.xlsx']);
-    assert.equal(o.requireTLS, true);
+describe('T-PR9.S6 le réglage d\'envoi (secret)', () => {
+  test('T-PR9.S6 secret absent ou incomplet : aucune connexion, UNE ligne ERREUR « reglage_smtp », aucun verrou gardé', async () => {
+    for (const secret of [new Error('absent'), '{}', 'pas du json']) {
+      const p = service({ secret });
+      assert.equal((await p.s.passage()).code, 'reglage_smtp');
+      assert.equal(p.envois.length, 0); assert.equal(erreurs(p).length, 1); assert.equal(p.pris.size, 0);
+    }
   });
-  test('T-PR9.S5 une erreur de la bibliothèque devient un code fermé sans son texte ; adresse invalide ou liste vide refusées avant tout envoi', async () => {
-    await assert.rejects(envoyerCourriel({ ...base, nodemailer: faux({ erreur: Object.assign(new Error('535 mdp-secret-essai'), { code: 'EAUTH' }) }) }), (e) => e.code === 'smtp_refuse' && !/mdp|535/.test(e.message));
-    await assert.rejects(envoyerCourriel({ ...base, nodemailer: faux({ erreur: Object.assign(new Error('x'), { code: 'ECONNREFUSED' }) }) }), (e) => e.code === 'smtp_injoignable');
-    const n = faux();
-    await assert.rejects(envoyerCourriel({ ...base, a: [], nodemailer: n }), ErreurEnvoi);
-    await assert.rejects(envoyerCourriel({ ...base, a: ['pas une adresse'], nodemailer: n }), ErreurEnvoi);
-    await assert.rejects(envoyerCourriel({ ...base, reglage: '{}', nodemailer: n }), (e) => e.code === 'reglage_smtp');
-    assert.equal(n.appels.length, 0);
+  test('T-PR9.S6 le nom du secret suit la règle des espaces ; un réglage valide se lit, un domaine absent est refusé', () => {
+    assert.equal(nomSecretEnvoi('mca-etancheite'), 'MCAETANCHEITE_TRESORERIE_SMTP');
     assert.equal(lireReglageEnvoi(REGLAGE).port, 587);
     assert.equal(lireReglageEnvoi(JSON.stringify({ ...JSON.parse(REGLAGE), de: 'sans domaine' })), null);
   });
 });
 
-describe('T-PR9.S6 l\'état pour l\'écran, le Courrier, l\'alerte', () => {
-  test('T-PR9.S6 l\'état ne rend que des nombres et un drapeau : jamais une adresse ni un secret', async () => {
+describe('T-PR9.S7 la lecture : seule, sous l\'identité du robot de lecture', () => {
+  test('T-PR9.S7 un seul état (repeatable read, lecture seule), aucune écriture, identité robot:copie', async () => {
+    const p = service();
+    await p.s.passage();
+    const sqls = p.base.sqls();
+    assert.equal(sqls.filter((x) => x === 'begin isolation level repeatable read read only').length, 1);
+    assert.equal(sqls.filter((x) => x === 'begin').length, 0);
+    for (const q of sqls) assert.doesNotMatch(q, /\b(insert|update|delete|truncate)\b/i, q);
+    assert.equal(p.base.journal.find((j) => j.sql.startsWith("select set_config('app.espace_id'")).valeurs[1], 'robot:copie');
+  });
+  test('T-PR9.S7 la base injoignable : UNE ligne ERREUR au message fixe, aucun envoi, aucun détail', async () => {
+    const p = service({ base: fausseBase({ erreurSur: SQL_ECHEANCES }) });
+    assert.equal((await p.s.passage()).motif, 'echec');
+    assert.equal(p.envois.length, 0);
+    assert.deepEqual(erreurs(p).map((e) => e.message), [MESSAGE_ALERTE_COURRIEL]);
+    assert.doesNotMatch(p.evenements.map(ligneDeJournalCourriel).join('\n'), AUCUN_DETAIL);
+  });
+});
+
+describe('T-PR9.S8 les deux actions de l\'écran', () => {
+  const NOMS = ['tresorerie_lire_courriel', 'tresorerie_apercu_courriel'];
+  const fichiers = (d) => readdirSync(d).flatMap((n) => { const c = `${d}/${n}`; return n === 'node_modules' ? [] : statSync(c).isDirectory() ? fichiers(c) : /\.js$/.test(n) ? [c] : []; });
+  test('T-PR9.S8 aucun outil MCP, aucune liste d\'assistant, aucun pont n8n ne cite ces deux actions (écran seulement)', () => {
+    const racine = new URL('..', import.meta.url).pathname;
+    const cites = fichiers(`${racine}functions/src`).filter((f) => NOMS.some((n) => readFileSync(f, 'utf8').includes(n))).map((f) => f.slice(racine.length));
+    assert.deepEqual(cites, ['functions/src/base/tresorerie-base.js']);
+  });
+});
+
+describe('T-PR9.S9 l\'envoi lui-même (faux serveur d\'envoi)', () => {
+  const faux = (sur = {}) => { const appels = []; return { appels, createTransport: (o) => ({ sendMail: async (m) => { appels.push({ o, m }); if (sur.erreur) throw sur.erreur; return { accepted: m.to.map((x) => x.address), rejected: sur.rejected ?? [] }; }, close() {} }) }; };
+  const base = { reglage: REGLAGE, a: ['a@exemple.test'], cc: [], objet: 'Objet', texte: 't', html: '<p>h</p>', jour: '2026-12-14' };
+  test('T-PR9.S9 un seul sendMail, adresses en objets, expéditeur du réglage, pas de copie cachée, identifiant FIXE par jour, pièce jointe sous son nom, délai de 120 s', async () => {
+    const n = faux();
+    const r = await envoyerCourriel({ ...base, cc: ['b@exemple.test'], piece: { nom: 'x.xlsx', contenu: Buffer.from('PK') }, nodemailer: n });
+    assert.deepEqual(r, { acceptes: 1, rejetes: 0 });
+    const { m, o } = n.appels[0];
+    assert.equal(n.appels.length, 1); assert.equal(m.from, 'Assistant <assistant@exemple.test>');
+    assert.deepEqual(m.to, [{ address: 'a@exemple.test' }]); assert.deepEqual(m.cc, [{ address: 'b@exemple.test' }]);
+    assert.equal('bcc' in m, false);
+    assert.equal(m.messageId, `<${PREFIXE_ID_MESSAGE}2026-12-14@exemple.test>`);
+    assert.deepEqual(m.attachments.map((x) => x.filename), ['x.xlsx']);
+    assert.equal(o.requireTLS, true); assert.equal(o.socketTimeout, 120_000);
+  });
+  test('T-PR9.S9 une adresse déjà destinataire est retirée de la copie ; une adresse avec virgule, point-virgule, guillemet ou parenthèse est refusée avant tout envoi', async () => {
+    const n = faux();
+    await envoyerCourriel({ ...base, a: ['a@exemple.test'], cc: ['A@exemple.test', 'b@exemple.test'], nodemailer: n });
+    assert.deepEqual(n.appels[0].m.cc, [{ address: 'b@exemple.test' }]);
+    for (const mauvaise of ['a,b@exemple.test', 'a;b@exemple.test', '"a"@exemple.test', 'a(b)@exemple.test']) await assert.rejects(envoyerCourriel({ ...base, a: [mauvaise], nodemailer: n }), ErreurEnvoi, mauvaise);
+    assert.equal(n.appels.length, 1);
+  });
+  test('T-PR9.S9 des adresses rejetées sont comptées (rejetes) ; une bibliothèque qui ne rend rien d\'accepté = refus', async () => {
+    assert.deepEqual(await envoyerCourriel({ ...base, nodemailer: faux({ rejected: ['z@exemple.test'] }) }), { acceptes: 1, rejetes: 1 });
+    const vide = { createTransport: () => ({ sendMail: async () => ({ accepted: [], rejected: ['a@exemple.test'] }), close() {} }) };
+    await assert.rejects(envoyerCourriel({ ...base, nodemailer: vide }), (e) => e.code === 'smtp_refuse');
+  });
+  test('T-PR9.S9 les erreurs deviennent un code fermé sans leur texte ; « avant le contenu » seulement pour la connexion et la négociation, jamais pendant DATA', async () => {
+    const essai = (c, commande) => envoyerCourriel({ ...base, nodemailer: faux({ erreur: Object.assign(new Error('535 mdp-secret-essai'), { code: c, command: commande }) }) }).catch((e) => e);
+    let e = await essai('EAUTH', 'AUTH PLAIN'); assert.equal(e.code, 'smtp_refuse'); assert.equal(e.avantContenu, true); assert.doesNotMatch(e.message, /mdp|535/);
+    e = await essai('ECONNECTION', 'CONN'); assert.equal(e.code, 'smtp_injoignable'); assert.equal(e.avantContenu, true);
+    e = await essai('ETIMEDOUT', 'EHLO'); assert.equal(e.avantContenu, true);
+    e = await essai('ETIMEDOUT', 'DATA'); assert.equal(e.code, 'smtp_injoignable'); assert.equal(e.avantContenu, false);
+    e = await essai('ESOCKET', 'API'); assert.equal(e.avantContenu, false);
+    e = await essai('EENVELOPE', 'RCPT TO'); assert.equal(e.code, 'smtp_refuse'); assert.equal(e.avantContenu, false);
+  });
+  test('T-PR9.S9 liste vide, réglage incomplet, pièce invalide : refusés avant tout envoi', async () => {
+    const n = faux();
+    await assert.rejects(envoyerCourriel({ ...base, a: [], nodemailer: n }), ErreurEnvoi);
+    await assert.rejects(envoyerCourriel({ ...base, reglage: '{}', nodemailer: n }), (e) => e.code === 'reglage_smtp');
+    await assert.rejects(envoyerCourriel({ ...base, piece: { nom: 'x' }, nodemailer: n }), ErreurEnvoi);
+    assert.equal(n.appels.length, 0);
+  });
+  test('T-PR9.S9 un seul fichier envoie : seul index.js charge le fichier d\'envoi (import dynamique), un seul sendMail, to et cc viennent des arguments, ni bcc ni reply-to', () => {
+    const racine = new URL('..', import.meta.url).pathname;
+    const envoi = readFileSync(`${racine}functions/src/base/tresorerie-courriel-envoi.js`, 'utf8');
+    assert.equal([...envoi.matchAll(/sendMail\(\{/g)].length, 1);
+    assert.match(envoi, /to: a\.map\(/); assert.match(envoi, /cc: copies\.length/);
+    assert.ok(!/\bbcc\b|replyTo/i.test(envoi));
+    assert.match(envoi, /import\('nodemailer'\)/);
+    const importeurs = readdirSync(`${racine}functions/src`, { recursive: true }).filter((f) => /\.js$/.test(f) && readFileSync(`${racine}functions/src/${f}`, 'utf8').includes("import('./base/tresorerie-courriel-envoi.js')"));
+    assert.deepEqual(importeurs, ['index.js']);
+  });
+});
+
+describe('T-PR9.S10 le Courrier écarte l\'e-mail du lundi, ses réponses et ses avis de non-remise', () => {
+  const ID = `<${PREFIXE_ID_MESSAGE}2026-12-14@exemple.test>`;
+  const entetes = (extra) => `From: ${extra.from ?? 'x@exemple.test'}\r\nTo: a@exemple.test\r\nDate: Mon, 14 Dec 2026 08:00:00 +0100\r\nSubject: ${extra.objet}\r\nMessage-ID: ${extra.id ?? '<autre@exemple.test>'}\r\n${extra.plus ?? ''}Content-Type: text/plain; charset=utf-8\r\n\r\n${extra.corps ?? 'Bonjour'}\r\n`;
+  const lire = (src) => traduire(Buffer.from(src), { uid: 1, uidvalidity: 1, recuLe: new Date('2026-12-14T08:00:00Z'), adresseBoite: 'boite@exemple.test' });
+  test('T-PR9.S10 une réponse (In-Reply-To / References) est écartée', async () => {
+    assert.equal((await lire(entetes({ objet: 'Question sur ma facture', plus: `In-Reply-To: ${ID}\r\nReferences: ${ID}\r\n` }))).aEcarter, true);
+  });
+  test('T-PR9.S10 l\'e-mail du lundi lui-même (son identifiant) est écarté ; une réponse sans en-têtes mais avec l\'objet exact (RE:, TR:) aussi', async () => {
+    assert.equal((await lire(entetes({ objet: 'Autre chose', id: ID }))).aEcarter, true);
+    assert.equal((await lire(entetes({ objet: `RE: ${OBJET_COURRIEL}` }))).aEcarter, true);
+    assert.equal((await lire(entetes({ objet: `TR : re: ${OBJET_COURRIEL}` }))).aEcarter, true);
+    assert.equal(OBJET_ECARTE, OBJET_COURRIEL);
+  });
+  test('T-PR9.S10 un avis de non-remise qui cite l\'identifiant dans son corps est écarté', async () => {
+    const avis = entetes({ objet: 'Undelivered Mail Returned to Sender', from: 'MAILER-DAEMON@exemple.test', corps: `Le message n'a pas pu être remis.\r\n\r\nMessage-ID: ${ID}\r\nSubject: ${OBJET_COURRIEL}` });
+    assert.equal((await lire(avis)).aEcarter, true);
+    assert.equal(estCourrielTresorerie({ source: Buffer.from(avis), tropLourd: true, objet: 'x' }), false, 'hors source brute (trop lourd) : seuls les en-têtes comptent');
+  });
+  test('T-PR9.S10 un e-mail normal n\'est PAS écarté (même s\'il parle de trésorerie)', async () => {
+    assert.equal((await lire(entetes({ objet: 'Facture 123', corps: 'Voici ma facture de trésorerie' }))).aEcarter, false);
+    assert.equal((await lire(entetes({ objet: 'Trésorerie : question', plus: 'In-Reply-To: <autre@exemple.test>\r\n' }))).aEcarter, false);
+  });
+  test('T-PR9.S10 la boucle de relève saute un message écarté sans le déposer', () => {
+    assert.deepEqual([...PREFIXES_ID_ECARTES], [PREFIXE_ID_MESSAGE]);
+    assert.match(readFileSync(new URL('../functions/src/base/courrier-releve.js', import.meta.url), 'utf8'), /if \(courriel\.aEcarter\) \{ await tracer\('vu'\)/);
+  });
+});
+
+describe('T-PR9.S11 l\'état de l\'écran et l\'alerte', () => {
+  test('T-PR9.S11 l\'état ne rend que des nombres et un drapeau : jamais une adresse ni un secret', async () => {
     const e = await etatCourriel({ fiche: FICHE, ...COMPTES, lireSecret: async () => REGLAGE, espace: ESPACE });
     assert.deepEqual(e, { destinataires: 1, copie: 1, refusees: 1, jour: 1, heure: 7, envoi_branche: true });
-    const sans = await etatCourriel({ fiche: {}, ...COMPTES, lireSecret: async () => { throw new Error('absent'); }, espace: ESPACE });
-    assert.deepEqual(sans, { destinataires: 0, copie: 0, refusees: 0, jour: 1, heure: 7, envoi_branche: false });
-    assert.equal(nomSecretEnvoi('mca-etancheite'), 'MCAETANCHEITE_TRESORERIE_SMTP');
+    assert.deepEqual(await etatCourriel({ fiche: {}, ...COMPTES, lireSecret: async () => { throw new Error('absent'); }, espace: ESPACE }), { destinataires: 0, copie: 0, refusees: 0, jour: 1, heure: 7, envoi_branche: false });
   });
-  test('T-PR9.S6 le Courrier écarte toute réponse qui cite un e-mail du lundi (marque partagée, prouvée dans le code de la relève)', () => {
-    assert.deepEqual([...PREFIXES_ID_ECARTES], [PREFIXE_ID_MESSAGE]);
-    const releve = readFileSync(new URL('../functions/src/base/courrier-releve.js', import.meta.url), 'utf8');
-    assert.match(releve, /if \(courriel\.aEcarter\) \{ await tracer\('vu'\)/);
-    assert.match(releve, /inReplyTo/);
-  });
-  test('T-PR9.S6 l\'alerte e-mail : essai à blanc sans écriture, puis un canal et UNE politique sur la ligne exacte du serveur ; aucune adresse dans le dépôt', async () => {
+  test('T-PR9.S11 l\'alerte e-mail : essai à blanc sans écriture, puis un canal et UNE politique sur la ligne exacte du serveur ; aucune adresse dans le dépôt', async () => {
     const ecrits = [];
     const requete = async ({ methode, url, corps }) => {
       if (url.includes('/services/')) return { statut: 200, json: { state: 'ENABLED' } };

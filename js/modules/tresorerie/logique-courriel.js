@@ -1,4 +1,4 @@
-// Module Trésorerie, PR 9 : la logique PURE de la section « E-mail du lundi » des Réglages (aucun DOM, aucun réseau : tests/tresorerie-courriel-logique.test.js).
+// Module Trésorerie, PR 9 : la logique PURE de la section « E-mail hebdomadaire » des Réglages (aucun DOM, aucun réseau : tests/tresorerie-courriel-logique.test.js).
 // Le contenu de l'e-mail (phrases, montants) est écrit par le serveur ; ici : les actions, les mots de l'écran et l'état des réglages (jamais une adresse ni un secret).
 import { MESSAGES_ERREUR } from './logique.js';
 
@@ -7,17 +7,17 @@ export const ACTION_APERCU_COURRIEL = 'tresorerie_apercu_courriel';
 const JOURS = Object.freeze(['', 'lundi', 'mardi', 'mercredi', 'jeudi', 'vendredi', 'samedi', 'dimanche']);
 
 export const TEXTES_COURRIEL = Object.freeze({
-  titre: 'E-mail du lundi',
+  titre: 'E-mail hebdomadaire',
   aide: 'Chaque semaine, un e-mail récapitule ce qui est en retard, ce qui est à payer et à recevoir, et le solde prévu. Le classeur Excel de la trésorerie y est joint. Il contient les salaires : il part seulement aux personnes autorisées à voir la trésorerie.',
   lecture: 'lecture…',
-  aucuneAdresse: 'Aucun e-mail du lundi ne part : aucune adresse n’est réglée.',
+  aucuneAdresse: 'Aucun e-mail hebdomadaire ne part : aucune adresse n’est réglée.',
   aucuneAdresseInfo: 'Les adresses qui reçoivent l’e-mail sont réglées par la personne qui administre l’espace. Seules les personnes autorisées à voir la trésorerie peuvent en faire partie.',
   nonBranche: 'L’envoi n’est pas encore branché.',
   nonBrancheInfo: 'L’e-mail ne partira pas tant que la boîte qui l’envoie n’est pas reliée. Les adresses sont déjà réglées.',
   illisible: 'Les réglages de l’e-mail n’ont pas pu être lus. Réessaie dans un instant.',
   refusees: 'Une ou plusieurs adresses réglées ne sont pas autorisées à voir la trésorerie : elles ne reçoivent rien.',
   apercu: 'Voir l’aperçu',
-  apercuTitre: 'Aperçu de l’e-mail du lundi',
+  apercuTitre: 'Aperçu de l’e-mail hebdomadaire',
   apercuAide: 'Voici ce qui partirait maintenant. Rien n’est envoyé.',
   apercuErreur: 'L’aperçu n’a pas pu être préparé. Réessaie dans un instant.',
   fermer: 'Fermer',

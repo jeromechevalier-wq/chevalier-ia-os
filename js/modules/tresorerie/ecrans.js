@@ -34,7 +34,7 @@ export function afficher(conteneur, segs) {
 /** Arrêt du module (index.js, `arreter`) : l'écran monté. */
 export function arreterEcrans() { quitter(); }
 
-/** Réglages du module : « Sauvegarde » (PR 7 : le fichier Excel et la copie de secours de chaque nuit) puis « E-mail du lundi » (PR 9). */
+/** Réglages du module : « Sauvegarde » (PR 7 : le fichier Excel et la copie de secours de chaque nuit) puis « E-mail hebdomadaire » (PR 9). */
 export function reglages(page) {
   reglagesSauvegarde(page);
   reglagesCourriel(page);

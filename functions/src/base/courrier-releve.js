@@ -22,6 +22,16 @@ export const CORPS_ANALYSE_MAX = 200_000;
 export const IMAGE_DU_CORPS_MAX = 50 * 1024;
 /** Les e-mails de NOS propres envois automatiques (identifiant de message) : une réponse qui les cite n'est jamais lue ni traitée (elle peut citer des montants). Voir base/tresorerie-courriel-envoi.js. */
 export const PREFIXES_ID_ECARTES = Object.freeze(['tresorerie-lundi-']);
+/** L'objet exact de cet e-mail (le même que OBJET_COURRIEL de base/tresorerie-courriel-contenu.js, verrouillé par un test) : second critère, pour une réponse qui a perdu ses en-têtes. */
+export const OBJET_ECARTE = 'Trésorerie, les factures à ne pas oublier';
+const sansRe = (o) => String(o ?? '').replace(/^\s*((re|tr|fw|fwd|rv)\s*:\s*)+/i, '').trim().toLowerCase();
+/** Vrai si ce message est un e-mail du lundi de la Trésorerie, une réponse, ou un avis de non-remise qui le cite (en-têtes, identifiant, source brute ou objet). */
+export function estCourrielTresorerie({ source, tropLourd, messageId, inReplyTo, references, objet }) {
+  const refs = [messageId, inReplyTo, ...(Array.isArray(references) ? references : [references])].filter((x) => typeof x === 'string');
+  if (refs.some((x) => PREFIXES_ID_ECARTES.some((pf) => x.includes(`<${pf}`)))) return true;
+  if (!tropLourd && PREFIXES_ID_ECARTES.some((pf) => new RegExp(`message-id:\\s*<${pf}`, 'i').test(String(source ?? '')))) return true;
+  return sansRe(objet) === sansRe(OBJET_ECARTE);
+}
 export const OBJET_ABANDON = 'E-mail non lu, à ouvrir dans la boîte';
 const RESTE_MIN_MS = 10_000;
 const DELAI_FERMETURE_MS = 5_000;
@@ -153,7 +163,7 @@ export async function traduire(source, { tropLourd = false, uid, uidvalidity, re
   return {
     ...base,
     messageId: m.messageId,
-    aEcarter: [m.inReplyTo, ...(Array.isArray(m.references) ? m.references : [m.references])].filter((x) => typeof x === 'string').some((x) => PREFIXES_ID_ECARTES.some((pf) => x.includes(`<${pf}`))),
+    aEcarter: estCourrielTresorerie({ source, tropLourd, messageId: m.messageId, inReplyTo: m.inReplyTo, references: m.references, objet: m.subject }),
     objet: m.subject ?? '',
     expediteurBrut: m.from?.text,
     expediteurNom: m.from?.value?.[0]?.name,

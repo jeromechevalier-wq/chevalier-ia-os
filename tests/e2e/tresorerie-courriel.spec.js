@@ -1,11 +1,12 @@
-// Module Trésorerie, PR 9 : la section « E-mail du lundi » (Réglages > Trésorerie). Un test par critère du brief 09 (nom : T-PR9.E<n>), une capture par état, en thème clair ET sombre.
+// Module Trésorerie, PR 9 : la section « E-mail hebdomadaire » (Réglages > Trésorerie). Un test par critère du brief 09 (nom : T-PR9.E<n>), une capture par état, en thème clair ET sombre.
 // Ordinateur seulement (1280 px). Aucun réseau réel : la porte est le faux réseau de _tresorerie-faux.js (l'aperçu est fabriqué par le VRAI code du serveur). Aucun e-mail n'est envoyé.
 // Captures dans tests/e2e/captures/tresorerie-courriel/ (jamais commitées). Données inventées. Aucun dessin pour cette section (écarts : sans objet).
 import { PRENOMS } from '../_prenoms-communs.js';
 import { fileURLToPath } from 'node:url';
 import { test, expect, connecter, JEROME, PROJET, FIRESTORE, ECRAN_PARCOURS, attendreCalme, ouvrirSectionReglages } from './outils.js';
 import { semerFicheEmulateur } from '../_fiche-emulateur.js';
-import { poserFauxTresorerie, LIGNES } from './_tresorerie-faux.js';
+import { poserFauxTresorerie, LIGNES, previsionDe, AUJOURDHUI } from './_tresorerie-faux.js';
+import { construireCourriel } from '../../functions/src/base/tresorerie-courriel-contenu.js';
 
 const DOSSIER = fileURLToPath(new URL('./captures/tresorerie-courriel/', import.meta.url));
 const capturer = (page, nom) => page.screenshot({ path: `${DOSSIER}${nom}.png`, fullPage: false, animations: 'disabled' });
@@ -32,7 +33,7 @@ for (const sombre of [false, true]) {
   test(`T-PR9.E1 (${sombreDe(sombre)}) aucune adresse réglée : la phrase dit que rien ne part, avec son ⓘ`, async ({ page }) => {
     const section = await ouvrirSection(page, { sombre });
     const etat = section.locator('[data-role="courriel-etat"]');
-    await expect(etat).toContainText('Aucun e-mail du lundi ne part : aucune adresse n’est réglée.');
+    await expect(etat).toContainText('Aucun e-mail hebdomadaire ne part : aucune adresse n’est réglée.');
     await expect(etat).toHaveAttribute('data-etat', 'rien');
     await etat.locator('.bouton-info').click();
     await expect(page.getByText('Les adresses qui reçoivent l’e-mail sont réglées', { exact: false }).first()).toBeVisible();
@@ -102,4 +103,16 @@ test('T-PR9.E6 une lecture seule, par les bonnes portes, aucune écriture ; aucu
   expect(texte).not.toMatch(/CRM/);
   const l = await page.evaluate(() => ({ page: document.documentElement.scrollWidth, fenetre: window.innerWidth }));
   expect(l.page).toBeLessThanOrEqual(l.fenetre);
+});
+
+test('T-PR9.E7 le HTML de l\'e-mail tel qu\'un lecteur de courrier l\'affiche : lisible, rubriques dans l\'ordre de la spec, bouton jaune, pièce jointe dite, sans image ni script', async ({ page }) => {
+  await page.setViewportSize({ width: 700, height: 1000 });
+  const c = construireCourriel({ lignes: LIGNES(), prevision: previsionDe(LIGNES(), {}), aujourdhui: AUJOURDHUI, lien: 'https://app.exemple.test/#/tresorerie/tableau', piece: { nom: '2026-12-15 tresorerie.xlsx' } });
+  await page.setContent(c.html);
+  const titres = await page.locator('body div[style*="font-weight:700"]').allInnerTexts();
+  expect(titres.map((t) => t.replace(/^[^A-Za-zÀ-ÿ]+/, '').split(' :')[0])).toEqual(['En retard', 'À payer dans les 7 jours', 'Lettres de change dans les 3 semaines', 'À recevoir d\'ici 7 jours, retards compris', 'Date à compléter']);
+  await expect(page.getByRole('link', { name: 'Ouvrir la trésorerie' })).toBeVisible();
+  await expect(page.getByText('joint à cet e-mail')).toBeVisible();
+  expect(await page.locator('img, script').count()).toBe(0);
+  await page.screenshot({ path: `${DOSSIER}T-PR9.E7-html-de-l-email.png`, fullPage: true, animations: 'disabled' });
 });
