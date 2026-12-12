@@ -52,6 +52,7 @@ const RESERVEES_JEROME = {
   pontTresorerieGeneration: 'ÉCART connu (Trésorerie PR 5, 12/12/2026) : création à l\'avance des lignes des dépenses qui reviennent, dans la base Cloud SQL d\'une maison ; la plateforme des clients n\'a pas de Cloud SQL (voir .github/A-FAIRE.md)',
   pontTresorerieControle: 'ÉCART connu (Trésorerie PR 2, 11/12/2026) : contrôle de nuit du pont des Achats vers la Trésorerie, dans la base Cloud SQL d\'une maison ; la plateforme des clients n\'a pas de Cloud SQL (voir .github/A-FAIRE.md)',
   tresorerieCopieControle: 'ÉCART connu (Trésorerie PR 8, 12/12/2026) : contrôle de la copie de nuit de la Trésorerie (trois fois par jour), dans la base Cloud SQL d\'une maison ; la plateforme des clients n\'a pas de Cloud SQL (voir .github/A-FAIRE.md)',
+  tresorerieCourrielLundi: 'ÉCART connu (Trésorerie PR 9, 12/12/2026) : e-mail du lundi de la Trésorerie, lu dans la base Cloud SQL d\'une maison ; la plateforme des clients n\'a pas de Cloud SQL (voir .github/A-FAIRE.md)',
   devisBase: 'ÉCART connu (Devis 0.2.0) : catalogue du Devis dans la base Cloud SQL d\'une maison ; la plateforme des clients n\'a pas de Cloud SQL (voir .github/A-FAIRE.md)',
   baseAccorderAcces: 'normal (24/11/2026) : donne ou retire à UN compte l\'accès à la base d\'un espace, Jérôme seul ; avant d\'ouvrir aux clients : conditions de .github/A-FAIRE.md',
   reseauxsociauxReleverMesures: 'ÉCART connu : même relevé lancé à la main par Jérôme, absent chez les clients pour la même raison',

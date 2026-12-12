@@ -6,6 +6,7 @@ import { ACTIONS_ECRITURE as W, ACTIONS_LECTURE as R } from './logique-fenetres.
 import { ACTIONS_ECRITURE_PR5 as W5, ACTIONS_LECTURE_PR5 as R5 } from './logique-societes.js';
 import { ACTION_LIRE_PREVISION, ACTION_SAISIR_SOLDE } from './logique-prevision.js';
 import { ACTION_EXPORTER_EXCEL, ACTION_LIRE_COPIE } from './logique-excel.js';
+import { ACTION_LIRE_COURRIEL, ACTION_APERCU_COURRIEL } from './logique-courriel.js';
 
 const valeur = (x) => (typeof x === 'function' ? x() : x);
 
@@ -45,6 +46,9 @@ export function creerDonnees({ client }) {
     exporterExcel: () => appeler(ACTION_EXPORTER_EXCEL),
     // PR 8 : la dernière copie de nuit réussie et le dernier échec (section « Sauvegarde » des Réglages)
     lireCopie: () => appeler(ACTION_LIRE_COPIE),
+    // PR 9 : l'e-mail du lundi (état des réglages, aperçu du contenu : lectures seules)
+    lireCourriel: () => appeler(ACTION_LIRE_COURRIEL),
+    apercuCourriel: () => appeler(ACTION_APERCU_COURRIEL),
     // PR 5 : l'écran « Sociétés » et les dépenses qui reviennent
     lireSocietes: () => appeler(R5.societes),
     lireRepetitions: () => appeler(R5.repetitions),
