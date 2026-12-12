@@ -2,7 +2,7 @@
 // RÈGLE GÉNÉRALE des applications de module (docs/consignes-ui.md) : en haut à gauche « maison › nom de l'appli » (la maison ramène à l'accueil de l'espace, le nom ramène à l'accueil de l'appli) ;
 // en haut à droite l'icône statistiques (tableau de bord de CETTE appli) puis la roue dentée (réglages de CETTE appli). Pas de menu à gauche (la coque le cache : js/os/shell.js, « mode-appli »).
 // La pile : une facture à la fois (pile.js), le grand bouton « Fournisseurs, Chantiers, Articles » qui ouvre le volet (volet.js), le bandeau « Nouveau fournisseur détecté »,
-// l'alerte orange « IBAN changé récemment », et le mode plein écran « concentration » (touches V = valider, R = refuser, P = passer, Échap = sortir).
+// et le mode plein écran « concentration » (touches V = valider, R = refuser, P = passer, Échap = sortir).
 // LECTURES : seulement par le client de la base (donnees-appli.js) ; ÉCRITURES : seulement par les actions métier. Les écouteurs du clavier et du plein écran sont retirés à la sortie du mode et de l'écran.
 import { h, icone, remplir, toast } from '../../os/ui.js';
 import { lien } from '../../os/router.js';

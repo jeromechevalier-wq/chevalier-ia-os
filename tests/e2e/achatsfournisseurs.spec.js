@@ -36,6 +36,7 @@ async function poserBase(page, jeu = jeuDemo(), claims = { role: 'authenticated'
         const u = new URL(url);
         const corps = init.body ? JSON.parse(init.body) : null;
         window.__requetes.push({ hote: u.hostname, chemin: u.pathname, requete: Object.fromEntries(u.searchParams), methode: init.method, corps, autorisation: (init.headers || {}).Authorization });
+        const factsDe = (file) => (file ?? []).flatMap((l) => Array.from({ length: l.nb_factures || 1 }, (_, i) => ({ id: `${l.fournisseur_id}-${i}-${l.iban}`, fournisseur_siren: l.siren, iban_normalise: l.iban, statut: l.vu_seulement_sur_refusee ? 'refusee' : 'a_valider', date_facture: (l.derniere_facture_le || '').slice(0, 10), created_at: l.derniere_facture_le }))); // 12/12/2026 : les IBAN de la liste viennent des factures
         const pageDe = (lignes) => {
           const debut = Number(u.searchParams.get('offset') || 0); const lot = Number(u.searchParams.get('limit') || 1000);
           const part = lignes.slice(debut, debut + lot);
@@ -45,7 +46,7 @@ async function poserBase(page, jeu = jeuDemo(), claims = { role: 'authenticated'
         if (u.pathname.startsWith('/rest/v1/')) {
           if (window.__mode.lecture === 'panne') return rep(500, { message: 'panne simulée' });
           if (window.__mode.vide) return pageDe([]);
-          if (u.pathname.endsWith('/fournisseurs_a_verifier')) return pageDe(etat.file);
+          if (u.pathname.endsWith('/factures')) return pageDe(factsDe(etat.file));
           if (u.pathname.endsWith('/fournisseurs')) return pageDe(etat.fournisseurs);
           return rep(404, { message: 'inconnu' });
         }
@@ -112,9 +113,9 @@ test('F2 les lectures nomment leurs colonnes, sont triées, ne contiennent aucun
   await poserBase(page);
   await ouvrir(page);
   const lectures = (await requetes(page)).filter((r) => r.chemin.startsWith('/rest/v1/') && !r.chemin.includes('/rpc/'));
-  const de = (nom) => lectures.find((r) => r.chemin === `/rest/v1/${nom}`);
-  expect(de('fournisseurs_a_verifier').requete.select).toBe('fournisseur_id,siren,nom,iban,nb_factures,derniere_facture_le,vu_seulement_sur_refusee,facture_a_confirmer');
-  expect(de('fournisseurs_a_verifier').requete.order).toBe('fournisseur_id.asc,iban.asc');
+  const de = (nom) => lectures.find((r) => r.chemin === `/rest/v1/${nom}` && (nom !== 'factures' || String(r.requete.select).includes('iban_normalise')));
+  expect(de('factures').requete.select).toBe('id,fournisseur_siren,iban_normalise,statut,date_facture,created_at');
+  expect(de('factures').requete.order).toBe('created_at.desc,id.asc');
   expect(de('fournisseurs').requete.select).toBe('id,siren,nom'); // A35 : le SIREN des fournisseurs qui n'ont encore aucun IBAN
   expect(de('fournisseurs').requete.order).toBe('id.asc');
   for (const table of ['ibans_confirmes', 'ibans_faux', 'ibans_saisis', 'v_ibans_saisis_etat', 'v_factures_ibans_arrivee']) expect(de(table)).toBeUndefined();
@@ -205,10 +206,9 @@ test('I18 « Exporter » télécharge la liste affichée en CSV : une ligne par 
   const contenu = await readFile(await telechargement.path(), 'utf8');
   // Idée 33 puis N3-B (cas 3 du 02/12/2026) : la vue du faux réseau est inconnue (404, F4) : les deux colonnes de surcoût restent VIDES (jamais de texte dans une
   // colonne de chiffres) et la dernière colonne, « Remarque », dit pourquoi en toutes lettres.
-  expect(contenu.startsWith('﻿Fournisseur;SIREN;Nombre de factures;Dernière facture;Total dépensé HT (€);Surcoût sur un an au dernier prix (€);Surcoût sur un an au prix moyen (€);Remarque;Nom court;Articles en négociation;Sans nouvelles depuis (jours);Articles à décider;Articles terminés;Avoir envisageable (€);Hausse sur un an (€);À relancer (jours)\r\n')).toBe(true); // 062 : « Nom court », puis les négociations, en dernier ; plus de colonne « État » (12/12/2026)
-  expect(contenu).not.toContain('État');
-  expect(contenu).toContain('Quincaillerie Fictive;900000004;1;22/11/2026;;;;"Total dépensé : pas disponible pour l’instant ; Surcoût : pas disponible pour l’instant ; Articles en négociation, à décider et terminés : pas disponible pour l’instant"'); // ce jeu n'a pas la vue des négociations : le fichier le dit
-  expect(contenu).toContain('Quincaillerie Fictive;900000004;1;10/11/2026;;;;"Total dépensé : voir la première ligne de ce fournisseur ; Surcoût : pas disponible pour l’instant ; Articles en négociation, à décider et terminés : pas disponible pour l’instant"');
+  expect(contenu.startsWith('﻿Fournisseur;SIREN;État;Nombre de factures;Dernière facture;Total dépensé HT (€);Surcoût sur un an au dernier prix (€);Surcoût sur un an au prix moyen (€);Remarque;Nom court;Articles en négociation;Sans nouvelles depuis (jours);Articles à décider;Articles terminés;Avoir envisageable (€);Hausse sur un an (€);À relancer (jours)\r\n')).toBe(true); // 062 : « Nom court », puis les négociations, en dernier ; plus de colonne « État » (12/12/2026)
+  expect(contenu).not.toMatch(/IBAN vérifié|IBAN suspect|IBAN à vérifier/); // 12/12/2026 : la colonne « État » est gardée, vide
+  expect(contenu).toContain('Quincaillerie Fictive;900000004;;2;22/11/2026;;;;"Total dépensé : pas disponible pour l’instant ; Surcoût : pas disponible pour l’instant ; Articles en négociation, à décider et terminés : pas disponible pour l’instant"'); // ce jeu n'a pas la vue des négociations : le fichier le dit
   expect(contenu).not.toMatch(/FR\d\d|DE\d\d|NL\d\d|BE\d\d/);
 });
 
@@ -223,8 +223,8 @@ test('F11 Réglages > Achats : la section « Sauvegarde des fournisseurs » tél
   const [telechargement] = await Promise.all([page.waitForEvent('download'), page.locator('[data-action="exporter-achatsfournisseurs"]').click()]);
   expect(telechargement.suggestedFilename()).toMatch(/^fournisseurs-\d{4}-\d{2}-\d{2}\.csv$/);
   const contenu = await readFile(await telechargement.path(), 'utf8');
-  expect(contenu.split('\r\n').filter(Boolean)).toHaveLength(6); // en-têtes + 5 IBAN (4 fournisseurs, dont un à deux IBAN)
-  expect(contenu).toContain('Béton Démo;900000003;1;02/10/2026');
+  expect(contenu.split('\r\n').filter(Boolean)).toHaveLength(5); // en-têtes + 4 fournisseurs (une ligne par fournisseur)
+  expect(contenu).toContain('Béton Démo;900000003;;1;02/10/2026');
 });
 
 test('F13 accès non réglé : aucun appel à la base, aucune donnée ; le menu mène à l\'écran', async ({ page }) => {
@@ -454,6 +454,18 @@ test('A39-2-2 « Filtres » : un groupe par colonne, dans l\'ordre, chacun du bo
   await expect(page.locator('.pastille-filtre')).toContainText('Au moins 2 factures');
   await expect(entonnoir(page, 'factures')).toHaveAttribute('data-filtree', 'oui');
   await expect(entonnoir(page, 'iban')).toHaveAttribute('data-filtree', 'non');
+});
+
+test('I15 pas de défilement horizontal : liste, « + 1 autre » déplié et fenêtre « + Fournisseur » ouverte', async ({ page }, info) => {
+  await poserBase(page);
+  await ouvrir(page);
+  expect(await sansDefilementHorizontal(page)).toBe(true);
+  await ligne(page, 'f-quinc').locator('[data-action="autres-iban"]').click();
+  expect(await sansDefilementHorizontal(page)).toBe(true);
+  await page.locator('[data-action="nouveau-fournisseur"]').click();
+  await expect(page.getByRole('dialog')).toBeVisible();
+  expect(await sansDefilementHorizontal(page)).toBe(true);
+  await capturer(page, info, 'I15-fenetre-ouverte');
 });
 
 test('A39-2-3 chaque colonne se trie par son en-tête ; un second clic inverse ; cliquer l\'entonnoir ne trie pas', async ({ page }, info) => {

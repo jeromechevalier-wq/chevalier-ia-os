@@ -423,7 +423,7 @@ describe('I9 Achats par l’assistant : l’IBAN, une information (12/12/2026)',
 
   test('I9-3 aucune facture acceptée de ce fournisseur : « rien à comparer », ni alerte ni vert', async () => {
     const { r } = await lire(donnees());
-    assert.deepEqual([controle(r).etat, controle(r).phrase], ['indisponible', 'Aucune facture acceptée de ce fournisseur : rien à comparer']);
+    assert.deepEqual([controle(r).etat, controle(r).phrase], ['indisponible', 'Aucun IBAN sur ses factures acceptées : rien à comparer']);
   });
 
   test('I9-4 l’assistant ne lit plus aucune table du circuit de vérification des IBAN', async () => {
@@ -506,7 +506,7 @@ describe('J5 : « Destinataire » par l’assistant lit la fiche Identité léga
     const bon = avec('500000021');
     const lue = await bon.s.lireFacture({ email: EMAIL, factureId: F1 });
     assert.equal(lue.controles.find((c) => c.id === 'destinataire').etat, 'ok');
-    assert.match(lue.avertissement, /titulaire du compte bancaire \(IBAN\) n'est pas vérifié/);
+    assert.match(lue.avertissement, /simple information : le titulaire du compte n'est pas vérifié/);
     const mauvais = avec('987654324');
     assert.equal((await mauvais.s.lireFacture({ email: EMAIL, factureId: F1 })).controles.find((c) => c.id === 'destinataire').etat, 'anomalie');
     const err = await mauvais.s.validerFacture({ email: EMAIL, factureId: F1, agenceId: AG_ACTIVE }).catch((x) => x);

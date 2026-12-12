@@ -101,7 +101,7 @@ export const RPC_NAVIGATEUR = Object.freeze(['lister_favoris_os', 'basculer_favo
  */
 export const LECTURES_NAVIGATEUR = Object.freeze([
   'articles_fournisseur', 'articles_reference', 'chantiers', 'etablissements_fournisseur', 'factures', 'fournisseurs',
-  'fournisseurs_a_verifier', 'lignes_facture', 'mode_emploi_champs', 'mode_emploi_objets', 'rapprochements_articles',
+  'lignes_facture', 'mode_emploi_champs', 'mode_emploi_objets', 'rapprochements_articles',
   // 12/12/2026 : l'IBAN n'est plus qu'une information lue sur les factures : les tables et vues du circuit de vérification (ibans_confirmes, ibans_faux, ibans_saisis,
   // v_ibans_saisis_etat, v_factures_ibans_arrivee) ne sont plus lues (elles restent installées dans la base, vides ou inutilisées).
   'v_td_chantiers', 'v_td_factures', 'v_td_fournisseurs_agences', 'v_td_fournisseurs_factures', 'v_td_fournisseurs_fiches',
@@ -190,12 +190,12 @@ export const LECTURES_ASSISTANT = Object.freeze(['factures', 'chantiers', 'etabl
 /** La seule fonction de la base que l'assistant appelle : un ticket neuf à usage unique pour UN appel à n8n (toute écriture passe par n8n). */
 export const RPC_ASSISTANT = Object.freeze(['demander_ticket_n8n']);
 /** Fonctions d'installation de la base : jamais par la porte, même pour n8n. */
-// A15-1 (019) : les deux fonctions IBAN nouvelles passent par /action (iban_faux, iban_change), jamais par /rpc ; confirmer_iban et revoquer_iban
-// restent ouvertes à n8n (ancienne voie de la maison d'essai, à fermer quand ses workflows seront passés sur /action).
+// 12/12/2026 : les gestes IBAN (iban_faux, iban_change, iban_exact, saisir_iban) ne sont plus des actions : l'IBAN est une simple information. Les noms de fonctions
+// d'IBAN restent dans cette liste par sécurité (les fonctions SQL existent encore dans les bases installées et restent fermées à n8n).
 // A18 : les fiches fournisseur et agence ne s'écrivent que par la porte d'action (/action/<nom>), jamais par /rpc pour n8n. creer_article_reference et
 // renommer_reference restent ouvertes en /rpc (n8n les appelait déjà : ne rien casser).
 // A1 (022, 023) : decider_facture et personne_id ne sont jamais pour n8n (une personne décide) ; fermer_voie_n8n et rouvrir_voie_n8n sont des fonctions d'installation.
-// A31 (024) : confirmer_iban_alerte (« L'IBAN est exact » malgré l'avertissement d'un IBAN suspect) : une personne seulement, par /action.
+// A31 (024) : confirmer_iban_alerte (fonction SQL restée installée, plus appelée depuis le 12/12/2026) : jamais pour n8n.
 // A57 (030) : annuler_refus_suggestion (le retour en arrière juste après un refus) est un geste d'une personne, jamais pour n8n.
 export const RPC_INTERDITES_N8N = Object.freeze(['poser_socle', 'poser_reflet', 'revoquer_iban_type', 'declarer_iban_faux', 'modifier_fournisseur', 'modifier_article_fournisseur', 'modifier_agence', 'ajouter_agence',
   'decider_facture', 'personne_id', 'fermer_voie_n8n', 'rouvrir_voie_n8n', 'confirmer_iban_alerte',

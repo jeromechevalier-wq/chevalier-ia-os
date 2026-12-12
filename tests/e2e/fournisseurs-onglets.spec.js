@@ -19,7 +19,7 @@ const entree = (page, chemin) => page.locator(`.menu a.menu-entree[data-chemin="
 const hash = (page) => page.evaluate(() => location.hash);
 const ligneListe = (page, id) => page.locator(`tr.ligne-liste[data-cle^="${id}"]`).first();
 const nomBouton = (page, id) => page.locator(`tr.ligne-liste [data-action="ouvrir-fiche"][data-fournisseur="${id}"]`);
-const lecturesListe = (page) => page.evaluate(() => window.__appels.filter((a) => a.chemin === '/rest/v1/fournisseurs_a_verifier').length);
+const lecturesListe = (page) => page.evaluate(() => window.__appels.filter((a) => a.chemin === '/rest/v1/factures' && a.liste === true).length);
 
 const FOURNISSEUR = 'Point Q Matériaux';
 const TITRE_FOURNISSEUR = 'Point Q Maté…';
@@ -44,9 +44,15 @@ async function demarrer(page, { ancienne = false, route } = {}) {
     const f = window.__accesBase.fetchImpl;
     window.__accesBase.fetchImpl = async (url, init) => {
       const u = new URL(url);
-      if (u.pathname === '/rest/v1/fournisseurs_a_verifier') {
-        window.__appels.push({ chemin: u.pathname, methode: init?.method ?? 'GET' });
-        return new Response(JSON.stringify(window.__lignesListe), { status: 200, headers: { 'Content-Type': 'application/json', 'Content-Range': `0-${window.__lignesListe.length - 1}/${window.__lignesListe.length}` } });
+      if (u.pathname === '/rest/v1/factures' && (u.searchParams.get('select') ?? '') === 'id,fournisseur_siren,iban_normalise,statut,date_facture,created_at') { // la liste (la fiche lit en plus etablissement_id)
+        window.__appels.push({ chemin: u.pathname, methode: init?.method ?? 'GET', liste: true });
+        const fs = window.__lignesListe.flatMap((l) => Array.from({ length: l.nb_factures || 1 }, (_, i) => ({ id: `${l.fournisseur_id}-${i}-${l.iban}`, fournisseur_siren: l.siren, iban_normalise: l.iban, statut: 'a_valider', date_facture: l.derniere_facture_le.slice(0, 10), created_at: l.derniere_facture_le })));
+        return new Response(JSON.stringify(fs), { status: 200, headers: { 'Content-Type': 'application/json', 'Content-Range': `0-${fs.length - 1}/${fs.length}` } });
+      }
+      if (u.pathname === '/rest/v1/fournisseurs' && (u.searchParams.get('select') ?? '') === 'id,siren,nom') { // la liste : Aciers Exemple a sa fiche (les IBAN se lisent sur les factures, par SIREN)
+        const r = await f(url, init); const l = await r.clone().json();
+        if (!l.some((x) => x.id === 'fo2')) l.push({ id: 'fo2', siren: '900000001', nom: 'Aciers Exemple' });
+        return new Response(JSON.stringify(l), { status: 200, headers: { 'Content-Type': 'application/json', 'Content-Range': `0-${l.length - 1}/${l.length}` } });
       }
       return f(url, init);
     };

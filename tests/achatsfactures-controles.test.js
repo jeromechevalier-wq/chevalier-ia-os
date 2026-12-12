@@ -277,6 +277,10 @@ describe('synthèse et liste', () => {
   test('phrases de synthèse, jamais « sûre »', () => {
     const ok = controler({ extraction: extr({ iban: IBAN_FR }), extraction_erreur: null, email_expediteur: 'a@b.fr' }, [liee({ id: 'z', numero_normalise: 'Z', numero: 'Z', email_expediteur: 'a@b.fr' })], [], [], [])
     expect(synthese(ok)).not.toMatch(/sûr/)
+    // C3 (12/12/2026) : l'avertissement d'IBAN (sansMotif) n'est pas un point : il est dit à part
+    const avert = { id: 'iban', titre: 'IBAN', etat: 'alerte', sansMotif: true, phrase: PHRASE_IBAN_DIFFERENT }
+    expect(synthese([{ id: 'a', titre: 'a', etat: 'ok', phrase: '' }, avert])).toBe(`Aucun point relevé ; 1 avertissement : ${PHRASE_IBAN_DIFFERENT}`)
+    expect(synthese([{ id: 'a', titre: 'a', etat: 'alerte', phrase: '' }, avert])).toBe(`1 point à vérifier ; 1 avertissement : ${PHRASE_IBAN_DIFFERENT}`)
     expect(synthese([{ id: 'a', titre: 'a', etat: 'alerte', phrase: '' }, { id: 'b', titre: 'b', etat: 'anomalie', phrase: '' }])).toBe('2 points à vérifier (dont 1 anomalie)')
     expect(synthese([{ id: 'a', titre: 'a', etat: 'ok', phrase: '' }])).toBe('Aucun point relevé')
   })

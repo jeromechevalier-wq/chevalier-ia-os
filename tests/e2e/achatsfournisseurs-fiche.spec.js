@@ -64,7 +64,6 @@ async function poserBase(page, donnees = jeu()) {
         const corps = init.body ? JSON.parse(init.body) : null;
         const select = u.searchParams.get('select') ?? '';
         window.__requetes.push({ chemin: u.pathname, select, methode: init.method, corps });
-        if (u.pathname === '/rest/v1/fournisseurs_a_verifier') return liste(etat.file);
         if (u.pathname === '/rest/v1/etablissements_fournisseur' && window.__mode.agencesEnPanne && (init.method ?? 'GET') === 'GET') return rep(500, { message: 'panne simulée' });
         if (u.pathname === '/rest/v1/fournisseurs') {
           if (window.__mode.ficheEnPanne && select.split(',').includes('statut')) return rep(500, { message: 'panne simulée' });
@@ -96,7 +95,7 @@ test('A53-1 un clic sur le nom ouvre la fiche du fournisseur : la même que dans
   await ouvrir(page);
   // Aucune lecture de la fiche tant qu'aucune fiche n'est ouverte : la liste reste aussi légère qu'avant.
   // (le nombre « Nouvelles factures » du menu, lu une fois après son affichage, ne demande que les identifiants : il n'est pas une lecture de la fiche)
-  const lecturesFiche = (await page.evaluate(() => window.__requetes)).filter((r) => r.chemin === '/rest/v1/etablissements_fournisseur' || (r.chemin === '/rest/v1/factures' && r.select !== 'id'));
+  const lecturesFiche = (await page.evaluate(() => window.__requetes)).filter((r) => r.chemin === '/rest/v1/etablissements_fournisseur' || (r.chemin === '/rest/v1/factures' && r.select !== 'id' && r.select !== 'id,fournisseur_siren,iban_normalise,statut,date_facture,created_at')); // la liste lit elle-même les factures (IBAN, 12/12/2026) sans l'agence ni l'analyse
   expect(lecturesFiche).toEqual([]);
   await nom(page, 'Quincaillerie Fictive').click();
   await expect(vueFiche(page)).toBeVisible();

@@ -148,22 +148,21 @@ describe('T7. le fichier CSV', () => {
   test('T7a. le montant exact (deux décimales, virgule) dans la colonne de chiffres ; 0 écrit 0,00 pour un fournisseur sans facture', () => {
     const csv = fournisseursCsv([four('a', 'Alpha'), four('z', 'Zéro')], null, lecture);
     assert.match(csv, /Total dépensé HT \(€\)/);
-    assert.match(csv, /Alpha;900000001;;;1150,50;/);
-    assert.match(csv, /Zéro;900000001;;;0,00;/);
+    assert.match(csv, /Alpha;900000001;;2;05\/03\/2026;1150,50;/);
+    assert.match(csv, /Zéro;900000001;;2;05\/03\/2026;0,00;/);
   });
-  test('T7c. fournisseur à deux IBAN : le total n’est écrit que sur la première ligne (pas de double compte dans Excel), la seconde le dit dans « Remarque » ; sans `totaux`, la remarque dit aussi « pas disponible »', () => {
-    const deux = { ...four('a', 'Alpha'), ibans: [{ etat: 'verifie', nbFactures: 1, derniere: '2026-03-05' }, { etat: 'a_verifier', nbFactures: 1, derniere: '2026-01-10' }] };
-    const rangs = fournisseursCsv([deux], null, lecture).split('\r\n');
+  test('T7c. fournisseur à deux IBAN : UNE seule ligne (12/12/2026), avec le total une seule fois ; sans `totaux`, la remarque dit « pas disponible »', () => {
+    const deux = { ...four('a', 'Alpha'), ibans: [{ nbFactures: 1, derniere: '2026-03-05' }, { nbFactures: 1, derniere: '2026-01-10' }] };
+    const rangs = fournisseursCsv([deux], null, lecture).split('\r\n').filter(Boolean);
+    assert.equal(rangs.length, 2);
     assert.match(rangs[1], /;1150,50;/);
-    assert.doesNotMatch(rangs[2], /1150,50/);
-    assert.match(rangs[2], /Total dépensé : voir la première ligne de ce fournisseur/);
     assert.match(fournisseursCsv([four('a', 'Alpha')]), /Total dépensé : pas disponible pour l’instant/);
   });
   test('T7b. non calculable ou non lu : colonne vide et « Remarque » le dit ; période posée : écrite dans la remarque', () => {
     const csv = fournisseursCsv([four('c', 'Charlie')], null, lecture);
-    assert.match(csv, /Charlie;900000001;;;;[^\r]*Total dépensé : pas disponible pour l’instant/);
+    assert.match(csv, /Charlie;900000001;;2;05\/03\/2026;;[^\r]*Total dépensé : pas disponible pour l’instant/);
     const horsLecture = fournisseursCsv([four('a', 'Alpha')], null, { lus: false });
-    assert.match(horsLecture, /Alpha;900000001;;;;[^\r]*Total dépensé : pas disponible pour l’instant/);
+    assert.match(horsLecture, /Alpha;900000001;;2;05\/03\/2026;;[^\r]*Total dépensé : pas disponible pour l’instant/);
     const avecPeriode = fournisseursCsv([four('a', 'Alpha')], null, { ...lecture, periode: 'du 01/12/2025 au 06/12/2026' });
     assert.match(avecPeriode, /Total dépensé : factures du 01\/12\/2025 au 06\/12\/2026/);
   });
@@ -252,12 +251,12 @@ describe('T11. le fichier CSV suit la période de l’écran', () => {
   const lecture = (c) => { const t = totauxPeriode(DONNEES_12M, c, MIDI); return { lus: true, valeurDe: (x) => valeurTotal(t, x.fournisseurId), periode: textePeriodeTotal(c, MIDI), sansDateDe: (x) => t.sansDate.get(String(x.fournisseurId)) ?? 0 }; };
   test('T11a. par défaut : le montant des 12 derniers mois et la remarque « factures des 12 derniers mois »', () => {
     const csv = fournisseursCsv([four('a', 'Alpha')], null, lecture(CRITERES_FOURNISSEURS_VIDES));
-    assert.match(csv, /Alpha;900000001;;;110,00;/);
+    assert.match(csv, /Alpha;900000001;;2;05\/03\/2026;110,00;/);
     assert.match(csv, /Total dépensé : factures des 12 derniers mois/);
   });
   test('T11b. « Toutes les factures » : le montant de toute la vie, sans remarque de période ; période choisie : « factures du … au … »', () => {
     const csv = fournisseursCsv([four('a', 'Alpha')], null, lecture({ ...CRITERES_FOURNISSEURS_VIDES, periodeToutes: true }));
-    assert.match(csv, /Alpha;900000001;;;6110,00;/);
+    assert.match(csv, /Alpha;900000001;;2;05\/03\/2026;6110,00;/);
     assert.doesNotMatch(csv, /factures des 12 derniers mois/);
     assert.match(fournisseursCsv([four('a', 'Alpha')], null, lecture({ ...CRITERES_FOURNISSEURS_VIDES, periodeDe: '2024-01-01', periodeA: '2024-12-31' })), /factures du 01\/01\/2024 au 31\/12\/2024/);
   });

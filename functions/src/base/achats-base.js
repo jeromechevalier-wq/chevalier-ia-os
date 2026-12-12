@@ -182,7 +182,7 @@ export const MESSAGES_GESTES = Object.freeze({
   alertes_invalides: [400, 'Les alertes envoyées ne sont pas valides : recharge la page puis réessaie.'],
   decision_inconnue: [400, 'Décision inconnue : accepter ou refuser.'],
 });
-/** A80 (041) : la base refuse une acceptation dont l'IBAN a été déclaré faux pour un autre fournisseur (la liste des IBAN déclarés faux n'est plus alimentée depuis le 12/12/2026 : refus resté par sécurité). */
+/** A80 (041) : la base refuse encore l'acceptation d'une facture dont l'IBAN est dans la liste des IBAN déclarés FAUX pour un autre fournisseur (déclarés avant le 12/12/2026 ; plus rien ne l'alimente), sauf alerte « iban-partage » rouge que l'écran n'envoie plus : un blocage qui subsiste tant que 041-revenir.sql n'est pas passé sur la base (à trancher par Jérôme, voir la PR). */
 export const MESSAGE_IBAN_FAUX_AILLEURS = 'Cet IBAN a été déclaré faux pour un autre fournisseur : la facture ne peut pas être acceptée.';
 /** Le motif obligatoire : même code, une phrase par geste (rouvrir : celle de n8n ; refuser et accepter malgré une alerte : celles de l'écran, proposées). */
 export const MESSAGES_MOTIF = Object.freeze({
@@ -202,8 +202,7 @@ export const estVoieAssistant = (voie) => VOIES_ASSISTANT.includes(voie);
  * 'texte' (3 à 500 caractères après les espaces du bord : la base refait le contrôle), 'texte?' (absent, null ou 'texte'), 'court' / 'court?' (200 caractères au plus),
  * 'adresse?' (300 au plus, comme n8n), 'nombre?' (nombre fini), 'date?' (AAAA-MM-JJ qui existe), 'coefficient' (nombre fini de 0,000001 à 1 000 000, jamais un texte),
  * 'alertes' (absentes, ou 20 objets { code, niveau orange | rouge, message } au plus), 'uuids' (A43 b : 1 à 200 uuid sans doublon), 'champs' (A18), 'champs_libres' (modifier_chantier),
- * 'booleen?' (absent, null, true ou false ; jamais un texte), 'raisons?' (A31 : absent, null, ou 1 à 4 codes distincts parmi RAISONS_ALERTE : cle_fausse, verifie_ailleurs, depuis A71 faux_ailleurs et, depuis A78, facture_refusee). `malgre` (A31) : la fonction appelée, et ses arguments en plus, quand la demande porte
- * `malgre_alerte: true`.
+ * 'booleen?' (absent, null, true ou false ; jamais un texte)
  * `obligatoires` (A66) : { clé: code } : une clé 'uuid?' pour la forme mais exigée par l'action, refusée avant la base avec ce code si elle est absente ou null.
  * `personne: true` : refusée à n8n avant la base. `rend` : le nom de l'identifiant créé (une valeur), ou { nom rendu: [colonne, 'uuid' | 'booleen'] } (une ligne).
  * `doublon` : le code d'un doublon (index unique, 23505) ; `cleEtrangere` : celui d'une clé étrangère absente (23503) ; `refusSansCode` : celui d'un refus de la base
@@ -251,8 +250,8 @@ const DEFINITIONS = Object.freeze({
     cles: Object.freeze({ id: 'uuid', nom: 'court' }), args: (d) => ({ p_id: d.id, p_nom: d.nom }),
   }),
   // A1 (022) : accepter ou refuser une facture (une personne seulement ; la règle reste dans le déclencheur de la vue factures). Les alertes sont celles que
-  // l'écran déclare (comme avec n8n) ou que l'assistant recalcule ; la base vérifie leur forme. A80 (041) : la base vérifie aussi, elle-même, qu'un IBAN déclaré
-  // faux pour un autre fournisseur est accompagné de l'alerte « iban-partage » rouge (sinon refus « iban_faux_ailleurs_non_confirme »).
+  // l'écran déclare (comme avec n8n) ou que l'assistant recalcule ; la base vérifie leur forme. A80 (041) : tant que 041-revenir.sql n'est pas passé, la base refuse aussi
+  // (« iban_faux_ailleurs_non_confirme ») un IBAN déclaré faux avant le 12/12/2026 pour un autre fournisseur (blocage résiduel, voir MESSAGE_IBAN_FAUX_AILLEURS).
   accepter_facture: Object.freeze({
     fonction: 'decider_facture', personne: true, doublon: 'doublon_deja_acceptee',
     cles: Object.freeze({ facture_id: 'uuid', etablissement_id: 'uuid', chantier_id: 'uuid?', motif: 'texte?', alertes: 'alertes' }),
@@ -545,8 +544,6 @@ const valeurPermise = (sorte, v) => {
   if (sorte === 'prix_articles?') return v === undefined || v === null || (Array.isArray(v) && v.length <= 200
     && v.every((x) => objetSimple(x) && Object.keys(x).length === 2 && valeurPermise('uuid', x.decision_id) && valeurPermise('prix', x.prix))
     && new Set(v.map((x) => x.decision_id.toLowerCase())).size === v.length);
-  if (sorte === 'raisons?') return v === undefined || v === null || (Array.isArray(v) && v.length >= 1 && v.length <= RAISONS_ALERTE.length
-    && new Set(v).size === v.length && v.every((r) => RAISONS_ALERTE.includes(r)));
   return false;
 };
 export const ACTIONS_ACHATSBASE = Object.freeze(Object.keys(DEFINITIONS));
@@ -570,7 +567,7 @@ export const ACTIONS_ACHATSBASE_A_BLANC = Object.freeze([
 /** Refusées à blanc : l'annuaire officiel est un service EXTÉRIEUR, sans base (rien à annuler, et un essai ne doit rien envoyer dehors). */
 export const ACTIONS_ACHATSBASE_REFUSEES_A_BLANC = Object.freeze(['chercher_entreprise']);
 /** Les fonctions SQL appelées par ces actions (A1-10 : aucune n'est dans RPC_PERMISES_N8N de porte-base.js, verrouillé par un test). */
-export const FONCTIONS_ACHATSBASE = Object.freeze([...new Set(Object.values(DEFINITIONS).flatMap((d) => (d.malgre ? [d.fonction, d.malgre.fonction] : [d.fonction])).filter(Boolean))]);
+export const FONCTIONS_ACHATSBASE = Object.freeze([...new Set(Object.values(DEFINITIONS).flatMap((d) => [d.fonction]).filter(Boolean))]);
 
 /** Refus de la base (P0001, champ `detail`) → [statut HTTP, message]. Carte FERMÉE : un autre détail donne MESSAGE_REFUS_BASE. */
 export const DETAILS_REFUS = Object.freeze({
@@ -955,9 +952,8 @@ export function creerServiceAchatsBase({ lireConfiguration, ouvrirConnexion, est
     let rendu = null;
     try {
       rendu = await acces.dansTransaction(config, { voie: appelant.voie, utilisateur: qui, ...(aBlanc ? { aBlanc: true } : {}) }, def.lectureSeule === true, async (cx, cat) => {
-        const malgre = def.malgre && d.malgre_alerte === true;
         const parQui = def.sansQui ? {} : { p_qui: qui };
-        const r = malgre ? sqlRpc(def.malgre.fonction, { ...def.args(d), ...def.malgre.args(d), ...parQui }, cat) : sqlRpc(def.fonction, { ...def.args(d), ...parQui }, cat);
+        const r = sqlRpc(def.fonction, { ...def.args(d), ...parQui }, cat);
         const res = await cx.interroger(r.sql, r.valeurs);
         return def.rend || def.rendCorrection || def.rendAppel ? resultatRpc(r.forme, res?.rows ?? []) : null;
       });

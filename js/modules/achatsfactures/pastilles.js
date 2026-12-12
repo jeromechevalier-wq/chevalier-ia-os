@@ -25,7 +25,7 @@ export function niveauPastille(controles, facture) {
     return { niveau: 'danger', rouge, texte: `${rouge ? 'Anomalie' : 'À vérifier'} : ${cites}${reste}`, points: points.map((p) => ({ rouge: p.niveau === 'rouge', message: p.message })) };
   }
   const avertissement = controles.find((c) => c.sansMotif && c.etat === 'alerte');
-  if (avertissement) return { niveau: 'neutre', rouge: false, texte: `${avertissement.titre} : ${avertissement.phrase}` };
+  if (avertissement) return { niveau: 'neutre', rouge: false, texte: avertissement.phrase.startsWith(avertissement.titre) ? avertissement.phrase : `${avertissement.titre} : ${avertissement.phrase}` };
   if (controles.length === 6 && controles.every((c) => c.etat === 'ok')) return { niveau: 'ok', rouge: false, texte: 'Contrôles automatiques : tout va bien' };
   if (problemeLecture(facture)) return { ...GRISE_ILLISIBLE };
   return { niveau: 'neutre', rouge: false, texte: 'Rien de spécial' };

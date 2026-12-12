@@ -127,6 +127,7 @@ async function poserBase(page, donnees = jeu(), modes = {}) {
     }
     const jour0 = () => new Date().toISOString().slice(0, 10);
     const rep = (statut, data, entetes = {}) => new Response(JSON.stringify(data), { status: statut, headers: { 'Content-Type': 'application/json', ...entetes } });
+    const factsDe = (file) => (file ?? []).flatMap((l) => Array.from({ length: l.nb_factures || 1 }, (_, i) => ({ id: `${l.fournisseur_id}-${i}-${l.iban}`, fournisseur_siren: l.siren, iban_normalise: l.iban, statut: l.vu_seulement_sur_refusee ? 'refusee' : 'a_valider', date_facture: (l.derniere_facture_le || '').slice(0, 10), created_at: l.derniere_facture_le }))); // 12/12/2026 : les IBAN de la liste viennent des factures
     const liste = (lignes) => rep(200, lignes, { 'Content-Range': lignes.length ? `0-${lignes.length - 1}/${lignes.length}` : '*/0' });
     const inconnu = () => rep(404, { code: 'relation_inconnue', message: 'Table ou vue inconnue.' });
     const selon = (mode) => (mode === 'panne' ? rep(500, { message: 'panne simulée' }) : mode === 'absente' ? inconnu() : null);
@@ -147,7 +148,7 @@ async function poserBase(page, donnees = jeu(), modes = {}) {
         if (u.pathname.startsWith('/action/')) { const nom = u.pathname.slice('/action/'.length); const corps = JSON.parse(init.body || '{}'); window.__actions.push({ action: nom, corps }); return porte(nom, corps); }
         if (u.pathname === '/rest/v1/rpc/demander_ticket_n8n') return rep(200, 'ticket-1');
         if (u.pathname.startsWith('/rest/v1/')) window.__lectures[vue] = (window.__lectures[vue] ?? 0) + 1;
-        if (vue === 'fournisseurs_a_verifier') return liste(etat.file);
+        if (vue === 'factures') return liste(factsDe(etat.file));
         if (vue === 'ibans_confirmes') return liste([]);
         if (vue === 'fournisseurs') return liste(etat.fournisseurs);
         if (vue === 'etablissements_fournisseur') return liste([]);

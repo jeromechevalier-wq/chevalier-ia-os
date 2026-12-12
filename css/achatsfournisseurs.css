@@ -1,5 +1,5 @@
-/* Module Achats « Fournisseurs » (refonte PR A15-2) : une ligne par fournisseur, cadre des IBAN suspects en haut (replié, A34). Aucune couleur ni taille écrite en dur : variables de tokens.css
-   (thème clair et sombre). Les pastilles d'état de l'IBAN et la fenêtre « J'ai vérifié / J'ai appelé » sont communes aux Achats : css/achatscommun.css. */
+/* Module Achats « Fournisseurs » (refonte PR A15-2) : une ligne par fournisseur (cadre repliable des suspects : composant commun). Aucune couleur ni taille écrite en dur : variables de tokens.css
+   (thème clair et sombre). L'IBAN n'est qu'une information (12/12/2026). */
 .page-fournisseurs .titre-avec-aide { display: flex; align-items: center; gap: var(--esp-2); }
 .tableau-fournisseurs .cellule-nom { display: inline; min-width: 0; font-weight: var(--poids-moyen); }
 /* « · SIREN … » a sa propre ligne sous le nom, quelle que soit la largeur de la colonne (le point ne reste jamais au bout de la ligne du nom). */

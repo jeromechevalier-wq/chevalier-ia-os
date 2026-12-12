@@ -7,7 +7,7 @@
 import { fileURLToPath } from 'node:url';
 import { test, expect, connecter, ecrireDocument, estTelephone, PROJET, FIRESTORE, ECRAN_PARCOURS } from './outils.js';
 import { semerFicheEmulateur } from '../_fiche-emulateur.js';
-import { listeComplete } from '../_donnees-achatsfactures.js';
+import { listeComplete, IBAN_D, IBAN_E } from '../_donnees-achatsfactures.js';
 
 const DOSSIER = fileURLToPath(new URL('./captures/achatsfactures/', import.meta.url));
 async function capturer(page, info, nom) {
@@ -73,6 +73,8 @@ async function poserFauxReseau(page, options = {}) {
       const corps = envoi ? { champs: [...envoi.keys()], fichier: { nom: envoi.get('fichier')?.name, type: envoi.get('fichier')?.type, taille: envoi.get('fichier')?.size }, contentType: Object.keys(init.headers ?? {}).filter((k) => k.toLowerCase() === 'content-type') }
         : init.body ? JSON.parse(init.body) : null;
       if (!init.interne) window.__appels.push({ methode: init.method, chemin: u.pathname, corps, auth: init.headers?.Authorization ?? null });
+      // 12/12/2026 : l'IBAN n'est plus qu'une information : tout appel aux endpoints retirés répond par une ERREUR et est compté (les tests exigent zéro).
+      if (/ibans_confirmes|ibans_faux|ibans_saisis|v_ibans_saisis_etat|v_factures_ibans_arrivee|\/action\/(iban_|saisir_iban)/.test(u.pathname)) { (window.__appelsRetires ??= []).push(u.pathname); return rep({ message: 'endpoint retiré (12/12/2026)' }, 500); }
       // PR A1 (29/11/2026) : les gestes des Achats passent par la porte (POST /action/<nom>, sans ticket ni webhook). Le faux réseau leur applique la règle de
       // l'ancien webhook (appel interne, jamais noté dans __appels) et rend un refus sous la forme de la porte ({ code, message }).
       // A80 (041) : la règle de la base. `fauxApresClic` = une déclaration « faux » faite par quelqu'un d'autre entre l'affichage et le clic : elle arrive au 1er
@@ -410,6 +412,41 @@ test('E5 accepter malgré une alerte : le bouton attend un motif d\'au moins 3 c
   expect(corps.etablissement_id).toBe('ag2');
   expect(corps.motif).toBe('Vérifié avec le fournisseur par téléphone');
   expect(corps.alertes.length).toBeGreaterThan(0);
+});
+
+test('C2-1 IBAN différent de celui des factures acceptées : UNE ligne orange, « Accepter » simple (pas « malgré les alertes »), aucun champ motif, l’envoi ne porte ni alerte IBAN ni motif', async ({ page }, info) => {
+  await ouvrirExaminer(page, 'a1', { remplacements: { a1: { iban_normalise: IBAN_E }, h9: { iban_normalise: IBAN_D } } }); // la facture h9, acceptée, du même fournisseur porte un autre IBAN
+  await versVerifications(page);
+  const controle = bloc(page, 'controles').locator('li.controle', { hasText: 'IBAN' }).first();
+  await expect(controle).toBeVisible();
+  await expect(controle).toHaveAttribute('data-etat', 'alerte');
+  await expect(controle).toContainText('IBAN différent de celui que ce fournisseur utilisait');
+  await expect(bloc(page, 'controles').locator('[data-role="synthese"]')).toContainText('1 avertissement');
+  await expect(bloc(page, 'controles').locator('[data-role="synthese"]')).not.toContainText('à vérifier');
+  const decision = bloc(page, 'decision');
+  await expect(decision.locator('[data-action="accepter"]')).toHaveText(/^\s*Accepter\s*$/);
+  await expect(decision.locator('[data-champ="motif-acceptation"]')).toHaveCount(0);
+  await expect(decision.locator('[data-action="accepter"]')).toBeEnabled();
+  await bloc(page, 'controles').scrollIntoViewIfNeeded();
+  await bloc(page, 'controles').screenshot({ path: `${DOSSIER}C2-1-iban-different-${info.project.name}.png` });
+  await decision.locator('[data-action="accepter"]').click();
+  await expect(page.locator('[data-role="statut"]')).toHaveText('Acceptée');
+  const corps = (await decisionsPorte(page))[0];
+  expect(corps.motif ?? null).toBeNull();
+  expect((corps.alertes ?? []).some((a) => /iban/i.test(a.code ?? ''))).toBe(false);
+  expect(await page.evaluate(() => window.__appelsRetires ?? [])).toEqual([]); // plus rien n'appelle les endpoints IBAN retirés
+});
+
+test('C2-2 premier IBAN d’un fournisseur (aucune facture acceptée avec IBAN) : ligne grise « rien à comparer », aucun avertissement, aucun motif', async ({ page }, info) => {
+  await ouvrirExaminer(page, 'a13');
+  await versVerifications(page);
+  const controle = bloc(page, 'controles').locator('li.controle', { hasText: 'IBAN' }).first();
+  await expect(controle).toHaveAttribute('data-etat', 'indisponible');
+  await expect(controle).toContainText('Aucun IBAN sur ses factures acceptées : rien à comparer');
+  await expect(bloc(page, 'controles').locator('[data-role="synthese"]')).not.toContainText('avertissement');
+  await expect(bloc(page, 'decision').locator('[data-champ="motif-acceptation"]')).toHaveCount(0);
+  await bloc(page, 'controles').scrollIntoViewIfNeeded();
+  await bloc(page, 'controles').screenshot({ path: `${DOSSIER}C2-2-premier-iban-${info.project.name}.png` });
 });
 
 test('A1-11 E6 facture décidée (par la porte) : relier à un chantier, puis rouvrir avec un motif', async ({ page }, info) => {

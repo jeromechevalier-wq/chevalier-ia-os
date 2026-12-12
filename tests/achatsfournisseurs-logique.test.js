@@ -10,6 +10,8 @@ import {
 } from '../js/modules/achatsfournisseurs/logique.js';
 import { valeurSurcout } from '../js/modules/achatscommun/surcout-fournisseurs-detail.js';
 import { cellulesSurcoutCsv, BOM, construireCsv, ENTETES_FOURNISSEURS, formaterCellule, fournisseursCsv, nomFichierFournisseurs, nombreCsv, protegerFormule, TEXTE_RIEN_A_EXPORTER } from '../js/modules/achatsfournisseurs/csv.js';
+import { ibansLusSurLesFactures } from '../js/modules/achatsfournisseurs/logique.js';
+import { readFileSync } from 'node:fs';
 import { IBAN, IBAN2, IBAN3, IBAN_NL, IBAN_BE, ligne } from './fixtures/achats/fournisseurs.js';
 import { verifierNouveauFournisseur, corpsNouveauFournisseur, messageCree, texteAnnuaire, creerGestesFournisseur, numeroValide, MESSAGES_NOUVEAU } from '../js/modules/achatscommun/nouveau-fournisseur.js';
 
@@ -104,23 +106,23 @@ describe('A39-2 vue table (29/11/2026) : un filtre par colonne, tri par l’en-t
   });
 });
 
-describe('I18. export des fournisseurs : une ligne par IBAN, sans l’IBAN ni son état', () => {
+describe('I18. export des fournisseurs : une ligne par fournisseur, sans l’IBAN, colonne « État » vide', () => {
   const lignes = depuis([
     ligne({ nom: 'A;B "chez" lui\nligne', nb_factures: 3 }), ligne({ iban: IBAN2, nb_factures: 1, derniere_facture_le: '2026-11-19T09:00:00Z' }),
     ligne({ fournisseur_id: 'q', siren: '100000002', nom: '=CMD()', iban: IBAN3 }),
   ], [{ id: 'k', nom: 'Chaux', siren: '552100554' }]);
   const csv = fournisseursCsv(lignes);
   const rangs = csv.replace(BOM, '').split('\r\n').filter(Boolean);
-  test('I18a. en-têtes (N3-B : « Remarque » en dernière colonne) ; une ligne par IBAN (le fournisseur à deux IBAN a deux lignes)', () => {
+  test('I18a. en-têtes (N3-B : « Remarque » en dernière colonne) ; UNE ligne par fournisseur (12/12/2026)', () => {
     assert.equal(rangs[0], ENTETES_FOURNISSEURS.join(';'));
-    assert.deepEqual([...ENTETES_FOURNISSEURS], ['Fournisseur', 'SIREN', 'Nombre de factures', 'Dernière facture', 'Total dépensé HT (€)', 'Surcoût sur un an au dernier prix (€)', 'Surcoût sur un an au prix moyen (€)', 'Remarque', 'Nom court', 'Articles en négociation', 'Sans nouvelles depuis (jours)', 'Articles à décider', 'Articles terminés', 'Avoir envisageable (€)', 'Hausse sur un an (€)', 'À relancer (jours)']); // 062 : « Nom court », puis les négociations, ajoutés À LA FIN
-    assert.equal(rangs.length, 1 + 4);
+    assert.deepEqual([...ENTETES_FOURNISSEURS], ['Fournisseur', 'SIREN', 'État', 'Nombre de factures', 'Dernière facture', 'Total dépensé HT (€)', 'Surcoût sur un an au dernier prix (€)', 'Surcoût sur un an au prix moyen (€)', 'Remarque', 'Nom court', 'Articles en négociation', 'Sans nouvelles depuis (jours)', 'Articles à décider', 'Articles terminés', 'Avoir envisageable (€)', 'Hausse sur un an (€)', 'À relancer (jours)']); // 062 : « Nom court », puis les négociations, ajoutés À LA FIN
+    assert.equal(rangs.length, 1 + 3); // un fournisseur = une ligne
   });
-  test('I18b. plus de colonne « État » ; nombre de factures vide pour un fournisseur sans IBAN lu', () => {
-    assert.ok(csv.includes(';3;18/11/2026')); assert.ok(csv.includes(';1;19/11/2026'));
+  test('I18b. colonne « État » gardée mais vide ; nombre de factures vide pour un fournisseur sans IBAN lu', () => {
+    assert.ok(csv.includes(';4;19/11/2026')); assert.ok(csv.includes(';2;18/11/2026'));
     assert.doesNotMatch(csv, /IBAN vérifié|IBAN suspect|IBAN à vérifier/);
     // N3-B (cas 3 du 02/12/2026) : sans lecture du surcoût (F4), les deux colonnes de chiffres restent vides et « Remarque » dit pourquoi, une seule fois.
-    assert.match(csv, /Chaux;552100554;;;;;;"Total dépensé : pas disponible pour l’instant ; Surcoût : pas disponible pour l’instant";;;;;;;;\r\n/);
+    assert.match(csv, /Chaux;552100554;;;;;;;"Total dépensé : pas disponible pour l’instant ; Surcoût : pas disponible pour l’instant";;;;;;;;\r\n/);
   });
   test('I18c. échappement des « ; », guillemets, retours à la ligne et formules ; aucun IBAN dans le fichier', () => {
     assert.ok(csv.includes('"A;B ""chez"" lui\nligne"')); assert.ok(csv.includes("'=CMD()"));
@@ -194,7 +196,7 @@ describe('A35. les fournisseurs sans IBAN sont aussi dans la liste', () => {
     assert.deepEqual(trierFournisseurs(r, { critere: 'factures', sens: 'desc' }).map((f) => f.cle), ['fo', 'fo-sans']); // nombre inconnu : en dernier
     const lignesCsv = fournisseursCsv(r).split('\r\n').filter(Boolean);
     assert.equal(lignesCsv.length, 3);
-    assert.equal(lignesCsv[2], 'Bois Sans Iban;900000009;;;;;;"Total dépensé : pas disponible pour l’instant ; Surcoût : pas disponible pour l’instant";;;;;;;;'); // trois dernières colonnes vides : nom court, négociations
+    assert.equal(lignesCsv[2], 'Bois Sans Iban;900000009;;;;;;;"Total dépensé : pas disponible pour l’instant ; Surcoût : pas disponible pour l’instant";;;;;;;;'); // trois dernières colonnes vides : nom court, négociations
   });
 });
 
@@ -293,5 +295,26 @@ describe('S33. colonne « Surcoût sur un an » : tri, filtre, pastilles, export
     for (const c of [cellulesSurcoutCsv(d, surcouts), cellulesSurcoutCsv(a, null), cellulesSurcoutCsv(a, unSeul)]) for (const v of c.slice(0, 2)) assert.ok(v === '' || typeof v === 'number', 'jamais de texte dans une colonne de chiffres');
     const csvComplet = fournisseursCsv([a], surcouts);
     assert.match(csvComplet, /;1234,50;640,00;Total dépensé : pas disponible pour l’instant;;;;;;;;\r\n/);
+  });
+});
+
+// B1 (12/12/2026, relecture Fable) : la liste lit les IBAN sur les FACTURES (même règle que la fiche), plus la file « à vérifier » qui cachait les IBAN déjà vérifiés.
+describe('B1. IBAN avec vérification active en base : toujours affiché', () => {
+  const fiches = [{ id: 'fo', siren: '830825741', nom: 'Point P' }, { id: 'vide', siren: '900000009', nom: 'Sans IBAN' }];
+  const fac = (id, iban, o = {}) => ({ id, fournisseur_siren: '830825741', iban_normalise: iban, statut: 'a_valider', date_facture: '2026-11-18', created_at: '2026-11-18T09:00:00Z', ...o });
+  test('B1a. un IBAN lu sur une facture est affiché, même si une vérification active existe en base (rien d’autre n’est lu)', () => {
+    const [f] = fournisseursDepuis(lignesIban(ibansLusSurLesFactures([fac('f1', IBAN), fac('f2', IBAN)], fiches)), fiches).filter((x) => x.fournisseurId === 'fo');
+    assert.equal(f.montre.iban, IBAN); assert.equal(f.nbFactures, 2); assert.equal(f.ibans.length, 1);
+  });
+  test('B1b. même règle que la fiche : une facture refusée ne compte pas ; deux IBAN = « + 1 autre » ; sans facture, « – »', () => {
+    const lues = ibansLusSurLesFactures([fac('f1', IBAN), fac('f2', IBAN2, { date_facture: '2026-11-25' }), fac('f3', IBAN3, { statut: 'refusee' })], fiches);
+    assert.deepEqual(lues.map((l) => l.iban), [IBAN, IBAN2].map((i) => normaliserIban(i)).sort((a, b) => (lues.findIndex((l) => l.iban === a) - lues.findIndex((l) => l.iban === b))));
+    const r = fournisseursDepuis(lignesIban(lues), fiches);
+    assert.equal(r.find((x) => x.fournisseurId === 'fo').autres, 1);
+    assert.equal(r.find((x) => x.fournisseurId === 'vide').montre, null);
+  });
+  test('B1c. la liste ne lit jamais la file « à vérifier » ni les vérifications d’IBAN', () => {
+    const src = readFileSync(new URL('../js/modules/achatsfournisseurs/donnees.js', import.meta.url), 'utf8');
+    assert.doesNotMatch(src, /fournisseurs_a_verifier|ibans_confirmes|ibans_faux|ibans_saisis/);
   });
 });

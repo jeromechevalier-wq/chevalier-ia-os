@@ -43,6 +43,7 @@ async function poserBase(page, mode = 'ok') {
     const barriere = new Promise((r) => { liberer = r; });
     window.__liberer = () => liberer();
     const rep = (statut, data, entetes = {}) => new Response(JSON.stringify(data), { status: statut, headers: { 'Content-Type': 'application/json', ...entetes } });
+    const factsDe = (file) => (file ?? []).flatMap((l) => Array.from({ length: l.nb_factures || 1 }, (_, i) => ({ id: `${l.fournisseur_id}-${i}-${l.iban}`, fournisseur_siren: l.siren, iban_normalise: l.iban, statut: l.vu_seulement_sur_refusee ? 'refusee' : 'a_valider', date_facture: (l.derniere_facture_le || '').slice(0, 10), created_at: l.derniere_facture_le }))); // 12/12/2026 : les IBAN de la liste viennent des factures
     const liste = (lignes) => rep(200, lignes, { 'Content-Range': lignes.length ? `0-${lignes.length - 1}/${lignes.length}` : '*/0' });
     const panne = () => rep(500, { message: 'panne simulée' });
     window.__accesBase = {
@@ -53,7 +54,7 @@ async function poserBase(page, mode = 'ok') {
         const p = window.__fauxPreferences?.traiter(u, init);
         if (p) return p;
         const vue = u.pathname.replace('/rest/v1/', '');
-        if (vue === 'fournisseurs_a_verifier') return liste([...fournisseurs, ...(m === 'deux-iban' ? [[...fournisseurs[0].slice(0, 3), fournisseurs[1][3]]] : [])].map(([fournisseur_id, nom, siren, iban]) => ({ fournisseur_id, nom, siren, iban, nb_factures: 2, derniere_facture_le: '2026-11-20T09:00:00Z', a_une_facture_acceptee: true, vu_seulement_sur_refusee: false, facture_a_confirmer: null, revoque_le: null, motif_revocation: null, confirme_pour_autre_siren: false, vu_chez_autre_siren: false })));
+        if (vue === 'factures') return liste(factsDe([...fournisseurs, ...(m === 'deux-iban' ? [[...fournisseurs[0].slice(0, 3), fournisseurs[1][3]]] : [])].map(([fournisseur_id, nom, siren, iban]) => ({ fournisseur_id, nom, siren, iban, nb_factures: 2, derniere_facture_le: '2026-11-20T09:00:00Z', a_une_facture_acceptee: true, vu_seulement_sur_refusee: false, facture_a_confirmer: null, revoque_le: null, motif_revocation: null, confirme_pour_autre_siren: false, vu_chez_autre_siren: false }))));
         if (vue === 'fournisseurs') return liste(fournisseurs.map(([id, nom, siren]) => ({ id, siren, nom, statut: 'actif' })));
         if (['ibans_confirmes', 'etablissements_fournisseur', 'factures', 'v_td_fournisseurs_factures', 'v_hausses_surcout_fournisseurs'].includes(vue)) return liste([]);
         if (vue === 'v_negociations') {

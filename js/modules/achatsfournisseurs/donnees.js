@@ -4,7 +4,8 @@
 import { clientBase, actionsBase, connexionPrete } from '../../os/acces-base.js';
 import { estBaseSupabase } from '../achatscommun/base-supabase.js';
 import { creerGestesFournisseur } from '../achatscommun/nouveau-fournisseur.js';
-import { creerDonneesFiche, lecturesFiche } from '../achatscommun/fiche-fournisseur-donnees.js';
+import { creerDonneesFiche, lecturesFiche, COLONNES_FACTURES_FICHE } from '../achatscommun/fiche-fournisseur-donnees.js';
+import { ibansLusSurLesFactures } from './logique.js';
 import { lireEssais } from '../achatscommun/essai.js';
 import { attendreNomsCourts } from '../achatscommun/noms-courts.js';
 import { lireSurcoutFournisseurs } from '../achatscommun/surcout-fournisseurs-donnees.js';
@@ -19,25 +20,25 @@ import { fenetrePeriode } from '../achatscommun/courbe-prix.js';
 import { lirePeriodeAchats } from '../achatscommun/periode-base.js';
 import { lettresSecours } from '../achatscommun/negociations-lignes.js';
 
-export const VUE_A_VERIFIER = 'fournisseurs_a_verifier';
+export const TABLE_FACTURES = 'factures';
 export const TABLE_FOURNISSEURS = 'fournisseurs';
 
-export const COLONNES_A_VERIFIER = ['fournisseur_id', 'siren', 'nom', 'iban', 'nb_factures', 'derniere_facture_le', 'vu_seulement_sur_refusee', 'facture_a_confirmer'];
 export const COLONNES_FOURNISSEUR = ['id', 'siren', 'nom']; // A35 : le SIREN sert aux fournisseurs qui n'ont encore aucun IBAN (ils sont aussi dans la liste)
 /**
- * Lit la file « fournisseurs à vérifier » et les confirmations d'IBAN (avec le nom de leur fournisseur, lu à part : la couche d'accès ne lit pas de table liée).
- * Renvoie { file, fournisseurs, essais, nomsCourts, message } (`fournisseurs` : les fiches { id, siren, nom }, A35 : celles sans IBAN sont aussi montrées) (`faux` : IBAN déclarés faux, migration 019 ; [] si la table n'existe pas dans cette base ; sa lecture en panne fait échouer le tout) ; `message` n'est pas vide quand une lecture a atteint le plafond de pages (la liste est alors peut-être incomplète : l'écran le dit).
+ * Lit les factures (d'où viennent les IBAN, calculés par ibansLusSurLesFactures) et les fiches des fournisseurs.
+ * Renvoie { file, fournisseurs, essais, nomsCourts, message } (`file` : une ligne par couple fournisseur/IBAN ; `fournisseurs` : les fiches { id, siren, nom } : celles sans IBAN sont aussi montrées).
  * Lève l'erreur de la couche d'accès (« reconnexion », « connexion », « reseau », « refus »…) : jamais une liste coupée présentée comme complète.
  */
 export async function lireFournisseurs() {
   await connexionPrete();
   const base = clientBase();
-  const [file, noms, essais, nomsCourts] = await Promise.all([
-    base.lire(VUE_A_VERIFIER, { colonnes: COLONNES_A_VERIFIER, tri: ['fournisseur_id', 'iban'] }),
+  const [facturesLues, noms, essais, nomsCourts] = await Promise.all([
+    base.lire(TABLE_FACTURES, { colonnes: COLONNES_FACTURES_FICHE.filter((c) => c !== 'etablissement_id'), tri: [{ col: 'created_at', asc: false }, 'id'] }),
     base.lire(TABLE_FOURNISSEURS, { colonnes: COLONNES_FOURNISSEUR, tri: ['id'] }),
     lireEssais(base), // A41 : jamais en échec (null = aucun fournisseur d'essai connu)
     attendreNomsCourts(base), // 062 : le dictionnaire des noms courts (lu en parallèle ; jamais d'exception ; vrais noms après un délai court)
   ]);
+  const file = { lignes: ibansLusSurLesFactures(facturesLues.lignes, noms.lignes), message: facturesLues.message };
   return {
     file: file.lignes,
     fournisseurs: noms.lignes,

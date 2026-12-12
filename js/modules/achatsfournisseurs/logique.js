@@ -4,7 +4,7 @@ import { STATUTS_FOURNISSEUR, STATUTS_EN_COURS, STATUTS_VUE_NEGOCIATIONS, LIBELL
 export { STATUTS_FOURNISSEUR, STATUTS_EN_COURS, STATUTS_VUE_NEGOCIATIONS, LIBELLES_STATUT, articlesAuxStatuts };
 import { ibanValide, normaliserIban } from '../achatsfactures/controles.js';
 import { moisAvant } from '../achatscommun/periode.js';
-
+import { ibansDuFournisseur } from '../achatscommun/fiche-fournisseur-logique.js';
 export { ibanValide, normaliserIban };
 
 // ------------------------------------------------------------------ outils de texte et de date
@@ -34,8 +34,26 @@ export const ibanLisible = (iban) => (normaliserIban(iban) ?? String(iban ?? '')
 const instant = (v) => { const t = v ? Date.parse(v) : NaN; return Number.isNaN(t) ? -Infinity : t; };
 const plusRecente = (a, b) => (instant(a) >= instant(b) ? a : b);
 
+/**
+ * 12/12/2026 : les IBAN lus sur les factures, calculés depuis la vue `factures` avec LA règle de la fiche (ibansDuFournisseur : factures non refusées, date de la facture) :
+ * une ligne par couple (fournisseur, IBAN), { fournisseur_id, siren, nom, iban, nb_factures, derniere_facture_le }. Plus aucune lecture de la file « à vérifier » (elle cachait les IBAN
+ * ayant une vérification active : un IBAN lu sur une facture reste toujours affiché).
+ */
+export function ibansLusSurLesFactures(factures, fournisseurs) {
+  const lignes = [];
+  for (const fo of fournisseurs ?? []) {
+    if (!fo.siren) continue;
+    const miennes = (factures ?? []).filter((f) => f.fournisseur_siren === fo.siren);
+    for (const i of ibansDuFournisseur(miennes)) {
+      const nb = miennes.filter((f) => f.statut !== 'refusee' && f.iban_normalise === i.iban).length;
+      lignes.push({ fournisseur_id: fo.id, siren: fo.siren, nom: fo.nom ?? null, iban: i.iban, nb_factures: nb, derniere_facture_le: i.vuLe, vu_seulement_sur_refusee: false, facture_a_confirmer: null });
+    }
+  }
+  return lignes;
+}
+
 // ------------------------------------------------------------------ une ligne par IBAN
-// Une « ligne » vient de la vue `fournisseurs_a_verifier` (le nom de la vue date d'avant le 12/12/2026 : on n'y lit plus que ce qui a été vu sur les factures) :
+// Une « ligne » vient de donnees.js (ibansLusSurLesFactures : calculée depuis la vue `factures`, comme la fiche) :
 // { fournisseur_id, siren, nom, iban, nb_factures, derniere_facture_le, vu_seulement_sur_refusee, facture_a_confirmer }.
 
 const cleCouple = (fournisseurId, iban) => `${fournisseurId}|${normaliserIban(iban) ?? iban}`;

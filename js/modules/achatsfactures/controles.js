@@ -283,7 +283,7 @@ export function ibanMasque(brut) {
 /** La phrase de l'unique alerte IBAN. */
 export const PHRASE_IBAN_DIFFERENT = 'IBAN différent de celui que ce fournisseur utilisait';
 export const PHRASE_IBAN_IDENTIQUE = 'Identique à celui des factures acceptées de ce fournisseur';
-export const PHRASE_IBAN_RIEN_A_COMPARER = 'Aucune facture acceptée de ce fournisseur : rien à comparer';
+export const PHRASE_IBAN_RIEN_A_COMPARER = 'Aucun IBAN sur ses factures acceptées : rien à comparer';
 /** `memeFournisseur` : les autres factures du même SIREN (null = lecture impossible). Sans lecture, sans SIRET, sans IBAN ou avec un IBAN masqué : gris, sans alerte. */
 export function controleIban(f, memeFournisseur = []) {
   const base = { id: 'iban', titre: 'IBAN' };
@@ -359,14 +359,18 @@ export function controlerFacture(f, memeFournisseur, lignes, identite = null, { 
 
 /** Phrase de synthèse en haut des vérifications. Ne dit jamais « facture sûre ». `decidee` : facture déjà acceptée ou refusée. */
 export function synthese(controles, decidee = false) {
-  const anomalies = controles.filter((c) => c.etat === 'anomalie').length;
-  const points = anomalies + controles.filter((c) => c.etat === 'alerte' || (c.aConfirmer && c.etat === 'indisponible')).length;
-  const grises = controles.filter((c) => c.etat === 'indisponible' && !c.aConfirmer).length;
+  // 12/12/2026 : l'avertissement d'IBAN (sansMotif) n'est PAS un point à vérifier : il est dit à part.
+  const aPart = controles.filter((c) => c.sansMotif && c.etat === 'alerte');
+  const comptes = controles.filter((c) => !(c.sansMotif && c.etat === 'alerte'));
+  const anomalies = comptes.filter((c) => c.etat === 'anomalie').length;
+  const points = anomalies + comptes.filter((c) => c.etat === 'alerte' || (c.aConfirmer && c.etat === 'indisponible')).length;
+  const grises = comptes.filter((c) => c.etat === 'indisponible' && !c.aConfirmer).length;
   const s = (n) => (n > 1 ? 's' : '');
-  if (points > 0) return `${points} point${s(points)} ${decidee ? `relevé${s(points)}` : 'à vérifier'}${anomalies > 0 ? ` (dont ${anomalies} anomalie${s(anomalies)})` : ''}`;
-  if (grises === controles.length) return 'Aucun contrôle possible : voir la facture';
-  if (grises > 0) return `Aucun point relevé ; ${grises} contrôle${s(grises)} non fait${s(grises)}`;
-  return 'Aucun point relevé';
+  const avert = aPart.length ? ` ; ${aPart.length} avertissement${s(aPart.length)} : ${aPart.map((c) => c.phrase).join(' ; ')}` : '';
+  if (points > 0) return `${points} point${s(points)} ${decidee ? `relevé${s(points)}` : 'à vérifier'}${anomalies > 0 ? ` (dont ${anomalies} anomalie${s(anomalies)})` : ''}${avert}`;
+  if (grises === comptes.length && !aPart.length) return 'Aucun contrôle possible : voir la facture';
+  if (grises > 0) return `Aucun point relevé ; ${grises} contrôle${s(grises)} non fait${s(grises)}${avert}`;
+  return `Aucun point relevé${avert}`;
 }
 
 /** Une fois la facture décidée (acceptée ou refusée), les conseils (« appeler le fournisseur », « réessayer ») n'ont plus de sens : ils sont retirés, le constat reste.
