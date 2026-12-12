@@ -17,10 +17,10 @@ import { gardeRangee, gardeMessage } from '../previsionnel/garde-bulletin.js';
 import { SQL } from './previsionnel-sql.js';
 
 /**
- * Le modèle d'IA des bulletins : PROPRE au module (on n'emprunte pas celui des factures). Valeur de départ, À FAIRE VALIDER PAR JÉROME (docs : « À décider par Jérôme ») : des montants de salaires
- * (sans nom ni matricule) partent chez l'hébergeur de ce modèle. Alternatives : un modèle hébergé en Union européenne, ou la lecture par le code seul (aucune clé réglée = aucun envoi).
+ * Le modèle d'IA des bulletins : VIDE PAR DÉFAUT. Vide = aucun montant de salaire n'est envoyé à l'IA (le client IA n'est jamais créé, même si la clé commune du module est présente : message « La lecture automatique n'est pas réglée. »).
+ * À renseigner SEULEMENT sur validation écrite de Jérôme (des montants de salaires, sans nom ni matricule, partiraient alors chez l'hébergeur du modèle).
  */
-export const MODELE_BULLETINS = 'deepseek/deepseek-v4.1-flash';
+export const MODELE_BULLETINS = '';
 export const MESSAGE_LECTURE_IMPOSSIBLE = 'Lecture impossible : dépose un PDF plus net ou saisis le montant.';
 export const MESSAGE_LECTURE_NON_REGLEE = 'La lecture automatique n\'est pas réglée.';
 export const MESSAGE_LECTURE_IA_IMPOSSIBLE = 'Lecture automatique impossible pour ce bulletin : saisis le montant.';

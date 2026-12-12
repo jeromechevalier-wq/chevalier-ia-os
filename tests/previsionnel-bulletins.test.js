@@ -5,7 +5,7 @@ import assert from 'node:assert/strict';
 import { pdf } from './_pdf-essai.js';
 import { lireBulletin, nombresDeRangee, moisDeBulletin, matriculeValide } from '../functions/src/previsionnel/bulletin.js';
 import { gardeRangee, gardeMessage, contientNumeroSecu, contientIban, contientDateComplete } from '../functions/src/previsionnel/garde-bulletin.js';
-import { lireBulletinPdf, lireMontants, creerContexteBulletins, essaiABlanc, ecrireCouts, nomSecretPrevisionnel, MESSAGE_LECTURE_IMPOSSIBLE, MODELE_BULLETINS } from '../functions/src/base/previsionnel-bulletins.js';
+import { lireBulletinPdf, lireMontants, creerContexteBulletins, essaiABlanc, ecrireCouts, nomSecretPrevisionnel, MESSAGE_LECTURE_IMPOSSIBLE, MESSAGE_LECTURE_NON_REGLEE, MODELE_BULLETINS } from '../functions/src/base/previsionnel-bulletins.js';
 
 const NOM_FICTIF = 'Nomfictif Prenomfictif';
 const DEPOT = { annee: 2026, mois: 10 };
@@ -180,6 +180,16 @@ describe('Bulletins : mois, matricule, mises en page (relecture du 12/12)', () =
     const lecture = lireBulletin([['PERIODE : OCTOBRE 2026', ...AMBIG]]);
     const r = await lireMontants(lecture, contexte(client), 'd', DEPOT);
     assert.equal(r.motif, 'ia_indisponible'); assert.equal(client.recus.length, 1); assert.equal(r.montants.brut, null);
+  });
+  test('10.4 modèle vide (état livré) + clé présente : aucun appel IA, motif « non réglée », message exact', async () => {
+    assert.equal(MODELE_BULLETINS, '');
+    const client = fauxClient('{"salaire_brut": 2500}');
+    let creations = 0;
+    const ctx = creerContexteBulletins({ lireSecret: async () => 'cle-essai', creerClient: () => { creations += 1; return client; }, espace: 'espace-essai' });
+    const r = await lireBulletinPdf(pdf({ rangees: AMBIGU }), ctx, 'd', DEPOT);
+    assert.equal(r.motif, 'ia_non_regle');
+    assert.equal(client.recus.length, 0); assert.equal(creations, 0); assert.equal(ctx.appels.length, 0);
+    assert.equal(MESSAGE_LECTURE_NON_REGLEE, 'La lecture automatique n\'est pas réglée.');
   });
   test('10.2 le message part avec un modèle propre au module, sans plugin ni pièce jointe', async () => {
     const client = fauxClient('{"salaire_brut": 2500}');
