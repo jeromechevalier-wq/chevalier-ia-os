@@ -13,17 +13,19 @@ import { emailDans } from '../securite/reglages-maison.js';
 import { construireTableau, MoisHorsPlage, moisValide, VUES } from './tresorerie-onglets.js';
 import { ECRITURES, DemandeInvalide, uuid, uuidOuNull, texteOuNull as texteBorneOuNull } from './tresorerie-ecritures.js';
 import { construirePrevision, SQL_PREVISION, SQL_PREVISION_SEMAINES, SQL_PREVISION_LIGNES, LIGNES_PREVISION_MAX } from './tresorerie-prevision.js';
+import { construireCourriel, enteteRubrique, libelleLigne, montantLigne, phrasesSolde, phraseDelegation } from './tresorerie-courriel-contenu.js';
 import { fabriquerClasseurTresorerie, TYPE_XLSX } from './tresorerie-excel.js';
 
 export const PREFIXE_TRESORERIE = 'tresorerie_';
 // La liste fermée, écrite nom par nom (un test la compare aux lectures et aux écritures).
-export const ACTIONS_LECTURE_TRESORERIE = Object.freeze(['tresorerie_lire_tableau', 'tresorerie_lire_fenetre', 'tresorerie_lire_historique', 'tresorerie_lire_retirees', 'tresorerie_chercher_doublon', 'tresorerie_lire_societes', 'tresorerie_lire_repetitions', 'tresorerie_lire_prevision', 'tresorerie_exporter_excel', 'tresorerie_lire_copie']);
+export const ACTIONS_LECTURE_TRESORERIE = Object.freeze(['tresorerie_lire_tableau', 'tresorerie_lire_fenetre', 'tresorerie_lire_historique', 'tresorerie_lire_retirees', 'tresorerie_chercher_doublon', 'tresorerie_lire_societes', 'tresorerie_lire_repetitions', 'tresorerie_lire_prevision', 'tresorerie_exporter_excel', 'tresorerie_lire_copie', 'tresorerie_lire_courriel', 'tresorerie_apercu_courriel']);
 export const ACTIONS_TRESORERIE = Object.freeze([
   'tresorerie_lire_tableau', 'tresorerie_lire_fenetre', 'tresorerie_lire_historique', 'tresorerie_lire_retirees', 'tresorerie_chercher_doublon', 'tresorerie_lire_societes', 'tresorerie_lire_repetitions', 'tresorerie_lire_prevision',
   'tresorerie_regler', 'tresorerie_remettre_a_payer', 'tresorerie_changer_date', 'tresorerie_decouper', 'tresorerie_redecouper_reste', 'tresorerie_marquer_urgent', 'tresorerie_corriger_ligne',
   'tresorerie_delegation', 'tresorerie_delegation_payee', 'tresorerie_retirer_ligne', 'tresorerie_remettre_ligne', 'tresorerie_defaire', 'tresorerie_ajouter_ligne',
   'tresorerie_creer_societe', 'tresorerie_modifier_societe', 'tresorerie_fusionner_societes', 'tresorerie_creer_repetition', 'tresorerie_modifier_repetition', 'tresorerie_arreter_repetition',
   'tresorerie_saisir_solde', 'tresorerie_exporter_excel', 'tresorerie_lire_copie',
+  'tresorerie_lire_courriel', 'tresorerie_apercu_courriel',
 ]);
 /** PR 8 : les causes d'échec d'une copie de nuit (liste FERMÉE, la même que la contrainte de la base, migration 085) ; l'écran écrit lui-même la phrase de chaque code. Jamais un texte libre. */
 export const CODES_ECHEC_COPIE = Object.freeze(['acces_refuse', 'dossier_introuvable', 'espace_plein', 'connexion', 'fichier_refuse', 'autre']);
@@ -317,6 +319,38 @@ const LECTURES = Object.freeze({
     lire: async (cx) => (await cx.interroger(SQL_COPIE)).rows[0] ?? null,
     construire: (ligne) => ({ ok: true, ...copieDeLigne(ligne) }),
   },
+  // L'e-mail du lundi (PR 9) : l'état des réglages (jamais une adresse ni un secret) et l'aperçu du contenu tel qu'il partirait maintenant (mêmes chiffres, rien n'est envoyé). Lecture seule, même contrôle de la personne.
+  tresorerie_lire_courriel: {
+    cles: [],
+    valider: () => ({}),
+    lire: async () => ({}),   // rien à lire dans la base : l'état vient de la fiche et du secret, lus APRÈS la transaction (executer), jamais dans une connexion tenue
+    horsBase: true,
+    construire(etat) {
+      if (!etat) throw refus(500, 'erreur_base');
+      return { ok: true, destinataires: etat.destinataires, copie: etat.copie, refusees: etat.refusees, jour: etat.jour, heure: etat.heure, envoi_branche: etat.envoi_branche === true };
+    },
+  },
+  tresorerie_apercu_courriel: {
+    cles: [],
+    valider: () => ({}),
+    repeatableRead: true,
+    lire: (cx) => lireDonneesExcel(cx),
+    construire(lu, _p, ctx = {}) {
+      if (typeof lu.aujourdhui !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(lu.aujourdhui)) throw refus(500, 'erreur_base');
+      if (lu.rows.length > LIGNES_MAX || lu.lignes.length > LIGNES_PREVISION_MAX) throw refus(500, 'trop_de_lignes');
+      try {
+        const prevision = construirePrevision({ aujourdhui: lu.aujourdhui, resume: lu.resume, semaines: lu.semaines, lignes: lu.lignes }, enCentimes);
+        const c = construireCourriel({ lignes: lu.rows.map(ligneBrute), prevision, aujourdhui: lu.aujourdhui, lien: ctx.lienApp ?? '' });
+        // Les phrases sont écrites ICI, une seule fois (comme l'e-mail) : l'écran ne fait que les montrer.
+        return {
+          ok: true, objet: c.objet, aujourdhui: c.aujourdhui,
+          rubriques: c.rubriques.map((r) => ({ id: r.id, entete: enteteRubrique(r), vide: r.vide, nb: r.nb, lignes: r.lignes.map((l) => ({ libelle: libelleLigne(l, r.id), montant: montantLigne(l.montant), montant_absent: l.montant === null })) })),
+          delegation: c.delegation.nb > 0 ? phraseDelegation(c.delegation) : null,
+          solde: { saisi: c.solde.saisi, phrases: phrasesSolde(c.solde) },
+        };
+      } catch { throw refus(500, 'erreur_base'); }
+    },
+  },
   tresorerie_lire_tableau: {
     cles: ['mois', 'vue'],
     valider(d) {
@@ -409,7 +443,7 @@ const LECTURES = Object.freeze({
  *  - maintenant, journal(evenement) : { evenement, action, statut, code, dureeMs } seulement.
  * Rend `{ executer(appelant, demande), actions, prefixe, ecranSeulement: true }` ; `appelant` = { voie, email } reçu de la porte (jamais lu dans le corps).
  */
-export function creerServiceTresorerie({ lireConfiguration, ouvrirConnexion, comptesTresorerie, comptesTitulaires, maintenant = Date.now, journal = () => {} }) {
+export function creerServiceTresorerie({ lireConfiguration, ouvrirConnexion, comptesTresorerie, comptesTitulaires, lireEtatCourriel = null, adresseApp = () => '', maintenant = Date.now, journal = () => {} }) {
   const acces = creerAccesBase({ ouvrirConnexion, maintenant });
 
   async function executer(appelant, demande) {
@@ -449,9 +483,12 @@ export function creerServiceTresorerie({ lireConfiguration, ouvrirConnexion, com
     } catch (e) {
       refuser(traduireErreurTresorerie(e));
     }
+    if (!ecriture && LECTURES[action].horsBase === true) {
+      try { lu = typeof lireEtatCourriel === 'function' ? await lireEtatCourriel(config) : { destinataires: 0, copie: 0, refusees: 0, jour: 1, heure: 7, envoi_branche: false }; } catch { refuser(refus(500, 'erreur_base')); }
+    }
     let reponse;
     try {
-      reponse = ecriture ? { ok: true, ...lu } : LECTURES[action].construire(lu, params, { journalerErreur: (nom) => journal({ evenement: 'tresorerie_fabrication', action, statut: 'erreur', code: String(nom ?? 'Error').slice(0, 40) }) });
+      reponse = ecriture ? { ok: true, ...lu } : LECTURES[action].construire(lu, params, { lienApp: adresseApp(), journalerErreur: (nom) => journal({ evenement: 'tresorerie_fabrication', action, statut: 'erreur', code: String(nom ?? 'Error').slice(0, 40) }) });
     } catch (e) {
       refuser(e instanceof MoisHorsPlage ? refus(400, 'demande_invalide') : e instanceof ErreurPorte ? e : refus(500, 'erreur_base'));
     }

@@ -1,6 +1,6 @@
 // Code partagé des modules Achats (PR A41, 29/11/2026) : les fournisseurs d'essai (case de la fiche fournisseur, colonne fournisseurs.essai de la migration 027).
-// Un fournisseur d'essai est FICTIF (scripts/facture-essai.js) : son SIRET n'est pas dans l'annuaire officiel. Le contrôle SIRET de ses factures dit alors
-// « Fournisseur de test : annuaire non consulté » (vert), et l'étiquette [TEST] reste visible partout où il apparaît (fiche, listes, factures).
+// Un fournisseur d'essai est FICTIF (scripts/facture-essai.js) : son SIRET n'est pas dans l'annuaire officiel (depuis le 12/12/2026 le contrôle SIRET ne consulte plus l'annuaire : il
+// ne change plus pour lui). L'étiquette [TEST] reste visible partout où il apparaît (fiche, listes, factures).
 // A64 (30/11/2026, décision du titulaire) : un seul mot à l'écran, « test » ; ses factures sont des factures de test (vue v_factures_test, migration 036).
 // SEUL le titulaire coche la case : ce fichier ne fait que MONTRER la case à son compte (comptes_jerome_seul) ; la vraie barrière est au serveur (functions/src/base/achats-base.js)
 // et dans la base (027 : écran seulement). Aucun réseau ici : la connexion à la base est donnée par l'appelant.

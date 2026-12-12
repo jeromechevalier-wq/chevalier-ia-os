@@ -9,7 +9,7 @@ export const EN_TETE = [
 
 export const EXPLICATIONS = {
   totaux: { quoi: 'HT + TVA = TTC (tolérance 0,02 €).', rouge: 'écart.' },
-  siret: { quoi: 'Annuaire officiel : existence, activité, dénomination.', orange: 'SIREN seul, ou dénomination différente ou non comparée.', rouge: 'numéro absent, invalide ou inconnu ; entreprise fermée.' },
+  siret: { quoi: 'Numéro lu sur la facture : présent et valide (aucune recherche dans l’annuaire).', orange: 'SIREN seul, ou numéro relu sur l’image.', rouge: 'numéro absent ou invalide.' },
   destinataire: { quoi: 'SIRET ou SIREN ; à défaut, nom et adresse.', orange: 'pas de numéro, nom ou adresse concordant.', rouge: 'autre numéro, ou nom et adresse différents.' },
   doublon: { quoi: 'Même fournisseur et même n° ; sans n°, même TTC et même date.', orange: 'doublon possible.', rouge: 'n° déjà accepté.' },
   iban: { quoi: 'Comparaison avec l’IBAN des factures déjà acceptées de ce fournisseur (information, jamais bloquant).', orange: 'IBAN différent de celui que ce fournisseur utilisait.' },

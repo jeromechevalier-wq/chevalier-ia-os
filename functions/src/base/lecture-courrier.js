@@ -74,7 +74,7 @@ export const BUDGET_ROUTINE_MS = 120_000;
 /**
  * Délais des appels à l'IA pour UNE facture : `principal` puis `secours`, ou `seul` (PDF scanné).
  * Routine (arrière-plan) : mesure du 07/12/2026, le modèle principal dépasse 60 s sur 8 fichiers sur 15, d'où 120 s ; le secours doit pouvoir écrire environ 16 000 jetons (127 lignes), d'où 200 s
- * (300 s quand il est seul). Plus aucun scan n'est démarré après 120 s : 120 + 10 + 20 + 120 + 200 = 470 s, soit 70 s de marge sous les 540 s de la fonction. Les valeurs au-delà de 60 s ne sont PAS mesurées.
+ * (300 s quand il est seul). Plus aucun scan n'est démarré après 120 s : 120 + 10 + 20 + 120 + 200 = 470 s, soit 70 s de marge sous les 540 s de la fonction, SANS compter l'annuaire (jusqu'à 21 s, encore appelé pour information) : marge réelle 49 s. Les valeurs au-delà de 60 s ne sont PAS mesurées.
  * Écran (lancement juste après « Valider » d'un courrier) : inchangé, la requête dure 120 s au plus.
  */
 export const DELAIS_IA_ROUTINE = Object.freeze({ controle: 10_000, principal: 120_000, secours: 200_000, seul: 300_000 });
@@ -368,9 +368,9 @@ export function creerServiceLecture({
   }
 
   /**
-   * L'annuaire officiel (le contrôle « SIRET du fournisseur » le lit dans `extraction.annuaire`) : après la lecture, hors de toute transaction, une fois par numéro. La routine laisse les délais de l'annuaire
+   * L'annuaire officiel, rangé dans `extraction.annuaire` (depuis le 12/12/2026 plus aucun contrôle ne le lit : il ne bloque plus l'acceptation ; gardé pour information) : après la lecture, hors de toute transaction, une fois par numéro. La routine laisse les délais de l'annuaire
    * (10 s, deux essais) ; l'action de l'écran, tenue par les 120 s de la porte, n'en fait qu'un de 4 s. Après un premier échec, les autres numéros du PDF ne sont pas appelés (borne le temps).
-   * Une panne se range « non disponible » (contrôle « non contrôlé ») : elle ne bloque rien et n'use aucun essai.
+   * Une panne se range « non disponible » : elle ne bloque rien et n'use aucun essai.
    */
   async function ajouterAnnuaire(lu, declencheur) {
     if (!lu.ok || typeof chercherEntreprise !== 'function') return;

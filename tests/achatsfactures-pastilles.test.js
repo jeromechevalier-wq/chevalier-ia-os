@@ -43,13 +43,14 @@ describe('niveau de la pastille', () => {
   })
 })
 
-describe('6. SIRET : annuaire indisponible', () => {
-  test('6 : pastille orange (danger non rouge), jamais verte, avec « Non contrôlé »', () => {
+describe('6. SIRET : annuaire indisponible (12/12/2026 : ne bloque plus)', () => {
+  test('6 : annuaire indisponible ou non interrogé = contrôle vert, rien à confirmer, pastille jamais orange à cause de lui', () => {
     const x = { fournisseur: { nom: 'Point Q', siret: '50000000500008', siren: null, adresse: null }, annuaire: { interroge: false } }
     const siret = controleSiret(x)
-    expect(siret.etat).toBe('indisponible'); expect(siret.aConfirmer).toBe(true)
+    expect(siret.etat).toBe('ok'); expect(siret.aConfirmer).toBe(undefined)
+    expect(controleSiret({ ...x, annuaire: { interroge: true, disponible: false } }).etat).toBe('ok')
     const p = niveauPastille([...six().slice(1), siret], AV)
-    expect(p.niveau).toBe('danger'); expect(p.rouge).toBe(false); expect(p.texte).toContain('Non contrôlé')
+    expect(p.niveau).toBe('ok'); expect(p.texte).not.toContain('Non contrôlé')
   })
 })
 

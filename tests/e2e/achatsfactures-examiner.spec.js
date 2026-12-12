@@ -390,8 +390,11 @@ test('A1-13 E4 refuser un doublon : motif proposé ; si le serveur refuse, la fe
   expect(Object.keys(corps.at(-1)).sort()).toEqual(['decision', 'facture_id', 'motif']);
 });
 
+/** a2 avec un numéro relu sur l'image de la facture : seule alerte « orange » qui reste côté SIRET depuis que l'annuaire n'est plus consulté (12/12/2026). */
+const A2_RELU_SUR_IMAGE = () => ({ ...listeComplete().find((f) => f.id === 'a2').extraction, avertissements: ['identite_completee_par_image'] });
+
 test('E5 accepter malgré une alerte : le bouton attend un motif d\'au moins 3 caractères, qui part avec les alertes', async ({ page }) => {
-  await ouvrirExaminer(page, 'a2'); // nom du SIRET différent : alerte orange
+  await ouvrirExaminer(page, 'a2', { remplacements: { a2: { extraction: A2_RELU_SUR_IMAGE() } } }); // numéro relu sur l'image : alerte orange (12/12/2026 : l'annuaire n'en donne plus)
   await versVerifications(page);
   const decision = bloc(page, 'decision');
   await expect(decision.locator('[data-role="alertes-decision"]')).toBeVisible();
@@ -598,7 +601,7 @@ test('E10 le séparateur se déplace au clavier et reste borné (ordinateur) @sa
 });
 
 test('T2 facture acceptée (essai réel du 28/11/2026) : « Nos contrôles » ne dit plus « avant d\'accepter », les états restent', async ({ page }, info) => {
-  await ouvrirExaminer(page, 'a2'); // alerte orange : il faut un motif pour accepter
+  await ouvrirExaminer(page, 'a2', { remplacements: { a2: { extraction: A2_RELU_SUR_IMAGE() } } }); // alerte orange (numéro relu sur l'image) : il faut un motif pour accepter
   await versVerifications(page);
   const controles = bloc(page, 'controles');
   await expect(controles.locator('[data-role="synthese"]')).toContainText('à vérifier');
@@ -608,7 +611,7 @@ test('T2 facture acceptée (essai réel du 28/11/2026) : « Nos contrôles » ne
   await decision.locator('[data-action="accepter"]').click();
   await expect(page.locator('[data-role="statut"]')).toHaveText('Acceptée');
   await expect(controles.locator('[data-role="synthese"]')).toContainText('relevé');
-  await expect(controles).not.toContainText('à vérifier');
+  await expect(controles.locator('[data-role="synthese"]')).not.toContainText('à vérifier'); // la synthèse seulement : la phrase du SIRET relu sur l'image contient « à vérifier »
   expect(await controles.locator('[data-controle]').evaluateAll((l) => l.map((e) => e.dataset.etat ?? ''))).toEqual(etatsAvant);
   await controles.scrollIntoViewIfNeeded();
   await capturer(page, info, 'T2-acceptee-sans-avant-accepter');
@@ -1475,6 +1478,17 @@ test('2 extraction réduite : la facture s’ouvre depuis la liste puis par son 
   await page.reload(); // l'adresse examiner/<id> ouverte directement
   await expect(page.locator('[data-role="examiner"] [data-etat="chargement"]')).toHaveCount(0);
   await expect(page.getByText('Destinataire non lu').first()).toBeAttached();
+});
+
+test('S1 12/12/2026 : annuaire officiel indisponible ou muet : le SIRET du fournisseur n’est ni « non contrôlé » ni à confirmer, il reste vert', async ({ page }, info) => {
+  await ecrireDocument('reglages_maison/identite', { raison_sociale: 'Entreprise Exemple', siren: '987654324', adresse_ligne1: '', adresse_ligne2: '', code_postal: '', ville: '', ligne_journal: 'ligneAdmin0000001' });
+  await ouvrirExaminer(page, 'a1', { remplacements: { a1: { extraction: { ...REDUITE, annuaire: { interroge: true, disponible: false } } } } });
+  await versVerifications(page);
+  const siret = bloc(page, 'controles').locator('li[data-controle="siret"]');
+  await expect(siret).toHaveAttribute('data-etat', 'ok');
+  await expect(siret).toContainText(`SIRET lu : ${SIRET_PP}`);
+  await expect(bloc(page, 'controles')).not.toContainText('annuaire indisponible');
+  await bloc(page, 'controles').screenshot({ path: `${DOSSIER}S1-siret-sans-annuaire-${info.project.name}.png` });
 });
 
 test('3 une erreur au dessin affiche un message avec « Réessayer », puis la facture revient', async ({ page }) => {
