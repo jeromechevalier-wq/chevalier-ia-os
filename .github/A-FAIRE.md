@@ -15,6 +15,7 @@ Mise à jour : **09/11/2026, nuit « GO NUIT »** (PR 562 à 567) ; avant : **08
 
 ## Connexion sans compte Google (Microsoft, lien par e-mail), livrée ÉTEINTE le 11/12/2026
 - **Avant d'allumer (décision de Jérôme)** : risque principal = un tiers crée un compte non vérifié sur l'adresse d'un membre, déclenche lui-même l'e-mail de vérification et entre si le membre clique (vaut aussi avec Microsoft seul). Parade proposée, pas écrite : fonction bloquante « avant création » (Identity Platform, par projet) refusant tout compte non Google à adresse non vérifiée, à confirmer par un essai réel. Détail : `docs/connexion-sans-google.md`.
+- **Verrou « avant création » écrit, PAS installé (11/12/2026, `outils/verrou-creation-compte/`, `firebase.verrou.json`)** : à installer à la main par projet (commande et retour arrière dans `docs/connexion-sans-google.md`, section « Le verrou avant création »). Absent chez les clients tant qu'il n'est pas déployé sur leur projet. Reste : essai sur un vrai projet, comptes déjà créés à lister, changement d'adresse d'un compte existant (parade à décider par Jérôme), énumération des adresses à activer.
 - **Absent chez les clients : interrupteur** (`reglages_maison/public` illisible sur la plateforme ; le serveur des clients n'accepte que Google). Le message d'adresse invalide de `functions-plateforme/src/espace.js` dit encore « adresse Google » : à neutraliser avec l'interrupteur des clients.
 
 ## Base : restes de la PR 1067 (M16 1b, correction des lignes, notés le 10/12/2026)
