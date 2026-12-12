@@ -12,9 +12,7 @@
 //    identite_destinataire (29/11/2026, PR A41, facultatif) : { nom, siret?, siren?, noms?, adresse_mots? } de l'entreprise qui REÇOIT les factures d'achat de cette maison
 //    (contrôle « Destinataire » des Achats : js/modules/achatscommun/identite-espace.js la range et la vérifie). Écrit par le SDK d'administration seulement, JAMAIS dans le dépôt.
 //    ABSENT = destinataire « non vérifié » (comme avant).
-//    achats_mise_en_service (11/12/2026, facultatif) : « AAAA-MM-JJ », jour de mise en service des Achats de cette maison. Un IBAN lu sur une facture ARRIVÉE chez nous
-//    avant ce jour (et datée d'avant) est « IBAN connu par l'historique » (js/modules/achatscommun/ibans-faux.js). Écrit par le SDK d'administration seulement
-//    (les règles Firestore n'ouvrent aucune écriture de `ecran` au navigateur). ABSENT = aucun IBAN connu par l'historique (comme avant).
+//    achats_mise_en_service (11/12/2026) : champ retiré de la lecture le 12/12/2026 (l'IBAN n'est plus qu'une information) ; s'il existe encore dans une fiche, il est ignoré.
 //    configuration_crm (26/11/2026) : 'neutre' = la maison d'un client (étapes, phases, réglages et membres neutres, comme un espace de la plateforme) ;
 //    champ ABSENT ou toute autre valeur = la configuration de Jérôme (sa maison n'a pas ce champ : rien ne change chez lui).
 //  - reglages_maison/identite (30/11/2026, A7) : identité légale PRIVÉE de l'espace (raison_sociale, siren, adresse_ligne1, adresse_ligne2, code_postal, ville, ligne_journal),
@@ -34,7 +32,6 @@ let besoinsBrut; // valeur brute du champ `besoins` de `ecran` (undefined = cham
 let modulesBrut; // valeur brute du champ `modules` de `ecran` (undefined = champ absent) : rangée et vérifiée par js/os/maison-modules.js
 let identiteBrut; // valeur brute du champ `identite_destinataire` de `ecran` (undefined = champ absent) : rangée et vérifiée par js/modules/achatscommun/identite-espace.js
 let masquesBrut; // valeur brute du champ `modules_masques` de `ecran` (undefined = champ absent)
-let miseEnServiceBrut; // valeur brute du champ `achats_mise_en_service` de `ecran` (undefined = champ absent) : jugée par jourMiseEnService (achatsfactures/controles.js)
 let sourceDevisBrut; // valeur brute du champ `source_devis` de `ecran` (undefined = champ absent ou null) : jugée par devisSurSql (js/os/maison-modules.js)
 
 /** Range en mémoire le document `ecran` (données lues dans Firestore). Les entrées mal formées sont ignorées. */
@@ -52,7 +49,6 @@ export function remplirComptesMaison(ecran) {
   besoinsBrut = Array.isArray(ecran?.besoins) ? ecran.besoins.map(copieFiche) : ecran?.besoins ?? undefined;
   identiteBrut = copieFiche(ecran?.identite_destinataire ?? undefined);
   sourceDevisBrut = copieFiche(ecran?.source_devis ?? undefined);
-  miseEnServiceBrut = typeof ecran?.achats_mise_en_service === 'string' ? ecran.achats_mise_en_service : undefined;
 }
 
 const copieFiche = (b) => (b && typeof b === 'object' && !Array.isArray(b) ? { ...b } : b);
@@ -69,7 +65,6 @@ export function viderComptesMaison() {
   besoinsBrut = undefined;
   identiteBrut = undefined;
   sourceDevisBrut = undefined;
-  miseEnServiceBrut = undefined;
 }
 
 /** Valeur brute du champ `besoins` de `ecran` (copie ; undefined = champ absent ou null). Lue par js/os/maison-village.js. */
@@ -86,9 +81,6 @@ export const modulesMasquesEcranBrut = () => (Array.isArray(masquesBrut) ? [...m
 
 /** Valeur brute du champ `source_devis` de `ecran` (undefined = champ absent ou null). Jugée par devisSurSql (js/os/maison-modules.js). */
 export const sourceDevisEcranBrut = () => copieFiche(sourceDevisBrut);
-
-/** Valeur brute du champ `achats_mise_en_service` de `ecran` (undefined = champ absent ou pas un texte). Lue par js/modules/achatscommun/ibans-faux.js. */
-export const miseEnServiceEcranBrut = () => miseEnServiceBrut;
 
 /** Vrai si `ecran` demande la configuration neutre (configuration_crm: 'neutre'). Champ absent ou autre valeur : faux (configuration de Jérôme, inchangée). */
 export const configurationNeutre = () => configurationCrm === 'neutre';

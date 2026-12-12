@@ -1,13 +1,10 @@
-// Module Achats « Fournisseurs » : règles pures (aucun réseau, aucun écran). Refonte PR A15-2 (29/11/2026) : UNE ligne par fournisseur, l'état de chacun de ses IBAN
-// calculé par LA fonction commune `etatIban` (js/modules/achatsfactures/controles.js), avec les mots du lexique IBAN de docs/consignes-ui.md.
-// « IBAN vérifié » ne veut JAMAIS dire « fournisseur sûr » : une vérification dit seulement qu'une personne a vérifié cet IBAN pour ce fournisseur.
+// Module Achats « Fournisseurs » : règles pures (aucun réseau, aucun écran). UNE ligne par fournisseur. 12/12/2026 : l'IBAN n'est plus qu'une INFORMATION lue sur les factures
+// (plus d'état, de vérification, de saisie ni d'IBAN « faux » : les virements ne se font pas avec notre outil) ; la seule alerte IBAN est celle d'une facture (achatsfactures/controles.js).
 import { STATUTS_FOURNISSEUR, STATUTS_EN_COURS, STATUTS_VUE_NEGOCIATIONS, LIBELLES_STATUT, articlesAuxStatuts } from '../achatscommun/statuts-fournisseurs.js';
 export { STATUTS_FOURNISSEUR, STATUTS_EN_COURS, STATUTS_VUE_NEGOCIATIONS, LIBELLES_STATUT, articlesAuxStatuts };
-import { ETATS_IBAN, etatIban, ibanValide, normaliserIban } from '../achatsfactures/controles.js';
-import { aVerifier, cibleIban, nomVerifieAilleurs } from '../achatscommun/gestes-iban.js';
+import { ibanValide, normaliserIban } from '../achatsfactures/controles.js';
 import { moisAvant } from '../achatscommun/periode.js';
-import { etatAvecBase, etatBaseConnu } from '../achatscommun/ibans-saisis.js';
-
+import { ibansDuFournisseur } from '../achatscommun/fiche-fournisseur-logique.js';
 export { ibanValide, normaliserIban };
 
 // ------------------------------------------------------------------ outils de texte et de date
@@ -34,100 +31,61 @@ export const dateJourFichier = (quand = new Date()) => {
 /** IBAN affiché par groupes de 4 (lecture facile au téléphone). */
 export const ibanLisible = (iban) => (normaliserIban(iban) ?? String(iban ?? '')).replace(/(.{4})/g, '$1 ').trim();
 
-// ------------------------------------------------------------------ les états (mots du lexique)
-
-/** Les états, du plus risqué au moins risqué : c'est l'ordre du tri et celui qui choisit la pastille d'un fournisseur (son IBAN le plus à risque).
- *  11/12/2026 : « IBAN masqué (prélèvement) » et « IBAN connu par l'historique » (sans alerte), entre « Ancien IBAN » et « IBAN vérifié ». */
-export const ETATS_FOURNISSEUR = Object.freeze(['faux', 'suspect', 'a_verifier', 'ancien', 'masque', 'connu', 'verifie']);
-export const LIBELLE_ETAT_FOURNISSEUR = Object.freeze(Object.fromEntries(ETATS_FOURNISSEUR.map((e) => [e, ETATS_IBAN[e].mot])));
-const RANG = Object.fromEntries(ETATS_FOURNISSEUR.map((e, i) => [e, i]));
-export const rangEtat = (e) => RANG[e] ?? ETATS_FOURNISSEUR.length;
-
 const instant = (v) => { const t = v ? Date.parse(v) : NaN; return Number.isNaN(t) ? -Infinity : t; };
 const plusRecente = (a, b) => (instant(a) >= instant(b) ? a : b);
 
+/**
+ * 12/12/2026 : les IBAN lus sur les factures, calculés depuis la vue `factures` avec LA règle de la fiche (ibansDuFournisseur : factures non refusées, date de la facture) :
+ * une ligne par couple (fournisseur, IBAN), { fournisseur_id, siren, nom, iban, nb_factures, derniere_facture_le }. Plus aucune lecture de la file « à vérifier » (elle cachait les IBAN
+ * ayant une vérification active : un IBAN lu sur une facture reste toujours affiché).
+ */
+export function ibansLusSurLesFactures(factures, fournisseurs) {
+  const lignes = [];
+  for (const fo of fournisseurs ?? []) {
+    if (!fo.siren) continue;
+    const miennes = (factures ?? []).filter((f) => f.fournisseur_siren === fo.siren);
+    for (const i of ibansDuFournisseur(miennes)) {
+      const nb = miennes.filter((f) => f.statut !== 'refusee' && f.iban_normalise === i.iban).length;
+      lignes.push({ fournisseur_id: fo.id, siren: fo.siren, nom: fo.nom ?? null, iban: i.iban, nb_factures: nb, derniere_facture_le: i.vuLe, vu_seulement_sur_refusee: false, facture_a_confirmer: null });
+    }
+  }
+  return lignes;
+}
+
 // ------------------------------------------------------------------ une ligne par IBAN
-// Une « ligne à vérifier » vient de la vue `fournisseurs_a_verifier` : { fournisseur_id, siren, nom, iban, nb_factures, derniere_facture_le, a_une_facture_acceptee,
-//   vu_seulement_sur_refusee, facture_a_confirmer, revoque_le, motif_revocation, confirme_pour_autre_siren, vu_chez_autre_siren }.
-// Une « vérification » vient de la table `ibans_confirmes` (avec le nom du fournisseur) ; une « déclaration » de la table `ibans_faux` (019 ; avec le nom).
+// Une « ligne » vient de donnees.js (ibansLusSurLesFactures : calculée depuis la vue `factures`, comme la fiche) :
+// { fournisseur_id, siren, nom, iban, nb_factures, derniere_facture_le, vu_seulement_sur_refusee, facture_a_confirmer }.
 
 const cleCouple = (fournisseurId, iban) => `${fournisseurId}|${normaliserIban(iban) ?? iban}`;
 
 /**
- * Une ligne par couple (fournisseur, IBAN), vu sur une facture (vue), vérifié un jour (vérifications) ou déclaré faux (déclarations).
- * Ligne : { cle, fournisseurId, nom, siren, iban, etat, code, raison, nbFactures (null si l'IBAN n'est connu que par une vérification ou une déclaration),
- *           derniere (dernière facture), vuLe (le plus récent : facture, vérification ou déclaration), verifieLe (vérification active), factureId, verificationId }.
- * `verifications` : TOUTES les vérifications lues (celles des autres fournisseurs servent à dire « vérifié pour un autre fournisseur »). `faux` : les IBAN déclarés faux.
- * A78 (037) : `surRefusee` (la vue dit `vu_seulement_sur_refusee` et aucune facture à vérifier n'existe pour ce couple), `fauxAilleurs` (en plus, déclaré faux pour un
- * AUTRE SIREN) et `nomAilleurs` (le nom du fournisseur pour qui il est déjà vérifié, ou null) : la fenêtre en tire ses avertissements.
- * `historique` (11/12/2026) : l'historique de l'espace (achatscommun/ibans-faux.js) ; null = pas de mise en service réglée ou lecture impossible (comme avant).
+ * Une ligne par couple (fournisseur, IBAN) lu sur les factures.
+ * Ligne : { cle, fournisseurId, nom, siren, iban, nbFactures, derniere (dernière facture), vuLe, factureId, refusee (lu seulement sur une facture refusée : pas montré) }.
  */
-export function lignesIban(file, verifications, faux = [], saisis = [], historique = null) {
+export function lignesIban(file) {
   const couples = new Map();
-  const ajouter = (fournisseurId, siren, nom, iban) => {
-    const k = cleCouple(fournisseurId, iban);
-    if (!couples.has(k)) couples.set(k, { cle: k, fournisseurId, siren, nom: nom ?? null, iban: normaliserIban(iban) ?? iban, nbFactures: null, derniere: null, vuLe: null, factureId: null, vuAilleurs: false, saisi: false, saisies: [], refusee: false });
-    const c = couples.get(k);
-    if (!c.nom && nom) c.nom = nom;
-    return c;
-  };
   for (const l of file ?? []) {
-    const c = ajouter(l.fournisseur_id, l.siren, l.nom, l.iban);
+    const k = cleCouple(l.fournisseur_id, l.iban);
+    if (!couples.has(k)) couples.set(k, { cle: k, fournisseurId: l.fournisseur_id, siren: l.siren, nom: l.nom ?? null, iban: normaliserIban(l.iban) ?? l.iban, nbFactures: null, derniere: null, vuLe: null, factureId: null, refusee: false });
+    const c = couples.get(k);
+    if (!c.nom && l.nom) c.nom = l.nom;
     c.nbFactures = (c.nbFactures ?? 0) + (Number(l.nb_factures) || 0);
     c.derniere = plusRecente(c.derniere, l.derniere_facture_le);
     c.vuLe = plusRecente(c.vuLe, l.derniere_facture_le);
     if (!c.factureId && l.facture_a_confirmer) c.factureId = l.facture_a_confirmer;
-    if (l.vu_chez_autre_siren) c.vuAilleurs = true;
-    if (l.vu_seulement_sur_refusee === true) c.refusee = true; // A78
+    if (l.vu_seulement_sur_refusee === true) c.refusee = true;
   }
-  for (const v of verifications ?? []) {
-    const c = ajouter(v.fournisseur_id, v.siren, v.nom, v.iban);
-    c.vuLe = plusRecente(c.vuLe, v.confirme_le);
-  }
-  for (const d of faux ?? []) {
-    const c = ajouter(d.fournisseur_id, d.siren, d.nom, d.iban);
-    c.vuLe = plusRecente(c.vuLe, d.declare_le);
-  }
-  // A48 (028) : les IBAN saisis à la main (RIB reçu à part, ou donnés à la création du fournisseur) : même état qu'un IBAN lu, jamais vérifiés d'office.
-  for (const x of saisis ?? []) {
-    const c = ajouter(x.fournisseur_id, x.siren, x.nom, x.iban);
-    c.vuLe = plusRecente(c.vuLe, x.saisi_le);
-    c.saisi = true;
-    c.saisies.push(x);
-  }
-  // Relecture Fable PR 831 : un IBAN seulement saisi (aucune facture de ce fournisseur ne le porte) est « vu ailleurs » s'il est lu sur une facture
-  // d'un AUTRE SIREN (les autres lignes de la file), comme un IBAN lu : il devient « suspect ».
-  const sirensParIban = new Map();
-  for (const l of file ?? []) {
-    const i = normaliserIban(l.iban) ?? l.iban;
-    if (!sirensParIban.has(i)) sirensParIban.set(i, new Set());
-    sirensParIban.get(i).add(l.siren);
-  }
-  for (const c of couples.values()) {
-    // A71 (033) : si la base a écrit l'état de cet IBAN saisi (vue v_ibans_saisis_etat), on ne le recalcule pas : on prend le sien (etatAvecBase).
-    if (c.saisi && c.nbFactures === null && !etatBaseConnu(c.saisies) && [...(sirensParIban.get(c.iban) ?? [])].some((s) => s && s !== c.siren)) c.vuAilleurs = true;
-  }
-  return [...couples.values()].map(({ vuAilleurs, saisies, refusee, ...c }) => {
-    const calcule = etatIban({ iban: c.iban, siren: c.siren, verifications, faux, vuAilleurs, historique });
-    const e = c.saisi && etatBaseConnu(saisies) ? etatAvecBase(calcule, saisies) : calcule;
-    const surRefusee = refusee && !c.factureId; // A78
-    return { ...c, etat: e.etat, code: e.code, raison: e.raison, verifieLe: e.verification?.confirme_le ?? null, verificationId: e.verification?.id ?? null,
-      surRefusee, fauxAilleurs: surRefusee && (faux ?? []).some((d) => normaliserIban(d.iban) === c.iban && d.siren !== c.siren),
-      nomAilleurs: e.code === 'verifie_ailleurs' ? nomVerifieAilleurs(c.iban, c.siren, verifications) : null };
-  });
+  return [...couples.values()].map((c) => ({ ...c, refusee: c.refusee && !c.factureId }));
 }
 
 // ------------------------------------------------------------------ une ligne par fournisseur
 
-/** Ordre des IBAN d'un fournisseur : le plus à risque d'abord, puis le plus récent. */
-const ordreIbans = (a, b) => rangEtat(a.etat) - rangEtat(b.etat) || instant(b.vuLe) - instant(a.vuLe) || a.iban.localeCompare(b.iban);
-
 /**
- * Une ligne par fournisseur : { cle, fournisseurId, nom, siren, etat (celui de son IBAN le plus à risque), raison, ibans (du plus à risque au moins risqué),
- * montre (le dernier IBAN vérifié, sinon le plus récent vu), autres (nombre d'IBAN en plus), aVerifier (IBAN suspects ou à vérifier), nbFactures, derniere }.
+ * Une ligne par fournisseur : { cle, fournisseurId, nom, siren, ibans (du plus récemment vu au plus ancien ; sans ceux lus seulement sur une facture refusée),
+ * montre (le plus récent), autres (nombre d'IBAN en plus), nbFactures, derniere }.
  * `fiches` (A35, 29/11/2026) : les fiches de la table des fournisseurs ({ id, siren, nom }). Un fournisseur qui n'a encore AUCUN IBAN y figure aussi :
- * etat null, ibans [], montre null (l'écran écrit « Aucun IBAN lu »). Il est rangé après tous les autres dans l'ordre par défaut.
- * Défaut d'affichage : le plus à risque d'abord, puis la dernière facture la plus récente, puis le nom.
+ * ibans [], montre null (l'écran écrit « – » avec sa bulle). Il est rangé après tous les autres dans l'ordre par défaut.
+ * Défaut d'affichage : ceux qui ont un IBAN d'abord, puis la dernière facture la plus récente, puis le nom.
  */
 export function fournisseursDepuis(lignes, fiches = [], nomsCourts = null) {
   const parFournisseur = new Map();
@@ -135,46 +93,35 @@ export function fournisseursDepuis(lignes, fiches = [], nomsCourts = null) {
     if (!parFournisseur.has(l.fournisseurId)) parFournisseur.set(l.fournisseurId, []);
     parFournisseur.get(l.fournisseurId).push(l);
   }
-  const resultat = [...parFournisseur.entries()].map(([fournisseurId, ibans]) => {
-    const tries = [...ibans].sort(ordreIbans);
-    const verifies = ibans.filter((x) => x.etat === 'verifie').sort((a, b) => instant(b.verifieLe) - instant(a.verifieLe));
-    const montre = verifies[0] ?? [...ibans].sort((a, b) => instant(b.vuLe) - instant(a.vuLe) || a.iban.localeCompare(b.iban))[0];
-    const comptes = ibans.filter((x) => x.nbFactures !== null);
+  const resultat = [...parFournisseur.entries()].map(([fournisseurId, toutes]) => {
+    const ibans = toutes.filter((x) => !x.refusee).sort((a, b) => instant(b.vuLe) - instant(a.vuLe) || a.iban.localeCompare(b.iban));
+    const comptes = toutes.filter((x) => x.nbFactures !== null);
     return {
-      cle: fournisseurId, fournisseurId, nom: ibans.find((x) => x.nom)?.nom ?? null, siren: ibans[0].siren, nomCourt: nomsCourts?.fournisseurs?.get(fournisseurId) ?? null, // 062 : à côté du vrai nom
-      etat: tries[0].etat, raison: tries[0].raison, ibans: tries, montre, autres: ibans.length - 1,
-      aVerifier: tries.filter((x) => aVerifier(x.etat)),
+      cle: fournisseurId, fournisseurId, nom: toutes.find((x) => x.nom)?.nom ?? null, siren: toutes[0].siren, nomCourt: nomsCourts?.fournisseurs?.get(fournisseurId) ?? null, // 062 : à côté du vrai nom
+      ibans, montre: ibans[0] ?? null, autres: Math.max(ibans.length - 1, 0),
       nbFactures: comptes.length ? comptes.reduce((s, x) => s + x.nbFactures, 0) : null,
-      derniere: ibans.reduce((m, x) => plusRecente(m, x.derniere), null),
+      derniere: toutes.reduce((m, x) => plusRecente(m, x.derniere), null),
     };
   });
   for (const fiche of fiches ?? []) {
     if (fiche?.id === undefined || fiche.id === null || parFournisseur.has(fiche.id)) continue;
     resultat.push({
       cle: fiche.id, fournisseurId: fiche.id, nom: fiche.nom ?? null, siren: fiche.siren ?? null, nomCourt: nomsCourts?.fournisseurs?.get(fiche.id) ?? null,
-      etat: null, raison: null, ibans: [], montre: null, autres: 0, aVerifier: [], nbFactures: null, derniere: null,
+      ibans: [], montre: null, autres: 0, nbFactures: null, derniere: null,
     });
   }
-  return resultat.sort((a, b) => rangEtat(a.etat) - rangEtat(b.etat) || instant(b.derniere) - instant(a.derniere) || (a.nom ?? '').localeCompare(b.nom ?? '', 'fr') || String(a.cle).localeCompare(String(b.cle)));
+  return resultat.sort((a, b) => (a.ibans.length === 0) - (b.ibans.length === 0) || instant(b.derniere) - instant(a.derniere) || (a.nom ?? '').localeCompare(b.nom ?? '', 'fr') || String(a.cle).localeCompare(String(b.cle)));
 }
-
-/** Les IBAN suspects, pour le cadre « IBAN suspects » en haut de l'écran (un par IBAN, avec sa raison). */
-
-/** Ligne de résumé du cadre replié ou déplié (A34) : « 5 IBAN suspects : voir » ; « … : masquer » une fois déplié. */
-export const texteResumeSuspects = (n, deplie) => `${n} IBAN suspect${n > 1 ? 's' : ''} : ${deplie ? 'masquer' : 'voir'}`;
-export const ibansSuspects = (fournisseurs) => fournisseurs.flatMap((f) => f.ibans.filter((x) => x.etat === 'suspect').map((x) => ({ fournisseur: f, ligne: x })));
 
 /** « + N autres » (rien pour un seul IBAN). */
 export const texteAutres = (n) => (n > 0 ? `+ ${n} autre${n > 1 ? 's' : ''}` : '');
 
-/** La cible de la fenêtre « J'ai vérifié / J'ai appelé » pour un IBAN d'une ligne (voir achatscommun/gestes-iban.js). */
-export const cibleDe = (f, l) => cibleIban(f, l);
 
 // ------------------------------------------------------------------ filtres, recherche
 
 // Vue table (A39, partie 2, règles validées le 29/11/2026) : chaque colonne du tableau se filtre selon son type, dans la fenêtre « Filtres », un groupe par colonne,
-// dans l'ordre des colonnes : Fournisseur (valeurs), IBAN (contient), État (valeurs : le filtre d'avant, gardé tel quel), Factures (nombre, de … à …).
-export const CRITERES_FOURNISSEURS_VIDES = Object.freeze({ recherche: '', fournisseurs: [], iban: '', etats: [], facturesDe: '', facturesA: '', surcoutDe: '', surcoutA: '', periodeDe: '', periodeA: '', periodeToutes: false, statuts: [] });
+// dans l'ordre des colonnes : Fournisseur (valeurs), IBAN (contient), Factures (nombre, de … à …).
+export const CRITERES_FOURNISSEURS_VIDES = Object.freeze({ recherche: '', fournisseurs: [], iban: '', facturesDe: '', facturesA: '', surcoutDe: '', surcoutA: '', periodeDe: '', periodeA: '', periodeToutes: false, statuts: [] });
 
 const plein = (v) => typeof v === 'string' && v.trim() !== '';
 
@@ -193,7 +140,7 @@ export const nomFiltreFournisseur = (f) => f.nom?.trim() || TEXTE_SANS_NOM;
 export const valeursFournisseurs = (fournisseurs) => [...new Set(fournisseurs.map(nomFiltreFournisseur))].sort((a, b) => normaliser(a).localeCompare(normaliser(b), 'fr'));
 
 /** Nombre de filtres actifs de la fenêtre « Filtres » (la recherche a son propre champ). Un critère absent (ancienne forme) compte pour rien. */
-export const nombreFiltresFournisseurs = (c) => (c.fournisseurs?.length ?? 0) + (plein(c.iban) ? 1 : 0) + (c.etats?.length ?? 0)
+export const nombreFiltresFournisseurs = (c) => (c.fournisseurs?.length ?? 0) + (plein(c.iban) ? 1 : 0)
   + [c.facturesDe, c.facturesA, c.surcoutDe, c.surcoutA].filter((v) => nombreSaisi(v) !== null).length
   + [c.periodeDe, c.periodeA].filter((v) => jourSaisi(v) !== null).length + (c.periodeToutes === true ? 1 : 0) + (c.statuts?.length ?? 0);
 /** Jour saisi dans un filtre « du … au … » (AAAA-MM-JJ, comme le champ date du navigateur) ou null s'il ne se lit pas. */
@@ -208,7 +155,6 @@ export function colonneFiltreeFournisseur(c, colonne) {
   switch (colonne) {
     case 'fournisseur': return (c.fournisseurs?.length ?? 0) > 0;
     case 'iban': return plein(c.iban);
-    case 'etat': return (c.etats?.length ?? 0) > 0;
     case 'factures': return nombreSaisi(c.facturesDe) !== null || nombreSaisi(c.facturesA) !== null;
     case 'surcout': return nombreSaisi(c.surcoutDe) !== null || nombreSaisi(c.surcoutA) !== null;
     case 'negociation': return (c.statuts?.length ?? 0) > 0;
@@ -241,7 +187,6 @@ export function filtrerFournisseurs(fournisseurs, c, valeurSurcout = () => null,
   return fournisseurs.filter((f) => {
     if ((c.fournisseurs?.length ?? 0) > 0 && !c.fournisseurs.includes(nomFiltreFournisseur(f))) return false;
     if (iban && !f.ibans.some((x) => sansEspaces(x.iban).includes(iban))) return false;
-    if ((c.etats?.length ?? 0) > 0 && !c.etats.includes(f.etat)) return false;
     if (de !== null || a !== null) {
       if (f.nbFactures === null || f.nbFactures === undefined) return false;
       if ((de !== null && f.nbFactures < de) || (a !== null && f.nbFactures > a)) return false;
@@ -279,7 +224,6 @@ export function pastillesFournisseurs(c) {
   return [
     ...(c.fournisseurs ?? []).map((v) => ({ cle: 'fournisseur', valeur: v, libelle: `Fournisseur : ${v}` })),
     ...(plein(c.iban) ? [{ cle: 'iban', valeur: c.iban, libelle: `IBAN contient « ${c.iban.trim()} »` }] : []),
-    ...(c.etats ?? []).map((e) => ({ cle: 'etat', valeur: e, libelle: `État : ${LIBELLE_ETAT_FOURNISSEUR[e]}` })),
     ...(nombreSaisi(c.facturesDe) !== null ? [{ cle: 'facturesDe', valeur: c.facturesDe, libelle: `Au moins ${nombreSaisi(c.facturesDe)} facture${nombreSaisi(c.facturesDe) > 1 ? 's' : ''}` }] : []),
     ...(nombreSaisi(c.facturesA) !== null ? [{ cle: 'facturesA', valeur: c.facturesA, libelle: `Au plus ${nombreSaisi(c.facturesA)} facture${nombreSaisi(c.facturesA) > 1 ? 's' : ''}` }] : []),
     ...(nombreSaisi(c.surcoutDe) !== null ? [{ cle: 'surcoutDe', valeur: c.surcoutDe, libelle: `Surcoût d’au moins ${eurosSaisi(c.surcoutDe)}` }] : []),
@@ -296,7 +240,7 @@ export function retirerCritereFournisseur(c, p) {
     case 'iban': case 'facturesDe': case 'facturesA': case 'surcoutDe': case 'surcoutA': case 'periodeDe': case 'periodeA': return { ...c, [p.cle]: '' };
     case 'periodeToutes': return { ...c, periodeToutes: false };
     case 'statut': return { ...c, statuts: (c.statuts ?? []).filter((v) => v !== p.valeur) };
-    default: return { ...c, etats: (c.etats ?? []).filter((e) => e !== p.valeur) };
+    default: return c;
   }
 }
 
@@ -355,7 +299,7 @@ export function lireAdresseFournisseurs(segs) {
 // ------------------------------------------------------------------ tri
 
 export const CRITERES_TRI_FOURNISSEURS = Object.freeze([
-  { id: 'defaut', libelle: 'À vérifier d’abord', sens: 'asc' },
+  { id: 'defaut', libelle: 'Par défaut', sens: 'asc' },
   { id: 'nom', libelle: 'Nom', sens: 'asc' },
   { id: 'factures', libelle: 'Nombre de factures', sens: 'desc' },
   { id: 'derniere', libelle: 'Dernière facture', sens: 'desc' },
@@ -372,9 +316,8 @@ export const CRITERES_TRI_FOURNISSEURS = Object.freeze([
   { id: 'priorite', libelle: 'À relancer d’abord', sens: 'desc', menu: true },
   // « Avoir envisageable » : le plus gros montant d'abord ; sans montant : en dernier, dans les deux sens.
   { id: 'avoir', libelle: 'Avoir envisageable', sens: 'desc', menu: false },
-  // A39 : critères de colonne seulement (absents du menu « Trier par », sauf quand ils sont le critère courant). État : le plus à risque d'abord.
+  // A39 : critères de colonne seulement (absents du menu « Trier par », sauf quand ils sont le critère courant).
   { id: 'iban', libelle: 'IBAN', sens: 'asc', menu: false },
-  { id: 'etat', libelle: 'État', sens: 'asc', menu: false },
 ]);
 
 /** Clic sur l'en-tête d'une colonne : le même critère inverse le sens ; un autre critère prend son sens de départ. */
@@ -416,11 +359,10 @@ export function trierFournisseurs(lignes, tri, valeurSurcout = () => null, valeu
       case 'hausse': return valeurHausse(l) ?? null; // sans montant : en dernier
       case 'priorite': return valeurPriorite(l) ?? null; // négociations non lues : en dernier
       case 'iban': return l.montre?.iban ?? null;
-      case 'etat': return l.etat ? rangEtat(l.etat) : null; // sans IBAN : en dernier
       default: return null;
     }
   };
-  if (!['nom', 'factures', 'derniere', 'surcout', 'total', 'negociation', 'nouvelles', 'avoir', 'hausse', 'priorite', 'iban', 'etat'].includes(tri.critere)) return tri.sens === 'asc' ? [...lignes] : [...lignes].reverse();
+  if (!['nom', 'factures', 'derniere', 'surcout', 'total', 'negociation', 'nouvelles', 'avoir', 'hausse', 'priorite', 'iban'].includes(tri.critere)) return tri.sens === 'asc' ? [...lignes] : [...lignes].reverse();
   return lignes
     .map((l, i) => ({ l, i, k: cle(l) }))
     .sort((a, b) => {
@@ -435,14 +377,11 @@ export function trierFournisseurs(lignes, tri, valeurSurcout = () => null, valeu
 
 // ------------------------------------------------------------------ compteur
 
-/** « 4 fournisseurs · 1 IBAN suspect · 2 IBAN à vérifier » : les IBAN sont comptés un par un, comme dans le cadre rouge (relecture Fable PR 808). Avec un filtre actif : « 2 sur 4 fournisseurs · … ». */
+/** « 4 fournisseurs » ; avec un filtre actif : « 2 sur 4 fournisseurs ». */
 export function texteCompteur(fournisseurs, visibles) {
   const n = fournisseurs.length;
-  const compter = (etat) => fournisseurs.reduce((s, f) => s + f.ibans.filter((x) => x.etat === etat).length, 0);
-  const suspects = compter('suspect');
-  const aVerif = compter('a_verifier');
   const partiel = visibles !== undefined && visibles !== n ? `${visibles} sur ` : '';
-  return `${partiel}${n} fournisseur${n > 1 ? 's' : ''} · ${suspects} IBAN suspect${suspects > 1 ? 's' : ''} · ${aVerif} IBAN à vérifier`;
+  return `${partiel}${n} fournisseur${n > 1 ? 's' : ''}`;
 }
 
 // ------------------------------------------------------------------ total dépensé (colonne « Total dépensé »)

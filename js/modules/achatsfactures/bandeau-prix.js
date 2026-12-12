@@ -9,7 +9,7 @@ import { h, icone, valeurManquante } from '../../os/ui.js';
 import { lien } from '../../os/router.js';
 import { adresseFournisseur } from '../achatscommun/onglet-fournisseur-liens.js';
 import { formater } from '../achatscommun/formats-prix.js';
-import { feuilleCommune } from '../achatscommun/fenetre-iban.js';
+import { feuilleCommune } from '../achatscommun/feuille-commune.js';
 import {
   TEXTES, bandeauxFacture, petitsBandeaux, articleAvecReference, titreAlarme, phraseAlarme, phraseSuivie, pastilleEtat, phraseDeja, peutMettreANegocier, peutNoterResultat, peutChanger, negociationEnCoursOuverte, direPasBloquee, ligneEtatNegociation, noteSuiviVisible, RAISONS_ETAT,
 } from '../achatscommun/a-negocier.js';

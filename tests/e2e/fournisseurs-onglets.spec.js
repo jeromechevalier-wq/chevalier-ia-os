@@ -19,7 +19,7 @@ const entree = (page, chemin) => page.locator(`.menu a.menu-entree[data-chemin="
 const hash = (page) => page.evaluate(() => location.hash);
 const ligneListe = (page, id) => page.locator(`tr.ligne-liste[data-cle^="${id}"]`).first();
 const nomBouton = (page, id) => page.locator(`tr.ligne-liste [data-action="ouvrir-fiche"][data-fournisseur="${id}"]`);
-const lecturesListe = (page) => page.evaluate(() => window.__appels.filter((a) => a.chemin === '/rest/v1/fournisseurs_a_verifier').length);
+const lecturesListe = (page) => page.evaluate(() => window.__appels.filter((a) => a.chemin === '/rest/v1/factures' && a.liste === true).length);
 
 const FOURNISSEUR = 'Point Q Matériaux';
 const TITRE_FOURNISSEUR = 'Point Q Maté…';
@@ -44,9 +44,15 @@ async function demarrer(page, { ancienne = false, route } = {}) {
     const f = window.__accesBase.fetchImpl;
     window.__accesBase.fetchImpl = async (url, init) => {
       const u = new URL(url);
-      if (u.pathname === '/rest/v1/fournisseurs_a_verifier') {
-        window.__appels.push({ chemin: u.pathname, methode: init?.method ?? 'GET' });
-        return new Response(JSON.stringify(window.__lignesListe), { status: 200, headers: { 'Content-Type': 'application/json', 'Content-Range': `0-${window.__lignesListe.length - 1}/${window.__lignesListe.length}` } });
+      if (u.pathname === '/rest/v1/factures' && (u.searchParams.get('select') ?? '') === 'id,fournisseur_siren,iban_normalise,statut,date_facture,created_at') { // la liste (la fiche lit en plus etablissement_id)
+        window.__appels.push({ chemin: u.pathname, methode: init?.method ?? 'GET', liste: true });
+        const fs = window.__lignesListe.flatMap((l) => Array.from({ length: l.nb_factures || 1 }, (_, i) => ({ id: `${l.fournisseur_id}-${i}-${l.iban}`, fournisseur_siren: l.siren, iban_normalise: l.iban, statut: 'a_valider', date_facture: l.derniere_facture_le.slice(0, 10), created_at: l.derniere_facture_le })));
+        return new Response(JSON.stringify(fs), { status: 200, headers: { 'Content-Type': 'application/json', 'Content-Range': `0-${fs.length - 1}/${fs.length}` } });
+      }
+      if (u.pathname === '/rest/v1/fournisseurs' && (u.searchParams.get('select') ?? '') === 'id,siren,nom') { // la liste : Aciers Exemple a sa fiche (les IBAN se lisent sur les factures, par SIREN)
+        const r = await f(url, init); const l = await r.clone().json();
+        if (!l.some((x) => x.id === 'fo2')) l.push({ id: 'fo2', siren: '900000001', nom: 'Aciers Exemple' });
+        return new Response(JSON.stringify(l), { status: 200, headers: { 'Content-Type': 'application/json', 'Content-Range': `0-${l.length - 1}/${l.length}` } });
       }
       return f(url, init);
     };
@@ -106,13 +112,7 @@ test('P2 le nom et Entrée ouvrent l’onglet ; les boutons de la ligne gardent 
   await ligneListe(page, 'fo1').locator('[data-action="autres-iban"]').click();
   await expect(page.locator('tr.ligne-ibans')).toBeVisible();
   expect(await noms(page)).toEqual([]);
-  // « J'ai vérifié / J'ai appelé » : ouvre sa fenêtre, n'ouvre pas d'onglet
-  await ligneListe(page, 'fo1').locator('[data-action="verifier-iban"]').click();
-  await expect(page.locator('.voile-dialogue .dialogue')).toBeVisible();
-  expect(await noms(page)).toEqual([]);
   await capture(page, 'P2-nom-ou-bouton-ordinateur', { clip: { x: 0, y: 0, width: 1280, height: 700 } });
-  await page.keyboard.press('Escape');
-  await expect(page.locator('.voile-dialogue')).toHaveCount(0);
   // Entrée sur le bouton du nom : l'onglet
   await nomBouton(page, 'fo1').focus();
   await page.keyboard.press('Enter');
@@ -155,30 +155,26 @@ test('P4 une facture du fournisseur s’ouvre en sous-onglet à côté de la fic
   expect(await sousNoms(page)).toEqual(['Fiche fournisseur']);
 });
 
-test('P5 retour sur la liste : recherche, filtre d’état, « + N autres » déplié, cadre « IBAN suspects » ouvert et position gardés ; données relues', async ({ page }) => {
+test('P5 retour sur la liste : recherche, filtre « Fournisseur », « + N autres » déplié et position gardés ; données relues', async ({ page }) => {
   await demarrer(page);
   await versLaListe(page);
   await page.getByLabel('Rechercher un fournisseur').fill('Point');
   await page.locator('[data-action="filtres"]').click();
-  await cocherFiltre(page.getByRole('dialog').getByRole('checkbox', { name: 'IBAN suspect' }));
+  await cocherFiltre(page.getByRole('dialog').getByRole('checkbox', { name: 'Point Q Matériaux' }));
   await page.getByRole('dialog').getByRole('button', { name: 'Appliquer' }).click();
   await expect(page.locator('tr.ligne-liste')).toHaveCount(1); // seule la ligne de Point Q Matériaux reste
   await expect(nomBouton(page, 'fo2')).toHaveCount(0);
   await ligneListe(page, 'fo1').locator('[data-action="autres-iban"]').click(); // « + 1 autre » déplié
   await expect(page.locator('tr.ligne-ibans')).toBeVisible();
-  const cadre = page.locator('[data-action="deplier-suspects"]').first();
-  await cadre.click(); // cadre « IBAN suspects » ouvert
-  await expect(cadre).toHaveAttribute('aria-expanded', 'true');
   const lectures = await lecturesListe(page);
   await nomBouton(page, 'fo1').first().click();
   await attendreFiche(page);
   await ongletListe(page).click();
   await expect(page.locator('tr.ligne-liste').first()).toBeVisible();
   await expect(page.getByLabel('Rechercher un fournisseur')).toHaveValue('Point'); // la recherche est gardée
-  await expect(page.locator('.pastille-filtre')).toContainText('IBAN suspect'); // le filtre d'état aussi
+  await expect(page.locator('.pastille-filtre')).toContainText('Point Q Matériaux'); // le filtre « Fournisseur » aussi
   await expect(nomBouton(page, 'fo2')).toHaveCount(0);
   await expect(page.locator('tr.ligne-ibans')).toBeVisible(); // « + 1 autre » reste déplié
-  await expect(page.locator('[data-action="deplier-suspects"]').first()).toHaveAttribute('aria-expanded', 'true');
   expect(await lecturesListe(page)).toBeGreaterThan(lectures); // les données sont relues
   await capturerHaut(page, 'P5-retour-liste-ordinateur');
 });
@@ -235,7 +231,7 @@ test('P8 les gestes de la fiche marchent dans l’onglet', async ({ page }) => {
   await expect(fiche.locator('[data-action="modifier-fiche"]')).toBeEnabled();
   await expect(fiche.locator('[data-action="modifier-agence"]').first()).toBeVisible();
   await expect(fiche.locator('[data-action="ajouter-agence"]')).toBeVisible();
-  await expect(fiche.locator('[data-action="iban-change"]')).toBeVisible();
+  await expect(fiche.locator('[data-action="iban-change"]')).toHaveCount(0); // plus de geste IBAN (12/12/2026)
   await fiche.locator('[data-action="menu-fiche"]').click();
   await expect(page.locator('[data-action="case-essai"]')).toBeVisible(); // « Fournisseur de test »
   await page.keyboard.press('Escape');

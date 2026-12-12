@@ -2,16 +2,15 @@
 // les ÉCRITURES qui comptent (valider, refuser, créer une agence, archiver, rouvrir, relier, ajouter une facture) seulement par la couche des actions (js/os/actions-metier.js : porte de la base,
 // une porte par action depuis la PR A1 du 29/11/2026, ou webhook avec un ticket neuf pour une base Supabase ; la base garde les règles : rien n'est recopié ici). Le lien du PDF vient du client (`lienPdf` : adresse signée, jamais écrite en dur). Aucun appel réseau n'est écrit ici.
 // Écart avec l'appli d'origine : elle lisait avec des jointures (`chantiers(nom)`, `fournisseurs(...)` dans les agences) ; le client ne lit qu'une table à la fois : les jointures sont refaites ici (même résultat).
-import { LIMITE_HISTORIQUE, LIMITE_IBAN_AILLEURS } from './pastilles.js';
+import { LIMITE_HISTORIQUE } from './pastilles.js';
 import { attendreNomsCourts } from '../achatscommun/noms-courts.js';
-import { colonnesIbans, lireIbansFaux, TABLE_IBANS, TABLE_FACTURES, TABLE_CHANTIERS, TABLE_AGENCES } from './donnees.js';
+import { TABLE_FACTURES, TABLE_CHANTIERS, TABLE_AGENCES } from './donnees.js';
 import { corpsCreationAgence } from './agences.js';
 import { marquerAttenteLecture } from './logique.js';
 import { corpsCreationChantier } from './logique-appli.js';
 import { lireEssais, lireFacturesTest } from '../achatscommun/essai.js';
 import { corpsLiaison, corpsRouverture, construireCorps, corpsChangementChantier } from './decision.js';
-import { estBaseSupabase } from '../achatscommun/ibans-faux.js';
-import { lireHistoriqueIban } from '../achatscommun/ibans-faux.js';
+import { estBaseSupabase } from '../achatscommun/base-supabase.js';
 import { lireDepassementsFacture, lireDiscussionsArticles, lireDiscussionsFacture, lireNegociationsDecisions, geste, noterSuivi as noterSuiviGeste } from '../achatscommun/a-negocier-donnees.js';
 import { lireLettresFournisseurs } from '../achatscommun/negociation-fournisseur-donnees.js';
 import { lireEtatCorrection, lireCorrections, factureAffichee } from './corrections-donnees.js';
@@ -58,12 +57,6 @@ export function creerDonneesExaminer({ client, actions }) {
   async function listerMemeFournisseur(siren, sauf) {
     const r = await valeur(client).lire(TABLE_FACTURES, { colonnes: COLONNES_LIEES, filtres: [['fournisseur_siren', 'eq', siren], ['id', 'neq', sauf]], tri: ['id'], tailleLot: LIMITE_HISTORIQUE, pagesMax: 1 });
     return r.tronque || r.lignes.length >= LIMITE_HISTORIQUE ? null : r.lignes;
-  }
-
-  /** Factures d'AUTRES fournisseurs (SIREN différent) qui portent le même IBAN. Même règle : null si la limite est atteinte. */
-  async function listerMemeIbanAilleurs(iban, siren, sauf) {
-    const r = await valeur(client).lire(TABLE_FACTURES, { colonnes: COLONNES_LIEES, filtres: [['iban_normalise', 'eq', iban], ['fournisseur_siren', 'neq', siren], ['id', 'neq', sauf]], tri: ['id'], tailleLot: LIMITE_IBAN_AILLEURS, pagesMax: 1 });
-    return r.tronque || r.lignes.length >= LIMITE_IBAN_AILLEURS ? null : r.lignes;
   }
 
   /** Tous les chantiers (le tri se fait côté écran). Une lecture coupée par le plafond est une erreur (jamais une liste tronquée présentée comme complète). */
@@ -116,22 +109,8 @@ export function creerDonneesExaminer({ client, actions }) {
     return r.lignes[0] ?? null;
   }
 
-  /** Confirmations d'IBAN (actives et révoquées). Lève une erreur si la lecture échoue ou est incomplète : les contrôles d'IBAN ne passent alors jamais au vert. */
-  async function listerIbansConfirmes() {
-    const c = valeur(client);
-    const r = await c.lire(TABLE_IBANS, { colonnes: colonnesIbans(c), tri: [{ col: 'confirme_le', asc: false }, 'id'] });
-    if (r.tronque) throw new Error(r.message);
-    return r.lignes;
-  }
-
-  /** IBAN déclarés faux (019) : [] si la table n'existe pas dans cette base (Supabase, 019 pas installée) ; null si la lecture échoue (jamais de vert sur les IBAN).
-   *  A80 : `iban` donné = seulement les déclarations de cet IBAN (la règle 041 et les contrôles de la facture n'ont besoin que de celles-là). */
-  const listerIbansFaux = (iban = null) => lireIbansFaux(valeur(client), iban);
-
   /** A41 : les fournisseurs d'essai ({ ids, sirens }), ou null (aucun connu : contrôle SIRET normal). */
   const listerEssais = () => lireEssais(valeur(client));
-  /** 11/12/2026 : ce couple (SIREN, IBAN) est-il connu par l'historique ? L'historique de CE couple seulement (achatscommun/ibans-faux.js), ou null (comme avant). */
-  const lireHistorique = (siren, iban) => lireHistoriqueIban(valeur(client), undefined, { siren, iban });
   /** A64 : la facture est-elle une facture de test ? Map (vide si non) lue dans v_factures_test, ou null (036 pas installée, Supabase, échec : on ne sait pas). */
   const lireTestFacture = (id) => lireFacturesTest(valeur(client), id);
 
@@ -164,6 +143,6 @@ export function creerDonneesExaminer({ client, actions }) {
   // La note seule (053) : sa propre phrase quand la base ne l'a pas (celle de `geste` parle d'accepter le nouveau prix : fausse ici).
   const noterSuivi = (corps) => noterSuiviGeste(corps, valeur(actions));
 
-  return { lireFacture, listerMemeFournisseur, listerMemeIbanAilleurs, listerChantiers, listerAgences, lireNomsCourts, listerLignes, lireReprise, listerIbansConfirmes, listerIbansFaux, listerEssais, lireHistorique, lireTestFacture, lienPdf, decider, creerAgence, creerChantier, archiver, desarchiver, rouvrir, relier,
+  return { lireFacture, listerMemeFournisseur, listerChantiers, listerAgences, lireNomsCourts, listerLignes, lireReprise, listerEssais, lireTestFacture, lienPdf, decider, creerAgence, creerChantier, archiver, desarchiver, rouvrir, relier,
     changerChantier, estSupabase, lireCorrectionsFacture, gestesDeCorrection, lireDepassements, lireDiscussions, lireDiscussionsDeFacture, lireNegociations, lireLettres, mettreANegocier, accepterPrix, noterResultat, noterSuivi };
 }

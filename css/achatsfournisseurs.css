@@ -1,5 +1,5 @@
-/* Module Achats « Fournisseurs » (refonte PR A15-2) : une ligne par fournisseur, cadre des IBAN suspects en haut (replié, A34). Aucune couleur ni taille écrite en dur : variables de tokens.css
-   (thème clair et sombre). Les pastilles d'état de l'IBAN et la fenêtre « J'ai vérifié / J'ai appelé » sont communes aux Achats : css/achatscommun.css. */
+/* Module Achats « Fournisseurs » (refonte PR A15-2) : une ligne par fournisseur (cadre repliable des suspects : composant commun). Aucune couleur ni taille écrite en dur : variables de tokens.css
+   (thème clair et sombre). L'IBAN n'est qu'une information (12/12/2026). */
 .page-fournisseurs .titre-avec-aide { display: flex; align-items: center; gap: var(--esp-2); }
 .tableau-fournisseurs .cellule-nom { display: inline; min-width: 0; font-weight: var(--poids-moyen); }
 /* « · SIREN … » a sa propre ligne sous le nom, quelle que soit la largeur de la colonne (le point ne reste jamais au bout de la ligne du nom). */
@@ -12,7 +12,6 @@
 .page-fournisseurs .iban-complet { font-variant-numeric: tabular-nums; white-space: nowrap; }
 /* « + N autres » : un bouton discret sous l'IBAN montré, qui déplie la liste des IBAN du fournisseur. */
 .bouton-autres-iban { display: block; margin-top: var(--esp-1); padding: 0; border: 0; background: none; color: var(--lien); font: inherit; font-size: var(--fs-petit); cursor: pointer; text-decoration: underline; }
-.bouton-verifier-iban { white-space: nowrap; }
 /* A53 : le nom du fournisseur est un bouton qui ouvre sa fiche (la fiche commune des Achats, mise en page dans css/achatsfactures-appli.css). */
 .tableau-fournisseurs .lien-fiche { padding: 0; border: 0; background: none; color: var(--texte); font: inherit; font-weight: var(--poids-moyen); text-align: left; cursor: pointer; overflow-wrap: anywhere; }
 .tableau-fournisseurs .lien-fiche:hover { color: var(--lien); text-decoration: underline; }

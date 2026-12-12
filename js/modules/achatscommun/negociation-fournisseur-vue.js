@@ -8,7 +8,7 @@
 // Le cadre garde sa place : il se redessine SUR PLACE (lecture, échec avec « Réessayer », ok), la fiche n'est pas redessinée.
 import { h, iconeInfo, valeurManquante, toast } from '../../os/ui.js';
 import { creerBlocRepliable } from '../../os/bloc-repliable.js';
-import { feuilleCommune } from './fenetre-iban.js';
+import { feuilleCommune } from './feuille-commune.js';
 import { phraseBulle } from './donnee-manquante.js';
 import { boutonVoirCalcul } from './calcul-surcout-vue.js';
 import { periodeAchats } from './periode.js';

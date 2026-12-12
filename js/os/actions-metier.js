@@ -43,9 +43,9 @@ export const CODES_A_RECHARGER = new Set([
 ]);
 
 /** Actions métier qui passent par la porte (route /action) quand la base n'est pas Supabase : nom de l'écran → nom de l'action de la porte. Table FERMÉE.
- *  PR A15-2 : les gestes IBAN (« L'IBAN est exact », « Le fournisseur a changé d'IBAN », « L'IBAN est faux ») passent eux aussi par la porte. */
+ *  12/12/2026 : les gestes IBAN (exact, faux, a changé, saisi à la main) sont retirés de l'écran. */
 export const ACTIONS_PAR_LA_PORTE = Object.freeze({
-  archiver: 'archiver_facture', desarchiver: 'desarchiver_facture', confirmer_iban: 'iban_exact', revoquer_iban: 'iban_change', iban_faux: 'iban_faux',
+  archiver: 'archiver_facture', desarchiver: 'desarchiver_facture',
   // PR A18 : fiches fournisseur et agence, articles de référence (même nom à l'écran et à la porte).
   modifier_fournisseur: 'modifier_fournisseur', modifier_article_fournisseur: 'modifier_article_fournisseur', modifier_agence: 'modifier_agence', ajouter_agence: 'ajouter_agence',
   creer_article_reference: 'creer_article_reference', renommer_reference: 'renommer_reference',
@@ -57,8 +57,8 @@ export const ACTIONS_PAR_LA_PORTE = Object.freeze({
   changer_chantier: 'changer_chantier',
   // PR A43 b : défaire tout un groupe d'articles en un seul appel (n'existe que par la porte).
   defaire_groupe: 'defaire_groupe',
-  // A48 et A49 (028) : saisir un IBAN à la main, créer un fournisseur avant sa première facture, le nom et la ville dans l'annuaire officiel.
-  saisir_iban: 'saisir_iban', creer_fournisseur: 'creer_fournisseur', chercher_entreprise: 'chercher_entreprise',
+  // A49 (028) : créer un fournisseur avant sa première facture, le nom et la ville dans l'annuaire officiel.
+  creer_fournisseur: 'creer_fournisseur', chercher_entreprise: 'chercher_entreprise',
   // PR A57 : revenir en arrière juste après le refus d'une suggestion (l'écran renvoie la suggestion qu'il a lue ; 040 : la base archive aussi le refus).
   annuler_refus_suggestion: 'annuler_refus_suggestion',
   // A64 (036) : marquer ou démarquer une facture de test (porte seulement : la base Supabase ne le sait pas).
@@ -90,14 +90,13 @@ export const ACTIONS_PAR_LA_PORTE = Object.freeze({
   // 079 (N2) : noter un appel pour tout un fournisseur, « message copié » pour plusieurs articles, « Annuler » un contact (n'existent que par la porte).
   noter_appel_fournisseur: 'noter_appel_fournisseur', noter_contacts_groupes: 'noter_contacts_groupes', annuler_contacts_groupes: 'annuler_contacts_groupes',
 });
-/** Champs renommés pour la porte (le corps du webhook de Supabase, lui, ne change pas) : la réponse à « Qui as-tu appelé, et à quel numéro ? » s'appelle `reponse` à la porte. */
+/** Champs renommés pour la porte (le corps du webhook de Supabase, lui, ne change pas). */
 const CHAMPS_POUR_LA_PORTE = Object.freeze({
-  confirmer_iban: ({ moyen_verification: reponse, ...reste }) => ({ ...reste, reponse }),
   // PR A18 : la référence à renommer s'appelle `id` à la porte (le webhook de Supabase garde `article_reference_id`).
   renommer_reference: ({ article_reference_id: id, ...reste }) => ({ ...reste, id }),
 });
 /** Actions qui n'existent QUE par la porte : jamais envoyées au webhook d'une base Supabase (son n8n ne les connaît pas). */
-export const ACTIONS_PORTE_SEULEMENT = Object.freeze(['iban_faux', 'modifier_fournisseur', 'modifier_article_fournisseur', 'modifier_agence', 'ajouter_agence', 'changer_chantier', 'defaire_groupe', 'saisir_iban', 'creer_fournisseur', 'chercher_entreprise',
+export const ACTIONS_PORTE_SEULEMENT = Object.freeze(['modifier_fournisseur', 'modifier_article_fournisseur', 'modifier_agence', 'ajouter_agence', 'changer_chantier', 'defaire_groupe', 'creer_fournisseur', 'chercher_entreprise',
   'marquer_test_facture', 'demarquer_test_facture', 'marquer_sans_equivalent', 'oublier_refus_suggestion', 'decider_hausse', 'regler_periode_achats', 'regler_lecture_factures_moteur', 'noter_resultat_decision',
   'contester_prix_ligne', 'noter_resultat_contestation', 'accepter_prix_ligne', 'mettre_a_negocier_ligne', 'noter_contact_decision', 'noter_suivi_decision',
   'corriger_champ', 'corriger_ligne', 'ajouter_ligne', 'revenir_valeur_lue', 'lignes_semblables',

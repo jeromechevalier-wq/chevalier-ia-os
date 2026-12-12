@@ -4,7 +4,7 @@
 // la liste est grisée avec sa raison (« Pas encore possible avec cette base. », ou « Lecture impossible, réessaie… » pour une panne passagère). Une erreur : un message, la liste revient à la valeur d'avant.
 import { h, icone, toast } from '../../os/ui.js';
 import { PERIODES_ACHATS } from './periode.js';
-import { feuilleCommune } from './fenetre-iban.js';
+import { feuilleCommune } from './feuille-commune.js';
 import { lirePeriodeAchats, recompterHaussesATraiter, reglerPeriodeAchats } from './periode-base.js';
 import { ID_CARTE as ID_CARTE_SAUVEGARDE } from './sauvegarde.js';
 

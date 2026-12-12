@@ -2,7 +2,7 @@
 // l'article (une pastille sous le nom de chaque fournisseur, PR « pastilles par fournisseur », 06/12/2026). Reçoit le résultat d'etatLigne ; rend rien s'il n'y a pas d'état
 // (pas d'état = pas de pastille : ce n'est pas une donnée manquante). Avec « +N » (la ligne regroupe des articles d'états différents), un ⓘ cliquable (composant commun) dit le détail.
 import { h, iconeInfo } from '../../os/ui.js';
-import { feuilleCommune } from './fenetre-iban.js';
+import { feuilleCommune } from './feuille-commune.js';
 import { MOTS_ETATS } from './etat-articles.js';
 
 /**

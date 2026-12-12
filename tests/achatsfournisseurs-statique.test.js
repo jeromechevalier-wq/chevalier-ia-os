@@ -27,27 +27,23 @@ test('F2 aucune adresse web, aucun nom de personne ou de client, aucun secret da
   }
 });
 
-test('F2 les lectures nomment leurs colonnes (jamais d\'étoile) et ne visent que la vue et les deux tables prévues ; les IBAN faux par LE lecteur commun des Achats (A15-1)', () => {
+test('F2 les lectures nomment leurs colonnes (jamais d\'étoile) et ne visent que la vue et les trois tables prévues ; plus aucune lecture des IBAN faux ni confirmés (12/12/2026)', () => {
   const src = lire(`${DOSSIER}/donnees.js`);
   assert.doesNotMatch(src, /'\*'|"\*"|select\s*=\s*\*/);
   const tables = [...src.matchAll(/\.lire\(\s*([A-Z_]+)/g)].map((m) => m[1]);
-  assert.deepEqual([...new Set(tables)].sort(), ['TABLE_CONFIRMATIONS', 'TABLE_FOURNISSEURS', 'VUE_A_VERIFIER', 'VUE_FACTURES_FOURNISSEURS']); // les négociations se lisent par achatscommun/statuts-fournisseurs.js (07/12/2026)
-  assert.match(src, /import \{ avecTypeRetrait, estBaseSupabase, lireIbansFaux \} from '\.\.\/achatscommun\/ibans-faux\.js';/);
-  assert.doesNotMatch(src, /async function lireIbansFaux/, 'pas de copie du lecteur des IBAN faux');
-  assert.match(src, /VUE_A_VERIFIER\s*=\s*'fournisseurs_a_verifier'/);
-  assert.match(src, /TABLE_CONFIRMATIONS\s*=\s*'ibans_confirmes'/);
+  assert.deepEqual([...new Set(tables)].sort(), ['TABLE_FACTURES', 'TABLE_FOURNISSEURS', 'VUE_FACTURES_FOURNISSEURS']); // les négociations se lisent par achatscommun/statuts-fournisseurs.js (07/12/2026)
+  assert.doesNotMatch(src, /ibans-faux|lireIbansFaux|ibans_confirmes|TABLE_CONFIRMATIONS/, 'plus aucun lecteur d’IBAN faux ou confirmé');
+  assert.match(src, /TABLE_FACTURES\s*=\s*'factures'/);
+  assert.doesNotMatch(src, /fournisseurs_a_verifier/, 'B1 : la liste ne lit plus la file « à vérifier » (elle cachait les IBAN déjà vérifiés)');
   assert.match(src, /TABLE_FOURNISSEURS\s*=\s*'fournisseurs'/);
 });
 
-test('F5 / I12 les écritures sont les gestes IBAN communs des Achats (achatscommun/gestes-iban.js), jamais une écriture directe dans une table', () => {
+test('F5 / I12 plus aucun geste IBAN (12/12/2026) : seuls restent les gestes de fournisseur, jamais une écriture directe dans une table', () => {
   const src = lire(`${DOSSIER}/donnees.js`);
   assert.deepEqual([...src.matchAll(/appelerActionMetier\(\s*'([a-z_]+)'/g)], [], 'aucune action écrite à la main dans le module');
-  assert.match(src, /import \{ creerGestesIban \} from '\.\.\/achatscommun\/gestes-iban\.js';/);
+  assert.match(src, /import \{ creerGestesFournisseur \} from '\.\.\/achatscommun\/nouveau-fournisseur\.js';/);
   assert.doesNotMatch(src, /\.(ecrire|inserer|modifier|supprimer|upsert|insert|update|delete)\(/);
-  const commun = lire('js/modules/achatscommun/gestes-iban.js');
-  const actions = [...commun.matchAll(/appeler\(\s*'([a-z_]+)'/g)].map((m) => m[1]);
-  assert.deepEqual([...new Set(actions)].sort(), ['confirmer_iban', 'iban_faux', 'revoquer_iban', 'saisir_iban']); // + A48 : saisir_iban (028)
-  for (const f of TOUT) assert.doesNotMatch(lire(f), /appelerActionMetier\(\s*'(confirmer_iban|revoquer_iban|iban_faux)'/, `${f} écrit un geste IBAN à la main`);
+  for (const f of TOUT) assert.doesNotMatch(lire(f), /appelerActionMetier\(\s*'(confirmer_iban|revoquer_iban|iban_faux|saisir_iban)'|gestes-iban|ibans-faux|ibans-saisis/, `${f} garde un geste IBAN`);
 });
 
 test('F1 l\'écran utilise la barre commune des écrans de liste et la carte d\'accès commune', () => {
@@ -160,11 +156,11 @@ test('B6 onglet « Fournisseurs et agences » : SIREN, Agences, Dernière factur
   assert.match(c, /f\.siren \? `SIREN \$\{f\.siren\}` : 'SIREN inconnu'/); // dans la phrase du détail (cas 8) : en toutes lettres
 });
 
-test('B7-1 liste des Fournisseurs : « Factures », « SIREN » et « État » sans valeur = « – ⓘ » ; « Aucun IBAN lu » reste ÉCRIT, suivi d’un ⓘ ; la bulle de « Factures » dit ce qui est vrai', () => {
+test('B7-1 liste des Fournisseurs : « Factures » et « SIREN » sans valeur = « – ⓘ » ; IBAN absent = « – ⓘ » ; la bulle de « Factures » dit ce qui est vrai', () => {
   const c = code('js/modules/achatsfournisseurs/ecran.js');
-  for (const [cle, libelle] of [['factures', 'Factures'], ['siren', 'SIREN'], ['sansEtat', 'État']]) assert.match(c, new RegExp(`valeurManquante\\(BULLES_LISTE_FOURNISSEURS\\.${cle}, '${libelle}'\\)`), cle);
+  for (const [cle, libelle] of [['factures', 'Factures'], ['siren', 'SIREN']]) assert.match(c, new RegExp(`valeurManquante\\(BULLES_LISTE_FOURNISSEURS\\.${cle}, '${libelle}'\\)`), cle);
   // Décision A35 gardée : le signal « Aucun IBAN lu » se voit sans passer sur un ⓘ ; le ⓘ qui suit dit pourquoi.
-  assert.match(c, /dataset: \{ role: 'sans-iban' \} \}, TEXTE_SANS_IBAN, ' ', iconeInfo\(BULLES_LISTE_FOURNISSEURS\.sansIban, 'IBAN'\)\)/);
+  assert.match(c, /valeurManquante\(BULLES_LISTE_FOURNISSEURS\.sansIban, 'IBAN'\)/);
   // nbFactures === null = fournisseur sans IBAN, ou IBAN connu seulement par une vérification : jamais « les factures n'ont pas pu être lues » (faux ici).
   assert.ok(lire('js/modules/achatsfournisseurs/ecran.js').includes("factures: 'Nombre de factures inconnu : aucune facture portant un IBAN n’a été lue pour ce fournisseur.'"));
   assert.doesNotMatch(c, /n’ont pas pu être lues/);
@@ -184,7 +180,7 @@ test('B7-3 fiche du fournisseur : chaque ligne sans valeur choisit sa bulle selo
   for (const cle of ['agences', 'iban', 'nb', 'derniere']) assert.match(c, new RegExp(`manque: bulleLigneFiche\\(fo, '${cle}'\\)`), cle);
   assert.match(c, /manque: BULLES_FICHE_FOURNISSEUR\.siren\b/);
   assert.doesNotMatch(c, /cle: 'nom'[^}]*manque:|cle: 'email'[^}]*manque:/);
-  const { bulleLigneFiche, BULLES_FICHE_FOURNISSEUR: B, TEXTE_IBAN_NON_LU } = await import('../js/modules/achatscommun/fiche-fournisseur.js');
+  const { bulleLigneFiche, BULLES_FICHE_FOURNISSEUR: B } = await import('../js/modules/achatscommun/fiche-fournisseur.js');
   const lu = { nbFactures: 0, ibansLus: true, agencesLues: true };
   // Tout a été lu : « vraiment absent ».
   assert.equal(bulleLigneFiche(lu, 'agences'), 'Aucune agence enregistrée pour ce fournisseur.');
@@ -194,11 +190,7 @@ test('B7-3 fiche du fournisseur : chaque ligne sans valeur choisit sa bulle selo
   assert.equal(bulleLigneFiche({ ...lu, agencesLues: false }, 'agences'), 'Pas disponible pour l’instant : les agences n’ont pas pu être lues.');
   const sansFactures = { ...lu, nbFactures: null };
   for (const cle of ['nb', 'derniere', 'iban']) assert.equal(bulleLigneFiche(sansFactures, cle), 'Pas disponible pour l’instant : les factures n’ont pas pu être lues.', cle);
-  assert.equal(bulleLigneFiche({ ...lu, ibansLus: false }, 'iban'), 'Pas disponible pour l’instant : les vérifications d’IBAN n’ont pas pu être lues.');
   for (const b of Object.values(B)) assert.match(b, /^[A-ZÉ].+\.$/);
-  // « Non lu » (vérifications d'IBAN illisibles) reste ÉCRIT, suivi du ⓘ qui dit pourquoi.
-  assert.equal(TEXTE_IBAN_NON_LU, 'Non lu');
-  assert.match(c, /dataset: \{ role: 'iban-non-lu' \} \}, TEXTE_IBAN_NON_LU, ' ', iconeInfo\(BULLES_FICHE_FOURNISSEUR\.ibanNonLu, 'IBAN'\)\)/);
   // Le drapeau « agences lues » : posé par la lecture, porté par la logique ; un appelant qui ne dit rien garde le comportement d'avant (vrai).
   assert.match(code('js/modules/achatscommun/fiche-fournisseur-donnees.js'), /agencesLues: ag\.status === 'fulfilled' && !ag\.value\.tronque,/);
   const { fournisseursDuVolet } = await import('../js/modules/achatscommun/fiche-fournisseur-logique.js');

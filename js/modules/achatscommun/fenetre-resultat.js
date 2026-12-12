@@ -4,7 +4,7 @@
 // Aucune écriture ici : `ecrire(corps)` est fourni par la page (porte). La fenêtre reste OUVERTE si la porte refuse. Note seule (053) : « Garder la note, on négocie encore », `ecrireSuivi(corps)` ; la ligne garde son état.
 import { h, icone } from '../../os/ui.js';
 import { fenetreAction } from './fenetre-action.js';
-import { feuilleCommune } from './fenetre-iban.js';
+import { feuilleCommune } from './feuille-commune.js';
 import { lireHausseArticle } from './a-negocier-donnees.js';
 import { formater } from './formats-prix.js';
 import { TEXTES, contexteResultat, controlerResultat, corpsResultat, corpsSuivi, modeNoteSeule, lireSaisie, francais, MESSAGES_CHAMPS } from './a-negocier.js';

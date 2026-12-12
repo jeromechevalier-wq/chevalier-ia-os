@@ -1,7 +1,7 @@
 // Module Achats « Fournisseurs » : fabrication du fichier CSV (Excel français). LOGIQUE PURE (aucun réseau, aucun écran), testée par node.
 // Séparateur « ; », UTF-8 avec BOM, dates JJ/MM/AAAA. Le fichier ne contient que ce que la personne voit déjà : volontairement SANS coordonnées bancaires (aucun IBAN).
-// PR A15-2 : l'écran montre une ligne par fournisseur ; le fichier garde UNE LIGNE PAR IBAN (sans l'IBAN lui-même), avec son état en mots du lexique IBAN.
-import { dateFr, LIBELLE_ETAT_FOURNISSEUR, TEXTE_12_MOIS, TEXTE_TOUTES_FACTURES } from './logique.js';
+// PR A15-2 : l'écran montre une ligne par fournisseur ; le fichier a désormais aussi UNE LIGNE PAR FOURNISSEUR (12/12/2026) ; la colonne « État » (IBAN) est gardée mais vide.
+import { dateFr, TEXTE_12_MOIS, TEXTE_TOUTES_FACTURES } from './logique.js';
 import { montantsFournisseur, raisonsFournisseur } from '../achatscommun/surcout-fournisseurs.js';
 import { texteSansCalcul } from '../achatscommun/negociation-fournisseur-avoir.js';
 
@@ -55,7 +55,7 @@ export function cellulesSurcoutCsv(f, surcouts) {
 }
 
 /**
- * Une ligne par IBAN des fournisseurs donnés (lignes de `fournisseursDepuis`) ; volontairement SANS coordonnées bancaires (l'export n'en contient jamais).
+ * Une ligne par fournisseur donné (lignes de `fournisseursDepuis`) ; volontairement SANS coordonnées bancaires (l'export n'en contient jamais).
  * A35 : un fournisseur qui n'a encore aucun IBAN a lui aussi sa ligne, avec l'état vide. Idée 33 : le surcoût du fournisseur est répété sur chacune de ses lignes.
  */
 export function fournisseursCsv(fournisseurs, surcouts = null, totaux = null, negociations = null) {
@@ -91,9 +91,8 @@ export function fournisseursCsv(fournisseurs, surcouts = null, totaux = null, ne
     const sansDate = [nApres > 0 ? `${nApres} facture${nApres > 1 ? 's' : ''} datée${nApres > 1 ? 's' : ''} après aujourd’hui non comptée${nApres > 1 ? 's' : ''}` : '', nSansDate > 0 ? `${nSansDate} facture${nSansDate > 1 ? 's' : ''} sans date lisible non comptée${nSansDate > 1 ? 's' : ''}` : ''].filter(Boolean).join(' ; ');
     const fin = (premiere) => [premiere ? tot : null, dernier, moyen,
       [premiere ? (tot === null ? 'Total dépensé : pas disponible pour l’instant' : [periode, sansDate].filter(Boolean).join(' ; ')) : 'Total dépensé : voir la première ligne de ce fournisseur', remarque, remarqueNegociation, remarqueNouvelles, premiere ? remarqueAvoir : '', premiere ? remarqueHausse : ''].filter(Boolean).join(' ; ')];
-    return f.ibans.length
-      ? f.ibans.map((l, i) => [f.nom, f.siren, LIBELLE_ETAT_FOURNISSEUR[l.etat], l.nbFactures === null ? null : String(l.nbFactures), date(l.derniere), ...fin(i === 0), f.nomCourt ?? '', i === 0 ? texteNegociation : '', i === 0 ? texteNouvelles : '', i === 0 ? texteADecider : '', i === 0 ? texteTermines : '', i === 0 ? montantAvoir : null, i === 0 ? montantHausse : null, i === 0 ? joursARelancer : ''])
-      : [[f.nom, f.siren, null, null, '', ...fin(true), f.nomCourt ?? '', texteNegociation, texteNouvelles, texteADecider, texteTermines, montantAvoir, montantHausse, joursARelancer]];
+    // 12/12/2026 : UNE ligne par fournisseur (le fichier n'a pas l'IBAN : une ligne par IBAN ne se distinguait pas) ; la colonne « État » est gardée, vide, pour ne pas décaler les suivantes.
+    return [[f.nom, f.siren, '', f.nbFactures === null || f.nbFactures === undefined ? null : String(f.nbFactures), date(f.derniere), ...fin(true), f.nomCourt ?? '', texteNegociation, texteNouvelles, texteADecider, texteTermines, montantAvoir, montantHausse, joursARelancer]];
   });
   return construireCsv(ENTETES_FOURNISSEURS, lignes);
 }

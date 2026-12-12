@@ -51,7 +51,6 @@ async function poserBaseFournisseurs(page, donnees = jeuFournisseurs(), mode = {
         const corps = init.body ? JSON.parse(init.body) : null;
         const select = u.searchParams.get('select') ?? '';
         window.__requetes.push({ chemin: u.pathname, select, methode: init.method, corps });
-        if (u.pathname === '/rest/v1/fournisseurs_a_verifier') return liste(etat.file);
         if (u.pathname === '/rest/v1/ibans_confirmes') return liste(etat.confirmations);
         if (u.pathname === '/rest/v1/fournisseurs') {
           if (select.split(',').includes('nom_court') && !select.split(',').includes('statut')) { // le dictionnaire des noms courts

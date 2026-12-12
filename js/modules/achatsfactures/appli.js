@@ -2,7 +2,7 @@
 // RÈGLE GÉNÉRALE des applications de module (docs/consignes-ui.md) : en haut à gauche « maison › nom de l'appli » (la maison ramène à l'accueil de l'espace, le nom ramène à l'accueil de l'appli) ;
 // en haut à droite l'icône statistiques (tableau de bord de CETTE appli) puis la roue dentée (réglages de CETTE appli). Pas de menu à gauche (la coque le cache : js/os/shell.js, « mode-appli »).
 // La pile : une facture à la fois (pile.js), le grand bouton « Fournisseurs, Chantiers, Articles » qui ouvre le volet (volet.js), le bandeau « Nouveau fournisseur détecté »,
-// l'alerte orange « IBAN changé récemment », et le mode plein écran « concentration » (touches V = valider, R = refuser, P = passer, Échap = sortir).
+// et le mode plein écran « concentration » (touches V = valider, R = refuser, P = passer, Échap = sortir).
 // LECTURES : seulement par le client de la base (donnees-appli.js) ; ÉCRITURES : seulement par les actions métier. Les écouteurs du clavier et du plein écran sont retirés à la sortie du mode et de l'écran.
 import { h, icone, remplir, toast } from '../../os/ui.js';
 import { lien } from '../../os/router.js';
@@ -13,9 +13,9 @@ import { creerVolet } from './volet.js';
 import { chargement, etatErreur } from './composants.js';
 import { dessinerEtatAcces } from './ecran.js';
 import { reglagesExportFactures } from './export.js';
-import { dateFr, nomFournisseur, nomFournisseurAffiche, SANS_FOURNISSEUR, BULLES_FACTURE } from './logique.js';
+import { nomFournisseur, nomFournisseurAffiche, SANS_FOURNISSEUR, BULLES_FACTURE } from './logique.js';
 import { ouManque } from '../achatscommun/donnee-manquante.js';
-import { fournisseursDuVolet, etatFournisseurFacture, titreAlerteIban, chiffresTableau, libelleMois, eurosCentimes, delaiLisible, DUREES } from './logique-appli.js';
+import { fournisseursDuVolet, etatFournisseurFacture, chiffresTableau, libelleMois, eurosCentimes, delaiLisible, DUREES } from './logique-appli.js';
 
 export const NOM_APPLI = 'Factures';
 export const TITRE_TABLEAU = 'Tableau de bord des factures';
@@ -172,7 +172,7 @@ export function rendreAppli(conteneur, vue = 'pile') {
     /**
      * Bandeaux au-dessus de la facture. Rien tant que les fournisseurs ne sont pas lus, ni pendant que la facture charge (jamais les bandeaux de la facture précédente).
      * « Nouveau fournisseur détecté » : seulement si son SIREN est lu et absent de la table. SIREN non lu et rien qui le rattache à un fournisseur : « Fournisseur non reconnu »
-     * (il est peut-être déjà enregistré : on ne propose pas de le créer en double). L'alerte orange « IBAN changé récemment » suit le fournisseur retrouvé (SIREN, agence reliée, ou nom exact).
+     * (il est peut-être déjà enregistré : on ne propose pas de le créer en double).
      */
     majBandeaux = () => {
       const f = factureAffichee;
@@ -186,10 +186,7 @@ export function rendreAppli(conteneur, vue = 'pile') {
           volet.peutCreer('fournisseurs') ? h('button', { type: 'button', class: 'bouton bouton-principal', dataset: { action: 'ajouter-fournisseur' }, onclick: () => { sortirFocus(); volet.ouvrirNouveau(f); } }, 'Ajouter') : null) : null,
         etat === 'non-reconnu' ? h('div', { class: 'af-bandeau-nouveau', role: 'status', dataset: { role: 'fournisseur-non-reconnu' } }, icone('building-2', { taille: 18 }),
           h('span', {}, h('b', {}, 'Fournisseur non reconnu.'), ' Son SIREN n’a pas été lu sur la facture : il est peut-être déjà dans ta liste.'),
-          h('button', { type: 'button', class: 'bouton bouton-secondaire', dataset: { action: 'voir-fournisseurs' }, onclick: () => { sortirFocus(); volet.ouvrir('fournisseurs'); } }, 'Voir les fournisseurs')) : null,
-        fo?.changement ? h('div', { class: 'af-alerte', role: 'status', dataset: { role: 'alerte-iban' } }, icone('triangle-alert', { taille: 16 }),
-          h('div', {}, h('b', {}, titreAlerteIban(f, fo)),
-            h('span', {}, `Changé le ${dateFr(fo.changement.date)}. `, h('button', { type: 'button', class: 'af-lien-mini', dataset: { action: 'voir-fiche-fournisseur' }, onclick: () => { sortirFocus(); volet.ouvrirFiche('fournisseurs', fo.id); } }, 'Voir la fiche')))) : null);
+          h('button', { type: 'button', class: 'bouton bouton-secondaire', dataset: { action: 'voir-fournisseurs' }, onclick: () => { sortirFocus(); volet.ouvrir('fournisseurs'); } }, 'Voir les fournisseurs')) : null);
     };
 
     /** Titre de la facture : le nom du fournisseur est un bouton qui ouvre sa fiche dans le volet (le formulaire pré-rempli s'il est nouveau ; la liste des fournisseurs s'il n'est pas reconnu). */

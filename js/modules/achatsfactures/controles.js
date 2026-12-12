@@ -57,9 +57,7 @@ export function nomsCoherents(a, b) {
   return dice(ja.join(''), jb.join('')) >= 0.85;
 }
 
-// Phrases communes (07/12/2026 : style court, pour un comptable, sans point final). APPELER et « , réessayer » sont des conseils retirés après décision (phraseApresDecision).
-const APPELER = ' ; appeler le fournisseur à un numéro déjà connu';
-const LEQUEL = ' ; vérifier lequel payer';
+// Phrases communes (07/12/2026 : style court, pour un comptable, sans point final). « , réessayer » est un conseil retiré après décision (phraseApresDecision).
 export const PHRASE_FOURNISSEUR_ECARTE = 'Fournisseur à compléter : la lecture avait pris le destinataire pour le fournisseur';
 const PHRASE_SIRET_NON_LU = 'Non contrôlé : SIRET du fournisseur non lu';
 const PHRASE_PRECEDENTES_ILLISIBLES = 'Non contrôlé : factures précédentes illisibles, réessayer';
@@ -278,287 +276,30 @@ export function ibanMasque(brut) {
   return !ibanValide(n);
 }
 
-/** Jour de mise en service des Achats d'un espace (« AAAA-MM-JJ », une vraie date), ou null (absent, mal écrit : rien ne change, toutes les alertes restent). */
-export function jourMiseEnService(brut) {
-  if (typeof brut !== 'string') return null;
-  const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(brut.trim());
-  if (!m) return null;
-  const d = new Date(Date.UTC(Number(m[1]), Number(m[2]) - 1, Number(m[3])));
-  return d.getUTCFullYear() === Number(m[1]) && d.getUTCMonth() === Number(m[2]) - 1 && d.getUTCDate() === Number(m[3]) ? brut.trim() : null;
-}
-
-/** L'instant (ISO, UTC) de minuit, heure de Paris, au jour de mise en service : une facture arrivée AVANT cet instant fait partie de l'historique. null si le jour est invalide. */
-export function instantMiseEnService(jour) {
-  const j = jourMiseEnService(jour);
-  if (!j) return null;
-  const [a, m, d] = j.split('-').map(Number);
-  const utc = Date.UTC(a, m - 1, d);
-  const p = new Intl.DateTimeFormat('en-GB', { timeZone: 'Europe/Paris', hourCycle: 'h23', year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit' })
-    .formatToParts(new Date(utc)).reduce((x, q) => { x[q.type] = Number(q.value); return x; }, {});
-  const ecart = Date.UTC(p.year, p.month - 1, p.day, p.hour, p.minute) - utc; // avance de Paris sur UTC à cet instant (1 h l'hiver, 2 h l'été)
-  return new Date(utc - ecart).toISOString();
-}
-
-/** Clé d'un couple (fournisseur, IBAN) de l'historique : le SIREN et l'IBAN normalisé. */
-export const cleHistorique = (siren, iban) => `${siren}|${normaliserIban(iban)}`;
-
-/** Le jour de mise en service s'il est EN VIGUEUR (minuit, heure de Paris, déjà passé), sinon null : une date dans le futur vaut « pas de date » (rien ne change). */
-export function jourEnVigueur(brut, maintenant = Date.now()) {
-  const j = jourMiseEnService(brut);
-  const limite = instantMiseEnService(j);
-  return j && limite && Date.parse(limite) <= maintenant ? j : null;
-}
-
-/**
- * L'historique d'un espace : { jour, cles: Set de cleHistorique } ou null (pas de date en vigueur, ou une lecture manque : comme avant).
- *  `factures` : lignes de la vue `factures` (id, statut, created_at, date_facture, iban_normalise, fournisseur_siren) ;
- *  `arrivees` : lignes de la vue v_factures_ibans_arrivee (facture_id, iban_normalise, premiere_arrivee_le : l'heure d'arrivée du PREMIER scan qui porte cet IBAN,
- *    écrite par l'horloge de la base, jamais par l'expéditeur, n8n ou un écran) ;
- *  `acceptees` : les factures ACCEPTÉES de l'espace (ou du fournisseur), toutes dates (statut, fournisseur_siren, iban_normalise).
- * Un couple (SIREN, IBAN) est « connu par l'historique » quand une facture au moins :
- *  - porte cet IBAN, et le scan qui le porte est ARRIVÉ chez nous avant minuit (heure de Paris) du jour de mise en service : on juge le scan qui porte l'IBAN,
- *    pas la facture (un 2e scan arrivé plus tard sur une vieille facture n'en profite jamais) ;
- *  - n'a jamais eu d'autre IBAN (une facture avec deux IBAN est écartée, quel que soit l'ordre d'arrivée) ;
- *  - est datée d'avant le jour de mise en service, n'est pas refusée, avec un IBAN à clé correcte et un SIREN à 9 chiffres ;
- * ET si aucune facture ACCEPTÉE de ce SIREN ne porte un AUTRE IBAN sans porter celui-ci (« IBAN différent des factures acceptées » passe toujours devant).
- * Une facture antidatée arrivée APRÈS la mise en service ne compte jamais : c'est l'heure d'arrivée chez nous qui décide, pas la date écrite sur le PDF.
- */
-export function historiqueDepuisFactures(factures, arrivees, acceptees, jour, maintenant = Date.now()) {
-  const j = jourEnVigueur(jour, maintenant);
-  if (!j || !Array.isArray(arrivees) || !Array.isArray(acceptees)) return null;
-  const avant = Date.parse(instantMiseEnService(j));
-  const ibansDe = new Map(); // facture → Map(IBAN → heure d'arrivée du 1er scan qui le porte)
-  for (const a of arrivees) {
-    const i = normaliserIban(a?.iban_normalise);
-    if (!a?.facture_id || !i) continue;
-    if (!ibansDe.has(a.facture_id)) ibansDe.set(a.facture_id, new Map());
-    const t = Date.parse(a.premiere_arrivee_le ?? '');
-    const m = ibansDe.get(a.facture_id);
-    m.set(i, Math.min(m.get(i) ?? Infinity, Number.isFinite(t) ? t : Infinity));
-  }
-  const accepteesDe = new Map(); // SIREN → IBAN des factures acceptées
-  for (const a of acceptees) {
-    const i = normaliserIban(a?.iban_normalise);
-    if (a?.statut !== 'acceptee' || !a?.fournisseur_siren || !i) continue;
-    if (!accepteesDe.has(a.fournisseur_siren)) accepteesDe.set(a.fournisseur_siren, new Set());
-    accepteesDe.get(a.fournisseur_siren).add(i);
-  }
-  const cles = new Set();
-  for (const f of factures ?? []) {
-    const iban = normaliserIban(f?.iban_normalise);
-    const siren = typeof f?.fournisseur_siren === 'string' && /^\d{9}$/.test(f.fournisseur_siren) ? f.fournisseur_siren : null;
-    const date = typeof f?.date_facture === 'string' ? f.date_facture.slice(0, 10) : null;
-    const cree = Date.parse(f?.created_at ?? '');
-    if (!iban || !siren || !date || date >= j || !Number.isFinite(cree) || cree >= avant) continue;
-    if (f.statut === 'refusee' || !ibanValide(iban)) continue;
-    const ibans = ibansDe.get(f.id);
-    if (!ibans || ibans.size !== 1 || !ibans.has(iban) || !(ibans.get(iban) < avant)) continue;
-    const ok = accepteesDe.get(siren);
-    if (ok && ok.size && !ok.has(iban)) continue;
-    cles.add(cleHistorique(siren, iban));
-  }
-  return { jour: j, cles };
-}
-/** Le couple (SIREN, IBAN) est-il connu par l'historique ? (`historique` null : jamais.) */
-export const connuParHistorique = (historique, siren, iban) => !!siren && !!historique?.cles?.has?.(cleHistorique(siren, iban));
-/** La raison écrite sous « IBAN connu par l'historique ». */
-export const raisonHistorique = (historique) => `Lu sur une facture reçue avant la mise en service du ${dateFr(historique?.jour ?? null)}`;
-
-// `ibansConfirmes` : la liste des vérifications d'IBAN (table ibans_confirmes) ; `ibansFaux` : la liste des IBAN déclarés faux (table ibans_faux, migration 019 ; vide chez
-// Supabase ou tant que 019 n'est pas installée). null = lecture impossible (jamais de vert sur les contrôles d'IBAN) ; undefined n'est accepté que par les contrôles d'IBAN pris seuls (= liste vide).
-const confirmationsDe = (liste, iban) => (liste ?? []).filter((c) => normaliserIban(c.iban) === iban);
-const indisponibleSiVerrou = (c, liste, faux) =>
-  (liste === null || faux === null) && c.etat === 'ok' ? { ...c, etat: 'indisponible', aConfirmer: true, phrase: 'Non contrôlé : liste des IBAN vérifiés illisible, réessayer' } : c;
-
-// ---------- 5. IBAN ----------
-export function controleIban(f) {
+// ---------- 5. IBAN : un seul contrôle, des avertissements simples (décision du 12/12/2026 : « IBAN différent » et « IBAN invalide ») ----------
+// Les virements ne se font pas avec notre outil : plus de vérification, de saisie à la main ni d'IBAN « faux » ; l'IBAN d'une facture est comparé à celui que les factures
+// ACCEPTÉES du même fournisseur portaient (une facture non acceptée ne sert jamais de référence : sinon une fausse facture se validerait elle-même).
+// L'alerte ne bloque rien et ne demande aucun motif (`sansMotif` : elle n'entre ni dans `alertesAffichees` ni dans les points d'attention de la décision).
+/** La phrase de l'unique alerte IBAN. */
+export const PHRASE_IBAN_DIFFERENT = 'IBAN différent de celui que ce fournisseur utilisait';
+export const PHRASE_IBAN_IDENTIQUE = 'Identique à celui des factures acceptées de ce fournisseur';
+/** IBAN dont la clé de contrôle est fausse (souvent un IBAN mal lu par l'IA) : décision du 12/12/2026, GARDÉ en simple information (même famille que « IBAN différent » : sans motif, sans blocage). */
+export const PHRASE_IBAN_INVALIDE = 'IBAN invalide : comparer avec le PDF';
+export const PHRASE_IBAN_RIEN_A_COMPARER = 'Aucun IBAN sur ses factures acceptées : rien à comparer';
+/** `memeFournisseur` : les autres factures du même SIREN (null = lecture impossible). Sans lecture, sans SIRET, sans IBAN ou avec un IBAN masqué : gris, sans alerte. */
+export function controleIban(f, memeFournisseur = []) {
   const base = { id: 'iban', titre: 'IBAN' };
   const iban = ibanFacture(f);
   if (!iban) return { ...base, etat: 'indisponible', phrase: aucunIban };
-  if (ibanMasque(iban)) return { ...base, etat: 'indisponible', phrase: PHRASE_IBAN_MASQUE }; // 11/12/2026 : gris, sans alerte (rien à payer sur cet IBAN)
-  if (!ibanValide(iban)) return { ...base, etat: 'anomalie', phrase: 'IBAN invalide : comparer avec le PDF' };
-  if (!iban.startsWith('FR')) return { ...base, etat: 'alerte', phrase: `IBAN étranger (${iban.slice(0, 2)}), format valide` };
-  return { ...base, etat: 'ok', phrase: 'Format valide' };
-}
-
-// ---------- États de l'IBAN (PR A15-1, lexique IBAN de docs/consignes-ui.md) ----------
-/** Les états d'un IBAN pour un fournisseur, avec le mot du lexique et la couleur des contrôles (ok = vert, alerte = orange, anomalie = rouge, neutre = gris).
- *  11/12/2026 (décision du titulaire) : « IBAN connu par l'historique » (vert : lu sur une facture reçue avant la mise en service, jamais vérifié par une personne)
- *  et « IBAN masqué (prélèvement) » (gris, sans alerte). */
-export const ETATS_IBAN = Object.freeze({
-  verifie: Object.freeze({ mot: 'IBAN vérifié', couleur: 'ok' }),
-  a_verifier: Object.freeze({ mot: 'IBAN à vérifier', couleur: 'alerte' }),
-  suspect: Object.freeze({ mot: 'IBAN suspect', couleur: 'anomalie' }),
-  faux: Object.freeze({ mot: 'IBAN faux', couleur: 'anomalie' }),
-  ancien: Object.freeze({ mot: 'Ancien IBAN', couleur: 'alerte' }),
-  connu: Object.freeze({ mot: 'IBAN connu par l’historique', couleur: 'ok' }),
-  masque: Object.freeze({ mot: PHRASE_IBAN_MASQUE, couleur: 'neutre' }),
-});
-/** Le plus récent d'une liste d'après une date (date absente ou illisible = la plus ancienne). */
-const plusRecent = (liste, champ) => liste.reduce((m, x) => (!m || instant(x[champ]) > instant(m[champ]) ? x : m), null);
-const entreParentheses = (t) => (t && String(t).trim() ? ` (${String(t).trim()})` : '');
-/** Type du retrait d'une vérification. Base Cloud SQL (019) : la colonne motif_revocation_type (vide = non_precise : retiré par l'ancienne voie).
- *  Supabase (la colonne n'est pas demandée : clé absente) : le début du motif écrit par l'écran (« Le fournisseur a changé d'IBAN », « IBAN faux »). */
-function typeRetrait(c) {
-  if (Object.hasOwn(c, 'motif_revocation_type')) return c.motif_revocation_type || 'non_precise';
-  const motif = String(c.motif_revocation ?? '').trim();
-  if (/^Le fournisseur a changé d['’]IBAN/i.test(motif)) return 'iban_change';
-  if (/^IBAN faux/i.test(motif)) return 'faux';
-  return 'non_precise';
-}
-const suspect = (code, raison, extra = {}) => ({ etat: 'suspect', code, raison, ...extra });
-
-/**
- * État d'UN IBAN pour UN fournisseur (fonction pure, commune aux écrans et au MCP). Ordre de priorité :
- *  1. faux : une déclaration (ibans_faux) de cet IBAN pour ce SIREN (ou, chez Supabase, une vérification retirée avec un motif « IBAN faux : … ») ;
- *  2. verifie : une vérification ACTIVE de cet IBAN pour ce SIREN (plusieurs IBAN actifs : tous vérifiés) ;
- *  3. suspect « vérifié pour un autre fournisseur » ;
- *  4. sa dernière vérification retirée : type iban_change → ancien ; tout autre type (vide = non_precise) → suspect ;
- *  5. masque (11/12/2026) : IBAN masqué par des X (prélèvement), sans alerte ;
- *  6. suspect : IBAN invalide ; le fournisseur a un autre IBAN vérifié ; IBAN vu sur la facture d'un autre fournisseur (`vuAilleurs`) ;
- *  7. connu (11/12/2026) : lu sur une facture reçue avant la mise en service (`historique`, voir historiqueDepuisFactures) ;
- *  8. a_verifier.
- * Une décision d'une personne (vérification, IBAN faux, retrait) passe toujours AVANT la règle de l'historique.
- * Rend { etat, code, raison (phrase courte sans point final, ou null), verification?, retrait?, declaration? }.
- */
-export function etatIban({ iban, siren, verifications, faux, vuAilleurs = false, historique = null }) {
-  const i = normaliserIban(iban);
-  const declaration = plusRecent((faux ?? []).filter((d) => normaliserIban(d.iban) === i && d.siren === siren), 'declare_le');
-  if (declaration) return { etat: 'faux', code: 'declare_faux', raison: `Déclaré faux le ${dateFr(declaration.declare_le ?? null)}${entreParentheses(declaration.reponse)}`, declaration };
-  const toutes = confirmationsDe(verifications, i);
-  const miennes = toutes.filter((c) => c.siren === siren);
-  const active = plusRecent(miennes.filter((c) => !c.revoque_le), 'confirme_le');
-  if (active) return { etat: 'verifie', code: 'verifie', raison: null, verification: active };
-  if (toutes.some((c) => !c.revoque_le && c.siren !== siren)) return suspect('verifie_ailleurs', 'Cet IBAN est vérifié pour un autre fournisseur');
-  const retrait = plusRecent(miennes.filter((c) => c.revoque_le), 'revoque_le');
-  if (retrait) {
-    const type = typeRetrait(retrait);
-    if (type === 'iban_change') return { etat: 'ancien', code: 'iban_change', raison: `Le fournisseur a changé d’IBAN le ${dateFr(retrait.revoque_le ?? null)}`, retrait };
-    if (type === 'faux') return { etat: 'faux', code: 'declare_faux', raison: `Déclaré faux le ${dateFr(retrait.revoque_le ?? null)}`, retrait };
-    return suspect('verification_annulee', `La vérification de cet IBAN a été annulée le ${dateFr(retrait.revoque_le ?? null)}${entreParentheses(retrait.motif_revocation)}`, { retrait });
-  }
-  if (ibanMasque(i)) return { etat: 'masque', code: 'masque', raison: null };
-  if (!ibanValide(i)) return suspect('invalide', 'Cet IBAN n’est pas valide : il a peut-être été mal lu');
-  if (siren && (verifications ?? []).some((c) => c.siren === siren && !c.revoque_le)) return suspect('autre_iban_verifie', 'Ce n’est pas l’IBAN vérifié de ce fournisseur');
-  if (vuAilleurs) return suspect('vu_ailleurs', 'Cet IBAN apparaît aussi sur la facture d’un autre fournisseur');
-  if (connuParHistorique(historique, siren, i)) return { etat: 'connu', code: 'connu_historique', raison: raisonHistorique(historique) };
-  return { etat: 'a_verifier', code: 'a_verifier', raison: null };
-}
-
-// ---------- 6. IBAN et historique du fournisseur ----------
-/** L'état de l'IBAN (etatIban) décide de la couleur ; sans vérification ni déclaration, l'IBAN est comparé à ceux des factures ACCEPTÉES du même SIREN
- *  (une facture non acceptée ne sert jamais de référence : sinon une fausse facture se validerait elle-même). */
-/** `historiqueIban` (11/12/2026) : l'historique de l'espace (historiqueDepuisFactures), ou null (pas de date de mise en service, lecture impossible : comme avant). */
-export function controleIbanHistorique(f, memeFournisseur, ibansConfirmes, ibansFaux = [], historiqueIban = null) {
-  return indisponibleSiVerrou(historique(f, memeFournisseur, ibansConfirmes, ibansFaux, historiqueIban), ibansConfirmes, ibansFaux);
-}
-const minuscule = (t) => t.charAt(0).toLowerCase() + t.slice(1);
-function historique(f, memeFournisseur, ibansConfirmes, ibansFaux, historiqueIban) {
-  const base = { id: 'iban-historique', titre: 'IBAN et historique du fournisseur' };
-  const iban = ibanFacture(f);
-  if (!iban) return { ...base, etat: 'indisponible', phrase: aucunIban };
+  if (ibanMasque(iban)) return { ...base, etat: 'indisponible', phrase: PHRASE_IBAN_MASQUE }; // gris, sans alerte (rien à payer sur cet IBAN)
+  if (!ibanValide(iban)) return { ...base, etat: 'alerte', sansMotif: true, phrase: PHRASE_IBAN_INVALIDE }; // information seule : n'entre ni dans les alertes ni dans les points à vérifier
   const siren = f.fournisseur_siren ?? sirenDe(f.extraction);
   if (!siren) return { ...base, etat: 'indisponible', phrase: PHRASE_SIRET_NON_LU };
-  const e = etatIban({ iban, siren, verifications: ibansConfirmes, faux: ibansFaux, historique: historiqueIban });
-  if (e.etat === 'faux') return { ...base, etat: 'anomalie', phrase: `IBAN faux : ${minuscule(e.raison)}. Ne pas payer` };
-  if (e.etat === 'verifie') {
-    const c = e.verification;
-    return { ...base, etat: 'ok', phrase: `Vérifié${c.confirme_le ? ` le ${dateFr(c.confirme_le)}` : ''}${entreParentheses(c.moyen_verification)}` };
-  }
-  if (e.etat === 'ancien') return { ...base, etat: 'alerte', phrase: `Ancien IBAN : ${minuscule(e.raison)}${LEQUEL}` };
-  if (e.etat === 'masque') return { ...base, etat: 'indisponible', phrase: PHRASE_IBAN_MASQUE };
-  if (e.etat === 'connu') {
-    // « IBAN différent des factures acceptées » passe toujours devant l'historique (relecture Fable PR 1078, B2).
-    const acceptes = memeFournisseur === null ? null : new Set(memeFournisseur.filter((x) => x.id !== f.id && x.statut === 'acceptee').map((x) => normaliserIban(x.iban_normalise)).filter((x) => !!x));
-    if (acceptes && acceptes.size && !acceptes.has(iban)) return { ...base, etat: 'anomalie', phrase: `IBAN différent des factures acceptées${APPELER}` };
-    return { ...base, etat: 'ok', phrase: `IBAN connu par l’historique : ${minuscule(e.raison)}` };
-  }
-  // « Vérifié pour un autre fournisseur » est dit par « IBAN partagé » ; « invalide » par « IBAN » : pas deux fois le même rouge.
-  if (e.etat === 'suspect' && !['verifie_ailleurs', 'invalide'].includes(e.code)) {
-    return { ...base, etat: 'anomalie', phrase: `IBAN suspect : ${minuscule(e.raison)}${APPELER}` };
-  }
-  // IBAN à vérifier : comparaison avec les factures acceptées du fournisseur (règles d'avant, inchangées).
-  if (memeFournisseur === null) return { ...base, etat: 'indisponible', aConfirmer: true, phrase: PHRASE_PRECEDENTES_ILLISIBLES };
-  const connus = new Set(memeFournisseur.filter((a) => a.id !== f.id && a.statut === 'acceptee').map((a) => normaliserIban(a.iban_normalise)).filter((x) => !!x));
-  if (connus.size === 0) return { ...base, etat: 'alerte', phrase: phrasePremierIban(ibansConfirmes, siren) };
-  if (connus.has(iban)) return { ...base, etat: 'ok', phrase: 'Identique aux factures acceptées' };
-  return { ...base, etat: 'anomalie', phrase: `IBAN différent des factures acceptées${APPELER}` };
-}
-
-/** Instant d'une date (une date absente ou illisible vaut « la plus ancienne » : jamais de comparaison de chaînes). */
-const instant = (x) => { const t = x ? Date.parse(x) : NaN; return Number.isNaN(t) ? -Infinity : t; };
-
-/** IBAN à vérifier sans facture acceptée pour comparer : « Nouvel IBAN » si le fournisseur avait déjà un IBAN vérifié (qui ne l'est plus), sinon « Premier IBAN vu ». Toujours orange. */
-function phrasePremierIban(ibansConfirmes, siren) {
-  const autres = (ibansConfirmes ?? []).filter((c) => c.siren === siren);
-  if (autres.length) return `Nouvel IBAN, non vérifié${APPELER}`;
-  return 'Premier IBAN de ce fournisseur';
-}
-
-// ---------- 7. IBAN partagé ----------
-/** `ailleurs` : factures d'un AUTRE SIREN portant le même IBAN (lues par l'écran, tous statuts). `memeFournisseur` : factures du même SIREN (sert à savoir si je suis le « titulaire connu » de cet IBAN :
- *  une facture ACCEPTÉE de mon SIREN porte déjà cet IBAN).
- *  IBAN déclaré faux pour un autre SIREN (A80 : la règle de la base, ibanFauxAilleurs, même sans SIRET lu) ou vérifié pour un autre SIREN → rouge. Même IBAN chez un autre SIREN : facture acceptée → rouge (titulaire connu ou non) ; facture à valider → orange ;
- *  seulement des factures refusées → vert si je suis le titulaire connu, sinon ORANGE (un refus ne doit pas effacer la mémoire d'un IBAN frauduleux, ni accuser le vrai titulaire). */
-export function controleIbanPartage(f, ailleurs, memeFournisseur = [], ibansConfirmes, ibansFaux = []) {
-  const r = indisponibleSiVerrou(partage(f, ailleurs, memeFournisseur, ibansConfirmes, ibansFaux), ibansConfirmes, ibansFaux);
-  // Cet IBAN a été vérifié pour un AUTRE SIREN, puis ne l'est plus : au moins orange, jamais vert.
-  const iban = ibanFacture(f), siren = f.fournisseur_siren ?? sirenDe(f.extraction);
-  if (r.etat === 'ok' && iban && siren && confirmationsDe(ibansConfirmes, iban).some((c) => c.revoque_le && c.siren !== siren)) return { ...r, etat: 'alerte', phrase: `Ancienne vérification chez un autre fournisseur${APPELER}` };
-  return r;
-}
-// ---------- A80 (migration 041) : IBAN déclaré faux chez un autre fournisseur ----------
-/** Repère posé sur le contrôle « IBAN partagé » quand la règle de la base (041) exigera l'avertissement : l'écran ouvre alors la fenêtre « IBAN déclaré faux ailleurs ». */
-export const CONFIRMATION_IBAN_FAUX_AILLEURS = 'iban_faux_ailleurs';
-/** Le code de contrôle que la base (041, decider_facture) exige au niveau rouge dans les alertes d'une acceptation. */
-export const CODE_IBAN_PARTAGE = 'iban-partage';
-/**
- * La règle de la base, avec EXACTEMENT ses entrées (relecture Fable du plan A80, B1) : l'IBAN de la facture lu dans `iban_normalise` (jamais l'extraction),
- * le SIREN lu dans `fournisseur_siren` (jamais l'extraction ; vide = n'importe quel SIREN). Rend la déclaration la plus récente qui déclenche la règle, ou null.
- * Même condition que public.iban_faux_ailleurs (041) : x.iban = iban et (siren vide ou x.siren <> siren). `ibansFaux` null (illisible) : null (la base, elle, voit ;
- * la porte refuse alors « iban_faux_ailleurs_non_confirme » et l'écran recharge la facture).
- */
-export function ibanFauxAilleurs(f, ibansFaux) {
-  const iban = normaliserIban(f?.iban_normalise);
-  if (!iban) return null;
-  const siren = f.fournisseur_siren || null;
-  return plusRecent((ibansFaux ?? []).filter((d) => normaliserIban(d.iban) === iban && (!siren || d.siren !== siren)), 'declare_le');
-}
-function phraseFauxAilleurs(f, declaration) {
-  const le = declaration.declare_le ? ` le ${dateFr(declaration.declare_le)}` : '';
-  if (f.fournisseur_siren) return `IBAN déclaré faux chez un autre fournisseur${le}${APPELER}`;
-  if (sirenDe(f.extraction)) return `IBAN déclaré faux${le} ; SIRET de la facture non rattaché${APPELER}`;
-  return `IBAN déclaré faux${le} ; SIRET de la facture non lu${APPELER}`;
-}
-
-function partage(f, ailleurs, memeFournisseur, ibansConfirmes, ibansFaux) {
-  const base = { id: CODE_IBAN_PARTAGE, titre: 'IBAN partagé' };
-  const iban = ibanFacture(f);
-  if (!iban) return { ...base, etat: 'indisponible', phrase: aucunIban };
-  // A80 (041) : avant tout le reste (même sans SIRET lu) ; cette phrase passe avant « vérifié pour un autre fournisseur » quand les deux s'appliquent.
-  const declaration = ibanFauxAilleurs(f, ibansFaux);
-  if (declaration) return { ...base, etat: 'anomalie', confirmation: CONFIRMATION_IBAN_FAUX_AILLEURS, phrase: phraseFauxAilleurs(f, declaration) };
-  if (ibanMasque(iban)) return { ...base, etat: 'indisponible', phrase: PHRASE_IBAN_MASQUE }; // 11/12/2026 : des X ne se comparent pas d'un fournisseur à l'autre
-  const siren = f.fournisseur_siren ?? sirenDe(f.extraction);
-  if (!siren) return { ...base, etat: 'indisponible', phrase: PHRASE_SIRET_NON_LU };
-  // Cet IBAN est vérifié (vérification active) pour un AUTRE SIREN : anomalie, quoi qu'il arrive aux factures.
-  if (confirmationsDe(ibansConfirmes, iban).some((c) => !c.revoque_le && c.siren !== siren)) return { ...base, etat: 'anomalie', phrase: `IBAN vérifié chez un autre fournisseur${APPELER}` };
-  // Filet d'avant A80 (IBAN lu seulement dans l'extraction, SIREN lu seulement dans l'extraction) : rouge aussi, sans le repère (la base ne l'exige pas).
-  if ((ibansFaux ?? []).some((d) => normaliserIban(d.iban) === iban && d.siren !== siren)) return { ...base, etat: 'anomalie', phrase: `IBAN déclaré faux chez un autre fournisseur${APPELER}` };
-  if (ailleurs === null) return { ...base, etat: 'indisponible', aConfirmer: true, phrase: 'Non contrôlé : recherche chez les autres fournisseurs incomplète, réessayer' };
-  const autres = ailleurs.filter((a) => a.id !== f.id && a.fournisseur_siren && a.fournisseur_siren !== siren && normaliserIban(a.iban_normalise) === iban);
-  if (autres.length === 0) return { ...base, etat: 'ok', phrase: 'Chez aucun autre fournisseur' };
-  const acceptees = autres.filter((a) => a.statut === 'acceptee');
-  if (acceptees.length > 0) {
-    // Les noms cités viennent seulement des factures acceptées (jamais d'une facture à valider ou refusée).
-    const noms = [...new Set(acceptees.map((a) => a.fournisseur?.trim()).filter((x) => !!x))];
-    const qui = noms.length ? ` (${noms.slice(0, 2).join(', ')})` : '';
-    return { ...base, etat: 'anomalie', phrase: `Sur une facture acceptée d’un autre fournisseur${qui}${APPELER}` };
-  }
-  if (autres.some((a) => a.statut === 'a_valider')) return { ...base, etat: 'alerte', phrase: `Sur une facture à valider d’un autre fournisseur${APPELER}` };
-  const titulaireConnu = !!memeFournisseur && memeFournisseur.some((a) => a.id !== f.id && a.statut === 'acceptee' && normaliserIban(a.iban_normalise) === iban);
-  if (titulaireConnu) return { ...base, etat: 'ok', phrase: 'IBAN de ce fournisseur ; l’autre facture est refusée' };
-  return { ...base, etat: 'alerte', phrase: `Sur une facture refusée d’un autre fournisseur${APPELER}` };
+  if (memeFournisseur === null) return { ...base, etat: 'indisponible', phrase: PHRASE_PRECEDENTES_ILLISIBLES };
+  const connus = new Set(memeFournisseur.filter((a) => a.id !== f.id && a.statut === 'acceptee').map((a) => normaliserIban(a.iban_normalise)).filter((x) => !!x && !ibanMasque(x)));
+  if (connus.size === 0) return { ...base, etat: 'indisponible', phrase: PHRASE_IBAN_RIEN_A_COMPARER };
+  if (connus.has(iban)) return { ...base, etat: 'ok', phrase: PHRASE_IBAN_IDENTIQUE };
+  return { ...base, etat: 'alerte', sansMotif: true, phrase: PHRASE_IBAN_DIFFERENT };
 }
 
 // ---------- 9. Lignes ----------
@@ -605,37 +346,40 @@ export function problemeLecture(f) {
   return null;
 }
 
-/** Les huit vérifications actives (les trois dernières avant « Lignes » ont besoin des autres factures : même fournisseur, ou même IBAN chez un autre fournisseur ; « Lignes » a besoin des lignes lues, null si leur lecture a échoué).
- *  `identite` : voir `controleDestinataire` (null = destinataire non vérifié). `ibansFaux` : IBAN déclarés faux (019 ; [] si la table n'existe pas, null si sa lecture a échoué).
- *  `fournisseurEssai` (A41) : le fournisseur de la facture est coché « fournisseur d'essai » (voir controleSiret).
- *  `historique` (11/12/2026) : l'historique de l'espace (historiqueDepuisFactures) ; null = pas de date de mise en service ou lecture impossible (comme avant). */
-export function controlerFacture(f, memeFournisseur, ailleursIban, lignes, ibansConfirmes, identite = null, ibansFaux = [], { fournisseurEssai = false, historique: historiqueIban = null } = {}) {
+/** Les six vérifications actives (« Doublon » et « IBAN » ont besoin des autres factures du même fournisseur, null si leur lecture a échoué ; « Lignes » a besoin des lignes lues, null si leur lecture a échoué).
+ *  `identite` : voir `controleDestinataire` (null = destinataire non vérifié).
+ *  `fournisseurEssai` (A41) : le fournisseur de la facture est coché « fournisseur d'essai » (voir controleSiret). */
+export function controlerFacture(f, memeFournisseur, lignes, identite = null, { fournisseurEssai = false } = {}) {
   const x = f.extraction_erreur ? null : f.extraction;
   const probleme = problemeLecture(f);
   const liste = [controleTotaux(x, f.type_document === 'avoir'), controleSiret(x, fournisseurEssai, f.fournisseur), controleDestinataire(x, identite)];
   const lues = probleme ? liste.map((c) => ({ ...c, phrase: probleme })) : liste;
   const doublon = controleDoublon({ id: f.id, numero: f.numero ?? null, montant_ttc: f.montant_ttc ?? null, date_facture: f.date_facture ?? null, fournisseur_siren: f.fournisseur_siren, numero_normalise: f.numero_normalise, extraction: x }, memeFournisseur);
   const e = { id: f.id, fournisseur_siren: f.fournisseur_siren, iban_normalise: f.iban_normalise, extraction: x };
-  const ibans = [controleIban(e), controleIbanHistorique(e, memeFournisseur, ibansConfirmes, ibansFaux, historiqueIban), controleIbanPartage(e, ailleursIban, memeFournisseur, ibansConfirmes, ibansFaux)];
-  return [...lues, doublon, ...ibans.map((c) => (probleme ? { ...c, phrase: probleme } : c)), controleLignes(f, lignes)];
+  const iban = controleIban(e, memeFournisseur);
+  return [...lues, doublon, probleme ? { ...iban, phrase: probleme } : iban, controleLignes(f, lignes)];
 }
 
 /** Phrase de synthèse en haut des vérifications. Ne dit jamais « facture sûre ». `decidee` : facture déjà acceptée ou refusée. */
 export function synthese(controles, decidee = false) {
-  const anomalies = controles.filter((c) => c.etat === 'anomalie').length;
-  const points = anomalies + controles.filter((c) => c.etat === 'alerte' || (c.aConfirmer && c.etat === 'indisponible')).length;
-  const grises = controles.filter((c) => c.etat === 'indisponible' && !c.aConfirmer).length;
+  // 12/12/2026 : l'avertissement d'IBAN (sansMotif) n'est PAS un point à vérifier : il est dit à part.
+  const aPart = controles.filter((c) => c.sansMotif && c.etat === 'alerte');
+  const comptes = controles.filter((c) => !(c.sansMotif && c.etat === 'alerte'));
+  const anomalies = comptes.filter((c) => c.etat === 'anomalie').length;
+  const points = anomalies + comptes.filter((c) => c.etat === 'alerte' || (c.aConfirmer && c.etat === 'indisponible')).length;
+  const grises = comptes.filter((c) => c.etat === 'indisponible' && !c.aConfirmer).length;
   const s = (n) => (n > 1 ? 's' : '');
-  if (points > 0) return `${points} point${s(points)} ${decidee ? `relevé${s(points)}` : 'à vérifier'}${anomalies > 0 ? ` (dont ${anomalies} anomalie${s(anomalies)})` : ''}`;
-  if (grises === controles.length) return 'Aucun contrôle possible : voir la facture';
-  if (grises > 0) return `Aucun point relevé ; ${grises} contrôle${s(grises)} non fait${s(grises)}`;
-  return 'Aucun point relevé';
+  const avert = aPart.length ? ` ; ${aPart.length} avertissement${s(aPart.length)} : ${aPart.map((c) => c.phrase).join(' ; ')}` : '';
+  if (points > 0) return `${points} point${s(points)} ${decidee ? `relevé${s(points)}` : 'à vérifier'}${anomalies > 0 ? ` (dont ${anomalies} anomalie${s(anomalies)})` : ''}${avert}`;
+  if (grises === comptes.length && !aPart.length) return 'Aucun contrôle possible : voir la facture';
+  if (grises > 0) return `Aucun point relevé ; ${grises} contrôle${s(grises)} non fait${s(grises)}${avert}`;
+  return `Aucun point relevé${avert}`;
 }
 
 /** Une fois la facture décidée (acceptée ou refusée), les conseils (« appeler le fournisseur », « réessayer ») n'ont plus de sens : ils sont retirés, le constat reste.
  *  Seul le texte change : l'état (vert, orange, rouge, gris) de chaque contrôle est gardé. */
 export function phraseApresDecision(phrase) {
-  return phrase.replace(APPELER, '').replace(/, réessayer$/, '');
+  return phrase.replace(/, réessayer$/, '');
 }
 export const controlesApresDecision = (controles) => controles.map((c) => ({ ...c, phrase: phraseApresDecision(c.phrase) }));
 
@@ -645,10 +389,10 @@ export const nombreAnomalies = (c) => c.filter((x) => x.etat === 'anomalie').len
 export const TEXTE_MAX = 300;
 export const ALERTES_MAX = 20;
 
-/** Alertes réellement affichées : les vérifications actives en orange (« alerte ») ou rouge (« anomalie »), et les grises « à confirmer » (vérification impossible sur un point grave : orange). Les autres grises sont ignorées. */
+/** Alertes réellement affichées (celles qui demandent un motif pour accepter) : les vérifications actives en orange (« alerte ») ou rouge (« anomalie »), et les grises « à confirmer » (vérification impossible sur un point grave : orange). Les autres grises sont ignorées, et le simple avertissement `sansMotif` (IBAN différent) aussi. */
 export function alertesAffichees(controles) {
   return controles
-    .filter((c) => (c.etat === 'alerte' || c.etat === 'anomalie' || c.aConfirmer))
+    .filter((c) => !c.sansMotif && (c.etat === 'alerte' || c.etat === 'anomalie' || c.aConfirmer))
     .map((c) => ({ code: c.id.slice(0, TEXTE_MAX), niveau: c.etat === 'anomalie' ? 'rouge' : 'orange', message: (c.phrase.startsWith(c.titre) ? c.phrase : `${c.titre} : ${c.phrase}`).slice(0, TEXTE_MAX) }))
     .slice(0, ALERTES_MAX);
 }

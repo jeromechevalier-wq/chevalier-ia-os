@@ -33,8 +33,6 @@ function donnees() {
       conteste_le: '2026-11-27T09:00:00Z', depuis: '2026-11-27', jours_depuis: 5, resultat_id: 'rc-1', resultat: 'avoir_obtenu', montant_obtenu: 40, note: 'Avoir reçu', saisi_par: 'achats@exemple.test', saisi_le: '2026-11-30T09:00:00Z', etat: 'avoir_obtenu' }],
     v_resultats_contestations: [{ id: 'rc-1', contestation_id: 'c-1', facture_id: 'fa-1', article_fournisseur_id: 'af-1', fournisseur_id: 'f-1', fournisseur: 'Aciers Exemple', designation: 'Treillis soudé', reference_fournisseur: null,
       resultat: 'avoir_obtenu', montant_obtenu: 40, note: 'Avoir reçu', montant_demande: 40, saisi_par: 'achats@exemple.test', saisi_le: '2026-11-30T09:00:00Z', par_ou: 'écran', remplace_id: null, archive_le: null, archive_par: null }],
-    fournisseurs_a_verifier: demo.file,
-    ibans_confirmes: demo.confirmations,
     fournisseurs: demo.fournisseurs,
     chantiers: [
       { id: 'c1', nom: 'Villa Essai', code: 'CH-0001', client: 'Client Essai', statut: 'en_cours', archive: false, adresse: null, budget_ht: 100, date_debut: null, date_fin_prevue: null, date_fin_reelle: null },

@@ -6,7 +6,7 @@
 // et dans la base (027 : écran seulement). Aucun réseau ici : la connexion à la base est donnée par l'appelant.
 import { estCompteTitulaire } from '../../os/comptes-maison.js';
 import { h } from '../../os/ui.js';
-import { estBaseSupabase } from './ibans-faux.js';
+import { estBaseSupabase } from './base-supabase.js';
 
 export const TABLE_FOURNISSEURS_ESSAI = 'fournisseurs';
 /** Lue À PART (colonne absente avant 027, et chez Supabase) : un échec ne casse jamais une liste. */

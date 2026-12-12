@@ -2,7 +2,6 @@
 import assert from 'node:assert/strict';
 import { test, describe } from 'node:test';
 import { creerActions, ErreurAction, messageServeur, CODES_A_RECHARGER, MESSAGE_REFUS_SERVEUR, MESSAGE_REPONSE_INATTENDUE, ACTIONS_PAR_LA_PORTE, ACTIONS_PORTE_SEULEMENT, MESSAGE_PAS_CETTE_BASE } from '../js/os/actions-metier.js';
-import { creerGestesIban, RAISON_SUPABASE } from '../js/modules/achatscommun/gestes-iban.js';
 import { creerClient, ErreurBase } from '../js/os/supabase.js';
 import { estConnexionSupabase } from '../js/os/base-reglages.js';
 
@@ -188,13 +187,13 @@ describe('A6 archiver et désarchiver : la porte (Cloud SQL) ou le webhook (Supa
     await a.appelerActionMetier('relier_chantier', { facture_id: 'f1', chantier_id: 'c1' });
     assert.equal(appels.at(-1).url, `${PORTE}/action/relier_chantier`);
     assert.deepEqual(tickets, []);
-    assert.deepEqual(Object.keys(ACTIONS_PAR_LA_PORTE), ['archiver', 'desarchiver', 'confirmer_iban', 'revoquer_iban', 'iban_faux', // + les gestes IBAN (PR A15-2, voir I16)
+    assert.deepEqual(Object.keys(ACTIONS_PAR_LA_PORTE), ['archiver', 'desarchiver',
       'modifier_fournisseur', 'modifier_article_fournisseur', 'modifier_agence', 'ajouter_agence', 'creer_article_reference', 'renommer_reference', // + PR A18 (voir V5) ; 062 : nom court
       'rouvrir', 'relier_chantier', 'creer_agence', 'creer_chantier', 'modifier_chantier', // + PR A1 (voir A1-11)
       'valider_rapprochement', 'refuser_suggestion', 'reprendre_suggestion', 'dissocier_rapprochement',
       'changer_chantier', // + A32
       'defaire_groupe', // + PR A43 b (voir A43b-3)
-      'saisir_iban', 'creer_fournisseur', 'chercher_entreprise', // + A48 et A49 (voir A49-1)
+      'creer_fournisseur', 'chercher_entreprise', // + A49 (voir A49-1)
       'annuler_refus_suggestion', // + A57
       'marquer_test_facture', 'demarquer_test_facture', // + A64 (voir A64-9)
       'marquer_sans_equivalent', // + A75
@@ -337,16 +336,15 @@ describe('A6 archiver et désarchiver : la porte (Cloud SQL) ou le webhook (Supa
     await assert.rejects(refus.appelerActionMetier('dissocier_rapprochement', { article_fournisseur_id: 'a1' }), (e) => e instanceof ErreurAction && e.code === 'groupe_un_seul_article' && e.message === message);
   });
 
-  test('A49-1 saisir un IBAN, créer un fournisseur, chercher dans l’annuaire : par la porte (Cloud SQL) ; refusés sans rien envoyer chez Jérôme (Supabase) ; le SIREN en double garde l’identifiant de la fiche', async () => {
-    const { a, appels, tickets } = monterPorte({ repondre: () => ({ status: 200, corps: { ok: true, fournisseur_id: 'fo1', etat_iban: 'verifie' } }) });
-    await a.appelerActionMetier('saisir_iban', { fournisseur_id: 'fo1', iban: 'FR7619901000010000000000113' });
-    const r = await a.appelerActionMetier('creer_fournisseur', { siren: '123456782', nom: 'Matériaux Essai', verifie_au_telephone: true });
+  test('A49-1 créer un fournisseur, chercher dans l’annuaire : par la porte (Cloud SQL) ; refusés sans rien envoyer chez Jérôme (Supabase) ; le SIREN en double garde l’identifiant de la fiche', async () => {
+    const { a, appels, tickets } = monterPorte({ repondre: () => ({ status: 200, corps: { ok: true, fournisseur_id: 'fo1' } }) });
+    const r = await a.appelerActionMetier('creer_fournisseur', { siren: '123456782', nom: 'Matériaux Essai' });
     await a.appelerActionMetier('chercher_entreprise', { numero: '123456782' });
-    assert.deepEqual(appels.map((c) => c.url), [`${PORTE}/action/saisir_iban`, `${PORTE}/action/creer_fournisseur`, `${PORTE}/action/chercher_entreprise`]);
-    assert.equal(r.etat_iban, 'verifie');
+    assert.deepEqual(appels.map((c) => c.url), [`${PORTE}/action/creer_fournisseur`, `${PORTE}/action/chercher_entreprise`]);
+    assert.equal(r.fournisseur_id, 'fo1');
     assert.deepEqual(tickets, []);
     const { a: supa, appels: rien } = monterPorte({ adresseBase: SUPA, repondre: () => ({ status: 200, corps: { ok: true } }) });
-    for (const nom of ['saisir_iban', 'creer_fournisseur', 'chercher_entreprise']) {
+    for (const nom of ['creer_fournisseur', 'chercher_entreprise']) {
       await assert.rejects(supa.appelerActionMetier(nom, {}), (e) => e instanceof ErreurAction && e.code === 'non_disponible' && e.message === MESSAGE_PAS_CETTE_BASE, nom);
     }
     assert.equal(rien.length, 0);
@@ -501,45 +499,6 @@ describe('A6 archiver et désarchiver : la porte (Cloud SQL) ou le webhook (Supa
     await assert.rejects(refuse.appelerActionMetier('archiver', { facture_id: 'f1' }), (e) => e instanceof ErreurAction && e.code === 'reconnexion');
   });
 
-  // I16 (PR A15-2) : les gestes IBAN. Cloud SQL : la porte (iban_exact, iban_faux, iban_change), avec le badge, sans ticket ni webhook ni e-mail.
-  // Supabase (maison de Jérôme) : les webhooks confirmer_iban / revoquer_iban, corps INCHANGÉS ; « L'IBAN est faux » d'un IBAN jamais vérifié : grisé, rien ne part.
-  const CIBLE = { fournisseurId: 'fo1', nom: 'Fournisseur Exemple', siren: '500000005', iban: 'FR7630006000011234567890189', etat: { etat: 'a_verifier', code: 'nouveau', raison: null }, factureId: 'f1', verificationId: null };
-  test('I16 Cloud SQL : « L’IBAN est exact » part vers /action/iban_exact (champ `reponse`), « L’IBAN est faux » vers /action/iban_faux, « Le fournisseur a changé d’IBAN » vers /action/iban_change', async () => {
-    const { a, appels, tickets } = monterPorte({ repondre: () => ({ status: 200, corps: { ok: true } }) });
-    const g = creerGestesIban({ actions: a, supabase: false });
-    await g.exact(CIBLE, ' Standard du fournisseur, numéro connu ');
-    await g.faux(CIBLE, 'Le fournisseur dit que ce compte n’est pas le sien');
-    await g.change('v1', 'nouvelle banque annoncée');
-    assert.deepEqual(appels.map((c) => c.url), [`${PORTE}/action/iban_exact`, `${PORTE}/action/iban_faux`, `${PORTE}/action/iban_change`]);
-    assert.deepEqual(appels.map((c) => JSON.parse(c.init.body)), [
-      { fournisseur_id: 'fo1', iban: CIBLE.iban, facture_id: 'f1', reponse: 'Standard du fournisseur, numéro connu' },
-      { fournisseur_id: 'fo1', iban: CIBLE.iban, reponse: 'Le fournisseur dit que ce compte n’est pas le sien', facture_id: 'f1' },
-      { id: 'v1', motif: 'Le fournisseur a changé d’IBAN : nouvelle banque annoncée' },
-    ]);
-    assert.ok(appels.every((c) => c.init.headers.Authorization === 'Bearer badge-essai'));
-    assert.deepEqual(tickets, [], 'aucun ticket, aucun webhook');
-    assert.doesNotMatch(JSON.stringify(appels.map((c) => c.init.body)), /moyen_verification|courriel|email/);
-  });
-  test('I16 Supabase : webhooks `confirmer_iban` et `revoquer_iban`, corps inchangés ; `iban_faux` jamais envoyé ; « L’IBAN est faux » grisé pour un IBAN jamais vérifié', async () => {
-    const { a, appels, tickets } = monterPorte({ adresseBase: SUPA, repondre: () => ({ status: 200, corps: { ok: true } }) });
-    const g = creerGestesIban({ actions: a, supabase: true });
-    await g.exact(CIBLE, 'Standard du fournisseur, numéro connu');
-    await g.change('v1', 'nouvelle banque annoncée');
-    await g.faux({ ...CIBLE, etat: { etat: 'verifie', code: 'ok', raison: null }, verificationId: 'v2' }, 'Compte fermé selon le fournisseur');
-    assert.deepEqual(appels.map((c) => c.url), [H('a'), H('a'), H('a')]);
-    assert.deepEqual(appels.map((c) => JSON.parse(c.init.body)), [
-      { fournisseur_id: 'fo1', iban: CIBLE.iban, facture_id: 'f1', moyen_verification: 'Standard du fournisseur, numéro connu', action: 'confirmer_iban' },
-      { id: 'v1', motif: 'Le fournisseur a changé d’IBAN : nouvelle banque annoncée', action: 'revoquer_iban' },
-      { id: 'v2', motif: 'IBAN faux : Compte fermé selon le fournisseur', action: 'revoquer_iban' },
-    ]);
-    assert.deepEqual(tickets, ['actions', 'actions', 'actions']);
-    // IBAN jamais vérifié : rien ne part, la raison est dite.
-    assert.equal(g.possibilites(CIBLE).faux.ok, false);
-    assert.equal(g.possibilites(CIBLE).faux.raison, RAISON_SUPABASE);
-    await assert.rejects(g.faux(CIBLE, 'Compte fermé selon le fournisseur'), (e) => e.message === RAISON_SUPABASE);
-    await assert.rejects(a.appelerActionMetier('iban_faux', { fournisseur_id: 'fo1', iban: CIBLE.iban, reponse: 'abc' }), (e) => e instanceof ErreurAction && e.message === MESSAGE_PAS_CETTE_BASE);
-    assert.equal(appels.length, 3, 'rien de plus n’est parti');
-  });
 });
 
 // ─── PR A18 : fiches fournisseur et agence, articles de référence ───

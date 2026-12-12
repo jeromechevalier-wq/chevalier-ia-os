@@ -5,7 +5,7 @@
 import { validerConfiguration } from '../functions/src/base/porte-base.js';
 import { SQL_CATALOGUE_RELATIONS, SQL_CATALOGUE_FONCTIONS } from '../functions/src/base/porte-requetes.js';
 import {
-  creerAssistantAchats, COLONNES_FACTURE, COLONNES_CHANTIERS, COLONNES_AGENCES, COLONNES_FOURNISSEURS, COLONNES_LIGNE, COLONNES_IBANS,
+  creerAssistantAchats, COLONNES_FACTURE, COLONNES_CHANTIERS, COLONNES_AGENCES, COLONNES_FOURNISSEURS, COLONNES_LIGNE,
 } from '../functions/src/base/assistant-achats.js';
 
 export const EMAIL = 'lea@exemple.test';
@@ -37,7 +37,6 @@ const TABLES_COLONNES = {
   etablissements_fournisseur: COLONNES_AGENCES,
   fournisseurs: COLONNES_FOURNISSEURS,
   lignes_facture: [...COLONNES_LIGNE, 'facture_id', 'id'],
-  ibans_confirmes: COLONNES_IBANS,
   favoris_os: ['utilisateur', 'cle'], // hors liste de l'assistant : jamais lue
 };
 export const RELATIONS = Object.entries(TABLES_COLONNES).flatMap(([t, cols]) => [...new Set(cols)].map((c) => ({ relation: t, colonne: c, type: c === 'id' || c.endsWith('_id') ? 'uuid' : 'text' })));
@@ -154,8 +153,6 @@ export function donneesDeBase() {
     ],
     fournisseurs: [{ id: FO1, siren: '123456789', nom: 'Matériaux Essai', statut: 'actif' }],
     lignes_facture: [{ id: id(401), facture_id: F1, position: 1, designation: 'Ciment', quantite: 1, unite: 'u', prix_unitaire_ht: 100, montant_ht: 100, taux_tva: 20 }],
-    ibans_confirmes: [],
-    ibans_faux: [], // lue seulement si le catalogue la connaît (migration 019 installée) ; absente du catalogue par défaut
     favoris_os: [],
   };
 }
@@ -257,7 +254,6 @@ export function fauxReseau(repondre = () => reponse(200, { ok: true })) {
 /** Service prêt à l'emploi ; tout se surcharge. */
 export function service({
   base = fausseBase(), reseau = fauxReseau(), comptes = [EMAIL], connexion = CONNEXION, n8n = N8N, config = async () => CONFIG, maintenant = () => 1_800_000_000_000, journal = [], ouvertures = { n: 0 }, identite,
-  miseEnService,
 } = {}) {
   const s = creerAssistantAchats({
     lireConfiguration: config,
@@ -267,7 +263,6 @@ export function service({
     lireAdresseN8n: async () => n8n,
     reseau: reseau.reseau,
     ...(identite ? { lireIdentite: identite } : {}),
-    ...(miseEnService ? { lireMiseEnService: miseEnService } : {}),
     maintenant,
     journal: (e) => journal.push(e),
   });

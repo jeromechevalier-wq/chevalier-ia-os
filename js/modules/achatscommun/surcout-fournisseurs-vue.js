@@ -10,7 +10,7 @@
 import { h, icone, valeurManquante } from '../../os/ui.js';
 import { creerBlocRepliable } from '../../os/bloc-repliable.js';
 import { estUnManque, manqueDeRaison, BULLE_NON_LUE } from './donnee-manquante.js';
-import { feuilleCommune } from './fenetre-iban.js';
+import { feuilleCommune } from './feuille-commune.js';
 import { graphique } from './graphique.js';
 import { eurosCalcul } from './calcul-surcout.js';
 import { TEXTE_SURCOUT_LECTURE, TEXTE_EXPORTER_DETAIL, TEXTE_VOIR_CALCUL, libelleMoyen, boutonVoirCalcul } from './calcul-surcout-vue.js';

@@ -118,18 +118,6 @@ export async function lireIdentiteAchats(donnees, { maintenant = Date.now } = {}
   };
 }
 
-/**
- * 11/12/2026 (IBAN connu par l'historique) : le jour de mise en service des Achats de la maison, champ facultatif `achats_mise_en_service` (« AAAA-MM-JJ ») de reglages_maison/ecran.
- * Écrit par l'administrateur seulement (SDK d'administration) ; aucun code du serveur ne l'écrit. Même fiche et même cache de 60 s. Rend la valeur brute (jugée par jourMiseEnService)
- * ou undefined (champ absent, fiche illisible sans valeur connue : rien ne change, toutes les alertes restent).
- */
-export async function lireMiseEnServiceAchats(donnees, { maintenant = Date.now } = {}) {
-  if (!donnees || donnees.base) return undefined;
-  const { fiche, connue } = await lireFicheEcran(donnees, maintenant);
-  const v = connue && fiche && typeof fiche === 'object' ? fiche.achats_mise_en_service : undefined;
-  return typeof v === 'string' ? v : undefined;
-}
-
 export async function lireConfig(donnees, { racine, membres = null } = {}) {
   const choix = await choixConfiguration(donnees, { racine, membres });
   const [etapes, phases, reglages] = await Promise.all(['etapes', 'phases', 'reglages'].map((id) => donnees.document(C.parametres, id)));
