@@ -6,7 +6,7 @@ import { readFileSync, readdirSync } from 'node:fs';
 import { expect } from './_expect-achatsfactures.js';
 import {
   PREFIXE_SIRET_EXCEPTION,
-  controleIban, PHRASE_IBAN_DIFFERENT, PHRASE_IBAN_IDENTIQUE, PHRASE_IBAN_RIEN_A_COMPARER, PHRASE_IBAN_MASQUE, ibanValide, normaliserIban, synthese, controleDestinataire as controleDestinataireBrut,
+  controleIban, PHRASE_IBAN_INVALIDE, PHRASE_IBAN_DIFFERENT, PHRASE_IBAN_IDENTIQUE, PHRASE_IBAN_RIEN_A_COMPARER, PHRASE_IBAN_MASQUE, ibanValide, normaliserIban, synthese, controleDestinataire as controleDestinataireBrut,
   controleDoublon, numeroNormalise, sirenDe, controleSiret, controleTotaux, controleLignes, controlerFacture as controlerFactureBrut, luhnValide, siretValide, nomsCoherents, alertesAffichees, phraseApresDecision, controlesApresDecision,
 } from '../js/modules/achatsfactures/controles.js';
 import * as tousLesControles from '../js/modules/achatsfactures/controles.js';
@@ -248,9 +248,15 @@ describe('IBAN : format', () => {
     expect(controleIban({ id: 'me', extraction: extr({ iban: IBAN_FR, fournisseur: { ...vide, siret: null } }) }, [liee({})]).etat).toBe('indisponible')
     expect(controleIban(moiIban(IBAN_FR), null).etat).toBe('indisponible')
   })
-  test('un IBAN mal formé ou étranger n’est plus jugé : seule la comparaison au même fournisseur compte', () => {
-    expect(controleIban(moiIban('FR7630006000011234567890188'), [liee({ iban_normalise: 'FR7630006000011234567890188' })]).etat).toBe('ok')
-    expect(controleIban(moiIban('DE89 3704 0044 0532 0130 00'), [liee({})])).toMatchObject({ etat: 'alerte', sansMotif: true })
+  test('IBAN invalide (clé fausse, souvent mal lu) : information seule, sans motif, jamais rouge ni dans les alertes ; l’IBAN étranger valide n’est plus jugé', () => {
+    const c = controleIban(moiIban('FR7630006000011234567890188'), [liee({})])
+    expect(c).toMatchObject({ id: 'iban', etat: 'alerte', sansMotif: true, phrase: 'IBAN invalide : comparer avec le PDF' })
+    expect(PHRASE_IBAN_INVALIDE).toBe('IBAN invalide : comparer avec le PDF')
+    expect(controleIban(moiIban('FR7630006000011234567890188'), null)).toMatchObject({ etat: 'alerte', sansMotif: true }) // même sans lecture des autres factures
+    expect(alertesAffichees([c])).toEqual([])
+    expect(synthese([c])).toContain('1 avertissement : IBAN invalide')
+    expect(synthese([c])).not.toContain('à vérifier')
+    expect(controleIban(moiIban('DE89 3704 0044 0532 0130 00'), [liee({})])).toMatchObject({ etat: 'alerte', sansMotif: true, phrase: PHRASE_IBAN_DIFFERENT })
   })
   test('gris : aucun IBAN lu (jamais rouge) ; anciennes factures sans le champ', () => {
     expect(controleIban(moiIban(null), [liee({})])).toMatchObject({ etat: 'indisponible', phrase: 'Aucun IBAN lu' })

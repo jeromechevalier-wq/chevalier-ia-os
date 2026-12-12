@@ -104,6 +104,20 @@ describe('Achats par l’assistant : décisions (par le service des Achats, plus
     assert.equal(e.reseau.appels.length, 0);
   });
 
+  test('C1c 12/12/2026 : IBAN invalide (clé fausse) : avertissement sans motif, valider_facture_achat accepte sans motif et l’IBAN n’est pas une alerte', async () => {
+    const d = donneesDeBase();
+    const f = d.factures.find((x) => x.id === F1);
+    f.lignes_etat = 'non_lues';
+    f.iban_normalise = 'FR7630006000011234567890188'; // clé fausse
+    f.extraction = { total_ht: 100, total_tva: 20, total_ttc: 120, iban: 'FR7630006000011234567890188', fournisseur: { nom: 'Matériaux Essai', siret: '12345678200010' } };
+    assert.deepEqual(alertesDeLEcran(d, d.etablissements_fournisseur[0]), []);
+    const e = service({ base: fausseBase({ donnees: d }) });
+    const lue = await e.s.lireFacture({ email: EMAIL, factureId: F1 });
+    assert.deepEqual([lue.controles.find((c) => c.id === 'iban').etat, lue.controles.find((c) => c.id === 'iban').phrase], ['alerte', 'IBAN invalide : comparer avec le PDF']);
+    assert.ok(!lue.alertes.some((a) => /iban/i.test(a.code)));
+    assert.deepEqual(await e.s.validerFacture({ email: EMAIL, factureId: F1, agenceId: AG_ACTIVE }), { ok: true, factureId: F1, statut: 'acceptee' });
+  });
+
   test('C1b 12/12/2026 : annuaire officiel indisponible, absent ou « inconnu » : jamais une alerte ni un motif demandé pour le SIRET du fournisseur', async () => {
     for (const annuaire of [{ interroge: true, disponible: false }, { interroge: false }, { interroge: true, disponible: true, trouve: false }, undefined]) {
       const d = donneesDeBase();

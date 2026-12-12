@@ -158,12 +158,18 @@ test('6 boutons de la fiche (en haut à droite, dans l’en-tête) : même haute
   await attendreBlocs(page);
   const boutons = page.locator('[data-role="fiche"] .ff-tete .bouton');
   await expect(boutons.first()).toBeVisible();
-  const hauteurs = await boutons.evaluateAll((els) => els.filter((e) => !e.classList.contains('bouton-petit')).map((e) => Math.round(e.getBoundingClientRect().height)));
-  expect(hauteurs.length).toBeGreaterThanOrEqual(2);
-  expect(new Set(hauteurs).size).toBe(1); // tous les boutons de la rangée ont la même hauteur
+  const hauteursDe = () => boutons.evaluateAll((els) => els.filter((e) => !e.classList.contains('bouton-petit')).map((e) => Math.round(e.getBoundingClientRect().height)));
+  const enLecture = await hauteursDe();
   await expect(page.locator('[data-role="fiche"] .ff-tete [data-action="modifier-fiche"]')).toHaveClass(/bouton-principal/);
-  await expect(page.locator('[data-role="fiche"] .ff-tete [data-action="iban-change"]')).toHaveClass(/bouton-secondaire/);
   await capture(page, '6-boutons', { clip: { x: 0, y: 0, width: 1280, height: 330 } });
+  // Le geste « a changé d'IBAN » (12/12/2026) n'existe plus : la rangée a seulement « Modifier » en lecture. Le second bouton secondaire à contour est « Annuler », en modification.
+  await page.locator('[data-role="fiche"] .ff-tete [data-action="modifier-fiche"]').click();
+  const annuler = page.locator('[data-role="fiche"] .ff-tete [data-action="annuler-fiche"]');
+  await expect(annuler).toHaveClass(/bouton-secondaire/);
+  await expect(page.locator('[data-role="fiche"] .ff-tete [data-action="enregistrer-fiche"]')).toHaveClass(/bouton-principal/);
+  const enModification = await hauteursDe();
+  expect(enModification.length).toBeGreaterThanOrEqual(2);
+  expect(new Set([...enLecture, ...enModification]).size).toBe(1); // tous les boutons de la rangée, en lecture comme en modification, ont la même hauteur
 });
 
 test('B1 départ : la fiche est ouverte, « À négocier » est ouvert et « Payé en trop » replié avec son résumé (« · 240 € ») (réponse 6)', async ({ page }) => {

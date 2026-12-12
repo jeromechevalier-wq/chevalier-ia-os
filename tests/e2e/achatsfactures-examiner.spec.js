@@ -437,6 +437,27 @@ test('C2-1 IBAN différent de celui des factures acceptées : UNE ligne orange, 
   expect(await page.evaluate(() => window.__appelsRetires ?? [])).toEqual([]); // plus rien n'appelle les endpoints IBAN retirés
 });
 
+test('C2-3 IBAN invalide (clé fausse, souvent mal lu) : UNE ligne orange en information, « Accepter » simple, aucun champ motif, l’envoi ne porte ni alerte IBAN ni motif (décision du 12/12/2026)', async ({ page }, info) => {
+  await ouvrirExaminer(page, 'a1', { remplacements: { a1: { iban_normalise: 'FR7630006000011234567890188' }, h9: { iban_normalise: IBAN_D } } });
+  await versVerifications(page);
+  const controle = bloc(page, 'controles').locator('li.controle', { hasText: 'IBAN' }).first();
+  await expect(controle).toBeVisible();
+  await expect(controle).toHaveAttribute('data-etat', 'alerte');
+  await expect(controle).toContainText('IBAN invalide : comparer avec le PDF');
+  await expect(bloc(page, 'controles').locator('[data-role="synthese"]')).toContainText('1 avertissement');
+  await expect(bloc(page, 'controles').locator('[data-role="synthese"]')).not.toContainText('à vérifier');
+  const decision = bloc(page, 'decision');
+  await expect(decision.locator('[data-action="accepter"]')).toHaveText(/^\s*Accepter\s*$/);
+  await expect(decision.locator('[data-champ="motif-acceptation"]')).toHaveCount(0);
+  await bloc(page, 'controles').scrollIntoViewIfNeeded();
+  await bloc(page, 'controles').screenshot({ path: `${DOSSIER}C2-3-iban-invalide-${info.project.name}.png` });
+  await decision.locator('[data-action="accepter"]').click();
+  await expect(page.locator('[data-role="statut"]')).toHaveText('Acceptée');
+  const corps = (await decisionsPorte(page))[0];
+  expect(corps.motif ?? null).toBeNull();
+  expect((corps.alertes ?? []).some((a) => /iban/i.test(a.code ?? ''))).toBe(false);
+});
+
 test('C2-2 premier IBAN d’un fournisseur (aucune facture acceptée avec IBAN) : ligne grise « rien à comparer », aucun avertissement, aucun motif', async ({ page }, info) => {
   await ouvrirExaminer(page, 'a13');
   await versVerifications(page);
