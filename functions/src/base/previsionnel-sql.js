@@ -11,8 +11,12 @@ export const SQL = Object.freeze({
     + 'from public.previsionnel_lignes where annee = $1::int and archive_le is null order by ordre, cle',
   ligne_une: 'select id::text as id, annee::int as annee, etat, calculee from public.previsionnel_lignes where id = $1::uuid and archive_le is null',
   cases_connues: 'select ligne_id::text as ligne_id, mois::int as mois, montant::text as montant, origine, valeur_lue::text as valeur_lue, nb_changements::int as nb_changements, question_ouverte, '
-    + '(select v.document_id::text from public.previsionnel_valeurs_lues v where v.id = valeur_lue_id) as valeur_lue_document_id '
+    + '(select v.document_id::text from public.previsionnel_valeurs_lues v where v.id = valeur_lue_id) as valeur_lue_document_id, '
+    + '(select v.document_precedent_id::text from public.previsionnel_valeurs_lues v where v.id = valeur_lue_id) as valeur_lue_document_precedent_id '
     + 'from public.v_previsionnel_cases where annee = $1::int and connue',
+  // PR 8 : la valeur lue qui donne une case (documents d'où elle vient, comptes additionnés) : le panneau à droite écrit le calcul avec les soldes de ces deux documents.
+  valeur_lue_une: 'select v.id::text as id, v.document_id::text as document_id, v.document_precedent_id::text as document_precedent_id, v.montant::text as montant, v.comptes as comptes from public.previsionnel_valeurs_lues v '
+    + 'where v.id = (select c.valeur_lue_id from public.v_previsionnel_cases c where c.ligne_id = $1::uuid and c.mois = $2::int)',
   mois_etat_verrou: 'select mois::int as mois, etat from public.previsionnel_mois where annee = $1::int and mois = $2::int for update',
   verrou_annee: "select pg_advisory_xact_lock(hashtextextended('previsionnel:' || current_setting('app.espace_id') || ':' || $1::text, 0))",
   changement_un: 'select c.id::text as id, c.ligne_id::text as ligne_id, c.mois::int as mois, l.annee::int as annee, c.genre from public.previsionnel_changements c join public.previsionnel_lignes l on l.id = c.ligne_id where c.id = $1::uuid',

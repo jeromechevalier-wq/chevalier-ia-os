@@ -11,7 +11,7 @@ import { ROUTE_TABLEAU } from './logique.js';
 // Feuilles de style ajoutées au premier affichage (index.html reste inchangé) : le cadre repliable du commun (`cadre-suspects`, css/achatsfournisseurs.css) et celle du module.
 export function ajouterFeuille() {
   if (document.querySelector('link[data-previsionnel]')) return;
-  for (const nom of ['achatsfournisseurs', 'previsionnel']) {
+  for (const nom of ['achatsfournisseurs', 'achatsfactures', 'previsionnel']) {   // « achatsfactures » : les styles du lecteur de PDF (.pdf-*), partagés avec le Courrier
     const l = document.createElement('link');
     l.rel = 'stylesheet';
     l.href = new URL(`../../../css/${nom}.css`, import.meta.url).href;

@@ -38,22 +38,24 @@ export const FORMES = Object.freeze({
   previsionnel_lire_etat: { facultatives: { annee: 'annee', mois: 'mois' } },
   previsionnel_deposer_fichier: { obligatoires: { nom: 'nom', contenu: 'contenu' }, facultatives: { confirmer_ancien: 'booleen' } },
   previsionnel_confirmer_fichier: { obligatoires: { changement_id: 'uuid', reponse: 'reponse_fichier' }, facultatives: { confirme: 'booleen' } },
-  previsionnel_deposer_document: { obligatoires: { genre: 'genre_document', nom: 'nom', contenu: 'contenu', annee: 'annee', mois: 'mois' } },
-  previsionnel_retirer_document: { obligatoires: { document_id: 'uuid' } },
-  previsionnel_choisir_doublon: { obligatoires: { document_id: 'uuid' } },
+  previsionnel_deposer_document: { obligatoires: { genre: 'genre_document', nom: 'nom', contenu: 'contenu', annee: 'annee', mois: 'mois' }, facultatives: { confirme: 'booleen' } },
+  previsionnel_retirer_document: { obligatoires: { document_id: 'uuid' }, facultatives: { confirme: 'booleen' } },
+  previsionnel_choisir_doublon: { obligatoires: { document_id: 'uuid' }, facultatives: { confirme: 'booleen' } },
   previsionnel_changer_montant: { obligatoires: { ligne_id: 'uuid', mois: 'mois', montant: 'centimes_ou_vide', ancienne_vue: 'centimes_ou_vide' }, facultatives: { confirme: 'booleen' } },
   previsionnel_revenir_valeur_lue: { obligatoires: { ligne_id: 'uuid', mois: 'mois' }, facultatives: { confirme: 'booleen' } },
   previsionnel_valider_mois: { obligatoires: { annee: 'annee', mois: 'mois' } },
   previsionnel_rouvrir_mois: { obligatoires: { annee: 'annee', mois: 'mois' } },
   previsionnel_repondre_question: { obligatoires: { question_id: 'uuid', reponse: 'reponse_question' }, facultatives: { confirme: 'booleen' } },
   previsionnel_lire_historique_case: { obligatoires: { ligne_id: 'uuid', mois: 'mois' } },
+  previsionnel_lire_origine_case: { obligatoires: { ligne_id: 'uuid', mois: 'mois' } },
+  previsionnel_lire_mois_document: { obligatoires: { document_id: 'uuid' } },
   previsionnel_lire_document: { obligatoires: { document_id: 'uuid' } },
   previsionnel_telecharger_fichier: { facultatives: { annee: 'annee' } },
   previsionnel_exporter: {},
 });
 export const ACTIONS_PREVISIONNEL = Object.freeze(Object.keys(FORMES));
 /** Les actions qui ne font que lire : transaction en lecture seule. */
-const LECTURES = Object.freeze(['previsionnel_lire_etat', 'previsionnel_lire_historique_case', 'previsionnel_lire_document', 'previsionnel_telecharger_fichier', 'previsionnel_exporter']);
+const LECTURES = Object.freeze(['previsionnel_lire_etat', 'previsionnel_lire_historique_case', 'previsionnel_lire_origine_case', 'previsionnel_lire_mois_document', 'previsionnel_lire_document', 'previsionnel_telecharger_fichier', 'previsionnel_exporter']);
 
 const objetSimple = (v) => v !== null && typeof v === 'object' && !Array.isArray(v) && !Buffer.isBuffer(v);
 
@@ -150,9 +152,9 @@ async function gerer(cx, env, action, d, { octets, classeur }) {
     case 'previsionnel_lire_etat': return G.lireEtat(cx, env, { annee: d.annee ?? null, mois: d.mois ?? null });
     case 'previsionnel_deposer_fichier': return G.deposerFichier(cx, env, { nom: d.nom, octets, classeur, confirmerAncien: d.confirmer_ancien });
     case 'previsionnel_confirmer_fichier': return G.confirmerFichier(cx, { changementId: d.changement_id, reponse: d.reponse, confirme: d.confirme });
-    case 'previsionnel_deposer_document': return G.deposerDocument(cx, env, { genre: d.genre, nom: d.nom, octets, annee: d.annee, mois: d.mois });
-    case 'previsionnel_retirer_document': return G.retirerDocument(cx, d.document_id);
-    case 'previsionnel_choisir_doublon': return G.choisirDoublon(cx, env, d.document_id);
+    case 'previsionnel_deposer_document': return G.deposerDocument(cx, env, { genre: d.genre, nom: d.nom, octets, annee: d.annee, mois: d.mois, confirme: d.confirme });
+    case 'previsionnel_retirer_document': return G.retirerDocument(cx, env, d.document_id, d.confirme);
+    case 'previsionnel_choisir_doublon': return G.choisirDoublon(cx, env, d.document_id, d.confirme);
     case 'previsionnel_changer_montant': return G.changerMontant(cx, env, { ligneId: d.ligne_id, mois: d.mois, montant: d.montant, ancienneVue: d.ancienne_vue, confirme: d.confirme });
     case 'previsionnel_revenir_valeur_lue': return G.revenirValeurLue(cx, env, { ligneId: d.ligne_id, mois: d.mois, confirme: d.confirme });
     case 'previsionnel_valider_mois': return G.validerMois(cx, env, { annee: d.annee, mois: d.mois });
@@ -163,6 +165,8 @@ async function gerer(cx, env, action, d, { octets, classeur }) {
       const rows = await G.lire(cx, 'changements_case', [d.ligne_id, d.mois]);
       return { ligne_id: d.ligne_id, mois: d.mois, changements: rows.map((r) => ({ id: r.id, ancienne: G.centimes(r.ancienne), nouvelle: G.centimes(r.nouvelle), genre: r.genre, origine: r.origine, quand: r.cree_le, qui: r.cree_par, par_ou: r.par_ou, document_id: r.document_id, fichier_id: r.fichier_id })) };
     }
+    case 'previsionnel_lire_origine_case': return G.lireOrigineCase(cx, { ligneId: d.ligne_id, mois: d.mois });
+    case 'previsionnel_lire_mois_document': return G.lireMoisDocument(cx, env, d.document_id);
     case 'previsionnel_lire_document': return G.lireDocument(cx, env, d.document_id);
     case 'previsionnel_telecharger_fichier': return G.telechargerFichier(cx, env, { annee: d.annee ?? null });
     case 'previsionnel_exporter': return G.exporter(cx);

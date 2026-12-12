@@ -389,4 +389,236 @@ export const scenarios = [
       assert.equal(e.corrections[0].nouvelle, produit.case.valeur_lue);
     },
   },
+  // ------------------------------------------------------------------ PR 8 : les documents du mois
+  {
+    nom: '8.4 doublon : deux balances de la même période, la seconde est écartée (« Lequel garder ? » avec les totaux), « Garder celui-ci » met l\'autre de côté sans le détruire ; un fichier identique fait doublon aussi',
+    async essai(ctx) {
+      await ctx.deposer(F.octets);
+      const j1 = balanceXlsx('01/01/2026', '31/01/2026', Object.values(lignesBalance));
+      const j2 = balanceXlsx('01/01/2026', '31/01/2026', [[601000, 'Achats 1', 4000 * E, 200 * E], [700000, 'Produit 1', 100 * E, 9000 * E]]);
+      const d1 = await ctx.appeler('previsionnel_deposer_document', { genre: 'balance', nom: 'balance-a.xlsx', contenu: b64(j1), annee: 2026, mois: 1 });
+      const d2 = await ctx.appeler('previsionnel_deposer_document', { genre: 'balance', nom: 'balance-b.xlsx', contenu: b64(j2), annee: 2026, mois: 1 });
+      assert.equal(d1.etat, 'actif');
+      assert.equal(d2.etat, 'ecarte_doublon');
+      assert.ok(d2.avertissements.includes('doublon_balance'));
+      let e = await ctx.appeler('previsionnel_lire_etat', { annee: 2026, mois: 1 });
+      const paire = e.documents.filter((d) => d.doublon);
+      assert.equal(paire.length, 2);
+      assert.deepEqual(paire.map((d) => d.resume), [{ charges: 2800 * E, produits: 7900 * E }, { charges: 3800 * E, produits: 8900 * E }]);
+      assert.equal(e.lignes.find((l) => l.compte === '700000').case.valeur, 7900 * E, 'tant qu\'on n\'a pas choisi, la première balance sert');
+      await ctx.appeler('previsionnel_choisir_doublon', { document_id: d2.document_id });
+      e = await ctx.appeler('previsionnel_lire_etat', { annee: 2026, mois: 1 });
+      assert.equal(e.documents.find((d) => d.id === d2.document_id).etat, 'actif');
+      const ancienne = e.documents.find((d) => d.id === d1.document_id);
+      assert.equal(ancienne.etat, 'retire', 'l\'autre est mis de côté');
+      assert.ok(e.documents.every((d) => !d.doublon));
+      assert.equal(e.lignes.find((l) => l.compte === '700000').case.valeur, 8900 * E);
+      const ex = await ctx.appeler('previsionnel_exporter', {});
+      assert.equal(ex.documents.find((d) => d.id === d1.document_id).etat, 'retire');
+      assert.ok(ctx.stockage.cles().some((c) => c.endsWith('.xlsx') && c.includes('/documents/')), 'les fichiers sont gardés');
+      // Garder celui qui est déjà utilisé : l'autre est mis de côté aussi.
+      const d3 = await ctx.appeler('previsionnel_deposer_document', { genre: 'balance', nom: 'balance-c.xlsx', contenu: b64(j1), annee: 2026, mois: 1 });
+      assert.equal(d3.etat, 'ecarte_doublon');
+      await ctx.appeler('previsionnel_choisir_doublon', { document_id: d2.document_id });
+      assert.equal((await ctx.appeler('previsionnel_lire_etat', { annee: 2026, mois: 1 })).documents.find((d) => d.id === d3.document_id).etat, 'retire');
+      // Un document sans concurrent n'est pas un doublon.
+      await rejette(ctx.appeler('previsionnel_choisir_doublon', { document_id: d2.document_id }), 409, 'pas_un_doublon');
+      // Le même fichier, redéposé : doublon aussi.
+      const d4 = await ctx.appeler('previsionnel_deposer_document', { genre: 'balance', nom: 'copie.xlsx', contenu: b64(j2), annee: 2026, mois: 1 });
+      assert.equal(d4.etat, 'ecarte_doublon');
+      assert.ok(d4.avertissements.includes('doublon_ecarte'));
+    },
+  },
+  {
+    nom: '8.5 un fichier déjà déposé pour un mois, redéposé pour un autre mois : « autre mois » (jamais « doublon »), sans soldes écrits',
+    async essai(ctx) {
+      await ctx.deposer(F.octets);
+      const jan = balanceXlsx('01/01/2026', '31/01/2026', Object.values(lignesBalance));
+      await ctx.appeler('previsionnel_deposer_document', { genre: 'balance', nom: 'janvier.xlsx', contenu: b64(jan), annee: 2026, mois: 1 });
+      const d = await ctx.appeler('previsionnel_deposer_document', { genre: 'balance', nom: 'janvier-bis.xlsx', contenu: b64(jan), annee: 2026, mois: 5 });
+      assert.equal(d.etat, 'autre_mois');
+      assert.equal(d.lecture, 'gardee');
+      const e = await ctx.appeler('previsionnel_lire_etat', { annee: 2026, mois: 5 });
+      assert.equal(e.documents.find((x) => x.id === d.document_id).doublon, false);
+      assert.equal(e.documents.find((x) => x.id === d.document_id).lue, false, 'aucun solde écrit');
+    },
+  },
+  {
+    nom: '8.9 mois validé : déposer, retirer ou « garder celui-ci » une balance demande une confirmation côté serveur, AVANT toute écriture (le mois de la balance ET le suivant)',
+    async essai(ctx) {
+      await ctx.deposer(F.octets);
+      const jan = balanceXlsx('01/01/2026', '31/01/2026', Object.values(lignesBalance));
+      const jan2 = balanceXlsx('01/01/2026', '31/01/2026', [[700000, 'Produit 1', 100 * E, 9000 * E]]);
+      const nbFichiers = () => ctx.stockage.cles().filter((c) => c.includes('/documents/')).length;
+      const docs = async () => (await ctx.appeler('previsionnel_lire_etat', { annee: 2026, mois: 1 })).documents;
+      // Le mois SUIVANT est validé : déposer la balance de janvier recalculerait février.
+      await ctx.appeler('previsionnel_valider_mois', { annee: 2026, mois: 2 });
+      let r = await ctx.appeler('previsionnel_deposer_document', { genre: 'balance', nom: 'janvier.xlsx', contenu: b64(jan), annee: 2026, mois: 1 });
+      assert.deepEqual({ ecrit: r.ecrit, confirmation_requise: r.confirmation_requise, mois: r.mois, avertissements: r.avertissements }, { ecrit: false, confirmation_requise: true, mois: [2], avertissements: ['mois_valide'] });
+      assert.equal((await docs()).length, 0, 'rien n\'est écrit');
+      assert.equal(nbFichiers(), 0, 'le fichier n\'est pas rangé');
+      r = await ctx.appeler('previsionnel_deposer_document', { genre: 'balance', nom: 'janvier.xlsx', contenu: b64(jan), annee: 2026, mois: 1, confirme: true });
+      assert.equal(r.ecrit, true);
+      const d1 = r.document_id;
+      // Retirer : même garde.
+      r = await ctx.appeler('previsionnel_retirer_document', { document_id: d1 });
+      assert.equal(r.confirmation_requise, true); assert.deepEqual(r.mois, [2]);
+      assert.equal((await docs()).find((d) => d.id === d1).etat, 'actif', 'rien n\'a changé');
+      // « Garder celui-ci » : une seconde balance (confirmée), puis le choix sans confirmation.
+      const d2 = (await ctx.appeler('previsionnel_deposer_document', { genre: 'balance', nom: 'janvier-b.xlsx', contenu: b64(jan2), annee: 2026, mois: 1, confirme: true })).document_id;
+      r = await ctx.appeler('previsionnel_choisir_doublon', { document_id: d2 });
+      assert.equal(r.confirmation_requise, true);
+      assert.equal((await docs()).find((d) => d.id === d2).etat, 'ecarte_doublon');
+      r = await ctx.appeler('previsionnel_choisir_doublon', { document_id: d2, confirme: true });
+      assert.equal(r.ecrit, true);
+      assert.equal((await docs()).find((d) => d.id === d1).etat, 'retire');
+      // Le mois de la balance lui-même est validé : même garde, et la balance du mois d'avant déposée depuis le mois d'après aussi.
+      await ctx.appeler('previsionnel_valider_mois', { annee: 2026, mois: 1 });
+      r = await ctx.appeler('previsionnel_retirer_document', { document_id: d2 });
+      assert.deepEqual(r.mois, [1, 2]);
+      await rejette(ctx.appeler('previsionnel_retirer_document', { document_id: d2, confirme: 'oui' }), 400, 'demande_invalide');
+      const dec = balanceXlsx('01/01/2026', '31/01/2026', [[601000, 'Achats 1', 10 * E, 0]]);
+      const nb = nbFichiers();
+      r = await ctx.appeler('previsionnel_deposer_document', { genre: 'balance', nom: 'janvier-c.xlsx', contenu: b64(dec), annee: 2026, mois: 2 });
+      assert.equal(r.confirmation_requise, true, 'janvier se range avec janvier (validé), même déposée depuis février');
+      assert.equal(nbFichiers(), nb);
+    },
+  },
+  {
+    nom: '8.4 doublon : retirer la balance utilisée donne sa place à celle qui était écartée',
+    async essai(ctx) {
+      await ctx.deposer(F.octets);
+      const j2 = balanceXlsx('01/01/2026', '31/01/2026', [[700000, 'Produit 1', 100 * E, 9000 * E]]);
+      const d1 = await ctx.appeler('previsionnel_deposer_document', { genre: 'balance', nom: 'a.xlsx', contenu: b64(balanceXlsx('01/01/2026', '31/01/2026', Object.values(lignesBalance))), annee: 2026, mois: 1 });
+      const d2 = await ctx.appeler('previsionnel_deposer_document', { genre: 'balance', nom: 'b.xlsx', contenu: b64(j2), annee: 2026, mois: 1 });
+      await ctx.appeler('previsionnel_retirer_document', { document_id: d1.document_id });
+      const e = await ctx.appeler('previsionnel_lire_etat', { annee: 2026, mois: 1 });
+      assert.equal(e.documents.find((d) => d.id === d2.document_id).etat, 'actif');
+      assert.equal(e.lignes.find((l) => l.compte === '700000').case.valeur, 8900 * E);
+    },
+  },
+  {
+    nom: '8.5 mauvais mois : une balance d\'un autre mois est gardée mais pas utilisée, avec le mois de sa période ; celle du mois d\'avant se range avec son mois',
+    async essai(ctx) {
+      await ctx.deposer(F.octets);
+      const mars = balanceXlsx('01/01/2026', '31/03/2026', Object.values(lignesBalance));
+      const d = await ctx.appeler('previsionnel_deposer_document', { genre: 'balance', nom: 'balance-mars.xlsx', contenu: b64(mars), annee: 2026, mois: 5 });
+      assert.equal(d.etat, 'autre_mois');
+      assert.equal(d.lecture, 'gardee');
+      assert.ok(d.avertissements.includes('autre_mois'));
+      let e = await ctx.appeler('previsionnel_lire_etat', { annee: 2026, mois: 5 });
+      const doc = e.documents.find((x) => x.id === d.document_id);
+      assert.equal(doc.etat, 'autre_mois');
+      assert.deepEqual(d.mois_reel, { annee: 2026, mois: 3 }, 'le dépôt dit le mois réel');
+      assert.equal('mois_reel' in doc, false, 'lire_etat ne relit pas le classeur à chaque fois');
+      assert.deepEqual(await ctx.appeler('previsionnel_lire_mois_document', { document_id: d.document_id }), { mois_reel: { annee: 2026, mois: 3 } }, 'la fenêtre le lit à la demande');
+      assert.equal(e.lignes.find((l) => l.compte === '700000').case.valeur, null, 'elle n\'est pas utilisée');
+      // Déposée depuis mai, la balance d'avril se range avec avril (elle sert au calcul de mai).
+      const avril = balanceXlsx('01/01/2026', '30/04/2026', Object.values(lignesBalance));
+      const a = await ctx.appeler('previsionnel_deposer_document', { genre: 'balance', nom: 'balance-avril.xlsx', contenu: b64(avril), annee: 2026, mois: 5 });
+      assert.equal(a.mois_range, 4);
+      assert.equal(a.etat, 'actif');
+      e = await ctx.appeler('previsionnel_lire_etat', { annee: 2026, mois: 5 });
+      const rangee = e.documents.find((x) => x.id === a.document_id);
+      assert.equal(rangee.mois, 4);
+      assert.equal(rangee.genre, 'balance');
+    },
+  },
+  {
+    nom: '8.2 retirer : les cases venues du document redeviennent « à saisir » avec leur motif, une correction à la main reste (8.3), le fichier est gardé',
+    async essai(ctx) {
+      await ctx.deposer(F.octets);
+      await ctx.appeler('previsionnel_deposer_document', { genre: 'balance', nom: 'balance-mars.xlsx', contenu: b64(balanceXlsx('01/01/2026', '31/03/2026', Object.values(lignesBalance))), annee: 2026, mois: 3 });
+      const d = await ctx.appeler('previsionnel_deposer_document', { genre: 'balance', nom: 'balance-avril.xlsx', contenu: b64(balanceXlsx('01/01/2026', '30/04/2026', [[601000, 'Achats 1', 3400 * E, 200 * E], [700000, 'Produit 1', 150 * E, 9000 * E]])), annee: 2026, mois: 4 });
+      let e = await ctx.appeler('previsionnel_lire_etat', { annee: 2026, mois: 4 });
+      const produit = e.lignes.find((l) => l.compte === '700000'), achats = e.lignes.find((l) => l.compte === '601000');
+      assert.equal(produit.case.document_id, d.document_id);
+      assert.equal(achats.case.document_id, d.document_id);
+      assert.ok(achats.case.valeur !== null && produit.case.valeur !== null);
+      await ctx.appeler('previsionnel_changer_montant', { ligne_id: produit.ligne_id, mois: 4, montant: 1234 * E, ancienne_vue: produit.case.valeur });
+      const nb = e.lignes.length;
+      const r = await ctx.appeler('previsionnel_retirer_document', { document_id: d.document_id });
+      assert.ok(Array.isArray(r.avertissements));
+      e = await ctx.appeler('previsionnel_lire_etat', { annee: 2026, mois: 4 });
+      const achats2 = e.lignes.find((l) => l.compte === '601000').case;
+      assert.equal(achats2.valeur, null);
+      assert.equal(achats2.manque.motif, 'Balance de ce mois pas encore déposée.');
+      assert.equal(e.lignes.find((l) => l.compte === '700000').case.valeur, 1234 * E, 'la correction reste');
+      assert.equal(e.lignes.length, nb, 'aucune ligne ne disparaît');
+      const retire = e.documents.find((x) => x.id === d.document_id);
+      assert.equal(retire.etat, 'retire');
+      assert.ok(retire.retire_le);
+      assert.ok(ctx.stockage.cles().some((c) => c.endsWith('.xlsx') && c.includes('/documents/')), 'le fichier est gardé de côté');
+    },
+  },
+  {
+    nom: '8.6 origine : le document d\'où vient une case et le calcul « cumul fin du mois moins cumul fin du mois d\'avant » ; saisie à la main et case sans valeur se disent',
+    async essai(ctx) {
+      await ctx.deposer(F.octets);
+      const jan = await ctx.appeler('previsionnel_deposer_document', { genre: 'balance', nom: 'balance-janvier.xlsx', contenu: b64(balanceXlsx('01/01/2026', '31/01/2026', Object.values(lignesBalance))), annee: 2026, mois: 1 });
+      const fev = await ctx.appeler('previsionnel_deposer_document', { genre: 'balance', nom: 'balance-fevrier.xlsx', contenu: b64(balanceXlsx('01/01/2026', '28/02/2026', [[601000, 'Achats 1', 3400 * E, 200 * E], [700000, 'Produit 1', 150 * E, 9000 * E]])), annee: 2026, mois: 2 });
+      const e = await ctx.appeler('previsionnel_lire_etat', { annee: 2026, mois: 2 });
+      const produit = e.lignes.find((l) => l.compte === '700000');
+      const o = await ctx.appeler('previsionnel_lire_origine_case', { ligne_id: produit.ligne_id, mois: 2 });
+      assert.equal(o.source, 'document');
+      assert.equal(o.document.id, fev.document_id);
+      assert.equal(o.precedent.id, jan.document_id);
+      assert.equal(o.document.format, 'xlsx');
+      assert.deepEqual(o.calcul, { comptes: [{ compte: '700000', cumul: 8850 * E, cumul_precedent: 7900 * E }], total_cumul: 8850 * E, total_precedent: 7900 * E });
+      assert.equal(o.valeur, 950 * E);
+      assert.equal(o.corrigee, false);
+      await ctx.appeler('previsionnel_changer_montant', { ligne_id: produit.ligne_id, mois: 2, montant: 960 * E, ancienne_vue: produit.case.valeur });
+      const c = await ctx.appeler('previsionnel_lire_origine_case', { ligne_id: produit.ligne_id, mois: 2 });
+      assert.equal(c.corrigee, true);
+      assert.equal(c.valeur, 960 * E);
+      assert.equal(c.valeur_lue, 950 * E);
+      // Un salarié sans bulletin lu : saisi à la main, puis rien.
+      const salarie = e.lignes.find((l) => l.ligne === R[2]);
+      assert.equal((await ctx.appeler('previsionnel_lire_origine_case', { ligne_id: salarie.ligne_id, mois: 2 })).source, 'aucune');
+      await ctx.appeler('previsionnel_changer_montant', { ligne_id: salarie.ligne_id, mois: 2, montant: 123400, ancienne_vue: salarie.case.valeur });
+      const m = await ctx.appeler('previsionnel_lire_origine_case', { ligne_id: salarie.ligne_id, mois: 2 });
+      assert.equal(m.source, 'main');
+      assert.equal(m.document, null);
+      await rejette(ctx.appeler('previsionnel_lire_origine_case', { ligne_id: '11111111-1111-4111-8111-111111111111', mois: 2 }), 404, 'ligne_introuvable');
+      await rejette(ctx.appeler('previsionnel_lire_origine_case', { ligne_id: produit.ligne_id, mois: 'x' }), 400, 'demande_invalide');
+      await rejette(ctx.appeler('previsionnel_lire_origine_case', { ligne_id: produit.ligne_id, mois: 2 }, INTRUS), 403, 'previsionnel_droit_refuse');
+    },
+  },
+  {
+    nom: '8.8 redépôt : un autre chiffre sur une case corrigée à la main pose la question « garder la correction ou prendre le nouveau chiffre ? » ; sans réponse la correction reste ; chaque réponse est écrite',
+    async essai(ctx) {
+      await ctx.deposer(F.octets);
+      const j1 = await ctx.appeler('previsionnel_deposer_document', { genre: 'balance', nom: 'a.xlsx', contenu: b64(balanceXlsx('01/01/2026', '31/01/2026', Object.values(lignesBalance))), annee: 2026, mois: 1 });
+      let e = await ctx.appeler('previsionnel_lire_etat', { annee: 2026, mois: 1 });
+      const produit = e.lignes.find((l) => l.compte === '700000');
+      await ctx.appeler('previsionnel_changer_montant', { ligne_id: produit.ligne_id, mois: 1, montant: 8100 * E, ancienne_vue: produit.case.valeur });
+      const j2 = await ctx.appeler('previsionnel_deposer_document', { genre: 'balance', nom: 'b.xlsx', contenu: b64(balanceXlsx('01/01/2026', '31/01/2026', [[700000, 'Produit 1', 100 * E, 9000 * E]])), annee: 2026, mois: 1 });
+      await ctx.appeler('previsionnel_choisir_doublon', { document_id: j2.document_id });
+      e = await ctx.appeler('previsionnel_lire_etat', { annee: 2026, mois: 1 });
+      const q = e.questions.find((x) => x.genre === 'correction_ou_nouveau_chiffre');
+      assert.ok(q, 'la question est posée');
+      assert.equal(q.ligne_id, produit.ligne_id);
+      const c = e.lignes.find((l) => l.compte === '700000').case;
+      assert.equal(c.valeur, 8100 * E, 'sans réponse, la correction reste');
+      assert.equal(c.valeur_lue, 8900 * E, 'le nouveau chiffre est celui du nouveau document');
+      assert.equal(j1.etat, 'actif');
+      await ctx.appeler('previsionnel_repondre_question', { question_id: q.id, reponse: { choix: 'nouveau_chiffre' } });
+      e = await ctx.appeler('previsionnel_lire_etat', { annee: 2026, mois: 1 });
+      assert.equal(e.lignes.find((l) => l.compte === '700000').case.valeur, 8900 * E);
+    },
+  },
+  {
+    nom: '8.1 documents du mois : lire_etat rend les documents de ce mois et la balance du mois d\'avant, avec leur format ; aucun document : liste vide (jamais une absence)',
+    async essai(ctx) {
+      await ctx.deposer(F.octets);
+      let e = await ctx.appeler('previsionnel_lire_etat', { annee: 2026, mois: 2 });
+      assert.deepEqual(e.documents, []);
+      await ctx.appeler('previsionnel_deposer_document', { genre: 'balance', nom: 'balance-janvier.xlsx', contenu: b64(balanceXlsx('01/01/2026', '31/01/2026', Object.values(lignesBalance))), annee: 2026, mois: 1 });
+      await ctx.appeler('previsionnel_deposer_document', { genre: 'bulletin', nom: 'bulletin-1.pdf', contenu: b64(Buffer.from(`%PDF-1.4\n${'x'.repeat(200)}\n%%EOF`)), annee: 2026, mois: 2 });
+      e = await ctx.appeler('previsionnel_lire_etat', { annee: 2026, mois: 2 });
+      assert.deepEqual(e.documents.map((d) => [d.nom, d.genre, d.format, d.mois, d.etat]), [['balance-janvier.xlsx', 'balance', 'xlsx', 1, 'actif'], ['bulletin-1.pdf', 'bulletin', 'pdf', 2, 'actif']]);
+      e = await ctx.appeler('previsionnel_lire_etat', { annee: 2026, mois: 1 });
+      assert.deepEqual(e.documents.map((d) => d.nom), ['balance-janvier.xlsx'], 'un bulletin de février n\'est pas un document de janvier');
+    },
+  },
 ];

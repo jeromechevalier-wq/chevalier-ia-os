@@ -32,7 +32,7 @@ export function fausseBase({ installe = true, panne = null } = {}) {
     const lu = lueActive(l, m);
     const montant = (!d || ['document', 'vide'].includes(d.origine)) ? (lu?.montant ?? null) : d.nouvelle;
     const origine = montant === null ? 'vide' : (!d || ['document', 'vide'].includes(d.origine)) ? 'document' : d.origine;
-    return { ligne_id: l.id, annee: l.annee, mois: m, montant, origine, valeur_lue: lu?.montant ?? null, lue_doc: lu?.document_id ?? null, nb_changements: ch.length, dernier: d, connue: ch.length > 0 || lu !== null,
+    return { ligne_id: l.id, annee: l.annee, mois: m, montant, origine, valeur_lue: lu?.montant ?? null, lue_doc: lu?.document_id ?? null, lue_doc_prec: lu?.document_precedent_id ?? null, lue_id: lu?.id ?? null, nb_changements: ch.length, dernier: d, connue: ch.length > 0 || lu !== null,
       question_ouverte: etat.questions.some((q) => q.ligne_id === l.id && q.mois === m && q.etat === 'ouverte' && !q.archive_le) };
   };
   const originAvant = (dernierOrigine, origine) => (['main', 'fichier_client'].includes(dernierOrigine) ? dernierOrigine : origine);
@@ -53,7 +53,8 @@ export function fausseBase({ installe = true, panne = null } = {}) {
     lignes: ([a]) => lecture(etat.lignes.filter((l) => l.annee === Number(a) && !l.archive_le).sort((x, y) => x.ordre - y.ordre || (x.cle < y.cle ? -1 : 1))),
     ligne_une: ([id]) => lecture(etat.lignes.filter((l) => l.id === id && !l.archive_le)),
     cases_connues: ([a]) => lecture(etat.lignes.filter((l) => l.annee === Number(a) && !l.archive_le).flatMap((l) => Array.from({ length: 12 }, (_, i) => cases(l, i + 1)).filter((c) => c.connue)
-      .map((c) => ({ ligne_id: c.ligne_id, mois: c.mois, montant: txt(c.montant), origine: c.origine, valeur_lue: txt(c.valeur_lue), nb_changements: c.nb_changements, question_ouverte: c.question_ouverte, valeur_lue_document_id: c.lue_doc })))),
+      .map((c) => ({ ligne_id: c.ligne_id, mois: c.mois, montant: txt(c.montant), origine: c.origine, valeur_lue: txt(c.valeur_lue), nb_changements: c.nb_changements, question_ouverte: c.question_ouverte, valeur_lue_document_id: c.lue_doc, valeur_lue_document_precedent_id: c.lue_doc_prec })))),
+    valeur_lue_une: ([lid, m]) => { const l = ligne(lid); const v = l ? etat.valeursLues.find((x) => x.id === cases(l, Number(m)).lue_id) : null; return lecture(v ? [{ id: v.id, document_id: v.document_id, document_precedent_id: v.document_precedent_id ?? null, montant: txt(v.montant), comptes: v.comptes ?? null }] : []); },
     mois_etat_verrou: ([a, m]) => lecture(etat.mois.filter((x) => x.annee === Number(a) && x.mois === Number(m)).map((x) => ({ mois: x.mois, etat: x.etat }))),
     verrou_annee: () => [],
     changement_un: ([id]) => lecture(etat.changements.filter((c) => c.id === id).map((c) => ({ id: c.id, ligne_id: c.ligne_id, mois: c.mois, annee: ligne(c.ligne_id).annee, genre: c.genre }))),

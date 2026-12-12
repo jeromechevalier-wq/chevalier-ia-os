@@ -28,7 +28,7 @@ export const MESSAGES_PREVISIONNEL = Object.freeze({
   question_deja_repondue: 'Cette question a déjà reçu une réponse.',
   deja_repondu: 'Ce changement a déjà reçu une réponse.',
   changement_pas_du_fichier: 'Seul un changement venu du fichier se confirme.',
-  pas_un_doublon: 'Ce document n\'est pas un doublon écarté.',
+  pas_un_doublon: 'Ce document n\'a pas de doublon : rien à choisir.',
   reponse_invalide: 'Cette réponse n\'est pas valable pour cette question.',
   montant_invalide: 'Ce montant n\'est pas valable (12 chiffres avant la virgule au plus, 2 après).',
   mois_invalide: 'Ce mois n\'est pas valable.',
