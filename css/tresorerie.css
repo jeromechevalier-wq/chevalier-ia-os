@@ -171,3 +171,52 @@
 .tresorerie-pastille-salaires { display: inline-flex; align-items: center; padding: 0 var(--esp-4); border: 1px solid var(--attention); border-radius: var(--rayon); color: var(--attention); font-size: var(--fs-petit); font-weight: var(--poids-moyen); }
 .tresorerie-fusion { padding: var(--esp-5); border: 1px solid var(--bordure-forte); border-radius: var(--rayon); background: var(--panneau); }
 .tresorerie-fusion h3 { margin: 0; font-size: var(--fs-menu); }
+
+/* PR 6 (12/12/2026) : l'onglet « PRÉVISION ». Cases à écrire : fond jaune clair et crayon (même mot que les fenêtres) ; cases calculées : grises. Les MOTS (« à taper », « calculé ») portent le sens,
+   la couleur seulement l'accompagne ; barres vertes / rouges lues dans le thème, le signe « - » et la phrase rouge disent aussi le manque. Largeurs propres à cet écran (aucune colonne du tableau). */
+.tresorerie-prevision { display: flex; flex-direction: column; gap: var(--esp-6); min-width: 0; }
+.tresorerie-bloc-prevision { display: flex; flex-direction: column; gap: var(--esp-4); padding: var(--esp-6); border: 1px solid var(--bordure); border-radius: var(--rayon-carte); background: var(--panneau); min-width: 0; }
+.tresorerie-prevision-titre { display: flex; align-items: center; gap: var(--esp-4); margin: 0; font-size: var(--fs-section); font-weight: var(--poids-moyen); }
+.tresorerie-prevision-numero { display: inline-flex; align-items: center; justify-content: center; width: 1.6em; height: 1.6em; border-radius: 50%; background: var(--accent); color: var(--sur-accent); font-size: var(--fs-petit); }
+.tresorerie-saisie-ligne { display: grid; grid-template-columns: max-content minmax(9em, 11em) minmax(9em, 12em) max-content max-content; align-items: center; gap: var(--esp-4); }
+.tresorerie-saisie-ligne .tresorerie-champ-case { min-width: 0; }
+.tresorerie-prevision-saisie { text-align: right; font-weight: var(--poids-moyen); font-variant-numeric: tabular-nums; }
+.tresorerie-prevision-nature { color: var(--texte2); font-size: var(--fs-petit); white-space: nowrap; }
+.tresorerie-prevision-nature-ecrire { font-weight: var(--poids-moyen); color: var(--texte); }
+.tresorerie-calcul { width: 100%; max-width: 640px; border-collapse: separate; border-spacing: 0 var(--esp-2); }
+.tresorerie-calcul-2 { margin-top: var(--esp-3); }
+.tresorerie-calcul th { text-align: left; font-weight: var(--poids-normal); padding: var(--esp-3) var(--esp-4); }
+.tresorerie-calcul td { padding: var(--esp-3) var(--esp-4); }
+.tresorerie-calcul td.tresorerie-prevision-nature { width: 1%; }
+.tresorerie-calcul-case { width: 12em; text-align: right; font-variant-numeric: tabular-nums; border: 1px solid var(--bordure-forte); border-radius: var(--rayon-petit); background: color-mix(in srgb, var(--texte2) 22%, var(--panneau)); color: var(--texte); }
+.tresorerie-calcul-fort th, .tresorerie-calcul-fort .tresorerie-calcul-case { font-weight: var(--poids-moyen); }
+.tresorerie-calcul-note td { padding: 0 var(--esp-4) var(--esp-2); }
+.tresorerie-calcul-sous { display: block; color: var(--texte2); font-weight: var(--poids-normal); font-size: var(--fs-petit); }
+.tresorerie-calcul-sous .bouton-info { vertical-align: middle; }
+.tresorerie-montant-clic { padding: 0; border: 0; background: none; color: inherit; font: inherit; font-weight: var(--poids-moyen); font-variant-numeric: tabular-nums; cursor: pointer; text-decoration: underline dotted; text-underline-offset: 3px; }
+.tresorerie-montant-clic:focus-visible { outline: 2px solid var(--accent-trait); outline-offset: 2px; border-radius: var(--rayon-petit); }
+.tresorerie-prevision .tresorerie-aide:empty { display: none; }
+.tresorerie-prevision .valeur-manquante, .tresorerie-prevision .valeur-manquante .bouton-info { color: inherit; }   /* « – ⓘ » lisible aussi sur une case grise, en clair comme en sombre */
+.tresorerie-prevision .tresorerie-bandeau { margin: 0; }
+.tresorerie-graphique-vide { display: flex; align-items: center; gap: var(--esp-3); margin: 0; padding: var(--esp-6); border: 1px dashed var(--bordure-forte); border-radius: var(--rayon); color: var(--texte); }
+.tresorerie-prevision .ta-graphique { width: 100%; min-width: 0; }
+.tresorerie-semaines { display: flex; flex-wrap: wrap; gap: var(--esp-3); }
+.tresorerie-semaine { display: inline-flex; flex-direction: column; align-items: center; gap: var(--esp-1); padding: var(--esp-3) var(--esp-5); border: 1px solid var(--bordure-forte); border-radius: var(--rayon); background: var(--panneau); color: var(--texte); font: inherit; font-size: var(--fs-menu); cursor: pointer; }
+.tresorerie-semaine small { color: var(--texte2); font-size: var(--fs-petit); font-variant-numeric: tabular-nums; }
+.tresorerie-semaine:hover { background: var(--survol); }
+.tresorerie-semaine.actif { background: var(--accent); border-color: var(--accent); color: var(--sur-accent); }
+.tresorerie-semaine.actif small { color: var(--sur-accent); }
+.tresorerie-semaine:focus-visible { outline: 2px solid var(--accent-trait); outline-offset: 2px; }
+.tresorerie-detail { display: flex; flex-direction: column; gap: var(--esp-4); padding: var(--esp-6); border: 1px solid var(--accent-trait); border-radius: var(--rayon-carte); background: var(--panneau); }
+.tresorerie-detail-tete { display: flex; align-items: center; justify-content: space-between; gap: var(--esp-4); }
+.tresorerie-detail-tete h3 { margin: 0; font-size: var(--fs-menu); font-weight: var(--poids-moyen); }
+.tresorerie-detail-liste { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: var(--esp-2); }
+.tresorerie-detail-ligne { display: grid; grid-template-columns: minmax(0, 3fr) minmax(0, 2fr) minmax(0, 2fr) minmax(7em, 1.2fr); align-items: center; gap: var(--esp-4); width: 100%; padding: var(--esp-3) var(--esp-4); border: 1px solid var(--bordure); border-radius: var(--rayon); background: var(--panneau2); color: var(--texte); font: inherit; text-align: left; }
+.tresorerie-detail-ligne:hover, .tresorerie-detail-ligne:focus-within { background: var(--survol); }
+.tresorerie-detail-zone:empty { display: none; }
+.tresorerie-detail-zone { display: contents; }
+.tresorerie-detail-nom { font-weight: var(--poids-moyen); overflow-wrap: anywhere; }
+.tresorerie-detail-montant { text-align: right; font-variant-numeric: tabular-nums; font-weight: var(--poids-moyen); }
+.tresorerie-detail-mot { color: var(--texte2); font-weight: var(--poids-normal); }
+.tresorerie-detail-retard { color: var(--retard); font-weight: var(--poids-moyen); }
+.tresorerie-detail-ligne .valeur-manquante, .tresorerie-detail-ligne .valeur-manquante .bouton-info { color: inherit; }

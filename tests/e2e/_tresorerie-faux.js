@@ -3,6 +3,9 @@
 // ce que le serveur rend. Aucune vraie base, aucune vraie identité. Données inventées (« Société A », 100 / 1 000 €).
 import { ecrireDocument } from './outils.js';
 import { construireTableau } from '../../functions/src/base/tresorerie-onglets.js';
+import { construirePrevision } from '../../functions/src/base/tresorerie-prevision.js';
+import { centimesEnTexte } from '../../functions/src/base/tresorerie-ecritures.js';
+import { enCentimes } from '../../functions/src/base/tresorerie-base.js';
 
 export const AUJOURDHUI = '2026-12-15';
 const https = (hote, chemin = '') => `${['https', ''].join(':')}//${hote}${chemin}`;
@@ -31,6 +34,54 @@ export const LIGNES = () => [
   ligne({ nom: 'Société H', numero: null, date_echeance: null, date_saisie: null, montant_signe: null, moyen: null }),
   ligne({ nom: 'Société A', numero: 'FA-505', date_echeance: '2026-09-15', date_saisie: '2026-09-15', regle_le: '2026-12-05', moyen: 'cheque' }),
 ];
+
+// ————— PR 6 : la Prévision. La réponse est fabriquée par le VRAI code du serveur (construirePrevision) à partir de lignes brutes « comme les vues de la base les rendent » ; les chiffres des vues
+// (solde calculé, à payer, à recevoir, cumul par semaine) sont recalculés ICI par un miroir en Node (les vraies vues sont prouvées sur une vraie base par outils/base/tester-tresorerie-prevision.mjs).
+const ajouterJours = (jour, n) => { const d = new Date(`${jour}T00:00:00Z`); d.setUTCDate(d.getUTCDate() + n); return d.toISOString().slice(0, 10); };
+const lundiDe = (jour) => { const d = new Date(`${jour}T00:00:00Z`); return ajouterJours(jour, -((d.getUTCDay() + 6) % 7)); };
+const finDuMois = (jour) => { const d = new Date(`${jour.slice(0, 7)}-01T00:00:00Z`); d.setUTCMonth(d.getUTCMonth() + 1); d.setUTCDate(0); return d.toISOString().slice(0, 10); };
+const t = (c) => (c === null ? null : centimesEnTexte(c));
+
+/**
+ * Les trois lectures brutes d'une prévision. `saisie` : { montant (centimes), date, saisi_jour } ou null. `lignes` : les lignes brutes du tableau (forme de `ligne()`) ; une ligne réglée depuis la saisie est celle dont
+ * `regle_le` est APRÈS `saisi_jour`. Chiffres mis en forme comme la base (texte « 123.45 »).
+ */
+export function previsionBrute(lignes, { saisie, aujourdhui = AUJOURDHUI } = {}) {
+  const fin = finDuMois(aujourdhui);
+  const lundi = lundiDe(aujourdhui);
+  const nonRegle = (l) => !l.regle_le && !l.delegation && l.montant_signe !== null;
+  const aPayer = (l) => nonRegle(l) && l.montant_signe < 0;
+  const aRecevoir = (l) => nonRegle(l) && l.montant_signe > 0;
+  const depuis = (l) => saisie && l.regle_le && l.regle_le > saisie.saisi_jour && l.montant_signe !== null;
+  const somme = (liste, f = (l) => l.montant_signe) => liste.reduce((x, l) => x + f(l), 0);
+  const payeDepuis = saisie ? somme(lignes.filter((l) => depuis(l) && l.montant_signe < 0), (l) => -l.montant_signe) : null;
+  const recuDepuis = saisie ? somme(lignes.filter((l) => depuis(l) && l.montant_signe > 0)) : null;
+  const aPayerFin = somme(lignes.filter((l) => aPayer(l) && (!l.date_echeance || l.date_echeance <= fin)), (l) => -l.montant_signe);
+  const aRecevoirFin = somme(lignes.filter((l) => aRecevoir(l) && l.date_echeance && l.date_echeance <= fin));
+  const solde = saisie ? saisie.montant - payeDepuis + recuDepuis : null;
+  const resume = {
+    solde_saisi: saisie ? t(saisie.montant) : null, date_solde: saisie ? saisie.date : null, saisi_jour: saisie ? saisie.saisi_jour : null, paye_depuis: t(payeDepuis), recu_depuis: t(recuDepuis), solde_calcule: t(solde),
+    a_payer_fin_mois: t(aPayerFin), nb_sans_date: lignes.filter((l) => aPayer(l) && !l.date_echeance).length, a_recevoir_fin_mois: t(aRecevoirFin),
+    dont_en_retard: t(somme(lignes.filter((l) => aRecevoir(l) && l.date_echeance && l.date_echeance < aujourdhui))), va_rester: saisie ? t(solde - aPayerFin + aRecevoirFin) : null, fin_mois: fin,
+  };
+  const semaines = [];
+  let cumul = solde;
+  for (let n = 0; saisie && n < 5; n += 1) {
+    const debut = ajouterJours(lundi, n * 7);
+    const finS = ajouterJours(debut, 6);
+    const dans = (l) => (n === 0 ? l.date_echeance && l.date_echeance <= finS : l.date_echeance && l.date_echeance >= debut && l.date_echeance <= finS);
+    const ap = somme(lignes.filter((l) => aPayer(l) && (n === 0 ? !l.date_echeance || l.date_echeance <= finS : dans(l))), (l) => -l.montant_signe);
+    const ar = somme(lignes.filter((l) => aRecevoir(l) && dans(l)));
+    cumul += ar - ap;
+    semaines.push({ rang: n, debut, fin: finS, a_payer: t(ap), a_recevoir: t(ar), solde_fin: t(cumul) });
+  }
+  const brutes = lignes.filter((l) => l.montant_signe !== null && (nonRegle(l) || depuis(l))).sort((a, b) => (a.date_echeance ?? '').localeCompare(b.date_echeance ?? '') || (a.nom ?? '').localeCompare(b.nom ?? '', 'fr')).map((l) => ({
+    echeance_id: l.echeance_id, nom: l.nom, numero: l.numero, montant_signe: t(l.montant_signe), date_echeance: l.date_echeance, est_regle: Boolean(l.regle_le), delegation: l.delegation, urgent: l.urgent, a_confirmer: l.a_confirmer, depuis_saisie: Boolean(depuis(l)),
+  }));
+  return { aujourdhui, resume, semaines, lignes: brutes };
+}
+/** La réponse de la porte `tresorerie_lire_prevision` pour ces lignes et cette saisie. */
+export const previsionDe = (lignes, options = {}) => construirePrevision(previsionBrute(lignes, options), enCentimes);
 
 /** Ce que rend la porte `tresorerie_lire_fenetre` : les sociétés des fiches et les factures (montant positif en centimes, `solde` = déjà payée), classées par nom puis échéance. */
 export function fenetreDe(lignes, aujourdhui) {
@@ -76,6 +127,18 @@ export async function poserFauxTresorerie(page, options = {}) {
         const r = pre[`${vue === 'mois' ? (corps?.mois ?? '') : ''}|${vue}`];   // une vue « tous les mois » ignore le mois, comme le serveur
         return r ? rep({ ...r, ok: true }) : rep({ code: 'demande_invalide', message: 'Demande invalide.' }, 400);
       }
+      if (u.pathname === '/action/tresorerie_lire_prevision' && init.method === 'POST') {
+        window.__lecturesPrevision = (window.__lecturesPrevision ?? 0) + 1;
+        if (opts.refusPrevision) return rep({ code: opts.refusPrevision.code, message: opts.refusPrevision.message }, opts.refusPrevision.statut);
+        if (opts.previsionEnAttente) await new Promise((suite) => { window.__libererPrevision = suite; });
+        return rep({ ...(window.__previsionApresSaisie && opts.previsionApres ? opts.previsionApres : opts.prevision), ok: true });
+      }
+      if (u.pathname === '/action/tresorerie_saisir_solde' && init.method === 'POST') {
+        window.__saisies = [...(window.__saisies ?? []), corps];
+        if (opts.refusSaisie) return rep({ code: opts.refusSaisie.code, message: opts.refusSaisie.message }, opts.refusSaisie.statut);
+        window.__previsionApresSaisie = true;
+        return rep({ ok: true, id: 'solde1', avertissements: [] });
+      }
       if (u.pathname.startsWith('/action/tresorerie_') && init.method === 'POST') {
         const nom = u.pathname.slice('/action/'.length);
         if (nom === 'tresorerie_lire_fenetre') return rep({ ...opts.fenetre, ok: true });
@@ -86,6 +149,7 @@ export async function poserFauxTresorerie(page, options = {}) {
         if (nom === 'tresorerie_lire_societes') return rep({ ok: true, societes: opts.societes, fournisseurs_libres: opts.fournisseursLibres });
         if (nom === 'tresorerie_lire_repetitions') return rep({ ok: true, aujourdhui: opts.aujourdhui, societes: opts.societesCourtes, repetitions: opts.repetitions });
         if (opts.refusEcriture) return rep({ code: opts.refusEcriture.code, message: opts.refusEcriture.message }, opts.refusEcriture.statut);
+        window.__previsionApresSaisie = true;   // une écriture du tableau : la prévision relue est la version « après » du jeu d'essai
         window.__ecritures = [...(window.__ecritures ?? []), { nom, corps }];   // l'écriture est notée ici ; le tableau relu reste celui du jeu d'essai
         return rep({ ok: true, id: 'x', creees: opts.creees, avertissements: opts.avertissements });
       }
@@ -95,7 +159,7 @@ export async function poserFauxTresorerie(page, options = {}) {
   }, { reponses, opts: {
     refus: options.refus ?? null, enAttente: options.enAttente === true, retarde: options.retarde ?? [], fenetre: fenetreDe(lignes, aujourdhui), historique: options.historique ?? [], retirees: options.retirees ?? [],
     doublons: options.doublons ?? [], societes: options.societes ?? [], fournisseursLibres: options.fournisseursLibres ?? [], repetitions: options.repetitions ?? [], creees: options.creees ?? 0, aujourdhui,
-    societesCourtes: (options.societes ?? []).map((x) => ({ id: x.id, nom: x.nom, sens: x.sens })), refusEcriture: options.refusEcriture ?? null, refusLecture: options.refusLecture ?? null, avertissements: options.avertissements ?? [],
+    societesCourtes: (options.societes ?? []).map((x) => ({ id: x.id, nom: x.nom, sens: x.sens })), refusEcriture: options.refusEcriture ?? null, prevision: options.prevision ?? null, previsionApres: options.previsionApres ?? null, refusPrevision: options.refusPrevision ?? null, previsionEnAttente: options.previsionEnAttente === true, refusSaisie: options.refusSaisie ?? null, refusLecture: options.refusLecture ?? null, avertissements: options.avertissements ?? [],
   } });
   return reponses;
 }

@@ -1,7 +1,8 @@
 // Écran « Trésorerie » : le tableau par mois, en LECTURE SEULE (PR 3). Tout est calculé par le serveur (functions/src/base/tresorerie-onglets.js) : l'écran ne fait aucune somme, aucun
 // report, aucune étiquette de retard ; il choisit des classes à partir de `etat`, `etiquette` et `report`, et filtre par appartenance (`boutons` de chaque ligne), jamais par une règle à lui.
 // On ne tape jamais dans le tableau : les écritures se font dans les fenêtres « Modifier une facture » et « + Facture » (fenetres.js, PR 4), qui appellent les portes du serveur ; le tableau
-// est ensuite relu en entier. « Excel », « Imprimer » et l'onglet « PRÉVISION » restent présents mais grisés (PR 6 et 7) : ils ne font aucun appel.
+// est ensuite relu en entier. « Excel » et « Imprimer » restent présents mais grisés (PR 7) : ils ne font aucun appel. L'onglet « PRÉVISION » (PR 6) est un onglet comme les mois : il montre
+// la zone de ecran-prevision.js à la place du tableau.
 import { h, icone, iconeInfo, remplir, vider, valeurManquante, toast } from '../../os/ui.js';
 import { lien } from '../../os/router.js';
 import { verifierAcces } from '../../os/acces-base.js';
@@ -13,6 +14,8 @@ import {
   mentionEtat, messageErreur, montantCase, texteBandeau, texteVide,
 } from './logique.js';
 import { ouvrirFenetreAjouter, ouvrirFenetreModifier, ouvrirRetirees } from './fenetres.js';
+import { creerPrevision } from './ecran-prevision.js';
+import { TEXTES_PREVISION } from './logique-prevision.js';
 import { TEXTES_FENETRES } from './logique-fenetres.js';
 import { ROUTE_SOCIETES, ROUTE_REPETITIONS } from './logique-societes.js';
 
@@ -39,6 +42,8 @@ export function rendreTableau(conteneur, { donnees, verifier = verifierAcces }) 
   let numero = 0;
   let reponse = null;
   let fenetreMoyen = null;
+  const prevision = creerPrevision({ donnees, ouvrirModifier: ({ echeanceId }) => ouvrirModifier({ echeanceId }) });
+  const surPrevision = () => lireEtat().onglet === 'prevision';
 
   // Barre du titre (dessin 1) : le titre, la copie de secours, puis à droite les boutons pas encore prêts, grisés mais présents (aucun appel).
   const entete = h('header', { class: 'page-tete tresorerie-tete' },
@@ -194,24 +199,28 @@ export function rendreTableau(conteneur, { donnees, verifier = verifierAcces }) 
     const dansUneVue = Boolean(VUE_DU_BOUTON[bouton]);
     const bande = h('div', { class: 'tresorerie-onglets', role: 'tablist', 'aria-label': 'Mois', dataset: { role: 'onglets' } },
       reponse.onglets.map((o) => {
-        const actif = !dansUneVue && o.mois === reponse.mois;
+        const actif = !dansUneVue && !surPrevision() && o.mois === reponse.mois;
         return h('button', { type: 'button', role: 'tab', class: `tresorerie-onglet${actif ? ' actif' : ''}${o.mois === reponse.mois_courant ? ' courant' : ''}`, 'aria-selected': String(actif), dataset: { mois: o.mois }, onclick: () => choisirMois(o.mois) }, libelleOnglet(o.mois));
       }),
-      h('button', { type: 'button', role: 'tab', class: 'tresorerie-onglet tresorerie-grise', 'aria-disabled': 'true', title: TEXTES.bientot, dataset: { role: 'bientot', bouton: 'PRÉVISION' }, onclick: (e) => { e.preventDefault(); toast(TEXTES.bientot); } }, 'PRÉVISION'));
+      h('button', { type: 'button', role: 'tab', class: `tresorerie-onglet${surPrevision() ? ' actif' : ''}`, 'aria-selected': String(surPrevision()), dataset: { role: 'onglet-prevision' }, onclick: () => choisirPrevision() }, TEXTES_PREVISION.onglet));
     return bande;
   }
 
   function dessiner() {
     if (!vivant || !reponse) return;
+    if (surPrevision()) { remplir(corps, prevision.element, dessinerOnglets()); centrerOnglet(); return; }   // l'onglet PRÉVISION remplace le tableau, ses boutons et ses totaux
     const lignes = lignesVisibles();
     remplir(corps, dessinerBandeau(), dessinerFiltres(), dessinerPastilleMoyen(), ...dessinerTableau(lignes), dessinerPied(), dessinerLienRetirees(), dessinerOnglets());
+    centrerOnglet();
+  }
+  function centrerOnglet() {
     const actif = corps.querySelector('.tresorerie-onglet.actif');
     const bande = corps.querySelector('.tresorerie-onglets');
     if (actif && bande) bande.scrollLeft = Math.max(0, actif.offsetLeft - (bande.clientWidth - actif.offsetWidth) / 2);   // l'onglet courant est visible à l'ouverture (la bande défile seule, jamais la page)
   }
 
   // ————— Les fenêtres : une écriture réussie relit le tableau en entier (les totaux, les onglets et les étiquettes sont recalculés par le serveur) —————
-  const rechargerApresEcriture = () => { if (vivant) lire(); };
+  const rechargerApresEcriture = () => { if (!vivant) return; lire(); if (surPrevision()) prevision.charger(); };
   const ouvrirModifier = ({ echeanceId = null, societeCle = null }) => ouvrirFenetreModifier({ donnees, echeanceId, societeCle, surFait: rechargerApresEcriture });
   const ouvrirAjouter = () => ouvrirFenetreAjouter({ donnees, surFait: rechargerApresEcriture });
 
@@ -221,8 +230,13 @@ export function rendreTableau(conteneur, { donnees, verifier = verifierAcces }) 
     if (vueDe(id) !== reponse.vue) lire(); else dessiner();
   }
   function choisirMois(mois) {
-    poserEtat({ mois, bouton: 'tout' });   // un onglet de mois revient à « Tout » de ce mois
+    poserEtat({ mois, bouton: 'tout', onglet: null });   // un onglet de mois revient à « Tout » de ce mois
     lire();
+  }
+  function choisirPrevision() {
+    poserEtat({ onglet: 'prevision' });
+    dessiner();
+    prevision.charger();
   }
 
   // ————— La lecture —————
@@ -255,10 +269,11 @@ export function rendreTableau(conteneur, { donnees, verifier = verifierAcces }) 
     if (!vivant || n !== numero) return;
     if (etat !== 'connecte') { dessinerAcces(corps, etat, demarrer); return; }
     await lire();
+    if (vivant && reponse && surPrevision()) prevision.charger();   // on revient d'un autre écran avec l'onglet PRÉVISION ouvert : sa lecture part ici
   }
 
   demarrer(false);
-  return () => { vivant = false; };
+  return () => { vivant = false; prevision.arreter(); };
 }
 
 /** Adresse de l'écran (pour les liens de retour). */
