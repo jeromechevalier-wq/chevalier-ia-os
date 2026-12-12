@@ -29,7 +29,7 @@ export async function avecConfirmationMoisValide(annee, appel) {
   return appel(true);
 }
 
-/** « 2 400 € de charges · 7 900 € de produits » (une balance en doublon) ; vide pour un PDF (sa lecture arrive plus tard). */
+/** « 2 400 € de charges · 7 900 € de produits » (une balance lue en doublon, Excel ou PDF) ; vide si elle n'a pas été lue. */
 const resumeDoublon = (d) => (d.resume ? ` · ${montantEuros(d.resume.charges)} de charges · ${montantEuros(d.resume.produits)} de produits` : '');
 
 /**
@@ -72,7 +72,7 @@ export function ouvrirDocuments({ rep: initiale, relire, donnees, ouvrirDocument
   const demandes = new Set();
   function chargerMoisReels(docs) {
     for (const d of docs) {
-      if (d.etat !== 'autre_mois' || d.format !== 'xlsx' || moisReels.has(d.id) || demandes.has(d.id)) continue;
+      if (d.etat !== 'autre_mois' || d.genre !== 'balance' || moisReels.has(d.id) || demandes.has(d.id)) continue;
       demandes.add(d.id);
       Promise.resolve(donnees.lireMoisDocument({ documentId: d.id })).then((r) => { if (r?.mois_reel?.mois) { moisReels.set(d.id, r.mois_reel.mois); dessiner(); } }, () => {});
     }

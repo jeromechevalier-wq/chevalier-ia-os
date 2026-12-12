@@ -274,7 +274,8 @@ export const scenarios = [
       await ctx.appeler('previsionnel_deposer_document', { genre: 'balance', nom: 'balance-mars.xlsx', contenu: b64(mars), annee: 2026, mois: 3 });
       const pdf = Buffer.from(`%PDF-1.4\n${'x'.repeat(200)}\n%%EOF`);
       const p = await ctx.appeler('previsionnel_deposer_document', { genre: 'balance', nom: 'balance-mars.pdf', contenu: b64(pdf), annee: 2026, mois: 3 });
-      assert.equal(p.lecture, 'gardee');
+      assert.equal(p.lecture, 'illisible');   // PR 11 : un « PDF » sans texte lisible est gardé, pas lu ; la saisie à la main reste
+      assert.match(p.motif, /^Lecture impossible/);
       const fevrier = balanceXlsx('01/01/2026', '30/04/2026', [[700000, 'Produit 1', 150 * E, 9000 * E]]);
       const d = await ctx.appeler('previsionnel_deposer_document', { genre: 'balance', nom: 'balance-avril.xlsx', contenu: b64(fevrier), annee: 2026, mois: 4 });
       assert.equal(d.lecture, 'lue');
