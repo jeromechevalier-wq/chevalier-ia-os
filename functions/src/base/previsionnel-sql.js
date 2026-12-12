@@ -59,6 +59,13 @@ export const SQL = Object.freeze({
   f_ajouter_correspondance: 'select public.previsionnel_ajouter_correspondance($1, $2, $3::uuid, $4::int) as r',
   f_poser_question: 'select public.previsionnel_poser_question($1, $2, $3, $4::uuid, $5::int) as r',
   f_repondre_question: 'select public.previsionnel_repondre_question($1::uuid, $2, $3::jsonb) as r',
+  // PR 11 (migration 086) : l'origine de la lecture d'une balance PDF (les comptes que le CODE n'a pas su lire et qu'une IA a lus, et le modèle), posée une fois au dépôt du document.
+  balance_pdf_installe: "select (to_regclass('public.previsionnel_documents') is not null and exists (select 1 from information_schema.columns where table_schema = 'public' and table_name = 'previsionnel_documents' and column_name = 'comptes_lus_par_ia')) as installe",
+  document_noter_lecture: 'update public.previsionnel_documents set comptes_lus_par_ia = $2::text[], modele_lecture = $3, comptes_non_lus = $4::text[] where id = $1::uuid',
+  documents_lecteurs: 'select id::text as id, comptes_lus_par_ia, comptes_non_lus, modele_lecture from public.previsionnel_documents where id = any($1::uuid[])',
+  // PR 11 : le coût de chaque appel à une IA, rangé avec le document concerné (workflow « previsionnel »). Écrit sous le rôle `robot_lecture` (le seul qui écrit cette table), après la transaction du geste.
+  cout_ia: "insert into public.couts_ia (courriel_id, cle_fiche, piece_jointe, workflow, etape, declencheur, nb_elements, modele, jetons_entree, jetons_sortie, cle_openrouter, cout_eur, taux_usd_eur, date_taux, source_nom, source_ref) "
+    + "values (null, null, $1, 'previsionnel', $2, 'manuel', $3, $4, $5, $6, $7, $8, $9, $10, 'openrouter', $11)",
   // L'export : tout, sans le contenu des fichiers.
   export_fichiers: 'select id::text as id, annee::int as annee, nom, sha256, taille_octets::text as taille, cases_changees_client::int as cases_changees, cree_le::text as cree_le, cree_par from public.previsionnel_fichiers order by annee, cree_le',
   export_rubriques: 'select id::text as id, annee::int as annee, cle, titre, role, ordre::int as ordre, archive_le::text as archive_le from public.previsionnel_rubriques order by annee, ordre, cle',

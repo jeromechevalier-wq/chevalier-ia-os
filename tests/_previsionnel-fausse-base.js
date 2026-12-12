@@ -12,8 +12,8 @@ const erreurBase = (detail, code = 'P0001') => Object.assign(new Error('détail 
 const num = (t) => (t === null || t === undefined ? null : centimes(t));
 const txt = (c) => euros(c);
 
-export function fausseBase({ installe = true, panne = null } = {}) {
-  let etat = { fichiers: [], rubriques: [], lignes: [], mois: [], documents: [], soldes: [], valeursLues: [], changements: [], confirmations: [], correspondances: [], questions: [], gestes: [], ordre: 0 };
+export function fausseBase({ installe = true, panne = null, migration086 = true } = {}) {
+  let etat = { fichiers: [], rubriques: [], lignes: [], mois: [], documents: [], soldes: [], valeursLues: [], changements: [], confirmations: [], correspondances: [], questions: [], gestes: [], couts: [], ordre: 0 };
   let sauvegarde = null;
   const session = { role: null, utilisateur: null, par_ou: null };
   let ouvertures = 0;
@@ -57,6 +57,12 @@ export function fausseBase({ installe = true, panne = null } = {}) {
     valeur_lue_une: ([lid, m]) => { const l = ligne(lid); const v = l ? etat.valeursLues.find((x) => x.id === cases(l, Number(m)).lue_id) : null; return lecture(v ? [{ id: v.id, document_id: v.document_id, document_precedent_id: v.document_precedent_id ?? null, montant: txt(v.montant), comptes: v.comptes ?? null }] : []); },
     mois_etat_verrou: ([a, m]) => lecture(etat.mois.filter((x) => x.annee === Number(a) && x.mois === Number(m)).map((x) => ({ mois: x.mois, etat: x.etat }))),
     verrou_annee: () => [],
+    // PR 11 (migration 086)
+    balance_pdf_installe: () => [{ installe: migration086 }],
+    document_noter_lecture: ([id, comptes, modele, nonLus]) => { verifVoie(); if (!migration086) throw erreurBase('colonne_absente', '42703'); if (![...(comptes ?? []), ...(nonLus ?? [])].every((c) => /^[67][0-9]{2,11}$/.test(c))) throw erreurBase('comptes_ia_invalides', '23514'); Object.assign(etat.documents.find((d) => d.id === id), { comptes_lus_par_ia: comptes ?? null, modele_lecture: modele, comptes_non_lus: nonLus ?? null }); return []; },
+    documents_lecteurs: ([ids]) => lecture(etat.documents.filter((d) => ids.includes(d.id)).map((d) => ({ id: d.id, comptes_lus_par_ia: d.comptes_lus_par_ia ?? null, comptes_non_lus: d.comptes_non_lus ?? null, modele_lecture: d.modele_lecture ?? null }))),
+    // PR 11 : le coût de chaque appel à l'IA, écrit SOUS LE RÔLE `robot_lecture` (le seul qui peut écrire cette table)
+    cout_ia: ([piece, etape, nb, modele, jIn, jOut, cle, cout, taux, dateTaux, ref]) => { if (session.role !== 'robot_lecture') throw erreurBase('droit_refuse', '42501'); etat.couts.push({ piece_jointe: piece, workflow: 'previsionnel', etape, nb_elements: nb, modele, jetons_entree: jIn, jetons_sortie: jOut, cle_openrouter: cle, cout_eur: cout, taux_usd_eur: taux, date_taux: dateTaux, source_ref: ref }); return []; },
     changement_un: ([id]) => lecture(etat.changements.filter((c) => c.id === id).map((c) => ({ id: c.id, ligne_id: c.ligne_id, mois: c.mois, annee: ligne(c.ligne_id).annee, genre: c.genre }))),
     mois_etats: ([a]) => lecture(etat.mois.filter((m) => m.annee === Number(a)).map((m) => ({ ...m }))),
     questions: () => lecture(etat.questions.filter((q) => !q.archive_le).map((q) => ({ ...q }))),
@@ -269,5 +275,5 @@ export function fausseBase({ installe = true, panne = null } = {}) {
       liberer() { if (liberer) { if (sauvegarde) { etat = sauvegarde; sauvegarde = null; } liberer(); liberer = null; } },
     };
   }
-  return { ouvrir, mettrePanne: (p) => { panne = p; }, session, requetes, ouvertures: () => ouvertures, etat: () => etat, sqls: () => requetes.map((q) => q.sql), cases: (lid, m) => cases(ligne(lid), m) };
+  return { ouvrir, couts: () => etat.couts, mettrePanne: (p) => { panne = p; }, session, requetes, ouvertures: () => ouvertures, etat: () => etat, sqls: () => requetes.map((q) => q.sql), cases: (lid, m) => cases(ligne(lid), m) };
 }
