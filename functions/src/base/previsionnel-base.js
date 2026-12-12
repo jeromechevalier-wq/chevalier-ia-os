@@ -8,6 +8,7 @@
 // Fichiers : rangés par CE service seul, dans `previsionnel/` (jamais dans DOSSIERS de porte-base.js : signer, deposer et lien le refusent), rendus seulement par lire_document et telecharger_fichier.
 // Le journal du serveur ne reçoit JAMAIS un montant, un nom de personne, un nom de fichier ni un contenu : { evenement, action, statut, code, dureeMs }.
 import { creerAccesBase, UTILISATEUR_ROBOT_LECTURE } from './porte-base.js';
+import { creerContexteBulletins, ecrireCouts } from './previsionnel-bulletins.js';
 import { creerContexteBalance, lireParLeCode, ecrireCouts as ecrireCoutsBalance } from './previsionnel-balance-pdf.js';
 import { emailDans } from '../securite/reglages-maison.js';
 import { lireClasseur } from '../previsionnel/index.js';
@@ -95,7 +96,7 @@ function octetsDe(contenu, { excel = false } = {}) {
  *  - maintenant, journal(evenement).
  * Rend `{ executer(appelant, demande), actions, prefixe, ecranSeulement: true }` ; `appelant` = { voie, email } reçu de la porte (jamais lu dans le corps).
  */
-export function creerServicePrevisionnel({ lireConfiguration, ouvrirConnexion, stockage, comptesPrevisionnel, comptesTitulaires, lireSecret = null, creerClientBalance = undefined, modeleBalance = undefined, maintenant = Date.now, journal = () => {} }) {
+export function creerServicePrevisionnel({ lireConfiguration, ouvrirConnexion, stockage, comptesPrevisionnel, comptesTitulaires, lireSecret = null, creerClient = undefined, modele = undefined, creerClientBalance = undefined, modeleBalance = undefined, maintenant = Date.now, journal = () => {} }) {
   const acces = creerAccesBase({ ouvrirConnexion, maintenant });
 
   async function executer(appelant, demande) {
@@ -132,12 +133,18 @@ export function creerServicePrevisionnel({ lireConfiguration, ouvrirConnexion, s
     try { config = await lireConfiguration(); } catch { refuser(refus(503, 'porte_non_branchee')); }
 
     // 4. UNE transaction (rôle de la porte, voie de l'écran).
-    // PR 11 : le contexte de lecture d'une balance PDF (la clé du module n'est lue que si l'IA est vraiment demandée) ; le coût de chaque appel est écrit après la transaction, sous la voie `robot_lecture`.
+    // PR 10 : le contexte de lecture des bulletins ; PR 11 : celui de la lecture d'une balance PDF. La clé de chaque module n'est lue que si l'IA est vraiment demandée ; le coût de chaque appel est écrit après la transaction, sous la voie `robot_lecture`.
+    const ia = creerContexteBulletins({ lireSecret, ...(creerClient ? { creerClient } : {}), ...(modele ? { modele } : {}), espace: config.espace });
     const iaBalance = creerContexteBalance({ lireSecret, ...(creerClientBalance ? { creerClient: creerClientBalance } : {}), ...(modeleBalance ? { modele: modeleBalance } : {}), espace: config.espace });
-    const env = { config, stockage, qui, iaBalance, pdfPrelu };
+    const env = { config, stockage, qui, ia, iaBalance, pdfPrelu };
     const noterCouts = async () => {
-      if (!iaBalance.appels.length) return;
-      try { await acces.dansTransaction(config, { voie: 'robot_lecture', utilisateur: UTILISATEUR_ROBOT_LECTURE }, false, (cx) => ecrireCoutsBalance(cx, config.espace, iaBalance.appels)); }
+      if (!ia.appels.length && !iaBalance.appels.length) return;
+      try {
+        await acces.dansTransaction(config, { voie: 'robot_lecture', utilisateur: UTILISATEUR_ROBOT_LECTURE }, false, async (cx) => {
+          await ecrireCouts(cx, config.espace, ia.appels);
+          await ecrireCoutsBalance(cx, config.espace, iaBalance.appels);
+        });
+      }
       catch { journal({ evenement: 'previsionnel_action', action, statut: 'erreur', code: 'cout_ia_non_ecrit' }); }
     };
     let resultat;

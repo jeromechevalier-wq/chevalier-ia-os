@@ -263,7 +263,7 @@ const servicePrevisionnelPorte = creerServicePrevisionnel({
   stockage: creerStockageGcs(),
   comptesPrevisionnel,
   comptesTitulaires: comptesJeromeSeul,
-  lireSecret: lecteurSecretsPorte,   // PR 11 : la clé OpenRouter du module (<ESPACE>_OPENROUTER_PREVISIONNEL), lue seulement si le code ne suffit pas à lire une balance PDF
+  lireSecret: lecteurSecretsPorte,   // PR 10 et 11 : la clé OpenRouter du module (<ESPACE>_OPENROUTER_PREVISIONNEL), lue seulement si le code ne suffit pas à lire un bulletin ou une balance PDF
   journal: (e) => process.stdout.write(`${JSON.stringify({ evenement: e?.evenement, action: e?.action, statut: e?.statut, code: e?.code, dureeMs: e?.dureeMs })}\n`),
 });
 // Lecture des factures venues de Courrier (PR 7b, migration 058, 03/12/2026) : le service de lecture d'Achats (base/lecture-courrier.js). Il sert l'action de l'écran

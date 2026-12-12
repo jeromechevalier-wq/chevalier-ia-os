@@ -243,7 +243,7 @@ test('6.11 données et IA : le lien ouvre la bulle avec le texte exact', async (
   const bulle = page.locator('.bulle-info').first();
   await expect(bulle).toBeVisible();
   await expect(bulle).toContainText('Envoyé à l’IA, seulement si notre lecture ne suffit pas');
-  await expect(bulle).toContainText('Bulletin de paie : le mois, le matricule et les montants (salaire brut, charges), sans aucun nom.');
+  await expect(bulle).toContainText('Bulletin de paie : le mois et quelques montants (salaire brut, charges), sans aucun nom ni matricule.');
   await expect(bulle).toContainText('Jamais envoyé');
   await expect(bulle).toContainText('Les assistants (ChatGPT, Claude) n’y ont pas accès.');
   await capturer(page, '6.11-donnees-ia');
