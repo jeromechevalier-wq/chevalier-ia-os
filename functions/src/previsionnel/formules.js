@@ -161,8 +161,8 @@ export const FONCTIONS_GEREES = FONCTIONS;
 // Limites FIXES de profondeur (et non « jusqu'à ce que la pile déborde ») : la profondeur que la pile supporte change d'une machine à l'autre,
 // et d'un appel à l'autre selon l'état du compilateur de Node. Sans elles, la même formule était parfois lue, parfois « trop profonde ».
 // Excel refuse plus de 64 niveaux d'imbrication ; nos limites sont très au-delà de tout classeur réel et très en deçà de ce que la pile supporte.
-export const PROFONDEUR_MAX_IMBRICATION = 200; // niveaux d'analyse (une parenthèse en compte 2) : environ 100 parenthèses, fonctions ou signes « - » imbriqués
-export const PROFONDEUR_MAX_ARBRE = 500; // hauteur de l'arbre à calculer (une longue chaîne 1+1+1… est une hauteur, pas une imbrication)
+export const PROFONDEUR_MAX_IMBRICATION = 400; // niveaux d'analyse imbriqués : une parenthèse en compte 2, un signe « - » ou une fonction 1 à 2 ; assez large pour les 64 niveaux d'Excel, quelle que soit leur combinaison
+export const PROFONDEUR_MAX_ARBRE = 1500; // hauteur de l'arbre à calculer (une longue chaîne 1+1+1… est une hauteur, pas une imbrication) ; l'ancien code calculait seul 2000 termes
 const MSG_PROFONDE = 'formule trop profonde, non gérée';
 
 export function analyser(texte) {
