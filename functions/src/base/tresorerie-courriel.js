@@ -1,0 +1,142 @@
+// Module Trésorerie, PR 9 : la ROUTINE de l'e-mail du lundi. Toutes les heures (fonction planifiée), elle ne fait quelque chose que le jour et l'heure réglés : lit la trésorerie (UN seul état, lecture seule,
+// identité du robot de lecture de la migration 085, aucune migration nouvelle), fabrique le contenu (tresorerie-courriel-contenu.js, mêmes chiffres que l'écran) et le classeur Excel (même fabricant que le bouton
+// « Excel »), puis l'envoie (tresorerie-courriel-envoi.js, le seul fichier qui parle à un serveur d'envoi) aux personnes AUTORISÉES seulement.
+// Règles : aucun destinataire autorisé = aucun envoi ; une adresse qui n'est ni dans comptes_tresorerie ni dans comptes_jerome_seul n'est jamais écrite ; le classeur (salaires) n'est joint que pour ces personnes,
+// borné à 10 Mo (au-delà : e-mail sans pièce jointe, avec la phrase qui renvoie à l'écran) ; l'e-mail ne dépend d'aucun dossier du client. Échec : UNE ligne de journal en ERREUR au message fixe (alerte Google),
+// jamais un montant, un nom, une adresse ni le texte d'une erreur. Tout est injecté : les tests tournent sans base ni réseau.
+import { creerAccesBase, ConfigurationAbsente, UTILISATEUR_ROBOT_COPIE } from './porte-base.js';
+import { ErreurConnexionBase } from './cloudsql.js';
+import { listeDeComptes } from '../securite/reglages-maison.js';
+import { nomPourNommer } from '../securite/nom-espace.js';
+import { lireDonneesExcel, fabriquerExcelDepuis, ligneBrute, enCentimes } from './tresorerie-base.js';
+import { construirePrevision } from './tresorerie-prevision.js';
+import { construireCourriel } from './tresorerie-courriel-contenu.js';
+import { lireReglageEnvoi, CODES_ENVOI } from './tresorerie-courriel-envoi.js';
+
+export const MESSAGE_ALERTE_COURRIEL = 'tresorerie courriel du lundi : echec';
+export const MESSAGE_COURRIEL_ENVOYE = 'tresorerie courriel du lundi : envoye';
+export const CODES_ECHEC_COURRIEL = Object.freeze([...CODES_ENVOI, 'lecture']);
+export const JOUR_DEFAUT = 1;      // lundi
+export const HEURE_DEFAUT = 7;
+export const PIECE_MAX_OCTETS = 10 * 1024 * 1024;
+export const ESSAIS_ENVOI = 3;
+const ROBOT = Object.freeze({ voie: 'robot_copie', utilisateur: UTILISATEUR_ROBOT_COPIE });
+const SQL_ENTRER_COPIE = 'select public.tresorerie_entrer_copie() as qui';
+const CODES_SILENCE = new Set(['42883', '42P01', '3F000']);   // migration pas installée : la routine finit sans bruit
+const JOURS = Object.freeze({ Mon: 1, Tue: 2, Wed: 3, Thu: 4, Fri: 5, Sat: 6, Sun: 7 });
+
+/** Le nom du secret d'envoi : `<ESPACE>_TRESORERIE_SMTP` (jamais une valeur de la base). */
+export const nomSecretEnvoi = (espace) => `${nomPourNommer(String(espace), { majuscules: true }) ?? 'ESPACE_INVALIDE'}_TRESORERIE_SMTP`;
+
+/** Une ligne du journal du serveur : liste blanche, codes et nombres seulement. */
+export function ligneDeJournalCourriel(entree) {
+  const ligne = { severity: entree?.severity === 'ERROR' ? 'ERROR' : (entree?.severity === 'WARNING' ? 'WARNING' : 'INFO') };
+  if (typeof entree?.message === 'string') ligne.message = entree.message.slice(0, 120);
+  for (const c of ['evenement', 'motif', 'code', 'dureeMs', 'destinataires', 'copies', 'refusees', 'nb_retard', 'piece']) {
+    const v = entree?.[c];
+    if (v === undefined || v === null) continue;
+    ligne[c] = typeof v === 'string' ? v.slice(0, 40) : v;
+  }
+  return JSON.stringify(ligne);
+}
+
+/** Les réglages de la fiche de la maison : mal formé = défaut (jamais un refus). Liste `a` vide = aucun envoi. */
+export function lireParametres(fiche) {
+  const entier = (v, min, max, defaut) => (Number.isInteger(v) && v >= min && v <= max ? v : defaut);
+  return {
+    a: [...(fiche?.tresorerie_courriel_a ?? [])], copie: [...(fiche?.tresorerie_courriel_copie ?? [])],
+    jour: entier(fiche?.tresorerie_courriel_jour, 1, 7, JOUR_DEFAUT), heure: entier(fiche?.tresorerie_courriel_heure, 0, 23, HEURE_DEFAUT),
+  };
+}
+
+/** Le jour (1 = lundi … 7) et l'heure à Paris. */
+export function momentParis(ms) {
+  const p = Object.fromEntries(new Intl.DateTimeFormat('en-US', { timeZone: 'Europe/Paris', weekday: 'short', hour: 'numeric', hourCycle: 'h23' }).formatToParts(new Date(ms)).map((x) => [x.type, x.value]));
+  return { jour: JOURS[p.weekday] ?? 0, heure: Number(p.hour) };
+}
+
+/** Les adresses du réglage qui sont autorisées à voir la trésorerie (comptes_tresorerie ou comptes_jerome_seul) : { gardees, refusees (nombre) }. */
+export async function adressesAutorisees(souhaitees, { comptesTresorerie, comptesTitulaires }) {
+  const permis = new Set([...(await listeDeComptes(comptesTresorerie)), ...(await listeDeComptes(comptesTitulaires))].map((e) => String(e).trim().toLowerCase()));
+  const gardees = [...new Set(souhaitees.map((e) => String(e).trim().toLowerCase()))].filter((e) => permis.has(e));
+  return { gardees, refusees: souhaitees.length - souhaitees.filter((e) => permis.has(String(e).trim().toLowerCase())).length };
+}
+
+/**
+ * L'état lu par l'écran (jamais une adresse ni un secret) : { destinataires, copie, refusees, jour, heure, envoi_branche }. `lireSecret(nom)` rend le texte ou lève.
+ */
+export async function etatCourriel({ fiche, comptesTresorerie, comptesTitulaires, lireSecret, espace }) {
+  const p = lireParametres(fiche);
+  const a = await adressesAutorisees(p.a, { comptesTresorerie, comptesTitulaires });
+  const c = await adressesAutorisees(p.copie, { comptesTresorerie, comptesTitulaires });
+  let branche = false;
+  try { branche = lireReglageEnvoi(await lireSecret(nomSecretEnvoi(espace))) !== null; } catch { branche = false; }
+  return { destinataires: a.gardees.length, copie: c.gardees.length, refusees: a.refusees + c.refusees, jour: p.jour, heure: p.heure, envoi_branche: branche };
+}
+
+/**
+ * Fabrique le service. Injecté : lireConfiguration, ouvrirConnexion, lireReglages (la fiche), comptesTresorerie, comptesTitulaires, lireModulesActifs, lireSecret(nom), envoyer(args),
+ * adresseApp() (le lien de l'écran), maintenant (ms), dormir(ms), journal(evenement). Rend `{ passage() }`.
+ */
+export function creerServiceCourriel({ pieceMaxOctets = PIECE_MAX_OCTETS, lireConfiguration, ouvrirConnexion, lireReglages, comptesTresorerie, comptesTitulaires, lireModulesActifs, lireSecret, envoyer, adresseApp = () => '', maintenant = Date.now, dormir = (ms) => new Promise((f) => { setTimeout(f, ms); }), journal = () => {} }) {
+  const acces = creerAccesBase({ ouvrirConnexion, maintenant });
+
+  async function passage() {
+    const debut = maintenant();
+    const dire = (motif, severity = 'INFO', plus = {}) => { journal({ severity, message: `tresorerie courriel du lundi : ${motif}`, evenement: 'tresorerie_courriel', motif, dureeMs: maintenant() - debut, ...plus }); return { motif, ...plus }; };
+    const echec = (code, plus = {}) => { journal({ severity: 'ERROR', message: MESSAGE_ALERTE_COURRIEL, evenement: 'tresorerie_courriel', code: CODES_ECHEC_COURRIEL.includes(code) ? code : 'autre', dureeMs: maintenant() - debut, ...plus }); return { motif: 'echec', code }; };
+
+    let fiche;
+    try { fiche = await lireReglages(); } catch { return dire('fiche_illisible', 'WARNING'); }
+    const p = lireParametres(fiche);
+    const m = momentParis(maintenant());
+    if (m.jour !== p.jour || m.heure !== p.heure) return { motif: 'pas_l_heure' };   // 23 passages sur 24 : aucune ligne de journal
+    let config;
+    try { config = await lireConfiguration(); } catch (e) { return e instanceof ConfigurationAbsente ? dire('pas_branchee') : dire('configuration_illisible', 'WARNING'); }
+    try { if (!(await lireModulesActifs()).includes('tresorerie')) return dire('module_eteint'); } catch { return dire('modules_illisibles', 'WARNING'); }
+    const a = await adressesAutorisees(p.a, { comptesTresorerie, comptesTitulaires });
+    const c = await adressesAutorisees(p.copie, { comptesTresorerie, comptesTitulaires });
+    const refusees = a.refusees + c.refusees;
+    if (a.gardees.length === 0) return dire(p.a.length ? 'destinataires_non_autorises' : 'aucun_destinataire', p.a.length ? 'WARNING' : 'INFO', { refusees });
+
+    let lu;
+    try {
+      lu = await acces.dansTransaction(config, ROBOT, true, async (cx) => { await cx.interroger(SQL_ENTRER_COPIE); return lireDonneesExcel(cx); }, null, { repeatableRead: true });
+    } catch (e) {
+      if (e instanceof ConfigurationAbsente || CODES_SILENCE.has(e?.code)) return dire('pas_installe');
+      return echec('lecture', { motif: e instanceof ErreurConnexionBase ? 'base_injoignable' : 'panne' });
+    }
+    let contenu;
+    let piece = null;
+    try {
+      const prevision = construirePrevision({ aujourdhui: lu.aujourdhui, resume: lu.resume, semaines: lu.semaines, lignes: lu.lignes }, enCentimes);
+      const lignes = lu.rows.map(ligneBrute);
+      const lien = adresseApp();
+      // Le classeur : le même fabricant que le bouton « Excel ». Trop gros ou impossible à fabriquer : l'e-mail part sans, avec la phrase qui renvoie à l'écran.
+      try {
+        const f = fabriquerExcelDepuis(lu);
+        if (f.octets.length <= pieceMaxOctets) piece = { nom: f.nom, contenu: f.octets };
+      } catch { piece = null; }
+      contenu = construireCourriel({ lignes, prevision, aujourdhui: lu.aujourdhui, lien, piece: piece ? { nom: piece.nom } : null });
+    } catch { return echec('lecture'); }
+
+    let reglage = null;
+    try { reglage = await lireSecret(nomSecretEnvoi(config.espace)); } catch { reglage = null; }
+    if (lireReglageEnvoi(reglage) === null) return echec('reglage_smtp');
+
+    let code = 'autre';
+    for (let essai = 1; essai <= ESSAIS_ENVOI; essai += 1) {
+      try {
+        await envoyer({ reglage, a: a.gardees, cc: c.gardees, objet: contenu.objet, texte: contenu.texte, html: contenu.html, jour: lu.aujourdhui, piece });
+        return dire('envoye', 'INFO', { message: MESSAGE_COURRIEL_ENVOYE, destinataires: a.gardees.length, copies: c.gardees.length, refusees, nb_retard: contenu.rubriques[0].nb, piece: piece ? 'jointe' : 'absente' });
+      } catch (e) {
+        code = CODES_ENVOI.includes(e?.code) ? e.code : 'autre';
+        if (code === 'reglage_smtp') break;
+        if (essai < ESSAIS_ENVOI) await dormir(2000 * essai);
+      }
+    }
+    return echec(code, { destinataires: a.gardees.length });
+  }
+
+  return { passage };
+}

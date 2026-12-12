@@ -20,6 +20,8 @@ export const ATTENTE_MIN_MS = 5 * 60_000;
 export const ATTENTE_MAX_MS = 6 * 3600_000;
 export const CORPS_ANALYSE_MAX = 200_000;
 export const IMAGE_DU_CORPS_MAX = 50 * 1024;
+/** Les e-mails de NOS propres envois automatiques (identifiant de message) : une réponse qui les cite n'est jamais lue ni traitée (elle peut citer des montants). Voir base/tresorerie-courriel-envoi.js. */
+export const PREFIXES_ID_ECARTES = Object.freeze(['tresorerie-lundi-']);
 export const OBJET_ABANDON = 'E-mail non lu, à ouvrir dans la boîte';
 const RESTE_MIN_MS = 10_000;
 const DELAI_FERMETURE_MS = 5_000;
@@ -151,6 +153,7 @@ export async function traduire(source, { tropLourd = false, uid, uidvalidity, re
   return {
     ...base,
     messageId: m.messageId,
+    aEcarter: [m.inReplyTo, ...(Array.isArray(m.references) ? m.references : [m.references])].filter((x) => typeof x === 'string').some((x) => PREFIXES_ID_ECARTES.some((pf) => x.includes(`<${pf}`))),
     objet: m.subject ?? '',
     expediteurBrut: m.from?.text,
     expediteurNom: m.from?.value?.[0]?.name,
@@ -251,6 +254,7 @@ export function creerServiceReleve({ lireConfiguration, ouvrirConnexion, lireSec
           const courriel = await traduire(source, {
             tropLourd, uid: m.uid, uidvalidity, recuLe: m.date, adresseBoite: boite.adresse, serveurAuth: reglage.serveur_auth,
           });
+          if (courriel.aEcarter) { await tracer('vu'); deSuite = 0; continue; }   // une réponse à l'e-mail du lundi de la Trésorerie : jamais déposée, jamais lue par une IA
           await borner(deposer(courriel));
           deSuite = 0;
         } catch {

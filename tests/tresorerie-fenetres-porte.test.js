@@ -82,6 +82,8 @@ const DEMANDES = {
   tresorerie_lire_prevision: {},
   tresorerie_exporter_excel: {},   // PR 7
   tresorerie_lire_copie: {},   // PR 8
+  tresorerie_lire_courriel: {},   // PR 9
+  tresorerie_apercu_courriel: {},   // PR 9
   tresorerie_saisir_solde: { montant: 125000, date: '2026-12-15' },
 };
 
@@ -188,7 +190,7 @@ describe('T-PR4.4 une écriture = UNE transaction « begin » ; une lecture = «
     test(`T-PR4.4 ${action} : transaction en lecture seule`, async () => {
       const p = service();
       await p.s.executer(NAV(), { action, ...DEMANDES[action] });
-      const debut = action === 'tresorerie_exporter_excel' ? 'begin isolation level repeatable read read only' : 'begin read only';   // l'Excel : cinq lectures du même état (PR 7)
+      const debut = ['tresorerie_exporter_excel', 'tresorerie_apercu_courriel'].includes(action) ? 'begin isolation level repeatable read read only' : 'begin read only';   // l'Excel : cinq lectures du même état (PR 7)
       assert.equal(p.base.sqls().filter((x) => x === debut).length, 1);
       assert.equal(p.base.sqls().filter((x) => x === 'begin').length, 0);
     });
