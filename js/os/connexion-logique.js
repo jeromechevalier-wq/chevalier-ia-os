@@ -11,6 +11,8 @@ export const moyensDeConnexion = () => moyens;
 // Textes : vouvoiement (écrans de connexion, brief du 11/12/2026).
 export const MESSAGE_LIEN_ENVOYE = 'Lien envoyé. Ouvrez votre boîte mail et cliquez dessus. Pensez aux courriers indésirables.';
 export const MESSAGE_UTILISER_LIEN = 'Pour des raisons de sécurité, utilisez le lien de connexion par e-mail.';
+/** Début du message de refus du verrou « avant création » (outils/verrou-creation-compte/regle.js) : Firebase le renvoie dans l'erreur auth/internal-error. */
+export const DEBUT_REFUS_VERROU = 'Ce compte ne peut pas';
 export const MESSAGE_AUTRE_MOYEN = 'Cette adresse a déjà un accès par un autre moyen de connexion. Utilisez le même moyen que la première fois.';
 export const MESSAGE_QUOTA = 'Trop de demandes pour le moment. Réessayez plus tard, au besoin demain.';
 export const MESSAGE_RESEAU = 'Connexion internet impossible. Vérifiez-la, puis réessayez.';
@@ -43,6 +45,17 @@ export function erreurFinDeLien(code) {
   if (code === 'auth/network-request-failed') return { message: MESSAGE_RESEAU, lienPerdu: false };
   return { message: MESSAGE_FIN_IMPOSSIBLE, lienPerdu: true };
 }
+
+/**
+ * Le verrou « avant création » a refusé la création du compte (compte Microsoft d'entreprise : adresse non prouvée). Constaté sur l'émulateur : code auth/internal-error
+ * dont le message contient celui de la fonction. Jamais deviné sur le code seul : auth/internal-error a d'autres causes.
+ */
+export function estRefusDeCreation(e) {
+  return e?.code === 'auth/internal-error' && String(e?.message ?? '').includes(DEBUT_REFUS_VERROU);
+}
+
+/** Message affiché après un refus du verrou : le lien n'est proposé que s'il est allumé. */
+export const messageRefusDeCreation = (m) => (m?.lienEmail === true ? MESSAGE_UTILISER_LIEN : "Ce compte n'est pas autorisé.");
 
 /**
  * Compte Microsoft dont l'adresse n'est pas prouvée (tout domaine d'entreprise : Firebase ne vérifie que outlook.com et hotmail.com).
