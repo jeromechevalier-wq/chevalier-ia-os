@@ -11,6 +11,7 @@ import {
   PHRASE_HISTORIQUE_PANNE, BULLE_NON_CONSERVE, BULLE_AJOUTEE, BULLE_NON_LU, BULLE_NEGOCIATION,
 } from './corrections-logique.js';
 import { ligneBloquee, permisSurLigneBloquee } from '../achatscommun/correction-suivis.js';
+import { boutonCrayon, crayonGrise, gererTouches, morceauxValeurLue } from '../achatscommun/crayon.js';
 
 const VIDES = new Set(['', '–', '-', '—']);
 
@@ -35,25 +36,13 @@ export function creerCorrections(page) {
   const raisonLignes = () => raisonEntete() ?? raisonIndisponible(corr()?.lignesEtat ?? 'absente');
 
   // ---------------------------------------------------------------- petits morceaux
-  const crayon = (nom, onclick, donnees) => h('button', { type: 'button', class: 'bouton-icone crayon', 'aria-label': `Corriger : ${nom}`, title: 'Corriger', disabled: page.occupe(),
-    dataset: { action: 'corriger', ...donnees }, onclick }, icone('pencil', { taille: 14 }));
-  /** Le crayon grisé : le même dessin, et la bulle commune qui dit pourquoi (survol, focus ou clic). */
-  function crayonGrise(raison, nom, donnees) {
-    const b = iconeInfo(raison, nom);
-    b.classList.add('crayon', 'crayon-grise');
-    b.dataset.role = 'crayon-grise';
-    Object.assign(b.dataset, donnees);
-    b.querySelector('svg')?.replaceWith(icone('pencil', { taille: 14 }));
-    return b;
-  }
+  // Le crayon et sa version grisée viennent du commun (achatscommun/crayon.js), partagés avec le Prévisionnel.
+  const crayon = (nom, onclick, donnees) => boutonCrayon(nom, onclick, donnees, { occupe: page.occupe() });
   const blocRouvrir = (phrase) => h('div', { class: 'corr-rouvrir', role: 'note', dataset: { role: 'a-rouvrir' } }, h('span', {}, phrase),
     h('button', { type: 'button', class: 'bouton bouton-secondaire bouton-petit', disabled: page.occupe(), dataset: { action: 'rouvrir-pour-corriger' }, onclick: () => { edition = null; page.rouvrir(); } }, 'Rouvrir'));
 
   const fermer = () => { edition = null; page.redessiner(); };
-  function touches(e, enregistrer) {
-    if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); fermer(); return; }
-    if (e.key === 'Enter' && e.target.tagName !== 'BUTTON') { e.preventDefault(); void enregistrer(); }
-  }
+  const touches = (e, enregistrer) => gererTouches(e, { enregistrer, annuler: fermer });
 
   /** Facture acceptée : la personne confirme AVANT l'écriture. */
   async function confirme() {
@@ -119,7 +108,7 @@ export function creerCorrections(page) {
       const effacee = champ === 'ligne_designation' ? VIDES.has(saisie) : saisie === '';
       if (effacee) {
         const remettre = afficherValeur(champ, lue) !== null
-          ? h('button', { type: 'button', class: 'bouton bouton-discret bouton-petit', dataset: { action: 'remettre-valeur' }, onclick: () => {
+          ? { onclick: () => {
             if (corrigee && ligneId) { void remettreDansLaLigne(champ, lue, ligneId); return; }
             if (corrigee) { void geste(() => page.gestes().revenirChamp(facture().id, champ, ligneId), (m) => { if (edition) edition.erreur = m; }, { siren: champ === 'siren' }); return; }
             // Rien n'avait été corrigé : la valeur revient simplement dans la case, sans écriture.
@@ -127,9 +116,9 @@ export function creerCorrections(page) {
             const entree = zone.parentElement?.querySelector(`[data-saisie="${champ}"]`);
             if (entree) { entree.value = edition.saisies[champ]; entree.focus(); }
             maj();
-          } }, 'Remettre cette valeur') : null;
-        zone.replaceChildren(h('span', {}, 'Lu sur la facture : '), texteLu(), ...(remettre ? [h('span', { 'aria-hidden': 'true' }, ' · '), remettre] : []));
-      } else if (corrigee) zone.replaceChildren(h('span', {}, 'Lu sur la facture : '), texteLu());
+          } } : null;
+        zone.replaceChildren(...morceauxValeurLue({ source: 'la facture', lu: texteLu(), remettre }));
+      } else if (corrigee) zone.replaceChildren(...morceauxValeurLue({ source: 'la facture', lu: texteLu() }));
       else zone.replaceChildren();
     };
     maj();

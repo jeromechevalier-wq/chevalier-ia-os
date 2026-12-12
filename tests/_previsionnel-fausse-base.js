@@ -65,6 +65,7 @@ export function fausseBase({ installe = true, panne = null } = {}) {
     soldes: ([id]) => lecture(etat.soldes.filter((s) => s.document_id === id).sort((x, y) => (x.compte < y.compte ? -1 : 1)).map((s) => ({ compte: s.compte, debit: txt(s.debit), credit: txt(s.credit) }))),
     correspondances: ([a]) => lecture(etat.correspondances.filter((c) => !c.archive_le && c.annee_debut <= Number(a))),
     changements_case: ([id, m]) => lecture(etat.changements.filter((c) => c.ligne_id === id && c.mois === Number(m)).sort((x, y) => y.ordre - x.ordre).map((c) => ({ ...c, ancienne: txt(c.ancienne), nouvelle: txt(c.nouvelle) }))),
+    changements_mois: ([a, m]) => lecture(etat.changements.filter((c) => c.mois === Number(m) && ligne(c.ligne_id)?.annee === Number(a)).sort((x, y) => y.ordre - x.ordre).map((c) => ({ ...c, ancienne: txt(c.ancienne), nouvelle: txt(c.nouvelle) }))),
     recapitulatif: ([a]) => lecture(etat.changements.filter((c) => c.genre === 'fichier_client' && ligne(c.ligne_id)?.annee === Number(a) && !etat.confirmations.some((k) => k.changement_id === c.id))
       .map((c) => ({ changement_id: c.id, ligne_id: c.ligne_id, mois: c.mois, ancienne: txt(c.ancienne), nouvelle: txt(c.nouvelle) }))),
 

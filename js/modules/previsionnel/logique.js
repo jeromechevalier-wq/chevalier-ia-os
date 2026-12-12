@@ -8,6 +8,12 @@ export const ACTIONS = Object.freeze({
   deposerFichier: 'previsionnel_deposer_fichier',
   confirmerFichier: 'previsionnel_confirmer_fichier',
   telecharger: 'previsionnel_telecharger_fichier',
+  changerMontant: 'previsionnel_changer_montant',
+  revenirValeurLue: 'previsionnel_revenir_valeur_lue',
+  historiqueCase: 'previsionnel_lire_historique_case',
+  validerMois: 'previsionnel_valider_mois',
+  rouvrirMois: 'previsionnel_rouvrir_mois',
+  exporter: 'previsionnel_exporter',
 });
 
 export const TAILLE_MAX_OCTETS = 10 * 1024 * 1024;
@@ -109,6 +115,23 @@ export const TEXTES = Object.freeze({
   continuer: 'Continuer quand même',
   casesNonEcrites: 'Certaines cases n’ont pas pu être écrites dans le fichier.',
   retouchesNonRepondues: 'Sans réponse, ton chiffre reste.',
+  // PR 7 : corriger au crayon, valider, rouvrir
+  valider: 'Valider le mois',
+  rouvrir: 'Rouvrir le mois',
+  moisValide: 'Mois validé',
+  modifieApresValidation: 'Modifié après validation',
+  fichierANouveau: 'fichier à télécharger à nouveau',
+  entreeEnregistre: 'Entrée = enregistrer · Échap = annuler',
+  remettreValeur: 'Remettre cette valeur',
+  historiqueCase: 'Historique de cette case',
+  aucuneCorrection: 'Aucune correction pour ce mois.',
+  montantImpossible: 'Ce montant n’est pas valable : écris un nombre, par exemple 3 050 ou 3 050,50.',
+  modifierQuandMeme: 'Modifier quand même',
+  validerQuandMeme: 'Valider quand même',
+  fermer: 'Fermer',
+  historiqueIllisible: 'L’historique de cette case n’a pas pu être lu : réessaie dans un instant.',
+  montantNonRange: 'Des montants de la balance ne sont rangés sur aucune ligne : le mois est validé quand même.',
+  sansSource: 'Aucun document ne donne ce chiffre : à saisir à la main.',
 });
 
 /** La note « Données et IA » (texte exact du brief, mis à jour le 11/12/2026). Toute PR qui change ce qui part à l'IA (PR 10 et 11) la met à jour dans la même PR. */
@@ -181,3 +204,68 @@ export const verifierContenuExcel = (debut) => (debut?.[0] === 0x50 && debut?.[1
 
 /** Le toast du téléchargement : « 3 cases n'ont pas pu être écrites dans le fichier » (null si tout est écrit). */
 export const phraseCasesNonEcrites = (n) => (n > 0 ? `${n} ${n > 1 ? 'cases n’ont pas pu être écrites' : 'case n’a pas pu être écrite'} dans le fichier` : null);
+
+
+// ---------------------------------------------------------------- corriger au crayon (PR 7)
+/** La saisie d'une case → { vide: true } | { centimes } | { erreur }. Espaces (même insécables), « € », virgule ou point décimal, 2 décimales au plus, signe « - » ; jamais de lettre. Rien n'est écrit si c'est une erreur. */
+export function lireMontantSaisi(texte) {
+  const t = String(texte ?? '').replace(/[\s\u00a0\u202f€]/g, '').replace(/\u2212/g, '-');
+  if (t === '') return { vide: true };
+  const m = /^(-?)(\d{1,12})(?:[.,](\d{1,2}))?$/.exec(t);
+  if (!m) return { erreur: TEXTES.montantImpossible };
+  const c = Number(m[2]) * 100 + Number((m[3] ?? '').padEnd(2, '0'));
+  return { centimes: m[1] === '-' && c !== 0 ? -c : c };
+}
+/** Un montant (centimes) tel qu'on l'écrit DANS le champ de saisie : « 2900 », « 2900,50 » (pas d'espace : on peut le retoucher sans effort). Rien = « ». */
+export function montantSaisie(centimes) {
+  if (!Number.isInteger(centimes)) return '';
+  const a = Math.abs(centimes);
+  return `${centimes < 0 ? '-' : ''}${Math.trunc(a / 100)}${a % 100 ? `,${String(a % 100).padStart(2, '0')}` : ''}`;
+}
+/** D'où vient la valeur lue : « le bulletin », « la balance » (le serveur dit le genre du document ; sans lui, « le document »). */
+export const sourceValeurLue = (genre) => (genre === 'bulletin' ? 'le bulletin' : genre === 'balance' ? 'la balance' : 'le document');
+/** Le nom d'une case dans une phrase : « Salarié 3 · octobre ». */
+export const nomCase = (libelle, mois) => `${libelle || 'Ligne'} · ${nomMois(mois)}`;
+/** Le titre de l'avertissement d'un mois déjà validé : « Mars 2026 est déjà validé ». */
+export const titreMoisValide = (annee, mois) => `${titreMois(annee, mois)} est déjà validé`;
+/** UNE ligne, rien d'autre (décision du 10/12/2026) : « Salarié 3 : 2 900 € → 3 050 € ». */
+export const phraseChangement = (libelle, avant, apres) => `${libelle || 'Ligne'} : ${montantEuros(avant)} → ${montantEuros(apres)}`;
+
+/** « 05/04 » (jour et mois) et « 31/10 14:32 » (jour, mois, heure) d'une date ISO du serveur ; vide si la date est illisible. */
+export function jourMois(iso) {
+  const d = new Date(iso);
+  return Number.isNaN(d.getTime()) ? '' : d.toLocaleDateString('fr-FR', { day: '2-digit', month: '2-digit' });
+}
+export function jourMoisHeure(iso) {
+  const d = new Date(iso);
+  return Number.isNaN(d.getTime()) ? '' : `${jourMois(iso)} ${d.toLocaleTimeString('fr-FR', { hour: '2-digit', minute: '2-digit' })}`;
+}
+
+/** Par où un changement est arrivé : « fichier du client » (retouche dans son fichier), sinon « écran ». */
+export function parOuLibelle(c) {
+  if (c?.genre === 'fichier_client') return 'fichier du client';
+  if (c?.par_ou === 'ecran') return 'écran';
+  return c?.par_ou || '';
+}
+/** Un changement, dit en mots : « remis à la valeur lue » ou « ancien chiffre remis » pour les retours, vide sinon. */
+export const mentionChangement = (c) => (c?.genre === 'retour_valeur_lue' ? 'remis à la valeur lue' : c?.genre === 'retour_ancien' ? 'ancien chiffre remis' : '');
+
+/** Les rangées du cadre « Corrections (N) » : le plus récent d'abord (l'ordre du serveur). `lignes` : les lignes de l'état ; chaque rangée garde la valeur lue de SA case si on la connaît. */
+export function rangeesCorrections(rep) {
+  const parId = new Map((rep.lignes ?? []).map((l) => [l.ligne_id, l]));
+  return (rep.corrections ?? []).map((c) => {
+    const l = parId.get(c.ligne_id);
+    const k = l?.cases?.[c.mois];
+    return { id: c.id, quand: jourMoisHeure(c.quand), qui: c.qui || '', cas: nomCase(l?.libelle, c.mois), lue: k?.valeur_lue ?? null, source: sourceValeurLue(k?.valeur_lue_genre), nouvelle: c.nouvelle, mention: mentionChangement(c), parOu: parOuLibelle(c) };
+  });
+}
+/** Les rangées de l'historique d'UNE case (le plus récent d'abord) : avant, après, par où. */
+export const rangeesHistorique = (changements) => (changements ?? []).map((c) => ({ id: c.id, quand: jourMoisHeure(c.quand), qui: c.qui || '', avant: c.ancienne, apres: c.nouvelle, mention: mentionChangement(c), parOu: parOuLibelle(c) }));
+
+/** Ce que dit la fenêtre avant de valider un mois avec des cases à saisir ou des questions ouvertes (on avertit, on ne bloque jamais). Rien à dire = []. */
+export function avertissementsValidation({ aSaisir = 0, questions = 0 } = {}) {
+  const l = [];
+  if (aSaisir > 0) l.push(`${aSaisir} ${aSaisir > 1 ? 'cases sont encore à saisir' : 'case est encore à saisir'}.`);
+  if (questions > 0) l.push(`${questions} ${questions > 1 ? 'questions restent sans réponse' : 'question reste sans réponse'}.`);
+  return l;
+}

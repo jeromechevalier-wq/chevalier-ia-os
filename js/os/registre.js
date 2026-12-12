@@ -234,7 +234,7 @@ export const MODULES_DECLARES = geler([
     dependances: [],
   },
   {
-    // Prévisionnel (PR 6, 12/12/2026) : le tableau Excel du prévisionnel d'une entreprise (une ligne par poste, une colonne par mois), affiché avec SES couleurs, en LECTURE SEULE (le crayon vient en PR 7, les documents
+    // Prévisionnel (PR 6, 12/12/2026) : le tableau Excel du prévisionnel d'une entreprise (une ligne par poste, une colonne par mois), affiché avec SES couleurs ; PR 7 : corriger au crayon, valider, exporter (les documents
     // en PR 8). Module d'UN SEUL client (exception à la règle « d'abord chez Jérôme » du 18/10/2026, décision de Jérôme du 10/12/2026) : ÉTEINT par défaut (jamais monté sans le champ `modules` d'une maison qui le liste).
     // Lu par les actions `previsionnel_*` de la porte (jamais n8n, jamais l'assistant : aucun outil MCP, les chiffres contiennent des salaires). Même régime que la Trésorerie : `seulJerome` (jamais sur la plateforme
     // des clients) et `surReglage`. Sa PROPRE entrée de menu, dans son propre bloc (décision du 11/12/2026, écart au dessin 1-menu-apres qui la montrait sous « Pilotage ») : il marche sans les Achats.
@@ -247,7 +247,7 @@ export const MODULES_DECLARES = geler([
     prefixe: 'previsionnel',
     seulJerome: true,
     surReglage: true,
-    reglages: { sections: [], resume: 'Le tableau se lit dans la base de l’espace.' }, // pas de section « Sauvegarde » : l'export vient plus tard (.github/A-FAIRE.md)
+    reglages: { sections: [{ id: 'reglages-export-previsionnel', libelle: 'Sauvegarde' }], resume: 'Le tableau se lit dans la base de l’espace.' }, // PR 7 : l'export (zip) est dans Réglages > Prévisionnel > Sauvegarde
     entreeMenu: 'previsionnel/tableau',
     ecrans: [{ route: 'previsionnel/tableau', libelle: 'Prévisionnel', icone: 'columns-3' }],
     collections: [], // données dans la base de l'espace

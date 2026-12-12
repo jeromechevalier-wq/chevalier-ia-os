@@ -382,6 +382,8 @@ export async function lireEtat(cx, env, { annee, mois }) {
   const comptesQuestion = new Set(questions.filter((q) => q.etat === 'ouverte' && q.objet.startsWith('cpt:')).map((q) => q.objet.slice(4)));
   const ligneDuRang = etat.parRang;
   const affiches = moisAffiches(m);
+  const genreDeDocument = new Map(documents.map((d) => [d.id, d.genre]));   // « Lu sur le bulletin » ou « Lu sur la balance » (PR 7)
+  const corrections = await lire(cx, 'changements_mois', [an, m]);
   const codeDe = (motif) => Object.keys(MOTIFS).find((k) => MOTIFS[k] === motif) ?? null;
   /** La case d'un mois d'une ligne. Le motif exact (balance, compte…) n'est cherché que pour le mois choisi ; un autre mois vide dit seulement qu'il n'a pas de montant. */
   const caseDe = (f, b, mm) => {
@@ -390,7 +392,7 @@ export async function lireEtat(cx, env, { annee, mois }) {
     const questionOuverte = c?.questionOuverte === true || (!b);
     let valeur, origine;
     if (c) { valeur = c.montant ?? null; origine = valeur === null ? 'vide' : c.origine; } else { valeur = f.valeurs[mm] ?? null; origine = valeur === null ? 'vide' : 'fichier'; }
-    const caseDuMois = { valeur, origine, valeur_lue: c?.valeurLue ?? null, nb_changements: c?.nbChangements ?? 0, question_ouverte: questionOuverte };
+    const caseDuMois = { valeur, origine, valeur_lue: c?.valeurLue ?? null, valeur_lue_genre: genreDeDocument.get(c?.valeurLueDocument) ?? null, nb_changements: c?.nbChangements ?? 0, question_ouverte: questionOuverte };
     if (valeur === null) {
       const motif = mm === m ? motifDeCase({ ligne: b ?? f, c, balances, mois: m, questionOuverte, comptesQuestion }) : (questionOuverte ? MOTIFS.ligne_douteuse : MOTIFS.mois_vide);
       caseDuMois.manque = { motif, code: codeDe(motif) };
@@ -420,6 +422,8 @@ export async function lireEtat(cx, env, { annee, mois }) {
     lignes, styles, largeurs: Object.fromEntries(Object.entries(etat.classeur.largeurs).filter(([c]) => montrees.has(c))), fusions: etat.classeur.fusions, colonnes_mois: etat.classeur.colonnesMois,
     questions: questions.filter((q) => q.etat === 'ouverte').map((q) => ({ id: q.id, genre: q.genre, type: q.objet.startsWith('rapp:') ? q.objet.split(':')[1] : q.objet.startsWith('cpt:') ? 'compte' : 'case', objet: q.objet.startsWith('cpt:') ? q.objet.slice(4) : null, texte: q.texte, ligne_id: q.ligne_id, mois: q.mois })),
     documents: documents.filter((d) => d.periode === premierDuMois(an, m)).map((d) => ({ id: d.id, genre: d.genre, nom: d.nom, etat: d.etat, depose_le: d.cree_le, retire_le: d.retire_le })),
+    // Les corrections du mois (PR 7) : tout changement de montant du mois, le plus récent d'abord, en centimes ; « qui » et « quand » viennent de la base.
+    corrections: corrections.map((r) => ({ id: r.id, ligne_id: r.ligne_id, mois: r.mois, ancienne: centimes(r.ancienne), nouvelle: centimes(r.nouvelle), genre: r.genre, origine: r.origine, quand: r.cree_le, qui: r.cree_par, par_ou: r.par_ou })),
     recapitulatif: { cases_retouchees_en_attente: recap.length, cases: recap.map((r) => ({ changement_id: r.changement_id, ligne_id: r.ligne_id, mois: r.mois, ancienne: centimes(r.ancienne), nouvelle: centimes(r.nouvelle) })) },
     avertissements: rempli.refusees.length ? ['cases_non_ecrites'] : [],
   };
