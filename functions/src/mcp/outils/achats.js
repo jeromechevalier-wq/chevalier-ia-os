@@ -92,7 +92,7 @@ export const valider_facture_achat = {
   nom: 'valider_facture_achat',
   profils: [...PROFILS_ECRITURE_ACHATS],
   stricte: true,
-  description: `ACCEPTE une facture d'achat « à valider ». agenceId est obligatoire (lister_agences_achat) ; chantierId facultatif (un chantier ouvert : lister_chantiers_achat ; sans chantier, la facture se relie plus tard avec relier_facture_achat_chantier). Le serveur recalcule lui-même les vérifications, comme l'écran : s'il y a des alertes, il refuse et les liste ; montre-les à la personne et, seulement si elle confirme, rappelle l'outil avec un motif (3 à 500 caractères) qui explique pourquoi elle accepte quand même. Le SIRET du fournisseur n'est plus cherché dans l'annuaire officiel : seul le numéro lu sur la facture est relu (présent, valide), jamais d'alerte « annuaire indisponible ». Demande toujours l'accord de la personne avant d'accepter. ${NON_ANNULABLE}`,
+  description: `ACCEPTE une facture d'achat « à valider ». agenceId est obligatoire (lister_agences_achat) ; chantierId facultatif (un chantier ouvert : lister_chantiers_achat ; sans chantier, la facture se relie plus tard avec relier_facture_achat_chantier). Le serveur recalcule lui-même les vérifications, comme l'écran : s'il y a des alertes, il refuse et les liste ; montre-les à la personne et, seulement si elle confirme, rappelle l'outil avec un motif (3 à 500 caractères) qui explique pourquoi elle accepte quand même. Le SIRET du fournisseur est seulement relu sur la facture (présent, valide). Demande toujours l'accord de la personne avant d'accepter. ${NON_ANNULABLE}`,
   schema: {
     factureId: uuid.describe('Identifiant de la facture.'),
     agenceId: uuid.describe('Agence du fournisseur (obligatoire, voir lister_agences_achat).'),

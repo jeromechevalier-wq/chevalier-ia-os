@@ -45,8 +45,9 @@ describe('A41-1 une facture d’essai complète a ses 8 contrôles verts', () =>
   test('A41-1 12/12/2026 : le même fournisseur NON coché : le SIRET est vert aussi (plus d’annuaire, donc plus d’anomalie « inconnu »)', () => {
     const c = controlesA12(listeEssai(), { fournisseurEssai: false });
     expect(c.find((x) => x.id === 'siret').etat).toBe('ok');
+    expect(calculerPastilles(listeEssai(), nombreLignes(), true, true, [], IDENT, [], null).a12.niveau).toBe('ok');
   });
-  test('A41-1 une vraie entreprise cochée par erreur (trouvée dans l’annuaire) garde le contrôle normal', () => {
+  test('A41-1 12/12/2026 : la réponse de l’annuaire (même « entreprise fermée ») n’a plus aucun effet sur le contrôle SIRET', () => {
     const x = { fournisseur: { nom: 'Ferronnerie du Verdon', siret: '50000002100005' }, annuaire: { interroge: true, disponible: true, trouve: true, actif: false, denomination: 'FERRONNERIE DU VERDON' } };
     const c = controleSiret(x, true);
     expect(c.essai).toBe(undefined);

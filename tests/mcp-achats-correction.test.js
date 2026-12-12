@@ -186,6 +186,7 @@ describe('M16 : la correction à la main par l’assistant', () => {
     const autre = avecSirenAffiche(avecAnnuaire, { siren_saisi_a_la_main: true, fournisseur_siren_affiche: '732829320', fournisseur_siret_affiche: '73282932000074' });
     assert.ok(!('annuaire' in autre.extraction) && 'annuaire' in avecAnnuaire.extraction);
     assert.ok(!controlerFacture(autre, [], [], [], []).some((c) => c.phrase === 'Non contrôlé : numéro saisi à la main'), '12/12/2026 : plus de contrôle dans l’annuaire, donc plus de « non contrôlé » pour un numéro saisi à la main');
+    assert.equal(controlerFacture(autre, [], [], [], []).find((c) => c.id === 'siret').phrase, 'SIRET saisi à la main : 73282932000074');
     const meme = avecSirenAffiche(avecAnnuaire, { siren_saisi_a_la_main: true, fournisseur_siren_affiche: '123456789', fournisseur_siret_affiche: '12345678900011' });
     assert.ok('annuaire' in meme.extraction);
     const e = aJour();

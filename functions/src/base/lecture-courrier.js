@@ -74,7 +74,7 @@ export const BUDGET_ROUTINE_MS = 120_000;
 /**
  * Délais des appels à l'IA pour UNE facture : `principal` puis `secours`, ou `seul` (PDF scanné).
  * Routine (arrière-plan) : mesure du 07/12/2026, le modèle principal dépasse 60 s sur 8 fichiers sur 15, d'où 120 s ; le secours doit pouvoir écrire environ 16 000 jetons (127 lignes), d'où 200 s
- * (300 s quand il est seul). Plus aucun scan n'est démarré après 120 s : 120 + 10 + 20 + 120 + 200 = 470 s, soit 70 s de marge sous les 540 s de la fonction. Les valeurs au-delà de 60 s ne sont PAS mesurées.
+ * (300 s quand il est seul). Plus aucun scan n'est démarré après 120 s : 120 + 10 + 20 + 120 + 200 = 470 s, soit 70 s de marge sous les 540 s de la fonction, SANS compter l'annuaire (jusqu'à 21 s, encore appelé pour information) : marge réelle 49 s. Les valeurs au-delà de 60 s ne sont PAS mesurées.
  * Écran (lancement juste après « Valider » d'un courrier) : inchangé, la requête dure 120 s au plus.
  */
 export const DELAIS_IA_ROUTINE = Object.freeze({ controle: 10_000, principal: 120_000, secours: 200_000, seul: 300_000 });

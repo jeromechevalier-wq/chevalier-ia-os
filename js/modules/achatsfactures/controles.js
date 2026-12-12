@@ -1,5 +1,5 @@
 // Les vérifications automatiques d'une facture (« Nos contrôles ») : fonctions PURES, sans aucun appel externe (module Achats « Factures », 25/11/2026, PR 8a).
-// La lecture du PDF (IA) et la recherche dans l'annuaire officiel sont faites par n8n et rangées dans `facture.extraction` : ici on ne fait que les lire.
+// La lecture du PDF (IA) est faite en amont et rangée dans `facture.extraction` : ici on ne fait que la lire (l'annuaire officiel n'est plus consulté ici depuis le 12/12/2026).
 // Recopié de l'appli d'origine : les règles et les messages ne changent pas. UNE différence voulue : l'identité du destinataire attendu (nom, SIREN, SIRET, mots de l'adresse)
 // n'est PAS écrite dans ce fichier (dépôt public, aucune donnée d'un client) : elle est donnée par l'appelant (`identite`). Sans elle, le contrôle « Destinataire »
 // est « indisponible » (gris, jamais vert) avec une phrase qui le dit.
@@ -108,7 +108,7 @@ function controleNumero(x) {
     return { ...base, etat: 'anomalie', phrase: 'Ni SIREN ni SIRET sur la facture' };
   }
   if (!siretValide(siret)) return { ...base, etat: 'anomalie', phrase: `SIRET ${siret} invalide` };
-  return { ...base, etat: 'ok', phrase: `SIRET lu : ${siret}` };
+  return { ...base, etat: 'ok', phrase: x.numero_saisi_a_la_main ? `SIRET saisi à la main : ${siret}` : `SIRET lu : ${siret}` };
 }
 
 // ---------- 3. Destinataire ----------

@@ -117,15 +117,15 @@ describe('Achats par l’assistant : décisions (par le service des Achats, plus
       const lue = await e.s.lireFacture({ email: EMAIL, factureId: F1 });
       assert.ok(!lue.alertes.some((a) => a.code === 'siret'));
     }
-    // Sans aucune autre alerte, la validation passe sans motif.
+    // Une facture sans AUCUNE alerte (pas d'IBAN, lignes non relevées), annuaire en panne : la validation passe sans motif.
     const d = donneesDeBase();
     const f = d.factures.find((x) => x.id === F1);
+    f.lignes_etat = 'non_lues';
     f.extraction = { total_ht: 100, total_tva: 20, total_ttc: 120, fournisseur: { nom: 'Matériaux Essai', siret: '12345678200010' }, annuaire: { interroge: true, disponible: false } };
+    assert.deepEqual(alertesDeLEcran(d, d.etablissements_fournisseur[0]), []);
     const e = service({ base: fausseBase({ donnees: d }) });
-    const attendues = alertesDeLEcran(d, d.etablissements_fournisseur[0]);
-    assert.ok(!attendues.some((a) => a.code === 'siret'));
-    const err = await e.s.validerFacture({ email: EMAIL, factureId: F1, agenceId: AG_ACTIVE }).catch((x) => x);
-    assert.ok(!(err?.alertes ?? []).some((a) => a.code === 'siret'));
+    assert.deepEqual(await e.s.validerFacture({ email: EMAIL, factureId: F1, agenceId: AG_ACTIVE }), { ok: true, factureId: F1, statut: 'acceptee' });
+    assert.equal(gestes(e.base).length, 1);
   });
 
   test('C4 alerte : motif obligatoire, alertes du serveur', async () => {
