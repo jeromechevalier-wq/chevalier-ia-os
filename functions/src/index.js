@@ -12,7 +12,7 @@ import { OUTILS_ACHATS } from './mcp/outils/achats.js';
 import { OUTILS_COURRIER } from './mcp/outils/courrier.js';
 import { OUTILS_DEVISBASE } from './mcp/outils/devis-base.js';
 import { adresseFonction, adresseSite, compteDeService, projetCourant } from './securite/maison.js';
-import { texteDe, comptesAutorises, comptesJeromeSeul, comptesTresorerie, emailDans, lireReglagesMaison } from './securite/reglages-maison.js';
+import { texteDe, comptesAutorises, comptesJeromeSeul, comptesTresorerie, comptesPrevisionnel, emailDans, lireReglagesMaison } from './securite/reglages-maison.js';
 import { creerAccesFirestore } from './coeur/donnees.js';
 import { creerMagasin } from './securite/jetons.js';
 import { creerLimiteur } from './securite/limites.js';
@@ -26,6 +26,7 @@ import { creerGestionnaireBasePorte, creerLecteurConfiguration, creerLecteurCleN
 import { creerServiceLecture, ligneDeJournalLecture } from './base/lecture-courrier.js';
 import { creerServicePont, ligneDeJournalPont } from './base/pont-tresorerie.js';
 import { creerServiceAjout } from './base/ajout-facture.js';
+import { creerServicePrevisionnel } from './base/previsionnel-base.js';
 import { creerOuvreurCloudSql } from './base/cloudsql.js';
 import { creerAssistantAchats } from './base/assistant-achats.js';
 import { creerServiceAchatsBase, ligneDeJournalAchatsBase } from './base/achats-base.js';
@@ -239,6 +240,17 @@ const serviceTresoreriePorte = creerServiceTresorerie({
   comptesTitulaires: comptesJeromeSeul,
   journal: (e) => process.stdout.write(`${JSON.stringify({ evenement: e?.evenement, action: e?.action, statut: e?.statut, code: e?.code, dureeMs: e?.dureeMs })}\n`),
 });
+// Prévisionnel (PR 5, 12/12/2026) : les portes du module, `previsionnel_*`, servies par le même mécanisme générique des services d'écran (écran seulement : ni n8n, ni assistant, aucun outil MCP,
+// car les chiffres contiennent des salaires). La personne est contrôlée ICI (comptes_previsionnel ou comptes_jerome_seul de la fiche de la maison) avant d'ouvrir la base, qui contrôle le rôle et la voie.
+// Les fichiers sont rangés dans `previsionnel/` par ce service seul. Réservé à la maison qui a la base et la migration 081 (RESERVEES_JEROME, .github/A-FAIRE.md) ; absent des autres plateformes.
+const servicePrevisionnelPorte = creerServicePrevisionnel({
+  lireConfiguration: creerLecteurConfiguration({ lireSecret: lecteurSecretsPorte }),
+  ouvrirConnexion: ouvreurPorte,
+  stockage: creerStockageGcs(),
+  comptesPrevisionnel,
+  comptesTitulaires: comptesJeromeSeul,
+  journal: (e) => process.stdout.write(`${JSON.stringify({ evenement: e?.evenement, action: e?.action, statut: e?.statut, code: e?.code, dureeMs: e?.dureeMs })}\n`),
+});
 // Lecture des factures venues de Courrier (PR 7b, migration 058, 03/12/2026) : le service de lecture d'Achats (base/lecture-courrier.js). Il sert l'action de l'écran
 // `achats_lancer_lecture_courrier` (route /action de la porte, écran seulement) ET la routine planifiée ci-dessous. Il ouvre la base sous le rôle `robot_lecture` (le compte de connexion
 // de la porte doit en être membre : geste de la procédure de la 058). Modèles (décision du 07/12/2026) : DeepSeek Flash, Claude Haiku en secours et pour les scans.
@@ -323,7 +335,7 @@ export const basePorte = onRequest(
     serviceAchats: serviceAchatsPorte,
     serviceCourrier: serviceCourrierPorte,
     serviceLecture: serviceLecturePorte,
-    servicesEcran: [serviceTresoreriePorte],
+    servicesEcran: [serviceTresoreriePorte, servicePrevisionnelPorte],
     // « + Facture » (07/12/2026) : base/ajout-facture.js ; écran seulement. Réservé à la maison qui a la base, comme basePorte.
     serviceAjout: creerServiceAjout({
       lireLimiteJour: lireLimiteLecturesIa,

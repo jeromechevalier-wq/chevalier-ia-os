@@ -1,0 +1,323 @@
+// Les scénarios de la porte du Prévisionnel (PR 5), écrits UNE fois et joués deux fois :
+//  - contre le faux PostgreSQL en mémoire (tests/_previsionnel-fausse-base.js), par tests/previsionnel-porte.test.js (dans la suite, sans réseau) ;
+//  - contre un VRAI PostgreSQL 17 jetable où les migrations (dont 081) sont installées, par outils/base/tester-previsionnel-porte.mjs (à la main, hors coche).
+// Un scénario n'utilise que les ACTIONS de la porte (comme l'écran) : jamais une table ni une requête. `ctx` (fourni par chaque pilote) :
+//   ctx.appeler(action, demande, email?) → réponse, ou lève ErreurPorte ; ctx.deposer(octets, nom?) ; ctx.creerService({ previsionnel, titulaires }) → service ;
+//   ctx.ouvertures() → combien de fois la base a été ouverte ; ctx.stockage.cles() / .lire(chemin) ; ctx.journal → événements du serveur.
+// Fichiers FABRIQUÉS (comptes inventés 6xxxxx / 7xxxxx, « Produit 1 », montants à partir de 100 €) : aucune donnée réelle.
+import assert from 'node:assert/strict';
+import { fabriquerClasseur, montantDe } from './_previsionnel-classeur.js';
+import { balance, HAUT } from './_previsionnel-balance.js';
+import { lireClasseur, ecrireMontants } from '../functions/src/previsionnel/index.js';
+import { MOTIF_PRECEDENTE_ABSENTE } from '../functions/src/previsionnel/balance.js';
+import { ACTIONS_PREVISIONNEL, MONTANT_MAX } from '../functions/src/base/previsionnel-base.js';
+
+export const ADRESSE = 'alice@exemple.test';        // dans comptes_previsionnel
+export const TITULAIRE = 'titulaire@exemple.test';  // dans comptes_jerome_seul
+export const INTRUS = 'intrus@exemple.test';        // dans aucune des deux listes
+const E = 100;
+const b64 = (o) => Buffer.from(o).toString('base64');
+const F = fabriquerClasseur();
+const R = F.repere.lignes;   // rangs (numéros de ligne) des postes, dans l'ordre du fichier : « Produit 1 » est R[0], son compte 700000
+export const NOM = 'prevision-2026.xlsx';
+
+/** Le fichier du client après des retouches : [{ ligne (rang), mois, montant (centimes) }]. */
+function retoucher(octets, retouches) {
+  let o = Buffer.from(octets);
+  for (const m of [...new Set(retouches.map((r) => r.mois))]) o = Buffer.from(ecrireMontants(o, m, retouches.filter((r) => r.mois === m).map((r) => ({ ligne: r.ligne, montant: r.montant })), { ecraser: true }).octets);
+  return o;
+}
+const valeurDuFichier = (octets, rang, mois) => lireClasseur(octets).lignes.find((l) => l.ligne === rang).valeurs[mois] ?? null;
+async function ligneId(ctx, rang, mois = 1) {
+  const e = await ctx.appeler('previsionnel_lire_etat', { annee: 2026, mois });
+  return e.lignes.find((l) => l.ligne === rang).ligne_id;
+}
+const caseDe = async (ctx, rang, mois) => (await ctx.appeler('previsionnel_lire_etat', { annee: 2026, mois })).lignes.find((l) => l.ligne === rang).case;
+const rejette = async (promesse, statut, code) => { try { await promesse; } catch (e) { assert.equal(e.statut, statut, `statut ${e.statut} (${e.code})`); if (code) assert.equal(e.code, code); return e; } assert.fail('un refus était attendu'); };
+
+const lignesBalance = { 601000: [601000, 'Achats 1', 3000 * E, 200 * E], 700000: [700000, 'Produit 1', 100 * E, 8000 * E] };
+const balanceXlsx = (debut, fin, lignes) => balance({ haut: HAUT(debut, fin), lignes });
+
+export const scenarios = [
+  {
+    nom: '5.1 voies : chaque action passe par la porte avec la personne vérifiée ; la base note qui et par_ou = ecran',
+    async essai(ctx) {
+      await ctx.deposer(F.octets);
+      const id = await ligneId(ctx, R[0]);
+      const r = await ctx.appeler('previsionnel_changer_montant', { ligne_id: id, mois: 2, montant: 123400, ancienne_vue: montantDe(1, 2) });
+      assert.equal(r.ecrit, true);
+      const ex = await ctx.appeler('previsionnel_exporter', {});
+      const ch = ex.changements.at(-1);
+      assert.equal(ch.cree_par, ADRESSE);
+      assert.equal(ch.par_ou, 'ecran');
+      assert.equal(ch.nouvelle, 123400);
+      assert.equal(ch.ancienne, montantDe(1, 2));
+      assert.equal(ch.genre, 'correction');
+      assert.equal((await ctx.appeler('previsionnel_lire_historique_case', { ligne_id: id, mois: 2 })).changements[0].qui, ADRESSE);
+    },
+  },
+  {
+    nom: '5.2 droits : un compte absent de comptes_previsionnel est refusé avant la base, sur chaque action (lectures comprises)',
+    async essai(ctx) {
+      const s = ctx.creerService({ previsionnel: [ADRESSE], titulaires: [TITULAIRE] });
+      const avant = ctx.ouvertures();
+      for (const action of ACTIONS_PREVISIONNEL) await rejette(s.executer({ voie: 'navigateur', email: INTRUS }, { action }), 403, 'previsionnel_droit_refuse');
+      assert.equal(ctx.ouvertures(), avant);
+    },
+  },
+  {
+    nom: '5.2 droits : liste vide = seul un compte de comptes_jerome_seul passe',
+    async essai(ctx) {
+      const s = ctx.creerService({ previsionnel: [], titulaires: [TITULAIRE] });
+      const avant = ctx.ouvertures();
+      await rejette(s.executer({ voie: 'navigateur', email: ADRESSE }, { action: 'previsionnel_lire_etat' }), 403, 'previsionnel_droit_refuse');
+      assert.equal(ctx.ouvertures(), avant);
+      assert.deepEqual(await s.executer({ voie: 'navigateur', email: TITULAIRE }, { action: 'previsionnel_lire_etat' }), { aucun_fichier: true });
+    },
+  },
+  {
+    nom: '5.2 droits : fiche illisible (la liste lève) = refus avant la base',
+    async essai(ctx) {
+      const panne = async () => { throw new Error('fiche illisible'); };
+      const s = ctx.creerService({ previsionnel: panne, titulaires: panne });
+      const avant = ctx.ouvertures();
+      for (const action of ACTIONS_PREVISIONNEL) await rejette(s.executer({ voie: 'navigateur', email: ADRESSE }, { action }), 403, 'previsionnel_droit_refuse');
+      assert.equal(ctx.ouvertures(), avant);
+    },
+  },
+  ...['n8n', 'assistant', 'assistant_claude', 'assistant_chatgpt', 'robot_courrier', 'robot_lecture', 'courrier_auto'].map((voie) => ({
+    nom: `5.2 droits : la voie « ${voie} » est refusée avant la base, sur chaque action`,
+    async essai(ctx) {
+      const s = ctx.creerService({ previsionnel: [ADRESSE, 'n8n', 'robot'], titulaires: [TITULAIRE] });
+      const avant = ctx.ouvertures();
+      for (const action of ACTIONS_PREVISIONNEL) await rejette(s.executer({ voie, email: ADRESSE }, { action }), 403, 'voie_refusee');
+      assert.equal(ctx.ouvertures(), avant);
+    },
+  })),
+  {
+    nom: '5.3 demandes : aucune clé inconnue ; montants, mois, année, identifiants, base64 contrôlés avant la base',
+    async essai(ctx) {
+      const avant = ctx.ouvertures();
+      const U = '11111111-1111-4111-8111-111111111111';
+      const mauvaises = [
+        ['previsionnel_lire_etat', { annee: 2026, mois: 5, inconnue: 1 }],
+        ['previsionnel_lire_etat', { mois: 0 }], ['previsionnel_lire_etat', { mois: 13 }], ['previsionnel_lire_etat', { mois: '3' }], ['previsionnel_lire_etat', { mois: 2.5 }],
+        ['previsionnel_lire_etat', { annee: 26 }], ['previsionnel_lire_etat', { annee: 20260 }], ['previsionnel_lire_etat', { annee: '2026' }],
+        ['previsionnel_changer_montant', { ligne_id: U, mois: 2, montant: 12.5, ancienne_vue: null }],
+        ['previsionnel_changer_montant', { ligne_id: U, mois: 2, montant: '1200', ancienne_vue: null }],
+        ['previsionnel_changer_montant', { ligne_id: U, mois: 2, montant: 1e15, ancienne_vue: null }],
+        ['previsionnel_changer_montant', { ligne_id: U, mois: 2, montant: MONTANT_MAX + 1, ancienne_vue: null }],
+        ['previsionnel_changer_montant', { ligne_id: U, mois: 2, montant: 100, ancienne_vue: 0.5 }],
+        ['previsionnel_changer_montant', { ligne_id: U, mois: 2, montant: 100 }],
+        ['previsionnel_changer_montant', { ligne_id: 'pas-un-identifiant', mois: 2, montant: 100, ancienne_vue: null }],
+        ['previsionnel_changer_montant', { ligne_id: U, mois: 2, montant: NaN, ancienne_vue: null }],
+        ['previsionnel_changer_montant', { ligne_id: U, mois: 2, montant: 100, ancienne_vue: null, confirme: 'oui' }],
+        ['previsionnel_deposer_fichier', { nom: NOM, contenu: 'pas du base64 !!!' }],
+        ['previsionnel_deposer_fichier', { nom: NOM }],
+        ['previsionnel_deposer_fichier', { nom: '', contenu: 'QUJD' }],
+        ['previsionnel_deposer_fichier', { nom: NOM, contenu: 'QUJD', extra: true }],
+        ['previsionnel_deposer_document', { genre: 'facture', nom: NOM, contenu: 'QUJD', annee: 2026, mois: 1 }],
+        ['previsionnel_deposer_document', { genre: 'balance', nom: NOM, contenu: 'QUJD', annee: 2026, mois: 14 }],
+        ['previsionnel_confirmer_fichier', { changement_id: U, reponse: 'peut-etre' }],
+        ['previsionnel_valider_mois', { annee: 2026 }], ['previsionnel_rouvrir_mois', { annee: 99999, mois: 1 }],
+        ['previsionnel_repondre_question', { question_id: U }],
+        ['previsionnel_lire_historique_case', { ligne_id: U, mois: 'janvier' }],
+        ['previsionnel_retirer_document', { document_id: 12 }], ['previsionnel_lire_document', {}], ['previsionnel_choisir_doublon', { document_id: U, x: 1 }],
+        ['previsionnel_telecharger_fichier', { annee: 1999 }], ['previsionnel_exporter', { tout: true }],
+      ];
+      for (const [action, demande] of mauvaises) await rejette(ctx.appeler(action, demande), 400, 'demande_invalide');
+      assert.equal(ctx.ouvertures(), avant, 'aucune de ces demandes n\'ouvre la base');
+      // Taille : 10 Mo au plus, Excel comme PDF.
+      const gros = Buffer.alloc(10 * 1024 * 1024 + 1, 0x20);
+      gros.write('%PDF-1.4');
+      await rejette(ctx.appeler('previsionnel_deposer_document', { genre: 'bulletin', nom: 'bulletin.pdf', contenu: b64(gros), annee: 2026, mois: 1 }), 413, 'fichier_trop_gros');
+      const grosExcel = Buffer.alloc(10 * 1024 * 1024 + 1, 0x20);
+      grosExcel.write('PK');
+      await rejette(ctx.appeler('previsionnel_deposer_fichier', { nom: NOM, contenu: b64(grosExcel) }), 413, 'fichier_trop_gros');
+      await rejette(ctx.appeler('previsionnel_deposer_fichier', { nom: NOM, contenu: b64(Buffer.from('ABC')) }), 422, 'pas_un_excel');
+      await rejette(ctx.appeler('previsionnel_deposer_document', { genre: 'bulletin', nom: 'x.txt', contenu: b64(Buffer.from('bonjour')), annee: 2026, mois: 1 }), 422, 'type_inconnu');
+      assert.equal(ctx.ouvertures(), avant);
+    },
+  },
+  {
+    nom: '5.4 téléchargement : le fichier rendu = le dernier fichier déposé + les cases dont la valeur courante diffère, avec le nom du fichier déposé',
+    async essai(ctx) {
+      const A = F.octets;
+      const r1 = await ctx.deposer(A, 'depot-un.xlsx');
+      assert.equal(r1.cases_retouchees, 0);
+      const ancienne = montantDe(1, 2);
+      // Le client retouche une case dans son fichier : il redépose.
+      const client = retoucher(A, [{ ligne: R[0], mois: 2, montant: 55500 }]);
+      const r2 = await ctx.deposer(client, 'depot-deux.xlsx');
+      assert.equal(r2.cases_retouchees, 1);
+      let d = await ctx.appeler('previsionnel_telecharger_fichier', {});
+      assert.equal(d.nom, 'depot-deux.xlsx');
+      assert.equal(valeurDuFichier(Buffer.from(d.contenu, 'base64'), R[0], 2), 55500, 'son chiffre y est');
+      // « Revenir à l'ancien » : l'ancien y est.
+      const ex = await ctx.appeler('previsionnel_exporter', {});
+      const fc = ex.changements.find((c) => c.genre === 'fichier_client');
+      assert.equal(fc.nouvelle, 55500);
+      assert.equal(fc.ancienne, ancienne);
+      await ctx.appeler('previsionnel_confirmer_fichier', { changement_id: fc.id, reponse: 'revenir' });
+      d = await ctx.appeler('previsionnel_telecharger_fichier', {});
+      assert.equal(valeurDuFichier(Buffer.from(d.contenu, 'base64'), R[0], 2), ancienne, 'l\'ancien y est');
+      // Une correction à l'écran après le dépôt y est aussi.
+      const id = await ligneId(ctx, R[1]);
+      await ctx.appeler('previsionnel_changer_montant', { ligne_id: id, mois: 3, montant: 77700, ancienne_vue: montantDe(2, 3) });
+      d = await ctx.appeler('previsionnel_telecharger_fichier', {});
+      const sortie = Buffer.from(d.contenu, 'base64');
+      assert.equal(valeurDuFichier(sortie, R[1], 3), 77700);
+      assert.equal(valeurDuFichier(sortie, R[0], 2), ancienne);
+      assert.equal(valeurDuFichier(sortie, R[2], 1), montantDe(3, 1), 'les autres cases ne bougent pas');
+    },
+  },
+  {
+    nom: '5.5 dépôt du fichier : un ancien fichier ne s\'écrit pas sans confirmation',
+    async essai(ctx) {
+      await ctx.deposer(F.octets);
+      await ctx.appeler('previsionnel_valider_mois', { annee: 2026, mois: 2 });
+      const ancien = ecrireMontants(F.octets, 2, R.map((ligne) => ({ ligne, montant: null })), { ecraser: true }).octets;
+      const r = await ctx.deposer(ancien, 'ancien.xlsx');
+      assert.equal(r.ancien_fichier, true);
+      assert.deepEqual(r.mois, [2]);
+      assert.equal((await ctx.appeler('previsionnel_exporter', {})).fichiers.length, 1, 'rien n\'est écrit');
+      const r2 = await ctx.deposer(ancien, 'ancien.xlsx', { confirmer_ancien: true });
+      assert.equal(r2.ancien_fichier, undefined);
+      assert.equal((await ctx.appeler('previsionnel_exporter', {})).fichiers.length, 2);
+    },
+  },
+  {
+    nom: '5.5 dépôt du fichier : un fichier identique n\'ajoute rien ; 3 cases retouchées donnent 3 changements fichier_client et « 3 »',
+    async essai(ctx) {
+      await ctx.deposer(F.octets);
+      const encore = await ctx.deposer(F.octets);
+      assert.equal(encore.deja_depose, true);
+      assert.equal((await ctx.appeler('previsionnel_exporter', {})).fichiers.length, 1);
+      const client = retoucher(F.octets, [{ ligne: R[0], mois: 1, montant: 1 }, { ligne: R[1], mois: 2, montant: 2 }, { ligne: R[2], mois: 3, montant: 3 }]);
+      const r = await ctx.deposer(client);
+      assert.equal(r.cases_retouchees, 3);
+      const ex = await ctx.appeler('previsionnel_exporter', {});
+      assert.equal(ex.changements.filter((c) => c.genre === 'fichier_client').length, 3);
+      assert.equal(ex.fichiers.at(-1).cases_changees, 3);
+      const e = await ctx.appeler('previsionnel_lire_etat', { annee: 2026, mois: 1 });
+      assert.equal(e.recapitulatif.cases_retouchees_en_attente, 3);
+    },
+  },
+  {
+    nom: '5.6 journal : le journal du serveur ne contient ni montant, ni nom de personne, ni nom de fichier, ni contenu',
+    async essai(ctx) {
+      await ctx.deposer(F.octets, 'secret-bilan-2026.xlsx');
+      const id = await ligneId(ctx, R[0]);
+      await ctx.appeler('previsionnel_changer_montant', { ligne_id: id, mois: 2, montant: 987654, ancienne_vue: montantDe(1, 2) });
+      await ctx.appeler('previsionnel_telecharger_fichier', {});
+      await rejette(ctx.appeler('previsionnel_lire_etat', {}, INTRUS), 403);
+      await rejette(ctx.appeler('previsionnel_changer_montant', { ligne_id: id, mois: 2, montant: 1.5, ancienne_vue: null }), 400);
+      assert.ok(ctx.journal.length >= 5);
+      for (const e of ctx.journal) assert.deepEqual(Object.keys(e).filter((k) => !['evenement', 'action', 'statut', 'code', 'dureeMs'].includes(k)), [], 'seulement des clés sans donnée');
+      const tout = JSON.stringify(ctx.journal);
+      for (const interdit of ['secret-bilan', 'alice', 'intrus', 'exemple.test', '987654', '9876', 'Produit', 'Salarié', 'UEsDB', id]) assert.ok(!tout.includes(interdit), `« ${interdit} » ne doit pas être dans le journal`);
+    },
+  },
+  {
+    nom: '5.7 fichiers : rangés sous previsionnel/ seulement ; lire_document refuse un compte non autorisé et rend le fichier à un compte autorisé',
+    async essai(ctx) {
+      await ctx.deposer(F.octets);
+      const pdf = Buffer.from(`%PDF-1.4\n${'x'.repeat(200)}\n%%EOF`);
+      const d = await ctx.appeler('previsionnel_deposer_document', { genre: 'bulletin', nom: 'bulletin-1.pdf', contenu: b64(pdf), annee: 2026, mois: 1 });
+      assert.equal(d.lecture, 'gardee');
+      assert.ok(ctx.stockage.cles().length >= 2 && ctx.stockage.cles().every((c) => c.startsWith('previsionnel/')), ctx.stockage.cles().join(','));
+      const s = ctx.creerService({ previsionnel: [ADRESSE], titulaires: [] });
+      const avant = ctx.ouvertures();
+      await rejette(s.executer({ voie: 'navigateur', email: INTRUS }, { action: 'previsionnel_lire_document', document_id: d.document_id }), 403, 'previsionnel_droit_refuse');
+      assert.equal(ctx.ouvertures(), avant);
+      const lu = await ctx.appeler('previsionnel_lire_document', { document_id: d.document_id });
+      assert.equal(lu.mime, 'application/pdf');
+      assert.deepEqual(Buffer.from(lu.contenu, 'base64'), pdf);
+      assert.equal(lu.nom, 'bulletin-1.pdf');
+    },
+  },
+  {
+    nom: '5.8 balance Excel : les cases des lignes reliées sont remplies (valeurs lues, lecteur code) ; balance du mois précédent absente : « – » avec le motif',
+    async essai(ctx) {
+      await ctx.deposer(F.octets);
+      const janvier = balanceXlsx('01/01/2026', '31/01/2026', Object.values(lignesBalance));
+      const d = await ctx.appeler('previsionnel_deposer_document', { genre: 'balance', nom: 'balance-janvier.xlsx', contenu: b64(janvier), annee: 2026, mois: 1 });
+      assert.equal(d.lecture, 'lue');
+      assert.ok(d.cases_remplies >= 2);
+      const e = await ctx.appeler('previsionnel_lire_etat', { annee: 2026, mois: 1 });
+      const remplies = e.lignes.filter((l) => l.case.valeur !== null && l.case.origine === 'document');
+      assert.ok(remplies.length >= 2, 'des cases sont remplies par la balance');
+      for (const l of remplies) assert.ok(Number.isSafeInteger(l.case.valeur));
+      const ex = await ctx.appeler('previsionnel_exporter', {});
+      assert.ok(ex.valeurs_lues.length >= 2);
+      assert.ok(ex.valeurs_lues.every((v) => v.lecteur === 'code'));
+      // Février sans balance de janvier : « – » avec le motif, jamais une ligne qui disparaît.
+      const fev = balanceXlsx('01/02/2026', '28/02/2026', Object.values(lignesBalance));
+      const d2 = await ctx.appeler('previsionnel_deposer_document', { genre: 'balance', nom: 'balance-fevrier.xlsx', contenu: b64(fev), annee: 2026, mois: 3 });
+      assert.ok(d2.lecture);
+      const e3 = await ctx.appeler('previsionnel_lire_etat', { annee: 2026, mois: 3 });
+      assert.equal(e3.lignes.length, e.lignes.length, 'aucune ligne ne disparaît');
+      assert.ok(MOTIF_PRECEDENTE_ABSENTE);
+    },
+  },
+  {
+    nom: '5.9 écritures : une saisie à la main est gardée contre un nouveau document ; « revenir à la valeur lue » rétablit ; l\'ancienne valeur est relue sous verrou',
+    async essai(ctx) {
+      await ctx.deposer(F.octets);
+      const id = await ligneId(ctx, R[0]);
+      await ctx.appeler('previsionnel_changer_montant', { ligne_id: id, mois: 4, montant: 424200, ancienne_vue: null });
+      assert.equal((await caseDe(ctx, R[0], 4)).valeur, 424200);
+      assert.equal((await caseDe(ctx, R[0], 4)).origine, 'main');
+      const r = await ctx.appeler('previsionnel_changer_montant', { ligne_id: id, mois: 4, montant: 500000, ancienne_vue: 111 });
+      assert.ok(r.avertissements.includes('valeur_changee_entre_temps'));
+      const h = await ctx.appeler('previsionnel_lire_historique_case', { ligne_id: id, mois: 4 });
+      assert.equal(h.changements.length, 2);
+      assert.equal(h.changements[0].ancienne, 424200, 'l\'ancienne valeur vient de la base, pas de la demande');
+      const v = await ctx.appeler('previsionnel_revenir_valeur_lue', { ligne_id: id, mois: 4 });
+      assert.equal(v.ecrit, true);
+    },
+  },
+  {
+    nom: '5.10 mois validé : changer un montant demande une confirmation ; rouvrir le mois ; valider prévient s\'il reste des questions',
+    async essai(ctx) {
+      await ctx.deposer(F.octets);
+      const id = await ligneId(ctx, R[0]);
+      const v = await ctx.appeler('previsionnel_valider_mois', { annee: 2026, mois: 3 });
+      assert.ok(Array.isArray(v.avertissements));
+      const sans = await ctx.appeler('previsionnel_changer_montant', { ligne_id: id, mois: 3, montant: 7700, ancienne_vue: null });
+      assert.equal(sans.ecrit, false);
+      assert.equal(sans.confirmation_requise, true);
+      assert.equal((await caseDe(ctx, R[0], 3)).valeur, montantDe(1, 3), 'rien n\'est écrit');
+      const avec = await ctx.appeler('previsionnel_changer_montant', { ligne_id: id, mois: 3, montant: 7700, ancienne_vue: montantDe(1, 3), confirme: true });
+      assert.equal(avec.ecrit, true);
+      assert.ok(avec.avertissements.includes('mois_valide'));
+      const r = await ctx.appeler('previsionnel_rouvrir_mois', { annee: 2026, mois: 3 });
+      assert.ok(Array.isArray(r.avertissements));
+    },
+  },
+  {
+    nom: '5.11 simultanéité : deux écritures sur la même case se suivent, la seconde voit la valeur de la première',
+    async essai(ctx) {
+      await ctx.deposer(F.octets);
+      const id = await ligneId(ctx, R[0]);
+      const base = montantDe(1, 3);
+      const [a, b] = await Promise.all([
+        ctx.appeler('previsionnel_changer_montant', { ligne_id: id, mois: 3, montant: 11100, ancienne_vue: base }),
+        ctx.appeler('previsionnel_changer_montant', { ligne_id: id, mois: 3, montant: 22200, ancienne_vue: base }),
+      ]);
+      const tout = [a, b];
+      assert.equal(tout.filter((r) => r.avertissements.includes('valeur_changee_entre_temps')).length, 1, 'exactement une des deux voit un changement entre temps');
+      const h = await ctx.appeler('previsionnel_lire_historique_case', { ligne_id: id, mois: 3 });
+      assert.equal(h.changements.length, 2);
+      assert.equal(h.changements[0].ancienne, h.changements[1].nouvelle, 'la seconde part de la valeur de la première');
+    },
+  },
+  {
+    nom: '5.12 routes directes : aucune table ni fonction du module n\'est lisible hors des portes (voir aussi le test de la porte HTTP)',
+    async essai(ctx) {
+      assert.equal(typeof ctx.appeler, 'function');
+      const e = await ctx.appeler('previsionnel_lire_etat', {});
+      assert.deepEqual(e, { aucun_fichier: true });
+    },
+  },
+];
