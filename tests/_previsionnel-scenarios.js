@@ -29,6 +29,8 @@ function retoucher(octets, retouches) {
 }
 /** Le fichier avec un texte partagé changé (renommer une rubrique). */
 const retoucher_xml = (octets, de, vers) => retoucherXml(octets, (nom, texte) => (nom === 'xl/sharedStrings.xml' ? texte.replace(`<t>${de}</t>`, `<t>${vers}</t>`) : undefined));
+/** Le même fichier pour une autre année (le titre « PRÉVISIONNEL 2026 » de la première ligne). */
+const fichier2027 = (annee = '2027') => retoucherXml(F.octets, (nom, texte) => (nom === 'xl/sharedStrings.xml' ? texte.replace('PRÉVISIONNEL 2026', `PRÉVISIONNEL ${annee}`) : undefined));
 const valeurDuFichier = (octets, rang, mois) => lireClasseur(octets).lignes.find((l) => l.ligne === rang).valeurs[mois] ?? null;
 async function ligneId(ctx, rang, mois = 1) {
   const e = await ctx.appeler('previsionnel_lire_etat', { annee: 2026, mois });
@@ -635,6 +637,10 @@ export const scenarios = [
       assert.equal(e.questions.filter((x) => x.type === 'roles').length, 1);
       assert.deepEqual(e.roles_rubriques.map((r) => r.titre), F.repere.rubriques.map((r) => r.titre));
       assert.ok(e.roles_rubriques.every((r) => r.role === 'autre'), 'avant la réponse, aucun rôle');
+      // « Enregistrer » sans rien choisir (tout en « Autre ») demande une confirmation, rien n'est écrit sans elle.
+      let tout = await ctx.appeler('previsionnel_repondre_question', { question_id: q.id, reponse: { roles: {} } });
+      assert.deepEqual({ ecrit: tout.ecrit, confirmation_requise: tout.confirmation_requise, avertissements: tout.avertissements }, { ecrit: false, confirmation_requise: true, avertissements: ['roles_tous_autre'] });
+      assert.equal((await ctx.appeler('previsionnel_lire_etat', { annee: 2026, mois: 1 })).questions.some((x) => x.type === 'roles'), true, 'la question reste ouverte');
       // Un rôle hors liste, une rubrique inconnue ou une forme fausse : refusés, rien n'est écrit.
       await rejette(ctx.appeler('previsionnel_repondre_question', { question_id: q.id, reponse: { roles: { [e.roles_rubriques[0].cle]: 'chef' } } }), 400, 'reponse_invalide');
       await rejette(ctx.appeler('previsionnel_repondre_question', { question_id: q.id, reponse: { roles: { inconnue: 'autre' } } }), 400, 'reponse_invalide');
@@ -669,9 +675,19 @@ export const scenarios = [
       const cible = e.lignes.find((l) => l.libelle === 'Frais 1');
       // Mois validé : confirmation côté serveur, rien n'est écrit.
       await ctx.appeler('previsionnel_valider_mois', { annee: 2026, mois: 1 });
+      const avant = await ctx.appeler('previsionnel_exporter', {});
       let r = await ctx.appeler('previsionnel_repondre_question', { question_id: q.id, reponse: { ligne_id: cible.ligne_id } });
-      assert.deepEqual({ ecrit: r.ecrit, confirmation_requise: r.confirmation_requise, avertissements: r.avertissements }, { ecrit: false, confirmation_requise: true, avertissements: ['mois_valide'] });
-      assert.equal((await ctx.appeler('previsionnel_lire_etat', { annee: 2026, mois: 1 })).questions.some((x) => x.id === q.id), true, 'la question reste ouverte');
+      assert.deepEqual({ ecrit: r.ecrit, confirmation_requise: r.confirmation_requise, mois: r.mois, avertissements: r.avertissements }, { ecrit: false, confirmation_requise: true, mois: [1], avertissements: ['mois_valide'] }, 'les mois validés touchés, pas le mois affiché');
+      e = await ctx.appeler('previsionnel_lire_etat', { annee: 2026, mois: 1 });
+      assert.equal(e.questions.some((x) => x.id === q.id), true, 'la question reste ouverte');
+      assert.equal(e.lignes.find((l) => l.libelle === 'Frais 1').case.valeur === 500 * E, false, 'rien n\'est écrit dans la case de « Frais 1 »');
+      assert.deepEqual(e.non_range, { comptes: 1, montant: 500 * E }, 'le montant non rangé n\'a pas bougé');
+      const apres = await ctx.appeler('previsionnel_exporter', {});
+      assert.equal(apres.changements.length, avant.changements.length, 'aucun changement de montant dans le journal');
+      assert.equal(apres.correspondances.length, avant.correspondances.length, 'aucune correspondance ajoutée');
+      // Une ligne calculée ne se choisit pas.
+      const calculee = e.lignes.find((l) => l.calculee && l.ligne_id);
+      if (calculee) await rejette(ctx.appeler('previsionnel_repondre_question', { question_id: q.id, reponse: { ligne_id: calculee.ligne_id }, confirme: true }), 400, 'reponse_invalide');
       await ctx.appeler('previsionnel_repondre_question', { question_id: q.id, reponse: { ligne_id: cible.ligne_id }, confirme: true });
       e = await ctx.appeler('previsionnel_lire_etat', { annee: 2026, mois: 1 });
       assert.equal(e.questions.some((x) => x.type === 'compte'), false);
@@ -682,6 +698,11 @@ export const scenarios = [
       e = await ctx.appeler('previsionnel_lire_etat', { annee: 2026, mois: 2 });
       assert.equal(e.questions.some((x) => x.type === 'compte'), false, 'plus de question');
       assert.equal(e.lignes.find((l) => l.libelle === 'Frais 1').case.valeur, 200 * E, 'février : 700 € moins 500 € de janvier, sur la même ligne');
+      // L'année suivante : au premier fichier de 2027, la correspondance est recopiée vers la ligne de même rubrique et même libellé.
+      await ctx.deposer(fichier2027(), 'prevision-2027.xlsx');
+      const l27 = (await ctx.appeler('previsionnel_lire_etat', { annee: 2027, mois: 1 })).lignes.find((l) => l.libelle === 'Frais 1').ligne_id;
+      const c27 = (await ctx.appeler('previsionnel_exporter', {})).correspondances.filter((c) => c.cle === '655000' && c.annee_debut === 2027 && !c.archive_le);
+      assert.deepEqual(c27.map((c) => c.ligne_id), [l27], 'le compte est rangé tout seul en 2027');
     },
   },
   {
@@ -691,6 +712,9 @@ export const scenarios = [
       const renomme = retoucher_xml(F.octets, 'PRODUITS', 'PRODUITS ET VENTES');
       await ctx.deposer(renomme, 'renomme.xlsx');
       let e = await ctx.appeler('previsionnel_lire_etat', { annee: 2026, mois: 1 });
+      const montants = (x) => x.lignes.map((l) => [l.libelle, l.case.valeur]);
+      const avantMontants = montants(e);
+      const nbChangements = (await ctx.appeler('previsionnel_exporter', {})).changements.length;
       const qs = e.questions.filter((x) => x.type === 'rubrique-renommee');
       assert.equal(qs.length, 1, 'une seule question');
       await ctx.deposer(renomme, 'renomme-bis.xlsx');
@@ -700,6 +724,8 @@ export const scenarios = [
       await ctx.appeler('previsionnel_repondre_question', { question_id: qs[0].id, reponse: 'oui' });
       e = await ctx.appeler('previsionnel_lire_etat', { annee: 2026, mois: 1 });
       assert.equal(e.questions.filter((x) => x.type === 'rubrique-renommee').length, 0, 'plus de question');
+      assert.deepEqual(montants(e), avantMontants, 'la réponse n\'écrit aucun montant');
+      assert.equal((await ctx.appeler('previsionnel_exporter', {})).changements.length, nbChangements, 'aucun changement de montant dans le journal');
     },
   },
   {
@@ -730,6 +756,27 @@ export const scenarios = [
       assert.equal(r.montant_non_range, 800 * E);
       assert.ok(r.avertissements.includes('montant_non_range'));
       assert.equal((await ctx.appeler('previsionnel_lire_etat', { annee: 2026, mois: 1 })).mois_etat.etat, 'valide');
+    },
+  },
+  {
+    nom: '9.8 deux années : la question des rôles d\'une année se répond sur son année ; une 2e année reprend les rôles de la 1re (titre non ambigu) sans reposer la question',
+    async essai(ctx) {
+      await ctx.deposer(F.octets);
+      await ctx.deposer(fichier2027(), 'prevision-2027.xlsx');   // 2026 n'a pas encore de réponse : tout est « autre », hérité tel quel
+      let e = await ctx.appeler('previsionnel_lire_etat', { annee: 2026, mois: 1 });
+      const q = e.questions.find((x) => x.type === 'roles');
+      assert.equal(q.annee, 2026);
+      assert.equal(e.roles_rubriques.length, 7, 'les rubriques de l\'année de la question');
+      const e27 = await ctx.appeler('previsionnel_lire_etat', { annee: 2027, mois: 1 });
+      assert.deepEqual(e27.roles_rubriques, [], 'la question de 2026 ne se montre pas sur 2027');
+      const cle = e.roles_rubriques.find((r) => r.titre === 'SALAIRES BRUTS').cle;
+      await ctx.appeler('previsionnel_repondre_question', { question_id: q.id, reponse: { roles: { [cle]: 'salaires_bruts' } } });   // ne fait pas 400 avec une 2e année présente
+      const rolesDe = async (an) => Object.fromEntries((await ctx.appeler('previsionnel_exporter', {})).rubriques.filter((r) => r.annee === an).map((r) => [r.titre, r.role]));
+      assert.equal((await rolesDe(2026))['SALAIRES BRUTS'], 'salaires_bruts');
+      // Une 3e année : le titre est repris de 2026 (réponse donnée) ; 2027 garde ses rôles.
+      await ctx.deposer(fichier2027('2028'), 'prevision-2028.xlsx');
+      assert.equal((await rolesDe(2028))['SALAIRES BRUTS'], 'autre', '2027 (année d\'avant 2028) n\'avait pas de rôle : rien de plus n\'est inventé');
+      assert.equal((await ctx.appeler('previsionnel_lire_etat', { annee: 2028, mois: 1 })).questions.some((x) => x.type === 'roles' && x.annee === 2028), false);
     },
   },
 ];

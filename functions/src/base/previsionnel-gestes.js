@@ -149,12 +149,18 @@ export async function synchroniser(cx, annee, classeur, rap, connuBrut, base, qu
     const b = parId.get(r.id);
     if (b) await ajouterRubrique(r.ligne, b.cle, connu.rubriques.find((k) => k.id === r.id)?.titre ?? b.titre, b.role);
   }
-  // PR 9 : une rubrique nouvelle reprend le rôle de la rubrique de même titre de l'année d'avant (la réponse « rôles » est gardée d'une année à l'autre).
-  const rolesAvant = new Map((await lire(cx, 'rubriques', [annee - 1])).map((r) => [normaliser(r.titre), r.role]));
-  for (const r of rap.rubriques.nouvelles) await ajouterRubrique(r.ligne, nouvelleCle('r', `${annee}|${r.titre}`, cles), r.titre, rolesAvant.get(normaliser(r.titre)) ?? 'autre');
-  // PR 9 : la question des rôles est posée UNE fois (jamais redemandée une fois posée, répondue ou non).
-  if (!questions.some((q) => q.objet.startsWith('roles:')) && rubriqueDeRang.size) await appeler(cx, 'f_poser_question', ['autre', `roles:${annee}`, TEXTE_ROLES, null, null]);
-
+  // PR 9 : une rubrique nouvelle reprend le rôle de la rubrique de MÊME titre de l'année d'avant (jamais si ce titre y est ambigu : deux rubriques de même titre) ; sans rôle hérité, la question des rôles est posée.
+  const rolesAvant = new Map(), ambigus = new Set();
+  for (const r of await lire(cx, 'rubriques', [annee - 1])) { const t = normaliser(r.titre); if (rolesAvant.has(t)) ambigus.add(t); rolesAvant.set(t, r.role); }
+  for (const t of ambigus) rolesAvant.delete(t);
+  let sansRole = 0;
+  for (const r of rap.rubriques.nouvelles) {
+    const herite = rolesAvant.get(normaliser(r.titre));
+    if (herite === undefined) sansRole += 1;
+    await ajouterRubrique(r.ligne, nouvelleCle('r', `${annee}|${r.titre}`, cles), r.titre, herite ?? 'autre');
+  }
+  // La question des rôles : une par année, jamais deux ouvertes ensemble ; reposée seulement si une rubrique arrive sans rôle hérité.
+  if (sansRole > 0 && !questions.some((q) => q.etat === 'ouverte' && q.objet === `roles:${annee}`)) await appeler(cx, 'f_poser_question', ['autre', `roles:${annee}`, TEXTE_ROLES, null, null]);
   const parRangFichier = new Map(classeur.lignes.map((l) => [l.ligne, l]));
   const cleRubriqueDe = (b) => parId.get(b.rubrique_id)?.cle;
   const lignesBase = new Map(base.lignes.map((l) => [l.id, l]));
@@ -188,7 +194,30 @@ export async function synchroniser(cx, annee, classeur, rap, connuBrut, base, qu
     if (!ouvertes.has(objet)) await appeler(cx, 'f_poser_question', ['autre', objet, propre(q.texte, 500, 'Question'), null, null]);
   }
   for (const [objet, q] of ouvertes) if (!actuelles.has(objet)) await appeler(cx, 'f_repondre_question', [q.id, 'sans_objet', null]);
+  await reporterCorrespondances(cx, annee);
   return { idDuRang };
+}
+
+/** PR 9 : au premier fichier d'une année, les correspondances « compte → ligne » de l'année d'avant sont recopiées vers la ligne de même rubrique, même libellé et même compte (jamais en cas d'ambiguïté, jamais vers une ligne qui ne l'est plus). Idempotent. */
+async function reporterCorrespondances(cx, annee) {
+  const avant = (await lire(cx, 'correspondances', [annee - 1])).filter((c) => c.genre === 'compte');
+  if (!avant.length) return;
+  const cle = (rubriques, l) => `${normaliser(rubriques.get(l.rubrique_id) ?? '')}|${normaliser(l.libelle)}|${String(l.compte ?? '').replace(/\s+/g, '')}`;
+  const titres = async (a) => new Map((await lire(cx, 'rubriques', [a])).map((r) => [r.id, r.titre]));
+  const [tA, tN] = [await titres(annee - 1), await titres(annee)];
+  const lignesA = (await lire(cx, 'lignes', [annee - 1])).filter((l) => l.annee === annee - 1);
+  const lignesN = (await lire(cx, 'lignes', [annee])).filter((l) => l.annee === annee && l.etat === 'active' && !l.calculee);
+  const parCle = new Map(); const doubles = new Set();
+  for (const l of lignesN) { const k = cle(tN, l); if (parCle.has(k)) doubles.add(k); parCle.set(k, l.id); }
+  const dejaLa = new Set((await lire(cx, 'correspondances', [annee])).filter((c) => c.genre === 'compte' && c.annee_debut === annee).map((c) => c.cle));
+  const derniere = new Map(avant.map((c) => [c.cle, c]));   // la plus récente de chaque compte
+  for (const [compte, c] of derniere) {
+    const source = lignesA.find((l) => l.id === c.ligne_id);
+    if (!source || source.etat !== 'active' || dejaLa.has(compte)) continue;
+    const k = cle(tA, source);
+    if (doubles.has(k) || !parCle.has(k)) continue;
+    await appeler(cx, 'f_ajouter_correspondance', ['compte', compte, parCle.get(k), annee]);
+  }
 }
 
 // ------------------------------------------------------------------ dépôt du fichier du tableau
@@ -238,6 +267,7 @@ export async function deposerFichier(cx, env, { nom, octets, classeur, confirmer
 /** Une réponse à une question du rapprochement (ligne renommée ? même ligne ? …) : on rejoue le rapprochement du dernier fichier avec la nouvelle réponse. */
 async function repondreRapprochementQuestion(cx, env, q, reponse) {
   const an = await anneeDuDernierFichier(cx);
+  if (an) await verrouiller(cx, an);   // la réponse n'écrit AUCUN montant (lignes et rubriques seulement) : pas de confirmation « mois validé »
   const etat = an ? await etatDuFichier(cx, env, an) : null;
   if (!etat) throw refus(409, 'fichier_necessaire');
   const questions = await lire(cx, 'questions');
@@ -517,9 +547,9 @@ export async function lireEtat(cx, env, { annee, mois }) {
     rubriques: etat.classeur.rubriques.map((r) => ({ ligne: r.ligne, titre: r.titre })),
     entete: { ligne: en.ligne, derniere_ligne: en.derniereLigne, colonnes: lettres, colonne_libelle: en.colonneLibelle, colonne_compte: etat.classeur.colonneComptes ?? null, textes: Object.fromEntries(Object.entries(en.textes).filter(([c]) => montrees.has(c))) },
     lignes, styles, largeurs: Object.fromEntries(Object.entries(etat.classeur.largeurs).filter(([c]) => montrees.has(c))), fusions: etat.classeur.fusions, colonnes_mois: etat.classeur.colonnesMois,
-    questions: questions.filter((q) => q.etat === 'ouverte').map((q) => ({ id: q.id, genre: q.genre, type: q.objet.startsWith('rapp:') ? q.objet.split(':')[1] : q.objet.startsWith('cpt:') ? 'compte' : q.objet.startsWith('roles:') ? 'roles' : 'case', objet: q.objet.startsWith('cpt:') ? q.objet.slice(4) : null, texte: q.texte, ligne_id: q.ligne_id, mois: q.mois })),
+    questions: questions.filter((q) => q.etat === 'ouverte').map((q) => ({ id: q.id, genre: q.genre, type: q.objet.startsWith('rapp:') ? q.objet.split(':')[1] : q.objet.startsWith('cpt:') ? 'compte' : q.objet.startsWith('roles:') ? 'roles' : 'case', annee: q.objet.startsWith('roles:') ? Number(q.objet.slice(6)) : null, objet: q.objet.startsWith('cpt:') ? q.objet.slice(4) : null, texte: q.texte, ligne_id: q.ligne_id, mois: q.mois })),
     // PR 9 : de quoi répondre aux questions sans changer d'écran (rôles des rubriques), ce que la balance du mois n'a pas pu ranger, et les lignes ajoutées sous un total.
-    roles_rubriques: questions.some((q) => q.etat === 'ouverte' && q.objet.startsWith('roles:')) ? etat.base.rubriques.map((r) => ({ cle: r.cle, titre: r.titre, role: r.role })) : [],
+    roles_rubriques: questions.some((q) => q.etat === 'ouverte' && q.objet === `roles:${an}`) ? etat.base.rubriques.map((r) => ({ cle: r.cle, titre: r.titre, role: r.role })) : [],
     non_range: await (async () => { const n = await nonRangesDuMois(cx, etat, an, m, documents); return { comptes: n.comptes, montant: n.montant }; })(),
     hors_total: etat.classeur.ecartsExistants.filter((e) => e.type === 'ligne_hors_somme').map((e) => ({ ligne: e.ligne, libelle: e.libelle ?? '', rubrique: e.titre ?? '', message: e.message })),
     documents: await documentsDuMois(cx, env, documents, an, m),
@@ -579,8 +609,8 @@ export async function nonRangesDuMois(cx, etat, annee, mois, documents = null) {
   const calcul = calculerMois(await balanceDeDocument(cx, courant), precedent ? await balanceDeDocument(cx, precedent) : null, { mois, moisDebutExercice: 1 });
   const corr = (await lire(cx, 'correspondances', [annee])).filter((x) => x.genre === 'compte').map((x) => ({ compte: x.cle, ligneId: x.ligne_id }));
   const rg = ranger(calcul, etat.base.lignes.filter((l) => l.etat === 'active' && !l.calculee).map((l) => ({ id: l.id, ...(l.compte ? { numero: l.compte } : {}) })), corr);
-  const comptes = [...rg.sansLigne.map((x) => String(x.compte)), ...rg.questions.map((q) => String(q.compte))];
   const montants = new Map(calcul.montants.map((x) => [String(x.compte), x.montant]));
+  const comptes = [...rg.sansLigne.map((x) => String(x.compte)), ...rg.questions.map((q) => String(q.compte))].filter((c) => (montants.get(c) ?? 0) !== 0);   // un compte à zéro ne change aucun total : il n'est pas compté
   return { comptes: comptes.length, montant: comptes.reduce((t, c) => t + Math.abs(montants.get(c) ?? 0), 0) };
 }
 
@@ -613,12 +643,19 @@ export async function repondreQuestion(cx, env, { questionId, reponse, confirme 
     return { avertissements: [] };
   }
   if (q.objet.startsWith('rapp:')) return repondreRapprochementQuestion(cx, env, q, reponse);
+  /** Après le verrou de l'année : la question est relue (une réponse simultanée a pu la fermer). */
+  const encoreOuverte = async () => { const x = (await lire(cx, 'questions')).find((y) => y.id === q.id); if (!x || x.etat !== 'ouverte') throw refus(409, 'question_deja_repondue'); };
   if (q.objet.startsWith('roles:')) {
+    const annee = Number(q.objet.slice(6));
+    await verrouiller(cx, annee);
+    await encoreOuverte();
     const roles = reponse?.roles;
     if (!roles || typeof roles !== 'object' || Array.isArray(roles)) throw refus(400, 'reponse_invalide');
-    const annee = Number(q.objet.slice(6));
     const rubriques = await lire(cx, 'rubriques', [annee]);
     for (const [cle, role] of Object.entries(roles)) if (!ROLES_RUBRIQUES.includes(role) || !rubriques.some((r) => r.cle === cle)) throw refus(400, 'reponse_invalide');
+    // « Enregistrer » sans rien choisir ferme la question avec tout en « Autre » : on le fait confirmer.
+    const utiles = ['salaires_bruts', 'charges_salaires', 'administratif'];
+    if (!rubriques.some((r) => utiles.includes(roles[r.cle] ?? r.role)) && confirme !== true) return { ecrit: false, confirmation_requise: true, avertissements: ['roles_tous_autre'] };
     for (const r of rubriques) if (roles[r.cle] && roles[r.cle] !== r.role) await appeler(cx, 'f_ajouter_rubrique', [annee, r.cle, r.titre, roles[r.cle], r.ordre]);
     await appeler(cx, 'f_repondre_question', [q.id, 'repondue', JSON.stringify({ roles })]);
     return { avertissements: [] };
@@ -626,17 +663,28 @@ export async function repondreQuestion(cx, env, { questionId, reponse, confirme 
   if (q.objet.startsWith('cpt:')) {
     const ligneId = reponse?.ligne_id;
     if (typeof ligneId !== 'string' || !/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/.test(ligneId)) throw refus(400, 'reponse_invalide');
+    const l0 = await ligneDe(cx, ligneId);
+    await verrouiller(cx, l0.annee);
+    await encoreOuverte();
     const l = await ligneDe(cx, ligneId);
+    if (l.etat !== 'active' || l.calculee) throw refus(400, 'reponse_invalide');   // jamais une ligne partie ni une ligne calculée
     const docs = await lire(cx, 'documents_annee', [l.annee]);
-    // PR 9 : ranger un compte réécrit des montants dans tous les mois qui ont une balance ; un mois validé demande la confirmation, côté serveur, avant la moindre écriture.
-    for (let m = 1; m <= 12; m += 1) {
-      if (docs.some((d) => d.genre === 'balance' && d.etat === 'actif' && d.periode === premierDuMois(l.annee, m)) && await moisValideNonConfirme(cx, l.annee, m, confirme)) return { ecrit: false, confirmation_requise: true, avertissements: ['mois_valide'] };
+    const avecBalance = (m) => docs.some((d) => d.genre === 'balance' && d.etat === 'actif' && d.periode === premierDuMois(l.annee, m));
+    // Ranger un compte réécrit des montants dans tous les mois qui ont une balance (et le mois suivant de chacune) : un mois validé demande la confirmation, côté serveur, AVANT toute écriture.
+    const conf = await confirmationDocument(cx, l.annee, Array.from({ length: 12 }, (_, i) => i + 1).filter(avecBalance).flatMap((m) => moisTouches('balance', m)), confirme);
+    if (conf) return conf;
+    const compte = q.objet.slice(4);
+    const lignesAnnee = await lire(cx, 'lignes', [l.annee]);
+    // Une ancienne correspondance de ce compte vers une ligne devenue « partie » (ou archivée) est archivée : sinon le compte ne pourrait plus être rangé nulle part.
+    for (const c of (await lire(cx, 'correspondances', [l.annee])).filter((x) => x.genre === 'compte' && x.cle === compte && x.annee_debut === l.annee && x.ligne_id !== l.id)) {
+      const autre = lignesAnnee.find((x) => x.id === c.ligne_id);
+      if (!autre || autre.etat !== 'active') await appeler(cx, 'f_archiver_correspondance', [c.id]);
     }
-    await appeler(cx, 'f_ajouter_correspondance', ['compte', q.objet.slice(4), ligneId, l.annee]);
+    await appeler(cx, 'f_ajouter_correspondance', ['compte', compte, ligneId, l.annee]);
     await appeler(cx, 'f_repondre_question', [q.id, 'repondue', JSON.stringify({ ligne_id: ligneId })]);
     const avertissements = [];
     const base = await chargerBase(cx, l.annee);
-    for (let m = 1; m <= 12; m += 1) if (docs.some((d) => d.genre === 'balance' && d.etat === 'actif' && d.periode === premierDuMois(l.annee, m))) avertissements.push(...(await appliquerBalance(cx, l.annee, m, base, docs)).avertissements);
+    for (let m = 1; m <= 12; m += 1) if (avecBalance(m)) avertissements.push(...(await appliquerBalance(cx, l.annee, m, base, docs)).avertissements);
     return { avertissements: [...new Set(avertissements)] };
   }
   if (q.genre === 'correction_ou_nouveau_chiffre' && q.ligne_id && q.mois) {

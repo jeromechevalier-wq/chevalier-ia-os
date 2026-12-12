@@ -55,6 +55,7 @@ export const SQL = Object.freeze({
   f_confirmer_fichier: 'select public.previsionnel_confirmer_fichier($1::uuid, $2) as r',
   f_valider_mois: 'select public.previsionnel_valider_mois($1::int, $2::int) as r',
   f_rouvrir_mois: 'select public.previsionnel_rouvrir_mois($1::int, $2::int) as r',
+  f_archiver_correspondance: 'select public.previsionnel_archiver_correspondance($1::uuid) as r',
   f_ajouter_correspondance: 'select public.previsionnel_ajouter_correspondance($1, $2, $3::uuid, $4::int) as r',
   f_poser_question: 'select public.previsionnel_poser_question($1, $2, $3, $4::uuid, $5::int) as r',
   f_repondre_question: 'select public.previsionnel_repondre_question($1::uuid, $2, $3::jsonb) as r',
