@@ -4,6 +4,7 @@
 import { ACTION_LIRE_TABLEAU } from './logique.js';
 import { ACTIONS_ECRITURE as W, ACTIONS_LECTURE as R } from './logique-fenetres.js';
 import { ACTIONS_ECRITURE_PR5 as W5, ACTIONS_LECTURE_PR5 as R5 } from './logique-societes.js';
+import { ACTION_LIRE_PREVISION, ACTION_SAISIR_SOLDE } from './logique-prevision.js';
 
 const valeur = (x) => (typeof x === 'function' ? x() : x);
 
@@ -36,6 +37,9 @@ export function creerDonnees({ client }) {
     remettre: (ligneId) => appeler(W.remettre, { ligne_id: ligneId }),
     defaire: (historiqueId) => appeler(W.defaire, { historique_id: historiqueId }),
     ajouter: (corps) => appeler(W.ajouter, corps),
+    // PR 6 : la Prévision (lecture) et le solde lu à la banque (ajout seul : une saisie de plus, les anciennes restent) ; `montant` en centimes entiers, `date` AAAA-MM-JJ
+    lirePrevision: () => appeler(ACTION_LIRE_PREVISION),
+    saisirSolde: (montant, date) => appeler(ACTION_SAISIR_SOLDE, { montant, date }),
     // PR 5 : l'écran « Sociétés » et les dépenses qui reviennent
     lireSocietes: () => appeler(R5.societes),
     lireRepetitions: () => appeler(R5.repetitions),

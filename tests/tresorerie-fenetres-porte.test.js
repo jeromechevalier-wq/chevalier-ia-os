@@ -78,6 +78,9 @@ const DEMANDES = {
   tresorerie_creer_repetition: { societe_id: U1, periodicite: 'mois', jour: 15, montant: 10000, moyen: 'virement' },
   tresorerie_modifier_repetition: { repetition_id: U1, champs: { montant: 12000, jour: 20 } },
   tresorerie_arreter_repetition: { repetition_id: U1 },
+  // PR 6 : la Prévision
+  tresorerie_lire_prevision: {},
+  tresorerie_saisir_solde: { montant: 125000, date: '2026-12-15' },
 };
 
 describe('T-PR4.1 la liste des actions est fermée et chaque action est servie', () => {
