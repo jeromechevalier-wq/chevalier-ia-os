@@ -15,11 +15,12 @@ import { ECRITURES, DemandeInvalide, uuid, uuidOuNull, texteOuNull as texteBorne
 
 export const PREFIXE_TRESORERIE = 'tresorerie_';
 // La liste fermée, écrite nom par nom (un test la compare aux lectures et aux écritures).
-export const ACTIONS_LECTURE_TRESORERIE = Object.freeze(['tresorerie_lire_tableau', 'tresorerie_lire_fenetre', 'tresorerie_lire_historique', 'tresorerie_lire_retirees', 'tresorerie_chercher_doublon']);
+export const ACTIONS_LECTURE_TRESORERIE = Object.freeze(['tresorerie_lire_tableau', 'tresorerie_lire_fenetre', 'tresorerie_lire_historique', 'tresorerie_lire_retirees', 'tresorerie_chercher_doublon', 'tresorerie_lire_societes', 'tresorerie_lire_repetitions']);
 export const ACTIONS_TRESORERIE = Object.freeze([
-  'tresorerie_lire_tableau', 'tresorerie_lire_fenetre', 'tresorerie_lire_historique', 'tresorerie_lire_retirees', 'tresorerie_chercher_doublon',
+  'tresorerie_lire_tableau', 'tresorerie_lire_fenetre', 'tresorerie_lire_historique', 'tresorerie_lire_retirees', 'tresorerie_chercher_doublon', 'tresorerie_lire_societes', 'tresorerie_lire_repetitions',
   'tresorerie_regler', 'tresorerie_remettre_a_payer', 'tresorerie_changer_date', 'tresorerie_decouper', 'tresorerie_redecouper_reste', 'tresorerie_marquer_urgent', 'tresorerie_corriger_ligne',
   'tresorerie_delegation', 'tresorerie_delegation_payee', 'tresorerie_retirer_ligne', 'tresorerie_remettre_ligne', 'tresorerie_defaire', 'tresorerie_ajouter_ligne',
+  'tresorerie_creer_societe', 'tresorerie_modifier_societe', 'tresorerie_fusionner_societes', 'tresorerie_creer_repetition', 'tresorerie_modifier_repetition', 'tresorerie_arreter_repetition',
 ]);
 export const VOIES_TRESORERIE = Object.freeze(['navigateur']);
 export const LIGNES_MAX = 20_000;
@@ -47,12 +48,16 @@ export const REFUS_BASE = Object.freeze({
   facture_introuvable: [404, 'Cette facture est introuvable : recharge la page.'],
   fournisseur_introuvable: [404, 'Ce fournisseur est introuvable.'],
   repetition_introuvable: [404, 'Cette dépense qui revient est introuvable.'],
+  repetition_arretee: [409, 'Cette dépense ne revient plus : crées-en une nouvelle.'],
+  fusion_impossible: [400, 'Choisis deux sociétés différentes.'],
   echeance_remplacee: [409, 'Cette échéance a changé entre-temps : recharge la page.'],
   ligne_retiree: [409, 'Cette ligne est retirée : remets-la d\'abord.'],
   defaire_impossible: [409, 'Ce changement ne peut pas être défait.'],
   delegation_active: [409, 'Impossible : cette facture est déjà payée ou en délégation.'],
   pas_en_delegation: [409, 'Cette facture n\'est pas payée par le client.'],
   societe_existe: [409, 'Cette société existe déjà.'],
+  fournisseur_pris: [409, 'Ce fournisseur est déjà relié à une autre société.'],
+  repetition_existe: [409, 'Cette ligne fait déjà partie d\'une dépense qui revient.'],
   plusieurs_parts: [409, 'Cette facture a plusieurs parts : change la date de chaque part.'],
   champ_achats: [409, 'Ce champ se corrige dans les Achats.'],
   champ_inconnu: [400, 'Rien à corriger.'],
@@ -133,7 +138,7 @@ export const SQL_FENETRE_ECHEANCES = 'select echeance_id::text as echeance_id, l
   + 'urgent, a_confirmer, rang::int as rang, nb_parts::int as nb_parts, sans_montant, est_solde '
   + `from public.tresorerie_v_echeances where not est_solde or echeance_id = $1::uuid limit ${LIMITE_FENETRE + 1}`;
 export const SQL_HISTORIQUE = 'select id::text as id, ordre::text as ordre, action, qui, par_ou, to_char(quand at time zone \'Europe/Paris\', \'YYYY-MM-DD HH24:MI\') as quand, avant, apres, annule_id::text as annule_id, '
-  + 'echeance_id::text as echeance_id from public.tresorerie_historique where ligne_id = $1::uuid order by ordre desc limit 201';
+  + 'echeance_id::text as echeance_id from public.tresorerie_historique h where h.ligne_id = $1::uuid order by h.ordre desc limit 201';
 const SENS_RETIREE = "case when l.societe_id is null then 'fournisseur' else s.sens end";
 const AVOIR_RETIREE = "case when l.facture_id is not null then coalesce(f.type_document = 'avoir', false) else l.avoir end";
 // Le signe (+1 : on reçoit, -1 : on paie) est calculé ICI : un client reçoit, un avoir inverse.
@@ -170,7 +175,59 @@ export function entreesDeHistorique(rows) {
   }));
 }
 
+// ————— PR 5 : l'écran « Sociétés » et les dépenses qui reviennent (lectures) —————
+export const SQL_SOCIETES_ECRAN = 'select s.id::text as id, s.nom, s.sens, s.famille, s.salaires, s.fournisseur_id::text as fournisseur_id, f.nom as fournisseur_nom, '
+  + '(select count(*)::int from public.tresorerie_lignes l where l.societe_id = s.id and l.archive_le is null) as nb_lignes, '
+  + "(select count(*)::int from public.tresorerie_repetitions r where r.societe_id = s.id and r.arretee_le is null) as nb_repetitions, "
+  + "to_char((select max(l.cree_le) from public.tresorerie_lignes l where l.societe_id = s.id), 'YYYY-MM-DD') as derniere_activite "
+  + 'from public.tresorerie_societes s left join public.fournisseurs f on f.id = s.fournisseur_id where s.archive_le is null order by lower(s.nom) limit 5001';
+export const SQL_FOURNISSEURS_LIBRES = 'select f.id::text as id, f.nom from public.fournisseurs f where not exists (select 1 from public.tresorerie_societes s where s.fournisseur_id = f.id and s.archive_le is null) order by lower(f.nom) limit 2001';
+export const SQL_REPETITIONS = 'select r.id::text as id, r.societe_id::text as societe_id, s.nom as societe_nom, s.sens, r.periodicite, r.jour, r.montant::text as montant, r.moyen, r.avoir, '
+  + "to_char(r.prochaine_le, 'YYYY-MM-DD') as prochaine_le, r.arretee_le is not null as arretee, r.montant_prochain::text as montant_prochain, "
+  + "(select count(*)::int from public.tresorerie_lignes l where l.repetition_id = r.id and l.archive_le is null) as nb_lignes, "
+  + "to_char((select min(e.date_saisie) from public.tresorerie_lignes l join public.tresorerie_echeances e on e.ligne_id = l.id where l.repetition_id = r.id and l.archive_le is null and e.remplacee_le is null and e.regle_le is null and e.date_saisie >= (select public.tresorerie_aujourdhui())), 'YYYY-MM-DD') as prochaine_ligne "
+  + 'from public.tresorerie_repetitions r join public.tresorerie_societes s on s.id = r.societe_id where r.archive_le is null order by r.arretee_le is not null, lower(s.nom), r.jour limit 2001';
+
 const LECTURES = Object.freeze({
+  tresorerie_lire_societes: {
+    cles: [],
+    valider: () => ({}),
+    async lire(cx) {
+      const societes = (await cx.interroger(SQL_SOCIETES_ECRAN)).rows;
+      const fournisseurs = (await cx.interroger(SQL_FOURNISSEURS_LIBRES)).rows;
+      return { societes, fournisseurs };
+    },
+    construire(lu) {
+      if (lu.societes.length > 5000 || lu.fournisseurs.length > 2000) throw refus(500, 'trop_de_lignes');
+      return {
+        ok: true,
+        societes: lu.societes.map((x) => ({ id: x.id, nom: x.nom, sens: x.sens, famille: x.famille, salaires: x.salaires === true, fournisseur_id: texteOuNull(x.fournisseur_id), fournisseur_nom: texteOuNull(x.fournisseur_nom),
+          nb_lignes: Number(x.nb_lignes) || 0, nb_repetitions: Number(x.nb_repetitions) || 0, derniere_activite: texteOuNull(x.derniere_activite) })),
+        fournisseurs_libres: lu.fournisseurs.map((x) => ({ id: x.id, nom: x.nom })),
+      };
+    },
+  },
+  tresorerie_lire_repetitions: {
+    cles: [],
+    valider: () => ({}),
+    async lire(cx) {
+      const aujourdhui = (await cx.interroger(SQL_AUJOURDHUI)).rows[0]?.aujourdhui;
+      const rows = (await cx.interroger(SQL_REPETITIONS)).rows;
+      const societes = (await cx.interroger(SQL_SOCIETES)).rows;
+      return { aujourdhui, rows, societes };
+    },
+    construire(lu) {
+      if (typeof lu.aujourdhui !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(lu.aujourdhui)) throw refus(500, 'erreur_base');
+      if (lu.rows.length > 2000 || lu.societes.length > 5000) throw refus(500, 'trop_de_lignes');
+      return {
+        ok: true, aujourdhui: lu.aujourdhui,
+        societes: lu.societes.map((x) => ({ id: x.id, nom: x.nom, sens: x.sens })),
+        repetitions: lu.rows.map((r) => ({ id: r.id, societe_id: r.societe_id, societe_nom: r.societe_nom, sens: r.sens, periodicite: r.periodicite, jour: Number(r.jour), montant: enCentimes(r.montant),
+          moyen: texteOuNull(r.moyen), avoir: r.avoir === true, prochaine_le: texteOuNull(r.prochaine_le), arretee: r.arretee === true, montant_prochain: r.montant_prochain === null ? null : enCentimes(r.montant_prochain),
+          nb_lignes: Number(r.nb_lignes) || 0, prochaine_ligne: texteOuNull(r.prochaine_ligne) })),
+      };
+    },
+  },
   tresorerie_lire_tableau: {
     cles: ['mois', 'vue'],
     valider(d) {

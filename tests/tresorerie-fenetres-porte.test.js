@@ -69,6 +69,15 @@ const DEMANDES = {
   tresorerie_lire_historique: { ligne_id: U1 },
   tresorerie_lire_retirees: {},
   tresorerie_chercher_doublon: { societe_id: U1, numero: 'F-1' },
+  // PR 5 : sociétés et dépenses qui reviennent
+  tresorerie_lire_societes: {},
+  tresorerie_lire_repetitions: {},
+  tresorerie_creer_societe: { nom: 'Société A', sens: 'fournisseur' },
+  tresorerie_modifier_societe: { societe_id: U1, champs: { nom: 'Société B', fournisseur_id: null } },
+  tresorerie_fusionner_societes: { garder_id: U1, absorber_id: U2 },
+  tresorerie_creer_repetition: { societe_id: U1, periodicite: 'mois', jour: 15, montant: 10000, moyen: 'virement' },
+  tresorerie_modifier_repetition: { repetition_id: U1, champs: { montant: 12000, jour: 20 } },
+  tresorerie_arreter_repetition: { repetition_id: U1 },
 };
 
 describe('T-PR4.1 la liste des actions est fermée et chaque action est servie', () => {
@@ -270,13 +279,13 @@ describe('T-PR4.6 « + Facture » : société nouvelle ou existante, retenues, d
     await q.s.executer(NAV(), { action: 'tresorerie_ajouter_ligne', societe_id: U1, salaires: false, montant: 5000 });
     assert.ok(!q.base.appelsMetier().some((x) => x.sql.includes('tresorerie_modifier_societe')), 'salaires déjà faux : rien à écrire');
   });
-  test('T-PR4.6 « Cette dépense revient » : la répétition est créée avec le jour de l\'échéance, dans la même transaction', async () => {
+  test('T-PR4.6 (PR 5) « Cette dépense revient » : la répétition part de la ligne déjà saisie (jamais de doublon), dans la même transaction', async () => {
     const p = service({ base: fausseBase({ reponses }) });
     await p.s.executer(NAV(), { action: 'tresorerie_ajouter_ligne', societe_id: U1, montant: 15050, date_echeance: '2027-01-31', repetition: 'trimestre', moyen: 'prelevement' });
     const appels = p.base.appelsMetier();
     const rep = appels.at(-1);
-    assert.ok(rep.sql.includes('tresorerie_creer_repetition'));
-    assert.deepEqual(rep.valeurs, [U1, 'trimestre', 31, '150.50', 'prelevement', false]);
+    assert.ok(rep.sql.includes('tresorerie_creer_repetition_depuis_ligne'));
+    assert.deepEqual(rep.valeurs, [U1, 'trimestre'], 'la ligne saisie (U1) et la périodicité : le jour, le montant et le moyen sont pris sur la ligne par la base');
     assert.equal(p.base.sqls().filter((x) => x === 'commit').length, 1);
   });
   test('T-PR4.6 « Non » ne crée aucune répétition', async () => {
@@ -413,4 +422,121 @@ describe('T-PR4.10 textes : le SQL d\'écriture vit dans tresorerie-ecritures.js
   test('T-PR4.10 aucun prénom, nom de client ni « CRM » dans les fichiers du serveur de la trésorerie', () => {
     for (const f of ['tresorerie-ecritures.js', 'tresorerie-base.js']) assert.doesNotMatch(lire(f).replaceAll('comptes_jerome_seul', ''), /Chevalier|Jérôme|Jerome|Charles|Hermes|\bCRM\b/i, f);   // `comptes_jerome_seul` : nom technique existant de la liste du titulaire
   });
+});
+
+// ————— PR 5 : l'écran « Sociétés » et les dépenses qui reviennent —————
+describe('T-PR5.30 les demandes de la PR 5 sont contrôlées avant la base', () => {
+  const mauvaises = [
+    ['société : un champ inconnu', 'tresorerie_modifier_societe', { societe_id: U1, champs: { cree_par: 'x' } }],
+    ['société : aucun champ', 'tresorerie_modifier_societe', { societe_id: U1, champs: {} }],
+    ['société : un sens inconnu', 'tresorerie_modifier_societe', { societe_id: U1, champs: { sens: 'banque' } }],
+    ['société : un fournisseur qui n\'est pas un UUID', 'tresorerie_modifier_societe', { societe_id: U1, champs: { fournisseur_id: 'abc' } }],
+    ['création : sans nom', 'tresorerie_creer_societe', { sens: 'client' }],
+    ['réunir : la même société deux fois', 'tresorerie_fusionner_societes', { garder_id: U1, absorber_id: U1 }],
+    ['réunir : un identifiant qui n\'est pas un UUID', 'tresorerie_fusionner_societes', { garder_id: U1, absorber_id: 'abc' }],
+    ['dépense : un jour 32', 'tresorerie_creer_repetition', { societe_id: U1, periodicite: 'mois', jour: 32, montant: 10000 }],
+    ['dépense : un montant à virgule', 'tresorerie_creer_repetition', { societe_id: U1, periodicite: 'mois', jour: 5, montant: 100.5 }],
+    ['dépense : une périodicité inconnue', 'tresorerie_creer_repetition', { societe_id: U1, periodicite: 'semaine', jour: 5, montant: 10000 }],
+    ['dépense : un champ inconnu à modifier', 'tresorerie_modifier_repetition', { repetition_id: U1, champs: { societe_id: U2 } }],
+    ['dépense : un montant négatif', 'tresorerie_modifier_repetition', { repetition_id: U1, champs: { montant: -5 } }],
+    ['dépense : une clé inconnue', 'tresorerie_arreter_repetition', { repetition_id: U1, utilisateur: 'x@exemple.test' }],
+  ];
+  for (const [nom, action, demande] of mauvaises) {
+    test(`T-PR5.30 ${nom} : 400, rien n'est écrit`, async () => {
+      const p = service();
+      await assert.rejects(p.s.executer(NAV(), { action, ...demande }), (e) => e.statut === 400 && e.code === 'demande_invalide');
+      assert.equal(p.base.appelsMetier().length, 0);
+    });
+  }
+});
+
+describe('T-PR5.31 ce qui part à la base : la fonction, les valeurs, une seule transaction', () => {
+  test('T-PR5.31 modifier une société : seuls les champs reçus partent, le lien fournisseur null délie', async () => {
+    const p = service();
+    await p.s.executer(NAV(), { action: 'tresorerie_modifier_societe', societe_id: U1, champs: { nom: ' Société B ', fournisseur_id: null, salaires: true } });
+    const [a] = p.base.appelsMetier();
+    assert.ok(a.sql.includes('tresorerie_modifier_societe'));
+    assert.deepEqual(JSON.parse(a.valeurs[1]), { nom: 'Société B', fournisseur_id: null, salaires: true });
+  });
+  test('T-PR5.31 créer une société avec un fournisseur relié', async () => {
+    const p = service();
+    await p.s.executer(NAV(), { action: 'tresorerie_creer_societe', nom: 'Société A', sens: 'fournisseur', fournisseur_id: U2 });
+    assert.deepEqual(p.base.appelsMetier()[0].valeurs, ['Société A', 'fournisseur', 'normal', false, U2]);
+  });
+  test('T-PR5.31 réunir : garder puis absorber', async () => {
+    const p = service({ base: fausseBase({ reponses: (sql) => (sql.includes('fusionner') ? { rows: [{ r: { ok: true, id: U1, lignes: 2, repetitions: 1, avertissements: [{ code: 'sens_different', message: 'L\'une est un client et l\'autre un fournisseur' }] } }] } : null) }) });
+    const r = await p.s.executer(NAV(), { action: 'tresorerie_fusionner_societes', garder_id: U1, absorber_id: U2 });
+    assert.deepEqual(p.base.appelsMetier()[0].valeurs, [U1, U2]);
+    assert.equal(r.lignes, 2);
+    assert.equal(r.repetitions, 1);
+    assert.deepEqual(r.avertissements.map((a) => a.code), ['sens_different']);
+  });
+  test('T-PR5.31 créer une dépense qui revient : la fiche puis, dans la MÊME transaction, les lignes à venir', async () => {
+    const p = service({ base: fausseBase({ reponses: (sql) => (sql.includes('generer_maintenant') ? { rows: [{ r: { ok: true, id: U1, creees: 3, avertissements: [] } }] } : null) }) });
+    const r = await p.s.executer(NAV(), { action: 'tresorerie_creer_repetition', societe_id: U1, periodicite: 'trimestre', jour: 31, montant: 150050, moyen: 'prelevement' });
+    const appels = p.base.appelsMetier();
+    assert.equal(appels.length, 2);
+    assert.ok(appels[0].sql.includes('tresorerie_creer_repetition') && appels[1].sql.includes('tresorerie_generer_maintenant'));
+    assert.deepEqual(appels[0].valeurs, [U1, 'trimestre', 31, '1500.50', 'prelevement', false]);
+    assert.equal(r.creees, 3);
+    assert.equal(p.base.sqls().filter((x) => x === 'begin').length, 1);
+    assert.equal(p.base.sqls().filter((x) => x === 'commit').length, 1);
+  });
+  test('T-PR5.31 modifier une dépense : montant en centimes envoyé en nombre, puis les lignes manquantes', async () => {
+    const p = service();
+    await p.s.executer(NAV(), { action: 'tresorerie_modifier_repetition', repetition_id: U1, champs: { montant: 12050, jour: 20, moyen: null } });
+    const appels = p.base.appelsMetier();
+    assert.ok(appels[0].sql.includes('tresorerie_modifier_repetition') && appels[1].sql.includes('tresorerie_generer_maintenant'));
+    assert.deepEqual(JSON.parse(appels[0].valeurs[1]), { montant: 120.5, jour: 20, moyen: null });
+  });
+  test('T-PR5.31 « + Facture » : si la fiche est refusée, rien d\'autre n\'est appelé', async () => {
+    const e = Object.assign(new Error('refus'), { code: 'P0001', detail: 'periodicite_invalide' });
+    const p = service({ base: fausseBase({ reponses: (sql) => { if (sql.includes('depuis_ligne')) throw e; return null; } }) });
+    await assert.rejects(p.s.executer(NAV(), { action: 'tresorerie_ajouter_ligne', societe_id: U1, montant: 5000, date_echeance: '2027-01-31', repetition: 'mois' }), (x) => x.statut === 400);
+    assert.equal(p.base.sqls().filter((x) => x === 'commit').length, 0);
+  });
+});
+
+describe('T-PR5.32 les lectures : sociétés et dépenses qui reviennent', () => {
+  const societes = [{ id: U1, nom: 'Société A', sens: 'fournisseur', famille: 'normal', salaires: false, fournisseur_id: U2, fournisseur_nom: 'Fournisseur A', nb_lignes: 3, nb_repetitions: 1, derniere_activite: '2026-12-02' }];
+  test('T-PR5.32 tresorerie_lire_societes : colonnes nommées, lecture seule, rendu complet', async () => {
+    const p = service({ base: fausseBase({ reponses: (sql) => (sql.includes('from public.fournisseurs f') ? { rows: [{ id: U2, nom: 'Fournisseur B' }] } : (sql.includes('from public.tresorerie_societes s') ? { rows: societes } : null)) }) });
+    const r = await p.s.executer(NAV(), { action: 'tresorerie_lire_societes' });
+    assert.equal(r.societes[0].nom, 'Société A');
+    assert.equal(r.societes[0].nb_lignes, 3);
+    assert.equal(r.fournisseurs_libres[0].nom, 'Fournisseur B');
+    assert.ok(p.base.sqls().some((x) => /^begin read only/.test(x)), 'une seule transaction en lecture seule');
+    assert.ok(!p.base.sqls().some((x) => /\bselect\s+\*/.test(x)), 'jamais *');
+  });
+  test('T-PR5.32 tresorerie_lire_repetitions : montants en centimes, dates en texte', async () => {
+    const rows = [{ id: U1, societe_id: U2, societe_nom: 'Société A', sens: 'fournisseur', periodicite: 'mois', jour: 15, montant: '100.00', moyen: null, avoir: false, prochaine_le: '2027-03-15', arretee: false, montant_prochain: '120.50', nb_lignes: 3, prochaine_ligne: '2026-12-15' }];
+    const p = service({ base: fausseBase({ reponses: (sql) => (sql.includes('from public.tresorerie_repetitions r') ? { rows } : (sql.includes('from public.tresorerie_societes') ? { rows: [{ id: U2, nom: 'Société A', sens: 'fournisseur', famille: 'normal', salaires: false }] } : null)) }) });
+    const r = await p.s.executer(NAV(), { action: 'tresorerie_lire_repetitions' });
+    assert.equal(r.repetitions[0].montant, 10000);
+    assert.equal(r.repetitions[0].montant_prochain, 12050);
+    assert.equal(r.repetitions[0].prochaine_ligne, '2026-12-15');
+    assert.equal(r.repetitions[0].moyen, null);
+    assert.equal(r.societes[0].nom, 'Société A');
+  });
+  test('T-PR5.32 les nouveaux refus de la base sont traduits (jamais le texte de pg)', async () => {
+    for (const [code, statut] of [['fusion_impossible', 400], ['repetition_arretee', 409]]) {   // (fournisseur_pris et repetition_existe : voir T-PR5.33)
+      const e = Object.assign(new Error('texte de pg avec Société A et 100'), { code: 'P0001', detail: code });
+      const p = service({ base: fausseBase({ reponses: (sql) => { if (/fusionner|modifier_repetition/.test(sql)) throw e; return null; } }) });
+      const action = code === 'fusion_impossible' ? { action: 'tresorerie_fusionner_societes', garder_id: U1, absorber_id: U2 } : { action: 'tresorerie_modifier_repetition', repetition_id: U1, champs: { montant: 100 } };
+      await assert.rejects(p.s.executer(NAV(), action), refuse(statut, code));
+    }
+  });
+});
+
+describe('T-PR5.33 les refus « fournisseur_pris » et « repetition_existe » sont traduits (jamais le texte de pg)', () => {
+  for (const [code, action, demande] of [
+    ['fournisseur_pris', 'tresorerie_creer_societe', { nom: 'Société A', sens: 'fournisseur', fournisseur_id: U2 }],
+    ['repetition_existe', 'tresorerie_ajouter_ligne', { societe_id: U1, montant: 5000, date_echeance: '2027-01-31', repetition: 'mois' }],
+  ]) {
+    test(`T-PR5.33 ${code} : 409 avec une phrase de la liste`, async () => {
+      const e = Object.assign(new Error('texte de pg avec Société A et 100'), { code: 'P0001', detail: code });
+      const p = service({ base: fausseBase({ reponses: (sql) => { if (/creer_societe|depuis_ligne/.test(sql)) throw e; return null; } }) });
+      await assert.rejects(p.s.executer(NAV(), { action, ...demande }), refuse(409, code));
+    });
+  }
 });

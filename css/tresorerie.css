@@ -51,6 +51,22 @@
 .tableau-tresorerie th:nth-child(5) { width: 15%; }
 .tableau-tresorerie th:nth-child(6) { width: 14%; }
 .tableau-tresorerie th:nth-child(7) { width: 9%; }
+/* Sociétés (PR 5) : 7 colonnes, la dernière (« Réunir… ») assez large pour ne plus déborder à 1280 px. */
+.page-tresorerie[data-ecran="societes"] .tableau-tresorerie th:nth-child(1) { width: 22%; }
+.page-tresorerie[data-ecran="societes"] .tableau-tresorerie th:nth-child(2) { width: 11%; }
+.page-tresorerie[data-ecran="societes"] .tableau-tresorerie th:nth-child(3) { width: 11%; }
+.page-tresorerie[data-ecran="societes"] .tableau-tresorerie th:nth-child(4) { width: 10%; }
+.page-tresorerie[data-ecran="societes"] .tableau-tresorerie th:nth-child(5) { width: 18%; }
+.page-tresorerie[data-ecran="societes"] .tableau-tresorerie th:nth-child(6) { width: 8%; }
+.page-tresorerie[data-ecran="societes"] .tableau-tresorerie th:nth-child(7) { width: 12%; }
+.page-tresorerie[data-ecran="societes"] .tableau-tresorerie th:nth-child(8) { width: 8%; }
+/* Dépenses qui reviennent (PR 5) : 6 colonnes. */
+.page-tresorerie[data-ecran="repetitions"] .tableau-tresorerie th:nth-child(1) { width: 22%; }
+.page-tresorerie[data-ecran="repetitions"] .tableau-tresorerie th:nth-child(2) { width: 26%; }
+.page-tresorerie[data-ecran="repetitions"] .tableau-tresorerie th:nth-child(3) { width: 13%; }
+.page-tresorerie[data-ecran="repetitions"] .tableau-tresorerie th:nth-child(4) { width: 13%; }
+.page-tresorerie[data-ecran="repetitions"] .tableau-tresorerie th:nth-child(5) { width: 14%; }
+.page-tresorerie[data-ecran="repetitions"] .tableau-tresorerie th:nth-child(6) { width: 12%; }
 .tresorerie-nom { font-weight: var(--poids-moyen); }
 .tresorerie-nom-texte { display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
 .tresorerie-nom-repete { border-top-color: transparent; }
@@ -149,3 +165,9 @@
 .tresorerie-doublon { background: color-mix(in srgb, var(--attention) 28%, var(--panneau)); }
 .tresorerie-historique-liste li .bouton, .tresorerie-retirees-liste li .bouton { justify-self: end; white-space: nowrap; }
 .tresorerie-retirees-liste li > small { grid-column: 1 / -1; }
+
+/* PR 5 (12/12/2026) : écrans « Sociétés » et « Dépenses qui reviennent ». Mêmes variables que le tableau ; le mot « Salaires » porte le sens, la couleur seulement l'accompagne. */
+.tresorerie-retour { margin-right: var(--esp-4); }
+.tresorerie-pastille-salaires { display: inline-flex; align-items: center; padding: 0 var(--esp-4); border: 1px solid var(--attention); border-radius: var(--rayon); color: var(--attention); font-size: var(--fs-petit); font-weight: var(--poids-moyen); }
+.tresorerie-fusion { padding: var(--esp-5); border: 1px solid var(--bordure-forte); border-radius: var(--rayon); background: var(--panneau); }
+.tresorerie-fusion h3 { margin: 0; font-size: var(--fs-menu); }

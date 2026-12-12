@@ -14,6 +14,7 @@ import {
 } from './logique.js';
 import { ouvrirFenetreAjouter, ouvrirFenetreModifier, ouvrirRetirees } from './fenetres.js';
 import { TEXTES_FENETRES } from './logique-fenetres.js';
+import { ROUTE_SOCIETES, ROUTE_REPETITIONS } from './logique-societes.js';
 
 const VUE_DU_BOUTON = Object.freeze({ en_retard: 'en_retard', sans_date: 'sans_date' });
 const vueDe = (bouton) => VUE_DU_BOUTON[bouton] ?? 'mois';
@@ -44,6 +45,8 @@ export function rendreTableau(conteneur, { donnees, verifier = verifierAcces }) 
     h('h1', { class: 'tresorerie-titre' }, TEXTES.titre),
     h('p', { class: 'tresorerie-copie', dataset: { role: 'copie' } }, TEXTES.copie, ' ', iconeInfo(TEXTES.copieInfo, TEXTES.copie)),
     h('div', { class: 'tresorerie-outils', dataset: { role: 'outils' } },
+      h('a', { class: 'bouton bouton-petit bouton-secondaire', href: lien(ROUTE_SOCIETES), dataset: { role: 'lien-societes' } }, icone('building-2', { taille: 16 }), 'Sociétés'),
+      h('a', { class: 'bouton bouton-petit bouton-secondaire', href: lien(ROUTE_REPETITIONS), dataset: { role: 'lien-repetitions' } }, icone('refresh-cw', { taille: 16 }), 'Dépenses qui reviennent'),
       boutonBientot('Excel', 'download'), boutonBientot('Imprimer', 'printer'),
       h('button', { type: 'button', class: 'bouton bouton-petit bouton-secondaire', dataset: { role: 'modifier-facture' }, onclick: () => ouvrirModifier({}) }, icone('pencil', { taille: 16 }), TEXTES_FENETRES.titreModifier),
       h('button', { type: 'button', class: 'bouton bouton-petit bouton-principal', dataset: { role: 'ajouter-facture' }, onclick: () => ouvrirAjouter() }, '+ Facture')));

@@ -12,6 +12,7 @@ Publié chez l'espace pilote depuis `main` fff88f03 (serveur + site, version aff
 | Trésorerie PR 1 (base 082) | 1088 | fusionnée |
 | Trésorerie PR 2 (pont avec les Achats, 083 non installée) | 1091 | fusionnée (relue Fable, corrections C1 à C7) |
 | Trésorerie PR 3 (écran du tableau, lecture seule) | 1093 | fusionnée (relue Fable, corrections C1 à C5) |
+| Trésorerie PR 5 (Sociétés et dépenses qui reviennent, 084 non installée) | à venir | ouverte, à fusionner après « Tests » vert (relecture Fable obligatoire : base et serveur) |
 | Verrou « avant création de compte » (liste d'arrêt, `firebase.verrou.json`) | 1083 | brouillon, en conflit (liste des tests) : la session Microsoft fait UNE fusion de `main` avant ta relecture |
 | 1072, 806, 804 | | non touchées, en conflit |
 

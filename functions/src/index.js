@@ -287,6 +287,11 @@ export const pontTresorerieRoutine = onSchedule(
   { region: 'europe-west9', schedule: '*/5 * * * *', timeZone: 'Europe/Paris', timeoutSeconds: 300, memory: '256MiB', maxInstances: 1, concurrency: 1, serviceAccount: compteDeService('porte-serveur') },
   async () => { await servicePontTresorerie.passage(); },
 );
+// Dépenses qui reviennent (PR 5, migration 084) : UNE FOIS PAR JOUR à 4 h 17, la routine crée les lignes à l'avance (mois en cours et deux suivants) par tresorerie_pont_generer ; l'écran les crée aussi tout de suite.
+export const pontTresorerieGeneration = onSchedule(
+  { region: 'europe-west9', schedule: '17 4 * * *', timeZone: 'Europe/Paris', timeoutSeconds: 300, memory: '256MiB', maxInstances: 1, concurrency: 1, serviceAccount: compteDeService('porte-serveur') },
+  async () => { await servicePontTresorerie.generation(); },
+);
 export const pontTresorerieControle = onSchedule(
   { region: 'europe-west9', schedule: '7 3 * * *', timeZone: 'Europe/Paris', timeoutSeconds: 300, memory: '256MiB', maxInstances: 1, concurrency: 1, serviceAccount: compteDeService('porte-serveur') },
   async () => { await servicePontTresorerie.controleDeNuit(); },

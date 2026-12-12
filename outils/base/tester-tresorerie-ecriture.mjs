@@ -96,7 +96,7 @@ try {
     const t = await A('tresorerie_lire_tableau', { mois: '2026-12' });
     const l = t.lignes.find((x) => x.numero === 'F-1');
     assert.equal(l.montant, -123456);
-    assert.deepEqual(await histo(ligne), ['creer_ligne']);
+    assert.deepEqual(await histo(ligne), ['creer_ligne', 'repetition']);   // PR 5 : la ligne devient la première occurrence de la dépense qui revient, et la base le note
     assert.equal((await lire('select par_ou from public.tresorerie_historique where ligne_id = $1', [ligne]))[0].par_ou, 'ecran');
   });
   await verifier('W2 une seconde ligne de même numéro : avertie par la base, jamais refusée ; la recherche de doublon la trouve', async () => {
