@@ -3,6 +3,7 @@
 // est derrière la porte, écrite une seule fois. Aucun appel réseau n'est écrit ici : `client` est donné (l'écran prend celui de js/os/acces-base.js ; les tests, un faux réseau). Aucune règle métier ici.
 import { ACTION_LIRE_TABLEAU } from './logique.js';
 import { ACTIONS_ECRITURE as W, ACTIONS_LECTURE as R } from './logique-fenetres.js';
+import { ACTIONS_ECRITURE_PR5 as W5, ACTIONS_LECTURE_PR5 as R5 } from './logique-societes.js';
 
 const valeur = (x) => (typeof x === 'function' ? x() : x);
 
@@ -35,5 +36,14 @@ export function creerDonnees({ client }) {
     remettre: (ligneId) => appeler(W.remettre, { ligne_id: ligneId }),
     defaire: (historiqueId) => appeler(W.defaire, { historique_id: historiqueId }),
     ajouter: (corps) => appeler(W.ajouter, corps),
+    // PR 5 : l'écran « Sociétés » et les dépenses qui reviennent
+    lireSocietes: () => appeler(R5.societes),
+    lireRepetitions: () => appeler(R5.repetitions),
+    creerSociete: ({ nom, sens, famille = 'normal', salaires = false, fournisseurId = null }) => appeler(W5.creerSociete, { nom, sens, famille, salaires, fournisseur_id: fournisseurId }),
+    modifierSociete: (societeId, champs) => appeler(W5.modifierSociete, { societe_id: societeId, champs }),
+    fusionnerSocietes: (garderId, absorberId) => appeler(W5.fusionnerSocietes, { garder_id: garderId, absorber_id: absorberId }),
+    creerRepetition: ({ societeId, periodicite, jour, montant, moyen = null, avoir = false }) => appeler(W5.creerRepetition, { societe_id: societeId, periodicite, jour, montant, ...(moyen ? { moyen } : {}), avoir }),
+    modifierRepetition: (repetitionId, champs) => appeler(W5.modifierRepetition, { repetition_id: repetitionId, champs }),
+    arreterRepetition: (repetitionId) => appeler(W5.arreterRepetition, { repetition_id: repetitionId }),
   };
 }

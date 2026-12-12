@@ -82,16 +82,20 @@ export async function poserFauxTresorerie(page, options = {}) {
         if (nom === 'tresorerie_lire_historique') return rep({ ok: true, entrees: opts.historique, tronque: false });
         if (nom === 'tresorerie_lire_retirees') return rep({ ok: true, lignes: opts.retirees, tronque: false });
         if (nom === 'tresorerie_chercher_doublon') return rep({ ok: true, doublons: opts.doublons });
+        if ((nom === 'tresorerie_lire_societes' || nom === 'tresorerie_lire_repetitions') && opts.refusLecture) return rep({ code: opts.refusLecture.code, message: opts.refusLecture.message }, opts.refusLecture.statut);
+        if (nom === 'tresorerie_lire_societes') return rep({ ok: true, societes: opts.societes, fournisseurs_libres: opts.fournisseursLibres });
+        if (nom === 'tresorerie_lire_repetitions') return rep({ ok: true, aujourdhui: opts.aujourdhui, societes: opts.societesCourtes, repetitions: opts.repetitions });
         if (opts.refusEcriture) return rep({ code: opts.refusEcriture.code, message: opts.refusEcriture.message }, opts.refusEcriture.statut);
         window.__ecritures = [...(window.__ecritures ?? []), { nom, corps }];   // l'écriture est notée ici ; le tableau relu reste celui du jeu d'essai
-        return rep({ ok: true, id: 'x', avertissements: opts.avertissements });
+        return rep({ ok: true, id: 'x', creees: opts.creees, avertissements: opts.avertissements });
       }
       return rep({ code: 'introuvable', message: 'Introuvable.' }, 404);
     };
     window.__accesBase = { fetchImpl, jeton: 'jeton-fictif', claims: { role: 'authenticated', espace_base: 'espace-essai' } };
   }, { reponses, opts: {
     refus: options.refus ?? null, enAttente: options.enAttente === true, retarde: options.retarde ?? [], fenetre: fenetreDe(lignes, aujourdhui), historique: options.historique ?? [], retirees: options.retirees ?? [],
-    doublons: options.doublons ?? [], refusEcriture: options.refusEcriture ?? null, avertissements: options.avertissements ?? [],
+    doublons: options.doublons ?? [], societes: options.societes ?? [], fournisseursLibres: options.fournisseursLibres ?? [], repetitions: options.repetitions ?? [], creees: options.creees ?? 0, aujourdhui,
+    societesCourtes: (options.societes ?? []).map((x) => ({ id: x.id, nom: x.nom, sens: x.sens })), refusEcriture: options.refusEcriture ?? null, refusLecture: options.refusLecture ?? null, avertissements: options.avertissements ?? [],
   } });
   return reponses;
 }

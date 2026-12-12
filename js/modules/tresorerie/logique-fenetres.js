@@ -60,7 +60,7 @@ export const TEXTES_FENETRES = Object.freeze({
   famille: 'Famille (retenue sur la fiche de la société)',
   salaires: 'Salaires (visibles seulement des personnes autorisées)',
   revient: 'Cette dépense revient ?',
-  revientAide: 'La création automatique des lignes à l’avance arrive bientôt : pour l’instant, la dépense qui revient est seulement notée.',
+  revientAide: 'La ligne que tu enregistres compte pour la première fois ; les lignes du mois en cours et des deux suivants sont créées tout de suite (« montant à confirmer »), les suivantes chaque jour. Tu retrouves la dépense dans « Dépenses qui reviennent ».',
 });
 
 /** Les moyens de paiement du choix « Payée par ». */
@@ -223,6 +223,13 @@ export function resumeHistorique(entree) {
     case 'defaire': return 'Un changement a été défait';
     case 'retrait_auto': return 'Retirée automatiquement (facture refusée dans les Achats)';
     case 'remise_auto': return 'Remise automatiquement';
+    case 'creer_societe': return 'Société créée';
+    case 'modifier_societe': return 'Société modifiée';
+    case 'fusionner_societes': return 'Réunie avec une autre société (l’ancien nom est gardé dans l’historique)';
+    case 'repetition': return 'Dépense qui revient créée à partir de cette ligne';
+    case 'arreter_repetition': return 'La dépense ne revient plus';
+    case 'modifier_repetition': return 'Dépense qui revient modifiée';
+    case 'generer_ligne': return `Ligne créée à l’avance par la dépense qui revient${champ(apres, 'date_echeance') ? ` (échéance du ${dateOuTiret(champ(apres, 'date_echeance'))})` : ''}`;
     case 'date_lue': return 'Échéance lue sur la facture';
     default: return 'Modifiée';
   }

@@ -149,3 +149,9 @@
 .tresorerie-doublon { background: color-mix(in srgb, var(--attention) 28%, var(--panneau)); }
 .tresorerie-historique-liste li .bouton, .tresorerie-retirees-liste li .bouton { justify-self: end; white-space: nowrap; }
 .tresorerie-retirees-liste li > small { grid-column: 1 / -1; }
+
+/* PR 5 (12/12/2026) : écrans « Sociétés » et « Dépenses qui reviennent ». Mêmes variables que le tableau ; le mot « Salaires » porte le sens, la couleur seulement l'accompagne. */
+.tresorerie-retour { margin-right: var(--esp-4); }
+.tresorerie-pastille-salaires { display: inline-flex; align-items: center; padding: 0 var(--esp-4); border: 1px solid var(--attention); border-radius: var(--rayon); color: var(--attention); font-size: var(--fs-petit); font-weight: var(--poids-moyen); }
+.tresorerie-fusion { padding: var(--esp-5); border: 1px solid var(--bordure-forte); border-radius: var(--rayon); background: var(--panneau); }
+.tresorerie-fusion h3 { margin: 0; font-size: var(--fs-menu); }

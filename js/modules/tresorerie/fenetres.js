@@ -10,9 +10,9 @@ import {
   messageEcriture, montantRetiree, parseEuros, partsEgales, phraseConfirmation, phrasesAvertissements, resumeHistorique, societesDuChoix,
 } from './logique-fenetres.js';
 
-const champEcrire = (el) => { el.classList.add('tresorerie-case-ecrire'); return el; };
+export const champEcrire = (el) => { el.classList.add('tresorerie-case-ecrire'); return el; };
 /** Des choix en pastilles (comme le dessin 5) : une seule valeur ; la pastille choisie s'allume. */
-function pastilles({ nom, options, valeur, role, surChoix }) {
+export function pastilles({ nom, options, valeur, role, surChoix }) {
   const groupe = h('div', { class: 'tresorerie-actions', role: 'radiogroup', dataset: { role } });
   for (const o of options) {
     const entree = h('input', { type: 'radio', name: nom, value: o.valeur, checked: o.valeur === valeur, onchange: () => { surChoix(o.valeur); for (const l of groupe.children) l.classList.toggle('choisie', l.dataset.valeur === o.valeur); } });
@@ -21,12 +21,12 @@ function pastilles({ nom, options, valeur, role, surChoix }) {
   return groupe;
 }
 /** Une ligne « libellé à gauche, case à écrire à droite » (dessin 5). */
-const ligneChamp = (libelle, ...contenu) => h('label', { class: 'tresorerie-champ tresorerie-champ-ligne' }, h('span', { class: 'tresorerie-champ-libelle' }, libelle), h('span', { class: 'tresorerie-champ-case' }, ...contenu, icone('pencil', { taille: 14 })));
+export const ligneChamp = (libelle, ...contenu) => h('label', { class: 'tresorerie-champ tresorerie-champ-ligne' }, h('span', { class: 'tresorerie-champ-libelle' }, libelle), h('span', { class: 'tresorerie-champ-case' }, ...contenu, icone('pencil', { taille: 14 })));
 const rangee = (libelle, ...contenu) => h('label', { class: 'tresorerie-champ' }, h('span', { class: 'tresorerie-champ-libelle' }, libelle), ...contenu);
-const choix = (options, valeur, vide = null) => [...(vide ? [h('option', { value: '' }, vide)] : []), ...options.map((o) => h('option', { value: o.valeur, selected: o.valeur === valeur }, o.libelle))];
+export const choix = (options, valeur, vide = null) => [...(vide ? [h('option', { value: '' }, vide)] : []), ...options.map((o) => h('option', { value: o.valeur, selected: o.valeur === valeur }, o.libelle))];
 
 /** Dit les avertissements de la base (jamais bloquants) puis rend ce qui a été fait. */
-function direAvertissements(resultat) {
+export function direAvertissements(resultat) {
   for (const phrase of phrasesAvertissements(resultat)) toast(phrase, { type: 'info', duree: 6000 });
 }
 

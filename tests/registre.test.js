@@ -222,7 +222,7 @@ describe('registre : le menu de Jérôme (modules, routes, écrans ; Archives et
     ] },
     // Ajout voulu (veille vendable en module, étape 1, 2026-10-14) : le menu du CRM gagne « Veille » après Projets.
     // Ajout voulu (12/12/2026) : le module Trésorerie (tableau par mois en lecture seule), réservé à une maison qui le liste (surReglage) et à des comptes nommés.
-    { id: 'tresorerie', libelle: 'Trésorerie', icone: 'euro', prefixe: 'tresorerie', surReglage: true, seulJerome: true, entrees: [{ chemin: 'tresorerie/tableau', libelle: 'Trésorerie', icone: 'euro' }] },
+    { id: 'tresorerie', libelle: 'Trésorerie', icone: 'euro', prefixe: 'tresorerie', surReglage: true, seulJerome: true, entrees: [{ chemin: 'tresorerie/tableau', libelle: 'Trésorerie', icone: 'euro' }, { chemin: 'tresorerie/societes', libelle: 'Sociétés', icone: 'building-2' }, { chemin: 'tresorerie/repetitions', libelle: 'Dépenses qui reviennent', icone: 'refresh-cw' }] },   // PR 5 (12/12/2026) : Sociétés et Dépenses qui reviennent
     { id: 'veille', libelle: 'Veille', icone: 'globe', prefixe: 'veille', entrees: [
       { chemin: 'veille/contenus', libelle: 'Contenus', icone: 'file-text' },
       { chemin: 'veille/sources', libelle: 'Sources', icone: 'link' },

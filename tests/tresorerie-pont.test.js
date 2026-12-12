@@ -64,6 +64,31 @@ describe('PR 2 de la Trésorerie : le pont', () => {
     assert.equal(journal.at(-1).severity, 'ERROR');
   });
 
+  test('T-PR5.10 la création à l\'avance des dépenses qui reviennent : indépendante du jour J, un échec ne bloque pas les suivantes, journal sans valeur', async () => {
+    const cibles = Array.from({ length: 3 }, (_, i) => ({ cible_id: uuid(i + 1), arrivee: '2026-12-02T10:00:00.000000Z' }));
+    const base = fausseBase({
+      depart: null,
+      listes: { tresorerie_pont_a_generer: (v) => (v[0] === null ? cibles : []) },
+      geste: (nom, id) => { if (id === uuid(1)) { const e = new Error('texte secret 100 €'); e.code = '23505'; throw e; } return { ok: true, fait: true, creees: 3 }; },
+    });
+    const { s, journal } = service(base);
+    const r = await s.generation();
+    assert.equal(r.repetitions, 2);
+    assert.equal(r.creees, 6);
+    assert.equal(r.erreurs, 1);
+    assert.ok(!base.appels.some((a) => /tresorerie_pont_depart/.test(a.sql)), 'la création ne regarde pas le jour J');
+    assert.ok(base.appels.every((a) => !/tresorerie_pont_(a_ajouter|ajouter|retirer|remettre|dater)/.test(a.sql)), 'elle n\'appelle que ses deux fonctions');
+    for (const e of journal) assert.ok(!/secret|100/.test(JSON.stringify(e)), 'aucune valeur dans le journal');
+    assert.equal(journal.at(-1).severity, 'ERROR');
+  });
+  test('T-PR5.10 la création à l\'avance : sans configuration ou sans migration, fin silencieuse', async () => {
+    const sans = creerServicePont({ lireConfiguration: async () => { throw new ConfigurationAbsente(); }, ouvrirConnexion: fausseBase().ouvrir, journal: () => { throw new Error('rien à écrire'); } });
+    assert.equal((await sans.generation()).motif, 'pas_branchee');
+    const e = new Error('absente'); e.code = '42883';
+    const { s } = service(fausseBase({ echecListe: e }));
+    assert.equal((await s.generation()).motif, 'pas_installe');
+  });
+
   test('reprise : une connexion perdue est réessayée au plus 3 fois, une autre erreur jamais', async () => {
     let n = 0;
     const base = fausseBase({ listes: { tresorerie_pont_a_ajouter: (v) => (v[0] === null ? [{ cible_id: uuid(1), arrivee: '2026-12-02T10:00:00.000000Z' }] : []) },
@@ -199,7 +224,7 @@ describe('PR 2 de la Trésorerie : la voie « routine » et le fichier du pont',
 
   test('T-PR2.12 les deux déclencheurs : toutes les 5 minutes et la nuit, sur le compte du serveur de la porte, sans secret déclaré, un seul exemplaire', () => {
     const idx = lire('functions/src/index.js');
-    for (const [nom, cron] of [['pontTresorerieRoutine', '\\*/5 \\* \\* \\* \\*'], ['pontTresorerieControle', '7 3 \\* \\* \\*']]) {
+    for (const [nom, cron] of [['pontTresorerieRoutine', '\\*/5 \\* \\* \\* \\*'], ['pontTresorerieGeneration', '17 4 \\* \\* \\*'], ['pontTresorerieControle', '7 3 \\* \\* \\*']]) {
       const m = new RegExp(`export const ${nom} = onSchedule\\(\\s*\\{([^}]*)\\}`).exec(idx);
       assert.ok(m, nom);
       assert.match(m[1], new RegExp(`schedule: '${cron}'`));

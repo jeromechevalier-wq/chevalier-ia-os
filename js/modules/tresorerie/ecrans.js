@@ -4,6 +4,8 @@
 import { naviguer } from '../../os/router.js';
 import { clientBase } from '../../os/acces-base.js';
 import { rendreTableau } from './ecran-tableau.js';
+import { rendreSocietes } from './ecran-societes.js';
+import { rendreRepetitions } from './ecran-repetitions.js';
 import { creerDonnees } from './donnees.js';
 import { ROUTE_TABLEAU } from './logique.js';
 
@@ -25,10 +27,11 @@ function quitter() {
 }
 
 export function afficher(conteneur, segs) {
-  if (segs[0] !== 'tableau' || segs.length !== 1) { naviguer(ROUTE_TABLEAU, { remplacer: true }); return quitter; }
+  const rendus = { tableau: rendreTableau, societes: rendreSocietes, repetitions: rendreRepetitions };
+  if (segs.length !== 1 || !Object.hasOwn(rendus, segs[0])) { naviguer(ROUTE_TABLEAU, { remplacer: true }); return quitter; }
   quitter();
   ajouterFeuille();
-  montee = rendreTableau(conteneur, { donnees: creerDonnees({ client: clientBase }) });
+  montee = rendus[segs[0]](conteneur, { donnees: creerDonnees({ client: clientBase }) });
   conteneur.scrollTop = 0;
   return quitter;
 }

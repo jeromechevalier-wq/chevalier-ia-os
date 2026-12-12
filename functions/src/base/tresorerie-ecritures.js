@@ -57,6 +57,7 @@ function lireResultat(rows) {
   if (!objet(r) || r.ok !== true) throw new Error('résultat inattendu de la base');
   const sortie = { id: typeof r.id === 'string' ? r.id : null, avertissements: Array.isArray(r.avertissements) ? r.avertissements.filter((a) => objet(a) && typeof a.code === 'string' && typeof a.message === 'string').map((a) => ({ code: a.code, message: a.message })) : [] };
   if (typeof r.echeance_id === 'string') sortie.echeance_id = r.echeance_id;
+  for (const c of ['lignes', 'repetitions', 'creees']) if (Number.isInteger(r[c])) sortie[c] = r[c];
   return sortie;
 }
 const appeler = async (cx, sql, valeurs) => lireResultat((await cx.interroger(sql, valeurs)).rows);
@@ -75,6 +76,12 @@ const SQL = Object.freeze({
   remettre: 'select public.tresorerie_remettre_ligne($1::uuid) as r',
   defaire: 'select public.tresorerie_defaire($1::uuid) as r',
   creerSociete: 'select public.tresorerie_creer_societe($1::text, $2::text, $3::text, $4::boolean, null) as r',
+  creerSocieteAvecLien: 'select public.tresorerie_creer_societe($1::text, $2::text, $3::text, $4::boolean, $5::uuid) as r',
+  fusionnerSocietes: 'select public.tresorerie_fusionner_societes($1::uuid, $2::uuid) as r',
+  creerRepetitionDepuisLigne: 'select public.tresorerie_creer_repetition_depuis_ligne($1::uuid, $2::text) as r',
+  modifierRepetition: 'select public.tresorerie_modifier_repetition($1::uuid, $2::jsonb) as r',
+  arreterRepetition: 'select public.tresorerie_arreter_repetition($1::uuid) as r',
+  genererMaintenant: 'select public.tresorerie_generer_maintenant($1::uuid) as r',
   modifierSociete: 'select public.tresorerie_modifier_societe($1::uuid, $2::jsonb) as r',
   societeDeFiche: 'select famille, salaires from public.tresorerie_societes where id = $1::uuid and archive_le is null',
   ajouterLigne: 'select public.tresorerie_ajouter_ligne($1::uuid, $2::text, $3::date, $4::numeric, $5::boolean, $6::date, $7::text, $8::boolean) as r',
@@ -103,6 +110,37 @@ function champsCorrection(c) {
     else if (k === 'societe_id') sortie.societe_id = uuid(v);
     else if (k === 'moyen') sortie.moyen = moyenOuNull(v);
     else if (k === 'avoir' || k === 'urgent' || k === 'a_confirmer') sortie[k] = booleen(v);
+    else non();
+  }
+  return sortie;
+}
+
+
+/** Les champs d'une société (écran « Sociétés ») : seulement ceux que la base accepte ; `fournisseur_id` null = délier. */
+function champsSociete(c) {
+  if (!objet(c) || Object.keys(c).length === 0) return non();
+  const sortie = {};
+  for (const [k, v] of Object.entries(c)) {
+    if (k === 'nom') sortie.nom = texte(v, 200);
+    else if (k === 'sens') sortie.sens = dans(['client', 'fournisseur'], v);
+    else if (k === 'famille') sortie.famille = dans(FAMILLES_PERMISES, v);
+    else if (k === 'salaires') sortie.salaires = booleen(v);
+    else if (k === 'fournisseur_id') sortie.fournisseur_id = uuidOuNull(v);
+    else non();
+  }
+  return sortie;
+}
+
+/** Les champs d'une dépense qui revient : montant en centimes ; `moyen` null = pas précisé. */
+function champsRepetition(c) {
+  if (!objet(c) || Object.keys(c).length === 0) return non();
+  const sortie = {};
+  for (const [k, v] of Object.entries(c)) {
+    if (k === 'montant') sortie.montant = nombreDeCentimes(centimesPositifs(v));
+    else if (k === 'jour') sortie.jour = Number.isInteger(v) && v >= 1 && v <= 31 ? v : non();
+    else if (k === 'moyen') sortie.moyen = moyenOuNull(v);
+    else if (k === 'periodicite') sortie.periodicite = dans(PERIODICITES_PERMISES, v);
+    else if (k === 'avoir') sortie.avoir = booleen(v);
     else non();
   }
   return sortie;
@@ -178,6 +216,53 @@ export const ECRITURES = Object.freeze({
     valider: (d) => ({ id: uuid(d.historique_id) }),
     executer: (cx, p) => appeler(cx, SQL.defaire, [p.id]),
   },
+  // ————— PR 5 : l'écran « Sociétés » et les dépenses qui reviennent —————
+  tresorerie_creer_societe: {
+    cles: ['nom', 'sens', 'famille', 'salaires', 'fournisseur_id'],
+    valider: (d) => ({ nom: texte(d.nom, 200), sens: dans(['client', 'fournisseur'], d.sens), famille: d.famille === undefined ? 'normal' : dans(FAMILLES_PERMISES, d.famille), salaires: booleenOuDefaut(d.salaires, false), fournisseurId: uuidOuNull(d.fournisseur_id) }),
+    executer: (cx, p) => appeler(cx, SQL.creerSocieteAvecLien, [p.nom, p.sens, p.famille, p.salaires, p.fournisseurId]),
+  },
+  tresorerie_modifier_societe: {
+    cles: ['societe_id', 'champs'],
+    valider: (d) => ({ id: uuid(d.societe_id), champs: champsSociete(d.champs) }),
+    executer: (cx, p) => appeler(cx, SQL.modifierSociete, [p.id, JSON.stringify(p.champs)]),
+  },
+  tresorerie_fusionner_societes: {
+    cles: ['garder_id', 'absorber_id'],
+    valider: (d) => {
+      const garder = uuid(d.garder_id);
+      const absorber = uuid(d.absorber_id);
+      if (garder === absorber) non();
+      return { garder, absorber };
+    },
+    executer: (cx, p) => appeler(cx, SQL.fusionnerSocietes, [p.garder, p.absorber]),
+  },
+  // Une dépense qui revient créée depuis l'écran : la fiche, puis AUSSITÔT ses lignes à venir (mois en cours et deux suivants), dans la même transaction.
+  tresorerie_creer_repetition: {
+    cles: ['societe_id', 'periodicite', 'jour', 'montant', 'moyen', 'avoir'],
+    valider: (d) => ({ societeId: uuid(d.societe_id), periodicite: dans(PERIODICITES_PERMISES, d.periodicite), jour: Number.isInteger(d.jour) && d.jour >= 1 && d.jour <= 31 ? d.jour : non(),
+      montant: centimesPositifs(d.montant), moyen: moyenOuNull(d.moyen), avoir: booleenOuDefaut(d.avoir, false) }),
+    executer: async (cx, p) => {
+      const r = await appeler(cx, SQL.creerRepetition, [p.societeId, p.periodicite, p.jour, centimesEnTexte(p.montant), p.moyen, p.avoir]);
+      const g = await appeler(cx, SQL.genererMaintenant, [r.id]);
+      return { id: r.id, creees: g.creees ?? 0, avertissements: [...r.avertissements, ...g.avertissements] };
+    },
+  },
+  tresorerie_modifier_repetition: {
+    cles: ['repetition_id', 'champs'],
+    valider: (d) => ({ id: uuid(d.repetition_id), champs: champsRepetition(d.champs) }),
+    executer: async (cx, p) => {
+      const r = await appeler(cx, SQL.modifierRepetition, [p.id, JSON.stringify(p.champs)]);
+      const g = await appeler(cx, SQL.genererMaintenant, [p.id]);
+      return { id: r.id, creees: g.creees ?? 0, avertissements: [...r.avertissements, ...g.avertissements] };
+    },
+  },
+  tresorerie_arreter_repetition: {
+    cles: ['repetition_id'],
+    valider: (d) => ({ id: uuid(d.repetition_id) }),
+    executer: (cx, p) => appeler(cx, SQL.arreterRepetition, [p.id]),
+  },
+
   // « + Facture » : société existante (`societe_id`) OU nouvelle (`societe`: { nom, sens }), famille et marque Salaires, la pièce, et si besoin la dépense qui revient. UNE transaction : tout ou rien.
   tresorerie_ajouter_ligne: {
     cles: ['societe_id', 'societe', 'famille', 'salaires', 'numero', 'date_piece', 'montant', 'avoir', 'date_echeance', 'moyen', 'urgent', 'repetition'],
@@ -214,11 +299,14 @@ export const ECRITURES = Object.freeze({
       }
       const l = await appeler(cx, SQL.ajouterLigne, [societeId, p.numero, p.datePiece, centimesEnTexte(p.montant), p.avoir, p.dateEcheance, p.moyen, p.urgent]);
       avertissements.push(...l.avertissements);
+      let creees = 0;
       if (p.repetition) {
-        const jour = Number(p.dateEcheance.slice(8, 10));
-        avertissements.push(...(await appeler(cx, SQL.creerRepetition, [societeId, p.repetition, jour, centimesEnTexte(p.montant), p.moyen, p.avoir])).avertissements);
+        // La ligne est déjà saisie : la dépense qui revient en part (jour, montant, moyen et avoir pris sur la ligne) et ses lignes à venir se créent aussitôt, sans doublon de la première.
+        const r = await appeler(cx, SQL.creerRepetitionDepuisLigne, [l.id, p.repetition]);
+        avertissements.push(...r.avertissements);
+        creees = r.creees ?? 0;
       }
-      return { id: l.id, echeance_id: l.echeance_id ?? null, societe_id: societeId, avertissements };
+      return { id: l.id, echeance_id: l.echeance_id ?? null, societe_id: societeId, creees, avertissements };
     },
   },
 });
