@@ -5,7 +5,7 @@ import { creerZip } from '../../os/zip.js';
 
 const euros = (c) => (Number.isInteger(c) ? c / 100 : null);
 const t_ = (n) => (n === null || n === undefined ? '' : String(n));   // un entier qui n'est pas un montant (année, mois, compte) s'écrit tel quel : jamais « 2026,00 »
-const dateHeure = (iso) => (iso ? String(iso).replace('T', ' ').replace(/\.\d+Z?$/, '').replace(/Z$/, '') : '');
+const dateHeure = (iso) => (iso ? String(iso).trim().replace('T', ' ').replace(/(\.\d+)?(Z|[+-]\d\d(:?\d\d)?)?$/, '') : '');
 const GENRES = Object.freeze({ saisie: 'saisie à la main', correction: 'correction à la main', retour_valeur_lue: 'valeur lue remise', fichier_client: 'changement dans le fichier du client', retour_ancien: 'ancien chiffre remis', doublon_tranche: 'doublon tranché' });
 const ORIGINES = Object.freeze({ document: 'document', main: 'à la main', fichier_client: 'fichier du client', vide: 'vide' });
 const REPONSES = Object.freeze({ c_est_bon: 'C’est bon', revenir: 'Revenir à l’ancien' });
@@ -45,7 +45,8 @@ export const octetsDeBase64 = (contenu) => Uint8Array.from(atob(contenu), (c) =>
 /** Fabrique le zip : { nom, octets } ou null s'il n'y a rien à exporter. `donnees` se remplace dans les tests. */
 export async function fabriquerExport({ donnees, jour }) {
   const t = await donnees.exporter();
-  const f = await donnees.telecharger();
+  let f = null;
+  try { f = await donnees.telecharger(); } catch { f = null; }   // le fichier Excel manque ou ne se lit pas : le zip part quand même, avec les CSV seuls
   const fichier = f?.contenu ? f : null;
   if (exportVide(t, fichier)) return null;
   const fichiers = fichiersCsvExport(t);

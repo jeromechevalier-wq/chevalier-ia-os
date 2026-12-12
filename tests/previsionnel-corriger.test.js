@@ -11,6 +11,8 @@ import { creerDonnees } from '../js/modules/previsionnel/donnees.js';
 import {
   lireMontantSaisi, montantSaisie, sourceValeurLue, titreMoisValide, phraseChangement, rangeesCorrections, rangeesHistorique, avertissementsValidation, parOuLibelle, mentionChangement, messageGeste, nomCase, TEXTES, compterASaisir,
 } from '../js/modules/previsionnel/logique.js';
+import { dateServeur } from '../js/modules/previsionnel/logique.js';
+import { jourMois, jourMoisHeure } from '../js/modules/previsionnel/logique.js';
 import { fichiersCsvExport, fabriquerExport, exportVide, nomZipExport } from '../js/modules/previsionnel/export-logique.js';
 import { morceauxValeurLue } from '../js/modules/achatscommun/crayon.js';
 
@@ -75,6 +77,20 @@ describe('7.1 saisie au crayon', () => {
   });
 });
 
+describe('7.7 dates de la base', () => {
+  test('7.7 dates : le format réel de la base (« 2026-12-12 10:11:12.123456+00 ») se lit, dans l\'écran et dans le CSV', () => {
+    const d = dateServeur('2026-12-12 10:11:12.123456+00');
+    assert.equal(Number.isNaN(d.getTime()), false);
+    assert.equal(d.toISOString(), '2026-12-12T10:11:12.123Z');
+    assert.equal(jourMois('2026-12-12 10:11:12.123456+00'), '12/12');
+    assert.equal(jourMoisHeure('2026-12-12 10:11:12.123456+00').slice(0, 5), '12/12');
+    assert.notEqual(jourMois('2026-12-12 10:11:12.123456+00'), '');
+    const csv = fichiersCsvExport({ lignes: [{ id: 'l', libelle: 'Produit 1' }], rubriques: [], cases: [], changements: [{ id: 'c1', ligne_id: 'l', mois: 3, ancienne: 100, nouvelle: 200, genre: 'correction', origine: 'main', cree_le: '2026-12-12 10:11:12.123456+00', cree_par: 'a@x.test', par_ou: 'ecran' }], confirmations: [], mois: [] })[1].contenu;
+    assert.ok(csv.includes('2026-12-12 10:11:12'), 'la date du CSV est lisible');
+    assert.doesNotMatch(csv, /\+00/);
+  });
+});
+
 describe('7.2 case corrigée', () => {
   test('7.2 corrigée : le montant corrigé s\'affiche SANS aucune marque dans la réponse, les totaux calculés suivent', async () => {
     const { donnees } = await monter();
@@ -104,6 +120,7 @@ describe('7.3 liste des corrections', () => {
     const rangs = rangeesCorrections(e);
     assert.equal(rangs.length, 2);
     assert.equal(rangs[0].cas, `${b.libelle} · février`);
+    assert.equal(e.corrections[0].libelle, b.libelle, 'le serveur rend aussi le libellé de la ligne');
     assert.equal(rangs[0].nouvelle, 222200);
     assert.equal(rangs[0].qui, 'a@x.test');
     assert.equal(rangs[0].parOu, 'écran');

@@ -32,7 +32,7 @@ export async function exporterPrevisionnel({ verifier = () => verifierAcces(), d
 export function reglagesExportPrevisionnel(page) {
   page.append(h('section', { class: 'carte-section', id: 'reglages-export-previsionnel' },
     h('h2', {}, icone('download', { taille: 18 }), 'Sauvegarde'),
-    h('p', { class: 'aide' }, 'Télécharge toutes les données du prévisionnel dans un fichier zip : les montants de chaque mois et de chaque ligne, toutes les corrections, les réponses au récapitulatif (en CSV), et le dernier fichier Excel rempli. Rien n’est écrit.'),
+    h('p', { class: 'aide' }, 'Télécharge toutes les données du prévisionnel dans un fichier zip : les montants de chaque mois et de chaque ligne, toutes les corrections, les réponses au récapitulatif (en CSV), et le dernier fichier Excel rempli. Les valeurs ne contiennent que les cases connues de la base (celles du fichier déjà lu). Rien n’est écrit.'),
     h('div', { class: 'ligne-boutons' },
       h('button', { type: 'button', class: 'bouton bouton-secondaire', dataset: { action: 'exporter-previsionnel' }, onclick: () => exporterPrevisionnel() }, icone('download', { taille: 16 }), 'Exporter mes données'))));
 }

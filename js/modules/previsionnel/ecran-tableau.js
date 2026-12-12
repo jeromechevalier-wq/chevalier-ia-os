@@ -15,7 +15,7 @@ import { enregistrerOctets, TYPE_XLSX } from './telecharger.js';
 import { octetsDeBase64 } from './export-logique.js';
 import {
   TEXTES, adresse, compterASaisir, construireRangees, estASaisir, largeursEnPourcent, messageAncienFichier, messageErreur, messageGeste, phraseCasesNonEcrites, montantCase, nomMois, phraseCaseRetouchee, styleDeCase, texteDonneesIA, titreMois, titreRecapitulatif, montantEuros,
-  avertissementsValidation, jourMois, lireMontantSaisi, montantSaisie, nomCase, phraseChangement, titreMoisValide,
+  avertissementsValidation, dateServeur, jourMois, lireMontantSaisi, montantSaisie, nomCase, phraseChangement, titreMoisValide,
 } from './logique.js';
 
 /** Pose des propriétés CSS (venues du fichier) sur un élément. */
@@ -57,7 +57,8 @@ export function rendreTableau(conteneur, { donnees, verifier = verifierAcces }) 
     const me = reponse.mois_etat ?? {};
     const valide = me.etat === 'valide';
     const derniere = reponse.corrections?.[0]?.quand;
-    const quand = me.modifie_apres_validation && derniere ? jourMois(derniere) : '';
+    const apresValidation = derniere && me.valide_le && dateServeur(derniere) > dateServeur(me.valide_le);   // la date n'est dite que si la dernière correction est bien postérieure à la validation
+    const quand = me.modifie_apres_validation && apresValidation ? jourMois(derniere) : '';
     // Mois validé : « ✓ Validé le 05/04 » ; modifié depuis : « ⚠ Modifié après validation le 10/12 · fichier à télécharger à nouveau » (jamais la couleur seule : mot et symbole).
     const etatMois = valide
       ? (me.modifie_apres_validation
@@ -100,6 +101,7 @@ export function rendreTableau(conteneur, { donnees, verifier = verifierAcces }) 
     // PR 7 : un crayon sur chaque case du mois choisi qui a une ligne suivie en base (une ligne calculée ne se corrige pas : elle se recalcule).
     const peut = choisi && !l.calculee && !!l.ligne_id;
     if (peut && edition?.ligneId === l.ligne_id && edition.mois === m) {
+      td.removeAttribute('style');   // la case en saisie n'a plus l'habillage du fichier (fond, police) : le champ se lit partout
       remplirSaisie(td, { libelle: l.libelle, mois: m, c, edition, enregistrer: () => enregistrer(l, c), annuler: fermerSaisie, remettre: () => revenir(l, c), historique: () => ouvrirHistorique(l, m, c) });
       return td;
     }
@@ -234,6 +236,7 @@ export function rendreTableau(conteneur, { donnees, verifier = verifierAcces }) 
     if (lu.erreur) { ed.erreur = lu.erreur; dessiner(); return; }   // une erreur de format : rien n'est écrit, la saisie reste ouverte avec sa phrase
     const nouveau = lu.vide ? null : lu.centimes;
     if (nouveau === ed.initial) { fermerSaisie(); return; }
+    if (nouveau !== null && nouveau === c?.valeur_lue && c.valeur !== c.valeur_lue) { fermerSaisie(); return revenir(l, c); }   // le montant saisi est la valeur lue : c'est un retour à la valeur lue, pas une correction
     ed.occupe = true; ed.erreur = ''; dessiner();
     let r;
     try { r = await donnees.changerMontant({ ligneId: ed.ligneId, mois: ed.mois, montant: nouveau, ancienneVue: ed.initial, confirme }); } catch (e) {
@@ -251,7 +254,12 @@ export function rendreTableau(conteneur, { donnees, verifier = verifierAcces }) 
       return;
     }
     edition = null;
+    avertirEcriture(r);
     await lire(true);
+  }
+  function avertirEcriture(r) {
+    if (r?.avertissements?.includes('valeur_changee_entre_temps')) toast('Cette case avait changé entre-temps : ton montant l’a remplacée.');
+    if (r?.avertissements?.includes('ligne_calculee')) toast('Cette ligne est un total calculé : son montant sera recalculé.');
   }
 
   /** Remettre la valeur lue : un changement de plus (rien ne s'efface). Mois validé : le même avertissement. */
@@ -259,16 +267,16 @@ export function rendreTableau(conteneur, { donnees, verifier = verifierAcces }) 
     if (occupe) return;
     const lue = Number.isInteger(c?.valeur_lue) ? c.valeur_lue : null;
     if (lue === null) return;
-    occupe = true; dessiner();
+    occupe = true; if (edition) edition.occupe = true; dessiner();
     let r;
     try { r = await donnees.revenirValeurLue({ ligneId: l.ligne_id, mois: reponse.mois, confirme }); } catch (e) {
-      occupe = false;
+      occupe = false; if (edition) edition.occupe = false;
       if (!vivant) return;
       if (edition) edition.erreur = messageGeste(e); else toast(messageGeste(e), { type: 'erreur' });
       dessiner();
       return;
     }
-    occupe = false;
+    occupe = false; if (edition) edition.occupe = false;
     if (!vivant) return;
     if (r?.confirmation_requise) {
       dessiner();
@@ -292,7 +300,7 @@ export function rendreTableau(conteneur, { donnees, verifier = verifierAcces }) 
   // ————— Valider, rouvrir (PR 7) : on avertit, on ne bloque jamais —————
   async function valider() {
     if (occupe || !reponse || reponse.aucun_fichier) return;
-    const avert = avertissementsValidation({ aSaisir: compterASaisir(reponse), questions: reponse.questions?.length ?? 0 });
+    const avert = avertissementsValidation({ aSaisir: compterASaisir(reponse), questions: (reponse.questions ?? []).filter((q) => q.mois === reponse.mois).length });
     if (avert.length && !(await confirmer(`Valider ${titreMois(reponse.annee, reponse.mois)} ?`, avert.join(' '), { libelleOk: TEXTES.validerQuandMeme }))) return;
     occupe = true; dessiner();
     let r;

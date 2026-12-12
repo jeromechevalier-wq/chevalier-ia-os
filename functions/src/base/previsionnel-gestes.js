@@ -423,7 +423,7 @@ export async function lireEtat(cx, env, { annee, mois }) {
     questions: questions.filter((q) => q.etat === 'ouverte').map((q) => ({ id: q.id, genre: q.genre, type: q.objet.startsWith('rapp:') ? q.objet.split(':')[1] : q.objet.startsWith('cpt:') ? 'compte' : 'case', objet: q.objet.startsWith('cpt:') ? q.objet.slice(4) : null, texte: q.texte, ligne_id: q.ligne_id, mois: q.mois })),
     documents: documents.filter((d) => d.periode === premierDuMois(an, m)).map((d) => ({ id: d.id, genre: d.genre, nom: d.nom, etat: d.etat, depose_le: d.cree_le, retire_le: d.retire_le })),
     // Les corrections du mois (PR 7) : tout changement de montant du mois, le plus récent d'abord, en centimes ; « qui » et « quand » viennent de la base.
-    corrections: corrections.map((r) => ({ id: r.id, ligne_id: r.ligne_id, mois: r.mois, ancienne: centimes(r.ancienne), nouvelle: centimes(r.nouvelle), genre: r.genre, origine: r.origine, quand: r.cree_le, qui: r.cree_par, par_ou: r.par_ou })),
+    corrections: corrections.map((r) => ({ id: r.id, ligne_id: r.ligne_id, libelle: r.libelle ?? null, mois: r.mois, ancienne: centimes(r.ancienne), nouvelle: centimes(r.nouvelle), genre: r.genre, origine: r.origine, quand: r.cree_le, qui: r.cree_par, par_ou: r.par_ou })),
     recapitulatif: { cases_retouchees_en_attente: recap.length, cases: recap.map((r) => ({ changement_id: r.changement_id, ligne_id: r.ligne_id, mois: r.mois, ancienne: centimes(r.ancienne), nouvelle: centimes(r.nouvelle) })) },
     avertissements: rempli.refusees.length ? ['cases_non_ecrites'] : [],
   };

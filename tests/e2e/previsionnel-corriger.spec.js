@@ -145,20 +145,20 @@ test('7.4 historique de case : le clic sur le chiffre ouvre l\'historique, « Re
   await expect(hist.locator('table[data-role="historique-case"] tbody tr')).toHaveCount(1);
   await capturer(page, '7.4-historique');
   await hist.locator('[data-action="remettre-valeur-lue"]').click();
-  await expect.poll(async () => sansEspaces(await cellule.innerText())).toContain(lu.replace(/[^\d,.-]/g, '').slice(0, 4));
+  await expect.poll(async () => sansEspaces(await cellule.innerText())).toBe(lu);   // le montant ENTIER de la valeur lue est revenu
   expect((await appels(page, 'previsionnel_revenir_valeur_lue')).length).toBe(1);
 });
 
 test('7.5 valider : « Valider le mois » puis « Rouvrir le mois » ; un mois avec des cases à saisir avertit sans bloquer', async ({ page }) => {
-  await ouvrir(page, { mois: 'Mars', avecBalance: false });
+  await ouvrir(page, { mois: 'Mai', avecBalance: false });
   await expect(tout(page).locator('[data-role="etat"]')).toHaveAttribute('data-mois-etat', 'ouvert');
+  await expect(tout(page).locator('td[data-etat="a-saisir"]').first()).toBeVisible();   // mai a des cases à saisir
   await capturer(page, '7.5-ouvert');
   await tout(page).locator('[data-action="valider-mois"]').click();
   const alerte = page.getByRole('dialog');
-  if (await alerte.isVisible()) {
-    await expect(alerte).toContainText(/encore à saisir|sans réponse/);
-    await alerte.getByRole('button', { name: /Valider quand même/ }).click();
-  }
+  await expect(alerte).toContainText(/encore à saisir/);
+  await capturer(page, '7.5-avertissement');
+  await alerte.getByRole('button', { name: /Valider quand même/ }).click();
   await expect(tout(page).locator('[data-role="etat"]')).toHaveAttribute('data-mois-etat', 'valide');
   await expect(tout(page).locator('[data-action="rouvrir-mois"]')).toBeVisible();
   await capturer(page, '7.5-valide');

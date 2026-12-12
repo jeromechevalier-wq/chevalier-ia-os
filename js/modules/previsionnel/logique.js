@@ -232,12 +232,18 @@ export const titreMoisValide = (annee, mois) => `${titreMois(annee, mois)} est d
 export const phraseChangement = (libelle, avant, apres) => `${libelle || 'Ligne'} : ${montantEuros(avant)} → ${montantEuros(apres)}`;
 
 /** « 05/04 » (jour et mois) et « 31/10 14:32 » (jour, mois, heure) d'une date ISO du serveur ; vide si la date est illisible. */
+/** Une date du serveur en objet Date. La base écrit « 2026-12-12 10:11:12.123456+00 » (espace, fuseau sans minutes) : on la remet au format ISO avant de la lire. */
+export function dateServeur(iso) {
+  if (iso instanceof Date) return iso;
+  const s = String(iso ?? '').trim().replace(' ', 'T').replace(/([+-]\d\d)$/, '$1:00');
+  return new Date(s);
+}
 export function jourMois(iso) {
-  const d = new Date(iso);
+  const d = dateServeur(iso);
   return Number.isNaN(d.getTime()) ? '' : d.toLocaleDateString('fr-FR', { day: '2-digit', month: '2-digit' });
 }
 export function jourMoisHeure(iso) {
-  const d = new Date(iso);
+  const d = dateServeur(iso);
   return Number.isNaN(d.getTime()) ? '' : `${jourMois(iso)} ${d.toLocaleTimeString('fr-FR', { hour: '2-digit', minute: '2-digit' })}`;
 }
 
@@ -256,7 +262,7 @@ export function rangeesCorrections(rep) {
   return (rep.corrections ?? []).map((c) => {
     const l = parId.get(c.ligne_id);
     const k = l?.cases?.[c.mois];
-    return { id: c.id, quand: jourMoisHeure(c.quand), qui: c.qui || '', cas: nomCase(l?.libelle, c.mois), lue: k?.valeur_lue ?? null, source: sourceValeurLue(k?.valeur_lue_genre), nouvelle: c.nouvelle, mention: mentionChangement(c), parOu: parOuLibelle(c) };
+    return { id: c.id, quand: jourMoisHeure(c.quand), qui: c.qui || '', cas: nomCase(l?.libelle ?? c.libelle, c.mois), lue: k?.valeur_lue ?? null, source: sourceValeurLue(k?.valeur_lue_genre), nouvelle: c.nouvelle, mention: mentionChangement(c), parOu: parOuLibelle(c) };
   });
 }
 /** Les rangées de l'historique d'UNE case (le plus récent d'abord) : avant, après, par où. */

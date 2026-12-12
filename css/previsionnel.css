@@ -75,3 +75,7 @@
 .previsionnel-corrections > summary { cursor: pointer; font-size: var(--fs-section); font-weight: var(--poids-moyen); }
 .previsionnel-corrections[open] > summary { margin-bottom: var(--esp-3); }
 .previsionnel-pastille { display: inline-flex; align-items: center; gap: var(--esp-1); padding: 1px var(--esp-4); border: 1px solid var(--bordure-forte); border-radius: 999px; background: var(--panneau2); color: var(--texte); font-size: var(--fs-petit); }
+
+/* L'historique d'une case s'ouvre DANS la feuille : il ne reprend ni l'en-tête collé blanc ni les traits de la feuille (lisible en clair et en sombre). */
+.previsionnel-feuille .previsionnel-popover thead th { position: static; background: transparent; z-index: auto; }
+.previsionnel-feuille .previsionnel-popover th, .previsionnel-feuille .previsionnel-popover td { border: 0; border-bottom: 1px solid var(--bordure); }

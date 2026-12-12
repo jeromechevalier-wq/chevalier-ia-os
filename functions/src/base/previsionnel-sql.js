@@ -30,7 +30,7 @@ export const SQL = Object.freeze({
     + 'where archive_le is null and annee_debut <= $1::int order by cree_le, id',
   changements_case: 'select id::text as id, ancienne::text as ancienne, nouvelle::text as nouvelle, genre, origine, cree_le::text as cree_le, cree_par, par_ou, document_id::text as document_id, fichier_id::text as fichier_id '
     + 'from public.previsionnel_changements where ligne_id = $1::uuid and mois = $2::int order by ordre desc limit 500',
-  changements_mois: 'select c.id::text as id, c.ligne_id::text as ligne_id, c.mois::int as mois, c.ancienne::text as ancienne, c.nouvelle::text as nouvelle, c.genre, c.origine, c.cree_le::text as cree_le, c.cree_par, c.par_ou, c.document_id::text as document_id '
+  changements_mois: 'select c.id::text as id, c.ligne_id::text as ligne_id, l.libelle, c.mois::int as mois, c.ancienne::text as ancienne, c.nouvelle::text as nouvelle, c.genre, c.origine, c.cree_le::text as cree_le, c.cree_par, c.par_ou, c.document_id::text as document_id '
     + 'from public.previsionnel_changements c join public.previsionnel_lignes l on l.espace_id = c.espace_id and l.id = c.ligne_id '
     + 'where l.annee = $1::int and c.mois = $2::int order by c.ordre desc limit 500',
   recapitulatif: 'select c.id::text as changement_id, c.ligne_id::text as ligne_id, c.mois::int as mois, c.ancienne::text as ancienne, c.nouvelle::text as nouvelle '

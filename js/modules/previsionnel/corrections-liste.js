@@ -16,7 +16,7 @@ export function cadreCorrections(rep, { ouvert, surBascule }) {
         h('td', {}, montant(r.lue, TEXTES.sansSource, 'Valeur lue')),
         h('td', {}, montant(r.nouvelle, 'Case vidée par ce changement.', 'Corrigé en'), r.mention ? h('small', { class: 'aide' }, ` (${r.mention})`) : null),
         h('td', {}, r.parOu)))));
-  const bloc = h('details', { class: 'carte-section previsionnel-corrections', dataset: { role: 'corrections' }, ontoggle: (e) => surBascule(e.target.open) }, h('summary', {}, `Corrections (${rangs.length})`), corps);
+  const bloc = h('details', { class: 'carte-section previsionnel-corrections', dataset: { role: 'corrections' }, ontoggle: (e) => surBascule(e.target.open) }, h('summary', {}, `Corrections (${rangs.length >= 500 ? '500+' : rangs.length})`), corps);
   bloc.open = ouvert;
   return bloc;
 }
