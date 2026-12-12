@@ -19,7 +19,7 @@ import { lirePublic, lireEcran, crmOuvert, definirModeCrm, viderComptesMaison, M
 import { retenirPublic } from './identite-maison.js';
 import { toast } from './ui.js';
 import {
-  retenirMoyens, moyensDeConnexion, avisLienDejaConnecte, messageErreurEnvoi, erreurFinDeLien, decisionMicrosoft, adresseRetourLien, adresseDeLien, espaceDuLien, adresseSansLien,
+  retenirMoyens, moyensDeConnexion, avisLienDejaConnecte, messageErreurEnvoi, erreurFinDeLien, decisionMicrosoft, estRefusDeCreation, messageRefusDeCreation, adresseRetourLien, adresseDeLien, espaceDuLien, adresseSansLien,
   CLE_LIEN, MESSAGE_LIEN_ENVOYE, MESSAGE_AUTRE_MOYEN,
 } from './connexion-logique.js';
 
@@ -151,6 +151,7 @@ export async function connecterMicrosoft() {
     return '';
   } catch (e) {
     console.warn('Connexion Microsoft impossible', e?.code);
+    if (estRefusDeCreation(e)) return messageRefusDeCreation(moyensDeConnexion()); // le verrou « avant création » a refusé (adresse non prouvée) : même orientation que la déconnexion plus bas
     return e?.code === 'auth/account-exists-with-different-credential' ? MESSAGE_AUTRE_MOYEN : 'La connexion a échoué. Réessayez.';
   }
 }
@@ -231,7 +232,7 @@ export function surveillerCompte(rappel, { client = null } = {}) {
   try { redirectionEnCours = sessionStorage.getItem(CLE_REDIRECTION) === '1'; sessionStorage.removeItem(CLE_REDIRECTION); } catch { /* stockage indisponible */ }
   if (redirectionEnCours) {
     getRedirectResult(auth).catch((e) => {
-      if (e?.code && e.code !== 'auth/no-auth-event') rappel({ etat: 'erreur', message: e.code === 'auth/account-exists-with-different-credential' ? MESSAGE_AUTRE_MOYEN : 'La connexion a échoué, réessaie.' });
+      if (e?.code && e.code !== 'auth/no-auth-event') rappel({ etat: 'erreur', message: estRefusDeCreation(e) ? messageRefusDeCreation(moyensDeConnexion()) : e.code === 'auth/account-exists-with-different-credential' ? MESSAGE_AUTRE_MOYEN : 'La connexion a échoué, réessaie.' });
     });
   }
   return onAuthStateChanged(auth, async (user) => {

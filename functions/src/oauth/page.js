@@ -11,6 +11,8 @@ import { autreMoyenAllume } from '../../partage/connexion-moyens.js';
 const FIREBASE = 'https://www.gstatic.com/firebasejs/12.19.0';
 /** La phrase d'aide du lien par e-mail ; elle ne cite Microsoft que si son bouton est là. */
 export const aideLienEmail = (microsoft) => `Pas de compte Google${microsoft ? ' ou Microsoft' : ''} ? Connecte-toi d’abord à l’application dans ce navigateur avec le lien reçu par e-mail, puis relance la connexion depuis ton assistant.`;
+/** Début du message de refus du verrou « avant création » (outils/verrou-creation-compte/regle.js ; même texte que js/os/connexion-logique.js, un test le verrouille). */
+export const DEBUT_REFUS_VERROU = 'Ce compte ne peut pas';
 const AUTRE_MOYEN = 'Cette adresse a déjà un accès par un autre moyen de connexion. Utilise le même moyen que la première fois.';
 /** Adresse réservée de Firebase Hosting qui donne la configuration web du projet du site. */
 export const ADRESSE_CONFIG_HEBERGEMENT = '/__/firebase/init.json';
@@ -146,7 +148,7 @@ async function envoyer(decision) {
   for (const id of ['autoriser', 'refuser', 'changer']) $(id).disabled = false;
 }
 
-const echec = (e) => dire(${neutre ? `e && e.code === 'auth/account-exists-with-different-credential' ? ${jsonSur(AUTRE_MOYEN)} : ` : ''}${jsonSur(echecConnexion)});
+const echec = (e) => dire(${microsoft ? `e && e.code === 'auth/internal-error' && String(e.message || '').includes(${jsonSur(DEBUT_REFUS_VERROU)}) ? ${jsonSur(refusMicrosoft)} : ` : ''}${neutre ? `e && e.code === 'auth/account-exists-with-different-credential' ? ${jsonSur(AUTRE_MOYEN)} : ` : ''}${jsonSur(echecConnexion)});
 async function connecter(choisi) {
   dire('');
   try {
