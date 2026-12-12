@@ -9,7 +9,8 @@ import { rapprocher, appliquerReponses, normaliser, repondre as repondreRapproch
 import { lireBalance, calculerMois, ranger, MOTIF_PRECEDENTE_ABSENTE } from '../previsionnel/balance.js';
 import { SQL } from './previsionnel-sql.js';
 import { refus } from './previsionnel-erreurs.js';
-import { lireBulletinPdf, creerContexteBulletins, MESSAGE_LECTURE_IMPOSSIBLE, MESSAGE_LECTURE_NON_REGLEE } from './previsionnel-bulletins.js';
+import { lireIdentite, lireMontants, lireParLeCode, creerContexteBulletins, MESSAGE_LECTURE_IMPOSSIBLE, MESSAGE_LECTURE_NON_REGLEE, MESSAGE_LECTURE_IA_IMPOSSIBLE, MESSAGE_PLUSIEURS_BULLETINS } from './previsionnel-bulletins.js';
+import { matriculeDeBase } from '../previsionnel/bulletin.js';
 
 export const TAILLE_MAX = 10 * 1024 * 1024;
 export const MOTIFS = Object.freeze({
@@ -201,7 +202,7 @@ export async function synchroniser(cx, annee, classeur, rap, connuBrut, base, qu
 
 /** PR 9 : au premier fichier d'une année, les correspondances « compte → ligne » de l'année d'avant sont recopiées vers la ligne de même rubrique, même libellé et même compte (jamais en cas d'ambiguïté, jamais vers une ligne qui ne l'est plus). Idempotent. */
 async function reporterCorrespondances(cx, annee) {
-  const avant = (await lire(cx, 'correspondances', [annee - 1])).filter((c) => c.genre === 'compte');
+  const avant = (await lire(cx, 'correspondances', [annee - 1])).filter((c) => c.genre === 'compte' || c.genre === 'matricule');   // PR 10 : le matricule d'un salarié (clé simple et « .charges ») suit aussi
   if (!avant.length) return;
   const cle = (rubriques, l) => `${normaliser(rubriques.get(l.rubrique_id) ?? '')}|${normaliser(l.libelle)}|${String(l.compte ?? '').replace(/\s+/g, '')}`;
   const titres = async (a) => new Map((await lire(cx, 'rubriques', [a])).map((r) => [r.id, r.titre]));
@@ -210,14 +211,14 @@ async function reporterCorrespondances(cx, annee) {
   const lignesN = (await lire(cx, 'lignes', [annee])).filter((l) => l.annee === annee && l.etat === 'active' && !l.calculee);
   const parCle = new Map(); const doubles = new Set();
   for (const l of lignesN) { const k = cle(tN, l); if (parCle.has(k)) doubles.add(k); parCle.set(k, l.id); }
-  const dejaLa = new Set((await lire(cx, 'correspondances', [annee])).filter((c) => c.genre === 'compte' && c.annee_debut === annee).map((c) => c.cle));
-  const derniere = new Map(avant.map((c) => [c.cle, c]));   // la plus récente de chaque compte
-  for (const [compte, c] of derniere) {
+  const dejaLa = new Set((await lire(cx, 'correspondances', [annee])).filter((c) => c.annee_debut === annee).map((c) => `${c.genre}|${c.cle}`));
+  const derniere = new Map(avant.map((c) => [`${c.genre}|${c.cle}`, c]));   // la plus récente de chaque compte ou matricule
+  for (const [cleCorr, c] of derniere) {
     const source = lignesA.find((l) => l.id === c.ligne_id);
-    if (!source || source.etat !== 'active' || dejaLa.has(compte)) continue;
+    if (!source || source.etat !== 'active' || dejaLa.has(cleCorr)) continue;
     const k = cle(tA, source);
     if (doubles.has(k) || !parCle.has(k)) continue;
-    await appeler(cx, 'f_ajouter_correspondance', ['compte', compte, parCle.get(k), annee]);
+    await appeler(cx, 'f_ajouter_correspondance', [c.genre, c.cle, parCle.get(k), annee]);
   }
 }
 
@@ -353,6 +354,7 @@ async function garantirSoldes(cx, env, d) {
 async function activer(cx, env, d) {
   await cx.interroger(SQL.document_changer_etat, [d.id, 'actif']);
   await garantirSoldes(cx, env, d);
+  if (d.genre === 'bulletin') await relireEtAppliquerBulletin(cx, env, d);   // PR 10 : un bulletin n'écrit ses valeurs qu'une fois utilisé ; relu par le code seul (jamais d'IA ici)
 }
 
 /** Mois validés parmi ceux qu'un geste va toucher : sans `confirme`, on rend la demande de confirmation AVANT toute écriture (lignes lues verrouillées). Une balance touche aussi le mois suivant (son « mois d'avant » change). */
@@ -390,59 +392,77 @@ export async function retirerDocument(cx, env, documentId, confirme) {
 /** Le contexte de lecture par IA de la demande (créé par le service ; un contexte sans clé dans les essais où le service ne l'a pas fourni : le code seul lit). */
 const iaDe = (env) => (env.ia ??= creerContexteBulletins({ espace: env.config?.espace ?? 'espace' }));
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
-const MOTIFS_LECTURE = Object.freeze({ ia_non_regle: MESSAGE_LECTURE_NON_REGLEE });
+const MOTIFS_LECTURE = Object.freeze({ ia_non_regle: MESSAGE_LECTURE_NON_REGLEE, plusieurs: MESSAGE_PLUSIEURS_BULLETINS, garde: MESSAGE_LECTURE_IA_IMPOSSIBLE, ia_refus: MESSAGE_LECTURE_IA_IMPOSSIBLE,
+  ia_indisponible: MESSAGE_LECTURE_IA_IMPOSSIBLE, reponse_mal_formee: MESSAGE_LECTURE_IA_IMPOSSIBLE });
+const NOUVEAU_SALARIE = 'Nouveau salarié : productif ou administratif ?';
 
-/**
- * Range les montants lus sur un bulletin sur les lignes du salarié (correspondance « matricule → ligne »). Matricule inconnu : une question, rien d'écrit.
- * `b` : le résultat de lireBulletinPdf. Un montant que la lecture n'a pas donné n'est pas écrit (la case reste « – » avec son motif).
- */
-async function appliquerBulletin(cx, { annee, mois, documentId, matricule, b }) {
-  const corr = (await lire(cx, 'correspondances', [annee])).filter((c) => c.genre === 'matricule');
+/** Les lignes d'un matricule : correspondances « <matricule> » (brut) et « <matricule>.charges », la plus récente de chacune, vers une ligne active. */
+async function ciblesMatricule(cx, annee, matricule) {
+  const corr = (await lire(cx, 'correspondances', [annee])).filter((c) => c.genre === 'matricule').sort((a, b) => b.annee_debut - a.annee_debut);
   const lignes = await lire(cx, 'lignes', [annee]);
   const active = (id) => lignes.some((l) => l.id === id && l.etat === 'active' && !l.calculee);
-  const brut = corr.find((c) => c.cle === matricule && active(c.ligne_id))?.ligne_id ?? null;
-  const charges = corr.find((c) => c.cle === `${matricule}.charges` && active(c.ligne_id))?.ligne_id ?? null;
+  const de = (cle) => corr.find((c) => c.cle === cle && active(c.ligne_id))?.ligne_id ?? null;
+  return { brut: de(matricule), charges: de(`${matricule}.charges`) };
+}
+
+/**
+ * Range les montants lus sur un bulletin sur les lignes du salarié. Matricule inconnu : une question, rien d'écrit, AUCUNE lecture (donc aucun appel IA).
+ * `lire` : async () => { montants: { brut, patronal }, deLIA?, modele? } appelée seulement quand le document sera vraiment utilisé. Un montant absent n'est pas écrit (la case reste « – »).
+ */
+async function appliquerBulletin(cx, { annee, mois, documentId, matricule, lire: lireLe }) {
+  const { brut, charges } = await ciblesMatricule(cx, annee, matricule);
   if (!brut) {
     const ouvertes = new Set((await lire(cx, 'questions')).filter((q) => q.etat === 'ouverte').map((q) => q.objet));
-    if (!ouvertes.has(`mat:${matricule}`)) await appeler(cx, 'f_poser_question', ['matricule_inconnu', `mat:${matricule}`, 'Nouveau salarié : productif ou administratif ?', null, null]);
-    return { rangees: 0, motif: 'matricule_inconnu', avertissements: [] };
+    if (!ouvertes.has(`mat:${matricule}`)) await appeler(cx, 'f_poser_question', ['matricule_inconnu', `mat:${matricule}`, NOUVEAU_SALARIE, null, null]);
+    return { rangees: 0, motif: 'matricule_inconnu', lu: null, avertissements: [] };
   }
+  const b = await lireLe();
   const avertissements = []; let rangees = 0;
   for (const [ligneId, centimesLus, parIA] of [[brut, b.montants.brut, b.deLIA?.brut === true], [charges, b.montants.patronal, b.deLIA?.patronal === true]]) {
     if (!ligneId || centimesLus === null || centimesLus === undefined) continue;
-    const r = await appeler(cx, 'f_ajouter_valeur_lue', [ligneId, mois, euros(centimesLus), documentId, parIA ? 'ia' : 'code', parIA ? (b.modele ?? 'ia') : null, null, null, null, null, null, null]);
+    const r = await appeler(cx, 'f_ajouter_valeur_lue', [ligneId, mois, euros(centimesLus), documentId, parIA ? 'ia' : 'code', parIA ? String(b.modele ?? 'ia').slice(0, 100) : null, null, null, null, null, null, null]);
     avertissements.push(...(r.avertissements ?? [])); rangees += 1;
   }
-  return { rangees, motif: null, avertissements };
+  return { rangees, motif: null, lu: b, avertissements };
 }
 
-async function deposerBulletin(cx, env, { nom, octets, annee, mois, confirme, empreinte, chemin, bulletin }) {
-  const lecture = bulletin.statut === 'ok' ? bulletin.lecture : null;
+/** Un bulletin déjà rangé qui devient le document utilisé (choisi parmi des doublons, ou suivant d'un retrait) : relu PAR LE CODE SEUL, puis rangé. */
+async function relireEtAppliquerBulletin(cx, env, d) {
+  if (!d.periode || !d.matricule_lu) return { avertissements: [] };
+  const l = await lireParLeCode(await octetsDe(env, d.chemin));
+  if (l.statut !== 'ok' || !l.lecture.matricule || matriculeDeBase(l.lecture.matricule) !== d.matricule_lu) return { avertissements: [] };
+  return appliquerBulletin(cx, { annee: anneeMois(d).annee, mois: anneeMois(d).mois, documentId: d.id, matricule: d.matricule_lu, lire: async () => l });
+}
+
+async function deposerBulletin(cx, env, { nom, octets, annee, mois, confirme, empreinte, chemin, identite }) {
+  const lecture = identite.statut === 'ok' ? identite.lecture : null;
   const lu = lecture?.mois ?? null;
   const ailleurs = lu !== null && (lu.annee !== annee || lu.mois !== mois);   // le mois lu n'est pas celui du dépôt : « autre mois », gardé, jamais utilisé
-  const matricule = lecture?.matricule ?? null;
+  const matricule = lecture?.matricule ? matriculeDeBase(lecture.matricule) : null;
   const periode = premierDuMois(annee, mois);
   if (!ailleurs) { const q = await confirmationDocument(cx, annee, [mois], confirme); if (q) return q; }
   await ranger_(env, chemin, octets, 'application/pdf');
   const concurrent = matricule && !ailleurs && (await lire(cx, 'documents_annee', [annee])).some((x) => x.genre === 'bulletin' && x.etat === 'actif' && x.periode === periode && x.matricule_lu === matricule && x.empreinte !== empreinte);
   const d = await appeler(cx, 'f_ajouter_document', ['bulletin', nomDeFichier(nom), empreinte, chemin, 'application/pdf', periode, matricule, ailleurs ? 'autre_mois' : 'actif']);
-  for (const a of iaDe(env).appels) if (!a.piece) a.piece = d.document_id;   // le coût de chaque appel est rangé avec CE document
   const avertissements = [...(d.avertissements ?? [])];
   let etat = d.etat;
   if (concurrent && etat === 'actif') { await cx.interroger(SQL.document_changer_etat, [d.document_id, 'ecarte_doublon']); etat = 'ecarte_doublon'; avertissements.push('doublon_bulletin'); }
   if (ailleurs && etat === 'ecarte_doublon') { await cx.interroger(SQL.document_changer_etat, [d.document_id, 'autre_mois']); etat = 'autre_mois'; }
   const rangeePour = ailleurs ? { mois_reel: { annee: lu.annee, mois: lu.mois } } : {};
-  const sortie = { ecrit: true, document_id: d.document_id, etat, ...rangeePour };
-  if (bulletin.statut !== 'ok' || !matricule || (bulletin.montants.brut === null && bulletin.montants.patronal === null)) {
-    return { ...sortie, lecture: 'illisible', motif: MOTIFS_LECTURE[bulletin.motif] ?? MESSAGE_LECTURE_IMPOSSIBLE, avertissements: [...new Set(avertissements)] };
-  }
-  if (etat === 'autre_mois') return { ...sortie, lecture: 'gardee', avertissements: [...new Set(avertissements)] };
-  const r = await appliquerBulletin(cx, { annee, mois, documentId: d.document_id, matricule, b: bulletin });
+  const sortie = { ecrit: true, document_id: d.document_id, genre: 'bulletin', etat, ...rangeePour };
+  const illisible = (motif) => ({ ...sortie, lecture: 'illisible', motif, avertissements: [...new Set(avertissements)] });
+  if (identite.statut !== 'ok') return illisible(MOTIFS_LECTURE[identite.motif] ?? MESSAGE_LECTURE_IMPOSSIBLE);
+  if (!matricule) return illisible(MESSAGE_LECTURE_IMPOSSIBLE);
+  // Seul un document UTILISÉ (bon mois, pas un doublon) écrit des valeurs ; l'IA n'est appelée que pour lui, et seulement si le matricule est déjà relié à une ligne.
+  if (etat !== 'actif') return { ...sortie, lecture: 'gardee', avertissements: [...new Set(avertissements)] };
+  const r = await appliquerBulletin(cx, { annee, mois, documentId: d.document_id, matricule, lire: () => lireMontants(lecture, iaDe(env), d.document_id, { annee, mois }) });
   avertissements.push(...r.avertissements);
-  return { ...sortie, lecture: r.motif ? 'sans_ligne' : 'lue', cases_remplies: r.rangees, ...(r.motif ? { motif: 'Nouveau salarié : choisis sa ligne une fois, elle sera reconnue ensuite.' } : {}), avertissements: [...new Set(avertissements)] };
+  if (r.motif) return { ...sortie, lecture: 'sans_ligne', motif: 'Nouveau salarié : choisis sa ligne une fois, elle sera reconnue ensuite.', avertissements: [...new Set(avertissements)] };
+  if (r.rangees === 0) return illisible(MOTIFS_LECTURE[r.lu?.motif] ?? MESSAGE_LECTURE_IMPOSSIBLE);
+  return { ...sortie, lecture: 'lue', cases_remplies: r.rangees, avertissements: [...new Set(avertissements)] };
 }
 
-/** Réponse « matricule → lignes » : la correspondance est rangée (brut, et charges si donnée), puis les bulletins déjà déposés de ce matricule sont relus (code d'abord) et rangés. */
+/** Réponse « matricule → lignes » : la correspondance est rangée (brut, et charges si donnée), puis les bulletins déjà déposés de ce matricule sont relus (PAR LE CODE SEUL) et rangés. */
 async function repondreMatricule(cx, env, q, reponse, confirme) {
   const brutId = reponse?.ligne_brut_id, chargesId = reponse?.ligne_charges_id ?? null;
   if (typeof brutId !== 'string' || !UUID.test(brutId) || (chargesId !== null && (typeof chargesId !== 'string' || !UUID.test(chargesId) || chargesId === brutId))) throw refus(400, 'reponse_invalide');
@@ -457,18 +477,13 @@ async function repondreMatricule(cx, env, q, reponse, confirme) {
   const docs = (await lire(cx, 'documents_annee', [l.annee])).filter((d) => d.genre === 'bulletin' && d.etat === 'actif' && d.matricule_lu === matricule && d.periode);
   const conf = await confirmationDocument(cx, l.annee, docs.map((d) => anneeMois(d).mois), confirme);
   if (conf) return conf;
-  const anciennes = (await lire(cx, 'correspondances', [l.annee])).filter((c) => c.genre === 'matricule' && (c.cle === matricule || c.cle === `${matricule}.charges`));
+  const anciennes = (await lire(cx, 'correspondances', [l.annee])).filter((c) => c.genre === 'matricule' && c.annee_debut === l.annee && (c.cle === matricule || c.cle === `${matricule}.charges`));
   for (const c of anciennes) await appeler(cx, 'f_archiver_correspondance', [c.id]);
   await appeler(cx, 'f_ajouter_correspondance', ['matricule', matricule, brutId, l.annee]);
   if (chargesId) await appeler(cx, 'f_ajouter_correspondance', ['matricule', `${matricule}.charges`, chargesId, l.annee]);
   await appeler(cx, 'f_repondre_question', [q.id, 'repondue', JSON.stringify({ ligne_brut_id: brutId, ...(chargesId ? { ligne_charges_id: chargesId } : {}) })]);
   const avertissements = [];
-  for (const d of docs) {
-    const fichier = await octetsDe(env, d.chemin);
-    const b = await lireBulletinPdf(fichier, iaDe(env), d.id);
-    if (b.statut !== 'ok') continue;
-    avertissements.push(...(await appliquerBulletin(cx, { annee: l.annee, mois: anneeMois(d).mois, documentId: d.id, matricule, b })).avertissements);
-  }
+  for (const d of docs) avertissements.push(...((await relireEtAppliquerBulletin(cx, env, d)).avertissements ?? []));
   return { avertissements: [...new Set(avertissements)] };
 }
 
@@ -476,13 +491,13 @@ export async function deposerDocument(cx, env, { genre, nom, octets, annee, mois
   const type = genreDeFichier(octets);
   let balance = null;
   if (genre === 'balance' && type === 'xlsx') balance = lireBalance(octets, { nom: nomDeFichier(nom) });   // illisible : ErreurPrevisionnel (rien n'est rangé)
-  // PR 10 : un bulletin PDF est lu AVANT le verrou (le code d'abord, l'IA en repli : voir previsionnel-bulletins.js) ; le coût de chaque appel est écrit après la transaction.
-  const bulletin = genre === 'bulletin' && type === 'pdf' ? await lireBulletinPdf(octets, iaDe(env), null) : null;
+  // PR 10 : l'identité d'un bulletin PDF est lue AVANT le verrou, par le code (voir previsionnel-bulletins.js) ; le coût d'un éventuel appel IA est écrit après la transaction.
+  const identite = genre === 'bulletin' && type === 'pdf' ? await lireIdentite(octets) : null;   // le code seul : l'IA n'est appelée qu'une fois le document jugé utilisable (deposerBulletin)
   await verrouiller(cx, annee);
   if (!(await lire(cx, 'fichiers_annee', [annee])).length) throw refus(409, 'fichier_necessaire');
   const empreinte = sha256(octets);
   const chemin = `previsionnel/${annee}/documents/${empreinte}.${type === 'pdf' ? 'pdf' : 'xlsx'}`;
-  if (bulletin) return deposerBulletin(cx, env, { nom, octets, annee, mois, confirme, empreinte, chemin, bulletin });
+  if (identite) return deposerBulletin(cx, env, { nom, octets, annee, mois, confirme, empreinte, chemin, identite });
   // La balance du mois d'AVANT (celle qu'il faut aussi pour le calcul) se range avec son mois, même déposée depuis le mois d'après ; une période qui n'est ni l'un ni l'autre : « autre mois », gardée mais pas utilisée.
   const fin = balance?.periode?.fin ?? null;
   const moisRange = fin && mois > 1 && fin.annee === annee && fin.mois === mois - 1 ? mois - 1 : mois;

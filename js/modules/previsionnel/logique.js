@@ -184,6 +184,7 @@ export const TEXTES = Object.freeze({
   choisirLigne: 'Choisis sa ligne',
   libelleLigneChoisie: 'Ligne du compte',
   libelleRole: 'Rôle',
+  lectureImpossible: 'Lecture impossible : dépose un PDF plus net ou saisis le montant.',
   // PR 10 : nouveau salarié reconnu par son matricule
   libelleLigneBrut: 'Ligne du salaire brut',
   libelleLigneCharges: 'Ligne des charges (facultatif)',
@@ -390,7 +391,9 @@ export function noteEnvoi(nom, r) {
   const av = r.avertissements ?? [];
   if (av.includes('doublon_ecarte')) return `${nom} : ${TEXTES.dejaDepose}`;
   if (r.etat === 'ecarte_doublon') return `${nom} : doublon d’un document du même mois, à trancher dans « Documents ».`;
-  if (r.etat === 'autre_mois') return `${nom} : ${r.mois_reel ? `c’est la balance de ${nomMois(r.mois_reel.mois)}` : 'c’est un document d’un autre mois'}. Il est gardé, pas utilisé.`;
+  if (r.etat === 'autre_mois') return `${nom} : ${r.mois_reel ? `c’est ${r.genre === 'bulletin' ? 'un bulletin' : 'la balance'} de ${nomMois(r.mois_reel.mois)}` : 'c’est un document d’un autre mois'}. Il est gardé, pas utilisé.`;
+  // PR 10 : un bulletin que la lecture n'a pas pu lire, ou d'une personne pas encore reconnue (le serveur donne la phrase).
+  if (r.lecture === 'illisible' || r.lecture === 'sans_ligne') return `${nom} : ${r.motif || TEXTES.lectureImpossible}`;
   if (r.lecture === 'sans_calcul') return `${nom} : non calculée${r.motif ? ` (${r.motif})` : ''}.`;
   if (r.mois_range) return `${nom} : rangée sur ${nomMois(r.mois_range)}.`;
   return null;
@@ -434,7 +437,7 @@ export function demandeDeRole(role, mois) {
 export const rolesDuMois = (mois) => ROLES.filter(([r]) => r !== 'balance_precedente' || mois > 1);
 
 /** L'état d'un document dans la liste : 'lu' (balance Excel lue), 'gardé' (PDF : sa lecture arrive plus tard). */
-export const etatLecture = (d) => (d.format === 'xlsx' && d.lue ? TEXTES.lu : TEXTES.gardeSansLecture);
+export const etatLecture = (d) => ((d.format === 'xlsx' || d.genre === 'bulletin') && d.lue ? TEXTES.lu : TEXTES.gardeSansLecture);
 
 /** Les cases du mois choisi qui viennent de ce document (ou qui en ont besoin : la balance du mois d'avant) et suivent encore sa valeur lue (pas corrigées à la main). */
 export function casesDuDocument(rep, documentId) {

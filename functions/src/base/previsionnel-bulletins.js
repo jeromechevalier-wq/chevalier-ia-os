@@ -10,19 +10,24 @@
 import { randomUUID } from 'node:crypto';
 import { lirePdf } from './lecture-factures/pdf.js';
 import { creerClientIA, jsonDeReponse, STATUTS_REFUS } from './lecture-factures/client-ia.js';
-import { MODELE_LECTURE_FACTURES } from './lecture-factures/moteur.js';
 import { dollarsEnEuros, TAUX_DOLLAR_EN_EURO, TAUX_DOLLAR_EN_EURO_DATE } from './lecture-factures/conversion.js';
 import { nomPourNommer } from '../securite/nom-espace.js';
 import { lireBulletin, rangeesRetenues } from '../previsionnel/bulletin.js';
 import { gardeRangee, gardeMessage } from '../previsionnel/garde-bulletin.js';
 import { SQL } from './previsionnel-sql.js';
 
-export const MODELE_BULLETINS = MODELE_LECTURE_FACTURES;
+/**
+ * Le modèle d'IA des bulletins : PROPRE au module (on n'emprunte pas celui des factures). Valeur de départ, À FAIRE VALIDER PAR JÉROME (docs : « À décider par Jérôme ») : des montants de salaires
+ * (sans nom ni matricule) partent chez l'hébergeur de ce modèle. Alternatives : un modèle hébergé en Union européenne, ou la lecture par le code seul (aucune clé réglée = aucun envoi).
+ */
+export const MODELE_BULLETINS = 'deepseek/deepseek-v4.1-flash';
 export const MESSAGE_LECTURE_IMPOSSIBLE = 'Lecture impossible : dépose un PDF plus net ou saisis le montant.';
 export const MESSAGE_LECTURE_NON_REGLEE = 'La lecture automatique n\'est pas réglée.';
-/** Nombre d'essais au plus pour UNE demande à l'IA (une panne passagère ; un refus de configuration ne se réessaie jamais). */
-export const ESSAIS_IA = 2;
-const DELAI_IA_MS = 60_000;
+export const MESSAGE_LECTURE_IA_IMPOSSIBLE = 'Lecture automatique impossible pour ce bulletin : saisis le montant.';
+export const MESSAGE_PLUSIEURS_BULLETINS = 'Ce PDF contient plusieurs bulletins : dépose un bulletin par fichier.';
+/** UN seul essai de 20 secondes au plus par bulletin (la base coupe une transaction inactive à 60 secondes) : une panne laisse la case « – » avec son motif. */
+export const ESSAIS_IA = 1;
+const DELAI_IA_MS = 20_000;
 /** Pas d'IA pour un fichier plus gros : un bulletin fait quelques Ko. */
 export const TAILLE_MAX_BULLETIN = 5 * 1024 * 1024;
 
@@ -72,6 +77,7 @@ export async function lireIdentite(octets) {
   if (p.illisible) return { statut: 'illisible', motif: 'pdf_illisible' };
   const lecture = lireBulletin(p.pages);
   if (!lecture.texte) return { statut: 'illisible', motif: 'scan' };
+  if (lecture.plusieurs) return { statut: 'illisible', motif: 'plusieurs' };
   return { statut: 'ok', lecture };
 }
 
@@ -82,7 +88,7 @@ const enCentimes = (euros) => Math.round(euros * 100);
 async function appelerIA(ctx, client, messages, piece) {
   for (let essai = 1; essai <= ESSAIS_IA; essai += 1) {
     try {
-      const rep = await client.completer({ modele: ctx.modele, messages, extra: { max_tokens: 300 }, delaiMs: DELAI_IA_MS });
+      const rep = await client.completer({ modele: ctx.modele, messages, extra: { max_tokens: 300, reasoning: { effort: 'none' } }, delaiMs: DELAI_IA_MS });
       const cout = typeof rep.cout_dollars === 'number' ? dollarsEnEuros(rep.cout_dollars) : null;
       ctx.appels.push({ piece, etape: 'lecture-bulletin', modele: rep.modele ?? ctx.modele, jetons_entree: rep.jetons_entree ?? null, jetons_sortie: rep.jetons_sortie ?? null,
         cout_eur: cout, taux_usd_eur: cout === null ? null : TAUX_DOLLAR_EN_EURO, date_taux: cout === null ? null : TAUX_DOLLAR_EN_EURO_DATE, id: rep.id ?? `previsionnel/${randomUUID()}` });
@@ -101,17 +107,19 @@ async function appelerIA(ctx, client, messages, piece) {
  *  'rangees_introuvables' (aucune rangée utile), 'ia_non_regle' (clé absente), 'garde' (un doute : rien n'est parti), 'ia_refus', 'ia_indisponible', 'reponse_mal_formee'.
  * `piece` : l'identifiant du document (pour la ligne de coût) ; `ctx.appels` reçoit les appels faits.
  */
-export async function lireMontants(lecture, ctx, piece = null) {
+export async function lireMontants(lecture, ctx, piece = null, moisDepot = null) {
   const montants = { brut: lecture.brut, patronal: lecture.patronal };
   const demande = Object.keys(lecture.ambigus);   // libellés trouvés, mais plusieurs nombres
   if (!demande.length) {
     if (montants.brut === null && montants.patronal === null) return { montants, lecteur: 'code', motif: 'rangees_introuvables' };
     return { montants, lecteur: 'code' };
   }
+  // Le mois envoyé est celui du DÉPÔT, jamais un mois lu dans le PDF ; un bulletin d'un autre mois n'est pas utilisé : aucun appel.
+  const mois = moisDepot ? `${String(moisDepot.mois).padStart(2, '0')}/${moisDepot.annee}` : null;
+  if (!mois) return { montants, lecteur: 'code', motif: 'rangees_introuvables' };
+  if (lecture.mois && (lecture.mois.annee !== moisDepot.annee || lecture.mois.mois !== moisDepot.mois)) return { montants, lecteur: 'code', motif: 'autre_mois' };
   const client = await ctx.ia();
   if (!client) return { montants, lecteur: 'code', motif: 'ia_non_regle' };
-  const mois = lecture.mois ? `${String(lecture.mois.mois).padStart(2, '0')}/${lecture.mois.annee}` : null;
-  if (!mois) return { montants, lecteur: 'code', motif: 'rangees_introuvables' };
   // Garde 1 : chaque rangée source retenue (et ses voisines).
   for (const r of rangeesRetenues(lecture, demande)) if (!gardeRangee(r, lecture.nom).ok) return { montants, lecteur: 'code', motif: 'garde' };
   const message = { mois };
@@ -133,26 +141,33 @@ export async function lireMontants(lecture, ctx, piece = null) {
   }
   const sortie = { brut: montants.brut ?? choisis.salaire_brut ?? null, patronal: montants.patronal ?? choisis.charges_patronales ?? null };
   const parIA = ('salaire_brut' in choisis) || ('charges_patronales' in choisis);
-  const ceQuiVientDuCode = { brut: montants.brut !== null, patronal: montants.patronal !== null };
-  return { montants: sortie, lecteur: parIA ? 'ia' : 'code', modele: parIA ? (r.reponse.modele ?? ctx.modele) : undefined, deLIA: { brut: !ceQuiVientDuCode.brut && sortie.brut !== null, patronal: !ceQuiVientDuCode.patronal && sortie.patronal !== null } };
+  return { montants: sortie, lecteur: parIA ? 'ia' : 'code', modele: parIA ? String(r.reponse.modele ?? ctx.modele).slice(0, 100) : undefined,
+    deLIA: { brut: montants.brut === null && sortie.brut !== null, patronal: montants.patronal === null && sortie.patronal !== null } };
+}
+
+/** Lecture PAR LE CODE SEUL d'un PDF déjà rangé (sans le moindre appel IA) : { statut, lecture, montants, lecteur: 'code' }. Un nombre resté ambigu donne un montant null (la case reste « – »). */
+export async function lireParLeCode(octets) {
+  const id = await lireIdentite(octets);
+  if (id.statut !== 'ok') return id;
+  return { statut: 'ok', lecture: id.lecture, montants: { brut: id.lecture.brut, patronal: id.lecture.patronal }, lecteur: 'code' };
 }
 
 /** Lecture complète d'un PDF : identité puis montants. Rend { statut: 'ok', lecture, montants, lecteur, modele, motif? } ou { statut: 'illisible', motif }. */
-export async function lireBulletinPdf(octets, ctx, piece = null) {
+export async function lireBulletinPdf(octets, ctx, piece = null, moisDepot = null) {
   const id = await lireIdentite(octets);
   if (id.statut !== 'ok') return id;
-  const m = await lireMontants(id.lecture, ctx, piece);
+  const m = await lireMontants(id.lecture, ctx, piece, moisDepot);
   return { statut: 'ok', lecture: id.lecture, ...m };
 }
 
 /** « Essai à blanc » : ce qui PARTIRAIT vers l'IA pour ce PDF, sans rien envoyer. Rend { partirait, rangees, motif? } : aucun texte, aucun nombre. Sert le script hors dépôt. */
-export async function essaiABlanc(octets) {
+export async function essaiABlanc(octets, moisDepot = null) {
   const id = await lireIdentite(octets);
   if (id.statut !== 'ok') return { partirait: false, rangees: 0, motif: id.motif };
   const { lecture } = id;
   const demande = Object.keys(lecture.ambigus);
   if (!demande.length) return { partirait: false, rangees: 0, motif: 'le_code_suffit' };
-  const mois = lecture.mois;
+  const mois = moisDepot ?? lecture.mois;
   const retenues = rangeesRetenues(lecture, demande);
   for (const r of retenues) if (!gardeRangee(r, lecture.nom).ok) return { partirait: false, rangees: retenues.length, motif: 'garde' };
   const message = { mois: mois ? `${String(mois.mois).padStart(2, '0')}/${mois.annee}` : null };

@@ -60,7 +60,7 @@ export function fausseBase({ installe = true, panne = null } = {}) {
     changement_un: ([id]) => lecture(etat.changements.filter((c) => c.id === id).map((c) => ({ id: c.id, ligne_id: c.ligne_id, mois: c.mois, annee: ligne(c.ligne_id).annee, genre: c.genre }))),
     mois_etats: ([a]) => lecture(etat.mois.filter((m) => m.annee === Number(a)).map((m) => ({ ...m }))),
     questions: () => lecture(etat.questions.filter((q) => !q.archive_le).map((q) => ({ ...q }))),
-    documents_annee: ([a]) => lecture(etat.documents.filter((d) => !d.archive_le && d.periode && Number(d.periode.slice(0, 4)) === Number(a)).map((d) => ({ ...d, lue: etat.soldes.some((x) => x.document_id === d.id) })).sort((x, y) => (x.periode < y.periode ? -1 : x.periode > y.periode ? 1 : 0) || (x.cree_le < y.cree_le ? -1 : 1))),
+    documents_annee: ([a]) => lecture(etat.documents.filter((d) => !d.archive_le && d.periode && Number(d.periode.slice(0, 4)) === Number(a)).map((d) => ({ ...d, lue: etat.soldes.some((x) => x.document_id === d.id) || etat.valeursLues.some((x) => x.document_id === d.id) })).sort((x, y) => (x.periode < y.periode ? -1 : x.periode > y.periode ? 1 : 0) || (x.cree_le < y.cree_le ? -1 : 1))),
     document_un: ([id]) => lecture(etat.documents.filter((d) => d.id === id && !d.archive_le)),
     document_meme_empreinte: ([e]) => lecture(etat.documents.filter((d) => d.empreinte === e && !d.archive_le).map((d) => ({ id: d.id, etat: d.etat }))),
     document_changer_etat: ([id, e]) => { verifVoie(); etat.documents.find((d) => d.id === id).etat = e; return []; },

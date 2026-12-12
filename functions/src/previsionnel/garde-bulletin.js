@@ -5,7 +5,7 @@
 //      un IBAN (même avec espaces), une date complète (jour, mois, année), le nom lu (comparé en lettres seules, sans accents ni espaces) ;
 //  - sur le MESSAGE construit, valeur par valeur (jamais sur le message entier : des nombres collés feraient une fausse alerte) : chaque libellé est de la liste fermée, chaque nombre a au plus
 //    9 chiffres avant la virgule et 2 après, le mois est « MM/AAAA », le matricule (s'il y en a un) fait au plus 10 lettres ou chiffres, le nom lu n'apparaît nulle part.
-import { LIBELLES, matriculeValide } from './bulletin.js';
+import { LIBELLES } from './bulletin.js';
 
 /** Les clés qu'un message d'IA peut porter : NOS libellés (liste fermée) et le mois. */
 export const CLES_MESSAGE = Object.freeze(['mois', ...Object.keys(LIBELLES)]);
@@ -15,8 +15,8 @@ const lettres = (t) => String(t ?? '').normalize('NFD').replace(/[̀-ͯ]/g, '').
 export function contientNumeroSecu(texte) {
   // « 2A » / « 2B » (Corse) à la place de « 20 » en 6e et 7e position : lus comme des chiffres.
   const t = String(texte ?? '').toUpperCase().replace(/(?<![A-Z0-9])2[AB](?![A-Z])/g, '20').replace(/(?<=\d)2[AB](?=\d)/g, '20');
-  for (const morceau of t.split(/[^0-9 .\-|]+/)) {
-    const jetons = morceau.split(/[ .\-|]+/).filter(Boolean);
+  for (const morceau of t.split(/[^0-9 .\-|/_]+/)) {
+    const jetons = morceau.split(/[ .\-|/_]+/).filter(Boolean);
     for (let i = 0; i < jetons.length; i++) {
       if (!/^[123478]/.test(jetons[i]) || !/^\d+$/.test(jetons[i])) continue;
       let cumul = '';
@@ -31,8 +31,10 @@ export function contientNumeroSecu(texte) {
 }
 /** Un IBAN : deux lettres, deux chiffres, puis 11 à 30 lettres ou chiffres, espaces ou « | » ignorés. */
 export function contientIban(texte) {
-  const t = String(texte ?? '').toUpperCase().replace(/[ |]/g, '');
-  return /[A-Z]{2}\d{2}[A-Z0-9]{11,30}/.test(t);
+  const t = String(texte ?? '').toUpperCase();
+  const compact = t.replace(/[ |.\-_/]/g, '');   // espaces, tirets, points, barres ignorés
+  if (/(?:FR|DE|BE|ES|IT|LU|CH|NL|PT|GB|IE|AT|MC)\d{2}[A-Z0-9]{11,30}/.test(compact)) return true;   // un code pays connu
+  return /\bIBAN\b/.test(t) && /[A-Z]{2}\d{2}[A-Z0-9]{11,30}/.test(compact);
 }
 const MOIS_LONGS = 'JANVIER|FEVRIER|MARS|AVRIL|MAI|JUIN|JUILLET|AOUT|SEPTEMBRE|OCTOBRE|NOVEMBRE|DECEMBRE|JANV|FEVR|AVR|JUIL|SEPT|OCT|NOV|DEC';
 /** Une date complète : jour, mois et année (« 12/03/1985 », « 12-03-85 », « 12 MARS 1985 », « 1985-03-12 »). */
@@ -44,8 +46,14 @@ export function contientDateComplete(texte) {
 }
 /** Le nom lu apparaît-il dans ce texte ? Lettres seules, sans accents ni espaces (deux lettres au moins). */
 export function contientNom(texte, nom) {
-  const n = lettres(nom);
-  return n.length >= 2 && lettres(texte).includes(n);
+  const t = lettres(texte);
+  const parties = String(nom ?? '').split('|').map((x) => x.trim()).filter(Boolean);
+  for (const partie of parties) {
+    const entier = lettres(partie);
+    if (entier.length >= 2 && t.includes(entier)) return true;
+    for (const mot of partie.split(/\s+/).map(lettres)) if (mot.length >= 3 && t.includes(mot)) return true;
+  }
+  return false;
 }
 
 /** Contrôle 1 : une rangée source (et ses voisines collées à elle). */
@@ -77,7 +85,6 @@ export function gardeMessage(message, { nom = null, matricule = null } = {}) {
     }
     if (!Array.isArray(valeur) || valeur.length < 1 || valeur.length > 12 || !valeur.every(nombrePermis)) return { ok: false, motif: 'nombre_invalide' };
   }
-  if (matricule !== null && !matriculeValide(matricule)) return { ok: false, motif: 'matricule_invalide' };
-  if (nom && lettres(JSON.stringify(message)).includes(lettres(nom)) && lettres(nom).length >= 2) return { ok: false, motif: 'nom' };
+  if (nom && contientNom(JSON.stringify(message), nom)) return { ok: false, motif: 'nom' };
   return { ok: true };
 }
