@@ -1,5 +1,5 @@
 // Les vérifications automatiques d'une facture (« Nos contrôles ») : fonctions PURES, sans aucun appel externe (module Achats « Factures », 25/11/2026, PR 8a).
-// La lecture du PDF (IA) et la recherche dans l'annuaire officiel sont faites par n8n et rangées dans `facture.extraction` : ici on ne fait que les lire.
+// La lecture du PDF (IA) est faite en amont et rangée dans `facture.extraction` : ici on ne fait que la lire (l'annuaire officiel n'est plus consulté ici depuis le 12/12/2026).
 // Recopié de l'appli d'origine : les règles et les messages ne changent pas. UNE différence voulue : l'identité du destinataire attendu (nom, SIREN, SIRET, mots de l'adresse)
 // n'est PAS écrite dans ce fichier (dépôt public, aucune donnée d'un client) : elle est donnée par l'appelant (`identite`). Sans elle, le contrôle « Destinataire »
 // est « indisponible » (gris, jamais vert) avec une phrase qui le dit.
@@ -81,23 +81,21 @@ export function controleTotaux(x, avoir = false) {
 }
 
 // ---------- 2. SIRET du fournisseur ----------
-/** A41 (29/11/2026) : phrase du contrôle SIRET pour un fournisseur d'essai (case de la fiche fournisseur, migration 027 ; seul le titulaire la coche). */
-export const PHRASE_SIRET_ESSAI = 'Fournisseur de test : annuaire non consulté';
-/** `essai` (A41) : le fournisseur de la facture est un fournisseur d'essai (fictif, scripts/facture-essai.js). Son SIRET (au bon format) n'est pas cherché dans l'annuaire :
- *  vert, avec PHRASE_SIRET_ESSAI, seulement quand l'annuaire a répondu « inconnu » (trouve === false). Garde-fou : jamais pour une entreprise que l'annuaire a TROUVÉE
- *  (une vraie entreprise cochée par erreur garde le contrôle normal), ni quand l'annuaire était en panne ou non interrogé (« non fait »). */
-export function controleSiret(x, essai = false, nomFacture = null) {
+/** 12/12/2026 : plus de contrôle dans l'annuaire officiel à l'acceptation (il était souvent en panne et bloquait la validation : « Non contrôlé : annuaire indisponible » exigeait un motif).
+ *  Ce contrôle ne relit plus que le NUMÉRO lu sur la facture (présent, bonne longueur, clé de Luhn) et les doutes sur l'identité du fournisseur : aucun appel, aucune réponse d'annuaire.
+ *  `_essai` (A41) est gardé dans la signature (les appelants le passent) mais ne change plus rien : sans annuaire, un fournisseur d'essai n'a plus de cas à part. */
+export function controleSiret(x, _essai = false, nomFacture = null) {
   const a = Array.isArray(x?.avertissements) ? x.avertissements : [];
   // « À compléter » seulement tant que la facture n'a aucun fournisseur ; sinon le contrôle normal.
   if (a.includes('fournisseur_est_le_client') && x.fournisseur && !String(nomFacture ?? '').trim()) return { id: 'siret', titre: 'SIRET du fournisseur', etat: 'anomalie', phrase: PHRASE_FOURNISSEUR_ECARTE };
-  const n = controleNumero(x, essai);
+  const n = controleNumero(x);
   // Un numéro relu sur l'image de la facture (second appel à l'IA) : jamais vert, la personne le compare au PDF.
   const parImage = a.includes('identite_completee_par_image') ? (x.fournisseur?.siret ? 'SIRET' : x.fournisseur?.siren ? 'SIREN' : null) : null;
   const c = parImage ? { ...n, etat: n.etat === 'anomalie' ? 'anomalie' : 'alerte', phrase: `${n.phrase} ; ${parImage} relu sur l’image : à vérifier` } : n;
   const doute = a.includes('fournisseur_nom_du_client') ? 'l’entreprise qui reçoit la facture' : a.includes('fournisseur_egal_destinataire') ? 'le destinataire' : null;
   return doute ? { ...c, etat: c.etat === 'anomalie' ? 'anomalie' : 'alerte', phrase: `${c.phrase} ; fournisseur à vérifier : même nom que ${doute}` } : c;
 }
-function controleNumero(x, essai) {
+function controleNumero(x) {
   const base = { id: 'siret', titre: 'SIRET du fournisseur' };
   if (!x) return { ...base, etat: 'indisponible', phrase: 'Facture non analysée' };
   if (!x.fournisseur) return { ...base, etat: 'indisponible', aConfirmer: true, phrase: 'Fournisseur non lu' };
@@ -110,19 +108,7 @@ function controleNumero(x, essai) {
     return { ...base, etat: 'anomalie', phrase: 'Ni SIREN ni SIRET sur la facture' };
   }
   if (!siretValide(siret)) return { ...base, etat: 'anomalie', phrase: `SIRET ${siret} invalide` };
-  const a = x.annuaire;
-  // Relecture Fable (PR 830) : vert « essai » seulement si l'annuaire a répondu « inconnu » ; annuaire en panne ou non interrogé = « non fait », comme pour les autres.
-  if (essai === true && a?.interroge && a.disponible !== false && a.trouve === false) return { ...base, etat: 'ok', essai: true, phrase: PHRASE_SIRET_ESSAI };
-  if (!a && x.numero_saisi_a_la_main) return { ...base, etat: 'indisponible', aConfirmer: true, phrase: 'Non contrôlé : numéro saisi à la main' };
-  if (!a || !a.interroge || a.disponible === false) return { ...base, etat: 'indisponible', aConfirmer: true, phrase: 'Non contrôlé : annuaire indisponible' };
-  if (a.trouve === false) return { ...base, etat: 'anomalie', phrase: `SIRET ${siret} inconnu de l’annuaire` };
-  if (a.actif === false) return { ...base, etat: 'anomalie', phrase: `Entreprise fermée : ${a.denomination ?? siret}` };
-  if (a.actif == null) return { ...base, etat: 'indisponible', aConfirmer: true, phrase: 'Non contrôlé : activité inconnue de l’annuaire' };
-  const nom = x.fournisseur.nom;
-  const denomination = a.denomination;
-  if (!nom || !denomination) return { ...base, etat: 'alerte', phrase: 'Active, dénomination non comparée' };
-  if (!nomsCoherents(nom, denomination)) return { ...base, etat: 'alerte', phrase: `Dénomination différente : « ${nom} » sur la facture, « ${denomination} » à l’annuaire` };
-  return { ...base, etat: 'ok', phrase: `Active : ${denomination}` };
+  return { ...base, etat: 'ok', phrase: x.numero_saisi_a_la_main ? `SIRET saisi à la main : ${siret}` : `SIRET lu : ${siret}` };
 }
 
 // ---------- 3. Destinataire ----------
@@ -192,7 +178,7 @@ export function sirenDe(x) {
  * M16 : LA seule aide « SIREN / SIRET affiché » (corrigé à la main, sinon lu). `etat` : la ligne de la vue v_factures_corrections_etat de cette facture
  * (absente : base sans la correction à la main, ou rien de corrigé : la facture est rendue telle quelle). Corrigé : la lecture brute ne compte plus, ni pour
  * le SIREN ni pour le SIRET (une correction de 9 chiffres laisse le SIRET vide). Un numéro différent du numéro lu retire aussi la réponse de l'annuaire :
- * elle parlait de l'ancien (le contrôle dit alors « Non contrôlé : numéro saisi à la main »).
+ * elle parlait de l'ancien (depuis le 12/12/2026 le contrôle ne dit plus rien de spécial : l'annuaire n'est plus consulté).
  */
 export function avecSirenAffiche(f, etat) {
   if (!f || !etat?.siren_saisi_a_la_main) return f;

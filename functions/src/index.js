@@ -279,7 +279,7 @@ const serviceLecturePorte = creerServiceLecture({
   stockage: creerStockageGcs(),
   lireSecret: lecteurSecretsPorte,
   lireIdentite: () => lireIdentiteAchats(donnees),
-  chercherEntreprise: creerChercheurEntreprise({ origine: 'lecture' }), // contrôle « SIRET du fournisseur » : l'annuaire officiel, rangé avec la lecture
+  chercherEntreprise: creerChercheurEntreprise({ origine: 'lecture' }), // l'annuaire officiel, rangé avec la lecture pour information (plus lu par aucun contrôle depuis le 12/12/2026)
   comptesRelecture: COMPTES_BASE, // « relire: true » (base/relecture-facture.js, migration 070) : le compte de Jérôme seul, par l'écran
   lireLimiteJour: lireLimiteLecturesIa,
   journal: (e) => process.stdout.write(`${ligneDeJournalLecture(e)}\n`),

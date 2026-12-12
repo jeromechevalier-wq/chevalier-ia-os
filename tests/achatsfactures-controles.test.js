@@ -67,10 +67,11 @@ describe('Vérification 1 : totaux', () => {
 })
 
 describe('Vérification 2 : SIRET du fournisseur', () => {
-  test('vert : valide, actif, nom cohérent', () => expect(controleSiret(extr()).etat).toBe('ok'))
-  test('orange : nom différent de l’annuaire', () => {
-    const x = extr({ annuaire: { interroge: true, disponible: true, trouve: true, actif: true, denomination: 'LOXBEL' } })
-    expect(controleSiret(x).etat).toBe('alerte')
+  test('vert : numéro valide (l’annuaire ne compte plus)', () => expect(controleSiret(extr()).etat).toBe('ok'))
+  test('12/12/2026 : nom différent de l’annuaire, inconnu, fermé, indisponible ou absent : plus aucun effet (vert, rien à confirmer)', () => {
+    const reponses = [{ interroge: true, disponible: true, trouve: true, actif: true, denomination: 'LOXBEL' }, { interroge: true, disponible: true, trouve: false }, { interroge: true, disponible: true, trouve: true, actif: false, denomination: 'POINT Q' }, { interroge: true, disponible: false }, { interroge: false }, undefined]
+    for (const annuaire of reponses) { const c = controleSiret(extr({ annuaire })); expect([c.etat, c.aConfirmer]).toEqual(['ok', undefined]) }
+    expect(controleSiret(extr({ numero_saisi_a_la_main: true, annuaire: undefined })).aConfirmer).toBe(undefined)
   })
   test('rouge : la lecture avait pris le destinataire pour le fournisseur', () => expect(controleSiret(extr({ fournisseur: { ...vide }, avertissements: ['fournisseur_est_le_client'] })).phrase).toBe(tousLesControles.PHRASE_FOURNISSEUR_ECARTE))
   test('un numéro relu sur l’image est à vérifier (orange, jamais vert)', () => {
@@ -85,9 +86,6 @@ describe('Vérification 2 : SIRET du fournisseur', () => {
   })
   test('rouge : SIRET absent', () => expect(controleSiret(extr({ fournisseur: { ...vide, nom: 'X' } })).etat).toBe('anomalie'))
   test('rouge : SIRET invalide', () => expect(controleSiret(extr({ fournisseur: { ...vide, nom: 'X', siret: '12345678901234' } })).etat).toBe('anomalie'))
-  test('rouge : inconnu dans l’annuaire', () => expect(controleSiret(extr({ annuaire: { interroge: true, disponible: true, trouve: false } })).etat).toBe('anomalie'))
-  test('rouge : entreprise fermée', () => expect(controleSiret(extr({ annuaire: { interroge: true, disponible: true, trouve: true, actif: false, denomination: 'POINT Q' } })).etat).toBe('anomalie'))
-  test('gris : annuaire indisponible', () => expect(controleSiret(extr({ annuaire: { interroge: true, disponible: false } })).etat).toBe('indisponible'))
   test('gris : pas d’extraction', () => expect(controleSiret(null).etat).toBe('indisponible'))
   test('4a. ni SIREN ni SIRET lisibles : rouge, phrase dédiée', () => {
     const c = controleSiret(extr({ fournisseur: { ...vide, nom: 'X' } }))
@@ -849,7 +847,8 @@ test('2 extraction réduite, valeurs numériques ou fournisseur absent : aucun c
   const etat = Object.fromEntries(controles.map((c) => [c.id, c.etat]));
   // Les totaux de cette extraction sont lus (rangés « total_* ») : contrôlés depuis le 07/12/2026 ; les autres contrôles n'ont pas leur donnée.
   expect(etat.totaux).toBe('ok');
-  for (const id of ['siret', 'destinataire', 'iban', 'iban-historique', 'iban-partage']) expect([id, etat[id] === 'ok']).toEqual([id, false]);
+  for (const id of ['destinataire', 'iban', 'iban-historique', 'iban-partage']) expect([id, etat[id] === 'ok']).toEqual([id, false]);
+  expect(etat.siret).toBe('ok'); // 12/12/2026 : le numéro lu est valide et l'annuaire n'est plus consulté (avant : gris « annuaire indisponible »)
   expect(sirenDe({ fournisseur: { siret: 12345678200010 } })).toBe('123456782');
   expect(sirenDe({})).toBe(null);
   expect(numeroNormalise(12)).toBe('12');

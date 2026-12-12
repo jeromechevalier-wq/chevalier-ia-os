@@ -48,7 +48,7 @@ export function listeComplete() {
   return [
     // À valider
     facture('a1', 'Point Q Matériaux', SIRET_PP, { numero: 'FA-2026-0412', montant_ht: 1284.5, montant_tva: 256.9, montant_ttc: 1541.4, lignes_etat: 'lues', lignes_somme_ht: 1284.5 }), // sans IBAN : gris
-    facture('a2', 'Loxbel Location', '50000001300002', { numero: 'L-88213', extr: { annuaire: { ...annuaireOk('Autre nom'), denomination: 'AUTRE NOM' } } }), // nom différent : orange
+    facture('a2', 'Loxbel Location', '50000001300002', { numero: 'L-88213', extr: { annuaire: { ...annuaireOk('Autre nom'), denomination: 'AUTRE NOM' } } }), // (avant le 12/12/2026 : nom différent de l'annuaire = orange ; l'annuaire n'est plus lu)
     facture('a3', null, null, { numero: null, montant_ht: 96.25, montant_tva: 19.25, montant_ttc: 125.5, sansAnalyse: true, extraction: { ...extraction('Entreprise fictive', '12345678901234', { numero: null, montant_ht: 96.25, montant_tva: 19.25, montant_ttc: 125.5, destinataire: { ...vide, nom: 'SARL Autre Société Fictive', siret: '98765432100012', siren: '987654321' } }) } }), // total faux, SIRET invalide, autre destinataire : rouge
     facture('a4', 'Ancienne facture sans analyse', null, { numero: 'D-1', sansAnalyse: true }), // sans analyse : gris
     facture('a5', 'Gros PDF fictif', null, { numero: 'G-9', montant_ht: null, montant_tva: null, montant_ttc: null, sansAnalyse: true, extraction_erreur: 'pdf_trop_gros' }), // illisible : gris
