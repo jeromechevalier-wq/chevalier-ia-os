@@ -78,6 +78,8 @@ export function construirePrevision({ aujourdhui, resume, semaines, lignes }, en
     solde_calcule: c(resume.solde_calcule), paye_depuis: c(resume.paye_depuis), recu_depuis: c(resume.recu_depuis),
     a_payer_fin_mois: c(resume.a_payer_fin_mois), a_recevoir_fin_mois: c(resume.a_recevoir_fin_mois), dont_en_retard: c(resume.dont_en_retard),
     nb_sans_date: Number(resume.nb_sans_date) || 0, va_rester: c(resume.va_rester),
+    // Les lignes à recevoir sans date ne sont comptées nulle part (spec) : on le dit (règle « donnée manquante : on le dit »). Non réglées, hors délégation, montant > 0, date nulle.
+    nb_a_recevoir_sans_date: lignesBrutes.filter((l) => nonRegle(l) && l.montant > 0 && l.date_echeance === null).length,
     semaines: semainesRendues, rubriques, lignes: lignesRendues,
   };
 }

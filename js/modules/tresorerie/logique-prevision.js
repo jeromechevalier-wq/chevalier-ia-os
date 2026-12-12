@@ -29,6 +29,7 @@ export const TEXTES_PREVISION = Object.freeze({
   cetteSemaine: 'Cette semaine',
   clic: 'Clique sur une barre, ou sur une semaine ci-dessous, pour voir ses factures.',
   voirLignes: 'Clique sur un montant calculé pour voir ses lignes.',
+  legendeBarres: 'Une barre par semaine : ce qu’il restera sur le compte. Vert : ça passe. Rouge, sous la ligne : il manquera de l’argent.',
   rienDansLaListe: 'Aucune facture.',
   montantVide: 'Tape le montant lu à la banque.',
   montantInvalide: 'Ce n’est pas un montant : écris par exemple 1 250,00 (ou -300 si le compte est à découvert).',
@@ -41,6 +42,7 @@ export const TEXTES_PREVISION = Object.freeze({
 export const BULLES_PREVISION = Object.freeze({
   aucunSolde: 'Tape le solde lu à la banque.',
   graphique: 'Tape le solde lu à la banque : sans lui, le compte semaine par semaine ne peut pas être calculé.',
+  recevoirSansDate: 'Ces factures à recevoir n’ont pas de date d’encaissement : on ne sait pas quand l’argent arrive, elles ne sont donc pas comptées. Ajoute leur date avec « Changer la date ».',
   sansDate: 'Ces factures n’ont pas de date de paiement : elles sont comptées à payer tout de suite, jamais à recevoir. Ajoute leur date avec « Changer la date ».',
 });
 
@@ -48,6 +50,8 @@ export const BULLES_PREVISION = Object.freeze({
 const fmt = (c) => (Math.abs(c) / 100).toLocaleString('fr-FR', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
 /** Euros pleins pour le graphique et les phrases (« 20 000 € », « 10,50 € » : les centimes ne s'écrivent que s'il y en a), avec des espaces simples (le canvas et les lecteurs d'écran les lisent mieux). */
 export const eurosPleins = (c) => `${Math.abs(c) % 100 === 0 ? (Math.abs(c) / 100).toLocaleString('fr-FR', { maximumFractionDigits: 0 }) : fmt(c)} €`.replace(/[\u00a0\u202f]/g, ' ');
+/** Euros arrondis à l'euro, pour le graphique et ses pastilles (« 20 000 € ») : les centimes restent dans les cases et les lignes. */
+export const eurosRonds = (c) => `${Math.round(Math.abs(c) / 100).toLocaleString('fr-FR', { maximumFractionDigits: 0 })} €`.replace(/[\u00a0\u202f]/g, ' ');
 /** Un solde : le signe « - » seulement s'il est négatif (« 100,00 », « -50,00 »). Rien si le chiffre manque. */
 export const euros = (c) => (Number.isInteger(c) ? `${c < 0 ? '-' : ''}${fmt(c)}` : '');
 /** Une somme à retirer du compte (« -100,00 ») ; zéro s'écrit « 0,00 » sans signe. */
@@ -70,12 +74,12 @@ export function lireSolde(texte) {
 
 /** « Sem. du 21/12 » ; la semaine en cours s'écrit « Cette semaine ». */
 export const libelleSemaine = (s) => (s.rang === 0 ? TEXTES_PREVISION.cetteSemaine : `Sem. du ${jourMois(s.debut)}`);
-/** Sous une barre : ce qu'on paie et ce qu'on reçoit cette semaine-là (« paie 70 000 € », « reçoit 77 000 € »), ou « rien de prévu ». */
+/** Sous une barre : ce qu'on paie et ce qu'on reçoit cette semaine-là, chacun sur sa ligne (« paie 70 000 € » / « reçoit 77 000 € »), arrondis à l'euro ; ou « rien de prévu ». */
 export function sousBarre(s) {
   const morceaux = [];
-  if (s.a_payer > 0) morceaux.push(`paie ${eurosPleins(s.a_payer)}`);
-  if (s.a_recevoir > 0) morceaux.push(`reçoit ${eurosPleins(s.a_recevoir)}`);
-  return morceaux.length ? morceaux.join(' · ') : 'rien de prévu';
+  if (s.a_payer > 0) morceaux.push(`paie ${eurosRonds(s.a_payer)}`);
+  if (s.a_recevoir > 0) morceaux.push(`reçoit ${eurosRonds(s.a_recevoir)}`);
+  return morceaux.length ? morceaux.join('\n') : 'rien de prévu';
 }
 /** La phrase rouge au-dessus du graphique : la première semaine sous zéro (« Semaine du 21/12 : il manquera 20 000 €. »), et combien d'autres suivent. Null s'il n'y en a pas. */
 export function phraseTrou(prev) {
@@ -99,21 +103,21 @@ export function barres(prev) {
 }
 
 /** Titre lu à voix haute pour le graphique (le canvas n'est pas lu par les lecteurs d'écran) : une phrase par barre. */
-export const descriptionGraphique = (liste) => `Ce qui restera sur le compte : ${liste.map((b) => `${b.libelle} ${b.valeur < 0 ? 'moins ' : ''}${eurosPleins(Math.abs(b.valeur))}`).join(', ')}.`;
+export const descriptionGraphique = (liste) => `Ce qui restera sur le compte : ${liste.map((b) => `${b.libelle} ${b.valeur < 0 ? 'moins ' : ''}${eurosRonds(b.valeur)}`).join(', ')}.`;
 
 /**
  * L'option ECharts. `couleurs` : { ok, retard, texte, texte2, bordure } lues dans le thème au moment de dessiner (le canvas ne lit pas le CSS). Vert = ça passe, rouge sous la ligne = il manquera
  * de l'argent ; le signe « - » et la phrase rouge portent aussi le sens (la couleur ne vient jamais seule). L'axe des semaines est en bas du cadre, la ligne du zéro est tracée à part.
  */
 export function optionGraphique(liste, couleurs) {
-  const montant = (v) => `${v < 0 ? '−' : ''}${eurosPleins(Math.abs(v))}`;
+  const montant = (v) => `${v < 0 ? '−' : ''}${eurosRonds(v)}`;
   const valeurs = liste.map((b) => b.valeur / 100);
   const haut = Math.max(0, ...valeurs);
   const bas = Math.min(0, ...valeurs);
   const marge = (haut - bas) * 0.2 || 1;   // de la place pour le montant écrit au bout de chaque barre
   return {
     animation: false,
-    grid: { left: 12, right: 12, top: 34, bottom: 58, containLabel: false },
+    grid: { left: 12, right: 12, top: 34, bottom: 74, containLabel: false },
     xAxis: {
       type: 'category', triggerEvent: true, data: liste.map((b) => b.id),
       axisLine: { show: false, onZero: false }, axisTick: { show: false },

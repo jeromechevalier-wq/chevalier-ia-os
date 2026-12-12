@@ -104,7 +104,7 @@ try {
   const aPayerLoin = await ligne(fou, 'F-4', '120.00', jourPlus(40));
   const sans = (rep) => rep.semaines.length;
 
-  await verifier('PR6.1 aucun solde saisi : les cases qui en dépendent sont vides, pas de semaines, mais « à payer » et « à recevoir » restent calculés', async () => {
+  await verifier('B1 aucun solde saisi : les cases qui en dépendent sont vides, pas de semaines, mais « à payer » et « à recevoir » restent calculés', async () => {
     const p = await A('tresorerie_lire_prevision', {});
     assert.equal(p.saisie, null);
     assert.equal(p.solde_calcule, null);
@@ -115,7 +115,7 @@ try {
     assert.equal(p.nb_sans_date, 1);
     assert.ok(p.a_payer_fin_mois >= 5000, 'la ligne sans date est comptée à payer');
   });
-  await verifier('PR6.2 saisir un solde : ajout seul avec historique, plusieurs saisies gardées, négatif accepté', async () => {
+  await verifier('B2 saisir un solde : ajout seul avec historique, plusieurs saisies gardées, négatif accepté', async () => {
     await A('tresorerie_saisir_solde', { montant: 1000000, date: aujourdhui });
     await A('tresorerie_saisir_solde', { montant: -12345, date: aujourdhui });
     const l = await lire('select montant::text, date_solde::text from public.tresorerie_soldes order by ordre');
@@ -124,13 +124,14 @@ try {
     await assert.rejects(admin.query("select set_config('app.espace_id','esp-a',false)").then(() => admin.query("update public.tresorerie_soldes set montant = 1")), (e) => /ajout|modif|interdit|autoris/i.test(e.message));
     await A('tresorerie_saisir_solde', { montant: 1000000, date: aujourdhui });   // le solde de référence : 10 000 €
   });
-  await verifier('PR6.3 la prévision : les montants de la saisie, du calculé et des semaines sont cohérents avec les lignes', async () => {
+  await verifier('B3 la prévision : les montants de la saisie, du calculé et des semaines sont cohérents avec les lignes', async () => {
     const p = await A('tresorerie_lire_prevision', {});
     assert.equal(p.saisie.montant, 1000000);
     assert.equal(p.saisie.date, aujourdhui);
     assert.equal(p.solde_calcule, 1000000, 'rien n\'a été réglé depuis la saisie : le solde calculé est la saisie');
     assert.equal(p.semaines.length, 5);
     assert.deepEqual(p.semaines.map((w) => w.rang), [0, 1, 2, 3, 4]);
+    assert.equal(p.nb_a_recevoir_sans_date, 1, 'la ligne à recevoir sans date est comptée pour être DITE (non comptée dans les chiffres)');
     assert.equal(p.dont_en_retard, 7000, 'seul le retard à recevoir est compté en retard');
     const somme = (ids) => ids.reduce((t, id) => t + Math.abs(p.lignes[id].montant), 0);
     assert.equal(somme(p.rubriques.a_payer), p.a_payer_fin_mois, 'les lignes « à payer » s\'additionnent au chiffre');
@@ -143,7 +144,7 @@ try {
     for (const w of p.semaines) { cumul += w.a_recevoir - w.a_payer; assert.equal(w.solde_fin, cumul, `cumul de la semaine ${w.rang}`); }
     assert.equal(p.va_rester, p.solde_calcule - p.a_payer_fin_mois + p.a_recevoir_fin_mois);
   });
-  await verifier('PR6.4 cohérence avec le tableau du mois : « à payer d\'ici la fin du mois » = total « à payer » du mois courant (retards et sans date compris) ; « à recevoir » égal aux lignes à recevoir sans date près (écart voulu)', async () => {
+  await verifier('B4 cohérence avec le tableau du mois : « à payer d\'ici la fin du mois » = total « à payer » du mois courant (retards et sans date compris) ; « à recevoir » égal aux lignes à recevoir sans date près (écart voulu)', async () => {
     const p = await A('tresorerie_lire_prevision', {});
     const t = await A('tresorerie_lire_tableau', { mois: aujourdhui.slice(0, 7) });
     assert.equal(p.a_payer_fin_mois, N(t.totaux.a_payer), 'prévision et tableau doivent annoncer le même « à payer »');
@@ -151,7 +152,7 @@ try {
     const sansDateRecevoir = 9000;
     assert.equal(p.a_recevoir_fin_mois + sansDateRecevoir, N(t.totaux.a_recevoir), '« à recevoir » : même chiffre, aux lignes à recevoir sans date près (écart documenté)');
   });
-  await verifier('PR6.5 régler une ligne après la saisie : « payé depuis cette saisie » et le solde calculé bougent, la ligne reste listée', async () => {
+  await verifier('B5 régler une ligne après la saisie : « payé depuis cette saisie » et le solde calculé bougent, la ligne reste listée', async () => {
     await admin.query("select pg_sleep(0.01)");
     await A('tresorerie_saisir_solde', { montant: 1000000, date: aujourdhui });
     const avant = await A('tresorerie_lire_prevision', {});
@@ -162,7 +163,7 @@ try {
     assert.ok(apres.rubriques.paye.includes(aPayerProche.e));
     assert.ok(!apres.rubriques.a_payer.includes(aPayerProche.e), 'une ligne réglée n\'est plus « à payer »');
   });
-  await verifier('PR6.6 cloisonnement : l\'espace b ne voit ni la saisie ni les lignes de l\'espace a', async () => {
+  await verifier('B6 cloisonnement : l\'espace b ne voit ni la saisie ni les lignes de l\'espace a', async () => {
     espace = 'esp-b';
     const p = await A('tresorerie_lire_prevision', {});
     assert.equal(p.saisie, null);
@@ -171,7 +172,7 @@ try {
     espace = 'esp-a';
     assert.equal((await A('tresorerie_lire_prevision', {})).saisie.montant, 1000000);
   });
-  await verifier('PR6.7 une personne hors de la liste : 403 en lecture comme en saisie ; des données invalides : refus propres', async () => {
+  await verifier('B7 une personne hors de la liste : 403 en lecture comme en saisie ; des données invalides : refus propres', async () => {
     await assert.rejects(service.executer(NAV('bob@exemple.test'), { action: 'tresorerie_lire_prevision' }), (e) => e.statut === 403 && e.code === 'tresorerie_droit_refuse');
     await assert.rejects(service.executer(NAV('bob@exemple.test'), { action: 'tresorerie_saisir_solde', montant: 100, date: aujourdhui }), (e) => e.statut === 403);
     await assert.rejects(A('tresorerie_saisir_solde', { montant: 1.5, date: aujourdhui }), (e) => e.statut === 400);

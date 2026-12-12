@@ -156,6 +156,13 @@ function societeNouvelle(v) {
  * Les actions d'écriture : { cles, valider(demande) → paramètres, executer(cx, paramètres) → résultat }. `valider` lève DemandeInvalide ; `executer` n'est appelé qu'après les contrôles du service
  * (voie, personne, droit de la base) et dans UNE transaction en écriture.
  */
+/** La date d'un solde lu à la banque : valide, pas avant 2000, pas à plus de 366 jours dans le futur (une faute de frappe sur l'année ne fausserait pas toute la prévision). */
+function dateDeSolde(v) {
+  const d = date(v);
+  const limite = new Date(Date.now() + 366 * 86_400_000).toISOString().slice(0, 10);
+  if (typeof d !== 'string' || d < '2000-01-01' || d > limite) non();
+  return d;
+}
 export const ECRITURES = Object.freeze({
   tresorerie_regler: {
     cles: ['echeance_id', 'date', 'moyen'],
@@ -185,7 +192,7 @@ export const ECRITURES = Object.freeze({
   // Le solde lu à la banque (PR 6) : AJOUT SEUL (une ligne de plus à chaque saisie, les anciennes restent). Montant en centimes entiers, négatif permis (compte à découvert).
   tresorerie_saisir_solde: {
     cles: ['montant', 'date'],
-    valider: (d) => ({ montant: (Number.isSafeInteger(d.montant) && Math.abs(d.montant) <= CENTIMES_MAX ? d.montant : non()), date: date(d.date) }),
+    valider: (d) => ({ montant: (Number.isSafeInteger(d.montant) && Math.abs(d.montant) <= CENTIMES_MAX ? d.montant : non()), date: dateDeSolde(d.date) }),
     executer: (cx, p) => appeler(cx, SQL.saisirSolde, [centimesEnTexte(p.montant), p.date]),
   },
   tresorerie_marquer_urgent: {

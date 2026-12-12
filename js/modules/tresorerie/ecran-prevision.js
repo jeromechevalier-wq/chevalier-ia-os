@@ -9,14 +9,15 @@ import { messageEcriture } from './logique-fenetres.js';
 import { dessinerAcces, zoneChargement, zoneErreur } from './acces.js';
 import { BULLES, TEXTES, dateCourte, messageErreur } from './logique.js';
 import {
-  BULLES_PREVISION as B, TEXTES_PREVISION as T, barres, descriptionGraphique, euros, eurosPleins, lireSolde, moins, optionGraphique, phraseTrou, plus, signe, titreSemaine,
+  BULLES_PREVISION as B, TEXTES_PREVISION as T, barres, descriptionGraphique, euros, eurosPleins, eurosRonds, lireSolde, moins, optionGraphique, phraseTrou, plus, signe, titreSemaine,
 } from './logique-prevision.js';
 
-/** Les couleurs du graphique, lues dans le thème au moment de dessiner (le canvas ne lit pas le CSS) : jamais écrites en dur ailleurs. */
+/** Les couleurs du graphique, lues dans le thème au moment de dessiner (le canvas ne lit pas le CSS) : aucune couleur écrite en dur. Une variable absente = null : on ne dessine pas le graphique (les pastilles restent). */
 function couleursTheme() {
   const s = typeof getComputedStyle === 'function' ? getComputedStyle(document.documentElement) : null;
-  const v = (nom, defaut) => (s ? (s.getPropertyValue(nom) || '').trim() : '') || defaut;
-  return { ok: v('--succes', '#1d7a4b'), retard: v('--retard', '#b3261e'), texte: v('--texte', '#29292c'), texte2: v('--texte2', '#69696d'), bordure: v('--bordure', '#0000001a') };
+  const v = (nom) => (s ? (s.getPropertyValue(nom) || '').trim() : '');
+  const c = { ok: v('--succes'), retard: v('--retard'), texte: v('--texte'), texte2: v('--texte2'), bordure: v('--bordure') };
+  return Object.values(c).every(Boolean) ? c : null;
 }
 
 /**
@@ -28,14 +29,18 @@ export function creerPrevision({ donnees, ouvrirModifier }) {
   let vivant = true;
   let numero = 0;
   let rep = null;
-  let detail = null;              // { titre, ids } : les lignes d'un chiffre ou d'une barre
-  let barreChoisie = null;        // id de la barre (« semaine-1 »…) dont le détail est ouvert
+  let cle = null;                 // ce qui est ouvert sous le graphique : { barre: 'semaine-1' } ou { rubrique: 'a_payer', titre } ; les lignes sont RECALCULÉES depuis la dernière lecture à chaque dessin
+  let zoneDetail = null;
+  let racineSemaines = null;
   let erreurSaisie = '';
   let enCours = false;
-  const saisie = { montant: '', date: '', dateTouchee: false };   // ce que la personne tape : gardé quand l'écran se redessine
+  const saisie = { montant: '', date: '', dateTouchee: false, touche: false };   // ce que la personne tape : gardé quand l'écran se redessine
   let registre = [];
   const observateurs = [];
 
+  // Le thème change (clair / sombre) : le canvas ne lit pas le CSS, on relit les couleurs et on redessine.
+  const surTheme = typeof MutationObserver === 'function' ? new MutationObserver(() => { if (vivant && rep) dessiner(); }) : null;
+  surTheme?.observe(document.documentElement, { attributes: true, attributeFilter: ['data-theme'] });
   const libererGraphique = () => { registre.forEach((e) => e.dispose()); registre = []; observateurs.splice(0).forEach((o) => o.disconnect()); };
 
   // ————— ① Ce que je tape —————
@@ -43,7 +48,7 @@ export function creerPrevision({ donnees, ouvrirModifier }) {
   const modifie = () => {
     const c = valeurSaisie();
     if (c === null || !saisie.date) return false;
-    return !rep.saisie || c !== rep.saisie.montant || saisie.date !== rep.saisie.date;
+    return saisie.touche || !rep.saisie || c !== rep.saisie.montant || saisie.date !== rep.saisie.date;   // une personne qui retape exactement le même solde le même jour est entendue (nouvelle lecture de la banque)
   };
   function messagePourSaisie() {
     if (saisie.montant.trim() === '') return rep.saisie ? '' : T.montantVide;
@@ -68,14 +73,14 @@ export function creerPrevision({ donnees, ouvrirModifier }) {
     enCours = false;
     if (!vivant) return;
     toast(T.enregistre);
-    detail = null;
-    barreChoisie = null;
+    cle = null;
     await charger({ reinitialiser: true });
   }
   function initialiserSaisie() {
     saisie.montant = rep?.saisie ? euros(rep.saisie.montant) : '';
     saisie.date = rep?.saisie?.date ?? rep?.aujourdhui ?? '';
     saisie.dateTouchee = false;
+    saisie.touche = false;
   }
 
   function dessinerSaisie() {
@@ -86,6 +91,7 @@ export function creerPrevision({ donnees, ouvrirModifier }) {
       dataset: { role: 'saisie-solde' },
       oninput: (ev) => {
         saisie.montant = ev.target.value;
+        saisie.touche = true;
         if (!saisie.dateTouchee && rep?.aujourdhui) { saisie.date = rep.aujourdhui; const d = element.querySelector('[data-role="saisie-date-solde"]'); if (d) d.value = saisie.date; }   // une nouvelle lecture du solde est datée d'aujourd'hui, sauf si la personne choisit un autre jour
         majBoutonEtMessage();
       },
@@ -93,7 +99,7 @@ export function creerPrevision({ donnees, ouvrirModifier }) {
     });
     const champDate = h('input', {
       type: 'date', class: 'champ tresorerie-case-ecrire', value: saisie.date, 'aria-label': 'Date du solde lu à la banque', dataset: { role: 'saisie-date-solde' },
-      oninput: (ev) => { saisie.date = ev.target.value; saisie.dateTouchee = true; majBoutonEtMessage(); },
+      oninput: (ev) => { saisie.date = ev.target.value; saisie.dateTouchee = true; saisie.touche = true; majBoutonEtMessage(); },
     });
     const bouton = h('button', { type: 'button', class: 'bouton bouton-petit bouton-principal', dataset: { role: 'enregistrer-solde' }, onclick: enregistrer }, enCours ? 'Enregistrement…' : T.enregistrer);
     const aide = h('p', { class: 'tresorerie-aide', dataset: { role: 'aide-saisie' }, role: 'status' }, message);
@@ -121,23 +127,27 @@ export function creerPrevision({ donnees, ouvrirModifier }) {
   }
 
   // ————— ② Ce que l'application calcule —————
-  const montrer = (titre, ids) => { detail = { titre, ids }; barreChoisie = null; dessiner(); };
+  const montrer = (rubrique, titre) => { cle = { rubrique, titre }; majDetail(); };
   /** Une ligne du tableau calculé : le libellé, la case grise (cliquable quand elle a des lignes), le mot « calculé » ; `manque` : la bulle du « – ⓘ » ; `sous` : une petite phrase sous la ligne. */
   function lignesCalculees({ role, libelle, valeur, texte, ids = null, titreDetail = libelle, manque = null, fort = false, sous = null }) {
     const absent = !Number.isInteger(valeur);
-    const contenu = absent ? valeurManquante(manque ?? B.aucunSolde, libelle) : (ids ? h('button', { type: 'button', class: 'tresorerie-montant-clic', 'aria-label': `${libelle} : ${texte}. Voir les lignes`, dataset: { role: `voir-${role}` }, onclick: () => montrer(titreDetail, ids) }, texte) : texte);
+    const contenu = absent ? valeurManquante(manque ?? B.aucunSolde, libelle) : (ids ? h('button', { type: 'button', class: 'tresorerie-montant-clic', 'aria-label': `${libelle} : ${texte}. Voir les lignes`, dataset: { role: `voir-${role}` }, onclick: () => montrer(role.replace('-', '_'), titreDetail) }, texte) : texte);
     return [
       h('tr', { class: fort ? 'tresorerie-calcul-fort' : '', dataset: { ligne: role } },
         h('th', { scope: 'row' }, libelle),
         h('td', { class: 'tresorerie-calcul-case', dataset: { role } }, contenu),
         h('td', { class: 'tresorerie-prevision-nature' }, T.calcule)),
-      sous ? h('tr', { class: 'tresorerie-calcul-note' }, h('td', { colSpan: 3 }, sous)) : null,
+      sous && (!Array.isArray(sous) || sous.some(Boolean)) ? h('tr', { class: 'tresorerie-calcul-note' }, h('td', { colSpan: 3 }, sous)) : null,
     ];
   }
   function dessinerCalcul() {
     const r = rep;
-    const sousSansDate = h('small', { class: 'tresorerie-calcul-sous', dataset: { role: 'sans-date' } }, `dont ${r.nb_sans_date} ${r.nb_sans_date > 1 ? 'lignes sans date' : 'ligne sans date'}, comptée${r.nb_sans_date > 1 ? 's' : ''} à payer `, iconeInfo(B.sansDate, 'Lignes sans date'));
-    const sousRetard = Number.isInteger(r.dont_en_retard) ? h('small', { class: 'tresorerie-calcul-sous', dataset: { role: 'dont-en-retard' } }, `dont en retard : ${euros(r.dont_en_retard)} €`) : null;
+    const sousSansDate = r.nb_sans_date > 0 ? h('small', { class: 'tresorerie-calcul-sous', dataset: { role: 'sans-date' } }, `dont ${r.nb_sans_date} ${r.nb_sans_date > 1 ? 'lignes sans date' : 'ligne sans date'}, comptée${r.nb_sans_date > 1 ? 's' : ''} à payer `, iconeInfo(B.sansDate, 'Lignes sans date')) : null;
+    const n = r.nb_a_recevoir_sans_date ?? 0;
+    const sousRetard = [
+      Number.isInteger(r.dont_en_retard) ? h('small', { class: 'tresorerie-calcul-sous', dataset: { role: 'dont-en-retard' } }, `dont en retard : ${euros(r.dont_en_retard)} €`) : null,
+      n > 0 ? h('small', { class: 'tresorerie-calcul-sous', dataset: { role: 'recevoir-sans-date' } }, `${n} ${n > 1 ? 'lignes à recevoir sans date, non comptées' : 'ligne à recevoir sans date, non comptée'} `, iconeInfo(B.recevoirSansDate, 'Lignes à recevoir sans date')) : null,
+    ];
     return h('div', { class: 'tresorerie-bloc-prevision', dataset: { role: 'bloc-calcul' } },
       h('h2', { class: 'tresorerie-prevision-titre' }, h('span', { class: 'tresorerie-prevision-numero', 'aria-hidden': 'true' }, '2'), T.titreCalcul),
       h('table', { class: 'tresorerie-calcul' }, h('tbody', {},
@@ -152,20 +162,22 @@ export function creerPrevision({ donnees, ouvrirModifier }) {
   }
 
   // ————— ③ Le compte semaine par semaine —————
-  const idsDeBarre = (id) => {
-    if (id === 'aujourdhui') return { titre: `${T.paye} et ${T.recu.toLowerCase()}`, ids: [...rep.rubriques.paye, ...rep.rubriques.recu] };
-    const s = rep.semaines.find((x) => `semaine-${x.rang}` === id);
-    return s ? { titre: titreSemaine(s), ids: [...s.a_payer_ids, ...s.a_recevoir_ids] } : null;
-  };
+  /** Ce qui est ouvert, recalculé depuis la lecture la plus récente (une facture décalée quitte sa semaine ; une barre qui n'existe plus ferme le détail). */
+  function detailCourant() {
+    if (!cle || !rep) return null;
+    if (cle.rubrique) return rep.rubriques[cle.rubrique] ? { titre: cle.titre, ids: rep.rubriques[cle.rubrique] } : null;
+    if (cle.barre === 'aujourdhui') return { titre: `${T.paye} et ${T.recu.toLowerCase()}`, ids: [...rep.rubriques.paye, ...rep.rubriques.recu] };
+    const sem = rep.semaines.find((x) => `semaine-${x.rang}` === cle.barre);
+    return sem ? { titre: titreSemaine(sem), ids: [...sem.a_payer_ids, ...sem.a_recevoir_ids] } : null;
+  }
   function choisirBarre(id) {
-    const d = idsDeBarre(id);
-    if (!d) return;
-    detail = d;
-    barreChoisie = id;
-    dessiner();
+    cle = cle?.barre === id ? null : { barre: id };   // un second clic sur la même barre referme
+    majDetail();
   }
   function dessinerGraphique(liste) {
-    const racine = graphique(registre, optionGraphique(liste, couleursTheme()), 300, descriptionGraphique(liste));
+    const couleurs = couleursTheme();
+    if (!couleurs) return null;   // pas de variable de thème : pas de graphique (les pastilles dessous donnent les mêmes chiffres)
+    const racine = graphique(registre, optionGraphique(liste, couleurs), 300, descriptionGraphique(liste));
     const entree = registre[registre.length - 1];
     const lier = () => {
       if (!entree.instance) return false;
@@ -183,40 +195,56 @@ export function creerPrevision({ donnees, ouvrirModifier }) {
     const liste = barres(rep);
     const phrase = phraseTrou(rep);
     const cadre = liste.length
-      ? [phrase ? h('div', { class: 'tresorerie-bandeau', role: 'alert', dataset: { role: 'phrase-trou' } }, icone('triangle-alert', { taille: 18 }), h('span', {}, phrase)) : null,
+      ? [phrase ? h('div', { class: 'tresorerie-bandeau', role: 'status', dataset: { role: 'phrase-trou' } }, icone('triangle-alert', { taille: 18 }), h('span', {}, phrase)) : null,
         dessinerGraphique(liste),
         h('div', { class: 'tresorerie-semaines', role: 'group', 'aria-label': 'Voir les factures d’une semaine', dataset: { role: 'semaines' } },
-          liste.map((b) => h('button', { type: 'button', class: `tresorerie-semaine${barreChoisie === b.id ? ' actif' : ''}`, 'aria-pressed': String(barreChoisie === b.id), dataset: { barre: b.id }, onclick: () => (barreChoisie === b.id ? (detail = null, barreChoisie = null, dessiner()) : choisirBarre(b.id)) },
-            b.libelle, h('small', {}, `${b.valeur < 0 ? '−' : ''}${eurosPleins(Math.abs(b.valeur))}`)))),
-        h('p', { class: 'tresorerie-aide' }, T.clic)]
+          liste.map((b) => h('button', { type: 'button', class: `tresorerie-semaine${cle?.barre === b.id ? ' actif' : ''}`, 'aria-pressed': String(cle?.barre === b.id), dataset: { barre: b.id }, onclick: () => choisirBarre(b.id) },
+            b.libelle, h('small', {}, `${b.valeur < 0 ? '−' : ''}${eurosRonds(b.valeur)}`)))),
+        h('p', { class: 'tresorerie-aide' }, T.legendeBarres), h('p', { class: 'tresorerie-aide' }, T.clic)]
       : [h('p', { class: 'tresorerie-graphique-vide', dataset: { role: 'graphique-vide' } }, valeurManquante(B.graphique, 'Graphique'), ' ', B.aucunSolde)];
-    return h('div', { class: 'tresorerie-bloc-prevision', dataset: { role: 'bloc-semaines' } },
+    racineSemaines = h('div', { class: 'tresorerie-bloc-prevision', dataset: { role: 'bloc-semaines' } },
       h('h2', { class: 'tresorerie-prevision-titre' }, h('span', { class: 'tresorerie-prevision-numero', 'aria-hidden': 'true' }, '3'), T.titreSemaines),
       rep.saisie ? h('p', { class: 'tresorerie-aide', dataset: { role: 'date-solde' } }, `Part du solde calculé d’aujourd’hui, à partir de la saisie du ${dateCourte(rep.saisie.saisi_jour)}. Une barre = ce qui restera sur le compte à la fin de la semaine, en comptant ce qu’on paie et ce qu’on reçoit.`) : null,
       ...cadre);
+    return racineSemaines;
   }
 
   // ————— Les lignes d'un chiffre ou d'une barre —————
   function dessinerDetail() {
+    const detail = detailCourant();
     if (!detail) return null;
     const lignes = detail.ids.map((id) => rep.lignes[id]).filter(Boolean);
-    const rangees = lignes.map((l) => h('li', {},
-      h('button', { type: 'button', class: 'tresorerie-detail-ligne', dataset: { role: 'ligne-detail', echeance: l.echeance_id }, onclick: () => ouvrirModifier({ echeanceId: l.echeance_id }) },
-        h('span', { class: 'tresorerie-detail-nom' }, l.nom ?? valeurManquante(BULLES.nom, 'Société'), l.urgent ? h('small', { class: 'tresorerie-detail-mot' }, ' urgent') : null),
-        h('span', { class: 'tresorerie-detail-numero' }, l.numero ?? valeurManquante(BULLES.numero, 'N° de facture')),
-        h('span', { class: 'tresorerie-detail-date' }, l.date_echeance ? dateCourte(l.date_echeance) : valeurManquante(BULLES.echeance, 'Échéance'), l.en_retard ? h('small', { class: 'tresorerie-detail-mot tresorerie-detail-retard' }, ' en retard') : null, l.regle ? h('small', { class: 'tresorerie-detail-mot' }, l.montant > 0 ? ' reçue' : ' payée') : null),
-        h('span', { class: 'tresorerie-detail-montant' }, signe(l.montant)))));
+    const rangees = lignes.map((l) => h('li', { class: 'tresorerie-detail-ligne', dataset: { role: 'ligne-detail', echeance: l.echeance_id } },
+      h('span', { class: 'tresorerie-detail-nom' },
+        h('button', { type: 'button', class: 'tresorerie-lien', dataset: { role: 'ouvrir-ligne' }, 'aria-label': `Ouvrir la facture ${l.numero ?? ''} de ${l.nom ?? 'cette société'} pour la modifier`.replace('  ', ' '), onclick: () => ouvrirModifier({ echeanceId: l.echeance_id }) }, l.nom ?? 'Société'),
+        l.nom ? null : valeurManquante(BULLES.nom, 'Société'), l.urgent ? h('small', { class: 'tresorerie-detail-mot' }, ' urgent') : null),
+      h('span', { class: 'tresorerie-detail-numero' }, l.numero ?? valeurManquante(BULLES.numero, 'N° de facture')),
+      h('span', { class: 'tresorerie-detail-date' }, l.date_echeance ? dateCourte(l.date_echeance) : valeurManquante(BULLES.echeance, 'Échéance'), l.en_retard ? h('small', { class: 'tresorerie-detail-mot tresorerie-detail-retard' }, ' en retard') : null, l.regle ? h('small', { class: 'tresorerie-detail-mot' }, l.montant > 0 ? ' reçue' : ' payée') : null),
+      h('span', { class: 'tresorerie-detail-montant' }, signe(l.montant))));
     return h('section', { class: 'tresorerie-detail', dataset: { role: 'detail' }, 'aria-label': detail.titre },
       h('div', { class: 'tresorerie-detail-tete' },
         h('h3', {}, `${detail.titre} (${lignes.length})`),
-        h('button', { type: 'button', class: 'bouton bouton-petit bouton-secondaire', dataset: { role: 'fermer-detail' }, onclick: () => { detail = null; barreChoisie = null; dessiner(); } }, T.fermer)),
+        h('button', { type: 'button', class: 'bouton bouton-petit bouton-secondaire', dataset: { role: 'fermer-detail' }, onclick: () => { cle = null; majDetail(); } }, T.fermer)),
       lignes.length ? h('ul', { class: 'tresorerie-detail-liste' }, rangees) : h('p', { class: 'tresorerie-aide', dataset: { role: 'detail-vide' } }, T.rienDansLaListe));
+  }
+  /** Ne redessine QUE la section des lignes et l'état des pastilles : le graphique et la saisie en cours ne bougent pas, le focus reste sur le bouton cliqué. */
+  function majDetail() {
+    if (!vivant || !rep || !zoneDetail) return;
+    if (cle && !detailCourant()) cle = null;
+    remplir(zoneDetail, dessinerDetail());
+    element.querySelectorAll('[data-barre]').forEach((b) => { const actif = cle?.barre === b.dataset.barre; b.classList.toggle('actif', actif); b.setAttribute('aria-pressed', String(actif)); });
   }
 
   function dessiner() {
     if (!vivant || !rep) return;
     libererGraphique();
-    remplir(element, dessinerSaisie(), dessinerCalcul(), dessinerSemaines(), dessinerDetail());
+    const avait = element.contains(document.activeElement) ? document.activeElement : null;
+    const repere = avait?.dataset?.role ?? null;
+    if (cle && !detailCourant()) cle = null;
+    zoneDetail = h('div', { class: 'tresorerie-detail-zone' });
+    remplir(element, dessinerSaisie(), dessinerCalcul(), dessinerSemaines(), zoneDetail);
+    remplir(zoneDetail, dessinerDetail());
+    if (repere && !['saisie-solde', 'saisie-date-solde'].includes(repere)) element.querySelector(`[data-role="${repere}"]`)?.focus?.();
   }
 
   /** Relit la prévision. La saisie en cours (ce que la personne a tapé) est gardée, sauf à la première lecture et après un enregistrement (`reinitialiser`). */
@@ -241,6 +269,6 @@ export function creerPrevision({ donnees, ouvrirModifier }) {
     dessiner();
   }
 
-  return { element, charger: () => charger(), arreter() { vivant = false; libererGraphique(); } };
+  return { element, charger: () => charger(), arreter() { vivant = false; surTheme?.disconnect(); libererGraphique(); } };
 }
 

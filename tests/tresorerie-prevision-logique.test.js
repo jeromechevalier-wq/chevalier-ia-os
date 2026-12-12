@@ -55,7 +55,7 @@ describe('T-PR6.21 les barres et les phrases', () => {
   test('T-PR6.21 sous chaque barre : ce qu\'on paie, ce qu\'on reçoit, ou « rien de prévu »', () => {
     assert.equal(sousBarre(SEM(1, '2026-12-21', 5000000, 0, 0)), 'paie 50 000 €');
     assert.equal(sousBarre(SEM(2, '2026-12-28', 0, 7700000, 0)), 'reçoit 77 000 €');
-    assert.equal(sousBarre(SEM(2, '2026-12-28', 1050, 2000, 0)), 'paie 10,50 € · reçoit 20 €');
+    assert.equal(sousBarre(SEM(2, '2026-12-28', 1050, 2000, 0)), 'paie 11 €\nreçoit 20 €');
     assert.equal(sousBarre(SEM(4, '2027-01-11', 0, 0, 0)), 'rien de prévu');
     assert.equal(libelleSemaine(SEM(0, '2026-12-14')), 'Cette semaine');
   });
@@ -97,15 +97,21 @@ describe('T-PR6.22 l\'option du graphique', () => {
     const p = optionGraphique(barres({ solde_calcule: 1000, semaines: [SEM(0, '2026-12-14', 0, 0, 2000)] }), COULEURS);
     assert.equal(p.yAxis.min, 0);
   });
+  test('T-PR6.22 les deux sens la même semaine : chacun sur sa ligne, arrondis à l\'euro ; de la place sous l\'axe pour deux lignes', () => {
+    assert.equal(optionGraphique(liste, COULEURS).grid.bottom, 74);
+    assert.equal(sousBarre(SEM(2, '2026-12-28', 1050, 2000, 0)).split('\n').length, 2);
+  });
   test('T-PR6.22 le nom de chaque semaine et sa ligne « paie / reçoit » sont sur l\'axe', () => {
     const f = o.xAxis.axisLabel.formatter;
     assert.equal(f('aujourdhui'), 'Aujourd’hui');
     assert.equal(f('semaine-1'), 'Sem. du 21/12\npaie 50 000 €');
   });
-  test('T-PR6.22 aucune couleur écrite en dur dans le code de l\'écran : elles sont lues dans le thème', () => {
-    const code = readFileSync(new URL('../js/modules/tresorerie/logique-prevision.js', import.meta.url), 'utf8').replace(/\/\/.*$/gm, '').replace(/\/\*[\s\S]*?\*\//g, '');
-    assert.doesNotMatch(code, /#[0-9a-fA-F]{3,8}\b/);
-    assert.doesNotMatch(code, /rgb\(|hsl\(/);
+  test('T-PR6.22 aucune couleur écrite en dur dans le code de l\'écran ni de la logique : elles sont lues dans le thème', () => {
+    for (const f of ['logique-prevision.js', 'ecran-prevision.js']) {
+      const code = readFileSync(new URL(`../js/modules/tresorerie/${f}`, import.meta.url), 'utf8').replace(/\/\/.*$/gm, '').replace(/\/\*[\s\S]*?\*\//g, '');
+      assert.doesNotMatch(code, /#[0-9a-fA-F]{3,8}\b/, f);
+      assert.doesNotMatch(code, /rgb\(|hsl\(/, f);
+    }
   });
   test('T-PR6.22 le graphique se lit aussi à voix haute : une phrase avec chaque barre', () => {
     assert.equal(descriptionGraphique(liste), 'Ce qui restera sur le compte : Aujourd’hui 100 000 €, Cette semaine 30 000 €, Sem. du 21/12 moins 20 000 €, Sem. du 28/12 57 000 €, Sem. du 04/01 42 000 €.');
