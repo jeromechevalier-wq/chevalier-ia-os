@@ -533,6 +533,20 @@ export const PRECHARGEMENT = {
     'js/modules/pilotage/reperes.js',
     'js/os/onglets.js',
   ] },
+  previsionnel: { modules: [
+    'js/modules/previsionnel/etat.js',
+    'js/modules/previsionnel/index.js',
+  ], ecrans: [
+    'js/modules/achatscommun/cadre-repliable.js',
+    'js/modules/achatscommun/etat.js',
+    'js/modules/achatscommun/fenetre-action.js',
+    'js/modules/previsionnel/acces.js',
+    'js/modules/previsionnel/depot.js',
+    'js/modules/previsionnel/donnees.js',
+    'js/modules/previsionnel/ecran-tableau.js',
+    'js/modules/previsionnel/ecrans.js',
+    'js/modules/previsionnel/logique.js',
+  ] },
   projets: { modules: [
     'js/modules/projets/donnees.js',
     'js/modules/projets/index.js',

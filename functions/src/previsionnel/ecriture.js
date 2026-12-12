@@ -10,6 +10,17 @@ import { ErreurPrevisionnel } from './erreurs.js';
 
 export const euros = (c) => `${(c / 100).toFixed(2).replace('.', ',')} €`;
 
+/** La ligne d'en-tête (PR 6, l'écran du tableau) : son numéro, le texte de chacune de ses cases (lettre de colonne → texte), la colonne des libellés (la plus à gauche) et la dernière ligne de poste. */
+function enteteDe(E, calcul) {
+  const textes = {};
+  for (const c of E.onglet.m.parLigne.get(E.entete.ligne)?.cellules ?? []) {
+    const v = calcul.brut(E.onglet, c);
+    if (typeof v === 'string' && v.trim() !== '') textes[numVersCol(c.col)] = v.trim();
+  }
+  const libelle = E.colsLibelle.length ? Math.min(...E.colsLibelle) : null;
+  return { ligne: E.entete.ligne, textes, colonneLibelle: libelle ? numVersCol(libelle) : null, derniereLigne: E.lignes.reduce((m, l) => Math.max(m, l.ligne), E.entete.ligne) };
+}
+
 /** Lit la structure d'un prévisionnel. Ne modifie rien. */
 export function lireClasseur(octets) {
   const cl = ouvrirClasseur(octets);
@@ -24,6 +35,7 @@ export function lireClasseur(octets) {
     colonneComptes: E.colCompte ? numVersCol(E.colCompte) : null,
     rubriques: E.rubriques.map((r) => ({ ligne: r.ligne, titre: r.titre, plage: { ...r.plage }, lignes: [...r.lignes], horsSomme: [...r.horsSomme] })),
     lignes: E.lignes.map(({ colLibelle, exactes, ...l }) => ({ ...l, valeurs: { ...l.valeurs }, formules: { ...l.formules }, horsSomme: l.horsSomme ?? null })),
+    entete: enteteDe(E, calcul),
     styles: E.stylesCases,
     largeurs: E.largeurs,
     fusions: E.fusions,

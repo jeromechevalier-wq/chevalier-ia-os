@@ -1,0 +1,45 @@
+/* Module Prévisionnel (PR 6, 12/12/2026) : le tableau du fichier déposé, en lecture seule. Les COULEURS DU TABLEAU (fonds, texte, gras, italique) viennent du fichier du client et sont posées une à une par le script
+   (jamais écrites ici). Le reste n'utilise que les variables de tokens.css (lisible en thème clair ET sombre). La feuille est « posée sur l'écran » : en mode sombre elle garde ses fonds clairs et son texte foncé
+   (le texte de la feuille et celui des ⓘ qu'elle porte sont foncés, jamais ceux du thème). Le sens ne tient jamais à la couleur seule : « ⚠ à saisir » (mot, symbole, cadre en pointillés). Ordinateur seulement :
+   pas de version téléphone (le même tableau, rétréci). Toutes les classes commencent par « previsionnel- » (ou sont rangées sous .page-previsionnel) : rien ne change sur les autres écrans. */
+.page-previsionnel { display: flex; flex-direction: column; gap: var(--esp-6); min-width: 0; --prev-feuille-fond: #ffffff; --prev-feuille-texte: #1b1b1b; --prev-feuille-trait: #c8c8c8; }
+.previsionnel-tete { display: block; }
+.previsionnel-etat { margin: var(--esp-2) 0 var(--esp-6); display: flex; align-items: center; flex-wrap: wrap; gap: var(--esp-2); color: var(--texte2); font-size: var(--fs-menu); }
+.previsionnel-etat strong { font-weight: var(--poids-moyen); color: var(--texte); }
+.previsionnel-donnees-ia { display: inline-flex; align-items: center; gap: var(--esp-2); }
+.previsionnel-lien-discret { padding: 0; border: 0; background: none; color: var(--texte2); font: inherit; text-decoration: underline; text-underline-offset: 3px; cursor: pointer; }
+.previsionnel-lien-discret:hover { color: var(--texte); }
+.previsionnel-lien-discret:focus-visible { outline: 2px solid var(--accent-trait); outline-offset: 2px; border-radius: var(--rayon-petit); }
+.previsionnel-boutons { display: flex; flex-wrap: wrap; gap: var(--esp-4); }
+.previsionnel-corps { display: flex; flex-direction: column; gap: var(--esp-6); min-width: 0; }
+
+/* Le récapitulatif des cases changées dans le fichier : le cadre commun (css/achatsfournisseurs.css), avec une ligne par case et ses deux réponses. */
+.previsionnel-recap-ligne { display: flex; align-items: center; flex-wrap: wrap; justify-content: space-between; gap: var(--esp-4); }
+.previsionnel-recap-texte { min-width: 0; overflow-wrap: anywhere; }
+.previsionnel-recap-reponses { display: inline-flex; flex-wrap: wrap; gap: var(--esp-3); }
+
+/* La feuille : le tableau du client, à largeur fixe (rien à faire défiler de côté), en-tête collé en haut quand on descend. Aucun « overflow » sur les parents : il casserait « sticky ». */
+.previsionnel-feuille-zone { min-width: 0; }
+.previsionnel-feuille { width: 100%; table-layout: fixed; border-collapse: collapse; background: var(--prev-feuille-fond); color: var(--prev-feuille-texte);
+  font-family: 'Aptos Narrow', 'Arial Narrow', 'Liberation Sans Narrow', 'Roboto Condensed', var(--police-texte); font-stretch: condensed; font-size: var(--fs-menu); border: 1px solid var(--prev-feuille-trait); }
+.previsionnel-feuille th, .previsionnel-feuille td { padding: var(--esp-1) var(--esp-3); border: 1px solid var(--prev-feuille-trait); text-align: left; vertical-align: middle; line-height: 1.35; overflow-wrap: anywhere; font-weight: var(--poids-normal); }
+.previsionnel-feuille thead th { position: sticky; top: 0; z-index: 3; background: var(--prev-feuille-fond); }
+.previsionnel-feuille .previsionnel-th-mois, .previsionnel-feuille .previsionnel-montant { text-align: right; }
+.previsionnel-montant { white-space: nowrap; font-variant-numeric: tabular-nums; }
+.previsionnel-feuille .previsionnel-mois-choisi { border-left: 2px solid var(--prev-feuille-texte); }
+.previsionnel-vide td { height: var(--esp-9); padding-top: 0; padding-bottom: 0; }
+
+/* Une case à saisir : mot, symbole ET cadre en pointillés (lisible sans la couleur). Fond blanc et texte noir : la case reste lisible sur n'importe quel fond de rubrique. */
+.previsionnel-feuille td.previsionnel-a-saisir { background: #ffffff; color: #000000; border: 2px dashed #000000; font-weight: var(--poids-moyen); font-style: normal; text-align: right; }
+.previsionnel-a-saisir-mot { display: inline-flex; align-items: center; gap: var(--esp-1); white-space: nowrap; }
+
+/* Les ⓘ et les « – » portés par la feuille : texte foncé (la feuille est claire même en mode sombre), bulle dans les couleurs du thème. */
+.previsionnel-feuille .bouton-info, .previsionnel-feuille .valeur-manquante { color: var(--prev-feuille-texte); }
+.previsionnel-feuille td.previsionnel-a-saisir .bouton-info { color: #000000; }
+.previsionnel-feuille .bulle-info { color: var(--texte); font-style: normal; font-weight: var(--poids-normal); text-align: left; font-family: var(--police-texte); font-stretch: normal; }
+
+/* Les lignes sans montant sur ces mois : UNE ligne dépliable (aucune ligne ne disparaît du fichier). */
+.previsionnel-groupe-bouton { display: flex; align-items: center; gap: var(--esp-2); width: 100%; padding: 0; border: 0; background: none; color: inherit; font: inherit; text-align: left; cursor: pointer; }
+.previsionnel-groupe-bouton:hover { text-decoration: underline; }
+.previsionnel-groupe-bouton:focus-visible { outline: 2px solid var(--accent-trait); outline-offset: 2px; }
+.previsionnel-groupe-fleche { display: inline-block; width: 1em; }
