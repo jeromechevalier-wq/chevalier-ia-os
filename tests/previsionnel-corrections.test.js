@@ -5,7 +5,7 @@ import assert from 'node:assert/strict';
 import { fabriquerClasseur, extraire, retoucher, zipper } from './_previsionnel-classeur.js';
 import { lireClasseur, ecrireMontants, insererLignesReserve } from '../functions/src/previsionnel/index.js';
 import { formulesQuiOntChange } from '../functions/src/previsionnel/insertion.js';
-import { analyser, evaluer, ErreurValeur, ErreurNonGeree } from '../functions/src/previsionnel/formules.js';
+import { analyser, evaluer, ErreurValeur, ErreurNonGeree, PROFONDEUR_MAX_IMBRICATION, PROFONDEUR_MAX_ARBRE } from '../functions/src/previsionnel/formules.js';
 import { lireZip } from '../functions/src/previsionnel/zip-classeur.js';
 
 const SHEET = 'xl/worksheets/sheet1.xml';
@@ -53,12 +53,53 @@ describe('Prévisionnel PR 1 : corrections après relecture', () => {
     const inf = evaluer(analyser('1E300*1E300'), ctx);
     assert.ok(inf instanceof ErreurValeur && inf.code === '#NUM!');
     // dans un fichier : la formule trop longue ou trop profonde est listée « non gérée », rien ne plante
-    const longue = '1' + '+1'.repeat(4200), profonde = '('.repeat(4000) + '1' + ')'.repeat(4000);
-    for (const formule of [longue, profonde]) {
+    // La profondeur refusée est fixée par le code (jamais par la pile de Node, qui varie avec la charge et l'état du compilateur) :
+    // le résultat doit être identique à chaque passage, y compris après de nombreux passages qui « chauffent » le code.
+    const longue = '1' + '+1'.repeat(4200), chaine = '1' + '+1'.repeat(3999), profonde = '('.repeat(4000) + '1' + ')'.repeat(4000);
+    for (const [formule, raison, passages] of [[longue, 'formule trop longue, non gérée', 1], [chaine, 'formule trop profonde, non gérée', 10], [profonde, 'formule trop profonde, non gérée', 10]]) {
       const o = retoucher(base.octets, (n, t) => (n === 'xl/worksheets/sheet2.xml' ? t.replace(/(<c r="B2"><f>)[^<]*/, `$1${formule}`) : undefined));
+      for (let i = 0; i < passages; i++) {
+        const r = lireClasseur(o);
+        assert.deepEqual(r.formulesNonCalculees.map((x) => [x.cellule, x.raison]), [['B2', raison]], `passage ${i}`);
+        assert.ok(ecrireMontants(o, 4, [{ ligne: 5, montant: 10000 }]).ecrites.length === 1, `passage ${i}`);
+      }
+    }
+  });
+
+  test('1.10 profondeur : une imbrication raisonnable est calculée avec sa valeur, les limites sont exactes (limite − 1 calculé, limite refusé)', () => {
+    const ctx = { feuille: 'F', lire: () => null, bornes: () => ({ maxCol: 3, maxLigne: 5 }) };
+    assert.equal(evaluer(analyser('('.repeat(20) + '1' + ')'.repeat(20)), ctx), 100);
+    assert.equal(evaluer(analyser('1' + '+1'.repeat(100)), ctx), 10100);
+    // les 64 niveaux qu'Excel accepte, combinés (fonction + signe + parenthèses), restent calculés
+    let combine = '1'; for (let i = 0; i < 64; i++) combine = `SUM(1,-(${combine}))`;
+    assert.ok(typeof evaluer(analyser(combine), ctx) === 'number');
+    let si = '1'; for (let i = 0; i < 64; i++) si = `IF(1,(${si}),0)`;
+    assert.equal(evaluer(analyser(si), ctx), 100);
+    // une longue addition qu'on calculait avant reste calculée
+    assert.equal(evaluer(analyser('1' + '+1'.repeat(1400)), ctx), 140100);
+    const refuse = (f) => assert.throws(() => analyser(f), (e) => e instanceof ErreurNonGeree && /trop profonde/.test(e.raison));
+    // imbrication : n signes « - » = n + 2 niveaux d'analyse (l'expression et chaque signe, plus le dernier)
+    assert.equal(evaluer(analyser('-'.repeat(PROFONDEUR_MAX_IMBRICATION - 2) + '1'), ctx), 100);
+    refuse('-'.repeat(PROFONDEUR_MAX_IMBRICATION - 1) + '1');
+    // arbre : une chaîne de k additions a la hauteur k + 1
+    assert.equal(evaluer(analyser('1' + '+1'.repeat(PROFONDEUR_MAX_ARBRE - 2)), ctx), (PROFONDEUR_MAX_ARBRE - 1) * 100);
+    assert.equal(evaluer(analyser('1' + '+1'.repeat(PROFONDEUR_MAX_ARBRE - 1)), ctx), PROFONDEUR_MAX_ARBRE * 100);
+    refuse('1' + '+1'.repeat(PROFONDEUR_MAX_ARBRE));
+  });
+
+  test('1.10 une chaîne de 3000 cases qui dépendent l\'une de l\'autre : même résultat à chaque passage (la pile ne décide pas)', () => {
+    let lignes = '';
+    for (let i = 20; i < 3020; i++) lignes += `<row r="${i}"><c r="K${i}"><f>K${i + 1}+1</f><v>1</v></c></row>`;
+    lignes += '<row r="3020"><c r="K3020"><v>1</v></c></row>';
+    const o = retoucher(base.octets, (n, t) => (n === 'xl/worksheets/sheet2.xml' ? t.replace('</sheetData>', `${lignes}</sheetData>`) : undefined));
+    let attendu = null;
+    for (let i = 0; i < 10; i++) {
       const r = lireClasseur(o);
-      assert.ok(r.formulesNonCalculees.every((x) => typeof x.raison === 'string'));
-      assert.ok(ecrireMontants(o, 4, [{ ligne: 5, montant: 10000 }]).ecrites.length === 1);
+      const e = ecrireMontants(o, 4, [{ ligne: 5, montant: 10000 }]);
+      const vu = JSON.stringify([r.formulesNonCalculees.map((x) => [x.cellule, x.raison]), e.ecrites.length, e.refusees]);
+      assert.equal(e.ecrites.length, 1, `passage ${i}`);
+      if (attendu === null) { attendu = vu; assert.ok(/chaîne de cases trop longue/.test(vu), vu.slice(0, 300)); }
+      assert.equal(vu, attendu, `passage ${i}`);
     }
   });
 
