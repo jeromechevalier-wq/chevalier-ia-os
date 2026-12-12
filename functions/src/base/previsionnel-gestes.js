@@ -8,6 +8,7 @@ import { lireClasseur, ecrireMontants } from '../previsionnel/index.js';
 import { rapprocher, appliquerReponses, normaliser, repondre as repondreRapprochement } from '../previsionnel/rapprochement.js';
 import { lireBalance, calculerMois, ranger, MOTIF_PRECEDENTE_ABSENTE } from '../previsionnel/balance.js';
 import { SQL } from './previsionnel-sql.js';
+import { creerContexteBalance, lireParLeCode, terminer, periodeDuPdf, MESSAGE_PDF_ILLISIBLE } from './previsionnel-balance-pdf.js';
 import { refus } from './previsionnel-erreurs.js';
 
 export const TAILLE_MAX = 10 * 1024 * 1024;
@@ -313,12 +314,14 @@ export async function appliquerBalance(cx, annee, mois, base = null, documents =
   const lignes = b.lignes.filter((l) => l.etat === 'active' && !l.calculee).map((l) => ({ id: l.id, ...(l.compte ? { numero: l.compte } : {}) }));
   const corr = (await lire(cx, 'correspondances', [annee])).filter((c) => c.genre === 'compte').map((c) => ({ compte: c.cle, ligneId: c.ligne_id }));
   const rg = ranger(calcul, lignes, corr);
+  const lecteurs = await lecteursDesBalances(cx, [courant, precedent]);
   const avertissements = [];
   let rangees = 0;
   for (const l of rg.lignes) {
     const dejaLue = b.cases.get(`${l.ligneId}:${mois}`);
     if (dejaLue?.valeurLue === l.montant && dejaLue.valeurLueDocument === courant.id) continue;
-    const r = await appeler(cx, 'f_ajouter_valeur_lue', [l.ligneId, mois, euros(l.montant), courant.id, 'code', null, null, null, precedent?.id ?? null, null, null, l.comptes.map((c) => c.compte)]);
+    const origine = origineDeLaLecture(lecteurs, l.comptes.map((c) => c.compte));   // « ia » si un compte additionné a été lu par le repli IA d'une balance PDF (PR 11)
+    const r = await appeler(cx, 'f_ajouter_valeur_lue', [l.ligneId, mois, euros(l.montant), courant.id, origine.lecteur, origine.modele, null, null, precedent?.id ?? null, null, null, l.comptes.map((c) => c.compte)]);
     avertissements.push(...(r.avertissements ?? []));
     rangees += 1;
   }
@@ -326,6 +329,22 @@ export async function appliquerBalance(cx, annee, mois, base = null, documents =
   for (const x of rg.sansLigne) if (!ouvertes.has(`cpt:${x.compte}`)) { ouvertes.add(`cpt:${x.compte}`); await appeler(cx, 'f_poser_question', ['compte_inconnu', `cpt:${x.compte}`, MOTIFS.compte_inconnu, null, null]); }
   for (const q of rg.questions) if (!ouvertes.has(`cpt:${q.compte}`)) { ouvertes.add(`cpt:${q.compte}`); await appeler(cx, 'f_poser_question', ['compte_inconnu', `cpt:${q.compte}`, propre(q.texte, 500, MOTIFS.compte_inconnu), null, null]); }
   return { motif: null, rangees, sansLigne: rg.sansLigne, questions: rg.questions, avertissements: [...new Set([...avertissements, ...calcul.avertissements])] };
+}
+
+/**
+ * PR 11 : par document, les comptes qu'une IA a lus (repli d'une balance PDF) et le modèle. Seul un document PDF peut en avoir : une balance Excel n'interroge JAMAIS les colonnes de la migration 086.
+ * Rend Map(id → { comptes: Set, modele }) pour les documents qui en ont.
+ */
+async function lecteursDesBalances(cx, documents) {
+  const ids = documents.filter((d) => d && !estExcel(d)).map((d) => d.id);
+  if (!ids.length) return new Map();
+  const rows = await lire(cx, 'documents_lecteurs', [ids]);   // un PDF n'a de soldes que s'il a été lu, donc seulement quand la migration 086 est installée
+  return new Map(rows.filter((r) => Array.isArray(r.comptes_lus_par_ia) && r.comptes_lus_par_ia.length).map((r) => [r.id, { comptes: new Set(r.comptes_lus_par_ia), modele: r.modele_lecture ?? null }]));
+}
+/** La valeur lue d'une ligne vient de l'IA si un des comptes additionnés a été lu par elle (dans l'une des deux balances) ; sinon du code. */
+function origineDeLaLecture(lecteurs, comptes) {
+  for (const { comptes: ia, modele } of lecteurs.values()) if (comptes.some((c) => ia.has(c))) return { lecteur: 'ia', modele };
+  return { lecteur: 'code', modele: null };
 }
 
 /** Applique la balance du mois, puis celle du mois suivant (dont le « mois précédent » vient de changer). */
@@ -338,7 +357,7 @@ export async function appliquerBalanceEtSuivant(cx, annee, mois) {
 const MIME_XLSX = 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet';
 const estExcel = (d) => String(d.mime ?? '').includes('spreadsheetml') || String(d.chemin ?? '').endsWith('.xlsx');
 /** Deux documents du même mois et du même genre qui se font concurrence : le même fichier (même empreinte), ou deux balances Excel de la même période (« Lequel garder ? »). */
-const memeGroupe = (a, b) => a.id !== b.id && a.genre === b.genre && a.periode === b.periode && (a.empreinte === b.empreinte || (a.genre === 'balance' && estExcel(a) && estExcel(b) && a.lue === true && b.lue === true));
+const memeGroupe = (a, b) => a.id !== b.id && a.genre === b.genre && a.periode === b.periode && (a.empreinte === b.empreinte || (a.genre === 'balance' && a.lue === true && b.lue === true));
 const EN_CONCURRENCE = Object.freeze(['actif', 'ecarte_doublon']);
 const anneeMois = (d) => ({ annee: Number(d.periode.slice(0, 4)), mois: Number(d.periode.slice(5, 7)) });
 
@@ -389,18 +408,22 @@ export async function deposerDocument(cx, env, { genre, nom, octets, annee, mois
   const type = genreDeFichier(octets);
   let balance = null;
   if (genre === 'balance' && type === 'xlsx') balance = lireBalance(octets, { nom: nomDeFichier(nom) });   // illisible : ErreurPrevisionnel (rien n'est rangé)
+  // PR 11 : une balance PDF est lue PAR LE CODE d'abord (aucun appel IA ici). Illisible (scan, colonnes introuvables) : le document est gardé, rien n'est envoyé, la saisie reste possible.
+  const pdf = genre === 'balance' && type === 'pdf' ? await lireParLeCode(octets) : null;
   await verrouiller(cx, annee);
   if (!(await lire(cx, 'fichiers_annee', [annee])).length) throw refus(409, 'fichier_necessaire');
+  // Migration 086 pas installée : un PDF reste « gardé » comme avant (le code n'a nulle part où noter l'origine de la lecture).
+  const pdfLu = pdf?.statut === 'ok' && (await lire(cx, 'balance_pdf_installe'))[0]?.installe === true ? pdf : null;
   const empreinte = sha256(octets);
   const chemin = `previsionnel/${annee}/documents/${empreinte}.${type === 'pdf' ? 'pdf' : 'xlsx'}`;
   // La balance du mois d'AVANT (celle qu'il faut aussi pour le calcul) se range avec son mois, même déposée depuis le mois d'après ; une période qui n'est ni l'un ni l'autre : « autre mois », gardée mais pas utilisée.
-  const fin = balance?.periode?.fin ?? null;
+  const fin = balance?.periode?.fin ?? pdfLu?.lecture.periode?.fin ?? null;
   const moisRange = fin && mois > 1 && fin.annee === annee && fin.mois === mois - 1 ? mois - 1 : mois;
   const ailleurs = fin !== null && (fin.annee !== annee || fin.mois !== moisRange);
   const periode = premierDuMois(annee, moisRange);
-  if (!ailleurs) { const q = await confirmationDocument(cx, annee, balance ? moisTouches('balance', moisRange) : [moisRange], confirme); if (q) return q; }   // avant tout rangement
+  if (!ailleurs) { const q = await confirmationDocument(cx, annee, balance || pdfLu ? moisTouches('balance', moisRange) : [moisRange], confirme); if (q) return q; }   // avant tout rangement
   const mime = type === 'pdf' ? 'application/pdf' : MIME_XLSX;
-  const concurrente = balance && !ailleurs && (await lire(cx, 'documents_annee', [annee])).some((x) => x.genre === 'balance' && x.etat === 'actif' && x.lue === true && x.periode === periode && x.empreinte !== empreinte);
+  const concurrente = (balance || pdfLu) && !ailleurs && (await lire(cx, 'documents_annee', [annee])).some((x) => x.genre === 'balance' && x.etat === 'actif' && x.lue === true && x.periode === periode && x.empreinte !== empreinte);
   await ranger_(env, chemin, octets, mime);
   const d = await appeler(cx, 'f_ajouter_document', [genre, nomDeFichier(nom), empreinte, chemin, mime, periode, null, ailleurs ? 'autre_mois' : 'actif']);
   const avertissements = [...(d.avertissements ?? [])];
@@ -417,7 +440,28 @@ export async function deposerDocument(cx, env, { genre, nom, octets, annee, mois
       return { ecrit: true, document_id: d.document_id, etat, ...rangeePour, lecture: r.motif ? 'sans_calcul' : 'lue', cases_remplies: r.rangees, ...(r.motif ? { motif: MOTIFS[r.motif] } : {}), comptes_sans_ligne: r.sansLigne.length + r.questions.length, avertissements: [...new Set(avertissements)] };
     }
   }
+  if (pdf && !pdfLu && pdf.statut !== 'ok') return { ecrit: true, document_id: d.document_id, etat, ...rangeePour, lecture: 'illisible', motif: pdf.message, avertissements: [...new Set(avertissements)] };
+  // Le même fichier déjà déposé : rien n'est relu ni renvoyé à l'IA, ses soldes sont déjà rangés.
+  if (pdfLu && !ailleurs && etat !== 'autre_mois' && !avertissements.includes('doublon_ecarte')) return deposerBalancePdf(cx, env, { pdfLu, documentId: d.document_id, etat, annee, moisRange, rangeePour, avertissements });
   return { ecrit: true, document_id: d.document_id, etat, ...rangeePour, lecture: 'gardee', avertissements: [...new Set(avertissements)] };
+}
+
+/**
+ * PR 11 : la suite du dépôt d'une balance PDF déjà lue par le code. L'IA n'est appelée (repli, UN essai court) QUE si le document sera utilisé : état « actif » après le verrou, ni doublon
+ * ni autre mois. Un doublon écarté est lu par le code seul. Les soldes sont rangés comme ceux d'une balance Excel ; l'origine (comptes lus par l'IA, modèle) est notée sur le document.
+ */
+async function deposerBalancePdf(cx, env, { pdfLu, documentId, etat, annee, moisRange, rangeePour, avertissements }) {
+  const ctx = env.iaBalance ?? creerContexteBalance({ espace: env.config.espace });
+  const lu = await terminer(pdfLu, ctx, documentId, etat === 'actif');
+  avertissements.push(...lu.avertissements);
+  const sortie = { ecrit: true, document_id: documentId, etat, ...rangeePour, lecteur: lu.lecteur, total: lu.controle, comptes_non_lus: lu.nonLus.slice(0, 50), ...(lu.motifIA ? { motif_ia: lu.motifIA } : {}) };
+  if (!lu.comptes.length) return { ...sortie, lecture: 'illisible', motif: MESSAGE_PDF_ILLISIBLE, avertissements: [...new Set(avertissements)] };
+  for (const c of lu.comptes) await appeler(cx, 'f_ajouter_solde', [documentId, c.compte, euros(c.debit), euros(c.credit)]);
+  if (lu.comptesIA.length) await cx.interroger(SQL.document_noter_lecture, [documentId, lu.comptesIA, lu.modele ?? null]);
+  if (etat !== 'actif') return { ...sortie, lecture: 'gardee', avertissements: [...new Set(avertissements)] };
+  const r = await appliquerBalanceEtSuivant(cx, annee, moisRange);
+  avertissements.push(...r.avertissements);
+  return { ...sortie, lecture: r.motif ? 'sans_calcul' : 'lue', cases_remplies: r.rangees, ...(r.motif ? { motif: MOTIFS[r.motif] } : {}), comptes_sans_ligne: r.sansLigne.length + r.questions.length, avertissements: [...new Set(avertissements)] };
 }
 
 /** « Garder celui-ci » : ce document devient le document utilisé, l'autre (ou les autres) du même mois est gardé de côté (retiré, jamais détruit). Sa balance, s'il y en a une, est relue pour que ses valeurs suivent. */
@@ -470,7 +514,7 @@ async function resumeBalance(cx, documentId) {
 /**
  * Les documents du mois (PR 8) : ceux déposés pour ce mois, et la balance du mois d'avant (utilisée pour le calcul). Chacun dit son état (actif, doublon écarté, autre mois, retiré),
  * s'il est lu (balance Excel), son format, et : pour une balance en doublon, ses totaux ; pour une balance d'un autre mois, le mois de sa période (relu dans le fichier gardé).
- * Aucune lecture n'est faite pour un PDF : sa lecture arrive aux PR 10 et 11.
+ * Aucune lecture n'est faite ici : un PDF de balance est lu au dépôt (PR 11), un bulletin PDF plus tard (PR 10).
  */
 async function documentsDuMois(cx, env, documents, an, m) {
   const periode = premierDuMois(an, m), precedente = m > 1 ? premierDuMois(an, m - 1) : null;
@@ -480,7 +524,7 @@ async function documentsDuMois(cx, env, documents, an, m) {
     const excel = estExcel(d);
     const enConcurrence = EN_CONCURRENCE.includes(d.etat) && documents.some((x) => EN_CONCURRENCE.includes(x.etat) && memeGroupe(x, d));
     let resume = null;
-    if (enConcurrence && d.genre === 'balance' && excel && d.lue) resume = await resumeBalance(cx, d.id);
+    if (enConcurrence && d.genre === 'balance' && d.lue) resume = await resumeBalance(cx, d.id);
     sortie.push({ id: d.id, genre: d.genre, nom: d.nom, etat: d.etat, format: excel ? 'xlsx' : 'pdf', lue: d.lue === true, mois: Number(d.periode.slice(5, 7)), depose_le: d.cree_le, retire_le: d.retire_le, doublon: enConcurrence, resume });
   }
   return sortie;
@@ -490,8 +534,12 @@ async function documentsDuMois(cx, env, documents, an, m) {
 export async function lireMoisDocument(cx, env, documentId) {
   const d = (await lire(cx, 'document_un', [documentId]))[0];
   if (!d) throw refus(404, 'document_introuvable');
-  if (d.etat !== 'autre_mois' || d.genre !== 'balance' || !estExcel(d)) return { mois_reel: null };
-  try { const fin = lireBalance(await octetsDe(env, d.chemin), { nom: d.nom }).periode?.fin; return { mois_reel: fin ? { annee: fin.annee, mois: fin.mois } : null }; } catch { return { mois_reel: null }; }
+  if (d.etat !== 'autre_mois' || d.genre !== 'balance') return { mois_reel: null };
+  try {
+    const octets = await octetsDe(env, d.chemin);
+    const fin = estExcel(d) ? lireBalance(octets, { nom: d.nom }).periode?.fin : (await periodeDuPdf(octets))?.fin;   // un PDF : la période, par le code seul (aucun appel IA)
+    return { mois_reel: fin ? { annee: fin.annee, mois: fin.mois } : null };
+  } catch { return { mois_reel: null }; }
 }
 
 export async function lireEtat(cx, env, { annee, mois }) {

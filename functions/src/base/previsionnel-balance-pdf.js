@@ -1,0 +1,199 @@
+// Module Prévisionnel, PR 11 : lire une balance PDF (base/previsionnel-gestes.js l'appelle ; base/previsionnel-base.js branche le contexte et écrit les coûts).
+// Règles (brief 11, critères 11.1 à 11.4) :
+//  - d'abord NOTRE CODE sur le texte du PDF et la position de chaque morceau (previsionnel/balance-pdf.js) : cas normal, aucun appel à une IA ;
+//  - l'IA seulement en REPLI, pour les rangées dont le code ne sait pas quelle colonne est le débit ou le crédit. Elle reçoit UN message fait de numéros de comptes de classes 6 et 7 et de leurs
+//    nombres : jamais le PDF, une page, un libellé, ni une rangée d'un autre compte (clients, fournisseurs, salariés, banque : jamais gardées, jamais envoyées). Au moindre doute (garde,
+//    previsionnel/garde-balance.js), RIEN ne part ;
+//  - UN seul essai de 20 secondes au plus (la base coupe une transaction inactive à 60 secondes), et seulement si le document sera utilisé (décidé par l'appelant) ;
+//  - la clé OpenRouter est celle du module, lue à l'exécution (`<ESPACE>_OPENROUTER_PREVISIONNEL`), jamais gardée ni journalisée ; `provider.data_collection: 'deny'` est posé par le client commun ;
+//  - chaque appel qui a répondu est noté pour une ligne `couts_ia` (workflow « previsionnel », pièce jointe = identifiant du document) : `ecrireCouts` l'écrit après la transaction du geste,
+//    sous le rôle `robot_lecture` (le seul à pouvoir écrire cette table), avec le coût converti en euros au taux fixe de la maison ;
+//  - rien de ce qui est lu en dehors des montants n'est gardé : ni libellé de compte, ni texte extrait, ni message envoyé, ni réponse.
+import { randomUUID } from 'node:crypto';
+import { ouvrirPdf, PAGES_LECTURE_MAX, DELAI_LECTURE_PDF_MS } from './lecture-factures/pdf.js';
+import { creerClientIA, jsonDeReponse, STATUTS_REFUS } from './lecture-factures/client-ia.js';
+import { dollarsEnEuros, TAUX_DOLLAR_EN_EURO, TAUX_DOLLAR_EN_EURO_DATE } from './lecture-factures/conversion.js';
+import { nomPourNommer } from '../securite/nom-espace.js';
+import { lireBalancePdf, finaliserBalancePdf, MESSAGE_SCAN, MESSAGE_COLONNES } from '../previsionnel/balance-pdf.js';
+import { gardeRangee, gardeMessage, COLONNES } from '../previsionnel/garde-balance.js';
+import { SQL } from './previsionnel-sql.js';
+
+/** Le modèle d'IA de la balance : valeur de départ, À FAIRE VALIDER PAR JÉROME (des numéros de comptes et des montants, sans libellé, partent chez l'hébergeur de ce modèle). */
+export const MODELE_BALANCE = 'deepseek/deepseek-v4.1-flash';
+export const MESSAGE_TROP_LONGUE = 'Lecture impossible : cette balance a trop de pages. Demande-la en Excel ou saisis les montants.';
+export const MESSAGE_PDF_ILLISIBLE = 'Lecture impossible : demande la balance en Excel ou saisis les montants.';
+/** UN seul essai de 20 secondes au plus. */
+export const ESSAIS_IA = 1;
+const DELAI_IA_MS = 20_000;
+
+export const CONSIGNE = [
+  'Tu reçois des rangées d\'une balance comptable : un numéro de compte et les nombres de la rangée, dans l\'ordre de lecture.',
+  'Pour chaque compte, indique quel nombre est le débit et quel nombre est le crédit, et réponds par UN SEUL objet JSON, sans texte autour :',
+  '{"rangees":[{"compte":"...","debit":nombre ou null,"credit":nombre ou null}]}',
+  'Chaque valeur est exactement l\'un des nombres reçus pour ce compte, ou null s\'il n\'y en a pas. N\'invente jamais un nombre.',
+].join('\n');
+
+/** Le nom du secret de la clé OpenRouter du module : identifiant de l'espace sans tirets, en majuscules. */
+export const nomSecretPrevisionnel = (espace) => `${nomPourNommer(String(espace), { majuscules: true }) ?? 'ESPACE_INVALIDE'}_OPENROUTER_PREVISIONNEL`;
+
+/**
+ * Le contexte d'UNE demande : le client IA n'est créé que si on en a besoin (la clé est lue alors, à l'exécution) ; les appels faits sont notés pour `ecrireCouts`.
+ *  - lireSecret(nom) : async → la clé ; absente ou illisible = pas d'IA ; creerClient({ cle }) : le client (les essais injectent un faux, jamais le vrai service).
+ */
+export function creerContexteBalance({ lireSecret = null, creerClient = ({ cle }) => creerClientIA({ cle }), modele = MODELE_BALANCE, espace }) {
+  let client;   // undefined = pas encore cherché ; null = pas de clé
+  return {
+    appels: [],
+    modele,
+    async ia() {
+      if (client !== undefined) return client;
+      client = null;
+      if (typeof lireSecret === 'function' && typeof modele === 'string' && modele.trim()) {
+        try { const cle = await lireSecret(nomSecretPrevisionnel(espace)); if (typeof cle === 'string' && cle.trim()) client = creerClient({ cle: cle.trim() }); } catch { client = null; }
+      }
+      return client;
+    },
+  };
+}
+
+/** Les morceaux de texte d'une page, rangés par rangées (de haut en bas, puis de gauche à droite) avec leur position : [[{ x, w, t }]]. Même regroupement que `rangsDePage` (lecteur des factures). */
+export function rangeesAvecPositions(items) {
+  const morceaux = items.filter((i) => i.str?.trim()).map((i) => ({ x: i.transform[4], y: i.transform[5], w: Number.isFinite(i.width) ? i.width : 0, t: i.str.trim() })).sort((a, b) => b.y - a.y);
+  const rangs = [];
+  let ancre = null;
+  for (const m of morceaux) {
+    if (ancre === null || ancre - m.y > 2.5) { rangs.push([]); ancre = m.y; }
+    rangs.at(-1).push({ x: m.x, w: m.w, t: m.t });
+  }
+  return rangs.map((r) => r.sort((a, b) => a.x - b.x));
+}
+
+/** Le texte d'un PDF, page par page, avec les positions : { pages } ou { illisible: motif }. Le temps est borné ; la tâche du lecteur est toujours détruite. */
+export async function extrairePages(octets) {
+  let doc = null, minuterie;
+  try {
+    const limite = new Promise((_, rejeter) => { minuterie = setTimeout(() => rejeter(new Error('PDF trop long à lire')), DELAI_LECTURE_PDF_MS); });
+    const travail = (async () => {
+      doc = await ouvrirPdf(octets);
+      if (doc.numPages > PAGES_LECTURE_MAX) return { illisible: 'trop_longue' };
+      const pages = [];
+      for (let n = 1; n <= doc.numPages; n += 1) pages.push(rangeesAvecPositions((await (await doc.getPage(n)).getTextContent()).items));
+      return { pages };
+    })();
+    travail.catch(() => {});
+    return await Promise.race([travail, limite]);
+  } catch { return { illisible: 'pdf_illisible' }; } finally {
+    clearTimeout(minuterie);
+    try { await doc?.destroy(); } catch { /* déjà détruit */ }
+  }
+}
+
+const enEuros = (centimes) => Number((centimes / 100).toFixed(2));
+const enCentimes = (euros) => Math.round(euros * 100);
+
+/**
+ * La lecture PAR LE CODE d'un PDF : { statut: 'illisible', motif, message } ou { statut: 'ok', lecture, pages }. Aucun appel à une IA. `lecture.repli` : les rangées que le code ne sait pas ranger.
+ */
+export async function lireParLeCode(octets) {
+  const e = await extrairePages(octets);
+  if (e.illisible) return { statut: 'illisible', motif: e.illisible, message: e.illisible === 'trop_longue' ? MESSAGE_TROP_LONGUE : MESSAGE_PDF_ILLISIBLE };
+  const lecture = lireBalancePdf(e.pages);
+  if (lecture.scan) return { statut: 'illisible', motif: 'scan', message: MESSAGE_SCAN };
+  if (lecture.colonnesIntrouvables) return { statut: 'illisible', motif: 'colonnes', message: MESSAGE_COLONNES };
+  return { statut: 'ok', lecture, pages: e.pages };
+}
+
+/** Un appel à l'IA (UN seul essai). Rend { reponse } ou { refus: statut } ou { panne: true }. */
+async function appelerIA(ctx, client, messages, piece) {
+  for (let essai = 1; essai <= ESSAIS_IA; essai += 1) {
+    try {
+      const rep = await client.completer({ modele: ctx.modele, messages, extra: { max_tokens: 4000, reasoning: { effort: 'none' } }, delaiMs: DELAI_IA_MS });
+      const cout = typeof rep.cout_dollars === 'number' ? dollarsEnEuros(rep.cout_dollars) : null;
+      ctx.appels.push({ piece, etape: 'lecture-balance', modele: rep.modele ?? ctx.modele, jetons_entree: rep.jetons_entree ?? null, jetons_sortie: rep.jetons_sortie ?? null,
+        cout_eur: cout, taux_usd_eur: cout === null ? null : TAUX_DOLLAR_EN_EURO, date_taux: cout === null ? null : TAUX_DOLLAR_EN_EURO_DATE, id: rep.id ?? `previsionnel/${randomUUID()}` });
+      return { reponse: rep };
+    } catch (e) {
+      if (STATUTS_REFUS.includes(e?.statut) || e?.statut === 429) return { refus: e.statut };
+    }
+  }
+  return { panne: true };
+}
+
+/**
+ * Le repli : demande à l'IA, pour les rangées que le code n'a pas su ranger, quel nombre est le débit et quel nombre est le crédit. Rend
+ *   { reponses: [{ compte, debit, credit }] (centimes, déjà vérifiées : chaque valeur est l'un des nombres envoyés), modele?, motif? }.
+ * `motif` dit pourquoi rien n'a été demandé ou lu : 'ia_non_regle' (clé absente), 'garde' (un doute : rien n'est parti), 'ia_refus', 'ia_indisponible', 'reponse_mal_formee'.
+ * `piece` : l'identifiant du document (pour la ligne de coût) ; `ctx.appels` reçoit l'appel fait.
+ */
+export async function completerParIA(lecture, pages, ctx, piece) {
+  if (!lecture.repli.length) return { reponses: [] };
+  const client = await ctx.ia();
+  if (!client) return { reponses: [], motif: 'ia_non_regle' };
+  // Garde 1 : chaque rangée source retenue (et ses voisines collées à elle). Au moindre doute, RIEN ne part.
+  const texte = (p, i) => (pages[p]?.[i] ?? []).map((c) => c.t).join(' ');
+  for (const r of lecture.repli) {
+    const [p, i] = r.pos;
+    if (!gardeRangee({ texte: r.texte, avant: i > 0 ? texte(p, i - 1) : '', apres: texte(p, i + 1) }).ok) return { reponses: [], motif: 'garde' };
+  }
+  const message = { colonnes: [...COLONNES], rangees: lecture.repli.map((r) => ({ compte: r.compte, nombres: r.nombres.map(enEuros) })) };
+  // Garde 2 : le message construit, valeur par valeur.
+  if (!gardeMessage(message).ok) return { reponses: [], motif: 'garde' };
+  const r = await appelerIA(ctx, client, [{ role: 'system', content: CONSIGNE }, { role: 'user', content: JSON.stringify(message) }], piece);
+  if (r.refus !== undefined) return { reponses: [], motif: 'ia_refus' };
+  if (r.panne) return { reponses: [], motif: 'ia_indisponible' };
+  const objet = r.reponse.tronquee ? null : jsonDeReponse(r.reponse.texte);
+  if (!objet || !Array.isArray(objet.rangees)) return { reponses: [], motif: 'reponse_mal_formee' };
+  // La réponse est contrôlée rangée par rangée : un compte envoyé (une seule fois), chaque valeur est l'un des nombres envoyés pour lui (ou null). Une rangée douteuse reste « non lue ».
+  const envoyes = new Map(lecture.repli.map((x) => [x.compte, x.nombres]));
+  const vus = new Set(), reponses = [];
+  for (const x of objet.rangees) {
+    if (x === null || typeof x !== 'object' || typeof x.compte !== 'string' || !envoyes.has(x.compte) || vus.has(x.compte)) continue;
+    vus.add(x.compte);
+    const nombres = [...envoyes.get(x.compte)];
+    const prendre = (v) => {
+      if (v === null || v === undefined) return 0;
+      if (typeof v !== 'number') return null;
+      const c = enCentimes(v);
+      const i = nombres.indexOf(c);
+      if (i < 0) return null;
+      nombres.splice(i, 1);   // un même nombre n'est pas pris deux fois (sauf s'il a été envoyé deux fois)
+      return c;
+    };
+    const debit = prendre(x.debit), credit = prendre(x.credit);
+    if (debit === null || credit === null || (x.debit == null && x.credit == null)) continue;   // une rangée sans aucun nombre choisi n'est pas lue : on ne devine pas un zéro
+    reponses.push({ compte: x.compte, debit, credit });
+  }
+  return { reponses, modele: String(r.reponse.modele ?? ctx.modele).slice(0, 100) };
+}
+
+/**
+ * Lecture complète : le code, puis (seulement si `iaPermise`) le repli. Rend { statut: 'illisible', motif, message } ou
+ *   { statut: 'ok', periode, comptes, comptesIA, nonLus, controle, avertissements, lecteur: 'code' | 'ia', modele?, motifIA? }.
+ * `iaPermise` : vrai seulement si le document sera utilisé (décidé par l'appelant, après le verrou).
+ */
+export async function lireBalanceDePdf(octets, ctx, { piece, iaPermise = false } = {}) {
+  const l = await lireParLeCode(octets);
+  if (l.statut !== 'ok') return l;
+  return terminer(l, ctx, piece, iaPermise);
+}
+/** La suite d'une lecture déjà faite par le code (l'appelant a regardé la période avant de décider d'appeler l'IA). */
+export async function terminer(l, ctx, piece, iaPermise) {
+  let ia = { reponses: [] };
+  if (iaPermise && l.lecture.repli.length) ia = await completerParIA(l.lecture, l.pages, ctx, piece);
+  const fin = finaliserBalancePdf(l.lecture, ia.reponses);
+  return { statut: 'ok', ...fin, lecteur: fin.comptesIA.length ? 'ia' : 'code', ...(fin.comptesIA.length ? { modele: ia.modele } : {}), ...(ia.motif ? { motifIA: ia.motif } : {}) };
+}
+
+/** La période d'un PDF de balance, par le code seul (pour dire de quel mois il est). null si elle ne se lit pas. */
+export async function periodeDuPdf(octets) {
+  const l = await lireParLeCode(octets);
+  return l.statut === 'ok' ? l.lecture.periode : null;
+}
+
+/** Écrit une ligne `couts_ia` par appel (sous le rôle `robot_lecture`, dans `cx`). `espace` : l'identifiant de l'espace. */
+export async function ecrireCouts(cx, espace, appels) {
+  for (const a of appels) {
+    await cx.interroger(SQL.cout_ia, [a.piece ?? null, a.etape, null, a.modele, a.jetons_entree, a.jetons_sortie,
+      `${nomPourNommer(String(espace)) ?? espace} - previsionnel`, a.cout_eur, a.taux_usd_eur, a.date_taux, a.id]);
+  }
+}

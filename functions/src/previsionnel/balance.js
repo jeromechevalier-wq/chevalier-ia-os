@@ -32,7 +32,7 @@ export function reconnaitreColonne(titre) {
 }
 
 /** Texte → centimes entiers, sans nombre à virgule (« 1 234,56 », « 1.234,56 », « (100,00) » → négatif, « - » → 0). null si ce n'est pas un montant sûr. */
-function texteEnCentimes(s) {
+export function texteEnCentimes(s) {
   let t = String(s).replace(/[\s ]/g, '').replace(/€/g, '');
   if (t === '' || /^[-–—]+$/.test(t)) return 0;
   let signe = 1;
@@ -59,7 +59,7 @@ function enCentimes(v) {
   return null;
 }
 /** Numéro de compte : en tête de la cellule (« 601000 », « 601000 - Achats 1 », « 606.100 », « 606 100 »). { compte } | { illisible } | null (pas un compte). */
-function lireCompte(v) {
+export function lireCompte(v) {
   let digits;
   if (typeof v === 'number') { const n = v / 100; if (!Number.isInteger(n) || n <= 0) return /^[67]/.test(String(Math.abs(n))) ? { illisible: true } : null; digits = String(n); }
   else if (typeof v === 'string') {
@@ -93,7 +93,7 @@ function dateExcel(valeur) {
 }
 const cleDate = (d) => d.annee * 10000 + d.mois * 100 + d.jour;
 /** La période : « du … au … » d'abord, sinon exactement deux dates ; à défaut null. */
-function lirePeriode(textes, serials) {
+export function lirePeriode(textes, serials) {
   for (const t of textes) {
     const m = /(?:^|\s)du\s+(.*?)\s+au\s+(.*)$/i.exec(t);
     if (m) { const d1 = datesDuTexte(m[1]), d2 = datesDuTexte(m[2]); if (d1.length && d2.length) return { debut: d1[0], fin: d2[0] }; }
