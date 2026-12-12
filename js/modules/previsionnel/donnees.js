@@ -17,5 +17,15 @@ export function creerDonnees({ client }) {
     repondreRetouche: ({ changementId, reponse, confirme = false }) => action(ACTIONS.confirmerFichier, { changement_id: changementId, reponse, ...(confirme ? { confirme: true } : {}) }),
     /** Le fichier rempli : { nom, contenu (base64), avertissements } ou { aucun_fichier: true }. */
     telecharger: ({ annee = null } = {}) => action(ACTIONS.telecharger, annee ? { annee } : {}),
+    /** Écrire un montant (centimes entiers, ou null = case vidée). `ancienneVue` : ce que l'écran montrait (la base dit « valeur changée entre-temps » sinon). `confirme` : après l'avertissement d'un mois déjà validé. */
+    changerMontant: ({ ligneId, mois, montant, ancienneVue = null, confirme = false }) => action(ACTIONS.changerMontant, { ligne_id: ligneId, mois, montant, ancienne_vue: ancienneVue, ...(confirme ? { confirme: true } : {}) }),
+    /** Remettre la valeur lue (un changement de plus : rien ne s'efface). */
+    revenirValeurLue: ({ ligneId, mois, confirme = false }) => action(ACTIONS.revenirValeurLue, { ligne_id: ligneId, mois, ...(confirme ? { confirme: true } : {}) }),
+    /** L'historique d'une case : { changements: [{ ancienne, nouvelle, genre, quand, qui, par_ou… }] }, le plus récent d'abord. */
+    lireHistoriqueCase: ({ ligneId, mois }) => action(ACTIONS.historiqueCase, { ligne_id: ligneId, mois }),
+    validerMois: ({ annee, mois }) => action(ACTIONS.validerMois, { annee, mois }),
+    rouvrirMois: ({ annee, mois }) => action(ACTIONS.rouvrirMois, { annee, mois }),
+    /** Toutes les données du module (réglages > sauvegarde) : valeurs, corrections, réponses du récapitulatif, mois, gestes… */
+    exporter: () => action(ACTIONS.exporter, {}),
   };
 }

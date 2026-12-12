@@ -362,4 +362,31 @@ export const scenarios = [
       assert.ok(Number.isSafeInteger(r.ancienne) && Number.isSafeInteger(r.nouvelle));
     },
   },
+  {
+    nom: '7.3 corrections du mois : lire_etat rend les changements du mois (qui, quand, par où), le plus récent d\'abord, et le genre du document de la valeur lue',
+    async essai(ctx) {
+      await ctx.deposer(F.octets);
+      await ctx.appeler('previsionnel_deposer_document', { genre: 'balance', nom: 'balance-janvier.xlsx', contenu: b64(balanceXlsx('01/01/2026', '31/01/2026', Object.values(lignesBalance))), annee: 2026, mois: 1 });
+      let e = await ctx.appeler('previsionnel_lire_etat', { annee: 2026, mois: 1 });
+      const produit = e.lignes.find((l) => l.compte === '700000');
+      assert.equal(produit.case.valeur_lue_genre, 'balance');
+      assert.deepEqual(e.corrections, []);
+      const salarie = e.lignes.find((l) => l.ligne === R[2]);
+      assert.equal(salarie.case.valeur_lue_genre, null, 'rien n\'a été lu pour cette case');
+      await ctx.appeler('previsionnel_changer_montant', { ligne_id: produit.ligne_id, mois: 1, montant: produit.case.valeur_lue + 5000, ancienne_vue: produit.case.valeur });
+      await ctx.appeler('previsionnel_changer_montant', { ligne_id: salarie.ligne_id, mois: 1, montant: 123400, ancienne_vue: salarie.case.valeur });
+      e = await ctx.appeler('previsionnel_lire_etat', { annee: 2026, mois: 1 });
+      assert.equal(e.corrections.length, 2);
+      assert.equal(e.corrections[0].ligne_id, salarie.ligne_id, 'le plus récent d\'abord');
+      assert.equal(e.corrections[0].nouvelle, 123400);
+      assert.equal(e.corrections[1].nouvelle, produit.case.valeur_lue + 5000);
+      for (const c of e.corrections) { assert.equal(c.qui, ADRESSE); assert.equal(c.par_ou, 'ecran'); assert.ok(c.quand); assert.ok(Number.isSafeInteger(c.nouvelle)); }
+      assert.deepEqual((await ctx.appeler('previsionnel_lire_etat', { annee: 2026, mois: 2 })).corrections, [], 'un autre mois : aucune correction');
+      await ctx.appeler('previsionnel_revenir_valeur_lue', { ligne_id: produit.ligne_id, mois: 1 });
+      e = await ctx.appeler('previsionnel_lire_etat', { annee: 2026, mois: 1 });
+      assert.equal(e.corrections.length, 3);
+      assert.equal(e.corrections[0].genre, 'retour_valeur_lue');
+      assert.equal(e.corrections[0].nouvelle, produit.case.valeur_lue);
+    },
+  },
 ];

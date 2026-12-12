@@ -18,7 +18,8 @@ export function fausseBase({ installe = true, panne = null } = {}) {
   const session = { role: null, utilisateur: null, par_ou: null };
   let ouvertures = 0;
   const requetes = [];
-  const horodatage = () => new Date(Date.UTC(2026, 11, 12, 10, 0, 0) + (++etat.ordre) * 1000).toISOString();
+  // Au format RÉEL de la base (timestamptz::text) : « 2026-12-12 10:00:01.000000+00 », pas un ISO avec T et Z.
+  const horodatage = () => new Date(Date.UTC(2026, 11, 12, 10, 0, 0) + (++etat.ordre) * 1000).toISOString().replace('T', ' ').replace('Z', '000+00');
 
   // ---------- la vue des cases (migration 081, section 4)
   const lueActive = (l, m) => etat.valeursLues
@@ -65,6 +66,7 @@ export function fausseBase({ installe = true, panne = null } = {}) {
     soldes: ([id]) => lecture(etat.soldes.filter((s) => s.document_id === id).sort((x, y) => (x.compte < y.compte ? -1 : 1)).map((s) => ({ compte: s.compte, debit: txt(s.debit), credit: txt(s.credit) }))),
     correspondances: ([a]) => lecture(etat.correspondances.filter((c) => !c.archive_le && c.annee_debut <= Number(a))),
     changements_case: ([id, m]) => lecture(etat.changements.filter((c) => c.ligne_id === id && c.mois === Number(m)).sort((x, y) => y.ordre - x.ordre).map((c) => ({ ...c, ancienne: txt(c.ancienne), nouvelle: txt(c.nouvelle) }))),
+    changements_mois: ([a, m]) => lecture(etat.changements.filter((c) => c.mois === Number(m) && ligne(c.ligne_id)?.annee === Number(a)).sort((x, y) => y.ordre - x.ordre).map((c) => ({ ...c, libelle: ligne(c.ligne_id)?.libelle ?? null, ancienne: txt(c.ancienne), nouvelle: txt(c.nouvelle) }))),
     recapitulatif: ([a]) => lecture(etat.changements.filter((c) => c.genre === 'fichier_client' && ligne(c.ligne_id)?.annee === Number(a) && !etat.confirmations.some((k) => k.changement_id === c.id))
       .map((c) => ({ changement_id: c.id, ligne_id: c.ligne_id, mois: c.mois, ancienne: txt(c.ancienne), nouvelle: txt(c.nouvelle) }))),
 
