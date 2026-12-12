@@ -6,6 +6,7 @@ import { creerDonnees } from './donnees.js';
 import { enregistrerOctets } from './telecharger.js';
 import { texteAcces } from '../achatscommun/etat.js';
 import { TYPE_XLSX, TEXTES_EXCEL, CLASSE_IMPRESSION, REGLE_PAGE, lireReponseExcel, messageExport, texteCopie, etatCopie } from './logique-excel.js';
+import { TEXTES } from './logique.js';
 import { ajouterFeuille } from './feuille.js';
 
 /**
@@ -112,7 +113,7 @@ export function boutonExcel(options = {}) {
  * La section « Sauvegarde » de Réglages > Trésorerie : le même fichier, plus la copie de nuit (PR 8) : la date de la dernière copie réussie (ou « jamais faite » + ⓘ) et le dernier échec avec sa cause.
  * Une lecture seule au serveur (`tresorerie_lire_copie`) ; si elle échoue, les deux lignes restent et disent « – ⓘ » avec la raison (jamais une ligne qui disparaît ni une case vide).
  */
-export function reglagesSauvegarde(page, { donnees = creerDonnees({ client: clientBase }) } = {}) {
+export function reglagesSauvegarde(page, { donnees = creerDonnees({ client: clientBase }), verifier = () => verifierAcces() } = {}) {
   ajouterFeuille();
   const bouton = h('button', { type: 'button', class: 'bouton bouton-secondaire', dataset: { action: 'exporter-excel' },
     onclick: () => exporterExcel({ occupe: (oui) => { bouton.disabled = oui; bouton.setAttribute('aria-busy', String(oui)); bouton.lastChild.textContent = oui ? TEXTES_EXCEL.occupe : TEXTES_EXCEL.sauvegardeBouton; } }) },
@@ -130,7 +131,7 @@ export function reglagesSauvegarde(page, { donnees = creerDonnees({ client: clie
   const poser = (el, ...contenu) => { el.replaceChildren(...contenu); };
   (async () => {
     let rep = null;
-    try { rep = await donnees.lireCopie(); } catch (e) { console.warn('Copie de nuit : lecture impossible', e?.codeServeur ?? e?.code ?? e?.message); }
+    try { if ((await verifier()).etat === 'connecte') rep = await donnees.lireCopie(); } catch (e) { console.warn('Copie de nuit : lecture impossible', e?.codeServeur ?? e?.code ?? e?.message); }
     const c = etatCopie(rep);
     if (c.nonLue) {
       poser(derniere, 'Copie de secours : ', valeurManquante(TEXTES_EXCEL.copieIllisible, 'Dernière copie'));

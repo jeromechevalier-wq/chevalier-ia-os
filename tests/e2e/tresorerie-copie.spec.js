@@ -65,15 +65,19 @@ for (const sombre of [false, true]) {
   });
 }
 
-test('T-PR8.E4 chaque cause d\'échec a sa phrase ; une cause inconnue dit « cause inconnue » ; un échec déjà réparé le dit', async ({ page }) => {
-  const attendu = {
-    acces_refuse: 'l’accès au dossier a été refusé', dossier_introuvable: 'le dossier est introuvable', espace_plein: 'il n’y a plus de place dans le dossier',
-    connexion: 'la connexion au dossier a échoué', fichier_refuse: 'le dossier a refusé le fichier', autre: 'cause inconnue',
-  };
-  const { RAISONS_ECHEC_COPIE, raisonEchecCopie } = await import('../../js/modules/tresorerie/logique-excel.js');
-  expect(RAISONS_ECHEC_COPIE).toEqual(attendu);
-  expect(raisonEchecCopie('inventée')).toBe('cause inconnue');
-  const section = await ouvrirSauvegarde(page, { copie: { derniere: { jour: '2026-12-12', quand: '2026-12-12 02:00' }, echec: { jour: '2026-12-11', quand: '2026-12-11 02:05', code: 'connexion', en_cours: false }, nb_copies: 2 } });
+const PHRASES = {
+  acces_refuse: 'l’accès au dossier a été refusé', dossier_introuvable: 'le dossier est introuvable', espace_plein: 'il n’y a plus de place dans le dossier',
+  connexion: 'la connexion au dossier a échoué', fichier_refuse: 'le dossier a refusé le fichier', autre: 'cause inconnue', inventee: 'cause inconnue',
+};
+const copieAvec = (code, enCours) => ({ derniere: { jour: '2026-12-12', quand: '2026-12-12 02:00' }, echec: { jour: '2026-12-11', quand: '2026-12-11 02:05', code, en_cours: enCours }, nb_copies: 2 });
+for (const [code, phrase] of Object.entries(PHRASES)) {
+  test(`T-PR8.E4 la cause « ${code} » se lit « ${phrase} » à l'écran (une cause inconnue dit « cause inconnue »)`, async ({ page }) => {
+    const section = await ouvrirSauvegarde(page, { copie: copieAvec(code, true) });
+    await expect(section.locator('[data-role="copie-echec"]')).toHaveText(`Dernier échec : le 11/12/26 à 02:05 : ${phrase}`);
+  });
+}
+test('T-PR8.E4 un échec déjà réparé le dit : « (une copie a réussi depuis) »', async ({ page }) => {
+  const section = await ouvrirSauvegarde(page, { copie: copieAvec('connexion', false) });
   await expect(section.locator('[data-role="copie-echec"]')).toHaveText('Dernier échec : le 11/12/26 à 02:05 : la connexion au dossier a échoué (une copie a réussi depuis)');
 });
 

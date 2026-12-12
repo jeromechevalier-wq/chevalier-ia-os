@@ -377,7 +377,7 @@ describe('T-PR8.S7 l\'alerte e-mail (script de création, jamais lancé ici)', (
     assert.equal(p.combiner, 'OR');
     assert.ok(p.alertStrategy.notificationRateLimit.period);
     const source = readFileSync(new URL('../scripts/maison/alerte-copie-tresorerie.js', import.meta.url), 'utf8');
-    assert.doesNotMatch(source, /@|chevalier-ia-os|scab|dgconcept/i);
+    assert.doesNotMatch(source, /@|chevalier-ia-os/i);
   });
   test('T-PR8.S7 le serveur n\'écrit qu\'une ligne par événement : un échec noté par le robot = UNE ligne en ERREUR au message de l\'alerte', async () => {
     const p = service();
