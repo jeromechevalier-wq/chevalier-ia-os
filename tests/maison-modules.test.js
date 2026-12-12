@@ -4,7 +4,7 @@ import { test, beforeEach } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { lireModulesMaison, modulesDeLaMaison, moduleDeLaRoute, devisSurSql, SOURCE_DEVIS_SQL, SOURCE_DEVIS_FIREBASE } from '../js/os/maison-modules.js';
-import { remplirComptesMaison, viderComptesMaison, modulesEcranBrut, sansTresorerieSiNonAutorise } from '../js/os/comptes-maison.js';
+import { remplirComptesMaison, viderComptesMaison, modulesEcranBrut, sansTresorerieSiNonAutorise, sansPrevisionnelSiNonAutorise, voitPrevisionnel } from '../js/os/comptes-maison.js';
 import { MODULES_DECLARES, verifierActivation, modulesActifsDuClient } from '../js/os/registre.js';
 
 // Les modules montables, sans leur montage (js/os/modules.js importe le code des modules) : mêmes id et mêmes champs seulJerome et surReglage (Devis 0.2.0, 28/11/2026).
@@ -143,4 +143,30 @@ test('T-PR3.24 masquage : si l’accueil était la Trésorerie, il passe au prem
   assert.equal(cache.accueil, 'reglages');
   const autre = sansTresorerieSiNonAutorise(choixTresorerie('achatsfactures/liste'), { voit: false, moduleDeLaRoute });
   assert.equal(autre.accueil, 'achatsfactures/liste');
+});
+
+// P6.1 : le masquage du Prévisionnel par compte (même fonction pure que la Trésorerie, avec sa propre liste de comptes).
+const choixPrevisionnel = (accueil = null) => ({
+  accueil,
+  modules: [
+    { id: 'previsionnel', entreeMenu: 'previsionnel/tableau', ecrans: [{ route: 'previsionnel/tableau' }] },
+    { id: 'achatsfactures', entreeMenu: 'achatsfactures/liste' },
+  ],
+});
+
+test('P6.1 masquage : un compte non listé ne voit ni l’entrée ni la route du Prévisionnel ; l’accueil passe au premier module visible', () => {
+  assert.deepEqual(sansPrevisionnelSiNonAutorise(choixPrevisionnel(), { voit: false, moduleDeLaRoute }).modules.map((m) => m.id), ['achatsfactures']);
+  assert.deepEqual(sansPrevisionnelSiNonAutorise(choixPrevisionnel(), { voit: true, moduleDeLaRoute }).modules.map((m) => m.id), ['previsionnel', 'achatsfactures']);
+  assert.equal(sansPrevisionnelSiNonAutorise(choixPrevisionnel('previsionnel/tableau'), { voit: false, moduleDeLaRoute }).accueil, 'achatsfactures/liste');
+  assert.equal(sansPrevisionnelSiNonAutorise(choixPrevisionnel('previsionnel/tableau'), { voit: false, masques: ['achatsfactures'], moduleDeLaRoute }).accueil, 'reglages');
+});
+
+test('P6.1 droits (affichage) : le titulaire et les e-mails du champ comptes_previsionnel voient le module ; sans champ, le titulaire seul', () => {
+  viderComptesMaison();
+  remplirComptesMaison({ comptes_jerome_seul: ['t@x.test'], comptes_previsionnel: ['A@X.test'] });
+  assert.equal(voitPrevisionnel('t@x.test'), true);
+  assert.equal(voitPrevisionnel('a@x.test'), true);
+  assert.equal(voitPrevisionnel('b@x.test'), false);
+  assert.equal(voitPrevisionnel(''), false);
+  viderComptesMaison();
 });

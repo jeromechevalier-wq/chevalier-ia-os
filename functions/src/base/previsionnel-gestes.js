@@ -19,6 +19,7 @@ export const MOTIFS = Object.freeze({
   ligne_douteuse: 'Ligne à confirmer : réponds à la question pour qu\'elle soit remplie.',
   compte_inconnu: 'Nouveau compte : choisis sa ligne une fois, il sera rangé tout seul ensuite.',
   ancien_fichier: 'Ce fichier ne contient pas un mois déjà validé : c\'est peut-être une ancienne version.',
+  mois_vide: 'Aucun montant dans le fichier pour ce mois.',
 });
 
 // ------------------------------------------------------------------ outils
@@ -362,6 +363,10 @@ export function motifDeCase({ ligne, c, balances, mois, questionOuverte, comptes
   return MOTIFS.sans_source;
 }
 
+/** Les mois montrés à l'écran (PR 6) : les quatre derniers jusqu'au mois choisi (moins s'il est en début d'année). */
+export const moisAffiches = (m) => Array.from({ length: Math.min(4, m) }, (_, i) => m - Math.min(4, m) + 1 + i);
+const NUM_COL = (lettres) => [...String(lettres)].reduce((n, c) => n * 26 + c.charCodeAt(0) - 64, 0);
+
 export async function lireEtat(cx, env, { annee, mois }) {
   const an = annee ?? await anneeDuDernierFichier(cx);
   if (!an) return { aucun_fichier: true };
@@ -376,24 +381,43 @@ export async function lireEtat(cx, env, { annee, mois }) {
   const balances = await balancesDuMois(cx, an, m, documents);
   const comptesQuestion = new Set(questions.filter((q) => q.etat === 'ouverte' && q.objet.startsWith('cpt:')).map((q) => q.objet.slice(4)));
   const ligneDuRang = etat.parRang;
+  const affiches = moisAffiches(m);
+  const codeDe = (motif) => Object.keys(MOTIFS).find((k) => MOTIFS[k] === motif) ?? null;
+  /** La case d'un mois d'une ligne. Le motif exact (balance, compte…) n'est cherché que pour le mois choisi ; un autre mois vide dit seulement qu'il n'a pas de montant. */
+  const caseDe = (f, b, mm) => {
+    if (f.calculee) return { valeur: duRecalcule.get(f.ligne)?.valeurs[mm] ?? null, origine: 'calcul', valeur_lue: null, nb_changements: 0, question_ouverte: false };
+    const c = b ? etat.base.cases.get(`${b.id}:${mm}`) : null;
+    const questionOuverte = c?.questionOuverte === true || (!b);
+    let valeur, origine;
+    if (c) { valeur = c.montant ?? null; origine = valeur === null ? 'vide' : c.origine; } else { valeur = f.valeurs[mm] ?? null; origine = valeur === null ? 'vide' : 'fichier'; }
+    const caseDuMois = { valeur, origine, valeur_lue: c?.valeurLue ?? null, nb_changements: c?.nbChangements ?? 0, question_ouverte: questionOuverte };
+    if (valeur === null) {
+      const motif = mm === m ? motifDeCase({ ligne: b ?? f, c, balances, mois: m, questionOuverte, comptesQuestion }) : (questionOuverte ? MOTIFS.ligne_douteuse : MOTIFS.mois_vide);
+      caseDuMois.manque = { motif, code: codeDe(motif) };
+    }
+    return caseDuMois;
+  };
   const lignes = etat.classeur.lignes.map((f) => {
     const b = ligneDuRang.get(f.ligne) ?? null;
     const base = { ligne: f.ligne, rubrique_ligne: f.rubriqueLigne, libelle: f.libelle, compte: f.compte ?? null, calculee: f.calculee === true, ligne_id: b?.id ?? null, etat: b?.etat ?? null };
-    if (f.calculee) return { ...base, case: { valeur: duRecalcule.get(f.ligne)?.valeurs[m] ?? null, origine: 'calcul', valeur_lue: null, nb_changements: 0, question_ouverte: false } };
-    const c = b ? etat.base.cases.get(`${b.id}:${m}`) : null;
-    const questionOuverte = c?.questionOuverte === true || (!b);
-    let valeur, origine;
-    if (c) { valeur = c.montant ?? null; origine = valeur === null ? 'vide' : c.origine; } else { valeur = f.valeurs[m] ?? null; origine = valeur === null ? 'vide' : 'fichier'; }
-    const caseDuMois = { valeur, origine, valeur_lue: c?.valeurLue ?? null, nb_changements: c?.nbChangements ?? 0, question_ouverte: questionOuverte };
-    if (valeur === null) caseDuMois.manque = { motif: motifDeCase({ ligne: b ?? f, c, balances, mois: m, questionOuverte, comptesQuestion }) };
-    return { ...base, case: caseDuMois };
+    const cases = Object.fromEntries(affiches.map((mm) => [mm, caseDe(f, b, mm)]));
+    return { ...base, case: cases[m], cases };
   });
   const moisRow = etat.base.mois.get(m);
+  // Styles et largeurs : seulement les colonnes montrées (libellés, compte, mois choisis), à partir de la ligne d'en-tête : le tableau de l'écran n'a pas les autres.
+  const en = etat.classeur.entete ?? { ligne: 1, textes: {}, colonneLibelle: null, derniereLigne: 1 };
+  const lettres = [...new Set([en.colonneLibelle, etat.classeur.colonneComptes, ...affiches.map((mm) => etat.classeur.colonnesMois[mm])].filter(Boolean))].sort((x, y) => NUM_COL(x) - NUM_COL(y));
+  const montrees = new Set(lettres);
+  const HEX6 = /^#[0-9A-Fa-f]{6}$/;
+  const propre = (st) => (st && typeof st === 'object' ? { ...st, ...(HEX6.test(st.fond) ? {} : { fond: undefined }), ...(HEX6.test(st.couleur) ? {} : { couleur: undefined }) } : st);
+  const styles = Object.fromEntries(Object.entries(etat.classeur.styles).filter(([adresse]) => { const [, col, ligne] = /^([A-Z]+)(\d+)$/.exec(adresse) ?? []; return col && montrees.has(col) && Number(ligne) >= en.ligne && Number(ligne) <= en.derniereLigne; }).map(([a, st]) => [a, propre(st)]));
   return {
-    annee: an, mois: m, fichier: { id: etat.fichier.id, nom: etat.fichier.nom, depose_le: etat.fichier.cree_le },
+    annee: an, mois: m, mois_affiches: affiches, fichier: { id: etat.fichier.id, nom: etat.fichier.nom, depose_le: etat.fichier.cree_le },
     mois_etat: { etat: moisRow?.etat ?? 'ouvert', valide_le: moisRow?.valide_le ?? null, valide_par: moisRow?.valide_par ?? null, modifie_apres_validation: moisRow?.modifie_apres_validation === true },
+    mois_valides: [...etat.base.mois.values()].filter((x) => x.etat === 'valide').map((x) => x.mois).sort((x, y) => x - y),
     rubriques: etat.classeur.rubriques.map((r) => ({ ligne: r.ligne, titre: r.titre })),
-    lignes, styles: etat.classeur.styles, largeurs: etat.classeur.largeurs, fusions: etat.classeur.fusions, colonnes_mois: etat.classeur.colonnesMois,
+    entete: { ligne: en.ligne, derniere_ligne: en.derniereLigne, colonnes: lettres, colonne_libelle: en.colonneLibelle, colonne_compte: etat.classeur.colonneComptes ?? null, textes: Object.fromEntries(Object.entries(en.textes).filter(([c]) => montrees.has(c))) },
+    lignes, styles, largeurs: Object.fromEntries(Object.entries(etat.classeur.largeurs).filter(([c]) => montrees.has(c))), fusions: etat.classeur.fusions, colonnes_mois: etat.classeur.colonnesMois,
     questions: questions.filter((q) => q.etat === 'ouverte').map((q) => ({ id: q.id, genre: q.genre, type: q.objet.startsWith('rapp:') ? q.objet.split(':')[1] : q.objet.startsWith('cpt:') ? 'compte' : 'case', objet: q.objet.startsWith('cpt:') ? q.objet.slice(4) : null, texte: q.texte, ligne_id: q.ligne_id, mois: q.mois })),
     documents: documents.filter((d) => d.periode === premierDuMois(an, m)).map((d) => ({ id: d.id, genre: d.genre, nom: d.nom, etat: d.etat, depose_le: d.cree_le, retire_le: d.retire_le })),
     recapitulatif: { cases_retouchees_en_attente: recap.length, cases: recap.map((r) => ({ changement_id: r.changement_id, ligne_id: r.ligne_id, mois: r.mois, ancienne: centimes(r.ancienne), nouvelle: centimes(r.nouvelle) })) },
