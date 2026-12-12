@@ -14,6 +14,12 @@ export const ACTIONS = Object.freeze({
   validerMois: 'previsionnel_valider_mois',
   rouvrirMois: 'previsionnel_rouvrir_mois',
   exporter: 'previsionnel_exporter',
+  deposerDocument: 'previsionnel_deposer_document',
+  retirerDocument: 'previsionnel_retirer_document',
+  choisirDoublon: 'previsionnel_choisir_doublon',
+  lireDocument: 'previsionnel_lire_document',
+  lireOrigineCase: 'previsionnel_lire_origine_case',
+  repondreQuestion: 'previsionnel_repondre_question',
 });
 
 export const TAILLE_MAX_OCTETS = 10 * 1024 * 1024;
@@ -132,7 +138,47 @@ export const TEXTES = Object.freeze({
   historiqueIllisible: 'L’historique de cette case n’a pas pu être lu : réessaie dans un instant.',
   montantNonRange: 'Des montants de la balance ne sont rangés sur aucune ligne : le mois est validé quand même.',
   sansSource: 'Aucun document ne donne ce chiffre : à saisir à la main.',
+  // PR 8 : les documents du mois et le panneau à droite
+  documents: 'Documents',
+  aucunDocument: 'Aucun document pour ce mois.',
+  utilisesPour: (mois) => `Utilisés pour ${mois}`,
+  ajouterDocuments: 'Ajouter des documents',
+  ajouterFenetre: (mois) => `Ajouter les documents ${deMois(mois)}`,
+  consigneAjout: (nomFichier) => `Choisis les bulletins de paie, la balance et le fichier ${nomFichier || 'du prévisionnel'} (PDF ou Excel, 10 Mo au plus par fichier).`,
+  voirOrigine: 'Voir d’où vient ce chiffre',
+  rouvrirPourDocuments: 'Pour ajouter ou retirer un document, il faut d’abord rouvrir le mois.',
+  roleSeChange: 'Le rôle de chaque fichier se change dans sa liste.',
+  aucunFichierChoisi: 'Aucun fichier choisi.',
+  envoyer: 'Envoyer',
+  fermerFenetre: 'Fermer',
+  aAjouter: 'À ajouter',
+  dejaLa: 'Déjà là',
+  choisi: 'Choisi',
+  garderCelui: 'Garder celui-ci',
+  retirerCroix: 'Retirer ce document',
+  retirer: 'Retirer',
+  pasUtilise: 'pas utilisé',
+  lu: 'lu',
+  gardeSansLecture: 'gardé',
+  fichierGardeDeCote: 'Le fichier est gardé de côté, il n’est pas détruit.',
+  rouvrirLeMois: 'Rouvrir le mois',
+  panneauNavigation: 'Document',
+  panneauFermer: 'Fermer le document',
+  saisiAMain: 'Saisi à la main',
+  caseDuFichier: 'Ce chiffre vient du fichier déposé : aucun document ne le donne.',
+  excelPasApercu: 'Balance au format Excel : lue par l’application, sans aperçu.',
+  telechargerDocument: 'Télécharger ce document',
+  documentIllisible: 'Ce document n’a pas pu être ouvert : réessaie dans un instant.',
+  nbCasesRemplies: (n) => `${n} ${n > 1 ? 'cases remplies' : 'case remplie'} par ce document`,
+  garderCorrection: 'Garder la correction',
+  prendreNouveau: 'Prendre le nouveau chiffre',
+  titreQuestionsRedepot: 'Un nouveau document donne un autre chiffre',
+  separateur: 'Largeur du tableau',
 });
+
+const VOYELLES = /^[aeiouyâàéèêëîïôöûüh]/i;
+/** « d’octobre », « de mars » (avec l'apostrophe typographique) : un mois en complément de nom. */
+export const deMois = (m) => { const n = nomMois(m); return VOYELLES.test(n) && !/^h/i.test(n) ? `d’${n}` : `de ${n}`; };
 
 /** La note « Données et IA » (texte exact du brief, mis à jour le 11/12/2026). Toute PR qui change ce qui part à l'IA (PR 10 et 11) la met à jour dans la même PR. */
 export const NOTE_DONNEES_IA = Object.freeze([
@@ -274,4 +320,146 @@ export function avertissementsValidation({ aSaisir = 0, questions = 0 } = {}) {
   if (aSaisir > 0) l.push(`${aSaisir} ${aSaisir > 1 ? 'cases sont encore à saisir' : 'case est encore à saisir'}.`);
   if (questions > 0) l.push(`${questions} ${questions > 1 ? 'questions restent sans réponse' : 'question reste sans réponse'}.`);
   return l;
+}
+
+
+// ---------------------------------------------------------------- les documents du mois et le panneau à droite (PR 8)
+const GENRES = Object.freeze({ bulletin: { un: 'ce bulletin', nom: 'Bulletin de paie', pluriel: 'bulletins de paie' }, balance: { un: 'cette balance', nom: 'Balance', pluriel: 'balances' } });
+export const genreDe = (d) => GENRES[d?.genre] ?? { un: 'ce document', nom: 'Document', pluriel: 'documents' };
+
+/** Les documents du mois classés pour la fenêtre : { utilises (actifs, balances d'abord), doublons (groupes à trancher), autresMois (non utilisés) } ; les retirés n'y sont plus. */
+export function classerDocuments(rep) {
+  const tous = (rep?.documents ?? []).filter((d) => d.etat !== 'retire');
+  const doublons = [];
+  for (const d of tous.filter((x) => x.doublon)) {
+    const cle = `${d.genre}:${d.mois}`;
+    let g = doublons.find((x) => x.cle === cle);
+    if (!g) { g = { cle, genre: d.genre, mois: d.mois, documents: [] }; doublons.push(g); }
+    g.documents.push(d);
+  }
+  const ordre = (d) => (d.genre === 'balance' ? 0 : 1);
+  const utilises = tous.filter((d) => d.etat === 'actif' && !d.doublon).map((d, i) => ({ d, i })).sort((a, b) => ordre(a.d) - ordre(b.d) || a.d.mois - b.d.mois || a.i - b.i).map((x) => x.d);
+  return { utilises, doublons, autresMois: tous.filter((d) => d.etat === 'autre_mois') };
+}
+/** Tous les documents qu'on peut feuilleter dans le panneau : ceux qui sont utilisés, dans l'ordre de la fenêtre. */
+export const documentsNavigables = (rep) => classerDocuments(rep).utilises;
+
+/** Ce qu'il faut pour le mois, et ce qui est déjà là : [{ id, libelle, present }] (fichier, balance du mois, balance du mois d'avant, bulletins). */
+export function attendus(rep) {
+  const docs = (rep?.documents ?? []).filter((d) => d.etat === 'actif');
+  const m = rep.mois;
+  const lignes = [
+    { id: 'bulletin', libelle: `Bulletins de paie ${deMois(m)}`, present: docs.some((d) => d.genre === 'bulletin' && d.mois === m) },
+    { id: 'balance', libelle: `Balance à fin ${nomMois(m)}`, present: docs.some((d) => d.genre === 'balance' && d.mois === m) },
+  ];
+  if (m > 1) lignes.push({ id: 'balance_precedente', libelle: `Balance à fin ${nomMois(m - 1)}`, present: docs.some((d) => d.genre === 'balance' && d.mois === m - 1) });
+  lignes.push({ id: 'fichier', libelle: `Fichier ${rep.fichier?.nom ?? 'du prévisionnel'}`, present: !!rep.fichier });
+  return lignes;
+}
+
+/** Le rôle qu'un fichier choisi a le plus de chances d'avoir (la personne le change dans la fenêtre) : 'bulletin', 'balance' ou 'fichier'. Un Excel qui ne parle ni de balance ni de bulletin : le prévisionnel s'il en porte le nom, sinon une balance. */
+export function devinerRole(nom, nomDuFichier = null) {
+  if (nomDuFichier && String(nom ?? '').trim().toLowerCase() === String(nomDuFichier).trim().toLowerCase()) return 'fichier';
+  const n = String(nom ?? '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase();
+  const excel = /\.xlsx$/.test(n);
+  if (/balance/.test(n)) return 'balance';
+  if (/bulletin|paie|salaire/.test(n)) return 'bulletin';
+  if (excel && /previsionnel/.test(n)) return 'fichier';
+  return excel ? 'balance' : 'bulletin';
+}
+export const ROLES = Object.freeze([['bulletin', 'Bulletin de paie'], ['balance', 'Balance du mois'], ['balance_precedente', 'Balance du mois d’avant'], ['fichier', 'Fichier du prévisionnel']]);
+export const libelleRole = (role, mois) => (role === 'balance' ? `Balance à fin ${nomMois(mois)}` : role === 'balance_precedente' ? `Balance à fin ${nomMois(mois - 1)}` : role === 'fichier' ? 'Fichier du prévisionnel' : 'Bulletin de paie');
+/** Un rôle choisi → ce qu'on envoie à la porte : { genre, mois } pour un document, null pour le fichier du prévisionnel (autre action). Balance du mois d'avant en janvier : aucune. */
+export function demandeDeRole(role, mois) {
+  if (role === 'bulletin') return { genre: 'bulletin', mois };
+  if (role === 'balance') return { genre: 'balance', mois };
+  if (role === 'balance_precedente') return mois > 1 ? { genre: 'balance', mois: mois - 1 } : { genre: 'balance', mois };
+  return null;
+}
+/** Les rôles qu'un mois propose (pas de « balance du mois d'avant » en janvier). */
+export const rolesDuMois = (mois) => ROLES.filter(([r]) => r !== 'balance_precedente' || mois > 1);
+
+/** L'état d'un document dans la liste : 'lu' (balance Excel lue), 'gardé' (PDF : sa lecture arrive plus tard). */
+export const etatLecture = (d) => (d.format === 'xlsx' && d.lue ? TEXTES.lu : TEXTES.gardeSansLecture);
+
+/** Les cases du mois choisi qui viennent de ce document (ou qui en ont besoin : la balance du mois d'avant) et suivent encore sa valeur lue (pas corrigées à la main). */
+export function casesDuDocument(rep, documentId) {
+  const sortie = [];
+  for (const l of rep?.lignes ?? []) {
+    const c = l.case;
+    if (!l.calculee && c && c.origine === 'document' && (c.document_id === documentId || c.document_precedent_id === documentId)) sortie.push(l);
+  }
+  return sortie;
+}
+/** La phrase de la fenêtre « Retirer … ? » : les cases remplies par ce document redeviennent « ⚠ à saisir ». */
+export function phraseRetrait(doc, nbCases) {
+  const g = genreDe(doc);
+  if (!nbCases) return `Aucune case n’est remplie par ${g.un} : il n’est simplement plus utilisé.`;
+  return `${nbCases > 1 ? `Les ${nbCases} cases remplies par ${g.un} redeviennent` : `La case remplie par ${g.un} redevient`} « ⚠ ${TEXTES.aSaisir} ».`;
+}
+
+/** Le titre du panneau : « Balance fin octobre · compte 601000 », « Bulletin de paie · bulletin-1.pdf ». */
+export function titrePanneau(doc, { mois, compte } = {}) {
+  if (!doc) return TEXTES.saisiAMain;
+  if (doc.genre === 'balance') return `Balance fin ${nomMois(doc.mois ?? mois)}${compte ? ` · compte ${compte}` : ''}`;
+  return `${genreDe(doc).nom} · ${doc.nom}`;
+}
+/** La phrase du calcul, écrite au-dessus du document : « 34 000 € = 310 000 € (fin octobre, surligné) − 276 000 € (fin septembre). » `o` : la réponse de `previsionnel_lire_origine_case`. */
+export function phraseCalcul(o, mois) {
+  if (!o) return '';
+  if (o.source === 'main') return `${TEXTES.saisiAMain}${Number.isInteger(o.valeur) ? ` : ${montantEuros(o.valeur)}` : ''}.`;
+  if (o.source === 'fichier') return TEXTES.caseDuFichier;
+  if (o.source === 'aucune') return TEXTES.sansSource;
+  let p;
+  if (o.calcul && Number.isInteger(o.valeur_lue)) {
+    const fin = `${montantEuros(o.calcul.total_cumul)} (fin ${nomMois(mois)}, surligné)`;
+    p = o.precedent ? `${montantEuros(o.valeur_lue)} = ${fin} − ${montantEuros(o.calcul.total_precedent)} (fin ${nomMois(mois - 1)}).` : `${montantEuros(o.valeur_lue)} = ${fin}.`;
+  } else p = Number.isInteger(o.valeur_lue) ? `${montantEuros(o.valeur_lue)} : valeur lue dans ${genreDe(o.document).un.replace(/^c(e|ette) /, (x) => (x === 'ce ' ? 'le ' : 'la '))}.` : '';
+  return o.corrigee ? `${p} Corrigé à la main : ${montantEuros(o.valeur)}.` : p;
+}
+
+/** Les lignes (numéros du fichier) qu'un document éclaire dans le tableau : celles qu'il remplit, seulement s'il n'en remplit que trois au plus (un bulletin : brut et charges) ; une balance en remplit trop pour les éclairer toutes. */
+export const LIGNES_ECLAIREES_MAX = 3;
+export function lignesEclairees(rep, documentId) {
+  const l = casesDuDocument(rep, documentId);
+  return l.length >= 1 && l.length <= LIGNES_ECLAIREES_MAX ? l.map((x) => x.ligne) : [];
+}
+
+/** Les questions « un nouveau document donne un autre chiffre » du mois, avec de quoi les poser : [{ id, ligne, libelle, nouveau, correction, source }]. Une question dont la case n'est plus à l'écran est laissée de côté. */
+export function questionsRedepot(rep) {
+  const sortie = [];
+  for (const q of rep?.questions ?? []) {
+    if (q.genre !== 'correction_ou_nouveau_chiffre' || q.mois !== rep.mois) continue;
+    const l = (rep.lignes ?? []).find((x) => x.ligne_id === q.ligne_id);
+    const c = l?.case;
+    if (!l || !c || !Number.isInteger(c.valeur_lue)) continue;
+    sortie.push({ id: q.id, ligne: l.ligne, libelle: l.libelle || 'Ligne', nouveau: c.valeur_lue, correction: Number.isInteger(c.valeur) ? c.valeur : null, genre: c.valeur_lue_genre });
+  }
+  return sortie;
+}
+/** « Nouvelle balance : 3 000 €. Garder la correction (3 050 €) ou prendre le nouveau chiffre ? » */
+export function phraseRedepot(q) {
+  const nouvel = q.genre === 'balance' ? 'Nouvelle balance' : q.genre === 'bulletin' ? 'Nouveau bulletin' : 'Nouveau document';
+  return `${nouvel} : ${montantEuros(q.nouveau)}. Garder la correction (${montantEuros(q.correction)}) ou prendre le nouveau chiffre ?`;
+}
+
+/** La part du tableau (en %) à côté du document : bornée pour que le tableau garde 30 % au moins et le document de quoi se lire (380 px, ou 55 % si la page est étroite). */
+export const PART_TABLEAU_DEFAUT = 45;
+export const PART_TABLEAU_MIN = 30;
+export const PART_TABLEAU_MAX = 70;
+export const DOCUMENT_MIN_PX = 380;
+export const POIGNEE_PX = 12;
+export const PAS_CLAVIER = 2;
+export const CLE_PART = 'previsionnel.partTableau';
+export function bornerPartTableau(part, largeurTotale) {
+  if (!Number.isFinite(part)) return PART_TABLEAU_DEFAUT;
+  let haut = PART_TABLEAU_MAX;
+  if (largeurTotale > 0) haut = Math.min(haut, Math.max(PART_TABLEAU_MIN, ((largeurTotale - POIGNEE_PX - DOCUMENT_MIN_PX) / largeurTotale) * 100));
+  return Math.round(Math.min(haut, Math.max(PART_TABLEAU_MIN, part)) * 10) / 10;
+}
+export const partDepuisPosition = (clientX, gauche, largeurTotale) => (largeurTotale > 0 ? bornerPartTableau(((clientX - gauche) / largeurTotale) * 100, largeurTotale) : PART_TABLEAU_DEFAUT);
+export function lirePartMemorisee(brut) {
+  if (brut === null || brut === undefined || String(brut).trim() === '') return PART_TABLEAU_DEFAUT;
+  const n = Number(brut);
+  return Number.isFinite(n) ? bornerPartTableau(n, 0) : PART_TABLEAU_DEFAUT;
 }

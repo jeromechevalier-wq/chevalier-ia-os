@@ -25,6 +25,18 @@ export function creerDonnees({ client }) {
     lireHistoriqueCase: ({ ligneId, mois }) => action(ACTIONS.historiqueCase, { ligne_id: ligneId, mois }),
     validerMois: ({ annee, mois }) => action(ACTIONS.validerMois, { annee, mois }),
     rouvrirMois: ({ annee, mois }) => action(ACTIONS.rouvrirMois, { annee, mois }),
+    /** Un document du mois (`contenu` en base64) : `genre` 'bulletin' ou 'balance', `mois` 1 à 12. Rend { etat, lecture, mois_range?, avertissements } : doublon, autre mois, nombre de cases remplies… */
+    deposerDocument: ({ genre, nom, contenu, annee, mois }) => action(ACTIONS.deposerDocument, { genre, nom, contenu, annee, mois }),
+    /** Retire un document : le fichier est gardé de côté, ses valeurs lues ne comptent plus (une correction à la main reste). */
+    retirerDocument: ({ documentId }) => action(ACTIONS.retirerDocument, { document_id: documentId }),
+    /** « Garder celui-ci » : le document devient le document utilisé, l'autre (du même mois) est mis de côté. */
+    choisirDoublon: ({ documentId }) => action(ACTIONS.choisirDoublon, { document_id: documentId }),
+    /** Le document tel qu'il est rangé : { nom, mime, contenu (base64) }. C'est la SEULE façon d'obtenir un PDF (jamais un lien). */
+    lireDocument: ({ documentId }) => action(ACTIONS.lireDocument, { document_id: documentId }),
+    /** D'où vient une case : { source, document, precedent, calcul, valeur, valeur_lue, corrigee }. */
+    lireOrigineCase: ({ ligneId, mois }) => action(ACTIONS.lireOrigineCase, { ligne_id: ligneId, mois }),
+    /** Réponse à une question du mois (ici : garder la correction à la main ou prendre le nouveau chiffre du nouveau document). */
+    repondreQuestion: ({ questionId, reponse, confirme = false }) => action(ACTIONS.repondreQuestion, { question_id: questionId, reponse, ...(confirme ? { confirme: true } : {}) }),
     /** Toutes les données du module (réglages > sauvegarde) : valeurs, corrections, réponses du récapitulatif, mois, gestes… */
     exporter: () => action(ACTIONS.exporter, {}),
   };
