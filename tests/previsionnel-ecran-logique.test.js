@@ -8,7 +8,7 @@ import { validerConfiguration } from '../functions/src/base/porte-base.js';
 import { fausseBase } from './_previsionnel-fausse-base.js';
 import { fabriquerClasseur } from './_previsionnel-classeur.js';
 import {
-  montantCase, montantEuros, titreMois, nomMois, styleDeCase, largeursEnPourcent, construireRangees, messageAncienFichier, titreRecapitulatif, messageErreur, verifierMetadonnees, verifierContenuExcel,
+  montantCase, montantEuros, titreMois, nomMois, styleDeCase, largeursEnPourcent, construireRangees, messageAncienFichier, titreRecapitulatif, messageErreur, messageGeste, messageErreurFenetre, phraseCasesNonEcrites, verifierMetadonnees, verifierContenuExcel,
   estASaisir, texteDonneesIA, SEUIL_GROUPE,
 } from '../js/modules/previsionnel/logique.js';
 
@@ -17,7 +17,7 @@ describe('P6 formats', () => {
     assert.equal(montantCase(250000).replace(/\s/g, ' '), '2 500');
     assert.equal(montantCase(250050).replace(/\s/g, ' '), '2 500,50');
     assert.equal(montantCase(-30000), '-300');
-    assert.equal(montantCase(null), '');
+    assert.equal(montantCase(null), null);
     assert.equal(montantEuros(290000).replace(/\s/g, ' '), '2 900 €');
     assert.equal(montantEuros(null), '–');
   });
@@ -52,6 +52,16 @@ describe('P6 textes', () => {
     assert.deepEqual([messageErreur(e).texte, messageErreur(e).reessayer, messageErreur(e).acces], ['Cet écran est réservé aux personnes autorisées.', false, false]);
     assert.equal(messageErreur(Object.assign(new Error('x'), { code: 'reconnexion' })).acces, true);
     assert.equal(messageErreur(new Error('x')).reessayer, true);
+    const refus = Object.assign(new Error('Reconnecte-toi'), { codeServeur: 'personne_requise' });
+    assert.equal(messageGeste(refus), 'Cet écran est réservé aux personnes autorisées.');
+    assert.equal(messageErreurFenetre(refus), 'Cet écran est réservé aux personnes autorisées.');
+    assert.equal(messageErreurFenetre(new Error('autre')), null);
+    assert.equal(messageGeste(new Error('Fichier refusé')), 'Fichier refusé');
+  });
+  test('P6.7 téléchargement : phrase des cases non écrites', () => {
+    assert.equal(phraseCasesNonEcrites(0), null);
+    assert.equal(phraseCasesNonEcrites(1), '1 case n’a pas pu être écrite dans le fichier');
+    assert.equal(phraseCasesNonEcrites(3), '3 cases n’ont pas pu être écrites dans le fichier');
   });
   test('P6.8 fichier : seulement un .xlsx de taille raisonnable, dont les deux premiers octets sont « PK »', () => {
     assert.match(verifierMetadonnees({ name: 'a.txt', size: 5000 }), /\.xlsx/);
@@ -93,6 +103,17 @@ describe('P6 forme de previsionnel_lire_etat (ce que l\'écran lit)', () => {
     const l = e.lignes.find((x) => !x.calculee);
     for (const m of e.mois_affiches) assert.ok(l.cases[m] && 'valeur' in l.cases[m]);
     assert.ok(Object.keys(e.styles).length > 0);
+    assert.deepEqual(e.mois_valides, []);
+    await app('previsionnel_valider_mois', { annee: e.annee, mois: 1 });
+    assert.deepEqual((await app('previsionnel_lire_etat', { mois: 3 })).mois_valides, [1]);
+    // styles : seulement les colonnes montrées (libellé, compte, mois affichés) et les lignes de l'en-tête jusqu'à la dernière ; couleurs au format #RRGGBB
+    const montrees = new Set([e.entete.colonne_libelle, e.entete.colonne_compte, ...e.mois_affiches.map((mm) => e.colonnes_mois[mm])]);
+    for (const [a, st] of Object.entries(e.styles)) {
+      const [, col, lg] = /^([A-Z]+)(\d+)$/.exec(a);
+      assert.ok(montrees.has(col) && Number(lg) >= e.entete.ligne && Number(lg) <= e.entete.derniere_ligne, `style hors tableau : ${a}`);
+      for (const k of ['fond', 'couleur']) assert.ok(st[k] === undefined || /^#[0-9A-Fa-f]{6}$/.test(st[k]), `${a}.${k}`);
+    }
+    assert.ok(Object.keys(e.colonnes_mois).length === 12 && !Object.keys(e.styles).some((a) => !montrees.has(/^[A-Z]+/.exec(a)[0])));
     const e6 = await app('previsionnel_lire_etat', { mois: 6 });
     assert.deepEqual(e6.mois_affiches, [3, 4, 5, 6]);
   });
@@ -103,7 +124,12 @@ describe('P6 forme de previsionnel_lire_etat (ce que l\'écran lit)', () => {
     const vides = e.lignes.filter((x) => !x.calculee).flatMap((x) => e.mois_affiches.map((m) => x.cases[m]).filter((c) => c.valeur === null));
     assert.ok(vides.length > 0);
     for (const c of vides) assert.ok(typeof c.manque?.motif === 'string' && c.manque.motif.length > 5, 'motif présent');
-    assert.equal(estASaisir({ valeur: null, manque: { code: 'sans_source', motif: 'x' } }), false);
+    const choisi = e.lignes.filter((x) => !x.calculee).map((x) => x.case.manque);
+    assert.ok(choisi.every((q) => q && typeof q.code === 'string' && q.code !== 'mois_vide'), 'mois choisi : le code exact du motif');
+    const autres = e.lignes.filter((x) => !x.calculee).flatMap((x) => e.mois_affiches.filter((mm) => mm !== e.mois).map((mm) => x.cases[mm]));
+    assert.ok(autres.every((c) => c.valeur !== null || c.manque.code === 'mois_vide' || c.manque.code === 'ligne_douteuse'), 'autres mois vides : mois_vide');
+    assert.equal(estASaisir({ valeur: null, manque: { code: 'sans_source', motif: 'x' } }), true, 'une ligne sans compte est « à saisir » (dessin B2)');
+    assert.equal(estASaisir({ valeur: null, manque: { code: 'mois_vide', motif: 'x' } }), false);
     assert.equal(estASaisir({ valeur: null, manque: { code: 'balance_absente', motif: 'x' } }), true);
     assert.equal(estASaisir({ valeur: 100 }), false);
   });
@@ -115,6 +141,34 @@ describe('P6 forme de previsionnel_lire_etat (ce que l\'écran lit)', () => {
     const comptees = rangees.reduce((n, r) => n + (r.genre === 'ligne' ? 1 : r.genre === 'groupe' ? r.lignes.length : 0), 0);
     assert.equal(comptees, e.lignes.length, 'toutes les lignes du fichier restent (en ligne ou dans un groupe)');
     assert.ok(rangees.filter((r) => r.genre === 'groupe').every((g) => g.lignes.length >= SEUIL_GROUPE));
+  });
+});
+
+describe('P6 regroupement des lignes sans montant', () => {
+  const vide = { valeur: null, question_ouverte: false, manque: { code: 'mois_vide', motif: 'x' } };
+  const aSaisir = { valeur: null, question_ouverte: false, manque: { code: 'balance_absente', motif: 'x' } };
+  const ligne = (n, c, extra = {}) => ({ ligne: n, ligne_id: `id${n}`, calculee: false, cases: { 1: c, 2: c }, case: c, ...extra });
+  const rep = (lignes, moisAffiches = [1, 2]) => ({ mois: 2, mois_affiches: moisAffiches, entete: { ligne: 1, derniere_ligne: 1 + lignes.length }, lignes });
+  test('au moins 3 lignes sans montant de suite = un groupe', () => {
+    const r = construireRangees(rep([ligne(2, vide), ligne(3, vide), ligne(4, vide), ligne(5, { valeur: 100 })]));
+    assert.deepEqual(r.map((x) => x.genre), ['groupe', 'ligne']);
+  });
+  test('une ligne « à saisir » ne se replie jamais', () => {
+    const r = construireRangees(rep([ligne(2, vide), ligne(3, aSaisir), ligne(4, vide), ligne(5, vide)]));
+    assert.ok(r.every((x) => x.genre !== 'groupe'));
+  });
+  test('un seul mois montré : rien ne se replie', () => {
+    const r = construireRangees(rep([ligne(2, vide), ligne(3, vide), ligne(4, vide)], [2]));
+    assert.ok(r.every((x) => x.genre === 'ligne'));
+  });
+  test('un titre sans chiffre (pas de poste en base) ne part pas dans le groupe', () => {
+    const r = construireRangees(rep([ligne(2, vide, { ligne_id: null }), ligne(3, vide), ligne(4, vide), ligne(5, vide)]));
+    assert.equal(r[0].genre, 'ligne');
+    assert.equal(r[1].genre, 'groupe');
+  });
+  test('montant illisible : montantCase rend null (l\'écran montre « – ⓘ »)', () => {
+    assert.equal(montantCase(12.5), null);
+    assert.equal(montantCase('12'), null);
   });
 });
 

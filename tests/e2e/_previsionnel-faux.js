@@ -13,7 +13,7 @@ const SECRET = { instance: 'projet-essai:europe-west9:base', base: 'chevalier_ia
 
 /**
  * `options` : { email (le compte qui appelle), comptes (liste autorisée ; défaut = [email]), classeur (octets d'un .xlsx déjà déposé, ou null = aucun fichier), refus: { statut, code, message },
- * sansConnexion, enAttente }. À poser AVANT `connecter`. Rend { deposer(octets, nom), appeler(action, corps) } pour préparer l'état depuis le test (ex. valider un mois, redéposer).
+ * sansConnexion, enAttente, transformer(nom, reponse) → reponse (retouche une réponse du serveur, ex. pour fabriquer un cas rare) }. À poser AVANT `connecter`. Rend { deposer(octets, nom), appeler(action, corps) } pour préparer l'état depuis le test (ex. valider un mois, redéposer).
  * `window.__appels` : tous les appels (chemin, corps) vus par le navigateur.
  */
 export async function poserFauxPrevisionnel(page, options = {}) {
@@ -22,12 +22,15 @@ export async function poserFauxPrevisionnel(page, options = {}) {
   const fichiers = new Map();
   const stockage = { async ecrire(b, n, c) { fichiers.set(n, Buffer.from(c)); }, async lire(b, n) { return fichiers.has(n) ? { contenu: fichiers.get(n) } : null; } };
   const email = options.email;
-  const service = creerServicePrevisionnel({ lireConfiguration: async () => validerConfiguration(JSON.stringify(SECRET)), ouvrirConnexion: base.ouvrir, stockage, comptesPrevisionnel: options.comptes ?? [email], comptesTitulaires: [] });
+  const creer = (comptes) => creerServicePrevisionnel({ lireConfiguration: async () => validerConfiguration(JSON.stringify(SECRET)), ouvrirConnexion: base.ouvrir, stockage, comptesPrevisionnel: comptes, comptesTitulaires: [] });
+  const service = creer(options.comptes ?? [email]);   // le service que l'écran appelle (peut refuser le compte)
+  const preparation = creer([email]);                  // le service du test (dépôt du classeur, validation d'un mois : toujours autorisé)
   const appeler = (action, corps = {}) => service.executer({ voie: 'navigateur', email }, { ...corps, action });
-  const deposer = (octets, nom = 'previsionnel.xlsx') => appeler('previsionnel_deposer_fichier', { nom, contenu: Buffer.from(octets).toString('base64') });
-  if (options.classeur !== null) await deposer(options.classeur ?? fabriquerClasseur().octets);
+  const appelerTest = (action, corps = {}) => preparation.executer({ voie: 'navigateur', email }, { ...corps, action });
+  const deposer = (octets, nom = options.nom ?? 'previsionnel.xlsx') => appelerTest('previsionnel_deposer_fichier', { nom, contenu: Buffer.from(octets).toString('base64') });
+  if (options.classeur !== null) await deposer(options.classeur ?? fabriquerClasseur().octets, options.nom ?? 'previsionnel.xlsx');
   await page.exposeFunction('__porte', async (nom, corps) => {
-    try { return { statut: 200, corps: { ok: true, ...(await appeler(nom, corps ?? {})) } }; } catch (e) { return { statut: e.statut ?? 500, corps: { code: e.code ?? 'erreur_base', message: e.message } }; }
+    try { const brut = { ok: true, ...(await appeler(nom, corps ?? {})) }; return { statut: 200, corps: options.transformer ? options.transformer(nom, brut) : brut }; } catch (e) { return { statut: e.statut ?? 500, corps: { code: e.code ?? 'erreur_base', message: e.message } }; }
   });
   await page.addInitScript((opts) => {
     window.__appels = [];
@@ -46,5 +49,5 @@ export async function poserFauxPrevisionnel(page, options = {}) {
     };
     window.__accesBase = { fetchImpl, jeton: 'jeton-fictif', claims: { role: 'authenticated', espace_base: 'espace-essai' } };
   }, { refus: options.refus ?? null, enAttente: options.enAttente === true });
-  return { deposer, appeler, fichiers };
+  return { deposer, appeler: appelerTest, fichiers };
 }

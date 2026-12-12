@@ -9,7 +9,7 @@ import { lireEtat, poserEtat } from './etat.js';
 import { dessinerAcces, zoneChargement, zoneErreur } from './acces.js';
 import { ouvrirDepot } from './depot.js';
 import {
-  TEXTES, adresse, compterASaisir, construireRangees, estASaisir, largeursEnPourcent, messageAncienFichier, messageErreur, montantCase, nomMois, phraseCaseRetouchee, styleDeCase, texteDonneesIA, titreMois, titreRecapitulatif, montantEuros,
+  TEXTES, adresse, compterASaisir, construireRangees, estASaisir, largeursEnPourcent, messageAncienFichier, messageErreur, messageGeste, phraseCasesNonEcrites, montantCase, nomMois, phraseCaseRetouchee, styleDeCase, texteDonneesIA, titreMois, titreRecapitulatif, montantEuros,
 } from './logique.js';
 
 /** Pose des propriétés CSS (venues du fichier) sur un élément. */
@@ -53,7 +53,7 @@ export function rendreTableau(conteneur, { donnees, verifier = verifierAcces }) 
     const info = iconeInfo(texteDonneesIA(), TEXTES.donneesIA, { garderLignes: true, roleTexte: 'donnees-ia-bulle' });
     bulle.append(info, h('button', { type: 'button', class: 'previsionnel-lien-discret', onclick: () => info.click() }, TEXTES.donneesIA));
     return h('p', { class: 'previsionnel-etat aide', dataset: { role: 'etat' } },
-      'Prévisionnel · ', n ? [icone('triangle-alert', { taille: 14 }), ' ', h('strong', {}, String(n)), ` ${n > 1 ? 'cases' : 'case'} à saisir`] : 'rien à saisir ce mois', ' · ', bulle);
+      'Prévisionnel · ', n ? [icone('triangle-alert', { taille: 14 }), ' ', h('strong', {}, String(n)), ` ${n > 1 ? 'cases' : 'case'} à saisir`] : 'rien à saisir ce mois', reponse.avertissements?.includes('cases_non_ecrites') ? ` · ${TEXTES.casesNonEcrites}` : null, ' · ', bulle);
   }
 
   function boutons() {
@@ -82,8 +82,8 @@ export function rendreTableau(conteneur, { donnees, verifier = verifierAcces }) 
     const c = l.cases?.[m];
     const td = h('td', { class: `previsionnel-montant${choisi ? ' previsionnel-mois-choisi' : ''}`, dataset: { mois: String(m) } });
     habiller(td, styleCase);
-    if (c && c.valeur !== null && c.valeur !== undefined) { td.append(montantCase(c.valeur)); return td; }
-    const motif = c?.manque?.motif ?? 'Aucun montant dans le fichier pour ce mois.';
+    if (c && Number.isInteger(c.valeur)) { td.append(montantCase(c.valeur)); return td; }
+    const motif = c?.manque?.motif ?? (c && c.valeur !== null && c.valeur !== undefined ? 'Cette valeur du fichier n’est pas un montant lisible.' : 'Aucun montant dans le fichier pour ce mois.');
     if (choisi && estASaisir(c)) {
       td.classList.add('previsionnel-a-saisir');
       td.dataset.etat = 'a-saisir';
@@ -98,7 +98,8 @@ export function rendreTableau(conteneur, { donnees, verifier = verifierAcces }) 
   function dessinerLigne(l, ctx, { enGroupe = false } = {}) {
     const { rep, colLib, colCompte, colsMois } = ctx;
     const tr = h('tr', { class: `previsionnel-ligne${l.calculee ? ' previsionnel-calculee' : ''}`, dataset: { ligne: String(l.ligne), ...(enGroupe ? { groupe: 'ouvert' } : {}) } });
-    const lib = h('td', { class: 'previsionnel-libelle' }, l.libelle || '');
+    const aSaisir = !l.calculee && estASaisir(l.case);
+    const lib = h('td', { class: 'previsionnel-libelle' }, aSaisir ? [icone('triangle-alert', { taille: 13 }), ' '] : null, l.libelle || '');
     habiller(lib, styleDeCase(rep.styles[adresse(colLib, l.ligne)]));
     const cpt = h('td', { class: 'previsionnel-compte' }, l.compte || '');
     habiller(cpt, styleDeCase(rep.styles[adresse(colCompte, l.ligne)]));
@@ -183,7 +184,9 @@ export function rendreTableau(conteneur, { donnees, verifier = verifierAcces }) 
     donnees.telecharger({ annee: reponse.annee }).then((r) => {
       if (r?.aucun_fichier || !r?.contenu) { toast('Aucun fichier à télécharger.', { type: 'erreur' }); return; }
       enregistrerFichier(r);
-    }, (e) => toast(messageErreur(e).texte, { type: 'erreur' }));
+      const p = phraseCasesNonEcrites(r.cases_non_ecrites);
+      if (p) toast(p, { type: 'erreur' });
+    }, (e) => toast(messageGeste(e), { type: 'erreur' }));
   }
 
   async function deposer() {
@@ -192,7 +195,7 @@ export function rendreTableau(conteneur, { donnees, verifier = verifierAcces }) 
     if (fait.ancien) {
       const ok = await confirmer(TEXTES.fichierAncien, messageAncienFichier(fait.ancien.mois, reponse?.fichier?.nom), { libelleOk: TEXTES.continuer });
       if (!ok) return;
-      try { await donnees.deposerFichier({ nom: fait.nom, contenu: fait.contenu, confirmerAncien: true }); } catch (e) { toast(e?.message || messageErreur(e).texte, { type: 'erreur' }); return; }
+      try { await donnees.deposerFichier({ nom: fait.nom, contenu: fait.contenu, confirmerAncien: true }); } catch (e) { toast(messageGeste(e), { type: 'erreur' }); return; }
     } else if (fait.resultat?.deja_depose) toast(TEXTES.dejaDepose);
     await lire(true);
   }
@@ -205,12 +208,13 @@ export function rendreTableau(conteneur, { donnees, verifier = verifierAcces }) 
       if (r.confirmation_requise) {
         occupe = false;
         const l = reponse.lignes.find((x) => x.ligne_id === c.ligne_id);
-        const ok = await confirmer(`${titreMois(reponse.annee, c.mois)} est déjà validé`, `${l?.libelle || 'Ligne'} : ${montantEuros(c.nouvelle)} → ${montantEuros(c.ancienne)}`, { libelleOk: 'Modifier quand même' });
+        const revenir = rep === 'revenir';
+        const ok = await confirmer(`${titreMois(reponse.annee, c.mois)} est déjà validé`, `${revenir ? 'Revenir à l’ancien' : 'Garder le nouveau chiffre'} : ${l?.libelle || 'Ligne'}, ${montantEuros(revenir ? c.nouvelle : c.ancienne)} → ${montantEuros(revenir ? c.ancienne : c.nouvelle)}`, { libelleOk: 'Modifier quand même' });
         if (ok) return repondre(c, rep, true);
         dessinerRecap();
         return;
       }
-    } catch (e) { toast(e?.message || messageErreur(e).texte, { type: 'erreur' }); occupe = false; dessinerRecap(); return; }
+    } catch (e) { toast(messageGeste(e), { type: 'erreur' }); occupe = false; dessinerRecap(); return; }
     occupe = false;
     await lire(true);
   }

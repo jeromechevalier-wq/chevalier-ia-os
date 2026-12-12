@@ -408,7 +408,9 @@ export async function lireEtat(cx, env, { annee, mois }) {
   const en = etat.classeur.entete ?? { ligne: 1, textes: {}, colonneLibelle: null, derniereLigne: 1 };
   const lettres = [...new Set([en.colonneLibelle, etat.classeur.colonneComptes, ...affiches.map((mm) => etat.classeur.colonnesMois[mm])].filter(Boolean))].sort((x, y) => NUM_COL(x) - NUM_COL(y));
   const montrees = new Set(lettres);
-  const styles = Object.fromEntries(Object.entries(etat.classeur.styles).filter(([adresse]) => { const [, col, ligne] = /^([A-Z]+)(\d+)$/.exec(adresse) ?? []; return col && montrees.has(col) && Number(ligne) >= en.ligne && Number(ligne) <= en.derniereLigne; }));
+  const HEX6 = /^#[0-9A-Fa-f]{6}$/;
+  const propre = (st) => (st && typeof st === 'object' ? { ...st, ...(HEX6.test(st.fond) ? {} : { fond: undefined }), ...(HEX6.test(st.couleur) ? {} : { couleur: undefined }) } : st);
+  const styles = Object.fromEntries(Object.entries(etat.classeur.styles).filter(([adresse]) => { const [, col, ligne] = /^([A-Z]+)(\d+)$/.exec(adresse) ?? []; return col && montrees.has(col) && Number(ligne) >= en.ligne && Number(ligne) <= en.derniereLigne; }).map(([a, st]) => [a, propre(st)]));
   return {
     annee: an, mois: m, mois_affiches: affiches, fichier: { id: etat.fichier.id, nom: etat.fichier.nom, depose_le: etat.fichier.cree_le },
     mois_etat: { etat: moisRow?.etat ?? 'ouvert', valide_le: moisRow?.valide_le ?? null, valide_par: moisRow?.valide_par ?? null, modifie_apres_validation: moisRow?.modifie_apres_validation === true },

@@ -23,7 +23,7 @@
 .previsionnel-feuille { width: 100%; table-layout: fixed; border-collapse: collapse; background: var(--prev-feuille-fond); color: var(--prev-feuille-texte);
   font-family: 'Aptos Narrow', 'Arial Narrow', 'Liberation Sans Narrow', 'Roboto Condensed', var(--police-texte); font-stretch: condensed; font-size: var(--fs-menu); border: 1px solid var(--prev-feuille-trait); }
 .previsionnel-feuille th, .previsionnel-feuille td { padding: var(--esp-1) var(--esp-3); border: 1px solid var(--prev-feuille-trait); text-align: left; vertical-align: middle; line-height: 1.35; overflow-wrap: anywhere; font-weight: var(--poids-normal); }
-.previsionnel-feuille thead th { position: sticky; top: 0; z-index: 3; background: var(--prev-feuille-fond); }
+.previsionnel-feuille thead th { position: sticky; top: var(--h-collant-page, 0px); z-index: 3; background: var(--prev-feuille-fond); }
 .previsionnel-feuille .previsionnel-th-mois, .previsionnel-feuille .previsionnel-montant { text-align: right; }
 .previsionnel-montant { white-space: nowrap; font-variant-numeric: tabular-nums; }
 .previsionnel-feuille .previsionnel-mois-choisi { border-left: 2px solid var(--prev-feuille-texte); }
@@ -34,8 +34,8 @@
 .previsionnel-a-saisir-mot { display: inline-flex; align-items: center; gap: var(--esp-1); white-space: nowrap; }
 
 /* Les ⓘ et les « – » portés par la feuille : texte foncé (la feuille est claire même en mode sombre), bulle dans les couleurs du thème. */
-.previsionnel-feuille .bouton-info, .previsionnel-feuille .valeur-manquante { color: var(--prev-feuille-texte); }
-.previsionnel-feuille td.previsionnel-a-saisir .bouton-info { color: #000000; }
+.previsionnel-feuille .bouton-info, .previsionnel-feuille .valeur-manquante { color: inherit; }
+.previsionnel-feuille td.previsionnel-a-saisir .bouton-info { color: inherit; }
 .previsionnel-feuille .bulle-info { color: var(--texte); font-style: normal; font-weight: var(--poids-normal); text-align: left; font-family: var(--police-texte); font-stretch: normal; }
 
 /* Les lignes sans montant sur ces mois : UNE ligne dépliable (aucune ligne ne disparaît du fichier). */

@@ -3,7 +3,7 @@
 // Rien n'est écrit ici que par `donnees.deposerFichier` (la porte). L'alerte « ce fichier semble ancien » est dite par l'écran, après la fermeture de la fenêtre (comme le dessin 5-ancien-fichier).
 import { h } from '../../os/ui.js';
 import { fenetreAction } from '../achatscommun/fenetre-action.js';
-import { TEXTES, tailleLisibleMo, verifierMetadonnees, verifierContenuExcel } from './logique.js';
+import { TEXTES, messageErreurFenetre, tailleLisibleMo, verifierMetadonnees, verifierContenuExcel } from './logique.js';
 
 /** Le contenu du fichier en base64 (par morceaux : un fichier de 10 Mo ne tient pas dans un seul appel). */
 export async function enBase64(f) {
@@ -46,6 +46,7 @@ export async function ouvrirDepot({ donnees }) {
     titre: TEXTES.titreDepot, libelle: 'Envoyer',
     contenu: (majBouton) => { majBoutonRef = majBouton; return [h('p', {}, TEXTES.consigneDepot), entree, nom, probleme]; },
     pret: () => !!fichier,
+    messageErreur: messageErreurFenetre,
     executer: async () => {
       const contenu = await enBase64(fichier);
       const reponse = await donnees.deposerFichier({ nom: fichier.name, contenu });

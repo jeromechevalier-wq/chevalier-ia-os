@@ -22,7 +22,7 @@ export const titreMois = (annee, m) => `${majuscule(nomMois(m))} ${annee}`;
 
 /** Montant d'une case, SANS « € » (le tableau dit « en € » dans son en-tête, comme le fichier) : « 2 500 », « 2 500,50 », « -300 ». Les centimes ne s'écrivent que s'il y en a. */
 export function montantCase(centimes) {
-  if (!Number.isInteger(centimes)) return '';
+  if (!Number.isInteger(centimes)) return null;
   const entier = centimes % 100 === 0;
   return (centimes / 100).toLocaleString('fr-FR', { minimumFractionDigits: entier ? 0 : 2, maximumFractionDigits: 2 });
 }
@@ -60,7 +60,8 @@ export function largeursEnPourcent(colonnes, largeurs) {
 /** Les lignes qui se suivent, sans aucun montant sur les mois montrés, sont regroupées en UNE ligne dépliable à partir de ce nombre (les salariés partis). Une ligne vide isolée reste visible. */
 export const SEUIL_GROUPE = 3;
 
-const sansMontant = (l, mois) => !l.calculee && mois.every((m) => (l.cases?.[m]?.valeur ?? null) === null && l.cases?.[m]?.question_ouverte !== true);
+/** Une ligne se replie seulement si c'est un vrai poste (suivi en base), jamais « à saisir » ce mois, et sans aucun montant (ni question ouverte) sur les mois montrés. Un titre sans chiffre n'est pas un poste. */
+const sansMontant = (l, mois, moisChoisi) => !l.calculee && !!l.ligne_id && !estASaisir(l.cases?.[moisChoisi] ?? l.case) && mois.every((m) => (l.cases?.[m]?.valeur ?? null) === null && l.cases?.[m]?.question_ouverte !== true);
 
 /**
  * Met le tableau en rangées d'écran. Entrée : la réponse de `previsionnel_lire_etat`. Sortie : [{ genre: 'ligne', ligne } | { genre: 'vide', numero } | { genre: 'groupe', numero, lignes: [ligne…] }].
@@ -69,6 +70,7 @@ const sansMontant = (l, mois) => !l.calculee && mois.every((m) => (l.cases?.[m]?
 export function construireRangees(rep) {
   const parNumero = new Map(rep.lignes.map((l) => [l.ligne, l]));
   const mois = rep.mois_affiches ?? [rep.mois];
+  const regrouper = mois.length >= 2; // un seul mois montré : rien ne se replie (on ne peut pas dire « sans montant sur ces mois »)
   const rangees = [];
   let suite = [];
   const viderSuite = () => {
@@ -78,7 +80,7 @@ export function construireRangees(rep) {
   };
   for (let n = rep.entete.ligne + 1; n <= rep.entete.derniere_ligne; n += 1) {
     const l = parNumero.get(n);
-    if (l && sansMontant(l, mois)) { suite.push(l); continue; }
+    if (regrouper && l && sansMontant(l, mois, rep.mois)) { suite.push(l); continue; }
     viderSuite();
     rangees.push(l ? { genre: 'ligne', ligne: l } : { genre: 'vide', numero: n });
   }
@@ -86,8 +88,8 @@ export function construireRangees(rep) {
   return rangees;
 }
 
-/** Combien de cases du mois choisi sont « à saisir » (lisibles sans la couleur : mot et symbole). Une case sans source (aucun document ne la donne) n'est pas « à saisir » : elle porte « – ⓘ ». */
-export const CODES_SANS_ALERTE = Object.freeze(['sans_source', 'mois_vide']);
+/** Combien de cases du mois choisi sont « à saisir » (lisibles sans la couleur : mot et symbole). Une ligne sans compte (aucun document ne peut la donner : les salaires) EST « à saisir » (dessin B2) ; seul « mois_vide » (autre mois que le mois choisi) porte « – ⓘ ». */
+export const CODES_SANS_ALERTE = Object.freeze(['mois_vide']);
 export function estASaisir(c) { return (c?.valeur ?? null) === null && !!c?.manque && !CODES_SANS_ALERTE.includes(c.manque.code); }
 export function compterASaisir(rep) { return rep.lignes.filter((l) => !l.calculee && estASaisir(l.case)).length; }
 
@@ -105,6 +107,7 @@ export const TEXTES = Object.freeze({
   dejaDepose: 'Ce fichier est déjà là : rien n’a changé.',
   fichierAncien: 'Ce fichier semble ancien',
   continuer: 'Continuer quand même',
+  casesNonEcrites: 'Certaines cases n’ont pas pu être écrites dans le fichier.',
   retouchesNonRepondues: 'Sans réponse, ton chiffre reste.',
 });
 
@@ -141,6 +144,7 @@ export function phraseCaseRetouchee(c, lignes) {
 /** Messages d'après le code du serveur (`erreur.codeServeur`), lu AVANT tout traitement « reconnexion » : un compte non autorisé ne lit jamais « Reconnecte-toi ». */
 export const MESSAGES_ERREUR = Object.freeze({
   previsionnel_droit_refuse: 'Cet écran est réservé aux personnes autorisées.',
+  personne_requise: 'Cet écran est réservé aux personnes autorisées.',
   non_installe: 'Le prévisionnel n’est pas encore installé dans la base de cette maison.',
   porte_non_branchee: 'La base n’est pas encore branchée.',
   base_injoignable: 'La base a un souci, réessaie dans un instant.',
@@ -148,7 +152,12 @@ export const MESSAGES_ERREUR = Object.freeze({
 });
 export const MESSAGE_ERREUR_DEFAUT = 'Impossible de lire le prévisionnel. Réessaie dans un instant.';
 /** Codes qu'un nouvel essai ne règle pas : pas de bouton « Réessayer ». */
-export const CODES_SANS_REESSAI = Object.freeze(['previsionnel_droit_refuse', 'non_installe']);
+export const CODES_SANS_REESSAI = Object.freeze(['previsionnel_droit_refuse', 'personne_requise', 'non_installe']);
+
+/** Le texte d'un refus pour un toast ou une fenêtre : le message français de nos codes d'abord (un 403 « droit refusé » ne lit jamais « Reconnecte-toi »), puis celui de la porte. */
+export const messageGeste = (e) => (Object.hasOwn(MESSAGES_ERREUR, e?.codeServeur) ? MESSAGES_ERREUR[e.codeServeur] : (e?.message || messageErreur(e).texte));
+/** Pour `fenetreAction` : null = le texte habituel de la fenêtre. */
+export const messageErreurFenetre = (e) => (Object.hasOwn(MESSAGES_ERREUR, e?.codeServeur) ? MESSAGES_ERREUR[e.codeServeur] : null);
 
 export function messageErreur(erreur) {
   const code = typeof erreur?.codeServeur === 'string' ? erreur.codeServeur : '';
@@ -169,3 +178,6 @@ export function verifierMetadonnees(f) {
 }
 /** Les deux premiers octets d'un .xlsx : « PK » (zip). */
 export const verifierContenuExcel = (debut) => (debut?.[0] === 0x50 && debut?.[1] === 0x4b ? null : 'Ce fichier n’est pas un vrai fichier Excel (il a peut-être été renommé). Choisis un autre fichier.');
+
+/** Le toast du téléchargement : « 3 cases n'ont pas pu être écrites dans le fichier » (null si tout est écrit). */
+export const phraseCasesNonEcrites = (n) => (n > 0 ? `${n} ${n > 1 ? 'cases n’ont pas pu être écrites' : 'case n’a pas pu être écrite'} dans le fichier` : null);
