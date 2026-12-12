@@ -13,7 +13,6 @@
 
 /* Barre d'outils (dans la barre du titre, à droite, comme le dessin 1) : boutons pas encore prêts, grisés mais présents. */
 .tresorerie-outils { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: var(--esp-4); margin-left: auto; }
-.tresorerie-grise { opacity: .55; cursor: not-allowed; }
 
 /* Gros boutons-filtres : TOUJOURS visibles, sur une ligne (jamais dans une liste déroulante) ; deux lignes seulement sur une fenêtre étroite. */
 .tresorerie-filtres { display: grid; grid-template-columns: repeat(8, minmax(0, 1fr)); gap: var(--esp-4); }
@@ -220,3 +219,42 @@
 .tresorerie-detail-mot { color: var(--texte2); font-weight: var(--poids-normal); }
 .tresorerie-detail-retard { color: var(--retard); font-weight: var(--poids-moyen); }
 .tresorerie-detail-ligne .valeur-manquante, .tresorerie-detail-ligne .valeur-manquante .bouton-info { color: inherit; }
+
+/* PR 7 : bouton « Excel » occupé (le même geste que les autres boutons : grisé et curseur d'attente, le texte dit « en préparation »). */
+.tresorerie-outils .bouton[aria-busy="true"], .tresorerie-sauvegarde .bouton[aria-busy="true"] { opacity: .6; cursor: progress; }
+
+/* PR 7 : section « Sauvegarde » de Réglages > Trésorerie. */
+.tresorerie-sauvegarde .aide { margin: 0 0 var(--esp-4); }
+.tresorerie-sauvegarde-sous-titre { margin: var(--esp-7) 0 var(--esp-3); font-size: var(--fs-section); font-weight: var(--poids-moyen); }
+
+/* PR 7 : le titre qui n'existe qu'à l'impression (caché à l'écran). */
+.tresorerie-titre-impression, .tresorerie-pied-entier { display: none; }
+
+/* PR 7 : IMPRESSION. Le mois affiché (ou la vue, ou la Prévision) sur une feuille A4 en paysage : ni menu, ni barre du haut, ni boutons, ni filtres, ni onglets. Tout ce qui suit n'agit que quand
+   « Imprimer » a posé la classe `impression-tresorerie` sur <body> (export-excel.js : la classe, le thème clair et la règle `@page` A4 paysage sont posés juste avant l'impression et retirés juste
+   après) : une impression faite plus tard depuis un autre écran n'est jamais touchée. Aucune couleur écrite en dur : le thème clair est imposé par le script. Tout ce qui n'est ni la page du module
+   ni son parent est caché (`display: none`) sans connaître la coque ; les parents sont remis « à plat » (ni défilement, ni hauteur fixe) pour que le tableau s'étende sur plusieurs feuilles. */
+@media print {
+  body.impression-tresorerie *:not(:has(.page-tresorerie)):not(.page-tresorerie):not(.page-tresorerie *) { display: none !important; }
+  body.impression-tresorerie :has(.page-tresorerie) { display: block !important; overflow: visible !important; height: auto !important; max-height: none !important; position: static !important; transform: none !important; margin: 0 !important; padding: 0 !important; border: 0 !important; width: auto !important; min-height: 0 !important; background: none !important; }
+  body.impression-tresorerie .page-tresorerie { gap: var(--esp-4); background: var(--panneau); color: var(--texte); }
+  body.impression-tresorerie .tresorerie-tete, body.impression-tresorerie .tresorerie-outils, body.impression-tresorerie .tresorerie-copie, body.impression-tresorerie .tresorerie-filtres,
+  body.impression-tresorerie .tresorerie-pastilles, body.impression-tresorerie .tresorerie-onglets, body.impression-tresorerie .tresorerie-retirees-lien,
+  body.impression-tresorerie .tresorerie-fenetre-moyen { display: none !important; }
+  body.impression-tresorerie .tresorerie-titre-impression { display: block; margin: 0 0 var(--esp-4); font-size: var(--fs-section); font-weight: var(--poids-moyen); }
+  body.impression-tresorerie .tresorerie-entonnoir .icone { display: none !important; }   /* le mot « PAR » reste, seul l'entonnoir (un outil) disparaît */
+  body.impression-tresorerie .tresorerie-corps { display: block; }
+  /* L'onglet PRÉVISION imprimé : ni boutons, ni pastilles des semaines, ni aides, ni ⓘ ; les cases à écrire deviennent du texte simple (la valeur reste lisible, plus de champ ni de crayon). */
+  body.impression-tresorerie .tresorerie-prevision .bouton, body.impression-tresorerie .tresorerie-prevision .tresorerie-semaines, body.impression-tresorerie .tresorerie-prevision .tresorerie-aide,
+  body.impression-tresorerie .tresorerie-prevision .bouton-info, body.impression-tresorerie .tresorerie-prevision .tresorerie-champ-case > .icone { display: none !important; }
+  body.impression-tresorerie .tresorerie-prevision input { border: 0 !important; background: none !important; box-shadow: none !important; appearance: none; -webkit-appearance: none; padding: 0 !important; color: inherit; }
+  body.impression-tresorerie .tresorerie-prevision input::-webkit-calendar-picker-indicator { display: none; }
+  body.impression-tresorerie .tresorerie-pied-entier { display: inline; font-weight: var(--poids-moyen); }
+  body.impression-tresorerie .zone-tableau { overflow: visible !important; border: none; }
+  body.impression-tresorerie .tableau th { position: static; }
+  body.impression-tresorerie .tableau thead { display: table-header-group; }
+  body.impression-tresorerie .tableau tr { break-inside: avoid; }
+  body.impression-tresorerie .tresorerie-ligne td, body.impression-tresorerie .tresorerie-pied, body.impression-tresorerie .tresorerie-bandeau { -webkit-print-color-adjust: exact; print-color-adjust: exact; }
+  body.impression-tresorerie .tresorerie-clic { cursor: default; }
+  body.impression-tresorerie .tresorerie-lien { color: inherit; text-decoration: none; }
+}

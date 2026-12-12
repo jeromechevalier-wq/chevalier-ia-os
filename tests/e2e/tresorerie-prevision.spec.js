@@ -68,7 +68,7 @@ test('T-PR6.1 l\'onglet « PRÉVISION » est un vrai onglet (plus grisé) : il r
   await page.locator('.tresorerie-onglet.courant').click();
   await expect(page.locator('table.tableau-tresorerie')).toBeVisible();
   await expect(zone(page)).toHaveCount(0);
-  await expect(page.locator('[data-role="bientot"][data-bouton="Excel"]')).toHaveAttribute('aria-disabled', 'true');
+  await expect(page.locator('[data-role="excel"]')).toBeEnabled();   // PR 7 : « Excel » est prêt (plus grisé)
 });
 
 // ————— T-PR6.2 deux cases bien séparées —————

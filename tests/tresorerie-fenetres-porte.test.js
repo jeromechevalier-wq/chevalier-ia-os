@@ -80,6 +80,7 @@ const DEMANDES = {
   tresorerie_arreter_repetition: { repetition_id: U1 },
   // PR 6 : la Prévision
   tresorerie_lire_prevision: {},
+  tresorerie_exporter_excel: {},   // PR 7
   tresorerie_saisir_solde: { montant: 125000, date: '2026-12-15' },
 };
 
@@ -186,7 +187,8 @@ describe('T-PR4.4 une écriture = UNE transaction « begin » ; une lecture = «
     test(`T-PR4.4 ${action} : transaction en lecture seule`, async () => {
       const p = service();
       await p.s.executer(NAV(), { action, ...DEMANDES[action] });
-      assert.equal(p.base.sqls().filter((x) => x === 'begin read only').length, 1);
+      const debut = action === 'tresorerie_exporter_excel' ? 'begin isolation level repeatable read read only' : 'begin read only';   // l'Excel : cinq lectures du même état (PR 7)
+      assert.equal(p.base.sqls().filter((x) => x === debut).length, 1);
       assert.equal(p.base.sqls().filter((x) => x === 'begin').length, 0);
     });
   }
