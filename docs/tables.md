@@ -29,7 +29,7 @@ Le code est le même (règle du 18/10/2026) : un module a les mêmes collections
 
 `tableaudebord_demandes` est déclarée mais aucun code ne l'écrit pour l'instant.
 
-**Trésorerie (12/12/2026)** : le module n'a aucune collection Firestore ; ses données sont dans la base de l'espace (tables `tresorerie_*`, vues `tresorerie_v_*`), jamais lues par le navigateur : une seule porte, l'action `tresorerie_lire_tableau`.
+**Trésorerie (12/12/2026)** : le module n'a aucune collection Firestore ; ses données sont dans la base de l'espace (tables `tresorerie_*`, vues `tresorerie_v_*`), jamais lues par le navigateur : des portes, jamais une table : `tresorerie_lire_tableau` (PR 3), puis (PR 4) quatre lectures de fenêtre et treize écritures (`tresorerie_regler`, `tresorerie_ajouter_ligne`, `tresorerie_defaire`…), chacune = une fonction de la base (migration 082) dans une transaction, `par_ou` noté dans l'historique.
 
 ## Hors modules (plateforme)
 

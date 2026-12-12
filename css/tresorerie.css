@@ -96,3 +96,56 @@
 .tresorerie-onglet:hover { background: var(--survol); }
 .tresorerie-onglet.actif { background: var(--panneau); border-color: var(--accent-trait); font-weight: var(--poids-moyen); box-shadow: inset 0 -2px 0 var(--accent-trait); }
 .tresorerie-onglet:focus-visible { outline: 2px solid var(--accent-trait); outline-offset: 2px; }
+
+/* PR 4 : lignes cliquables, fenêtres « Modifier une facture », « + Facture » et « Retirées ». Cases à écrire : fond jaune clair (accent) avec crayon ; cases calculées : grises. */
+.tresorerie-clic { cursor: pointer; }
+.tresorerie-clic:hover td { filter: brightness(.97); }
+.tresorerie-lien { padding: 0; border: 0; background: none; color: inherit; font: inherit; text-align: left; cursor: pointer; text-decoration: underline; text-decoration-color: var(--accent-trait); text-underline-offset: 3px; }
+.tresorerie-lien:focus-visible { outline: 2px solid var(--accent-trait); outline-offset: 2px; border-radius: var(--rayon-petit); }
+.tresorerie-retirees-lien { margin: 0; font-size: var(--fs-petit); }
+.dialogue-tresorerie { width: min(680px, 100%); }
+.dialogue-tresorerie .dialogue-corps { overflow: auto; max-height: 75vh; }
+.tresorerie-question { display: flex; flex-direction: column; gap: var(--esp-4); }
+.tresorerie-question h3 { margin: 0; font-size: var(--fs-section); font-weight: var(--poids-moyen); }
+.tresorerie-champ { display: flex; flex-direction: column; gap: var(--esp-2); }
+.tresorerie-champ-libelle { color: var(--texte2); font-size: var(--fs-petit); }
+.tresorerie-case-ecrire { background: color-mix(in srgb, var(--accent) 22%, var(--panneau)); border-color: var(--accent-trait); }
+.tresorerie-aide { margin: 0; color: var(--texte2); font-size: var(--fs-petit); }
+.tresorerie-aide-attention { color: var(--attention); }
+.tresorerie-apercu { display: grid; grid-template-columns: max-content 1fr; gap: var(--esp-2) var(--esp-6); margin: 0; padding: var(--esp-4); border: 1px solid var(--bordure); border-radius: var(--rayon); background: color-mix(in srgb, var(--texte2) 12%, var(--panneau)); }
+.tresorerie-apercu dt { color: var(--texte2); }
+.tresorerie-apercu dd { margin: 0; }
+.tresorerie-actions { display: flex; flex-wrap: wrap; gap: var(--esp-3); }
+.tresorerie-action { display: inline-flex; align-items: center; gap: var(--esp-2); padding: var(--esp-3) var(--esp-5); border: 1px solid var(--bordure-forte); border-radius: var(--rayon); cursor: pointer; }
+.tresorerie-action.choisie { border-color: var(--accent-trait); background: color-mix(in srgb, var(--accent) 22%, var(--panneau)); font-weight: var(--poids-moyen); }
+.tresorerie-panneau { display: flex; flex-direction: column; gap: var(--esp-4); padding: var(--esp-4); border: 1px solid var(--bordure); border-radius: var(--rayon); }
+.tresorerie-part { display: grid; grid-template-columns: 6.5em 1fr 1fr; gap: var(--esp-3); align-items: center; }
+.tresorerie-montant-champ { text-align: right; font-variant-numeric: tabular-nums; }
+.tresorerie-phrase { padding: var(--esp-4); border-radius: var(--rayon); background: color-mix(in srgb, var(--texte2) 14%, var(--panneau)); color: var(--texte); }
+.tresorerie-phrase p { margin: 0; }
+.tresorerie-case-a-cocher, .tresorerie-sens label, .tresorerie-repetition label { display: inline-flex; align-items: center; gap: var(--esp-3); }
+.tresorerie-sens, .tresorerie-repetition { display: flex; flex-wrap: wrap; gap: var(--esp-6); }
+.tresorerie-doublon { display: flex; align-items: flex-start; gap: var(--esp-3); padding: var(--esp-4); border: 1px solid var(--attention); border-radius: var(--rayon); }
+.tresorerie-doublon p { margin: 0; }
+.tresorerie-historique summary { cursor: pointer; font-weight: var(--poids-moyen); }
+.tresorerie-historique-liste, .tresorerie-retirees-liste { list-style: none; margin: var(--esp-3) 0 0; padding: 0; display: flex; flex-direction: column; gap: var(--esp-3); }
+.tresorerie-historique-liste li { display: grid; grid-template-columns: 1fr auto; gap: var(--esp-2) var(--esp-4); align-items: center; }
+.tresorerie-historique-liste li.defait .tresorerie-historique-texte { text-decoration: line-through; color: var(--texte2); }
+.tresorerie-historique-qui { grid-column: 1 / -1; color: var(--texte2); font-size: var(--fs-petit); }
+.tresorerie-retirees-liste li { display: grid; grid-template-columns: 1fr auto; gap: var(--esp-2) var(--esp-4); align-items: center; padding: var(--esp-3); border: 1px solid var(--bordure); border-radius: var(--rayon); }
+.tresorerie-retiree-montant { margin-left: var(--esp-4); font-variant-numeric: tabular-nums; }
+.tresorerie-factures { display: flex; flex-direction: column; gap: var(--esp-3); }
+.tresorerie-facture { display: flex; align-items: center; gap: var(--esp-4); padding: var(--esp-4) var(--esp-5); border: 1px solid var(--bordure-forte); border-radius: var(--rayon); cursor: pointer; background: color-mix(in srgb, var(--accent) 12%, var(--panneau)); }
+.tresorerie-facture.choisie { border-color: var(--accent-trait); background: color-mix(in srgb, var(--accent) 24%, var(--panneau)); font-weight: var(--poids-moyen); }
+.tresorerie-facture-texte { flex: 1; min-width: 0; }
+.tresorerie-facture-montant { font-variant-numeric: tabular-nums; white-space: nowrap; }
+
+.tresorerie-champ-ligne { display: grid; grid-template-columns: 9em 1fr; align-items: center; gap: var(--esp-4); }
+.tresorerie-champ-case { position: relative; display: block; }
+.tresorerie-champ-case > .icone { position: absolute; right: var(--esp-4); top: 50%; transform: translateY(-50%); pointer-events: none; color: var(--texte2); }
+.tresorerie-champ-case .champ { padding-right: 2.2em; }
+.tresorerie-bloc-neuf { padding: var(--esp-4); border: 1px dashed var(--accent-trait); border-radius: var(--rayon); }
+.tresorerie-bloc-neuf h3, .tresorerie-nouvelle-societe h3 { margin: 0; font-size: var(--fs-menu); font-weight: var(--poids-moyen); }
+.tresorerie-doublon { background: color-mix(in srgb, var(--attention) 28%, var(--panneau)); }
+.tresorerie-historique-liste li .bouton, .tresorerie-retirees-liste li .bouton { justify-self: end; white-space: nowrap; }
+.tresorerie-retirees-liste li > small { grid-column: 1 / -1; }

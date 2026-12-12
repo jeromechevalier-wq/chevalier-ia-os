@@ -376,7 +376,7 @@ test('T-PR3.35 lecture seule : aucun champ, aucun crayon dans le tableau ; les s
   await ouvrir(page);
   await expect(page.locator('[data-module="tresorerie"] table input, [data-module="tresorerie"] table textarea, [data-module="tresorerie"] table select')).toHaveCount(0);
   await expect(page.locator('[data-module="tresorerie"] table [data-action="modifier"], [data-module="tresorerie"] table .icone-pencil, [data-module="tresorerie"] table [contenteditable]')).toHaveCount(0);   // aucun crayon, rien d'éditable
-  for (const nom of ['Excel', 'Imprimer', 'Modifier une facture', '+ Facture']) await page.locator(`[data-role="bientot"][data-bouton="${nom}"]`).dispatchEvent('click');
+  for (const nom of ['Excel', 'Imprimer']) await page.locator(`[data-role="bientot"][data-bouton="${nom}"]`).dispatchEvent('click');
   await page.locator('[data-role="bientot"][data-bouton="PRÉVISION"]').dispatchEvent('click');
   const appels = await page.evaluate(() => window.__appels);
   expect(appels.length).toBeGreaterThan(0);
@@ -430,10 +430,10 @@ test('T-PR3.39 urgent : une ligne urgente porte ⚠ après le nom avec le mot «
 });
 
 // ————— T-PR3.40 boutons grisés —————
-test('T-PR3.40 boutons grisés : « Excel », « Imprimer », « Modifier une facture », « + Facture » et l\'onglet « PRÉVISION » : aria-disabled, « Bientôt disponible » au survol et au clic, aucun appel', async ({ page }) => {
+test('T-PR3.40 boutons grisés : « Excel », « Imprimer » et l\'onglet « PRÉVISION » (« Modifier une facture » et « + Facture » sont prêts depuis la PR 4) : aria-disabled, « Bientôt disponible » au survol et au clic, aucun appel', async ({ page }) => {
   await ouvrir(page);
   const avant = await page.evaluate(() => window.__appels.length);
-  for (const nom of ['Excel', 'Imprimer', 'Modifier une facture', '+ Facture', 'PRÉVISION']) {
+  for (const nom of ['Excel', 'Imprimer', 'PRÉVISION']) {
     const b = page.locator(`[data-role="bientot"][data-bouton="${nom}"]`);
     await expect(b).toHaveAttribute('aria-disabled', 'true');
     await expect(b).toHaveAttribute('title', 'Bientôt disponible');
