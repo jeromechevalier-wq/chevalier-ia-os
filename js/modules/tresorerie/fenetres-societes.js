@@ -101,7 +101,8 @@ export async function ouvrirFicheRepetition({ donnees, repetition = null, societ
       ligneChamp(TR.montant, saisie(h('input', { type: 'text', inputmode: 'decimal', class: 'champ', placeholder: '0,00', value: f.montant === null ? '' : eurosChamp(f.montant), dataset: { role: 'saisie-montant' } }), 'montant', (el) => parseEuros(el.value))),
       ligneChamp(TR.moyen, saisie(h('select', { class: 'champ', dataset: { role: 'saisie-moyen' } }, choix(MOYENS_CHOIX, f.moyen, TR.sansMoyen)), 'moyen', (el) => el.value)),
       h('label', { class: 'tresorerie-case-a-cocher' }, saisie(h('input', { type: 'checkbox', checked: f.avoir, dataset: { role: 'saisie-avoir' } }), 'avoir', (el) => el.checked), TR.avoir)),
-    h('p', { class: 'tresorerie-aide', dataset: { role: 'aide' } }, arretee ? TR.arretee : (repetition ? TR.aideModif : TR.aideCreation)));
+    h('p', { class: 'tresorerie-aide', dataset: { role: 'aide' } }, arretee ? TR.arretee : (repetition ? TR.aideModif : TR.aideCreation)),
+    repetition && !arretee ? h('p', { class: 'tresorerie-aide', dataset: { role: 'avant-arret' } }, TR.avantArret) : null);
   const valide = () => f.societeId !== '' && Number.isInteger(f.jour) && f.jour >= 1 && f.jour <= 31 && Number.isInteger(f.montant) && f.montant > 0;
   const avant = repetition ? { periodicite: f.periodicite, jour: f.jour, montant: f.montant, moyen: f.moyen, avoir: f.avoir } : null;
   const modifie = () => !avant || f.periodicite !== avant.periodicite || f.jour !== avant.jour || f.montant !== avant.montant || f.moyen !== avant.moyen || f.avoir !== avant.avoir;

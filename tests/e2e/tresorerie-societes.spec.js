@@ -45,6 +45,9 @@ test('T-PR5.11 la liste des sociétés : colonnes, marque Salaires, « – ⓘ �
   await expect(ligneS(page, 'Société B').locator('[data-role="fournisseur"] [data-role="donnee-manquante"]')).toBeVisible();
   await expect(ligneS(page, 'Société C').locator('[data-role="marque-salaires"]')).toHaveText('Salaires');
   await expect(ligneS(page, 'Société C').locator('[data-role="activite"] [data-role="donnee-manquante"]')).toBeVisible();
+  const sortie = await page.evaluate(() => { const t = document.querySelector('.tableau-tresorerie').getBoundingClientRect(); return [...document.querySelectorAll('[data-role="reunir"]')].every((b) => b.getBoundingClientRect().right <= t.right + 1); });
+  expect(sortie, 'les boutons « Réunir… » restent dans le cadre du tableau').toBe(true);
+  await expect(page.locator('th', { hasText: 'FOURNISSEUR' })).toHaveText(/^FOURNISSEUR$/i);
   await capturer(page, 'S1-liste-societes-ordinateur');
 });
 
@@ -166,6 +169,7 @@ test('T-PR5.18 les dépenses qui reviennent : liste, rythme, « – ⓘ » sans 
   await page.locator('[data-role="filtres-etat"] [data-etat="arretees"]').click();
   await expect(page.locator('tr[data-repetition]')).toHaveCount(1);
   await expect(page.locator('tr[data-repetition="r3"] [data-role="etat"]')).toHaveText('arrêtée');
+  await expect(page.locator('tr[data-repetition="r3"] [data-role="prochaine"] [data-role="donnee-manquante"]')).toBeVisible();   // « – ⓘ » : cette dépense ne revient plus
   await page.locator('[data-role="filtres-etat"] [data-etat="toutes"]').click();
   await expect(page.locator('tr[data-repetition]')).toHaveCount(3);
 });
@@ -204,6 +208,7 @@ test('T-PR5.21 modifier une dépense qui revient : seuls les champs changés par
   const fen = fenetre(page);
   await expect(fen.getByRole('button', { name: 'Enregistrer' })).toBeDisabled();
   await fen.locator('[data-role="saisie-montant"]').fill('120,50');
+  await expect(fen.locator('[data-role="avant-arret"]')).toContainText('restent dans le tableau et dans la prévision');
   await capturer(page, 'R4-fiche-depense-ordinateur');
   await fen.getByRole('button', { name: 'Enregistrer' }).click();
   await expect(fen).toBeHidden();

@@ -35,12 +35,15 @@ describe('T-PR5.40 la liste des sociétés', () => {
   });
   test('les phrases de la fusion : déplacé, quitte la liste, sens et famille différents, marque Salaires gardée', () => {
     const p = phrasesFusion(S[0], S[2]);
-    assert.match(p[0], /0 facture et 2 dépenses qui reviennent de « Société C » passent à « Société A »/);
+    assert.match(p[0], /0 facture \(plus les retirées\) et 2 dépenses qui reviennent de « Société C » passent à « Société A »/);
     assert.match(p[1], /ne se défait pas/);
     assert.ok(p.some((x) => /famille/.test(x)));
     assert.ok(p.some((x) => /Salaires/.test(x)));
     assert.ok(phrasesFusion(S[0], S[1]).some((x) => /client et l’autre un fournisseur/.test(x)));
     assert.deepEqual(phrasesFusion(null, S[0]), []);
+    assert.match(p[0], /\(plus les retirées\)/);
+    const deux = phrasesFusion({ ...S[0], fournisseur_nom: 'Fournisseur A' }, { ...S[1], fournisseur_nom: 'Fournisseur B' });
+    assert.ok(deux.some((x) => /« Fournisseur B » est retiré/.test(x)), 'les deux sociétés reliées : le lien de l’absorbée est retiré, dit');
   });
 });
 

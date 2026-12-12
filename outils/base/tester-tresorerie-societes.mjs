@@ -93,7 +93,7 @@ try {
     a = (await A('tresorerie_creer_societe', { nom: 'Société A', sens: 'fournisseur', fournisseur_id: f1 })).id;
     b = (await A('tresorerie_creer_societe', { nom: 'Société B', sens: 'client' })).id;
     assert.equal((await lire('select fournisseur_id from public.tresorerie_societes where id = $1', [a]))[0].fournisseur_id, f1);
-    await assert.rejects(A('tresorerie_modifier_societe', { societe_id: b, champs: { fournisseur_id: f1 } }), (e) => e.statut === 409 && e.code === 'societe_existe');
+    await assert.rejects(A('tresorerie_modifier_societe', { societe_id: b, champs: { fournisseur_id: f1 } }), (e) => e.statut === 409 && e.code === 'fournisseur_pris');
     await A('tresorerie_modifier_societe', { societe_id: a, champs: { fournisseur_id: null } });
     assert.equal((await lire('select fournisseur_id from public.tresorerie_societes where id = $1', [a]))[0].fournisseur_id, null);
     const l = await A('tresorerie_lire_societes', {});

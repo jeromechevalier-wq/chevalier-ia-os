@@ -56,6 +56,8 @@ export const REFUS_BASE = Object.freeze({
   delegation_active: [409, 'Impossible : cette facture est déjà payée ou en délégation.'],
   pas_en_delegation: [409, 'Cette facture n\'est pas payée par le client.'],
   societe_existe: [409, 'Cette société existe déjà.'],
+  fournisseur_pris: [409, 'Ce fournisseur est déjà relié à une autre société.'],
+  repetition_existe: [409, 'Cette ligne fait déjà partie d\'une dépense qui revient.'],
   plusieurs_parts: [409, 'Cette facture a plusieurs parts : change la date de chaque part.'],
   champ_achats: [409, 'Ce champ se corrige dans les Achats.'],
   champ_inconnu: [400, 'Rien à corriger.'],

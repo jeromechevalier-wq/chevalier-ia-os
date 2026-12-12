@@ -35,7 +35,7 @@ export function rendreRepetitions(conteneur, { donnees, verifier = verifierAcces
       h('td', { dataset: { libelle: T.colonnes.rythme, role: 'rythme' } }, phraseRythme(r.periodicite, r.jour)),
       h('td', { class: 'tresorerie-montant', dataset: { libelle: T.colonnes.montant, role: 'montant' } }, `${(r.sens === 'client') !== r.avoir ? '+' : '-'}${eurosChamp(r.montant)}`),
       h('td', { dataset: { libelle: T.colonnes.moyen, role: 'moyen' } }, r.moyen ? libelleMoyen(r.moyen) : valeurManquante(BULLES_REPETITIONS.moyen, T.colonnes.moyen)),
-      h('td', { dataset: { libelle: T.colonnes.prochaine, role: 'prochaine' } }, r.arretee ? '' : (r.prochaine_ligne ? dateCourte(r.prochaine_ligne) : valeurManquante(BULLES_REPETITIONS.prochaine, T.colonnes.prochaine))),
+      h('td', { dataset: { libelle: T.colonnes.prochaine, role: 'prochaine' } }, r.arretee ? valeurManquante(BULLES_REPETITIONS.arretee, T.colonnes.prochaine) : (r.prochaine_ligne ? dateCourte(r.prochaine_ligne) : valeurManquante(BULLES_REPETITIONS.prochaine, T.colonnes.prochaine))),
       h('td', { dataset: { libelle: T.colonnes.etat, role: 'etat' } }, h('span', { class: 'tresorerie-mot' }, r.arretee ? T.etatArretee : T.etatEnCours)));
   }
 

@@ -37,7 +37,7 @@ const silencieux = (e) => e instanceof ConfigurationAbsente || CODES_SILENCE.has
 /** Une ligne du journal du serveur : liste blanche, nombres et codes seulement (jamais un texte de facture ; le seul identifiant admis est l'uuid d'une facture). */
 export function ligneDeJournalPont(entree) {
   const ligne = { severity: entree?.severity === 'ERROR' ? 'ERROR' : 'INFO', message: typeof entree?.message === 'string' ? entree.message.slice(0, 120) : 'pont tresorerie' };
-  for (const c of ['action', 'code', 'motif', 'dureeMs', 'ajoutees', 'retirees', 'remises', 'datees', 'erreurs', 'restantes', 'jour_j', 'a', 'c', 'd', 'e', 'g', 'f', 'reparees']) {
+  for (const c of ['action', 'code', 'motif', 'dureeMs', 'ajoutees', 'retirees', 'remises', 'datees', 'erreurs', 'restantes', 'creees', 'repetitions', 'jour_j', 'a', 'c', 'd', 'e', 'g', 'f', 'reparees']) {
     const v = entree?.[c];
     if (v === undefined || v === null) continue;
     ligne[c] = typeof v === 'string' ? v.slice(0, 40) : v;

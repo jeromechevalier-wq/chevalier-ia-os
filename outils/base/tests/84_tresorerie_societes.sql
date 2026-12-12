@@ -49,7 +49,7 @@ begin
   insert into t84 values ('sa', s1), ('sb', s2);
   v := public.tresorerie_modifier_societe(s1, jsonb_build_object('fournisseur_id', (select id from t84 where cle = 'four1')));
   perform pg_temp.egal((select fournisseur_id from public.tresorerie_societes where id = s1), (select id from t84 where cle = 'four1'), 'T-PR5.1 : le lien est posé');
-  perform pg_temp.doit_echouer(format('select public.tresorerie_modifier_societe(%L, jsonb_build_object(''fournisseur_id'', %L))', s2, (select id from t84 where cle = 'four1')), 'societe_existe');
+  perform pg_temp.doit_echouer(format('select public.tresorerie_modifier_societe(%L, jsonb_build_object(''fournisseur_id'', %L))', s2, (select id from t84 where cle = 'four1')), 'fournisseur_pris');
   perform pg_temp.doit_echouer(format('select public.tresorerie_modifier_societe(%L, jsonb_build_object(''fournisseur_id'', %L))', s2, gen_random_uuid()), 'fournisseur_introuvable');
   v := public.tresorerie_modifier_societe(s1, jsonb_build_object('fournisseur_id', null));
   perform pg_temp.egal((select fournisseur_id from public.tresorerie_societes where id = s1), null::uuid, 'T-PR5.1 : le lien se retire (null)');
@@ -314,3 +314,106 @@ begin
   perform pg_temp.doit_echouer(format('select public.tresorerie_fusionner_societes(%L, %L)', (select id from t84 where cle = 'sa'), gen_random_uuid()), 'societe_introuvable');
 end $$;
 reset role;
+
+-- ------------------------------------------------------------------ Relecture de la PR 5 : rythme changé, montant d'avant, ligne déjà rattachée, fournisseur pris, reprise
+set role porte;
+select pg_temp.devant('espace-a', 'alice@exemple.test');
+do $$
+declare ga uuid := (select id from t84 where cle = 'sa'); l uuid; v jsonb; rep uuid; d0 date := pg_temp.aujourdhui() + 5; dmax date; n int;
+begin
+  -- 1. année -> mois : la prochaine date repart de la DERNIÈRE échéance créée (jamais de trou ni de doublon)
+  l := pg_temp.id_de(public.tresorerie_ajouter_ligne(ga, 'AN-1', pg_temp.aujourdhui(), 100, false, d0, null, false));
+  v := public.tresorerie_creer_repetition_depuis_ligne(l, 'annee');
+  rep := (v ->> 'id')::uuid;
+  perform public.tresorerie_modifier_repetition(rep, '{"periodicite":"mois"}'::jsonb);
+  dmax := (select max(e.date_saisie) from public.tresorerie_lignes x join public.tresorerie_echeances e on e.ligne_id = x.id where x.repetition_id = rep);
+  perform pg_temp.egal((select prochaine_le from public.tresorerie_repetitions where id = rep), public.tresorerie_occurrence_suivante(dmax, 'mois', extract(day from d0)::int),
+    'T-PR5.20 : année -> mois : la prochaine date suit la dernière échéance créée');
+  perform public.tresorerie_generer_maintenant(rep);
+  perform pg_temp.egal((select count(*)::int from (select e.date_saisie from public.tresorerie_lignes x join public.tresorerie_echeances e on e.ligne_id = x.id where x.repetition_id = rep group by 1 having count(*) > 1) z), 0,
+    'T-PR5.20 : année -> mois : aucune date en double');
+  -- mois -> trimestre
+  rep := pg_temp.id_de(public.tresorerie_creer_repetition(ga, 'mois', 11, 100, null, false));
+  perform public.tresorerie_generer_maintenant(rep);
+  dmax := (select max(e.date_saisie) from public.tresorerie_lignes x join public.tresorerie_echeances e on e.ligne_id = x.id where x.repetition_id = rep);
+  perform public.tresorerie_modifier_repetition(rep, '{"periodicite":"trimestre"}'::jsonb);
+  perform pg_temp.egal((select prochaine_le from public.tresorerie_repetitions where id = rep), public.tresorerie_occurrence_suivante(dmax, 'trimestre', 11),
+    'T-PR5.21 : mois -> trimestre : la prochaine date est un trimestre après la dernière échéance');
+  perform pg_temp.egal((select prochaine_le > dmax from public.tresorerie_repetitions where id = rep), true, 'T-PR5.21 : et elle vient après');
+  -- 7. une ligne déjà rattachée, ou qui n'est pas une saisie, ne devient pas une seconde dépense
+  perform pg_temp.doit_echouer(format('select public.tresorerie_creer_repetition_depuis_ligne(%L, ''mois'')', l), 'repetition_existe');
+  perform pg_temp.doit_echouer(format('select public.tresorerie_creer_repetition_depuis_ligne(%L, ''mois'')',
+    (select x.id from public.tresorerie_lignes x where x.origine = 'repetition' limit 1)), 'repetition_existe');
+end $$;
+-- 2. le montant de la ligne d'avant : la DATE d'échéance ordonne, pas l'instant de création (trois lignes naissent d'un coup)
+do $$
+declare ga uuid := (select id from t84 where cle = 'sa'); rep uuid; ids uuid[]; i int;
+begin
+  rep := pg_temp.id_de(public.tresorerie_creer_repetition(ga, 'mois', 12, 100, null, false));
+  perform public.tresorerie_generer_maintenant(rep);
+  ids := array(select x.id from public.tresorerie_lignes x join public.tresorerie_echeances e on e.ligne_id = x.id where x.repetition_id = rep order by e.date_saisie);
+  perform pg_temp.egal(coalesce(array_length(ids, 1), 0) >= 2, true, 'T-PR5.22 : plusieurs lignes créées d''un coup');
+  perform public.tresorerie_corriger_ligne(ids[1], '{"montant_ttc": 100}'::jsonb);
+  perform public.tresorerie_corriger_ligne(ids[2], '{"montant_ttc": 999}'::jsonb);
+  perform public.tresorerie_corriger_ligne(ids[array_length(ids, 1)], '{"montant_ttc": 300}'::jsonb);
+  insert into t84 values ('rep_montant', rep);
+  for i in 1..array_length(ids, 1) loop insert into t84 values ('old_' || i, ids[i]); end loop;
+end $$;
+reset role;
+-- le temps recule de 3 mois pour cette dépense (propriétaire de la base) : la routine doit recréer les lignes d'avant en copiant la DERNIÈRE par date (300), jamais l'une des deux autres
+select pg_temp.entrer('espace-a', 'migration');
+select set_config('app.tresorerie_porte', '1', false);
+update public.tresorerie_echeances e set date_saisie = (e.date_saisie - interval '3 month')::date
+ where e.ligne_id in (select x.id from public.tresorerie_lignes x where x.repetition_id = (select id from t84 where cle = 'rep_montant'));
+update public.tresorerie_repetitions set prochaine_le = (prochaine_le - interval '3 month')::date where id = (select id from t84 where cle = 'rep_montant');
+select set_config('app.tresorerie_porte', '', false);
+set role porte;
+select pg_temp.devant('espace-a', 'alice@exemple.test');
+do $$
+declare rep uuid := (select id from t84 where cle = 'rep_montant'); n int;
+begin
+  n := (public.tresorerie_generer_maintenant(rep) ->> 'creees')::int;
+  perform pg_temp.egal(n >= 2, true, 'T-PR5.22 : les lignes d''avant sont recréées');
+  perform pg_temp.egal((select count(*)::int from public.tresorerie_lignes x where x.repetition_id = rep and x.montant_ttc <> 300 and x.id not in (select id from t84 where cle like 'old\_%')), 0,
+    'T-PR5.22 : chaque nouvelle ligne copie le montant de la dernière ligne PAR DATE (300), pas celui d''une ligne du milieu');
+end $$;
+-- 9. un fournisseur déjà relié : « fournisseur_pris », pas « societe_existe »
+do $$
+declare f uuid := (select id from t84 where cle = 'four1'); s1 uuid; s2 uuid;
+begin
+  s1 := pg_temp.id_de(public.tresorerie_creer_societe('Société F1', 'fournisseur', 'normal', false, f));
+  perform pg_temp.doit_echouer(format('select public.tresorerie_creer_societe(''Société F2'', ''fournisseur'', ''normal'', false, %L)', f), 'fournisseur_pris');
+  s2 := pg_temp.id_de(public.tresorerie_creer_societe('Société F3', 'fournisseur'));
+  perform pg_temp.doit_echouer(format('select public.tresorerie_modifier_societe(%L, jsonb_build_object(''fournisseur_id'', %L))', s2, f), 'fournisseur_pris');
+  -- 8. deux sociétés reliées chacune à un fournisseur : l'avertissement le dit
+  s2 := (select x.id from public.tresorerie_societes x where x.fournisseur_id = (select id from t84 where cle = 'four2') and x.archive_le is null);
+  perform pg_temp.egal(s2 is not null, true, 'T-PR5.23 : (préparation) une société est déjà reliée au second fournisseur');
+  perform pg_temp.egal((public.tresorerie_fusionner_societes(s2, s1) -> 'avertissements') @> '[{"code":"fournisseur_delie"}]'::jsonb, true, 'T-PR5.23 : la fusion dit que le fournisseur de l''autre est délié');
+end $$;
+-- 3. la reprise : une dépense créée par la PR 4 (sans ligne rattachée) retrouve sa ligne saisie ; rejouable
+do $$
+declare s uuid; l uuid; rep uuid; d date := pg_temp.aujourdhui() - 20;
+begin
+  s := pg_temp.id_de(public.tresorerie_creer_societe('Société R', 'fournisseur'));
+  l := pg_temp.id_de(public.tresorerie_ajouter_ligne(s, 'R-1', d, 700, false, d, null, false));
+  rep := pg_temp.id_de(public.tresorerie_creer_repetition(s, 'mois', extract(day from d)::int, 700, null, false));
+  insert into t84 values ('r_ligne', l), ('r_rep', rep);
+  perform pg_temp.egal((select repetition_id from public.tresorerie_lignes where id = l), null, 'T-PR5.24 : (avant) la ligne n''est pas rattachée');
+end $$;
+reset role;
+\ir ../migrations/084_tresorerie_societes_repetitions.sql
+select pg_temp.entrer('espace-a', 'migration');
+do $$
+declare l uuid := (select id from t84 where cle = 'r_ligne'); rep uuid := (select id from t84 where cle = 'r_rep'); p date;
+begin
+  perform pg_temp.egal((select repetition_id from public.tresorerie_lignes where id = l), rep, 'T-PR5.24 : la reprise rattache la ligne saisie de même société, montant et jour');
+  p := (select prochaine_le from public.tresorerie_repetitions where id = rep);
+  perform pg_temp.egal(p >= pg_temp.aujourdhui(), true, 'T-PR5.24 : la prochaine date n''est pas dans le passé');
+  perform pg_temp.egal((select count(*)::int from public.tresorerie_lignes where repetition_id = rep), 1, 'T-PR5.24 : aucune autre ligne n''est créée par la reprise');
+end $$;
+\ir ../migrations/084_tresorerie_societes_repetitions.sql
+select pg_temp.entrer('espace-a', 'migration');
+do $$
+begin
+  perform pg_temp.egal((select count(*)::int from public.tresorerie_lignes where repetition_id = (select id from t84 where cle = 'r_rep')), 1, 'T-PR5.24 : rejouée, la reprise ne change rien');
+end $$;

@@ -3,6 +3,9 @@
 -- concerné prévenu. Prérequis : 082 et 083 (module Trésorerie et son pont). APRÈS UN REJEU DE 007, 082 OU 083 : REJOUER 084 (ils redonnent l'ancien corps de tresorerie_garde(), des règles de
 -- sécurité par ligne et de tresorerie_modifier_societe()). Tout rejeu complet va jusqu'à la DERNIÈRE migration.
 --
+-- REJEU DE 082 OU 083 APRÈS 084 : il ne casse pas (la liste fermée des actions de l'historique, reposée par 082/083 sans « generer_ligne », « fusionner_societes » ni « modifier_repetition »,
+-- reste seulement « non validée » : poser_contrainte_liste le dit par un avis, voir 009), mais les nouvelles lignes de ces trois actions sont REFUSÉES tant que 084 n'est pas rejouée : rejouer 084.
+--
 -- Ce que fait ce fichier :
 --   1. Une colonne sur tresorerie_repetitions : montant_prochain (le montant que la personne vient de poser sur la fiche de la dépense qui revient : il sert à la PROCHAINE ligne créée,
 --      puis s'efface ; ensuite chaque ligne copie le montant de la ligne d'avant, comme la spec le dit).
@@ -17,7 +20,7 @@
 --      reviennent, faire avancer leur « prochaine date », écrire une ligne « repetition » (montant à confirmer) avec son échéance de rang 1 et sa ligne d'historique. Rien d'autre : le cadenas
 --      tresorerie_garde() la borne (erreur « pont_borne »), et les règles de sécurité par ligne ne lui ouvrent que les lignes d'Achats et de répétition.
 --
--- Refus (P0001, « detail ») : ceux de 082 et 083, plus fusion_impossible, repetition_arretee. Prouvée par le test 84_tresorerie_societes.sql.
+-- Refus (P0001, « detail ») : ceux de 082 et 083, plus fusion_impossible, repetition_arretee, repetition_existe, fournisseur_pris. Prouvée par le test 84_tresorerie_societes.sql.
 
 do $$ begin perform set_config('app.utilisateur', 'migration', false); end $$;
 
@@ -111,6 +114,38 @@ begin
   return new;
 end $$;
 
+-- Créer une société : comme 082, avec le refus « fournisseur_pris » (au lieu de societe_existe) quand le fournisseur a déjà sa société.
+create or replace function public.tresorerie_creer_societe(p_nom text, p_sens text, p_famille text default 'normal', p_salaires boolean default false, p_fournisseur_id uuid default null)
+returns jsonb
+language plpgsql
+set search_path = public, pg_temp as $$
+declare v_qui text := public.tresorerie_entrer(); v_nom text := btrim(coalesce(p_nom, '')); v_id uuid; v_av jsonb := '[]'::jsonb;
+begin
+  if v_nom = '' then perform public.tresorerie_refuser('nom_obligatoire', 'Donne un nom à la société'); end if;
+  if p_sens is null or p_sens not in ('client', 'fournisseur') then
+    perform public.tresorerie_refuser('sens_invalide', 'Dis si c''est un client ou un fournisseur');
+  end if;
+  if coalesce(p_famille, 'normal') not in ('normal', 'cotisations', 'tva') then perform public.tresorerie_refuser('famille_invalide', 'Famille inconnue'); end if;
+  if p_fournisseur_id is not null and not exists (select 1 from public.fournisseurs f where f.id = p_fournisseur_id) then
+    perform public.tresorerie_refuser('fournisseur_introuvable', 'Fournisseur introuvable');
+  end if;
+  if exists (select 1 from public.tresorerie_societes s where s.archive_le is null and lower(btrim(s.nom)) = lower(v_nom)) then
+    perform public.tresorerie_refuser('societe_existe', 'Cette société existe déjà');
+  end if;
+  if p_fournisseur_id is not null and exists (select 1 from public.tresorerie_societes s where s.archive_le is null and s.fournisseur_id = p_fournisseur_id) then
+    perform public.tresorerie_refuser('fournisseur_pris', 'Ce fournisseur a déjà sa société');
+  end if;
+  if exists (select 1 from public.tresorerie_societes s where s.archive_le is null and public.tresorerie_nom_simple(s.nom) = public.tresorerie_nom_simple(v_nom)) then
+    v_av := public.tresorerie_avertir(v_av, 'nom_proche', 'Une société au nom très proche existe déjà');
+  end if;
+  insert into public.tresorerie_societes (nom, sens, famille, salaires, fournisseur_id)
+  values (v_nom, p_sens, coalesce(p_famille, 'normal'), coalesce(p_salaires, false), p_fournisseur_id) returning id into v_id;
+  perform public.tresorerie_historiser('creer_societe', null, null, v_id, null, null, null,
+    jsonb_build_object('nom', v_nom, 'sens', p_sens, 'famille', coalesce(p_famille, 'normal'), 'salaires', coalesce(p_salaires, false), 'fournisseur_id', p_fournisseur_id));
+  perform public.tresorerie_sortir();
+  return public.tresorerie_resultat(v_id, v_av);
+end $$;
+
 -- ------------------------------------------------------------------ 4. Société : le lien facultatif vers un fournisseur des Achats (champs permis : nom, sens, famille, salaires, fournisseur_id)
 create or replace function public.tresorerie_modifier_societe(p_id uuid, p_champs jsonb) returns jsonb
 language plpgsql
@@ -136,7 +171,7 @@ begin
   if v_four is not null and v_four is distinct from v_s.fournisseur_id then
     if not exists (select 1 from public.fournisseurs f where f.id = v_four) then perform public.tresorerie_refuser('fournisseur_introuvable', 'Fournisseur introuvable'); end if;
     if exists (select 1 from public.tresorerie_societes s where s.id <> p_id and s.archive_le is null and s.fournisseur_id = v_four) then
-      perform public.tresorerie_refuser('societe_existe', 'Ce fournisseur a déjà sa société');
+      perform public.tresorerie_refuser('fournisseur_pris', 'Ce fournisseur a déjà sa société');
     end if;
   end if;
   if v_nom is distinct from v_s.nom and exists (select 1 from public.tresorerie_societes s where s.id <> p_id and s.archive_le is null
@@ -168,6 +203,7 @@ begin
   if not found then perform public.tresorerie_refuser('societe_introuvable', 'Société introuvable'); end if;
   if v_g.sens <> v_a.sens then v_av := public.tresorerie_avertir(v_av, 'sens_different', 'L''une est un client et l''autre un fournisseur : la société gardée garde son sens'); end if;
   if v_g.famille <> v_a.famille then v_av := public.tresorerie_avertir(v_av, 'famille_differente', 'Les deux familles étaient différentes : la société gardée garde la sienne'); end if;
+  if v_g.fournisseur_id is not null and v_a.fournisseur_id is not null then v_av := public.tresorerie_avertir(v_av, 'fournisseur_delie', 'Les deux sociétés étaient reliées à un fournisseur : celui de l''autre société est délié'); end if;
   v_sal := v_g.salaires or v_a.salaires;
   if v_sal and not v_g.salaires then v_av := public.tresorerie_avertir(v_av, 'salaires_ajoute', 'La marque Salaires de l''autre société est gardée'); end if;
   v_four := coalesce(v_g.fournisseur_id, v_a.fournisseur_id);
@@ -199,6 +235,8 @@ set search_path = public, pg_temp as $$
   select least((x.m)::date + (p_jour - 1), ((x.m) + interval '1 month - 1 day')::date)
     from (select date_trunc('month', p_date::timestamp) + make_interval(months => case p_periodicite when 'mois' then 1 when 'trimestre' then 3 else 12 end) as m) x $$;
 
+-- Note : la ligne saisie à la main par « + Facture » (origine « saisie ») est rattachée à la dépense : elle compte pour « le montant de la ligne d'avant » comme les lignes d'origine
+-- « repetition », par la DATE de son échéance de rang 1 (jamais par l'ordre de création : plusieurs lignes naissent dans la même transaction, donc au même instant).
 -- Crée les lignes d'une dépense qui revient jusqu'à la fin du 2e mois suivant (mois en cours + 2). AUCUNE marque ni entrée ici : l'écran (generer_maintenant) et la routine (pont_generer)
 -- entrent chacun par leur porte, puis l'appellent. Chaque ligne copie le montant de la ligne d'avant (ou, à défaut, celui de la fiche), est « à confirmer », et n'est jamais créée deux fois
 -- pour la même date (même si la personne a retiré la première : un retrait ne ressuscite pas). 24 lignes au plus par appel ; la suite au passage suivant.
@@ -216,7 +254,8 @@ begin
     v_jour := v_prochaine;
     if not exists (select 1 from public.tresorerie_lignes l join public.tresorerie_echeances e on e.ligne_id = l.id where l.repetition_id = v_r.id and e.date_saisie = v_jour) then
       v_montant := coalesce(v_reste,
-        (select l.montant_ttc from public.tresorerie_lignes l where l.repetition_id = v_r.id and l.archive_le is null and l.montant_ttc is not null order by l.cree_le desc, l.id desc limit 1),
+        (select l.montant_ttc from public.tresorerie_lignes l join public.tresorerie_echeances e on e.ligne_id = l.id and e.rang = 1 and e.remplacee_le is null
+          where l.repetition_id = v_r.id and l.archive_le is null and l.montant_ttc is not null order by e.date_saisie desc nulls last, l.id desc limit 1),
         v_r.montant);
       insert into public.tresorerie_lignes (societe_id, montant_ttc, avoir, a_confirmer, origine, repetition_id)
       values (v_r.societe_id, round(v_montant, 2), v_r.avoir, true, 'repetition', v_r.id) returning id into v_l;
@@ -257,6 +296,8 @@ begin
   select * into v_l from public.tresorerie_lignes where id = p_ligne_id for update;
   if not found then perform public.tresorerie_refuser('ligne_introuvable', 'Ligne introuvable'); end if;
   if v_l.archive_le is not null then perform public.tresorerie_refuser('ligne_retiree', 'Cette ligne est retirée'); end if;
+  if v_l.repetition_id is not null then perform public.tresorerie_refuser('repetition_existe', 'Cette ligne fait déjà partie d''une dépense qui revient'); end if;
+  if v_l.origine <> 'saisie' then perform public.tresorerie_refuser('champ_achats', 'Seule une ligne saisie à la main peut devenir une dépense qui revient'); end if;
   if v_l.societe_id is null or v_l.facture_id is not null or v_l.montant_ttc is null or v_l.montant_ttc <= 0 then perform public.tresorerie_refuser('champ_achats', 'Cette ligne ne peut pas revenir toute seule'); end if;
   select * into v_e from public.tresorerie_echeances where ligne_id = p_ligne_id and remplacee_le is null order by rang limit 1;
   v_date := coalesce(v_e.date_saisie, v_e.date_lue);
@@ -283,7 +324,7 @@ create or replace function public.tresorerie_modifier_repetition(p_id uuid, p_ch
 language plpgsql
 set search_path = public, pg_temp as $$
 declare v_qui text := public.tresorerie_entrer(); v_r public.tresorerie_repetitions%rowtype; v_inconnu text; v_montant numeric; v_jour integer; v_moyen text; v_per text; v_avoir boolean;
-        v_prochaine date; v_prochain_montant numeric; v_garde integer := 0;
+        v_prochaine date; v_prochain_montant numeric; v_garde integer := 0; v_derniere date;
 begin
   if p_champs is null or jsonb_typeof(p_champs) <> 'object' or p_champs = '{}'::jsonb then perform public.tresorerie_refuser('champ_inconnu', 'Rien à modifier'); end if;
   select k into v_inconnu from jsonb_object_keys(p_champs) k where k <> all (array['montant', 'jour', 'moyen', 'periodicite', 'avoir']) order by k limit 1;
@@ -301,7 +342,17 @@ begin
   if v_per is null or v_per not in ('mois', 'trimestre', 'annee') then perform public.tresorerie_refuser('periodicite_invalide', 'Périodicité inconnue'); end if;
   if v_moyen is not null and v_moyen not in ('virement', 'prelevement', 'cb', 'cheque', 'traite') then perform public.tresorerie_refuser('moyen_invalide', 'Moyen de paiement inconnu'); end if;
   v_prochaine := v_r.prochaine_le;
-  if v_jour <> v_r.jour and v_r.prochaine_le is not null then
+  if v_per <> v_r.periodicite then
+    -- Un autre rythme : on repart de la DERNIÈRE échéance créée pour cette dépense (retirées comprises : un retrait ne ressuscite pas une date), puis on avance jusqu'à une date non passée.
+    select max(e.date_saisie) into v_derniere from public.tresorerie_lignes l join public.tresorerie_echeances e on e.ligne_id = l.id and e.rang = 1 and e.remplacee_le is null where l.repetition_id = p_id;
+    if v_derniere is not null then
+      v_prochaine := public.tresorerie_occurrence_suivante(v_derniere, v_per, v_jour);
+      while v_prochaine < public.tresorerie_aujourdhui() and v_garde < 400 loop
+        v_prochaine := public.tresorerie_occurrence_suivante(v_prochaine, v_per, v_jour);
+        v_garde := v_garde + 1;
+      end loop;
+    end if;
+  elsif v_jour <> v_r.jour and v_r.prochaine_le is not null then
     v_prochaine := least(date_trunc('month', v_r.prochaine_le::timestamp)::date + (v_jour - 1), (date_trunc('month', v_r.prochaine_le::timestamp) + interval '1 month - 1 day')::date);
     while v_prochaine < public.tresorerie_aujourdhui() and v_garde < 400 loop
       v_prochaine := public.tresorerie_occurrence_suivante(v_prochaine, v_per, v_jour);
@@ -343,6 +394,35 @@ begin
   v_n := public.tresorerie_generer_interne(p_repetition);
   perform public.tresorerie_sortir();
   return jsonb_build_object('ok', true, 'fait', v_n > 0, 'creees', v_n);
+end $$;
+
+-- ------------------------------------------------------------------ 7 bis. Reprise des dépenses créées par la PR 4 (tresorerie_creer_repetition de 082, sans lignes rattachées)
+-- Rejouable : ne touche que les dépenses NON arrêtées SANS aucune ligne rattachée. Pour chacune, la ligne saisie de même société, même montant et même jour du mois (la plus récente) lui est
+-- rattachée, et la prochaine date repart de cette ligne (jamais dans le passé). Une dépense sans ligne correspondante reste telle quelle (la routine crée ses lignes). Aucun historique écrit.
+do $$
+declare v_r record; v_l uuid; v_d date; v_p date; v_garde integer;
+begin
+  perform set_config('app.tresorerie_porte', '1', true);
+  for v_r in select r.* from public.tresorerie_repetitions r
+              where r.arretee_le is null and r.archive_le is null and not exists (select 1 from public.tresorerie_lignes l where l.repetition_id = r.id) order by r.id loop
+    select l.id, e.date_saisie into v_l, v_d
+      from public.tresorerie_lignes l join public.tresorerie_echeances e on e.ligne_id = l.id and e.rang = 1 and e.remplacee_le is null
+     where l.societe_id = v_r.societe_id and l.origine = 'saisie' and l.repetition_id is null and l.archive_le is null and l.montant_ttc = v_r.montant
+       and e.date_saisie is not null and extract(day from e.date_saisie)::integer = v_r.jour
+     order by e.date_saisie desc, l.id desc limit 1;
+    if v_l is not null then
+      update public.tresorerie_lignes set repetition_id = v_r.id where id = v_l;
+      v_p := public.tresorerie_occurrence_suivante(v_d, v_r.periodicite, v_r.jour);
+      v_garde := 0;
+      while v_p < public.tresorerie_aujourdhui() and v_garde < 400 loop
+        v_p := public.tresorerie_occurrence_suivante(v_p, v_r.periodicite, v_r.jour);
+        v_garde := v_garde + 1;
+      end loop;
+      update public.tresorerie_repetitions set prochaine_le = v_p where id = v_r.id;
+    end if;
+    v_l := null;
+  end loop;
+  perform set_config('app.tresorerie_porte', '', true);
 end $$;
 
 -- ------------------------------------------------------------------ 8. Droits (comme 083 §11 : retirer tout, donner à porte seulement)

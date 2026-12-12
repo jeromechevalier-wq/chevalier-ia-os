@@ -519,11 +519,24 @@ describe('T-PR5.32 les lectures : sociétés et dépenses qui reviennent', () =>
     assert.equal(r.societes[0].nom, 'Société A');
   });
   test('T-PR5.32 les nouveaux refus de la base sont traduits (jamais le texte de pg)', async () => {
-    for (const [code, statut] of [['fusion_impossible', 400], ['repetition_arretee', 409]]) {
+    for (const [code, statut] of [['fusion_impossible', 400], ['repetition_arretee', 409]]) {   // (fournisseur_pris et repetition_existe : voir T-PR5.33)
       const e = Object.assign(new Error('texte de pg avec Société A et 100'), { code: 'P0001', detail: code });
       const p = service({ base: fausseBase({ reponses: (sql) => { if (/fusionner|modifier_repetition/.test(sql)) throw e; return null; } }) });
       const action = code === 'fusion_impossible' ? { action: 'tresorerie_fusionner_societes', garder_id: U1, absorber_id: U2 } : { action: 'tresorerie_modifier_repetition', repetition_id: U1, champs: { montant: 100 } };
       await assert.rejects(p.s.executer(NAV(), action), refuse(statut, code));
     }
   });
+});
+
+describe('T-PR5.33 les refus « fournisseur_pris » et « repetition_existe » sont traduits (jamais le texte de pg)', () => {
+  for (const [code, action, demande] of [
+    ['fournisseur_pris', 'tresorerie_creer_societe', { nom: 'Société A', sens: 'fournisseur', fournisseur_id: U2 }],
+    ['repetition_existe', 'tresorerie_ajouter_ligne', { societe_id: U1, montant: 5000, date_echeance: '2027-01-31', repetition: 'mois' }],
+  ]) {
+    test(`T-PR5.33 ${code} : 409 avec une phrase de la liste`, async () => {
+      const e = Object.assign(new Error('texte de pg avec Société A et 100'), { code: 'P0001', detail: code });
+      const p = service({ base: fausseBase({ reponses: (sql) => { if (/creer_societe|depuis_ligne/.test(sql)) throw e; return null; } }) });
+      await assert.rejects(p.s.executer(NAV(), { action, ...demande }), refuse(409, code));
+    });
+  }
 });

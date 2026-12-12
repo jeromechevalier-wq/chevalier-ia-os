@@ -236,3 +236,13 @@ describe('PR 2 de la Trésorerie : la voie « routine » et le fichier du pont',
 });
 
 function UUID_OU_RIEN(ligne) { const o = JSON.parse(ligne); return !o.cibleId || /^[0-9a-f-]{36}$/.test(o.cibleId); }
+
+describe('T-PR5.34 le journal de la routine garde « creees » et « repetitions » (nombres seulement)', () => {
+  test('T-PR5.34 liste blanche', async () => {
+    const { ligneDeJournalPont } = await import('../functions/src/base/pont-tresorerie.js');
+    const l = JSON.parse(ligneDeJournalPont({ message: 'generation', creees: 3, repetitions: 2, nom: 'Société A' }));
+    assert.equal(l.creees, 3);
+    assert.equal(l.repetitions, 2);
+    assert.equal(l.nom, undefined);
+  });
+});

@@ -22,7 +22,7 @@ export const TEXTES_SOCIETES = Object.freeze({
   reessayer: 'Réessayer',
   aucune: 'Aucune société pour l’instant. Elles se créent avec « + Société », ou avec « + Facture » dans la Trésorerie.',
   aucuneTrouvee: 'Aucune société ne correspond.',
-  colonnes: { nom: 'SOCIÉTÉ', sens: 'C’EST UN…', famille: 'FAMILLE', salaires: 'SALAIRES', fournisseur: 'FOURNISSEUR DES ACHATS', lignes: 'FACTURES', activite: 'DERNIÈRE ACTIVITÉ', actions: '' },
+  colonnes: { nom: 'SOCIÉTÉ', sens: 'C’EST UN…', famille: 'FAMILLE', salaires: 'SALAIRES', fournisseur: 'FOURNISSEUR', lignes: 'FACTURES', activite: 'DERNIÈRE ACTIVITÉ', actions: '' },
   tout: 'Tous',
   titreCreer: 'Nouvelle société',
   titreFiche: 'Fiche de la société',
@@ -41,7 +41,7 @@ export const TEXTES_SOCIETES = Object.freeze({
   reunirAction: 'Réunir les deux',
   choisirAutre: 'Choisis l’autre société',
   garderNom: 'Garder le nom',
-  fournisseurAide: 'Relier la société à un fournisseur des Achats fait remonter ses factures sous ce nom. Tu peux le laisser vide.',
+  fournisseurAide: 'Le lien avec un fournisseur des Achats est un simple repère : il ne change rien au tableau aujourd’hui. Tu peux le laisser vide.',
   nomProche: 'Une société au nom très proche existe déjà : c’est peut-être la même (tu pourras les réunir).',
   pasEnregistre: 'Rien n’a été enregistré.',
 });
@@ -79,12 +79,14 @@ export function societeProche(nom, societes, ignorer = null) {
 export function phrasesFusion(garder, absorber) {
   if (!garder || !absorber) return [];
   const sortie = [];
-  const factures = absorber.nb_lignes ?? 0;
+  const factures = absorber.nb_lignes ?? 0;   // les lignes retirées passent aussi à la gardée : le compte ne les voit pas
+
   const reps = absorber.nb_repetitions ?? 0;
-  sortie.push(`${factures} ${factures > 1 ? 'factures' : 'facture'} et ${reps} ${reps > 1 ? 'dépenses qui reviennent' : 'dépense qui revient'} de « ${absorber.nom} » passent à « ${garder.nom} ».`);
+  sortie.push(`${factures} ${factures > 1 ? 'factures' : 'facture'} (plus les retirées) et ${reps} ${reps > 1 ? 'dépenses qui reviennent' : 'dépense qui revient'} de « ${absorber.nom} » passent à « ${garder.nom} ».`);
   sortie.push(`« ${absorber.nom} » quitte la liste. Elle reste dans l’historique de chaque ligne, mais la fusion ne se défait pas d’un clic.`);
   if (garder.sens !== absorber.sens) sortie.push('Attention : l’une est un client et l’autre un fournisseur. La société gardée garde son sens.');
   if (garder.famille !== absorber.famille) sortie.push('Attention : les deux familles sont différentes. La société gardée garde la sienne.');
+  if (garder.fournisseur_nom && absorber.fournisseur_nom) sortie.push(`Le lien avec le fournisseur « ${absorber.fournisseur_nom} » est retiré : la société gardée garde le sien (« ${garder.fournisseur_nom} »).`);
   if (absorber.salaires && !garder.salaires) sortie.push('La marque Salaires de l’autre société est gardée.');
   return sortie;
 }
@@ -135,6 +137,7 @@ export const TEXTES_REPETITIONS = Object.freeze({
   aideCreation: 'Les lignes du mois en cours et des deux mois suivants sont créées tout de suite, « montant à confirmer ». Les suivantes se créent chaque jour.',
   aideModif: 'Les lignes déjà créées ne changent pas : corrige-les une par une dans le tableau. Le nouveau montant servira à la prochaine ligne créée.',
   arretee: 'Cette dépense ne revient plus. Ses lignes déjà créées restent dans le tableau.',
+  avantArret: '« Elle ne revient plus » arrête les prochaines créations. Les lignes déjà créées restent dans le tableau et dans la prévision tant que tu ne les retires pas, une par une.',
   etatEnCours: 'en cours',
   etatArretee: 'arrêtée',
   pasEnregistre: 'Rien n’a été enregistré.',
@@ -143,6 +146,7 @@ export const TEXTES_REPETITIONS = Object.freeze({
 export const BULLES_REPETITIONS = Object.freeze({
   prochaine: 'Aucune ligne à venir pour cette dépense : les prochaines se créent chaque jour, ou tout de suite à l’enregistrement.',
   moyen: 'Moyen de paiement non précisé : il peut être renseigné dans la fiche.',
+  arretee: 'Cette dépense ne revient plus : aucune ligne à venir.',
 });
 
 /** « 3 lignes créées » (retour d'une création ou d'une modification). */
