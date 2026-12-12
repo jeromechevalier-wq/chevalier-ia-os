@@ -36,7 +36,7 @@ export const LIGNES = () => [
 export function fenetreDe(lignes, aujourdhui) {
   const echeances = lignes.map((l) => ({
     echeance_id: l.echeance_id, ligne_id: l.ligne_id, societe_id: l.nom ? `s-${l.nom}` : null, origine: l.origine, nom: l.nom, sens: l.sens, famille: l.famille, salaires: false, numero: l.numero, date_piece: l.date_piece,
-    montant: l.montant_signe === null ? null : Math.abs(l.montant_signe), montant_piece: l.montant_signe === null ? null : Math.abs(l.montant_signe), montant_signe: l.montant_signe, avoir: l.avoir, date_lue: l.date_lue,
+    montant: l.montant_signe === null ? null : Math.abs(l.montant_signe), montant_piece: l.montant_signe === null ? null : lignes.filter((x) => x.ligne_id === l.ligne_id).reduce((somme, x) => somme + Math.abs(x.montant_signe ?? 0), 0), montant_signe: l.montant_signe, avoir: l.avoir, date_lue: l.date_lue,
     date_saisie: l.date_saisie, date_echeance: l.date_echeance, regle_le: l.regle_le, moyen: l.moyen, delegation: l.delegation, delegation_payee_le: l.delegation_payee_le, urgent: l.urgent, a_confirmer: l.a_confirmer,
     rang: l.rang, nb_parts: l.nb_parts, sans_montant: l.montant_signe === null, solde: l.regle_le !== null,
   })).sort((a, b) => (a.nom ?? '').localeCompare(b.nom ?? '', 'fr') || String(a.date_echeance).localeCompare(String(b.date_echeance)));

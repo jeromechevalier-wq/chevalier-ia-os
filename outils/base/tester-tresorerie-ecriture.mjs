@@ -103,7 +103,7 @@ try {
     const r = await A('tresorerie_ajouter_ligne', { societe_id: societe, numero: 'F-1', date_piece: '2026-12-01', montant: 123456, date_echeance: '2027-01-31' });
     assert.equal(r.ok, true);
     assert.ok(r.avertissements.length >= 1);
-    const d = await A('tresorerie_chercher_doublon', { societe_id: societe, numero: 'F-1' });
+    const d = await A('tresorerie_chercher_doublon', { societe_id: societe, nom: 'Société A', numero: 'F-1' });   // les deux : l'identifiant ET le nom (les lignes des Achats n'ont pas d'identifiant)
     assert.ok(d.doublons.length >= 2);
   });
   await verifier('W3 payer, changer la date, urgent : chaque geste écrit son historique, centimes exacts', async () => {
@@ -133,7 +133,16 @@ try {
     const r = await A('tresorerie_decouper', { ligne_id: ligne, parts: [{ date: '2026-12-20', montant: 50000 }, { date: '2027-01-20', montant: 50000 }] });
     assert.equal(r.ok, true);
     const f = await A('tresorerie_lire_fenetre', {});
-    assert.equal(f.echeances.filter((x) => x.ligne_id === ligne).length >= 2, true);
+    const parts = f.echeances.filter((x) => x.ligne_id === ligne);
+    assert.equal(parts.length >= 2, true);
+    // Redécouper le reste : la référence est la SOMME DES PARTS PAS ENCORE PAYÉES (jamais la part cliquée) ; un total qui ne tombe pas juste avertit (total_different), sans bloquer.
+    // Le reste attendu par la base = le montant de la pièce moins ce qui est déjà payé (ici rien) ; l'écran le calcule comme la somme des parts pas payées d'une ligne bien découpée.
+    const reste = parts[0].montant_piece - parts.filter((x) => x.regle_le !== null).reduce((a, x) => a + x.montant, 0);
+    assert.ok(reste > 0);
+    const faux = await A('tresorerie_redecouper_reste', { ligne_id: ligne, parts: [{ date: '2027-02-10', montant: 100 }, { date: '2027-03-10', montant: 100 }] });
+    assert.ok(faux.avertissements.some((a) => a.code === 'total_different'), 'total faux : averti');
+    const juste = await A('tresorerie_redecouper_reste', { ligne_id: ligne, parts: [{ date: '2027-02-10', montant: Math.floor(reste / 2) }, { date: '2027-03-10', montant: reste - Math.floor(reste / 2) }] });
+    assert.ok(!juste.avertissements.some((a) => a.code === 'total_different'), 'total juste : aucun avertissement');
   });
   await verifier('W6 retirer exige un motif ; la ligne retirée sort du tableau et se lit dans « Retirées » ; la remettre la ramène', async () => {
     await assert.rejects(A('tresorerie_retirer_ligne', { ligne_id: ligne, raison: '   ' }), (e) => e.statut === 400);
@@ -160,6 +169,15 @@ try {
     const e = (await A('tresorerie_lire_fenetre', {})).echeances.find((x) => x.ligne_id === ligne);
     assert.equal(e.numero, 'F-1b');
     assert.equal(e.montant_piece, 99999);
+    // Une ligne des Achats : numéro, montant, date, société et avoir se corrigent dans les Achats ; la date d'échéance et le moyen restent permis.
+    await admin.query("select set_config('app.espace_id', 'esp-a', false), set_config('app.utilisateur', 'alice@exemple.test', false)");
+    const acces = pb.creerAccesBase({ ouvrirConnexion: ouvrir });
+    const fiche = (await admin.query("insert into public.factures (fournisseur, numero, date_facture, montant_ht, montant_tva, montant_ttc, extraction) values ('Fournisseur A', 'FA-1', '2026-12-01', 10, 0, 10, '{}'::jsonb) returning id")).rows[0].id;
+    const achats = await acces.dansTransaction(await configuration(), { voie: 'navigateur', utilisateur: 'alice@exemple.test' }, false, async (cx) => (await cx.interroger('select public.tresorerie_ajouter_ligne_facture($1::uuid) as r', [fiche])).rows[0].r)
+      .catch((x) => { throw new Error(`ajout de la ligne des Achats : ${x.message}`); });
+    const ligneAchats = achats.id ?? achats.ligne_id;
+    await assert.rejects(A('tresorerie_corriger_ligne', { ligne_id: ligneAchats, champs: { montant: 500 } }), (x) => x.statut === 409 && x.code === 'champ_achats');
+    await A('tresorerie_corriger_ligne', { ligne_id: ligneAchats, champs: { date_echeance: '2027-01-15', moyen: 'virement' } });
   });
   await verifier('W9 un refus de la base est traduit (jamais son texte), l\'écriture est annulée en entier', async () => {
     const avant = (await lire('select count(*)::int as n from public.tresorerie_lignes'))[0].n;
@@ -173,6 +191,15 @@ try {
   });
   await verifier('W11 la base ferme quand la personne n\'est pas dans tresorerie_acces : 403 sur chaque écriture', async () => {
     await assert.rejects(service.executer(NAV('bob@exemple.test'), { action: 'tresorerie_regler', echeance_id: echeance }), (e) => e.statut === 403 && e.code === 'tresorerie_droit_refuse');
+  });
+  await verifier('W12 corriger la date ou le moyen d\'un paiement : « payer » sur une échéance déjà payée change la date, sans la remettre à payer', async () => {
+    const n = await A('tresorerie_ajouter_ligne', { societe_id: societe, numero: 'F-12', date_piece: '2026-12-01', montant: 5000, date_echeance: '2026-12-31' });
+    await A('tresorerie_regler', { echeance_id: n.echeance_id, date: '2026-12-10', moyen: 'virement' });
+    await A('tresorerie_regler', { echeance_id: n.echeance_id, date: '2026-12-11', moyen: 'cheque' });
+    const e = (await A('tresorerie_lire_fenetre', { echeance_id: n.echeance_id })).echeances.find((x) => x.echeance_id === n.echeance_id);
+    assert.equal(e.solde, true);
+    assert.equal(e.regle_le, '2026-12-11');
+    assert.equal(e.moyen, 'cheque');
   });
   await admin.end();
   await pool.end();

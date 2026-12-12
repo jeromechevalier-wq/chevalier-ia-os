@@ -4,7 +4,7 @@
 import { fileURLToPath } from 'node:url';
 import { test, expect, connecter, JEROME, PROJET, FIRESTORE, ECRAN_PARCOURS } from './outils.js';
 import { semerFicheEmulateur } from '../_fiche-emulateur.js';
-import { poserFauxTresorerie, LIGNES } from './_tresorerie-faux.js';
+import { poserFauxTresorerie, LIGNES, ligne } from './_tresorerie-faux.js';
 
 const DOSSIER = fileURLToPath(new URL('./captures/tresorerie-fenetres/', import.meta.url));
 const capturer = (page, nom) => page.screenshot({ path: `${DOSSIER}${nom}.png`, fullPage: false, animations: 'disabled' });
@@ -23,6 +23,13 @@ async function ouvrir(page, options = {}, { sombre = false } = {}) {
   await expect(page.locator('[data-module="tresorerie"] table')).toBeVisible();
 }
 const ecritures = (page) => page.evaluate(() => window.__ecritures ?? []);
+const cliquer = (page, texte, filtre = null) => (filtre ? ligneDe(page, texte).filter({ hasText: filtre }) : ligneDe(page, texte)).first().locator('[data-role="regle-le"]').click();
+/** Une facture payée en trois fois (100 € : 300 + 300 + 400 €), la première part déjà payée. */
+const troisParts = () => [
+  ligne({ ligne_id: 'lp', societe_id: 'sp', nom: 'Société P', numero: 'FP-1', montant_signe: -30000, rang: 1, nb_parts: 3, date_saisie: '2026-12-02', date_echeance: '2026-12-02', regle_le: '2026-12-03' }),
+  ligne({ ligne_id: 'lp', societe_id: 'sp', nom: 'Société P', numero: 'FP-1', montant_signe: -30000, rang: 2, nb_parts: 3, date_saisie: '2026-12-20', date_echeance: '2026-12-20' }),
+  ligne({ ligne_id: 'lp', societe_id: 'sp', nom: 'Société P', numero: 'FP-1', montant_signe: -40000, rang: 3, nb_parts: 3, date_saisie: '2026-12-27', date_echeance: '2026-12-27' }),
+];
 const ligneDe = (page, texte) => page.locator('tr[data-echeance]', { hasText: texte });
 
 test('T-PR4.30 les deux boutons sont prêts et ouvrent leur fenêtre ; Excel et Imprimer restent grisés', async ({ page }) => {
@@ -40,7 +47,7 @@ test('T-PR4.31 un clic sur le NOM choisit la société ; un clic sur le numéro 
   await ouvrir(page);
   await ligneDe(page, 'Société B').locator('[data-role="lien-societe"]').click();
   await expect(fenetre(page).locator('[data-role="choix-societe"]')).toHaveValue('societe b');
-  await expect(fenetre(page).locator('[data-role="choix-facture"] input:checked')).toHaveCount(0);
+  await expect(fenetre(page).locator('[data-role="choix-facture"] input:checked')).toHaveCount(1);   // une seule facture à payer : choisie d'office
   await fermer(page);
   await ligneDe(page, 'FA-202').locator('[data-role="lien-facture"]').click();
   await expect(fenetre(page).locator('[data-role="choix-facture"] input:checked')).toHaveCount(1);
@@ -117,13 +124,14 @@ test('T-PR4.36 une ligne payée propose « Remettre à payer » ; une ligne des 
   await ouvrir(page, { lignes });
   await ligneDe(page, 'FA-404').click({ position: { x: 5, y: 5 } });
   await expect(fenetre(page).locator('[data-action="remettre_a_payer"]')).toBeVisible();
-  await expect(fenetre(page).locator('[data-action="payer"]')).toHaveCount(0);
+  await expect(fenetre(page).locator('[data-action="payer"]')).toContainText('Corriger la date ou le moyen');   // jamais « Elle est payée » pour une ligne déjà payée
   await fermer(page);
   await ligneDe(page, 'FA-101').click({ position: { x: 5, y: 5 } });
   await fenetre(page).locator('[data-action="corriger"]').click();
   await expect(fenetre(page).locator('[data-role="aide-achats"]')).toBeVisible();
   await expect(fenetre(page).locator('[data-role="saisie-montant"]')).toBeDisabled();
   await expect(fenetre(page).locator('[data-role="saisie-echeance"]')).toBeEnabled();
+  await expect(fenetre(page).locator('[data-role="lien-achats"]')).toHaveText('Corriger dans les Achats');
   await capturer(page, 'T-PR4.36-corriger-achats');
 });
 
@@ -233,4 +241,91 @@ test('T-PR4.45 les fenêtres se lisent en thème sombre (cases à écrire, phras
   await fenetre(page).locator('[data-action="payer"]').click();
   await capturer(page, 'T-PR4.45-modifier-sombre');
   await expect(fenetre(page).locator('[data-role="phrase"]')).toBeVisible();
+});
+
+test('T-PR4.46 redécouper le reste : la référence est le RESTE à payer (700 €), pas la part cliquée (300 €) ; total juste, aucun euro perdu', async ({ page }) => {
+  await ouvrir(page, { lignes: [...LIGNES(), ...troisParts()] });
+  await cliquer(page, 'FP-1', '2 sur 3');
+  await fenetre(page).locator('[data-action="plusieurs"]').click();
+  const montants = fenetre(page).locator('[data-role="parts"] .tresorerie-montant-champ');
+  await expect(montants).toHaveCount(2);
+  await expect(montants.nth(0)).toHaveValue(/350,00/);
+  await expect(fenetre(page).locator('[data-role="total-parts"]')).toContainText('égal au reste à payer');
+  await expect(fenetre(page).locator('[data-role="phrase"]')).toContainText('reste à payer : 700,00');
+  await montants.nth(0).fill('300');
+  await expect(fenetre(page).locator('[data-role="total-parts"]')).toContainText('écart');
+  await montants.nth(0).fill('350');
+  await capturer(page, 'T-PR4.46-redecouper-reste');
+  await fenetre(page).getByRole('button', { name: 'Enregistrer' }).click();
+  const w = (await ecritures(page))[0];
+  expect(w.nom).toBe('tresorerie_redecouper_reste');
+  expect(w.corps.ligne_id).toBe('lp');
+  expect(w.corps.parts.map((p) => p.montant)).toEqual([35000, 35000]);
+});
+
+test('T-PR4.47 « Changer la date » d\'une part « 2 sur 3 » : la case de date est là, remplie avec l\'échéance actuelle, et la date écrite est celle qu\'on a tapée', async ({ page }) => {
+  await ouvrir(page, { lignes: [...LIGNES(), ...troisParts()] });
+  await cliquer(page, 'FP-1', '2 sur 3');
+  await fenetre(page).locator('[data-action="date"]').click();
+  await expect(fenetre(page).locator('[data-role="saisie-date"]')).toHaveValue('2026-12-20');
+  await fenetre(page).locator('[data-role="saisie-date"]').fill('2027-01-10');
+  await fenetre(page).getByRole('button', { name: 'Enregistrer' }).click();
+  expect((await ecritures(page))[0]).toMatchObject({ nom: 'tresorerie_changer_date', corps: { date: '2027-01-10' } });
+});
+
+test('T-PR4.48 une facture en plusieurs parts : « Corriger » prend le montant de la FACTURE (1 000 €), avec le texte sur les parts', async ({ page }) => {
+  await ouvrir(page, { lignes: [...LIGNES(), ...troisParts()] });
+  await cliquer(page, 'FP-1', '2 sur 3');
+  await fenetre(page).locator('[data-action="corriger"]').click();
+  await expect(fenetre(page).locator('[data-role="aide-parts"]')).toBeVisible();
+  await expect(fenetre(page).locator('[data-role="saisie-montant"]')).toHaveValue(/1\s?000,00/);   // `montant_piece` : le montant de la facture entière
+});
+
+test('T-PR4.49 urgent, corriger, délégation, remettre à payer : un appel chacun, avec les bons champs', async ({ page }) => {
+  await ouvrir(page);
+  await cliquer(page, 'FA-202');
+  await fenetre(page).locator('[data-action="urgent"]').click();   // FA-202 est urgente : « Enlever “urgent” »
+  await fenetre(page).getByRole('button', { name: 'Enregistrer' }).click();
+  await expect(fenetre(page)).toHaveCount(0);
+  await cliquer(page, 'FA-202');
+  await fenetre(page).locator('[data-action="corriger"]').click();
+  await fenetre(page).locator('[data-role="saisie-montant"]').fill('1 200');
+  await fenetre(page).locator('[data-role="saisie-numero"]').fill('FA-202b');
+  await expect(fenetre(page).locator('[data-role="phrase"]')).toContainText('montant 1');
+  await fenetre(page).getByRole('button', { name: 'Enregistrer' }).click();
+  await expect(fenetre(page)).toHaveCount(0);
+  await cliquer(page, 'FA-202');
+  await fenetre(page).locator('[data-action="delegation"]').click();
+  await fenetre(page).getByRole('button', { name: 'Enregistrer' }).click();
+  await expect(fenetre(page)).toHaveCount(0);
+  await cliquer(page, 'FA-404');
+  await expect(fenetre(page).locator('[data-action="payer"]')).toContainText('Corriger la date ou le moyen');
+  await fenetre(page).locator('[data-action="remettre_a_payer"]').click();
+  await fenetre(page).getByRole('button', { name: 'Enregistrer' }).click();
+  await expect(fenetre(page)).toHaveCount(0);
+  const w = await ecritures(page);
+  expect(w.map((x) => x.nom)).toEqual(['tresorerie_marquer_urgent', 'tresorerie_corriger_ligne', 'tresorerie_delegation', 'tresorerie_remettre_a_payer']);
+  expect(w[0].corps.urgent).toBe(false);
+  expect(w[1].corps.champs).toEqual({ montant: 120000, numero: 'FA-202b' });
+  expect(w[2].corps.delegation).toBe(true);
+});
+
+test('T-PR4.50 corriger la date ou le moyen d\'un paiement : « payer » avec la date du paiement actuel', async ({ page }) => {
+  await ouvrir(page);
+  await cliquer(page, 'FA-404');
+  await fenetre(page).locator('[data-action="payer"]').click();
+  await expect(fenetre(page).locator('[data-role="saisie-date"]')).toHaveValue('2026-12-03');
+  await fenetre(page).locator('[data-role="saisie-date"]').fill('2026-12-04');
+  await fenetre(page).getByRole('button', { name: 'Enregistrer' }).click();
+  expect((await ecritures(page))[0]).toMatchObject({ nom: 'tresorerie_regler', corps: { date: '2026-12-04' } });
+});
+
+test('T-PR4.51 aucune société dans la base : « Aucune société : crée-la avec + Facture » (cas vide)', async ({ page }) => {
+  await page.setViewportSize({ width: 1280, height: 900 });
+  await semerFicheEmulateur({ projet: PROJET, hote: HOTE, document: 'ecran', fiche: { ...ECRAN_PARCOURS, modules: ['tresorerie'] } });
+  await poserFauxTresorerie(page, { lignes: [] });
+  await connecter(page, JEROME, { route: 'tresorerie/tableau' });
+  await expect(page.locator('[data-role="modifier-facture"]')).toBeVisible();
+  await page.locator('[data-role="modifier-facture"]').click();
+  await expect(fenetre(page).locator('[data-role="aucune-societe"]')).toContainText('Aucune société');
 });

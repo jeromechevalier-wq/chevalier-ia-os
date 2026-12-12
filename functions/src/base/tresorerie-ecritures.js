@@ -192,10 +192,9 @@ export const ECRITURES = Object.freeze({
         if (dateEcheance === null) non();   // pas de jour de répétition sans date d'échéance
       }
       return {
-        societeId, nouvelle, famille: d.famille === undefined ? 'normal' : dans(FAMILLES_PERMISES, d.famille), salaires: booleenOuDefaut(d.salaires, false), numero: texteOuNull(d.numero, 100),
+        societeId, nouvelle, famille: d.famille === undefined ? 'normal' : dans(FAMILLES_PERMISES, d.famille), salaires: booleenOuDefaut(d.salaires, false), familleRecue: d.famille !== undefined, salairesRecu: d.salaires !== undefined, numero: texteOuNull(d.numero, 100),
         datePiece: dateOuNull(d.date_piece), montant: centimesPositifs(d.montant), avoir: booleenOuDefaut(d.avoir, false), dateEcheance, moyen: moyenOuNull(d.moyen), urgent: booleenOuDefaut(d.urgent, false), repetition,
         // Le cas « famille ou marque Salaires non données » ne touche pas à la fiche d'une société existante.
-        retenues: d.famille !== undefined || d.salaires !== undefined,
       };
     },
     executer: async (cx, p) => {
@@ -205,11 +204,13 @@ export const ECRITURES = Object.freeze({
         const s = await appeler(cx, SQL.creerSociete, [p.nouvelle.nom, p.nouvelle.sens, p.famille, p.salaires]);
         societeId = s.id;
         avertissements.push(...s.avertissements);
-      } else if (p.retenues) {
+      } else if (p.familleRecue || p.salairesRecu) {
+        // Seules les clés REÇUES sont envoyées à la base, et seulement si elles changent.
         const fiche = (await cx.interroger(SQL.societeDeFiche, [societeId])).rows[0];
-        if (fiche && (fiche.famille !== p.famille || fiche.salaires !== p.salaires)) {
-          avertissements.push(...(await appeler(cx, SQL.modifierSociete, [societeId, JSON.stringify({ famille: p.famille, salaires: p.salaires })])).avertissements);
-        }
+        const champs = {};
+        if (fiche && p.familleRecue && fiche.famille !== p.famille) champs.famille = p.famille;
+        if (fiche && p.salairesRecu && fiche.salaires !== p.salaires) champs.salaires = p.salaires;
+        if (Object.keys(champs).length) avertissements.push(...(await appeler(cx, SQL.modifierSociete, [societeId, JSON.stringify(champs)])).avertissements);
       }
       const l = await appeler(cx, SQL.ajouterLigne, [societeId, p.numero, p.datePiece, centimesEnTexte(p.montant), p.avoir, p.dateEcheance, p.moyen, p.urgent]);
       avertissements.push(...l.avertissements);

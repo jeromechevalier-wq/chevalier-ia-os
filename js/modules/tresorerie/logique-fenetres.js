@@ -26,7 +26,6 @@ export const TEXTES_FENETRES = Object.freeze({
   nouvelleSociete: '+ Nouvelle société…',
   aucuneSociete: 'Aucune société : crée-la avec « + Facture ».',
   rienAPayer: 'Rien à payer pour cette société.',
-  factureCliquee: 'Facture sélectionnée',
   nouvelleDate: 'Nouvelle date',
   datePaiement: 'Date du paiement',
   dateReception: 'Date de la réception',
@@ -37,7 +36,7 @@ export const TEXTES_FENETRES = Object.freeze({
   motifAide: 'Le motif reste dans l’historique. Tu pourras remettre la ligne.',
   corrigerAchats: 'Corriger dans les Achats',
   corrigerAchatsAide: 'Cette facture vient des Achats : le montant, le numéro, la date de facture et la société se corrigent là-bas, pour que les deux écrans restent d’accord.',
-  partsDejaFaites: 'Cette facture est déjà en plusieurs parts : change la date de chaque part avec « Changer la date ».',
+  partsDejaFaites: 'Cette facture est payée en plusieurs fois : pour changer les montants ou les dates des parts, utilise « Redécouper le reste ». Ici, tu corriges la facture entière.',
   historique: 'Historique',
   historiqueVide: 'Rien n’a encore changé sur cette ligne.',
   defaire: 'Défaire',
@@ -50,7 +49,6 @@ export const TEXTES_FENETRES = Object.freeze({
   chargement: 'Chargement…',
   erreurLecture: 'Impossible de lire les factures. Réessaie dans un instant.',
   doublonTitre: 'Celle-ci existe déjà ?',
-  voir: 'La voir',
   avoir: 'C’est un avoir (une somme qu’on nous rend ou qu’on rend)',
   fournisseur: 'Fournisseur (on le paie)',
   client: 'Client (il nous paie)',
@@ -63,7 +61,6 @@ export const TEXTES_FENETRES = Object.freeze({
   salaires: 'Salaires (visibles seulement des personnes autorisées)',
   revient: 'Cette dépense revient ?',
   revientAide: 'La création automatique des lignes à l’avance arrive bientôt : pour l’instant, la dépense qui revient est seulement notée.',
-  ceNEstPasUneFacture: 'Les factures reçues dans les Achats arrivent toutes seules : rien à taper.',
 });
 
 /** Les moyens de paiement du choix « Payée par ». */
@@ -141,7 +138,7 @@ export const facturesDeSociete = (echeances, cle, cliquee = null) => (echeances 
 
 /** « F-0005, du 31/08/26, à payer le 30/09/26 » ; les cases manquantes le disent en mots (la fenêtre garde son « – ⓘ » là où c'est une case). */
 export function libelleFacture(e) {
-  const morceaux = [e.numero ?? 'sans numéro'];
+  const morceaux = [`${e.avoir ? 'avoir ' : ''}${e.numero ?? 'sans numéro'}`];
   if (e.date_piece) morceaux.push(`du ${dateCourte(e.date_piece)}`);
   if (e.nb_parts > 1) morceaux.push(`${e.rang} sur ${e.nb_parts}`);
   morceaux.push(e.solde ? `payée${e.regle_le ? ` le ${dateCourte(e.regle_le)}` : ''}` : e.date_echeance ? `à payer le ${dateCourte(e.date_echeance)}` : 'sans date de paiement');
@@ -151,8 +148,8 @@ export function libelleFacture(e) {
 /** Les actions proposées pour une facture : liste de { id, libelle }. Une ligne payée se remet à payer ; une délégation en cours se clôt ou se retire. */
 export function actionsPossibles(e) {
   const recu = Number.isInteger(e.montant_signe) ? e.montant_signe > 0 : e.sens === 'client';
-  if (e.solde && !e.delegation) return [{ id: 'remettre_a_payer', libelle: 'Remettre à payer' }, { id: 'corriger', libelle: 'Corriger une erreur' }, { id: 'retirer', libelle: 'Retirer la ligne' }];
-  if (e.solde) return [{ id: 'corriger', libelle: 'Corriger une erreur' }, { id: 'retirer', libelle: 'Retirer la ligne' }];
+  if (e.solde && !e.delegation) return [{ id: 'remettre_a_payer', libelle: 'Remettre à payer' }, { id: 'payer', libelle: 'Corriger la date ou le moyen du paiement' }, { id: 'corriger', libelle: 'Corriger une erreur' }, { id: 'retirer', libelle: 'Retirer la ligne' }];
+  if (e.solde) return [{ id: 'delegation_fin', libelle: 'Retirer la délégation' }, { id: 'corriger', libelle: 'Corriger une erreur' }, { id: 'retirer', libelle: 'Retirer la ligne' }];
   if (e.delegation) {
     return [{ id: 'delegation_payee', libelle: 'Payée par le client' }, { id: 'delegation_fin', libelle: 'Retirer la délégation' }, { id: 'date', libelle: 'Changer la date' },
       { id: 'urgent', libelle: e.urgent ? 'Enlever « urgent »' : 'Marquer urgent' }, { id: 'corriger', libelle: 'Corriger une erreur' }, { id: 'retirer', libelle: 'Retirer la ligne' }];
@@ -170,12 +167,12 @@ export function actionsPossibles(e) {
  */
 export function phraseConfirmation(e, action, saisie = {}) {
   const montant = Number.isInteger(e.montant) ? eurosTexte(e.montant) : 'montant inconnu';
-  const ligne1 = [`${e.nom ?? 'Société inconnue'}, facture ${e.numero ?? 'sans numéro'}, `, { fort: montant }];
+  const ligne1 = [`${e.nom ?? 'Société inconnue'}, ${e.avoir ? 'avoir' : 'facture'} ${e.numero ?? 'sans numéro'}, `, { fort: montant }];
   const avant = e.date_echeance ? dateCourte(e.date_echeance) : 'sans date';
   let ligne2 = [];
-  if (action === 'payer') ligne2 = [`à payer le ${avant} → ${Number.isInteger(e.montant_signe) && e.montant_signe > 0 ? 'reçue' : 'payée'} le ${dateCourte(saisie.date) || '…'}${saisie.moyen ? ` (${libelleMoyen(saisie.moyen)})` : ''}`];
+  if (action === 'payer') ligne2 = [`${e.solde ? `payée le ${e.regle_le ? dateCourte(e.regle_le) : '…'}` : `à payer le ${avant}`} → ${Number.isInteger(e.montant_signe) && e.montant_signe > 0 ? 'reçue' : 'payée'} le ${dateCourte(saisie.date) || '…'}${saisie.moyen ? ` (${libelleMoyen(saisie.moyen)})` : ''}`];
   else if (action === 'date') ligne2 = ['à payer le ', { barre: avant }, ` → ${dateCourte(saisie.date) || '…'}`];
-  else if (action === 'plusieurs') ligne2 = [`payée en ${saisie.nombre ?? '…'} fois : ${(saisie.parts ?? []).map((p) => `${dateCourte(p.date) || 'sans date'} (${eurosTexte(p.montant)})`).join(', ')}`];
+  else if (action === 'plusieurs') ligne2 = [`${Number.isInteger(saisie.reste) ? `reste à payer : ${eurosTexte(saisie.reste)}, ` : ''}payée en ${saisie.nombre ?? '…'} fois : ${(saisie.parts ?? []).map((p) => `${dateCourte(p.date) || 'sans date'} (${eurosTexte(p.montant)})`).join(', ')}`];
   else if (action === 'urgent') ligne2 = [e.urgent ? 'la marque « urgent » est enlevée' : 'marquée urgent'];
   else if (action === 'corriger') ligne2 = [`correction : ${(saisie.changements ?? []).join(' ; ') || 'rien n’a changé'}`];
   else if (action === 'delegation') ligne2 = ['payée par le client (délégation) : elle reste visible, hors du total à payer'];
@@ -224,6 +221,9 @@ export function resumeHistorique(entree) {
     case 'retirer': return `Retirée : ${champ(apres, 'commentaire_retrait') ?? 'sans motif'}`;
     case 'remettre': return 'Remise dans le tableau';
     case 'defaire': return 'Un changement a été défait';
+    case 'retrait_auto': return 'Retirée automatiquement (facture refusée dans les Achats)';
+    case 'remise_auto': return 'Remise automatiquement';
+    case 'date_lue': return 'Échéance lue sur la facture';
     default: return 'Modifiée';
   }
 }

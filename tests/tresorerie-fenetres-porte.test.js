@@ -261,6 +261,15 @@ describe('T-PR4.6 « + Facture » : société nouvelle ou existante, retenues, d
     await r.s.executer(NAV(), { action: 'tresorerie_ajouter_ligne', societe_id: U1, montant: 5000 });
     assert.ok(!r.base.sqls().some((x) => x.includes('from public.tresorerie_societes')), 'ni famille ni marque donnée : la fiche n\'est pas touchée');
   });
+  test('T-PR4.6 seules les clés REÇUES partent à la fiche de la société (D1)', async () => {
+    const p = service({ base: fausseBase({ reponses }) });
+    await p.s.executer(NAV(), { action: 'tresorerie_ajouter_ligne', societe_id: U1, famille: 'cotisations', montant: 5000 });
+    const m = p.base.appelsMetier().find((x) => x.sql.includes('tresorerie_modifier_societe'));
+    assert.deepEqual(JSON.parse(m.valeurs[1]), { famille: 'cotisations' });
+    const q = service({ base: fausseBase({ reponses }) });
+    await q.s.executer(NAV(), { action: 'tresorerie_ajouter_ligne', societe_id: U1, salaires: false, montant: 5000 });
+    assert.ok(!q.base.appelsMetier().some((x) => x.sql.includes('tresorerie_modifier_societe')), 'salaires déjà faux : rien à écrire');
+  });
   test('T-PR4.6 « Cette dépense revient » : la répétition est créée avec le jour de l\'échéance, dans la même transaction', async () => {
     const p = service({ base: fausseBase({ reponses }) });
     await p.s.executer(NAV(), { action: 'tresorerie_ajouter_ligne', societe_id: U1, montant: 15050, date_echeance: '2027-01-31', repetition: 'trimestre', moyen: 'prelevement' });
@@ -293,11 +302,12 @@ describe('T-PR4.7 les refus de la base sont traduits (jamais le texte de pg, jam
     });
   }
   test('T-PR4.7 un code inconnu, une base injoignable, une table absente, une saisie refusée par PostgreSQL', async () => {
-    const lever = (code, detail) => service({ base: fausseBase({ reponses: () => { throw Object.assign(new Error('interne 100,00 €'), { code, detail }); } }) });
+    const lever = (code, detail, constraint) => service({ base: fausseBase({ reponses: () => { throw Object.assign(new Error('interne 100,00 €'), { code, detail, constraint }); } }) });
     await assert.rejects(lever('P0001', 'inconnu').s.executer(NAV(), { action: 'tresorerie_regler', echeance_id: U1 }), refuse(500, 'erreur_base'));
     await assert.rejects(lever('42P01').s.executer(NAV(), { action: 'tresorerie_regler', echeance_id: U1 }), refuse(503, 'non_installe'));
     await assert.rejects(lever('22P02').s.executer(NAV(), { action: 'tresorerie_regler', echeance_id: U1 }), refuse(400, 'demande_invalide'));
-    await assert.rejects(lever('23505').s.executer(NAV(), { action: 'tresorerie_regler', echeance_id: U1 }), refuse(409, 'conflit'));
+    await assert.rejects(lever('23505').s.executer(NAV(), { action: 'tresorerie_regler', echeance_id: U1 }), refuse(409, 'conflit_autre'));
+    await assert.rejects(lever('23505', undefined, 'tresorerie_societes_nom_cle').s.executer(NAV(), { action: 'tresorerie_regler', echeance_id: U1 }), refuse(409, 'conflit'));
     const p = service({ base: fausseBase({ erreurConnexion: true }) });
     await assert.rejects(p.s.executer(NAV(), { action: 'tresorerie_regler', echeance_id: U1 }), refuse(503, 'base_injoignable'));
   });
@@ -353,12 +363,15 @@ describe('T-PR4.9 les lectures des fenêtres', () => {
     assert.deepEqual(e.filter((x) => x.defaisable).map((x) => x.id), ['h3']);
     assert.deepEqual(e.filter((x) => x.defait).map((x) => x.id), ['h4']);
     assert.deepEqual(entreesDeHistorique([{ id: 'x', action: 'creer_ligne', qui: 'a@exemple.test', annule_id: null }]).map((x) => x.defaisable), [false]);
+    // La date lue sur la facture est écrite par la base : elle n'est jamais « le dernier changement » (sinon plus rien ne se défait).
+    const avecDateLue = entreesDeHistorique([{ id: 'h9', action: 'date_lue', qui: 'base', annule_id: null }, { id: 'h8', action: 'regler', qui: 'a@exemple.test', annule_id: null }]);
+    assert.deepEqual(avecDateLue.filter((x) => x.defaisable).map((x) => x.id), ['h8']);
   });
   test('T-PR4.9 retirées : signe, motif, retrait automatique ; doublon : lignes trouvées', async () => {
     const base = fausseBase({
       reponses: (sql) => {
-        if (sql === SQL_RETIREES) return { rows: [{ ligne_id: 'l1', nom: 'Société A', sens: 'client', numero: 'F-1', date_piece: '2026-12-01', montant: '100.00', avoir: false, origine: 'saisie', commentaire_retrait: 'Doublon', retrait_auto: false, retiree_le: '2026-12-10 10:00:00+00' },
-          { ligne_id: 'l2', nom: 'Société B', sens: 'fournisseur', numero: null, date_piece: null, montant: null, avoir: true, origine: 'achats', commentaire_retrait: 'Facture refusée', retrait_auto: true, retiree_le: '2026-12-11 10:00:00+00' }] };
+        if (sql === SQL_RETIREES) return { rows: [{ ligne_id: 'l1', nom: 'Société A', sens: 'client', signe: 1, numero: 'F-1', date_piece: '2026-12-01', montant: '100.00', avoir: false, origine: 'saisie', commentaire_retrait: 'Doublon', retrait_auto: false, retiree_le: '2026-12-10 10:00:00+00' },
+          { ligne_id: 'l2', nom: 'Société B', sens: 'fournisseur', signe: -1, numero: null, date_piece: null, montant: null, avoir: true, origine: 'achats', commentaire_retrait: 'Facture refusée', retrait_auto: true, retiree_le: '2026-12-11 10:00:00+00' }] };
         if (sql === SQL_DOUBLON) return { rows: [{ ligne_id: 'l9', nom: 'Société A', numero: 'F-1', date_piece: '2026-12-01', montant: '100.00', origine: 'achats', repere: '2026-12-31' }] };
         if (sql === SQL_HISTORIQUE) return { rows: [] };
         return null;
@@ -366,12 +379,25 @@ describe('T-PR4.9 les lectures des fenêtres', () => {
     });
     const p = service({ base });
     const r = await p.s.executer(NAV(), { action: 'tresorerie_lire_retirees' });
-    assert.deepEqual(r.lignes.map((l) => [l.signe, l.montant, l.auto, l.raison]), [[1, 10000, false, 'Doublon'], [1, null, true, 'Facture refusée']]);
+    assert.deepEqual(r.lignes.map((l) => [l.signe, l.montant, l.auto, l.raison]), [[1, 10000, false, 'Doublon'], [-1, null, true, 'Facture refusée']]);
     const d = await p.s.executer(NAV(), { action: 'tresorerie_chercher_doublon', societe_id: U1, nom: 'Société A', numero: 'F-1' });
     assert.deepEqual(d.doublons, [{ ligne_id: 'l9', nom: 'Société A', numero: 'F-1', date_piece: '2026-12-01', montant: 10000, origine: 'achats', repere: '2026-12-31' }]);
     assert.deepEqual(base.journal.find((j) => j.sql === SQL_DOUBLON).valeurs, [U1, 'Société A', 'F-1']);
     const h = await p.s.executer(NAV(), { action: 'tresorerie_lire_historique', ligne_id: U1 });
     assert.deepEqual(h.entrees, []);
+  });
+});
+
+describe('T-PR4.9b le signe des retirées est calculé par la base (SQL), pas par l\'écran', () => {
+  test('T-PR4.9b fournisseur + facture = -, client + facture = +, client + avoir = -, fournisseur + avoir = +', () => {
+    assert.match(SQL_RETIREES, /\(case when .* = 'client' then 1 else -1 end\) \* \(case when .* then -1 else 1 end\) as signe/);
+  });
+  test('T-PR4.9b le service relaie le signe reçu', async () => {
+    for (const [signe, attendu] of [[-1, -1], [1, 1], ['-1', -1], [null, -1]]) {
+      const base = fausseBase({ reponses: (sql) => (sql === SQL_RETIREES ? { rows: [{ ligne_id: 'l', nom: 'Société A', montant: '10.00', signe }] } : null) });
+      const r = await service({ base }).s.executer(NAV(), { action: 'tresorerie_lire_retirees' });
+      assert.equal(r.lignes[0].signe, attendu);
+    }
   });
 });
 

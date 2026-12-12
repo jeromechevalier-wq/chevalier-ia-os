@@ -35,6 +35,7 @@ export const MESSAGES_TRESORERIE = Object.freeze({
   non_installe: 'La trésorerie n\'est pas encore installée dans la base de cette maison.',
   erreur_base: 'La base a un souci, réessaie dans un instant.',
   conflit: 'Cette société existe déjà.',
+  conflit_autre: 'Cet enregistrement existe déjà : recharge la page.',
 });
 
 // Les refus de la base (code `detail` des fonctions de la PR 1) : statut et phrase en français simple, jamais le texte de `pg` (qui peut citer une valeur).
@@ -49,7 +50,7 @@ export const REFUS_BASE = Object.freeze({
   echeance_remplacee: [409, 'Cette échéance a changé entre-temps : recharge la page.'],
   ligne_retiree: [409, 'Cette ligne est retirée : remets-la d\'abord.'],
   defaire_impossible: [409, 'Ce changement ne peut pas être défait.'],
-  delegation_active: [409, 'Cette facture est payée par le client : retire d\'abord cette marque.'],
+  delegation_active: [409, 'Impossible : cette facture est déjà payée ou en délégation.'],
   pas_en_delegation: [409, 'Cette facture n\'est pas payée par le client.'],
   societe_existe: [409, 'Cette société existe déjà.'],
   plusieurs_parts: [409, 'Cette facture a plusieurs parts : change la date de chaque part.'],
@@ -70,7 +71,6 @@ export const REFUS_BASE = Object.freeze({
 const refus = (statut, code) => new ErreurPorte(statut, code, MESSAGES_TRESORERIE[code]);
 const objetSimple = (v) => v !== null && typeof v === 'object' && !Array.isArray(v) && !Buffer.isBuffer(v);
 
-const CLES_PERMISES = Object.freeze(['action', 'mois', 'vue']);
 
 // Les requêtes (valeurs jamais mises dans le texte ; colonnes NOMMÉES, jamais `*`). Dates et montants lus en TEXTE : jamais un objet Date (décalage d'un jour selon le fuseau),
 // jamais un nombre à virgule (les montants deviennent des centimes entiers ci-dessous).
@@ -117,7 +117,7 @@ export function traduireErreurTresorerie(e) {
     if (connu) return new ErreurPorte(connu[0], detail === 'acces_refuse' ? 'tresorerie_droit_refuse' : detail, connu[1]);
     return refus(500, 'erreur_base');
   }
-  if (code === '23505') return refus(409, 'conflit');   // deux enregistrements qui se croisent (même société créée deux fois)
+  if (code === '23505') return refus(409, typeof e.constraint === 'string' && e.constraint.includes('societe') ? 'conflit' : 'conflit_autre');   // deux enregistrements qui se croisent (même société créée deux fois)
   if (code === '22P02' || code === '22007' || code === '22008' || code === '22003' || code === '22023' || code === '23502' || code === '23503' || code === '23514') return refus(400, 'demande_invalide');
   if (code === '42P01' || code === '42883') return refus(503, 'non_installe');   // table, vue ou fonction absente : la migration n'est pas installée
   if (code === '42501') return refus(403, 'tresorerie_droit_refuse');
@@ -134,9 +134,12 @@ export const SQL_FENETRE_ECHEANCES = 'select echeance_id::text as echeance_id, l
   + `from public.tresorerie_v_echeances where not est_solde or echeance_id = $1::uuid limit ${LIMITE_FENETRE + 1}`;
 export const SQL_HISTORIQUE = 'select id::text as id, ordre::text as ordre, action, qui, par_ou, to_char(quand at time zone \'Europe/Paris\', \'YYYY-MM-DD HH24:MI\') as quand, avant, apres, annule_id::text as annule_id, '
   + 'echeance_id::text as echeance_id from public.tresorerie_historique where ligne_id = $1::uuid order by ordre desc limit 201';
-export const SQL_RETIREES = 'select l.id::text as ligne_id, coalesce(s.nom, f.fournisseur) as nom, case when l.societe_id is null then \'fournisseur\' else s.sens end as sens, coalesce(l.numero, f.numero) as numero, '
+const SENS_RETIREE = "case when l.societe_id is null then 'fournisseur' else s.sens end";
+const AVOIR_RETIREE = "case when l.facture_id is not null then coalesce(f.type_document = 'avoir', false) else l.avoir end";
+// Le signe (+1 : on reçoit, -1 : on paie) est calculé ICI : un client reçoit, un avoir inverse.
+export const SQL_RETIREES = `select l.id::text as ligne_id, coalesce(s.nom, f.fournisseur) as nom, ${SENS_RETIREE} as sens, coalesce(l.numero, f.numero) as numero, `
   + 'coalesce(l.date_piece, f.date_facture)::text as date_piece, coalesce(l.montant_ttc, f.montant_ttc)::text as montant, '
-  + 'case when l.facture_id is not null then coalesce(f.type_document = \'avoir\', false) else l.avoir end as avoir, l.origine, l.commentaire_retrait, l.retrait_auto, l.archive_le::text as retiree_le '
+  + `${AVOIR_RETIREE} as avoir, (case when ${SENS_RETIREE} = 'client' then 1 else -1 end) * (case when ${AVOIR_RETIREE} then -1 else 1 end) as signe, l.origine, l.commentaire_retrait, l.retrait_auto, l.archive_le::text as retiree_le `
   + 'from public.tresorerie_lignes l left join public.tresorerie_societes s on s.id = l.societe_id left join public.factures f on f.id = l.facture_id '
   + 'where l.archive_le is not null order by l.archive_le desc limit 501';
 export const SQL_DOUBLON = 'select distinct on (e.ligne_id) e.ligne_id::text as ligne_id, e.nom, e.numero, e.date_piece::text as date_piece, e.montant_piece::text as montant, e.origine, '
@@ -160,7 +163,7 @@ export function echeanceDeFenetre(r) {
 /** Quel changement de l'historique peut être défait : le DERNIER qui n'est ni un « défaire » ni déjà défait, s'il est d'une action défaisable (même règle que la base, qui la revérifie). `entrees` : du plus récent au plus ancien. */
 export function entreesDeHistorique(rows) {
   const annulees = new Set(rows.map((r) => r.annule_id).filter(Boolean));
-  const dernier = rows.find((r) => r.action !== 'defaire' && !annulees.has(r.id));
+  const dernier = rows.find((r) => r.action !== 'defaire' && r.action !== 'date_lue' && !annulees.has(r.id));   // la date lue sur la facture est écrite par la base : jamais « le dernier changement » de la personne
   return rows.map((r) => ({
     id: r.id, action: r.action, qui: r.qui, par_ou: r.par_ou ?? null, quand: r.quand, avant: r.avant ?? null, apres: r.apres ?? null, defait: annulees.has(r.id),
     defaisable: dernier?.id === r.id && ACTIONS_DEFAISABLES.includes(r.action),
@@ -219,7 +222,7 @@ const LECTURES = Object.freeze({
       ok: true, tronque: rows.length > 500,
       lignes: rows.slice(0, 500).map((r) => ({
         ligne_id: r.ligne_id, nom: texteOuNull(r.nom), numero: texteOuNull(r.numero), date_piece: texteOuNull(r.date_piece), montant: enCentimes(r.montant),
-        signe: (r.sens === 'client' ? 1 : -1) * (r.avoir === true ? -1 : 1), origine: texteOuNull(r.origine), raison: texteOuNull(r.commentaire_retrait), auto: r.retrait_auto === true, retiree_le: texteOuNull(r.retiree_le),
+        signe: Number(r.signe) === 1 ? 1 : -1, origine: texteOuNull(r.origine), raison: texteOuNull(r.commentaire_retrait), auto: r.retrait_auto === true, retiree_le: texteOuNull(r.retiree_le),
       })),
     }),
   },

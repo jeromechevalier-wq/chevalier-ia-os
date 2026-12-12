@@ -65,6 +65,9 @@ describe('T-PR4.22 le choix de la société et de la facture', () => {
     assert.deepEqual(facturesDeSociete(echeances, 'societe a', 'e2').map((e) => e.echeance_id), ['e1', 'e2']);
     assert.deepEqual(facturesDeSociete(echeances, 'inconnue'), []);
   });
+  test('T-PR4.22 un avoir se dit « avoir »', () => {
+    assert.match(libelleFacture({ ...echeances[0], avoir: true }), /^avoir F-1/);
+  });
   test('T-PR4.22 une ligne se décrit en mots, même sans numéro ni date', () => {
     assert.equal(libelleFacture(echeances[0]), 'F-1, du 01/12/26, à payer le 31/12/26');
     assert.match(libelleFacture(echeances[2]), /^sans numéro, sans date de paiement$/);
@@ -83,7 +86,8 @@ describe('T-PR4.23 les gestes proposés', () => {
   });
   test('T-PR4.23 déjà payée : « Remettre à payer » est proposé, pas « payer » ; en délégation : la clôturer ou la retirer', () => {
     const ids = (e) => actionsPossibles(e).map((a) => a.id);
-    assert.deepEqual(ids({ ...aPayer, solde: true }), ['remettre_a_payer', 'corriger', 'retirer']);
+    assert.deepEqual(ids({ ...aPayer, solde: true }), ['remettre_a_payer', 'payer', 'corriger', 'retirer']);   // « payer » = corriger la date ou le moyen du paiement
+    assert.deepEqual(ids({ ...aPayer, solde: true, delegation: true }), ['delegation_fin', 'corriger', 'retirer']);
     assert.ok(ids({ ...aPayer, delegation: true }).includes('delegation_payee') && ids({ ...aPayer, delegation: true }).includes('delegation_fin'));
     assert.equal(actionsPossibles({ ...aPayer, nb_parts: 3 })[2].libelle, 'Redécouper le reste');
     assert.equal(actionsPossibles({ ...aPayer, urgent: true })[3].libelle, 'Enlever « urgent »');
@@ -103,6 +107,11 @@ describe('T-PR4.24 la phrase avant d\'enregistrer', () => {
     assert.match(texte(phraseConfirmation(e, 'payer', { date: '2026-12-15', moyen: 'virement' })[1]), /payée le 15\/12\/26 \(Virement\)/);
     assert.match(texte(phraseConfirmation({ ...e, montant_signe: 10000 }, 'payer', { date: '2026-12-15' })[1]), /reçue le/);
   });
+  test('T-PR4.24 avoir, reste à payer, paiement corrigé', () => {
+    assert.match(texte(phraseConfirmation({ ...e, avoir: true }, 'urgent')[0]), /avoir F-1/);
+    assert.match(texte(phraseConfirmation(e, 'plusieurs', { nombre: 2, reste: 6000, parts: [{ date: '2026-12-15', montant: 3000 }] })[1]), /reste à payer : 60,00/);
+    assert.match(texte(phraseConfirmation({ ...e, solde: true, regle_le: '2026-12-01' }, 'payer', { date: '2026-12-02' })[1]), /payée le 01\/12\/26 → payée le 02\/12\/26/);
+  });
   test('T-PR4.24 montant ou numéro inconnu : le dit en mots, sans planter', () => {
     const [l1] = phraseConfirmation({ nom: null, numero: null, montant: null, date_echeance: null }, 'retirer', { raison: 'Doublon' });
     assert.match(texte(l1), /Société inconnue, facture sans numéro, montant inconnu/);
@@ -120,6 +129,9 @@ describe('T-PR4.25 historique, retirées, messages', () => {
     assert.equal(resumeHistorique({ action: 'retirer', apres: { commentaire_retrait: 'Doublon' } }), 'Retirée : Doublon');
     assert.match(resumeHistorique({ action: 'corriger', apres: { montant_ttc: 1, numero: 'x' } }), /montant, numéro/);
     assert.equal(resumeHistorique({ action: 'inconnue' }), 'Modifiée');
+    assert.match(resumeHistorique({ action: 'retrait_auto' }), /Retirée automatiquement/);
+    assert.equal(resumeHistorique({ action: 'remise_auto' }), 'Remise automatiquement');
+    assert.equal(resumeHistorique({ action: 'date_lue' }), 'Échéance lue sur la facture');
     assert.equal(resumeHistorique({ action: 'regler', apres: null }), 'Marquée payée le sans date');
   });
   test('T-PR4.25 par où / quand', () => {

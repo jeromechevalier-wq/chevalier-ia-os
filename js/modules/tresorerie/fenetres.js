@@ -2,6 +2,7 @@
 // qui décide (signe, échéance remplacée, délégation, doublon, avertissements) et note qui a fait quoi. Une fenêtre qui écrit reste OUVERTE si le serveur refuse (fenetreAction) : la saisie est gardée.
 // Les cases à écrire sont jaune clair avec un crayon ; les cases calculées restent grises. Une donnée manquante s'écrit « – » suivi d'un ⓘ qui dit pourquoi.
 import { h, icone, dialogue, toast, valeurManquante, vider } from '../../os/ui.js';
+import { lien } from '../../os/router.js';
 import { fenetreAction } from '../achatscommun/fenetre-action.js';
 import { BULLES, bulleManquante, cleNom, dateCourte } from './logique.js';
 import {
@@ -41,14 +42,23 @@ export async function ouvrirFenetreModifier({ donnees, echeanceId = null, societ
   const etat = { cle: societeCle ? cleNom(societeCle) : '', id: null, action: null, date: data.aujourdhui, moyen: '', nombre: 2, parts: [], raison: '', champs: {}, historique: null };
   const cliquee = data.echeances.find((e) => e.echeance_id === echeanceId) ?? null;
   if (cliquee) { etat.cle = cleNom(cliquee.nom); etat.id = cliquee.echeance_id; }
+  else if (etat.cle) { const seules = data.echeances.filter((x) => cleNom(x.nom) === etat.cle && !x.solde); if (seules.length === 1) etat.id = seules[0].echeance_id; }   // une seule facture à payer : choisie d'office
   const courante = () => data.echeances.find((e) => e.echeance_id === etat.id) ?? null;
   const racine = h('div', { class: 'tresorerie-fenetre pile', dataset: { role: 'fenetre-modifier' } });
   let majBouton = () => {};
   let dire = () => {};
 
+  /** Ce que les parts doivent totaliser : sur une facture déjà découpée, le RESTE à payer (somme des parts pas encore payées de la même ligne), jamais le montant de la seule part cliquée. */
+  const referenceParts = (e) => {
+    if (!e) return null;
+    if (e.nb_parts <= 1) return e.montant;
+    const restantes = data.echeances.filter((x) => x.ligne_id === e.ligne_id && x.regle_le === null);
+    return restantes.length && restantes.every((x) => Number.isInteger(x.montant)) ? restantes.reduce((somme, x) => somme + x.montant, 0) : null;
+  };
+  const partsRestantes = (e) => data.echeances.filter((x) => x.ligne_id === e.ligne_id && x.regle_le === null).length;
   const lirePartsDefaut = () => {
     const e = courante();
-    const total = e?.montant ?? null;
+    const total = referenceParts(e);
     const montants = partsEgales(total, etat.nombre);
     const dates = datesDesParts(e?.date_echeance ?? data.aujourdhui, etat.nombre);
     etat.parts = montants.map((m, i) => ({ date: dates[i], montant: m }));
@@ -58,8 +68,8 @@ export async function ouvrirFenetreModifier({ donnees, echeanceId = null, societ
     etat.date = data.aujourdhui;
     etat.moyen = e?.moyen ?? '';
     etat.raison = '';
-    etat.nombre = e && e.nb_parts > 1 ? e.nb_parts : 2;
-    etat.champs = e ? { montant: e.montant, numero: e.numero ?? '', date_piece: e.date_piece ?? '', date_echeance: e.date_echeance ?? '', moyen: e.moyen ?? '', avoir: e.avoir } : {};
+    etat.nombre = e && e.nb_parts > 1 ? Math.min(12, Math.max(2, partsRestantes(e))) : 2;
+    etat.champs = e ? { montant: e.montant_piece ?? e.montant, numero: e.numero ?? '', date_piece: e.date_piece ?? '', date_echeance: e.date_echeance ?? '', moyen: e.moyen ?? '', avoir: e.avoir } : {};
     lirePartsDefaut();
   };
   initialiserChamps();
@@ -84,12 +94,12 @@ export async function ouvrirFenetreModifier({ donnees, echeanceId = null, societ
     const c = etat.champs;
     const achats = e.origine === 'achats';
     const liste = [];
-    if (!achats && Number.isInteger(c.montant) && c.montant !== e.montant) liste.push(['montant', c.montant, `montant ${eurosTexte(c.montant)}`]);
+    if (!achats && Number.isInteger(c.montant) && c.montant !== (e.montant_piece ?? e.montant)) liste.push(['montant', c.montant, `montant ${eurosTexte(c.montant)}`]);
     if (!achats && (c.numero ?? '') !== (e.numero ?? '') && c.numero !== '') liste.push(['numero', c.numero, `numéro ${c.numero}`]);
     if (!achats && c.date_piece && c.date_piece !== e.date_piece) liste.push(['date_piece', c.date_piece, `date de la facture ${dateCourte(c.date_piece)}`]);
     if (!achats && c.avoir !== e.avoir) liste.push(['avoir', c.avoir, c.avoir ? 'avoir' : 'plus un avoir']);
-    if (c.date_echeance && c.date_echeance !== e.date_echeance && e.nb_parts <= 1) liste.push(['date_echeance', c.date_echeance, `échéance ${dateCourte(c.date_echeance)}`]);
-    if ((c.moyen ?? '') !== (e.moyen ?? '')) liste.push(['moyen', c.moyen === '' ? null : c.moyen, `moyen ${c.moyen ? libelleMoyen(c.moyen) : 'non précisé'}`]);
+    if (!e.solde && c.date_echeance && c.date_echeance !== e.date_echeance && e.nb_parts <= 1) liste.push(['date_echeance', c.date_echeance, `échéance ${dateCourte(c.date_echeance)}`]);
+    if (!e.solde && (c.moyen ?? '') !== (e.moyen ?? '')) liste.push(['moyen', c.moyen === '' ? null : c.moyen, `moyen ${c.moyen ? libelleMoyen(c.moyen) : 'non précisé'}`]);
     return liste;
   }
 
@@ -121,6 +131,7 @@ export async function ouvrirFenetreModifier({ donnees, echeanceId = null, societ
   // ————— Dessin de la fenêtre —————
   const selectSociete = () => {
     const societes = societesDuChoix(data.societes, data.echeances);
+    if (!societes.length) return h('p', { class: 'tresorerie-aide', dataset: { role: 'aucune-societe' } }, T.aucuneSociete);
     const s = h('select', { class: 'champ', dataset: { role: 'choix-societe' }, onchange: (ev) => { etat.cle = ev.target.value; etat.id = null; etat.action = null; initialiserChamps(); const dispo = pasPayees(); if (dispo.length === 1) { etat.id = dispo[0].echeance_id; initialiserChamps(); } dessiner(); } },
       h('option', { value: '' }, T.choisirSociete), societes.map((x) => h('option', { value: x.cle, selected: x.cle === etat.cle }, x.nom)));
     return champEcrire(s);
@@ -147,10 +158,10 @@ export async function ouvrirFenetreModifier({ donnees, echeanceId = null, societ
   function panneauAction(e) {
     const a = etat.action;
     if (a === 'payer' || a === 'delegation_payee') {
-      return h('div', { class: 'tresorerie-panneau' }, rangee(a === 'payer' && e.sens === 'client' ? T.dateReception : T.datePaiement, champDate('date')),
+      return h('div', { class: 'tresorerie-panneau' }, rangee(a === 'payer' && e.montant_signe > 0 ? T.dateReception : T.datePaiement, champDate('date')),
         a === 'payer' ? rangee(T.moyen, champEcrire(h('select', { class: 'champ', dataset: { role: 'saisie-moyen' }, onchange: (ev) => { etat.moyen = ev.target.value; majPhrase(); } }, choix(MOYENS_CHOIX, etat.moyen, T.sansMoyen)))) : null);
     }
-    if (a === 'date') return h('div', { class: 'tresorerie-panneau' }, e.nb_parts > 1 ? h('p', { class: 'tresorerie-aide', dataset: { role: 'aide-parts' } }, T.partsDejaFaites) : rangee(T.nouvelleDate, champDate('date')));
+    if (a === 'date') return h('div', { class: 'tresorerie-panneau' }, rangee(T.nouvelleDate, champDate('date')));
     if (a === 'retirer') {
       return h('div', { class: 'tresorerie-panneau' }, rangee(T.motif, champEcrire(h('textarea', { class: 'champ', rows: 2, maxlength: 500, dataset: { role: 'saisie-raison' }, oninput: (ev) => { etat.raison = ev.target.value; majPhrase(); majBouton(); } }, etat.raison))), h('p', { class: 'tresorerie-aide' }, T.motifAide));
     }
@@ -163,8 +174,9 @@ export async function ouvrirFenetreModifier({ donnees, echeanceId = null, societ
     const zone = h('div', { class: 'tresorerie-parts-zone', dataset: { role: 'parts' } });
     const total = h('p', { class: 'tresorerie-aide', dataset: { role: 'total-parts' } });
     const majTotal = () => {
-      const r = comparerParts(etat.parts.map((p) => p.montant), e.montant);
-      total.textContent = r.total === null ? '' : `Total des ${etat.parts.length} paiements : ${eurosTexte(r.total)}${r.juste === true ? ' ✓ égal à la facture' : r.juste === false ? ` (facture : ${eurosTexte(e.montant)}, écart ${eurosTexte(Math.abs(r.ecart))}) : tu peux quand même enregistrer` : ''}`;
+      const reference = referenceParts(e);
+      const r = comparerParts(etat.parts.map((p) => p.montant), reference);
+      total.textContent = r.total === null ? '' : `Total des ${etat.parts.length} paiements : ${eurosTexte(r.total)}${r.juste === true ? (e.nb_parts > 1 ? ' ✓ égal au reste à payer' : ' ✓ égal à la facture') : r.juste === false ? ` (${e.nb_parts > 1 ? 'reste à payer' : 'facture'} : ${eurosTexte(reference)}, écart ${eurosTexte(Math.abs(r.ecart))}) : tu peux quand même enregistrer` : ''}`;
       total.classList.toggle('tresorerie-aide-attention', r.juste === false);
     };
     const lignes = () => {
@@ -188,12 +200,13 @@ export async function ouvrirFenetreModifier({ donnees, echeanceId = null, societ
     const bloque = (el) => { if (achats) { el.disabled = true; el.classList.remove('tresorerie-case-ecrire'); } return el; };
     const saisir = (cle, el) => { el.addEventListener('input', () => { c[cle] = el.type === 'checkbox' ? el.checked : el.value; if (cle === 'montant') c.montant = parseEuros(el.value); majPhrase(); majBouton(); }); return el; };
     return h('div', { class: 'tresorerie-panneau', dataset: { role: 'corriger' } },
-      achats ? h('p', { class: 'tresorerie-aide', dataset: { role: 'aide-achats' } }, T.corrigerAchatsAide) : null,
+      achats ? h('p', { class: 'tresorerie-aide', dataset: { role: 'aide-achats' } }, T.corrigerAchatsAide, ' ', h('a', { href: lien('achatsfactures/liste'), dataset: { role: 'lien-achats' } }, T.corrigerAchats)) : null,
+      e.nb_parts > 1 ? h('p', { class: 'tresorerie-aide', dataset: { role: 'aide-parts' } }, T.partsDejaFaites) : null,
       rangee(T.montant, bloque(champEcrire(saisir('montant', h('input', { type: 'text', inputmode: 'decimal', class: 'champ', value: Number.isInteger(c.montant) ? eurosChamp(c.montant) : '', dataset: { role: 'saisie-montant' } }))))),
       rangee(T.numero, bloque(champEcrire(saisir('numero', h('input', { type: 'text', class: 'champ', maxlength: 100, value: c.numero ?? '', dataset: { role: 'saisie-numero' } }))))),
       rangee(T.dateFacture, bloque(champEcrire(saisir('date_piece', h('input', { type: 'date', class: 'champ', value: c.date_piece ?? '', dataset: { role: 'saisie-date-piece' } }))))),
-      e.nb_parts > 1 ? null : rangee(T.aPayerLe, champEcrire(saisir('date_echeance', h('input', { type: 'date', class: 'champ', value: c.date_echeance ?? '', dataset: { role: 'saisie-echeance' } })))),
-      rangee(T.moyen, champEcrire(saisir('moyen', h('select', { class: 'champ', dataset: { role: 'saisie-moyen' } }, choix(MOYENS_CHOIX, c.moyen ?? '', T.sansMoyen))))),
+      e.nb_parts > 1 || e.solde ? null : rangee(T.aPayerLe, champEcrire(saisir('date_echeance', h('input', { type: 'date', class: 'champ', value: c.date_echeance ?? '', dataset: { role: 'saisie-echeance' } })))),
+      e.solde ? null : rangee(T.moyen, champEcrire(saisir('moyen', h('select', { class: 'champ', dataset: { role: 'saisie-moyen' } }, choix(MOYENS_CHOIX, c.moyen ?? '', T.sansMoyen))))),
       h('label', { class: 'tresorerie-case-a-cocher' }, bloque(saisir('avoir', h('input', { type: 'checkbox', checked: c.avoir === true, dataset: { role: 'saisie-avoir' } }))), T.avoir));
   }
 
@@ -201,7 +214,7 @@ export async function ouvrirFenetreModifier({ donnees, echeanceId = null, societ
   function majPhrase() {
     const e = courante();
     if (!e || !etat.action) { phrase.replaceChildren(); phrase.hidden = true; return; }
-    const saisie = { date: etat.date, moyen: etat.moyen, nombre: etat.nombre, parts: etat.parts, raison: etat.raison.trim(), changements: corrections(e).map((x) => x[2]) };
+    const saisie = { date: etat.date, moyen: etat.moyen, nombre: etat.nombre, parts: etat.parts, reste: e.nb_parts > 1 ? referenceParts(e) : null, raison: etat.raison.trim(), changements: corrections(e).map((x) => x[2]) };
     const [l1, l2] = phraseConfirmation(e, etat.action, saisie);
     const morceaux = (liste) => liste.map((m) => (typeof m === 'string' ? m : m.barre ? h('s', {}, m.barre) : h('strong', {}, m.fort)));
     phrase.hidden = false;
@@ -213,7 +226,8 @@ export async function ouvrirFenetreModifier({ donnees, echeanceId = null, societ
   async function chargerHistorique() {
     const e = courante();
     zoneHistorique.hidden = !e;
-    if (!e) return;
+    if (!e || etat.histoPour === e.echeance_id) return;   // relue seulement quand la facture change (ou après un « Défaire »)
+    etat.histoPour = e.echeance_id;
     zoneHistorique.replaceChildren(h('summary', {}, T.historique), h('p', { class: 'tresorerie-aide' }, T.chargement));
     try {
       const r = await donnees.lireHistorique(e.ligne_id);
@@ -226,10 +240,15 @@ export async function ouvrirFenetreModifier({ donnees, echeanceId = null, societ
     } catch { zoneHistorique.replaceChildren(h('summary', {}, T.historique), h('p', { class: 'erreur' }, T.erreurLecture)); }
   }
   async function defaire(entree) {
-    try { const r = await donnees.defaire(entree.id); modifie = true; direAvertissements(r); await recharger(); } catch (err) { dire(messageEcriture(err)); }
+    let r;
+    try { r = await donnees.defaire(entree.id); } catch (err) { dire(messageEcriture(err)); return; }
+    modifie = true;
+    direAvertissements(r);
+    try { await recharger(); } catch { dire(T.erreurLecture); }   // le changement est défait même si la relecture échoue : on le dit séparément
   }
   async function recharger() {
     const garde = etat.id;
+    etat.histoPour = null;
     data = await donnees.lireFenetre({ echeanceId: garde });
     if (!courante()) etat.id = null;
     etat.action = null; initialiserChamps(); dessiner();
@@ -245,7 +264,7 @@ export async function ouvrirFenetreModifier({ donnees, echeanceId = null, societ
     if (e) {
       racine.append(h('section', { class: 'tresorerie-question' }, h('h3', {}, `3. ${T.question3}`),
         h('div', { class: 'tresorerie-actions', role: 'radiogroup', 'aria-label': T.question3, dataset: { role: 'actions' } }, actionsPossibles(e).map((a) => h('label', { class: `tresorerie-action${etat.action === a.id ? ' choisie' : ''}`, dataset: { action: a.id } },
-          h('input', { type: 'radio', name: 'tresorerie-action', value: a.id, checked: etat.action === a.id, onchange: () => { etat.action = a.id; dessiner(); } }), a.libelle))),
+          h('input', { type: 'radio', name: 'tresorerie-action', value: a.id, checked: etat.action === a.id, onchange: () => { etat.action = a.id; etat.date = a.id === 'date' ? (e.date_echeance ?? data.aujourdhui) : (a.id === 'payer' && e.solde ? (e.regle_le ?? data.aujourdhui) : data.aujourdhui); if (a.id === 'payer') etat.moyen = e.moyen ?? ''; dessiner(); } }), a.libelle))),
         panneauAction(e)), phrase, zoneHistorique);
       majPhrase();
       chargerHistorique();
@@ -273,7 +292,7 @@ export async function ouvrirFenetreAjouter({ donnees, surFait }) {
   const racine = h('div', { class: 'tresorerie-fenetre pile', dataset: { role: 'fenetre-ajouter' } });
   const alerteDoublon = h('div', { class: 'tresorerie-doublon', role: 'status', hidden: true, dataset: { role: 'doublon' } });
   let majBouton = () => {};
-  const societeChoisie = () => societes.find((s) => s.cle === f.cle) ?? null;
+  const societeChoisie = () => societes.find((s) => s.societe_id === f.cle) ?? null;
 
   async function verifierDoublon() {
     alerteDoublon.hidden = true;
@@ -281,7 +300,7 @@ export async function ouvrirFenetreAjouter({ donnees, surFait }) {
     const numero = f.numero.trim();
     if (!numero || (!s && !(f.nouveau && f.nom.trim()))) return;
     try {
-      const r = await donnees.chercherDoublon({ societeId: s?.societe_id ?? null, nom: s ? null : f.nom.trim(), numero });
+      const r = await donnees.chercherDoublon({ societeId: s?.societe_id ?? null, nom: s?.nom ?? (f.nom.trim() || null), numero });
       if (!r.doublons.length) return;
       alerteDoublon.hidden = false;
       alerteDoublon.replaceChildren(icone('triangle-alert', { taille: 16 }), h('div', {}, h('strong', {}, T.doublonTitre),
@@ -306,7 +325,7 @@ export async function ouvrirFenetreAjouter({ donnees, surFait }) {
     const s = societeChoisie();
     if (s) { f.sens = s.sens ?? 'fournisseur'; f.famille = s.famille ?? 'normal'; f.salaires = s.salaires === true; }
     dessinerNouvelle(); dessinerFamille(); majBouton(); verifierDoublon();
-  } }, h('option', { value: '' }, T.choisirSociete), societes.map((s) => h('option', { value: s.cle }, s.nom)), h('option', { value: '__nouvelle__' }, T.nouvelleSociete)));
+  } }, h('option', { value: '' }, T.choisirSociete), societes.map((s) => h('option', { value: s.societe_id }, s.nom)), h('option', { value: '__nouvelle__' }, T.nouvelleSociete)));
   const zoneFamille = h('div', { class: 'tresorerie-famille tresorerie-bloc-neuf pile' });
   const zoneRevient = h('div', { class: 'pile' });
   function dessinerFamille() {
@@ -358,7 +377,7 @@ export async function ouvrirRetirees({ donnees, surFait }) {
       liste.replaceChildren(h('ul', { class: 'tresorerie-retirees-liste' }, r.lignes.map((l) => {
         const m = montantRetiree(l);
         return h('li', { dataset: { ligne: l.ligne_id } },
-          h('div', { class: 'tresorerie-retiree-texte' }, h('strong', {}, l.nom ?? valeurManquante(BULLES.nom, 'Société')), ` ${l.numero ?? ''}${l.date_piece ? `, du ${dateCourte(l.date_piece)}` : ''}`,
+          h('div', { class: 'tresorerie-retiree-texte' }, h('strong', {}, l.nom ?? valeurManquante(BULLES.nom, 'Société')), ' ', l.numero ?? valeurManquante(BULLES.numero, 'N° de facture'), ', ', l.date_piece ? `du ${dateCourte(l.date_piece)}` : valeurManquante(bulleManquante({ origine: l.origine }, 'date'), 'Date de la facture'),
             h('span', { class: 'tresorerie-retiree-montant' }, m ?? valeurManquante(bulleManquante({ origine: l.origine }, 'montant'), 'Montant'))),
           h('small', { class: 'tresorerie-aide' }, l.auto ? T.retireeAuto : (l.raison ?? '')),
           h('button', { type: 'button', class: 'bouton bouton-petit bouton-secondaire', dataset: { role: 'remettre' }, onclick: async () => {
