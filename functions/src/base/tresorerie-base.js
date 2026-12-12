@@ -13,19 +13,22 @@ import { emailDans } from '../securite/reglages-maison.js';
 import { construireTableau, MoisHorsPlage, moisValide, VUES } from './tresorerie-onglets.js';
 import { ECRITURES, DemandeInvalide, uuid, uuidOuNull, texteOuNull as texteBorneOuNull } from './tresorerie-ecritures.js';
 import { construirePrevision, SQL_PREVISION, SQL_PREVISION_SEMAINES, SQL_PREVISION_LIGNES, LIGNES_PREVISION_MAX } from './tresorerie-prevision.js';
+import { fabriquerClasseurTresorerie, TYPE_XLSX } from './tresorerie-excel.js';
 
 export const PREFIXE_TRESORERIE = 'tresorerie_';
 // La liste fermée, écrite nom par nom (un test la compare aux lectures et aux écritures).
-export const ACTIONS_LECTURE_TRESORERIE = Object.freeze(['tresorerie_lire_tableau', 'tresorerie_lire_fenetre', 'tresorerie_lire_historique', 'tresorerie_lire_retirees', 'tresorerie_chercher_doublon', 'tresorerie_lire_societes', 'tresorerie_lire_repetitions', 'tresorerie_lire_prevision']);
+export const ACTIONS_LECTURE_TRESORERIE = Object.freeze(['tresorerie_lire_tableau', 'tresorerie_lire_fenetre', 'tresorerie_lire_historique', 'tresorerie_lire_retirees', 'tresorerie_chercher_doublon', 'tresorerie_lire_societes', 'tresorerie_lire_repetitions', 'tresorerie_lire_prevision', 'tresorerie_exporter_excel']);
 export const ACTIONS_TRESORERIE = Object.freeze([
   'tresorerie_lire_tableau', 'tresorerie_lire_fenetre', 'tresorerie_lire_historique', 'tresorerie_lire_retirees', 'tresorerie_chercher_doublon', 'tresorerie_lire_societes', 'tresorerie_lire_repetitions', 'tresorerie_lire_prevision',
   'tresorerie_regler', 'tresorerie_remettre_a_payer', 'tresorerie_changer_date', 'tresorerie_decouper', 'tresorerie_redecouper_reste', 'tresorerie_marquer_urgent', 'tresorerie_corriger_ligne',
   'tresorerie_delegation', 'tresorerie_delegation_payee', 'tresorerie_retirer_ligne', 'tresorerie_remettre_ligne', 'tresorerie_defaire', 'tresorerie_ajouter_ligne',
   'tresorerie_creer_societe', 'tresorerie_modifier_societe', 'tresorerie_fusionner_societes', 'tresorerie_creer_repetition', 'tresorerie_modifier_repetition', 'tresorerie_arreter_repetition',
-  'tresorerie_saisir_solde',
+  'tresorerie_saisir_solde', 'tresorerie_exporter_excel',
 ]);
 export const VOIES_TRESORERIE = Object.freeze(['navigateur']);
 export const LIGNES_MAX = 20_000;
+/** Le fichier Excel rendu par la porte : 12 Mo au plus (jamais une réponse que le navigateur ne saurait pas porter). */
+export const OCTETS_EXCEL_MAX = 12 * 1024 * 1024;
 
 export const MESSAGES_TRESORERIE = Object.freeze({
   voie_refusee: 'Accès à la base refusé.',
@@ -190,6 +193,32 @@ export const SQL_REPETITIONS = 'select r.id::text as id, r.societe_id::text as s
   + "to_char((select min(e.date_saisie) from public.tresorerie_lignes l join public.tresorerie_echeances e on e.ligne_id = l.id where l.repetition_id = r.id and l.archive_le is null and e.remplacee_le is null and e.regle_le is null and e.date_saisie >= (select public.tresorerie_aujourdhui())), 'YYYY-MM-DD') as prochaine_ligne "
   + 'from public.tresorerie_repetitions r join public.tresorerie_societes s on s.id = r.societe_id where r.archive_le is null order by r.arretee_le is not null, lower(s.nom), r.jour limit 2001';
 
+/**
+ * Les trois lectures de l'Excel (tableau, prévision) dans la MÊME transaction : réutilisée telle quelle par la copie de nuit (PR 8). `cx` : la connexion de la porte (`interroger`).
+ * Rend { aujourdhui, rows, resume, semaines, lignes } (lignes brutes de la base, dates en texte).
+ */
+export async function lireDonneesExcel(cx) {
+  const aujourdhui = (await cx.interroger(SQL_AUJOURDHUI)).rows[0]?.aujourdhui;
+  const rows = (await cx.interroger(SQL_ECHEANCES)).rows;
+  const resume = (await cx.interroger(SQL_PREVISION)).rows[0] ?? null;
+  const semaines = (await cx.interroger(SQL_PREVISION_SEMAINES)).rows;
+  const lignes = (await cx.interroger(SQL_PREVISION_LIGNES)).rows;
+  return { aujourdhui, rows, resume, semaines, lignes };
+}
+
+/** Ce que `lireDonneesExcel` a lu → le fichier : { octets, nom, onglets, mois }. Lève ErreurPorte (jamais une coupe silencieuse) ; réutilisée par la copie de nuit (PR 8). */
+export function fabriquerExcelDepuis(lu) {
+  if (typeof lu.aujourdhui !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(lu.aujourdhui)) throw refus(500, 'erreur_base');
+  if (lu.rows.length > LIGNES_MAX || lu.lignes.length > LIGNES_PREVISION_MAX) throw refus(500, 'trop_de_lignes');
+  let fichier;
+  try {
+    const prevision = construirePrevision({ aujourdhui: lu.aujourdhui, resume: lu.resume, semaines: lu.semaines, lignes: lu.lignes }, enCentimes);
+    fichier = fabriquerClasseurTresorerie({ lignes: lu.rows.map(ligneBrute), prevision, aujourdhui: lu.aujourdhui });
+  } catch { throw refus(500, 'erreur_base'); }
+  if (fichier.octets.length > OCTETS_EXCEL_MAX) throw refus(500, 'trop_de_lignes');
+  return fichier;
+}
+
 const LECTURES = Object.freeze({
   tresorerie_lire_societes: {
     cles: [],
@@ -245,6 +274,16 @@ const LECTURES = Object.freeze({
       if (typeof lu.aujourdhui !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(lu.aujourdhui)) throw refus(500, 'erreur_base');
       if (lu.lignes.length > LIGNES_PREVISION_MAX) throw refus(500, 'trop_de_lignes');   // jamais une coupe silencieuse
       try { return construirePrevision(lu, enCentimes); } catch { throw refus(500, 'erreur_base'); }
+    },
+  },
+  // L'Excel (PR 7) : le tableau de chaque mois et la prévision, en valeurs, dans un fichier .xlsx rendu en base64. Lecture seule ; la personne est contrôlée comme pour le tableau.
+  tresorerie_exporter_excel: {
+    cles: [],
+    valider: () => ({}),
+    lire: (cx) => lireDonneesExcel(cx),
+    construire(lu) {
+      const f = fabriquerExcelDepuis(lu);
+      return { ok: true, nom: f.nom, mime: TYPE_XLSX, contenu: f.octets.toString('base64'), nb_mois: f.mois };
     },
   },
   tresorerie_lire_tableau: {

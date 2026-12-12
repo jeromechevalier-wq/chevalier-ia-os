@@ -6,6 +6,7 @@ import { construireTableau } from '../../functions/src/base/tresorerie-onglets.j
 import { construirePrevision } from '../../functions/src/base/tresorerie-prevision.js';
 import { centimesEnTexte } from '../../functions/src/base/tresorerie-ecritures.js';
 import { enCentimes } from '../../functions/src/base/tresorerie-base.js';
+import { fabriquerClasseurTresorerie, nomFichierExcel, TYPE_XLSX } from '../../functions/src/base/tresorerie-excel.js';
 
 export const AUJOURDHUI = '2026-12-15';
 const https = (hote, chemin = '') => `${['https', ''].join(':')}//${hote}${chemin}`;
@@ -99,6 +100,7 @@ export function fenetreDe(lignes, aujourdhui) {
 /**
  * `options` : { lignes, aujourdhui, refus: { statut, code, message } (la porte refuse), enAttente (toute lecture ne rend rien tant que `window.__liberer()` n'est pas appelé),
  * retarde: ['2026-11'] (une lecture de ce mois reste en attente jusqu'à `window.__liberer()` : la vraie course entre deux clics), sansMois: ['2026-11'] (ce mois n'existe plus : le serveur répond `demande_invalide`),
+ * refusExcel: { statut, code, message } (la porte de l'Excel refuse), excelEnAttente (l'export ne rend rien tant que `window.__libererExcel()` n'est pas appelé), saisieExcel (un solde saisi pour la Prévision du fichier),
  * sansConnexion (la fiche de connexion à la base n'est pas écrite : « connexion non réglée »), vue : 'mois' par défaut }.
  * À poser AVANT `connecter`. `window.__appels` : tous les appels (chemin, méthode, corps) ; une écriture serait vue ici.
  */
@@ -107,6 +109,8 @@ export async function poserFauxTresorerie(page, options = {}) {
   const lignes = options.lignes ?? LIGNES();
   const aujourdhui = options.aujourdhui ?? AUJOURDHUI;
   const reponses = {};
+  const f = fabriquerClasseurTresorerie({ lignes, prevision: options.prevision ?? previsionDe(lignes, { saisie: options.saisieExcel ?? null, aujourdhui }), aujourdhui });
+  const excel = { nom: nomFichierExcel(aujourdhui), mime: TYPE_XLSX, contenu: f.octets.toString('base64'), nb_mois: f.mois };
   const mois = construireTableau(lignes, { aujourdhui }).onglets.map((o) => o.mois);
   for (const m of mois) if (!(options.sansMois ?? []).includes(m)) reponses[`${m}|mois`] = construireTableau(lignes, { aujourdhui, mois: m });
   reponses['|mois'] = construireTableau(lignes, { aujourdhui });
@@ -133,6 +137,12 @@ export async function poserFauxTresorerie(page, options = {}) {
         if (opts.previsionEnAttente) await new Promise((suite) => { window.__libererPrevision = suite; });
         return rep({ ...(window.__previsionApresSaisie && opts.previsionApres ? opts.previsionApres : opts.prevision), ok: true });
       }
+      if (u.pathname === '/action/tresorerie_exporter_excel' && init.method === 'POST') {   // PR 7 : le fichier est fabriqué dans Node par le VRAI fabricant du serveur (opts.excel)
+        window.__exports = (window.__exports ?? 0) + 1;
+        if (opts.refusExcel) return rep({ code: opts.refusExcel.code, message: opts.refusExcel.message }, opts.refusExcel.statut);
+        if (opts.excelEnAttente) await new Promise((suite) => { window.__libererExcel = suite; });
+        return rep({ ...opts.excel, ok: true });
+      }
       if (u.pathname === '/action/tresorerie_saisir_solde' && init.method === 'POST') {
         window.__saisies = [...(window.__saisies ?? []), corps];
         if (opts.refusSaisie) return rep({ code: opts.refusSaisie.code, message: opts.refusSaisie.message }, opts.refusSaisie.statut);
@@ -157,6 +167,7 @@ export async function poserFauxTresorerie(page, options = {}) {
     };
     window.__accesBase = { fetchImpl, jeton: 'jeton-fictif', claims: { role: 'authenticated', espace_base: 'espace-essai' } };
   }, { reponses, opts: {
+    excel, refusExcel: options.refusExcel ?? null, excelEnAttente: options.excelEnAttente === true,
     refus: options.refus ?? null, enAttente: options.enAttente === true, retarde: options.retarde ?? [], fenetre: fenetreDe(lignes, aujourdhui), historique: options.historique ?? [], retirees: options.retirees ?? [],
     doublons: options.doublons ?? [], societes: options.societes ?? [], fournisseursLibres: options.fournisseursLibres ?? [], repetitions: options.repetitions ?? [], creees: options.creees ?? 0, aujourdhui,
     societesCourtes: (options.societes ?? []).map((x) => ({ id: x.id, nom: x.nom, sens: x.sens })), refusEcriture: options.refusEcriture ?? null, prevision: options.prevision ?? null, previsionApres: options.previsionApres ?? null, refusPrevision: options.refusPrevision ?? null, previsionEnAttente: options.previsionEnAttente === true, refusSaisie: options.refusSaisie ?? null, refusLecture: options.refusLecture ?? null, avertissements: options.avertissements ?? [],

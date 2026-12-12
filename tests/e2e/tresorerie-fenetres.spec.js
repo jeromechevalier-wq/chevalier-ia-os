@@ -32,11 +32,13 @@ const troisParts = () => [
 ];
 const ligneDe = (page, texte) => page.locator('tr[data-echeance]', { hasText: texte });
 
-test('T-PR4.30 les deux boutons sont prêts et ouvrent leur fenêtre ; Excel et Imprimer restent grisés', async ({ page }) => {
+test('T-PR4.30 les deux boutons sont prêts et ouvrent leur fenêtre ; Excel et Imprimer sont prêts aussi depuis la PR 7', async ({ page }) => {
   await ouvrir(page);
   await expect(page.locator('[data-role="modifier-facture"]')).toBeEnabled();
   await expect(page.locator('[data-role="ajouter-facture"]')).toBeEnabled();
-  await expect(page.locator('[data-role="bientot"][data-bouton="Excel"]')).toHaveAttribute('aria-disabled', 'true');
+  await expect(page.locator('[data-role="excel"]')).toBeEnabled();
+  await expect(page.locator('[data-role="imprimer"]')).toBeEnabled();
+  await expect(page.locator('[data-role="bientot"]')).toHaveCount(0);
   await page.locator('[data-role="modifier-facture"]').click();
   await expect(fenetre(page).getByRole('heading', { name: 'Modifier une facture' })).toBeVisible();
   await expect(fenetre(page).locator('[data-role="choix-societe"]')).toBeVisible();

@@ -80,6 +80,7 @@ const DEMANDES = {
   tresorerie_arreter_repetition: { repetition_id: U1 },
   // PR 6 : la Prévision
   tresorerie_lire_prevision: {},
+  tresorerie_exporter_excel: {},   // PR 7
   tresorerie_saisir_solde: { montant: 125000, date: '2026-12-15' },
 };
 
