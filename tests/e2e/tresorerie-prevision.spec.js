@@ -1,0 +1,485 @@
+// Module Trésorerie, PR 6 : l'onglet « PRÉVISION » (solde saisi, solde calculé, graphique par semaine). Un test par critère du brief (T-PR6.<n>, brief 06) et une capture par critère visible, à comparer
+// aux dessins 4 (les deux cases) et 7 (le compte semaine par semaine). Ordinateur seulement. Aucun réseau réel : la porte est un faux réseau (tests/e2e/_tresorerie-faux.js) dont la réponse de la
+// prévision est fabriquée par le VRAI code du serveur à partir de lignes brutes inventées. Captures dans tests/e2e/captures/tresorerie-prevision/ (jamais commitées). « Aujourd'hui » = 15/12/2026.
+import { fileURLToPath } from 'node:url';
+import { test, expect, connecter, JEROME, PROJET, FIRESTORE, ECRAN_PARCOURS } from './outils.js';
+import { semerFicheEmulateur } from '../_fiche-emulateur.js';
+import { poserFauxTresorerie, ligne, LIGNES, previsionDe, AUJOURDHUI } from './_tresorerie-faux.js';
+
+const DOSSIER = fileURLToPath(new URL('./captures/tresorerie-prevision/', import.meta.url));
+const capturer = (page, nom) => page.screenshot({ path: `${DOSSIER}${nom}.png`, fullPage: false, animations: 'disabled' });
+const capturerBloc = async (page, nom) => { const bloc = zone(page).locator('[data-role="bloc-semaines"]'); await bloc.scrollIntoViewIfNeeded(); await page.waitForTimeout(400); await bloc.screenshot({ path: `${DOSSIER}${nom}.png`, animations: 'disabled' }); };
+const HOTE = new URL(FIRESTORE).host;
+const ATTENDUES = { annotation: { type: 'erreurs-reseau-attendues', description: 'le faux serveur répond une erreur' } };
+const zone = (page) => page.locator('[data-role="prevision"]');
+const calcule = (page, role) => zone(page).locator(`[data-role="${role}"]`).first();
+const n = (texte) => String(texte).replace(/[  ]/g, ' ').replace(/\s+/g, ' ').trim();   // les espaces des nombres deviennent des espaces simples
+
+const SAISIE = (montant = 10000000) => ({ montant, date: '2026-12-08', saisi_jour: '2026-12-08' });
+/** Le jeu du dessin 4 : une facture payée et une somme reçue depuis la saisie, une facture à payer et une somme à recevoir d'ici la fin du mois (100 € chacune). */
+const JEU_4 = () => [
+  ligne({ nom: 'Société A', numero: 'F-1', montant_signe: -10000, date_echeance: '2026-12-05', date_saisie: '2026-12-05', regle_le: '2026-12-10' }),
+  ligne({ nom: 'Société E', sens: 'client', numero: 'FC-1', montant_signe: 10000, date_echeance: '2026-12-06', date_saisie: '2026-12-06', regle_le: '2026-12-11' }),
+  ligne({ nom: 'Société B', numero: 'F-2', montant_signe: -10000, date_echeance: '2026-12-28', date_saisie: '2026-12-28' }),
+  ligne({ nom: 'Société F', sens: 'client', numero: 'FC-2', montant_signe: 10000, date_echeance: '2026-12-29', date_saisie: '2026-12-29' }),
+];
+/** Le jeu du dessin 7 : 100 000 € sur le compte ; on paie 70 000 € cette semaine (dont 20 000 € en retard), 50 000 € la suivante, on reçoit 77 000 €, puis on paie 15 000 €. */
+const JEU_7 = () => [
+  ligne({ nom: 'Société B', numero: 'F-10', montant_signe: -2000000, date_echeance: '2026-12-02', date_saisie: '2026-12-02' }),
+  ligne({ nom: 'Société C', numero: 'F-11', montant_signe: -5000000, date_echeance: '2026-12-18', date_saisie: '2026-12-18' }),
+  ligne({ nom: 'Société D', numero: 'F-12', montant_signe: -5000000, date_echeance: '2026-12-22', date_saisie: '2026-12-22' }),
+  ligne({ nom: 'Société E', sens: 'client', numero: 'FC-12', montant_signe: 7700000, date_echeance: '2026-12-30', date_saisie: '2026-12-30' }),
+  ligne({ nom: 'Société G', numero: 'F-13', montant_signe: -1500000, date_echeance: '2027-01-05', date_saisie: '2027-01-05' }),
+];
+
+async function ouvrir(page, { lignes = JEU_7(), saisie = SAISIE(), sombre = false, onglet = true, ...options } = {}) {
+  await page.setViewportSize({ width: 1280, height: 900 });
+  await page.emulateMedia({ colorScheme: sombre ? 'dark' : 'light' });
+  await semerFicheEmulateur({ projet: PROJET, hote: HOTE, document: 'ecran', fiche: { ...ECRAN_PARCOURS, modules: ['tresorerie'] } });
+  await poserFauxTresorerie(page, { lignes, prevision: previsionDe(lignes, { saisie }), ...options });
+  await connecter(page, JEROME, { route: 'tresorerie/tableau' });
+  await expect(page.locator('.coquille')).toBeVisible();
+  await page.evaluate((t) => { document.documentElement.dataset.theme = t; }, sombre ? 'sombre' : 'clair');   // le thème de l'application (bouton de la coque)
+  await expect(page.locator('[data-module="tresorerie"] [data-role="corps"] table, [data-module="tresorerie"] [data-etat="erreur"], [data-module="tresorerie"] [data-role="tresorerie-acces"]').first()).toBeVisible();
+  if (onglet) {
+    await page.locator('[data-role="onglet-prevision"]').click();
+    await expect(page.locator('[data-role="prevision"] [data-role="bloc-saisie"], [data-role="prevision"] [data-etat="erreur"], [data-role="prevision"] [data-role="tresorerie-acces"], [data-role="prevision"] [data-etat="chargement"]').first()).toBeVisible();
+  }
+}
+const graphiquePret = (page) => expect(zone(page).locator('[data-role="graphique"][data-pret="1"]')).toBeVisible();
+const ecrits = (page) => page.evaluate(() => window.__saisies ?? []);
+
+// ————— T-PR6.1 l'onglet —————
+test('T-PR6.1 l\'onglet « PRÉVISION » est un vrai onglet (plus grisé) : il remplace le tableau, ses boutons et ses totaux ; un onglet de mois ramène le tableau', async ({ page }) => {
+  await ouvrir(page, { onglet: false });
+  const onglet = page.locator('[data-role="onglet-prevision"]');
+  await expect(onglet).toHaveText('PRÉVISION');
+  await expect(onglet).not.toHaveAttribute('aria-disabled', 'true');
+  await expect(page.locator('[data-role="filtres"]')).toBeVisible();
+  await onglet.click();
+  await expect(onglet).toHaveAttribute('aria-selected', 'true');
+  await expect(zone(page).locator('[data-role="bloc-saisie"]')).toBeVisible();
+  await expect(zone(page).locator('[data-role="bloc-calcul"]')).toBeVisible();
+  await expect(zone(page).locator('[data-role="bloc-semaines"]')).toBeVisible();
+  await expect(page.locator('[data-role="filtres"]')).toHaveCount(0);
+  await expect(page.locator('table.tableau-tresorerie')).toHaveCount(0);
+  await expect(page.locator('.tresorerie-onglet.actif')).toHaveCount(1);
+  await expect(page.locator('.tresorerie-onglet.actif')).toHaveText('PRÉVISION');
+  await page.locator('.tresorerie-onglet.courant').click();
+  await expect(page.locator('table.tableau-tresorerie')).toBeVisible();
+  await expect(zone(page)).toHaveCount(0);
+  await expect(page.locator('[data-role="bientot"][data-bouton="Excel"]')).toHaveAttribute('aria-disabled', 'true');
+});
+
+// ————— T-PR6.2 deux cases bien séparées —————
+test('T-PR6.2 la case à taper est jaune avec son crayon et le mot « à taper » ; les cases calculées sont grises, sans champ, avec le mot « calculé »', async ({ page }) => {
+  await ouvrir(page, { lignes: JEU_4(), saisie: SAISIE(10000) });
+  const saisie = zone(page).locator('[data-role="bloc-saisie"]');
+  await expect(saisie.locator('[data-role="saisie-solde"]')).toHaveClass(/tresorerie-case-ecrire/);
+  await expect(saisie.locator('[data-role="saisie-date-solde"]')).toHaveClass(/tresorerie-case-ecrire/);
+  await expect(saisie.locator('.icone').first()).toBeVisible();
+  await expect(saisie).toContainText('à taper');
+  await expect(saisie.locator('input')).toHaveCount(2);
+  const calcul = zone(page).locator('[data-role="bloc-calcul"]');
+  await expect(calcul.locator('input, textarea, select, [contenteditable]')).toHaveCount(0);
+  await expect(calcul.locator('td.tresorerie-prevision-nature')).toHaveText(Array(6).fill('calculé'));
+  const fonds = await page.evaluate(() => {
+    const c = document.createElement('canvas').getContext('2d', { willReadFrequently: true });
+    const rvb = (el) => { c.clearRect(0, 0, 1, 1); c.fillStyle = '#000'; c.fillStyle = getComputedStyle(el).backgroundColor; c.fillRect(0, 0, 1, 1); return [...c.getImageData(0, 0, 1, 1).data.slice(0, 3)]; };
+    return { jaune: rvb(document.querySelector('[data-role="saisie-solde"]')), gris: rvb(document.querySelector('[data-role="solde-calcule"]')) };
+  });
+  expect(fonds.jaune, 'la case à taper n\'a pas le fond de la case calculée').not.toEqual(fonds.gris);
+  expect(fonds.jaune[0] - fonds.jaune[2], 'la case à taper est jaune (plus de rouge que de bleu)').toBeGreaterThan(10);
+  await capturer(page, 'P2-deux-cases-clair');
+});
+
+// ————— T-PR6.3 les chiffres du dessin 4 —————
+test('T-PR6.3 les chiffres calculés (dessin 4, 100 € partout) : payé -100,00, reçu +100,00, solde 100,00, à payer -100,00, à recevoir +100,00, va rester 100,00', async ({ page }) => {
+  await ouvrir(page, { lignes: JEU_4(), saisie: SAISIE(10000) });
+  const attendu = { paye: '-100,00', recu: '+100,00', 'solde-calcule': '100,00', 'a-payer': '-100,00', 'a-recevoir': '+100,00', 'va-rester': '100,00' };
+  for (const [role, texte] of Object.entries(attendu)) await expect(calcule(page, role), role).toHaveText(texte);
+  await expect(zone(page).locator('[data-role="saisie-solde"]')).toHaveValue('100,00');
+  await expect(zone(page).locator('[data-role="saisie-date-solde"]')).toHaveValue('2026-12-08');
+  await capturer(page, 'P3-chiffres-dessin-4-clair');
+});
+
+// ————— T-PR6.4 en retard, sans date —————
+test('T-PR6.4 « dont en retard : X € » sous « à recevoir » et le nombre de lignes sans date sous « à payer », avec son ⓘ', async ({ page }) => {
+  const lignes = [
+    ...JEU_4(),
+    ligne({ nom: 'Société K', sens: 'client', numero: 'FC-9', montant_signe: 25000, date_echeance: '2026-12-01', date_saisie: '2026-12-01' }),   // un client en retard
+    ligne({ nom: 'Société L', numero: 'F-9', montant_signe: -5000, date_echeance: null, date_saisie: null }),
+    ligne({ nom: 'Société M', numero: 'F-8', montant_signe: -5000, date_echeance: null, date_saisie: null }),
+    ligne({ nom: 'Société N', sens: 'client', numero: 'FC-8', montant_signe: 7000, date_echeance: null, date_saisie: null }),   // à recevoir sans date : pas comptée
+  ];
+  await ouvrir(page, { lignes, saisie: SAISIE(10000) });
+  await expect(calcule(page, 'dont-en-retard')).toHaveText('dont en retard : 250,00 €');
+  await expect(calcule(page, 'sans-date')).toContainText('dont 2 lignes sans date, comptées à payer');
+  await expect(calcule(page, 'sans-date').locator('[data-role="info"]')).toBeVisible();
+  await expect(calcule(page, 'a-payer')).toHaveText('-200,00');   // 100 + 50 + 50 : les deux sans date sont comptées à payer
+  await expect(calcule(page, 'a-recevoir')).toHaveText('+350,00');   // 100 + 250 (en retard) ; la ligne à recevoir sans date n'y est pas
+  await capturer(page, 'P4-en-retard-sans-date-clair');
+});
+
+// ————— T-PR6.5 la date de la saisie —————
+test('T-PR6.5 la date de la dernière saisie est affichée : dans la case « Solde lu à la banque, le » et dans la phrase « Dernière saisie »', async ({ page }) => {
+  await ouvrir(page, { lignes: JEU_4(), saisie: SAISIE(10000) });
+  await expect(zone(page).locator('.tresorerie-saisie-libelle')).toHaveText('Solde lu à la banque, le');
+  await expect(zone(page).locator('[data-role="saisie-date-solde"]')).toHaveValue('2026-12-08');
+  await expect(zone(page).locator('[data-role="derniere-saisie"]')).toHaveText(/Dernière saisie : le 08\/12\/26 \(solde lu à la banque le 08\/12\/26, 100,00 €\)\./);
+  await expect(zone(page).locator('[data-role="date-solde"]')).toContainText('saisie du 08/12/26');
+});
+
+// ————— T-PR6.6 taper le solde —————
+test('T-PR6.6 taper un nouveau solde : envoyé en centimes entiers avec sa date, confirmé, la prévision est relue et la case montre le nouveau chiffre ; rien ne se modifie ni ne se supprime', async ({ page }) => {
+  const lignes = JEU_4();
+  await ouvrir(page, { lignes, saisie: SAISIE(10000), previsionApres: previsionDe(lignes, { saisie: { montant: 125000, date: '2026-12-15', saisi_jour: '2026-12-15' } }) });
+  const bouton = zone(page).locator('[data-role="enregistrer-solde"]');
+  await expect(bouton).toBeDisabled();
+  await zone(page).locator('[data-role="saisie-solde"]').fill('1 250,00');
+  await expect(bouton).toBeEnabled();
+  await bouton.click();
+  await expect(page.locator('.toast, [data-role="toast"]').filter({ hasText: 'Solde enregistré.' }).first()).toBeVisible();
+  expect(await ecrits(page)).toEqual([{ montant: 125000, date: '2026-12-15' }]);
+  await expect(zone(page).locator('[data-role="derniere-saisie"]')).toContainText('Dernière saisie : le 15/12/26');
+  expect(n(await zone(page).locator('[data-role="saisie-solde"]').inputValue())).toBe('1 250,00');
+  await expect(zone(page).locator('[data-role="saisie-date-solde"]')).toHaveValue('2026-12-15');
+  await expect(bouton).toBeDisabled();
+  expect(await page.evaluate(() => (window.__appels ?? []).filter((a) => /tresorerie_(modifier|retirer|supprimer|defaire)/.test(a.chemin)).length), 'aucune modification ni suppression d\'une saisie').toBe(0);
+  await expect(zone(page).getByRole('button', { name: /supprimer|retirer|modifier la saisie/i })).toHaveCount(0);
+  await capturer(page, 'P6-solde-enregistre-clair');
+});
+
+test('T-PR6.6 un solde négatif (compte à découvert) est accepté ; le montant « -300,50 » part en -30050 centimes', async ({ page }) => {
+  await ouvrir(page, { lignes: JEU_4(), saisie: SAISIE(10000) });
+  await zone(page).locator('[data-role="saisie-solde"]').fill('-300,50');
+  await zone(page).locator('[data-role="enregistrer-solde"]').click();
+  await expect.poll(() => ecrits(page)).toEqual([{ montant: -30050, date: '2026-12-15' }]);
+});
+
+test('T-PR6.7 la date d\'une nouvelle saisie est celle d\'aujourd\'hui (donnée par le serveur) tant que la personne n\'en choisit pas une autre ; un autre jour choisi est gardé', async ({ page }) => {
+  await ouvrir(page, { lignes: JEU_4(), saisie: SAISIE(10000) });
+  const date = zone(page).locator('[data-role="saisie-date-solde"]');
+  await expect(date).toHaveValue('2026-12-08');
+  await zone(page).locator('[data-role="saisie-solde"]').fill('120');
+  await expect(date).toHaveValue(AUJOURDHUI);
+  await date.fill('2026-12-14');
+  await zone(page).locator('[data-role="saisie-solde"]').fill('130');
+  await expect(date).toHaveValue('2026-12-14');
+  await zone(page).locator('[data-role="enregistrer-solde"]').click();
+  await expect.poll(() => ecrits(page)).toEqual([{ montant: 13000, date: '2026-12-14' }]);
+});
+
+// ————— T-PR6.8 avertir sans bloquer —————
+test('T-PR6.8 un montant vide ou illisible : message et bouton grisé ; une date dans le futur : avertissement, mais on peut enregistrer (le dernier mot reste à la personne)', async ({ page }) => {
+  await ouvrir(page, { lignes: JEU_4(), saisie: null });
+  const champ = zone(page).locator('[data-role="saisie-solde"]');
+  const bouton = zone(page).locator('[data-role="enregistrer-solde"]');
+  const aide = zone(page).locator('[data-role="aide-saisie"]');
+  await expect(aide).toHaveText('Tape le montant lu à la banque.');
+  await expect(bouton).toBeDisabled();
+  await champ.fill('abc');
+  await expect(aide).toContainText('Ce n’est pas un montant');
+  await expect(bouton).toBeDisabled();
+  await champ.fill('1 000');
+  await expect(aide).toHaveText('');
+  await expect(bouton).toBeEnabled();
+  await zone(page).locator('[data-role="saisie-date-solde"]').fill('2026-12-31');
+  await expect(zone(page).locator('[data-role="date-future"]')).toContainText('dans le futur');
+  await expect(bouton).toBeEnabled();
+  await bouton.click();
+  await expect.poll(() => ecrits(page)).toEqual([{ montant: 100000, date: '2026-12-31' }]);
+});
+
+// ————— T-PR6.9 erreurs de la saisie —————
+test('T-PR6.9 une saisie qui échoue : « Rien n\'a été enregistré. » avec la raison, la fenêtre garde le montant tapé, rien n\'est relu comme enregistré', ATTENDUES, async ({ page }) => {
+  await ouvrir(page, { lignes: JEU_4(), saisie: SAISIE(10000), refusSaisie: { statut: 400, code: 'montant_invalide', message: 'Le solde doit être un nombre.' } });
+  await zone(page).locator('[data-role="saisie-solde"]').fill('900');
+  await zone(page).locator('[data-role="enregistrer-solde"]').click();
+  await expect(zone(page).locator('[data-role="erreur-saisie"]')).toHaveText('Rien n’a été enregistré. Le solde doit être un nombre.');
+  await expect(zone(page).locator('[data-role="saisie-solde"]')).toHaveValue('900');
+  await expect(zone(page).locator('[data-role="derniere-saisie"]')).toContainText('08/12/26');
+  await capturer(page, 'P9-saisie-refusee-clair');
+});
+
+test('T-PR6.9 un compte non autorisé (403 tresorerie_droit_refuse) lit sa phrase en français, jamais « Réessaie dans un instant »', ATTENDUES, async ({ page }) => {
+  await ouvrir(page, { lignes: JEU_4(), saisie: SAISIE(10000), refusSaisie: { statut: 403, code: 'tresorerie_droit_refuse', message: 'Cet écran est réservé aux personnes autorisées.' } });
+  await zone(page).locator('[data-role="saisie-solde"]').fill('900');
+  await zone(page).locator('[data-role="enregistrer-solde"]').click();
+  await expect(zone(page).locator('[data-role="erreur-saisie"]')).toHaveText('Cet écran est réservé aux personnes autorisées.');
+});
+
+// ————— T-PR6.10 sans solde saisi —————
+test('T-PR6.10 aucun solde saisi : les cases qui en dépendent disent « – ⓘ Tape le solde lu à la banque. », à payer et à recevoir restent calculés, et à la place du graphique : la même phrase', async ({ page }) => {
+  await ouvrir(page, { lignes: LIGNES(), saisie: null });
+  for (const role of ['paye', 'recu', 'solde-calcule', 'va-rester']) {
+    await expect(calcule(page, role).locator('[data-role="donnee-manquante"]'), role).toBeVisible();
+    await expect(calcule(page, role).locator('[data-role="bulle-info"]'), role).toHaveText('Tape le solde lu à la banque.');
+  }
+  await expect(calcule(page, 'a-payer')).toHaveText(/^-/);
+  await expect(calcule(page, 'a-recevoir')).toHaveText(/^\+/);
+  await expect(zone(page).locator('[data-role="graphique"]')).toHaveCount(0);
+  await expect(zone(page).locator('[data-role="graphique-vide"]')).toContainText('Tape le solde lu à la banque.');
+  await expect(zone(page).locator('[data-role="graphique-vide"] [data-role="donnee-manquante"]')).toBeVisible();
+  await expect(zone(page).locator('[data-role="saisie-solde"]')).toHaveValue('');
+  await expect(zone(page).locator('[data-role="aide-saisie"]')).toHaveText('Tape le montant lu à la banque.');
+  await expect(zone(page).locator('[data-role="derniere-saisie"]')).toHaveCount(0);
+  await capturer(page, 'P10-sans-solde-clair');
+});
+
+for (const sombre of [false, true]) {
+  test(`T-PR6.10 le « – ⓘ » sur une case grise reste lisible (couleur héritée de la case) en thème ${sombre ? 'sombre' : 'clair'}`, async ({ page }) => {
+    await ouvrir(page, { lignes: LIGNES(), saisie: null, sombre });
+    await expect(calcule(page, 'solde-calcule').locator('[data-role="donnee-manquante"]')).toBeVisible();
+    const couleurs = await page.evaluate(() => {
+      const c = document.querySelector('td[data-role="solde-calcule"]');
+      return { cellule: getComputedStyle(c).color, tiret: getComputedStyle(c.querySelector('.valeur-manquante')).color, bouton: getComputedStyle(c.querySelector('.bouton-info')).color };
+    });
+    expect(couleurs.tiret).toBe(couleurs.cellule);
+    expect(couleurs.bouton).toBe(couleurs.cellule);
+    await capturer(page, `P10-sans-solde-${sombre ? 'sombre' : 'clair-ii'}`);
+  });
+}
+
+// ————— T-PR6.11 le graphique —————
+test('T-PR6.11 le graphique du dessin 7 : « Aujourd\'hui » + la semaine en cours + 4 semaines ; phrase rouge sur la première semaine sous zéro ; les noms et les montants sont sur le graphique', async ({ page }) => {
+  await ouvrir(page);
+  await graphiquePret(page);
+  await expect(zone(page).locator('[data-role="phrase-trou"]')).toHaveText('Semaine du 21/12 : il manquera 20 000 €.');
+  const puces = (await zone(page).locator('[data-role="semaines"] button').allInnerTexts()).map(n);
+  expect(puces).toEqual(['Aujourd’hui 100 000 €', 'Cette semaine 30 000 €', 'Sem. du 21/12 −20 000 €', 'Sem. du 28/12 57 000 €', 'Sem. du 04/01 42 000 €', 'Sem. du 11/01 42 000 €']);
+  const texte = n(await zone(page).locator('[data-role="graphique"]').getAttribute('aria-label'));
+  expect(texte).toBe('Ce qui restera sur le compte : Aujourd’hui 100 000 €, Cette semaine 30 000 €, Sem. du 21/12 moins 20 000 €, Sem. du 28/12 57 000 €, Sem. du 04/01 42 000 €, Sem. du 11/01 42 000 €.');
+  await capturerBloc(page, 'P11-graphique-clair');
+});
+
+test('T-PR6.11 une barre verte au-dessus de la ligne, une barre rouge en dessous : les couleurs du thème sont celles du dessin (vert ça passe, rouge il manquera)', async ({ page }) => {
+  await ouvrir(page);
+  await graphiquePret(page);
+  const sondes = await zone(page).locator('[data-role="graphique"]').evaluate(async (racine) => {
+    const canvas = racine.querySelector('canvas');
+    const boite = canvas.getBoundingClientRect();
+    const rapport = canvas.width / boite.width;
+    const c = canvas.getContext('2d', { willReadFrequently: true });
+    const s = getComputedStyle(document.documentElement);
+    const lire = (x, y) => [...c.getImageData(Math.round(x * rapport), Math.round(y * rapport), 1, 1).data.slice(0, 3)];
+    const colonne = (i) => 12 + (i + 0.5) * ((boite.width - 24) / 6);
+    // balaie la colonne de chaque barre de haut en bas : première couleur « de barre » rencontrée
+    const parmi = (i) => { const vus = new Set(); for (let y = 30; y < boite.height - 62; y += 2) vus.add(lire(colonne(i), y).join(',')); return [...vus]; };
+    const css = (nom) => { const e = document.createElement('i'); e.style.color = s.getPropertyValue(nom); document.body.append(e); const rvb = getComputedStyle(e).color.match(/\d+/g).slice(0, 3).join(','); e.remove(); return rvb; };
+    return { ok: css('--succes'), retard: css('--retard'), colonnes: [0, 1, 2, 3, 4, 5].map(parmi) };
+  });
+  const aVert = (i) => sondes.colonnes[i].includes(sondes.ok);
+  const aRouge = (i) => sondes.colonnes[i].includes(sondes.retard);
+  expect([0, 1, 3, 4, 5].map(aVert)).toEqual([true, true, true, true, true]);
+  expect([0, 1, 3, 4, 5].map(aRouge)).toEqual([false, false, false, false, false]);
+  expect(aRouge(2), 'la barre de la semaine du 21/12 est rouge').toBe(true);
+  expect(aVert(2), 'et pas verte').toBe(false);
+});
+
+// ————— T-PR6.12 les factures d'une semaine —————
+test('T-PR6.12 un clic sur une semaine (sous le graphique) montre ses factures ; un second clic les referme ; Fermer aussi', async ({ page }) => {
+  await ouvrir(page);
+  await graphiquePret(page);
+  await expect(zone(page).locator('[data-role="detail"]')).toHaveCount(0);
+  await zone(page).locator('[data-barre="semaine-0"]').click();
+  const detail = zone(page).locator('[data-role="detail"]');
+  await expect(detail.locator('h3')).toHaveText(/Factures de cette semaine .* \(2\)/);
+  await expect(detail.locator('[data-role="ligne-detail"]')).toHaveCount(2);
+  await expect(detail.locator('[data-role="ligne-detail"]').nth(0)).toContainText('Société B');
+  await expect(detail.locator('[data-role="ligne-detail"]').nth(0)).toContainText('en retard');
+  await expect(detail.locator('[data-role="ligne-detail"]').nth(0)).toContainText('-20 000,00');
+  await zone(page).locator('[data-barre="semaine-1"]').click();
+  await expect(detail.locator('h3')).toHaveText('Factures de la semaine du 21/12 (1)');
+  await expect(detail.locator('[data-role="ligne-detail"]')).toHaveCount(1);
+  await zone(page).locator('[data-barre="semaine-2"]').click();
+  await expect(detail.locator('[data-role="ligne-detail"]').first()).toContainText('+77 000,00');
+  await capturerBloc(page, 'P12-factures-de-la-semaine-clair');
+  await zone(page).locator('[data-barre="semaine-2"]').click();
+  await expect(detail).toHaveCount(0);
+  await zone(page).locator('[data-barre="semaine-1"]').click();
+  await detail.locator('[data-role="fermer-detail"]').click();
+  await expect(detail).toHaveCount(0);
+});
+
+test('T-PR6.12 un clic sur le NOM d\'une semaine dans le graphique ouvre ses factures (le graphique est cliquable)', async ({ page }) => {
+  await ouvrir(page);
+  await graphiquePret(page);
+  await zone(page).locator('[data-role="graphique"]').scrollIntoViewIfNeeded();
+  const boite = await zone(page).locator('[data-role="graphique"]').boundingBox();
+  const x = boite.x + 12 + (2 + 0.5) * ((boite.width - 24) / 6);   // la 3e colonne : la semaine du 21/12
+  await page.mouse.click(x, boite.y + boite.height - 22);
+  await expect(zone(page).locator('[data-role="detail"] h3')).toHaveText('Factures de la semaine du 21/12 (1)');
+  await expect(zone(page).locator('[data-barre="semaine-1"]')).toHaveAttribute('aria-pressed', 'true');
+});
+
+test('T-PR6.12 un clic sur une facture ouvre « Modifier une facture » sur cette facture (pour la décaler)', async ({ page }) => {
+  await ouvrir(page);
+  await graphiquePret(page);
+  await zone(page).locator('[data-barre="semaine-1"]').click();
+  await zone(page).locator('[data-role="ligne-detail"]').first().click();
+  await expect(page.locator('.dialogue-tresorerie')).toBeVisible();
+  await expect(page.locator('.dialogue-tresorerie')).toContainText('Société D');
+});
+
+// ————— T-PR6.13 les lignes d'un montant calculé —————
+test('T-PR6.13 un clic sur un montant calculé montre ses lignes : payé depuis la saisie, reçu depuis la saisie, à payer, à recevoir', async ({ page }) => {
+  await ouvrir(page, { lignes: JEU_4(), saisie: SAISIE(10000) });
+  const detail = zone(page).locator('[data-role="detail"]');
+  for (const [role, titre, nom] of [['paye', 'Payé depuis cette saisie (1)', 'Société A'], ['recu', 'Reçu depuis cette saisie (1)', 'Société E'], ['a-payer', 'Encore à payer d’ici la fin du mois (1)', 'Société B'], ['a-recevoir', 'Encore à recevoir d’ici la fin du mois (1)', 'Société F']]) {
+    await zone(page).locator(`[data-role="voir-${role}"]`).click();
+    await expect(detail.locator('h3'), role).toHaveText(titre);
+    await expect(detail.locator('[data-role="ligne-detail"]'), role).toContainText(nom);
+  }
+  await expect(detail.locator('[data-role="ligne-detail"]')).toContainText('+100,00');
+  await capturer(page, 'P13-lignes-d-un-montant-clair');
+  await expect(zone(page).locator('[data-role="voir-solde-calcule"]')).toHaveCount(0);
+});
+
+// ————— T-PR6.14 cohérence avec le tableau —————
+test('T-PR6.14 les chiffres de la Prévision sont ceux du tableau : « Encore à payer » = À payer de l\'onglet du mois (lignes sans date comprises) ; les lignes d\'un chiffre s\'additionnent à ce chiffre', async ({ page }) => {
+  const lignes = [...LIGNES(), ligne({ nom: 'Société L', numero: 'F-90', montant_signe: -5000, date_echeance: null, date_saisie: null })];
+  await ouvrir(page, { lignes, saisie: SAISIE(), onglet: false });
+  const euros = (t) => Number(n(t).replace(/[^\d,-]/g, '').replace(',', '.'));
+  const totalOnglet = euros(await page.locator('[data-role="total-a-payer"] strong').textContent());
+  const recevoirOnglet = euros(await page.locator('[data-role="total-a-recevoir"] strong').textContent());
+  const sansDate = euros(await page.locator('[data-bouton="sans_date"] .tresorerie-filtre-total').textContent());
+  expect(sansDate, 'le bouton « Sans date » compte la ligne sans date').toBe(50);
+  await page.locator('[data-role="onglet-prevision"]').click();
+  const aPayer = Math.abs(euros(await calcule(page, 'a-payer').textContent()));
+  expect(aPayer, 'à payer d\'ici la fin du mois = À payer de l\'onglet du mois (qui contient déjà les lignes sans date)').toBeCloseTo(totalOnglet, 2);
+  expect(aPayer).toBeGreaterThan(sansDate);
+  await expect(calcule(page, 'sans-date')).toContainText('dont 1 ligne sans date, comptée à payer');
+  await zone(page).locator('[data-role="voir-a-payer"]').click();
+  const montants = await zone(page).locator('[data-role="ligne-detail"] .tresorerie-detail-montant').allTextContents();
+  expect(montants.length).toBeGreaterThan(1);
+  expect(Math.abs(montants.reduce((t, m) => t + euros(m), 0)), 'les lignes du détail s\'additionnent au chiffre').toBeCloseTo(aPayer, 2);
+  const aRecevoir = euros(await calcule(page, 'a-recevoir').textContent());
+  expect(aRecevoir, 'à recevoir d\'ici la fin du mois = À recevoir de l\'onglet du mois').toBeCloseTo(recevoirOnglet, 2);
+});
+
+// ————— T-PR6.15 erreurs de lecture —————
+test('T-PR6.15 la prévision ne se lit pas : message et « Réessayer », le tableau et les autres onglets restent utilisables', ATTENDUES, async ({ page }) => {
+  await ouvrir(page, { refusPrevision: { statut: 503, code: 'base_injoignable', message: 'La base a un souci, réessaie dans un instant.' } });
+  await expect(zone(page).locator('[data-etat="erreur"]')).toContainText('La base a un souci, réessaie dans un instant.');
+  await expect(zone(page).locator('[data-action="reessayer"]')).toBeVisible();
+  await expect(page.locator('.tresorerie-onglet[data-mois]').first()).toBeVisible();
+  await capturer(page, 'P15-erreur-de-lecture-clair');
+  await page.locator('.tresorerie-onglet.courant').click();
+  await expect(page.locator('table.tableau-tresorerie')).toBeVisible();
+});
+
+test('T-PR6.15 un compte non autorisé (403) : sa phrase, sans bouton « Réessayer »', ATTENDUES, async ({ page }) => {
+  await ouvrir(page, { refusPrevision: { statut: 403, code: 'tresorerie_droit_refuse', message: 'x' } });
+  await expect(zone(page).locator('[data-etat="erreur"]')).toContainText('Cet écran est réservé aux personnes autorisées.');
+  await expect(zone(page).locator('[data-action="reessayer"]')).toHaveCount(0);
+});
+
+test('T-PR6.15 un jeton périmé (401 sans code à nous) : l\'écran d\'accès « Revérifier », pas « Réessaie dans un instant » en boucle', ATTENDUES, async ({ page }) => {
+  await ouvrir(page, { refusPrevision: { statut: 401, code: 'acces_refuse', message: 'x' } });
+  await expect(zone(page).locator('[data-role="tresorerie-acces"]')).toBeVisible();
+  await expect(zone(page).getByRole('button', { name: 'Revérifier' })).toBeVisible();
+});
+
+test('T-PR6.15 la trésorerie n\'est pas installée : phrase claire', ATTENDUES, async ({ page }) => {
+  await ouvrir(page, { refusPrevision: { statut: 503, code: 'non_installe', message: 'x' } });
+  await expect(zone(page).locator('[data-etat="erreur"]')).toContainText('n’est pas encore installée');
+});
+
+// ————— T-PR6.16 chargement —————
+test('T-PR6.16 pendant la lecture : « Chargement de la prévision… » ; puis la prévision', async ({ page }) => {
+  await ouvrir(page, { previsionEnAttente: true });
+  await expect(zone(page).locator('[data-etat="chargement"]')).toContainText('Chargement de la prévision…');
+  await page.evaluate(() => window.__libererPrevision());
+  await expect(zone(page).locator('[data-role="bloc-saisie"]')).toBeVisible();
+});
+
+test('T-PR6.16 la réponse tardive d\'un écran quitté est ignorée : on change d\'onglet pendant la lecture, rien ne s\'affiche ni ne casse', async ({ page }) => {
+  await ouvrir(page, { previsionEnAttente: true });
+  await page.locator('.tresorerie-onglet.courant').click();
+  await expect(page.locator('table.tableau-tresorerie')).toBeVisible();
+  await page.evaluate(() => window.__libererPrevision());
+  await expect(zone(page)).toHaveCount(0);
+  await expect(page.locator('table.tableau-tresorerie')).toBeVisible();
+});
+
+// ————— T-PR6.17 on y revient —————
+test('T-PR6.17 on va aux Sociétés puis on revient : l\'onglet PRÉVISION est toujours ouvert et la prévision est relue', async ({ page }) => {
+  await ouvrir(page);
+  await graphiquePret(page);
+  const avant = await page.evaluate(() => window.__lecturesPrevision);
+  expect(avant).toBe(1);
+  await page.locator('[data-role="lien-societes"]').click();
+  await expect(page.locator('[data-ecran="societes"]')).toBeVisible();
+  await page.locator('[data-role="retour"]').click();
+  await expect(zone(page).locator('[data-role="bloc-calcul"]')).toBeVisible();
+  await expect(page.locator('[data-role="onglet-prevision"]')).toHaveAttribute('aria-selected', 'true');
+  await graphiquePret(page);
+  expect(await page.evaluate(() => window.__lecturesPrevision)).toBe(2);
+});
+
+// ————— T-PR6.18 thèmes —————
+test('T-PR6.18 la prévision se lit en thème sombre (cases, graphique, phrase rouge, détail)', async ({ page }) => {
+  await ouvrir(page, { sombre: true });
+  await graphiquePret(page);
+  await zone(page).locator('[data-barre="semaine-1"]').click();
+  await expect(zone(page).locator('[data-role="detail"]')).toBeVisible();
+  await capturerBloc(page, 'P18-prevision-sombre');
+  const contraste = await page.evaluate(() => {
+    const c = document.createElement('canvas').getContext('2d', { willReadFrequently: true });
+    const rvba = (css) => { c.clearRect(0, 0, 1, 1); c.fillStyle = '#000'; c.fillStyle = css; c.fillRect(0, 0, 1, 1); const d = c.getImageData(0, 0, 1, 1).data; return [d[0], d[1], d[2], d[3] / 255]; };
+    const lum = ([r, g, b]) => { const f = (v) => { const x = v / 255; return x <= 0.03928 ? x / 12.92 : ((x + 0.055) / 1.055) ** 2.4; }; return 0.2126 * f(r) + 0.7152 * f(g) + 0.0722 * f(b); };
+    const mesure = (sel) => {
+      const el = document.querySelector(sel);
+      let fond = [0, 0, 0];
+      const pile = []; for (let x = el; x; x = x.parentElement) pile.push(x);
+      for (const x of pile.reverse()) { const [r, g, b, a] = rvba(getComputedStyle(x).backgroundColor); if (a > 0) fond = fond.map((v, i) => Math.round([r, g, b][i] * a + v * (1 - a))); }
+      const [hi, lo] = [lum(rvba(getComputedStyle(el).color)), lum(fond)].sort((a, b) => b - a);
+      return (hi + 0.05) / (lo + 0.05);
+    };
+    return Object.fromEntries(['[data-role="solde-calcule"]', '[data-role="phrase-trou"]', '.tresorerie-prevision-nature-ecrire', '.tresorerie-detail-nom', '[data-role="saisie-solde"]'].map((s) => [s, mesure(s)]));
+  });
+  for (const [selecteur, valeur] of Object.entries(contraste)) expect(valeur, `contraste de ${selecteur}`).toBeGreaterThan(4.5);
+});
+
+test('T-PR6.18 la prévision se lit aussi en thème clair (contrastes)', async ({ page }) => {
+  await ouvrir(page);
+  await graphiquePret(page);
+  const contraste = await page.evaluate(() => {
+    const c = document.createElement('canvas').getContext('2d', { willReadFrequently: true });
+    const rvba = (css) => { c.clearRect(0, 0, 1, 1); c.fillStyle = '#000'; c.fillStyle = css; c.fillRect(0, 0, 1, 1); const d = c.getImageData(0, 0, 1, 1).data; return [d[0], d[1], d[2], d[3] / 255]; };
+    const lum = ([r, g, b]) => { const f = (v) => { const x = v / 255; return x <= 0.03928 ? x / 12.92 : ((x + 0.055) / 1.055) ** 2.4; }; return 0.2126 * f(r) + 0.7152 * f(g) + 0.0722 * f(b); };
+    const mesure = (sel) => {
+      const el = document.querySelector(sel);
+      let fond = [255, 255, 255];
+      const pile = []; for (let x = el; x; x = x.parentElement) pile.push(x);
+      for (const x of pile.reverse()) { const [r, g, b, a] = rvba(getComputedStyle(x).backgroundColor); if (a > 0) fond = fond.map((v, i) => Math.round([r, g, b][i] * a + v * (1 - a))); }
+      const [hi, lo] = [lum(rvba(getComputedStyle(el).color)), lum(fond)].sort((a, b) => b - a);
+      return (hi + 0.05) / (lo + 0.05);
+    };
+    return Object.fromEntries(['[data-role="solde-calcule"]', '[data-role="phrase-trou"]', '.tresorerie-prevision-nature-ecrire', '[data-role="saisie-solde"]'].map((s) => [s, mesure(s)]));
+  });
+  for (const [selecteur, valeur] of Object.entries(contraste)) expect(valeur, `contraste de ${selecteur}`).toBeGreaterThan(4.5);
+  await capturer(page, 'P18-prevision-clair');
+});
+
+// ————— T-PR6.19 mise en page —————
+test('T-PR6.19 largeur 1280 : rien ne déborde de la page, le tableau des chiffres et la ligne de saisie restent dans leur cadre, l\'en-tête collant du tableau ne recouvre rien', async ({ page }) => {
+  await ouvrir(page);
+  await graphiquePret(page);
+  const sortie = await page.evaluate(() => {
+    const cadre = document.querySelector('[data-role="bloc-saisie"]').getBoundingClientRect();
+    const horsCadre = [...document.querySelectorAll('[data-role="bloc-saisie"] > * , [data-role="bloc-saisie"] .tresorerie-saisie-ligne > *')].filter((e) => e.getBoundingClientRect().right > cadre.right + 1).length;
+    return { page: document.documentElement.scrollWidth - document.documentElement.clientWidth, horsCadre };
+  });
+  expect(sortie.page).toBeLessThanOrEqual(0);
+  expect(sortie.horsCadre).toBe(0);
+});
+
+test('T-PR6.19 les noms ne sont jamais écrits avec un prénom : aucun prénom, aucun « CRM » dans la zone', async ({ page }) => {
+  await ouvrir(page);
+  await graphiquePret(page);
+  await zone(page).locator('[data-barre="semaine-1"]').click();
+  const texte = await zone(page).innerText();
+  expect(texte).not.toMatch(/Chevalier|Jérôme|Jerome|Charles|\bCRM\b/i);
+});

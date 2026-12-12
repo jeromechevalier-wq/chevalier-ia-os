@@ -698,8 +698,10 @@ export const PRECHARGEMENT = {
   ], ecrans: [
     'js/modules/achatscommun/etat.js',
     'js/modules/achatscommun/fenetre-action.js',
+    'js/modules/achatscommun/graphique.js',
     'js/modules/tresorerie/acces.js',
     'js/modules/tresorerie/donnees.js',
+    'js/modules/tresorerie/ecran-prevision.js',
     'js/modules/tresorerie/ecran-repetitions.js',
     'js/modules/tresorerie/ecran-societes.js',
     'js/modules/tresorerie/ecran-tableau.js',
@@ -707,6 +709,7 @@ export const PRECHARGEMENT = {
     'js/modules/tresorerie/fenetres-societes.js',
     'js/modules/tresorerie/fenetres.js',
     'js/modules/tresorerie/logique-fenetres.js',
+    'js/modules/tresorerie/logique-prevision.js',
     'js/modules/tresorerie/logique-societes.js',
     'js/modules/tresorerie/logique.js',
   ] },

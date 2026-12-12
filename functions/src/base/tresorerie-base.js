@@ -12,15 +12,17 @@ import { ErreurConnexionBase } from './cloudsql.js';
 import { emailDans } from '../securite/reglages-maison.js';
 import { construireTableau, MoisHorsPlage, moisValide, VUES } from './tresorerie-onglets.js';
 import { ECRITURES, DemandeInvalide, uuid, uuidOuNull, texteOuNull as texteBorneOuNull } from './tresorerie-ecritures.js';
+import { construirePrevision, SQL_PREVISION, SQL_PREVISION_SEMAINES, SQL_PREVISION_LIGNES, LIGNES_PREVISION_MAX } from './tresorerie-prevision.js';
 
 export const PREFIXE_TRESORERIE = 'tresorerie_';
 // La liste fermée, écrite nom par nom (un test la compare aux lectures et aux écritures).
-export const ACTIONS_LECTURE_TRESORERIE = Object.freeze(['tresorerie_lire_tableau', 'tresorerie_lire_fenetre', 'tresorerie_lire_historique', 'tresorerie_lire_retirees', 'tresorerie_chercher_doublon', 'tresorerie_lire_societes', 'tresorerie_lire_repetitions']);
+export const ACTIONS_LECTURE_TRESORERIE = Object.freeze(['tresorerie_lire_tableau', 'tresorerie_lire_fenetre', 'tresorerie_lire_historique', 'tresorerie_lire_retirees', 'tresorerie_chercher_doublon', 'tresorerie_lire_societes', 'tresorerie_lire_repetitions', 'tresorerie_lire_prevision']);
 export const ACTIONS_TRESORERIE = Object.freeze([
-  'tresorerie_lire_tableau', 'tresorerie_lire_fenetre', 'tresorerie_lire_historique', 'tresorerie_lire_retirees', 'tresorerie_chercher_doublon', 'tresorerie_lire_societes', 'tresorerie_lire_repetitions',
+  'tresorerie_lire_tableau', 'tresorerie_lire_fenetre', 'tresorerie_lire_historique', 'tresorerie_lire_retirees', 'tresorerie_chercher_doublon', 'tresorerie_lire_societes', 'tresorerie_lire_repetitions', 'tresorerie_lire_prevision',
   'tresorerie_regler', 'tresorerie_remettre_a_payer', 'tresorerie_changer_date', 'tresorerie_decouper', 'tresorerie_redecouper_reste', 'tresorerie_marquer_urgent', 'tresorerie_corriger_ligne',
   'tresorerie_delegation', 'tresorerie_delegation_payee', 'tresorerie_retirer_ligne', 'tresorerie_remettre_ligne', 'tresorerie_defaire', 'tresorerie_ajouter_ligne',
   'tresorerie_creer_societe', 'tresorerie_modifier_societe', 'tresorerie_fusionner_societes', 'tresorerie_creer_repetition', 'tresorerie_modifier_repetition', 'tresorerie_arreter_repetition',
+  'tresorerie_saisir_solde',
 ]);
 export const VOIES_TRESORERIE = Object.freeze(['navigateur']);
 export const LIGNES_MAX = 20_000;
@@ -226,6 +228,23 @@ const LECTURES = Object.freeze({
           moyen: texteOuNull(r.moyen), avoir: r.avoir === true, prochaine_le: texteOuNull(r.prochaine_le), arretee: r.arretee === true, montant_prochain: r.montant_prochain === null ? null : enCentimes(r.montant_prochain),
           nb_lignes: Number(r.nb_lignes) || 0, prochaine_ligne: texteOuNull(r.prochaine_ligne) })),
       };
+    },
+  },
+  // La Prévision (PR 6) : le solde saisi, le solde calculé, ce qui reste à payer et à recevoir, le cumul par semaine. Les calculs sont dans les vues de la base (tresorerie-prevision.js).
+  tresorerie_lire_prevision: {
+    cles: [],
+    valider: () => ({}),
+    async lire(cx) {
+      const aujourdhui = (await cx.interroger(SQL_AUJOURDHUI)).rows[0]?.aujourdhui;
+      const resume = (await cx.interroger(SQL_PREVISION)).rows[0] ?? null;
+      const semaines = (await cx.interroger(SQL_PREVISION_SEMAINES)).rows;
+      const lignes = (await cx.interroger(SQL_PREVISION_LIGNES)).rows;
+      return { aujourdhui, resume, semaines, lignes };
+    },
+    construire(lu) {
+      if (typeof lu.aujourdhui !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(lu.aujourdhui)) throw refus(500, 'erreur_base');
+      if (lu.lignes.length > LIGNES_PREVISION_MAX) throw refus(500, 'trop_de_lignes');   // jamais une coupe silencieuse
+      try { return construirePrevision(lu, enCentimes); } catch { throw refus(500, 'erreur_base'); }
     },
   },
   tresorerie_lire_tableau: {

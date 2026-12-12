@@ -85,6 +85,7 @@ const SQL = Object.freeze({
   modifierSociete: 'select public.tresorerie_modifier_societe($1::uuid, $2::jsonb) as r',
   societeDeFiche: 'select famille, salaires from public.tresorerie_societes where id = $1::uuid and archive_le is null',
   ajouterLigne: 'select public.tresorerie_ajouter_ligne($1::uuid, $2::text, $3::date, $4::numeric, $5::boolean, $6::date, $7::text, $8::boolean) as r',
+  saisirSolde: 'select public.tresorerie_saisir_solde($1::numeric, $2::date) as r',
   creerRepetition: 'select public.tresorerie_creer_repetition($1::uuid, $2::text, $3::integer, $4::numeric, $5::text, $6::boolean) as r',
 });
 
@@ -180,6 +181,12 @@ export const ECRITURES = Object.freeze({
     cles: ['ligne_id', 'parts'],
     valider: (d) => ({ id: uuid(d.ligne_id), parts: parts(d.parts) }),
     executer: (cx, p) => appeler(cx, SQL.redecouper, [p.id, JSON.stringify(p.parts.map((x) => ({ date: x.date, montant: nombreDeCentimes(x.montant) })))]),
+  },
+  // Le solde lu à la banque (PR 6) : AJOUT SEUL (une ligne de plus à chaque saisie, les anciennes restent). Montant en centimes entiers, négatif permis (compte à découvert).
+  tresorerie_saisir_solde: {
+    cles: ['montant', 'date'],
+    valider: (d) => ({ montant: (Number.isSafeInteger(d.montant) && Math.abs(d.montant) <= CENTIMES_MAX ? d.montant : non()), date: date(d.date) }),
+    executer: (cx, p) => appeler(cx, SQL.saisirSolde, [centimesEnTexte(p.montant), p.date]),
   },
   tresorerie_marquer_urgent: {
     cles: ['ligne_id', 'urgent'],
