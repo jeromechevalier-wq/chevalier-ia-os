@@ -1,9 +1,9 @@
 // Écran « Prévisionnel » (PR 8) : la fenêtre « Documents d'octobre 2026 (15) » (dessin B8) et la confirmation « Retirer … ? » (dessin B9).
 // Tout ce qui est écrit passe par les actions de la porte (retirer, garder celui-ci) ; la fenêtre ne calcule rien : elle dessine ce que le serveur rend (état de chaque document, doublons, mois réel d'une balance).
 // Le nom d'un fichier du client n'est JAMAIS posé comme du HTML : seulement comme du texte (h() pose des nœuds de texte).
-import { h, icone, dialogue, toast } from '../../os/ui.js';
+import { h, icone, dialogue, toast, confirmer } from '../../os/ui.js';
 import {
-  TEXTES, attendus, casesDuDocument, classerDocuments, deMois, etatLecture, genreDe, jourMois, messageGeste, montantEuros, nomMois, phraseRetrait,
+  TEXTES, attendus, casesDuDocument, classerDocuments, deMois, etatLecture, genreDe, jourMois, messageGeste, montantEuros, nomMois, phraseRetrait, titreMois, titreMoisValide,
 } from './logique.js';
 
 const NB_VISIBLES = 6;
@@ -17,6 +17,16 @@ export async function confirmerRetrait(doc, rep) {
     boutons: [{ libelle: 'Annuler', valeur: false }, { libelle: TEXTES.retirer, valeur: true, style: 'principal' }],
   });
   return r === true;
+}
+
+/** Appelle un geste du serveur ; s'il répond « mois validé » (confirmation_requise), nomme le ou les mois et ne renvoie avec `confirme` qu'après un « Modifier quand même ». Rend la réponse, ou null si la personne renonce. */
+export async function avecConfirmationMoisValide(annee, appel) {
+  const r = await appel(false);
+  if (r?.confirmation_requise !== true) return r;
+  const mois = r.mois ?? [];
+  const titre = mois.length === 1 ? titreMoisValide(annee, mois[0]) : `${mois.map((m) => titreMois(annee, m)).join(' et ')} sont déjà validés`;
+  if (!(await confirmer(titre, TEXTES.documentMoisValide, { libelleOk: TEXTES.modifierQuandMeme }))) return null;
+  return appel(true);
 }
 
 /** « 2 400 € de charges · 7 900 € de produits » (une balance en doublon) ; vide pour un PDF (sa lecture arrive plus tard). */
@@ -51,11 +61,22 @@ export function ouvrirDocuments({ rep: initiale, relire, donnees, ouvrirDocument
     if (!(await confirmerRetrait(d, rep))) return;
     if (!(await assurerOuvert())) return;
     rep = await relire();
-    await faire(() => donnees.retirerDocument({ documentId: d.id }));
+    await faire(() => avecConfirmationMoisValide(rep.annee, (confirme) => donnees.retirerDocument({ documentId: d.id, confirme })));
   }
   const croix = (d) => h('button', { type: 'button', class: 'bouton-icone', title: TEXTES.retirerCroix, 'aria-label': `${TEXTES.retirerCroix} : ${d.nom}`, disabled: occupe, dataset: { action: 'retirer-document', document: d.id }, onclick: () => retirer(d) }, icone('x', { taille: 16 }));
   const nomDocument = (d) => h('button', { type: 'button', class: 'previsionnel-document-nom', title: `Voir ${d.nom}`, dataset: { action: 'ouvrir-document', document: d.id }, onclick: () => { ouvrirDocument(d); fermerFenetre(); } }, icone('file-text', { taille: 16 }), h('span', {}, d.nom));
   const rangee = (d, ...milieu) => h('div', { class: 'previsionnel-document', dataset: { document: d.id, etat: d.etat, genre: d.genre } }, nomDocument(d), h('span', { class: 'previsionnel-document-droite' }, ...milieu, croix(d)));
+
+  // Le mois réel d'une balance « autre mois » se lit à la demande (jamais à chaque lecture de l'état) ; en attendant, « d'un autre mois ».
+  const moisReels = new Map();
+  const demandes = new Set();
+  function chargerMoisReels(docs) {
+    for (const d of docs) {
+      if (d.etat !== 'autre_mois' || d.format !== 'xlsx' || moisReels.has(d.id) || demandes.has(d.id)) continue;
+      demandes.add(d.id);
+      Promise.resolve(donnees.lireMoisDocument({ documentId: d.id })).then((r) => { if (r?.mois_reel?.mois) { moisReels.set(d.id, r.mois_reel.mois); dessiner(); } }, () => {});
+    }
+  }
 
   function dessiner() {
     const { utilises, doublons, autresMois } = classerDocuments(rep);
@@ -69,14 +90,15 @@ export function ouvrirDocuments({ rep: initiale, relire, donnees, ouvrirDocument
         ...g.documents.map((d) => h('div', { class: 'previsionnel-document', dataset: { document: d.id, etat: d.etat } },
           nomDocument(d), h('span', { class: 'aide previsionnel-document-detail' }, `reçu le ${jourMois(d.depose_le)}${resumeDoublon(d)}`),
           h('span', { class: 'previsionnel-document-droite' },
-            h('button', { type: 'button', class: 'bouton bouton-petit bouton-secondaire', disabled: occupe, dataset: { action: 'garder-celui-ci', document: d.id }, onclick: async () => { if (!(await assurerOuvert())) return; rep = await relire(); await faire(() => donnees.choisirDoublon({ documentId: d.id })); } }, TEXTES.garderCelui),
+            h('button', { type: 'button', class: 'bouton bouton-petit bouton-secondaire', disabled: occupe, dataset: { action: 'garder-celui-ci', document: d.id }, onclick: async () => { if (!(await assurerOuvert())) return; rep = await relire(); await faire(() => avecConfirmationMoisValide(rep.annee, (confirme) => donnees.choisirDoublon({ documentId: d.id, confirme }))); } }, TEXTES.garderCelui),
             croix(d))))));
     }
     if (autresMois.length) {
       blocs.push(h('section', { class: 'previsionnel-document-cadre', dataset: { role: 'autre-mois' } },
         ...autresMois.map((d) => [
-          h('p', { class: 'previsionnel-document-alerte' }, icone('triangle-alert', { taille: 14 }), ` Mauvais mois : ce document est ${d.mois_reel ? `de ${nomMois(d.mois_reel.mois)}` : 'd’un autre mois'}. Il n’est pas utilisé.`),
+          h('p', { class: 'previsionnel-document-alerte' }, icone('triangle-alert', { taille: 14 }), d.etat === 'ecarte_doublon' ? ` ${TEXTES.dejaDeposeAilleurs}` : ` Mauvais mois : ce document est ${moisReels.get(d.id) ? `de ${nomMois(moisReels.get(d.id))}` : 'd’un autre mois'}. Il n’est pas utilisé.`),
           rangee(d, h('span', { class: 'aide' }, TEXTES.pasUtilise))]).flat()));
+      chargerMoisReels(autresMois);
     }
     const visibles = utilises.slice(0, NB_VISIBLES), reste = utilises.slice(NB_VISIBLES);
     if (utilises.length) {

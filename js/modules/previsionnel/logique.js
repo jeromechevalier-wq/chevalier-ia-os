@@ -19,6 +19,7 @@ export const ACTIONS = Object.freeze({
   choisirDoublon: 'previsionnel_choisir_doublon',
   lireDocument: 'previsionnel_lire_document',
   lireOrigineCase: 'previsionnel_lire_origine_case',
+  lireMoisDocument: 'previsionnel_lire_mois_document',
   repondreQuestion: 'previsionnel_repondre_question',
 });
 
@@ -117,6 +118,8 @@ export const TEXTES = Object.freeze({
   consigneDepot: 'Choisis le fichier Excel (.xlsx), 10 Mo au plus. Il est déposé tel qu’il est : ses couleurs et ses formules sont gardées.',
   aucunChoisi: 'Aucun fichier choisi.',
   dejaDepose: 'Ce fichier est déjà là : rien n’a changé.',
+  dejaDeposeAilleurs: 'Déjà déposé pour un autre mois : pas utilisé.',
+  documentMoisValide: 'Ce geste change des chiffres d’un mois déjà validé. Le mois reste validé : il sera marqué « modifié après validation ».',
   fichierAncien: 'Ce fichier semble ancien',
   continuer: 'Continuer quand même',
   casesNonEcrites: 'Certaines cases n’ont pas pu être écrites dans le fichier.',
@@ -339,7 +342,19 @@ export function classerDocuments(rep) {
   }
   const ordre = (d) => (d.genre === 'balance' ? 0 : 1);
   const utilises = tous.filter((d) => d.etat === 'actif' && !d.doublon).map((d, i) => ({ d, i })).sort((a, b) => ordre(a.d) - ordre(b.d) || a.d.mois - b.d.mois || a.i - b.i).map((x) => x.d);
-  return { utilises, doublons, autresMois: tous.filter((d) => d.etat === 'autre_mois') };
+  // Un fichier « écarté » sans jumeau dans ce mois (le jumeau est dans un autre mois) n'est pas un doublon à trancher : il va avec les documents d'un autre mois, avec sa croix.
+  return { utilises, doublons, autresMois: tous.filter((d) => d.etat === 'autre_mois' || (d.etat === 'ecarte_doublon' && !d.doublon)) };
+}
+/** Ce que le serveur a fait d'un document envoyé, en une phrase (ou rien si tout va bien) : déjà là, doublon, rangé sur un autre mois, non calculé (avec son motif). `r` : la réponse de `previsionnel_deposer_document`. */
+export function noteEnvoi(nom, r) {
+  if (!r) return null;
+  const av = r.avertissements ?? [];
+  if (av.includes('doublon_ecarte')) return `${nom} : ${TEXTES.dejaDepose}`;
+  if (r.etat === 'ecarte_doublon') return `${nom} : doublon d’un document du même mois, à trancher dans « Documents ».`;
+  if (r.etat === 'autre_mois') return `${nom} : ${r.mois_reel ? `c’est la balance de ${nomMois(r.mois_reel.mois)}` : 'c’est un document d’un autre mois'}. Il est gardé, pas utilisé.`;
+  if (r.lecture === 'sans_calcul') return `${nom} : non calculée${r.motif ? ` (${r.motif})` : ''}.`;
+  if (r.mois_range) return `${nom} : rangée sur ${nomMois(r.mois_range)}.`;
+  return null;
 }
 /** Tous les documents qu'on peut feuilleter dans le panneau : ceux qui sont utilisés, dans l'ordre de la fenêtre. */
 export const documentsNavigables = (rep) => classerDocuments(rep).utilises;

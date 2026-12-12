@@ -4,7 +4,8 @@
 import { h, icone } from '../../os/ui.js';
 import { fenetreAction } from '../achatscommun/fenetre-action.js';
 import { enBase64 } from './depot.js';
-import { TEXTES, TAILLE_MAX_OCTETS, attendus, demandeDeRole, devinerRole, libelleRole, messageErreurFenetre, rolesDuMois, tailleLisibleMo } from './logique.js';
+import { avecConfirmationMoisValide } from './documents.js';
+import { TEXTES, TAILLE_MAX_OCTETS, attendus, demandeDeRole, devinerRole, libelleRole, messageErreurFenetre, noteEnvoi, rolesDuMois, tailleLisibleMo } from './logique.js';
 
 /** « 0,2 Mo » ; « moins de 0,1 Mo » pour un petit fichier (jamais « 0 Mo »). */
 const taille = (octets) => (octets < 52429 ? 'moins de 0,1 Mo' : tailleLisibleMo(octets));
@@ -17,13 +18,15 @@ export function verifierDocument(f) {
   return null;
 }
 
-/** Ouvre la fenêtre. Rend { envoyes: vrai si au moins un document est parti, ancien: la réponse du serveur si le fichier du prévisionnel semble ancien (l'écran pose la question, comme avant) }. `rep` : l'état du mois (la liste « À ajouter / Déjà là » en vient). */
+/** Ouvre la fenêtre. Rend { envoyes: vrai si au moins un document est parti, ancien: la réponse du serveur si le fichier du prévisionnel semble ancien (l'écran pose la question, comme avant) }. `rep` : l'état du mois (la liste « À ajouter / Déjà là » en vient). `notes` : ce que le serveur a fait de chaque document (déjà là, doublon, autre mois, non calculé), à dire après l'envoi. */
 export async function ouvrirAjoutDocuments({ rep, donnees }) {
   const mois = rep.mois;
   const fichiers = [];   // { id, fichier, role, probleme }
   let numero = 0;
   let envoyes = 0;
   let ancien = null;
+  const notes = [];
+  let derniereBalance = 0;   // rang (1, 2…) de la dernière note de balance : « non calculée » ne se dit que pour elle (une balance de plus peut compléter la précédente)
   let majBoutonRef = () => {};
   const liste = h('ul', { class: 'previsionnel-ajout-fichiers', dataset: { role: 'fichiers-choisis' } });
   const attendu = h('ul', { class: 'previsionnel-ajout-attendus', dataset: { role: 'attendus' } });
@@ -57,7 +60,9 @@ export async function ouvrirAjoutDocuments({ rep, donnees }) {
     messageErreur: messageErreurFenetre,
     executer: async () => {
       // Les documents d'abord, le fichier du prévisionnel en dernier : s'il semble ancien, rien d'autre n'est perdu et l'écran pose la question.
-      for (const x of [...fichiers].sort((a, b) => (a.role === 'fichier') - (b.role === 'fichier'))) {
+      // Les balances par mois croissant (celle du mois d'avant d'abord : la suivante se calcule alors tout de suite), les bulletins, puis le fichier du prévisionnel.
+      const rang = (x) => (x.role === 'fichier' ? 2 : x.role === 'bulletin' ? 1 : 0);
+      for (const x of [...fichiers].sort((a, b) => rang(a) - rang(b) || (rang(a) === 0 ? (demandeDeRole(a.role, mois).mois - demandeDeRole(b.role, mois).mois) : 0))) {
         const nom = x.fichier.name;
         const contenu = await enBase64(x.fichier);
         try {
@@ -66,7 +71,11 @@ export async function ouvrirAjoutDocuments({ rep, donnees }) {
             if (rep2?.ancien_fichier === true) { ancien = { nom, contenu, mois: rep2.mois ?? [] }; fichiers.splice(fichiers.indexOf(x), 1); continue; }
           } else {
             const d = demandeDeRole(x.role, mois);
-            await donnees.deposerDocument({ genre: d.genre, nom, contenu, annee: rep.annee, mois: d.mois });
+            const rd = await avecConfirmationMoisValide(rep.annee, (confirme) => donnees.deposerDocument({ genre: d.genre, nom, contenu, annee: rep.annee, mois: d.mois, confirme }));
+            if (rd === null) throw new Error('envoi annulé : le mois validé n’a pas été modifié');
+            const note = noteEnvoi(nom, rd);
+            if (note) notes.push({ note, sansCalcul: rd?.lecture === 'sans_calcul', balance: d.genre === 'balance' });
+            if (d.genre === 'balance') derniereBalance = note ? notes.length : notes.length + 1;
           }
         } catch (e) {
           dessiner();
@@ -79,5 +88,5 @@ export async function ouvrirAjoutDocuments({ rep, donnees }) {
       return envoyes;
     },
   });
-  return { envoyes: !!r?.ok || envoyes > 0, ancien: r?.ok ? ancien : null };
+  return { envoyes: !!r?.ok || envoyes > 0, ancien: r?.ok ? ancien : null, notes: notes.filter((n, i) => !n.sansCalcul || i + 1 >= derniereBalance).map((n) => n.note) };
 }

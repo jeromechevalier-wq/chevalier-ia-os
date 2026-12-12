@@ -128,6 +128,7 @@
 
 /* La ligne éclairée du tableau : jaune posé SUR la couleur du fichier (inset), traits noirs et ▶ ; la case ouverte a en plus un cadre. */
 .previsionnel-feuille tr.previsionnel-eclairee > td, .previsionnel-feuille tr.previsionnel-eclairee > th { box-shadow: inset 0 0 0 9999px rgba(255, 221, 0, .55); border-top: 2px solid var(--prev-feuille-texte); border-bottom: 2px solid var(--prev-feuille-texte); font-weight: var(--poids-moyen); }
+.previsionnel-feuille tr.previsionnel-eclairee .previsionnel-popover { font-weight: var(--poids-normal); }
 .previsionnel-feuille td.previsionnel-case-eclairee { outline: 2px solid var(--prev-feuille-texte); outline-offset: -3px; }
 .previsionnel-triangle { font-style: normal; }
 .previsionnel-questions { display: flex; flex-direction: column; gap: var(--esp-3); }

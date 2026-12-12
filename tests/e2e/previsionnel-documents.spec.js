@@ -98,7 +98,9 @@ test('8.1 ajout : « + Documents » ouvre la fenêtre, « Ajouter des documents 
   await envoyer.click();
   await expect(page.locator('.dialogue')).toHaveCount(1);   // la fenêtre d'ajout s'est fermée, celle des documents reste
   const envoyes = await appels(page, 'previsionnel_deposer_document');
-  expect(envoyes.map((c) => [c.nom, c.genre, c.mois])).toEqual([['Balance fevrier.xlsx', 'balance', 2], ['Balance janvier.xlsx', 'balance', 1], ['Bulletin Salarié 1.pdf', 'bulletin', 2], ['Bulletin Salarié 2.pdf', 'bulletin', 2]]);
+  // Le mois d'avant d'abord : la balance de février se calcule dès que celle de janvier est arrivée.
+  expect(envoyes.map((c) => [c.nom, c.genre, c.mois])).toEqual([['Balance janvier.xlsx', 'balance', 1], ['Balance fevrier.xlsx', 'balance', 2], ['Bulletin Salarié 1.pdf', 'bulletin', 2], ['Bulletin Salarié 2.pdf', 'bulletin', 2]]);
+  await expect(page.locator('.toast, [role="status"]').filter({ hasText: 'non calculée' }), 'plus de « non calculée » périmé : la balance de février a été calculée dès que celle de janvier est arrivée').toHaveCount(0);
   await expect(fenetre(page).locator('h2')).toContainText('Documents de février 2026 (4)');
   await expect(fenetre(page).locator('[data-role="utilises"] .previsionnel-document')).toHaveCount(4);
   await expect(fenetre(page).locator('[data-role="manque"]')).toHaveCount(0);
@@ -262,6 +264,9 @@ test('8.7 flèches : « ‹ Document 3 sur N › » change de pièce (et la lign
   await panneau.locator('[data-action="document-precedent"]').click();
   await expect(panneau.locator('[data-role="panneau-position"]')).toHaveText('Document 2 sur 4');
   await expect(panneau.locator('[data-role="balance-comptes"], [data-etat="excel-sans-apercu"]')).toBeVisible();
+  const eclairees = tout(page).locator('table[data-role="feuille"] tr.previsionnel-eclairee');
+  expect(await eclairees.count(), 'la balance ouverte éclaire les lignes qu\'elle remplit').toBeGreaterThan(0);
+  await expect(eclairees.first()).toContainText('▶');
   const lus = await appels(page, 'previsionnel_lire_document');
   expect(lus.length).toBeGreaterThanOrEqual(2);   // le PDF n'est obtenu que par l'action (jamais par un lien)
   expect(await page.evaluate(() => window.__appels.filter((a) => /signed|sign|storage/i.test(a.chemin)).length)).toBe(0);
@@ -288,7 +293,7 @@ test('8.7 poignée : on la glisse (largeur gardée), les flèches la bougent, le
   expect(await page.evaluate(() => localStorage.getItem('previsionnel.partTableau'))).toBe('30');
 });
 
-test('8.8 redépôt : un autre chiffre sur une case corrigée à la main pose la question ; sans réponse la correction reste ; chaque réponse s\'applique', async ({ page }) => {
+for (const choix of ['garder', 'nouveau']) test(`8.8 redépôt : un autre chiffre sur une case corrigée à la main pose la question ; sans réponse la correction reste ; la réponse « ${choix === 'garder' ? 'Garder la correction' : 'Prendre le nouveau chiffre'} » s'applique`, async ({ page }) => {
   await ouvrir(page);
   await caseDe(page, 'Produit 1').locator('[data-action="corriger"]').click();
   const champ = caseDe(page, 'Produit 1').locator('input[data-saisie="montant"]');
@@ -308,10 +313,18 @@ test('8.8 redépôt : un autre chiffre sur une case corrigée à la main pose la
   await expect(q).toContainText('Garder la correction (800 €)');
   expect(sansEspaces(await caseDe(page, 'Produit 1').innerText())).toContain('800');   // sans réponse, la correction reste
   await capturer(page, '8.8-redepot');
-  await q.locator('[data-action="garder-correction"]').click();
-  await expect(tout(page).locator('[data-role="questions-redepot"]')).toHaveCount(0);
-  expect(sansEspaces(await caseDe(page, 'Produit 1').innerText())).toContain('800');
-  expect((await appels(page, 'previsionnel_repondre_question')).at(-1).reponse).toEqual({ choix: 'garder' });
+  if (choix === 'garder') {
+    await q.locator('[data-action="garder-correction"]').click();
+    await expect(tout(page).locator('[data-role="questions-redepot"]')).toHaveCount(0);
+    expect(sansEspaces(await caseDe(page, 'Produit 1').innerText())).toContain('800');
+    expect((await appels(page, 'previsionnel_repondre_question')).at(-1).reponse).toEqual({ choix: 'garder' });
+  } else {
+    await q.locator('[data-action="prendre-nouveau"]').click();
+    await expect(tout(page).locator('[data-role="questions-redepot"]')).toHaveCount(0);
+    expect(sansEspaces(await caseDe(page, 'Produit 1').innerText())).toContain('1450');   // 9 350 € de cumul fin février moins 7 900 € fin janvier
+    expect(sansEspaces(await caseDe(page, 'Produit 1').innerText())).not.toContain('800');
+    expect((await appels(page, 'previsionnel_repondre_question')).at(-1).reponse).toEqual({ choix: 'nouveau_chiffre' });
+  }
 });
 
 test('8.9 mois validé : ajouter ou retirer demande « Rouvrir le mois » ; refuser ne change rien', async ({ page }) => {
@@ -338,4 +351,25 @@ test('8.9 mois validé : ajouter ou retirer demande « Rouvrir le mois » ; refu
   await encore.getByRole('button', { name: 'Rouvrir le mois' }).click();
   await expect.poll(async () => (await appels(page, 'previsionnel_rouvrir_mois')).length).toBe(1);
   await expect(fenetre(page).locator('[data-document]').filter({ hasText: 'balance-fevrier.xlsx' })).toHaveCount(0);
+});
+
+test('8.9 le mois d\'APRÈS est validé : retirer la balance de février dit « Mars 2026 est déjà validé » et ne modifie qu\'après « Modifier quand même »', async ({ page }) => {
+  const faux = await ouvrir(page);
+  await faux.appeler('previsionnel_valider_mois', { annee: 2026, mois: 3 });
+  await page.reload();
+  await expect(tout(page).locator('table[data-role="feuille"]')).toBeVisible();
+  await tout(page).locator('[data-action="ouvrir-vues"]').click();
+  await page.locator('#menu-vues').getByText(/^Février/).click();
+  await ouvrirDocuments(page);
+  const rangee = () => fenetre(page).locator('div.previsionnel-document').filter({ hasText: 'balance-fevrier.xlsx' });
+  await rangee().locator('[data-action="retirer-document"]').click();
+  await page.locator('.dialogue').last().getByRole('button', { name: 'Retirer', exact: true }).click();
+  const question = page.locator('.dialogue').last();
+  await expect(question.locator('h2')).toHaveText('Mars 2026 est déjà validé');
+  await question.getByRole('button', { name: 'Annuler' }).click();
+  await expect(rangee()).toHaveCount(1);   // renoncer ne change rien
+  await rangee().locator('[data-action="retirer-document"]').click();
+  await page.locator('.dialogue').last().getByRole('button', { name: 'Retirer', exact: true }).click();
+  await page.locator('.dialogue').last().getByRole('button', { name: 'Modifier quand même' }).click();
+  await expect(rangee()).toHaveCount(0);
 });

@@ -430,6 +430,61 @@ export const scenarios = [
     },
   },
   {
+    nom: '8.5 un fichier déjà déposé pour un mois, redéposé pour un autre mois : « autre mois » (jamais « doublon »), sans soldes écrits',
+    async essai(ctx) {
+      await ctx.deposer(F.octets);
+      const jan = balanceXlsx('01/01/2026', '31/01/2026', Object.values(lignesBalance));
+      await ctx.appeler('previsionnel_deposer_document', { genre: 'balance', nom: 'janvier.xlsx', contenu: b64(jan), annee: 2026, mois: 1 });
+      const d = await ctx.appeler('previsionnel_deposer_document', { genre: 'balance', nom: 'janvier-bis.xlsx', contenu: b64(jan), annee: 2026, mois: 5 });
+      assert.equal(d.etat, 'autre_mois');
+      assert.equal(d.lecture, 'gardee');
+      const e = await ctx.appeler('previsionnel_lire_etat', { annee: 2026, mois: 5 });
+      assert.equal(e.documents.find((x) => x.id === d.document_id).doublon, false);
+      assert.equal(e.documents.find((x) => x.id === d.document_id).lue, false, 'aucun solde écrit');
+    },
+  },
+  {
+    nom: '8.9 mois validé : déposer, retirer ou « garder celui-ci » une balance demande une confirmation côté serveur, AVANT toute écriture (le mois de la balance ET le suivant)',
+    async essai(ctx) {
+      await ctx.deposer(F.octets);
+      const jan = balanceXlsx('01/01/2026', '31/01/2026', Object.values(lignesBalance));
+      const jan2 = balanceXlsx('01/01/2026', '31/01/2026', [[700000, 'Produit 1', 100 * E, 9000 * E]]);
+      const nbFichiers = () => ctx.stockage.cles().filter((c) => c.includes('/documents/')).length;
+      const docs = async () => (await ctx.appeler('previsionnel_lire_etat', { annee: 2026, mois: 1 })).documents;
+      // Le mois SUIVANT est validé : déposer la balance de janvier recalculerait février.
+      await ctx.appeler('previsionnel_valider_mois', { annee: 2026, mois: 2 });
+      let r = await ctx.appeler('previsionnel_deposer_document', { genre: 'balance', nom: 'janvier.xlsx', contenu: b64(jan), annee: 2026, mois: 1 });
+      assert.deepEqual({ ecrit: r.ecrit, confirmation_requise: r.confirmation_requise, mois: r.mois, avertissements: r.avertissements }, { ecrit: false, confirmation_requise: true, mois: [2], avertissements: ['mois_valide'] });
+      assert.equal((await docs()).length, 0, 'rien n\'est écrit');
+      assert.equal(nbFichiers(), 0, 'le fichier n\'est pas rangé');
+      r = await ctx.appeler('previsionnel_deposer_document', { genre: 'balance', nom: 'janvier.xlsx', contenu: b64(jan), annee: 2026, mois: 1, confirme: true });
+      assert.equal(r.ecrit, true);
+      const d1 = r.document_id;
+      // Retirer : même garde.
+      r = await ctx.appeler('previsionnel_retirer_document', { document_id: d1 });
+      assert.equal(r.confirmation_requise, true); assert.deepEqual(r.mois, [2]);
+      assert.equal((await docs()).find((d) => d.id === d1).etat, 'actif', 'rien n\'a changé');
+      // « Garder celui-ci » : une seconde balance (confirmée), puis le choix sans confirmation.
+      const d2 = (await ctx.appeler('previsionnel_deposer_document', { genre: 'balance', nom: 'janvier-b.xlsx', contenu: b64(jan2), annee: 2026, mois: 1, confirme: true })).document_id;
+      r = await ctx.appeler('previsionnel_choisir_doublon', { document_id: d2 });
+      assert.equal(r.confirmation_requise, true);
+      assert.equal((await docs()).find((d) => d.id === d2).etat, 'ecarte_doublon');
+      r = await ctx.appeler('previsionnel_choisir_doublon', { document_id: d2, confirme: true });
+      assert.equal(r.ecrit, true);
+      assert.equal((await docs()).find((d) => d.id === d1).etat, 'retire');
+      // Le mois de la balance lui-même est validé : même garde, et la balance du mois d'avant déposée depuis le mois d'après aussi.
+      await ctx.appeler('previsionnel_valider_mois', { annee: 2026, mois: 1 });
+      r = await ctx.appeler('previsionnel_retirer_document', { document_id: d2 });
+      assert.deepEqual(r.mois, [1, 2]);
+      await rejette(ctx.appeler('previsionnel_retirer_document', { document_id: d2, confirme: 'oui' }), 400, 'demande_invalide');
+      const dec = balanceXlsx('01/01/2026', '31/01/2026', [[601000, 'Achats 1', 10 * E, 0]]);
+      const nb = nbFichiers();
+      r = await ctx.appeler('previsionnel_deposer_document', { genre: 'balance', nom: 'janvier-c.xlsx', contenu: b64(dec), annee: 2026, mois: 2 });
+      assert.equal(r.confirmation_requise, true, 'janvier se range avec janvier (validé), même déposée depuis février');
+      assert.equal(nbFichiers(), nb);
+    },
+  },
+  {
     nom: '8.4 doublon : retirer la balance utilisée donne sa place à celle qui était écartée',
     async essai(ctx) {
       await ctx.deposer(F.octets);
@@ -454,7 +509,9 @@ export const scenarios = [
       let e = await ctx.appeler('previsionnel_lire_etat', { annee: 2026, mois: 5 });
       const doc = e.documents.find((x) => x.id === d.document_id);
       assert.equal(doc.etat, 'autre_mois');
-      assert.deepEqual(doc.mois_reel, { annee: 2026, mois: 3 });
+      assert.deepEqual(d.mois_reel, { annee: 2026, mois: 3 }, 'le dépôt dit le mois réel');
+      assert.equal('mois_reel' in doc, false, 'lire_etat ne relit pas le classeur à chaque fois');
+      assert.deepEqual(await ctx.appeler('previsionnel_lire_mois_document', { document_id: d.document_id }), { mois_reel: { annee: 2026, mois: 3 } }, 'la fenêtre le lit à la demande');
       assert.equal(e.lignes.find((l) => l.compte === '700000').case.valeur, null, 'elle n\'est pas utilisée');
       // Déposée depuis mai, la balance d'avril se range avec avril (elle sert au calcul de mai).
       const avril = balanceXlsx('01/01/2026', '30/04/2026', Object.values(lignesBalance));

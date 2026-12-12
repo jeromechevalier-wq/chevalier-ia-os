@@ -235,7 +235,7 @@ export function rendreTableau(conteneur, { donnees, verifier = verifierAcces }) 
     if (panneau.genre === 'case') { const l = reponse?.lignes.find((x) => x.ligne_id === panneau.ligneId); return new Set(l ? [l.ligne] : []); }
     return new Set(reponse ? lignesEclairees(reponse, panneau.docId) : []);
   }
-  const documentCourant = () => (panneau?.genre === 'case' ? panneau.origine?.document ?? null : (documentsNavigables(reponse ?? {}).find((d) => d.id === panneau?.docId) ?? null));
+  const documentCourant = () => (panneau?.genre === 'case' ? panneau.origine?.document ?? null : ((reponse?.documents ?? []).find((d) => d.id === panneau?.docId && d.etat !== 'retire') ?? null));   // tout document non retiré, navigable ou non
 
   /** Ce que le panneau montre, d'après l'état de l'écran. */
   function vueDuPanneau() {
@@ -357,6 +357,7 @@ export function rendreTableau(conteneur, { donnees, verifier = verifierAcces }) 
       ouvrirDocument: (d) => ouvrirPanneauDocument(d.id),
       ajouter: async () => {
         const r = await ouvrirAjoutDocuments({ rep: reponse, donnees });
+        for (const n of r.notes ?? []) toast(n);
         if (r.ancien) await questionAncienFichier(r.ancien);
         return r.envoyes || !!r.ancien;
       },

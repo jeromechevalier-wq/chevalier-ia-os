@@ -301,7 +301,7 @@ export async function appliquerBalanceEtSuivant(cx, annee, mois) {
 const MIME_XLSX = 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet';
 const estExcel = (d) => String(d.mime ?? '').includes('spreadsheetml') || String(d.chemin ?? '').endsWith('.xlsx');
 /** Deux documents du même mois et du même genre qui se font concurrence : le même fichier (même empreinte), ou deux balances Excel de la même période (« Lequel garder ? »). */
-const memeGroupe = (a, b) => a.id !== b.id && a.genre === b.genre && a.periode === b.periode && (a.empreinte === b.empreinte || (a.genre === 'balance' && estExcel(a) && estExcel(b)));
+const memeGroupe = (a, b) => a.id !== b.id && a.genre === b.genre && a.periode === b.periode && (a.empreinte === b.empreinte || (a.genre === 'balance' && estExcel(a) && estExcel(b) && a.lue === true && b.lue === true));
 const EN_CONCURRENCE = Object.freeze(['actif', 'ecarte_doublon']);
 const anneeMois = (d) => ({ annee: Number(d.periode.slice(0, 4)), mois: Number(d.periode.slice(5, 7)) });
 
@@ -316,12 +316,27 @@ async function activer(cx, env, d) {
   await garantirSoldes(cx, env, d);
 }
 
+/** Mois validés parmi ceux qu'un geste va toucher : sans `confirme`, on rend la demande de confirmation AVANT toute écriture (lignes lues verrouillées). Une balance touche aussi le mois suivant (son « mois d'avant » change). */
+async function confirmationDocument(cx, annee, touches, confirme) {
+  if (confirme === true) return null;
+  const valides = [];
+  for (const m of [...new Set(touches)].sort((a, b) => a - b)) if ((await lire(cx, 'mois_etat_verrou', [annee, m])).some((x) => x.etat === 'valide')) valides.push(m);
+  return valides.length ? { ecrit: false, confirmation_requise: true, mois: valides, avertissements: ['mois_valide'] } : null;
+}
+const moisTouches = (genre, mois) => (genre === 'balance' && mois < 12 ? [mois, mois + 1] : [mois]);
+
 /** Retire un document (le fichier est GARDÉ de côté) ; ses valeurs lues ne comptent plus, une correction à la main reste. S'il faisait doublon avec un autre, l'autre prend sa place. */
-export async function retirerDocument(cx, env, documentId) {
-  const d = (await lire(cx, 'document_un', [documentId]))[0];
-  if (!d) throw refus(404, 'document_introuvable');
-  const annee = d.periode ? anneeMois(d).annee : null;
+export async function retirerDocument(cx, env, documentId, confirme) {
+  const d0 = (await lire(cx, 'document_un', [documentId]))[0];
+  if (!d0) throw refus(404, 'document_introuvable');
+  const annee = d0.periode ? anneeMois(d0).annee : null;
   if (annee) await verrouiller(cx, annee);
+  const d = annee ? (await lire(cx, 'documents_annee', [annee])).find((x) => x.id === documentId) : d0;   // relu APRÈS le verrou (avec `lue`) : la décision se prend sur l'état d'après
+  if (!d) throw refus(404, 'document_introuvable');
+  if (annee && d.etat === 'actif') {
+    const q = await confirmationDocument(cx, annee, moisTouches(d.genre, anneeMois(d).mois), confirme);
+    if (q) return q;
+  }
   const etatAvant = d.etat;
   const r = await appeler(cx, 'f_retirer_document', [documentId]);
   const avertissements = [...(r.avertissements ?? [])];
@@ -330,10 +345,10 @@ export async function retirerDocument(cx, env, documentId) {
     if (suivant) await activer(cx, env, suivant);
   }
   if (d.genre === 'balance' && d.periode) { const { annee: a, mois } = anneeMois(d); avertissements.push(...(await appliquerBalanceEtSuivant(cx, a, mois)).avertissements); }
-  return { avertissements: [...new Set(avertissements)] };
+  return { ecrit: true, avertissements: [...new Set(avertissements)] };
 }
 
-export async function deposerDocument(cx, env, { genre, nom, octets, annee, mois }) {
+export async function deposerDocument(cx, env, { genre, nom, octets, annee, mois, confirme }) {
   const type = genreDeFichier(octets);
   let balance = null;
   if (genre === 'balance' && type === 'xlsx') balance = lireBalance(octets, { nom: nomDeFichier(nom) });   // illisible : ErreurPrevisionnel (rien n'est rangé)
@@ -346,6 +361,7 @@ export async function deposerDocument(cx, env, { genre, nom, octets, annee, mois
   const moisRange = fin && mois > 1 && fin.annee === annee && fin.mois === mois - 1 ? mois - 1 : mois;
   const ailleurs = fin !== null && (fin.annee !== annee || fin.mois !== moisRange);
   const periode = premierDuMois(annee, moisRange);
+  if (!ailleurs) { const q = await confirmationDocument(cx, annee, balance ? moisTouches('balance', moisRange) : [moisRange], confirme); if (q) return q; }   // avant tout rangement
   const mime = type === 'pdf' ? 'application/pdf' : MIME_XLSX;
   const concurrente = balance && !ailleurs && (await lire(cx, 'documents_annee', [annee])).some((x) => x.genre === 'balance' && x.etat === 'actif' && x.lue === true && x.periode === periode && x.empreinte !== empreinte);
   await ranger_(env, chemin, octets, mime);
@@ -353,32 +369,39 @@ export async function deposerDocument(cx, env, { genre, nom, octets, annee, mois
   const avertissements = [...(d.avertissements ?? [])];
   let etat = d.etat;
   if (concurrente && etat === 'actif') { await cx.interroger(SQL.document_changer_etat, [d.document_id, 'ecarte_doublon']); etat = 'ecarte_doublon'; avertissements.push('doublon_balance'); }
-  const rangeePour = moisRange !== mois ? { mois_range: moisRange } : {};
-  if (balance && etat !== 'autre_mois') {
+  // Un fichier déjà déposé (même empreinte) mais dont la période est ailleurs : « autre mois », jamais « doublon » ni soldes écrits.
+  if (ailleurs && etat === 'ecarte_doublon') { await cx.interroger(SQL.document_changer_etat, [d.document_id, 'autre_mois']); etat = 'autre_mois'; }
+  const rangeePour = { ...(moisRange !== mois ? { mois_range: moisRange } : {}), ...(ailleurs ? { mois_reel: { annee: fin.annee, mois: fin.mois } } : {}) };
+  if (balance && !ailleurs && etat !== 'autre_mois') {
     for (const c of balance.comptes) await appeler(cx, 'f_ajouter_solde', [d.document_id, c.compte, euros(c.debit), euros(c.credit)]);
     if (etat === 'actif') {
       const r = await appliquerBalanceEtSuivant(cx, annee, moisRange);
       avertissements.push(...balance.avertissements, ...r.avertissements);
-      return { document_id: d.document_id, etat, ...rangeePour, lecture: r.motif ? 'sans_calcul' : 'lue', cases_remplies: r.rangees, ...(r.motif ? { motif: MOTIFS[r.motif] } : {}), comptes_sans_ligne: r.sansLigne.length + r.questions.length, avertissements: [...new Set(avertissements)] };
+      return { ecrit: true, document_id: d.document_id, etat, ...rangeePour, lecture: r.motif ? 'sans_calcul' : 'lue', cases_remplies: r.rangees, ...(r.motif ? { motif: MOTIFS[r.motif] } : {}), comptes_sans_ligne: r.sansLigne.length + r.questions.length, avertissements: [...new Set(avertissements)] };
     }
   }
-  return { document_id: d.document_id, etat, ...rangeePour, lecture: 'gardee', avertissements: [...new Set(avertissements)] };
+  return { ecrit: true, document_id: d.document_id, etat, ...rangeePour, lecture: 'gardee', avertissements: [...new Set(avertissements)] };
 }
 
 /** « Garder celui-ci » : ce document devient le document utilisé, l'autre (ou les autres) du même mois est gardé de côté (retiré, jamais détruit). Sa balance, s'il y en a une, est relue pour que ses valeurs suivent. */
-export async function choisirDoublon(cx, env, documentId) {
-  const d = (await lire(cx, 'document_un', [documentId]))[0];
-  if (!d) throw refus(404, 'document_introuvable');
-  if (!d.periode) throw refus(409, 'pas_un_doublon');
-  const { annee, mois } = anneeMois(d);
+export async function choisirDoublon(cx, env, documentId, confirme) {
+  const d0 = (await lire(cx, 'document_un', [documentId]))[0];
+  if (!d0) throw refus(404, 'document_introuvable');
+  if (!d0.periode) throw refus(409, 'pas_un_doublon');
+  const { annee, mois } = anneeMois(d0);
   await verrouiller(cx, annee);
-  const autres = (await lire(cx, 'documents_annee', [annee])).filter((x) => EN_CONCURRENCE.includes(x.etat) && memeGroupe(x, d));
+  const docs = await lire(cx, 'documents_annee', [annee]);   // lu APRÈS le verrou : la décision se prend sur l'état d'après
+  const d = docs.find((x) => x.id === documentId);
+  if (!d) throw refus(404, 'document_introuvable');
+  const autres = docs.filter((x) => EN_CONCURRENCE.includes(x.etat) && memeGroupe(x, d));
   if (!EN_CONCURRENCE.includes(d.etat) || !autres.length) throw refus(409, 'pas_un_doublon');
+  const q = await confirmationDocument(cx, annee, moisTouches(d.genre, mois), confirme);
+  if (q) return q;
   if (d.etat !== 'actif') await activer(cx, env, d);
   const avertissements = [];
   for (const x of autres) avertissements.push(...((await appeler(cx, 'f_retirer_document', [x.id])).avertissements ?? []));
   if (d.genre === 'balance') avertissements.push(...(await appliquerBalanceEtSuivant(cx, annee, mois)).avertissements);
-  return { avertissements: [...new Set(avertissements)] };
+  return { ecrit: true, avertissements: [...new Set(avertissements)] };
 }
 
 // ------------------------------------------------------------------ lire l'état d'un mois
@@ -419,14 +442,19 @@ async function documentsDuMois(cx, env, documents, an, m) {
   for (const d of choisis) {
     const excel = estExcel(d);
     const enConcurrence = EN_CONCURRENCE.includes(d.etat) && documents.some((x) => EN_CONCURRENCE.includes(x.etat) && memeGroupe(x, d));
-    let resume = null, moisReel = null;
+    let resume = null;
     if (enConcurrence && d.genre === 'balance' && excel && d.lue) resume = await resumeBalance(cx, d.id);
-    if (d.etat === 'autre_mois' && d.genre === 'balance' && excel) {
-      try { const fin = lireBalance(await octetsDe(env, d.chemin), { nom: d.nom }).periode?.fin; moisReel = fin ? { annee: fin.annee, mois: fin.mois } : null; } catch { moisReel = null; }
-    }
-    sortie.push({ id: d.id, genre: d.genre, nom: d.nom, etat: d.etat, format: excel ? 'xlsx' : 'pdf', lue: d.lue === true, mois: Number(d.periode.slice(5, 7)), depose_le: d.cree_le, retire_le: d.retire_le, doublon: enConcurrence, resume, mois_reel: moisReel });
+    sortie.push({ id: d.id, genre: d.genre, nom: d.nom, etat: d.etat, format: excel ? 'xlsx' : 'pdf', lue: d.lue === true, mois: Number(d.periode.slice(5, 7)), depose_le: d.cree_le, retire_le: d.retire_le, doublon: enConcurrence, resume });
   }
   return sortie;
+}
+
+/** Le mois réel d'une balance Excel rangée « autre mois » (relu dans le fichier gardé), à la demande de la fenêtre des documents : jamais à chaque lecture de l'état. La période réelle sera gardée en base à la prochaine migration. */
+export async function lireMoisDocument(cx, env, documentId) {
+  const d = (await lire(cx, 'document_un', [documentId]))[0];
+  if (!d) throw refus(404, 'document_introuvable');
+  if (d.etat !== 'autre_mois' || d.genre !== 'balance' || !estExcel(d)) return { mois_reel: null };
+  try { const fin = lireBalance(await octetsDe(env, d.chemin), { nom: d.nom }).periode?.fin; return { mois_reel: fin ? { annee: fin.annee, mois: fin.mois } : null }; } catch { return { mois_reel: null }; }
 }
 
 export async function lireEtat(cx, env, { annee, mois }) {

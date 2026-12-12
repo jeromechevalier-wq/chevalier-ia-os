@@ -1,10 +1,11 @@
 // Module Prévisionnel, PR 8 : la logique PURE des documents du mois et du panneau (js/modules/previsionnel/logique.js). Aucun réseau, aucune base. Un test par règle ; les critères 8.x de bout en bout sont dans
 // tests/_previsionnel-scenarios.js (le serveur) et tests/e2e/previsionnel-documents.spec.js (l'écran). Données inventées.
 import assert from 'node:assert/strict';
+import { ACTIONS_PREVISIONNEL } from '../functions/src/base/previsionnel-base.js';
 import { test, describe } from 'node:test';
 import {
   attendus, bornerPartTableau, casesDuDocument, classerDocuments, deMois, demandeDeRole, devinerRole, documentsNavigables, etatLecture, libelleRole, lignesEclairees, lirePartMemorisee, partDepuisPosition,
-  phraseCalcul, phraseRedepot, phraseRetrait, questionsRedepot, rolesDuMois, titrePanneau, PART_TABLEAU_DEFAUT, PART_TABLEAU_MAX, PART_TABLEAU_MIN, ACTIONS,
+  phraseCalcul, noteEnvoi, phraseRedepot, phraseRetrait, questionsRedepot, rolesDuMois, titrePanneau, PART_TABLEAU_DEFAUT, PART_TABLEAU_MAX, PART_TABLEAU_MIN, ACTIONS,
 } from '../js/modules/previsionnel/logique.js';
 
 const doc = (id, genre, mois, extra = {}) => ({ id, genre, nom: `${id}.${genre === 'balance' ? 'xlsx' : 'pdf'}`, mois, etat: 'actif', format: genre === 'balance' ? 'xlsx' : 'pdf', lue: genre === 'balance', doublon: false, ...extra });
@@ -110,7 +111,22 @@ describe('P8 documents du mois', () => {
     assert.equal(lirePartMemorisee('55'), 55);
     assert.equal(lirePartMemorisee('5'), PART_TABLEAU_MIN);
   });
-  test('8.x les actions de la porte appelées par l\'écran existent côté serveur', () => {
-    for (const nom of ['deposerDocument', 'retirerDocument', 'choisirDoublon', 'lireDocument', 'lireOrigineCase', 'repondreQuestion']) assert.match(ACTIONS[nom], /^previsionnel_/);
+  test('8.x les actions de la porte appelées par l\'écran existent côté serveur (comparées à la liste fermée des actions du serveur)', () => {
+    for (const nom of ['deposerDocument', 'retirerDocument', 'choisirDoublon', 'lireDocument', 'lireOrigineCase', 'lireMoisDocument', 'repondreQuestion']) assert.ok(ACTIONS_PREVISIONNEL.includes(ACTIONS[nom]), `${nom} : ${ACTIONS[nom]}`);
+  });
+  test('8.2 une balance qui ne vaut que pour un autre mois, ou un fichier écarté sans jumeau dans ce mois, va avec les documents « autre mois » (avec sa croix) : jamais un doublon à trancher', () => {
+    const rep = { mois: 5, documents: [doc('a', 'balance', 5), doc('b', 'balance', 5, { etat: 'ecarte_doublon', doublon: false }), doc('c', 'balance', 5, { etat: 'autre_mois' })] };
+    const c = classerDocuments(rep);
+    assert.deepEqual(c.autresMois.map((d) => d.id), ['b', 'c']);
+    assert.equal(c.doublons.length, 0);
+    assert.deepEqual(c.utilises.map((d) => d.id), ['a']);
+  });
+  test('8.1 ce que le serveur a fait d\'un document envoyé est dit en une phrase : déjà là, doublon, autre mois, non calculé, rangé ailleurs', () => {
+    assert.match(noteEnvoi('a.pdf', { etat: 'ecarte_doublon', avertissements: ['doublon_ecarte'] }), /déjà là/);
+    assert.match(noteEnvoi('a.xlsx', { etat: 'ecarte_doublon', avertissements: ['doublon_balance'] }), /doublon/);
+    assert.match(noteEnvoi('a.xlsx', { etat: 'autre_mois', mois_reel: { annee: 2026, mois: 3 }, avertissements: [] }), /balance de mars/);
+    assert.match(noteEnvoi('a.xlsx', { etat: 'actif', lecture: 'sans_calcul', motif: 'Balance du mois d’avant absente', avertissements: [] }), /non calculée \(Balance du mois d’avant absente\)/);
+    assert.match(noteEnvoi('a.xlsx', { etat: 'actif', mois_range: 4, lecture: 'lue', avertissements: [] }), /rangée sur avril/);
+    assert.equal(noteEnvoi('a.xlsx', { etat: 'actif', lecture: 'lue', avertissements: [] }), null);
   });
 });

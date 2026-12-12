@@ -74,8 +74,10 @@ export function creerPanneau({ donnees, surFermer, surPrecedent, surSuivant }) {
     dessinerTete(vue.position ?? null);
     remplir(intitule, h('h3', { class: 'previsionnel-panneau-nom', dataset: { role: 'panneau-titre' } }, vue.titre), vue.phrase ? h('p', { class: 'aide previsionnel-panneau-phrase', dataset: { role: 'panneau-phrase' } }, vue.phrase) : null);
     const doc = vue.document;
-    const nouvelle = doc ? (doc.format === 'xlsx' ? `${doc.id}:${vue.origine?.ligne_id ?? ''}` : doc.id) : 'aucun';   // un tableau de comptes dépend aussi de la case ouverte
-    if (nouvelle === cle) return;   // même document : rien à recharger
+    const o = vue.origine;
+    // Un tableau de comptes dépend de la case ouverte, du document d'avant et des totaux ; sans document, le corps se redessine toujours (la phrase change d'une case à l'autre).
+    const nouvelle = doc ? (doc.format === 'xlsx' ? `${doc.id}:${o?.ligne_id ?? ''}:${o?.precedent?.id ?? ''}:${o?.calcul?.total_cumul ?? ''}:${o?.calcul?.total_precedent ?? ''}` : doc.id) : null;
+    if (nouvelle !== null && nouvelle === cle) return;   // même document : rien à recharger
     cle = nouvelle;
     numero += 1;
     liberer();

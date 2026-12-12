@@ -26,11 +26,13 @@ export function creerDonnees({ client }) {
     validerMois: ({ annee, mois }) => action(ACTIONS.validerMois, { annee, mois }),
     rouvrirMois: ({ annee, mois }) => action(ACTIONS.rouvrirMois, { annee, mois }),
     /** Un document du mois (`contenu` en base64) : `genre` 'bulletin' ou 'balance', `mois` 1 à 12. Rend { etat, lecture, mois_range?, avertissements } : doublon, autre mois, nombre de cases remplies… */
-    deposerDocument: ({ genre, nom, contenu, annee, mois }) => action(ACTIONS.deposerDocument, { genre, nom, contenu, annee, mois }),
+    deposerDocument: ({ genre, nom, contenu, annee, mois, confirme = false }) => action(ACTIONS.deposerDocument, { genre, nom, contenu, annee, mois, ...(confirme ? { confirme: true } : {}) }),
     /** Retire un document : le fichier est gardé de côté, ses valeurs lues ne comptent plus (une correction à la main reste). */
-    retirerDocument: ({ documentId }) => action(ACTIONS.retirerDocument, { document_id: documentId }),
+    retirerDocument: ({ documentId, confirme = false }) => action(ACTIONS.retirerDocument, { document_id: documentId, ...(confirme ? { confirme: true } : {}) }),
     /** « Garder celui-ci » : le document devient le document utilisé, l'autre (du même mois) est mis de côté. */
-    choisirDoublon: ({ documentId }) => action(ACTIONS.choisirDoublon, { document_id: documentId }),
+    choisirDoublon: ({ documentId, confirme = false }) => action(ACTIONS.choisirDoublon, { document_id: documentId, ...(confirme ? { confirme: true } : {}) }),
+    /** Le mois réel d'une balance rangée « autre mois » : { mois_reel: { annee, mois } | null } (lu dans le fichier gardé, à la demande). */
+    lireMoisDocument: ({ documentId }) => action(ACTIONS.lireMoisDocument, { document_id: documentId }),
     /** Le document tel qu'il est rangé : { nom, mime, contenu (base64) }. C'est la SEULE façon d'obtenir un PDF (jamais un lien). */
     lireDocument: ({ documentId }) => action(ACTIONS.lireDocument, { document_id: documentId }),
     /** D'où vient une case : { source, document, precedent, calcul, valeur, valeur_lue, corrigee }. */
