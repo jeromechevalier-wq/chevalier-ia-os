@@ -3,6 +3,10 @@
 // ce que le serveur rend. Aucune vraie base, aucune vraie identité. Données inventées (« Société A », 100 / 1 000 €).
 import { ecrireDocument } from './outils.js';
 import { construireTableau } from '../../functions/src/base/tresorerie-onglets.js';
+import { construirePrevision } from '../../functions/src/base/tresorerie-prevision.js';
+import { centimesEnTexte } from '../../functions/src/base/tresorerie-ecritures.js';
+import { enCentimes } from '../../functions/src/base/tresorerie-base.js';
+import { fabriquerClasseurTresorerie, nomFichierExcel, TYPE_XLSX } from '../../functions/src/base/tresorerie-excel.js';
 
 export const AUJOURDHUI = '2026-12-15';
 const https = (hote, chemin = '') => `${['https', ''].join(':')}//${hote}${chemin}`;
@@ -32,9 +36,71 @@ export const LIGNES = () => [
   ligne({ nom: 'Société A', numero: 'FA-505', date_echeance: '2026-09-15', date_saisie: '2026-09-15', regle_le: '2026-12-05', moyen: 'cheque' }),
 ];
 
+// ————— PR 6 : la Prévision. La réponse est fabriquée par le VRAI code du serveur (construirePrevision) à partir de lignes brutes « comme les vues de la base les rendent » ; les chiffres des vues
+// (solde calculé, à payer, à recevoir, cumul par semaine) sont recalculés ICI par un miroir en Node (les vraies vues sont prouvées sur une vraie base par outils/base/tester-tresorerie-prevision.mjs).
+const ajouterJours = (jour, n) => { const d = new Date(`${jour}T00:00:00Z`); d.setUTCDate(d.getUTCDate() + n); return d.toISOString().slice(0, 10); };
+const lundiDe = (jour) => { const d = new Date(`${jour}T00:00:00Z`); return ajouterJours(jour, -((d.getUTCDay() + 6) % 7)); };
+const finDuMois = (jour) => { const d = new Date(`${jour.slice(0, 7)}-01T00:00:00Z`); d.setUTCMonth(d.getUTCMonth() + 1); d.setUTCDate(0); return d.toISOString().slice(0, 10); };
+const t = (c) => (c === null ? null : centimesEnTexte(c));
+
+/**
+ * Les trois lectures brutes d'une prévision. `saisie` : { montant (centimes), date, saisi_jour } ou null. `lignes` : les lignes brutes du tableau (forme de `ligne()`) ; une ligne réglée depuis la saisie est celle dont
+ * `regle_le` est APRÈS `saisi_jour`. Chiffres mis en forme comme la base (texte « 123.45 »).
+ */
+export function previsionBrute(lignes, { saisie, aujourdhui = AUJOURDHUI } = {}) {
+  const fin = finDuMois(aujourdhui);
+  const lundi = lundiDe(aujourdhui);
+  const nonRegle = (l) => !l.regle_le && !l.delegation && l.montant_signe !== null;
+  const aPayer = (l) => nonRegle(l) && l.montant_signe < 0;
+  const aRecevoir = (l) => nonRegle(l) && l.montant_signe > 0;
+  const depuis = (l) => saisie && l.regle_le && l.regle_le > saisie.saisi_jour && l.montant_signe !== null;
+  const somme = (liste, f = (l) => l.montant_signe) => liste.reduce((x, l) => x + f(l), 0);
+  const payeDepuis = saisie ? somme(lignes.filter((l) => depuis(l) && l.montant_signe < 0), (l) => -l.montant_signe) : null;
+  const recuDepuis = saisie ? somme(lignes.filter((l) => depuis(l) && l.montant_signe > 0)) : null;
+  const aPayerFin = somme(lignes.filter((l) => aPayer(l) && (!l.date_echeance || l.date_echeance <= fin)), (l) => -l.montant_signe);
+  const aRecevoirFin = somme(lignes.filter((l) => aRecevoir(l) && l.date_echeance && l.date_echeance <= fin));
+  const solde = saisie ? saisie.montant - payeDepuis + recuDepuis : null;
+  const resume = {
+    solde_saisi: saisie ? t(saisie.montant) : null, date_solde: saisie ? saisie.date : null, saisi_jour: saisie ? saisie.saisi_jour : null, paye_depuis: t(payeDepuis), recu_depuis: t(recuDepuis), solde_calcule: t(solde),
+    a_payer_fin_mois: t(aPayerFin), nb_sans_date: lignes.filter((l) => aPayer(l) && !l.date_echeance).length, a_recevoir_fin_mois: t(aRecevoirFin),
+    dont_en_retard: t(somme(lignes.filter((l) => aRecevoir(l) && l.date_echeance && l.date_echeance < aujourdhui))), va_rester: saisie ? t(solde - aPayerFin + aRecevoirFin) : null, fin_mois: fin,
+  };
+  const semaines = [];
+  let cumul = solde;
+  for (let n = 0; saisie && n < 5; n += 1) {
+    const debut = ajouterJours(lundi, n * 7);
+    const finS = ajouterJours(debut, 6);
+    const dans = (l) => (n === 0 ? l.date_echeance && l.date_echeance <= finS : l.date_echeance && l.date_echeance >= debut && l.date_echeance <= finS);
+    const ap = somme(lignes.filter((l) => aPayer(l) && (n === 0 ? !l.date_echeance || l.date_echeance <= finS : dans(l))), (l) => -l.montant_signe);
+    const ar = somme(lignes.filter((l) => aRecevoir(l) && dans(l)));
+    cumul += ar - ap;
+    semaines.push({ rang: n, debut, fin: finS, a_payer: t(ap), a_recevoir: t(ar), solde_fin: t(cumul) });
+  }
+  const brutes = lignes.filter((l) => l.montant_signe !== null && (nonRegle(l) || depuis(l))).sort((a, b) => (a.date_echeance ?? '').localeCompare(b.date_echeance ?? '') || (a.nom ?? '').localeCompare(b.nom ?? '', 'fr')).map((l) => ({
+    echeance_id: l.echeance_id, nom: l.nom, numero: l.numero, montant_signe: t(l.montant_signe), date_echeance: l.date_echeance, est_regle: Boolean(l.regle_le), delegation: l.delegation, urgent: l.urgent, a_confirmer: l.a_confirmer, depuis_saisie: Boolean(depuis(l)),
+  }));
+  return { aujourdhui, resume, semaines, lignes: brutes };
+}
+/** La réponse de la porte `tresorerie_lire_prevision` pour ces lignes et cette saisie. */
+export const previsionDe = (lignes, options = {}) => construirePrevision(previsionBrute(lignes, options), enCentimes);
+
+/** Ce que rend la porte `tresorerie_lire_fenetre` : les sociétés des fiches et les factures (montant positif en centimes, `solde` = déjà payée), classées par nom puis échéance. */
+export function fenetreDe(lignes, aujourdhui) {
+  const echeances = lignes.map((l) => ({
+    echeance_id: l.echeance_id, ligne_id: l.ligne_id, societe_id: l.nom ? `s-${l.nom}` : null, origine: l.origine, nom: l.nom, sens: l.sens, famille: l.famille, salaires: false, numero: l.numero, date_piece: l.date_piece,
+    montant: l.montant_signe === null ? null : Math.abs(l.montant_signe), montant_piece: l.montant_signe === null ? null : lignes.filter((x) => x.ligne_id === l.ligne_id).reduce((somme, x) => somme + Math.abs(x.montant_signe ?? 0), 0), montant_signe: l.montant_signe, avoir: l.avoir, date_lue: l.date_lue,
+    date_saisie: l.date_saisie, date_echeance: l.date_echeance, regle_le: l.regle_le, moyen: l.moyen, delegation: l.delegation, delegation_payee_le: l.delegation_payee_le, urgent: l.urgent, a_confirmer: l.a_confirmer,
+    rang: l.rang, nb_parts: l.nb_parts, sans_montant: l.montant_signe === null, solde: l.regle_le !== null,
+  })).sort((a, b) => (a.nom ?? '').localeCompare(b.nom ?? '', 'fr') || String(a.date_echeance).localeCompare(String(b.date_echeance)));
+  const vus = new Map();
+  for (const e of echeances) if (e.societe_id && !vus.has(e.societe_id)) vus.set(e.societe_id, { id: e.societe_id, nom: e.nom, sens: e.sens, famille: e.famille, salaires: false });
+  return { aujourdhui, societes: [...vus.values()], echeances };
+}
+
 /**
  * `options` : { lignes, aujourdhui, refus: { statut, code, message } (la porte refuse), enAttente (toute lecture ne rend rien tant que `window.__liberer()` n'est pas appelé),
  * retarde: ['2026-11'] (une lecture de ce mois reste en attente jusqu'à `window.__liberer()` : la vraie course entre deux clics), sansMois: ['2026-11'] (ce mois n'existe plus : le serveur répond `demande_invalide`),
+ * refusExcel: { statut, code, message } (la porte de l'Excel refuse), excelEnAttente (l'export ne rend rien tant que `window.__libererExcel()` n'est pas appelé), saisieExcel (un solde saisi pour la Prévision du fichier),
  * sansConnexion (la fiche de connexion à la base n'est pas écrite : « connexion non réglée »), vue : 'mois' par défaut }.
  * À poser AVANT `connecter`. `window.__appels` : tous les appels (chemin, méthode, corps) ; une écriture serait vue ici.
  */
@@ -43,6 +109,8 @@ export async function poserFauxTresorerie(page, options = {}) {
   const lignes = options.lignes ?? LIGNES();
   const aujourdhui = options.aujourdhui ?? AUJOURDHUI;
   const reponses = {};
+  const f = fabriquerClasseurTresorerie({ lignes, prevision: options.prevision ?? previsionDe(lignes, { saisie: options.saisieExcel ?? null, aujourdhui }), aujourdhui });
+  const excel = { nom: nomFichierExcel(aujourdhui), mime: TYPE_XLSX, contenu: f.octets.toString('base64'), nb_mois: f.mois };
   const mois = construireTableau(lignes, { aujourdhui }).onglets.map((o) => o.mois);
   for (const m of mois) if (!(options.sansMois ?? []).includes(m)) reponses[`${m}|mois`] = construireTableau(lignes, { aujourdhui, mois: m });
   reponses['|mois'] = construireTableau(lignes, { aujourdhui });
@@ -61,11 +129,54 @@ export async function poserFauxTresorerie(page, options = {}) {
         if (opts.enAttente || (corps?.vue === 'mois' && corps?.mois && opts.retarde.includes(corps.mois))) await new Promise((suite) => { window.__liberer = suite; });
         const vue = corps?.vue ?? 'mois';
         const r = pre[`${vue === 'mois' ? (corps?.mois ?? '') : ''}|${vue}`];   // une vue « tous les mois » ignore le mois, comme le serveur
-        return r ? rep({ ...r, ok: true }) : rep({ code: 'demande_invalide', message: 'Demande invalide.' }, 400);
+        return r ? rep({ ...r, copie: opts.copieTableau === undefined ? opts.copie : opts.copieTableau, ok: true }) : rep({ code: 'demande_invalide', message: 'Demande invalide.' }, 400);
+      }
+      if (u.pathname === '/action/tresorerie_lire_prevision' && init.method === 'POST') {
+        window.__lecturesPrevision = (window.__lecturesPrevision ?? 0) + 1;
+        if (opts.refusPrevision) return rep({ code: opts.refusPrevision.code, message: opts.refusPrevision.message }, opts.refusPrevision.statut);
+        if (opts.previsionEnAttente) await new Promise((suite) => { window.__libererPrevision = suite; });
+        return rep({ ...(window.__previsionApresSaisie && opts.previsionApres ? opts.previsionApres : opts.prevision), ok: true });
+      }
+      if (u.pathname === '/action/tresorerie_exporter_excel' && init.method === 'POST') {   // PR 7 : le fichier est fabriqué dans Node par le VRAI fabricant du serveur (opts.excel)
+        window.__exports = (window.__exports ?? 0) + 1;
+        if (opts.refusExcel) return rep({ code: opts.refusExcel.code, message: opts.refusExcel.message }, opts.refusExcel.statut);
+        if (opts.excelEnAttente) await new Promise((suite) => { window.__libererExcel = suite; });
+        return rep({ ...opts.excel, ok: true });
+      }
+      if (u.pathname === '/action/tresorerie_lire_copie' && init.method === 'POST') {   // PR 8 : la dernière copie de nuit (opts.copie) ; opts.refusCopie = le serveur refuse
+        window.__lecturesCopie = (window.__lecturesCopie ?? 0) + 1;
+        if (opts.refusCopie) return rep({ code: opts.refusCopie.code, message: opts.refusCopie.message }, opts.refusCopie.statut);
+        return rep({ ok: true, ...opts.copie });
+      }
+      if (u.pathname === '/action/tresorerie_saisir_solde' && init.method === 'POST') {
+        window.__saisies = [...(window.__saisies ?? []), corps];
+        if (opts.refusSaisie) return rep({ code: opts.refusSaisie.code, message: opts.refusSaisie.message }, opts.refusSaisie.statut);
+        window.__previsionApresSaisie = true;
+        return rep({ ok: true, id: 'solde1', avertissements: [] });
+      }
+      if (u.pathname.startsWith('/action/tresorerie_') && init.method === 'POST') {
+        const nom = u.pathname.slice('/action/'.length);
+        if (nom === 'tresorerie_lire_fenetre') return rep({ ...opts.fenetre, ok: true });
+        if (nom === 'tresorerie_lire_historique') return rep({ ok: true, entrees: opts.historique, tronque: false });
+        if (nom === 'tresorerie_lire_retirees') return rep({ ok: true, lignes: opts.retirees, tronque: false });
+        if (nom === 'tresorerie_chercher_doublon') return rep({ ok: true, doublons: opts.doublons });
+        if ((nom === 'tresorerie_lire_societes' || nom === 'tresorerie_lire_repetitions') && opts.refusLecture) return rep({ code: opts.refusLecture.code, message: opts.refusLecture.message }, opts.refusLecture.statut);
+        if (nom === 'tresorerie_lire_societes') return rep({ ok: true, societes: opts.societes, fournisseurs_libres: opts.fournisseursLibres });
+        if (nom === 'tresorerie_lire_repetitions') return rep({ ok: true, aujourdhui: opts.aujourdhui, societes: opts.societesCourtes, repetitions: opts.repetitions });
+        if (opts.refusEcriture) return rep({ code: opts.refusEcriture.code, message: opts.refusEcriture.message }, opts.refusEcriture.statut);
+        window.__previsionApresSaisie = true;   // une écriture du tableau : la prévision relue est la version « après » du jeu d'essai
+        window.__ecritures = [...(window.__ecritures ?? []), { nom, corps }];   // l'écriture est notée ici ; le tableau relu reste celui du jeu d'essai
+        return rep({ ok: true, id: 'x', creees: opts.creees, avertissements: opts.avertissements });
       }
       return rep({ code: 'introuvable', message: 'Introuvable.' }, 404);
     };
     window.__accesBase = { fetchImpl, jeton: 'jeton-fictif', claims: { role: 'authenticated', espace_base: 'espace-essai' } };
-  }, { reponses, opts: { refus: options.refus ?? null, enAttente: options.enAttente === true, retarde: options.retarde ?? [] } });
+  }, { reponses, opts: {
+    copie: options.copie ?? { derniere: null, echec: null, nb_copies: 0 }, copieTableau: 'copieTableau' in options ? options.copieTableau : undefined, refusCopie: options.refusCopie ?? null,
+    excel, refusExcel: options.refusExcel ?? null, excelEnAttente: options.excelEnAttente === true,
+    refus: options.refus ?? null, enAttente: options.enAttente === true, retarde: options.retarde ?? [], fenetre: fenetreDe(lignes, aujourdhui), historique: options.historique ?? [], retirees: options.retirees ?? [],
+    doublons: options.doublons ?? [], societes: options.societes ?? [], fournisseursLibres: options.fournisseursLibres ?? [], repetitions: options.repetitions ?? [], creees: options.creees ?? 0, aujourdhui,
+    societesCourtes: (options.societes ?? []).map((x) => ({ id: x.id, nom: x.nom, sens: x.sens })), refusEcriture: options.refusEcriture ?? null, prevision: options.prevision ?? null, previsionApres: options.previsionApres ?? null, refusPrevision: options.refusPrevision ?? null, previsionEnAttente: options.previsionEnAttente === true, refusSaisie: options.refusSaisie ?? null, refusLecture: options.refusLecture ?? null, avertissements: options.avertissements ?? [],
+  } });
   return reponses;
 }

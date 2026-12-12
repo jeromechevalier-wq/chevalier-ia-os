@@ -188,6 +188,13 @@ function trier(lignes) {
   return lignes;
 }
 
+/** Les trois totaux séparés (à payer, à recevoir, délégation) d'une liste de lignes déjà construites. Une ligne sans montant n'entre dans aucun total. Une seule règle pour l'écran et pour l'Excel. */
+const totauxDe = (affichees) => ({
+  a_payer: somme(affichees.filter((x) => x.boutons.includes('a_payer') && !sansTotal(x))),
+  a_recevoir: somme(affichees.filter((x) => x.boutons.includes('a_recevoir') && !sansTotal(x))),
+  delegation: somme(affichees.filter((x) => x.etat === 'delegation' && !sansTotal(x))),
+});
+
 const nettoyer = (x) => { const { _signe, _delegationEnCours, _solde, _cle, ...propre } = x; return propre; };
 
 /**
@@ -228,11 +235,7 @@ export function construireTableau(lignesBrutes, { aujourdhui, mois = null, vue =
   };
 
   const affichees = vue === 'en_retard' ? retards : vue === 'sans_date' ? sansDate : dansLeMois;
-  const totaux = {
-    a_payer: somme(affichees.filter((x) => x.boutons.includes('a_payer') && !sansTotal(x))),
-    a_recevoir: somme(affichees.filter((x) => x.boutons.includes('a_recevoir') && !sansTotal(x))),
-    delegation: somme(affichees.filter((x) => x.etat === 'delegation' && !sansTotal(x))),
-  };
+  const totaux = totauxDe(affichees);
   const lignes = trier([...affichees]).map(nettoyer);
 
   return {
@@ -240,5 +243,22 @@ export function construireTableau(lignesBrutes, { aujourdhui, mois = null, vue =
     onglets: plan.mois.map((m) => ({ mois: m, nb: parMois.get(m).length })),
     boutons, bandeau: { nb: enRetard.nb, total: enRetard.total },
     lignes, totaux,
+  };
+}
+
+/**
+ * Tous les onglets d'un coup (l'Excel, la copie de nuit, l'e-mail du lundi) : pour chaque mois, EXACTEMENT ce que `construireTableau` rend pour ce mois en vue « mois » (mêmes lignes dans le même ordre,
+ * mêmes totaux) : un test le compare. Rend { aujourdhui, mois_courant, mois: [{ mois, lignes, totaux }] }, les mois du plus ancien au plus récent.
+ */
+export function construireTousLesMois(lignesBrutes, { aujourdhui }) {
+  const plan = planDesOnglets(lignesBrutes, aujourdhui);
+  const parMois = new Map(plan.mois.map((m) => [m, []]));
+  for (const l of lignesBrutes) {
+    const q = qualites(l, aujourdhui);
+    for (const p of placements(l, q, plan)) parMois.get(p.mois).push(ligneDeSortie(l, q, plan, aujourdhui, p));
+  }
+  return {
+    aujourdhui, mois_courant: plan.courantEffectif,
+    mois: plan.mois.map((m) => { const liste = parMois.get(m); return { mois: m, totaux: totauxDe(liste), lignes: trier([...liste]).map(nettoyer) }; }),
   };
 }

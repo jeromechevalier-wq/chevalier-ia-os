@@ -1,0 +1,143 @@
+/* Module Prévisionnel (PR 6, 12/12/2026) : le tableau du fichier déposé, en lecture seule. Les COULEURS DU TABLEAU (fonds, texte, gras, italique) viennent du fichier du client et sont posées une à une par le script
+   (jamais écrites ici). Le reste n'utilise que les variables de tokens.css (lisible en thème clair ET sombre). La feuille est « posée sur l'écran » : en mode sombre elle garde ses fonds clairs et son texte foncé
+   (le texte de la feuille et celui des ⓘ qu'elle porte sont foncés, jamais ceux du thème). Le sens ne tient jamais à la couleur seule : « ⚠ à saisir » (mot, symbole, cadre en pointillés). Ordinateur seulement :
+   pas de version téléphone (le même tableau, rétréci). Toutes les classes commencent par « previsionnel- » (ou sont rangées sous .page-previsionnel) : rien ne change sur les autres écrans. */
+.page-previsionnel { display: flex; flex-direction: column; gap: var(--esp-6); min-width: 0; --prev-feuille-fond: #ffffff; --prev-feuille-texte: #1b1b1b; --prev-feuille-trait: #c8c8c8; }
+.previsionnel-tete { display: block; }
+.previsionnel-etat { margin: var(--esp-2) 0 var(--esp-6); display: flex; align-items: center; flex-wrap: wrap; gap: var(--esp-2); color: var(--texte2); font-size: var(--fs-menu); }
+.previsionnel-etat strong { font-weight: var(--poids-moyen); color: var(--texte); }
+.previsionnel-donnees-ia { display: inline-flex; align-items: center; gap: var(--esp-2); }
+.previsionnel-lien-discret { padding: 0; border: 0; background: none; color: var(--texte2); font: inherit; text-decoration: underline; text-underline-offset: 3px; cursor: pointer; }
+.previsionnel-lien-discret:hover { color: var(--texte); }
+.previsionnel-lien-discret:focus-visible { outline: 2px solid var(--accent-trait); outline-offset: 2px; border-radius: var(--rayon-petit); }
+.previsionnel-boutons { display: flex; flex-wrap: wrap; gap: var(--esp-4); }
+.previsionnel-corps { display: flex; flex-direction: column; gap: var(--esp-6); min-width: 0; }
+
+/* Le récapitulatif des cases changées dans le fichier : le cadre commun (css/achatsfournisseurs.css), avec une ligne par case et ses deux réponses. */
+.previsionnel-recap-ligne { display: flex; align-items: center; flex-wrap: wrap; justify-content: space-between; gap: var(--esp-4); }
+.previsionnel-recap-texte { min-width: 0; overflow-wrap: anywhere; }
+.previsionnel-recap-reponses { display: inline-flex; flex-wrap: wrap; gap: var(--esp-3); }
+
+/* La feuille : le tableau du client, à largeur fixe (rien à faire défiler de côté), en-tête collé en haut quand on descend. Aucun « overflow » sur les parents : il casserait « sticky ». */
+.previsionnel-feuille-zone { min-width: 0; }
+.previsionnel-feuille { width: 100%; table-layout: fixed; border-collapse: collapse; background: var(--prev-feuille-fond); color: var(--prev-feuille-texte);
+  font-family: 'Aptos Narrow', 'Arial Narrow', 'Liberation Sans Narrow', 'Roboto Condensed', var(--police-texte); font-stretch: condensed; font-size: var(--fs-menu); border: 1px solid var(--prev-feuille-trait); }
+.previsionnel-feuille th, .previsionnel-feuille td { padding: var(--esp-1) var(--esp-3); border: 1px solid var(--prev-feuille-trait); text-align: left; vertical-align: middle; line-height: 1.35; overflow-wrap: anywhere; font-weight: var(--poids-normal); }
+.previsionnel-feuille thead th { position: sticky; top: var(--h-collant-page, 0px); z-index: 3; background: var(--prev-feuille-fond); }
+.previsionnel-feuille .previsionnel-th-mois, .previsionnel-feuille .previsionnel-montant { text-align: right; }
+.previsionnel-montant { white-space: nowrap; font-variant-numeric: tabular-nums; }
+.previsionnel-feuille .previsionnel-mois-choisi { border-left: 2px solid var(--prev-feuille-texte); }
+.previsionnel-vide td { height: var(--esp-9); padding-top: 0; padding-bottom: 0; }
+
+/* Une case à saisir : mot, symbole ET cadre en pointillés (lisible sans la couleur). Fond blanc et texte noir : la case reste lisible sur n'importe quel fond de rubrique. */
+.previsionnel-feuille td.previsionnel-a-saisir { background: #ffffff; color: #000000; border: 2px dashed #000000; font-weight: var(--poids-moyen); font-style: normal; text-align: right; }
+.previsionnel-a-saisir-mot { display: inline-flex; align-items: center; gap: var(--esp-1); white-space: nowrap; }
+
+/* Les ⓘ et les « – » portés par la feuille : texte foncé (la feuille est claire même en mode sombre), bulle dans les couleurs du thème. */
+.previsionnel-feuille .bouton-info, .previsionnel-feuille .valeur-manquante { color: inherit; }
+.previsionnel-feuille td.previsionnel-a-saisir .bouton-info { color: inherit; }
+.previsionnel-feuille .bulle-info { color: var(--texte); font-style: normal; font-weight: var(--poids-normal); text-align: left; font-family: var(--police-texte); font-stretch: normal; }
+
+/* Les lignes sans montant sur ces mois : UNE ligne dépliable (aucune ligne ne disparaît du fichier). */
+.previsionnel-groupe-bouton { display: flex; align-items: center; gap: var(--esp-2); width: 100%; padding: 0; border: 0; background: none; color: inherit; font: inherit; text-align: left; cursor: pointer; }
+.previsionnel-groupe-bouton:hover { text-decoration: underline; }
+.previsionnel-groupe-bouton:focus-visible { outline: 2px solid var(--accent-trait); outline-offset: 2px; }
+.previsionnel-groupe-fleche { display: inline-block; width: 1em; }
+
+/* PR 7 : corriger une case au crayon, son historique, la liste des corrections, le mois validé. Le crayon est celui des Factures (classes .crayon, .bouton-icone) ; la case corrigée n'a AUCUNE marque.
+   Le sens ne tient jamais à la couleur seule : « ✓ Validé », « ⚠ Modifié après validation » (symbole et mot). Les bulles et fenêtres prennent les couleurs du thème (lisibles en clair ET en sombre). */
+.previsionnel-case { display: flex; align-items: center; justify-content: space-between; gap: var(--esp-2); min-width: 0; }
+.previsionnel-case-valeur { display: inline-flex; align-items: center; gap: var(--esp-2); min-width: 0; margin-left: auto; }
+.previsionnel-feuille .previsionnel-case .crayon { flex: none; width: 18px; height: 18px; min-height: 18px; padding: 0; display: inline-flex; align-items: center; justify-content: center; color: inherit; opacity: .6; background: none; border: 0; }
+.previsionnel-feuille .previsionnel-case .crayon:hover:not(:disabled), .previsionnel-feuille .previsionnel-case .crayon:focus-visible { opacity: 1; }
+.previsionnel-chiffre { padding: 0; border: 0; background: none; color: inherit; font: inherit; font-variant-numeric: tabular-nums; cursor: pointer; }
+.previsionnel-chiffre:hover { text-decoration: underline dotted; text-underline-offset: 3px; }
+.previsionnel-chiffre:focus-visible { outline: 2px solid var(--accent-trait); outline-offset: 2px; border-radius: var(--rayon-petit); }
+.previsionnel-feuille td.previsionnel-en-saisie, .previsionnel-feuille td.previsionnel-ancre { position: relative; }
+.previsionnel-feuille td.previsionnel-en-saisie { background: #ffffff; color: #000000; outline: 2px solid #000000; outline-offset: -2px; }
+.previsionnel-saisie { width: 100%; min-width: 0; box-sizing: border-box; padding: 0 var(--esp-1); border: 0; background: transparent; color: inherit; font: inherit; font-weight: var(--poids-moyen); font-variant-numeric: tabular-nums; text-align: right; }
+.previsionnel-saisie:focus { outline: none; }
+.previsionnel-popover { position: absolute; z-index: 6; top: calc(100% + var(--esp-2)); right: 0; width: max-content; min-width: 220px; max-width: 360px; padding: var(--esp-4) var(--esp-6); border: 1px solid var(--bordure-forte); border-radius: var(--rayon-carte);
+  background: var(--panneau); color: var(--texte); box-shadow: var(--ombre); font: var(--poids-normal) var(--fs-menu)/1.4 var(--police-texte); font-stretch: normal; font-style: normal; text-align: left; white-space: normal; display: flex; flex-direction: column; gap: var(--esp-3); }
+.previsionnel-popover-large { width: 600px; max-width: 600px; }
+.previsionnel-popover-large td, .previsionnel-popover-large th { white-space: nowrap; }
+.previsionnel-popover-large td:nth-child(2) { white-space: normal; overflow-wrap: anywhere; }
+.previsionnel-popover .aide, .previsionnel-popover .erreur { margin: 0; }
+.previsionnel-popover .valeur-manquante, .previsionnel-popover .bouton-info { color: inherit; }
+.previsionnel-popover-tete { display: flex; align-items: center; justify-content: space-between; gap: var(--esp-4); }
+.previsionnel-lue { display: flex; align-items: center; flex-wrap: wrap; gap: var(--esp-1); }
+.previsionnel-touches { color: var(--texte2); }
+.previsionnel-popover .previsionnel-lien-discret { align-self: flex-start; }
+.previsionnel-tableau-liste { width: 100%; border-collapse: collapse; font-size: var(--fs-menu); }
+.previsionnel-tableau-liste th, .previsionnel-tableau-liste td { padding: var(--esp-2) var(--esp-3); text-align: left; vertical-align: top; border-bottom: 1px solid var(--bordure); overflow-wrap: anywhere; font-weight: var(--poids-normal); }
+.previsionnel-tableau-liste th { color: var(--texte2); font-weight: var(--poids-moyen); }
+.previsionnel-tableau-liste .valeur-manquante { color: inherit; }
+.previsionnel-corrections > summary { cursor: pointer; font-size: var(--fs-section); font-weight: var(--poids-moyen); }
+.previsionnel-corrections[open] > summary { margin-bottom: var(--esp-3); }
+.previsionnel-pastille { display: inline-flex; align-items: center; gap: var(--esp-1); padding: 1px var(--esp-4); border: 1px solid var(--bordure-forte); border-radius: 999px; background: var(--panneau2); color: var(--texte); font-size: var(--fs-petit); }
+
+/* L'historique d'une case s'ouvre DANS la feuille : il ne reprend ni l'en-tête collé blanc ni les traits de la feuille (lisible en clair et en sombre). */
+.previsionnel-feuille .previsionnel-popover thead th { position: static; background: transparent; z-index: auto; }
+.previsionnel-feuille .previsionnel-popover th, .previsionnel-feuille .previsionnel-popover td { border: 0; border-bottom: 1px solid var(--bordure); }
+
+/* PR 8 : les documents du mois (fenêtre) et le panneau à droite. Couleurs du thème (clair ET sombre) ; seule la ligne éclairée du tableau garde un jaune posé sur la feuille (feuille claire) avec ▶ et traits : le sens ne tient pas à la couleur seule. */
+.previsionnel-dialogue-documents { width: min(640px, 100%); }
+.previsionnel-documents { gap: var(--esp-4); }
+.previsionnel-documents-titre { margin: 0; font-size: var(--fs-menu); font-weight: var(--poids-moyen); color: var(--texte); }
+.previsionnel-document-cadre { display: flex; flex-direction: column; gap: var(--esp-2); padding: var(--esp-3) var(--esp-4); border: 1px solid var(--bordure-forte); border-radius: var(--rayon); }
+.previsionnel-document-alerte { margin: 0; display: flex; align-items: center; gap: var(--esp-1); font-weight: var(--poids-moyen); color: var(--texte); }
+.previsionnel-document-manque { margin: 0; display: flex; align-items: center; gap: var(--esp-1); color: var(--texte2); }
+.previsionnel-document { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: var(--esp-2) var(--esp-4); padding: var(--esp-1) 0; border-bottom: 1px solid var(--bordure); }
+.previsionnel-document:last-child { border-bottom: 0; }
+.previsionnel-document-nom { display: inline-flex; align-items: center; gap: var(--esp-2); min-width: 0; padding: 0; border: 0; background: none; color: var(--texte); font: inherit; text-align: left; cursor: pointer; }
+.previsionnel-document-nom span { overflow-wrap: anywhere; }
+.previsionnel-document-nom:hover span { text-decoration: underline; }
+.previsionnel-document-nom:focus-visible { outline: 2px solid var(--accent-trait); outline-offset: 2px; border-radius: var(--rayon-petit); }
+.previsionnel-document-droite { display: inline-flex; align-items: center; gap: var(--esp-3); margin-left: auto; }
+.previsionnel-document-detail { flex-basis: 100%; order: 3; }
+.previsionnel-documents-plus > summary { cursor: pointer; color: var(--texte2); padding: var(--esp-1) 0; }
+.previsionnel-documents-ajouter { width: 100%; justify-content: center; }
+.previsionnel-ajout-attendus, .previsionnel-ajout-fichiers { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: var(--esp-1); }
+.previsionnel-ajout-attendus li, .previsionnel-ajout-fichier { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: var(--esp-2); }
+.previsionnel-ajout-nom { overflow-wrap: anywhere; min-width: 0; }
+.previsionnel-ajout-pastille { padding: 1px var(--esp-4); border: 1px solid var(--bordure-forte); border-radius: 999px; background: var(--panneau2); color: var(--texte); font-size: var(--fs-menu); white-space: nowrap; }
+.previsionnel-ajout-fichier .champ { width: auto; max-width: 100%; }
+
+/* Le tableau et le panneau côte à côte ; la poignée se glisse. Étroit : le tableau, puis le document dessous. */
+.previsionnel-duo { display: grid; grid-template-columns: minmax(0, var(--part-tableau, 45%)) 12px minmax(0, 1fr); align-items: start; min-width: 0; }
+.previsionnel-duo-tableau { min-width: 0; }
+.previsionnel-separateur { align-self: stretch; min-height: 120px; cursor: col-resize; touch-action: none; position: relative; }
+.previsionnel-separateur::after { content: ''; position: absolute; top: 0; bottom: 0; left: 5px; width: 2px; background: var(--bordure-forte); border-radius: 1px; }
+.previsionnel-separateur:hover::after, .previsionnel-separateur:focus-visible::after { background: var(--accent-trait); width: 3px; left: 4.5px; }
+.previsionnel-separateur:focus-visible { outline: 2px solid var(--accent-trait); outline-offset: -2px; }
+.previsionnel-panneau { position: sticky; top: var(--h-collant-page, 0px); display: flex; flex-direction: column; gap: var(--esp-2); min-width: 0; max-height: calc(100vh - var(--h-collant-page, 0px) - var(--esp-6)); }
+.previsionnel-panneau-tete { display: flex; align-items: center; justify-content: space-between; gap: var(--esp-3); }
+.previsionnel-panneau-nav { display: inline-flex; align-items: center; gap: var(--esp-3); color: var(--texte2); }
+.previsionnel-panneau-position { white-space: nowrap; }
+.previsionnel-panneau-nom { margin: 0; font-size: var(--fs-section); font-weight: var(--poids-moyen); color: var(--texte); overflow-wrap: anywhere; }
+.previsionnel-panneau-phrase { margin: var(--esp-1) 0 0; }
+.previsionnel-panneau-corps { flex: none; min-height: 360px; height: calc(100vh - 340px); overflow: auto; border: 1px solid var(--bordure); border-radius: var(--rayon); background: var(--panneau); }
+.previsionnel-panneau-balance { padding: var(--esp-4); display: flex; flex-direction: column; gap: var(--esp-3); }
+.previsionnel-droite { text-align: right !important; }
+.previsionnel-tableau-liste tr.previsionnel-eclairee td { font-weight: var(--poids-moyen); background: var(--accent-a33); }
+@media (max-width: 1000px) {
+  .previsionnel-duo { grid-template-columns: minmax(0, 1fr); gap: var(--esp-4); }
+  .previsionnel-separateur { display: none; }
+  .previsionnel-panneau { position: static; max-height: none; }
+}
+
+/* La ligne éclairée du tableau : jaune posé SUR la couleur du fichier (inset), traits noirs et ▶ ; la case ouverte a en plus un cadre. */
+.previsionnel-feuille tr.previsionnel-eclairee > td, .previsionnel-feuille tr.previsionnel-eclairee > th { box-shadow: inset 0 0 0 9999px rgba(255, 221, 0, .55); border-top: 2px solid var(--prev-feuille-texte); border-bottom: 2px solid var(--prev-feuille-texte); font-weight: var(--poids-moyen); }
+.previsionnel-feuille tr.previsionnel-eclairee .previsionnel-popover { font-weight: var(--poids-normal); }
+.previsionnel-feuille td.previsionnel-case-eclairee { outline: 2px solid var(--prev-feuille-texte); outline-offset: -3px; }
+.previsionnel-triangle { font-style: normal; }
+.previsionnel-questions { display: flex; flex-direction: column; gap: var(--esp-3); }
+
+/* PR 9 : les réponses du cadre des questions : listes et boutons empilés, à la largeur du cadre (jamais un bouton qui flotte à côté d'une liste). */
+.previsionnel-roles { display: grid; grid-template-columns: repeat(auto-fill, minmax(240px, 1fr)); gap: 8px 16px; width: 100%; margin-bottom: 8px; }
+.previsionnel-role { display: flex; flex-direction: column; gap: 2px; font-size: var(--taille-petite, 0.85rem); }
+.previsionnel-role .champ { width: 100%; }
+.previsionnel-question .previsionnel-recap-reponses { display: flex; flex-direction: column; align-items: stretch; gap: 8px; min-width: 240px; max-width: 320px; }
+.previsionnel-question[data-type="rubrique-renommee"] .previsionnel-recap-reponses, .previsionnel-question[data-type="meme-ligne"] .previsionnel-recap-reponses { flex-direction: row; min-width: 0; }
+.previsionnel-question[data-type="roles"] { flex-direction: column; align-items: stretch; }
+.previsionnel-question[data-type="roles"] .previsionnel-recap-reponses { max-width: none; width: 100%; }

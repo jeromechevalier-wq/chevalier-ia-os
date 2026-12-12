@@ -4,6 +4,9 @@ import { analyser, evaluer, ErreurNonGeree, ErreurValeur, deplacerRelatives, tex
 import { cellule as trouverCellule, bornes } from './feuille.js';
 import { decoderEntites } from './xml.js';
 
+// Longueur maximale d'une chaîne de cases qui dépendent l'une de l'autre (A1 = A2 + 1, A2 = A3 + 1…) : fixée par le code, pas par la pile de Node.
+export const CHAINE_MAX = 300;
+
 export class Calcul {
   constructor(cl) {
     this.cl = cl;
@@ -79,6 +82,7 @@ export class Calcul {
       this.nonCalculees.set(cle, { feuille: f.nom, cellule: numVersCol(c.col) + c.ligne, formule: this.texteFormule(f, c) ?? '', raison: r.raison });
       return r;
     }
+    if (this.enCours.size >= CHAINE_MAX) return garder('chaîne de cases trop longue, non gérée'); // limite fixe : la pile de Node ne décide jamais
     if (c.f.type === 'array') return garder('formule matricielle non gérée');
     this.enCours.add(cle);
     try {
@@ -91,7 +95,7 @@ export class Calcul {
       return r;
     } catch (e) {
       if (e instanceof ErreurNonGeree) return garder(e.raison);
-      if (e instanceof RangeError) return garder('formule trop profonde ou trop longue, non gérée');
+      if (e instanceof RangeError) return garder('chaîne de cases trop profonde, non gérée');
       throw e;
     } finally { this.enCours.delete(cle); }
   }

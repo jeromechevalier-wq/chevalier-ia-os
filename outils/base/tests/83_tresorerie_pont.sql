@@ -436,6 +436,7 @@ begin
 end $$;
 -- (1) Rejouer 083 ne change rien à ces tables ; (2) rend-la inutilisable : une facture arrive comme avant (transaction annulée).
 \ir ../migrations/083_tresorerie_pont.sql
+\ir ../migrations/084_tresorerie_societes_repetitions.sql
 do $$
 declare v_apres text;
 begin
@@ -493,7 +494,11 @@ begin
     format('select public.tresorerie_saisir_solde(1, %L)', public.tresorerie_aujourdhui()),
     format('select public.tresorerie_creer_repetition(%L, %L, 5, 100)', s, 'mois'),
     format('select public.tresorerie_arreter_repetition(%L)', gen_random_uuid()),
-    format('select public.tresorerie_regler_depart(%L)', (public.tresorerie_aujourdhui() + 3)::text)];
+    format('select public.tresorerie_regler_depart(%L)', (public.tresorerie_aujourdhui() + 3)::text),
+    format('select public.tresorerie_fusionner_societes(%L, %L)', s, gen_random_uuid()),
+    format('select public.tresorerie_modifier_repetition(%L, %L::jsonb)', gen_random_uuid(), '{"montant": 5}'),
+    format('select public.tresorerie_generer_maintenant(%L)', gen_random_uuid()),
+    format('select public.tresorerie_creer_repetition_depuis_ligne(%L, %L)', l, 'mois')];
 end $$;
 grant execute on function pg_temp.appels() to public;
 -- pont(): une requête par fonction du PONT.
@@ -508,6 +513,8 @@ begin
     'select count(*) from public.tresorerie_pont_a_retirer(null, null, 5)',
     'select count(*) from public.tresorerie_pont_a_remettre(null, null, 5)',
     'select count(*) from public.tresorerie_pont_a_dater(null, null, 5)',
+    format('select public.tresorerie_pont_generer(%L)', gen_random_uuid()),
+    'select count(*) from public.tresorerie_pont_a_generer(null, null, 5)',
     'select public.tresorerie_pont_depart()::text',
     'select public.tresorerie_pont_controle()::text'];
 end $$;
@@ -759,7 +766,7 @@ begin
   perform public.tresorerie_entrer_pont();
   perform pg_temp.egal((select count(*)::int from public.tresorerie_soldes), 0, 'C1 : après entrer_pont, la routine ne lit aucun solde');
   perform pg_temp.egal((select count(*)::int from public.tresorerie_societes), 0, 'C1 : ni aucune société');
-  perform pg_temp.egal((select count(*)::int from public.tresorerie_repetitions), 0, 'C1 : ni aucune dépense qui revient');
+  perform pg_temp.egal((select count(*)::int from public.tresorerie_repetitions), 0, 'C1 : ni aucune dépense qui revient (aucune n''existe ici ; depuis 084 la routine les lit pour les faire avancer : voir 84_tresorerie_societes.sql)');
   perform pg_temp.egal((select count(*)::int from public.tresorerie_lignes where origine <> 'achats'), 0, 'C1 : ni aucune ligne saisie à la main');
   perform pg_temp.egal((select count(*)::int > 0 from public.tresorerie_lignes where origine = 'achats'), true, 'C1 : elle voit les lignes d''Achats (c''est son travail)');
   perform pg_temp.egal((select count(*)::int from public.tresorerie_historique h where h.ligne_id is null), 0, 'C1 : et pas l''historique des sociétés ni des soldes');
@@ -851,7 +858,9 @@ create temp table t83_empreinte as
          (select string_agg(md5(pg_get_functiondef(p.oid)), ',' order by p.oid::regprocedure::text) from pg_proc p where p.pronamespace = 'public'::regnamespace and p.proname like 'tresorerie\_%') as corps;
 grant select on t83_empreinte to public;
 \ir ../migrations/083_tresorerie_pont.sql
+\ir ../migrations/084_tresorerie_societes_repetitions.sql
 \ir ../migrations/083_tresorerie_pont.sql
+\ir ../migrations/084_tresorerie_societes_repetitions.sql
 do $$
 declare declare_espace_avant text;
 begin
@@ -904,6 +913,7 @@ end $$;
 reset role;
 -- Le rejeu de 083 rouvre la routine.
 \ir ../migrations/083_tresorerie_pont.sql
+\ir ../migrations/084_tresorerie_societes_repetitions.sql
 select pg_temp.routine('espace-a');
 set role porte;
 do $$ begin perform pg_temp.egal((public.tresorerie_pont_controle() ->> 'jour_j')::boolean, true, 'T-PR2.13 : rejouée après le retour arrière, la routine marche de nouveau'); end $$;

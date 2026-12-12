@@ -99,7 +99,7 @@ describe('T-PR3.15 droits (avant la base)', () => {
     for (const email of ['', undefined, 'sans-arobase']) await assert.rejects(p.s.executer(NAV(email), DEMANDE), refuse(403, 'tresorerie_droit_refuse'));
     assert.equal(p.base.ouvertures(), 0);
   });
-  for (const voie of ['n8n', 'assistant', 'assistant_claude', 'assistant_chatgpt', 'robot_courrier', 'robot_lecture', 'courrier_auto', 'routine']) {
+  for (const voie of ['n8n', 'assistant', 'assistant_claude', 'assistant_chatgpt', 'robot_courrier', 'robot_lecture', 'courrier_auto', 'routine', 'robot_copie']) {
     test(`T-PR3.15 droits : la voie « ${voie} » est refusée sans lire la configuration ni ouvrir la base`, async () => {
       const p = service({ tresorerie: [ADRESSE, 'n8n', 'robot'] });
       await assert.rejects(p.s.executer({ voie, email: ADRESSE }, DEMANDE), refuse(403, 'voie_refusee'));
@@ -226,7 +226,12 @@ describe('T-PR3.18 demandes', () => {
     await assert.rejects(p.s.executer(NAV(ADRESSE), [DEMANDE]), (e) => e.statut === 404);
   });
   test('T-PR3.18 demandes : la liste d\'actions est fermée, écrite nom par nom', () => {
-    assert.deepEqual([...ACTIONS_TRESORERIE], ['tresorerie_lire_tableau']);
+    assert.deepEqual([...ACTIONS_TRESORERIE], [
+      'tresorerie_lire_tableau', 'tresorerie_lire_fenetre', 'tresorerie_lire_historique', 'tresorerie_lire_retirees', 'tresorerie_chercher_doublon', 'tresorerie_lire_societes', 'tresorerie_lire_repetitions', 'tresorerie_lire_prevision',
+      'tresorerie_regler', 'tresorerie_remettre_a_payer', 'tresorerie_changer_date', 'tresorerie_decouper', 'tresorerie_redecouper_reste', 'tresorerie_marquer_urgent', 'tresorerie_corriger_ligne',
+      'tresorerie_delegation', 'tresorerie_delegation_payee', 'tresorerie_retirer_ligne', 'tresorerie_remettre_ligne', 'tresorerie_defaire', 'tresorerie_ajouter_ligne',
+      'tresorerie_creer_societe', 'tresorerie_modifier_societe', 'tresorerie_fusionner_societes', 'tresorerie_creer_repetition', 'tresorerie_modifier_repetition', 'tresorerie_arreter_repetition',
+      'tresorerie_saisir_solde', 'tresorerie_exporter_excel', 'tresorerie_lire_copie']);
     assert.ok(Object.isFrozen(ACTIONS_TRESORERIE));
     const { s } = service();
     assert.equal(s.ecranSeulement, true);
@@ -273,7 +278,9 @@ describe('T-PR3.19 lecture seule', () => {
   });
   test('T-PR3.19 lecture seule : le texte du service ne contient ni insert, ni update, ni delete, ni appel à une fonction d\'écriture', () => {
     const texte = readFileSync(new URL('../functions/src/base/tresorerie-base.js', import.meta.url), 'utf8').toLowerCase();
-    for (const mot of ['insert ', 'update ', 'delete ', 'truncate', 'perform ', 'tresorerie_creer', 'tresorerie_modifier', 'tresorerie_regler', 'tresorerie_retirer', 'tresorerie_marquer']) assert.ok(!texte.includes(mot), mot);
+    // PR 4 : les noms d'actions d'écriture sont dans la liste fermée du service ; le SQL d'écriture vit dans tresorerie-ecritures.js, jamais ici.
+    for (const mot of ['insert ', 'update ', 'delete ', 'truncate', 'perform ']) assert.ok(!texte.includes(mot), mot);
+    assert.doesNotMatch(texte, /public\.tresorerie_(creer|modifier|regler|retirer|marquer|ajouter|changer|decouper|redecouper|delegation|remettre|defaire|saisir|arreter)/);
     const texteOnglets = readFileSync(new URL('../functions/src/base/tresorerie-onglets.js', import.meta.url), 'utf8').toLowerCase();
     assert.ok(!/\b(insert|update|delete)\b/.test(texteOnglets.replace(/\/\/.*$/gm, '')));
   });

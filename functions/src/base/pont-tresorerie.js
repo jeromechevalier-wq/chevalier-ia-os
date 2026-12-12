@@ -23,6 +23,8 @@ const LISTES = Object.freeze([
   { nom: 'remettre', liste: 'tresorerie_pont_a_remettre', geste: 'tresorerie_pont_remettre' },
   { nom: 'dater', liste: 'tresorerie_pont_a_dater', geste: 'tresorerie_pont_dater' },
 ]);
+/** La création des lignes des dépenses qui reviennent (migration 084) : à part des quatre listes du pont, car elle ne dépend pas du jour J. */
+const GENERATION = Object.freeze({ liste: 'tresorerie_pont_a_generer', geste: 'tresorerie_pont_generer' });
 const SQL_DEPART = 'select public.tresorerie_pont_depart()::text as depart';
 const SQL_CONTROLE = 'select public.tresorerie_pont_controle() as controle';
 const sqlListe = (nom) => `select cible_id, arrivee from public.${nom}($1::timestamptz, $2::uuid, $3::int)`;
@@ -35,7 +37,7 @@ const silencieux = (e) => e instanceof ConfigurationAbsente || CODES_SILENCE.has
 /** Une ligne du journal du serveur : liste blanche, nombres et codes seulement (jamais un texte de facture ; le seul identifiant admis est l'uuid d'une facture). */
 export function ligneDeJournalPont(entree) {
   const ligne = { severity: entree?.severity === 'ERROR' ? 'ERROR' : 'INFO', message: typeof entree?.message === 'string' ? entree.message.slice(0, 120) : 'pont tresorerie' };
-  for (const c of ['action', 'code', 'motif', 'dureeMs', 'ajoutees', 'retirees', 'remises', 'datees', 'erreurs', 'restantes', 'jour_j', 'a', 'c', 'd', 'e', 'g', 'f', 'reparees']) {
+  for (const c of ['action', 'code', 'motif', 'dureeMs', 'ajoutees', 'retirees', 'remises', 'datees', 'erreurs', 'restantes', 'creees', 'repetitions', 'jour_j', 'a', 'c', 'd', 'e', 'g', 'f', 'reparees']) {
     const v = entree?.[c];
     if (v === undefined || v === null) continue;
     ligne[c] = typeof v === 'string' ? v.slice(0, 40) : v;
@@ -119,6 +121,49 @@ export function creerServicePont({ lireConfiguration, ouvrirConnexion, maintenan
     return sortie(refuse ? 'acces_refuse' : bilan.erreurs ? 'avec_erreurs' : 'ok', refuse || bilan.erreurs ? 'ERROR' : 'INFO');
   }
 
+  /**
+   * La création à l'avance des lignes des dépenses qui reviennent (PR 5, migration 084) : UNE FOIS PAR JOUR, indépendante du jour J (elle ne lit que les dépenses qui reviennent). Même règles que `passage` :
+   * page par page, un geste par transaction, un échec est compté et sauté. Les mêmes sorties silencieuses (pas branchée, pas installée) ; jamais une valeur dans le journal.
+   */
+  async function generation({ budgetMs = BUDGET_PASSAGE_MS } = {}) {
+    const debut = maintenant();
+    const bilan = { creees: 0, repetitions: 0, erreurs: 0 };
+    const sortie = (motif, severity = 'INFO') => { journal({ severity, message: `pont tresorerie : generation ${motif}`, action: 'pont_generation', motif, dureeMs: maintenant() - debut, ...bilan }); return { ...bilan, motif }; };
+    let config;
+    try { config = await lireConfiguration(); } catch (e) {
+      if (e instanceof ConfigurationAbsente) return { ...bilan, motif: 'pas_branchee' };
+      return sortie('configuration_illisible', 'ERROR');
+    }
+    let apres = null;
+    let apresId = null;
+    for (;;) {
+      if (maintenant() - debut > budgetMs) return sortie('budget_epuise');
+      let page;
+      try {
+        page = await avecReprises(() => acces.dansTransaction(config, ROBOT, true, async (cx) => (await cx.interroger(sqlListe(GENERATION.liste), [apres, apresId, TAILLE_PAGE])).rows));
+      } catch (e) {
+        if (silencieux(e)) return { ...bilan, motif: 'pas_installe' };
+        if (estRefus(e)) return sortie('acces_refuse', 'ERROR');
+        return sortie('panne', 'ERROR');
+      }
+      if (!page.length) break;
+      for (const r of page) {
+        if (maintenant() - debut > budgetMs) return sortie('budget_epuise');
+        try {
+          const res = await avecReprises(() => acces.dansTransaction(config, ROBOT, false, async (cx) => (await cx.interroger(sqlGeste(GENERATION.geste), [r.cible_id])).rows[0]?.resultat));
+          if (res?.fait) { bilan.repetitions += 1; bilan.creees += Number.isInteger(res.creees) ? res.creees : 0; }
+        } catch (e) {
+          bilan.erreurs += 1;
+          journal({ severity: 'ERROR', message: 'pont tresorerie : generation en échec', action: 'pont_generation_geste', code: String(e?.code ?? 'inconnu').slice(0, 20) });
+        }
+      }
+      if (page.length < TAILLE_PAGE) break;
+      apres = page[page.length - 1].arrivee;
+      apresId = page[page.length - 1].cible_id;
+    }
+    return sortie(bilan.erreurs ? 'avec_erreurs' : 'ok', bilan.erreurs ? 'ERROR' : 'INFO');
+  }
+
   /** Le contrôle de nuit : un passage de réparation, puis le contrôle en LECTURE SEULE. Une ligne de journal, au format fixe ; ERROR si (a), (c), (d) ou (g) n'est pas à zéro. */
   async function controleDeNuit({ reparer = () => passage({ sansJournal: true }) } = {}) {
     const debut = maintenant();
@@ -153,5 +198,5 @@ export function creerServicePont({ lireConfiguration, ouvrirConnexion, maintenan
     return { ecart, controle: c, reparees };
   }
 
-  return { passage, controleDeNuit };
+  return { passage, generation, controleDeNuit };
 }

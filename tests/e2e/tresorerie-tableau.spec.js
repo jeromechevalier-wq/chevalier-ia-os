@@ -141,7 +141,7 @@ test('T-PR3.27 onglets : de janvier 2026 au dernier mois, onglet courant repér�
   expect(await onglets.count()).toBe(12);
   await expect(onglets.first()).toHaveAttribute('data-mois', '2026-01');
   await expect(page.locator('button[data-mois="2026-12"]')).toHaveClass(/courant/);
-  await expect(page.locator('[data-role="bientot"][data-bouton="PRÉVISION"]')).toHaveAttribute('aria-disabled', 'true');
+  await expect(page.locator('[data-role="onglet-prevision"]')).not.toHaveAttribute('aria-disabled', 'true');   // PR 6 : « PRÉVISION » est un vrai onglet
   await page.locator('button[data-mois="2026-09"]').click();
   await expect(page.locator('button[data-mois="2026-09"]')).toHaveAttribute('aria-selected', 'true');
   const impaye = ligneDe(page, 'FA-101');
@@ -376,8 +376,7 @@ test('T-PR3.35 lecture seule : aucun champ, aucun crayon dans le tableau ; les s
   await ouvrir(page);
   await expect(page.locator('[data-module="tresorerie"] table input, [data-module="tresorerie"] table textarea, [data-module="tresorerie"] table select')).toHaveCount(0);
   await expect(page.locator('[data-module="tresorerie"] table [data-action="modifier"], [data-module="tresorerie"] table .icone-pencil, [data-module="tresorerie"] table [contenteditable]')).toHaveCount(0);   // aucun crayon, rien d'éditable
-  for (const nom of ['Excel', 'Imprimer', 'Modifier une facture', '+ Facture']) await page.locator(`[data-role="bientot"][data-bouton="${nom}"]`).dispatchEvent('click');
-  await page.locator('[data-role="bientot"][data-bouton="PRÉVISION"]').dispatchEvent('click');
+  await expect(page.locator('[data-role="excel"]')).toBeVisible();   // PR 7 : « Excel » existe ; on ne clique pas ici (il appellerait la porte de l'export, essayée dans tresorerie-excel.spec.js)
   const appels = await page.evaluate(() => window.__appels);
   expect(appels.length).toBeGreaterThan(0);
   expect(appels.every((a) => a.chemin === '/action/tresorerie_lire_tableau' && a.methode === 'POST')).toBe(true);
@@ -430,18 +429,18 @@ test('T-PR3.39 urgent : une ligne urgente porte ⚠ après le nom avec le mot «
 });
 
 // ————— T-PR3.40 boutons grisés —————
-test('T-PR3.40 boutons grisés : « Excel », « Imprimer », « Modifier une facture », « + Facture » et l\'onglet « PRÉVISION » : aria-disabled, « Bientôt disponible » au survol et au clic, aucun appel', async ({ page }) => {
+test('T-PR3.40 boutons : « Excel » et « Imprimer » ne sont plus grisés depuis la PR 7 (ni aria-disabled, ni « Bientôt disponible ») ; l\'onglet « PRÉVISION » est prêt depuis la PR 6 ; « Modifier une facture » et « + Facture » depuis la PR 4', async ({ page }) => {
   await ouvrir(page);
-  const avant = await page.evaluate(() => window.__appels.length);
-  for (const nom of ['Excel', 'Imprimer', 'Modifier une facture', '+ Facture', 'PRÉVISION']) {
-    const b = page.locator(`[data-role="bientot"][data-bouton="${nom}"]`);
-    await expect(b).toHaveAttribute('aria-disabled', 'true');
-    await expect(b).toHaveAttribute('title', 'Bientôt disponible');
-    await b.dispatchEvent('click');   // aria-disabled : un vrai clic suffit aussi, l'événement est envoyé pour ne pas dépendre de l'état du pointeur
-    await expect(page.locator('.toast', { hasText: 'Bientôt disponible' })).toBeVisible();
+  for (const role of ['excel', 'imprimer', 'modifier-facture', 'ajouter-facture']) {
+    const b = page.locator(`[data-role="${role}"]`);
+    await expect(b).toBeEnabled();
+    await expect(b).not.toHaveAttribute('aria-disabled', 'true');
+    await expect(b).not.toHaveAttribute('title', 'Bientôt disponible');
   }
-  expect(await page.evaluate(() => window.__appels.length)).toBe(avant);
-  await capturer(page, 'T-PR3.40-boutons-grises-sombre');
+  await expect(page.locator('[data-module="tresorerie"] [data-role="bientot"]')).toHaveCount(0);
+  await expect(page.locator('[data-role="excel"]')).toContainText('Excel');
+  await expect(page.locator('[data-role="imprimer"]')).toContainText('Imprimer');
+  await capturer(page, 'T-PR3.40-boutons-prets-sombre');
 });
 
 // ————— T-PR3.41 filtre PAR visible —————

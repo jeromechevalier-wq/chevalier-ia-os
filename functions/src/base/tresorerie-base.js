@@ -1,5 +1,6 @@
-// Module Trésorerie, PR 3 : le SERVICE de la porte (route /action/<nom> de porte-base.js), en LECTURE SEULE. Modèle : base/courrier-actions.js.
-// Une seule action, `tresorerie_lire_tableau` (liste fermée écrite nom par nom ; les PR suivantes ajoutent leurs actions d'écriture à ce même service).
+// Module Trésorerie : le SERVICE de la porte (route /action/<nom> de porte-base.js). Modèle : base/courrier-actions.js.
+// PR 3 : `tresorerie_lire_tableau` (lecture seule). PR 4 : les lectures des fenêtres (société et factures à choisir, historique, lignes retirées, doublon) ici, et les ÉCRITURES dans
+// base/tresorerie-ecritures.js (une action = une fonction de la base, UNE transaction ; liste fermée écrite nom par nom ci-dessous).
 // Qui l'appelle : seulement la porte, voie `navigateur` (écran, jeton Firebase vérifié). Toute autre voie (n8n, assistants, robots) est refusée ICI et par la porte, avant la base.
 // Deux barrières : (1) le SERVEUR vérifie la PERSONNE (comptes_tresorerie ou comptes_jerome_seul, avant de lire la configuration) ; (2) la BASE vérifie le rôle, la voie ET sa propre liste
 // (`tresorerie_acces_ouvert()`, dans la même transaction) : faux = refus, jamais un tableau vide (sinon une personne absente de la liste verrait « Aucune facture »).
@@ -10,11 +11,28 @@ import { ErreurPorte } from './porte-requetes.js';
 import { ErreurConnexionBase } from './cloudsql.js';
 import { emailDans } from '../securite/reglages-maison.js';
 import { construireTableau, MoisHorsPlage, moisValide, VUES } from './tresorerie-onglets.js';
+import { ECRITURES, DemandeInvalide, uuid, uuidOuNull, texteOuNull as texteBorneOuNull } from './tresorerie-ecritures.js';
+import { construirePrevision, SQL_PREVISION, SQL_PREVISION_SEMAINES, SQL_PREVISION_LIGNES, LIGNES_PREVISION_MAX } from './tresorerie-prevision.js';
+import { fabriquerClasseurTresorerie, TYPE_XLSX } from './tresorerie-excel.js';
 
 export const PREFIXE_TRESORERIE = 'tresorerie_';
-export const ACTIONS_TRESORERIE = Object.freeze(['tresorerie_lire_tableau']);
+// La liste fermée, écrite nom par nom (un test la compare aux lectures et aux écritures).
+export const ACTIONS_LECTURE_TRESORERIE = Object.freeze(['tresorerie_lire_tableau', 'tresorerie_lire_fenetre', 'tresorerie_lire_historique', 'tresorerie_lire_retirees', 'tresorerie_chercher_doublon', 'tresorerie_lire_societes', 'tresorerie_lire_repetitions', 'tresorerie_lire_prevision', 'tresorerie_exporter_excel', 'tresorerie_lire_copie']);
+export const ACTIONS_TRESORERIE = Object.freeze([
+  'tresorerie_lire_tableau', 'tresorerie_lire_fenetre', 'tresorerie_lire_historique', 'tresorerie_lire_retirees', 'tresorerie_chercher_doublon', 'tresorerie_lire_societes', 'tresorerie_lire_repetitions', 'tresorerie_lire_prevision',
+  'tresorerie_regler', 'tresorerie_remettre_a_payer', 'tresorerie_changer_date', 'tresorerie_decouper', 'tresorerie_redecouper_reste', 'tresorerie_marquer_urgent', 'tresorerie_corriger_ligne',
+  'tresorerie_delegation', 'tresorerie_delegation_payee', 'tresorerie_retirer_ligne', 'tresorerie_remettre_ligne', 'tresorerie_defaire', 'tresorerie_ajouter_ligne',
+  'tresorerie_creer_societe', 'tresorerie_modifier_societe', 'tresorerie_fusionner_societes', 'tresorerie_creer_repetition', 'tresorerie_modifier_repetition', 'tresorerie_arreter_repetition',
+  'tresorerie_saisir_solde', 'tresorerie_exporter_excel', 'tresorerie_lire_copie',
+]);
+/** PR 8 : les causes d'échec d'une copie de nuit (liste FERMÉE, la même que la contrainte de la base, migration 085) ; l'écran écrit lui-même la phrase de chaque code. Jamais un texte libre. */
+export const CODES_ECHEC_COPIE = Object.freeze(['acces_refuse', 'dossier_introuvable', 'espace_plein', 'connexion', 'fichier_refuse', 'autre']);
 export const VOIES_TRESORERIE = Object.freeze(['navigateur']);
 export const LIGNES_MAX = 20_000;
+/** Le fichier Excel rendu par la porte : 12 Mo au plus (jamais une réponse que le navigateur ne saurait pas porter). */
+export const OCTETS_EXCEL_MAX = 12 * 1024 * 1024;
+/** Les lignes placées dans les onglets (toutes les années) : au-delà, la porte refuse (message « fichier trop gros ») plutôt que de fabriquer un fichier énorme. */
+export const LIGNES_EXCEL_MAX = 60_000;
 
 export const MESSAGES_TRESORERIE = Object.freeze({
   voie_refusee: 'Accès à la base refusé.',
@@ -26,11 +44,49 @@ export const MESSAGES_TRESORERIE = Object.freeze({
   base_injoignable: 'La base a un souci, réessaie dans un instant.',
   non_installe: 'La trésorerie n\'est pas encore installée dans la base de cette maison.',
   erreur_base: 'La base a un souci, réessaie dans un instant.',
+  conflit: 'Cette société existe déjà.',
+  conflit_autre: 'Cet enregistrement existe déjà : recharge la page.',
+});
+
+// Les refus de la base (code `detail` des fonctions de la PR 1) : statut et phrase en français simple, jamais le texte de `pg` (qui peut citer une valeur).
+export const REFUS_BASE = Object.freeze({
+  acces_refuse: [403, 'Cet écran est réservé aux personnes autorisées.'],
+  societe_introuvable: [404, 'Cette société est introuvable : recharge la page.'],
+  ligne_introuvable: [404, 'Cette ligne est introuvable : recharge la page.'],
+  echeance_introuvable: [404, 'Cette facture est introuvable : recharge la page.'],
+  facture_introuvable: [404, 'Cette facture est introuvable : recharge la page.'],
+  fournisseur_introuvable: [404, 'Ce fournisseur est introuvable.'],
+  repetition_introuvable: [404, 'Cette dépense qui revient est introuvable.'],
+  repetition_arretee: [409, 'Cette dépense ne revient plus : crées-en une nouvelle.'],
+  fusion_impossible: [400, 'Choisis deux sociétés différentes.'],
+  echeance_remplacee: [409, 'Cette échéance a changé entre-temps : recharge la page.'],
+  ligne_retiree: [409, 'Cette ligne est retirée : remets-la d\'abord.'],
+  defaire_impossible: [409, 'Ce changement ne peut pas être défait.'],
+  delegation_active: [409, 'Impossible : cette facture est déjà payée ou en délégation.'],
+  pas_en_delegation: [409, 'Cette facture n\'est pas payée par le client.'],
+  societe_existe: [409, 'Cette société existe déjà.'],
+  fournisseur_pris: [409, 'Ce fournisseur est déjà relié à une autre société.'],
+  repetition_existe: [409, 'Cette ligne fait déjà partie d\'une dépense qui revient.'],
+  plusieurs_parts: [409, 'Cette facture a plusieurs parts : change la date de chaque part.'],
+  champ_achats: [409, 'Ce champ se corrige dans les Achats.'],
+  champ_inconnu: [400, 'Rien à corriger.'],
+  copie_limite: [429, 'Trop de remises du fichier aujourd’hui.'],   // PR 8 : la borne de remises par jour
+  copie_invalide: [400, 'Résultat de copie invalide.'],   // PR 8 : la copie de nuit (service du robot, tresorerie-copie.js)
+  date_lue_figee: [409, 'La date lue sur la facture ne se remplace pas : la nouvelle date s\'écrit à côté.'],
+  raison_obligatoire: [400, 'Dis pourquoi tu retires cette ligne.'],
+  montant_invalide: [400, 'Le montant doit être un nombre positif.'],
+  nom_obligatoire: [400, 'Donne un nom à la société.'],
+  sens_invalide: [400, 'Dis si c\'est un client ou un fournisseur.'],
+  famille_invalide: [400, 'Famille inconnue.'],
+  moyen_invalide: [400, 'Moyen de paiement inconnu.'],
+  date_obligatoire: [400, 'Donne une date.'],
+  parts_invalides: [400, 'Les parts ne sont pas valides : une date réelle et un montant positif pour chacune.'],
+  periodicite_invalide: [400, 'Périodicité inconnue.'],
+  jour_invalide: [400, 'Le jour va de 1 à 31.'],
 });
 const refus = (statut, code) => new ErreurPorte(statut, code, MESSAGES_TRESORERIE[code]);
 const objetSimple = (v) => v !== null && typeof v === 'object' && !Array.isArray(v) && !Buffer.isBuffer(v);
 
-const CLES_PERMISES = Object.freeze(['action', 'mois', 'vue']);
 
 // Les requêtes (valeurs jamais mises dans le texte ; colonnes NOMMÉES, jamais `*`). Dates et montants lus en TEXTE : jamais un objet Date (décalage d'un jour selon le fuseau),
 // jamais un nombre à virgule (les montants deviennent des centimes entiers ci-dessous).
@@ -66,15 +122,284 @@ export function ligneBrute(r) {
   };
 }
 
-/** Les pannes de la base, traduites (jamais le texte de `pg`, qui peut citer une valeur). */
+/** Les pannes et les refus de la base, traduits (jamais le texte de `pg`, qui peut citer une valeur). */
 export function traduireErreurTresorerie(e) {
   if (e instanceof ErreurPorte) return e;
   if (e instanceof ErreurConnexionBase) return refus(503, 'base_injoignable');
   const code = typeof e?.code === 'string' ? e.code : '';
+  if (code === 'P0001') {
+    const detail = typeof e.detail === 'string' ? e.detail : '';
+    const connu = Object.hasOwn(REFUS_BASE, detail) ? REFUS_BASE[detail] : null;
+    if (connu) return new ErreurPorte(connu[0], detail === 'acces_refuse' ? 'tresorerie_droit_refuse' : detail, connu[1]);
+    return refus(500, 'erreur_base');
+  }
+  if (code === '23505') return refus(409, typeof e.constraint === 'string' && e.constraint.includes('societe') ? 'conflit' : 'conflit_autre');   // deux enregistrements qui se croisent (même société créée deux fois)
+  if (code === '22P02' || code === '22007' || code === '22008' || code === '22003' || code === '22023' || code === '23502' || code === '23503' || code === '23514') return refus(400, 'demande_invalide');
   if (code === '42P01' || code === '42883') return refus(503, 'non_installe');   // table, vue ou fonction absente : la migration n'est pas installée
   if (code === '42501') return refus(403, 'tresorerie_droit_refuse');
   return refus(500, 'erreur_base');
 }
+
+// ————— Les lectures des fenêtres (PR 4) : colonnes NOMMÉES, dates et montants en TEXTE, centimes entiers rendus ; aucun mot d'écriture dans ce fichier —————
+const LIMITE_FENETRE = 20_000;
+export const SQL_SOCIETES = 'select id::text as id, nom, sens, famille, salaires from public.tresorerie_societes where archive_le is null order by lower(nom) limit 5001';
+export const SQL_FENETRE_ECHEANCES = 'select echeance_id::text as echeance_id, ligne_id::text as ligne_id, societe_id::text as societe_id, origine, nom, sens, famille, salaires, numero, '
+  + 'date_piece::text as date_piece, montant::text as montant, montant_piece::text as montant_piece, montant_signe::text as montant_signe, avoir, date_lue::text as date_lue, '
+  + 'date_saisie::text as date_saisie, date_echeance::text as date_echeance, regle_le::text as regle_le, moyen, delegation, delegation_payee_le::text as delegation_payee_le, '
+  + 'urgent, a_confirmer, rang::int as rang, nb_parts::int as nb_parts, sans_montant, est_solde '
+  + `from public.tresorerie_v_echeances where not est_solde or echeance_id = $1::uuid limit ${LIMITE_FENETRE + 1}`;
+export const SQL_HISTORIQUE = 'select id::text as id, ordre::text as ordre, action, qui, par_ou, to_char(quand at time zone \'Europe/Paris\', \'YYYY-MM-DD HH24:MI\') as quand, avant, apres, annule_id::text as annule_id, '
+  + 'echeance_id::text as echeance_id from public.tresorerie_historique h where h.ligne_id = $1::uuid order by h.ordre desc limit 201';
+const SENS_RETIREE = "case when l.societe_id is null then 'fournisseur' else s.sens end";
+const AVOIR_RETIREE = "case when l.facture_id is not null then coalesce(f.type_document = 'avoir', false) else l.avoir end";
+// Le signe (+1 : on reçoit, -1 : on paie) est calculé ICI : un client reçoit, un avoir inverse.
+export const SQL_RETIREES = `select l.id::text as ligne_id, coalesce(s.nom, f.fournisseur) as nom, ${SENS_RETIREE} as sens, coalesce(l.numero, f.numero) as numero, `
+  + 'coalesce(l.date_piece, f.date_facture)::text as date_piece, coalesce(l.montant_ttc, f.montant_ttc)::text as montant, '
+  + `${AVOIR_RETIREE} as avoir, (case when ${SENS_RETIREE} = 'client' then 1 else -1 end) * (case when ${AVOIR_RETIREE} then -1 else 1 end) as signe, l.origine, l.commentaire_retrait, l.retrait_auto, l.archive_le::text as retiree_le `
+  + 'from public.tresorerie_lignes l left join public.tresorerie_societes s on s.id = l.societe_id left join public.factures f on f.id = l.facture_id '
+  + 'where l.archive_le is not null order by l.archive_le desc limit 501';
+export const SQL_DOUBLON = 'select distinct on (e.ligne_id) e.ligne_id::text as ligne_id, e.nom, e.numero, e.date_piece::text as date_piece, e.montant_piece::text as montant, e.origine, '
+  + 'coalesce(e.date_echeance, e.regle_le)::text as repere from public.tresorerie_v_echeances e '
+  + 'where lower(btrim(e.numero)) = lower(btrim($3::text)) and (e.societe_id = $1::uuid or ($2::text is not null and public.tresorerie_nom_simple(e.nom) = public.tresorerie_nom_simple($2::text))) '
+  + 'order by e.ligne_id, e.rang limit 5';
+const ACTIONS_DEFAISABLES = Object.freeze(['changer_date', 'regler', 'remettre_a_payer', 'urgent', 'delegation', 'corriger', 'retirer', 'remettre']);
+const collateurFr = new Intl.Collator('fr', { sensitivity: 'base' });
+
+/** Une échéance de la vue pour la fenêtre : dates en texte, montants en centimes entiers. */
+export function echeanceDeFenetre(r) {
+  return {
+    echeance_id: r.echeance_id, ligne_id: r.ligne_id, societe_id: texteOuNull(r.societe_id), origine: texteOuNull(r.origine), nom: texteOuNull(r.nom), sens: r.sens ?? null, famille: r.famille ?? 'normal', salaires: r.salaires === true,
+    numero: texteOuNull(r.numero), date_piece: texteOuNull(r.date_piece), montant: enCentimes(r.montant), montant_piece: enCentimes(r.montant_piece), montant_signe: enCentimes(r.montant_signe), avoir: r.avoir === true,
+    date_lue: texteOuNull(r.date_lue), date_saisie: texteOuNull(r.date_saisie), date_echeance: texteOuNull(r.date_echeance), regle_le: texteOuNull(r.regle_le), moyen: texteOuNull(r.moyen),
+    delegation: r.delegation === true, delegation_payee_le: texteOuNull(r.delegation_payee_le), urgent: r.urgent === true, a_confirmer: r.a_confirmer === true,
+    rang: Number(r.rang) || 1, nb_parts: Number(r.nb_parts) || 1, sans_montant: r.sans_montant === true, solde: r.est_solde === true,
+  };
+}
+
+/** Quel changement de l'historique peut être défait : le DERNIER qui n'est ni un « défaire » ni déjà défait, s'il est d'une action défaisable (même règle que la base, qui la revérifie). `entrees` : du plus récent au plus ancien. */
+export function entreesDeHistorique(rows) {
+  const annulees = new Set(rows.map((r) => r.annule_id).filter(Boolean));
+  const dernier = rows.find((r) => r.action !== 'defaire' && r.action !== 'date_lue' && !annulees.has(r.id));   // la date lue sur la facture est écrite par la base : jamais « le dernier changement » de la personne
+  return rows.map((r) => ({
+    id: r.id, action: r.action, qui: r.qui, par_ou: r.par_ou ?? null, quand: r.quand, avant: r.avant ?? null, apres: r.apres ?? null, defait: annulees.has(r.id),
+    defaisable: dernier?.id === r.id && ACTIONS_DEFAISABLES.includes(r.action),
+  }));
+}
+
+// ————— PR 5 : l'écran « Sociétés » et les dépenses qui reviennent (lectures) —————
+export const SQL_SOCIETES_ECRAN = 'select s.id::text as id, s.nom, s.sens, s.famille, s.salaires, s.fournisseur_id::text as fournisseur_id, f.nom as fournisseur_nom, '
+  + '(select count(*)::int from public.tresorerie_lignes l where l.societe_id = s.id and l.archive_le is null) as nb_lignes, '
+  + "(select count(*)::int from public.tresorerie_repetitions r where r.societe_id = s.id and r.arretee_le is null) as nb_repetitions, "
+  + "to_char((select max(l.cree_le) from public.tresorerie_lignes l where l.societe_id = s.id), 'YYYY-MM-DD') as derniere_activite "
+  + 'from public.tresorerie_societes s left join public.fournisseurs f on f.id = s.fournisseur_id where s.archive_le is null order by lower(s.nom) limit 5001';
+export const SQL_FOURNISSEURS_LIBRES = 'select f.id::text as id, f.nom from public.fournisseurs f where not exists (select 1 from public.tresorerie_societes s where s.fournisseur_id = f.id and s.archive_le is null) order by lower(f.nom) limit 2001';
+export const SQL_REPETITIONS = 'select r.id::text as id, r.societe_id::text as societe_id, s.nom as societe_nom, s.sens, r.periodicite, r.jour, r.montant::text as montant, r.moyen, r.avoir, '
+  + "to_char(r.prochaine_le, 'YYYY-MM-DD') as prochaine_le, r.arretee_le is not null as arretee, r.montant_prochain::text as montant_prochain, "
+  + "(select count(*)::int from public.tresorerie_lignes l where l.repetition_id = r.id and l.archive_le is null) as nb_lignes, "
+  + "to_char((select min(e.date_saisie) from public.tresorerie_lignes l join public.tresorerie_echeances e on e.ligne_id = l.id where l.repetition_id = r.id and l.archive_le is null and e.remplacee_le is null and e.regle_le is null and e.date_saisie >= (select public.tresorerie_aujourdhui())), 'YYYY-MM-DD') as prochaine_ligne "
+  + 'from public.tresorerie_repetitions r join public.tresorerie_societes s on s.id = r.societe_id where r.archive_le is null order by r.arretee_le is not null, lower(s.nom), r.jour limit 2001';
+
+/**
+ * Les trois lectures de l'Excel (tableau, prévision) dans la MÊME transaction : réutilisée telle quelle par la copie de nuit (PR 8). `cx` : la connexion de la porte (`interroger`).
+ * Rend { aujourdhui, rows, resume, semaines, lignes } (lignes brutes de la base, dates en texte).
+ */
+export async function lireDonneesExcel(cx) {
+  const aujourdhui = (await cx.interroger(SQL_AUJOURDHUI)).rows[0]?.aujourdhui;
+  const rows = (await cx.interroger(SQL_ECHEANCES)).rows;
+  const resume = (await cx.interroger(SQL_PREVISION)).rows[0] ?? null;
+  const semaines = (await cx.interroger(SQL_PREVISION_SEMAINES)).rows;
+  const lignes = (await cx.interroger(SQL_PREVISION_LIGNES)).rows;
+  return { aujourdhui, rows, resume, semaines, lignes };
+}
+
+/** Ce que `lireDonneesExcel` a lu → le fichier : { octets, nom, onglets, mois }. Lève ErreurPorte (jamais une coupe silencieuse) ; réutilisée par la copie de nuit (PR 8). */
+export function fabriquerExcelDepuis(lu, { journalerErreur = () => {} } = {}) {
+  if (typeof lu.aujourdhui !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(lu.aujourdhui)) throw refus(500, 'erreur_base');
+  if (lu.rows.length > LIGNES_MAX || lu.lignes.length > LIGNES_PREVISION_MAX) throw refus(500, 'trop_de_lignes');
+  let fichier;
+  try {
+    const prevision = construirePrevision({ aujourdhui: lu.aujourdhui, resume: lu.resume, semaines: lu.semaines, lignes: lu.lignes }, enCentimes);
+    fichier = fabriquerClasseurTresorerie({ lignes: lu.rows.map(ligneBrute), prevision, aujourdhui: lu.aujourdhui, lignesMax: LIGNES_EXCEL_MAX });   // le compte des lignes PLACÉES (une facture coupée en parts compte plusieurs fois) se fait avant de fabriquer
+  } catch (e) {
+    if (e?.code === 'trop_de_lignes') throw refus(500, 'trop_de_lignes');
+    journalerErreur(e?.name);   // le NOM de l'erreur seulement (jamais son texte : il pourrait porter un nom ou un montant)
+    throw refus(500, 'erreur_base');
+  }
+  if (fichier.octets.length > OCTETS_EXCEL_MAX) throw refus(500, 'trop_de_lignes');
+  return fichier;
+}
+
+/** La dernière copie de nuit (vue de la migration 085) : dates en TEXTE (heure de Paris), jamais un objet Date. */
+export const SQL_COPIE = 'select derniere_jour, derniere_quand, echec_jour, echec_quand, echec_code, echec_apres_reussie, nb_copies::int as nb_copies from public.tresorerie_v_copie';
+const FORME_JOUR = /^\d{4}-\d{2}-\d{2}$/;
+const FORME_QUAND = /^\d{4}-\d{2}-\d{2} \d{2}:\d{2}$/;
+/** Une ligne de la vue → ce que lit l'écran (null = jamais). Une date illisible vaut « absente » (jamais une valeur inventée) ; un code inconnu vaut « autre ». */
+export function copieDeLigne(r) {
+  const jour = (v) => (typeof v === 'string' && FORME_JOUR.test(v) ? v : null);
+  const quand = (v) => (typeof v === 'string' && FORME_QUAND.test(v) ? v : null);
+  const derniere = jour(r?.derniere_jour) ? { jour: r.derniere_jour, quand: quand(r.derniere_quand) } : null;
+  const echec = jour(r?.echec_jour) ? { jour: r.echec_jour, quand: quand(r.echec_quand), code: CODES_ECHEC_COPIE.includes(r.echec_code) ? r.echec_code : 'autre', en_cours: r.echec_apres_reussie === true } : null;
+  return { derniere, echec, nb_copies: Number(r?.nb_copies) || 0 };
+}
+
+const LECTURES = Object.freeze({
+  tresorerie_lire_societes: {
+    cles: [],
+    valider: () => ({}),
+    async lire(cx) {
+      const societes = (await cx.interroger(SQL_SOCIETES_ECRAN)).rows;
+      const fournisseurs = (await cx.interroger(SQL_FOURNISSEURS_LIBRES)).rows;
+      return { societes, fournisseurs };
+    },
+    construire(lu) {
+      if (lu.societes.length > 5000 || lu.fournisseurs.length > 2000) throw refus(500, 'trop_de_lignes');
+      return {
+        ok: true,
+        societes: lu.societes.map((x) => ({ id: x.id, nom: x.nom, sens: x.sens, famille: x.famille, salaires: x.salaires === true, fournisseur_id: texteOuNull(x.fournisseur_id), fournisseur_nom: texteOuNull(x.fournisseur_nom),
+          nb_lignes: Number(x.nb_lignes) || 0, nb_repetitions: Number(x.nb_repetitions) || 0, derniere_activite: texteOuNull(x.derniere_activite) })),
+        fournisseurs_libres: lu.fournisseurs.map((x) => ({ id: x.id, nom: x.nom })),
+      };
+    },
+  },
+  tresorerie_lire_repetitions: {
+    cles: [],
+    valider: () => ({}),
+    async lire(cx) {
+      const aujourdhui = (await cx.interroger(SQL_AUJOURDHUI)).rows[0]?.aujourdhui;
+      const rows = (await cx.interroger(SQL_REPETITIONS)).rows;
+      const societes = (await cx.interroger(SQL_SOCIETES)).rows;
+      return { aujourdhui, rows, societes };
+    },
+    construire(lu) {
+      if (typeof lu.aujourdhui !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(lu.aujourdhui)) throw refus(500, 'erreur_base');
+      if (lu.rows.length > 2000 || lu.societes.length > 5000) throw refus(500, 'trop_de_lignes');
+      return {
+        ok: true, aujourdhui: lu.aujourdhui,
+        societes: lu.societes.map((x) => ({ id: x.id, nom: x.nom, sens: x.sens })),
+        repetitions: lu.rows.map((r) => ({ id: r.id, societe_id: r.societe_id, societe_nom: r.societe_nom, sens: r.sens, periodicite: r.periodicite, jour: Number(r.jour), montant: enCentimes(r.montant),
+          moyen: texteOuNull(r.moyen), avoir: r.avoir === true, prochaine_le: texteOuNull(r.prochaine_le), arretee: r.arretee === true, montant_prochain: r.montant_prochain === null ? null : enCentimes(r.montant_prochain),
+          nb_lignes: Number(r.nb_lignes) || 0, prochaine_ligne: texteOuNull(r.prochaine_ligne) })),
+      };
+    },
+  },
+  // La Prévision (PR 6) : le solde saisi, le solde calculé, ce qui reste à payer et à recevoir, le cumul par semaine. Les calculs sont dans les vues de la base (tresorerie-prevision.js).
+  tresorerie_lire_prevision: {
+    cles: [],
+    valider: () => ({}),
+    async lire(cx) {
+      const aujourdhui = (await cx.interroger(SQL_AUJOURDHUI)).rows[0]?.aujourdhui;
+      const resume = (await cx.interroger(SQL_PREVISION)).rows[0] ?? null;
+      const semaines = (await cx.interroger(SQL_PREVISION_SEMAINES)).rows;
+      const lignes = (await cx.interroger(SQL_PREVISION_LIGNES)).rows;
+      return { aujourdhui, resume, semaines, lignes };
+    },
+    construire(lu) {
+      if (typeof lu.aujourdhui !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(lu.aujourdhui)) throw refus(500, 'erreur_base');
+      if (lu.lignes.length > LIGNES_PREVISION_MAX) throw refus(500, 'trop_de_lignes');   // jamais une coupe silencieuse
+      try { return construirePrevision(lu, enCentimes); } catch { throw refus(500, 'erreur_base'); }
+    },
+  },
+  // L'Excel (PR 7) : le tableau de chaque mois et la prévision, en valeurs, dans un fichier .xlsx rendu en base64. Lecture seule ; la personne est contrôlée comme pour le tableau.
+  tresorerie_exporter_excel: {
+    cles: [],
+    valider: () => ({}),
+    repeatableRead: true,   // cinq lectures qui doivent voir le même état de la base
+    lire: (cx) => lireDonneesExcel(cx),
+    construire(lu, _p, ctx = {}) {
+      const f = fabriquerExcelDepuis(lu, ctx);
+      return { ok: true, nom: f.nom, mime: TYPE_XLSX, contenu: f.octets.toString('base64'), nb_mois: f.mois };
+    },
+  },
+  // La section « Sauvegarde » (PR 8) : la date de la dernière copie réussie et le dernier échec (jamais un contenu). Le titre du tableau lit la même chose DANS la réponse de `tresorerie_lire_tableau` (même requête, même transaction). Lecture seule, la personne est contrôlée comme pour le tableau.
+  tresorerie_lire_copie: {
+    cles: [],
+    valider: () => ({}),
+    lire: async (cx) => (await cx.interroger(SQL_COPIE)).rows[0] ?? null,
+    construire: (ligne) => ({ ok: true, ...copieDeLigne(ligne) }),
+  },
+  tresorerie_lire_tableau: {
+    cles: ['mois', 'vue'],
+    valider(d) {
+      if (d.mois !== undefined && d.mois !== null && !moisValide(d.mois)) throw new DemandeInvalide();
+      if (d.vue !== undefined && d.vue !== null && !VUES.includes(d.vue)) throw new DemandeInvalide();
+      return { mois: d.mois ?? null, vue: d.vue ?? 'mois' };
+    },
+    async lire(cx) {
+      const aujourdhui = (await cx.interroger(SQL_AUJOURDHUI)).rows[0]?.aujourdhui;
+      const rows = (await cx.interroger(SQL_ECHEANCES)).rows;
+      // PR 8 : la date de la dernière copie de nuit, dans la MÊME transaction (le titre du tableau et la section « Sauvegarde » disent la même chose). Si la vue n'est pas encore installée, ou ne répond pas :
+      // le tableau reste servi (point de reprise, aucune erreur) et la copie vaut `null` = « pas lue » (le titre dit « – », jamais « jamais faite » à tort).
+      let copie = null;
+      try {
+        await cx.interroger('savepoint copie_titre');
+        copie = (await cx.interroger(SQL_COPIE)).rows[0] ?? {};
+        await cx.interroger('release savepoint copie_titre');
+      } catch {
+        copie = null;
+        try { await cx.interroger('rollback to savepoint copie_titre'); } catch { /* la transaction est fermée par l'appelant */ }
+      }
+      return { aujourdhui, rows, copie };
+    },
+    construire(lu, p) {
+      if (typeof lu.aujourdhui !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(lu.aujourdhui)) throw refus(500, 'erreur_base');
+      if (lu.rows.length > LIGNES_MAX) throw refus(500, 'trop_de_lignes');   // jamais une coupe silencieuse
+      return { ...construireTableau(lu.rows.map(ligneBrute), { aujourdhui: lu.aujourdhui, mois: p.mois, vue: p.vue }), copie: lu.copie === null || lu.copie === undefined ? null : copieDeLigne(lu.copie) };
+    },
+  },
+  // La fenêtre « Modifier une facture » : les sociétés et toutes les factures pas encore payées (plus la ligne cliquée, même payée), du plus utile au plus lisible (nom puis échéance).
+  tresorerie_lire_fenetre: {
+    cles: ['echeance_id'],
+    valider: (d) => ({ echeanceId: uuidOuNull(d.echeance_id) }),
+    async lire(cx, p) {
+      const aujourdhui = (await cx.interroger(SQL_AUJOURDHUI)).rows[0]?.aujourdhui;
+      const societes = (await cx.interroger(SQL_SOCIETES)).rows;
+      const rows = (await cx.interroger(SQL_FENETRE_ECHEANCES, [p.echeanceId])).rows;
+      return { aujourdhui, societes, rows };
+    },
+    construire(lu) {
+      if (typeof lu.aujourdhui !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(lu.aujourdhui)) throw refus(500, 'erreur_base');
+      if (lu.rows.length > LIMITE_FENETRE || lu.societes.length > 5000) throw refus(500, 'trop_de_lignes');
+      const echeances = lu.rows.map(echeanceDeFenetre).sort((a, b) => collateurFr.compare(a.nom ?? '', b.nom ?? '')
+        || (a.date_echeance === null) - (b.date_echeance === null) || String(a.date_echeance).localeCompare(String(b.date_echeance)) || a.rang - b.rang);
+      const societes = lu.societes.map((x) => ({ id: x.id, nom: x.nom, sens: x.sens, famille: x.famille, salaires: x.salaires === true }));
+      return { ok: true, aujourdhui: lu.aujourdhui, societes, echeances };
+    },
+  },
+  tresorerie_lire_historique: {
+    cles: ['ligne_id'],
+    valider: (d) => ({ ligneId: uuid(d.ligne_id) }),
+    lire: async (cx, p) => (await cx.interroger(SQL_HISTORIQUE, [p.ligneId])).rows,
+    construire: (rows) => ({ ok: true, entrees: entreesDeHistorique(rows.slice(0, 200)), tronque: rows.length > 200 }),
+  },
+  tresorerie_lire_retirees: {
+    cles: [],
+    valider: () => ({}),
+    lire: async (cx) => (await cx.interroger(SQL_RETIREES)).rows,
+    construire: (rows) => ({
+      ok: true, tronque: rows.length > 500,
+      lignes: rows.slice(0, 500).map((r) => ({
+        ligne_id: r.ligne_id, nom: texteOuNull(r.nom), numero: texteOuNull(r.numero), date_piece: texteOuNull(r.date_piece), montant: enCentimes(r.montant),
+        signe: Number(r.signe) === 1 ? 1 : -1, origine: texteOuNull(r.origine), raison: texteOuNull(r.commentaire_retrait), auto: r.retrait_auto === true, retiree_le: texteOuNull(r.retiree_le),
+      })),
+    }),
+  },
+  // « Celle-ci existe déjà ? » : même société (ou même nom) et même numéro. Ne bloque jamais : l'écran avertit seulement.
+  tresorerie_chercher_doublon: {
+    cles: ['societe_id', 'nom', 'numero'],
+    valider: (d) => {
+      const societeId = uuidOuNull(d.societe_id);
+      const nom = texteBorneOuNull(d.nom, 200);
+      const numero = texteBorneOuNull(d.numero, 100);
+      if (!numero || (societeId === null && nom === null)) throw new DemandeInvalide();
+      return { societeId, nom, numero };
+    },
+    lire: async (cx, p) => (await cx.interroger(SQL_DOUBLON, [p.societeId, p.nom, p.numero])).rows,
+    construire: (rows) => ({
+      ok: true,
+      doublons: rows.map((r) => ({ ligne_id: r.ligne_id, nom: texteOuNull(r.nom), numero: texteOuNull(r.numero), date_piece: texteOuNull(r.date_piece), montant: enCentimes(r.montant), origine: texteOuNull(r.origine), repere: texteOuNull(r.repere) })),
+    }),
+  },
+});
 
 /**
  * Fabrique le service. Tout est injecté :
@@ -97,44 +422,41 @@ export function creerServiceTresorerie({ lireConfiguration, ouvrirConnexion, com
     // 1. Voie, action, clés : contrôlées AVANT de lire la configuration et d'ouvrir la base.
     if (!VOIES_TRESORERIE.includes(appelant?.voie)) refuser(refus(403, 'voie_refusee'));
     if (!action) refuser(refus(404, 'action_inconnue'));
-    if (appelant.aBlanc === true) refuser(refusEssaiABlancImpossible());   // aucun essai à blanc pour cette action
-    if (!objetSimple(demande) || Object.keys(d).some((k) => !CLES_PERMISES.includes(k))) refuser(refus(400, 'demande_invalide'));
+    if (appelant.aBlanc === true) refuser(refusEssaiABlancImpossible());   // aucun essai à blanc pour ces actions
+    const ecriture = Object.hasOwn(ECRITURES, action) ? ECRITURES[action] : null;
+    const permises = ecriture ? ecriture.cles : (LECTURES[action]?.cles ?? []);
+    if (!objetSimple(demande) || Object.keys(d).some((k) => k !== 'action' && !permises.includes(k))) refuser(refus(400, 'demande_invalide'));
     // 2. La personne : sa liste (serveur), avant la configuration de la base. Fiche illisible = liste vide = refus.
     const qui = typeof appelant.email === 'string' ? appelant.email.trim().toLowerCase() : '';
     if (!qui || !qui.includes('@')) refuser(refus(403, 'tresorerie_droit_refuse'));
     const autorise = (await emailDans(comptesTresorerie, qui, 'minuscules')) || (await emailDans(comptesTitulaires, qui, 'minuscules'));
     if (!autorise) refuser(refus(403, 'tresorerie_droit_refuse'));
-    // 3. La demande : mois 'AAAA-MM' et vue connue.
-    if (d.mois !== undefined && d.mois !== null && !moisValide(d.mois)) refuser(refus(400, 'demande_invalide'));
-    if (d.vue !== undefined && d.vue !== null && !VUES.includes(d.vue)) refuser(refus(400, 'demande_invalide'));
+    // 3. La FORME de la demande (avant la base).
+    let params;
+    try { params = ecriture ? ecriture.valider(d) : LECTURES[action].valider(d); } catch (e) { refuser(e instanceof DemandeInvalide ? refus(400, 'demande_invalide') : refus(500, 'erreur_base')); }
 
     let config;
     try { config = await lireConfiguration(); } catch { refuser(refus(503, 'porte_non_branchee')); }
 
-    // 4. UNE transaction en lecture seule (rôle de la porte, voie de l'écran).
+    // 4. UNE transaction (rôle de la porte, voie de l'écran) : en lecture seule pour une lecture, en écriture pour une écriture. La base ferme aussi : une personne autorisée par le serveur
+    // mais absente de sa liste est REFUSÉE (jamais un tableau vide, jamais une écriture).
     let lu;
     try {
-      lu = await acces.dansTransaction(config, { voie: appelant.voie, utilisateur: qui }, true, async (cx) => {
-        // La base ferme aussi : une personne autorisée par le serveur mais absente de sa liste est REFUSÉE (jamais un tableau vide).
+      lu = await acces.dansTransaction(config, { voie: appelant.voie, utilisateur: qui }, !ecriture, async (cx) => {
         if ((await cx.interroger(SQL_ACCES)).rows[0]?.ouvert !== true) throw refus(403, 'tresorerie_droit_refuse');
-        const aujourdhui = (await cx.interroger(SQL_AUJOURDHUI)).rows[0]?.aujourdhui;
-        const rows = (await cx.interroger(SQL_ECHEANCES)).rows;
-        return { aujourdhui, rows };
-      });
+        return ecriture ? ecriture.executer(cx, params) : LECTURES[action].lire(cx, params);
+      }, null, { repeatableRead: !ecriture && LECTURES[action].repeatableRead === true });
     } catch (e) {
       refuser(traduireErreurTresorerie(e));
     }
-    if (typeof lu.aujourdhui !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(lu.aujourdhui)) refuser(refus(500, 'erreur_base'));
-    if (lu.rows.length > LIGNES_MAX) refuser(refus(500, 'trop_de_lignes'));   // jamais une coupe silencieuse
-
-    let tableau;
+    let reponse;
     try {
-      tableau = construireTableau(lu.rows.map(ligneBrute), { aujourdhui: lu.aujourdhui, mois: d.mois ?? null, vue: d.vue ?? 'mois' });
+      reponse = ecriture ? { ok: true, ...lu } : LECTURES[action].construire(lu, params, { journalerErreur: (nom) => journal({ evenement: 'tresorerie_fabrication', action, statut: 'erreur', code: String(nom ?? 'Error').slice(0, 40) }) });
     } catch (e) {
-      refuser(e instanceof MoisHorsPlage ? refus(400, 'demande_invalide') : refus(500, 'erreur_base'));
+      refuser(e instanceof MoisHorsPlage ? refus(400, 'demande_invalide') : e instanceof ErreurPorte ? e : refus(500, 'erreur_base'));
     }
     noter('ok');
-    return tableau;
+    return reponse;
   }
 
   return { executer, actions: ACTIONS_TRESORERIE, prefixe: PREFIXE_TRESORERIE, ecranSeulement: true };
