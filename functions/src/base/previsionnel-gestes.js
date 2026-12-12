@@ -1,0 +1,531 @@
+// Module Prévisionnel, PR 5 : ce que fait chaque geste, DANS une transaction déjà ouverte par la porte (base/previsionnel-base.js : droits, forme des demandes, journal).
+// Les règles de lecture du tableau (PR 1), de rapprochement (PR 2) et de balance (PR 3) sont appelées, jamais recopiées ; les règles du montant (qui a changé quoi, quand, par où) sont dans
+// les FONCTIONS de la base (migration 081). Ici : relier les deux, ranger les fichiers, rendre des CENTIMES entiers.
+// Un fichier rangé (dossier `previsionnel/`, jamais dans DOSSIERS de porte-base.js) ne ressort que par `previsionnel_lire_document` et `previsionnel_telecharger_fichier`.
+// Données manquantes : jamais une ligne qui disparaît, toujours une case « sans valeur » avec son motif (texte des bulles de docs/ du module).
+import { createHash } from 'node:crypto';
+import { lireClasseur, ecrireMontants } from '../previsionnel/index.js';
+import { rapprocher, appliquerReponses, repondre as repondreRapprochement } from '../previsionnel/rapprochement.js';
+import { lireBalance, calculerMois, ranger, MOTIF_PRECEDENTE_ABSENTE } from '../previsionnel/balance.js';
+import { SQL } from './previsionnel-sql.js';
+import { refus } from './previsionnel-erreurs.js';
+
+export const TAILLE_MAX = 10 * 1024 * 1024;
+export const MOTIFS = Object.freeze({
+  balance_absente: 'Balance de ce mois pas encore déposée.',
+  balance_precedente_absente: MOTIF_PRECEDENTE_ABSENTE,
+  compte_absent: 'Ce compte n\'apparaît pas dans la balance de ce mois.',
+  sans_source: 'Aucun document ne donne ce chiffre : à saisir à la main.',
+  ligne_douteuse: 'Ligne à confirmer : réponds à la question pour qu\'elle soit remplie.',
+  compte_inconnu: 'Nouveau compte : choisis sa ligne une fois, il sera rangé tout seul ensuite.',
+  ancien_fichier: 'Ce fichier ne contient pas un mois déjà validé : c\'est peut-être une ancienne version.',
+});
+
+// ------------------------------------------------------------------ outils
+export const lire = async (cx, cle, valeurs = []) => (await cx.interroger(SQL[cle], valeurs)).rows;
+export async function appeler(cx, cle, valeurs) {
+  const r = (await cx.interroger(SQL[cle], valeurs)).rows[0]?.r;
+  const o = typeof r === 'string' ? JSON.parse(r) : r;
+  return o && typeof o === 'object' ? o : {};
+}
+
+/** « 123.45 » (euros, texte de la base) → 12345 (centimes entiers), sans calcul en virgule flottante. null ou forme inconnue = null. */
+export function centimes(texte) {
+  if (texte === null || texte === undefined) return null;
+  const m = /^(-?)(\d+)(?:\.(\d+))?$/.exec(String(texte).trim());
+  if (!m) return null;
+  const n = Number(m[2]) * 100 + Number((m[3] ?? '').padEnd(2, '0').slice(0, 2));
+  return Number.isSafeInteger(n) ? (m[1] === '-' && n !== 0 ? -n : n) : null;
+}
+/** 12345 (centimes) → « 123.45 » (euros, texte pour la base). null = null. */
+export function euros(c) {
+  if (c === null || c === undefined) return null;
+  const a = Math.abs(c);
+  return `${c < 0 ? '-' : ''}${Math.trunc(a / 100)}.${String(a % 100).padStart(2, '0')}`;
+}
+const sha256 = (octets) => createHash('sha256').update(octets).digest('hex');
+const deuxChiffres = (n) => String(n).padStart(2, '0');
+export const premierDuMois = (annee, mois) => `${annee}-${deuxChiffres(mois)}-01`;
+const propre = (t, max, defaut) => { const s = String(t ?? '').replace(/[\u0000-\u001f\u007f]/g, ' ').replace(/\s+/g, ' ').trim().slice(0, max); return s || defaut; };
+const compteDe = (c) => { const s = String(c ?? '').replace(/\s+/g, ''); return /^[0-9]{2,12}$/.test(s) ? s : null; };
+const hashCourt = (t) => createHash('sha256').update(String(t)).digest('hex').slice(0, 24);
+function nouvelleCle(prefixe, texte, utilisees) {
+  for (let n = 1; ; n += 1) {
+    const cle = `${prefixe}${hashCourt(`${texte}#${n}`)}`;
+    if (!utilisees.has(cle)) { utilisees.add(cle); return cle; }
+  }
+}
+const nomDeFichier = (nom) => propre(String(nom ?? '').split(/[\\/]/).pop(), 255, 'fichier');
+export const objetRapprochement = (q) => `rapp:${q.type}:${hashCourt(q.id)}`;
+
+// ------------------------------------------------------------------ le fichier rangé et l'état de la base
+async function octetsDe(env, chemin) {
+  let l;
+  try { l = await env.stockage.lire(env.config.bucket, chemin); } catch { throw refus(503, 'stockage_impossible'); }
+  if (!l?.contenu) throw refus(404, 'fichier_introuvable');
+  return Buffer.from(l.contenu);
+}
+async function ranger_(env, chemin, octets, contentType) {
+  try { await env.stockage.ecrire(env.config.bucket, chemin, octets, { contentType, remplacer: false }); } catch (e) { if (!(e?.statut === 409 || e?.code === 'Duplicate')) throw refus(503, 'stockage_impossible'); }
+}
+
+/** Verrou de l'année pour la durée de la transaction : deux dépôts simultanés se suivent (le second relit l'état laissé par le premier). */
+export const verrouiller = (cx, annee) => cx.interroger(SQL.verrou_annee, [annee]);
+
+export async function chargerBase(cx, annee) {
+  const [rubriques, lignes, cases, mois] = [await lire(cx, 'rubriques', [annee]), await lire(cx, 'lignes', [annee]), await lire(cx, 'cases_connues', [annee]), await lire(cx, 'mois_etats', [annee])];
+  return {
+    annee, rubriques, lignes,
+    cases: new Map(cases.map((r) => [`${r.ligne_id}:${r.mois}`, { montant: centimes(r.montant), origine: r.origine, valeurLue: centimes(r.valeur_lue), nbChangements: r.nb_changements, questionOuverte: r.question_ouverte === true, valeurLueDocument: r.valeur_lue_document_id ?? null }])),
+    mois: new Map(mois.map((r) => [r.mois, r])),
+  };
+}
+
+/** Le dernier fichier déposé d'une année, lu : { fichier, octets, classeur, base, parRang } ou null (aucun fichier). `parRang` : rang dans le fichier → ligne de la base (`ordre` de la ligne = son rang dans le DERNIER fichier). */
+export async function etatDuFichier(cx, env, annee) {
+  const fichiers = await lire(cx, 'fichiers_annee', [annee]);
+  if (!fichiers.length) return null;
+  const octets = await octetsDe(env, fichiers[0].chemin);
+  const classeur = lireClasseur(octets);
+  const base = await chargerBase(cx, annee);
+  return { fichier: fichiers[0], octets, classeur, base, parRang: new Map(base.lignes.filter((l) => l.etat === 'active' && !l.calculee).map((l) => [l.ordre, l])) };
+}
+
+/** Ce que le client aurait eu en téléchargeant : le dernier fichier + les cases dont la valeur courante diffère de ce fichier (ecrireMontants, PR 1). Rien n'est écrit ailleurs. */
+export function remplirFichier(etat) {
+  let octets = etat.octets;
+  const refusees = [], avertissements = [];
+  const parRang = new Map(etat.classeur.lignes.map((l) => [l.ligne, l]));
+  for (let m = 1; m <= 12; m += 1) {
+    const montants = [];
+    for (const [rang, l] of etat.parRang) {
+      const c = etat.base.cases.get(`${l.id}:${m}`);
+      const f = parRang.get(rang);
+      if (!c || !f || f.calculee) continue;
+      if ((c.montant ?? null) !== (f.valeurs[m] ?? null)) montants.push({ ligne: rang, montant: c.montant ?? null });
+    }
+    if (!montants.length) continue;
+    const r = ecrireMontants(octets, m, montants, { ecraser: true });
+    if (r.octets) octets = Buffer.from(r.octets);
+    refusees.push(...r.refusees);
+    avertissements.push(...r.avertissements);
+  }
+  return { octets, refusees, avertissements };
+}
+
+/** Le « connu » du rapprochement (PR 2) : la base, avec pour une case que la base ne connaît pas la valeur du fichier précédent (décision B4). */
+export function construireConnu(base, classeurPrecedent, questions) {
+  const prec = new Map((classeurPrecedent?.lignes ?? []).map((l) => [l.ligne, l]));
+  const valeur = (l, m) => {
+    const c = base.cases.get(`${l.id}:${m}`);
+    if (c) return c.montant ?? null;
+    return l.etat === 'active' ? (prec.get(l.ordre)?.valeurs[m] ?? null) : null;
+  };
+  return {
+    annee: base.annee,
+    rubriques: base.rubriques.map((r) => ({ id: r.id, titre: r.titre })),
+    lignes: base.lignes.filter((l) => !l.calculee).map((l) => ({ id: l.id, rubriqueId: l.rubrique_id, libelle: l.libelle, compte: l.compte, calculee: false, valeurs: Object.fromEntries(Array.from({ length: 12 }, (_, i) => [i + 1, valeur(l, i + 1)])) })),
+    moisValides: [...base.mois.values()].filter((x) => x.etat === 'valide').map((x) => x.mois),
+    reponses: questions.filter((q) => q.etat === 'repondue' && q.objet.startsWith('rapp:') && q.reponse && typeof q.reponse === 'object').map((q) => q.reponse),
+  };
+}
+
+// ------------------------------------------------------------------ ranger les rubriques et les lignes d'un fichier (idempotent : sert au dépôt ET après une réponse)
+export async function synchroniser(cx, annee, classeur, rap, connuBrut, base, questions) {
+  const connu = appliquerReponses(connuBrut);
+  const cles = new Set([...base.rubriques.map((r) => r.cle), ...base.lignes.map((l) => l.cle)]);
+  const parId = new Map(base.rubriques.map((r) => [r.id, r]));
+  const rubriqueDeRang = new Map(); // rang de la rubrique dans le fichier → { cle, titre }
+  const rubriqueDuFichier = new Map(classeur.rubriques.map((r) => [r.ligne, r]));
+  const ajouterRubrique = async (rang, cle, titre, role) => {
+    await appeler(cx, 'f_ajouter_rubrique', [annee, cle, propre(titre, 200, 'Rubrique'), role, rang]);
+    rubriqueDeRang.set(rang, { cle, titre });
+  };
+  for (const r of [...rap.rubriques.reconnues, ...rap.rubriques.renommees]) {
+    const b = parId.get(r.id);
+    if (b) await ajouterRubrique(r.ligne, b.cle, connu.rubriques.find((k) => k.id === r.id)?.titre ?? b.titre, b.role);
+  }
+  for (const r of rap.rubriques.nouvelles) await ajouterRubrique(r.ligne, nouvelleCle('r', `${annee}|${r.titre}`, cles), r.titre, 'autre');
+
+  const parRangFichier = new Map(classeur.lignes.map((l) => [l.ligne, l]));
+  const cleRubriqueDe = (b) => parId.get(b.rubrique_id)?.cle;
+  const lignesBase = new Map(base.lignes.map((l) => [l.id, l]));
+  const idDuRang = new Map();
+  for (const x of rap.inchanges) {
+    const b = lignesBase.get(x.id);
+    const f = parRangFichier.get(x.ligne);
+    if (!b || !f) continue;
+    const k = connu.lignes.find((l) => l.id === x.id) ?? b;
+    const rub = rubriqueDeRang.get(rubriqueDuFichier.get(f.rubriqueLigne)?.ligne)?.cle ?? cleRubriqueDe(b);
+    if (!rub) continue;
+    await appeler(cx, 'f_ajouter_ligne', [annee, b.cle, rub, propre(k.libelle, 200, '(sans nom)'), compteDe(k.compte), false, x.ligne]);
+    idDuRang.set(x.ligne, x.id);
+  }
+  for (const n of rap.nouveaux) {
+    const rub = rubriqueDeRang.get(n.rubriqueLigne)?.cle;
+    if (!rub) continue;
+    const r = await appeler(cx, 'f_ajouter_ligne', [annee, nouvelleCle('l', `${annee}|${rub}|${n.libelle}|${n.compte ?? ''}`, cles), rub, propre(n.libelle, 200, '(sans nom)'), compteDe(n.compte), false, n.ligne]);
+    if (r.ligne_id) idDuRang.set(n.ligne, r.ligne_id);
+  }
+  for (const d of rap.disparus) {
+    const b = lignesBase.get(d.id);
+    if (b && b.etat !== 'partie') await appeler(cx, 'f_changer_etat_ligne', [d.id, 'partie']);
+  }
+  // Les questions du rapprochement : posées une fois ; celles qui n'ont plus d'objet sont closes.
+  const ouvertes = new Map(questions.filter((q) => q.etat === 'ouverte' && q.objet.startsWith('rapp:')).map((q) => [q.objet, q]));
+  const actuelles = new Set();
+  for (const q of rap.questions) {
+    const objet = objetRapprochement(q);
+    actuelles.add(objet);
+    if (!ouvertes.has(objet)) await appeler(cx, 'f_poser_question', ['autre', objet, propre(q.texte, 500, 'Question'), null, null]);
+  }
+  for (const [objet, q] of ouvertes) if (!actuelles.has(objet)) await appeler(cx, 'f_repondre_question', [q.id, 'sans_objet', null]);
+  return { idDuRang };
+}
+
+// ------------------------------------------------------------------ dépôt du fichier du tableau
+export async function deposerFichier(cx, env, { nom, octets, classeur, confirmerAncien }) {
+  const annee = classeur.annee;
+  await verrouiller(cx, annee);
+  const empreinte = sha256(octets);
+  if ((await lire(cx, 'fichiers_annee', [annee])).some((f) => f.sha256 === empreinte)) return { deja_depose: true, annee };
+  const precedent = await etatDuFichier(cx, env, annee);
+  const questions = await lire(cx, 'questions');
+  const base = precedent?.base ?? await chargerBase(cx, annee);
+  const connu = construireConnu(base, precedent?.classeur ?? null, questions);
+  const rap = rapprocher(classeur, connu);
+  if (precedent && rap.ancienFichier.signal && confirmerAncien !== true) return { ancien_fichier: true, mois: rap.ancienFichier.mois, annee, message: MOTIFS.ancien_fichier };
+  const chemin = `previsionnel/${annee}/${empreinte}.xlsx`;
+  await ranger_(env, chemin, octets, 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet');
+  const premier = !precedent;
+  // Une case vide dans le nouveau fichier n'est pas un chiffre : si la base n'a là qu'une valeur lue d'un document, aucun changement n'est créé.
+  const aChanger = (premier ? [] : rap.casesChangees).filter((c) => {
+    if (c.nouvelle !== null && c.nouvelle !== undefined) return true;
+    const ligneId = rap.inchanges.find((x) => x.ligne === c.ligne && !x.provisoire)?.id;
+    const cb = ligneId ? base.cases.get(`${ligneId}:${c.mois}`) : null;
+    return !(cb && cb.origine === 'document');
+  });
+  const f = await appeler(cx, 'f_ajouter_fichier', [annee, nomDeFichier(nom), empreinte, chemin, octets.length, aChanger.length]);
+  const { idDuRang } = await synchroniser(cx, annee, classeur, rap, connu, base, questions);
+  const changements = [];
+  const avertissements = [...(f.avertissements ?? [])];
+  const prec = new Map((precedent?.classeur.lignes ?? []).map((l) => [l.ligne, l]));
+  const ligneBase = new Map(base.lignes.map((l) => [l.id, l]));
+  for (const c of aChanger) {
+    const ligneId = rap.inchanges.find((x) => x.ligne === c.ligne && !x.provisoire)?.id ?? idDuRang.get(c.ligne);
+    if (!ligneId) continue;
+    const dernier = ligneBase.get(ligneId);
+    const duFichierPrecedent = dernier ? (prec.get(dernier.ordre)?.valeurs[c.mois] ?? null) : null;
+    const r = await appeler(cx, 'f_changer_montant', [ligneId, c.mois, euros(c.nouvelle), 'fichier_client', euros(c.ancienne), euros(duFichierPrecedent), f.fichier_id, null]);
+    if (r.changement_id) changements.push(r.changement_id);
+    avertissements.push(...(r.avertissements ?? []));
+  }
+  return {
+    annee, fichier_id: f.fichier_id, premier_depot: premier, cases_retouchees: changements.length, changements,
+    questions_ouvertes: rap.questions.length, lignes: { nouvelles: rap.nouveaux.length, disparues: rap.disparus.length, douteuses: rap.douteux.length },
+    avertissements: [...new Set([...avertissements, ...rap.avertissements])],
+  };
+}
+
+/** Une réponse à une question du rapprochement (ligne renommée ? même ligne ? …) : on rejoue le rapprochement du dernier fichier avec la nouvelle réponse. */
+async function repondreRapprochementQuestion(cx, env, q, reponse) {
+  const an = await anneeDuDernierFichier(cx);
+  const etat = an ? await etatDuFichier(cx, env, an) : null;
+  if (!etat) throw refus(409, 'fichier_necessaire');
+  const questions = await lire(cx, 'questions');
+  const connu = construireConnu(etat.base, etat.classeur, questions);
+  const vivante = rapprocher(etat.classeur, connu).questions.find((x) => objetRapprochement(x) === q.objet);
+  if (!vivante) { await appeler(cx, 'f_repondre_question', [q.id, 'sans_objet', null]); return { avertissements: ['question_sans_objet'] }; }
+  let enregistrable;
+  try { enregistrable = repondreRapprochement(vivante, reponse); } catch { throw refus(400, 'reponse_invalide'); }
+  await appeler(cx, 'f_repondre_question', [q.id, 'repondue', JSON.stringify(enregistrable)]);
+  const questions2 = await lire(cx, 'questions');
+  const connu2 = construireConnu(etat.base, etat.classeur, questions2);
+  await synchroniser(cx, an, etat.classeur, rapprocher(etat.classeur, connu2), connu2, etat.base, questions2);
+  return { avertissements: [] };
+}
+export async function anneeDuDernierFichier(cx) { return (await lire(cx, 'annee_courante'))[0]?.annee ?? null; }
+
+// ------------------------------------------------------------------ documents et balance
+const LANCEMENT_PDF = '%PDF-';
+export function genreDeFichier(octets) {
+  if (octets.subarray(0, 5).toString('latin1') === LANCEMENT_PDF) return 'pdf';
+  if (octets.length > 4 && octets[0] === 0x50 && octets[1] === 0x4b) return 'xlsx';
+  return null;
+}
+const soldeDe = (classe, debit, credit) => (classe === 6 ? debit - credit : credit - debit);
+async function balanceDeDocument(cx, doc) {
+  const rows = await lire(cx, 'soldes', [doc.id]);
+  return { nom: null, periode: null, avertissements: [], comptes: rows.map((r) => { const d = centimes(r.debit) ?? 0, k = centimes(r.credit) ?? 0, classe = Number(r.compte[0]); return { compte: r.compte, classe, debit: d, credit: k, solde: soldeDe(classe, d, k) }; }) };
+}
+/** Les documents « balance » actifs d'un mois et du mois d'avant (le plus récent de chacun). */
+export async function balancesDuMois(cx, annee, mois, documents = null) {
+  const docs = (documents ?? await lire(cx, 'documents_annee', [annee])).filter((d) => d.genre === 'balance' && d.etat === 'actif' && d.lue === true);
+  const dernier = (m) => docs.filter((d) => d.periode === premierDuMois(annee, m)).at(-1) ?? null;
+  return { courant: dernier(mois), precedent: mois > 1 ? dernier(mois - 1) : null };
+}
+
+/** Range les montants d'une balance sur les lignes (valeurs lues, lecteur « code »), pose les questions des comptes sans ligne. Idempotent : une valeur déjà lue et identique n'est pas relue. */
+export async function appliquerBalance(cx, annee, mois, base = null, documents = null) {
+  const { courant, precedent } = await balancesDuMois(cx, annee, mois, documents);
+  if (!courant) return { motif: 'balance_absente', rangees: 0, sansLigne: [], questions: [], avertissements: [] };
+  const b = base ?? await chargerBase(cx, annee);
+  const calcul = calculerMois(await balanceDeDocument(cx, courant), precedent ? await balanceDeDocument(cx, precedent) : null, { mois, moisDebutExercice: 1 });
+  if (calcul.motif) return { motif: 'balance_precedente_absente', rangees: 0, sansLigne: [], questions: [], avertissements: [] };
+  const lignes = b.lignes.filter((l) => l.etat === 'active' && !l.calculee).map((l) => ({ id: l.id, ...(l.compte ? { numero: l.compte } : {}) }));
+  const corr = (await lire(cx, 'correspondances', [annee])).filter((c) => c.genre === 'compte').map((c) => ({ compte: c.cle, ligneId: c.ligne_id }));
+  const rg = ranger(calcul, lignes, corr);
+  const avertissements = [];
+  let rangees = 0;
+  for (const l of rg.lignes) {
+    const dejaLue = b.cases.get(`${l.ligneId}:${mois}`);
+    if (dejaLue?.valeurLue === l.montant && dejaLue.valeurLueDocument === courant.id) continue;
+    const r = await appeler(cx, 'f_ajouter_valeur_lue', [l.ligneId, mois, euros(l.montant), courant.id, 'code', null, null, null, precedent?.id ?? null, null, null, l.comptes.map((c) => c.compte)]);
+    avertissements.push(...(r.avertissements ?? []));
+    rangees += 1;
+  }
+  const ouvertes = new Set((await lire(cx, 'questions')).filter((q) => q.etat === 'ouverte').map((q) => q.objet));
+  for (const x of rg.sansLigne) if (!ouvertes.has(`cpt:${x.compte}`)) { ouvertes.add(`cpt:${x.compte}`); await appeler(cx, 'f_poser_question', ['compte_inconnu', `cpt:${x.compte}`, MOTIFS.compte_inconnu, null, null]); }
+  for (const q of rg.questions) if (!ouvertes.has(`cpt:${q.compte}`)) { ouvertes.add(`cpt:${q.compte}`); await appeler(cx, 'f_poser_question', ['compte_inconnu', `cpt:${q.compte}`, propre(q.texte, 500, MOTIFS.compte_inconnu), null, null]); }
+  return { motif: null, rangees, sansLigne: rg.sansLigne, questions: rg.questions, avertissements: [...new Set([...avertissements, ...calcul.avertissements])] };
+}
+
+/** Applique la balance du mois, puis celle du mois suivant (dont le « mois précédent » vient de changer). */
+export async function appliquerBalanceEtSuivant(cx, annee, mois) {
+  const r = await appliquerBalance(cx, annee, mois);
+  if (mois < 12) { const s = await appliquerBalance(cx, annee, mois + 1); r.avertissements = [...new Set([...r.avertissements, ...s.avertissements])]; }
+  return r;
+}
+
+export async function retirerDocument(cx, documentId) {
+  const d = (await lire(cx, 'document_un', [documentId]))[0];
+  if (!d) throw refus(404, 'document_introuvable');
+  if (d.periode) await verrouiller(cx, Number(d.periode.slice(0, 4)));
+  const r = await appeler(cx, 'f_retirer_document', [documentId]);
+  const avertissements = [...(r.avertissements ?? [])];
+  if (d.genre === 'balance' && d.periode) avertissements.push(...(await appliquerBalanceEtSuivant(cx, Number(d.periode.slice(0, 4)), Number(d.periode.slice(5, 7)))).avertissements);
+  return { avertissements: [...new Set(avertissements)] };
+}
+
+export async function deposerDocument(cx, env, { genre, nom, octets, annee, mois }) {
+  const type = genreDeFichier(octets);
+  let balance = null;
+  if (genre === 'balance' && type === 'xlsx') balance = lireBalance(octets, { nom: nomDeFichier(nom) });   // illisible : ErreurPrevisionnel (rien n'est rangé)
+  await verrouiller(cx, annee);
+  if (!(await lire(cx, 'fichiers_annee', [annee])).length) throw refus(409, 'fichier_necessaire');
+  const empreinte = sha256(octets);
+  const chemin = `previsionnel/${annee}/documents/${empreinte}.${type === 'pdf' ? 'pdf' : 'xlsx'}`;
+  const ailleurs = balance?.periode && (balance.periode.fin.annee !== annee || balance.periode.fin.mois !== mois);
+  await ranger_(env, chemin, octets, type === 'pdf' ? 'application/pdf' : 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet');
+  const d = await appeler(cx, 'f_ajouter_document', [genre, nomDeFichier(nom), empreinte, chemin, type === 'pdf' ? 'application/pdf' : 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet', premierDuMois(annee, mois), null, ailleurs ? 'autre_mois' : 'actif']);
+  const avertissements = [...(d.avertissements ?? [])];
+  let lecture = 'gardee';
+  if (balance && d.etat === 'actif') {
+    for (const c of balance.comptes) await appeler(cx, 'f_ajouter_solde', [d.document_id, c.compte, euros(c.debit), euros(c.credit)]);
+    const r = await appliquerBalanceEtSuivant(cx, annee, mois);
+    avertissements.push(...balance.avertissements, ...r.avertissements);
+    lecture = r.motif ? 'sans_calcul' : 'lue';
+    return { document_id: d.document_id, etat: d.etat, lecture, cases_remplies: r.rangees, ...(r.motif ? { motif: MOTIFS[r.motif] } : {}), comptes_sans_ligne: r.sansLigne.length + r.questions.length, avertissements: [...new Set(avertissements)] };
+  }
+  return { document_id: d.document_id, etat: d.etat, lecture, avertissements: [...new Set(avertissements)] };
+}
+
+/** Un doublon écarté devient le document actif ; l'autre (même empreinte) est écarté. Sa balance, s'il y en a une, est relue pour que ses valeurs suivent. */
+export async function choisirDoublon(cx, env, documentId) {
+  const d = (await lire(cx, 'document_un', [documentId]))[0];
+  if (!d) throw refus(404, 'document_introuvable');
+  if (d.periode) await verrouiller(cx, Number(d.periode.slice(0, 4)));
+  if (d.etat !== 'ecarte_doublon') throw refus(409, 'pas_un_doublon');
+  for (const x of await lire(cx, 'document_meme_empreinte', [d.empreinte])) if (x.id !== d.id && x.etat === 'actif') await cx.interroger(SQL.document_changer_etat, [x.id, 'ecarte_doublon']);
+  await cx.interroger(SQL.document_changer_etat, [d.id, 'actif']);
+  const avertissements = [];
+  if (d.genre === 'balance' && d.periode && !(await lire(cx, 'soldes', [d.id])).length) {
+    const annee = Number(d.periode.slice(0, 4)), mois = Number(d.periode.slice(5, 7));
+    const b = lireBalance(await octetsDe(env, d.chemin), { nom: d.nom });
+    for (const c of b.comptes) await appeler(cx, 'f_ajouter_solde', [d.id, c.compte, euros(c.debit), euros(c.credit)]);
+    avertissements.push(...(await appliquerBalanceEtSuivant(cx, annee, mois)).avertissements);
+  } else if (d.genre === 'balance' && d.periode) {
+    avertissements.push(...(await appliquerBalanceEtSuivant(cx, Number(d.periode.slice(0, 4)), Number(d.periode.slice(5, 7)))).avertissements);
+  }
+  return { avertissements };
+}
+
+// ------------------------------------------------------------------ lire l'état d'un mois
+export function motifDeCase({ ligne, c, balances, mois, questionOuverte, comptesQuestion }) {
+  if (questionOuverte) return MOTIFS.ligne_douteuse;
+  if (ligne?.compte) {
+    if (comptesQuestion?.has(ligne.compte)) return MOTIFS.compte_inconnu;
+    if (!balances.courant) return MOTIFS.balance_absente;
+    if (mois > 1 && !balances.precedent) return MOTIFS.balance_precedente_absente;
+    return MOTIFS.compte_absent;
+  }
+  return MOTIFS.sans_source;
+}
+
+export async function lireEtat(cx, env, { annee, mois }) {
+  const an = annee ?? await anneeDuDernierFichier(cx);
+  if (!an) return { aucun_fichier: true };
+  const etat = await etatDuFichier(cx, env, an);
+  if (!etat) return { aucun_fichier: true, annee: an };
+  const [questions, documents, recap] = [await lire(cx, 'questions'), await lire(cx, 'documents_annee', [an]), await lire(cx, 'recapitulatif', [an])];
+  let m = mois;
+  if (!m) { const v = [...etat.base.mois.values()].filter((x) => x.etat === 'valide').map((x) => x.mois); m = v.length ? Math.min(12, Math.max(...v) + 1) : 1; }
+  const rempli = remplirFichier(etat);
+  const recalcule = rempli.octets === etat.octets ? etat.classeur : lireClasseur(rempli.octets);
+  const duRecalcule = new Map(recalcule.lignes.map((l) => [l.ligne, l]));
+  const balances = await balancesDuMois(cx, an, m, documents);
+  const comptesQuestion = new Set(questions.filter((q) => q.etat === 'ouverte' && q.objet.startsWith('cpt:')).map((q) => q.objet.slice(4)));
+  const ligneDuRang = etat.parRang;
+  const lignes = etat.classeur.lignes.map((f) => {
+    const b = ligneDuRang.get(f.ligne) ?? null;
+    const base = { ligne: f.ligne, rubrique_ligne: f.rubriqueLigne, libelle: f.libelle, compte: f.compte ?? null, calculee: f.calculee === true, ligne_id: b?.id ?? null, etat: b?.etat ?? null };
+    if (f.calculee) return { ...base, case: { valeur: duRecalcule.get(f.ligne)?.valeurs[m] ?? null, origine: 'calcul', valeur_lue: null, nb_changements: 0, question_ouverte: false } };
+    const c = b ? etat.base.cases.get(`${b.id}:${m}`) : null;
+    const questionOuverte = c?.questionOuverte === true || (!b);
+    let valeur, origine;
+    if (c) { valeur = c.montant ?? null; origine = valeur === null ? 'vide' : c.origine; } else { valeur = f.valeurs[m] ?? null; origine = valeur === null ? 'vide' : 'fichier'; }
+    const caseDuMois = { valeur, origine, valeur_lue: c?.valeurLue ?? null, nb_changements: c?.nbChangements ?? 0, question_ouverte: questionOuverte };
+    if (valeur === null) caseDuMois.manque = { motif: motifDeCase({ ligne: b ?? f, c, balances, mois: m, questionOuverte, comptesQuestion }) };
+    return { ...base, case: caseDuMois };
+  });
+  const moisRow = etat.base.mois.get(m);
+  return {
+    annee: an, mois: m, fichier: { id: etat.fichier.id, nom: etat.fichier.nom, depose_le: etat.fichier.cree_le },
+    mois_etat: { etat: moisRow?.etat ?? 'ouvert', valide_le: moisRow?.valide_le ?? null, valide_par: moisRow?.valide_par ?? null, modifie_apres_validation: moisRow?.modifie_apres_validation === true },
+    rubriques: etat.classeur.rubriques.map((r) => ({ ligne: r.ligne, titre: r.titre })),
+    lignes, styles: etat.classeur.styles, largeurs: etat.classeur.largeurs, fusions: etat.classeur.fusions, colonnes_mois: etat.classeur.colonnesMois,
+    questions: questions.filter((q) => q.etat === 'ouverte').map((q) => ({ id: q.id, genre: q.genre, type: q.objet.startsWith('rapp:') ? q.objet.split(':')[1] : q.objet.startsWith('cpt:') ? 'compte' : 'case', objet: q.objet.startsWith('cpt:') ? q.objet.slice(4) : null, texte: q.texte, ligne_id: q.ligne_id, mois: q.mois })),
+    documents: documents.filter((d) => d.periode === premierDuMois(an, m)).map((d) => ({ id: d.id, genre: d.genre, nom: d.nom, etat: d.etat, depose_le: d.cree_le, retire_le: d.retire_le })),
+    recapitulatif: { cases_retouchees_en_attente: recap.length, cases: recap.map((r) => ({ changement_id: r.changement_id, ligne_id: r.ligne_id, mois: r.mois, ancienne: centimes(r.ancienne), nouvelle: centimes(r.nouvelle) })) },
+    avertissements: rempli.refusees.length ? ['cases_non_ecrites'] : [],
+  };
+}
+
+// ------------------------------------------------------------------ changer un montant, revenir à la valeur lue
+async function ligneDe(cx, ligneId) {
+  const l = (await lire(cx, 'ligne_une', [ligneId]))[0];
+  if (!l) throw refus(404, 'ligne_introuvable');
+  return l;
+}
+/** Mois validé et pas de confirmation : la ligne du mois est lue VERROUILLÉE (`for update`), pour qu'une validation simultanée ne passe pas entre la garde et l'écriture. */
+const moisValideNonConfirme = async (cx, annee, mois, confirme) => (await lire(cx, 'mois_etat_verrou', [annee, mois])).some((x) => x.etat === 'valide') && confirme !== true;
+
+/** Confirmer un changement venu du fichier du client ; « revenir » réécrit une case : mêmes gardes que changer un montant. */
+export async function confirmerFichier(cx, { changementId, reponse, confirme }) {
+  if (reponse === 'revenir') {
+    const c = (await lire(cx, 'changement_un', [changementId]))[0];
+    if (c && await moisValideNonConfirme(cx, c.annee, c.mois, confirme)) return { ecrit: false, confirmation_requise: true, avertissements: ['mois_valide'] };
+  }
+  const r = await appeler(cx, 'f_confirmer_fichier', [changementId, reponse]);
+  return { ecrit: true, avertissements: r.avertissements ?? [], changement_id: r.changement_id ?? null };
+}
+
+export async function changerMontant(cx, env, { ligneId, mois, montant, ancienneVue, confirme }) {
+  const l = await ligneDe(cx, ligneId);
+  if (await moisValideNonConfirme(cx, l.annee, mois, confirme)) return { ecrit: false, confirmation_requise: true, avertissements: ['mois_valide'] };
+  const base = await chargerBase(cx, l.annee);
+  const c = base.cases.get(`${ligneId}:${mois}`);
+  let duFichier = null;
+  if (!c) {
+    const etat = await etatDuFichier(cx, env, l.annee);
+    const b = etat?.base.lignes.find((x) => x.id === ligneId);
+    duFichier = b && etat ? (etat.classeur.lignes.find((x) => x.ligne === b.ordre)?.valeurs[mois] ?? null) : null;
+  }
+  const courante = c ? (c.montant ?? null) : duFichier;
+  const genre = courante === null ? 'saisie' : 'correction';
+  const r = await appeler(cx, 'f_changer_montant', [ligneId, mois, euros(montant), genre, euros(ancienneVue), euros(duFichier), null, null]);
+  return { ecrit: true, changement_id: r.changement_id ?? null, ancienne: centimes(r.ancienne), nouvelle: centimes(r.nouvelle), avertissements: r.avertissements ?? [] };
+}
+export async function revenirValeurLue(cx, env, { ligneId, mois, confirme }) {
+  const l = await ligneDe(cx, ligneId);
+  if (await moisValideNonConfirme(cx, l.annee, mois, confirme)) return { ecrit: false, confirmation_requise: true, avertissements: ['mois_valide'] };
+  const r = await appeler(cx, 'f_revenir_valeur_lue', [ligneId, mois]);
+  return { ecrit: true, changement_id: r.changement_id ?? null, ancienne: centimes(r.ancienne), nouvelle: centimes(r.nouvelle), avertissements: r.avertissements ?? [] };
+}
+
+// ------------------------------------------------------------------ valider un mois : on avertit, on ne bloque pas
+export async function validerMois(cx, env, { annee, mois }) {
+  const etat = await etatDuFichier(cx, env, annee);
+  if (!etat) throw refus(409, 'fichier_necessaire');
+  const avertissements = [];
+  let aSaisir = 0;
+  for (const f of etat.classeur.lignes) {
+    if (f.calculee) continue;
+    const b = etat.parRang.get(f.ligne);
+    const c = b ? etat.base.cases.get(`${b.id}:${mois}`) : null;
+    if ((c ? c.montant : (f.valeurs[mois] ?? null)) === null) aSaisir += 1;
+  }
+  if (aSaisir) avertissements.push('cases_a_saisir');
+  const { courant, precedent } = await balancesDuMois(cx, annee, mois);
+  let nonRanges = 0;
+  if (courant && (mois === 1 || precedent)) {
+    const calcul = calculerMois(await balanceDeDocument(cx, courant), precedent ? await balanceDeDocument(cx, precedent) : null, { mois, moisDebutExercice: 1 });
+    const corr = (await lire(cx, 'correspondances', [annee])).filter((x) => x.genre === 'compte').map((x) => ({ compte: x.cle, ligneId: x.ligne_id }));
+    const rg = ranger(calcul, etat.base.lignes.filter((l) => l.etat === 'active' && !l.calculee).map((l) => ({ id: l.id, ...(l.compte ? { numero: l.compte } : {}) })), corr);
+    nonRanges = rg.sansLigne.length + rg.questions.length;
+  }
+  if (nonRanges) avertissements.push('montant_non_range');
+  const r = await appeler(cx, 'f_valider_mois', [annee, mois]);
+  return { annee, mois, cases_a_saisir: aSaisir, comptes_non_ranges: nonRanges, avertissements: [...new Set([...avertissements, ...(r.avertissements ?? [])])] };
+}
+
+// ------------------------------------------------------------------ répondre à une question
+export async function repondreQuestion(cx, env, { questionId, reponse, confirme }) {
+  const q = (await lire(cx, 'questions')).find((x) => x.id === questionId);
+  if (!q) throw refus(404, 'question_introuvable');
+  if (q.etat !== 'ouverte') throw refus(409, 'question_deja_repondue');
+  if (reponse && typeof reponse === 'object' && reponse.sans_objet === true && Object.keys(reponse).length === 1) {
+    await appeler(cx, 'f_repondre_question', [q.id, 'sans_objet', null]);
+    return { avertissements: [] };
+  }
+  if (q.objet.startsWith('rapp:')) return repondreRapprochementQuestion(cx, env, q, reponse);
+  if (q.objet.startsWith('cpt:')) {
+    const ligneId = reponse?.ligne_id;
+    if (typeof ligneId !== 'string' || !/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/.test(ligneId)) throw refus(400, 'reponse_invalide');
+    const l = await ligneDe(cx, ligneId);
+    await appeler(cx, 'f_ajouter_correspondance', ['compte', q.objet.slice(4), ligneId, l.annee]);
+    await appeler(cx, 'f_repondre_question', [q.id, 'repondue', JSON.stringify({ ligne_id: ligneId })]);
+    const avertissements = [];
+    const docs = await lire(cx, 'documents_annee', [l.annee]);
+    const base = await chargerBase(cx, l.annee);
+    for (let m = 1; m <= 12; m += 1) if (docs.some((d) => d.genre === 'balance' && d.etat === 'actif' && d.periode === premierDuMois(l.annee, m))) avertissements.push(...(await appliquerBalance(cx, l.annee, m, base, docs)).avertissements);
+    return { avertissements: [...new Set(avertissements)] };
+  }
+  if (q.genre === 'correction_ou_nouveau_chiffre' && q.ligne_id && q.mois) {
+    const choix = reponse?.choix;
+    if (choix === 'nouveau_chiffre') {
+      const l = await ligneDe(cx, q.ligne_id);
+      if (await moisValideNonConfirme(cx, l.annee, q.mois, confirme)) return { ecrit: false, confirmation_requise: true, avertissements: ['mois_valide'] };
+      const r = await appeler(cx, 'f_revenir_valeur_lue', [q.ligne_id, q.mois]); return { avertissements: r.avertissements ?? [] }; }
+    if (choix === 'garder') { await appeler(cx, 'f_repondre_question', [q.id, 'repondue', JSON.stringify({ choix: 'garder' })]); return { avertissements: [] }; }
+  }
+  throw refus(400, 'reponse_invalide');
+}
+
+// ------------------------------------------------------------------ télécharger, afficher, exporter
+export async function telechargerFichier(cx, env, { annee }) {
+  const an = annee ?? await anneeDuDernierFichier(cx);
+  const etat = an ? await etatDuFichier(cx, env, an) : null;
+  if (!etat) return { aucun_fichier: true };
+  const r = remplirFichier(etat);
+  return { annee: an, nom: etat.fichier.nom, contenu: r.octets.toString('base64'), avertissements: r.avertissements, cases_non_ecrites: r.refusees.length };
+}
+export async function lireDocument(cx, env, documentId) {
+  const d = (await lire(cx, 'document_un', [documentId]))[0];
+  if (!d) throw refus(404, 'document_introuvable');
+  return { nom: d.nom, mime: d.mime ?? (d.chemin.endsWith('.pdf') ? 'application/pdf' : 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'), contenu: (await octetsDe(env, d.chemin)).toString('base64') };
+}
+const LIMITE_EXPORT = 200_000;
+export async function exporter(cx) {
+  const t = {};
+  for (const cle of ['fichiers', 'rubriques', 'lignes', 'cases', 'valeurs_lues', 'changements', 'confirmations', 'documents', 'mois', 'gestes', 'questions', 'correspondances']) {
+    t[cle] = await lire(cx, `export_${cle}`);
+    if (t[cle].length > LIMITE_EXPORT) throw refus(500, 'exportation_trop_grosse');
+  }
+  const m = (liste, ...champs) => liste.map((r) => { const o = { ...r }; for (const k of champs) o[k] = centimes(r[k]); return o; });
+  t.cases = m(t.cases, 'montant', 'valeur_lue');
+  t.valeurs_lues = m(t.valeurs_lues, 'montant');
+  t.changements = m(t.changements, 'ancienne', 'nouvelle');
+  t.fichiers = t.fichiers.map((f) => ({ ...f, taille: Number(f.taille) }));
+  return t;
+}

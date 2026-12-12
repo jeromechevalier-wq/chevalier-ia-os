@@ -14,6 +14,7 @@ import { creerServiceRechercheAchats, avecRecherche } from './recherche-achats.j
 import { creerServiceCourrierActions } from './courrier-actions.js';
 import { creerChercheurEntreprise } from './annuaire-entreprises.js';
 import { PREFIXE_TRESORERIE } from './tresorerie-base.js';
+import { PREFIXE_PREVISIONNEL } from './previsionnel-base.js';
 import { creerLecteurSecrets } from '../securite/secrets.js';
 import { nomsSecretsPorte } from '../securite/environnements.js';
 
@@ -76,7 +77,7 @@ export function creerGestionnaireBasePorteTest({ verifierJeton, estCompteAutoris
     }),
     serviceLecture: null,
     // La Trésorerie n'est pas servie par la porte de test, mais ses routes directes restent refusées (voie_refusee), comme sur la porte de production : préfixe déclaré, aucune action.
-    servicesEcran: [{ prefixe: PREFIXE_TRESORERIE, ecranSeulement: true, actions: [] }],
+    servicesEcran: [{ prefixe: PREFIXE_TRESORERIE, ecranSeulement: true, actions: [] }, { prefixe: PREFIXE_PREVISIONNEL, ecranSeulement: true, actions: [] }],
     comptesEssaiABlanc: comptesBase,
     journal: (e) => process.stdout.write(`${ligneDeJournalPorte(e)}\n`),
   });

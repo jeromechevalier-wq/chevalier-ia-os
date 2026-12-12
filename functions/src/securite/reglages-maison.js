@@ -9,6 +9,7 @@
 //  - super_admins            : outils MCP réservés (modifier_reglages_devis) ; un compte ne compte que s'il peut aussi se connecter au serveur ;
 //  - comptes_oauth_autorises : comptes qui peuvent connecter un assistant (claude.ai, ChatGPT) au MCP de la maison par l'écran de consentement ;
 //  - comptes_tresorerie      : comptes qui peuvent lire l'écran Trésorerie (avec les titulaires de comptes_jerome_seul) ; le serveur le contrôle avant la base, qui contrôle sa propre liste (tresorerie_acces). Vide = les titulaires seuls côté serveur ;
+//  - comptes_previsionnel    : comptes qui peuvent ouvrir le module Prévisionnel, dont les chiffres contiennent des salaires (avec les titulaires de comptes_jerome_seul) ; le serveur le contrôle à chaque action, avant d'ouvrir la base, qui contrôle son côté le rôle et la voie. Écrite seulement avec le SDK d'administration. Vide = les titulaires seuls ;
 //  - proprietaire_par_defaut : propriétaire des fiches créées par un jeton « cia_… » (sans e-mail) sur le serveur de Jérôme ; vide = aucun ;
 //  - n8n_url                 : adresse de base du n8n de la maison (https://hôte, sans chemin) : veille, copie des workflows, contrôle des webhooks ;
 //  - projet_plateforme_lie   : projet Google dont le serveur de Jérôme LIT la base (vue administrateur des automatisations) ; vide = aucune lecture ;
@@ -19,7 +20,7 @@ import { getFirestore } from 'firebase-admin/firestore';
 export const COLLECTION_REGLAGES_MAISON = 'reglages_maison';
 export const DOCUMENT_MAISON = 'maison';
 export const DUREE_CACHE_MS = 60_000;
-export const LISTES_COMPTES = Object.freeze(['comptes_autorises', 'comptes_jerome_seul', 'super_admins', 'comptes_oauth_autorises', 'comptes_tresorerie']);
+export const LISTES_COMPTES = Object.freeze(['comptes_autorises', 'comptes_jerome_seul', 'super_admins', 'comptes_oauth_autorises', 'comptes_tresorerie', 'comptes_previsionnel']);
 export const TEXTES = Object.freeze(['proprietaire_par_defaut', 'n8n_url', 'projet_plateforme_lie']);
 
 /** La fiche manque ou ne se lit pas : l'appelant REFUSE. */
@@ -113,6 +114,7 @@ export const comptesJeromeSeul = comptesDe('comptes_jerome_seul');
 export const superAdmins = comptesDe('super_admins');
 export const comptesOauthAutorises = comptesDe('comptes_oauth_autorises');
 export const comptesTresorerie = comptesDe('comptes_tresorerie');
+export const comptesPrevisionnel = comptesDe('comptes_previsionnel');
 
 /**
  * Résout `comptes` (un tableau, pour les essais, ou une fonction asynchrone qui lit la fiche) en tableau. Une erreur = liste vide (refus).
