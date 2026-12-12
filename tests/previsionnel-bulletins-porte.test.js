@@ -7,6 +7,8 @@ import { creerServicePrevisionnel } from '../functions/src/base/previsionnel-bas
 import { fausseBase } from './_previsionnel-fausse-base.js';
 import { fabriquerClasseur } from './_previsionnel-classeur.js';
 import { pdf } from './_pdf-essai.js';
+import { readFileSync } from 'node:fs';
+import { noteEnvoi } from '../js/modules/previsionnel/logique.js';
 
 const CONFIG = validerConfiguration(JSON.stringify({ instance: 'projet-essai:europe-west9:base', base: 'chevalier_ia_essai_db', utilisateur: 'porte_fn', mot_de_passe: 'mdp-essai', espace: 'espace-essai', bucket: 'reserve-essai', cle_liens: 'k'.repeat(48), origines: ['https://site-essai.web.app'] }));
 const ADRESSE = 'personne@exemple.test';
@@ -14,14 +16,14 @@ const F = fabriquerClasseur();
 const b64 = (o) => Buffer.from(o).toString('base64');
 const bulletin = (matricule, brut, patronal, periode = '01/10/2026 AU 31/10/2026') => pdf({ rangees: [[`PERIODE : ${periode}`, `MATRICULE | ${matricule}`, `SALAIRE BRUT | ${brut}`, `TOTAL PATRONAL | ${patronal}`]] });
 
-function monter({ reponseIA = null, cle = 'cle-essai' } = {}) {
+function monter({ reponseIA = null, cle = 'cle-essai', avecModele = true } = {}) {
   const base = fausseBase();
   const fichiers = new Map();
   const stockage = { async ecrire(b, nom, contenu) { fichiers.set(nom, Buffer.from(contenu)); }, async lire(b, nom) { return fichiers.has(nom) ? { contenu: fichiers.get(nom), contentType: 'x' } : null; }, cles: () => [...fichiers.keys()] };
   const recus = [];
   const journal = [];
   const creerClient = () => ({ completer: async (req) => { recus.push(req); if (reponseIA instanceof Error) throw reponseIA; return { texte: reponseIA ?? '{}', tronquee: false, modele: 'modele-essai', jetons_entree: 30, jetons_sortie: 8, cout_dollars: 0.0003, id: `gen-${recus.length}` }; } });
-  const service = creerServicePrevisionnel({ lireConfiguration: async () => CONFIG, ouvrirConnexion: base.ouvrir, stockage, comptesPrevisionnel: [ADRESSE], comptesTitulaires: [], lireSecret: async () => cle, creerClient, modele: 'modele-essai', journal: (e) => journal.push(e) });
+  const service = creerServicePrevisionnel({ lireConfiguration: async () => CONFIG, ouvrirConnexion: base.ouvrir, stockage, comptesPrevisionnel: [ADRESSE], comptesTitulaires: [], lireSecret: async () => cle, creerClient, ...(avecModele ? { modele: 'modele-essai' } : {}), journal: (e) => journal.push(e) });
   const ctx = {
     base, recus, journal, stockage,
     appeler: (action, demande = {}) => service.executer({ voie: 'navigateur', email: ADRESSE }, { ...demande, action }),
@@ -98,13 +100,34 @@ describe('Prévisionnel, dépôt d\'un bulletin (critères 10.x)', () => {
     assert.equal(ctx.recus.length, 0);
   });
 
-  test('10.4 clé du module absente et plusieurs nombres : « La lecture automatique n\'est pas réglée. », document gardé', async () => {
+  test('10.4 clé du module absente et plusieurs nombres : « La lecture automatique n’est pas réglée. », document gardé', async () => {
     const ctx = monter({ cle: '' });
     await ctx.relier(bulletin('000099', '2 500,00', '1 000,50'));
     const r = await ctx.depotBulletin(pdf({ rangees: [['PERIODE : 01/11/2026 AU 30/11/2026', 'MATRICULE : 000099', 'SALAIRE BRUT | 151,67 | 2 600,00']] }), 11);
     assert.equal(r.lecture, 'illisible');
-    assert.equal(r.motif, 'La lecture automatique n\'est pas réglée.');
+    assert.equal(r.motif, 'La lecture automatique n’est pas réglée.');
     assert.equal(ctx.recus.length, 0);
+  });
+
+  test('10.4 modèle par défaut (vide) + clé présente : message dans la réponse, 0 appel, 0 coût ; si le patronal est lu par le code et le brut ambigu, le message sort aussi', async () => {
+    const ctx = monter({ avecModele: false, reponseIA: '{"salaire_brut": 2600}' });
+    await ctx.relier(bulletin('000099', '2 500,00', '1 000,50'));
+    const r = await ctx.depotBulletin(pdf({ rangees: [['PERIODE : 01/11/2026 AU 30/11/2026', 'MATRICULE : 000099', 'SALAIRE BRUT | 151,67 | 2 600,00', 'TOTAL PATRONAL | 1 100,00']] }), 11);
+    assert.equal(r.lecture, 'lue');
+    assert.equal(r.cases_remplies, 1, 'seul le patronal est lu par le code');
+    assert.equal(r.motif_ia, 'ia_non_regle');
+    assert.match(noteEnvoi('bulletin.pdf', r), /La lecture automatique n’est pas réglée\./);
+    assert.equal(ctx.recus.length, 0); assert.equal(ctx.base.etat().couts.length, 0);
+    const r2 = await ctx.depotBulletin(pdf({ rangees: [['PERIODE : 01/12/2026 AU 31/12/2026', 'MATRICULE : 000099', 'SALAIRE BRUT | 151,67 | 2 600,00']] }), 12);
+    assert.equal(r2.motif, 'La lecture automatique n’est pas réglée.');
+    assert.equal(ctx.recus.length, 0); assert.equal(ctx.base.etat().couts.length, 0);
+  });
+
+  test('10.4 la porte du serveur ne passe jamais `modele` au service (le modèle vide par défaut reste en vigueur)', () => {
+    const src = readFileSync(new URL('../functions/src/index.js', import.meta.url), 'utf8');
+    const bloc = src.slice(src.indexOf('const servicePrevisionnelPorte = creerServicePrevisionnel('), src.indexOf('});', src.indexOf('const servicePrevisionnelPorte = creerServicePrevisionnel(')));
+    assert.ok(bloc.length > 100 && bloc.includes('lireSecret'));
+    assert.doesNotMatch(bloc, /\bmodele\s*[:,}]|modeleBalance\s*:\s*['"]/);
   });
 
   test('10.4 panne de l\'IA : un seul essai, message propre, rien d\'écrit', async () => {

@@ -438,6 +438,7 @@ const iaDe = (env) => (env.ia ??= creerContexteBulletins({ espace: env.config?.e
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
 const MOTIFS_LECTURE = Object.freeze({ ia_non_regle: MESSAGE_LECTURE_NON_REGLEE, plusieurs: MESSAGE_PLUSIEURS_BULLETINS, garde: MESSAGE_LECTURE_IA_IMPOSSIBLE, ia_refus: MESSAGE_LECTURE_IA_IMPOSSIBLE,
   ia_indisponible: MESSAGE_LECTURE_IA_IMPOSSIBLE, reponse_mal_formee: MESSAGE_LECTURE_IA_IMPOSSIBLE });
+const MOTIFS_IA = new Set(['ia_non_regle', 'garde', 'ia_refus', 'ia_indisponible', 'reponse_mal_formee']);
 const NOUVEAU_SALARIE = 'Nouveau salarié : productif ou administratif ?';
 
 /** Les lignes d'un matricule : correspondances « <matricule> » (brut) et « <matricule>.charges », la plus récente de chacune, vers une ligne active. */
@@ -503,7 +504,9 @@ async function deposerBulletin(cx, env, { nom, octets, annee, mois, confirme, em
   avertissements.push(...r.avertissements);
   if (r.motif) return { ...sortie, lecture: 'sans_ligne', motif: 'Nouveau salarié : choisis sa ligne une fois, elle sera reconnue ensuite.', avertissements: [...new Set(avertissements)] };
   if (r.rangees === 0) return illisible(MOTIFS_LECTURE[r.lu?.motif] ?? MESSAGE_LECTURE_IMPOSSIBLE);
-  return { ...sortie, lecture: 'lue', cases_remplies: r.rangees, avertissements: [...new Set(avertissements)] };
+  // Une case attendue resté « – » faute de lecture automatique (modèle vide, doute, panne) : la raison sort quand même, l'écran la dit (jamais une case vide sans explication).
+  const motifIA = r.lu?.motif && MOTIFS_IA.has(r.lu.motif) && (r.lu.montants?.brut == null || r.lu.montants?.patronal == null) ? { motif_ia: r.lu.motif } : {};
+  return { ...sortie, lecture: 'lue', cases_remplies: r.rangees, ...motifIA, avertissements: [...new Set(avertissements)] };
 }
 
 /** Réponse « matricule → lignes » : la correspondance est rangée (brut, et charges si donnée), puis les bulletins déjà déposés de ce matricule sont relus (PAR LE CODE SEUL) et rangés. */

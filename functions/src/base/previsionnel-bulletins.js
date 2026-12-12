@@ -17,12 +17,12 @@ import { gardeRangee, gardeMessage } from '../previsionnel/garde-bulletin.js';
 import { SQL } from './previsionnel-sql.js';
 
 /**
- * Le modèle d'IA des bulletins : PROPRE au module (on n'emprunte pas celui des factures). Valeur de départ, À FAIRE VALIDER PAR JÉROME (docs : « À décider par Jérôme ») : des montants de salaires
- * (sans nom ni matricule) partent chez l'hébergeur de ce modèle. Alternatives : un modèle hébergé en Union européenne, ou la lecture par le code seul (aucune clé réglée = aucun envoi).
+ * Le modèle d'IA des bulletins : VIDE PAR DÉFAUT. Vide = aucun montant de salaire n'est envoyé à l'IA (le client IA n'est jamais créé, même si la clé commune du module est présente : message « La lecture automatique n’est pas réglée. »).
+ * À renseigner SEULEMENT sur validation écrite de Jérôme (des montants de salaires, sans nom ni matricule, partiraient alors chez l'hébergeur du modèle).
  */
-export const MODELE_BULLETINS = 'deepseek/deepseek-v4.1-flash';
+export const MODELE_BULLETINS = '';
 export const MESSAGE_LECTURE_IMPOSSIBLE = 'Lecture impossible : dépose un PDF plus net ou saisis le montant.';
-export const MESSAGE_LECTURE_NON_REGLEE = 'La lecture automatique n\'est pas réglée.';
+export const MESSAGE_LECTURE_NON_REGLEE = 'La lecture automatique n’est pas réglée.';
 export const MESSAGE_LECTURE_IA_IMPOSSIBLE = 'Lecture automatique impossible pour ce bulletin : saisis le montant.';
 export const MESSAGE_PLUSIEURS_BULLETINS = 'Ce PDF contient plusieurs bulletins : dépose un bulletin par fichier.';
 /** UN seul essai de 20 secondes au plus par bulletin (la base coupe une transaction inactive à 60 secondes) : une panne laisse la case « – » avec son motif. */
@@ -104,7 +104,7 @@ async function appelerIA(ctx, client, messages, piece) {
  * Les montants d'un bulletin déjà lu par le code (`lecture`, de lireBulletin). Rend :
  *  { montants: { brut, patronal } (centimes ou null), lecteur: 'code' | 'ia', motif? }.
  * Aucun appel si le code a tout lu. Sinon : garde, puis UN message de nos libellés et de nombres. `motif` dit pourquoi un montant manque :
- *  'rangees_introuvables' (aucune rangée utile), 'ia_non_regle' (clé absente), 'garde' (un doute : rien n'est parti), 'ia_refus', 'ia_indisponible', 'reponse_mal_formee'.
+ *  'rangees_introuvables' (aucune rangée utile), 'ia_non_regle' (clé absente ou modèle vide), 'garde' (un doute : rien n'est parti), 'ia_refus', 'ia_indisponible', 'reponse_mal_formee'.
  * `piece` : l'identifiant du document (pour la ligne de coût) ; `ctx.appels` reçoit les appels faits.
  */
 export async function lireMontants(lecture, ctx, piece = null, moisDepot = null) {
