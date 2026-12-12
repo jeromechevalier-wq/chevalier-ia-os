@@ -1,7 +1,7 @@
 // Écran « Trésorerie » : le tableau par mois, en LECTURE SEULE (PR 3). Tout est calculé par le serveur (functions/src/base/tresorerie-onglets.js) : l'écran ne fait aucune somme, aucun
 // report, aucune étiquette de retard ; il choisit des classes à partir de `etat`, `etiquette` et `report`, et filtre par appartenance (`boutons` de chaque ligne), jamais par une règle à lui.
-// Aucun champ saisissable, aucun crayon : on ne tape jamais dans le tableau. « Excel », « Imprimer », « Modifier une facture », « + Facture » et l'onglet « PRÉVISION » sont présents mais
-// grisés (PR 4, 6 et 7) : ils ne font aucun appel.
+// On ne tape jamais dans le tableau : les écritures se font dans les fenêtres « Modifier une facture » et « + Facture » (fenetres.js, PR 4), qui appellent les portes du serveur ; le tableau
+// est ensuite relu en entier. « Excel », « Imprimer » et l'onglet « PRÉVISION » restent présents mais grisés (PR 6 et 7) : ils ne font aucun appel.
 import { h, icone, iconeInfo, remplir, vider, valeurManquante, toast } from '../../os/ui.js';
 import { lien } from '../../os/router.js';
 import { verifierAcces } from '../../os/acces-base.js';
@@ -12,6 +12,8 @@ import {
   BOUTONS, BULLES, MOT_ETAT, MOYENS, TEXTES, TITRES_VUES, TITRE_DELEGATION, bulleManquante, cleNom, dateCourte, etiquetteEcheance, eurosTotal, libelleMoyen, libelleOnglet,
   mentionEtat, messageErreur, montantCase, texteBandeau, texteVide,
 } from './logique.js';
+import { ouvrirFenetreAjouter, ouvrirFenetreModifier, ouvrirRetirees } from './fenetres.js';
+import { TEXTES_FENETRES } from './logique-fenetres.js';
 
 const VUE_DU_BOUTON = Object.freeze({ en_retard: 'en_retard', sans_date: 'sans_date' });
 const vueDe = (bouton) => VUE_DU_BOUTON[bouton] ?? 'mois';
@@ -42,7 +44,9 @@ export function rendreTableau(conteneur, { donnees, verifier = verifierAcces }) 
     h('h1', { class: 'tresorerie-titre' }, TEXTES.titre),
     h('p', { class: 'tresorerie-copie', dataset: { role: 'copie' } }, TEXTES.copie, ' ', iconeInfo(TEXTES.copieInfo, TEXTES.copie)),
     h('div', { class: 'tresorerie-outils', dataset: { role: 'outils' } },
-      boutonBientot('Excel', 'download'), boutonBientot('Imprimer', 'printer'), boutonBientot('Modifier une facture', 'pencil'), boutonBientot('+ Facture', null, true)));
+      boutonBientot('Excel', 'download'), boutonBientot('Imprimer', 'printer'),
+      h('button', { type: 'button', class: 'bouton bouton-petit bouton-secondaire', dataset: { role: 'modifier-facture' }, onclick: () => ouvrirModifier({}) }, icone('pencil', { taille: 16 }), TEXTES_FENETRES.titreModifier),
+      h('button', { type: 'button', class: 'bouton bouton-petit bouton-principal', dataset: { role: 'ajouter-facture' }, onclick: () => ouvrirAjouter() }, '+ Facture')));
   const corps = h('div', { class: 'tresorerie-corps', dataset: { role: 'corps' } });
   page.append(entete, corps);
 
@@ -91,7 +95,7 @@ export function rendreTableau(conteneur, { donnees, verifier = verifierAcces }) 
     if (!l.nom) return h('td', { class: 'tresorerie-nom', dataset: { libelle: TEXTES.colonnes.nom, role: 'nom' } }, valeurManquante(bulleManquante(l, 'nom'), TEXTES.colonnes.nom), l.urgent ? signeUrgent() : null);
     if (meme) return h('td', { class: 'tresorerie-nom tresorerie-nom-repete', dataset: { libelle: TEXTES.colonnes.nom, role: 'nom' } });
     return h('td', { class: 'tresorerie-nom', dataset: { libelle: TEXTES.colonnes.nom, role: 'nom' } },
-      h('span', { class: 'tresorerie-nom-texte', title: l.nom }, l.nom), l.urgent ? signeUrgent() : null);
+      h('button', { type: 'button', class: 'tresorerie-lien tresorerie-nom-texte', title: l.nom, dataset: { role: 'lien-societe' }, onclick: (ev) => { ev.stopPropagation(); ouvrirModifier({ societeCle: l.nom }); } }, l.nom), l.urgent ? signeUrgent() : null);
   }
 
   function celluleNumero(l, precedente) {
@@ -99,7 +103,7 @@ export function rendreTableau(conteneur, { donnees, verifier = verifierAcces }) 
     const parts = l.nb_parts > 1 ? h('small', { class: 'tresorerie-parts', dataset: { role: 'parts' } }, `${l.rang} sur ${l.nb_parts}`) : null;
     return h('td', { dataset: { libelle: TEXTES.colonnes.numero, role: 'numero' } },
       nomRepete && l.urgent ? signeUrgent() : null,
-      l.numero ? h('span', {}, l.numero) : valeurManquante(bulleManquante(l, 'numero'), TEXTES.colonnes.numero), parts);
+      l.numero ? h('button', { type: 'button', class: 'tresorerie-lien', dataset: { role: 'lien-facture' }, onclick: (ev) => { ev.stopPropagation(); ouvrirModifier({ echeanceId: l.echeance_id }); } }, l.numero) : valeurManquante(bulleManquante(l, 'numero'), TEXTES.colonnes.numero), parts);
   }
 
   function celluleMontant(l) {
@@ -123,7 +127,7 @@ export function rendreTableau(conteneur, { donnees, verifier = verifierAcces }) 
   }
 
   function dessinerLigne(l, precedente) {
-    return h('tr', { class: `tresorerie-ligne tresorerie-etat-${l.etat}${l.report ? ' tresorerie-report' : ''}`, dataset: { echeance: l.echeance_id, etat: l.etat, report: String(l.report) } },
+    return h('tr', { class: `tresorerie-ligne tresorerie-clic tresorerie-etat-${l.etat}${l.report ? ' tresorerie-report' : ''}`, onclick: () => ouvrirModifier({ echeanceId: l.echeance_id }), dataset: { echeance: l.echeance_id, etat: l.etat, report: String(l.report) } },
       celluleNom(l, precedente), celluleNumero(l, precedente),
       h('td', { dataset: { libelle: TEXTES.colonnes.date, role: 'date' } }, l.date_piece ? dateCourte(l.date_piece) : valeurManquante(bulleManquante(l, 'date'), TEXTES.colonnes.date)),
       celluleMontant(l), celluleEcheance(l), celluleEtat(l),
@@ -178,6 +182,10 @@ export function rendreTableau(conteneur, { donnees, verifier = verifierAcces }) 
         `${TITRE_DELEGATION} : `, h('strong', {}, eurosTotal(totaux.delegation))));
   }
 
+  function dessinerLienRetirees() {
+    return h('p', { class: 'tresorerie-retirees-lien' }, h('button', { type: 'button', class: 'tresorerie-lien', dataset: { role: 'lien-retirees' }, onclick: () => ouvrirRetirees({ donnees, surFait: rechargerApresEcriture }) }, TEXTES_FENETRES.retirees));
+  }
+
   function dessinerOnglets() {
     const { bouton } = lireEtat();
     const dansUneVue = Boolean(VUE_DU_BOUTON[bouton]);
@@ -193,11 +201,16 @@ export function rendreTableau(conteneur, { donnees, verifier = verifierAcces }) 
   function dessiner() {
     if (!vivant || !reponse) return;
     const lignes = lignesVisibles();
-    remplir(corps, dessinerBandeau(), dessinerFiltres(), dessinerPastilleMoyen(), ...dessinerTableau(lignes), dessinerPied(), dessinerOnglets());
+    remplir(corps, dessinerBandeau(), dessinerFiltres(), dessinerPastilleMoyen(), ...dessinerTableau(lignes), dessinerPied(), dessinerLienRetirees(), dessinerOnglets());
     const actif = corps.querySelector('.tresorerie-onglet.actif');
     const bande = corps.querySelector('.tresorerie-onglets');
     if (actif && bande) bande.scrollLeft = Math.max(0, actif.offsetLeft - (bande.clientWidth - actif.offsetWidth) / 2);   // l'onglet courant est visible à l'ouverture (la bande défile seule, jamais la page)
   }
+
+  // ————— Les fenêtres : une écriture réussie relit le tableau en entier (les totaux, les onglets et les étiquettes sont recalculés par le serveur) —————
+  const rechargerApresEcriture = () => { if (vivant) lire(); };
+  const ouvrirModifier = ({ echeanceId = null, societeCle = null }) => ouvrirFenetreModifier({ donnees, echeanceId, societeCle, surFait: rechargerApresEcriture });
+  const ouvrirAjouter = () => ouvrirFenetreAjouter({ donnees, surFait: rechargerApresEcriture });
 
   // ————— Les gestes —————
   function choisirBouton(id) {

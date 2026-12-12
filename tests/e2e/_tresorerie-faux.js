@@ -32,6 +32,19 @@ export const LIGNES = () => [
   ligne({ nom: 'Société A', numero: 'FA-505', date_echeance: '2026-09-15', date_saisie: '2026-09-15', regle_le: '2026-12-05', moyen: 'cheque' }),
 ];
 
+/** Ce que rend la porte `tresorerie_lire_fenetre` : les sociétés des fiches et les factures (montant positif en centimes, `solde` = déjà payée), classées par nom puis échéance. */
+export function fenetreDe(lignes, aujourdhui) {
+  const echeances = lignes.map((l) => ({
+    echeance_id: l.echeance_id, ligne_id: l.ligne_id, societe_id: l.nom ? `s-${l.nom}` : null, origine: l.origine, nom: l.nom, sens: l.sens, famille: l.famille, salaires: false, numero: l.numero, date_piece: l.date_piece,
+    montant: l.montant_signe === null ? null : Math.abs(l.montant_signe), montant_piece: l.montant_signe === null ? null : Math.abs(l.montant_signe), montant_signe: l.montant_signe, avoir: l.avoir, date_lue: l.date_lue,
+    date_saisie: l.date_saisie, date_echeance: l.date_echeance, regle_le: l.regle_le, moyen: l.moyen, delegation: l.delegation, delegation_payee_le: l.delegation_payee_le, urgent: l.urgent, a_confirmer: l.a_confirmer,
+    rang: l.rang, nb_parts: l.nb_parts, sans_montant: l.montant_signe === null, solde: l.regle_le !== null,
+  })).sort((a, b) => (a.nom ?? '').localeCompare(b.nom ?? '', 'fr') || String(a.date_echeance).localeCompare(String(b.date_echeance)));
+  const vus = new Map();
+  for (const e of echeances) if (e.societe_id && !vus.has(e.societe_id)) vus.set(e.societe_id, { id: e.societe_id, nom: e.nom, sens: e.sens, famille: e.famille, salaires: false });
+  return { aujourdhui, societes: [...vus.values()], echeances };
+}
+
 /**
  * `options` : { lignes, aujourdhui, refus: { statut, code, message } (la porte refuse), enAttente (toute lecture ne rend rien tant que `window.__liberer()` n'est pas appelé),
  * retarde: ['2026-11'] (une lecture de ce mois reste en attente jusqu'à `window.__liberer()` : la vraie course entre deux clics), sansMois: ['2026-11'] (ce mois n'existe plus : le serveur répond `demande_invalide`),
@@ -63,9 +76,22 @@ export async function poserFauxTresorerie(page, options = {}) {
         const r = pre[`${vue === 'mois' ? (corps?.mois ?? '') : ''}|${vue}`];   // une vue « tous les mois » ignore le mois, comme le serveur
         return r ? rep({ ...r, ok: true }) : rep({ code: 'demande_invalide', message: 'Demande invalide.' }, 400);
       }
+      if (u.pathname.startsWith('/action/tresorerie_') && init.method === 'POST') {
+        const nom = u.pathname.slice('/action/'.length);
+        if (nom === 'tresorerie_lire_fenetre') return rep({ ...opts.fenetre, ok: true });
+        if (nom === 'tresorerie_lire_historique') return rep({ ok: true, entrees: opts.historique, tronque: false });
+        if (nom === 'tresorerie_lire_retirees') return rep({ ok: true, lignes: opts.retirees, tronque: false });
+        if (nom === 'tresorerie_chercher_doublon') return rep({ ok: true, doublons: opts.doublons });
+        if (opts.refusEcriture) return rep({ code: opts.refusEcriture.code, message: opts.refusEcriture.message }, opts.refusEcriture.statut);
+        window.__ecritures = [...(window.__ecritures ?? []), { nom, corps }];   // l'écriture est notée ici ; le tableau relu reste celui du jeu d'essai
+        return rep({ ok: true, id: 'x', avertissements: opts.avertissements });
+      }
       return rep({ code: 'introuvable', message: 'Introuvable.' }, 404);
     };
     window.__accesBase = { fetchImpl, jeton: 'jeton-fictif', claims: { role: 'authenticated', espace_base: 'espace-essai' } };
-  }, { reponses, opts: { refus: options.refus ?? null, enAttente: options.enAttente === true, retarde: options.retarde ?? [] } });
+  }, { reponses, opts: {
+    refus: options.refus ?? null, enAttente: options.enAttente === true, retarde: options.retarde ?? [], fenetre: fenetreDe(lignes, aujourdhui), historique: options.historique ?? [], retirees: options.retirees ?? [],
+    doublons: options.doublons ?? [], refusEcriture: options.refusEcriture ?? null, avertissements: options.avertissements ?? [],
+  } });
   return reponses;
 }
