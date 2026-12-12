@@ -8,7 +8,7 @@
 import { test, describe, afterEach } from 'node:test';
 import { expect } from './_expect-achatsfactures.js';
 import { calculerPastilles, niveauPastille } from '../js/modules/achatsfactures/pastilles.js';
-import { controlerFacture, controleSiret, controleDestinataire, factureDeFournisseurEssai, synthese, PHRASE_SIRET_ESSAI } from '../js/modules/achatsfactures/controles.js';
+import { controlerFacture, controleSiret, controleDestinataire, factureDeFournisseurEssai, synthese } from '../js/modules/achatsfactures/controles.js';
 import { lireEssais, estEssai, LIBELLE_CASE_ESSAI, COLONNES_ESSAI } from '../js/modules/achatscommun/essai.js';
 import { rangerIdentite, chargerIdentiteEspace } from '../js/modules/achatscommun/identite-espace.js';
 import { remplirComptesMaison, viderComptesMaison } from '../js/os/comptes-maison.js';
@@ -34,30 +34,30 @@ const controlesA12 = (liste, options) => {
 };
 
 describe('A41-1 une facture d’essai complète a ses 8 contrôles verts', () => {
-  test('A41-1 fournisseur d’essai inconnu de l’annuaire : SIRET vert « annuaire non consulté », 8 contrôles verts, pastille verte', () => {
+  test('A41-1 fournisseur d’essai inconnu de l’annuaire : SIRET vert, 8 contrôles verts, pastille verte', () => {
     const c = controlesA12(listeEssai(), { fournisseurEssai: true });
     expect(c.length).toBe(8);
     expect(c.every((x) => x.etat === 'ok')).toBe(true);
-    expect(c.find((x) => x.id === 'siret').phrase).toBe(PHRASE_SIRET_ESSAI);
+    expect(c.find((x) => x.id === 'siret').phrase).toBe('SIRET lu : 50000002100005');
     const p = calculerPastilles(listeEssai(), nombreLignes(), true, true, [], IDENT, [], ESSAIS);
     expect(p.a12.niveau).toBe('ok');
   });
-  test('A41-1 le même fournisseur NON coché : le SIRET reste une anomalie (jamais vert à tort)', () => {
+  test('A41-1 12/12/2026 : le même fournisseur NON coché : le SIRET est vert aussi (plus d’annuaire, donc plus d’anomalie « inconnu »)', () => {
     const c = controlesA12(listeEssai(), { fournisseurEssai: false });
-    expect(c.find((x) => x.id === 'siret').etat).toBe('anomalie');
-    expect(calculerPastilles(listeEssai(), nombreLignes(), true, true, [], IDENT, [], null).a12.niveau).toBe('danger');
+    expect(c.find((x) => x.id === 'siret').etat).toBe('ok');
+    expect(calculerPastilles(listeEssai(), nombreLignes(), true, true, [], IDENT, [], null).a12.niveau).toBe('ok');
   });
-  test('A41-1 une vraie entreprise cochée par erreur (trouvée dans l’annuaire) garde le contrôle normal', () => {
+  test('A41-1 12/12/2026 : la réponse de l’annuaire (même « entreprise fermée ») n’a plus aucun effet sur le contrôle SIRET', () => {
     const x = { fournisseur: { nom: 'Ferronnerie du Verdon', siret: '50000002100005' }, annuaire: { interroge: true, disponible: true, trouve: true, actif: false, denomination: 'FERRONNERIE DU VERDON' } };
     const c = controleSiret(x, true);
     expect(c.essai).toBe(undefined);
-    expect(c.etat === 'ok').toBe(false);
+    expect(c.etat).toBe('ok'); // 12/12/2026 : la réponse de l'annuaire (fermée) n'est plus lue
   });
-  test('A41-1 annuaire indisponible ou non interrogé : le SIRET d’un fournisseur d’essai reste « non fait » (jamais vert sans réponse de l’annuaire)', () => {
+  test('A41-1 annuaire indisponible ou non interrogé : le SIRET d’un fournisseur d’essai est vert aussi (12/12/2026 : l’annuaire ne compte plus)', () => {
     const x = (annuaire) => ({ fournisseur: { nom: 'Ferronnerie du Verdon', siret: '50000002100005' }, annuaire });
     for (const a of [{ interroge: true, disponible: false, trouve: null, actif: null, denomination: null }, { interroge: false, disponible: true, trouve: null }, null, undefined]) {
       const c = controleSiret(x(a), true);
-      expect(c.etat).toBe('indisponible');
+      expect(c.etat).toBe('ok');
       expect(c.essai).toBe(undefined);
     }
     expect(controleSiret(x(PAS_TROUVE), true).etat).toBe('ok');

@@ -163,6 +163,16 @@ export const TEXTES = Object.freeze({
   pasUtilise: 'pas utilisé',
   lu: 'lu',
   gardeSansLecture: 'gardé',
+  // PR 11 : la balance déposée en PDF
+  balancePdfIllisible: 'Lecture impossible : demande la balance en Excel ou saisis les montants.',
+  comptesNonLus: (comptes) => `Comptes non lus : ${comptes.slice(0, 8).join(', ')}${comptes.length > 8 ? ` et ${comptes.length - 8} autres` : ''}. Saisis ces montants à la main.`,
+  lectureNonReglee: 'La lecture automatique n’est pas réglée.',
+  lectureGarde: 'Un doute sur le contenu d’une rangée : rien n’a été envoyé à la lecture automatique.',
+  lectureRefusee: 'La lecture automatique a refusé la demande : rien n’a été lu par elle.',
+  lectureIndisponible: 'La lecture automatique ne répond pas pour l’instant.',
+  lectureMalFormee: 'La lecture automatique a répondu de travers : ses réponses ne sont pas gardées.',
+  relue: 'La lecture automatique a été refaite pour les comptes non lus.',
+  relireInutile: 'Ce fichier est déjà lu : pour le relire, retire le document puis redépose-le.',
   fichierGardeDeCote: 'Le fichier est gardé de côté, il n’est pas détruit.',
   rouvrirLeMois: 'Rouvrir le mois',
   panneauNavigation: 'Document',
@@ -389,14 +399,24 @@ export function classerDocuments(rep) {
 export function noteEnvoi(nom, r) {
   if (!r) return null;
   const av = r.avertissements ?? [];
-  if (av.includes('doublon_ecarte')) return `${nom} : ${TEXTES.dejaDepose}`;
-  if (r.etat === 'ecarte_doublon') return `${nom} : doublon d’un document du même mois, à trancher dans « Documents ».`;
+  if (av.includes('relire_inutile')) return `${nom} : ${TEXTES.relireInutile}`;
+  if (av.includes('doublon_ecarte') && r.relu !== true) return `${nom} : ${TEXTES.dejaDepose}`;
+  if (r.etat === 'ecarte_doublon' && r.relu !== true) return `${nom} : doublon d’un document du même mois, à trancher dans « Documents ».`;
   if (r.etat === 'autre_mois') return `${nom} : ${r.mois_reel ? `c’est ${r.genre === 'bulletin' ? 'un bulletin' : 'la balance'} de ${nomMois(r.mois_reel.mois)}` : 'c’est un document d’un autre mois'}. Il est gardé, pas utilisé.`;
-  // PR 10 : un bulletin que la lecture n'a pas pu lire, ou d'une personne pas encore reconnue (le serveur donne la phrase).
-  if (r.lecture === 'illisible' || r.lecture === 'sans_ligne') return `${nom} : ${r.motif || TEXTES.lectureImpossible}`;
-  if (r.lecture === 'sans_calcul') return `${nom} : non calculée${r.motif ? ` (${r.motif})` : ''}.`;
-  if (r.mois_range) return `${nom} : rangée sur ${nomMois(r.mois_range)}.`;
-  return null;
+  if (r.lecture === 'illisible') return `${nom} : ${r.motif ?? (r.genre === 'bulletin' ? TEXTES.lectureImpossible : TEXTES.balancePdfIllisible)}`;
+  if (r.lecture === 'sans_ligne') return `${nom} : ${r.motif ?? TEXTES.lectureImpossible}`;   // PR 10 : un bulletin d'une personne pas encore reconnue
+  const phrases = r.relu === true ? [TEXTES.relue] : [];
+  if (r.lecture === 'sans_calcul') phrases.push(`non calculée${r.motif ? ` (${r.motif})` : ''}.`);
+  else if (r.mois_range) phrases.push(`rangée sur ${nomMois(r.mois_range)}.`);
+  // Balance PDF (PR 11) : le total imprimé qui ne tombe pas juste, les comptes qu'on n'a pas pu lire, la lecture automatique qui n'a pas servi.
+  if (r.total?.statut === 'ecart' || r.total?.statut === 'absent') phrases.push(r.total.texte);
+  if (Array.isArray(r.comptes_non_lus) && r.comptes_non_lus.length) phrases.push(TEXTES.comptesNonLus(r.comptes_non_lus));
+  if (r.motif_ia === 'ia_non_regle') phrases.push(TEXTES.lectureNonReglee);
+  else if (r.motif_ia === 'garde') phrases.push(TEXTES.lectureGarde);
+  else if (r.motif_ia === 'ia_refus') phrases.push(TEXTES.lectureRefusee);
+  else if (r.motif_ia === 'ia_indisponible') phrases.push(TEXTES.lectureIndisponible);
+  else if (r.motif_ia === 'reponse_mal_formee') phrases.push(TEXTES.lectureMalFormee);
+  return phrases.length ? `${nom} : ${phrases.join(' ')}` : null;
 }
 /** Tous les documents qu'on peut feuilleter dans le panneau : ceux qui sont utilisés, dans l'ordre de la fenêtre. */
 export const documentsNavigables = (rep) => classerDocuments(rep).utilises;
@@ -436,8 +456,8 @@ export function demandeDeRole(role, mois) {
 /** Les rôles qu'un mois propose (pas de « balance du mois d'avant » en janvier). */
 export const rolesDuMois = (mois) => ROLES.filter(([r]) => r !== 'balance_precedente' || mois > 1);
 
-/** L'état d'un document dans la liste : 'lu' (balance Excel lue), 'gardé' (PDF : sa lecture arrive plus tard). */
-export const etatLecture = (d) => ((d.format === 'xlsx' || d.genre === 'bulletin') && d.lue ? TEXTES.lu : TEXTES.gardeSansLecture);
+/** L'état d'un document dans la liste : 'lu' (une balance lue, Excel ou PDF), 'gardé' (un bulletin PDF, ou une balance PDF que la lecture n'a pas pu lire). */
+export const etatLecture = (d) => (d.lue ? TEXTES.lu : TEXTES.gardeSansLecture);
 
 /** Les cases du mois choisi qui viennent de ce document (ou qui en ont besoin : la balance du mois d'avant) et suivent encore sa valeur lue (pas corrigées à la main). */
 export function casesDuDocument(rep, documentId) {

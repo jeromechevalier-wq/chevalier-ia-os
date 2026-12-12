@@ -69,7 +69,7 @@ describe('PR 7a : banc d\'essai et conversion', () => {
     assert.ok(!/0[.,]9|TAUX/.test(readFileSync(new URL('../functions/src/base/lecture-factures/client-ia.js', import.meta.url), 'utf8')));
   });
 
-  test('7a.4 le banc ne contient aucune clé ni facture réelle ; seuls le service de lecture de Courrier (PR 7b) et les bulletins du Prévisionnel (PR 10) importent le moteur de lecture (rien d\'autre n\'est branché)', () => {
+  test('7a.4 le banc ne contient aucune clé ni facture réelle ; seuls le service de lecture de Courrier (PR 7b) et la lecture des PDF du Prévisionnel (bulletins PR 10, balances PR 11) importent le moteur de lecture (rien d\'autre n\'est branché)', () => {
     const cands = JSON.parse(readFileSync(new URL('../outils/lecture-factures/candidats.json', import.meta.url), 'utf8')).candidats;
     assert.equal(cands.length, 6);
     assert.ok(cands.filter((c) => c.a_confirmer).length >= 1);
@@ -79,6 +79,7 @@ describe('PR 7a : banc d\'essai et conversion', () => {
     const parcourir = (dossier) => { for (const e of readdirSync(dossier, { withFileTypes: true })) { const c = join(dossier, e.name); if (e.isDirectory()) parcourir(c); else if (e.name.endsWith('.js')) tous.push(c); } };
     parcourir(fileURLToPath(racine));
     const importeurs = tous.filter((f) => !f.includes(`${sep}lecture-factures${sep}`) && /lecture-factures\//.test(readFileSync(f, 'utf8'))).map((f) => f.slice(fileURLToPath(racine).length));
-    assert.deepEqual(importeurs, ['base/lecture-courrier.js', 'base/previsionnel-bulletins.js']);   // PR 10 du Prévisionnel : lecteur PDF et client IA communs (brief 10), jamais le moteur de lecture de factures
+    // PR 10 et PR 11 (Prévisionnel) : bulletins et balances PDF réutilisent le lecteur de PDF, le client OpenRouter et le taux de conversion (aucun moteur d'extraction de factures).
+    assert.deepEqual(importeurs, ['base/lecture-courrier.js', 'base/previsionnel-balance-pdf.js', 'base/previsionnel-bulletins.js']);
   });
 });
