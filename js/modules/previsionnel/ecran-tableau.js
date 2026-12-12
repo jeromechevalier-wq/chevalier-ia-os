@@ -5,25 +5,24 @@ import { h, icone, iconeInfo, remplir, vider, valeurManquante, toast, confirmer 
 import { verifierAcces } from '../../os/acces-base.js';
 import { boutonVue } from '../crm/barre-liste.js';
 import { dessinerCadreRepliable } from '../achatscommun/cadre-repliable.js';
+import { boutonCrayon } from '../achatscommun/crayon.js';
 import { lireEtat, poserEtat } from './etat.js';
 import { dessinerAcces, zoneChargement, zoneErreur } from './acces.js';
 import { ouvrirDepot } from './depot.js';
+import { remplirSaisie, remplirHistorique } from './case-saisie.js';
+import { cadreCorrections } from './corrections-liste.js';
+import { enregistrerOctets, TYPE_XLSX } from './telecharger.js';
+import { octetsDeBase64 } from './export-logique.js';
 import {
   TEXTES, adresse, compterASaisir, construireRangees, estASaisir, largeursEnPourcent, messageAncienFichier, messageErreur, messageGeste, phraseCasesNonEcrites, montantCase, nomMois, phraseCaseRetouchee, styleDeCase, texteDonneesIA, titreMois, titreRecapitulatif, montantEuros,
+  avertissementsValidation, dateServeur, jourMois, lireMontantSaisi, montantSaisie, nomCase, phraseChangement, titreMoisValide,
 } from './logique.js';
 
 /** Pose des propriétés CSS (venues du fichier) sur un élément. */
 const habiller = (el, css) => { Object.assign(el.style, css); return el; };
 
 /** Télécharge un fichier rendu en base64 par le serveur (le navigateur le range sous son nom réel). */
-function enregistrerFichier({ nom, contenu }) {
-  const octets = Uint8Array.from(atob(contenu), (c) => c.charCodeAt(0));
-  const lien = h('a', { href: URL.createObjectURL(new Blob([octets], { type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' })), download: nom });
-  document.body.append(lien);
-  lien.click();
-  lien.remove();
-  setTimeout(() => URL.revokeObjectURL(lien.href), 30_000);
-}
+const enregistrerFichier = ({ nom, contenu }) => enregistrerOctets(nom, octetsDeBase64(contenu), TYPE_XLSX);
 
 /**
  * Monte l'écran dans `conteneur`. `donnees` (donnees.js), `verifier` (l'accès à la base). Rend la fonction d'arrêt (la réponse tardive d'un écran quitté est ignorée).
@@ -37,6 +36,9 @@ export function rendreTableau(conteneur, { donnees, verifier = verifierAcces }) 
   let reponse = null;
   let recapDeplie = false;
   let occupe = false;
+  let edition = null;      // PR 7 : la case en cours de saisie { ligneId, mois, texte, initial, erreur, occupe }
+  let historique = null;   // PR 7 : l'historique ouvert { ligneId, mois, etat, changements }
+  let correctionsOuvertes = false;
 
   // ————— Le haut : titre (le mois, qui change), ligne d'état, boutons —————
   function titre() {
@@ -52,8 +54,19 @@ export function rendreTableau(conteneur, { donnees, verifier = verifierAcces }) 
     const bulle = h('span', { class: 'previsionnel-donnees-ia', dataset: { role: 'donnees-ia' } });
     const info = iconeInfo(texteDonneesIA(), TEXTES.donneesIA, { garderLignes: true, roleTexte: 'donnees-ia-bulle' });
     bulle.append(info, h('button', { type: 'button', class: 'previsionnel-lien-discret', onclick: () => info.click() }, TEXTES.donneesIA));
-    return h('p', { class: 'previsionnel-etat aide', dataset: { role: 'etat' } },
-      'Prévisionnel · ', n ? [icone('triangle-alert', { taille: 14 }), ' ', h('strong', {}, String(n)), ` ${n > 1 ? 'cases' : 'case'} à saisir`] : 'rien à saisir ce mois', reponse.avertissements?.includes('cases_non_ecrites') ? ` · ${TEXTES.casesNonEcrites}` : null, ' · ', bulle);
+    const me = reponse.mois_etat ?? {};
+    const valide = me.etat === 'valide';
+    const derniere = reponse.corrections?.[0]?.quand;
+    const apresValidation = derniere && me.valide_le && dateServeur(derniere) > dateServeur(me.valide_le);   // la date n'est dite que si la dernière correction est bien postérieure à la validation
+    const quand = me.modifie_apres_validation && apresValidation ? jourMois(derniere) : '';
+    // Mois validé : « ✓ Validé le 05/04 » ; modifié depuis : « ⚠ Modifié après validation le 10/12 · fichier à télécharger à nouveau » (jamais la couleur seule : mot et symbole).
+    const etatMois = valide
+      ? (me.modifie_apres_validation
+        ? [h('span', { class: 'previsionnel-pastille', dataset: { role: 'modifie-apres-validation' } }, icone('triangle-alert', { taille: 14 }), ` ${TEXTES.modifieApresValidation}`), quand ? ` le ${quand}` : null, ` · ${TEXTES.fichierANouveau}`]
+        : [icone('check', { taille: 14 }), ` Validé${jourMois(me.valide_le) ? ` le ${jourMois(me.valide_le)}` : ''}`])
+      : (n ? [icone('triangle-alert', { taille: 14 }), ' ', h('strong', {}, String(n)), ` ${n > 1 ? 'cases' : 'case'} à saisir`] : ['rien à saisir ce mois']);
+    return h('p', { class: 'previsionnel-etat aide', dataset: { role: 'etat', moisEtat: valide ? 'valide' : 'ouvert' } },
+      'Prévisionnel · ', ...etatMois, reponse.avertissements?.includes('cases_non_ecrites') ? ` · ${TEXTES.casesNonEcrites}` : null, ' · ', bulle);
   }
 
   function boutons() {
@@ -61,7 +74,10 @@ export function rendreTableau(conteneur, { donnees, verifier = verifierAcces }) 
     return h('div', { class: 'previsionnel-boutons', dataset: { role: 'boutons' } },
       h('button', { type: 'button', class: 'bouton bouton-petit bouton-secondaire', dataset: { action: 'deposer' }, onclick: deposer }, icone('upload', { taille: 16 }), TEXTES.deposerFichier),
       h('button', { type: 'button', class: 'bouton bouton-petit bouton-secondaire', dataset: { action: 'telecharger' }, title: 'Télécharger le fichier rempli', 'aria-label': `Télécharger ${reponse.fichier.nom}`, onclick: telecharger },
-        icone('download', { taille: 16 }), reponse.fichier.nom));
+        icone('download', { taille: 16 }), reponse.fichier.nom),
+      reponse.mois_etat?.etat === 'valide'
+        ? h('button', { type: 'button', class: 'bouton bouton-petit bouton-secondaire', dataset: { action: 'rouvrir-mois' }, disabled: occupe, onclick: rouvrir }, icone('refresh-cw', { taille: 16 }), TEXTES.rouvrir)
+        : h('button', { type: 'button', class: 'bouton bouton-petit bouton-principal', dataset: { action: 'valider-mois' }, disabled: occupe, onclick: valider }, icone('check', { taille: 16 }), TEXTES.valider));
   }
 
   // ————— Le récapitulatif des cases changées dans le fichier (UN cadre) —————
@@ -82,16 +98,36 @@ export function rendreTableau(conteneur, { donnees, verifier = verifierAcces }) 
     const c = l.cases?.[m];
     const td = h('td', { class: `previsionnel-montant${choisi ? ' previsionnel-mois-choisi' : ''}`, dataset: { mois: String(m) } });
     habiller(td, styleCase);
-    if (c && Number.isInteger(c.valeur)) { td.append(montantCase(c.valeur)); return td; }
+    // PR 7 : un crayon sur chaque case du mois choisi qui a une ligne suivie en base (une ligne calculée ne se corrige pas : elle se recalcule).
+    const peut = choisi && !l.calculee && !!l.ligne_id;
+    if (peut && edition?.ligneId === l.ligne_id && edition.mois === m) {
+      td.removeAttribute('style');   // la case en saisie n'a plus l'habillage du fichier (fond, police) : le champ se lit partout
+      remplirSaisie(td, { libelle: l.libelle, mois: m, c, edition, enregistrer: () => enregistrer(l, c), annuler: fermerSaisie, remettre: () => revenir(l, c), historique: () => ouvrirHistorique(l, m, c) });
+      return td;
+    }
+    const crayon = peut ? boutonCrayon(nomCase(l.libelle, m), () => ouvrirSaisie(l, c, m), { ligne: String(l.ligne) }, { occupe }) : null;
+    const avecCrayon = (...contenu) => (crayon ? [h('span', { class: 'previsionnel-case' }, crayon, h('span', { class: 'previsionnel-case-valeur' }, ...contenu))] : contenu);
+    if (peut && historique?.ligneId === l.ligne_id && historique.mois === m) {
+      td.classList.add('previsionnel-ancre');
+      remplirHistorique(td, { annee: reponse.annee, libelle: l.libelle, mois: m, c, etat: historique.etat, changements: historique.changements, remettre: () => revenir(l, c), fermer: fermerHistorique });
+    }
+    if (c && Number.isInteger(c.valeur)) {
+      // Une case qui a des changements ouvre son historique d'un clic sur le chiffre (le chiffre n'a aucune marque : la case corrigée est comme les autres).
+      const chiffre = peut && c.nb_changements > 0
+        ? h('button', { type: 'button', class: 'previsionnel-chiffre', title: TEXTES.historiqueCase, 'aria-label': `${TEXTES.historiqueCase} : ${nomCase(l.libelle, m)}`, dataset: { action: 'historique' }, onclick: () => (historique?.ligneId === l.ligne_id && historique.mois === m ? fermerHistorique() : ouvrirHistorique(l, m, c)) }, montantCase(c.valeur))
+        : montantCase(c.valeur);
+      td.prepend(...avecCrayon(chiffre));
+      return td;
+    }
     const motif = c?.manque?.motif ?? (c && c.valeur !== null && c.valeur !== undefined ? 'Cette valeur du fichier n’est pas un montant lisible.' : 'Aucun montant dans le fichier pour ce mois.');
     if (choisi && estASaisir(c)) {
       td.classList.add('previsionnel-a-saisir');
       td.dataset.etat = 'a-saisir';
-      td.append(h('span', { class: 'previsionnel-a-saisir-mot' }, icone('triangle-alert', { taille: 13 }), ` ${TEXTES.aSaisir}`), iconeInfo(motif, l.libelle || 'Ligne'));
+      td.prepend(...avecCrayon(h('span', { class: 'previsionnel-a-saisir-mot' }, icone('triangle-alert', { taille: 13 }), ` ${TEXTES.aSaisir}`), iconeInfo(motif, l.libelle || 'Ligne')));
       return td;
     }
     td.dataset.etat = 'manque';
-    td.append(valeurManquante(motif, `${l.libelle || 'Ligne'}, ${nomMois(m)}`));
+    td.prepend(...avecCrayon(valeurManquante(motif, `${l.libelle || 'Ligne'}, ${nomMois(m)}`)));
     return td;
   }
 
@@ -171,13 +207,126 @@ export function rendreTableau(conteneur, { donnees, verifier = verifierAcces }) 
     remplir(entete, h('div', {}, titre(), pasDeFichier ? null : ligneEtat(), boutons()));
     if (pasDeFichier) { remplir(corps, dessinerVide()); return; }
     dessinerRecap();
-    remplir(corps, cadre, dessinerTableau());
+    remplir(corps, cadre, dessinerTableau(), cadreCorrections(reponse, { ouvert: correctionsOuvertes, surBascule: (o) => { correctionsOuvertes = o; } }));
+    if (edition && !edition.occupe) queueMicrotask(() => corps.querySelector('input[data-saisie="montant"]')?.focus({ preventScroll: true }));
   }
 
   // ————— Les gestes —————
   function choisirMois(m) {
+    edition = null; historique = null;
     poserEtat({ mois: m });
     lire();
+  }
+
+  // ————— Corriger une case au crayon (PR 7) : le geste des Factures. Tout est écrit par les actions de la porte ; l'écran ne calcule rien. —————
+  function ouvrirSaisie(l, c, m) {
+    historique = null;
+    edition = { ligneId: l.ligne_id, mois: m, texte: montantSaisie(c?.valeur), initial: Number.isInteger(c?.valeur) ? c.valeur : null, erreur: '', occupe: false };
+    dessiner();
+  }
+  function fermerSaisie() { edition = null; dessiner(); }
+
+  /** Un mois déjà validé : on avertit sans bloquer (« Mars 2026 est déjà validé », UNE ligne, « Annuler » ou « Modifier quand même »). */
+  const avertirMoisValide = (l, m, avant, apres) => confirmer(titreMoisValide(reponse.annee, m), phraseChangement(l?.libelle, avant, apres), { libelleOk: TEXTES.modifierQuandMeme });
+
+  async function enregistrer(l, c, confirme = false) {
+    const ed = edition;
+    if (!ed || ed.occupe) return;
+    const lu = lireMontantSaisi(ed.texte);
+    if (lu.erreur) { ed.erreur = lu.erreur; dessiner(); return; }   // une erreur de format : rien n'est écrit, la saisie reste ouverte avec sa phrase
+    const nouveau = lu.vide ? null : lu.centimes;
+    if (nouveau === ed.initial) { fermerSaisie(); return; }
+    if (nouveau !== null && nouveau === c?.valeur_lue && c.valeur !== c.valeur_lue) { fermerSaisie(); return revenir(l, c); }   // le montant saisi est la valeur lue : c'est un retour à la valeur lue, pas une correction
+    ed.occupe = true; ed.erreur = ''; dessiner();
+    let r;
+    try { r = await donnees.changerMontant({ ligneId: ed.ligneId, mois: ed.mois, montant: nouveau, ancienneVue: ed.initial, confirme }); } catch (e) {
+      if (!vivant || edition !== ed) return;
+      ed.occupe = false; ed.erreur = messageGeste(e); dessiner();   // la saisie reste dans le champ
+      return;
+    }
+    if (!vivant || edition !== ed) return;
+    ed.occupe = false;
+    if (r?.confirmation_requise) {
+      const ok = await avertirMoisValide(l, ed.mois, ed.initial, nouveau);
+      if (!vivant || edition !== ed) return;
+      if (ok) return enregistrer(l, c, true);
+      dessiner();
+      return;
+    }
+    edition = null;
+    avertirEcriture(r);
+    await lire(true);
+  }
+  function avertirEcriture(r) {
+    if (r?.avertissements?.includes('valeur_changee_entre_temps')) toast('Cette case avait changé entre-temps : ton montant l’a remplacée.');
+    if (r?.avertissements?.includes('ligne_calculee')) toast('Cette ligne est un total calculé : son montant sera recalculé.');
+  }
+
+  /** Remettre la valeur lue : un changement de plus (rien ne s'efface). Mois validé : le même avertissement. */
+  async function revenir(l, c, confirme = false) {
+    if (occupe) return;
+    const lue = Number.isInteger(c?.valeur_lue) ? c.valeur_lue : null;
+    if (lue === null) return;
+    occupe = true; if (edition) edition.occupe = true; dessiner();
+    let r;
+    try { r = await donnees.revenirValeurLue({ ligneId: l.ligne_id, mois: reponse.mois, confirme }); } catch (e) {
+      occupe = false; if (edition) edition.occupe = false;
+      if (!vivant) return;
+      if (edition) edition.erreur = messageGeste(e); else toast(messageGeste(e), { type: 'erreur' });
+      dessiner();
+      return;
+    }
+    occupe = false; if (edition) edition.occupe = false;
+    if (!vivant) return;
+    if (r?.confirmation_requise) {
+      dessiner();
+      if (await avertirMoisValide(l, reponse.mois, Number.isInteger(c.valeur) ? c.valeur : null, lue)) return revenir(l, c, true);
+      return;
+    }
+    edition = null; historique = null;
+    await lire(true);
+  }
+
+  async function ouvrirHistorique(l, m, c) {
+    edition = null;
+    const h_ = { ligneId: l.ligne_id, mois: m, etat: 'charge', changements: [] };
+    historique = h_;
+    dessiner();
+    try { h_.changements = (await donnees.lireHistoriqueCase({ ligneId: l.ligne_id, mois: m }))?.changements ?? []; h_.etat = 'ok'; } catch { h_.etat = 'erreur'; }
+    if (vivant && historique === h_) dessiner();
+  }
+  function fermerHistorique() { historique = null; dessiner(); }
+
+  // ————— Valider, rouvrir (PR 7) : on avertit, on ne bloque jamais —————
+  async function valider() {
+    if (occupe || !reponse || reponse.aucun_fichier) return;
+    const avert = avertissementsValidation({ aSaisir: compterASaisir(reponse), questions: (reponse.questions ?? []).filter((q) => q.mois === reponse.mois).length });
+    if (avert.length && !(await confirmer(`Valider ${titreMois(reponse.annee, reponse.mois)} ?`, avert.join(' '), { libelleOk: TEXTES.validerQuandMeme }))) return;
+    occupe = true; dessiner();
+    let r;
+    try { r = await donnees.validerMois({ annee: reponse.annee, mois: reponse.mois }); } catch (e) {
+      occupe = false;
+      if (vivant) { toast(messageGeste(e), { type: 'erreur' }); dessiner(); }
+      return;
+    }
+    occupe = false;
+    if (!vivant) return;
+    toast(`${titreMois(reponse.annee, reponse.mois)} est validé`);
+    if (r?.avertissements?.includes('montant_non_range')) toast(TEXTES.montantNonRange, { type: 'erreur' });
+    edition = null; historique = null;
+    await lire(true);
+  }
+  async function rouvrir() {
+    if (occupe || !reponse || reponse.aucun_fichier) return;
+    occupe = true; dessiner();
+    try { await donnees.rouvrirMois({ annee: reponse.annee, mois: reponse.mois }); } catch (e) {
+      occupe = false;
+      if (vivant) { toast(messageGeste(e), { type: 'erreur' }); dessiner(); }
+      return;
+    }
+    occupe = false;
+    if (!vivant) return;
+    await lire(true);
   }
 
   function telecharger() {

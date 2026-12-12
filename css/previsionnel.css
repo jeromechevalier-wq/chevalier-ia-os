@@ -43,3 +43,39 @@
 .previsionnel-groupe-bouton:hover { text-decoration: underline; }
 .previsionnel-groupe-bouton:focus-visible { outline: 2px solid var(--accent-trait); outline-offset: 2px; }
 .previsionnel-groupe-fleche { display: inline-block; width: 1em; }
+
+/* PR 7 : corriger une case au crayon, son historique, la liste des corrections, le mois validé. Le crayon est celui des Factures (classes .crayon, .bouton-icone) ; la case corrigée n'a AUCUNE marque.
+   Le sens ne tient jamais à la couleur seule : « ✓ Validé », « ⚠ Modifié après validation » (symbole et mot). Les bulles et fenêtres prennent les couleurs du thème (lisibles en clair ET en sombre). */
+.previsionnel-case { display: flex; align-items: center; justify-content: space-between; gap: var(--esp-2); min-width: 0; }
+.previsionnel-case-valeur { display: inline-flex; align-items: center; gap: var(--esp-2); min-width: 0; margin-left: auto; }
+.previsionnel-feuille .previsionnel-case .crayon { flex: none; width: 18px; height: 18px; min-height: 18px; padding: 0; display: inline-flex; align-items: center; justify-content: center; color: inherit; opacity: .6; background: none; border: 0; }
+.previsionnel-feuille .previsionnel-case .crayon:hover:not(:disabled), .previsionnel-feuille .previsionnel-case .crayon:focus-visible { opacity: 1; }
+.previsionnel-chiffre { padding: 0; border: 0; background: none; color: inherit; font: inherit; font-variant-numeric: tabular-nums; cursor: pointer; }
+.previsionnel-chiffre:hover { text-decoration: underline dotted; text-underline-offset: 3px; }
+.previsionnel-chiffre:focus-visible { outline: 2px solid var(--accent-trait); outline-offset: 2px; border-radius: var(--rayon-petit); }
+.previsionnel-feuille td.previsionnel-en-saisie, .previsionnel-feuille td.previsionnel-ancre { position: relative; }
+.previsionnel-feuille td.previsionnel-en-saisie { background: #ffffff; color: #000000; outline: 2px solid #000000; outline-offset: -2px; }
+.previsionnel-saisie { width: 100%; min-width: 0; box-sizing: border-box; padding: 0 var(--esp-1); border: 0; background: transparent; color: inherit; font: inherit; font-weight: var(--poids-moyen); font-variant-numeric: tabular-nums; text-align: right; }
+.previsionnel-saisie:focus { outline: none; }
+.previsionnel-popover { position: absolute; z-index: 6; top: calc(100% + var(--esp-2)); right: 0; width: max-content; min-width: 220px; max-width: 360px; padding: var(--esp-4) var(--esp-6); border: 1px solid var(--bordure-forte); border-radius: var(--rayon-carte);
+  background: var(--panneau); color: var(--texte); box-shadow: var(--ombre); font: var(--poids-normal) var(--fs-menu)/1.4 var(--police-texte); font-stretch: normal; font-style: normal; text-align: left; white-space: normal; display: flex; flex-direction: column; gap: var(--esp-3); }
+.previsionnel-popover-large { width: 600px; max-width: 600px; }
+.previsionnel-popover-large td, .previsionnel-popover-large th { white-space: nowrap; }
+.previsionnel-popover-large td:nth-child(2) { white-space: normal; overflow-wrap: anywhere; }
+.previsionnel-popover .aide, .previsionnel-popover .erreur { margin: 0; }
+.previsionnel-popover .valeur-manquante, .previsionnel-popover .bouton-info { color: inherit; }
+.previsionnel-popover-tete { display: flex; align-items: center; justify-content: space-between; gap: var(--esp-4); }
+.previsionnel-lue { display: flex; align-items: center; flex-wrap: wrap; gap: var(--esp-1); }
+.previsionnel-touches { color: var(--texte2); }
+.previsionnel-popover .previsionnel-lien-discret { align-self: flex-start; }
+.previsionnel-tableau-liste { width: 100%; border-collapse: collapse; font-size: var(--fs-menu); }
+.previsionnel-tableau-liste th, .previsionnel-tableau-liste td { padding: var(--esp-2) var(--esp-3); text-align: left; vertical-align: top; border-bottom: 1px solid var(--bordure); overflow-wrap: anywhere; font-weight: var(--poids-normal); }
+.previsionnel-tableau-liste th { color: var(--texte2); font-weight: var(--poids-moyen); }
+.previsionnel-tableau-liste .valeur-manquante { color: inherit; }
+.previsionnel-corrections > summary { cursor: pointer; font-size: var(--fs-section); font-weight: var(--poids-moyen); }
+.previsionnel-corrections[open] > summary { margin-bottom: var(--esp-3); }
+.previsionnel-pastille { display: inline-flex; align-items: center; gap: var(--esp-1); padding: 1px var(--esp-4); border: 1px solid var(--bordure-forte); border-radius: 999px; background: var(--panneau2); color: var(--texte); font-size: var(--fs-petit); }
+
+/* L'historique d'une case s'ouvre DANS la feuille : il ne reprend ni l'en-tête collé blanc ni les traits de la feuille (lisible en clair et en sombre). */
+.previsionnel-feuille .previsionnel-popover thead th { position: static; background: transparent; z-index: auto; }
+.previsionnel-feuille .previsionnel-popover th, .previsionnel-feuille .previsionnel-popover td { border: 0; border-bottom: 1px solid var(--bordure); }

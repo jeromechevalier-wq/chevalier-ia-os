@@ -5,6 +5,7 @@ import { naviguer } from '../../os/router.js';
 import { clientBase } from '../../os/acces-base.js';
 import { rendreTableau } from './ecran-tableau.js';
 import { creerDonnees } from './donnees.js';
+import { reglagesExportPrevisionnel } from './export.js';
 import { ROUTE_TABLEAU } from './logique.js';
 
 // Feuilles de style ajoutées au premier affichage (index.html reste inchangé) : le cadre repliable du commun (`cadre-suspects`, css/achatsfournisseurs.css) et celle du module.
@@ -37,3 +38,8 @@ export function afficher(conteneur, segs) {
 
 /** Arrêt du module (index.js, `arreter`) : l'écran monté. */
 export function arreterEcrans() { quitter(); }
+
+/** Réglages du module (PR 7) : une seule section, « Sauvegarde » (le zip de toutes les données et du dernier fichier Excel rempli). */
+export function reglages(page) {
+  reglagesExportPrevisionnel(page);
+}
