@@ -22,6 +22,9 @@ export const TEXTES_EXCEL = Object.freeze({
   copieTitre: 'Copie de secours de chaque nuit',
   copieAide: 'Chaque nuit, une copie de ce fichier doit être rangée dans le dossier de l’entreprise.',
   copieJamais: 'Cette copie n’est pas encore en service.',
+  copieLecture: 'lecture…',
+  copieAucuneReussie: 'Copie de secours : aucune copie réussie pour l’instant',
+  copieAucuneReussieInfo: 'Des copies ont été tentées mais aucune n’a réussi. La cause du dernier échec est indiquée dessous.',
   copieIllisible: 'La date de la dernière copie n’a pas pu être lue. Réessaie dans un instant.',
   echecTitre: 'Dernier échec',
   echecAucun: 'Dernier échec : aucun',
@@ -67,7 +70,7 @@ const jourHeure = (jour, quand) => { const j = dateCourte(jour); const h = heure
  * (réseau, accès) : « – » et une bulle qui dit pourquoi, jamais une case vide ni une ligne qui disparaît.
  */
 export function etatCopie(rep) {
-  if (!rep || rep.ok !== true) return { nonLue: true, derniere: null, echec: TEXTES_EXCEL.echecAucun, jamais: false };
+  if (!rep || rep.ok !== true) return { nonLue: true, derniere: null, echec: TEXTES_EXCEL.echecAucun, jamais: false, nb_copies: null };
   const quand = rep.derniere ? jourHeure(rep.derniere.jour, rep.derniere.quand) : null;
   const derniere = quand ? `Copie de secours : faite ${quand}` : null;
   let echec = TEXTES_EXCEL.echecAucun;
@@ -75,7 +78,9 @@ export function etatCopie(rep) {
     const q = jourHeure(rep.echec.jour, rep.echec.quand);
     if (q) echec = `${TEXTES_EXCEL.echecTitre} : ${q} : ${raisonEchecCopie(rep.echec.code)}${rep.echec.en_cours === false ? ' (une copie a réussi depuis)' : ''}`;
   }
-  return { nonLue: false, derniere, echec, jamais: derniere === null };
+  const nb = Number.isInteger(rep.nb_copies) ? rep.nb_copies : 0;
+  // `jamais` : AUCUNE copie n'a même été tentée (le dossier n'est pas encore branché) ; des copies tentées sans réussite se disent autrement (« aucune copie réussie »).
+  return { nonLue: false, derniere, echec, jamais: derniere === null && nb === 0, nb_copies: nb };
 }
 
 /** Messages d'erreur de l'export : ceux de l'écran, sauf « trop gros » (c'est le fichier, pas le tableau). Un 403 lit sa phrase ; une erreur inconnue dit une phrase simple, jamais le détail. */

@@ -10,11 +10,11 @@ import { ErreurConnexionBase } from '../functions/src/base/cloudsql.js';
 import { creerServiceTresorerie, SQL_ACCES, SQL_AUJOURDHUI, SQL_ECHEANCES, SQL_COPIE, copieDeLigne, CODES_ECHEC_COPIE } from '../functions/src/base/tresorerie-base.js';
 import { SQL_PREVISION, SQL_PREVISION_SEMAINES, SQL_PREVISION_LIGNES } from '../functions/src/base/tresorerie-prevision.js';
 import {
-  creerServiceCopieTresorerie, ligneDeJournalCopie, SQL_ENTRER_COPIE, SQL_NOTER_COPIE, SQL_ENTRER_PONT, SQL_ETAT_COPIE,
-  MESSAGE_ALERTE_COPIE_ECHEC, MESSAGE_ALERTE_COPIE_ABSENTE, DELAI_ALERTE_SECONDES, ACTIONS_COPIE,
+  creerServiceCopieTresorerie, ligneDeJournalCopie, SQL_ENTRER_COPIE, SQL_NOTER_COPIE, SQL_ENTRER_PONT, SQL_ETAT_COPIE, SQL_REMISE,
+  MESSAGE_ALERTE_COPIE_ECHEC, MESSAGE_ALERTE_COPIE_ABSENTE, MESSAGE_ALERTE_COPIE_CONTROLE, MESSAGE_ALERTE_COPIE_LIMITE, MESSAGE_REMISE, MAX_REMISES_PAR_JOUR, DELAI_ALERTE_SECONDES, ACTIONS_COPIE,
 } from '../functions/src/base/tresorerie-copie.js';
 import { TYPE_XLSX } from '../functions/src/base/tresorerie-excel.js';
-import { principal as creerAlerte, politiqueAttendue, filtreEchec, filtreAbsente, nomAlerte } from '../scripts/maison/alerte-copie-tresorerie.js';
+import { principal as creerAlerte, politiqueAttendue, filtreEchec, filtreAbsente, filtreControle, filtreLimite, nomAlerte } from '../scripts/maison/alerte-copie-tresorerie.js';
 import { readFileSync } from 'node:fs';
 import { ouvrirClasseur } from '../functions/src/previsionnel/classeur.js';
 
@@ -41,7 +41,8 @@ const RESUME = { solde_saisi: '100000.00', date_solde: '2026-12-08', saisi_jour:
 const SEMAINES = [{ rang: 0, debut: '2026-12-14', fin: '2026-12-20', a_payer: '1000.00', a_recevoir: '0.00', solde_fin: '99000.00' }];
 
 /** Faux `pg` : note chaque requête et la transaction qui la porte. */
-function fausseBase({ aujourdhui = '2026-12-15', erreurSur = null, etat = null, copie = null, ouvrirErreur = null } = {}) {
+/** `erreurSur` : la requête qui échoue ; `erreur` : l'erreur lancée (par défaut une coupure 57P01 avec des détails qui ne doivent jamais sortir). `refusRemise` : la base refuse la remise (borne du jour). `sansPrevision` : la vue de la prévision ne répond pas. */
+function fausseBase({ aujourdhui = '2026-12-15', erreurSur = null, erreur = null, etat = null, copie = null, ouvrirErreur = null, refusRemise = false, sansPrevision = false } = {}) {
   const journal = [];
   const ouvrir = async () => {
     if (ouvrirErreur) throw ouvrirErreur;
@@ -50,11 +51,15 @@ function fausseBase({ aujourdhui = '2026-12-15', erreurSur = null, etat = null, 
         journal.push({ sql, valeurs });
         if (sql === SQL_CATALOGUE_RELATIONS || sql === SQL_CATALOGUE_FONCTIONS) return { rows: [] };
         if (/^(begin|commit|rollback|set local role)/.test(sql) || sql.startsWith("select set_config('app.espace_id'")) return { rows: [] };
-        if (erreurSur === sql) { const e = new Error('détail interne 100,00 € Société A'); e.code = '57P01'; throw e; }
+        if (erreurSur === sql) { if (erreur) throw erreur; const e = new Error('détail interne 100,00 € Société A'); e.code = '57P01'; throw e; }
+        if (sql === SQL_REMISE) {
+          if (refusRemise) throw Object.assign(new Error('Trop de remises du fichier aujourd\'hui.'), { code: 'P0001', detail: 'copie_limite' });
+          return { rows: [{ remise: { n: 1, max: valeurs[0], jour: aujourdhui } }] };
+        }
         if (sql === SQL_ENTRER_COPIE || sql === SQL_ENTRER_PONT || sql === SQL_ACCES) return { rows: [{ qui: 'x', ouvert: true }] };
         if (sql === SQL_AUJOURDHUI) return { rows: [{ aujourdhui }] };
         if (sql === SQL_ECHEANCES) return { rows: [ligne()] };
-        if (sql === SQL_PREVISION) return { rows: [RESUME] };
+        if (sql === SQL_PREVISION) return { rows: sansPrevision ? [] : [RESUME] };
         if (sql === SQL_PREVISION_SEMAINES) return { rows: SEMAINES };
         if (sql === SQL_PREVISION_LIGNES) return { rows: [] };
         if (sql === SQL_NOTER_COPIE) return { rows: [{ resultat: { id: 'x', jour: aujourdhui, reussie: valeurs[0] } }] };
@@ -91,7 +96,9 @@ describe('T-PR8.S1 le fichier du robot', () => {
     await p.s.executer(ROBOT, { action: 'tresorerie_copie_fichier' });
     const sqls = p.base.sqls();
     assert.equal(sqls.filter((x) => x === 'begin isolation level repeatable read read only').length, 1);
-    assert.equal(sqls.filter((x) => x === 'begin' || x === 'begin read only').length, 0);
+    assert.equal(sqls.filter((x) => x === 'begin read only').length, 0);
+    assert.equal(sqls.filter((x) => x === 'begin').length, 1, 'une seule transaction d\'écriture : la remise comptée');
+    assert.ok(sqls.indexOf(SQL_REMISE) < sqls.indexOf(SQL_ENTRER_COPIE), 'la remise est comptée AVANT toute lecture');
     assert.ok(sqls.indexOf(SQL_ENTRER_COPIE) < sqls.indexOf(SQL_AUJOURDHUI));
     assert.ok(!sqls.includes(SQL_NOTER_COPIE), 'rendre le fichier ne note rien');
     for (const q of sqls) assert.doesNotMatch(q, /\b(insert|update|delete|truncate)\b/i, q);
@@ -109,6 +116,39 @@ describe('T-PR8.S1 le fichier du robot', () => {
     const p = service({ configuration: async () => { throw new ConfigurationAbsente('x'); } });
     await assert.rejects(p.s.executer(ROBOT, { action: 'tresorerie_copie_fichier' }), (e) => e.statut === 503);
     assert.equal(p.base.journal.length, 0);
+  });
+});
+
+describe('T-PR8.S1 bis les garde-fous de la remise du fichier', () => {
+  test('T-PR8.S1 une prévision absente : erreur 500, AUCUN fichier (jamais un classeur à moitié vide qui aurait l\'air d\'une copie réussie)', async () => {
+    const p = service({ base: fausseBase({ sansPrevision: true }) });
+    await assert.rejects(p.s.executer(ROBOT, { action: 'tresorerie_copie_fichier' }), refuse(500, 'erreur_base'));
+    assert.ok(!p.base.sqls().includes(SQL_NOTER_COPIE));
+  });
+  test('T-PR8.S1 chaque remise est comptée, avec la borne par jour donnée à la base, et laisse UNE ligne d\'information au message fixe (sans donnée)', async () => {
+    const p = service();
+    await p.s.executer(ROBOT, { action: 'tresorerie_copie_fichier' });
+    assert.deepEqual(p.base.journal.find((j) => j.sql === SQL_REMISE).valeurs, [MAX_REMISES_PAR_JOUR]);
+    const l = p.evenements.filter((e) => e.message === MESSAGE_REMISE);
+    assert.equal(l.length, 1);
+    assert.equal(l[0].severity, 'INFO');
+    assert.ok(!p.evenements.some((e) => e.severity === 'ERROR'));
+    assert.doesNotMatch(p.evenements.map(ligneDeJournalCopie).join('\n'), /100|Société|xlsx|base64/);
+  });
+  test('T-PR8.S1 au-delà de la borne du jour : 429 en français, aucun fichier lu, UNE ligne en ERREUR au message de l\'alerte « trop de remises »', async () => {
+    const p = service({ base: fausseBase({ refusRemise: true }) });
+    await assert.rejects(p.s.executer(ROBOT, { action: 'tresorerie_copie_fichier' }), (e) => e.statut === 429 && /Trop de remises/.test(e.message) && !/100|Société/.test(e.message));
+    assert.ok(!p.base.sqls().includes(SQL_AUJOURDHUI), 'aucune lecture de la trésorerie');
+    const alertes = p.evenements.filter((e) => e.severity === 'ERROR');
+    assert.equal(alertes.length, 1);
+    assert.equal(alertes[0].message, MESSAGE_ALERTE_COPIE_LIMITE);
+    assert.ok(!p.evenements.some((e) => e.message === MESSAGE_REMISE), 'pas de ligne de remise pour une remise refusée');
+  });
+  test('T-PR8.S1 la borne est raisonnable (quelques remises par jour) et les quatre messages d\'alerte sont fixes et différents', () => {
+    assert.ok(MAX_REMISES_PAR_JOUR >= 3 && MAX_REMISES_PAR_JOUR <= 12);
+    const ms = [MESSAGE_ALERTE_COPIE_ECHEC, MESSAGE_ALERTE_COPIE_ABSENTE, MESSAGE_ALERTE_COPIE_CONTROLE, MESSAGE_ALERTE_COPIE_LIMITE];
+    for (const m of ms) assert.match(m, /^[a-z0-9 :]+$/);
+    assert.equal(new Set(ms).size, 4);
   });
 });
 
@@ -317,36 +357,48 @@ describe('T-PR8.S6 le contrôle des 36 heures', () => {
     assert.equal(e[0].heures, 36);
   });
   test('T-PR8.S6 des copies tentées mais aucune réussie : alerte ; aucune copie jamais tentée : pas d\'alerte (le client n\'a pas encore branché son dossier)', async () => {
-    const a = await jouer(etat({ derniere_jour: null, secondes_depuis_reussie: null, nb_copies: 2 }));
+    const a = await jouer(etat({ derniere_jour: null, secondes_depuis_reussie: null, secondes_depuis_premiere: String(DELAI_ALERTE_SECONDES + 1), nb_copies: 2 }));
     assert.equal(a.r.motif, 'jamais_reussie');
     assert.equal(a.p.evenements.filter((x) => x.severity === 'ERROR').length, 1);
+    assert.equal(a.p.evenements.filter((x) => x.severity === 'ERROR')[0].message, MESSAGE_ALERTE_COPIE_ABSENTE);
+    const recent = await jouer(etat({ derniere_jour: null, secondes_depuis_reussie: null, secondes_depuis_premiere: '7200', nb_copies: 1 }));
+    assert.equal(recent.r.motif, 'premiere_copie_attendue');
+    assert.ok(!recent.p.evenements.some((x) => x.severity === 'ERROR'), 'un premier essai raté du jour a déjà son alerte d\'échec');
     const b = await jouer(etat({ derniere_jour: null, secondes_depuis_reussie: null, nb_copies: 0 }));
     assert.equal(b.r.motif, 'aucune_copie_tentee');
     assert.ok(!b.p.evenements.some((x) => x.severity === 'ERROR'));
   });
-  test('T-PR8.S6 vue vide (accès refusé par la base) : erreur à part, jamais la fausse alerte « copie absente »', async () => {
+  test('T-PR8.S6 vue vide (accès refusé par la base) : erreur « contrôle impossible » à part, jamais la fausse alerte « copie absente »', async () => {
     const { r, p } = await jouer(null);
     assert.equal(r.motif, 'acces_refuse');
     assert.ok(p.evenements.every((x) => x.message !== MESSAGE_ALERTE_COPIE_ABSENTE));
+    assert.deepEqual(p.evenements.filter((x) => x.severity === 'ERROR').map((x) => x.message), [MESSAGE_ALERTE_COPIE_CONTROLE]);
   });
-  test('T-PR8.S6 sans configuration, sans la migration, base injoignable : finit sans lever', async () => {
+  test('T-PR8.S6 sans configuration : « pas branchée » sans bruit ; configuration illisible : avertissement', async () => {
     assert.deepEqual(await service({ configuration: async () => { throw new ConfigurationAbsente('x'); } }).s.controle(), { motif: 'pas_branchee' });
-    const e42 = Object.assign(new Error('relation absente'), { code: '42P01' });
+    const p = service({ configuration: async () => { throw new Error('illisible'); } });
+    assert.equal((await p.s.controle()).motif, 'configuration_illisible');
+  });
+  test('T-PR8.S6 la migration absente (table 42P01, fonction 42883) : « pas installé », AUCUNE ligne en erreur ni en avertissement', async () => {
+    for (const code of ['42P01', '42883']) {
+      const p = service({ base: fausseBase({ erreurSur: SQL_ETAT_COPIE, erreur: Object.assign(new Error('relation absente'), { code }) }) });
+      assert.deepEqual(await p.s.controle(), { motif: 'pas_installe' }, code);
+      assert.ok(!p.evenements.some((x) => x.severity === 'ERROR' || x.severity === 'WARNING'), code);
+    }
+  });
+  test('T-PR8.S6 une vraie panne ou une base injoignable : le contrôle est IMPOSSIBLE = UNE ligne en ERREUR au message « contrôle impossible » (jamais silencieux)', async () => {
     const p1 = service({ base: fausseBase({ erreurSur: SQL_ETAT_COPIE }) });
-    const r1 = await p1.s.controle();
-    assert.equal(r1.motif, 'panne');
+    assert.equal((await p1.s.controle()).motif, 'panne');
+    assert.deepEqual(p1.evenements.filter((x) => x.severity === 'ERROR').map((x) => x.message), [MESSAGE_ALERTE_COPIE_CONTROLE]);
     const p2 = service({ base: fausseBase({ ouvrirErreur: new ErreurConnexionBase('08006') }) });
     assert.equal((await p2.s.controle()).motif, 'base_injoignable');
-    assert.ok(e42);
-  });
-  test('T-PR8.S6 les deux messages d\'alerte sont fixes, sans accent ni donnée, et différents', () => {
-    for (const m of [MESSAGE_ALERTE_COPIE_ECHEC, MESSAGE_ALERTE_COPIE_ABSENTE]) assert.match(m, /^[a-z0-9 :]+$/);
-    assert.notEqual(MESSAGE_ALERTE_COPIE_ECHEC, MESSAGE_ALERTE_COPIE_ABSENTE);
+    assert.deepEqual(p2.evenements.filter((x) => x.severity === 'ERROR').map((x) => x.message), [MESSAGE_ALERTE_COPIE_CONTROLE]);
+    assert.doesNotMatch(p1.evenements.map(ligneDeJournalCopie).join('\n'), /100|Société/);
   });
 });
 
 describe('T-PR8.S7 l\'alerte e-mail (script de création, jamais lancé ici)', () => {
-  test('T-PR8.S7 essai à blanc sans écriture, puis un canal et UNE politique sur les deux lignes exactes du serveur', async () => {
+  test('T-PR8.S7 essai à blanc sans écriture, puis un canal et UNE politique sur les quatre lignes exactes du serveur', async () => {
     const ecrits = [];
     const requete = async ({ methode, url, corps }) => {
       if (url.includes('/services/')) return { statut: 200, json: { state: 'ENABLED' } };
@@ -359,9 +411,11 @@ describe('T-PR8.S7 l\'alerte e-mail (script de création, jamais lancé ici)', (
     assert.equal(await creerAlerte(args, options), 'essai');
     assert.equal(ecrits.length, 0);
     assert.equal(await creerAlerte([...args, '--oui'], options), 'ecrit');
-    assert.deepEqual(ecrits[1].conditions.map((c) => c.conditionMatchedLog.filter), [filtreEchec(), filtreAbsente()]);
+    assert.deepEqual(ecrits[1].conditions.map((c) => c.conditionMatchedLog.filter), [filtreEchec(), filtreAbsente(), filtreControle(), filtreLimite()]);
     assert.equal(filtreEchec(), `jsonPayload.message="${MESSAGE_ALERTE_COPIE_ECHEC}"`);
     assert.equal(filtreAbsente(), `jsonPayload.message="${MESSAGE_ALERTE_COPIE_ABSENTE}"`);
+    assert.equal(filtreControle(), `jsonPayload.message="${MESSAGE_ALERTE_COPIE_CONTROLE}"`);
+    assert.equal(filtreLimite(), `jsonPayload.message="${MESSAGE_ALERTE_COPIE_LIMITE}"`);
     assert.deepEqual(ecrits[1].notificationChannels, ['projects/p/notificationChannels/1']);
     assert.equal(ecrits[1].displayName, nomAlerte('esp-a'));
   });

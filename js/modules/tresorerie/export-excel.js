@@ -118,8 +118,9 @@ export function reglagesSauvegarde(page, { donnees = creerDonnees({ client: clie
   const bouton = h('button', { type: 'button', class: 'bouton bouton-secondaire', dataset: { action: 'exporter-excel' },
     onclick: () => exporterExcel({ occupe: (oui) => { bouton.disabled = oui; bouton.setAttribute('aria-busy', String(oui)); bouton.lastChild.textContent = oui ? TEXTES_EXCEL.occupe : TEXTES_EXCEL.sauvegardeBouton; } }) },
     icone('download', { taille: 16 }), h('span', {}, TEXTES_EXCEL.sauvegardeBouton));
-  const derniere = h('p', { class: 'aide', dataset: { role: 'copie-derniere' } }, texteCopie(null), ' ', iconeInfo(TEXTES.copieInfo, TEXTES.copie));
-  const echec = h('p', { class: 'aide', dataset: { role: 'copie-echec' } }, TEXTES_EXCEL.echecAucun);
+  // Avant la réponse : un état NEUTRE (« lecture… »), jamais « jamais faite » à tort (la lecture suit la vérification de l'accès).
+  const derniere = h('p', { class: 'aide', dataset: { role: 'copie-derniere' } }, `Copie de secours : ${TEXTES_EXCEL.copieLecture}`);
+  const echec = h('p', { class: 'aide', dataset: { role: 'copie-echec' } }, `${TEXTES_EXCEL.echecTitre} : ${TEXTES_EXCEL.copieLecture}`);
   const aide = h('p', { class: 'aide', dataset: { role: 'copie-aide' } }, TEXTES_EXCEL.copieAide);
   page.append(h('section', { class: 'carte-section tresorerie-sauvegarde', id: 'reglages-export-tresorerie', dataset: { role: 'sauvegarde' } },
     h('h2', {}, icone('download', { taille: 18 }), TEXTES_EXCEL.sauvegardeTitre),
@@ -138,7 +139,9 @@ export function reglagesSauvegarde(page, { donnees = creerDonnees({ client: clie
       poser(echec, `${TEXTES_EXCEL.echecTitre} : `, valeurManquante(TEXTES_EXCEL.copieIllisible, 'Dernier échec'));
       return;
     }
-    if (c.jamais) { poser(derniere, texteCopie(null), ' ', iconeInfo(TEXTES.copieInfo, TEXTES.copie)); aide.append(` ${TEXTES_EXCEL.copieJamais}`); } else { poser(derniere, c.derniere); }
+    if (c.jamais) { poser(derniere, texteCopie(null), ' ', iconeInfo(TEXTES.copieInfo, TEXTES.copie)); aide.append(` ${TEXTES_EXCEL.copieJamais}`); }
+    else if (c.derniere === null) { poser(derniere, TEXTES_EXCEL.copieAucuneReussie, ' ', iconeInfo(TEXTES_EXCEL.copieAucuneReussieInfo, TEXTES_EXCEL.copieAucuneReussie)); }
+    else { poser(derniere, c.derniere); }
     poser(echec, c.echec);
     echec.dataset.etat = c.echec === TEXTES_EXCEL.echecAucun ? 'aucun' : 'echec';
   })();

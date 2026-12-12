@@ -19,11 +19,18 @@ export const VOIES_COPIE = Object.freeze(['robot_copie']);
 /** Les deux messages fixes de l'alerte (filtre de l'alerte de journal) : un échec noté par le robot ; une copie qui manque depuis plus de 36 heures. */
 export const MESSAGE_ALERTE_COPIE_ECHEC = 'tresorerie copie de nuit : echec';
 export const MESSAGE_ALERTE_COPIE_ABSENTE = 'tresorerie copie de nuit : aucune copie reussie depuis plus de 36 heures';
+/** Une ligne de journal à CHAQUE remise du fichier (INFO) ; au-delà de la borne du jour : une ligne en ERREUR (alerte) ; le contrôle qui ne peut pas se faire : une ligne en ERREUR (alerte). Messages FIXES. */
+export const MESSAGE_REMISE = 'tresorerie copie de nuit : remise du fichier';
+export const MESSAGE_ALERTE_COPIE_LIMITE = 'tresorerie copie de nuit : trop de remises du fichier aujourd hui';
+export const MESSAGE_ALERTE_COPIE_CONTROLE = 'tresorerie copie de nuit : controle impossible';
+/** Garde-fou (écart d'architecture à trancher par le propriétaire, voir le brief 08) : au plus N remises du fichier par jour (Paris), compté par la base ; au-delà, refus 429 en français et alerte. */
+export const MAX_REMISES_PAR_JOUR = 6;
 export const DELAI_ALERTE_SECONDES = 36 * 3600;
+export const SQL_REMISE = 'select public.tresorerie_prendre_remise($1::integer) as remise';
 export const SQL_ENTRER_COPIE = 'select public.tresorerie_entrer_copie() as qui';
 export const SQL_NOTER_COPIE = 'select public.tresorerie_noter_copie($1::boolean, $2::text) as resultat';
 export const SQL_ENTRER_PONT = 'select public.tresorerie_entrer_pont() as qui';
-export const SQL_ETAT_COPIE = 'select derniere_jour, echec_apres_reussie, secondes_depuis_reussie::text as secondes_depuis_reussie, nb_copies::int as nb_copies from public.tresorerie_v_copie';
+export const SQL_ETAT_COPIE = 'select derniere_jour, echec_apres_reussie, secondes_depuis_reussie::text as secondes_depuis_reussie, secondes_depuis_premiere::text as secondes_depuis_premiere, nb_copies::int as nb_copies from public.tresorerie_v_copie';
 
 const ROBOT = Object.freeze({ voie: 'robot_copie', utilisateur: UTILISATEUR_ROBOT_COPIE });
 const ROUTINE = Object.freeze({ voie: 'routine', utilisateur: UTILISATEUR_ROUTINE });
@@ -35,7 +42,7 @@ const refus = (statut, code, message) => new ErreurPorte(statut, code, message ?
 export function ligneDeJournalCopie(entree) {
   const ligne = { severity: entree?.severity === 'ERROR' ? 'ERROR' : (entree?.severity === 'WARNING' ? 'WARNING' : 'INFO') };
   if (typeof entree?.message === 'string') ligne.message = entree.message.slice(0, 120);
-  for (const c of ['evenement', 'action', 'statut', 'code', 'motif', 'dureeMs', 'heures']) {
+  for (const c of ['evenement', 'action', 'statut', 'code', 'motif', 'dureeMs', 'heures', 'numero']) {
     const v = entree?.[c];
     if (v === undefined || v === null) continue;
     ligne[c] = typeof v === 'string' ? v.slice(0, 40) : v;
@@ -94,11 +101,19 @@ export function creerServiceCopieTresorerie({ lireConfiguration, ouvrirConnexion
 
     try {
       if (action === 'tresorerie_copie_fichier') {
-        // Les cinq lectures du fichier voient le MÊME état (isolation « repeatable read », comme le bouton « Excel »). Lecture seule : la base ne laisse rien écrire.
+        // 1. La remise est COMPTÉE d'abord, dans sa propre transaction (borne par jour, par la base) ; au-delà : refus 429 et alerte. Elle reste comptée même si la lecture échoue ensuite.
+        const remise = await acces.dansTransaction(config, ROBOT, false, async (cx) => {
+          const r = (await cx.interroger(SQL_REMISE, [MAX_REMISES_PAR_JOUR])).rows[0]?.remise;
+          return r && typeof r === 'object' ? r : {};
+        });
+        journal({ severity: 'INFO', message: MESSAGE_REMISE, evenement: 'tresorerie_copie_remise', action, statut: 'ok', numero: Number.isInteger(remise.n) ? remise.n : undefined });
+        // 2. Les cinq lectures du fichier voient le MÊME état (isolation « repeatable read », comme le bouton « Excel »). Lecture seule : la base ne laisse rien écrire.
         const lu = await acces.dansTransaction(config, ROBOT, true, async (cx) => {
           await cx.interroger(SQL_ENTRER_COPIE);
           return lireDonneesExcel(cx);
         }, null, { repeatableRead: true });
+        // Une prévision absente (la vue ne répond pas) : jamais un fichier à moitié vide qui aurait l'air d'une copie réussie.
+        if (lu.resume === null) throw refus(500, 'erreur_base');
         const f = fabriquerExcelDepuis(lu, { journalerErreur: (nom) => journal({ evenement: 'tresorerie_copie_fabrication', action, statut: 'erreur', code: String(nom ?? 'Error').slice(0, 40) }) });
         noter('ok');
         return { ok: true, nom: f.nom, mime: TYPE_XLSX, contenu: f.octets.toString('base64'), date: lu.aujourdhui, nb_mois: f.mois };
@@ -112,7 +127,9 @@ export function creerServiceCopieTresorerie({ lireConfiguration, ouvrirConnexion
       if (!params.reussie) journal({ severity: 'ERROR', message: MESSAGE_ALERTE_COPIE_ECHEC, evenement: 'tresorerie_copie_alerte', code: params.code });
       return { ok: true, reussie: params.reussie, jour: typeof resultat.jour === 'string' ? resultat.jour : null };
     } catch (e) {
-      refuser(e instanceof ErreurPorte ? e : traduire(e));
+      const t = e instanceof ErreurPorte ? e : traduire(e);
+      if (t.code === 'copie_limite') journal({ severity: 'ERROR', message: MESSAGE_ALERTE_COPIE_LIMITE, evenement: 'tresorerie_copie_alerte', action, code: 'copie_limite' });
+      refuser(t);
     }
     return null;
   }
@@ -126,7 +143,8 @@ export function creerServiceCopieTresorerie({ lireConfiguration, ouvrirConnexion
     // Seuls deux motifs portent le message de l'alerte « copie absente » ; une panne du contrôle lui-même est une erreur à part (un autre message), jamais une fausse alerte de copie.
     const sortie = (motif, severity = 'INFO', plus = {}) => {
       const alerte = motif === 'jamais_reussie' || motif === 'trop_ancienne';
-      journal({ severity, message: alerte ? MESSAGE_ALERTE_COPIE_ABSENTE : `tresorerie copie de nuit : controle ${motif}`, evenement: 'tresorerie_copie_controle', action: 'copie_controle', motif, dureeMs: maintenant() - debut, ...plus });
+      const impossible = motif === 'panne' || motif === 'acces_refuse' || motif === 'base_injoignable';   // le contrôle lui-même ne peut pas se faire : UNE alerte à part, jamais silencieux
+      journal({ severity, message: alerte ? MESSAGE_ALERTE_COPIE_ABSENTE : (impossible ? MESSAGE_ALERTE_COPIE_CONTROLE : `tresorerie copie de nuit : controle ${motif}`), evenement: 'tresorerie_copie_controle', action: 'copie_controle', motif, dureeMs: maintenant() - debut, ...plus });
       return { motif, ...plus };
     };
     let config;
@@ -142,14 +160,18 @@ export function creerServiceCopieTresorerie({ lireConfiguration, ouvrirConnexion
       });
     } catch (e) {
       if (e instanceof ConfigurationAbsente || CODES_SILENCE.has(e?.code)) return { motif: 'pas_installe' };
-      if (e instanceof ErreurConnexionBase) return sortie('base_injoignable', 'WARNING');
+      if (e instanceof ErreurConnexionBase) return sortie('base_injoignable', 'ERROR');
       return sortie('panne', 'ERROR', { code: String(e?.code ?? 'inconnu').slice(0, 20) });
     }
     if (!etat) return sortie('acces_refuse', 'ERROR');
     const nb = Number(etat.nb_copies) || 0;
     if (nb === 0) return sortie('aucune_copie_tentee');
     const secondes = etat.secondes_depuis_reussie === null || etat.secondes_depuis_reussie === undefined ? null : Number(etat.secondes_depuis_reussie);
-    if (secondes === null || !Number.isFinite(secondes)) return sortie('jamais_reussie', 'ERROR');
+    if (secondes === null || !Number.isFinite(secondes)) {
+      // Des copies tentées, aucune réussie : on n'alerte « absente » que si la PREMIÈRE tentative a plus de 36 h (un premier essai raté du jour a déjà SON alerte d'échec : pas trois e-mails le même jour).
+      const premiere = etat.secondes_depuis_premiere === null || etat.secondes_depuis_premiere === undefined ? null : Number(etat.secondes_depuis_premiere);
+      return premiere !== null && Number.isFinite(premiere) && premiere > DELAI_ALERTE_SECONDES ? sortie('jamais_reussie', 'ERROR') : sortie('premiere_copie_attendue');
+    }
     if (secondes > DELAI_ALERTE_SECONDES) return sortie('trop_ancienne', 'ERROR', { heures: Math.floor(secondes / 3600) });
     return sortie('ok');
   }

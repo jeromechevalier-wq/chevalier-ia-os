@@ -1,6 +1,7 @@
 // Module Trésorerie, PR 8 : la ligne « copie de nuit » de la section « Sauvegarde » (Réglages > Trésorerie). Un test par critère du brief 08 (nom : T-PR8.E<n>), une capture par état, en thème clair
 // ET sombre. Ordinateur seulement (1280 px). Aucun réseau réel : la porte est le faux réseau de _tresorerie-faux.js (action `tresorerie_lire_copie`). Aucun dessin n'existe pour cette ligne
 // (écarts : aucun dessin à comparer). Captures dans tests/e2e/captures/tresorerie-copie/ (jamais commitées). Données inventées.
+import { PRENOMS } from '../_prenoms-communs.js';
 import { fileURLToPath } from 'node:url';
 import { test, expect, connecter, JEROME, PROJET, FIRESTORE, ECRAN_PARCOURS, attendreCalme, ouvrirSectionReglages } from './outils.js';
 import { semerFicheEmulateur } from '../_fiche-emulateur.js';
@@ -10,7 +11,6 @@ const DOSSIER = fileURLToPath(new URL('./captures/tresorerie-copie/', import.met
 const capturer = (page, nom) => page.screenshot({ path: `${DOSSIER}${nom}.png`, fullPage: false, animations: 'disabled' });
 const HOTE = new URL(FIRESTORE).host;
 const ATTENDUES = { annotation: { type: 'erreurs-reseau-attendues', description: 'le faux serveur répond une erreur' } };
-const PRENOMS = /\b(Jérôme|Jerome|Gilles|Jana|Yana|Ingrid|Sandrine|Charles|Marie|Pierre|Paul|Jean|Sophie|Julien|Nicolas|Thomas|Laurent|Céline|Isabelle)\b/i;
 const sombreDe = (s) => (s ? 'sombre' : 'clair');
 
 async function ouvrirSauvegarde(page, { sombre = false, ...options } = {}) {
@@ -106,4 +106,48 @@ test('T-PR8.E6 la lecture est seule (aucune écriture), une seule fois, par la b
   expect(texte).not.toMatch(/CRM/);
   const l = await page.evaluate(() => ({ page: document.documentElement.scrollWidth, fenetre: window.innerWidth }));
   expect(l.page).toBeLessThanOrEqual(l.fenetre);
+});
+
+// ————— Le titre du tableau dit la même chose que la section « Sauvegarde » (même lecture, même transaction) —————
+async function ouvrirTableau(page, { sombre = false, ...options } = {}) {
+  await page.setViewportSize({ width: 1280, height: 900 });
+  await page.emulateMedia({ colorScheme: sombre ? 'dark' : 'light' });
+  await semerFicheEmulateur({ projet: PROJET, hote: HOTE, document: 'ecran', fiche: { ...ECRAN_PARCOURS, modules: ['tresorerie'] } });
+  await poserFauxTresorerie(page, { lignes: LIGNES(), ...options });
+  await connecter(page, JEROME, { route: 'tresorerie/tableau' });
+  await expect(page.locator('.coquille')).toBeVisible();
+  await page.evaluate((t) => { document.documentElement.dataset.theme = t; }, sombre ? 'sombre' : 'clair');
+  await expect(page.locator('[data-role="corps"] table').first()).toBeVisible();
+  return page.locator('[data-role="copie"]');
+}
+for (const sombre of [false, true]) {
+  test(`T-PR8.E7 (${sombreDe(sombre)}) le titre du tableau dit la VRAIE date de la dernière copie (la même que la section « Sauvegarde »), jamais « jamais faite » à tort`, async ({ page }) => {
+    const titre = await ouvrirTableau(page, { sombre, copie: { derniere: { jour: '2026-12-14', quand: '2026-12-14 02:10' }, echec: null, nb_copies: 3 } });
+    await expect(titre).toHaveText('Copie de secours : faite le 14/12/26');
+    await expect(titre.locator('.bouton-info')).toHaveCount(0);
+    // Aucune lecture de plus : la date vient de la réponse du tableau (une seule requête, une seule transaction)
+    expect(await page.evaluate(() => window.__lecturesCopie ?? 0)).toBe(0);
+    await capturer(page, `T-PR8.E7-titre-date-${sombreDe(sombre)}`);
+  });
+}
+test('T-PR8.E7 aucune copie tentée : « jamais faite » + ⓘ (le dossier n\'est pas encore branché)', async ({ page }) => {
+  const a = await ouvrirTableau(page, { copie: { derniere: null, echec: null, nb_copies: 0 } });
+  await expect(a).toContainText('Copie de secours : jamais faite');
+  await expect(a.locator('.bouton-info')).toHaveCount(1);
+  await capturer(page, 'T-PR8.E7-titre-jamais-clair');
+});
+test('T-PR8.E7 des copies tentées sans réussite : « aucune copie réussie » + ⓘ, jamais « jamais faite »', async ({ page }) => {
+  const b = await ouvrirTableau(page, { copie: { derniere: null, echec: { jour: '2026-12-11', quand: '2026-12-11 02:05', code: 'connexion', en_cours: true }, nb_copies: 2 } });
+  await expect(b).toContainText('aucune copie réussie');
+  await expect(b).not.toContainText('jamais faite');
+  await expect(b.locator('.bouton-info')).toHaveCount(1);
+});
+test('T-PR8.E7 copie non lue (le serveur ne l\'a pas rendue) : « – ⓘ » qui dit pourquoi, jamais « jamais faite »', async ({ page }) => {
+  const c = await ouvrirTableau(page, { copieTableau: null });
+  await expect(c).toContainText('Copie de secours : –');
+  await expect(c).not.toContainText('jamais faite');
+  await expect(c.locator('.bouton-info')).toHaveCount(1);
+  await c.locator('.bouton-info').click();
+  await expect(page.getByText('La date de la dernière copie n’a pas pu être lue.').first()).toBeVisible();
+  await capturer(page, 'T-PR8.E7-titre-non-lue-clair');
 });

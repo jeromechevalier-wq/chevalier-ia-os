@@ -5,20 +5,22 @@
 //        (ou --courriel-fichier <fichier privé hors du dépôt, première ligne = l'adresse>) : essai à blanc, lit l'existant et dit ce qui serait fait
 //   ... la même commande avec --oui : crée ce qui manque (canal e-mail, réutilisé s'il existe à la même adresse ; puis la politique)
 //
-// Même moyen que l'alerte « écriture refusée » (alerte-refus.js, dont il réutilise les fonctions) : le serveur n'envoie aucun courrier ; il écrit UNE ligne de journal par jour
-// (functions/src/base/tresorerie-copie.js : un échec noté par le robot de copie, ou le contrôle des 36 heures) et Cloud Monitoring envoie l'e-mail. Jamais de suppression ni de modification d'une alerte en place.
+// Même moyen que l'alerte « écriture refusée » (alerte-refus.js, dont il réutilise les fonctions) : le serveur n'envoie aucun courrier ; il écrit UNE ligne de journal par événement
+// (functions/src/base/tresorerie-copie.js : un échec noté par le robot de copie, le contrôle des 36 heures qui tourne trois fois par jour, un contrôle impossible, ou trop de remises du fichier dans la journée) et Cloud Monitoring envoie l'e-mail. Jamais de suppression ni de modification d'une alerte en place.
 // Dépôt public : aucun projet, aucune adresse ici ; tout arrive par les arguments ou le fichier privé.
 import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { nomPourNommer } from '../../functions/src/securite/nom-espace.js';
-import { MESSAGE_ALERTE_COPIE_ECHEC, MESSAGE_ALERTE_COPIE_ABSENTE } from '../../functions/src/base/tresorerie-copie.js';
+import { MESSAGE_ALERTE_COPIE_ECHEC, MESSAGE_ALERTE_COPIE_ABSENTE, MESSAGE_ALERTE_COPIE_CONTROLE, MESSAGE_ALERTE_COPIE_LIMITE } from '../../functions/src/base/tresorerie-copie.js';
 import { LIMITE_ENVOI, FERMETURE_AUTO, nomNormalise } from './alerte-refus-modele.js';
 import { MONITORING, SERVICE_USAGE, MESSAGE_ATTENTE, lireArguments, lireAdresse, lireJetonGcloud, requeteParDefaut, listerTout, echec } from './alerte-refus.js';
 
 export const nomAlerte = (espace) => `${nomPourNommer(espace)} - tresorerie - copie de nuit en echec ou absente`;
 export const filtreEchec = () => `jsonPayload.message="${MESSAGE_ALERTE_COPIE_ECHEC}"`;
 export const filtreAbsente = () => `jsonPayload.message="${MESSAGE_ALERTE_COPIE_ABSENTE}"`;
-const DOCUMENTATION = "La copie de nuit du fichier Excel de la trésorerie a échoué (la cause est dans la ligne de journal : accès refusé, dossier introuvable, plus de place, connexion, fichier refusé), ou aucune copie n'a réussi depuis plus de 36 heures. Le fichier reste téléchargeable à la main (Réglages > Trésorerie > Sauvegarde). Rien n'est perdu : la copie suivante repart d'un état à jour.";
+export const filtreControle = () => `jsonPayload.message="${MESSAGE_ALERTE_COPIE_CONTROLE}"`;
+export const filtreLimite = () => `jsonPayload.message="${MESSAGE_ALERTE_COPIE_LIMITE}"`;
+const DOCUMENTATION = "La copie de nuit du fichier Excel de la trésorerie a échoué (la cause est dans la ligne de journal : accès refusé, dossier introuvable, plus de place, connexion, fichier refusé), ou aucune copie n'a réussi depuis plus de 36 heures, ou le contrôle ne peut pas se faire, ou le fichier a été remis au robot trop de fois dans la journée (borne de sécurité : à vérifier tout de suite). Le fichier reste téléchargeable à la main (Réglages > Trésorerie > Sauvegarde). Rien n'est perdu : la copie suivante repart d'un état à jour.";
 
 export function politiqueAttendue({ espace, canal }) {
   return {
@@ -27,6 +29,8 @@ export function politiqueAttendue({ espace, canal }) {
     conditions: [
       { displayName: `${nomAlerte(espace)} (echec)`, conditionMatchedLog: { filter: filtreEchec() } },
       { displayName: `${nomAlerte(espace)} (absente)`, conditionMatchedLog: { filter: filtreAbsente() } },
+      { displayName: `${nomAlerte(espace)} (controle impossible)`, conditionMatchedLog: { filter: filtreControle() } },
+      { displayName: `${nomAlerte(espace)} (trop de remises)`, conditionMatchedLog: { filter: filtreLimite() } },
     ],
     alertStrategy: { notificationRateLimit: { period: LIMITE_ENVOI }, autoClose: FERMETURE_AUTO },
     combiner: 'OR',

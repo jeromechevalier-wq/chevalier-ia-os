@@ -70,6 +70,7 @@ export const REFUS_BASE = Object.freeze({
   plusieurs_parts: [409, 'Cette facture a plusieurs parts : change la date de chaque part.'],
   champ_achats: [409, 'Ce champ se corrige dans les Achats.'],
   champ_inconnu: [400, 'Rien à corriger.'],
+  copie_limite: [429, 'Trop de remises du fichier aujourd’hui.'],   // PR 8 : la borne de remises par jour
   copie_invalide: [400, 'Résultat de copie invalide.'],   // PR 8 : la copie de nuit (service du robot, tresorerie-copie.js)
   date_lue_figee: [409, 'La date lue sur la facture ne se remplace pas : la nouvelle date s\'écrit à côté.'],
   raison_obligatoire: [400, 'Dis pourquoi tu retires cette ligne.'],
@@ -309,7 +310,7 @@ const LECTURES = Object.freeze({
       return { ok: true, nom: f.nom, mime: TYPE_XLSX, contenu: f.octets.toString('base64'), nb_mois: f.mois };
     },
   },
-  // La section « Sauvegarde » et le titre du tableau (PR 8) : la date de la dernière copie réussie et le dernier échec (jamais un contenu). Lecture seule, la personne est contrôlée comme pour le tableau.
+  // La section « Sauvegarde » (PR 8) : la date de la dernière copie réussie et le dernier échec (jamais un contenu). Le titre du tableau lit la même chose DANS la réponse de `tresorerie_lire_tableau` (même requête, même transaction). Lecture seule, la personne est contrôlée comme pour le tableau.
   tresorerie_lire_copie: {
     cles: [],
     valider: () => ({}),
@@ -326,12 +327,23 @@ const LECTURES = Object.freeze({
     async lire(cx) {
       const aujourdhui = (await cx.interroger(SQL_AUJOURDHUI)).rows[0]?.aujourdhui;
       const rows = (await cx.interroger(SQL_ECHEANCES)).rows;
-      return { aujourdhui, rows };
+      // PR 8 : la date de la dernière copie de nuit, dans la MÊME transaction (le titre du tableau et la section « Sauvegarde » disent la même chose). Si la vue n'est pas encore installée, ou ne répond pas :
+      // le tableau reste servi (point de reprise, aucune erreur) et la copie vaut `null` = « pas lue » (le titre dit « – », jamais « jamais faite » à tort).
+      let copie = null;
+      try {
+        await cx.interroger('savepoint copie_titre');
+        copie = (await cx.interroger(SQL_COPIE)).rows[0] ?? {};
+        await cx.interroger('release savepoint copie_titre');
+      } catch {
+        copie = null;
+        try { await cx.interroger('rollback to savepoint copie_titre'); } catch { /* la transaction est fermée par l'appelant */ }
+      }
+      return { aujourdhui, rows, copie };
     },
     construire(lu, p) {
       if (typeof lu.aujourdhui !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(lu.aujourdhui)) throw refus(500, 'erreur_base');
       if (lu.rows.length > LIGNES_MAX) throw refus(500, 'trop_de_lignes');   // jamais une coupe silencieuse
-      return construireTableau(lu.rows.map(ligneBrute), { aujourdhui: lu.aujourdhui, mois: p.mois, vue: p.vue });
+      return { ...construireTableau(lu.rows.map(ligneBrute), { aujourdhui: lu.aujourdhui, mois: p.mois, vue: p.vue }), copie: lu.copie === null || lu.copie === undefined ? null : copieDeLigne(lu.copie) };
     },
   },
   // La fenêtre « Modifier une facture » : les sociétés et toutes les factures pas encore payées (plus la ligne cliquée, même payée), du plus utile au plus lisible (nom puis échéance).

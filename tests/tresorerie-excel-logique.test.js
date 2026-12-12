@@ -1,5 +1,6 @@
 // Module Trésorerie, PR 7 : la logique PURE de l'écran pour l'Excel, l'impression et la section « Sauvegarde » (js/modules/tresorerie/logique-excel.js, export-excel.js). Aucun navigateur.
 // Préfixe T-PR7.L. Le DOM de `exporterExcel` est remplacé par de faux appels (donnees, verifier, enregistrer, signaler).
+import { PRENOMS } from './_prenoms-communs.js';
 import { test, describe } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
@@ -64,7 +65,6 @@ describe('T-PR7.L3 les erreurs lisent leur phrase en français', () => {
     }
   });
   test('T-PR7.L3 aucune phrase ne contient « CRM », de prénom ni d\'adresse web', () => {
-    const PRENOMS = /\b(Jérôme|Jerome|Gilles|Jana|Yana|Ingrid|Sandrine|Charles|Marie|Pierre|Paul|Jean|Sophie|Julien|Nicolas|Thomas|Laurent|Céline|Isabelle)\b/i;
     for (const m of [...Object.values(MESSAGES_EXPORT), MESSAGE_EXPORT_DEFAUT, ...Object.values(TEXTES_EXCEL)]) { assert.doesNotMatch(m, /CRM|https?:|www\./i, m); assert.doesNotMatch(m, PRENOMS, m); }
   });
 });
@@ -148,7 +148,7 @@ describe('T-PR8.L1 ce que dit la section « Sauvegarde » de la copie de nuit', 
     assert.equal(raisonEchecCopie(undefined), 'cause inconnue');
   });
   test('T-PR8.L1 jamais de copie : « jamais faite » (la ligne reste) et « Dernier échec : aucun »', () => {
-    assert.deepEqual(etatCopie({ ok: true, derniere: null, echec: null, nb_copies: 0 }), { nonLue: false, derniere: null, echec: 'Dernier échec : aucun', jamais: true });
+    assert.deepEqual(etatCopie({ ok: true, derniere: null, echec: null, nb_copies: 0 }), { nonLue: false, derniere: null, echec: 'Dernier échec : aucun', jamais: true, nb_copies: 0 });
   });
   test('T-PR8.L1 une copie réussie : date et heure ; un échec : date, heure et cause ; réparé depuis : il le dit', () => {
     const r = etatCopie({ ok: true, derniere: { jour: '2026-12-14', quand: '2026-12-14 02:10' }, echec: { jour: '2026-12-11', quand: '2026-12-11 02:05', code: 'connexion', en_cours: false }, nb_copies: 2 });
@@ -158,10 +158,12 @@ describe('T-PR8.L1 ce que dit la section « Sauvegarde » de la copie de nuit', 
     assert.doesNotMatch(etatCopie({ ok: true, derniere: null, echec: { jour: '2026-12-11', quand: null, code: 'autre', en_cours: true }, nb_copies: 1 }).echec, /\(une copie/);
   });
   test('T-PR8.L1 une réponse absente ou refusée : « non lue » (l\'écran écrit « – ⓘ »), jamais une date inventée', () => {
-    for (const rep of [null, undefined, { ok: false }, {}]) assert.deepEqual(etatCopie(rep), { nonLue: true, derniere: null, echec: 'Dernier échec : aucun', jamais: false });
+    for (const rep of [null, undefined, { ok: false }, {}]) assert.deepEqual(etatCopie(rep), { nonLue: true, derniere: null, echec: 'Dernier échec : aucun', jamais: false, nb_copies: null });
   });
   test('T-PR8.L1 une date illisible vaut « jamais faite » (jamais « faite le undefined »)', () => {
     assert.equal(etatCopie({ ok: true, derniere: { jour: 'hier', quand: null }, echec: null }).jamais, true);
+    // Des copies tentées mais aucune réussie : PAS « pas encore en service » (c'est un échec, pas une absence de branchement)
+    assert.equal(etatCopie({ ok: true, derniere: null, echec: { jour: '2026-12-11', quand: null, code: 'autre', en_cours: true }, nb_copies: 2 }).jamais, false);
   });
   test('T-PR8.L1 la donnée du client : lireCopie appelle la bonne action sans paramètre', async () => {
     const appels = [];

@@ -12,10 +12,11 @@
 --      de lecture est élargie, la règle d'écriture ne change pas), la vue de la prévision lui répond. L'historique, les dépenses qui reviennent, le jour J et la liste des personnes lui restent fermés.
 --      tresorerie_acces_ouvert() NE CHANGE PAS : aucune fonction d'écriture du module ne s'ouvre au robot.
 --   4. tresorerie_noter_copie(réussie, code) : la SEULE écriture du robot (une ligne de tresorerie_copies, par cette fonction seule : un déclencheur de garde la verrouille).
+--   4 bis. tresorerie_prendre_remise(maximum) : compte chaque remise du fichier au robot (une ligne « remise ») et REFUSE au-delà du maximum du jour (Paris).
 --   5. La vue tresorerie_v_copie (une ligne : dernière copie réussie, dernier échec, durée depuis la dernière réussite) lue par l'écran (section « Sauvegarde »), par le robot et par la routine du
 --      contrôle des 36 heures.
 --
--- Refus (P0001, « detail ») : acces_refuse (voie, rôle ou personne non admis), copie_invalide (résultat ou code hors de la liste fermée). Prouvée par le test 85_tresorerie_copie.sql.
+-- Refus (P0001, « detail ») : acces_refuse (voie, rôle ou personne non admis), copie_invalide (résultat ou code hors de la liste fermée), copie_limite (plus de remises du fichier aujourd'hui). Prouvée par le test 85_tresorerie_copie.sql.
 
 do $$ begin perform set_config('app.utilisateur', 'migration', false); end $$;
 
@@ -60,15 +61,19 @@ create table if not exists public.tresorerie_copies (
   jour date not null,
   quand timestamptz not null,
   reussie boolean not null,
-  code text not null
+  code text not null,
+  genre text not null default 'resultat'
 );
 select public.poser_socle('tresorerie_copies', true, false);
 comment on table public.tresorerie_copies is 'Le journal des copies de nuit de la trésorerie : une ligne par résultat noté (jour de Paris, heure, réussie ou échouée, code d''une liste fermée). Ajout seul ; ni montant, ni nom, ni contenu.';
 comment on column public.tresorerie_copies.code is 'ok si la copie a réussi ; sinon la cause, d''une liste fermée : acces_refuse, dossier_introuvable, espace_plein, connexion, fichier_refuse, autre.';
 create index if not exists tresorerie_copies_ordre_idx on public.tresorerie_copies (espace_id, ordre);
+alter table public.tresorerie_copies add column if not exists genre text not null default 'resultat';
+comment on column public.tresorerie_copies.genre is 'resultat : le résultat noté d''une copie ; remise : une REMISE du fichier au robot (code remise), comptée pour borner le nombre de remises par jour. Seules les lignes « resultat » comptent pour la dernière copie.';
 select public.poser_listes_socle('tresorerie_copies');
 select public.poser_contrainte_liste('tresorerie_copies', 'tresorerie_copies_code_liste',
-  '(reussie and code = ''ok'') or (not reussie and code = any (array[''acces_refuse'', ''dossier_introuvable'', ''espace_plein'', ''connexion'', ''fichier_refuse'', ''autre'']))');
+  '(genre = ''remise'' and reussie and code = ''remise'') or (genre = ''resultat'' and ((reussie and code = ''ok'') or (not reussie and code = any (array[''acces_refuse'', ''dossier_introuvable'', ''espace_plein'', ''connexion'', ''fichier_refuse'', ''autre'']))))');
+select public.poser_contrainte_liste('tresorerie_copies', 'tresorerie_copies_genre_liste', 'genre = any (array[''resultat'', ''remise''])');
 drop trigger if exists tresorerie_copies_ajout_seul on public.tresorerie_copies;
 create trigger tresorerie_copies_ajout_seul before update or delete on public.tresorerie_copies for each row execute function public.ajout_seul();
 
@@ -172,16 +177,36 @@ begin
     raise exception 'Résultat de copie invalide.' using errcode = 'P0001', detail = 'copie_invalide';
   end if;
   perform set_config('app.tresorerie_copie_ecrit', '1', true);
-  insert into public.tresorerie_copies (jour, quand, reussie, code) values (v_jour, now(), p_reussie, p_code) returning id into v_id;
+  insert into public.tresorerie_copies (jour, quand, reussie, code, genre) values (v_jour, now(), p_reussie, p_code, 'resultat') returning id into v_id;
   perform set_config('app.tresorerie_copie_ecrit', '', true);
   return jsonb_build_object('id', v_id, 'jour', v_jour::text, 'reussie', p_reussie);
+end $$;
+
+-- 4 bis. Prendre UNE REMISE du fichier (borne du nombre de remises par jour de Paris) : le robot l'appelle AVANT de lire le fichier, dans sa propre transaction (elle reste comptée même si la lecture échoue :
+-- prudence). Au-delà du maximum donné : refus « copie_limite » (rien n'est écrit). Écriture bornée comme tresorerie_noter_copie : une ligne « remise », par cette fonction seule.
+create or replace function public.tresorerie_prendre_remise(p_max integer) returns jsonb
+language plpgsql
+set search_path = public, pg_temp as $$
+declare v_qui text := public.tresorerie_entrer_copie(); v_jour date := public.tresorerie_aujourdhui(); v_n integer;
+begin
+  if p_max is null or p_max < 1 or p_max > 100 then
+    raise exception 'Résultat de copie invalide.' using errcode = 'P0001', detail = 'copie_invalide';
+  end if;
+  select count(*)::integer into v_n from public.tresorerie_copies c where c.genre = 'remise' and c.jour = v_jour;
+  if v_n >= p_max then
+    raise exception 'Trop de remises du fichier aujourd''hui.' using errcode = 'P0001', detail = 'copie_limite';
+  end if;
+  perform set_config('app.tresorerie_copie_ecrit', '1', true);
+  insert into public.tresorerie_copies (jour, quand, reussie, code, genre) values (v_jour, now(), true, 'remise', 'remise');
+  perform set_config('app.tresorerie_copie_ecrit', '', true);
+  return jsonb_build_object('n', v_n + 1, 'max', p_max, 'jour', v_jour::text);
 end $$;
 
 -- ------------------------------------------------------------------ 5. La vue de la dernière copie (security_invoker)
 -- Une ligne si l'accès est ouvert (l'écran : personne listée ; la routine du contrôle ; le robot de copie), aucune sinon. Les dates sont rendues en TEXTE, heure de Paris.
 create or replace view public.tresorerie_v_copie with (security_invoker = true) as
-with r as (select c.* from public.tresorerie_copies c where c.reussie order by c.ordre desc limit 1),
-     e as (select c.* from public.tresorerie_copies c where not c.reussie order by c.ordre desc limit 1)
+with r as (select c.* from public.tresorerie_copies c where c.genre = 'resultat' and c.reussie order by c.ordre desc limit 1),
+     e as (select c.* from public.tresorerie_copies c where c.genre = 'resultat' and not c.reussie order by c.ordre desc limit 1)
 select r.jour::text as derniere_jour,
        to_char(r.quand at time zone 'Europe/Paris', 'YYYY-MM-DD HH24:MI') as derniere_quand,
        e.jour::text as echec_jour,
@@ -189,7 +214,8 @@ select r.jour::text as derniere_jour,
        e.code as echec_code,
        (e.ordre is not null and (r.ordre is null or e.ordre > r.ordre)) as echec_apres_reussie,
        case when r.quand is null then null else floor(extract(epoch from (now() - r.quand)))::bigint end as secondes_depuis_reussie,
-       (select count(*) from public.tresorerie_copies) as nb_copies
+       (select count(*) from public.tresorerie_copies c where c.genre = 'resultat') as nb_copies,
+       (select floor(extract(epoch from (now() - min(c.quand))))::bigint from public.tresorerie_copies c where c.genre = 'resultat') as secondes_depuis_premiere
   from (select 1) un left join r on true left join e on true
  where public.tresorerie_acces_ouvert() or public.tresorerie_acces_copie();
 

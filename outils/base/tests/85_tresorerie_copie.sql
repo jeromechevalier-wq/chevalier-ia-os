@@ -32,7 +32,7 @@ begin
   end;
   return 'lignes:' || coalesce(v_n::text, 'null');
 end $$;
-create or replace function pg_temp.nb_copies() returns integer language sql as $$ select count(*)::int from public.tresorerie_copies $$;
+create or replace function pg_temp.nb_copies() returns integer language sql as $$ select count(*)::int from public.tresorerie_copies where genre = 'resultat' $$;
 do $$ declare f record; begin
   for f in select p.oid::regprocedure as sig from pg_proc p where p.pronamespace = pg_my_temp_schema() loop
     execute format('grant execute on function %s to public', f.sig);
@@ -204,6 +204,14 @@ end $$;
 reset role;
 select pg_temp.entrer('espace-a', 'migration');
 select pg_temp.doit_echouer('insert into public.tresorerie_copies (jour, quand, reussie, code) values (current_date, now(), false, ''texte libre'')', null);
+-- Ajout seul, même pour le propriétaire de la base : ni modifiée ni supprimée, et la raison est « ajout_seul » (jamais un autre refus par hasard).
+-- (Un compte d'administration sans superutilisateur, comme dans Cloud SQL, ne voit AUCUNE ligne sans entrer par une porte : il n'a rien à modifier ; le contrôle porte donc sur les lignes visibles.)
+do $$ begin
+  if exists (select 1 from public.tresorerie_copies) then
+    perform pg_temp.doit_echouer('update public.tresorerie_copies set reussie = not reussie', 'ajout_seul');
+    perform pg_temp.doit_echouer('delete from public.tresorerie_copies', 'suppression_interdite');
+  end if;
+end $$;
 
 -- ------------------------------------------------------------------ T-PR8.B6 : la vue de la dernière copie : l'écran (personne listée), le robot et la routine la lisent ; une personne non listée, jamais
 set role porte;
@@ -278,6 +286,38 @@ begin
   perform pg_temp.egal(has_function_privilege('porte', 'public.tresorerie_noter_copie(boolean, text)', 'execute'), true, 'T-PR8.B8 : porte exécute tresorerie_noter_copie');
   perform pg_temp.egal(has_function_privilege('public', 'public.tresorerie_noter_copie(boolean, text)', 'execute'), false, 'T-PR8.B8 : et personne d''autre');
 end $$;
+
+-- ------------------------------------------------------------------ T-PR8.B10 : les REMISES du fichier sont comptées par jour et bornées ; elles ne comptent pas comme des copies
+set role porte;
+select pg_temp.copie('espace-b');
+do $$
+declare v jsonb;
+begin
+  perform pg_temp.doit_echouer('select public.tresorerie_prendre_remise(0)', 'copie_invalide');
+  perform pg_temp.doit_echouer('select public.tresorerie_prendre_remise(null)', 'copie_invalide');
+  perform pg_temp.doit_echouer('select public.tresorerie_prendre_remise(101)', 'copie_invalide');
+  v := public.tresorerie_prendre_remise(2);
+  perform pg_temp.egal((v ->> 'n')::int, 1, 'T-PR8.B10 : la première remise du jour est la numéro 1');
+  v := public.tresorerie_prendre_remise(2);
+  perform pg_temp.egal((v ->> 'n')::int, 2, 'T-PR8.B10 : la deuxième est la numéro 2');
+  perform pg_temp.doit_echouer('select public.tresorerie_prendre_remise(2)', 'copie_limite');
+end $$;
+select pg_temp.copie('espace-b');
+do $$
+begin
+  perform public.tresorerie_entrer_copie();
+  perform pg_temp.egal((select count(*)::int from public.tresorerie_copies where genre = 'remise'), 2, 'T-PR8.B10 : deux remises notées, la troisième refusée n''a rien écrit (sa transaction est annulée)');
+  perform pg_temp.egal((select nb_copies from public.tresorerie_v_copie), 1::bigint, 'T-PR8.B10 : les remises ne comptent pas comme des copies (l''espace b n''a toujours qu''UNE copie)');
+  perform pg_temp.egal((select derniere_jour from public.tresorerie_v_copie), pg_temp.aujourdhui()::text, 'T-PR8.B10 : la dernière copie réussie reste celle du résultat noté');
+end $$;
+-- L'écran et la routine ne prennent pas de remise ; un autre rôle non plus.
+select pg_temp.devant('espace-b', 'alice@exemple.test');
+select pg_temp.doit_echouer('select public.tresorerie_prendre_remise(5)', 'acces_refuse');
+reset role;
+set role robot_reflets;
+select pg_temp.copie('espace-b');
+select pg_temp.doit_echouer('select public.tresorerie_prendre_remise(5)', null);
+reset role;
 
 -- ------------------------------------------------------------------ T-PR8.B9 : rejouée, la migration ne change rien (le journal et les lignes sont intacts)
 select pg_temp.entrer('espace-a', 'migration');

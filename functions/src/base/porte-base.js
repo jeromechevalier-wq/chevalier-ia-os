@@ -79,7 +79,7 @@ export const UTILISATEUR_ROUTINE = 'robot:routine';
  * encore (entrer_copie, côté base : lecture des quatre tables du fichier, une seule écriture, le journal des copies). Sans lecteur de clé (`lireCleCopie`), la voie n'existe pas : refus 401.
  */
 export const UTILISATEUR_ROBOT_COPIE = 'robot:copie';
-export const NOM_SECRET_COPIE = 'BASE_PORTE_COPIE';
+export const NOM_SECRET_COPIE = nomsSecretsPorte('production').copie;
 /**
  * « Par où » de chaque voie (règle 4 de outils/base/REGLES.md, 27/11/2026) : posé dans app.par_ou, la base le recopie dans la colonne par_ou de
  * chaque ligne écrite (migration 012). Valeur écrite ici d'après la voie reconnue, jamais lue dans la requête. n8n : ni workflow ni n° d'exécution (ils viendraient de la requête).
