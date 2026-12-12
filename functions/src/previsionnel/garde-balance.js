@@ -11,9 +11,12 @@ export const COLONNES = Object.freeze(['debit', 'credit']);
 export const MAX_RANGEES = 300;
 export const MAX_NOMBRES = 8;
 
+/** Tout espace (y compris l'espace insécable et l'espace fine insécable d'un PDF) devient une espace simple : avant chaque détecteur. */
+const nettoyer = (texte) => String(texte ?? '').replace(/[\s\u00a0\u202f]/g, ' ');
+
 /** Un numéro de sécurité sociale : une suite de morceaux de chiffres (espaces, points, tirets, « | » entre eux ; une virgule coupe : c'est une décimale) qui totalise 13 ou 15 chiffres. */
 export function contientNumeroSecu(texte) {
-  const t = String(texte ?? '').toUpperCase().replace(/(?<![A-Z0-9])2[AB](?![A-Z])/g, '20').replace(/(?<=\d)2[AB](?=\d)/g, '20');
+  const t = nettoyer(texte).toUpperCase().replace(/(?<![A-Z0-9])2[AB](?![A-Z])/g, '20').replace(/(?<=\d)2[AB](?=\d)/g, '20');
   for (const morceau of t.split(/[^0-9 .\-|/_]+/)) {
     const jetons = morceau.split(/[ .\-|/_]+/).filter(Boolean);
     for (let i = 0; i < jetons.length; i += 1) {
@@ -30,16 +33,21 @@ export function contientNumeroSecu(texte) {
 }
 /** Un IBAN : un code pays connu puis 2 chiffres et 11 à 30 lettres ou chiffres, espaces ou séparateurs ignorés ; ou le mot IBAN suivi d'une forme d'IBAN. */
 export function contientIban(texte) {
-  const t = String(texte ?? '').toUpperCase();
+  const t = nettoyer(texte).toUpperCase();
   const compact = t.replace(/[ |.\-_/]/g, '');
   if (/(?:FR|DE|BE|ES|IT|LU|CH|NL|PT|GB|IE|AT|MC)\d{2}[A-Z0-9]{11,30}/.test(compact)) return true;
-  return /\bIBAN\b/.test(t) && /[A-Z]{2}\d{2}[A-Z0-9]{11,30}/.test(compact);
+  if (/\bIBAN\b/.test(t) && /[A-Z]{2}\d{2}[A-Z0-9]{11,30}/.test(compact)) return true;
+  // un IBAN de n'importe quel pays : 2 lettres, 2 chiffres, 11 à 30 lettres ou chiffres, d'un bloc ou en groupes (espaces, points, tirets), isolé du texte autour
+  return /(?<![A-Z0-9])[A-Z]{2}\d{2}[A-Z0-9]{11,30}(?![A-Z0-9])/.test(t) || /(?<![A-Z0-9])[A-Z]{2}\d{2}(?:[ .\-]?[A-Z0-9]{3,4}){3,8}(?![A-Z0-9])/.test(t);
 }
+/** Un très long numéro d'un seul bloc (13 chiffres ou plus) : un numéro de sécurité sociale, de carte, de compte bancaire ; jamais un montant ni un compte comptable (12 chiffres au plus). */
+export function contientLongNumero(texte) { return /\d{13,}/.test(nettoyer(texte)); }
 const MOIS_LONGS = 'JANVIER|FEVRIER|MARS|AVRIL|MAI|JUIN|JUILLET|AOUT|SEPTEMBRE|OCTOBRE|NOVEMBRE|DECEMBRE|JANV|FEVR|AVR|JUIL|SEPT|OCT|NOV|DEC';
 /** Une date complète : jour, mois et année (« 12/03/1985 », « 12-03-85 », « 12 MARS 1985 », « 1985-03-12 »). */
 export function contientDateComplete(texte) {
-  const t = String(texte ?? '').normalize('NFD').replace(/[̀-ͯ]/g, '').toUpperCase();
-  return /(?<!\d)\d{1,2}\s*[/.\-]\s*\d{1,2}\s*[/.\-]\s*\d{2,4}(?!\d)/.test(t)
+  const t = nettoyer(texte).normalize('NFD').replace(/[̀-ͯ]/g, '').toUpperCase();
+  return /(?<!\d)\d{1,2}\s+\d{1,2}\s+(?:19|20)\d{2}(?!\d)/.test(t)
+    || /(?<!\d)\d{1,2}\s*[/.\-]\s*\d{1,2}\s*[/.\-]\s*\d{2,4}(?!\d)/.test(t)
     || /(?<!\d)\d{4}\s*[/.\-]\s*\d{1,2}\s*[/.\-]\s*\d{1,2}(?!\d)/.test(t)
     || new RegExp(`(?<!\\d)\\d{1,2}(?:ER)?\\s+(?:${MOIS_LONGS})\\.?\\s+\\d{2,4}(?!\\d)`).test(t);
 }
@@ -51,7 +59,7 @@ export function contientDateComplete(texte) {
  */
 export function gardeRangee({ texte, avant = '', apres = '' }) {
   for (const t of [texte, `${avant} ${texte}`, `${texte} ${apres}`]) {
-    if (contientNumeroSecu(t)) return { ok: false, motif: 'numero_secu' };
+    if (contientNumeroSecu(t) || contientLongNumero(t)) return { ok: false, motif: 'numero_secu' };
     if (contientDateComplete(t)) return { ok: false, motif: 'date' };
   }
   for (const t of [texte, avant, apres]) if (contientIban(t)) return { ok: false, motif: 'iban' };

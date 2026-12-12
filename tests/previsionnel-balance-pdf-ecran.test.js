@@ -30,4 +30,15 @@ describe('PR 11 : l\'écran et la balance PDF', () => {
     assert.match(texte, /Jamais envoyé\nNom, adresse, numéro de sécurité sociale, coordonnées bancaires, le document lui-même\./);
     assert.equal(NOTE_DONNEES_IA.length, 3);
   });
+  test('écran : un doute de la garde, un refus, une panne, une réponse de travers : chacun a sa phrase, et la relecture est dite', () => {
+    const phrase = (motif_ia) => noteEnvoi('b.pdf', { etat: 'actif', lecture: 'lue', comptes_non_lus: ['610010'], motif_ia, avertissements: [] });
+    assert.match(phrase('garde'), /rien n’a été envoyé/);
+    assert.match(phrase('ia_refus'), /a refusé la demande/);
+    assert.match(phrase('ia_indisponible'), /ne répond pas/);
+    assert.match(phrase('reponse_mal_formee'), /répondu de travers/);
+    assert.equal(new Set(['garde', 'ia_refus', 'ia_indisponible', 'reponse_mal_formee', 'ia_non_regle'].map(phrase)).size, 5, 'cinq phrases différentes');
+    const relu = noteEnvoi('b.pdf', { etat: 'ecarte_doublon', lecture: 'gardee', relu: true, comptes_non_lus: [], avertissements: ['doublon_ecarte'] });
+    assert.match(relu, /refaite/);
+    assert.match(noteEnvoi('b.pdf', { etat: 'ecarte_doublon', lecture: 'gardee', avertissements: ['doublon_ecarte', 'relire_inutile'] }), /retire le document puis redépose-le/);
+  });
 });

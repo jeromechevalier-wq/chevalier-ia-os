@@ -13,15 +13,23 @@ export const MESSAGE_SCAN = 'Lecture impossible : demande la balance en Excel ou
 export const MESSAGE_COLONNES = 'Lecture impossible : je ne trouve pas les colonnes du compte, du débit et du crédit dans cette balance.';
 /** Au plus 8 nombres par rangée, 300 rangées de repli : au-delà, la rangée n'est pas lue (jamais deviné). */
 export const NOMBRES_MAX_PAR_RANGEE = 8;
-export const REPLI_MAX = 300;
+export const REPLI_MAX = 40;   // au-delà de 40 rangées ambiguës : non lues, sans appel (une lecture qui en demande davantage n'est pas fiable)
 
 const norm = (s) => String(s ?? '').normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase().replace(/[°º.\/\-_:()'’]/g, ' ').replace(/\s+/g, ' ').trim();
 const joursDuMois = (annee, mois) => new Date(Date.UTC(annee, mois, 0)).getUTCDate();
 const centre = (c) => c.x + (c.w || 0) / 2;
 const texteDeRangee = (r) => r.map((c) => c.t).join(' ');
+/** Un montant écrit dans une cellule, avec le signe devant, entre parenthèses ou DERRIÈRE (« 234,56- »). null si on ne le comprend pas. */
+function montantPdf(t) {
+  const s = String(t).trim();
+  const fin = /^(.*\d)\s*[-–]$/.exec(s);
+  const c = texteEnCentimes(fin ? `-${fin[1]}` : s);
+  return c;
+}
 
 /** Une cellule de compte : « 601000 », « 601000 Achats 1 » (numéro en tête, 3 à 12 chiffres). Rend le numéro ou null. */
 function numeroDeCompte(texte) {
+  if (/^\s*[\d\s.]+,\d{2}\s*[-–]?\s*$/.test(texte)) return null;   // « 650 000,00 » est un montant, pas le compte 650
   const m = /^\s*(\d{3,12})(?!\d)(?:[\s.,;:\-–]|$)/.exec(texte) ?? /^\s*(\d{1,3}(?:[ .]\d{3})+)(?!\d)(?:\s|$)/.exec(texte);
   if (!m) return null;
   const chiffres = m[1].replace(/[ .]/g, '');
@@ -49,25 +57,32 @@ function entete(rangee) {
 /** Les cellules de montant d'une rangée (après la cellule du compte), rangées dans les colonnes du titre. { debit, credit, ambigu, nombres, illisible } */
 function lireMontants(rangee, e) {
   const centres = e.groupes.map((g) => g.centre);
-  const sortie = { debit: [], credit: [], ambigu: false, nombres: [], illisible: false };
+  const argent = e.groupes.filter((g) => g.type === 'debit' || g.type === 'credit').map((g) => g.centre).sort((a, b) => a - b);
+  const pas = argent.length > 1 ? Math.min(...argent.slice(1).map((v, k) => v - argent[k])) : 60;
+  const gauche = argent[0] - pas / 2;   // à gauche de cette limite, on est dans les libellés : un nombre qui y traîne (« … 2026 ») n'est jamais un montant
+  const sortie = { debit: [], credit: [], ambigu: false, nombres: [], illisible: false, horsColonnes: false };
   for (const c of rangee.slice(1)) {   // la première cellule porte le compte
-    const montant = texteEnCentimes(c.t);
-    const ressemble = /^[\s\d.,()\-–€]+$/.test(c.t) && /\d|^[\s\-–]+$/.test(c.t);
-    if (!ressemble) {
-      // un texte avec des chiffres qui tombe dans la colonne du débit ou du crédit : un montant abîmé, jamais deviné (le compte sera dit « non lu »)
-      if (/\d/.test(c.t)) { const k = centres.map((m, i) => ({ i, d: Math.abs(centre(c) - m) })).sort((x, y) => x.d - y.d)[0]; if (['debit', 'credit'].includes(e.groupes[k.i].type)) sortie.illisible = true; }
-      continue;
-    }
-    // la colonne la plus proche
+    if (!/\d/.test(c.t)) continue;
     const distances = centres.map((k, i) => ({ i, d: Math.abs(centre(c) - k) })).sort((a, b) => a.d - b.d);
     const proche = distances[0], second = distances[1];
     const groupe = e.groupes[proche.i];
-    if (['compte', 'libelle'].includes(groupe.type)) continue;   // un numéro de libellé, jamais un montant
+    const enArgent = groupe.type === 'debit' || groupe.type === 'credit';
+    if (!/^[\s\d.,()\-–€]+$/.test(c.t)) {
+      // du texte mêlé de chiffres dans une colonne de débit ou de crédit (« 1 2x3,00 ») : un montant abîmé, jamais deviné ; le compte sera dit « non lu »
+      const lettres = (c.t.match(/[A-Za-zÀ-ÿ]/g) ?? []).length, nb = (c.t.match(/\d/g) ?? []).length;
+      if (enArgent && centre(c) >= gauche && nb >= 3 && lettres <= 2) sortie.illisible = true;
+      continue;
+    }
+    if (centre(c) < gauche && !/,\d{2}\s*[-–]?$/.test(c.t.trim())) continue;   // morceau numérique de libellé, sans centimes
+    if (groupe.type === 'compte' || groupe.type === 'libelle') continue;
+    const montant = montantPdf(c.t);
+    if (!enArgent) { if (montant !== null) sortie.horsColonnes = true; continue; }   // un montant d'une autre colonne (soldes d'avant…) : pas le nôtre
     if (montant === null) { sortie.illisible = true; continue; }
     sortie.nombres.push(montant);
-    if (second && proche.d > 0.7 * second.d && ['debit', 'credit'].includes(e.groupes[second.i].type)) sortie.ambigu = true;
+    if (second && proche.d > 0.7 * second.d && (second.i !== proche.i) && ['debit', 'credit'].includes(e.groupes[second.i].type)) sortie.ambigu = true;
     if (groupe === e.debit) sortie.debit.push(montant);
     else if (groupe === e.credit) sortie.credit.push(montant);
+    else sortie.horsColonnes = true;
   }
   if (sortie.debit.length > 1 || sortie.credit.length > 1) sortie.ambigu = true;
   return sortie;
@@ -86,9 +101,9 @@ export function lireBalancePdf(pages, { moisDebutExercice = 1 } = {}) {
   let layout = null, premiereEntete = null;
   const textesHaut = [];
   const lus = new Map(), repli = [], nonLus = [];
-  const autres = { debit: 0, credit: 0 };
+  const autresParCompte = new Map();   // classes 1 à 5 : par compte, pour ne compter qu'une fois les sous-totaux
   const imprimes = { general: null, classes: new Map() };
-  let sansColonnes = 0, plusieursColonnes = false;
+  let plusieursColonnes = false, sansTitres = 0;
   for (let pi = 0; pi < pages.length; pi += 1) {
     const page = pages[pi];
     for (let ri = 0; ri < page.length; ri += 1) {
@@ -100,22 +115,22 @@ export function lireBalancePdf(pages, { moisDebutExercice = 1 } = {}) {
       if (premiereEntete === null) { textesHaut.push(texteDeRangee(rangee)); }
       const compte = numeroDeCompte(rangee[0].t);
       // un total imprimé : « TOTAL », « TOTAL GENERAL », « TOTAL CLASSE 6 » (jamais « total page » ni « report », qui ne sont pas le total de la balance)
-      if (!compte && /^total/.test(premier) && layout) {
-        if (/\b(page|report|reports)\b/.test(norm(texteDeRangee(rangee)))) continue;
+      if (!compte && /^tota(l|ux)\b/.test(premier) && layout) {
+        const tout = norm(texteDeRangee(rangee));
+        if (/\b(page|report|reports)\b/.test(tout)) continue;
         const m = lireMontants(rangee, layout);
         if (m.ambigu || m.illisible || m.debit.length !== 1 || m.credit.length !== 1) continue;
-        const classe = /classe\s*(\d)/.exec(norm(texteDeRangee(rangee)));
+        const classe = /classe\s*(\d)/.exec(tout);
         if (classe) imprimes.classes.set(Number(classe[1]), { debit: m.debit[0], credit: m.credit[0] });
-        else imprimes.general = { debit: m.debit[0], credit: m.credit[0] };
+        else if (!/\d/.test(rangee.filter((c) => !/^[\s\d.,()\-–€]+$/.test(c.t)).map((c) => c.t).join(' '))) imprimes.general = { debit: m.debit[0], credit: m.credit[0] };   // « total général » seulement : un libellé avec un chiffre n'est pas LE total
         continue;
       }
       if (!compte) continue;
       const classe = Number(compte[0]);
       const interesse = classe === 6 || classe === 7;
       if (!layout) {
-        // aucun titre de colonnes encore vu : les nombres seuls, pour le repli (comptes 6 et 7 seulement)
-        const nombres = rangee.slice(1).map((c) => (/^[\s\d.,()\-–€]+$/.test(c.t) ? texteEnCentimes(c.t) : null)).filter((n) => n !== null);
-        if (interesse && nombres.length && compte.length >= 3) { sansColonnes += 1; if (nombres.length <= NOMBRES_MAX_PAR_RANGEE) repli.push({ compte, nombres, texte: texteDeRangee(rangee), pos: [pi, ri] }); else nonLus.push(compte); }
+        // aucun titre de colonnes encore vu : on ne sait pas quelle colonne est quoi, le compte est « non lu » (aucun repli, rien n'est envoyé à une IA)
+        if (interesse && compte.length >= 3 && rangee.slice(1).some((c) => /\d/.test(c.t))) { nonLus.push(compte); sansTitres += 1; }
         continue;
       }
       const m = lireMontants(rangee, layout);
@@ -129,19 +144,24 @@ export function lireBalancePdf(pages, { moisDebutExercice = 1 } = {}) {
       if (interesse) {
         if (lus.has(compte)) avertissements.push(`Le compte ${compte} apparaît plusieurs fois : je garde la dernière rangée.`);
         lus.set(compte, { compte, debit, credit });
-      } else { autres.debit += debit; autres.credit += credit; }
+      } else autresParCompte.set(compte, { debit, credit });
     }
   }
-  if (!premiereEntete && !repli.length && !lus.size) return { colonnesIntrouvables: true };
+  if (!premiereEntete) return { colonnesIntrouvables: true, nonLus: [...new Set(nonLus)].sort() };
   if (plusieursColonnes) avertissements.push('Plusieurs colonnes « Débit » ou « Crédit » : je lis les dernières, à vérifier.');
-  if (sansColonnes) avertissements.push('Je n\'ai pas reconnu les titres des colonnes sur une partie de la balance : ces rangées sont lues à part.');
+  if (sansTitres) avertissements.push('Je n\'ai pas reconnu les titres des colonnes sur une partie de la balance : les comptes de cette partie ne sont pas lus.');
   // la période : écrite en haut de la première page (« du … au … »)
   const periode = lirePeriode(textesHaut.slice(0, 40), []) ?? lirePeriode(pages[0]?.slice(0, 40).map(texteDeRangee) ?? [], []);
   if (periode) {
     if (periode.debut.jour !== 1 || periode.debut.mois !== moisDebutExercice) avertissements.push('La période ne commence pas au début de l\'exercice : le calcul du mois peut être faux.');
     if (periode.fin.jour !== joursDuMois(periode.fin.annee, periode.fin.mois)) avertissements.push('La période ne finit pas en fin de mois : le calcul du mois peut être faux.');
   } else avertissements.push('Je ne trouve pas la période de la balance (« du … au … » ou deux dates en haut de la première page).');
-  return { periode, lus, repli: repli.slice(0, REPLI_MAX), nonLus: [...nonLus, ...repli.slice(REPLI_MAX).map((r) => r.compte)], autres, imprimes, avertissements };
+  // classes 1 à 5 : on n'ajoute que les comptes qui ne sont le début d'aucun autre (un sous-total « 40 » n'est pas compté en plus de « 401000 »)
+  const noms = [...autresParCompte.keys()];
+  const autres = { debit: 0, credit: 0 };
+  for (const [k, v] of autresParCompte) if (!noms.some((o) => o !== k && o.startsWith(k))) { autres.debit += v.debit; autres.credit += v.credit; }
+  const trop = repli.length > REPLI_MAX;   // plus de 40 rangées ambiguës : aucune n'est envoyée, toutes restent « non lues »
+  return { periode, lus, repli: trop ? [] : repli, nonLus: [...new Set([...nonLus, ...(trop ? repli.map((r) => r.compte) : [])])].sort(), autres, imprimes, avertissements };
 }
 
 const euros = (c) => `${(c / 100).toFixed(2).replace('.', ',')} €`;

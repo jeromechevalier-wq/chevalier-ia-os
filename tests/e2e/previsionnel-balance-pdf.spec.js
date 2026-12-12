@@ -56,7 +56,7 @@ test('11.1 par le code : deux balances PDF déposées sont lues (état « lu »)
   await expect(page.locator('.dialogue')).toHaveCount(1);
   const docs = fenetre(page).locator('[data-role="utilises"] .previsionnel-document');
   await expect(docs).toHaveCount(2);
-  for (const nom of ['Balance fevrier.pdf', 'Balance janvier.pdf']) await expect(docs.filter({ hasText: nom })).toContainText('lu');
+  for (const nom of ['Balance fevrier.pdf', 'Balance janvier.pdf']) await expect(docs.filter({ hasText: nom }).locator('[data-role="etat-lecture"]')).toHaveText(/^lu$/);   // l'état de lecture lui-même, pas le nom du fichier
   await expect(docs.filter({ hasText: 'gardé' })).toHaveCount(0);
   await capturer(page, '11.1-documents-lus');
   await fenetre(page).last().locator('.dialogue-pied').getByRole('button', { name: 'Fermer', exact: true }).click();
@@ -74,7 +74,7 @@ test('11.3 total : un total imprimé qui ne tombe pas juste est dit en une phras
   await expect(note).toBeVisible();
   await expect(note).toContainText('Balance janvier.pdf');
   await capturer(page, '11.3-total-different');
-  await expect(fenetre(page).locator('[data-role="utilises"] .previsionnel-document').filter({ hasText: 'Balance janvier.pdf' })).toContainText('lu');
+  await expect(fenetre(page).locator('[data-role="utilises"] .previsionnel-document').filter({ hasText: 'Balance janvier.pdf' }).locator('[data-role="etat-lecture"]')).toHaveText(/^lu$/);
 });
 
 test('11.1 scan : un PDF sans texte est gardé, avec la phrase « Lecture impossible : demande la balance en Excel ou saisis les montants. »', async ({ page }) => {

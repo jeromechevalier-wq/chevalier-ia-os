@@ -21,6 +21,7 @@ export const MOTIFS = Object.freeze({
   compte_inconnu: 'Nouveau compte : choisis sa ligne une fois, il sera rangé tout seul ensuite.',
   ancien_fichier: 'Ce fichier ne contient pas un mois déjà validé : c\'est peut-être une ancienne version.',
   mois_vide: 'Aucun montant dans le fichier pour ce mois.',
+  compte_non_lu: 'Compte non lu dans la balance PDF : saisis le montant.',
 });
 /** PR 9 : les quatre rôles d'une rubrique (liste fermée de la base) et la question posée une fois, au premier fichier. */
 export const ROLES_RUBRIQUES = Object.freeze(['salaires_bruts', 'charges_salaires', 'administratif', 'autre']);
@@ -304,20 +305,41 @@ export async function balancesDuMois(cx, annee, mois, documents = null) {
   return { courant: dernier(mois), precedent: mois > 1 ? dernier(mois - 1) : null };
 }
 
+/**
+ * Le rangement d'une balance sur les lignes, SANS rien écrire. PR 11 : un compte « non lu » (balance PDF) de l'une des deux balances est ajouté au calcul avec un montant nul, pour que la ligne
+ * qui le porte soit repérée : son cumul serait faux (compte absent d'un seul côté), elle n'est donc jamais remplie par la lecture. Rend { calcul, rg, lecteurs, nonLus } ou { motif }.
+ */
+async function rangerLaBalance(cx, annee, mois, b, courant, precedent) {
+  const calcul = calculerMois(await balanceDeDocument(cx, courant), precedent ? await balanceDeDocument(cx, precedent) : null, { mois, moisDebutExercice: 1 });
+  if (calcul.motif) return { motif: 'balance_precedente_absente' };
+  const lecteurs = await lecteursDesBalances(cx, [courant, precedent]);
+  const nonLus = new Set([...lecteurs.values()].flatMap((x) => [...x.nonLus]));
+  const presents = new Set(calcul.montants.map((x) => x.compte));
+  for (const compte of nonLus) if (!presents.has(compte)) calcul.montants.push({ compte, montant: 0, soldeCourant: 0, soldePrecedent: mois === 1 ? null : 0 });
+  const lignes = b.lignes.filter((l) => l.etat === 'active' && !l.calculee).map((l) => ({ id: l.id, ...(l.compte ? { numero: l.compte } : {}) }));
+  const corr = (await lire(cx, 'correspondances', [annee])).filter((c) => c.genre === 'compte').map((c) => ({ compte: c.cle, ligneId: c.ligne_id }));
+  return { calcul, rg: ranger(calcul, lignes, corr), lecteurs, nonLus };
+}
+const ligneNonLue = (l, nonLus) => l.comptes.some((c) => nonLus.has(c.compte));
+/** Les lignes d'un mois qui portent un compte non lu (balance PDF) : leur case dit « compte non lu », elle n'est jamais remplie avec un cumul faux. */
+async function lignesAvecCompteNonLu(cx, annee, mois, b, balances) {
+  if (!balances.courant) return new Set();
+  const r = await rangerLaBalance(cx, annee, mois, b, balances.courant, balances.precedent);
+  return r.motif ? new Set() : new Set(r.rg.lignes.filter((l) => ligneNonLue(l, r.nonLus)).map((l) => l.ligneId));
+}
+
 /** Range les montants d'une balance sur les lignes (valeurs lues, lecteur « code »), pose les questions des comptes sans ligne. Idempotent : une valeur déjà lue et identique n'est pas relue. */
 export async function appliquerBalance(cx, annee, mois, base = null, documents = null) {
   const { courant, precedent } = await balancesDuMois(cx, annee, mois, documents);
   if (!courant) return { motif: 'balance_absente', rangees: 0, sansLigne: [], questions: [], avertissements: [] };
   const b = base ?? await chargerBase(cx, annee);
-  const calcul = calculerMois(await balanceDeDocument(cx, courant), precedent ? await balanceDeDocument(cx, precedent) : null, { mois, moisDebutExercice: 1 });
-  if (calcul.motif) return { motif: 'balance_precedente_absente', rangees: 0, sansLigne: [], questions: [], avertissements: [] };
-  const lignes = b.lignes.filter((l) => l.etat === 'active' && !l.calculee).map((l) => ({ id: l.id, ...(l.compte ? { numero: l.compte } : {}) }));
-  const corr = (await lire(cx, 'correspondances', [annee])).filter((c) => c.genre === 'compte').map((c) => ({ compte: c.cle, ligneId: c.ligne_id }));
-  const rg = ranger(calcul, lignes, corr);
-  const lecteurs = await lecteursDesBalances(cx, [courant, precedent]);
+  const r0 = await rangerLaBalance(cx, annee, mois, b, courant, precedent);
+  if (r0.motif) return { motif: r0.motif, rangees: 0, sansLigne: [], questions: [], avertissements: [] };
+  const { calcul, rg, lecteurs, nonLus } = r0;
   const avertissements = [];
-  let rangees = 0;
+  let rangees = 0, sautees = 0;
   for (const l of rg.lignes) {
+    if (ligneNonLue(l, nonLus)) { sautees += 1; continue; }   // un compte non lu : jamais de valeur lue écrite (le cumul serait faux)
     const dejaLue = b.cases.get(`${l.ligneId}:${mois}`);
     if (dejaLue?.valeurLue === l.montant && dejaLue.valeurLueDocument === courant.id) continue;
     const origine = origineDeLaLecture(lecteurs, l.comptes.map((c) => c.compte));   // « ia » si un compte additionné a été lu par le repli IA d'une balance PDF (PR 11)
@@ -325,10 +347,12 @@ export async function appliquerBalance(cx, annee, mois, base = null, documents =
     avertissements.push(...(r.avertissements ?? []));
     rangees += 1;
   }
+  if (sautees) avertissements.push(`${sautees} ligne(s) ne sont pas remplies : un de leurs comptes n'a pas été lu dans la balance PDF, à saisir à la main.`);
+  const sansLigne = rg.sansLigne.filter((x) => !nonLus.has(x.compte)), questionsCompte = rg.questions.filter((q) => !nonLus.has(q.compte));
   const ouvertes = new Set((await lire(cx, 'questions')).filter((q) => q.etat === 'ouverte').map((q) => q.objet));
-  for (const x of rg.sansLigne) if (!ouvertes.has(`cpt:${x.compte}`)) { ouvertes.add(`cpt:${x.compte}`); await appeler(cx, 'f_poser_question', ['compte_inconnu', `cpt:${x.compte}`, MOTIFS.compte_inconnu, null, null]); }
-  for (const q of rg.questions) if (!ouvertes.has(`cpt:${q.compte}`)) { ouvertes.add(`cpt:${q.compte}`); await appeler(cx, 'f_poser_question', ['compte_inconnu', `cpt:${q.compte}`, propre(q.texte, 500, MOTIFS.compte_inconnu), null, null]); }
-  return { motif: null, rangees, sansLigne: rg.sansLigne, questions: rg.questions, avertissements: [...new Set([...avertissements, ...calcul.avertissements])] };
+  for (const x of sansLigne) if (!ouvertes.has(`cpt:${x.compte}`)) { ouvertes.add(`cpt:${x.compte}`); await appeler(cx, 'f_poser_question', ['compte_inconnu', `cpt:${x.compte}`, MOTIFS.compte_inconnu, null, null]); }
+  for (const q of questionsCompte) if (!ouvertes.has(`cpt:${q.compte}`)) { ouvertes.add(`cpt:${q.compte}`); await appeler(cx, 'f_poser_question', ['compte_inconnu', `cpt:${q.compte}`, propre(q.texte, 500, MOTIFS.compte_inconnu), null, null]); }
+  return { motif: null, rangees, sansLigne, questions: questionsCompte, avertissements: [...new Set([...avertissements, ...calcul.avertissements])] };
 }
 
 /**
@@ -339,7 +363,8 @@ async function lecteursDesBalances(cx, documents) {
   const ids = documents.filter((d) => d && !estExcel(d)).map((d) => d.id);
   if (!ids.length) return new Map();
   const rows = await lire(cx, 'documents_lecteurs', [ids]);   // un PDF n'a de soldes que s'il a été lu, donc seulement quand la migration 086 est installée
-  return new Map(rows.filter((r) => Array.isArray(r.comptes_lus_par_ia) && r.comptes_lus_par_ia.length).map((r) => [r.id, { comptes: new Set(r.comptes_lus_par_ia), modele: r.modele_lecture ?? null }]));
+  const liste = (v) => (Array.isArray(v) ? v : []);
+  return new Map(rows.map((r) => [r.id, { comptes: new Set(liste(r.comptes_lus_par_ia)), nonLus: new Set(liste(r.comptes_non_lus)), modele: r.modele_lecture ?? null }]).filter(([, x]) => x.comptes.size || x.nonLus.size));
 }
 /** La valeur lue d'une ligne vient de l'IA si un des comptes additionnés a été lu par elle (dans l'une des deux balances) ; sinon du code. */
 function origineDeLaLecture(lecteurs, comptes) {
@@ -409,7 +434,7 @@ export async function deposerDocument(cx, env, { genre, nom, octets, annee, mois
   let balance = null;
   if (genre === 'balance' && type === 'xlsx') balance = lireBalance(octets, { nom: nomDeFichier(nom) });   // illisible : ErreurPrevisionnel (rien n'est rangé)
   // PR 11 : une balance PDF est lue PAR LE CODE d'abord (aucun appel IA ici). Illisible (scan, colonnes introuvables) : le document est gardé, rien n'est envoyé, la saisie reste possible.
-  const pdf = genre === 'balance' && type === 'pdf' ? await lireParLeCode(octets) : null;
+  const pdf = genre === 'balance' && type === 'pdf' ? (env.pdfPrelu ?? await lireParLeCode(octets)) : null;
   await verrouiller(cx, annee);
   if (!(await lire(cx, 'fichiers_annee', [annee])).length) throw refus(409, 'fichier_necessaire');
   // Migration 086 pas installée : un PDF reste « gardé » comme avant (le code n'a nulle part où noter l'origine de la lecture).
@@ -440,8 +465,13 @@ export async function deposerDocument(cx, env, { genre, nom, octets, annee, mois
       return { ecrit: true, document_id: d.document_id, etat, ...rangeePour, lecture: r.motif ? 'sans_calcul' : 'lue', cases_remplies: r.rangees, ...(r.motif ? { motif: MOTIFS[r.motif] } : {}), comptes_sans_ligne: r.sansLigne.length + r.questions.length, avertissements: [...new Set(avertissements)] };
     }
   }
-  if (pdf && !pdfLu && pdf.statut !== 'ok') return { ecrit: true, document_id: d.document_id, etat, ...rangeePour, lecture: 'illisible', motif: pdf.message, avertissements: [...new Set(avertissements)] };
+  if (pdf && !pdfLu && pdf.statut !== 'ok') return { ecrit: true, document_id: d.document_id, etat, ...rangeePour, lecture: 'illisible', motif: pdf.message, ...(pdf.nonLus?.length ? { comptes_non_lus: pdf.nonLus.slice(0, 50) } : {}), avertissements: [...new Set(avertissements)] };
   // Le même fichier déjà déposé : rien n'est relu ni renvoyé à l'IA, ses soldes sont déjà rangés.
+  // Le MÊME fichier déjà actif (après une panne de l'IA, par exemple) : si des comptes n'avaient pas été lus, la lecture automatique est refaite pour eux ; sinon rien à relire (le dire).
+  if (pdfLu && !ailleurs && etat === 'ecarte_doublon' && avertissements.includes('doublon_ecarte')) {
+    const actif = (await lire(cx, 'documents_annee', [annee])).find((x) => x.empreinte === empreinte && x.etat === 'actif' && x.id !== d.document_id);
+    if (actif) return relireBalancePdf(cx, env, { pdfLu, actif, documentId: d.document_id, etat, rangeePour, avertissements });
+  }
   if (pdfLu && !ailleurs && etat !== 'autre_mois' && !avertissements.includes('doublon_ecarte')) return deposerBalancePdf(cx, env, { pdfLu, documentId: d.document_id, etat, annee, moisRange, rangeePour, avertissements });
   return { ecrit: true, document_id: d.document_id, etat, ...rangeePour, lecture: 'gardee', avertissements: [...new Set(avertissements)] };
 }
@@ -457,11 +487,34 @@ async function deposerBalancePdf(cx, env, { pdfLu, documentId, etat, annee, mois
   const sortie = { ecrit: true, document_id: documentId, etat, ...rangeePour, lecteur: lu.lecteur, total: lu.controle, comptes_non_lus: lu.nonLus.slice(0, 50), ...(lu.motifIA ? { motif_ia: lu.motifIA } : {}) };
   if (!lu.comptes.length) return { ...sortie, lecture: 'illisible', motif: MESSAGE_PDF_ILLISIBLE, avertissements: [...new Set(avertissements)] };
   for (const c of lu.comptes) await appeler(cx, 'f_ajouter_solde', [documentId, c.compte, euros(c.debit), euros(c.credit)]);
-  if (lu.comptesIA.length) await cx.interroger(SQL.document_noter_lecture, [documentId, lu.comptesIA, lu.modele ?? null]);
+  if (lu.comptesIA.length || lu.nonLus.length) await cx.interroger(SQL.document_noter_lecture, [documentId, lu.comptesIA.length ? lu.comptesIA : null, lu.modele ?? null, lu.nonLus.length ? lu.nonLus : null]);   // l'origine et les comptes NON LUS restent en base : leurs lignes ne seront jamais remplies
   if (etat !== 'actif') return { ...sortie, lecture: 'gardee', avertissements: [...new Set(avertissements)] };
   const r = await appliquerBalanceEtSuivant(cx, annee, moisRange);
   avertissements.push(...r.avertissements);
   return { ...sortie, lecture: r.motif ? 'sans_calcul' : 'lue', cases_remplies: r.rangees, ...(r.motif ? { motif: MOTIFS[r.motif] } : {}), comptes_sans_ligne: r.sansLigne.length + r.questions.length, avertissements: [...new Set(avertissements)] };
+}
+
+/**
+ * Le même fichier est déposé une seconde fois alors que sa lecture avait laissé des comptes « non lus » (panne ou refus de l'IA) : la lecture automatique est refaite POUR CES COMPTES seulement,
+ * sur le document déjà actif (aucun solde déjà écrit n'est touché). Sans compte non lu, il n'y a rien à relire : « retire le document puis redépose-le ».
+ */
+async function relireBalancePdf(cx, env, { pdfLu, actif, documentId, etat, rangeePour, avertissements }) {
+  const sortie = { ecrit: true, document_id: documentId, etat, ...rangeePour };
+  const lec = (await lecteursDesBalances(cx, [actif])).get(actif.id);
+  if (!lec?.nonLus.size) return { ...sortie, lecture: 'gardee', avertissements: [...new Set([...avertissements, 'relire_inutile'])] };
+  const ctx = env.iaBalance ?? creerContexteBalance({ espace: env.config.espace });
+  const lu = await terminer(pdfLu, ctx, actif.id, true);
+  const dejaEcrits = new Set((await lire(cx, 'soldes', [actif.id])).map((r) => r.compte));
+  const nouveaux = lu.comptes.filter((c) => !dejaEcrits.has(c.compte) && lec.nonLus.has(c.compte));
+  for (const c of nouveaux) await appeler(cx, 'f_ajouter_solde', [actif.id, c.compte, euros(c.debit), euros(c.credit)]);
+  const par_ia = [...new Set([...lec.comptes, ...nouveaux.map((c) => c.compte).filter((c) => lu.comptesIA.includes(c))])];
+  const restent = [...lec.nonLus].filter((c) => !nouveaux.some((n) => n.compte === c));
+  if (nouveaux.length) await cx.interroger(SQL.document_noter_lecture, [actif.id, par_ia.length ? par_ia : null, lu.modele ?? lec.modele ?? null, restent.length ? restent : null]);
+  const base = { ...sortie, lecture: 'gardee', relu: true, comptes_non_lus: restent.slice(0, 50), ...(lu.motifIA ? { motif_ia: lu.motifIA } : {}), avertissements: [...new Set([...avertissements, ...lu.avertissements])] };
+  if (!nouveaux.length) return base;
+  const { annee, mois } = anneeMois(actif);
+  const r = await appliquerBalanceEtSuivant(cx, annee, mois);
+  return { ...base, cases_remplies: r.rangees, avertissements: [...new Set([...base.avertissements, ...r.avertissements])] };
 }
 
 /** « Garder celui-ci » : ce document devient le document utilisé, l'autre (ou les autres) du même mois est gardé de côté (retiré, jamais détruit). Sa balance, s'il y en a une, est relue pour que ses valeurs suivent. */
@@ -486,8 +539,9 @@ export async function choisirDoublon(cx, env, documentId, confirme) {
 }
 
 // ------------------------------------------------------------------ lire l'état d'un mois
-export function motifDeCase({ ligne, c, balances, mois, questionOuverte, comptesQuestion }) {
+export function motifDeCase({ ligne, c, balances, mois, questionOuverte, comptesQuestion, nonLu = false }) {
   if (questionOuverte) return MOTIFS.ligne_douteuse;
+  if (nonLu) return MOTIFS.compte_non_lu;
   if (ligne?.compte) {
     if (comptesQuestion?.has(ligne.compte)) return MOTIFS.compte_inconnu;
     if (!balances.courant) return MOTIFS.balance_absente;
@@ -554,6 +608,7 @@ export async function lireEtat(cx, env, { annee, mois }) {
   const recalcule = rempli.octets === etat.octets ? etat.classeur : lireClasseur(rempli.octets);
   const duRecalcule = new Map(recalcule.lignes.map((l) => [l.ligne, l]));
   const balances = await balancesDuMois(cx, an, m, documents);
+  const nonLues = await lignesAvecCompteNonLu(cx, an, m, etat.base, balances);
   const comptesQuestion = new Set(questions.filter((q) => q.etat === 'ouverte' && q.objet.startsWith('cpt:')).map((q) => q.objet.slice(4)));
   const ligneDuRang = etat.parRang;
   const affiches = moisAffiches(m);
@@ -569,7 +624,7 @@ export async function lireEtat(cx, env, { annee, mois }) {
     if (c) { valeur = c.montant ?? null; origine = valeur === null ? 'vide' : c.origine; } else { valeur = f.valeurs[mm] ?? null; origine = valeur === null ? 'vide' : 'fichier'; }
     const caseDuMois = { valeur, origine, valeur_lue: c?.valeurLue ?? null, valeur_lue_genre: genreDeDocument.get(c?.valeurLueDocument) ?? null, document_id: c?.valeurLueDocument ?? null, document_precedent_id: c?.valeurLueDocumentPrecedent ?? null, nb_changements: c?.nbChangements ?? 0, question_ouverte: questionOuverte };
     if (valeur === null) {
-      const motif = mm === m ? motifDeCase({ ligne: b ?? f, c, balances, mois: m, questionOuverte, comptesQuestion }) : (questionOuverte ? MOTIFS.ligne_douteuse : MOTIFS.mois_vide);
+      const motif = mm === m ? motifDeCase({ ligne: b ?? f, c, balances, mois: m, questionOuverte, comptesQuestion, nonLu: b ? nonLues.has(b.id) : false }) : (questionOuverte ? MOTIFS.ligne_douteuse : MOTIFS.mois_vide);
       caseDuMois.manque = { motif, code: codeDe(motif) };
     }
     return caseDuMois;

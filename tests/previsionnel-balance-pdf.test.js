@@ -3,7 +3,7 @@
 import { test, describe, before, after } from 'node:test';
 import assert from 'node:assert/strict';
 import { balancePdf, comptesDeLaBalance, pdfPositions, COLONNES_X, montantTexte } from './_previsionnel-balance-pdf.js';
-import { lireBalanceDePdf, lireParLeCode, creerContexteBalance, nomSecretPrevisionnel, MODELE_BALANCE, MESSAGE_PDF_ILLISIBLE, MESSAGE_TROP_LONGUE } from '../functions/src/base/previsionnel-balance-pdf.js';
+import { lireBalanceDePdf, lireParLeCode, creerContexteBalance, nomSecretPrevisionnel, MODELE_BALANCE, DELAI_IA_MS, MESSAGE_PDF_ILLISIBLE, MESSAGE_TROP_LONGUE } from '../functions/src/base/previsionnel-balance-pdf.js';
 import { gardeRangee, gardeMessage } from '../functions/src/previsionnel/garde-balance.js';
 import { lireBalancePdf, finaliserBalancePdf, MESSAGE_SCAN } from '../functions/src/previsionnel/balance-pdf.js';
 import { TAUX_DOLLAR_EN_EURO } from '../functions/src/base/lecture-factures/conversion.js';
@@ -126,6 +126,11 @@ describe('11.2 filtre : l\'IA ne reçoit que des numéros de comptes 6 et 7 et d
     'un IBAN': 'FR76 3000 6000 0112 3456 7890 189',
     'une date de naissance complète': 'ne le 12/03/1985',
     'une date écrite en lettres': 'ne le 12 mars 1985',
+    'une date en chiffres séparés par des espaces': 'ne le 12 03 1985',
+    'un numéro de 13 chiffres collés': 'ref 1234567890123',
+    'un IBAN d\'un autre pays': 'SE45 5000 0000 0583 9825 7466',
+    'un IBAN écrit avec des espaces insécables': 'FR76\u00a03000\u00a06000\u00a00112\u00a03456\u00a07890\u00a0189',
+    'un numéro de sécurité sociale écrit avec des espaces fines insécables': '2\u202f85\u202f03\u202f04\u202f123\u202f456\u202f78',
   };
   for (const [nom, texte] of Object.entries(PIEGES)) {
     test(`11.2 filtre : ${nom} dans le libellé du compte du repli : rien ne part`, async () => {
@@ -222,18 +227,38 @@ describe('11.4 coût : chaque appel à une IA est noté pour une ligne couts_ia'
     assert.equal(a.taux_usd_eur, TAUX_DOLLAR_EN_EURO);
     assert.equal(a.id, 'gen-essai-1');
   });
-  test('11.4 coût : un appel refusé ou en panne ne fabrique pas de ligne de coût ; aucun appel, aucune ligne', async () => {
+  test('11.4 coût : un appel refusé ou en panne est noté aussi (étape « lecture-balance-echec », coût et jetons vides) ; aucun appel, aucune ligne', async () => {
     const ctx = creerContexteBalance({ lireSecret: async () => 'k', creerClient: () => ({ completer: async () => { throw new Error('délai'); } }), espace: 'espace-essai' });
     await lireBalanceDePdf(balancePdf({ ambigus: ['610010'] }).octets, ctx, { piece: 'd', iaPermise: true });
-    assert.equal(ctx.appels.length, 0);
+    assert.equal(ctx.appels.length, 1);
+    const [a] = ctx.appels;
+    assert.equal(a.etape, 'lecture-balance-echec');
+    assert.equal(a.piece, 'd');
+    assert.equal(a.cout_eur, null);
+    assert.equal(a.jetons_entree, null);
+    assert.equal(a.jetons_sortie, null);
+    assert.match(a.id, /^previsionnel\//);
     const sans = sansIA();
     await lireBalanceDePdf(balancePdf().octets, sans, { piece: 'd', iaPermise: true });
     assert.equal(sans.appels.length, 0);
   });
   test('11.4 coût : le nom du secret est celui du module, par espace (majuscules, sans tiret)', () => {
     assert.equal(nomSecretPrevisionnel('espaceessai'), 'ESPACEESSAI_OPENROUTER_PREVISIONNEL');
-    assert.equal(nomSecretPrevisionnel('mca-etancheite'), 'MCAETANCHEITE_OPENROUTER_PREVISIONNEL');
-    assert.equal(typeof MODELE_BALANCE, 'string');
+    assert.equal(nomSecretPrevisionnel('espace-essai'), 'ESPACEESSAI_OPENROUTER_PREVISIONNEL');
+  });
+  test('11.4 coût : sans modèle précisé, l\'appel part avec le modèle du module (celui que Jérôme doit valider)', async () => {
+    const recus = [];
+    const ctx = creerContexteBalance({ lireSecret: async () => 'k', creerClient: () => ({ completer: async (a) => { recus.push(a.modele); return { texte: '{"rangees":[]}', jetons_entree: 1, jetons_sortie: 1, cout_dollars: 0, tronquee: false, id: 'g', modele: a.modele }; } }), espace: 'espace-essai' });
+    assert.equal(ctx.modele, MODELE_BALANCE);
+    await lireBalanceDePdf(balancePdf({ ambigus: ['610010'] }).octets, ctx, { piece: 'd', iaPermise: true });
+    assert.deepEqual(recus, [MODELE_BALANCE]);
+  });
+  test('11.4 coût : un seul essai, de 8 secondes au plus (la base coupe une requête à 10 secondes)', async () => {
+    const delais = [];
+    const ctx = creerContexteBalance({ lireSecret: async () => 'k', creerClient: () => ({ completer: async (a) => { delais.push(a.delaiMs); throw new Error('délai'); } }), espace: 'espace-essai' });
+    await lireBalanceDePdf(balancePdf({ ambigus: ['610010'] }).octets, ctx, { piece: 'd', iaPermise: true });
+    assert.deepEqual(delais, [DELAI_IA_MS]);
+    assert.ok(DELAI_IA_MS <= 8_000);
   });
 });
 
@@ -272,3 +297,114 @@ describe('Cas limites : scan, PDF abîmé, colonnes introuvables, trop de pages'
     assert.ok(r.avertissements.some((a) => a.includes('plusieurs fois')));
   });
 });
+
+// ---------------------------------------------------------------------------------------------------------------- relecture Fable de la PR 1110
+const C = COLONNES_X;
+const rang = (...cellules) => cellules;
+const pdfDe = (rangees) => pdfPositions([rangees]);
+const TITRES_NORMAUX = rang([C.compte, 'Compte'], [C.libelle, 'Libellé'], [C.debit, 'Débit'], [C.credit, 'Crédit']);
+const entete1 = [rang([C.compte, 'Balance'], [C.libelle, 'du 01/01/2026 au 31/10/2026'])];
+
+describe('B2 : le repli IA ne sert que pour des colonnes reconnues mais ambiguës', () => {
+  test('B2 : la mise en page du dessin B4 (titres sur deux lignes, colonne « Sld 31/10/2026 ») : aucun repli, rien n\'est envoyé, les comptes non lus sont nommés', async () => {
+    const octets = pdfDe([
+      ...entete1,
+      rang([C.debit, 'Débiteur'], [C.credit, 'Créditeur']),
+      rang([C.compte, 'N° Compte'], [C.libelle, 'Intitulé'], [C.debit, 'Sld 31/10/2026'], [C.credit + 60, 'Sld 31/12/2025']),
+      rang([C.compte, '601000'], [C.libelle, 'Achats de matières premières'], [C.debit + 5, '310 000,00'], [C.credit + 60, '350 000,00']),
+      rang([C.compte, '611000'], [C.libelle, 'Sous-traitance générale'], [C.debit + 5, '92 000,00'], [C.credit + 60, '101 000,00']),
+      rang([C.compte, '701000'], [C.libelle, 'Ventes'], [C.credit, '900 000,00']),
+    ]);
+    const faux = fauxClient(reponseVide);
+    const r = await lireParLeCode(octets);
+    assert.equal(r.statut, 'illisible');
+    assert.equal(r.motif, 'colonnes');
+    assert.deepEqual(r.nonLus, ['601000', '611000', '701000'], 'les comptes que le code n\'a pas pu lire sont nommés');
+    const complet = await lireBalanceDePdf(octets, contexteAvec(faux), { piece: 'd', iaPermise: true });
+    assert.equal(complet.statut, 'illisible');
+    assert.equal(faux.recus.length, 0, 'aucun repli : le faux client n\'est jamais appelé');
+  });
+
+  test('B2 : un morceau numérique en fin de libellé (« Loyer 2026 ») n\'est jamais pris pour un montant', async () => {
+    const octets = pdfDe([...entete1, TITRES_NORMAUX,
+      rang([C.compte, '613200'], [C.libelle, 'Loyer'], [C.libelle + 90, '2026'], [C.debit, '1 000,00']),
+      rang([C.compte, '706000'], [C.libelle, 'Prestations'], [C.libelle + 100, '12'], [C.credit, '500,00'])]);
+    const faux = fauxClient(reponseVide);
+    const r = await lireBalanceDePdf(octets, contexteAvec(faux), { piece: 'd', iaPermise: true });
+    assert.deepEqual(r.comptes.map((c) => [c.compte, c.debit, c.credit]), [['613200', 100000, 0], ['706000', 0, 50000]]);
+    assert.equal(faux.recus.length, 0);
+    assert.deepEqual(r.nonLus, []);
+  });
+
+  test('B2 : au-delà de 40 rangées ambiguës, aucune n\'est envoyée : toutes restent non lues, sans appel', async () => {
+    const lignes = Array.from({ length: 41 }, (_, n) => [`6${String(10000 + n * 10)}`.slice(0, 6), `Charge ${n}`, (100 + n) * 100, 0]);
+    const ambigus = lignes.map((l) => l[0]);
+    const faux = fauxClient(reponseDe41);
+    const r = await lireBalanceDePdf(balancePdf({ lignes, tiers: [], pagesNb: 2, ambigus }).octets, contexteAvec(faux), { piece: 'd', iaPermise: true });
+    assert.equal(faux.recus.length, 0);
+    assert.deepEqual(r.nonLus.sort(), [...ambigus].sort());
+    assert.equal(r.comptes.length, 0);
+    const quarante = lignes.slice(0, 40).map((l) => l[0]);
+    const fauxOk = fauxClient(reponseDe41);
+    const ok = await lireBalanceDePdf(balancePdf({ lignes: lignes.slice(0, 40), tiers: [], pagesNb: 2, ambigus: quarante }).octets, contexteAvec(fauxOk), { piece: 'd', iaPermise: true });
+    assert.equal(fauxOk.recus.length, 1, '40 rangées : un appel');
+    assert.equal(ok.comptes.length, 40);
+  });
+
+  test('B2 : un même compte lu deux fois en repli n\'est envoyé qu\'une fois', async () => {
+    const octets = pdfDe([...entete1, TITRES_NORMAUX,
+      rang([C.compte, '601000'], [C.libelle, 'Achats'], [C.milieu, '100,00']),
+      rang([C.compte, '601000'], [C.libelle, 'Achats (report)'], [C.milieu, '300,00']),
+      rang([C.compte, '701000'], [C.libelle, 'Ventes'], [C.credit, '900,00'])]);
+    const faux = fauxClient((m) => ({ rangees: m.rangees.map((r) => ({ compte: r.compte, debit: r.nombres[0], credit: null })) }));
+    const r = await lireBalanceDePdf(octets, contexteAvec(faux), { piece: 'd', iaPermise: true });
+    const envoye = JSON.parse(faux.recus[0].messages.at(-1).content);
+    assert.deepEqual(envoye.rangees, [{ compte: '601000', nombres: [300] }]);
+    assert.deepEqual(r.comptes.find((c) => c.compte === '601000'), { compte: '601000', classe: 6, debit: 30000, credit: 0, solde: 30000 });
+  });
+
+  test('B2 : la valeur rendue par l\'IA doit être EXACTEMENT un des nombres envoyés (pas un arrondi)', async () => {
+    const octets = pdfDe([...entete1, TITRES_NORMAUX, rang([C.compte, '601000'], [C.libelle, 'Achats'], [C.milieu, '100,00']), rang([C.compte, '701000'], [C.libelle, 'Ventes'], [C.credit, '900,00'])]);
+    const faux = fauxClient(() => ({ rangees: [{ compte: '601000', debit: 100.004, credit: null }] }));
+    const r = await lireBalanceDePdf(octets, contexteAvec(faux), { piece: 'd', iaPermise: true });
+    assert.deepEqual(r.nonLus, ['601000']);
+  });
+});
+
+describe('Détails de lecture par le code', () => {
+  test('une rangée qui commence par un montant (« 650 000,00 ») n\'est pas le compte 650', () => {
+    const lecture = lireBalancePdf([[
+      [{ x: C.compte, w: 30, t: 'Compte' }, { x: C.debit, w: 20, t: 'Débit' }, { x: C.credit, w: 20, t: 'Crédit' }],
+      [{ x: C.compte, w: 40, t: '650 000,00' }, { x: C.debit, w: 30, t: '1 000,00' }],
+      [{ x: C.compte, w: 30, t: '601000' }, { x: C.debit, w: 30, t: '200,00' }]]]);
+    assert.deepEqual([...lecture.lus.keys()], ['601000']);
+  });
+  test('un signe moins écrit derrière le nombre (« 234,56- ») est un nombre négatif', () => {
+    const lecture = lireBalancePdf([[
+      [{ x: C.compte, w: 30, t: 'Compte' }, { x: C.debit, w: 20, t: 'Débit' }, { x: C.credit, w: 20, t: 'Crédit' }],
+      [{ x: C.compte, w: 30, t: '601000' }, { x: C.debit, w: 30, t: '234,56-' }]]]);
+    assert.deepEqual(lecture.lus.get('601000'), { compte: '601000', debit: -23456, credit: 0 });
+  });
+  test('le total imprimé : « Total général » seulement ; « Totalisation » ou un total à libellé chiffré ne sont pas LE total', () => {
+    const base = [[{ x: C.compte, w: 30, t: 'Compte' }, { x: C.debit, w: 20, t: 'Débit' }, { x: C.credit, w: 20, t: 'Crédit' }], [{ x: C.compte, w: 30, t: '601000' }, { x: C.debit, w: 30, t: '200,00' }]];
+    const avec = (t) => lireBalancePdf([[...base, [{ x: C.compte, w: 40, t }, { x: C.debit, w: 30, t: '999,00' }, { x: C.credit, w: 30, t: '999,00' }]]]).imprimes;
+    assert.deepEqual(avec('Total général').general, { debit: 99900, credit: 99900 });
+    assert.deepEqual(avec('TOTAUX').general, { debit: 99900, credit: 99900 });
+    assert.equal(avec('Totalisation').general, null);
+    assert.equal(avec('Total 2026 reporté').general, null, 'un libellé qui porte un chiffre n\'est pas LE total');
+    assert.deepEqual(avec('Total classe 6').classes.get(6), { debit: 99900, credit: 99900 });
+  });
+  test('les sous-totaux des classes 1 à 5 ne sont pas comptés deux fois dans le total général', async () => {
+    const octets = pdfDe([...entete1, TITRES_NORMAUX,
+      rang([C.compte, '40'], [C.libelle, 'Fournisseurs (sous-total)'], [C.debit, '500,00'], [C.credit, '800,00']),
+      rang([C.compte, '401000'], [C.libelle, 'Fournisseur 1'], [C.debit, '500,00'], [C.credit, '800,00']),
+      rang([C.compte, '601000'], [C.libelle, 'Achats'], [C.debit, '1 000,00']),
+      rang([C.compte, '701000'], [C.libelle, 'Ventes'], [C.credit, '700,00']),
+      rang([C.compte, 'TOTAL GENERAL'], [C.debit, '1 500,00'], [C.credit, '1 500,00'])]);
+    const r = await lireBalanceDePdf(octets, sansIA(), { piece: 'd' });
+    assert.equal(r.controle.statut, 'egal', r.controle.texte);
+  });
+});
+
+const reponseVide = () => ({ rangees: [] });
+const reponseDe41 = (m) => ({ rangees: m.rangees.map((r) => ({ compte: r.compte, debit: r.nombres[0], credit: null })) });

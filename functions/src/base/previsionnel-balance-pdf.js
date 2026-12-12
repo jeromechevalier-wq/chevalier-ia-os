@@ -4,7 +4,8 @@
 //  - l'IA seulement en REPLI, pour les rangées dont le code ne sait pas quelle colonne est le débit ou le crédit. Elle reçoit UN message fait de numéros de comptes de classes 6 et 7 et de leurs
 //    nombres : jamais le PDF, une page, un libellé, ni une rangée d'un autre compte (clients, fournisseurs, salariés, banque : jamais gardées, jamais envoyées). Au moindre doute (garde,
 //    previsionnel/garde-balance.js), RIEN ne part ;
-//  - UN seul essai de 20 secondes au plus (la base coupe une transaction inactive à 60 secondes), et seulement si le document sera utilisé (décidé par l'appelant) ;
+//  - UN seul essai de 8 secondes au plus (la base coupe une requête à 10 secondes, porte-base.js DELAI_REQUETE_MS), et seulement si le document sera utilisé (décidé par l'appelant) ;
+//  - 40 rangées ambiguës au plus (REPLI_MAX) : au-delà, aucune n'est envoyée, les comptes restent « non lus » ;
 //  - la clé OpenRouter est celle du module, lue à l'exécution (`<ESPACE>_OPENROUTER_PREVISIONNEL`), jamais gardée ni journalisée ; `provider.data_collection: 'deny'` est posé par le client commun ;
 //  - chaque appel qui a répondu est noté pour une ligne `couts_ia` (workflow « previsionnel », pièce jointe = identifiant du document) : `ecrireCouts` l'écrit après la transaction du geste,
 //    sous le rôle `robot_lecture` (le seul à pouvoir écrire cette table), avec le coût converti en euros au taux fixe de la maison ;
@@ -22,9 +23,9 @@ import { SQL } from './previsionnel-sql.js';
 export const MODELE_BALANCE = 'deepseek/deepseek-v4.1-flash';
 export const MESSAGE_TROP_LONGUE = 'Lecture impossible : cette balance a trop de pages. Demande-la en Excel ou saisis les montants.';
 export const MESSAGE_PDF_ILLISIBLE = 'Lecture impossible : demande la balance en Excel ou saisis les montants.';
-/** UN seul essai de 20 secondes au plus. */
+/** UN seul essai de 8 secondes au plus (la base coupe une requête à 10 secondes : la transaction reste ouverte pendant l'appel). */
 export const ESSAIS_IA = 1;
-const DELAI_IA_MS = 20_000;
+export const DELAI_IA_MS = 8_000;
 
 export const CONSIGNE = [
   'Tu reçois des rangées d\'une balance comptable : un numéro de compte et les nombres de la rangée, dans l\'ordre de lecture.',
@@ -89,7 +90,6 @@ export async function extrairePages(octets) {
 }
 
 const enEuros = (centimes) => Number((centimes / 100).toFixed(2));
-const enCentimes = (euros) => Math.round(euros * 100);
 
 /**
  * La lecture PAR LE CODE d'un PDF : { statut: 'illisible', motif, message } ou { statut: 'ok', lecture, pages }. Aucun appel à une IA. `lecture.repli` : les rangées que le code ne sait pas ranger.
@@ -97,9 +97,10 @@ const enCentimes = (euros) => Math.round(euros * 100);
 export async function lireParLeCode(octets) {
   const e = await extrairePages(octets);
   if (e.illisible) return { statut: 'illisible', motif: e.illisible, message: e.illisible === 'trop_longue' ? MESSAGE_TROP_LONGUE : MESSAGE_PDF_ILLISIBLE };
-  const lecture = lireBalancePdf(e.pages);
+  let lecture;
+  try { lecture = lireBalancePdf(e.pages); } catch { return { statut: 'illisible', motif: 'pdf_illisible', message: MESSAGE_PDF_ILLISIBLE }; }
   if (lecture.scan) return { statut: 'illisible', motif: 'scan', message: MESSAGE_SCAN };
-  if (lecture.colonnesIntrouvables) return { statut: 'illisible', motif: 'colonnes', message: MESSAGE_COLONNES };
+  if (lecture.colonnesIntrouvables) return { statut: 'illisible', motif: 'colonnes', message: MESSAGE_COLONNES, nonLus: lecture.nonLus ?? [] };   // aucun repli : rien n'est envoyé à une IA quand les titres de colonnes ne se reconnaissent pas
   return { statut: 'ok', lecture, pages: e.pages };
 }
 
@@ -107,12 +108,14 @@ export async function lireParLeCode(octets) {
 async function appelerIA(ctx, client, messages, piece) {
   for (let essai = 1; essai <= ESSAIS_IA; essai += 1) {
     try {
-      const rep = await client.completer({ modele: ctx.modele, messages, extra: { max_tokens: 4000, reasoning: { effort: 'none' } }, delaiMs: DELAI_IA_MS });
+      const rep = await client.completer({ modele: ctx.modele, messages, extra: { max_tokens: 2000, reasoning: { effort: 'none' } }, delaiMs: DELAI_IA_MS });
       const cout = typeof rep.cout_dollars === 'number' ? dollarsEnEuros(rep.cout_dollars) : null;
       ctx.appels.push({ piece, etape: 'lecture-balance', modele: rep.modele ?? ctx.modele, jetons_entree: rep.jetons_entree ?? null, jetons_sortie: rep.jetons_sortie ?? null,
         cout_eur: cout, taux_usd_eur: cout === null ? null : TAUX_DOLLAR_EN_EURO, date_taux: cout === null ? null : TAUX_DOLLAR_EN_EURO_DATE, id: rep.id ?? `previsionnel/${randomUUID()}` });
       return { reponse: rep };
     } catch (e) {
+      // un appel qui échoue est noté aussi (coût et jetons inconnus : null), pour que les essais ratés se voient dans les statistiques
+      ctx.appels.push({ piece, etape: 'lecture-balance-echec', modele: ctx.modele, jetons_entree: null, jetons_sortie: null, cout_eur: null, taux_usd_eur: null, date_taux: null, id: `previsionnel/${randomUUID()}` });
       if (STATUTS_REFUS.includes(e?.statut) || e?.statut === 429) return { refus: e.statut };
     }
   }
@@ -135,7 +138,9 @@ export async function completerParIA(lecture, pages, ctx, piece) {
     const [p, i] = r.pos;
     if (!gardeRangee({ texte: r.texte, avant: i > 0 ? texte(p, i - 1) : '', apres: texte(p, i + 1) }).ok) return { reponses: [], motif: 'garde' };
   }
-  const message = { colonnes: [...COLONNES], rangees: lecture.repli.map((r) => ({ compte: r.compte, nombres: r.nombres.map(enEuros) })) };
+  // un compte n'est envoyé qu'une fois (saut de page, report : la dernière rangée, comme pour la lecture par le code)
+  const parCompte = new Map(lecture.repli.map((r) => [r.compte, r]));
+  const message = { colonnes: [...COLONNES], rangees: [...parCompte.values()].map((r) => ({ compte: r.compte, nombres: r.nombres.map(enEuros) })) };
   // Garde 2 : le message construit, valeur par valeur.
   if (!gardeMessage(message).ok) return { reponses: [], motif: 'garde' };
   const r = await appelerIA(ctx, client, [{ role: 'system', content: CONSIGNE }, { role: 'user', content: JSON.stringify(message) }], piece);
@@ -144,7 +149,7 @@ export async function completerParIA(lecture, pages, ctx, piece) {
   const objet = r.reponse.tronquee ? null : jsonDeReponse(r.reponse.texte);
   if (!objet || !Array.isArray(objet.rangees)) return { reponses: [], motif: 'reponse_mal_formee' };
   // La réponse est contrôlée rangée par rangée : un compte envoyé (une seule fois), chaque valeur est l'un des nombres envoyés pour lui (ou null). Une rangée douteuse reste « non lue ».
-  const envoyes = new Map(lecture.repli.map((x) => [x.compte, x.nombres]));
+  const envoyes = new Map([...parCompte.values()].map((x) => [x.compte, x.nombres]));
   const vus = new Set(), reponses = [];
   for (const x of objet.rangees) {
     if (x === null || typeof x !== 'object' || typeof x.compte !== 'string' || !envoyes.has(x.compte) || vus.has(x.compte)) continue;
@@ -153,9 +158,9 @@ export async function completerParIA(lecture, pages, ctx, piece) {
     const prendre = (v) => {
       if (v === null || v === undefined) return 0;
       if (typeof v !== 'number') return null;
-      const c = enCentimes(v);
-      const i = nombres.indexOf(c);
+      const i = nombres.findIndex((n) => enEuros(n) === v);   // exactement la valeur envoyée, jamais un arrondi
       if (i < 0) return null;
+      const c = nombres[i];
       nombres.splice(i, 1);   // un même nombre n'est pas pris deux fois (sauf s'il a été envoyé deux fois)
       return c;
     };
