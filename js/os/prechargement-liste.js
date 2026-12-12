@@ -697,10 +697,13 @@ export const PRECHARGEMENT = {
     'js/modules/tresorerie/index.js',
   ], ecrans: [
     'js/modules/achatscommun/etat.js',
+    'js/modules/achatscommun/fenetre-action.js',
     'js/modules/tresorerie/acces.js',
     'js/modules/tresorerie/donnees.js',
     'js/modules/tresorerie/ecran-tableau.js',
     'js/modules/tresorerie/ecrans.js',
+    'js/modules/tresorerie/fenetres.js',
+    'js/modules/tresorerie/logique-fenetres.js',
     'js/modules/tresorerie/logique.js',
   ] },
   veille: { modules: [
