@@ -21,12 +21,14 @@ export const SQL = Object.freeze({
   verrou_annee: "select pg_advisory_xact_lock(hashtextextended('previsionnel:' || current_setting('app.espace_id') || ':' || $1::text, 0))",
   changement_un: 'select c.id::text as id, c.ligne_id::text as ligne_id, c.mois::int as mois, l.annee::int as annee, c.genre from public.previsionnel_changements c join public.previsionnel_lignes l on l.id = c.ligne_id where c.id = $1::uuid',
   mois_etats: 'select mois::int as mois, etat, valide_le::text as valide_le, valide_par, modifie_apres_validation from public.previsionnel_mois where annee = $1::int',
-  questions: 'select id::text as id, genre, objet, texte, ligne_id::text as ligne_id, mois::int as mois, etat, reponse from public.previsionnel_questions '
+  questions: 'select id::text as id, genre, objet, texte, ligne_id::text as ligne_id, mois::int as mois, etat, reponse, repondu_le::text as repondu_le from public.previsionnel_questions '
     + 'where archive_le is null order by cree_le, id limit 5000',
-  documents_annee: 'select id::text as id, genre, nom, empreinte, chemin, mime, etat, periode::text as periode, retire_le::text as retire_le, cree_le::text as cree_le, '
-    + 'exists (select 1 from public.previsionnel_soldes s where s.espace_id = d.espace_id and s.document_id = d.id) as lue '
+  // `lue` : une balance dont les soldes sont rangés, ou un bulletin dont au moins une valeur est lue (PR 10). `matricule_lu` : le matricule lu sur un bulletin (jamais un nom).
+  documents_annee: 'select id::text as id, genre, nom, empreinte, chemin, mime, etat, periode::text as periode, matricule_lu, retire_le::text as retire_le, cree_le::text as cree_le, '
+    + '(exists (select 1 from public.previsionnel_soldes s where s.espace_id = d.espace_id and s.document_id = d.id) '
+    + 'or exists (select 1 from public.previsionnel_valeurs_lues v where v.espace_id = d.espace_id and v.document_id = d.id)) as lue '
     + "from public.previsionnel_documents d where archive_le is null and periode >= make_date($1::int, 1, 1) and periode < make_date($1::int + 1, 1, 1) order by periode, cree_le, id",
-  document_un: 'select id::text as id, genre, nom, empreinte, chemin, mime, etat, periode::text as periode from public.previsionnel_documents where id = $1::uuid and archive_le is null',
+  document_un: 'select id::text as id, genre, nom, empreinte, chemin, mime, etat, periode::text as periode, matricule_lu from public.previsionnel_documents where id = $1::uuid and archive_le is null',
   document_meme_empreinte: 'select id::text as id, etat from public.previsionnel_documents where empreinte = $1 and archive_le is null',
   document_changer_etat: 'update public.previsionnel_documents set etat = $2 where id = $1::uuid',
   soldes: 'select compte, debit::text as debit, credit::text as credit from public.previsionnel_soldes where document_id = $1::uuid order by compte',
@@ -59,6 +61,9 @@ export const SQL = Object.freeze({
   f_ajouter_correspondance: 'select public.previsionnel_ajouter_correspondance($1, $2, $3::uuid, $4::int) as r',
   f_poser_question: 'select public.previsionnel_poser_question($1, $2, $3, $4::uuid, $5::int) as r',
   f_repondre_question: 'select public.previsionnel_repondre_question($1::uuid, $2, $3::jsonb) as r',
+  // PR 10 : le coût de chaque appel à une IA, rangé avec le document concerné (workflow « previsionnel »). Écrit sous le rôle `robot_lecture` (le seul qui écrit cette table), après la transaction du geste.
+  cout_ia: "insert into public.couts_ia (courriel_id, cle_fiche, piece_jointe, workflow, etape, declencheur, nb_elements, modele, jetons_entree, jetons_sortie, cle_openrouter, cout_eur, taux_usd_eur, date_taux, source_nom, source_ref) "
+    + "values (null, null, $1, 'previsionnel', $2, 'manuel', $3, $4, $5, $6, $7, $8, $9, $10, 'openrouter', $11)",
   // L'export : tout, sans le contenu des fichiers.
   export_fichiers: 'select id::text as id, annee::int as annee, nom, sha256, taille_octets::text as taille, cases_changees_client::int as cases_changees, cree_le::text as cree_le, cree_par from public.previsionnel_fichiers order by annee, cree_le',
   export_rubriques: 'select id::text as id, annee::int as annee, cle, titre, role, ordre::int as ordre, archive_le::text as archive_le from public.previsionnel_rubriques order by annee, ordre, cle',

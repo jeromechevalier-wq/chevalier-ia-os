@@ -9,6 +9,7 @@ import { rapprocher, appliquerReponses, normaliser, repondre as repondreRapproch
 import { lireBalance, calculerMois, ranger, MOTIF_PRECEDENTE_ABSENTE } from '../previsionnel/balance.js';
 import { SQL } from './previsionnel-sql.js';
 import { refus } from './previsionnel-erreurs.js';
+import { lireBulletinPdf, creerContexteBulletins, MESSAGE_LECTURE_IMPOSSIBLE, MESSAGE_LECTURE_NON_REGLEE } from './previsionnel-bulletins.js';
 
 export const TAILLE_MAX = 10 * 1024 * 1024;
 export const MOTIFS = Object.freeze({
@@ -338,7 +339,8 @@ export async function appliquerBalanceEtSuivant(cx, annee, mois) {
 const MIME_XLSX = 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet';
 const estExcel = (d) => String(d.mime ?? '').includes('spreadsheetml') || String(d.chemin ?? '').endsWith('.xlsx');
 /** Deux documents du même mois et du même genre qui se font concurrence : le même fichier (même empreinte), ou deux balances Excel de la même période (« Lequel garder ? »). */
-const memeGroupe = (a, b) => a.id !== b.id && a.genre === b.genre && a.periode === b.periode && (a.empreinte === b.empreinte || (a.genre === 'balance' && estExcel(a) && estExcel(b) && a.lue === true && b.lue === true));
+const memeGroupe = (a, b) => a.id !== b.id && a.genre === b.genre && a.periode === b.periode && (a.empreinte === b.empreinte || (a.genre === 'balance' && estExcel(a) && estExcel(b) && a.lue === true && b.lue === true)
+  || (a.genre === 'bulletin' && !!a.matricule_lu && a.matricule_lu === b.matricule_lu));   // PR 10 : deux bulletins du même salarié (même matricule) et du même mois
 const EN_CONCURRENCE = Object.freeze(['actif', 'ecarte_doublon']);
 const anneeMois = (d) => ({ annee: Number(d.periode.slice(0, 4)), mois: Number(d.periode.slice(5, 7)) });
 
@@ -385,14 +387,102 @@ export async function retirerDocument(cx, env, documentId, confirme) {
   return { ecrit: true, avertissements: [...new Set(avertissements)] };
 }
 
+/** Le contexte de lecture par IA de la demande (créé par le service ; un contexte sans clé dans les essais où le service ne l'a pas fourni : le code seul lit). */
+const iaDe = (env) => (env.ia ??= creerContexteBulletins({ espace: env.config?.espace ?? 'espace' }));
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
+const MOTIFS_LECTURE = Object.freeze({ ia_non_regle: MESSAGE_LECTURE_NON_REGLEE });
+
+/**
+ * Range les montants lus sur un bulletin sur les lignes du salarié (correspondance « matricule → ligne »). Matricule inconnu : une question, rien d'écrit.
+ * `b` : le résultat de lireBulletinPdf. Un montant que la lecture n'a pas donné n'est pas écrit (la case reste « – » avec son motif).
+ */
+async function appliquerBulletin(cx, { annee, mois, documentId, matricule, b }) {
+  const corr = (await lire(cx, 'correspondances', [annee])).filter((c) => c.genre === 'matricule');
+  const lignes = await lire(cx, 'lignes', [annee]);
+  const active = (id) => lignes.some((l) => l.id === id && l.etat === 'active' && !l.calculee);
+  const brut = corr.find((c) => c.cle === matricule && active(c.ligne_id))?.ligne_id ?? null;
+  const charges = corr.find((c) => c.cle === `${matricule}.charges` && active(c.ligne_id))?.ligne_id ?? null;
+  if (!brut) {
+    const ouvertes = new Set((await lire(cx, 'questions')).filter((q) => q.etat === 'ouverte').map((q) => q.objet));
+    if (!ouvertes.has(`mat:${matricule}`)) await appeler(cx, 'f_poser_question', ['matricule_inconnu', `mat:${matricule}`, 'Nouveau salarié : productif ou administratif ?', null, null]);
+    return { rangees: 0, motif: 'matricule_inconnu', avertissements: [] };
+  }
+  const avertissements = []; let rangees = 0;
+  for (const [ligneId, centimesLus, parIA] of [[brut, b.montants.brut, b.deLIA?.brut === true], [charges, b.montants.patronal, b.deLIA?.patronal === true]]) {
+    if (!ligneId || centimesLus === null || centimesLus === undefined) continue;
+    const r = await appeler(cx, 'f_ajouter_valeur_lue', [ligneId, mois, euros(centimesLus), documentId, parIA ? 'ia' : 'code', parIA ? (b.modele ?? 'ia') : null, null, null, null, null, null, null]);
+    avertissements.push(...(r.avertissements ?? [])); rangees += 1;
+  }
+  return { rangees, motif: null, avertissements };
+}
+
+async function deposerBulletin(cx, env, { nom, octets, annee, mois, confirme, empreinte, chemin, bulletin }) {
+  const lecture = bulletin.statut === 'ok' ? bulletin.lecture : null;
+  const lu = lecture?.mois ?? null;
+  const ailleurs = lu !== null && (lu.annee !== annee || lu.mois !== mois);   // le mois lu n'est pas celui du dépôt : « autre mois », gardé, jamais utilisé
+  const matricule = lecture?.matricule ?? null;
+  const periode = premierDuMois(annee, mois);
+  if (!ailleurs) { const q = await confirmationDocument(cx, annee, [mois], confirme); if (q) return q; }
+  await ranger_(env, chemin, octets, 'application/pdf');
+  const concurrent = matricule && !ailleurs && (await lire(cx, 'documents_annee', [annee])).some((x) => x.genre === 'bulletin' && x.etat === 'actif' && x.periode === periode && x.matricule_lu === matricule && x.empreinte !== empreinte);
+  const d = await appeler(cx, 'f_ajouter_document', ['bulletin', nomDeFichier(nom), empreinte, chemin, 'application/pdf', periode, matricule, ailleurs ? 'autre_mois' : 'actif']);
+  for (const a of iaDe(env).appels) if (!a.piece) a.piece = d.document_id;   // le coût de chaque appel est rangé avec CE document
+  const avertissements = [...(d.avertissements ?? [])];
+  let etat = d.etat;
+  if (concurrent && etat === 'actif') { await cx.interroger(SQL.document_changer_etat, [d.document_id, 'ecarte_doublon']); etat = 'ecarte_doublon'; avertissements.push('doublon_bulletin'); }
+  if (ailleurs && etat === 'ecarte_doublon') { await cx.interroger(SQL.document_changer_etat, [d.document_id, 'autre_mois']); etat = 'autre_mois'; }
+  const rangeePour = ailleurs ? { mois_reel: { annee: lu.annee, mois: lu.mois } } : {};
+  const sortie = { ecrit: true, document_id: d.document_id, etat, ...rangeePour };
+  if (bulletin.statut !== 'ok' || !matricule || (bulletin.montants.brut === null && bulletin.montants.patronal === null)) {
+    return { ...sortie, lecture: 'illisible', motif: MOTIFS_LECTURE[bulletin.motif] ?? MESSAGE_LECTURE_IMPOSSIBLE, avertissements: [...new Set(avertissements)] };
+  }
+  if (etat === 'autre_mois') return { ...sortie, lecture: 'gardee', avertissements: [...new Set(avertissements)] };
+  const r = await appliquerBulletin(cx, { annee, mois, documentId: d.document_id, matricule, b: bulletin });
+  avertissements.push(...r.avertissements);
+  return { ...sortie, lecture: r.motif ? 'sans_ligne' : 'lue', cases_remplies: r.rangees, ...(r.motif ? { motif: 'Nouveau salarié : choisis sa ligne une fois, elle sera reconnue ensuite.' } : {}), avertissements: [...new Set(avertissements)] };
+}
+
+/** Réponse « matricule → lignes » : la correspondance est rangée (brut, et charges si donnée), puis les bulletins déjà déposés de ce matricule sont relus (code d'abord) et rangés. */
+async function repondreMatricule(cx, env, q, reponse, confirme) {
+  const brutId = reponse?.ligne_brut_id, chargesId = reponse?.ligne_charges_id ?? null;
+  if (typeof brutId !== 'string' || !UUID.test(brutId) || (chargesId !== null && (typeof chargesId !== 'string' || !UUID.test(chargesId) || chargesId === brutId))) throw refus(400, 'reponse_invalide');
+  const l0 = await ligneDe(cx, brutId);
+  await verrouiller(cx, l0.annee);
+  const x = (await lire(cx, 'questions')).find((y) => y.id === q.id);
+  if (!x || x.etat !== 'ouverte') throw refus(409, 'question_deja_repondue');
+  const l = await ligneDe(cx, brutId);
+  const lc = chargesId ? await ligneDe(cx, chargesId) : null;
+  if (l.etat !== 'active' || l.calculee || (lc && (lc.etat !== 'active' || lc.calculee || lc.annee !== l.annee))) throw refus(400, 'reponse_invalide');
+  const matricule = q.objet.slice(4);
+  const docs = (await lire(cx, 'documents_annee', [l.annee])).filter((d) => d.genre === 'bulletin' && d.etat === 'actif' && d.matricule_lu === matricule && d.periode);
+  const conf = await confirmationDocument(cx, l.annee, docs.map((d) => anneeMois(d).mois), confirme);
+  if (conf) return conf;
+  const anciennes = (await lire(cx, 'correspondances', [l.annee])).filter((c) => c.genre === 'matricule' && (c.cle === matricule || c.cle === `${matricule}.charges`));
+  for (const c of anciennes) await appeler(cx, 'f_archiver_correspondance', [c.id]);
+  await appeler(cx, 'f_ajouter_correspondance', ['matricule', matricule, brutId, l.annee]);
+  if (chargesId) await appeler(cx, 'f_ajouter_correspondance', ['matricule', `${matricule}.charges`, chargesId, l.annee]);
+  await appeler(cx, 'f_repondre_question', [q.id, 'repondue', JSON.stringify({ ligne_brut_id: brutId, ...(chargesId ? { ligne_charges_id: chargesId } : {}) })]);
+  const avertissements = [];
+  for (const d of docs) {
+    const fichier = await octetsDe(env, d.chemin);
+    const b = await lireBulletinPdf(fichier, iaDe(env), d.id);
+    if (b.statut !== 'ok') continue;
+    avertissements.push(...(await appliquerBulletin(cx, { annee: l.annee, mois: anneeMois(d).mois, documentId: d.id, matricule, b })).avertissements);
+  }
+  return { avertissements: [...new Set(avertissements)] };
+}
+
 export async function deposerDocument(cx, env, { genre, nom, octets, annee, mois, confirme }) {
   const type = genreDeFichier(octets);
   let balance = null;
   if (genre === 'balance' && type === 'xlsx') balance = lireBalance(octets, { nom: nomDeFichier(nom) });   // illisible : ErreurPrevisionnel (rien n'est rangé)
+  // PR 10 : un bulletin PDF est lu AVANT le verrou (le code d'abord, l'IA en repli : voir previsionnel-bulletins.js) ; le coût de chaque appel est écrit après la transaction.
+  const bulletin = genre === 'bulletin' && type === 'pdf' ? await lireBulletinPdf(octets, iaDe(env), null) : null;
   await verrouiller(cx, annee);
   if (!(await lire(cx, 'fichiers_annee', [annee])).length) throw refus(409, 'fichier_necessaire');
   const empreinte = sha256(octets);
   const chemin = `previsionnel/${annee}/documents/${empreinte}.${type === 'pdf' ? 'pdf' : 'xlsx'}`;
+  if (bulletin) return deposerBulletin(cx, env, { nom, octets, annee, mois, confirme, empreinte, chemin, bulletin });
   // La balance du mois d'AVANT (celle qu'il faut aussi pour le calcul) se range avec son mois, même déposée depuis le mois d'après ; une période qui n'est ni l'un ni l'autre : « autre mois », gardée mais pas utilisée.
   const fin = balance?.periode?.fin ?? null;
   const moisRange = fin && mois > 1 && fin.annee === annee && fin.mois === mois - 1 ? mois - 1 : mois;
@@ -547,7 +637,7 @@ export async function lireEtat(cx, env, { annee, mois }) {
     rubriques: etat.classeur.rubriques.map((r) => ({ ligne: r.ligne, titre: r.titre })),
     entete: { ligne: en.ligne, derniere_ligne: en.derniereLigne, colonnes: lettres, colonne_libelle: en.colonneLibelle, colonne_compte: etat.classeur.colonneComptes ?? null, textes: Object.fromEntries(Object.entries(en.textes).filter(([c]) => montrees.has(c))) },
     lignes, styles, largeurs: Object.fromEntries(Object.entries(etat.classeur.largeurs).filter(([c]) => montrees.has(c))), fusions: etat.classeur.fusions, colonnes_mois: etat.classeur.colonnesMois,
-    questions: questions.filter((q) => q.etat === 'ouverte').map((q) => ({ id: q.id, genre: q.genre, type: q.objet.startsWith('rapp:') ? q.objet.split(':')[1] : q.objet.startsWith('cpt:') ? 'compte' : q.objet.startsWith('roles:') ? 'roles' : 'case', annee: q.objet.startsWith('roles:') ? Number(q.objet.slice(6)) : null, objet: q.objet.startsWith('cpt:') ? q.objet.slice(4) : null, texte: q.texte, ligne_id: q.ligne_id, mois: q.mois })),
+    questions: questions.filter((q) => q.etat === 'ouverte').map((q) => ({ id: q.id, genre: q.genre, type: q.objet.startsWith('rapp:') ? q.objet.split(':')[1] : q.objet.startsWith('cpt:') ? 'compte' : q.objet.startsWith('mat:') ? 'matricule' : q.objet.startsWith('roles:') ? 'roles' : 'case', annee: q.objet.startsWith('roles:') ? Number(q.objet.slice(6)) : null, objet: q.objet.startsWith('cpt:') || q.objet.startsWith('mat:') ? q.objet.slice(4) : null, texte: q.texte, ligne_id: q.ligne_id, mois: q.mois })),
     // PR 9 : de quoi répondre aux questions sans changer d'écran (rôles des rubriques), ce que la balance du mois n'a pas pu ranger, et les lignes ajoutées sous un total.
     roles_rubriques: questions.some((q) => q.etat === 'ouverte' && q.objet === `roles:${an}`) ? etat.base.rubriques.map((r) => ({ cle: r.cle, titre: r.titre, role: r.role })) : [],
     non_range: await (async () => { const n = await nonRangesDuMois(cx, etat, an, m, documents); return { comptes: n.comptes, montant: n.montant }; })(),
@@ -660,6 +750,7 @@ export async function repondreQuestion(cx, env, { questionId, reponse, confirme 
     await appeler(cx, 'f_repondre_question', [q.id, 'repondue', JSON.stringify({ roles })]);
     return { avertissements: [] };
   }
+  if (q.objet.startsWith('mat:')) return repondreMatricule(cx, env, q, reponse, confirme);
   if (q.objet.startsWith('cpt:')) {
     const ligneId = reponse?.ligne_id;
     if (typeof ligneId !== 'string' || !/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/.test(ligneId)) throw refus(400, 'reponse_invalide');

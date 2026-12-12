@@ -25,6 +25,18 @@ function reponses(q, rep, { occupe, surRepondre, brouillon, surBrouillon }) {
     ranger.disabled = occupe || !choix.value;
     return [choix, ranger];
   }
+  if (q.type === 'matricule') {
+    // PR 10 : un nouveau salarié (matricule inconnu) : on choisit sa ligne de salaire brut (et, si on veut, sa ligne de charges) ; le matricule est reconnu seul ensuite.
+    const options = lignesPourCompte(rep).map((l) => h('option', { value: l.id }, l.libelle));
+    const brut = h('select', { class: 'champ', 'aria-label': TEXTES.libelleLigneBrut, dataset: { champ: 'ligne-brut', question: q.id } }, h('option', { value: '' }, TEXTES.choisirLigne), ...options);
+    const charges = h('select', { class: 'champ', 'aria-label': TEXTES.libelleLigneCharges, dataset: { champ: 'ligne-charges', question: q.id } }, h('option', { value: '' }, TEXTES.choisirLigneCharges), ...lignesPourCompte(rep).map((l) => h('option', { value: l.id }, l.libelle)));
+    brut.value = brouillon[`brut:${q.id}`] ?? ''; charges.value = brouillon[`charges:${q.id}`] ?? '';
+    const ranger = bouton(TEXTES.ranger, 'ranger-matricule', q.id, () => { if (brut.value) surRepondre(q, { ligne_brut_id: brut.value, ...(charges.value ? { ligne_charges_id: charges.value } : {}) }); }, occupe);
+    brut.addEventListener('change', () => { surBrouillon(`brut:${q.id}`, brut.value); ranger.disabled = occupe || !brut.value; });
+    charges.addEventListener('change', () => surBrouillon(`charges:${q.id}`, charges.value));
+    ranger.disabled = occupe || !brut.value;
+    return [brut, charges, ranger];
+  }
   if (q.type === 'roles') {
     const selects = (rep.roles_rubriques ?? []).map((r) => h('label', { class: 'previsionnel-role', dataset: { rubrique: r.cle } },
       h('span', {}, r.titre || 'Rubrique'), ' ',
@@ -46,7 +58,7 @@ export function dessinerQuestionsMois(cadre, { rep, deplie, surBascule, occupe, 
   cadre.hidden = !qs.length;
   if (!qs.length) { cadre.replaceChildren(); return; }
   const lignes = qs.map((q) => h('li', { class: 'previsionnel-recap-ligne previsionnel-question', dataset: { question: q.id, type: q.type } },
-    h('span', { class: 'previsionnel-recap-texte' }, q.type === 'compte' && q.objet ? `${q.texte} (compte ${q.objet})` : q.texte),
+    h('span', { class: 'previsionnel-recap-texte' }, q.type === 'compte' && q.objet ? `${q.texte} (compte ${q.objet})` : q.type === 'matricule' && q.objet ? `${q.texte} (matricule ${q.objet})` : q.texte),
     h('span', { class: 'previsionnel-recap-reponses' }, ...reponses(q, rep, { occupe, surRepondre, brouillon, surBrouillon }))));
   dessinerCadreRepliable(cadre, { texteResume: titreQuestionsMois(qs.length), deplie, surBascule, idListe: 'previsionnel-questions-liste', lignes });
 }

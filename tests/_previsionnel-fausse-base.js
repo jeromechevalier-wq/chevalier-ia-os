@@ -13,7 +13,7 @@ const num = (t) => (t === null || t === undefined ? null : centimes(t));
 const txt = (c) => euros(c);
 
 export function fausseBase({ installe = true, panne = null } = {}) {
-  let etat = { fichiers: [], rubriques: [], lignes: [], mois: [], documents: [], soldes: [], valeursLues: [], changements: [], confirmations: [], correspondances: [], questions: [], gestes: [], ordre: 0 };
+  let etat = { fichiers: [], rubriques: [], lignes: [], mois: [], documents: [], soldes: [], valeursLues: [], changements: [], confirmations: [], correspondances: [], questions: [], gestes: [], couts: [], ordre: 0 };
   let sauvegarde = null;
   const session = { role: null, utilisateur: null, par_ou: null };
   let ouvertures = 0;
@@ -96,6 +96,13 @@ export function fausseBase({ installe = true, panne = null } = {}) {
       return [{ r: { ok: true, avertissements: [], ligne_id: l.id } }];
     },
     f_changer_etat_ligne: ([id, e]) => { verifVoie(); const l = ligne(id); if (!l) throw erreurBase('ligne_introuvable'); l.etat = e; return [{ r: { ok: true, avertissements: [] } }]; },
+    // PR 10 : le coût d'un appel IA (couts_ia). Seule la voie robot_lecture l'écrit (comme la vraie base : le rôle porte n'a aucun droit sur cette table).
+    cout_ia: ([piece, etape, nb, modele, ent, sor, cle, cout, taux, dateTaux, ref]) => {
+      if (session.role !== 'robot_lecture') throw erreurBase('droit_refuse', '42501');
+      if (etat.couts.some((c) => c.source_ref === ref)) throw erreurBase('doublon', '23505');
+      etat.couts.push({ piece_jointe: piece, workflow: 'previsionnel', etape, nb_elements: nb, modele, jetons_entree: ent, jetons_sortie: sor, cle_openrouter: cle, cout_eur: cout, taux_usd_eur: taux, date_taux: dateTaux, source_ref: ref });
+      return [];
+    },
     f_ajouter_document: ([genre, nom, emp, chemin, mime, periode, matricule, etatDepart]) => {
       verifVoie();
       let e = etatDepart ?? 'actif'; const av = [];

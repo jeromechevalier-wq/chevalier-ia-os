@@ -228,7 +228,8 @@ export const scenarios = [
       await ctx.deposer(F.octets);
       const pdf = Buffer.from(`%PDF-1.4\n${'x'.repeat(200)}\n%%EOF`);
       const d = await ctx.appeler('previsionnel_deposer_document', { genre: 'bulletin', nom: 'bulletin-1.pdf', contenu: b64(pdf), annee: 2026, mois: 1 });
-      assert.equal(d.lecture, 'gardee');
+      assert.equal(d.ecrit, true);
+      assert.equal(d.lecture, 'illisible', 'PR 10 : un PDF dont le code ne lit rien est gardé, avec « Lecture impossible »');
       assert.ok(ctx.stockage.cles().length >= 2 && ctx.stockage.cles().every((c) => c.startsWith('previsionnel/')), ctx.stockage.cles().join(','));
       const s = ctx.creerService({ previsionnel: [ADRESSE], titulaires: [] });
       const avant = ctx.ouvertures();

@@ -184,6 +184,10 @@ export const TEXTES = Object.freeze({
   choisirLigne: 'Choisis sa ligne',
   libelleLigneChoisie: 'Ligne du compte',
   libelleRole: 'Rôle',
+  // PR 10 : nouveau salarié reconnu par son matricule
+  libelleLigneBrut: 'Ligne du salaire brut',
+  libelleLigneCharges: 'Ligne des charges (facultatif)',
+  choisirLigneCharges: 'Sans ligne de charges',
   questionSansEcran: 'Cette question se règle dans une prochaine version : elle ne bloque pas la validation.',
   titreHorsTotal: 'Ligne ajoutée sous un total',
   horsTotalAide: 'Excel ne l’additionne pas : étends la somme du bloc dans ton fichier.',
@@ -200,7 +204,7 @@ export const deMois = (m) => { const n = nomMois(m); return VOYELLES.test(n) && 
 /** La note « Données et IA » (texte exact du brief, mis à jour le 11/12/2026). Toute PR qui change ce qui part à l'IA (PR 10 et 11) la met à jour dans la même PR. */
 export const NOTE_DONNEES_IA = Object.freeze([
   { titre: 'Envoyé à l’IA, seulement si notre lecture ne suffit pas', lignes: [
-    'Bulletin de paie : le mois, le matricule et les montants (salaire brut, charges), sans aucun nom.',
+    'Bulletin de paie : le mois et quelques montants (salaire brut, charges), sans aucun nom ni matricule.',
     'Balance : les numéros des comptes de dépenses et de ventes, et leurs montants.',
   ] },
   { titre: 'Jamais envoyé', lignes: ['Nom, adresse, numéro de sécurité sociale, coordonnées bancaires, le document lui-même.'] },
