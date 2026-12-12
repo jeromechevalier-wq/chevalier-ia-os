@@ -12,7 +12,7 @@ import { OUTILS_ACHATS } from './mcp/outils/achats.js';
 import { OUTILS_COURRIER } from './mcp/outils/courrier.js';
 import { OUTILS_DEVISBASE } from './mcp/outils/devis-base.js';
 import { adresseFonction, adresseSite, compteDeService, projetCourant } from './securite/maison.js';
-import { texteDe, comptesAutorises, emailDans, lireReglagesMaison } from './securite/reglages-maison.js';
+import { texteDe, comptesAutorises, comptesJeromeSeul, comptesTresorerie, emailDans, lireReglagesMaison } from './securite/reglages-maison.js';
 import { creerAccesFirestore } from './coeur/donnees.js';
 import { creerMagasin } from './securite/jetons.js';
 import { creerLimiteur } from './securite/limites.js';
@@ -24,12 +24,14 @@ import { creerGestionnaireTableauCrm } from './tableaudebord.js';
 import { creerAppelAccorderAcces, ligneDeJournalBase, COMPTES_BASE } from './base/acces-appel.js';
 import { creerGestionnaireBasePorte, creerLecteurConfiguration, creerLecteurCleN8n, creerStockageGcs, ligneDeJournalPorte } from './base/porte-base.js';
 import { creerServiceLecture, ligneDeJournalLecture } from './base/lecture-courrier.js';
+import { creerServicePont, ligneDeJournalPont } from './base/pont-tresorerie.js';
 import { creerServiceAjout } from './base/ajout-facture.js';
 import { creerOuvreurCloudSql } from './base/cloudsql.js';
 import { creerAssistantAchats } from './base/assistant-achats.js';
 import { creerServiceAchatsBase, ligneDeJournalAchatsBase } from './base/achats-base.js';
 import { creerServiceRechercheAchats, avecRecherche, rechercheDeLAssistant } from './base/recherche-achats.js';
 import { creerServiceCourrierActions } from './base/courrier-actions.js';
+import { creerServiceTresorerie } from './base/tresorerie-base.js';
 import { creerAssistantCourrier } from './base/assistant-courrier.js';
 import { modulesActifsMaison } from './mcp/outils-maison.js';
 import { creerChercheurEntreprise } from './base/annuaire-entreprises.js';
@@ -227,6 +229,16 @@ const serviceCourrierPorte = creerServiceCourrierActions({
   stockage: creerStockageGcs(),   // PR 4 : Courrier recopie le fichier d'une pièce triée Facture ou BL vers le dossier `factures` (porte d'Achats)
   journal: (e) => process.stdout.write(`${JSON.stringify({ evenement: 'courrier_action', action: e?.action, statut: e?.statut, code: e?.code, regle_id: e?.regle_id, dureeMs: e?.dureeMs })}\n`),
 });
+// Trésorerie (module d'un seul client, PR 3) : une seule action de LECTURE, `tresorerie_lire_tableau`, servie par le mécanisme générique des services d'écran de la porte (écran seulement,
+// ni n8n ni assistant). La personne est contrôlée ICI (comptes_tresorerie ou comptes_jerome_seul de la fiche de la maison), la base contrôle sa propre liste. Réservé à la maison qui a la
+// base (RESERVEES_JEROME, .github/A-FAIRE.md) ; absente des autres plateformes.
+const serviceTresoreriePorte = creerServiceTresorerie({
+  lireConfiguration: creerLecteurConfiguration({ lireSecret: lecteurSecretsPorte }),
+  ouvrirConnexion: ouvreurPorte,
+  comptesTresorerie,
+  comptesTitulaires: comptesJeromeSeul,
+  journal: (e) => process.stdout.write(`${JSON.stringify({ evenement: e?.evenement, action: e?.action, statut: e?.statut, code: e?.code, dureeMs: e?.dureeMs })}\n`),
+});
 // Lecture des factures venues de Courrier (PR 7b, migration 058, 03/12/2026) : le service de lecture d'Achats (base/lecture-courrier.js). Il sert l'action de l'écran
 // `achats_lancer_lecture_courrier` (route /action de la porte, écran seulement) ET la routine planifiée ci-dessous. Il ouvre la base sous le rôle `robot_lecture` (le compte de connexion
 // de la porte doit en être membre : geste de la procédure de la 058). Modèles (décision du 07/12/2026) : DeepSeek Flash, Claude Haiku en secours et pour les scans.
@@ -250,6 +262,22 @@ const serviceLecturePorte = creerServiceLecture({
 export const achatsLireFacturesCourrier = onSchedule(
   { region: 'europe-west9', schedule: '*/2 * * * *', timeZone: 'Europe/Paris', timeoutSeconds: 540, memory: '2GiB', maxInstances: 1, concurrency: 1, serviceAccount: compteDeService('porte-serveur') },
   async () => { await serviceLecturePorte.routine(); },
+);
+// Pont des Achats vers la Trésorerie (PR 2 du module, migration 083, 11/12/2026) : TOUTES LES 5 MINUTES, la routine ajoute, retire, remet et date les lignes par les fonctions tresorerie_pont_* de la base (voie neutre
+// « routine », jamais d'écriture directe) ; la nuit à 3 h 07, un contrôle (réparation puis lecture seule) écrit UNE ligne de journal, en ERREUR s'il y a un écart (alerte de surveillance à créer avant le jour J).
+// Sans base, sans les tables ou sans jour J réglé : finit sans erreur, en une requête. Réservées à la maison qui a une base (RESERVEES_JEROME, .github/A-FAIRE.md).
+const servicePontTresorerie = creerServicePont({
+  lireConfiguration: creerLecteurConfiguration({ lireSecret: lecteurSecretsPorte }),
+  ouvrirConnexion: ouvreurPorte,
+  journal: (e) => process.stdout.write(`${ligneDeJournalPont(e)}\n`),
+});
+export const pontTresorerieRoutine = onSchedule(
+  { region: 'europe-west9', schedule: '*/5 * * * *', timeZone: 'Europe/Paris', timeoutSeconds: 300, memory: '256MiB', maxInstances: 1, concurrency: 1, serviceAccount: compteDeService('porte-serveur') },
+  async () => { await servicePontTresorerie.passage(); },
+);
+export const pontTresorerieControle = onSchedule(
+  { region: 'europe-west9', schedule: '7 3 * * *', timeZone: 'Europe/Paris', timeoutSeconds: 300, memory: '256MiB', maxInstances: 1, concurrency: 1, serviceAccount: compteDeService('porte-serveur') },
+  async () => { await servicePontTresorerie.controleDeNuit(); },
 );
 // Relève des boîtes de l'assistant (Courrier PR 5, 07/12/2026) : TOUTES LES 5 MINUTES, lecture seule (base/courrier-imap.js), puis la porte de dépôt du Courrier. Les modules de
 // messagerie ne sont chargés qu'à l'exécution (aucun poids pour les autres fonctions). Le mot de passe est lu à l'exécution dans `<ESPACE>_COURRIER_IMAP_<CODE>` (jamais defineSecret).
@@ -295,6 +323,7 @@ export const basePorte = onRequest(
     serviceAchats: serviceAchatsPorte,
     serviceCourrier: serviceCourrierPorte,
     serviceLecture: serviceLecturePorte,
+    servicesEcran: [serviceTresoreriePorte],
     // « + Facture » (07/12/2026) : base/ajout-facture.js ; écran seulement. Réservé à la maison qui a la base, comme basePorte.
     serviceAjout: creerServiceAjout({
       lireLimiteJour: lireLimiteLecturesIa,

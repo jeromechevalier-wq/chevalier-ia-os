@@ -30,6 +30,8 @@ const MONTAGES = {
   devisbase: () => import('../modules/devisbase/index.js'),
   // Courrier V1 (03/12/2026) : tables et dépôt (serveur) ; aucun écran avant la PR 8 (`ecrans: []`), monté seulement si le champ `modules` d'une maison le liste (`surReglage`).
   courrier: () => import('../modules/courrier/index.js'),
+  // Trésorerie (12/12/2026) : tableau par mois en lecture seule (base de l'espace) ; monté seulement si le champ `modules` d'une maison le liste (`surReglage`).
+  tresorerie: () => import('../modules/tresorerie/index.js'),
 };
 
 const versModule = (d) => ({

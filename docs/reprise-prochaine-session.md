@@ -1,5 +1,30 @@
 # À faire au début de la prochaine session
 
+## Rapport du matin du 11 au 12/12/2026 : négociations, Prévisionnel, trésorerie
+
+Publié chez l'espace pilote depuis `main` fff88f03 (serveur + site, version affichée toujours 2.62.0, aucune migration : 080 à 083 NON installées). Les migrations 078 et 079 (négociations) sont installées depuis le soir du 11/12.
+
+| Sujet | PR | État |
+|---|---|---|
+| Négociations : fiche fournisseur simplifiée (N3) | 1089 | fusionnée (relue Fable, 3 bloquants corrigés, suite complète verte) |
+| Négociations : retrait de l'ancien écran et des deux vues (N5) | 1094 | fusionnée (relue Fable, suite complète verte) |
+| Prévisionnel PR 1 à 4 (Excel, rapprochement, balance, base) | 1085, 1086, 1090, 1092 | fusionnées |
+| Trésorerie PR 1 (base 082) | 1088 | fusionnée |
+| Trésorerie PR 2 (pont avec les Achats, 083 non installée) | 1091 | fusionnée (relue Fable, corrections C1 à C7) |
+| Trésorerie PR 3 (écran du tableau, lecture seule) | 1093 | fusionnée (relue Fable, corrections C1 à C5) |
+| Verrou « avant création de compte » (liste d'arrêt, `firebase.verrou.json`) | 1083 | brouillon, en conflit (liste des tests) : la session Microsoft fait UNE fusion de `main` avant ta relecture |
+| 1072, 806, 804 | | non touchées, en conflit |
+
+**Décisions prises seul (à valider)** : fiche fournisseur : « Contacter le fournisseur » toujours présent ; trésorerie PR 2 : la routine ne retire pas une ligne dont l'échéance est réglée ou en délégation ; trésorerie PR 3 : thème sombre gardé au lieu du tableau clair du dessin (écarts D2, D3, D4, D7, D8, D10 listés dans la PR 1093), facture sans montant lu comptée dans les nombres et pas dans les totaux, « Sans date » et « Urgent » = part à payer seule ; Prévisionnel : « hors somme » ne bloque plus. À trancher : « En discussion » (Prix en hausse) ou « En négociation » (ailleurs) ; ménage du code mort de `negociations-logique.js`.
+
+**Ce que Jérôme fait** :
+1. Essayer à l'écran chez l'espace pilote : la fiche d'un fournisseur (bloc « Négociations chez ce fournisseur », Contacter), l'ancien signet `tableauachats/negociations` (doit ouvrir le Kanban), une facture plus chère (le bandeau mène à la fiche du fournisseur).
+2. Avant la PR 5 du Prévisionnel : ouvrir dans un vrai Excel un fichier produit par l'application.
+3. Avant d'installer 081, 082 ou 083 sur une vraie base : vérifier les membres du rôle `porte` et que le propriétaire ne l'hérite pas ; 073 demande une répétition à blanc et le client.
+4. Geste Mac : `sudo chown -R 501:20 ~/.npm` (le cache npm appartient à root, `npx` échoue).
+
+**Non vérifié** : rien contre une vraie base pour les écrans de négociation et de trésorerie (aucune installation de 081 à 083) ; la lecture réelle chez le client ; une seule capture de la trésorerie comparée aux dessins par la session principale.
+
 ## Rapport de la nuit du 07 au 08/12/2026 (lecture des factures)
 
 | Sujet | PR | État |

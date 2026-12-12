@@ -114,8 +114,6 @@ describe('N7 menu allumé', () => {
     assert.deepEqual(allumees(`${ROUTE_NEGOCIATIONS}/f1`), ['Négociations']);
     assert.deepEqual(allumees('achatsfournisseurs/liste'), ['Fournisseurs']);
     assert.deepEqual(allumees('achatsfactures/fournisseur/f1'), ['Fournisseurs']);
-    assert.deepEqual(allumees('tableauachats/negociations'), ['Négociations (ancien écran)']);
-    assert.deepEqual(allumees('tableauachats/negociations/decision/d1'), ['Négociations (ancien écran)']);
   });
 });
 

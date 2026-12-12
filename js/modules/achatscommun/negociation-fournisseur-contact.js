@@ -1,7 +1,7 @@
 // Code partagé des modules Achats (Négociations, PR 2b, 07/12/2026) : la PARTIE PURE de « Contacter le fournisseur » groupé et de « Préparer l'appel » (fiche du fournisseur).
 // Aucun DOM, aucun réseau, aucun calcul : le texte d'un article vient de `texteContact` (le même modèle que la fenêtre d'un seul article), les chiffres de l'appel de `modeleFournisseur`.
 import { texteContact, TEXTES_CONTACT } from './a-negocier.js';
-import { libelleMoyenTexte, phraseLegende, phraseNegociees, TEXTES } from './negociation-fournisseur.js';
+import { libelleMoyenTexte, phraseNegociees, TEXTES } from './negociation-fournisseur.js';
 
 export const TEXTES_ENCART = Object.freeze({
   appel: 'Préparer l’appel',
@@ -18,7 +18,11 @@ export const TEXTES_ENCART = Object.freeze({
   enregistrer: 'Enregistrer',
   aucunArticle: TEXTES.videANegocier,
   aucunCoche: 'Coche au moins un article.',
+  autres: 'Autres fournisseurs de ces articles',
 });
+
+/** La dépense d'un des autres fournisseurs, en toutes lettres (texte copié). */
+export const depenseAutre = (a, modele) => (a.depense ? `${a.depense}${modele.periode ? ` sur ${modele.periode} mois` : ''}` : a.nonLue ? 'dépense non lue' : 'aucune dépense sur la période');
 
 /** « ✓ C'est fait, je l'ai contacté (2 articles) » : le nombre d'articles cochés. */
 export const libelleFait = (n) => `${TEXTES_CONTACT.fait} (${n} article${n > 1 ? 's' : ''})`;
@@ -41,13 +45,13 @@ export function texteContactGroupe(articles, { entreprise = '' } = {}) {
   return ['Bonjour,', '', ...articles.flatMap((a) => [...phrasesArticle(a.ligne, a.hausse), '']), QUESTION, 'Cordialement,', ...(societe ? [societe] : [])].join('\n');
 }
 
-/** « 3 sur 4 enregistrés, 1 refusé : Sable 0/4 : <raison> » : le résultat est dit article par article, jamais un refus passé sous silence. */
+/** « 3 sur 4 enregistrés, 1 non enregistré : Sable 0/4 : <raison> » : le résultat est dit article par article, jamais un échec passé sous silence. */
 export function bilanEnvois(total, refus, { note = false } = {}) {
   const ok = total - refus.length;
   const s = ok > 1 ? 's' : '';
   const debut = `${ok} sur ${total} ${note ? `note${s} enregistrée${s}` : `enregistré${s}`}`;
   if (!refus.length) return `${debut}.`;
-  return `${debut}, ${refus.length} refusé${refus.length > 1 ? 's' : ''} : ${refus.map((r) => `${r.nom} : ${r.raison}`).join(' ; ')}`;
+  return `${debut}, ${refus.length} non enregistré${refus.length > 1 ? 's' : ''} : ${refus.map((r) => `${r.nom} : ${r.raison}`).join(' ; ')}`;
 }
 
 const montant = (m) => m.montant ?? m.raison ?? TEXTES.sansRaison;
@@ -65,6 +69,6 @@ export function texteAppel(modele, { nom = '' } = {}) {
   }
   const deja = phraseNegociees(modele);
   if (deja) lignes.push('', `Déjà négocié chez ce fournisseur : ${deja}`);
-  if (modele.legende.length) lignes.push('', phraseLegende(modele.legende));
+  if (modele.autres.length) lignes.push('', `${TEXTES_ENCART.autres} :`, ...modele.autres.map((a) => `${a.nom} : ${depenseAutre(a, modele)}`));
   return lignes.join('\n');
 }

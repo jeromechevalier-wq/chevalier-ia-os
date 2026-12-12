@@ -1,0 +1,71 @@
+// Faux réseau du module Trésorerie (PR 3) pour les essais dans le navigateur : la porte `tresorerie_lire_tableau`, posée par le crochet de test `window.__accesBase` (émulateurs seulement).
+// Les réponses sont CALCULÉES ICI, dans Node, par les vraies règles du serveur (functions/src/base/tresorerie-onglets.js) à partir de lignes brutes inventées : l'écran reçoit donc exactement
+// ce que le serveur rend. Aucune vraie base, aucune vraie identité. Données inventées (« Société A », 100 / 1 000 €).
+import { ecrireDocument } from './outils.js';
+import { construireTableau } from '../../functions/src/base/tresorerie-onglets.js';
+
+export const AUJOURDHUI = '2026-12-15';
+const https = (hote, chemin = '') => `${['https', ''].join(':')}//${hote}${chemin}`;
+export const FICHE = () => ({ adresseBase: https('base.exemple.test'), clePublique: 'cle-publique-fictive', espace: 'espace-essai', webhooks: {} });
+
+let n = 0;
+/** Une ligne brute (forme de la vue, montants en centimes). Par défaut : 100 € à payer le 20/12/2026. */
+export const ligne = (sur = {}) => {
+  n += 1;
+  return {
+    echeance_id: `e${n}`, ligne_id: `l${n}`, societe_id: 's1', origine: 'saisie', nom: 'Société A', sens: 'fournisseur', famille: 'normal', numero: `F-${n}`, date_piece: '2026-12-01',
+    montant_signe: -10000, avoir: false, date_lue: null, date_saisie: '2026-12-20', date_echeance: '2026-12-20', regle_le: null, moyen: 'virement', delegation: false, delegation_payee_le: null,
+    urgent: false, a_confirmer: false, rang: 1, nb_parts: 1, ...sur,
+  };
+};
+
+/** Le jeu du dessin : un peu de tout, en décembre 2026 (aujourd'hui = 15/12/2026). */
+export const LIGNES = () => [
+  ligne({ nom: 'Société A', numero: 'FA-101', date_echeance: '2026-09-30', date_saisie: '2026-09-30', montant_signe: -10000 }),
+  ligne({ nom: 'Société B', numero: 'FA-202', date_echeance: '2026-12-20', date_saisie: '2026-12-20', urgent: true, montant_signe: -100000 }),
+  ligne({ nom: 'Société C', numero: 'COT-12', famille: 'cotisations', date_echeance: '2026-12-25', date_saisie: '2026-12-25', moyen: 'prelevement' }),
+  ligne({ nom: 'Société D', numero: 'TVA-11', famille: 'tva', date_echeance: '2026-12-26', date_saisie: '2026-12-26', moyen: 'prelevement' }),
+  ligne({ nom: 'Société E', sens: 'client', numero: 'FC-77', montant_signe: 100000, date_echeance: '2026-12-27', date_saisie: '2026-12-27' }),
+  ligne({ nom: 'Société F', numero: 'FA-303', delegation: true, date_echeance: '2026-12-28', date_saisie: '2026-12-28' }),
+  ligne({ nom: 'Société G', numero: 'FA-404', date_echeance: '2026-12-02', date_saisie: '2026-12-02', regle_le: '2026-12-03' }),
+  ligne({ nom: 'Société H', numero: null, date_echeance: null, date_saisie: null, montant_signe: null, moyen: null }),
+  ligne({ nom: 'Société A', numero: 'FA-505', date_echeance: '2026-09-15', date_saisie: '2026-09-15', regle_le: '2026-12-05', moyen: 'cheque' }),
+];
+
+/**
+ * `options` : { lignes, aujourdhui, refus: { statut, code, message } (la porte refuse), enAttente (toute lecture ne rend rien tant que `window.__liberer()` n'est pas appelé),
+ * retarde: ['2026-11'] (une lecture de ce mois reste en attente jusqu'à `window.__liberer()` : la vraie course entre deux clics), sansMois: ['2026-11'] (ce mois n'existe plus : le serveur répond `demande_invalide`),
+ * sansConnexion (la fiche de connexion à la base n'est pas écrite : « connexion non réglée »), vue : 'mois' par défaut }.
+ * À poser AVANT `connecter`. `window.__appels` : tous les appels (chemin, méthode, corps) ; une écriture serait vue ici.
+ */
+export async function poserFauxTresorerie(page, options = {}) {
+  if (!options.sansConnexion) await ecrireDocument('base_parametres/connexion', FICHE());
+  const lignes = options.lignes ?? LIGNES();
+  const aujourdhui = options.aujourdhui ?? AUJOURDHUI;
+  const reponses = {};
+  const mois = construireTableau(lignes, { aujourdhui }).onglets.map((o) => o.mois);
+  for (const m of mois) if (!(options.sansMois ?? []).includes(m)) reponses[`${m}|mois`] = construireTableau(lignes, { aujourdhui, mois: m });
+  reponses['|mois'] = construireTableau(lignes, { aujourdhui });
+  for (const vue of ['en_retard', 'sans_date']) reponses[`|${vue}`] = construireTableau(lignes, { aujourdhui, vue });
+  await page.addInitScript(({ reponses: pre, opts }) => {
+    window.__appels = [];
+    window.__lectures = 0;
+    const rep = (corps, statut = 200) => new Response(JSON.stringify(corps), { status: statut, headers: { 'Content-Type': 'application/json' } });
+    const fetchImpl = async (url, init = {}) => {
+      const u = new URL(url);
+      const corps = init.body ? JSON.parse(init.body) : null;
+      window.__appels.push({ methode: init.method ?? 'GET', chemin: u.pathname, corps });
+      if (u.pathname === '/action/tresorerie_lire_tableau' && init.method === 'POST') {
+        window.__lectures += 1;
+        if (opts.refus) return rep({ code: opts.refus.code, message: opts.refus.message }, opts.refus.statut);
+        if (opts.enAttente || (corps?.vue === 'mois' && corps?.mois && opts.retarde.includes(corps.mois))) await new Promise((suite) => { window.__liberer = suite; });
+        const vue = corps?.vue ?? 'mois';
+        const r = pre[`${vue === 'mois' ? (corps?.mois ?? '') : ''}|${vue}`];   // une vue « tous les mois » ignore le mois, comme le serveur
+        return r ? rep({ ...r, ok: true }) : rep({ code: 'demande_invalide', message: 'Demande invalide.' }, 400);
+      }
+      return rep({ code: 'introuvable', message: 'Introuvable.' }, 404);
+    };
+    window.__accesBase = { fetchImpl, jeton: 'jeton-fictif', claims: { role: 'authenticated', espace_base: 'espace-essai' } };
+  }, { reponses, opts: { refus: options.refus ?? null, enAttente: options.enAttente === true, retarde: options.retarde ?? [] } });
+  return reponses;
+}

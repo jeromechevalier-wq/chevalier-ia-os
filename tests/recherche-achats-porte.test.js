@@ -146,7 +146,7 @@ describe('R3 lecture seule, un seul espace', () => {
 describe('R4 qui a le droit', () => {
   test('R4.1 n8n et les robots sont refusés avant la base ; un assistant doit être un compte autorisé ; sa voie est notée', async () => {
     const { base, chercher } = monter();
-    for (const voie of ['n8n', 'robot_courrier', 'robot_lecture', 'courrier_auto', null]) await assert.rejects(chercher('villa', {}, voie), { code: 'voie_refusee' });
+    for (const voie of ['n8n', 'robot_courrier', 'robot_lecture', 'courrier_auto', 'routine', null]) await assert.rejects(chercher('villa', {}, voie), { code: 'voie_refusee' });
     assert.equal(base.ouvertures.n, 0);
     const inconnu = monter({}, { estCompteAutorise: async () => false });
     await assert.rejects(inconnu.chercher('villa', {}, 'assistant_claude'), { code: 'acces_refuse' });

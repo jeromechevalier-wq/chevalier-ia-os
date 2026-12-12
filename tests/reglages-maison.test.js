@@ -50,7 +50,7 @@ describe('Fiche reglages_maison/maison : lecture', () => {
   });
   test('RM4 listes absentes = vides (personne), textes absents = vides', () => {
     const f = validerReglagesMaison({});
-    for (const l of ['comptes_autorises', 'comptes_jerome_seul', 'super_admins', 'comptes_oauth_autorises']) assert.deepEqual([...f[l]], []);
+    for (const l of ['comptes_autorises', 'comptes_jerome_seul', 'super_admins', 'comptes_oauth_autorises', 'comptes_tresorerie']) assert.deepEqual([...f[l]], []);   // 5e liste : la Trésorerie (12/12/2026)
     for (const t of ['proprietaire_par_defaut', 'n8n_url', 'projet_plateforme_lie']) assert.equal(f[t], '');
   });
   test('RM5 cache de 60 s : une seule lecture pendant 60 s, une nouvelle ensuite', async () => {

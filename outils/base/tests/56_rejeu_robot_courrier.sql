@@ -107,14 +107,21 @@ set role robot_lecture;
 insert into public.journal_modifications (table_nom, action, qui) values ('chantiers', 'insert', 'robot:lecture');
 reset role;
 select set_config('app.par_ou', '', false);
+-- 083 (PR 2 de la Trésorerie) : les mêmes lignes avec « robot:routine » (une fiche, une ligne de journal), pour prouver qu'un rejeu complet ne les réécrit pas.
+select pg_temp.entrer('espace-a', 'robot:routine');
+select set_config('app.par_ou', 'robot:routine', false);
+create temp table repere_56_routine as
+  select public.creer_chantier('Chantier R (inventé)', null, 'Client R', 'Adresse R', 100, 'en_cours', null, null, 'robot:routine') as chantier_id;
+grant select on repere_56_routine to public;
+select set_config('app.par_ou', '', false);
 select pg_temp.entrer('espace-a', 'migration');
 
 -- L'état des lignes « robot:courrier » (empreinte de leur contenu), à comparer après chaque rejeu.
 create or replace function pg_temp.lignes_robot() returns text language sql as $$
   select (select string_agg(c.id || ':' || c.cree_par || ':' || c.modifie_par || ':' || coalesce(c.par_ou, '-'), '|' order by c.id)
-            from public.chantiers c where c.cree_par in ('robot:courrier', 'robot:lecture'))
+            from public.chantiers c where c.cree_par in ('robot:courrier', 'robot:lecture', 'robot:routine'))
       || '#' || (select string_agg(j.id || ':' || j.qui || ':' || coalesce(j.par_ou, '-'), '|' order by j.id)
-            from public.journal_modifications j where j.qui in ('robot:courrier', 'robot:lecture'))
+            from public.journal_modifications j where j.qui in ('robot:courrier', 'robot:lecture', 'robot:routine'))
 $$;
 do $$
 declare v_c int; v_j int;
@@ -124,6 +131,10 @@ begin
   perform pg_temp.egal(v_c, 1, '1.8 : une fiche « robot:courrier » plantée');
   if v_j < 2 then raise exception '1.8 : au moins deux lignes de journal « robot:courrier » plantées (trouvé %)', v_j; end if;
   perform pg_temp.egal((select count(*)::int from public.chantiers where cree_par = 'robot:lecture' and modifie_par = 'robot:lecture' and par_ou = 'robot:lecture'), 1, '7b.11 ter : une fiche « robot:lecture » plantée');
+  perform pg_temp.egal((select count(*)::int from public.chantiers where cree_par = 'robot:routine' and modifie_par = 'robot:routine' and par_ou = 'robot:routine'), 1, '083 : une fiche « robot:routine » plantée');
+  if (select count(*) from public.journal_modifications where qui = 'robot:routine' and par_ou = 'robot:routine') < 1 then
+    raise exception '083 : au moins une ligne de journal « robot:routine » plantée';
+  end if;
   if (select count(*) from public.journal_modifications where qui = 'robot:lecture' and par_ou = 'robot:lecture') < 2 then
     raise exception '7b.11 ter : au moins deux lignes de journal « robot:lecture » plantées (la fiche et l''ajout sous le rôle)';
   end if;
@@ -227,6 +238,7 @@ select pg_temp.entrer(null, '');
 \ir ../migrations/080_ibans_arrivee.sql
 \ir ../migrations/081_previsionnel.sql
 \ir ../migrations/082_tresorerie.sql
+\ir ../migrations/083_tresorerie_pont.sql
 \ir aides.inc
 select pg_temp.entrer('espace-a', 'migration');
 do $$
@@ -240,6 +252,8 @@ begin
   perform pg_temp.egal(pg_has_role('robot_lecture', 'robot_reflets', 'usage'), false, '7b.11 bis : après le rejeu complet, robot_lecture n''hérite toujours pas de robot_reflets');
   perform pg_temp.egal(pg_has_role('robot_lecture', 'robot_reflets', 'member'), true, '7b.11 bis : après le rejeu complet, il en est toujours membre (le cadenas le laisse passer)');
   perform pg_temp.egal(public.est_par_ou_valide('robot:lecture'), true, '7b.11 ter : après le rejeu complet, robot:lecture est toujours un « par où » valide');
+  perform pg_temp.egal(public.est_par_ou_valide('robot:routine'), true, '083 : après le rejeu complet, robot:routine est toujours un « par où » valide');
+  perform pg_temp.egal('robot:routine' = any (public.acteurs_sans_personne()), true, '083 : après le rejeu complet, robot:routine est toujours un acteur sans personne');
   -- 2.17 (fin du 1.8) : APRÈS le rejeu complet (007 y a redonné lecture, ajout et modification à porte et robot_reflets, la lecture à indicateurs), les droits des
   -- quatre rôles sur les tables Courrier sont exactement ceux de 055 : chaque droit examiné, aucun en trop.
   perform pg_temp.egal(pg_temp.droits_courrier(), (select d from droits_courrier_avant_56),

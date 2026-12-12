@@ -1,0 +1,244 @@
+// Trésorerie : LES RÈGLES du tableau par mois, écrites UNE SEULE FOIS (fonctions pures : aucune base, aucun réseau, aucune horloge).
+// L'écran les lit par l'action `tresorerie_lire_tableau` ; l'Excel, la copie de nuit et l'e-mail du lundi (PR suivantes) réutiliseront ce même fichier.
+// Entrée : les lignes de la vue `tresorerie_v_echeances` (une par échéance), dates en TEXTE `AAAA-MM-JJ`, montants en CENTIMES entiers (jamais de virgule flottante).
+// Le signe est déjà calculé par la base (`montant_signe`) : il n'est jamais recalculé ici (seul le signe d'une ligne SANS montant se déduit de `sens` et `avoir`, pour choisir le mot).
+// `aujourdhui` vient de la base (date de Paris) : ce fichier ne lit jamais l'horloge de la machine.
+
+/** Premier onglet. Réglage à venir avec le jour de départ (PR 10) ; le client est choisi par ses données, jamais par son nom. */
+export const PREMIER_MOIS = '2026-01';
+/** Les onglets s'arrêtent au plus tard ce nombre de mois après le mois courant (une année mal lue ne crée pas des centaines d'onglets). */
+export const MOIS_A_VENIR_MAX = 24;
+/** Une date lue plus de ce nombre de mois après la date de la facture est signalée « à vérifier ». */
+export const MOIS_DATE_INVRAISEMBLABLE = 18;
+/** Une lettre de change est signalée à l'approche de son échéance (jours). */
+export const JOURS_TRAITE = 21;
+/** Une échéance à venir est orange jusqu'à ce nombre de jours (l'écran lit `jours`). */
+export const JOURS_PROCHE = 7;
+
+export const VUES = Object.freeze(['mois', 'en_retard', 'sans_date']);
+export class MoisHorsPlage extends Error {
+  constructor() { super('mois hors des onglets'); this.name = 'MoisHorsPlage'; }
+}
+
+const MOIS = /^\d{4}-(0[1-9]|1[0-2])$/;
+export const moisValide = (m) => typeof m === 'string' && MOIS.test(m);
+
+const moisDe = (date) => (typeof date === 'string' ? date.slice(0, 7) : null);
+const indiceMois = (m) => Number(m.slice(0, 4)) * 12 + (Number(m.slice(5, 7)) - 1);
+const moisDeIndice = (i) => `${String(Math.floor(i / 12)).padStart(4, '0')}-${String((i % 12) + 1).padStart(2, '0')}`;
+export const ajouterMois = (m, n) => moisDeIndice(indiceMois(m) + n);
+const maxMois = (a, b) => (a >= b ? a : b);
+const minMois = (a, b) => (a <= b ? a : b);
+
+const jourUtc = (date) => Date.UTC(Number(date.slice(0, 4)), Number(date.slice(5, 7)) - 1, Number(date.slice(8, 10))) / 86_400_000;
+/** Différence de dates en jours entiers (b - a), sur des dates `AAAA-MM-JJ` (aucun fuseau : ce sont des dates de Paris déjà calculées par la base). */
+export const joursEntre = (a, b) => Math.round(jourUtc(b) - jourUtc(a));
+
+/** Date + n mois, jour ramené à la fin du mois si besoin (31 janvier + 1 mois = 28 ou 29 février). */
+function dateApresMois(date, n) {
+  const m = ajouterMois(moisDe(date), n);
+  const dernier = new Date(Date.UTC(Number(m.slice(0, 4)), Number(m.slice(5, 7)), 0)).getUTCDate();
+  return `${m}-${String(Math.min(Number(date.slice(8, 10)), dernier)).padStart(2, '0')}`;
+}
+
+/** Signe d'une ligne : celui de la base ; sans montant, déduit de `sens` et `avoir` (pour choisir le mot, jamais pour un total). */
+function signeDe(l) {
+  if (Number.isInteger(l.montant_signe) && l.montant_signe !== 0) return l.montant_signe < 0 ? -1 : 1;
+  return (l.sens === 'client' ? 1 : -1) * (l.avoir ? -1 : 1);
+}
+
+const collateur = new Intl.Collator('fr', { sensitivity: 'base' });
+const cleNom = (nom) => String(nom ?? '').normalize('NFD').replace(/[̀-ͯ]/g, '').trim().toLowerCase().replace(/\s+/g, ' ');
+
+/** Qualités d'une ligne, calculées une fois (jamais deux règles pour la même chose). */
+function qualites(l, aujourdhui) {
+  const signe = signeDe(l);
+  const payee = Boolean(l.regle_le);
+  const delegationReglee = !payee && Boolean(l.delegation_payee_le);
+  const solde = payee || delegationReglee;
+  const dateEch = l.date_echeance ?? null;
+  const delegationEnCours = Boolean(l.delegation) && !solde;
+  const passee = dateEch !== null && dateEch < aujourdhui && !solde && !delegationEnCours;
+  return { signe, payee, delegationReglee, solde, dateEch, delegationEnCours, passee, sansDate: dateEch === null };
+}
+
+/** Le mot de l'état (le mot est toujours écrit : la couleur ne porte jamais seule le sens). */
+function etatDe(q) {
+  if (q.payee) return q.signe < 0 ? 'paye' : 'recu';
+  if (q.delegationReglee) return 'delegation_reglee';
+  if (q.delegationEnCours) return 'delegation';
+  if (q.signe > 0) return 'a_recevoir';
+  return q.passee ? 'impaye' : 'a_payer';
+}
+
+function etiquetteDe(l, q, aujourdhui) {
+  if (q.solde || q.delegationEnCours || q.sansDate) return null;
+  if (q.passee) return { type: 'retard', jours: joursEntre(q.dateEch, aujourdhui) };
+  const jours = joursEntre(aujourdhui, q.dateEch);
+  if (l.moyen === 'traite' && jours <= JOURS_TRAITE) return { type: 'traite', jours };
+  return { type: 'a_venir', jours };
+}
+
+/** Date lue à vérifier : non soldée, date de la lecture seule (jamais une date saisie), avant la date de la facture ou plus de 18 mois après (à défaut, après aujourd'hui). */
+function dateAVerifier(l, q, aujourdhui, apresPlafond) {
+  if (apresPlafond) return true;
+  if (q.solde || q.sansDate || (l.date_saisie ?? null) !== null || (l.date_lue ?? null) === null) return false;
+  const reference = l.date_piece ?? null;
+  if (reference !== null) return l.date_lue < reference || l.date_lue > dateApresMois(reference, MOIS_DATE_INVRAISEMBLABLE);
+  return l.date_lue > dateApresMois(aujourdhui, MOIS_DATE_INVRAISEMBLABLE);
+}
+
+/** Les boutons dont une ligne fait partie (calculé ici : l'écran filtre par appartenance, jamais par une règle à lui). */
+function boutonsDe(l, q, etat) {
+  const b = ['tout'];
+  if (q.passee && q.signe < 0) b.push('en_retard');
+  if (q.sansDate && !q.solde) b.push('sans_date');
+  if (l.urgent === true && !q.solde) b.push('urgent');
+  if (!q.solde && !q.delegationEnCours && q.signe < 0) {
+    b.push('a_payer');
+    if (l.famille === 'cotisations') b.push('cotisations');
+    if (l.famille === 'tva') b.push('tva');
+  }
+  if (!q.solde && !q.delegationEnCours && q.signe > 0) b.push('a_recevoir');
+  if (etat === 'delegation') b.push('delegation');
+  return b;
+}
+
+/** Les onglets (mois) et le mois courant effectif. */
+function planDesOnglets(lignes, aujourdhui) {
+  const courant = moisDe(aujourdhui);
+  let derniere = courant;
+  for (const l of lignes) {
+    const m = moisDe(l.date_echeance ?? null);
+    if (m !== null) derniere = maxMois(derniere, m);
+  }
+  const dernier = maxMois(PREMIER_MOIS, minMois(derniere, ajouterMois(courant, MOIS_A_VENIR_MAX)));
+  const courantEffectif = minMois(maxMois(courant, PREMIER_MOIS), dernier);
+  const mois = [];
+  for (let m = PREMIER_MOIS; m <= dernier; m = ajouterMois(m, 1)) mois.push(m);
+  return { mois, dernier, courantEffectif };
+}
+
+/** Où une ligne est montrée : liste de { mois, report, payeEn } (voir le tableau des règles de la spec §4). */
+function placements(l, q, plan) {
+  const { dernier, courantEffectif: m0 } = plan;
+  const dans = (m) => m >= PREMIER_MOIS && m <= dernier;
+  const dm = q.sansDate ? null : moisDe(q.dateEch);
+  const dmPlace = dm === null ? null : minMois(dm, dernier);
+  const sortie = [];
+  if (q.solde) {
+    const mp = moisDe(q.payee ? l.regle_le : l.delegation_payee_le);
+    const mpPlace = minMois(mp, dernier);
+    if (dmPlace !== null && dans(dmPlace)) sortie.push({ mois: dmPlace, report: false, payeEn: dmPlace !== mpPlace ? mp : null });
+    if (dans(mpPlace) && mpPlace !== dmPlace) sortie.push({ mois: mpPlace, report: false, payeEn: null });
+    return sortie;
+  }
+  if (dm === null) return [{ mois: m0, report: false, payeEn: null }];
+  if (dm > m0) return [{ mois: dmPlace, report: false, payeEn: null }];
+  for (let m = maxMois(dm, PREMIER_MOIS); m <= m0; m = ajouterMois(m, 1)) sortie.push({ mois: m, report: m !== dm, payeEn: null });
+  return sortie;
+}
+
+function ligneDeSortie(l, q, plan, aujourdhui, extra) {
+  const etat = etatDe(q);
+  const dm = q.sansDate ? null : moisDe(q.dateEch);
+  const apresPlafond = dm !== null && dm > plan.dernier;
+  return {
+    echeance_id: l.echeance_id, ligne_id: l.ligne_id, societe_id: l.societe_id ?? null, origine: l.origine ?? null,
+    nom: typeof l.nom === 'string' && l.nom.trim() !== '' ? l.nom : null,
+    premiere_de_societe: false,
+    numero: l.numero ?? null, date_piece: l.date_piece ?? null, montant: Number.isInteger(l.montant_signe) ? l.montant_signe : null,
+    echeance: q.dateEch,
+    etiquette: etiquetteDe(l, q, aujourdhui),
+    etat,
+    report: extra.report,
+    regle_le: l.regle_le ?? l.delegation_payee_le ?? null,
+    paye_en: extra.payeEn,
+    moyen: l.moyen ?? null,
+    rang: l.rang ?? 1, nb_parts: l.nb_parts ?? 1,
+    urgent: l.urgent === true, famille: l.famille ?? 'normal', a_confirmer: l.a_confirmer === true,
+    sans_date: q.sansDate, sans_montant: !Number.isInteger(l.montant_signe),
+    date_a_verifier: dateAVerifier(l, q, aujourdhui, apresPlafond),
+    boutons: boutonsDe(l, q, etat),
+    _signe: q.signe, _delegationEnCours: q.delegationEnCours, _solde: q.solde, _cle: cleNom(l.nom),
+  };
+}
+
+const sansTotal = (x) => !Number.isInteger(x.montant);
+const somme = (lignes) => lignes.reduce((t, x) => t + Math.abs(x.montant), 0);
+
+/** Ordre du tableau : nom (français, sans accents ni casse), puis échéance (sans date en dernier). Les lignes sans nom vont à la fin. */
+function trier(lignes) {
+  lignes.sort((a, b) => {
+    if ((a._cle === '') !== (b._cle === '')) return a._cle === '' ? 1 : -1;
+    const c = collateur.compare(a._cle, b._cle);
+    if (c !== 0) return c;
+    if ((a.echeance === null) !== (b.echeance === null)) return a.echeance === null ? 1 : -1;
+    if (a.echeance !== b.echeance) return a.echeance < b.echeance ? -1 : 1;
+    const n = collateur.compare(String(a.numero ?? ''), String(b.numero ?? ''));
+    if (n !== 0) return n;
+    if (a.rang !== b.rang) return a.rang - b.rang;
+    return String(a.echeance_id).localeCompare(String(b.echeance_id));
+  });
+  let precedente = null;
+  for (const x of lignes) {
+    x.premiere_de_societe = x._cle !== '' && x._cle !== precedente;
+    precedente = x._cle;
+  }
+  return lignes;
+}
+
+const nettoyer = (x) => { const { _signe, _delegationEnCours, _solde, _cle, ...propre } = x; return propre; };
+
+/**
+ * `construireTableau(lignesBrutes, { aujourdhui, mois, vue })` → la réponse de la porte (sans `ok`).
+ * `mois` : 'AAAA-MM' (défaut : le mois courant) ; `vue` : 'mois' (défaut), 'en_retard' ou 'sans_date' (toutes les lignes concernées, tous mois confondus, une fois chacune).
+ * Lève MoisHorsPlage si le mois demandé n'est pas un onglet.
+ */
+export function construireTableau(lignesBrutes, { aujourdhui, mois = null, vue = 'mois' }) {
+  if (!VUES.includes(vue)) throw new Error('vue inconnue');
+  const plan = planDesOnglets(lignesBrutes, aujourdhui);
+  const moisAffiche = mois ?? plan.courantEffectif;
+  if (!plan.mois.includes(moisAffiche)) throw new MoisHorsPlage();
+
+  const parMois = new Map(plan.mois.map((m) => [m, []]));
+  const ensemble = [];   // chaque échéance UNE fois (boutons « En retard » et « Sans date »)
+  for (const l of lignesBrutes) {
+    const q = qualites(l, aujourdhui);
+    for (const p of placements(l, q, plan)) parMois.get(p.mois).push(ligneDeSortie(l, q, plan, aujourdhui, p));
+    ensemble.push(ligneDeSortie(l, q, plan, aujourdhui, { report: false, payeEn: null }));
+  }
+
+  const dansLeMois = parMois.get(moisAffiche);
+  const total = (liste) => ({ nb: liste.length, total: somme(liste.filter((x) => !sansTotal(x))) });
+  const duMois = (nom) => dansLeMois.filter((x) => x.boutons.includes(nom));
+  const retards = ensemble.filter((x) => x.boutons.includes('en_retard'));
+  const sansDate = ensemble.filter((x) => x.boutons.includes('sans_date'));
+  const partAPayer = (liste) => liste.filter((x) => x._signe < 0 && !x._delegationEnCours);
+  const enRetard = { nb: new Set(retards.map((x) => x.ligne_id)).size, total: somme(retards.filter((x) => !sansTotal(x))) };
+  const boutons = {
+    en_retard: enRetard,
+    sans_date: { nb: sansDate.length, total: somme(partAPayer(sansDate).filter((x) => !sansTotal(x))) },
+    tout: { nb: dansLeMois.length },
+    urgent: { nb: duMois('urgent').length, total: somme(partAPayer(duMois('urgent')).filter((x) => !sansTotal(x))) },
+    a_payer: total(duMois('a_payer')),
+    a_recevoir: total(duMois('a_recevoir')),
+    cotisations: total(duMois('cotisations')),
+    tva: total(duMois('tva')),
+  };
+
+  const affichees = vue === 'en_retard' ? retards : vue === 'sans_date' ? sansDate : dansLeMois;
+  const totaux = {
+    a_payer: somme(affichees.filter((x) => x.boutons.includes('a_payer') && !sansTotal(x))),
+    a_recevoir: somme(affichees.filter((x) => x.boutons.includes('a_recevoir') && !sansTotal(x))),
+    delegation: somme(affichees.filter((x) => x.etat === 'delegation' && !sansTotal(x))),
+  };
+  const lignes = trier([...affichees]).map(nettoyer);
+
+  return {
+    aujourdhui, mois_courant: plan.courantEffectif, mois: moisAffiche, vue,
+    onglets: plan.mois.map((m) => ({ mois: m, nb: parMois.get(m).length })),
+    boutons, bandeau: { nb: enRetard.nb, total: enRetard.total },
+    lignes, totaux,
+  };
+}

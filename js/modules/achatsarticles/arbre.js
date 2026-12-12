@@ -113,7 +113,7 @@ export function trierNoeuds(noeuds, tri, outils) {
  */
 export function ouvertDOffice(noeud, criteres) {
   if (noeud.type !== 'groupe') return false;
-  if (criteres.fournisseurs?.length) return true;
+  if (criteres.fournisseurs?.length || criteres.statuts?.length || criteres.aRelancer) return true; // N5 : le filtre d'état de négociation déplie aussi les groupes
   const nom = normaliser(noeud.groupe.nom);
   return [criteres.recherche, criteres.article].some((t) => {
     const mots = normaliser(t ?? '').split(/\s+/).filter(Boolean);

@@ -3,8 +3,8 @@
 import { test, beforeEach } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import { lireModulesMaison, modulesDeLaMaison, devisSurSql, SOURCE_DEVIS_SQL, SOURCE_DEVIS_FIREBASE } from '../js/os/maison-modules.js';
-import { remplirComptesMaison, viderComptesMaison, modulesEcranBrut } from '../js/os/comptes-maison.js';
+import { lireModulesMaison, modulesDeLaMaison, moduleDeLaRoute, devisSurSql, SOURCE_DEVIS_SQL, SOURCE_DEVIS_FIREBASE } from '../js/os/maison-modules.js';
+import { remplirComptesMaison, viderComptesMaison, modulesEcranBrut, sansTresorerieSiNonAutorise } from '../js/os/comptes-maison.js';
 import { MODULES_DECLARES, verifierActivation, modulesActifsDuClient } from '../js/os/registre.js';
 
 // Les modules montables, sans leur montage (js/os/modules.js importe le code des modules) : mêmes id et mêmes champs seulJerome et surReglage (Devis 0.2.0, 28/11/2026).
@@ -117,4 +117,30 @@ test('SD3 devisSurSql : devis et devisbase listés ensemble (dans les deux ordre
   assert.ok(verifierActivation(['devis', 'devisbase'], { maison: true }).actifs.includes('devis'));
   assert.equal(devisSurSql({ modules: ['devis', 'devisbase'], source: 'sql' }), true);
   assert.equal(devisSurSql({ modules: ['devisbase', 'devis'], source: 'sql' }), true);
+});
+
+// T-PR3.24 : le masquage de la Trésorerie par compte (fonction pure de js/os/comptes-maison.js, la même que celle de js/main.js).
+const choixTresorerie = (accueil = null) => ({
+  accueil,
+  modules: [
+    { id: 'tresorerie', entreeMenu: 'tresorerie/tableau', ecrans: [{ route: 'tresorerie/tableau' }] },
+    { id: 'console', entreeMenu: 'console/espaces' },
+    { id: 'achatsfactures', entreeMenu: 'achatsfactures/liste' },
+  ],
+});
+
+test('T-PR3.24 masquage : un compte non listé ne voit ni l’entrée ni la route de la Trésorerie ; un compte listé la voit', () => {
+  const sans = sansTresorerieSiNonAutorise(choixTresorerie(), { voit: false, moduleDeLaRoute });
+  assert.deepEqual(sans.modules.map((m) => m.id), ['console', 'achatsfactures']);
+  const avec = sansTresorerieSiNonAutorise(choixTresorerie(), { voit: true, moduleDeLaRoute });
+  assert.deepEqual(avec.modules.map((m) => m.id), ['tresorerie', 'console', 'achatsfactures']);
+});
+
+test('T-PR3.24 masquage : si l’accueil était la Trésorerie, il passe au premier module visible (ni la Console, ni un module caché), sinon aux réglages', () => {
+  const r = sansTresorerieSiNonAutorise(choixTresorerie('tresorerie/tableau'), { voit: false, moduleDeLaRoute });
+  assert.equal(r.accueil, 'achatsfactures/liste');
+  const cache = sansTresorerieSiNonAutorise(choixTresorerie('tresorerie/tableau'), { voit: false, masques: ['achatsfactures'], moduleDeLaRoute });
+  assert.equal(cache.accueil, 'reglages');
+  const autre = sansTresorerieSiNonAutorise(choixTresorerie('achatsfactures/liste'), { voit: false, moduleDeLaRoute });
+  assert.equal(autre.accueil, 'achatsfactures/liste');
 });

@@ -68,6 +68,7 @@ import { exporterLignes, exporterDetailNegociations } from './export.js';
 import { LIBELLE_HAUSSE, BULLE_MONTANT, hausseFournisseur, celluleHausse, exportHausse } from '../achatscommun/hausse-an.js';
 import { TEXTE_RIEN_A_EXPORTER, comptesCsv } from './csv.js';
 import { ongletsPossibles } from '../achatscommun/onglets-possibles.js';
+import { prendreAvisListe } from '../achatscommun/negociation-evidence.js';
 
 export const TITRE = 'Fournisseurs';
 export const AIDE = 'Les fournisseurs de l’espace et leurs IBAN, lus dans la base.';
@@ -267,6 +268,8 @@ export function rendreEcran(conteneur, { lire = lireFournisseurs, gestes = geste
   vider(conteneur);
   conteneur.append(page);
   let vivant = true;
+  const avisDecision = prendreAvisListe(); // ancienne adresse d'une négociation introuvable : la liste le dit (N5)
+  const effacerAvisDecision = () => page.querySelector('[data-role="avis-negociation-introuvable"]')?.remove(); // l'avis ne suit pas la personne sur « Fournisseurs »
   let toutes = [];
   let essais = null; // A41 : fournisseurs d'essai ({ ids, sirens }) ou null
   // Onglets : les critères (recherche, filtres) sont gardés dans l'onglet de la liste (`poste.garder`) et repris au retour ; le tri a déjà sa préférence. Un état illisible = critères vides.
@@ -505,6 +508,7 @@ export function rendreEcran(conteneur, { lire = lireFournisseurs, gestes = geste
     prefs.activer(perso);
     if (change) poids = [...POIDS_DEPART];
     surNegociations = fournie.id === 'negociations';
+    if (change) effacerAvisDecision();
     if (perso) {
       criteres = criteresDepart({ criteres: { ...perso.etat.filtresAjoutes, recherche: criteres.recherche } });
       tri = { ...perso.etat.tri };
@@ -874,7 +878,7 @@ export function rendreEcran(conteneur, { lire = lireFournisseurs, gestes = geste
     zone = h('div', { class: 'zone-affaires' });
     fermerFiche({ sansFocus: true }); // une liste redessinée en entier : la fiche se referme
     vueFiche = h('section', { class: 'vue-fiche-fournisseur', 'aria-label': 'Fiche du fournisseur', hidden: true, dataset: { role: 'fiche-fournisseur' } });
-    remplir(page, entete(phrase, [boutonExport, blocPlus()]), avis, cadre, barre, zone, vueFiche);
+    remplir(page, entete(phrase, [boutonExport, blocPlus()]), avisDecision ? h('p', { class: 'aide', role: 'status', dataset: { role: 'avis-negociation-introuvable' } }, avisDecision) : null, avis, cadre, barre, zone, vueFiche);
     dessinerZone();
     if (!defilementRepris) { defilementRepris = true; const d = poste?.etat?.defilement; if (Number.isFinite(d) && d > 0) conteneur.scrollTop = d; } // position de défilement reprise une seule fois
     lancerDepenses(); // total dépensé : lu à part, comme le surcoût
@@ -1023,6 +1027,7 @@ export function rendreEcran(conteneur, { lire = lireFournisseurs, gestes = geste
   function regler(voulue) {
     if (typeof voulue !== 'boolean' || surNegociations === voulue) return;
     surNegociations = voulue;
+    effacerAvisDecision();
     poids = [...POIDS_DEPART];
     prefs.activer(null);
     criteres = { ...criteres, statuts: [...vueFournie().statuts] };

@@ -316,6 +316,7 @@ begin
   perform public.tresorerie_ajouter_ligne(v_s, 'F-1', public.tresorerie_aujourdhui(), 100, false, public.tresorerie_aujourdhui() + 10, 'virement', false);
   perform public.tresorerie_saisir_solde(1000, public.tresorerie_aujourdhui());
   perform public.tresorerie_creer_repetition(v_s, 'mois', 5, 100, 'virement', false);
+  perform public.tresorerie_regler_depart(public.tresorerie_aujourdhui());   -- 083 : le jour J du pont (table tresorerie_reglages)
   perform set_config('app.par_ou', v_avant, false);
 end $$;
 -- 074 : l'essai réel est celui de l'ÉCRAN (le numéro d'une facture ne se corrige que par cette voie) ; la voie est remise à vide après le bloc.

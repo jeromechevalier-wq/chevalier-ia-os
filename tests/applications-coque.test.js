@@ -68,7 +68,7 @@ test('3 maison, titulaire : tout le catalogue (Achats compris, sans la Console),
   // le catalogue du titulaire = les lignes de la plateforme + les blocs réservés activables dans une maison
   const plateforme = interrupteursDuClient([]).map((l) => l.id);
   // Achats, Devis 0.2.0 (`devisbase`, 28/11/2026) et Courrier (03/12/2026, sans écran avant la PR 8) : activables seulement dans une maison, absents de la plateforme.
-  assert.deepEqual(ids.filter((id) => id !== 'achats' && id !== 'devisbase' && id !== 'courrier'), plateforme);
+  assert.deepEqual(ids.filter((id) => id !== 'achats' && id !== 'devisbase' && id !== 'courrier' && id !== 'tresorerie'), plateforme);   // Trésorerie (12/12/2026) : aussi activable seulement dans une maison
 });
 
 test('3 « Modules actifs » n’est plus une page technique cachée ; chez Jérôme et sur la plateforme, la liste d’avant (interrupteursDuClient) reste servie', () => {

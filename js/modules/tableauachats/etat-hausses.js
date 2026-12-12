@@ -2,7 +2,7 @@
 // { typeListe, vue, filtresAjoutes, recherche, tri, page, ligneOuverte, masques }. Un objet SIMPLE (textes, nombres, booléens, tableaux, objets, null : jamais une fonction, un Set ni une Map) :
 // le magasin des postes de travail le copie en profondeur et refuse tout état avec une fonction. Logique PURE : aucune fonction ne modifie l'état reçu. Modèle : etat-negociations.js.
 import { FILTRES_ETAT, TRI_GROUPES_DEFAUT } from './prix.js';
-import { TYPE_LISTE_HAUSSES, VUE_PAR_DEFAUT, VUE_DE_L_ONGLET, TRIS_HAUSSES, vueParId } from './vues-hausses.js';
+import { TYPE_LISTE_HAUSSES, VUE_PAR_DEFAUT, VUE_DE_L_ONGLET, TRIS_HAUSSES, vueParId, estVueRetiree } from './vues-hausses.js';
 
 export { TRIS_HAUSSES };
 
@@ -60,7 +60,9 @@ export function etatValide(etat) {
  * AUTRE vue (arrivée par le menu « Hausses de prix » alors que le poste était sur « Tous les prix ») = `etatApresChangementDeVue` ; état absent ou invalide = null. `vueDeLAdresse` null (adresse sans vue :
  * le bouton « Prix et hausses » du Tableau de bord) : l'état valide est repris tel quel, sinon `etatInitial(VUE_DE_L_ONGLET)`. Ne modifie pas l'état reçu.
  */
-export function etatDepartDuPoste(etatGarde, vueDeLAdresse) {
+export function etatDepartDuPoste(etatBrut, vueDeLAdresse) {
+  // N5 : un état gardé depuis l'ancienne vue « Négociations » (retirée) s'ouvre sur « À décider » (l'avis est dit par l'écran).
+  const etatGarde = estVueRetiree(etatBrut?.vue) ? { ...etatBrut, vue: VUE_PAR_DEFAUT } : etatBrut;
   const sansVue = vueDeLAdresse === null || vueDeLAdresse === undefined;
   if (!etatValide(etatGarde)) return sansVue ? etatInitial(VUE_DE_L_ONGLET) : null;
   if (sansVue || etatGarde.vue === vueDeLAdresse) return copie(etatGarde);
