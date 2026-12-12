@@ -6,12 +6,14 @@ import assert from 'node:assert/strict';
 import { validerConfiguration } from '../functions/src/base/porte-base.js';
 import { SQL_CATALOGUE_RELATIONS, SQL_CATALOGUE_FONCTIONS } from '../functions/src/base/porte-requetes.js';
 import {
-  creerServiceTresorerie, SQL_ACCES, SQL_AUJOURDHUI, SQL_ECHEANCES, ACTIONS_TRESORERIE, ACTIONS_LECTURE_TRESORERIE, LIGNES_MAX, OCTETS_EXCEL_MAX, lireDonneesExcel, fabriquerExcelDepuis,
+  creerServiceTresorerie, SQL_ACCES, SQL_AUJOURDHUI, SQL_ECHEANCES, ACTIONS_TRESORERIE, ACTIONS_LECTURE_TRESORERIE, LIGNES_MAX, LIGNES_EXCEL_MAX, OCTETS_EXCEL_MAX, lireDonneesExcel, fabriquerExcelDepuis,
 } from '../functions/src/base/tresorerie-base.js';
 import { SQL_PREVISION, SQL_PREVISION_SEMAINES, SQL_PREVISION_LIGNES } from '../functions/src/base/tresorerie-prevision.js';
 import { TYPE_XLSX } from '../functions/src/base/tresorerie-excel.js';
 import { ouvrirClasseur } from '../functions/src/previsionnel/classeur.js';
 import { lireZip } from '../functions/src/previsionnel/zip-classeur.js';
+import { readFileSync, readdirSync } from 'node:fs';
+import { fileURLToPath } from 'node:url';
 
 const SECRET = { instance: 'projet-essai:europe-west9:base', base: 'chevalier_ia_essai_db', utilisateur: 'porte_fn', mot_de_passe: 'mdp-essai', espace: 'espace-essai', bucket: 'reserve-essai', cle_liens: 'k'.repeat(48), origines: ['https://site-essai.web.app'] };
 const CONFIG = validerConfiguration(JSON.stringify(SECRET));
@@ -128,6 +130,49 @@ describe('T-PR7.P2 qui a le droit', () => {
   });
 });
 
+describe('T-PR7.P2 l\'action est absente des listes de n8n, des assistants et du serveur MCP', () => {
+  test('T-PR7.P2 aucun fichier de functions/src (hors la porte de la trésorerie et son fabricant) ne cite l\'action ; le service est « écran seulement »', () => {
+    const racine = fileURLToPath(new URL('../functions/src/', import.meta.url));
+    const fichiers = [];
+    const parcourir = (dir) => { for (const e of readdirSync(dir, { withFileTypes: true })) { const c = `${dir}${e.name}`; if (e.isDirectory()) parcourir(`${c}/`); else if (e.name.endsWith('.js')) fichiers.push(c); } };
+    parcourir(racine);
+    assert.ok(fichiers.length > 50, 'le parcours a trouvé les fichiers');
+    const citent = fichiers.filter((f) => readFileSync(f, 'utf8').includes('tresorerie_exporter_excel')).map((f) => f.slice(racine.length)).sort();
+    assert.deepEqual(citent, ['base/tresorerie-base.js', 'base/tresorerie-excel.js']);
+    assert.equal(service().s.ecranSeulement, true);
+  });
+});
+
+describe('T-PR7.P1 lectures cohérentes et journal des pannes', () => {
+  test('T-PR7.P1 les cinq lectures se font dans UNE transaction en lecture seule à isolation « repeatable read » (même état de la base)', async () => {
+    const p = service();
+    await lire(p);
+    assert.equal(p.base.sqls().filter((q) => q === 'begin isolation level repeatable read read only').length, 1);
+    assert.equal(p.base.sqls().filter((q) => /^begin/.test(q)).length, 1);
+  });
+  test('T-PR7.P1 une autre lecture de la porte garde « begin read only » (seul l\'Excel change)', async () => {
+    const p = service();
+    await p.s.executer(NAV(), { action: 'tresorerie_lire_tableau' });
+    assert.ok(p.base.sqls().includes('begin read only'));
+    assert.ok(!p.base.sqls().some((q) => /repeatable/.test(q)));
+  });
+  test('T-PR7.P3 une panne de fabrication journalise le NOM de l\'erreur seulement (jamais son texte), et la réponse reste « erreur_base »', async () => {
+    const evenements = [];
+    const p = service({ base: fausseBase({ lignes: [null] }), evenements });
+    await assert.rejects(lire(p), refuse(500, 'erreur_base'));
+    const f = evenements.find((e) => e.evenement === 'tresorerie_fabrication');
+    assert.ok(f, JSON.stringify(evenements));
+    assert.equal(f.code, 'TypeError');
+    assert.ok(!/Société|100/.test(JSON.stringify(evenements)));
+  });
+  test('T-PR7.P3 plus de 60 000 lignes placées dans les onglets (une impayée ancienne compte dans chaque mois) : « trop_de_lignes » avant de fabriquer', async () => {
+    const lignes = Array.from({ length: 6000 }, (_, k) => ligne({ numero: `N-${k}`, date_echeance: '2026-01-05' }));
+    const p = service({ base: fausseBase({ lignes }) });
+    await assert.rejects(lire(p), refuse(500, 'trop_de_lignes'));
+    assert.equal(LIGNES_EXCEL_MAX, 60_000);
+  });
+});
+
 describe('T-PR7.P3 erreurs', () => {
   test('T-PR7.P3 une panne de base : message sans montant ni nom, base libérée', async () => {
     const p = service({ base: fausseBase({ erreurSur: SQL_ECHEANCES }) });
@@ -149,8 +194,13 @@ describe('T-PR7.P3 erreurs', () => {
   test('T-PR7.P3 le journal du serveur ne reçoit ni montant ni nom ni contenu du fichier', async () => {
     const p = service();
     const r = await lire(p);
+    assert.ok(p.evenements.length >= 1);
+    for (const e of p.evenements) {
+      assert.deepEqual(Object.keys(e).filter((k) => !['evenement', 'action', 'statut', 'code', 'dureeMs'].includes(k)), [], 'aucun champ en plus');
+      for (const valeur of Object.values(e)) assert.ok(typeof valeur === 'string' || typeof valeur === 'number');
+    }
     const texte = JSON.stringify(p.evenements);
-    assert.ok(!texte.includes(r.contenu.slice(0, 40)) && !/Société|100|F-\d/.test(texte), texte);
+    assert.ok(!texte.includes(r.contenu.slice(0, 40)) && !/Société|exemple\.test|F-\d|1000\.00|-100\.00/.test(texte), texte);
   });
 });
 

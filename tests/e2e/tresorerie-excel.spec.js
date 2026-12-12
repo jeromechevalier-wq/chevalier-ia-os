@@ -6,7 +6,7 @@ import { fileURLToPath } from 'node:url';
 import { readFile } from 'node:fs/promises';
 import { test, expect, connecter, JEROME, PROJET, FIRESTORE, ECRAN_PARCOURS, attendreCalme, ouvrirSectionReglages } from './outils.js';
 import { semerFicheEmulateur } from '../_fiche-emulateur.js';
-import { poserFauxTresorerie, LIGNES } from './_tresorerie-faux.js';
+import { poserFauxTresorerie, LIGNES, previsionDe } from './_tresorerie-faux.js';
 import { ouvrirClasseur } from '../../functions/src/previsionnel/classeur.js';
 import { cellule } from '../../functions/src/previsionnel/feuille.js';
 import { colVersNum } from '../../functions/src/previsionnel/formules.js';
@@ -16,6 +16,8 @@ const capturer = (page, nom) => page.screenshot({ path: `${DOSSIER}${nom}.png`, 
 const HOTE = new URL(FIRESTORE).host;
 const ATTENDUES = { annotation: { type: 'erreurs-reseau-attendues', description: 'le faux serveur répond une erreur' } };
 const tout = (page) => page.locator('[data-module="tresorerie"]');
+const PRENOMS = /\b(Jérôme|Jerome|Gilles|Jana|Yana|Ingrid|Sandrine|Charles|Marie|Pierre|Paul|Jean|Sophie|Julien|Nicolas|Thomas|Laurent|Céline|Isabelle)\b/i;
+const SAISIE = { montant: 10000000, date: '2026-12-08', saisi_jour: '2026-12-08' };
 const espaces = (t) => String(t).replace(/[  ]/g, ' ').replace(/\s+/g, ' ').trim();
 
 async function ouvrir(page, { sombre = false, route = 'tresorerie/tableau', ...options } = {}) {
@@ -82,13 +84,17 @@ test('T-PR7.E2 le bouton est occupé pendant la préparation (texte « Excel en 
   await expect(bouton).toHaveAttribute('aria-busy', 'true');
   await expect(bouton).toContainText('Excel en préparation…');
   await capturer(page, 'T-PR7.E2-bouton-occupe-clair');
-  await bouton.click({ force: true, noWaitAfter: true, timeout: 1000 }).catch(() => {});   // un clic sur un bouton désactivé n'a aucun effet : on le vérifie par le compteur
+  // Un second geste pendant le premier : le bouton des RÉGLAGES (autre écran, même verrou) ne lance pas un second fichier.
+  await page.evaluate(() => { location.hash = '#/reglages'; });
+  await attendreCalme(page);
+  await ouvrirSectionReglages(page, 'Trésorerie');
+  await page.locator('#reglages-export-tresorerie [data-action="exporter-excel"]').click();
+  await page.waitForTimeout(300);
   expect(await exports(page)).toBe(1);
   const [fichier] = await Promise.all([page.waitForEvent('download'), page.evaluate(() => window.__libererExcel())]);
   expect(fichier.suggestedFilename()).toBe('2026-12-15 tresorerie.xlsx');
-  await expect(bouton).toBeEnabled();
-  await expect(bouton).toHaveAttribute('aria-busy', 'false');
-  expect(await exports(page)).toBe(1);
+  await expect.poll(() => exports(page)).toBe(1);   // le clic des Réglages n'a rien lancé
+  await expect(toast(page).filter({ hasText: 'Fichier Excel téléchargé' })).toHaveCount(1);
 });
 
 // ————— T-PR7.E3 le fichier dit la même chose que l'écran —————
@@ -167,7 +173,7 @@ test('T-PR7.E5 « Imprimer » : l\'impression ne garde que le tableau du mois (t
   await page.emulateMedia({ media: 'print', colorScheme: 'light' });
   const titre = tout(page).locator('[data-role="titre-impression"]');
   await expect(titre).toBeVisible();
-  await expect(titre).toHaveText('Trésorerie : DÉCEMBRE 26');
+  await expect(titre).toHaveText('Trésorerie : DÉCEMBRE 26, le 15/12/26');
   await expect(tout(page).locator('table.tableau-tresorerie')).toBeVisible();
   await expect(tout(page).locator('th[data-colonne="par"]')).toContainText('PAR');   // le mot reste, l'entonnoir (un outil) disparaît
   await expect(tout(page).locator('th[data-colonne="par"] .icone')).toBeHidden();
@@ -175,6 +181,7 @@ test('T-PR7.E5 « Imprimer » : l\'impression ne garde que le tableau du mois (t
   await expect(page.locator('[data-role="copie"]')).toBeHidden();
   await expect(page.locator('.menu-nav')).toBeHidden();
   await expect(tout(page).locator('[data-role="pied"]')).toBeVisible();   // les totaux de l'onglet restent
+  await expect(tout(page).locator('[data-role="pied-entier"]')).toHaveCount(0);   // aucun filtre : rien à préciser
   await capturer(page, 'T-PR7.E5-impression-clair');
   const pdf = await page.pdf({ preferCSSPageSize: true, printBackground: true });
   const boite = /\/MediaBox\s*\[\s*0\s+0\s+([\d.]+)\s+([\d.]+)\s*\]/.exec(pdf.toString('latin1'));
@@ -183,32 +190,137 @@ test('T-PR7.E5 « Imprimer » : l\'impression ne garde que le tableau du mois (t
   expect(Number(boite[1])).toBeCloseTo(842, -1);                // A4 : 842 × 595 points
 });
 
-test('T-PR7.E5 le bouton « Imprimer » lance l\'impression du navigateur, en thème clair même en mode sombre, puis remet le thème', async ({ page }) => {
+const POSE = () => ({ theme: document.documentElement.dataset.theme, classe: document.body.classList.contains('impression-tresorerie'), regles: [...document.querySelectorAll('style[data-impression]')].map((x) => x.textContent) });
+const REMIS = { theme: 'sombre', classe: false, regles: [] };
+const brancherImpression = (page, comportement = 'rien') => page.evaluate(([c, pose]) => {
+  window.__impressions = [];
+  window.__etat = new Function(`return (${pose})()`);
+  window.print = () => { window.__impressions.push(window.__etat()); if (c === 'plante') throw new Error('impression impossible'); };
+}, [comportement, POSE.toString()]);
+const etat = (page) => page.evaluate(() => window.__etat());
+
+test('T-PR7.E5 le bouton « Imprimer » pose l\'état d\'impression (thème clair même en sombre, classe, A4 paysage), attend le dessin, lance l\'impression, et ne remet rien avant `afterprint`', async ({ page }) => {
   await ouvrir(page, { sombre: true });
-  await page.evaluate(() => {
-    window.__impressions = [];
-    window.print = () => window.__impressions.push({ theme: document.documentElement.dataset.theme, classe: document.body.classList.contains('impression-tresorerie'), page: [...document.querySelectorAll('style[data-impression]')].map((s) => s.textContent) });
-  });
+  await brancherImpression(page);
+  await page.evaluate(() => { window.__images = 0; const t = () => { window.__images += 1; window.__suite = requestAnimationFrame(t); }; t(); });
   await page.locator('[data-role="imprimer"]').click();
-  expect(await page.evaluate(() => window.__impressions)).toEqual([{ theme: 'clair', classe: true, page: ['@page { size: A4 landscape; margin: 10mm; }'] }]);
-  expect(await page.evaluate(() => document.documentElement.dataset.theme)).toBe('sombre');
-  expect(await page.evaluate(() => document.body.classList.contains('impression-tresorerie') || document.querySelectorAll('style[data-impression]').length > 0)).toBe(false);   // tout est remis après
+  await expect.poll(() => page.evaluate(() => window.__impressions.length)).toBe(1);
+  expect(await page.evaluate(() => window.__impressions)).toEqual([{ theme: 'clair', classe: true, regles: ['@page { size: A4 landscape; margin: 10mm; }'] }]);
+  expect(await page.evaluate(() => window.__images)).toBeGreaterThanOrEqual(2);   // au moins deux images dessinées entre le clic et l'impression
+  expect(await etat(page)).toEqual({ theme: 'clair', classe: true, regles: ['@page { size: A4 landscape; margin: 10mm; }'] });   // print() est revenu, mais rien n'est remis : c'est `afterprint` qui le fait
   await capturer(page, 'T-PR7.E5-bouton-imprimer-sombre');
   expect(await page.evaluate(() => window.__appels.filter((a) => a.chemin.includes('exporter')).length)).toBe(0);   // imprimer n'appelle aucune porte
+});
+
+test('T-PR7.E5 `afterprint` (impression faite OU annulée) remet le thème, la classe et la règle de page ; et une seule impression par clic', async ({ page }) => {
+  await ouvrir(page, { sombre: true });
+  await brancherImpression(page);
+  await page.locator('[data-role="imprimer"]').click();
+  await expect.poll(() => page.evaluate(() => window.__impressions.length)).toBe(1);
+  expect(await etat(page)).toMatchObject({ theme: 'clair', classe: true });
+  await page.evaluate(() => window.dispatchEvent(new Event('afterprint')));   // la personne a annulé (ou imprimé) : le navigateur le dit
+  expect(await etat(page)).toEqual(REMIS);
+  await page.evaluate(() => window.dispatchEvent(new Event('afterprint')));   // un second afterprint ne casse rien
+  expect(await etat(page)).toEqual(REMIS);
+  expect(await page.evaluate(() => window.__impressions.length)).toBe(1);
+});
+
+test('T-PR7.E5 filet : sans `afterprint`, le premier retour dans la page (clic) remet l\'état ; et un `print()` qui plante remet tout de suite', async ({ page }) => {
+  await ouvrir(page, { sombre: true });
+  await brancherImpression(page);
+  await page.locator('[data-role="imprimer"]').click();
+  await expect.poll(() => page.evaluate(() => window.__impressions.length)).toBe(1);
+  expect(await etat(page)).toMatchObject({ classe: true });
+  await page.locator('[data-role="titre-impression"]').dispatchEvent('pointerdown');
+  expect(await etat(page)).toEqual(REMIS);
+  await brancherImpression(page, 'plante');
+  await page.locator('[data-role="imprimer"]').click();
+  await expect.poll(() => page.evaluate(() => window.__impressions.length)).toBe(1);
+  await expect.poll(() => etat(page)).toEqual(REMIS);
+});
+
+test('T-PR7.E5 Ctrl+P : `beforeprint` pose le même état que le bouton, `afterprint` le remet ; une fois l\'écran quitté, plus rien n\'est posé', async ({ page }) => {
+  await ouvrir(page, { sombre: true });
+  await brancherImpression(page);
+  await page.evaluate(() => window.dispatchEvent(new Event('beforeprint')));
+  expect(await etat(page)).toEqual({ theme: 'clair', classe: true, regles: ['@page { size: A4 landscape; margin: 10mm; }'] });
+  await page.evaluate(() => window.dispatchEvent(new Event('beforeprint')));   // un second beforeprint ne double rien
+  expect((await etat(page)).regles).toHaveLength(1);
+  await page.evaluate(() => window.dispatchEvent(new Event('afterprint')));
+  expect(await etat(page)).toEqual(REMIS);
+  await page.evaluate(() => { location.hash = '#/reglages'; });
+  await attendreCalme(page);
+  await page.evaluate(() => window.dispatchEvent(new Event('beforeprint')));
+  expect(await etat(page)).toEqual(REMIS);   // l'écran du tableau n'est plus monté : il ne touche plus à la page
+});
+
+test('T-PR7.E5 la feuille dit ses filtres : titre « (À payer, PAR : CHQ) », date du jour, et « Totaux de l\'onglet entier » dans le pied', async ({ page }) => {
+  await ouvrir(page);
+  await tout(page).locator('[data-bouton="a_payer"]').click();
+  await page.locator('[data-role="entonnoir"]').click();
+  await page.locator('[data-role="fenetre-moyen"] label', { hasText: 'VIR' }).locator('input').check();
+  await page.evaluate(() => { document.body.classList.add('impression-tresorerie'); });
+  await page.emulateMedia({ media: 'print', colorScheme: 'light' });
+  await expect(tout(page).locator('[data-role="titre-impression"]')).toHaveText('Trésorerie : DÉCEMBRE 26 (À payer, PAR : VIR), le 15/12/26');
+  await expect(tout(page).locator('[data-role="pied-entier"]')).toBeVisible();
+  await expect(tout(page).locator('[data-role="pied-entier"]')).toHaveText('Totaux de l’onglet entier :');
+  await capturer(page, 'T-PR7.E5-impression-filtres-clair');
+  await page.emulateMedia({ media: 'screen' });
+  await expect(tout(page).locator('[data-role="pied-entier"]')).toBeHidden();   // à l'écran, rien de plus
+});
+
+test('T-PR7.E5 la Prévision imprimée (thème sombre) : thème clair attendu avant `print()` (le graphique est dessiné en clair, pareil que le graphique clair), ni boutons, ni pastilles, ni ⓘ, cases à écrire en texte simple', async ({ page }) => {
+  const lignes = LIGNES();
+  await ouvrir(page, { sombre: true, lignes, prevision: previsionDe(lignes, { saisie: SAISIE }), saisieExcel: SAISIE });
+  await page.locator('[data-role="onglet-prevision"]').click();
+  const canvas = tout(page).locator('[data-role="corps"] canvas').first();
+  await expect(canvas).toBeVisible();
+  await page.evaluate(() => {
+    window.__impressions = [];
+    window.print = () => { const c = document.querySelector('[data-module="tresorerie"] canvas'); window.__impressions.push({ theme: document.documentElement.dataset.theme, image: c ? c.toDataURL() : null }); };
+  });
+  await page.locator('[data-role="imprimer"]').click();
+  await expect.poll(() => page.evaluate(() => window.__impressions.length)).toBe(1);
+  const imprime = await page.evaluate(() => window.__impressions[0]);
+  expect(imprime.theme).toBe('clair');
+  expect(imprime.image).toBeTruthy();
+  // Le même graphique dessiné en thème clair « à la main », laissé deux images : mêmes pixels.
+  await page.evaluate(() => window.dispatchEvent(new Event('afterprint')));
+  await page.evaluate(() => { document.documentElement.dataset.theme = 'clair'; });
+  await page.evaluate(() => new Promise((f) => requestAnimationFrame(() => requestAnimationFrame(f))));
+  const clair = await page.evaluate(() => document.querySelector('[data-module="tresorerie"] canvas').toDataURL());
+  expect(imprime.image).toBe(clair);
+  // Mise en page imprimée de la Prévision.
+  await page.evaluate(() => document.body.classList.add('impression-tresorerie'));
+  await page.emulateMedia({ media: 'print', colorScheme: 'light' });
+  const prev = tout(page).locator('.tresorerie-prevision');
+  await expect(prev).toBeVisible();
+  await expect(tout(page).locator('[data-role="titre-impression"]')).toHaveText('Trésorerie : Prévision, le 15/12/26');
+  for (const sel of ['.bouton', '.tresorerie-semaines', '.tresorerie-aide', '.bouton-info']) {
+    if (sel !== '.bouton-info') expect(await prev.locator(sel).count(), `${sel} existe à l'écran`).toBeGreaterThan(0);   // (les ⓘ n'existent que s'il manque une donnée)
+    for (const el of await prev.locator(sel).all()) await expect(el, sel).toBeHidden();
+  }
+  const champs = prev.locator('input');
+  expect(await champs.count()).toBeGreaterThan(0);
+  for (const champ of await champs.all()) {
+    expect(await champ.evaluate((e) => getComputedStyle(e).borderTopWidth)).toBe('0px');
+    expect(await champ.evaluate((e) => getComputedStyle(e).backgroundColor)).toBe('rgba(0, 0, 0, 0)');
+  }
+  await capturer(page, 'T-PR7.E5-prevision-impression-clair');
 });
 
 test('T-PR7.E5 le titre d\'impression suit ce qui est affiché : un autre mois, la vue « En retard », le filtre, l\'onglet Prévision', async ({ page }) => {
   await ouvrir(page);
   const titre = tout(page).locator('[data-role="titre-impression"]');
   await tout(page).locator('.tresorerie-onglet', { hasText: /SEPTEMBRE/i }).click();
-  await expect(titre).toHaveText('Trésorerie : SEPTEMBRE 26');
+  await expect(titre).toHaveText('Trésorerie : SEPTEMBRE 26, le 15/12/26');
   await tout(page).locator('.tresorerie-onglet.courant').click();
   await tout(page).locator('[data-bouton="a_payer"]').click();
-  await expect(titre).toHaveText('Trésorerie : DÉCEMBRE 26 (À payer)');
+  await expect(titre).toHaveText('Trésorerie : DÉCEMBRE 26 (À payer), le 15/12/26');
   await tout(page).locator('[data-bouton="en_retard"]').click();
-  await expect(titre).toHaveText('Trésorerie : En retard : tous les mois');
+  await expect(titre).toHaveText('Trésorerie : En retard : tous les mois, le 15/12/26');
   await page.locator('[data-role="onglet-prevision"]').click();
-  await expect(titre).toHaveText('Trésorerie : Prévision');
+  await expect(titre).toHaveText('Trésorerie : Prévision, le 15/12/26');
 });
 
 // ————— T-PR7.E6 la section « Sauvegarde » —————
@@ -270,8 +382,10 @@ test('T-PR7.E8 à 1280 px la barre du titre tient (aucun défilement horizontal)
   const barre = await tout(page).locator('[data-role="outils"]').boundingBox();
   expect(barre.x + barre.width).toBeLessThanOrEqual(1280);
   await expect(tout(page).locator('[data-role="outils"]')).not.toContainText(/CRM/);
+  await expect(tout(page)).not.toContainText(PRENOMS);
   for (const role of ['excel', 'imprimer', 'lien-societes', 'lien-repetitions', 'modifier-facture', 'ajouter-facture']) await expect(page.locator(`[data-role="${role}"]`)).toBeVisible();
   await capturer(page, 'T-PR7.E8-barre-1280-clair');
   const appels = await page.evaluate(() => window.__appels.map((a) => a.chemin));
+  expect(appels.length).toBeGreaterThan(0);
   expect(appels.every((c) => c === '/action/tresorerie_lire_tableau')).toBe(true);   // charger l'écran ne fabrique aucun fichier
 });

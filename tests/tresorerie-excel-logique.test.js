@@ -4,11 +4,11 @@ import { test, describe } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import {
-  ACTION_EXPORTER_EXCEL, TYPE_XLSX, TEXTES_EXCEL, texteCopie, messageExport, MESSAGE_EXPORT_DEFAUT, MESSAGES_EXPORT, octetsDeBase64, nomSur, lireReponseExcel, titreImpression,
+  ACTION_EXPORTER_EXCEL, TYPE_XLSX, TEXTES_EXCEL, texteCopie, messageExport, MESSAGE_EXPORT_DEFAUT, MESSAGES_EXPORT, octetsDeBase64, nomSur, lireReponseExcel, titreImpression, OCTETS_MAX,
 } from '../js/modules/tresorerie/logique-excel.js';
 import { TEXTES, MESSAGES_ERREUR } from '../js/modules/tresorerie/logique.js';
-import { ACTIONS_TRESORERIE } from '../functions/src/base/tresorerie-base.js';
-import { fabriquerClasseurTresorerie } from '../functions/src/base/tresorerie-excel.js';
+import { ACTIONS_TRESORERIE, OCTETS_EXCEL_MAX } from '../functions/src/base/tresorerie-base.js';
+import { fabriquerClasseurTresorerie, TYPE_XLSX as TYPE_XLSX_SERVEUR } from '../functions/src/base/tresorerie-excel.js';
 import { creerDonnees } from '../js/modules/tresorerie/donnees.js';
 
 const ZIP = Buffer.concat([Buffer.from([0x50, 0x4b, 0x03, 0x04]), Buffer.alloc(40)]);
@@ -28,6 +28,8 @@ describe('T-PR7.L1 la porte et les noms', () => {
   });
   test('T-PR7.L1 le type du fichier est celui du serveur', () => {
     assert.equal(TYPE_XLSX, 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet');
+    assert.equal(TYPE_XLSX, TYPE_XLSX_SERVEUR);
+    assert.equal(OCTETS_MAX, OCTETS_EXCEL_MAX);
   });
 });
 
@@ -62,7 +64,8 @@ describe('T-PR7.L3 les erreurs lisent leur phrase en français', () => {
     }
   });
   test('T-PR7.L3 aucune phrase ne contient « CRM », de prénom ni d\'adresse web', () => {
-    for (const m of [...Object.values(MESSAGES_EXPORT), MESSAGE_EXPORT_DEFAUT, ...Object.values(TEXTES_EXCEL)]) assert.doesNotMatch(m, /CRM|https?:|www\./i, m);
+    const PRENOMS = /\b(Jérôme|Jerome|Gilles|Jana|Yana|Ingrid|Sandrine|Charles|Marie|Pierre|Paul|Jean|Sophie|Julien|Nicolas|Thomas|Laurent|Céline|Isabelle)\b/i;
+    for (const m of [...Object.values(MESSAGES_EXPORT), MESSAGE_EXPORT_DEFAUT, ...Object.values(TEXTES_EXCEL)]) { assert.doesNotMatch(m, /CRM|https?:|www\./i, m); assert.doesNotMatch(m, PRENOMS, m); }
   });
 });
 
@@ -101,10 +104,19 @@ describe('T-PR7.L4 lire la réponse de la porte', () => {
 });
 
 describe('T-PR7.L5 titre de l\'impression', () => {
-  test('T-PR7.L5 « Trésorerie : <ce qui est affiché> »', () => {
+  test('T-PR7.L5 « Trésorerie : <ce qui est affiché> », puis les filtres entre parenthèses, puis « , le JJ/MM/AA » (date de la base)', () => {
+    assert.equal(titreImpression('DÉCEMBRE 26', { aujourdhui: '2026-12-15' }), 'Trésorerie : DÉCEMBRE 26, le 15/12/26');
+    assert.equal(titreImpression('Prévision', { aujourdhui: '2026-12-15' }), 'Trésorerie : Prévision, le 15/12/26');
+    assert.equal(titreImpression('DÉCEMBRE 26', { filtres: ['À payer', 'PAR : CHQ'], aujourdhui: '2026-12-15' }), 'Trésorerie : DÉCEMBRE 26 (À payer, PAR : CHQ), le 15/12/26');
+    assert.equal(titreImpression('DÉCEMBRE 26', { filtres: [null, 'PAR : VIR, CHQ'], aujourdhui: '2026-12-15' }), 'Trésorerie : DÉCEMBRE 26 (PAR : VIR, CHQ), le 15/12/26');
+  });
+  test('T-PR7.L5 sans date lisible ou sans rien d\'affiché : jamais de « , le » vide', () => {
     assert.equal(titreImpression('DÉCEMBRE 26'), 'Trésorerie : DÉCEMBRE 26');
-    assert.equal(titreImpression('Prévision'), 'Trésorerie : Prévision');
+    assert.equal(titreImpression('DÉCEMBRE 26', { aujourdhui: 'hier' }), 'Trésorerie : DÉCEMBRE 26');
     assert.equal(titreImpression(''), 'Trésorerie');
+  });
+  test('T-PR7.L5 « Totaux de l\'onglet entier » est dit quand un filtre est actif', () => {
+    assert.equal(TEXTES_EXCEL.totauxEntier, 'Totaux de l’onglet entier');
   });
 });
 

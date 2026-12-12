@@ -1,6 +1,6 @@
 // Module Trésorerie, PR 7 : la logique PURE de l'Excel, de l'impression et de la section « Sauvegarde » (aucun DOM, aucun réseau : testé sans navigateur, tests/tresorerie-excel-logique.test.js).
 // Le fichier lui-même est fabriqué par le serveur (functions/src/base/tresorerie-excel.js) ; ici on ne fait que lire sa réponse, choisir le texte d'une erreur et dire la date de la copie de secours.
-import { MESSAGES_ERREUR, TEXTES } from './logique.js';
+import { MESSAGES_ERREUR, TEXTES, dateCourte } from './logique.js';
 
 export const ACTION_EXPORTER_EXCEL = 'tresorerie_exporter_excel';
 export const TYPE_XLSX = 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet';
@@ -12,6 +12,7 @@ export const TEXTES_EXCEL = Object.freeze({
   fait: 'Fichier Excel téléchargé',
   imprimer: 'Imprimer',
   titreImpression: 'Trésorerie',
+  totauxEntier: 'Totaux de l’onglet entier',
   sauvegardeTitre: 'Sauvegarde',
   sauvegardeAide: 'Télécharge un fichier Excel avec toute la trésorerie : un onglet par mois de janvier à la dernière échéance, puis la Prévision. Ce sont des valeurs, sans formule : une modification faite dans ce fichier ne remonte pas dans l’application.',
   sauvegardeAide2: 'Les lignes retirées, l’historique des modifications, les sociétés et les dépenses qui reviennent n’y sont pas.',
@@ -24,8 +25,16 @@ export const TEXTES_EXCEL = Object.freeze({
 export const CLASSE_IMPRESSION = 'impression-tresorerie';
 export const REGLE_PAGE = '@page { size: A4 landscape; margin: 10mm; }';
 
-/** Le titre de l'impression : « Trésorerie : DÉCEMBRE 26 », « Trésorerie : En retard : tous les mois », « Trésorerie : Prévision ». `quoi` : le mois lu (libellé d'onglet), le titre d'une vue ou « Prévision ». */
-export const titreImpression = (quoi) => (quoi ? `${TEXTES_EXCEL.titreImpression} : ${quoi}` : TEXTES_EXCEL.titreImpression);
+/**
+ * Le titre de l'impression : « Trésorerie : DÉCEMBRE 26 (À payer, PAR : CHQ), le 15/12/26 ». `quoi` : le mois lu (libellé d'onglet), le titre d'une vue ou « Prévision ». `filtres` : les mots des filtres
+ * actifs (la feuille dit ce qu'elle ne montre pas). `aujourdhui` : « AAAA-MM-JJ » donné par la base (jamais l'horloge du navigateur) ; absent ou illisible : pas de date.
+ */
+export function titreImpression(quoi, { filtres = [], aujourdhui = null } = {}) {
+  const base = quoi ? `${TEXTES_EXCEL.titreImpression} : ${quoi}` : TEXTES_EXCEL.titreImpression;
+  const f = filtres.filter(Boolean);
+  const jour = dateCourte(aujourdhui);
+  return `${base}${f.length ? ` (${f.join(', ')})` : ''}${jour ? `, le ${jour}` : ''}`;
+}
 
 /** « Copie de secours : jamais faite » tant qu'aucune copie n'a réussi ; sinon « Copie de secours : faite le 15/12/26 ». `date` : « AAAA-MM-JJ » (jamais une autre forme). */
 export function texteCopie(date) {

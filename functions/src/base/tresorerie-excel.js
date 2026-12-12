@@ -5,7 +5,7 @@
 // Aucune dépendance de plus : l'écrivain de zip et les outils XML sont ceux du Prévisionnel (functions/src/previsionnel/). Les textes (états, moyens, bulles) sont les mêmes que ceux de l'écran
 // (js/modules/tresorerie/logique.js) : un test les compare mot pour mot, le serveur ne peut pas importer le dossier js/.
 import { ecrireZip } from '../previsionnel/zip-classeur.js';
-import { encoderTexte } from '../previsionnel/xml.js';
+import { encoderTexte, encoderAttribut } from '../previsionnel/xml.js';
 import { construireTousLesMois } from './tresorerie-onglets.js';
 
 export const TYPE_XLSX = 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet';
@@ -34,6 +34,8 @@ export const TEXTES = Object.freeze({
   aucuneFacture: 'Aucune facture ce mois-ci.',
   aPayer: 'À payer', aRecevoir: 'À recevoir', delegation: 'Délégation (payée par les clients)',
   aucunSolde: 'Tape le solde lu à la banque.',
+  indisponible: 'Calcul indisponible.',
+  illisible: 'Valeur illisible.',
   note: 'Ce sont des valeurs, sans formule : une modification faite dans ce fichier ne remonte pas dans l’application.',
 });
 
@@ -134,11 +136,10 @@ function celluleXml(ref, c) {
   const s = c.s ? ` s="${c.s}"` : '';
   if (c.t === 'montant' && Number.isInteger(c.v)) return `<c r="${ref}"${s}><v>${montantXml(c.v)}</v></c>`;
   if (c.t === 'date' && typeof c.v === 'string' && JOUR.test(c.v)) return `<c r="${ref}"${s}><v>${serie(c.v)}</v></c>`;
-  if (c.t === 'texte') {
-    const t = texteSur(c.v);
-    return t === '' ? `<c r="${ref}"${s}/>` : `<c r="${ref}"${s} t="inlineStr"><is><t xml:space="preserve">${encoderTexte(t)}</t></is></c>`;
-  }
-  return '';
+  // Un texte, ou une valeur qu'on ne sait pas lire (date illisible, montant qui n'est pas un entier) : jamais une case vide sans raison : la valeur brute en texte sûr, ou « – ».
+  const brut = c.t === 'texte' ? c.v : (c.v === null || c.v === undefined || c.v === '' ? '–' : c.v);
+  const t = texteSur(brut);
+  return t === '' ? `<c r="${ref}"${s}/>` : `<c r="${ref}"${s} t="inlineStr"><is><t xml:space="preserve">${encoderTexte(t)}</t></is></c>`;
 }
 
 /** Une feuille : `lignes` = tableau de tableaux de cases (une case par colonne, null = vide). `filtre` : { premiere, derniere } (numéros de ligne) pour le filtre automatique. */
@@ -186,6 +187,8 @@ function remarquesDe(l) {
   if (l.date_a_verifier) r.push(BULLES.dateAVerifier);
   if (l.nb_parts > 1) r.push(`${l.rang} sur ${l.nb_parts}`);
   if (l.report) r.push('reportée d’un mois précédent');
+  const illisible = (v) => v !== null && v !== undefined && v !== '' && !JOUR.test(String(v));
+  if (illisible(l.date_piece) || illisible(l.echeance) || illisible(l.regle_le) || (l.montant !== null && l.montant !== undefined && !Number.isInteger(l.montant)) || (l.moyen && !Object.hasOwn(LIBELLES_MOYENS, l.moyen))) r.push(TEXTES.illisible);
   return r.join(' · ');
 }
 
@@ -209,7 +212,7 @@ function ongletMois(m, { st, aujourdhui }) {
       l.echeance ? cDate(l.echeance, st.xf({ police, fond, bord: true, format: 'date', aligner: 'left' })) : manquant(null),
       cTexte(MOT_ETAT[l.etat] ?? '', t),
       l.regle_le ? cDate(l.regle_le, st.xf({ police, fond, bord: true, format: 'date', aligner: 'left' })) : cTexte('', t),
-      l.moyen ? cTexte(LIBELLES_MOYENS[l.moyen] ?? '', t) : manquant(null),
+      l.moyen ? cTexte(Object.hasOwn(LIBELLES_MOYENS, l.moyen) ? LIBELLES_MOYENS[l.moyen] : String(l.moyen), t) : manquant(null),
       cTexte(remarquesDe(l), st.xf({ police, fond, bord: true, retour: true })),
     ]);
   }
@@ -234,10 +237,10 @@ function ongletPrevision(prevision, { st, aujourdhui }) {
   const nature = (ecrire) => cTexte(ecrire ? 'à taper dans l’application' : 'calculé', st.xf({ police: 'note', bord: true }));
   const remarque = (t) => cTexte(t, st.xf({ police: 'note' }));
   /** Une ligne du premier bloc : libellé, montant (ou « – » et sa raison), nature. `signe` : -1 pour une somme qui sort. */
-  const ligne = (libelle, centimes, { ecrire = false, signe = 1, gras = false, format = 'montant', pourquoi = '' } = {}) => {
+  const ligne = (libelle, centimes, { ecrire = false, signe = 1, gras = false, format = 'montant', pourquoi = '', depend = false } = {}) => {
     const brut = entier(centimes) ? (signe === 0 ? centimes : signe < 0 ? -Math.abs(centimes) : Math.abs(centimes)) : null;
     const fond = ecrire ? 'saisie' : 'calcule';
-    return [cTexte(libelle, gras ? fort : etiquette), brut === null ? cTexte('–', manquant) : cMontant(brut, st.xf({ police: gras ? 'gras' : 'normal', fond, bord: true, format })), nature(ecrire), remarque(brut === null ? (pourquoi || TEXTES.aucunSolde) : pourquoi)];
+    return [cTexte(libelle, gras ? fort : etiquette), brut === null ? cTexte('–', manquant) : cMontant(brut, st.xf({ police: gras ? 'gras' : 'normal', fond, bord: true, format })), nature(ecrire), remarque(brut === null ? (pourquoi || (depend ? TEXTES.aucunSolde : TEXTES.indisponible)) : pourquoi)];
   };
   const sansSolde = !saisie;
   const lignes = [
@@ -247,25 +250,25 @@ function ongletPrevision(prevision, { st, aujourdhui }) {
     [cTexte('Ligne', entete), cTexte('Montant (€)', entete), cTexte('Nature', entete), cTexte('REMARQUE', entete)],
   ];
   const libelleSaisie = saisie?.date ? `Solde lu à la banque, le ${dateCourte(saisie.date)}` : 'Solde lu à la banque';
-  lignes.push(ligne(libelleSaisie, saisie ? saisie.montant : null, { ecrire: true, signe: 0, format: 'solde' }));
-  lignes.push(ligne('Payé depuis cette saisie', sansSolde ? null : p.paye_depuis, { signe: -1 }));
-  lignes.push(ligne('Reçu depuis cette saisie', sansSolde ? null : p.recu_depuis, { signe: 1 }));
-  lignes.push(ligne('Solde calculé aujourd’hui', sansSolde ? null : p.solde_calcule, { signe: 0, gras: true, format: 'solde' }));
+  lignes.push(ligne(libelleSaisie, saisie ? saisie.montant : null, { ecrire: true, signe: 0, format: 'solde', depend: true }));
+  lignes.push(ligne('Payé depuis cette saisie', sansSolde ? null : p.paye_depuis, { signe: -1, depend: true }));
+  lignes.push(ligne('Reçu depuis cette saisie', sansSolde ? null : p.recu_depuis, { signe: 1, depend: true }));
+  lignes.push(ligne('Solde calculé aujourd’hui', sansSolde ? null : p.solde_calcule, { signe: 0, gras: true, format: 'solde', depend: true }));
   lignes.push(ligne('Encore à payer d’ici la fin du mois', p?.a_payer_fin_mois, { signe: -1, pourquoi: p?.nb_sans_date > 0 ? `dont ${p.nb_sans_date} ${p.nb_sans_date > 1 ? 'lignes sans date, comptées' : 'ligne sans date, comptée'} à payer` : '' }));
   const retard = entier(p?.dont_en_retard) && p.dont_en_retard > 0 ? `dont en retard : ${euros(p.dont_en_retard)}` : '';
-  const sansDateARecevoir = p?.nb_a_recevoir_sans_date > 0 ? `${p.nb_a_recevoir_sans_date} ${p.nb_a_recevoir_sans_date > 1 ? 'lignes à recevoir' : 'ligne à recevoir'} sans date, non comptées` : '';
+  const sansDateARecevoir = p?.nb_a_recevoir_sans_date > 0 ? `${p.nb_a_recevoir_sans_date} ${p.nb_a_recevoir_sans_date > 1 ? 'lignes à recevoir sans date, non comptées' : 'ligne à recevoir sans date, non comptée'}` : '';
   lignes.push(ligne('Encore à recevoir d’ici la fin du mois', p?.a_recevoir_fin_mois, { signe: 1, pourquoi: [retard, sansDateARecevoir].filter(Boolean).join(' · ') }));
-  lignes.push(ligne('Va rester à la fin du mois', sansSolde ? null : p.va_rester, { signe: 0, gras: true, format: 'solde' }));
+  lignes.push(ligne('Va rester à la fin du mois', sansSolde ? null : p.va_rester, { signe: 0, gras: true, format: 'solde', depend: true }));
   lignes.push([]);
   lignes.push([cTexte('Le compte semaine par semaine', st.xf({ police: 'gras' }))]);
   if (sansSolde || !p.semaines?.length) {
-    lignes.push([cTexte('–', manquant), cTexte(TEXTES.aucunSolde, st.xf({ police: 'note' }))]);
+    lignes.push([cTexte('–', manquant), cTexte(sansSolde ? TEXTES.aucunSolde : TEXTES.indisponible, st.xf({ police: 'note' }))]);
   } else {
     lignes.push(['Semaine', 'Du', 'Au', 'À payer (€)', 'À recevoir (€)', 'Ce qui restera sur le compte (€)', 'REMARQUE'].map((c) => cTexte(c, entete)));
     const calcule = (format, police = 'normal') => st.xf({ police, fond: 'calcule', bord: true, format });
     lignes.push([cTexte('Aujourd’hui', etiquette), null, null, null, null, cMontant(p.solde_calcule, calcule('solde', 'gras')), remarque('le solde calculé')]);
     for (const s of p.semaines) {
-      const manque = entier(s.solde_fin) && s.solde_fin < 0 ? `il manquera ${euros(-s.solde_fin)}` : '';
+      const manque = !entier(s.a_payer) || !entier(s.a_recevoir) || !entier(s.solde_fin) ? TEXTES.indisponible : (s.solde_fin < 0 ? `il manquera ${euros(-s.solde_fin)}` : '');
       lignes.push([
         cTexte(s.rang === 0 ? 'Cette semaine' : `Sem. du ${jourMois(s.debut)}`, etiquette),
         s.debut ? cDate(s.debut, st.xf({ bord: true, format: 'date', aligner: 'left' })) : null, s.fin ? cDate(s.fin, st.xf({ bord: true, format: 'date', aligner: 'left' })) : null,
@@ -290,10 +293,11 @@ const NS = 'xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main"';
  *  - `aujourdhui` : « AAAA-MM-JJ » (date de Paris donnée par la base).
  * Rend { octets (Buffer d'un .xlsx), onglets: [noms], nom (nom de fichier proposé), mois: nombre d'onglets de mois }. Même entrée = mêmes octets.
  */
-export function fabriquerClasseurTresorerie({ lignes, prevision, aujourdhui }) {
+export function fabriquerClasseurTresorerie({ lignes, prevision, aujourdhui, lignesMax = Infinity }) {
   if (!JOUR.test(String(aujourdhui))) throw new Error('aujourd’hui : date attendue');
   const st = fabriquerStyles();
   const tous = construireTousLesMois(lignes, { aujourdhui });
+  if (tous.mois.reduce((n, m) => n + m.lignes.length, 0) > lignesMax) throw Object.assign(new Error('trop_de_lignes'), { code: 'trop_de_lignes' });   // avant de fabriquer quoi que ce soit
   const debutAnnee = `${aujourdhui.slice(0, 4)}-01`;
   let retenus = tous.mois.filter((m) => m.mois >= debutAnnee);
   if (!retenus.length) retenus = tous.mois.filter((m) => m.mois === tous.mois_courant);
@@ -309,7 +313,7 @@ export function fabriquerClasseurTresorerie({ lignes, prevision, aujourdhui }) {
     + '</Types>';
   const racine = `${EN_TETE}<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument" Target="xl/workbook.xml"/></Relationships>`;
   const classeur = `${EN_TETE}<workbook ${NS} xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships"><bookViews><workbookView activeTab="${actif}"/></bookViews><sheets>`
-    + onglets.map((o, k) => `<sheet name="${encoderTexte(o.nom)}" sheetId="${k + 1}" r:id="rId${k + 1}"/>`).join('') + '</sheets></workbook>';
+    + onglets.map((o, k) => `<sheet name="${encoderAttribut(o.nom)}" sheetId="${k + 1}" r:id="rId${k + 1}"/>`).join('') + '</sheets></workbook>';
   const liens = `${EN_TETE}<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">`
     + onglets.map((_, k) => `<Relationship Id="rId${k + 1}" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/worksheet" Target="worksheets/sheet${k + 1}.xml"/>`).join('')
     + `<Relationship Id="rId${onglets.length + 1}" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/styles" Target="styles.xml"/></Relationships>`;

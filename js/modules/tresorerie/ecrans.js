@@ -1,6 +1,6 @@
 // ÉCRANS du module Trésorerie (PR 3) : tout ce qui dessine. Chargé à la demande par index.js (léger), au premier affichage de l'écran (js/os/ecrans-differes.js).
 // Module d'UN SEUL client (`seulJerome` et `surReglage`, js/os/registre.js) : monté seulement si le champ `modules` de la maison le liste, et seulement pour les comptes qui ont le droit
-// (js/os/comptes-maison.js). Les données vivent dans la base de l'espace (pas dans Firebase) : `demarrer` n'écoute rien. Lecture seule dans cette version ; « Excel » et « Imprimer » (PR 7) ne changent rien aux données.
+// (js/os/comptes-maison.js). Les données vivent dans la base de l'espace (pas dans Firebase) : `demarrer` n'écoute rien. Les écritures passent par les portes du serveur (PR 4) ; « Excel » et « Imprimer » (PR 7) ne changent rien aux données.
 import { naviguer } from '../../os/router.js';
 import { clientBase } from '../../os/acces-base.js';
 import { rendreTableau } from './ecran-tableau.js';

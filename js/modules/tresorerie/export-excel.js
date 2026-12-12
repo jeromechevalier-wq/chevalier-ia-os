@@ -35,10 +35,12 @@ export async function exporterExcel({ donnees = creerDonnees({ client: clientBas
 }
 
 /**
- * « Imprimer » : le navigateur imprime la page ; la feuille de style d'impression (css/tresorerie.css) ne garde que le tableau du mois affiché, en paysage A4. Juste avant l'impression : la classe
- * `impression-tresorerie` sur <body>, la règle de page et le thème CLAIR (le fond sombre ne s'imprime pas et le texte clair deviendrait invisible) ; tout est remis juste après.
+ * L'état « on imprime » : la classe `impression-tresorerie` sur <body>, la règle de page A4 paysage et le thème CLAIR (le fond sombre ne s'imprime pas et le texte clair deviendrait invisible).
+ * Posé UNE seule fois (le bouton « Imprimer » ET l'événement `beforeprint` du navigateur, donc Ctrl+P, passent par ici) ; remis par `remettre()`.
  */
-export function imprimer({ racine = document.documentElement, corps = document.body, fenetre = window, document: doc = document } = {}) {
+let etatImpression = null;
+export function poserImpression({ racine = document.documentElement, corps = document.body, document: doc = document } = {}) {
+  if (etatImpression) return etatImpression;
   const avant = racine.dataset.theme;
   racine.dataset.theme = 'clair';
   corps.classList.add(CLASSE_IMPRESSION);
@@ -46,17 +48,57 @@ export function imprimer({ racine = document.documentElement, corps = document.b
   regle.dataset.impression = 'tresorerie';
   regle.textContent = REGLE_PAGE;
   doc.head.append(regle);
-  let remis = false;
-  const remettre = () => {
-    if (remis) return;
-    remis = true;
-    if (avant === undefined) delete racine.dataset.theme; else racine.dataset.theme = avant;
-    corps.classList.remove(CLASSE_IMPRESSION);
-    regle.remove();
-    fenetre.removeEventListener?.('afterprint', remettre);
+  const nettoyages = [];
+  const etat = {
+    remettre() {
+      if (etatImpression !== etat) return;
+      etatImpression = null;
+      if (avant === undefined) delete racine.dataset.theme; else racine.dataset.theme = avant;
+      corps.classList.remove(CLASSE_IMPRESSION);
+      regle.remove();
+      nettoyages.splice(0).forEach((f) => f());
+    },
+    surNettoyage: (f) => nettoyages.push(f),
   };
-  fenetre.addEventListener?.('afterprint', remettre);
-  try { fenetre.print(); } finally { remettre(); }
+  etatImpression = etat;
+  return etat;
+}
+/** Remet l'état d'avant l'impression (sans effet s'il n'y en a pas). */
+export const remettreImpression = () => etatImpression?.remettre();
+
+/** Pendant que l'écran est monté : `beforeprint` pose l'état, `afterprint` le remet (Ctrl+P, menu du navigateur). Rend la fonction qui arrête la surveillance (et remet l'état). */
+export function surveillerImpression({ fenetre = window, ...options } = {}) {
+  const avant = () => poserImpression(options);
+  const apres = () => remettreImpression();
+  fenetre.addEventListener?.('beforeprint', avant);
+  fenetre.addEventListener?.('afterprint', apres);
+  return () => { fenetre.removeEventListener?.('beforeprint', avant); fenetre.removeEventListener?.('afterprint', apres); remettreImpression(); };
+}
+
+/** Deux images dessinées (le graphique relit les couleurs du thème clair avant que la page ne soit figée). */
+const deuxImages = (fenetre) => new Promise((fini) => {
+  if (typeof fenetre.requestAnimationFrame !== 'function') { setTimeout(fini, 50); return; }
+  fenetre.requestAnimationFrame(() => fenetre.requestAnimationFrame(() => fini()));
+});
+
+/**
+ * « Imprimer » : pose l'état d'impression, attend que le thème clair soit dessiné (deux images), puis ouvre l'impression du navigateur. L'état est remis sur `afterprint` (impression faite OU annulée) ;
+ * si `print()` plante, tout de suite ; filet : au premier `focus` ou clic de retour dans la page, pour un navigateur qui n'enverrait pas `afterprint`.
+ */
+export async function imprimer({ fenetre = window, attendre = deuxImages, ...options } = {}) {
+  const etat = poserImpression(options);
+  try {
+    await attendre(fenetre);
+    fenetre.print();
+  } catch (e) {
+    etat.remettre();
+    throw e;
+  }
+  const filet = () => etat.remettre();
+  fenetre.addEventListener?.('afterprint', filet, { once: true });
+  fenetre.addEventListener?.('focus', filet, { once: true });
+  fenetre.addEventListener?.('pointerdown', filet, { once: true });
+  etat.surNettoyage(() => ['afterprint', 'focus', 'pointerdown'].forEach((n) => fenetre.removeEventListener?.(n, filet)));
 }
 
 /** Le bouton « Excel » (barre du titre) : occupé pendant la préparation, jamais un second clic. */

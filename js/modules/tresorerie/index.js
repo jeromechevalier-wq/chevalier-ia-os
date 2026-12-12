@@ -1,6 +1,6 @@
 // Module « Trésorerie » (PR 3) : montage LÉGER. Tout ce qui dessine (tresorerie/tableau) est dans ecrans.js, chargé quand on l'ouvre (js/os/ecrans-differes.js).
 // Réservé à un seul client (`seulJerome` et `surReglage`, js/os/registre.js), monté seulement si le champ `modules` de la maison le liste. Les données vivent dans la base de l'espace.
-// Lecture seule : aucune action rapide (« + »), aucune recherche. Réglages : la seule section « Sauvegarde » (PR 7).
+// Aucune action rapide (« + »), aucune recherche. Réglages : la seule section « Sauvegarde » (PR 7).
 import { creerEcransDifferes } from '../../os/ecrans-differes.js';
 import { reinitialiserEtat } from './etat.js';
 

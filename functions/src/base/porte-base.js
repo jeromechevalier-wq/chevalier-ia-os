@@ -574,7 +574,7 @@ export function creerAccesBase({ ouvrirConnexion, maintenant = Date.now, comptes
    * Une transaction : begin → rôle → espace et utilisateur (locaux à la transaction) → travail → commit ; rollback et connexion détruite si besoin.
    * Essai à blanc (`appelant.aBlanc === true`) : mêmes étapes, mais `rollback` à la place de `commit` (rien n'est écrit) ; refusé (403) avant d'ouvrir la base si l'un des deux verrous manque.
    */
-  async function dansTransaction(config, appelant, lectureSeule, travail, mesures = null) {
+  async function dansTransaction(config, appelant, lectureSeule, travail, mesures = null, { repeatableRead = false } = {}) {
     const aBlanc = appelant?.aBlanc === true;
     if (aBlanc) exigerEssaiABlanc(config, appelant, titulairesABlanc);
     const t0 = mesures ? maintenant() : 0;
@@ -582,7 +582,7 @@ export function creerAccesBase({ ouvrirConnexion, maintenant = Date.now, comptes
     if (mesures) mesures.attenteMs = maintenant() - t0; // attente d'une connexion libre (journal de la lecture, étape 1) ; rien ne change sans `mesures`
     let casse = false;
     try {
-      await cx.interroger(lectureSeule ? 'begin read only' : 'begin');
+      await cx.interroger(lectureSeule ? (repeatableRead ? 'begin isolation level repeatable read read only' : 'begin read only') : 'begin');   // repeatableRead : plusieurs lectures qui doivent voir le MÊME état de la base (l'Excel)
       await cx.interroger(`set local role ${ROLES[appelant.voie]}`); // nom constant (ROLES), jamais lu dans la requête
       await cx.interroger(
         "select set_config('app.espace_id', $1, true), set_config('app.utilisateur', $2, true), set_config('statement_timeout', $3, true), set_config('idle_in_transaction_session_timeout', $4, true), set_config('app.par_ou', $5, true)",

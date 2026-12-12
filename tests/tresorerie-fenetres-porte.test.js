@@ -187,7 +187,8 @@ describe('T-PR4.4 une écriture = UNE transaction « begin » ; une lecture = «
     test(`T-PR4.4 ${action} : transaction en lecture seule`, async () => {
       const p = service();
       await p.s.executer(NAV(), { action, ...DEMANDES[action] });
-      assert.equal(p.base.sqls().filter((x) => x === 'begin read only').length, 1);
+      const debut = action === 'tresorerie_exporter_excel' ? 'begin isolation level repeatable read read only' : 'begin read only';   // l'Excel : cinq lectures du même état (PR 7)
+      assert.equal(p.base.sqls().filter((x) => x === debut).length, 1);
       assert.equal(p.base.sqls().filter((x) => x === 'begin').length, 0);
     });
   }

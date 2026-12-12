@@ -29,6 +29,8 @@ export const VOIES_TRESORERIE = Object.freeze(['navigateur']);
 export const LIGNES_MAX = 20_000;
 /** Le fichier Excel rendu par la porte : 12 Mo au plus (jamais une réponse que le navigateur ne saurait pas porter). */
 export const OCTETS_EXCEL_MAX = 12 * 1024 * 1024;
+/** Les lignes placées dans les onglets (toutes les années) : au-delà, la porte refuse (message « fichier trop gros ») plutôt que de fabriquer un fichier énorme. */
+export const LIGNES_EXCEL_MAX = 60_000;
 
 export const MESSAGES_TRESORERIE = Object.freeze({
   voie_refusee: 'Accès à la base refusé.',
@@ -207,14 +209,18 @@ export async function lireDonneesExcel(cx) {
 }
 
 /** Ce que `lireDonneesExcel` a lu → le fichier : { octets, nom, onglets, mois }. Lève ErreurPorte (jamais une coupe silencieuse) ; réutilisée par la copie de nuit (PR 8). */
-export function fabriquerExcelDepuis(lu) {
+export function fabriquerExcelDepuis(lu, { journalerErreur = () => {} } = {}) {
   if (typeof lu.aujourdhui !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(lu.aujourdhui)) throw refus(500, 'erreur_base');
   if (lu.rows.length > LIGNES_MAX || lu.lignes.length > LIGNES_PREVISION_MAX) throw refus(500, 'trop_de_lignes');
   let fichier;
   try {
     const prevision = construirePrevision({ aujourdhui: lu.aujourdhui, resume: lu.resume, semaines: lu.semaines, lignes: lu.lignes }, enCentimes);
-    fichier = fabriquerClasseurTresorerie({ lignes: lu.rows.map(ligneBrute), prevision, aujourdhui: lu.aujourdhui });
-  } catch { throw refus(500, 'erreur_base'); }
+    fichier = fabriquerClasseurTresorerie({ lignes: lu.rows.map(ligneBrute), prevision, aujourdhui: lu.aujourdhui, lignesMax: LIGNES_EXCEL_MAX });   // le compte des lignes PLACÉES (une facture coupée en parts compte plusieurs fois) se fait avant de fabriquer
+  } catch (e) {
+    if (e?.code === 'trop_de_lignes') throw refus(500, 'trop_de_lignes');
+    journalerErreur(e?.name);   // le NOM de l'erreur seulement (jamais son texte : il pourrait porter un nom ou un montant)
+    throw refus(500, 'erreur_base');
+  }
   if (fichier.octets.length > OCTETS_EXCEL_MAX) throw refus(500, 'trop_de_lignes');
   return fichier;
 }
@@ -280,9 +286,10 @@ const LECTURES = Object.freeze({
   tresorerie_exporter_excel: {
     cles: [],
     valider: () => ({}),
+    repeatableRead: true,   // cinq lectures qui doivent voir le même état de la base
     lire: (cx) => lireDonneesExcel(cx),
-    construire(lu) {
-      const f = fabriquerExcelDepuis(lu);
+    construire(lu, _p, ctx = {}) {
+      const f = fabriquerExcelDepuis(lu, ctx);
       return { ok: true, nom: f.nom, mime: TYPE_XLSX, contenu: f.octets.toString('base64'), nb_mois: f.mois };
     },
   },
@@ -403,13 +410,13 @@ export function creerServiceTresorerie({ lireConfiguration, ouvrirConnexion, com
       lu = await acces.dansTransaction(config, { voie: appelant.voie, utilisateur: qui }, !ecriture, async (cx) => {
         if ((await cx.interroger(SQL_ACCES)).rows[0]?.ouvert !== true) throw refus(403, 'tresorerie_droit_refuse');
         return ecriture ? ecriture.executer(cx, params) : LECTURES[action].lire(cx, params);
-      });
+      }, null, { repeatableRead: !ecriture && LECTURES[action].repeatableRead === true });
     } catch (e) {
       refuser(traduireErreurTresorerie(e));
     }
     let reponse;
     try {
-      reponse = ecriture ? { ok: true, ...lu } : LECTURES[action].construire(lu, params);
+      reponse = ecriture ? { ok: true, ...lu } : LECTURES[action].construire(lu, params, { journalerErreur: (nom) => journal({ evenement: 'tresorerie_fabrication', action, statut: 'erreur', code: String(nom ?? 'Error').slice(0, 40) }) });
     } catch (e) {
       refuser(e instanceof MoisHorsPlage ? refus(400, 'demande_invalide') : e instanceof ErreurPorte ? e : refus(500, 'erreur_base'));
     }
