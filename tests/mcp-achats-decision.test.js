@@ -104,6 +104,30 @@ describe('Achats par l’assistant : décisions (par le service des Achats, plus
     assert.equal(e.reseau.appels.length, 0);
   });
 
+  test('C1b 12/12/2026 : annuaire officiel indisponible, absent ou « inconnu » : jamais une alerte ni un motif demandé pour le SIRET du fournisseur', async () => {
+    for (const annuaire of [{ interroge: true, disponible: false }, { interroge: false }, { interroge: true, disponible: true, trouve: false }, undefined]) {
+      const d = donneesDeBase();
+      const f = d.factures.find((x) => x.id === F1);
+      f.extraction = { ...f.extraction, fournisseur: { nom: 'Matériaux Essai', siret: '12345678200010' }, annuaire }; // SIRET valide (clé de Luhn)
+      const e = service({ base: fausseBase({ donnees: d }) });
+      const err = await e.s.validerFacture({ email: EMAIL, factureId: F1, agenceId: AG_ACTIVE }).catch((x) => x);
+      assert.equal(err.code, 'motif_obligatoire', 'les autres alertes (IBAN, lignes) demandent toujours un motif');
+      assert.ok(!err.alertes.some((a) => a.code === 'siret'), JSON.stringify(err.alertes));
+      assert.ok(!err.message.includes('annuaire'), err.message);
+      const lue = await e.s.lireFacture({ email: EMAIL, factureId: F1 });
+      assert.ok(!lue.alertes.some((a) => a.code === 'siret'));
+    }
+    // Sans aucune autre alerte, la validation passe sans motif.
+    const d = donneesDeBase();
+    const f = d.factures.find((x) => x.id === F1);
+    f.extraction = { total_ht: 100, total_tva: 20, total_ttc: 120, fournisseur: { nom: 'Matériaux Essai', siret: '12345678200010' }, annuaire: { interroge: true, disponible: false } };
+    const e = service({ base: fausseBase({ donnees: d }) });
+    const attendues = alertesDeLEcran(d, d.etablissements_fournisseur[0]);
+    assert.ok(!attendues.some((a) => a.code === 'siret'));
+    const err = await e.s.validerFacture({ email: EMAIL, factureId: F1, agenceId: AG_ACTIVE }).catch((x) => x);
+    assert.ok(!(err?.alertes ?? []).some((a) => a.code === 'siret'));
+  });
+
   test('C4 alerte : motif obligatoire, alertes du serveur', async () => {
     const d = donneesDeBase();
     const attendues = alertesDeLEcran(d, d.etablissements_fournisseur[0]);

@@ -368,9 +368,9 @@ export function creerServiceLecture({
   }
 
   /**
-   * L'annuaire officiel (le contrôle « SIRET du fournisseur » le lit dans `extraction.annuaire`) : après la lecture, hors de toute transaction, une fois par numéro. La routine laisse les délais de l'annuaire
+   * L'annuaire officiel, rangé dans `extraction.annuaire` (depuis le 12/12/2026 plus aucun contrôle ne le lit : il ne bloque plus l'acceptation ; gardé pour information) : après la lecture, hors de toute transaction, une fois par numéro. La routine laisse les délais de l'annuaire
    * (10 s, deux essais) ; l'action de l'écran, tenue par les 120 s de la porte, n'en fait qu'un de 4 s. Après un premier échec, les autres numéros du PDF ne sont pas appelés (borne le temps).
-   * Une panne se range « non disponible » (contrôle « non contrôlé ») : elle ne bloque rien et n'use aucun essai.
+   * Une panne se range « non disponible » : elle ne bloque rien et n'use aucun essai.
    */
   async function ajouterAnnuaire(lu, declencheur) {
     if (!lu.ok || typeof chercherEntreprise !== 'function') return;
