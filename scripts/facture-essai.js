@@ -48,7 +48,7 @@ export function ibanValide(iban) {
 /** N° de TVA intracommunautaire français à partir du SIREN. */
 export const tvaIntracom = (siren) => `FR${String((12 + 3 * (Number(siren) % 97)) % 97).padStart(2, '0')}${siren}`;
 
-// SIREN commençant par 0 : absent de l'annuaire officiel (vérifié le 28/11/2026) ; le contrôle « annuaire » sera rouge, c'est attendu.
+// SIREN commençant par 0 : absent de l'annuaire officiel (vérifié le 28/11/2026) ; l'annuaire ne répond rien pour lui (et, depuis le 12/12/2026, le contrôle SIRET ne le consulte plus : vert).
 // Le 912345675 d'abord choisi était celui d'une vraie entreprise (relecture Fable).
 const SIREN = completerLuhn('01234567');
 export const FOURNISSEUR = Object.freeze({

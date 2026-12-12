@@ -483,7 +483,7 @@ test('10 SIREN corrigé : « SIREN / SIRET saisi à la main » dans Nos contrôl
   await expect(champ(page, 'siret').locator('[data-role="valeur-lue-sur-la-facture"]')).toContainText('50000000500008');
   const controle = bloc(page, 'controles').locator('[data-controle="siren-saisi"]');
   await expect(controle).toContainText('SIREN / SIRET saisi à la main');
-  await expect(bloc(page, 'controles')).toContainText('Non contrôlé : numéro saisi à la main');
+  await expect(bloc(page, 'controles')).not.toContainText('Non contrôlé : numéro saisi à la main'); // 12/12/2026 : plus d'annuaire
   await expect(controle).toContainText('50000001300002');
   expect(await gestes(page)).toEqual([{ nom: 'corriger_champ', facture_id: 'a1', champ: 'siret', valeur: '50000001300002' }]);
   await expect(agence).toHaveValue(/Agence Centre/);
