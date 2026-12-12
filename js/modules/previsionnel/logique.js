@@ -176,6 +176,20 @@ export const TEXTES = Object.freeze({
   garderCorrection: 'Garder la correction',
   prendreNouveau: 'Prendre le nouveau chiffre',
   titreQuestionsRedepot: 'Un nouveau document donne un autre chiffre',
+  // PR 9 : les questions de l'application, une réponse sans changer d'écran
+  oui: 'Oui',
+  non: 'Non',
+  ranger: 'Ranger',
+  enregistrer: 'Enregistrer',
+  choisirLigne: 'Choisis sa ligne',
+  libelleLigneChoisie: 'Ligne du compte',
+  libelleRole: 'Rôle',
+  questionSansEcran: 'Cette question se règle dans une prochaine version : elle ne bloque pas la validation.',
+  titreHorsTotal: 'Ligne ajoutée sous un total',
+  horsTotalAide: 'Excel ne l’additionne pas : étends la somme du bloc dans ton fichier.',
+  rolesTousAutreTitre: 'Tout est en « Autre »',
+  rolesTousAutre: 'Aucune rubrique n’est marquée comme salaires bruts, charges des salaires ou administratif. Enregistrer quand même ?',
+  enregistrerQuandMeme: 'Enregistrer quand même',
   separateur: 'Largeur du tableau',
 });
 
@@ -318,12 +332,33 @@ export function rangeesCorrections(rep) {
 export const rangeesHistorique = (changements) => (changements ?? []).map((c) => ({ id: c.id, quand: jourMoisHeure(c.quand), qui: c.qui || '', avant: c.ancienne, apres: c.nouvelle, mention: mentionChangement(c), parOu: parOuLibelle(c) }));
 
 /** Ce que dit la fenêtre avant de valider un mois avec des cases à saisir ou des questions ouvertes (on avertit, on ne bloque jamais). Rien à dire = []. */
-export function avertissementsValidation({ aSaisir = 0, questions = 0 } = {}) {
+export function avertissementsValidation({ aSaisir = 0, questions = 0, nonRange = null } = {}) {
   const l = [];
   if (aSaisir > 0) l.push(`${aSaisir} ${aSaisir > 1 ? 'cases sont encore à saisir' : 'case est encore à saisir'}.`);
   if (questions > 0) l.push(`${questions} ${questions > 1 ? 'questions restent sans réponse' : 'question reste sans réponse'}.`);
+  if (nonRange?.comptes > 0) l.push(`${nonRange.comptes} ${nonRange.comptes > 1 ? 'comptes de la balance ne sont rangés' : 'compte de la balance n’est rangé'} sur aucune ligne : ${montantEuros(nonRange.montant)} ${nonRange.montant < 200 ? 'n’est pas compté' : 'ne sont pas comptés'}.`);
   return l;
 }
+
+/** Les rôles des rubriques (liste fermée de la base) et leurs mots. */
+export const ROLES_RUBRIQUES = Object.freeze([['salaires_bruts', 'Salaires bruts'], ['charges_salaires', 'Charges des salaires'], ['administratif', 'Administratif'], ['autre', 'Autre']]);
+
+/**
+ * Les questions du cadre « N questions avant de valider le mois » : celles de l'application (rôles, comptes, lignes et rubriques renommées…) et celles du redépôt du mois choisi.
+ * [{ id, type, texte, objet, mois }] ; une question « un nouveau document donne un autre chiffre » d'un autre mois n'en fait pas partie.
+ */
+export function questionsDuMois(rep) {
+  return (rep?.questions ?? [])
+    .filter((q) => q.genre !== 'correction_ou_nouveau_chiffre')                       // celles du redépôt ont leur propre cadre (questionsRedepot)
+    .filter((q) => q.type !== 'roles' || q.annee === rep.annee)                       // la question des rôles d'une autre année n'est ni montrée ni comptée
+    .map((q) => ({ id: q.id, type: q.type, texte: q.texte, objet: q.objet ?? null, genre: q.genre, mois: q.mois ?? null, annee: q.annee ?? null }));
+}
+/** LE compte des questions montrées à l'écran (cadre + redépôt) : le titre du cadre et la fenêtre « Valider quand même » n'ont pas d'autre source. */
+export const nbQuestionsAffichees = (rep) => questionsDuMois(rep).length + questionsRedepot(rep).length;
+/** « 2 questions avant de valider le mois : voir » (le cadre est replié ; le mot « voir » est dans le bouton). */
+export const titreQuestionsMois = (n) => `${n} ${n > 1 ? 'questions' : 'question'} avant de valider le mois : voir`;
+/** Les lignes qu'on peut proposer pour ranger un compte : celles du tableau qui ne sont pas calculées. */
+export const lignesPourCompte = (rep) => (rep?.lignes ?? []).filter((l) => !l.calculee && l.ligne_id).map((l) => ({ id: l.ligne_id, libelle: l.libelle || 'Ligne', compte: l.compte ?? null }));
 
 
 // ---------------------------------------------------------------- les documents du mois et le panneau à droite (PR 8)

@@ -188,3 +188,30 @@ describe('P6 le module est branché sans passe-droit', () => {
     assert.equal(m.entreeMenu, 'previsionnel/tableau');
   });
 });
+
+describe('P9 les questions', () => {
+  const rep = { mois: 3, annee: 2026, lignes: [{ ligne_id: 'a', libelle: 'Frais 1', compte: '606000', case: { valeur_lue: 100000, valeur: 90000, valeur_lue_genre: 'balance' } }, { ligne_id: 'b', libelle: 'Total', calculee: true }, { libelle: 'sans id' }],
+    questions: [{ id: 'q1', type: 'roles', genre: 'autre', mois: null, annee: 2026 }, { id: 'q2', type: 'compte', objet: '655000', genre: 'compte_inconnu', mois: null },
+      { id: 'q3', type: 'case', genre: 'correction_ou_nouveau_chiffre', mois: 3, ligne_id: 'a' }, { id: 'q4', type: 'case', genre: 'correction_ou_nouveau_chiffre', mois: 5 }, { id: 'q5', type: 'roles', genre: 'autre', mois: null, annee: 2025 }] };
+  test('9.1 le cadre montre les questions de l\'application de l\'année affichée ; le redépôt a son cadre ; le compte unique vaut pour le titre ET pour la fenêtre « Valider »', async () => {
+    const { questionsDuMois, titreQuestionsMois, nbQuestionsAffichees } = await import('../js/modules/previsionnel/logique.js');
+    assert.deepEqual(questionsDuMois(rep).map((q) => q.id), ['q1', 'q2']);
+    assert.equal(nbQuestionsAffichees(rep), 3, 'cadre (2) + redépôt montré (1) ; une question d\'un autre mois ou d\'une autre année n\'est pas comptée');
+    assert.equal(titreQuestionsMois(1), '1 question avant de valider le mois : voir');
+    assert.equal(titreQuestionsMois(2), '2 questions avant de valider le mois : voir');
+    assert.deepEqual(questionsDuMois({}), []);
+  });
+  test('9.4 les lignes proposées pour un compte : celles du tableau, sans les lignes calculées', async () => {
+    const { lignesPourCompte } = await import('../js/modules/previsionnel/logique.js');
+    assert.deepEqual(lignesPourCompte(rep), [{ id: 'a', libelle: 'Frais 1', compte: '606000' }]);
+  });
+  test('9.7 l\'avertissement avant de valider dit les cases, les questions et le montant non rangé (accord au singulier sous 2 €)', async () => {
+    const { avertissementsValidation } = await import('../js/modules/previsionnel/logique.js');
+    assert.deepEqual(avertissementsValidation({}), []);
+    const l = avertissementsValidation({ aSaisir: 1, questions: 2, nonRange: { comptes: 2, montant: 80000 } });
+    assert.equal(l.length, 3);
+    assert.match(l[2].replace(/\s/g, ' '), /2 comptes de la balance ne sont rangés sur aucune ligne : 800 € ne sont pas comptés\./);
+    assert.match(avertissementsValidation({ nonRange: { comptes: 1, montant: 100 } })[0].replace(/\s/g, ' '), /1 compte de la balance n’est rangé sur aucune ligne : 1 € n’est pas compté\./);
+    assert.equal(avertissementsValidation({ nonRange: { comptes: 0, montant: 0 } }).length, 0);
+  });
+});

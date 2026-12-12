@@ -216,6 +216,13 @@ export function fausseBase({ installe = true, panne = null } = {}) {
       etat.correspondances.push(c);
       return [{ r: { ok: true, avertissements: [], correspondance_id: c.id } }];
     },
+    f_archiver_correspondance: ([id]) => {
+      verifVoie();
+      if (!personne()) throw erreurBase('personne_requise');
+      const c = etat.correspondances.find((x) => x.id === id); if (!c) throw erreurBase('correspondance_introuvable');
+      if (!c.archive_le) c.archive_le = horodatage();
+      return [{ r: { ok: true, avertissements: [] } }];
+    },
     f_poser_question: ([genre, objet, texte, lid, mois]) => {
       verifVoie();
       if (lid) { const ex = etat.questions.find((q) => q.ligne_id === lid && q.mois === (mois === null ? null : Number(mois)) && q.genre === genre && q.etat === 'ouverte'); if (ex) return [{ r: { ok: true, avertissements: ['question_deja_ouverte'], question_id: ex.id } }]; }
