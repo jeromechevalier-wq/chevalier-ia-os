@@ -10,6 +10,7 @@ import { creerDonnees } from './donnees.js';
 import { ROUTE_TABLEAU } from './logique.js';
 import { ajouterFeuille } from './feuille.js';
 import { reglagesSauvegarde } from './export-excel.js';
+import { reglagesCourriel } from './reglages-courriel.js';
 
 export { ajouterFeuille };
 
@@ -33,7 +34,8 @@ export function afficher(conteneur, segs) {
 /** Arrêt du module (index.js, `arreter`) : l'écran monté. */
 export function arreterEcrans() { quitter(); }
 
-/** Réglages du module (PR 7) : une seule section, « Sauvegarde » (le fichier Excel de toute la trésorerie, et la copie de secours de chaque nuit). */
+/** Réglages du module : « Sauvegarde » (PR 7 : le fichier Excel et la copie de secours de chaque nuit) puis « E-mail hebdomadaire » (PR 9). */
 export function reglages(page) {
   reglagesSauvegarde(page);
+  reglagesCourriel(page);
 }

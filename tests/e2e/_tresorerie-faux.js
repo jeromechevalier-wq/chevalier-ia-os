@@ -6,6 +6,7 @@ import { construireTableau } from '../../functions/src/base/tresorerie-onglets.j
 import { construirePrevision } from '../../functions/src/base/tresorerie-prevision.js';
 import { centimesEnTexte } from '../../functions/src/base/tresorerie-ecritures.js';
 import { enCentimes } from '../../functions/src/base/tresorerie-base.js';
+import { construireCourriel, enteteRubrique, libelleLigne, montantLigne, phrasesSolde, phraseDelegation } from '../../functions/src/base/tresorerie-courriel-contenu.js';
 import { fabriquerClasseurTresorerie, nomFichierExcel, TYPE_XLSX } from '../../functions/src/base/tresorerie-excel.js';
 
 export const AUJOURDHUI = '2026-12-15';
@@ -111,6 +112,14 @@ export async function poserFauxTresorerie(page, options = {}) {
   const reponses = {};
   const f = fabriquerClasseurTresorerie({ lignes, prevision: options.prevision ?? previsionDe(lignes, { saisie: options.saisieExcel ?? null, aujourdhui }), aujourdhui });
   const excel = { nom: nomFichierExcel(aujourdhui), mime: TYPE_XLSX, contenu: f.octets.toString('base64'), nb_mois: f.mois };
+  // PR 9 : l'aperçu de l'e-mail du lundi, fabriqué par le VRAI code du serveur (mêmes phrases que la porte).
+  const c = construireCourriel({ lignes, prevision: options.prevision ?? previsionDe(lignes, { saisie: options.saisieExcel ?? null, aujourdhui }), aujourdhui, lien: '' });
+  const apercuCourriel = {
+    ok: true, objet: c.objet, aujourdhui: c.aujourdhui,
+    rubriques: c.rubriques.map((r) => ({ id: r.id, entete: enteteRubrique(r), vide: r.vide, nb: r.nb, lignes: r.lignes.map((l) => ({ libelle: libelleLigne(l, r.id), montant: montantLigne(l.montant), montant_absent: l.montant === null })) })),
+    delegation: c.delegation.nb > 0 ? phraseDelegation(c.delegation) : null,
+    solde: { saisi: c.solde.saisi, phrases: phrasesSolde(c.solde) },
+  };
   const mois = construireTableau(lignes, { aujourdhui }).onglets.map((o) => o.mois);
   for (const m of mois) if (!(options.sansMois ?? []).includes(m)) reponses[`${m}|mois`] = construireTableau(lignes, { aujourdhui, mois: m });
   reponses['|mois'] = construireTableau(lignes, { aujourdhui });
@@ -148,6 +157,16 @@ export async function poserFauxTresorerie(page, options = {}) {
         if (opts.refusCopie) return rep({ code: opts.refusCopie.code, message: opts.refusCopie.message }, opts.refusCopie.statut);
         return rep({ ok: true, ...opts.copie });
       }
+      if (u.pathname === '/action/tresorerie_lire_courriel' && init.method === 'POST') {   // PR 9 : l'état des réglages de l'e-mail du lundi (opts.courriel) ; opts.refusCourriel = le serveur refuse
+        window.__lecturesCourriel = (window.__lecturesCourriel ?? 0) + 1;
+        if (opts.refusCourriel) return rep({ code: opts.refusCourriel.code, message: opts.refusCourriel.message }, opts.refusCourriel.statut);
+        return rep({ ok: true, ...opts.courriel });
+      }
+      if (u.pathname === '/action/tresorerie_apercu_courriel' && init.method === 'POST') {
+        window.__apercus = (window.__apercus ?? 0) + 1;
+        if (opts.refusApercu) return rep({ code: opts.refusApercu.code, message: opts.refusApercu.message }, opts.refusApercu.statut);
+        return rep(opts.apercuCourriel);
+      }
       if (u.pathname === '/action/tresorerie_saisir_solde' && init.method === 'POST') {
         window.__saisies = [...(window.__saisies ?? []), corps];
         if (opts.refusSaisie) return rep({ code: opts.refusSaisie.code, message: opts.refusSaisie.message }, opts.refusSaisie.statut);
@@ -177,6 +196,7 @@ export async function poserFauxTresorerie(page, options = {}) {
     refus: options.refus ?? null, enAttente: options.enAttente === true, retarde: options.retarde ?? [], fenetre: fenetreDe(lignes, aujourdhui), historique: options.historique ?? [], retirees: options.retirees ?? [],
     doublons: options.doublons ?? [], societes: options.societes ?? [], fournisseursLibres: options.fournisseursLibres ?? [], repetitions: options.repetitions ?? [], creees: options.creees ?? 0, aujourdhui,
     societesCourtes: (options.societes ?? []).map((x) => ({ id: x.id, nom: x.nom, sens: x.sens })), refusEcriture: options.refusEcriture ?? null, prevision: options.prevision ?? null, previsionApres: options.previsionApres ?? null, refusPrevision: options.refusPrevision ?? null, previsionEnAttente: options.previsionEnAttente === true, refusSaisie: options.refusSaisie ?? null, refusLecture: options.refusLecture ?? null, avertissements: options.avertissements ?? [],
+    courriel: options.courriel ?? { destinataires: 0, copie: 0, refusees: 0, jour: 1, heure: 7, envoi_branche: false }, refusCourriel: options.refusCourriel ?? null, refusApercu: options.refusApercu ?? null, apercuCourriel,
   } });
   return reponses;
 }

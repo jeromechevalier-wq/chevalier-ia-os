@@ -262,3 +262,29 @@ export function construireTousLesMois(lignesBrutes, { aujourdhui }) {
     mois: plan.mois.map((m) => { const liste = parMois.get(m); return { mois: m, totaux: totauxDe(liste), lignes: trier([...liste]).map(nettoyer) }; }),
   };
 }
+
+/**
+ * L'e-mail du lundi (PR 9) : les lignes qui s'approchent, chacune dans UNE seule rubrique, avec EXACTEMENT les qualités de l'écran (mêmes fonctions `qualites`, `ligneDeSortie`, mêmes seuils
+ * `JOURS_PROCHE` et `JOURS_TRAITE`). Les retards (à payer) et les lignes sans date ne sont PAS ici : ils viennent des vues `en_retard` et `sans_date` de `construireTableau` (mêmes nombres et totaux que
+ * les boutons). Rend { lettres, a_payer, a_recevoir, delegation } : lettres = lettres de change à payer d'ici JOURS_TRAITE jours (avant « à payer »), a_payer = à payer d'ici JOURS_PROCHE jours,
+ * a_recevoir = à recevoir avec une date au plus JOURS_PROCHE jours après aujourd'hui (retards compris), delegation = payées par les clients (aucune rubrique à payer, mais visibles). Payées : nulle part.
+ */
+export function construireProchaines(lignesBrutes, { aujourdhui }) {
+  const plan = planDesOnglets(lignesBrutes, aujourdhui);
+  const sortie = { lettres: [], a_payer: [], a_recevoir: [], delegation: [] };
+  for (const l of lignesBrutes) {
+    const q = qualites(l, aujourdhui);
+    if (q.solde) continue;
+    const x = ligneDeSortie(l, q, plan, aujourdhui, { report: false, payeEn: null });
+    if (q.delegationEnCours) { sortie.delegation.push(x); continue; }
+    if (q.sansDate) continue;
+    const jours = joursEntre(aujourdhui, q.dateEch);
+    if (q.signe < 0) {
+      if (jours < 0) continue;   // en retard : la vue « en_retard »
+      if (l.moyen === 'traite' && jours <= JOURS_TRAITE) sortie.lettres.push(x);
+      else if (jours <= JOURS_PROCHE) sortie.a_payer.push(x);
+    } else if (jours <= JOURS_PROCHE) sortie.a_recevoir.push(x);
+  }
+  for (const k of Object.keys(sortie)) sortie[k] = trier(sortie[k]).map(nettoyer);
+  return sortie;
+}
