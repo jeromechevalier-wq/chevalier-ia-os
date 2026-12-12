@@ -143,6 +143,11 @@ export async function poserFauxTresorerie(page, options = {}) {
         if (opts.excelEnAttente) await new Promise((suite) => { window.__libererExcel = suite; });
         return rep({ ...opts.excel, ok: true });
       }
+      if (u.pathname === '/action/tresorerie_lire_copie' && init.method === 'POST') {   // PR 8 : la dernière copie de nuit (opts.copie) ; opts.refusCopie = le serveur refuse
+        window.__lecturesCopie = (window.__lecturesCopie ?? 0) + 1;
+        if (opts.refusCopie) return rep({ code: opts.refusCopie.code, message: opts.refusCopie.message }, opts.refusCopie.statut);
+        return rep({ ok: true, ...opts.copie });
+      }
       if (u.pathname === '/action/tresorerie_saisir_solde' && init.method === 'POST') {
         window.__saisies = [...(window.__saisies ?? []), corps];
         if (opts.refusSaisie) return rep({ code: opts.refusSaisie.code, message: opts.refusSaisie.message }, opts.refusSaisie.statut);
@@ -167,6 +172,7 @@ export async function poserFauxTresorerie(page, options = {}) {
     };
     window.__accesBase = { fetchImpl, jeton: 'jeton-fictif', claims: { role: 'authenticated', espace_base: 'espace-essai' } };
   }, { reponses, opts: {
+    copie: options.copie ?? { derniere: null, echec: null, nb_copies: 0 }, refusCopie: options.refusCopie ?? null,
     excel, refusExcel: options.refusExcel ?? null, excelEnAttente: options.excelEnAttente === true,
     refus: options.refus ?? null, enAttente: options.enAttente === true, retarde: options.retarde ?? [], fenetre: fenetreDe(lignes, aujourdhui), historique: options.historique ?? [], retirees: options.retirees ?? [],
     doublons: options.doublons ?? [], societes: options.societes ?? [], fournisseursLibres: options.fournisseursLibres ?? [], repetitions: options.repetitions ?? [], creees: options.creees ?? 0, aujourdhui,

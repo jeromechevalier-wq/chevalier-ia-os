@@ -47,7 +47,7 @@ export const DELAI_TRANSACTION_INACTIVE_MS = 60_000;
  * `assistant` (26/11/2026) : le serveur MCP d'une maison ouvre la base DANS SON PROPRE PROCESSUS (base/assistant-achats.js, par creerAccesBase), avec le rôle du navigateur
  * (lecture, plus la fonction demander_ticket_n8n) : aucune nouvelle entrée publique. L'utilisateur est l'e-mail VÉRIFIÉ de la connexion Google de l'assistant.
  */
-export const ROLES = Object.freeze({ navigateur: 'porte', n8n: 'robot_reflets', assistant: 'porte', assistant_claude: 'porte', assistant_chatgpt: 'porte', robot_courrier: 'robot_courrier', robot_lecture: 'robot_lecture', courrier_auto: 'porte', routine: 'porte' });
+export const ROLES = Object.freeze({ navigateur: 'porte', n8n: 'robot_reflets', assistant: 'porte', assistant_claude: 'porte', assistant_chatgpt: 'porte', robot_courrier: 'robot_courrier', robot_lecture: 'robot_lecture', courrier_auto: 'porte', routine: 'porte', robot_copie: 'porte' });
 export const UTILISATEUR_N8N = 'n8n';
 /**
  * Voie `robot_courrier` (module Courrier V1, PR 1, migration 054) : le robot qui lit les boîtes de l'assistant (PR 5) ouvre la base DANS SON PROCESSUS
@@ -73,13 +73,21 @@ export const UTILISATEUR_ROBOT_LECTURE = 'robot:lecture';
  */
 export const UTILISATEUR_ROUTINE = 'robot:routine';
 /**
+ * Voie `robot_copie` (copie de nuit d'un module, PR 8, migration 085) : le robot qui vient chercher le fichier de la copie de nuit. Seule voie, avec n8n et l'écran, qui ait une ENTRÉE HTTP : l'en-tête
+ * `X-Porte-Cle-Copie`, comparé en temps constant à la clé du secret BASE_PORTE_COPIE (jamais la clé de n8n : un badge par rôle). Rôle Postgres `porte`, personne et « par où » = `robot:copie`
+ * (un acteur sans personne). Un BADGE LIMITÉ : `autoriser` ne lui ouvre que les actions des services qui le déclarent dans `voies` (ni table, ni fonction, ni lien, ni dépôt), et la base borne
+ * encore (entrer_copie, côté base : lecture des quatre tables du fichier, une seule écriture, le journal des copies). Sans lecteur de clé (`lireCleCopie`), la voie n'existe pas : refus 401.
+ */
+export const UTILISATEUR_ROBOT_COPIE = 'robot:copie';
+export const NOM_SECRET_COPIE = 'BASE_PORTE_COPIE';
+/**
  * « Par où » de chaque voie (règle 4 de outils/base/REGLES.md, 27/11/2026) : posé dans app.par_ou, la base le recopie dans la colonne par_ou de
  * chaque ligne écrite (migration 012). Valeur écrite ici d'après la voie reconnue, jamais lue dans la requête. n8n : ni workflow ni n° d'exécution (ils viendraient de la requête).
  * Assistant : `assistant_claude` / `assistant_chatgpt` (Devis 0.2.0, PR 4, 28/11/2026) : le nom de l'assistant vient de l'acteur du jeton OAuth VÉRIFIÉ (acteurDuCompte,
  * oauth/magasin.js, d'après l'adresse de retour validée à l'autorisation), choisi côté serveur par la présentation MCP, jamais lu dans une requête HTTP ;
  * `assistant` sans nom quand il n'est pas reconnu (et pour les Achats de l'assistant, inchangés).
  */
-export const PAR_OU = Object.freeze({ navigateur: 'ecran', n8n: 'n8n', assistant: 'assistant', assistant_claude: 'assistant:claude', assistant_chatgpt: 'assistant:chatgpt', robot_courrier: 'robot:courrier', robot_lecture: 'robot:lecture', courrier_auto: 'robot:courrier', routine: 'robot:routine' });
+export const PAR_OU = Object.freeze({ navigateur: 'ecran', n8n: 'n8n', assistant: 'assistant', assistant_claude: 'assistant:claude', assistant_chatgpt: 'assistant:chatgpt', robot_courrier: 'robot:courrier', robot_lecture: 'robot:lecture', courrier_auto: 'robot:courrier', routine: 'robot:routine', robot_copie: 'robot:copie' });
 /** Les seules fonctions de la base que le navigateur peut appeler (relevé des écrans Achats, plan du 26/11/2026). */
 export const RPC_NAVIGATEUR = Object.freeze(['lister_favoris_os', 'basculer_favori_os', 'demander_ticket_n8n',
   // 059 (vues et onglets, P8, 03/12/2026) : les préférences d'une personne pour ses listes (colonnes choisies, vues nommées), comme les favoris : par fonction, jamais par la table.
@@ -439,6 +447,11 @@ export function creerLecteurCleN8n({ lireSecret, nomSecret = NOM_SECRET_N8N, mai
   };
 }
 
+/** Clé du robot de copie (secret BASE_PORTE_COPIE) : même lecteur que celui de n8n (cache, 32 caractères au moins), un autre secret. Absente ou trop courte : lève (le robot est alors refusé). */
+export function creerLecteurCleCopie({ lireSecret, nomSecret = NOM_SECRET_COPIE, maintenant = Date.now, dureeMs = DUREE_CACHE_CONFIG_MS }) {
+  return creerLecteurCleN8n({ lireSecret, nomSecret, maintenant, dureeMs });
+}
+
 // ————— Comparaisons et liens signés —————
 
 /** Égalité en temps constant (les deux côtés sont d'abord réduits à une empreinte de même longueur). */
@@ -621,10 +634,12 @@ export function creerAccesBase({ ouvrirConnexion, maintenant = Date.now, comptes
  *  - servicesEcran : liste de services { prefixe, ecranSeulement: true, executer, actions } (mécanisme GÉNÉRIQUE : la porte ne connaît que le préfixe que chaque service déclare). Ses actions
  *    (seulement celles qui commencent par son préfixe) servent la route /action ; toute autre voie que l'écran est refusée avant la base ; et, pour TOUTES les voies, une route `table` ou `rpc` dont
  *    le nom commence par ce préfixe (ou par `v_` + préfixe) est refusée avant la base (403 `voie_refusee`) : ces données ne se lisent que par l'action du service ;
+ *  - servicesRobot : liste de services { prefixe, voies: ['robot_copie'], executer, actions } (PR 8, copie de nuit) : leurs actions ne sont servies QU'À la voie qu'ils déclarent (l'écran, n8n et les autres voies sont refusés
+ *    avant la base), et la voie du robot n'a accès à RIEN d'autre. lireCleCopie : async → clé du robot de copie (lève si absente) ; absent = la voie `robot_copie` n'existe pas ;
  *  - comptesEssaiABlanc : les comptes qui peuvent demander un essai à blanc (en-tête X-Porte-Essai-A-Blanc, voir plus haut) ; vide (défaut) = personne. Un service dit quelles actions
  *    se font à blanc par sa liste fermée `actionsABlanc` (absente = aucune) ; il doit recevoir la MÊME liste de comptes (il ouvre lui-même sa transaction).
  */
-export function creerGestionnaireBasePorte({ lireConfiguration, lireCleN8n, verifierJeton, estCompteAutorise, ouvrirConnexion, stockage, serviceAchats = null, serviceCourrier = null, serviceLecture = null, serviceAjout = null, servicesEcran = [], comptesEssaiABlanc = [], originesParDefaut = originesDuSite, maintenant = Date.now, journal = () => {} }) {
+export function creerGestionnaireBasePorte({ lireConfiguration, lireCleN8n, verifierJeton, estCompteAutorise, ouvrirConnexion, stockage, serviceAchats = null, serviceCourrier = null, serviceLecture = null, serviceAjout = null, servicesEcran = [], servicesRobot = [], lireCleCopie = null, comptesEssaiABlanc = [], originesParDefaut = originesDuSite, maintenant = Date.now, journal = () => {} }) {
   const titulairesABlanc = comptesEssaiABlancPropres(comptesEssaiABlanc);
   const { dansTransaction } = creerAccesBase({ ouvrirConnexion, maintenant, comptesEssaiABlanc: titulairesABlanc });
   /** Actions permises par la route /action : la liste fermée de chaque service (aucune sans service). Un nom ne peut appartenir qu'à UN service (le premier déclaré le garde). */
@@ -642,13 +657,28 @@ export function creerGestionnaireBasePorte({ lireConfiguration, lireCleN8n, veri
   for (const s of servicesDEcran) {
     for (const nom of s.actions) if (nom.startsWith(s.prefixe) && !serviceParAction.has(nom)) serviceParAction.set(nom, s);
   }
-  const prefixesEcran = servicesDEcran.map((s) => s.prefixe);
+  /** Services d'un robot (voir `servicesRobot`) : une liste fermée de voies par service ; ses actions ne sont servies qu'à ces voies. */
+  const servicesDeRobot = (Array.isArray(servicesRobot) ? servicesRobot : []).filter((s) => s && typeof s.prefixe === 'string' && /^[a-z][a-z0-9_]{2,40}$/.test(s.prefixe)
+    && Array.isArray(s.voies) && s.voies.length > 0 && s.voies.every((v) => v === 'robot_copie') && Array.isArray(s.actions));
+  for (const s of servicesDeRobot) {
+    for (const nom of s.actions) if (nom.startsWith(s.prefixe) && !serviceParAction.has(nom)) serviceParAction.set(nom, s);
+  }
+  const prefixesEcran = [...servicesDEcran, ...servicesDeRobot].map((s) => s.prefixe);
   const estNomEcran = (nom) => typeof nom === 'string' && prefixesEcran.some((p) => nom.startsWith(p) || nom.startsWith(`v_${p}`));
   const actionsPermises = [...serviceParAction.keys()];
   let dernierAvisNonBranchee = -Infinity; // « pas branchée » journalisé une fois par période de cache au plus
 
   /** Qui appelle ? { voie: 'n8n' | 'navigateur', utilisateur }. Lève ErreurPorte 401/403. */
   async function identifier(req, config) {
+    // Le robot de copie : SON en-tête, SA clé. Jamais combiné avec un autre badge (une demande qui porte deux badges est refusée), jamais sans lecteur de clé.
+    const cleCopie = entete(req, 'x-porte-cle-copie');
+    if (cleCopie !== undefined) {
+      if (typeof lireCleCopie !== 'function' || entete(req, 'x-porte-cle') !== undefined || entete(req, 'authorization') !== undefined) throw new ErreurPorte(401, 'cle_refusee', 'Clé refusée.');
+      let attendue;
+      try { attendue = await lireCleCopie(); } catch { throw new ErreurPorte(401, 'cle_refusee', 'Clé refusée.'); }
+      if (!egalTempsConstant(cleCopie, attendue)) throw new ErreurPorte(401, 'cle_refusee', 'Clé refusée.');
+      return { voie: 'robot_copie', utilisateur: UTILISATEUR_ROBOT_COPIE };
+    }
     const cleFournie = entete(req, 'x-porte-cle');
     if (cleFournie !== undefined) {
       let attendue;
@@ -672,6 +702,11 @@ export function creerGestionnaireBasePorte({ lireConfiguration, lireCleN8n, veri
   /** Ce que chaque voie a le droit de faire (contrôlé AVANT d'ouvrir la base). */
   function autoriser(appelant, route, methode) {
     const nav = appelant.voie === 'navigateur';
+    // Le robot de copie : un BADGE LIMITÉ. Une action POST d'un service qui le déclare, rien d'autre (ni table, ni fonction, ni lien, ni dépôt) ; refus AVANT d'ouvrir la base.
+    if (appelant.voie === 'robot_copie') {
+      if (route.type !== 'action' || methode !== 'POST' || serviceParAction.get(route.nom)?.voies?.includes('robot_copie') !== true) throw new ErreurPorte(403, 'voie_refusee', 'Accès à la base refusé.');
+      return;
+    }
     // Un nom propre à un service d'écran n'est jamais lu ni écrit en direct (table ou fonction), par aucune voie : seule l'action du service y touche.
     if ((route.type === 'table' || route.type === 'rpc') && estNomEcran(route.nom)) throw new ErreurPorte(403, 'voie_refusee', 'Accès à la base refusé.');
     if (route.type === 'table') {
@@ -693,6 +728,9 @@ export function creerGestionnaireBasePorte({ lireConfiguration, lireCleN8n, veri
       // Navigateur ET n8n : les mêmes actions (une porte par action) ; seulement POST, seulement un nom de la liste fermée du service.
       if (methode !== 'POST') throw new ErreurPorte(405, 'methode_refusee', 'Méthode refusée.');
       if (!actionsPermises.includes(route.nom)) throw new ErreurPorte(404, 'action_inconnue', 'Action inconnue.');
+      // Une action d'un service de robot n'est servie qu'à la voie de ce robot (ni l'écran, ni n8n : refus AVANT d'ouvrir la base).
+      const voiesDeLAction = serviceParAction.get(route.nom)?.voies;
+      if (Array.isArray(voiesDeLAction) && !voiesDeLAction.includes(appelant.voie)) throw new ErreurPorte(403, 'voie_refusee', 'Accès à la base refusé.');
       // Le Courrier est réservé à l'écran : n8n n'y trie ni n'y règle rien (refus AVANT d'ouvrir la base).
       if (!nav && route.nom.startsWith('courrier_')) throw new ErreurPorte(403, 'voie_refusee', 'Accès à la base refusé.');
       // Un service d'écran seulement : aucune autre voie que l'écran (refus AVANT d'ouvrir la base).

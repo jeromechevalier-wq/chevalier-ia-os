@@ -265,7 +265,7 @@ describe('2 transaction', () => {
     assert.equal(base.journal[2].valeurs[4], 'n8n', 'par où = n8n');
   });
   test('2.2b par où : écran, n8n, assistant ; jamais lu dans la requête (en-tête ou paramètre)', async () => {
-    assert.deepEqual({ ...PAR_OU }, { navigateur: 'ecran', n8n: 'n8n', assistant: 'assistant', assistant_claude: 'assistant:claude', assistant_chatgpt: 'assistant:chatgpt', robot_courrier: 'robot:courrier', robot_lecture: 'robot:lecture', courrier_auto: 'robot:courrier', routine: 'robot:routine' }); // classement automatique du Courrier (071) ; Courrier PR 7b : voie de la lecture ; Devis 0.2.0, PR 4 : deux voies d'assistant nommées ; Courrier PR 1 : la voie du robot (sans entrée HTTP)
+    assert.deepEqual({ ...PAR_OU }, { navigateur: 'ecran', n8n: 'n8n', assistant: 'assistant', assistant_claude: 'assistant:claude', assistant_chatgpt: 'assistant:chatgpt', robot_courrier: 'robot:courrier', robot_lecture: 'robot:lecture', courrier_auto: 'robot:courrier', routine: 'robot:routine', robot_copie: 'robot:copie' }); // classement automatique du Courrier (071) ; Courrier PR 7b : voie de la lecture ; Devis 0.2.0, PR 4 : deux voies d'assistant nommées ; Courrier PR 1 : la voie du robot (sans entrée HTTP)
     assert.ok(Object.isFrozen(PAR_OU));
     const base = fausseBase();
     await appeler(porte({ base }), 'GET', '/rest/v1/chantiers?select=id&par_ou=eq.assistant', { entetes: { ...NAV, 'x-par-ou': 'n8n' } });
@@ -727,7 +727,7 @@ describe('Courrier PR 1 : voie du robot, dossier courrier, téléchargement', ()
   });
 
   test('1.5 les voies d\'avant ne changent pas (rôles, dossier factures premier, types de factures)', () => {
-    assert.deepEqual({ ...ROLES }, { navigateur: 'porte', n8n: 'robot_reflets', assistant: 'porte', assistant_claude: 'porte', assistant_chatgpt: 'porte', robot_courrier: 'robot_courrier', robot_lecture: 'robot_lecture', courrier_auto: 'porte', routine: 'porte' });
+    assert.deepEqual({ ...ROLES }, { navigateur: 'porte', n8n: 'robot_reflets', assistant: 'porte', assistant_claude: 'porte', assistant_chatgpt: 'porte', robot_courrier: 'robot_courrier', robot_lecture: 'robot_lecture', courrier_auto: 'porte', routine: 'porte', robot_copie: 'porte' });
     assert.equal(DOSSIERS[0], 'factures'); // l'assistant lit DOSSIERS[0]
     assert.equal(TYPES_PAR_DOSSIER.factures, TYPES_FICHIER);
     assert.equal(String(TYPES_FICHIER), String(/^(application\/pdf|application\/octet-stream|image\/(png|jpeg|webp|gif|tiff|heic))$/));
@@ -737,7 +737,7 @@ describe('Courrier PR 1 : voie du robot, dossier courrier, téléchargement', ()
     const src = readFileSync(new URL('../functions/src/base/porte-base.js', import.meta.url), 'utf8');
     const identifier = src.slice(src.indexOf('async function identifier('), src.indexOf('/** Ce que chaque voie a le droit de faire'));
     assert.ok(identifier.length > 100);
-    assert.deepEqual([...identifier.matchAll(/voie: '([a-z0-9_]+)'/g)].map((m) => m[1]).sort(), ['n8n', 'navigateur']);
+    assert.deepEqual([...identifier.matchAll(/voie: '([a-z0-9_]+)'/g)].map((m) => m[1]).sort(), ['n8n', 'navigateur', 'robot_copie']);   // PR 8 : la copie de nuit a SA voie HTTP (en-tête et secret à part) ; robot_courrier n'en a toujours aucune
     assert.doesNotMatch(identifier, /robot_courrier/);
     // Le point d'entrée des fonctions ne branche aucune route ni fonction pour le robot (il arrive en PR 5, en fonction planifiée sans HTTP).
     assert.doesNotMatch(readFileSync(new URL('../functions/src/index.js', import.meta.url), 'utf8'), /robot_courrier|robotCourrier/);

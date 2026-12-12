@@ -6,6 +6,8 @@ export const ACTION_EXPORTER_EXCEL = 'tresorerie_exporter_excel';
 export const TYPE_XLSX = 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet';
 export const OCTETS_MAX = 12 * 1024 * 1024;
 
+export const ACTION_LIRE_COPIE = 'tresorerie_lire_copie';
+
 export const TEXTES_EXCEL = Object.freeze({
   bouton: 'Excel',
   occupe: 'Excel en préparation…',
@@ -18,7 +20,11 @@ export const TEXTES_EXCEL = Object.freeze({
   sauvegardeAide2: 'Les lignes retirées, l’historique des modifications, les sociétés et les dépenses qui reviennent n’y sont pas.',
   sauvegardeBouton: 'Télécharger le fichier Excel',
   copieTitre: 'Copie de secours de chaque nuit',
-  copieAide: 'Chaque nuit, une copie de ce fichier doit être rangée dans le dossier de l’entreprise. Cette copie n’est pas encore en service.',
+  copieAide: 'Chaque nuit, une copie de ce fichier doit être rangée dans le dossier de l’entreprise.',
+  copieJamais: 'Cette copie n’est pas encore en service.',
+  copieIllisible: 'La date de la dernière copie n’a pas pu être lue. Réessaie dans un instant.',
+  echecTitre: 'Dernier échec',
+  echecAucun: 'Dernier échec : aucun',
 });
 
 /** L'impression : la classe posée sur <body> pendant qu'on imprime (css/tresorerie.css n'agit que sous elle) et la règle de page (A4, paysage). */
@@ -40,6 +46,36 @@ export function titreImpression(quoi, { filtres = [], aujourdhui = null } = {}) 
 export function texteCopie(date) {
   const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(String(date ?? ''));
   return m ? `Copie de secours : faite le ${m[3]}/${m[2]}/${m[1].slice(2)}` : TEXTES.copie;
+}
+
+/** Pourquoi une copie a échoué : UNE phrase par cause (liste fermée du serveur, jamais un texte libre). Une cause inconnue dit « cause inconnue ». */
+export const RAISONS_ECHEC_COPIE = Object.freeze({
+  acces_refuse: 'l’accès au dossier a été refusé',
+  dossier_introuvable: 'le dossier est introuvable',
+  espace_plein: 'il n’y a plus de place dans le dossier',
+  connexion: 'la connexion au dossier a échoué',
+  fichier_refuse: 'le dossier a refusé le fichier',
+  autre: 'cause inconnue',
+});
+export const raisonEchecCopie = (code) => (Object.hasOwn(RAISONS_ECHEC_COPIE, code) ? RAISONS_ECHEC_COPIE[code] : RAISONS_ECHEC_COPIE.autre);
+const heureDe = (quand) => { const m = /^\d{4}-\d{2}-\d{2} (\d{2}:\d{2})$/.exec(String(quand ?? '')); return m ? m[1] : null; };
+const jourHeure = (jour, quand) => { const j = dateCourte(jour); const h = heureDe(quand); return j ? `le ${j}${h ? ` à ${h}` : ''}` : null; };
+
+/**
+ * Ce que montre la section « Sauvegarde » pour la copie de nuit, d'après la réponse de `tresorerie_lire_copie` ({ derniere, echec, nb_copies }).
+ * `derniere` : le texte de la dernière copie réussie ; null = « jamais faite » (la ligne reste, avec son ⓘ). `echec` : le dernier échec et sa cause, ou « aucun ». `nonLue` : la réponse manque
+ * (réseau, accès) : « – » et une bulle qui dit pourquoi, jamais une case vide ni une ligne qui disparaît.
+ */
+export function etatCopie(rep) {
+  if (!rep || rep.ok !== true) return { nonLue: true, derniere: null, echec: TEXTES_EXCEL.echecAucun, jamais: false };
+  const quand = rep.derniere ? jourHeure(rep.derniere.jour, rep.derniere.quand) : null;
+  const derniere = quand ? `Copie de secours : faite ${quand}` : null;
+  let echec = TEXTES_EXCEL.echecAucun;
+  if (rep.echec) {
+    const q = jourHeure(rep.echec.jour, rep.echec.quand);
+    if (q) echec = `${TEXTES_EXCEL.echecTitre} : ${q} : ${raisonEchecCopie(rep.echec.code)}${rep.echec.en_cours === false ? ' (une copie a réussi depuis)' : ''}`;
+  }
+  return { nonLue: false, derniere, echec, jamais: derniere === null };
 }
 
 /** Messages d'erreur de l'export : ceux de l'écran, sauf « trop gros » (c'est le fichier, pas le tableau). Un 403 lit sa phrase ; une erreur inconnue dit une phrase simple, jamais le détail. */
