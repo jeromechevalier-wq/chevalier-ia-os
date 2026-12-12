@@ -132,3 +132,12 @@
 .previsionnel-feuille td.previsionnel-case-eclairee { outline: 2px solid var(--prev-feuille-texte); outline-offset: -3px; }
 .previsionnel-triangle { font-style: normal; }
 .previsionnel-questions { display: flex; flex-direction: column; gap: var(--esp-3); }
+
+/* PR 9 : les réponses du cadre des questions : listes et boutons empilés, à la largeur du cadre (jamais un bouton qui flotte à côté d'une liste). */
+.previsionnel-roles { display: grid; grid-template-columns: repeat(auto-fill, minmax(240px, 1fr)); gap: 8px 16px; width: 100%; margin-bottom: 8px; }
+.previsionnel-role { display: flex; flex-direction: column; gap: 2px; font-size: var(--taille-petite, 0.85rem); }
+.previsionnel-role .champ { width: 100%; }
+.previsionnel-question .previsionnel-recap-reponses { display: flex; flex-direction: column; align-items: stretch; gap: 8px; min-width: 240px; max-width: 320px; }
+.previsionnel-question[data-type="rubrique-renommee"] .previsionnel-recap-reponses, .previsionnel-question[data-type="meme-ligne"] .previsionnel-recap-reponses { flex-direction: row; min-width: 0; }
+.previsionnel-question[data-type="roles"] { flex-direction: column; align-items: stretch; }
+.previsionnel-question[data-type="roles"] .previsionnel-recap-reponses { max-width: none; width: 100%; }
