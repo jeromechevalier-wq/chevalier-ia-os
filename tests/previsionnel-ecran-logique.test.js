@@ -188,3 +188,30 @@ describe('P6 le module est branché sans passe-droit', () => {
     assert.equal(m.entreeMenu, 'previsionnel/tableau');
   });
 });
+
+describe('P9 les questions', () => {
+  const rep = { mois: 3, lignes: [{ ligne_id: 'a', libelle: 'Frais 1', compte: '606000' }, { ligne_id: 'b', libelle: 'Total', calculee: true }, { libelle: 'sans id' }],
+    questions: [{ id: 'q1', type: 'roles', genre: 'autre', mois: null }, { id: 'q2', type: 'compte', objet: '655000', genre: 'compte_inconnu', mois: null },
+      { id: 'q3', type: 'case', genre: 'correction_ou_nouveau_chiffre', mois: 3 }, { id: 'q4', type: 'case', genre: 'correction_ou_nouveau_chiffre', mois: 5 }] };
+  test('9.1 le cadre compte les questions de l\'application et celles du redépôt du mois choisi, pas celles d\'un autre mois', async () => {
+    const { questionsDuMois, titreQuestionsMois } = await import('../js/modules/previsionnel/logique.js');
+    assert.deepEqual(questionsDuMois(rep).map((q) => q.id), ['q1', 'q2', 'q3']);
+    assert.equal(titreQuestionsMois(1), '1 question avant de valider le mois');
+    assert.equal(titreQuestionsMois(2), '2 questions avant de valider le mois');
+    assert.deepEqual(questionsDuMois({}), []);
+  });
+  test('9.4 les lignes proposées pour un compte : celles du tableau, sans les lignes calculées', async () => {
+    const { lignesPourCompte, questionAvecReponse } = await import('../js/modules/previsionnel/logique.js');
+    assert.deepEqual(lignesPourCompte(rep), [{ id: 'a', libelle: 'Frais 1', compte: '606000' }]);
+    assert.equal(questionAvecReponse({ type: 'compte' }), true);
+    assert.equal(questionAvecReponse({ type: 'doublon' }), false);
+  });
+  test('9.7 l\'avertissement avant de valider dit les cases, les questions et le montant non rangé', async () => {
+    const { avertissementsValidation } = await import('../js/modules/previsionnel/logique.js');
+    assert.deepEqual(avertissementsValidation({}), []);
+    const l = avertissementsValidation({ aSaisir: 1, questions: 2, nonRange: { comptes: 2, montant: 80000 } });
+    assert.equal(l.length, 3);
+    assert.match(l[2].replace(/\s/g, ' '), /2 comptes de la balance ne sont rangés sur aucune ligne : 800 € ne sont pas comptés\./);
+    assert.equal(avertissementsValidation({ nonRange: { comptes: 0, montant: 0 } }).length, 0);
+  });
+});

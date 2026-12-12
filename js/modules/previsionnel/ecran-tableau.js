@@ -5,6 +5,7 @@ import { h, icone, iconeInfo, remplir, vider, valeurManquante, toast, confirmer 
 import { verifierAcces } from '../../os/acces-base.js';
 import { boutonVue } from '../crm/barre-liste.js';
 import { dessinerCadreRepliable } from '../achatscommun/cadre-repliable.js';
+import { dessinerQuestionsMois, avertissementHorsTotal } from './questions-vue.js';
 import { boutonCrayon } from '../achatscommun/crayon.js';
 import { lireEtat, poserEtat } from './etat.js';
 import { dessinerAcces, zoneChargement, zoneErreur } from './acces.js';
@@ -19,7 +20,7 @@ import { octetsDeBase64 } from './export-logique.js';
 import {
   TEXTES, adresse, compterASaisir, construireRangees, estASaisir, largeursEnPourcent, messageAncienFichier, messageErreur, messageGeste, phraseCasesNonEcrites, montantCase, nomMois, phraseCaseRetouchee, styleDeCase, texteDonneesIA, titreMois, titreRecapitulatif, montantEuros,
   avertissementsValidation, dateServeur, jourMois, lireMontantSaisi, montantSaisie, nomCase, phraseChangement, titreMoisValide,
-  CLE_PART, PART_TABLEAU_MAX, PART_TABLEAU_MIN, PAS_CLAVIER, bornerPartTableau, documentsNavigables, genreDe, lignesEclairees, lirePartMemorisee, partDepuisPosition, phraseCalcul, phraseRedepot, questionsRedepot, titrePanneau
+  CLE_PART, PART_TABLEAU_MAX, PART_TABLEAU_MIN, PAS_CLAVIER, bornerPartTableau, documentsNavigables, genreDe, lignesEclairees, lirePartMemorisee, partDepuisPosition, phraseCalcul, phraseRedepot, questionsDuMois, questionsRedepot, titrePanneau
 } from './logique.js';
 
 /** Pose des propriétés CSS (venues du fichier) sur un élément. */
@@ -39,6 +40,7 @@ export function rendreTableau(conteneur, { donnees, verifier = verifierAcces }) 
   let numero = 0;
   let reponse = null;
   let recapDeplie = false;
+  let questionsDeplie = false;   // PR 9 : le cadre « N questions avant de valider le mois » est replié, comme sur le dessin B1
   let occupe = false;
   let edition = null;      // PR 7 : la case en cours de saisie { ligneId, mois, texte, initial, erreur, occupe }
   let historique = null;   // PR 7 : l'historique ouvert { ligneId, mois, etat, changements }
@@ -88,6 +90,10 @@ export function rendreTableau(conteneur, { donnees, verifier = verifierAcces }) 
 
   // ————— Le récapitulatif des cases changées dans le fichier (UN cadre) —————
   const cadre = h('section', { class: 'cadre-suspects carte-section previsionnel-recap', dataset: { role: 'recapitulatif' }, hidden: true });
+  const cadreQ = h('section', { class: 'cadre-suspects carte-section previsionnel-questions-mois', dataset: { role: 'questions-mois' }, hidden: true });
+  function dessinerQuestions() {
+    dessinerQuestionsMois(cadreQ, { rep: reponse, deplie: questionsDeplie, surBascule: () => { questionsDeplie = !questionsDeplie; dessinerQuestions(); }, occupe, surRepondre: repondreMois });
+  }
   function dessinerRecap() {
     const cases = reponse?.recapitulatif?.cases ?? [];
     cadre.hidden = !cases.length;
@@ -216,8 +222,9 @@ export function rendreTableau(conteneur, { donnees, verifier = verifierAcces }) 
     remplir(entete, h('div', {}, titre(), pasDeFichier ? null : ligneEtat(), boutons()));
     if (pasDeFichier) { remplir(corps, dessinerVide()); return; }
     dessinerRecap();
+    dessinerQuestions();
     const tableau = dessinerTableau();
-    remplir(corps, cadre, cadreQuestions(), panneau ? duo(tableau) : tableau, cadreCorrections(reponse, { ouvert: correctionsOuvertes, surBascule: (o) => { correctionsOuvertes = o; } }));
+    remplir(corps, cadre, cadreQ, avertissementHorsTotal(reponse), cadreQuestions(), panneau ? duo(tableau) : tableau, cadreCorrections(reponse, { ouvert: correctionsOuvertes, surBascule: (o) => { correctionsOuvertes = o; } }));
     if (edition && !edition.occupe) queueMicrotask(() => corps.querySelector('input[data-saisie="montant"]')?.focus({ preventScroll: true }));
   }
 
@@ -377,6 +384,21 @@ export function rendreTableau(conteneur, { donnees, verifier = verifierAcces }) 
           h('button', { type: 'button', class: 'bouton bouton-petit bouton-secondaire', disabled: occupe, dataset: { action: 'garder-correction', question: q.id }, onclick: () => repondreRedepot(q, 'garder') }, TEXTES.garderCorrection),
           h('button', { type: 'button', class: 'bouton bouton-petit bouton-secondaire', disabled: occupe, dataset: { action: 'prendre-nouveau', question: q.id }, onclick: () => repondreRedepot(q, 'nouveau_chiffre') }, TEXTES.prendreNouveau)))));
   }
+  /** PR 9 : une réponse du cadre des questions (oui / non, ligne d'un compte, rôles des rubriques) ; un mois validé demande d'abord la confirmation (le serveur la réclame avant d'écrire). */
+  async function repondreMois(q, valeurReponse, confirme = false) {
+    if (occupe) return;
+    occupe = true; dessiner();
+    let r;
+    try { r = await donnees.repondreQuestion({ questionId: q.id, reponse: valeurReponse, confirme }); } catch (e) { occupe = false; if (vivant) { toast(messageGeste(e), { type: 'erreur' }); dessiner(); } return; }
+    occupe = false;
+    if (!vivant) return;
+    if (r?.confirmation_requise) {
+      dessiner();
+      if (await confirmer(titreMoisValide(reponse.annee, reponse.mois), TEXTES.documentMoisValide, { libelleOk: TEXTES.modifierQuandMeme })) return repondreMois(q, valeurReponse, true);
+      return;
+    }
+    await lire(true);
+  }
   async function repondreRedepot(q, choix, confirme = false) {
     if (occupe) return;
     occupe = true; dessiner();
@@ -474,7 +496,7 @@ export function rendreTableau(conteneur, { donnees, verifier = verifierAcces }) 
   // ————— Valider, rouvrir (PR 7) : on avertit, on ne bloque jamais —————
   async function valider() {
     if (occupe || !reponse || reponse.aucun_fichier) return;
-    const avert = avertissementsValidation({ aSaisir: compterASaisir(reponse), questions: (reponse.questions ?? []).filter((q) => q.mois === reponse.mois).length });
+    const avert = avertissementsValidation({ aSaisir: compterASaisir(reponse), questions: questionsDuMois(reponse).length, nonRange: reponse.non_range });
     if (avert.length && !(await confirmer(`Valider ${titreMois(reponse.annee, reponse.mois)} ?`, avert.join(' '), { libelleOk: TEXTES.validerQuandMeme }))) return;
     occupe = true; dessiner();
     let r;

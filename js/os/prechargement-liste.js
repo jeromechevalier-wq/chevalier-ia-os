@@ -560,6 +560,7 @@ export const PRECHARGEMENT = {
     'js/modules/previsionnel/export.js',
     'js/modules/previsionnel/logique.js',
     'js/modules/previsionnel/panneau-document.js',
+    'js/modules/previsionnel/questions-vue.js',
     'js/modules/previsionnel/telecharger.js',
     'js/os/zip.js',
   ] },
