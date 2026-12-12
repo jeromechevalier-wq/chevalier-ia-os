@@ -37,7 +37,7 @@ const TYPES = Object.freeze({
 export const FORMES = Object.freeze({
   previsionnel_lire_etat: { facultatives: { annee: 'annee', mois: 'mois' } },
   previsionnel_deposer_fichier: { obligatoires: { nom: 'nom', contenu: 'contenu' }, facultatives: { confirmer_ancien: 'booleen' } },
-  previsionnel_confirmer_fichier: { obligatoires: { changement_id: 'uuid', reponse: 'reponse_fichier' } },
+  previsionnel_confirmer_fichier: { obligatoires: { changement_id: 'uuid', reponse: 'reponse_fichier' }, facultatives: { confirme: 'booleen' } },
   previsionnel_deposer_document: { obligatoires: { genre: 'genre_document', nom: 'nom', contenu: 'contenu', annee: 'annee', mois: 'mois' } },
   previsionnel_retirer_document: { obligatoires: { document_id: 'uuid' } },
   previsionnel_choisir_doublon: { obligatoires: { document_id: 'uuid' } },
@@ -45,7 +45,7 @@ export const FORMES = Object.freeze({
   previsionnel_revenir_valeur_lue: { obligatoires: { ligne_id: 'uuid', mois: 'mois' }, facultatives: { confirme: 'booleen' } },
   previsionnel_valider_mois: { obligatoires: { annee: 'annee', mois: 'mois' } },
   previsionnel_rouvrir_mois: { obligatoires: { annee: 'annee', mois: 'mois' } },
-  previsionnel_repondre_question: { obligatoires: { question_id: 'uuid', reponse: 'reponse_question' } },
+  previsionnel_repondre_question: { obligatoires: { question_id: 'uuid', reponse: 'reponse_question' }, facultatives: { confirme: 'booleen' } },
   previsionnel_lire_historique_case: { obligatoires: { ligne_id: 'uuid', mois: 'mois' } },
   previsionnel_lire_document: { obligatoires: { document_id: 'uuid' } },
   previsionnel_telecharger_fichier: { facultatives: { annee: 'annee' } },
@@ -117,7 +117,7 @@ export function creerServicePrevisionnel({ lireConfiguration, ouvrirConnexion, s
       if (action === 'previsionnel_deposer_fichier') {
         octets = octetsDe(d.contenu, { excel: true });
         classeur = lireClasseur(octets);
-        if (!Number.isInteger(classeur.annee)) throw refus(422, 'annee_introuvable');
+        if (!Number.isInteger(classeur.annee) || classeur.annee < 2000 || classeur.annee > 2100) throw refus(422, 'annee_introuvable');
       } else if (action === 'previsionnel_deposer_document') {
         octets = octetsDe(d.contenu);
       }
@@ -149,15 +149,15 @@ async function gerer(cx, env, action, d, { octets, classeur }) {
   switch (action) {
     case 'previsionnel_lire_etat': return G.lireEtat(cx, env, { annee: d.annee ?? null, mois: d.mois ?? null });
     case 'previsionnel_deposer_fichier': return G.deposerFichier(cx, env, { nom: d.nom, octets, classeur, confirmerAncien: d.confirmer_ancien });
-    case 'previsionnel_confirmer_fichier': { const r = await G.appeler(cx, 'f_confirmer_fichier', [d.changement_id, d.reponse]); return { avertissements: r.avertissements ?? [], changement_id: r.changement_id ?? null }; }
+    case 'previsionnel_confirmer_fichier': return G.confirmerFichier(cx, { changementId: d.changement_id, reponse: d.reponse, confirme: d.confirme });
     case 'previsionnel_deposer_document': return G.deposerDocument(cx, env, { genre: d.genre, nom: d.nom, octets, annee: d.annee, mois: d.mois });
-    case 'previsionnel_retirer_document': { const r = await G.appeler(cx, 'f_retirer_document', [d.document_id]); return { avertissements: r.avertissements ?? [] }; }
+    case 'previsionnel_retirer_document': return G.retirerDocument(cx, d.document_id);
     case 'previsionnel_choisir_doublon': return G.choisirDoublon(cx, env, d.document_id);
     case 'previsionnel_changer_montant': return G.changerMontant(cx, env, { ligneId: d.ligne_id, mois: d.mois, montant: d.montant, ancienneVue: d.ancienne_vue, confirme: d.confirme });
     case 'previsionnel_revenir_valeur_lue': return G.revenirValeurLue(cx, env, { ligneId: d.ligne_id, mois: d.mois, confirme: d.confirme });
     case 'previsionnel_valider_mois': return G.validerMois(cx, env, { annee: d.annee, mois: d.mois });
     case 'previsionnel_rouvrir_mois': { const r = await G.appeler(cx, 'f_rouvrir_mois', [d.annee, d.mois]); return { avertissements: r.avertissements ?? [] }; }
-    case 'previsionnel_repondre_question': return G.repondreQuestion(cx, env, { questionId: d.question_id, reponse: d.reponse });
+    case 'previsionnel_repondre_question': return G.repondreQuestion(cx, env, { questionId: d.question_id, reponse: d.reponse, confirme: d.confirme });
     case 'previsionnel_lire_historique_case': {
       await (async () => { if (!(await G.lire(cx, 'ligne_une', [d.ligne_id])).length) throw refus(404, 'ligne_introuvable'); })();
       const rows = await G.lire(cx, 'changements_case', [d.ligne_id, d.mois]);

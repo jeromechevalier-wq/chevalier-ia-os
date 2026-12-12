@@ -12,7 +12,7 @@ import { lireClasseur, ecrireMontants } from '../functions/src/previsionnel/inde
 import { MOTIF_PRECEDENTE_ABSENTE } from '../functions/src/previsionnel/balance.js';
 import { ACTIONS_PREVISIONNEL, MONTANT_MAX } from '../functions/src/base/previsionnel-base.js';
 
-export const ADRESSE = 'alice@exemple.test';        // dans comptes_previsionnel
+export const ADRESSE = 'personne@exemple.test';        // dans comptes_previsionnel
 export const TITULAIRE = 'titulaire@exemple.test';  // dans comptes_jerome_seul
 export const INTRUS = 'intrus@exemple.test';        // dans aucune des deux listes
 const E = 100;
@@ -215,7 +215,7 @@ export const scenarios = [
       assert.ok(ctx.journal.length >= 5);
       for (const e of ctx.journal) assert.deepEqual(Object.keys(e).filter((k) => !['evenement', 'action', 'statut', 'code', 'dureeMs'].includes(k)), [], 'seulement des clés sans donnée');
       const tout = JSON.stringify(ctx.journal);
-      for (const interdit of ['secret-bilan', 'alice', 'intrus', 'exemple.test', '987654', '9876', 'Produit', 'Salarié', 'UEsDB', id]) assert.ok(!tout.includes(interdit), `« ${interdit} » ne doit pas être dans le journal`);
+      for (const interdit of ['secret-bilan', 'personne@', 'intrus', 'exemple.test', '987654', '9876', 'Produit', 'Salarié', 'UEsDB', id]) assert.ok(!tout.includes(interdit), `« ${interdit} » ne doit pas être dans le journal`);
     },
   },
   {
@@ -251,17 +251,41 @@ export const scenarios = [
       const ex = await ctx.appeler('previsionnel_exporter', {});
       assert.ok(ex.valeurs_lues.length >= 2);
       assert.ok(ex.valeurs_lues.every((v) => v.lecteur === 'code'));
-      // Février sans balance de janvier : « – » avec le motif, jamais une ligne qui disparaît.
-      const fev = balanceXlsx('01/02/2026', '28/02/2026', Object.values(lignesBalance));
-      const d2 = await ctx.appeler('previsionnel_deposer_document', { genre: 'balance', nom: 'balance-fevrier.xlsx', contenu: b64(fev), annee: 2026, mois: 3 });
-      assert.ok(d2.lecture);
-      const e3 = await ctx.appeler('previsionnel_lire_etat', { annee: 2026, mois: 3 });
+      // Mai sans balance d'avril : pas de calcul, motif écrit, la ligne reste là avec « – » et son motif.
+      const mars = balanceXlsx('01/05/2026', '31/05/2026', Object.values(lignesBalance));
+      const d2 = await ctx.appeler('previsionnel_deposer_document', { genre: 'balance', nom: 'balance-mai.xlsx', contenu: b64(mars), annee: 2026, mois: 5 });
+      assert.equal(d2.lecture, 'sans_calcul');
+      assert.equal(d2.motif, MOTIF_PRECEDENTE_ABSENTE);
+      const e3 = await ctx.appeler('previsionnel_lire_etat', { annee: 2026, mois: 5 });
       assert.equal(e3.lignes.length, e.lignes.length, 'aucune ligne ne disparaît');
-      assert.ok(MOTIF_PRECEDENTE_ABSENTE);
+      const produit = e3.lignes.find((l) => l.compte === '700000');
+      assert.equal(produit.case.manque.motif, MOTIF_PRECEDENTE_ABSENTE);
     },
   },
   {
-    nom: '5.9 écritures : une saisie à la main est gardée contre un nouveau document ; « revenir à la valeur lue » rétablit ; l\'ancienne valeur est relue sous verrou',
+    nom: '5.8 balance : un PDF de mars (pas lu) ne remplace pas la balance Excel ; avril = avril cumulé moins mars cumulé',
+    async essai(ctx) {
+      await ctx.deposer(F.octets);
+      const mars = balanceXlsx('01/01/2026', '31/03/2026', [[700000, 'Produit 1', 100 * E, 8000 * E]]);
+      await ctx.appeler('previsionnel_deposer_document', { genre: 'balance', nom: 'balance-mars.xlsx', contenu: b64(mars), annee: 2026, mois: 3 });
+      const pdf = Buffer.from(`%PDF-1.4\n${'x'.repeat(200)}\n%%EOF`);
+      const p = await ctx.appeler('previsionnel_deposer_document', { genre: 'balance', nom: 'balance-mars.pdf', contenu: b64(pdf), annee: 2026, mois: 3 });
+      assert.equal(p.lecture, 'gardee');
+      const fevrier = balanceXlsx('01/01/2026', '30/04/2026', [[700000, 'Produit 1', 150 * E, 9000 * E]]);
+      const d = await ctx.appeler('previsionnel_deposer_document', { genre: 'balance', nom: 'balance-avril.xlsx', contenu: b64(fevrier), annee: 2026, mois: 4 });
+      assert.equal(d.lecture, 'lue');
+      const e = await ctx.appeler('previsionnel_lire_etat', { annee: 2026, mois: 4 });
+      assert.equal(e.lignes.find((l) => l.compte === '700000').case.valeur, (9000 - 150 - (8000 - 100)) * E);
+      // Retirer la balance de mars : avril n'a plus de mois précédent, « – » et son motif.
+      const ex = await ctx.appeler('previsionnel_exporter', {});
+      const jan = ex.documents.find((x) => x.nom === 'balance-mars.xlsx');
+      await ctx.appeler('previsionnel_retirer_document', { document_id: jan.id });
+      const e2 = await ctx.appeler('previsionnel_lire_etat', { annee: 2026, mois: 4 });
+      assert.equal(e2.lignes.find((l) => l.compte === '700000').case.valeur, null);
+    },
+  },
+  {
+    nom: '5.10 écritures : une saisie à la main est gardée contre un nouveau document ; « revenir à la valeur lue » rétablit ; l\'ancienne valeur est relue sous verrou',
     async essai(ctx) {
       await ctx.deposer(F.octets);
       const id = await ligneId(ctx, R[0]);
@@ -296,7 +320,7 @@ export const scenarios = [
     },
   },
   {
-    nom: '5.11 simultanéité : deux écritures sur la même case se suivent, la seconde voit la valeur de la première',
+    nom: '5.11 simultanéité : deux écritures sur la même case se suivent, la seconde voit la valeur de la première (preuve réelle : outils/base/tester-previsionnel-porte.mjs ; le faux PostgreSQL en mémoire ne prouve rien ici)',
     async essai(ctx) {
       await ctx.deposer(F.octets);
       const id = await ligneId(ctx, R[0]);
@@ -313,11 +337,29 @@ export const scenarios = [
     },
   },
   {
-    nom: '5.12 routes directes : aucune table ni fonction du module n\'est lisible hors des portes (voir aussi le test de la porte HTTP)',
+    nom: '5.10 dépôts successifs : le premier ne crée aucun changement ; le second, avec 2 cases retouchées, en crée 2 avec la bonne ancienne valeur',
     async essai(ctx) {
-      assert.equal(typeof ctx.appeler, 'function');
-      const e = await ctx.appeler('previsionnel_lire_etat', {});
-      assert.deepEqual(e, { aucun_fichier: true });
+      const r1 = await ctx.deposer(F.octets);
+      assert.equal(r1.premier_depot, true);
+      assert.equal(r1.cases_retouchees, 0);
+      assert.equal((await ctx.appeler('previsionnel_exporter', {})).changements.length, 0);
+      const r2 = await ctx.deposer(retoucher(F.octets, [{ ligne: R[0], mois: 1, montant: 5 }, { ligne: R[1], mois: 2, montant: 6 }]));
+      assert.equal(r2.cases_retouchees, 2);
+      const ch = (await ctx.appeler('previsionnel_exporter', {})).changements;
+      assert.deepEqual(ch.map((c) => [c.ancienne, c.nouvelle]).sort(), [[montantDe(1, 1), 5], [montantDe(2, 2), 6]].sort());
+    },
+  },
+  {
+    nom: '5.12 centimes : les montants rendus sont des entiers en centimes ; un décimal ou un texte est refusé',
+    async essai(ctx) {
+      await ctx.deposer(F.octets);
+      const id = await ligneId(ctx, R[0]);
+      const e = await ctx.appeler('previsionnel_lire_etat', { annee: 2026, mois: 1 });
+      for (const l of e.lignes) if (l.case.valeur !== null) assert.ok(Number.isSafeInteger(l.case.valeur));
+      await rejette(ctx.appeler('previsionnel_changer_montant', { ligne_id: id, mois: 2, montant: 12.34, ancienne_vue: null }), 400, 'demande_invalide');
+      await rejette(ctx.appeler('previsionnel_changer_montant', { ligne_id: id, mois: 2, montant: '1234', ancienne_vue: null }), 400, 'demande_invalide');
+      const r = await ctx.appeler('previsionnel_changer_montant', { ligne_id: id, mois: 2, montant: 1234, ancienne_vue: montantDe(1, 2) });
+      assert.ok(Number.isSafeInteger(r.ancienne) && Number.isSafeInteger(r.nouvelle));
     },
   },
 ];

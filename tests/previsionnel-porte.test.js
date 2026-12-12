@@ -44,7 +44,7 @@ describe('Prévisionnel, portes (critères 5.1 à 5.12)', () => {
   for (const sc of scenarios) test(sc.nom, async () => { await sc.essai(monter()); });
 });
 
-describe('5.12 routes directes : la porte HTTP refuse tout accès direct aux tables et fonctions du module', () => {
+describe('5.9 routes directes : la porte HTTP refuse tout accès direct aux tables, fonctions et dossiers du module', () => {
   function porte() {
     const ctx = monter();
     const service = ctx.creerService();
@@ -57,22 +57,28 @@ describe('5.12 routes directes : la porte HTTP refuse tout accès direct aux tab
   const requete = (methode, url, entetes, corps) => { const h = Object.fromEntries(Object.entries(entetes).map(([k, v]) => [k.toLowerCase(), v])); return { method: methode, originalUrl: url, url, headers: h, body: corps, get: (n) => h[n.toLowerCase()] }; };
   const reponse = () => ({ statut: null, corps: undefined, status(s) { this.statut = s; return this; }, set() { return this; }, send(b) { this.corps = b; return this; }, end() { return this; }, json() { return typeof this.corps === 'string' ? JSON.parse(this.corps) : this.corps; } });
   const NAV = { Authorization: `Bearer ${ADRESSE}`, Origin: ORIGINE };
-  const N8N = { Authorization: `Bearer ${'n'.repeat(64)}` };
+  const N8N = { 'X-Porte-Cle': 'n'.repeat(64) };
+  const NOMS = ['previsionnel_lignes', 'previsionnel_changements', 'v_previsionnel_cases'];
 
-  test('5.12 une table ou une fonction `previsionnel_*` : refusée par voie_refusee, base jamais ouverte, même depuis l\'écran', async () => {
-    const { gestionnaire, ctx } = porte();
-    for (const entetes of [NAV, N8N]) {
-      for (const [m, u] of [['GET', '/rest/v1/previsionnel_lignes?select=*'], ['GET', '/rest/v1/v_previsionnel_cases?select=*'], ['POST', '/rest/v1/rpc/previsionnel_f_changer_montant'], ['POST', '/rest/v1/rpc/f_valider_mois']]) {
+  for (const [voie, entetes] of [['navigateur', NAV], ['n8n', N8N]]) {
+    test(`5.9 routes directes : voie ${voie}, table, vue et fonction « previsionnel_* » : 403 voie_refusee, base jamais ouverte`, async () => {
+      const { gestionnaire, ctx } = porte();
+      for (const nom of NOMS) for (const methode of ['GET', 'POST', 'PATCH']) {
         const res = reponse();
-        await gestionnaire(requete(m, u, entetes, {}), res);
-        if (u.includes('f_valider_mois')) continue;
-        assert.equal(res.statut, 403, `${m} ${u}`);
-        assert.equal(res.json().code, 'voie_refusee');
+        await gestionnaire(requete(methode, `/rest/v1/${nom}?select=id`, entetes, {}), res);
+        assert.equal(res.statut, 403, `${methode} ${nom}`);
+        assert.equal(res.json().code, 'voie_refusee', `${methode} ${nom}`);
       }
-    }
-    assert.equal(ctx.ouvertures(), 0);
-  });
-  test('5.12 les actions : refusées à n8n avant la base, acceptées depuis l\'écran', async () => {
+      for (const nom of ['previsionnel_changer_montant', 'previsionnel_valider_mois']) {
+        const res = reponse();
+        await gestionnaire(requete('POST', `/rest/v1/rpc/${nom}`, entetes, {}), res);
+        assert.equal(res.statut, 403, `rpc ${nom}`);
+        assert.equal(res.json().code, 'voie_refusee', `rpc ${nom}`);
+      }
+      assert.equal(ctx.ouvertures(), 0);
+    });
+  }
+  test('5.9 routes directes : une action `previsionnel_*` est refusée à n8n avant la base, acceptée depuis l\'écran', async () => {
     const { gestionnaire, ctx } = porte();
     const res = reponse();
     await gestionnaire(requete('POST', '/action/previsionnel_lire_etat', N8N, {}), res);
@@ -83,7 +89,14 @@ describe('5.12 routes directes : la porte HTTP refuse tout accès direct aux tab
     assert.equal(ok.statut, 200);
     assert.equal(ok.json().aucun_fichier, true);
   });
-  test('5.12 le dossier previsionnel/ n\'est pas un dossier de stockage de la porte (ni signer, ni déposer, ni lien)', () => {
+  test('5.7 le dossier previsionnel/ : signer, deposer et lien le refusent par la porte HTTP, et il n\'est dans aucune liste', async () => {
+    const { gestionnaire, ctx } = porte();
+    for (const [methode, url] of [['POST', '/storage/v1/object/sign/previsionnel/2026/a.xlsx'], ['POST', '/storage/v1/object/previsionnel/2026/a.xlsx'], ['GET', '/storage/v1/object/sign/previsionnel/2026/a.xlsx?token=x']]) {
+      const res = reponse();
+      await gestionnaire(requete(methode, url, NAV, {}), res);
+      assert.ok([403, 404].includes(res.statut), `${methode} ${url} : ${res.statut}`);
+    }
+    assert.equal(ctx.stockage.cles().length, 0);
     assert.ok(!porteBase.DOSSIERS.includes('previsionnel'));
     for (const nom of ['LECTURES_NAVIGATEUR', 'LECTURES_ASSISTANT', 'RPC_NAVIGATEUR', 'RPC_ASSISTANT']) {
       const v = porteBase[nom];
@@ -98,10 +111,16 @@ describe('5.1 base non installée, base indisponible', () => {
     const ctx = monter({ installe: false });
     await assert.rejects(ctx.appeler('previsionnel_lire_etat'), (e) => e.statut === 503 && e.code === 'non_installe');
   });
-  test('5.1 erreur interne de la base : message neutre, sans détail (ni montant ni nom)', async () => {
-    const ctx = monter({ panne: 'erreur_base' });
-    await ctx.deposer(Buffer.from('x')).catch(() => {});
-    const e = await ctx.appeler('previsionnel_lire_etat').catch((x) => x);
-    assert.ok(!JSON.stringify({ m: e.message, c: e.code }).match(/100,00|Salarié/));
+  test('5.1 erreur interne de la base : 500 erreur_base, message neutre, sans détail (ni montant ni nom)', async () => {
+    const ctx = monter();
+    const { fabriquerClasseur } = await import('./_previsionnel-classeur.js');
+    await ctx.deposer(fabriquerClasseur().octets);
+    ctx.base.mettrePanne('erreur_base');
+    const e = await ctx.appeler('previsionnel_lire_etat').then(() => null, (x) => x);
+    assert.ok(e, 'une erreur est attendue');
+    assert.equal(e.statut, 500);
+    assert.equal(e.code, 'erreur_base');
+    assert.ok(!/100,00|Salarié|57014|inconnu/.test(e.message));
+    assert.ok(ctx.journal.some((j) => j.statut === 'erreur' && j.code === 'erreur_base'));
   });
 });

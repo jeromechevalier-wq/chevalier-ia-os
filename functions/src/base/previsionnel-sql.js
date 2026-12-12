@@ -10,13 +10,18 @@ export const SQL = Object.freeze({
   lignes: 'select id::text as id, annee::int as annee, cle, rubrique_id::text as rubrique_id, libelle, compte, calculee, etat, ordre::int as ordre '
     + 'from public.previsionnel_lignes where annee = $1::int and archive_le is null order by ordre, cle',
   ligne_une: 'select id::text as id, annee::int as annee, etat, calculee from public.previsionnel_lignes where id = $1::uuid and archive_le is null',
-  cases_connues: 'select ligne_id::text as ligne_id, mois::int as mois, montant::text as montant, origine, valeur_lue::text as valeur_lue, nb_changements::int as nb_changements, question_ouverte '
+  cases_connues: 'select ligne_id::text as ligne_id, mois::int as mois, montant::text as montant, origine, valeur_lue::text as valeur_lue, nb_changements::int as nb_changements, question_ouverte, '
+    + '(select v.document_id::text from public.previsionnel_valeurs_lues v where v.id = valeur_lue_id) as valeur_lue_document_id '
     + 'from public.v_previsionnel_cases where annee = $1::int and connue',
+  mois_etat_verrou: 'select mois::int as mois, etat from public.previsionnel_mois where annee = $1::int and mois = $2::int for update',
+  verrou_annee: "select pg_advisory_xact_lock(hashtextextended('previsionnel:' || current_setting('app.espace_id') || ':' || $1::text, 0))",
+  changement_un: 'select c.id::text as id, c.ligne_id::text as ligne_id, c.mois::int as mois, l.annee::int as annee, c.genre from public.previsionnel_changements c join public.previsionnel_lignes l on l.id = c.ligne_id where c.id = $1::uuid',
   mois_etats: 'select mois::int as mois, etat, valide_le::text as valide_le, valide_par, modifie_apres_validation from public.previsionnel_mois where annee = $1::int',
   questions: 'select id::text as id, genre, objet, texte, ligne_id::text as ligne_id, mois::int as mois, etat, reponse from public.previsionnel_questions '
     + 'where archive_le is null order by cree_le, id limit 5000',
-  documents_annee: 'select id::text as id, genre, nom, empreinte, chemin, mime, etat, periode::text as periode, retire_le::text as retire_le, cree_le::text as cree_le '
-    + "from public.previsionnel_documents where archive_le is null and periode >= make_date($1::int, 1, 1) and periode < make_date($1::int + 1, 1, 1) order by periode, cree_le, id",
+  documents_annee: 'select id::text as id, genre, nom, empreinte, chemin, mime, etat, periode::text as periode, retire_le::text as retire_le, cree_le::text as cree_le, '
+    + 'exists (select 1 from public.previsionnel_soldes s where s.espace_id = d.espace_id and s.document_id = d.id) as lue '
+    + "from public.previsionnel_documents d where archive_le is null and periode >= make_date($1::int, 1, 1) and periode < make_date($1::int + 1, 1, 1) order by periode, cree_le, id",
   document_un: 'select id::text as id, genre, nom, empreinte, chemin, mime, etat, periode::text as periode from public.previsionnel_documents where id = $1::uuid and archive_le is null',
   document_meme_empreinte: 'select id::text as id, etat from public.previsionnel_documents where empreinte = $1 and archive_le is null',
   document_changer_etat: 'update public.previsionnel_documents set etat = $2 where id = $1::uuid',

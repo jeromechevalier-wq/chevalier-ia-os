@@ -69,11 +69,14 @@ async function ranger_(env, chemin, octets, contentType) {
   try { await env.stockage.ecrire(env.config.bucket, chemin, octets, { contentType, remplacer: false }); } catch (e) { if (!(e?.statut === 409 || e?.code === 'Duplicate')) throw refus(503, 'stockage_impossible'); }
 }
 
+/** Verrou de l'année pour la durée de la transaction : deux dépôts simultanés se suivent (le second relit l'état laissé par le premier). */
+export const verrouiller = (cx, annee) => cx.interroger(SQL.verrou_annee, [annee]);
+
 export async function chargerBase(cx, annee) {
   const [rubriques, lignes, cases, mois] = [await lire(cx, 'rubriques', [annee]), await lire(cx, 'lignes', [annee]), await lire(cx, 'cases_connues', [annee]), await lire(cx, 'mois_etats', [annee])];
   return {
     annee, rubriques, lignes,
-    cases: new Map(cases.map((r) => [`${r.ligne_id}:${r.mois}`, { montant: centimes(r.montant), origine: r.origine, valeurLue: centimes(r.valeur_lue), nbChangements: r.nb_changements, questionOuverte: r.question_ouverte === true }])),
+    cases: new Map(cases.map((r) => [`${r.ligne_id}:${r.mois}`, { montant: centimes(r.montant), origine: r.origine, valeurLue: centimes(r.valeur_lue), nbChangements: r.nb_changements, questionOuverte: r.question_ouverte === true, valeurLueDocument: r.valeur_lue_document_id ?? null }])),
     mois: new Map(mois.map((r) => [r.mois, r])),
   };
 }
@@ -183,6 +186,7 @@ export async function synchroniser(cx, annee, classeur, rap, connuBrut, base, qu
 // ------------------------------------------------------------------ dépôt du fichier du tableau
 export async function deposerFichier(cx, env, { nom, octets, classeur, confirmerAncien }) {
   const annee = classeur.annee;
+  await verrouiller(cx, annee);
   const empreinte = sha256(octets);
   if ((await lire(cx, 'fichiers_annee', [annee])).some((f) => f.sha256 === empreinte)) return { deja_depose: true, annee };
   const precedent = await etatDuFichier(cx, env, annee);
@@ -194,7 +198,13 @@ export async function deposerFichier(cx, env, { nom, octets, classeur, confirmer
   const chemin = `previsionnel/${annee}/${empreinte}.xlsx`;
   await ranger_(env, chemin, octets, 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet');
   const premier = !precedent;
-  const aChanger = premier ? [] : rap.casesChangees;
+  // Une case vide dans le nouveau fichier n'est pas un chiffre : si la base n'a là qu'une valeur lue d'un document, aucun changement n'est créé.
+  const aChanger = (premier ? [] : rap.casesChangees).filter((c) => {
+    if (c.nouvelle !== null && c.nouvelle !== undefined) return true;
+    const ligneId = rap.inchanges.find((x) => x.ligne === c.ligne && !x.provisoire)?.id;
+    const cb = ligneId ? base.cases.get(`${ligneId}:${c.mois}`) : null;
+    return !(cb && cb.origine === 'document');
+  });
   const f = await appeler(cx, 'f_ajouter_fichier', [annee, nomDeFichier(nom), empreinte, chemin, octets.length, aChanger.length]);
   const { idDuRang } = await synchroniser(cx, annee, classeur, rap, connu, base, questions);
   const changements = [];
@@ -250,7 +260,7 @@ async function balanceDeDocument(cx, doc) {
 }
 /** Les documents « balance » actifs d'un mois et du mois d'avant (le plus récent de chacun). */
 export async function balancesDuMois(cx, annee, mois, documents = null) {
-  const docs = (documents ?? await lire(cx, 'documents_annee', [annee])).filter((d) => d.genre === 'balance' && d.etat === 'actif');
+  const docs = (documents ?? await lire(cx, 'documents_annee', [annee])).filter((d) => d.genre === 'balance' && d.etat === 'actif' && d.lue === true);
   const dernier = (m) => docs.filter((d) => d.periode === premierDuMois(annee, m)).at(-1) ?? null;
   return { courant: dernier(mois), precedent: mois > 1 ? dernier(mois - 1) : null };
 }
@@ -268,7 +278,8 @@ export async function appliquerBalance(cx, annee, mois, base = null, documents =
   const avertissements = [];
   let rangees = 0;
   for (const l of rg.lignes) {
-    if (b.cases.get(`${l.ligneId}:${mois}`)?.valeurLue === l.montant) continue;
+    const dejaLue = b.cases.get(`${l.ligneId}:${mois}`);
+    if (dejaLue?.valeurLue === l.montant && dejaLue.valeurLueDocument === courant.id) continue;
     const r = await appeler(cx, 'f_ajouter_valeur_lue', [l.ligneId, mois, euros(l.montant), courant.id, 'code', null, null, null, precedent?.id ?? null, null, null, l.comptes.map((c) => c.compte)]);
     avertissements.push(...(r.avertissements ?? []));
     rangees += 1;
@@ -279,10 +290,28 @@ export async function appliquerBalance(cx, annee, mois, base = null, documents =
   return { motif: null, rangees, sansLigne: rg.sansLigne, questions: rg.questions, avertissements: [...new Set([...avertissements, ...calcul.avertissements])] };
 }
 
+/** Applique la balance du mois, puis celle du mois suivant (dont le « mois précédent » vient de changer). */
+export async function appliquerBalanceEtSuivant(cx, annee, mois) {
+  const r = await appliquerBalance(cx, annee, mois);
+  if (mois < 12) { const s = await appliquerBalance(cx, annee, mois + 1); r.avertissements = [...new Set([...r.avertissements, ...s.avertissements])]; }
+  return r;
+}
+
+export async function retirerDocument(cx, documentId) {
+  const d = (await lire(cx, 'document_un', [documentId]))[0];
+  if (!d) throw refus(404, 'document_introuvable');
+  if (d.periode) await verrouiller(cx, Number(d.periode.slice(0, 4)));
+  const r = await appeler(cx, 'f_retirer_document', [documentId]);
+  const avertissements = [...(r.avertissements ?? [])];
+  if (d.genre === 'balance' && d.periode) avertissements.push(...(await appliquerBalanceEtSuivant(cx, Number(d.periode.slice(0, 4)), Number(d.periode.slice(5, 7)))).avertissements);
+  return { avertissements: [...new Set(avertissements)] };
+}
+
 export async function deposerDocument(cx, env, { genre, nom, octets, annee, mois }) {
   const type = genreDeFichier(octets);
   let balance = null;
   if (genre === 'balance' && type === 'xlsx') balance = lireBalance(octets, { nom: nomDeFichier(nom) });   // illisible : ErreurPrevisionnel (rien n'est rangé)
+  await verrouiller(cx, annee);
   if (!(await lire(cx, 'fichiers_annee', [annee])).length) throw refus(409, 'fichier_necessaire');
   const empreinte = sha256(octets);
   const chemin = `previsionnel/${annee}/documents/${empreinte}.${type === 'pdf' ? 'pdf' : 'xlsx'}`;
@@ -293,7 +322,7 @@ export async function deposerDocument(cx, env, { genre, nom, octets, annee, mois
   let lecture = 'gardee';
   if (balance && d.etat === 'actif') {
     for (const c of balance.comptes) await appeler(cx, 'f_ajouter_solde', [d.document_id, c.compte, euros(c.debit), euros(c.credit)]);
-    const r = await appliquerBalance(cx, annee, mois);
+    const r = await appliquerBalanceEtSuivant(cx, annee, mois);
     avertissements.push(...balance.avertissements, ...r.avertissements);
     lecture = r.motif ? 'sans_calcul' : 'lue';
     return { document_id: d.document_id, etat: d.etat, lecture, cases_remplies: r.rangees, ...(r.motif ? { motif: MOTIFS[r.motif] } : {}), comptes_sans_ligne: r.sansLigne.length + r.questions.length, avertissements: [...new Set(avertissements)] };
@@ -305,6 +334,7 @@ export async function deposerDocument(cx, env, { genre, nom, octets, annee, mois
 export async function choisirDoublon(cx, env, documentId) {
   const d = (await lire(cx, 'document_un', [documentId]))[0];
   if (!d) throw refus(404, 'document_introuvable');
+  if (d.periode) await verrouiller(cx, Number(d.periode.slice(0, 4)));
   if (d.etat !== 'ecarte_doublon') throw refus(409, 'pas_un_doublon');
   for (const x of await lire(cx, 'document_meme_empreinte', [d.empreinte])) if (x.id !== d.id && x.etat === 'actif') await cx.interroger(SQL.document_changer_etat, [x.id, 'ecarte_doublon']);
   await cx.interroger(SQL.document_changer_etat, [d.id, 'actif']);
@@ -313,7 +343,9 @@ export async function choisirDoublon(cx, env, documentId) {
     const annee = Number(d.periode.slice(0, 4)), mois = Number(d.periode.slice(5, 7));
     const b = lireBalance(await octetsDe(env, d.chemin), { nom: d.nom });
     for (const c of b.comptes) await appeler(cx, 'f_ajouter_solde', [d.id, c.compte, euros(c.debit), euros(c.credit)]);
-    avertissements.push(...(await appliquerBalance(cx, annee, mois)).avertissements);
+    avertissements.push(...(await appliquerBalanceEtSuivant(cx, annee, mois)).avertissements);
+  } else if (d.genre === 'balance' && d.periode) {
+    avertissements.push(...(await appliquerBalanceEtSuivant(cx, Number(d.periode.slice(0, 4)), Number(d.periode.slice(5, 7)))).avertissements);
   }
   return { avertissements };
 }
@@ -375,7 +407,18 @@ async function ligneDe(cx, ligneId) {
   if (!l) throw refus(404, 'ligne_introuvable');
   return l;
 }
-const moisValideNonConfirme = async (cx, annee, mois, confirme) => confirme !== true && (await lire(cx, 'mois_etats', [annee])).some((x) => x.mois === mois && x.etat === 'valide');
+/** Mois validé et pas de confirmation : la ligne du mois est lue VERROUILLÉE (`for update`), pour qu'une validation simultanée ne passe pas entre la garde et l'écriture. */
+const moisValideNonConfirme = async (cx, annee, mois, confirme) => (await lire(cx, 'mois_etat_verrou', [annee, mois])).some((x) => x.etat === 'valide') && confirme !== true;
+
+/** Confirmer un changement venu du fichier du client ; « revenir » réécrit une case : mêmes gardes que changer un montant. */
+export async function confirmerFichier(cx, { changementId, reponse, confirme }) {
+  if (reponse === 'revenir') {
+    const c = (await lire(cx, 'changement_un', [changementId]))[0];
+    if (c && await moisValideNonConfirme(cx, c.annee, c.mois, confirme)) return { ecrit: false, confirmation_requise: true, avertissements: ['mois_valide'] };
+  }
+  const r = await appeler(cx, 'f_confirmer_fichier', [changementId, reponse]);
+  return { ecrit: true, avertissements: r.avertissements ?? [], changement_id: r.changement_id ?? null };
+}
 
 export async function changerMontant(cx, env, { ligneId, mois, montant, ancienneVue, confirme }) {
   const l = await ligneDe(cx, ligneId);
@@ -427,7 +470,7 @@ export async function validerMois(cx, env, { annee, mois }) {
 }
 
 // ------------------------------------------------------------------ répondre à une question
-export async function repondreQuestion(cx, env, { questionId, reponse }) {
+export async function repondreQuestion(cx, env, { questionId, reponse, confirme }) {
   const q = (await lire(cx, 'questions')).find((x) => x.id === questionId);
   if (!q) throw refus(404, 'question_introuvable');
   if (q.etat !== 'ouverte') throw refus(409, 'question_deja_repondue');
@@ -438,7 +481,7 @@ export async function repondreQuestion(cx, env, { questionId, reponse }) {
   if (q.objet.startsWith('rapp:')) return repondreRapprochementQuestion(cx, env, q, reponse);
   if (q.objet.startsWith('cpt:')) {
     const ligneId = reponse?.ligne_id;
-    if (typeof ligneId !== 'string') throw refus(400, 'reponse_invalide');
+    if (typeof ligneId !== 'string' || !/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/.test(ligneId)) throw refus(400, 'reponse_invalide');
     const l = await ligneDe(cx, ligneId);
     await appeler(cx, 'f_ajouter_correspondance', ['compte', q.objet.slice(4), ligneId, l.annee]);
     await appeler(cx, 'f_repondre_question', [q.id, 'repondue', JSON.stringify({ ligne_id: ligneId })]);
@@ -450,7 +493,10 @@ export async function repondreQuestion(cx, env, { questionId, reponse }) {
   }
   if (q.genre === 'correction_ou_nouveau_chiffre' && q.ligne_id && q.mois) {
     const choix = reponse?.choix;
-    if (choix === 'nouveau_chiffre') { const r = await appeler(cx, 'f_revenir_valeur_lue', [q.ligne_id, q.mois]); return { avertissements: r.avertissements ?? [] }; }
+    if (choix === 'nouveau_chiffre') {
+      const l = await ligneDe(cx, q.ligne_id);
+      if (await moisValideNonConfirme(cx, l.annee, q.mois, confirme)) return { ecrit: false, confirmation_requise: true, avertissements: ['mois_valide'] };
+      const r = await appeler(cx, 'f_revenir_valeur_lue', [q.ligne_id, q.mois]); return { avertissements: r.avertissements ?? [] }; }
     if (choix === 'garder') { await appeler(cx, 'f_repondre_question', [q.id, 'repondue', JSON.stringify({ choix: 'garder' })]); return { avertissements: [] }; }
   }
   throw refus(400, 'reponse_invalide');

@@ -31,7 +31,7 @@ export function fausseBase({ installe = true, panne = null } = {}) {
     const lu = lueActive(l, m);
     const montant = (!d || ['document', 'vide'].includes(d.origine)) ? (lu?.montant ?? null) : d.nouvelle;
     const origine = montant === null ? 'vide' : (!d || ['document', 'vide'].includes(d.origine)) ? 'document' : d.origine;
-    return { ligne_id: l.id, annee: l.annee, mois: m, montant, origine, valeur_lue: lu?.montant ?? null, nb_changements: ch.length, dernier: d, connue: ch.length > 0 || lu !== null,
+    return { ligne_id: l.id, annee: l.annee, mois: m, montant, origine, valeur_lue: lu?.montant ?? null, lue_doc: lu?.document_id ?? null, nb_changements: ch.length, dernier: d, connue: ch.length > 0 || lu !== null,
       question_ouverte: etat.questions.some((q) => q.ligne_id === l.id && q.mois === m && q.etat === 'ouverte' && !q.archive_le) };
   };
   const originAvant = (dernierOrigine, origine) => (['main', 'fichier_client'].includes(dernierOrigine) ? dernierOrigine : origine);
@@ -52,10 +52,13 @@ export function fausseBase({ installe = true, panne = null } = {}) {
     lignes: ([a]) => lecture(etat.lignes.filter((l) => l.annee === Number(a) && !l.archive_le).sort((x, y) => x.ordre - y.ordre || (x.cle < y.cle ? -1 : 1))),
     ligne_une: ([id]) => lecture(etat.lignes.filter((l) => l.id === id && !l.archive_le)),
     cases_connues: ([a]) => lecture(etat.lignes.filter((l) => l.annee === Number(a) && !l.archive_le).flatMap((l) => Array.from({ length: 12 }, (_, i) => cases(l, i + 1)).filter((c) => c.connue)
-      .map((c) => ({ ligne_id: c.ligne_id, mois: c.mois, montant: txt(c.montant), origine: c.origine, valeur_lue: txt(c.valeur_lue), nb_changements: c.nb_changements, question_ouverte: c.question_ouverte })))),
+      .map((c) => ({ ligne_id: c.ligne_id, mois: c.mois, montant: txt(c.montant), origine: c.origine, valeur_lue: txt(c.valeur_lue), nb_changements: c.nb_changements, question_ouverte: c.question_ouverte, valeur_lue_document_id: c.lue_doc })))),
+    mois_etat_verrou: ([a, m]) => lecture(etat.mois.filter((x) => x.annee === Number(a) && x.mois === Number(m)).map((x) => ({ mois: x.mois, etat: x.etat }))),
+    verrou_annee: () => [],
+    changement_un: ([id]) => lecture(etat.changements.filter((c) => c.id === id).map((c) => ({ id: c.id, ligne_id: c.ligne_id, mois: c.mois, annee: ligne(c.ligne_id).annee, genre: c.genre }))),
     mois_etats: ([a]) => lecture(etat.mois.filter((m) => m.annee === Number(a)).map((m) => ({ ...m }))),
     questions: () => lecture(etat.questions.filter((q) => !q.archive_le).map((q) => ({ ...q }))),
-    documents_annee: ([a]) => lecture(etat.documents.filter((d) => !d.archive_le && d.periode && Number(d.periode.slice(0, 4)) === Number(a)).sort((x, y) => (x.periode < y.periode ? -1 : x.periode > y.periode ? 1 : 0) || (x.cree_le < y.cree_le ? -1 : 1))),
+    documents_annee: ([a]) => lecture(etat.documents.filter((d) => !d.archive_le && d.periode && Number(d.periode.slice(0, 4)) === Number(a)).map((d) => ({ ...d, lue: etat.soldes.some((x) => x.document_id === d.id) })).sort((x, y) => (x.periode < y.periode ? -1 : x.periode > y.periode ? 1 : 0) || (x.cree_le < y.cree_le ? -1 : 1))),
     document_un: ([id]) => lecture(etat.documents.filter((d) => d.id === id && !d.archive_le)),
     document_meme_empreinte: ([e]) => lecture(etat.documents.filter((d) => d.empreinte === e && !d.archive_le).map((d) => ({ id: d.id, etat: d.etat }))),
     document_changer_etat: ([id, e]) => { verifVoie(); etat.documents.find((d) => d.id === id).etat = e; return []; },
@@ -256,5 +259,5 @@ export function fausseBase({ installe = true, panne = null } = {}) {
       liberer() { if (liberer) { if (sauvegarde) { etat = sauvegarde; sauvegarde = null; } liberer(); liberer = null; } },
     };
   }
-  return { ouvrir, session, requetes, ouvertures: () => ouvertures, etat: () => etat, sqls: () => requetes.map((q) => q.sql), cases: (lid, m) => cases(ligne(lid), m) };
+  return { ouvrir, mettrePanne: (p) => { panne = p; }, session, requetes, ouvertures: () => ouvertures, etat: () => etat, sqls: () => requetes.map((q) => q.sql), cases: (lid, m) => cases(ligne(lid), m) };
 }
