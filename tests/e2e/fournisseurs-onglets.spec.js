@@ -106,13 +106,7 @@ test('P2 le nom et Entrée ouvrent l’onglet ; les boutons de la ligne gardent 
   await ligneListe(page, 'fo1').locator('[data-action="autres-iban"]').click();
   await expect(page.locator('tr.ligne-ibans')).toBeVisible();
   expect(await noms(page)).toEqual([]);
-  // « J'ai vérifié / J'ai appelé » : ouvre sa fenêtre, n'ouvre pas d'onglet
-  await ligneListe(page, 'fo1').locator('[data-action="verifier-iban"]').click();
-  await expect(page.locator('.voile-dialogue .dialogue')).toBeVisible();
-  expect(await noms(page)).toEqual([]);
   await capture(page, 'P2-nom-ou-bouton-ordinateur', { clip: { x: 0, y: 0, width: 1280, height: 700 } });
-  await page.keyboard.press('Escape');
-  await expect(page.locator('.voile-dialogue')).toHaveCount(0);
   // Entrée sur le bouton du nom : l'onglet
   await nomBouton(page, 'fo1').focus();
   await page.keyboard.press('Enter');
@@ -155,30 +149,26 @@ test('P4 une facture du fournisseur s’ouvre en sous-onglet à côté de la fic
   expect(await sousNoms(page)).toEqual(['Fiche fournisseur']);
 });
 
-test('P5 retour sur la liste : recherche, filtre d’état, « + N autres » déplié, cadre « IBAN suspects » ouvert et position gardés ; données relues', async ({ page }) => {
+test('P5 retour sur la liste : recherche, filtre « Fournisseur », « + N autres » déplié et position gardés ; données relues', async ({ page }) => {
   await demarrer(page);
   await versLaListe(page);
   await page.getByLabel('Rechercher un fournisseur').fill('Point');
   await page.locator('[data-action="filtres"]').click();
-  await cocherFiltre(page.getByRole('dialog').getByRole('checkbox', { name: 'IBAN suspect' }));
+  await cocherFiltre(page.getByRole('dialog').getByRole('checkbox', { name: 'Point Q Matériaux' }));
   await page.getByRole('dialog').getByRole('button', { name: 'Appliquer' }).click();
   await expect(page.locator('tr.ligne-liste')).toHaveCount(1); // seule la ligne de Point Q Matériaux reste
   await expect(nomBouton(page, 'fo2')).toHaveCount(0);
   await ligneListe(page, 'fo1').locator('[data-action="autres-iban"]').click(); // « + 1 autre » déplié
   await expect(page.locator('tr.ligne-ibans')).toBeVisible();
-  const cadre = page.locator('[data-action="deplier-suspects"]').first();
-  await cadre.click(); // cadre « IBAN suspects » ouvert
-  await expect(cadre).toHaveAttribute('aria-expanded', 'true');
   const lectures = await lecturesListe(page);
   await nomBouton(page, 'fo1').first().click();
   await attendreFiche(page);
   await ongletListe(page).click();
   await expect(page.locator('tr.ligne-liste').first()).toBeVisible();
   await expect(page.getByLabel('Rechercher un fournisseur')).toHaveValue('Point'); // la recherche est gardée
-  await expect(page.locator('.pastille-filtre')).toContainText('IBAN suspect'); // le filtre d'état aussi
+  await expect(page.locator('.pastille-filtre')).toContainText('Point Q Matériaux'); // le filtre « Fournisseur » aussi
   await expect(nomBouton(page, 'fo2')).toHaveCount(0);
   await expect(page.locator('tr.ligne-ibans')).toBeVisible(); // « + 1 autre » reste déplié
-  await expect(page.locator('[data-action="deplier-suspects"]').first()).toHaveAttribute('aria-expanded', 'true');
   expect(await lecturesListe(page)).toBeGreaterThan(lectures); // les données sont relues
   await capturerHaut(page, 'P5-retour-liste-ordinateur');
 });
@@ -235,7 +225,7 @@ test('P8 les gestes de la fiche marchent dans l’onglet', async ({ page }) => {
   await expect(fiche.locator('[data-action="modifier-fiche"]')).toBeEnabled();
   await expect(fiche.locator('[data-action="modifier-agence"]').first()).toBeVisible();
   await expect(fiche.locator('[data-action="ajouter-agence"]')).toBeVisible();
-  await expect(fiche.locator('[data-action="iban-change"]')).toBeVisible();
+  await expect(fiche.locator('[data-action="iban-change"]')).toHaveCount(0); // plus de geste IBAN (12/12/2026)
   await fiche.locator('[data-action="menu-fiche"]').click();
   await expect(page.locator('[data-action="case-essai"]')).toBeVisible(); // « Fournisseur de test »
   await page.keyboard.press('Escape');

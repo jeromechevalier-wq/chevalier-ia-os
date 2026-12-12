@@ -23,7 +23,7 @@ import { creerServiceAjout } from './ajout-facture.js';
 import { voieDeLAssistant } from '../mcp/voie-assistant.js';
 import { analyserRequete, sqlLecture, sqlCompte, sqlRpc, resultatRpc, cheminObjet, encoderChemin, LIMITE_MAX } from './porte-requetes.js';
 import { ErreurConnexionBase } from './cloudsql.js';
-import { controlerFacture, alertesAffichees, problemeLecture, sirenDe, avecSirenAffiche, normaliserIban, synthese, CONFIRMATION_IBAN_FAUX_AILLEURS, historiqueDepuisFactures, instantMiseEnService, jourEnVigueur } from '../../partage/achats-controles.js';
+import { controlerFacture, alertesAffichees, problemeLecture, sirenDe, avecSirenAffiche, synthese } from '../../partage/achats-controles.js';
 import { PHRASES_AVERTISSEMENTS, MESSAGE_CORRECTION_PAS_INSTALLEE } from './achats-correction.js';
 import { construireCorps, corpsLiaison, motifValide, alerteNomFournisseur, offreLiaison, MOTIF_MIN, MOTIF_MAX, PHRASE_LIAISON_ARCHIVEE } from '../../partage/achats-decision.js';
 import { chantierAcceptable, phraseChantierFerme, agencesProposables, sirenDeAgence, agenceEffective, verifierChampsAgence, corpsCreationAgence } from '../../partage/achats-agences.js';
@@ -31,7 +31,7 @@ import { normaliser } from '../../partage/achats-logique.js';
 import { identiteDestinataire, IDENTITE_ILLISIBLE } from '../../partage/achats-identite.js';
 import { creerServiceAchatsBase, VOIES_ASSISTANT, MESSAGE_CONTACTS_PAS_INSTALLES } from './achats-base.js';
 import { ErreurPorte } from './porte-requetes.js';
-import { LIMITE_HISTORIQUE, LIMITE_IBAN_AILLEURS } from '../../partage/achats-pastilles.js';
+import { LIMITE_HISTORIQUE } from '../../partage/achats-pastilles.js';
 import { COLONNES_CALCUL_SURCOUT, RAISONS_SURCOUT, raisonsHorsCalcul, lireCalcul, raisonsSurcout, etapesCalculSurcout } from '../../partage/achats-calcul-surcout.js';
 import { ETATS_DISCUSSION, ETATS_DISCUSSION_EN_COURS, ETATS_EN_COURS, libelleEtatDiscussion, etatDepuisNegociation, raisonEnJeu, inactiviteNegociation, BULLE_SANS_NOUVELLES_ILLISIBLE } from '../../partage/achats-negociations.js';
 import { COLONNES_SURCOUT_FOURNISSEURS, COLONNES_SURCOUT_MOIS, RAISONS_SURCOUT_FOURNISSEUR, lireSurcoutFournisseur, montantsFournisseur, raisonsFournisseur, moisDuGraphique, etapesSurcoutFournisseur } from '../../partage/achats-surcout-fournisseurs.js';
@@ -78,9 +78,6 @@ export const COLONNES_LIGNE = ['position', 'reference_fournisseur', 'designation
 /** Mode d'emploi de la base (migration 013, PR 2b du 27/11/2026) : le même que celui de l'écran ; la base fait foi. */
 export const COLONNES_MODE_OBJETS = ['objet', 'creer', 'phrase_sans_creer'];
 export const COLONNES_MODE_CHAMPS = ['objet', 'champ', 'categorie', 'modifiable', 'phrase_cadenas', 'archive_le'];
-export const COLONNES_IBANS = ['id', 'fournisseur_id', 'siren', 'iban', 'facture_id', 'moyen_verification', 'confirme_par', 'confirme_le', 'revoque_le', 'motif_revocation', 'motif_revocation_type'];
-/** IBAN déclarés faux (migration 019, PR A15-1) : table absente tant que 019 n'est pas installée → liste vide, jamais une erreur. */
-export const COLONNES_IBANS_FAUX = ['id', 'fournisseur_id', 'siren', 'iban', 'reponse', 'declare_par', 'declare_le'];
 
 /**
  * M16 (migrations 074 et 075) : ce qui a été corrigé à la main. Sans les vues (base pas à jour : vu dans le catalogue, avant toute requête), tout se lit comme avant.
@@ -375,11 +372,10 @@ function adresseHttps(brute) {
  *  - lireConnexion : async → document base_parametres/connexion ({ adresseBase, webhooks: { validation, actions, suggestions, ajoutFacture } }) ou null ;
  *  - lireAdresseN8n : async → n8n_url de reglages_maison/maison ('' si vide) ;
  *  - lireIdentite : async → { fiche, ancien } : reglages_maison/identite et le champ identite_destinataire de reglages_maison/ecran (contrôle « Destinataire ») ;
- *  - lireMiseEnService : async → le champ achats_mise_en_service de reglages_maison/ecran (« AAAA-MM-JJ ») ou undefined (11/12/2026, IBAN connu par l'historique) ;
  *  - reseau : fetch ; maintenant : horloge (ms) ; journal(evenement) : jamais d'e-mail, de ticket, d'adresse ni de contenu.
  */
 export function creerAssistantAchats({
-  lireConfiguration, ouvrirConnexion, estCompteAutorise, lireConnexion, lireAdresseN8n, lireIdentite = async () => ({}), lireMiseEnService = async () => undefined, reseau = (...a) => globalThis.fetch(...a), maintenant = Date.now, journal = () => {},
+  lireConfiguration, ouvrirConnexion, estCompteAutorise, lireConnexion, lireAdresseN8n, lireIdentite = async () => ({}), reseau = (...a) => globalThis.fetch(...a), maintenant = Date.now, journal = () => {},
   delaiDecisionMs = DELAI_DECISION_MS, delaiAjoutMs = DELAI_MS, stockage = null, lireSecret = null, lireLimiteJour = null,
 }) {
   /** L'ajout direct par notre code (07/12/2026) : il dit lui-même si l'espace garde n8n. Sans `stockage` ni `lireSecret` : toujours n8n. */
@@ -437,67 +433,16 @@ export function creerAssistantAchats({
 
   // ———————————————————— lectures
 
-  /** Données des contrôles d'une facture, lues comme l'écran Examiner : même fournisseur (500 au plus), même IBAN ailleurs (50 au plus), vérifications d'IBAN, IBAN déclarés faux ; null = incomplet (contrôle jamais vert). */
-  async function lireContexteControles(lire, f, cx = null) {
+  /** Données des contrôles d'une facture, lues comme l'écran Examiner : les autres factures du même fournisseur (500 au plus) et les lignes ; null = incomplet (contrôle jamais vert). */
+  async function lireContexteControles(lire, f) {
     const siren = f.fournisseur_siren ?? sirenDe(f.extraction);
-    const iban = f.iban_normalise ?? normaliserIban(f.extraction?.iban);
     let meme = [];
     if (siren) {
       const r = await lire('factures', { colonnes: COLONNES_LIEES, filtres: [['fournisseur_siren', `eq.${siren}`], ['id', `neq.${f.id}`]], tri: ['id'], limite: LIMITE_HISTORIQUE });
       meme = r.lignes.length >= LIMITE_HISTORIQUE ? null : r.lignes;
     }
-    let ailleurs = [];
-    if (siren && iban) {
-      const r = await lire('factures', { colonnes: COLONNES_LIEES, filtres: [['iban_normalise', `eq.${iban}`], ['fournisseur_siren', `neq.${siren}`], ['id', `neq.${f.id}`]], tri: ['id'], limite: LIMITE_IBAN_AILLEURS });
-      ailleurs = r.lignes.length >= LIMITE_IBAN_AILLEURS ? null : r.lignes;
-    }
-    const ib = await lire('ibans_confirmes', { colonnes: COLONNES_IBANS, tri: ['confirme_le.desc', 'id'] });
-    const ibans = ib.lignes.length >= LIMITE_MAX ? null : ib.lignes;
     const lignes = (await lire('lignes_facture', { colonnes: COLONNES_LIGNE, filtres: [['facture_id', `eq.${f.id}`]], tri: ['position'] })).lignes;
-    // Lu en dernier : une table absente est refusée AVANT toute requête (catalogue de la base), la transaction reste saine.
-    let faux = [];
-    try {
-      // A80 (relecture Fable B2) : seulement les déclarations de CET IBAN (jamais coupées par le plafond de LIMITE_MAX lignes de toute la table).
-      const r = await lire('ibans_faux', { colonnes: COLONNES_IBANS_FAUX, ...(iban ? { filtres: [['iban', `eq.${iban}`]] } : {}), tri: ['declare_le.desc', 'id'] });
-      faux = r.lignes.length >= LIMITE_MAX ? null : r.lignes;
-    } catch (e) {
-      // Liste vide SEULEMENT si la table n'existe pas dans cette base (019 pas installée) ; toute autre panne fait échouer la lecture (jamais de vert).
-      if (!(e instanceof ErreurPorte && e.code === 'relation_inconnue')) throw e;
-      faux = [];
-    }
-    return { meme, ailleurs, ibans, lignes, faux, historique: await lireHistorique(lire, cx, siren, iban) };
-  }
-
-  /**
-   * 11/12/2026 : l'historique de CE couple (SIREN, IBAN), MÊME règle que l'écran (historiqueDepuisFactures, des vues seulement) : les factures du couple arrivées
-   * avant la mise en service, l'heure d'arrivée de leurs IBAN (v_factures_ibans_arrivee, 080) et les factures acceptées du fournisseur.
-   * null = comportement d'avant : pas de date en vigueur (absente, mal écrite, dans le futur), pas de SIREN ou d'IBAN, trop de factures, vue absente, ou TOUT échec de
-   * lecture (relecture Fable PR 1078, M1) : les lectures passent dans un point de sauvegarde, pour qu'un échec ne gâche pas la transaction.
-   */
-  async function lireHistorique(lire, cx, siren, iban) {
-    let jour = null;
-    try { jour = jourEnVigueur(await lireMiseEnService(), maintenant()); } catch { jour = null; }
-    if (!jour || !siren || !iban || !cx) return null;
-    const avant = instantMiseEnService(jour);
-    try { await cx.interroger('savepoint historique_iban'); } catch { return null; }
-    try {
-      const factures = (await lire('factures', { colonnes: ['id', 'statut', 'created_at', 'date_facture', 'iban_normalise', 'fournisseur_siren'],
-        filtres: [['created_at', `lt.${avant}`], ['fournisseur_siren', `eq.${siren}`], ['iban_normalise', `eq.${iban}`]], tri: ['id'], limite: 201 })).lignes;
-      const acceptees = (await lire('factures', { colonnes: ['id', 'statut', 'fournisseur_siren', 'iban_normalise'],
-        filtres: [['statut', 'eq.acceptee'], ['fournisseur_siren', `eq.${siren}`]], tri: ['id'], limite: LIMITE_HISTORIQUE })).lignes;
-      if (factures.length > 200 || acceptees.length >= LIMITE_HISTORIQUE) { await cx.interroger('release savepoint historique_iban'); return null; }
-      const ids = factures.map((f) => f.id).filter((x) => UUID.test(String(x)));
-      const arrivees = ids.length ? (await lire('v_factures_ibans_arrivee', { colonnes: ['facture_id', 'iban_normalise', 'premiere_arrivee_le'],
-        filtres: [['facture_id', `in.(${ids.join(',')})`]], tri: ['facture_id', 'iban_normalise'] })).lignes : [];
-      await cx.interroger('release savepoint historique_iban');
-      return historiqueDepuisFactures(factures, arrivees, acceptees, jour, maintenant());
-    } catch {
-      try {
-        await cx.interroger('rollback to savepoint historique_iban');
-        await cx.interroger('release savepoint historique_iban');
-      } catch { /* la transaction elle-même est perdue : l'erreur suivante le dira, l'historique reste « comme avant » */ }
-      return null;
-    }
+    return { meme, lignes };
   }
 
   async function lireUneFacture(lire, factureId, colonnes = COLONNES_FACTURE) {
@@ -594,7 +539,7 @@ export function creerAssistantAchats({
         depassements: await lireDepassementsPrix(lire, facture.id),
       };
     });
-    const controles = controlerFacture(f, ctx.meme, ctx.ailleurs, ctx.lignes, ctx.ibans, await identiteAttendue(), ctx.faux, { historique: ctx.historique ?? null });
+    const controles = controlerFacture(f, ctx.meme, ctx.lignes, await identiteAttendue());
     const pdf = f.fichier_path ? await lienPdf(config, f.fichier_path) : { pdf: 'absent' };
     return {
       facture: {
@@ -812,15 +757,11 @@ export function creerAssistantAchats({
     if (chantierId && !chantier) throw new ErreurAchats('Chantier introuvable.', 'chantier_introuvable');
     if (chantier && !chantierAcceptable(chantier)) throw new ErreurAchats(phraseChantierFerme(chantier), 'chantier_ferme');
     // Alertes RECALCULÉES par le serveur, exactement comme l'écran (examiner.js : controlesDe + alertesDeDecision).
-    const controles = controlerFacture(f, ctx.meme, ctx.ailleurs, ctx.lignes, ctx.ibans, await identiteAttendue(), ctx.faux, { historique: ctx.historique ?? null });
+    const controles = controlerFacture(f, ctx.meme, ctx.lignes, await identiteAttendue());
     const nom = alerteNomFournisseur(f.fournisseur, agence.fournisseur?.nom);
     const alertes = nom ? [...alertesAffichees(controles), nom] : alertesAffichees(controles);
     if (alertes.length && !motifValide(motif ?? '')) {
-      // A80 (041) : un IBAN déclaré faux pour un autre fournisseur : la personne doit voir CET avertissement et dire qu'elle a appelé le fournisseur.
-      const fauxAilleurs = controles.some((c) => c.confirmation === CONFIRMATION_IBAN_FAUX_AILLEURS)
-        ? ' Attention : cet IBAN a été déclaré faux pour un autre fournisseur ; si la personne paie dessus, l\'argent peut partir chez un fraudeur. Montre cet avertissement à la personne et attends son accord : elle doit avoir appelé le fournisseur sur un numéro qu\'elle connaît déjà (le motif dit qui elle a appelé, et à quel numéro).'
-        : '';
-      throw new ErreurAchats(`${alertes.length} point${alertes.length > 1 ? 's' : ''} d'attention sur cette facture : ${listeAlertes(alertes)} Montre-les à la personne.${fauxAilleurs} Pour accepter quand même, rappelle l'outil avec un motif (de ${MOTIF_MIN} à ${MOTIF_MAX} caractères) qui explique pourquoi.`, 'motif_obligatoire', { alertes });
+      throw new ErreurAchats(`${alertes.length} point${alertes.length > 1 ? 's' : ''} d'attention sur cette facture : ${listeAlertes(alertes)} Montre-les à la personne. Pour accepter quand même, rappelle l'outil avec un motif (de ${MOTIF_MIN} à ${MOTIF_MAX} caractères) qui explique pourquoi.`, 'motif_obligatoire', { alertes });
     }
     const { decision, ...corps } = construireCorps(f.id, 'accepter', motif ?? '', alertes, { etablissement_id: agence.id, chantier_id: chantier ? chantier.id : null });
     await geste(e, voie, reserver, { action: `${decision}_facture`, ...corps }, 'valider');

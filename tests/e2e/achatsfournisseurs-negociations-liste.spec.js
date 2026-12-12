@@ -84,7 +84,7 @@ const statuts = (page, id) => cellule(page, id).locator('.sn-statut');
 const titre = (page) => page.locator('.page-fournisseurs h1.titre-vue .bouton-vue-nom');
 const phrase = (page) => page.locator('.page-fournisseurs [data-role="phrase-liste"]');
 const entetes = (page) => page.locator('table.tableau-fournisseurs thead th[data-colonne]').evaluateAll((l) => l.map((x) => x.dataset.colonne));
-const TOUTES_COLONNES = ['fournisseur', 'iban', 'etat', 'factures', 'total', 'surcout', 'negociation', 'nouvelles'];
+const TOUTES_COLONNES = ['fournisseur', 'iban', 'factures', 'total', 'surcout', 'negociation', 'nouvelles'];
 const VUE_NEG = 'au moins un article à décider, à négocier ou en négociation';
 // N4 (11/12/2026) : « Terminé » est coché au départ ; colonnes au départ : Fournisseur, Hausse sur un an, Où on en est.
 const VUE_NEG4 = 'au moins un article à décider, à négocier, en négociation ou terminé';
@@ -376,7 +376,7 @@ test('N30-largeur : à 1440 px, menu ouvert comme replié, toutes les colonnes e
   await page.screenshot({ path: `${DOSSIER}N30-largeur.png` });
   // « · SIREN … » est toujours sous le nom, d'un seul tenant, quelle que soit la largeur de la colonne.
   expect(await page.locator('tr.ligne-liste [data-role="siren"]').evaluateAll((l) => l.map((x) => x.getBoundingClientRect().top >= x.parentElement.querySelector('.cellule-nom').getBoundingClientRect().bottom - 1 && x.getClientRects().length === 1))).toEqual([true, true, true, true, true]);
-  await expect(page.locator('td.col-actions .bouton').first()).toContainText('J’ai vérifié / J’ai appelé');
+  await expect(page.locator('td.col-actions .bouton')).toHaveCount(0); // plus de bouton « J’ai vérifié / J’ai appelé » (12/12/2026)
   await page.getByRole('button', { name: 'Replier le menu' }).click();
   await tient('replié');
 });
@@ -417,9 +417,9 @@ test('V1 vues : « Vue ▾ » propose les deux vues (et le nombre de fournisseur
   await poserFauxPreferences(page);
   await ouvrir(page);
   await expect(titre(page)).toHaveText('Tous les fournisseurs');
-  await expect(phrase(page)).toHaveText('5 fournisseurs · 0 IBAN suspect · 5 IBAN à vérifier · trié par À vérifier d’abord ↑');
+  await expect(phrase(page)).toHaveText('5 fournisseurs · trié par Par défaut ↑');
   await expect.poll(() => entetes(page)).toEqual(TOUTES_COLONNES);
-  await expect(page.locator('[data-action="verifier-iban"]').first()).toBeVisible();
+  await expect(page.locator('[data-action="verifier-iban"]')).toHaveCount(0);
   await capturer(page, 'V1-tous');
   await page.getByRole('searchbox', { name: 'Rechercher un fournisseur' }).fill('test');
   await expect(page.locator('[data-role="negociation-statuts"]')).toHaveCount(4);
@@ -439,7 +439,7 @@ test('V1 vues : « Vue ▾ » propose les deux vues (et le nombre de fournisseur
   await choisirVue(page, 'Tous les fournisseurs');
   await expect(page).toHaveURL(/#\/achatsfournisseurs\/liste$/);
   await expect.poll(() => entetes(page)).toEqual(TOUTES_COLONNES);
-  await expect(page.locator('[data-role="phrase-liste"]')).toContainText('À vérifier d’abord');
+  await expect(page.locator('[data-role="phrase-liste"]')).toContainText('Par défaut');
 });
 
 test('V2 colonnes par vue : cacher ou ajouter une colonne dans « Négociations » ne change pas « Tous les fournisseurs » ; une vue enregistrée garde filtres, tri et colonnes', async ({ page }) => {

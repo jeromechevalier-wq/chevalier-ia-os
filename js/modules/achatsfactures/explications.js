@@ -12,9 +12,7 @@ export const EXPLICATIONS = {
   siret: { quoi: 'Annuaire officiel : existence, activité, dénomination.', orange: 'SIREN seul, ou dénomination différente ou non comparée.', rouge: 'numéro absent, invalide ou inconnu ; entreprise fermée.' },
   destinataire: { quoi: 'SIRET ou SIREN ; à défaut, nom et adresse.', orange: 'pas de numéro, nom ou adresse concordant.', rouge: 'autre numéro, ou nom et adresse différents.' },
   doublon: { quoi: 'Même fournisseur et même n° ; sans n°, même TTC et même date.', orange: 'doublon possible.', rouge: 'n° déjà accepté.' },
-  iban: { quoi: 'Format et clé. Titulaire non vérifié.', orange: 'IBAN étranger.', rouge: 'IBAN invalide.' },
-  'iban-historique': { quoi: 'Comparaison avec les IBAN vérifiés et les factures acceptées.', orange: 'premier IBAN, nouvel IBAN non vérifié, ou ancien IBAN.', rouge: 'IBAN changé, suspect ou faux.' },
-  'iban-partage': { quoi: 'Même IBAN chez un autre fournisseur.', orange: 'sur une facture en attente ou refusée, ou ancienne vérification.', rouge: 'sur une facture acceptée, vérifié ou déclaré faux.' },
+  iban: { quoi: 'Comparaison avec l’IBAN des factures déjà acceptées de ce fournisseur (information, jamais bloquant).', orange: 'IBAN différent de celui que ce fournisseur utilisait.' },
   lignes: { quoi: 'Somme des lignes = total HT.', orange: 'écart.' },
 };
 
@@ -25,7 +23,5 @@ export const ACTIFS = [
   { id: 'destinataire', titre: 'Destinataire' },
   { id: 'doublon', titre: 'Doublon' },
   { id: 'iban', titre: 'IBAN' },
-  { id: 'iban-historique', titre: 'IBAN et historique du fournisseur' },
-  { id: 'iban-partage', titre: 'IBAN partagé' },
   { id: 'lignes', titre: 'Lignes' },
 ];

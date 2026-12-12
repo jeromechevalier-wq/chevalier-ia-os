@@ -71,52 +71,21 @@ export const MESSAGE_CLE_FIGEE = 'Ce champ ne change plus après sa création.';
 // A40 (décision de Jérôme du 29/11/2026) : le code d'un chantier (CH-0001…) est donné par la base et ne change jamais. La porte refuse la clé `code` de
 // modifier_chantier AVANT la base (toutes les voies : écran, assistants, n8n) ; la base le refuse aussi (migration 025, cle_metier_figee, même phrase ici).
 export const MESSAGE_CODE_CHANTIER_FIGE = 'Le code d’un chantier ne change jamais : il est donné à sa création.';
-// Les gestes IBAN (A15-1) : mots du lexique IBAN de docs/consignes-ui.md (IBAN vérifié, IBAN faux… ; jamais « confirmer », « révoquer »).
+// 12/12/2026 : les gestes IBAN (« L'IBAN est exact », « L'IBAN est faux », « a changé d'IBAN », saisie à la main) sont RETIRÉS (l'IBAN n'est plus qu'une information) :
+// leurs fonctions SQL (migrations 005, 019, 024, 028, 033, 037) restent installées, jamais appelées. Seuls restent les refus communs ci-dessous.
 export const MESSAGES_IBAN = Object.freeze({
   qui_obligatoire: [403, MESSAGE_PERSONNE],
-  iban_invalide: [409, 'Cet IBAN n\'est pas valide (il a peut-être été mal lu).'],
-  moyen_verification_obligatoire: [400, 'Dis qui tu as appelé, et à quel numéro (de 3 à 500 caractères).'],
-  reponse_obligatoire: [400, 'Dis pourquoi cet IBAN est faux (de 3 à 500 caractères).'],
-  motif_revocation_obligatoire: [400, 'Dis ce que le fournisseur t\'a dit (de 3 à 500 caractères).'],
   fournisseur_introuvable: [404, 'Fournisseur introuvable.'],
-  fournisseur_sans_siren: [409, 'Ce fournisseur n\'a pas de SIREN connu : son IBAN ne peut pas être vérifié.'],
-  facture_refusee: [409, 'Une facture refusée ne sert pas à vérifier un IBAN.'],
-  facture_iban_different: [409, 'Cette facture ne porte pas cet IBAN.'],
+  fournisseur_sans_siren: [409, 'Ce fournisseur n\'a pas de SIREN connu.'],
   facture_fournisseur_different: [409, 'Cette facture n\'est pas celle de ce fournisseur.'],
-  iban_deja_confirme_ailleurs: [409, 'Cet IBAN est déjà vérifié pour un autre fournisseur : appelle avant toute chose.'],
-  iban_declare_faux: [409, 'Cet IBAN a été déclaré faux : il ne peut pas être vérifié.'],
-  iban_confirme_introuvable: [404, 'Cet IBAN vérifié est introuvable.'],
-  iban_deja_revoque: [409, 'Cet IBAN n\'est déjà plus vérifié.'],
-  iban_confirme_fige: [409, 'Cet IBAN vérifié ne se modifie pas.'],
-  malgre_alerte_refuse: [409, 'Un IBAN suspect ne se vérifie qu’avec « L’IBAN est exact » et l’avertissement accepté.'],
-  type_revocation_inconnu: [400, MESSAGE_DEMANDE_INVALIDE],
-  // A48 (028) : « L'IBAN est exact » sans facture, seulement pour un IBAN saisi à la main.
-  facture_obligatoire: [409, 'Cet IBAN a été lu sur une facture : il se vérifie depuis cette facture.'],
-  // Relecture Fable PR 831 : sans facture, seule une personne (rôle porte) vérifie un IBAN ; jamais n8n.
-  sans_facture_personne_seulement: [403, 'Un IBAN sans facture ne se vérifie que par une personne.'],
-  // A78 (037) : un avertissement que la base ne connaît pas encore (la porte et l'écran sont en ligne, la migration pas encore installée) : dit en français.
-  raison_alerte_inconnue: [409, 'Ce geste n’est pas encore possible avec cette base : réessaie plus tard.'],
 });
-/**
- * A71 (033) : « L'IBAN est exact » SANS facture sur un IBAN déjà vérifié pour un autre fournisseur : la base refuse (iban_deja_confirme_ailleurs), même
- * avec l'avertissement accepté. La phrase dit POURQUOI (aucune facture de ce fournisseur ne porte cet IBAN), la même que l'écran (gestes-iban.js, RAISON_AILLEURS_SANS_FACTURE).
- */
-export const MESSAGE_AILLEURS_SANS_FACTURE = 'Cet IBAN est déjà vérifié pour un autre fournisseur, et aucune facture de ce fournisseur ne le porte : il ne peut pas être vérifié ici. Appelle le fournisseur sur un numéro que tu connais déjà ; l’IBAN se vérifiera depuis une facture de ce fournisseur qui le porte.';
-/**
- * A71 (033) : les avertissements qu'une personne peut accepter avant « L'IBAN est exact » (raisons_alerte ; la base les contrôle aussi).
- * A78 (037) : « facture_refusee » : l'IBAN n'est vu que sur une facture refusée de ce fournisseur ; la base cherche elle-même cette facture (aucun facture_id envoyé).
- */
-export const RAISONS_ALERTE = Object.freeze(['cle_fausse', 'verifie_ailleurs', 'faux_ailleurs', 'facture_refusee']);
-/** A48 et A49 (028) : saisir un IBAN à la main, créer un fournisseur avant sa première facture. Mots proposés (à valider par Jérôme). */
+/** A49 (028) : créer un fournisseur avant sa première facture. Mots proposés (à valider par Jérôme). */
 export const MESSAGE_FOURNISSEUR_EXISTE = 'Ce fournisseur existe déjà (même SIREN) : ouvre sa fiche.';
 export const MESSAGES_CREATION = Object.freeze({
   siren_obligatoire: [400, 'Indique le SIREN (9 chiffres) ou le SIRET (14 chiffres).'],
   siren_invalide: [400, 'Ce SIREN n\'est pas valide : vérifie-le chiffre par chiffre.'],
-  verification_sans_iban: [400, 'Sans IBAN, il n\'y a rien à vérifier : décoche la case ou indique l\'IBAN.'],
   fournisseur_existe: [409, MESSAGE_FOURNISSEUR_EXISTE],
 });
-const MESSAGE_IBAN_SAISI_INVALIDE = 'Cet IBAN n\'est pas valide : vérifie-le chiffre par chiffre.';
-const MESSAGE_IBAN_SAISI_FAUX = 'Cet IBAN a été déclaré faux pour ce fournisseur : il ne peut pas être saisi.';
 // A18 (021) : modifier un fournisseur ou une agence, ajouter une agence, créer ou renommer un article de référence.
 export const MESSAGE_NOM_PRIS = 'Ce nom est déjà pris par un autre article de référence.';
 // A41 (29/11/2026) : la case « fournisseur d'essai » (champ `essai` de modifier_fournisseur, migration 027) : SEUL le compte de Jérôme, par l'écran, la coche ou la décoche.
@@ -213,8 +182,8 @@ export const MESSAGES_GESTES = Object.freeze({
   alertes_invalides: [400, 'Les alertes envoyées ne sont pas valides : recharge la page puis réessaie.'],
   decision_inconnue: [400, 'Décision inconnue : accepter ou refuser.'],
 });
-/** A80 (041) : refus d'une acceptation sans l'avertissement « IBAN déclaré faux ailleurs » (la facture est rechargée par l'écran). */
-export const MESSAGE_IBAN_FAUX_AILLEURS = 'Cet IBAN a été déclaré faux pour un autre fournisseur : relis la facture, lis son avertissement et réponds-y avant d’accepter.';
+/** A80 (041) : la base refuse une acceptation dont l'IBAN a été déclaré faux pour un autre fournisseur (la liste des IBAN déclarés faux n'est plus alimentée depuis le 12/12/2026 : refus resté par sécurité). */
+export const MESSAGE_IBAN_FAUX_AILLEURS = 'Cet IBAN a été déclaré faux pour un autre fournisseur : la facture ne peut pas être acceptée.';
 /** Le motif obligatoire : même code, une phrase par geste (rouvrir : celle de n8n ; refuser et accepter malgré une alerte : celles de l'écran, proposées). */
 export const MESSAGES_MOTIF = Object.freeze({
   rouvrir_facture: Object.freeze([409, 'Explique pourquoi tu rouvres la facture (de 3 à 500 caractères).']),
@@ -244,53 +213,16 @@ export const estVoieAssistant = (voie) => VOIES_ASSISTANT.includes(voie);
 const DEFINITIONS = Object.freeze({
   archiver_facture: Object.freeze({ fonction: 'archiver_facture', cles: Object.freeze({ facture_id: 'uuid' }), args: (d) => ({ p_facture_id: d.facture_id }) }),
   desarchiver_facture: Object.freeze({ fonction: 'desarchiver_facture', cles: Object.freeze({ facture_id: 'uuid' }), args: (d) => ({ p_facture_id: d.facture_id }) }),
-  // « L'IBAN est exact » : la réponse à « Qui as-tu appelé, et à quel numéro ? » devient le moyen de vérification (005).
-  // A31 (024) : `malgre_alerte: true` = la personne a accepté l'avertissement d'un IBAN suspect (clé fausse, ou déjà vérifié pour un autre
-  // fournisseur) : la porte appelle alors confirmer_iban_alerte, qui écrit la raison sur la ligne et au journal. Sans le drapeau (absent,
-  // null ou false) : confirmer_iban de 005, inchangée (ses deux refus restent). Toute autre valeur : demande invalide.
-  // `raisons_alerte` : les avertissements que l'écran a montrés ; la base refuse une raison réelle qui n'y est pas (alerte jamais vue).
-  iban_exact: Object.freeze({
-    fonction: 'confirmer_iban', personne: true,
-    // A48 (028) : la facture devient facultative, SEULEMENT pour un IBAN saisi à la main (la base refuse sinon : facture_obligatoire).
-    // A31 (024) : « malgré l'alerte » passe par confirmer_iban_alerte. A71 (033) : sans facture aussi, pour un IBAN saisi déclaré faux pour un autre
-    // fournisseur (raison « faux_ailleurs ») ; « déjà vérifié pour un autre fournisseur » sans facture reste refusé.
-    // A78 (037) : sans facture aussi, pour un IBAN vu seulement sur une facture refusée de ce fournisseur (raison « facture_refusee ») : la base trouve et note
-    // cette facture ; là, « déjà vérifié pour un autre fournisseur » passe avec « verifie_ailleurs » accepté (décision de Jérôme du 30/11/2026).
-    cles: Object.freeze({ fournisseur_id: 'uuid', iban: 'iban', facture_id: 'uuid?', reponse: 'texte', malgre_alerte: 'booleen?', raisons_alerte: 'raisons?' }),
-    args: (d) => ({ p_fournisseur_id: d.fournisseur_id, p_iban: d.iban, p_facture_id: d.facture_id ?? null, p_moyen: d.reponse }),
-    malgre: Object.freeze({ fonction: 'confirmer_iban_alerte', args: (d) => ({ p_raisons_vues: d.raisons_alerte ?? [] }) }),
-  }),
-  // A48 (028) : « Saisir l'IBAN (RIB reçu à part) ». Jamais vérifié d'office : il arrive « à vérifier » (ou « suspect », déjà vérifié pour un autre fournisseur).
-  saisir_iban: Object.freeze({
-    fonction: 'saisir_iban', personne: true,
-    rend: Object.freeze({ saisie_id: Object.freeze(['saisie_id', 'uuid']), existait: Object.freeze(['existait', 'booleen']), etat: Object.freeze(['etat', 'etat']) }),
-    cles: Object.freeze({ fournisseur_id: 'uuid', iban: 'iban' }),
-    args: (d) => ({ p_fournisseur_id: d.fournisseur_id, p_iban: d.iban }),
-  }),
-  // A49 (028) : « + Fournisseur » avant toute facture. La case « Je viens de le vérifier avec lui au téléphone » (verifie_au_telephone) vérifie l'IBAN, jamais un IBAN suspect.
+  // A49 (028) : « + Fournisseur » avant toute facture. 12/12/2026 : plus d'IBAN ni de case « vérifié au téléphone » (la fonction SQL reçoit p_iban null et p_verifie_au_telephone faux).
   creer_fournisseur: Object.freeze({
     fonction: 'creer_fournisseur', personne: true,
-    rend: Object.freeze({ fournisseur_id: Object.freeze(['fournisseur_id', 'uuid']), agence_id: Object.freeze(['agence_id', 'uuid']), saisie_id: Object.freeze(['saisie_id', 'uuid']),
-      etat_iban: Object.freeze(['etat_iban', 'etat']) }),
-    cles: Object.freeze({ siren: 'court', nom: 'court', ville: 'court?', email: 'adresse?', iban: 'iban?', verifie_au_telephone: 'booleen?' }),
-    args: (d) => ({ p_siren_ou_siret: d.siren, p_nom: d.nom, p_ville: d.ville ?? null, p_email: d.email ?? null, p_iban: d.iban ?? null,
-      p_verifie_au_telephone: d.verifie_au_telephone === true }),
+    rend: Object.freeze({ fournisseur_id: Object.freeze(['fournisseur_id', 'uuid']), agence_id: Object.freeze(['agence_id', 'uuid']) }),
+    cles: Object.freeze({ siren: 'court', nom: 'court', ville: 'court?', email: 'adresse?' }),
+    args: (d) => ({ p_siren_ou_siret: d.siren, p_nom: d.nom, p_ville: d.ville ?? null, p_email: d.email ?? null, p_iban: null, p_verifie_au_telephone: false }),
   }),
   // A49 : le nom et la ville d'une entreprise dans l'annuaire officiel (pré-remplissage de « + Fournisseur »). Rien n'est lu ni écrit dans la base ;
   // `chercherEntreprise` est injecté (base/annuaire-entreprises.js). Un annuaire muet ne bloque rien : { disponible: false }.
   chercher_entreprise: Object.freeze({ annuaire: true, personne: true, cles: Object.freeze({ numero: 'numero' }) }),
-  // « L'IBAN est faux » : la réponse à « Pourquoi cet IBAN est-il faux ? » (019) ; facture facultative.
-  iban_faux: Object.freeze({
-    fonction: 'declarer_iban_faux', personne: true,
-    cles: Object.freeze({ fournisseur_id: 'uuid', iban: 'iban', facture_id: 'uuid?', reponse: 'texte' }),
-    args: (d) => ({ p_fournisseur_id: d.fournisseur_id, p_iban: d.iban, p_facture_id: d.facture_id ?? null, p_reponse: d.reponse }),
-  }),
-  // « Le fournisseur a changé d'IBAN » : la vérification active `id` est retirée avec le type iban_change (019).
-  iban_change: Object.freeze({
-    fonction: 'revoquer_iban_type', personne: true,
-    cles: Object.freeze({ id: 'uuid', motif: 'texte' }),
-    args: (d) => ({ p_id: d.id, p_motif: d.motif, p_type: 'iban_change' }),
-  }),
   // A18 (021) : modifier un fournisseur (nom, e-mail) et ses agences (nom, ville, SIRET encore vide), ajouter une agence à un fournisseur connu.
   // `champs` : seulement ce qui a changé ; la base dit quels champs sont permis (champ_non_modifiable sinon).
   modifier_fournisseur: Object.freeze({
@@ -624,8 +556,8 @@ export const ACTIONS_ACHATSBASE = Object.freeze(Object.keys(DEFINITIONS));
  * toute action est dans l'une des deux, et dans une seule).
  */
 export const ACTIONS_ACHATSBASE_A_BLANC = Object.freeze([
-  'archiver_facture', 'desarchiver_facture', 'iban_exact', 'saisir_iban', 'creer_fournisseur', 'iban_faux',
-  'iban_change', 'modifier_fournisseur', 'modifier_article_fournisseur', 'modifier_agence', 'ajouter_agence', 'creer_article_reference', 'renommer_reference',
+  'archiver_facture', 'desarchiver_facture', 'creer_fournisseur',
+  'modifier_fournisseur', 'modifier_article_fournisseur', 'modifier_agence', 'ajouter_agence', 'creer_article_reference', 'renommer_reference',
   'accepter_facture', 'refuser_facture', 'rouvrir_facture', 'relier_chantier', 'changer_chantier', 'creer_agence',
   'creer_chantier', 'modifier_chantier', 'valider_rapprochement', 'refuser_suggestion', 'reprendre_suggestion', 'dissocier_rapprochement',
   'defaire_groupe', 'annuler_refus_suggestion', 'oublier_refus_suggestion', 'marquer_test_facture', 'demarquer_test_facture', 'marquer_sans_equivalent',
@@ -694,11 +626,8 @@ const DETAILS_PAR_ACTION = Object.freeze({
   }),
   // A40 : le seul champ cadenassé d'un chantier est son code (migration 025).
   modifier_chantier: Object.freeze({ cle_metier_figee: [409, MESSAGE_CODE_CHANTIER_FIGE] }),
-  // A48 et A49 : un IBAN tapé à la main n'a pas été « mal lu » ; un SIRET tapé a une clé de contrôle.
-  saisir_iban: Object.freeze({ iban_invalide: [400, MESSAGE_IBAN_SAISI_INVALIDE], iban_declare_faux: [409, MESSAGE_IBAN_SAISI_FAUX] }),
-  creer_fournisseur: Object.freeze({ iban_invalide: [400, MESSAGE_IBAN_SAISI_INVALIDE], siret_invalide: [400, 'Ce SIRET n\'est pas valide : vérifie-le chiffre par chiffre.'] }),
-  // A71 (033) : « L'IBAN est exact » sans facture (variante choisie par actionDuRefus) : dire pourquoi un IBAN vérifié ailleurs ne se vérifie pas ici.
-  iban_exact_sans_facture: Object.freeze({ iban_deja_confirme_ailleurs: [409, MESSAGE_AILLEURS_SANS_FACTURE] }),
+  // A49 : un SIRET tapé a une clé de contrôle.
+  creer_fournisseur: Object.freeze({ siret_invalide: [400, 'Ce SIRET n\'est pas valide : vérifie-le chiffre par chiffre.'] }),
   reprendre_suggestion: Object.freeze({
     reference_introuvable: [409, 'Cette suggestion refusée n’a pas été gardée (refus ancien) ou son article de référence n’existe plus : rapproche cet article toi-même.'],
   }),
@@ -823,8 +752,6 @@ const DETAILS_PAR_ACTION = Object.freeze({
   remettre_contact_fournisseur: MESSAGES_CONTACTS,
 });
 
-/** A48 et A49 : les états d'un IBAN que la base rend (028, etat_iban_saisi) ; toute autre valeur n'est pas rendue. */
-const ETATS_IBAN_RENDUS = Object.freeze(['verifie', 'suspect', 'a_verifier']);
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const objetSimple = (v) => v !== null && typeof v === 'object' && !Array.isArray(v) && Object.getPrototypeOf(v) === Object.prototype;
 const CHAMPS_JOURNAL = ['action', 'statut', 'code', 'dureeMs'];
@@ -844,8 +771,8 @@ export function ligneDeJournalAchatsBase(entree) {
  * Erreur de la base → ErreurPorte (statut, code, message écrit ICI). Jamais le texte de `pg`. `action` (facultatif) : une phrase propre à l'action
  * (DETAILS_PAR_ACTION), et le doublon d'un index unique (23505, sans `detail`) traduit par le code `doublon` de l'action (ex. nom d'article de référence déjà pris).
  */
-/** A71 : la clé des refus propres (DETAILS_PAR_ACTION) : « L'IBAN est exact » sans facture a ses phrases à lui. `d` : la demande validée. */
-export const actionDuRefus = (action, d) => (action === 'iban_exact' && d && (d.facture_id === undefined || d.facture_id === null) ? 'iban_exact_sans_facture' : action);
+/** La clé des refus propres (DETAILS_PAR_ACTION) : le nom de l'action (la variante « sans facture » des IBAN est retirée le 12/12/2026). */
+export const actionDuRefus = (action) => action;
 
 export function traduireErreurAchats(e, action = null, d = null) {
   if (e instanceof ErreurPorte) {
@@ -900,7 +827,7 @@ function reponseDe(def, rendu) {
   if (!objetSimple(ligne)) return r;
   for (const [nom, [colonne, sorte]] of Object.entries(def.rend)) {
     const v = ligne[colonne];
-    const bonne = sorte === 'uuid' ? typeof v === 'string' && UUID.test(v) : sorte === 'etat' ? ETATS_IBAN_RENDUS.includes(v) : typeof v === 'boolean';
+    const bonne = sorte === 'uuid' ? typeof v === 'string' && UUID.test(v) : typeof v === 'boolean';
     if (bonne) r[nom] = v;
   }
   return r;

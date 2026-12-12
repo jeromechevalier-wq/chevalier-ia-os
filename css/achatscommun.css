@@ -1,33 +1,11 @@
-/* Code partagé des modules Achats (PR A15-2) : pastille de l'état d'un IBAN et fenêtre « J'ai vérifié / J'ai appelé ». Variables de tokens.css seulement (thème clair et sombre).
-   Pastille : texte ET couleur (jamais la couleur seule) ; vert = IBAN vérifié ; orange = IBAN à vérifier, ancien IBAN ; rouge = IBAN suspect, IBAN faux.
-   11/12/2026 : vert aussi = IBAN connu par l'historique (le mot le distingue d'« IBAN vérifié ») ; gris = IBAN masqué (prélèvement), sans alerte. */
-.pastille-iban { display: inline-block; padding: var(--esp-1) var(--esp-3); border-radius: var(--rayon-petit); font-size: var(--fs-petit); font-weight: var(--poids-moyen); line-height: 1.3; white-space: nowrap; background: var(--survol); color: var(--texte); }
-.pastille-iban-ok { background: color-mix(in srgb, var(--succes) 18%, var(--panneau)); color: var(--succes); }
-.pastille-iban-alerte { background: color-mix(in srgb, var(--attention) 22%, var(--panneau)); color: var(--attention); }
-.pastille-iban-anomalie { background: var(--retard-fond); color: var(--retard); }
-.pastille-iban-neutre { background: var(--survol); color: var(--texte); border: 1px solid var(--bordure); }
+/* Code partagé des modules Achats : fenêtre « Nouveau fournisseur » et bloc « + Fournisseur » grisé. Variables de tokens.css seulement (thème clair et sombre).
+   12/12/2026 : plus de pastille d'état d'IBAN ni de fenêtre « J'ai vérifié / J'ai appelé » (l'IBAN n'est plus qu'une information). */
 
-.fenetre-iban p { margin: 0; }
-.fenetre-iban-tete { display: flex; flex-direction: column; gap: var(--esp-3); }
-.fenetre-iban .iban-complet { font-family: ui-monospace, Menlo, Consolas, monospace; font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
-.fenetre-iban-etat { display: flex; flex-direction: column; align-items: flex-start; gap: var(--esp-2); }
-.fenetre-iban-raison { font-size: var(--fs-petit); color: var(--retard); overflow-wrap: anywhere; } /* une raison longue (motif d'une vérification annulée) ne sort jamais de la fenêtre */
-.fenetre-iban-choix { display: flex; flex-wrap: wrap; gap: var(--esp-5); }
-.fenetre-iban-option { display: flex; flex-direction: column; gap: var(--esp-2); flex: 1 1 180px; min-width: 0; }
-.fenetre-iban-option .bouton { width: 100%; justify-content: center; }
-.fenetre-iban textarea { width: 100%; box-sizing: border-box; }
-/* A31 : l'avertissement d'un IBAN suspect avant « L'IBAN est exact » (fond rouge pâle, texte normal : il se lit, il ne crie pas). */
-.fenetre-iban-avertissement { display: flex; flex-direction: column; gap: var(--esp-2); padding: var(--esp-3) var(--esp-4); border-radius: var(--rayon-petit); background: var(--retard-fond); color: var(--texte); overflow-wrap: anywhere; }
-
-/* A49 : la fenêtre « Nouveau fournisseur » (bouton « + Fournisseur ») ; A48 : la mention « saisi à la main » d'un IBAN. */
+/* A49 : la fenêtre « Nouveau fournisseur » (bouton « + Fournisseur »). */
 .fenetre-fournisseur p { margin: 0; }
 .fenetre-fournisseur .champ { width: 100%; box-sizing: border-box; }
-.case-fournisseur { display: flex; align-items: flex-start; gap: var(--esp-3); cursor: pointer; }
-.case-fournisseur input { flex: none; margin-top: 3px; width: 18px; height: 18px; }
 .fenetre-fournisseur .erreur .bouton { margin-left: var(--esp-2); }
-.mention-saisi { font-size: var(--fs-petit); color: var(--texte2); font-style: italic; white-space: nowrap; }
 .bloc-plus-grise { display: inline-flex; flex-direction: column; align-items: flex-end; gap: var(--esp-1); }
-.bloc-bouton-grise { display: inline-flex; flex-direction: column; align-items: flex-start; gap: var(--esp-1); }
 /* Fable PR 831 : le lien vers le formulaire d'avant (fournisseur sans SIREN), discret, souligné, au clavier comme un bouton. */
 .fenetre-fournisseur .lien-sans-siren { background: none; border: 0; padding: 0; color: var(--accent-trait); text-decoration: underline; cursor: pointer; font: inherit; text-align: left; }
 

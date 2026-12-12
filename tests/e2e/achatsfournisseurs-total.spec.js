@@ -95,7 +95,7 @@ test('TO1 la colonne « Total dépensé » montre la somme HT des factures accep
   expect(espaces(await celluleDe(page, 'f-beton').innerText())).toBe('60,00 €'); // la facture de 40 € de novembre 2025 a plus de 12 mois : hors fenêtre par défaut
   await expect(page.locator('[data-role="total-lecture"]')).toHaveCount(0);
   // l'ordre des colonnes : Factures, puis Total dépensé, puis Surcoût sur un an
-  expect(await page.locator('thead th[data-colonne]').evaluateAll((e) => e.map((x) => x.dataset.colonne))).toEqual(['fournisseur', 'iban', 'etat', 'factures', 'total', 'surcout', 'negociation', 'nouvelles']);
+  expect(await page.locator('thead th[data-colonne]').evaluateAll((e) => e.map((x) => x.dataset.colonne))).toEqual(['fournisseur', 'iban', 'factures', 'total', 'surcout', 'negociation', 'nouvelles']);
   await capturer(page, info, '1-colonne-total');
 });
 

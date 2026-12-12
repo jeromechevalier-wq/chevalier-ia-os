@@ -1,7 +1,7 @@
 // Module Achats « Factures », PR A41 (29/11/2026) : les factures d'essai peuvent être vertes.
 // « Jérôme veut avoir plus de factures vertes que d'oranges et de rouges sur la maison d'essai. »
 // Données INVENTÉES (dépôt public) : l'identité de l'espace, les SIRET et les IBAN sont fictifs (clés justes), jamais ceux d'une vraie entreprise.
-// A41-1 : une facture d'essai complète a ses 8 contrôles verts et une pastille verte (PR A d'Achats, 03/12/2026 : plus de score sur 100, plus de contrôle « Adresse d'envoi »).
+// A41-1 : une facture d'essai complète a ses 6 contrôles verts et une pastille verte (PR A d'Achats, 03/12/2026 : plus de score sur 100, plus de contrôle « Adresse d'envoi »).
 // A41-2 : l'étiquette ESSAI (logique : qui est d'essai ; l'affichage est vu par le test e2e « A41-2 » de tests/e2e/achatsfactures-appli.spec.js).
 // A41-4 : une facture déposée à la main n'a plus de contrôle d'adresse (le contrôle est retiré par la PR A, D25) : tout vert comme une facture venue par e-mail.
 // A41-5 : « Destinataire » vérifié avec l'identité de l'espace (lue dans les réglages de la maison).
@@ -30,22 +30,22 @@ function listeEssai({ aLaMain = false } = {}) {
 const controlesA12 = (liste, options) => {
   const f = liste.find((x) => x.id === 'a12');
   const meme = liste.filter((x) => x.fournisseur_siren === f.fournisseur_siren && x.id !== f.id);
-  return controlerFacture(f, meme, [], [{ position: 1 }], [], IDENT, [], options);
+  return controlerFacture(f, meme, [{ position: 1 }], IDENT, options);
 };
 
-describe('A41-1 une facture d’essai complète a ses 8 contrôles verts', () => {
-  test('A41-1 fournisseur d’essai inconnu de l’annuaire : SIRET vert « annuaire non consulté », 8 contrôles verts, pastille verte', () => {
+describe('A41-1 une facture d’essai complète a ses 6 contrôles verts', () => {
+  test('A41-1 fournisseur d’essai inconnu de l’annuaire : SIRET vert « annuaire non consulté », 6 contrôles verts, pastille verte', () => {
     const c = controlesA12(listeEssai(), { fournisseurEssai: true });
-    expect(c.length).toBe(8);
+    expect(c.length).toBe(6);
     expect(c.every((x) => x.etat === 'ok')).toBe(true);
     expect(c.find((x) => x.id === 'siret').phrase).toBe(PHRASE_SIRET_ESSAI);
-    const p = calculerPastilles(listeEssai(), nombreLignes(), true, true, [], IDENT, [], ESSAIS);
+    const p = calculerPastilles(listeEssai(), nombreLignes(), true, true, IDENT, ESSAIS);
     expect(p.a12.niveau).toBe('ok');
   });
   test('A41-1 le même fournisseur NON coché : le SIRET reste une anomalie (jamais vert à tort)', () => {
     const c = controlesA12(listeEssai(), { fournisseurEssai: false });
     expect(c.find((x) => x.id === 'siret').etat).toBe('anomalie');
-    expect(calculerPastilles(listeEssai(), nombreLignes(), true, true, [], IDENT, [], null).a12.niveau).toBe('danger');
+    expect(calculerPastilles(listeEssai(), nombreLignes(), true, true, IDENT, null).a12.niveau).toBe('danger');
   });
   test('A41-1 une vraie entreprise cochée par erreur (trouvée dans l’annuaire) garde le contrôle normal', () => {
     const x = { fournisseur: { nom: 'Ferronnerie du Verdon', siret: '50000002100005' }, annuaire: { interroge: true, disponible: true, trouve: true, actif: false, denomination: 'FERRONNERIE DU VERDON' } };
@@ -93,15 +93,15 @@ describe('A41-2 qui porte l’étiquette [TEST] (A64)', () => {
 });
 
 describe('A41-4 facture déposée à la main : plus de contrôle d’adresse (PR A d’Achats, A.2)', () => {
-  test('A41-4 déposée à la main ou venue par e-mail : les mêmes 8 contrôles, tous verts, pastille verte, synthèse sans « Adresse »', () => {
+  test('A41-4 déposée à la main ou venue par e-mail : les mêmes 6 contrôles, tous verts, pastille verte, synthèse sans « Adresse »', () => {
     for (const aLaMain of [true, false]) {
       const c = controlesA12(listeEssai({ aLaMain }), { fournisseurEssai: true });
-      expect(c.length).toBe(8);
+      expect(c.length).toBe(6);
       expect(c.some((x) => x.id === 'adresse-envoi')).toBe(false);
       expect(c.every((x) => x.etat === 'ok')).toBe(true);
       expect(niveauPastille(c, { statut: 'a_valider', extraction: {}, extraction_erreur: null }).niveau).toBe('ok');
       expect(synthese(c).includes('Adresse')).toBe(false);
-      expect(calculerPastilles(listeEssai({ aLaMain }), nombreLignes(), true, true, [], IDENT, [], ESSAIS).a12.niveau).toBe('ok');
+      expect(calculerPastilles(listeEssai({ aLaMain }), nombreLignes(), true, true, IDENT, ESSAIS).a12.niveau).toBe('ok');
     }
   });
 });

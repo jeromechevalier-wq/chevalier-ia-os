@@ -5,7 +5,7 @@
 // AUCUN calcul ici : les chiffres viennent de la base (v_negociations, v_negociations_totaux : migration 048), les mots de achatscommun/negociation-fournisseur.js.
 import { h, valeurManquante } from '../../os/ui.js';
 import { carte } from './composants.js';
-import { feuilleCommune } from '../achatscommun/fenetre-iban.js';
+import { feuilleCommune } from '../achatscommun/feuille-commune.js';
 import { lireNegociationsEspace } from '../achatscommun/negociation-fournisseur-donnees.js';
 import { TEXTES, modeleDirigeant } from '../achatscommun/negociation-fournisseur.js';
 import { infoBulle, celluleRaison } from '../achatscommun/negociation-fournisseur-vue.js';

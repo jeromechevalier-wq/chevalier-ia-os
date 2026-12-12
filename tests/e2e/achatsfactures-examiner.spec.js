@@ -225,7 +225,7 @@ test('E1 un clic sur une carte ouvre l\'Examiner : PDF dessiné, champs, trois l
   await expect(page.getByText(/Score de confiance|\/ 100/)).toHaveCount(0);
   await expect(bloc(page, 'message')).toHaveCount(0);
   await expect(page.getByText('Message de l’expéditeur')).toHaveCount(0);
-  await expect(bloc(page, 'controles').locator('li.controle[data-etat]')).toHaveCount(8); // PR A d'Achats : le contrôle « Adresse d'envoi » est retiré
+  await expect(bloc(page, 'controles').locator('li.controle[data-etat]')).toHaveCount(6); // PR A d'Achats : « Adresse d'envoi » retiré ; 12/12/2026 : un seul contrôle d'IBAN (plus d'« IBAN partagé »)
   await expect(bloc(page, 'controles').locator('li.controle-bientot')).toHaveCount(0);
   await expect(page.getByText(/aide, pas une garantie|Compte bancaire :|Bientôt/)).toHaveCount(0); // 07/12/2026 : retirés
   expect(await sansDefilementHorizontal(page)).toBe(true);
@@ -321,13 +321,13 @@ test('2 le nombre « Nouvelles factures » du menu suit la base toutes les minut
   await expect(entree).toHaveAttribute('data-compteur', String(avant + 1));
 });
 
-test('E2 « Nos contrôles anti-arnaque » (8 contrôles, plus d\'adresse d\'envoi) ; aucun bouton « Voir le courriel complet » (PR A d\'Achats, A.9)', async ({ page }, info) => {
+test('E2 « Nos contrôles anti-arnaque » (6 contrôles, plus d\'adresse d\'envoi) ; aucun bouton « Voir le courriel complet » (PR A d\'Achats, A.9)', async ({ page }, info) => {
   await ouvrirExaminer(page, 'a1');
   await versVerifications(page);
   await expect(page.getByRole('button', { name: 'Voir le courriel complet' })).toHaveCount(0);
   await bloc(page, 'controles').getByRole('button', { name: 'Nos contrôles anti-arnaque' }).click();
   await expect(page.getByRole('dialog')).toContainText('Orange ou rouge : acceptation possible, avec motif (sauf n° déjà accepté).');
-  await expect(page.getByRole('dialog').locator('[data-controle]')).toHaveCount(8);
+  await expect(page.getByRole('dialog').locator('[data-controle]')).toHaveCount(6);
   await expect(page.getByRole('dialog')).not.toContainText('Adresse d’envoi');
   await capturer(page, info, 'E2-nos-controles');
   await page.getByRole('dialog').locator('.dialogue-pied').getByRole('button', { name: 'Fermer' }).click();
@@ -957,97 +957,10 @@ test('A64-7 Mode test + base qui ne sait pas marquer : « Facture ajoutée, mais
   expect((await appelsVers(page, '/action/marquer_test_facture')).length).toBe(avant);
 });
 
-// ------------------------------------------------------------------ A80 (migration 041) : IBAN déclaré faux chez un autre fournisseur (proposition A du dessin du 30/11/2026)
-// a2 (Loxbel Location, agence proposée d'après son SIRET) reçoit un IBAN français inventé (clé juste, utilisé par aucune autre facture) ; cet IBAN a été déclaré faux pour un AUTRE fournisseur (SIREN inventé).
-const IBAN_X = 'FR7630004000031234567890143';
-const DECLARATION_X = { id: 'if1', fournisseur_id: 'fo-autre', siren: '500000021', iban: IBAN_X, reponse: 'Pas son compte', declare_par: 'test@exemple.example', declare_le: '2026-11-28T10:00:00Z' };
-const facturesAvecIban = (id, iban) => lignesTable().map((f) => (f.id === id ? { ...f, iban_normalise: iban, extraction: { ...f.extraction, iban } } : f));
-const decisionsAccepter = (page) => page.evaluate(() => window.__appels.filter((a) => a.chemin === '/action/accepter_facture').map((a) => a.corps));
 
-test('A80-9 IBAN faux chez un autre fournisseur : contrôle rouge daté, fenêtre rouge, « Annuler » n’envoie rien, « Oui, j’ai vérifié » + motif envoie « iban-partage » rouge', async ({ page }, info) => {
-  await ouvrirExaminer(page, 'a2', { factures: facturesAvecIban('a2', IBAN_X), ibansFaux: [DECLARATION_X] });
-  await versVerifications(page);
-  const ctrl = page.locator('[data-controle="iban-partage"]');
-  await expect(ctrl).toHaveAttribute('data-etat', 'anomalie');
-  await expect(ctrl).toContainText('IBAN déclaré faux chez un autre fournisseur le 28/11/2026 ; appeler le fournisseur à un numéro déjà connu');
-  const decision = bloc(page, 'decision');
-  const motif = decision.locator('[data-champ="motif-acceptation"]');
-  await expect(motif).toHaveAttribute('placeholder', 'Qui as-tu appelé, et à quel numéro ?');
-  await expect(decision.locator('[data-role="alertes-decision"]')).toContainText('déclaré faux chez un autre fournisseur le 28/11/2026');
-  await expect(decision.getByRole('combobox', { name: 'Agence du fournisseur' })).toHaveValue(/Loxbel Location/);
-  await capturer(page, info, 'A80-9-indication-motif');
-  await motif.fill('Appelé le gérant au numéro de son site');
-  const accepter = decision.locator('[data-action="accepter"]');
-  await expect(accepter).toHaveText('Accepter malgré les alertes');
-  await capturer(page, info, 'A80-9-alerte-et-motif');
-  await accepter.click();
-  const fenetre = page.getByRole('dialog', { name: /IBAN déclaré faux ailleurs/ });
-  await expect(fenetre).toBeVisible();
-  await expect(fenetre).toContainText('Cet IBAN a été déclaré faux pour un autre fournisseur. Si tu paies dessus, l’argent peut partir chez un fraudeur.');
-  await expect(fenetre).toContainText('As-tu appelé le fournisseur sur un numéro que tu connais déjà\u00a0?');
-  await expect(fenetre.getByRole('button', { name: 'Annuler' })).toBeVisible();
-  await expect(fenetre.getByRole('button', { name: 'Oui, j’ai vérifié : accepter' })).toBeVisible();
-  // Relecture Fable N2 : le focus est sur « Annuler » ; Entrée juste après l'ouverture n'accepte pas.
-  await expect(fenetre.getByRole('button', { name: 'Annuler' })).toBeFocused();
-  await capturer(page, info, 'A80-9-fenetre');
-  await page.keyboard.press('Enter');
-  await expect(fenetre).toHaveCount(0);
-  expect(await decisionsAccepter(page)).toEqual([]);
-  await expect(page.locator('[data-role="statut"]')).toHaveText('À valider');
-  await accepter.click();
-  await expect(fenetre).toBeVisible();
-  expect(await sansDefilementHorizontal(page)).toBe(true);
-  // « Annuler » : rien n'est envoyé, la facture reste à valider, le motif est gardé.
-  await fenetre.getByRole('button', { name: 'Annuler' }).click();
-  await expect(fenetre).toHaveCount(0);
-  expect(await decisionsAccepter(page)).toEqual([]);
-  await expect(page.locator('[data-role="statut"]')).toHaveText('À valider');
-  await expect(motif).toHaveValue('Appelé le gérant au numéro de son site');
-  // « Oui, j'ai vérifié : accepter » : l'acceptation part avec l'alerte rouge et le motif.
-  await accepter.click();
-  await page.getByRole('dialog', { name: /IBAN déclaré faux ailleurs/ }).getByRole('button', { name: 'Oui, j’ai vérifié : accepter' }).click();
-  await expect(page.locator('[data-role="statut"]')).toHaveText('Acceptée');
-  const [corps] = await decisionsAccepter(page);
-  expect(corps.motif).toBe('Appelé le gérant au numéro de son site');
-  expect(corps.alertes).toContainEqual({ code: 'iban-partage', niveau: 'rouge', message: 'IBAN partagé : IBAN déclaré faux chez un autre fournisseur le 28/11/2026 ; appeler le fournisseur à un numéro déjà connu' });
-  await capturer(page, info, 'A80-9-acceptee');
-});
 
-test('A80-9 facture sans déclaration : pas de fenêtre, l’indication du motif reste « Pourquoi acceptes-tu malgré les alertes ? »', async ({ page }) => {
-  await ouvrirExaminer(page, 'a2', { factures: facturesAvecIban('a2', IBAN_X), ibansFaux: [{ ...DECLARATION_X, iban: 'FR7630006000011234567890189' }] });
-  await versVerifications(page);
-  const decision = bloc(page, 'decision');
-  await expect(decision.locator('[data-champ="motif-acceptation"]')).toHaveAttribute('placeholder', 'Pourquoi acceptes-tu malgré les alertes ?');
-  await decision.locator('[data-champ="motif-acceptation"]').fill('Vérifié avec le fournisseur par téléphone');
-  await decision.locator('[data-action="accepter"]').click();
-  await expect(page.locator('[data-role="statut"]')).toHaveText('Acceptée');
-  await expect(page.getByRole('dialog', { name: /IBAN déclaré faux ailleurs/ })).toHaveCount(0);
-});
 
-test('A80-9 cas d’erreur : déclaration faite entre l’affichage et le clic → la porte refuse, la facture est relue, l’avertissement rouge apparaît, rien n’est accepté', async ({ page }, info) => {
-  await ouvrirExaminer(page, 'a2', { factures: facturesAvecIban('a2', IBAN_X), ibansFaux: [], fauxApresClic: DECLARATION_X });
-  await versVerifications(page);
-  const decision = bloc(page, 'decision');
-  await expect(page.locator('[data-controle="iban-partage"]')).not.toHaveAttribute('data-etat', 'anomalie');
-  await decision.locator('[data-champ="motif-acceptation"]').fill('Vérifié avec le fournisseur par téléphone');
-  await decision.locator('[data-action="accepter"]').click();
-  await expect(decision.locator('[data-erreur="decision"]')).toContainText('Cet IBAN a été déclaré faux pour un autre fournisseur');
-  await expect(page.locator('[data-controle="iban-partage"]')).toHaveAttribute('data-etat', 'anomalie');
-  await expect(page.locator('[data-role="statut"]')).toHaveText('À valider');
-  await expect(decision.locator('[data-champ="motif-acceptation"]')).toHaveAttribute('placeholder', 'Qui as-tu appelé, et à quel numéro ?');
-  await capturer(page, info, 'A80-9-refus-relu');
-});
 
-test('A80-9 cas d’erreur N3 : liste des IBAN faux illisible et refus de la base → le message dit de recharger la page, rien n’est accepté', async ({ page }) => {
-  await ouvrirExaminer(page, 'a2', { factures: facturesAvecIban('a2', IBAN_X), ibansFaux: [DECLARATION_X], ibansFauxEnPanne: true });
-  await versVerifications(page);
-  const decision = bloc(page, 'decision');
-  await decision.locator('[data-champ="motif-acceptation"]').fill('Vérifié avec le fournisseur par téléphone');
-  await decision.locator('[data-action="accepter"]').click();
-  await expect(decision.locator('[data-erreur="decision"]')).toContainText('recharge la page pour lire l’avertissement');
-  await expect(page.locator('[data-role="statut"]')).toHaveText('À valider');
-  expect(await decisionsAccepter(page)).toHaveLength(1);
-});
 
 // Courrier V1, PR 8 (critère 8.17, décision de Jérôme du 03/12/2026) : l'Examiner reçoit le navigateur « ‹ N sur M › » (factures à valider, dans l'ordre de la liste) ; rien d'autre ne change.
 test('8.17 Examiner : navigateur « N sur M » sur une facture à valider (flèches et touches ← →), absent sur une facture déjà décidée', async ({ page }, info) => {
@@ -1595,7 +1508,7 @@ test('J5-1 « Nos contrôles » : « Destinataire » lit Réglages > Mon espace 
   await expect(destinataire()).toContainText('SIREN conforme : 987654324');
   await bloc(page, 'controles').screenshot({ path: `${DOSSIER}J5-1-nos-controles-${info.project.name}.png` });
   await bloc(page, 'controles').getByRole('button', { name: 'Nos contrôles anti-arnaque' }).click();
-  await expect(page.getByRole('dialog').locator('[data-controle]')).toHaveCount(8);
+  await expect(page.getByRole('dialog').locator('[data-controle]')).toHaveCount(6);
   await expect(page.getByRole('dialog')).not.toContainText(/Bientôt|Un exemple|garantie/);
   await page.getByRole('dialog').screenshot({ path: `${DOSSIER}J5-1-fenetre-${info.project.name}.png` });
 });

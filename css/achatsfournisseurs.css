@@ -12,7 +12,6 @@
 .page-fournisseurs .iban-complet { font-variant-numeric: tabular-nums; white-space: nowrap; }
 /* « + N autres » : un bouton discret sous l'IBAN montré, qui déplie la liste des IBAN du fournisseur. */
 .bouton-autres-iban { display: block; margin-top: var(--esp-1); padding: 0; border: 0; background: none; color: var(--lien); font: inherit; font-size: var(--fs-petit); cursor: pointer; text-decoration: underline; }
-.bouton-verifier-iban { white-space: nowrap; }
 /* A53 : le nom du fournisseur est un bouton qui ouvre sa fiche (la fiche commune des Achats, mise en page dans css/achatsfactures-appli.css). */
 .tableau-fournisseurs .lien-fiche { padding: 0; border: 0; background: none; color: var(--texte); font: inherit; font-weight: var(--poids-moyen); text-align: left; cursor: pointer; overflow-wrap: anywhere; }
 .tableau-fournisseurs .lien-fiche:hover { color: var(--lien); text-decoration: underline; }

@@ -29,7 +29,7 @@ import { boutonVoirCalcul, bulleCalcul, detailAchats, lignesDeuxMontants, lectur
 import { badgeAvecBulle } from '../achatscommun/donnee-manquante.js';
 import { boutonVue, phraseListe } from '../crm/barre-liste.js';
 import { remplacerAdresse } from '../../os/router.js';
-import { feuilleCommune } from '../achatscommun/fenetre-iban.js';
+import { feuilleCommune } from '../achatscommun/feuille-commune.js';
 import { VUES_HAUSSES, VUE_DE_L_ONGLET, vueParId, vueLisible, vueDEtatDeNegociation, etatLigneDeLaVue, idsDeLaVue, phraseHausses, adresseDeVue, filtresAjoutesEnListe, BULLE_VUE_ILLISIBLE, MOTS_EFFACER } from './vues-hausses.js';
 import { etatInitial, etatValide, etatApresChangementDeVue, etatSansPastilleDiscussion, AVIS_DISCUSSION_EN_VUE } from './etat-hausses.js';
 import { creerPreferencesListe } from '../achatscommun/preferences-listes-ecran.js';

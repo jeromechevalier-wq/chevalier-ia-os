@@ -5,7 +5,7 @@
 // Règle « on ne cache jamais une ligne » (01/12/2026) : une puce dont le montant manque reste, avec le texte de son cas (RAISONS_SURCOUT).
 import { h, valeurManquante } from '../../os/ui.js';
 import { estUnManque, manqueDeRaison, BULLE_NON_LUE } from './donnee-manquante.js';
-import { feuilleCommune } from './fenetre-iban.js';
+import { feuilleCommune } from './feuille-commune.js';
 import { TEXTE_SURCOUT_LECTURE, eurosCalcul, moisExacts, moisLibelle, lignesDetail, totauxDetail, fichierDetail } from './calcul-surcout.js';
 import { construireCsv } from './csv.js';
 import { telechargerCsv } from './telecharger-csv.js';

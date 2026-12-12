@@ -195,7 +195,7 @@ async function attendreTiretInfo(zone, bulle, nombre = 1) {
 const TEXTE_ECRAN = (page) => page.locator('[data-role="examiner"]').innerText();
 const blocsDe = (page) => page.locator('[data-role="examiner"] [data-bloc]').evaluateAll((l) => l.map((e) => e.dataset.bloc));
 
-test('A.2 liste Factures : aucune carte n\'affiche de score, les pastilles ne parlent plus d\'adresse d\'envoi ; la facture a12 a 8 contrôles, sans « Adresse d\'envoi »', async ({ page }, info) => {
+test('A.2 liste Factures : aucune carte n\'affiche de score, les pastilles ne parlent plus d\'adresse d\'envoi ; la facture a12 a 6 contrôles, sans « Adresse d\'envoi »', async ({ page }, info) => {
   await ouvrirListe(page);
   await expect(page.locator('article[data-facture="a12"], tr[data-facture="a12"]').first()).toBeVisible();
   const texte = await page.locator('main').innerText();
@@ -204,7 +204,7 @@ test('A.2 liste Factures : aucune carte n\'affiche de score, les pastilles ne pa
   await capturer(page, info, 'A2-liste-sans-score');
   await autreExaminer(page, 'a12');
   await versVerifications(page);
-  await expect(bloc(page, 'controles').locator('li.controle[data-etat]')).toHaveCount(8);
+  await expect(bloc(page, 'controles').locator('li.controle[data-etat]')).toHaveCount(6);
   await expect(bloc(page, 'controles')).not.toContainText('Adresse d’envoi');
 });
 

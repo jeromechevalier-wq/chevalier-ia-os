@@ -10,8 +10,6 @@ import { avecSirenAffiche } from './controles.js';
 import { favorisDeReponse } from './favoris.js';
 import { vueParId, filtresBaseDeLaVue, appliquerVue } from './vues.js';
 import { MAXIMUM_FACTURES } from './pastilles.js';
-import { avecTypeRetrait, lireIbansFaux } from '../achatscommun/ibans-faux.js';
-import { lireHistoriqueIban } from '../achatscommun/ibans-faux.js';
 import { lireEssais, lireFacturesTest } from '../achatscommun/essai.js';
 import { attendreNomsCourts, nomFournisseurParSiren, nomFournisseurParAgence } from '../achatscommun/noms-courts.js';
 import { factureDeFournisseurEssai } from './controles.js';
@@ -34,12 +32,6 @@ export const TABLE_FICHES_FOURNISSEURS = 'fournisseurs';
 export const COLONNES_FICHES_FOURNISSEURS = ['id', 'siren', 'nom'];
 export const TABLE_LIGNES = 'lignes_facture';
 export const COLONNES_LIGNES = ['facture_id', 'position'];
-export const TABLE_IBANS = 'ibans_confirmes';
-export const COLONNES_IBANS = ['id', 'fournisseur_id', 'siren', 'iban', 'facture_id', 'moyen_verification', 'confirme_par', 'confirme_le', 'revoque_le', 'motif_revocation'];
-// PR A15-1 (migration 019) : le type du retrait d'une vérification, et les IBAN déclarés faux. LE lecteur commun aux modules Achats : js/modules/achatscommun/ibans-faux.js.
-export { COLONNE_TYPE_RETRAIT, TABLE_IBANS_FAUX, COLONNES_IBANS_FAUX, lireIbansFaux } from '../achatscommun/ibans-faux.js';
-/** Colonnes des vérifications d'IBAN à demander à CETTE base (sans motif_revocation_type chez Supabase). */
-export const colonnesIbans = (c) => avecTypeRetrait(c, COLONNES_IBANS);
 /** Nombre d'identifiants de factures par requête pour compter les lignes (l'adresse de la requête reste courte). */
 export const PAQUET_LIGNES = 80;
 
@@ -167,23 +159,8 @@ export function creerDonnees({ client, actions }) {
     } catch { return null; }
   }
 
-  /** Confirmations d'IBAN (actives et révoquées). Renvoie null si la lecture échoue ou est incomplète : les contrôles d'IBAN ne passent alors jamais au vert. */
-  async function chargerIbansConfirmes() {
-    try {
-      const c = valeur(client);
-      const r = await c.lire(TABLE_IBANS, { colonnes: colonnesIbans(c), tri: [{ col: 'confirme_le', asc: false }, 'id'] });
-      return r.tronque ? null : r.lignes;
-    } catch { return null; }
-  }
-
-  /** IBAN déclarés faux (019) : [] si la table n'existe pas dans cette base ; null si la lecture échoue. */
-  const chargerIbansFaux = () => lireIbansFaux(valeur(client));
-
   /** A41 : les fournisseurs d'essai ({ ids, sirens }), ou null (027 pas installée, Supabase, lecture en échec : aucun). */
   const chargerEssais = () => lireEssais(valeur(client));
-  /** 11/12/2026 : les IBAN connus par l'historique de l'espace (achatscommun/ibans-faux.js), ou null (pas de mise en service réglée, ou illisible : comme avant). */
-  const chargerHistoriqueIban = () => lireHistoriqueIban(valeur(client));
-
   /** Favoris (chantier, entreprise) de la personne connectée. */
   async function chargerFavoris() {
     return favorisDeReponse(await valeur(client).appeler('lister_favoris_os', {}));
@@ -232,5 +209,5 @@ export function creerDonnees({ client, actions }) {
     return { ids: appliquerVue(r.lignes, vueParId('a-controler')).map((f) => f.id), complete: !r.tronque };
   }
 
-  return { listerAValider, chargerFactures, chargerNombreLignes, chargerIbansConfirmes, chargerIbansFaux, chargerEssais, chargerHistoriqueIban, chargerFavoris, basculerFavori, compterFacturesAValider, lireFicheAjoutee, archiver, desarchiver, marquerTest };
+  return { listerAValider, chargerFactures, chargerNombreLignes, chargerEssais, chargerFavoris, basculerFavori, compterFacturesAValider, lireFicheAjoutee, archiver, desarchiver, marquerTest };
 }

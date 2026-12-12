@@ -10,7 +10,7 @@ import { MESSAGE_PAS_INSTALLE, MESSAGE_SUIVI_PAS_INSTALLE } from '../achatscommu
 import { ouvrirResultatLigne } from './resultat-ligne.js';
 import { creerGestesNegociation } from '../achatscommun/negociation-fournisseur-gestes.js';
 import { TEXTES_CARTE, contacterGrise, encartDeCarte, piedCarte } from './carte-article.js';
-import { feuilleCommune } from '../achatscommun/fenetre-iban.js';
+import { feuilleCommune } from '../achatscommun/feuille-commune.js';
 import { MOTS_ETATS, CLASSES_ETATS } from './etat-articles.js';
 import { nomArticle } from './negociations-logique.js';
 import { TEXTES as TEXTES_NEGOCIER, noteSuiviVisible, PHRASE_REMPLACEMENT, TITRE_CLORE, TITRE_REMPLACER } from '../achatscommun/a-negocier.js';

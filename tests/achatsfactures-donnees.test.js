@@ -6,9 +6,8 @@ import { readFileSync, readdirSync } from 'node:fs';
 import { expect, espion } from './_expect-achatsfactures.js';
 import { PREFIXE_SIRET_EXCEPTION } from '../js/modules/achatsfactures/controles.js';
 import { valeursDeFiltre, filtrer, CRITERES_VIDES } from '../js/modules/achatsfactures/logique.js';
-import { lireIbansFaux } from '../js/modules/achatscommun/ibans-faux.js';
 import {
-  creerDonnees, fusionnerExtractions, rattacher, COLONNES_FACTURES, COLONNES_ANALYSES, COLONNES_CHANTIERS, COLONNES_AGENCES, COLONNES_LIGNES, PAQUET_LIGNES, TABLE_FACTURES, TABLE_CHANTIERS, TABLE_AGENCES, TABLE_LIGNES, TABLE_IBANS, TABLE_FICHES_FOURNISSEURS, COLONNES_FICHES_FOURNISSEURS, ficheDeFacture,
+  creerDonnees, fusionnerExtractions, rattacher, COLONNES_FACTURES, COLONNES_ANALYSES, COLONNES_CHANTIERS, COLONNES_AGENCES, COLONNES_LIGNES, PAQUET_LIGNES, TABLE_FACTURES, TABLE_CHANTIERS, TABLE_AGENCES, TABLE_LIGNES, TABLE_FICHES_FOURNISSEURS, COLONNES_FICHES_FOURNISSEURS, ficheDeFacture,
 } from '../js/modules/achatsfactures/donnees.js';
 
 /** Faux client : `reponses` donne, par table (et « analyses » pour la 2e lecture des factures), ce que `lire` rend ; tout est noté dans `appels`. */
@@ -110,52 +109,13 @@ describe('nombre de lignes par facture à valider', () => {
   })
 })
 
-describe('IBAN confirmés, favoris et actions', () => {
-  test('IBAN confirmés : les lignes, ou null si la lecture échoue ou est incomplète (jamais de vert)', async () => {
-    const lignes = [{ id: 'i1', iban: 'FR76', siren: '500000021' }];
-    const { client, appels } = fauxClient({ ibans_confirmes: ok(lignes) });
-    expect(await creerDonnees({ client, actions: {} }).chargerIbansConfirmes()).toEqual(lignes)
-    expect(appels[0].table).toBe(TABLE_IBANS); expect(appels[0].tri).toBeTruthy()
-    expect(await creerDonnees({ client: fauxClient({ ibans_confirmes: ok([], { tronque: true }) }).client, actions: {} }).chargerIbansConfirmes()).toBeNull()
-    expect(await creerDonnees({ client: fauxClient({ ibans_confirmes: new Error('x') }).client, actions: {} }).chargerIbansConfirmes()).toBeNull()
-  })
-  test('A15-1 IBAN faux et type du retrait : base de la porte = demandés ; liste vide SEULEMENT pour 404 relation_inconnue (019 absente) ou 403 lecture_refusee (porte plus ancienne) ; tout autre échec ou lecture incomplète = null ; Supabase = rien demandé', async () => {
-    const lignes = [{ id: 'z1', iban: 'FR76', siren: '500000021', reponse: 'Pas son compte' }]
-    const porte = fauxClient({ ibans_faux: ok(lignes) })
-    const d = creerDonnees({ client: porte.client, actions: {} })
-    expect(await d.chargerIbansFaux()).toEqual(lignes)
-    await d.chargerIbansConfirmes()
-    expect(porte.appels.find((a) => a.table === 'ibans_faux').colonnes).toEqual(['id', 'fournisseur_id', 'siren', 'iban', 'reponse', 'declare_par', 'declare_le'])
-    expect(porte.appels.find((a) => a.table === TABLE_IBANS).colonnes.includes('motif_revocation_type')).toBe(true)
-    const statut = (n, codeServeur = null) => Object.assign(new Error('lecture'), { statut: n, codeServeur })
-    const lu = async (err) => creerDonnees({ client: fauxClient({ ibans_faux: err }).client, actions: {} }).chargerIbansFaux()
-    expect(await lu(statut(404, 'relation_inconnue'))).toEqual([])
-    expect(await lu(statut(403, 'lecture_refusee'))).toEqual([])
-    // Correction Fable (PR 803) : une panne d'accès n'est jamais prise pour « la table n'existe pas » (un IBAN faux repasserait au vert).
-    expect(await lu(statut(403, 'acces_refuse'))).toBeNull()
-    expect(await lu(statut(403))).toBeNull()
-    expect(await lu(statut(404, 'colonne_inconnue'))).toBeNull()
-    expect(await lu(statut(404))).toBeNull()
-    expect(await lu(statut(500))).toBeNull()
-    expect(await creerDonnees({ client: fauxClient({ ibans_faux: ok([], { tronque: true }) }).client, actions: {} }).chargerIbansFaux()).toBeNull()
-    const supa = fauxClient({ ibans_faux: ok(lignes) })
-    supa.client.estSupabase = () => true
-    const ds = creerDonnees({ client: supa.client, actions: {} })
-    expect(await ds.chargerIbansFaux()).toEqual([])
-    await ds.chargerIbansConfirmes()
-    expect(supa.appels.some((a) => a.table === 'ibans_faux')).toBe(false)
-    expect(supa.appels.find((a) => a.table === TABLE_IBANS).colonnes.includes('motif_revocation_type')).toBe(false)
-  })
-  test('A80 lireIbansFaux(client, iban) : la page Examiner ne lit que les déclarations de CET IBAN (filtre iban = …) ; sans IBAN : toute la table, comme avant', async () => {
-    const lignes = [{ id: 'z1', iban: 'FR7630006000011234567890189', siren: '500000021', reponse: 'Pas son compte' }]
-    const porte = fauxClient({ ibans_faux: ok(lignes) })
-    expect(await lireIbansFaux(porte.client, 'FR7630006000011234567890189')).toEqual(lignes)
-    expect(porte.appels[0].filtres).toEqual([['iban', 'eq', 'FR7630006000011234567890189']])
-    await lireIbansFaux(porte.client)
-    expect(porte.appels[1].filtres).toBe(undefined)
-    // Mêmes replis qu'avant : lecture coupée = null (jamais vert), table absente = [].
-    expect(await lireIbansFaux(fauxClient({ ibans_faux: ok([], { tronque: true }) }).client, 'FR76')).toBeNull()
-    expect(await lireIbansFaux(fauxClient({ ibans_faux: Object.assign(new Error('x'), { statut: 404, codeServeur: 'relation_inconnue' }) }).client, 'FR76')).toEqual([])
+describe('Plus d’IBAN confirmés ; favoris et actions', () => {
+  test('12/12/2026 : plus aucune lecture d’IBAN confirmé, saisi ou faux ; l’IBAN d’une facture se lit avec la facture (colonne iban_normalise)', async () => {
+    const d = creerDonnees({ client: fauxClient({}).client, actions: {} });
+    for (const nom of ['chargerIbansConfirmes', 'chargerIbansFaux', 'chargerIbansSaisis']) expect(d[nom]).toBeUndefined();
+    expect(COLONNES_FACTURES.includes('iban_normalise')).toBe(true);
+    const source = readFileSync(new URL('../js/modules/achatsfactures/donnees.js', import.meta.url), 'utf8');
+    expect(/ibans_confirmes|ibans_faux|ibans_saisis|TABLE_IBANS|COLONNES_IBANS/.test(source)).toBe(false);
   })
   test('favoris : lister_favoris_os (chantier et entreprise seulement) et basculer_favori_os (genre et clé tels quels, renvoie l’état après)', async () => {
     const { client, rpc } = fauxClient({

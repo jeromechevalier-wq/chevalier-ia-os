@@ -55,21 +55,7 @@ Cette page ne contient que des mots déjà décidés et écrits dans le dépôt,
 
 ### IBAN (Achats et assistant)
 
-Lexique IBAN validé par Jérôme le 28/11/2026 (PR 803, A15-1), écrans dans la PR 808 (A15-2). Anciens mots, dans le contexte IBAN seulement : « IBAN confirmé », « Confirmer », « Confirmer quand même », « Reconfirmer », « Révoquer », « Retirer », « Revérifier ». Hors IBAN, « Revérifier » et « Retirer » restent des mots autorisés (« Retirer le filtre », « Retirer des favoris »).
-
-| Mot retenu | Portée (où il s'emploie) | Ancien mot (pour info) | Statut | Source |
-|---|---|---|---|---|
-| **IBAN vérifié** | pastille verte, écrans Achats et assistant | « IBAN confirmé » | validé par Jérôme le 28/11 | `docs/consignes-ui.md` (« Lexique IBAN »), PR 803 |
-| **IBAN à vérifier** | pastille orange | — | validé par Jérôme le 28/11 | idem |
-| **IBAN suspect** | pastille rouge, avec la raison en dessous | — | validé par Jérôme le 28/11 | idem |
-| **IBAN faux** | pastille rouge | — | validé par Jérôme le 28/11 | idem |
-| **ancien IBAN** | pastille orange (le fournisseur a changé de banque) | — | validé par Jérôme le 28/11 | idem |
-| **L'IBAN est exact** | bouton de la fenêtre « J'ai vérifié / J'ai appelé » | voir les anciens mots ci-dessus | validé par Jérôme le 28/11 | idem |
-| **L'IBAN est faux** | bouton de la même fenêtre | voir les anciens mots ci-dessus | validé par Jérôme le 28/11 | idem |
-| **Le fournisseur a changé d'IBAN** | bouton de la fiche fournisseur | voir les anciens mots ci-dessus | validé par Jérôme le 28/11 | idem |
-| **J'ai vérifié / J'ai appelé** | bouton qui ouvre la fenêtre IBAN | voir les anciens mots ci-dessus | validé par Jérôme le 28/11 | idem |
-| **Qui as-tu appelé, et à quel numéro ?** | question avant « L'IBAN est exact » | — | validé par Jérôme le 28/11 | idem |
-| **Pourquoi cet IBAN est-il faux ?** | question avant « L'IBAN est faux » | — | validé par Jérôme le 28/11 | idem |
+Décision de Jérôme du 12/12/2026 : l'IBAN n'est plus qu'une information, avec une seule alerte (« IBAN différent de celui que ce fournisseur utilisait »). Les anciens mots du lexique IBAN du 28/11/2026 (IBAN vérifié, à vérifier, suspect, faux, ancien IBAN ; L'IBAN est exact, L'IBAN est faux, Le fournisseur a changé d'IBAN, J'ai vérifié / J'ai appelé ; les deux questions de la fenêtre) sont retirés. Voir `docs/consignes-ui.md` (« IBAN : une simple information »).
 
 ### Mots à valider (déjà à l'écran, pas encore validés)
 

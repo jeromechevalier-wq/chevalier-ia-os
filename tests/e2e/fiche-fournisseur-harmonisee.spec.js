@@ -55,22 +55,6 @@ const droite = (page) => fiche(page).locator('.ff-droite');
 const bloc = (page, role) => page.locator(`section[data-role="${role}"]`);
 const appels = (page, chemin) => page.evaluate((c) => window.__appels.filter((a) => a.chemin === c).map((a) => a.corps), chemin);
 const dedans = (interieur, cadre) => interieur.x >= cadre.x - 1 && interieur.y >= cadre.y - 1 && interieur.x + interieur.width <= cadre.x + cadre.width + 1 && interieur.y + interieur.height <= cadre.y + cadre.height + 1;
-/** Le geste « Le fournisseur a changé d'IBAN » (fenêtre courte) : l'IBAN vérifié devient un ancien IBAN ; bandeau, historique et « Saisir l'IBAN » apparaissent. */
-async function ibanChange(page) {
-  await tete(page).locator('[data-action="iban-change"]').click();
-  await page.getByRole('dialog').getByRole('button', { name: 'Oui, il a changé d’IBAN' }).click();
-  await expect(page.getByRole('dialog')).toHaveCount(0);
-  await expect(page.locator('[data-role="alerte-iban-fiche"]')).toBeVisible();
-}
-/** « Saisir l'IBAN » : la fenêtre s'ouvre ; on tape un IBAN valide et on enregistre : il arrive « à vérifier ». */
-async function saisirIban(page) {
-  await tete(page).locator('[data-action="saisir-iban"]').click();
-  const fenetre = page.getByRole('dialog');
-  await fenetre.locator('[data-champ="iban-saisi"]').fill(IBAN_NL);
-  await fenetre.getByRole('button', { name: 'Enregistrer l’IBAN' }).click();
-  await expect(page.getByRole('dialog')).toHaveCount(0);
-  await expect(tete(page).locator('[data-action="verifier-iban"]')).toBeVisible();
-}
 
 test('H1 en-tête comme l’organisation : pastille de 52 px au style des organisations, nom, sous-titre « Fiche fournisseur » (réponse 1)', async ({ page }) => {
   await demarrer(page);
@@ -131,32 +115,7 @@ test('H2b « Modifier » grisé avec sa bulle « Pas encore possible avec cette 
   await capture(page, 'H2b-modifier-grise', { clip: { x: 0, y: 0, width: 1280, height: 330 } });
 });
 
-test('H3 « Saisir l’IBAN » (court, réponse 3) est en haut à droite ; « RIB reçu à part » se dit dans le titre de la fenêtre qui s’ouvre', async ({ page }) => {
-  await demarrer(page);
-  await ibanChange(page);
-  const saisir = tete(page).locator('[data-action="saisir-iban"]');
-  await expect(saisir).toHaveText('Saisir l’IBAN');
-  await expect(saisir).toHaveClass(/bouton-secondaire/);
-  await expect(fiche(page).locator('.ff-grille [data-action="saisir-iban"]')).toHaveCount(0);
-  await saisir.click();
-  const fenetre = page.getByRole('dialog');
-  await expect(fenetre).toContainText('Saisir l’IBAN (RIB reçu à part)');
-  await capture(page, 'H3-saisir-iban');
-});
 
-test('H4 « J’ai vérifié / J’ai appelé » et « Le fournisseur a changé d’IBAN » sont en haut à droite, aux mêmes conditions qu’avant', async ({ page }) => {
-  await demarrer(page);
-  const change = tete(page).locator('[data-action="iban-change"]');
-  await expect(change).toHaveText('Le fournisseur a changé d’IBAN'); // IBAN vérifié : le geste est là
-  await expect(tete(page).locator('[data-action="verifier-iban"]')).toHaveCount(0); // rien à vérifier : le bouton n'est pas là
-  await ibanChange(page);
-  await expect(tete(page).locator('[data-action="iban-change"]')).toHaveCount(0); // plus d'IBAN vérifié : le geste disparaît
-  await saisirIban(page); // un IBAN à vérifier arrive : « J'ai vérifié / J'ai appelé » apparaît, en haut
-  const verifier = tete(page).locator('[data-action="verifier-iban"]');
-  await expect(verifier).toContainText('J’ai vérifié / J’ai appelé');
-  await expect(fiche(page).locator('.ff-grille [data-action="verifier-iban"]')).toHaveCount(0);
-  await capture(page, 'H4-boutons-en-haut', { clip: { x: 0, y: 0, width: 1280, height: 330 } });
-});
 
 test('H5 colonne de gauche étroite : bloc Résumé (Nom, Nom court, SIREN, SIRET, Agence(s), Contacts, IBAN) et bloc Détails (Nombre de factures, Dernière facture) ; mêmes lignes qu’avant, plus « Nom court » (062)', async ({ page }) => {
   await demarrer(page);
@@ -255,69 +214,10 @@ test('H9 Contacts sans valeur : « – ⓘ » avec sa bulle (règle du « – �
   await capture(page, 'H9-contacts-manquants', { clip: { x: 0, y: 330, width: 640, height: 470 } });
 });
 
-test('H10 IBAN : pastille d’état, « L’IBAN est faux » restent dans la ligne IBAN du Résumé (colonne étroite)', async ({ page }) => {
-  await demarrer(page);
-  const ligne = resume(page).locator('[data-ligne="iban"]');
-  await expect(ligne.locator('[data-role="iban-montre"]')).toBeVisible();
-  await expect(ligne.locator('.pastille-iban, [class*="pastille-iban"]').first()).toBeVisible();
-  await expect(ligne.locator('[data-action="iban-faux-fiche"]')).toBeVisible();
-  const l = await ligne.boundingBox();
-  const r = await resume(page).boundingBox();
-  expect(dedans(l, r)).toBe(true); // rien ne déborde du bloc
-  await capture(page, 'H10-iban', { clip: { x: 0, y: 330, width: 640, height: 470 } });
-});
 
-test('H11 la phrase « à vérifier » est un petit encadré sous la ligne IBAN, dans le Résumé', async ({ page }) => {
-  await demarrer(page);
-  await ibanChange(page);
-  await saisirIban(page);
-  const note = resume(page).locator('.ff-note');
-  await expect(note).toContainText('Un IBAN à vérifier ou suspect se vérifie avec');
-  const n = await note.boundingBox();
-  const i = await resume(page).locator('[data-ligne="iban"]').boundingBox();
-  expect(n.y).toBeGreaterThan(i.y + i.height - 2); // SOUS la ligne IBAN
-  await expect(note).toHaveCSS('border-top-width', '1px'); // un encadré
-  await capture(page, 'H11-encadre-iban');
-});
 
-test('H12 le bandeau « L’IBAN a été changé le … » reste sous le titre, sur toute la largeur de la fiche', async ({ page }) => {
-  await demarrer(page);
-  await ibanChange(page);
-  const bandeau = page.locator('[data-role="alerte-iban-fiche"]');
-  await expect(bandeau).toContainText('L’IBAN a été changé le');
-  const b = await bandeau.boundingBox();
-  const t = await tete(page).boundingBox();
-  const grille = await fiche(page).locator('.ff-grille').boundingBox();
-  expect(b.y).toBeGreaterThan(t.y + t.height - 2);
-  expect(b.y + b.height).toBeLessThan(grille.y + 2);
-  expect(b.width).toBeGreaterThanOrEqual(grille.width - 2); // pleine largeur
-  await capture(page, 'H12-bandeau', { clip: { x: 0, y: 0, width: 1280, height: 420 } });
-});
 
-test('H13 « Historique des IBAN » : le bloc n’existe que s’il y a quelque chose à y lire ; sans aucune vérification d’IBAN, pas de bloc (réponse 4)', async ({ page }) => {
-  await demarrer(page, {}, { sansHistorique: true });
-  await expect(bloc(page, 'historique-iban-bloc')).toHaveCount(0);
-  await expect(resume(page).locator('[data-ligne="iban"] [data-role="donnee-manquante"]')).toHaveCount(1); // « – ⓘ » : la ligne IBAN dit qu'il n'y en a pas
-  await capture(page, 'H13-sans-historique', { clip: { x: 0, y: 330, width: 640, height: 470 } });
-});
 
-test('H13b l’historique existe dès qu’une vérification existe : replié, résumé « · 1 vérification », puis « · 1 ancien » après « a changé d’IBAN » ; la liste garde ses lignes', async ({ page }) => {
-  await demarrer(page);
-  const histo = bloc(page, 'historique-iban-bloc');
-  await expect(histo).toHaveCount(1);
-  await expect(histo).toHaveAttribute('data-ouvert', '0');
-  await expect(histo.locator('[data-role="bloc-resume"]')).toHaveText(/·\s*1 vérification/);
-  await ibanChange(page);
-  await expect(histo).toHaveAttribute('data-ouvert', '0');
-  await expect(histo.locator('[data-role="bloc-resume"]')).toHaveText(/·\s*1 ancien/);
-  const h = await histo.boundingBox();
-  const d = await details(page).boundingBox();
-  expect(h.y).toBeGreaterThan(d.y + d.height - 2); // sous « Détails »
-  await histo.locator('[data-action="basculer-bloc"]').click();
-  await expect(histo.locator('[data-role="historique-iban"] li')).toHaveCount(1);
-  await expect(histo.locator('[data-role="historique-iban"]')).toContainText('ancien IBAN depuis le');
-  await capture(page, 'H13b-historique', { clip: { x: 0, y: 330, width: 640, height: 470 } });
-});
 
 test('H14 la case « Fournisseur de test » est dans le menu « … » (réponse 5) ; l’étiquette [TEST] reste sous le titre ; la décocher passe par la même porte qu’avant', async ({ page }) => {
   await demarrer(page, {}, { essai: true });
@@ -395,13 +295,12 @@ test('H17 cas vide et donnée manquante : les blocs restent visibles et disent p
   await capture(page, 'H17-cas-vide');
 });
 
-test('R1 à R6 en un coup d’œil : chaque réponse de Jérôme est dans la fiche (pastille, + Ajouter, Saisir l’IBAN court, historique replié, case dans « … », blocs de droite)', async ({ page }) => {
+test('R1 à R6 en un coup d’œil : chaque réponse de Jérôme est dans la fiche (pastille, + Ajouter, case dans « … », blocs de droite)', async ({ page }) => {
   await demarrer(page, {}, { essai: true });
-  await ibanChange(page);
   await expect(tete(page).locator('.ff-avatar')).toHaveClass(/avatar-organisation/); // R1
   await expect(resume(page).locator('[data-action="ajouter-agence"]')).toHaveText('Ajouter'); // R2
-  await expect(tete(page).locator('[data-action="saisir-iban"]')).toHaveText('Saisir l’IBAN'); // R3
-  await expect(bloc(page, 'historique-iban-bloc')).toHaveAttribute('data-ouvert', '0'); // R4
+  await expect(tete(page).locator('[data-action="saisir-iban"], [data-action="verifier-iban"], [data-action="iban-change"]')).toHaveCount(0); // R3 : plus aucun geste IBAN
+  await expect(bloc(page, 'historique-iban-bloc')).toHaveCount(0); // R4
   await expect(tete(page).locator('[data-action="menu-fiche"]')).toBeVisible(); // R5
   await expect(bloc(page, 'negociation-fiche')).toHaveAttribute('data-ouvert', '1'); // R6
   await expect(bloc(page, 'surcout-fiche')).toHaveAttribute('data-ouvert', '0'); // R6
@@ -451,7 +350,6 @@ test('N2 pas assez de données (le serveur répond, mais rien à calculer) : mes
 for (const theme of ['sombre', 'clair']) {
   test(`T mode ${theme} : la fiche complète se lit (titre, libellés, valeurs, boutons, blocs) sur le fond du thème`, async ({ page }) => {
     await demarrer(page, {}, { theme });
-    await ibanChange(page);
     const lecture = await page.evaluate(() => {
       const rgb = (s) => s.match(/[\d.]+/g).slice(0, 3).map(Number);
       const lum = ([r, g, b]) => { const f = (v) => { v /= 255; return v <= 0.03928 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4; }; return 0.2126 * f(r) + 0.7152 * f(g) + 0.0722 * f(b); };

@@ -238,7 +238,7 @@ export function rendreEcran(conteneur, { filtre = null, vues = null } = {}) {
     if (etat === 'connecte') { void prefs?.charger(); await charger(false); } else rendre();
   }
 
-  /** Lit les factures (obligatoire), puis le nombre de lignes, les IBAN confirmés et les favoris (facultatifs : leur échec ne bloque pas la liste). `silencieux` : relecture après une écriture. */
+  /** Lit les factures (obligatoire), puis le nombre de lignes et les favoris (facultatifs : leur échec ne bloque pas la liste). `silencieux` : relecture après une écriture. */
   async function charger(silencieux) {
     const numero = ++numeroLecture;
     if (!silencieux) { lecture = 'chargement'; rendre(); }
@@ -253,9 +253,8 @@ export function rendreEcran(conteneur, { filtre = null, vues = null } = {}) {
       return;
     }
     if (!vivant || numero !== numeroLecture) return;
-    const [nb, ib, fa, fx, es, qui, hi] = await Promise.allSettled([d.chargerNombreLignes(lue.liste), d.chargerIbansConfirmes(), d.chargerFavoris(), typeof d.chargerIbansFaux === 'function' ? d.chargerIbansFaux() : Promise.resolve([]),
-      typeof d.chargerEssais === 'function' ? d.chargerEssais() : Promise.resolve(null), chargerIdentiteEspace(),
-      typeof d.chargerHistoriqueIban === 'function' ? d.chargerHistoriqueIban() : Promise.resolve(null)]); // 11/12/2026 : IBAN connus par l'historique
+    const [nb, fa, es, qui] = await Promise.allSettled([d.chargerNombreLignes(lue.liste), d.chargerFavoris(),
+      typeof d.chargerEssais === 'function' ? d.chargerEssais() : Promise.resolve(null), chargerIdentiteEspace()]);
     if (!vivant || numero !== numeroLecture) return;
     toutes = lue.liste; complete = lue.complete; analysesLues = lue.analysesLues; messageLecture = lue.complete ? '' : lue.message;
     testsLus = lue.testsLus === true;
@@ -265,7 +264,7 @@ export function rendreEcran(conteneur, { filtre = null, vues = null } = {}) {
     lecture = 'ok'; peutEtreAncienne = false;
     essais = es.status === 'fulfilled' ? es.value : null;
     // A41 : l'identité de l'espace (réglages de la maison) pour le contrôle « Destinataire » ; les fournisseurs de test pour le contrôle SIRET.
-    pastilles = calculerPastilles(toutes, nb.status === 'fulfilled' ? nb.value : null, complete, analysesLues, ib.status === 'fulfilled' ? ib.value : null, qui.status === 'fulfilled' ? qui.value : null, fx.status === 'fulfilled' ? fx.value : null, essais, hi.status === 'fulfilled' ? hi.value : null);
+    pastilles = calculerPastilles(toutes, nb.status === 'fulfilled' ? nb.value : null, complete, analysesLues, qui.status === 'fulfilled' ? qui.value : null, essais);
     favorisDispo = fa.status === 'fulfilled';
     if (favorisDispo) favoris.charger(fa.value);
     const aExaminer = nombreAExaminer(toutes, complete);
