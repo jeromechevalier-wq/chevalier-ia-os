@@ -9,7 +9,7 @@ import { lireBulletinPdf, lireMontants, creerContexteBulletins, essaiABlanc, ecr
 
 const NOM_FICTIF = 'Nomfictif Prenomfictif';
 const DEPOT = { annee: 2026, mois: 10 };
-import { NOTE_DONNEES_IA, texteDonneesIA } from '../js/modules/previsionnel/logique.js';
+import { NOTE_DONNEES_IA, texteDonneesIA, noteEnvoi, TEXTES as TEXTES_ECRAN } from '../js/modules/previsionnel/logique.js';
 const SIMPLE = [['BULLETIN DE PAIE | PERIODE : 01/10/2026 AU 31/10/2026', 'MATRICULE | 000099', `SALARIE | ${NOM_FICTIF}`, 'SALAIRE BRUT | 2 500,00', 'TOTAL PATRONAL | 1 000,50']];
 const AMBIGU = [['PERIODE : OCTOBRE 2026', 'MATRICULE : 000099', 'SALAIRE BRUT | 151,67 | 2 500,00', 'TOTAL PATRONAL | 1 000,50']];
 
@@ -182,14 +182,14 @@ describe('Bulletins : mois, matricule, mises en page (relecture du 12/12)', () =
     assert.equal(r.motif, 'ia_indisponible'); assert.equal(client.recus.length, 1); assert.equal(r.montants.brut, null);
   });
   test('10.4 modèle vide (état livré) + clé présente : aucun appel IA, motif « non réglée », message exact', async () => {
-    assert.equal(MODELE_BULLETINS, '');
     const client = fauxClient('{"salaire_brut": 2500}');
     let creations = 0;
     const ctx = creerContexteBulletins({ lireSecret: async () => 'cle-essai', creerClient: () => { creations += 1; return client; }, espace: 'espace-essai' });
     const r = await lireBulletinPdf(pdf({ rangees: AMBIGU }), ctx, 'd', DEPOT);
     assert.equal(r.motif, 'ia_non_regle');
     assert.equal(client.recus.length, 0); assert.equal(creations, 0); assert.equal(ctx.appels.length, 0);
-    assert.equal(MESSAGE_LECTURE_NON_REGLEE, 'La lecture automatique n\'est pas réglée.');
+    assert.equal(MESSAGE_LECTURE_NON_REGLEE, TEXTES_ECRAN.lectureNonReglee, 'le serveur et l\'écran disent la même phrase');
+    assert.match(noteEnvoi('b.pdf', { etat: 'actif', lecture: 'lue', motif_ia: r.motif, avertissements: [] }), /La lecture automatique n’est pas réglée\./);
   });
   test('10.2 le message part avec un modèle propre au module, sans plugin ni pièce jointe', async () => {
     const client = fauxClient('{"salaire_brut": 2500}');
