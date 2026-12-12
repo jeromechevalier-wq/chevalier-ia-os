@@ -76,7 +76,6 @@ export const TEXTES = Object.freeze({
   titre: 'Trésorerie',
   copie: 'Copie de secours : jamais faite',
   copieInfo: 'La copie de secours de chaque nuit n’est pas encore en service.',
-  bientot: 'Bientôt disponible',
   aucuneFacture: 'Aucune facture ce mois-ci.',
   rienIci: 'Rien ici.',
   chargement: 'Chargement de la trésorerie…',
