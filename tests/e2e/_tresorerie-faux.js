@@ -167,6 +167,17 @@ export async function poserFauxTresorerie(page, options = {}) {
         if (opts.refusApercu) return rep({ code: opts.refusApercu.code, message: opts.refusApercu.message }, opts.refusApercu.statut);
         return rep(opts.apercuCourriel);
       }
+      if (u.pathname.startsWith('/action/tresorerie_reprise_') && init.method === 'POST') {   // PR 10 : la reprise du classeur (opts.reprise : { reprises, apercu, phrase_confirmation, refus, refusEcriture })
+        const nom = u.pathname.slice('/action/'.length);
+        window.__reprises = [...(window.__reprises ?? []), { nom, corps }];
+        const r = opts.reprise;
+        if (r.refus) return rep({ code: r.refus.code, message: r.refus.message }, r.refus.statut);
+        if (nom === 'tresorerie_reprise_lire') return rep({ ok: true, reprises: window.__repriseFaite ? [...r.reprises, r.nouvelle] : r.reprises });
+        if (nom === 'tresorerie_reprise_apercu') return rep({ ok: true, apercu: r.apercu, phrase_confirmation: r.phrase_confirmation, identifiant: r.identifiant, totaux_fichier: corps.lot.totaux });
+        if (r.refusEcriture) return rep({ code: r.refusEcriture.code, message: r.refusEcriture.message }, r.refusEcriture.statut);
+        if (nom === 'tresorerie_reprise_appliquer') { if (corps.confirmation !== r.phrase_confirmation) return rep({ code: 'confirmation_obligatoire', message: 'Phrase fausse.' }, 400); window.__repriseFaite = true; return rep({ ok: true, reprise: r.apercu }); }
+        if (nom === 'tresorerie_reprise_annuler') return rep({ ok: true, annulation: { lot: corps.lot, retirees: 2, touchees: 1, deja_retirees: 0 } });
+      }
       if (u.pathname === '/action/tresorerie_saisir_solde' && init.method === 'POST') {
         window.__saisies = [...(window.__saisies ?? []), corps];
         if (opts.refusSaisie) return rep({ code: opts.refusSaisie.code, message: opts.refusSaisie.message }, opts.refusSaisie.statut);
@@ -196,7 +207,7 @@ export async function poserFauxTresorerie(page, options = {}) {
     refus: options.refus ?? null, enAttente: options.enAttente === true, retarde: options.retarde ?? [], fenetre: fenetreDe(lignes, aujourdhui), historique: options.historique ?? [], retirees: options.retirees ?? [],
     doublons: options.doublons ?? [], societes: options.societes ?? [], fournisseursLibres: options.fournisseursLibres ?? [], repetitions: options.repetitions ?? [], creees: options.creees ?? 0, aujourdhui,
     societesCourtes: (options.societes ?? []).map((x) => ({ id: x.id, nom: x.nom, sens: x.sens })), refusEcriture: options.refusEcriture ?? null, prevision: options.prevision ?? null, previsionApres: options.previsionApres ?? null, refusPrevision: options.refusPrevision ?? null, previsionEnAttente: options.previsionEnAttente === true, refusSaisie: options.refusSaisie ?? null, refusLecture: options.refusLecture ?? null, avertissements: options.avertissements ?? [],
-    courriel: options.courriel ?? { destinataires: 0, copie: 0, refusees: 0, jour: 1, heure: 7, envoi_branche: false }, refusCourriel: options.refusCourriel ?? null, refusApercu: options.refusApercu ?? null, apercuCourriel,
+    courriel: options.courriel ?? { destinataires: 0, copie: 0, refusees: 0, jour: 1, heure: 7, envoi_branche: false }, refusCourriel: options.refusCourriel ?? null, refusApercu: options.refusApercu ?? null, apercuCourriel, reprise: options.reprise ?? { reprises: [], apercu: null, phrase_confirmation: '', identifiant: '', refus: null, refusEcriture: null, nouvelle: null },
   } });
   return reponses;
 }

@@ -7,6 +7,7 @@ import { ACTIONS_ECRITURE_PR5 as W5, ACTIONS_LECTURE_PR5 as R5 } from './logique
 import { ACTION_LIRE_PREVISION, ACTION_SAISIR_SOLDE } from './logique-prevision.js';
 import { ACTION_EXPORTER_EXCEL, ACTION_LIRE_COPIE } from './logique-excel.js';
 import { ACTION_LIRE_COURRIEL, ACTION_APERCU_COURRIEL } from './logique-courriel.js';
+import { ACTION_REPRISE_APERCU, ACTION_REPRISE_LIRE, ACTION_REPRISE_APPLIQUER, ACTION_REPRISE_ANNULER } from './logique-reprise.js';
 
 const valeur = (x) => (typeof x === 'function' ? x() : x);
 
@@ -49,6 +50,11 @@ export function creerDonnees({ client }) {
     // PR 9 : l'e-mail du lundi (état des réglages, aperçu du contenu : lectures seules)
     lireCourriel: () => appeler(ACTION_LIRE_COURRIEL),
     apercuCourriel: () => appeler(ACTION_APERCU_COURRIEL),
+    // PR 10 : la reprise du classeur (le lot est le fichier de reprise ; la phrase est celle que le serveur a demandée de recopier)
+    apercuReprise: (lot) => appeler(ACTION_REPRISE_APERCU, { lot }),
+    lireReprises: () => appeler(ACTION_REPRISE_LIRE),
+    appliquerReprise: (lot, confirmation) => appeler(ACTION_REPRISE_APPLIQUER, { lot, confirmation }),
+    annulerReprise: (lot, raison, confirmation) => appeler(ACTION_REPRISE_ANNULER, { lot, raison, confirmation }),
     // PR 5 : l'écran « Sociétés » et les dépenses qui reviennent
     lireSocietes: () => appeler(R5.societes),
     lireRepetitions: () => appeler(R5.repetitions),

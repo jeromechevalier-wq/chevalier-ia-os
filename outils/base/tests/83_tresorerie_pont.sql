@@ -498,7 +498,9 @@ begin
     format('select public.tresorerie_fusionner_societes(%L, %L)', s, gen_random_uuid()),
     format('select public.tresorerie_modifier_repetition(%L, %L::jsonb)', gen_random_uuid(), '{"montant": 5}'),
     format('select public.tresorerie_generer_maintenant(%L)', gen_random_uuid()),
-    format('select public.tresorerie_creer_repetition_depuis_ligne(%L, %L)', l, 'mois')];
+    format('select public.tresorerie_creer_repetition_depuis_ligne(%L, %L)', l, 'mois'),
+    format('select public.tresorerie_reprise_appliquer(%L::jsonb, true)', '{}'),
+    format('select public.tresorerie_reprise_annuler(%L, %L)', 'abababababab', 'essai')];
 end $$;
 grant execute on function pg_temp.appels() to public;
 -- pont(): une requête par fonction du PONT.
