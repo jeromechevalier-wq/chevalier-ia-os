@@ -61,7 +61,7 @@ begin
     and public.est_par_ou_valide('migration') and public.est_par_ou_valide('base'), true, '1.5 : les voies d''avant restent acceptées');
   perform pg_temp.egal(public.est_par_ou_valide('n8n:'), false, '1.5 : « n8n: » vide toujours refusé');
   perform pg_temp.egal('robot:courrier' = any (public.acteurs_sans_personne()), true, '1.1 : robot:courrier est un acteur sans personne');
-  perform pg_temp.egal(public.acteurs_sans_personne(), array['n8n', 'migration', 'base', 'robot:courrier', 'robot:lecture', 'robot:routine'], '1.1 : la liste des acteurs sans personne (058 y ajoute robot:lecture, 083 robot:routine)');
+  perform pg_temp.egal(public.acteurs_sans_personne(), array['n8n', 'migration', 'base', 'robot:courrier', 'robot:lecture', 'robot:routine', 'robot:copie'], '1.1 : la liste des acteurs sans personne (058 y ajoute robot:lecture, 083 robot:routine, 085 robot:copie)');
   perform pg_temp.egal(public.est_qui_valide('robot:courrier'), true, '1.1 : robot:courrier est un « qui » valide');
   perform pg_temp.egal(public.est_personne_valide('robot:courrier'), false, '1.1 : le robot n''est jamais une personne (il ne décide pas)');
   perform pg_temp.egal(public.est_qui_valide('robot:autre'), false, '1.1 : aucun autre robot (robot:lecture : 058, test 60 ; robot:routine : 083, test 83)');

@@ -1,6 +1,7 @@
 // Gabarit « document → étiquettes » (PR G, spec Courrier V1, 03/12/2026) : la logique pure (document-etiquettes-logique.js) et les verrous statiques.
 // Un test par critère du brief : son nom commence par le numéro (G.n). Le rendu dans un vrai navigateur, avec un faux lecteur et une capture par critère,
 // est dans tests/e2e/document-etiquettes.spec.js. Exemples inventés (Facture, BL, Sans suite ; « d'après la règle n° 3 »).
+import { PRENOMS_COMMUNS as PRENOMS } from './_prenoms-communs.js';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync, readdirSync, statSync } from 'node:fs';
@@ -192,7 +193,6 @@ test('G.12 branché seulement sur Courrier (PR 8) : aucun autre fichier n’impo
 test('G.13 aucun prénom, aucun vouvoiement dans les textes fixes ; aucune règle pour petit écran (pas de version téléphone)', () => {
   const textes = Object.values(TEXTES).join(' \n ');
   assert.doesNotMatch(textes, /\b(vous|votre|vos|Écrivez|Choisissez|Réessayez|Cliquez)\b/i);
-  const PRENOMS = ['Jérôme', 'Jerome', 'Charles', 'Ingrid', 'Bruno', 'Marie', 'Jean', 'Pierre', 'Sophie', 'Nathalie', 'Isabelle', 'Sandrine', 'Lucie', 'Paul', 'Julie', 'Nicolas', 'Thomas'];
   for (const f of FICHIERS_GABARIT) {
     const t = lire(f);
     for (const p of PRENOMS) assert.ok(!new RegExp(`\\b${p}\\b`).test(t), `${f} contient le prénom ${p}`);

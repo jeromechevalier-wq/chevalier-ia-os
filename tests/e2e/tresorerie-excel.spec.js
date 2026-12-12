@@ -2,6 +2,7 @@
 // thème clair ET sombre. Ordinateur seulement (1280 px, pas de version téléphone). Aucun réseau réel : la porte est le faux réseau de _tresorerie-faux.js, dont le fichier Excel est fabriqué
 // par le VRAI fabricant du serveur ; le fichier téléchargé est rouvert ici avec le lecteur de classeur du serveur. Aucun dessin n'existe pour ces boutons (écarts : aucun dessin à comparer).
 // Captures dans tests/e2e/captures/tresorerie-excel/ (jamais commitées). « Aujourd'hui » = 15/12/2026. Données inventées.
+import { PRENOMS } from '../_prenoms-communs.js';
 import { fileURLToPath } from 'node:url';
 import { readFile } from 'node:fs/promises';
 import { test, expect, connecter, JEROME, PROJET, FIRESTORE, ECRAN_PARCOURS, attendreCalme, ouvrirSectionReglages } from './outils.js';
@@ -16,7 +17,6 @@ const capturer = (page, nom) => page.screenshot({ path: `${DOSSIER}${nom}.png`, 
 const HOTE = new URL(FIRESTORE).host;
 const ATTENDUES = { annotation: { type: 'erreurs-reseau-attendues', description: 'le faux serveur répond une erreur' } };
 const tout = (page) => page.locator('[data-module="tresorerie"]');
-const PRENOMS = /\b(Jérôme|Jerome|Gilles|Jana|Yana|Ingrid|Sandrine|Charles|Marie|Pierre|Paul|Jean|Sophie|Julien|Nicolas|Thomas|Laurent|Céline|Isabelle)\b/i;
 const SAISIE = { montant: 10000000, date: '2026-12-08', saisi_jour: '2026-12-08' };
 const espaces = (t) => String(t).replace(/[  ]/g, ' ').replace(/\s+/g, ' ').trim();
 

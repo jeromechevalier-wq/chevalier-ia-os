@@ -44,7 +44,7 @@ export function rendreTableau(conteneur, { donnees, verifier = verifierAcces }) 
   // Barre du titre (dessin 1) : le titre, la copie de secours, puis à droite les boutons : « Excel » (PR 7, le fichier fabriqué par le serveur) et « Imprimer » (la feuille de style d'impression).
   const entete = h('header', { class: 'page-tete tresorerie-tete' },
     h('h1', { class: 'tresorerie-titre' }, TEXTES.titre),
-    h('p', { class: 'tresorerie-copie', dataset: { role: 'copie' } }, texteCopie(null), ' ', iconeInfo(TEXTES.copieInfo, TEXTES.copie)),
+    h('p', { class: 'tresorerie-copie', dataset: { role: 'copie' } }, `Copie de secours : ${TEXTES_EXCEL.copieLecture}`),
     h('div', { class: 'tresorerie-outils', dataset: { role: 'outils' } },
       h('a', { class: 'bouton bouton-petit bouton-secondaire', href: lien(ROUTE_SOCIETES), dataset: { role: 'lien-societes' } }, icone('building-2', { taille: 16 }), 'Sociétés'),
       h('a', { class: 'bouton bouton-petit bouton-secondaire', href: lien(ROUTE_REPETITIONS), dataset: { role: 'lien-repetitions' } }, icone('refresh-cw', { taille: 16 }), 'Dépenses qui reviennent'),
@@ -215,8 +215,19 @@ export function rendreTableau(conteneur, { donnees, verifier = verifierAcces }) 
     return h('p', { class: 'tresorerie-titre-impression', dataset: { role: 'titre-impression' } }, titreImpression(quoi, { ...jour, filtres }));
   }
 
+  // Le titre dit la VRAIE date de la dernière copie de nuit (lue avec le tableau, même transaction que la section « Sauvegarde ») ; « – ⓘ » si elle n'a pas pu être lue ; « jamais faite » seulement si aucune copie n'a été tentée.
+  function dessinerCopie() {
+    const c = reponse?.copie;
+    const p = entete.querySelector('[data-role="copie"]');
+    if (!p) return;
+    if (c === null || c === undefined) { p.replaceChildren('Copie de secours : ', valeurManquante(TEXTES_EXCEL.copieIllisible, 'Copie de secours')); return; }
+    if (c.derniere) { p.replaceChildren(texteCopie(c.derniere.jour)); return; }
+    if (c.nb_copies > 0) { p.replaceChildren(TEXTES_EXCEL.copieAucuneReussie, ' ', iconeInfo(TEXTES_EXCEL.copieAucuneReussieInfo, TEXTES_EXCEL.copieAucuneReussie)); return; }
+    p.replaceChildren(texteCopie(null), ' ', iconeInfo(TEXTES.copieInfo, TEXTES.copie));
+  }
   function dessiner() {
     if (!vivant || !reponse) return;
+    dessinerCopie();
     if (surPrevision()) { remplir(corps, titrePourImpression(), prevision.element, dessinerOnglets()); centrerOnglet(); return; }   // l'onglet PRÉVISION remplace le tableau, ses boutons et ses totaux
     const lignes = lignesVisibles();
     remplir(corps, titrePourImpression(), dessinerBandeau(), dessinerFiltres(), dessinerPastilleMoyen(), ...dessinerTableau(lignes), dessinerPied(), dessinerLienRetirees(), dessinerOnglets());
