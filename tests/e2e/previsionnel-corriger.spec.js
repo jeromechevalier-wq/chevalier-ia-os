@@ -134,12 +134,13 @@ test('7.3 liste : sans correction, la phrase « Aucune correction pour ce mois. 
   await expect(bloc).toContainText('Aucune correction pour ce mois.');
 });
 
-test('7.4 historique de case : le clic sur le chiffre ouvre l\'historique, « Remettre la valeur lue » remet la balance', async ({ page }) => {
+test('7.4 historique de case : le lien « Historique de cette case » (fenêtre du crayon) ouvre l\'historique, « Remettre la valeur lue » remet la balance', async ({ page }) => {
   await ouvrir(page);
   const cellule = caseDe(page, 'Produit 1');
   const lu = sansEspaces(await cellule.innerText());
   await corriger(page, 'Produit 1', '1 500');
-  await cellule.locator('[data-action="historique"]').click();
+  await cellule.locator('[data-action="corriger"]').click();   // PR 8 : le clic sur le chiffre ouvre le document ; l'historique est dans la fenêtre du crayon
+  await cellule.locator('[data-action="ouvrir-historique"]').click();
   const hist = cellule.locator('[data-role="historique-popover"]');
   await expect(hist).toBeVisible();
   await expect(hist.locator('table[data-role="historique-case"] tbody tr')).toHaveCount(1);

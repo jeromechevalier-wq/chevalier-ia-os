@@ -9,6 +9,9 @@ import { boutonCrayon } from '../achatscommun/crayon.js';
 import { lireEtat, poserEtat } from './etat.js';
 import { dessinerAcces, zoneChargement, zoneErreur } from './acces.js';
 import { ouvrirDepot } from './depot.js';
+import { ouvrirDocuments } from './documents.js';
+import { ouvrirAjoutDocuments } from './ajout-documents.js';
+import { creerPanneau } from './panneau-document.js';
 import { remplirSaisie, remplirHistorique } from './case-saisie.js';
 import { cadreCorrections } from './corrections-liste.js';
 import { enregistrerOctets, TYPE_XLSX } from './telecharger.js';
@@ -16,6 +19,7 @@ import { octetsDeBase64 } from './export-logique.js';
 import {
   TEXTES, adresse, compterASaisir, construireRangees, estASaisir, largeursEnPourcent, messageAncienFichier, messageErreur, messageGeste, phraseCasesNonEcrites, montantCase, nomMois, phraseCaseRetouchee, styleDeCase, texteDonneesIA, titreMois, titreRecapitulatif, montantEuros,
   avertissementsValidation, dateServeur, jourMois, lireMontantSaisi, montantSaisie, nomCase, phraseChangement, titreMoisValide,
+  CLE_PART, PART_TABLEAU_MAX, PART_TABLEAU_MIN, PAS_CLAVIER, bornerPartTableau, documentsNavigables, genreDe, lignesEclairees, lirePartMemorisee, partDepuisPosition, phraseCalcul, phraseRedepot, questionsRedepot, titrePanneau
 } from './logique.js';
 
 /** Pose des propriétés CSS (venues du fichier) sur un élément. */
@@ -39,6 +43,8 @@ export function rendreTableau(conteneur, { donnees, verifier = verifierAcces }) 
   let edition = null;      // PR 7 : la case en cours de saisie { ligneId, mois, texte, initial, erreur, occupe }
   let historique = null;   // PR 7 : l'historique ouvert { ligneId, mois, etat, changements }
   let correctionsOuvertes = false;
+  let panneau = null;      // PR 8 : le panneau à droite { ctl, genre: 'case' | 'document', ligneId, mois, docId, origine, jeton }
+  let part = (() => { try { return lirePartMemorisee(globalThis.localStorage?.getItem(CLE_PART)); } catch { return lirePartMemorisee(null); } })();
 
   // ————— Le haut : titre (le mois, qui change), ligne d'état, boutons —————
   function titre() {
@@ -72,7 +78,7 @@ export function rendreTableau(conteneur, { donnees, verifier = verifierAcces }) 
   function boutons() {
     if (!reponse || reponse.aucun_fichier) return null;
     return h('div', { class: 'previsionnel-boutons', dataset: { role: 'boutons' } },
-      h('button', { type: 'button', class: 'bouton bouton-petit bouton-secondaire', dataset: { action: 'deposer' }, onclick: deposer }, icone('upload', { taille: 16 }), TEXTES.deposerFichier),
+      h('button', { type: 'button', class: 'bouton bouton-petit bouton-secondaire', dataset: { action: 'documents' }, onclick: ouvrirFenetreDocuments }, icone('plus', { taille: 16 }), TEXTES.documents),
       h('button', { type: 'button', class: 'bouton bouton-petit bouton-secondaire', dataset: { action: 'telecharger' }, title: 'Télécharger le fichier rempli', 'aria-label': `Télécharger ${reponse.fichier.nom}`, onclick: telecharger },
         icone('download', { taille: 16 }), reponse.fichier.nom),
       reponse.mois_etat?.etat === 'valide'
@@ -112,10 +118,11 @@ export function rendreTableau(conteneur, { donnees, verifier = verifierAcces }) 
       remplirHistorique(td, { annee: reponse.annee, libelle: l.libelle, mois: m, c, etat: historique.etat, changements: historique.changements, remettre: () => revenir(l, c), fermer: fermerHistorique });
     }
     if (c && Number.isInteger(c.valeur)) {
-      // Une case qui a des changements ouvre son historique d'un clic sur le chiffre (le chiffre n'a aucune marque : la case corrigée est comme les autres).
-      const chiffre = peut && c.nb_changements > 0
-        ? h('button', { type: 'button', class: 'previsionnel-chiffre', title: TEXTES.historiqueCase, 'aria-label': `${TEXTES.historiqueCase} : ${nomCase(l.libelle, m)}`, dataset: { action: 'historique' }, onclick: () => (historique?.ligneId === l.ligne_id && historique.mois === m ? fermerHistorique() : ouvrirHistorique(l, m, c)) }, montantCase(c.valeur))
+      // PR 8 : un clic sur le chiffre ouvre le document d'où il vient, à droite (l'historique de la case reste dans la fenêtre du crayon).
+      const chiffre = peut
+        ? h('button', { type: 'button', class: 'previsionnel-chiffre', title: TEXTES.voirOrigine, 'aria-label': `${TEXTES.voirOrigine} : ${nomCase(l.libelle, m)}`, dataset: { action: 'ouvrir-origine' }, onclick: () => ouvrirPanneauCase(l, m) }, montantCase(c.valeur))
         : montantCase(c.valeur);
+      if (peut && panneau?.genre === 'case' && panneau.ligneId === l.ligne_id && panneau.mois === m) td.classList.add('previsionnel-case-eclairee');
       td.prepend(...avecCrayon(chiffre));
       return td;
     }
@@ -135,7 +142,9 @@ export function rendreTableau(conteneur, { donnees, verifier = verifierAcces }) 
     const { rep, colLib, colCompte, colsMois } = ctx;
     const tr = h('tr', { class: `previsionnel-ligne${l.calculee ? ' previsionnel-calculee' : ''}`, dataset: { ligne: String(l.ligne), ...(enGroupe ? { groupe: 'ouvert' } : {}) } });
     const aSaisir = !l.calculee && estASaisir(l.case);
-    const lib = h('td', { class: 'previsionnel-libelle' }, aSaisir ? [icone('triangle-alert', { taille: 13 }), ' '] : null, l.libelle || '');
+    const eclairee = eclairees().has(l.ligne);
+    if (eclairee) tr.classList.add('previsionnel-eclairee');
+    const lib = h('td', { class: 'previsionnel-libelle' }, eclairee ? h('span', { class: 'previsionnel-triangle', 'aria-hidden': 'true' }, '▶ ') : null, aSaisir ? [icone('triangle-alert', { taille: 13 }), ' '] : null, l.libelle || '');
     habiller(lib, styleDeCase(rep.styles[adresse(colLib, l.ligne)]));
     const cpt = h('td', { class: 'previsionnel-compte' }, l.compte || '');
     habiller(cpt, styleDeCase(rep.styles[adresse(colCompte, l.ligne)]));
@@ -207,15 +216,180 @@ export function rendreTableau(conteneur, { donnees, verifier = verifierAcces }) 
     remplir(entete, h('div', {}, titre(), pasDeFichier ? null : ligneEtat(), boutons()));
     if (pasDeFichier) { remplir(corps, dessinerVide()); return; }
     dessinerRecap();
-    remplir(corps, cadre, dessinerTableau(), cadreCorrections(reponse, { ouvert: correctionsOuvertes, surBascule: (o) => { correctionsOuvertes = o; } }));
+    const tableau = dessinerTableau();
+    remplir(corps, cadre, cadreQuestions(), panneau ? duo(tableau) : tableau, cadreCorrections(reponse, { ouvert: correctionsOuvertes, surBascule: (o) => { correctionsOuvertes = o; } }));
     if (edition && !edition.occupe) queueMicrotask(() => corps.querySelector('input[data-saisie="montant"]')?.focus({ preventScroll: true }));
   }
 
   // ————— Les gestes —————
   function choisirMois(m) {
-    edition = null; historique = null;
+    edition = null; historique = null; fermerPanneau(false);
     poserEtat({ mois: m });
     lire();
+  }
+
+  // ————— Les documents du mois et le panneau à droite (PR 8) —————
+  /** Les numéros de ligne éclairés dans le tableau : la ligne cliquée, ou celles que le document ouvert remplit. */
+  function eclairees() {
+    if (!panneau) return new Set();
+    if (panneau.genre === 'case') { const l = reponse?.lignes.find((x) => x.ligne_id === panneau.ligneId); return new Set(l ? [l.ligne] : []); }
+    return new Set(reponse ? lignesEclairees(reponse, panneau.docId) : []);
+  }
+  const documentCourant = () => (panneau?.genre === 'case' ? panneau.origine?.document ?? null : ((reponse?.documents ?? []).find((d) => d.id === panneau?.docId && d.etat !== 'retire') ?? null));   // tout document non retiré, navigable ou non
+
+  /** Ce que le panneau montre, d'après l'état de l'écran. */
+  function vueDuPanneau() {
+    const doc = documentCourant();
+    const liste = documentsNavigables(reponse ?? {});
+    const idx = doc ? liste.findIndex((d) => d.id === doc.id) : -1;
+    const position = idx >= 0 ? { n: idx + 1, total: liste.length } : null;
+    if (panneau.genre === 'case') {
+      const l = reponse.lignes.find((x) => x.ligne_id === panneau.ligneId);
+      const o = panneau.origine;
+      const dMois = reponse.mois;
+      const titre = !doc ? `${l?.libelle || 'Ligne'} · ${nomMois(panneau.mois)}`
+        : doc.genre === 'balance' ? titrePanneau({ genre: 'balance', mois: dMois }, { mois: dMois, compte: l?.compte })
+          : `${genreDe(doc).nom} · ${l?.libelle || doc.nom} · ${nomMois(panneau.mois)} ${reponse.annee}`;
+      return { titre, phrase: o ? phraseCalcul(o, dMois) : '', document: doc ? { ...doc, mois: dMois } : null, position, origine: o, mois: dMois };
+    }
+    return { titre: doc ? titrePanneau(doc, { mois: reponse.mois }) : TEXTES.panneauNavigation, phrase: '', document: doc, position, origine: null, mois: reponse.mois };
+  }
+  function rafraichirPanneau() {
+    if (!panneau || !reponse || reponse.aucun_fichier) return;
+    panneau.ctl.afficher(vueDuPanneau());
+  }
+  function assurerPanneau(genre, champs) {
+    if (!panneau) {
+      const ctl = creerPanneau({ donnees, surFermer: () => fermerPanneau(true), surPrecedent: () => naviguerDocument(-1), surSuivant: () => naviguerDocument(1) });
+      panneau = { ctl, genre, ligneId: null, mois: null, docId: null, origine: null, jeton: 0 };
+    }
+    Object.assign(panneau, { genre }, champs);
+    return panneau;
+  }
+  async function ouvrirPanneauCase(l, m) {
+    edition = null; historique = null;
+    const p = assurerPanneau('case', { ligneId: l.ligne_id, mois: m, docId: null, origine: null });
+    const jeton = ++p.jeton;
+    dessiner(); rafraichirPanneau();
+    let o;
+    try { o = await donnees.lireOrigineCase({ ligneId: l.ligne_id, mois: m }); } catch (e) {
+      if (!vivant || panneau !== p || p.jeton !== jeton) return;
+      toast(messageGeste(e), { type: 'erreur' });
+      return;
+    }
+    if (!vivant || panneau !== p || p.jeton !== jeton) return;
+    p.origine = o;
+    rafraichirPanneau(); dessiner();
+  }
+  function ouvrirPanneauDocument(docId) {
+    edition = null; historique = null;
+    const p = assurerPanneau('document', { ligneId: null, mois: null, docId, origine: null });
+    p.jeton += 1;
+    dessiner(); rafraichirPanneau();
+  }
+  function naviguerDocument(sens) {
+    const doc = documentCourant();
+    const liste = documentsNavigables(reponse ?? {});
+    const suivant = liste[liste.findIndex((d) => d.id === doc?.id) + sens];
+    if (suivant) ouvrirPanneauDocument(suivant.id);
+  }
+  function fermerPanneau(redessiner = true) {
+    if (!panneau) return;
+    panneau.ctl.arreter();
+    panneau = null;
+    if (redessiner) dessiner();
+  }
+  /** Après chaque lecture : un document retiré ne reste pas affiché ; une case ouverte relit son origine (ses chiffres ont pu changer). */
+  function suivrePanneau() {
+    if (!panneau) return;
+    if (panneau.genre === 'document' && !documentCourant()) { fermerPanneau(false); return; }
+    if (panneau.genre === 'case') {
+      const l = reponse.lignes.find((x) => x.ligne_id === panneau.ligneId);
+      if (!l) { fermerPanneau(false); return; }
+      const p = panneau;
+      const jeton = ++p.jeton;
+      donnees.lireOrigineCase({ ligneId: p.ligneId, mois: p.mois }).then((o) => { if (vivant && panneau === p && p.jeton === jeton) { p.origine = o; rafraichirPanneau(); } }, () => {});
+    }
+  }
+
+  /** Le tableau et le panneau côte à côte, séparés par une poignée qu'on glisse (ou qu'on bouge aux flèches). */
+  function duo(tableau) {
+    const racine = h('div', { class: 'previsionnel-duo', style: { '--part-tableau': `${part}%` }, dataset: { role: 'duo' } });
+    const poignee = h('div', { class: 'previsionnel-separateur', role: 'separator', tabindex: '0', 'aria-orientation': 'vertical', 'aria-label': TEXTES.separateur, 'aria-valuemin': String(PART_TABLEAU_MIN), 'aria-valuemax': String(PART_TABLEAU_MAX), 'aria-valuenow': String(Math.round(part)), dataset: { role: 'separateur' } });
+    const poser = (v, memoriser) => {
+      part = bornerPartTableau(v, racine.getBoundingClientRect().width);
+      racine.style.setProperty('--part-tableau', `${part}%`);
+      poignee.setAttribute('aria-valuenow', String(Math.round(part)));
+      if (memoriser) { try { globalThis.localStorage?.setItem(CLE_PART, String(part)); } catch { /* mémoire du navigateur indisponible : la largeur reste pour cette séance */ } }
+    };
+    poignee.addEventListener('pointerdown', (e) => {
+      e.preventDefault();
+      poignee.setPointerCapture?.(e.pointerId);
+      const bouge = (ev) => { const r = racine.getBoundingClientRect(); poser(partDepuisPosition(ev.clientX, r.left, r.width), false); };
+      const fin = () => { poignee.removeEventListener('pointermove', bouge); poignee.removeEventListener('pointerup', fin); poignee.removeEventListener('pointercancel', fin); poser(part, true); };
+      poignee.addEventListener('pointermove', bouge); poignee.addEventListener('pointerup', fin); poignee.addEventListener('pointercancel', fin);
+    });
+    poignee.addEventListener('keydown', (e) => {
+      const pas = e.key === 'ArrowLeft' ? -PAS_CLAVIER : e.key === 'ArrowRight' ? PAS_CLAVIER : 0;
+      if (!pas) return;
+      e.preventDefault();   // la poignée prend la touche : le navigateur de pages ne la reçoit pas
+      poser(part + pas, true);
+    });
+    racine.append(h('div', { class: 'previsionnel-duo-tableau' }, tableau), poignee, panneau.ctl.element);
+    return racine;
+  }
+
+  // La fenêtre « Documents du mois » : sur un mois validé, ajouter ou retirer demande d'abord « Rouvrir le mois ».
+  async function ouvrirFenetreDocuments() {
+    if (!reponse || reponse.aucun_fichier) return;
+    const assurerOuvert = async () => {
+      if (reponse.mois_etat?.etat !== 'valide') return true;
+      if (!(await confirmer(`${titreMois(reponse.annee, reponse.mois)} est déjà validé`, TEXTES.rouvrirPourDocuments, { libelleOk: TEXTES.rouvrirLeMois }))) return false;
+      try { await donnees.rouvrirMois({ annee: reponse.annee, mois: reponse.mois }); } catch (e) { toast(messageGeste(e), { type: 'erreur' }); return false; }
+      await lire(true);
+      return true;
+    };
+    await ouvrirDocuments({
+      rep: reponse,
+      relire: async () => { await lire(true); return reponse; },
+      donnees,
+      assurerOuvert,
+      ouvrirDocument: (d) => ouvrirPanneauDocument(d.id),
+      ajouter: async () => {
+        const r = await ouvrirAjoutDocuments({ rep: reponse, donnees });
+        for (const n of r.notes ?? []) toast(n);
+        if (r.ancien) await questionAncienFichier(r.ancien);
+        return r.envoyes || !!r.ancien;
+      },
+    });
+    await lire(true);
+  }
+
+  /** Les questions « un nouveau document donne un autre chiffre » : garder la correction à la main, ou prendre le nouveau chiffre. Sans réponse, la correction reste. */
+  function cadreQuestions() {
+    const qs = questionsRedepot(reponse);
+    if (!qs.length) return null;
+    return h('section', { class: 'cadre-suspects carte-section previsionnel-questions', dataset: { role: 'questions-redepot' } },
+      h('p', { class: 'previsionnel-document-alerte' }, icone('triangle-alert', { taille: 14 }), ` ${TEXTES.titreQuestionsRedepot}`),
+      ...qs.map((q) => h('div', { class: 'previsionnel-recap-ligne', dataset: { question: q.id } },
+        h('span', { class: 'previsionnel-recap-texte' }, `${q.libelle} · ${nomMois(reponse.mois)} : ${phraseRedepot(q)}`),
+        h('span', { class: 'previsionnel-recap-reponses' },
+          h('button', { type: 'button', class: 'bouton bouton-petit bouton-secondaire', disabled: occupe, dataset: { action: 'garder-correction', question: q.id }, onclick: () => repondreRedepot(q, 'garder') }, TEXTES.garderCorrection),
+          h('button', { type: 'button', class: 'bouton bouton-petit bouton-secondaire', disabled: occupe, dataset: { action: 'prendre-nouveau', question: q.id }, onclick: () => repondreRedepot(q, 'nouveau_chiffre') }, TEXTES.prendreNouveau)))));
+  }
+  async function repondreRedepot(q, choix, confirme = false) {
+    if (occupe) return;
+    occupe = true; dessiner();
+    let r;
+    try { r = await donnees.repondreQuestion({ questionId: q.id, reponse: { choix }, confirme }); } catch (e) { occupe = false; if (vivant) { toast(messageGeste(e), { type: 'erreur' }); dessiner(); } return; }
+    occupe = false;
+    if (!vivant) return;
+    if (r?.confirmation_requise) {
+      dessiner();
+      if (await confirmer(titreMoisValide(reponse.annee, reponse.mois), phraseChangement(q.libelle, q.correction, q.nouveau), { libelleOk: TEXTES.modifierQuandMeme })) return repondreRedepot(q, choix, true);
+      return;
+    }
+    await lire(true);
   }
 
   // ————— Corriger une case au crayon (PR 7) : le geste des Factures. Tout est écrit par les actions de la porte ; l'écran ne calcule rien. —————
@@ -338,13 +512,18 @@ export function rendreTableau(conteneur, { donnees, verifier = verifierAcces }) 
     }, (e) => toast(messageGeste(e), { type: 'erreur' }));
   }
 
+  /** « Ce fichier semble ancien » : Annuler (rien n'est déposé) ou Continuer quand même (redépôt avec `confirmer_ancien`). */
+  async function questionAncienFichier(ancien) {
+    const ok = await confirmer(TEXTES.fichierAncien, messageAncienFichier(ancien.mois, reponse?.fichier?.nom), { libelleOk: TEXTES.continuer });
+    if (!ok || !vivant) return;
+    try { await donnees.deposerFichier({ nom: ancien.nom, contenu: ancien.contenu, confirmerAncien: true }); } catch (e) { toast(messageGeste(e), { type: 'erreur' }); }
+  }
+
   async function deposer() {
     const fait = await ouvrirDepot({ donnees });
     if (!fait || !vivant) return;
     if (fait.ancien) {
-      const ok = await confirmer(TEXTES.fichierAncien, messageAncienFichier(fait.ancien.mois, reponse?.fichier?.nom), { libelleOk: TEXTES.continuer });
-      if (!ok) return;
-      try { await donnees.deposerFichier({ nom: fait.nom, contenu: fait.contenu, confirmerAncien: true }); } catch (e) { toast(messageGeste(e), { type: 'erreur' }); return; }
+      await questionAncienFichier({ nom: fait.nom, contenu: fait.contenu, mois: fait.ancien.mois });
     } else if (fait.resultat?.deja_depose) toast(TEXTES.dejaDepose);
     await lire(true);
   }
@@ -388,7 +567,9 @@ export function rendreTableau(conteneur, { donnees, verifier = verifierAcces }) 
     }
     reponse = rep;
     if (rep.mois) poserEtat({ mois: rep.mois });
+    suivrePanneau();
     dessiner();
+    rafraichirPanneau();
   }
 
   async function demarrer(forcer = false) {
@@ -403,5 +584,5 @@ export function rendreTableau(conteneur, { donnees, verifier = verifierAcces }) 
   }
 
   demarrer(false);
-  return () => { vivant = false; };
+  return () => { vivant = false; panneau?.ctl.arreter(); panneau = null; };
 }

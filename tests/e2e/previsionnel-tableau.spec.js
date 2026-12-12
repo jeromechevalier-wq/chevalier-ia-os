@@ -171,10 +171,14 @@ test('6.9 ancien fichier : « Ce fichier semble ancien » (Annuler / Continuer q
   await faux.appeler('previsionnel_valider_mois', { annee: 2026, mois: 1 });
   await page.reload();
   await expect(tout(page).locator('table[data-role="feuille"]')).toBeVisible();
-  await tout(page).locator('[data-action="deposer"]').click();
-  await page.locator('[data-champ="fichier-previsionnel"]').setInputFiles({ name: 'ancien.xlsx', mimeType: 'application/octet-stream', buffer: Buffer.from(ecrireMontants(F.octets, 1, lignes, { ecraser: true }).octets) });
-  await page.getByRole('button', { name: 'Envoyer' }).click();
-  const alerte = page.getByRole('dialog');
+  // PR 8 : le fichier du prévisionnel se dépose par « + Documents » > « Ajouter des documents » (rôle « Fichier du prévisionnel »).
+  await tout(page).locator('[data-action="documents"]').click();
+  await page.locator('.dialogue [data-action="ajouter-documents"]').click();
+  const ajout = page.locator('.dialogue').last();
+  await ajout.locator('[data-champ="documents-previsionnel"]').setInputFiles({ name: 'ancien.xlsx', mimeType: 'application/octet-stream', buffer: Buffer.from(ecrireMontants(F.octets, 1, lignes, { ecraser: true }).octets) });
+  await ajout.locator('[data-champ="role-document"]').selectOption('fichier');
+  await ajout.getByRole('button', { name: 'Envoyer' }).click();
+  const alerte = page.getByRole('dialog').filter({ hasText: 'Ce fichier semble ancien' });
   await expect(alerte).toContainText('Ce fichier semble ancien');
   await expect(alerte).toContainText('Le mois de janvier, déjà validé, n’y est pas. Ajoute plutôt la dernière version de previsionnel.xlsx.');
   await expect(alerte.getByRole('button', { name: 'Annuler' })).toBeVisible();
@@ -185,9 +189,11 @@ test('6.9 ancien fichier : « Ce fichier semble ancien » (Annuler / Continuer q
 });
 test('6.9 dépôt : un fichier qui n\'est pas Excel est refusé dans la fenêtre, qui reste ouverte (clair et sombre)', async ({ page }) => {
   await ouvrir(page);
-  await tout(page).locator('[data-action="deposer"]').click();
-  await page.locator('[data-champ="fichier-previsionnel"]').setInputFiles({ name: 'note.txt', mimeType: 'text/plain', buffer: Buffer.from('bonjour') });
+  await tout(page).locator('[data-action="documents"]').click();
+  await page.locator('.dialogue [data-action="ajouter-documents"]').click();
+  await page.locator('.dialogue').last().locator('[data-champ="documents-previsionnel"]').setInputFiles({ name: 'note.txt', mimeType: 'text/plain', buffer: Buffer.from('bonjour') });
   await expect(page.locator('[data-erreur="fichier"]')).toContainText('.xlsx');
+  await expect(page.locator('.dialogue').last().getByRole('button', { name: 'Envoyer' })).toBeDisabled();
   await capturer(page, '6.9-depot-refuse');
 });
 
