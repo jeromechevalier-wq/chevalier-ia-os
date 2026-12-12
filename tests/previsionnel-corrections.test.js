@@ -53,12 +53,23 @@ describe('Prévisionnel PR 1 : corrections après relecture', () => {
     const inf = evaluer(analyser('1E300*1E300'), ctx);
     assert.ok(inf instanceof ErreurValeur && inf.code === '#NUM!');
     // dans un fichier : la formule trop longue ou trop profonde est listée « non gérée », rien ne plante
-    const longue = '1' + '+1'.repeat(4200), profonde = '('.repeat(4000) + '1' + ')'.repeat(4000);
-    for (const formule of [longue, profonde]) {
+    // La profondeur refusée est fixée par le code (jamais par la pile de Node, qui varie avec la charge et l'état du compilateur) :
+    // le résultat doit être identique à chaque passage, y compris après de nombreux passages qui « chauffent » le code.
+    const longue = '1' + '+1'.repeat(4200), chaine = '1' + '+1'.repeat(3999), profonde = '('.repeat(4000) + '1' + ')'.repeat(4000);
+    for (const formule of [longue, chaine, profonde]) {
       const o = retoucher(base.octets, (n, t) => (n === 'xl/worksheets/sheet2.xml' ? t.replace(/(<c r="B2"><f>)[^<]*/, `$1${formule}`) : undefined));
-      const r = lireClasseur(o);
-      assert.ok(r.formulesNonCalculees.every((x) => typeof x.raison === 'string'));
-      assert.ok(ecrireMontants(o, 4, [{ ligne: 5, montant: 10000 }]).ecrites.length === 1);
+      for (let i = 0; i < 40; i++) {
+        const r = lireClasseur(o);
+        assert.ok(r.formulesNonCalculees.every((x) => typeof x.raison === 'string'));
+        assert.deepEqual(r.formulesNonCalculees.map((x) => x.cellule), ['B2'], `passage ${i}`);
+        assert.ok(/trop (longue|profonde)/.test(r.formulesNonCalculees[0].raison), r.formulesNonCalculees[0].raison);
+        assert.ok(ecrireMontants(o, 4, [{ ligne: 5, montant: 10000 }]).ecrites.length === 1, `passage ${i}`);
+      }
+    }
+    // une imbrication raisonnable (20 parenthèses) et une chaîne de 100 additions restent calculées
+    for (const formule of ['('.repeat(20) + '1' + ')'.repeat(20), '1' + '+1'.repeat(100)]) {
+      const o = retoucher(base.octets, (n, t) => (n === 'xl/worksheets/sheet2.xml' ? t.replace(/(<c r="B2"><f>)[^<]*/, `$1${formule}`) : undefined));
+      assert.deepEqual(lireClasseur(o).formulesNonCalculees, []);
     }
   });
 

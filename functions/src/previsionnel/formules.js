@@ -158,38 +158,51 @@ export function referencesDe(formule) {
 // ───────────── analyse ─────────────
 const FONCTIONS = new Set(['SUM', 'ROUND', 'IF', 'ABS', 'MIN', 'MAX', 'IFERROR']);
 export const FONCTIONS_GEREES = FONCTIONS;
+// Limites FIXES de profondeur (et non « jusqu'à ce que la pile déborde ») : la profondeur que la pile supporte change d'une machine à l'autre,
+// et d'un appel à l'autre selon l'état du compilateur de Node. Sans elles, la même formule était parfois lue, parfois « trop profonde ».
+// Excel refuse plus de 64 niveaux d'imbrication ; nos limites sont très au-delà de tout classeur réel et très en deçà de ce que la pile supporte.
+export const PROFONDEUR_MAX_IMBRICATION = 200; // niveaux d'analyse (une parenthèse en compte 2) : environ 100 parenthèses, fonctions ou signes « - » imbriqués
+export const PROFONDEUR_MAX_ARBRE = 500; // hauteur de l'arbre à calculer (une longue chaîne 1+1+1… est une hauteur, pas une imbrication)
+const MSG_PROFONDE = 'formule trop profonde, non gérée';
 
 export function analyser(texte) {
   const jetons = tokeniser(texte).filter((j) => j.k !== 'espace');
   let pos = 0;
   const voir = () => jetons[pos];
   const prendre = () => jetons[pos++];
+  let niveau = 0; // imbrication en cours
+  const hauteurs = new WeakMap(); // hauteur de chaque nœud (une feuille vaut 1)
+  const h = (n) => hauteurs.get(n) ?? 1;
+  const noeud = (n, ...enfants) => { const x = 1 + Math.max(0, ...enfants.map(h)); if (x > PROFONDEUR_MAX_ARBRE) throw new ErreurNonGeree(MSG_PROFONDE); hauteurs.set(n, x); return n; };
+  const descendre = (f) => { if (++niveau > PROFONDEUR_MAX_IMBRICATION) throw new ErreurNonGeree(MSG_PROFONDE); try { return f(); } finally { niveau--; } };
   const attendre = (k) => { const j = prendre(); if (!j || j.k !== k) throw new ErreurNonGeree('formule illisible'); return j; };
 
-  function expr() {
+  function expr() { return descendre(exprSimple); }
+  function exprSimple() {
     let g = ajout();
     for (;;) {
       const j = voir();
-      if (j && j.k === 'op' && ['=', '<>', '<', '>', '<=', '>='].includes(j.t)) { prendre(); g = { t: 'bin', op: j.t, a: g, b: ajout() }; } else return g;
+      if (j && j.k === 'op' && ['=', '<>', '<', '>', '<=', '>='].includes(j.t)) { prendre(); const b = ajout(); g = noeud({ t: 'bin', op: j.t, a: g, b }, g, b); } else return g;
     }
   }
   function ajout() {
     let g = produit();
     for (;;) {
       const j = voir();
-      if (j && j.k === 'op' && (j.t === '+' || j.t === '-')) { prendre(); g = { t: 'bin', op: j.t, a: g, b: produit() }; } else return g;
+      if (j && j.k === 'op' && (j.t === '+' || j.t === '-')) { prendre(); const b = produit(); g = noeud({ t: 'bin', op: j.t, a: g, b }, g, b); } else return g;
     }
   }
   function produit() {
     let g = unaire();
     for (;;) {
       const j = voir();
-      if (j && j.k === 'op' && (j.t === '*' || j.t === '/')) { prendre(); g = { t: 'bin', op: j.t, a: g, b: unaire() }; } else return g;
+      if (j && j.k === 'op' && (j.t === '*' || j.t === '/')) { prendre(); const b = unaire(); g = noeud({ t: 'bin', op: j.t, a: g, b }, g, b); } else return g;
     }
   }
-  function unaire() {
+  function unaire() { return descendre(unaireSimple); }
+  function unaireSimple() {
     const j = voir();
-    if (j && j.k === 'op' && j.t === '-') { prendre(); return { t: 'neg', a: unaire() }; }
+    if (j && j.k === 'op' && j.t === '-') { prendre(); const a = unaire(); return noeud({ t: 'neg', a }, a); }
     if (j && j.k === 'op' && j.t === '+') { prendre(); return unaire(); }
     return primaire();
   }
@@ -217,7 +230,7 @@ export function analyser(texte) {
           }
         }
         attendre('parF');
-        return { t: 'fn', nom: j.nom, args };
+        return noeud({ t: 'fn', nom: j.nom, args }, ...args);
       }
       case 'op': throw new ErreurNonGeree(`opérateur ${j.t} non géré`);
       case 'nom': throw new ErreurNonGeree(`nom défini « ${j.t} » non géré`);
