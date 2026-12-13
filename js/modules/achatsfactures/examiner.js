@@ -16,7 +16,7 @@ import { creerDonneesExaminer, lireContenuFiche } from './donnees-examiner.js';
 import { creerZonePdf } from './pdf-lecteur.js';
 import { colonnesUtiles, bonsDe, intertitres, aDesBonsLisibles, BULLE_BL_NON_RELEVE, prixImprime, aDeuxPrix, lectureQuiColle } from './lignes-facture.js';
 import { chargement as chargementListe, etatErreur, etatVide } from './composants.js';
-import { controlerFacture, alertesAffichees, problemeLecture, synthese, normaliserIban, sirenDe, controlesApresDecision, factureDeFournisseurEssai } from './controles.js';
+import { controlerFacture, alertesAffichees, problemeLecture, synthese, normaliserIban, sirenDe, tvaUeDe, numeroFournisseurAffiche, controlesApresDecision, factureDeFournisseurEssai } from './controles.js';
 import { etiquetteTest } from '../achatscommun/essai.js';
 import { chargerIdentiteEspace } from '../achatscommun/identite-espace.js';
 import { enDepassement, enDiscussion, petitsBandeaux, bandeauxFacture, depassementsParLigne, mentionLigne, confirmationAccepter, messagePrixAccepte, corpsLigne, TITRE_ACCEPTER_PRIX, MESSAGE_A_NEGOCIER, MESSAGE_DEJA_A_NEGOCIER, TEXTES as TEXTES_NEGOCIER, discussionEnCours, negociationEnCoursOuverte, remplaceNegociationTerminee, PHRASE_CLOTURE, TITRE_CLORE, TITRE_REMPLACER, PHRASE_REMPLACEMENT } from '../achatscommun/a-negocier.js';
@@ -269,7 +269,7 @@ export function rendreExaminer(conteneur, factureId, options = {}) {
     const siren = f.fournisseur_siren ?? sirenDe(f.extraction);
     const [li, me, ch, ag, es, te, rp, qui, nc, co] = await Promise.allSettled([
       dn.listerLignes(f.id),
-      siren ? dn.listerMemeFournisseur(siren, f.id) : Promise.resolve([]),
+      siren ? dn.listerMemeFournisseur(siren, f.id) : tvaUeDe(f.extraction) && typeof dn.listerMemeTvaUe === 'function' ? dn.listerMemeTvaUe(tvaUeDe(f.extraction), f.fournisseur, f.id) : Promise.resolve([]),
       dn.listerChantiers(), dn.listerAgences(),
       typeof dn.listerEssais === 'function' ? dn.listerEssais() : Promise.resolve(null),
       typeof dn.lireTestFacture === 'function' ? dn.lireTestFacture(f.id) : Promise.resolve(null),
@@ -415,7 +415,8 @@ export function rendreExaminer(conteneur, factureId, options = {}) {
     // Un champ avec son crayon (M16) ; la donnée manquante garde son « – ⓘ ».
     const corrigeable = (libelle, valeur, cle, champ, bulle = nonLu) => corrections.champEntete({ cle, champ, libelle, valeur: ouManque(valeur, bulle, libelle) });
     const fiche = d.correction?.fiche ?? null;
-    const numero = fiche ? fiche.fournisseur_siret_affiche ?? fiche.fournisseur_siren_affiche : f.extraction?.fournisseur?.siret;
+    // Sans SIRET écrit : le SIREN lu ailleurs (mentions légales, n° de TVA) ou, pour un fournisseur de l'UE, son n° de TVA ; sinon « – ⓘ ». Même lecture que le contrôle « SIRET du fournisseur » (controles.js).
+    const numero = numeroFournisseurAffiche(f, fiche);
     return h('section', { class: 'carte-section examiner-bloc', dataset: { bloc: 'champs' } }, h('h2', {}, 'La facture'), corrections.messageArchivee(), corrections.bandeau(),
       h('div', { class: 'champs-lus' },
         corrigeable('Fournisseur', valeurFournisseur(f), 'fournisseur', 'fournisseur'), corrigeable('Numéro', champOuTiret(f.numero), 'numero', 'numero'),

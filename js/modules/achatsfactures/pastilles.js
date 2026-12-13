@@ -1,7 +1,7 @@
 // Pastille de contrôle des cartes de factures (module Achats « Factures », 25/11/2026, PR 8a) : calcul PUR, sans appel réseau.
 // Une seule vérité : on appelle exactement `controlerFacture` (celle de l'écran Examiner) ; aucune règle n'est recopiée ici.
 // Les factures « liées » (doublon, IBAN du fournisseur) sont retrouvées dans la liste COMPLÈTE déjà chargée, avec les mêmes règles que l'écran Examiner.
-import { pointsAffiches, controlerFacture, factureDeFournisseurEssai, problemeLecture, sirenDe, candidatsContenu, cleNomFournisseur } from './controles.js';
+import { pointsAffiches, controlerFacture, factureDeFournisseurEssai, problemeLecture, sirenDe, tvaUeDe, candidatsContenu, cleNomFournisseur } from './controles.js';
 
 /** Nombre maximal de factures lues pour le même fournisseur : au-delà, l'historique est incomplet (contrôles « indisponibles », jamais verts). */
 export const LIMITE_HISTORIQUE = 500;
@@ -40,7 +40,13 @@ function niveauSeul(controles, facture) {
 const versLiee = (f) => ({
   id: f.id, statut: f.statut, numero: f.numero, numero_normalise: f.numero_normalise ?? null, montant_ttc: f.montant_ttc, montant_ht: f.montant_ht ?? null, type_document: f.type_document ?? null, test: f.test === true, date_facture: f.date_facture,
   fournisseur: f.fournisseur, fournisseur_siren: f.fournisseur_siren ?? null, iban_normalise: f.iban_normalise ?? null, date_decision: f.date_decision,
+  // N° de TVA de l'UE d'un fournisseur sans SIREN : connu seulement des factures dont l'analyse est lue (undefined = inconnu, jamais « aucun »).
+  ...tvaUeConnue(f),
 });
+/** Une analyse illisible ne casse jamais l'index de la liste : le n° est alors inconnu (champ absent), la pastille de cette facture passe en gris plus loin. */
+function tvaUeConnue(f) {
+  try { return f.extraction ? { tva_ue: tvaUeDe(f.extraction) } : {}; } catch { return {}; }
+}
 
 /** Les factures de même fournisseur : même SIREN ; sans SIREN, même nom (espaces et majuscules mis à part) parmi les factures sans SIREN. Index fait une fois (jamais de boucle n × n). */
 function indexerFournisseurs(toutes) {
@@ -57,7 +63,9 @@ const voisinesDe = (f, index) => {
   const siren = f.fournisseur_siren ?? sirenDe(f.extraction);
   if (siren) return (index.parSiren[siren] ?? []).filter((a) => a.id !== f.id);
   const nom = cleNomFournisseur(f.fournisseur);
-  return nom ? (index.parNom[nom] ?? []).filter((a) => a.id !== f.id) : [];
+  // Fournisseur de l'UE (n° de TVA, sans SIREN) : mêmes factures de même nom, sauf celles qui ont un AUTRE n° de TVA ; un n° inconnu (analyse non lue) ne les écarte pas.
+  const ue = tvaUeDe(f.extraction);
+  return nom ? (index.parNom[nom] ?? []).filter((a) => a.id !== f.id && (!ue || a.tva_ue === undefined || a.tva_ue === ue)) : [];
 };
 
 /**
@@ -106,7 +114,7 @@ export function calculerPastilles(toutes, nombreLignes, complete, analysesLues, 
       let voisines = []; // pour « même contenu » : même SIREN, sinon même nom ; `memes` (doublon, IBAN) ne regarde que le SIREN
       let raison = 'illisible';
       if (siren || cleNomFournisseur(f.fournisseur)) { const g = voisinesDe(f, index); if (!incomplete && g.length >= LIMITE_HISTORIQUE) raison = 'trop'; voisines = incomplete || g.length >= LIMITE_HISTORIQUE ? null : g; }
-      if (siren) memes = voisines;
+      if (siren || tvaUeDe(f.extraction)) memes = voisines;
       const options = { fournisseurEssai: factureDeFournisseurEssai(f, essais) };
       // « Même contenu » : seulement quand l'écran a lu les lignes à comparer (`lignesContenu` : Map(identifiant → lignes), ou null si leur lecture a échoué : le contrôle est alors gris).
       if (lignesContenu !== undefined) options.contenu = { lignes: lignesContenu?.get(f.id) ?? [], lignesVoisines: lignesContenu, voisines, raison };

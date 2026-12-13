@@ -24,7 +24,7 @@ import { creerServiceRegles } from './regles-ia.js';
 import { voieDeLAssistant } from '../mcp/voie-assistant.js';
 import { analyserRequete, sqlLecture, sqlCompte, sqlRpc, resultatRpc, cheminObjet, encoderChemin, LIMITE_MAX } from './porte-requetes.js';
 import { ErreurConnexionBase } from './cloudsql.js';
-import { controlerFacture, alertesAffichees, problemeLecture, sirenDe, avecSirenAffiche, synthese, candidatsContenu, cleNomFournisseur } from '../../partage/achats-controles.js';
+import { controlerFacture, alertesAffichees, problemeLecture, sirenDe, tvaUeDe, avecSirenAffiche, synthese, candidatsContenu, cleNomFournisseur } from '../../partage/achats-controles.js';
 import { PHRASES_AVERTISSEMENTS, MESSAGE_CORRECTION_PAS_INSTALLEE } from './achats-correction.js';
 import { construireCorps, corpsLiaison, motifValide, alerteNomFournisseur, offreLiaison, MOTIF_MIN, MOTIF_MAX, PHRASE_LIAISON_ARCHIVEE } from '../../partage/achats-decision.js';
 import { chantierAcceptable, phraseChantierFerme, agencesProposables, sirenDeAgence, agenceEffective, verifierChampsAgence, corpsCreationAgence } from '../../partage/achats-agences.js';
@@ -451,9 +451,15 @@ export function creerAssistantAchats({
       const r = await lire('factures', { colonnes: COLONNES_LIEES, filtres: [['fournisseur_siren', `eq.${siren}`], ['id', `neq.${f.id}`]], tri: ['id'], limite: LIMITE_HISTORIQUE });
       meme = r.lignes.length >= LIMITE_HISTORIQUE ? null : r.lignes;
     }
+    // Fournisseur de l'UE sans SIREN : même nom, sauf un AUTRE n° de TVA connu (comme l'écran, donnees-examiner.js listerMemeTvaUe ; une facture sans n° de TVA lu reste candidate) ; sans cette lecture, « Doublon » et « IBAN » restent gris.
+    const ue = siren ? null : tvaUeDe(f.extraction);
+    if (ue && cleNomFournisseur(f.fournisseur)) {
+      const r = await lire('factures', { colonnes: [...COLONNES_LIEES, 'extraction'], filtres: [['fournisseur', motifNomExact(f.fournisseur)], ['id', `neq.${f.id}`]], tri: ['id'], limite: LIMITE_HISTORIQUE });
+      meme = r.lignes.length >= LIMITE_HISTORIQUE ? null : r.lignes.filter((a) => !a.fournisseur_siren && cleNomFournisseur(a.fournisseur) === cleNomFournisseur(f.fournisseur) && [ue, null].includes(tvaUeDe(a.extraction) ?? null)).map(({ extraction: e, ...a }) => (tvaUeDe(e) ? { ...a, tva_ue: ue } : a));
+    }
     const lignes = (await lire('lignes_facture', { colonnes: COLONNES_LIGNE, filtres: [['facture_id', `eq.${f.id}`]], tri: ['position'] })).lignes;
     // L'acceptation n'utilise que les alertes à motif : « même contenu » n'en est pas une, ses lectures sont inutiles ici.
-    return { meme, lignes, contenu: avecContenu ? await lireContenuVoisines(lire, f, siren, meme, lignes) : undefined };
+    return { meme, lignes, contenu: avecContenu ? await lireContenuVoisines(lire, f, siren || ue, meme, lignes) : undefined };
   }
 
   /**
@@ -592,6 +598,8 @@ export function creerAssistantAchats({
     return {
       facture: {
         ...versCamel(f), archivee: !!f.archivee_le, ...(test ? { test: true } : {}),
+        // Fournisseur d'un autre pays de l'UE (pas de SIREN) : son n° de TVA ; l'origine d'un identifiant lu ailleurs que sur un SIRET écrit (mentions légales, n° de TVA) : même lecture que l'écran.
+        ...(tvaUeDe(f.extraction) ? { tvaUe: tvaUeDe(f.extraction) } : {}), ...(f.extraction?.origine_identifiant ? { origineIdentifiant: f.extraction.origine_identifiant } : {}),
         ...(etat ? { siren: etat.fournisseur_siren_affiche ?? null, siret: etat.fournisseur_siret_affiche ?? null, corrigee: etat.lecture_corrigee === true } : {}),
       },
       // M16 : les corrections en vigueur (champ, valeur lue par l'IA, valeur corrigée, qui, quand, par où) ; liste vide si rien n'est corrigé.
