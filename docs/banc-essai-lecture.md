@@ -66,3 +66,7 @@ Le banc **importe** les vraies fonctions (`functions/src/base/lecture-factures/m
 2. Noter la faille avec `--json` (réponse brute de l'IA).
 3. Dans le test, recopier le **motif** avec un PDF inventé (`tests/_pdf-essai.js`, noms et numéros inventés) et la réponse de l'IA figée, puis vérifier le code de la faille attendu.
 4. Boucher la faille dans le moteur ou les contrôles ; si la détection est nouvelle, l'ajouter à `detecterFailles` dans `outils/banc-lecture-factures.mjs`.
+
+## Relecture à fond (14/12/2026)
+
+La relecture à fond des factures « À valider » (voir `docs/modules-achats.md`) appelle le MÊME moteur que le logiciel (`lireFacture`) : tout cas ajouté au banc profite donc aussi à elle. Ses refus (`REFUS_FOND`) sont testés sans base dans `tests/lecture-factures-relecture-fond.test.js`, et contre un vrai PostgreSQL dans `outils/base/tests/89_relecture_fond.sql`.
