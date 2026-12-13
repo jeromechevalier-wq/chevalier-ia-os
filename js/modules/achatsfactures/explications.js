@@ -10,7 +10,7 @@ export const EN_TETE = [
 export const EXPLICATIONS = {
   totaux: { quoi: 'HT + TVA = TTC (tolérance 0,02 €).', rouge: 'écart.' },
   siret: { quoi: 'Numéro lu sur la facture : présent et valide (aucune recherche dans l’annuaire). Fournisseur d’un autre pays de l’UE : son n° de TVA lui sert d’identifiant (gris, pas de SIRET).', orange: 'SIREN seul (lu dans les mentions légales ou déduit du n° de TVA), ou numéro relu sur l’image.', rouge: 'numéro absent ou invalide.' },
-  destinataire: { quoi: 'SIRET ou SIREN ; à défaut, nom et adresse.', orange: 'pas de numéro, nom ou adresse concordant.', rouge: 'autre numéro, ou nom et adresse différents.' },
+  destinataire: { quoi: 'SIRET ou SIREN ; à défaut, nom et adresse, ou un autre nom du client déclaré dans les réglages (alias).', orange: 'pas de numéro, nom ou adresse concordant.', rouge: 'autre numéro, ou nom et adresse différents.' },
   doublon: { quoi: 'Même fournisseur et même n° ; sans n°, même TTC et même date.', orange: 'doublon possible.', rouge: 'n° déjà accepté.' },
   doublon_contenu: { quoi: 'Même fournisseur, même total et mêmes lignes de produits (références et quantités), même avec un autre n° ou une autre date. Information : rien n’est bloqué.', orange: 'même total et la plupart des lignes identiques (2 au moins).', rouge: 'presque toutes les lignes identiques et même total HT.' },
   iban: { quoi: 'IBAN connu dès 2 factures acceptées du même fournisseur : pas d’alerte. Information, jamais bloquant.', orange: 'IBAN différent de celui que ce fournisseur utilisait.' },

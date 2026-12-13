@@ -21,6 +21,14 @@ function luhn(chiffres) {
 }
 const texte = (v) => (typeof v === 'string' ? v.replace(/\s+/g, ' ').trim().slice(0, LONGUEUR_MAX) : '');
 const textes = (v) => (Array.isArray(v) ? v.map(texte).filter(Boolean).slice(0, MOTS_MAX) : []);
+/** Un alias sûr : lettres latines, chiffres, espaces et ponctuation courante seulement (« Ωmega » ou « A+B » se confondraient avec d'autres noms une fois normalisés), au moins 3 lettres ou chiffres dont 2 lettres (« A », « 04 », « M. » reconnaîtraient n'importe qui). */
+export function aliasSur(a) {
+  if (typeof a !== 'string' || !/^[\p{Script=Latin}\p{N}\s.,'’()/-]+$/u.test(a)) return false;
+  const base = a.normalize('NFD').replace(/[̀-ͯ]/g, '');
+  return (base.match(/[A-Za-z0-9]/g) ?? []).length >= 3 && (base.match(/[A-Za-z]/g) ?? []).length >= 2;
+}
+/** La liste d'alias rangée : textes, bornés, seulement les alias sûrs. */
+export const aliasRanges = (v) => textes(v).filter(aliasSur);
 const sansAccents = (s) => s.normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim();
 const sirenJuste = (v) => { const s = typeof v === 'string' ? v.replace(/\s/g, '') : ''; return /^\d{9}$/.test(s) && luhn(s) ? s : null; };
 
@@ -36,7 +44,7 @@ export function rangerIdentite(brut) {
   const siret = /^\d{14}$/.test(siretBrut) && (siretBrut.startsWith('356000000') || luhn(siretBrut)) ? siretBrut : null;
   const siren = sirenJuste(brut.siren) ?? (siret ? siret.slice(0, 9) : null);
   if (!nom || !siren || (siret && siret.slice(0, 9) !== siren)) return null;
-  return Object.freeze({ nom, noms: Object.freeze([nom, ...textes(brut.noms)]), alias: Object.freeze(textes(brut.alias)), siren, siret, adresseMots: Object.freeze(textes(brut.adresse_mots).map(sansAccents).filter(Boolean)) });
+  return Object.freeze({ nom, noms: Object.freeze([nom, ...textes(brut.noms)]), alias: Object.freeze(aliasRanges(brut.alias)), siren, siret, adresseMots: Object.freeze(textes(brut.adresse_mots).map(sansAccents).filter(Boolean)) });
 }
 
 /**
@@ -60,7 +68,7 @@ export function identiteDestinataire(fiche, ancien) {
   return Object.freeze({
     nom: raison || repris?.nom || '',
     noms: Object.freeze([...new Set(noms)]),
-    alias: Object.freeze(meme ? repris?.alias ?? textes(ancien?.alias) : []),
+    alias: Object.freeze(meme ? repris?.alias ?? aliasRanges(ancien?.alias) : []),
     siren,
     siret: repris?.siret ?? null,
     adresseMots: Object.freeze(meme ? repris?.adresseMots ?? textes(ancien?.adresse_mots).map(sansAccents).filter(Boolean) : []),

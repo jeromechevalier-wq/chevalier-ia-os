@@ -13,6 +13,7 @@ import { lireFacture, memeNom } from '../functions/src/base/lecture-factures/mot
 import { dollarsEnEuros, texteEuros } from '../functions/src/base/lecture-factures/conversion.js';
 import { creerClientIA } from '../functions/src/base/lecture-factures/client-ia.js';
 import { regleDuFournisseur } from '../functions/src/base/lecture-factures/fournisseurs/index.js';
+import { aliasSur } from '../js/modules/achatscommun/identite-destinataire.js';
 import { controlerFacture, synthese, sirenDe, normaliserIban, numeroNormalise, ibanValide, luhnValide } from '../js/modules/achatsfactures/controles.js';
 
 /** Le point d'entrée du moteur, le MÊME que celui du chemin de production (functions/src/base/lecture-courrier.js) : un test le verrouille. */
@@ -57,7 +58,7 @@ export function lireArguments(argv) {
     else if (r.cible === null) r.cible = a;
     else r.erreur = `Un seul fichier ou dossier à la fois (reçu aussi : ${a}).`;
   }
-  const espace = r.noms.length || r.alias.length || r.siren || r.siret ? { noms: r.noms, alias: r.alias, siren: r.siren ?? undefined, siret: r.siret ?? undefined } : null;
+  const espace = r.noms.length || r.alias.length || r.siren || r.siret ? { noms: r.noms, alias: r.alias.filter(aliasSur), siren: r.siren ?? undefined, siret: r.siret ?? undefined } : null;
   return { cible: r.cible, espace, sansIa: r.sansIa, json: r.json, rejoue: r.rejoue, aide: r.aide, erreur: r.erreur };
 }
 
@@ -244,7 +245,7 @@ export function detecterFailles({ lecture, obs, texte, controles = [], espace = 
 const masquerIban = (i) => `${i.slice(0, 4)}…${i.slice(-4)}`;
 
 // ------------------------------------------------------------------------------------------------ une facture
-const identiteDe = (espace) => (espace && (espace.siren || espace.siret) ? { nom: espace.noms?.[0] ?? null, noms: espace.noms ?? [], alias: espace.alias ?? [], siren: chiffres(espace.siren) || chiffres(espace.siret).slice(0, 9), siret: chiffres(espace.siret) || null, adresseMots: [] } : null);
+const identiteDe = (espace) => (espace && (espace.siren || espace.siret) ? { nom: espace.noms?.[0] ?? null, noms: espace.noms ?? [], alias: (espace.alias ?? []).filter(aliasSur), siren: chiffres(espace.siren) || chiffres(espace.siret).slice(0, 9), siret: chiffres(espace.siret) || null, adresseMots: [] } : null);
 
 /** Les contrôles de controles.js sur la lecture (même assemblage que l'écran, sans autre facture du même fournisseur). */
 function controlesDe(lecture, espace) {

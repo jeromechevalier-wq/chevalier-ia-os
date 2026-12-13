@@ -195,7 +195,7 @@ export function controleDestinataire(x, identite = null) {
     return n !== '' && (identite.noms ?? []).some((c) => nomEssentiel(c) === n && (f === '' || formesDe(c) === '' || f === formesDe(c)));
   };
   // Un ALIAS déclaré dans les réglages (jamais deviné) : nom IDENTIQUE (espaces, tirets, casse et accents ignorés) ET même forme juridique que lui (aucune d'un côté seulement :
-  // « SCI Nom » n'est pas l'alias « Nom »). Il se déclare tel qu'il est écrit sur les factures : « STE Nom 04 » est un alias, pas « Nom 04 ».
+  // « SCI Nom » n'est pas l'alias « Nom »). Il se déclare tel qu'il est écrit sur les factures : « Société Exemple » et « Exemple » sont deux alias distincts.
   const estAlias = (nom) => {
     const n = nomEssentiel(nom);
     const f = formesDe(nom);
