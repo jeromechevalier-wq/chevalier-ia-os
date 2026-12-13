@@ -86,7 +86,7 @@ export function largeursEnPourcent(colonnes, largeurs) {
 export const SEUIL_GROUPE = 3;
 
 /** Une ligne se replie seulement si c'est un vrai poste (suivi en base), jamais « à saisir » ce mois, et sans aucun montant (ni question ouverte) sur les mois montrés. Un titre sans chiffre n'est pas un poste. */
-const sansMontant = (l, mois, moisChoisi) => !l.calculee && !!l.ligne_id && !estASaisir(l.cases?.[moisChoisi] ?? l.case) && mois.every((m) => (l.cases?.[m]?.valeur ?? null) === null && l.cases?.[m]?.question_ouverte !== true);
+const sansMontant = (l, mois, moisChoisi) => !l.calculee && !!l.ligne_id && !estASaisir(l.cases?.[moisChoisi] ?? l.case) && mois.every((m) => (l.cases?.[m]?.valeur ?? null) === null && l.cases?.[m]?.question_ouverte !== true) && !Object.values(l.autres ?? {}).some((c) => Number.isFinite(c?.v) && c.v !== 0);   // un chiffre visible ailleurs dans le fichier (autre mois, total) : la ligne ne se replie pas
 
 /**
  * Met le tableau en rangées d'écran. Entrée : la réponse de `previsionnel_lire_etat`. Sortie : [{ genre: 'ligne', ligne } | { genre: 'vide', numero } | { genre: 'groupe', numero, lignes: [ligne…] }].

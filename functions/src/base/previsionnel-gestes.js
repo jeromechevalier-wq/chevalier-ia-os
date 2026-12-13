@@ -749,7 +749,7 @@ export async function lireEtat(cx, env, { annee, mois }) {
     return { ...base, case: cases[m], cases };
   });
   const moisRow = etat.base.mois.get(m);
-  // Styles et largeurs : seulement les colonnes montrées (libellés, compte, mois choisis), à partir de la ligne d'en-tête : le tableau de l'écran n'a pas les autres.
+  // Styles et largeurs : toutes les colonnes montrées, à partir de la ligne d'en-tête.
   // TOUTES les colonnes du fichier du client (libellés, compte, « % CA », « 12 MOIS », les 12 mois, « TOTAL »…), dans l'ordre du fichier : l'écran ne laisse rien de côté ; seules les cases des mois montrés se corrigent.
   const lettres = [...new Set([en.colonneLibelle, etat.classeur.colonneComptes, ...Object.values(etat.classeur.colonnesMois), ...Object.keys(en.textes), ...etat.classeur.lignes.flatMap((f) => Object.keys(f.autres ?? {}))].filter(Boolean))].sort((x, y) => NUM_COL(x) - NUM_COL(y));
   const montrees = new Set(lettres);

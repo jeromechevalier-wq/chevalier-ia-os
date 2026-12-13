@@ -129,7 +129,7 @@ test('6.5 lignes sans paie : regroupées en une ligne dépliable (fermée, puis 
     if (nom !== 'previsionnel_lire_etat' || !r.lignes) return r;
     // fabrique un cas rare : 4 postes sans montant sur tous les mois et sans alerte (motif « mois_vide »)
     let k = 0;
-    for (const l of r.lignes) if (!l.calculee && l.ligne_id && k < 4 && r.mois === 5) { k += 1; for (const m of r.mois_affiches) l.cases[m] = { valeur: null, origine: null, valeur_lue: null, nb_changements: 0, question_ouverte: false, manque: { code: 'mois_vide', motif: 'Aucun montant dans le fichier pour ce mois.' } }; l.case = l.cases[5]; }
+    for (const l of r.lignes) if (!l.calculee && l.ligne_id && k < 4 && r.mois === 5) { k += 1; l.autres = {}; for (const m of r.mois_affiches) l.cases[m] = { valeur: null, origine: null, valeur_lue: null, nb_changements: 0, question_ouverte: false, manque: { code: 'mois_vide', motif: 'Aucun montant dans le fichier pour ce mois.' } }; l.case = l.cases[5]; }
     return r;
   };
   await ouvrir(page, { transformer, mois: 'Mai' });

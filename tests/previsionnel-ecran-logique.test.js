@@ -13,6 +13,12 @@ import {
 } from '../js/modules/previsionnel/logique.js';
 
 describe('P6 formats', () => {
+  test('P6.5 une ligne sans montant sur les mois montrés mais avec un chiffre ailleurs (autre mois, total) ne se replie pas', () => {
+    const rien = (n, autres) => ({ ligne: n, libelle: 'S' + n, calculee: false, ligne_id: 'l' + n, case: { valeur: null, manque: { code: 'mois_vide' } }, cases: { 1: { valeur: null, manque: { code: 'mois_vide' } }, 2: { valeur: null, manque: { code: 'mois_vide' } } }, autres });
+    const rep = { mois: 2, mois_affiches: [1, 2], entete: { ligne: 1, derniere_ligne: 6 }, lignes: [2, 3, 4, 5].map((n) => rien(n, n === 3 ? { O: { v: 500, pct: false } } : {})) };
+    const g = construireRangees(rep).map((r) => r.genre);
+    assert.ok(g.includes('ligne') && !g.every((x) => x === 'groupe'), 'la ligne avec un total reste visible');
+  });
   test('P6.2 autres colonnes du fichier : nombre, pourcentage, texte, numéro de compte, case vide', () => {
     assert.equal(texteAutre({ v: 90173700, pct: false }).replace(/\s/g, ' '), '901 737');
     assert.equal(texteAutre({ v: 12.5, pct: true }).replace(/\s/g, ' '), '12,5 %');
@@ -123,6 +129,8 @@ describe('P6 forme de previsionnel_lire_etat (ce que l\'écran lit)', () => {
     for (const m of e.mois_affiches) assert.equal(ligneSuivie.autres[e.colonnes_mois[m]], undefined, 'un mois montré a sa case, pas une copie du fichier');
     const horsAffichage = Object.keys(e.colonnes_mois).map(Number).filter((m) => !e.mois_affiches.includes(m)).map((m) => e.colonnes_mois[m]);
     assert.equal(horsAffichage.length, 9, 'les 9 autres mois du fichier ne sont pas des cases à corriger');
+    assert.ok(montrees.has(horsAffichage[0]) && ligneSuivie.autres[horsAffichage[0]] !== undefined || e.lignes.some((x) => Number.isFinite(x.autres[horsAffichage[0]]?.v)), 'un mois hors affichage est lu dans le fichier');
+    assert.ok(Object.values(e.entete.textes).includes('Total') && e.lignes.some((x) => Number.isFinite(x.autres.O?.v)), 'la colonne Total est montrée avec ses chiffres');
     assert.ok(e.lignes.every((x) => x.autres && typeof x.autres === 'object'), 'chaque ligne porte ses autres colonnes (lues dans le fichier)');
     for (const [a, st] of Object.entries(e.styles)) {
       const [, col, lg] = /^([A-Z]+)(\d+)$/.exec(a);
