@@ -175,7 +175,7 @@ function formesDe(nom) {
   return [...mots.slice(0, debut), ...mots.slice(fin)].sort().join(' ');
 }
 /**
- * `identite` : { nom, noms: [...], siren, siret, adresseMots: [...] } de l'espace qui reçoit les factures, donnée par l'appelant (jamais écrite ici).
+ * `identite` : { nom, noms: [...], alias: [...], siren, siret, adresseMots: [...] } de l'espace qui reçoit les factures, donnée par l'appelant (jamais écrite ici).
  * Sans identité (null) : « indisponible » (gris, jamais vert, pas « à confirmer »), avec la phrase qui explique pourquoi.
  */
 export function controleDestinataire(x, identite = null) {
@@ -194,12 +194,21 @@ export function controleDestinataire(x, identite = null) {
     const f = formesDe(nom);
     return n !== '' && (identite.noms ?? []).some((c) => nomEssentiel(c) === n && (f === '' || formesDe(c) === '' || f === formesDe(c)));
   };
+  // Un ALIAS déclaré dans les réglages (jamais deviné) : nom IDENTIQUE (espaces, tirets, casse et accents ignorés) ET même forme juridique que lui (aucune d'un côté seulement :
+  // « SCI Nom » n'est pas l'alias « Nom »). Il se déclare tel qu'il est écrit sur les factures : « STE Nom 04 » est un alias, pas « Nom 04 ».
+  const estAlias = (nom) => {
+    const n = nomEssentiel(nom);
+    const f = formesDe(nom);
+    return n !== '' && (identite.alias ?? []).some((a) => nomEssentiel(a) === n && formesDe(a) === f);
+  };
   const d = x.destinataire ?? {}; // une extraction sans destinataire ne casse jamais la page
   const siren = d.siren?.replace(/\D/g, '') || (d.siret ? d.siret.replace(/\D/g, '').slice(0, 9) : '');
   const siret = d.siret?.replace(/\D/g, '') ?? '';
   if (siret && siret === identite.siret) return { ...base, etat: 'ok', phrase: `SIRET conforme : ${siret}` };
   if (siren === identite.siren) return { ...base, etat: 'ok', phrase: `SIREN conforme : ${siren}` };
   if (siren) return { ...base, etat: 'anomalie', phrase: `Autre numéro : ${siret || siren} (${d.nom ?? 'nom non lu'})` };
+  // Un alias identique suffit, sans l'adresse (c'est une déclaration explicite). Un SIREN lu différent a déjà été refusé plus haut.
+  if (d.nom && estAlias(d.nom)) return { ...base, etat: 'ok', phrase: 'Adressée au client (alias déclaré dans les réglages)' };
   const nomOk = !!d.nom && estNomConnu(d.nom);
   const adresse = d.adresse ? normaliser(d.adresse) : '';
   const entier = (m) => ` ${adresse} `.includes(` ${m} `); // adresse de la fiche : mots entiers (« 2 rue » n'est pas « 12 rue »)

@@ -363,7 +363,7 @@ export function creerServiceLecture({
     try {
       const { fiche, ancien } = await lireIdentite();
       const i = identiteDestinataire(fiche, ancien);
-      return i ? { siren: i.siren ?? null, siret: i.siret ?? null, noms: i.noms ?? [] } : null;
+      return i ? { siren: i.siren ?? null, siret: i.siret ?? null, noms: [...(i.noms ?? []), ...(i.alias ?? [])] } : null; // un alias est un nom du client : jamais pris pour un fournisseur
     } catch { return null; }
   }
 
