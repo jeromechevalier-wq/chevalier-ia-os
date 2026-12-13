@@ -422,7 +422,7 @@ test('C2-1 IBAN différent de celui des factures acceptées : UNE ligne orange, 
   await expect(controle).toHaveAttribute('data-etat', 'alerte');
   await expect(controle).toContainText('IBAN différent de celui que ce fournisseur utilisait');
   await expect(bloc(page, 'controles').locator('[data-role="synthese"]')).toContainText('1 avertissement');
-  await expect(bloc(page, 'controles').locator('[data-role="synthese"]')).toContainText('Aucun point relevé');
+  await expect(bloc(page, 'controles').locator('[data-role="synthese"]')).not.toContainText('à vérifier');
   const decision = bloc(page, 'decision');
   await expect(decision.locator('[data-action="accepter"]')).toHaveText(/^\s*Accepter\s*$/);
   await expect(decision.locator('[data-champ="motif-acceptation"]')).toHaveCount(0);
@@ -437,15 +437,15 @@ test('C2-1 IBAN différent de celui des factures acceptées : UNE ligne orange, 
   expect(await page.evaluate(() => window.__appelsRetires ?? [])).toEqual([]); // plus rien n'appelle les endpoints IBAN retirés
 });
 
-test('C2-3 IBAN invalide (clé fausse, souvent mal lu) : UNE ligne orange en information, « Accepter » simple, aucun champ motif, l’envoi ne porte ni alerte IBAN ni motif (décision du 12/12/2026)', async ({ page }, info) => {
+test('C2-3 clé de contrôle incorrecte (clé fausse, souvent mal lu) : UNE ligne orange en information, « Accepter » simple, aucun champ motif, l’envoi ne porte ni alerte IBAN ni motif (décision du 12/12/2026)', async ({ page }, info) => {
   await ouvrirExaminer(page, 'a1', { remplacements: { a1: { iban_normalise: 'FR7630006000011234567890188' }, h9: { iban_normalise: IBAN_D } } });
   await versVerifications(page);
   const controle = bloc(page, 'controles').locator('li.controle', { hasText: 'IBAN' }).first();
   await expect(controle).toBeVisible();
   await expect(controle).toHaveAttribute('data-etat', 'alerte');
-  await expect(controle).toContainText('IBAN à vérifier : la clé de contrôle ne correspond pas');
+  await expect(controle).toContainText('Clé de contrôle de l’IBAN incorrecte : comparer avec le PDF');
   await expect(bloc(page, 'controles').locator('[data-role="synthese"]')).toContainText('1 avertissement');
-  await expect(bloc(page, 'controles').locator('[data-role="synthese"]')).toContainText('Aucun point relevé');
+  await expect(bloc(page, 'controles').locator('[data-role="synthese"]')).not.toContainText('à vérifier');
   const decision = bloc(page, 'decision');
   await expect(decision.locator('[data-action="accepter"]')).toHaveText(/^\s*Accepter\s*$/);
   await expect(decision.locator('[data-champ="motif-acceptation"]')).toHaveCount(0);
@@ -658,6 +658,22 @@ test('E10 le séparateur se déplace au clavier et reste borné (ordinateur) @sa
   expect(Number(await sep.getAttribute('aria-valuenow'))).toBe(30);
 });
 
+test('C2-4 IBAN masqué sur le document (lu tronqué) : ligne grise « non lisible en entier », ⓘ qui explique, synthèse sans avertissement, « Accepter » simple (13/12/2026)', async ({ page }, info) => {
+  await ouvrirExaminer(page, 'a1', { remplacements: { a1: { iban_normalise: 'FR763000370866' } } });
+  await versVerifications(page);
+  const controle = bloc(page, 'controles').locator('li.controle', { hasText: 'IBAN' }).first();
+  await expect(controle).toHaveAttribute('data-etat', 'indisponible');
+  await expect(controle).toContainText('IBAN non lisible en entier (masqué sur le document)');
+  await expect(bloc(page, 'controles').locator('[data-role="synthese"]')).not.toContainText('avertissement');
+  const info_ = controle.locator('.bouton-info');
+  await expect(info_).toHaveCount(1);
+  await info_.click();
+  await expect(controle.locator('.bulle-info')).toContainText('rien à comparer');
+  await bloc(page, 'controles').scrollIntoViewIfNeeded();
+  await bloc(page, 'controles').screenshot({ path: `${DOSSIER}C2-4-iban-masque-${info.project.name}.png` });
+  await expect(bloc(page, 'decision').locator('[data-action="accepter"]')).toHaveText(/^\s*Accepter\s*$/);
+});
+
 test('T2 facture acceptée (essai réel du 28/11/2026) : « Nos contrôles » ne dit plus « avant d\'accepter », les états restent', async ({ page }, info) => {
   await ouvrirExaminer(page, 'a2', { remplacements: { a2: { extraction: A2_RELU_SUR_IMAGE() } } }); // alerte orange (numéro relu sur l'image) : il faut un motif pour accepter
   await versVerifications(page);
@@ -669,7 +685,7 @@ test('T2 facture acceptée (essai réel du 28/11/2026) : « Nos contrôles » ne
   await decision.locator('[data-action="accepter"]').click();
   await expect(page.locator('[data-role="statut"]')).toHaveText('Acceptée');
   await expect(controles.locator('[data-role="synthese"]')).toContainText('relevé');
-  await expect(controles.locator('[data-role="synthese"]')).toContainText('Aucun point relevé'); // la synthèse seulement : la phrase du SIRET relu sur l'image contient « à vérifier »
+  await expect(controles.locator('[data-role="synthese"]')).not.toContainText('à vérifier'); // la synthèse seulement : la phrase du SIRET relu sur l'image contient « à vérifier »
   expect(await controles.locator('[data-controle]').evaluateAll((l) => l.map((e) => e.dataset.etat ?? ''))).toEqual(etatsAvant);
   await controles.scrollIntoViewIfNeeded();
   await capturer(page, info, 'T2-acceptee-sans-avant-accepter');

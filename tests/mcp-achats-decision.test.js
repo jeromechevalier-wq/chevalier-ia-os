@@ -113,7 +113,7 @@ describe('Achats par l’assistant : décisions (par le service des Achats, plus
     assert.deepEqual(alertesDeLEcran(d, d.etablissements_fournisseur[0]), []);
     const e = service({ base: fausseBase({ donnees: d }) });
     const lue = await e.s.lireFacture({ email: EMAIL, factureId: F1 });
-    assert.deepEqual([lue.controles.find((c) => c.id === 'iban').etat, lue.controles.find((c) => c.id === 'iban').phrase], ['alerte', 'IBAN à vérifier : la clé de contrôle ne correspond pas']);
+    assert.deepEqual([lue.controles.find((c) => c.id === 'iban').etat, lue.controles.find((c) => c.id === 'iban').phrase], ['alerte', 'Clé de contrôle de l’IBAN incorrecte : comparer avec le PDF']);
     assert.ok(!lue.alertes.some((a) => /iban/i.test(a.code)));
     assert.deepEqual(await e.s.validerFacture({ email: EMAIL, factureId: F1, agenceId: AG_ACTIVE }), { ok: true, factureId: F1, statut: 'acceptee' });
   });
