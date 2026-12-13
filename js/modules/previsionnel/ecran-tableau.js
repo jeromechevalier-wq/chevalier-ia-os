@@ -18,7 +18,7 @@ import { cadreCorrections } from './corrections-liste.js';
 import { enregistrerOctets, TYPE_XLSX } from './telecharger.js';
 import { octetsDeBase64 } from './export-logique.js';
 import {
-  TEXTES, adresse, compterASaisir, construireRangees, estASaisir, largeursEnPourcent, messageAncienFichier, messageErreur, messageGeste, phraseCasesNonEcrites, montantCase, nomMois, phraseCaseRetouchee, styleDeCase, texteDonneesIA, titreMois, titreRecapitulatif, montantEuros,
+  TEXTES, adresse, texteAutre, compterASaisir, construireRangees, estASaisir, largeursEnPourcent, messageAncienFichier, messageErreur, messageGeste, phraseCasesNonEcrites, montantCase, nomMois, phraseCaseRetouchee, styleDeCase, texteDonneesIA, titreMois, titreRecapitulatif, montantEuros,
   avertissementsValidation, dateServeur, jourMois, lireMontantSaisi, montantSaisie, nomCase, phraseChangement, titreMoisValide,
   CLE_PART, PART_TABLEAU_MAX, PART_TABLEAU_MIN, PAS_CLAVIER, bornerPartTableau, documentsNavigables, genreDe, lignesEclairees, lirePartMemorisee, partDepuisPosition, phraseCalcul, phraseRedepot, nbQuestionsAffichees, questionsRedepot, titrePanneau
 } from './logique.js';
@@ -146,34 +146,38 @@ export function rendreTableau(conteneur, { donnees, verifier = verifierAcces }) 
   }
 
   function dessinerLigne(l, ctx, { enGroupe = false } = {}) {
-    const { rep, colLib, colCompte, colsMois } = ctx;
+    const { rep } = ctx;
     const tr = h('tr', { class: `previsionnel-ligne${l.calculee ? ' previsionnel-calculee' : ''}`, dataset: { ligne: String(l.ligne), ...(enGroupe ? { groupe: 'ouvert' } : {}) } });
     const aSaisir = !l.calculee && estASaisir(l.case);
     const eclairee = eclairees().has(l.ligne);
     if (eclairee) tr.classList.add('previsionnel-eclairee');
-    const lib = h('td', { class: 'previsionnel-libelle' }, eclairee ? h('span', { class: 'previsionnel-triangle', 'aria-hidden': 'true' }, '▶ ') : null, aSaisir ? [icone('triangle-alert', { taille: 13 }), ' '] : null, l.libelle || '');
-    habiller(lib, styleDeCase(rep.styles[adresse(colLib, l.ligne)]));
-    const cpt = h('td', { class: 'previsionnel-compte' }, l.compte || '');
-    habiller(cpt, styleDeCase(rep.styles[adresse(colCompte, l.ligne)]));
-    tr.append(lib);
-    if (colCompte) tr.append(cpt);
-    rep.mois_affiches.forEach((m, i) => tr.append(celluleMontant(l, m, styleDeCase(rep.styles[adresse(colsMois[i], l.ligne)]), m === rep.mois)));
+    // Toutes les colonnes du fichier, dans son ordre : libellé, compte, autres colonnes (texte du fichier, jamais corrigées ici) et mois (la case du mois choisi se corrige).
+    for (const col of ctx.cols) {
+      const st = styleDeCase(rep.styles[adresse(col.lettre, l.ligne)]);
+      if (col.genre === 'libelle') {
+        const lib = h('td', { class: 'previsionnel-libelle' }, eclairee ? h('span', { class: 'previsionnel-triangle', 'aria-hidden': 'true' }, '▶ ') : null, aSaisir ? [icone('triangle-alert', { taille: 13 }), ' '] : null, l.libelle || '');
+        tr.append(habiller(lib, st));
+      } else if (col.genre === 'compte') tr.append(habiller(h('td', { class: 'previsionnel-compte' }, l.compte || ''), st));
+      else if (col.genre === 'mois') tr.append(celluleMontant(l, col.mois, st, col.mois === rep.mois));
+      else {
+        const c = l.autres?.[col.lettre];
+        tr.append(habiller(h('td', { class: `previsionnel-autre${c && c.t === undefined ? ' previsionnel-montant' : ''}`, dataset: { colonne: col.lettre } }, texteAutre(c, rep.entete.textes[col.lettre])), st));
+      }
+    }
     return tr;
   }
 
   function ligneVide(n, ctx) {
-    const { rep, colLib, colCompte, colsMois } = ctx;
+    const { rep } = ctx;
     const tr = h('tr', { class: 'previsionnel-vide', 'aria-hidden': 'true', dataset: { ligne: String(n) } });
-    tr.append(habiller(h('td', {}), styleDeCase(rep.styles[adresse(colLib, n)])));
-    if (colCompte) tr.append(habiller(h('td', {}), styleDeCase(rep.styles[adresse(colCompte, n)])));
-    colsMois.forEach((c, i) => tr.append(habiller(h('td', { class: rep.mois_affiches[i] === rep.mois ? 'previsionnel-mois-choisi' : '' }), styleDeCase(rep.styles[adresse(c, n)]))));
+    for (const col of ctx.cols) tr.append(habiller(h('td', { class: col.genre === 'mois' && col.mois === rep.mois ? 'previsionnel-mois-choisi' : '' }), styleDeCase(rep.styles[adresse(col.lettre, n)])));
     return tr;
   }
 
   function ligneGroupe(g, ctx) {
     const { rep, colLib } = ctx;
     const ouvert = lireEtat().depliees.has(g.numero);
-    const colonnes = 1 + (ctx.colCompte ? 1 : 0) + rep.mois_affiches.length;
+    const colonnes = ctx.cols.length;
     const n = g.lignes.length;
     const bouton = h('button', { type: 'button', class: 'previsionnel-groupe-bouton', 'aria-expanded': String(ouvert), dataset: { action: 'groupe', groupe: String(g.numero) },
       onclick: () => { const s = new Set(lireEtat().depliees); if (ouvert) s.delete(g.numero); else s.add(g.numero); poserEtat({ depliees: s }); dessiner(); } },
@@ -186,15 +190,15 @@ export function rendreTableau(conteneur, { donnees, verifier = verifierAcces }) 
     const rep = reponse;
     const colLib = rep.entete.colonne_libelle;
     const colCompte = rep.entete.colonne_compte && rep.entete.colonnes.includes(rep.entete.colonne_compte) ? rep.entete.colonne_compte : null;
-    const colsMois = rep.mois_affiches.map((m) => rep.colonnes_mois[m]);
-    const colonnes = [colLib, ...(colCompte ? [colCompte] : []), ...colsMois];
+    const parMois = new Map(rep.mois_affiches.map((m) => [rep.colonnes_mois[m], m]));
+    const cols = rep.entete.colonnes.map((lettre) => ({ lettre, genre: lettre === colLib ? 'libelle' : lettre === colCompte ? 'compte' : parMois.has(lettre) ? 'mois' : 'autre', mois: parMois.get(lettre) ?? null }));
+    const colonnes = cols.map((c) => c.lettre);
     const pourcents = largeursEnPourcent(colonnes, rep.largeurs);
-    const ctx = { rep, colLib, colCompte, colsMois };
-    const entete = h('tr', {}, colonnes.map((c, i) => {
-      const estMois = i >= colonnes.length - colsMois.length;
-      const m = estMois ? rep.mois_affiches[i - (colonnes.length - colsMois.length)] : null;
-      const th = h('th', { scope: 'col', class: `${estMois ? 'previsionnel-th-mois' : ''}${m === rep.mois ? ' previsionnel-mois-choisi' : ''}`, dataset: m ? { mois: String(m) } : {} }, rep.entete.textes[c] ?? (m ? nomMois(m) : ''));
-      return habiller(th, styleDeCase(rep.styles[adresse(c, rep.entete.ligne)]));
+    const ctx = { rep, colLib, colCompte, cols };
+    const entete = h('tr', {}, cols.map((col) => {
+      const estMois = col.genre === 'mois';
+      const th = h('th', { scope: 'col', class: `${estMois || col.genre === 'autre' ? 'previsionnel-th-mois' : ''}${col.mois === rep.mois ? ' previsionnel-mois-choisi' : ''}`, dataset: col.mois ? { mois: String(col.mois) } : {} }, rep.entete.textes[col.lettre] ?? (estMois ? nomMois(col.mois) : ''));
+      return habiller(th, styleDeCase(rep.styles[adresse(col.lettre, rep.entete.ligne)]));
     }));
     const corps = [];
     for (const r of construireRangees(rep)) {

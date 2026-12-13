@@ -3,8 +3,9 @@
 // le champ « fournisseur » d'un XML Factur-X. Jamais un mot n'importe où dans le texte. Sinon la lecture est exactement celle de tout le monde (test dédié).
 // Une règle peut fournir `lire(pages)` (lecture par code, sans IA) et une consigne pour les appels à l'IA. Un PDF scanné (sans texte) n'a pas de règle.
 import simc from './simc.js';
+import denier from './denier.js';
 
-export const REGLES_FOURNISSEURS = Object.freeze([simc]);
+export const REGLES_FOURNISSEURS = Object.freeze([simc, denier]);
 
 const normaliser = (s) => String(s ?? '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase();
 const chiffres = (s) => String(s ?? '').replace(/\D/g, '');

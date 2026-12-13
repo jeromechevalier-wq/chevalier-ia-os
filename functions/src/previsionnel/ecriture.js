@@ -17,6 +17,18 @@ function enteteDe(E, calcul) {
     const v = calcul.brut(E.onglet, c);
     if (typeof v === 'string' && v.trim() !== '') textes[numVersCol(c.col)] = v.trim();
   }
+  // Une colonne dont le titre est écrit juste au-dessus de la ligne des mois (« 12 MOIS », « % CA ») le garde : le titre le plus proche, sur deux lignes au plus.
+  const toutes = new Set(E.lignes.flatMap((l) => Object.keys(l.autres ?? {})));
+  for (const cle of toutes) {
+    if (textes[cle]) continue;
+    for (let r = E.entete.ligne - 1; r >= Math.max(1, E.entete.ligne - 2) && !textes[cle]; r--) {
+      for (const c of E.onglet.m.parLigne.get(r)?.cellules ?? []) {
+        if (numVersCol(c.col) !== cle) continue;
+        const v = calcul.brut(E.onglet, c);
+        if (typeof v === 'string' && v.trim() !== '') textes[cle] = v.trim();
+      }
+    }
+  }
   const libelle = E.colsLibelle.length ? Math.min(...E.colsLibelle) : null;
   return { ligne: E.entete.ligne, textes, colonneLibelle: libelle ? numVersCol(libelle) : null, derniereLigne: E.lignes.reduce((m, l) => Math.max(m, l.ligne), E.entete.ligne) };
 }

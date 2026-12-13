@@ -7,7 +7,7 @@ import assert from 'node:assert/strict';
 import { test, describe } from 'node:test';
 import { readFileSync, existsSync, readdirSync } from 'node:fs';
 import {
-  ibanMasque, controleIban, controlerFacture, alertesAffichees, PHRASE_IBAN_MASQUE, PHRASE_IBAN_DIFFERENT, PHRASE_IBAN_IDENTIQUE, PHRASE_IBAN_RIEN_A_COMPARER,
+  ibanMasque, controleIban, controlerFacture, alertesAffichees, PHRASE_IBAN_MASQUE, PHRASE_IBAN_DIFFERENT, phraseIbanConnu, PHRASE_IBAN_VU_UNE_FOIS, PHRASE_IBAN_RIEN_A_COMPARER,
 } from '../js/modules/achatsfactures/controles.js';
 import * as controles from '../js/modules/achatsfactures/controles.js';
 import { remplirComptesMaison, viderComptesMaison } from '../js/os/comptes-maison.js';
@@ -43,7 +43,8 @@ describe('H2 la seule alerte : « IBAN différent »', () => {
     assert.deepEqual(alertesAffichees([c]), []);
   });
   test('H2b identique à une facture acceptée : vert ; une facture non acceptée ne sert jamais de référence ; rien à comparer : gris', () => {
-    assert.deepEqual([controleIban(facture(), [acceptee({ iban_normalise: IBAN })]).etat, controleIban(facture(), [acceptee({ iban_normalise: IBAN })]).phrase], ['ok', PHRASE_IBAN_IDENTIQUE]);
+    assert.deepEqual([controleIban(facture(), [acceptee({ iban_normalise: IBAN }), acceptee({ id: 'a2', iban_normalise: IBAN })]).etat, controleIban(facture(), [acceptee({ iban_normalise: IBAN }), acceptee({ id: 'a2', iban_normalise: IBAN })]).phrase], ['ok', phraseIbanConnu(2)]);
+    assert.deepEqual([controleIban(facture(), [acceptee({ iban_normalise: IBAN })]).etat, controleIban(facture(), [acceptee({ iban_normalise: IBAN })]).phrase], ['indisponible', PHRASE_IBAN_VU_UNE_FOIS]);
     for (const autres of [[], [acceptee({ statut: 'refusee', iban_normalise: IBAN })], [acceptee({ statut: 'a_valider', iban_normalise: IBAN })]]) {
       assert.deepEqual([controleIban(facture(), autres).etat, controleIban(facture(), autres).phrase], ['indisponible', PHRASE_IBAN_RIEN_A_COMPARER]);
     }

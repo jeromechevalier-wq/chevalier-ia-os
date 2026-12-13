@@ -25,6 +25,11 @@
 .previsionnel-feuille th, .previsionnel-feuille td { padding: var(--esp-1) var(--esp-3); border: 1px solid var(--prev-feuille-trait); text-align: left; vertical-align: middle; line-height: 1.35; overflow-wrap: anywhere; font-weight: var(--poids-normal); }
 .previsionnel-feuille thead th { position: sticky; top: var(--h-collant-page, 0px); z-index: 3; background: var(--prev-feuille-fond); }
 .previsionnel-feuille .previsionnel-th-mois, .previsionnel-feuille .previsionnel-montant { text-align: right; }
+/* Toutes les colonnes du fichier sont montrées (jusqu'à une vingtaine) : un titre de mois ne se coupe jamais au milieu d'un mot (« SEPTEM BRE »), il se resserre. */
+.previsionnel-feuille th.previsionnel-th-mois { overflow-wrap: normal; word-break: normal; padding-left: var(--esp-1); padding-right: var(--esp-1); font-size: .85em; }
+.previsionnel-feuille td.previsionnel-autre { padding-left: var(--esp-1); padding-right: var(--esp-1); }
+/* Montants des colonnes serrées (18 colonnes) : police un peu plus petite et marges minces, pour qu'un « 100 289,99 » tienne dans sa colonne sans mordre sur la voisine. */
+.previsionnel-feuille td.previsionnel-montant { font-size: .84em; padding-left: 2px; padding-right: 3px; letter-spacing: -.01em; }
 .previsionnel-montant { white-space: nowrap; font-variant-numeric: tabular-nums; }
 .previsionnel-feuille .previsionnel-mois-choisi { border-left: 2px solid var(--prev-feuille-texte); }
 .previsionnel-vide td { height: var(--esp-9); padding-top: 0; padding-bottom: 0; }

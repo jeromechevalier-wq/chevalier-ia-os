@@ -17,7 +17,7 @@ import {
   lecteurAssistant, MESSAGE_ACCES_REFUSE, MESSAGE_PAS_BRANCHEE, MESSAGE_SOUCI, MESSAGE_INTROUVABLE, AVERTISSEMENT, AVERTISSEMENT_FACTURE, COLONNES_JAMAIS_RENDUES, LIMITE_LISTE_MAX,
 } from '../functions/src/base/assistant-achats.js';
 import {
-  service, fausseBase, donneesDeBase, RELATIONS, EMAIL, INTRUS, CONFIG, CONNEXION, F1, F2, F3, CH_OUVERT, CH_TERMINE, AG_ACTIVE, AG_INACTIVE, id,
+  service, fausseBase, donneesDeBase, COLONNES_VUE_TEST, RELATIONS, EMAIL, INTRUS, CONFIG, CONNEXION, F1, F2, F3, CH_OUVERT, CH_TERMINE, AG_ACTIVE, AG_INACTIVE, id,
 } from './_achats-essai.js';
 
 const OUTILS_LECTURE = [lister_factures_achat, lire_facture_achat, lister_chantiers_achat, lister_agences_achat];
@@ -399,20 +399,39 @@ describe('I9 Achats par l’assistant : l’IBAN, une information (12/12/2026)',
   const IBAN = 'FR7630006000011234567890189';
   const IBAN_AUTRE = 'FR1420041010050500013M02606';
   const SIREN = '123456789';
-  const donnees = (ibanDeLAcceptee) => {
+  // `nombre` : combien de factures ACCEPTÉES du fournisseur portent `ibanDeLAcceptee` (1 par défaut) ; les copies sont des factures de plus, acceptées elles aussi.
+  const donnees = (ibanDeLAcceptee, nombre = 1) => {
     const d = donneesDeBase();
     d.factures[0] = { ...d.factures[0], iban_normalise: IBAN, fournisseur_siren: SIREN };
-    if (ibanDeLAcceptee !== undefined) d.factures[1] = { ...d.factures[1], fournisseur_siren: SIREN, iban_normalise: ibanDeLAcceptee };
+    if (ibanDeLAcceptee !== undefined) {
+      d.factures[1] = { ...d.factures[1], fournisseur_siren: SIREN, iban_normalise: ibanDeLAcceptee };
+      for (let i = 1; i < nombre; i += 1) d.factures.push({ ...d.factures[1], id: `00000000-0000-4000-8000-0000000009${String(i).padStart(2, '0')}`, numero: `X${i}`, numero_normalise: `X${i}`, date_facture: `2026-0${i}-15`, montant_ttc: 1000 + i });
+    }
     return d;
   };
   const controle = (r) => r.controles.find((c) => c.id === 'iban');
   const lire = async (d) => { const e = service({ base: fausseBase({ donnees: d }) }); return { r: await e.s.lireFacture({ email: EMAIL, factureId: F1 }), e }; };
 
-  test('I9-1 même IBAN que celui d’une facture acceptée du fournisseur : vert, rien dans les alertes', async () => {
-    const { r } = await lire(donnees(IBAN));
-    assert.deepEqual([controle(r).etat, controle(r).phrase], ['ok', 'Identique à celui des factures acceptées de ce fournisseur']);
+  test('I9-1 même IBAN que celui de 2 factures acceptées du fournisseur : vert avec le vrai nombre, rien dans les alertes', async () => {
+    const { r } = await lire(donnees(IBAN, 2));
+    assert.deepEqual([controle(r).etat, controle(r).phrase], ['ok', 'IBAN déjà utilisé sur 2 factures acceptées de ce fournisseur']);
+    assert.equal(controle((await lire(donnees(IBAN, 3))).r).phrase, 'IBAN déjà utilisé sur 3 factures acceptées de ce fournisseur');
     assert.ok(!JSON.stringify(r.alertes).includes('IBAN'));
     assert.ok(!r.controles.some((c) => c.id === 'iban-historique' || c.id === 'iban-partage'));
+  });
+
+  test('I9-1b une seule facture acceptée avec cet IBAN : gris « connu à partir de la 2e », jamais d’alerte (comme la fiche et la liste)', async () => {
+    const { r } = await lire(donnees(IBAN, 1));
+    assert.deepEqual([controle(r).etat, controle(r).phrase], ['indisponible', 'IBAN vu sur 1 facture acceptée : connu à partir de la 2e facture acceptée']);
+    assert.ok(!JSON.stringify(r.alertes).includes('IBAN'));
+  });
+
+  test('I9-1c l’assistant ne compte pas les factures de test (vue des tests) : 2 factures de test acceptées = rien à comparer', async () => {
+    const d = donnees(IBAN, 2);
+    d.v_factures_test = d.factures.filter((x) => x.statut === 'acceptee' && x.id !== d.factures[0].id).map((x) => ({ facture_id: x.id, marquee: true, par_fournisseur: false }));
+    const e = service({ base: fausseBase({ donnees: d, colonnesEnPlus: COLONNES_VUE_TEST }) });
+    const r = await e.s.lireFacture({ email: EMAIL, factureId: F1 });
+    assert.deepEqual([controle(r).etat, controle(r).phrase], ['indisponible', 'Aucun IBAN sur ses factures acceptées : rien à comparer']);
   });
 
   test('I9-2 IBAN différent : un avertissement sans motif demandé (« IBAN différent de celui que ce fournisseur utilisait »), jamais dans les alertes', async () => {

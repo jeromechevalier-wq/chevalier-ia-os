@@ -31,6 +31,10 @@ async function ouvrir(page, { avecBalance = true, classeur = undefined } = {}) {
   if (avecBalance) await faux.appeler('previsionnel_deposer_document', { genre: 'balance', nom: 'balance-janvier.xlsx', contenu: b64(balanceJanvier()), annee: 2026, mois: 1 });
   await connecter(page, JEROME, { route: 'previsionnel/tableau' });
   await expect(tout(page).locator('table[data-role="feuille"]')).toBeVisible();
+  // Le fichier d'essai a des chiffres de janvier à mars : l'écran s'ouvre sur le mois à faire (avril) ; ces essais travaillent sur janvier, comme la balance déposée.
+  await tout(page).locator('[data-action="ouvrir-vues"]').click();
+  await page.locator('#menu-vues').getByText(/^Janvier/).click();
+  await expect(page.getByRole('heading', { level: 1 })).toContainText('Janvier');
   return faux;
 }
 const cadre = (page) => tout(page).locator('[data-role="questions-mois"]');

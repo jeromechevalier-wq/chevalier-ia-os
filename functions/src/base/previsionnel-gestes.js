@@ -721,8 +721,21 @@ export async function lireEtat(cx, env, { annee, mois }) {
   const etat = await etatDuFichier(cx, env, an);
   if (!etat) return { aucun_fichier: true, annee: an };
   const [questions, documents, recap] = [await lire(cx, 'questions'), await lire(cx, 'documents_annee', [an]), await lire(cx, 'recapitulatif', [an])];
+  // Le prochain mois à faire : celui qui suit le dernier mois validé OU le dernier mois qui a déjà des chiffres dans le fichier (le fichier tel que le client l'a déposé ; un fichier rendu en décembre est rempli jusqu'à l'automne : l'écran s'ouvre sur le mois suivant, jamais sur janvier).
+  // Un mois compte comme « déjà fait » s'il a au moins 30 % des chiffres du mois le mieux rempli du fichier : un loyer ou une échéance isolée posée en décembre ne rend pas toute l'année « passée ».
+  const parMois = new Map();
+  for (const f of etat.classeur.lignes) if (!f.calculee) for (let mm = 1; mm <= 12; mm++) if (f.valeurs[mm] !== null && f.valeurs[mm] !== undefined && f.valeurs[mm] !== 0) parMois.set(mm, (parMois.get(mm) ?? 0) + 1);
+  const plein = Math.max(0, ...parMois.values());
+  const dejaRempli = [...parMois].filter(([, n]) => n >= Math.max(1, plein * 0.3)).map(([mm]) => mm);
+  const valides = [...etat.base.mois.values()].filter((x) => x.etat === 'valide').map((x) => x.mois);
+  let premierAFaire = Math.min(12, Math.max(0, ...valides, ...dejaRempli) + 1);
+  // Un mois non validé où l'outil a déjà rangé des montants (balance, bulletin, main) est le mois EN COURS, même si le client a redéposé un fichier qui les contient : il reste à faire.
+  for (const [cle, c] of etat.base.cases) {
+    const mm = Number(String(cle).split(':')[1]);
+    if (c.montant !== null && c.montant !== undefined && c.montant !== 0 && c.origine && !['fichier', 'fichier_client', 'vide'].includes(c.origine) && !valides.includes(mm)) premierAFaire = Math.min(premierAFaire, mm);
+  }
   let m = mois;
-  if (!m) { const v = [...etat.base.mois.values()].filter((x) => x.etat === 'valide').map((x) => x.mois); m = v.length ? Math.min(12, Math.max(...v) + 1) : 1; }
+  if (!m) m = premierAFaire;
   const rempli = remplirFichier(etat);
   const recalcule = rempli.octets === etat.octets ? etat.classeur : lireClasseur(rempli.octets);
   const duRecalcule = new Map(recalcule.lignes.map((l) => [l.ligne, l]));
@@ -743,21 +756,26 @@ export async function lireEtat(cx, env, { annee, mois }) {
     if (c) { valeur = c.montant ?? null; origine = valeur === null ? 'vide' : c.origine; } else { valeur = f.valeurs[mm] ?? null; origine = valeur === null ? 'vide' : 'fichier'; }
     const caseDuMois = { valeur, origine, valeur_lue: c?.valeurLue ?? null, valeur_lue_genre: genreDeDocument.get(c?.valeurLueDocument) ?? null, document_id: c?.valeurLueDocument ?? null, document_precedent_id: c?.valeurLueDocumentPrecedent ?? null, nb_changements: c?.nbChangements ?? 0, question_ouverte: questionOuverte };
     if (valeur === null) {
-      const motif = mm === m ? motifDeCase({ ligne: b ?? f, c, balances, mois: m, questionOuverte, comptesQuestion, nonLu: b ? nonLues.has(b.id) : false }) : (questionOuverte ? MOTIFS.ligne_douteuse : MOTIFS.mois_vide);
+      const motif = m < premierAFaire ? (questionOuverte ? MOTIFS.ligne_douteuse : MOTIFS.mois_vide) : mm === m ? motifDeCase({ ligne: b ?? f, c, balances, mois: m, questionOuverte, comptesQuestion, nonLu: b ? nonLues.has(b.id) : false }) : (questionOuverte ? MOTIFS.ligne_douteuse : MOTIFS.mois_vide);
       caseDuMois.manque = { motif, code: codeDe(motif) };
     }
     return caseDuMois;
   };
+  const en = etat.classeur.entete ?? { ligne: 1, textes: {}, colonneLibelle: null, derniereLigne: 1 };
+  const colonnesCases = new Set(affiches.map((mm) => etat.classeur.colonnesMois[mm]));
   const lignes = etat.classeur.lignes.map((f) => {
     const b = ligneDuRang.get(f.ligne) ?? null;
-    const base = { ligne: f.ligne, rubrique_ligne: f.rubriqueLigne, libelle: f.libelle, compte: f.compte ?? null, calculee: f.calculee === true, ligne_id: b?.id ?? null, etat: b?.etat ?? null };
+    // Les autres colonnes du fichier (jamais celles des mois montrés, qui ont leur case) : lues dans le fichier REMPLI, pour que « 12 MOIS » et les totaux suivent les montants saisis.
+    const dufichier = duRecalcule.get(f.ligne)?.autres ?? f.autres ?? {};
+    const autres = Object.fromEntries(Object.entries(dufichier).filter(([col]) => col !== etat.classeur.colonneComptes && col !== en.colonneLibelle && !colonnesCases.has(col)));
+    const base = { ligne: f.ligne, rubrique_ligne: f.rubriqueLigne, libelle: f.libelle, compte: f.compte ?? null, calculee: f.calculee === true, ligne_id: b?.id ?? null, etat: b?.etat ?? null, autres };
     const cases = Object.fromEntries(affiches.map((mm) => [mm, caseDe(f, b, mm)]));
     return { ...base, case: cases[m], cases };
   });
   const moisRow = etat.base.mois.get(m);
-  // Styles et largeurs : seulement les colonnes montrées (libellés, compte, mois choisis), à partir de la ligne d'en-tête : le tableau de l'écran n'a pas les autres.
-  const en = etat.classeur.entete ?? { ligne: 1, textes: {}, colonneLibelle: null, derniereLigne: 1 };
-  const lettres = [...new Set([en.colonneLibelle, etat.classeur.colonneComptes, ...affiches.map((mm) => etat.classeur.colonnesMois[mm])].filter(Boolean))].sort((x, y) => NUM_COL(x) - NUM_COL(y));
+  // Styles et largeurs : toutes les colonnes montrées, à partir de la ligne d'en-tête.
+  // TOUTES les colonnes du fichier du client (libellés, compte, « % CA », « 12 MOIS », les 12 mois, « TOTAL »…), dans l'ordre du fichier : l'écran ne laisse rien de côté ; seules les cases des mois montrés se corrigent.
+  const lettres = [...new Set([en.colonneLibelle, etat.classeur.colonneComptes, ...Object.values(etat.classeur.colonnesMois), ...Object.keys(en.textes), ...etat.classeur.lignes.flatMap((f) => Object.keys(f.autres ?? {}))].filter(Boolean))].sort((x, y) => NUM_COL(x) - NUM_COL(y));
   const montrees = new Set(lettres);
   const HEX6 = /^#[0-9A-Fa-f]{6}$/;
   const propre = (st) => (st && typeof st === 'object' ? { ...st, ...(HEX6.test(st.fond) ? {} : { fond: undefined }), ...(HEX6.test(st.couleur) ? {} : { couleur: undefined }) } : st);

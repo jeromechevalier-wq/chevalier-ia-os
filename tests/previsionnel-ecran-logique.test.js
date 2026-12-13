@@ -6,13 +6,30 @@ import { readFileSync } from 'node:fs';
 import { creerServicePrevisionnel } from '../functions/src/base/previsionnel-base.js';
 import { validerConfiguration } from '../functions/src/base/porte-base.js';
 import { fausseBase } from './_previsionnel-fausse-base.js';
+import { lireClasseur, ecrireMontants } from '../functions/src/previsionnel/index.js';
 import { fabriquerClasseur } from './_previsionnel-classeur.js';
 import {
   montantCase, montantEuros, titreMois, nomMois, styleDeCase, largeursEnPourcent, construireRangees, messageAncienFichier, titreRecapitulatif, messageErreur, messageGeste, messageErreurFenetre, phraseCasesNonEcrites, verifierMetadonnees, verifierContenuExcel,
-  estASaisir, texteDonneesIA, SEUIL_GROUPE,
+  estASaisir, texteDonneesIA, SEUIL_GROUPE, texteAutre,
 } from '../js/modules/previsionnel/logique.js';
 
 describe('P6 formats', () => {
+  test('P6.5 une ligne sans montant sur les mois montrés mais avec un chiffre ailleurs (autre mois, total) ne se replie pas', () => {
+    const rien = (n, autres) => ({ ligne: n, libelle: 'S' + n, calculee: false, ligne_id: 'l' + n, case: { valeur: null, manque: { code: 'mois_vide' } }, cases: { 1: { valeur: null, manque: { code: 'mois_vide' } }, 2: { valeur: null, manque: { code: 'mois_vide' } } }, autres });
+    const rep = { mois: 2, mois_affiches: [1, 2], entete: { ligne: 1, derniere_ligne: 6 }, lignes: [2, 3, 4, 5].map((n) => rien(n, n === 3 ? { O: { v: 500, pct: false } } : {})) };
+    const g = construireRangees(rep).map((r) => r.genre);
+    assert.ok(g.includes('ligne') && !g.every((x) => x === 'groupe'), 'la ligne avec un total reste visible');
+  });
+  test('P6.2 autres colonnes du fichier : nombre, pourcentage, texte, numéro de compte, case vide', () => {
+    assert.equal(texteAutre({ v: 90173700, pct: false }).replace(/\s/g, ' '), '901 737');
+    assert.equal(texteAutre({ v: 12.5, pct: true }).replace(/\s/g, ' '), '12,5 %');
+    assert.equal(texteAutre({ v: 100, pct: true }).replace(/\s/g, ' '), '100 %');
+    assert.equal(texteAutre({ t: '% CA' }), '% CA');
+    assert.equal(texteAutre({ v: 70613000, pct: false }, 'N°cte'), '706130');
+    assert.equal(texteAutre(undefined), '');
+    assert.equal(texteAutre({ v: Number.NaN }), '');
+  });
+
   test('P6.2 montants : sans « € », sans décimales rondes, avec centimes seulement s\'il y en a', () => {
     assert.equal(montantCase(250000).replace(/\s/g, ' '), '2 500');
     assert.equal(montantCase(250050).replace(/\s/g, ' '), '2 500,50');
@@ -106,8 +123,16 @@ describe('P6 forme de previsionnel_lire_etat (ce que l\'écran lit)', () => {
     assert.deepEqual(e.mois_valides, []);
     await app('previsionnel_valider_mois', { annee: e.annee, mois: 1 });
     assert.deepEqual((await app('previsionnel_lire_etat', { mois: 3 })).mois_valides, [1]);
-    // styles : seulement les colonnes montrées (libellé, compte, mois affichés) et les lignes de l'en-tête jusqu'à la dernière ; couleurs au format #RRGGBB
-    const montrees = new Set([e.entete.colonne_libelle, e.entete.colonne_compte, ...e.mois_affiches.map((mm) => e.colonnes_mois[mm])]);
+    // TOUTES les colonnes du fichier sont montrées (libellé, compte, les 12 mois, les autres) ; les styles : ces colonnes et les lignes de l'en-tête jusqu'à la dernière ; couleurs au format #RRGGBB
+    const montrees = new Set(e.entete.colonnes);
+    for (const c of [e.entete.colonne_libelle, e.entete.colonne_compte, ...Object.values(e.colonnes_mois)]) assert.ok(montrees.has(c), `colonne du fichier absente de l'écran : ${c}`);
+    const ligneSuivie = e.lignes.find((x) => !x.calculee);
+    for (const m of e.mois_affiches) assert.equal(ligneSuivie.autres[e.colonnes_mois[m]], undefined, 'un mois montré a sa case, pas une copie du fichier');
+    const horsAffichage = Object.keys(e.colonnes_mois).map(Number).filter((m) => !e.mois_affiches.includes(m)).map((m) => e.colonnes_mois[m]);
+    assert.equal(horsAffichage.length, 9, 'les 9 autres mois du fichier ne sont pas des cases à corriger');
+    assert.ok(montrees.has(horsAffichage[0]) && ligneSuivie.autres[horsAffichage[0]] !== undefined || e.lignes.some((x) => Number.isFinite(x.autres[horsAffichage[0]]?.v)), 'un mois hors affichage est lu dans le fichier');
+    assert.ok(Object.values(e.entete.textes).includes('Total') && e.lignes.some((x) => Number.isFinite(x.autres.O?.v)), 'la colonne Total est montrée avec ses chiffres');
+    assert.ok(e.lignes.every((x) => x.autres && typeof x.autres === 'object'), 'chaque ligne porte ses autres colonnes (lues dans le fichier)');
     for (const [a, st] of Object.entries(e.styles)) {
       const [, col, lg] = /^([A-Z]+)(\d+)$/.exec(a);
       assert.ok(montrees.has(col) && Number(lg) >= e.entete.ligne && Number(lg) <= e.entete.derniere_ligne, `style hors tableau : ${a}`);
@@ -116,6 +141,25 @@ describe('P6 forme de previsionnel_lire_etat (ce que l\'écran lit)', () => {
     assert.ok(Object.keys(e.colonnes_mois).length === 12 && !Object.keys(e.styles).some((a) => !montrees.has(/^[A-Z]+/.exec(a)[0])));
     const e6 = await app('previsionnel_lire_etat', { mois: 6 });
     assert.deepEqual(e6.mois_affiches, [3, 4, 5, 6]);
+  });
+  test('P6.2 prochain mois à faire : un fichier déjà rempli jusqu\'en mars s\'ouvre sur avril, et un mois passé n\'a jamais « à saisir »', async () => {
+    const app = await monter();
+    await app('previsionnel_deposer_fichier', { nom: 'prev.xlsx', contenu: fabriquerClasseur().octets.toString('base64') });
+    const e = await app('previsionnel_lire_etat', {});
+    assert.equal(e.mois, 4, 'le fichier a des chiffres de janvier à mars : le mois à faire est avril');
+    const passe = await app('previsionnel_lire_etat', { mois: 2 });
+    const aSaisir = passe.lignes.filter((x) => !x.calculee && estASaisir(x.case));
+    assert.equal(aSaisir.length, 0, 'un mois passé : rien à saisir (les cases vides disent seulement « aucun montant »)');
+    assert.ok(passe.lignes.filter((x) => !x.calculee && x.case.valeur === null).every((x) => x.case.manque.code === 'mois_vide'));
+  });
+  test('P6.2 prochain mois à faire : un chiffre isolé en décembre ne rend pas toute l\'année « passée »', async () => {
+    const app = await monter();
+    const F = fabriquerClasseur();
+    const une = lireClasseur(F.octets).lignes.find((l) => !l.calculee && l.valeurs?.[3] != null);
+    const avecDecembre = ecrireMontants(F.octets, 12, [{ ligne: une.ligne, montant: 123400 }], { ecraser: true }).octets;
+    await app('previsionnel_deposer_fichier', { nom: 'prev.xlsx', contenu: Buffer.from(avecDecembre).toString('base64') });
+    const e = await app('previsionnel_lire_etat', {});
+    assert.equal(e.mois, 4, 'une seule case en décembre : le mois à faire reste avril');
   });
   test('P6.4 donnée manquante : chaque case vide d\'un mois sans montant porte un motif (jamais vide), « à saisir » seulement pour le mois choisi', async () => {
     const app = await monter();

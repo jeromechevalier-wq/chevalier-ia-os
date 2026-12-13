@@ -22,7 +22,7 @@ import { BULLE_CONTACTS_FOURNISSEUR } from '../js/modules/achatscommun/fiche-fou
 import { COLONNES_FACTURE, COLONNES_LIEES as LIEES_MCP, COLONNES_LISTE } from '../functions/src/base/assistant-achats.js';
 import { lire_facture_achat, lister_factures_achat } from '../functions/src/mcp/outils/achats.js';
 import { service, F1, EMAIL } from './_achats-essai.js';
-import { IDENT, listeComplete, nombreLignes } from './_donnees-achatsfactures.js';
+import { IDENT, listeComplete, listeCompleteIbanConnu, nombreLignes } from './_donnees-achatsfactures.js';
 
 const RACINE = fileURLToPath(new URL('..', import.meta.url));
 const lire = (f) => readFileSync(join(RACINE, f), 'utf8');
@@ -72,19 +72,19 @@ describe('A.2 plus d’alerte « Adresse d’envoi », compte des contrôles coh
     assert.equal(c.length, 6);
     assert.ok(alertesAffichees(c).every((a) => !/e-mail|adresse d/i.test(a.message)));
   });
-  test('A.2 la liste « Nos contrôles anti-arnaque », les explications et la pastille comptent 6 contrôles ; « tous verts » = 6', () => {
-    assert.equal(ACTIFS.length, 6);
+  test('A.2 la liste « Nos contrôles anti-arnaque », les explications et la pastille comptent 7 contrôles (dont « même contenu », 13/12/2026) ; « tous verts » = 7', () => {
+    assert.equal(ACTIFS.length, 7);
     assert.ok(!ACTIFS.some((a) => a.id === 'adresse-envoi'));
-    assert.equal(Object.keys(EXPLICATIONS).length, 6);
+    assert.equal(Object.keys(EXPLICATIONS).length, 7);
     assert.ok(!('adresse-envoi' in EXPLICATIONS));
     const vert = (id) => ({ id, titre: id, etat: 'ok', phrase: 'ok' });
     const six = ACTIFS.map((a) => vert(a.id));
     assert.equal(niveauPastille(six, { statut: 'a_valider', extraction: {}, extraction_erreur: null }).niveau, 'ok');
-    assert.notEqual(niveauPastille(six.slice(1), { statut: 'a_valider', extraction: {}, extraction_erreur: null }).niveau, 'ok', 'cinq verts ne suffisent pas');
+    assert.notEqual(niveauPastille(six.slice(1), { statut: 'a_valider', extraction: {}, extraction_erreur: null }).niveau, 'ok', 'six verts sur sept ne suffisent pas');
     assert.match(synthese(six), /Aucun point relevé/);
   });
   test('A.2 la pastille d’une liste de factures ne dépend d’aucune adresse (même résultat avec ou sans e-mail d’envoi)', () => {
-    const liste = listeComplete();
+    const liste = listeCompleteIbanConnu();
     const a = calculerPastilles(liste, nombreLignes(liste), true, true, IDENT);
     const b = calculerPastilles(liste.map((f) => ({ ...f, email_expediteur: `autre-${f.id}@exemple.test` })), nombreLignes(liste), true, true, IDENT);
     assert.deepEqual(b, a);

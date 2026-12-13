@@ -93,17 +93,59 @@ export function controleSiret(x, _essai = false, nomFacture = null) {
   const doute = a.includes('fournisseur_nom_du_client') ? 'l’entreprise qui reçoit la facture' : a.includes('fournisseur_egal_destinataire') ? 'le destinataire' : null;
   return doute ? { ...c, etat: c.etat === 'anomalie' ? 'anomalie' : 'alerte', phrase: `${c.phrase} ; fournisseur à vérifier : même nom que ${doute}` } : c;
 }
+/** Ce que le contrôle ajoute quand le SIREN n'est pas écrit comme tel sur la facture (origine notée par la lecture : `origine_identifiant`, absente = SIRET écrit). */
+const PRECISION_ORIGINE = {
+  siren_pied: () => ' (lu dans les mentions légales)',
+  tva_deduit: (x) => ` (déduit du n° de TVA${x.fournisseur?.tva ? ` ${x.fournisseur.tva}` : ''})`,
+};
+export const BULLE_FOURNISSEUR_UE = 'Ce fournisseur est établi dans un autre pays de l’UE : il n’a ni SIREN ni SIRET. Son n° de TVA intracommunautaire, lu sur la facture, sert à le reconnaître (doublon, IBAN).';
+/** Avertissements de la lecture sur les numéros du fournisseur (clé de TVA qui ne colle pas, deux numéros qui se contredisent) : une phrase à ajouter, vide s'il n'y en a pas. */
+const AVERTISSEMENTS_IDENTIFIANTS = {
+  tva_cle_incorrecte: 'clé du n° de TVA incorrecte, SIREN non déduit',
+  tva_siren_invalide: 'SIREN du n° de TVA invalide',
+  tva_differente_du_siret: 'n° de TVA différent du SIRET',
+  identifiants_differents: 'SIREN du pied de page différent de celui du n° de TVA',
+  identifiant_ambigu: 'deux numéros possibles sur la facture',
+  identite_client_inconnue: 'SIREN du client inconnu : numéro non déduit du texte',
+};
+function phraseDouteIdentifiants(x) {
+  const a = Array.isArray(x?.avertissements) ? x.avertissements : [];
+  const phrases = Object.keys(AVERTISSEMENTS_IDENTIFIANTS).filter((k) => a.some((v) => v === k || v.startsWith(`${k}:`))).map((k) => AVERTISSEMENTS_IDENTIFIANTS[k]);
+  return phrases.length ? ` ; ${phrases.join(' ; ')} : à vérifier` : '';
+}
+/** N° de TVA d'un fournisseur d'un autre pays de l'UE, lu sur la facture (« tva_ue », mis à plat, majuscules) ; null s'il n'y en a pas ou s'il n'a pas la forme d'un n° (2 lettres de pays + caractères). Sert d'identifiant de repli quand il n'y a pas de SIREN. */
+/**
+ * Ce que la fiche montre dans le champ « SIRET lu » (même lecture que le contrôle) : le SIRET, sinon le SIREN lu ailleurs, sinon le n° de TVA d'un fournisseur de l'UE ; undefined = « – ⓘ ».
+ * `fiche` : l'état des corrections (SIREN / SIRET corrigé à la main ou lu), ou null (base sans corrections).
+ */
+export function numeroFournisseurAffiche(f, fiche = null) {
+  const x = f?.extraction;
+  const lu = fiche ? fiche.fournisseur_siret_affiche ?? fiche.fournisseur_siren_affiche : x?.fournisseur?.siret;
+  if (lu) return lu;
+  const siren = sirenDe(x);
+  if (siren) return `SIREN ${siren}`;
+  const ue = tvaUeDe(x);
+  return ue ? `n° de TVA ${ue} (UE)` : undefined;
+}
+export function tvaUeDe(x) {
+  const v = String(x?.fournisseur?.tva_ue ?? '').toUpperCase().replace(/[^0-9A-Z+*]/g, '');
+  return /^[A-Z]{2}[0-9A-Z+*]{4,14}$/.test(v) && !v.startsWith('FR') ? v : null;
+}
 function controleNumero(x) {
   const base = { id: 'siret', titre: 'SIRET du fournisseur' };
   if (!x) return { ...base, etat: 'indisponible', phrase: 'Facture non analysée' };
   if (!x.fournisseur) return { ...base, etat: 'indisponible', aConfirmer: true, phrase: 'Fournisseur non lu' };
   const siret = String(x.fournisseur.siret ?? '').replace(/\s/g, '');
+  const doute = phraseDouteIdentifiants(x);
   if (!siret) {
     // La loi exige le SIREN, pas le SIRET : un SIREN valide seul est une alerte (agence pas identifiée), aucun numéro lisible est une anomalie.
     const sirenBrut = String(x.fournisseur.siren ?? '').replace(/\D/g, '');
-    if (sirenDe(x)) return { ...base, etat: 'alerte', phrase: 'SIREN seul : agence à vérifier' };
+    if (sirenDe(x)) return { ...base, etat: 'alerte', phrase: `SIREN seul : agence à vérifier${PRECISION_ORIGINE[x.origine_identifiant]?.(x) ?? ''}${doute}` };
     if (sirenBrut) return { ...base, etat: 'anomalie', phrase: `SIREN ${sirenBrut} invalide` };
-    return { ...base, etat: 'anomalie', phrase: 'Ni SIREN ni SIRET sur la facture' };
+    // Fournisseur d'un autre pays de l'UE : il n'a pas de SIREN ; son n° de TVA intracommunautaire est son identifiant. Gris, ni vert ni rouge : le SIRET n'existe pas pour lui.
+    const ue = tvaUeDe(x);
+    if (ue) return { ...base, etat: 'indisponible', phrase: `Fournisseur de l’UE : n° de TVA ${ue}${doute}`, bulle: BULLE_FOURNISSEUR_UE };
+    return { ...base, etat: 'anomalie', phrase: `Ni SIREN ni SIRET sur la facture${doute}` };
   }
   if (!siretValide(siret)) return { ...base, etat: 'anomalie', phrase: `SIRET ${siret} invalide` };
   return { ...base, etat: 'ok', phrase: x.numero_saisi_a_la_main ? `SIRET saisi à la main : ${siret}` : `SIRET lu : ${siret}` };
@@ -124,8 +166,16 @@ export function nomEssentiel(s) {
   while (fin > debut && FORMES_JURIDIQUES.has(mots[fin - 1])) fin--;
   return mots.slice(debut, fin).join('');
 }
+/** Les formes juridiques écrites autour d'un nom (en tête et en fin), triées : « SCI Nom » → "sci". Sert à refuser le vert quand deux noms identiques n'ont pas la même forme (la SCI et la société d'exploitation sont deux entités). */
+function formesDe(nom) {
+  const mots = normaliser(String(nom ?? '').replace(/\./g, '')).split(' ').filter(Boolean);
+  let [debut, fin] = [0, mots.length];
+  while (debut < fin && FORMES_JURIDIQUES.has(mots[debut])) debut++;
+  while (fin > debut && FORMES_JURIDIQUES.has(mots[fin - 1])) fin--;
+  return [...mots.slice(0, debut), ...mots.slice(fin)].sort().join(' ');
+}
 /**
- * `identite` : { nom, noms: [...], siren, siret, adresseMots: [...] } de l'espace qui reçoit les factures, donnée par l'appelant (jamais écrite ici).
+ * `identite` : { nom, noms: [...], alias: [...], siren, siret, adresseMots: [...] } de l'espace qui reçoit les factures, donnée par l'appelant (jamais écrite ici).
  * Sans identité (null) : « indisponible » (gris, jamais vert, pas « à confirmer »), avec la phrase qui explique pourquoi.
  */
 export function controleDestinataire(x, identite = null) {
@@ -133,10 +183,23 @@ export function controleDestinataire(x, identite = null) {
   if (!x) return { ...base, etat: 'indisponible', phrase: 'Facture non analysée' };
   if (identite?.illisible) return { ...base, etat: 'indisponible', phrase: PHRASE_IDENTITE_ILLISIBLE };
   if (!identite || !identite.siren) return { ...base, etat: 'indisponible', phrase: PHRASE_IDENTITE_ABSENTE };
-  // Un nom reconnu reste orange (« nom concordant »), jamais vert : seul un numéro SIREN ou SIRET identique donne le vert.
+  // Un nom reconnu reste orange (« nom concordant ») : seul un numéro SIREN ou SIRET identique, ou un nom identique avec l'adresse de la fiche (rue + code postal), donne le vert.
   const estNomConnu = (nom) => {
     const n = nomEssentiel(nom);
     return n !== '' && (identite.noms ?? []).some((c) => nomEssentiel(c) === n);
+  };
+  // Le vert « nom + adresse » : nom IDENTIQUE à un nom accepté de l'espace (aucun ajout deviné ; un établissement se déclare dans les noms acceptés), formes juridiques non contradictoires.
+  const nomIdentique = (nom) => {
+    const n = nomEssentiel(nom);
+    const f = formesDe(nom);
+    return n !== '' && (identite.noms ?? []).some((c) => nomEssentiel(c) === n && (f === '' || formesDe(c) === '' || f === formesDe(c)));
+  };
+  // Un ALIAS déclaré dans les réglages (jamais deviné) : nom IDENTIQUE (espaces, tirets, casse et accents ignorés) ET même forme juridique que lui (aucune d'un côté seulement :
+  // « SCI Nom » n'est pas l'alias « Nom »). Il se déclare tel qu'il est écrit sur les factures : « Société Exemple » et « Exemple » sont deux alias distincts.
+  const estAlias = (nom) => {
+    const n = nomEssentiel(nom);
+    const f = formesDe(nom);
+    return n !== '' && (identite.alias ?? []).some((a) => nomEssentiel(a) === n && formesDe(a) === f);
   };
   const d = x.destinataire ?? {}; // une extraction sans destinataire ne casse jamais la page
   const siren = d.siren?.replace(/\D/g, '') || (d.siret ? d.siret.replace(/\D/g, '').slice(0, 9) : '');
@@ -144,10 +207,15 @@ export function controleDestinataire(x, identite = null) {
   if (siret && siret === identite.siret) return { ...base, etat: 'ok', phrase: `SIRET conforme : ${siret}` };
   if (siren === identite.siren) return { ...base, etat: 'ok', phrase: `SIREN conforme : ${siren}` };
   if (siren) return { ...base, etat: 'anomalie', phrase: `Autre numéro : ${siret || siren} (${d.nom ?? 'nom non lu'})` };
+  // Un alias identique suffit, sans l'adresse (c'est une déclaration explicite). Un SIREN lu différent a déjà été refusé plus haut.
+  if (d.nom && estAlias(d.nom)) return { ...base, etat: 'ok', phrase: 'Adressée au client (alias déclaré dans les réglages)' };
   const nomOk = !!d.nom && estNomConnu(d.nom);
   const adresse = d.adresse ? normaliser(d.adresse) : '';
   const entier = (m) => ` ${adresse} `.includes(` ${m} `); // adresse de la fiche : mots entiers (« 2 rue » n'est pas « 12 rue »)
   const adresseOk = !!adresse && ((identite.adresseMots ?? []).some((m) => adresse.includes(m)) || (identite.adresses ?? []).some((a) => entier(a.rue) && (!a.cp || entier(a.cp))));
+  // Vert : nom identique à un nom accepté ET adresse de la fiche (rue en mots entiers ET code postal ; jamais la ville seule, jamais les mots d'adresse). Sinon, comme avant : orange.
+  const adresseFiche = !!adresse && (identite.adresses ?? []).some((a) => a.rue && a.cp && entier(a.rue) && entier(a.cp));
+  if (nomOk && adresseFiche && nomIdentique(d.nom)) return { ...base, etat: 'ok', phrase: 'Nom et adresse concordants' };
   if (nomOk || adresseOk) {
     const quoi = nomOk && adresseOk ? 'nom et adresse concordants' : nomOk ? 'nom concordant' : 'adresse concordante';
     return { ...base, etat: 'alerte', phrase: `Sans SIREN ni SIRET : ${quoi}` };
@@ -206,11 +274,13 @@ export function numeroNormalise(n) {
 export function controleDoublon(f, autres) {
   const base = { id: 'doublon', titre: 'Doublon' };
   const siren = f.fournisseur_siren ?? sirenDe(f.extraction);
+  const ue = siren ? null : tvaUeDe(f.extraction);
   // Gris, mais jamais vert : si on ne peut pas chercher un doublon, accepter demande un motif.
-  if (!siren) return { ...base, etat: 'indisponible', aConfirmer: true, phrase: 'Non contrôlé : SIRET du fournisseur non lu ou invalide' };
+  if (!siren && !ue) return { ...base, etat: 'indisponible', aConfirmer: true, phrase: 'Non contrôlé : SIRET du fournisseur non lu ou invalide' };
   if (autres === null) return { ...base, etat: 'indisponible', aConfirmer: true, phrase: PHRASE_PRECEDENTES_ILLISIBLES };
   const numero = f.numero_normalise ?? numeroNormalise(f.numero ?? f.extraction?.numero);
-  const candidates = autres.filter((a) => a.id !== f.id && a.statut !== 'refusee');
+  // Sans SIREN, le fournisseur est reconnu par son n° de TVA de l'UE : l'appelant donne les factures de même n° ; une facture qui dit autre chose (`tva_ue` connu et différent) n'est jamais comparée.
+  const candidates = autres.filter((a) => a.id !== f.id && a.statut !== 'refusee' && (!ue || a.tva_ue === undefined || a.tva_ue === ue));
   if (numero) {
     const memes = candidates.filter((a) => (a.numero_normalise ?? numeroNormalise(a.numero)) === numero);
     const acceptee = memes.find((a) => a.statut === 'acceptee');
@@ -223,6 +293,146 @@ export function controleDoublon(f, autres) {
     if (m) return { ...base, etat: 'alerte', phrase: `Doublon possible : même TTC et même date que le n° ${m.numero ?? 'sans numéro'}` };
   }
   return { ...base, etat: 'indisponible', aConfirmer: true, phrase: 'Non contrôlé : n° de facture non lu' };
+}
+
+// ---------- 4 bis. Doublon probable : même contenu (13/12/2026) ----------
+// Deux factures du MÊME fournisseur, de numéros et de dates différents, qui portent le même total et les mêmes lignes de produits : c'est la même commande comptée deux fois.
+// Le contrôle « Doublon » ci-dessus ne voit que le numéro ; celui-ci compare le CONTENU, avec les factures de tous les statuts (« à valider » comprises).
+// L'outil avertit, il ne bloque pas : `sansBlocage` = compté comme un point à vérifier (pastille, synthèse) mais jamais dans `alertesAffichees` (aucun motif exigé pour accepter).
+// Calcul fait ici, en code (aucun calcul de base) : le seul coût est de lire les lignes des voisines de MÊME TOTAL (`candidatsContenu`), jamais celles de tout l'historique.
+export const TITRE_DOUBLON_CONTENU = 'Doublon probable (même contenu)';
+export const SEUIL_LIGNES_IDENTIQUES = 0.6; // part des lignes identiques à partir de laquelle on prévient (orange)
+export const SEUIL_LIGNES_ROUGE = 0.9; // part des lignes identiques à partir de laquelle, avec le MÊME total HT exact (et les autres conditions), le signe est rouge
+export const MIN_LIGNES_IDENTIQUES = 2; // une seule ligne en commun ne prouve rien (abonnement, forfait, commande d'un seul article)
+export const JOURS_ROUGE_MAX = 90; // au-delà de cet écart de dates, la même commande peut être légitimement repassée : orange au plus
+export const PHRASE_CONTENU_ILLISIBLE = 'Non comparée : historique du fournisseur illisible';
+export const PHRASE_CONTENU_TROP = 'Non comparée : ce fournisseur a trop de factures pour les comparer toutes (500 ou plus)';
+
+/** Clé du nom d'un fournisseur sans SIREN : le nom en minuscules, tel quel (un nom vide ne regroupe personne). Le MÊME calcul dans la liste, la fiche et l'assistant : la base compare par « ilike » exact, sans rien retirer. */
+export const cleNomFournisseur = (n) => (String(n ?? '').trim() ? String(n).toLowerCase() : '');
+
+const centimes = (x) => (x === null || x === undefined || x === '' || !Number.isFinite(Number(x)) ? null : Math.round(Number(x) * 100));
+/** Nombre lu en texte avec virgule (« 2,5 ») ou point ; null si ce n'est pas un nombre. */
+const nombreLu = (x) => { if (x === null || x === undefined || x === '') return null; const n = Number(String(x).replace(',', '.')); return Number.isFinite(n) ? n : null; };
+
+/** Référence « à plat » : majuscules, sans accent, sans espace ni ponctuation (« K417 5120-047 731 » → « K4175120047731 »). */
+export const referenceCompacte = (r) => String(r ?? '').normalize('NFD').replace(/[̀-ͯ]/g, '').toUpperCase().replace(/[^A-Z0-9]/g, '');
+
+/**
+ * Deux références désignent le même produit : identiques une fois mises à plat, ou l'une porte devant l'autre un petit code de lot ou interne
+ * (« K417 5120047731 » et « 5120047731 »). Le code de tête doit contenir une lettre (ou n'être que des zéros) et faire 5 caractères au plus ; le reste, 6 au moins avec un chiffre.
+ */
+export function memeReference(a, b) {
+  if (!a || !b) return false;
+  if (a === b) return true;
+  const [court, long] = a.length <= b.length ? [a, b] : [b, a];
+  const ecart = long.length - court.length;
+  if (court.length < 6 || !/\d/.test(court) || ecart > 5 || !long.endsWith(court)) return false;
+  const tete = long.slice(0, ecart);
+  return /[A-Z]/.test(tete) || /^0+$/.test(tete);
+}
+
+/** Une ligne de période ou de contrat (abonnement, loyer, entretien, « du 01/11 au 30/11 », un mois) : elle se répète sans être un doublon, elle ne compte ni pour ni contre. */
+const MOTS_PERIODE = /\b(abonnement|abt|loc|loyer|redevance|mensualite|mensuel|mensuelle|trimestre|trimestriel|trimestrielle|annuel|annuelle|forfait|periode|assurance|leasing|location|cotisation|contrat|entretien|maintenance|telesurveillance|janvier|fevrier|mars|avril|mai|juin|juillet|aout|septembre|octobre|novembre|decembre)\b|\bdu \d{1,2} \d{1,2}\b.*\bau \d{1,2} \d{1,2}\b/;
+export const lignePeriodique = (designation) => MOTS_PERIODE.test(normaliser(designation));
+
+/** Lignes qui comptent pour la comparaison : ni vides, ni à 0 € (une ligne gratuite ne change rien à la commande), ni de période. Chaque ligne : référence à plat (peut être vide), désignation à plat, quantité. */
+export function lignesComparables(lignes) {
+  const gratuite = (l) => (centimes(l.montant_ht) !== null ? centimes(l.montant_ht) === 0 : centimes(l.prix_unitaire_ht) === 0);
+  return (lignes ?? [])
+    .filter((l) => l && !l.ligne_vide && (String(l.reference_fournisseur ?? '').trim() || String(l.designation ?? '').trim()) && !gratuite(l) && !lignePeriodique(l.designation))
+    .map((l) => ({ ref: referenceCompacte(l.reference_fournisseur), des: normaliser(l.designation), qte: nombreLu(l.quantite) }));
+}
+
+const memeQuantite = (a, b) => (a === null && b === null) || (a !== null && b !== null && Math.abs(a - b) < 1e-6);
+const DESIGNATION_MIN = 4; // une désignation plus courte (« Port », « RAS ») ne prouve rien
+
+/**
+ * Combien de lignes sont identiques et sur combien (le plus grand des deux nombres de lignes).
+ * `fortes` : même référence (et même quantité) ; `faibles` : une des deux lignes n'a pas de référence, on compare alors la désignation mise à plat (et la quantité).
+ * Les prix peuvent différer un peu.
+ */
+export function compterLignesIdentiques(lignesA, lignesB) {
+  const a = lignesComparables(lignesA);
+  const libres = lignesComparables(lignesB);
+  const sur = Math.max(a.length, libres.length);
+  const utilisable = (l) => Boolean(l.ref) || l.des.length >= DESIGNATION_MIN;
+  const utilisables = Math.min(a.filter(utilisable).length, libres.filter(utilisable).length);
+  const periodiques = (lignesA ?? []).some((x) => x && lignePeriodique(x.designation)) || (lignesB ?? []).some((x) => x && lignePeriodique(x.designation));
+  let fortes = 0;
+  let faibles = 0;
+  for (const l of a) {
+    let i = l.ref ? libres.findIndex((m) => m.ref && memeReference(l.ref, m.ref) && memeQuantite(l.qte, m.qte)) : -1;
+    if (i >= 0) { fortes++; libres.splice(i, 1); continue; }
+
+    i = l.des.length >= DESIGNATION_MIN ? libres.findIndex((m) => (!m.ref || !l.ref) && m.des === l.des && memeQuantite(l.qte, m.qte)) : -1;
+    if (i >= 0) { faibles++; libres.splice(i, 1); }
+  }
+  return { identiques: fortes + faibles, fortes, faibles, sur, utilisables, periodiques };
+}
+
+const estAvoirDoc = (x) => x?.type_document === 'avoir';
+
+/**
+ * Voisines de même fournisseur qui peuvent ressembler à `f` : même total HT ou même total TTC (non nul), l'une et l'autre des factures (pas des avoirs), aucune de test.
+ * Premier tri, sans les lignes : c'est lui qui dit quelles lignes aller lire (jamais celles de tout l'historique).
+ */
+export function candidatsContenu(f, voisines) {
+  if (!Array.isArray(voisines) || estAvoirDoc(f) || f.test === true) return [];
+  const ht = centimes(f.montant_ht);
+  const ttc = centimes(f.montant_ttc);
+  return voisines.filter((a) => a.id !== f.id && !estAvoirDoc(a) && a.test !== true
+    && ((ht !== null && ht !== 0 && centimes(a.montant_ht) === ht) || (ttc !== null && ttc !== 0 && centimes(a.montant_ttc) === ttc)));
+}
+
+const jourDe = (d) => { const m = /^(\d{4})-(\d{2})-(\d{2})/.exec(String(d ?? '')); return m ? Date.UTC(Number(m[1]), Number(m[2]) - 1, Number(m[3])) / 86_400_000 : null; };
+
+/**
+ * `contenu` : { lignes (celles de f ; sinon `lignesDeF`), lignesVoisines : Map(id → lignes) ou null (lecture impossible), voisines (facultatif : les voisines de même fournisseur, SIREN ou à défaut même nom ; sinon `voisines`), raison ('trop' : plus de 500 factures chez ce fournisseur ; sinon illisible) }.
+ * Vert : aucune voisine de même total, ou aucune ne lui ressemble. Orange : même total (HT ou TTC) ET au moins 60 % de lignes identiques (2 au moins).
+ * Rouge : 90 % au moins de lignes identiques toutes reconnues par leur référence, même total HT exact, autre facture acceptée ou à valider, dates à 90 jours au plus l'une de l'autre.
+ * Gris (jamais vert) : historique ou lignes illisibles, ou rien de comparable, alors qu'une voisine a le même total. Avoir, facture de test : non comparés.
+ */
+export function controleDoublonContenu(f, voisines, contenu, lignesDeF = []) {
+  const base = { id: 'doublon_contenu', titre: TITRE_DOUBLON_CONTENU, sansBlocage: true };
+  if (estAvoirDoc(f)) return { ...base, etat: 'ok', phrase: 'Avoir : pas de comparaison de contenu' };
+  if (f.test === true) return { ...base, etat: 'indisponible', phrase: 'Facture de test : non comparée' };
+  if (voisines === null) return { ...base, etat: 'indisponible', aSavoir: true, phrase: contenu?.raison === 'trop' ? PHRASE_CONTENU_TROP : PHRASE_CONTENU_ILLISIBLE };
+  const candidats = candidatsContenu(f, voisines);
+  if (candidats.length === 0) return { ...base, etat: 'ok', phrase: 'Aucune autre facture de ce fournisseur ne lui ressemble' };
+  const miennes = contenu?.lignes ?? lignesDeF;
+  const lues = contenu?.lignesVoisines ?? null;
+  const ht = centimes(f.montant_ht);
+  const trouvees = [];
+  let nonLues = 0;
+  let rienDeComparable = 0;
+  for (const a of candidats) {
+    const siennes = lues?.get(a.id);
+    if (!lues || !Array.isArray(miennes) || miennes.length === 0 || !Array.isArray(siennes) || siennes.length === 0) { nonLues++; continue; }
+    const r = compterLignesIdentiques(miennes, siennes);
+    if (r.utilisables === 0) { if (!r.periodiques) rienDeComparable++; continue; } // lignes de période seulement : facture récurrente, rien à signaler ; sinon rien d'exploitable : gris
+    if (r.identiques >= MIN_LIGNES_IDENTIQUES && r.identiques / r.sur >= SEUIL_LIGNES_IDENTIQUES) {
+      const memeHt = ht !== null && ht !== 0 && centimes(a.montant_ht) === ht;
+      const ecart = jourDe(f.date_facture) !== null && jourDe(a.date_facture) !== null ? Math.abs(jourDe(f.date_facture) - jourDe(a.date_facture)) : null;
+      const rouge = r.identiques / r.sur >= SEUIL_LIGNES_ROUGE && r.faibles === 0 && memeHt && a.statut !== 'refusee' && ecart !== null && ecart <= JOURS_ROUGE_MAX;
+      trouvees.push({ a, ...r, part: r.identiques / r.sur, memeHt, rouge });
+    }
+  }
+  if (trouvees.length === 0) {
+    const a = candidats[0];
+    const n = a.numero ?? 'sans numéro';
+    if (nonLues > 0) return { ...base, etat: 'indisponible', aSavoir: true, phrase: `Même total que la facture ${n} : lignes non lues, comparer à la main` };
+    if (rienDeComparable > 0) return { ...base, etat: 'indisponible', aSavoir: true, phrase: `Même total que la facture ${n} : lignes sans référence ni désignation exploitable, comparer à la main` };
+    return { ...base, etat: 'ok', phrase: 'Aucune autre facture de ce fournisseur ne lui ressemble' };
+  }
+  trouvees.sort((x, y) => Number(y.rouge) - Number(x.rouge) || y.part - x.part || Number(y.memeHt) - Number(x.memeHt) || String(x.a.id).localeCompare(String(y.a.id)));
+  const m = trouvees[0];
+  const statut = m.a.statut === 'acceptee' ? ', déjà acceptée' : m.a.statut === 'refusee' ? ', déjà refusée' : '';
+  const s = (n) => (n > 1 ? 's' : '');
+  const reste = trouvees.length > 1 ? ` (et ${trouvees.length - 1} autre${s(trouvees.length - 1)})` : '';
+  const memeTotal = m.memeHt ? 'même total' : 'même total TTC';
+  const phrase = `Ressemble à la facture ${m.a.numero ?? 'sans numéro'}${m.a.date_facture ? ` du ${dateFr(m.a.date_facture)}` : ''} : ${m.identiques} ligne${s(m.identiques)} sur ${m.sur} identique${s(m.identiques)}${m.faibles ? ' (certaines reconnues à leur désignation)' : ''}, ${memeTotal}${statut}${reste}`;
+  return { ...base, etat: m.rouge ? 'anomalie' : 'alerte', phrase, autreFactureId: m.a.id };
 }
 
 // ---------- Outils IBAN ----------
@@ -292,14 +502,27 @@ export function ibanPartiel(brut) {
 // L'alerte ne bloque rien et ne demande aucun motif (`sansMotif` : elle n'entre ni dans `alertesAffichees` ni dans les points d'attention de la décision).
 /** La phrase de l'unique alerte IBAN. */
 export const PHRASE_IBAN_DIFFERENT = 'IBAN différent de celui que ce fournisseur utilisait';
-export const PHRASE_IBAN_IDENTIQUE = 'Identique à celui des factures acceptées de ce fournisseur';
+/** « IBAN connu = 2 factures acceptées » (décision du 13/12/2026) : un IBAN porté par au moins 2 AUTRES factures acceptées DISTINCTES du même fournisseur est connu (vert, pas d'alerte). */
+export const IBAN_CONNU_A_PARTIR_DE = 2;
+/** `soi` : la facture examinée est elle-même acceptée (elle n'est jamais comptée comme « autre », mais le texte dit le total avec elle). */
+export const phraseIbanConnu = (n, soi = false) => (soi ? `IBAN déjà utilisé sur ${n} autres factures acceptées de ce fournisseur (avec celle-ci, ${n + 1})` : `IBAN déjà utilisé sur ${n} factures acceptées de ce fournisseur`);
+/** Une seule facture acceptée porte cet IBAN : information grise, jamais une alerte. */
+export const PHRASE_IBAN_VU_UNE_FOIS = 'IBAN vu sur 1 facture acceptée : connu à partir de la 2e facture acceptée';
+export const PHRASE_IBAN_VU_UNE_FOIS_SOI = 'IBAN vu sur 1 autre facture acceptée (avec celle-ci, 2) : connu à partir de la 2e facture acceptée';
+export const BULLE_IBAN_VU_UNE_FOIS = 'Cet IBAN figure sur une seule facture déjà acceptée de ce fournisseur. Dès la 2e facture acceptée avec le même IBAN, il sera considéré comme connu. Rien n’est bloqué.';
+/** Un AUTRE IBAN est déjà connu (2 factures acceptées ou plus) et celui-ci n'a été vu que sur 1 facture acceptée : le moment où l'avertissement sert le plus (orange, sans motif, sans blocage). */
+export const PHRASE_IBAN_DIFFERENT_VU_UNE_FOIS = 'IBAN différent de celui habituellement utilisé par ce fournisseur (vu sur 1 seule facture)';
 /** IBAN COMPLET dont la clé de contrôle est fausse (souvent un IBAN mal lu par l'IA) : décision du 12/12/2026, GARDÉ en simple information (même famille que « IBAN différent » : sans motif, sans blocage), orange. */
 export const PHRASE_IBAN_INVALIDE = 'Clé de contrôle de l’IBAN incorrecte : comparer avec le PDF';
 /** IBAN masqué sur le document (étoiles) ou lu en partie : état neutre, aucune alerte (décision du 13/12/2026 : l'alerte ne sonne que si l'IBAN CHANGE). */
 export const PHRASE_IBAN_PARTIEL = 'IBAN non lisible en entier (masqué sur le document)';
 export const BULLE_IBAN_PARTIEL = 'Le document imprime cet IBAN en partie masqué (ou la lecture n’en a pris qu’une partie) : il n’y a rien à comparer. L’IBAN lu est gardé tel quel ; l’alerte ne sonne que si un IBAN complet change.';
 export const PHRASE_IBAN_RIEN_A_COMPARER = 'Aucun IBAN sur ses factures acceptées : rien à comparer';
-/** `memeFournisseur` : les autres factures du même SIREN (null = lecture impossible). Sans lecture, sans SIRET, sans IBAN ou avec un IBAN masqué : gris, sans alerte. */
+const estAvoirDocIban = (x) => x?.type_document === 'avoir';
+/** Deux lignes de la base qui sont le même document : même n° normalisé, ou (sans n° commun) même date de facture et même TTC. */
+const memeDocument = (x, y) => (!!x.numero_normalise && x.numero_normalise === y.numero_normalise)
+  || (x.date_facture != null && x.montant_ttc != null && x.date_facture === y.date_facture && Number(x.montant_ttc) === Number(y.montant_ttc));
+/** `memeFournisseur` : les autres factures du même SIREN, ou, pour un fournisseur de l'UE sans SIREN, du même n° de TVA (null = lecture impossible). Sans lecture, sans SIRET, sans IBAN ou avec un IBAN masqué : gris, sans alerte. */
 export function controleIban(f, memeFournisseur = []) {
   const base = { id: 'iban', titre: 'IBAN' };
   const iban = ibanFacture(f);
@@ -308,11 +531,28 @@ export function controleIban(f, memeFournisseur = []) {
   if (!ibanValide(iban) && (ibanEtoile(f.extraction?.iban) || ibanPartiel(iban))) return { ...base, etat: 'indisponible', phrase: PHRASE_IBAN_PARTIEL, bulle: BULLE_IBAN_PARTIEL }; // gris « – ⓘ », compté « aucun point relevé »
   if (!ibanValide(iban)) return { ...base, etat: 'alerte', sansMotif: true, phrase: PHRASE_IBAN_INVALIDE }; // information seule : n'entre ni dans les alertes ni dans les points à vérifier
   const siren = f.fournisseur_siren ?? sirenDe(f.extraction);
-  if (!siren) return { ...base, etat: 'indisponible', phrase: PHRASE_SIRET_NON_LU };
+  const ue = siren ? null : tvaUeDe(f.extraction);
+  if (!siren && !ue) return { ...base, etat: 'indisponible', phrase: PHRASE_SIRET_NON_LU };
   if (memeFournisseur === null) return { ...base, etat: 'indisponible', phrase: PHRASE_PRECEDENTES_ILLISIBLES };
-  const connus = new Set(memeFournisseur.filter((a) => a.id !== f.id && a.statut === 'acceptee').map((a) => normaliserIban(a.iban_normalise)).filter((x) => !!x && !ibanMasque(x) && !ibanPartiel(x)));
-  if (connus.size === 0) return { ...base, etat: 'indisponible', phrase: PHRASE_IBAN_RIEN_A_COMPARER };
-  if (connus.has(iban)) return { ...base, etat: 'ok', phrase: PHRASE_IBAN_IDENTIQUE };
+  // Seules les factures ACCEPTÉES comptent (une facture refusée ou à valider n'apprend rien ; une facture acceptée puis archivée compte encore, l'archivage est un simple rangement) ;
+  // comparaison sur l'IBAN normalisé (espaces, casse). Le « 2 » compte des factures DISTINCTES : ni avoir, ni facture de test, et une copie (même n° normalisé, ou même date et même TTC) ne compte qu'une fois.
+  const compte = (a) => a.statut === 'acceptee' && !estAvoirDocIban(a) && a.test !== true;
+  const acceptees = memeFournisseur.filter((a) => a.id !== f.id && compte(a) && (!ue || a.tva_ue === undefined || a.tva_ue === ue));
+  const utiles = acceptees.map((a) => ({ a, iban: normaliserIban(a.iban_normalise) })).filter((x) => !!x.iban && !ibanMasque(x.iban) && !ibanPartiel(x.iban));
+  if (utiles.length === 0) return { ...base, etat: 'indisponible', phrase: PHRASE_IBAN_RIEN_A_COMPARER };
+  const distinctes = (liste) => {
+    const gardees = [];
+    for (const { a } of liste) if (!gardees.some((g) => memeDocument(g, a))) gardees.push(a);
+    return gardees.length;
+  };
+  const nombre = distinctes(utiles.filter((x) => x.iban === iban));
+  const soi = f.statut === 'acceptee' && compte(f);
+  if (nombre >= IBAN_CONNU_A_PARTIR_DE) return { ...base, etat: 'ok', phrase: phraseIbanConnu(nombre, soi) };
+  if (nombre === 1) {
+    const autreConnu = [...new Set(utiles.map((x) => x.iban))].some((i) => i !== iban && distinctes(utiles.filter((x) => x.iban === i)) >= IBAN_CONNU_A_PARTIR_DE);
+    if (autreConnu) return { ...base, etat: 'alerte', sansMotif: true, phrase: PHRASE_IBAN_DIFFERENT_VU_UNE_FOIS };
+    return { ...base, etat: 'indisponible', phrase: soi ? PHRASE_IBAN_VU_UNE_FOIS_SOI : PHRASE_IBAN_VU_UNE_FOIS, bulle: BULLE_IBAN_VU_UNE_FOIS };
+  }
   return { ...base, etat: 'alerte', sansMotif: true, phrase: PHRASE_IBAN_DIFFERENT };
 }
 
@@ -330,6 +570,11 @@ function avecLecture(x, c) {
   const points = [];
   if (a.includes('documents_non_saisis')) points.push(`PDF à plusieurs documents : n° ${(x.documents_non_saisis ?? []).map((d) => d.numero).join(', ')} à saisir`);
   if (a.includes('lecture_par_code_incomplete') || a.includes('lecture_par_code_impossible')) points.push('lecture propre au fournisseur en échec : comparer avec le PDF');
+  if (a.includes('remise_a_verifier')) points.push('remise à vérifier : comparer avec le PDF');
+  if (a.includes('lignes_lues_en_ttc')) points.push('montants de lignes lus en TTC, convertis en HT : à vérifier');
+  if (a.includes('bl_ambigu')) points.push('numéro de BL ambigu sur certaines lignes : comparer avec le PDF');
+  if (a.includes('bl_a_verifier')) points.push('numéros de BL à vérifier : comparer avec le PDF');
+  if (a.includes('taux_tva_multiples')) points.push('plusieurs taux de TVA : taux des lignes non relevés');
   if (a.includes('pages_non_lues') || a.includes('pages_non_reconnues')) points.push('des pages du PDF ne sont pas lues');
   if (points.length) return { ...c, etat: c.etat === 'anomalie' ? 'anomalie' : 'alerte', phrase: `${c.phrase} ; ${points.join(' ; ')}` };
   return x?.regle_fournisseur && c.etat === 'ok' ? { ...c, phrase: `${c.phrase} (règle propre au fournisseur)` } : c;
@@ -360,18 +605,19 @@ export function problemeLecture(f) {
   return null;
 }
 
-/** Les six vérifications actives (« Doublon » et « IBAN » ont besoin des autres factures du même fournisseur, null si leur lecture a échoué ; « Lignes » a besoin des lignes lues, null si leur lecture a échoué).
+/** Les six vérifications actives (plus le « Doublon probable (même contenu) » quand l'appelant donne `contenu`, voir `controleDoublonContenu` : { lignes, lignesVoisines } ; sans `contenu`, rien de plus) (« Doublon » et « IBAN » ont besoin des autres factures du même fournisseur, null si leur lecture a échoué ; « Lignes » a besoin des lignes lues, null si leur lecture a échoué).
  *  `identite` : voir `controleDestinataire` (null = destinataire non vérifié).
  *  `fournisseurEssai` (A41) : le fournisseur de la facture est coché « fournisseur d'essai » (voir controleSiret). */
-export function controlerFacture(f, memeFournisseur, lignes, identite = null, { fournisseurEssai = false } = {}) {
+export function controlerFacture(f, memeFournisseur, lignes, identite = null, { fournisseurEssai = false, contenu = undefined } = {}) {
   const x = f.extraction_erreur ? null : f.extraction;
   const probleme = problemeLecture(f);
   const liste = [controleTotaux(x, f.type_document === 'avoir'), controleSiret(x, fournisseurEssai, f.fournisseur), controleDestinataire(x, identite)];
   const lues = probleme ? liste.map((c) => ({ ...c, phrase: probleme })) : liste;
   const doublon = controleDoublon({ id: f.id, numero: f.numero ?? null, montant_ttc: f.montant_ttc ?? null, date_facture: f.date_facture ?? null, fournisseur_siren: f.fournisseur_siren, numero_normalise: f.numero_normalise, extraction: x }, memeFournisseur);
-  const e = { id: f.id, fournisseur_siren: f.fournisseur_siren, iban_normalise: f.iban_normalise, extraction: x };
+  const e = { id: f.id, statut: f.statut, type_document: f.type_document, test: f.test, fournisseur_siren: f.fournisseur_siren, iban_normalise: f.iban_normalise, extraction: x };
   const iban = controleIban(e, memeFournisseur);
-  return [...lues, doublon, probleme ? { ...iban, phrase: probleme } : iban, controleLignes(f, lignes)];
+  const contenuCtl = contenu === undefined ? [] : [controleDoublonContenu({ id: f.id, type_document: f.type_document ?? null, montant_ht: f.montant_ht ?? null, montant_ttc: f.montant_ttc ?? null, date_facture: f.date_facture ?? null, statut: f.statut ?? null, test: (contenu?.test ?? f.test) === true }, contenu?.voisines !== undefined ? contenu.voisines : memeFournisseur, contenu, lignes)];
+  return [...lues, doublon, ...contenuCtl, probleme ? { ...iban, phrase: probleme } : iban, controleLignes(f, lignes)];
 }
 
 /** Phrase de synthèse en haut des vérifications. Ne dit jamais « facture sûre ». `decidee` : facture déjà acceptée ou refusée. */
@@ -406,7 +652,16 @@ export const ALERTES_MAX = 20;
 /** Alertes réellement affichées (celles qui demandent un motif pour accepter) : les vérifications actives en orange (« alerte ») ou rouge (« anomalie »), et les grises « à confirmer » (vérification impossible sur un point grave : orange). Les autres grises sont ignorées, et le simple avertissement `sansMotif` (IBAN différent) aussi. */
 export function alertesAffichees(controles) {
   return controles
-    .filter((c) => !c.sansMotif && (c.etat === 'alerte' || c.etat === 'anomalie' || c.aConfirmer))
+    .filter((c) => !c.sansMotif && !c.sansBlocage && (c.etat === 'alerte' || c.etat === 'anomalie' || c.aConfirmer))
     .map((c) => ({ code: c.id.slice(0, TEXTE_MAX), niveau: c.etat === 'anomalie' ? 'rouge' : 'orange', message: (c.phrase.startsWith(c.titre) ? c.phrase : `${c.titre} : ${c.phrase}`).slice(0, TEXTE_MAX) }))
+    .slice(0, ALERTES_MAX);
+}
+
+/** Points à vérifier montrés dans la liste et la pastille : les alertes qui demandent un motif PLUS les points qui avertissent sans rien bloquer (`sansBlocage` : même contenu qu'une autre facture).
+ *  Chaque point porte `autre` (identifiant de l'autre facture) quand il en désigne une. Jamais envoyé à la décision : seul `alertesAffichees` l'est. */
+export function pointsAffiches(controles) {
+  return controles
+    .filter((c) => (!c.sansMotif && !c.sansBlocage && (c.etat === 'alerte' || c.etat === 'anomalie' || c.aConfirmer)) || (c.sansBlocage && (c.etat === 'alerte' || c.etat === 'anomalie')))
+    .map((c) => ({ code: c.id.slice(0, TEXTE_MAX), niveau: c.etat === 'anomalie' ? 'rouge' : 'orange', message: (c.phrase.startsWith(c.titre) ? c.phrase : `${c.titre} : ${c.phrase}`).slice(0, TEXTE_MAX), ...(c.autreFactureId ? { autre: c.autreFactureId } : {}) }))
     .slice(0, ALERTES_MAX);
 }
