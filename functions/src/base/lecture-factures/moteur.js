@@ -67,6 +67,8 @@ const nombreSur = (v) => {
   const n = typeof v === 'number' ? v : Number(String(v).replace(/\s/g, '').replace(',', '.'));
   return Number.isFinite(n) && Math.abs(n) < 1e9 ? n : null;
 };
+/** Une remise en % (0 exclu : « pas de remise » reste null). */
+const pourcentSur = (v) => { const n = nombreSur(v); return n !== null && n > 0 && n <= 100 ? n : null; };
 const dateSur = (v) => {
   const t = texteSur(v, 20);
   const m = t && /^(\d{4})-(\d{2})-(\d{2})/.exec(t);
@@ -160,7 +162,7 @@ export function mettreEnForme(lu, { typeAvoir = false, espace = null } = {}) {
     const q = horsPrix ? null : nombreSur(o.quantite);
     return {
       reference_fournisseur: texteSur(o.reference ?? o.reference_fournisseur, 120), designation, quantite: !avoir && q !== null && montant !== null && montant < 0 ? -Math.abs(q) : q, unite: horsPrix ? null : texteSur(o.unite, 40),
-      prix_unitaire_ht: horsPrix ? null : nombreSur(o.prix_unitaire_ht), remise_pct: null, montant_ht: montant,
+      prix_unitaire_ht: horsPrix ? null : nombreSur(o.prix_unitaire_ht), remise_pct: horsPrix ? null : pourcentSur(o.remise_pct), montant_ht: montant,
       taux_tva: tauxTva !== null && tauxTva >= 0 && tauxTva <= 100 ? tauxTva : null,
     };
   }).filter(Boolean);
@@ -323,7 +325,7 @@ export async function lireFacture({ fichier, modele = MODELE_LECTURE_FACTURES, m
   const forme = mettreEnForme(json, { espace });
   if (lectureVide(forme)) return { ok: false, erreur: 'Lecture impossible : rien de lisible sur la facture.', format: tri.format, appels, secours };
   // Un PDF texte sans SIRET ni SIREN du fournisseur et AVEC une image en première page (ou image non détectable) : le modèle qui lit les images regarde l'en-tête. Jamais si le secours a déjà lu le fichier.
-  if (tri.format === FORMATS.PDF_TEXTE && !secours && tri.images !== false) await completerIdentite({ forme, commun, delais, espace, avertissements, signaler });
+  if (tri.format === FORMATS.PDF_TEXTE && !secours && tri.images !== false) await completerIdentite({ forme, commun, delais, espace, avertissements, signaler, texte });
   if (forme.scan.montant_ht !== null && lignesFausses(forme.lignes, forme.scan.montant_ht)) avertissements.push('somme_lignes_differente_ht');
   noter(forme, { avertissements, regle, lecture: 'ia' });
   return { ok: true, format: tri.format, ...forme, autres: [], appels, avertissements, secours, regle_fournisseur: regle?.id ?? null };
@@ -335,7 +337,7 @@ export async function lireFacture({ fichier, modele = MODELE_LECTURE_FACTURES, m
  * de certificateur) : ni numéro ni adresse. Sans aucun SIREN du client connu, la concordance des deux noms est exigée.
  * Un échec de cet appel (réseau, délai, refus, réponse illisible) ne fait pas rater la lecture : il est signalé par un code seul (`signaler`). Son coût est dans `appels`, comme celui des autres. `forme` est modifié sur place.
  */
-async function completerIdentite({ forme, commun, delais, espace, avertissements, signaler }) {
+async function completerIdentite({ forme, commun, delais, espace, avertissements, signaler, texte = '' }) {
   const ex = forme.scan.extraction;
   if (ex.fournisseur.siret || ex.fournisseur.siren) return;
   const consigne = ex.destinataire.nom ? `${CONSIGNE_IDENTITE}\nLe client de cette facture est (d'après une première lecture) : ${ex.destinataire.nom}.` : CONSIGNE_IDENTITE;
@@ -363,9 +365,12 @@ async function completerIdentite({ forme, commun, delais, espace, avertissements
   const adresse = texteSur(lu.adresse, 300);
   const avant = JSON.stringify(f);
   if (numero) { f.siret = numero.siret; f.siren = numero.siren; }
+  const autre = Boolean((!f.nom && nom) || (!f.adresse && adresse));
   if (!f.nom && nom) { f.nom = nom; forme.scan.fournisseur = nom; }
   if (!f.adresse && adresse) f.adresse = adresse;
-  if (JSON.stringify(f) !== avant) avertissements.push('identite_completee_par_image');
+  // Un numéro relu sur l'image qui est DÉJÀ écrit dans le texte du PDF n'est pas un doute : seul un numéro absent du texte demande un coup d'œil.
+  const dejaDansLeTexte = Boolean(numero) && chiffresDe(texte).includes(numero.siren);
+  if (JSON.stringify(f) !== avant && (autre || !dejaDansLeTexte)) avertissements.push('identite_completee_par_image');
 }
 
 /** F : ce que la lecture signale est rangé AVEC la facture (extraction), pour être vu à l'écran et par l'assistant. */

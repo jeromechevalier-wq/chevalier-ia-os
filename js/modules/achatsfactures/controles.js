@@ -124,6 +124,20 @@ export function nomEssentiel(s) {
   while (fin > debut && FORMES_JURIDIQUES.has(mots[fin - 1])) fin--;
   return mots.slice(debut, fin).join('');
 }
+/** Mots qui ouvrent un ajout d'établissement derrière le nom de l'espace (« … Atelier Relais », « … Agence de Ville ») : seuls ceux-là permettent de reconnaître le nom. « Services » n'en est pas un. */
+const MOTS_ETABLISSEMENT = new Set(['atelier', 'ateliers', 'agence', 'depot', 'site', 'siege', 'etablissement', 'magasin', 'succursale', 'bureau', 'bureaux', 'chantier', 'entrepot']);
+/** Vrai si `nomLu` est le nom de l'espace suivi d'un ajout d'établissement (ou précédé d'une forme juridique) : mots entiers, accents et casse ignorés. Jamais « à peu près » : « Nom04 Services » n'est pas reconnu. */
+export function nomAvecEtablissement(nomLu, nomEspace) {
+  const cible = nomEssentiel(nomEspace);
+  if (!cible) return false;
+  const mots = normaliser(String(nomLu ?? '').replace(/\./g, '')).split(' ').filter(Boolean);
+  let debut = 0;
+  while (debut < mots.length && FORMES_JURIDIQUES.has(mots[debut])) debut++;
+  for (let fin = debut + 1; fin < mots.length; fin++) {
+    if (mots.slice(debut, fin).join('') === cible) return MOTS_ETABLISSEMENT.has(mots[fin]);
+  }
+  return false;
+}
 /**
  * `identite` : { nom, noms: [...], siren, siret, adresseMots: [...] } de l'espace qui reçoit les factures, donnée par l'appelant (jamais écrite ici).
  * Sans identité (null) : « indisponible » (gris, jamais vert, pas « à confirmer »), avec la phrase qui explique pourquoi.
@@ -133,10 +147,10 @@ export function controleDestinataire(x, identite = null) {
   if (!x) return { ...base, etat: 'indisponible', phrase: 'Facture non analysée' };
   if (identite?.illisible) return { ...base, etat: 'indisponible', phrase: PHRASE_IDENTITE_ILLISIBLE };
   if (!identite || !identite.siren) return { ...base, etat: 'indisponible', phrase: PHRASE_IDENTITE_ABSENTE };
-  // Un nom reconnu reste orange (« nom concordant »), jamais vert : seul un numéro SIREN ou SIRET identique donne le vert.
+  // Un nom seul reste orange (« nom concordant ») : seul un numéro SIREN ou SIRET identique, ou le nom ET l'adresse ensemble, donne le vert.
   const estNomConnu = (nom) => {
     const n = nomEssentiel(nom);
-    return n !== '' && (identite.noms ?? []).some((c) => nomEssentiel(c) === n);
+    return n !== '' && (identite.noms ?? []).some((c) => nomEssentiel(c) === n || nomAvecEtablissement(nom, c));
   };
   const d = x.destinataire ?? {}; // une extraction sans destinataire ne casse jamais la page
   const siren = d.siren?.replace(/\D/g, '') || (d.siret ? d.siret.replace(/\D/g, '').slice(0, 9) : '');
@@ -148,8 +162,10 @@ export function controleDestinataire(x, identite = null) {
   const adresse = d.adresse ? normaliser(d.adresse) : '';
   const entier = (m) => ` ${adresse} `.includes(` ${m} `); // adresse de la fiche : mots entiers (« 2 rue » n'est pas « 12 rue »)
   const adresseOk = !!adresse && ((identite.adresseMots ?? []).some((m) => adresse.includes(m)) || (identite.adresses ?? []).some((a) => entier(a.rue) && (!a.cp || entier(a.cp))));
+  // Nom ET adresse de l'espace concordent (14/12/2026) : deux indices indépendants, pas d'alerte (seul le nom ou seule l'adresse reste orange).
+  if (nomOk && adresseOk) return { ...base, etat: 'ok', phrase: 'Nom et adresse concordants' };
   if (nomOk || adresseOk) {
-    const quoi = nomOk && adresseOk ? 'nom et adresse concordants' : nomOk ? 'nom concordant' : 'adresse concordante';
+    const quoi = nomOk && adresseOk ? 'nom et adresse concordants' : nomOk ? 'nom concordant' : d.nom ? `adresse concordante, nom lu différent (« ${d.nom} »)` : 'adresse concordante';
     return { ...base, etat: 'alerte', phrase: `Sans SIREN ni SIRET : ${quoi}` };
   }
   if (!d.nom && !d.adresse) return { ...base, etat: 'indisponible', phrase: 'Destinataire non lu' };
