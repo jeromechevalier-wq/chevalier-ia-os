@@ -35,6 +35,9 @@ export const SECONDES_LIEN_PDF = 600;
 const valeur = (x) => (typeof x === 'function' ? x() : x);
 
 /** @param {{ client: object | (() => object), actions: object | (() => object) }} dep */
+/** N° de TVA de l'UE d'une analyse, null s'il n'y en a pas ou si l'analyse est illisible. */
+const tvaUeSure = (e) => { try { return tvaUeDe({ fournisseur: e?.fournisseur }) ?? null; } catch { return null; } };
+
 export function creerDonneesExaminer({ client, actions }) {
   /** Une facture par son identifiant (null si introuvable), avec le nom de son chantier (jointure refaite ici). Lève une erreur si la lecture échoue. */
   async function lireFacture(id) {
@@ -61,14 +64,15 @@ export function creerDonneesExaminer({ client, actions }) {
   }
 
   /**
-   * Fournisseur de l'UE (sans SIREN) : les autres factures de même nom ET de même n° de TVA (`extraction.fournisseur.tva_ue`), pour « Doublon » et « IBAN ». Sans colonne dédiée en base (une migration
-   * est proposée, non installée), le nom sert à réduire la lecture, puis le n° de TVA tranche. Null si la liste est incomplète ; lève une erreur si la lecture échoue.
+   * Fournisseur de l'UE (sans SIREN) : les autres factures de même nom, sauf celles qui portent un AUTRE n° de TVA connu (`extraction.fournisseur.tva_ue`), pour « Doublon » et « IBAN ».
+   * Une facture sans n° de TVA lu (lue avant ce contrôle) reste candidate, comme dans la liste : mieux vaut un doublon possible qu'un faux « Aucun ». Sans colonne dédiée en base
+   * (migration à grouper plus tard, non installée), le nom réduit la lecture. Null si la liste est incomplète ; lève une erreur si la lecture échoue.
    */
   async function listerMemeTvaUe(tva, nom, sauf) {
     if (!cleNomFournisseur(nom)) return [];
     const r = await valeur(client).lire(TABLE_FACTURES, { colonnes: [...COLONNES_LIEES, 'extraction'], filtres: [['fournisseur', 'ilike', String(nom)], ['id', 'neq', sauf]], tri: ['id'], tailleLot: LIMITE_HISTORIQUE, pagesMax: 1 });
     if (r.tronque || r.lignes.length >= LIMITE_HISTORIQUE) return null;
-    return r.lignes.filter((a) => !a.fournisseur_siren && cleNomFournisseur(a.fournisseur) === cleNomFournisseur(nom) && tvaUeDe(a.extraction) === tva).map(({ extraction: _e, ...a }) => ({ ...a, tva_ue: tva }));
+    return r.lignes.filter((a) => !a.fournisseur_siren && cleNomFournisseur(a.fournisseur) === cleNomFournisseur(nom) && [tva, null].includes(tvaUeSure(a.extraction))).map(({ extraction: e, ...a }) => (tvaUeSure(e) ? { ...a, tva_ue: tva } : a));
   }
 
   /** « Même contenu » : les autres factures d'un fournisseur SANS SIREN, de même nom (majuscules et espaces mis à part) ; seulement celles qui n'ont pas non plus de SIREN. Null si la liste est incomplète ; lève une erreur si la lecture échoue. */

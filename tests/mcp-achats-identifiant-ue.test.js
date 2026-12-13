@@ -25,4 +25,8 @@ describe('assistant : fournisseur de l\'UE (n° de TVA)', () => {
     const r = await lire(base([fac(701, { statut: 'acceptee', extraction: extraction('PL0987654321') }), fac(702)]), 702);
     assert.equal(ctl(r, 'doublon').etat, 'ok');
   });
+  test('U3 B1 : ancienne facture acceptée sans n° de TVA lu (même nom, même numéro) : doublon rouge, jamais un faux « Aucun »', async () => {
+    const r = await lire(base([fac(701, { statut: 'acceptee', extraction: { numero: 'FX-1' } }), fac(702)]), 702);
+    assert.equal(ctl(r, 'doublon').etat, 'anomalie');
+  });
 });

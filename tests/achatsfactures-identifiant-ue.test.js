@@ -4,7 +4,7 @@
 import { test, describe } from 'node:test';
 import assert from 'node:assert/strict';
 import { expect } from './_expect-achatsfactures.js';
-import { controleSiret, controleDoublon, controleIban, controlerFacture, tvaUeDe, synthese } from '../js/modules/achatsfactures/controles.js';
+import { controleSiret, controleDoublon, controleIban, controlerFacture, tvaUeDe, numeroFournisseurAffiche, synthese } from '../js/modules/achatsfactures/controles.js';
 import { calculerPastilles } from '../js/modules/achatsfactures/pastilles.js';
 import { creerDonneesExaminer, lireContenuFiche } from '../js/modules/achatsfactures/donnees-examiner.js';
 import { EXPLICATIONS } from '../js/modules/achatsfactures/explications.js';
@@ -26,17 +26,17 @@ describe('1. Le contrôle « SIRET du fournisseur » pour un fournisseur de l\'U
   });
   test('1.2 sans n° de TVA lisible : toujours rouge « Ni SIREN ni SIRET » (rien n\'est inventé)', () => {
     expect(controleSiret(extr({ fournisseur: fournisseurUe({ tva_ue: null, tva: null }) })).etat).toBe('anomalie');
-    expect(controleSiret(extr({ fournisseur: fournisseurUe({ tva_ue: 'FR40552100018' }) })).etat).toBe('anomalie'); // un n° français n'est jamais un identifiant « UE »
+    expect(controleSiret(extr({ fournisseur: fournisseurUe({ tva_ue: 'FR25900000019' }) })).etat).toBe('anomalie'); // un n° français n'est jamais un identifiant « UE »
     expect(tvaUeDe(extr({ fournisseur: fournisseurUe({ tva_ue: 'pl 123.456.78.90' }) }))).toBe('PL1234567890');
   });
   test('1.3 un SIRET ou un SIREN lu passe avant le n° de TVA', () => {
-    expect(controleSiret(extr({ fournisseur: fournisseurUe({ siren: '552100018' }) })).etat).toBe('alerte');
-    expect(controleSiret(extr({ fournisseur: fournisseurUe({ siret: '55210001800019' }) })).phrase).toMatch(/SIRET lu/);
+    expect(controleSiret(extr({ fournisseur: fournisseurUe({ siren: '900000019' }) })).etat).toBe('alerte');
+    expect(controleSiret(extr({ fournisseur: fournisseurUe({ siret: '90000001900019' }) })).phrase).toMatch(/SIRET lu/);
   });
   test('1.4 SIREN lu ailleurs que sur un SIRET : la phrase dit d\'où il vient ; avertissements de lecture repris', () => {
-    const f = { nom: 'X', siret: null, siren: '552100018', adresse: null, tva: 'FR40552100018' };
+    const f = { nom: 'X', siret: null, siren: '900000019', adresse: null, tva: 'FR25900000019' };
     expect(controleSiret(extr({ fournisseur: f, origine_identifiant: 'siren_pied' })).phrase).toBe('SIREN seul : agence à vérifier (lu dans les mentions légales)');
-    expect(controleSiret(extr({ fournisseur: f, origine_identifiant: 'tva_deduit' })).phrase).toBe('SIREN seul : agence à vérifier (déduit du n° de TVA FR40552100018)');
+    expect(controleSiret(extr({ fournisseur: f, origine_identifiant: 'tva_deduit' })).phrase).toBe('SIREN seul : agence à vérifier (déduit du n° de TVA FR25900000019)');
     expect(controleSiret(extr({ fournisseur: f, origine_identifiant: undefined })).phrase).toBe('SIREN seul : agence à vérifier'); // valeur écrite : phrase d'avant, inchangée
     expect(controleSiret(extr({ fournisseur: f, origine_identifiant: 'siren_pied', avertissements: ['identifiants_differents'] })).phrase).toMatch(/pied de page différent de celui du n° de TVA : à vérifier/);
   });
@@ -83,18 +83,25 @@ describe('3. L\'écran : lecture des factures du même n° de TVA', () => {
   const bruit = [
     { id: 'u1', fournisseur: 'EXEMPLE Sp. z o.o.', fournisseur_siren: null, extraction: extr(), statut: 'acceptee' },
     { id: 'u2', fournisseur: 'Exemple Sp. z o.o.', fournisseur_siren: null, extraction: extr({ fournisseur: fournisseurUe({ tva_ue: AUTRE_TVA }) }), statut: 'acceptee' },
-    { id: 'u3', fournisseur: 'Exemple Sp. z o.o.', fournisseur_siren: '552100018', extraction: extr(), statut: 'acceptee' },
+    { id: 'u3', fournisseur: 'Exemple Sp. z o.o.', fournisseur_siren: '900000019', extraction: extr(), statut: 'acceptee' },
     { id: 'u4', fournisseur: 'Exemple Sp. z o.o.', fournisseur_siren: null, extraction: {}, statut: 'acceptee' },
   ];
   test('3.1 listerMemeTvaUe : même nom, sans SIREN, même n° de TVA seulement ; l\'analyse n\'est pas rendue ; liste coupée : null', async () => {
     const { client, actions, appels } = faux(bruit);
     const dn = creerDonneesExaminer({ client, actions });
     const r = await dn.listerMemeTvaUe(TVA, 'Exemple Sp. z o.o.', 'a');
-    expect(r.map((a) => a.id)).toEqual(['u1']);
-    expect(r[0].extraction).toBe(undefined); expect(r[0].tva_ue).toBe(TVA);
+    expect(r.map((a) => a.id)).toEqual(['u1', 'u4']); // u2 : AUTRE n° de TVA connu, écartée ; u3 : a un SIREN ; u4 : ancienne facture sans n° de TVA lu, gardée (jamais de faux « Aucun »)
+    expect(r[0].extraction).toBe(undefined); expect(r[0].tva_ue).toBe(TVA); expect(r[1].tva_ue).toBe(undefined);
     expect(appels[0].opts.colonnes).toContain('extraction');
     expect(await creerDonneesExaminer({ client: faux([], true).client, actions }).listerMemeTvaUe(TVA, 'Exemple Sp. z o.o.', 'a')).toBeNull();
     expect(await dn.listerMemeTvaUe(TVA, '  ', 'a')).toEqual([]);
+  });
+  test('3.1b B1 : ancienne facture acceptée sans n° de TVA lu, même nom et même numéro : « Doublon » rouge, jamais un faux « Aucun »', async () => {
+    const ancienne = { id: 'old', statut: 'acceptee', numero: 'F1', numero_normalise: 'F1', fournisseur: 'Exemple Sp. z o.o.', fournisseur_siren: null, extraction: { numero: 'F1' }, iban_normalise: null };
+    const dn = creerDonneesExaminer({ ...faux([ancienne]), });
+    const memes = await dn.listerMemeTvaUe(TVA, 'Exemple Sp. z o.o.', 'a');
+    expect(memes.map((a) => a.id)).toEqual(['old']);
+    expect(controleDoublon(fac('a'), memes).etat).toBe('anomalie');
   });
   test('3.2 la fiche : « même contenu » compare avec les factures de même n° de TVA (comme avec un SIREN)', async () => {
     const dn = { lireLignesContenu: async (ids) => new Map(ids.map((id) => [id, []])), lireTestFacture: async () => new Set(), listerMemeNom: async () => assert.fail('le nom ne sert pas : le n° de TVA a donné la liste') };
@@ -102,5 +109,20 @@ describe('3. L\'écran : lecture des factures du même n° de TVA', () => {
     const r = await lireContenuFiche(dn, f, [{ id: 'u1', statut: 'acceptee', type_document: 'facture', montant_ht: 100, montant_ttc: 120 }], false);
     expect(r.voisines.map((a) => a.id)).toEqual(['u1']);
     expect((await lireContenuFiche(dn, f, null, false)).raison).toBe('trop');
+  });
+});
+
+describe('4. Le champ « SIRET lu » de la fiche (I8)', () => {
+  test('4.1 n° de TVA de l\'UE montré dans les deux cas (avec ou sans la vue des corrections), SIREN lu ailleurs, jamais « – » quand un n° est connu', () => {
+    const vide = { fournisseur_siret_affiche: null, fournisseur_siren_affiche: null };
+    expect(numeroFournisseurAffiche(fac('a'), null)).toBe('n° de TVA PL1234567890 (UE)');
+    expect(numeroFournisseurAffiche(fac('a'), vide)).toBe('n° de TVA PL1234567890 (UE)');
+    expect(numeroFournisseurAffiche(fac('a'), { ...vide, fournisseur_siren_affiche: '900000019' })).toBe('900000019');
+    expect(numeroFournisseurAffiche(fac('a', { extraction: extr({ fournisseur: fournisseurUe({ tva_ue: null, siren: '900000019' }) }) }), vide)).toBe('SIREN 900000019');
+    expect(numeroFournisseurAffiche(fac('a', { extraction: extr({ fournisseur: fournisseurUe({ tva_ue: null }) }) }), vide)).toBe(undefined);
+  });
+  test('4.2 « deux numéros possibles » est dit dans la phrase (jamais seulement « Ni SIREN ni SIRET »)', () => {
+    const c = controleSiret(extr({ fournisseur: fournisseurUe({ tva_ue: null }), avertissements: ['identifiant_ambigu:siren'] }));
+    expect(c.etat).toBe('anomalie'); expect(c.phrase).toMatch(/deux numéros possibles sur la facture : à vérifier/);
   });
 });

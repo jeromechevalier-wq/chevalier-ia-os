@@ -105,13 +105,28 @@ const AVERTISSEMENTS_IDENTIFIANTS = {
   tva_siren_invalide: 'SIREN du n° de TVA invalide',
   tva_differente_du_siret: 'n° de TVA différent du SIRET',
   identifiants_differents: 'SIREN du pied de page différent de celui du n° de TVA',
+  identifiant_ambigu: 'deux numéros possibles sur la facture',
+  identite_client_inconnue: 'SIREN du client inconnu : numéro non déduit du texte',
 };
 function phraseDouteIdentifiants(x) {
   const a = Array.isArray(x?.avertissements) ? x.avertissements : [];
-  const phrases = Object.keys(AVERTISSEMENTS_IDENTIFIANTS).filter((k) => a.includes(k)).map((k) => AVERTISSEMENTS_IDENTIFIANTS[k]);
+  const phrases = Object.keys(AVERTISSEMENTS_IDENTIFIANTS).filter((k) => a.some((v) => v === k || v.startsWith(`${k}:`))).map((k) => AVERTISSEMENTS_IDENTIFIANTS[k]);
   return phrases.length ? ` ; ${phrases.join(' ; ')} : à vérifier` : '';
 }
 /** N° de TVA d'un fournisseur d'un autre pays de l'UE, lu sur la facture (« tva_ue », mis à plat, majuscules) ; null s'il n'y en a pas ou s'il n'a pas la forme d'un n° (2 lettres de pays + caractères). Sert d'identifiant de repli quand il n'y a pas de SIREN. */
+/**
+ * Ce que la fiche montre dans le champ « SIRET lu » (même lecture que le contrôle) : le SIRET, sinon le SIREN lu ailleurs, sinon le n° de TVA d'un fournisseur de l'UE ; undefined = « – ⓘ ».
+ * `fiche` : l'état des corrections (SIREN / SIRET corrigé à la main ou lu), ou null (base sans corrections).
+ */
+export function numeroFournisseurAffiche(f, fiche = null) {
+  const x = f?.extraction;
+  const lu = fiche ? fiche.fournisseur_siret_affiche ?? fiche.fournisseur_siren_affiche : x?.fournisseur?.siret;
+  if (lu) return lu;
+  const siren = sirenDe(x);
+  if (siren) return `SIREN ${siren}`;
+  const ue = tvaUeDe(x);
+  return ue ? `n° de TVA ${ue} (UE)` : undefined;
+}
 export function tvaUeDe(x) {
   const v = String(x?.fournisseur?.tva_ue ?? '').toUpperCase().replace(/[^0-9A-Z+*]/g, '');
   return /^[A-Z]{2}[0-9A-Z+*]{4,14}$/.test(v) && !v.startsWith('FR') ? v : null;

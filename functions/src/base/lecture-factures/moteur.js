@@ -180,9 +180,17 @@ export function mettreEnForme(lu, { typeAvoir = false, espace = null, parCode = 
     };
   }).filter(Boolean);
   ajouterFraisPied(lignes, l.frais_pied, ht);
-  const destinataire = destinataireSur(l.destinataire ?? { nom: l.client });
+  let destinataire = destinataireSur(l.destinataire ?? { nom: l.client });
   // Le SIRET du fournisseur n'est jamais celui du client (destinataire) : un numéro identique est écarté (null), jamais gardé comme celui du fournisseur.
   const sirenEspace = chiffresDe(espace?.siren) || chiffresDe(espace?.siret).slice(0, 9);
+  // Un SIREN du client déduit d'un n° de TVA ne fait JAMAIS tomber un SIRET écrit : si ce n° est celui du vendeur (SIRET écrit, ou n° de TVA lu pour le fournisseur), l'IA s'est trompée de personne, il est ignoré.
+  if (destinataire.siren_origine === 'tva') {
+    const tvaVendeur = tvaCompacte(l.fournisseur_tva ?? l.tva ?? (l.fournisseur && typeof l.fournisseur === 'object' ? l.fournisseur.tva : null));
+    if (destinataire.siren !== sirenEspace && ((siret.length === 14 && siret.slice(0, 9) === destinataire.siren) || (tvaVendeur && tvaVendeur === destinataire.tva))) {
+      const { tva: _t, siren_origine: _o, ...resteDest } = destinataire;
+      destinataire = { ...resteDest, siren: null };
+    }
+  }
   const sirensClient = [destinataire.siren, sirenEspace].filter(Boolean);
   const duClient = siret.length === 14 && sirensClient.includes(siret.slice(0, 9));
   const autreSiren = siret.length === 14 && sirensClient.length > 0 && !duClient;
@@ -228,6 +236,8 @@ function identifiantParTva(brut, { siret, sirensClient, tvaClient, ecarte }) {
   if (!tva || ecarte || tva === tvaCompacte(tvaClient)) return vide;
   const fr = lireTvaFrancaise(tva);
   if (fr) {
+    // Sans aucun SIREN du client connu (ni l'espace, ni le destinataire), rien n'est déduit d'un n° français : il pourrait être celui du client (garde-fou du second regard sur l'image).
+    if (!siret && sirensClient.length === 0) return { ...vide, avertissements: ['identite_client_inconnue'] };
     if (!fr.siren) return { ...vide, avertissements: [fr.raison === 'cle_incorrecte' ? 'tva_cle_incorrecte' : 'tva_siren_invalide'] };
     if (sirensClient.includes(fr.siren)) return vide;
     if (siret) return { ...vide, tva: fr.tva, avertissements: fr.siren === siret.slice(0, 9) ? [] : ['tva_differente_du_siret'] };
@@ -384,13 +394,19 @@ function completerParTexte({ forme, texte, espace }) {
   const f = ex.fournisseur;
   const sirenEspace = chiffresDe(espace?.siren) || chiffresDe(espace?.siret).slice(0, 9);
   if (!ex.destinataire.siren && !ex.destinataire.siret) {
-    const c = chercherTvaClient(texte, { exclureSirens: [] });
-    if (c) ex.destinataire = { ...ex.destinataire, siren: c.siren, tva: c.tva, siren_origine: 'tva' };
+    const c = chercherTvaClient(texte);
+    // Jamais un SIREN de client qui est celui du fournisseur déjà lu (SIRET ou SIREN écrit) : la ligne « TVA » était celle du vendeur.
+    if (c && c.siren !== (f.siret ?? f.siren ?? '').slice(0, 9)) ex.destinataire = { ...ex.destinataire, siren: c.siren, tva: c.tva, siren_origine: 'tva' };
   }
   if (f.siret) return;
   const av = (forme.avertissementsIdentite ??= []);
-  const trouve = chercherIdentifiantsVendeur(texte, { sirens: [ex.destinataire.siren, sirenEspace].filter(Boolean), tvas: [ex.destinataire.tva].filter(Boolean) });
+  const sirensClient = [ex.destinataire.siren, sirenEspace].filter(Boolean);
+  const trouve = chercherIdentifiantsVendeur(texte, { sirens: sirensClient, tvas: [ex.destinataire.tva].filter(Boolean) });
   for (const a of trouve.avertissements) if (!av.includes(a)) av.push(a);
+  // Sans aucun SIREN du client connu, un SIREN ou un n° de TVA français du texte pourrait être celui du client : rien n'est pris (seul le n° de l'UE, jamais celui d'un client français, passe). Le doute est noté.
+  if (sirensClient.length === 0) {
+    if (trouve.siret || trouve.siren_pied || trouve.tva_fr) { av.push('identite_client_inconnue'); trouve.siret = null; trouve.siren_pied = null; trouve.tva_fr = null; }
+  }
   const sirenTva = trouve.tva_fr?.siren ?? null;
   if (trouve.siret) { f.siret = trouve.siret; f.siren = trouve.siret.slice(0, 9); ex.origine_identifiant = 'siret_texte'; }
   else if (trouve.siren_pied && (!f.siren || ex.origine_identifiant === 'tva_deduit')) {

@@ -451,11 +451,11 @@ export function creerAssistantAchats({
       const r = await lire('factures', { colonnes: COLONNES_LIEES, filtres: [['fournisseur_siren', `eq.${siren}`], ['id', `neq.${f.id}`]], tri: ['id'], limite: LIMITE_HISTORIQUE });
       meme = r.lignes.length >= LIMITE_HISTORIQUE ? null : r.lignes;
     }
-    // Fournisseur de l'UE sans SIREN : même nom ET même n° de TVA (comme l'écran, donnees-examiner.js listerMemeTvaUe) ; sans cette lecture, « Doublon » et « IBAN » restent gris.
+    // Fournisseur de l'UE sans SIREN : même nom, sauf un AUTRE n° de TVA connu (comme l'écran, donnees-examiner.js listerMemeTvaUe ; une facture sans n° de TVA lu reste candidate) ; sans cette lecture, « Doublon » et « IBAN » restent gris.
     const ue = siren ? null : tvaUeDe(f.extraction);
     if (ue && cleNomFournisseur(f.fournisseur)) {
       const r = await lire('factures', { colonnes: [...COLONNES_LIEES, 'extraction'], filtres: [['fournisseur', motifNomExact(f.fournisseur)], ['id', `neq.${f.id}`]], tri: ['id'], limite: LIMITE_HISTORIQUE });
-      meme = r.lignes.length >= LIMITE_HISTORIQUE ? null : r.lignes.filter((a) => !a.fournisseur_siren && cleNomFournisseur(a.fournisseur) === cleNomFournisseur(f.fournisseur) && tvaUeDe(a.extraction) === ue).map(({ extraction: _e, ...a }) => ({ ...a, tva_ue: ue }));
+      meme = r.lignes.length >= LIMITE_HISTORIQUE ? null : r.lignes.filter((a) => !a.fournisseur_siren && cleNomFournisseur(a.fournisseur) === cleNomFournisseur(f.fournisseur) && [ue, null].includes(tvaUeDe(a.extraction) ?? null)).map(({ extraction: e, ...a }) => (tvaUeDe(e) ? { ...a, tva_ue: ue } : a));
     }
     const lignes = (await lire('lignes_facture', { colonnes: COLONNES_LIGNE, filtres: [['facture_id', `eq.${f.id}`]], tri: ['position'] })).lignes;
     // L'acceptation n'utilise que les alertes à motif : « même contenu » n'en est pas une, ses lectures sont inutiles ici.

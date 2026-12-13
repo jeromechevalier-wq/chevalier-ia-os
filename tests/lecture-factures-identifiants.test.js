@@ -7,9 +7,9 @@ import { lireFacture } from '../functions/src/base/lecture-factures/moteur.js';
 import { chercherIdentifiantsVendeur, chercherTvaClient, cleTvaFrancaise, lireTvaFrancaise, tvaUeValide, sirenJuste } from '../functions/src/base/lecture-factures/identifiants.js';
 import { controleSiret, controleDestinataire, sirenDe } from '../js/modules/achatsfactures/controles.js';
 
-const FOURNISSEUR = '552100018'; const CLE_FOURNISSEUR = '40';   // inventé, Luhn juste ; clé de TVA calculée à part
-const CLIENT = '552100026'; const CLE_CLIENT = '64';
-const TIERS = '552100034'; const CLE_TIERS = '88';
+const FOURNISSEUR = '900000019'; const CLE_FOURNISSEUR = '25';   // inventé, Luhn juste ; clé de TVA calculée à part
+const CLIENT = '900000001'; const CLE_CLIENT = '68';
+const TIERS = '900000027'; const CLE_TIERS = '49';
 const ESPACE = { siren: CLIENT, siret: `${CLIENT}00010`, noms: ['Atelier Fictif'] };
 const BASE = Object.freeze({ fournisseur: 'Exemple SA', numero: 'A1', date: '2026-11-15', total_ht: 100, total_tva: 20, total_ttc: 120, lignes: [{ designation: 'Tube (inventé)', total_ht: 100, taux_tva: 20 }] });
 const faux = (...reponses) => {
@@ -28,12 +28,12 @@ describe('1. Les outils : clé de TVA, SIREN, n° de l\'UE', () => {
   test('1.1 la clé de TVA se calcule à partir du SIREN', () => {
     assert.equal(cleTvaFrancaise(FOURNISSEUR), CLE_FOURNISSEUR);
     assert.equal(cleTvaFrancaise(CLIENT), CLE_CLIENT);
-    assert.ok(sirenJuste(FOURNISSEUR) && !sirenJuste('552100019'));
+    assert.ok(sirenJuste(FOURNISSEUR) && !sirenJuste('900000010'));
   });
   test('1.2 TVA française : bonne clé = SIREN déduit ; mauvaise clé ou SIREN faux = rien, avec la raison', () => {
     assert.deepEqual(lireTvaFrancaise(`FR ${CLE_FOURNISSEUR} ${FOURNISSEUR}`), { tva: `FR${CLE_FOURNISSEUR}${FOURNISSEUR}`, siren: FOURNISSEUR, raison: null });
     assert.deepEqual(lireTvaFrancaise(`FR41${FOURNISSEUR}`), { tva: `FR41${FOURNISSEUR}`, siren: null, raison: 'cle_incorrecte' });
-    assert.equal(lireTvaFrancaise(`FR${CLE_FOURNISSEUR}552100019`).raison, 'siren_invalide');
+    assert.equal(lireTvaFrancaise(`FR${CLE_FOURNISSEUR}900000010`).raison, 'siren_invalide');
     assert.equal(lireTvaFrancaise('PL1234567890'), null);
     assert.equal(lireTvaFrancaise(`FR${CLE_FOURNISSEUR}12345`), null);
   });
@@ -57,8 +57,8 @@ describe('2. Chercher dans le texte (ancré sur le vendeur)', () => {
     assert.deepEqual(r.avertissements, []);
   });
   test('2.2 un nombre suivi de « € », le capital, un téléphone ou un IBAN ne sont jamais un SIREN', () => {
-    assert.equal(chercherIdentifiantsVendeur('Société au capital de 552100018 € - RCS Exemple').siren_pied, null);
-    assert.equal(chercherIdentifiantsVendeur('SIREN : tél 552100018 NAF 749A').siren_pied, null);
+    assert.equal(chercherIdentifiantsVendeur('Société au capital de 900000019 € - RCS Exemple').siren_pied, null);
+    assert.equal(chercherIdentifiantsVendeur('SIREN : tél 900000019 NAF 749A').siren_pied, null);
   });
   test('2.3 L2 : n° de TVA polonais et allemand (une étiquette TVA / VAT / NIP / USt est exigée)', () => {
     assert.equal(chercherIdentifiantsVendeur('Exemple Sp. z o.o. NIP PL 123-456-78-90').tva_ue, 'PL1234567890');
@@ -103,7 +103,7 @@ describe('3. La lecture d\'une facture (PDF texte, faux client IA)', () => {
     const lu = await lire(faux({ ...BASE }), [`Exemple SA TVA Intracommunautaire : FR ${CLE_FOURNISSEUR} ${FOURNISSEUR}`]);
     const x = lu.scan.extraction;
     assert.deepEqual([x.fournisseur.siren, x.origine_identifiant], [FOURNISSEUR, 'tva_deduit']);
-    assert.match(controleSiret(x).phrase, /déduit du n° de TVA FR40552100018/);
+    assert.match(controleSiret(x).phrase, /déduit du n° de TVA FR25900000019/);
   });
   test('3.3 n° de TVA français à clé fausse : rien n\'est déduit, avertissement, contrôle toujours en défaut', async () => {
     const lu = await lire(faux({ ...BASE }), [`Exemple SA TVA Intracommunautaire : FR 41 ${FOURNISSEUR}`]);
@@ -176,5 +176,80 @@ describe('3. La lecture d\'une facture (PDF texte, faux client IA)', () => {
     const lu = await lire(faux({ ...BASE }), ['Exemple SA - aucun numéro']);
     assert.deepEqual(lu.scan.extraction.fournisseur, { nom: 'Exemple SA', siret: null, siren: null, adresse: null });
     assert.equal('origine_identifiant' in lu.scan.extraction, false);
+  });
+});
+
+describe('4. Corrections de la relecture Fable du 13/12/2026', () => {
+  const IBAN_FR = 'IBAN : FR76 3000 4000 0312 3456 7890 143';
+  test('4.1 B2 : TVA du vendeur + IBAN français sur la facture : le SIREN est déduit, aucune ambiguïté', async () => {
+    const r = chercherIdentifiantsVendeur([`Exemple SA TVA intracom : FR ${CLE_FOURNISSEUR} ${FOURNISSEUR}`, IBAN_FR].join('\n'));
+    assert.deepEqual([r.tva_fr?.siren, r.avertissements], [FOURNISSEUR, []]);
+    const lu = await lire(faux({ ...BASE }), [`Exemple SA TVA intracom : FR${CLE_FOURNISSEUR}${FOURNISSEUR}`, IBAN_FR]);
+    assert.deepEqual([lu.scan.extraction.fournisseur.siren, lu.scan.extraction.origine_identifiant], [FOURNISSEUR, 'tva_deduit']);
+  });
+  test('4.2 B2 : IBAN français seul : aucun n° de TVA, aucun avertissement, forme inchangée', async () => {
+    const lu = await lire(faux({ ...BASE }), ['Exemple SA', IBAN_FR, 'FR76 3000 4000 0312 3456 7890 143']);
+    assert.deepEqual(lu.scan.extraction.fournisseur, { nom: 'Exemple SA', siret: null, siren: null, adresse: null });
+    assert.equal(lu.scan.extraction.avertissements.some((a) => a.startsWith('tva_')), false);
+  });
+  test('4.3 B2 : IBAN étranger sous une ligne « TVA » : jamais pris pour un n° de TVA de l\'UE ; le second regard sur l\'image part', async () => {
+    const c = faux({ ...BASE }, { fournisseur: { nom: 'Exemple SA', siret: null, siren: null, adresse: null } });
+    const lu = await lire(c, ['Total TVA 20,00', 'IBAN ES91 2100 0418 4502 0005 1332', 'ES91 2100 0418 4502 0005 1332'], { image: true });
+    assert.equal(lu.scan.extraction.fournisseur.tva_ue ?? null, null);
+    assert.equal(c.vus.length, 2);
+  });
+  test('4.4 B3 : « Facturé à », « Adressée à », « Livré à » (avec accents) : le SIREN du client est déduit, le vendeur n\'est pas confondu avec lui', () => {
+    for (const mot of ['Facturé à', 'Adressée à', 'Livré à', 'FACTURÉ À']) {
+      assert.equal(chercherTvaClient(`${mot} : ATELIER FICTIF - TVA FR ${CLE_CLIENT} ${CLIENT}`)?.siren, CLIENT, mot);
+    }
+    const r = chercherIdentifiantsVendeur([`Facturé à : ATELIER FICTIF`, `N° TVA : FR ${CLE_CLIENT} ${CLIENT}`].join('\n'));
+    assert.equal(r.tva_fr, null, 'la ligne sous « Facturé à » n\'est pas au vendeur');
+  });
+  test('4.5 I2 : sans SIREN du client connu (ni espace ni destinataire), aucun SIREN ni n° de TVA français n\'est déduit du texte ou de l\'IA ; le doute est noté', async () => {
+    const lu = await lire(faux({ ...BASE, tva: `FR${CLE_CLIENT}${CLIENT}` }), [PIED], { espace: null });
+    const x = lu.scan.extraction;
+    assert.equal(x.fournisseur.siren, null);
+    assert.ok(x.avertissements.includes('identite_client_inconnue'));
+    const ue = await lire(faux({ ...BASE }), ['Exemple Sp. z o.o. VAT ID: PL1234567890'], { espace: null });
+    assert.equal(ue.scan.extraction.fournisseur.tva_ue, 'PL1234567890', 'un n° de l\'UE n\'est jamais celui d\'un client français');
+  });
+  test('4.6 I3 : l\'IA met la TVA du VENDEUR dans « destinataire » : le SIRET écrit n\'est pas écarté, « Destinataire » ne devient pas faux', async () => {
+    const SIRET = `${FOURNISSEUR}00019`;
+    const lu = await lire(faux({ ...BASE, siret: SIRET, destinataire: { nom: 'Atelier Fictif', tva: `FR${CLE_FOURNISSEUR}${FOURNISSEUR}` } }), ['Exemple SA']);
+    const x = lu.scan.extraction;
+    assert.equal(x.fournisseur.siret, SIRET);
+    assert.equal(x.destinataire.siren, null);
+    const memeTva = await lire(faux({ ...BASE, tva: `FR${CLE_FOURNISSEUR}${FOURNISSEUR}`, destinataire: { nom: 'Atelier Fictif', tva: `FR${CLE_FOURNISSEUR}${FOURNISSEUR}` } }), ['Exemple SA']);
+    assert.equal(memeTva.scan.extraction.destinataire.siren, null);
+  });
+  test('4.7 I4 : « DE », « SI » en majuscules dans une phrase ne sont pas des pays ; l\'étiquette doit être collée au numéro', () => {
+    assert.equal(chercherIdentifiantsVendeur('TVA 20% SUR COMMANDE DE 123456789').tva_ue, null);
+    assert.equal(chercherIdentifiantsVendeur('Total TVA 20,00\nREMISE SI 12345678 ARTICLES').tva_ue, null);
+    assert.equal(chercherIdentifiantsVendeur('Total TVA 20,00 - ref DE123456789').tva_ue, null, 'étiquette trop loin du numéro');
+    assert.equal(chercherIdentifiantsVendeur('N° TVA intracommunautaire : DE 123 456 789').tva_ue, 'DE123456789');
+  });
+  test('4.8 NIP polonais écrit sans « PL »', () => {
+    assert.equal(chercherIdentifiantsVendeur('Exemple Sp. z o.o. NIP: 123-456-78-90').tva_ue, 'PL1234567890');
+  });
+  test('4.9 I5 : le tiers (à l\'ordre de, expédié par) et le mot « identifiant » ne donnent pas le SIREN du vendeur', () => {
+    assert.equal(chercherIdentifiantsVendeur([`Règlement à l'ordre exclusif de Exemple Finance`, `SA au capital de 10 000 € RCS Exemple ${TIERS}`].join('\n')).siren_pied, null);
+    assert.equal(chercherIdentifiantsVendeur([`Expédié par Exemple Transports`, `SIRET ${TIERS}`].join('\n')).siren_pied, null);
+    assert.equal(chercherIdentifiantsVendeur(`Votre identifiant : ${FOURNISSEUR}`).siren_pied, null);
+  });
+  test('4.10 limites de mot : « précédent », « excédent », « concession », « Factory » n\'écartent plus les mentions légales', () => {
+    for (const mot of ['facture précédente', 'excédent de stock', 'concession Exemple', 'Factory Exemple']) {
+      assert.equal(chercherIdentifiantsVendeur([mot, PIED].join('\n')).siren_pied, FOURNISSEUR, mot);
+    }
+  });
+  test('4.11 « Code client », « Service client », « Conditions de livraison » n\'écartent plus la ligne ; « client » et « livraison » seuls l\'écartent encore', () => {
+    for (const mot of ['Code client : C0012', 'Service client 0100000000', 'Conditions de livraison : franco']) {
+      assert.equal(chercherIdentifiantsVendeur([mot, PIED].join('\n')).siren_pied, FOURNISSEUR, mot);
+    }
+    assert.equal(chercherIdentifiantsVendeur(['Adresse de livraison : 1 rue Exemple', PIED].join('\n')).siren_pied, null);
+  });
+  test('4.12 I7 : aucun numéro d\'une vraie société dans les fichiers de la PR', async () => {
+    const { readFileSync } = await import('node:fs');
+    const fichiers = ['../functions/src/base/lecture-factures/identifiants.js', '../functions/src/base/lecture-factures/moteur.js', '../docs/banc-essai-lecture.md'];
+    for (const f of fichiers) assert.doesNotMatch(readFileSync(new URL(f, import.meta.url), 'utf8'), new RegExp(['8231717', '07|4798356', '88|73410007', '14|3062811', '54|constaté sur de vraies'].join('')), f);
   });
 });
