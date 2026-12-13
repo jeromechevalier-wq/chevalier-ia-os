@@ -428,6 +428,7 @@ select pg_temp.entrer(null, null);
 \ir ../migrations/087_tresorerie_reprise.sql
 \ir ../migrations/088_reglages_ia.sql
 \ir ../migrations/089_relecture_a_fond.sql
+\ir ../migrations/090_suggestions_ia.sql
 \ir aides.inc
 select pg_temp.e1('après le retour arrière puis l''installation');
 do $$

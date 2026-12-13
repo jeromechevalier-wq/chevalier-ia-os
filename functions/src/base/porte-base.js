@@ -635,6 +635,7 @@ export function creerAccesBase({ ouvrirConnexion, maintenant = Date.now, comptes
  *  - serviceLecture : { executer(appelant, demande), actions } (base/lecture-courrier.js, PR 7b : l'action `achats_lancer_lecture_courrier`, écran seulement), facultatif, même règle. La route /action sert PLUSIEURS services, chacun
  *    avec sa liste fermée : une action `courrier_*` n'est jamais servie par le service des Achats ni l'inverse, et la voie n8n n'ouvre jamais le Courrier (refus avant la base).
  *  - serviceAjout : { executer, actions } (base/ajout-facture.js : l'action `achats_ajouter_facture`, écran seulement), facultatif, même règle ;
+ *  - serviceSuggestions : { executer, actions } (base/suggestions-articles.js, PR A du 13/12/2026 : la porte `suggestions_articles`, étapes etat / lancer / continuer / arreter ; écran et assistants ; n8n y est refusé DANS le service, avant la base), facultatif ;
  *  - serviceRegles : { executer, actions } (base/regles-ia.js, PR R0 : `regles_lire` ouverte à l'écran ET à n8n en lecture, `regles_regler` écran seulement dans les faits : n8n y est refusé DANS le service, avant la base ; actions à préfixe `regles_`), facultatif, même règle ;
  *  - servicesEcran : liste de services { prefixe, ecranSeulement: true, executer, actions } (mécanisme GÉNÉRIQUE : la porte ne connaît que le préfixe que chaque service déclare). Ses actions
  *    (seulement celles qui commencent par son préfixe) servent la route /action ; toute autre voie que l'écran est refusée avant la base ; et, pour TOUTES les voies, une route `table` ou `rpc` dont
@@ -644,16 +645,16 @@ export function creerAccesBase({ ouvrirConnexion, maintenant = Date.now, comptes
  *  - comptesEssaiABlanc : les comptes qui peuvent demander un essai à blanc (en-tête X-Porte-Essai-A-Blanc, voir plus haut) ; vide (défaut) = personne. Un service dit quelles actions
  *    se font à blanc par sa liste fermée `actionsABlanc` (absente = aucune) ; il doit recevoir la MÊME liste de comptes (il ouvre lui-même sa transaction).
  */
-export function creerGestionnaireBasePorte({ lireConfiguration, lireCleN8n, verifierJeton, estCompteAutorise, ouvrirConnexion, stockage, serviceAchats = null, serviceCourrier = null, serviceLecture = null, serviceAjout = null, serviceRegles = null, servicesEcran = [], servicesRobot = [], lireCleCopie = null, comptesEssaiABlanc = [], originesParDefaut = originesDuSite, maintenant = Date.now, journal = () => {} }) {
+export function creerGestionnaireBasePorte({ lireConfiguration, lireCleN8n, verifierJeton, estCompteAutorise, ouvrirConnexion, stockage, serviceAchats = null, serviceCourrier = null, serviceLecture = null, serviceAjout = null, serviceRegles = null, serviceSuggestions = null, servicesEcran = [], servicesRobot = [], lireCleCopie = null, comptesEssaiABlanc = [], originesParDefaut = originesDuSite, maintenant = Date.now, journal = () => {} }) {
   const titulairesABlanc = comptesEssaiABlancPropres(comptesEssaiABlanc);
   const { dansTransaction } = creerAccesBase({ ouvrirConnexion, maintenant, comptesEssaiABlanc: titulairesABlanc });
   /** Actions permises par la route /action : la liste fermée de chaque service (aucune sans service). Un nom ne peut appartenir qu'à UN service (le premier déclaré le garde). */
   const serviceParAction = new Map();
-  for (const [service, prefixe] of [[serviceAchats, null], [serviceCourrier, 'courrier_'], [serviceLecture, 'achats_lancer_lecture_'], [serviceAjout, 'achats_ajouter_'], [serviceRegles, 'regles_']]) {
+  for (const [service, prefixe] of [[serviceAchats, null], [serviceCourrier, 'courrier_'], [serviceLecture, 'achats_lancer_lecture_'], [serviceAjout, 'achats_ajouter_'], [serviceRegles, 'regles_'], [serviceSuggestions, 'suggestions_articles']]) {
     if (!Array.isArray(service?.actions)) continue;
     for (const nom of service.actions) {
       if (prefixe && !nom.startsWith(prefixe)) continue;          // un service à préfixe ne sert que ses propres actions (courrier_* ; achats_lancer_lecture_*)
-      if (!prefixe && (nom.startsWith('courrier_') || nom.startsWith('achats_lancer_lecture_') || nom.startsWith('regles_'))) continue;   // le service des Achats n'en sert jamais
+      if (!prefixe && (nom.startsWith('courrier_') || nom.startsWith('achats_lancer_lecture_') || nom.startsWith('regles_') || nom.startsWith('suggestions_articles'))) continue;   // le service des Achats n'en sert jamais
       if (!serviceParAction.has(nom)) serviceParAction.set(nom, service);
     }
   }

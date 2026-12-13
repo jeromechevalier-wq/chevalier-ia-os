@@ -501,6 +501,28 @@ export const lire_reglages_ia = {
   executer: (contexte) => service(contexte).listerReglagesIa({ ...(contexte.args ?? {}), email: contexte.email, voie: voieDeLAssistant(contexte.acteur) }),
 };
 
+/**
+ * Les suggestions de l'IA par le serveur (migration 090, brief SIA du 13/12/2026) : même porte que l'écran (`suggestions_articles`). Lire l'état : tous les profils ; lancer ou continuer : profils
+ * ecriture et complet, UNE vague courte par appel (5 lots, 25 secondes au plus). Une suggestion n'est JAMAIS validée : c'est une personne qui accepte ou refuse, à l'écran des Articles.
+ */
+export const lire_suggestions_articles_achat = {
+  nom: 'lire_suggestions_articles_achat',
+  profils: [...PROFILS_LECTURE_ACHATS],
+  stricte: true,
+  description: 'Lit où en est la passe de SUGGESTIONS DE L\'IA sur les articles (regroupement des formes différentes d\'un même produit) : état, articles regardés, groupes proposés, lignes laissées de côté (frais, charges), coût et plafond. Sans passeId : la passe en cours, sinon la dernière. Lecture seule : rien n\'est lancé.',
+  schema: { passeId: uuid.optional().describe('Identifiant d\'une passe (celui rendu par lancer_suggestions_articles_achat). Absent : la passe en cours ou la dernière.') },
+  executer: (contexte) => service(contexte).suggestionsArticles({ email: contexte.email, voie: voieDeLAssistant(contexte.acteur), profil: contexte.profil, etape: 'etat', passeId: contexte.args?.passeId }),
+};
+
+export const lancer_suggestions_articles_achat = {
+  nom: 'lancer_suggestions_articles_achat',
+  profils: [...PROFILS_ECRITURE_ACHATS],
+  stricte: true,
+  description: 'Demande des SUGGESTIONS À L\'IA sur les articles des fournisseurs (regroupements proposés, jamais validés : une personne les accepte ou les refuse à l\'écran des Articles). Sans passeId : lance une NOUVELLE passe (10 par jour au plus, plafond d\'argent par passe) et joue sa première vague. Avec passeId : joue la vague suivante de cette passe. UNE vague par appel (5 lots de 30 articles au plus) : relance avec le passeId tant que l\'état est en_cours. Demande l\'accord de la personne avant de lancer : l\'IA est payante.',
+  schema: { passeId: uuid.optional().describe('Absent : nouvelle passe. Présent : la vague suivante de cette passe (lire_suggestions_articles_achat).') },
+  executer: (contexte) => service(contexte).suggestionsArticles({ email: contexte.email, voie: voieDeLAssistant(contexte.acteur), profil: contexte.profil, etape: contexte.args?.passeId ? 'continuer' : 'lancer', passeId: contexte.args?.passeId }),
+};
+
 export const OUTILS_ACHATS = [rechercher_achats, // H5 : la recherche commune à l'écran et à l'assistant
   lister_factures_achat, lire_facture_achat, lister_chantiers_achat, lister_agences_achat, valider_facture_achat, refuser_facture_achat, archiver_facture_achat, relier_facture_achat_chantier, creer_agence_achat, ajouter_facture_achat,
   marquer_test_facture_achat, demarquer_test_facture_achat, // A64 (036) : les factures de test
@@ -509,6 +531,7 @@ export const OUTILS_ACHATS = [rechercher_achats, // H5 : la recherche commune à
   accepter_prix_facture_achat, // 051 : accepter le nouveau prix depuis une facture
   surcout_fournisseurs_achat, // 049 (idée 33) : le surcoût sur un an par fournisseur
   corriger_facture_achat, corriger_ligne_facture_achat, ajouter_ligne_facture_achat, remettre_valeur_lue_facture_achat, lire_corrections_achat, // 074 et 075 (M16) : corriger ce qui a été lu
+  lire_suggestions_articles_achat, lancer_suggestions_articles_achat, // 090 (SIA) : les suggestions de l'IA par le serveur, une vague par appel
   lire_reglages_ia, // 088 (R0) : le réglage de l'IA, LECTURE seulement (placé avant les outils de N1 et N2 : leurs tests lisent la fin de la liste)
   lister_contacts_fournisseur_achat, ajouter_contact_fournisseur_achat, modifier_contact_fournisseur_achat, retirer_contact_fournisseur_achat, // 078 (N1) : les contacts d'un fournisseur
   noter_appel_negociation_achat, annuler_contact_negociation_achat]; // 079 (N2) : noter un appel, annuler un contact

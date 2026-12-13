@@ -28,6 +28,7 @@ import { creerRoutineFond } from './base/relecture-fond-routine.js';
 import { creerServicePont, ligneDeJournalPont } from './base/pont-tresorerie.js';
 import { creerServiceAjout } from './base/ajout-facture.js';
 import { creerServiceRegles } from './base/regles-ia.js';
+import { creerServiceSuggestions } from './base/suggestions-articles.js';
 import { creerServicePrevisionnel } from './base/previsionnel-base.js';
 import { creerOuvreurCloudSql } from './base/cloudsql.js';
 import { creerAssistantAchats } from './base/assistant-achats.js';
@@ -275,6 +276,8 @@ const servicePrevisionnelPorte = creerServicePrevisionnel({
 // Réservé au CRM de Jérôme (pas de Cloud SQL ailleurs), comme basePorte (RESERVEES_JEROME, .github/A-FAIRE.md).
 // Limite des factures lues par l'IA par jour (base/lecture-limite.js) : 200, sauf champ `lectures_ia_par_jour` de reglages_maison/maison.
 const lireLimiteLecturesIa = async () => (await lireReglagesMaison()).lectures_ia_par_jour;
+// Plafond d'argent d'une passe de suggestions de l'IA (base/suggestions-articles.js) : 2 €, sauf champ `suggestions_ia_plafond_eur` de reglages_maison/maison.
+const lirePlafondSuggestions = async () => (await lireReglagesMaison()).suggestions_ia_plafond_eur;
 const serviceLecturePorte = creerServiceLecture({
   lireConfiguration: creerLecteurConfiguration({ lireSecret: lecteurSecretsPorte }),
   ouvrirConnexion: ouvreurPorte,
@@ -426,6 +429,15 @@ export const basePorte = onRequest(
       ouvrirConnexion: ouvreurPorte,
       journal: (e) => process.stdout.write(`${JSON.stringify({ evenement: 'regles_ia', ...e })}\n`),
     }),
+    // Suggestions de l'IA par le serveur (PR A du 13/12/2026, migration 090) : la porte `suggestions_articles` (état, lancer, continuer, arreter), écran seulement ici ; n8n refusé dans le service.
+    // Les bases Supabase gardent le webhook `suggestions`. Réservé à la maison qui a la base (RESERVEES_JEROME, .github/A-FAIRE.md : absent côté plateforme).
+    serviceSuggestions: creerServiceSuggestions({
+      lireConfiguration: creerLecteurConfiguration({ lireSecret: lecteurSecretsPorte }),
+      ouvrirConnexion: ouvreurPorte,
+      lireSecret: lecteurSecretsPorte,
+      lirePlafond: lirePlafondSuggestions,
+      journal: (e) => process.stdout.write(`${JSON.stringify({ evenement: 'suggestions_articles', ...e })}\n`),
+    }),
     // Essai à blanc (04/12/2026, en-tête X-Porte-Essai-A-Blanc) : le compte de Jérôme seul, par l'écran, et seulement dans une maison dont le secret porte `essai_a_blanc: true`.
     comptesEssaiABlanc: COMPTES_BASE,
     journal: (e) => process.stdout.write(`${ligneDeJournalPorte(e)}\n`),
@@ -474,6 +486,7 @@ const assistantAchats = creerAssistantAchats({
   stockage: creerStockageGcs(), // ajout direct d'une facture par notre code (base/ajout-facture.js)
   lireSecret: lecteurSecretsPorte,
   lireLimiteJour: lireLimiteLecturesIa,
+  lirePlafondSuggestions,
   journal: (e) => process.stdout.write(`${JSON.stringify({ evenement: 'achats_assistant', action: e?.action, statut: e?.statut, code: e?.code })}\n`),
 });
 
