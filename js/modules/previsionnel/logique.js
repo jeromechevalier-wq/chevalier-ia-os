@@ -39,6 +39,18 @@ export function montantCase(centimes) {
   const entier = centimes % 100 === 0;
   return (centimes / 100).toLocaleString('fr-FR', { minimumFractionDigits: entier ? 0 : 2, maximumFractionDigits: 2 });
 }
+/**
+ * Une case d'une autre colonne du fichier (« % CA », « 12 MOIS », « TOTAL », numéro de compte…) : { v, pct } un nombre (en centièmes d'unité, comme tous les montants du serveur ; un pourcentage s'écrit déjà en points), { t } un texte,
+ * rien = case vide du fichier (elle reste vide : ce n'est pas un montant attendu). `titre` : le titre de la colonne ; un numéro de compte (« N°cte ») s'écrit sans séparateur de milliers.
+ */
+export function texteAutre(c, titre = '') {
+  if (!c) return '';
+  if (typeof c.t === 'string') return c.t;
+  if (!Number.isFinite(c.v)) return '';
+  if (c.pct) return `${c.v.toLocaleString('fr-FR', { maximumFractionDigits: 1 })} %`;
+  if (/cte|compte/i.test(titre)) return String(Math.round(c.v) / 100);
+  return montantCase(Math.round(c.v)) ?? '';
+}
 /** Un montant dans une phrase (récapitulatif) : « 2 900 € », « 2 900,50 € ». */
 export const montantEuros = (centimes) => (Number.isInteger(centimes) ? `${montantCase(centimes)} €` : '–');
 

@@ -9,10 +9,20 @@ import { fausseBase } from './_previsionnel-fausse-base.js';
 import { fabriquerClasseur } from './_previsionnel-classeur.js';
 import {
   montantCase, montantEuros, titreMois, nomMois, styleDeCase, largeursEnPourcent, construireRangees, messageAncienFichier, titreRecapitulatif, messageErreur, messageGeste, messageErreurFenetre, phraseCasesNonEcrites, verifierMetadonnees, verifierContenuExcel,
-  estASaisir, texteDonneesIA, SEUIL_GROUPE,
+  estASaisir, texteDonneesIA, SEUIL_GROUPE, texteAutre,
 } from '../js/modules/previsionnel/logique.js';
 
 describe('P6 formats', () => {
+  test('P6.2 autres colonnes du fichier : nombre, pourcentage, texte, numéro de compte, case vide', () => {
+    assert.equal(texteAutre({ v: 90173700, pct: false }).replace(/\s/g, ' '), '901 737');
+    assert.equal(texteAutre({ v: 12.5, pct: true }).replace(/\s/g, ' '), '12,5 %');
+    assert.equal(texteAutre({ v: 100, pct: true }).replace(/\s/g, ' '), '100 %');
+    assert.equal(texteAutre({ t: '% CA' }), '% CA');
+    assert.equal(texteAutre({ v: 70613000, pct: false }, 'N°cte'), '706130');
+    assert.equal(texteAutre(undefined), '');
+    assert.equal(texteAutre({ v: Number.NaN }), '');
+  });
+
   test('P6.2 montants : sans « € », sans décimales rondes, avec centimes seulement s\'il y en a', () => {
     assert.equal(montantCase(250000).replace(/\s/g, ' '), '2 500');
     assert.equal(montantCase(250050).replace(/\s/g, ' '), '2 500,50');
@@ -106,8 +116,14 @@ describe('P6 forme de previsionnel_lire_etat (ce que l\'écran lit)', () => {
     assert.deepEqual(e.mois_valides, []);
     await app('previsionnel_valider_mois', { annee: e.annee, mois: 1 });
     assert.deepEqual((await app('previsionnel_lire_etat', { mois: 3 })).mois_valides, [1]);
-    // styles : seulement les colonnes montrées (libellé, compte, mois affichés) et les lignes de l'en-tête jusqu'à la dernière ; couleurs au format #RRGGBB
-    const montrees = new Set([e.entete.colonne_libelle, e.entete.colonne_compte, ...e.mois_affiches.map((mm) => e.colonnes_mois[mm])]);
+    // TOUTES les colonnes du fichier sont montrées (libellé, compte, les 12 mois, les autres) ; les styles : ces colonnes et les lignes de l'en-tête jusqu'à la dernière ; couleurs au format #RRGGBB
+    const montrees = new Set(e.entete.colonnes);
+    for (const c of [e.entete.colonne_libelle, e.entete.colonne_compte, ...Object.values(e.colonnes_mois)]) assert.ok(montrees.has(c), `colonne du fichier absente de l'écran : ${c}`);
+    const ligneSuivie = e.lignes.find((x) => !x.calculee);
+    for (const m of e.mois_affiches) assert.equal(ligneSuivie.autres[e.colonnes_mois[m]], undefined, 'un mois montré a sa case, pas une copie du fichier');
+    const horsAffichage = Object.keys(e.colonnes_mois).map(Number).filter((m) => !e.mois_affiches.includes(m)).map((m) => e.colonnes_mois[m]);
+    assert.equal(horsAffichage.length, 9, 'les 9 autres mois du fichier ne sont pas des cases à corriger');
+    assert.ok(e.lignes.every((x) => x.autres && typeof x.autres === 'object'), 'chaque ligne porte ses autres colonnes (lues dans le fichier)');
     for (const [a, st] of Object.entries(e.styles)) {
       const [, col, lg] = /^([A-Z]+)(\d+)$/.exec(a);
       assert.ok(montrees.has(col) && Number(lg) >= e.entete.ligne && Number(lg) <= e.entete.derniere_ligne, `style hors tableau : ${a}`);
