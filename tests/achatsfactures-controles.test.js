@@ -6,7 +6,7 @@ import { readFileSync, readdirSync } from 'node:fs';
 import { expect } from './_expect-achatsfactures.js';
 import {
   PREFIXE_SIRET_EXCEPTION,
-  controleIban, PHRASE_IBAN_INVALIDE, PHRASE_IBAN_DIFFERENT, PHRASE_IBAN_IDENTIQUE, PHRASE_IBAN_RIEN_A_COMPARER, PHRASE_IBAN_MASQUE, PHRASE_IBAN_PARTIEL, ibanPartiel, ibanValide, normaliserIban, synthese, controleDestinataire as controleDestinataireBrut,
+  controleIban, PHRASE_IBAN_INVALIDE, PHRASE_IBAN_DIFFERENT, phraseIbanConnu, PHRASE_IBAN_VU_UNE_FOIS, PHRASE_IBAN_VU_UNE_FOIS_SOI, PHRASE_IBAN_DIFFERENT_VU_UNE_FOIS, BULLE_IBAN_VU_UNE_FOIS, PHRASE_IBAN_RIEN_A_COMPARER, PHRASE_IBAN_MASQUE, PHRASE_IBAN_PARTIEL, ibanPartiel, ibanValide, normaliserIban, synthese, controleDestinataire as controleDestinataireBrut,
   controleDoublon, numeroNormalise, sirenDe, controleSiret, controleTotaux, controleLignes, controlerFacture as controlerFactureBrut, luhnValide, siretValide, nomsCoherents, alertesAffichees, phraseApresDecision, controlesApresDecision,
 } from '../js/modules/achatsfactures/controles.js';
 import * as tousLesControles from '../js/modules/achatsfactures/controles.js';
@@ -207,6 +207,8 @@ const IBAN_FR2 = 'FR1420041010050500013M02606'
 const moiIban = (iban, o = {}) => ({ id: 'me', extraction: extr({ iban }), ...o })
 const liee = (o) => ({ id: 'x', statut: 'acceptee', numero: 'A', numero_normalise: 'A', montant_ttc: 1, date_facture: null, fournisseur_siren: '123456782', iban_normalise: IBAN_FR, email_expediteur: 'compta@fournisseur.fr', fournisseur: 'Autre SA', ...o })
 
+// Pour l'IBAN : chaque voisine est un document DIFFERENT (numéro tiré de l'identifiant) ; les copies se déclarent à la main (voir I1).
+const lieeI = (o = {}) => liee({ numero: o.id ?? 'x', numero_normalise: o.id ?? 'x', ...o })
 describe('IBAN : format', () => {
   test('valide : exemples connus de plusieurs pays, espaces et minuscules ignorés', () => {
     for (const i of [IBAN_FR, IBAN_FR2, 'DE89370400440532013000', 'GB82WEST12345698765432', 'ES9121000418450200051332', 'IT60X0542811101000000123456', 'NL91ABNA0417164300', 'BE68539007547034', 'CH9300762011623852957', 'LU280019400644750000']) expect(ibanValide(i), i).toBe(true)
@@ -220,49 +222,119 @@ describe('IBAN : format', () => {
     expect(ibanValide('')).toBe(false)
     expect(ibanValide('1234')).toBe(false)
   })
-  test('IBAN identique à celui d’une facture acceptée du même fournisseur : vert, texte exact', () => {
-    const c = controleIban(moiIban(IBAN_FR), [liee({ iban_normalise: IBAN_FR })])
-    expect(c.etat).toBe('ok')
-    expect(c.phrase).toBe(PHRASE_IBAN_IDENTIQUE)
+  test('IBAN connu = 2 factures acceptées : 0 → rien à comparer ; 1 → gris « connu à partir de la 2e » ; 2 et plus → vert avec le vrai nombre', () => {
+    const autre = lieeI({ id: 'z', iban_normalise: IBAN_FR2 }) // une autre facture acceptée, d'un autre IBAN
+    expect(controleIban(moiIban(IBAN_FR), [autre])).toMatchObject({ etat: 'alerte', sansMotif: true, phrase: PHRASE_IBAN_DIFFERENT }) // 0 facture acceptée avec cet IBAN, un autre IBAN connu : alerte actuelle gardée
+    const un = controleIban(moiIban(IBAN_FR), [lieeI({ id: 'a' }), autre])
+    expect(un).toMatchObject({ etat: 'indisponible', phrase: PHRASE_IBAN_VU_UNE_FOIS, bulle: BULLE_IBAN_VU_UNE_FOIS })
+    expect(PHRASE_IBAN_VU_UNE_FOIS).toBe('IBAN vu sur 1 facture acceptée : connu à partir de la 2e facture acceptée')
+    expect(un.aConfirmer).toBeUndefined(); expect(un.sansMotif).toBeUndefined()
+    expect(alertesAffichees([un])).toEqual([])
+    for (const n of [2, 3]) {
+      const c = controleIban(moiIban(IBAN_FR), Array.from({ length: n }, (_, i) => lieeI({ id: `a${i}` })))
+      expect(c).toMatchObject({ etat: 'ok', phrase: `IBAN déjà utilisé sur ${n} factures acceptées de ce fournisseur` })
+      expect(c.phrase).toBe(phraseIbanConnu(n))
+      expect(alertesAffichees([c])).toEqual([])
+    }
+  })
+  test('IBAN connu : comparaison normalisée (espaces, casse) dans les deux sens', () => {
+    const c = controleIban(moiIban('fr76 3000 6000 0112 3456 7890 189'), [lieeI({ id: 'a', iban_normalise: 'FR76 3000 6000 0112 3456 7890 189' }), lieeI({ id: 'b', iban_normalise: 'fr7630006000011234567890189' })])
+    expect(c).toMatchObject({ etat: 'ok', phrase: phraseIbanConnu(2) })
+  })
+  test('IBAN d’une facture refusée, à valider ou d’elle-même : ne compte jamais comme connu (2 refusées = rien à comparer)', () => {
+    const refusees = [lieeI({ id: 'a', statut: 'refusee' }), lieeI({ id: 'b', statut: 'refusee' })]
+    expect(controleIban(moiIban(IBAN_FR), refusees)).toMatchObject({ etat: 'indisponible', phrase: PHRASE_IBAN_RIEN_A_COMPARER })
+    expect(controleIban(moiIban(IBAN_FR), [...refusees, lieeI({ id: 'c' }), lieeI({ id: 'me' }), lieeI({ id: 'd', statut: 'a_valider' })])).toMatchObject({ etat: 'indisponible', phrase: PHRASE_IBAN_VU_UNE_FOIS })
+  })
+  test('IBAN : la colonne normalisée de la facture prime sur la lecture de l’analyse (aucune correction à la main de l’IBAN n’existe aujourd’hui) ; jamais bloquant', () => {
+    const f = { id: 'me', iban_normalise: IBAN_FR2, extraction: extr({ iban: IBAN_FR }) } // lu IBAN_FR, corrigé IBAN_FR2
+    const deux = [lieeI({ id: 'a', iban_normalise: IBAN_FR2 }), lieeI({ id: 'b', iban_normalise: IBAN_FR2 })]
+    expect(controleIban(f, deux)).toMatchObject({ etat: 'ok', phrase: phraseIbanConnu(2) })
+    const c = controleIban(moiIban(IBAN_FR), deux)
+    expect(c).toMatchObject({ etat: 'alerte', sansMotif: true })
+    expect(alertesAffichees([c])).toEqual([])
+  })
+  test('I1 des factures DISTINCTES : une copie re-déposée (même n° normalisé, ou même date et même TTC) compte 1 ; facture + avoir = 1 ; 2 factures de test = 0', () => {
+    const base = { statut: 'acceptee', iban_normalise: IBAN_FR, montant_ttc: 120, date_facture: '2026-11-18' }
+    const copieNumero = [lieeI({ ...base, id: 'a', numero_normalise: 'F1' }), lieeI({ ...base, id: 'b', numero_normalise: 'F1', date_facture: '2026-11-19', montant_ttc: 99 })]
+    expect(controleIban(moiIban(IBAN_FR), copieNumero)).toMatchObject({ etat: 'indisponible', phrase: PHRASE_IBAN_VU_UNE_FOIS })
+    const copieDateTtc = [lieeI({ ...base, id: 'a', numero_normalise: 'F1' }), lieeI({ ...base, id: 'b', numero_normalise: 'F2' })]
+    expect(controleIban(moiIban(IBAN_FR), copieDateTtc)).toMatchObject({ etat: 'indisponible', phrase: PHRASE_IBAN_VU_UNE_FOIS })
+    const avoir = [lieeI({ ...base, id: 'a', numero_normalise: 'F1' }), lieeI({ ...base, id: 'b', numero_normalise: 'AV1', type_document: 'avoir', date_facture: '2026-12-01' })]
+    expect(controleIban(moiIban(IBAN_FR), avoir)).toMatchObject({ etat: 'indisponible', phrase: PHRASE_IBAN_VU_UNE_FOIS })
+    const tests = [lieeI({ ...base, id: 'a', numero_normalise: 'F1', test: true }), lieeI({ ...base, id: 'b', numero_normalise: 'F2', date_facture: '2026-12-01', test: true })]
+    expect(controleIban(moiIban(IBAN_FR), tests)).toMatchObject({ etat: 'indisponible', phrase: PHRASE_IBAN_RIEN_A_COMPARER })
+    const vraies = [lieeI({ ...base, id: 'a', numero_normalise: 'F1' }), lieeI({ ...base, id: 'b', numero_normalise: 'F2', date_facture: '2026-12-01', montant_ttc: 50 })]
+    expect(controleIban(moiIban(IBAN_FR), vraies)).toMatchObject({ etat: 'ok', phrase: phraseIbanConnu(2) })
+  })
+  test('I2 un AUTRE IBAN est connu (2 factures acceptées ou plus) et celui-ci vu 1 fois : orange sans motif, sans blocage ; B vu 2 fois : vert ; aucun IBAN connu à 2 : gris', () => {
+    const A = (i) => lieeI({ id: `A${i}`, numero_normalise: `A${i}`, date_facture: `2026-10-0${i}`, montant_ttc: 10 + i, iban_normalise: IBAN_FR2 })
+    const B = (i) => lieeI({ id: `B${i}`, numero_normalise: `B${i}`, date_facture: `2026-11-0${i}`, montant_ttc: 50 + i, iban_normalise: IBAN_FR })
+    const c = controleIban(moiIban(IBAN_FR), [A(1), A(2), A(3), B(1)])
+    expect(c).toMatchObject({ etat: 'alerte', sansMotif: true, phrase: PHRASE_IBAN_DIFFERENT_VU_UNE_FOIS })
+    expect(PHRASE_IBAN_DIFFERENT_VU_UNE_FOIS).toBe('IBAN différent de celui habituellement utilisé par ce fournisseur (vu sur 1 seule facture)')
+    expect(alertesAffichees([c])).toEqual([])
+    expect(controleIban(moiIban(IBAN_FR), [A(1), A(2), A(3), B(1), B(2)])).toMatchObject({ etat: 'ok', phrase: phraseIbanConnu(2) })
+    expect(controleIban(moiIban(IBAN_FR), [A(1), B(1)])).toMatchObject({ etat: 'indisponible', phrase: PHRASE_IBAN_VU_UNE_FOIS })
+  })
+  test('facture DÉJÀ acceptée : jamais comptée comme « autre », le texte dit « avec celle-ci, N » ; une facture acceptée puis archivée compte encore', () => {
+    const moi = { ...moiIban(IBAN_FR), statut: 'acceptee' }
+    const a = lieeI({ id: 'a', numero_normalise: 'F1', date_facture: '2026-10-01', montant_ttc: 11 })
+    const b = lieeI({ id: 'b', numero_normalise: 'F2', date_facture: '2026-10-02', montant_ttc: 12, archivee_le: '2026-11-01T00:00:00Z' })
+    expect(controleIban(moi, [{ ...moi, id: 'me' }, a])).toMatchObject({ etat: 'indisponible', phrase: PHRASE_IBAN_VU_UNE_FOIS_SOI })
+    expect(controleIban(moi, [a, b])).toMatchObject({ etat: 'ok', phrase: 'IBAN déjà utilisé sur 2 autres factures acceptées de ce fournisseur (avec celle-ci, 3)' })
+  })
+  test('fournisseur de l’UE : des voisines sans n° de TVA lu (tva_ue absent) comptent ; un autre n° de TVA connu ne compte pas', () => {
+    const ue = { id: 'me', extraction: extr({ iban: IBAN_FR, fournisseur: { ...vide, siret: null, tva_ue: 'DE123456789' } }) }
+    const sansTva = [lieeI({ id: 'a', fournisseur_siren: null, numero_normalise: 'F1' }), lieeI({ id: 'b', fournisseur_siren: null, numero_normalise: 'F2', date_facture: '2026-12-01', montant_ttc: 7 })]
+    expect(controleIban(ue, sansTva)).toMatchObject({ etat: 'ok' })
+    expect(controleIban(ue, [{ ...sansTva[0], tva_ue: 'DE123456789' }, { ...sansTva[1], tva_ue: 'FR99999999999' }])).toMatchObject({ etat: 'indisponible', phrase: PHRASE_IBAN_VU_UNE_FOIS })
+  })
+  test('fournisseur de l’UE (sans SIREN) : compté par n° de TVA ; deux factures acceptées d’un AUTRE n° de TVA ne comptent pas', () => {
+    const ue = { id: 'me', extraction: extr({ iban: IBAN_FR, fournisseur: { ...vide, siret: null, tva_ue: 'DE123456789' } }) }
+    const memes = (tva) => [lieeI({ id: 'a', fournisseur_siren: null, tva_ue: tva }), lieeI({ id: 'b', fournisseur_siren: null, tva_ue: tva })]
+    expect(controleIban(ue, memes('DE123456789'))).toMatchObject({ etat: 'ok', phrase: phraseIbanConnu(2) })
+    expect(controleIban(ue, memes('DE999999999'))).toMatchObject({ etat: 'indisponible', phrase: PHRASE_IBAN_RIEN_A_COMPARER })
   })
   test('IBAN différent : un seul avertissement simple, sans motif exigé (sansMotif), et jamais dans les alertes envoyées', () => {
-    const c = controleIban(moiIban(IBAN_FR), [liee({ iban_normalise: IBAN_FR2 })])
+    const c = controleIban(moiIban(IBAN_FR), [lieeI({ iban_normalise: IBAN_FR2 })])
     expect(c).toMatchObject({ id: 'iban', etat: 'alerte', sansMotif: true, phrase: PHRASE_IBAN_DIFFERENT })
     expect(PHRASE_IBAN_DIFFERENT).toBe('IBAN différent de celui que ce fournisseur utilisait')
     expect(alertesAffichees([c])).toEqual([])
   })
   test('rien à comparer (aucune facture acceptée, ou seulement une refusée, une à valider, elle-même) : gris, jamais vert, aucune alerte', () => {
-    for (const autres of [[], [liee({ statut: 'refusee', iban_normalise: IBAN_FR2 })], [liee({ statut: 'a_valider', iban_normalise: IBAN_FR2 })], [liee({ id: 'me', iban_normalise: IBAN_FR2 })], [liee({ iban_normalise: null })]]) {
+    for (const autres of [[], [lieeI({ statut: 'refusee', iban_normalise: IBAN_FR2 })], [lieeI({ statut: 'a_valider', iban_normalise: IBAN_FR2 })], [lieeI({ id: 'me', iban_normalise: IBAN_FR2 })], [lieeI({ iban_normalise: null })]]) {
       expect(controleIban(moiIban(IBAN_FR), autres)).toMatchObject({ etat: 'indisponible', phrase: PHRASE_IBAN_RIEN_A_COMPARER })
     }
   })
-  test('un ancien IBAN accepté puis un nouveau accepté : les deux sont connus (vert)', () => {
-    expect(controleIban(moiIban(IBAN_FR), [liee({ iban_normalise: IBAN_FR2 }), liee({})]).etat).toBe('ok')
+  test('un ancien IBAN accepté puis un nouveau accepté : l’IBAN porté par 2 factures est connu (vert), celui d’une seule est gris', () => {
+    expect(controleIban(moiIban(IBAN_FR), [lieeI({ iban_normalise: IBAN_FR2 }), lieeI({}), lieeI({ id: 'y' })]).etat).toBe('ok')
+    expect(controleIban(moiIban(IBAN_FR), [lieeI({ iban_normalise: IBAN_FR2 }), lieeI({})]).etat).toBe('indisponible')
   })
   test('même SIREN, autre établissement : même fournisseur (le SIREN vient du SIRET lu)', () => {
     const autre = { id: 'me', extraction: extr({ iban: IBAN_FR, fournisseur: { ...vide, siret: '12345678200028' } }) }
-    expect(controleIban(autre, [liee({})]).etat).toBe('ok')
+    expect(controleIban(autre, [lieeI({}), lieeI({ id: 'y' })]).etat).toBe('ok')
   })
   test('gris : IBAN masqué, SIREN non lu, factures illisibles (null) ; jamais d’alerte', () => {
-    expect(controleIban(moiIban('FR76 XXXX XXXX XXXX 1234'), [liee({})])).toMatchObject({ etat: 'indisponible', phrase: PHRASE_IBAN_MASQUE })
-    expect(controleIban({ id: 'me', extraction: extr({ iban: IBAN_FR, fournisseur: { ...vide, siret: null } }) }, [liee({})]).etat).toBe('indisponible')
+    expect(controleIban(moiIban('FR76 XXXX XXXX XXXX 1234'), [lieeI({})])).toMatchObject({ etat: 'indisponible', phrase: PHRASE_IBAN_MASQUE })
+    expect(controleIban({ id: 'me', extraction: extr({ iban: IBAN_FR, fournisseur: { ...vide, siret: null } }) }, [lieeI({})]).etat).toBe('indisponible')
     expect(controleIban(moiIban(IBAN_FR), null).etat).toBe('indisponible')
   })
   test('Clé de contrôle incorrecte (IBAN complet, souvent mal lu) : information seule, sans motif, jamais rouge ni dans les alertes ; l’IBAN étranger valide n’est plus jugé', () => {
-    const c = controleIban(moiIban('FR7630006000011234567890188'), [liee({})])
+    const c = controleIban(moiIban('FR7630006000011234567890188'), [lieeI({})])
     expect(c).toMatchObject({ id: 'iban', etat: 'alerte', sansMotif: true, phrase: 'Clé de contrôle de l’IBAN incorrecte : comparer avec le PDF' })
     expect(PHRASE_IBAN_INVALIDE).toBe('Clé de contrôle de l’IBAN incorrecte : comparer avec le PDF')
     expect(controleIban(moiIban('FR7630006000011234567890188'), null)).toMatchObject({ etat: 'alerte', sansMotif: true }) // même sans lecture des autres factures
     expect(alertesAffichees([c])).toEqual([])
     expect(synthese([c])).toContain('1 avertissement : Clé de contrôle de l’IBAN incorrecte')
     expect(synthese([c])).not.toContain('à vérifier')
-    expect(controleIban(moiIban('DE89 3704 0044 0532 0130 00'), [liee({})])).toMatchObject({ etat: 'alerte', sansMotif: true, phrase: PHRASE_IBAN_DIFFERENT })
+    expect(controleIban(moiIban('DE89 3704 0044 0532 0130 00'), [lieeI({})])).toMatchObject({ etat: 'alerte', sansMotif: true, phrase: PHRASE_IBAN_DIFFERENT })
   })
   test('P1 IBAN masqué par des étoiles ou tronqué (EDF) : gris « non lisible en entier » avec sa bulle, jamais d’alerte, « aucun point relevé » ; la valeur lue n’est pas touchée', () => {
     const etoiles = { id: 'me', iban_normalise: 'FR763000370866', extraction: extr({ iban: 'FR7630003***70***866***' }) }
     const avant = JSON.stringify(etoiles)
     for (const f of [etoiles, { id: 'me', iban_normalise: 'FR763000370866', extraction: null }, moiIban('FR7630003***70***866***'), moiIban('FR76 1910 6143 60')]) {
-      const c = controleIban(f, [liee({})])
+      const c = controleIban(f, [lieeI({})])
       expect(c).toMatchObject({ etat: 'indisponible', phrase: PHRASE_IBAN_PARTIEL })
       expect(c.bulle).toBeTruthy(); expect(c.sansMotif).toBeUndefined()
       expect(alertesAffichees([c])).toEqual([])
@@ -276,31 +348,31 @@ describe('IBAN : format', () => {
   })
   test('P1b branche « signes de masque » seule (pas plus court que le pays, pas de pays lisible) ; X par groupes de 3 ; un mot n’est pas un IBAN partiel', () => {
     for (const brut of ['..76 3000 6000 0112 3456 7890 189', '∗∗76 3000 6000 0112 3456 7890 189', 'FR76 3000 6000 0112 3456 7890 1…9']) {
-      expect(controleIban(moiIban(brut), [liee({})])).toMatchObject({ etat: 'indisponible', phrase: PHRASE_IBAN_PARTIEL })
+      expect(controleIban(moiIban(brut), [lieeI({})])).toMatchObject({ etat: 'indisponible', phrase: PHRASE_IBAN_PARTIEL })
     }
-    expect(controleIban(moiIban('FR76 3000 3XXX 0123 XXX4 5678 XXX'), [liee({})])).toMatchObject({ etat: 'indisponible', phrase: PHRASE_IBAN_MASQUE })
+    expect(controleIban(moiIban('FR76 3000 3XXX 0123 XXX4 5678 XXX'), [lieeI({})])).toMatchObject({ etat: 'indisponible', phrase: PHRASE_IBAN_MASQUE })
     for (const mot of ['NON', 'France', 'SEPA']) expect(ibanPartiel(mot)).toBe(false)
   })
   test('B1 un IBAN complet et VALIDE suivi d’une étoile reste comparé : différent d’un IBAN connu = « IBAN différent », identique = vert', () => {
-    expect(controleIban(moiIban(IBAN_FR + ' *'), [liee({ iban_normalise: IBAN_FR2 })])).toMatchObject({ etat: 'alerte', phrase: PHRASE_IBAN_DIFFERENT })
-    expect(controleIban(moiIban('• ' + IBAN_FR), [liee({})]).etat).toBe('ok')
+    expect(controleIban(moiIban(IBAN_FR + ' *'), [lieeI({ iban_normalise: IBAN_FR2 })])).toMatchObject({ etat: 'alerte', phrase: PHRASE_IBAN_DIFFERENT })
+    expect(controleIban(moiIban('• ' + IBAN_FR), [lieeI({}), lieeI({ id: 'y' })]).etat).toBe('ok')
   })
   test('P2 un IBAN partiel n’est jamais une référence « connu » : une facture acceptée tronquée ne fait pas sonner la suivante', () => {
-    const c = controleIban(moiIban(IBAN_FR), [liee({ iban_normalise: 'FR761910614360' })])
+    const c = controleIban(moiIban(IBAN_FR), [lieeI({ iban_normalise: 'FR761910614360' })])
     expect(c).toMatchObject({ etat: 'indisponible', phrase: PHRASE_IBAN_RIEN_A_COMPARER })
   })
   test('P3 clé fausse sur un IBAN complet : orange, sans motif ; IBAN différent d’un IBAN connu : toujours l’avertissement orange déjà en place', () => {
-    const c = controleIban(moiIban('FR7630006000011234567890188'), [liee({})])
+    const c = controleIban(moiIban('FR7630006000011234567890188'), [lieeI({})])
     expect(c).toMatchObject({ etat: 'alerte', sansMotif: true, phrase: 'Clé de contrôle de l’IBAN incorrecte : comparer avec le PDF' })
-    expect(controleIban(moiIban(IBAN_FR), [liee({ iban_normalise: IBAN_FR2 })])).toMatchObject({ etat: 'alerte', sansMotif: true, phrase: PHRASE_IBAN_DIFFERENT })
+    expect(controleIban(moiIban(IBAN_FR), [lieeI({ iban_normalise: IBAN_FR2 })])).toMatchObject({ etat: 'alerte', sansMotif: true, phrase: PHRASE_IBAN_DIFFERENT })
   })
   test('gris : aucun IBAN lu (jamais rouge) ; anciennes factures sans le champ', () => {
-    expect(controleIban(moiIban(null), [liee({})])).toMatchObject({ etat: 'indisponible', phrase: 'Aucun IBAN lu' })
+    expect(controleIban(moiIban(null), [lieeI({})])).toMatchObject({ etat: 'indisponible', phrase: 'Aucun IBAN lu' })
     expect(controleIban({ extraction: extr() }, []).etat).toBe('indisponible')
     expect(controleIban({ extraction: null }, []).etat).toBe('indisponible')
   })
   test('lit la colonne calculée en priorité', () => {
-    expect(controleIban({ iban_normalise: IBAN_FR, fournisseur_siren: '123456782', extraction: null }, [liee({})]).etat).toBe('ok')
+    expect(controleIban({ iban_normalise: IBAN_FR, fournisseur_siren: '123456782', extraction: null }, [lieeI({}), lieeI({ id: 'y' })]).etat).toBe('ok')
   })
 })
 

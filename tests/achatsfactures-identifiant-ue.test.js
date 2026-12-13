@@ -61,7 +61,7 @@ describe('2. « Doublon » et « IBAN » avec le n° de TVA (même fournisseur =
   });
   test('2.3 IBAN : comparé aux factures acceptées du même n° de TVA', () => {
     const f = fac('a');
-    expect(controleIban(f, [acceptee({ iban_normalise: IBAN_A })]).etat).toBe('ok');
+    expect(controleIban(f, [acceptee({ id: 'a1', numero_normalise: 'N1', date_facture: '2026-01-01', iban_normalise: IBAN_A }), acceptee({ id: 'a2', numero_normalise: 'N2', date_facture: '2026-02-01', iban_normalise: IBAN_A })]).etat).toBe('ok');
     expect(controleIban(f, [acceptee({ iban_normalise: IBAN_B })])).toMatchObject({ etat: 'alerte', sansMotif: true });
     expect(controleIban(f, [acceptee({ iban_normalise: IBAN_B, tva_ue: AUTRE_TVA })]).phrase).toMatch(/rien à comparer/); // un autre fournisseur ne compte pas
   });

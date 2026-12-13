@@ -12,7 +12,7 @@ import { controlerFacture, controleSiret, controleDestinataire, factureDeFournis
 import { lireEssais, estEssai, LIBELLE_CASE_ESSAI, COLONNES_ESSAI } from '../js/modules/achatscommun/essai.js';
 import { rangerIdentite, chargerIdentiteEspace } from '../js/modules/achatscommun/identite-espace.js';
 import { remplirComptesMaison, viderComptesMaison } from '../js/os/comptes-maison.js';
-import { IDENT, listeComplete, nombreLignes } from './_donnees-achatsfactures.js';
+import { IDENT, listeComplete, listeCompleteIbanConnu, nombreLignes } from './_donnees-achatsfactures.js';
 
 const SIREN_A12 = '500000021'; // Ferronnerie du Verdon (fictive), facture a12 des données de test
 const ESSAIS = { ids: new Set(['four-essai']), sirens: new Set([SIREN_A12]) };
@@ -20,7 +20,7 @@ const PAS_TROUVE = { interroge: true, disponible: true, trouve: false, actif: nu
 
 /** La liste de test, avec a12 devenue une facture d'essai : son fournisseur est inconnu de l'annuaire (fictif). */
 function listeEssai({ aLaMain = false } = {}) {
-  return listeComplete().map((f) => {
+  return listeCompleteIbanConnu().map((f) => {
     if (f.fournisseur_siren !== SIREN_A12) return f;
     const g = { ...f, extraction: { ...f.extraction, annuaire: PAS_TROUVE } };
     if (f.id === 'a12' && aLaMain) Object.assign(g, { courriel_id: null, email_message_id: null, email_expediteur: null });

@@ -22,7 +22,7 @@ import { BULLE_CONTACTS_FOURNISSEUR } from '../js/modules/achatscommun/fiche-fou
 import { COLONNES_FACTURE, COLONNES_LIEES as LIEES_MCP, COLONNES_LISTE } from '../functions/src/base/assistant-achats.js';
 import { lire_facture_achat, lister_factures_achat } from '../functions/src/mcp/outils/achats.js';
 import { service, F1, EMAIL } from './_achats-essai.js';
-import { IDENT, listeComplete, nombreLignes } from './_donnees-achatsfactures.js';
+import { IDENT, listeComplete, listeCompleteIbanConnu, nombreLignes } from './_donnees-achatsfactures.js';
 
 const RACINE = fileURLToPath(new URL('..', import.meta.url));
 const lire = (f) => readFileSync(join(RACINE, f), 'utf8');
@@ -84,7 +84,7 @@ describe('A.2 plus d’alerte « Adresse d’envoi », compte des contrôles coh
     assert.match(synthese(six), /Aucun point relevé/);
   });
   test('A.2 la pastille d’une liste de factures ne dépend d’aucune adresse (même résultat avec ou sans e-mail d’envoi)', () => {
-    const liste = listeComplete();
+    const liste = listeCompleteIbanConnu();
     const a = calculerPastilles(liste, nombreLignes(liste), true, true, IDENT);
     const b = calculerPastilles(liste.map((f) => ({ ...f, email_expediteur: `autre-${f.id}@exemple.test` })), nombreLignes(liste), true, true, IDENT);
     assert.deepEqual(b, a);

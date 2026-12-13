@@ -457,6 +457,11 @@ export function creerAssistantAchats({
       const r = await lire('factures', { colonnes: [...COLONNES_LIEES, 'extraction'], filtres: [['fournisseur', motifNomExact(f.fournisseur)], ['id', `neq.${f.id}`]], tri: ['id'], limite: LIMITE_HISTORIQUE });
       meme = r.lignes.length >= LIMITE_HISTORIQUE ? null : r.lignes.filter((a) => !a.fournisseur_siren && cleNomFournisseur(a.fournisseur) === cleNomFournisseur(f.fournisseur) && [ue, null].includes(tvaUeDe(a.extraction) ?? null)).map(({ extraction: e, ...a }) => (tvaUeDe(e) ? { ...a, tva_ue: ue } : a));
     }
+    // « IBAN connu » ne compte pas les factures de test : on les marque sur les voisines acceptées (lecture en échec : voisines inchangées).
+    if (Array.isArray(meme) && meme.some((a) => a.statut === 'acceptee')) {
+      const tests = await lireTests(lire, meme.filter((a) => a.statut === 'acceptee').map((a) => a.id)).catch(() => new Set());
+      if (tests.size) meme = meme.map((a) => (tests.has(a.id) ? { ...a, test: true } : a));
+    }
     const lignes = (await lire('lignes_facture', { colonnes: COLONNES_LIGNE, filtres: [['facture_id', `eq.${f.id}`]], tri: ['position'] })).lignes;
     // L'acceptation n'utilise que les alertes à motif : « même contenu » n'en est pas une, ses lectures sont inutiles ici.
     return { meme, lignes, contenu: avecContenu ? await lireContenuVoisines(lire, f, siren || ue, meme, lignes) : undefined };

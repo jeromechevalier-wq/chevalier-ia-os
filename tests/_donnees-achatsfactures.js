@@ -71,4 +71,10 @@ export function listeComplete() {
 }
 
 /** Nombre de lignes lues par facture à valider (a12 : une ligne, a1 : trois). */
+/** « IBAN connu = 2 factures acceptées » (13/12/2026) : la liste complète PLUS une seconde facture acceptée de « Ferronnerie » avec le même IBAN, pour que l'IBAN de a12 soit connu (vert).
+ *  Les écrans qui comptent les factures gardent `listeComplete()` (une facture de plus changerait leurs comptes). */
+export function listeCompleteIbanConnu() {
+  const h8 = listeComplete().find((f) => f.id === 'h8');
+  return [...listeComplete(), { ...h8, id: 'h8b', numero: 'FQ-098', numero_normalise: numeroNormalise('FQ-098'), date_decision: '2026-10-14T09:00:00Z', date_facture: '2026-10-14', montant_ttc: 98.5 }];
+}
 export const nombreLignes = () => ({ a1: 3, a12: 1 });
