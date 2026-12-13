@@ -3,7 +3,7 @@
 // Recopié de l'appli d'origine : les règles et les messages ne changent pas. UNE différence voulue : l'identité du destinataire attendu (nom, SIREN, SIRET, mots de l'adresse)
 // n'est PAS écrite dans ce fichier (dépôt public, aucune donnée d'un client) : elle est donnée par l'appelant (`identite`). Sans elle, le contrôle « Destinataire »
 // est « indisponible » (gris, jamais vert) avec une phrase qui le dit.
-import { dateFr, lecturePasFinie } from './logique.js';
+import { dateFr, lecturePasFinie, documentNonFacture, TEXTES_NON_FACTURE } from './logique.js';
 
 const euros = (n) => n.toLocaleString('fr-FR', { style: 'currency', currency: 'EUR' });
 
@@ -609,6 +609,8 @@ export function problemeLecture(f) {
  *  `identite` : voir `controleDestinataire` (null = destinataire non vérifié).
  *  `fournisseurEssai` (A41) : le fournisseur de la facture est coché « fournisseur d'essai » (voir controleSiret). */
 export function controlerFacture(f, memeFournisseur, lignes, identite = null, { fournisseurEssai = false, contenu = undefined } = {}) {
+  // 14/12/2026 (A13) : un document que la lecture reconnaît clairement comme NON facture n'a qu'UNE ligne grise (ni SIRET, ni totaux, ni destinataire en alerte) ; dans le doute (voir `documentNonFacture`), c'est une facture.
+  if (documentNonFacture(f, lignes)) return [controleNonFacture()];
   const x = f.extraction_erreur ? null : f.extraction;
   const probleme = problemeLecture(f);
   const liste = [controleTotaux(x, f.type_document === 'avoir'), controleSiret(x, fournisseurEssai, f.fournisseur), controleDestinataire(x, identite)];
@@ -620,9 +622,13 @@ export function controlerFacture(f, memeFournisseur, lignes, identite = null, { 
   return [...lues, doublon, ...contenuCtl, probleme ? { ...iban, phrase: probleme } : iban, controleLignes(f, lignes)];
 }
 
+/** L'unique contrôle d'un document qui n'est pas une facture : gris (jamais une alerte), avec son ⓘ. */
+export const controleNonFacture = () => ({ id: 'document', titre: TEXTES_NON_FACTURE.libelle, etat: 'indisponible', phrase: TEXTES_NON_FACTURE.phrase, bulle: TEXTES_NON_FACTURE.bulle, nonFacture: true });
+
 /** Phrase de synthèse en haut des vérifications. Ne dit jamais « facture sûre ». `decidee` : facture déjà acceptée ou refusée. */
 export function synthese(controles, decidee = false) {
   // 12/12/2026 : l'avertissement d'IBAN (sansMotif) n'est PAS un point à vérifier : il est dit à part.
+  if (controles.length === 1 && controles[0].nonFacture) return TEXTES_NON_FACTURE.phrase;
   const aPart = controles.filter((c) => c.sansMotif && c.etat === 'alerte');
   const comptes = controles.filter((c) => !(c.sansMotif && c.etat === 'alerte'));
   const anomalies = comptes.filter((c) => c.etat === 'anomalie').length;

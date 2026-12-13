@@ -354,6 +354,17 @@ Plus de n8n pour « Demander des suggestions à l'IA » dans les bases Cloud SQL
 - **Absent chez les clients** : le dossier `functions/src/base/` n'existe pas dans `functions-plateforme`.
 - **Retour arrière** : `outils/base/scripts/090-revenir.sql` (retire les droits de `porte`, n'efface aucune ligne).
 
+## Document qui n'est pas une facture (A13, 14/12/2026)
+
+Un courriel ou une pièce jointe qui n'est pas une facture (relevé, devis, bon de livraison seul, courrier, publicité) pouvait arriver dans « Nouvelles factures » et lever des alertes rouges inutiles (SIRET absent, doublon non contrôlé). Désormais :
+
+1. **Une seule définition** : `documentNonFacture(f, lignes)` dans `js/modules/achatsfactures/logique.js`. Vrai seulement si la lecture est finie et sans erreur ET qu'elle n'a trouvé ni numéro, ni montant (HT, TVA, TTC), ni fournisseur (nom, SIRET, SIREN, n° de TVA de l'UE), et aucune ligne. Dans le doute, c'est une facture : au moindre indice, un avoir, une ligne lue ou des lignes illisibles, rien ne change.
+2. **Un seul contrôle partagé** : `controlerFacture` rend alors UNE ligne grise « Ce document ne semble pas être une facture (relevé, devis, bon de livraison…) » avec son ⓘ, jamais une alerte rouge ou orange. L'écran Examiner, la liste (pastille et colonne « Détail des contrôles »), la carte du tableau (« Pas une facture ? » à la place de « Informations manquantes ») et l'assistant (`lire_facture_achat`, même code copié dans `functions/partage/`) passent tous par là.
+3. **Rien n'est masqué ni supprimé** : le document reste dans la liste, on peut l'accepter ou le refuser (aucune alerte à justifier) ; l'humain a le dernier mot.
+4. **Pas de serveur ni de base touchés** : calcul côté contrôles, sans migration ; la lecture ne range toujours aucun « type » de document (seulement facture ou avoir). Un relevé de factures reconnu par la lecture garde son message d'avant (« Relevé de factures, pas une facture »).
+
+Tests : `tests/achatsfactures-non-facture.test.js` (N1 à N9), `tests/e2e/achatsfactures-non-facture.spec.js` et la fin de `tests/e2e/achatsfactures-examiner.spec.js` (N-e2e-2 et 3).
+
 ## Relecture à fond des factures « À valider » (RF-1 et RF-2, 14/12/2026)
 
 Les factures déjà dans « À valider » peuvent être **relues à fond avec le moteur d'aujourd'hui et l'IA, sans que personne les redépose** (SIREN par TVA, bas de page, TVA européenne, règle Denier, remises, bons de livraison). Migration 089 (pas encore installée : jamais par le codeur).

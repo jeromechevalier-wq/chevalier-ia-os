@@ -2,6 +2,7 @@
 // Une seule vérité : on appelle exactement `controlerFacture` (celle de l'écran Examiner) ; aucune règle n'est recopiée ici.
 // Les factures « liées » (doublon, IBAN du fournisseur) sont retrouvées dans la liste COMPLÈTE déjà chargée, avec les mêmes règles que l'écran Examiner.
 import { pointsAffiches, controlerFacture, factureDeFournisseurEssai, problemeLecture, sirenDe, tvaUeDe, candidatsContenu, cleNomFournisseur } from './controles.js';
+import { TEXTES_NON_FACTURE } from './logique.js';
 
 /** Nombre maximal de factures lues pour le même fournisseur : au-delà, l'historique est incomplet (contrôles « indisponibles », jamais verts). */
 export const LIMITE_HISTORIQUE = 500;
@@ -22,6 +23,7 @@ export function niveauPastille(controles, facture) {
 }
 function niveauSeul(controles, facture) {
   if (facture.statut !== 'a_valider') return { niveau: 'neutre', rouge: false, texte: 'Facture déjà décidée : rien à contrôler' };
+  if (controles.length === 1 && controles[0].nonFacture) return { niveau: 'neutre', rouge: false, texte: TEXTES_NON_FACTURE.phrase, remarque: TEXTES_NON_FACTURE.bulle, nonFacture: true }; // document qui n'est pas une facture : une ligne grise, aucune alerte
   const points = pointsAffiches(controles); // les alertes qui demandent un motif, plus les avertissements sans blocage (même contenu qu'une autre facture : orange ou rouge, aucun motif exigé)
   if (points.length > 0) {
     const rouge = controles.some((c) => c.etat === 'anomalie');
