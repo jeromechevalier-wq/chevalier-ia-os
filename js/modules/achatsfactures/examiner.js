@@ -16,7 +16,7 @@ import { creerDonneesExaminer } from './donnees-examiner.js';
 import { creerZonePdf } from './pdf-lecteur.js';
 import { colonnesUtiles, bonsDe, intertitres, aDesBonsLisibles, BULLE_BL_NON_RELEVE, prixImprime, aDeuxPrix, lectureQuiColle } from './lignes-facture.js';
 import { chargement as chargementListe, etatErreur, etatVide } from './composants.js';
-import { controlerFacture, alertesAffichees, problemeLecture, synthese, normaliserIban, sirenDe, controlesApresDecision, factureDeFournisseurEssai } from './controles.js';
+import { controlerFacture, alertesAffichees, candidatsContenu, cleNomFournisseur, problemeLecture, synthese, normaliserIban, sirenDe, controlesApresDecision, factureDeFournisseurEssai } from './controles.js';
 import { etiquetteTest } from '../achatscommun/essai.js';
 import { chargerIdentiteEspace } from '../achatscommun/identite-espace.js';
 import { enDepassement, enDiscussion, petitsBandeaux, bandeauxFacture, depassementsParLigne, mentionLigne, confirmationAccepter, messagePrixAccepte, corpsLigne, TITRE_ACCEPTER_PRIX, MESSAGE_A_NEGOCIER, MESSAGE_DEJA_A_NEGOCIER, TEXTES as TEXTES_NEGOCIER, discussionEnCours, negociationEnCoursOuverte, remplaceNegociationTerminee, PHRASE_CLOTURE, TITRE_CLORE, TITRE_REMPLACER, PHRASE_REMPLACEMENT } from '../achatscommun/a-negocier.js';
@@ -286,7 +286,9 @@ export function rendreExaminer(conteneur, factureId, options = {}) {
     const correction = val(co);
     // M16 : `toutesLignes` = ce que la fiche montre (lignes vides et ajoutées comprises) ; `lignes` = celles qui comptent (sans les lignes vides), pour les contrôles.
     const toutesLignes = correction?.lignes ?? val(li);
-    d = { f, correction, toutesLignes, lignes: correction?.lignes ? correction.lignes.filter((l) => !l.ligne_vide) : val(li), meme: val(me), essais: val(es), tests: val(te), chantiers: val(ch), agences: val(ag), memeEnEchec: me.status === 'rejected', identite: val(qui), nomsCourts: val(nc) };
+    const contenu = await lireContenu(dn, f, siren, val(me), me.status === 'rejected', siren ? null : (f.fournisseur ? await dn.listerMemeNom?.(f.fournisseur, f.id).catch(() => undefined) : []));
+    if (!vivant || n !== numeroLecture) return;
+    d = { f, contenu, correction, toutesLignes, lignes: correction?.lignes ? correction.lignes.filter((l) => !l.ligne_vide) : val(li), meme: val(me), essais: val(es), tests: val(te), chantiers: val(ch), agences: val(ag), memeEnEchec: me.status === 'rejected', identite: val(qui), nomsCourts: val(nc) };
     d.f = nommer(d.f);
     lecture = 'ok'; peutEtreAncienne = false;
     // Suggestion d'agence : seulement si la personne n'a encore rien choisi (et que son choix existe encore sinon).
@@ -307,6 +309,23 @@ export function rendreExaminer(conteneur, factureId, options = {}) {
     }
     rendre();
     void chargerNavigateur();
+  }
+
+  /**
+   * « Même contenu » (13/12/2026) : les voisines du fournisseur (même SIREN, sinon même nom) et les lignes de celles qui ont le même total, comme dans la liste (pastilles.js).
+   * `voisinesNom` : le résultat de `listerMemeNom` (null : liste incomplète ; undefined : lecture en échec). Jamais d'exception : une panne rend les voisines ou leurs lignes null (contrôle gris).
+   */
+  async function lireContenu(dn, f, siren, memeSiren, memeEnEchec, voisinesNom) {
+    if (typeof dn.lireLignesContenu !== 'function') return undefined; // accès sans cette lecture : le contrôle n'est pas ajouté
+    try {
+      let voisines = siren ? (memeEnEchec ? null : memeSiren) : (cleNomFournisseur(f.fournisseur) ? (voisinesNom === undefined ? null : voisinesNom) : []);
+      if (!Array.isArray(voisines)) return { voisines: null, lignesVoisines: null };
+      const avant = candidatsContenu(f, voisines);
+      if (avant.length === 0) return { voisines, lignesVoisines: new Map() };
+      const [lignes, tests] = await Promise.allSettled([dn.lireLignesContenu(avant.map((a) => a.id)), typeof dn.lireTestFacture === 'function' ? dn.lireTestFacture(null) : Promise.resolve(null)]);
+      if (tests.status === 'fulfilled' && tests.value) voisines = voisines.map((a) => (tests.value.has(a.id) ? { ...a, test: true } : a));
+      return { voisines, lignesVoisines: lignes.status === 'fulfilled' ? lignes.value : null };
+    } catch { return { voisines: null, lignesVoisines: null }; }
   }
 
   /** La facture avec sa fiche fournisseur et son nom court, comme dans la liste (`rattacher`). Agences ou fiches illisibles ou coupées : le nom lu, comme avant. */
@@ -390,7 +409,7 @@ export function rendreExaminer(conteneur, factureId, options = {}) {
   const essaiDe = (f) => factureDeFournisseurEssai(f, d?.essais ?? null);
   // A64 : l'étiquette [TEST] de la facture : lue dans v_factures_test (036) ; sans la vue, son fournisseur de test (affichage seulement).
   const estFactureTest = (f) => (d?.tests ? d.tests.has(f.id) : essaiDe(f));
-  const controlesDe = () => controlerFacture(d.f, d.meme, d.lignes, d.identite ?? null, { fournisseurEssai: essaiDe(d.f) });
+  const controlesDe = () => controlerFacture(d.f, d.meme, d.lignes, d.identite ?? null, { fournisseurEssai: essaiDe(d.f), ...(d.contenu ? { contenu: { ...d.contenu, lignes: d.lignes, test: estFactureTest(d.f) } } : {}) });
   // Règle du 02/12/2026 (« – » suivi d'un ⓘ) : un champ que la lecture n'a pas trouvé montre « – ⓘ » ; `bulle` dit pourquoi (par défaut : « Non lu sur la facture. »).
   const ligneChamp = (libelle, valeur, cle, bulle = lecturePasFinie(d?.f)?.bulle ?? BULLES_FACTURE.nonLu) => h('div', { class: 'champ-lu', dataset: { champ: cle } }, h('span', { class: 'etiquette' }, libelle), h('span', { class: 'valeur-lue' }, ouManque(valeur, bulle, libelle)));
 
@@ -482,7 +501,8 @@ export function rendreExaminer(conteneur, factureId, options = {}) {
     const controles = decidee ? controlesApresDecision(tous) : tous;
     const ligne = (c) => h('li', { class: `controle controle-${c.etat}`, dataset: { controle: c.id, etat: c.etat } },
       h('span', { class: 'controle-icone', 'aria-hidden': 'true' }, icone(ICONE_ETAT[c.etat] ?? 'info', { taille: 18 })),
-      h('span', { class: 'controle-texte' }, h('b', {}, c.titre), h('span', { class: 'controle-etat' }, ` · ${TEXTE_ETAT[c.etat] ?? c.etat}`), h('span', { class: 'controle-phrase' }, c.phrase, c.bulle ? [' ', iconeInfo(c.bulle, c.titre)] : null)));
+      h('span', { class: 'controle-texte' }, h('b', {}, c.titre), h('span', { class: 'controle-etat' }, ` · ${TEXTE_ETAT[c.etat] ?? c.etat}`), h('span', { class: 'controle-phrase' }, c.phrase, c.bulle ? [' ', iconeInfo(c.bulle, c.titre)] : null,
+        c.autreFactureId ? [' ', h('a', { href: lien(`achatsfactures/examiner/${c.autreFactureId}`), dataset: { role: 'autre-facture' } }, 'Ouvrir l’autre facture')] : null)));
     return h('section', { class: 'carte-section examiner-bloc', dataset: { bloc: 'controles' }, id: 'nos-controles' },
       h('h2', {}, 'Nos contrôles'), h('p', { class: 'aide', dataset: { role: 'synthese' } }, synthese(controles, decidee)),
       h('ul', { class: 'liste-controles' }, controles.map(ligne), corrections.controlesEnPlus()),
@@ -598,7 +618,7 @@ export function rendreExaminer(conteneur, factureId, options = {}) {
     });
     const champCh = champChantier(listesPretes);
     if (!listesPretes) champAgence.entree.disabled = true; // listes illisibles : rien à choisir (message + Réessayer au-dessus)
-    const doublon = controles.find((c) => c.id === 'doublon' && (c.etat === 'anomalie' || c.etat === 'alerte'));
+    const doublon = controles.find((c) => (c.id === 'doublon' || c.id === 'doublon_contenu') && (c.etat === 'anomalie' || c.etat === 'alerte'));
     const cadre = (cle, titre, badge, ...enfants) => h('section', { class: 'carte-section examiner-bloc cadre-decision', dataset: { cadre: cle } },
       h('h2', {}, titre, badge ? h('span', { class: 'badge-cadre', dataset: { role: 'badge-cadre' } }, badge) : null), ...enfants);
     remplir(zoneDecision,

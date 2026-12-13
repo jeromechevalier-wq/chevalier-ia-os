@@ -227,7 +227,7 @@ test('E1 un clic sur une carte ouvre l\'Examiner : PDF dessiné, champs, trois l
   await expect(page.getByText(/Score de confiance|\/ 100/)).toHaveCount(0);
   await expect(bloc(page, 'message')).toHaveCount(0);
   await expect(page.getByText('Message de l’expéditeur')).toHaveCount(0);
-  await expect(bloc(page, 'controles').locator('li.controle[data-etat]')).toHaveCount(6); // PR A d'Achats : « Adresse d'envoi » retiré ; 12/12/2026 : un seul contrôle d'IBAN (plus d'« IBAN partagé »)
+  await expect(bloc(page, 'controles').locator('li.controle[data-etat]')).toHaveCount(7); // 13/12/2026 : + « Doublon probable (même contenu) » ; PR A d'Achats : « Adresse d'envoi » retiré ; 12/12/2026 : un seul contrôle d'IBAN (plus d'« IBAN partagé »)
   await expect(bloc(page, 'controles').locator('li.controle-bientot')).toHaveCount(0);
   await expect(page.getByText(/aide, pas une garantie|Compte bancaire :|Bientôt/)).toHaveCount(0); // 07/12/2026 : retirés
   expect(await sansDefilementHorizontal(page)).toBe(true);
@@ -323,13 +323,13 @@ test('2 le nombre « Nouvelles factures » du menu suit la base toutes les minut
   await expect(entree).toHaveAttribute('data-compteur', String(avant + 1));
 });
 
-test('E2 « Nos contrôles anti-arnaque » (6 contrôles, plus d\'adresse d\'envoi) ; aucun bouton « Voir le courriel complet » (PR A d\'Achats, A.9)', async ({ page }, info) => {
+test('E2 « Nos contrôles anti-arnaque » (7 contrôles, plus d\'adresse d\'envoi) ; aucun bouton « Voir le courriel complet » (PR A d\'Achats, A.9)', async ({ page }, info) => {
   await ouvrirExaminer(page, 'a1');
   await versVerifications(page);
   await expect(page.getByRole('button', { name: 'Voir le courriel complet' })).toHaveCount(0);
   await bloc(page, 'controles').getByRole('button', { name: 'Nos contrôles anti-arnaque' }).click();
   await expect(page.getByRole('dialog')).toContainText('Orange ou rouge : acceptation possible, avec motif (sauf n° déjà accepté).');
-  await expect(page.getByRole('dialog').locator('[data-controle]')).toHaveCount(6);
+  await expect(page.getByRole('dialog').locator('[data-controle]')).toHaveCount(7);
   await expect(page.getByRole('dialog')).not.toContainText('Adresse d’envoi');
   await capturer(page, info, 'E2-nos-controles');
   await page.getByRole('dialog').locator('.dialogue-pied').getByRole('button', { name: 'Fermer' }).click();
@@ -1596,7 +1596,7 @@ test('J5-1 « Nos contrôles » : « Destinataire » lit Réglages > Mon espace 
   await expect(destinataire()).toContainText('SIREN conforme : 987654324');
   await bloc(page, 'controles').screenshot({ path: `${DOSSIER}J5-1-nos-controles-${info.project.name}.png` });
   await bloc(page, 'controles').getByRole('button', { name: 'Nos contrôles anti-arnaque' }).click();
-  await expect(page.getByRole('dialog').locator('[data-controle]')).toHaveCount(6);
+  await expect(page.getByRole('dialog').locator('[data-controle]')).toHaveCount(7);
   await expect(page.getByRole('dialog')).not.toContainText(/Bientôt|Un exemple|garantie/);
   await page.getByRole('dialog').screenshot({ path: `${DOSSIER}J5-1-fenetre-${info.project.name}.png` });
 });

@@ -31,7 +31,7 @@ import { listeACases, enListeDeroulante } from '../../os/liste-a-cases.js';
 import { groupeContient, groupeIntervalle, groupeOuiNon, amenerGroupe, entonnoirColonne } from '../../os/filtres-colonnes.js';
 import { creerMagasinFavoris, favorisDeListe, clesParNom, cleEntreprise, ordonnerAvecFavoris, GENRE_CHANTIER, GENRE_ENTREPRISE } from './favoris.js';
 import { facturesCsv, nomFichierExport, TEXTE_RIEN_A_EXPORTER } from './export-csv.js';
-import { calculerPastilles, PASTILLE_INCONNUE } from './pastilles.js';
+import { calculerPastilles, idsAComparerContenu, PASTILLE_INCONNUE } from './pastilles.js';
 import { etiquetteTest } from '../achatscommun/essai.js';
 import { modeTestAllume } from '../../os/mode-test.js';
 import { chargerIdentiteEspace } from '../achatscommun/identite-espace.js';
@@ -253,8 +253,11 @@ export function rendreEcran(conteneur, { filtre = null, vues = null } = {}) {
       return;
     }
     if (!vivant || numero !== numeroLecture) return;
-    const [nb, fa, es, qui] = await Promise.allSettled([d.chargerNombreLignes(lue.liste), d.chargerFavoris(),
-      typeof d.chargerEssais === 'function' ? d.chargerEssais() : Promise.resolve(null), chargerIdentiteEspace()]);
+    // « Même contenu » : les lignes de quelques factures seulement (celles qui ont une voisine de même total), lues en même temps que le reste ; absent ou en échec : contrôle gris, jamais vert.
+    const idsContenu = typeof d.chargerLignesContenu === 'function' && lue.analysesLues && lue.complete ? idsAComparerContenu(lue.liste) : null;
+    const [nb, fa, es, qui, ct] = await Promise.allSettled([d.chargerNombreLignes(lue.liste), d.chargerFavoris(),
+      typeof d.chargerEssais === 'function' ? d.chargerEssais() : Promise.resolve(null), chargerIdentiteEspace(),
+      idsContenu === null ? Promise.resolve(undefined) : idsContenu.size === 0 ? Promise.resolve(new Map()) : d.chargerLignesContenu(idsContenu)]);
     if (!vivant || numero !== numeroLecture) return;
     toutes = lue.liste; complete = lue.complete; analysesLues = lue.analysesLues; messageLecture = lue.complete ? '' : lue.message;
     testsLus = lue.testsLus === true;
@@ -264,7 +267,7 @@ export function rendreEcran(conteneur, { filtre = null, vues = null } = {}) {
     lecture = 'ok'; peutEtreAncienne = false;
     essais = es.status === 'fulfilled' ? es.value : null;
     // A41 : l'identité de l'espace (réglages de la maison) pour le contrôle « Destinataire » ; les fournisseurs de test pour le contrôle SIRET.
-    pastilles = calculerPastilles(toutes, nb.status === 'fulfilled' ? nb.value : null, complete, analysesLues, qui.status === 'fulfilled' ? qui.value : null, essais);
+    pastilles = calculerPastilles(toutes, nb.status === 'fulfilled' ? nb.value : null, complete, analysesLues, qui.status === 'fulfilled' ? qui.value : null, essais, ct.status === 'fulfilled' ? ct.value : null);
     favorisDispo = fa.status === 'fulfilled';
     if (favorisDispo) favoris.charger(fa.value);
     const aExaminer = nombreAExaminer(toutes, complete);
@@ -353,7 +356,8 @@ export function rendreEcran(conteneur, { filtre = null, vues = null } = {}) {
   /** Colonne « Détail des contrôles » : une ligne par alerte (le rouge avant l'orange, le mot écrit devant) ; sans alerte, « – » et son ⓘ qui dit pourquoi. */
   function caseDePourquoi(f, p) {
     const points = Array.isArray(p.points) ? [...p.points].sort((a, b) => Number(b.rouge) - Number(a.rouge)) : [];
-    if (points.length > 0) return h('td', { class: 'col-pourquoi', dataset: { libelle: 'Détail des contrôles', role: 'pourquoi' } }, points.map((a) => h('div', { class: 'pourquoi-ligne', dataset: { niveau: a.rouge ? 'rouge' : 'orange' } }, h('strong', {}, a.rouge ? 'Anomalie' : 'À vérifier'), ` · ${a.message}`)));
+    if (points.length > 0) return h('td', { class: 'col-pourquoi', dataset: { libelle: 'Détail des contrôles', role: 'pourquoi' } }, points.map((a) => h('div', { class: 'pourquoi-ligne', dataset: { niveau: a.rouge ? 'rouge' : 'orange' } }, h('strong', {}, a.rouge ? 'Anomalie' : 'À vérifier'), ` · ${a.message}`,
+      a.autre ? [' ', h('a', { href: lien(`achatsfactures/examiner/${a.autre}`), dataset: { role: 'autre-facture' }, onclick: (e) => e.stopPropagation() }, 'Ouvrir l’autre facture')] : null)));
     const bulle = f.statut !== 'a_valider' ? BULLE_POURQUOI_DECIDEE : (p.niveau === 'ok' || p.texte === 'Rien de spécial' ? BULLE_POURQUOI_AUCUNE : BULLE_POURQUOI_NON_FAITS);
     return h('td', { class: 'col-pourquoi', dataset: { libelle: 'Détail des contrôles', role: 'pourquoi' } }, valeurManquante(bulle, 'Détail des contrôles'));
   }

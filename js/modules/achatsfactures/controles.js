@@ -225,6 +225,121 @@ export function controleDoublon(f, autres) {
   return { ...base, etat: 'indisponible', aConfirmer: true, phrase: 'Non contrôlé : n° de facture non lu' };
 }
 
+// ---------- 4 bis. Doublon probable : même contenu (13/12/2026) ----------
+// Deux factures du MÊME fournisseur, de numéros et de dates différents, qui portent le même total et les mêmes lignes de produits : c'est la même commande comptée deux fois.
+// Le contrôle « Doublon » ci-dessus ne voit que le numéro ; celui-ci compare le CONTENU, avec les factures de tous les statuts (« à valider » comprises).
+// L'outil avertit, il ne bloque pas : `sansBlocage` = compté comme un point à vérifier (pastille, synthèse) mais jamais dans `alertesAffichees` (aucun motif exigé pour accepter).
+// Calcul fait ici, en code (aucun calcul de base) : le seul coût est de lire les lignes des voisines de MÊME TOTAL (`candidatsContenu`), jamais celles de tout l'historique.
+export const TITRE_DOUBLON_CONTENU = 'Doublon probable (même contenu)';
+export const SEUIL_LIGNES_IDENTIQUES = 0.6; // part des lignes identiques à partir de laquelle on prévient (orange)
+export const SEUIL_LIGNES_ROUGE = 0.9; // part des lignes identiques à partir de laquelle, avec le MÊME total HT exact, le signe est rouge
+export const MIN_LIGNES_IDENTIQUES = 2; // une seule ligne en commun ne prouve rien (abonnement, forfait, commande d'un seul article)
+export const PHRASE_CONTENU_ILLISIBLE = 'Non comparée : historique du fournisseur illisible';
+
+/** Clé du nom d'un fournisseur sans SIREN : espaces réduits, minuscules (le même calcul dans la liste, l'Examiner et le MCP). */
+export const cleNomFournisseur = (n) => String(n ?? '').trim().replace(/\s+/g, ' ').toLowerCase();
+
+const centimes = (x) => (x === null || x === undefined || x === '' || !Number.isFinite(Number(x)) ? null : Math.round(Number(x) * 100));
+
+/** Référence « à plat » : majuscules, sans accent, sans espace ni ponctuation (« T022 4933-478 888 » → « T0224933478888 »). */
+export const referenceCompacte = (r) => String(r ?? '').normalize('NFD').replace(/[̀-ͯ]/g, '').toUpperCase().replace(/[^A-Z0-9]/g, '');
+
+/**
+ * Deux références désignent le même produit : identiques une fois mises à plat, ou l'une porte devant l'autre un petit code de lot ou interne
+ * (« T022 4933478888 » et « 4933478888 »). Le code de tête doit contenir une lettre (ou n'être que des zéros) et faire 5 caractères au plus ; le reste, 6 au moins avec un chiffre.
+ */
+export function memeReference(a, b) {
+  if (!a || !b) return false;
+  if (a === b) return true;
+  const [court, long] = a.length <= b.length ? [a, b] : [b, a];
+  const ecart = long.length - court.length;
+  if (court.length < 6 || !/\d/.test(court) || ecart > 5 || !long.endsWith(court)) return false;
+  const tete = long.slice(0, ecart);
+  return /[A-Z]/.test(tete) || /^0+$/.test(tete);
+}
+
+/** Une ligne de période (abonnement, loyer, forfait, « du 01/11 au 30/11 », un mois) : elle se répète chaque mois sans être un doublon, elle ne compte ni pour ni contre. */
+const MOTS_PERIODE = /\b(abonnement|loyer|redevance|mensualite|mensuel|mensuelle|trimestre|trimestriel|trimestrielle|annuel|annuelle|forfait|periode|assurance|leasing|location|cotisation|janvier|fevrier|mars|avril|mai|juin|juillet|aout|septembre|octobre|novembre|decembre)\b|\bdu \d{1,2} \d{1,2}\b.*\bau \d{1,2} \d{1,2}\b/;
+export const lignePeriodique = (designation) => MOTS_PERIODE.test(normaliser(designation));
+
+/** Lignes qui comptent pour la comparaison : ni vides, ni à 0 € (une ligne gratuite ne change rien à la commande), ni de période. */
+export function lignesComparables(lignes) {
+  const gratuite = (l) => (centimes(l.montant_ht) !== null ? centimes(l.montant_ht) === 0 : centimes(l.prix_unitaire_ht) === 0);
+  return (lignes ?? [])
+    .filter((l) => l && !l.ligne_vide && (String(l.reference_fournisseur ?? '').trim() || String(l.designation ?? '').trim()) && !gratuite(l) && !lignePeriodique(l.designation))
+    .map((l) => ({ ref: referenceCompacte(l.reference_fournisseur), qte: l.quantite === null || l.quantite === undefined || l.quantite === '' ? null : Number(l.quantite) }));
+}
+
+/** Combien de lignes sont identiques (même référence, même quantité ; les prix peuvent différer un peu) et sur combien (le plus grand des deux nombres de lignes). */
+export function compterLignesIdentiques(lignesA, lignesB) {
+  const a = lignesComparables(lignesA);
+  const libres = lignesComparables(lignesB);
+  const sur = Math.max(a.length, libres.length);
+  let identiques = 0;
+  for (const l of a) {
+    if (!l.ref) continue; // sans référence, rien de sûr à comparer
+    const i = libres.findIndex((m) => m.ref && memeReference(l.ref, m.ref) && (l.qte === m.qte || (l.qte !== null && m.qte !== null && Math.abs(l.qte - m.qte) < 1e-6)));
+    if (i >= 0) { identiques++; libres.splice(i, 1); }
+  }
+  return { identiques, sur };
+}
+
+const estAvoirDoc = (x) => x?.type_document === 'avoir';
+
+/**
+ * Voisines de même fournisseur qui peuvent ressembler à `f` : même total HT ou même total TTC (non nul), l'une et l'autre des factures (pas des avoirs), aucune de test.
+ * Premier tri, sans les lignes : c'est lui qui dit quelles lignes aller lire (jamais celles de tout l'historique).
+ */
+export function candidatsContenu(f, voisines) {
+  if (!Array.isArray(voisines) || estAvoirDoc(f) || f.test === true) return [];
+  const ht = centimes(f.montant_ht);
+  const ttc = centimes(f.montant_ttc);
+  return voisines.filter((a) => a.id !== f.id && !estAvoirDoc(a) && a.test !== true
+    && ((ht !== null && ht !== 0 && centimes(a.montant_ht) === ht) || (ttc !== null && ttc !== 0 && centimes(a.montant_ttc) === ttc)));
+}
+
+/**
+ * `contenu` : { lignes (celles de f ; sinon `lignesDeF`), lignesVoisines : Map(id → lignes) ou null (lecture impossible), voisines (facultatif : les voisines de même fournisseur, SIREN ou à défaut même nom ; sinon `voisines`) }.
+ * Vert : aucune voisine de même total, ou aucune ne lui ressemble. Orange : même total (HT ou TTC) ET au moins 60 % de lignes identiques (2 au moins). Rouge : 90 % au moins ET même total HT exact.
+ * Gris (jamais vert) : historique ou lignes illisibles alors qu'une voisine a le même total. Avoir, facture de test : non comparés.
+ */
+export function controleDoublonContenu(f, voisines, contenu, lignesDeF = []) {
+  const base = { id: 'doublon_contenu', titre: TITRE_DOUBLON_CONTENU, sansBlocage: true };
+  if (estAvoirDoc(f)) return { ...base, etat: 'ok', phrase: 'Avoir : pas de comparaison de contenu' };
+  if (f.test === true) return { ...base, etat: 'indisponible', phrase: 'Facture de test : non comparée' };
+  if (voisines === null) return { ...base, etat: 'indisponible', phrase: PHRASE_CONTENU_ILLISIBLE };
+  const candidats = candidatsContenu(f, voisines);
+  if (candidats.length === 0) return { ...base, etat: 'ok', phrase: 'Aucune autre facture de ce fournisseur ne lui ressemble' };
+  const miennes = contenu?.lignes ?? lignesDeF;
+  const lues = contenu?.lignesVoisines ?? null;
+  const ht = centimes(f.montant_ht);
+  const trouvees = [];
+  let nonComparees = 0;
+  for (const a of candidats) {
+    const siennes = lues?.get(a.id);
+    if (!lues || !Array.isArray(miennes) || miennes.length === 0 || !Array.isArray(siennes) || siennes.length === 0) { nonComparees++; continue; }
+    const { identiques, sur } = compterLignesIdentiques(miennes, siennes);
+    if (identiques >= MIN_LIGNES_IDENTIQUES && sur > 0 && identiques / sur >= SEUIL_LIGNES_IDENTIQUES) {
+      trouvees.push({ a, identiques, sur, part: identiques / sur, memeHt: ht !== null && ht !== 0 && centimes(a.montant_ht) === ht });
+    }
+  }
+  if (trouvees.length === 0) {
+    if (nonComparees > 0) {
+      const a = candidats[0];
+      return { ...base, etat: 'indisponible', phrase: `Même total que la facture ${a.numero ?? 'sans numéro'} : lignes non lues, comparer à la main` };
+    }
+    return { ...base, etat: 'ok', phrase: 'Aucune autre facture de ce fournisseur ne lui ressemble' };
+  }
+  trouvees.sort((x, y) => y.part - x.part || Number(y.memeHt) - Number(x.memeHt) || String(x.a.id).localeCompare(String(y.a.id)));
+  const m = trouvees[0];
+  const rouge = trouvees.some((t) => t.part >= SEUIL_LIGNES_ROUGE && t.memeHt);
+  const statut = m.a.statut === 'acceptee' ? ', déjà acceptée' : m.a.statut === 'refusee' ? ', refusée' : '';
+  const s = (n) => (n > 1 ? 's' : '');
+  const reste = trouvees.length > 1 ? ` (et ${trouvees.length - 1} autre${s(trouvees.length - 1)})` : '';
+  const phrase = `Ressemble à la facture ${m.a.numero ?? 'sans numéro'}${m.a.date_facture ? ` du ${dateFr(m.a.date_facture)}` : ''} : ${m.identiques} ligne${s(m.identiques)} sur ${m.sur} identique${s(m.identiques)}, même total${m.memeHt ? '' : ' TTC'}${statut}${reste}`;
+  return { ...base, etat: rouge ? 'anomalie' : 'alerte', phrase, autreFactureId: m.a.id };
+}
+
 // ---------- Outils IBAN ----------
 /** Longueur d'un IBAN selon le pays (liste du registre IBAN, recopiée de mémoire : un pays absent de la liste est traité comme « format invalide »). */
 const LONGUEUR_IBAN = {
@@ -360,10 +475,10 @@ export function problemeLecture(f) {
   return null;
 }
 
-/** Les six vérifications actives (« Doublon » et « IBAN » ont besoin des autres factures du même fournisseur, null si leur lecture a échoué ; « Lignes » a besoin des lignes lues, null si leur lecture a échoué).
+/** Les six vérifications actives (plus le « Doublon probable (même contenu) » quand l'appelant donne `contenu`, voir `controleDoublonContenu` : { lignes, lignesVoisines } ; sans `contenu`, rien de plus) (« Doublon » et « IBAN » ont besoin des autres factures du même fournisseur, null si leur lecture a échoué ; « Lignes » a besoin des lignes lues, null si leur lecture a échoué).
  *  `identite` : voir `controleDestinataire` (null = destinataire non vérifié).
  *  `fournisseurEssai` (A41) : le fournisseur de la facture est coché « fournisseur d'essai » (voir controleSiret). */
-export function controlerFacture(f, memeFournisseur, lignes, identite = null, { fournisseurEssai = false } = {}) {
+export function controlerFacture(f, memeFournisseur, lignes, identite = null, { fournisseurEssai = false, contenu = undefined } = {}) {
   const x = f.extraction_erreur ? null : f.extraction;
   const probleme = problemeLecture(f);
   const liste = [controleTotaux(x, f.type_document === 'avoir'), controleSiret(x, fournisseurEssai, f.fournisseur), controleDestinataire(x, identite)];
@@ -371,7 +486,8 @@ export function controlerFacture(f, memeFournisseur, lignes, identite = null, { 
   const doublon = controleDoublon({ id: f.id, numero: f.numero ?? null, montant_ttc: f.montant_ttc ?? null, date_facture: f.date_facture ?? null, fournisseur_siren: f.fournisseur_siren, numero_normalise: f.numero_normalise, extraction: x }, memeFournisseur);
   const e = { id: f.id, fournisseur_siren: f.fournisseur_siren, iban_normalise: f.iban_normalise, extraction: x };
   const iban = controleIban(e, memeFournisseur);
-  return [...lues, doublon, probleme ? { ...iban, phrase: probleme } : iban, controleLignes(f, lignes)];
+  const contenuCtl = contenu === undefined ? [] : [controleDoublonContenu({ id: f.id, type_document: f.type_document ?? null, montant_ht: f.montant_ht ?? null, montant_ttc: f.montant_ttc ?? null, test: (contenu?.test ?? f.test) === true }, contenu?.voisines !== undefined ? contenu.voisines : memeFournisseur, contenu, lignes)];
+  return [...lues, doublon, ...contenuCtl, probleme ? { ...iban, phrase: probleme } : iban, controleLignes(f, lignes)];
 }
 
 /** Phrase de synthèse en haut des vérifications. Ne dit jamais « facture sûre ». `decidee` : facture déjà acceptée ou refusée. */
@@ -406,7 +522,16 @@ export const ALERTES_MAX = 20;
 /** Alertes réellement affichées (celles qui demandent un motif pour accepter) : les vérifications actives en orange (« alerte ») ou rouge (« anomalie »), et les grises « à confirmer » (vérification impossible sur un point grave : orange). Les autres grises sont ignorées, et le simple avertissement `sansMotif` (IBAN différent) aussi. */
 export function alertesAffichees(controles) {
   return controles
-    .filter((c) => !c.sansMotif && (c.etat === 'alerte' || c.etat === 'anomalie' || c.aConfirmer))
+    .filter((c) => !c.sansMotif && !c.sansBlocage && (c.etat === 'alerte' || c.etat === 'anomalie' || c.aConfirmer))
     .map((c) => ({ code: c.id.slice(0, TEXTE_MAX), niveau: c.etat === 'anomalie' ? 'rouge' : 'orange', message: (c.phrase.startsWith(c.titre) ? c.phrase : `${c.titre} : ${c.phrase}`).slice(0, TEXTE_MAX) }))
+    .slice(0, ALERTES_MAX);
+}
+
+/** Points à vérifier montrés dans la liste et la pastille : les alertes qui demandent un motif PLUS les points qui avertissent sans rien bloquer (`sansBlocage` : même contenu qu'une autre facture).
+ *  Chaque point porte `autre` (identifiant de l'autre facture) quand il en désigne une. Jamais envoyé à la décision : seul `alertesAffichees` l'est. */
+export function pointsAffiches(controles) {
+  return controles
+    .filter((c) => (!c.sansMotif && !c.sansBlocage && (c.etat === 'alerte' || c.etat === 'anomalie' || c.aConfirmer)) || (c.sansBlocage && (c.etat === 'alerte' || c.etat === 'anomalie')))
+    .map((c) => ({ code: c.id.slice(0, TEXTE_MAX), niveau: c.etat === 'anomalie' ? 'rouge' : 'orange', message: (c.phrase.startsWith(c.titre) ? c.phrase : `${c.titre} : ${c.phrase}`).slice(0, TEXTE_MAX), ...(c.autreFactureId ? { autre: c.autreFactureId } : {}) }))
     .slice(0, ALERTES_MAX);
 }
