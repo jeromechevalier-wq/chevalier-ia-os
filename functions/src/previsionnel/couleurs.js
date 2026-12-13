@@ -79,6 +79,8 @@ export function lireStyles(xmlStyles, xmlTheme) {
   const polices = (doc.fonts?.font ?? []).map((f) => ({ couleur: couleur(f.color), gras: bascule(f.b), italique: bascule(f.i), souligne: bascule(f.u) }));
   const fonds = (doc.fills?.fill ?? []).map((f) => (f.patternFill?.['@_patternType'] === 'solid' ? couleur(f.patternFill.fgColor) : null));
   const xfs = doc.cellXfs?.xf ?? [];
+  const codes = new Map([].concat(doc.numFmts?.numFmt ?? []).map((n) => [String(n['@_numFmtId']), String(n['@_formatCode'] ?? '')]));
+  const pourcent = (id) => id === '9' || id === '10' || /%/.test(codes.get(id) ?? '');
   return {
     nombre: xfs.length,
     style(index) {
@@ -87,5 +89,7 @@ export function lireStyles(xmlStyles, xmlTheme) {
       const p = polices[Number(xf['@_fontId'] ?? 0)] ?? {};
       return { fond: fonds[Number(xf['@_fillId'] ?? 0)] ?? null, couleur: p.couleur ?? null, gras: !!p.gras, italique: !!p.italique, souligne: !!p.souligne };
     },
+    /** Vrai si la case s'écrit en pourcentage dans le fichier (format 0 % ou personnalisé avec « % »). */
+    pourcentage(index) { const xf = xfs[Number(index ?? 0)]; return !!xf && pourcent(String(xf['@_numFmtId'] ?? '0')); },
   };
 }

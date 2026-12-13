@@ -130,6 +130,7 @@ export function etudier(cl, calcul = new Calcul(cl)) {
   const colsLibelle = [];
   const ensembleMois = new Set(lesCols);
 
+  const styles = lireStyles(cl.texte('xl/styles.xml'), cl.existe('xl/theme/theme1.xml') ? cl.texte('xl/theme/theme1.xml') : null);
   // Lignes
   const lignes = [];
   const parNum = new Map();
@@ -165,7 +166,16 @@ export function etudier(cl, calcul = new Calcul(cl)) {
       }
     }
     if (!libelle && !compte && !contenu) continue;
-    const ligne = { ligne: l.num, rubriqueLigne: null, libelle, compte, calculee, valeurs, formules, exactes, colLibelle };
+    // Toutes les AUTRES colonnes du fichier (« % CA », « 12 MOIS », « TOTAL REALISE »… et les mois : l'écran montre tout le fichier du client). Valeur lue ou calculée ; le format (pourcentage ou non) vient du style de la case.
+    const autres = {};
+    for (const c of l.cellules) {
+      if (c.col === colCompte || c.col === colLibelle) continue;
+      const v = c.f ? calcul.valeurFormule(f, c).valeur : calcul.brut(f, c);
+      const cle = numVersCol(c.col);
+      if (typeof v === 'number' && Number.isFinite(v)) autres[cle] = { v, pct: c.s != null && styles.pourcentage(c.s) };
+      else if (typeof v === 'string' && v.trim() !== '') autres[cle] = { t: v.trim() };
+    }
+    const ligne = { ligne: l.num, rubriqueLigne: null, libelle, compte, calculee, valeurs, formules, exactes, colLibelle, autres };
     lignes.push(ligne); parNum.set(l.num, ligne);
   }
 
@@ -229,7 +239,6 @@ export function etudier(cl, calcul = new Calcul(cl)) {
   });
 
   // Styles, largeurs, fusions
-  const styles = lireStyles(cl.texte('xl/styles.xml'), cl.existe('xl/theme/theme1.xml') ? cl.texte('xl/theme/theme1.xml') : null);
   const stylesCases = {};
   for (const l of f.m.lignes) for (const c of l.cellules) if (c.s != null) { const s = styles.style(c.s); if (s) stylesCases[numVersCol(c.col) + l.num] = s; }
 

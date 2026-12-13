@@ -87,6 +87,21 @@ test('6.2 tableau et couleurs : les lignes du fichier dans l\'ordre, avec fond, 
   await capturer(page, '6.2-tableau');
 });
 
+test('6.2 toutes les colonnes du fichier : les 12 mois et « Total » sont montrés, avec les chiffres du fichier ; seul le mois choisi se corrige', async ({ page }) => {
+  await ouvrir(page, { mois: 'Mars' });
+  const feuille = tout(page).locator('table[data-role="feuille"]');
+  const titres = await feuille.locator('thead th').allInnerTexts();
+  expect(titres.length).toBe(await feuille.locator('colgroup col').count());
+  expect(titres.map((t) => t.trim())).toContain('Total');
+  expect(titres.length).toBeGreaterThanOrEqual(14);
+  // la colonne Total (lue dans le fichier) porte un chiffre sur au moins une ligne ; les autres mois (hors des 3 montrés) aussi
+  const totaux = await feuille.locator('tbody td.previsionnel-autre').allInnerTexts();
+  expect(totaux.filter((t) => /\d/.test(t)).length).toBeGreaterThan(10);
+  // seule la colonne du mois choisi a des crayons
+  await expect(feuille.locator('td.previsionnel-autre .crayon')).toHaveCount(0);
+  await capturer(page, '6.2-toutes-les-colonnes');
+});
+
 test('6.3 en-tête : il reste visible sous la barre quand on descend', async ({ page }) => {
   await ouvrir(page, { mois: 'Mars' });
   const th = tout(page).locator('table[data-role="feuille"] thead th').first();
@@ -114,7 +129,7 @@ test('6.5 lignes sans paie : regroupées en une ligne dépliable (fermée, puis 
     if (nom !== 'previsionnel_lire_etat' || !r.lignes) return r;
     // fabrique un cas rare : 4 postes sans montant sur tous les mois et sans alerte (motif « mois_vide »)
     let k = 0;
-    for (const l of r.lignes) if (!l.calculee && l.ligne_id && k < 4 && r.mois === 5) { k += 1; for (const m of r.mois_affiches) l.cases[m] = { valeur: null, origine: null, valeur_lue: null, nb_changements: 0, question_ouverte: false, manque: { code: 'mois_vide', motif: 'Aucun montant dans le fichier pour ce mois.' } }; l.case = l.cases[5]; }
+    for (const l of r.lignes) if (!l.calculee && l.ligne_id && k < 4 && r.mois === 5) { k += 1; l.autres = {}; for (const m of r.mois_affiches) l.cases[m] = { valeur: null, origine: null, valeur_lue: null, nb_changements: 0, question_ouverte: false, manque: { code: 'mois_vide', motif: 'Aucun montant dans le fichier pour ce mois.' } }; l.case = l.cases[5]; }
     return r;
   };
   await ouvrir(page, { transformer, mois: 'Mai' });

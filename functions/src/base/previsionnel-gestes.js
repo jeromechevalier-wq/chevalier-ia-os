@@ -737,16 +737,21 @@ export async function lireEtat(cx, env, { annee, mois }) {
     }
     return caseDuMois;
   };
+  const en = etat.classeur.entete ?? { ligne: 1, textes: {}, colonneLibelle: null, derniereLigne: 1 };
+  const colonnesCases = new Set(affiches.map((mm) => etat.classeur.colonnesMois[mm]));
   const lignes = etat.classeur.lignes.map((f) => {
     const b = ligneDuRang.get(f.ligne) ?? null;
-    const base = { ligne: f.ligne, rubrique_ligne: f.rubriqueLigne, libelle: f.libelle, compte: f.compte ?? null, calculee: f.calculee === true, ligne_id: b?.id ?? null, etat: b?.etat ?? null };
+    // Les autres colonnes du fichier (jamais celles des mois montrés, qui ont leur case) : lues dans le fichier REMPLI, pour que « 12 MOIS » et les totaux suivent les montants saisis.
+    const dufichier = duRecalcule.get(f.ligne)?.autres ?? f.autres ?? {};
+    const autres = Object.fromEntries(Object.entries(dufichier).filter(([col]) => col !== etat.classeur.colonneComptes && col !== en.colonneLibelle && !colonnesCases.has(col)));
+    const base = { ligne: f.ligne, rubrique_ligne: f.rubriqueLigne, libelle: f.libelle, compte: f.compte ?? null, calculee: f.calculee === true, ligne_id: b?.id ?? null, etat: b?.etat ?? null, autres };
     const cases = Object.fromEntries(affiches.map((mm) => [mm, caseDe(f, b, mm)]));
     return { ...base, case: cases[m], cases };
   });
   const moisRow = etat.base.mois.get(m);
-  // Styles et largeurs : seulement les colonnes montrées (libellés, compte, mois choisis), à partir de la ligne d'en-tête : le tableau de l'écran n'a pas les autres.
-  const en = etat.classeur.entete ?? { ligne: 1, textes: {}, colonneLibelle: null, derniereLigne: 1 };
-  const lettres = [...new Set([en.colonneLibelle, etat.classeur.colonneComptes, ...affiches.map((mm) => etat.classeur.colonnesMois[mm])].filter(Boolean))].sort((x, y) => NUM_COL(x) - NUM_COL(y));
+  // Styles et largeurs : toutes les colonnes montrées, à partir de la ligne d'en-tête.
+  // TOUTES les colonnes du fichier du client (libellés, compte, « % CA », « 12 MOIS », les 12 mois, « TOTAL »…), dans l'ordre du fichier : l'écran ne laisse rien de côté ; seules les cases des mois montrés se corrigent.
+  const lettres = [...new Set([en.colonneLibelle, etat.classeur.colonneComptes, ...Object.values(etat.classeur.colonnesMois), ...Object.keys(en.textes), ...etat.classeur.lignes.flatMap((f) => Object.keys(f.autres ?? {}))].filter(Boolean))].sort((x, y) => NUM_COL(x) - NUM_COL(y));
   const montrees = new Set(lettres);
   const HEX6 = /^#[0-9A-Fa-f]{6}$/;
   const propre = (st) => (st && typeof st === 'object' ? { ...st, ...(HEX6.test(st.fond) ? {} : { fond: undefined }), ...(HEX6.test(st.couleur) ? {} : { couleur: undefined }) } : st);
