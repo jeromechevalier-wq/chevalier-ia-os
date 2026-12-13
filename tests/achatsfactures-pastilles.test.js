@@ -5,7 +5,7 @@ import { expect } from './_expect-achatsfactures.js';
 import { calculerPastilles as calculerBrut, niveauPastille, PASTILLE_INCONNUE } from '../js/modules/achatsfactures/pastilles.js';
 import { controleSiret, controlerFacture, alertesAffichees, sirenDe, PHRASE_IBAN_RIEN_A_COMPARER } from '../js/modules/achatsfactures/controles.js';
 import assert from 'node:assert/strict';
-import { IDENT, IBAN_D, IBAN_E, listeComplete, nombreLignes } from './_donnees-achatsfactures.js';
+import { IDENT, IBAN_D, IBAN_E, listeComplete, listeCompleteIbanConnu, nombreLignes } from './_donnees-achatsfactures.js';
 
 const calculer = (toutes, lignes, complete, analyses) => calculerBrut(toutes, lignes, complete, analyses, IDENT);
 const c = (etat, o = {}) => ({ id: `x${Math.random()}`, titre: 'T', etat, phrase: 'phrase', ...o });
@@ -62,7 +62,7 @@ describe('calcul pour toute la liste', () => {
     expect(r.z.niveau).toBe('neutre'); expect(r.z.texte).toContain('Contrôles non faits')
   })
   test('lignes null : jamais vert, et aucune carte ne passe en danger à cause des lignes', () => {
-    const liste = listeComplete()
+    const liste = listeCompleteIbanConnu()
     const avec = calculer(liste, nombreLignes(), true, true, [])
     const sans = calculer(liste, null, true, true, [])
     expect(Object.values(sans).some((p) => p.niveau === 'ok')).toBe(false)
@@ -76,20 +76,20 @@ describe('calcul pour toute la liste', () => {
     expect(sans.a12.niveau).toBe('neutre'); expect(sans.a12.texte).toContain('Lignes non vérifiées')
   })
   test('analyses non lues : les factures à valider restent grises, « Contrôles non faits »', () => {
-    const liste = listeComplete()
+    const liste = listeCompleteIbanConnu()
     const r = calculer(liste, nombreLignes(), true, false, [])
     for (const f of aValider(liste)) { expect(r[f.id].niveau).toBe('neutre'); expect(r[f.id].texte).toContain('Contrôles non faits') }
   })
   test('liste incomplète : factures liées inconnues, jamais vert', () => {
-    expect(Object.values(calculer(listeComplete(), nombreLignes(), false, true, [])).some((p) => p.niveau === 'ok')).toBe(false)
+    expect(Object.values(calculer(listeCompleteIbanConnu(), nombreLignes(), false, true, [])).some((p) => p.niveau === 'ok')).toBe(false)
   })
   test('sans l’identité de l’espace (destinataire non vérifié) : jamais vert', () => {
-    const r = calculerBrut(listeComplete(), nombreLignes(), true, true, null)
+    const r = calculerBrut(listeCompleteIbanConnu(), nombreLignes(), true, true, null)
     expect(Object.values(r).some((p) => p.niveau === 'ok')).toBe(false)
     expect(r.a12.niveau).toBe('neutre')
   })
   test('une facture décidée a toujours la pastille grise « déjà décidée »', () => {
-    const r = calculer(listeComplete(), nombreLignes(), true, true, [])
+    const r = calculer(listeCompleteIbanConnu(), nombreLignes(), true, true, [])
     expect(r.h1).toEqual({ niveau: 'neutre', rouge: false, texte: 'Facture déjà décidée : rien à contrôler' })
   })
   test('une facture inconnue de la liste a la pastille grise par défaut', () => {
@@ -99,7 +99,7 @@ describe('calcul pour toute la liste', () => {
 
 describe('même résultat que l’écran Examiner (fausses données)', () => {
   test('chaque facture à valider : la pastille égale le calcul de l’Examiner', () => {
-    const liste = listeComplete()
+    const liste = listeCompleteIbanConnu()
     const pastilles = calculer(liste, nombreLignes(), true, true, [])
     let compte = 0
     for (const f of liste.filter((x) => x.statut === 'a_valider')) {
@@ -113,21 +113,21 @@ describe('même résultat que l’écran Examiner (fausses données)', () => {
     expect(compte).toBeGreaterThan(5)
   })
   test('les fausses données montrent les trois couleurs, rouge et orange comprises', () => {
-    const r = Object.values(calculer(listeComplete(), nombreLignes(), true, true, []))
+    const r = Object.values(calculer(listeCompleteIbanConnu(), nombreLignes(), true, true, []))
     expect(r.some((p) => p.niveau === 'ok')).toBe(true)
     expect(r.some((p) => p.niveau === 'neutre')).toBe(true)
     expect(r.some((p) => p.niveau === 'danger' && p.rouge)).toBe(true)
     expect(r.some((p) => p.niveau === 'danger' && !p.rouge)).toBe(true)
   })
   test('le doublon d’une facture déjà acceptée est rouge, et la pastille le dit', () => {
-    const p = calculer(listeComplete(), nombreLignes(), true, true, []).a14
+    const p = calculer(listeCompleteIbanConnu(), nombreLignes(), true, true, []).a14
     expect(p.niveau).toBe('danger'); expect(p.rouge).toBe(true); expect(p.texte).toContain('Doublon')
   })
 })
 
 describe('facture piège (IBAN du fournisseur sur la facture d’un autre) : la pastille ne s’en occupe plus (12/12/2026)', () => {
   const piege = (statut) => {
-    const liste = listeComplete()
+    const liste = listeCompleteIbanConnu()
     const sain = liste.find((f) => f.id === 'a12')
     const trap = { ...sain, id: 'piege', statut, fournisseur: 'Fournisseur piège', fournisseur_siren: '500000005', iban_normalise: sain.iban_normalise, numero: 'PIEGE-9', numero_normalise: 'PIEGE-9' }
     return [...liste.filter((f) => f.id !== 'h11'), trap]
@@ -140,7 +140,7 @@ describe('facture piège (IBAN du fournisseur sur la facture d’un autre) : la 
     })
   }
   test('fausses données : a13 (IBAN jamais vu pour ce fournisseur) n’est jamais verte, ni en danger : « rien à comparer », pastille grise', () => {
-    const r = calculer(listeComplete(), nombreLignes(), true, true)
+    const r = calculer(listeCompleteIbanConnu(), nombreLignes(), true, true)
     expect(r.a12.niveau).toBe('ok')
     expect(r.a13.niveau).not.toBe('ok'); expect(r.a13.rouge).toBe(false)
   })
@@ -161,9 +161,12 @@ describe('IBAN : un seul avertissement, sans blocage (12/12/2026)', () => {
     expect(iban.etat).toBe('alerte'); expect(iban.sansMotif).toBe(true)
     expect(alertesAffichees([iban])).toEqual([]) // le seul contrôle de l’IBAN ne demande jamais de motif
   })
-  test('même IBAN que celui d’une facture acceptée : le contrôle de l’IBAN est vert', () => {
-    const c = controlerFacture(facture, [acceptee(IBAN)], [], IDENT)
-    expect(c.find((x) => x.id === 'iban').etat).toBe('ok')
+  test('même IBAN que celui de 2 factures acceptées : vert ; sur 1 seule : gris « à confirmer à la 2e » (jamais d’alerte)', () => {
+    const deux = controlerFacture(facture, [acceptee(IBAN), { ...acceptee(IBAN), id: 'p2', numero: 'A2', numero_normalise: 'A2' }], [], IDENT)
+    expect(deux.find((x) => x.id === 'iban')).toMatchObject({ etat: 'ok', phrase: 'IBAN déjà utilisé sur 2 factures acceptées de ce fournisseur' })
+    const un = controlerFacture(facture, [acceptee(IBAN)], [], IDENT).find((x) => x.id === 'iban')
+    expect(un).toMatchObject({ etat: 'indisponible', phrase: 'IBAN vu sur 1 facture acceptée : à confirmer à la 2e' })
+    expect(alertesAffichees([un])).toEqual([])
   })
   test('aucune facture acceptée de ce fournisseur : « rien à comparer », ni alerte ni vert', () => {
     const c = controlerFacture(facture, [], [], IDENT).find((x) => x.id === 'iban')

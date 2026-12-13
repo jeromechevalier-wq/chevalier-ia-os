@@ -493,7 +493,12 @@ export function ibanPartiel(brut) {
 // L'alerte ne bloque rien et ne demande aucun motif (`sansMotif` : elle n'entre ni dans `alertesAffichees` ni dans les points d'attention de la décision).
 /** La phrase de l'unique alerte IBAN. */
 export const PHRASE_IBAN_DIFFERENT = 'IBAN différent de celui que ce fournisseur utilisait';
-export const PHRASE_IBAN_IDENTIQUE = 'Identique à celui des factures acceptées de ce fournisseur';
+/** « IBAN connu = 2 factures acceptées » (décision du 13/12/2026) : un IBAN porté par au moins 2 AUTRES factures acceptées du même fournisseur est connu (vert, pas d'alerte). */
+export const IBAN_CONNU_A_PARTIR_DE = 2;
+export const phraseIbanConnu = (n) => `IBAN déjà utilisé sur ${n} factures acceptées de ce fournisseur`;
+/** Une seule facture acceptée porte cet IBAN : information grise, jamais une alerte. */
+export const PHRASE_IBAN_VU_UNE_FOIS = 'IBAN vu sur 1 facture acceptée : à confirmer à la 2e';
+export const BULLE_IBAN_VU_UNE_FOIS = 'Cet IBAN figure sur une seule facture déjà acceptée de ce fournisseur. Dès la 2e facture acceptée avec le même IBAN, il sera considéré comme connu. Rien n’est bloqué.';
 /** IBAN COMPLET dont la clé de contrôle est fausse (souvent un IBAN mal lu par l'IA) : décision du 12/12/2026, GARDÉ en simple information (même famille que « IBAN différent » : sans motif, sans blocage), orange. */
 export const PHRASE_IBAN_INVALIDE = 'Clé de contrôle de l’IBAN incorrecte : comparer avec le PDF';
 /** IBAN masqué sur le document (étoiles) ou lu en partie : état neutre, aucune alerte (décision du 13/12/2026 : l'alerte ne sonne que si l'IBAN CHANGE). */
@@ -512,9 +517,13 @@ export function controleIban(f, memeFournisseur = []) {
   const ue = siren ? null : tvaUeDe(f.extraction);
   if (!siren && !ue) return { ...base, etat: 'indisponible', phrase: PHRASE_SIRET_NON_LU };
   if (memeFournisseur === null) return { ...base, etat: 'indisponible', phrase: PHRASE_PRECEDENTES_ILLISIBLES };
-  const connus = new Set(memeFournisseur.filter((a) => a.id !== f.id && a.statut === 'acceptee' && (!ue || a.tva_ue === undefined || a.tva_ue === ue)).map((a) => normaliserIban(a.iban_normalise)).filter((x) => !!x && !ibanMasque(x) && !ibanPartiel(x)));
-  if (connus.size === 0) return { ...base, etat: 'indisponible', phrase: PHRASE_IBAN_RIEN_A_COMPARER };
-  if (connus.has(iban)) return { ...base, etat: 'ok', phrase: PHRASE_IBAN_IDENTIQUE };
+  // Seules les factures ACCEPTÉES comptent (une facture refusée, à valider ou archivée sans décision n'apprend rien) ; comparaison sur l'IBAN normalisé (espaces, casse).
+  const acceptees = memeFournisseur.filter((a) => a.id !== f.id && a.statut === 'acceptee' && (!ue || a.tva_ue === undefined || a.tva_ue === ue));
+  const ibans = acceptees.map((a) => normaliserIban(a.iban_normalise)).filter((x) => !!x && !ibanMasque(x) && !ibanPartiel(x));
+  if (ibans.length === 0) return { ...base, etat: 'indisponible', phrase: PHRASE_IBAN_RIEN_A_COMPARER };
+  const nombre = ibans.filter((x) => x === iban).length;
+  if (nombre >= IBAN_CONNU_A_PARTIR_DE) return { ...base, etat: 'ok', phrase: phraseIbanConnu(nombre) };
+  if (nombre === 1) return { ...base, etat: 'indisponible', phrase: PHRASE_IBAN_VU_UNE_FOIS, bulle: BULLE_IBAN_VU_UNE_FOIS };
   return { ...base, etat: 'alerte', sansMotif: true, phrase: PHRASE_IBAN_DIFFERENT };
 }
 

@@ -13,7 +13,7 @@ export const EXPLICATIONS = {
   destinataire: { quoi: 'SIRET ou SIREN ; à défaut, nom et adresse.', orange: 'pas de numéro, nom ou adresse concordant.', rouge: 'autre numéro, ou nom et adresse différents.' },
   doublon: { quoi: 'Même fournisseur et même n° ; sans n°, même TTC et même date.', orange: 'doublon possible.', rouge: 'n° déjà accepté.' },
   doublon_contenu: { quoi: 'Même fournisseur, même total et mêmes lignes de produits (références et quantités), même avec un autre n° ou une autre date. Information : rien n’est bloqué.', orange: 'même total et la plupart des lignes identiques (2 au moins).', rouge: 'presque toutes les lignes identiques et même total HT.' },
-  iban: { quoi: 'Comparaison avec l’IBAN des factures déjà acceptées de ce fournisseur (information, jamais bloquant).', orange: 'IBAN différent de celui que ce fournisseur utilisait.' },
+  iban: { quoi: 'Un IBAN porté par au moins 2 factures acceptées du même fournisseur est connu : pas d’alerte. Sur 1 seule facture acceptée : information, à confirmer à la 2e. Information, jamais bloquant.', orange: 'IBAN différent de celui que ce fournisseur utilisait.' },
   lignes: { quoi: 'Somme des lignes = total HT.', orange: 'écart.' },
 };
 

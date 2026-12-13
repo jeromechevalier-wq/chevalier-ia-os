@@ -6,7 +6,7 @@ import { readFileSync, readdirSync } from 'node:fs';
 import { expect } from './_expect-achatsfactures.js';
 import {
   PREFIXE_SIRET_EXCEPTION,
-  controleIban, PHRASE_IBAN_INVALIDE, PHRASE_IBAN_DIFFERENT, PHRASE_IBAN_IDENTIQUE, PHRASE_IBAN_RIEN_A_COMPARER, PHRASE_IBAN_MASQUE, PHRASE_IBAN_PARTIEL, ibanPartiel, ibanValide, normaliserIban, synthese, controleDestinataire as controleDestinataireBrut,
+  controleIban, PHRASE_IBAN_INVALIDE, PHRASE_IBAN_DIFFERENT, phraseIbanConnu, PHRASE_IBAN_VU_UNE_FOIS, BULLE_IBAN_VU_UNE_FOIS, PHRASE_IBAN_RIEN_A_COMPARER, PHRASE_IBAN_MASQUE, PHRASE_IBAN_PARTIEL, ibanPartiel, ibanValide, normaliserIban, synthese, controleDestinataire as controleDestinataireBrut,
   controleDoublon, numeroNormalise, sirenDe, controleSiret, controleTotaux, controleLignes, controlerFacture as controlerFactureBrut, luhnValide, siretValide, nomsCoherents, alertesAffichees, phraseApresDecision, controlesApresDecision,
 } from '../js/modules/achatsfactures/controles.js';
 import * as tousLesControles from '../js/modules/achatsfactures/controles.js';
@@ -220,10 +220,43 @@ describe('IBAN : format', () => {
     expect(ibanValide('')).toBe(false)
     expect(ibanValide('1234')).toBe(false)
   })
-  test('IBAN identique à celui d’une facture acceptée du même fournisseur : vert, texte exact', () => {
-    const c = controleIban(moiIban(IBAN_FR), [liee({ iban_normalise: IBAN_FR })])
-    expect(c.etat).toBe('ok')
-    expect(c.phrase).toBe(PHRASE_IBAN_IDENTIQUE)
+  test('IBAN connu = 2 factures acceptées : 0 → rien à comparer ; 1 → gris « à confirmer à la 2e » ; 2 et plus → vert avec le vrai nombre', () => {
+    const autre = liee({ id: 'z', iban_normalise: IBAN_FR2 }) // une autre facture acceptée, d'un autre IBAN
+    expect(controleIban(moiIban(IBAN_FR), [autre])).toMatchObject({ etat: 'alerte', sansMotif: true, phrase: PHRASE_IBAN_DIFFERENT }) // 0 facture acceptée avec cet IBAN, un autre IBAN connu : alerte actuelle gardée
+    const un = controleIban(moiIban(IBAN_FR), [liee({ id: 'a' }), autre])
+    expect(un).toMatchObject({ etat: 'indisponible', phrase: PHRASE_IBAN_VU_UNE_FOIS, bulle: BULLE_IBAN_VU_UNE_FOIS })
+    expect(PHRASE_IBAN_VU_UNE_FOIS).toBe('IBAN vu sur 1 facture acceptée : à confirmer à la 2e')
+    expect(un.aConfirmer).toBeUndefined(); expect(un.sansMotif).toBeUndefined()
+    expect(alertesAffichees([un])).toEqual([])
+    for (const n of [2, 3]) {
+      const c = controleIban(moiIban(IBAN_FR), Array.from({ length: n }, (_, i) => liee({ id: `a${i}` })))
+      expect(c).toMatchObject({ etat: 'ok', phrase: `IBAN déjà utilisé sur ${n} factures acceptées de ce fournisseur` })
+      expect(c.phrase).toBe(phraseIbanConnu(n))
+      expect(alertesAffichees([c])).toEqual([])
+    }
+  })
+  test('IBAN connu : comparaison normalisée (espaces, casse) dans les deux sens', () => {
+    const c = controleIban(moiIban('fr76 3000 6000 0112 3456 7890 189'), [liee({ id: 'a', iban_normalise: 'FR76 3000 6000 0112 3456 7890 189' }), liee({ id: 'b', iban_normalise: 'fr7630006000011234567890189' })])
+    expect(c).toMatchObject({ etat: 'ok', phrase: phraseIbanConnu(2) })
+  })
+  test('IBAN d’une facture refusée, à valider ou d’elle-même : ne compte jamais comme connu (2 refusées = rien à comparer)', () => {
+    const refusees = [liee({ id: 'a', statut: 'refusee' }), liee({ id: 'b', statut: 'refusee' })]
+    expect(controleIban(moiIban(IBAN_FR), refusees)).toMatchObject({ etat: 'indisponible', phrase: PHRASE_IBAN_RIEN_A_COMPARER })
+    expect(controleIban(moiIban(IBAN_FR), [...refusees, liee({ id: 'c' }), liee({ id: 'me' }), liee({ id: 'd', statut: 'a_valider' })])).toMatchObject({ etat: 'indisponible', phrase: PHRASE_IBAN_VU_UNE_FOIS })
+  })
+  test('IBAN corrigé à la main (colonne normalisée de la facture) : c’est lui qui est compté ; l’humain garde le dernier mot (jamais bloquant)', () => {
+    const f = { id: 'me', iban_normalise: IBAN_FR2, extraction: extr({ iban: IBAN_FR }) } // lu IBAN_FR, corrigé IBAN_FR2
+    const deux = [liee({ id: 'a', iban_normalise: IBAN_FR2 }), liee({ id: 'b', iban_normalise: IBAN_FR2 })]
+    expect(controleIban(f, deux)).toMatchObject({ etat: 'ok', phrase: phraseIbanConnu(2) })
+    const c = controleIban(moiIban(IBAN_FR), deux)
+    expect(c).toMatchObject({ etat: 'alerte', sansMotif: true })
+    expect(alertesAffichees([c])).toEqual([])
+  })
+  test('fournisseur de l’UE (sans SIREN) : compté par n° de TVA ; deux factures acceptées d’un AUTRE n° de TVA ne comptent pas', () => {
+    const ue = { id: 'me', extraction: extr({ iban: IBAN_FR, fournisseur: { ...vide, siret: null, tva_ue: 'DE123456789' } }) }
+    const memes = (tva) => [liee({ id: 'a', fournisseur_siren: null, tva_ue: tva }), liee({ id: 'b', fournisseur_siren: null, tva_ue: tva })]
+    expect(controleIban(ue, memes('DE123456789'))).toMatchObject({ etat: 'ok', phrase: phraseIbanConnu(2) })
+    expect(controleIban(ue, memes('DE999999999'))).toMatchObject({ etat: 'indisponible', phrase: PHRASE_IBAN_RIEN_A_COMPARER })
   })
   test('IBAN différent : un seul avertissement simple, sans motif exigé (sansMotif), et jamais dans les alertes envoyées', () => {
     const c = controleIban(moiIban(IBAN_FR), [liee({ iban_normalise: IBAN_FR2 })])
@@ -236,12 +269,13 @@ describe('IBAN : format', () => {
       expect(controleIban(moiIban(IBAN_FR), autres)).toMatchObject({ etat: 'indisponible', phrase: PHRASE_IBAN_RIEN_A_COMPARER })
     }
   })
-  test('un ancien IBAN accepté puis un nouveau accepté : les deux sont connus (vert)', () => {
-    expect(controleIban(moiIban(IBAN_FR), [liee({ iban_normalise: IBAN_FR2 }), liee({})]).etat).toBe('ok')
+  test('un ancien IBAN accepté puis un nouveau accepté : l’IBAN porté par 2 factures est connu (vert), celui d’une seule est gris', () => {
+    expect(controleIban(moiIban(IBAN_FR), [liee({ iban_normalise: IBAN_FR2 }), liee({}), liee({ id: 'y' })]).etat).toBe('ok')
+    expect(controleIban(moiIban(IBAN_FR), [liee({ iban_normalise: IBAN_FR2 }), liee({})]).etat).toBe('indisponible')
   })
   test('même SIREN, autre établissement : même fournisseur (le SIREN vient du SIRET lu)', () => {
     const autre = { id: 'me', extraction: extr({ iban: IBAN_FR, fournisseur: { ...vide, siret: '12345678200028' } }) }
-    expect(controleIban(autre, [liee({})]).etat).toBe('ok')
+    expect(controleIban(autre, [liee({}), liee({ id: 'y' })]).etat).toBe('ok')
   })
   test('gris : IBAN masqué, SIREN non lu, factures illisibles (null) ; jamais d’alerte', () => {
     expect(controleIban(moiIban('FR76 XXXX XXXX XXXX 1234'), [liee({})])).toMatchObject({ etat: 'indisponible', phrase: PHRASE_IBAN_MASQUE })
@@ -283,7 +317,7 @@ describe('IBAN : format', () => {
   })
   test('B1 un IBAN complet et VALIDE suivi d’une étoile reste comparé : différent d’un IBAN connu = « IBAN différent », identique = vert', () => {
     expect(controleIban(moiIban(IBAN_FR + ' *'), [liee({ iban_normalise: IBAN_FR2 })])).toMatchObject({ etat: 'alerte', phrase: PHRASE_IBAN_DIFFERENT })
-    expect(controleIban(moiIban('• ' + IBAN_FR), [liee({})]).etat).toBe('ok')
+    expect(controleIban(moiIban('• ' + IBAN_FR), [liee({}), liee({ id: 'y' })]).etat).toBe('ok')
   })
   test('P2 un IBAN partiel n’est jamais une référence « connu » : une facture acceptée tronquée ne fait pas sonner la suivante', () => {
     const c = controleIban(moiIban(IBAN_FR), [liee({ iban_normalise: 'FR761910614360' })])
@@ -300,7 +334,7 @@ describe('IBAN : format', () => {
     expect(controleIban({ extraction: null }, []).etat).toBe('indisponible')
   })
   test('lit la colonne calculée en priorité', () => {
-    expect(controleIban({ iban_normalise: IBAN_FR, fournisseur_siren: '123456782', extraction: null }, [liee({})]).etat).toBe('ok')
+    expect(controleIban({ iban_normalise: IBAN_FR, fournisseur_siren: '123456782', extraction: null }, [liee({}), liee({ id: 'y' })]).etat).toBe('ok')
   })
 })
 
@@ -461,7 +495,8 @@ describe('I8 lexique IBAN : aucun ancien mot dans les textes', () => {
   })
   for (const chemin of PERIMETRE) {
     test(`I8 ${chemin}`, () => {
-      const fautifs = textes(chemin).filter((t) => /IBAN/i.test(t) && ANCIENS.test(t))
+      // 13/12/2026 : « à confirmer à la 2e » (IBAN vu sur 1 seule facture acceptée) est le mot voulu ; il ne parle pas de l'ancien circuit de confirmation par geste.
+      const fautifs = textes(chemin).filter((t) => /IBAN/i.test(t) && ANCIENS.test(t.replaceAll('à confirmer à la 2e', '')))
       expect(fautifs).toEqual([])
     })
   }
