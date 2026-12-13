@@ -1,0 +1,42 @@
+# Banc d'essai de la lecture des factures
+
+Écrit le 13/12/2026 pour Jérôme. Un outil en ligne de commande qui rejoue la lecture automatique d'une facture d'achat, étape par étape, pour trouver les **failles** avant qu'elles n'arrivent chez un client. Il n'écrit rien : ni base, ni stockage, ni fichier. Il n'est pas dans l'application que voient les clients (dossier `outils/`).
+
+## Ce qu'il fait
+
+Pour chaque PDF, il affiche en français simple :
+
+1. le format (PDF texte, scanné, Factur-X) et le texte extrait ;
+2. ce que l'IA a reçu et sa réponse brute (JSON), avec le nombre d'appels et leur coût ;
+3. la lecture mise en forme : fournisseur, client, SIREN/SIRET, IBAN, numéro, date, totaux, chaque ligne, et ce que les garde-fous ont écarté ;
+4. les contrôles de l'écran et leur synthèse ;
+5. **FAILLES POSSIBLES** : fournisseur égal au client ou nom du client avec le SIRET du vendeur, destinataire vide ou contrôle resté muet, IBAN, bons de livraison ou remise présents dans le texte mais absents de la lecture, SIREN du vendeur introuvable dans le texte, totaux ou somme des lignes incohérents, en-tête en image.
+
+Avec un dossier, il lit tous les PDF et finit par un tableau (une ligne par PDF).
+
+## Comment le lancer
+
+Depuis le dossier du dépôt. La clé de l'IA vient **uniquement** de la variable `OPENROUTER_API_KEY` (jamais lue dans un fichier, jamais affichée). Pour la clé des lectures de SCAB 04 (elle n'est écrite nulle part) :
+
+```bash
+OPENROUTER_API_KEY="$(gcloud secrets versions access latest --secret=SCAB04_OPENROUTER_ACHATS --project chevalier-ia-scab04)" node outils/banc-lecture-factures.mjs ~/Bureau/facture.pdf --espace-nom "Nom du client" --espace-siren 123456782
+```
+
+Sans appel payant : ajouter `--sans-ia` (tri, texte, observations seulement). Rejouer des réponses déjà notées : `--rejoue reponses.json` (un tableau JSON, une réponse par appel, dans l'ordre ; on peut les copier depuis `--json`). `--json` donne tout le rapport en JSON. Options d'identité du client : `--espace-nom` (répétable), `--espace-siren`, `--espace-siret` ; sans elles, le contrôle « Destinataire » ne peut pas juger.
+
+**Attention : de vraies factures partent chez le fournisseur d'IA** quand on lance avec la clé.
+
+## Ce que le banc ne couvre pas
+
+Seulement la **lecture** (`lireFacture`) et les **contrôles** (`controlerFacture`). Il ne passe ni par le stockage, ni par la base, ni par le déclenchement de la routine, ni par l'écran, ni par les règles de rangement. Les contrôles sont faits sans autre facture du même fournisseur (doublon, IBAN connu : non jugés).
+
+## Même code que le logiciel
+
+Le banc **importe** les vraies fonctions (`functions/src/base/lecture-factures/moteur.js`, `js/modules/achatsfactures/controles.js`), il ne les recopie pas. Le test `tests/lecture-factures-banc-essai.test.js` (suite rapide) rejoue le cas déclencheur avec un faux client IA et vérifie que le banc et `lecture-courrier.js` appellent la même fonction d'entrée : si quelqu'un casse le moteur ou change son point d'entrée, la coche « Tests » devient rouge.
+
+## Ajouter un cas
+
+1. Lancer le banc sur le PDF réel (PDF jamais commité dans le dépôt public).
+2. Noter la faille avec `--json` (réponse brute de l'IA).
+3. Dans le test, recopier le **motif** avec un PDF inventé (`tests/_pdf-essai.js`, noms et numéros inventés) et la réponse de l'IA figée, puis vérifier le code de la faille attendu.
+4. Boucher la faille dans le moteur ou les contrôles ; si la détection est nouvelle, l'ajouter à `detecterFailles` dans `outils/banc-lecture-factures.mjs`.
