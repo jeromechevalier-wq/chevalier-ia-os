@@ -68,7 +68,7 @@ function lireDocument(pages) {
   let dedans = false;
   let colonnesTtc = false;   // en-tête du tableau écrit « TTC » : prix et totaux de ligne en TTC (le moteur les ramène en HT et le dit)
   for (const [i, rang] of rangs.entries()) {
-    if (/^Code \| D\S*signation/.test(rang)) { dedans = true; colonnesTtc = /TTC/.test(`${rang} ${rangs[i + 1] ?? ''}`); continue; }
+    if (/^Code \| D\S*signation/.test(rang)) { dedans = true; colonnesTtc = /TTC/.test(`${rang} ${/^Article\b/.test(rangs[i + 1] ?? '') ? rangs[i + 1] : ''}`); continue; }
     if (/^TOTAL HT/.test(rang)) { dedans = false; continue; }
     if (!dedans) continue;
     const b = /^B\.L[ |]+N\S*[ |]+(\S+)[ |]+DU[ |]+(\d{2})\/(\d{2})\/(\d{4})/.exec(rang);

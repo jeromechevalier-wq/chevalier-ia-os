@@ -47,11 +47,12 @@ describe('T1. Lignes en TTC : le moteur convertit au lieu de tout jeter', () => 
     const k = controleLignes({ extraction: lu.scan.extraction, lignes_etat: 'lues', montant_ht: 100, lignes_somme_ht: 100 }, lu.lignes);
     assert.equal(k.etat, 'alerte');
     assert.match(k.phrase, /montants de lignes lus en TTC, convertis en HT : à vérifier/);
+    assert.doesNotMatch(k.phrase, /règle/i);
   });
-  test('T1.3 les prix imprimés (prix catalogue) restent ceux du PDF ; les lignes gardent référence et désignation', async () => {
+  test('T1.3 le prix imprimé (prix catalogue) est ramené en HT comme le net : jamais un brut TTC à côté d\'un net HT ; références et désignations gardées', async () => {
     const lu = await lire(FACTURE_TTC());
     assert.deepEqual(lu.lignes.map((l) => [l.reference_fournisseur, l.designation]), [['ART1', 'Mélange exemple'], ['ART2', 'Produit exemple']]);
-    assert.deepEqual(lu.scan.extraction.prix_catalogue, { 1: 12, 2: 42 });
+    assert.deepEqual(lu.scan.extraction.prix_catalogue, { 1: 10, 2: 35 });
   });
 });
 
@@ -148,5 +149,56 @@ describe('T3. Lignes jamais jetées en silence', () => {
   test('T3.5 mettreEnForme seul ne convertit jamais (la conversion est une étape du moteur, visible)', () => {
     const f = mettreEnForme({ total_ht: 100, total_tva: 20, total_ttc: 120, lignes: [{ designation: 'Tube', total_ht: 120 }] });
     assert.equal(f.lignes[0].montant_ht, 120);
+  });
+});
+
+describe('T4. Sondes de la relecture (B1, I1, I2, I3) : une facture HT normale n\'est jamais convertie', () => {
+  const forme = (lignes, ht, ttc) => ({ scan: { montant_ht: ht, montant_ttc: ttc }, lignes });
+  const l = (montant_ht, taux_tva = 20, designation = 'Article', prix = null) => ({ designation, quantite: 1, prix_unitaire_ht: prix, montant_ht, taux_tva });
+  test('T4.1 S1 : la TVA rendue comme une ligne : aucune conversion, prix inchangés, somme différente dite (lecture IA de bout en bout)', async () => {
+    const texte = 'Facture Exemple numero A1 total 120 EUR pour des tubes';
+    const ia = { fournisseur: 'Fournisseur Exemple', numero: 'A1', date: '2026-11-15', total_ht: 100, total_tva: 20, total_ttc: 120, lignes: [{ designation: 'Tube', quantite: 10, prix_unitaire_ht: 10, total_ht: 100, taux_tva: 20 }, { designation: 'TVA 20 %', total_ht: 20, taux_tva: 20 }] };
+    const lu = await lireFacture({ fichier: { nom: 'f.pdf', octets: pdf({ texte }) }, client: faux(ia, ia) });
+    assert.deepEqual(lu.lignes.map((x) => [x.montant_ht, x.prix_unitaire_ht]), [[100, 10], [20, null]]);
+    assert.deepEqual(lu.avertissements, ['somme_lignes_differente_ht']);
+  });
+  test('T4.2 S1e : même chose sur un avoir', () => {
+    const f = forme([l(-100, 20, 'Tube'), l(-20, 20, 'TVA')], 100, 120);
+    assert.equal(convertirLignesTtc(f), false);
+    assert.deepEqual(f.lignes.map((x) => x.montant_ht), [-100, -20]);
+  });
+  test('T4.3 S1d : un frais hors du HT lu et un TTC qui contredit : rien n\'est converti', () => {
+    const f = forme([l(100, 20, 'Tube'), l(20, 20, 'Port')], 100, 144);
+    assert.equal(convertirLignesTtc(f), false);
+  });
+  test('T4.4 une désignation « TVA », « TTC » ou « total » interdit la conversion', () => {
+    for (const mot of ['TVA 20 %', 'Total TTC', 'Sous-total']) assert.equal(convertirLignesTtc(forme([l(60, 20, 'Tube'), l(60, 20, mot)], 100, 120)), false, mot);
+  });
+  test('T4.5 S2b : taux 0 : jamais « converti »', () => {
+    const f = forme(Array.from({ length: 10 }, () => l(10, 0)), 100.06, 120.07);
+    assert.equal(convertirLignesTtc(f), false);
+  });
+  test('T4.6 S2 : l\'arrondi est absorbé par la plus grosse ligne, jamais par une petite', () => {
+    const f = forme([...Array.from({ length: 16 }, () => l(12, 20, 'A')), l(0.5, 20, 'B')], 160.33, 192.4);
+    assert.equal(convertirLignesTtc(f), true);
+    assert.equal(f.lignes[16].montant_ht, 0.42);
+  });
+  test('T4.7 S1c, LIMITE CONNUE : lignes HT + remise de pied non lue égale à 16,67 % : convertie à tort (seul le texte « à vérifier » prévient)', () => {
+    const f = forme([l(120, 20, 'Article')], 100, 120);
+    assert.equal(convertirLignesTtc(f), true);
+  });
+  test('T4.8 I2 : le prix brut caché (remise lue par l\'IA) est ramené en HT avec la ligne', () => {
+    const f = forme([l(60, 20, 'A', 12), l(60, 20, 'B', 12)], 100, 120);
+    Object.defineProperty(f, 'releves', { value: { nbTableau: 2, extras: [{ brut: 24, bl: null }, { brut: null, bl: null }] }, enumerable: false });
+    assert.equal(convertirLignesTtc(f), true);
+    assert.deepEqual([f.releves.extras[0].brut, f.lignes[0].prix_unitaire_ht], [20, 10]);
+  });
+  test('T4.9 S3b : lecture par code sans ligne, IA fausse : seules les lignes viennent de l\'IA, totaux et date du code gardés', async () => {
+    const sansLigneLue = FACTURE_TTC().map((p) => p.map((r) => r.replace('3,000 | 12,000 | 12,000 | 36,00', '3,000 | 99,000 | 12,000 | 36,00').replace('2,000 | 42,000 | 42,000 | 84,00', '2,000 | 99,000 | 42,000 | 84,00')));
+    const ia = { numero: '900000001', date: '2026-03-03', total_ht: 90, total_tva: 18, total_ttc: 111, lignes: [{ designation: 'Mélange', quantite: 3, prix_unitaire_ht: 10, total_ht: 30, taux_tva: 20 }, { designation: 'Produit', quantite: 2, prix_unitaire_ht: 25, total_ht: 50, taux_tva: 20 }] };
+    const lu = await lire(sansLigneLue, faux(ia, ia));
+    assert.deepEqual([lu.scan.montant_ht, lu.scan.montant_tva, lu.scan.montant_ttc, lu.scan.date_facture, lu.lignes.length], [100, 20, 120, '2026-01-31', 2]);
+    assert.ok(lu.scan.extraction.avertissements.includes('lecture_par_code_incomplete'));
+    assert.ok(lu.scan.extraction.avertissements.includes('somme_lignes_differente_ht'));
   });
 });

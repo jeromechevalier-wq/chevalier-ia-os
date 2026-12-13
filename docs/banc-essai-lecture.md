@@ -44,7 +44,9 @@ Certaines factures (constaté sur un fournisseur de carburant, par code) imprime
 2. **Conversion** : chaque ligne est ramenée en HT (montant et prix unitaire) à son taux, sinon au rapport TTC / HT de la facture ; la dernière ligne absorbe l'arrondi (10 centimes au plus). Avertissement `lignes_lues_en_ttc`, écrit à l'écran et pour l'assistant « montants de lignes lus en TTC, convertis en HT : à vérifier » (contrôle « Lignes »). Le prix imprimé dans le PDF (prix catalogue) reste celui du PDF.
 3. **Rien de jeté en silence** : si la lecture par code n'a lu aucune ligne, la relecture de l'IA est gardée même quand sa somme ne tombe pas juste (avertissements `lecture_par_code_incomplete` et `somme_lignes_differente_ht`, le contrôle « Lignes » signale l'écart). Les lignes qui ne collent ni au HT ni au TTC sont gardées telles quelles avec l'avertissement « somme des lignes différente du total ».
 
-Même logique pour toutes les lectures (code, IA, Factur-X). Tests : `tests/lecture-factures-ttc.test.js` (jeux inventés).
+Garde-fous (relecture du 13/12/2026) : rien n'est converti si une ligne fait à elle seule l'écart (rangée « TVA », port hors du HT lu), si une désignation contient « TVA », « TTC » ou « total », si le taux est 0, ou si le TTC lu ne confirme pas ; l'arrondi s'absorbe sur la plus grosse ligne (plafond de 10 centimes au plus) ; le prix imprimé et le prix brut caché de la remise sont ramenés en HT avec la ligne ; quand la lecture par code n'a lu aucune ligne, seules les lignes de l'IA sont prises (totaux, date et IBAN du code gardés). **Limite connue** : des lignes HT avec une remise de pied non lue égale à 16,67 % (somme = TTC par coïncidence) sont converties à tort ; seul le texte « à vérifier » prévient. Piste : faire dire à l'IA si la colonne des montants est HT ou TTC.
+
+Même logique pour toutes les lectures (code, IA, Factur-X lignes lues comme un PDF). Tests : `tests/lecture-factures-ttc.test.js` (jeux inventés).
 
 ## Prix net, remise et bons de livraison lus par le code (13/12/2026)
 

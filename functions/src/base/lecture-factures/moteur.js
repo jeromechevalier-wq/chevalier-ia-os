@@ -290,22 +290,35 @@ export function convertirLignesTtc(forme) {
   const lignes = forme.lignes;
   if (ht === null || ttc === null || ht === 0 || ttc === ht || !lignes.length || !lignesFausses(lignes, ht)) return false;
   const somme = lignes.reduce((t, l) => t + (l.montant_ht ?? 0), 0);
+  // Une ligne fait à elle seule tout l'écart (rangée « TVA », port ou frais hors du total HT lu) : ce n'est pas une facture en TTC, on ne touche à rien.
+  const surplus = Math.abs(somme) - Math.abs(ht);
+  if (lignes.some((l) => l.montant_ht !== null && Math.abs(Math.round((Math.abs(l.montant_ht) - surplus) * 100)) <= 1)) return false;
+  // Une ligne qui s'appelle TVA / TTC / total n'est pas un article.
+  if (lignes.some((l) => /\b(tva|ttc|total)\b/.test(normaliserTexte(l.designation)))) return false;
   const taux = [...new Set(lignes.filter((l) => l.montant_ht !== null).map((l) => l.taux_tva))];
   const tolerance = 0.02 + 0.005 * lignes.length;
   const faitLeTtc = Math.abs(Math.round((Math.abs(somme) - Math.abs(ttc)) * 100)) <= 1;
-  const faitLeRapport = taux.length === 1 && taux[0] !== null && Math.abs(Math.abs(somme) - Math.abs(ht) * (1 + taux[0] / 100)) <= tolerance;
+  // Le rapport « 1 + taux » ne vaut que si le TTC lu le confirme (et taux > 0 : à 0 rien n'est en TTC).
+  const faitLeRapport = taux.length === 1 && taux[0] !== null && taux[0] > 0
+    && Math.abs(Math.abs(somme) - Math.abs(ht) * (1 + taux[0] / 100)) <= tolerance && Math.abs(Math.abs(somme) - Math.abs(ttc)) <= tolerance;
   if (!faitLeTtc && !faitLeRapport) return false;
   const rapportGlobal = Math.abs(ttc) / Math.abs(ht);
-  const nouvelles = lignes.map((l) => {
-    if (l.montant_ht === null) return l;
-    const r = l.taux_tva !== null ? 1 + l.taux_tva / 100 : rapportGlobal;
-    return { ...l, montant_ht: arrondi(l.montant_ht / r), prix_unitaire_ht: l.prix_unitaire_ht === null ? null : Math.round((l.prix_unitaire_ht / r) * 10000) / 10000 };
-  });
+  const rapports = lignes.map((l) => (l.taux_tva !== null && l.taux_tva > 0 ? 1 + l.taux_tva / 100 : rapportGlobal));
+  const nouvelles = lignes.map((l, i) => (l.montant_ht === null ? l
+    : { ...l, montant_ht: arrondi(l.montant_ht / rapports[i]), prix_unitaire_ht: l.prix_unitaire_ht === null ? null : Math.round((l.prix_unitaire_ht / rapports[i]) * 10000) / 10000 }));
+  // L'arrondi s'absorbe sur la plus grosse ligne, dans la limite de ce que l'arrondi ligne par ligne peut vraiment faire ; au-delà l'écart reste visible.
   const cible = (somme < 0 ? -1 : 1) * Math.abs(ht);
   const reste = arrondi(cible - nouvelles.reduce((t, l) => t + (l.montant_ht ?? 0), 0));
-  const derniere = nouvelles.map((l) => l.montant_ht !== null).lastIndexOf(true);
-  if (reste !== 0 && Math.abs(reste) <= 0.1 && derniere >= 0) nouvelles[derniere] = { ...nouvelles[derniere], montant_ht: arrondi(nouvelles[derniere].montant_ht + reste) };
+  const lues = nouvelles.filter((l) => l.montant_ht !== null).length;
+  const plafond = Math.min(0.1, 0.005 * lues + 0.01);
+  if (reste !== 0 && Math.abs(reste) <= plafond + 1e-9) {
+    const grosse = nouvelles.reduce((m, l, i) => (l.montant_ht !== null && (m < 0 || Math.abs(l.montant_ht) > Math.abs(nouvelles[m].montant_ht)) ? i : m), -1);
+    nouvelles[grosse] = { ...nouvelles[grosse], montant_ht: arrondi(nouvelles[grosse].montant_ht + reste) };
+  }
   forme.lignes = nouvelles;
+  // Aucun prix brut en TTC à côté d'un net en HT : le brut imprimé est ramené au même rapport (écran et assistant le lisent).
+  if (forme.releves?.extras) forme.releves.extras.forEach((e, i) => { if (e.brut !== null && e.brut !== undefined && rapports[i]) e.brut = Math.round((e.brut / rapports[i]) * 10000) / 10000; });
+  Object.defineProperty(forme, 'rapportsTtc', { value: rapports, enumerable: false, configurable: true });
   return true;
 }
 
@@ -406,7 +419,7 @@ export async function lireFacture({ fichier, modele = MODELE_LECTURE_FACTURES, m
       secours = r.secours;
     }
     const forme = former(lignes, fraisPied);
-    if (convertirLignesTtc(forme)) avertissements.push('lignes_lues_en_ttc');
+    if (ia && convertirLignesTtc(forme)) avertissements.push('lignes_lues_en_ttc');
     if (forme.scan.montant_ht !== null && lignesFausses(forme.lignes, forme.scan.montant_ht)) avertissements.push('somme_lignes_differente_ht');
     if (forme.remiseAVerifier) avertissements.push('remise_a_verifier');
     if (ia) releverParPosition(forme, { avertissements });
@@ -618,7 +631,12 @@ async function lireParCode({ regle, tri, commun, modele, espace, avertissements,
   for (const d of documents) {
     let forme = mettreEnForme(d.lu, { typeAvoir: d.avoir, espace, parCode: true });
     const propres = [...avertissements, ...(d.avertissements ?? [])];
-    if (convertirLignesTtc(forme)) propres.push('lignes_lues_en_ttc');
+    let imprimes = d.imprimes;
+    if (convertirLignesTtc(forme)) {
+      propres.push('lignes_lues_en_ttc');
+      // Le prix imprimé (colonne « Prix un. HT ») suit : jamais un brut TTC à côté d'un net HT.
+      if (imprimes?.prix_catalogue) imprimes = { ...imprimes, prix_catalogue: Object.fromEntries(Object.entries(imprimes.prix_catalogue).map(([i, v]) => [i, Math.round((v / (forme.rapportsTtc[i - 1] ?? 1)) * 10000) / 10000])) };
+    }
     let lecture = 'code';
     if (!juste(forme)) {
       propres.push('lecture_par_code_incomplete');
@@ -635,11 +653,20 @@ async function lireParCode({ regle, tri, commun, modele, espace, avertissements,
           if (r.json && r.json !== COUPEE) {
             const { f, ttc } = enForme(r.json);
             // Jamais de lignes jetées en silence : la relecture est gardée quand elle tombe juste, ou quand la lecture par code n'a lu AUCUNE ligne et que la sienne en a (le contrôle « Lignes » signale l'écart).
-            if (f.scan.numero === d.numero && (juste(f) || (forme.lignes.length === 0 && f.lignes.length > 0))) {
-              forme = f; lecture = 'ia';
+            const sauve = !juste(f) && forme.lignes.length === 0 && f.lignes.length > 0;
+            if (f.scan.numero === d.numero && (juste(f) || sauve)) {
+              let g = f; let lusTtc = ttc;
+              if (sauve) {
+                // Sauvetage : seules les LIGNES viennent de l'IA ; les totaux, la date, l'échéance, l'IBAN et le client lus par le code (fiables) restent.
+                const lu = d.lu;
+                g = mettreEnForme(avecFournisseur({ ...r.json, total_ht: lu.total_ht ?? r.json.total_ht, total_tva: lu.total_tva ?? r.json.total_tva, total_ttc: lu.total_ttc ?? r.json.total_ttc,
+                  date: lu.date ?? r.json.date, echeance: lu.echeance ?? r.json.echeance, iban: lu.iban ?? r.json.iban, destinataire: lu.destinataire ?? r.json.destinataire }), { typeAvoir: d.avoir, espace });
+                lusTtc = convertirLignesTtc(g);
+              }
+              forme = g; lecture = 'ia';
               const k = propres.indexOf('lignes_lues_en_ttc');
               if (k >= 0) propres.splice(k, 1);   // l'avertissement suit les lignes gardées
-              if (ttc) propres.push('lignes_lues_en_ttc');
+              if (lusTtc) propres.push('lignes_lues_en_ttc');
             }
           }
         } catch (e) {
@@ -651,7 +678,7 @@ async function lireParCode({ regle, tri, commun, modele, espace, avertissements,
     }
     // Le texte du PDF n'a pas donné l'IBAN ni l'adresse du fournisseur (souvent dans une image) : le second regard sur l'image les complète, comme pour toute facture lue avant la règle.
     if (lecture === 'code' && resultats.length === 0 && tri.images !== false) await completerIbanAdresse({ forme, commun, delais, propres, signaler });
-    noter(forme, { avertissements: propres, regle, lecture, ...(lecture === 'code' ? relevesParPosition(d, forme.lignes) : {}) });
+    noter(forme, { avertissements: propres, regle, lecture, ...(lecture === 'code' ? relevesParPosition({ ...d, imprimes }, forme.lignes) : {}) });
     resultats.push({ ...forme, avertissements: propres });
   }
   const [premier, ...autres] = resultats;
