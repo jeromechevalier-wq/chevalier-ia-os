@@ -75,6 +75,6 @@ export function listeComplete() {
  *  Les écrans qui comptent les factures gardent `listeComplete()` (une facture de plus changerait leurs comptes). */
 export function listeCompleteIbanConnu() {
   const h8 = listeComplete().find((f) => f.id === 'h8');
-  return [...listeComplete(), { ...h8, id: 'h8b', numero: 'FQ-098', numero_normalise: numeroNormalise('FQ-098'), date_decision: '2026-10-14T09:00:00Z' }];
+  return [...listeComplete(), { ...h8, id: 'h8b', numero: 'FQ-098', numero_normalise: numeroNormalise('FQ-098'), date_decision: '2026-10-14T09:00:00Z', date_facture: '2026-10-14', montant_ttc: 98.5 }];
 }
 export const nombreLignes = () => ({ a1: 3, a12: 1 });

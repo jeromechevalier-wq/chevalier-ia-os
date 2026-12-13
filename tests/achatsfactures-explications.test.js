@@ -20,6 +20,14 @@ const liee = (o) => ({ id: 'z', statut: 'acceptee', numero: 'Z', numero_normalis
 const controler = (f, memes, lignes) => controlerFacture(f, memes, lignes, IDENT, { contenu: { lignesVoisines: new Map() } }) // avec « même contenu » : c'est ce que montre l'Examiner
 
 // A1 à A4 : les huit contrôles actifs (PR A d'Achats : le contrôle « Adresse d'envoi » est retiré) sont les mêmes dans le calcul, la liste « Nos contrôles anti-arnaque » et les « i ».
+describe('Nos contrôles : le texte de la ligne IBAN dit la règle « connu à partir de 2 factures acceptées »', () => {
+  test('la ligne IBAN et l’en-tête disent le nouveau texte (gris = aussi une simple information)', () => {
+    expect(EXPLICATIONS.iban.quoi).toBe('IBAN connu dès 2 factures acceptées du même fournisseur : pas d’alerte. Information, jamais bloquant.')
+    expect(EXPLICATIONS.iban.orange).toBe('IBAN différent de celui que ce fournisseur utilisait.')
+    expect(EN_TETE.join(' ')).toContain('simple information pour l’IBAN')
+  })
+})
+
 describe('A1 : les contrôles actifs sont cohérents partout', () => {
   const calcules = controler({ extraction, extraction_erreur: null, lignes_etat: 'non_lues', email_expediteur: 'a@exemple.example' }, [liee({})], [], [], [])
   test('A1a : les identifiants du calcul, de la fenêtre « Nos contrôles » et des « i » sont les mêmes, dans le même ordre', () => {
