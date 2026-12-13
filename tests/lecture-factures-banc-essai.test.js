@@ -16,7 +16,8 @@ const ESPACE = { noms: ['Atelier Fictif'], siren: '123456782', siret: '123456782
 const IBAN = 'FR76 3000 6000 0112 3456 7890 189';
 const OCTETS = pdf({ image: true, rangees: [[
   'ATELIER FICTIF | FACTURE N° F2026-001 | Date : 12/11/2026', 'SIRET 12345678200010', 'Vendeur SIRET 55210055400013 | RCS Exemple',
-  'Bon de livraison N° BL123456', 'Tube cuivre | 10 | 10,00 | 100,00', 'Remise 30 %', 'Total HT | 100,00', 'Total TVA | 20,00', 'Total TTC | 120,00', `IBAN ${IBAN}`]] });
+  'Tube cuivre | 10 | 10,00 | 100,00', 'Bon de livraison N° BL123456', 'Remise 30 %', 'Total HT | 100,00', 'Total TVA | 20,00', 'Total TTC | 120,00', `IBAN ${IBAN}`]] });
+// (Le bon est cité APRÈS la ligne : aucun bloc ne la porte, donc le bon reste non lu ; un bon cité en tête de bloc est lu par le code, voir lecture-factures-remise-bl.test.js.)
 // Le cas déclencheur : l'IA lit le nom du CLIENT comme fournisseur, avec le SIRET du vendeur ; ni destinataire, ni IBAN, ni remise.
 const REPONSE_DECLENCHEUR = { fournisseur: 'Atelier Fictif', siret: '55210055400013', numero: 'F2026-001', date: '2026-11-12', iban: null, total_ht: 100, total_tva: 20, total_ttc: 120,
   destinataire: null, lignes: [{ designation: 'Tube cuivre', reference: null, quantite: 10, unite: null, prix_unitaire_ht: 10, total_ht: 100 }] };
