@@ -8,7 +8,8 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { pdf } from './_pdf-essai.js';
 import * as banc from '../outils/banc-lecture-factures.mjs';
-import { lireFacture } from '../functions/src/base/lecture-factures/moteur.js';
+import { lireFacture, CONSIGNE_LECTURE } from '../functions/src/base/lecture-factures/moteur.js';
+import { creerServiceLecture } from '../functions/src/base/lecture-courrier.js';
 import { controlerFacture } from '../js/modules/achatsfactures/controles.js';
 
 const ESPACE = { noms: ['Atelier Fictif'], siren: '123456782', siret: '12345678200010' };
@@ -75,7 +76,8 @@ describe('banc d\'essai de la lecture des factures', () => {
     assert.doesNotMatch(src, /firebase|firestore|pg['"]|Pool\(|Storage\(|gcloud|dotenv|\.env['"`]/i);
     const lectures = [...src.matchAll(/readFileSync\(([^)]*)\)/g)].map((m) => m[1]);
     assert.ok(lectures.every((l) => /chemin|rejoue/.test(l)), `lecture de fichier inattendue : ${lectures}`);
-    assert.equal([...src.matchAll(/OPENROUTER_API_KEY/g)].filter((m) => src.slice(m.index - 4, m.index) === 'env.').length, 1);
+    const lecturesCle = [...src.matchAll(/(\S+)\.OPENROUTER_API_KEY/g)].map((m) => m[1]);
+    assert.ok(lecturesCle.length >= 1 && lecturesCle.every((x) => /env$/.test(x)), `la clé est lue ailleurs que dans une variable d'environnement : ${lecturesCle}`);
   });
   test('7. même code que le logiciel : le banc et la production appellent la même fonction d\'entrée', () => {
     assert.strictEqual(banc.POINT_ENTREE_LECTURE, lireFacture);
@@ -95,5 +97,51 @@ describe('banc d\'essai de la lecture des factures', () => {
     assert.match(banc.lireArguments(['a.pdf', '--espace-siren']).erreur, /attend une valeur/);
     assert.deepEqual(banc.lireArguments(['a.pdf', '--espace-nom', 'A', '--espace-nom', 'B']).espace.noms, ['A', 'B']);
     assert.equal(banc.lireArguments(['a.pdf']).espace, null);
+  });
+  test('9. une clé à plusieurs lignes n\'apparaît dans aucune sortie (message d\'erreur, écran, --json)', async () => {
+    const dossier = dossierVide(); writeFileSync(join(dossier, 'a.pdf'), OCTETS);
+    const CLE = 'sk-or-LIGNE-UN-SECRETE\nLIGNE-DEUX-SECRETE';
+    const fetchImpl = async () => { throw new Error(`échec avec ${CLE} dedans`); };
+    for (const options of [[], ['--json']]) {
+      const sorties = [];
+      await banc.main([join(dossier, 'a.pdf'), ...options], { env: { OPENROUTER_API_KEY: CLE }, fetchImpl, sortie: (x) => sorties.push(x), erreur: (x) => sorties.push(x) });
+      const tout = sorties.join('\n');
+      assert.ok(!tout.includes('LIGNE-UN-SECRETE') && !tout.includes('LIGNE-DEUX-SECRETE'), 'une ligne de la clé est apparue');
+      assert.ok(tout.includes('***'));
+    }
+  });
+  test('10. détections : IBAN suivi de BIC, TVA n\'est pas une remise, date après « B.L. » n\'est pas un bon', () => {
+    const o = banc.observerTexte(`IBAN ${IBAN} BIC AGRIFRPP\nTVA 20 %\nRemise TVA 20 %\nB.L. 12/11/2026\nBon de livraison N° BL998877\nRemise 15,5 %`);
+    assert.equal(o.ibans.length, 1);
+    assert.deepEqual(o.remises_pct, [15.5]);
+    assert.deepEqual(o.bons_de_livraison, ['BL998877']);
+  });
+  test('11. l\'étape d\'un appel est rapprochée par identifiant, le coût vient de conversion.js', async () => {
+    const bonne = { ...REPONSE_DECLENCHEUR, fournisseur: 'Tubes Exemple', iban: IBAN, destinataire: { nom: 'Atelier Fictif', siren: '123456782' } };
+    const client = { n: 0, async completer(d) { if (this.n++ === 0) throw Object.assign(new Error('panne'), { statut: 500 }); return { texte: JSON.stringify(bonne), cout_dollars: 0.5, jetons_entree: 1, jetons_sortie: 1, id: 'g-secours', modele: d.modele, duree_ms: 1 }; } };
+    const r = await banc.essayerFacture({ nom: 'f.pdf', octets: OCTETS, espace: ESPACE, client });
+    assert.equal(r.ia.nombre_appels, 2);
+    assert.equal(r.ia.appels[0].etape, null); assert.equal(r.ia.appels[0].erreur, 'panne');
+    assert.equal(r.ia.appels[1].etape, 'lecture_secours');
+    assert.equal(r.ia.cout_eur, 0.45);
+    assert.match(banc.rendreTexte(r), /environ 0,4500 €/);
+    const faible = await banc.essayerFacture({ nom: 'f.pdf', octets: OCTETS, espace: ESPACE, client: { async completer(d) { return { texte: JSON.stringify(bonne), cout_dollars: 0.00000001, id: 'x', modele: d.modele }; } } });
+    assert.doesNotMatch(banc.rendreTexte(faible), /0,0000 €/);
+  });
+  test('12. la production (service de lecture du Courrier) envoie au client IA la consigne du moteur que le banc rejoue', async () => {
+    const ecrits = []; const vus = [];
+    const client = { async completer(d) { vus.push(d.messages[0].content[0].text); return { texte: JSON.stringify(REPONSE_DECLENCHEUR), cout_dollars: 0.01, jetons_entree: 1, jetons_sortie: 1, id: `p${vus.length}`, modele: d.modele }; } };
+    const cx = { interroger: async (sql, v) => {
+      if (/pg_try_advisory/.test(sql)) return { rows: [{ pris: true }] };
+      if (/as lue/.test(sql)) return { rows: [{ lue: false }] };
+      if (/statut_de_facture\(\$1\)/.test(sql)) return { rows: [{ statut: 'a_valider' }] };
+      if (/insert into public\.factures_scans/.test(sql)) ecrits.push(v);
+      return { rows: [] };
+    }, liberer() {} };
+    const service = creerServiceLecture({ lireConfiguration: async () => ({ espace: 'esp-a', bucket: 'b' }), ouvrirConnexion: async () => cx, stockage: { lire: async () => ({ contenu: Buffer.from(OCTETS) }) }, lireSecret: async () => 'x', chercherEntreprise: async () => ({ disponible: false }) });
+    await service.traiter({ espace: 'esp-a', bucket: 'b' }, { id: 's1', facture_id: 'f1', fichier_path: 'courrier/x', piece_jointe: 'x' }, client, 'planifie');
+    const banque = []; await banc.essayerFacture({ nom: 'f.pdf', octets: OCTETS, espace: ESPACE, client: { async completer(d) { banque.push(d.messages[0].content[0].text); return { texte: JSON.stringify(REPONSE_DECLENCHEUR), id: 'b', modele: d.modele }; } } });
+    assert.ok(vus.length >= 1 && banque.length >= 1);
+    assert.equal(vus[0], CONSIGNE_LECTURE); assert.equal(banque[0], vus[0]);
   });
 });

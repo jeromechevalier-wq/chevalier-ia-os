@@ -16,10 +16,10 @@ Avec un dossier, il lit tous les PDF et finit par un tableau (une ligne par PDF)
 
 ## Comment le lancer
 
-Depuis le dossier du dépôt. La clé de l'IA vient **uniquement** de la variable `OPENROUTER_API_KEY` (jamais lue dans un fichier, jamais affichée). Pour la clé des lectures de SCAB 04 (elle n'est écrite nulle part) :
+Depuis le dossier du dépôt. La clé de l'IA vient **uniquement** de la variable `OPENROUTER_API_KEY` (jamais lue dans un fichier, jamais affichée). Pour utiliser la clé existante des lectures de factures d'un espace sans l'écrire nulle part, la lire au lancement dans le coffre de l'espace (modèle à compléter ; le nom du projet Google et du secret sont dans la fiche de l'espace du second cerveau, pas dans ce dépôt public) :
 
 ```bash
-OPENROUTER_API_KEY="$(gcloud secrets versions access latest --secret=SCAB04_OPENROUTER_ACHATS --project chevalier-ia-scab04)" node outils/banc-lecture-factures.mjs ~/Bureau/facture.pdf --espace-nom "Nom du client" --espace-siren 123456782
+OPENROUTER_API_KEY="$(gcloud secrets versions access latest --secret=<NOM_DU_SECRET> --project <PROJET_GOOGLE_DE_L_ESPACE>)" node outils/banc-lecture-factures.mjs ~/Bureau/facture.pdf --espace-nom "<NOM_DU_CLIENT>" --espace-siren <SIREN_DU_CLIENT>
 ```
 
 Sans appel payant : ajouter `--sans-ia` (tri, texte, observations seulement). Rejouer des réponses déjà notées : `--rejoue reponses.json` (un tableau JSON, une réponse par appel, dans l'ordre ; on peut les copier depuis `--json`). `--json` donne tout le rapport en JSON. Options d'identité du client : `--espace-nom` (répétable), `--espace-siren`, `--espace-siret` ; sans elles, le contrôle « Destinataire » ne peut pas juger.

@@ -10,6 +10,7 @@ import { basename, join, resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { analyserFichier, FORMATS } from '../functions/src/base/lecture-factures/format.js';
 import { lireFacture, memeNom } from '../functions/src/base/lecture-factures/moteur.js';
+import { dollarsEnEuros, texteEuros } from '../functions/src/base/lecture-factures/conversion.js';
 import { creerClientIA } from '../functions/src/base/lecture-factures/client-ia.js';
 import { regleDuFournisseur } from '../functions/src/base/lecture-factures/fournisseurs/index.js';
 import { controlerFacture, synthese, sirenDe, normaliserIban, numeroNormalise, ibanValide, luhnValide } from '../js/modules/achatsfactures/controles.js';
@@ -70,12 +71,12 @@ export function enregistreur(client) {
       const piece = Array.isArray(contenu) ? contenu.find((c) => c.type === 'file')?.file : null;
       const ligne = {
         modele: d.modele, moteur_pdf: d.moteurPdf ?? null, consigne, fichier_joint: piece ? { nom: piece.filename, octets_base64: String(piece.file_data ?? '').length } : null,
-        reponse_brute: null, jetons_entree: null, jetons_sortie: null, cout_dollars: null, tronquee: false, erreur: null,
+        id: null, reponse_brute: null, jetons_entree: null, jetons_sortie: null, cout_dollars: null, tronquee: false, erreur: null,
       };
       appels.push(ligne);
       try {
         const rep = await client.completer(d);
-        Object.assign(ligne, { reponse_brute: rep.texte ?? '', jetons_entree: rep.jetons_entree ?? null, jetons_sortie: rep.jetons_sortie ?? null, cout_dollars: rep.cout_dollars ?? null, tronquee: rep.tronquee === true });
+        Object.assign(ligne, { id: rep.id ?? null, reponse_brute: rep.texte ?? '', jetons_entree: rep.jetons_entree ?? null, jetons_sortie: rep.jetons_sortie ?? null, cout_dollars: rep.cout_dollars ?? null, tronquee: rep.tronquee === true });
         return rep;
       } catch (e) { ligne.erreur = String(e?.message ?? e).slice(0, 200); throw e; }
     },
@@ -98,16 +99,23 @@ export function clientRejoue(reponses) {
 const MOTIF_IBAN = /\b[A-Z]{2}\d{2}(?:[ .|-]?[A-Z0-9]){11,30}\b/g;
 const MOTIF_NUMERO_SIREN = /(siret|siren|rcs|r\.c\.s)[^0-9]{0,25}((?:\d[ .|]?){9,14})/gi;
 const MOTIF_BL = /\b(?:bon(?:s)?\s+de\s+livraison|b\.?\s?l\.?)\s*(?:n[°o]?\s*|num[ée]ro\s*)?:?\s*([A-Z0-9][A-Z0-9/-]{3,})/gi;
-const MOTIF_REMISE_AVANT = /\b(?:remise|rabais|ristourne|rem\.?)\b[^\n]{0,40}?(\d{1,2}(?:[.,]\d{1,2})?)\s*%/gi;
-const MOTIF_REMISE_APRES = /(\d{1,2}(?:[.,]\d{1,2})?)\s*%\s*(?:de\s+)?(?:remise|rabais|ristourne)/gi;
+const MOTIF_REMISE_AVANT = /\b(?:remise|rabais|ristourne)\b((?:(?!tva|taux|t\.v\.a)[^\n%]){0,40}?)(\d{1,2}(?:[.,]\d{1,2})?)\s*%/gi;
+const MOTIF_REMISE_APRES = /(\d{1,2}(?:[.,]\d{1,2})?)[ \t]*%[ \t]*(?:de[ \t]+)?(?:remise|rabais|ristourne)/gi;
+
+/** Le plus long début valide d'un candidat : un IBAN suivi de « BIC … » ou d'un mot en majuscules sur la même ligne n'est pas perdu. */
+function ibanDe(candidat) {
+  if (!candidat) return null;
+  for (let n = Math.min(34, candidat.length); n >= 15; n--) if (ibanValide(candidat.slice(0, n))) return candidat.slice(0, n);
+  return candidat.startsWith('FR') && candidat.length >= 27 ? candidat.slice(0, 27) : null;
+}
 
 /** Ce que le TEXTE du PDF contient : IBAN, numéros de bon de livraison, remises en %, SIREN/SIRET, et si le nom du client y figure. Sans appel : pur. */
 export function observerTexte(texte, espace = null) {
   const t = String(texte ?? '');
-  const ibans = [...new Set([...t.matchAll(MOTIF_IBAN)].map((m) => normaliserIban(m[0])).filter((x) => x && (ibanValide(x) || (x.startsWith('FR') && x.length === 27))))];
+  const ibans = [...new Set([...t.matchAll(MOTIF_IBAN)].map((m) => ibanDe(normaliserIban(m[0]))).filter(Boolean))];
   const motIban = /\biban\b/i.test(t);
-  const bons = [...new Set([...t.matchAll(MOTIF_BL)].map((m) => m[1].replace(/[-/]+$/, '')).filter((x) => /\d/.test(x)))];
-  const remises = [...new Set([...t.matchAll(MOTIF_REMISE_AVANT), ...t.matchAll(MOTIF_REMISE_APRES)].map((m) => Number(m[1].replace(',', '.'))).filter((n) => n > 0 && n <= 100))];
+  const bons = [...new Set([...t.matchAll(MOTIF_BL)].map((m) => m[1].replace(/[-/]+$/, '')).filter((x) => /\d/.test(x) && !/^\d{1,2}[/-]\d{1,2}(?:[/-]\d{2,4})?$/.test(x)))];
+  const remises = [...new Set([...[...t.matchAll(MOTIF_REMISE_AVANT)].map((m) => m[2]), ...[...t.matchAll(MOTIF_REMISE_APRES)].map((m) => m[1])].map((v) => Number(v.replace(',', '.'))).filter((n) => n > 0 && n <= 100))];
   const sirens = [];
   for (const m of t.matchAll(MOTIF_NUMERO_SIREN)) {
     const d = chiffres(m[2]); if (d.length < 9) continue;
@@ -137,7 +145,8 @@ const F = (gravite, code, texte) => ({ gravite, code, texte });
 export function detecterFailles({ lecture, obs, texte, controles = [], espace = null, tri = null, pasDeTexte = false }) {
   const f = [];
   if (!lecture?.ok) {
-    if (lecture?.erreur) f.push(F('grave', 'lecture_ratee', `La lecture a échoué : ${lecture.erreur}`));
+    if (/^Relevé de factures/.test(lecture?.erreur ?? '')) f.push(F('info', 'releve', `${lecture.erreur} (le moteur l'écarte : ce n'est pas une anomalie).`));
+    else if (lecture?.erreur) f.push(F('grave', 'lecture_ratee', `La lecture a échoué : ${lecture.erreur}`));
     else f.push(F('info', 'lecture_non_faite', 'Pas de lecture par l\'IA (mode --sans-ia, ou erreur d\'appel) : seules les observations sur le texte sont possibles.'));
   }
   if (pasDeTexte) f.push(F('info', 'pdf_sans_texte', 'PDF scanné (aucun texte extractible) : les comparaisons avec le texte ne sont pas possibles ; seul l\'avis de l\'IA fait foi.'));
@@ -192,7 +201,7 @@ export function detecterFailles({ lecture, obs, texte, controles = [], espace = 
   if (obs && !pasDeTexte) {
     if (!ex.iban && obs.ibans.length) f.push(F('grave', 'iban_non_lu', `Le texte contient un IBAN (${obs.ibans.map(masquerIban).join(', ')}) mais la lecture n'en a retenu aucun.`));
     else if (ex.iban && obs.ibans.length && !obs.ibans.includes(normaliserIban(ex.iban))) f.push(F('attention', 'iban_different_du_texte', 'L\'IBAN lu n\'est pas celui que contient le texte du PDF.'));
-    else if (ex.iban && !obs.ibans.length && !obs.mot_iban) f.push(F('attention', 'iban_absent_du_texte', 'L\'IBAN lu ne se retrouve pas dans le texte du PDF (peut-être lu sur une image, ou inventé).'));
+    else if (ex.iban && !obs.ibans.length && !obs.mot_iban && lecture.format !== FORMATS.FACTURX && ex.lecture !== 'xml') f.push(F('info', 'iban_absent_du_texte', 'L\'IBAN lu ne se retrouve pas dans le texte du PDF (lu sur une image, ou dans le XML intégré, ou à comparer avec le PDF).'));
   }
   // 5. Bons de livraison
   const textesLignes = lignes.map((l) => `${l.reference_fournisseur ?? ''} ${l.designation}`).join(' ');
@@ -201,11 +210,12 @@ export function detecterFailles({ lecture, obs, texte, controles = [], espace = 
   if (blManquants.length) f.push(F('attention', 'bl_non_lus', `${blManquants.length} numéro(s) de bon de livraison dans le texte (${blManquants.slice(0, 5).join(', ')}${blManquants.length > 5 ? '…' : ''}), aucun dans la lecture (le moteur ne lit les bons que par la règle propre à un fournisseur connu).`));
   // 6. Remises
   const remisesLues = lignes.filter((l) => (l.remise_pct ?? 0) > 0 || (l.montant_ht ?? 0) < 0).length;
-  if (obs?.remises_pct.length && !remisesLues) f.push(F('attention', 'remise_non_lue', `Une remise de ${obs.remises_pct.join(' %, ')} % est écrite dans le texte, mais aucune ligne lue ne porte de remise.`));
-  const impliquees = lignes.filter((l) => l.quantite !== null && l.prix_unitaire_ht !== null && l.montant_ht !== null && Math.abs(Math.abs(l.quantite * l.prix_unitaire_ht) - Math.abs(l.montant_ht)) > 0.05);
+  if (obs?.remises_pct.length && !remisesLues) f.push(F('attention', 'remise_non_lue', `Une remise de ${obs.remises_pct.join(' %, ')} % est écrite dans le texte : à vérifier qu'elle est prise en compte (aucune ligne lue ne porte de remise).`));
+  // Tolérance : un prix unitaire arrondi au centime, multiplié par une grande quantité, s'écarte de plusieurs centimes sans aucune remise.
+  const impliquees = lignes.filter((l) => l.quantite !== null && l.prix_unitaire_ht !== null && l.montant_ht !== null && Math.abs(Math.abs(l.quantite * l.prix_unitaire_ht) - Math.abs(l.montant_ht)) > Math.max(0.05, Math.abs(l.quantite) * 0.005 + 0.01));
   if (impliquees.length) {
     const l = impliquees[0];
-    f.push(F('attention', 'prix_x_quantite_different', `${impliquees.length} ligne(s) où quantité × prix ≠ montant (ex. « ${String(l.designation).slice(0, 40)} » : ${l.quantite} × ${euros(l.prix_unitaire_ht)} ≠ ${euros(l.montant_ht)}) : une remise est sans doute appliquée mais non lue.`));
+    f.push(F('attention', 'prix_x_quantite_different', `${impliquees.length} ligne(s) où quantité × prix ≠ montant (ex. « ${String(l.designation).slice(0, 40)} » : ${l.quantite} × ${euros(l.prix_unitaire_ht)} ≠ ${euros(l.montant_ht)}) : peut-être une remise appliquée mais non lue : à vérifier sur le PDF.`));
   }
   // 7. Totaux
   const { montant_ht: ht, montant_tva: tva, montant_ttc: ttc } = scan;
@@ -260,15 +270,19 @@ export async function essayerFacture({ nom, octets, espace = null, client, sansI
   rapport.texte_extrait = texte;
   rapport.observations_texte = observerTexte(texte, espace);
   const rec = enregistreur(sansIa ? clientSansIa() : client);
+  const signaux = [];
   let lecture = null;
   try {
-    lecture = await lireFacture({ fichier: { nom, octets }, client: rec, espace });
+    lecture = await lireFacture({ fichier: { nom, octets }, client: rec, espace, signaler: (code) => signaux.push(code) });
   } catch (e) {
     rapport.erreur_appel_ia = e?.sansIa || /désactivée/.test(e?.message ?? '') ? 'Lecture par l\'IA non faite (--sans-ia).' : `Appel à l'IA échoué : ${String(e?.message ?? e).slice(0, 200)}${e?.statut ? ` (code ${e.statut})` : ''}`;
   }
   if (sansIa) rec.appels.length = 0;   // les appels refusés d'avance ne sont pas de vrais appels
+  // Rapprochement par IDENTIFIANT d'appel (un appel en échec n'a pas de ligne de coût : une position ne conviendrait pas).
   const tracesMoteur = lecture?.appels ?? [];
-  rapport.ia.appels = rec.appels.map((a, i) => ({ ...a, etape: tracesMoteur[i]?.etape ?? null, cout_eur: typeof a.cout_dollars === 'number' ? a.cout_dollars * 0.9 : null }));
+  rapport.ia.appels = rec.appels.map((a) => ({ ...a, etape: (a.id ? tracesMoteur.find((t) => t.id === a.id)?.etape : null) ?? null, cout_eur: typeof a.cout_dollars === 'number' ? dollarsEnEuros(a.cout_dollars) : null }));
+  rapport.ia.cout_dollars = rapport.ia.appels.some((a) => typeof a.cout_dollars === 'number') ? rapport.ia.appels.reduce((t, a) => t + (a.cout_dollars ?? 0), 0) : null;
+  rapport.signaux_moteur = signaux;
   rapport.ia.nombre_appels = rec.appels.length;
   const couts = rapport.ia.appels.map((a) => a.cout_eur);
   rapport.ia.cout_complet = couts.every((c) => c !== null);
@@ -280,6 +294,7 @@ export async function essayerFacture({ nom, octets, espace = null, client, sansI
     }
   }
   rapport.failles = detecterFailles({ lecture, obs: rapport.observations_texte, texte, controles: rapport.controles, espace, tri, pasDeTexte: tri.format === FORMATS.PDF_SCANNE });
+  if (signaux.length) rapport.failles.push(F('info', 'signaux_du_moteur', `Le moteur a signalé : ${signaux.join(', ')}.`));
   if (rapport.erreur_appel_ia && !sansIa) rapport.failles.unshift(F('grave', 'appel_ia_echoue', rapport.erreur_appel_ia));
   return rapport;
 }
@@ -313,7 +328,7 @@ export function rendreTexte(r) {
     if (a.erreur) o.push(`  ERREUR : ${a.erreur}`);
     else o.push('  Réponse brute (JSON) :', ...couper(a.reponse_brute, 6000).split('\n').map((l) => `    ${l}`), a.tronquee ? '  (réponse COUPÉE par le plafond de sortie)' : '');
   });
-  o.push(`Appels : ${r.ia.nombre_appels}. Coût : ${r.ia.cout_eur === null ? (r.ia.nombre_appels ? 'inconnu' : '0 €') : `environ ${r.ia.cout_eur.toFixed(4).replace('.', ',')} €${r.ia.cout_complet ? '' : ' (au moins : un appel sans coût connu)'} (prix affiché en dollars, converti)`}`);
+  o.push(`Appels : ${r.ia.nombre_appels}. Coût : ${r.ia.cout_dollars === null ? (r.ia.nombre_appels ? 'inconnu' : '0 €') : `${texteEuros(r.ia.cout_dollars)}${r.ia.cout_complet ? '' : ' (au moins : un appel sans coût connu)'}`}`);
   if (r.erreur_appel_ia) o.push(r.erreur_appel_ia);
   titre('3. La lecture, après mise en forme');
   if (!r.lecture) o.push('Pas de lecture.');
@@ -354,8 +369,9 @@ export function rendreRecapitulatif(rapports) {
     const x = r.lecture?.scan?.extraction;
     lignes.push(`${col(r.fichier, 28)} ${col(x ? (x.fournisseur.nom ?? '(vide)') : (r.lecture ? 'lecture ratée' : 'non lue'), 22)} ${col(r.lecture?.lignes?.length ?? '–', 6)} ${col(x ? (x.iban ? 'oui' : 'non') : '–', 5)} ${col(r.failles.filter((f) => f.gravite === 'grave').length, 6)} ${col(r.failles.filter((f) => f.gravite === 'attention').length, 9)}`);
   }
-  const cout = rapports.reduce((t, r) => t + (r.ia.cout_eur ?? 0), 0);
-  lignes.push(`Appels à l'IA : ${rapports.reduce((t, r) => t + r.ia.nombre_appels, 0)}   Coût connu : environ ${cout.toFixed(4).replace('.', ',')} € (prix affiché en dollars, converti)`);
+
+  const dollars = rapports.reduce((t, r) => t + (r.ia.cout_dollars ?? 0), 0);
+  lignes.push(`Appels à l'IA : ${rapports.reduce((t, r) => t + r.ia.nombre_appels, 0)}   Coût connu : ${rapports.some((r) => r.ia.cout_dollars !== null) ? texteEuros(dollars) : 'inconnu'}`);
   return lignes.join('\n');
 }
 
@@ -366,8 +382,17 @@ const fichiersDe = (cible) => {
   return readdirSync(cible).filter((n) => /\.pdf$/i.test(n)).sort().map((n) => join(cible, n));
 };
 
+/** Remplace la clé (et chaque ligne de la clé, si elle en a plusieurs) par *** dans un texte : aucune sortie ne montre la clé, même citée dans un message d'erreur. */
+export function masquer(texte, cle) {
+  const secrets = [cle, ...String(cle ?? '').split(/\r?\n/)].map((x) => String(x ?? '').trim()).filter((x) => x.length >= 6);
+  return secrets.sort((a, b) => b.length - a.length).reduce((t, x) => t.split(x).join('***'), String(texte));
+}
+
 /** Le programme. `env`, `fetchImpl`, `sortie` sont injectables (tests). Rend le code de sortie. */
-export async function main(argv, { env = process.env, fetchImpl = globalThis.fetch, sortie = (t) => process.stdout.write(`${t}\n`), erreur = (t) => process.stderr.write(`${t}\n`) } = {}) {
+export async function main(argv, { env = process.env, fetchImpl = globalThis.fetch, sortie: sortieBrute = (t) => process.stdout.write(`${t}\n`), erreur: erreurBrute = (t) => process.stderr.write(`${t}\n`) } = {}) {
+  const cleSecrete = env.OPENROUTER_API_KEY;
+  const sortie = (t) => sortieBrute(masquer(t, cleSecrete));
+  const erreur = (t) => erreurBrute(masquer(t, cleSecrete));
   const a = lireArguments(argv);
   if (a.aide || (!a.cible && !a.erreur)) { sortie(AIDE); return a.aide ? 0 : 2; }
   if (a.erreur) { erreur(`${a.erreur}\n\n${AIDE}`); return 2; }
@@ -379,7 +404,7 @@ export async function main(argv, { env = process.env, fetchImpl = globalThis.fet
     if (a.rejoue) {
       try { client = clientRejoue(JSON.parse(readFileSync(resolve(a.rejoue), 'utf8'))); } catch (e) { erreur(`Fichier de réponses illisible (${a.rejoue}) : ${e.message}`); return 2; }
     } else {
-      const cle = env.OPENROUTER_API_KEY;
+      const cle = cleSecrete;
       if (!cle) {
         erreur(['Pas de clé pour l\'IA : la variable d\'environnement OPENROUTER_API_KEY est absente.', 'Que faire (au choix) :',
           '  - lancer sans appel payant : ajouter --sans-ia (tri du format, texte, observations) ;', '  - rejouer des réponses déjà enregistrées : --rejoue reponses.json ;',
@@ -403,5 +428,5 @@ export async function main(argv, { env = process.env, fetchImpl = globalThis.fet
 }
 
 if (process.argv[1] && import.meta.url === pathToFileURL(resolve(process.argv[1])).href) {
-  main(process.argv.slice(2)).then((c) => { process.exitCode = c; }, (e) => { process.stderr.write(`Le banc s'est arrêté : ${String(e?.message ?? e)}\n`); process.exitCode = 1; });
+  main(process.argv.slice(2)).then((c) => { process.exitCode = c; }, (e) => { process.stderr.write(`${masquer(`Le banc s'est arrêté : ${String(e?.message ?? e)}`, process.env.OPENROUTER_API_KEY)}\n`); process.exitCode = 1; });
 }
