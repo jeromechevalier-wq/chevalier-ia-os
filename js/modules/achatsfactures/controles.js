@@ -124,19 +124,13 @@ export function nomEssentiel(s) {
   while (fin > debut && FORMES_JURIDIQUES.has(mots[fin - 1])) fin--;
   return mots.slice(debut, fin).join('');
 }
-/** Mots qui ouvrent un ajout d'établissement derrière le nom de l'espace (« … Atelier Relais », « … Agence de Ville ») : seuls ceux-là permettent de reconnaître le nom. « Services » n'en est pas un. */
-const MOTS_ETABLISSEMENT = new Set(['atelier', 'ateliers', 'agence', 'depot', 'site', 'siege', 'etablissement', 'magasin', 'succursale', 'bureau', 'bureaux', 'chantier', 'entrepot']);
-/** Vrai si `nomLu` est le nom de l'espace suivi d'un ajout d'établissement (ou précédé d'une forme juridique) : mots entiers, accents et casse ignorés. Jamais « à peu près » : « Nom04 Services » n'est pas reconnu. */
-export function nomAvecEtablissement(nomLu, nomEspace) {
-  const cible = nomEssentiel(nomEspace);
-  if (!cible) return false;
-  const mots = normaliser(String(nomLu ?? '').replace(/\./g, '')).split(' ').filter(Boolean);
-  let debut = 0;
-  while (debut < mots.length && FORMES_JURIDIQUES.has(mots[debut])) debut++;
-  for (let fin = debut + 1; fin < mots.length; fin++) {
-    if (mots.slice(debut, fin).join('') === cible) return MOTS_ETABLISSEMENT.has(mots[fin]);
-  }
-  return false;
+/** Les formes juridiques écrites autour d'un nom (en tête et en fin), triées : « SCI Nom » → "sci". Sert à refuser le vert quand deux noms identiques n'ont pas la même forme (la SCI et la société d'exploitation sont deux entités). */
+function formesDe(nom) {
+  const mots = normaliser(String(nom ?? '').replace(/\./g, '')).split(' ').filter(Boolean);
+  let [debut, fin] = [0, mots.length];
+  while (debut < fin && FORMES_JURIDIQUES.has(mots[debut])) debut++;
+  while (fin > debut && FORMES_JURIDIQUES.has(mots[fin - 1])) fin--;
+  return [...mots.slice(0, debut), ...mots.slice(fin)].sort().join(' ');
 }
 /**
  * `identite` : { nom, noms: [...], siren, siret, adresseMots: [...] } de l'espace qui reçoit les factures, donnée par l'appelant (jamais écrite ici).
@@ -147,10 +141,16 @@ export function controleDestinataire(x, identite = null) {
   if (!x) return { ...base, etat: 'indisponible', phrase: 'Facture non analysée' };
   if (identite?.illisible) return { ...base, etat: 'indisponible', phrase: PHRASE_IDENTITE_ILLISIBLE };
   if (!identite || !identite.siren) return { ...base, etat: 'indisponible', phrase: PHRASE_IDENTITE_ABSENTE };
-  // Un nom seul reste orange (« nom concordant ») : seul un numéro SIREN ou SIRET identique, ou le nom ET l'adresse ensemble, donne le vert.
+  // Un nom reconnu reste orange (« nom concordant ») : seul un numéro SIREN ou SIRET identique, ou un nom identique avec l'adresse de la fiche (rue + code postal), donne le vert.
   const estNomConnu = (nom) => {
     const n = nomEssentiel(nom);
-    return n !== '' && (identite.noms ?? []).some((c) => nomEssentiel(c) === n || nomAvecEtablissement(nom, c));
+    return n !== '' && (identite.noms ?? []).some((c) => nomEssentiel(c) === n);
+  };
+  // Le vert « nom + adresse » : nom IDENTIQUE à un nom accepté de l'espace (aucun ajout deviné ; un établissement se déclare dans les noms acceptés), formes juridiques non contradictoires.
+  const nomIdentique = (nom) => {
+    const n = nomEssentiel(nom);
+    const f = formesDe(nom);
+    return n !== '' && (identite.noms ?? []).some((c) => nomEssentiel(c) === n && (f === '' || formesDe(c) === '' || f === formesDe(c)));
   };
   const d = x.destinataire ?? {}; // une extraction sans destinataire ne casse jamais la page
   const siren = d.siren?.replace(/\D/g, '') || (d.siret ? d.siret.replace(/\D/g, '').slice(0, 9) : '');
@@ -162,10 +162,11 @@ export function controleDestinataire(x, identite = null) {
   const adresse = d.adresse ? normaliser(d.adresse) : '';
   const entier = (m) => ` ${adresse} `.includes(` ${m} `); // adresse de la fiche : mots entiers (« 2 rue » n'est pas « 12 rue »)
   const adresseOk = !!adresse && ((identite.adresseMots ?? []).some((m) => adresse.includes(m)) || (identite.adresses ?? []).some((a) => entier(a.rue) && (!a.cp || entier(a.cp))));
-  // Nom ET adresse de l'espace concordent (14/12/2026) : deux indices indépendants, pas d'alerte (seul le nom ou seule l'adresse reste orange).
-  if (nomOk && adresseOk) return { ...base, etat: 'ok', phrase: 'Nom et adresse concordants' };
+  // Vert : nom identique à un nom accepté ET adresse de la fiche (rue en mots entiers ET code postal ; jamais la ville seule, jamais les mots d'adresse). Sinon, comme avant : orange.
+  const adresseFiche = !!adresse && (identite.adresses ?? []).some((a) => a.rue && a.cp && entier(a.rue) && entier(a.cp));
+  if (nomOk && adresseFiche && nomIdentique(d.nom)) return { ...base, etat: 'ok', phrase: 'Nom et adresse concordants' };
   if (nomOk || adresseOk) {
-    const quoi = nomOk && adresseOk ? 'nom et adresse concordants' : nomOk ? 'nom concordant' : d.nom ? `adresse concordante, nom lu différent (« ${d.nom} »)` : 'adresse concordante';
+    const quoi = nomOk && adresseOk ? 'nom et adresse concordants' : nomOk ? 'nom concordant' : 'adresse concordante';
     return { ...base, etat: 'alerte', phrase: `Sans SIREN ni SIRET : ${quoi}` };
   }
   if (!d.nom && !d.adresse) return { ...base, etat: 'indisponible', phrase: 'Destinataire non lu' };
@@ -346,6 +347,8 @@ function avecLecture(x, c) {
   const points = [];
   if (a.includes('documents_non_saisis')) points.push(`PDF à plusieurs documents : n° ${(x.documents_non_saisis ?? []).map((d) => d.numero).join(', ')} à saisir`);
   if (a.includes('lecture_par_code_incomplete') || a.includes('lecture_par_code_impossible')) points.push('lecture propre au fournisseur en échec : comparer avec le PDF');
+  if (a.includes('remise_a_verifier')) points.push('remise à vérifier : comparer avec le PDF');
+  if (a.includes('taux_tva_multiples')) points.push('plusieurs taux de TVA : taux des lignes non relevés');
   if (a.includes('pages_non_lues') || a.includes('pages_non_reconnues')) points.push('des pages du PDF ne sont pas lues');
   if (points.length) return { ...c, etat: c.etat === 'anomalie' ? 'anomalie' : 'alerte', phrase: `${c.phrase} ; ${points.join(' ; ')}` };
   return x?.regle_fournisseur && c.etat === 'ok' ? { ...c, phrase: `${c.phrase} (règle propre au fournisseur)` } : c;
