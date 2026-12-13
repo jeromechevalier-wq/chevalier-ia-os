@@ -93,17 +93,44 @@ export function controleSiret(x, _essai = false, nomFacture = null) {
   const doute = a.includes('fournisseur_nom_du_client') ? 'l’entreprise qui reçoit la facture' : a.includes('fournisseur_egal_destinataire') ? 'le destinataire' : null;
   return doute ? { ...c, etat: c.etat === 'anomalie' ? 'anomalie' : 'alerte', phrase: `${c.phrase} ; fournisseur à vérifier : même nom que ${doute}` } : c;
 }
+/** Ce que le contrôle ajoute quand le SIREN n'est pas écrit comme tel sur la facture (origine notée par la lecture : `origine_identifiant`, absente = SIRET écrit). */
+const PRECISION_ORIGINE = {
+  siren_pied: () => ' (lu dans les mentions légales)',
+  tva_deduit: (x) => ` (déduit du n° de TVA${x.fournisseur?.tva ? ` ${x.fournisseur.tva}` : ''})`,
+};
+export const BULLE_FOURNISSEUR_UE = 'Ce fournisseur est établi dans un autre pays de l’UE : il n’a ni SIREN ni SIRET. Son n° de TVA intracommunautaire, lu sur la facture, sert à le reconnaître (doublon, IBAN).';
+/** Avertissements de la lecture sur les numéros du fournisseur (clé de TVA qui ne colle pas, deux numéros qui se contredisent) : une phrase à ajouter, vide s'il n'y en a pas. */
+const AVERTISSEMENTS_IDENTIFIANTS = {
+  tva_cle_incorrecte: 'clé du n° de TVA incorrecte, SIREN non déduit',
+  tva_siren_invalide: 'SIREN du n° de TVA invalide',
+  tva_differente_du_siret: 'n° de TVA différent du SIRET',
+  identifiants_differents: 'SIREN du pied de page différent de celui du n° de TVA',
+};
+function phraseDouteIdentifiants(x) {
+  const a = Array.isArray(x?.avertissements) ? x.avertissements : [];
+  const phrases = Object.keys(AVERTISSEMENTS_IDENTIFIANTS).filter((k) => a.includes(k)).map((k) => AVERTISSEMENTS_IDENTIFIANTS[k]);
+  return phrases.length ? ` ; ${phrases.join(' ; ')} : à vérifier` : '';
+}
+/** N° de TVA d'un fournisseur d'un autre pays de l'UE, lu sur la facture (« tva_ue », mis à plat, majuscules) ; null s'il n'y en a pas ou s'il n'a pas la forme d'un n° (2 lettres de pays + caractères). Sert d'identifiant de repli quand il n'y a pas de SIREN. */
+export function tvaUeDe(x) {
+  const v = String(x?.fournisseur?.tva_ue ?? '').toUpperCase().replace(/[^0-9A-Z+*]/g, '');
+  return /^[A-Z]{2}[0-9A-Z+*]{4,14}$/.test(v) && !v.startsWith('FR') ? v : null;
+}
 function controleNumero(x) {
   const base = { id: 'siret', titre: 'SIRET du fournisseur' };
   if (!x) return { ...base, etat: 'indisponible', phrase: 'Facture non analysée' };
   if (!x.fournisseur) return { ...base, etat: 'indisponible', aConfirmer: true, phrase: 'Fournisseur non lu' };
   const siret = String(x.fournisseur.siret ?? '').replace(/\s/g, '');
+  const doute = phraseDouteIdentifiants(x);
   if (!siret) {
     // La loi exige le SIREN, pas le SIRET : un SIREN valide seul est une alerte (agence pas identifiée), aucun numéro lisible est une anomalie.
     const sirenBrut = String(x.fournisseur.siren ?? '').replace(/\D/g, '');
-    if (sirenDe(x)) return { ...base, etat: 'alerte', phrase: 'SIREN seul : agence à vérifier' };
+    if (sirenDe(x)) return { ...base, etat: 'alerte', phrase: `SIREN seul : agence à vérifier${PRECISION_ORIGINE[x.origine_identifiant]?.(x) ?? ''}${doute}` };
     if (sirenBrut) return { ...base, etat: 'anomalie', phrase: `SIREN ${sirenBrut} invalide` };
-    return { ...base, etat: 'anomalie', phrase: 'Ni SIREN ni SIRET sur la facture' };
+    // Fournisseur d'un autre pays de l'UE : il n'a pas de SIREN ; son n° de TVA intracommunautaire est son identifiant. Gris, ni vert ni rouge : le SIRET n'existe pas pour lui.
+    const ue = tvaUeDe(x);
+    if (ue) return { ...base, etat: 'indisponible', phrase: `Fournisseur de l’UE : n° de TVA ${ue}${doute}`, bulle: BULLE_FOURNISSEUR_UE };
+    return { ...base, etat: 'anomalie', phrase: `Ni SIREN ni SIRET sur la facture${doute}` };
   }
   if (!siretValide(siret)) return { ...base, etat: 'anomalie', phrase: `SIRET ${siret} invalide` };
   return { ...base, etat: 'ok', phrase: x.numero_saisi_a_la_main ? `SIRET saisi à la main : ${siret}` : `SIRET lu : ${siret}` };
@@ -223,11 +250,13 @@ export function numeroNormalise(n) {
 export function controleDoublon(f, autres) {
   const base = { id: 'doublon', titre: 'Doublon' };
   const siren = f.fournisseur_siren ?? sirenDe(f.extraction);
+  const ue = siren ? null : tvaUeDe(f.extraction);
   // Gris, mais jamais vert : si on ne peut pas chercher un doublon, accepter demande un motif.
-  if (!siren) return { ...base, etat: 'indisponible', aConfirmer: true, phrase: 'Non contrôlé : SIRET du fournisseur non lu ou invalide' };
+  if (!siren && !ue) return { ...base, etat: 'indisponible', aConfirmer: true, phrase: 'Non contrôlé : SIRET du fournisseur non lu ou invalide' };
   if (autres === null) return { ...base, etat: 'indisponible', aConfirmer: true, phrase: PHRASE_PRECEDENTES_ILLISIBLES };
   const numero = f.numero_normalise ?? numeroNormalise(f.numero ?? f.extraction?.numero);
-  const candidates = autres.filter((a) => a.id !== f.id && a.statut !== 'refusee');
+  // Sans SIREN, le fournisseur est reconnu par son n° de TVA de l'UE : l'appelant donne les factures de même n° ; une facture qui dit autre chose (`tva_ue` connu et différent) n'est jamais comparée.
+  const candidates = autres.filter((a) => a.id !== f.id && a.statut !== 'refusee' && (!ue || a.tva_ue === undefined || a.tva_ue === ue));
   if (numero) {
     const memes = candidates.filter((a) => (a.numero_normalise ?? numeroNormalise(a.numero)) === numero);
     const acceptee = memes.find((a) => a.statut === 'acceptee');
@@ -456,7 +485,7 @@ export const PHRASE_IBAN_INVALIDE = 'Clé de contrôle de l’IBAN incorrecte : 
 export const PHRASE_IBAN_PARTIEL = 'IBAN non lisible en entier (masqué sur le document)';
 export const BULLE_IBAN_PARTIEL = 'Le document imprime cet IBAN en partie masqué (ou la lecture n’en a pris qu’une partie) : il n’y a rien à comparer. L’IBAN lu est gardé tel quel ; l’alerte ne sonne que si un IBAN complet change.';
 export const PHRASE_IBAN_RIEN_A_COMPARER = 'Aucun IBAN sur ses factures acceptées : rien à comparer';
-/** `memeFournisseur` : les autres factures du même SIREN (null = lecture impossible). Sans lecture, sans SIRET, sans IBAN ou avec un IBAN masqué : gris, sans alerte. */
+/** `memeFournisseur` : les autres factures du même SIREN, ou, pour un fournisseur de l'UE sans SIREN, du même n° de TVA (null = lecture impossible). Sans lecture, sans SIRET, sans IBAN ou avec un IBAN masqué : gris, sans alerte. */
 export function controleIban(f, memeFournisseur = []) {
   const base = { id: 'iban', titre: 'IBAN' };
   const iban = ibanFacture(f);
@@ -465,9 +494,10 @@ export function controleIban(f, memeFournisseur = []) {
   if (!ibanValide(iban) && (ibanEtoile(f.extraction?.iban) || ibanPartiel(iban))) return { ...base, etat: 'indisponible', phrase: PHRASE_IBAN_PARTIEL, bulle: BULLE_IBAN_PARTIEL }; // gris « – ⓘ », compté « aucun point relevé »
   if (!ibanValide(iban)) return { ...base, etat: 'alerte', sansMotif: true, phrase: PHRASE_IBAN_INVALIDE }; // information seule : n'entre ni dans les alertes ni dans les points à vérifier
   const siren = f.fournisseur_siren ?? sirenDe(f.extraction);
-  if (!siren) return { ...base, etat: 'indisponible', phrase: PHRASE_SIRET_NON_LU };
+  const ue = siren ? null : tvaUeDe(f.extraction);
+  if (!siren && !ue) return { ...base, etat: 'indisponible', phrase: PHRASE_SIRET_NON_LU };
   if (memeFournisseur === null) return { ...base, etat: 'indisponible', phrase: PHRASE_PRECEDENTES_ILLISIBLES };
-  const connus = new Set(memeFournisseur.filter((a) => a.id !== f.id && a.statut === 'acceptee').map((a) => normaliserIban(a.iban_normalise)).filter((x) => !!x && !ibanMasque(x) && !ibanPartiel(x)));
+  const connus = new Set(memeFournisseur.filter((a) => a.id !== f.id && a.statut === 'acceptee' && (!ue || a.tva_ue === undefined || a.tva_ue === ue)).map((a) => normaliserIban(a.iban_normalise)).filter((x) => !!x && !ibanMasque(x) && !ibanPartiel(x)));
   if (connus.size === 0) return { ...base, etat: 'indisponible', phrase: PHRASE_IBAN_RIEN_A_COMPARER };
   if (connus.has(iban)) return { ...base, etat: 'ok', phrase: PHRASE_IBAN_IDENTIQUE };
   return { ...base, etat: 'alerte', sansMotif: true, phrase: PHRASE_IBAN_DIFFERENT };

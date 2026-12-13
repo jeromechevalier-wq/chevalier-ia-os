@@ -6,7 +6,7 @@ import { LIMITE_HISTORIQUE } from './pastilles.js';
 import { attendreNomsCourts } from '../achatscommun/noms-courts.js';
 import { TABLE_FACTURES, TABLE_CHANTIERS, TABLE_AGENCES, COLONNES_LIGNES_CONTENU, PAQUET_LIGNES } from './donnees.js';
 import { corpsCreationAgence } from './agences.js';
-import { cleNomFournisseur, candidatsContenu, sirenDe } from './controles.js';
+import { cleNomFournisseur, candidatsContenu, sirenDe, tvaUeDe } from './controles.js';
 import { marquerAttenteLecture } from './logique.js';
 import { corpsCreationChantier } from './logique-appli.js';
 import { lireEssais, lireFacturesTest } from '../achatscommun/essai.js';
@@ -58,6 +58,17 @@ export function creerDonneesExaminer({ client, actions }) {
   async function listerMemeFournisseur(siren, sauf) {
     const r = await valeur(client).lire(TABLE_FACTURES, { colonnes: COLONNES_LIEES, filtres: [['fournisseur_siren', 'eq', siren], ['id', 'neq', sauf]], tri: ['id'], tailleLot: LIMITE_HISTORIQUE, pagesMax: 1 });
     return r.tronque || r.lignes.length >= LIMITE_HISTORIQUE ? null : r.lignes;
+  }
+
+  /**
+   * Fournisseur de l'UE (sans SIREN) : les autres factures de même nom ET de même n° de TVA (`extraction.fournisseur.tva_ue`), pour « Doublon » et « IBAN ». Sans colonne dédiée en base (une migration
+   * est proposée, non installée), le nom sert à réduire la lecture, puis le n° de TVA tranche. Null si la liste est incomplète ; lève une erreur si la lecture échoue.
+   */
+  async function listerMemeTvaUe(tva, nom, sauf) {
+    if (!cleNomFournisseur(nom)) return [];
+    const r = await valeur(client).lire(TABLE_FACTURES, { colonnes: [...COLONNES_LIEES, 'extraction'], filtres: [['fournisseur', 'ilike', String(nom)], ['id', 'neq', sauf]], tri: ['id'], tailleLot: LIMITE_HISTORIQUE, pagesMax: 1 });
+    if (r.tronque || r.lignes.length >= LIMITE_HISTORIQUE) return null;
+    return r.lignes.filter((a) => !a.fournisseur_siren && cleNomFournisseur(a.fournisseur) === cleNomFournisseur(nom) && tvaUeDe(a.extraction) === tva).map(({ extraction: _e, ...a }) => ({ ...a, tva_ue: tva }));
   }
 
   /** « Même contenu » : les autres factures d'un fournisseur SANS SIREN, de même nom (majuscules et espaces mis à part) ; seulement celles qui n'ont pas non plus de SIREN. Null si la liste est incomplète ; lève une erreur si la lecture échoue. */
@@ -164,7 +175,7 @@ export function creerDonneesExaminer({ client, actions }) {
   // La note seule (053) : sa propre phrase quand la base ne l'a pas (celle de `geste` parle d'accepter le nouveau prix : fausse ici).
   const noterSuivi = (corps) => noterSuiviGeste(corps, valeur(actions));
 
-  return { lireFacture, listerMemeFournisseur, listerMemeNom, lireLignesContenu, listerChantiers, listerAgences, lireNomsCourts, listerLignes, lireReprise, listerEssais, lireTestFacture, lienPdf, decider, creerAgence, creerChantier, archiver, desarchiver, rouvrir, relier,
+  return { lireFacture, listerMemeFournisseur, listerMemeTvaUe, listerMemeNom, lireLignesContenu, listerChantiers, listerAgences, lireNomsCourts, listerLignes, lireReprise, listerEssais, lireTestFacture, lienPdf, decider, creerAgence, creerChantier, archiver, desarchiver, rouvrir, relier,
     changerChantier, estSupabase, lireCorrectionsFacture, gestesDeCorrection, lireDepassements, lireDiscussions, lireDiscussionsDeFacture, lireNegociations, lireLettres, mettreANegocier, accepterPrix, noterResultat, noterSuivi };
 }
 
@@ -178,10 +189,11 @@ export async function lireContenuFiche(dn, f, memeSiren, memeEnEchec) {
   try {
     const siren = f.fournisseur_siren ?? sirenDe(f.extraction);
     let voisines;
-    if (siren) voisines = memeEnEchec ? null : memeSiren;
+    // Fournisseur de l'UE : `memeSiren` porte alors les factures de même n° de TVA (listerMemeTvaUe), comme le SIREN pour un fournisseur français.
+    if (siren || tvaUeDe(f.extraction)) voisines = memeEnEchec ? null : memeSiren;
     else if (!cleNomFournisseur(f.fournisseur)) voisines = [];
     else voisines = (await dn.listerMemeNom?.(f.fournisseur, f.id).catch(() => undefined)) ?? null;
-    if (!Array.isArray(voisines)) return { voisines: null, lignesVoisines: null, raison: !memeEnEchec && siren && memeSiren === null ? 'trop' : 'illisible' };
+    if (!Array.isArray(voisines)) return { voisines: null, lignesVoisines: null, raison: !memeEnEchec && (siren || tvaUeDe(f.extraction)) && memeSiren === null ? 'trop' : 'illisible' };
     const avant = candidatsContenu(f, voisines);
     if (avant.length === 0) return { voisines, lignesVoisines: new Map() };
     const [lignes, tests] = await Promise.allSettled([dn.lireLignesContenu(avant.map((a) => a.id)), typeof dn.lireTestFacture === 'function' ? dn.lireTestFacture(null) : Promise.resolve(null)]);

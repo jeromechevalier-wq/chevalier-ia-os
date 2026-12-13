@@ -30,6 +30,10 @@ Sans appel payant : ajouter `--sans-ia` (tri, texte, observations seulement). Re
 
 Seulement la **lecture** (`lireFacture`) et les **contrôles** (`controlerFacture`). Il ne passe ni par le stockage, ni par la base, ni par le déclenchement de la routine, ni par l'écran, ni par les règles de rangement. Les contrôles sont faits sans autre facture du même fournisseur (doublon, IBAN connu : non jugés).
 
+## Identifiants du fournisseur trouvés par le code (13/12/2026)
+
+Quand l'IA ne rend pas de SIRET, `functions/src/base/lecture-factures/identifiants.js` cherche dans le texte du PDF, sans appel de plus. Ordre de confiance (jamais d'écrasement d'une valeur plus fiable) : SIRET écrit sur la facture, puis SIREN du pied de page (mentions légales : capital, RCS, NAF, APE), puis SIREN déduit d'un n° de TVA français (SIREN juste à la clé de Luhn **et** clé de TVA = (12 + 3 × (SIREN modulo 97)) modulo 97 ; clé fausse : rien n'est déduit, avertissement), puis, pour un fournisseur d'un autre pays de l'UE, son n° de TVA (`extraction.fournisseur.tva_ue`). L'origine est notée dans `extraction.origine_identifiant` (absente : SIRET écrit). Les lignes qui parlent d'un client, d'une livraison, d'un affacturage ou d'un transport sont écartées ; deux numéros qu'on ne sait pas départager donnent aucun numéro. Le SIREN du client est aussi déduit de son n° de TVA, pour le contrôle « Destinataire ». Pour un fournisseur de l'UE, « SIRET du fournisseur » est gris (jamais rouge) et « Doublon » et « IBAN » regroupent par n° de TVA. Tests : `tests/lecture-factures-identifiants.test.js`, `tests/achatsfactures-identifiant-ue.test.js`, `tests/mcp-achats-identifiant-ue.test.js`.
+
 ## Même code que le logiciel
 
 Le banc **importe** les vraies fonctions (`functions/src/base/lecture-factures/moteur.js`, `js/modules/achatsfactures/controles.js`), il ne les recopie pas. Le test `tests/lecture-factures-banc-essai.test.js` (suite rapide) rejoue le cas déclencheur avec un faux client IA et vérifie que le banc et `lecture-courrier.js` appellent la même fonction d'entrée : si quelqu'un casse le moteur ou change son point d'entrée, la coche « Tests » devient rouge.

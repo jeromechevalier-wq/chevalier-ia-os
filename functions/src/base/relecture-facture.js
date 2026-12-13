@@ -79,6 +79,8 @@ function memeFournisseur(scan, affiche) {
   const a = affiche.extraction?.fournisseur?.siren;
   const b = scan.extraction?.fournisseur?.siren;
   if (a && b) return a === b;
+  const ua = affiche.extraction?.fournisseur?.tva_ue; const ub = scan.extraction?.fournisseur?.tva_ue; // fournisseur de l'UE : son n° de TVA, comme le SIREN
+  if (ua && ub) return ua === ub;
   return nomNu(affiche.fournisseur) !== '' && nomNu(scan.fournisseur) === nomNu(affiche.fournisseur);
 }
 
