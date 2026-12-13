@@ -899,18 +899,17 @@ export function creerAssistantAchats({
       message: test ? 'Facture marquée « test » : elle ne compte plus dans aucun chiffre.' : 'Ce n\'est plus une facture de test : elle compte de nouveau dans les chiffres.' };
   }
   /**
-   * 090 (SIA) : « C'est un article » (ou frais, ou charge) : la nature d'un article de fournisseur, par la même porte que l'écran (action article_choisir_nature, voie de l'assistant).
+   * 090 (SIA) : « C'est un article » (ou frais, ou charge) : la nature d'un article de fournisseur, par la même porte que l'écran (porte suggestions_articles, étape choisir_nature, voie de l'assistant).
    * Rien n'est supprimé : toutes les lignes de l'article restent sur leurs factures ; la proposition de la règle ou de l'IA reste gardée à côté.
    */
-  async function choisirNatureArticle({ email, articleId, nature, voie = 'assistant', reserver = async () => {} }) {
+  async function choisirNatureArticle({ email, articleId, nature, voie = 'assistant', profil }) {
     const e = await controler(email, 'ecrire');
     if (!UUID.test(String(articleId))) throw new ErreurAchats(MESSAGE_INTROUVABLE, 'introuvable');
     try {
-      await achatsBase.executer({ voie: VOIES_ASSISTANT.includes(voie) ? voie : 'assistant', email: e, avantEcriture: reserver },
-        { action: 'article_choisir_nature', article_fournisseur_id: articleId, nature });
+      await suggestions.executer({ voie, email: e, profil }, { action: 'suggestions_articles', etape: 'choisir_nature', article_id: articleId, nature });
     } catch (err) {
-      if (err instanceof ErreurPorte) throw new ErreurAchats(err.message, CODES_GESTES[err.code] ?? err.code);
-      throw err; // plafond du jeton (ErreurLimite) : tel quel
+      if (err instanceof ErreurPorte) throw new ErreurAchats(err.message, err.code);
+      throw err;
     }
     return { ok: true, articleId, nature,
       message: nature === 'article' ? 'C\'est un article : il revient dans la liste des articles à rapprocher.' : `Classé « ${nature} » : il n\'est plus proposé au rapprochement, ses lignes restent sur leurs factures.` };

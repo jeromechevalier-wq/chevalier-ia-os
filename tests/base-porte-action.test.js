@@ -257,7 +257,7 @@ describe('A6 route /action de la porte (écran et n8n)', () => {
       'modifier_fournisseur', 'modifier_article_fournisseur', 'modifier_agence', 'ajouter_agence', 'creer_article_reference', 'renommer_reference',
       'accepter_facture', 'refuser_facture', 'rouvrir_facture', 'relier_chantier', 'changer_chantier', 'creer_agence', 'creer_chantier', 'modifier_chantier',
       'valider_rapprochement', 'refuser_suggestion', 'reprendre_suggestion', 'dissocier_rapprochement', 'defaire_groupe', 'annuler_refus_suggestion', 'oublier_refus_suggestion',
-      'marquer_test_facture', 'demarquer_test_facture', 'marquer_sans_equivalent', 'article_choisir_nature', 'decider_hausse', 'noter_resultat_decision',
+      'marquer_test_facture', 'demarquer_test_facture', 'marquer_sans_equivalent', 'decider_hausse', 'noter_resultat_decision',
       'mettre_a_negocier_ligne', 'noter_contact_decision', 'noter_suivi_decision',
       'contester_prix_ligne', 'noter_resultat_contestation', 'accepter_prix_ligne', 'regler_periode_achats', 'regler_lecture_factures_moteur',
       'corriger_champ', 'corriger_ligne', 'ajouter_ligne', 'revenir_valeur_lue', 'lignes_semblables',

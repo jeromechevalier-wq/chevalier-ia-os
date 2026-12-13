@@ -49,8 +49,6 @@ export const ACTIONS_PAR_LA_PORTE = Object.freeze({
   // PR A18 : fiches fournisseur et agence, articles de référence (même nom à l'écran et à la porte).
   modifier_fournisseur: 'modifier_fournisseur', modifier_article_fournisseur: 'modifier_article_fournisseur', modifier_agence: 'modifier_agence', ajouter_agence: 'ajouter_agence',
   creer_article_reference: 'creer_article_reference', renommer_reference: 'renommer_reference',
-  // 090 (SIA, 13/12/2026) : « C'est un article » (la nature d'un article de fournisseur ; n'existe que par la porte, voir ACTIONS_PORTE_SEULEMENT).
-  choisir_nature_article: 'article_choisir_nature',
   // PR A1 : les derniers gestes des Achats qui passaient par n8n (même corps qu'avant, sauf `rouvrir` qui s'appelle rouvrir_facture à la porte).
   rouvrir: 'rouvrir_facture', relier_chantier: 'relier_chantier', creer_agence: 'creer_agence', creer_chantier: 'creer_chantier', modifier_chantier: 'modifier_chantier',
   valider_rapprochement: 'valider_rapprochement', refuser_suggestion: 'refuser_suggestion', reprendre_suggestion: 'reprendre_suggestion',
@@ -98,7 +96,7 @@ const CHAMPS_POUR_LA_PORTE = Object.freeze({
   renommer_reference: ({ article_reference_id: id, ...reste }) => ({ ...reste, id }),
 });
 /** Actions qui n'existent QUE par la porte : jamais envoyées au webhook d'une base Supabase (son n8n ne les connaît pas). */
-export const ACTIONS_PORTE_SEULEMENT = Object.freeze(['choisir_nature_article', 'modifier_fournisseur', 'modifier_article_fournisseur', 'modifier_agence', 'ajouter_agence', 'changer_chantier', 'defaire_groupe', 'creer_fournisseur', 'chercher_entreprise',
+export const ACTIONS_PORTE_SEULEMENT = Object.freeze(['modifier_fournisseur', 'modifier_article_fournisseur', 'modifier_agence', 'ajouter_agence', 'changer_chantier', 'defaire_groupe', 'creer_fournisseur', 'chercher_entreprise',
   'marquer_test_facture', 'demarquer_test_facture', 'marquer_sans_equivalent', 'oublier_refus_suggestion', 'decider_hausse', 'regler_periode_achats', 'regler_lecture_factures_moteur', 'noter_resultat_decision',
   'contester_prix_ligne', 'noter_resultat_contestation', 'accepter_prix_ligne', 'mettre_a_negocier_ligne', 'noter_contact_decision', 'noter_suivi_decision',
   'corriger_champ', 'corriger_ligne', 'ajouter_ligne', 'revenir_valeur_lue', 'lignes_semblables',
@@ -221,6 +219,11 @@ export function creerActions({ lireConnexion, demanderTicket, fetchImpl, modeEmu
    */
   const suggestionsParLaPorteDisponible = () => typeof action === 'function' && !estConnexionSupabase(lireConnexion());
   const suggestionsParLaPorte = (etape, passeId) => parLaPorte('suggestions_articles', { etape, ...(passeId ? { passe_id: passeId } : {}) });
+  /** 090 : « C'est un article » (frais, charge) : une étape de la même porte (la porte refuse n8n et garde la personne). Base Supabase : non disponible. */
+  const choisirNature = (articleId, nature = 'article') => {
+    if (!suggestionsParLaPorteDisponible()) throw new ErreurAction(MESSAGE_PAS_CETTE_BASE, 'non_disponible');
+    return parLaPorte('suggestions_articles', { etape: 'choisir_nature', article_id: articleId, nature });
+  };
   const ajouterFacture = (corps) => appelerWebhook('ajoutFacture', corps);
   /**
    * « + Facture » par la porte (07/12/2026) : `{ nom, contenu (base64) }`. Rend la réponse de la porte, ou null quand elle ne connaît pas ce geste
@@ -240,6 +243,6 @@ export function creerActions({ lireConnexion, demanderTicket, fetchImpl, modeEmu
     try { return await parLaPorte('achats_lancer_lecture_courrier', { etat: true }); } catch { return null; }
   }
 
-  return { appelerWebhook, appelerActionMetier, validerFacture, demanderSuggestions, suggestionsParLaPorte, suggestionsParLaPorteDisponible, ajouterFacture, deposerFacture, etatLecture };
+  return { appelerWebhook, appelerActionMetier, validerFacture, demanderSuggestions, suggestionsParLaPorte, suggestionsParLaPorteDisponible, choisirNature, ajouterFacture, deposerFacture, etatLecture };
 }
 

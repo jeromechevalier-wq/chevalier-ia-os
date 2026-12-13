@@ -518,7 +518,7 @@ export const lancer_suggestions_articles_achat = {
   nom: 'lancer_suggestions_articles_achat',
   profils: [...PROFILS_ECRITURE_ACHATS],
   stricte: true,
-  description: 'Demande des SUGGESTIONS À L\'IA sur les articles des fournisseurs (regroupements proposés, jamais validés : une personne les accepte ou les refuse à l\'écran des Articles). Sans passeId : lance une NOUVELLE passe (10 par jour au plus, plafond d\'argent par passe) et joue sa première vague. Avec passeId : joue la vague suivante de cette passe. UNE vague par appel (5 groupes de 30 articles au plus) : relance avec le passeId tant que l\'état est en_cours. Demande l\'accord de la personne avant de lancer : l\'IA est payante.',
+  description: 'Demande des SUGGESTIONS À L\'IA sur les articles des fournisseurs (regroupements proposés, jamais validés : une personne les accepte ou les refuse à l\'écran des Articles). Sans passeId : lance une NOUVELLE passe (10 par jour au plus, plafond d\'argent par passe) et joue sa première vague. Avec passeId : joue la vague suivante de cette passe. UNE vague par appel (5 lots de 30 articles au plus) : relance avec le passeId tant que l\'état est en_cours. Demande l\'accord de la personne avant de lancer : l\'IA est payante.',
   schema: { passeId: uuid.optional().describe('Absent : nouvelle passe. Présent : la vague suivante de cette passe (lire_suggestions_articles_achat).') },
   executer: (contexte) => service(contexte).suggestionsArticles({ email: contexte.email, voie: voieDeLAssistant(contexte.acteur), profil: contexte.profil, etape: contexte.args?.passeId ? 'continuer' : 'lancer', passeId: contexte.args?.passeId }),
 };
@@ -532,7 +532,7 @@ export const choisir_nature_article_achat = {
   stricte: true,
   description: 'Dit ce qu\'est un article de fournisseur : « article » (un produit qu\'on rachète : il revient dans la liste des articles à rapprocher), « frais » ou « charge » (une ligne de transport, de taxe, d\'honoraires, d\'abonnement : elle n\'est plus proposée au rapprochement mais reste sur sa facture et dans ses totaux). Rien n\'est supprimé, tout est réversible. Les lignes déjà classées « frais » ou « charge » sont marquées dans lire_facture_achat (nature, natureRaison, articleFournisseurId : c\'est l\'identifiant à donner ici pour revenir en arrière). Dans le doute, c\'est un article.',
   schema: { articleId: uuid.describe('Identifiant de l\'article du fournisseur (articleFournisseurId d\'une ligne classée frais ou charge dans lire_facture_achat).'), nature: z.enum(['article', 'frais', 'charge']).describe('article, frais ou charge.') },
-  executer: (contexte) => service(contexte).choisirNatureArticle({ email: contexte.email, voie: voieDeLAssistant(contexte.acteur), articleId: contexte.args?.articleId, nature: contexte.args?.nature }),
+  executer: (contexte) => service(contexte).choisirNatureArticle({ email: contexte.email, voie: voieDeLAssistant(contexte.acteur), profil: contexte.profil, articleId: contexte.args?.articleId, nature: contexte.args?.nature }),
 };
 
 export const OUTILS_ACHATS = [rechercher_achats, // H5 : la recherche commune à l'écran et à l'assistant

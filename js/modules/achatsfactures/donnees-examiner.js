@@ -145,7 +145,7 @@ export function creerDonneesExaminer({ client, actions }) {
     }
   }
   /** 090 : « C'est un article » (par la porte, comme tout geste). */
-  const choisirNatureArticle = (articleId) => valeur(actions).appelerActionMetier('choisir_nature_article', { article_fournisseur_id: articleId, nature: 'article' });
+  const choisirNatureArticle = (articleId) => valeur(actions).choisirNature(articleId, 'article');
 
   /** M16 : lignes détaillées, historique, doublons et suivis en cours d'une facture (voir corrections-donnees.js). Ne lève jamais. */
   const lireCorrectionsFacture = (f) => lireCorrections(valeur(client), f.id, f.etatCorrection ?? { disponible: 'absente', fiche: null });

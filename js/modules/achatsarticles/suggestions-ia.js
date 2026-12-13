@@ -45,12 +45,15 @@ const pluriel = (k, un, plusieurs) => (k > 1 ? plusieurs : un);
 const euros = (v) => `${(Math.round(Number(v) * 100) / 100).toLocaleString('fr-FR', { minimumFractionDigits: 2, maximumFractionDigits: 2 })} €`;
 const heure = (iso) => { const d = new Date(iso ?? NaN); return Number.isNaN(d.getTime()) ? null : d.toLocaleTimeString('fr-FR', { hour: '2-digit', minute: '2-digit', timeZone: 'Europe/Paris' }); };
 
-/** Articles regardés / articles à regarder (jamais plus que le total) et ce qu'il en reste : nombres EXACTS lus par la porte. */
+/**
+ * Articles regardés / à regarder, depuis le seul nombre exact de la porte, `articles_non_regardes` (jamais estimé). Passe finie normalement : ceux que l'IA n'a pas pu regarder sont « sans réponse » ;
+ * passe en cours, arrêtée ou au plafond : ils sont « à regarder » (il en reste).
+ */
 export function avancement(p) {
   const total = n(p?.articles_total);
-  const regardes = Math.min(total, n(p?.articles_regardes));
-  const nonRepondus = Math.min(Math.max(0, total - regardes), n(p?.articles_non_repondus));
-  return { total, regardes, nonRepondus, reste: Math.max(0, total - regardes - nonRepondus) };
+  const nonRegardes = Math.min(total, n(p?.articles_non_regardes));
+  const fini = p?.etat === 'terminee' || p?.etat === 'erreur';
+  return { total, regardes: total - nonRegardes, nonRepondus: fini ? nonRegardes : 0, reste: fini ? 0 : nonRegardes };
 }
 
 /** Le bandeau d'attente : « Étape k sur m » ; « environ » tant que la passe n'est pas finie (le nombre de lots est un estimé). */
@@ -101,7 +104,7 @@ export function resultatPasse(p) {
   if (p.etat === 'arretee') lignes.push(`Tu as arrêté la demande : ${a.reste + a.nonRepondus} article${pluriel(a.reste + a.nonRepondus, ' n’a pas été regardé', 's n’ont pas été regardés')}.`);
   if (a.nonRepondus > 0) lignes.push(`L’IA n’a pas répondu pour ${a.nonRepondus} article${pluriel(a.nonRepondus, '', 's')} : relance une demande, ${pluriel(a.nonRepondus, 'il sera regardé', 'ils seront regardés')} en premier.`);
   if (p.limite_atteinte) lignes.push(TEXTE_LIMITE_5000);
-  const h = n(p.hors_articles);
+  const h = n(p.hors_articles) + n(p.lignes_triees_par_le_code);
   if (h > 0) lignes.push(`${h} ligne${pluriel(h, '', 's')} de frais ou de charges ${pluriel(h, 'a été laissée', 'ont été laissées')} de côté : elles restent sur leur facture et ne se rapprochent pas.`);
   const inconnu = n(p.lots_cout_inconnu) > 0;
   const cout = { euros: inconnu && !(Number(p.cout_eur) > 0) ? null : Number(p.cout_eur) || 0, inconnu };

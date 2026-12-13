@@ -7,7 +7,7 @@ import { lireDonnees } from '../js/modules/achatsarticles/donnees.js';
 import { jouerPasse, resultatPasse, avancement, phraseAttente, phraseDejaEnCours, phraseCout, phraseErreurPasse, passeTenue, passeAbandonnee, TEXTE_RIEN_A_RAPPROCHER, TEXTE_UN_SEUL, TEXTE_LIMITE_5000 } from '../js/modules/achatsarticles/suggestions-ia.js';
 import { phraseNature } from '../js/modules/achatscommun/nature-ligne.js';
 
-const passe = (plus = {}) => ({ id: 'p1', etat: 'en_cours', bail_tenu: true, vague_en_cours: false, plafond_eur: 2, articles_total: 100, articles_regardes: 0, articles_non_repondus: 0, lots_total: 4, lots_faits: 0, groupes: 0, articles_proposes: 0, hors_articles: 0, confiance_basse: 0, cout_eur: 0, lots_cout_inconnu: 0, ...plus });
+const passe = ({ articles_regardes = 0, ...plus } = {}) => ({ id: 'p1', etat: 'en_cours', bail_tenu: true, vague_en_cours: false, plafond_eur: 2, articles_total: plus.articles_total ?? 100, articles_non_regardes: (plus.articles_total ?? 100) - articles_regardes, lots_total: 4, lots_faits: 0, groupes: 0, articles_proposes: 0, hors_articles: 0, confiance_basse: 0, cout_eur: 0, lots_cout_inconnu: 0, ...plus });
 const sansPause = () => Promise.resolve();
 const erreur = (code) => Object.assign(new Error(code), { code });
 
@@ -15,7 +15,7 @@ describe('T1 la boucle des vagues', () => {
   test('T1 lancer puis continuer jusqu\'à la fin : une vague par appel, l\'avancement est rendu à chaque retour', async () => {
     const vues = [];
     const api = { lancer: async () => ({ passe: passe({ articles_regardes: 30 }) }), continuer: async () => ({ passe: passe({ etat: 'terminee', articles_regardes: 100, lots_faits: 4 }) }), etat: async () => ({ passe: passe() }), arreter: async () => ({}) };
-    const r = await jouerPasse({ api, surProgres: (p) => vues.push(p.articles_regardes), pause: sansPause });
+    const r = await jouerPasse({ api, surProgres: (p) => vues.push(100 - p.articles_non_regardes), pause: sansPause });
     assert.equal(r.issue, 'finie');
     assert.deepEqual(vues, [30, 100]);
   });
@@ -74,8 +74,9 @@ describe('T2 les coupures', () => {
 
 describe('T3 les textes', () => {
   test('T3 avancement : jamais plus que le total, nombres exacts', () => {
-    assert.deepEqual(avancement(passe({ articles_regardes: 250 })), { total: 100, regardes: 100, nonRepondus: 0, reste: 0 });
-    assert.deepEqual(avancement(passe({ articles_regardes: 60, articles_non_repondus: 10 })), { total: 100, regardes: 60, nonRepondus: 10, reste: 30 });
+    assert.deepEqual(avancement({ ...passe(), articles_non_regardes: -5 }), { total: 100, regardes: 100, nonRepondus: 0, reste: 0 });
+    assert.deepEqual(avancement(passe({ articles_regardes: 60 })), { total: 100, regardes: 60, nonRepondus: 0, reste: 40 });
+    assert.deepEqual(avancement(passe({ etat: 'terminee', articles_regardes: 90 })), { total: 100, regardes: 90, nonRepondus: 10, reste: 0 });
   });
   test('T3 attente : étape k sur environ m, articles regardés sur le total, rien n\'est validé sans toi', () => {
     assert.match(phraseAttente(passe({ articles_regardes: 60, lots_faits: 1 })), /Étape 2 sur environ 4 : 60 articles regardés sur 100\. Rien n’est validé sans toi\./);
@@ -99,7 +100,7 @@ describe('T3 les textes', () => {
     assert.ok(plaf.lignes.some((l) => /plafond de coût \(2,00 €\)\. Il reste 60 articles/.test(l)));
     assert.ok(plaf.lignes.some((l) => /3 lignes de frais ou de charges ont été laissées de côté/.test(l)));
     assert.ok(resultatPasse(passe({ etat: 'arretee', articles_regardes: 30 })).lignes.some((l) => /Tu as arrêté la demande : 70 articles n’ont pas été regardés/.test(l)));
-    assert.ok(resultatPasse(passe({ etat: 'terminee', articles_regardes: 90, articles_non_repondus: 10 })).lignes.some((l) => /n’a pas répondu pour 10 articles/.test(l)));
+    assert.ok(resultatPasse(passe({ etat: 'terminee', articles_regardes: 90 })).lignes.some((l) => /n’a pas répondu pour 10 articles/.test(l)));
     assert.ok(resultatPasse({ ...passe({ etat: 'terminee', articles_regardes: 100 }), limite_atteinte: true }).lignes.includes(TEXTE_LIMITE_5000));
   });
   test('T3 aucun groupe, un seul article, rien à rapprocher', () => {

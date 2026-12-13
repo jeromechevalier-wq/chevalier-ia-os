@@ -47,7 +47,6 @@ export const MESSAGE_REFUS_BASE = 'La base a refusé la demande.';
 /** 052 : la base de cette maison n'a pas encore la mise à jour « À négocier ». */
 export const MESSAGE_A_NEGOCIER_PAS_INSTALLE = 'Ce geste n’est pas encore installé dans la base de cette maison (la mise à jour « À négocier » n’est pas encore faite).';
 /** 053 : la base de cette maison n'a pas encore la note de suivi (la note seule, sans résultat). */
-export const MESSAGE_NATURE_PAS_INSTALLEE = 'Le classement des lignes (article, frais, charge) n’est pas encore installé dans la base de cette entreprise.';
 export const MESSAGE_SUIVI_PAS_INSTALLE = 'La note seule n’est pas encore installée dans la base de cette maison.';
 /** 078 : la base de cette maison n'a pas encore les contacts des fournisseurs. */
 export const MESSAGE_CONTACTS_PAS_INSTALLES = 'Les contacts des fournisseurs ne sont pas encore installés dans la base de cette maison.';
@@ -345,11 +344,6 @@ const DEFINITIONS = Object.freeze({
   }),
   // 090 (SIA, 13/12/2026) : « C'est un article » (la nature d'un article de fournisseur : article, frais ou charge). Une personne seulement (écran ou assistant), jamais n8n. L'écran n'envoie que
   // `article` (il remet l'article dans la liste) ; l'assistant peut aussi poser `frais` ou `charge`. Rien n'est supprimé : la proposition de la règle ou de l'IA reste gardée à côté.
-  article_choisir_nature: Object.freeze({
-    fonction: 'choisir_nature_article', personne: true, pasInstalle: MESSAGE_NATURE_PAS_INSTALLEE,
-    cles: Object.freeze({ article_fournisseur_id: 'uuid', nature: 'nature_article' }),
-    args: (d) => ({ p_article: d.article_fournisseur_id, p_nature: d.nature }),
-  }),
   // 043 (idée 13) : décider d'une hausse de prix. La demande dit ce que la personne a VU (date et prix du dernier achat) : la base refuse si ce n'est plus
   // le prix d'aujourd'hui (prix_change) ; le prix, la date, la référence et le coefficient écrits sont lus dans la base. Une personne seulement.
   decider_hausse: Object.freeze({
@@ -477,7 +471,6 @@ export const PERIODES_ACHATS = Object.freeze([12, 24]);
 // la base garde la valeur (aucune migration), une ancienne décision de ce type se lit toujours.
 export const DECISIONS_HAUSSE = Object.freeze(['acceptee', 'a_negocier']);
 /** 090 (SIA, 13/12/2026) : la nature qu'une personne donne à un article de fournisseur : un vrai article, ou un frais, ou une charge (la base la garde à côté de la proposition de la règle ou de l'IA). */
-export const NATURES_ARTICLE = Object.freeze(['article', 'frais', 'charge']);
 /** 048 : les résultats possibles d'une négociation (liste fermée de la base, liste_resultats_decision()). */
 export const RESULTATS_NEGOCIATION = Object.freeze(['obtenu', 'refuse']);
 /** 051 : les résultats possibles d'une contestation (liste fermée de la base, liste_resultats_contestation()). */
@@ -528,7 +521,6 @@ const valeurPermise = (sorte, v) => {
   if (sorte === 'date') return dateExiste(v);
   if (sorte === 'prix') return typeof v === 'number' && Number.isFinite(v) && v > 0 && v <= 1_000_000_000;
   if (sorte === 'decision_hausse') return typeof v === 'string' && DECISIONS_HAUSSE.includes(v);
-  if (sorte === 'nature_article') return typeof v === 'string' && NATURES_ARTICLE.includes(v); // 090
   // 048 : un prix facultatif, le résultat d'une négociation (liste fermée), une note facultative (texte, NOTE_MAX caractères au plus, sans caractère nul : PostgreSQL ne le range pas, refus propre en 400 ici).
   if (sorte === 'prix?') return v === undefined || v === null || valeurPermise('prix', v);
   if (sorte === 'resultat_negociation') return typeof v === 'string' && RESULTATS_NEGOCIATION.includes(v);
@@ -568,7 +560,7 @@ export const ACTIONS_ACHATSBASE_A_BLANC = Object.freeze([
   'modifier_fournisseur', 'modifier_article_fournisseur', 'modifier_agence', 'ajouter_agence', 'creer_article_reference', 'renommer_reference',
   'accepter_facture', 'refuser_facture', 'rouvrir_facture', 'relier_chantier', 'changer_chantier', 'creer_agence',
   'creer_chantier', 'modifier_chantier', 'valider_rapprochement', 'refuser_suggestion', 'reprendre_suggestion', 'dissocier_rapprochement',
-  'defaire_groupe', 'annuler_refus_suggestion', 'oublier_refus_suggestion', 'marquer_test_facture', 'demarquer_test_facture', 'marquer_sans_equivalent', 'article_choisir_nature',
+  'defaire_groupe', 'annuler_refus_suggestion', 'oublier_refus_suggestion', 'marquer_test_facture', 'demarquer_test_facture', 'marquer_sans_equivalent',
   'decider_hausse', 'noter_resultat_decision', 'mettre_a_negocier_ligne', 'noter_contact_decision', 'noter_suivi_decision', 'contester_prix_ligne',
   'noter_resultat_contestation', 'accepter_prix_ligne', 'regler_periode_achats', 'regler_lecture_factures_moteur',
   'corriger_champ', 'corriger_ligne', 'ajouter_ligne', 'revenir_valeur_lue', 'lignes_semblables',
@@ -614,11 +606,6 @@ export const MESSAGES_CONTACTS = Object.freeze({
 });
 /** Refus propres à une action (même code, autre phrase) : un fournisseur sans SIREN ne veut pas dire la même chose pour un IBAN et pour une agence. */
 const DETAILS_PAR_ACTION = Object.freeze({
-  // 090 (SIA) : « C'est un article ». L'article n'existe plus (ou pas dans cet espace) ; une nature hors de la liste ne vient jamais de l'écran.
-  article_choisir_nature: Object.freeze({
-    article_introuvable: [404, 'Cet article n’existe pas (ou plus) : recharge la page.'],
-    nature_invalide: [400, 'Nature inconnue : article, frais ou charge.'],
-  }),
   ajouter_agence: Object.freeze({ fournisseur_sans_siren: [409, MESSAGE_SANS_SIREN_AGENCE] }),
   modifier_agence: Object.freeze({ fournisseur_sans_siren: [409, MESSAGE_SANS_SIREN_AGENCE] }),
   // A1 : codes déjà dans la carte commune avec une autre phrase ; ici la phrase que n8n rendait pour ce geste.

@@ -59,4 +59,7 @@ export async function suggestionsParLaPorte() {
   };
 }
 /** 090 (SIA) : « C'est un article » : l'article de cette ligne revient dans la liste (rien n'est supprimé, tout est réversible). Base Supabase : refus « non_disponible ». */
-export const choisirNatureArticle = (articleFournisseurId, nature = 'article') => appeler('choisir_nature_article', { article_fournisseur_id: articleFournisseurId, nature });
+export async function choisirNatureArticle(articleFournisseurId, nature = 'article') {
+  await connexionPrete();
+  return actionsBase().choisirNature(articleFournisseurId, nature);
+}

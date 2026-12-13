@@ -53,7 +53,6 @@ function fausseBase({ installe = true, articles = articlesDe(6), passe = null, l
       }
       if (sql.includes('order by (p.etat = ')) return { rows: e.passe ? [{ id: e.passe.id }] : [] };
       if (sql.includes('from public.suggestions_ia_passes p where (p.cree_le')) return { rows: [{ n: passesDuJour }] };
-      if (sql.startsWith('update public.suggestions_ia_passes set hors_articles = hors_articles + $2')) { e.passe = { ...e.passe, hors_articles: (e.passe?.hors_articles ?? 0) + v[1] }; e.horsParCode = v[1]; return { rows: [] }; }
       if (sql.startsWith("update public.suggestions_ia_passes set etat = 'abandonnee'")) { e.passe = { ...e.passe, etat: 'abandonnee' }; return { rows: [] }; }
       if (sql.startsWith('update public.suggestions_ia_passes set etat = $2')) { e.passe = { ...e.passe, etat: v[1], vague_en_cours: false }; e.finis.push(v[1]); return { rows: [] }; }
       if (sql.includes('from public.articles_a_trier_nature')) return { rows: trier };
@@ -199,7 +198,6 @@ describe('S1 lancer une passe : la première vague (un lot)', () => {
     const p = service({ base: fausseBase({ trier }) });
     await p.s.executer(ECRAN, demande('lancer'));
     assert.deepEqual(p.base.e.propositions.map((v) => [v[0], v[1]]), [[ID(50), 'frais']]);
-    assert.equal(p.base.e.horsParCode, 1, 'PR B : la ligne laissée de côté par le code compte dans hors_articles de la passe');
     assert.ok(p.base.sqls().findIndex((q) => q.includes('proposer_nature_article')) < p.base.sqls().findIndex((q) => q.startsWith('insert into public.suggestions_ia_passes')));
   });
   test('S28 une ligne « hors article » de l\'IA écrit une PROPOSITION de nature (origine ia), jamais un groupe', async () => {
@@ -567,5 +565,91 @@ describe('S20 les outils de l\'assistant', () => {
     const source = readFileSync(new URL('../functions/src/mcp/outils/achats.js', import.meta.url), 'utf8');
     assert.match(source, /etape: contexte\.args\?\.passeId \? 'continuer' : 'lancer'/);
     assert.match(source, /voie: voieDeLAssistant\(contexte\.acteur\), profil: contexte\.profil, etape: 'etat'/);
+  });
+});
+
+describe('I1 à I7 corrections de la relecture Fable de la PR 1132 (14/12/2026)', () => {
+  const passeEnCours = (plus = {}) => ({ id: PASSE, etat: 'en_cours', bail_tenu: true, vague_en_cours: false, plafond_eur: 2, modele: 'm', articles_total: 600, lots_total: 20, groupes: 0, articles_proposes: 0, ecartes: 0, hors_articles: 0, confiance_basse: 0, cree_le: new Date(), ...plus });
+  const beaucoup = Array.from({ length: 600 }, (_, i) => ({ ...articlesDe(1)[0], article_fournisseur_id: ID(i + 1), designation: `Article ${i} zz${i}`, depense_ht: 1000 - i }));
+  const lotFait = (cout) => ({ id: 'l0', rang: 1, essai: 1, etat: 'fait', cout_engage_eur: cout, cout_eur: cout, articles: [] });
+  test('I1 un premier lot à 0,009 € ne désarme pas le plafond : la réservation ne descend jamais sous 0,05 € (au plus 10 lots, plafond 0,30 €)', async () => {
+    const base = fausseBase({ passe: passeEnCours({ plafond_eur: 0.3 }), articles: beaucoup, lots: [lotFait(0.009)] });
+    const r = await service({ base, ia: fauxClient(() => ({ ...reponseGroupe(), texte: '' })) }).s.executer(ECRAN, demande('continuer', { passe_id: PASSE }));
+    assert.ok(r.vague.lots <= 5, `(0,30 − 0,009) / 0,05 = 5 lots au plus, vu ${r.vague.lots}`);
+    assert.ok(base.e.lots.slice(1).every((l) => l.cout_engage_eur === 0.05));
+  });
+  test('I1 un coût de 0 rendu par le service ne désarme pas le plafond non plus', async () => {
+    const base = fausseBase({ passe: passeEnCours({ plafond_eur: 0.2 }), articles: beaucoup, lots: [lotFait(0)] });
+    const r = await service({ base, ia: fauxClient(() => ({ ...reponseGroupe(), texte: '' })) }).s.executer(ECRAN, demande('continuer', { passe_id: PASSE }));
+    assert.equal(r.vague.lots, 4, '0,20 / 0,05 = 4 lots, pas 10');
+  });
+  test('I2 « arrêter » pendant une vague : 409 passe_en_cours, la passe reste en cours (la réponse payée ne sera pas jetée)', async () => {
+    const base = fausseBase({ passe: passeEnCours({ vague_en_cours: true }) });
+    await assert.rejects(service({ base }).s.executer(ECRAN, demande('arreter', { passe_id: PASSE })), refuse(409, 'passe_en_cours'));
+    assert.equal(base.e.passe.etat, 'en_cours');
+    assert.deepEqual(base.e.finis, []);
+  });
+  test('I5 etat rend qui a lancé, les articles non regardés, l\'argent engagé et le nombre de lignes triées par le code ; une vague où tout échoue le dit', async () => {
+    const base = fausseBase({ passe: passeEnCours({ lancee_par: ALICE, lignes_triees: 7, articles_non_regardes: 60, engage_eur: 0.15 }) });
+    const r = await service({ base }).s.executer(ECRAN, demande('etat'));
+    assert.equal(r.passe.lancee_par, ALICE);
+    assert.equal(r.passe.articles_non_regardes, 60);
+    assert.equal(r.passe.engage_eur, 0.15);
+    assert.equal(r.passe.lignes_triees_par_le_code, 7);
+    const b2 = fausseBase({ articles: articlesDe(6) });
+    const p = service({ base: b2, ia: fauxClient(() => { throw Object.assign(new Error('429'), { statut: 429 }); }) });
+    const l = await p.s.executer(ECRAN, demande('lancer'));
+    assert.equal(l.vague.tout_echoue, true);
+    assert.ok(l.vague.attente_conseillee_s > 0);
+    assert.equal(l.vague.lots_a_refaire, 1);
+  });
+  test('I6 la clé est illisible : 409 cle_illisible (pas 500), AUCUN lot réservé ; « continuer » contrôle aussi la clé avant de réserver', async () => {
+    const base = fausseBase({ passe: passeEnCours(), articles: beaucoup });
+    const s = creerServiceSuggestions({ lireConfiguration: async () => CONFIG, ouvrirConnexion: base.ouvrir, creerClient: () => { throw new Error('jamais'); }, lireSecret: async () => { throw new Error('droit refusé'); }, delaiRepriseBaseMs: 0 });
+    await assert.rejects(s.executer(ECRAN, demande('lancer')), refuse(409, 'cle_illisible'));
+    await assert.rejects(s.executer(ECRAN, demande('continuer', { passe_id: PASSE })), refuse(409, 'cle_illisible'));
+    assert.equal(base.e.lots.length, 0);
+    assert.equal(base.e.nouvellePasse, null);
+    assert.match(MESSAGES.cle_illisible, /pas encore réglé/);
+  });
+  test('détail 2 : après un retour arrière (droit refusé, 42501) : « non installé » (409), pas 500', async () => {
+    const base = fausseBase({ erreurSur: 'to_regclass', erreur: Object.assign(new Error('permission denied'), { code: '42501' }) });
+    await assert.rejects(service({ base }).s.executer(ECRAN, demande('lancer')), refuse(409, 'non_installe'));
+  });
+  test('détail 1 : la limite de 5 000 est vraie : on demande 5 001 articles au lancement', async () => {
+    const base = fausseBase();
+    await service({ base }).s.executer(ECRAN, demande('lancer'));
+    const appel = base.e.journal.find((j) => j.sql.includes('from public.articles_a_suggerer($1::int') && Array.isArray(j.v));
+    assert.equal(appel.v[0], 5001);
+  });
+  test('détail 6 : « lancer » rend le nombre de lignes triées par le code', async () => {
+    const trier = [{ article_fournisseur_id: ID(50), designation: 'Frais de port', vend: null, nb_lignes: 1, nb_lignes_sans_quantite_ni_prix: 0 }];
+    const r = await service({ base: fausseBase({ trier }) }).s.executer(ECRAN, demande('lancer'));
+    assert.equal(r.passe.id, PASSE);
+    const base = fausseBase({ trier, articles: [] });
+    const v = await service({ base }).s.executer(ECRAN, demande('lancer'));
+    assert.equal(v.lignes_triees_par_le_code, 1);
+  });
+  test('S29 « C\'est un article » : une personne (écran ou assistant en écriture) choisit la nature par la porte ; n8n refusé ; valeur inconnue : 400', async () => {
+    const base = fausseBase();
+    const orig = base.ouvrir;
+    const p = service({ base: { ...base, ouvrir: async () => { const cx = await orig(); const f = cx.interroger; cx.interroger = async (sql, v) => (sql.includes('choisir_nature_article') ? { rows: [{ r: { article_fournisseur_id: v[0], nature: v[1] } }] } : f(sql, v)); return cx; } } });
+    const r = await p.s.executer(ECRAN, demande('choisir_nature', { article_id: ID(1), nature: 'article' }));
+    assert.deepEqual([r.ok, r.article_id, r.nature], [true, ID(1), 'article']);
+    await assert.rejects(p.s.executer(ECRAN, demande('choisir_nature', { article_id: ID(1), nature: 'autre' })), refuse(400, 'demande_invalide'));
+    await assert.rejects(p.s.executer(ECRAN, demande('choisir_nature', { nature: 'article' })), refuse(400, 'demande_invalide'));
+    await assert.rejects(p.s.executer(ECRAN, demande('choisir_nature', { article_id: ID(1), nature: 'article', passe_id: PASSE })), refuse(400, 'demande_invalide'));
+    await assert.rejects(p.s.executer(ECRAN, demande('etat', { article_id: ID(1) })), refuse(400, 'demande_invalide'));
+    await assert.rejects(p.s.executer({ voie: 'n8n', email: ALICE }, demande('choisir_nature', { article_id: ID(1), nature: 'article' })), refuse(403, 'voie_refusee'));
+    await assert.rejects(p.s.executer({ voie: 'assistant_claude', email: ALICE, profil: 'lecture' }, demande('choisir_nature', { article_id: ID(1), nature: 'article' })), refuse(403, 'profil_insuffisant'));
+    const ok = await p.s.executer({ voie: 'assistant_claude', email: ALICE, profil: 'ecriture' }, demande('choisir_nature', { article_id: ID(1), nature: 'frais' }));
+    assert.equal(ok.nature, 'frais');
+  });
+  test('S29 « trier_nature » : le tri par le code seul, sans passe ni IA', async () => {
+    const trier = [{ article_fournisseur_id: ID(50), designation: 'Frais de port', vend: null, nb_lignes: 1, nb_lignes_sans_quantite_ni_prix: 0 }, { article_fournisseur_id: ID(51), designation: 'Chariot de transport', vend: null, nb_lignes: 1, nb_lignes_sans_quantite_ni_prix: 0 }];
+    const p = service({ base: fausseBase({ trier }) });
+    const r = await p.s.executer(ECRAN, demande('trier_nature'));
+    assert.equal(r.lignes_triees_par_le_code, 1);
+    assert.equal(p.ia.appels.length, 0);
   });
 });

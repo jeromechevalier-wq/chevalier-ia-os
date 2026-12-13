@@ -56,7 +56,7 @@ export async function installerFausseBase(page, { ancienne = true, tables = DONN
     window.__liberer = (nom) => { etat.liberees.add(nom); for (const ok of etat.attentes[nom] ?? []) ok(); etat.attentes[nom] = []; };
     let ticket = 0; let suite = 100;
     // 090 (SIA) : la passe de suggestions de la fausse porte.
-    const iaEtat = { passe: iaOptions.dejaEnCours ? { id: 'p-ailleurs', etat: 'en_cours', bail_tenu: true, vague_en_cours: true, plafond_eur: 2, articles_total: 40, articles_regardes: 10, articles_non_repondus: 0, lots_total: 2, lots_faits: 0, groupes: 0, articles_proposes: 0, hors_articles: 0, confiance_basse: 0, cout_eur: 0, lots_cout_inconnu: 0, lancee_par: 'autre@exemple.test', cree_le: '2026-12-13T09:05:00Z' } : null, vagues: 0 };
+    const iaEtat = { passe: iaOptions.dejaEnCours ? { id: 'p-ailleurs', etat: 'en_cours', bail_tenu: true, vague_en_cours: true, plafond_eur: 2, articles_total: 40, articles_non_regardes: 30, lots_total: 2, lots_faits: 0, groupes: 0, articles_proposes: 0, hors_articles: 0, confiance_basse: 0, cout_eur: 0, lots_cout_inconnu: 0, lancee_par: 'autre@exemple.test', cree_le: '2026-12-13T09:05:00Z' } : null, vagues: 0 };
     window.__iaEtat = iaEtat;
     const porteIA = async (c) => {
       if (c.etape === 'lancer' || c.etape === 'continuer') await new Promise((ok) => setTimeout(ok, d0)); // la durée d'une vague (réglée par `delaiIA`)
@@ -67,15 +67,15 @@ export async function installerFausseBase(page, { ancienne = true, tables = DONN
       if (c.etape === 'lancer') {
         if (iaEtat.passe?.etat === 'en_cours' && iaEtat.passe.bail_tenu) return rep(409, { code: 'passe_en_cours', message: 'Une demande est déjà en cours.' });
         iaEtat.vagues = 1;
-        iaEtat.passe = { id: 'p1', etat: 'en_cours', bail_tenu: true, vague_en_cours: false, plafond_eur: 2, articles_total: 4, articles_regardes: 2, articles_non_repondus: 0, lots_total: 2, lots_faits: 1, groupes: 0, articles_proposes: 0, hors_articles: 0, confiance_basse: 0, cout_eur: 0.04, lots_cout_inconnu: 0 };
+        iaEtat.passe = { id: 'p1', etat: 'en_cours', bail_tenu: true, vague_en_cours: false, plafond_eur: 2, articles_total: 4, articles_non_regardes: 2, lots_total: 2, lots_faits: 1, groupes: 0, articles_proposes: 0, hors_articles: 0, confiance_basse: 0, cout_eur: 0.04, lots_cout_inconnu: 0 };
         return rep(200, { ok: true, passe: iaEtat.passe });
       }
       iaEtat.vagues += 1;
-      if (iaEtat.vagues < (iaOptions.vagues ?? 2)) { iaEtat.passe = { ...iaEtat.passe, articles_regardes: 3, lots_faits: 1 }; return rep(200, { ok: true, passe: iaEtat.passe }); }
+      if (iaEtat.vagues < (iaOptions.vagues ?? 2)) { iaEtat.passe = { ...iaEtat.passe, articles_non_regardes: 1, lots_faits: 1 }; return rep(200, { ok: true, passe: iaEtat.passe }); }
       tables.articles_reference.push({ id: 'r-ia', nom: 'Vis inox 4x40', unite_reference: 'u', actif: true });
       for (const a of ['a3', 'a4']) tables.rapprochements_articles.push({ article_fournisseur_id: a, article_reference_id: 'r-ia', coefficient: 1, valide_le: null, valide_par: null, suggere_par_ia: true });
       tables.v_suggestions_ia_raisons = [{ article_fournisseur_id: 'a3', article_reference_id: 'r-ia', raison_ia: 'même vis, longueur identique', confiance_ia: 'haute' }];
-      iaEtat.passe = { ...iaEtat.passe, etat: iaOptions.fin ?? 'terminee', articles_regardes: 4, lots_faits: 2, groupes: 1, articles_proposes: 2, hors_articles: iaOptions.hors ?? 0, cout_eur: 0.12, ...(iaOptions.plus ?? {}) };
+      iaEtat.passe = { ...iaEtat.passe, etat: iaOptions.fin ?? 'terminee', articles_non_regardes: 0, lots_faits: 2, groupes: 1, articles_proposes: 2, hors_articles: iaOptions.hors ?? 0, cout_eur: 0.12, ...(iaOptions.plus ?? {}) };
       return rep(200, { ok: true, passe: iaEtat.passe });
     };
     const rep = (status, corps, entetes = {}) => ({ ok: status < 300, status, headers: { get: (n) => entetes[n] ?? null }, json: async () => corps });

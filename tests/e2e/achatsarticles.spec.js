@@ -205,7 +205,7 @@ test('SIA-2 refus de la porte : une phrase claire, jamais de technique ; la list
 });
 
 test('SIA-3 plafond atteint : la phrase dit le plafond et ce qu\'il reste ; une NOUVELLE demande reste possible', async ({ page }, info) => {
-  await ouvrirEcran(page, { ia: { fin: 'plafond', plus: { articles_regardes: 3 } } });
+  await ouvrirEcran(page, { ia: { fin: 'plafond', plus: { articles_non_regardes: 1 } } });
   await page.locator('[data-action="demander-suggestions"]').click();
   await expect(page.locator('[data-role="resultat-ia"]')).toContainText('plafond de coût (2,00 €). Il reste 1 article');
   await expect(page.locator('[data-action="demander-suggestions"]')).toBeEnabled();
