@@ -30,9 +30,9 @@ function ajouterFeuille() {
  * propre section d'export, repliée sous « Sauvegardes séparées ».
  */
 export function reglages(page, ctx) {
-  const zone = zoneSauvegardesAchats(page, { module: 'achatsarticles', table: 'Articles', fabriquer: () => fichierArticles({ lire: () => lireDonnees() }) }, ctx);
+  const zone = zoneSauvegardesAchats(page, { module: 'achatsarticles', table: 'Articles', fabriquer: () => fichierArticles({ lire: () => lireDonnees(undefined, { garderHorsArticles: true }) }) }, ctx);
   reglagesPeriodeAchats(page); // après la carte de sauvegarde, qui reste en haut
-  reglagesExportArticles(zone, { lire: () => lireDonnees() });
+  reglagesExportArticles(zone, { lire: () => lireDonnees(undefined, { garderHorsArticles: true }) });
 }
 
 let montee = null;

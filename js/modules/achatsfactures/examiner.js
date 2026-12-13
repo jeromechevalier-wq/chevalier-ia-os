@@ -441,9 +441,9 @@ export function rendreExaminer(conteneur, factureId, options = {}) {
     const n = l.id ? d.natures?.get(l.id) : null;
     if (!n) return null;
     const mot = n.nature === 'charge' ? 'Charge' : 'Frais';
-    return h('small', { class: 'aide corr-mention etiquette-nature', dataset: { role: 'nature-ligne', nature: n.nature } }, mot,
+    return h('small', { class: 'aide corr-mention etiquette-nature', dataset: { role: 'nature-ligne', nature: n.nature } }, h('strong', {}, mot),
       iconeInfo(phraseNature(n.raison), mot, { roleTexte: 'info-nature' }),
-      d.f.archivee_le ? null : h('button', { type: 'button', class: 'bouton bouton-discret bouton-petit', dataset: { action: 'cest-un-article' }, onclick: () => { void cestUnArticle(n.articleId); } }, 'C’est un article'));
+      h('button', { type: 'button', class: 'bouton bouton-secondaire bouton-petit', dataset: { action: 'cest-un-article' }, onclick: () => { void cestUnArticle(n.articleId); } }, 'C’est un article'));
   }
   async function cestUnArticle(articleId) {
     try { await donnees().choisirNatureArticle(articleId); } catch (e) { toast(e?.message || 'Le changement n’a pas pu être fait.', { type: 'erreur', duree: DUREE_MESSAGE }); return; }

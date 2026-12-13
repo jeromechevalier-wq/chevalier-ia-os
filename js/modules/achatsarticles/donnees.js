@@ -144,7 +144,7 @@ async function lireTable(client, table, tri, filtres = []) {
  * `avecPoids: false` : la vue lente du « Poids € » n'est PAS lue (l'écran la lit à part, une fois, avec lirePoids) : poids null, poidsEtat 'non-lu'.
  * @returns {Promise<{ articles: object[], references: object[], rapprochements: object[], lignes: object[], tronque: boolean }>}
  */
-export async function lireDonnees(client, { avecPoids = true } = {}) {
+export async function lireDonnees(client, { avecPoids = true, garderHorsArticles = false } = {}) {
   if (!client) client = await clientParDefaut();
   const [articles, fournisseurs, references, rapprochements, lignes, factures, lecturePoids, lectureRefus, , nomsCourts, lectureNatures, lectureRaisons] = await Promise.all([
     lireTable(client, 'articles_fournisseur', ['id']),
@@ -167,7 +167,8 @@ export async function lireDonnees(client, { avecPoids = true } = {}) {
   // suggestion (une personne l'a traité) reste toujours listé. Rien n'est supprimé : « C'est un article » (sur sa facture) le remet dans la liste.
   const dejaTraites = new Set(rapprochements.lignes.map((r) => r.article_fournisseur_id));
   const cache = new Set(lectureNatures.lignes.filter((x) => !dejaTraites.has(x.article_fournisseur_id)).map((x) => x.article_fournisseur_id));
-  if (cache.size > 0) {
+  // `garderHorsArticles` : les fiches (article seul, article interne) et les exports gardent TOUS les articles (un frais reste ouvrable depuis Prix et hausses, une sauvegarde est complète).
+  if (cache.size > 0 && !garderHorsArticles) {
     articles.lignes = articles.lignes.filter((a) => !cache.has(a.id));
     lignes.lignes = lignes.lignes.filter((l) => !cache.has(l.article_fournisseur_id));
   }

@@ -55,7 +55,7 @@ describe('T2 les coupures', () => {
     assert.deepEqual(appels.slice(0, 4), ['continuer', 'etat', 'etat', 'continuer']);
     assert.equal(r.issue, 'finie');
   });
-  test('T2 une vague qui ne finit jamais : après 2 minutes de lecture, « interrompue » (la passe reste en base, elle reprendra)', async () => {
+  test('T2 une vague qui ne finit jamais : après 2 minutes de lecture, « interrompue » (la passe reste en base ; une nouvelle demande repart des articles pas encore regardés)', async () => {
     const api = { lancer: async () => ({ passe: passe() }), continuer: async () => { throw erreur('passe_en_cours'); }, etat: async () => ({ passe: passe({ vague_en_cours: true }) }), arreter: async () => ({}) };
     assert.equal((await jouerPasse({ api, pause: sansPause })).issue, 'interrompue');
   });
@@ -99,7 +99,7 @@ describe('T3 les textes', () => {
     const plaf = resultatPasse(passe({ etat: 'plafond', articles_regardes: 40, groupes: 1, articles_proposes: 2, hors_articles: 3 }));
     assert.ok(plaf.lignes.some((l) => /plafond de coût \(2,00 €\)\. Il reste 60 articles/.test(l)));
     assert.ok(plaf.lignes.some((l) => /3 lignes de frais ou de charges ont été laissées de côté/.test(l)));
-    assert.ok(resultatPasse(passe({ etat: 'arretee', articles_regardes: 30 })).lignes.some((l) => /Tu as arrêté la demande : 70 articles n’ont pas été regardés/.test(l)));
+    assert.ok(resultatPasse(passe({ etat: 'arretee', articles_regardes: 30 })).lignes.some((l) => /La demande a été arrêtée : 70 articles n’ont pas été regardés/.test(l)));
     assert.ok(resultatPasse(passe({ etat: 'terminee', articles_regardes: 90 })).lignes.some((l) => /n’a pas répondu pour 10 articles/.test(l)));
     assert.ok(resultatPasse({ ...passe({ etat: 'terminee', articles_regardes: 100 }), limite_atteinte: true }).lignes.includes(TEXTE_LIMITE_5000));
   });
@@ -107,6 +107,16 @@ describe('T3 les textes', () => {
     assert.match(resultatPasse(passe({ etat: 'terminee', articles_regardes: 100 })).lignes[0], /n’a trouvé aucun article interne/);
     assert.equal(resultatPasse(passe({ etat: 'terminee', articles_total: 1, articles_regardes: 1 })).lignes[0], TEXTE_UN_SEUL);
     assert.deepEqual(resultatPasse(null).lignes, [TEXTE_RIEN_A_RAPPROCHER]);
+  });
+  test('T3 (relecture I3) les frais signalés par l\'IA ne sont pas « à rapprocher » ; coût partiel dit partiel ; phrase des lignes laissées de côté même sans passe', () => {
+    const r = resultatPasse(passe({ etat: 'terminee', articles_regardes: 100, groupes: 1, articles_proposes: 12, hors_articles: 10 }));
+    assert.match(r.lignes[0], /78 articles n’ont trouvé aucun équivalent/);
+    const part = resultatPasse(passe({ etat: 'terminee', articles_regardes: 100, lots_cout_inconnu: 3, cout_eur: 0.04 }));
+    assert.equal(phraseCout(part.cout), 'Coût de cette demande : au moins 0,04 € (le prix de 3 appels n’est pas connu)');
+    const nul = resultatPasse(passe({ etat: 'plafond', articles_regardes: 0, lots_cout_inconnu: 2, cout_eur: 0, engage_eur: 2 }));
+    assert.equal(phraseCout(nul.cout), 'Coût de cette demande : non connu');
+    assert.ok(nul.lignes[0].startsWith('L’IA n’a répondu pour aucun article'));
+    assert.ok(resultatPasse(null, { triees: 40 }).lignes.some((l) => /40 lignes de frais ou de charges ont été laissées de côté/.test(l)));
   });
   test('T3 coût inconnu : jamais inventé, dit « non connu »', () => {
     const r = resultatPasse(passe({ etat: 'terminee', articles_regardes: 100, lots_cout_inconnu: 2, cout_eur: 0 }));
@@ -148,6 +158,12 @@ describe('T4 frais et charges : lecture, exclusion, bulle', () => {
     assert.equal(d.horsArticles, 1); assert.equal(d.naturesLues, true);
     assert.equal(d.raisons.get('a3').raison, 'même colle');
   });
+  test('T4 (relecture B1) garderHorsArticles : les fiches et les exports gardent le frais ; la liste de l\'écran le masque', async () => {
+    const t = tables({ v_articles_nature: [{ article_fournisseur_id: 'a2', nature: 'frais', origine: 'regle', raison: 'frais de port' }] });
+    assert.ok(!(await lireDonnees(client(t))).articles.some((a) => a.id === 'a2'));
+    const tout = await lireDonnees(client(t), { garderHorsArticles: true });
+    assert.ok(tout.articles.some((a) => a.id === 'a2') && tout.lignes.some((l) => l.article_fournisseur_id === 'a2'));
+  });
   test('T4 dans le doute c\'est un article : un article déjà rapproché reste listé, même classé frais', async () => {
     const d = await lireDonnees(client(tables({ v_articles_nature: [{ article_fournisseur_id: 'a1', nature: 'frais', origine: 'ia', raison: 'x' }], rapprochements_articles: [{ article_fournisseur_id: 'a1', article_reference_id: 'r1', coefficient: '1', valide_le: '2026-02-01T10:00:00Z', valide_par: 'x', suggere_par_ia: false }], articles_reference: [{ id: 'r1', nom: 'Planche', unite_reference: 'u', actif: true }] })));
     assert.ok(d.articles.some((a) => a.id === 'a1')); assert.equal(d.horsArticles, 0);
@@ -159,5 +175,34 @@ describe('T4 frais et charges : lecture, exclusion, bulle', () => {
   test('T4 la bulle d\'une ligne de frais : la raison, ou « aucune raison gardée » (jamais une bulle vide)', () => {
     assert.equal(phraseNature('frais de port.'), 'Cette ligne n’est pas un article à rapprocher : frais de port. Elle compte dans le total de la facture.');
     assert.match(phraseNature(null), /Aucune raison n’est gardée/);
+  });
+});
+
+describe('T2 (relecture I1, I2) la boucle attend quand tout échoue et traite un 500 comme une coupure', () => {
+  const sansPause = async () => {};
+  const erreur = (code) => Object.assign(new Error(code), { code });
+  test('I1 vague « tout_echoue » : une pause (attente conseillée, 60 s au plus) avant la vague suivante, jamais deux appels coup sur coup', async () => {
+    const pauses = [];
+    const etats = [{ etat: 'en_cours', id: 'p1' }, { etat: 'en_cours', id: 'p1' }, { etat: 'terminee', id: 'p1' }];
+    let k = 0;
+    const api = { lancer: async () => ({ passe: { etat: 'en_cours', id: 'p1' }, vague: { tout_echoue: true, attente_conseillee_s: 15 } }),
+      continuer: async () => { k += 1; return { passe: etats[k], vague: { tout_echoue: k === 1, attente_conseillee_s: 500 } }; }, etat: async () => ({}), arreter: async () => ({}) };
+    const r = await jouerPasse({ api, pause: async (ms) => { pauses.push(ms); } });
+    assert.equal(r.issue, 'finie');
+    assert.deepEqual(pauses, [15000, 60000]);
+  });
+  test('I2 un 500 ou un 504 (code « refus » ou « echec ») pendant une vague : on relit l\'état au lieu de s\'arrêter sur « la base a un souci »', async () => {
+    for (const code of ['refus', 'echec', 'delai']) {
+      let appelEtat = 0; let k = 0;
+      const api = { lancer: async () => ({ passe: { etat: 'en_cours', id: 'p1' } }),
+        continuer: async () => { k += 1; if (k === 1) throw erreur(code); return { passe: { etat: 'terminee', id: 'p1' } }; },
+        etat: async () => { appelEtat += 1; return { passe: { etat: 'en_cours', id: 'p1', vague_en_cours: false } }; }, arreter: async () => ({}) };
+      const r = await jouerPasse({ api, pause: sansPause });
+      assert.equal(r.issue, 'finie', code); assert.ok(appelEtat >= 1, code);
+    }
+  });
+  test('I1 rien à regarder : `triees` (lignes triées par le code) est rendu pour la phrase des lignes laissées de côté', async () => {
+    const r = await jouerPasse({ api: { lancer: async () => ({ passe: null, lignes_triees_par_le_code: 40 }), etat: async () => ({}), continuer: async () => ({}), arreter: async () => ({}) }, pause: sansPause });
+    assert.deepEqual([r.issue, r.triees], ['vide', 40]);
   });
 });

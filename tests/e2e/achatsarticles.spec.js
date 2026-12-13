@@ -188,6 +188,34 @@ test('E6 « Demander des suggestions à l\'IA » par la porte du serveur : bouto
   await expect(page.locator('[data-role="resultat-ia"]')).toBeHidden();
 });
 
+test('E6b (relecture I7) base Supabase : le service d\'avant, sa phrase d\'attente d\'avant (« jusqu\'à quatre minutes »), sa phrase de fin', async ({ page }) => {
+  await ouvrirEcran(page, { adresseBase: https('abcdefghijklmnop.supabase.co'), delaiIA: 700 });
+  await page.locator('[data-action="demander-suggestions"]').click();
+  await expect(page.locator('[data-role="attente-ia"]')).toContainText('jusqu’à quatre minutes');
+  await expect(page.locator('[data-role="attente-ia"]')).not.toContainText('les plus achetés');
+  await expect(page.locator('[data-action="arreter-ia"]')).toBeHidden();
+  await expect(page.locator('[data-role="resultat-ia"]')).toBeVisible();
+  await expect(page.locator('[data-action="demander-suggestions"]')).toBeEnabled();
+  expect(await appels(page)).toEqual(['suggestions']); // le webhook d'avant, jamais la porte
+});
+
+test('SIA-9 (relecture I4) « Arrêter » arrête entre deux étapes, et reste utilisable à la demande suivante', async ({ page }, info) => {
+  await ouvrirEcran(page, { delaiIA: 500, ia: { vagues: 6 } });
+  for (const fois of [1, 2]) {
+    await page.locator('[data-action="demander-suggestions"]').click();
+    const arreter = page.locator('[data-action="arreter-ia"]');
+    await expect(arreter).toBeVisible();
+    await expect(arreter).toBeEnabled();
+    if (fois === 1) await capturer(page, info, 'SIA-9-avancement');
+    await arreter.click();
+    await expect(page.locator('[data-role="attente-ia"]')).toContainText('l’étape en cours');
+    await expect(page.locator('[data-role="resultat-ia"]')).toContainText('La demande a été arrêtée');
+    await expect(page.locator('[data-action="demander-suggestions"]')).toBeEnabled();
+    expect((await appels(page)).filter((x) => x === 'suggestions_articles:arreter')).toHaveLength(fois);
+    await page.locator('[data-action="fermer-ia"]').click();
+  }
+});
+
 test('SIA-1 une demande déjà lancée ailleurs : le bouton est grisé, la phrase dit qui l\'a lancée, et rien n\'est relancé', async ({ page }, info) => {
   await ouvrirEcran(page, { ia: { dejaEnCours: true } });
   await expect(page.locator('[data-role="attente-ia"]')).toContainText('Une demande est déjà en cours (lancée par');
@@ -220,6 +248,18 @@ test('SIA-4 le groupe proposé montre « Pourquoi » et « Confiance » ; sans r
   await expect(fenetre(page).locator('[data-role="raison-ia"]')).toContainText('Pourquoi : même vis, longueur identique');
   await expect(fenetre(page).locator('[data-role="raison-ia"]')).toContainText('Confiance : haute');
   await capturer(page, info, 'SIA-4-raison');
+});
+
+test('SIA-4b (relecture) la raison n\'est pas gardée : « Pourquoi : – ⓘ · Confiance : – ⓘ », jamais une case vide', async ({ page }, info) => {
+  await ouvrirEcran(page, { ia: { sansRaison: true } });
+  await page.locator('[data-action="demander-suggestions"]').click();
+  await expect(page.locator('[data-role="resultat-ia"]')).toBeVisible();
+  await ligne(page, 'a3').locator('.pastille-rapprochement').click();
+  const raison = fenetre(page).locator('[data-role="raison-ia"]');
+  await expect(raison).toContainText('Pourquoi');
+  await expect(raison.locator('[data-role="donnee-manquante"]')).toHaveCount(2);
+  await expect(raison.locator('[data-role="donnee-manquante"]').first()).toHaveText('–', { useInnerText: true });
+  await capturer(page, info, 'SIA-4b-sans-raison');
 });
 
 test('SIA-5 un frais ou une charge n\'est plus dans la liste des articles ni dans ses compteurs ; une recherche sans résultat dit où il est', async ({ page }, info) => {

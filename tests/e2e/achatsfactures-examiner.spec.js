@@ -226,6 +226,24 @@ test('SIA-6 une ligne de frais le dit (« Frais » + ⓘ avec la raison) et un s
   expect((await page.evaluate(() => window.__appels)).filter((a) => a.action === 'suggestions_articles:choisir_nature')).toEqual([{ action: 'suggestions_articles:choisir_nature', etape: 'choisir_nature', article_id: 'art2', nature: 'article' }]);
 });
 
+test('SIA-6b (relecture I6) sur une facture archivée, la ligne de frais garde son bouton « C\'est un article » : un faux frais peut toujours être remis dans les articles', async ({ page }, info) => {
+  await page.addInitScript(() => { window.__naturesE2E = { nature: 'charge', raison: 'abonnement' }; });
+  await ouvrirListe(page);
+  await page.evaluate(() => { const f = window.__faux.factures.find((x) => x.id === 'a1'); f.archivee_le = '2026-11-25T09:00:00Z'; });
+  await page.evaluate(() => { location.hash = '#/achatsfactures/examiner/a1'; });
+  await expect(page.locator('[data-role="examiner"] [data-etat="chargement"]')).toHaveCount(0);
+  await versVerifications(page);
+  const etiquette = bloc(page, 'lignes').locator('[data-role="nature-ligne"]');
+  await expect(etiquette).toContainText('Charge');
+  await expect(etiquette.locator('[data-action="cest-un-article"]')).toBeVisible();
+  await etiquette.scrollIntoViewIfNeeded();
+  await capturer(page, info, 'SIA-6b-facture-archivee-sombre');
+  await page.evaluate(() => { document.documentElement.dataset.theme = 'clair'; });
+  await expect(etiquette).toBeVisible();
+  await etiquette.scrollIntoViewIfNeeded();
+  await capturer(page, info, 'SIA-6b-facture-archivee-clair');
+});
+
 test('SIA-7 sans la vue des natures (base Supabase ou migration pas installée) : la facture s\'affiche comme avant, sans étiquette', async ({ page }) => {
   await ouvrirExaminer(page, 'a1');
   await versVerifications(page);

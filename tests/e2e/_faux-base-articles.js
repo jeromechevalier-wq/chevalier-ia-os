@@ -74,7 +74,7 @@ export async function installerFausseBase(page, { ancienne = true, tables = DONN
       if (iaEtat.vagues < (iaOptions.vagues ?? 2)) { iaEtat.passe = { ...iaEtat.passe, articles_non_regardes: 1, lots_faits: 1 }; return rep(200, { ok: true, passe: iaEtat.passe }); }
       tables.articles_reference.push({ id: 'r-ia', nom: 'Vis inox 4x40', unite_reference: 'u', actif: true });
       for (const a of ['a3', 'a4']) tables.rapprochements_articles.push({ article_fournisseur_id: a, article_reference_id: 'r-ia', coefficient: 1, valide_le: null, valide_par: null, suggere_par_ia: true });
-      tables.v_suggestions_ia_raisons = [{ article_fournisseur_id: 'a3', article_reference_id: 'r-ia', raison_ia: 'même vis, longueur identique', confiance_ia: 'haute' }];
+      if (!iaOptions.sansRaison) tables.v_suggestions_ia_raisons = [{ article_fournisseur_id: 'a3', article_reference_id: 'r-ia', raison_ia: 'même vis, longueur identique', confiance_ia: 'haute' }];
       iaEtat.passe = { ...iaEtat.passe, etat: iaOptions.fin ?? 'terminee', articles_non_regardes: 0, lots_faits: 2, groupes: 1, articles_proposes: 2, hors_articles: iaOptions.hors ?? 0, cout_eur: 0.12, ...(iaOptions.plus ?? {}) };
       return rep(200, { ok: true, passe: iaEtat.passe });
     };

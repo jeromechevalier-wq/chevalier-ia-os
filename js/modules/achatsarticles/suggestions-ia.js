@@ -15,7 +15,7 @@ export const TEXTE_RIEN_A_RAPPROCHER = 'Aucun nouvel article interne à rapproch
 export const TEXTE_UN_SEUL = 'Il ne reste qu’un article fournisseur à rapprocher : pas d’article interne possible.';
 export const TEXTE_NON_INSTALLE = 'Les suggestions de l’IA ne sont pas encore installées dans la base de cette entreprise.';
 export const TEXTE_PAS_SUR_CE_SERVEUR = 'Les suggestions de l’IA ne sont pas disponibles sur ce serveur.';
-export const TEXTE_INTERROMPUE = 'La demande est interrompue : elle reprendra là où elle s’est arrêtée.';
+export const TEXTE_INTERROMPUE = 'La demande est interrompue. Relance-la dans deux ou trois minutes : les articles pas encore regardés passeront en premier.';
 export const TEXTE_FRAIS_SUR_FACTURE = 'Un frais ou une charge ? Ils restent sur leur facture, pas dans cette liste.';
 export const TEXTE_LIMITE_5000 = 'Seuls les 5 000 articles aux achats les plus élevés ont été regardés.';
 /** Le ⓘ du coût : le prix de l'appel est en dollars, converti ; ou jamais donné par le service d'IA. */
@@ -74,25 +74,31 @@ export function phraseDejaEnCours(p, moi = '') {
   const detail = [qui ? `lancée par ${qui}` : null, h ? `à ${h}` : null].filter(Boolean).join(' ');
   return `Une demande est déjà en cours${detail ? ` (${detail})` : ''} : ${a.regardes} article${pluriel(a.regardes, '', 's')} regardé${pluriel(a.regardes, '', 's')} sur ${a.total}. Attends sa fin pour ne pas payer deux fois.`;
 }
-export const PHRASE_DEMANDE_ARRETEE_AILLEURS = 'Cette demande s’est arrêtée. Tu peux en lancer une nouvelle : les articles pas encore regardés passent en premier.';
+export const PHRASE_DEMANDE_ARRETEE_AILLEURS = 'Cette demande s’est arrêtée (par une autre fenêtre ou par l’assistant). Tu peux en lancer une nouvelle : les articles pas encore regardés passent en premier.';
+/** Base Supabase : le service d'avant, sa phrase d'attente d'avant mot pour mot. */
+export const PHRASE_ATTENTE_SUPABASE = 'L’IA regarde tous les articles pas encore rapprochés pour trouver ceux qui sont le même produit : ça peut prendre jusqu’à quatre minutes. Rien n’est validé sans toi.';
+export const PHRASE_ENCORE_EN_COURS = 'Cette demande est encore en cours. Reviens dans quelques minutes : le résultat s’affichera à la fin.';
 export const PHRASE_VERIFIER = 'Vérifie-les avant de valider.';
 
 /**
- * Le message de fin d'une passe (jamais « 400 », jamais « alphabétique »). Rend { lignes: [texte, …], cout: { euros, inconnu } | null, verifier } (`verifier` : la phrase « Vérifie-les avant de valider. » ferme le message, après le coût) :
+ * Le message de fin d'une passe (jamais « 400 », jamais « alphabétique »). Rend { lignes: [texte, …], cout: { euros, inconnu, partiel } | null, verifier } (`verifier` : la phrase « Vérifie-les avant de valider. » ferme le message, après le coût) :
  * la première ligne est la phrase principale, les suivantes sont les « lignes honnêtes » (plafond, arrêt, articles non répondus, limite de 5 000, lignes laissées de côté) : jamais omises.
- * Le coût est rendu à part (l'écran y met son ⓘ) : « environ x € » ou « coût non connu ».
+ * `options.triees` : lignes triées par le code quand aucune passe n'a été créée (rien d'autre à regarder). Le coût est rendu à part (l'écran y met son ⓘ).
  */
-export function resultatPasse(p) {
-  if (!p) return { lignes: [TEXTE_RIEN_A_RAPPROCHER], cout: null, verifier: false };
+export function resultatPasse(p, { triees = 0 } = {}) {
+  const laisses = (k) => (k > 0 ? `${k} ligne${pluriel(k, '', 's')} de frais ou de charges ${pluriel(k, 'a été laissée', 'ont été laissées')} de côté : elles restent sur leur facture et ne se rapprochent pas.` : null);
+  if (!p) return { lignes: [TEXTE_RIEN_A_RAPPROCHER, laisses(n(triees))].filter(Boolean), cout: null, verifier: false };
   const a = avancement(p);
   const g = n(p.groupes);
   const prop = n(p.articles_proposes);
-  const seuls = Math.max(0, a.regardes - prop);
+  const h = n(p.hors_articles) + n(p.lignes_triees_par_le_code);
+  const seuls = Math.max(0, a.regardes - prop - n(p.hors_articles));   // les frais signalés par l'IA ne sont plus « à rapprocher »
   const basse = n(p.confiance_basse);
   const complete = p.etat === 'terminee' && a.nonRepondus === 0 && !p.limite_atteinte;
   const lignes = [];
-  if (g === 0 && a.regardes === 1 && a.total === 1) lignes.push(TEXTE_UN_SEUL);
-  else if (g === 0) lignes.push(a.regardes === 0 ? 'L’IA n’a regardé aucun article.' : `L’IA n’a trouvé aucun article interne : aucun des ${a.regardes} articles à rapprocher n’a d’équivalent chez un autre fournisseur.`);
+  if (a.total > 0 && a.regardes === 0) lignes.push('L’IA n’a répondu pour aucun article : rien n’a été rapproché. Réessaie dans quelques minutes.');
+  else if (g === 0 && a.regardes === 1 && a.total === 1) lignes.push(TEXTE_UN_SEUL);
+  else if (g === 0) lignes.push(`L’IA n’a trouvé aucun article interne : aucun des ${a.regardes} articles regardés n’a d’équivalent chez un autre fournisseur.`);
   else {
     const debut = complete ? `L’IA a regardé tes ${a.total} articles pas encore rapprochés.` : `L’IA a regardé ${a.regardes} de tes ${a.total} articles pas encore rapprochés.`;
     const propose = `Elle propose ${g} article${pluriel(g, '', 's')} interne${pluriel(g, '', 's')} (${prop} article${pluriel(prop, '', 's')} fournisseur${pluriel(prop, '', 's')}).`;
@@ -101,29 +107,42 @@ export function resultatPasse(p) {
     lignes.push([debut, propose, sans, peuSur].filter(Boolean).join(' '));
   }
   if (p.etat === 'plafond') lignes.push(`La demande s’est arrêtée au plafond de coût (${euros(p.plafond_eur)}). Il reste ${a.reste} article${pluriel(a.reste, '', 's')}, les moins achetés : relance une demande pour continuer.`);
-  if (p.etat === 'arretee') lignes.push(`Tu as arrêté la demande : ${a.reste + a.nonRepondus} article${pluriel(a.reste + a.nonRepondus, ' n’a pas été regardé', 's n’ont pas été regardés')}.`);
-  if (a.nonRepondus > 0) lignes.push(`L’IA n’a pas répondu pour ${a.nonRepondus} article${pluriel(a.nonRepondus, '', 's')} : relance une demande, ${pluriel(a.nonRepondus, 'il sera regardé', 'ils seront regardés')} en premier.`);
+  if (p.etat === 'arretee') lignes.push(`La demande a été arrêtée : ${a.reste + a.nonRepondus} article${pluriel(a.reste + a.nonRepondus, ' n’a pas été regardé', 's n’ont pas été regardés')}.`);
+  if (a.nonRepondus > 0 && a.regardes > 0) lignes.push(`L’IA n’a pas répondu pour ${a.nonRepondus} article${pluriel(a.nonRepondus, '', 's')} : relance une demande, ${pluriel(a.nonRepondus, 'il sera regardé', 'ils seront regardés')} en premier.`);
   if (p.limite_atteinte) lignes.push(TEXTE_LIMITE_5000);
-  const h = n(p.hors_articles) + n(p.lignes_triees_par_le_code);
-  if (h > 0) lignes.push(`${h} ligne${pluriel(h, '', 's')} de frais ou de charges ${pluriel(h, 'a été laissée', 'ont été laissées')} de côté : elles restent sur leur facture et ne se rapprochent pas.`);
-  const inconnu = n(p.lots_cout_inconnu) > 0;
-  const cout = { euros: inconnu && !(Number(p.cout_eur) > 0) ? null : Number(p.cout_eur) || 0, inconnu };
+  const l = laisses(h);
+  if (l) lignes.push(l);
+  // Coût : le coût connu, sinon l'argent engagé (le plafond compte ce qui est parti) ; des appels sans prix connu rendent le montant partiel, jamais inventé.
+  const inconnus = n(p.lots_cout_inconnu);
+  const connu = Number(p.cout_eur) || 0;
+  const engage = Number(p.engage_eur) || 0;
+  const cout = inconnus > 0
+    ? (connu > 0 ? { euros: connu, inconnu: true, partiel: true, inconnus } : { euros: null, inconnu: true, partiel: false, inconnus, engage })
+    : { euros: connu, inconnu: false, partiel: false, inconnus: 0 };
   return { lignes, cout, verifier: g > 0 };
 }
-/** « Coût de cette demande : environ 0,12 € » (le ⓘ « converti » est posé par l'écran) ; « coût non connu » quand le service ne l'a pas donné. */
-export const phraseCout = (cout) => (cout?.euros === null || cout?.euros === undefined ? 'Coût de cette demande : non connu' : `Coût de cette demande : environ ${euros(cout.euros)}`);
+/** « Coût de cette demande : environ 0,12 € » ; partiel : « au moins 0,04 € (le prix de 3 appels n'est pas connu) » ; « non connu » sinon (le ⓘ est posé par l'écran). */
+export function phraseCout(cout) {
+  if (cout?.partiel) return `Coût de cette demande : au moins ${euros(cout.euros)} (le prix de ${cout.inconnus} appel${pluriel(cout.inconnus, '', 's')} n’est pas connu)`;
+  return cout?.euros === null || cout?.euros === undefined ? 'Coût de cette demande : non connu' : `Coût de cette demande : environ ${euros(cout.euros)}`;
+}
 
 // ------------------------------------------------------------------ la boucle des vagues
 
-const estReseau = (e) => !e?.code || e.code === 'reseau' || e.code === 'reponse_inattendue' || /connexion|reseau/i.test(String(e.code));
+// Seuls ces refus métier sont relancés tels quels (l'écran dit leur phrase) ; tout le reste (réseau, 500, 504 pendant une vague de 50 s, réponse illisible) est une COUPURE : on lit l'état, on ne renvoie jamais « continuer » à l'aveugle.
+const REFUS_METIER = ['ia_non_reglee', 'ia_refusee', 'trop_de_passes', 'non_installe', 'action_inconnue', 'cle_illisible', 'reconnexion', 'demande_invalide', 'profil_insuffisant', 'voie_refusee', 'passe_inconnue', 'mode_test'];
+const aVerifier = (e) => e?.code === 'passe_en_cours' || !REFUS_METIER.includes(e?.code);
+/** Quand tous les appels d'une vague ont échoué, la porte le dit : on attend avant la vague suivante (une demande du jour n'est pas brûlée en quelques secondes). */
+const attenteApres = (r) => (r?.vague?.tout_echoue === true ? Math.min(60, Number(r.vague.attente_conseillee_s) || 15) * 1000 : 0);
 
 /**
  * Joue une passe de bout en bout.
- *  api        : { etat(passeId?), lancer(), continuer(passeId), arreter(passeId) } : les quatre gestes de la porte (chacun rend le corps `{ ok, passe, … }`) ;
- *  arretDemande() : vrai quand la personne a cliqué « Arrêter » (la passe est arrêtée ENTRE deux vagues) ;
+ *  api        : { etat(passeId?), lancer(), continuer(passeId), arreter(passeId) } : les quatre gestes de la porte (chacun rend le corps `{ ok, passe, vague?, … }`) ;
+ *  arretDemande() : vrai quand la personne a cliqué « Arrêter » (la passe est arrêtée ENTRE deux étapes) ;
  *  surProgres(passe) : appelé à chaque retour du serveur ; pause(ms) : attente (remplacée dans les tests).
- * Rend { passe, issue } avec `issue` = 'vide' (aucun article libre : aucun appel, aucun coût), 'finie' (terminee, plafond, arretee ou erreur lue dans `passe.etat`), 'ailleurs' (une autre demande tient la main : `passe` est la sienne),
- * 'interrompue' (coupure : la passe reste en cours en base, elle reprendra). Une erreur de la porte autre que `passe_en_cours` est relancée telle quelle (l'écran la dit par son code).
+ * Rend { passe, issue, triees? } avec `issue` = 'vide' (aucun article libre : aucun appel, aucun coût ; `triees` = lignes triées par le code), 'finie' (terminee, plafond, arretee ou erreur lue dans `passe.etat`),
+ * 'ailleurs' (une autre demande tient la main : `passe` est la sienne), 'interrompue' (coupure : la passe reste en base ; une nouvelle demande repart des articles pas encore regardés).
+ * Un refus métier de la porte est relancé tel quel (l'écran le dit par son code).
  */
 export async function jouerPasse({ api, arretDemande = () => false, surProgres = () => {}, pause = (ms) => new Promise((ok) => { setTimeout(ok, ms); }) }) {
   let r;
@@ -132,20 +151,23 @@ export async function jouerPasse({ api, arretDemande = () => false, surProgres =
     const lue = await api.etat();                 // C7 : « une passe est déjà en cours » : le détail (qui, quand, où) vient de l'état
     return { passe: lue?.passe ?? null, issue: 'ailleurs' };
   }
-  if (!r?.passe) return { passe: null, issue: 'vide' };
+  if (!r?.passe) return { passe: null, issue: 'vide', triees: n(r?.lignes_triees_par_le_code) };
   let passe = r.passe;
   surProgres(passe);
+  let attente0 = attenteApres(r);
   let essaiReseau = 0;
   while (passe.etat === 'en_cours') {
+    if (attente0 > 0) { await pause(attente0); attente0 = 0; }
     if (arretDemande()) { passe = (await api.arreter(passe.id)).passe ?? passe; surProgres(passe); break; }
     try {
-      passe = (await api.continuer(passe.id)).passe ?? passe;
+      const rc = await api.continuer(passe.id);
+      passe = rc.passe ?? passe;
+      attente0 = attenteApres(rc);
       essaiReseau = 0;
       surProgres(passe);
     } catch (e) {
       if (e?.code === 'passe_finie') { passe = (await api.etat(passe.id))?.passe ?? passe; break; }
-      if (e?.code === 'passe_en_cours' || estReseau(e)) {
-        // C5 : on ne renvoie JAMAIS « continuer » à l'aveugle : une vague a pu continuer à tourner sur le serveur. On lit l'état, toutes les 5 s, tant qu'une vague est annoncée en cours.
+      if (aVerifier(e)) {
         essaiReseau += 1;
         if (essaiReseau > 2) return { passe, issue: 'interrompue' };
         let attente = 0;
