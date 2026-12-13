@@ -175,3 +175,15 @@ describe('Prévisionnel PR 1 : jetons, décalage des références, moteur de cal
     for (const f of ['SUMPRODUCT(A1:A2,A1:A2)', 'A1^2', 'A1&"x"', 'LET(x,1,x)', 'MonNom+1']) assert.throws(() => analyser(f), ErreurNonGeree, f);
   });
 });
+
+describe('Prévisionnel : toutes les colonnes du fichier (écran)', () => {
+  test('1.12 les autres colonnes (ex. « Total ») sont lues avec leur titre et leur valeur, jamais perdues', async () => {
+    const { lireClasseur } = await import('../functions/src/previsionnel/ecriture.js');
+    const { fabriquerClasseur } = await import('./_previsionnel-classeur.js');
+    const cl = lireClasseur(fabriquerClasseur().octets);
+    assert.equal(cl.entete.textes.O, 'Total');
+    const ligne = cl.lignes.find((l) => !l.calculee && l.autres.O);
+    assert.ok(ligne && Number.isFinite(ligne.autres.O.v), 'la colonne Total est lue pour une ligne de poste');
+    assert.ok(cl.lignes.every((l) => l.autres && typeof l.autres === 'object'));
+  });
+});
