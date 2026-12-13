@@ -21,6 +21,7 @@
 import { creerAccesBase, jetonLien, ConfigurationAbsente, LECTURES_ASSISTANT, RPC_ASSISTANT, DUREE_LIEN_MAX_S, DOSSIERS } from './porte-base.js';
 import { creerServiceAjout } from './ajout-facture.js';
 import { creerServiceRegles } from './regles-ia.js';
+import { creerServiceSuggestions } from './suggestions-articles.js';
 import { voieDeLAssistant } from '../mcp/voie-assistant.js';
 import { analyserRequete, sqlLecture, sqlCompte, sqlRpc, resultatRpc, cheminObjet, encoderChemin, LIMITE_MAX } from './porte-requetes.js';
 import { ErreurConnexionBase } from './cloudsql.js';
@@ -383,7 +384,7 @@ function adresseHttps(brute) {
  */
 export function creerAssistantAchats({
   lireConfiguration, ouvrirConnexion, estCompteAutorise, lireConnexion, lireAdresseN8n, lireIdentite = async () => ({}), reseau = (...a) => globalThis.fetch(...a), maintenant = Date.now, journal = () => {},
-  delaiDecisionMs = DELAI_DECISION_MS, delaiAjoutMs = DELAI_MS, stockage = null, lireSecret = null, lireLimiteJour = null,
+  delaiDecisionMs = DELAI_DECISION_MS, delaiAjoutMs = DELAI_MS, stockage = null, lireSecret = null, lireLimiteJour = null, lirePlafondSuggestions = null,
 }) {
   /** L'ajout direct par notre code (07/12/2026) : il dit lui-même si l'espace garde n8n. Sans `stockage` ni `lireSecret` : toujours n8n. */
   const ajoutDirect = creerServiceAjout({ lireConfiguration, ouvrirConnexion, stockage, lireSecret, maintenant, lireLimiteJour, journal: (e) => journal({ action: e.action, statut: e.statut, code: e.code }) });
@@ -393,6 +394,13 @@ export function creerAssistantAchats({
 
   /** Le réglage de l'IA (moteur de règles, migration 088) : la LECTURE seulement (aucun outil d'écriture en R0). Même porte que l'écran (base/regles-ia.js), appelée dans ce processus. */
   const regles = creerServiceRegles({ lireConfiguration, ouvrirConnexion, maintenant, journal: (e) => journal({ action: e.action, statut: e.statut, code: e.code }) });
+
+  /** Les suggestions de l'IA par le serveur (migration 090) : même porte que l'écran (base/suggestions-articles.js), appelée dans ce processus. Sans lecteur de secret : jamais lancées (« l'IA n'est pas réglée »). */
+  const suggestions = creerServiceSuggestions({
+    lireConfiguration, ouvrirConnexion, maintenant, lirePlafond: lirePlafondSuggestions,
+    lireSecret: typeof lireSecret === 'function' ? lireSecret : async () => '',
+    journal: (e) => journal({ action: e.action, statut: e.statut, code: e.code }),
+  });
 
   /** Droits d'un compte autorisé : aujourd'hui tout (lire et écrire) ; demain, un rôle par compte se branche ici. */
   const droitsDe = () => ({ lire: true, ecrire: true });
@@ -1436,7 +1444,19 @@ export function creerAssistantAchats({
     }
   }
 
-  return { listerReglagesIa, droitsDe, controler, listerFactures, lireFacture, listerChantiers, listerAgences, validerFacture, refuserFacture, archiverFacture, marquerTestFacture, demarquerTestFacture, relierChantier, creerAgence, verifierAjout, deposerFacture, listerHausses, deciderHausse, listerSurcoutFournisseurs, listerNegociations, noterResultatNegociation,
+  /** `lire_suggestions_articles_achat` (etape `etat`) et `lancer_suggestions_articles_achat` (`lancer` ou `continuer`) : la porte `suggestions_articles`, avec la voie et le profil de l'assistant. Ce que la base rend est une donnée. */
+  async function suggestionsArticles({ email, voie = 'assistant', profil, etape, passeId }) {
+    const e = await controler(email, etape === 'etat' ? 'lire' : 'ecrire');
+    try {
+      const r = await suggestions.executer({ voie, email: e, profil }, { action: 'suggestions_articles', etape, ...(passeId === undefined ? {} : { passe_id: passeId }) });
+      return { ...r, avertissement: AVERTISSEMENT };
+    } catch (err) {
+      if (err instanceof ErreurPorte) throw new ErreurAchats(err.message, err.code);
+      throw err;
+    }
+  }
+
+  return { suggestionsArticles, listerReglagesIa, droitsDe, controler, listerFactures, lireFacture, listerChantiers, listerAgences, validerFacture, refuserFacture, archiverFacture, marquerTestFacture, demarquerTestFacture, relierChantier, creerAgence, verifierAjout, deposerFacture, listerHausses, deciderHausse, listerSurcoutFournisseurs, listerNegociations, noterResultatNegociation,
     mettreANegocierFacture, noterContactNegociation, noterSuiviNegociation, accepterPrixFacture,
     corrigerFacture, corrigerLigne, ajouterLigneFacture, remettreValeurLue, lireCorrections,
     listerContactsFournisseur, ajouterContactFournisseur, modifierContactFournisseur, retirerContactFournisseur,

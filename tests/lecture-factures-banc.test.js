@@ -81,6 +81,6 @@ describe('PR 7a : banc d\'essai et conversion', () => {
     const importeurs = tous.filter((f) => !f.includes(`${sep}lecture-factures${sep}`) && /lecture-factures\//.test(readFileSync(f, 'utf8'))).map((f) => f.slice(fileURLToPath(racine).length));
     // PR 10 et PR 11 (Prévisionnel) : bulletins et balances PDF réutilisent le lecteur de PDF, le client OpenRouter et le taux de conversion (aucun moteur d'extraction de factures).
     // Relecture à fond (RF-1 et RF-2, migration 089) : elle rappelle le MÊME moteur que la lecture de Courrier pour refaire l'extraction d'une facture déjà là (jamais un second moteur).
-    assert.deepEqual(importeurs, ['base/lecture-courrier.js', 'base/previsionnel-balance-pdf.js', 'base/previsionnel-bulletins.js', 'base/relecture-fond-routine.js', 'base/relecture-fond.js']);
+    assert.deepEqual(importeurs, ['base/lecture-courrier.js', 'base/previsionnel-balance-pdf.js', 'base/previsionnel-bulletins.js', 'base/relecture-fond-routine.js', 'base/relecture-fond.js', 'base/suggestions-articles.js']);
   });
 });

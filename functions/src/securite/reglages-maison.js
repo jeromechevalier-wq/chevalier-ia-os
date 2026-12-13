@@ -14,6 +14,7 @@
 //  - proprietaire_par_defaut : propriétaire des fiches créées par un jeton « cia_… » (sans e-mail) sur le serveur de Jérôme ; vide = aucun ;
 //  - n8n_url                 : adresse de base du n8n de la maison (https://hôte, sans chemin) : veille, copie des workflows, contrôle des webhooks ;
 //  - projet_plateforme_lie   : projet Google dont le serveur de Jérôme LIT la base (vue administrateur des automatisations) ; vide = aucune lecture ;
+//  - suggestions_ia_plafond_eur : nombre de 0,10 à 50, le plafond d'argent d'une passe de suggestions de l'IA (base/suggestions-articles.js ; 2 € si absent ou hors bornes).
 //  - lectures_ia_par_jour    : nombre entier, seulement pour changer la limite des factures lues par l'IA par jour (200, base/lecture-limite.js), par exemple le temps d'un gros import ; absent ou mal formé = 200.
 import { getApps, initializeApp } from 'firebase-admin/app';
 import { getFirestore } from 'firebase-admin/firestore';
@@ -71,6 +72,7 @@ export function validerReglagesMaison(brut) {
   if (sortie.projet_plateforme_lie && !PROJET.test(sortie.projet_plateforme_lie)) throw new ReglagesMaisonIndisponibles('champ projet_plateforme_lie mal formé');
   // Mal formé : ignoré, jamais un refus d'accès. Les bornes sont recontrôlées là où la valeur sert (base/lecture-limite.js, non copié sur la plateforme).
   if (Number.isInteger(brut.lectures_ia_par_jour) && brut.lectures_ia_par_jour >= 0) sortie.lectures_ia_par_jour = brut.lectures_ia_par_jour;
+  if (typeof brut.suggestions_ia_plafond_eur === 'number' && brut.suggestions_ia_plafond_eur >= 0.1 && brut.suggestions_ia_plafond_eur <= 50) sortie.suggestions_ia_plafond_eur = brut.suggestions_ia_plafond_eur;
   return Object.freeze(sortie);
 }
 

@@ -333,10 +333,25 @@ Premier morceau de l'« étoile IA » : une table commune `reglages_ia` (migrati
 - **Qui peut quoi** : lire, tout le monde (écran, assistants, n8n). Écrire : une personne à l'écran. Passer en `auto` : l'écran seulement, jamais un assistant. Un assistant (profil écriture ou complet) peut seulement baisser (auto, puis manuel, puis sans IA), et seulement si le module le déclare. n8n n'écrit jamais ; sa lecture passe par la voie du serveur `robot_regles` (acteur `robot:regles`, rôle `porte`, sans entrée HTTP).
 - **Modules déclarés** : seul `achatsfactures` pour l'instant ; un module non déclaré (le Courrier) est refusé.
 - **Changement simultané** : chaque écriture porte le réglage qu'elle croyait voir (`mode_attendu`) ; s'il a changé entre-temps, la réponse est « a changé ». Un verrou par clé met deux personnes au même instant l'une après l'autre.
-- **Assistant (MCP)** : un outil en lecture seule, `lire_reglages_ia` (34 outils pour les Achats), aucun outil d'écriture.
+- **Assistant (MCP)** : un outil en lecture seule, `lire_reglages_ia` (36 outils pour les Achats avec les deux outils de suggestions de l'IA ci-dessous), aucun outil d'écriture.
 - **Limite connue** : le serveur ne connaît pas le rôle d'une personne (la liste des comptes de la maison est une liste d'adresses sans rôle) ; l'écran grisera l'étoile pour un lecteur (PR suivante).
 - **Sans la migration** : `regles_lire` répond « non installé », `regles_regler` refuse ; rien ne plante.
 - **Absent chez les clients** : le dossier `functions/src/base/` (porte de la base d'une maison) n'existe pas dans `functions-plateforme`.
+
+## Suggestions de l'IA par le serveur (PR A, 13/12/2026)
+
+**En une phrase (le calcul des lots)** : les articles libres sont classés par ce qu'ils ont coûté sur la période de l'espace (le plus lourd d'abord) ; le plus lourd pas encore placé forme un lot avec les 29 articles dont la désignation partage le plus de mots (dimensions comprises), puis on recommence ; les isolés vont par lots de 30 selon leur poids ; les lots jamais regardés (ou regardés le plus anciennement) partent avant les autres.
+
+Plus de n8n pour « Demander des suggestions à l'IA » dans les bases Cloud SQL : tout vit dans notre code, derrière UNE porte `suggestions_articles` (étapes `etat`, `lancer`, `continuer`, `arreter`), la même pour l'écran et l'assistant. Migration **090** (pas encore installée) : trois tables (`suggestions_ia_passes`, `suggestions_ia_lots`, `suggestions_ia_lots_articles`), la raison / confiance / passe de l'IA sur chaque suggestion (colonnes de `rapprochements_articles_tous`, lues par la vue `v_suggestions_ia_raisons`), la fonction `suggerer_groupe_ia` (enveloppe de celle de 042, qui ne change pas), et le tri préalable des lignes qui ne sont pas des articles.
+
+- **Une passe = un clic**, un bail de 150 s renouvelé à chaque vague, UNE vague à la fois (409 `passe_en_cours`), 10 lots de 30 articles en parallèle au plus (assistant : 5 lots, 25 s). Aucune connexion à la base n'est tenue pendant l'appel à l'IA. Une passe finie ne repart jamais ; 10 passes par jour au plus (jour de Paris).
+- **Argent** : plafond de 2 € par passe (réglable de 0,10 à 50 € dans la fiche de la maison) ; le coût d'un lot est réservé AVANT l'appel ; un appel parti compte toujours. Le coût de chaque lot est rangé sur le lot (`suggestions_ia_lots`) et dans `couts_ia` (voie `robot_lecture`, une ligne par appel, référence passe/rang/essai). Un coût inconnu n'est jamais inventé.
+- **Jamais validé** : l'IA ne fait que proposer ; l'humain a le dernier mot. Ce qui part chez l'IA : désignations, unités, dernier prix, numéros locaux 1 à 30 ; jamais un identifiant, une adresse ou un numéro de facture.
+- **Qui ne sont pas des articles** (frais, charges) : le code écarte les cas clairs avant les lots (`articles-nature.js`), l'IA n'ajoute que des cas clairs ; c'est une PROPOSITION de nature (jamais par-dessus le choix d'une personne), rien n'est supprimé, et `choisir_nature_article` rend la main à la personne (« C'est un article »).
+- **Qui peut quoi** : écran, tout ; assistant, `etat` pour tous les profils et `lancer` / `continuer` / `arreter` pour `ecriture` et `complet` ; n8n, les robots et la routine sont refusés avant la base. Deux outils MCP (36 outils pour les Achats).
+- **Limites connues** : « même renommé » n'est pas testable (un groupe refusé qui revient sous un autre nom passe) ; une réponse coupée par la limite de jetons garde ses lignes entières ; les bases Supabase gardent le webhook `suggestions`.
+- **Absent chez les clients** : le dossier `functions/src/base/` n'existe pas dans `functions-plateforme`.
+- **Retour arrière** : `outils/base/scripts/090-revenir.sql` (retire les droits de `porte`, n'efface aucune ligne).
 
 ## Relecture à fond des factures « À valider » (RF-1 et RF-2, 14/12/2026)
 

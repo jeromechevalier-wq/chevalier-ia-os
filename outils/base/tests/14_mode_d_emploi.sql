@@ -339,6 +339,19 @@ begin
   perform set_config('app.par_ou', v_par, false);
   perform set_config('app.utilisateur', v_qui, false);
 end $$;
+-- 090 : une passe de suggestions de l'IA, un lot et un article de lot (écrits comme le service : par l'écran, une personne ; données inventées), puis la voie et la personne d'avant sont remises.
+do $$
+declare v_par text := coalesce(current_setting('app.par_ou', true), ''); v_qui text := coalesce(current_setting('app.utilisateur', true), ''); v_passe uuid; v_lot uuid;
+begin
+  perform set_config('app.par_ou', 'ecran', false);
+  perform set_config('app.utilisateur', 'alice@exemple.test', false);
+  insert into public.suggestions_ia_passes (lancee_par, bail_expire_le, plafond_eur, modele) values ('alice@exemple.test', now() + interval '150 seconds', 2, 'modele-essai') returning id into v_passe;
+  insert into public.suggestions_ia_lots (passe_id, rang, essai, source_ref) values (v_passe, 1, 1, v_passe::text || '/1/1') returning id into v_lot;
+  insert into public.suggestions_ia_lots_articles (lot_id, passe_id, article_fournisseur_id) select v_lot, v_passe, a.id from public.articles_fournisseur a limit 1;
+  update public.suggestions_ia_passes set etat = 'terminee', fin_le = now() where id = v_passe;
+  perform set_config('app.par_ou', v_par, false);
+  perform set_config('app.utilisateur', v_qui, false);
+end $$;
 -- 074 : l'essai réel est celui de l'ÉCRAN (le numéro d'une facture ne se corrige que par cette voie) ; la voie est remise à vide après le bloc.
 select set_config('app.par_ou', 'ecran', false);
 
