@@ -787,6 +787,64 @@ try {
     } finally { espace = 'esp-a'; ia.mode = 'ok'; }
   });
 
+  // ————— RF : la relecture à fond (migration 089) contre la vraie base : un cas nominal, et DEUX factures au même numéro relues EN MÊME TEMPS (doublon croisé : la base en laisse passer une seule, sans fusion).
+  const rfm = await import(pathToFileURL(path.join(RACINE_DEPOT, 'functions/src/base/relecture-fond.js')));
+  const moteur = await import(pathToFileURL(path.join(RACINE_DEPOT, 'functions/src/base/lecture-factures/moteur.js')));
+  const accesRf = pb.creerAccesBase({ ouvrirConnexion: ouvrir });
+  const ROBOT_RF = { voie: 'robot_lecture', utilisateur: 'robot:lecture' };
+  const reponseRf = (numero, avecSiret, lignes) => JSON.stringify({ fournisseur: 'Fournisseur Fond SARL', numero, date: '2026-11-15', total_ht: 100, total_tva: 20, total_ttc: 120, ...(avecSiret ? { siret: '12345678200010' } : {}), lignes });
+  const L1 = [{ designation: 'Tube (inventé)', quantite: 2, unite: 'm', prix_unitaire_ht: 30, total_ht: 60 }, { designation: 'Raccord (inventé)', quantite: 4, unite: 'u', prix_unitaire_ht: 10, total_ht: 40 }];
+  const L2 = [{ designation: 'Tube (inventé)', reference: 'TB1', quantite: 2, unite: 'm', prix_unitaire_ht: 30, total_ht: 60 }, { designation: 'Raccord (inventé)', quantite: 4, unite: 'u', prix_unitaire_ht: 10, total_ht: 40 }];
+  const relireFond = async (fiche, version = 1) => {
+    const config = await configuration();
+    return rfm.relireAFond({ lireFacture: moteur.lireFacture, acces: accesRf, robot: ROBOT_RF, config, factureId: fiche, version, stockage, identite: { siren: '356000000', siret: null, noms: ['Client Exemple'] },
+      client: creerClient({ cle: 'cle-fausse-de-test' }), modele: 'exemple/modele-de-lecture', modeleSecours: 'exemple/modele-de-lecture', delais: lc.DELAIS_IA_ROUTINE });
+  };
+  await verifier('RF.1 la relecture à fond complète le SIREN, remplace les lignes (anciennes archivées), note le coût, ne touche ni la décision ni le scan d\'origine', async () => {
+    remettre(); espace = 'esp-i';
+    try {
+      ia.reponse = reponseRf('RF-1', false, L1);
+      const a = nouveauScan();
+      await service.routine();
+      assert.equal(lignesDe(a.fiche), 2);
+      assert.equal(admin(`select coalesce(fournisseur_siren, 'vide') from public.factures_identite where id = '${a.fiche}'`), 'vide');
+      const avant = admin(`select to_jsonb(s)::text from public.factures_scans s where facture_id = '${a.fiche}' and source_nom = 'lecture:courrier'`);
+      ia.reponse = reponseRf('RF-1', true, L2);
+      const r = await relireFond(a.fiche);
+      assert.equal(r.ecrit, true);
+      assert.equal(r.siren, 'complete');
+      assert.equal(admin(`select fournisseur_siren from public.factures_identite where id = '${a.fiche}'`), '123456782');
+      assert.equal(nb(`select count(*) from public.factures_scans where facture_id = '${a.fiche}' and source_nom = 'relecture:fond' and source_ref = '${a.fiche}/fond-1' and par_ou = 'robot:lecture'`), 1);
+      assert.equal(lignesDe(a.fiche), 2);
+      assert.equal(nb(`select count(*) from public.lignes_facture_lues where facture_id = '${a.fiche}' and archive_le is not null`), 2, 'anciennes lignes archivées, jamais effacées');
+      assert.equal(nb(`select count(*) from public.lignes_facture_lues where facture_id = '${a.fiche}' and archive_le is null and reference_fournisseur = 'TB1'`), 1);
+      assert.equal(nb(`select count(*) from public.couts_ia where cle_fiche = '${a.fiche}' and workflow = 'relecture-fond'`), 1);
+      assert.equal(admin(`select to_jsonb(s)::text from public.factures_scans s where facture_id = '${a.fiche}' and source_nom = 'lecture:courrier'`), avant, 'le scan d\'origine n\'est jamais modifié');
+      await assert.rejects(relireFond(a.fiche), (e) => e.raison === 'deja_relue', 'une seule fois par version');
+      assert.equal(ia.appels > 0, true);
+    } finally { espace = 'esp-a'; ia.reponse = null; }
+  });
+
+  await verifier('RF.2 deux factures au même numéro, relues en même temps : une seule reçoit le SIREN, l\'autre est refusée « doublon », aucune fusion, aucune erreur de plus', async () => {
+    remettre(); espace = 'esp-i';
+    try {
+      ia.reponse = reponseRf('RF-D', false, L1);
+      const a = nouveauScan(); const b = nouveauScan();
+      await service.routine();
+      assert.equal(lignesDe(a.fiche), 2); assert.equal(lignesDe(b.fiche), 2);
+      ia.reponse = reponseRf('RF-D', true, L2);
+      const sorties = await Promise.allSettled([relireFond(a.fiche), relireFond(b.fiche)]);
+      const ok = sorties.filter((x) => x.status === 'fulfilled');
+      const refus = sorties.filter((x) => x.status === 'rejected');
+      assert.equal(ok.length, 1, JSON.stringify(sorties.map((x) => x.status === 'rejected' ? x.reason?.raison ?? x.reason?.message : 'ok')));
+      assert.equal(refus.length, 1);
+      assert.equal(refus[0].reason.raison, 'doublon');
+      assert.equal(nb(`select count(*) from public.factures_scans where source_nom = 'relecture:fond' and facture_id in ('${a.fiche}', '${b.fiche}')`), 1);
+      assert.equal(nb(`select count(*) from public.factures_identite where id in ('${a.fiche}', '${b.fiche}') and fournisseur_siren is null`), 1, 'l\'autre fiche garde ses clés, aucune fusion');
+      assert.equal(nb(`select count(*) from public.couts_ia where cle_fiche in ('${a.fiche}', '${b.fiche}') and workflow = 'relecture-fond'`), 2, 'les deux appels payés sont notés');
+    } finally { espace = 'esp-a'; ia.reponse = null; }
+  });
+
   await verifier('7b.11 la connexion revient propre après la lecture', async () => {
     const c = await pool.connect();
     try { const x = (await c.query("select current_user as u, coalesce(current_setting('app.espace_id', true), '') as e")).rows[0]; assert.deepEqual(x, { u: 'porte_fn', e: '' }); } finally { c.release(); }

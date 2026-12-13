@@ -54,8 +54,8 @@ const SQL_COPIE = 'insert into public.factures_scans (source_nom, source_ref, fa
   + 'returning id, case when jsonb_typeof(extraction -> \'bons\') = \'array\' then jsonb_array_length(extraction -> \'bons\') else 0 end as bons';
 const SQL_JOURNAL = 'select public.journaliser_modification(\'factures_scans\', $1, \'creation\', $2, null, $3::jsonb, $4::jsonb)';
 
-const centimes = (v) => (v === null || v === undefined || v === '' ? null : Math.round(Number(v) * 100));
-const memeMontant = (a, b) => centimes(a) !== null && centimes(a) === centimes(b);
+export const centimes = (v) => (v === null || v === undefined || v === '' ? null : Math.round(Number(v) * 100));
+export const memeMontant = (a, b) => centimes(a) !== null && centimes(a) === centimes(b);
 const numeroNu = (v) => String(v ?? '').toUpperCase().replace(/[^A-Z0-9]/g, '');
 
 /** La lecture colle-t-elle à la facture enregistrée : numéro, type, totaux HT et TTC, nombre de lignes et montant HT à chaque position. */
@@ -68,14 +68,14 @@ export function colle({ scan, lignes }, affiche, enregistrees) {
 
 const nomNu = (v) => String(v ?? '').normalize('NFD').replace(/\p{M}/gu, '').toUpperCase().replace(/[^A-Z0-9]/g, '');
 /** La même tolérance que `lignes_etat` (vue factures) : 0,01 € × (nombre de lignes + 1). Rend null quand rien ne se compare. */
-function faitLeHT(lignes, ht, type) {
+export function faitLeHT(lignes, ht, type) {
   const montants = lignes.map((l) => centimes(l.montant_ht)).filter((c) => c !== null);
   if (centimes(ht) === null || !montants.length) return null;
   const somme = montants.reduce((t, c) => t + c, 0);
   return Math.abs((type === 'avoir' ? Math.abs(somme) : somme) - centimes(ht)) <= lignes.length + 1;
 }
 /** Le même fournisseur : le SIREN quand les deux lectures en portent un, sinon le même nom. */
-function memeFournisseur(scan, affiche) {
+export function memeFournisseur(scan, affiche) {
   const a = affiche.extraction?.fournisseur?.siren;
   const b = scan.extraction?.fournisseur?.siren;
   if (a && b) return a === b;
@@ -103,7 +103,7 @@ export function completerRemplacement(nouvelle, { le, scan, avant, apres }) {
   };
 }
 
-const canonique = (v) => JSON.stringify(v, (_, x) => (x && typeof x === 'object' && !Array.isArray(x) ? Object.fromEntries(Object.entries(x).sort(([a], [b]) => (a < b ? -1 : 1))) : x));
+export const canonique = (v) => JSON.stringify(v, (_, x) => (x && typeof x === 'object' && !Array.isArray(x) ? Object.fromEntries(Object.entries(x).sort(([a], [b]) => (a < b ? -1 : 1))) : x));
 
 /**
  * Ce qu'une relecture ajoute à l'analyse (la base le pose par-dessus l'ancienne : un relevé que la nouvelle lecture ne donne pas reste tel quel).

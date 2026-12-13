@@ -24,6 +24,7 @@ import { creerGestionnaireTableauCrm } from './tableaudebord.js';
 import { creerAppelAccorderAcces, ligneDeJournalBase, COMPTES_BASE } from './base/acces-appel.js';
 import { creerGestionnaireBasePorte, creerLecteurConfiguration, creerLecteurCleN8n, creerLecteurCleCopie, creerStockageGcs, ligneDeJournalPorte } from './base/porte-base.js';
 import { creerServiceLecture, ligneDeJournalLecture } from './base/lecture-courrier.js';
+import { creerRoutineFond } from './base/relecture-fond-routine.js';
 import { creerServicePont, ligneDeJournalPont } from './base/pont-tresorerie.js';
 import { creerServiceAjout } from './base/ajout-facture.js';
 import { creerServiceRegles } from './base/regles-ia.js';
@@ -290,6 +291,21 @@ const serviceLecturePorte = creerServiceLecture({
 export const achatsLireFacturesCourrier = onSchedule(
   { region: 'europe-west9', schedule: '*/2 * * * *', timeZone: 'Europe/Paris', timeoutSeconds: 540, memory: '2GiB', maxInstances: 1, concurrency: 1, serviceAccount: compteDeService('porte-serveur') },
   async () => { await serviceLecturePorte.routine(); },
+);
+// Relecture à fond (RF-2, migration 089) : TOUTES LES 2 MINUTES, mais ÉTEINTE tant que la variable `RELECTURE_FOND_VERSION` n'est pas posée (une ligne de journal). Allumée, elle relit les factures « À valider » par lots de 10 en
+// parallèle (plafond d'argent, marques, rapport : base/relecture-fond-pilotage.js). Réservée à la maison qui a une base (RESERVEES_JEROME, .github/A-FAIRE.md) ; installation de la migration 089 et allumage : jamais par le codeur.
+const routineRelectureFond = creerRoutineFond({
+  lireConfiguration: creerLecteurConfiguration({ lireSecret: lecteurSecretsPorte }),
+  ouvrirConnexion: ouvreurPorte,
+  stockage: creerStockageGcs(),
+  lireSecret: lecteurSecretsPorte,
+  lireIdentite: () => lireIdentiteAchats(donnees),
+  chercherEntreprise: creerChercheurEntreprise({ origine: 'lecture' }),
+  journal: (e) => process.stdout.write(`${ligneDeJournalLecture(e)}\n`),
+});
+export const achatsRelireAFond = onSchedule(
+  { region: 'europe-west9', schedule: '*/2 * * * *', timeZone: 'Europe/Paris', timeoutSeconds: 300, memory: '2GiB', maxInstances: 1, concurrency: 1, serviceAccount: compteDeService('porte-serveur') },
+  async () => { await routineRelectureFond.passage(); },
 );
 // Pont des Achats vers la Trésorerie (PR 2 du module, migration 083, 11/12/2026) : TOUTES LES 5 MINUTES, la routine ajoute, retire, remet et date les lignes par les fonctions tresorerie_pont_* de la base (voie neutre
 // « routine », jamais d'écriture directe) ; la nuit à 3 h 07, un contrôle (réparation puis lecture seule) écrit UNE ligne de journal, en ERREUR s'il y a un écart (alerte de surveillance à créer avant le jour J).

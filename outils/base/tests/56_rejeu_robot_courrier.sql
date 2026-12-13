@@ -244,6 +244,7 @@ select pg_temp.entrer(null, '');
 \ir ../migrations/086_previsionnel_balance_pdf.sql
 \ir ../migrations/087_tresorerie_reprise.sql
 \ir ../migrations/088_reglages_ia.sql
+\ir ../migrations/089_relecture_a_fond.sql
 \ir aides.inc
 select pg_temp.entrer('espace-a', 'migration');
 do $$
@@ -274,9 +275,12 @@ do $$
 declare v_t text;
 begin
   foreach v_t in array array['courrier_courriels', 'courrier_pieces', 'courrier_tris', 'courrier_propositions', 'courrier_rangements', 'courrier_regles', 'courrier_boites', 'achats_bl_recus',
-                              'ibans_confirmes', 'chantiers', 'fournisseurs', 'articles_fournisseur', 'couts_ia'] loop
+                              'ibans_confirmes', 'chantiers', 'fournisseurs', 'articles_fournisseur'] loop
     begin execute format('select 1 from public.%I limit 1', v_t); raise exception '7b.11 bis : robot_lecture a pu lire % après le rejeu', v_t; exception when insufficient_privilege then null; end;
   end loop;
+  -- 089 : couts_ia n'est lisible que par deux colonnes (workflow, cout_eur) ; tout le reste lui reste refusé.
+  begin perform modele from public.couts_ia limit 1; raise exception '7b.11 bis : robot_lecture a pu lire une colonne de couts_ia après le rejeu'; exception when insufficient_privilege then null; end;
+  begin perform * from public.couts_ia limit 1; raise exception '7b.11 bis : robot_lecture a pu lire toute la table couts_ia après le rejeu'; exception when insufficient_privilege then null; end;
   foreach v_t in array array['courrier_courriels', 'courrier_pieces', 'courrier_tris', 'courrier_propositions', 'courrier_rangements', 'courrier_regles', 'courrier_boites', 'achats_bl_recus',
                               'factures_decisions', 'ibans_confirmes', 'chantiers', 'fournisseurs', 'articles_fournisseur', 'factures_corrections'] loop
     begin execute format('insert into public.%I default values', v_t); raise exception '7b.11 bis : robot_lecture a pu ajouter dans % après le rejeu', v_t; exception when insufficient_privilege then null; end;

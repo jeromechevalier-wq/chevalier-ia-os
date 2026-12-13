@@ -336,3 +336,15 @@ Premier morceau de l'« étoile IA » : une table commune `reglages_ia` (migrati
 - **Limite connue** : le serveur ne connaît pas le rôle d'une personne (la liste des comptes de la maison est une liste d'adresses sans rôle) ; l'écran grisera l'étoile pour un lecteur (PR suivante).
 - **Sans la migration** : `regles_lire` répond « non installé », `regles_regler` refuse ; rien ne plante.
 - **Absent chez les clients** : le dossier `functions/src/base/` (porte de la base d'une maison) n'existe pas dans `functions-plateforme`.
+
+## Relecture à fond des factures « À valider » (RF-1 et RF-2, 14/12/2026)
+
+Les factures déjà dans « À valider » peuvent être **relues à fond avec le moteur d'aujourd'hui et l'IA, sans que personne les redépose** (SIREN par TVA, bas de page, TVA européenne, règle Denier, remises, bons de livraison). Migration 089 (pas encore installée : jamais par le codeur).
+
+- **Ce qui s'écrit**, pour UNE facture, en UNE transaction : un scan `relecture:fond` (ajout seul ; l'ancien scan reste), les lignes remplacées (les anciennes sont archivées, jamais effacées), une ligne de journal. Le SIREN de la fiche est recalé par le déclencheur existant, jamais par une écriture directe.
+- **Ce qui ne change jamais** : la décision, l'archivage, l'agence, le chantier, le numéro, la date, les totaux, le type, l'expéditeur, le fichier. Un total, une date, un type, un SIREN ou un IBAN différent : RIEN n'est écrit et la facture est comptée avec sa raison nommée (`siren_different`, `totaux_differents`, `iban_perdu`…). Une facture décidée (même rouverte), archivée, corrigée à la main, contestée, « à négocier » ou dont la lecture normale n'est pas finie n'est pas touchée.
+- **Une fois par version** : la référence `<facture>/fond-<n>` est unique ; relire dans une version suivante demande un nouveau numéro de version.
+- **Pilotage** : jusqu'à 10 factures en parallèle par lot, une transaction par facture, une marque « commencée » écrite AVANT l'appel payant (jamais repayée), plafond d'argent vérifié avant chaque lot avec la marge du pire cas (10 × 0,05 €, 3 € au total), arrêt de tout nouveau lot au premier échec inattendu, 120 s par passage, nombre de lots dans le rapport (journal `relecture_fond`). Éteinte tant que `RELECTURE_FOND_VERSION` n'est pas posée.
+- **Coûts** : une ligne `couts_ia` par appel (workflow `relecture-fond`). Le rôle de lecture ne lit que les colonnes `workflow` et `cout_eur` (le plafond), jamais le reste.
+- **Retour arrière** : `outils/base/scripts/089-revenir.sql` (global) ; `outils/base/scripts/089-revenir-facture.sql` (une facture, par un scan de reprise).
+- **Contrôles avant / après** : seuls ceux qui ne dépendent d'aucune autre facture (totaux, SIRET, destinataire) sont comptés dans le journal, en états seulement.
