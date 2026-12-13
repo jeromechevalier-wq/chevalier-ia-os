@@ -276,6 +276,16 @@ export function ibanMasque(brut) {
   return !ibanValide(n);
 }
 
+/** IBAN imprimé avec des étoiles ou des points : la normalisation retire ces signes, il ne reste qu'un IBAN TRONQUÉ (très court). */
+export const ibanEtoile = (brut) => /[*•●]/.test(String(brut ?? ''));
+/** IBAN PARTIEL : pays connu, clé fausse et plus court qu'un IBAN complet du pays (lecture tronquée ou IBAN masqué sur le document). */
+export function ibanPartiel(brut) {
+  const n = normaliserIban(brut);
+  if (!n || ibanValide(n)) return false;
+  const longueur = LONGUEUR_IBAN[n.slice(0, 2)];
+  return longueur !== undefined && n.length < longueur;
+}
+
 // ---------- 5. IBAN : un seul contrôle, des avertissements simples (décision du 12/12/2026 : « IBAN différent » et « IBAN invalide ») ----------
 // Les virements ne se font pas avec notre outil : plus de vérification, de saisie à la main ni d'IBAN « faux » ; l'IBAN d'une facture est comparé à celui que les factures
 // ACCEPTÉES du même fournisseur portaient (une facture non acceptée ne sert jamais de référence : sinon une fausse facture se validerait elle-même).
@@ -283,8 +293,11 @@ export function ibanMasque(brut) {
 /** La phrase de l'unique alerte IBAN. */
 export const PHRASE_IBAN_DIFFERENT = 'IBAN différent de celui que ce fournisseur utilisait';
 export const PHRASE_IBAN_IDENTIQUE = 'Identique à celui des factures acceptées de ce fournisseur';
-/** IBAN dont la clé de contrôle est fausse (souvent un IBAN mal lu par l'IA) : décision du 12/12/2026, GARDÉ en simple information (même famille que « IBAN différent » : sans motif, sans blocage). */
-export const PHRASE_IBAN_INVALIDE = 'IBAN invalide : comparer avec le PDF';
+/** IBAN COMPLET dont la clé de contrôle est fausse (souvent un IBAN mal lu par l'IA) : décision du 12/12/2026, GARDÉ en simple information (même famille que « IBAN différent » : sans motif, sans blocage), orange. */
+export const PHRASE_IBAN_INVALIDE = 'IBAN à vérifier : la clé de contrôle ne correspond pas';
+/** IBAN masqué sur le document (étoiles) ou lu en partie : état neutre, aucune alerte (décision du 13/12/2026 : l'alerte ne sonne que si l'IBAN CHANGE). */
+export const PHRASE_IBAN_PARTIEL = 'IBAN non lisible en entier (masqué sur le document)';
+export const BULLE_IBAN_PARTIEL = 'Le document imprime cet IBAN en partie masqué (ou la lecture n’en a pris qu’une partie) : il n’y a rien à comparer. L’IBAN lu est gardé tel quel ; l’alerte ne sonne que si un IBAN complet change.';
 export const PHRASE_IBAN_RIEN_A_COMPARER = 'Aucun IBAN sur ses factures acceptées : rien à comparer';
 /** `memeFournisseur` : les autres factures du même SIREN (null = lecture impossible). Sans lecture, sans SIRET, sans IBAN ou avec un IBAN masqué : gris, sans alerte. */
 export function controleIban(f, memeFournisseur = []) {
@@ -292,11 +305,12 @@ export function controleIban(f, memeFournisseur = []) {
   const iban = ibanFacture(f);
   if (!iban) return { ...base, etat: 'indisponible', phrase: aucunIban };
   if (ibanMasque(iban)) return { ...base, etat: 'indisponible', phrase: PHRASE_IBAN_MASQUE }; // gris, sans alerte (rien à payer sur cet IBAN)
+  if (ibanEtoile(f.extraction?.iban) || ibanPartiel(iban)) return { ...base, etat: 'indisponible', phrase: PHRASE_IBAN_PARTIEL, bulle: BULLE_IBAN_PARTIEL }; // gris « – ⓘ », compté « aucun point relevé »
   if (!ibanValide(iban)) return { ...base, etat: 'alerte', sansMotif: true, phrase: PHRASE_IBAN_INVALIDE }; // information seule : n'entre ni dans les alertes ni dans les points à vérifier
   const siren = f.fournisseur_siren ?? sirenDe(f.extraction);
   if (!siren) return { ...base, etat: 'indisponible', phrase: PHRASE_SIRET_NON_LU };
   if (memeFournisseur === null) return { ...base, etat: 'indisponible', phrase: PHRASE_PRECEDENTES_ILLISIBLES };
-  const connus = new Set(memeFournisseur.filter((a) => a.id !== f.id && a.statut === 'acceptee').map((a) => normaliserIban(a.iban_normalise)).filter((x) => !!x && !ibanMasque(x)));
+  const connus = new Set(memeFournisseur.filter((a) => a.id !== f.id && a.statut === 'acceptee').map((a) => normaliserIban(a.iban_normalise)).filter((x) => !!x && !ibanMasque(x) && !ibanPartiel(x)));
   if (connus.size === 0) return { ...base, etat: 'indisponible', phrase: PHRASE_IBAN_RIEN_A_COMPARER };
   if (connus.has(iban)) return { ...base, etat: 'ok', phrase: PHRASE_IBAN_IDENTIQUE };
   return { ...base, etat: 'alerte', sansMotif: true, phrase: PHRASE_IBAN_DIFFERENT };

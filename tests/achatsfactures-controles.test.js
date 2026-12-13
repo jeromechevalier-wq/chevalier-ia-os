@@ -6,7 +6,7 @@ import { readFileSync, readdirSync } from 'node:fs';
 import { expect } from './_expect-achatsfactures.js';
 import {
   PREFIXE_SIRET_EXCEPTION,
-  controleIban, PHRASE_IBAN_INVALIDE, PHRASE_IBAN_DIFFERENT, PHRASE_IBAN_IDENTIQUE, PHRASE_IBAN_RIEN_A_COMPARER, PHRASE_IBAN_MASQUE, ibanValide, normaliserIban, synthese, controleDestinataire as controleDestinataireBrut,
+  controleIban, PHRASE_IBAN_INVALIDE, PHRASE_IBAN_DIFFERENT, PHRASE_IBAN_IDENTIQUE, PHRASE_IBAN_RIEN_A_COMPARER, PHRASE_IBAN_MASQUE, PHRASE_IBAN_PARTIEL, ibanPartiel, ibanValide, normaliserIban, synthese, controleDestinataire as controleDestinataireBrut,
   controleDoublon, numeroNormalise, sirenDe, controleSiret, controleTotaux, controleLignes, controlerFacture as controlerFactureBrut, luhnValide, siretValide, nomsCoherents, alertesAffichees, phraseApresDecision, controlesApresDecision,
 } from '../js/modules/achatsfactures/controles.js';
 import * as tousLesControles from '../js/modules/achatsfactures/controles.js';
@@ -250,13 +250,38 @@ describe('IBAN : format', () => {
   })
   test('IBAN invalide (clé fausse, souvent mal lu) : information seule, sans motif, jamais rouge ni dans les alertes ; l’IBAN étranger valide n’est plus jugé', () => {
     const c = controleIban(moiIban('FR7630006000011234567890188'), [liee({})])
-    expect(c).toMatchObject({ id: 'iban', etat: 'alerte', sansMotif: true, phrase: 'IBAN invalide : comparer avec le PDF' })
-    expect(PHRASE_IBAN_INVALIDE).toBe('IBAN invalide : comparer avec le PDF')
+    expect(c).toMatchObject({ id: 'iban', etat: 'alerte', sansMotif: true, phrase: 'IBAN à vérifier : la clé de contrôle ne correspond pas' })
+    expect(PHRASE_IBAN_INVALIDE).toBe('IBAN à vérifier : la clé de contrôle ne correspond pas')
     expect(controleIban(moiIban('FR7630006000011234567890188'), null)).toMatchObject({ etat: 'alerte', sansMotif: true }) // même sans lecture des autres factures
     expect(alertesAffichees([c])).toEqual([])
-    expect(synthese([c])).toContain('1 avertissement : IBAN invalide')
-    expect(synthese([c])).not.toContain('à vérifier')
+    expect(synthese([c])).toContain('1 avertissement : IBAN à vérifier')
+    expect(synthese([c])).toContain('Aucun point relevé')
     expect(controleIban(moiIban('DE89 3704 0044 0532 0130 00'), [liee({})])).toMatchObject({ etat: 'alerte', sansMotif: true, phrase: PHRASE_IBAN_DIFFERENT })
+  })
+  test('P1 IBAN masqué par des étoiles ou tronqué (EDF) : gris « non lisible en entier » avec sa bulle, jamais d’alerte, « aucun point relevé » ; la valeur lue n’est pas touchée', () => {
+    const etoiles = { id: 'me', iban_normalise: 'FR761910614360', extraction: extr({ iban: 'FR7630003***70***866***' }) }
+    const avant = JSON.stringify(etoiles)
+    for (const f of [etoiles, { id: 'me', iban_normalise: 'FR761910614360', extraction: null }, moiIban('FR7630003***70***866***'), moiIban('FR76 1910 6143 60')]) {
+      const c = controleIban(f, [liee({})])
+      expect(c).toMatchObject({ etat: 'indisponible', phrase: PHRASE_IBAN_PARTIEL })
+      expect(c.bulle).toBeTruthy(); expect(c.sansMotif).toBeUndefined()
+      expect(alertesAffichees([c])).toEqual([])
+      expect(synthese([c])).not.toContain('avertissement')
+    }
+    expect(JSON.stringify(etoiles)).toBe(avant)
+    expect(PHRASE_IBAN_PARTIEL).toBe('IBAN non lisible en entier (masqué sur le document)')
+    expect(ibanPartiel('FR761910614360')).toBe(true)
+    expect(ibanPartiel('FR7630006000011234567890188')).toBe(false) // complet, clé fausse : orange, pas partiel
+    expect(ibanPartiel('FR7630006000011234567890189')).toBe(false) // complet et valide
+  })
+  test('P2 un IBAN partiel n’est jamais une référence « connu » : une facture acceptée tronquée ne fait pas sonner la suivante', () => {
+    const c = controleIban(moiIban(IBAN_FR), [liee({ iban_normalise: 'FR761910614360' })])
+    expect(c).toMatchObject({ etat: 'indisponible', phrase: PHRASE_IBAN_RIEN_A_COMPARER })
+  })
+  test('P3 clé fausse sur un IBAN complet : orange « à vérifier », sans motif ; IBAN différent d’un IBAN connu : toujours l’avertissement orange déjà en place', () => {
+    const c = controleIban(moiIban('FR7630006000011234567890188'), [liee({})])
+    expect(c).toMatchObject({ etat: 'alerte', sansMotif: true, phrase: 'IBAN à vérifier : la clé de contrôle ne correspond pas' })
+    expect(controleIban(moiIban(IBAN_FR), [liee({ iban_normalise: IBAN_FR2 })])).toMatchObject({ etat: 'alerte', sansMotif: true, phrase: PHRASE_IBAN_DIFFERENT })
   })
   test('gris : aucun IBAN lu (jamais rouge) ; anciennes factures sans le champ', () => {
     expect(controleIban(moiIban(null), [liee({})])).toMatchObject({ etat: 'indisponible', phrase: 'Aucun IBAN lu' })

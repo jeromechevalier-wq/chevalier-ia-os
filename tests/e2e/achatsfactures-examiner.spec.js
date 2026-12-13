@@ -422,7 +422,7 @@ test('C2-1 IBAN différent de celui des factures acceptées : UNE ligne orange, 
   await expect(controle).toHaveAttribute('data-etat', 'alerte');
   await expect(controle).toContainText('IBAN différent de celui que ce fournisseur utilisait');
   await expect(bloc(page, 'controles').locator('[data-role="synthese"]')).toContainText('1 avertissement');
-  await expect(bloc(page, 'controles').locator('[data-role="synthese"]')).not.toContainText('à vérifier');
+  await expect(bloc(page, 'controles').locator('[data-role="synthese"]')).toContainText('Aucun point relevé');
   const decision = bloc(page, 'decision');
   await expect(decision.locator('[data-action="accepter"]')).toHaveText(/^\s*Accepter\s*$/);
   await expect(decision.locator('[data-champ="motif-acceptation"]')).toHaveCount(0);
@@ -443,9 +443,9 @@ test('C2-3 IBAN invalide (clé fausse, souvent mal lu) : UNE ligne orange en inf
   const controle = bloc(page, 'controles').locator('li.controle', { hasText: 'IBAN' }).first();
   await expect(controle).toBeVisible();
   await expect(controle).toHaveAttribute('data-etat', 'alerte');
-  await expect(controle).toContainText('IBAN invalide : comparer avec le PDF');
+  await expect(controle).toContainText('IBAN à vérifier : la clé de contrôle ne correspond pas');
   await expect(bloc(page, 'controles').locator('[data-role="synthese"]')).toContainText('1 avertissement');
-  await expect(bloc(page, 'controles').locator('[data-role="synthese"]')).not.toContainText('à vérifier');
+  await expect(bloc(page, 'controles').locator('[data-role="synthese"]')).toContainText('Aucun point relevé');
   const decision = bloc(page, 'decision');
   await expect(decision.locator('[data-action="accepter"]')).toHaveText(/^\s*Accepter\s*$/);
   await expect(decision.locator('[data-champ="motif-acceptation"]')).toHaveCount(0);
@@ -669,7 +669,7 @@ test('T2 facture acceptée (essai réel du 28/11/2026) : « Nos contrôles » ne
   await decision.locator('[data-action="accepter"]').click();
   await expect(page.locator('[data-role="statut"]')).toHaveText('Acceptée');
   await expect(controles.locator('[data-role="synthese"]')).toContainText('relevé');
-  await expect(controles.locator('[data-role="synthese"]')).not.toContainText('à vérifier'); // la synthèse seulement : la phrase du SIRET relu sur l'image contient « à vérifier »
+  await expect(controles.locator('[data-role="synthese"]')).toContainText('Aucun point relevé'); // la synthèse seulement : la phrase du SIRET relu sur l'image contient « à vérifier »
   expect(await controles.locator('[data-controle]').evaluateAll((l) => l.map((e) => e.dataset.etat ?? ''))).toEqual(etatsAvant);
   await controles.scrollIntoViewIfNeeded();
   await capturer(page, info, 'T2-acceptee-sans-avant-accepter');
