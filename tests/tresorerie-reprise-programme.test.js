@@ -1,7 +1,7 @@
 // Trésorerie, PR 10 : le programme de lecture du classeur (scripts/tresorerie-reprise.js). Classeur INVENTÉ, sorties dans un dossier temporaire hors dépôt. Aucun réseau.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtempSync, writeFileSync, readFileSync, statSync } from 'node:fs';
+import { mkdtempSync, writeFileSync, readFileSync, statSync, chmodSync, mkdirSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -37,7 +37,8 @@ test('T-PR10.C2 rejouable : le même classeur donne le même lot, à l\'octet pr
 test('T-PR10.C3 le résumé ne dit que des nombres (jamais un nom ni un numéro), avec la phrase de confirmation et la preuve', () => {
   const texte = resume(executer([...base, '--attendu-a-payer', '100,00', '--attendu-a-recevoir', '1000,00']));
   assert.match(texte, /Lignes reprises : 2/);
-  assert.match(texte, /REPRENDRE 2 LIGNES/);
+  assert.match(texte, /Reprise nommée [0-9a-f]{12}/);
+  assert.ok(!/REPRENDRE/.test(texte));   // la phrase est donnée par l'écran (la base compte les lignes réellement nouvelles)
   assert.match(texte, /Preuve INCOMPLÈTE|Preuve : le total non payé repris/);
   assert.ok(!/Société|FA-1|FC-1|CP-1/.test(texte));
   assert.match(resume(executer(base)), /aucun total attendu/);
@@ -67,4 +68,20 @@ test('T-PR10.C5 un plan incomplet est refusé (jamais deviné), un classeur illi
   assert.throws(() => executer(['--classeur', faux, '--plan', plan, '--sortie', sortie]), (e) => e.code === 'classeur_illisible');
   const cassé = join(dossier, 'plan-casse.json'); writeFileSync(cassé, '{');
   assert.throws(() => executer(['--classeur', classeur, '--plan', cassé, '--sortie', sortie]), (e) => e.code === 'plan_invalide');
+});
+
+test('T-PR10.C6 un lot que la porte refuserait n\'est pas écrit : le programme dit la RAISON (numéro trop long, lot vide) ; les droits 600 sont remis sur un fichier qui existait', () => {
+  const long = join(dossier, 'long.xlsx');
+  writeFileSync(long, fabriquerClasseurEssai([{ nom: 'Janvier 2026', lignes: [...entete(), ['Société A', 'N'.repeat(101), d('2026-01-02'), -100]] }]));
+  assert.throws(() => executer(['--classeur', long, '--plan', plan, '--sortie', join(dossier, 'sortie-long'), '--aujourdhui', '2026-12-15']), (e) => e.code === 'lot_invalide' && /numéro de facture/.test(e.message));
+  const vide = join(dossier, 'vide.xlsx');
+  writeFileSync(vide, fabriquerClasseurEssai([{ nom: 'Janvier 2026', lignes: [...entete(), ['certificat de paiement', 'CP-1', d('2026-01-05'), 500]] }]));
+  assert.throws(() => executer(['--classeur', vide, '--plan', plan, '--sortie', join(dossier, 'sortie-vide'), '--aujourdhui', '2026-12-15']), (e) => e.code === 'lot_invalide' && /vide/.test(e.message));
+  // Un fichier déjà là, lisible par tous : il est refermé à 600.
+  const s2 = join(dossier, 'sortie-existante'); mkdirSync(s2);
+  writeFileSync(join(s2, 'reprise-lot.json'), 'ancien'); chmodSync(join(s2, 'reprise-lot.json'), 0o644);
+  writeFileSync(join(s2, 'a-relire.csv'), 'ancien'); chmodSync(join(s2, 'a-relire.csv'), 0o644);
+  const r = executer(['--classeur', classeur, '--plan', plan, '--sortie', s2, '--aujourdhui', '2026-12-15']);
+  assert.equal(statSync(r.fichierLot).mode & 0o077, 0);
+  assert.equal(statSync(r.fichierListe).mode & 0o077, 0);
 });

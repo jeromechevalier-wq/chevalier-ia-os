@@ -43,6 +43,10 @@ export const MOTIFS = Object.freeze({
   cellule_fusionnee: ['a_verifier', 'Cellules fusionnées : ligne ignorée. À vérifier.'],
   montant_illisible: ['a_verifier', 'Le montant est du texte, pas un nombre : ligne ignorée. À vérifier.'],
   sans_montant: ['a_verifier', 'Pas de montant : ligne ignorée. À vérifier.'],
+  montant_trop_precis: ['a_verifier', 'Le montant a plus de deux décimales : ligne ignorée (je n’arrondis pas). À vérifier.'],
+  sens_conflit: ['a_completer', 'La même société est classée client dans une zone et fournisseur dans une autre : à compléter. La ligne n’est pas reprise.'],
+  paiement_futur: ['a_completer', 'La date de paiement est dans le futur : à compléter. La ligne n’est pas reprise (jamais cochée payée à l’avance).'],
+  sans_numero_ni_date: ['a_verifier', 'Ni numéro ni date de facture : impossible de reconnaître une copie, la ligne est reprise telle quelle. À vérifier.'],
 });
 
 // ————— Aides —————
@@ -73,6 +77,12 @@ export function lireDate(v) {
 }
 /** 12.34 → 1234 (centimes entiers) ; 1234.5 → 123450. */
 export const versCentimes = (x) => Math.round(x * 100);
+/** Comme versCentimes, mais EXACT : rend null si le nombre a plus de deux décimales (un bruit de calcul de l'ordre du millionième est toléré). Jamais d'arrondi caché. */
+export function centimesExacts(x) {
+  if (typeof x !== 'number' || !Number.isFinite(x)) return null;
+  const c = Math.round(x * 100);
+  return Math.abs(x * 100 - c) <= 1e-6 * Math.max(1, Math.abs(c)) ? c : null;
+}
 /** 12345 → « 123,45 » (euros, virgule française). */
 export const enEuros = (c) => `${c < 0 ? '-' : ''}${Math.floor(Math.abs(c) / 100)},${String(Math.abs(c) % 100).padStart(2, '0')}`;
 /** « 1 234,56 » ou « 1234.56 » (le total attendu, lu sur le classeur par la personne) → centimes entiers, ou null si ce n'est pas un montant. */
@@ -192,6 +202,7 @@ export function lireClasseurReprise(octets, planBrut) {
   const plan = planBrut?.zones && planBrut?.alias instanceof Map ? planBrut : validerPlan(planBrut);
   let cl;
   try { cl = ouvrirClasseur(octets); } catch (e) { non('classeur_illisible', typeof e?.message === 'string' && e.name === 'ErreurPrevisionnel' ? e.message : 'Ce fichier n’est pas un classeur Excel (.xlsx) lisible.'); }
+  if (/<workbookPr\b[^>]*\bdate1904\s*=\s*"(?:1|true)"/i.test(cl.texte('xl/workbook.xml') ?? '')) non('date1904', 'Ce classeur compte les dates à partir de 1904 (réglage Excel pour Mac ancien) : je ne le lis pas pour ne pas décaler les dates de quatre ans. Enregistre-le avec le calcul des dates « 1900 » (Fichier > Options > Options avancées) puis recommence.');
   const chaines = cl.lesChaines();
   const lignes = [];
   const ignorees = [];
@@ -290,7 +301,8 @@ export function preparerReprise(lu, planBrut, { aujourdhui, attendu = null } = {
       note(ctx, 'sans_montant'); continue;
     }
     if (typeof v.montant !== 'number') { note({ ...ctx, montant_lu: null }, 'montant_illisible'); continue; }
-    const centimes = versCentimes(v.montant);
+    const centimes = centimesExacts(v.montant);
+    if (centimes === null) { note({ ...ctx, montant_lu: null }, Number.isFinite(v.montant) ? 'montant_trop_precis' : 'montant_illisible'); continue; }
     if (!Number.isSafeInteger(centimes) || Math.abs(centimes) > CENTIMES_MAX_LOT) { note(ctx, 'montant_illisible'); continue; }
     if (norm === '') {
       // Une ligne avec un montant mais sans société : un sous-total (rien d'autre dans la ligne) ou une ligne à compléter.
@@ -321,6 +333,7 @@ export function preparerReprise(lu, planBrut, { aujourdhui, attendu = null } = {
       // Un classeur écrit parfois la date de paiement dans la même case que l'état : on ne devine pas.
       note({ ...ctx, numero, montant_lu: centimes }, 'paye_sans_date'); continue;
     }
+    if (etat === 'paye' && regleLe > aujourdhui) { note({ ...ctx, numero, montant_lu: centimes, non_paye: true }, 'paiement_futur'); continue; }   // jamais cochée payée dans le futur
     if (etat !== 'paye') regleLe = null;
 
     // Le moyen.
@@ -337,8 +350,9 @@ export function preparerReprise(lu, planBrut, { aujourdhui, attendu = null } = {
     if (!sens) { note({ ...ctx, numero, montant_lu: centimes }, 'sens_inconnu'); continue; }
     const avoir = centimes !== 0 && (centimes > 0) !== (plan.signes[sens] === 'positif');
 
+    if (!numero && !datePiece) avert.push('sans_numero_ni_date');
     candidates.push({
-      onglet: e.onglet, ligne_excel: e.ligne_excel, zone: e.zone, societe_brut: societeBrut, societe, simple: nomSimple(societe), sens, numero, date_piece: datePiece, echeance, montant: Math.abs(centimes), montant_lu: centimes, avoir,
+      non_paye: etat !== 'paye', onglet: e.onglet, ligne_excel: e.ligne_excel, zone: e.zone, societe_brut: societeBrut, societe, simple: nomSimple(societe), sens, numero, date_piece: datePiece, echeance, montant: Math.abs(centimes), montant_lu: centimes, avoir,
       etat, regle_le: regleLe, moyen, moyen_brut: moyenBrut || null, etat_brut: etatBrut || null, avert,
     });
   }
@@ -353,6 +367,14 @@ export function preparerReprise(lu, planBrut, { aujourdhui, attendu = null } = {
     if (noms.size > 1) note({ societe_brut: tries.map((x) => x[0]).join(' / ') }, 'orthographes_reunies');
   }
   for (const c of candidates) c.societe = canonique.get(c.simple);
+  // Une même société classée dans les DEUX sens (deux zones de sens différents) : jamais reprise à l'envers, ni au hasard : toutes ses lignes vont à compléter.
+  const sensParSimple = new Map();
+  for (const c of candidates) { if (!sensParSimple.has(c.simple)) sensParSimple.set(c.simple, new Set()); sensParSimple.get(c.simple).add(c.sens); }
+  const conflits = new Set([...sensParSimple].filter(([, set]) => set.size > 1).map(([k]) => k));
+  if (conflits.size > 0) {
+    for (const c of candidates.filter((x) => conflits.has(x.simple))) note({ ...c, societe_brut: c.societe_brut, montant_lu: c.montant_lu }, 'sens_conflit');
+    candidates.splice(0, candidates.length, ...candidates.filter((x) => !conflits.has(x.simple)));
+  }
   const simples = [...parSimple.keys()].sort();
   for (let i = 0; i < simples.length; i++) for (let j = i + 1; j < simples.length; j++) {
     // Deux noms qui ne diffèrent que par leur DERNIER signe (« Société A » / « Société B », « Lot 1 » / « Lot 2 ») sont presque toujours deux sociétés : on ne les signale pas.
@@ -363,7 +385,10 @@ export function preparerReprise(lu, planBrut, { aujourdhui, attendu = null } = {
   // 4. Les doublons : même société + numéro (sans numéro : société + montant + date) ; l'onglet le plus récent gagne.
   const groupes = new Map();
   for (const c of candidates) {
-    const cle = c.numero ? `${c.simple}|n|${numeroNormalise(c.numero)}` : `${c.simple}|m|${c.montant}|${c.date_piece ?? ''}`;
+    // Le signe (facture ou avoir) fait partie de la clé : une facture et son avoir ne se confondent jamais. Sans numéro NI date : rien ne permet de reconnaître une copie, on ne fusionne JAMAIS.
+    const signe = c.avoir ? 'a' : 'f';
+    const cle = c.numero ? `${c.simple}|n|${numeroNormalise(c.numero)}|${signe}`
+      : (c.date_piece ? `${c.simple}|m|${c.montant}|${c.date_piece}|${signe}` : `${c.simple}|u|${c.montant}|${signe}|${c.onglet}|${c.ligne_excel}`);
     c.cle_source = cle;
     if (!groupes.has(cle)) groupes.set(cle, []);
     groupes.get(cle).push(c);
@@ -396,19 +421,22 @@ export function preparerReprise(lu, planBrut, { aujourdhui, attendu = null } = {
 
   // 6. La preuve : le total non payé repris doit être égal, à l'euro, à celui du classeur ; et aucune ligne non payée ne doit rester de côté.
   // Ce qui reste de côté et pouvait être une facture non payée : les lignes « à compléter » non payées, et celles dont le montant n'a pas pu être lu (leur montant n'est pas connu).
-  const decote = aRelire.filter((r) => (r.gravite === 'a_completer' && r.non_paye) || ['cellule_fusionnee', 'montant_illisible', 'sans_montant'].includes(r.motif));
+  const decote = aRelire.filter((r) => (r.gravite === 'a_completer' && r.non_paye) || ['cellule_fusionnee', 'montant_illisible', 'sans_montant', 'montant_trop_precis'].includes(r.motif));
   const reste = { nb: decote.length, total_absolu: decote.reduce((somme, r) => somme + (r.montant === null ? 0 : Math.abs(r.montant)), 0) };
   const repris = { a_payer: totaux.a_payer, a_recevoir: totaux.a_recevoir, delegation: totaux.delegation };
   let statut = 'non_comparee';
   const ecarts = {};
   if (attendu) {
+    let compares = 0;
     statut = 'ok';
     for (const k of ['a_payer', 'a_recevoir']) {
       if (attendu[k] === undefined || attendu[k] === null) continue;
+      compares += 1;
       ecarts[k] = repris[k] - attendu[k];
       if (ecarts[k] !== 0) statut = 'ecart';
     }
-    if (statut === 'ok' && reste.nb > 0) statut = 'incomplete';
+    if (compares === 0) statut = 'non_comparee';   // un « attendu » vide n'est pas une preuve
+    else if (statut === 'ok' && reste.nb > 0) statut = 'incomplete';
   }
   const lot = { version: VERSION_LOT, cree_le: aujourdhui, empreinte: empreinteDesLignes(lignes), totaux, lignes };
   const comptes = {};
@@ -422,13 +450,13 @@ export function preparerReprise(lu, planBrut, { aujourdhui, attendu = null } = {
 
 // ————— Le lot, vu par le serveur —————
 /** La demande est mal formée. */
-export class LotInvalide extends Error { constructor(code = 'reprise_fichier_invalide') { super('lot invalide'); this.name = 'LotInvalide'; this.code = code; } }
-const lotNon = (code) => { throw new LotInvalide(code); };
+export class LotInvalide extends Error { constructor(code = 'reprise_fichier_invalide', raison = 'Le lot n’est pas valide.') { super('lot invalide'); this.name = 'LotInvalide'; this.code = code; this.raison = raison; } }
+const lotNon = (code, raison) => { throw new LotInvalide(code, raison); };
 const DATE_LOT = /^(\d{4})-(\d{2})-(\d{2})$/;
-const dateLot = (v) => { if (typeof v !== 'string') return lotNon(); const m = DATE_LOT.exec(v); if (!m || !dateReelle(Number(m[1]), Number(m[2]), Number(m[3]))) return lotNon(); return v; };
-const dateLotOuNull = (v) => (v === null || v === undefined ? null : dateLot(v));
-const texteLot = (v, max) => { if (typeof v !== 'string') return lotNon(); const t = v.trim(); return t.length >= 1 && t.length <= max && t === v ? t : lotNon(); };
-const texteLotOuNull = (v, max) => (v === null || v === undefined ? null : texteLot(v, max));
+const dateLot = (v, quoi = 'une date') => { if (typeof v !== 'string') return lotNon(undefined, `Le lot contient ${quoi} illisible.`); const m = DATE_LOT.exec(v); if (!m || !dateReelle(Number(m[1]), Number(m[2]), Number(m[3]))) return lotNon(undefined, `Le lot contient ${quoi} qui n’existe pas.`); return v; };
+const dateLotOuNull = (v, quoi) => (v === null || v === undefined ? null : dateLot(v, quoi));
+const texteLot = (v, max, quoi = 'un texte') => { if (typeof v !== 'string') return lotNon(undefined, `Le lot contient ${quoi} illisible.`); const t = v.trim(); return t.length >= 1 && t.length <= max && t === v ? t : lotNon(undefined, `Le lot contient ${quoi} vide, avec des espaces en trop ou de plus de ${max} signes.`); };
+const texteLotOuNull = (v, max, quoi) => (v === null || v === undefined ? null : texteLot(v, max, quoi));
 
 /**
  * Vérifie un lot reçu (jamais cru sur parole) : forme, valeurs, doublons de clés, empreinte et totaux RECALCULÉS. Rend le lot propre. Lève LotInvalide (`reprise_fichier_invalide`,
@@ -438,20 +466,21 @@ export function validerLot(lot) {
   if (!objet(lot) || Object.keys(lot).some((k) => !['version', 'cree_le', 'empreinte', 'totaux', 'lignes'].includes(k))) lotNon();
   if (lot.version !== VERSION_LOT) lotNon();
   const creeLe = dateLot(lot.cree_le);
-  if (!Array.isArray(lot.lignes) || lot.lignes.length < 1 || lot.lignes.length > LIGNES_LOT_MAX) lotNon();
+  if (!Array.isArray(lot.lignes) || lot.lignes.length < 1) lotNon(undefined, 'Le lot est vide : aucune ligne à reprendre.');
+  if (lot.lignes.length > LIGNES_LOT_MAX) lotNon(undefined, `Le lot a plus de ${LIGNES_LOT_MAX} lignes : une reprise en accepte ${LIGNES_LOT_MAX} au plus.`);
   const vus = new Set();
   const lignes = lot.lignes.map((l) => {
     if (!objet(l) || Object.keys(l).length !== 12 || Object.keys(ligneCanonique(l)).some((k) => !(k in l))) lotNon();
-    const cle = texteLot(l.cle, 64);
-    if (!/^[0-9a-f]{16,64}$/.test(cle) || vus.has(cle)) lotNon();
+    const cle = texteLot(l.cle, 64, 'une clé de ligne');
+    if (!/^[0-9a-f]{16,64}$/.test(cle) || vus.has(cle)) lotNon(undefined, 'Le lot contient une clé de ligne en double ou mal formée.');
     vus.add(cle);
     if (!SENS_LOT.includes(l.sens) || !ETATS_LOT.includes(l.etat) || typeof l.avoir !== 'boolean') lotNon();
     if (!Number.isSafeInteger(l.montant) || l.montant < 0 || l.montant > CENTIMES_MAX_LOT) lotNon();
     if (l.moyen !== null && !MOYENS_LOT.includes(l.moyen)) lotNon();
-    const regleLe = dateLotOuNull(l.regle_le);
+    const regleLe = dateLotOuNull(l.regle_le, 'une date de paiement');
     if ((l.etat === 'paye') !== (regleLe !== null)) lotNon();
     if (l.source !== null && !(typeof l.source === 'string' && /^\d{4}-\d{2}$/.test(l.source))) lotNon();
-    return { cle, societe: texteLot(l.societe, 200), sens: l.sens, numero: texteLotOuNull(l.numero, 100), date_piece: dateLotOuNull(l.date_piece), montant: l.montant, avoir: l.avoir, echeance: dateLotOuNull(l.echeance),
+    return { cle, societe: texteLot(l.societe, 200, 'un nom de société'), sens: l.sens, numero: texteLotOuNull(l.numero, 100, 'un numéro de facture'), date_piece: dateLotOuNull(l.date_piece, 'une date de facture'), montant: l.montant, avoir: l.avoir, echeance: dateLotOuNull(l.echeance, 'une échéance'),
       moyen: l.moyen, etat: l.etat, regle_le: regleLe, source: l.source };
   });
   if (typeof lot.empreinte !== 'string' || lot.empreinte !== empreinteDesLignes(lignes)) lotNon();
@@ -460,8 +489,8 @@ export function validerLot(lot) {
   return { version: VERSION_LOT, cree_le: creeLe, empreinte: lot.empreinte, totaux: t, lignes };
 }
 
-/** La phrase que la personne recopie pour confirmer (calculée par le SERVEUR d'après les lignes, jamais celle que l'écran affirme). */
-export const phraseDeConfirmation = (lot) => `REPRENDRE ${lot.totaux.nb} LIGNES`;
+/** La phrase que la personne recopie pour confirmer : le nombre est celui des lignes RÉELLEMENT nouvelles (la base le compte, et la base compare). */
+export const phraseDeConfirmation = (nouvelles) => `REPRENDRE ${nouvelles} LIGNES`;
 /** Le nom court d'une reprise (pour la retrouver et l'annuler) : les 12 premiers signes de l'empreinte. */
 export const identifiantReprise = (empreinte) => String(empreinte).slice(0, 12);
 
@@ -469,7 +498,8 @@ export const identifiantReprise = (empreinte) => String(empreinte).slice(0, 12);
 const COLONNES_RELIRE = ['Gravité', 'Pourquoi', 'Onglet', 'Ligne du classeur', 'Société', 'N° facture', 'Date de la facture', 'Montant', 'Échéance', 'État lu', 'Moyen lu'];
 const proteger = (v) => {
   let t = v === null || v === undefined ? '' : String(v);
-  if (/^[=+\-@\t\r]/.test(t)) t = `'${t}`;   // une case qui commencerait par = + - @ serait lue comme une formule par Excel
+  // Une case qui commencerait par = + @ (ou - suivi d'une lettre, d'une parenthèse ou d'un signe) serait lue comme une formule par Excel. Un montant négatif (-12,50) est légitime : on le laisse.
+  if (/^[=+@\t\r]/.test(t) || /^-(?![\d\s]*(?:[.,]\d+)?\s*€?\s*$)/.test(t)) t = `'${t}`;
   return /[;"\n\r]/.test(t) ? `"${t.replace(/"/g, '""')}"` : t;
 };
 const jourFr = (d) => (typeof d === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(d) ? `${d.slice(8, 10)}/${d.slice(5, 7)}/${d.slice(0, 4)}` : '');

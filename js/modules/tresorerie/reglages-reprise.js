@@ -4,14 +4,15 @@ import { h, icone, dialogue, toast, valeurManquante } from '../../os/ui.js';
 import { clientBase, verifierAcces } from '../../os/acces-base.js';
 import { creerDonnees } from './donnees.js';
 import { ajouterFeuille } from './feuille.js';
-import { TEXTES_REPRISE as T, messageReprise, reserveeAuTitulaire, lireFichierReprise, phrasesApercu, apercuValide, reprisesValides, phraseTapee, libelleReprise, OCTETS_FICHIER_MAX } from './logique-reprise.js';
+import { TEXTES_REPRISE as T, messageReprise, reserveeAuTitulaire, lireFichierReprise, phrasesApercu, detailsApercu, apercuValide, reprisesValides, phraseTapee, libelleReprise, OCTETS_FICHIER_MAX } from './logique-reprise.js';
 
 /** La fenêtre de confirmation : la phrase du serveur, un champ, un bouton grisé tant que la phrase n'est pas recopiée. Rend la phrase tapée, ou null. */
-async function confirmerParPhrase({ titre, aide, phrase, libellePhrase, libelleBouton, champRaison = false, classeBouton = 'principal' }) {
+async function confirmerParPhrase({ titre, aide, details = [], phrase, libellePhrase, libelleBouton, champRaison = false, classeBouton = 'principal' }) {
   const champ = h('input', { type: 'text', class: 'champ', autocomplete: 'off', spellcheck: 'false', dataset: { role: 'reprise-phrase' }, 'aria-label': libellePhrase });
   const raison = champRaison ? h('input', { type: 'text', class: 'champ', maxlength: '500', autocomplete: 'off', dataset: { role: 'reprise-raison' }, 'aria-label': T.raison }) : null;
   const erreur = h('p', { class: 'erreur', role: 'alert', hidden: true, dataset: { role: 'reprise-erreur' } });
   const contenu = h('div', { class: 'pile' }, h('p', { class: 'aide' }, aide),
+    ...(details.length ? [h('ul', { class: 'aide tresorerie-reprise-details', dataset: { role: 'reprise-details' } }, ...details.map((t) => h('li', {}, t)))] : []),
     ...(raison ? [h('label', {}, T.raison, raison)] : []),
     h('p', {}, libellePhrase), h('p', { class: 'tresorerie-reprise-phrase', dataset: { role: 'reprise-phrase-attendue' } }, h('strong', {}, phrase)), champ, erreur);
   let bouton = null;
@@ -59,7 +60,7 @@ export function reglagesReprise(page, { donnees = creerDonnees({ client: clientB
     try { rep = await donnees.apercuReprise(lot); } catch (e) { dire(messageReprise(e)); return; }
     const phrases = apercuValide(rep) ? phrasesApercu(rep) : null;
     if (!phrases) { dire(T.fichierIllisible); return; }
-    const r = await confirmerParPhrase({ titre: T.titreApercu, aide: [T.rienEcrit, ...phrases].join(' '), phrase: rep.phrase_confirmation, libellePhrase: T.phrase, libelleBouton: T.reprendre });
+    const r = await confirmerParPhrase({ titre: T.titreApercu, aide: [T.rienEcrit, ...phrases].join(' '), details: detailsApercu(rep), phrase: rep.phrase_confirmation, libellePhrase: T.phrase, libelleBouton: T.reprendre });
     if (!r) return;
     try { await donnees.appliquerReprise(lot, r.saisie); } catch (e) { dire(messageReprise(e)); return; }
     toast(T.faite, { type: 'succes' });
@@ -78,10 +79,11 @@ export function reglagesReprise(page, { donnees = creerDonnees({ client: clientB
   async function charger() {
     let rep = null;
     try {
-      if ((await verifier()).etat !== 'connecte') return;
+      if ((await verifier()).etat !== 'connecte') { liste.replaceChildren(valeurManquante(T.nonConnectee, T.titre)); return; }
       rep = await donnees.lireReprises();
     } catch (e) {
       if (reserveeAuTitulaire(e)) { section.replaceChildren(h('h2', {}, icone('upload', { taille: 18 }), T.titre), h('p', { class: 'aide', dataset: { role: 'reprise-reservee' } }, T.reservee)); return; }
+      if (e?.codeServeur === 'reprise_acces_base') { liste.replaceChildren(h('p', { class: 'erreur', dataset: { role: 'reprise-acces-base' } }, messageReprise(e))); return; }
       console.warn('Reprise du classeur : lecture impossible', e?.codeServeur ?? e?.code ?? e?.message);
     }
     if (!reprisesValides(rep)) { liste.replaceChildren(valeurManquante(T.illisible, T.titre)); return; }
@@ -89,7 +91,7 @@ export function reglagesReprise(page, { donnees = creerDonnees({ client: clientB
     liste.replaceChildren(...rep.reprises.map((r) => {
       const l = libelleReprise(r);
       return h('div', { class: 'ligne-boutons tresorerie-reprise-ligne', dataset: { role: 'reprise-ligne', lot: r.lot } },
-        h('span', {}, `${l.quand ?? '–'} · ${l.nb} · ${l.etat}`),
+        h('span', {}, ...(l.quand ? [l.quand] : [valeurManquante(T.dateInconnue, T.titre)]), ` · ${l.nb} · ${l.etat}`),
         ...(l.annulable ? [h('button', { type: 'button', class: 'bouton bouton-secondaire', dataset: { action: 'reprise-annuler' }, onclick: () => annuler(r) }, T.annuler)] : []));
     }));
   }

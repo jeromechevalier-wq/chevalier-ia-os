@@ -225,8 +225,12 @@ test('T-PR10.L10 le lot : empreinte stable (l’ordre des lignes ne compte pas),
   refuse((l) => { l.lignes = []; });
   refuse((l) => { l.lignes[0].etat = 'paye'; l.lignes[0].regle_le = null; });
   assert.throws(() => R.validerLot('texte'), (e) => e.name === 'LotInvalide');
-  // Il reste du bon sens : la phrase de confirmation est calculée d'après les lignes.
-  assert.equal(R.phraseDeConfirmation(R.validerLot(copie)), `REPRENDRE ${lot.lignes.length} LIGNES`);
+  // La phrase de confirmation porte le nombre de lignes RÉELLEMENT nouvelles (compté par la base, pas par le fichier).
+  assert.equal(R.phraseDeConfirmation(2), 'REPRENDRE 2 LIGNES');
+  // Un lot refusé dit POURQUOI (le programme de lecture l'affiche).
+  assert.throws(() => R.validerLot({ ...copie, lignes: [] }), (e) => e.name === 'LotInvalide' && /vide/.test(e.raison));
+  assert.throws(() => R.validerLot({ ...copie, lignes: copie.lignes.map((l, i) => (i === 0 ? { ...l, societe: 'x'.repeat(201) } : l)) }), (e) => e.name === 'LotInvalide' && /nom de société/.test(e.raison));
+  assert.throws(() => R.validerLot({ ...copie, lignes: copie.lignes.map((l, i) => (i === 0 ? { ...l, numero: 'n'.repeat(101) } : l)) }), (e) => e.name === 'LotInvalide' && /numéro de facture/.test(e.raison));
   assert.equal(R.identifiantReprise(lot.empreinte).length, 12);
 });
 
@@ -261,4 +265,108 @@ test('T-PR10.L13 le moteur ne fait rien d’autre que calculer : aucun fichier �
   const source = readFileSync(fileURLToPath(new URL('../functions/src/base/tresorerie-reprise.js', import.meta.url)), 'utf8');
   for (const interdit of ['writeFile', 'appendFile', 'fetch(', 'process.env', 'http://', 'https://', 'nodemailer', 'pg.', 'Date.now', 'new Date()']) assert.ok(!source.includes(interdit), `« ${interdit} » ne doit pas être dans le moteur`);
   assert.ok(!/[\w.+-]+@[\w-]+\.[\w.]+/.test(source), 'aucune adresse e-mail');
+});
+
+// ————— Relecture Fable de la PR 1113 : sens inversé (B1), fusion de factures distinctes (B2), et les détails —————
+const planSens = () => ({ ...PLAN_ESSAI(), sens_societes: {}, zones: [{ ...PLAN_ESSAI().zones[0], sens_par_defaut: 'client' }, PLAN_ESSAI().zones[1]] });
+const uneFeuille = (lignes, nom = 'Janvier 2026') => fabriquerClasseurEssai([{ nom, lignes: [...entete(), ...lignes] }]);
+const preparer = (octets, plan, options = {}) => R.preparerReprise(R.lireClasseurReprise(octets, plan), plan, { aujourdhui: AUJOURDHUI, ...options });
+
+test('T-PR10.L14 B1 : une société classée client dans une zone et fournisseur dans une autre n\'est JAMAIS reprise (ni à l\'envers, ni au hasard) : ses lignes vont à compléter, les totaux ne les comptent pas', () => {
+  const octets = uneFeuille([
+    ['Société Z', 'ZC-1', null, 100, null, null, null, null, null, 'Société Z', 'ZF-1', null, -200],
+    ['Société Y', 'YC-1', null, 300],
+  ]);
+  const { lot, aRelire, rapport } = preparer(octets, planSens(), { attendu: { a_payer: 20000, a_recevoir: 40000 } });
+  assert.deepEqual(lot.lignes.map((l) => l.societe), ['Société Y']);
+  assert.equal(motifs(aRelire).filter((m) => m === 'sens_conflit').length, 2);
+  assert.ok(aRelire.filter((r) => r.motif === 'sens_conflit').every((r) => r.gravite === 'a_completer' && r.societe === 'Société Z' && r.non_paye === true));
+  assert.equal(lot.totaux.a_recevoir, 30000);
+  assert.equal(lot.totaux.a_payer, 0);
+  assert.equal(rapport.preuve.statut, 'ecart');   // le total attendu (client 400) n'est pas atteint : la preuve ne ment pas
+  assert.equal(rapport.preuve.laisse_de_cote.nb, 2);
+  assert.match(R.MOTIFS.sens_conflit[1], /n’est pas reprise/);
+  // La liste à relire dit la raison, en français.
+  assert.match(R.listeARelireEnCsv(aRelire), /classée client dans une zone et fournisseur dans une autre/);
+});
+
+test('T-PR10.L15 B2 : sans numéro NI date, on ne fusionne JAMAIS : un loyer de 500 payé en janvier, payé en février, à payer en mars = 3 lignes', () => {
+  const plan = { ...PLAN_ESSAI(), sens_societes: { Loyer: 'fournisseur' } };
+  const octets = fabriquerClasseurEssai([
+    { nom: 'Janvier 2026', lignes: [...entete(), ['Loyer', null, null, -500, null, 'PAYE', d('2026-01-10')]] },
+    { nom: 'Février 2026', lignes: [...entete(), ['Loyer', null, null, -500, null, 'PAYE', d('2026-02-10')]] },
+    { nom: 'Mars 2026', lignes: [...entete(), ['Loyer', null, null, -500]] },
+  ]);
+  const { lot, aRelire } = preparer(octets, plan);
+  assert.equal(lot.lignes.length, 3);
+  assert.deepEqual(lot.lignes.map((l) => l.etat), ['paye', 'paye', 'a_payer']);
+  assert.equal(new Set(lot.lignes.map((l) => l.cle)).size, 3);
+  assert.ok(!motifs(aRelire).some((m) => m.startsWith('doublon')));
+  // Jamais « information : rien à faire » : chaque ligne sans repère est à vérifier.
+  const sansRepere = aRelire.filter((r) => r.motif === 'sans_numero_ni_date');
+  assert.equal(sansRepere.length, 3);
+  assert.ok(sansRepere.every((r) => r.gravite === 'a_verifier'));
+  // Deux lignes identiques DANS le même onglet, sans repère : deux lignes aussi.
+  const deux = preparer(uneFeuille([['Loyer', null, null, -500], ['Loyer', null, null, -500]]), plan);
+  assert.equal(deux.lot.lignes.length, 2);
+});
+
+test('T-PR10.L16 B2 : le signe (facture ou avoir) fait partie de la clé : une facture de 100 et son avoir de 100 (même date, ou même numéro) font 2 lignes', () => {
+  const plan = { ...PLAN_ESSAI(), sens_societes: { 'Société A': 'fournisseur' } };
+  const memeDate = preparer(uneFeuille([['Société A', null, d('2026-01-05'), -100], ['Société A', null, d('2026-01-05'), 100]]), plan);
+  assert.equal(memeDate.lot.lignes.length, 2);
+  assert.deepEqual(memeDate.lot.lignes.map((l) => l.avoir).sort(), [false, true]);
+  assert.ok(!motifs(memeDate.aRelire).some((m) => m.startsWith('doublon')));
+  const memeNumero = preparer(uneFeuille([['Société A', 'FA-1', d('2026-01-05'), -100], ['Société A', 'FA-1', d('2026-01-05'), 100]]), plan);
+  assert.equal(memeNumero.lot.lignes.length, 2);
+  // Et une vraie copie (même numéro, même signe) reste fusionnée.
+  const copie2 = preparer(fabriquerClasseurEssai([{ nom: 'Janvier 2026', lignes: [...entete(), ['Société A', 'FA-1', d('2026-01-05'), -100]] }, { nom: 'Février 2026', lignes: [...entete(), ['Société A', 'FA-1', d('2026-01-05'), -100]] }]), plan);
+  assert.equal(copie2.lot.lignes.length, 1);
+});
+
+test('T-PR10.L17 une date de paiement dans le futur : la ligne n\'est pas reprise (jamais cochée payée à l\'avance), à compléter', () => {
+  const plan = { ...PLAN_ESSAI(), sens_societes: { 'Société A': 'fournisseur' } };
+  const { lot, aRelire } = preparer(uneFeuille([['Société A', 'FA-1', d('2026-01-05'), -100, null, 'PAYE', d('2027-01-01')], ['Société A', 'FA-2', d('2026-01-05'), -100, null, 'PAYE', d('2026-12-15')]]), plan);
+  assert.deepEqual(lot.lignes.map((l) => l.numero), ['FA-2']);   // payée aujourd'hui : acceptée
+  const f = aRelire.find((r) => r.motif === 'paiement_futur');
+  assert.ok(f && f.gravite === 'a_completer' && f.non_paye === true);
+});
+
+test('T-PR10.L18 un montant : jamais arrondi en silence (plus de deux décimales = à vérifier), le bruit de calcul est toléré', () => {
+  const plan = { ...PLAN_ESSAI(), sens_societes: { 'Société A': 'fournisseur' } };
+  assert.equal(R.centimesExacts(1.005), null);
+  assert.equal(R.centimesExacts(12.345), null);
+  assert.equal(R.centimesExacts(100.1), 10010);
+  assert.equal(R.centimesExacts(0.1 + 0.2), 30);
+  assert.equal(R.centimesExacts(1234.5), 123450);
+  assert.equal(R.centimesExacts(NaN), null);
+  const { lot, aRelire } = preparer(uneFeuille([['Société A', 'FA-1', d('2026-01-05'), -1.005], ['Société A', 'FA-2', d('2026-01-05'), -100.1]]), plan);
+  assert.deepEqual(lot.lignes.map((l) => [l.numero, l.montant]), [['FA-2', 10010]]);
+  const r = aRelire.find((x) => x.motif === 'montant_trop_precis');
+  assert.ok(r && r.gravite === 'a_verifier');
+});
+
+test('T-PR10.L19 un classeur en dates 1904 est refusé avec une phrase (jamais lu avec quatre ans de décalage)', () => {
+  const octets = fabriquerClasseurEssai([{ nom: 'Janvier 2026', lignes: [...entete(), ['Société A', 'FA-1', 40000, -100]] }], { date1904: true });
+  assert.throws(() => R.lireClasseurReprise(octets, PLAN_ESSAI()), (e) => e.code === 'date1904' && /1904/.test(e.message));
+  assert.doesNotThrow(() => R.lireClasseurReprise(uneFeuille([['Société A', 'FA-1', d('2026-01-05'), -100]]), PLAN_ESSAI()));
+});
+
+test('T-PR10.L20 la liste à relire (CSV) : un montant négatif légitime n\'est pas précédé d\'une apostrophe ; une formule piégée l\'est toujours', () => {
+  const csv = R.listeARelireEnCsv([
+    { motif: 'sans_societe', gravite: 'a_completer', onglet: '2026-01', ligne_excel: 5, societe: '=1+1', numero: '-cmd|calc', date_piece: null, montant: -1250, echeance: null, etat: '@SUM(A1)', moyen: '+33' },
+    { motif: 'sans_societe', gravite: 'a_completer', onglet: '2026-01', ligne_excel: 6, societe: '-5', numero: '- 3', date_piece: null, montant: 400, echeance: null, etat: null, moyen: null },
+  ]);
+  assert.match(csv, /;-12,50;/);
+  assert.ok(!csv.includes("'-12,50"));
+  for (const piege of ["'=1+1", "'-cmd|calc", "'@SUM(A1)", "'+33"]) assert.ok(csv.includes(piege), piege);
+});
+
+test('T-PR10.L21 un « attendu » vide n\'est pas une preuve : « non comparée », jamais « ok »', () => {
+  const plan = { ...PLAN_ESSAI(), sens_societes: { 'Société A': 'fournisseur' } };
+  const octets = uneFeuille([['Société A', 'FA-1', d('2026-01-05'), -100]]);
+  assert.equal(preparer(octets, plan, { attendu: {} }).rapport.preuve.statut, 'non_comparee');
+  assert.equal(preparer(octets, plan, { attendu: { a_payer: null, a_recevoir: undefined } }).rapport.preuve.statut, 'non_comparee');
+  assert.equal(preparer(octets, plan, { attendu: { a_payer: 10000, a_recevoir: 0 } }).rapport.preuve.statut, 'ok');
+  assert.equal(preparer(octets, plan, { attendu: { a_payer: 10000 } }).rapport.preuve.statut, 'ok');
 });

@@ -5,6 +5,7 @@
 -- ligne), les lignes reprises elles-mêmes (elles se retirent une à une dans le tableau, avec « Retirées »), et « reprise » dans la liste des actions de l'historique (des lignes d'historique l'utilisent).
 -- Pour tout remettre : migrations/087_tresorerie_reprise.sql (rejouable).
 do $$ begin perform set_config('app.utilisateur', 'migration', false); end $$;
+drop function if exists public.tresorerie_reprise_appliquer(jsonb, boolean, text);
 drop function if exists public.tresorerie_reprise_appliquer(jsonb, boolean);
 drop function if exists public.tresorerie_reprise_annuler(text, text);
 drop function if exists public.tresorerie_reprise_nom(text);

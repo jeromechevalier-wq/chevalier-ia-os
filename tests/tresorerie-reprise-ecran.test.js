@@ -4,10 +4,11 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import * as L from '../js/modules/tresorerie/logique-reprise.js';
 import { creerDonnees } from '../js/modules/tresorerie/donnees.js';
+import { resumeHistorique } from '../js/modules/tresorerie/logique-fenetres.js';
 
 const LOT = { version: 1, empreinte: 'ab'.repeat(32), totaux: { nb: 1 }, lignes: [{ cle: 'a'.repeat(16) }] };
 const APERCU = { ok: true, phrase_confirmation: 'REPRENDRE 3 LIGNES', apercu: { a_blanc: true, nb: 3, nouvelles: 3, deja: 0, presentes: 0, societes_creees: 2, societes_sens_different: 0,
-  totaux_nouvelles: { a_payer: 10000, a_recevoir: 100000, delegation: 0, nb_payees: 1 }, differences: [], cles_presentes: [] } };
+  totaux_nouvelles: { a_payer: 10000, a_recevoir: 100000, delegation: 0, nb_payees: 1 }, differences: [], details: [], cles_presentes: [] } };
 
 test('T-PR10.F1 un fichier choisi : la forme est contrôlée, jamais une phrase technique', () => {
   assert.deepEqual(L.lireFichierReprise(JSON.stringify(LOT)).lot.empreinte, LOT.empreinte);
@@ -26,11 +27,22 @@ test('T-PR10.F2 l\'aperçu : des phrases en français avec les chiffres du serve
   assert.ok(p.includes('2 sociétés seraient créées.'));
   assert.equal(p.length, 4);
   const riche = L.phrasesApercu({ ...APERCU, apercu: { ...APERCU.apercu, nouvelles: 1, nb: 5, deja: 2, presentes: 1, societes_creees: 1, societes_sens_different: 2, totaux_nouvelles: { a_payer: 0, a_recevoir: 0, delegation: 5000, nb_payees: 0 },
-    differences: [{ cle: 'x', champs: ['montant'] }] } });
+    differences: [{ cle: 'x', societe: 'Société A', numero: 'FA-1', champs: [{ champ: 'montant', base: '100.00', fichier: '120.00' }] }], details: [], conflits_sens: 3, retirees_annulation: 4 } });
   assert.equal(riche[0], '1 ligne serait reprise sur 5 lignes du fichier.');
   assert.match(riche[1], /Délégation : 50,00/);
-  for (const attendu of ['2 lignes sont déjà reprises : elles ne sont pas touchées.', '1 ligne existe déjà dans le tableau (même société, même numéro) : elles ne sont pas touchées.', '1 société serait créée.',
-    '1 ligne déjà reprise diffère du classeur (montant, échéance ou paiement) : rien n’est changé, c’est à toi de voir.', '2 sociétés existent avec un autre sens (client ou fournisseur) : leur fiche n’est pas changée.']) assert.ok(riche.includes(attendu), attendu);
+  for (const attendu of ['2 lignes déjà reprises : pas touchées (une reprise rejouée ne met rien à jour).', '1 ligne existe déjà dans le tableau (même société, même numéro) : pas touchées.', '1 société serait créée.',
+    '4 lignes retirées par une annulation : pas recréées.', '3 lignes ne sont pas reprises : la fiche de la société dit client ou fournisseur à l’inverse du fichier (2 sociétés). La fiche n’est pas changée.']) assert.ok(riche.includes(attendu), attendu);
+  // Le détail dit la société, le numéro et CE QUI DIFFÈRE, jamais un simple nombre ; une ligne retirée par une annulation dit comment la retrouver.
+  const d = L.detailsApercu({ ok: true, apercu: { differences: [{ cle: 'x', societe: 'Société A', numero: 'FA-1', champs: [{ champ: 'montant', base: '100.00', fichier: '120.00' }, { champ: 'echeance', base: '2026-01-20', fichier: '' }] }],
+    details: [{ genre: 'conflit_sens', societe: 'Société B', numero: null, sens_fiche: 'client', sens_fichier: 'fournisseur' }, { genre: 'retiree_annulation', societe: 'Société C', numero: 'FC-1' }, { genre: 'presente', societe: 'Société D', numero: 'FD-1' }] } });
+  assert.equal(d[0], 'Société A · FA-1 : montant 100,00 € dans l’application, 120,00 € dans le fichier (pas changé).');
+  assert.equal(d[1], 'Société A · FA-1 : échéance 20/01/2026 dans l’application, sans date dans le fichier (pas changé).');
+  assert.equal(d[2], 'Société B · sans numéro : la fiche dit « client », le fichier dit « fournisseur » : ligne non reprise.');
+  assert.match(d[3], /Société C · FC-1 : retirée par une annulation de reprise\. Pour la retrouver : « Remettre la ligne »/);
+  assert.equal(d[4], 'Société D · FD-1 : déjà dans le tableau, pas touchée.');
+  const beaucoup = L.detailsApercu({ ok: true, apercu: { differences: [], details: Array.from({ length: 25 }, (_, i) => ({ genre: 'presente', societe: 'S', numero: `N${i}` })) } });
+  assert.equal(beaucoup.length, 21);
+  assert.equal(beaucoup.at(-1), '… et 5 autres.');
   assert.equal(L.phrasesApercu(null), null);
   assert.equal(L.phrasesApercu({ ok: false }), null);
 });
@@ -84,4 +96,8 @@ test('T-PR10.F8 l\'écran ne contient ni prénom, ni « CRM », ni dollar, ni ad
     assert.ok(!/[\w.+-]+@[\w-]+\.[\w.]+/.test(t), f);
     assert.ok(!/from\(|\.rpc\(|firestore|supabase\.from/i.test(t), f);
   }
+});
+
+test('T-PR10.F9 l\'historique d\'une ligne reprise dit « Reprise du classeur » (jamais « Modifiée »)', () => {
+  assert.equal(resumeHistorique({ action: 'reprise', apres: { lot: 'abababababab' } }), 'Reprise du classeur');
 });

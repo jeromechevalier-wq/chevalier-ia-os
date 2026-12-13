@@ -21,10 +21,11 @@ const octets = fabriquerClasseurEssai([{ nom: 'Janvier 2026', lignes: [...entete
   ['Société C', 'FC-1', d('2026-01-03'), 1000, d('2026-02-01')]] }]);
 const LOT = R.preparerReprise(R.lireClasseurReprise(octets, PLAN_ESSAI()), PLAN_ESSAI(), { aujourdhui: '2026-12-15' }).lot;
 const copie = () => JSON.parse(JSON.stringify(LOT));
-const PHRASE = R.phraseDeConfirmation(LOT);
+const PHRASE = R.phraseDeConfirmation(3);
 const ID = R.identifiantReprise(LOT.empreinte);
-const RESULTAT_SQL = { ok: true, a_blanc: false, lot: ID, nb: 3, nouvelles: 3, deja: 0, presentes: 0, societes_creees: 2, societes_sens_different: 0,
-  totaux_nouvelles: { a_payer: 10000, a_recevoir: 100000, delegation: 0, nb_payees: 1 }, differences: [{ cle: 'ab'.repeat(16), champs: ['montant', 'secret'] }], cles_deja: [], cles_presentes: [] };
+const RESULTAT_SQL = { ok: true, a_blanc: false, lot: ID, nb: 3, nouvelles: 3, deja: 0, presentes: 0, societes_creees: 2, societes_sens_different: 0, conflits_sens: 0, retirees_annulation: 0, retirees_a_la_main: 0,
+  totaux_nouvelles: { a_payer: 10000, a_recevoir: 100000, delegation: 0, nb_payees: 1 }, differences: [{ cle: 'ab'.repeat(16), societe: 'Société A', numero: 'FA-1', champs: [{ champ: 'montant', base: '100.00', fichier: '120.00' }, { champ: 'secret', base: 'x', fichier: 'y' }] }],
+  details: [{ genre: 'conflit_sens', societe: 'Société B', numero: 'FB-1', sens_fiche: 'client', sens_fichier: 'fournisseur', secret: 'x' }, { genre: 'inconnu', societe: 'Z' }], cles_deja: [], cles_presentes: [] };
 
 function fausseBase({ ouvert = true, reponses = () => null } = {}) {
   const journal = [];
@@ -107,14 +108,29 @@ describe('T-PR10.P2 droits : la personne qui administre l\'espace SEULE, la voie
 });
 
 describe('T-PR10.P3 la confirmation est calculée et vérifiée CÔTÉ SERVEUR', () => {
-  test('T-PR10.P3 reprendre : sans phrase, avec une mauvaise phrase, avec la phrase d\'un autre lot ou en minuscules : refus, la base n\'est jamais ouverte', async () => {
-    for (const confirmation of [undefined, '', 'REPRENDRE 3 LIGNES ', 'reprendre 3 lignes', 'REPRENDRE 4 LIGNES', 'OUI', 1, null]) {
+  test('T-PR10.P3 reprendre : sans phrase, ou une phrase qui n\'est pas un texte de 1 à 40 signes : refus, la base n\'est jamais ouverte', async () => {
+    for (const confirmation of [undefined, '', 'x'.repeat(41), 1, null, {}]) {
       const p = service();
       const demande = { action: 'tresorerie_reprise_appliquer', lot: LOT };
       if (confirmation !== undefined) demande.confirmation = confirmation;
       await assert.rejects(p.s.executer(NAV(), demande), refuse(400, 'confirmation_obligatoire'));
       assert.equal(p.lectures(), 0);
       assert.equal(p.base.sqls().length, 0);
+    }
+  });
+  test('T-PR10.P3 la phrase est COMPARÉE PAR LA BASE (qui sait combien de lignes seront réellement écrites) : transmise en paramètre, son refus devient 400 « confirmation_obligatoire »', async () => {
+    const p = service();
+    await p.s.executer(NAV(), { action: 'tresorerie_reprise_appliquer', lot: LOT, confirmation: 'REPRENDRE 2 LIGNES' });
+    const [appel] = p.base.metier();
+    assert.match(appel.sql, /tresorerie_reprise_appliquer\(\$1::jsonb, \$2::boolean, \$3::text\)/);
+    assert.equal(appel.valeurs[2], 'REPRENDRE 2 LIGNES');
+    const q = service({ base: fausseBase({ reponses: (sql) => { if (/tresorerie_reprise/.test(sql)) { const e = new Error('texte de pg avec Société A et 100'); e.code = 'P0001'; e.detail = 'confirmation_obligatoire'; throw e; } return null; } }) });
+    await assert.rejects(q.s.executer(NAV(), { action: 'tresorerie_reprise_appliquer', lot: LOT, confirmation: 'REPRENDRE 9 LIGNES' }), refuse(400, 'confirmation_obligatoire'));
+  });
+  test('T-PR10.P3 un titulaire absent de la liste des personnes de la base : message clair (403 « reprise_acces_base »), pas « réservé »', async () => {
+    for (const action of ['tresorerie_reprise_apercu', 'tresorerie_reprise_lire', 'tresorerie_reprise_appliquer']) {
+      const q = service({ base: fausseBase({ reponses: (sql) => { if (/tresorerie_reprise|tresorerie_historique/.test(sql)) { const e = new Error('refus'); e.code = 'P0001'; e.detail = 'acces_refuse'; throw e; } return null; } }) });
+      await assert.rejects(q.s.executer(NAV(), { action, ...DEMANDES[action] }), (e) => e.statut === 403 && e.code === 'reprise_acces_base' && /liste des personnes autorisées/.test(e.message));
     }
   });
   test('T-PR10.P3 la phrase vient du LOT RELU : un lot dont une ligne a été retirée à la main (empreinte ou totaux faux) est refusé, même avec la bonne phrase', async () => {
@@ -132,7 +148,9 @@ describe('T-PR10.P3 la confirmation est calculée et vérifiée CÔTÉ SERVEUR',
   });
   test('T-PR10.P3 l\'aperçu rend la phrase à taper, calculée par le serveur', async () => {
     const r = await service().s.executer(NAV(), { action: 'tresorerie_reprise_apercu', lot: LOT });
-    assert.equal(r.phrase_confirmation, PHRASE);
+    assert.equal(r.phrase_confirmation, 'REPRENDRE 3 LIGNES');   // le nombre de lignes RÉELLEMENT nouvelles (celui de la base), pas celui du fichier
+    const q = service({ base: fausseBase({ reponses: (sql) => (/reprise_appliquer/.test(sql) ? { rows: [{ r: { ...RESULTAT_SQL, nouvelles: 1, a_blanc: true } }] } : null) }) });
+    assert.equal((await q.s.executer(NAV(), { action: 'tresorerie_reprise_apercu', lot: LOT })).phrase_confirmation, 'REPRENDRE 1 LIGNES');
     assert.equal(r.identifiant, ID);
     assert.deepEqual(r.totaux_fichier, LOT.totaux);
   });
@@ -168,7 +186,8 @@ describe('T-PR10.P5 la transaction, les paramètres et ce que la réponse laisse
     assert.equal(p.base.sqls().filter((x) => x === 'begin read only').length, 1);
     assert.equal(p.base.sqls().filter((x) => x === 'begin').length, 0);
     const [appel] = p.base.metier();
-    assert.match(appel.sql, /tresorerie_reprise_appliquer\(\$1::jsonb, \$2::boolean\)/);
+    assert.match(appel.sql, /tresorerie_reprise_appliquer\(\$1::jsonb, \$2::boolean, \$3::text\)/);
+    assert.equal(appel.valeurs[2], null);
     assert.equal(appel.valeurs[1], true);
     assert.equal(JSON.parse(appel.valeurs[0]).empreinte, LOT.empreinte);
     assert.ok(!appel.sql.includes('FA-1') && !appel.sql.includes('Société'));
@@ -184,8 +203,11 @@ describe('T-PR10.P5 la transaction, les paramètres et ce que la réponse laisse
   test('T-PR10.P5 la réponse ne rend que des nombres et des clés connues : un champ inattendu de la base est écarté', async () => {
     const p = service({ base: fausseBase({ reponses: (sql) => (/reprise_appliquer/.test(sql) ? { rows: [{ r: { ...RESULTAT_SQL, nom_secret: 'Société A', societes: ['Société A'] } }] } : null) }) });
     const r = await p.s.executer(NAV(), { action: 'tresorerie_reprise_appliquer', ...DEMANDES.tresorerie_reprise_appliquer });
-    assert.ok(!JSON.stringify(r).includes('Société A') && !JSON.stringify(r).includes('secret'));
-    assert.deepEqual(r.reprise.differences, [{ cle: 'ab'.repeat(16), champs: ['montant'] }]);
+    assert.ok(!JSON.stringify(r).includes('nom_secret') && !JSON.stringify(r).includes('secret') && !JSON.stringify(r).includes('inconnu'));
+    // La société et le numéro sont rendus (c'est ce qui rend une différence lisible) mais seulement dans la réponse à la personne autorisée.
+    assert.deepEqual(r.reprise.differences, [{ cle: 'ab'.repeat(16), societe: 'Société A', numero: 'FA-1', champs: [{ champ: 'montant', base: '100.00', fichier: '120.00' }] }]);
+    assert.deepEqual(r.reprise.details, [{ genre: 'conflit_sens', societe: 'Société B', numero: 'FB-1', sens_fiche: 'client', sens_fichier: 'fournisseur' }]);
+    assert.ok(!JSON.stringify(p.evenements).includes('Société') && !JSON.stringify(p.evenements).includes('FA-1'));   // le JOURNAL ne garde ni nom ni numéro
   });
   test('T-PR10.P5 annuler : la raison et le lot sont des PARAMÈTRES ; la réponse compte les lignes retirées, touchées et déjà retirées', async () => {
     const p = service({ base: fausseBase({ reponses: (sql) => (/reprise_annuler/.test(sql) ? { rows: [{ r: { ok: true, lot: ID, retirees: 2, touchees: 1, deja_retirees: 0 } }] } : null) }) });

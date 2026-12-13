@@ -21,10 +21,10 @@ const octets = fabriquerClasseurEssai([{ nom: 'Janvier 2026', lignes: [...entete
   ['Société C', 'FC-1', d('2026-01-03'), 1000, d('2026-02-01')]] }]);
 const LOT = R.preparerReprise(R.lireClasseurReprise(octets, PLAN_ESSAI()), PLAN_ESSAI(), { aujourdhui: '2026-12-15' }).lot;
 const FICHIER = { name: 'reprise.json', mimeType: 'application/json', buffer: Buffer.from(JSON.stringify(LOT)) };
-const PHRASE = R.phraseDeConfirmation(LOT);
+const PHRASE = R.phraseDeConfirmation(3);   // le nombre de lignes RÉELLEMENT nouvelles (celui de la base)
 const ID = R.identifiantReprise(LOT.empreinte);
-const APERCU = { a_blanc: true, lot: ID, nb: 3, nouvelles: 3, deja: 0, presentes: 0, societes_creees: 2, societes_sens_different: 0,
-  totaux_nouvelles: { a_payer: 10000, a_recevoir: 100000, delegation: 0, nb_payees: 1 }, differences: [], cles_presentes: [] };
+const APERCU = { a_blanc: true, lot: ID, nb: 3, nouvelles: 3, deja: 0, presentes: 0, societes_creees: 2, societes_sens_different: 0, conflits_sens: 0, retirees_annulation: 0, retirees_a_la_main: 0,
+  totaux_nouvelles: { a_payer: 10000, a_recevoir: 100000, delegation: 0, nb_payees: 1 }, differences: [], details: [] };
 const DEJA = { lot: 'a1a1a1a1a1a1', nb: 40, retirees: 0, quand: '2026-12-01 09:30', qui: 'titulaire@exemple.test', phrase_annulation: 'ANNULER LA REPRISE a1a1a1a1a1a1' };
 const NOUVELLE = { lot: ID, nb: 3, retirees: 0, quand: '2026-12-15 10:00', qui: 'titulaire@exemple.test', phrase_annulation: `ANNULER LA REPRISE ${ID}` };
 const REPRISE = (autre = {}) => ({ reprises: [], apercu: APERCU, phrase_confirmation: PHRASE, identifiant: ID, nouvelle: NOUVELLE, ...autre });
@@ -185,3 +185,38 @@ test('T-PR10.E9 aucun prénom, aucun « CRM », aucun dollar ; la page tient en 
   expect(await page.evaluate(() => window.__ecritures ?? [])).toEqual([]);
   expect((await appelsReprise(page)).map((a) => a.nom)).toEqual(['tresorerie_reprise_lire']);
 });
+
+test('T-PR10.E10 l\'aperçu dit société, numéro et CE QUI DIFFÈRE (jamais un simple nombre), les lignes retirées par une annulation, et un conflit de sens', async ({ page }) => {
+  const riche = { ...APERCU, nouvelles: 1, deja: 2, retirees_annulation: 1, conflits_sens: 1, societes_sens_different: 1,
+    differences: [{ cle: 'ab'.repeat(16), societe: 'Société A', numero: 'FA-1', champs: [{ champ: 'montant', base: '100.00', fichier: '120.00' }] }],
+    details: [{ genre: 'conflit_sens', societe: 'Société B', numero: 'FB-1', sens_fiche: 'client', sens_fichier: 'fournisseur' }, { genre: 'retiree_annulation', societe: 'Société C', numero: 'FC-1' }] };
+  const section = await ouvrirSection(page, { reprise: REPRISE({ apercu: riche, phrase_confirmation: 'REPRENDRE 1 LIGNES' }) });
+  await section.locator('[data-role="reprise-fichier"]').setInputFiles(FICHIER);
+  await section.locator('[data-action="reprise-verifier"]').click();
+  const fenetre = page.locator('.dialogue');
+  const details = fenetre.locator('[data-role="reprise-details"] li');
+  await expect(details).toHaveCount(3);
+  await expect(details.nth(0)).toHaveText('Société A · FA-1 : montant 100,00 € dans l’application, 120,00 € dans le fichier (pas changé).');
+  await expect(details.nth(1)).toHaveText('Société B · FB-1 : la fiche dit « client », le fichier dit « fournisseur » : ligne non reprise.');
+  await expect(details.nth(2)).toContainText('Société C · FC-1 : retirée par une annulation de reprise. Pour la retrouver : « Remettre la ligne »');
+  await expect(fenetre).toContainText('2 lignes déjà reprises : pas touchées');
+  await expect(fenetre.locator('[data-role="reprise-phrase-attendue"]')).toHaveText('REPRENDRE 1 LIGNES');
+  await capturer(page, 'T-PR10.E10-details-clair');
+});
+
+test('T-PR10.E11 une reprise sans date dans l\'historique : « – ⓘ » dit pourquoi, la ligne reste ; un titulaire absent de la liste de la base a un message clair', async ({ page }) => {
+  const section = await ouvrirSection(page, { reprise: REPRISE({ reprises: [{ ...DEJA, quand: null }] }) });
+  const ligne = section.locator('[data-role="reprise-ligne"]');
+  await expect(ligne).toHaveCount(1);
+  await expect(ligne.locator('[data-role="donnee-manquante"]')).toHaveCount(1);
+  await expect(ligne).toContainText('40 lignes · en place');
+  await ligne.locator('.bouton-info').click();
+  await expect(page.getByText('Date inconnue : cette reprise n’a pas de date dans l’historique.').first()).toBeVisible();
+});
+
+test('T-PR10.E12 un titulaire qui n\'est pas dans la liste des personnes de la base : le message le dit, la section reste là (ce n\'est pas « réservé »)', async ({ page }) => {
+  const section = await ouvrirSection(page, { reprise: REPRISE({ refus: { statut: 403, code: 'reprise_acces_base', message: 'Détail interne.' } }) });
+  await expect(section.locator('[data-role="reprise-acces-base"]')).toContainText('tu n’es pas dans la liste des personnes autorisées de la trésorerie');
+  await expect(section.locator('[data-role="reprise-reservee"]')).toHaveCount(0);
+  await expect(section.locator('[data-action="reprise-choisir"]')).toBeVisible();
+}, ATTENDUES);

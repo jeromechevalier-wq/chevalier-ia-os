@@ -89,6 +89,7 @@ export const REFUS_BASE = Object.freeze({
   parts_invalides: [400, 'Les parts ne sont pas valides : une date réelle et un montant positif pour chacune.'],
   periodicite_invalide: [400, 'Périodicité inconnue.'],
   jour_invalide: [400, 'Le jour va de 1 à 31.'],
+  confirmation_obligatoire: [400, 'La phrase de confirmation n\'est pas la bonne : recopie-la exactement.'],
   reprise_invalide: [400, 'Le fichier de reprise n\'est pas valide : refais-le avec le programme de lecture du classeur.'],
   reprise_totaux: [400, 'Les totaux du fichier de reprise ne sont pas ceux de ses lignes : refais-le.'],
   reprise_introuvable: [404, 'Cette reprise est introuvable : recharge la page.'],

@@ -6,14 +6,15 @@
 //
 // Utilisation : node scripts/tresorerie-reprise.js --classeur <classeur.xlsx> --plan <plan.json> --sortie <dossier hors dépôt> [--attendu-a-payer 1234,56] [--attendu-a-recevoir 789,00] [--aujourdhui AAAA-MM-JJ]
 // Le plan de lecture (JSON, jamais dans le dépôt) : voir functions/src/base/tresorerie-reprise.js (validerPlan) et le brief 10 du dossier de la spec.
-import { readFileSync, writeFileSync, mkdirSync, existsSync, statSync } from 'node:fs';
+import { readFileSync, writeFileSync, mkdirSync, existsSync, statSync, chmodSync } from 'node:fs';
 import { resolve, join, relative, isAbsolute, dirname, sep } from 'node:path';
 import { spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
-import { lireClasseurReprise, preparerReprise, validerPlan, listeARelireEnCsv, euroSaisiEnCentimes, enEuros, phraseDeConfirmation, identifiantReprise, ErreurReprise } from '../functions/src/base/tresorerie-reprise.js';
+import { lireClasseurReprise, preparerReprise, validerPlan, listeARelireEnCsv, euroSaisiEnCentimes, enEuros, identifiantReprise, validerLot, LotInvalide, ErreurReprise } from '../functions/src/base/tresorerie-reprise.js';
 
 const RACINE = resolve(fileURLToPath(new URL('..', import.meta.url)));
-const OCTETS_MAX = 40 * 1024 * 1024;
+const OCTETS_MAX = 40 * 1024 * 1024;        // le CLASSEUR lu (le programme tourne sur l'ordinateur)
+const OCTETS_LOT_MAX = 6 * 1024 * 1024;     // le LOT produit : la même limite que l'écran qui le choisit (js/modules/tresorerie/logique-reprise.js, OCTETS_FICHIER_MAX), sous les 10 Mo de la porte
 
 export function lireArguments(argv) {
   const a = {};
@@ -46,7 +47,7 @@ export function executer(argv, { maintenant = new Date(), ecrire = writeFileSync
   const a = lireArguments(argv);
   if (dansLeDepot(a.sortie)) throw new ErreurReprise('sortie_dans_le_depot', 'La sortie doit être HORS du dépôt (elle contient des noms et des montants).');
   for (const f of [a.classeur, a.plan]) if (!existsSync(f) || !statSync(f).isFile()) throw new ErreurReprise('fichier_absent', `Fichier introuvable : ${f.split(sep).at(-1)}`);
-  if (statSync(a.classeur).size > OCTETS_MAX) throw new ErreurReprise('classeur_trop_gros', 'Ce classeur est trop gros.');
+  if (statSync(a.classeur).size > OCTETS_MAX) throw new ErreurReprise('classeur_trop_gros', 'Ce classeur pèse plus de 40 Mo : je ne le lis pas.');
   let plan;
   try { plan = JSON.parse(readFileSync(a.plan, 'utf8')); } catch { throw new ErreurReprise('plan_invalide', 'Le plan de lecture n’est pas un fichier JSON valide.'); }
   validerPlan(plan);
@@ -59,12 +60,17 @@ export function executer(argv, { maintenant = new Date(), ecrire = writeFileSync
   const aujourdhui = a.aujourdhui ?? aujourdhuiParis(maintenant);
   const lu = lireClasseurReprise(readFileSync(a.classeur), plan);
   const { lot, aRelire, rapport } = preparerReprise(lu, plan, { aujourdhui, attendu });
+  // Le lot est RELU comme le fera le serveur : un lot que la porte refuserait n'est pas écrit, et la raison est dite (jamais un échec muet à l'écran).
+  try { validerLot(lot); } catch (e) { if (e instanceof LotInvalide) throw new ErreurReprise('lot_invalide', `Le lot n’est pas repris : ${e.raison}`); throw e; }
+  const contenuLot = `${JSON.stringify(lot)}\n`;
+  if (Buffer.byteLength(contenuLot) > OCTETS_LOT_MAX) throw new ErreurReprise('lot_trop_gros', 'Le lot dépasse 6 Mo : l’écran ne l’acceptera pas. Reprends en deux fois (annee_debut du plan).');
   const dossier = resolve(a.sortie);
   mkdirSync(dossier, { recursive: true });
   const fichierLot = join(dossier, 'reprise-lot.json');
   const fichierListe = join(dossier, 'a-relire.csv');
-  ecrire(fichierLot, `${JSON.stringify(lot)}\n`, { mode: 0o600 });
+  ecrire(fichierLot, contenuLot, { mode: 0o600 });
   ecrire(fichierListe, listeARelireEnCsv(aRelire), { mode: 0o600 });
+  for (const f of [fichierLot, fichierListe]) { try { if (existsSync(f)) chmodSync(f, 0o600); } catch { /* le mode n'est qu'une précaution de plus */ } }   // `mode` ne joue pas sur un fichier qui existait déjà
   return { lot, aRelire, rapport, fichierLot, fichierListe };
 }
 
@@ -80,7 +86,7 @@ export function resume({ lot, aRelire, rapport, fichierLot, fichierListe }) {
   else if (p.statut === 'ok') lignes.push('Preuve : le total non payé repris est celui du classeur, à l’euro près.');
   else if (p.statut === 'ecart') lignes.push(`Preuve : ÉCART (à payer ${enEuros(p.ecarts.a_payer)} €, à recevoir ${enEuros(p.ecarts.a_recevoir)} €). Ne reprends pas avant de l’avoir compris.`);
   else lignes.push(`Preuve INCOMPLÈTE : ${p.laisse_de_cote.nb} ligne(s) non payée(s) restent à compléter dans la liste à relire.`);
-  lignes.push(`Phrase de confirmation de l’écran : ${phraseDeConfirmation(lot)} (reprise nommée ${identifiantReprise(lot.empreinte)}).`, `Lot : ${fichierLot}`, `Liste à relire : ${fichierListe}`);
+  lignes.push(`Reprise nommée ${identifiantReprise(lot.empreinte)}. L’écran dira combien de lignes seront réellement nouvelles et la phrase à recopier.`, `Lot : ${fichierLot}`, `Liste à relire : ${fichierListe}`);
   return lignes.join('\n');
 }
 

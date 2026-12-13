@@ -231,6 +231,7 @@ export function resumeHistorique(entree) {
     case 'modifier_repetition': return 'Dépense qui revient modifiée';
     case 'generer_ligne': return `Ligne créée à l’avance par la dépense qui revient${champ(apres, 'date_echeance') ? ` (échéance du ${dateOuTiret(champ(apres, 'date_echeance'))})` : ''}`;
     case 'date_lue': return 'Échéance lue sur la facture';
+    case 'reprise': return 'Reprise du classeur';
     default: return 'Modifiée';
   }
 }

@@ -90,7 +90,12 @@ select pg_temp.devant('espace-a', 'alice@exemple.test');
 do $$
 declare v jsonb; l record;
 begin
-  v := public.tresorerie_reprise_appliquer((select valeur from t87 where cle = 'lot'), false);
+  -- Une phrase qui ne porte pas le bon nombre de lignes (ici 6 au lieu de 7) : refus, et RIEN n'est resté d'écrit.
+  perform pg_temp.doit_echouer($q$select public.tresorerie_reprise_appliquer((select valeur from t87 where cle = 'lot'), false, 'REPRENDRE 6 LIGNES')$q$, 'confirmation_obligatoire');
+  perform pg_temp.doit_echouer($q$select public.tresorerie_reprise_appliquer((select valeur from t87 where cle = 'lot'), false)$q$, 'confirmation_obligatoire');
+  perform pg_temp.egal((select count(*)::int from public.tresorerie_lignes), 0, 'T-PR10.S2 : une phrase fausse n''écrit aucune ligne');
+  perform pg_temp.egal((select count(*)::int from public.tresorerie_societes), 0, 'T-PR10.S2 : une phrase fausse ne crée aucune société');
+  v := public.tresorerie_reprise_appliquer((select valeur from t87 where cle = 'lot'), false, 'REPRENDRE 7 LIGNES');
   insert into t87 values ('rep1', v);
   perform pg_temp.egal((v ->> 'nouvelles')::int, 7, 'T-PR10.S2 : sept lignes reprises');
   perform pg_temp.egal((v ->> 'lot'), repeat('ab', 6), 'T-PR10.S2 : le lot se nomme par les 12 premiers signes de son empreinte');
@@ -138,7 +143,7 @@ do $$
 declare v jsonb; v2 jsonb; lot2 jsonb; avant bigint;
 begin
   select count(*) into avant from public.tresorerie_lignes;
-  v := public.tresorerie_reprise_appliquer((select valeur from t87 where cle = 'lot'), false);
+  v := public.tresorerie_reprise_appliquer((select valeur from t87 where cle = 'lot'), false, 'REPRENDRE 0 LIGNES');
   perform pg_temp.egal((v ->> 'nouvelles')::int, 0, 'T-PR10.S3 : rien de nouveau');
   perform pg_temp.egal((v ->> 'deja')::int, 7, 'T-PR10.S3 : sept lignes déjà reprises');
   perform pg_temp.egal((v ->> 'societes_creees')::int, 0, 'T-PR10.S3 : aucune société de plus');
@@ -150,13 +155,17 @@ begin
     pg_temp.ligne(repeat('a3', 16), 'Société A', 'fournisseur', 'AV-1', 5000, 'a_payer', true, pg_temp.aujourdhui() + 3),
     pg_temp.ligne(repeat('b1', 16), 'Société B', 'client', 'FC-1', 100000, 'paye', false, pg_temp.aujourdhui() + 10, pg_temp.aujourdhui() - 1),
     pg_temp.ligne(repeat('d1', 16), 'Société D', 'fournisseur', 'FD-1', 6000, 'a_payer', false, null)), repeat('cd', 32));
-  v2 := public.tresorerie_reprise_appliquer(lot2, false);
+  v2 := public.tresorerie_reprise_appliquer(lot2, false, 'REPRENDRE 1 LIGNES');
   perform pg_temp.egal((v2 ->> 'nouvelles')::int, 1, 'T-PR10.S3 : la nouvelle ligne est reprise');
   perform pg_temp.egal((v2 ->> 'deja')::int, 3, 'T-PR10.S3 : trois lignes déjà reprises');
   perform pg_temp.egal(jsonb_array_length(v2 -> 'differences'), 3, 'T-PR10.S3 : trois différences dites');
-  perform pg_temp.egal((select champs from jsonb_to_recordset(v2 -> 'differences') as d(cle text, champs jsonb) where cle = repeat('a1', 16)), '["montant"]'::jsonb, 'T-PR10.S3 : le montant diffère');
-  perform pg_temp.egal((select champs from jsonb_to_recordset(v2 -> 'differences') as d(cle text, champs jsonb) where cle = repeat('a3', 16)), '["echeance"]'::jsonb, 'T-PR10.S3 : l''échéance diffère');
-  perform pg_temp.egal((select champs from jsonb_to_recordset(v2 -> 'differences') as d(cle text, champs jsonb) where cle = repeat('b1', 16)), '["paiement"]'::jsonb, 'T-PR10.S3 : le paiement diffère');
+  perform pg_temp.egal((select champs -> 0 ->> 'champ' from jsonb_to_recordset(v2 -> 'differences') as d(cle text, champs jsonb) where cle = repeat('a1', 16)), 'montant', 'T-PR10.S3 : le montant diffère');
+  perform pg_temp.egal((select champs -> 0 ->> 'champ' from jsonb_to_recordset(v2 -> 'differences') as d(cle text, champs jsonb) where cle = repeat('a3', 16)), 'echeance', 'T-PR10.S3 : l''échéance diffère');
+  perform pg_temp.egal((select champs -> 0 ->> 'champ' from jsonb_to_recordset(v2 -> 'differences') as d(cle text, champs jsonb) where cle = repeat('b1', 16)), 'paiement', 'T-PR10.S3 : le paiement diffère');
+  -- Lisible : la société, le numéro, ce qui est dans la base et ce qui est dans le fichier (jamais un simple nombre).
+  perform pg_temp.egal((select d.societe || '|' || d.numero || '|' || (d.champs -> 0 ->> 'base') || '|' || (d.champs -> 0 ->> 'fichier') from jsonb_to_recordset(v2 -> 'differences') as d(cle text, societe text, numero text, champs jsonb) where d.cle = repeat('a1', 16)),
+                       'Société A|FA-1|100.00|120.00', 'T-PR10.S3 : la différence dit société, numéro, valeur de la base et valeur du fichier');
+  perform pg_temp.egal((select d.champs -> 0 ->> 'fichier' from jsonb_to_recordset(v2 -> 'differences') as d(cle text, champs jsonb) where d.cle = repeat('b1', 16)), 'payée', 'T-PR10.S3 : le paiement dit « payée » dans le fichier');
   perform pg_temp.egal((select montant_ttc from public.tresorerie_lignes where cle_reprise = repeat('a1', 16)), 100.00::numeric, 'T-PR10.S3 : le montant de la base n''est PAS écrasé');
   perform pg_temp.egal((select e.regle_le from public.tresorerie_echeances e join public.tresorerie_lignes x on x.id = e.ligne_id where x.cle_reprise = repeat('b1', 16)), null::date, 'T-PR10.S3 : l''état de la base n''est PAS écrasé');
   perform pg_temp.egal((select count(*) from public.tresorerie_lignes), avant + 1, 'T-PR10.S3 : une seule ligne de plus');
@@ -164,26 +173,51 @@ begin
 end $$;
 reset role;
 
--- ------------------------------------------------------------------ T-PR10.S4 : une ligne déjà saisie à la main (même société, même numéro) n'est jamais doublée ; une société existante est retrouvée ; son sens n'est pas changé
+-- ------------------------------------------------------------------ T-PR10.S4 : une ligne déjà saisie à la main n'est jamais doublée ; une société existante est retrouvée ; une ligne n'est JAMAIS reprise dans le sens contraire de la fiche
 set role porte;
 select pg_temp.devant('espace-a', 'alice@exemple.test');
 do $$
-declare v jsonb; s uuid; n bigint; lot3 jsonb;
+declare v jsonb; vb jsonb; s uuid; n bigint; lot3 jsonb; lot4 jsonb;
 begin
-  s := (public.tresorerie_creer_societe('Societe E', 'fournisseur') ->> 'id')::uuid;
+  s := (public.tresorerie_creer_societe('Société E', 'fournisseur') ->> 'id')::uuid;
   perform public.tresorerie_ajouter_ligne(s, 'FE-1', null, 150, false, pg_temp.aujourdhui() + 2, null, false);
   select count(*) into n from public.tresorerie_lignes;
   lot3 := pg_temp.lot(jsonb_build_array(
-    pg_temp.ligne(repeat('e1', 16), 'Société E', 'fournisseur', 'fe-1', 15000, 'a_payer'),
-    pg_temp.ligne(repeat('e2', 16), 'Société É', 'client', 'FE-2', 2000, 'a_payer')), repeat('ef', 32));
-  v := public.tresorerie_reprise_appliquer(lot3, false);
-  perform pg_temp.egal((v ->> 'presentes')::int, 1, 'T-PR10.S4 : la facture déjà saisie à la main est reconnue (même numéro, majuscules ou non, accents ou non)');
-  perform pg_temp.egal((v ->> 'nouvelles')::int, 1, 'T-PR10.S4 : l''autre est reprise');
+    pg_temp.ligne(repeat('e1', 16), 'société e', 'fournisseur', 'fe-1', 15000, 'a_payer'),                    -- la même facture, saisie à la main : présente
+    pg_temp.ligne(repeat('e2', 16), 'Société E', 'client', 'FE-2', 2000, 'a_payer'),                           -- la fiche dit « fournisseur » : CONFLIT, jamais reprise à l'envers
+    pg_temp.ligne(repeat('e3', 16), 'Société É', 'fournisseur', 'FE-3', 3000, 'a_payer'),                      -- même société (accent) et même sens : reprise
+    pg_temp.ligne(repeat('e4', 16), 'Société E', 'fournisseur', 'fe-1', 15000, 'a_payer', true)), repeat('ef', 32));   -- un AVOIR de même numéro n'est pas la facture : reprise
+  vb := public.tresorerie_reprise_appliquer(lot3, true);
+  v := public.tresorerie_reprise_appliquer(lot3, false, 'REPRENDRE ' || (vb ->> 'nouvelles') || ' LIGNES');
+  perform pg_temp.egal((v ->> 'nouvelles')::int, (vb ->> 'nouvelles')::int, 'T-PR10.S4 : l''aperçu à blanc annonce exactement ce que la reprise fait');
+  perform pg_temp.egal((v ->> 'presentes')::int, 1, 'T-PR10.S4 : la facture déjà saisie à la main est reconnue (même numéro, majuscules ou non, même société sans l''accent ni la casse)');
+  perform pg_temp.egal((v ->> 'conflits_sens')::int, 1, 'T-PR10.S4 : une ligne au sens contraire de la fiche est comptée en conflit');
+  perform pg_temp.egal((v ->> 'societes_sens_different')::int, 1, 'T-PR10.S4 : et une société compte pour une');
+  perform pg_temp.egal((v ->> 'nouvelles')::int, 2, 'T-PR10.S4 : deux lignes sont reprises (la facture E3 et l''avoir E4), pas la ligne en conflit');
   perform pg_temp.egal((v ->> 'societes_creees')::int, 0, 'T-PR10.S4 : la société existante est retrouvée par son nom simplifié');
-  perform pg_temp.egal((v ->> 'societes_sens_different')::int, 1, 'T-PR10.S4 : un sens différent est compté');
+  perform pg_temp.egal((v -> 'totaux_nouvelles' ->> 'a_payer')::bigint, 3000::bigint, 'T-PR10.S4 : le total n''compte que ce qui est écrit : E3 à payer 30 €');
+  perform pg_temp.egal((v -> 'totaux_nouvelles' ->> 'a_recevoir')::bigint, 15000::bigint, 'T-PR10.S4 : l''avoir fournisseur E4 est à recevoir');
+  perform pg_temp.egal((select count(*) from public.tresorerie_lignes), n + 2, 'T-PR10.S4 : deux lignes de plus, pas trois');
+  perform pg_temp.egal((select count(*)::int from public.tresorerie_lignes where cle_reprise = repeat('e2', 16)), 0, 'T-PR10.S4 : la ligne en conflit n''est PAS écrite (jamais à l''envers)');
+  -- Le SIGNE de ce qui est écrit : la facture E3 est une dette (fournisseur, pas un avoir), l'avoir E4 un avoir ; la fiche garde son sens.
+  perform pg_temp.egal((select x.avoir from public.tresorerie_lignes x where x.cle_reprise = repeat('e3', 16)), false, 'T-PR10.S4 : E3 n''est pas un avoir');
+  perform pg_temp.egal((select x.avoir from public.tresorerie_lignes x where x.cle_reprise = repeat('e4', 16)), true, 'T-PR10.S4 : E4 est un avoir');
+  perform pg_temp.egal((select so.sens from public.tresorerie_lignes x join public.tresorerie_societes so on so.id = x.societe_id where x.cle_reprise = repeat('e3', 16)), 'fournisseur', 'T-PR10.S4 : la ligne est rangée sous une société « fournisseur » (le sens du fichier)');
   perform pg_temp.egal((select sens from public.tresorerie_societes where id = s), 'fournisseur', 'T-PR10.S4 : la fiche de la société n''est pas changée');
-  perform pg_temp.egal((select count(*) from public.tresorerie_lignes), n + 1, 'T-PR10.S4 : une seule ligne de plus');
-  perform pg_temp.egal((select cle_reprise from public.tresorerie_lignes where numero = 'FE-1'), null::text, 'T-PR10.S4 : la ligne saisie à la main ne reçoit pas de clé de reprise');
+  perform pg_temp.egal((select cle_reprise from public.tresorerie_lignes where numero = 'FE-1' and not avoir), null::text, 'T-PR10.S4 : la ligne saisie à la main ne reçoit pas de clé de reprise');
+  perform pg_temp.egal((select count(*)::int from jsonb_array_elements(v -> 'details') d where d ->> 'genre' = 'conflit_sens' and d ->> 'societe' = 'Société E' and d ->> 'numero' = 'FE-2'), 1, 'T-PR10.S4 : le conflit est dit lisiblement (société, numéro)');
+  -- Une société NOUVELLE classée dans les deux sens par le même fichier : la première ligne crée la société, la seconde est en conflit (à blanc comme pour de vrai).
+  lot4 := pg_temp.lot(jsonb_build_array(
+    pg_temp.ligne(repeat('f1', 16), 'Société F', 'fournisseur', 'F-1', 1000, 'a_payer'),
+    pg_temp.ligne(repeat('f2', 16), 'Société F', 'client', 'F-2', 2000, 'a_payer')), repeat('f0', 32));
+  vb := public.tresorerie_reprise_appliquer(lot4, true);
+  perform pg_temp.egal((vb ->> 'nouvelles')::int, 1, 'T-PR10.S4 : une société dans deux sens : une seule ligne serait reprise');
+  perform pg_temp.egal((vb ->> 'conflits_sens')::int, 1, 'T-PR10.S4 : l''autre est en conflit');
+  perform pg_temp.egal((vb ->> 'societes_creees')::int, 1, 'T-PR10.S4 : la société n''est créée qu''une fois');
+  v := public.tresorerie_reprise_appliquer(lot4, false, 'REPRENDRE 1 LIGNES');
+  perform pg_temp.egal(v - 'lot' - 'a_blanc', vb - 'lot' - 'a_blanc', 'T-PR10.S4 : à blanc et pour de vrai donnent le même compte rendu');
+  perform pg_temp.egal((select count(*)::int from public.tresorerie_lignes where cle_reprise in (repeat('f1', 16), repeat('f2', 16))), 1, 'T-PR10.S4 : une seule des deux lignes est écrite');
+  perform pg_temp.egal((select sens from public.tresorerie_societes where nom = 'Société F'), 'fournisseur', 'T-PR10.S4 : la société a le sens de la première ligne');
 end $$;
 reset role;
 
@@ -240,7 +274,7 @@ do $$
 declare v jsonb;
 begin
   perform pg_temp.egal((select count(*)::int from public.tresorerie_lignes), 0, 'T-PR10.S6 : l''autre espace ne voit aucune ligne de la reprise');
-  v := public.tresorerie_reprise_appliquer((select valeur from t87 where cle = 'lot'), false);
+  v := public.tresorerie_reprise_appliquer((select valeur from t87 where cle = 'lot'), false, 'REPRENDRE 7 LIGNES');
   perform pg_temp.egal((v ->> 'nouvelles')::int, 7, 'T-PR10.S6 : la même reprise se fait dans l''autre espace');
   perform pg_temp.egal((select count(*)::int from public.tresorerie_lignes where cle_reprise = repeat('a1', 16)), 1, 'T-PR10.S6 : une seule ligne par clé dans l''espace');
 end $$;
@@ -276,7 +310,7 @@ begin
   perform pg_temp.egal((select archive_le is null from public.tresorerie_lignes where id = l), true, 'T-PR10.S7 : la ligne touchée reste visible');
   perform pg_temp.egal((select count(*)::int from public.tresorerie_lignes where origine = 'reprise' and archive_le is not null and commentaire_retrait = 'Reprise faite avec le mauvais classeur'), 6, 'T-PR10.S7 : la raison est écrite sur chaque ligne retirée');
   perform pg_temp.egal((select count(*)::int from public.tresorerie_historique where action = 'retirer' and qui = 'alice@exemple.test' and avant ->> 'archive' = 'false' and apres ->> 'archive' = 'true'), 6, 'T-PR10.S7 : le retrait est dans l''historique (avant et après)');
-  perform pg_temp.egal((select count(*)::int from public.tresorerie_lignes where origine = 'reprise' and cle_reprise is not null), 9, 'T-PR10.S7 : rien n''est supprimé (la ligne d''une autre reprise, celle du second lot, reste aussi)');
+  perform pg_temp.egal((select count(*)::int from public.tresorerie_lignes where origine = 'reprise' and cle_reprise is not null), 11, 'T-PR10.S7 : rien n''est supprimé (les lignes des autres reprises restent aussi)');
   -- Un second passage : tout est déjà retiré ou touché.
   v := public.tresorerie_reprise_annuler(repeat('ab', 6), 'Encore');
   perform pg_temp.egal((v ->> 'retirees')::int, 0, 'T-PR10.S7 : rien de plus à retirer');
@@ -285,9 +319,12 @@ begin
   perform public.tresorerie_remettre_ligne((select id from public.tresorerie_lignes where cle_reprise = repeat('a3', 16)));
   perform pg_temp.egal((select archive_le is null from public.tresorerie_lignes where cle_reprise = repeat('a3', 16)), true, 'T-PR10.S7 : une ligne retirée se remet');
   -- Rejouer le lot après l'annulation ne recrée rien (les lignes retirées gardent leur clé : une personne les remet, la reprise ne les ressuscite pas).
-  v := public.tresorerie_reprise_appliquer((select valeur from t87 where cle = 'lot'), false);
+  v := public.tresorerie_reprise_appliquer((select valeur from t87 where cle = 'lot'), false, 'REPRENDRE 0 LIGNES');
   perform pg_temp.egal((v ->> 'nouvelles')::int, 0, 'T-PR10.S7 : rejouer après le retour ne recrée rien');
-  perform pg_temp.egal((v ->> 'deja')::int, 7, 'T-PR10.S7 : les sept clés sont connues');
+  perform pg_temp.egal((v ->> 'deja')::int, 2, 'T-PR10.S7 : deux lignes en place (celle qu''une personne a touchée, celle qu''elle a remise)');
+  perform pg_temp.egal((v ->> 'retirees_annulation')::int, 5, 'T-PR10.S7 : cinq lignes dites « retirées par une annulation », pas « déjà reprises »');
+  perform pg_temp.egal((select count(*)::int from jsonb_array_elements(v -> 'details') d where d ->> 'genre' = 'retiree_annulation' and d ->> 'societe' is not null), 5, 'T-PR10.S7 : et listées lisiblement');
+  perform pg_temp.egal((public.tresorerie_reprise_annuler(repeat('ab', 6), 'Encore') ->> 'retirees')::int, 0, 'T-PR10.S7 : le retour ne retire rien de plus');
 end $$;
 reset role;
 
@@ -337,6 +374,6 @@ end $$;
 set role porte;
 select pg_temp.devant('espace-a', 'alice@exemple.test');
 do $$ begin
-  perform pg_temp.egal((public.tresorerie_reprise_appliquer((select valeur from t87 where cle = 'lot'), true) ->> 'deja')::int, 7, 'T-PR10.S9 : après le rejeu, la reprise connaît toujours ses clés');
+  perform pg_temp.egal((public.tresorerie_reprise_appliquer((select valeur from t87 where cle = 'lot'), true) ->> 'deja')::int, 2, 'T-PR10.S9 : après le rejeu, la reprise connaît toujours ses clés');
 end $$;
 reset role;
