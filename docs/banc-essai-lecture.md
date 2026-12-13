@@ -36,6 +36,18 @@ Quand l'IA ne rend pas de SIRET, `functions/src/base/lecture-factures/identifian
 
 Garde-fous ajoutés après relecture (13/12/2026) : les IBAN sont retirés de la ligne avant toute recherche de n° de TVA ; un n° de l'UE exige une étiquette (TVA, VAT, USt, NIP…) collée au numéro ; « Facturé à », « Adressée à », « Livré à » désignent le client ; « Code client », « Service client », « Conditions de livraison » n'écartent plus rien ; sans SIREN du client connu (ni l'espace, ni le destinataire), rien n'est déduit du texte (avertissement `identite_client_inconnue`) ; un SIREN de client déduit d'un n° de TVA qui est celui du vendeur est ignoré. Liste, fiche et assistant gardent tous les trois les anciennes factures sans n° de TVA lu (jamais de faux « Aucun » sur le contrôle « Doublon »).
 
+## Lignes imprimées en TTC (13/12/2026)
+
+Certaines factures (constaté sur un fournisseur de carburant, par code) impriment le prix et le total de chaque ligne **en TTC** : la somme des lignes ne fait pas le total HT, mais le total TTC. Avant, la lecture par code ne tombait pas juste, l'IA relisait, et sa relecture, jugée fausse, était **jetée** : la facture tombait à 0 ligne. Maintenant :
+
+1. **Détection** (`convertirLignesTtc`, `functions/src/base/lecture-factures/moteur.js`) : la somme des lignes ne fait pas le HT, mais elle fait le total TTC (à 1 centime) ou le HT × (1 + taux de TVA lu sur les lignes). La mise en page du fournisseur peut aussi le dire (en-tête de tableau « TTC » : le code de Denier est alors plus tolérant sur l'arrondi des prix unitaires). Une somme qui fait déjà le HT n'est jamais touchée.
+2. **Conversion** : chaque ligne est ramenée en HT (montant et prix unitaire) à son taux, sinon au rapport TTC / HT de la facture ; la dernière ligne absorbe l'arrondi (10 centimes au plus). Avertissement `lignes_lues_en_ttc`, écrit à l'écran et pour l'assistant « montants de lignes lus en TTC, convertis en HT : à vérifier » (contrôle « Lignes »). Le prix imprimé dans le PDF (prix catalogue) reste celui du PDF.
+3. **Rien de jeté en silence** : si la lecture par code n'a lu aucune ligne, la relecture de l'IA est gardée même quand sa somme ne tombe pas juste (avertissements `lecture_par_code_incomplete` et `somme_lignes_differente_ht`, le contrôle « Lignes » signale l'écart). Les lignes qui ne collent ni au HT ni au TTC sont gardées telles quelles avec l'avertissement « somme des lignes différente du total ».
+
+Garde-fous (relecture du 13/12/2026) : rien n'est converti si une ligne fait à elle seule l'écart (rangée « TVA », port hors du HT lu), si une désignation contient « TVA », « TTC » ou « total », si le taux est 0, ou si le TTC lu ne confirme pas ; l'arrondi s'absorbe sur la plus grosse ligne (plafond de 10 centimes au plus) ; le prix imprimé et le prix brut caché de la remise sont ramenés en HT avec la ligne ; quand la lecture par code n'a lu aucune ligne, seules les lignes de l'IA sont prises (totaux, date et IBAN du code gardés). **Limite connue** : des lignes HT avec une remise de pied non lue égale à 16,67 % (somme = TTC par coïncidence) sont converties à tort ; seul le texte « à vérifier » prévient. Piste : faire dire à l'IA si la colonne des montants est HT ou TTC.
+
+Même logique pour toutes les lectures (code, IA, Factur-X lignes lues comme un PDF). Tests : `tests/lecture-factures-ttc.test.js` (jeux inventés).
+
 ## Prix net, remise et bons de livraison lus par le code (13/12/2026)
 
 Deux défauts constatés au banc sur de vraies factures, corrigés de façon générique (`moteur.js`, `bons-livraison.js`), sans appel d'IA de plus :
