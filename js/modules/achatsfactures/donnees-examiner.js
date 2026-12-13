@@ -4,8 +4,9 @@
 // Écart avec l'appli d'origine : elle lisait avec des jointures (`chantiers(nom)`, `fournisseurs(...)` dans les agences) ; le client ne lit qu'une table à la fois : les jointures sont refaites ici (même résultat).
 import { LIMITE_HISTORIQUE } from './pastilles.js';
 import { attendreNomsCourts } from '../achatscommun/noms-courts.js';
-import { TABLE_FACTURES, TABLE_CHANTIERS, TABLE_AGENCES } from './donnees.js';
+import { TABLE_FACTURES, TABLE_CHANTIERS, TABLE_AGENCES, COLONNES_LIGNES_CONTENU, PAQUET_LIGNES } from './donnees.js';
 import { corpsCreationAgence } from './agences.js';
+import { cleNomFournisseur, candidatsContenu, sirenDe } from './controles.js';
 import { marquerAttenteLecture } from './logique.js';
 import { corpsCreationChantier } from './logique-appli.js';
 import { lireEssais, lireFacturesTest } from '../achatscommun/essai.js';
@@ -18,7 +19,7 @@ import { lireEtatCorrection, lireCorrections, factureAffichee } from './correcti
 export const COLONNES_FACTURE_EXAMINER = ['id', 'chantier_id', 'fournisseur', 'numero', 'date_facture', 'montant_ht', 'montant_tva', 'montant_ttc', 'statut', 'motif_refus', 'date_decision', 'decide_par',
   'fichier_path', 'created_at', 'extraction', 'extraction_erreur', 'alertes_a_la_decision', 'acceptee_malgre_alerte', 'motif_acceptation', 'fournisseur_siren', 'numero_normalise',
   'iban_normalise', 'etablissement_id', 'type_document', 'lignes_etat', 'lignes_somme_ht', 'archivee_le', 'archivee_par'];
-export const COLONNES_LIEES = ['id', 'statut', 'numero', 'numero_normalise', 'montant_ttc', 'date_facture', 'fournisseur', 'fournisseur_siren', 'iban_normalise', 'etablissement_id', 'date_decision'];
+export const COLONNES_LIEES = ['id', 'statut', 'numero', 'numero_normalise', 'montant_ttc', 'montant_ht', 'type_document', 'date_facture', 'fournisseur', 'fournisseur_siren', 'iban_normalise', 'etablissement_id', 'date_decision'];
 export const COLONNES_CHANTIERS_EXAMINER = ['id', 'nom', 'client', 'adresse', 'statut', 'code', 'archive'];
 export const COLONNES_AGENCES_EXAMINER = ['id', 'fournisseur_id', 'siret', 'nom_agence', 'ville', 'actif', 'fusionne_dans'];
 export const TABLE_FOURNISSEURS = 'fournisseurs';
@@ -57,6 +58,26 @@ export function creerDonneesExaminer({ client, actions }) {
   async function listerMemeFournisseur(siren, sauf) {
     const r = await valeur(client).lire(TABLE_FACTURES, { colonnes: COLONNES_LIEES, filtres: [['fournisseur_siren', 'eq', siren], ['id', 'neq', sauf]], tri: ['id'], tailleLot: LIMITE_HISTORIQUE, pagesMax: 1 });
     return r.tronque || r.lignes.length >= LIMITE_HISTORIQUE ? null : r.lignes;
+  }
+
+  /** « Même contenu » : les autres factures d'un fournisseur SANS SIREN, de même nom (majuscules et espaces mis à part) ; seulement celles qui n'ont pas non plus de SIREN. Null si la liste est incomplète ; lève une erreur si la lecture échoue. */
+  async function listerMemeNom(nom, sauf) {
+    const r = await valeur(client).lire(TABLE_FACTURES, { colonnes: COLONNES_LIEES, filtres: [['fournisseur', 'ilike', String(nom)], ['id', 'neq', sauf]], tri: ['id'], tailleLot: LIMITE_HISTORIQUE, pagesMax: 1 }); // exact, sans joker : « _ » reste un joker de la base, la clé exacte est refaite dessous
+    if (r.tronque || r.lignes.length >= LIMITE_HISTORIQUE) return null;
+    const cle = cleNomFournisseur(nom);
+    return r.lignes.filter((a) => !a.fournisseur_siren && cleNomFournisseur(a.fournisseur) === cle);
+  }
+
+  /** « Même contenu » : les lignes (référence, quantité, montant) de ces factures, par paquets. Renvoie Map(identifiant → lignes) ; lève une erreur si la lecture échoue ou est coupée. */
+  async function lireLignesContenu(ids) {
+    const liste = [...ids];
+    const lues = new Map();
+    for (let i = 0; i < liste.length; i += PAQUET_LIGNES) {
+      const r = await valeur(client).lire(TABLE_LIGNES_FACTURE, { colonnes: COLONNES_LIGNES_CONTENU, filtres: [['facture_id', 'in', liste.slice(i, i + PAQUET_LIGNES)]], tri: ['facture_id', 'position'] });
+      if (r.tronque) throw new Error(r.message);
+      for (const l of r.lignes) (lues.get(l.facture_id) ?? lues.set(l.facture_id, []).get(l.facture_id)).push(l);
+    }
+    return lues;
   }
 
   /** Tous les chantiers (le tri se fait côté écran). Une lecture coupée par le plafond est une erreur (jamais une liste tronquée présentée comme complète). */
@@ -143,6 +164,28 @@ export function creerDonneesExaminer({ client, actions }) {
   // La note seule (053) : sa propre phrase quand la base ne l'a pas (celle de `geste` parle d'accepter le nouveau prix : fausse ici).
   const noterSuivi = (corps) => noterSuiviGeste(corps, valeur(actions));
 
-  return { lireFacture, listerMemeFournisseur, listerChantiers, listerAgences, lireNomsCourts, listerLignes, lireReprise, listerEssais, lireTestFacture, lienPdf, decider, creerAgence, creerChantier, archiver, desarchiver, rouvrir, relier,
+  return { lireFacture, listerMemeFournisseur, listerMemeNom, lireLignesContenu, listerChantiers, listerAgences, lireNomsCourts, listerLignes, lireReprise, listerEssais, lireTestFacture, lienPdf, decider, creerAgence, creerChantier, archiver, desarchiver, rouvrir, relier,
     changerChantier, estSupabase, lireCorrectionsFacture, gestesDeCorrection, lireDepassements, lireDiscussions, lireDiscussionsDeFacture, lireNegociations, lireLettres, mettreANegocier, accepterPrix, noterResultat, noterSuivi };
+}
+
+/**
+ * « Même contenu » (13/12/2026) pour la fiche : les voisines du fournisseur (même SIREN, sinon même nom) et les lignes de celles qui ont le même total, comme dans la liste (pastilles.js).
+ * `memeSiren` : le résultat de `listerMemeFournisseur` (null : plus de 500 factures) ; `memeEnEchec` : sa lecture a échoué. Jamais d'exception : une panne rend voisines ou lignes null (contrôle gris).
+ * Renvoie undefined si l'accès n'a pas cette lecture (le contrôle n'est alors pas ajouté).
+ */
+export async function lireContenuFiche(dn, f, memeSiren, memeEnEchec) {
+  if (typeof dn.lireLignesContenu !== 'function') return undefined;
+  try {
+    const siren = f.fournisseur_siren ?? sirenDe(f.extraction);
+    let voisines;
+    if (siren) voisines = memeEnEchec ? null : memeSiren;
+    else if (!cleNomFournisseur(f.fournisseur)) voisines = [];
+    else voisines = (await dn.listerMemeNom?.(f.fournisseur, f.id).catch(() => undefined)) ?? null;
+    if (!Array.isArray(voisines)) return { voisines: null, lignesVoisines: null, raison: !memeEnEchec && siren && memeSiren === null ? 'trop' : 'illisible' };
+    const avant = candidatsContenu(f, voisines);
+    if (avant.length === 0) return { voisines, lignesVoisines: new Map() };
+    const [lignes, tests] = await Promise.allSettled([dn.lireLignesContenu(avant.map((a) => a.id)), typeof dn.lireTestFacture === 'function' ? dn.lireTestFacture(null) : Promise.resolve(null)]);
+    if (tests.status === 'fulfilled' && tests.value) voisines = voisines.map((a) => (tests.value.has(a.id) ? { ...a, test: true } : a));
+    return { voisines, lignesVoisines: lignes.status === 'fulfilled' ? lignes.value : null };
+  } catch { return { voisines: null, lignesVoisines: null, raison: 'illisible' }; }
 }

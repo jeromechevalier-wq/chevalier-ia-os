@@ -12,6 +12,7 @@ export const EXPLICATIONS = {
   siret: { quoi: 'Numéro lu sur la facture : présent et valide (aucune recherche dans l’annuaire).', orange: 'SIREN seul, ou numéro relu sur l’image.', rouge: 'numéro absent ou invalide.' },
   destinataire: { quoi: 'SIRET ou SIREN ; à défaut, nom et adresse.', orange: 'pas de numéro, nom ou adresse concordant.', rouge: 'autre numéro, ou nom et adresse différents.' },
   doublon: { quoi: 'Même fournisseur et même n° ; sans n°, même TTC et même date.', orange: 'doublon possible.', rouge: 'n° déjà accepté.' },
+  doublon_contenu: { quoi: 'Même fournisseur, même total et mêmes lignes de produits (références et quantités), même avec un autre n° ou une autre date. Information : rien n’est bloqué.', orange: 'même total et la plupart des lignes identiques (2 au moins).', rouge: 'presque toutes les lignes identiques et même total HT.' },
   iban: { quoi: 'Comparaison avec l’IBAN des factures déjà acceptées de ce fournisseur (information, jamais bloquant).', orange: 'IBAN différent de celui que ce fournisseur utilisait.' },
   lignes: { quoi: 'Somme des lignes = total HT.', orange: 'écart.' },
 };
@@ -22,6 +23,7 @@ export const ACTIFS = [
   { id: 'siret', titre: 'SIRET du fournisseur' },
   { id: 'destinataire', titre: 'Destinataire' },
   { id: 'doublon', titre: 'Doublon' },
+  { id: 'doublon_contenu', titre: 'Doublon probable (même contenu)' },
   { id: 'iban', titre: 'IBAN' },
   { id: 'lignes', titre: 'Lignes' },
 ];

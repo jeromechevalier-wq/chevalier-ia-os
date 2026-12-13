@@ -17,7 +17,7 @@ const extraction = {
   iban: IBAN_D,
 }
 const liee = (o) => ({ id: 'z', statut: 'acceptee', numero: 'Z', numero_normalise: 'Z', montant_ttc: 1, date_facture: '2026-01-01', fournisseur: 'X', fournisseur_siren: IDENT.siren, iban_normalise: IBAN_D, email_expediteur: 'a@exemple.example', ...o })
-const controler = (f, memes, lignes) => controlerFacture(f, memes, lignes, IDENT)
+const controler = (f, memes, lignes) => controlerFacture(f, memes, lignes, IDENT, { contenu: { lignesVoisines: new Map() } }) // avec « même contenu » : c'est ce que montre l'Examiner
 
 // A1 à A4 : les huit contrôles actifs (PR A d'Achats : le contrôle « Adresse d'envoi » est retiré) sont les mêmes dans le calcul, la liste « Nos contrôles anti-arnaque » et les « i ».
 describe('A1 : les contrôles actifs sont cohérents partout', () => {
@@ -29,8 +29,9 @@ describe('A1 : les contrôles actifs sont cohérents partout', () => {
   test('A1b : les titres de la fenêtre sont ceux affichés sur la facture', () => {
     expect(calcules.map((c) => c.titre)).toEqual(ACTIFS.map((a) => a.titre))
   })
-  test('A1c : 6 contrôles actifs, dont UN seul contrôle de l’IBAN (12/12/2026) ; plus de contrôle d’adresse d’envoi (PR A d’Achats, A.2)', () => {
-    expect(ACTIFS).toHaveLength(6)
+  test('A1c : 7 contrôles actifs (6 + « Doublon probable (même contenu) », 13/12/2026), dont UN seul contrôle de l’IBAN (12/12/2026) ; plus de contrôle d’adresse d’envoi (PR A d’Achats, A.2)', () => {
+    expect(ACTIFS).toHaveLength(7)
+    expect(ACTIFS.map((a) => a.id)).toContain('doublon_contenu')
     expect(ACTIFS.map((a) => a.id)).toContain('iban')
     for (const id of ['iban-historique', 'iban-partage']) expect(ACTIFS.map((a) => a.id)).not.toContain(id)
     expect(ACTIFS.map((a) => a.id)).not.toContain('adresse-envoi')

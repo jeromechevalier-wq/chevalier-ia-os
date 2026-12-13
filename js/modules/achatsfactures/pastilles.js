@@ -1,7 +1,7 @@
 // Pastille de contrôle des cartes de factures (module Achats « Factures », 25/11/2026, PR 8a) : calcul PUR, sans appel réseau.
 // Une seule vérité : on appelle exactement `controlerFacture` (celle de l'écran Examiner) ; aucune règle n'est recopiée ici.
 // Les factures « liées » (doublon, IBAN du fournisseur) sont retrouvées dans la liste COMPLÈTE déjà chargée, avec les mêmes règles que l'écran Examiner.
-import { alertesAffichees, controlerFacture, factureDeFournisseurEssai, problemeLecture, sirenDe } from './controles.js';
+import { pointsAffiches, controlerFacture, factureDeFournisseurEssai, problemeLecture, sirenDe, candidatsContenu, cleNomFournisseur } from './controles.js';
 
 /** Nombre maximal de factures lues pour le même fournisseur : au-delà, l'historique est incomplet (contrôles « indisponibles », jamais verts). */
 export const LIMITE_HISTORIQUE = 500;
@@ -11,30 +11,77 @@ export const MAXIMUM_FACTURES = 10000;
 const GRISE_ILLISIBLE = Object.freeze({ niveau: 'neutre', rouge: false, texte: 'Contrôles non faits : à regarder à la main' });
 export const PASTILLE_INCONNUE = GRISE_ILLISIBLE;
 
-/** Niveau et phrase d'après les contrôles de l'Examiner. `danger` = au moins un point affiché (`alertesAffichees`) ; `ok` = aucun point ET les six contrôles tous verts ; sinon `neutre`.
+/** Niveau et phrase d'après les contrôles de l'Examiner. `danger` = au moins un point affiché (`alertesAffichees`) ; `ok` = aucun point ET les six contrôles (sept avec « même contenu », quand l'écran l'a calculé) tous verts ; sinon `neutre`.
  *  12/12/2026 : un seul contrôle IBAN (au lieu de trois) ; « tous verts » = 6 contrôles. Le simple avertissement « IBAN différent » (`sansMotif`) n'est pas un point d'attention :
  *  la pastille reste neutre et le dit. */
 export function niveauPastille(controles, facture) {
+  const p = niveauSeul(controles, facture);
+  // « Même contenu » gris (lignes non lues, rien de comparable, trop de factures) : jamais un point, mais la liste le dit (« – » et son ⓘ), pas un faux « Aucune alerte ».
+  const gris = facture.statut === 'a_valider' ? controles.find((c) => c.id === 'doublon_contenu' && c.etat === 'indisponible' && c.aSavoir) : null;
+  return gris && p.niveau !== 'danger' ? { ...p, remarque: gris.phrase } : p;
+}
+function niveauSeul(controles, facture) {
   if (facture.statut !== 'a_valider') return { niveau: 'neutre', rouge: false, texte: 'Facture déjà décidée : rien à contrôler' };
-  const points = alertesAffichees(controles);
+  const points = pointsAffiches(controles); // les alertes qui demandent un motif, plus les avertissements sans blocage (même contenu qu'une autre facture : orange ou rouge, aucun motif exigé)
   if (points.length > 0) {
     const rouge = controles.some((c) => c.etat === 'anomalie');
     const cites = points.slice(0, 2).map((p) => p.message).join(' ; ');
     const reste = points.length > 2 ? ` (et ${points.length - 2} autre${points.length - 2 > 1 ? 's' : ''})` : '';
     // `points` : toutes les alertes, avec leur niveau et leur phrase, pour la colonne « Détail des contrôles » de la liste (aucun calcul de plus).
-    return { niveau: 'danger', rouge, texte: `${rouge ? 'Anomalie' : 'À vérifier'} : ${cites}${reste}`, points: points.map((p) => ({ rouge: p.niveau === 'rouge', message: p.message })) };
+    return { niveau: 'danger', rouge, texte: `${rouge ? 'Anomalie' : 'À vérifier'} : ${cites}${reste}`, points: points.map((p) => ({ rouge: p.niveau === 'rouge', message: p.message, ...(p.autre ? { autre: p.autre } : {}) })) };
   }
   const avertissement = controles.find((c) => c.sansMotif && c.etat === 'alerte');
   if (avertissement) return { niveau: 'neutre', rouge: false, texte: avertissement.phrase.startsWith(avertissement.titre) ? avertissement.phrase : `${avertissement.titre} : ${avertissement.phrase}` };
-  if (controles.length === 6 && controles.every((c) => c.etat === 'ok')) return { niveau: 'ok', rouge: false, texte: 'Contrôles automatiques : tout va bien' };
+  if (controles.length === (controles.some((c) => c.id === 'doublon_contenu') ? 7 : 6) && controles.every((c) => c.etat === 'ok')) return { niveau: 'ok', rouge: false, texte: 'Contrôles automatiques : tout va bien' };
   if (problemeLecture(facture)) return { ...GRISE_ILLISIBLE };
   return { niveau: 'neutre', rouge: false, texte: 'Rien de spécial' };
 }
 
 const versLiee = (f) => ({
-  id: f.id, statut: f.statut, numero: f.numero, numero_normalise: f.numero_normalise ?? null, montant_ttc: f.montant_ttc, date_facture: f.date_facture,
+  id: f.id, statut: f.statut, numero: f.numero, numero_normalise: f.numero_normalise ?? null, montant_ttc: f.montant_ttc, montant_ht: f.montant_ht ?? null, type_document: f.type_document ?? null, test: f.test === true, date_facture: f.date_facture,
   fournisseur: f.fournisseur, fournisseur_siren: f.fournisseur_siren ?? null, iban_normalise: f.iban_normalise ?? null, date_decision: f.date_decision,
 });
+
+/** Les factures de même fournisseur : même SIREN ; sans SIREN, même nom (espaces et majuscules mis à part) parmi les factures sans SIREN. Index fait une fois (jamais de boucle n × n). */
+function indexerFournisseurs(toutes) {
+  const parSiren = {};
+  const parNom = {};
+  for (const f of toutes) {
+    const l = versLiee(f);
+    if (l.fournisseur_siren) (parSiren[l.fournisseur_siren] ??= []).push(l);
+    else if (cleNomFournisseur(l.fournisseur)) (parNom[cleNomFournisseur(l.fournisseur)] ??= []).push(l);
+  }
+  return { parSiren, parNom };
+}
+const voisinesDe = (f, index) => {
+  const siren = f.fournisseur_siren ?? sirenDe(f.extraction);
+  if (siren) return (index.parSiren[siren] ?? []).filter((a) => a.id !== f.id);
+  const nom = cleNomFournisseur(f.fournisseur);
+  return nom ? (index.parNom[nom] ?? []).filter((a) => a.id !== f.id) : [];
+};
+
+/**
+ * Identifiants dont il faut lire les lignes pour juger « même contenu » dans la liste : les factures à valider qui ont une voisine de même total, et ces voisines (jamais tout l'historique).
+ * Ensemble vide si rien n'est à lire.
+ */
+export function idsAComparerContenu(toutes) {
+  const index = indexerFournisseurs(toutes);
+  const ids = new Set();
+  for (const f of toutes) {
+    if (f.statut !== 'a_valider') continue;
+    const c = candidatsContenu({ ...versLiee(f), type_document: f.type_document ?? null }, voisinesDe(f, index));
+    if (c.length) { ids.add(f.id); for (const a of c) ids.add(a.id); }
+  }
+  return ids;
+}
+
+/** Lecture des lignes à comparer pour la liste : Map (rien à lire : vide), null (lecture en échec : contrôle gris), undefined (accès sans cette lecture, analyses ou liste incomplètes : pas de contrôle). Ne lève jamais. */
+export async function lignesContenuDeLaListe(d, liste, { analysesLues, complete }) {
+  if (typeof d.chargerLignesContenu !== 'function' || !analysesLues || !complete) return undefined;
+  const ids = idsAComparerContenu(liste);
+  if (ids.size === 0) return new Map();
+  try { return await d.chargerLignesContenu(ids); } catch { return null; }
+}
 
 const lignesFactices = (n) => Array.from({ length: n }, (_, i) => ({ position: i + 1 }));
 
@@ -42,16 +89,13 @@ const lignesFactices = (n) => Array.from({ length: n }, (_, i) => ({ position: i
  *  `toutes` : la liste COMPLÈTE (archives comprises), jamais la liste filtrée. `analysesLues` : false si la lecture des analyses a échoué : les factures à valider restent grises (« Contrôles non faits »). `complete` : false si la liste lue est incomplète (factures liées inconnues : contrôles indisponibles, jamais verts).
  *  `nombreLignes` : null si leur lecture a échoué : le contrôle « Lignes » est alors écarté (jamais vert, jamais de faux danger), et seul un vrai point des 5 autres contrôles donne un danger.
  *  `identite` : identité de l'espace pour le contrôle « Destinataire » (null = non vérifié, voir controles.js).
+ *  `lignesContenu` : Map(identifiant → lignes lues) des factures de `idsAComparerContenu(toutes)`, ou null (lecture échouée) ; absent : pas de contrôle « même contenu » (comme avant).
  *  `essais` (A41) : { sirens: Set } des fournisseurs d'essai (achatscommun/essai.js), ou null (depuis le 12/12/2026 le contrôle SIRET ne consulte plus l'annuaire : sans effet sur lui).
  */
-export function calculerPastilles(toutes, nombreLignes, complete, analysesLues, identite = null, essais = null) {
+export function calculerPastilles(toutes, nombreLignes, complete, analysesLues, identite = null, essais = null, lignesContenu = undefined) {
   const resultat = {};
   const incomplete = !complete || toutes.length >= MAXIMUM_FACTURES;
-  const parSiren = {};
-  for (const f of toutes) {
-    const l = versLiee(f);
-    if (l.fournisseur_siren) (parSiren[l.fournisseur_siren] ??= []).push(l);
-  }
+  const index = indexerFournisseurs(toutes);
   for (const f of toutes) {
     try {
       if (f.statut !== 'a_valider') { resultat[f.id] = niveauPastille([], f); continue; }
@@ -59,8 +103,13 @@ export function calculerPastilles(toutes, nombreLignes, complete, analysesLues, 
       const siren = f.fournisseur_siren ?? sirenDe(f.extraction);
       // Mêmes cas que l'Examiner : sans SIREN, liste vide ; groupe trop grand (ou liste incomplète) : null (contrôles indisponibles, jamais verts).
       let memes = [];
-      if (siren) { const g = (parSiren[siren] ?? []).filter((a) => a.id !== f.id); memes = incomplete || g.length >= LIMITE_HISTORIQUE ? null : g; }
+      let voisines = []; // pour « même contenu » : même SIREN, sinon même nom ; `memes` (doublon, IBAN) ne regarde que le SIREN
+      let raison = 'illisible';
+      if (siren || cleNomFournisseur(f.fournisseur)) { const g = voisinesDe(f, index); if (!incomplete && g.length >= LIMITE_HISTORIQUE) raison = 'trop'; voisines = incomplete || g.length >= LIMITE_HISTORIQUE ? null : g; }
+      if (siren) memes = voisines;
       const options = { fournisseurEssai: factureDeFournisseurEssai(f, essais) };
+      // « Même contenu » : seulement quand l'écran a lu les lignes à comparer (`lignesContenu` : Map(identifiant → lignes), ou null si leur lecture a échoué : le contrôle est alors gris).
+      if (lignesContenu !== undefined) options.contenu = { lignes: lignesContenu?.get(f.id) ?? [], lignesVoisines: lignesContenu, voisines, raison };
       if (nombreLignes === null) {
         // Lignes illisibles : on ne passe pas `null` (cela compterait comme une alerte partout) ; on retire ce contrôle et on juge les 5 autres.
         const cinq = controlerFacture(f, memes, [], identite, options).filter((c) => c.id !== 'lignes');
