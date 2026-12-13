@@ -14,6 +14,7 @@
 --   4. Les droits : `porte` lit et AJOUTE (jamais de modification ni de suppression) ; `robot_reflets` (n8n), `indicateurs` et les robots du Courrier : AUCUN droit.
 -- Table neuve : TOUS les gestes (poser_socle, registre, listes du socle, liste des tables du journal sous verrou, par où, identifiant figé, déclencheur ajout_seul, droits, mode d'emploi).
 -- Rejouable. Retour arrière : scripts/088-revenir.sql (aucune ligne n'est effacée).
+-- ATTENTION APRÈS UN REJEU DE 009, 054, 058, 083 OU 085 : chacune redéfinit les listes fermées « qui » et « par où » SANS robot:regles ; rejouer 088 ensuite (sinon les écritures du futur robot seraient refusées).
 -- ATTENTION APRÈS UN REJEU DE 007 : elle redonne des droits aux rôles de n8n et des indicateurs sur toutes les tables ; rejouer 088 ensuite (ses « revoke » les retirent), puis vérifier.
 
 do $$ begin perform set_config('app.utilisateur', 'migration', false); end $$;

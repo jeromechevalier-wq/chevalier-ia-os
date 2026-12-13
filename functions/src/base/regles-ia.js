@@ -40,7 +40,7 @@ export const DECLARATIONS = Object.freeze({
 
 export const MESSAGES = Object.freeze({
   voie_refusee: 'Accès à la base refusé.',
-  module_non_declare: 'Ce module ne règle pas l\'IA.',
+  module_non_declare: 'Ce module n\'a pas de réglage de l\'IA.',
   demande_invalide: 'Demande invalide.',
   cible_inconnue: 'Cette cible n\'existe pas.',
   a_change: 'Le réglage a changé entre-temps : recharge avant de le modifier.',
@@ -71,21 +71,21 @@ const dateIso = (v) => { const d = new Date(v ?? NaN); return Number.isNaN(d.get
 const cleValide = (c) => typeof c === 'string' && c.length >= 1 && c.length <= 80 && c === c.trim() && !/[\u0000-\u001f\u007f]/.test(c);
 
 /** Un module déclaré (sinon refus). */
-function declaration(module) {
-  const d = typeof module === 'string' && Object.hasOwn(DECLARATIONS, module) ? DECLARATIONS[module] : null;
+function declaration(module, declarations = DECLARATIONS) {
+  const d = typeof module === 'string' && Object.hasOwn(declarations, module) ? declarations[module] : null;
   if (!d) throw refus(403, 'module_non_declare');
   return d;
 }
-const lignePropre = (module, cibleType, cibleCle, caseCode, l) => ({
+const lignePropre = (module, cibleType, cibleCle, caseCode, l, sansAuteur = false) => ({
   module, cible_type: cibleType, cible_cle: cibleCle, case_code: caseCode, mode: l ? l.mode : MODE_PAR_DEFAUT, par_defaut: !l,
-  ...(l ? { cree_par: l.cree_par, par_ou: l.par_ou, cree_le: dateIso(l.cree_le) } : {}),
+  ...(l ? { ...(sansAuteur ? {} : { cree_par: l.cree_par }), par_ou: l.par_ou, cree_le: dateIso(l.cree_le) } : {}),
 });
 
 /**
  * Fabrique le service. `lireConfiguration`, `ouvrirConnexion` : comme la porte ; `journal({action, statut, code})` : jamais de donnée (ni e-mail, ni clé).
  * Rend `{ actions, executer(appelant, demande), lire(appelant, args), regler(appelant, args) }` ; `appelant` = { voie, utilisateur (ou email), profil? }.
  */
-export function creerServiceRegles({ lireConfiguration, ouvrirConnexion, maintenant = Date.now, journal = () => {} }) {
+export function creerServiceRegles({ lireConfiguration, ouvrirConnexion, maintenant = Date.now, journal = () => {}, declarations = DECLARATIONS }) {
   const acces = creerAccesBase({ ouvrirConnexion, maintenant });
 
   const genre = (appelant) => (typeof appelant?.voie === 'string' && Object.hasOwn(GENRE_DE_VOIE, appelant.voie) ? GENRE_DE_VOIE[appelant.voie] : null);
@@ -115,7 +115,7 @@ export function creerServiceRegles({ lireConfiguration, ouvrirConnexion, mainten
   async function lire(appelant, args = {}) {
     const g = genre(appelant);
     if (!g) throw refus(403, 'voie_refusee');
-    const d = declaration(args.module);
+    const d = declaration(args.module, declarations);
     if (typeof args.cible_type !== 'string' || !d.cibles.includes(args.cible_type)) throw refus(400, 'demande_invalide');
     const avecCle = args.cible_cle !== undefined && args.cible_cle !== null;
     if (avecCle && !cleValide(args.cible_cle)) throw refus(400, 'demande_invalide');
@@ -127,11 +127,12 @@ export function creerServiceRegles({ lireConfiguration, ouvrirConnexion, mainten
         const base = { module: args.module, cible_type: args.cible_type, defaut: MODE_PAR_DEFAUT };
         if (!(await cx.interroger(SQL_INSTALLE)).rows[0]?.installe) return { ...base, installe: false, reglages: [], message: MESSAGES.non_installe };
         if (avecCle) {
+          if ((await cx.interroger(CIBLES_EXISTE[args.cible_type], [args.cible_cle])).rows.length === 0) throw refus(404, 'cible_inconnue');
           const lignes = new Map((await cx.interroger(SQL_COURANTS_CLE, [args.module, args.cible_type, args.cible_cle])).rows.map((l) => [l.case_code, l]));
-          return { ...base, installe: true, cible_cle: args.cible_cle, reglages: d.cases.map((c) => lignePropre(args.module, args.cible_type, args.cible_cle, c, lignes.get(c))) };
+          return { ...base, installe: true, cible_cle: args.cible_cle, reglages: d.cases.map((c) => lignePropre(args.module, args.cible_type, args.cible_cle, c, lignes.get(c), g === 'n8n')) };
         }
         const r = (await cx.interroger(SQL_COURANTS, [args.module, args.cible_type])).rows;
-        return { ...base, installe: true, reglages: r.map((l) => lignePropre(args.module, args.cible_type, l.cible_cle, l.case_code, l)), ...(r.length ? {} : { message: 'Aucun réglage écrit : tout est à valider par une personne.' }) };
+        return { ...base, installe: true, reglages: r.map((l) => lignePropre(args.module, args.cible_type, l.cible_cle, l.case_code, l, g === 'n8n')), ...(r.length ? {} : { message: 'Aucun réglage écrit : tout est à valider par une personne.' }) };
       });
     } catch (e) { throw enRefus(e); }
   }
@@ -141,7 +142,7 @@ export function creerServiceRegles({ lireConfiguration, ouvrirConnexion, mainten
     const g = genre(appelant);
     if (!g) throw refus(403, 'voie_refusee');
     if (g === 'n8n') throw refus(403, 'voie_refusee');            // n8n n'écrit jamais : refus avant la base
-    const d = declaration(args.module);
+    const d = declaration(args.module, declarations);
     if (typeof args.cible_type !== 'string' || !d.cibles.includes(args.cible_type) || !cleValide(args.cible_cle) || !d.cases.includes(args.case_code)
       || !MODES.includes(args.mode) || !MODES.includes(args.mode_attendu)) throw refus(400, 'demande_invalide');
     const utilisateur = qui(appelant);

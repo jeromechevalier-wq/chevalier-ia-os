@@ -492,13 +492,13 @@ export const lire_reglages_ia = {
   nom: 'lire_reglages_ia',
   profils: [...PROFILS_LECTURE_ACHATS],
   stricte: true,
-  description: `Lit le RÉGLAGE DE L'IA d'un module des achats : pour chaque case (agence, chantier, bl) d'un fournisseur, qui valide ce que l'IA propose : auto (l'IA valide seule), manuel (une personne valide, c'est aussi la réponse quand rien n'est réglé : par_defaut vrai) ou sans_ia (l'IA n'est pas utilisée). module : achatsfactures ; cibleType : fournisseur ; cibleCle : l'identifiant du fournisseur (voir lister_agences_achat), facultatif : sans lui, la liste des réglages déjà écrits. Lecture seule : tu ne peux ni changer ni créer un réglage, et passer en automatique se fait à l'écran, par une personne. ${CONSIGNE}`,
+  description: `Lit le RÉGLAGE DE L'IA d'un module des achats : pour chaque case (agence, chantier, bl) d'un fournisseur, qui valide ce que l'IA propose : auto (l'IA valide seule), manuel (une personne valide, c'est aussi la réponse quand rien n'est réglé : par_defaut vrai) ou sans_ia (l'IA n'est pas utilisée). module : achatsfactures ; cibleType : fournisseur ; cibleCle : l'identifiant du fournisseur (le champ entreprise.id rendu par lister_agences_achat, pas l'id de l'agence), facultatif : sans lui, la liste des réglages déjà écrits. Lecture seule : tu ne peux ni changer ni créer un réglage, et passer en automatique se fait à l'écran, par une personne. ${CONSIGNE}`,
   schema: {
     module: z.enum(['achatsfactures']).describe('Le module : achatsfactures.'),
     cibleType: z.enum(['fournisseur']).describe('Le genre de cible : fournisseur.'),
-    cibleCle: z.string().min(1).max(80).optional().describe('L\'identifiant du fournisseur (voir lister_agences_achat). Absent : tous les réglages écrits du module.'),
+    cibleCle: z.string().min(1).max(80).optional().describe('L\'identifiant du fournisseur (entreprise.id de lister_agences_achat). Absent : tous les réglages écrits du module.'),
   },
-  executer: (contexte) => service(contexte).listerReglagesIa({ email: contexte.email, voie: voieDeLAssistant(contexte.acteur), ...(contexte.args ?? {}) }),
+  executer: (contexte) => service(contexte).listerReglagesIa({ ...(contexte.args ?? {}), email: contexte.email, voie: voieDeLAssistant(contexte.acteur) }),
 };
 
 export const OUTILS_ACHATS = [rechercher_achats, // H5 : la recherche commune à l'écran et à l'assistant

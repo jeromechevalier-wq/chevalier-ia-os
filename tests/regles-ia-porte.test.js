@@ -98,6 +98,21 @@ describe('R0.2 sans ligne, le réglage est « manuel »', () => {
   });
 });
 
+describe('R0.2 bis lecture d\'une cible inconnue, auteur caché à n8n', () => {
+  test('R0.2 une clé qui n\'est pas un fournisseur : 404 « cible inconnue », jamais « manuel par défaut »', async () => {
+    const p = service();
+    await assert.rejects(p.s.lire(ECRAN, { module: 'achatsfactures', cible_type: 'fournisseur', cible_cle: INCONNU }), refuse(404, 'cible_inconnue'));
+  });
+  test('R0.7 n8n ne reçoit pas l\'adresse de la personne qui a réglé ; l\'écran la reçoit', async () => {
+    const base = fausseBase({ reglages: [{ ordre: 1, module: 'achatsfactures', case_code: 'agence', cible_type: 'fournisseur', cible_cle: F1, mode: 'auto', cree_par: ALICE, par_ou: 'ecran', cree_le: '2026-12-13T10:00:00Z' }] });
+    const p = service({ base });
+    const args = { module: 'achatsfactures', cible_type: 'fournisseur', cible_cle: F1 };
+    assert.equal('cree_par' in (await p.s.lire(N8N, args)).reglages.find((l) => l.case_code === 'agence'), false);
+    assert.equal((await p.s.lire(ECRAN, args)).reglages.find((l) => l.case_code === 'agence').cree_par, ALICE);
+    assert.equal('cree_par' in (await p.s.lire(N8N, { module: 'achatsfactures', cible_type: 'fournisseur' })).reglages[0], false);
+  });
+});
+
 describe('R0.3 et R0.4 deux écritures = deux lignes ; « a changé »', () => {
   test('R0.3 deux écritures successives : deux lignes, la dernière (ordre) fait foi, la première reste', async () => {
     const p = service();
@@ -196,11 +211,15 @@ describe('R0.6 un assistant ne monte JAMAIS vers « auto »', () => {
     await assert.rejects(p.s.regler({ voie: 'assistant', email: ALICE, profil: 'complet' }, demande({ mode: 'manuel', mode_attendu: 'auto' })), refuse(409, 'a_change'));
     assert.equal(p.base.lignes.length, 0);
   });
-  test('R0.6 si le module ne déclare pas la voie de l\'assistant, même « baisser » est refusé (le moteur ne contourne jamais un refus du module)', () => {
-    const declaree = DECLARATIONS.achatsfactures.voies;
-    assert.equal(declaree.assistant, 'baisser');
-    assert.equal(declaree.n8n, 'jamais');
-    assert.ok(Object.isFrozen(DECLARATIONS) && Object.isFrozen(DECLARATIONS.achatsfactures) && Object.isFrozen(declaree), 'les déclarations ne se changent pas à l\'exécution');
+  test('R0.6 si le module ne déclare pas la voie de l\'assistant, même « baisser » est refusé (le moteur ne contourne jamais un refus du module)', async () => {
+    const declarations = { achatsfactures: { ...DECLARATIONS.achatsfactures, voies: { ecran: 'tout', assistant: 'jamais', n8n: 'jamais' } } };
+    const base = fausseBase({ reglages: [{ ordre: 1, module: 'achatsfactures', case_code: 'agence', cible_type: 'fournisseur', cible_cle: F1, mode: 'auto' }] });
+    const s = creerServiceRegles({ lireConfiguration: async () => CONFIG, ouvrirConnexion: base.ouvrir, declarations });
+    await assert.rejects(s.regler({ voie: 'assistant', email: ALICE, profil: 'complet' }, demande({ mode: 'manuel', mode_attendu: 'auto' })), refuse(403, 'assistant_baisse_seulement'));
+    assert.equal(base.ouvertures(), 0);
+    assert.equal(DECLARATIONS.achatsfactures.voies.assistant, 'baisser');
+    assert.equal(DECLARATIONS.achatsfactures.voies.n8n, 'jamais');
+    assert.ok(Object.isFrozen(DECLARATIONS) && Object.isFrozen(DECLARATIONS.achatsfactures) && Object.isFrozen(DECLARATIONS.achatsfactures.voies));
   });
 });
 
@@ -273,8 +292,9 @@ describe('R0.11 valeurs hors liste ou trop longues (côté service)', () => {
     const p = service();
     await assert.rejects(p.s.lire(ECRAN, { module: 'achatsfactures', cible_type: 'chantier' }), refuse(400, 'demande_invalide'));
     await assert.rejects(p.s.lire(ECRAN, { module: 'achatsfactures', cible_type: 'fournisseur', cible_cle: 'x'.repeat(81) }), refuse(400, 'demande_invalide'));
-    const r = await p.s.lire(ECRAN, { module: 'achatsfactures', cible_type: 'fournisseur', cible_cle: 'x'.repeat(80) });
-    assert.equal(r.reglages.length, 3);
+    const longue = 'x'.repeat(80);
+    const q = service({ base: fausseBase({ fournisseurs: [longue] }) });
+    assert.equal((await q.s.lire(ECRAN, { module: 'achatsfactures', cible_type: 'fournisseur', cible_cle: longue })).reglages.length, 3);
   });
   test('R0.11 la migration ne pose aucune clé étrangère et borne la clé (texte de 1 à 80 caractères)', () => {
     const sql = readFileSync(new URL('../outils/base/migrations/088_reglages_ia.sql', import.meta.url), 'utf8').replace(/^--.*$/gm, '');
@@ -318,15 +338,15 @@ describe('R0.13 sans la table installée, rien ne plante', () => {
   });
 });
 
-describe('R0.14 le journal du service ne dit rien de personnel', () => {
-  test('R0.14 une ligne par appel : action, statut, code, durée ; ni e-mail, ni clé de fournisseur', async () => {
+describe('R0.G le journal du service ne dit rien de personnel', () => {
+  test('R0.G une ligne par appel : action, statut, code, durée ; ni e-mail, ni clé de fournisseur', async () => {
     const p = service();
     await p.s.executer(ECRAN, { action: ACTION_REGLER, ...demande() });
     await assert.rejects(p.s.executer(N8N, { action: ACTION_REGLER, ...demande() }), refuse(403, 'voie_refusee'));
     assert.deepEqual(p.evenements.map((e) => [e.action, e.statut, e.code ?? null]), [[ACTION_REGLER, 'ok', null], [ACTION_REGLER, 'refus', 'voie_refusee']]);
     assert.doesNotMatch(JSON.stringify(p.evenements), /alice|exemple|1111/);
   });
-  test('R0.14 une demande avec une clé inconnue, ou une action inconnue, ou un essai à blanc : 400, base jamais ouverte', async () => {
+  test('R0.G une demande avec une clé inconnue, ou une action inconnue, ou un essai à blanc : 400, base jamais ouverte', async () => {
     const p = service();
     await assert.rejects(p.s.executer(ECRAN, { action: ACTION_REGLER, ...demande(), espace_id: 'autre' }), refuse(400, 'demande_invalide'));
     await assert.rejects(p.s.executer(ECRAN, { action: 'regles_autre' }), refuse(400, 'demande_invalide'));
