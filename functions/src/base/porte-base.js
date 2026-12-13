@@ -47,7 +47,7 @@ export const DELAI_TRANSACTION_INACTIVE_MS = 60_000;
  * `assistant` (26/11/2026) : le serveur MCP d'une maison ouvre la base DANS SON PROPRE PROCESSUS (base/assistant-achats.js, par creerAccesBase), avec le rôle du navigateur
  * (lecture, plus la fonction demander_ticket_n8n) : aucune nouvelle entrée publique. L'utilisateur est l'e-mail VÉRIFIÉ de la connexion Google de l'assistant.
  */
-export const ROLES = Object.freeze({ navigateur: 'porte', n8n: 'robot_reflets', assistant: 'porte', assistant_claude: 'porte', assistant_chatgpt: 'porte', robot_courrier: 'robot_courrier', robot_lecture: 'robot_lecture', courrier_auto: 'porte', routine: 'porte', robot_copie: 'porte' });
+export const ROLES = Object.freeze({ navigateur: 'porte', n8n: 'robot_reflets', assistant: 'porte', assistant_claude: 'porte', assistant_chatgpt: 'porte', robot_courrier: 'robot_courrier', robot_lecture: 'robot_lecture', courrier_auto: 'porte', routine: 'porte', robot_copie: 'porte', robot_regles: 'porte' });
 export const UTILISATEUR_N8N = 'n8n';
 /**
  * Voie `robot_courrier` (module Courrier V1, PR 1, migration 054) : le robot qui lit les boîtes de l'assistant (PR 5) ouvre la base DANS SON PROCESSUS
@@ -81,13 +81,21 @@ export const UTILISATEUR_ROUTINE = 'robot:routine';
 export const UTILISATEUR_ROBOT_COPIE = 'robot:copie';
 export const NOM_SECRET_COPIE = nomsSecretsPorte('production').copie;
 /**
+ * Voie `robot_regles` (moteur de règles « étoile IA », migration 088, PR R0) : l'acteur qui, plus tard (R3), validera seul ce que l'IA propose. Rôle Postgres `porte` (AUCUN rôle propre : ce sont
+ * les cadenas de la base qui bornent), personne et « par où » = `robot:regles` (un acteur sans personne). Sur le modèle de la voie `routine` : appelée DANS LE PROCESSUS du serveur, AUCUNE entrée HTTP
+ * (`identifier` ne rend jamais cette voie : seuls « n8n », « navigateur » et « robot_copie » y figurent, un test le verrouille). Une voie de l'écran ne peut donc pas s'en servir : la voie, le rôle,
+ * la personne et « par où » viennent de ces constantes, jamais de la requête, et la base refuse « robot:regles » comme personne d'une écriture faite à l'écran. En R0 elle ne fait que LIRE
+ * (la lecture des réglages pour n8n, qui n'a aucun droit sur la table) ; la base lui refuse toute écriture de réglage.
+ */
+export const UTILISATEUR_ROBOT_REGLES = 'robot:regles';
+/**
  * « Par où » de chaque voie (règle 4 de outils/base/REGLES.md, 27/11/2026) : posé dans app.par_ou, la base le recopie dans la colonne par_ou de
  * chaque ligne écrite (migration 012). Valeur écrite ici d'après la voie reconnue, jamais lue dans la requête. n8n : ni workflow ni n° d'exécution (ils viendraient de la requête).
  * Assistant : `assistant_claude` / `assistant_chatgpt` (Devis 0.2.0, PR 4, 28/11/2026) : le nom de l'assistant vient de l'acteur du jeton OAuth VÉRIFIÉ (acteurDuCompte,
  * oauth/magasin.js, d'après l'adresse de retour validée à l'autorisation), choisi côté serveur par la présentation MCP, jamais lu dans une requête HTTP ;
  * `assistant` sans nom quand il n'est pas reconnu (et pour les Achats de l'assistant, inchangés).
  */
-export const PAR_OU = Object.freeze({ navigateur: 'ecran', n8n: 'n8n', assistant: 'assistant', assistant_claude: 'assistant:claude', assistant_chatgpt: 'assistant:chatgpt', robot_courrier: 'robot:courrier', robot_lecture: 'robot:lecture', courrier_auto: 'robot:courrier', routine: 'robot:routine', robot_copie: 'robot:copie' });
+export const PAR_OU = Object.freeze({ navigateur: 'ecran', n8n: 'n8n', assistant: 'assistant', assistant_claude: 'assistant:claude', assistant_chatgpt: 'assistant:chatgpt', robot_courrier: 'robot:courrier', robot_lecture: 'robot:lecture', courrier_auto: 'robot:courrier', routine: 'robot:routine', robot_copie: 'robot:copie', robot_regles: 'robot:regles' });
 /** Les seules fonctions de la base que le navigateur peut appeler (relevé des écrans Achats, plan du 26/11/2026). */
 export const RPC_NAVIGATEUR = Object.freeze(['lister_favoris_os', 'basculer_favori_os', 'demander_ticket_n8n',
   // 059 (vues et onglets, P8, 03/12/2026) : les préférences d'une personne pour ses listes (colonnes choisies, vues nommées), comme les favoris : par fonction, jamais par la table.
@@ -627,6 +635,7 @@ export function creerAccesBase({ ouvrirConnexion, maintenant = Date.now, comptes
  *  - serviceLecture : { executer(appelant, demande), actions } (base/lecture-courrier.js, PR 7b : l'action `achats_lancer_lecture_courrier`, écran seulement), facultatif, même règle. La route /action sert PLUSIEURS services, chacun
  *    avec sa liste fermée : une action `courrier_*` n'est jamais servie par le service des Achats ni l'inverse, et la voie n8n n'ouvre jamais le Courrier (refus avant la base).
  *  - serviceAjout : { executer, actions } (base/ajout-facture.js : l'action `achats_ajouter_facture`, écran seulement), facultatif, même règle ;
+ *  - serviceRegles : { executer, actions } (base/regles-ia.js, PR R0 : `regles_lire` ouverte à l'écran ET à n8n en lecture, `regles_regler` écran seulement dans les faits : n8n y est refusé DANS le service, avant la base ; actions à préfixe `regles_`), facultatif, même règle ;
  *  - servicesEcran : liste de services { prefixe, ecranSeulement: true, executer, actions } (mécanisme GÉNÉRIQUE : la porte ne connaît que le préfixe que chaque service déclare). Ses actions
  *    (seulement celles qui commencent par son préfixe) servent la route /action ; toute autre voie que l'écran est refusée avant la base ; et, pour TOUTES les voies, une route `table` ou `rpc` dont
  *    le nom commence par ce préfixe (ou par `v_` + préfixe) est refusée avant la base (403 `voie_refusee`) : ces données ne se lisent que par l'action du service ;
@@ -635,16 +644,16 @@ export function creerAccesBase({ ouvrirConnexion, maintenant = Date.now, comptes
  *  - comptesEssaiABlanc : les comptes qui peuvent demander un essai à blanc (en-tête X-Porte-Essai-A-Blanc, voir plus haut) ; vide (défaut) = personne. Un service dit quelles actions
  *    se font à blanc par sa liste fermée `actionsABlanc` (absente = aucune) ; il doit recevoir la MÊME liste de comptes (il ouvre lui-même sa transaction).
  */
-export function creerGestionnaireBasePorte({ lireConfiguration, lireCleN8n, verifierJeton, estCompteAutorise, ouvrirConnexion, stockage, serviceAchats = null, serviceCourrier = null, serviceLecture = null, serviceAjout = null, servicesEcran = [], servicesRobot = [], lireCleCopie = null, comptesEssaiABlanc = [], originesParDefaut = originesDuSite, maintenant = Date.now, journal = () => {} }) {
+export function creerGestionnaireBasePorte({ lireConfiguration, lireCleN8n, verifierJeton, estCompteAutorise, ouvrirConnexion, stockage, serviceAchats = null, serviceCourrier = null, serviceLecture = null, serviceAjout = null, serviceRegles = null, servicesEcran = [], servicesRobot = [], lireCleCopie = null, comptesEssaiABlanc = [], originesParDefaut = originesDuSite, maintenant = Date.now, journal = () => {} }) {
   const titulairesABlanc = comptesEssaiABlancPropres(comptesEssaiABlanc);
   const { dansTransaction } = creerAccesBase({ ouvrirConnexion, maintenant, comptesEssaiABlanc: titulairesABlanc });
   /** Actions permises par la route /action : la liste fermée de chaque service (aucune sans service). Un nom ne peut appartenir qu'à UN service (le premier déclaré le garde). */
   const serviceParAction = new Map();
-  for (const [service, prefixe] of [[serviceAchats, null], [serviceCourrier, 'courrier_'], [serviceLecture, 'achats_lancer_lecture_'], [serviceAjout, 'achats_ajouter_']]) {
+  for (const [service, prefixe] of [[serviceAchats, null], [serviceCourrier, 'courrier_'], [serviceLecture, 'achats_lancer_lecture_'], [serviceAjout, 'achats_ajouter_'], [serviceRegles, 'regles_']]) {
     if (!Array.isArray(service?.actions)) continue;
     for (const nom of service.actions) {
       if (prefixe && !nom.startsWith(prefixe)) continue;          // un service à préfixe ne sert que ses propres actions (courrier_* ; achats_lancer_lecture_*)
-      if (!prefixe && (nom.startsWith('courrier_') || nom.startsWith('achats_lancer_lecture_'))) continue;   // le service des Achats n'en sert jamais
+      if (!prefixe && (nom.startsWith('courrier_') || nom.startsWith('achats_lancer_lecture_') || nom.startsWith('regles_'))) continue;   // le service des Achats n'en sert jamais
       if (!serviceParAction.has(nom)) serviceParAction.set(nom, service);
     }
   }

@@ -243,6 +243,7 @@ select pg_temp.entrer(null, '');
 \ir ../migrations/085_tresorerie_copie.sql
 \ir ../migrations/086_previsionnel_balance_pdf.sql
 \ir ../migrations/087_tresorerie_reprise.sql
+\ir ../migrations/088_reglages_ia.sql
 \ir aides.inc
 select pg_temp.entrer('espace-a', 'migration');
 do $$

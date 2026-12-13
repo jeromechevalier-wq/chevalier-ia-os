@@ -2312,6 +2312,34 @@ try {
     await propre();
   });
 
+  // Moteur de règles, PR R0 (migration 088) : le réglage de l'IA, par le service du serveur sur une vraie base (rôle porte, sécurité par ligne, cadenas de la base).
+  await verifier('R0 : réglage de l\'IA : manuel par défaut, auto par une personne à l\'écran, un assistant baisse mais ne monte pas, n8n lit sans écrire, journal par où', async () => {
+    const rg = await import(pathToFileURL(path.join(RACINE_DEPOT, 'functions/src/base/regles-ia.js')));
+    const serviceRegles = rg.creerServiceRegles({ lireConfiguration: configuration, ouvrirConnexion: ouvrir });
+    espace = 'esp-a';
+    const f = adminCourrier("select set_config('app.espace_id', 'esp-a', false), set_config('app.utilisateur', 'alice@exemple.test', false); insert into public.fournisseurs (nom) values ('Fournisseur R0') returning id").split('\n').find((l) => /^[0-9a-f]{8}-[0-9a-f-]{27}$/.test(l));
+    assert.ok(f, 'fournisseur créé');
+    const ecran = { voie: 'navigateur', email: 'lea@exemple.fr' };
+    const arg = { module: 'achatsfactures', cible_type: 'fournisseur', cible_cle: f, case_code: 'agence' };
+    const lu = async (voie = ecran) => (await serviceRegles.lire(voie, { module: arg.module, cible_type: arg.cible_type, cible_cle: f })).reglages.find((l) => l.case_code === 'agence');
+    assert.equal((await lu()).mode, 'manuel');
+    await serviceRegles.regler(ecran, { ...arg, mode: 'auto', mode_attendu: 'manuel' });
+    const apres = await lu();
+    assert.equal(apres.mode, 'auto');
+    assert.equal(apres.cree_par, 'lea@exemple.fr');
+    assert.equal(apres.par_ou, 'ecran');
+    await assert.rejects(serviceRegles.regler({ voie: 'assistant', email: 'lea@exemple.fr', profil: 'complet' }, { ...arg, mode: 'auto', mode_attendu: 'manuel' }));
+    await serviceRegles.regler({ voie: 'assistant', email: 'lea@exemple.fr', profil: 'complet' }, { ...arg, mode: 'manuel', mode_attendu: 'auto' });
+    assert.equal((await lu()).par_ou, 'assistant');
+    await assert.rejects(serviceRegles.regler({ voie: 'n8n', email: 'n8n' }, { ...arg, mode: 'sans_ia', mode_attendu: 'manuel' }));
+    assert.equal((await lu({ voie: 'n8n', email: 'n8n' })).mode, 'manuel');
+    await assert.rejects(serviceRegles.regler(ecran, { ...arg, mode: 'auto', mode_attendu: 'auto' }), (e) => e.code === 'a_change');
+    espace = 'esp-b';
+    assert.equal((await serviceRegles.lire(ecran, { module: arg.module, cible_type: arg.cible_type })).reglages.length, 0, 'un autre espace ne voit rien');
+    espace = 'esp-a';
+    await propre();
+  });
+
   await pool2.end();
   await pool.end();
 } catch (e) {

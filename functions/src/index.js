@@ -26,6 +26,7 @@ import { creerGestionnaireBasePorte, creerLecteurConfiguration, creerLecteurCleN
 import { creerServiceLecture, ligneDeJournalLecture } from './base/lecture-courrier.js';
 import { creerServicePont, ligneDeJournalPont } from './base/pont-tresorerie.js';
 import { creerServiceAjout } from './base/ajout-facture.js';
+import { creerServiceRegles } from './base/regles-ia.js';
 import { creerServicePrevisionnel } from './base/previsionnel-base.js';
 import { creerOuvreurCloudSql } from './base/cloudsql.js';
 import { creerAssistantAchats } from './base/assistant-achats.js';
@@ -402,6 +403,12 @@ export const basePorte = onRequest(
       stockage: creerStockageGcs(),
       lireSecret: lecteurSecretsPorte,
       journal: (e) => process.stdout.write(`${JSON.stringify({ evenement: 'achats_ajout', ...e })}\n`),
+    }),
+    // Réglage de l'IA (moteur de règles, PR R0, migration 088) : `regles_lire` (écran, assistants, n8n en lecture) et `regles_regler` (écran ; n8n refusé dans le service). Réservé à la maison qui a la base.
+    serviceRegles: creerServiceRegles({
+      lireConfiguration: creerLecteurConfiguration({ lireSecret: lecteurSecretsPorte }),
+      ouvrirConnexion: ouvreurPorte,
+      journal: (e) => process.stdout.write(`${JSON.stringify({ evenement: 'regles_ia', ...e })}\n`),
     }),
     // Essai à blanc (04/12/2026, en-tête X-Porte-Essai-A-Blanc) : le compte de Jérôme seul, par l'écran, et seulement dans une maison dont le secret porte `essai_a_blanc: true`.
     comptesEssaiABlanc: COMPTES_BASE,
