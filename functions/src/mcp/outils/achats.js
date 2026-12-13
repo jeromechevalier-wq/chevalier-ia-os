@@ -484,6 +484,23 @@ export const retirer_contact_fournisseur_achat = {
   executer: (contexte) => service(contexte).retirerContactFournisseur({ ...qui(contexte), contactId: contexte.args.contactId }),
 };
 
+/**
+ * Le réglage de l'IA (moteur de règles « étoile IA », PR R0, migration 088) : LECTURE seulement, aucun outil d'écriture (un assistant ne monte jamais un réglage vers « automatique » ; il pourra seulement
+ * le baisser, par un outil qui n'existe pas encore). Même porte que l'écran (`regles_lire`) ; sans la table installée, la réponse dit « non installé ». Rien d'écrit.
+ */
+export const lire_reglages_ia = {
+  nom: 'lire_reglages_ia',
+  profils: [...PROFILS_LECTURE_ACHATS],
+  stricte: true,
+  description: `Lit le RÉGLAGE DE L'IA d'un module des achats : pour chaque case (agence, chantier, bl) d'un fournisseur, qui valide ce que l'IA propose : auto (l'IA valide seule), manuel (une personne valide, c'est aussi la réponse quand rien n'est réglé : par_defaut vrai) ou sans_ia (l'IA n'est pas utilisée). module : achatsfactures ; cibleType : fournisseur ; cibleCle : l'identifiant du fournisseur (voir lister_agences_achat), facultatif : sans lui, la liste des réglages déjà écrits. Lecture seule : tu ne peux ni changer ni créer un réglage, et passer en automatique se fait à l'écran, par une personne. ${CONSIGNE}`,
+  schema: {
+    module: z.enum(['achatsfactures']).describe('Le module : achatsfactures.'),
+    cibleType: z.enum(['fournisseur']).describe('Le genre de cible : fournisseur.'),
+    cibleCle: z.string().min(1).max(80).optional().describe('L\'identifiant du fournisseur (voir lister_agences_achat). Absent : tous les réglages écrits du module.'),
+  },
+  executer: (contexte) => service(contexte).listerReglagesIa({ email: contexte.email, voie: voieDeLAssistant(contexte.acteur), ...(contexte.args ?? {}) }),
+};
+
 export const OUTILS_ACHATS = [rechercher_achats, // H5 : la recherche commune à l'écran et à l'assistant
   lister_factures_achat, lire_facture_achat, lister_chantiers_achat, lister_agences_achat, valider_facture_achat, refuser_facture_achat, archiver_facture_achat, relier_facture_achat_chantier, creer_agence_achat, ajouter_facture_achat,
   marquer_test_facture_achat, demarquer_test_facture_achat, // A64 (036) : les factures de test
@@ -492,5 +509,6 @@ export const OUTILS_ACHATS = [rechercher_achats, // H5 : la recherche commune à
   accepter_prix_facture_achat, // 051 : accepter le nouveau prix depuis une facture
   surcout_fournisseurs_achat, // 049 (idée 33) : le surcoût sur un an par fournisseur
   corriger_facture_achat, corriger_ligne_facture_achat, ajouter_ligne_facture_achat, remettre_valeur_lue_facture_achat, lire_corrections_achat, // 074 et 075 (M16) : corriger ce qui a été lu
+  lire_reglages_ia, // 088 (R0) : le réglage de l'IA, LECTURE seulement (placé avant les outils de N1 et N2 : leurs tests lisent la fin de la liste)
   lister_contacts_fournisseur_achat, ajouter_contact_fournisseur_achat, modifier_contact_fournisseur_achat, retirer_contact_fournisseur_achat, // 078 (N1) : les contacts d'un fournisseur
   noter_appel_negociation_achat, annuler_contact_negociation_achat]; // 079 (N2) : noter un appel, annuler un contact

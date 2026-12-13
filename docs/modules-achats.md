@@ -320,3 +320,16 @@ Décisions de Jérôme du 11/12/2026. Ces deux PR préparent la base, la porte e
 ## Retrait de l'ancien écran « Négociations » (N5, 11/12/2026)
 
 L'ancien écran `tableauachats/negociations` (menu « Négociations (ancien écran) »), son compteur `achats.negociations-a-traiter` et les deux vues « Négociations » (Prix en hausse, Articles) n'existent plus ; leurs fonctions vivent dans la fiche du fournisseur et dans le menu « Négociations » (Kanban, `achatsfournisseurs/liste/negociations`). Les anciennes adresses ne cassent jamais : `tableauachats/negociations[/<vue>]` ouvre la liste ; `tableauachats/negociations/decision/<id>` ouvre la fiche du fournisseur de cette décision, ligne en évidence (introuvable : la liste et l'avis « Cette négociation n'a pas été retrouvée : voici la liste des négociations. ») ; `achatsarticles/liste/negociations[/<fournisseur>]` ouvre la liste ou la fiche. Fichiers retirés : `tableauachats/negociations.js`, `vues-negociations.js`, `etat-negociations.js`, `achatscommun/negociations-vues-branche.js`, `fenetre-contact.js`. Un refus de négociation n'a plus de mot « refus » à l'écran : une ancienne négociation refusée s'écrit « Terminé sans nouveau prix ». Tests : `tests/negociations-retrait.test.js`.
+
+## Le réglage de l'IA (moteur de règles, PR R0, 13/12/2026)
+
+Premier morceau de l'« étoile IA » : une table commune `reglages_ia` (migration 088, pas encore installée) qui dit, pour un fournisseur et une case (agence, chantier, BL), qui valide ce que l'IA propose : `auto` (l'IA valide seule), `manuel` (une personne valide, réponse par défaut quand rien n'est réglé) ou `sans_ia`. C'est une table « ajout seul » : chaque changement est une ligne de plus, la plus récente fait foi, l'historique reste.
+
+- **Deux portes** (`functions/src/base/regles-ia.js`) : `regles_lire` et `regles_regler`, communes à l'écran, à l'assistant et à n8n. La règle métier est écrite une seule fois, dans ce service ; la base ajoute ses propres cadenas.
+- **Qui peut quoi** : lire, tout le monde (écran, assistants, n8n). Écrire : une personne à l'écran. Passer en `auto` : l'écran seulement, jamais un assistant. Un assistant (profil écriture ou complet) peut seulement baisser (auto, puis manuel, puis sans IA), et seulement si le module le déclare. n8n n'écrit jamais ; sa lecture passe par la voie du serveur `robot_regles` (acteur `robot:regles`, rôle `porte`, sans entrée HTTP).
+- **Modules déclarés** : seul `achatsfactures` pour l'instant ; un module non déclaré (le Courrier) est refusé.
+- **Changement simultané** : chaque écriture porte le réglage qu'elle croyait voir (`mode_attendu`) ; s'il a changé entre-temps, la réponse est « a changé ». Un verrou par clé met deux personnes au même instant l'une après l'autre.
+- **Assistant (MCP)** : un outil en lecture seule, `lire_reglages_ia` (34 outils pour les Achats), aucun outil d'écriture.
+- **Limite connue** : le serveur ne connaît pas le rôle d'une personne (la liste des comptes de la maison est une liste d'adresses sans rôle) ; l'écran grisera l'étoile pour un lecteur (PR suivante).
+- **Sans la migration** : `regles_lire` répond « non installé », `regles_regler` refuse ; rien ne plante.
+- **Absent chez les clients** : le dossier `functions/src/base/` (porte de la base d'une maison) n'existe pas dans `functions-plateforme`.

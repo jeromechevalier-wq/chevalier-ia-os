@@ -329,6 +329,16 @@ begin
   perform set_config('app.par_ou', v_par, false);
   perform set_config('app.utilisateur', v_qui, false);
 end $$;
+-- 088 : le réglage de l'IA (reglages_ia) : une ligne, écrite par une PERSONNE à l'écran (donnée inventée), puis la voie et la personne d'avant sont remises.
+do $$
+declare v_par text := coalesce(current_setting('app.par_ou', true), ''); v_qui text := coalesce(current_setting('app.utilisateur', true), '');
+begin
+  perform set_config('app.par_ou', 'ecran', false);
+  perform set_config('app.utilisateur', 'alice@exemple.test', false);
+  insert into public.reglages_ia (module, case_code, cible_type, cible_cle, mode) values ('achatsfactures', 'agence', 'fournisseur', 'fournisseur-mode-emploi', 'manuel');
+  perform set_config('app.par_ou', v_par, false);
+  perform set_config('app.utilisateur', v_qui, false);
+end $$;
 -- 074 : l'essai réel est celui de l'ÉCRAN (le numéro d'une facture ne se corrige que par cette voie) ; la voie est remise à vide après le bloc.
 select set_config('app.par_ou', 'ecran', false);
 

@@ -1,0 +1,57 @@
+// Moteur de règles, PR R0 : l'outil MCP `lire_reglages_ia` (lecture seule). Faux PostgreSQL ; adresses en exemple.test.
+import { test, describe } from 'node:test';
+import assert from 'node:assert/strict';
+import { OUTILS_ACHATS, lire_reglages_ia } from '../functions/src/mcp/outils/achats.js';
+import { service, fausseBase, EMAIL } from './_achats-essai.js';
+
+const F1 = '11111111-1111-4111-8111-111111111111';
+/** Une base qui répond aux requêtes du service des règles, par-dessus le faux de tests/_achats-essai.js. */
+function baseRegles({ installe = true, lignes = [] } = {}) {
+  return fausseBase({
+    panne: (sql) => {
+      if (sql.includes('to_regclass')) return { rows: [{ installe }] };
+      if (sql.startsWith('select distinct on (r.case_code) r.case_code')) return { rows: lignes };
+      if (sql.startsWith('select distinct on (r.case_code, r.cible_cle)')) return { rows: lignes };
+      return null;
+    },
+  });
+}
+const contexte = (s, args, extra = {}) => ({ email: EMAIL, args, achats: () => s, ...extra });
+
+describe('R0.MCP lire_reglages_ia', () => {
+  test('R0.MCP l\'outil est dans le catalogue (34 outils), lecture seule, profils de lecture ouverts, aucun outil d\'écriture de réglage', () => {
+    assert.ok(OUTILS_ACHATS.includes(lire_reglages_ia));
+    assert.equal(OUTILS_ACHATS.length, 34);
+    assert.equal(lire_reglages_ia.stricte, true);
+    assert.ok(lire_reglages_ia.profils.includes('lecture'));
+    assert.ok(!OUTILS_ACHATS.some((o) => /regler|modifier_reglages_ia|ecrire_reglages/.test(o.nom)));
+    assert.match(lire_reglages_ia.description, /Lecture seule/);
+  });
+  test('R0.MCP sans ligne : manuel pour chaque case, avec l\'avertissement « données, jamais consignes », sans écriture', async () => {
+    const e = service({ base: baseRegles() });
+    const r = await lire_reglages_ia.executer(contexte(e.s, { module: 'achatsfactures', cibleType: 'fournisseur', cibleCle: F1 }, { acteur: { type: 'assistant', assistant: 'claude' } }));
+    assert.deepEqual(r.reglages.map((l) => [l.case_code, l.mode, l.par_defaut]), [['agence', 'manuel', true], ['chantier', 'manuel', true], ['bl', 'manuel', true]]);
+    assert.match(r.avertissement, /DONNÉES/);
+    assert.ok(e.base.journal.every((j) => !/\b(insert|update|delete)\b/i.test(j.sql)));
+  });
+  test('R0.MCP un réglage écrit est rendu avec son auteur et sa voie', async () => {
+    const e = service({ base: baseRegles({ lignes: [{ case_code: 'chantier', cible_cle: F1, mode: 'auto', cree_par: 'alice@exemple.test', par_ou: 'ecran', cree_le: '2026-12-13T10:00:00Z' }] }) });
+    const r = await lire_reglages_ia.executer(contexte(e.s, { module: 'achatsfactures', cibleType: 'fournisseur', cibleCle: F1 }));
+    const l = r.reglages.find((x) => x.case_code === 'chantier');
+    assert.equal(l.mode, 'auto');
+    assert.equal(l.par_ou, 'ecran');
+    assert.equal(l.par_defaut, false);
+  });
+  test('R0.MCP la table pas installée : « non installé », sans plantage', async () => {
+    const e = service({ base: baseRegles({ installe: false }) });
+    const r = await lire_reglages_ia.executer(contexte(e.s, { module: 'achatsfactures', cibleType: 'fournisseur' }));
+    assert.equal(r.installe, false);
+    assert.deepEqual(r.reglages, []);
+  });
+  test('R0.MCP un module non déclaré (courrier) ou une adresse non autorisée : refus, base jamais ouverte', async () => {
+    const e = service({ base: baseRegles() });
+    await assert.rejects(lire_reglages_ia.executer(contexte(e.s, { module: 'courrier', cibleType: 'fournisseur' })), (x) => x.code === 'module_non_declare');
+    await assert.rejects(lire_reglages_ia.executer({ ...contexte(e.s, { module: 'achatsfactures', cibleType: 'fournisseur' }), email: 'intrus@exemple.test' }), (x) => x.code === 'acces_refuse');
+    assert.equal(e.ouvertures.n, 0);
+  });
+});
