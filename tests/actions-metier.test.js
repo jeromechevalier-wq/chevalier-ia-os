@@ -189,6 +189,7 @@ describe('A6 archiver et désarchiver : la porte (Cloud SQL) ou le webhook (Supa
     assert.deepEqual(tickets, []);
     assert.deepEqual(Object.keys(ACTIONS_PAR_LA_PORTE), ['archiver', 'desarchiver',
       'modifier_fournisseur', 'modifier_article_fournisseur', 'modifier_agence', 'ajouter_agence', 'creer_article_reference', 'renommer_reference', // + PR A18 (voir V5) ; 062 : nom court
+      'choisir_nature_article', // + 090 (SIA, 13/12/2026) : « C'est un article »
       'rouvrir', 'relier_chantier', 'creer_agence', 'creer_chantier', 'modifier_chantier', // + PR A1 (voir A1-11)
       'valider_rapprochement', 'refuser_suggestion', 'reprendre_suggestion', 'dissocier_rapprochement',
       'changer_chantier', // + A32

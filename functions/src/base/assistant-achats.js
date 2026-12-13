@@ -251,6 +251,20 @@ async function lireDepassementsPrix(lire, factureId) {
     ecartUnitaire: nombreOuNull(x.ecart_unitaire), ecartMontant: nombreOuNull(x.ecart_montant), ecartPct: nombreOuNull(x.ecart_pct),
   }));
 }
+/**
+ * 090 (SIA, 13/12/2026) : la nature (frais ou charge) de chaque ligne d'une facture : Map(identifiant de la ligne → { nature, raison, article }). Seules les lignes proposées « frais » ou « charge »
+ * y sont (une ligne d'article n'a rien à dire). Vide sans la vue (base sans 090) ou sans ligne rattachée à un article (facture pas encore acceptée) : l'outil ne change pas.
+ */
+async function lireNaturesLignes(lire, factureId) {
+  if (!aVue(lire, 'v_articles_nature', 'article_fournisseur_id')) return new Map();
+  const liees = (await lire('lignes_facture', { colonnes: ['id', 'article_fournisseur_id'], filtres: [['facture_id', `eq.${factureId}`]], tri: ['position', 'id'] })).lignes
+    .filter((l) => UUID.test(String(l.article_fournisseur_id ?? '')));
+  const ids = [...new Set(liees.map((l) => l.article_fournisseur_id))];
+  if (!ids.length) return new Map();
+  const natures = new Map((await lire('v_articles_nature', { colonnes: ['article_fournisseur_id', 'nature', 'raison'], filtres: [['article_fournisseur_id', `in.(${ids.join(',')})`], ['nature', 'in.(frais,charge)']], tri: ['article_fournisseur_id'] })).lignes
+    .map((n) => [n.article_fournisseur_id, { nature: n.nature, raison: n.raison ?? null }]));
+  return new Map(liees.filter((l) => natures.has(l.article_fournisseur_id)).map((l) => [l.id, { ...natures.get(l.article_fournisseur_id), article: l.article_fournisseur_id }]));
+}
 async function lireTests(lire, ids) {
   const propres = [...new Set(ids.filter((id) => UUID.test(String(id ?? ''))))];
   if (!propres.length || typeof lire.aColonne !== 'function' || !lire.aColonne(VUE_FACTURES_TEST, 'facture_id')) return new Set();
@@ -591,7 +605,7 @@ export function creerAssistantAchats({
 
   async function lireFacture({ email, factureId }) {
     const e = await controler(email, 'lire');
-    const { f, chantier, agence, ctx, config, test, depassements, etat, detail, corrections } = await transaction(e, true, 'lire_facture', async (lire, cx, cat, cfg) => {
+    const { f, chantier, agence, ctx, config, test, depassements, etat, detail, corrections, natures } = await transaction(e, true, 'lire_facture', async (lire, cx, cat, cfg) => {
       const facture = await lireUneFacture(lire, factureId);
       return {
         f: facture, config: cfg,
@@ -602,6 +616,7 @@ export function creerAssistantAchats({
         etat: (await lireEtatsCorrections(lire, [facture.id])).get(facture.id) ?? null,
         detail: await lireLignesDetail(lire, facture.id),
         corrections: await lireCorrectionsDeFacture(lire, facture.id),
+        natures: await lireNaturesLignes(lire, facture.id), // 090 : « frais » ou « charge » par ligne (rien sans la vue)
         // 051 : lu en DERNIER (une vue absente est vue dans le catalogue, avant toute requête).
         depassements: await lireDepassementsPrix(lire, facture.id),
       };
@@ -621,7 +636,9 @@ export function creerAssistantAchats({
       chantier: chantierRendu(chantier),
       agence: agenceRendue(agence),
       // M16 : avec la base à jour, toutes les lignes (identifiant, ajoutée à la main, valeurs lues des champs corrigés).
-      lignes: (detail ?? ctx.lignes).map((l) => ({ ...(detail ? ligneDetailRendue(l) : versCamel(l)), ...(l.ajoutee_a_la_main ? {} : imprimesRendus(lectureQuiColle(f.extraction, detail ?? ctx.lignes), l.position)) })),
+      // 090 : `nature` (frais ou charge, absent = article) et `natureRaison` : une ligne qui n'est pas un article à rapprocher ; elle compte dans le total de la facture.
+      lignes: (detail ?? ctx.lignes).map((l) => ({ ...(detail ? ligneDetailRendue(l) : versCamel(l)), ...(l.ajoutee_a_la_main ? {} : imprimesRendus(lectureQuiColle(f.extraction, detail ?? ctx.lignes), l.position)),
+        ...(natures?.has(l.id) ? { nature: natures.get(l.id).nature, natureRaison: natures.get(l.id).raison, articleFournisseurId: natures.get(l.id).article } : {}) })),
       // Les bons de livraison relevés par la lecture (l'écran les montre en intertitres) ; absent si la lecture n'en a pas relevé.
       ...bonsRendus(lectureQuiColle(f.extraction, detail ?? ctx.lignes), lignesLues(detail ?? ctx.lignes).length),
       controles: controles.map((c) => ({ id: c.id, titre: c.titre, etat: c.etat, phrase: c.phrase, ...(c.autreFactureId ? { autreFactureId: c.autreFactureId } : {}) })),
@@ -880,6 +897,23 @@ export function creerAssistantAchats({
     }
     return { ok: true, factureId, test: test === true,
       message: test ? 'Facture marquée « test » : elle ne compte plus dans aucun chiffre.' : 'Ce n\'est plus une facture de test : elle compte de nouveau dans les chiffres.' };
+  }
+  /**
+   * 090 (SIA) : « C'est un article » (ou frais, ou charge) : la nature d'un article de fournisseur, par la même porte que l'écran (action article_choisir_nature, voie de l'assistant).
+   * Rien n'est supprimé : toutes les lignes de l'article restent sur leurs factures ; la proposition de la règle ou de l'IA reste gardée à côté.
+   */
+  async function choisirNatureArticle({ email, articleId, nature, voie = 'assistant', reserver = async () => {} }) {
+    const e = await controler(email, 'ecrire');
+    if (!UUID.test(String(articleId))) throw new ErreurAchats(MESSAGE_INTROUVABLE, 'introuvable');
+    try {
+      await achatsBase.executer({ voie: VOIES_ASSISTANT.includes(voie) ? voie : 'assistant', email: e, avantEcriture: reserver },
+        { action: 'article_choisir_nature', article_fournisseur_id: articleId, nature });
+    } catch (err) {
+      if (err instanceof ErreurPorte) throw new ErreurAchats(err.message, CODES_GESTES[err.code] ?? err.code);
+      throw err; // plafond du jeton (ErreurLimite) : tel quel
+    }
+    return { ok: true, articleId, nature,
+      message: nature === 'article' ? 'C\'est un article : il revient dans la liste des articles à rapprocher.' : `Classé « ${nature} » : il n\'est plus proposé au rapprochement, ses lignes restent sur leurs factures.` };
   }
   const marquerTestFacture = (a) => marquerTest({ ...a, test: true });
   const demarquerTestFacture = (a) => marquerTest({ ...a, test: false });
@@ -1456,7 +1490,7 @@ export function creerAssistantAchats({
     }
   }
 
-  return { suggestionsArticles, listerReglagesIa, droitsDe, controler, listerFactures, lireFacture, listerChantiers, listerAgences, validerFacture, refuserFacture, archiverFacture, marquerTestFacture, demarquerTestFacture, relierChantier, creerAgence, verifierAjout, deposerFacture, listerHausses, deciderHausse, listerSurcoutFournisseurs, listerNegociations, noterResultatNegociation,
+  return { choisirNatureArticle, suggestionsArticles, listerReglagesIa, droitsDe, controler, listerFactures, lireFacture, listerChantiers, listerAgences, validerFacture, refuserFacture, archiverFacture, marquerTestFacture, demarquerTestFacture, relierChantier, creerAgence, verifierAjout, deposerFacture, listerHausses, deciderHausse, listerSurcoutFournisseurs, listerNegociations, noterResultatNegociation,
     mettreANegocierFacture, noterContactNegociation, noterSuiviNegociation, accepterPrixFacture,
     corrigerFacture, corrigerLigne, ajouterLigneFacture, remettreValeurLue, lireCorrections,
     listerContactsFournisseur, ajouterContactFournisseur, modifierContactFournisseur, retirerContactFournisseur,

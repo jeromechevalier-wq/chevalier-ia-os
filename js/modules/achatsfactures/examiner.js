@@ -35,6 +35,7 @@ import { dessinerEtatAcces } from './ecran.js';
 import { navigateurDocuments } from '../achatscommun/navigateur-documents.js';
 import { creerSuiviLecture, saisieEnCours, TEXTE_LECTURE_LONGUE } from './suivi-lecture.js';
 import { LIBELLE_STATUT, actionArchivage, textesArchivage, euros, eurosFacture, dateFr, dateHeureFr, estAvoir, nomFournisseur, nomFournisseurAffiche, nomLuDifferent, nomAConfirmer, DUREE_MESSAGE, BULLES_FACTURE, lecturePasFinie } from './logique.js';
+import { phraseNature } from '../achatscommun/nature-ligne.js';
 import { prixAvecUnite } from '../achatscommun/prix-unite.js';
 import { creerCorrections } from './corrections.js';
 import { BULLE_SIREN, BULLE_LIGNE_VIDE, BULLE_AJOUTEE, correctionEnVigueur } from './corrections-logique.js';
@@ -267,7 +268,7 @@ export function rendreExaminer(conteneur, factureId, options = {}) {
     const controle = lirePrixSur(dn, f);
     if (!attendrePrix) void controle.then((prixLu) => appliquerPrix(prixLu, c));
     const siren = f.fournisseur_siren ?? sirenDe(f.extraction);
-    const [li, me, ch, ag, es, te, rp, qui, nc, co] = await Promise.allSettled([
+    const [li, me, ch, ag, es, te, rp, qui, nc, co, nl] = await Promise.allSettled([
       dn.listerLignes(f.id),
       siren ? dn.listerMemeFournisseur(siren, f.id) : tvaUeDe(f.extraction) && typeof dn.listerMemeTvaUe === 'function' ? dn.listerMemeTvaUe(tvaUeDe(f.extraction), f.fournisseur, f.id) : Promise.resolve([]),
       dn.listerChantiers(), dn.listerAgences(),
@@ -275,7 +276,8 @@ export function rendreExaminer(conteneur, factureId, options = {}) {
       typeof dn.lireTestFacture === 'function' ? dn.lireTestFacture(f.id) : Promise.resolve(null),
       f.statut === 'a_valider' && !repriseFaite && typeof dn.lireReprise === 'function' ? dn.lireReprise(f.id) : Promise.resolve(null), chargerIdentiteEspace(),
       typeof dn.lireNomsCourts === 'function' ? dn.lireNomsCourts() : Promise.resolve(null),
-      typeof dn.lireCorrectionsFacture === 'function' && etatCorrection ? dn.lireCorrectionsFacture({ id: f.id, etatCorrection }) : Promise.resolve(null)]);
+      typeof dn.lireCorrectionsFacture === 'function' && etatCorrection ? dn.lireCorrectionsFacture({ id: f.id, etatCorrection }) : Promise.resolve(null),
+      typeof dn.lireNaturesLignes === 'function' ? dn.lireNaturesLignes(f.id) : Promise.resolve(null)]);
     if (!vivant || n !== numeroLecture) return;
     if (attendrePrix) {
       const prixLu = await controle;
@@ -294,7 +296,7 @@ export function rendreExaminer(conteneur, factureId, options = {}) {
     }
     const contenu = await lireContenuFiche(dn, f, voisinesLues, me.status === 'rejected');
     if (!vivant || n !== numeroLecture) return;
-    d = { f, contenu, correction, toutesLignes, lignes: correction?.lignes ? correction.lignes.filter((l) => !l.ligne_vide) : val(li), meme: voisinesLues, essais: val(es), tests: val(te), chantiers: val(ch), agences: val(ag), memeEnEchec: me.status === 'rejected', identite: val(qui), nomsCourts: val(nc) };
+    d = { f, contenu, correction, toutesLignes, natures: val(nl) instanceof Map ? val(nl) : new Map(), lignes: correction?.lignes ? correction.lignes.filter((l) => !l.ligne_vide) : val(li), meme: voisinesLues, essais: val(es), tests: val(te), chantiers: val(ch), agences: val(ag), memeEnEchec: me.status === 'rejected', identite: val(qui), nomsCourts: val(nc) };
     d.f = nommer(d.f);
     lecture = 'ok'; peutEtreAncienne = false;
     // Suggestion d'agence : seulement si la personne n'a encore rien choisi (et que son choix existe encore sinon).
@@ -434,6 +436,19 @@ export function rendreExaminer(conteneur, factureId, options = {}) {
       estAvoir(f) ? h('p', { class: 'aide' }, 'C’est un avoir : les montants sont comptés en négatif.') : null);
   }
 
+  /** 090 (SIA) : une ligne de frais ou de charge le dit (petite étiquette + ⓘ qui donne la raison) et porte UN bouton « C'est un article ». Elle compte toujours dans le total de la facture. */
+  function etiquetteNature(l) {
+    const n = l.id ? d.natures?.get(l.id) : null;
+    if (!n) return null;
+    const mot = n.nature === 'charge' ? 'Charge' : 'Frais';
+    return h('small', { class: 'aide corr-mention etiquette-nature', dataset: { role: 'nature-ligne', nature: n.nature } }, mot,
+      iconeInfo(phraseNature(n.raison), mot, { roleTexte: 'info-nature' }),
+      d.f.archivee_le ? null : h('button', { type: 'button', class: 'bouton bouton-discret bouton-petit', dataset: { action: 'cest-un-article' }, onclick: () => { void cestUnArticle(n.articleId); } }, 'C’est un article'));
+  }
+  async function cestUnArticle(articleId) {
+    try { await donnees().choisirNatureArticle(articleId); } catch (e) { toast(e?.message || 'Le changement n’a pas pu être fait.', { type: 'erreur', duree: DUREE_MESSAGE }); return; }
+    await apresEcriture('Cette ligne revient dans les articles à rapprocher.');
+  }
   function blocLignes() {
     // Le prix unitaire d'une ligne au-dessus du prix de référence est en rouge, avec dessous « réf. 95,00 € » (« Remise » et « TVA » seulement quand elles ont du sens (lignes-facture.js).
     const audessus = depassementsParLigne(prix?.depassements);
@@ -458,7 +473,8 @@ export function rendreExaminer(conteneur, factureId, options = {}) {
     };
     const celluleDesignation = (l) => h('td', { dataset: { libelle: 'Désignation' } }, (l.ligne_vide || l.ajoutee_a_la_main) && !l.designation ? null : ouManque(champOuTiret(l.designation), BULLES_FACTURE.nonLu, 'Désignation'),
       l.ajoutee_a_la_main && !l.ligne_vide ? h('small', { class: 'aide corr-mention', dataset: { role: 'ligne-ajoutee' } }, 'ajoutée à la main', iconeInfo(BULLE_AJOUTEE, 'Ligne ajoutée à la main')) : null,
-      l.ligne_vide ? h('small', { class: 'aide corr-mention', dataset: { role: 'ligne-ignoree' } }, 'ligne ignorée', iconeInfo(BULLE_LIGNE_VIDE, 'Ligne ignorée')) : null);
+      l.ligne_vide ? h('small', { class: 'aide corr-mention', dataset: { role: 'ligne-ignoree' } }, 'ligne ignorée', iconeInfo(BULLE_LIGNE_VIDE, 'Ligne ignorée')) : null,
+      etiquetteNature(l));
     const utiles = colonnesUtiles(d.lignes ?? []);
     const colonnes = ['Réf.', 'Désignation', 'Qté', deuxPrix ? 'Prix un. HT' : null, nomPrix, utiles.remise ? 'Remise' : null, 'Total HT', utiles.tva ? 'TVA' : null].filter(Boolean);
     const avecCrayon = !d.f.archivee_le;

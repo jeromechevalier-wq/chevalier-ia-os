@@ -53,6 +53,7 @@ function fausseBase({ installe = true, articles = articlesDe(6), passe = null, l
       }
       if (sql.includes('order by (p.etat = ')) return { rows: e.passe ? [{ id: e.passe.id }] : [] };
       if (sql.includes('from public.suggestions_ia_passes p where (p.cree_le')) return { rows: [{ n: passesDuJour }] };
+      if (sql.startsWith('update public.suggestions_ia_passes set hors_articles = hors_articles + $2')) { e.passe = { ...e.passe, hors_articles: (e.passe?.hors_articles ?? 0) + v[1] }; e.horsParCode = v[1]; return { rows: [] }; }
       if (sql.startsWith("update public.suggestions_ia_passes set etat = 'abandonnee'")) { e.passe = { ...e.passe, etat: 'abandonnee' }; return { rows: [] }; }
       if (sql.startsWith('update public.suggestions_ia_passes set etat = $2')) { e.passe = { ...e.passe, etat: v[1], vague_en_cours: false }; e.finis.push(v[1]); return { rows: [] }; }
       if (sql.includes('from public.articles_a_trier_nature')) return { rows: trier };
@@ -198,6 +199,7 @@ describe('S1 lancer une passe : la première vague (un lot)', () => {
     const p = service({ base: fausseBase({ trier }) });
     await p.s.executer(ECRAN, demande('lancer'));
     assert.deepEqual(p.base.e.propositions.map((v) => [v[0], v[1]]), [[ID(50), 'frais']]);
+    assert.equal(p.base.e.horsParCode, 1, 'PR B : la ligne laissée de côté par le code compte dans hors_articles de la passe');
     assert.ok(p.base.sqls().findIndex((q) => q.includes('proposer_nature_article')) < p.base.sqls().findIndex((q) => q.startsWith('insert into public.suggestions_ia_passes')));
   });
   test('S28 une ligne « hors article » de l\'IA écrit une PROPOSITION de nature (origine ia), jamais un groupe', async () => {
@@ -524,9 +526,11 @@ describe('S19 le branchement de la porte', () => {
     const { existsSync } = await import('node:fs');
     assert.equal(existsSync(new URL('../functions-plateforme/src/base', import.meta.url)), false);
   });
-  test('S19 la vue de raisons existe côté base et n\'est lisible par aucune voie tant que l\'écran (PR B) ne la lit pas', async () => {
-    const { LECTURES_NAVIGATEUR } = await import('../functions/src/base/porte-base.js');
-    assert.ok(!LECTURES_NAVIGATEUR.includes('v_suggestions_ia_raisons'));
+  test('S19 la vue de raisons et la vue des natures sont lisibles par l\'écran (PR B), jamais les tables des passes ni des coûts ; l\'assistant ne lit que les natures', async () => {
+    const { LECTURES_NAVIGATEUR, LECTURES_ASSISTANT } = await import('../functions/src/base/porte-base.js');
+    assert.ok(LECTURES_NAVIGATEUR.includes('v_suggestions_ia_raisons') && LECTURES_NAVIGATEUR.includes('v_articles_nature'));
+    assert.ok(!LECTURES_ASSISTANT.includes('v_suggestions_ia_raisons') && LECTURES_ASSISTANT.includes('v_articles_nature'));
+    assert.ok(![...LECTURES_NAVIGATEUR, ...LECTURES_ASSISTANT].some((t) => /^suggestions_ia_(passes|lots)|^couts_ia$|^v_suggestions_ia_couts$/.test(t)));
   });
 });
 

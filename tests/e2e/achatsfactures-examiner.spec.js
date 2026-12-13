@@ -129,7 +129,10 @@ async function poserFauxReseau(page, options = {}) {
         return liste(r ? [r] : []);
       }
       if (u.pathname === '/rest/v1/courriels_recus') return liste(filtre([courriel], u, ['id']));
-      if (u.pathname === '/rest/v1/lignes_facture') return liste(u.searchParams.get('facture_id') === 'eq.a1' ? lignesA1 : []);
+      // 090 (SIA, 13/12/2026) : `window.__naturesE2E` = { nature, raison } pour la ligne 2 (frais ou charge) ; ses lignes reçoivent un identifiant et un article ; « C'est un article » retire la nature.
+      if (u.pathname === '/rest/v1/v_articles_nature') return window.__naturesE2E ? liste([{ article_fournisseur_id: 'art2', nature: window.__naturesE2E.nature, raison: window.__naturesE2E.raison }]) : rep({ message: 'introuvable' }, 404);
+      if (u.pathname === '/action/article_choisir_nature' && init.method === 'POST') { window.__appels.push({ action: 'article_choisir_nature', ...JSON.parse(init.body) }); window.__naturesE2E = null; return rep({ ok: true }); }
+      if (u.pathname === '/rest/v1/lignes_facture') return liste(u.searchParams.get('facture_id') === 'eq.a1' ? lignesA1.map((l) => (window.__naturesE2E !== undefined ? { ...l, id: `l${l.position}`, article_fournisseur_id: `art${l.position}` } : l)) : []);
       if (u.pathname === '/rest/v1/ibans_confirmes') return liste([]);
       if (u.pathname === '/rest/v1/ibans_faux' && faux.ibansFauxEnPanne) return rep({ message: 'panne' }, 500); // A80 N3 : lecture en panne
       if (u.pathname === '/rest/v1/ibans_faux' && faux.ibansFaux) return liste(filtre(faux.ibansFaux, u, ['iban']));
@@ -204,6 +207,32 @@ async function attendreTiretInfo(zone, bulle, nombre = 1) {
     await expect(manques.nth(i).locator('button[data-role="info"] [role="tooltip"]')).toHaveText(bulle);
   }
 }
+test('SIA-6 une ligne de frais le dit (« Frais » + ⓘ avec la raison) et un seul bouton « C\'est un article » la remet dans les articles ; la ligne compte toujours dans la facture', async ({ page }, info) => {
+  await page.addInitScript(() => { window.__naturesE2E = { nature: 'frais', raison: 'frais de port' }; });
+  await ouvrirExaminer(page, 'a1');
+  await versVerifications(page);
+  const lignes = bloc(page, 'lignes');
+  await expect(lignes.locator('tbody tr')).toHaveCount(3); // la ligne reste sur sa facture, comptée dans le total
+  const etiquette = lignes.locator('[data-role="nature-ligne"]');
+  await expect(etiquette).toHaveCount(1);
+  await expect(etiquette).toContainText('Frais');
+  await expect(etiquette.locator('[data-action="cest-un-article"]')).toHaveText('C’est un article');
+  await etiquette.locator('.icone-info, button[aria-label]').first().click();
+  await expect(page.getByText('Cette ligne n’est pas un article à rapprocher : frais de port. Elle compte dans le total de la facture.')).toBeVisible();
+  await capturer(page, info, 'SIA-6-ligne-de-frais');
+  await page.keyboard.press('Escape');
+  await etiquette.locator('[data-action="cest-un-article"]').click();
+  await expect(lignes.locator('[data-role="nature-ligne"]')).toHaveCount(0);
+  expect((await page.evaluate(() => window.__appels)).filter((a) => a.action === 'article_choisir_nature')).toEqual([{ action: 'article_choisir_nature', article_fournisseur_id: 'art2', nature: 'article' }]);
+});
+
+test('SIA-7 sans la vue des natures (base Supabase ou migration pas installée) : la facture s\'affiche comme avant, sans étiquette', async ({ page }) => {
+  await ouvrirExaminer(page, 'a1');
+  await versVerifications(page);
+  await expect(bloc(page, 'lignes').locator('tbody tr')).toHaveCount(3);
+  await expect(bloc(page, 'lignes').locator('[data-role="nature-ligne"]')).toHaveCount(0);
+});
+
 test('E1 un clic sur une carte ouvre l\'Examiner : PDF dessiné, champs, trois lignes et contrôles (ni score, ni message d\'e-mail)', async ({ page }, info) => {
   await ouvrirExaminer(page, 'a1');
   await expect(page.getByRole('heading', { name: 'Point Q Matériaux', level: 1 })).toBeVisible();

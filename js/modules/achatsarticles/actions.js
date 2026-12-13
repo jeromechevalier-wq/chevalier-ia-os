@@ -40,8 +40,23 @@ export const defaireGroupe = (articleReferenceId, articleFournisseurIds) => appe
 /** Renomme un article de référence (même identifiant : les articles déjà liés suivent). Refus « nom_deja_pris » (code de l'erreur) si une autre référence porte ce nom. */
 export const renommerReference = (articleReferenceId, nom) => appeler('renommer_reference', corpsRenommage(articleReferenceId, nom));
 
-/** L'IA propose des GROUPES d'au moins 2 articles (jamais validés). Peut durer plusieurs minutes. */
+/** L'IA propose des GROUPES d'au moins 2 articles (jamais validés). Base Supabase : le webhook n8n d'avant (peut durer plusieurs minutes). */
 export async function demanderSuggestions() {
   await connexionPrete();
   return actionsBase().demanderSuggestions();
 }
+/**
+ * 090 (SIA) : les suggestions par la porte du serveur (base Cloud SQL). `null` = cette base n'a pas la porte (Supabase : l'écran garde `demanderSuggestions`).
+ * Rend les quatre gestes { etat, lancer, continuer, arreter } que la boucle de suggestions-ia.js appelle ; chacun rend le corps de la porte `{ ok, passe, … }`.
+ */
+export async function suggestionsParLaPorte() {
+  await connexionPrete();
+  const a = actionsBase();
+  if (typeof a.suggestionsParLaPorteDisponible !== 'function' || !a.suggestionsParLaPorteDisponible()) return null;
+  return {
+    etat: (id) => a.suggestionsParLaPorte('etat', id), lancer: () => a.suggestionsParLaPorte('lancer'),
+    continuer: (id) => a.suggestionsParLaPorte('continuer', id), arreter: (id) => a.suggestionsParLaPorte('arreter', id),
+  };
+}
+/** 090 (SIA) : « C'est un article » : l'article de cette ligne revient dans la liste (rien n'est supprimé, tout est réversible). Base Supabase : refus « non_disponible ». */
+export const choisirNatureArticle = (articleFournisseurId, nature = 'article') => appeler('choisir_nature_article', { article_fournisseur_id: articleFournisseurId, nature });

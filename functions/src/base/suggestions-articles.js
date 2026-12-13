@@ -64,10 +64,14 @@ const COLONNES_PASSE = 'p.id, p.etat, p.bail_expire_le, p.vague_fin_le, p.plafon
   + 'p.confiance_basse, p.limite_atteinte, p.cree_le, p.fin_le, now() as maintenant, (p.vague_fin_le is not null and p.vague_fin_le > now()) as vague_en_cours, (p.bail_expire_le > now()) as bail_tenu';
 const SQL_PASSE_EN_COURS = `select ${COLONNES_PASSE} from public.suggestions_ia_passes p where p.etat = 'en_cours' limit 1`;
 const SQL_PASSE_VERROUILLEE = `select ${COLONNES_PASSE} from public.suggestions_ia_passes p where p.id = $1::uuid for update`;
-const SQL_PASSE_ETAT = `select ${COLONNES_PASSE}, `
+const SQL_PASSE_ETAT = `select ${COLONNES_PASSE}, p.lancee_par, `
   + 'coalesce((select sum(l.cout_eur) from public.suggestions_ia_lots l where l.passe_id = p.id), 0)::float8 as cout_eur, '
   + '(select count(*) from public.suggestions_ia_lots l where l.passe_id = p.id and l.etat = \'fait\')::int as lots_faits, '
-  + '(select count(*) from public.suggestions_ia_lots l where l.passe_id = p.id and l.etat = \'fait\' and l.cout_eur is null)::int as lots_cout_inconnu '
+  + '(select count(*) from public.suggestions_ia_lots l where l.passe_id = p.id and l.etat = \'fait\' and l.cout_eur is null)::int as lots_cout_inconnu, '
+  // PR B (écran) : les articles REGARDÉS (dans un lot « fait ») et ceux que l'IA n'a pas pu regarder (lots à refaire, sans lot « fait » pour eux) : l'écran dit des nombres exacts, jamais estimés.
+  + '(select count(distinct la.article_fournisseur_id) from public.suggestions_ia_lots_articles la join public.suggestions_ia_lots l on l.id = la.lot_id where l.passe_id = p.id and l.etat = \'fait\')::int as articles_regardes, '
+  + '(select count(distinct la.article_fournisseur_id) from public.suggestions_ia_lots_articles la join public.suggestions_ia_lots l on l.id = la.lot_id where l.passe_id = p.id and l.etat = \'a_refaire\' '
+  + 'and not exists (select 1 from public.suggestions_ia_lots_articles lb join public.suggestions_ia_lots m on m.id = lb.lot_id where m.passe_id = p.id and m.etat = \'fait\' and lb.article_fournisseur_id = la.article_fournisseur_id))::int as articles_non_repondus '
   + 'from public.suggestions_ia_passes p where p.id = $1::uuid';
 const SQL_PASSE_RECENTE = `select p.id from public.suggestions_ia_passes p order by (p.etat = 'en_cours') desc, p.cree_le desc limit 1`;
 const SQL_PASSES_DU_JOUR = 'select count(*)::int as n from public.suggestions_ia_passes p where (p.cree_le at time zone \'Europe/Paris\')::date = (now() at time zone \'Europe/Paris\')::date';
@@ -89,6 +93,7 @@ const SQL_VAGUE = 'update public.suggestions_ia_passes set vague_fin_le = now() 
 const SQL_CONTEXTE = 'select public.contexte_suggestion($1::uuid[]) as contexte';
 const SQL_GROUPE = 'select public.suggerer_groupe_ia($1, $2, $3::jsonb, $4, $5, $6::uuid, $7, null) as r';
 const SQL_LOT_FINI = 'update public.suggestions_ia_lots set etat = $2, cout_eur = $3, taux_usd_eur = $4, date_taux = $5, jetons_entree = $6, jetons_sortie = $7, duree_ms = $8, nb_groupes = $9, reponse_coupee = $10 where id = $1::uuid';
+const SQL_HORS_PAR_CODE = 'update public.suggestions_ia_passes set hors_articles = hors_articles + $2 where id = $1::uuid';
 const SQL_COMPTEURS = 'update public.suggestions_ia_passes set groupes = groupes + $2, articles_proposes = articles_proposes + $3, ecartes = ecartes + $4, hors_articles = hors_articles + $5, '
   + 'confiance_basse = confiance_basse + $6, vague_fin_le = null where id = $1::uuid';
 const SQL_RESTE = 'select exists (select 1 from public.articles_a_suggerer(1, $1::uuid)) as reste';
@@ -144,9 +149,10 @@ export function creerServiceSuggestions({
     return {
       id: p.id, etat: p.etat, vague_en_cours: p.vague_en_cours === true, bail_tenu: p.bail_tenu === true,
       articles_total: nombre(p.articles_total), lots_total: nombre(p.lots_total), lots_faits: nombre(p.lots_faits),
+      articles_regardes: nombre(p.articles_regardes), articles_non_repondus: nombre(p.articles_non_repondus),
       groupes: nombre(p.groupes), articles_proposes: nombre(p.articles_proposes), ecartes: nombre(p.ecartes), hors_articles: nombre(p.hors_articles), confiance_basse: nombre(p.confiance_basse),
       limite_atteinte: p.limite_atteinte === true, plafond_eur: nombre(p.plafond_eur), cout_eur: Math.round(nombre(p.cout_eur) * 10_000) / 10_000, lots_cout_inconnu: nombre(p.lots_cout_inconnu),
-      modele: p.modele, cree_le: iso(p.cree_le), fin_le: iso(p.fin_le),
+      modele: p.modele, cree_le: iso(p.cree_le), fin_le: iso(p.fin_le), lancee_par: typeof p.lancee_par === 'string' ? p.lancee_par : null,   // PR B : « lancée par … à … » (l'écran dit qui a déjà lancé la demande)
     };
   }
   async function lireEtat(cx, id) {
@@ -328,12 +334,16 @@ export function creerServiceSuggestions({
         }
         if (nombre((await cx.interroger(SQL_PASSES_DU_JOUR)).rows[0]?.n) >= PASSES_PAR_JOUR) throw refus(409, 'trop_de_passes');
         // T2 : le tri préalable, par le code, avant de fabriquer les lots (un frais n'entre dans aucun lot).
-        for (const p of trierNature((await cx.interroger(SQL_A_TRIER)).rows)) await cx.interroger(SQL_PROPOSER, [p.article_fournisseur_id, p.nature, p.raison]);
+        let horsParCode = 0;   // PR B : les lignes laissées de côté par le tri du code comptent aussi dans « hors_articles » (la phrase de fin, T3)
+        for (const p of trierNature((await cx.interroger(SQL_A_TRIER)).rows)) {
+          if ((await cx.interroger(SQL_PROPOSER, [p.article_fournisseur_id, p.nature, p.raison])).rows[0]?.ecrit === true) horsParCode += 1;
+        }
         const articles = (await cx.interroger(SQL_ARTICLES, [ARTICLES_MAX_PAR_PASSE, null])).rows
           .map((a) => ({ id: a.article_fournisseur_id, designation: a.designation, depense: a.depense_ht, nb_lignes: a.nb_lignes, regarde_le: a.regarde_le }));
         if (articles.length === 0) { rien = true; return; }
         const { lots, limite_atteinte, total } = construireLots(articles);
         passeId = (await cx.interroger(SQL_CREER_PASSE, [utilisateur, BAIL_MS / 1000, plafond, modele, total, lots.length, limite_atteinte])).rows[0].id;
+        if (horsParCode > 0) await cx.interroger(SQL_HORS_PAR_CODE, [passeId, horsParCode]);
         const passe = (await cx.interroger(SQL_PASSE_VERROUILLEE, [passeId])).rows[0];
         pret = await preparerVague(cx, passe, { lotsMax: 1, forcerUnLot: true });
         if (pret.fin) { await cx.interroger(SQL_FINIR, [passeId, pret.fin]); pret = null; }

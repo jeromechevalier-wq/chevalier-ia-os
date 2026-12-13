@@ -24,6 +24,10 @@ export const COLONNES = Object.freeze({
   // 040 : les paires refusées en cours (pastille « Refusé par … », « Autoriser l’IA à le reproposer »). Lecture DE SECOURS : sans la vue (base Supabase, ou 040 pas encore
   // installée), l'écran charge quand même, sans pastille ni bouton.
   v_refus_rapprochements: ['article_fournisseur_id', 'article_reference_id', 'refuse_par', 'refuse_le', 'par_ou'],
+  // 090 (SIA, 13/12/2026) : les lignes qui ne sont pas des articles (frais, charge : seulement celles-là sont lues) et la raison et la confiance des suggestions de l'IA. Lectures DE SECOURS : sans la vue
+  // (base Supabase, ou 090 pas encore installée), l'écran charge comme avant (tout est une ligne d'article, la raison dit « – ⓘ »).
+  v_articles_nature: ['article_fournisseur_id', 'nature', 'origine', 'raison'],
+  v_suggestions_ia_raisons: ['article_fournisseur_id', 'article_reference_id', 'raison_ia', 'confiance_ia'],
 });
 
 /** Client de la base du navigateur (chargé à la demande : ce fichier se teste sans Firebase en lui donnant un faux client). */
@@ -95,6 +99,30 @@ async function lireRefus(client) {
   }
 }
 
+/**
+ * 090 : les lignes de nature « frais » ou « charge » (T5 du brief SIA). Lecture de secours : `lues` est faux quand la vue n'existe pas (base Supabase, migration pas installée) ou ne se lit pas ;
+ * l'écran montre alors tout, comme avant. Rend { lignes: [{ article_fournisseur_id, nature, origine, raison }], tronque, lues }.
+ */
+async function lireNatures(client) {
+  try {
+    const r = await client.lire('v_articles_nature', { colonnes: COLONNES.v_articles_nature, filtres: [['nature', 'in', ['frais', 'charge']]], tri: ['article_fournisseur_id'] });
+    return { lignes: r.lignes ?? [], tronque: !!r.tronque, lues: true };
+  } catch (e) {
+    console.warn('Articles : nature des lignes indisponible', e?.code ?? e?.message);
+    return { lignes: [], tronque: false, lues: false };
+  }
+}
+/** 090 : la raison et la confiance de chaque suggestion de l'IA en cours (lecture de secours : liste vide quand la vue ne se lit pas). Map article → { raison, confiance, referenceId }. */
+async function lireRaisons(client) {
+  try {
+    const r = await client.lire('v_suggestions_ia_raisons', { colonnes: COLONNES.v_suggestions_ia_raisons, tri: ['article_fournisseur_id', 'article_reference_id'] });
+    return { raisons: new Map((r.lignes ?? []).map((l) => [l.article_fournisseur_id, { raison: l.raison_ia ?? null, confiance: l.confiance_ia ?? null, referenceId: l.article_reference_id ?? null }])), tronque: !!r.tronque, lues: true };
+  } catch (e) {
+    console.warn('Articles : raisons des suggestions indisponibles', e?.code ?? e?.message);
+    return { raisons: new Map(), tronque: false, lues: false };
+  }
+}
+
 /** Message de l'écran pour une lecture qui a échoué : « Reconnecte-toi » tel quel, sinon la phrase habituelle (le détail reste dans la console). */
 export function messageLecture(e) {
   if (e && e.code === 'reconnexion' && e.message) return e.message;
@@ -118,7 +146,7 @@ async function lireTable(client, table, tri, filtres = []) {
  */
 export async function lireDonnees(client, { avecPoids = true } = {}) {
   if (!client) client = await clientParDefaut();
-  const [articles, fournisseurs, references, rapprochements, lignes, factures, lecturePoids, lectureRefus, , nomsCourts] = await Promise.all([
+  const [articles, fournisseurs, references, rapprochements, lignes, factures, lecturePoids, lectureRefus, , nomsCourts, lectureNatures, lectureRaisons] = await Promise.all([
     lireTable(client, 'articles_fournisseur', ['id']),
     lireTable(client, 'fournisseurs', ['id']),
     // Toutes les références, actives ou non : une inactive ne se propose pas, mais son nom ne peut pas être recréé.
@@ -132,7 +160,17 @@ export async function lireDonnees(client, { avecPoids = true } = {}) {
     lirePeriodeAchats(client),
     // 062 : le dictionnaire des noms courts, lu EN PARALLÈLE (jamais d'exception, vide après un délai court : vrais noms).
     attendreNomsCourts(client),
+    lireNatures(client),    // 090 : frais et charges (lecture de secours, jamais d'exception)
+    lireRaisons(client),    // 090 : raison et confiance des suggestions de l'IA (lecture de secours)
   ]);
+  // 090 (SIA) : un article de nature « frais » ou « charge » n'est plus listé ni compté (il reste sur sa facture et dans ses totaux). Dans le doute c'est un article : un article déjà rapproché ou en
+  // suggestion (une personne l'a traité) reste toujours listé. Rien n'est supprimé : « C'est un article » (sur sa facture) le remet dans la liste.
+  const dejaTraites = new Set(rapprochements.lignes.map((r) => r.article_fournisseur_id));
+  const cache = new Set(lectureNatures.lignes.filter((x) => !dejaTraites.has(x.article_fournisseur_id)).map((x) => x.article_fournisseur_id));
+  if (cache.size > 0) {
+    articles.lignes = articles.lignes.filter((a) => !cache.has(a.id));
+    lignes.lignes = lignes.lignes.filter((l) => !cache.has(l.article_fournisseur_id));
+  }
   const nomFournisseur = new Map(fournisseurs.lignes.map((f) => [f.id, f.nom]));
   const courtFournisseur = (id) => nomsCourts.fournisseurs.get(id) ?? null;
   const factureParId = new Map(factures.lignes.map((f) => [f.id, f]));
@@ -145,7 +183,9 @@ export async function lireDonnees(client, { avecPoids = true } = {}) {
     lignes: lignes.lignes
       .filter((l) => l.article_fournisseur_id && factureParId.has(l.facture_id))
       .map((l) => ({ id: l.id, article_fournisseur_id: l.article_fournisseur_id, quantite: nombreOuNul(l.quantite), montant_ht: nombreOuNul(l.montant_ht), factures: factureParId.get(l.facture_id) })),
-    tronque: [articles, fournisseurs, references, rapprochements, lignes, factures, lecturePoids, lectureRefus].some((r) => r.tronque),
+    tronque: [articles, fournisseurs, references, rapprochements, lignes, factures, lecturePoids, lectureRefus, lectureNatures, lectureRaisons].some((r) => r.tronque),
+    // 090 : combien de lignes de frais ou de charges ne sont pas listées (le texte « Aucun article ne correspond. Un frais ou une charge ? » ne se dit que s'il y en a) ; la raison et la confiance des suggestions de l'IA.
+    horsArticles: cache.size, naturesLues: lectureNatures.lues, raisons: lectureRaisons.raisons,
     // 040 : les refus en cours (une ligne par paire refusée), ou [] quand la vue ne se lit pas.
     refus: lectureRefus.refus,
     // A75 : Map article → { achete, nbFactures, classe }, ou null quand la vue ne se lit pas (« Poids € » grisé avec sa raison).
