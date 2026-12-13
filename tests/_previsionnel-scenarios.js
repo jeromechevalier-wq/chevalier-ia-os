@@ -662,7 +662,7 @@ export const scenarios = [
       const qb = (await ctx.appeler('previsionnel_exporter', {})).questions.find((x) => x.objet.startsWith('roles:'));
       assert.equal(qb.repondu_par, ADRESSE, 'qui a répondu');
       assert.equal(qb.par_ou, 'ecran');
-      await ctx.deposer(retoucherXml(fichierAmbigu(), (nom, texte) => (nom === 'xl/sharedStrings.xml' ? texte.replace('Achat', 'Achat') : undefined)), 'autre-version.xlsx');
+      await ctx.deposer(retoucher(fichierAmbigu(), [{ ligne: R[0], mois: 2, montant: 111100 }]), 'autre-version.xlsx');
       e = await ctx.appeler('previsionnel_lire_etat', { annee: 2026, mois: 1 });
       assert.equal(e.questions.filter((x) => x.type === 'roles').length, 0, 'jamais redemandée');
       assert.equal((await roles())['SALAIRES NETS'], 'salaires_bruts');

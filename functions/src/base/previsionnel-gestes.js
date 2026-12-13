@@ -30,12 +30,15 @@ export const ROLES_RUBRIQUES = Object.freeze(['salaires_bruts', 'charges_salaire
 /** Le rôle d'une rubrique d'après son TITRE (le titre vient du tableau du client). Rend le rôle, « autre » si le titre ne parle ni de salaires ni de frais, ou undefined si on ne peut pas trancher (la question est alors posée). */
 export function roleDuTitre(titre) {
   const t = normaliser(titre);
-  const salarial = /salaire|paie|personnel|charges? (sociale|patronale)|cotisation|frais generaux|administratif/.test(t);
-  if (!salarial) return 'autre';
-  if (/charges? (sociale|patronale|des salaires|salariale)|cotisation/.test(t)) return 'charges_salaires';
-  if (/administratif|frais generaux/.test(t)) return 'administratif';
-  if (/\bbruts?\b/.test(t) && /salaire|paie|personnel/.test(t)) return 'salaires_bruts';
-  return undefined;
+  const parleDePaie = /salair|salari|remuner|traitement|\bpaie\b|personnel/.test(t);
+  const charges = /charges? (sociale|patronale|salariale|des salaires)s?|cotisations? (sociale|patronale|salariale)s?|urssaf/.test(t);
+  const administratif = /administratif|frais generaux/.test(t);
+  const brut = parleDePaie && /\bbrut(e|s|es)?\b/.test(t);
+  if (!parleDePaie && !charges && !administratif) return 'autre';
+  if (/\bbrut(e|s|es)?\s+charge/.test(t)) return undefined;   // « salaires bruts chargés » : charges comprises, on ne tranche pas
+  // Une seule famille reconnue, sinon on ne tranche pas (la question est posée) : « Salaires bruts et charges sociales », « Masse salariale », « Salaires nets »…
+  const familles = [brut && 'salaires_bruts', charges && 'charges_salaires', administratif && 'administratif'].filter(Boolean);
+  return familles.length === 1 ? familles[0] : undefined;
 }
 export const TEXTE_ROLES = 'Quelles rubriques contiennent les salaires bruts, les charges des salaires et l\'administratif ? Réponds une fois : c\'est gardé.';
 
@@ -170,7 +173,8 @@ export async function synchroniser(cx, annee, classeur, rap, connuBrut, base, qu
   let sansRole = 0;
   for (const r of rap.rubriques.nouvelles) {
     // Le titre de la rubrique est dans le tableau du client : on en déduit le rôle (13/12/2026, Jérôme : « les informations sont dans le tableau Excel »). On ne demande que si le titre parle de salaires ou de frais SANS qu'on puisse trancher.
-    const herite = rolesAvant.get(normaliser(r.titre)) ?? roleDuTitre(r.titre);
+    const avant = rolesAvant.get(normaliser(r.titre));
+    const herite = avant && avant !== 'autre' ? avant : (roleDuTitre(r.titre) ?? avant);   // un « autre » jamais répondu (année d'avant) ne masque pas la déduction
     if (herite === undefined) sansRole += 1;
     await ajouterRubrique(r.ligne, nouvelleCle('r', `${annee}|${r.titre}`, cles), r.titre, herite ?? 'autre');
   }
