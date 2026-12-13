@@ -11,6 +11,7 @@ import { ROUTE_TABLEAU } from './logique.js';
 import { ajouterFeuille } from './feuille.js';
 import { reglagesSauvegarde } from './export-excel.js';
 import { reglagesCourriel } from './reglages-courriel.js';
+import { reglagesReprise } from './reglages-reprise.js';
 
 export { ajouterFeuille };
 
@@ -34,8 +35,9 @@ export function afficher(conteneur, segs) {
 /** Arrêt du module (index.js, `arreter`) : l'écran monté. */
 export function arreterEcrans() { quitter(); }
 
-/** Réglages du module : « Sauvegarde » (PR 7 : le fichier Excel et la copie de secours de chaque nuit) puis « E-mail hebdomadaire » (PR 9). */
+/** Réglages du module : « Sauvegarde » (PR 7 : le fichier Excel et la copie de secours de chaque nuit) puis « E-mail hebdomadaire » (PR 9) puis « Reprise du classeur » (PR 10, réservée à la personne qui administre l'espace). */
 export function reglages(page) {
   reglagesSauvegarde(page);
   reglagesCourriel(page);
+  reglagesReprise(page);
 }

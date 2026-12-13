@@ -11,14 +11,15 @@ import { ErreurPorte } from './porte-requetes.js';
 import { ErreurConnexionBase } from './cloudsql.js';
 import { emailDans } from '../securite/reglages-maison.js';
 import { construireTableau, MoisHorsPlage, moisValide, VUES } from './tresorerie-onglets.js';
-import { ECRITURES, DemandeInvalide, uuid, uuidOuNull, texteOuNull as texteBorneOuNull } from './tresorerie-ecritures.js';
+import { ECRITURES as ECRITURES_DE_BASE, DemandeInvalide, uuid, uuidOuNull, texteOuNull as texteBorneOuNull } from './tresorerie-ecritures.js';
+import { ECRITURES_REPRISE, LECTURES_REPRISE, ACTIONS_REPRISE } from './tresorerie-reprise-porte.js';
 import { construirePrevision, SQL_PREVISION, SQL_PREVISION_SEMAINES, SQL_PREVISION_LIGNES, LIGNES_PREVISION_MAX } from './tresorerie-prevision.js';
 import { construireCourriel, enteteRubrique, libelleLigne, montantLigne, phrasesSolde, phraseDelegation } from './tresorerie-courriel-contenu.js';
 import { fabriquerClasseurTresorerie, TYPE_XLSX } from './tresorerie-excel.js';
 
 export const PREFIXE_TRESORERIE = 'tresorerie_';
 // La liste fermée, écrite nom par nom (un test la compare aux lectures et aux écritures).
-export const ACTIONS_LECTURE_TRESORERIE = Object.freeze(['tresorerie_lire_tableau', 'tresorerie_lire_fenetre', 'tresorerie_lire_historique', 'tresorerie_lire_retirees', 'tresorerie_chercher_doublon', 'tresorerie_lire_societes', 'tresorerie_lire_repetitions', 'tresorerie_lire_prevision', 'tresorerie_exporter_excel', 'tresorerie_lire_copie', 'tresorerie_lire_courriel', 'tresorerie_apercu_courriel']);
+export const ACTIONS_LECTURE_TRESORERIE = Object.freeze(['tresorerie_lire_tableau', 'tresorerie_lire_fenetre', 'tresorerie_lire_historique', 'tresorerie_lire_retirees', 'tresorerie_chercher_doublon', 'tresorerie_lire_societes', 'tresorerie_lire_repetitions', 'tresorerie_lire_prevision', 'tresorerie_exporter_excel', 'tresorerie_lire_copie', 'tresorerie_lire_courriel', 'tresorerie_apercu_courriel', 'tresorerie_reprise_apercu', 'tresorerie_reprise_lire']);
 export const ACTIONS_TRESORERIE = Object.freeze([
   'tresorerie_lire_tableau', 'tresorerie_lire_fenetre', 'tresorerie_lire_historique', 'tresorerie_lire_retirees', 'tresorerie_chercher_doublon', 'tresorerie_lire_societes', 'tresorerie_lire_repetitions', 'tresorerie_lire_prevision',
   'tresorerie_regler', 'tresorerie_remettre_a_payer', 'tresorerie_changer_date', 'tresorerie_decouper', 'tresorerie_redecouper_reste', 'tresorerie_marquer_urgent', 'tresorerie_corriger_ligne',
@@ -26,6 +27,8 @@ export const ACTIONS_TRESORERIE = Object.freeze([
   'tresorerie_creer_societe', 'tresorerie_modifier_societe', 'tresorerie_fusionner_societes', 'tresorerie_creer_repetition', 'tresorerie_modifier_repetition', 'tresorerie_arreter_repetition',
   'tresorerie_saisir_solde', 'tresorerie_exporter_excel', 'tresorerie_lire_copie',
   'tresorerie_lire_courriel', 'tresorerie_apercu_courriel',
+  // PR 10 : la reprise du classeur (réservée à la personne qui administre l'espace : voir ACTIONS_REPRISE).
+  ...ACTIONS_REPRISE,
 ]);
 /** PR 8 : les causes d'échec d'une copie de nuit (liste FERMÉE, la même que la contrainte de la base, migration 085) ; l'écran écrit lui-même la phrase de chaque code. Jamais un texte libre. */
 export const CODES_ECHEC_COPIE = Object.freeze(['acces_refuse', 'dossier_introuvable', 'espace_plein', 'connexion', 'fichier_refuse', 'autre']);
@@ -41,6 +44,7 @@ export const MESSAGES_TRESORERIE = Object.freeze({
   tresorerie_droit_refuse: 'Cet écran est réservé aux personnes autorisées.',
   porte_non_branchee: 'La base n\'est pas encore branchée.',
   demande_invalide: 'Demande invalide.',
+  confirmation_obligatoire: 'La phrase de confirmation n\'est pas la bonne : recopie-la exactement.',
   action_inconnue: 'Action inconnue.',
   trop_de_lignes: 'Le tableau est trop gros pour s\'afficher en entier.',
   base_injoignable: 'La base a un souci, réessaie dans un instant.',
@@ -85,6 +89,10 @@ export const REFUS_BASE = Object.freeze({
   parts_invalides: [400, 'Les parts ne sont pas valides : une date réelle et un montant positif pour chacune.'],
   periodicite_invalide: [400, 'Périodicité inconnue.'],
   jour_invalide: [400, 'Le jour va de 1 à 31.'],
+  confirmation_obligatoire: [400, 'La phrase de confirmation n\'est pas la bonne : recopie-la exactement.'],
+  reprise_invalide: [400, 'Le fichier de reprise n\'est pas valide : refais-le avec le programme de lecture du classeur.'],
+  reprise_totaux: [400, 'Les totaux du fichier de reprise ne sont pas ceux de ses lignes : refais-le.'],
+  reprise_introuvable: [404, 'Cette reprise est introuvable : recharge la page.'],
 });
 const refus = (statut, code) => new ErreurPorte(statut, code, MESSAGES_TRESORERIE[code]);
 const objetSimple = (v) => v !== null && typeof v === 'object' && !Array.isArray(v) && !Buffer.isBuffer(v);
@@ -244,7 +252,9 @@ export function copieDeLigne(r) {
   return { derniere, echec, nb_copies: Number(r?.nb_copies) || 0 };
 }
 
+const ECRITURES = Object.freeze({ ...ECRITURES_DE_BASE, ...ECRITURES_REPRISE });
 const LECTURES = Object.freeze({
+  ...LECTURES_REPRISE,
   tresorerie_lire_societes: {
     cles: [],
     valider: () => ({}),
@@ -463,11 +473,13 @@ export function creerServiceTresorerie({ lireConfiguration, ouvrirConnexion, com
     // 2. La personne : sa liste (serveur), avant la configuration de la base. Fiche illisible = liste vide = refus.
     const qui = typeof appelant.email === 'string' ? appelant.email.trim().toLowerCase() : '';
     if (!qui || !qui.includes('@')) refuser(refus(403, 'tresorerie_droit_refuse'));
-    const autorise = (await emailDans(comptesTresorerie, qui, 'minuscules')) || (await emailDans(comptesTitulaires, qui, 'minuscules'));
+    // La reprise du classeur : la personne qui administre l'espace SEULE (liste « titulaires »), jamais la liste de la trésorerie.
+    const autorise = ACTIONS_REPRISE.includes(action) ? await emailDans(comptesTitulaires, qui, 'minuscules')
+      : (await emailDans(comptesTresorerie, qui, 'minuscules')) || (await emailDans(comptesTitulaires, qui, 'minuscules'));
     if (!autorise) refuser(refus(403, 'tresorerie_droit_refuse'));
     // 3. La FORME de la demande (avant la base).
     let params;
-    try { params = ecriture ? ecriture.valider(d) : LECTURES[action].valider(d); } catch (e) { refuser(e instanceof DemandeInvalide ? refus(400, 'demande_invalide') : refus(500, 'erreur_base')); }
+    try { params = ecriture ? ecriture.valider(d) : LECTURES[action].valider(d); } catch (e) { refuser(e instanceof DemandeInvalide ? refus(400, e.code === 'confirmation_obligatoire' ? 'confirmation_obligatoire' : 'demande_invalide') : refus(500, 'erreur_base')); }
 
     let config;
     try { config = await lireConfiguration(); } catch { refuser(refus(503, 'porte_non_branchee')); }

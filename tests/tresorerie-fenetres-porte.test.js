@@ -9,6 +9,7 @@ import {
   creerServiceTresorerie, ACTIONS_TRESORERIE, ACTIONS_LECTURE_TRESORERIE, SQL_ACCES, SQL_SOCIETES, SQL_FENETRE_ECHEANCES, SQL_HISTORIQUE, SQL_RETIREES, SQL_DOUBLON, REFUS_BASE, entreesDeHistorique,
 } from '../functions/src/base/tresorerie-base.js';
 import { ECRITURES, ACTIONS_ECRITURE, centimesEnTexte } from '../functions/src/base/tresorerie-ecritures.js';
+import { ACTIONS_REPRISE, ACTIONS_REPRISE_ECRITURE } from '../functions/src/base/tresorerie-reprise-porte.js';
 
 const ESPACE = 'espace-essai';
 const ADRESSE = 'alice@exemple.test';
@@ -89,9 +90,9 @@ const DEMANDES = {
 
 describe('T-PR4.1 la liste des actions est fermée et chaque action est servie', () => {
   test('T-PR4.1 lectures + écritures = la liste fermée, écrite nom par nom', () => {
-    assert.deepEqual([...ACTIONS_TRESORERIE].sort(), [...ACTIONS_LECTURE_TRESORERIE, ...ACTIONS_ECRITURE].sort());
+    assert.deepEqual([...ACTIONS_TRESORERIE].sort(), [...ACTIONS_LECTURE_TRESORERIE, ...ACTIONS_ECRITURE, ...ACTIONS_REPRISE_ECRITURE].sort());   // PR 10 : la reprise a ses propres tests (tests/tresorerie-reprise.test.js)
     assert.ok(Object.isFrozen(ACTIONS_TRESORERIE) && Object.isFrozen(ECRITURES));
-    for (const a of ACTIONS_TRESORERIE.filter((x) => x !== 'tresorerie_lire_tableau')) assert.ok(a in DEMANDES, a);
+    for (const a of ACTIONS_TRESORERIE.filter((x) => x !== 'tresorerie_lire_tableau' && !ACTIONS_REPRISE.includes(x))) assert.ok(a in DEMANDES, a);
   });
   for (const [action, demande] of Object.entries(DEMANDES)) {
     test(`T-PR4.1 ${action} : une demande valide est servie`, async () => {
@@ -186,7 +187,7 @@ describe('T-PR4.4 une écriture = UNE transaction « begin » ; une lecture = «
     assert.equal(config.valeurs[1], ADRESSE);
     assert.equal(config.valeurs[4], 'ecran');
   });
-  for (const action of ACTIONS_LECTURE_TRESORERIE.filter((a) => a !== 'tresorerie_lire_tableau')) {
+  for (const action of ACTIONS_LECTURE_TRESORERIE.filter((a) => a !== 'tresorerie_lire_tableau' && !ACTIONS_REPRISE.includes(a))) {
     test(`T-PR4.4 ${action} : transaction en lecture seule`, async () => {
       const p = service();
       await p.s.executer(NAV(), { action, ...DEMANDES[action] });
