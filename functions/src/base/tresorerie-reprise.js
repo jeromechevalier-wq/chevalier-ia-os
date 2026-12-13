@@ -50,7 +50,7 @@ export const MOTIFS = Object.freeze({
 });
 
 // ————— Aides —————
-const MOIS_NOMS = { janvier: 1, janv: 1, fevrier: 2, fevr: 2, mars: 3, avril: 4, avr: 4, mai: 5, juin: 6, juillet: 7, juil: 7, aout: 8, septembre: 9, sept: 9, octobre: 10, oct: 10, novembre: 11, nov: 11, decembre: 12, dec: 12 };
+const MOIS_NOMS = { jan: 1, janvier: 1, janv: 1, fev: 2, fevrier: 2, fevr: 2, mar: 3, mars: 3, avril: 4, avr: 4, mai: 5, juin: 6, juillet: 7, juil: 7, aout: 8, septembre: 9, sept: 9, octobre: 10, oct: 10, novembre: 11, nov: 11, decembre: 12, dec: 12 };
 const sansAccents = (s) => String(s).normalize('NFD').replace(/[̀-ͯ]/g, '');
 /** « Société » → « societe » : minuscules, sans accents, lettres et chiffres seulement (pour reconnaître deux orthographes). */
 export const nomSimple = (s) => sansAccents(String(s ?? '')).toLowerCase().replace(/[^a-z0-9]/g, '');

@@ -63,6 +63,15 @@ test('T-PR10.L1 le plan de lecture : un plan incomplet est refusé avec la phras
   for (const e of [(() => { try { R.validerPlan(null); } catch (x) { return x; } return null; })()]) assert.ok(!/undefined|\[object/.test(e.message));
 });
 
+test('T-PR10.L2b onglets en abréviation : « JAN 26 », « FEV 26 », « MAR 26 » sont lus (jan, fev, mar), jamais ignorés', () => {
+  const p = PLAN_ESSAI(); p.onglets = [{ motif: '^([A-Za-zéû]+)\\.? (\\d{2})$', groupe_mois: 1, groupe_annee: 2 }];
+  const ligne = (n) => [...entete(), ['Société A', `FA-${n}`, d('2026-01-05'), -10, null]];
+  const octets = fabriquerClasseurEssai([{ nom: 'JAN 26', lignes: ligne(1) }, { nom: 'FEV 26', lignes: ligne(2) }, { nom: 'MAR 26', lignes: ligne(3) }]);
+  const res = R.lireClasseurReprise(octets, p);
+  assert.deepEqual(res.onglets.map((o) => o.mois), ['2026-01', '2026-02', '2026-03']);
+  assert.deepEqual(res.onglets_ignores, []);
+});
+
 test('T-PR10.L2 la lecture : les onglets de mois sont lus (nom ou numéro de mois), la Prévision est mise de côté, la liste de droite est lue aussi', () => {
   const { lu } = faire();
   assert.deepEqual(lu.onglets.map((o) => o.mois), ['2025-11', '2026-01', '2026-02']);
