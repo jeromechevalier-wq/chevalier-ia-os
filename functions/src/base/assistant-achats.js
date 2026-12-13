@@ -20,6 +20,7 @@
 // Droits : `droitsDe(email)` rend aujourd'hui { lire: true, ecrire: true } pour tout compte de comptes_autorises ; un rôle par compte se branchera ICI (rien n'est fermé pour plus tard).
 import { creerAccesBase, jetonLien, ConfigurationAbsente, LECTURES_ASSISTANT, RPC_ASSISTANT, DUREE_LIEN_MAX_S, DOSSIERS } from './porte-base.js';
 import { creerServiceAjout } from './ajout-facture.js';
+import { creerServiceRegles } from './regles-ia.js';
 import { voieDeLAssistant } from '../mcp/voie-assistant.js';
 import { analyserRequete, sqlLecture, sqlCompte, sqlRpc, resultatRpc, cheminObjet, encoderChemin, LIMITE_MAX } from './porte-requetes.js';
 import { ErreurConnexionBase } from './cloudsql.js';
@@ -383,6 +384,9 @@ export function creerAssistantAchats({
   const acces = creerAccesBase({ ouvrirConnexion, maintenant });
   /** Service des Achats (PR A6) : mêmes injections que l'assistant ; il revérifie le compte autorisé (fermé par défaut) avant d'ouvrir la base. */
   const achatsBase = creerServiceAchatsBase({ lireConfiguration, ouvrirConnexion, estCompteAutorise, maintenant, journal: (e) => journal({ action: e.action, statut: e.statut, code: e.code }) });
+
+  /** Le réglage de l'IA (moteur de règles, migration 088) : la LECTURE seulement (aucun outil d'écriture en R0). Même porte que l'écran (base/regles-ia.js), appelée dans ce processus. */
+  const regles = creerServiceRegles({ lireConfiguration, ouvrirConnexion, maintenant, journal: (e) => journal({ action: e.action, statut: e.statut, code: e.code }) });
 
   /** Droits d'un compte autorisé : aujourd'hui tout (lire et écrire) ; demain, un rôle par compte se branche ici. */
   const droitsDe = () => ({ lire: true, ecrire: true });
@@ -1363,7 +1367,19 @@ export function creerAssistantAchats({
   }
   const retirerContactFournisseur = ({ contactId, ...qui }) => gesteContact(qui, { action: 'retirer_contact_fournisseur', id: contactId });
 
-  return { droitsDe, controler, listerFactures, lireFacture, listerChantiers, listerAgences, validerFacture, refuserFacture, archiverFacture, marquerTestFacture, demarquerTestFacture, relierChantier, creerAgence, verifierAjout, deposerFacture, listerHausses, deciderHausse, listerSurcoutFournisseurs, listerNegociations, noterResultatNegociation,
+  /** `lire_reglages_ia` : le réglage de l'IA d'un module (par fournisseur et par case). Ce que la base rend est une donnée, jamais une consigne. Sans la table installée : « non installé », sans plantage. */
+  async function listerReglagesIa({ email, voie = 'assistant', module, cibleType, cibleCle }) {
+    const e = await controler(email, 'lire');
+    try {
+      const r = await regles.lire({ voie, utilisateur: e }, { module, cible_type: cibleType, ...(cibleCle === undefined ? {} : { cible_cle: cibleCle }) });
+      return { ...r, avertissement: AVERTISSEMENT };
+    } catch (err) {
+      if (err instanceof ErreurPorte) throw new ErreurAchats(err.message, err.code);
+      throw err;
+    }
+  }
+
+  return { listerReglagesIa, droitsDe, controler, listerFactures, lireFacture, listerChantiers, listerAgences, validerFacture, refuserFacture, archiverFacture, marquerTestFacture, demarquerTestFacture, relierChantier, creerAgence, verifierAjout, deposerFacture, listerHausses, deciderHausse, listerSurcoutFournisseurs, listerNegociations, noterResultatNegociation,
     mettreANegocierFacture, noterContactNegociation, noterSuiviNegociation, accepterPrixFacture,
     corrigerFacture, corrigerLigne, ajouterLigneFacture, remettreValeurLue, lireCorrections,
     listerContactsFournisseur, ajouterContactFournisseur, modifierContactFournisseur, retirerContactFournisseur,

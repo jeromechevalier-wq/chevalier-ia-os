@@ -173,6 +173,13 @@ describe('IBAN : un seul avertissement, sans blocage (12/12/2026)', () => {
     const c = controlerFacture(facture, null, [], IDENT).find((x) => x.id === 'iban')
     expect(c.etat).toBe('indisponible'); expect(c.sansMotif).toBe(undefined)
   })
+  test('P4 IBAN masqué par des étoiles sur le PDF (lu tronqué) : pastille de la liste neutre, jamais « danger », aucun avertissement d’IBAN, « aucun point relevé » dans la synthèse', () => {
+    const tronquee = { ...facture, iban_normalise: 'FR761910614360', extraction: { ...facture.extraction, iban: 'FR7630003***70***866***' } }
+    const iban = controlerFacture(tronquee, [acceptee(IBAN)], [], IDENT).find((x) => x.id === 'iban')
+    expect(iban.etat).toBe('indisponible'); expect(iban.phrase).toBe('IBAN non lisible en entier (masqué sur le document)')
+    const p = niveauPastille([...six().slice(1), iban], AV)
+    expect(p.niveau).not.toBe('danger'); expect(p.rouge).toBe(false); expect(p.texte).not.toContain('IBAN')
+  })
   test('IBAN absent ou masqué : « – », rien à comparer', () => {
     const sans = { ...facture, iban_normalise: null, extraction: { ...facture.extraction, iban: null } }
     expect(controlerFacture(sans, [acceptee(IBAN)], [], IDENT).find((x) => x.id === 'iban').etat).toBe('indisponible')

@@ -91,6 +91,11 @@ describe('5, 6 et 8 fournisseurs du volet et fournisseur d\'une facture', () => 
     assert.equal(fournisseurDeFacture({ fournisseur_siren: null, extraction: null }, liste), null);
     assert.equal(sirenFacture({ fournisseur_siren: '123456789' }), '123456789');
   });
+  test('I4 (13/12/2026) un IBAN masqué ou tronqué sur une facture n’est pas un IBAN du fournisseur (même règle que le contrôle de la facture)', () => {
+    const f = (id, iban) => ({ id, statut: 'a_valider', iban_normalise: iban, date_facture: '2026-11-01' })
+    assert.deepEqual(ibansDuFournisseur([f('1', 'FR763000370866'), f('2', 'FR76XXXXXXXXXXXXXXXXXXXXX189')]), [])
+    assert.deepEqual(ibansDuFournisseur([f('1', 'FR763000370866'), f('2', IBAN_A)]).map((x) => x.iban), [IBAN_A])
+  })
   test('6 petits outils : initiales, IBAN masqué (jamais entier dans une liste), IBAN lisible, recherche sans accents', () => {
     assert.equal(initiales('Point Q Matériaux'), 'PM');
     assert.equal(initiales('Électricité du Sud'), 'ÉS');
