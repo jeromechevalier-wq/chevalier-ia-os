@@ -8,9 +8,9 @@ import { readFile } from 'node:fs/promises';
 import { test, expect, connecter, JEROME, PROJET, FIRESTORE, ECRAN_PARCOURS, attendreCalme, ouvrirSectionReglages } from './outils.js';
 import { semerFicheEmulateur } from '../_fiche-emulateur.js';
 import { poserFauxTresorerie, LIGNES, previsionDe } from './_tresorerie-faux.js';
-import { ouvrirClasseur } from '../../functions/src/previsionnel/classeur.js';
-import { cellule } from '../../functions/src/previsionnel/feuille.js';
-import { colVersNum } from '../../functions/src/previsionnel/formules.js';
+import { ouvrirClasseur } from '../../functions/src/excel-commun/classeur.js';
+import { cellule } from '../../functions/src/excel-commun/feuille.js';
+import { colVersNum } from '../../functions/src/excel-commun/formules.js';
 
 const DOSSIER = fileURLToPath(new URL('./captures/tresorerie-excel/', import.meta.url));
 const capturer = (page, nom) => page.screenshot({ path: `${DOSSIER}${nom}.png`, fullPage: false, animations: 'disabled' });

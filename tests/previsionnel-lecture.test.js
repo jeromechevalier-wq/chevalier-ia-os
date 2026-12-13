@@ -4,7 +4,7 @@ import { test, describe, before, after } from 'node:test';
 import assert from 'node:assert/strict';
 import { fabriquerClasseur, montantDe, casesDe, extraire, retoucher, NOM_ONGLET } from './_previsionnel-classeur.js';
 import { lireClasseur, ErreurPrevisionnel, MESSAGE_MOIS } from '../functions/src/previsionnel/index.js';
-import { decalerLignes, deplacerRelatives, analyser, evaluer, tokeniser, referencesDe, ErreurNonGeree, ErreurValeur, texteVersCentimes, unitesVersTexte } from '../functions/src/previsionnel/formules.js';
+import { decalerLignes, deplacerRelatives, analyser, evaluer, tokeniser, referencesDe, ErreurNonGeree, ErreurValeur, texteVersCentimes, unitesVersTexte } from '../functions/src/excel-commun/formules.js';
 import { appliquerTeinte } from '../functions/src/previsionnel/couleurs.js';
 
 const reseau = [];

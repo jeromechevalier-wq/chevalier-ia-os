@@ -1,10 +1,10 @@
 // Contrôle des totaux avant / après une écriture ou une insertion.
 // Écart = le total d'une rubrique n'est pas la somme de son bloc, ou une formule dont la valeur change sans aucun lien avec les cases écrites.
 // Un écart déjà présent AVANT notre travail (même montant) est « existant » (on avertit) ; un écart créé par nous est « nouveau » (on refuse).
-import { ouvrirClasseur } from './classeur.js';
+import { ouvrirClasseur } from '../excel-commun/classeur.js';
 import { Calcul, memeValeur } from './calcul.js';
 import { etudier } from './structure.js';
-import { referencesDe, numVersCol } from './formules.js';
+import { referencesDe, numVersCol } from '../excel-commun/formules.js';
 
 export function etudierOctets(octets) {
   const cl = ouvrirClasseur(octets);

@@ -1,12 +1,12 @@
 // API publique du module « Prévisionnel » (PR 1) : lire un prévisionnel Excel, écrire les montants d'un mois, ajouter des lignes de réserve.
 // Code serveur PUR : ni base, ni réseau, ni Firebase. Montants en centimes entiers ; une case vide vaut null.
-import { ouvrirClasseur, preparerPourExcel } from './classeur.js';
+import { ouvrirClasseur, preparerPourExcel } from '../excel-commun/classeur.js';
 import { Calcul, memeValeur } from './calcul.js';
 import { etudier } from './structure.js';
 import { controlerTotaux, ecartPublic, etudierOctets } from './controle.js';
-import { poserMontant, poserCache, cellule as trouverCellule } from './feuille.js';
-import { referencesDe, analyser, numVersCol } from './formules.js';
-import { ErreurPrevisionnel } from './erreurs.js';
+import { poserMontant, poserCache, cellule as trouverCellule } from '../excel-commun/feuille.js';
+import { referencesDe, analyser, numVersCol } from '../excel-commun/formules.js';
+import { ErreurPrevisionnel } from '../excel-commun/erreurs.js';
 
 export const euros = (c) => `${(c / 100).toFixed(2).replace('.', ',')} €`;
 

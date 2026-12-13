@@ -1,8 +1,8 @@
 // Recalcul des formules d'un classeur ouvert (toutes les feuilles), case par case, avec le petit moteur de `formules.js`.
 // Une formule qu'on ne sait pas calculer garde sa valeur d'origine et est listée (formulesNonCalculees).
-import { analyser, evaluer, ErreurNonGeree, ErreurValeur, deplacerRelatives, texteVersUnites, numVersCol } from './formules.js';
-import { cellule as trouverCellule, bornes } from './feuille.js';
-import { decoderEntites } from './xml.js';
+import { analyser, evaluer, ErreurNonGeree, ErreurValeur, deplacerRelatives, texteVersUnites, numVersCol } from '../excel-commun/formules.js';
+import { cellule as trouverCellule, bornes } from '../excel-commun/feuille.js';
+import { decoderEntites } from '../excel-commun/xml.js';
 
 // Longueur maximale d'une chaîne de cases qui dépendent l'une de l'autre (A1 = A2 + 1, A2 = A3 + 1…) : fixée par le code, pas par la pile de Node.
 export const CHAINE_MAX = 300;

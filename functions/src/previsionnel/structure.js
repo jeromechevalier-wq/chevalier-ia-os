@@ -1,10 +1,10 @@
 // Comprendre un prévisionnel : quel onglet, quelles colonnes de mois, quelles lignes, quelles rubriques (un titre dont une formule additionne le bloc qui suit).
 import { Calcul, enCentimes } from './calcul.js';
-import { analyser, referencesDe, numVersCol } from './formules.js';
-import { cellule as trouverCellule } from './feuille.js';
-import { ErreurPrevisionnel } from './erreurs.js';
+import { analyser, referencesDe, numVersCol } from '../excel-commun/formules.js';
+import { cellule as trouverCellule } from '../excel-commun/feuille.js';
+import { ErreurPrevisionnel } from '../excel-commun/erreurs.js';
 import { lireStyles } from './couleurs.js';
-import { lireAttributs, lireBalise } from './xml.js';
+import { lireAttributs, lireBalise } from '../excel-commun/xml.js';
 
 export const MOIS = ['JANVIER', 'FEVRIER', 'MARS', 'AVRIL', 'MAI', 'JUIN', 'JUILLET', 'AOUT', 'SEPTEMBRE', 'OCTOBRE', 'NOVEMBRE', 'DECEMBRE'];
 export const MESSAGE_MOIS = 'Je ne retrouve pas les colonnes des mois : rien n\'a été écrit.';

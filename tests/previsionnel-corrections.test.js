@@ -5,8 +5,8 @@ import assert from 'node:assert/strict';
 import { fabriquerClasseur, extraire, retoucher, zipper } from './_previsionnel-classeur.js';
 import { lireClasseur, ecrireMontants, insererLignesReserve } from '../functions/src/previsionnel/index.js';
 import { formulesQuiOntChange } from '../functions/src/previsionnel/insertion.js';
-import { analyser, evaluer, ErreurValeur, ErreurNonGeree, PROFONDEUR_MAX_IMBRICATION, PROFONDEUR_MAX_ARBRE } from '../functions/src/previsionnel/formules.js';
-import { lireZip } from '../functions/src/previsionnel/zip-classeur.js';
+import { analyser, evaluer, ErreurValeur, ErreurNonGeree, PROFONDEUR_MAX_IMBRICATION, PROFONDEUR_MAX_ARBRE } from '../functions/src/excel-commun/formules.js';
+import { lireZip } from '../functions/src/excel-commun/zip-classeur.js';
 
 const SHEET = 'xl/worksheets/sheet1.xml';
 const base = fabriquerClasseur();

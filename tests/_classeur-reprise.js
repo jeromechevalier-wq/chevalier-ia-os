@@ -1,7 +1,7 @@
 // Fabrique des classeurs .xlsx INVENTÉS pour essayer la reprise du classeur (Trésorerie, PR 10). Jamais le vrai classeur du client : le dépôt est public. Données inventées seulement
 // (« Société A », 100 €…). Un classeur = des onglets ; un onglet = des lignes ; une case = un texte, un nombre, ou null (vide). Les textes sont écrits en ligne (« inlineStr »), les nombres tels quels.
-import { ecrireZip } from '../functions/src/previsionnel/zip-classeur.js';
-import { numVersCol } from '../functions/src/previsionnel/formules.js';
+import { ecrireZip } from '../functions/src/excel-commun/zip-classeur.js';
+import { numVersCol } from '../functions/src/excel-commun/formules.js';
 
 const echapper = (s) => String(s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
 /** Numéro de série Excel d'une date « AAAA-MM-JJ » (système 1900). */

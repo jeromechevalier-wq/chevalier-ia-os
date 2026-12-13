@@ -3,7 +3,7 @@ import { test, describe, before, after } from 'node:test';
 import assert from 'node:assert/strict';
 import { fabriquerClasseur, montantDe, casesDe, extraire, retoucher, dec } from './_previsionnel-classeur.js';
 import { lireClasseur, ecrireMontants, controlerTotaux, ErreurPrevisionnel } from '../functions/src/previsionnel/index.js';
-import { lireZip } from '../functions/src/previsionnel/zip-classeur.js';
+import { lireZip } from '../functions/src/excel-commun/zip-classeur.js';
 
 const reseau = [];
 const fetchOrigine = globalThis.fetch;

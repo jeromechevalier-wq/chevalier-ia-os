@@ -1,11 +1,11 @@
 // Insertion de lignes « Réserve pour les futurs salariés » à l'intérieur d'un bloc, quand c'est sans risque.
 // Seulement dans la plage additionnée (avant la dernière ligne du bloc) : les sommes s'agrandissent toutes seules par le décalage des références.
-import { preparerPourExcel } from './classeur.js';
+import { preparerPourExcel } from '../excel-commun/classeur.js';
 import { controlerTotaux, etudierOctets } from './controle.js';
 import { Calcul, memeValeur } from './calcul.js';
-import { deplierPartagees, poserCache } from './feuille.js';
-import { analyser, decalerLignes, deplacerRelatives, transformerRefs, referencesDe, numVersCol } from './formules.js';
-import { modifierAttribut, decoderEntites, encoderTexte, lireBalise } from './xml.js';
+import { deplierPartagees, poserCache } from '../excel-commun/feuille.js';
+import { analyser, decalerLignes, deplacerRelatives, transformerRefs, referencesDe, numVersCol } from '../excel-commun/formules.js';
+import { modifierAttribut, decoderEntites, encoderTexte, lireBalise } from '../excel-commun/xml.js';
 
 export const LIBELLE_RESERVE = 'Réserve pour les futurs salariés';
 export const NOMBRE_MAX_PAR_BLOC = 50;

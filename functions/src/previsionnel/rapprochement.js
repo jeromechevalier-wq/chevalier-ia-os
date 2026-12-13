@@ -9,7 +9,7 @@
 // Montants en CENTIMES entiers (un entier écrit en chaîne, venu d'une base, est converti), comparés à l'égalité stricte. On ne se fie JAMAIS au numéro de ligne du fichier
 // pour reconnaître une ligne : la clé est rubrique + libellé normalisé + compte. Rien n'est écrit ici : on dit seulement ce qu'on a reconnu et ce qu'on demande.
 // Le signal « ancien fichier » ne regarde que les lignes reconnues.
-import { ErreurPrevisionnel } from './erreurs.js';
+import { ErreurPrevisionnel } from '../excel-commun/erreurs.js';
 
 const PLAFOND_RESTANTES = 200; // au-delà, pas de recherche de ressemblance dans la rubrique
 const LONGUEUR_COMPAREE = 80;

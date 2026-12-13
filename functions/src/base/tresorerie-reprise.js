@@ -7,9 +7,9 @@
 // société + montant + date) et la copie de l'onglet le plus récent gagne ; les autres vont dans la liste à relire ; sous-totaux, cellules fusionnées et texte à la place d'un montant sont ignorés et listés ;
 // on ne devine jamais (un sens, une date de paiement ou un état inconnus mettent la ligne de côté, avec la raison) ; preuve : total non payé du classeur = total repris, à l'euro.
 import { createHash } from 'node:crypto';
-import { ouvrirClasseur } from '../previsionnel/classeur.js';
-import { colVersNum } from '../previsionnel/formules.js';
-import { decoderEntites } from '../previsionnel/xml.js';
+import { ouvrirClasseur } from '../excel-commun/classeur.js';
+import { colVersNum } from '../excel-commun/formules.js';
+import { decoderEntites } from '../excel-commun/xml.js';
 
 export const VERSION_LOT = 1;
 export const LIGNES_LOT_MAX = 5000;

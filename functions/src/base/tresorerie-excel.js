@@ -2,10 +2,10 @@
 // vers OneDrive (PR 8) l'appellera telle quelle. FONCTION PURE : des lignes et une prévision en entrée, les octets d'un .xlsx en sortie ; aucune base, aucun réseau, aucune horloge (« aujourd'hui » est
 // donné). Le classeur est fabriqué ICI à partir de rien (jamais le fichier du client) : un onglet par mois, de janvier de l'année en cours au mois de la dernière échéance connue, puis « Prévision ».
 // Des VALEURS, jamais de formule. Les lignes de chaque mois viennent de `construireTousLesMois` (tresorerie-onglets.js) : la même règle que l'écran, écrite une seule fois ; un test compare les deux.
-// Aucune dépendance de plus : l'écrivain de zip et les outils XML sont ceux du Prévisionnel (functions/src/previsionnel/). Les textes (états, moyens, bulles) sont les mêmes que ceux de l'écran
+// Aucune dépendance de plus : l'écrivain de zip et les outils XML sont ceux du noyau commun (functions/src/excel-commun/). Les textes (états, moyens, bulles) sont les mêmes que ceux de l'écran
 // (js/modules/tresorerie/logique.js) : un test les compare mot pour mot, le serveur ne peut pas importer le dossier js/.
-import { ecrireZip } from '../previsionnel/zip-classeur.js';
-import { encoderTexte, encoderAttribut } from '../previsionnel/xml.js';
+import { ecrireZip } from '../excel-commun/zip-classeur.js';
+import { encoderTexte, encoderAttribut } from '../excel-commun/xml.js';
 import { construireTousLesMois } from './tresorerie-onglets.js';
 
 export const TYPE_XLSX = 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet';
