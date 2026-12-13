@@ -141,6 +141,16 @@ describe('P6 forme de previsionnel_lire_etat (ce que l\'écran lit)', () => {
     const e6 = await app('previsionnel_lire_etat', { mois: 6 });
     assert.deepEqual(e6.mois_affiches, [3, 4, 5, 6]);
   });
+  test('P6.2 prochain mois à faire : un fichier déjà rempli jusqu\'en mars s\'ouvre sur avril, et un mois passé n\'a jamais « à saisir »', async () => {
+    const app = await monter();
+    await app('previsionnel_deposer_fichier', { nom: 'prev.xlsx', contenu: fabriquerClasseur().octets.toString('base64') });
+    const e = await app('previsionnel_lire_etat', {});
+    assert.equal(e.mois, 4, 'le fichier a des chiffres de janvier à mars : le mois à faire est avril');
+    const passe = await app('previsionnel_lire_etat', { mois: 2 });
+    const aSaisir = passe.lignes.filter((x) => !x.calculee && estASaisir(x.case));
+    assert.equal(aSaisir.length, 0, 'un mois passé : rien à saisir (les cases vides disent seulement « aucun montant »)');
+    assert.ok(passe.lignes.filter((x) => !x.calculee && x.case.valeur === null).every((x) => x.case.manque.code === 'mois_vide'));
+  });
   test('P6.4 donnée manquante : chaque case vide d\'un mois sans montant porte un motif (jamais vide), « à saisir » seulement pour le mois choisi', async () => {
     const app = await monter();
     await app('previsionnel_deposer_fichier', { nom: 'prev.xlsx', contenu: fabriquerClasseur().octets.toString('base64') });
