@@ -1,7 +1,7 @@
 // Logique PURE de la fiche d'un fournisseur des Achats (A53, 29/11/2026) : DÉPLACÉE telle quelle de js/modules/achatsfactures/logique-appli.js (qui la redonne à l'identique),
 // pour que l'écran Fournisseurs ouvre LA MÊME fiche que le volet de l'application Factures (règle A5 : un module Achats n'importe pas un autre module ; achatscommun est permis).
 // Aucun import de la coque, aucun réseau, aucun écran. Testée par tests/achatsfactures-appli.test.js (par logique-appli.js) et tests/achats-fiche-fournisseur.test.js.
-import { normaliserIban } from '../achatsfactures/controles.js';
+import { normaliserIban, ibanPartiel, ibanMasque } from '../achatsfactures/controles.js';
 import { LIMITE_NOM_COURT_FOURNISSEUR, RAISON_NOM_COURT_ABSENT, RAISON_NOM_COURT_SUPABASE, normaliserSaisieNomCourt } from './noms-courts.js';
 import { champSousCadenas, cadenasFerme } from './cles-metier.js';
 
@@ -46,7 +46,7 @@ export function ibansDuFournisseur(mesFactures) {
   const vus = new Map();
   for (const f of mesFactures ?? []) {
     const i = normaliserIban(f.iban_normalise);
-    if (!i || f.statut === 'refusee') continue;
+    if (!i || f.statut === 'refusee' || ibanPartiel(i) || ibanMasque(i)) continue; // un IBAN masqué ou tronqué n'est pas un IBAN du fournisseur
     const quand = f.date_facture ?? f.created_at ?? null;
     const x = vus.get(i) ?? { iban: i, vuLe: null, factureId: null };
     if (!vus.has(i) || instantDe(quand) >= instantDe(x.vuLe)) { x.vuLe = quand; x.factureId = f.id ?? null; }
