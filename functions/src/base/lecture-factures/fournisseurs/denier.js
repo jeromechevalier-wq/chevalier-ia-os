@@ -21,7 +21,7 @@ const accents = (s) => String(s ?? '').replace(new RegExp(`[${Object.keys(ACCENT
 const RE_CODE = /^[A-Z0-9][A-Z0-9./-]{0,14}$/;
 
 /** Une rangée du tableau, ou null. 5 nombres en fin : quantité, prix brut, remise %, prix net, total ; 4 nombres : sans remise (prix brut = prix net). Chaque découpe est vérifiée par le calcul. */
-function ligneDuTableau(c) {
+function ligneDuTableau(c, ttc = false) {
   let k = 0;
   while (k < c.length && NUM.test(c.at(-1 - k))) k += 1;
   for (const n of [5, 4]) {
@@ -31,8 +31,10 @@ function ligneDuTableau(c) {
     const remise = n === 5 ? reste[0] : null;
     const net = reste.at(-2);
     const total = reste.at(-1);
-    if (Math.abs(quantite * net - total) > 0.02) continue;
-    if (n === 5 && Math.abs(brut * (1 - remise / 100) - net) > 0.01) continue;
+    // Colonnes imprimées en TTC (en-tête « TTC ») : le prix unitaire est arrondi à quelques décimales, l'écart avec le total grandit avec la quantité (gazole : des centaines de litres).
+    const marge = ttc ? Math.abs(quantite) * 0.0005 : 0;
+    if (Math.abs(quantite * net - total) > 0.02 + marge) continue;
+    if (n === 5 && Math.abs(brut * (1 - remise / 100) - net) > 0.01 + (ttc ? 0.0005 : 0)) continue;
     if (n === 4 && Math.abs(brut - net) > 0.0005) continue;
     const code = RE_CODE.test(c[0]);   // une ligne sans code (« Frais livraison ») : pas de référence, tout le texte est la désignation
     return { reference: code ? c[0] : null, designation: accents(c.slice(code ? 1 : 0, c.length - n).join(' ')), quantite, prix_unitaire_ht: net, remise_pct: remise, total_ht: total, prix_catalogue: brut };
@@ -64,15 +66,16 @@ function lireDocument(pages) {
   const lignes = [];
   const bons = [];
   let dedans = false;
-  for (const rang of rangs) {
-    if (/^Code \| D\S*signation/.test(rang)) { dedans = true; continue; }
+  let colonnesTtc = false;   // en-tête du tableau écrit « TTC » : prix et totaux de ligne en TTC (le moteur les ramène en HT et le dit)
+  for (const [i, rang] of rangs.entries()) {
+    if (/^Code \| D\S*signation/.test(rang)) { dedans = true; colonnesTtc = /TTC/.test(`${rang} ${rangs[i + 1] ?? ''}`); continue; }
     if (/^TOTAL HT/.test(rang)) { dedans = false; continue; }
     if (!dedans) continue;
     const b = /^B\.L[ |]+N\S*[ |]+(\S+)[ |]+DU[ |]+(\d{2})\/(\d{2})\/(\d{4})/.exec(rang);
     if (b) { bons.push({ type: 'BL', numero: b[1], date: iso(b[4], b[3], b[2]), commande: null, chantier: null, premiere_ligne: lignes.length + 1, derniere_ligne: lignes.length }); continue; }
     const ch = /^CHANTIER[ |]+(.+)$/.exec(rang);
     if (ch && bons.length) { bons.at(-1).chantier = accents(ch[1].replace(/\s*\|\s*/g, ' ')).slice(0, 100) || null; continue; }
-    const l = ligneDuTableau(cellules(rang));
+    const l = ligneDuTableau(cellules(rang), colonnesTtc);
     if (!l) continue;
     lignes.push(l);
     if (bons.length) bons.at(-1).derniere_ligne = lignes.length;
