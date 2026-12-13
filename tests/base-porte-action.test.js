@@ -328,7 +328,7 @@ describe('A6 service des Achats : voies d’assistant (appelées dans le process
     assert.match(index, /serviceAchats: serviceAchatsPorte/);
     assert.match(index, /serviceCourrier: serviceCourrierPorte/); // PR 3 du Courrier : la route /action sert aussi le Courrier
     assert.match(index, /creerServiceAchatsBase\(/);
-    assert.ok(!/export const achats(?!LireFacturesCourrier)/i.test(index), 'aucune nouvelle entrée publique (hors la routine planifiée de lecture, PR 7b du Courrier)');
+    assert.ok(!/export const achats(?!LireFacturesCourrier|RelireAFond)/i.test(index), 'aucune nouvelle entrée publique (hors les routines planifiées : lecture, PR 7b du Courrier, et relecture à fond, RF-2)');
     const code = readFileSync(new URL('../functions/src/base/achats-base.js', import.meta.url), 'utf8').replace(/\/\/.*$/gm, '');
     assert.ok(!/cloud-sql-connector|from ['"]pg['"]/.test(code));
     assert.ok(!/webhook|demander_ticket/i.test(code), 'plus de ticket ni de webhook pour archiver');
