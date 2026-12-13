@@ -5,7 +5,7 @@
 --   1. le cadenas de factures_scans (corps de 074) reçoit UNE branche de plus : `robot_lecture` peut ajouter un scan « relecture:fond » (la référence est « <facture>/fond-<n> » : une facture n'est relue
 --      qu'une fois par version). Contrairement à 070 (copie exacte), le scan peut changer le fournisseur, les identifiants (SIREN, TVA de l'UE), le destinataire, l'IBAN (complété) et les lignes lues ;
 --      il ne change JAMAIS le numéro, la date, les montants, le type, l'expéditeur, le courriel ni le fichier du scan affiché ; le SIREN est le même ou complété (refus nommé « relecture_siren_different »),
---      l'IBAN est le même ou complété. Jamais une facture décidée (même rouverte), archivée, corrigée à la main, ni dont la lecture normale n'est pas finie. Le SIREN de la fiche est recalé par le
+--      l'IBAN est le même ou complété, la date d'échéance aussi. Jamais une facture décidée (même rouverte), archivée, corrigée à la main, ni dont la lecture normale n'est pas finie. Le SIREN de la fiche est recalé par le
 --      déclencheur existant (004, 074), jamais par une écriture directe ;
 --   2. `relecture_fond_remplacer_lignes(facture, lignes, qui)` : comme `relecture_remplacer_lignes` (074) mais sans la condition « les anciennes lignes ne font pas le HT » (une remise ou un prix change sans
 --      changer le total), pour un dernier scan « relecture:fond », et une facture sans ligne en cours en reçoit. Les anciennes lignes sont ARCHIVÉES, jamais effacées ;
@@ -109,6 +109,7 @@ begin
             (v_o.courriel_id, v_o.email_message_id, v_o.email_expediteur, v_o.piece_jointe, v_o.fichier_path, v_o.type_document, v_o.date_facture,
              v_o.montant_ht, v_o.montant_tva, v_o.montant_ttc)
         and v_nk.numero_normalise is not distinct from v_i.numero_normalise
+        and (v_o.extraction ->> 'echeance' is null or new.extraction ->> 'echeance' is not distinct from v_o.extraction ->> 'echeance')   -- la date d'échéance (lue par la Trésorerie) : la même, ou complétée si elle manquait
         and (v_o.iban_normalise is null or v_nk.iban is not distinct from v_o.iban_normalise), false);
       v_siren_ok := (v_o.fournisseur_siren is null or v_nk.siren is not distinct from v_o.fournisseur_siren)
                 and (v_i.fournisseur_siren is null or v_nk.siren is not distinct from v_i.fournisseur_siren);

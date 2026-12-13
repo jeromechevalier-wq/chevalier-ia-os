@@ -304,7 +304,7 @@ const routineRelectureFond = creerRoutineFond({
   journal: (e) => process.stdout.write(`${ligneDeJournalLecture(e)}\n`),
 });
 export const achatsRelireAFond = onSchedule(
-  { region: 'europe-west9', schedule: '*/2 * * * *', timeZone: 'Europe/Paris', timeoutSeconds: 300, memory: '2GiB', maxInstances: 1, concurrency: 1, serviceAccount: compteDeService('porte-serveur') },
+  { region: 'europe-west9', schedule: '*/2 * * * *', timeZone: 'Europe/Paris', timeoutSeconds: 540, memory: '2GiB', maxInstances: 1, concurrency: 1, serviceAccount: compteDeService('porte-serveur') },
   async () => { await routineRelectureFond.passage(); },
 );
 // Pont des Achats vers la Trésorerie (PR 2 du module, migration 083, 11/12/2026) : TOUTES LES 5 MINUTES, la routine ajoute, retire, remet et date les lignes par les fonctions tresorerie_pont_* de la base (voie neutre

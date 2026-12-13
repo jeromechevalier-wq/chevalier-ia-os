@@ -6,14 +6,14 @@
 create or replace function pg_temp.voie(p_par_ou text) returns void language plpgsql as $$
 begin perform set_config('app.par_ou', coalesce(p_par_ou, ''), false); end $$;
 -- Une facture « À valider » reçue par le robot : un seul scan, avec fichier, SIREN (ou pas) et IBAN (ou pas).
-create or replace function pg_temp.facture(p_siren text, p_numero text, p_iban text default null) returns uuid language plpgsql as $$
+create or replace function pg_temp.facture(p_siren text, p_numero text, p_iban text default null, p_ech text default null) returns uuid language plpgsql as $$
 declare v_f uuid; v_role text := current_user; v_qui text := current_setting('app.utilisateur', true); v_voie text := current_setting('app.par_ou', true);
 begin
   perform set_config('app.par_ou', '', false);
   perform pg_temp.robot('n8n');
   insert into public.factures (fournisseur, numero, date_facture, montant_ht, montant_tva, montant_ttc, fichier_path, extraction)
   values ('Fournisseur Lu', p_numero, date '2026-11-02', 100, 20, 120, 'f/' || gen_random_uuid() || '.pdf',
-          jsonb_build_object('numero', p_numero, 'fournisseur', jsonb_build_object('siren', p_siren), 'iban', p_iban, 'avertissements', '[]'::jsonb))
+          jsonb_build_object('numero', p_numero, 'fournisseur', jsonb_build_object('siren', p_siren), 'iban', p_iban, 'echeance', p_ech, 'avertissements', '[]'::jsonb))
   returning id into v_f;
   perform pg_temp.redevenir(v_role, v_qui);
   perform set_config('app.par_ou', coalesce(v_voie, ''), false);
@@ -31,7 +31,7 @@ begin
     select 'relecture:fond', coalesce(p_ref, s.facture_id || '/fond-1'), s.facture_id, s.courriel_id, s.email_message_id, coalesce(p_o ->> 'email_expediteur', s.email_expediteur), s.piece_jointe,
            coalesce(p_o ->> 'fichier_path', s.fichier_path), s.fournisseur, coalesce(p_o ->> 'numero', s.numero), coalesce((p_o ->> 'date_facture')::date, s.date_facture),
            coalesce((p_o ->> 'montant_ht')::numeric, s.montant_ht), coalesce((p_o ->> 'montant_tva')::numeric, s.montant_tva), coalesce((p_o ->> 'montant_ttc')::numeric, s.montant_ttc),
-           coalesce((p_o ->> 'type_document'), s.type_document), coalesce(p_o -> 'extraction', s.extraction || '{"relecture_fond": {"version": 1}}')
+           coalesce((p_o ->> 'type_document'), s.type_document), coalesce(p_o -> 'extraction', s.extraction || jsonb_build_object('relecture_fond', jsonb_build_object('version', 1, 'scan_precedent', s.id)))
       from public.factures_scans s where s.facture_id = p_f order by s.rang desc limit 1;
   exception when others then
     set role porte;
@@ -253,3 +253,75 @@ begin
   perform pg_temp.egal(public.relecture_fond(), true, 'R17 : le repère est vrai');
 end $$;
 reset role;
+
+-- ------------------------------------------------------------------ I1 : la date d'échéance ne change jamais en silence ; I5 : refus joués un par un ; R18 : retour arrière d'une facture
+do $$
+declare
+  v_s text := pg_temp.siren('8900091'); v_f uuid; v_g uuid; v_h uuid; v_c uuid; l1 uuid; v_ex jsonb;
+begin
+  -- I1 : échéance
+  v_f := pg_temp.facture(v_s, 'E-1', null, '2026-12-15');
+  v_ex := jsonb_build_object('numero', 'E-1', 'fournisseur', jsonb_build_object('siren', v_s), 'echeance', '2027-06-30', 'iban', null, 'avertissements', '[]'::jsonb);
+  perform pg_temp.doit_echouer(format('select pg_temp.fond(%L, %L)', v_f, jsonb_build_object('extraction', v_ex)::text), 'relecture_refusee');
+  perform pg_temp.doit_echouer(format('select pg_temp.fond(%L, %L)', v_f, jsonb_build_object('extraction', v_ex || '{"echeance": null}')::text), 'relecture_refusee');
+  perform pg_temp.fond(v_f, jsonb_build_object('extraction', v_ex || '{"echeance": "2026-12-15"}'));
+  perform pg_temp.egal((select count(*)::int from public.factures_scans where facture_id = v_f and source_nom = 'relecture:fond'), 1, 'I1 : la même échéance est acceptée');
+  v_g := pg_temp.facture(pg_temp.siren('8900101'), 'E-2', null, null);
+  perform pg_temp.fond(v_g, jsonb_build_object('extraction', jsonb_build_object('numero', 'E-2', 'fournisseur', jsonb_build_object('siren', pg_temp.siren('8900101')), 'echeance', '2027-01-31', 'iban', null, 'avertissements', '[]'::jsonb)));
+  perform pg_temp.egal((select count(*)::int from public.factures_scans where facture_id = v_g and source_nom = 'relecture:fond'), 1, 'I1 : une échéance qui manquait peut être complétée');
+
+  -- I5 : une LIGNE corrigée à la main : la relecture est refusée
+  v_c := pg_temp.facture(pg_temp.siren('8900121'), 'C-1');
+  perform pg_temp.avec_lignes(v_c, '[{"designation":"Ciment gris","quantite":1,"unite":"sac","prix_unitaire_ht":100,"montant_ht":100}]');
+  select id into l1 from public.lignes_facture_lues where facture_id = v_c and archive_le is null;
+  perform public.corriger_ligne(l1, 'ligne_designation', 'Ciment blanc');
+  perform pg_temp.doit_echouer(format('select pg_temp.fond(%L)', v_c), 'relecture_refusee');
+end $$;
+
+-- I5 / R18 : « à négocier » (relecture_saisie), lien article reporté, retour arrière d'une facture. La décision est posée sous le compte d'administration (réglage local de la fonction).
+do $$
+declare
+  v_f uuid; v_g uuid; v_four uuid; v_art uuid; v_l uuid; v_ag uuid;
+  v_qui text := 'alice@exemple.test';
+begin
+  select a.agence_id, a.entreprise_id into v_ag, v_four from public.creer_agence_et_fournisseur(pg_temp.siren('8900141') || '00012', null, 'Fournisseur Lu 141', 'Agence 141', 'Ville', v_qui) a;
+  v_art := public.article_pour_ligne(v_four, 'R1', 'Tube', 'm', null, null, v_qui, null);
+  -- facture 1 : « à négocier » sur une de ses lignes -> les lignes ne se remplacent pas
+  v_f := pg_temp.facture(pg_temp.siren('8900131'), 'N-1');
+  perform pg_temp.avec_lignes(v_f, '[{"reference_fournisseur":"R1","designation":"Tube","quantite":2,"unite":"m","prix_unitaire_ht":50,"montant_ht":100}]');
+  perform pg_temp.fond(v_f);
+  select id into v_l from public.lignes_facture_lues where facture_id = v_f and archive_le is null;
+  perform set_config('app.hausse_par_fonction', 'oui', true);
+  insert into public.decisions_hausses (article_fournisseur_id, decision, prix_decision, date_vue, decide_par, facture_origine_id)
+  values (v_art, 'acceptee', 6, current_date, v_qui, v_f);
+  perform set_config('app.hausse_par_fonction', '', true);
+  perform pg_temp.doit_echouer(format('select pg_temp.lignes_fond(%L, %L)', v_f, '[{"reference_fournisseur":"R1","designation":"Tube","quantite":2,"unite":"m","prix_unitaire_ht":50,"montant_ht":100}]'), 'relecture_saisie');
+
+  -- facture 2 : une ligne reliée à un article se retrouve à l'identique : le lien est reporté
+  v_g := pg_temp.facture(pg_temp.siren('8900151'), 'N-2');
+  perform pg_temp.avec_lignes(v_g, '[{"reference_fournisseur":"R1","designation":"Tube","quantite":2,"unite":"m","prix_unitaire_ht":30,"montant_ht":60},{"reference_fournisseur":"R2","designation":"Raccord","quantite":4,"unite":"u","prix_unitaire_ht":10,"montant_ht":40}]');
+  perform pg_temp.fond(v_g);
+  select id into v_l from public.lignes_facture_lues where facture_id = v_g and archive_le is null and reference_fournisseur = 'R1';
+  perform public.lier_ligne_article(v_l, v_art);
+  perform pg_temp.lignes_fond(v_g, '[{"reference_fournisseur":"R1","designation":"Tube","quantite":2,"unite":"m","prix_unitaire_ht":30,"montant_ht":60},{"reference_fournisseur":"R2","designation":"Raccord","quantite":4,"unite":"u","prix_unitaire_ht":10,"montant_ht":40}]');
+  perform pg_temp.egal((select count(*)::int from public.lignes_facture_articles a join public.lignes_facture_lues l on l.id = a.ligne_id
+                         where l.facture_id = v_g and l.archive_le is null and a.archive_le is null and a.article_fournisseur_id = v_art), 1, 'I5 : le lien article est reporté sur la ligne retrouvée');
+  perform set_config('essai.facture', v_g::text, false);
+end $$;
+
+-- R18 : le retour arrière d'UNE facture (script d'orchestrateur, joué ici sous le compte d'administration) : scan de reprise, lignes d'origine, lien article remis, rien d'effacé.
+reset role;
+select current_setting('essai.facture') as facture \gset
+\set espace espace-a
+begin;
+\ir ../scripts/089-revenir-facture.sql
+do $$
+declare v_g uuid := current_setting('essai.facture')::uuid;
+begin
+  perform pg_temp.egal((select source_nom from public.factures_scans where facture_id = v_g order by rang desc limit 1), 'reprise:relecture-fond', 'R18 : le dernier scan est la reprise');
+  perform pg_temp.egal((select count(*)::int from public.factures_scans where facture_id = v_g and source_nom = 'relecture:fond'), 1, 'R18 : le scan de la relecture est gardé, rien n''est effacé');
+  perform pg_temp.egal((select count(*)::int from public.lignes_facture_lues where facture_id = v_g and archive_le is null), 2, 'R18 : les deux lignes d''origine sont en cours');
+  perform pg_temp.egal((select count(*)::int from public.lignes_facture_articles a join public.lignes_facture_lues l on l.id = a.ligne_id
+                         where l.facture_id = v_g and l.archive_le is null and a.archive_le is null), 1, 'R18 : le lien article est remis');
+end $$;
+commit;

@@ -37,6 +37,8 @@ export const REFUS_FOND = Object.freeze({
   siren_different: [409, 'La nouvelle lecture donne un autre SIREN : rien n\'a été écrit.'],
   siren_perdu: [409, 'La nouvelle lecture ne retrouve plus le SIREN : rien n\'a été écrit.'],
   siren_du_client: [409, 'Le SIREN lu est celui de l\'entreprise qui reçoit les factures : rien n\'a été écrit.'],
+  totaux_absents: [409, 'L\'ancienne lecture n\'a pas de total HT : rien n\'a été écrit (à regarder par une personne).'],
+  deja_commencee: [409, 'Cette facture a déjà été commencée dans cette version (jamais repayée).'],
   totaux_differents: [409, 'Les totaux ou la TVA diffèrent de la lecture actuelle : rien n\'a été écrit.'],
   type_ou_date_differents: [409, 'Le type de document ou la date diffère de la lecture actuelle : rien n\'a été écrit.'],
   iban_different: [409, 'L\'IBAN lu est différent : rien n\'a été écrit.'],
@@ -123,7 +125,7 @@ export function etatsControles({ extraction, type_document, fournisseur }, ident
  */
 export async function relireAFond({
   lireFacture, acces, robot, config, factureId, version, stockage, identite, client, modele, modeleSecours, delais = null, chercherEntreprise = null,
-  declencheur = 'planifie', maintenant = Date.now,
+  declencheur = 'planifie', maintenant = Date.now, avantAppelPayant = null,
 }) {
   if (!Number.isInteger(version) || version < 1 || version > 999) throw new TypeError('relireAFond : version invalide');
   const reference = `${factureId}/fond-${version}`;
@@ -157,6 +159,8 @@ export async function relireAFond({
   if (!fichier?.contenu?.length) throw refusFond('fichier');
 
   // 2. Hors de toute transaction : UN seul passage du moteur (jusqu'à 3 appels). Le coût de chaque appel est noté AVANT le suivant ; payé = noté, quoi qu'il arrive ensuite.
+  // Juste avant le premier appel payant, APRÈS tous les contrôles gratuits : le pilotage y écrit sa marque « commencée » (un refus gratuit ou une coupure de base ne brûle donc aucune facture).
+  if (typeof avantAppelPayant === 'function') await avantAppelPayant();
   let notes = 0;
   const noterCouts = async (appels) => {
     const aNoter = appels.slice(notes);
@@ -187,6 +191,7 @@ export async function relireAFond({
   const doc = candidats[0];
   const nouveau = doc.scan;
   const ancien = avant.scan;
+  if (numeroNormalise(nouveau.numero) !== numeroNormalise(ancien.numero)) throw non('document_introuvable');
   if (!doc.lignes?.length || nouveau.extraction?.erreur) throw non('lecture_incomplete');
 
   // 4. La nouvelle lecture est-elle au moins aussi bonne ? (la base refait ses propres contrôles au cadenas)
@@ -199,8 +204,12 @@ export async function relireAFond({
   if (sirenAvant && !sirenApres) throw non('siren_perdu');
   if (sirenAvant && sirenApres !== sirenAvant) throw non('siren_different');
   if (avant.fiche.fournisseur_siren && sirenApres !== avant.fiche.fournisseur_siren) throw non('siren_different');
+  if (centimes(ancien.montant_ht) === null) throw non('totaux_absents');
   if (!memeMontant(nouveau.montant_ht, ancien.montant_ht) || !memeMontant(nouveau.montant_ttc, ancien.montant_ttc) || centimes(nouveau.montant_tva) !== centimes(ancien.montant_tva)) throw non('totaux_differents');
   if (nouveau.type_document !== ancien.type_document || jour(nouveau.date_facture) !== jour(ancien.date_facture)) throw non('type_ou_date_differents');
+  // La date d'échéance pilote la Trésorerie : jamais changée en silence (la même, ou complétée si elle manquait).
+  const echAvant = ancien.extraction?.echeance ?? null;
+  if (echAvant && (nouveau.extraction?.echeance ?? null) !== echAvant) throw non('type_ou_date_differents');
   const ibanAvant = ancien.iban_normalise ?? null; const ibanApres = ibanDe(nouveau.extraction);
   if (ibanAvant && !ibanApres) throw non('iban_perdu');
   if (ibanAvant && ibanApres !== ibanAvant) throw non('iban_different');

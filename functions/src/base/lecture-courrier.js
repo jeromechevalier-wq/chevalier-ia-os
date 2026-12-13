@@ -678,7 +678,7 @@ export function creerServiceLecture({
 /** Une ligne du journal du serveur : liste blanche de champs, valeurs courtes (jamais de texte de facture ; le seul identifiant est `factureId`, un uuid, pour retrouver la fiche dont les lignes n'ont pas été remplacées). */
 export function ligneDeJournalLecture(entree) {
   const ligne = { severity: entree?.statut === 'erreur' ? 'ERROR' : entree?.statut === 'alerte' ? 'WARNING' : 'INFO', message: typeof entree?.message === 'string' ? entree.message.slice(0, 60) : 'lecturecourrier' };
-  for (const c of ['action', 'statut', 'code', 'motif', 'dureeMs', 'lus', 'lus_en_erreur', 'a_reessayer', 'passes', 'plafonds', 'erreurs', 'restants', 'secours', 'limite', 'lots', 'ecrites', 'arret', 'appels', 'depense_eur', 'refus_total', 'version', 'code_erreur']) {
+  for (const c of ['action', 'statut', 'code', 'motif', 'dureeMs', 'lus', 'lus_en_erreur', 'a_reessayer', 'passes', 'plafonds', 'erreurs', 'restants', 'secours', 'limite', 'lots', 'coupures', 'ecrites', 'arret', 'appels', 'depense_eur', 'refus_total', 'version', 'code_erreur']) {
     const v = entree?.[c];
     if (v === undefined || v === null) continue;
     ligne[c] = typeof v === 'string' ? v.slice(0, 40) : v;

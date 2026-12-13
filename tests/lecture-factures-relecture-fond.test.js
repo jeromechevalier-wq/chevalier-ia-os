@@ -3,8 +3,8 @@
 import { test, describe } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import { relireAFond, refusFond, REFUS_FOND, sirenDeAnalyse, SOURCE_FOND } from '../functions/src/base/relecture-fond.js';
-import { creerPilotageFond, LOT_FOND, PLAFOND_PAR_FACTURE_EUR, nomMarqueFond } from '../functions/src/base/relecture-fond-pilotage.js';
+import { relireAFond, refusFond, REFUS_FOND, RAISONS_STRUCTURELLES, sirenDeAnalyse, SOURCE_FOND } from '../functions/src/base/relecture-fond.js';
+import { creerPilotageFond, LOT_FOND, PLAFOND_PAR_FACTURE_EUR, BUDGET_PASSAGE_FOND_MS, nomMarqueFond, nomArretFond } from '../functions/src/base/relecture-fond-pilotage.js';
 import { ErreurPorte } from '../functions/src/base/porte-requetes.js';
 import { ErreurIaTransitoire } from '../functions/src/base/lecture-factures/moteur.js';
 
@@ -167,7 +167,7 @@ describe('RF-1 : relire UNE facture à fond', () => {
 
 // ------------------------------------------------------------------------------------------------ RF-2
 const ids = (n, depart = 1) => Array.from({ length: n }, (_, i) => `00000000-0000-4000-8000-${String(depart + i).padStart(12, '0')}`);
-function pilotage({ factures = ids(25), deja = 0, relire, marques = new Set(), identite = IDENTITE, maintenant = () => Date.now(), ...extra } = {}) {
+function pilotage({ factures = ids(25), deja = 0, relire, gratuit = false, marques = new Set(), identite = IDENTITE, maintenant = () => Date.now(), ...extra } = {}) {
   const j = { lots: [], enCours: 0, max: 0, journal: [], marques, couts: deja, demandes: 0 };
   const relues = new Set();
   const acces = {
@@ -175,7 +175,7 @@ function pilotage({ factures = ids(25), deja = 0, relire, marques = new Set(), i
       return travail({ async interroger(sql, v = []) {
         if (/to_regprocedure/.test(sql)) return { rows: [{ ok: true }] };
         if (/sum\(coalesce\(cout_eur/.test(sql)) return { rows: [{ total: j.couts }] };
-        if (/factures_identite i/.test(sql)) { j.demandes += 1; const apres = v[2]; return { rows: factures.filter((id) => id > apres && !relues.has(id)).slice(0, Number(v[1])).map((id) => ({ id })) }; }
+        if (/factures_identite i/.test(sql)) { j.demandes += 1; const apres = v[2]; const ids = v[3]; return { rows: factures.filter((id) => id > apres && !relues.has(id) && (!ids || ids.includes(id))).slice(0, Number(v[1])).map((id) => ({ id })) }; }
         throw new Error('requête inattendue');
       } });
     },
@@ -187,10 +187,11 @@ function pilotage({ factures = ids(25), deja = 0, relire, marques = new Set(), i
   const relireFausse = relire ?? (async () => ({ appels: 1, siren: 'inchange' }));
   const p = creerPilotageFond({
     lireConfiguration: async () => CONFIG, acces, robot: ROBOT, stockage, clientPour: async () => ({}), identiteEspace: async () => identite, journal: (e) => j.journal.push(e), maintenant,
-    relire: async (a) => {
+    relire: async (a0) => {
+      const a = { ...a0, gratuit };
       j.enCours += 1; j.max = Math.max(j.max, j.enCours);
       await new Promise((f) => setTimeout(f, 5));
-      try { const r = await relireFausse(a); relues.add(a.factureId); j.couts += (r.appels ?? 0) * 0.01; return r; } finally { j.enCours -= 1; }
+      try { if (a.avantAppelPayant && !a.gratuit) await a.avantAppelPayant(); const r = await relireFausse(a); relues.add(a.factureId); j.couts += (r.appels ?? 0) * 0.01; return r; } finally { j.enCours -= 1; }
     },
     ...extra,
   });
@@ -219,7 +220,7 @@ describe('RF-2 : le pilotage par lots de 10 en parallèle', () => {
     assert.equal(r.ecrites, 9, 'les neuf autres du lot ont fini proprement');
     assert.equal(relues.size, 9);
     assert.equal(n, 10, 'aucune facture d\'un second lot');
-    assert.equal(j.marques.size, 10, 'dix marques : la facture en échec n\'est jamais repayée seule');
+    assert.equal([...j.marques].filter((m) => !m.endsWith('arret.json')).length, 10, 'dix marques : la facture en échec n\'est jamais repayée seule');
     assert.equal(r.code_erreur, 'XX000');
   });
 
@@ -293,6 +294,80 @@ describe('RF-2 : le pilotage par lots de 10 en parallèle', () => {
     assert.equal(r.ecrites, 1);
     assert.equal(r.refus.doublon, 1);
     assert.equal(r.erreurs, 0);
+  });
+
+  test('B1 l\'arrêt tient d\'un passage à l\'autre : après un échec inattendu, le passage suivant ne lance plus rien (marque d\'arrêt)', async () => {
+    const marques = new Set(); const f = ids(154);
+    let appels = 0;
+    const panne = async () => { appels += 1; throw Object.assign(new Error('ia en panne'), { code: 'IA_PANNE' }); };
+    const un = pilotage({ factures: f, marques, relire: panne });
+    const r1 = await un.p.passage();
+    assert.equal(r1.arret, 'echec_inattendu');
+    assert.ok(marques.has(nomArretFond(1)), 'la marque d\'arrêt est écrite');
+    const marquesApres1 = marques.size;
+    for (let i = 0; i < 3; i += 1) {   // trois passages de plus : une autre instance, mêmes marques
+      const suite = pilotage({ factures: f, marques, relire: panne });
+      const r = await suite.p.passage();
+      assert.equal(r.arret, 'arretee');
+      assert.equal(r.lots, 0);
+    }
+    assert.equal(appels, 10, 'un seul lot a été payé en tout');
+    assert.equal(marques.size, marquesApres1, 'aucune marque de plus');
+  });
+
+  test('B1 bis réglage faux « totaux_differents » : arrêt après 3 refus, d\'un passage à l\'autre, pas 154 factures payées', async () => {
+    const marques = new Set(); const f = ids(154);
+    let appels = 0;
+    const faux = async () => { appels += 1; throw refusFond('totaux_differents', 1); };
+    const r1 = await pilotage({ factures: f, marques, relire: faux }).p.passage();
+    assert.equal(r1.arret, 'refus_structurels');
+    const r2 = await pilotage({ factures: f, marques, relire: faux }).p.passage();
+    assert.equal(r2.arret, 'arretee');
+    assert.equal(appels, 10);
+    // le compteur persiste : 2 refus structurels dans un premier passage, 1 dans le suivant = arrêt
+    const m2 = new Set(); const g = ids(30);
+    let n = 0;
+    const deux = async () => { n += 1; if (n <= 2) throw refusFond('siren_different', 1); return { appels: 1 }; };
+    const p1 = await pilotage({ factures: g, marques: m2, relire: deux, ids: g.slice(0, 10) }).p.passage();
+    assert.equal(p1.arret, 'fin');
+    const une = async () => { throw refusFond('siren_different', 1); };
+    const p2 = await pilotage({ factures: g, marques: m2, relire: une, ids: g.slice(10, 20) }).p.passage();
+    assert.equal(p2.arret, 'refus_structurels');
+    assert.equal(p2.refus.siren_different, 10, 'le lot en cours finit, aucun autre ne part');
+  });
+
+  test('B2 RELECTURE_FOND_IDS : seules les fiches listées partent ; une liste invalide est refusée', async () => {
+    const f = ids(25);
+    const trois = pilotage({ factures: f, ids: [f[3], f[10], f[20]] });
+    const r = await trois.p.passage();
+    assert.equal(r.ecrites, 3);
+    assert.deepEqual([...trois.relues].sort(), [f[3], f[10], f[20]].sort());
+    assert.throws(() => creerPilotageFond({ version: 1, ids: ['pas-un-uuid'] }), TypeError);
+    assert.throws(() => creerPilotageFond({ version: 1, ids: [] }), TypeError);
+  });
+
+  test('I1 / I6 la date d\'échéance ne change pas en silence (service) ; une ancienne lecture sans total HT a sa raison à part, non structurelle', async () => {
+    const avecEch = scanAffiche({ extraction: analyse({ echeance: '2026-12-15' }) });
+    await refuse(fausseBase({ scan: avecEch }), lu({ scan: { ...lu().scan, extraction: analyse({ echeance: '2027-06-30', plus: 'neuf' }) } }), 'type_ou_date_differents');
+    await refuse(fausseBase({ scan: avecEch }), lu({ scan: { ...lu().scan, extraction: analyse({ plus: 'neuf' }) } }), 'type_ou_date_differents');
+    const ok = await lancer(fausseBase({ scan: avecEch }), lu({ scan: { ...lu().scan, extraction: analyse({ echeance: '2026-12-15', plus: 'neuf' }) } }));
+    assert.equal(ok.ecrit, true, 'la même échéance passe');
+    const complete = await lancer(fausseBase(), lu({ scan: { ...lu().scan, extraction: analyse({ echeance: '2026-12-15', plus: 'neuf' }) } }));
+    assert.equal(complete.ecrit, true, 'une échéance qui manquait peut être complétée');
+    await refuse(fausseBase({ scan: scanAffiche({ montant_ht: null }) }), lu(), 'totaux_absents');
+    assert.ok(!RAISONS_STRUCTURELLES.includes('totaux_absents'));
+  });
+
+  test('I3 la marque « commencée » n\'est écrite qu\'au moment de payer : un refus gratuit ne marque rien', async () => {
+    const f = ids(3);
+    const { p, j } = pilotage({ factures: f, relire: async () => { throw refusFond('corrigee'); }, gratuit: true });
+    const r = await p.passage();
+    assert.equal(r.refus.corrigee, 3);
+    assert.ok(![...j.marques].some((m) => m.endsWith('arret.json')), 'un refus gratuit n\'arrête rien');
+    assert.equal(j.enCours, 0);
+    const ok = pilotage({ factures: ids(2) });
+    await ok.p.passage();
+    assert.equal(ok.j.marques.size, 2);
   });
 
   test('R19 une version et un lot invalides sont refusés', () => {
