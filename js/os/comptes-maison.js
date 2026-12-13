@@ -9,8 +9,9 @@
 //    modules_masques (29/11/2026, facultatif) : modules allumés mais cachés du menu et des Réglages, pour tous les comptes (js/os/maison-modules.js) ; jamais écrit par le navigateur.
 //    source_devis (30/11/2026, facultatif) : où vivent les données du Devis ('sql' = base de l'espace, tout le reste = Firebase ; règle devisSurSql de js/os/maison-modules.js) ; jamais écrit par le navigateur.
 //    besoins (26/11/2026, facultatif) : 1 à 12 besoins du client (27/11/2026 : champs facultatifs `id` et `depart`), dessinés en village à l'accueil (js/os/maison-village.js) ; ABSENT = accueil d'avant.
-//    identite_destinataire (29/11/2026, PR A41, facultatif) : { nom, siret?, siren?, noms?, adresse_mots? } de l'entreprise qui REÇOIT les factures d'achat de cette maison
+//    identite_destinataire (29/11/2026, PR A41, facultatif) : { nom, siret?, siren?, noms?, alias?, adresse_mots? } de l'entreprise qui REÇOIT les factures d'achat de cette maison
 //    (contrôle « Destinataire » des Achats : js/modules/achatscommun/identite-espace.js la range et la vérifie). Écrit par le SDK d'administration seulement, JAMAIS dans le dépôt.
+//    `alias` (13/12/2026) : noms sous lesquels le client est écrit sur ses factures (3 lettres ou chiffres au moins dont 2 lettres, lettres latines seulement).
 //    ABSENT = destinataire « non vérifié » (comme avant).
 //    achats_mise_en_service (11/12/2026) : champ retiré de la lecture le 12/12/2026 (l'IBAN n'est plus qu'une information) ; s'il existe encore dans une fiche, il est ignoré.
 //    configuration_crm (26/11/2026) : 'neutre' = la maison d'un client (étapes, phases, réglages et membres neutres, comme un espace de la plateforme) ;

@@ -3,7 +3,7 @@
 // (js/modules/achatsfactures/controles.js) sur un PDF, étape par étape, et cherche les FAILLES avant qu'elles n'arrivent chez un client.
 // AUCUNE écriture : ni base, ni stockage, ni fichier (le banc ne fait que LIRE le PDF donné et AFFICHER). La clé de l'IA vient UNIQUEMENT de la variable d'environnement
 // OPENROUTER_API_KEY : jamais lue dans un fichier, jamais affichée. Mode d'emploi : docs/banc-essai-lecture.md.
-//   node outils/banc-lecture-factures.mjs <fichier.pdf|dossier> [--espace-nom "Nom" ...] [--espace-siren 123456782] [--espace-siret 12345678200010]
+//   node outils/banc-lecture-factures.mjs <fichier.pdf|dossier> [--espace-nom "Nom" ...] [--espace-alias "Alias" ...] [--espace-siren 123456782] [--espace-siret 12345678200010]
 //        [--sans-ia] [--json] [--rejoue reponses.json]
 import { readFileSync, readdirSync, statSync } from 'node:fs';
 import { basename, join, resolve } from 'node:path';
@@ -13,6 +13,7 @@ import { lireFacture, memeNom } from '../functions/src/base/lecture-factures/mot
 import { dollarsEnEuros, texteEuros } from '../functions/src/base/lecture-factures/conversion.js';
 import { creerClientIA } from '../functions/src/base/lecture-factures/client-ia.js';
 import { regleDuFournisseur } from '../functions/src/base/lecture-factures/fournisseurs/index.js';
+import { aliasSur } from '../js/modules/achatscommun/identite-destinataire.js';
 import { controlerFacture, synthese, sirenDe, normaliserIban, numeroNormalise, ibanValide, luhnValide } from '../js/modules/achatsfactures/controles.js';
 
 /** Le point d'entrée du moteur, le MÊME que celui du chemin de production (functions/src/base/lecture-courrier.js) : un test le verrouille. */
@@ -30,6 +31,7 @@ export const AIDE = `Banc d'essai de la lecture des factures (aucune écriture n
 
 Options
   --espace-nom "Nom"      nom de l'entreprise qui REÇOIT les factures (le client ; à répéter si plusieurs noms)
+  --espace-alias "Alias"  un nom sous lequel le client est écrit sur ses factures sans être son nom légal (facultatif ; à répéter)
   --espace-siren 123456782   son SIREN (9 chiffres)       --espace-siret 12345678200010   son SIRET (14 chiffres)
   --sans-ia               aucune lecture par l'IA, aucun appel payant : seulement le tri du format, le texte et ce qu'on voit dedans
   --rejoue reponses.json  rejoue des réponses d'IA déjà enregistrées (un tableau JSON) au lieu d'appeler l'IA : aucune clé, aucun coût
@@ -40,7 +42,7 @@ Exemple : OPENROUTER_API_KEY=... node outils/banc-lecture-factures.mjs ~/Bureau/
 
 /** Lit la ligne de commande. Rend { cible, espace, sansIa, json, rejoue, aide, erreur }. */
 export function lireArguments(argv) {
-  const r = { cible: null, noms: [], siren: null, siret: null, sansIa: false, json: false, rejoue: null, aide: false, erreur: null };
+  const r = { cible: null, noms: [], alias: [], siren: null, siret: null, sansIa: false, json: false, rejoue: null, aide: false, erreur: null };
   for (let i = 0; i < argv.length; i++) {
     const a = argv[i];
     const valeur = () => { const v = argv[++i]; if (v === undefined || v.startsWith('--')) { r.erreur = `L'option ${a} attend une valeur.`; return null; } return v; };
@@ -48,6 +50,7 @@ export function lireArguments(argv) {
     else if (a === '--json') r.json = true;
     else if (a === '--aide' || a === '--help' || a === '-h') r.aide = true;
     else if (a === '--espace-nom') { const v = valeur(); if (v) r.noms.push(v); }
+    else if (a === '--espace-alias') { const v = valeur(); if (v) r.alias.push(v); }
     else if (a === '--espace-siren') r.siren = valeur();
     else if (a === '--espace-siret') r.siret = valeur();
     else if (a === '--rejoue') r.rejoue = valeur();
@@ -55,7 +58,7 @@ export function lireArguments(argv) {
     else if (r.cible === null) r.cible = a;
     else r.erreur = `Un seul fichier ou dossier à la fois (reçu aussi : ${a}).`;
   }
-  const espace = r.noms.length || r.siren || r.siret ? { noms: r.noms, siren: r.siren ?? undefined, siret: r.siret ?? undefined } : null;
+  const espace = r.noms.length || r.alias.length || r.siren || r.siret ? { noms: r.noms, alias: r.alias.filter(aliasSur), siren: r.siren ?? undefined, siret: r.siret ?? undefined } : null;
   return { cible: r.cible, espace, sansIa: r.sansIa, json: r.json, rejoue: r.rejoue, aide: r.aide, erreur: r.erreur };
 }
 
@@ -242,7 +245,7 @@ export function detecterFailles({ lecture, obs, texte, controles = [], espace = 
 const masquerIban = (i) => `${i.slice(0, 4)}…${i.slice(-4)}`;
 
 // ------------------------------------------------------------------------------------------------ une facture
-const identiteDe = (espace) => (espace && (espace.siren || espace.siret) ? { nom: espace.noms?.[0] ?? null, noms: espace.noms ?? [], siren: chiffres(espace.siren) || chiffres(espace.siret).slice(0, 9), siret: chiffres(espace.siret) || null, adresseMots: [] } : null);
+const identiteDe = (espace) => (espace && (espace.siren || espace.siret) ? { nom: espace.noms?.[0] ?? null, noms: espace.noms ?? [], alias: (espace.alias ?? []).filter(aliasSur), siren: chiffres(espace.siren) || chiffres(espace.siret).slice(0, 9), siret: chiffres(espace.siret) || null, adresseMots: [] } : null);
 
 /** Les contrôles de controles.js sur la lecture (même assemblage que l'écran, sans autre facture du même fournisseur). */
 function controlesDe(lecture, espace) {
@@ -264,16 +267,18 @@ function controlesDe(lecture, espace) {
  */
 export async function essayerFacture({ nom, octets, espace = null, client, sansIa = false }) {
   const rapport = { fichier: nom, octets: octets.byteLength, format: null, texte_extrait: null, observations_texte: null, ia: { mode: sansIa ? 'sans_ia' : 'ia', appels: [], nombre_appels: 0, cout_eur: null, cout_complet: true }, lecture: null, erreur_appel_ia: null, controles: [], synthese: null, failles: [] };
+  // Un alias est un nom du client pour le moteur (jamais pris pour un fournisseur), comme sur le serveur ; le contrôle « Destinataire » garde les alias à part.
+  const espaceMoteur = espace ? { ...espace, noms: [...(espace.noms ?? []), ...(espace.alias ?? [])] } : null;
   const tri = await analyserFichier({ nom, octets });
   const texte = (tri.rangs ?? []).map((p) => p.join('\n')).join('\n') || tri.texte || '';
   rapport.format = { format: tri.format, raison: tri.raison ?? null, pages: tri.pages ?? null, image_en_premiere_page: tri.images ?? null, texte_extractible: texte.length, regle_fournisseur_reconnue: tri.format === FORMATS.PDF_TEXTE ? (regleDuFournisseur({ texte })?.id ?? null) : null };
   rapport.texte_extrait = texte;
-  rapport.observations_texte = observerTexte(texte, espace);
+  rapport.observations_texte = observerTexte(texte, espaceMoteur);
   const rec = enregistreur(sansIa ? clientSansIa() : client);
   const signaux = [];
   let lecture = null;
   try {
-    lecture = await lireFacture({ fichier: { nom, octets }, client: rec, espace, signaler: (code) => signaux.push(code) });
+    lecture = await lireFacture({ fichier: { nom, octets }, client: rec, espace: espaceMoteur, signaler: (code) => signaux.push(code) });
   } catch (e) {
     rapport.erreur_appel_ia = e?.sansIa || /désactivée/.test(e?.message ?? '') ? 'Lecture par l\'IA non faite (--sans-ia).' : `Appel à l'IA échoué : ${String(e?.message ?? e).slice(0, 200)}${e?.statut ? ` (code ${e.statut})` : ''}`;
   }
@@ -293,7 +298,7 @@ export async function essayerFacture({ nom, octets, espace = null, client, sansI
       try { const c = controlesDe(lecture, espace); rapport.controles = c.controles; rapport.synthese = c.synthese; } catch (e) { rapport.synthese = `Contrôles impossibles : ${e.message}`; }
     }
   }
-  rapport.failles = detecterFailles({ lecture, obs: rapport.observations_texte, texte, controles: rapport.controles, espace, tri, pasDeTexte: tri.format === FORMATS.PDF_SCANNE });
+  rapport.failles = detecterFailles({ lecture, obs: rapport.observations_texte, texte, controles: rapport.controles, espace: espaceMoteur, tri, pasDeTexte: tri.format === FORMATS.PDF_SCANNE });
   if (signaux.length) rapport.failles.push(F('info', 'signaux_du_moteur', `Le moteur a signalé : ${signaux.join(', ')}.`));
   if (rapport.erreur_appel_ia && !sansIa) rapport.failles.unshift(F('grave', 'appel_ia_echoue', rapport.erreur_appel_ia));
   return rapport;

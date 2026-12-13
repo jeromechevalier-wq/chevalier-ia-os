@@ -22,7 +22,7 @@ Depuis le dossier du dépôt. La clé de l'IA vient **uniquement** de la variabl
 OPENROUTER_API_KEY="$(gcloud secrets versions access latest --secret=<NOM_DU_SECRET> --project <PROJET_GOOGLE_DE_L_ESPACE>)" node outils/banc-lecture-factures.mjs ~/Bureau/facture.pdf --espace-nom "<NOM_DU_CLIENT>" --espace-siren <SIREN_DU_CLIENT>
 ```
 
-Sans appel payant : ajouter `--sans-ia` (tri, texte, observations seulement). Rejouer des réponses déjà notées : `--rejoue reponses.json` (un tableau JSON, une réponse par appel, dans l'ordre ; on peut les copier depuis `--json`). `--json` donne tout le rapport en JSON. Options d'identité du client : `--espace-nom` (répétable), `--espace-siren`, `--espace-siret` ; sans elles, le contrôle « Destinataire » ne peut pas juger.
+Sans appel payant : ajouter `--sans-ia` (tri, texte, observations seulement). Rejouer des réponses déjà notées : `--rejoue reponses.json` (un tableau JSON, une réponse par appel, dans l'ordre ; on peut les copier depuis `--json`). `--json` donne tout le rapport en JSON. Options d'identité du client : `--espace-nom` (répétable), `--espace-alias` (répétable : un nom sous lequel le client est écrit sur ses factures, facultatif), `--espace-siren`, `--espace-siret` ; sans elles, le contrôle « Destinataire » ne peut pas juger.
 
 **Attention : de vraies factures partent chez le fournisseur d'IA** quand on lance avec la clé.
 
