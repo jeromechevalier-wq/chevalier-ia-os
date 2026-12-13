@@ -16,7 +16,7 @@ import {
 import { TYPE_XLSX } from '../functions/src/base/tresorerie-excel.js';
 import { principal as creerAlerte, politiqueAttendue, filtreEchec, filtreAbsente, filtreControle, filtreLimite, nomAlerte } from '../scripts/maison/alerte-copie-tresorerie.js';
 import { readFileSync } from 'node:fs';
-import { ouvrirClasseur } from '../functions/src/previsionnel/classeur.js';
+import { ouvrirClasseur } from '../functions/src/excel-commun/classeur.js';
 
 const ESPACE = 'espace-essai';
 const ORIGINE = 'https://site-essai.web.app';

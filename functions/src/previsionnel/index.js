@@ -12,5 +12,5 @@
 export { lireClasseur, ecrireMontants } from './ecriture.js';
 export { insererLignesReserve, LIBELLE_RESERVE } from './insertion.js';
 export { controlerTotaux } from './controle.js';
-export { ErreurPrevisionnel } from './erreurs.js';
+export { ErreurPrevisionnel } from '../excel-commun/erreurs.js';
 export { MESSAGE_MOIS } from './structure.js';

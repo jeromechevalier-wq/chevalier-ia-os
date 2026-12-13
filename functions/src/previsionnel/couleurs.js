@@ -1,5 +1,5 @@
 // Couleurs et styles d'une case : thème avec teinte (ECMA-376, §18.8.19), couleurs indexées, rouge-vert-bleu.
-import { lireXml } from './xml.js';
+import { lireXml } from '../excel-commun/xml.js';
 
 const INDEXEES = ['000000', 'FFFFFF', 'FF0000', '00FF00', '0000FF', 'FFFF00', 'FF00FF', '00FFFF', '000000', 'FFFFFF', 'FF0000', '00FF00', '0000FF', 'FFFF00', 'FF00FF', '00FFFF',
   '800000', '008000', '000080', '808000', '800080', '008080', 'C0C0C0', '808080', '9999FF', '993366', 'FFFFCC', 'CCFFFF', '660066', 'FF8080', '0066CC', 'CCCCFF',

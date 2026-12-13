@@ -3,7 +3,7 @@ import { test, describe } from 'node:test';
 import assert from 'node:assert/strict';
 import { fabriquerClasseur, extraire, retoucher, zipper } from './_previsionnel-classeur.js';
 import { lireClasseur, ecrireMontants, insererLignesReserve } from '../functions/src/previsionnel/index.js';
-import { lireZip, ecrireZip, nomSur, LIMITES_ZIP } from '../functions/src/previsionnel/zip-classeur.js';
+import { lireZip, ecrireZip, nomSur, LIMITES_ZIP } from '../functions/src/excel-commun/zip-classeur.js';
 
 const base = fabriquerClasseur();
 const refus = (octets, code, phrase) => {

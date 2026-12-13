@@ -1,14 +1,14 @@
 // Module Trésorerie, PR 7 : LE fabricant du fichier Excel (functions/src/base/tresorerie-excel.js). Aucune base, aucun réseau, aucune horloge. Le fichier produit est ROUVERT avec le lecteur de classeur
-// du Prévisionnel (functions/src/previsionnel/classeur.js + feuille.js) : on lit les valeurs, pas le texte du fabricant. Données INVENTÉES (« Société A », 100 / 1 000 €), « aujourd'hui » = 15/12/2026.
+// du Prévisionnel (functions/src/excel-commun/classeur.js + feuille.js) : on lit les valeurs, pas le texte du fabricant. Données INVENTÉES (« Société A », 100 / 1 000 €), « aujourd'hui » = 15/12/2026.
 // Préfixe T-PR7.X : le fichier (la porte est T-PR7.P, l'écran T-PR7.n).
 import assert from 'node:assert/strict';
 import { test, describe } from 'node:test';
 import { readFileSync } from 'node:fs';
-import { ouvrirClasseur } from '../functions/src/previsionnel/classeur.js';
-import { lireZip } from '../functions/src/previsionnel/zip-classeur.js';
-import { decoderEntites } from '../functions/src/previsionnel/xml.js';
-import { colVersNum } from '../functions/src/previsionnel/formules.js';
-import { cellule } from '../functions/src/previsionnel/feuille.js';
+import { ouvrirClasseur } from '../functions/src/excel-commun/classeur.js';
+import { lireZip } from '../functions/src/excel-commun/zip-classeur.js';
+import { decoderEntites } from '../functions/src/excel-commun/xml.js';
+import { colVersNum } from '../functions/src/excel-commun/formules.js';
+import { cellule } from '../functions/src/excel-commun/feuille.js';
 import { construireTableau, construireTousLesMois } from '../functions/src/base/tresorerie-onglets.js';
 import { construirePrevision } from '../functions/src/base/tresorerie-prevision.js';
 import { enCentimes } from '../functions/src/base/tresorerie-base.js';
@@ -423,7 +423,7 @@ describe('T-PR7.X9 le fabricant est pur et réutilisable', () => {
   test('T-PR7.X9 aucun import de base, de réseau ou d\'horloge ; même entrée = mêmes octets', () => {
     const source = readFileSync(new URL('../functions/src/base/tresorerie-excel.js', import.meta.url), 'utf8');
     const imports = [...source.matchAll(/^import .* from '([^']+)'/gm)].map((m) => m[1]);
-    assert.deepEqual(imports.sort(), ['../previsionnel/xml.js', '../previsionnel/zip-classeur.js', './tresorerie-onglets.js']);
+    assert.deepEqual(imports.sort(), ['../excel-commun/xml.js', '../excel-commun/zip-classeur.js', './tresorerie-onglets.js']);
     assert.ok(!/Date\.now|new Date\(\)|process\.env|fetch\(|\.interroger\(/.test(source), 'ni horloge, ni réseau, ni base');
     const a = fichier();
     const b = fichier();

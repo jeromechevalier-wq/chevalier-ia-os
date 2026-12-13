@@ -10,8 +10,8 @@ import {
 } from '../functions/src/base/tresorerie-base.js';
 import { SQL_PREVISION, SQL_PREVISION_SEMAINES, SQL_PREVISION_LIGNES } from '../functions/src/base/tresorerie-prevision.js';
 import { TYPE_XLSX } from '../functions/src/base/tresorerie-excel.js';
-import { ouvrirClasseur } from '../functions/src/previsionnel/classeur.js';
-import { lireZip } from '../functions/src/previsionnel/zip-classeur.js';
+import { ouvrirClasseur } from '../functions/src/excel-commun/classeur.js';
+import { lireZip } from '../functions/src/excel-commun/zip-classeur.js';
 import { readFileSync, readdirSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 

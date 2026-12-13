@@ -6,9 +6,9 @@
 //   lireBalance(octets, { nom?, moisDebutExercice? }) → { nom, periode: { debut, fin } | null, comptes: [{ compte, classe, debit, credit, solde }], avertissements }
 //   calculerMois(courante, precedente, { mois?, moisDebutExercice? }) → { mois, montants: [{ compte, montant, soldeCourant, soldePrecedent }], motif?, negatifs, documents, avertissements }
 //   ranger(calcul, lignes, correspondances) → { lignes, absentes, sansLigne, questions }
-import { ouvrirClasseur } from './classeur.js';
+import { ouvrirClasseur } from '../excel-commun/classeur.js';
 import { Calcul } from './calcul.js';
-import { ErreurPrevisionnel } from './erreurs.js';
+import { ErreurPrevisionnel } from '../excel-commun/erreurs.js';
 
 export const MOTIF_PRECEDENTE_ABSENTE = 'Il faut aussi la balance du mois précédent : la balance additionne depuis janvier.';
 export const MESSAGE_LECTURE_IMPOSSIBLE = 'Lecture impossible : je ne trouve pas les colonnes du compte, du débit et du crédit dans cette balance.';
