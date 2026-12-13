@@ -1,5 +1,5 @@
 -- 090 : « Demander des suggestions à l'IA » par le serveur (plus de n8n) + le tri préalable des lignes qui ne sont pas des articles (PR A, brief SIA du 13/12/2026, §13 et §14).
--- PAS ENCORE INSTALLÉE. Installation : avec l'accord du propriétaire, une sauvegarde avant, une répétition à blanc sur la base d'essai, une seule transaction (jamais par le codeur).
+-- INSTALLÉE en production (base du premier client) le 13/12/2026 (juste après 089 ; sauvegarde faite avant, une seule transaction, accord du propriétaire). Une migration installée ne change plus : seuls les commentaires ont été mis à jour.
 -- Numéro 090 : 089 est pris par la « relecture à fond ». Aucune ligne existante n'est lue ni réécrite ; aucune fonction « security definer » ; aucune fonction existante n'est modifiée ni supprimée.
 --
 -- Ce que fait ce fichier :

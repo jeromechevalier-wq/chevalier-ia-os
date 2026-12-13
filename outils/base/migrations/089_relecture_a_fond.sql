@@ -1,5 +1,5 @@
 -- 089 : la RELECTURE À FOND d'une facture « À valider » (14/12/2026).
--- PAS ENCORE INSTALLÉE. Installation : avec l'accord du propriétaire, une sauvegarde avant, une répétition à blanc sur la base d'essai, une seule transaction (jamais par le codeur).
+-- INSTALLÉE en production (base du premier client) le 13/12/2026 (à 19:28 UTC ; sauvegarde faite avant, une seule transaction, accord du propriétaire). Une migration installée ne change plus : seuls les commentaires ont été mis à jour.
 --
 -- Ce que fait ce fichier (aucune table ni colonne nouvelle, aucune ligne existante modifiée, AUCUNE fonction « security definer ») :
 --   1. le cadenas de factures_scans (corps de 074) reçoit UNE branche de plus : `robot_lecture` peut ajouter un scan « relecture:fond » (la référence est « <facture>/fond-<n> » : une facture n'est relue
