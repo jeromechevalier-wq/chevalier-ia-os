@@ -27,6 +27,16 @@ export const MOTIFS = Object.freeze({
 });
 /** PR 9 : les quatre rôles d'une rubrique (liste fermée de la base) et la question posée une fois, au premier fichier. */
 export const ROLES_RUBRIQUES = Object.freeze(['salaires_bruts', 'charges_salaires', 'administratif', 'autre']);
+/** Le rôle d'une rubrique d'après son TITRE (le titre vient du tableau du client). Rend le rôle, « autre » si le titre ne parle ni de salaires ni de frais, ou undefined si on ne peut pas trancher (la question est alors posée). */
+export function roleDuTitre(titre) {
+  const t = normaliser(titre);
+  const salarial = /salaire|paie|personnel|charges? (sociale|patronale)|cotisation|frais generaux|administratif/.test(t);
+  if (!salarial) return 'autre';
+  if (/charges? (sociale|patronale|des salaires|salariale)|cotisation/.test(t)) return 'charges_salaires';
+  if (/administratif|frais generaux/.test(t)) return 'administratif';
+  if (/\bbruts?\b/.test(t) && /salaire|paie|personnel/.test(t)) return 'salaires_bruts';
+  return undefined;
+}
 export const TEXTE_ROLES = 'Quelles rubriques contiennent les salaires bruts, les charges des salaires et l\'administratif ? Réponds une fois : c\'est gardé.';
 
 // ------------------------------------------------------------------ outils
@@ -159,7 +169,8 @@ export async function synchroniser(cx, annee, classeur, rap, connuBrut, base, qu
   for (const t of ambigus) rolesAvant.delete(t);
   let sansRole = 0;
   for (const r of rap.rubriques.nouvelles) {
-    const herite = rolesAvant.get(normaliser(r.titre));
+    // Le titre de la rubrique est dans le tableau du client : on en déduit le rôle (13/12/2026, Jérôme : « les informations sont dans le tableau Excel »). On ne demande que si le titre parle de salaires ou de frais SANS qu'on puisse trancher.
+    const herite = rolesAvant.get(normaliser(r.titre)) ?? roleDuTitre(r.titre);
     if (herite === undefined) sansRole += 1;
     await ajouterRubrique(r.ligne, nouvelleCle('r', `${annee}|${r.titre}`, cles), r.titre, herite ?? 'autre');
   }

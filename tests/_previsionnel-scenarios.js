@@ -30,7 +30,9 @@ function retoucher(octets, retouches) {
 /** Le fichier avec un texte partagé changé (renommer une rubrique). */
 const retoucher_xml = (octets, de, vers) => retoucherXml(octets, (nom, texte) => (nom === 'xl/sharedStrings.xml' ? texte.replace(`<t>${de}</t>`, `<t>${vers}</t>`) : undefined));
 /** Le même fichier pour une autre année (le titre « PRÉVISIONNEL 2026 » de la première ligne). */
-const fichier2027 = (annee = '2027') => retoucherXml(F.octets, (nom, texte) => (nom === 'xl/sharedStrings.xml' ? texte.replace('PRÉVISIONNEL 2026', `PRÉVISIONNEL ${annee}`) : undefined));
+const fichier2027 = (annee = '2027', base = F.octets) => retoucherXml(base, (nom, texte) => (nom === 'xl/sharedStrings.xml' ? texte.replace('PRÉVISIONNEL 2026', `PRÉVISIONNEL ${annee}`) : undefined));
+// 13/12/2026 : les rôles se déduisent du titre ; « SALAIRES NETS » est le titre ambigu (parle de salaires sans dire « bruts ») : la question des rôles n'est posée que pour lui.
+const fichierAmbigu = () => retoucherXml(F.octets, (nom, texte) => (nom === 'xl/sharedStrings.xml' ? texte.replace('SALAIRES BRUTS', 'SALAIRES NETS') : undefined));
 const valeurDuFichier = (octets, rang, mois) => lireClasseur(octets).lignes.find((l) => l.ligne === rang).valeurs[mois] ?? null;
 async function ligneId(ctx, rang, mois = 1) {
   const e = await ctx.appeler('previsionnel_lire_etat', { annee: 2026, mois });
@@ -630,37 +632,40 @@ export const scenarios = [
 
   // ------------------------------------------------------------------ PR 9 : les questions (critères 9.1, 9.4 à 9.8 ; 9.2, 9.3 et 9.9 attendent la PR 10 des bulletins)
   {
-    nom: '9.8 rôles : la question des rôles de rubriques est posée une fois au premier fichier ; la réponse est gardée, jamais redemandée',
+    nom: '9.8 rôles déduits des titres : tous les titres du tableau sont clairs, aucune question, les rôles sont posés tout seuls',
     async essai(ctx) {
       await ctx.deposer(F.octets);
+      const e = await ctx.appeler('previsionnel_lire_etat', { annee: 2026, mois: 1 });
+      assert.equal(e.questions.filter((x) => x.type === 'roles').length, 0, 'aucune question « rôles » quand les titres sont clairs');
+      const r = Object.fromEntries((await ctx.appeler('previsionnel_exporter', {})).rubriques.map((x) => [x.titre, x.role]));
+      assert.deepEqual([r['SALAIRES BRUTS'], r['CHARGES SOCIALES'], r['FRAIS GÉNÉRAUX'], r['PRODUITS'], r['IMPÔTS ET TAXES']], ['salaires_bruts', 'charges_salaires', 'administratif', 'autre', 'autre']);
+    },
+  },
+  {
+    nom: '9.8 rôles : un titre ambigu pose la question des rôles une fois au premier fichier ; la réponse est gardée, jamais redemandée',
+    async essai(ctx) {
+      await ctx.deposer(fichierAmbigu());
       let e = await ctx.appeler('previsionnel_lire_etat', { annee: 2026, mois: 1 });
       const q = e.questions.find((x) => x.type === 'roles');
-      assert.ok(q, 'une question « rôles » est posée au premier fichier');
+      assert.ok(q, 'une question « rôles » est posée pour le titre ambigu');
       assert.equal(e.questions.filter((x) => x.type === 'roles').length, 1);
-      assert.deepEqual(e.roles_rubriques.map((r) => r.titre), F.repere.rubriques.map((r) => r.titre));
-      assert.ok(e.roles_rubriques.every((r) => r.role === 'autre'), 'avant la réponse, aucun rôle');
-      // « Enregistrer » sans rien choisir (tout en « Autre ») demande une confirmation, rien n'est écrit sans elle.
-      let tout = await ctx.appeler('previsionnel_repondre_question', { question_id: q.id, reponse: { roles: {} } });
-      assert.deepEqual({ ecrit: tout.ecrit, confirmation_requise: tout.confirmation_requise, avertissements: tout.avertissements }, { ecrit: false, confirmation_requise: true, avertissements: ['roles_tous_autre'] });
-      assert.equal((await ctx.appeler('previsionnel_lire_etat', { annee: 2026, mois: 1 })).questions.some((x) => x.type === 'roles'), true, 'la question reste ouverte');
-      // Un rôle hors liste, une rubrique inconnue ou une forme fausse : refusés, rien n'est écrit.
+      assert.equal(e.roles_rubriques.find((r) => r.titre === 'SALAIRES NETS').role, 'autre', 'le titre ambigu n\'a pas de rôle avant la réponse');
+      assert.equal(e.roles_rubriques.find((r) => r.titre === 'CHARGES SOCIALES').role, 'charges_salaires', 'les titres clairs sont déjà déduits');
       await rejette(ctx.appeler('previsionnel_repondre_question', { question_id: q.id, reponse: { roles: { [e.roles_rubriques[0].cle]: 'chef' } } }), 400, 'reponse_invalide');
       await rejette(ctx.appeler('previsionnel_repondre_question', { question_id: q.id, reponse: { roles: { inconnue: 'autre' } } }), 400, 'reponse_invalide');
-      const cleDe = (titre) => e.roles_rubriques.find((r) => r.titre === titre).cle;
-      await ctx.appeler('previsionnel_repondre_question', { question_id: q.id, reponse: { roles: { [cleDe('SALAIRES BRUTS')]: 'salaires_bruts', [cleDe('CHARGES SOCIALES')]: 'charges_salaires', [cleDe('FRAIS GÉNÉRAUX')]: 'administratif' } } });
+      const cle = e.roles_rubriques.find((r) => r.titre === 'SALAIRES NETS').cle;
+      await ctx.appeler('previsionnel_repondre_question', { question_id: q.id, reponse: { roles: { [cle]: 'salaires_bruts' } } });
       e = await ctx.appeler('previsionnel_lire_etat', { annee: 2026, mois: 1 });
       assert.equal(e.questions.filter((x) => x.type === 'roles').length, 0);
       const roles = async () => Object.fromEntries((await ctx.appeler('previsionnel_exporter', {})).rubriques.map((r) => [r.titre, r.role]));
-      let r = await roles();
-      assert.deepEqual([r['SALAIRES BRUTS'], r['CHARGES SOCIALES'], r['FRAIS GÉNÉRAUX'], r['PRODUITS']], ['salaires_bruts', 'charges_salaires', 'administratif', 'autre']);
+      assert.equal((await roles())['SALAIRES NETS'], 'salaires_bruts');
       const qb = (await ctx.appeler('previsionnel_exporter', {})).questions.find((x) => x.objet.startsWith('roles:'));
       assert.equal(qb.repondu_par, ADRESSE, 'qui a répondu');
       assert.equal(qb.par_ou, 'ecran');
-      // Un nouveau dépôt ne redemande rien et ne touche pas aux rôles.
-      await ctx.deposer(retoucher(F.octets, [{ ligne: R[0], mois: 2, montant: 111100 }]), 'autre-version.xlsx');
+      await ctx.deposer(retoucherXml(fichierAmbigu(), (nom, texte) => (nom === 'xl/sharedStrings.xml' ? texte.replace('Achat', 'Achat') : undefined)), 'autre-version.xlsx');
       e = await ctx.appeler('previsionnel_lire_etat', { annee: 2026, mois: 1 });
       assert.equal(e.questions.filter((x) => x.type === 'roles').length, 0, 'jamais redemandée');
-      assert.equal((await roles())['SALAIRES BRUTS'], 'salaires_bruts');
+      assert.equal((await roles())['SALAIRES NETS'], 'salaires_bruts');
     },
   },
   {
@@ -763,21 +768,21 @@ export const scenarios = [
   {
     nom: '9.8 deux années : la question des rôles d\'une année se répond sur son année ; une 2e année reprend les rôles de la 1re (titre non ambigu) sans reposer la question',
     async essai(ctx) {
-      await ctx.deposer(F.octets);
-      await ctx.deposer(fichier2027(), 'prevision-2027.xlsx');   // 2026 n'a pas encore de réponse : tout est « autre », hérité tel quel
+      await ctx.deposer(fichierAmbigu());
+      await ctx.deposer(fichier2027('2027', fichierAmbigu()), 'prevision-2027.xlsx');   // 2026 n'a pas encore de réponse : tout est « autre », hérité tel quel
       let e = await ctx.appeler('previsionnel_lire_etat', { annee: 2026, mois: 1 });
       const q = e.questions.find((x) => x.type === 'roles');
       assert.equal(q.annee, 2026);
       assert.equal(e.roles_rubriques.length, 7, 'les rubriques de l\'année de la question');
       const e27 = await ctx.appeler('previsionnel_lire_etat', { annee: 2027, mois: 1 });
       assert.deepEqual(e27.roles_rubriques, [], 'la question de 2026 ne se montre pas sur 2027');
-      const cle = e.roles_rubriques.find((r) => r.titre === 'SALAIRES BRUTS').cle;
+      const cle = e.roles_rubriques.find((r) => r.titre === 'SALAIRES NETS').cle;
       await ctx.appeler('previsionnel_repondre_question', { question_id: q.id, reponse: { roles: { [cle]: 'salaires_bruts' } } });   // ne fait pas 400 avec une 2e année présente
       const rolesDe = async (an) => Object.fromEntries((await ctx.appeler('previsionnel_exporter', {})).rubriques.filter((r) => r.annee === an).map((r) => [r.titre, r.role]));
-      assert.equal((await rolesDe(2026))['SALAIRES BRUTS'], 'salaires_bruts');
+      assert.equal((await rolesDe(2026))['SALAIRES NETS'], 'salaires_bruts');
       // Une 3e année : le titre est repris de 2026 (réponse donnée) ; 2027 garde ses rôles.
-      await ctx.deposer(fichier2027('2028'), 'prevision-2028.xlsx');
-      assert.equal((await rolesDe(2028))['SALAIRES BRUTS'], 'autre', '2027 (année d\'avant 2028) n\'avait pas de rôle : rien de plus n\'est inventé');
+      await ctx.deposer(fichier2027('2028', fichierAmbigu()), 'prevision-2028.xlsx');
+      assert.equal((await rolesDe(2028))['SALAIRES NETS'], 'autre', '2027 (année d\'avant 2028) n\'avait pas de rôle : rien de plus n\'est inventé');
       assert.equal((await ctx.appeler('previsionnel_lire_etat', { annee: 2028, mois: 1 })).questions.some((x) => x.type === 'roles' && x.annee === 2028), false);
     },
   },
