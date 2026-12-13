@@ -1,5 +1,38 @@
 # À faire au début de la prochaine session
 
+## Rapport du matin du 12 au 13/12/2026 : Prévisionnel, trésorerie, noyau Excel
+
+| Sujet | PR | État |
+|---|---|---|
+| Prévisionnel PR 10 (bulletins de paie) | 1107 | fusionnée |
+| Trésorerie PR 9 (e-mail du lundi) | 1108 | fusionnée (relue Fable, bloquants B1 et B2 corrigés) |
+| SIRET lu comme un simple numéro, plus d'annuaire | 1109 | fusionnée |
+| Prévisionnel PR 11 (balance PDF, migration 086) | 1110 | fusionnée |
+| Achats : alerte IBAN simplifiée (« IBAN invalide » gardé en simple information) | 1111 | fusionnée ; le contrôle bloquant 041 est à retirer PLUS TARD (option A) |
+| Modèle d'IA des bulletins laissé vide : aucun salaire ne part à l'IA | 1112 | fusionnée |
+| Trésorerie PR 10 (reprise du classeur, migration 087 NON installée) | 1113 | fusionnée (2 bloquants Fable corrigés) |
+| Noyau Excel commun (déplacement pur, test d'isolement) | 1114 | fusionnée |
+| 1072, 806, 804 | | non touchées |
+
+**Mise en ligne (accord de Jérôme)** : migrations 081 et 086 installées chez l'espace pilote du Prévisionnel (sauvegarde faite avant) ; la Trésorerie (082 à 085) était déjà installée chez l'autre maison ; serveur republié des deux maisons depuis `main`, PR 1109 à 1112 incluses ; 1113 et 1114 pas encore publiées (sans effet visible). Une clé d'IA dédiée au Prévisionnel a été créée pour l'espace pilote (plafond bas, en dollars) : seule la balance PDF peut l'utiliser, en repli. Spec « Factures : arrivée directe + Rejeter » en brouillon dans le second cerveau (18 questions, 5 dessins à faire).
+
+**Décisions prises seul (à valider)** : reprise du classeur : pas de mise à jour des lignes déjà reprises (on ne reprend qu'au jour J) ; pas de réintégration automatique après une annulation ; une société vue dans les deux sens : la première ligne la crée, la seconde est en conflit.
+
+**Ce que Jérôme fait** :
+1. Valider `MODELE_BALANCE` : le repli IA de la balance envoie des numéros de comptes et des montants, dont les totaux des comptes de salaires (641 et 645) ; puis essayer sur une vraie balance PDF.
+2. Renseigner les adresses du dirigeant et de la paie avant la mise en service du Prévisionnel.
+3. Répondre aux 10 questions du brief de la reprise du classeur (structure réelle du classeur de l'espace concerné).
+4. Geste Mac : `sudo chown -R 501:20 ~/.npm` (droits du cache npm).
+
+**À faire ensuite** :
+- Migration 086 non installée chez l'autre maison (facultative) ; migration 087 à installer d'abord sur une base d'essai.
+- Republier les deux maisons après les PR 1113 et 1114 si besoin.
+- Petite PR de suite sur le noyau Excel : verrou du test d'isolement (accent grave et import nu indenté ; `scripts/` et `outils/` non couverts), renommer `ErreurPrevisionnel` en `ErreurExcel`, `poserMontant`.
+- Ranger les doublons entre bulletins et balance (gardes, coûts).
+- L'e2e « à relancer dans 7 jours » d'Achats fournisseurs est fragile juste après minuit UTC.
+
+**Non vérifié** : aucune vraie balance PDF ni vrai classeur ; la migration 087 n'a jamais été installée.
+
 ## Rapport du matin du 11 au 12/12/2026 : négociations, Prévisionnel, trésorerie
 
 Publié chez l'espace pilote depuis `main` fff88f03 (serveur + site, version affichée toujours 2.62.0, aucune migration : 080 à 083 NON installées). Les migrations 078 et 079 (négociations) sont installées depuis le soir du 11/12.
