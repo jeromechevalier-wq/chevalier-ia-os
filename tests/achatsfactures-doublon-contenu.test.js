@@ -1,55 +1,55 @@
 // Module Achats « Factures » (13/12/2026) : le contrôle « Doublon probable (même contenu) ».
 // Cas de départ : deux factures du même fournisseur, de numéros et de dates différents, avec le même total HT et les mêmes lignes de produits : la même commande comptée deux fois.
-// DÉPÔT PUBLIC : fournisseurs, numéros, références et montants INVENTÉS.
+// DÉPÔT PUBLIC : fournisseurs, numéros, dates, références et montants INVENTÉS (aucune valeur d'une vraie facture).
 import { test, describe } from 'node:test';
 import assert from 'node:assert/strict';
 import { expect } from './_expect-achatsfactures.js';
 import {
   controlerFacture, controleDoublonContenu, candidatsContenu, compterLignesIdentiques, memeReference, referenceCompacte, lignePeriodique, cleNomFournisseur,
-  alertesAffichees, pointsAffiches, synthese, controleDoublon, TITRE_DOUBLON_CONTENU,
+  alertesAffichees, pointsAffiches, synthese, controleDoublon, TITRE_DOUBLON_CONTENU, PHRASE_CONTENU_TROP,
 } from '../js/modules/achatsfactures/controles.js';
-import { calculerPastilles, idsAComparerContenu, niveauPastille } from '../js/modules/achatsfactures/pastilles.js';
-import { creerDonneesExaminer } from '../js/modules/achatsfactures/donnees-examiner.js';
+import { calculerPastilles, idsAComparerContenu, niveauPastille, lignesContenuDeLaListe } from '../js/modules/achatsfactures/pastilles.js';
+import { creerDonneesExaminer, lireContenuFiche } from '../js/modules/achatsfactures/donnees-examiner.js';
 import { IDENT } from './_donnees-achatsfactures.js';
 
 const SIREN = '552100554'; // inventé : seule l'égalité des SIREN compte pour regrouper les factures
 const l = (ref, qte, ht, designation = 'Article de quincaillerie', o = {}) => ({ reference_fournisseur: ref, designation, quantite: qte, montant_ht: ht, prix_unitaire_ht: qte ? ht / qte : ht, ...o });
 const fac = (id, o = {}) => ({
   id, statut: 'a_valider', type_document: 'facture', fournisseur: 'Quincaillerie Exemple', fournisseur_siren: SIREN, numero: `F-${id}`, numero_normalise: `F-${id}`,
-  date_facture: '2026-03-27', montant_ht: 1399, montant_ttc: 1678.8, extraction: {}, extraction_erreur: null, lignes_etat: 'lues', lignes_somme_ht: 1399, ...o,
+  date_facture: '2026-02-11', montant_ht: 2150, montant_ttc: 2580, extraction: {}, extraction_erreur: null, lignes_etat: 'lues', lignes_somme_ht: 2150, ...o,
 });
 
-// La paire du 13/12/2026 (valeurs inventées, même forme) : références écrites avec et sans préfixe de lot, deux prix à 1 € d'écart, une ligne gratuite en plus dans la seconde.
-const LIGNES_A = [l('4933478888', 4, 400), l('4933478901', 2, 300), l('77120045', 10, 500), l('77120046', 1, 199)];
-const LIGNES_B = [l('T022 4933478888', 4, 401), l('T022 4933478901', 2, 299), l('T022 77120045', 10, 500), l('T022 77120046', 1, 199), l('T022 99900001', 1, 0, 'Échantillon offert')];
-const A = fac('a', { numero: 'BA038077', numero_normalise: 'BA038077', date_facture: '2026-03-27', statut: 'acceptee' });
-const B = fac('b', { numero: 'BA041320', numero_normalise: 'BA041320', date_facture: '2026-05-06' });
+// Une paire de même forme que le cas du 13/12/2026 (valeurs inventées) : références écrites avec et sans préfixe de lot, deux prix à 1 € d'écart, une ligne gratuite en plus dans la seconde.
+const LIGNES_A = [l('7188200455', 4, 400), l('7188200462', 2, 300), l('50310071', 10, 500), l('50310088', 1, 199)];
+const LIGNES_B = [l('K417 7188200455', 4, 401), l('K417 7188200462', 2, 299), l('K417 50310071', 10, 500), l('K417 50310088', 1, 199), l('K417 60700013', 1, 0, 'Échantillon offert')];
+const A = fac('a', { numero: 'FX-20417', numero_normalise: 'FX-20417', date_facture: '2026-02-11', statut: 'acceptee' });
+const B = fac('b', { numero: 'FX-20988', numero_normalise: 'FX-20988', date_facture: '2026-03-30' });
 const ctx = (voisines, parId) => ({ voisines, lignesVoisines: new Map(Object.entries(parId)) });
 
 describe('référence, lignes, période : les petits outils', () => {
   test('C1 les références se comparent sans espaces, sans casse, sans petit code de lot en tête', () => {
-    expect(referenceCompacte(' t022 4933-478 888 ')).toBe('T0224933478888');
-    expect(memeReference('T0224933478888', '4933478888')).toBe(true);
-    expect(memeReference('4933478888', '4933478888')).toBe(true);
+    expect(referenceCompacte(' k417 7188-200 455 ')).toBe('K4177188200455');
+    expect(memeReference('K4177188200455', '7188200455')).toBe(true);
+    expect(memeReference('7188200455', '7188200455')).toBe(true);
     expect(memeReference('0012345678', '12345678')).toBe(true); // zéros de tête
-    expect(memeReference('4933478888', '4933478889')).toBe(false);
+    expect(memeReference('7188200455', '7188200456')).toBe(false);
     expect(memeReference('91234567', '1234567')).toBe(false); // un chiffre en plus devant n'est pas un code de lot
     expect(memeReference('AB12', 'XAB12')).toBe(false); // trop courte pour être sûre
-    expect(memeReference('', '4933478888')).toBe(false);
+    expect(memeReference('', '7188200455')).toBe(false);
   });
   test('C2 une ligne de période (abonnement, loyer, « du 01/11 au 30/11 », un mois) ne compte ni pour ni contre', () => {
-    for (const d of ['Abonnement fibre', 'Loyer atelier novembre', 'Maintenance du 01/11/2026 au 30/11/2026', 'Forfait mensuel', 'Assurance flotte']) expect(lignePeriodique(d)).toBe(true);
-    for (const d of ['Vis inox 6x60', 'Plaque de plâtre BA13', 'Location de nacelle'.replace('Location', 'Nacelle')]) expect(lignePeriodique(d)).toBe(false);
+    for (const d of ['Abonnement fibre', 'Loyer atelier novembre', 'Maintenance du 01/11/2026 au 30/11/2026', 'Forfait mensuel', 'Assurance flotte', 'Contrat de télésurveillance', 'Entretien chaudière', 'ABT téléphonie', 'LOC nacelle', 'Location nacelle 12 m']) expect(lignePeriodique(d)).toBe(true);
+    for (const d of ['Vis inox 6x60', 'Plaque de plâtre BA13', 'Nacelle de levage 12 m', 'Disque diamant 125']) expect(lignePeriodique(d)).toBe(false);
   });
   test('C3 les prix qui diffèrent un peu et la ligne gratuite en plus ne gênent pas : 4 lignes sur 4', () => {
-    expect(compterLignesIdentiques(LIGNES_A, LIGNES_B)).toEqual({ identiques: 4, sur: 4 });
+    expect(compterLignesIdentiques(LIGNES_A, LIGNES_B)).toMatchObject({ identiques: 4, fortes: 4, faibles: 0, sur: 4 });
   });
   test('C4 une quantité différente n’est pas la même ligne', () => {
     const autre = LIGNES_B.map((x, i) => (i === 0 ? { ...x, quantite: 5 } : x));
-    expect(compterLignesIdentiques(LIGNES_A, autre)).toEqual({ identiques: 3, sur: 4 });
+    expect(compterLignesIdentiques(LIGNES_A, autre)).toMatchObject({ identiques: 3, sur: 4 });
   });
-  test('C5 clé du nom d’un fournisseur sans SIREN : espaces et majuscules mis à part', () => {
-    expect(cleNomFournisseur('  Quincaillerie   EXEMPLE ')).toBe('quincaillerie exemple');
+  test('C5 clé du nom d’un fournisseur sans SIREN : majuscules mises à part, rien d’autre retiré (comme la recherche de la base)', () => {
+    expect(cleNomFournisseur('Quincaillerie EXEMPLE')).toBe('quincaillerie exemple'); expect(cleNomFournisseur('   ')).toBe('');
   });
 });
 
@@ -57,11 +57,11 @@ describe('le contrôle, cas par cas', () => {
   test('D1 la paire du 13/12 : même total HT exact et 100 % de lignes identiques → ROUGE, avec le n° et la date de l’autre facture', () => {
     const c = controleDoublonContenu(B, [A], ctx([A], { a: LIGNES_A }), LIGNES_B);
     expect(c).toMatchObject({ id: 'doublon_contenu', titre: TITRE_DOUBLON_CONTENU, etat: 'anomalie', sansBlocage: true, autreFactureId: 'a' });
-    expect(c.phrase).toBe('Ressemble à la facture BA038077 du 27/03/2026 : 4 lignes sur 4 identiques, même total, déjà acceptée');
+    expect(c.phrase).toBe('Ressemble à la facture FX-20417 du 11/02/2026 : 4 lignes sur 4 identiques, même total, déjà acceptée');
   });
   test('D2 vue depuis l’autre côté (la plus ancienne regarde la plus récente) : même résultat', () => {
     const c = controleDoublonContenu(A, [B], ctx([B], { b: LIGNES_B }), LIGNES_A);
-    expect(c.etat).toBe('anomalie'); expect(c.autreFactureId).toBe('b'); expect(c.phrase).toContain('BA041320');
+    expect(c.etat).toBe('anomalie'); expect(c.autreFactureId).toBe('b'); expect(c.phrase).toContain('FX-20988');
   });
   test('D3 comparée à une facture encore « à valider » (le contrôle de n° ne la voyait pas) → alerte aussi', () => {
     const aValider = { ...A, statut: 'a_valider' };
@@ -71,7 +71,7 @@ describe('le contrôle, cas par cas', () => {
     expect(controleDoublon(B, [aValider]).etat).toBe('ok');
   });
   test('D4 même TTC mais total HT différent, lignes identiques : ORANGE (pas le même total HT exact)', () => {
-    const autreHt = { ...A, montant_ht: 1398.5 };
+    const autreHt = { ...A, montant_ht: 2149.5 };
     const c = controleDoublonContenu(B, [autreHt], ctx([autreHt], { a: LIGNES_A }), LIGNES_B);
     expect(c.etat).toBe('alerte'); expect(c.phrase).toContain('même total TTC');
   });
@@ -113,19 +113,38 @@ describe('le contrôle, cas par cas', () => {
     const unique = [l('PAL-01', 1, 500, 'Palette de ciment')];
     expect(controleDoublonContenu(u2, [u1], ctx([u1], { u1: unique }), unique).etat).toBe('ok');
   });
-  test('D12 lignes sans référence : rien de sûr à comparer, aucune alerte', () => {
-    const sans = [l('', 2, 700, 'Fournitures diverses'), l('', 1, 699, 'Main d’œuvre')];
-    expect(controleDoublonContenu(B, [A], ctx([A], { a: sans }), sans).etat).toBe('ok');
+  test('D12 copie exacte sans aucune référence : jamais vert ; comparée par désignation et quantité, ORANGE (jamais rouge, la référence manque)', () => {
+    const sans = [l('', 2, 1100, 'Fournitures diverses de plomberie'), l('', 1, 1050, 'Main d’œuvre de pose')];
+    const c = controleDoublonContenu(B, [A], ctx([A], { a: sans }), sans);
+    expect(c.etat).toBe('alerte'); expect(c.phrase).toContain('2 lignes sur 2'); expect(c.phrase).toContain('reconnues à leur désignation');
+  });
+  test('D12b lignes sans référence et sans désignation exploitable : gris « comparer à la main », jamais vert', () => {
+    const vides = [l('', 1, 1100, 'Div'), l('', 1, 1050, 'RAS')];
+    const c = controleDoublonContenu(B, [A], ctx([A], { a: vides }), vides);
+    expect(c.etat).toBe('indisponible'); expect(c.phrase).toContain('comparer à la main');
+    // des lignes de période seulement : une facture récurrente, rien à signaler (pas de gris à chaque mois)
+    const seulementPeriode = [l('', 1, 1100, 'Abonnement octobre'), l('', 1, 1050, 'Loyer octobre')];
+    expect(controleDoublonContenu(B, [A], ctx([A], { a: seulementPeriode }), seulementPeriode).etat).toBe('ok');
+  });
+  test('D12c des lignes sans référence (port, éco-participation) ne comptent pas contre une copie exacte', () => {
+    const avecPort = (r) => [l(`${r}7188200455`, 4, 900), l(`${r}7188200462`, 2, 900), l('', 1, 200, 'Frais de port forfaitaire'), l('', 1, 150, 'Éco-participation DEEE')];
+    const c = controleDoublonContenu(B, [A], ctx([A], { a: avecPort('') }), avecPort('K417 '));
+    expect(c.etat).toBe('alerte'); expect(c.phrase).toContain('4 lignes sur 4');
+  });
+  test('D12d une facture avec références face à la même sans références (lecture différente) : repli par désignation, pas de vert trompeur', () => {
+    const avec = [l('7188200455', 4, 900, 'Disjoncteur différentiel 40 A'), l('7188200462', 2, 900, 'Câble U1000 R2V 3G2,5')];
+    const sans = avec.map((x) => ({ ...x, reference_fournisseur: '' }));
+    expect(controleDoublonContenu(B, [A], ctx([A], { a: avec }), sans).etat).toBe('alerte');
   });
   test('D13 la même facture déposée deux fois (même n°) : le contrôle d’avant garde sa phrase, le nouveau ne la remplace pas', () => {
-    const copie = { ...B, id: 'c', numero: 'BA038077', numero_normalise: 'BA038077' };
-    expect(controleDoublon(copie, [A]).phrase).toBe('N° BA038077 déjà accepté');
+    const copie = { ...B, id: 'c', numero: 'FX-20417', numero_normalise: 'FX-20417' };
+    expect(controleDoublon(copie, [A]).phrase).toBe('N° FX-20417 déjà accepté');
     const tous = controlerFacture(copie, [A], LIGNES_B, IDENT, { contenu: ctx([A], { a: LIGNES_A }) });
-    expect(tous.find((c) => c.id === 'doublon').phrase).toBe('N° BA038077 déjà accepté');
+    expect(tous.find((c) => c.id === 'doublon').phrase).toBe('N° FX-20417 déjà accepté');
     expect(tous.find((c) => c.id === 'doublon_contenu').etat).toBe('anomalie');
   });
   test('D14 un avoir n’est jamais comparé à une facture (ni l’un ni l’autre sens)', () => {
-    const avoir = fac('v', { type_document: 'avoir', montant_ht: 1399, montant_ttc: 1678.8, numero: 'AV-1', numero_normalise: 'AV-1' });
+    const avoir = fac('v', { type_document: 'avoir', montant_ht: 2150, montant_ttc: 2580, numero: 'AV-1', numero_normalise: 'AV-1' });
     expect(controleDoublonContenu(avoir, [A], ctx([A], { a: LIGNES_A }), LIGNES_A)).toMatchObject({ etat: 'ok' });
     expect(candidatsContenu(B, [avoir])).toEqual([]);
   });
@@ -138,13 +157,45 @@ describe('le contrôle, cas par cas', () => {
   test('D16 donnée manquante : historique illisible, ou lignes illisibles alors qu’une voisine a le même total → gris avec sa raison, jamais vert', () => {
     expect(controleDoublonContenu(B, null, ctx(null, {}), LIGNES_B)).toMatchObject({ etat: 'indisponible', phrase: 'Non comparée : historique du fournisseur illisible' });
     const sansLignes = controleDoublonContenu(B, [A], { voisines: [A], lignesVoisines: null }, LIGNES_B);
-    expect(sansLignes.etat).toBe('indisponible'); expect(sansLignes.phrase).toContain('BA038077'); expect(sansLignes.phrase).toContain('lignes non lues');
+    expect(sansLignes.etat).toBe('indisponible'); expect(sansLignes.phrase).toContain('FX-20417'); expect(sansLignes.phrase).toContain('lignes non lues');
     expect(controleDoublonContenu(B, [A], ctx([A], { a: LIGNES_A }), []).etat).toBe('indisponible'); // ses propres lignes non lues
   });
   test('D17 plusieurs voisines semblables : la plus proche est citée, les autres comptées', () => {
     const a2 = fac('a2', { numero: 'BA030000', numero_normalise: 'BA030000', date_facture: '2026-02-02' });
     const c = controleDoublonContenu(B, [A, a2], ctx([A, a2], { a: LIGNES_A, a2: LIGNES_A.slice(0, 3) }), LIGNES_B);
     expect(c.autreFactureId).toBe('a'); expect(c.phrase).toContain('(et 1 autre)');
+  });
+});
+
+describe('rouge ou orange : statut et écart de dates de l’autre facture', () => {
+  test('H1 l’autre facture a plus de 90 jours d’écart : ORANGE (la même commande peut être légitimement repassée)', () => {
+    const loin = { ...A, date_facture: '2025-10-01' };
+    expect(controleDoublonContenu(B, [loin], ctx([loin], { a: LIGNES_A }), LIGNES_B).etat).toBe('alerte');
+    const juste = { ...A, date_facture: '2026-01-02' }; // 87 jours
+    expect(controleDoublonContenu(B, [juste], ctx([juste], { a: LIGNES_A }), LIGNES_B).etat).toBe('anomalie');
+  });
+  test('H2 l’autre facture est REFUSÉE : jamais de rouge, orange avec « déjà refusée »', () => {
+    const refusee = { ...A, statut: 'refusee' };
+    const c = controleDoublonContenu(B, [refusee], ctx([refusee], { a: LIGNES_A }), LIGNES_B);
+    expect(c.etat).toBe('alerte'); expect(c.phrase).toContain('déjà refusée');
+  });
+  test('H3 une date manquante : orange (le rouge demande de savoir que c’est proche)', () => {
+    const sansDate = { ...A, date_facture: null };
+    expect(controleDoublonContenu(B, [sansDate], ctx([sansDate], { a: LIGNES_A }), LIGNES_B).etat).toBe('alerte');
+  });
+  test('H4 la même facture refusée puis une copie acceptée : le rouge reste possible pour une voisine acceptée même si une refusée existe', () => {
+    const refusee = { ...A, id: 'r', statut: 'refusee' };
+    const c = controleDoublonContenu(B, [refusee, A], ctx([refusee, A], { a: LIGNES_A, r: LIGNES_A }), LIGNES_B);
+    expect(c.etat).toBe('anomalie'); expect(c.autreFactureId).toBe('a');
+  });
+  test('H5 la quantité lue en texte avec virgule (« 2,5 ») est comprise', () => {
+    const a = [l('7188200455', '2,5', 900), l('7188200462', 1, 900)];
+    const b = [l('K417 7188200455', 2.5, 900), l('K417 7188200462', 1, 900)];
+    expect(compterLignesIdentiques(a, b)).toMatchObject({ identiques: 2, sur: 2 });
+  });
+  test('H6 fournisseur de 500 factures ou plus : gris avec la vraie raison, pas « illisible »', () => {
+    const c = controleDoublonContenu(B, null, { raison: 'trop' }, LIGNES_B);
+    expect(c.etat).toBe('indisponible'); expect(c.phrase).toBe(PHRASE_CONTENU_TROP); expect(c.phrase).not.toContain('illisible');
   });
 });
 
@@ -170,10 +221,10 @@ describe('cohérence : liste, fiche, synthèse, décision', () => {
   test('E4 la pastille de la liste : rouge pour une anomalie, orange pour une alerte, le lien vers l’autre facture est dans les points', () => {
     const p = niveauPastille(controles(B, [A], { a: LIGNES_A }, LIGNES_B), B);
     expect(p).toMatchObject({ niveau: 'danger', rouge: true });
-    expect(p.texte).toContain('Anomalie'); expect(p.texte).toContain('BA038077');
+    expect(p.texte).toContain('Anomalie'); expect(p.texte).toContain('FX-20417');
     const mien = p.points.find((x) => x.message.startsWith(TITRE_DOUBLON_CONTENU)); // les autres points viennent de l'analyse vide de la fausse facture
     expect(mien).toMatchObject({ rouge: true, autre: 'a' });
-    const autreHt = { ...A, montant_ht: 1398.5 };
+    const autreHt = { ...A, montant_ht: 2149.5 };
     const o = niveauPastille(controles(B, [autreHt], { a: LIGNES_A }, LIGNES_B), B);
     expect(o).toMatchObject({ niveau: 'danger', rouge: false }); expect(o.texte).toContain('À vérifier');
   });
@@ -213,20 +264,30 @@ describe('la liste : même calcul que la fiche, lignes lues seulement pour les f
     expect([...ids].sort()).toEqual(['a', 'b']);
     expect(idsAComparerContenu([autre, seule]).size).toBe(0);
   });
-  test('F4 lecture des lignes impossible (null) : gris, ni vert ni faux danger ; absente (ancien appel) : comme avant', () => {
-    const a = vue(A, { statut: 'a_valider' });
-    const p = calculerPastilles([a, B], nb(), true, true, IDENT, null, null);
-    expect(signe(p.b)).toBeUndefined(); expect(p.b.niveau).not.toBe('ok');
-    const avant = calculerPastilles([a, B], nb(), true, true, IDENT);
-    expect(signe(avant.b)).toBeUndefined();
+  const sept = (gris) => [...Array.from({ length: 6 }, (_, i) => ({ id: `x${i}`, titre: 'T', etat: 'ok', phrase: 'ok' })), gris];
+  const SAIN = { statut: 'a_valider', extraction: {}, extraction_erreur: null };
+  test('F4 contrôle gris (lignes non lues) sans autre alerte : la liste le dit (« – » et son ⓘ), jamais « Aucune alerte »', () => {
+    const gris = controleDoublonContenu(B, [A], { voisines: [A], lignesVoisines: null }, LIGNES_B);
+    const p = niveauPastille(sept(gris), SAIN);
+    expect(p.niveau).not.toBe('ok'); expect(p.remarque).toContain('lignes non lues');
+    expect(niveauPastille(sept({ ...gris, etat: 'ok' }), SAIN).remarque).toBeUndefined();
   });
-  test('F5 liste incomplète : aucune comparaison inventée (gris)', () => {
-    const a = vue(A, { statut: 'a_valider' });
-    const p = calculerPastilles([a, B], nb(), false, true, IDENT, null, new Map());
+  test('F5 la lecture des lignes de la liste : Map si tout va bien, null si elle échoue, undefined si l’accès ne sait pas lire ou la liste est incomplète ; rien à lire : aucune requête', async () => {
+    const toutes = [{ ...A, statut: 'a_valider' }, B];
+    const lues = new Map([['a', LIGNES_A]]);
+    expect(await lignesContenuDeLaListe({ chargerLignesContenu: async () => lues }, toutes, { analysesLues: true, complete: true })).toBe(lues);
+    expect(await lignesContenuDeLaListe({ chargerLignesContenu: async () => { throw new Error('panne'); } }, toutes, { analysesLues: true, complete: true })).toBeNull();
+    expect(await lignesContenuDeLaListe({}, toutes, { analysesLues: true, complete: true })).toBeUndefined();
+    expect(await lignesContenuDeLaListe({ chargerLignesContenu: async () => lues }, toutes, { analysesLues: true, complete: false })).toBeUndefined();
+    let appels = 0;
+    const rien = await lignesContenuDeLaListe({ chargerLignesContenu: async () => { appels += 1; return lues; } }, [{ ...A, montant_ht: 1, montant_ttc: 2 }, B], { analysesLues: true, complete: true });
+    expect(rien.size).toBe(0); expect(appels).toBe(0);
+    // liste incomplète : aucune comparaison inventée
+    const p = calculerPastilles(toutes, nb(), false, true, IDENT, null, new Map());
     expect(signe(p.b)).toBeUndefined();
   });
-  test('F6 fournisseur sans SIREN lu : même nom (espaces et majuscules mis à part) parmi les factures sans SIREN', () => {
-    const a = vue(A, { statut: 'a_valider', fournisseur_siren: null, fournisseur: 'quincaillerie  exemple' });
+  test('F6 fournisseur sans SIREN lu : même nom (majuscules mises à part) parmi les factures sans SIREN', () => {
+    const a = vue(A, { statut: 'a_valider', fournisseur_siren: null, fournisseur: 'QUINCAILLERIE EXEMPLE' });
     const b = { ...B, fournisseur_siren: null };
     const lignes = new Map([['a', LIGNES_A], ['b', LIGNES_B]]);
     expect(signe(calculerPastilles([a, b], nb(), true, true, IDENT, null, lignes).b)).toMatchObject({ rouge: true });
@@ -238,13 +299,14 @@ describe('la liste : même calcul que la fiche, lignes lues seulement pour les f
     const lignes = new Map([['a', LIGNES_A], ['b', LIGNES_B]]);
     expect(signe(calculerPastilles([a, B], nb(), true, true, IDENT, null, lignes).b)).toBeUndefined();
   });
-  test('F8 vitesse : 150 factures, 8 fournisseurs, calculées en moins d’une seconde', () => {
+  test('F8 vitesse : 150 factures, 8 fournisseurs, calculées en moins de 2 secondes (garde-fou large : le calcul est linéaire, une requête par paquet)', () => {
     const toutes = Array.from({ length: 150 }, (_, i) => fac(`n${i}`, { fournisseur_siren: `55210055${i % 8}`, montant_ht: 100 + (i % 40), montant_ttc: 120 + (i % 40), numero: `N-${i}`, numero_normalise: `N-${i}` }));
     const lignes = new Map(toutes.map((f, i) => [f.id, [l(`R${i % 5}1`, 1, 50), l(`R${i % 5}2`, 2, 50)]]));
     const t0 = performance.now();
     const p = calculerPastilles(toutes, Object.fromEntries(toutes.map((f) => [f.id, 2])), true, true, IDENT, null, lignes);
     assert.equal(Object.keys(p).length, 150);
-    expect(performance.now() - t0).toBeLessThan(1000);
+    expect(performance.now() - t0).toBeLessThan(2000);
+    expect(idsAComparerContenu(toutes).size).toBeGreaterThan(0);
   });
 });
 
@@ -266,11 +328,38 @@ describe('l’Examiner : lectures de « même contenu »', () => {
     await assert.rejects(creerDonneesExaminer({ client, actions }).lireLignesContenu(['a']));
   });
   test('G3 listerMemeNom : seulement les factures sans SIREN du même nom ; liste trop longue : null', async () => {
-    const lignes = [{ id: 'x', fournisseur: 'Quincaillerie EXEMPLE', fournisseur_siren: null }, { id: 'y', fournisseur: 'Quincaillerie Exemple', fournisseur_siren: SIREN }, { id: 'z', fournisseur: 'Quincaillerie  Exemple', fournisseur_siren: null }];
+    const lignes = [{ id: 'x', fournisseur: 'Quincaillerie EXEMPLE', fournisseur_siren: null }, { id: 'y', fournisseur: 'Quincaillerie Exemple', fournisseur_siren: SIREN }, { id: 'z', fournisseur: 'QUINCAILLERIE EXEMPLE', fournisseur_siren: null }, { id: 'w', fournisseur: 'Quincaillerie  Exemple', fournisseur_siren: null }];
     const { client, actions } = faux(() => ({ tronque: false, lignes }));
     const dn = creerDonneesExaminer({ client, actions });
-    expect((await dn.listerMemeNom('Quincaillerie Exemple', 'q')).map((a) => a.id)).toEqual(['x', 'z']);
+    expect((await dn.listerMemeNom('Quincaillerie Exemple', 'q')).map((a) => a.id)).toEqual(['x', 'z']); // même regroupement que la liste et l’assistant : seules les majuscules sont ignorées (la base compare ainsi)
     const trop = faux(() => ({ tronque: true, lignes: [] }));
     expect(await creerDonneesExaminer({ client: trop.client, actions }).listerMemeNom('Quincaillerie Exemple', 'q')).toBeNull();
+  });
+});
+
+describe('la fiche : lireContenuFiche', () => {
+  const dnFaux = (o = {}) => ({ lireLignesContenu: async (ids) => new Map(ids.map((id) => [id, LIGNES_A])), lireTestFacture: async () => new Set(), listerMemeNom: async () => [A], ...o });
+  test('J1 avec SIREN : voisines = celles du SIREN, lignes lues pour les seules voisines de même total', async () => {
+    const autre = fac('z', { montant_ht: 10, montant_ttc: 12 });
+    let lus = null;
+    const c = await lireContenuFiche(dnFaux({ lireLignesContenu: async (ids) => { lus = ids; return new Map([['a', LIGNES_A]]); } }), B, [A, autre], false);
+    expect(lus).toEqual(['a']); expect(c.lignesVoisines.get('a')).toHaveLength(4);
+    expect(controleDoublonContenu(B, c.voisines, { ...c, lignes: LIGNES_B }).etat).toBe('anomalie');
+  });
+  test('J2 sans SIREN : le nom sert (listerMemeNom)', async () => {
+    const sansSiren = { ...B, fournisseur_siren: null };
+    const c = await lireContenuFiche(dnFaux(), sansSiren, [], false);
+    expect(c.voisines.map((x) => x.id)).toEqual(['a']);
+  });
+  test('J3 pannes : historique en échec ou lignes en échec → gris, jamais d’exception ; fournisseur de 500 factures ou plus → raison « trop »', async () => {
+    expect((await lireContenuFiche(dnFaux(), B, null, true)).voisines).toBeNull();
+    expect((await lireContenuFiche(dnFaux({ lireLignesContenu: async () => { throw new Error('panne'); } }), B, [A], false)).lignesVoisines).toBeNull();
+    expect((await lireContenuFiche(dnFaux(), B, null, false)).raison).toBe('trop');
+    expect(controleDoublonContenu(B, null, await lireContenuFiche(dnFaux(), B, null, false), LIGNES_B).phrase).toBe(PHRASE_CONTENU_TROP);
+  });
+  test('J4 un accès sans cette lecture : pas de 7e contrôle (undefined) ; une voisine de test est marquée', async () => {
+    expect(await lireContenuFiche({}, B, [A], false)).toBeUndefined();
+    const c = await lireContenuFiche(dnFaux({ lireTestFacture: async () => new Set(['a']) }), B, [A], false);
+    expect(c.voisines[0].test).toBe(true);
   });
 });

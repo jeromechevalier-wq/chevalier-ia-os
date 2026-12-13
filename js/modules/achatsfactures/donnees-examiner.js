@@ -6,7 +6,7 @@ import { LIMITE_HISTORIQUE } from './pastilles.js';
 import { attendreNomsCourts } from '../achatscommun/noms-courts.js';
 import { TABLE_FACTURES, TABLE_CHANTIERS, TABLE_AGENCES, COLONNES_LIGNES_CONTENU, PAQUET_LIGNES } from './donnees.js';
 import { corpsCreationAgence } from './agences.js';
-import { cleNomFournisseur } from './controles.js';
+import { cleNomFournisseur, candidatsContenu, sirenDe } from './controles.js';
 import { marquerAttenteLecture } from './logique.js';
 import { corpsCreationChantier } from './logique-appli.js';
 import { lireEssais, lireFacturesTest } from '../achatscommun/essai.js';
@@ -62,7 +62,7 @@ export function creerDonneesExaminer({ client, actions }) {
 
   /** « Même contenu » : les autres factures d'un fournisseur SANS SIREN, de même nom (majuscules et espaces mis à part) ; seulement celles qui n'ont pas non plus de SIREN. Null si la liste est incomplète ; lève une erreur si la lecture échoue. */
   async function listerMemeNom(nom, sauf) {
-    const r = await valeur(client).lire(TABLE_FACTURES, { colonnes: COLONNES_LIEES, filtres: [['fournisseur', 'ilike', String(nom).trim()], ['id', 'neq', sauf]], tri: ['id'], tailleLot: LIMITE_HISTORIQUE, pagesMax: 1 }); // exact, sans joker : « _ » reste un joker de la base, la clé exacte est refaite dessous
+    const r = await valeur(client).lire(TABLE_FACTURES, { colonnes: COLONNES_LIEES, filtres: [['fournisseur', 'ilike', String(nom)], ['id', 'neq', sauf]], tri: ['id'], tailleLot: LIMITE_HISTORIQUE, pagesMax: 1 }); // exact, sans joker : « _ » reste un joker de la base, la clé exacte est refaite dessous
     if (r.tronque || r.lignes.length >= LIMITE_HISTORIQUE) return null;
     const cle = cleNomFournisseur(nom);
     return r.lignes.filter((a) => !a.fournisseur_siren && cleNomFournisseur(a.fournisseur) === cle);
@@ -166,4 +166,26 @@ export function creerDonneesExaminer({ client, actions }) {
 
   return { lireFacture, listerMemeFournisseur, listerMemeNom, lireLignesContenu, listerChantiers, listerAgences, lireNomsCourts, listerLignes, lireReprise, listerEssais, lireTestFacture, lienPdf, decider, creerAgence, creerChantier, archiver, desarchiver, rouvrir, relier,
     changerChantier, estSupabase, lireCorrectionsFacture, gestesDeCorrection, lireDepassements, lireDiscussions, lireDiscussionsDeFacture, lireNegociations, lireLettres, mettreANegocier, accepterPrix, noterResultat, noterSuivi };
+}
+
+/**
+ * « Même contenu » (13/12/2026) pour la fiche : les voisines du fournisseur (même SIREN, sinon même nom) et les lignes de celles qui ont le même total, comme dans la liste (pastilles.js).
+ * `memeSiren` : le résultat de `listerMemeFournisseur` (null : plus de 500 factures) ; `memeEnEchec` : sa lecture a échoué. Jamais d'exception : une panne rend voisines ou lignes null (contrôle gris).
+ * Renvoie undefined si l'accès n'a pas cette lecture (le contrôle n'est alors pas ajouté).
+ */
+export async function lireContenuFiche(dn, f, memeSiren, memeEnEchec) {
+  if (typeof dn.lireLignesContenu !== 'function') return undefined;
+  try {
+    const siren = f.fournisseur_siren ?? sirenDe(f.extraction);
+    let voisines;
+    if (siren) voisines = memeEnEchec ? null : memeSiren;
+    else if (!cleNomFournisseur(f.fournisseur)) voisines = [];
+    else voisines = (await dn.listerMemeNom?.(f.fournisseur, f.id).catch(() => undefined)) ?? null;
+    if (!Array.isArray(voisines)) return { voisines: null, lignesVoisines: null, raison: !memeEnEchec && siren && memeSiren === null ? 'trop' : 'illisible' };
+    const avant = candidatsContenu(f, voisines);
+    if (avant.length === 0) return { voisines, lignesVoisines: new Map() };
+    const [lignes, tests] = await Promise.allSettled([dn.lireLignesContenu(avant.map((a) => a.id)), typeof dn.lireTestFacture === 'function' ? dn.lireTestFacture(null) : Promise.resolve(null)]);
+    if (tests.status === 'fulfilled' && tests.value) voisines = voisines.map((a) => (tests.value.has(a.id) ? { ...a, test: true } : a));
+    return { voisines, lignesVoisines: lignes.status === 'fulfilled' ? lignes.value : null };
+  } catch { return { voisines: null, lignesVoisines: null, raison: 'illisible' }; }
 }

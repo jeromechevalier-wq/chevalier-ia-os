@@ -15,6 +15,12 @@ export const PASTILLE_INCONNUE = GRISE_ILLISIBLE;
  *  12/12/2026 : un seul contrôle IBAN (au lieu de trois) ; « tous verts » = 6 contrôles. Le simple avertissement « IBAN différent » (`sansMotif`) n'est pas un point d'attention :
  *  la pastille reste neutre et le dit. */
 export function niveauPastille(controles, facture) {
+  const p = niveauSeul(controles, facture);
+  // « Même contenu » gris (lignes non lues, rien de comparable, trop de factures) : jamais un point, mais la liste le dit (« – » et son ⓘ), pas un faux « Aucune alerte ».
+  const gris = facture.statut === 'a_valider' ? controles.find((c) => c.id === 'doublon_contenu' && c.etat === 'indisponible' && c.aSavoir) : null;
+  return gris && p.niveau !== 'danger' ? { ...p, remarque: gris.phrase } : p;
+}
+function niveauSeul(controles, facture) {
   if (facture.statut !== 'a_valider') return { niveau: 'neutre', rouge: false, texte: 'Facture déjà décidée : rien à contrôler' };
   const points = pointsAffiches(controles); // les alertes qui demandent un motif, plus les avertissements sans blocage (même contenu qu'une autre facture : orange ou rouge, aucun motif exigé)
   if (points.length > 0) {
@@ -69,6 +75,14 @@ export function idsAComparerContenu(toutes) {
   return ids;
 }
 
+/** Lecture des lignes à comparer pour la liste : Map (rien à lire : vide), null (lecture en échec : contrôle gris), undefined (accès sans cette lecture, analyses ou liste incomplètes : pas de contrôle). Ne lève jamais. */
+export async function lignesContenuDeLaListe(d, liste, { analysesLues, complete }) {
+  if (typeof d.chargerLignesContenu !== 'function' || !analysesLues || !complete) return undefined;
+  const ids = idsAComparerContenu(liste);
+  if (ids.size === 0) return new Map();
+  try { return await d.chargerLignesContenu(ids); } catch { return null; }
+}
+
 const lignesFactices = (n) => Array.from({ length: n }, (_, i) => ({ position: i + 1 }));
 
 /** Pastille de chaque facture, calculée une seule fois pour toute la liste (index par SIREN et par IBAN, pas de boucle n × n).
@@ -90,11 +104,12 @@ export function calculerPastilles(toutes, nombreLignes, complete, analysesLues, 
       // Mêmes cas que l'Examiner : sans SIREN, liste vide ; groupe trop grand (ou liste incomplète) : null (contrôles indisponibles, jamais verts).
       let memes = [];
       let voisines = []; // pour « même contenu » : même SIREN, sinon même nom ; `memes` (doublon, IBAN) ne regarde que le SIREN
-      if (siren || cleNomFournisseur(f.fournisseur)) { const g = voisinesDe(f, index); voisines = incomplete || g.length >= LIMITE_HISTORIQUE ? null : g; }
+      let raison = 'illisible';
+      if (siren || cleNomFournisseur(f.fournisseur)) { const g = voisinesDe(f, index); if (!incomplete && g.length >= LIMITE_HISTORIQUE) raison = 'trop'; voisines = incomplete || g.length >= LIMITE_HISTORIQUE ? null : g; }
       if (siren) memes = voisines;
       const options = { fournisseurEssai: factureDeFournisseurEssai(f, essais) };
       // « Même contenu » : seulement quand l'écran a lu les lignes à comparer (`lignesContenu` : Map(identifiant → lignes), ou null si leur lecture a échoué : le contrôle est alors gris).
-      if (lignesContenu !== undefined) options.contenu = { lignes: lignesContenu?.get(f.id) ?? [], lignesVoisines: lignesContenu, voisines };
+      if (lignesContenu !== undefined) options.contenu = { lignes: lignesContenu?.get(f.id) ?? [], lignesVoisines: lignesContenu, voisines, raison };
       if (nombreLignes === null) {
         // Lignes illisibles : on ne passe pas `null` (cela compterait comme une alerte partout) ; on retire ce contrôle et on juge les 5 autres.
         const cinq = controlerFacture(f, memes, [], identite, options).filter((c) => c.id !== 'lignes');

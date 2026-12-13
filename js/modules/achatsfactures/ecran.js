@@ -31,7 +31,7 @@ import { listeACases, enListeDeroulante } from '../../os/liste-a-cases.js';
 import { groupeContient, groupeIntervalle, groupeOuiNon, amenerGroupe, entonnoirColonne } from '../../os/filtres-colonnes.js';
 import { creerMagasinFavoris, favorisDeListe, clesParNom, cleEntreprise, ordonnerAvecFavoris, GENRE_CHANTIER, GENRE_ENTREPRISE } from './favoris.js';
 import { facturesCsv, nomFichierExport, TEXTE_RIEN_A_EXPORTER } from './export-csv.js';
-import { calculerPastilles, idsAComparerContenu, PASTILLE_INCONNUE } from './pastilles.js';
+import { calculerPastilles, lignesContenuDeLaListe, PASTILLE_INCONNUE } from './pastilles.js';
 import { etiquetteTest } from '../achatscommun/essai.js';
 import { modeTestAllume } from '../../os/mode-test.js';
 import { chargerIdentiteEspace } from '../achatscommun/identite-espace.js';
@@ -254,10 +254,9 @@ export function rendreEcran(conteneur, { filtre = null, vues = null } = {}) {
     }
     if (!vivant || numero !== numeroLecture) return;
     // « Même contenu » : les lignes de quelques factures seulement (celles qui ont une voisine de même total), lues en même temps que le reste ; absent ou en échec : contrôle gris, jamais vert.
-    const idsContenu = typeof d.chargerLignesContenu === 'function' && lue.analysesLues && lue.complete ? idsAComparerContenu(lue.liste) : null;
     const [nb, fa, es, qui, ct] = await Promise.allSettled([d.chargerNombreLignes(lue.liste), d.chargerFavoris(),
       typeof d.chargerEssais === 'function' ? d.chargerEssais() : Promise.resolve(null), chargerIdentiteEspace(),
-      idsContenu === null ? Promise.resolve(undefined) : idsContenu.size === 0 ? Promise.resolve(new Map()) : d.chargerLignesContenu(idsContenu)]);
+      lignesContenuDeLaListe(d, lue.liste, { analysesLues: lue.analysesLues, complete: lue.complete })]);
     if (!vivant || numero !== numeroLecture) return;
     toutes = lue.liste; complete = lue.complete; analysesLues = lue.analysesLues; messageLecture = lue.complete ? '' : lue.message;
     testsLus = lue.testsLus === true;
@@ -358,7 +357,7 @@ export function rendreEcran(conteneur, { filtre = null, vues = null } = {}) {
     const points = Array.isArray(p.points) ? [...p.points].sort((a, b) => Number(b.rouge) - Number(a.rouge)) : [];
     if (points.length > 0) return h('td', { class: 'col-pourquoi', dataset: { libelle: 'Détail des contrôles', role: 'pourquoi' } }, points.map((a) => h('div', { class: 'pourquoi-ligne', dataset: { niveau: a.rouge ? 'rouge' : 'orange' } }, h('strong', {}, a.rouge ? 'Anomalie' : 'À vérifier'), ` · ${a.message}`,
       a.autre ? [' ', h('a', { href: lien(`achatsfactures/examiner/${a.autre}`), dataset: { role: 'autre-facture' }, onclick: (e) => e.stopPropagation() }, 'Ouvrir l’autre facture')] : null)));
-    const bulle = f.statut !== 'a_valider' ? BULLE_POURQUOI_DECIDEE : (p.niveau === 'ok' || p.texte === 'Rien de spécial' ? BULLE_POURQUOI_AUCUNE : BULLE_POURQUOI_NON_FAITS);
+    const bulle = f.statut !== 'a_valider' ? BULLE_POURQUOI_DECIDEE : p.remarque ? p.remarque : (p.niveau === 'ok' || p.texte === 'Rien de spécial' ? BULLE_POURQUOI_AUCUNE : BULLE_POURQUOI_NON_FAITS);
     return h('td', { class: 'col-pourquoi', dataset: { libelle: 'Détail des contrôles', role: 'pourquoi' } }, valeurManquante(bulle, 'Détail des contrôles'));
   }
 

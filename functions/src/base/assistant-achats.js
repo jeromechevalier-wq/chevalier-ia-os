@@ -70,9 +70,9 @@ export const COLONNES_FACTURE = ['id', 'chantier_id', 'fournisseur', 'numero', '
  * L'identité des personnes qui ont décidé ou archivé (decide_par, archivee_par) était cachée aussi : Jérôme a levé ce garde-fou le 28/11/2026 (« Oui, montre ») ; elle est rendue (decidePar, archiveePar). */
 export const COLONNES_JAMAIS_RENDUES = Object.freeze(['extraction', 'fichier_path', 'alertes_a_la_decision']);
 export const COLONNES_LIEES = ['id', 'statut', 'numero', 'numero_normalise', 'montant_ttc', 'montant_ht', 'type_document', 'date_facture', 'fournisseur', 'fournisseur_siren', 'iban_normalise', 'etablissement_id', 'date_decision'];
-/** « Même contenu » : les lignes des voisines de même total (référence, quantité, montant), 80 factures par requête, au plus 5 000 lignes par requête (au-delà : contrôle gris). */
+/** « Même contenu » : les lignes des voisines de même total (référence, désignation, quantité, montant), 80 factures par requête, lues page par page (la porte rend 1 000 lignes au plus par lecture) ; au-delà de 5 pages, contrôle gris. */
 export const COLONNES_LIGNE_CONTENU = ['position', 'reference_fournisseur', 'designation', 'quantite', 'montant_ht', 'prix_unitaire_ht'];
-export const LIMITE_LIGNES_CONTENU = 5000;
+export const PAGES_LIGNES_CONTENU = 5;
 export const COLONNES_CHANTIERS = ['id', 'nom', 'client', 'adresse', 'statut', 'code', 'archive'];
 export const COLONNES_AGENCES = ['id', 'fournisseur_id', 'siret', 'nom_agence', 'ville', 'actif', 'fusionne_dans'];
 export const COLONNES_FOURNISSEURS = ['id', 'siren', 'nom', 'statut'];
@@ -306,6 +306,8 @@ const colonnesFournisseurs = (lire) => [...COLONNES_FOURNISSEURS, ...COLONNES_FO
 
 /** Texte cherché dans un filtre « ilike » : les jokers et la barre oblique inverse tapés par l'assistant restent littéraux. */
 const motifExact = (texte) => `ilike.${String(texte).trim().replace(/[\\*%_]/g, (c) => `\\${c}`)}`;
+/** Nom d'un fournisseur sans SIREN : égalité exacte sans casse, rien de retiré (même regroupement que la liste et la fiche : cleNomFournisseur). */
+const motifNomExact = (texte) => `ilike.${String(texte).replace(/[\\*%_]/g, (c) => `\\${c}`)}`;
 const motifContient = (texte) => `ilike.*${String(texte).replace(/[\\*%_]/g, (c) => `\\${c}`)}*`;
 const camel = (cle) => cle.replace(/_([a-z])/g, (_, l) => l.toUpperCase());
 const versCamel = (objet) => Object.fromEntries(Object.entries(objet).filter(([k]) => !COLONNES_JAMAIS_RENDUES.includes(k)).map(([k, v]) => [camel(k), v]));
@@ -460,29 +462,35 @@ export function creerAssistantAchats({
    */
   async function lireContenuVoisines(lire, f, siren, meme, lignes) {
     try {
-      let voisines = meme;
+      let voisines = meme; // null avec un SIREN : le fournisseur a 500 factures ou plus
       if (!siren) {
         const nom = f.fournisseur;
         if (!cleNomFournisseur(nom)) voisines = [];
         else {
-          const r = await lire('factures', { colonnes: COLONNES_LIEES, filtres: [['fournisseur', motifExact(nom)], ['id', `neq.${f.id}`]], tri: ['id'], limite: LIMITE_HISTORIQUE });
+          const r = await lire('factures', { colonnes: COLONNES_LIEES, filtres: [['fournisseur', motifNomExact(nom)], ['id', `neq.${f.id}`]], tri: ['id'], limite: LIMITE_HISTORIQUE });
           voisines = r.lignes.length >= LIMITE_HISTORIQUE ? null : r.lignes.filter((a) => !a.fournisseur_siren && cleNomFournisseur(a.fournisseur) === cleNomFournisseur(nom));
         }
       }
-      if (!Array.isArray(voisines)) return { voisines: null, lignesVoisines: null, lignes };
+      if (!Array.isArray(voisines)) return { voisines: null, lignesVoisines: null, lignes, raison: 'trop' };
       const avant = candidatsContenu(f, voisines);
       if (avant.length === 0) return { voisines, lignesVoisines: new Map(), lignes };
       const ids = avant.map((a) => a.id).filter((id) => UUID.test(String(id ?? '')));
       const tests = await lireTests(lire, ids).catch(() => new Set());
       const marquees = voisines.map((a) => (tests.has(a.id) ? { ...a, test: true } : a));
       const lues = new Map();
-      for (let i = 0; i < ids.length; i += 80) {
-        const r = await lire('lignes_facture', { colonnes: ['facture_id', ...COLONNES_LIGNE_CONTENU], filtres: [['facture_id', `in.(${ids.slice(i, i + 80).join(',')})`]], tri: ['facture_id', 'position'], limite: LIMITE_LIGNES_CONTENU });
-        if (r.lignes.length >= LIMITE_LIGNES_CONTENU) return { voisines: marquees, lignesVoisines: null, lignes };
-        for (const l of r.lignes) (lues.get(l.facture_id) ?? lues.set(l.facture_id, []).get(l.facture_id)).push(l);
-      }
+      try {
+        for (let i = 0; i < ids.length; i += 80) {
+          let fini = false;
+          for (let page = 0; page < PAGES_LIGNES_CONTENU && !fini; page += 1) {
+            const r = await lire('lignes_facture', { colonnes: ['facture_id', ...COLONNES_LIGNE_CONTENU], filtres: [['facture_id', `in.(${ids.slice(i, i + 80).join(',')})`]], tri: ['facture_id', 'position'], limite: LIMITE_MAX, decalage: page * LIMITE_MAX });
+            for (const l of r.lignes) (lues.get(l.facture_id) ?? lues.set(l.facture_id, []).get(l.facture_id)).push(l);
+            fini = r.lignes.length < LIMITE_MAX;
+          }
+          if (!fini) return { voisines: marquees, lignesVoisines: null, lignes }; // plus de lignes que prévu : jamais une comparaison sur des lignes coupées
+        }
+      } catch { return { voisines: marquees, lignesVoisines: null, lignes }; } // lecture des lignes en panne : voisines gardées, comparaison grise
       return { voisines: marquees, lignesVoisines: lues, lignes };
-    } catch { return { voisines: null, lignesVoisines: null, lignes }; }
+    } catch { return { voisines: null, lignesVoisines: null, lignes, raison: 'illisible' }; }
   }
 
   async function lireUneFacture(lire, factureId, colonnes = COLONNES_FACTURE) {
@@ -570,7 +578,7 @@ export function creerAssistantAchats({
         f: facture, config: cfg,
         chantier: facture.chantier_id ? await lireUnChantier(lire, facture.chantier_id) : null,
         agence: facture.etablissement_id ? await lireUneAgence(lire, facture.etablissement_id) : null,
-        ctx: await lireContexteControles(lire, facture, cx),
+        ctx: await lireContexteControles(lire, facture),
         test: (await lireTests(lire, [facture.id])).has(facture.id),
         etat: (await lireEtatsCorrections(lire, [facture.id])).get(facture.id) ?? null,
         detail: await lireLignesDetail(lire, facture.id),
@@ -789,7 +797,7 @@ export function creerAssistantAchats({
         f: facture,
         agence: await lireUneAgence(lire, agenceId),
         chantier: chantierId ? await lireUnChantier(lire, chantierId) : null,
-        ctx: await lireContexteControles(lire, facture, cx, { avecContenu: false }),
+        ctx: await lireContexteControles(lire, facture, { avecContenu: false }),
       };
     });
     if (!agence) throw new ErreurAchats('Agence introuvable. Si le fournisseur n\'a pas encore d\'agence, crée-la avec creer_agence_achat (après accord de la personne).', 'agence_introuvable');

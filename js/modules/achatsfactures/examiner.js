@@ -12,11 +12,11 @@ import { fournirClients } from '../achatscommun/clients-chantiers.js';
 import { relireApresDecision } from './compteur-menu.js';
 import { creerDonnees, ficheDeFacture, nomCourtDeFacture } from './donnees.js';
 import { enteteListe } from '../crm/barre-liste.js';
-import { creerDonneesExaminer } from './donnees-examiner.js';
+import { creerDonneesExaminer, lireContenuFiche } from './donnees-examiner.js';
 import { creerZonePdf } from './pdf-lecteur.js';
 import { colonnesUtiles, bonsDe, intertitres, aDesBonsLisibles, BULLE_BL_NON_RELEVE, prixImprime, aDeuxPrix, lectureQuiColle } from './lignes-facture.js';
 import { chargement as chargementListe, etatErreur, etatVide } from './composants.js';
-import { controlerFacture, alertesAffichees, candidatsContenu, cleNomFournisseur, problemeLecture, synthese, normaliserIban, sirenDe, controlesApresDecision, factureDeFournisseurEssai } from './controles.js';
+import { controlerFacture, alertesAffichees, problemeLecture, synthese, normaliserIban, sirenDe, controlesApresDecision, factureDeFournisseurEssai } from './controles.js';
 import { etiquetteTest } from '../achatscommun/essai.js';
 import { chargerIdentiteEspace } from '../achatscommun/identite-espace.js';
 import { enDepassement, enDiscussion, petitsBandeaux, bandeauxFacture, depassementsParLigne, mentionLigne, confirmationAccepter, messagePrixAccepte, corpsLigne, TITRE_ACCEPTER_PRIX, MESSAGE_A_NEGOCIER, MESSAGE_DEJA_A_NEGOCIER, TEXTES as TEXTES_NEGOCIER, discussionEnCours, negociationEnCoursOuverte, remplaceNegociationTerminee, PHRASE_CLOTURE, TITRE_CLORE, TITRE_REMPLACER, PHRASE_REMPLACEMENT } from '../achatscommun/a-negocier.js';
@@ -286,7 +286,7 @@ export function rendreExaminer(conteneur, factureId, options = {}) {
     const correction = val(co);
     // M16 : `toutesLignes` = ce que la fiche montre (lignes vides et ajoutées comprises) ; `lignes` = celles qui comptent (sans les lignes vides), pour les contrôles.
     const toutesLignes = correction?.lignes ?? val(li);
-    const contenu = await lireContenu(dn, f, siren, val(me), me.status === 'rejected', siren ? null : (f.fournisseur ? await dn.listerMemeNom?.(f.fournisseur, f.id).catch(() => undefined) : []));
+    const contenu = await lireContenuFiche(dn, f, val(me), me.status === 'rejected');
     if (!vivant || n !== numeroLecture) return;
     d = { f, contenu, correction, toutesLignes, lignes: correction?.lignes ? correction.lignes.filter((l) => !l.ligne_vide) : val(li), meme: val(me), essais: val(es), tests: val(te), chantiers: val(ch), agences: val(ag), memeEnEchec: me.status === 'rejected', identite: val(qui), nomsCourts: val(nc) };
     d.f = nommer(d.f);
@@ -309,23 +309,6 @@ export function rendreExaminer(conteneur, factureId, options = {}) {
     }
     rendre();
     void chargerNavigateur();
-  }
-
-  /**
-   * « Même contenu » (13/12/2026) : les voisines du fournisseur (même SIREN, sinon même nom) et les lignes de celles qui ont le même total, comme dans la liste (pastilles.js).
-   * `voisinesNom` : le résultat de `listerMemeNom` (null : liste incomplète ; undefined : lecture en échec). Jamais d'exception : une panne rend les voisines ou leurs lignes null (contrôle gris).
-   */
-  async function lireContenu(dn, f, siren, memeSiren, memeEnEchec, voisinesNom) {
-    if (typeof dn.lireLignesContenu !== 'function') return undefined; // accès sans cette lecture : le contrôle n'est pas ajouté
-    try {
-      let voisines = siren ? (memeEnEchec ? null : memeSiren) : (cleNomFournisseur(f.fournisseur) ? (voisinesNom === undefined ? null : voisinesNom) : []);
-      if (!Array.isArray(voisines)) return { voisines: null, lignesVoisines: null };
-      const avant = candidatsContenu(f, voisines);
-      if (avant.length === 0) return { voisines, lignesVoisines: new Map() };
-      const [lignes, tests] = await Promise.allSettled([dn.lireLignesContenu(avant.map((a) => a.id)), typeof dn.lireTestFacture === 'function' ? dn.lireTestFacture(null) : Promise.resolve(null)]);
-      if (tests.status === 'fulfilled' && tests.value) voisines = voisines.map((a) => (tests.value.has(a.id) ? { ...a, test: true } : a));
-      return { voisines, lignesVoisines: lignes.status === 'fulfilled' ? lignes.value : null };
-    } catch { return { voisines: null, lignesVoisines: null }; }
   }
 
   /** La facture avec sa fiche fournisseur et son nom court, comme dans la liste (`rattacher`). Agences ou fiches illisibles ou coupées : le nom lu, comme avant. */
@@ -618,7 +601,8 @@ export function rendreExaminer(conteneur, factureId, options = {}) {
     });
     const champCh = champChantier(listesPretes);
     if (!listesPretes) champAgence.entree.disabled = true; // listes illisibles : rien à choisir (message + Réessayer au-dessus)
-    const doublon = controles.find((c) => (c.id === 'doublon' || c.id === 'doublon_contenu') && (c.etat === 'anomalie' || c.etat === 'alerte'));
+    const doublonNumero = controles.find((c) => c.id === 'doublon' && (c.etat === 'anomalie' || c.etat === 'alerte'));
+    const doublon = doublonNumero ?? controles.find((c) => c.id === 'doublon_contenu' && (c.etat === 'anomalie' || c.etat === 'alerte'));
     const cadre = (cle, titre, badge, ...enfants) => h('section', { class: 'carte-section examiner-bloc cadre-decision', dataset: { cadre: cle } },
       h('h2', {}, titre, badge ? h('span', { class: 'badge-cadre', dataset: { role: 'badge-cadre' } }, badge) : null), ...enfants);
     remplir(zoneDecision,
@@ -629,7 +613,7 @@ export function rendreExaminer(conteneur, factureId, options = {}) {
         null,
         h('div', { class: 'actions-decision' },
           h('button', { type: 'button', class: 'bouton bouton-principal', disabled: !peutAccepter, dataset: { action: 'accepter' }, onclick: () => accepter(controles) }, icone('check', { taille: 16 }), alertes.length ? 'Accepter malgré les alertes' : 'Accepter'),
-          h('button', { type: 'button', class: 'bouton bouton-secondaire', disabled: occupe, dataset: { action: 'refuser' }, onclick: () => refuser(doublon ? 'Doublon d’une facture déjà reçue.' : '') }, icone('x', { taille: 16 }), 'Refuser'),
+          h('button', { type: 'button', class: 'bouton bouton-secondaire', disabled: occupe, dataset: { action: 'refuser' }, onclick: () => refuser(doublonNumero ? 'Doublon d’une facture déjà reçue.' : '') }, icone('x', { taille: 16 }), 'Refuser'),
           doublon ? h('button', { type: 'button', class: 'bouton bouton-secondaire', disabled: occupe, dataset: { action: 'refuser-doublon' }, onclick: () => refuser('Doublon d’une facture déjà reçue.') }, 'Refuser : c’est un doublon') : null),
         !choixAgence ? h('p', { class: 'aide', dataset: { role: 'aide-accepter' } }, AIDE_ACCEPTER_GRISE) : null,
         chantierFerme ? h('p', { class: 'aide', dataset: { role: 'aide-chantier-ferme' } }, `« Accepter » est grisé. ${chantierFerme}`) : null,
