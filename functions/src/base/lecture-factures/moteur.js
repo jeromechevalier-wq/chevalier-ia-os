@@ -170,9 +170,10 @@ export function mettreEnForme(lu, { typeAvoir = false, espace = null, parCode = 
     const remise = !avoir && montant !== null && montant < 0 && (/\b(remise|rabais|ristourne|deduction)\b/.test(normaliserTexte(designation)) || nombreSur(o.prix_unitaire_ht) < 0);
     const horsPrix = o.frais === true || remise;
     const q = horsPrix ? null : nombreSur(o.quantite);
-    // Prix et remise (L4). `prix_unitaire_ht` rangé = le prix NET. Lecture de tout le monde, contrôlée par le calcul (quantité × prix net = total de ligne) :
+    // Prix et remise (L4). `prix_unitaire_ht` rangé = le prix NET. Lecture de tout le monde, contrôlée par le calcul (quantité × prix net = total de ligne), avec la MÊME tolérance que le contrôle de ligne
+    // de l'écran (`ecartDeLigne`, corrections-logique.js : max(2 centimes, quantité × 0,5 centime), signes ignorés) :
     //  - le prix lu colle au total : il est net, la remise est gardée (et le prix brut imprimé, s'il colle, est rangé comme « Prix un. ») ;
-    //  - sinon, avec une remise lue : le prix lu (ou « prix_brut_ht ») est le BRUT, le net = brut × (1 − remise) est rangé, seulement si quantité × net retombe sur le total à 1 centime ;
+    //  - sinon, avec une remise lue : le prix lu (ou « prix_brut_ht ») est le BRUT, le net = brut × (1 − remise) (arrondi à 4 décimales) est rangé, seulement si quantité × net retombe sur le total dans la tolérance ;
     //  - sinon, ou sans remise lue mais un total plus bas de 0,5 à 80 % que quantité × prix : la remise est écartée et signalée « à vérifier » (jamais de correction silencieuse).
     // Règle propre à un fournisseur (parCode) : le code sait déjà que le prix est net, rien n'est touché.
     let remisePct = horsPrix ? null : pourcentSur(o.remise_pct);
@@ -180,13 +181,13 @@ export function mettreEnForme(lu, { typeAvoir = false, espace = null, parCode = 
     let brut = null;
     if (!parCode && !horsPrix) {
       const brutLu = nombreSur(o.prix_brut_ht ?? o.prix_catalogue_ht);
-      const colle = (p) => p !== null && q !== null && montant !== null && Math.abs(q * p - montant) <= 0.02;
-      if (colle(px)) {
-        if (brutLu !== null && remisePct !== null && Math.abs(brutLu * (1 - remisePct / 100) - px) <= 0.011) brut = brutLu;
+      const proche = (p) => p !== null && q !== null && montant !== null && Math.abs(Math.round(Math.abs(q * p) * 100) - Math.round(Math.abs(montant) * 100)) <= Math.max(2, Math.abs(q) * 0.5);
+      if (proche(px)) {
+        if (brutLu !== null && remisePct !== null && Math.abs(brutLu * (1 - remisePct / 100) - px) <= Math.max(0.011, px * 0.005)) brut = brutLu;
       } else if (remisePct !== null) {
-        const b = brutLu ?? px;
-        const net = b === null ? null : b * (1 - remisePct / 100);
-        if (net !== null && q !== null && montant !== null && Math.abs(q * net - montant) <= 0.011) { brut = b; px = Math.round(net * 10000) / 10000; } else { remisePct = null; remiseAVerifier = true; }
+        const bl = brutLu ?? px;
+        const net = bl === null ? null : bl * (1 - remisePct / 100);
+        if (net !== null && proche(net)) { brut = bl; px = Math.round(net * 10000) / 10000; } else { remisePct = null; remiseAVerifier = true; }
       } else if (px !== null && px > 0 && q !== null && q > 0 && montant !== null && montant > 0) {
         const implicite = 1 - montant / (q * px);
         if (implicite >= 0.005 && implicite <= 0.8) remiseAVerifier = true;
@@ -419,7 +420,9 @@ function releverParPosition(forme, { rangs = [], avertissements }) {
   const r = forme.releves;
   if (!r) return;
   const brutes = Object.fromEntries(r.extras.flatMap((e, i) => (e.brut === null ? [] : [[i + 1, e.brut]])));
-  const { bons, avertissements: av } = bonsDesLignes({ lignes: forme.lignes, blIa: r.extras.map((e) => e.bl), rangs, nb: r.nbTableau });
+  const { bons, avertissements: av } = bonsDesLignes({ lignes: forme.lignes, blIa: r.extras.map((e) => e.bl), rangs, nb: r.nbTableau, numeroFacture: forme.scan.numero });
+  // Le tableau reflète le PDF : dès qu'une ligne a un prix brut imprimé, les lignes SANS remise portent leur prix (brut = net) dans la colonne « Prix un. HT », au lieu d'une case vide.
+  if (Object.keys(brutes).length) forme.lignes.forEach((l, i) => { if (i < r.nbTableau && brutes[i + 1] === undefined && l.prix_unitaire_ht !== null && l.prix_unitaire_ht !== undefined && !l.remise_pct) brutes[i + 1] = l.prix_unitaire_ht; });
   for (const a of av) if (!avertissements.includes(a)) avertissements.push(a);
   const ex = forme.scan.extraction;
   if (!bons.length && !Object.keys(brutes).length) return;
