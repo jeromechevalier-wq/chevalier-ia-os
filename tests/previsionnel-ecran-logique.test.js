@@ -6,6 +6,7 @@ import { readFileSync } from 'node:fs';
 import { creerServicePrevisionnel } from '../functions/src/base/previsionnel-base.js';
 import { validerConfiguration } from '../functions/src/base/porte-base.js';
 import { fausseBase } from './_previsionnel-fausse-base.js';
+import { lireClasseur, ecrireMontants } from '../functions/src/previsionnel/index.js';
 import { fabriquerClasseur } from './_previsionnel-classeur.js';
 import {
   montantCase, montantEuros, titreMois, nomMois, styleDeCase, largeursEnPourcent, construireRangees, messageAncienFichier, titreRecapitulatif, messageErreur, messageGeste, messageErreurFenetre, phraseCasesNonEcrites, verifierMetadonnees, verifierContenuExcel,
@@ -140,6 +141,25 @@ describe('P6 forme de previsionnel_lire_etat (ce que l\'écran lit)', () => {
     assert.ok(Object.keys(e.colonnes_mois).length === 12 && !Object.keys(e.styles).some((a) => !montrees.has(/^[A-Z]+/.exec(a)[0])));
     const e6 = await app('previsionnel_lire_etat', { mois: 6 });
     assert.deepEqual(e6.mois_affiches, [3, 4, 5, 6]);
+  });
+  test('P6.2 prochain mois à faire : un fichier déjà rempli jusqu\'en mars s\'ouvre sur avril, et un mois passé n\'a jamais « à saisir »', async () => {
+    const app = await monter();
+    await app('previsionnel_deposer_fichier', { nom: 'prev.xlsx', contenu: fabriquerClasseur().octets.toString('base64') });
+    const e = await app('previsionnel_lire_etat', {});
+    assert.equal(e.mois, 4, 'le fichier a des chiffres de janvier à mars : le mois à faire est avril');
+    const passe = await app('previsionnel_lire_etat', { mois: 2 });
+    const aSaisir = passe.lignes.filter((x) => !x.calculee && estASaisir(x.case));
+    assert.equal(aSaisir.length, 0, 'un mois passé : rien à saisir (les cases vides disent seulement « aucun montant »)');
+    assert.ok(passe.lignes.filter((x) => !x.calculee && x.case.valeur === null).every((x) => x.case.manque.code === 'mois_vide'));
+  });
+  test('P6.2 prochain mois à faire : un chiffre isolé en décembre ne rend pas toute l\'année « passée »', async () => {
+    const app = await monter();
+    const F = fabriquerClasseur();
+    const une = lireClasseur(F.octets).lignes.find((l) => !l.calculee && l.valeurs?.[3] != null);
+    const avecDecembre = ecrireMontants(F.octets, 12, [{ ligne: une.ligne, montant: 123400 }], { ecraser: true }).octets;
+    await app('previsionnel_deposer_fichier', { nom: 'prev.xlsx', contenu: Buffer.from(avecDecembre).toString('base64') });
+    const e = await app('previsionnel_lire_etat', {});
+    assert.equal(e.mois, 4, 'une seule case en décembre : le mois à faire reste avril');
   });
   test('P6.4 donnée manquante : chaque case vide d\'un mois sans montant porte un motif (jamais vide), « à saisir » seulement pour le mois choisi', async () => {
     const app = await monter();

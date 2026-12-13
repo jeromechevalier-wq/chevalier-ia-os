@@ -134,11 +134,14 @@ describe('D2. Lecture par code de la facture (aucun appel IA)', () => {
     assert.equal(ligne({ quantite: 1, prix_unitaire_ht: 100, total_ht: 100, remise_pct: 0 }).lignes[0].remise_pct, null);
     const net = ligne({ quantite: 2, prix_unitaire_ht: 70, total_ht: 140, remise_pct: 30 });
     assert.deepEqual([net.lignes[0].remise_pct, net.remiseAVerifier], [30, undefined]);
-    const brut = ligne({ quantite: 1, prix_unitaire_ht: 100, total_ht: 70, remise_pct: 30 });
+    // Prix brut + remise qui retombent sur le total (L4) : le net est recalculé et rangé, sans alerte ; qui ne retombent pas : remise écartée et signalée.
+    const brutJuste = ligne({ quantite: 1, prix_unitaire_ht: 100, total_ht: 70, remise_pct: 30 });
+    assert.deepEqual([brutJuste.lignes[0].remise_pct, brutJuste.lignes[0].prix_unitaire_ht, brutJuste.remiseAVerifier], [30, 70, undefined]);
+    const brut = ligne({ quantite: 1, prix_unitaire_ht: 100, total_ht: 80, remise_pct: 30 });
     assert.deepEqual([brut.lignes[0].remise_pct, brut.remiseAVerifier], [null, true]);
   });
   test('D2.11 de bout en bout : la remise écartée est signalée « remise_a_verifier »', async () => {
-    const c = faux({ ...BASE, total_ht: 70, total_tva: 14, total_ttc: 84, lignes: [{ designation: 'Tube', quantite: 1, prix_unitaire_ht: 100, remise_pct: 30, total_ht: 70, taux_tva: 20 }] });
+    const c = faux({ ...BASE, total_ht: 80, total_tva: 16, total_ttc: 96, lignes: [{ designation: 'Tube', quantite: 1, prix_unitaire_ht: 100, remise_pct: 30, total_ht: 80, taux_tva: 20 }] });
     const lu = await lire([['Facture Exemple numero A1 total 84 EUR pour des tubes']], c);
     assert.ok(lu.avertissements.includes('remise_a_verifier'));
     assert.equal(lu.lignes[0].remise_pct, null);

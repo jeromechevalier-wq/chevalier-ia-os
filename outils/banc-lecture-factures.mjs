@@ -207,7 +207,7 @@ export function detecterFailles({ lecture, obs, texte, controles = [], espace = 
   const textesLignes = lignes.map((l) => `${l.reference_fournisseur ?? ''} ${l.designation}`).join(' ');
   const blLus = Array.isArray(ex.bons) ? ex.bons.map((b) => String(b.numero)) : [];
   const blManquants = (obs?.bons_de_livraison ?? []).filter((b) => !blLus.includes(b) && !textesLignes.includes(b));
-  if (blManquants.length) f.push(F('attention', 'bl_non_lus', `${blManquants.length} numéro(s) de bon de livraison dans le texte (${blManquants.slice(0, 5).join(', ')}${blManquants.length > 5 ? '…' : ''}), aucun dans la lecture (le moteur ne lit les bons que par la règle propre à un fournisseur connu).`));
+  if (blManquants.length) f.push(F('attention', 'bl_non_lus', `${blManquants.length} numéro(s) de bon de livraison dans le texte (${blManquants.slice(0, 5).join(', ')}${blManquants.length > 5 ? '…' : ''}), aucun dans la lecture (le moteur rattache un bon aux lignes quand il est cité en tête d'un bloc de lignes, ou par la règle propre à un fournisseur connu).`));
   // 6. Remises
   const remisesLues = lignes.filter((l) => (l.remise_pct ?? 0) > 0 || (l.montant_ht ?? 0) < 0).length;
   if (obs?.remises_pct.length && !remisesLues) f.push(F('attention', 'remise_non_lue', `Une remise de ${obs.remises_pct.join(' %, ')} % est écrite dans le texte : à vérifier qu'elle est prise en compte (aucune ligne lue ne porte de remise).`));
