@@ -108,6 +108,30 @@ begin
   perform pg_temp.egal((select count(*)::int from public.journal_modifications where table_nom = 'articles_fournisseur' and action = 'update' and avant ->> 'nature_choisie' is null and apres ->> 'nature_choisie' = 'article'), 1, 'S29 : le choix est au journal (qui et par où)');
 end $$;
 
+-- I7 : le cadenas de la nature choisie et du « ce fournisseur vend » : une personne par l'écran seulement ; n8n, un robot ou l'IA sont refusés par la base elle-même
+select pg_temp.devant('espace-a', 'alice@exemple.test', 'n8n');
+set role porte;
+do $$
+begin
+  perform pg_temp.egal(pg_temp.detail_de($q$update public.articles_fournisseur set nature_choisie = 'frais' where id = (select id from g90 where nom = 'vis')$q$), 'personne_obligatoire', 'I7 : n8n ne choisit pas la nature d''un article');
+  perform pg_temp.egal(pg_temp.detail_de($q$update public.fournisseurs set vend = 'services'$q$), 'personne_obligatoire', 'I7 : n8n ne change pas ce que vend un fournisseur');
+end $$;
+reset role;
+select pg_temp.devant('espace-a', 'n8n', 'ecran');
+set role porte;
+do $$
+begin
+  perform pg_temp.egal(pg_temp.detail_de($q$update public.articles_fournisseur set nature_choisie = 'frais' where id = (select id from g90 where nom = 'vis')$q$), 'personne_obligatoire', 'I7 : un acteur sans personne ne choisit pas, même par l''écran');
+end $$;
+reset role;
+select pg_temp.devant('espace-a', 'alice@exemple.test', 'ecran');
+set role porte;
+do $$
+begin
+  perform pg_temp.egal(pg_temp.detail_de($q$update public.fournisseurs set vend = 'services' where id = (select fournisseur_id from public.articles_fournisseur limit 1)$q$), 'ok', 'I7 : une personne, par l''écran, peut dire ce que vend le fournisseur');
+end $$;
+reset role;
+
 -- ------------------------------------------------------------------ S11 : une seule passe en cours par espace ; une passe finie ne repart jamais ; qui, plafond et modèle ne changent pas
 select pg_temp.devant('espace-a', 'alice@exemple.test', 'ecran');
 set role porte;

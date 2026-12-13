@@ -22,7 +22,7 @@ import { construireMessage, lireReponse, MODELE_SUGGESTIONS, PARAMETRES_APPEL, D
 import { trierNature } from './articles-nature.js';
 
 export const ACTION_SUGGESTIONS = 'suggestions_articles';
-export const ETAPES = Object.freeze(['etat', 'lancer', 'continuer', 'arreter']);
+export const ETAPES = Object.freeze(['etat', 'lancer', 'continuer', 'arreter', 'choisir_nature', 'trier_nature']);
 export const PLAFOND_PASSE_EUR = 2;
 export const PLAFOND_MIN_EUR = 0.1;
 export const PLAFOND_MAX_EUR = 50;
@@ -46,9 +46,11 @@ export const MESSAGES = Object.freeze({
   passe_en_cours: 'Une passe est déjà en cours : attends la fin de la vague.',
   passe_finie: 'Cette passe est terminée : lance-en une nouvelle.',
   passe_inconnue: 'Cette passe n\'existe pas.',
+  article_inconnu: 'Cet article n\'existe pas.',
   trop_de_passes: 'Dix passes ont déjà été lancées aujourd\'hui : reprends demain.',
   base_injoignable: 'La base a un souci, réessaie dans un instant.',
   porte_non_branchee: 'La base n’est pas encore branchée.',
+  cle_illisible: 'Le lancement n\'est pas encore réglé sur ce serveur.',
   echec: 'Les suggestions n\'ont pas pu être préparées. Réessaie.',
 });
 const refus = (statut, code, message = MESSAGES[code]) => new ErreurPorte(statut, code, message);
@@ -67,7 +69,10 @@ const SQL_PASSE_VERROUILLEE = `select ${COLONNES_PASSE} from public.suggestions_
 const SQL_PASSE_ETAT = `select ${COLONNES_PASSE}, `
   + 'coalesce((select sum(l.cout_eur) from public.suggestions_ia_lots l where l.passe_id = p.id), 0)::float8 as cout_eur, '
   + '(select count(*) from public.suggestions_ia_lots l where l.passe_id = p.id and l.etat = \'fait\')::int as lots_faits, '
-  + '(select count(*) from public.suggestions_ia_lots l where l.passe_id = p.id and l.etat = \'fait\' and l.cout_eur is null)::int as lots_cout_inconnu '
+  + '(select count(*) from public.suggestions_ia_lots l where l.passe_id = p.id and l.etat = \'fait\' and l.cout_eur is null)::int as lots_cout_inconnu, '
+  + 'coalesce((select sum(coalesce(l.cout_eur, l.cout_engage_eur)) from public.suggestions_ia_lots l where l.passe_id = p.id), 0)::float8 as engage_eur, '
+  + 'greatest(p.articles_total - (select count(distinct la.article_fournisseur_id) from public.suggestions_ia_lots_articles la join public.suggestions_ia_lots l on l.id = la.lot_id where la.passe_id = p.id and l.etat = \'fait\'), 0)::int as articles_non_regardes, '
+  + 'p.lancee_par, p.lignes_triees '
   + 'from public.suggestions_ia_passes p where p.id = $1::uuid';
 const SQL_PASSE_RECENTE = `select p.id from public.suggestions_ia_passes p order by (p.etat = 'en_cours') desc, p.cree_le desc limit 1`;
 const SQL_PASSES_DU_JOUR = 'select count(*)::int as n from public.suggestions_ia_passes p where (p.cree_le at time zone \'Europe/Paris\')::date = (now() at time zone \'Europe/Paris\')::date';
@@ -76,9 +81,9 @@ const SQL_FINIR = 'update public.suggestions_ia_passes set etat = $2, fin_le = n
 const SQL_A_TRIER = 'select article_fournisseur_id, designation, vend, nb_lignes, nb_lignes_sans_quantite_ni_prix from public.articles_a_trier_nature(5000)';
 const SQL_PROPOSER = 'select public.proposer_nature_article($1::uuid, $2, \'regle\', $3, \'haute\') as ecrit';
 const SQL_PROPOSER_IA = 'select public.proposer_nature_article($1::uuid, $2, \'ia\', $3, \'haute\') as ecrit';
-const SQL_ARTICLES = 'select article_fournisseur_id, designation, unite, prix_unitaire_ht::float8 as prix_unitaire_ht, nb_lignes, depense_ht::float8 as depense_ht, regarde_le from public.articles_a_suggerer($1::int, $2::uuid)';
-const SQL_CREER_PASSE = 'insert into public.suggestions_ia_passes (lancee_par, bail_expire_le, plafond_eur, modele, articles_total, lots_total, limite_atteinte) '
-  + 'values ($1, now() + make_interval(secs => $2), $3, $4, $5, $6, $7) returning id';
+const SQL_ARTICLES = 'select article_fournisseur_id, designation, unite, prix_unitaire_ht::float8 as prix_unitaire_ht, nb_lignes, depense_ht::float8 as depense_ht, regarde_le, fournisseur_court, fournisseur, reference, nom_court from public.articles_a_suggerer($1::int, $2::uuid)';
+const SQL_CREER_PASSE = 'insert into public.suggestions_ia_passes (lancee_par, bail_expire_le, plafond_eur, modele, articles_total, lots_total, limite_atteinte, lignes_triees) '
+  + 'values ($1, now() + make_interval(secs => $2), $3, $4, $5, $6, $7, $8) returning id';
 const SQL_LOTS = 'select l.rang, l.essai, l.etat, l.cout_engage_eur::float8 as cout_engage_eur, l.cout_eur::float8 as cout_eur from public.suggestions_ia_lots l where l.passe_id = $1::uuid';
 const SQL_PERIMER_LOTS = 'update public.suggestions_ia_lots set etat = \'a_refaire\' where passe_id = $1::uuid and etat = \'reserve\' and reserve_le < now() - make_interval(secs => $2)';
 const SQL_ESSAIS = 'select la.article_fournisseur_id, max(l.essai)::int as essai from public.suggestions_ia_lots_articles la join public.suggestions_ia_lots l on l.id = la.lot_id '
@@ -125,10 +130,18 @@ export function creerServiceSuggestions({
     if (e instanceof ErreurPorte) return e;
     if (e instanceof ConfigurationAbsente) return refus(503, 'porte_non_branchee');
     if (e instanceof ErreurConnexionBase) return refus(503, 'base_injoignable');
-    if (e?.code === '42P01' || e?.code === '42883') return refus(409, 'non_installe');
+    if (e?.code === '42P01' || e?.code === '42883' || e?.code === '42501') return refus(409, 'non_installe');
     if (e?.code === 'P0001' && (e.detail === 'passe_non_en_cours' || e.detail === 'suggestion_passe_finie')) return refus(409, 'passe_finie');
     if (e?.code === '23505') return refus(409, 'passe_en_cours');
     return refus(500, 'echec');
+  }
+
+  /** La clé OpenRouter, lue UNE fois avant toute réservation (un lot jamais réservé pour rien). */
+  async function cleIA(config) {
+    let cle;
+    try { cle = String((await lireSecret(nomSecretLecture(config.espace))) ?? '').trim(); } catch { throw refus(409, 'cle_illisible'); }
+    if (!cle) throw refus(409, 'ia_non_reglee');
+    return cle;
   }
 
   async function plafondDeLaPasse() {
@@ -146,6 +159,8 @@ export function creerServiceSuggestions({
       articles_total: nombre(p.articles_total), lots_total: nombre(p.lots_total), lots_faits: nombre(p.lots_faits),
       groupes: nombre(p.groupes), articles_proposes: nombre(p.articles_proposes), ecartes: nombre(p.ecartes), hors_articles: nombre(p.hors_articles), confiance_basse: nombre(p.confiance_basse),
       limite_atteinte: p.limite_atteinte === true, plafond_eur: nombre(p.plafond_eur), cout_eur: Math.round(nombre(p.cout_eur) * 10_000) / 10_000, lots_cout_inconnu: nombre(p.lots_cout_inconnu),
+      engage_eur: Math.round(nombre(p.engage_eur ?? p.cout_eur) * 10_000) / 10_000, articles_non_regardes: nombre(p.articles_non_regardes), lancee_par: typeof p.lancee_par === 'string' ? p.lancee_par : null,
+      lignes_triees_par_le_code: nombre(p.lignes_triees),
       modele: p.modele, cree_le: iso(p.cree_le), fin_le: iso(p.fin_le),
     };
   }
@@ -164,12 +179,13 @@ export function creerServiceSuggestions({
     const deja = (await cx.interroger(SQL_LOTS, [passe.id])).rows;
     const depense = deja.reduce((s, l) => s + (l.cout_eur ?? l.cout_engage_eur ?? 0), 0);
     const repondus = deja.map((l) => l.cout_eur).filter((c) => typeof c === 'number');
-    const coutLot = repondus.length ? Math.max(...repondus) : COUT_LOT_PAR_DEFAUT_EUR;
+    // La réservation ne descend jamais sous 0,05 € : un premier lot bon marché, ou un coût de 0, ne désarme pas le plafond.
+    const coutLot = Math.max(COUT_LOT_PAR_DEFAUT_EUR, ...repondus);
     const reste = nombre(passe.plafond_eur) - depense;
-    const n = forcerUnLot ? 1 : Math.min(lotsMax, Math.floor(reste / (coutLot > 0 ? coutLot : COUT_LOT_PAR_DEFAUT_EUR) + 1e-9));
+    const n = forcerUnLot ? 1 : Math.min(lotsMax, Math.floor(reste / coutLot + 1e-9));
     if (n <= 0) return { fin: 'plafond' };
     const articles = (await cx.interroger(SQL_ARTICLES, [ARTICLES_MAX_PAR_PASSE, passe.id])).rows
-      .map((a) => ({ id: a.article_fournisseur_id, designation: a.designation, unite: a.unite, prix_unitaire_ht: a.prix_unitaire_ht, depense: a.depense_ht, nb_lignes: a.nb_lignes, regarde_le: a.regarde_le }));
+      .map((a) => ({ id: a.article_fournisseur_id, designation: a.designation, unite: a.unite, prix_unitaire_ht: a.prix_unitaire_ht, depense: a.depense_ht, nb_lignes: a.nb_lignes, regarde_le: a.regarde_le, fournisseur: a.fournisseur_court ?? a.fournisseur ?? null, reference: a.reference ?? null, nom_court: a.nom_court ?? null }));
     if (articles.length === 0) return { fin: 'terminee' };
     const { lots } = construireLots(articles);
     const essais = new Map((await cx.interroger(SQL_ESSAIS, [passe.id])).rows.map((r) => [r.article_fournisseur_id, r.essai]));
@@ -205,7 +221,7 @@ export function creerServiceSuggestions({
     // Réponse coupée : la dernière ligne est incomplète, on ne garde que les lignes entières.
     let texte = String(rep.texte ?? '');
     if (rep.tronquee) texte = texte.split(/\r?\n/).slice(0, -1).join('\n');
-    const lu = lireReponse(texte, numeros, refusParArticle);
+    const lu = lireReponse(texte, numeros, refusParArticle, new Set((contexte.references ?? []).map((r) => normaliser(r.nom))));
     const euros = rep.cout_dollars === null || rep.cout_dollars === undefined ? null : dollarsEnEuros(rep.cout_dollars);
     return { lot, rep, lu, euros };
   }
@@ -288,9 +304,8 @@ export function creerServiceSuggestions({
   }
 
   /** Une vague entière d'une passe. `pret` : le résultat de preparerVague. */
-  async function jouerVague(config, sous, passeId, utilisateur, pret, pourAssistant) {
+  async function jouerVague(config, sous, passeId, utilisateur, pret, pourAssistant, cle) {
     const debut = maintenant();
-    const cle = String((await lireSecret(nomSecretLecture(config.espace))) ?? '').trim();
     const client = creerClient({ cle });
     const budget = pourAssistant ? VAGUE_ASSISTANT_MS : VAGUE_MAX_MS;
     const resultats = await Promise.all(pret.lots.map((lot) => appelerLot(client, lot, pret.contexte, modele, budget - (maintenant() - debut))));
@@ -303,7 +318,8 @@ export function creerServiceSuggestions({
       return { total, etat: await lireEtat(cx, passeId) };
     });
     if (refuse) throw refus(409, 'ia_refusee');
-    return { ...bilan, lots: resultats.length, lots_a_refaire: resultats.filter((r) => r.erreur).length };
+    const aRefaire = resultats.filter((r) => r.erreur).length;
+    return { ...bilan, lots: resultats.length, lots_a_refaire: aRefaire, tout_echoue: resultats.length > 0 && aRefaire === resultats.length };
   }
 
   const cleVerrou = (config) => `suggestions_ia|${config.espace}`;
@@ -313,11 +329,10 @@ export function creerServiceSuggestions({
     if (!utilisateur.includes('@')) throw refus(403, 'voie_refusee');
     const config = await configuration();
     const sous = { voie: appelant.voie, utilisateur };
-    const cle = String((await lireSecret(nomSecretLecture(config.espace))) ?? '').trim();
-    if (!cle) throw refus(409, 'ia_non_reglee');
+    const cle = await cleIA(config);
     const plafond = await plafondDeLaPasse();
     try {
-      let pret = null; let passeId = null; let rien = null;
+      let pret = null; let passeId = null; let rien = null; let lignesTriees = 0;
       await acces.dansTransaction(config, sous, false, async (cx) => {
         await exigerInstalle(cx);
         if ((await cx.interroger(SQL_VERROU, [cleVerrou(config)])).rows[0]?.pris !== true) throw refus(409, 'passe_en_cours');
@@ -328,20 +343,21 @@ export function creerServiceSuggestions({
         }
         if (nombre((await cx.interroger(SQL_PASSES_DU_JOUR)).rows[0]?.n) >= PASSES_PAR_JOUR) throw refus(409, 'trop_de_passes');
         // T2 : le tri préalable, par le code, avant de fabriquer les lots (un frais n'entre dans aucun lot).
-        for (const p of trierNature((await cx.interroger(SQL_A_TRIER)).rows)) await cx.interroger(SQL_PROPOSER, [p.article_fournisseur_id, p.nature, p.raison]);
-        const articles = (await cx.interroger(SQL_ARTICLES, [ARTICLES_MAX_PAR_PASSE, null])).rows
+        let triees = 0;
+        for (const p of trierNature((await cx.interroger(SQL_A_TRIER)).rows)) { await cx.interroger(SQL_PROPOSER, [p.article_fournisseur_id, p.nature, p.raison]); triees += 1; }
+        const articles = (await cx.interroger(SQL_ARTICLES, [ARTICLES_MAX_PAR_PASSE + 1, null])).rows
           .map((a) => ({ id: a.article_fournisseur_id, designation: a.designation, depense: a.depense_ht, nb_lignes: a.nb_lignes, regarde_le: a.regarde_le }));
-        if (articles.length === 0) { rien = true; return; }
+        if (articles.length === 0) { rien = true; lignesTriees = triees; return; }
         const { lots, limite_atteinte, total } = construireLots(articles);
-        passeId = (await cx.interroger(SQL_CREER_PASSE, [utilisateur, BAIL_MS / 1000, plafond, modele, total, lots.length, limite_atteinte])).rows[0].id;
+        passeId = (await cx.interroger(SQL_CREER_PASSE, [utilisateur, BAIL_MS / 1000, plafond, modele, total, lots.length, limite_atteinte, triees])).rows[0].id;
         const passe = (await cx.interroger(SQL_PASSE_VERROUILLEE, [passeId])).rows[0];
         pret = await preparerVague(cx, passe, { lotsMax: 1, forcerUnLot: true });
         if (pret.fin) { await cx.interroger(SQL_FINIR, [passeId, pret.fin]); pret = null; }
       });
-      if (rien) return { passe: null, message: 'Aucun article libre à regarder.' };
+      if (rien) return { passe: null, lignes_triees_par_le_code: lignesTriees, message: 'Aucun article libre à regarder.' };
       if (!pret) return { passe: await acces.dansTransaction(config, sous, true, (cx) => lireEtat(cx, passeId)) };
-      const r = await jouerVague(config, sous, passeId, utilisateur, pret, g === 'assistant');
-      return { passe: r.etat, vague: { lots: r.lots, lots_a_refaire: r.lots_a_refaire, groupes: r.total.groupes, articles_proposes: r.total.proposes, hors_articles: r.total.hors, ecartes: r.total.ecartes } };
+      const r = await jouerVague(config, sous, passeId, utilisateur, pret, g === 'assistant', cle);
+      return { passe: r.etat, vague: { lots: r.lots, lots_a_refaire: r.lots_a_refaire, tout_echoue: r.tout_echoue, attente_conseillee_s: r.tout_echoue ? 15 : 0, groupes: r.total.groupes, articles_proposes: r.total.proposes, hors_articles: r.total.hors, ecartes: r.total.ecartes } };
     } catch (e) { throw enRefus(e); }
   }
 
@@ -351,6 +367,7 @@ export function creerServiceSuggestions({
     const config = await configuration();
     const sous = { voie: appelant.voie, utilisateur };
     const pourAssistant = g === 'assistant';
+    const cle = await cleIA(config);
     try {
       let pret = null; let fin = null;
       await acces.dansTransaction(config, sous, false, async (cx) => {
@@ -366,8 +383,8 @@ export function creerServiceSuggestions({
       });
       if (fin === 'abandonnee') throw refus(409, 'passe_finie');
       if (!pret) return { passe: await acces.dansTransaction(config, sous, true, (cx) => lireEtat(cx, passeId)) };
-      const r = await jouerVague(config, sous, passeId, utilisateur, pret, pourAssistant);
-      return { passe: r.etat, vague: { lots: r.lots, lots_a_refaire: r.lots_a_refaire, groupes: r.total.groupes, articles_proposes: r.total.proposes, hors_articles: r.total.hors, ecartes: r.total.ecartes } };
+      const r = await jouerVague(config, sous, passeId, utilisateur, pret, pourAssistant, cle);
+      return { passe: r.etat, vague: { lots: r.lots, lots_a_refaire: r.lots_a_refaire, tout_echoue: r.tout_echoue, attente_conseillee_s: r.tout_echoue ? 15 : 0, groupes: r.total.groupes, articles_proposes: r.total.proposes, hors_articles: r.total.hors, ecartes: r.total.ecartes } };
     } catch (e) { throw enRefus(e); }
   }
 
@@ -381,6 +398,7 @@ export function creerServiceSuggestions({
         const passe = (await cx.interroger(SQL_PASSE_VERROUILLEE, [passeId])).rows[0];
         if (!passe) throw refus(404, 'passe_inconnue');
         if (passe.etat !== 'en_cours') throw refus(409, 'passe_finie');
+        if (passe.vague_en_cours === true) throw refus(409, 'passe_en_cours');   // pas pendant une vague : la réponse payée serait jetée
         await cx.interroger(SQL_FINIR, [passeId, 'arretee']);
         return { passe: await lireEtat(cx, passeId) };
       });
@@ -400,7 +418,39 @@ export function creerServiceSuggestions({
     } catch (e) { throw enRefus(e); }
   }
 
-  const CLES = Object.freeze(['action', 'etape', 'passe_id']);
+  /** « C'est un article » (ou frais, ou charge) : le choix d'une PERSONNE (écran ou assistant), journalisé par la base ; jamais n8n. */
+  async function choisirNature(appelant, articleId, nature) {
+    const utilisateur = qui(appelant);
+    if (!utilisateur.includes('@')) throw refus(403, 'voie_refusee');
+    const config = await configuration();
+    try {
+      return await acces.dansTransaction(config, { voie: appelant.voie, utilisateur }, false, async (cx) => {
+        await exigerInstalle(cx);
+        const r = (await cx.interroger('select public.choisir_nature_article($1::uuid, $2, $3) as r', [articleId, nature, utilisateur])).rows[0]?.r ?? {};
+        return { article_id: articleId, nature: r.nature ?? nature, inchange: r.inchange === true };
+      });
+    } catch (e) {
+      if (e?.code === 'P0001' && e.detail === 'article_introuvable') throw refus(404, 'article_inconnu');
+      if (e?.code === 'P0001' && (e.detail === 'nature_invalide' || e.detail === 'personne_obligatoire')) throw refus(400, 'demande_invalide');
+      throw enRefus(e);
+    }
+  }
+  /** Le tri préalable par le code, seul (sans passe ni IA) : rend le nombre de lignes classées. */
+  async function trierNatureSeul(appelant) {
+    const utilisateur = qui(appelant);
+    if (!utilisateur.includes('@')) throw refus(403, 'voie_refusee');
+    const config = await configuration();
+    try {
+      return await acces.dansTransaction(config, { voie: appelant.voie, utilisateur }, false, async (cx) => {
+        await exigerInstalle(cx);
+        let n = 0;
+        for (const p of trierNature((await cx.interroger(SQL_A_TRIER)).rows)) { await cx.interroger(SQL_PROPOSER, [p.article_fournisseur_id, p.nature, p.raison]); n += 1; }
+        return { lignes_triees_par_le_code: n };
+      });
+    } catch (e) { throw enRefus(e); }
+  }
+
+  const CLES = Object.freeze(['action', 'etape', 'passe_id', 'article_id', 'nature']);
 
   /** Route /action de la porte : { action: 'suggestions_articles', etape, passe_id? }. La porte a déjà reconnu l'appelant (jeton vérifié, compte autorisé). */
   async function executer(appelant, demande) {
@@ -415,10 +465,17 @@ export function creerServiceSuggestions({
       if (!g) throw refus(403, 'voie_refusee');                                   // n8n, robots, routine : refus avant la base
       if (d.etape !== 'etat' && g === 'assistant' && !PROFILS_ECRITURE.includes(appelant.profil)) throw refus(403, 'profil_insuffisant');   // sans profil connu : fermé
       if ((d.etape === 'continuer' || d.etape === 'arreter') && d.passe_id === undefined) throw refus(400, 'demande_invalide');
+      const natureEtape = d.etape === 'choisir_nature' || d.etape === 'trier_nature';
+      if (!natureEtape && (d.article_id !== undefined || d.nature !== undefined)) throw refus(400, 'demande_invalide');
+      if (natureEtape && d.passe_id !== undefined) throw refus(400, 'demande_invalide');
+      if (d.etape === 'choisir_nature' && (typeof d.article_id !== 'string' || !UUID.test(d.article_id) || !['article', 'frais', 'charge'].includes(d.nature))) throw refus(400, 'demande_invalide');
+      if (d.etape === 'trier_nature' && (d.article_id !== undefined || d.nature !== undefined)) throw refus(400, 'demande_invalide');
       let r;
       if (d.etape === 'etat') r = await etat(appelant, d.passe_id);
       else if (d.etape === 'lancer') { if (d.passe_id !== undefined) throw refus(400, 'demande_invalide'); r = await lancer(appelant, g); }
       else if (d.etape === 'continuer') r = await continuer(appelant, g, d.passe_id);
+      else if (d.etape === 'choisir_nature') r = await choisirNature(appelant, d.article_id, d.nature);
+      else if (d.etape === 'trier_nature') r = await trierNatureSeul(appelant);
       else r = await arreter(appelant, d.passe_id);
       noter('ok');
       return { ok: true, ...r };
@@ -429,5 +486,5 @@ export function creerServiceSuggestions({
     }
   }
 
-  return { actions: Object.freeze([ACTION_SUGGESTIONS]), executer, etat, lancer, continuer, arreter };
+  return { actions: Object.freeze([ACTION_SUGGESTIONS]), executer, etat, lancer, continuer, arreter, choisirNature, trierNatureSeul };
 }

@@ -518,7 +518,7 @@ export const lancer_suggestions_articles_achat = {
   nom: 'lancer_suggestions_articles_achat',
   profils: [...PROFILS_ECRITURE_ACHATS],
   stricte: true,
-  description: 'Demande des SUGGESTIONS À L\'IA sur les articles des fournisseurs (regroupements proposés, jamais validés : une personne les accepte ou les refuse à l\'écran des Articles). Sans passeId : lance une NOUVELLE passe (10 par jour au plus, plafond d\'argent par passe) et joue sa première vague. Avec passeId : joue la vague suivante de cette passe. UNE vague par appel (5 groupes de 30 articles au plus) : relance avec le passeId tant que l\'état est en_cours. Demande l\'accord de la personne avant de lancer : l\'IA est payante.',
+  description: 'Demande des SUGGESTIONS À L\'IA sur les articles des fournisseurs (regroupements proposés, jamais validés : une personne les accepte ou les refuse à l\'écran des Articles). Sans passeId : lance une NOUVELLE passe (10 par jour au plus, plafond d\'argent par passe) et joue sa première vague. Avec passeId : joue la vague suivante de cette passe. UNE vague par appel (5 lots de 30 articles au plus) : relance avec le passeId tant que l\'état est en_cours. Demande l\'accord de la personne avant de lancer : l\'IA est payante.',
   schema: { passeId: uuid.optional().describe('Absent : nouvelle passe. Présent : la vague suivante de cette passe (lire_suggestions_articles_achat).') },
   executer: (contexte) => service(contexte).suggestionsArticles({ email: contexte.email, voie: voieDeLAssistant(contexte.acteur), profil: contexte.profil, etape: contexte.args?.passeId ? 'continuer' : 'lancer', passeId: contexte.args?.passeId }),
 };

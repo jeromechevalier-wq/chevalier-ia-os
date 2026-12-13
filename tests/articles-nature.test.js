@@ -14,15 +14,15 @@ describe('S25 les cas clairs sont classés', () => {
     assert.equal(nature('Ciment gris 25 kg', { vend: null }), null);
   });
   test('S25 règle (b) : toutes les lignes sans quantité ni prix unitaire donnent un frais ; une seule ligne avec un prix suffit à garder l\'article', () => {
-    assert.equal(nature('Remise exceptionnelle', { nb_lignes: 2, nb_lignes_sans_quantite_ni_prix: 2 }), 'frais');
-    assert.equal(nature('Remise exceptionnelle', { nb_lignes: 2, nb_lignes_sans_quantite_ni_prix: 1 }), null);
-    assert.equal(nature('Remise exceptionnelle', { nb_lignes: 0, nb_lignes_sans_quantite_ni_prix: 0 }), null, 'aucune ligne : on ne conclut pas');
+    assert.equal(nature('Ajustement divers', { nb_lignes: 2, nb_lignes_sans_quantite_ni_prix: 2 }), 'frais');
+    assert.equal(nature('Ajustement divers', { nb_lignes: 2, nb_lignes_sans_quantite_ni_prix: 1 }), null);
+    assert.equal(nature('Ajustement divers', { nb_lignes: 0, nb_lignes_sans_quantite_ni_prix: 0 }), null, 'aucune ligne : on ne conclut pas');
   });
   test('S25 règle (c) : un mot de frais ENTIER dans une désignation courte', () => {
-    for (const d of ['Frais de port', 'TRANSPORT', 'Livraison chantier', 'Emballage perdu', 'Consigne palette retournable', 'Eco-participation DEEE', 'Taxe gazole']) assert.equal(nature(d), 'frais', d);
+    for (const d of ['Frais de port', 'TRANSPORT', 'Livraison chantier', 'Transport camion', 'Eco contribution', 'Remise exceptionnelle', 'Consigne palette retournable', 'Eco-participation DEEE', 'Taxe gazole']) assert.equal(nature(d), 'frais', d);
   });
   test('S25 règle (d) : un mot de charge entier', () => {
-    for (const d of ['Loyer décembre', 'Assurance décennale', 'Abonnement téléphone', 'Cotisation annuelle']) assert.equal(nature(d), 'charge', d);
+    for (const d of ['Loyer décembre', 'Location nacelle 1 jour', 'Abonnement téléphone', 'Cotisation annuelle', 'Honoraires architecte']) assert.equal(nature(d), 'charge', d);
   });
   test('S25 la raison est courte et dit pourquoi', () => {
     const r = classerNature({ designation: 'Frais de port', nb_lignes: 1, nb_lignes_sans_quantite_ni_prix: 0 });
@@ -46,6 +46,18 @@ describe('S27 les faux amis ne sont JAMAIS des frais', () => {
     assert.equal(nature(''), null);
     assert.equal(nature(null), null);
     assert.equal(classerNature(), null);
+  });
+});
+
+describe('B1 un mot de frais ne classe que s\'il est le PREMIER mot (brief §14, T2)', () => {
+  test('B1 les faux amis de la relecture restent des articles', () => {
+    for (const d of ['Chariot de transport', 'Sangle de transport 5 m', 'Caisse de transport outils', 'Film emballage 500 mm', 'Ruban adhésif emballage 50 mm', 'Béton frais C25', 'Mortier frais sac 25 kg',
+      'Câble port USB 2 m', 'Bac de livraison 60 l', 'Harnais assurance antichute', 'Corde assurance 10 mm']) assert.equal(nature(d), null, d);
+  });
+  test('B1 les listes ne contiennent pas les mots écartés du brief', () => {
+    for (const m of ['emballage', 'emballages', 'assurance', 'redevance', 'mutuelle', 'amende']) { assert.ok(!MOTS_FRAIS.includes(m) && !MOTS_CHARGE.includes(m), m); }
+    for (const m of ['remise', 'rabais', 'ristourne', 'acompte', 'franco', 'camionnage', 'indexation', 'debours']) assert.ok(MOTS_FRAIS.includes(m), m);
+    for (const m of ['location', 'formation']) assert.ok(MOTS_CHARGE.includes(m), m);
   });
 });
 

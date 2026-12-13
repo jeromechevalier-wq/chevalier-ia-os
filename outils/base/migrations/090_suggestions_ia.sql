@@ -55,6 +55,7 @@ create table if not exists public.suggestions_ia_passes (
   hors_articles integer not null default 0 check (hors_articles >= 0),
   confiance_basse integer not null default 0 check (confiance_basse >= 0),
   limite_atteinte boolean not null default false,
+  lignes_triees integer not null default 0 check (lignes_triees >= 0),
   fin_le timestamptz
 );
 select public.poser_socle('suggestions_ia_passes');
@@ -66,6 +67,7 @@ comment on column public.suggestions_ia_passes.vague_fin_le is 'Fin prévue de l
 comment on column public.suggestions_ia_passes.plafond_eur is 'Le plafond d''argent de cette passe, en euros.';
 comment on column public.suggestions_ia_passes.modele is 'Le modèle d''IA demandé pour cette passe.';
 comment on column public.suggestions_ia_passes.articles_total is 'Nombre d''articles à regarder au lancement.';
+comment on column public.suggestions_ia_passes.lignes_triees is 'Nombre de lignes classées en frais ou charge par le code (tri préalable) au lancement de la passe.';
 comment on column public.suggestions_ia_passes.lots_total is 'Nombre de lots estimé au lancement.';
 comment on column public.suggestions_ia_passes.groupes is 'Groupes proposés par l''IA et écrits.';
 comment on column public.suggestions_ia_passes.articles_proposes is 'Articles fournisseurs rangés dans un groupe proposé.';
@@ -364,6 +366,40 @@ begin
   -- L'écriture est journalisée par le déclencheur du socle (qui, par où, avant et après).
   return jsonb_build_object('article_fournisseur_id', p_article, 'nature', p_nature);
 end $$;
+
+-- Le cadenas de la nature choisie et du « ce fournisseur vend » (relecture Fable de la PR 1132, I7) : seule une PERSONNE, par l'écran ou un assistant, les change (jamais n8n, jamais un robot,
+-- jamais l'IA). Un déclencheur sans « security definer ».
+create or replace function public.articles_nature_garde() returns trigger
+language plpgsql
+set search_path = public, pg_temp as $$
+declare v_par_ou text := public.par_ou_courant();
+begin
+  if new.nature_choisie is distinct from old.nature_choisie then
+    if v_par_ou is null or v_par_ou <> all (array['ecran', 'assistant', 'assistant:claude', 'assistant:chatgpt'])
+       or not public.est_personne_valide(current_setting('app.utilisateur', true)) then
+      raise exception 'Nature d''un article : le choix est fait par une personne' using errcode = 'P0001', detail = 'personne_obligatoire';
+    end if;
+  end if;
+  return new;
+end $$;
+create or replace function public.fournisseurs_vend_garde() returns trigger
+language plpgsql
+set search_path = public, pg_temp as $$
+declare v_par_ou text := public.par_ou_courant();
+begin
+  if new.vend is distinct from old.vend then
+    if v_par_ou is null or v_par_ou <> all (array['ecran', 'assistant', 'assistant:claude', 'assistant:chatgpt'])
+       or not public.est_personne_valide(current_setting('app.utilisateur', true)) then
+      raise exception 'Ce que vend un fournisseur : le choix est fait par une personne' using errcode = 'P0001', detail = 'personne_obligatoire';
+    end if;
+  end if;
+  return new;
+end $$;
+revoke all on function public.articles_nature_garde(), public.fournisseurs_vend_garde() from public, porte, robot_reflets, indicateurs, robot_courrier, robot_lecture;
+drop trigger if exists ba_articles_nature_garde on public.articles_fournisseur;
+create trigger ba_articles_nature_garde before update of nature_choisie on public.articles_fournisseur for each row execute function public.articles_nature_garde();
+drop trigger if exists ba_fournisseurs_vend_garde on public.fournisseurs;
+create trigger ba_fournisseurs_vend_garde before update of vend on public.fournisseurs for each row execute function public.fournisseurs_vend_garde();
 
 -- ------------------------------------------------------------------ 5. Les droits (rôle par rôle)
 revoke all on public.suggestions_ia_passes, public.suggestions_ia_lots, public.suggestions_ia_lots_articles from public, porte, robot_reflets, indicateurs, robot_courrier, robot_lecture;
