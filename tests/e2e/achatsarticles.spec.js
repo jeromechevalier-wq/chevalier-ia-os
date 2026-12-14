@@ -141,7 +141,7 @@ test('V10 E4 base Supabase (maison de Jérôme, adresse .supabase.co inventée) 
 
 test('E5 refuser une suggestion de groupe (décocher dans la fenêtre), puis « Annuler » dans les 8 secondes', async ({ page }, info) => {
   await ouvrirEcran(page);
-  await ligne(page, 'a5').locator('.pastille-rapprochement').click();
+  await parent(page, 'r2').locator('.pastilles-ligne > button').first().click(); // une sous-ligne suggestion ouvre l’article lu ; le Rapprochement s’ouvre par la ligne parent
   await expect(fenetre(page)).toBeVisible();
   await expect(fenetre(page).locator('tr[data-article]')).toHaveCount(2);
   await expect(fenetre(page).locator('tr[data-article="a6"]')).toContainText('suggéré par l’IA');
@@ -492,7 +492,7 @@ test('A45-1 rapprocher 2 articles avec un service lent : liste et compteurs à j
 
 test('A45-1 refuser puis revenir en arrière avec un service lent : « À rapprocher » puis « À valider » tout de suite (A57)', async ({ page }) => {
   await ouvrirEcran(page, { retardEcriture: RETARD_MS });
-  await ligne(page, 'a5').locator('.pastille-rapprochement').click();
+  await parent(page, 'r2').locator('.pastilles-ligne > button').first().click(); // une sous-ligne suggestion ouvre l’article lu ; le Rapprochement s’ouvre par la ligne parent
   await fenetre(page).locator('tr[data-article="a6"] input[type=checkbox]').uncheck();
   await enregistrer(page).click();
   await page.waitForTimeout(500);
@@ -647,7 +647,7 @@ test('A57 refuser une suggestion : l’article est libre, plus de « Refusé » 
   await page.keyboard.press('Escape');
   await expect(page.getByRole('dialog')).toHaveCount(0);
   // Un groupe de 3 suggestions : on décoche a7, les deux autres sont validées du même clic, a7 est refusée.
-  await ligne(page, 'a5').locator('.pastille-rapprochement').click();
+  await parent(page, 'r2').locator('.pastilles-ligne > button').first().click(); // une sous-ligne suggestion ouvre l’article lu ; le Rapprochement s’ouvre par la ligne parent
   await expect(fenetre(page).locator('tr[data-article]')).toHaveCount(3);
   await fenetre(page).locator('tr[data-article="a7"] input[type=checkbox]').uncheck();
   await enregistrer(page).click();
@@ -680,7 +680,7 @@ test('A57 refuser une suggestion : l’article est libre, plus de « Refusé » 
 
 test('A57 cas d’erreur : l’article a été rapproché entre-temps : « Annuler » dit que la suggestion n’est pas revenue, rien ne casse', async ({ page }, info) => {
   await ouvrirEcran(page, { tables: DONNEES_A57() });
-  await ligne(page, 'a5').locator('.pastille-rapprochement').click();
+  await parent(page, 'r2').locator('.pastilles-ligne > button').first().click(); // une sous-ligne suggestion ouvre l’article lu ; le Rapprochement s’ouvre par la ligne parent
   await fenetre(page).locator('tr[data-article="a7"] input[type=checkbox]').uncheck();
   await enregistrer(page).click();
   await page.waitForTimeout(500);
@@ -704,7 +704,7 @@ test('A57 base Supabase : la bulle dit seulement « Suggestion refusée. » (pas
   const tables = DONNEES_A57();
   tables.suggestions_refusees = tables.suggestions_refusees.filter((r) => r.article_fournisseur_id !== 'a7');
   await ouvrirEcran(page, { tables, adresseBase: https('abcdefghijklmnop.supabase.co') });
-  await ligne(page, 'a5').locator('.pastille-rapprochement').click();
+  await parent(page, 'r2').locator('.pastilles-ligne > button').first().click(); // une sous-ligne suggestion ouvre l’article lu ; le Rapprochement s’ouvre par la ligne parent
   await fenetre(page).locator('tr[data-article="a7"] input[type=checkbox]').uncheck();
   await enregistrer(page).click();
   await page.waitForTimeout(500);
@@ -818,7 +818,7 @@ test('R13 vue des refus illisible (base sans 040) : l’écran charge comme avan
 
 test('R14 refuser dans la fenêtre sans « Annuler » : après la relecture, les articles refusés montrent « Refusé par toi »', async ({ page }, info) => {
   await ouvrirEcran(page);
-  await ligne(page, 'a5').locator('.pastille-rapprochement').click();
+  await parent(page, 'r2').locator('.pastilles-ligne > button').first().click(); // une sous-ligne suggestion ouvre l’article lu ; le Rapprochement s’ouvre par la ligne parent
   await fenetre(page).locator('tr[data-article="a6"] input[type=checkbox]').uncheck();
   await enregistrer(page).click();
   await page.waitForTimeout(500);
@@ -1407,7 +1407,19 @@ test('A75-4.6 base Supabase : « Sans équivalent » grisé avec sa raison, aucu
 
 test('A75-5.1 ordinateur : la pastille est centrée sur sa ligne (désignation sur 2 lignes) et le trait du bas de la cellule « Rapprochement » prolonge celui de la ligne (« Suggestions IA » et « À rapprocher »)', async ({ page }, info) => {
   await ouvrirEcran(page, { tables: DONNEES_A75() });
-  // Une suggestion est une sous-ligne de son article interne (« À valider » + Accepter / Refuser, ligne plus haute) : son alignement se juge sur la capture des suggestions (achatsarticles-suggestions-arbre).
+  // Une suggestion est une sous-ligne de son article interne (« À valider » + Accepter / Refuser) : la ligne est plus haute, on vérifie qu'elle tient dans sa cellule, sans défilement de côté.
+  await page.locator('[data-filtre="suggere"]').click();
+  await deplierTout(page);
+  const sousLigne = ligne(page, 'a5');
+  await expect(sousLigne).toBeVisible();
+  const celluleRapp = await boite(sousLigne.locator('td[data-libelle="Rapprochement"]'));
+  for (const cible of [sousLigne.locator('.pastille-rapprochement'), sousLigne.locator('[data-action="accepter-suggestion"]'), sousLigne.locator('[data-action="refuser-suggestion"]')]) {
+    const b = await boite(cible);
+    expect(b.x + b.width).toBeLessThanOrEqual(celluleRapp.x + celluleRapp.width + 1); // la pastille et les deux boutons restent dans leur colonne
+  }
+  expect(await sansDefilementHorizontal(page)).toBe(true);
+  await capturer(page, info, 'A75-5.1-alignement-suggere');
+  await page.locator('[data-filtre="suggere"]').click();
   for (const [filtre, id] of [['a_rapprocher', 'a3']]) {
     await page.locator(`[data-filtre="${filtre}"]`).click();
     const l = ligne(page, id);
@@ -2067,7 +2079,7 @@ test('C9-2 article seul ou groupe de suggestions de l’IA : la vue du surcoût 
   // La fermeture de la fenêtre relit la liste, donc les surcoûts de la colonne (une lecture de plus, voulue) : on repart de ce nouveau nombre.
   await expect.poll(() => lecturesDe(page, 'v_hausses_cartes')).toBe(2);
   attendu = 2;
-  await ligne(page, 'a5').locator('.pastille-rapprochement').click();
+  await parent(page, 'r2').locator('.pastilles-ligne > button').first().click(); // une sous-ligne suggestion ouvre l’article lu ; le Rapprochement s’ouvre par la ligne parent
   await expect(fenetre(page).locator('.cg-courbe-corps')).not.toHaveAttribute('data-etat', 'chargement');
   await page.waitForTimeout(500);
   expect(await lecturesDe(page, 'v_hausses_cartes')).toBe(attendu);
@@ -2075,7 +2087,7 @@ test('C9-2 article seul ou groupe de suggestions de l’IA : la vue du surcoût 
 
 test('C9-3 une seule phrase au-dessus des boutons (« En enregistrant : 2 suggestions de l’IA seront validées. »), plus de petite ligne sous chaque carte ; toujours juste au-dessus des boutons, même dans une longue fenêtre sur téléphone', async ({ page }, info) => {
   await ouvrirEcran(page, { tables: DONNEES_COURBE() });
-  await ligne(page, 'a5').locator('.pastille-rapprochement').click();
+  await parent(page, 'r2').locator('.pastilles-ligne > button').first().click(); // une sous-ligne suggestion ouvre l’article lu ; le Rapprochement s’ouvre par la ligne parent
   await expect(fenetre(page)).toBeVisible();
   await expect(fenetre(page).locator('tr[data-article]')).toHaveCount(2);
   await expect(fenetre(page).locator('.cg-courbe-corps')).not.toHaveAttribute('data-etat', 'chargement');

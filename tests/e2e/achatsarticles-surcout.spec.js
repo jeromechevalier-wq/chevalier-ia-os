@@ -83,6 +83,8 @@ test('SU3 donnée manquante : « – ⓘ » avec sa raison (article non rapproch
   const libre = caseSurcout(page, 'a5').locator('[data-role="donnee-manquante"]');
   await expect(libre).toHaveText('–', { useInnerText: true });
   await expect(libre.locator('button[data-role="info"] [role="tooltip"]')).toContainText('Surcoût pas encore calculé : la base ne compare que les articles validés.'); // a5 : suggestion de l’IA rangée sous son article interne
+  // Un article « À rapprocher » (a7) : la bulle d'avant, « pas rapproché d'un autre article » (elle reste vérifiée à l'écran, à côté de celle de la suggestion).
+  await expect(caseSurcout(page, 'a7').locator('[data-role="donnee-manquante"] button[data-role="info"] [role="tooltip"]')).toContainText('Pas de comparaison : cet article n’est pas rapproché');
   // Article groupé (a2, groupe r1) sans carte dans la base : « – ⓘ » et la même phrase que la fiche
   const groupe = caseSurcout(page, 'a2').locator('[data-role="donnee-manquante"]');
   await expect(groupe).toHaveText('–', { useInnerText: true });

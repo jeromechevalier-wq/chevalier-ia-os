@@ -20,6 +20,8 @@ export const BULLES_SURCOUT = Object.freeze({
   trop: 'Surcoût non affiché : la liste est trop longue pour être lue en entier. Aucun total partiel n’est montré.',
   'non-groupe': 'Pas de comparaison : cet article n’est pas rapproché d’un autre article. Rapproche-le pour voir ce qu’il coûte en trop.',
   suggestion: 'Surcoût pas encore calculé : la base ne compare que les articles validés. Valide la suggestion pour le voir.',
+  // Le moins cher du groupe est une suggestion : le surcoût des articles validés, calculé par la base contre un autre prix, dirait le contraire de la ligne (« le moins cher · à valider »).
+  moinsCherSuggere: 'Surcoût pas encore calculé : le moins cher de cet article interne est une suggestion de l’IA, que la base ne compare pas encore. Valide la suggestion pour le voir.',
   seul: 'Pas de comparaison : cet article interne n’a qu’un article validé, rien à comparer.',
   comparaison: BULLES_FICHE_ARTICLE.conclusion, // la même phrase que la fiche
   article: BULLES_FICHE_ARTICLE.surcout, // la même phrase que la colonne « En trop par an » de la fiche
@@ -48,6 +50,20 @@ export function calculerSurcouts(liste, lus, periode) {
     if (!parRef.has(refId)) parRef.set(refId, []);
     parRef.get(refId).push(x);
   }
+  // Les articles interne dont le MOINS CHER (prix ramenés, validés ET suggestions, comme la ligne parent) est une suggestion : leur surcoût n'est pas calculé (jamais un chiffre qui contredit « le moins cher · à valider »).
+  const moinsCherSuggere = new Set();
+  const tous = new Map();
+  for (const x of liste ?? []) {
+    const refId = x.reference?.id;
+    if (!refId || !(estLienValide(x, refId) || (x.etat === 'suggere' && x.rapprochement))) continue;
+    if (!tous.has(refId)) tous.set(refId, []);
+    tous.get(refId).push(x);
+  }
+  for (const [refId, membres] of tous) {
+    if (!membres.some((x) => x.etat === 'suggere')) continue;
+    const c = comparerPrix(membres, Object.fromEntries(membres.map((x) => [x.article.id, { coche: true, coefficient: String(x.rapprochement.coefficient) }])));
+    if (c && !c.egal && membres.some((x) => x.etat === 'suggere' && c.moinsChers.includes(x.article.id))) moinsCherSuggere.add(refId);
+  }
   const groupes = new Map();
   for (const [refId, membres] of parRef) {
     const saisies = Object.fromEntries(membres.map((x) => [x.article.id, { coche: true, coefficient: String(x.rapprochement.coefficient) }]));
@@ -62,6 +78,7 @@ export function calculerSurcouts(liste, lus, periode) {
     const refId = x?.reference?.id;
     if (x?.etat === 'suggere' && refId && x.rapprochement) return manque(BULLES_SURCOUT.suggestion);
     if (x?.etat !== 'valide' || !refId || !groupes.has(refId)) return manque(BULLES_SURCOUT['non-groupe']);
+    if (moinsCherSuggere.has(refId)) return manque(BULLES_SURCOUT.moinsCherSuggere);
     const g = groupes.get(refId);
     const c = g.comparaison;
     if (!c) return sansComparaison(g);
@@ -77,13 +94,18 @@ export function calculerSurcouts(liste, lus, periode) {
     const g = groupes.get(l?.referenceId);
     // Un article interne proposé par l'IA (aucun article validé) : la base n'a rien à comparer encore.
     if (!g) return manque(l?.nbValides === 0 ? BULLES_SURCOUT.suggestion : BULLES_SURCOUT.seul);
+    // Vue « Rapprochés » (`valideSeul`) : strictement comme avant, les validés seulement.
+    if (!l.valideSeul && moinsCherSuggere.has(l.referenceId)) return manque(BULLES_SURCOUT.moinsCherSuggere);
     if (!g.comparaison) return sansComparaison(g);
     const b = g.bilan;
+    // Une suggestion plus chère que le moins cher validé : son surcoût n'est pas encore compté, le total est donc « au moins » ce montant.
+    const suggestionsDuGroupe = l.valideSeul ? [] : (tous.get(l.referenceId) ?? []).filter((x) => x.etat === 'suggere');
     if (b.raison === null || b.raison === 'G5') {
       const plusChers = g.comparaison.ids.filter((id) => !g.comparaison.moinsChers.includes(id));
       const retenus = new Set(b.retenus ?? []);
       const sans = g.comparaison.egal ? [] : plusChers.filter((id) => !retenus.has(String(id)));
-      if (sans.length === 0) return montant(b.total ?? 0);
+      if (sans.length === 0 && suggestionsDuGroupe.length === 0) return montant(b.total ?? 0);
+      if (sans.length === 0) return montant(b.total ?? 0, { partiel: true, bulle: `Total incomplet : le surcoût ${suggestionsDuGroupe.length > 1 ? 'des suggestions' : 'de la suggestion'} de l’IA n’est pas encore compté (la base ne compare que les articles validés). Le vrai surcoût est au moins ce montant.` });
       const noms = sans.map((id) => g.membres.find((x) => x.article.id === id)?.fournisseur).filter(Boolean);
       return montant(b.total ?? 0, { partiel: true, bulle: `Total incomplet : ${RAISONS_GROUPE.G4.court}${noms.length ? ` pour ${noms.join(', ')}` : ''}. Le vrai surcoût est au moins ce montant.` });
     }

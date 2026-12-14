@@ -30,20 +30,27 @@ export function moinsChersDe(g) {
 /**
  * Map identifiant d'article interne → le groupe ENTIER (au moins 2 articles, validés ou suggérés), avec ses totaux. `nbValides` / `nbSuggeres` : les deux sortes de membres ;
  * `nb` : tous les membres (les prix, l'acheté et « N fournisseurs » les comptent tous ; la pastille « Article interne · N » ne compte que les validés, règle A58).
+ * `valideSeul` (vue « Rapprochés ») : les totaux (prix, acheté, nombre, fournisseurs, classe) ne portent que sur les articles VALIDÉS, comme avant l'arrivée des suggestions dans
+ * l'arbre ; `articles` garde tous les membres (les suggestions restent dessous, grisées). `moinsCherSuggere` : le moins cher du groupe entier n'est qu'une suggestion (liste « Articles »).
  */
-export function groupesDe(liste) {
-  return new Map(regrouperParAssociation(liste.filter(estMembre)).filter((l) => l.nb >= 2).map((l) => {
+export function groupesDe(liste, { valideSeul = false } = {}) {
+  return new Map(regrouperParAssociation(liste.filter(estMembre)).filter((l) => l.nb >= 2).flatMap((l) => {
     const nbValides = l.articles.filter(estValide).length;
-    return [l.referenceId, {
-      ...l, ...poidsAssociation(l.articles), nbValides, nbSuggeres: l.nb - nbValides,
+    const base = valideSeul ? l.articles.filter(estValide) : l.articles;
+    if (base.length === 0) return [];
+    const t = regrouperParAssociation(base)[0];
+    const g = {
+      ...t, articles: l.articles, ...poidsAssociation(base), nbValides, nbSuggeres: l.nb - nbValides, valideSeul,
       // Les fournisseurs comme on les AFFICHE (nom court sinon vrai nom), comptés une fois chacun sur le vrai nom.
-      fournisseursAffiches: [...new Map(l.articles.map((x) => [x.fournisseur, x.fournisseurAffiche ?? x.fournisseur])).values()].sort((a, b) => normaliser(a).localeCompare(normaliser(b), 'fr')),
-    }];
+      fournisseursAffiches: [...new Map(base.map((x) => [x.fournisseur, x.fournisseurAffiche ?? x.fournisseur])).values()].sort((a, b) => normaliser(a).localeCompare(normaliser(b), 'fr')),
+    };
+    g.moinsCherSuggere = !valideSeul && nbValides < l.nb && l.articles.some((x) => estSuggere(x) && moinsChersDe({ articles: l.articles }).has(x.article.id));
+    return [[l.referenceId, g]];
   }));
 }
 
 /** « 2 fournisseurs » ; deux articles du même fournisseur : « 1 fournisseur · 2 articles ». */
-export const texteFournisseursGroupe = (g) => (g.fournisseursAffiches.length > 1 ? `${g.fournisseursAffiches.length} fournisseurs` : `1 fournisseur · ${g.nb} articles`);
+export const texteFournisseursGroupe = (g) => (g.fournisseursAffiches.length > 1 ? `${g.fournisseursAffiches.length} fournisseurs` : `1 fournisseur · ${g.nb} article${g.nb > 1 ? 's' : ''}`);
 
 /** Le nom d'une ligne simple : l'article « Sans équivalent » porte le nom de son article interne. */
 export const sansEquivalent = (x, groupes) => estValide(x) && !groupes.has(x.reference.id);
@@ -57,7 +64,7 @@ export const nomSimple = (x, groupes) => (sansEquivalent(x, groupes) ? x.referen
  * Rend [{ type: 'groupe', id, groupe, enfants, horsFiltre } | { type: 'article', id, x, nom }].
  */
 export function construireArbre({ liste, passants, associations = null, entier = true, tri, statuts, valeurSurcoutArticle = () => null, valeurSurcoutGroupe = () => null, valeurAvoirArticle = () => null, valeurHausseArticle = () => null }) {
-  const groupes = groupesDe(liste);
+  const groupes = groupesDe(liste, { valideSeul: !!associations });
   const retenues = associations ? new Set(associations.map((l) => l.referenceId)) : null;
   const passe = new Set(passants.map((x) => x.article.id));
   const trouves = new Set();
@@ -72,7 +79,9 @@ export function construireArbre({ liste, passants, associations = null, entier =
     const g = groupes.get(id);
     const membres = entier ? g.articles : g.articles.filter((x) => passe.has(x.article.id));
     const parId = new Map(membres.map((x) => [x.article.id, x]));
-    const enfants = trierAvecNegociation(surPrixAffiche(membres), tri, statuts, valeurSurcoutArticle, valeurAvoirArticle, valeurHausseArticle).map((x) => parId.get(x.article.id));
+    const tries = trierAvecNegociation(surPrixAffiche(membres), tri, statuts, valeurSurcoutArticle, valeurAvoirArticle, valeurHausseArticle).map((x) => parId.get(x.article.id));
+    // Les suggestions forment UN bloc sous les articles validés (un seul trait en pointillés au-dessus, dessin du 06/12/2026), chaque sorte dans l'ordre du tri.
+    const enfants = [...tries.filter((x) => !estSuggere(x)), ...tries.filter(estSuggere)];
     noeuds.push({ type: 'groupe', id, groupe: g, nom: g.nom, enfants, horsFiltre: new Set(membres.filter((x) => !passe.has(x.article.id)).map((x) => x.article.id)) });
   }
   // « Rapprochés » : la colonne « Rapprochement » trie sur le nombre d'articles, comme avant.
