@@ -8,7 +8,7 @@ import { creerGestionnaireBasePorte, validerConfiguration, ConfigurationAbsente 
 import { SQL_CATALOGUE_RELATIONS, SQL_CATALOGUE_FONCTIONS } from '../functions/src/base/porte-requetes.js';
 import { ErreurConnexionBase } from '../functions/src/base/cloudsql.js';
 import { creerServiceEcarts, ACTION_ENREGISTRER, ACTION_CHANGER_CAUSE, ACTION_LIRE, ACTIONS_ECARTS, MESSAGES } from '../functions/src/base/ecarts-lecture.js';
-import { DECLARATIONS, SQL_NUMERATEUR, SQL_NUMERATEUR_PAR_ENTITE, SQL_LUS_ENTETE, SQL_LUS_LIGNES, SQL_LUS_ENTETE_PAR_ENTITE, SQL_LUS_LIGNES_PAR_ENTITE } from '../functions/src/base/ecarts-lecture-declarations.js';
+import { DECLARATIONS, SQL_NOMS_FOURNISSEURS, SQL_NUMERATEUR, SQL_NUMERATEUR_PAR_ENTITE, SQL_LUS_ENTETE, SQL_LUS_LIGNES, SQL_LUS_ENTETE_PAR_ENTITE, SQL_LUS_LIGNES_PAR_ENTITE } from '../functions/src/base/ecarts-lecture-declarations.js';
 
 const ESPACE = 'espace-essai';
 const ORIGINE = 'https://site-essai.web.app';
@@ -42,7 +42,7 @@ const DECL_FICTIVE = Object.freeze({
  * Faux `pg` : les écarts et les causes en mémoire (ajout seul), les réponses de comptage fixées par l'essai. Une requête inattendue LÈVE une erreur.
  * `numerateur`, `lusEntete`, `lusLignes` : lignes rendues ; `liste` : lignes de la vue ; `erreurSur` : un morceau de SQL dont la requête échoue avec `erreur`.
  */
-function fausseBase({ installe = true, ecarts = [], numerateur = [], numerateurParEntite = [], lusEntete = [{ nb_lus: 0 }], lusLignes = [{ nb_lus: 0 }], lusEnteteParEntite = [], lusLignesParEntite = [], liste = [], erreurSur = null, erreur = null } = {}) {
+function fausseBase({ noms = [], installe = true, ecarts = [], numerateur = [], numerateurParEntite = [], lusEntete = [{ nb_lus: 0 }], lusLignes = [{ nb_lus: 0 }], lusEnteteParEntite = [], lusLignesParEntite = [], liste = [], erreurSur = null, erreur = null } = {}) {
   const journal = [];
   const causes = [];
   const lignes = [...ecarts];
@@ -63,6 +63,7 @@ function fausseBase({ installe = true, ecarts = [], numerateur = [], numerateurP
         const c = causes.filter((x) => x.source === source && x.id === id).at(-1);
         return { rows: [{ cause: c?.cause ?? 'ia_trompee', precision_cause: c?.precision ?? null }] };
       }
+      if (sql === SQL_NOMS_FOURNISSEURS) return { rows: noms };
       if (sql === SQL_NUMERATEUR) return { rows: numerateur };
       if (sql === SQL_NUMERATEUR_PAR_ENTITE) return { rows: numerateurParEntite };
       if (sql === SQL_LUS_ENTETE) return { rows: lusEntete };
@@ -215,11 +216,13 @@ describe('RA10 le taux rendu par la porte', () => {
     const base = fausseBase({
       numerateurParEntite: [{ entite_id: FOURNISSEUR_A, champ: 'montant_ttc', nb_ecarts: 2 }, { entite_id: null, champ: 'montant_ttc', nb_ecarts: 1 }],
       lusEnteteParEntite: [{ entite_id: FOURNISSEUR_A, nb_lus: 50 }, { entite_id: null, nb_lus: 6 }], lusLignesParEntite: [{ entite_id: FOURNISSEUR_A, nb_lus: 200 }],
+      noms: [{ entite_id: FOURNISSEUR_A, libelle: 'Fournisseur A' }],
     });
     const r = await service({ base }).s.lire(ECRAN, { type_lecture: 'facture_achat', par: 'entite_champ', champ: 'montant_ttc' });
     assert.equal(r.taux.length, 2);
     const a = r.taux.find((l) => l.entite.id === FOURNISSEUR_A);
     assert.deepEqual([a.nb_ecarts, a.nb_lus, a.taux_pct, a.niveau], [2, 50, 4, 'orange']);
+    assert.deepEqual(a.entite, { id: FOURNISSEUR_A, libelle: 'Fournisseur A' });   // I5 : le nom court en plus de l'identifiant
     const inconnu = r.taux.find((l) => l.entite.raison);
     assert.deepEqual(inconnu.entite, { valeur: null, raison: 'entite_inconnue', message: MESSAGES.entite_inconnue });
     assert.equal(inconnu.niveau, 'rouge');   // 1 sur 6
@@ -279,6 +282,30 @@ describe('RA10 la liste des écarts', () => {
     for (const sur of [{ limite: 201 }, { limite: 0 }, { limite: 1.5 }, { vue: 'tout' }, { par: 'x' }, { pourquoi: 'x' }, { champ: 'inconnu' }, { type_lecture: 'nul' }]) {
       await assert.rejects(s.lire(ECRAN, { type_lecture: 'facture_achat', vue: 'liste', ...sur }), (e) => e.statut === 400 || e.statut === 404, JSON.stringify(sur));
     }
+  });
+});
+
+describe('RA10 corrections de relecture (I3, I4, minuscules)', () => {
+  test('RA10 I3 le taux « par champ » avec un entite_id est refusé en 400 (jamais le taux de tous présenté comme celui d\'un seul), avant d\'ouvrir la base', async () => {
+    const p = service();
+    await assert.rejects(p.s.lire(ECRAN, { type_lecture: 'facture_achat', entite_id: FOURNISSEUR_A }), refuse(400, 'demande_invalide'));
+    await assert.rejects(p.s.lire(ECRAN, { type_lecture: 'facture_achat', par: 'champ', entite_id: FOURNISSEUR_A }), refuse(400, 'demande_invalide'));
+    assert.equal(p.base.ouvertures(), 0);
+  });
+  test('RA13 I4 droits retirés (retour arrière, 42501) : « non installé » 503, en lecture comme en écriture, jamais « l\'écriture n\'a pas pu être faite »', async () => {
+    const e = Object.assign(new Error('permission denied for table ecarts_lecture alice@exemple.test'), { code: '42501' });
+    const p = service({ base: fausseBase({ erreurSur: 'select v.champ', erreur: e }) });
+    await assert.rejects(p.s.lire(ECRAN, { type_lecture: 'facture_achat' }), refuse(503, 'non_installe'));
+    const q = service({ base: fausseBase({ erreurSur: 'insert into public.ecarts_causes', erreur: e }) });
+    await assert.rejects(q.s.changerCause(ECRAN, { source_ecart: 'ecarts_lecture', ecart_id: E1, cause: 'autre', cause_attendue: 'ia_trompee' }), refuse(503, 'non_installe'));
+  });
+  test('RA10 une liste qui atteint la limite le dit (tronquee) ; une liste plus courte non', async () => {
+    const l = (n) => Array.from({ length: n }, (_, i) => ({ ecart_id: `e${i}`, source_ecart: 'ecarts_lecture', type_lecture: 'facture_achat', objet_type: 'facture', objet_id: 'f', champ: 'montant_ht', genre: 'correction', corrige_le: '2026-12-10T08:00:00Z', cause: 'ia_trompee' }));
+    const r = await service({ base: fausseBase({ liste: l(2) }) }).s.lire(ECRAN, { type_lecture: 'facture_achat', vue: 'liste', limite: 2 });
+    assert.equal(r.tronquee, true);
+    const c = await service({ base: fausseBase({ liste: l(1) }) }).s.lire(ECRAN, { type_lecture: 'facture_achat', vue: 'liste', limite: 2 });
+    assert.equal(c.tronquee, false);
+    assert.equal(c.ecarts[0].valeur_lue_connue, true);
   });
 });
 

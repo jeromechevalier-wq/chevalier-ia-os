@@ -251,7 +251,7 @@ const serviceTresoreriePorte = creerServiceTresorerie({
 });
 // Mesure des écarts de la lecture de l'IA (PR R-A, migration 091) : trois actions `ecarts_*` (enregistrer, changer le « pourquoi », lire le taux et la liste), écran seulement ici (le mécanisme générique
 // des services d'écran de la porte : ni n8n ni robot) ; les assistants passent par base/assistant-achats.js. La LECTURE est réservée au compte de Jérôme, contrôlé côté serveur à chaque appel (COMPTES_BASE).
-// Réservé à la maison qui a la base (RESERVEES_JEROME, .github/A-FAIRE.md) ; absent des autres plateformes.
+// Réservé à la maison qui a la base (.github/A-FAIRE.md) ; absent des autres plateformes.
 const serviceEcartsPorte = creerServiceEcarts({
   lireConfiguration: creerLecteurConfiguration({ lireSecret: lecteurSecretsPorte }),
   ouvrirConnexion: ouvreurPorte,

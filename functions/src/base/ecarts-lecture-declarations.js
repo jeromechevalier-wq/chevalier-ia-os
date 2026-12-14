@@ -41,6 +41,9 @@ export const SQL_LUS_LIGNES_PAR_ENTITE = `select coalesce(i.fournisseur_id, (sel
  where l.archive_le is null and l.cree_le >= $1 and l.cree_le < $2 and not exists (select 1 from public.v_factures_test t where t.facture_id = l.facture_id)
  group by 1`;
 
+// Le nom COURT du fournisseur pour la ligne « par fournisseur » (même règle que la migration 074 : nom court, sinon le nom).
+export const SQL_NOMS_FOURNISSEURS = 'select id::text as entite_id, coalesce(nullif(btrim(nom_court), \'\'), nom) as libelle from public.fournisseurs';
+
 export const DECLARATIONS = Object.freeze({
   facture_achat: Object.freeze({
     historique: 'pont',
@@ -51,6 +54,7 @@ export const DECLARATIONS = Object.freeze({
       ligne_reference: 'Référence (ligne)', ligne_designation: 'Désignation (ligne)', ligne_quantite: 'Quantité (ligne)', ligne_unite: 'Unité (ligne)', ligne_prix_unitaire_ht: 'Prix unitaire HT (ligne)',
       ligne_remise_pct: 'Remise (ligne)', ligne_montant_ht: 'Montant HT (ligne)', ligne_taux_tva: 'Taux de TVA (ligne)',
     }),
+    noms_entites: SQL_NOMS_FOURNISSEURS,
     ouvrir: Object.freeze({ ecran: 'achats-factures', parametre: 'facture', mise_en_evidence: 'champ' }),
     lus: Object.freeze({
       entete: Object.freeze({ sql: SQL_LUS_ENTETE, sqlParEntite: SQL_LUS_ENTETE_PAR_ENTITE }),

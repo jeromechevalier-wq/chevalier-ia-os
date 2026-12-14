@@ -138,6 +138,7 @@ begin
   if char_length(new.valeur_lue_brute) > 4000 or char_length(new.valeur_humaine) > 4000 then
     raise exception 'ecarts_lecture : une valeur dépasse 4 000 caractères' using errcode = 'P0001', detail = 'ecart_valeur_trop_longue';
   end if;
+  -- Tolérance de 5 minutes sur la lecture ET la correction (horloges de deux machines) ; en pratique la date de correction (par défaut now()) doit être >= la lecture, donc une lecture dans le futur est refusée par le contrôle suivant.
   if new.lu_le > now() + interval '5 minutes' or new.lu_le < timestamptz '2020-01-01 00:00:00+00' then
     raise exception 'ecarts_lecture : la date de lecture est dans le futur ou avant 2020' using errcode = 'P0001', detail = 'ecart_lu_le_invalide';
   end if;

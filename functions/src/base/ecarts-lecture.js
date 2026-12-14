@@ -117,7 +117,7 @@ export function creerServiceEcarts({ lireConfiguration, ouvrirConnexion, comptes
     if (e instanceof ErreurPorte) return e;
     if (e instanceof ConfigurationAbsente) return refus(503, 'porte_non_branchee');
     if (e instanceof ErreurConnexionBase) return refus(503, 'base_injoignable');
-    if (e?.code === '42P01') return refus(503, 'non_installe');
+    if (e?.code === '42P01' || e?.code === '42501') return refus(503, 'non_installe');   // table absente, OU droits retirés (retour arrière 091-revenir.sql)
     if (e?.code === 'P0001') {
       const d = typeof e.detail === 'string' ? e.detail : '';
       if (d === 'ecart_voie_refusee' || d === 'ecart_personne_obligatoire') return refus(403, 'voie_refusee');
@@ -211,6 +211,7 @@ export function creerServiceEcarts({ lireConfiguration, ouvrirConnexion, comptes
   const ligneListe = (d, v) => ({
     ecart_id: v.ecart_id, source_ecart: v.source_ecart, type_lecture: v.type_lecture, objet_type: v.objet_type, objet_id: v.objet_id, sous_objet_id: v.sous_objet_id ?? null,
     champ: v.champ, libelle_champ: d?.libelles_champs?.[v.champ] ?? v.champ,
+    valeur_lue_connue: v.valeur_lue_connue !== false && v.genre !== 'ajout_ligne',
     valeur_lue: v.genre === 'ajout_ligne' ? manquant('ligne_ajoutee') : v.valeur_lue_connue === false ? manquant('valeur_lue_inconnue') : v.valeur_lue_brute,
     valeur_humaine: v.valeur_humaine ?? null,
     entite: v.entite_id ? { id: v.entite_id, libelle: v.entite_libelle ?? null } : manquant('entite_inconnue'),
@@ -234,6 +235,8 @@ export function creerServiceEcarts({ lireConfiguration, ouvrirConnexion, comptes
     if (!['taux', 'liste'].includes(vue) || !['champ', 'entite_champ'].includes(par) || !['ia_trompee', 'autre', 'toutes'].includes(pourquoi)
       || !(args.champ === undefined || (typeof args.champ === 'string' && d.champs.includes(args.champ))) || !(args.entite_id === undefined || cleValide(args.entite_id))
       || !(args.limite === undefined || (Number.isInteger(args.limite) && args.limite >= 1 && args.limite <= LIMITE_LISTE))) throw refus(400, 'demande_invalide');
+    // Le taux « par champ » n'a aucun filtre de fournisseur : refuser plutôt que rendre, en silence, le taux de tous comme celui d'un seul.
+    if (vue === 'taux' && par === 'champ' && args.entite_id !== undefined) throw refus(400, 'demande_invalide');
     const { du, au } = periode(args);
     const config = await configuration();
     const base = { type_lecture: args.type_lecture, vue, du, au };
@@ -242,7 +245,7 @@ export function creerServiceEcarts({ lireConfiguration, ouvrirConnexion, comptes
         if (!(await cx.interroger(SQL_INSTALLE)).rows[0]?.installe) return { ...base, installe: false, message: MESSAGES.non_installe };
         if (vue === 'liste') {
           const lignes = (await cx.interroger(SQL_LISTE, [args.type_lecture, du, au, args.champ ?? null, args.entite_id ?? null, pourquoi, args.limite ?? LIMITE_LISTE])).rows;
-          return { ...base, installe: true, pourquoi, ecarts: lignes.map((v) => ligneListe(d, v)), ...(lignes.length ? {} : { message: MESSAGES.aucun_ecart }) };
+          return { ...base, installe: true, pourquoi, ecarts: lignes.map((v) => ligneListe(d, v)), tronquee: lignes.length >= (args.limite ?? LIMITE_LISTE), ...(lignes.length ? {} : { message: MESSAGES.aucun_ecart }) };
         }
         const champs = args.champ === undefined ? d.champs : [args.champ];
         const parEntite = par === 'entite_champ';
@@ -253,6 +256,8 @@ export function creerServiceEcarts({ lireConfiguration, ouvrirConnexion, comptes
           const def = famille && d.lus?.[famille];
           lus[famille ?? 'aucune'] = def ? (await cx.interroger(parEntite ? def.sqlParEntite : def.sql, [du, au])).rows : null;
         }
+        const noms = new Map();
+        if (parEntite && d.noms_entites) for (const r of (await cx.interroger(d.noms_entites)).rows) noms.set(r.entite_id, r.libelle);
         const cle = (e, c) => `${e ?? ''}\u0001${c}`;
         const nbEcarts = new Map(ecarts.map((r) => [cle(parEntite ? r.entite_id : null, r.champ), r.nb_ecarts]));
         const lignes = [];
@@ -270,7 +275,7 @@ export function creerServiceEcarts({ lireConfiguration, ouvrirConnexion, comptes
               const famille = d.lus?.de?.(c) ?? null;
               const rows = lus[famille ?? 'aucune'];
               const nb = rows ? Number(rows.find((r) => (r.entite_id ?? null) === e)?.nb_lus ?? 0) : null;
-              lignes.push({ entite: e === null ? manquant('entite_inconnue') : { id: e }, ...ligneTaux(d, c, nbEcarts.get(cle(e, c)) ?? 0, nb, rows !== null) });
+              lignes.push({ entite: e === null ? manquant('entite_inconnue') : { id: e, libelle: noms.get(e) ?? null }, ...ligneTaux(d, c, nbEcarts.get(cle(e, c)) ?? 0, nb, rows !== null) });
             }
           }
         }

@@ -4,8 +4,8 @@
 -- 6 % des factures, 3 % des lignes), puis chronomètre les trois requêtes du service sur 3 mois : le taux par champ, le taux par fournisseur et champ, la liste de 200.
 -- Garde-fous : refuse toute base dont le nom ne contient pas « essai » ni ne commence par « plan », et toute base qui contient déjà des factures ; il faut être superutilisateur (pour couper les
 -- déclencheurs le temps de la génération, `session_replication_role = replica`) ; la migration 091 doit être installée. Il n'écrit rien de durable.
--- Lecture du résultat : « duree_ms » de chaque requête ; la brique est bonne si les trois font moins de 2000 ms. Sinon : NE PAS coder la version simple, écrire le chiffre dans la PR et proposer
--- à Jérôme un compteur mensuel rangé.
+-- Les mesures se font SOUS LE RÔLE `porte` (celui du vrai service, sécurité par ligne active) : en superutilisateur la sécurité par ligne est contournée, l'index (espace_id, …) ne sert plus et les temps
+-- sont faux (environ 4,8 s au lieu de 0,1 s sur les mêmes données). Lecture du résultat : « duree_ms » ; bon si moins de 2000 ms. Sinon : écrire le chiffre dans la PR (d'abord un index, annoncé à Jérôme).
 \set ON_ERROR_STOP on
 begin;
 do $$
@@ -45,6 +45,9 @@ select 'données' as quoi, (select count(*) from public.factures_identite) as fa
 
 -- Les trois requêtes du service (mêmes textes que functions/src/base/ecarts-lecture-declarations.js et ecarts-lecture.js), chronométrées une à une.
 create temp table mesures_volume (requete text, duree_ms numeric, lignes integer);
+grant insert, select on mesures_volume to porte;
+set local session_replication_role = origin;
+set local role porte;
 do $$
 declare t0 timestamptz; n integer; du timestamptz := now() - interval '3 months'; au timestamptz := now() + interval '1 day';
 begin
@@ -77,5 +80,6 @@ begin
        and (v.cause = 'ia_trompee') order by coalesce(v.lu_le, v.corrige_le) desc, v.ecart_id limit 200) q;
   insert into mesures_volume values ('liste de 200', extract(milliseconds from clock_timestamp() - t0), n);
 end $$;
+reset role;
 select requete, round(duree_ms) as duree_ms, lignes, case when duree_ms < 2000 then 'ok (< 2 s)' else 'TROP LENT (>= 2 s) : voir l''en-tête' end as verdict from mesures_volume;
 rollback;
