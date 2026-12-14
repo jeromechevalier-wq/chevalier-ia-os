@@ -60,7 +60,7 @@ import { ouvrirAssociation } from './ecran-association.js';
 import { posteDeArticle, posteDeArticleSeul } from '../achatscommun/onglet-article-liens.js';
 import { estLienValide, TEXTE_BADGE_MOINS_CHER } from './association.js';
 import { ouvrirFiltres } from './filtres.js';
-import { construireArbre, groupesDe, idsDansLeFiltre, moinsChersDe, ouvertDOffice, sansEquivalent, surPrixAffiche, texteFournisseursGroupe } from './arbre.js';
+import { construireArbre, estSuggere, groupesDe, idsDansLeFiltre, moinsChersDe, ouvertDOffice, sansEquivalent, surPrixAffiche, texteFournisseursGroupe } from './arbre.js';
 import { exporterListe } from './export.js';
 import { LIBELLE_HAUSSE, BULLE_MONTANT, lireDetailsHausse, celluleHausse, exportHausse } from '../achatscommun/hausse-an.js';
 import { TEXTES_AVOIR, lireAvoirsListe, celluleAvoirListe } from '../achatscommun/negociation-fournisseur-avoir.js';
@@ -94,6 +94,7 @@ function pastillesDeLigne(pastilles, { etat = null, nom, ouvrirFiche }) {
         'aria-label': `Suggestion IA : ${p.texte} à valider, ouvrir ${nom}`, onclick: ouvrirFiche }, icone('sparkles', { taille: 12 }), p.texte))));
 }
 
+const BULLE_NOM_PROPOSE = 'Nom non renseigné : l’IA n’a pas donné de nom à cet article interne. Ouvre la ligne pour le nommer.';
 const BULLE_ETAT_GROUPE = 'Un article interne n’a pas d’état à lui : déplie la ligne pour voir celui de chaque article fournisseur.';
 const BULLE_AVOIR_GROUPE = 'Le montant se lit article par article : déplie la ligne pour voir celui de chaque article fournisseur.';
 
@@ -485,7 +486,9 @@ export function rendreEcran(conteneur, { lire: lireTout = lireDonnees, lireLePoi
     // Décision du 07/12/2026 : le prix dit son unité (celle de l'article interne), le prix facturé dessous dit la sienne, avec la même fonction.
     return [ramene !== null ? prixAvecUnite(ramene, x.reference.unite_reference, { libelle: 'Dernier prix HT' }) : ouManque(euros(ramene), BULLES_ARTICLES.prix, 'Dernier prix HT'),
       ramene !== null && Math.abs(ramene - net) > 1e-9 ? h('span', { class: 'aide arbre-sous', dataset: { role: 'prix-facture' } }, 'facturé ', prixAvecUnite(net, x.article.unite, { libelle: 'Prix facturé' })) : null,
-      moinsCher ? h('span', { class: 'arbre-sous' }, h('span', { class: 'badge badge-succes', dataset: { role: 'moins-cher' } }, TEXTE_BADGE_MOINS_CHER.toLowerCase())) : null];
+      // Un moins cher qui n'est qu'une suggestion de l'IA le dit : « à valider » (il compte dans la comparaison, l'outil avertit sans bloquer).
+      moinsCher ? h('span', { class: 'arbre-sous' }, h('span', { class: 'badge badge-succes', dataset: { role: 'moins-cher' } }, TEXTE_BADGE_MOINS_CHER.toLowerCase()),
+        estSuggere(x) ? [' ', h('span', { class: 'badge badge-attention', dataset: { role: 'moins-cher-a-valider' } }, 'à valider')] : null) : null];
   }
 
   /** `noeuds` : les lignes de premier niveau (arbre.js). */
@@ -515,13 +518,13 @@ export function rendreEcran(conteneur, { lire: lireTout = lireDonnees, lireLePoi
         h('div', { class: `arbre-nom${enfant ? ' arbre-enfant' : ''}` },
           h('span', { class: 'arbre-marge', 'aria-hidden': 'true' }, enfant ? '↳' : ''), h('div', {}, nomArticle(x, enfant, o.hors)))),
       fournisseur: (x) => h('td', { dataset: { libelle: 'Fournisseur' }, title: libelleAvecSurvol(x.article.fournisseurs?.nom_court, x.fournisseur).titre || null }, x.fournisseurAffiche),
-      prix: (x, enfant, o) => h('td', { class: 'montant', dataset: { libelle: 'Dernier prix HT', role: 'prix-article' } }, x.etat === 'valide' && x.reference && estLienValide(x, x.reference.id) ? prixValide(x, o.moinsCher) : (prixAvecUnite(x.stats.dernierPrix, x.article.unite, { libelle: 'Dernier prix HT' }) ?? ouManque(euros(x.stats.dernierPrix), BULLES_ARTICLES.prix, 'Dernier prix HT'))),
+      prix: (x, enfant, o) => h('td', { class: 'montant', dataset: { libelle: 'Dernier prix HT', role: 'prix-article' } }, (x.etat === 'valide' && x.reference && estLienValide(x, x.reference.id)) || (enfant && estSuggere(x)) ? prixValide(x, o.moinsCher) : (prixAvecUnite(x.stats.dernierPrix, x.article.unite, { libelle: 'Dernier prix HT' }) ?? ouManque(euros(x.stats.dernierPrix), BULLES_ARTICLES.prix, 'Dernier prix HT'))),
       achete: (x) => h('td', { class: 'montant cellule-achete', dataset: { libelle: libelleAchete() } }, h('span', { class: 'texte-achete' }, acheteOuManque(texteAchete(x)))),
       poids: (x) => celluleDePoids(x.poids?.classe ?? null),
       surcout: (x) => h('td', { class: 'montant col-surcout', dataset: { libelle: 'Surcoût sur un an', role: 'surcout-article' } }, celluleSurcout(caseSurcoutArticle(x))),
       // Ligne dépliée : le groupe est déjà dit par la ligne parent ; la case reste vide.
       rapprochement: (x, enfant) => h('td', { class: 'cellule-pastille', dataset: { libelle: 'Rapprochement' } },
-        enfant ? null : pastillesDeLigne(pastillesLigne(x, tailles, taillesSuggestions, refus), { etat: x.etat, nom: x.designationAffichee, ouvrirFiche: () => ouvrir(x) })),
+        enfant ? (estSuggere(x) ? celluleSuggestion(x) : null) : pastillesDeLigne(pastillesLigne(x, tailles, taillesSuggestions, refus), { etat: x.etat, nom: x.designationAffichee, ouvrirFiche: () => ouvrir(x) })),
       negociation: (x) => h('td', { dataset: { libelle: 'État de la négociation', role: 'etat-negociation' } }, celluleEtat(x)),
       nouvelles: (x) => h('td', { dataset: { libelle: 'Sans nouvelles depuis', role: 'sans-nouvelles' } }, celluleNouvelles(x)),
       hausse: (x) => h('td', { class: 'montant', dataset: { libelle: LIBELLE_HAUSSE, role: 'hausse-liste-article' } }, celluleHausseListe(x)),
@@ -532,7 +535,8 @@ export function rendreEcran(conteneur, { lire: lireTout = lireDonnees, lireLePoi
       const id = x.article.id;
       const coche = selection.includes(id);
       const association = !enfant && sansEquivalent(x, groupes) ? x.reference.id : null;
-      return h('tr', { class: `ligne-liste ligne-statique${enfant ? ' ligne-enfant' : ''}${hors ? ' ligne-hors-filtre' : ''}${coche ? ' ligne-cochee' : ''}`, dataset: { article: id, ...(association ? { association } : {}), ...(enfant ? { parent: x.reference.id } : {}) },
+      const suggestion = enfant && estSuggere(x);
+      return h('tr', { class: `ligne-liste ligne-statique${enfant ? ' ligne-enfant' : ''}${suggestion ? ' ligne-suggestion' : ''}${hors ? ' ligne-hors-filtre' : ''}${coche ? ' ligne-cochee' : ''}`, dataset: { article: id, ...(association ? { association } : {}), ...(enfant ? { parent: x.reference.id } : {}) },
         tabIndex: 0, 'aria-label': `Ouvrir : ${x.designationAffichee}, ${x.fournisseurAffiche}`, onclick: surOuverture(() => ouvrir(x)), onkeydown: surOuverture(() => ouvrir(x)) },
         h('td', { class: 'cellule-coche' }, h('label', { class: 'coche-article' }, h('input', { type: 'checkbox', checked: coche, 'aria-label': `Cocher : ${x.designationAffichee}, ${x.fournisseurAffiche}`, onchange: () => bascule(id) }))),
         colonnes.map((c) => cellules[c.id](x, enfant, { hors, moinsCher })));
@@ -541,11 +545,13 @@ export function rendreEcran(conteneur, { lire: lireTout = lireDonnees, lireLePoi
     function ligneGroupe(noeud, ouvert) {
       const g = noeud.groupe;
       const ouvrirGroupeLigne = () => ouvrirLigneAssociation(g, toute);
+      const nomManquant = !g.nom?.trim();
+      const nomGroupe = nomManquant ? 'nom non renseigné' : g.nom;
       const cellulesGroupe = {
         article: () => h('td', { dataset: { libelle: 'Article interne' } }, h('div', { class: 'arbre-nom' },
-          h('button', { type: 'button', class: 'arbre-triangle', 'aria-expanded': String(ouvert), 'aria-label': `${ouvert ? 'Replier' : 'Déplier'} : ${g.nom}`, dataset: { deplier: g.referenceId },
+          h('button', { type: 'button', class: 'arbre-triangle', 'aria-expanded': String(ouvert), 'aria-label': `${ouvert ? 'Replier' : 'Déplier'} : ${nomGroupe}`, dataset: { deplier: g.referenceId },
             onclick: () => deplier(g.referenceId, !ouvert) }, icone(ouvert ? 'chevron-down' : 'chevron-right', { taille: 16 })),
-          h('div', {}, h('button', { type: 'button', class: 'lien-ligne', 'aria-label': `Ouvrir l’article interne : ${g.nom}`, onclick: ouvrirGroupeLigne }, h('span', { class: 'cellule-nom' }, h('b', {}, g.nom))),
+          h('div', {}, h('button', { type: 'button', class: 'lien-ligne', 'aria-label': `Ouvrir l’article interne : ${nomGroupe}`, onclick: ouvrirGroupeLigne }, h('span', { class: 'cellule-nom' }, nomManquant ? valeurManquante(BULLE_NOM_PROPOSE, 'Nom de l’article interne') : h('b', {}, g.nom))),
             g.references.length > 0 ? h('span', { class: 'aide association-refs' }, texteReferencesAssociation(g)) : null))),
         fournisseur: () => h('td', { dataset: { libelle: 'Fournisseurs' }, title: g.fournisseursAffiches.join(', ') }, texteFournisseursGroupe(g)),
         prix: () => h('td', { class: 'montant', dataset: { libelle: 'Dernier prix HT', role: 'prix-association' } }, g.prixMin !== null ? avecUnite(textePrixAssociation(g), g.articles[0].reference.unite_reference, { libelle: 'Dernier prix HT' }) : ouManque(textePrixAssociation(g), BULLES_ARTICLES.prixGroupe, 'Dernier prix HT')),
@@ -554,15 +560,16 @@ export function rendreEcran(conteneur, { lire: lireTout = lireDonnees, lireLePoi
         surcout: () => h('td', { class: 'montant col-surcout', dataset: { libelle: 'Surcoût sur un an', role: 'surcout-association' } }, celluleSurcout(caseSurcoutGroupe(g))),
         // A75 : même règle que les lignes d'articles (pastillesReference) : « Article interne · N », puis « ✨ N suggestions » s'il en reste.
         rapprochement: () => h('td', { class: 'cellule-pastille', dataset: { libelle: 'Rapprochement' } },
-          pastillesDeLigne(pastillesReference({ nom: g.nom, nbValides: g.nb, nbSuggeres: g.nbSuggeres, avecNom: false }), { nom: `l’article interne ${g.nom}`, ouvrirFiche: ouvrirGroupeLigne })),
+          // Un article interne PROPOSÉ (aucun article validé) : la seule pastille « ✨ N suggestions » (décision prise seul, pas de « Article interne · N » : rien n'est validé).
+          pastillesDeLigne(pastillesReference({ nom: g.nom, nbValides: g.nbValides, nbSuggeres: g.nbSuggeres, avecNom: false }).filter((p) => g.nbValides > 0 || p.sorte === 'suggestions'), { nom: `l’article interne ${nomGroupe}`, ouvrirFiche: ouvrirGroupeLigne })),
         negociation: () => h('td', { dataset: { libelle: 'État de la négociation', role: 'etat-negociation' } }, valeurManquante(BULLE_ETAT_GROUPE, 'État de la négociation')),
         nouvelles: () => h('td', { dataset: { libelle: 'Sans nouvelles depuis', role: 'sans-nouvelles' } }, valeurManquante(BULLE_ETAT_GROUPE, 'Sans nouvelles depuis')),
         hausse: () => h('td', { class: 'montant', dataset: { libelle: LIBELLE_HAUSSE, role: 'hausse-liste-association' } }, valeurManquante(BULLE_AVOIR_GROUPE, LIBELLE_HAUSSE)),
         avoir: () => h('td', { class: 'montant', dataset: { libelle: TEXTES_AVOIR.libelle, role: 'avoir-liste-association' } }, valeurManquante(BULLE_AVOIR_GROUPE, TEXTES_AVOIR.libelle)),
       };
-      return h('tr', { class: 'ligne-liste ligne-statique ligne-association', dataset: { association: g.referenceId }, tabIndex: 0, 'aria-label': `Ouvrir l’article interne : ${g.nom}`,
+      return h('tr', { class: 'ligne-liste ligne-statique ligne-association', dataset: { association: g.referenceId }, tabIndex: 0, 'aria-label': `Ouvrir l’article interne : ${nomGroupe}`,
         onclick: surOuverture(ouvrirGroupeLigne), onkeydown: surOuverture(ouvrirGroupeLigne) },
-        h('td', { class: 'cellule-coche' }, h('label', { class: 'coche-article' }, h('input', { type: 'checkbox', 'aria-label': `Cocher les articles de : ${g.nom}`, dataset: { groupe: g.referenceId, membres: JSON.stringify(noeud.enfants.map((x) => x.article.id)) },
+        h('td', { class: 'cellule-coche' }, h('label', { class: 'coche-article' }, h('input', { type: 'checkbox', 'aria-label': `Cocher les articles de : ${nomGroupe}`, dataset: { groupe: g.referenceId, membres: JSON.stringify(noeud.enfants.map((x) => x.article.id)) },
           onchange: (e) => {
             basculeGroupe(noeud.enfants.map((x) => x.article.id), e.target.checked);
             // Rien de coché sans qu'on le voie : les lignes « hors filtre » se montrent.
@@ -581,6 +588,42 @@ export function rendreEcran(conteneur, { lire: lireTout = lireDonnees, lireLePoi
     return h('div', { class: 'zone-tableau' }, h('table', { class: `tableau tableau-articles tableau-liste-unique tableau-arbre` }, largeursColonnes(['coche', ...colonnes.map((c) => c.id)]),
       h('thead', {}, h('tr', {}, h('th', { scope: 'col', class: 'col-coche' }, h('span', { class: 'sr-only' }, 'Cocher')), entetes(enTetes, parAssociation))),
       h('tbody', {}, corps)));
+  }
+
+  /** Sous-ligne d'une suggestion : « À valider » puis les deux gestes sur la ligne (dessin validé du 06/12/2026). Un clic sur un bouton n'ouvre pas la ligne. */
+  function celluleSuggestion(x) {
+    const nom = `${x.designationAffichee}, ${x.fournisseurAffiche}`;
+    return h('div', { class: 'pastilles-ligne suggestion-gestes' },
+      // Le même bouton-pastille que les autres lignes (un clic ouvre le rapprochement), dit « À valider » : le groupe est déjà dit par la ligne parent.
+      pastillesDeLigne([{ sorte: 'a_valider', texte: 'À valider', badge: 'badge-attention', etincelle: false, infobulle: 'Suggestion de l’IA, pas encore validée' }], { etat: 'suggere', nom: x.designationAffichee, ouvrirFiche: () => ouvrir(x) }),
+      h('span', { class: 'suggestion-boutons' },
+        h('button', { type: 'button', class: 'bouton bouton-petit bouton-principal', dataset: { action: 'accepter-suggestion' }, 'aria-label': `Accepter la suggestion : ${nom}`, onclick: () => { void accepterSuggestion(x); } }, 'Accepter'),
+        h('button', { type: 'button', class: 'bouton bouton-petit bouton-secondaire', dataset: { action: 'refuser-suggestion' }, 'aria-label': `Refuser la suggestion : ${nom}`, onclick: () => { void refuserSuggestionLigne(x); } }, 'Refuser')));
+  }
+  /** « Accepter » : la même action que la validation du rapprochement (même article interne, même coefficient), puis la liste se relit. Erreur : le message du serveur. */
+  async function accepterSuggestion(x) {
+    if (verrou || !x?.rapprochement || !x.reference) return;
+    verrou = true;
+    ecrireErreurAction('');
+    const v = { id: x.article.id, referenceId: x.reference.id, coefficient: Number(x.rapprochement.coefficient) };
+    try {
+      await validerRapprochement(v.id, v.referenceId, v.coefficient);
+      if (!vivant) return;
+      toast('Suggestion acceptée.', { duree: 6000 });
+      void chargerApres(ecritValides([v]));
+    } catch (e) {
+      if (vivant) { ecrireErreurAction(messageErreur(e)); relireSiBesoin(e); }
+    } finally {
+      verrou = false;
+    }
+  }
+  /** « Refuser » : le refus habituel (une seule suggestion), avec son bandeau « Annuler » de 8 secondes. */
+  async function refuserSuggestionLigne(x) {
+    if (verrou || !x?.rapprochement) return;
+    try {
+      const m = await sortir([{ action: 'refuser', x }], null);
+      if (m) ecrireErreurAction(m);
+    } catch (e) { if (vivant) ecrireErreurAction(messageErreur(e)); }
   }
 
   /** Le triangle seul déplie ou replie ; le focus reste dessus (clavier). */
@@ -755,7 +798,8 @@ export function rendreEcran(conteneur, { lire: lireTout = lireDonnees, lireLePoi
     const ref = l.articles[0]?.reference;
     if (ref) {
       if (l.articles.some((x) => estLienValide(x, ref.id)) && ouvrirOngletArticle(ref)) return;
-      ouvrirLaFenetre(ref, toute.filter((y) => aUnRapprochement(y) && y.reference?.id === ref.id));
+      // Aucun article validé (article interne proposé par l'IA) : le sous-onglet « Rapprochement », comme le clic sur une suggestion seule.
+      ouvrirRapprochement(ref, toute.filter((y) => aUnRapprochement(y) && y.reference?.id === ref.id));
     }
   }
   /** Les deux gestes de la barre : « Rapprocher ces N articles » (création) et « Ajouter au groupe » (l'association existante + les articles libres cochés). */

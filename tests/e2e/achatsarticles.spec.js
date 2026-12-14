@@ -44,7 +44,7 @@ test('E1 la liste : compteur, filtres en un clic avec leur nombre, une ligne par
   await expect(ligne(page, 'a1')).toContainText('Bois du Sud');
   await expect(ligne(page, 'a1')).toContainText('10,00');
   await expect(interne(page, 'Planche sapin 27').locator('.pastille-rapprochement')).toHaveText('Article interne · 2');
-  await expect(ligne(page, 'a5').locator('.pastille-rapprochement')).toContainText('À valider · article interne de 2');
+  await expect(ligne(page, 'a5').locator('.pastille-rapprochement')).toHaveText('À valider');
   await expect(ligne(page, 'a3').locator('.pastille-rapprochement')).toHaveText('À rapprocher');
   await expect(ligne(page, 'a7').locator('.pastille-rapprochement')).toHaveText('À rapprocher'); // A57 : un ancien refus ne compte plus
   expect(await sansDefilementHorizontal(page)).toBe(true);
@@ -164,7 +164,7 @@ test('E5 refuser une suggestion de groupe (décocher dans la fenêtre), puis « 
   await page.locator('#toasts [data-action="toast-action"]', { hasText: 'Annuler' }).click();
   await expect(page.locator('#toasts')).toContainText('Refus annulé : les 2 suggestions sont revenues.');
   expect(await appels(page)).toEqual(['refuser_suggestion', 'refuser_suggestion', 'annuler_refus_suggestion', 'annuler_refus_suggestion']);
-  await expect(ligne(page, 'a5').locator('.pastille-rapprochement')).toContainText('À valider · article interne de 2');
+  await expect(ligne(page, 'a5').locator('.pastille-rapprochement')).toHaveText('À valider'); // sous-ligne d’un article interne proposé : le groupe est dit par la ligne parent
   // R14 (040) : « Annuler » archive aussi le refus de la paire : aucune pastille « Refusé » ne reste.
   await expect(page.locator('.pastille-refus')).toHaveCount(0);
   expect(await page.evaluate(() => window.__base.tables.v_refus_rapprochements.length)).toBe(0);
@@ -244,6 +244,7 @@ test('SIA-4 le groupe proposé montre « Pourquoi » et « Confiance » ; sans r
   await ouvrirEcran(page, { ia: {} });
   await page.locator('[data-action="demander-suggestions"]').click();
   await expect(page.locator('[data-role="resultat-ia"]')).toBeVisible();
+  await deplierTout(page); // la suggestion arrive sous son article interne, replié
   await ligne(page, 'a3').locator('.pastille-rapprochement').click();
   await expect(fenetre(page).locator('[data-role="raison-ia"]')).toContainText('Pourquoi : même vis, longueur identique');
   await expect(fenetre(page).locator('[data-role="raison-ia"]')).toContainText('Confiance : haute');
@@ -254,6 +255,7 @@ test('SIA-4b (relecture) la raison n\'est pas gardée : « Pourquoi : – ⓘ ·
   await ouvrirEcran(page, { ia: { sansRaison: true } });
   await page.locator('[data-action="demander-suggestions"]').click();
   await expect(page.locator('[data-role="resultat-ia"]')).toBeVisible();
+  await deplierTout(page); // la suggestion arrive sous son article interne, replié
   await ligne(page, 'a3').locator('.pastille-rapprochement').click();
   const raison = fenetre(page).locator('[data-role="raison-ia"]');
   await expect(raison).toContainText('Pourquoi');
@@ -866,10 +868,10 @@ test('A58 un article refusé + un article « À valider · groupe de 2 » : « 2
   await ouvrirEcran(page, { tables: DONNEES_A58() });
   // Un groupe validé de 2 + 1 suggestion de l'IA : la pastille du groupe reste « · 2 » ; la suggestion garde « À valider · groupe de 3 ».
   await expect(interne(page, 'Planche sapin 27').locator('.pastille-rapprochement')).toHaveText('Article interne · 2');
-  await expect(ligne(page, 'a3').locator('.pastille-rapprochement')).toContainText('À valider · article interne de 3');
+  await expect(ligne(page, 'a3').locator('.pastille-rapprochement')).toHaveText('À valider'); // sous-ligne d’un article interne proposé (le groupe est dit par la ligne parent)
   // Le cas de Jérôme : un article dont la suggestion a été refusée (A57 : libre, « À rapprocher ») et un article suggéré par l'IA dans un autre groupe.
   await expect(ligne(page, 'a7').locator('.pastille-rapprochement')).toHaveText('À rapprocher');
-  await expect(ligne(page, 'a5').locator('.pastille-rapprochement')).toContainText('À valider · article interne de 2');
+  await expect(ligne(page, 'a5').locator('.pastille-rapprochement')).toHaveText('À valider');
   await ligne(page, 'a7').locator('input[type=checkbox]').check();
   await ligne(page, 'a5').locator('input[type=checkbox]').check();
   await expect(page.locator('.baa-texte')).toHaveText('2 articles cochés : 2 libres');
@@ -1105,6 +1107,7 @@ test('A75-1.2 A75-1.4 à l’ouverture « Poids : Fort » : seuls les articles A
   await comboPoids(page).locator('[data-action="ouvrir-poids"]').click();
   await cocherToutPoids(page);
   await page.keyboard.press('Escape');
+  await deplierTout(page); // l’article interne proposé par l’IA arrive replié
   await expect(lignesArticles(page)).toHaveCount(7);
   await expect(ligne(page, 'a2').locator('[data-role="poids-article"][data-poids]')).toHaveAttribute('data-poids', 'B');
   await expect(ligne(page, 'a7').locator('.texte-achete')).toHaveText(/^0,00\s€$/);
@@ -1180,13 +1183,13 @@ test('A75-1.3 la liste « Poids € » : A, B, C cochables avec leur nombre ; co
   await expect(textePoids(page)).toHaveText('Poids : Fort, Moyen');
   await panneauPoids(page).locator('input[data-classe="A"]').uncheck();
   await panneauPoids(page).locator('input[data-classe="B"]').uncheck();
-  await expect(lignesArticles(page)).toHaveCount(7);
+  await expect(lignesArticles(page)).toHaveCount(5); // les 2 suggestions (a5, a6) sont sous leur article interne proposé, replié (la fenêtre « Poids € » reste ouverte)
   await expect(textePoids(page)).toHaveText('Poids : tous');
   await panneauPoids(page).locator('input[data-classe="A"]').check();
   await expect(retenues(page)).toHaveCount(3);
   await expect(textePoids(page)).toHaveText('Poids : Fort');
   await cocherToutPoids(page);
-  await expect(lignesArticles(page)).toHaveCount(7);
+  await expect(lignesArticles(page)).toHaveCount(5); // les 2 suggestions (a5, a6) sont sous leur article interne proposé, replié (la fenêtre « Poids € » reste ouverte)
   await expect(textePoids(page)).toHaveText('Poids : tous');
   await page.keyboard.press('Escape');
   await expect(panneauPoids(page)).toBeHidden();
@@ -1213,6 +1216,7 @@ test('A75-1.5 l’en-tête « Acheté (12 mois) » trie (second clic = sens inve
   await expect(page.locator('.pastille-filtre')).toContainText('Acheté à partir de');
   await capturer(page, info, 'A75-1.5-filtre-achete');
   await page.getByRole('button', { name: /^Retirer le filtre : Acheté à partir de/ }).click();
+  await deplierTout(page); // l’article interne proposé par l’IA arrive replié
   await expect(lignesArticles(page)).toHaveCount(7);
   await expect(entonnoir(page, 'achete')).toHaveAttribute('data-filtree', 'non');
 });
@@ -1304,19 +1308,20 @@ const textesPastilles = (loc) => loc.locator('.pastilles-ligne > button').evalua
 
 test('A75-2.1 A75-2.2 mêmes pastilles partout : une ligne validée avec une suggestion en attente montre sa pastille PUIS « ✨ 1 suggestion » (liste, recherche, « Rapprochés ») ; la suggestion n’en a qu’une', async ({ page }, info) => {
   await ouvrirEcran(page, { tables: DONNEES_A75() });
-  await expect.poll(() => textesPastilles(ligne(page, 'a7'))).toEqual(['Sans équivalent', '1 suggestion']);
-  await expect(ligne(page, 'a7').locator('.pastille-rapprochement')).toHaveClass(/badge-seul/);
-  await expect(ligne(page, 'a7').locator('.pastille-suggestions')).toHaveClass(/badge-attention/);
-  await expect(ligne(page, 'a7').locator('.pastille-suggestions svg')).toHaveCount(1);
-  await expect.poll(() => textesPastilles(ligne(page, 'a9'))).toEqual(['À valider · article interne de 2']);
+  // Brief du 14/12/2026 : l’article validé seul (a7) et sa suggestion (a9) forment un article interne (ligne parent) ; la suggestion est une sous-ligne « À valider ».
+  await expect.poll(() => textesPastilles(parent(page, 'r3'))).toEqual(['Sans équivalent', '1 suggestion']);
+  await expect(parent(page, 'r3').locator('.pastille-rapprochement')).toHaveClass(/badge-seul/);
+  await expect(parent(page, 'r3').locator('.pastille-suggestions')).toHaveClass(/badge-attention/);
+  await expect(parent(page, 'r3').locator('.pastille-suggestions svg')).toHaveCount(1);
+  await expect.poll(() => textesPastilles(ligne(page, 'a9').locator('td[data-libelle="Rapprochement"]'))).toEqual(['À valider']);
   await expect.poll(() => textesPastilles(parent(page, 'r1'))).toEqual(['Article interne · 2', '1 suggestion']);
-  await expect.poll(() => textesPastilles(ligne(page, 'a8'))).toEqual(['À valider · article interne de 3']);
+  await expect.poll(() => textesPastilles(ligne(page, 'a8').locator('td[data-libelle="Rapprochement"]'))).toEqual(['À valider']);
   await capturer(page, info, 'A75-2.1-liste-complete');
   await page.getByRole('searchbox', { name: 'Rechercher un article' }).fill('pointe');
-  await expect.poll(() => textesPastilles(ligne(page, 'a7'))).toEqual(['Sans équivalent', '1 suggestion']);
+  await expect.poll(() => textesPastilles(parent(page, 'r3'))).toEqual(['Sans équivalent', '1 suggestion']);
   await page.getByRole('searchbox', { name: 'Rechercher un article' }).fill('');
   await page.locator('[data-filtre="suggere"]').click();
-  await expect.poll(() => textesPastilles(ligne(page, 'a9'))).toEqual(['À valider · article interne de 2']);
+  await expect.poll(() => textesPastilles(ligne(page, 'a9').locator('td[data-libelle="Rapprochement"]'))).toEqual(['À valider']);
   await page.locator('[data-filtre="suggere"]').click();
   await page.locator('[data-filtre="valide"]').click();
   await expect.poll(() => textesPastilles(page.locator('tr[data-association="r3"]'))).toEqual(['Sans équivalent', '1 suggestion']);
@@ -1327,7 +1332,8 @@ test('A75-2.1 A75-2.2 mêmes pastilles partout : une ligne validée avec une sug
 
 test('A75-2.4 clic sur « ✨ 1 suggestion » : la fenêtre « Association » de cet article interne s’ouvre, la suggestion y est ; un seul bouton .pastille-rapprochement par ligne', async ({ page }, info) => {
   await ouvrirEcran(page, { tables: DONNEES_A75() });
-  for (const id of ['a7', 'a8', 'a9', 'a3']) await expect(ligne(page, id).locator('.pastille-rapprochement')).toHaveCount(1);
+  for (const id of ['a8', 'a9', 'a3']) await expect(ligne(page, id).locator('.pastille-rapprochement')).toHaveCount(1);
+  await expect(parent(page, 'r3').locator('.pastille-rapprochement')).toHaveCount(1); // a7 est sous son article interne (ligne parent r3) : la pastille est sur le parent
   await expect(parent(page, 'r1').locator('.pastille-rapprochement')).toHaveCount(1);
   await expect(parent(page, 'r1').locator('.pastille-suggestions')).toHaveAttribute('data-suggestions', '1');
   await parent(page, 'r1').getByRole('button', { name: /^Suggestion IA : 1 suggestion à valider, ouvrir/ }).click();
@@ -1401,7 +1407,8 @@ test('A75-4.6 base Supabase : « Sans équivalent » grisé avec sa raison, aucu
 
 test('A75-5.1 ordinateur : la pastille est centrée sur sa ligne (désignation sur 2 lignes) et le trait du bas de la cellule « Rapprochement » prolonge celui de la ligne (« Suggestions IA » et « À rapprocher »)', async ({ page }, info) => {
   await ouvrirEcran(page, { tables: DONNEES_A75() });
-  for (const [filtre, id] of [['suggere', 'a5'], ['a_rapprocher', 'a3']]) {
+  // Une suggestion est une sous-ligne de son article interne (« À valider » + Accepter / Refuser, ligne plus haute) : son alignement se juge sur la capture des suggestions (achatsarticles-suggestions-arbre).
+  for (const [filtre, id] of [['a_rapprocher', 'a3']]) {
     await page.locator(`[data-filtre="${filtre}"]`).click();
     const l = ligne(page, id);
     await expect(l).toBeVisible();
@@ -1436,7 +1443,7 @@ test('A75-5.2 deux pastilles sur la même ligne, centres alignés (liste complè
     expect(await sansDefilementHorizontal(page)).toBe(true);
   };
   await verifier(parent(page, 'r1'));
-  await verifier(ligne(page, 'a7'));
+  await verifier(parent(page, 'r3'));
   await parent(page, 'r1').scrollIntoViewIfNeeded();
   await capturer(page, info, 'A75-5.2-deux-pastilles-liste');
   await page.locator('[data-filtre="valide"]').click();

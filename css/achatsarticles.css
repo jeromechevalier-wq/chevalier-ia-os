@@ -135,6 +135,12 @@ body:has(.avec-barre) .toasts { bottom: 7.5em; }
 .ligne-hors-filtre td, .ligne-hors-filtre .cellule-nom, .arbre-enfant .lien-ligne { color: var(--texte2); }
 .ligne-hors-filtre .badge, .ligne-hors-filtre .pastille-poids { filter: grayscale(1); }
 .ligne-association .cellule-nom { overflow-wrap: anywhere; }
+/* Suggestion de l'IA rangée sous son article interne (dessin du 06/12/2026) : texte atténué, italique, trait en pointillés ; « À valider » + Accepter / Refuser sur la ligne. */
+.ligne-suggestion td { color: var(--texte2); font-style: italic; border-top: 1px dashed var(--bordure-champ); }
+.ligne-suggestion .lien-ligne, .ligne-suggestion .cellule-nom { color: var(--texte2); font-style: italic; }
+.suggestion-gestes { display: flex; flex-wrap: wrap; gap: var(--esp-2); align-items: center; font-style: normal; }
+.suggestion-boutons { display: inline-flex; flex-wrap: nowrap; gap: var(--esp-2); }
+.suggestion-boutons .bouton-petit { min-height: 0; padding: 3px var(--esp-3); white-space: nowrap; } /* les deux boutons tiennent dans la colonne « Rapprochement » (largeur fixe) */
 
 /* L1 (ordinateur) : largeurs FIXES, les mêmes dans les trois vues (« À rapprocher », « Suggestions IA à valider », « Rapprochés ») et sans filtre : la colonne des cases
    garde sa place partout ; « Article » prend le reste ; un texte long passe à la ligne dans sa colonne au lieu de pousser ses voisines. */

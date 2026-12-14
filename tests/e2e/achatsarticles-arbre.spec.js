@@ -73,10 +73,10 @@ test('2 le triangle seul déplie et replie, au clavier aussi ; « le moins cher 
   await expect(article(page, 'a1')).toHaveCount(0);
 });
 
-test('3 un article non regroupé a sa ligne sans triangle ; « Sans équivalent » porte le nom de l’article interne ; une suggestion n’est jamais rangée sous un parent', async ({ page }) => {
+test('3 un article non regroupé a sa ligne sans triangle ; « Sans équivalent » porte le nom de l’article interne ; les suggestions de l’IA sont rangées sous leur article interne proposé', async ({ page }) => {
   await ouvrir(page);
-  await expect(article(page, 'a5').locator('[data-deplier]')).toHaveCount(0);
-  await expect(article(page, 'a5').locator('.pastille-rapprochement')).toContainText('À valider');
+  await expect(article(page, 'a5')).toHaveCount(0); // replié sous « Colle à bois »
+  await expect(groupe(page, 'r2').locator('.pastilles-ligne > button')).toHaveText(['2 suggestions']); // aucun article validé : la seule pastille
   await expect(article(page, 'a7').locator('.cellule-nom')).toHaveText('Pointe');
   await expect(article(page, 'a7')).toContainText('Pointe tête plate');
   await expect(article(page, 'a7').locator('.pastille-rapprochement')).toHaveText('Sans équivalent');
@@ -92,6 +92,7 @@ test('4 cocher l’article interne coche tous ses articles ; la barre dit le bon
   await expect(article(page, 'a1').locator('input[type=checkbox]')).toBeChecked();
   await article(page, 'a2').locator('input[type=checkbox]').uncheck();
   expect(await parent.evaluate((c) => [c.checked, c.indeterminate])).toEqual([false, true]);
+  await triangle(page, 'r2').click();
   await article(page, 'a5').locator('input[type=checkbox]').check();
   await expect(page.locator('[data-action="ouvrir-association"]')).toContainText('Ajouter à l’article interne');
   await capturer(page, '4-coche-partielle');

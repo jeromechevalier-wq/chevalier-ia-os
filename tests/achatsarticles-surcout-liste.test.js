@@ -166,3 +166,16 @@ describe('S6. la lecture de toutes les cartes', () => {
     assert.equal(await lireTousSurcoutsArticles({ lire: async () => { throw new Error('x'); } }), 'panne');
   });
 });
+
+// Suggestions de l'IA rangées dans l'arbre (14/12/2026) : la base ne compare que les articles validés ; la suggestion et l'article interne proposé disent pourquoi (« – ⓘ »).
+describe('S7 suggestion de l’IA dans l’arbre', () => {
+  const c = calculerSurcouts(LISTE, CARTES, 12);
+  test('la case d’une suggestion dit que la base ne compare que les articles validés', () => {
+    const x = { ...art('s1', 10, 'R7', 'suggere'), rapprochement: { article_reference_id: 'R7', coefficient: 1, valide_le: null } };
+    assert.deepEqual(c.article(x), { etat: 'manque', bulle: BULLES_SURCOUT.suggestion });
+  });
+  test('un article interne proposé (aucun article validé) ne reçoit pas « n’a qu’un article validé »', () => {
+    assert.deepEqual(c.groupe({ referenceId: 'R7', nbValides: 0 }), { etat: 'manque', bulle: BULLES_SURCOUT.suggestion });
+    assert.deepEqual(c.groupe({ referenceId: 'R7' }), { etat: 'manque', bulle: BULLES_SURCOUT.seul }); // comme avant
+  });
+});

@@ -1,6 +1,7 @@
 // « Tous les articles » en tableau à déplier : logique PURE (aucune lecture, aucun écran, aucune écriture). Tout se calcule à partir de la liste déjà construite (construireListe).
-//  - un article interne avec AU MOINS DEUX articles fournisseurs VALIDÉS = une ligne parent, ses articles dessous ;
-//  - tout le reste (non rapproché, suggestion de l'IA, « Sans équivalent ») = une ligne simple. Une suggestion n'est jamais rangée sous un parent.
+//  - un article interne avec AU MOINS DEUX articles fournisseurs, validés OU suggérés par l'IA (dessin validé du 06/12/2026 : « une suggestion est affichée DANS le groupe de l'article interne visé, comme
+//    un article validé, avec un signe non validé ; elle compte dans les prix ») = une ligne parent, ses articles dessous ; un article interne PROPOSÉ (aucun article validé) est donc aussi un parent ;
+//  - tout le reste (non rapproché, « Sans équivalent », suggestion seule de son article interne) = une ligne simple.
 // Un article VALIDÉ s'affiche avec son prix RAMENÉ à l'unité de l'article interne : le filtre « Prix », le tri et « le moins cher » portent sur ce même prix.
 // Les totaux viennent de regrouperParAssociation / poidsAssociation ; le surcoût reste celui de surcout-liste.js.
 import { CRITERES_ARTICLES_VIDES, filtrerArticles, poidsAssociation, prixRamene, regrouperParAssociation, rangPoids } from './logique.js';
@@ -10,9 +11,13 @@ import { trierAvecNegociation } from './vue-negociations.js';
 import { STATUTS_FOURNISSEUR } from '../achatscommun/statuts-fournisseurs.js';
 
 const estValide = (x) => x.etat === 'valide' && !!x.reference && estLienValide(x, x.reference.id);
+/** Suggestion de l'IA en attente de validation, vers un article interne connu. */
+export const estSuggere = (x) => x.etat === 'suggere' && !!x.reference && !!x.rapprochement;
+/** Membre d'un article interne dans l'arbre : un article validé ou une suggestion (qui compte dans les prix, l'outil avertit sans bloquer). */
+const estMembre = (x) => estValide(x) || estSuggere(x);
 
-/** Le prix qu'on LIT sur la ligne : ramené à l'unité de l'article interne pour un article validé, facturé pour les autres. */
-export const prixAffiche = (x) => (estValide(x) ? prixRamene(x.stats.dernierPrix, x.rapprochement.coefficient) : x.stats.dernierPrix);
+/** Le prix qu'on LIT sur la ligne : ramené à l'unité de l'article interne pour un article validé ou suggéré, facturé pour les autres. */
+export const prixAffiche = (x) => (estMembre(x) ? prixRamene(x.stats.dernierPrix, x.rapprochement.coefficient) : x.stats.dernierPrix);
 /** La même liste avec le prix affiché à la place du prix facturé : pour filtrer et trier sur ce que la personne voit. */
 export const surPrixAffiche = (liste) => liste.map((x) => ({ ...x, stats: { ...x.stats, dernierPrix: prixAffiche(x) } }));
 
@@ -22,15 +27,19 @@ export function moinsChersDe(g) {
   return new Set(c && !c.egal ? c.moinsChers : []);
 }
 
-/** Map identifiant d'article interne → le groupe ENTIER (au moins 2 articles validés), avec ses totaux et le nombre de suggestions en attente. */
+/**
+ * Map identifiant d'article interne → le groupe ENTIER (au moins 2 articles, validés ou suggérés), avec ses totaux. `nbValides` / `nbSuggeres` : les deux sortes de membres ;
+ * `nb` : tous les membres (les prix, l'acheté et « N fournisseurs » les comptent tous ; la pastille « Article interne · N » ne compte que les validés, règle A58).
+ */
 export function groupesDe(liste) {
-  const suggeres = new Map();
-  for (const x of liste) if (x.etat === 'suggere' && x.reference) suggeres.set(x.reference.id, (suggeres.get(x.reference.id) ?? 0) + 1);
-  return new Map(regrouperParAssociation(liste.filter(estValide)).filter((l) => l.nb >= 2).map((l) => [l.referenceId, {
-    ...l, ...poidsAssociation(l.articles), nbSuggeres: suggeres.get(l.referenceId) ?? 0,
-    // Les fournisseurs comme on les AFFICHE (nom court sinon vrai nom), comptés une fois chacun sur le vrai nom.
-    fournisseursAffiches: [...new Map(l.articles.map((x) => [x.fournisseur, x.fournisseurAffiche ?? x.fournisseur])).values()].sort((a, b) => normaliser(a).localeCompare(normaliser(b), 'fr')),
-  }]));
+  return new Map(regrouperParAssociation(liste.filter(estMembre)).filter((l) => l.nb >= 2).map((l) => {
+    const nbValides = l.articles.filter(estValide).length;
+    return [l.referenceId, {
+      ...l, ...poidsAssociation(l.articles), nbValides, nbSuggeres: l.nb - nbValides,
+      // Les fournisseurs comme on les AFFICHE (nom court sinon vrai nom), comptés une fois chacun sur le vrai nom.
+      fournisseursAffiches: [...new Map(l.articles.map((x) => [x.fournisseur, x.fournisseurAffiche ?? x.fournisseur])).values()].sort((a, b) => normaliser(a).localeCompare(normaliser(b), 'fr')),
+    }];
+  }));
 }
 
 /** « 2 fournisseurs » ; deux articles du même fournisseur : « 1 fournisseur · 2 articles ». */
@@ -56,7 +65,7 @@ export function construireArbre({ liste, passants, associations = null, entier =
   for (const x of liste) {
     const ref = x.reference?.id;
     if (!passe.has(x.article.id) || (retenues && !(estValide(x) && retenues.has(ref)))) continue;
-    if (estValide(x) && groupes.has(ref)) trouves.add(ref);
+    if (estMembre(x) && groupes.has(ref)) trouves.add(ref);
     else noeuds.push({ type: 'article', id: x.article.id, x, nom: nomSimple(x, groupes) });
   }
   for (const id of trouves) {
@@ -85,13 +94,13 @@ function valeurDe(n, critere, { statuts, valeurSurcoutArticle, valeurSurcoutGrou
     case 'poids': return rangPoids(g ? g.classe : x.poids?.classe);
     case 'surcout': return g ? valeurSurcoutGroupe(g) : valeurSurcoutArticle(x);
     case 'lignes': return (g ? g.articles : [x]).reduce((t, a) => t + a.stats.nbLignes, 0);
-    case 'etat': return parTaille ? (g ? g.nb : 1) : g ? RANG_ETAT.valide : RANG_ETAT[x.etat];
+    case 'etat': return parTaille ? (g ? g.nb : 1) : g ? (g.nbValides > 0 ? RANG_ETAT.valide : RANG_ETAT.suggere) : RANG_ETAT[x.etat];
     case 'statut': { const r = lus.filter(Boolean).map((l) => STATUTS_FOURNISSEUR.indexOf(l.statut)); return r.length ? Math.min(...r) : null; }
     case 'nouvelles': { const j = lus.map((l) => l?.inactivite?.jours).filter(Number.isFinite); return j.length ? Math.max(...j) : null; }
     // Comme « Sans nouvelles depuis » : un article interne se classe sur le plus grand de ses articles (aucune somme à l'écran).
     case 'hausse':
     case 'avoir': { const m = (g ? g.articles : [x]).map((a) => (critere === 'hausse' ? valeurHausseArticle : valeurAvoirArticle)(a)).filter(Number.isFinite); return m.length ? Math.max(...m) : null; }
-    default: return normaliser(n.nom);
+    default: return normaliser(n.nom ?? '');
   }
 }
 
@@ -99,7 +108,7 @@ function valeurDe(n, critere, { statuts, valeurSurcoutArticle, valeurSurcoutGrou
 export function trierNoeuds(noeuds, tri, outils) {
   const s = tri.sens === 'asc' ? 1 : -1;
   const texte = (a, b) => String(a).localeCompare(String(b), 'fr');
-  const departage = (a, b) => texte(normaliser(a.nom), normaliser(b.nom)) || texte(a.id, b.id);
+  const departage = (a, b) => texte(normaliser(a.nom ?? ''), normaliser(b.nom ?? '')) || texte(a.id, b.id);
   return noeuds.map((n) => [n, valeurDe(n, tri.critere, outils)]).sort(([a, va], [b, vb]) => {
     const na = va === null || va === undefined, nb = vb === null || vb === undefined;
     if (na || nb) return na && nb ? departage(a, b) : na ? 1 : -1;

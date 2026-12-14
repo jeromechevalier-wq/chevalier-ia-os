@@ -82,7 +82,7 @@ test('SU3 donnée manquante : « – ⓘ » avec sa raison (article non rapproch
   await expect(caseSurcout(page, 'a1').locator('[data-role="surcout-montant"]')).toBeVisible();
   const libre = caseSurcout(page, 'a5').locator('[data-role="donnee-manquante"]');
   await expect(libre).toHaveText('–', { useInnerText: true });
-  await expect(libre.locator('button[data-role="info"] [role="tooltip"]')).toContainText('Pas de comparaison : cet article n’est pas rapproché d’un autre article.');
+  await expect(libre.locator('button[data-role="info"] [role="tooltip"]')).toContainText('Surcoût pas encore calculé : la base ne compare que les articles validés.'); // a5 : suggestion de l’IA rangée sous son article interne
   // Article groupé (a2, groupe r1) sans carte dans la base : « – ⓘ » et la même phrase que la fiche
   const groupe = caseSurcout(page, 'a2').locator('[data-role="donnee-manquante"]');
   await expect(groupe).toHaveText('–', { useInnerText: true });
@@ -96,7 +96,7 @@ test('SU4 lecture en échec : « – ⓘ » partout, la liste reste, « Réessay
   test.info().annotations.push({ type: 'erreurs-reseau-attendues', description: 'la vue des surcoûts répond une erreur exprès' });
   await ouvrir(page, { tables: CARTES(), pannes: ['v_hausses_cartes'] });
   await expect(page.locator('[data-role="surcout-panne"]')).toContainText('Les surcoûts n’ont pas pu être lus.');
-  await expect(page.locator('td.col-surcout [data-role="donnee-manquante"]')).toHaveCount(9); // 7 articles + les 2 articles internes
+  await expect(page.locator('td.col-surcout [data-role="donnee-manquante"]')).toHaveCount(10); // 7 articles + les 3 articles internes (la suggestion de l’IA a le sien)
   await expect(caseSurcout(page, 'a1').locator('button[data-role="info"] [role="tooltip"]')).toHaveText('Surcoût non lu : réessaie.');
   await expect(page.locator('tr[data-article]')).toHaveCount(7);
   await capturer(page, info, '4-surcouts-non-lus');
@@ -130,7 +130,7 @@ test('SU6 le fichier exporté porte la colonne « Surcoût sur un an » (chiffre
   const contenu = await readFile(await telechargement.path(), 'utf8');
   expect(contenu).toContain(';Surcoût sur un an;Remarque surcoût');
   expect(contenu).toMatch(/Planche sapin 27x200;[^\r\n]*;247;;;[^\r\n]*\r?\n/); // exact, pas arrondi à la dizaine (puis les deux colonnes « Avoir envisageable »)
-  expect(contenu).toMatch(/Colle bois;[^\r\n]*;;Pas de comparaison/);
+  expect(contenu).toMatch(/Colle bois;[^\r\n]*;;Surcoût pas encore calculé/);
 });
 
 test('SU7 prix égaux (A = B = 30 €) : « 0 € » pour chaque article et pour le groupe, jamais « – »', async ({ page }) => {

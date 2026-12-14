@@ -19,6 +19,7 @@ export const BULLES_SURCOUT = Object.freeze({
   'non-lu': 'Surcoût non lu : réessaie.',
   trop: 'Surcoût non affiché : la liste est trop longue pour être lue en entier. Aucun total partiel n’est montré.',
   'non-groupe': 'Pas de comparaison : cet article n’est pas rapproché d’un autre article. Rapproche-le pour voir ce qu’il coûte en trop.',
+  suggestion: 'Surcoût pas encore calculé : la base ne compare que les articles validés. Valide la suggestion pour le voir.',
   seul: 'Pas de comparaison : cet article interne n’a qu’un article validé, rien à comparer.',
   comparaison: BULLES_FICHE_ARTICLE.conclusion, // la même phrase que la fiche
   article: BULLES_FICHE_ARTICLE.surcout, // la même phrase que la colonne « En trop par an » de la fiche
@@ -59,6 +60,7 @@ export function calculerSurcouts(liste, lus, periode) {
   const sansComparaison = (g) => manque(g.membres.length < 2 ? BULLES_SURCOUT.seul : BULLES_SURCOUT.comparaison);
   function article(x) {
     const refId = x?.reference?.id;
+    if (x?.etat === 'suggere' && refId && x.rapprochement) return manque(BULLES_SURCOUT.suggestion);
     if (x?.etat !== 'valide' || !refId || !groupes.has(refId)) return manque(BULLES_SURCOUT['non-groupe']);
     const g = groupes.get(refId);
     const c = g.comparaison;
@@ -73,7 +75,8 @@ export function calculerSurcouts(liste, lus, periode) {
   }
   function groupe(l) {
     const g = groupes.get(l?.referenceId);
-    if (!g) return manque(BULLES_SURCOUT.seul);
+    // Un article interne proposé par l'IA (aucun article validé) : la base n'a rien à comparer encore.
+    if (!g) return manque(l?.nbValides === 0 ? BULLES_SURCOUT.suggestion : BULLES_SURCOUT.seul);
     if (!g.comparaison) return sansComparaison(g);
     const b = g.bilan;
     if (b.raison === null || b.raison === 'G5') {
