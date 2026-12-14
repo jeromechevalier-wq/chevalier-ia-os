@@ -140,13 +140,15 @@ export const LIBELLE_SANS_EQUIVALENT = 'Sans équivalent'
 export const TEXTE_AIDE_SANS_EQUIVALENT = 'Coche un autre article fournisseur pour le rapprocher, ou marque celui-ci sans équivalent.'
 
 const pluriel = (n, mot, motPluriel = `${mot}s`) => `${n} ${n > 1 ? motPluriel : mot}`
-export function phraseSelection(nbLibres, nbEnGroupe, nbSeuls = 0) {
-  const n = nbLibres + nbEnGroupe + nbSeuls
+export function phraseSelection(nbLibres, nbEnGroupe, nbSeuls = 0, nbSuggestions = 0) {
+  const n = nbLibres + nbEnGroupe + nbSeuls + nbSuggestions
   const parts = []
   if (nbEnGroupe > 0) parts.push(`${nbEnGroupe} déjà dans un article interne`)
   // A75 : « 1 rapproché seul » devient « 1 sans équivalent » (pluriel identique).
   if (nbSeuls > 0) parts.push(`${nbSeuls} sans équivalent`)
   if (nbLibres > 0) parts.push(`${pluriel(nbLibres, 'libre')}`)
+  // Une suggestion de l'IA est rangée sous son article interne : on ne la dit pas « libre ».
+  if (nbSuggestions > 0) parts.push(`${pluriel(nbSuggestions, 'suggestion')} de l’IA`)
   return `${n} article${n > 1 ? 's' : ''} coché${n > 1 ? 's' : ''} : ${parts.join(', ')}`
 }
 
@@ -176,7 +178,7 @@ export function analyserSelection(liste, ids) {
   })
   // A43 (a) : un article rapproché seul (sa référence n'a qu'un article validé : « Sans équivalent ») n'est pas dit « en groupe ».
   const seuls = enGroupe.filter((x) => (parRef.get((x.reference).id) ?? []).length <= 1).length
-  const base = { coches, libres, enGroupe, groupes, phrase: phraseSelection(libres.length, enGroupe.length - seuls, seuls) }
+  const base = { coches, libres, enGroupe, groupes, phrase: phraseSelection(...(libres.length > 0 && libres.every((x) => x.etat === 'suggere') ? [0, enGroupe.length - seuls, seuls, libres.length] : [libres.length, enGroupe.length - seuls, seuls, 0])) }
   const nul = { libelle: '', aide: '' }
   if (coches.length === 0) return { ...base, type: 'aucune', phrase: '', ...nul }
   if (groupes.length >= 2) return { ...base, type: 'impossible', libelle: '', aide: TEXTE_DEUX_GROUPES }
