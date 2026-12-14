@@ -502,6 +502,43 @@ export const lire_reglages_ia = {
 };
 
 /**
+ * La mesure des écarts de la lecture de l'IA (migration 091, PR R-A) : DEUX outils, même porte que l'écran (`ecarts_*`). Le serveur contrôle l'e-mail à chaque appel : la LECTURE est réservée
+ * au compte de Jérôme, quel que soit le profil ; les autres comptes reçoivent un refus.
+ */
+export const lire_ecarts_lecture = {
+  nom: 'lire_ecarts_lecture',
+  profils: [...PROFILS_LECTURE_ACHATS],
+  stricte: true,
+  description: `Lecture seule : le TAUX D'ERREUR de la lecture de l'IA (vue = taux : une ligne par champ lu, avec le nombre d'écarts, le nombre de lectures et le niveau ok, orange ou rouge) ou la LISTE des corrections faites par une personne sur ce que l'IA avait lu (vue = liste, 200 au plus, la valeur lue d'origine et la valeur corrigée). Réservé au compte de Jérôme : tout autre compte est refusé. typeLecture : facture_achat. Période : les 3 derniers mois civils (de Paris) si du et au sont absents ; du et au en ISO, 24 mois au plus. par : champ (défaut) ou entite_champ (par fournisseur). pourquoi : ia_trompee (défaut : seules les erreurs de l'IA comptent), autre ou toutes. Une donnée manquante est rendue { valeur: null, raison, message } : redis le message, ne l'invente pas. ${CONSIGNE}`,
+  schema: {
+    typeLecture: z.enum(['facture_achat']).describe('Le type de lecture : facture_achat.'),
+    vue: z.enum(['taux', 'liste']).optional().describe('taux (défaut) ou liste.'),
+    du: z.string().min(10).max(40).optional().describe('Début de la période (ISO, inclus). Absent : il y a 3 mois civils.'),
+    au: z.string().min(10).max(40).optional().describe('Fin de la période (ISO, exclue). Absent : fin du mois en cours.'),
+    par: z.enum(['champ', 'entite_champ']).optional().describe('Taux par champ (défaut) ou par fournisseur et champ.'),
+    champ: z.string().min(1).max(40).optional().describe('Un seul champ (par exemple montant_ttc).'),
+    entiteId: z.string().min(1).max(80).optional().describe('Un seul fournisseur (son identifiant).'),
+    pourquoi: z.enum(['ia_trompee', 'autre', 'toutes']).optional().describe('ia_trompee (défaut), autre ou toutes (liste seulement).'),
+    limite: z.number().int().min(1).max(200).optional().describe('Nombre de lignes de la liste (200 au plus).'),
+  },
+  executer: (contexte) => service(contexte).lireEcartsLecture({ ...(contexte.args ?? {}), email: contexte.email, voie: voieDeLAssistant(contexte.acteur) }),
+};
+
+export const changer_cause_ecart_lecture = {
+  nom: 'changer_cause_ecart_lecture',
+  profils: [...PROFILS_ECRITURE_ACHATS],
+  stricte: true,
+  description: `Change le « POURQUOI » d'une correction de facture : « L'IA s'est trompée » (ia_trompee, le défaut : seule cette cause compte dans le taux d'erreur) ou « Autre » (autre, avec une précision facultative : par exemple le fournisseur a lui-même changé le document). correctionId : le correctionId rendu par lire_corrections_achat. causeAttendue : la cause que tu crois voir en ce moment ; si elle a changé entre-temps, rien n'est écrit et la réponse donne la cause actuelle. Une ligne est ajoutée, l'ancienne reste. ${NON_ANNULABLE}`,
+  schema: {
+    correctionId: uuid.describe('Identifiant de la correction (correctionId de lire_corrections_achat).'),
+    cause: z.enum(['ia_trompee', 'autre']).describe('La nouvelle cause.'),
+    precision: z.string().min(1).max(200).optional().describe('Une précision, seulement avec la cause « autre » (200 caractères au plus).'),
+    causeAttendue: z.enum(['ia_trompee', 'autre']).describe('La cause actuelle telle que tu la vois.'),
+  },
+  executer: (contexte) => service(contexte).changerCauseEcartLecture({ email: contexte.email, voie: voieDeLAssistant(contexte.acteur), profil: contexte.profil, ...(contexte.args ?? {}) }),
+};
+
+/**
  * Les suggestions de l'IA par le serveur (migration 090, brief SIA du 13/12/2026) : même porte que l'écran (`suggestions_articles`). Lire l'état : tous les profils ; lancer ou continuer : profils
  * ecriture et complet, UNE vague courte par appel (5 lots, 25 secondes au plus). Une suggestion n'est JAMAIS validée : c'est une personne qui accepte ou refuse, à l'écran des Articles.
  */
@@ -545,6 +582,6 @@ export const OUTILS_ACHATS = [rechercher_achats, // H5 : la recherche commune à
   corriger_facture_achat, corriger_ligne_facture_achat, ajouter_ligne_facture_achat, remettre_valeur_lue_facture_achat, lire_corrections_achat, // 074 et 075 (M16) : corriger ce qui a été lu
   choisir_nature_article_achat, // 090 (SIA) : « C'est un article »
   lire_suggestions_articles_achat, lancer_suggestions_articles_achat, // 090 (SIA) : les suggestions de l'IA par le serveur, une vague par appel
-  lire_reglages_ia, // 088 (R0) : le réglage de l'IA, LECTURE seulement (placé avant les outils de N1 et N2 : leurs tests lisent la fin de la liste)
+  lire_reglages_ia, lire_ecarts_lecture, changer_cause_ecart_lecture, // 088 (R0) : le réglage de l'IA, LECTURE seulement ; 091 (R-A) : la mesure des écarts de lecture (deux outils) (placé avant les outils de N1 et N2 : leurs tests lisent la fin de la liste)
   lister_contacts_fournisseur_achat, ajouter_contact_fournisseur_achat, modifier_contact_fournisseur_achat, retirer_contact_fournisseur_achat, // 078 (N1) : les contacts d'un fournisseur
   noter_appel_negociation_achat, annuler_contact_negociation_achat]; // 079 (N2) : noter un appel, annuler un contact

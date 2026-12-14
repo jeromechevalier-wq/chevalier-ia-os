@@ -352,6 +352,17 @@ begin
   perform set_config('app.par_ou', v_par, false);
   perform set_config('app.utilisateur', v_qui, false);
 end $$;
+-- 091 : un écart de lecture et sa cause (écrits comme le service : par l'écran, une personne ; données inventées), puis la voie et la personne d'avant sont remises.
+do $$
+declare v_par text := coalesce(current_setting('app.par_ou', true), ''); v_qui text := coalesce(current_setting('app.utilisateur', true), ''); v_e uuid;
+begin
+  perform set_config('app.par_ou', 'ecran', false);
+  perform set_config('app.utilisateur', 'alice@exemple.test', false);
+  insert into public.ecarts_lecture (type_lecture, objet_type, objet_id, champ, valeur_lue_brute, valeur_humaine, lu_le) values ('facture_achat', 'facture', 'f-mode-emploi', 'montant_ttc', '100', '120', now() - interval '1 day') returning id into v_e;
+  insert into public.ecarts_causes (source_ecart, ecart_id, cause) values ('ecarts_lecture', v_e, 'autre');
+  perform set_config('app.par_ou', v_par, false);
+  perform set_config('app.utilisateur', v_qui, false);
+end $$;
 -- 074 : l'essai réel est celui de l'ÉCRAN (le numéro d'une facture ne se corrige que par cette voie) ; la voie est remise à vide après le bloc.
 select set_config('app.par_ou', 'ecran', false);
 

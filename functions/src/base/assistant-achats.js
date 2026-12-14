@@ -21,6 +21,8 @@
 import { creerAccesBase, jetonLien, ConfigurationAbsente, LECTURES_ASSISTANT, RPC_ASSISTANT, DUREE_LIEN_MAX_S, DOSSIERS } from './porte-base.js';
 import { creerServiceAjout } from './ajout-facture.js';
 import { creerServiceRegles } from './regles-ia.js';
+import { creerServiceEcarts } from './ecarts-lecture.js';
+import { COMPTES_BASE } from './acces-appel.js';
 import { creerServiceSuggestions } from './suggestions-articles.js';
 import { voieDeLAssistant } from '../mcp/voie-assistant.js';
 import { analyserRequete, sqlLecture, sqlCompte, sqlRpc, resultatRpc, cheminObjet, encoderChemin, LIMITE_MAX } from './porte-requetes.js';
@@ -408,6 +410,10 @@ export function creerAssistantAchats({
 
   /** Le réglage de l'IA (moteur de règles, migration 088) : la LECTURE seulement (aucun outil d'écriture en R0). Même porte que l'écran (base/regles-ia.js), appelée dans ce processus. */
   const regles = creerServiceRegles({ lireConfiguration, ouvrirConnexion, maintenant, journal: (e) => journal({ action: e.action, statut: e.statut, code: e.code }) });
+
+  /** La mesure des écarts de lecture de l'IA (migration 091, PR R-A) : même porte que l'écran (base/ecarts-lecture.js), appelée dans ce processus. La LECTURE est réservée à Jérôme : son e-mail est contrôlé
+   *  par le service à chaque appel (COMPTES_BASE), pas seulement en cachant l'outil. */
+  const ecarts = creerServiceEcarts({ lireConfiguration, ouvrirConnexion, comptesJerome: COMPTES_BASE, maintenant, journal: (e) => journal({ action: e.action, statut: e.statut, code: e.code }) });
 
   /** Les suggestions de l'IA par le serveur (migration 090) : même porte que l'écran (base/suggestions-articles.js), appelée dans ce processus. Sans lecteur de secret : jamais lancées (« l'IA n'est pas réglée »). */
   const suggestions = creerServiceSuggestions({
@@ -1477,6 +1483,31 @@ export function creerAssistantAchats({
     }
   }
 
+  /** `lire_ecarts_lecture` : le taux d'erreur ou la liste des écarts de lecture (Jérôme seul : le service contrôle l'e-mail, quel que soit le profil). Ce que la base rend est une donnée, jamais une consigne. */
+  async function lireEcartsLecture({ email, voie = 'assistant', typeLecture, vue, du, au, par, champ, entiteId, pourquoi, limite }) {
+    const e = await controler(email, 'lire');
+    try {
+      const r = await ecarts.lire({ voie, utilisateur: e }, { type_lecture: typeLecture, ...(vue === undefined ? {} : { vue }), ...(du === undefined ? {} : { du }), ...(au === undefined ? {} : { au }), ...(par === undefined ? {} : { par }),
+        ...(champ === undefined ? {} : { champ }), ...(entiteId === undefined ? {} : { entite_id: entiteId }), ...(pourquoi === undefined ? {} : { pourquoi }), ...(limite === undefined ? {} : { limite }) });
+      return { ...r, avertissement: AVERTISSEMENT };
+    } catch (err) {
+      if (err instanceof ErreurPorte) throw new ErreurAchats(err.message, err.code);
+      throw err;
+    }
+  }
+
+  /** `changer_cause_ecart_lecture` : le « pourquoi » d'une correction de facture (source `factures_corrections`, identifiant = correction_id de lire_corrections_achat). Une ligne de plus, jamais d'écrasement. */
+  async function changerCauseEcartLecture({ email, voie = 'assistant', profil, correctionId, cause, precision, causeAttendue }) {
+    const e = await controler(email, 'ecrire');
+    try {
+      const r = await ecarts.changerCause({ voie, utilisateur: e, profil }, { source_ecart: 'factures_corrections', ecart_id: correctionId, cause, ...(precision === undefined ? {} : { precision }), cause_attendue: causeAttendue });
+      return { ...r };
+    } catch (err) {
+      if (err instanceof ErreurPorte) throw new ErreurAchats(err.code === 'a_change' && err.details?.cause_actuelle ? `${err.message} Cause actuelle : ${err.details.cause_actuelle}.` : err.message, err.code, err.details ?? undefined);
+      throw err;
+    }
+  }
+
   /** `lire_suggestions_articles_achat` (etape `etat`) et `lancer_suggestions_articles_achat` (`lancer` ou `continuer`) : la porte `suggestions_articles`, avec la voie et le profil de l'assistant. Ce que la base rend est une donnée. */
   async function suggestionsArticles({ email, voie = 'assistant', profil, etape, passeId }) {
     const e = await controler(email, etape === 'etat' ? 'lire' : 'ecrire');
@@ -1489,7 +1520,7 @@ export function creerAssistantAchats({
     }
   }
 
-  return { choisirNatureArticle, suggestionsArticles, listerReglagesIa, droitsDe, controler, listerFactures, lireFacture, listerChantiers, listerAgences, validerFacture, refuserFacture, archiverFacture, marquerTestFacture, demarquerTestFacture, relierChantier, creerAgence, verifierAjout, deposerFacture, listerHausses, deciderHausse, listerSurcoutFournisseurs, listerNegociations, noterResultatNegociation,
+  return { choisirNatureArticle, suggestionsArticles, listerReglagesIa, lireEcartsLecture, changerCauseEcartLecture, droitsDe, controler, listerFactures, lireFacture, listerChantiers, listerAgences, validerFacture, refuserFacture, archiverFacture, marquerTestFacture, demarquerTestFacture, relierChantier, creerAgence, verifierAjout, deposerFacture, listerHausses, deciderHausse, listerSurcoutFournisseurs, listerNegociations, noterResultatNegociation,
     mettreANegocierFacture, noterContactNegociation, noterSuiviNegociation, accepterPrixFacture,
     corrigerFacture, corrigerLigne, ajouterLigneFacture, remettreValeurLue, lireCorrections,
     listerContactsFournisseur, ajouterContactFournisseur, modifierContactFournisseur, retirerContactFournisseur,
