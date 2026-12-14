@@ -212,6 +212,18 @@ export function creerActions({ lireConnexion, demanderTicket, fetchImpl, modeEmu
     return appelerWebhook('validation', corps);
   }
   const demanderSuggestions = () => appelerWebhook('suggestions', {});
+  /**
+   * 090 (SIA, 13/12/2026) : les suggestions de l'IA par la porte du serveur (base Cloud SQL) : `suggestions_articles`, étapes etat / lancer / continuer / arreter. Un appel direct, comme
+   * deposerFacture et etatLecture (la table ACTIONS_PAR_LA_PORTE reste celle des gestes d'écriture). Une base Supabase garde le webhook `suggestions` (demanderSuggestions). Un refus garde son code
+   * (ia_non_reglee, passe_en_cours, trop_de_passes, non_installe, action_inconnue…) : l'écran dit la phrase qui lui correspond.
+   */
+  const suggestionsParLaPorteDisponible = () => typeof action === 'function' && !estConnexionSupabase(lireConnexion());
+  const suggestionsParLaPorte = (etape, passeId) => parLaPorte('suggestions_articles', { etape, ...(passeId ? { passe_id: passeId } : {}) });
+  /** 090 : « C'est un article » (frais, charge) : une étape de la même porte (la porte refuse n8n et garde la personne). Base Supabase : non disponible. */
+  const choisirNature = (articleId, nature = 'article') => {
+    if (!suggestionsParLaPorteDisponible()) throw new ErreurAction(MESSAGE_PAS_CETTE_BASE, 'non_disponible');
+    return parLaPorte('suggestions_articles', { etape: 'choisir_nature', article_id: articleId, nature });
+  };
   const ajouterFacture = (corps) => appelerWebhook('ajoutFacture', corps);
   /**
    * « + Facture » par la porte (07/12/2026) : `{ nom, contenu (base64) }`. Rend la réponse de la porte, ou null quand elle ne connaît pas ce geste
@@ -231,6 +243,6 @@ export function creerActions({ lireConnexion, demanderTicket, fetchImpl, modeEmu
     try { return await parLaPorte('achats_lancer_lecture_courrier', { etat: true }); } catch { return null; }
   }
 
-  return { appelerWebhook, appelerActionMetier, validerFacture, demanderSuggestions, ajouterFacture, deposerFacture, etatLecture };
+  return { appelerWebhook, appelerActionMetier, validerFacture, demanderSuggestions, suggestionsParLaPorte, suggestionsParLaPorteDisponible, choisirNature, ajouterFacture, deposerFacture, etatLecture };
 }
 

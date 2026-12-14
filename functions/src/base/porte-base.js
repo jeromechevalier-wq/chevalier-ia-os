@@ -162,6 +162,9 @@ export const LECTURES_NAVIGATEUR = Object.freeze([
   'lignes_facture_detail', 'v_corrections_facture', 'v_corrections_du_mois', 'v_factures_doublons_possibles', 'v_factures_corrections_etat', 'v_lignes_corrections_en_vigueur',
   // 078 (fiche fournisseur, N1) : les contacts actifs d'un fournisseur, principal d'abord. Ouverte AVANT l'écran qui la lira (N3). La table contacts_fournisseur n'est jamais lue en direct.
   'v_contacts_fournisseur',
+  // 090 (SIA, 13/12/2026) : la nature des articles (frais, charge : seulement ceux-là sont lus, jamais toute la table) et la raison et la confiance des suggestions de l'IA, en lecture de secours
+  // (base sans 090 : l'écran marche comme avant). Les tables suggestions_ia_* ne sont JAMAIS lues en direct (l'état d'une passe passe par l'action suggestions_articles).
+  'v_articles_nature', 'v_suggestions_ia_raisons',
 ]);
 /**
  * Tables que l'ASSISTANT (serveur MCP d'une maison) peut lire : sous-ensemble strict de LECTURES_NAVIGATEUR (verrouillé par un test). Jamais : tickets, favoris, journal.
@@ -194,7 +197,9 @@ export const LECTURES_ASSISTANT = Object.freeze(['factures', 'chantiers', 'etabl
   // 074 et 075 (M16) : lire_facture_achat (valeurs corrigées, valeurs lues, SIREN affiché), le repère « corrigée » de lister_factures_achat et lire_corrections_achat.
   'lignes_facture_detail', 'v_corrections_facture', 'v_corrections_du_mois', 'v_factures_doublons_possibles', 'v_factures_corrections_etat',
   // 078 : les contacts d'un fournisseur (lister_contacts_fournisseur_achat).
-  'v_contacts_fournisseur']);
+  'v_contacts_fournisseur',
+  // 090 (SIA) : la nature des articles (lire_facture_achat dit la nature de chaque ligne ; les lignes sont lues par lignes_facture, déjà ouverte).
+  'v_articles_nature']);
 /** La seule fonction de la base que l'assistant appelle : un ticket neuf à usage unique pour UN appel à n8n (toute écriture passe par n8n). */
 export const RPC_ASSISTANT = Object.freeze(['demander_ticket_n8n']);
 /** Fonctions d'installation de la base : jamais par la porte, même pour n8n. */
@@ -213,6 +218,7 @@ export const RPC_INTERDITES_N8N = Object.freeze(['poser_socle', 'poser_reflet', 
   'annuler_refus_suggestion', // A57 (030) : revenir en arrière après un refus, geste d'une personne
   'marquer_test_facture', // A64 (036) : marquer une facture de test, geste d'une personne
   'marquer_sans_equivalent', // A75 (035) : « Sans équivalent », geste d'une personne
+  'choisir_nature_article', // 090 (SIA) : « C'est un article », geste d'une personne
   'oublier_refus_suggestion', // 040 : « Oublier ce refus », geste d'une personne
   'decider_hausse', // 043 : décider d'une hausse de prix (Acceptée ou À négocier), geste d'une personne
   'noter_resultat_decision', // 048 : noter le résultat d'une négociation, geste d'une personne

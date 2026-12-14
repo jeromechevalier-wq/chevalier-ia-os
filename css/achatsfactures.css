@@ -232,3 +232,7 @@ html body .tableau-serre:not(.tableau-tres-serre) table.tableau-lignes td.montan
 .corr-historique > summary { cursor: pointer; font-size: var(--fs-section); font-weight: var(--poids-moyen); }
 .corr-historique[open] > summary { margin-bottom: var(--esp-3); }
 html body .corr-historique table.corr-tableau-historique th, html body .corr-historique table.corr-tableau-historique td { padding: var(--esp-2); font-size: var(--fs-menu); white-space: normal; vertical-align: top; overflow-wrap: anywhere; }
+
+/* 090 (SIA) : étiquette « Frais » / « Charge » d'une ligne de facture : mot en gras, bouton « C'est un article » avec son cadre (dessin 3, n°8). Couleurs : celles du thème (clair et sombre). */
+.etiquette-nature { display: inline-flex; align-items: center; gap: var(--espace-1, 6px); margin-left: var(--espace-2, 8px); }
+.etiquette-nature strong { font-weight: 700; color: var(--text-primary, currentColor); }

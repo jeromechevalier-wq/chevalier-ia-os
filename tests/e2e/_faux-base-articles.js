@@ -43,8 +43,8 @@ export const DONNEES = () => ({
  *  `retardsLecture` : { table: ms | 'tenue' } : chaque lecture de cette table ou vue répond après ce délai, ou ('tenue') attend `window.__liberer(table)`
  *  (ex. la vue lente du « Poids € ») ;
  *  `email` (040) : l'adresse de la personne connectée (badge) : un refus fait par elle se lit « Refusé par toi ». */
-export async function installerFausseBase(page, { ancienne = true, tables = DONNEES(), pannes = [], pannesUneFois = [], refus = {}, delaiIA = 300, retardEcriture = 0, retardsLecture = {}, email = 'lea@exemple.test' } = {}) {
-  await page.addInitScript(({ anc, tables: t0, pannes: p0, pannesUneFois: u0, refus: r0, delaiIA: d0, retard: rt, retardsLecture: rl, email: moi }) => {
+export async function installerFausseBase(page, { ancienne = true, tables = DONNEES(), pannes = [], pannesUneFois = [], refus = {}, delaiIA = 300, retardEcriture = 0, retardsLecture = {}, email = 'lea@exemple.test', ia = {} } = {}) {
+  await page.addInitScript(({ anc, ia: iaOptions, tables: t0, pannes: p0, pannesUneFois: u0, refus: r0, delaiIA: d0, retard: rt, retardsLecture: rl, email: moi }) => {
     const tables = JSON.parse(JSON.stringify(t0));
     const etat = { pannes: new Set(p0), pannesUneFois: new Set(u0), refus: r0, appels: [], lectures: [] };
     if (anc) { window.__articlesAncienne = true; window.__rapprochementAncien = true; } // 05/12/2026 (onglets à deux niveaux) : par défaut, l'ANCIENNE façon (fenêtres) ; `ancienne: false` : les onglets (a-grouper-onglets.spec.js)
@@ -55,6 +55,29 @@ export async function installerFausseBase(page, { ancienne = true, tables = DONN
     etat.attentes = {}; etat.liberees = new Set();
     window.__liberer = (nom) => { etat.liberees.add(nom); for (const ok of etat.attentes[nom] ?? []) ok(); etat.attentes[nom] = []; };
     let ticket = 0; let suite = 100;
+    // 090 (SIA) : la passe de suggestions de la fausse porte.
+    const iaEtat = { passe: iaOptions.dejaEnCours ? { id: 'p-ailleurs', etat: 'en_cours', bail_tenu: true, vague_en_cours: true, plafond_eur: 2, articles_total: 40, articles_non_regardes: 30, lots_total: 2, lots_faits: 0, groupes: 0, articles_proposes: 0, hors_articles: 0, confiance_basse: 0, cout_eur: 0, lots_cout_inconnu: 0, lancee_par: 'autre@exemple.test', cree_le: '2026-12-13T09:05:00Z' } : null, vagues: 0 };
+    window.__iaEtat = iaEtat;
+    const porteIA = async (c) => {
+      if (c.etape === 'lancer' || c.etape === 'continuer') await new Promise((ok) => setTimeout(ok, d0)); // la durée d'une vague (réglée par `delaiIA`)
+      if (c.etape !== 'etat') etat.appels.push({ action: `suggestions_articles:${c.etape}`, voie: 'porte' }); // la lecture de l'état (au chargement) n'est pas un geste : elle ne grossit pas la liste des appels
+      if (iaOptions.refus) return rep(409, { code: iaOptions.refus, message: 'refus essai' });
+      if (c.etape === 'etat') return rep(200, { ok: true, passe: iaEtat.passe });
+      if (c.etape === 'arreter') { iaEtat.passe = { ...iaEtat.passe, etat: 'arretee' }; return rep(200, { ok: true, passe: iaEtat.passe }); }
+      if (c.etape === 'lancer') {
+        if (iaEtat.passe?.etat === 'en_cours' && iaEtat.passe.bail_tenu) return rep(409, { code: 'passe_en_cours', message: 'Une demande est déjà en cours.' });
+        iaEtat.vagues = 1;
+        iaEtat.passe = { id: 'p1', etat: 'en_cours', bail_tenu: true, vague_en_cours: false, plafond_eur: 2, articles_total: 4, articles_non_regardes: 2, lots_total: 2, lots_faits: 1, groupes: 0, articles_proposes: 0, hors_articles: 0, confiance_basse: 0, cout_eur: 0.04, lots_cout_inconnu: 0 };
+        return rep(200, { ok: true, passe: iaEtat.passe });
+      }
+      iaEtat.vagues += 1;
+      if (iaEtat.vagues < (iaOptions.vagues ?? 2)) { iaEtat.passe = { ...iaEtat.passe, articles_non_regardes: 1, lots_faits: 1 }; return rep(200, { ok: true, passe: iaEtat.passe }); }
+      tables.articles_reference.push({ id: 'r-ia', nom: 'Vis inox 4x40', unite_reference: 'u', actif: true });
+      for (const a of ['a3', 'a4']) tables.rapprochements_articles.push({ article_fournisseur_id: a, article_reference_id: 'r-ia', coefficient: 1, valide_le: null, valide_par: null, suggere_par_ia: true });
+      if (!iaOptions.sansRaison) tables.v_suggestions_ia_raisons = [{ article_fournisseur_id: 'a3', article_reference_id: 'r-ia', raison_ia: 'même vis, longueur identique', confiance_ia: 'haute' }];
+      iaEtat.passe = { ...iaEtat.passe, etat: iaOptions.fin ?? 'terminee', articles_non_regardes: 0, lots_faits: 2, groupes: 1, articles_proposes: 2, hors_articles: iaOptions.hors ?? 0, cout_eur: 0.12, ...(iaOptions.plus ?? {}) };
+      return rep(200, { ok: true, passe: iaEtat.passe });
+    };
     const rep = (status, corps, entetes = {}) => ({ ok: status < 300, status, headers: { get: (n) => entetes[n] ?? null }, json: async () => corps });
     const retirer = (nom, article) => { tables[nom] = (tables[nom] ?? []).filter((l) => l.article_fournisseur_id !== article); };
     // 040 : le refus en cours d'UNE paire (article, article de référence) ; la vue n'existe pas sur une base sans 040 (table absente : rien n'est écrit).
@@ -194,6 +217,7 @@ export async function installerFausseBase(page, { ancienne = true, tables = DONN
         const nomAction = u.pathname.slice('/action/'.length);
         const { id, ...champs } = init.body ? JSON.parse(init.body) : {};
         const c = nomAction === 'renommer_reference' ? { ...champs, article_reference_id: id } : { ...champs, ...(id === undefined ? {} : { id }) };
+        if (nomAction === 'suggestions_articles') return await porteIA(c); // 090 (SIA) : notée à part (porteIA), l'état lu au chargement n'est pas un geste
         etat.appels.push({ action: nomAction, ...c, voie: 'porte' });
         if (etat.refus[nomAction]) return rep(400, { code: 'refus_essai', message: etat.refus[nomAction] });
         // A43 b (029, voie porte seulement) : la base refuse une dissociation qui laisserait UN seul article validé sur la référence.
@@ -207,6 +231,13 @@ export async function installerFausseBase(page, { ancienne = true, tables = DONN
           const r = tables.rapprochements_articles.find((l) => l.article_fournisseur_id === c.article_fournisseur_id && l.valide_le && l.article_reference_id !== c.article_reference_id);
           const autres = r ? tables.rapprochements_articles.filter((l) => l.article_reference_id === r.article_reference_id && l.valide_le && l.article_fournisseur_id !== r.article_fournisseur_id).length : 0;
           if (autres === 1) return rep(409, { code: 'groupe_un_seul_article', message: 'Un groupe garde toujours au moins deux articles : celui-ci ne peut pas en sortir seul. Pour le sortir, défais tout le groupe d’abord (décoche tous ses articles, puis « Oui, défaire le groupe »), puis rapproche ses articles comme tu veux.' });
+        }
+        // 090 (SIA) : la porte « suggestions_articles » (etat, lancer, continuer, arreter), en mémoire : `ia.vagues` vagues, puis la fin ({ etat, groupes… } réglables), `ia.dejaEnCours`, `ia.refus` (code de la porte).
+        if (nomAction === 'article_choisir_nature') {
+          const article = tables.v_articles_nature?.find((x) => x.article_fournisseur_id === c.article_fournisseur_id);
+          if (!article) return rep(404, { code: 'article_introuvable', message: 'Article introuvable.' });
+          tables.v_articles_nature = tables.v_articles_nature.filter((x) => x !== article);
+          return rep(200, { ok: true });
         }
         const r = executer(nomAction, { ...c, __porte: true });
         return r.statut ? rep(r.statut, { code: r.corps.code, message: r.corps.erreur }) : rep(200, r);
@@ -226,5 +257,5 @@ export async function installerFausseBase(page, { ancienne = true, tables = DONN
       return r.statut ? rep(r.statut, r.corps) : rep(200, r);
     };
     window.__accesBase = { jeton: 'jeton-fictif', claims: { role: 'authenticated', espace_base: 'espace-essai', email: moi }, fetchImpl };
-  }, { anc: ancienne, tables, pannes, pannesUneFois, refus, delaiIA, retard: retardEcriture, retardsLecture, email });
+  }, { anc: ancienne, ia, tables, pannes, pannesUneFois, refus, delaiIA, retard: retardEcriture, retardsLecture, email });
 }

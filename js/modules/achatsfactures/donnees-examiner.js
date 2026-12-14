@@ -126,6 +126,27 @@ export function creerDonneesExaminer({ client, actions }) {
     return r.lignes;
   }
 
+  /**
+   * 090 (SIA) : les lignes de cette facture dont l'article est un frais ou une charge. Lecture de secours : jamais d'exception, Map vide si la vue ne se lit pas (base Supabase, migration pas installée) : la facture
+   * s'affiche alors comme avant. Map identifiant de la ligne -> { nature, raison, articleId }.
+   */
+  async function lireNaturesLignes(factureId) {
+    try {
+      const c = valeur(client);
+      const l = await c.lire(TABLE_LIGNES_FACTURE, { colonnes: ['id', 'article_fournisseur_id'], filtres: [['facture_id', 'eq', factureId]], tri: ['position'] });
+      const articles = [...new Set((l.lignes ?? []).map((x) => x.article_fournisseur_id).filter(Boolean))];
+      if (articles.length === 0) return new Map();
+      const n = await c.lire('v_articles_nature', { colonnes: ['article_fournisseur_id', 'nature', 'raison'], filtres: [['article_fournisseur_id', 'in', articles], ['nature', 'in', ['frais', 'charge']]], tri: ['article_fournisseur_id'] });
+      const parArticle = new Map((n.lignes ?? []).map((x) => [x.article_fournisseur_id, x]));
+      return new Map((l.lignes ?? []).filter((x) => parArticle.has(x.article_fournisseur_id)).map((x) => [x.id, { nature: parArticle.get(x.article_fournisseur_id).nature, raison: parArticle.get(x.article_fournisseur_id).raison ?? null, articleId: x.article_fournisseur_id }]));
+    } catch (e) {
+      console.warn('Facture : nature des lignes indisponible', e?.code ?? e?.message);
+      return new Map();
+    }
+  }
+  /** 090 : « C'est un article » (par la porte, comme tout geste). */
+  const choisirNatureArticle = (articleId) => valeur(actions).choisirNature(articleId, 'article');
+
   /** M16 : lignes détaillées, historique, doublons et suivis en cours d'une facture (voir corrections-donnees.js). Ne lève jamais. */
   const lireCorrectionsFacture = (f) => lireCorrections(valeur(client), f.id, f.etatCorrection ?? { disponible: 'absente', fiche: null });
   /** M16 : les gestes de la correction à la main, tous par la porte (la personne et le « par où » sont posés par le serveur). `lignes_semblables` ne fait que compter. */
@@ -179,7 +200,7 @@ export function creerDonneesExaminer({ client, actions }) {
   // La note seule (053) : sa propre phrase quand la base ne l'a pas (celle de `geste` parle d'accepter le nouveau prix : fausse ici).
   const noterSuivi = (corps) => noterSuiviGeste(corps, valeur(actions));
 
-  return { lireFacture, listerMemeFournisseur, listerMemeTvaUe, listerMemeNom, lireLignesContenu, listerChantiers, listerAgences, lireNomsCourts, listerLignes, lireReprise, listerEssais, lireTestFacture, lienPdf, decider, creerAgence, creerChantier, archiver, desarchiver, rouvrir, relier,
+  return { lireFacture, listerMemeFournisseur, listerMemeTvaUe, listerMemeNom, lireLignesContenu, listerChantiers, listerAgences, lireNomsCourts, listerLignes, lireNaturesLignes, choisirNatureArticle, lireReprise, listerEssais, lireTestFacture, lienPdf, decider, creerAgence, creerChantier, archiver, desarchiver, rouvrir, relier,
     changerChantier, estSupabase, lireCorrectionsFacture, gestesDeCorrection, lireDepassements, lireDiscussions, lireDiscussionsDeFacture, lireNegociations, lireLettres, mettreANegocier, accepterPrix, noterResultat, noterSuivi };
 }
 
