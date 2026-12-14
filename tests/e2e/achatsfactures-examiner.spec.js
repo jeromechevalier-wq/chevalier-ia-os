@@ -734,7 +734,7 @@ test('T2 facture acceptée (essai réel du 28/11/2026) : « Nos contrôles » ne
   await expect(controles.locator('[data-role="synthese"]')).toContainText('relevé');
   await expect(controles.locator('[data-role="synthese"]')).not.toContainText('à vérifier'); // la synthèse seulement : la phrase du SIRET relu sur l'image contient « à vérifier »
   expect(await controles.locator('[data-controle]').evaluateAll((l) => l.map((e) => e.dataset.etat ?? ''))).toEqual(etatsAvant);
-  await controles.scrollIntoViewIfNeeded();
+  await expect(async () => { await controles.scrollIntoViewIfNeeded(); }).toPass();
   await capturer(page, info, 'T2-acceptee-sans-avant-accepter');
 });
 
@@ -1744,4 +1744,42 @@ test('PA3 le zoom − / % / + et « Ouvrir le PDF dans un nouvel onglet » reste
   await expect.poll(async () => (await marges(page, 1)).bas).toBeGreaterThanOrEqual(0);
   await page.locator('[data-action="zoom-moins"]').click();
   await expect(page.locator('[data-action="zoom-100"]')).toHaveText('75 %');
+});
+
+// ---- A13 (14/12/2026) : un document qui n'est clairement pas une facture n'a qu'UNE ligne grise dans « Nos contrôles » (avec son ⓘ), reste traitable ; la carte du Kanban le dit aussi.
+const avecDocumentNonFacture = () => {
+  const lignes = lignesTable();
+  const modele = lignes.find((l) => l.id === 'h1') ?? lignes[0];
+  lignes.push({ ...modele, id: 'nf1', numero: null, numero_normalise: null, fournisseur: null, fournisseur_siren: null, date_facture: null, montant_ht: null, montant_tva: null, montant_ttc: null, type_document: 'facture',
+    lignes_etat: 'non_lues', lignes_somme_ht: null, statut: 'a_valider', extraction_erreur: null, archivee_le: null, iban_normalise: null, fichier_path: null,
+    extraction: { source: 'texte_openrouter', fournisseur: { nom: null, siret: null, siren: null, adresse: null }, destinataire: { nom: null }, numero: null, date_facture: null, montant_ht: null, montant_tva: null, montant_ttc: null, iban: null } });
+  return lignes;
+};
+test('N-e2e-2 A13 l\'écran Examiner d\'un document qui n\'est pas une facture : « Nos contrôles » n\'a qu\'une ligne grise avec son ⓘ (ni SIRET, ni Totaux, ni Destinataire en alerte) ; la carte du Kanban dit « Pas une facture ? »', async ({ page }, info) => {
+  await ouvrirListe(page, { factures: avecDocumentNonFacture() });
+  const carteNf = page.locator('article[data-facture="nf1"]');
+  await expect(carteNf).toContainText('Pas une facture ?');
+  await expect(carteNf).not.toContainText('Informations manquantes');
+  await capturer(page, info, 'A13-carte-pas-une-facture');
+  await carteNf.click({ position: { x: 150, y: 20 } }); // sur le titre (le centre de la carte tombe sur un ⓘ de donnée manquante)
+  await expect(page).toHaveURL(/\/nf1$/);
+  await expect(page.locator('[data-role="examiner"] [data-etat="chargement"]')).toHaveCount(0);
+  await versVerifications(page);
+  const controles = bloc(page, 'controles');
+  await expect(controles.locator('li.controle')).toHaveCount(1);
+  await expect(controles.locator('li.controle')).toHaveAttribute('data-etat', 'indisponible');
+  await expect(controles.locator('li.controle')).toContainText('ne semble pas être une facture');
+  await expect(controles.locator('[data-role="synthese"]')).toContainText('ne semble pas être une facture');
+  await expect(controles.locator('li.controle-anomalie, li.controle-alerte')).toHaveCount(0);
+  await expect(controles.locator('li.controle button, li.controle [role="button"]').first()).toBeVisible(); // le ⓘ
+  await controles.scrollIntoViewIfNeeded();
+  await capturer(page, info, 'A13-examiner-pas-une-facture');
+});
+test('N-e2e-3 A13 le document reste traitable : aucune alerte à justifier, « Refuser » est là', async ({ page }, info) => {
+  await ouvrirListe(page, { factures: avecDocumentNonFacture() });
+  await page.locator('article[data-facture="nf1"]').click({ position: { x: 150, y: 20 } });
+  await expect(page).toHaveURL(/\/nf1$/);
+  await expect(page.locator('[data-role="examiner"] [data-etat="chargement"]')).toHaveCount(0);
+  await expect(bloc(page, 'decision').getByRole('button', { name: 'Refuser' })).toBeVisible();
+  await capturer(page, info, 'A13-decision');
 });

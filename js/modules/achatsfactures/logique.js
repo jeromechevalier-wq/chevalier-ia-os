@@ -104,6 +104,35 @@ export function lecturePasFinie(f, maintenant = Date.now()) {
     : { etat: 'pas_lue', libelle: T.pasLue, bulle: decidee ? T.bullePasLueDecidee : T.bullePasLue, phrase: T.phrasePasLue };
 }
 
+// ---------------------------------------------------------------- document qui n'est pas une facture (14/12/2026, A13)
+
+/** Textes du cas « ce document ne semble pas être une facture » : une seule ligne grise, jamais une alerte rouge ou orange. L'humain a le dernier mot (accepter, refuser, archiver restent possibles). */
+export const TEXTES_NON_FACTURE = Object.freeze({
+  libelle: 'Document',
+  phrase: 'Ce document ne semble pas être une facture (relevé, devis, bon de livraison…)',
+  bulle: 'La lecture n’a trouvé ni numéro, ni montant, ni fournisseur sur ce document : ce peut être un relevé, un devis, un bon de livraison seul, un document administratif ou une publicité. Les contrôles d’une facture ne sont pas faits. Le document reste ici : refuse-le s’il n’est pas à traiter, ou complète les informations s’il s’agit bien d’une facture.',
+});
+
+const rempli = (v) => (typeof v === 'string' ? v.trim() !== '' : v !== null && v !== undefined);
+
+/**
+ * « Ce document n'est clairement pas une facture » : la lecture est finie et sans erreur, et elle n'a trouvé NI numéro, NI montant (HT, TVA, TTC), NI fournisseur (nom, SIRET, SIREN, n° de TVA de l'UE) ;
+ * aucune ligne n'est lue. Dans le doute, c'est une facture : au moindre indice (un avoir, une ligne, un chiffre corrigé à la main, des lignes illisibles) la réponse est non.
+ * `lignes` : les lignes lues quand l'appelant les a (null = lecture des lignes en échec = doute) ; undefined = l'appelant ne les a pas (carte du Kanban), seul `lignes_etat` joue.
+ * Fonction pure, la seule définition : l'écran Examiner, la liste, la carte et l'assistant (`lire_facture_achat`) passent par `controlerFacture` ou par cette fonction.
+ */
+export function documentNonFacture(f, lignes) {
+  if (!f || typeof f.extraction !== 'object' || f.extraction === null || f.extraction_erreur) return false;
+  if (f.type_document === 'avoir') return false;
+  if (f.lignes_etat === 'lues' || f.lignes_etat === 'somme_ecart') return false;
+  if (lignes === null || (Array.isArray(lignes) && lignes.length > 0)) return false;
+  const x = f.extraction;
+  const fx = x.fournisseur && typeof x.fournisseur === 'object' ? x.fournisseur : { nom: x.fournisseur };
+  const indices = [f.numero, x.numero, f.montant_ht, f.montant_tva, f.montant_ttc, x.montant_ht, x.montant_tva, x.montant_ttc, x.total_ht, x.total_tva, x.total_ttc,
+    f.fournisseur, f.fournisseur_siren, fx.nom, fx.siret, fx.siren, fx.tva_ue];
+  return !indices.some(rempli);
+}
+
 /** Euros d'une facture ou d'un avoir : un avoir s'affiche en négatif (−100,00 €). */
 export const eurosFacture = (n, f) => euros(montantSigne(n, f));
 
@@ -413,6 +442,7 @@ export function pastillesCarte(f) {
   if (f.statut === 'a_valider') {
     if (lecturePasFinie(f)) { /* « Lecture en cours » / « Pas lue » : badge posé par l'écran (avec son ⓘ) */ }
     else if (f.extraction_erreur) p.push({ libelle: 'Lecture impossible', ton: 'retard' });
+    else if (documentNonFacture(f)) p.push({ libelle: 'Pas une facture ?', ton: 'neutre' }); // un seul repère gris, jamais « Informations manquantes » (même contrôle que l'Examiner)
     else {
       if (!f.fournisseur?.trim() || f.montant_ttc === null || f.montant_ttc === undefined) p.push({ libelle: 'Informations manquantes', ton: 'attention' });
       if (f.montant_ht !== null && f.montant_tva !== null && f.montant_ttc !== null && enCentimes(f.montant_ht) + enCentimes(f.montant_tva) !== enCentimes(f.montant_ttc)) p.push({ libelle: 'Totaux à vérifier', ton: 'retard' });
