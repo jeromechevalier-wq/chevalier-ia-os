@@ -226,11 +226,17 @@ export function mettreEnForme(lu, { typeAvoir = false, espace = null, parCode = 
   const garde = !exactEspace && ((autreSiren && sirenEspace !== '' && siretJuste(siret)) || (!commeEspace && nomsEspace.length > 0));
   const doute = (commeEspace || commeDestinataire) && garde ? (commeEspace ? 'fournisseur_nom_du_client' : 'fournisseur_egal_destinataire') : null;
   const estLeClient = (commeEspace || commeDestinataire) && !garde;
-  // INVERSION (14/12/2026) : la lecture a pris le client pour le fournisseur ET le vrai fournisseur pour le destinataire (nom du client lu comme fournisseur, destinataire lu = quelqu'un d'autre).
-  // Un destinataire est « quelqu'un d'autre » seulement s'il porte un nom, que ce nom n'est celui d'aucun nom ni alias de l'espace et que son SIREN, s'il en a un, n'est pas celui de l'espace.
-  // Alors les deux sont échangés, la lecture d'origine est gardée dans `inversion` et un avertissement le dit : jamais un fournisseur égal au client accepté sans alerte.
-  const destinataireAutre = Boolean(destinataire.nom) && !nomsEspace.some((n) => memeNom(destinataire.nom, n)) && !(destinataire.siren && destinataire.siren === sirenEspace);
-  const inversion = commeEspace && !garde && destinataireAutre;
+  // INVERSION (14/12/2026) : la lecture a pris le client pour le fournisseur ET le vrai fournisseur pour le destinataire.
+  // Le « fournisseur » lu est le client : son nom (ou alias) OU son SIRET. Le « destinataire » lu est une AUTRE entreprise : un nom inconnu de l'espace ET un SIREN ou SIRET à la clé juste,
+  // différent de celui de l'espace (un destinataire sans numéro, un chantier ou un autre établissement du client ne déclenchent rien : comportement d'avant, second appel compris).
+  // Jamais d'échange quand un SIRET d'une AUTRE entreprise que l'espace est lu comme fournisseur (il serait perdu). Alors les deux sont échangés, la lecture d'origine est gardée
+  // dans `inversion` et un avertissement le dit. Rien dans la lecture ne distingue une inversion d'une facture de vente émise par le client : le contrôle reste rouge (voir controles.js).
+  const destSiren = destinataire.siret ? destinataire.siret.slice(0, 9) : destinataire.siren;
+  const destNumeroJuste = Boolean((destinataire.siret && siretJuste(destinataire.siret)) || (destinataire.siren && sirenJuste(destinataire.siren)));
+  const destinataireAutre = Boolean(destinataire.nom) && destNumeroJuste && destSiren !== sirenEspace && !nomsEspace.some((n) => memeNom(destinataire.nom, n));
+  const fournisseurEstLeClient = commeEspace || (sirenEspace !== '' && siret.length === 14 && siret.slice(0, 9) === sirenEspace);
+  const siretLuAutre = siret.length === 14 && sirenEspace !== '' && siret.slice(0, 9) !== sirenEspace;
+  const inversion = fournisseurEstLeClient && !siretLuAutre && destinataireAutre;
   const nomFournisseur = inversion ? destinataire.nom : (estLeClient ? null : nomLu);
   const adresseLue = texteSur(l.adresse_fournisseur, 300);
   // Le numéro d'une AUTRE entreprise reste, même quand le nom est écarté ; sans aucun SIREN client connu, un fournisseur écarté perd aussi son numéro.

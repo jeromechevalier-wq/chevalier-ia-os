@@ -28,7 +28,7 @@ export function creerRoutineFond({ lireConfiguration, ouvrirConnexion, stockage,
     const filtre = idsFond(env);
     if (!filtre) { journal({ action: 'relecture_fond', statut: 'erreur', code: 'ids_invalides', message: 'relecture à fond : liste de fiches invalide' }); return { arret: 'ids_invalides' }; }
     const identiteEspace = async () => {
-      try { const { fiche, ancien } = await lireIdentite(); const i = identiteDestinataire(fiche, ancien); return i ? { siren: i.siren ?? null, siret: i.siret ?? null, noms: i.noms ?? [] } : null; } catch { return null; }
+      try { const { fiche, ancien } = await lireIdentite(); const i = identiteDestinataire(fiche, ancien); return i ? { siren: i.siren ?? null, siret: i.siret ?? null, noms: [...(i.noms ?? []), ...(i.alias ?? [])] } : null; } catch { return null; }
     };
     const pilotage = creerPilotageFond({
       lireConfiguration, acces, robot: ROBOT_LECTURE_IDENTITE, stockage, version, journal, maintenant, identiteEspace, ids: filtre.ids,

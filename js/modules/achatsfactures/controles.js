@@ -59,7 +59,7 @@ export function nomsCoherents(a, b) {
 
 // Phrases communes (07/12/2026 : style court, pour un comptable, sans point final). « , réessayer » est un conseil retiré après décision (phraseApresDecision).
 /** 14/12/2026 : la lecture avait pris le client pour le fournisseur et le fournisseur pour le client ; les deux ont été échangés (la lecture d'origine est gardée dans `extraction.inversion`). */
-export const PHRASE_INVERSION = 'fournisseur et destinataire inversés à la lecture : à vérifier';
+export const PHRASE_INVERSION = 'fournisseur et destinataire inversés à la lecture, ou facture émise par l’entreprise elle-même : à vérifier';
 export const PHRASE_FOURNISSEUR_ECARTE = 'Fournisseur à compléter : la lecture avait pris le destinataire pour le fournisseur';
 const PHRASE_SIRET_NON_LU = 'Non contrôlé : SIRET du fournisseur non lu';
 const PHRASE_PRECEDENTES_ILLISIBLES = 'Non contrôlé : factures précédentes illisibles, réessayer';
@@ -93,7 +93,8 @@ export function controleSiret(x, _essai = false, nomFacture = null) {
   const parImage = a.includes('identite_completee_par_image') ? (x.fournisseur?.siret ? 'SIRET' : x.fournisseur?.siren ? 'SIREN' : null) : null;
   const c = parImage ? { ...n, etat: n.etat === 'anomalie' ? 'anomalie' : 'alerte', phrase: `${n.phrase} ; ${parImage} relu sur l’image : à vérifier` } : n;
   const doute = a.includes('fournisseur_nom_du_client') ? 'l’entreprise qui reçoit la facture' : a.includes('fournisseur_egal_destinataire') ? 'le destinataire' : null;
-  if (a.includes('fournisseur_destinataire_inverses')) return { ...c, etat: c.etat === 'anomalie' ? 'anomalie' : 'alerte', phrase: `${c.phrase} ; ${PHRASE_INVERSION}` };
+  // Rien dans la lecture ne distingue une inversion d'une facture de vente émise par le client : rouge, tant que personne n'a corrigé le fournisseur.
+  if (a.includes('fournisseur_destinataire_inverses')) return { ...c, etat: 'anomalie', phrase: `${c.phrase} ; ${PHRASE_INVERSION}` };
   return doute ? { ...c, etat: c.etat === 'anomalie' ? 'anomalie' : 'alerte', phrase: `${c.phrase} ; fournisseur à vérifier : même nom que ${doute}` } : c;
 }
 /** Ce que le contrôle ajoute quand le SIREN n'est pas écrit comme tel sur la facture (origine notée par la lecture : `origine_identifiant`, absente = SIRET écrit). */
@@ -232,7 +233,8 @@ function blocEstLeClient(bloc, identite) {
   if (!bloc || (!bloc.nom && !bloc.siren && !bloc.siret)) return false;
   const texte = (v) => (typeof v === 'string' || typeof v === 'number' ? String(v) : null); // une valeur d'un autre type (ancienne lecture abîmée) ne fait jamais planter le contrôle
   const c = controleDestinataire({ destinataire: { nom: texte(bloc.nom), adresse: texte(bloc.adresse), siren: texte(bloc.siren), siret: texte(bloc.siret) } }, identite);
-  return c.etat === 'ok' || c.etat === 'alerte';
+  // Jamais l'adresse seule (un fournisseur de la même ville n'est pas le client).
+  return c.etat === 'ok' || (c.etat === 'alerte' && !c.phrase.endsWith('adresse concordante'));
 }
 /**
  * 14/12/2026 : INVERSION lue. Le « fournisseur » lu est le client lui-même ET le « destinataire » lu est quelqu'un d'autre (la lecture a échangé les deux).
@@ -240,7 +242,13 @@ function blocEstLeClient(bloc, identite) {
  */
 export function detecterInversion(x, identite = null) {
   if (!x || !identite?.siren || identite.illisible || x.inversion) return null;
-  const four = x.fournisseur; const dest = x.destinataire;
+  let four = x.fournisseur; const dest = x.destinataire;
+  if (four && typeof four === 'object') {
+    // Le bloc est jugé TEL QU'IL A ÉTÉ LU : un numéro saisi à la main (avecSirenAffiche) a remplacé celui de la lecture, il ne dit plus qui avait été lu.
+    if (x.numero_saisi_a_la_main) four = { ...four, siren: null, siret: null };
+    // Ancienne lecture « fournisseur écarté » : le nom du client est rangé à part, le bloc fournisseur est vide.
+    if (!four.nom && x.fournisseur_ecarte && typeof x.fournisseur_ecarte === 'object') four = { ...four, nom: x.fournisseur_ecarte.nom ?? null, adresse: four.adresse ?? x.fournisseur_ecarte.adresse ?? null, siret: four.siret ?? (x.numero_saisi_a_la_main ? null : x.fournisseur_ecarte.siret ?? null) };
+  }
   if (!four || typeof four !== 'object' || !dest || typeof dest !== 'object' || typeof dest.nom !== 'string' || !dest.nom || !blocEstLeClient(four, identite) || blocEstLeClient(dest, identite)) return null;
   return { fournisseur: four, destinataire: dest };
 }
@@ -259,7 +267,9 @@ export function controleDestinataireFacture(f, x, identite = null) {
   const corrige = (nom !== '' && nom === nomEssentiel(d.nom)) || (sirenDest !== '' && String(f?.fournisseur_siren ?? '') === sirenDest);
   if (!corrige) return { ...c, phrase: `${c.phrase} ; fournisseur et destinataire peut-être inversés : corrige le fournisseur` };
   const refait = controleDestinataire({ ...x, destinataire: inv.fournisseur }, identite);
-  return { ...refait, phrase: `${refait.phrase} (lecture inversée, fournisseur corrigé)` };
+  // Le bloc a été reconnu comme le client (numéro, alias ou nom) et la personne a corrigé le fournisseur : plus d'alerte, sauf un numéro lu qui contredit.
+  if (refait.etat === 'anomalie') return c;
+  return { ...refait, etat: 'ok', phrase: refait.etat === 'ok' ? `${refait.phrase} (lecture inversée, fournisseur corrigé)` : 'Adressée au client (lecture inversée, fournisseur corrigé)' };
 }
 
 /** A41 : le fournisseur de la facture est-il un fournisseur d'essai ? `essais` : { sirens: Set } lu à part (achatscommun/essai.js), ou null (colonne absente, illisible : non). */
