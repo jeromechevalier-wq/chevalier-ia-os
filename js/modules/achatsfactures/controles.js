@@ -58,6 +58,8 @@ export function nomsCoherents(a, b) {
 }
 
 // Phrases communes (07/12/2026 : style court, pour un comptable, sans point final). « , réessayer » est un conseil retiré après décision (phraseApresDecision).
+/** 14/12/2026 : la lecture avait pris le client pour le fournisseur et le fournisseur pour le client ; les deux ont été échangés (la lecture d'origine est gardée dans `extraction.inversion`). */
+export const PHRASE_INVERSION = 'fournisseur et destinataire inversés à la lecture : à vérifier';
 export const PHRASE_FOURNISSEUR_ECARTE = 'Fournisseur à compléter : la lecture avait pris le destinataire pour le fournisseur';
 const PHRASE_SIRET_NON_LU = 'Non contrôlé : SIRET du fournisseur non lu';
 const PHRASE_PRECEDENTES_ILLISIBLES = 'Non contrôlé : factures précédentes illisibles, réessayer';
@@ -91,6 +93,7 @@ export function controleSiret(x, _essai = false, nomFacture = null) {
   const parImage = a.includes('identite_completee_par_image') ? (x.fournisseur?.siret ? 'SIRET' : x.fournisseur?.siren ? 'SIREN' : null) : null;
   const c = parImage ? { ...n, etat: n.etat === 'anomalie' ? 'anomalie' : 'alerte', phrase: `${n.phrase} ; ${parImage} relu sur l’image : à vérifier` } : n;
   const doute = a.includes('fournisseur_nom_du_client') ? 'l’entreprise qui reçoit la facture' : a.includes('fournisseur_egal_destinataire') ? 'le destinataire' : null;
+  if (a.includes('fournisseur_destinataire_inverses')) return { ...c, etat: c.etat === 'anomalie' ? 'anomalie' : 'alerte', phrase: `${c.phrase} ; ${PHRASE_INVERSION}` };
   return doute ? { ...c, etat: c.etat === 'anomalie' ? 'anomalie' : 'alerte', phrase: `${c.phrase} ; fournisseur à vérifier : même nom que ${doute}` } : c;
 }
 /** Ce que le contrôle ajoute quand le SIREN n'est pas écrit comme tel sur la facture (origine notée par la lecture : `origine_identifiant`, absente = SIRET écrit). */
@@ -222,6 +225,41 @@ export function controleDestinataire(x, identite = null) {
   }
   if (!d.nom && !d.adresse) return { ...base, etat: 'indisponible', phrase: 'Destinataire non lu' };
   return { ...base, etat: 'anomalie', phrase: `Adressée à « ${d.nom ?? 'inconnu'} »` };
+}
+
+/** Ce bloc (nom, SIREN, SIRET, adresse) est-il l'entreprise qui reçoit les factures ? (vert ou orange du contrôle « Destinataire » : numéro, alias, nom ; jamais « Adressée à un autre »). */
+function blocEstLeClient(bloc, identite) {
+  if (!bloc || (!bloc.nom && !bloc.siren && !bloc.siret)) return false;
+  const texte = (v) => (typeof v === 'string' || typeof v === 'number' ? String(v) : null); // une valeur d'un autre type (ancienne lecture abîmée) ne fait jamais planter le contrôle
+  const c = controleDestinataire({ destinataire: { nom: texte(bloc.nom), adresse: texte(bloc.adresse), siren: texte(bloc.siren), siret: texte(bloc.siret) } }, identite);
+  return c.etat === 'ok' || c.etat === 'alerte';
+}
+/**
+ * 14/12/2026 : INVERSION lue. Le « fournisseur » lu est le client lui-même ET le « destinataire » lu est quelqu'un d'autre (la lecture a échangé les deux).
+ * Rend { fournisseur, destinataire } (les blocs lus, tels qu'ils sont dans l'analyse) ou null. Sans identité de l'espace, ou quand la lecture a déjà tout échangé (`extraction.inversion`) : null.
+ */
+export function detecterInversion(x, identite = null) {
+  if (!x || !identite?.siren || identite.illisible || x.inversion) return null;
+  const four = x.fournisseur; const dest = x.destinataire;
+  if (!four || typeof four !== 'object' || !dest || typeof dest !== 'object' || typeof dest.nom !== 'string' || !dest.nom || !blocEstLeClient(four, identite) || blocEstLeClient(dest, identite)) return null;
+  return { fournisseur: four, destinataire: dest };
+}
+/**
+ * Le contrôle « Destinataire » d'une FACTURE (le contrôle d'un bloc est `controleDestinataire`). Quand la lecture a inversé fournisseur et destinataire et que la personne a
+ * corrigé le fournisseur (nom ou SIREN : `f.fournisseur`, `f.fournisseur_siren` après `avecSirenAffiche`) pour y mettre celui que la lecture avait pris pour le destinataire,
+ * le contrôle est refait sur ce que la lecture avait pris pour le fournisseur (le client). Sinon : le contrôle d'avant, avec un conseil si une inversion est probable.
+ */
+export function controleDestinataireFacture(f, x, identite = null) {
+  const c = controleDestinataire(x, identite);
+  const inv = c.etat === 'anomalie' ? detecterInversion(x, identite) : null;
+  if (!inv) return c;
+  const d = inv.destinataire;
+  const sirenDest = String(d.siret ?? d.siren ?? '').replace(/\D/g, '').slice(0, 9);
+  const nom = nomEssentiel(f?.fournisseur ?? '');
+  const corrige = (nom !== '' && nom === nomEssentiel(d.nom)) || (sirenDest !== '' && String(f?.fournisseur_siren ?? '') === sirenDest);
+  if (!corrige) return { ...c, phrase: `${c.phrase} ; fournisseur et destinataire peut-être inversés : corrige le fournisseur` };
+  const refait = controleDestinataire({ ...x, destinataire: inv.fournisseur }, identite);
+  return { ...refait, phrase: `${refait.phrase} (lecture inversée, fournisseur corrigé)` };
 }
 
 /** A41 : le fournisseur de la facture est-il un fournisseur d'essai ? `essais` : { sirens: Set } lu à part (achatscommun/essai.js), ou null (colonne absente, illisible : non). */
@@ -611,7 +649,7 @@ export function problemeLecture(f) {
 export function controlerFacture(f, memeFournisseur, lignes, identite = null, { fournisseurEssai = false, contenu = undefined } = {}) {
   const x = f.extraction_erreur ? null : f.extraction;
   const probleme = problemeLecture(f);
-  const liste = [controleTotaux(x, f.type_document === 'avoir'), controleSiret(x, fournisseurEssai, f.fournisseur), controleDestinataire(x, identite)];
+  const liste = [controleTotaux(x, f.type_document === 'avoir'), controleSiret(x, fournisseurEssai, f.fournisseur), controleDestinataireFacture(f, x, identite)];
   const lues = probleme ? liste.map((c) => ({ ...c, phrase: probleme })) : liste;
   const doublon = controleDoublon({ id: f.id, numero: f.numero ?? null, montant_ttc: f.montant_ttc ?? null, date_facture: f.date_facture ?? null, fournisseur_siren: f.fournisseur_siren, numero_normalise: f.numero_normalise, extraction: x }, memeFournisseur);
   const e = { id: f.id, statut: f.statut, type_document: f.type_document, test: f.test, fournisseur_siren: f.fournisseur_siren, iban_normalise: f.iban_normalise, extraction: x };
