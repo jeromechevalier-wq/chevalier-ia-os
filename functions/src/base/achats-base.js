@@ -342,6 +342,8 @@ const DEFINITIONS = Object.freeze({
     fonction: 'marquer_sans_equivalent', personne: true, rend: 'article_reference_id',
     cles: Object.freeze({ article_fournisseur_id: 'uuid' }), args: (d) => ({ p_article_fournisseur_id: d.article_fournisseur_id }),
   }),
+  // 090 (SIA, 13/12/2026) : « C'est un article » (la nature d'un article de fournisseur : article, frais ou charge). Une personne seulement (écran ou assistant), jamais n8n. L'écran n'envoie que
+  // `article` (il remet l'article dans la liste) ; l'assistant peut aussi poser `frais` ou `charge`. Rien n'est supprimé : la proposition de la règle ou de l'IA reste gardée à côté.
   // 043 (idée 13) : décider d'une hausse de prix. La demande dit ce que la personne a VU (date et prix du dernier achat) : la base refuse si ce n'est plus
   // le prix d'aujourd'hui (prix_change) ; le prix, la date, la référence et le coefficient écrits sont lus dans la base. Une personne seulement.
   decider_hausse: Object.freeze({
@@ -468,6 +470,7 @@ export const PERIODES_ACHATS = Object.freeze([12, 24]);
 // « changer_fournisseur » retiré à la demande de Jérôme (30/11/2026 : on gère des achats, pas des commandes) : la porte ne l'accepte plus en écriture ;
 // la base garde la valeur (aucune migration), une ancienne décision de ce type se lit toujours.
 export const DECISIONS_HAUSSE = Object.freeze(['acceptee', 'a_negocier']);
+/** 090 (SIA, 13/12/2026) : la nature qu'une personne donne à un article de fournisseur : un vrai article, ou un frais, ou une charge (la base la garde à côté de la proposition de la règle ou de l'IA). */
 /** 048 : les résultats possibles d'une négociation (liste fermée de la base, liste_resultats_decision()). */
 export const RESULTATS_NEGOCIATION = Object.freeze(['obtenu', 'refuse']);
 /** 051 : les résultats possibles d'une contestation (liste fermée de la base, liste_resultats_contestation()). */

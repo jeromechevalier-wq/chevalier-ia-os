@@ -286,6 +286,8 @@ describe('051 + 052 : le prix de référence et « À négocier » depuis une fa
       'accepter_prix_facture_achat', 'surcout_fournisseurs_achat',
       // M16 (074 et 075) : corriger ce qui a été lu, ajoutés à la fin.
       'corriger_facture_achat', 'corriger_ligne_facture_achat', 'ajouter_ligne_facture_achat', 'remettre_valeur_lue_facture_achat', 'lire_corrections_achat',
+      // 088 (R0), 090 (SIA : PR A, puis PR B) : l'état des réglages de l'IA, les suggestions par le serveur et « C'est un article ».
+      'choisir_nature_article_achat', 'lire_suggestions_articles_achat', 'lancer_suggestions_articles_achat', 'lire_reglages_ia',
       // 078 (N1) : les contacts d'un fournisseur, ajoutés à la fin.
       'lister_contacts_fournisseur_achat', 'ajouter_contact_fournisseur_achat', 'modifier_contact_fournisseur_achat', 'retirer_contact_fournisseur_achat',
       // 079 (N2) : noter un appel, annuler un contact, ajoutés à la fin.

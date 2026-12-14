@@ -170,20 +170,107 @@ test('E5 refuser une suggestion de groupe (décocher dans la fenêtre), puis « 
   expect(await page.evaluate(() => window.__base.tables.v_refus_rapprochements.length)).toBe(0);
 });
 
-test('E6 « Demander des suggestions à l\'IA » : bouton occupé, résultat gardé jusqu\'à « Fermer », liste relue', async ({ page }, info) => {
+test('E6 « Demander des suggestions à l\'IA » par la porte du serveur : bouton occupé, avancement, résultat avec son coût gardé jusqu\'à « Fermer », liste relue', async ({ page }, info) => {
   await ouvrirEcran(page, { delaiIA: 700 });
   await page.locator('[data-action="demander-suggestions"]').click();
   await expect(page.locator('[data-action="demander-suggestions"]')).toContainText('L’IA réfléchit…');
   await expect(page.locator('[data-action="demander-suggestions"]')).toBeDisabled();
-  await expect(page.locator('[data-role="resultat-ia"]')).toContainText('L’IA a proposé 1 article interne (2 articles fournisseurs).');
-  await page.waitForTimeout(1500);
-  await expect(page.locator('[data-role="resultat-ia"]')).toBeVisible(); // pas de minuteur : il reste jusqu'à « Fermer »
+  await expect(page.locator('[data-role="resultat-ia"]')).toContainText('Elle propose 1 article interne (2 articles fournisseurs).');
+  await expect(page.locator('[data-role="resultat-ia"]')).toContainText('L’IA a regardé tes 4 articles pas encore rapprochés.');
+  await expect(page.locator('[data-role="cout-ia"]')).toContainText('Coût de cette demande : environ 0,12 €');
+  await expect(page.locator('[data-role="resultat-ia"]')).toContainText('Vérifie-les avant de valider.');
   await expect(page.locator('[data-filtre="suggere"] .filtre-rapide-nombre')).toHaveText('4');
   await expect(page.locator('[data-action="demander-suggestions"]')).toBeEnabled();
+  expect(await appels(page)).toEqual(['suggestions_articles:lancer', 'suggestions_articles:continuer']); // le webhook n8n n'est plus appelé
   expect(await sansDefilementHorizontal(page)).toBe(true);
   await capturer(page, info, 'E6-ia');
   await page.locator('[data-action="fermer-ia"]').click();
   await expect(page.locator('[data-role="resultat-ia"]')).toBeHidden();
+});
+
+test('E6b (relecture I7) base Supabase : le service d\'avant, sa phrase d\'attente d\'avant (« jusqu\'à quatre minutes »), sa phrase de fin', async ({ page }) => {
+  await ouvrirEcran(page, { adresseBase: https('abcdefghijklmnop.supabase.co'), delaiIA: 700 });
+  await page.locator('[data-action="demander-suggestions"]').click();
+  await expect(page.locator('[data-role="attente-ia"]')).toContainText('jusqu’à quatre minutes');
+  await expect(page.locator('[data-role="attente-ia"]')).not.toContainText('les plus achetés');
+  await expect(page.locator('[data-action="arreter-ia"]')).toBeHidden();
+  await expect(page.locator('[data-role="resultat-ia"]')).toBeVisible();
+  await expect(page.locator('[data-action="demander-suggestions"]')).toBeEnabled();
+  expect(await appels(page)).toEqual(['suggestions']); // le webhook d'avant, jamais la porte
+});
+
+test('SIA-9 (relecture I4) « Arrêter » arrête entre deux étapes, et reste utilisable à la demande suivante', async ({ page }, info) => {
+  await ouvrirEcran(page, { delaiIA: 500, ia: { vagues: 6 } });
+  for (const fois of [1, 2]) {
+    await page.locator('[data-action="demander-suggestions"]').click();
+    const arreter = page.locator('[data-action="arreter-ia"]');
+    await expect(arreter).toBeVisible();
+    await expect(arreter).toBeEnabled();
+    if (fois === 1) await capturer(page, info, 'SIA-9-avancement');
+    await arreter.click();
+    await expect(page.locator('[data-role="attente-ia"]')).toContainText('l’étape en cours');
+    await expect(page.locator('[data-role="resultat-ia"]')).toContainText('La demande a été arrêtée');
+    await expect(page.locator('[data-action="demander-suggestions"]')).toBeEnabled();
+    expect((await appels(page)).filter((x) => x === 'suggestions_articles:arreter')).toHaveLength(fois);
+    await page.locator('[data-action="fermer-ia"]').click();
+  }
+});
+
+test('SIA-1 une demande déjà lancée ailleurs : le bouton est grisé, la phrase dit qui l\'a lancée, et rien n\'est relancé', async ({ page }, info) => {
+  await ouvrirEcran(page, { ia: { dejaEnCours: true } });
+  await expect(page.locator('[data-role="attente-ia"]')).toContainText('Une demande est déjà en cours (lancée par');
+  await expect(page.locator('[data-role="attente-ia"]')).toContainText('10 articles regardés sur 40');
+  await expect(page.locator('[data-action="demander-suggestions"]')).toBeDisabled();
+  expect((await appels(page)).filter((a) => a.endsWith(':lancer'))).toEqual([]);
+  await capturer(page, info, 'SIA-1-deja-en-cours');
+});
+
+test('SIA-2 refus de la porte : une phrase claire, jamais de technique ; la liste reste lisible', async ({ page }) => {
+  await ouvrirEcran(page, { ia: { refus: 'ia_non_reglee' } });
+  await page.locator('[data-action="demander-suggestions"]').click();
+  await expect(page.locator('.erreur[role="alert"]:not([hidden])')).toContainText('La lecture par l’IA n’est pas encore réglée pour cette entreprise.');
+  await expect(page.locator('[data-action="demander-suggestions"]')).toBeEnabled();
+});
+
+test('SIA-3 plafond atteint : la phrase dit le plafond et ce qu\'il reste ; une NOUVELLE demande reste possible', async ({ page }, info) => {
+  await ouvrirEcran(page, { ia: { fin: 'plafond', plus: { articles_non_regardes: 1 } } });
+  await page.locator('[data-action="demander-suggestions"]').click();
+  await expect(page.locator('[data-role="resultat-ia"]')).toContainText('plafond de coût (2,00 €). Il reste 1 article');
+  await expect(page.locator('[data-action="demander-suggestions"]')).toBeEnabled();
+  await capturer(page, info, 'SIA-3-plafond');
+});
+
+test('SIA-4 le groupe proposé montre « Pourquoi » et « Confiance » ; sans raison gardée : « – » et un ⓘ', async ({ page }, info) => {
+  await ouvrirEcran(page, { ia: {} });
+  await page.locator('[data-action="demander-suggestions"]').click();
+  await expect(page.locator('[data-role="resultat-ia"]')).toBeVisible();
+  await ligne(page, 'a3').locator('.pastille-rapprochement').click();
+  await expect(fenetre(page).locator('[data-role="raison-ia"]')).toContainText('Pourquoi : même vis, longueur identique');
+  await expect(fenetre(page).locator('[data-role="raison-ia"]')).toContainText('Confiance : haute');
+  await capturer(page, info, 'SIA-4-raison');
+});
+
+test('SIA-4b (relecture) la raison n\'est pas gardée : « Pourquoi : – ⓘ · Confiance : – ⓘ », jamais une case vide', async ({ page }, info) => {
+  await ouvrirEcran(page, { ia: { sansRaison: true } });
+  await page.locator('[data-action="demander-suggestions"]').click();
+  await expect(page.locator('[data-role="resultat-ia"]')).toBeVisible();
+  await ligne(page, 'a3').locator('.pastille-rapprochement').click();
+  const raison = fenetre(page).locator('[data-role="raison-ia"]');
+  await expect(raison).toContainText('Pourquoi');
+  await expect(raison.locator('[data-role="donnee-manquante"]')).toHaveCount(2);
+  await expect(raison.locator('[data-role="donnee-manquante"]').first()).toHaveText('–', { useInnerText: true });
+  await capturer(page, info, 'SIA-4b-sans-raison');
+});
+
+test('SIA-5 un frais ou une charge n\'est plus dans la liste des articles ni dans ses compteurs ; une recherche sans résultat dit où il est', async ({ page }, info) => {
+  const t = DONNEES();
+  t.v_articles_nature = [{ article_fournisseur_id: 'a3', nature: 'frais', origine: 'regle', raison: 'frais de port' }];
+  await ouvrirEcran(page, { tables: t });
+  await expect(ligne(page, 'a3')).toHaveCount(0);
+  await expect(page.locator('.compteur-liste')).not.toContainText('7 articles');
+  await page.getByRole('searchbox', { name: 'Rechercher un article' }).fill('zzz');
+  await expect(page.locator('[data-role="aucun-frais"]')).toContainText('Un frais ou une charge ? Ils restent sur leur facture, pas dans cette liste.');
+  await capturer(page, info, 'SIA-5-frais-masques');
 });
 
 test('E7 filtre « Rapprochés » seul : une ligne par association ; un clic ouvre la fenêtre de l\'association avec ses deux articles', async ({ page }, info) => {

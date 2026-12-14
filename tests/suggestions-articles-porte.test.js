@@ -524,9 +524,11 @@ describe('S19 le branchement de la porte', () => {
     const { existsSync } = await import('node:fs');
     assert.equal(existsSync(new URL('../functions-plateforme/src/base', import.meta.url)), false);
   });
-  test('S19 la vue de raisons existe côté base et n\'est lisible par aucune voie tant que l\'écran (PR B) ne la lit pas', async () => {
-    const { LECTURES_NAVIGATEUR } = await import('../functions/src/base/porte-base.js');
-    assert.ok(!LECTURES_NAVIGATEUR.includes('v_suggestions_ia_raisons'));
+  test('S19 la vue de raisons et la vue des natures sont lisibles par l\'écran (PR B), jamais les tables des passes ni des coûts ; l\'assistant ne lit que les natures', async () => {
+    const { LECTURES_NAVIGATEUR, LECTURES_ASSISTANT } = await import('../functions/src/base/porte-base.js');
+    assert.ok(LECTURES_NAVIGATEUR.includes('v_suggestions_ia_raisons') && LECTURES_NAVIGATEUR.includes('v_articles_nature'));
+    assert.ok(!LECTURES_ASSISTANT.includes('v_suggestions_ia_raisons') && LECTURES_ASSISTANT.includes('v_articles_nature'));
+    assert.ok(![...LECTURES_NAVIGATEUR, ...LECTURES_ASSISTANT].some((t) => /^suggestions_ia_(passes|lots)|^couts_ia$|^v_suggestions_ia_couts$/.test(t)));
   });
 });
 

@@ -252,3 +252,11 @@ test('9 (suite) depuis la liste (négociation en cours sur l’article), un arti
   await page.locator('.menu a.menu-entree[data-chemin="achatsarticles/liste"]').click();
   await expect(page.getByRole('heading', { name: 'Articles', level: 1 })).toBeVisible();
 });
+
+test('SIA-8 (relecture B1) un article classé « frais » reste ouvrable depuis les autres écrans (Prix et hausses, recherche) : sa fiche et son résumé s’ouvrent, il n’est pas « introuvable »', async ({ page }) => {
+  const t = tables();
+  t.v_articles_nature = [{ article_fournisseur_id: 'a3', nature: 'frais', origine: 'regle', raison: 'frais de port' }];
+  await demarrer(page, { route: 'achatsarticles/seul/a3', tables: t });
+  await expect(page.locator(`${SEUL} [data-role="fiche-titre"]`)).toContainText('Vis inox');
+  await expect(page.getByText('Cet article fournisseur est introuvable.')).toHaveCount(0);
+});

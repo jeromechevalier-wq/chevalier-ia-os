@@ -523,6 +523,18 @@ export const lancer_suggestions_articles_achat = {
   executer: (contexte) => service(contexte).suggestionsArticles({ email: contexte.email, voie: voieDeLAssistant(contexte.acteur), profil: contexte.profil, etape: contexte.args?.passeId ? 'continuer' : 'lancer', passeId: contexte.args?.passeId }),
 };
 
+/**
+ * 090 (SIA) : la nature d'un article de fournisseur (article, frais, charge) : la même porte que le bouton « C'est un article » de l'écran des factures. Profils ecriture et complet.
+ */
+export const choisir_nature_article_achat = {
+  nom: 'choisir_nature_article_achat',
+  profils: [...PROFILS_ECRITURE_ACHATS],
+  stricte: true,
+  description: 'Dit ce qu\'est un article de fournisseur : « article » (un produit qu\'on rachète : il revient dans la liste des articles à rapprocher), « frais » ou « charge » (une ligne de transport, de taxe, d\'honoraires, d\'abonnement : elle n\'est plus proposée au rapprochement mais reste sur sa facture et dans ses totaux). Rien n\'est supprimé, tout est réversible. Les lignes déjà classées « frais » ou « charge » sont marquées dans lire_facture_achat (nature, natureRaison, articleFournisseurId : c\'est l\'identifiant à donner ici pour revenir en arrière). Dans le doute, c\'est un article.',
+  schema: { articleId: uuid.describe('Identifiant de l\'article du fournisseur (articleFournisseurId d\'une ligne classée frais ou charge dans lire_facture_achat).'), nature: z.enum(['article', 'frais', 'charge']).describe('article, frais ou charge.') },
+  executer: (contexte) => service(contexte).choisirNatureArticle({ email: contexte.email, voie: voieDeLAssistant(contexte.acteur), profil: contexte.profil, articleId: contexte.args?.articleId, nature: contexte.args?.nature }),
+};
+
 export const OUTILS_ACHATS = [rechercher_achats, // H5 : la recherche commune à l'écran et à l'assistant
   lister_factures_achat, lire_facture_achat, lister_chantiers_achat, lister_agences_achat, valider_facture_achat, refuser_facture_achat, archiver_facture_achat, relier_facture_achat_chantier, creer_agence_achat, ajouter_facture_achat,
   marquer_test_facture_achat, demarquer_test_facture_achat, // A64 (036) : les factures de test
@@ -531,6 +543,7 @@ export const OUTILS_ACHATS = [rechercher_achats, // H5 : la recherche commune à
   accepter_prix_facture_achat, // 051 : accepter le nouveau prix depuis une facture
   surcout_fournisseurs_achat, // 049 (idée 33) : le surcoût sur un an par fournisseur
   corriger_facture_achat, corriger_ligne_facture_achat, ajouter_ligne_facture_achat, remettre_valeur_lue_facture_achat, lire_corrections_achat, // 074 et 075 (M16) : corriger ce qui a été lu
+  choisir_nature_article_achat, // 090 (SIA) : « C'est un article »
   lire_suggestions_articles_achat, lancer_suggestions_articles_achat, // 090 (SIA) : les suggestions de l'IA par le serveur, une vague par appel
   lire_reglages_ia, // 088 (R0) : le réglage de l'IA, LECTURE seulement (placé avant les outils de N1 et N2 : leurs tests lisent la fin de la liste)
   lister_contacts_fournisseur_achat, ajouter_contact_fournisseur_achat, modifier_contact_fournisseur_achat, retirer_contact_fournisseur_achat, // 078 (N1) : les contacts d'un fournisseur

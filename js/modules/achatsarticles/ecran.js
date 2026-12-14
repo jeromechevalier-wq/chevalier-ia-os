@@ -50,7 +50,8 @@ import { BULLES_SURCOUT, calculerSurcouts, TEXTE_INFO_SURCOUT, TEXTE_SURCOUT_EN_
 import { periodeAchats } from '../achatscommun/periode.js';
 import { lireCalculsSurcout, lireDetailSurcout } from '../achatscommun/calcul-surcout-donnees.js';
 import { TEXTE_CHARGEMENT_ARTICLES } from './logique.js';
-import { annulerRefusSuggestion, oublierRefus, creerArticleReference, demanderSuggestions, dissocierRapprochement, marquerSansEquivalent, renommerReference, validerRapprochement } from './actions.js';
+import { PHRASE_ATTENTE_SUPABASE, PHRASE_ENCORE_EN_COURS, jouerPasse, resultatPasse, phraseCout, phraseAttente, phraseDejaEnCours, phraseErreurPasse, passeTenue, passeAbandonnee, PHRASE_ATTENTE_DEBUT, PHRASE_DEMANDE_ARRETEE_AILLEURS, PHRASE_VERIFIER, TEXTE_BOUTON_EN_COURS, TEXTE_FRAIS_SUR_FACTURE, TEXTE_INTERROMPUE, BULLE_COUT_CONVERTI, BULLE_COUT_INCONNU, POLL_ETAT_MS } from './suggestions-ia.js';
+import { annulerRefusSuggestion, oublierRefus, creerArticleReference, demanderSuggestions, suggestionsParLaPorte, dissocierRapprochement, marquerSansEquivalent, renommerReference, validerRapprochement } from './actions.js';
 import { remettreDissocie, remettreRefus, resultatDeSortie, sortirArticles } from './sorties.js';
 import { cibleDeRapprochement } from './rapprochement-logique.js';
 import { surArticlesModifies } from './articles-modifies.js';
@@ -268,6 +269,8 @@ export function rendreEcran(conteneur, { lire: lireTout = lireDonnees, lireLePoi
   }
   let verrou = false; // garde-fou immédiat (double clic avant que l'écran ne se mette à jour)
   let suggestionsEnCours = false;
+  // 090 (SIA) : la passe de suggestions par la porte du serveur. `passeAffichee` = la dernière passe lue (ici ou lancée ailleurs) ; `passeAilleurs` = une demande tenue par une autre fenêtre ou personne.
+  let passeAffichee = null; let passeAilleurs = null; let arretDemande = false; let attenteAncienne = false; let minuteurEtat = 0;
   let erreurAction = '';
   let resultatIA = null;
   let fenetre = null;
@@ -301,7 +304,9 @@ export function rendreEcran(conteneur, { lire: lireTout = lireDonnees, lireLePoi
   const zoneTitre = h('div', { class: 'titre-avec-aide zone-titre-vue' });
   const entete = enteteListe({ titre: zoneTitre, compteur, actions: [boutonExporter, boutonSuggestions] });
   const zoneStatuts = h('div', { class: 'bandeau-surcout', role: 'status', hidden: true, dataset: { role: 'negociations-panne' } });
-  const blocSuggestions = h('p', { class: 'aide', role: 'status', hidden: true }, 'L’IA regarde tous les articles pas encore rapprochés pour trouver ceux qui sont le même produit : ça peut prendre jusqu’à quatre minutes. Rien n’est validé sans toi.');
+  const texteAttente = h('span', { dataset: { role: 'attente-ia' } }, PHRASE_ATTENTE_DEBUT);
+  const boutonArreter = h('button', { type: 'button', class: 'bouton bouton-secondaire bouton-petit', dataset: { action: 'arreter-ia' }, hidden: true, onclick: () => { arretDemande = true; boutonArreter.disabled = true; texteAttente.textContent = 'Arrêt demandé : l’étape en cours se termine d’abord.'; } }, 'Arrêter');
+  const blocSuggestions = h('div', { class: 'aide bandeau-ia', role: 'status', hidden: true }, icone('sparkles', { taille: 16 }), texteAttente, boutonArreter);
   const blocIA = h('div', { class: 'bandeau-ia', role: 'status', hidden: true });
   const blocErreurAction = h('p', { class: 'erreur', role: 'alert', hidden: true });
   const blocTronque = h('p', { class: 'erreur', role: 'alert', hidden: true }, TEXTE_TRONQUE);
@@ -379,12 +384,16 @@ export function rendreEcran(conteneur, { lire: lireTout = lireDonnees, lireLePoi
     if (filtreAdresse && !filtreEncorePose(criteres)) { filtreAdresse = false; remplacerAdresse(ROUTE_LISTE); }
     const avecDonnees = prete && toute.length > 0;
     boutonExporter.disabled = !avecDonnees;
-    boutonSuggestions.disabled = suggestionsEnCours || chargement || !!erreur || !donnees;
+    boutonSuggestions.disabled = suggestionsEnCours || !!passeAilleurs || chargement || !!erreur || !donnees;
     boutonSuggestions.setAttribute('aria-busy', suggestionsEnCours ? 'true' : 'false');
-    remplir(boutonSuggestions, icone('sparkles', { taille: 16 }), suggestionsEnCours ? 'L’IA réfléchit…' : 'Demander des suggestions à l’IA');
+    remplir(boutonSuggestions, icone('sparkles', { taille: 16 }), suggestionsEnCours || passeAilleurs ? TEXTE_BOUTON_EN_COURS : 'Demander des suggestions à l’IA');
     majTitre();
     compteur.textContent = avecDonnees ? texteCompteur(toute) : '';
-    blocSuggestions.hidden = !suggestionsEnCours;
+    blocSuggestions.hidden = !suggestionsEnCours && !passeAilleurs;
+    boutonArreter.hidden = !suggestionsEnCours || !passeAffichee;
+    if (passeAilleurs && !suggestionsEnCours) texteAttente.textContent = phraseDejaEnCours(passeAilleurs, moi);
+    else if (suggestionsEnCours && passeAffichee) texteAttente.textContent = arretDemande ? 'Arrêt demandé : l’étape en cours se termine d’abord.' : phraseAttente(passeAffichee);
+    else if (suggestionsEnCours) texteAttente.textContent = attenteAncienne ? PHRASE_ATTENTE_SUPABASE : PHRASE_ATTENTE_DEBUT;
     blocIA.hidden = resultatIA === null;
     blocErreurAction.hidden = !erreurAction; blocErreurAction.textContent = erreurAction;
     const surcoutManque = typeof surcoutsLus === 'string' && prefs.ids().includes('surcout');
@@ -443,7 +452,7 @@ export function rendreEcran(conteneur, { lire: lireTout = lireDonnees, lireLePoi
     if (!zoneStatuts.hidden) remplir(zoneStatuts, h('span', { class: 'aide' }, [statuts === null ? TEXTE_NEGOCIATIONS_ILLISIBLES : TEXTE_NEGOCIATIONS_EN_LECTURE, filtreEnAttente ? TEXTE_FILTRE_ETAT_NON_APPLIQUE : ''].filter(Boolean).join(' ')),
       statuts !== null ? null : h('button', { type: 'button', class: 'bouton bouton-secondaire', dataset: { action: 'reessayer-negociations' }, onclick: () => { void chargerStatuts(); } }, icone('refresh-cw', { taille: 16 }), 'Réessayer'));
     const toutVoir = h('button', { type: 'button', class: 'bouton bouton-secondaire', dataset: { action: 'tout-afficher' }, title: 'Retire les filtres et montre toutes les lignes', onclick: () => { utilisateurAChange = true; criteres = CRITERES_ARTICLES_VIDES; maj(); } }, 'Voir toutes les lignes');
-    const vide = nb === 0 ? [h('p', {}, texteAucunResultat(criteres)), toutVoir] : null;
+    const vide = nb === 0 ? [h('p', {}, texteAucunResultat(criteres)), (donnees?.horsArticles ?? 0) > 0 && String(criteres.recherche ?? '').trim() ? h('p', { class: 'aide', dataset: { role: 'aucun-frais' } }, TEXTE_FRAIS_SUR_FACTURE) : null, toutVoir] : null;
     zoneVide.hidden = !vide;
     if (vide) remplir(zoneVide, vide);
     if (nb === 0) vider(zoneTableau);
@@ -851,25 +860,72 @@ export function rendreEcran(conteneur, { lire: lireTout = lireDonnees, lireLePoi
   }
 
   async function demander() {
-    if (suggestionsEnCours) return;
-    suggestionsEnCours = true; ecrireErreurAction(''); resultatIA = null; maj();
+    if (suggestionsEnCours || passeAilleurs) return;
+    suggestionsEnCours = true; arretDemande = false; boutonArreter.disabled = false; passeAffichee = null; ecrireErreurAction(''); resultatIA = null; maj();
+    let porte = null;
+    try { porte = await suggestionsParLaPorte(); } catch { porte = null; }
     try {
-      const r = await demanderSuggestions();
-      if (!vivant) return;
-      afficherResultatIA(resultatClic(r).texte);
-      await charger(true);
+      attenteAncienne = !porte; maj();
+      if (porte) await demanderParLaPorte(porte);
+      else {
+        // Base Supabase : le service n8n d'avant, à l'identique (même phrase d'attente qu'avant).
+        const r = await demanderSuggestions();
+        if (!vivant) return;
+        afficherResultatIA(resultatClic(r).texte);
+        await charger(true);
+      }
     } catch (e) {
       if (!vivant) return;
-      ecrireErreurAction(resultatClic(undefined, e, messageErreur(e)).texte);
+      const phrase = phraseErreurPasse(e?.code);
+      ecrireErreurAction(phrase ?? resultatClic(undefined, e, messageErreur(e)).texte);
       void charger(true); // une partie a pu être écrite avant l'erreur : on relit la liste
     }
-    suggestionsEnCours = false;
+    suggestionsEnCours = false; passeAffichee = null; attenteAncienne = false;
     maj();
   }
+  /** 090 : une passe par la porte (suggestions-ia.js joue les vagues) ; le résultat reste affiché avec son coût. */
+  async function demanderParLaPorte(porte) {
+    const { passe, issue, triees } = await jouerPasse({ api: porte, arretDemande: () => arretDemande, surProgres: (p) => { if (!vivant) return; passeAffichee = p; maj(); } });
+    if (!vivant) return;
+    if (issue === 'ailleurs') { passeAilleurs = passe && passe.etat === 'en_cours' ? passe : null; if (passeAilleurs) surveillerPasseAilleurs(porte); else ecrireErreurAction(PHRASE_DEMANDE_ARRETEE_AILLEURS); return; }
+    if (issue === 'interrompue') { ecrireErreurAction(TEXTE_INTERROMPUE); await charger(true); return; }
+    afficherResultatIA(resultatPasse(passe, { triees }));
+    await charger(true);
+  }
+  /** Une autre fenêtre (ou personne) a lancé une demande : on relit son état toutes les 5 s (au plus 10 minutes) ; le bouton reste grisé tant qu'elle tient. */
+  function surveillerPasseAilleurs(porte, essais = 0) {
+    clearTimeout(minuteurEtat);
+    minuteurEtat = setTimeout(async () => {
+      if (!vivant) return;
+      let lue = null;
+      try { lue = (await porte.etat(passeAilleurs?.id))?.passe ?? null; } catch { lue = null; }
+      if (!vivant) return;
+      if (lue && passeTenue(lue) && essais < 120) { passeAilleurs = lue; maj(); surveillerPasseAilleurs(porte, essais + 1); return; }
+      passeAilleurs = null;
+      if (lue && passeTenue(lue)) ecrireErreurAction(PHRASE_ENCORE_EN_COURS);
+      else if (lue && !passeAbandonnee(lue)) afficherResultatIA(resultatPasse(lue)); else ecrireErreurAction(PHRASE_DEMANDE_ARRETEE_AILLEURS);
+      maj(); void charger(true);
+    }, POLL_ETAT_MS);
+  }
+  /** Au chargement : une demande déjà en cours (autre fenêtre) grise le bouton et le dit. Un échec de lecture ne gêne jamais l'écran. */
+  async function verifierPasseEnCours() {
+    let porte = null;
+    try { porte = await suggestionsParLaPorte(); } catch { porte = null; }
+    if (!porte || !vivant) return;
+    let lue = null;
+    try { lue = (await porte.etat())?.passe ?? null; } catch { lue = null; }
+    if (!vivant || !lue || !passeTenue(lue) || suggestionsEnCours) return;
+    passeAilleurs = lue; maj(); surveillerPasseAilleurs(porte);
+  }
   /** Le résultat du clic reste affiché jusqu'à « Fermer » (le clic peut durer plusieurs minutes : un message de 6 s passerait inaperçu). */
-  function afficherResultatIA(texte) {
-    resultatIA = texte;
-    remplir(blocIA, icone('sparkles', { taille: 16 }), h('span', { dataset: { role: 'resultat-ia' } }, texte),
+  function afficherResultatIA(r) {
+    const lignes = typeof r === 'string' ? [r] : r.lignes;
+    resultatIA = lignes.join(' ');
+    const cout = typeof r === 'string' ? null : r.cout;
+    remplir(blocIA, icone('sparkles', { taille: 16 }),
+      h('span', { dataset: { role: 'resultat-ia' } }, lignes.map((l, k) => h('span', { class: 'ligne-ia', style: 'display:block' }, l)),
+        cout ? h('span', { class: 'ligne-ia', style: 'display:block', dataset: { role: 'cout-ia' } }, phraseCout(cout), ' ', cout.euros === null ? iconeInfo(BULLE_COUT_INCONNU, 'Coût') : iconeInfo(BULLE_COUT_CONVERTI, 'Coût')) : null,
+        typeof r !== 'string' && r.verifier ? h('span', { class: 'ligne-ia', style: 'display:block' }, PHRASE_VERIFIER) : null),
       h('button', { type: 'button', class: 'bouton bouton-secondaire bouton-petit', dataset: { action: 'fermer-ia' }, onclick: () => { resultatIA = null; blocIA.hidden = true; } }, 'Fermer'));
     blocIA.hidden = false;
   }
@@ -1010,8 +1066,11 @@ export function rendreEcran(conteneur, { lire: lireTout = lireDonnees, lireLePoi
   function ouvrirLaFenetre(reference, depart) {
     fenetre?.fermer();
     const tailles = taillesAvecSuggestions(liste());
+    // 090 : si l'IA a proposé ce groupe, sa raison et sa confiance (premier article du groupe qui en a une ; « – » + ⓘ sinon). Pas une suggestion : rien.
+    const suggeres = (depart ?? []).filter((x) => x.etat === 'suggere');
+    const raisonIA = suggeres.length === 0 ? undefined : (suggeres.map((x) => donnees?.raisons?.get(x.article.id)).find((r) => r?.raison) ?? {});
     fenetre = ouvrirAssociation({
-      depart, reference, occupees: [...tailles.keys()], references: donnees.references,
+      raisonIA, depart, reference, occupees: [...tailles.keys()], references: donnees.references,
       // A45 : nombre d'articles reliés à un article interne, lu dans la liste À JOUR (elle est relue à l'ouverture de la fenêtre).
       nbArticlesDe: (refId) => taillesAvecSuggestions(liste()).get(refId) ?? 0,
       // D16 : les lignes d'achat (courbe, chiffres et villes, en une lecture).
@@ -1083,7 +1142,7 @@ export function rendreEcran(conteneur, { lire: lireTout = lireDonnees, lireLePoi
     maj();
   });
   majTitre();
-  void demarrer(false);
+  void demarrer(false).then(() => verifierPasseEnCours());
   // La position de défilement est gardée dans l'onglet (au plus une fois par image) pour être reprise au retour.
   let imageDefilement = 0;
   const surDefilement = () => { if (!poste || imageDefilement) return; imageDefilement = requestAnimationFrame(() => { imageDefilement = 0; if (vivant) garderEtat(true); }); };
@@ -1095,5 +1154,5 @@ export function rendreEcran(conteneur, { lire: lireTout = lireDonnees, lireLePoi
     if (ids.length > 0) selection = selection.filter((i) => !ids.includes(String(i)));
     void charger(true);
   });
-  return () => { vivant = false; prefs.arreter(); arretCompteur(); fenetre?.fermer(); fenetre = null; conteneur.removeEventListener('scroll', surDefilement); if (imageDefilement) cancelAnimationFrame(imageDefilement); };
+  return () => { vivant = false; clearTimeout(minuteurEtat); prefs.arreter(); arretCompteur(); fenetre?.fermer(); fenetre = null; conteneur.removeEventListener('scroll', surDefilement); if (imageDefilement) cancelAnimationFrame(imageDefilement); };
 }
