@@ -226,18 +226,35 @@ export function mettreEnForme(lu, { typeAvoir = false, espace = null, parCode = 
   const garde = !exactEspace && ((autreSiren && sirenEspace !== '' && siretJuste(siret)) || (!commeEspace && nomsEspace.length > 0));
   const doute = (commeEspace || commeDestinataire) && garde ? (commeEspace ? 'fournisseur_nom_du_client' : 'fournisseur_egal_destinataire') : null;
   const estLeClient = (commeEspace || commeDestinataire) && !garde;
-  const nomFournisseur = estLeClient ? null : nomLu;
+  // INVERSION (14/12/2026) : la lecture a pris le client pour le fournisseur ET le vrai fournisseur pour le destinataire.
+  // Le « fournisseur » lu est le client : son nom (ou alias) OU son SIRET. Le « destinataire » lu est une AUTRE entreprise : un nom inconnu de l'espace ET un SIREN ou SIRET à la clé juste,
+  // différent de celui de l'espace (un destinataire sans numéro, un chantier ou un autre établissement du client ne déclenchent rien : comportement d'avant, second appel compris).
+  // Jamais d'échange quand un SIRET d'une AUTRE entreprise que l'espace est lu comme fournisseur (il serait perdu). Alors les deux sont échangés, la lecture d'origine est gardée
+  // dans `inversion` et un avertissement le dit. Rien dans la lecture ne distingue une inversion d'une facture de vente émise par le client : le contrôle reste rouge (voir controles.js).
+  const destSiren = destinataire.siret ? destinataire.siret.slice(0, 9) : destinataire.siren;
+  const destNumeroJuste = Boolean((destinataire.siret && siretJuste(destinataire.siret)) || (destinataire.siren && sirenJuste(destinataire.siren)));
+  const destinataireAutre = Boolean(destinataire.nom) && destNumeroJuste && destSiren !== sirenEspace && !nomsEspace.some((n) => memeNom(destinataire.nom, n));
+  const fournisseurEstLeClient = commeEspace || (sirenEspace !== '' && siret.length === 14 && siret.slice(0, 9) === sirenEspace);
+  const siretLuAutre = siret.length === 14 && sirenEspace !== '' && siret.slice(0, 9) !== sirenEspace;
+  const inversion = fournisseurEstLeClient && !siretLuAutre && destinataireAutre;
+  const nomFournisseur = inversion ? destinataire.nom : (estLeClient ? null : nomLu);
   const adresseLue = texteSur(l.adresse_fournisseur, 300);
   // Le numéro d'une AUTRE entreprise reste, même quand le nom est écarté ; sans aucun SIREN client connu, un fournisseur écarté perd aussi son numéro.
-  const siretFournisseur = siret.length === 14 && !duClient && (!estLeClient || autreSiren) ? siret : null;
+  const siretFournisseur = inversion ? destinataire.siret : (siret.length === 14 && !duClient && (!estLeClient || autreSiren) ? siret : null);
   // Le n° de TVA lu par l'IA : jamais celui du client, jamais pris quand un SIRET est écrit ; un n° français donne un SIREN (Luhn + clé), un n° d'un autre pays de l'UE devient l'identifiant « tva_ue ».
+  // Inversion : le n° de TVA « du fournisseur » lu est celui du client, il est ignoré ; le SIREN du vrai fournisseur est celui lu comme destinataire.
   const identite = identifiantParTva(l.fournisseur_tva ?? l.tva ?? (l.fournisseur && typeof l.fournisseur === 'object' ? l.fournisseur.tva : null), { siret: siretFournisseur, sirensClient, tvaClient: destinataire.tva, ecarte: estLeClient });
+  const sirenFournisseur = siretFournisseur ? siretFournisseur.slice(0, 9) : (inversion ? destinataire.siren : (identite.siren ?? null));
+  const destinataireFinal = inversion
+    ? { nom: nomLu, adresse: adresseLue, siren: duClient ? siret.slice(0, 9) : null, siret: duClient && siret.length === 14 ? siret : null }
+    : destinataire;
   const extraction = {
-    fournisseur: { nom: nomFournisseur, siret: siretFournisseur, siren: siretFournisseur ? siretFournisseur.slice(0, 9) : (identite.siren ?? null), adresse: estLeClient ? null : adresseLue, ...(identite.tva_ue ? { tva_ue: identite.tva_ue } : {}), ...(identite.tva ? { tva: identite.tva } : {}) },
+    fournisseur: { nom: nomFournisseur, siret: siretFournisseur, siren: sirenFournisseur, adresse: inversion ? destinataire.adresse : (estLeClient ? null : adresseLue), ...(identite.tva_ue ? { tva_ue: identite.tva_ue } : {}), ...(identite.tva ? { tva: identite.tva } : {}) },
     ...(identite.origine ? { origine_identifiant: identite.origine } : {}),
-    ...(estLeClient ? { fournisseur_ecarte: { nom: nomLu, siret: siret.length === 14 ? siret : null, adresse: adresseLue } } : {}),
-    ...(doute ? { fournisseur_doute: doute } : {}),
-    destinataire,
+    ...(estLeClient && !inversion ? { fournisseur_ecarte: { nom: nomLu, siret: siret.length === 14 ? siret : null, adresse: adresseLue } } : {}),
+    ...(inversion ? { inversion: { fournisseur_lu: { nom: nomLu, siret: siret.length === 14 ? siret : null, adresse: adresseLue }, destinataire_lu: { nom: destinataire.nom, adresse: destinataire.adresse, siren: destinataire.siren, siret: destinataire.siret } } } : {}),
+    ...(doute && !inversion ? { fournisseur_doute: doute } : {}),
+    destinataire: destinataireFinal,
     numero, date_facture: date, echeance: dateSur(l.echeance), iban, montant_ht: m(ht), montant_tva: m(tva), montant_ttc: m(ttc),
   };
   const forme = {
@@ -599,6 +616,7 @@ async function completerIbanAdresse({ forme, commun, delais, propres, signaler }
 function noter(forme, { avertissements, regle, lecture, ...plus }) {
   if (forme.avertissementsIdentite) { avertissements.push(...forme.avertissementsIdentite.filter((a) => !avertissements.includes(a))); delete forme.avertissementsIdentite; }
   if (forme.scan.extraction.fournisseur_ecarte) avertissements.push('fournisseur_est_le_client');
+  if (forme.scan.extraction.inversion) avertissements.push('fournisseur_destinataire_inverses');
   if (forme.scan.extraction.fournisseur_doute) avertissements.push(forme.scan.extraction.fournisseur_doute);
   Object.assign(forme.scan.extraction, { lecture, regle_fournisseur: regle?.id ?? null, avertissements: [...avertissements], ...plus });
 }

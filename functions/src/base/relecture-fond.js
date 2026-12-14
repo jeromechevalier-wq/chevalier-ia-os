@@ -129,7 +129,7 @@ export async function relireAFond({
 }) {
   if (!Number.isInteger(version) || version < 1 || version > 999) throw new TypeError('relireAFond : version invalide');
   const reference = `${factureId}/fond-${version}`;
-  const espace = identite?.siren ? { siren: identite.siren ?? null, siret: identite.siret ?? null, noms: identite.noms ?? [] } : null;
+  const espace = identite?.siren ? { siren: identite.siren ?? null, siret: identite.siret ?? null, noms: [...(identite.noms ?? []), ...(identite.alias ?? [])] } : null;
   if (!espace) throw refusFond('identite_espace_illisible');
 
   // 1. Avant tout appel payant : transaction en LECTURE SEULE.
