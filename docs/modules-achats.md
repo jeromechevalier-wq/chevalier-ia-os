@@ -336,10 +336,22 @@ Premier morceau de l'« étoile IA » : une table commune `reglages_ia` (migrati
 - **Qui peut quoi** : lire, tout le monde (écran, assistants, n8n). Écrire : une personne à l'écran. Passer en `auto` : l'écran seulement, jamais un assistant. Un assistant (profil écriture ou complet) peut seulement baisser (auto, puis manuel, puis sans IA), et seulement si le module le déclare. n8n n'écrit jamais ; sa lecture passe par la voie du serveur `robot_regles` (acteur `robot:regles`, rôle `porte`, sans entrée HTTP).
 - **Modules déclarés** : seul `achatsfactures` pour l'instant ; un module non déclaré (le Courrier) est refusé.
 - **Changement simultané** : chaque écriture porte le réglage qu'elle croyait voir (`mode_attendu`) ; s'il a changé entre-temps, la réponse est « a changé ». Un verrou par clé met deux personnes au même instant l'une après l'autre.
-- **Assistant (MCP)** : un outil en lecture seule, `lire_reglages_ia` (37 outils pour les Achats avec les deux outils de suggestions de l'IA ci-dessous), aucun outil d'écriture.
+- **Assistant (MCP)** : un outil en lecture seule, `lire_reglages_ia` (39 outils pour les Achats avec les deux outils de suggestions de l'IA ci-dessous et les deux outils de mesure des écarts de lecture de la section suivante), aucun outil d'écriture.
 - **Limite connue** : le serveur ne connaît pas le rôle d'une personne (la liste des comptes de la maison est une liste d'adresses sans rôle) ; l'écran grisera l'étoile pour un lecteur (PR suivante).
 - **Sans la migration** : `regles_lire` répond « non installé », `regles_regler` refuse ; rien ne plante.
 - **Absent chez les clients** : le dossier `functions/src/base/` (porte de la base d'une maison) n'existe pas dans `functions-plateforme`.
+
+## La mesure des écarts de la lecture de l'IA (PR R-A, 14/12/2026, migration 091 pas encore installée)
+
+Socle de la boucle « où l'IA se trompe » : ce que l'IA a lu, ce que la personne a mis à la place, et un taux d'erreur par champ. Aucun écran en R-A.
+
+- **Base** (migration 091) : deux tables en ajout seul, `ecarts_lecture` et `ecarts_causes`, et la vue `v_ecarts_lecture` qui y réunit les corrections de factures déjà gardées (`v_corrections_facture`, lues, jamais copiées ni modifiées). Un écart garde la valeur BRUTE lue (une chaîne, jamais convertie), la date et le numéro de la lecture ; la lecture d'arrivée du Courrier n'est pas une lecture.
+- **Le « pourquoi »** : « L'IA s'est trompée » (par défaut) ou « Autre » + précision. Seul le premier compte dans le taux ; une correction de motif « information du fournisseur » ou « autre » est classée « Autre » d'office. Un écart non compté reste listé avec sa raison (annulé, remplacé, identique à la valeur lue, d'avant la garde de la valeur lue, facture de test, ligne ajoutée à la main, date de lecture inconnue).
+- **Trois portes** (`functions/src/base/ecarts-lecture.js`, préfixe `ecarts_`) : `ecarts_enregistrer`, `ecarts_changer_cause`, `ecarts_lire`. Écran seulement par la porte HTTP (jamais n8n ni un robot). Lire le taux ou la liste : le compte de Jérôme SEUL, contrôlé côté serveur à chaque appel (écran et assistant) ; changer le « pourquoi » : toute personne de l'écran, ou un assistant de profil écriture ou complet. Aucun appelant réel de `ecarts_enregistrer` en R-A : les factures d'achat ont déjà leur historique (refus `type_a_son_historique`).
+- **Taux** (`ecarts-lecture-taux.js`, un seul calcul) : au moins 5 lectures sinon « pas assez de données » (jamais zéro) ; orange à partir de 3 %, rouge à partir de 10 % (rapport exact) ; période par défaut : les 3 derniers mois civils de Paris, 24 au plus. Une ligne par champ déclaré, même à zéro écart. Donnée manquante : `{ valeur: null, raison, message }` à afficher après « – ⓘ ».
+- **Assistant (MCP)** : deux outils, `lire_ecarts_lecture` (lecture seule, Jérôme seul) et `changer_cause_ecart_lecture` (profils écriture et complet).
+- **Absent chez les clients** (pas de Cloud SQL). **Sans la migration** : la lecture répond « non installé », l'écriture refuse ; rien ne plante.
+- **Volume** : `outils/base/scripts/091-volume.sql` (hors coche des tests).
 
 ## Suggestions de l'IA par le serveur (PR A, 13/12/2026)
 
