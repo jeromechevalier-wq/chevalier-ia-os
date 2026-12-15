@@ -430,7 +430,17 @@ end $$;
 reset role;
 -- La migration est jouée par le compte d'administration (comme à l'installation) ; ses effets se LISENT par la porte (voie écran) : sur Cloud SQL, le compte d'administration
 -- n'est pas superutilisateur et la sécurité par ligne forcée de la trésorerie ne lui montre aucune ligne (une lecture par lui trouverait NULL même si la reprise avait marché).
+-- C'est pourquoi la reprise 7 bis de 084 ne faisait RIEN sur Cloud SQL : 102 la rejoue en levant le « forcé » le temps d'un bloc. 084 PUIS 102, comme à l'installation
+-- (en mode --comme-cloudsql, 084 seule ne rattache rien : c'est 102 qui le fait).
 \ir ../migrations/084_tresorerie_societes_repetitions.sql
+\ir ../migrations/102_tresorerie_reprise_repetitions.sql
+do $$
+begin
+  if exists (select 1 from pg_class c where c.relnamespace = 'public'::regnamespace
+              and c.relname in ('tresorerie_repetitions', 'tresorerie_lignes', 'tresorerie_echeances') and not (c.relrowsecurity and c.relforcerowsecurity)) then
+    raise exception 'T-PR5.24 : après 102, la sécurité par ligne n''est plus forcée sur l''une des trois tables';
+  end if;
+end $$;
 set role porte;
 select pg_temp.devant('espace-a', 'alice@exemple.test');
 do $$
@@ -443,10 +453,11 @@ begin
 end $$;
 reset role;
 \ir ../migrations/084_tresorerie_societes_repetitions.sql
+\ir ../migrations/102_tresorerie_reprise_repetitions.sql
 set role porte;
 select pg_temp.devant('espace-a', 'alice@exemple.test');
 do $$
 begin
-  perform pg_temp.egal((select count(*)::int from public.tresorerie_lignes where repetition_id = (select id from t84 where cle = 'r_rep')), 1, 'T-PR5.24 : rejouée, la reprise ne change rien');
+  perform pg_temp.egal((select count(*)::int from public.tresorerie_lignes where repetition_id = (select id from t84 where cle = 'r_rep')), 1, 'T-PR5.24 : rejouées (084 puis 102), la reprise ne change rien');
 end $$;
 reset role;

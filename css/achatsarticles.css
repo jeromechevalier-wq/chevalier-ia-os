@@ -292,3 +292,25 @@ body:has(.avec-barre) .toasts { bottom: 7.5em; }
 .page-rapprochements .ta-hausse-pastille { display: inline-block; padding: 2px var(--esp-4); border-radius: var(--rayon-petit); font-size: var(--fs-petit); font-weight: var(--poids-moyen); color: var(--texte); }
 /* « Colonnes » prend sa place sur la recherche : la barre reste sur une seule ligne (B30-1). */
 @media (min-width: 768px) { .page-rapprochements .barre-filtres-ligne .champ-avec-icone { flex: 1 1 14em; max-inline-size: 20em; } }
+/* C3-2a (15/12/2026) : crayons de la fiche de l'article interne (nom, unité de référence) et bloc « Notes » (fiche et « Ranger dans »). */
+.fa-titre-ligne { display: flex; align-items: center; gap: var(--esp-2); flex-wrap: wrap; }
+.fa-titre-ligne h2 { margin: 0; }
+.fa-champ-crayon { display: flex; align-items: center; gap: var(--esp-2); flex-wrap: wrap; }
+.fa-champ-crayon .erreur { flex-basis: 100%; margin: 0; }
+.fa-champ-nom { min-inline-size: 16em; }
+.fa-unite-ligne { margin: 0; display: flex; align-items: center; gap: var(--esp-1); flex-wrap: wrap; }
+.fa-unite { display: inline-flex; align-items: center; gap: var(--esp-1); flex-wrap: wrap; }
+.fa-unite-edition { display: inline-flex; align-items: center; gap: var(--esp-2); flex-wrap: wrap; }
+.fa-unite-edition .af-champ-aide, .fa-unite-edition .erreur { flex-basis: 100%; margin: 0; }
+.fa-notes { display: grid; gap: var(--esp-2); padding: var(--esp-3) var(--esp-4); border: 1px solid var(--bordure); border-radius: var(--rayon); background: var(--panneau2); }
+.fa-notes-tete { display: flex; align-items: center; gap: var(--esp-2); }
+.fa-notes-titre { font-weight: var(--poids-moyen); }
+.fa-notes-vide { margin: 0; }
+.fa-notes-liste { margin: 0; padding: 0; list-style: none; display: grid; gap: var(--esp-1); }
+.fa-note-texte { white-space: pre-wrap; }
+.fa-note-edition { display: grid; gap: var(--esp-2); }
+.fa-note-saisie { inline-size: 100%; resize: vertical; }
+.fa-note-pied { display: flex; align-items: center; gap: var(--esp-3); flex-wrap: wrap; }
+.fa-note-pied .groupe-boutons { margin-inline-start: auto; }
+.fa-coef-avant .badge-avec-bulle { display: inline-flex; align-items: center; gap: var(--esp-1); cursor: help; padding: 0 var(--esp-2); border-radius: var(--rayon-petit); border: 1px dashed var(--attention); background: color-mix(in srgb, var(--attention) 18%, var(--panneau)); color: var(--texte); font-size: var(--fs-petit); white-space: nowrap; }
+.fa-coef-avant .badge-avec-bulle .bouton-info { width: 16px; height: 16px; }

@@ -273,7 +273,7 @@ test('P7c vues absentes (base sans les migrations) : aucune pastille, aucun « �
 test('P11 la fenêtre « Groupe » n’a PAS de pastille d’état et son info n’a pas la phrase des états', async ({ page }) => {
   await demarrer(page, { etats: DESSIN() });
   await ouvrirFiche(page);
-  await page.locator(`${FICHE_AR} [data-action="modifier-groupe"]`).click();
+  await page.locator(`${FICHE_AR} [data-action="gerer-groupe"]`).click(); // C3-2a : « Gérer les articles du groupe » remplace « Modifier »
   const fenetre = page.locator('dialog:has(tr.dg-ligne), [role="dialog"]:has(tr.dg-ligne)').first();
   await expect(fenetre).toBeVisible();
   await expect(fenetre.locator('tr.dg-ligne').first()).toBeVisible(); // la fenêtre est remplie avant les contrôles négatifs

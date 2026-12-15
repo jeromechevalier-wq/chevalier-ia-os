@@ -34,7 +34,9 @@ describe('V2 lecture seule par la couche d’accès, écritures par les actions 
       const code = sansComm(lire(f));
       const nom = f.split('/').pop();
       if (nom !== 'donnees.js') assert.doesNotMatch(code, /clientBase|\.lire\(/, f);
-      if (nom !== 'actions.js') assert.doesNotMatch(code, /actionsBase|appelerActionMetier|\.appeler\(/, f);
+      // C3-2a : donnees.js appelle UNE lecture par /rpc (unite_reference_impact, une lecture : RPC_DE_LECTURE de js/os/supabase.js) ; aucune autre.
+      const sansImpact = nom === 'donnees.js' ? code.replace("client.appeler('unite_reference_impact',", '') : code;
+      if (nom !== 'actions.js') assert.doesNotMatch(sansImpact, /actionsBase|appelerActionMetier|\.appeler\(/, f);
     }
     const d = sansComm(lire(`${DOSSIER}/donnees.js`));
     assert.doesNotMatch(d, /select\(|\*\s*['"`]|\.rpc\(|\.insert\(|\.update\(|\.delete\(|\.upsert\(/);
@@ -44,7 +46,7 @@ describe('V2 lecture seule par la couche d’accès, écritures par les actions 
     const a = lire(`${DOSSIER}/actions.js`);
     const noms = [...a.matchAll(/appeler\('([a-z_]+)'/g)].map((m) => m[1]).sort();
     // A57 : annuler_refus_suggestion remplace reprendre_suggestion à l'écran ; A75 : + marquer_sans_equivalent ; 040 : + oublier_refus_suggestion.
-    assert.deepEqual(noms, ['annuler_refus_suggestion', 'creer_article_reference', 'defaire_groupe', 'dissocier_rapprochement', 'marquer_sans_equivalent', 'modifier_article_fournisseur', 'oublier_refus_suggestion', 'refuser_suggestion', 'renommer_reference', 'valider_rapprochement']); // 062 : + modifier_article_fournisseur (le nom court)
+    assert.deepEqual(noms, ['ajouter_note_article_reference', 'annuler_refus_suggestion', 'changer_unite_reference', 'creer_article_reference', 'defaire_groupe', 'dissocier_rapprochement', 'marquer_sans_equivalent', 'modifier_article_fournisseur', 'oublier_refus_suggestion', 'refuser_suggestion', 'renommer_reference', 'valider_rapprochement']); // 062 : + modifier_article_fournisseur (le nom court) ; C3-2a (097) : + ajouter_note_article_reference, changer_unite_reference
     assert.match(a, /demanderSuggestions\(\)/);
   });
   test('V2 l’écran ne contient aucun appel direct à la base et ne lit qu’à travers donnees.js', () => {

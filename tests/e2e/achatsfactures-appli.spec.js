@@ -1655,7 +1655,7 @@ test('V8 onglet Articles : « Articles internes » puis « Articles fournisseurs
   expect(await appelsPorte(page)).toEqual([{ action: 'creer_article_reference', corps: { nom: 'Gravier fin', unite_reference: 't' } }]);
   await expect(volet(page).locator('[data-role="fiche-titre"]')).toHaveText('Gravier fin'); // la fiche du nouvel article s'ouvre
   await expect(fiche(page).locator('[data-ligne="unite_reference"] .af-valeur')).toHaveText('t');
-  await expect(fiche(page).locator('[data-ligne="unite_reference"] [data-role="cadenas"]')).toHaveAttribute('aria-label', /L’unité de référence se choisit à la création\./);
+  await expect(fiche(page).locator('[data-ligne="unite_reference"] [data-role="cadenas"]')).toHaveAttribute('aria-label', /L’unité de référence se change sur la fiche de l’article interne \(✎\)\./); // C3a.7 : le cadenas reste ici, la phrase dit où la changer
   // Renommer : un nom pris par un autre article est refusé ; ensuite le nouveau nom part à la porte (`id`).
   await fiche(page).locator('[data-action="modifier-fiche"]').click();
   await expect(fiche(page).locator('[data-champ="unite_reference"]')).toHaveCount(0);
