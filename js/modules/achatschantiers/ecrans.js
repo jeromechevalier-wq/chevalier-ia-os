@@ -7,6 +7,7 @@
 import { naviguer } from '../../os/router.js';
 import { MODE_EMULATEURS } from '../../os/firebase.js';
 import { rendreEcran } from './ecran.js';
+import { memoireChantiers } from './memoire.js';
 import { rendreFicheChantier } from './fiche-chantier.js';
 import { reglagesExportChantiers, fichierChantiers } from './export.js';
 import { zoneSauvegardesAchats } from '../achatscommun/sauvegarde.js';
@@ -59,4 +60,4 @@ export function afficher(conteneur, segs, ctx = {}) {
 }
 
 /** Arrêt du module (index.js, `arreter`) : l'écran monté. */
-export function arreterEcrans() { quitter(); }
+export function arreterEcrans() { quitter(); memoireChantiers.vider(); } // PERF1 · P1 : la mémoire des onglets est vidée (déconnexion, changement d'espace)

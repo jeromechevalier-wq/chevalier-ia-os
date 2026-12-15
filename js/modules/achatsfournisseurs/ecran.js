@@ -21,7 +21,12 @@ import { h, icone, remplir, vider, toast, dialogue, iconeInfo, valeurManquante, 
 import { listeACases, enListeDeroulante } from '../../os/liste-a-cases.js';
 import { groupeContient, groupeIntervalle, amenerGroupe, entonnoirColonne } from '../../os/filtres-colonnes.js';
 import { lien, naviguer, remplacerAdresse, routePrecedente } from '../../os/router.js';
-import { verifierAcces } from '../../os/acces-base.js';
+import { verifierAcces, clientBase } from '../../os/acces-base.js';
+import { memoireFournisseurs } from './memoire.js';
+
+/** PERF1 · P1 : le texte du rond pendant la lecture des listes (la vérification de l'accès garde le sien). */
+export const TEXTE_CHARGEMENT_FOURNISSEURS = 'Chargement des fournisseurs…';
+import { cleInstantane, memesDonnees, texteRelectureImpossible } from '../achatscommun/instantanes.js';
 import { enteteListe, barreListe, boutonVue, phraseListe, basculeVues } from '../crm/barre-liste.js';
 import { comboPoids, comptesPoids, TEXTE_POIDS_ERREUR, TEXTE_POIDS_INDISPONIBLE } from '../../os/poids-euros.js';
 import { dessinerKanban } from './kanban-ecran.js';
@@ -232,7 +237,13 @@ function criteresDepart(etat) {
  * Monte l'écran dans `conteneur`. Renvoie la fonction d'arrêt (la réponse tardive d'un écran quitté est ignorée).
  * `lire`, `surcout` (idée 33 : promesse de la Map des surcoûts, ou null), `depenses` (promesse des factures acceptées pour le total dépensé, ou null), `verifier`, `fiche` (promesse des données de la fiche, A53) se remplacent dans les tests.
  */
-export function rendreEcran(conteneur, { lire = lireFournisseurs, gestesCreation = gestesFournisseur, verifier = verifierAcces, surcout = lireSurcouts, negociationsLues = lireNegociationsFournisseurs, negociation = null, depenses = lireFacturesDepense, poidsADecider = lirePoidsADecider, detailsKanban = lireDetailsKanban, lireDetail = lireDetailNegociations, fiche = donneesFiche, ficheInitiale = null, aller: allerInjecte = null, poste = null, lireLesAvoirs = lireAvoirsListe } = {}) {
+export function rendreEcran(conteneur, { lire = lireFournisseurs, gestesCreation = gestesFournisseur, verifier = verifierAcces, surcout = lireSurcouts, negociationsLues = lireNegociationsFournisseurs, negociation = null, depenses = lireFacturesDepense, poidsADecider = lirePoidsADecider, detailsKanban = lireDetailsKanban, lireDetail = lireDetailNegociations, fiche = donneesFiche, ficheInitiale = null, aller: allerInjecte = null, poste = null, lireLesAvoirs = lireAvoirsListe, memoire = memoireFournisseurs } = {}) {
+  // PERF1 · P1 : le dernier état lu de la liste (mémoire du module), montré tout de suite au retour dans l'onglet ; la liste est relue en arrière-plan.
+  const cleMemoire = () => cleInstantane(clientBase(), 'fournisseurs-liste');
+  const instantane = memoire?.retrouver(cleMemoire()) ?? null;
+  let rLu = null; // la dernière lecture réussie des listes
+  let luA = null;
+  let relectureRatee = false;
   // Onglets à deux niveaux : avec un onglet de travail (`poste`), ouvrir un fournisseur = ouvrir SON onglet (même clé que depuis Factures) ; erreur ou sans onglet : la fiche dans la page (repli).
   const aller = allerInjecte ?? ((id, options) => {
     if (id != null && poste?.ouvrirOnglet && ongletsPossibles()) {
@@ -269,6 +280,7 @@ export function rendreEcran(conteneur, { lire = lireFournisseurs, gestesCreation
   // Colonnes (par vue) et « Mes vues » : lecture facultative, la liste ne l'attend pas.
   const prefs = creerPreferencesListe({
     typeListe: TYPE_LISTE_FOURNISSEURS, colonnes: COLONNES, etatValide, nomsFournis: VUES_FOURNISSEURS.map((v) => v.nom), raisonIllisible: BULLE_VUE_ILLISIBLE, colonneTriee: () => tri.critere, vueFournie,
+    depart: instantane?.valeur?.prefs ?? null,
     lireEtat: () => { const { recherche, ...filtresAjoutes } = criteres; return { typeListe: TYPE_LISTE_FOURNISSEURS, vue: vueFournie().id, filtresAjoutes, recherche, tri: { ...tri }, page: null }; },
   });
   /** Un des statuts de la vue décoché : la liste est filtrée, même sans filtre « ajouté ». */
@@ -349,20 +361,28 @@ export function rendreEcran(conteneur, { lire = lireFournisseurs, gestesCreation
     return totauxCache.valeur;
   };
   const valeurTotalDe = (f) => valeurTotal(totaux(), f.fournisseurId);
-  function lancerDepenses() {
+  /** `garder` (PERF1 · P1, relecture d'arrière-plan) : les totaux affichés restent le temps de lire, et la zone n'est redessinée que s'ils ont changé. */
+  function lancerDepenses({ garder = false } = {}) {
     const numero = ++numeroDepenses;
-    facturesDepense = undefined;
+    const ep = memoire?.epoque();
+    const avant = facturesDepense;
+    if (!garder || avant === undefined) facturesDepense = undefined;
     void (async () => {
       let r = null;
       try { r = await depenses(); } catch { r = null; }
       if (!vivant || numero !== numeroDepenses) return;
-      facturesDepense = Array.isArray(r) || r === 'trop' ? r : 'panne';
+      const lu = Array.isArray(r) || r === 'trop' ? r : 'panne';
+      if (garder && lu === 'panne' && avant !== undefined) return; // relecture ratée : les totaux affichés restent
+      facturesDepense = lu;
+      garderInstantane(ep);
+      if (garder && memesDonnees(avant, lu)) return;
       dessinerZone();
     })();
   }
   /** `garder` : relecture au retour d'une fiche : les nombres affichés restent le temps de lire, et la table n'est redessinée que s'ils ont changé (le focus reste sur le nom). */
   function lancerNegociations({ garder = false } = {}) {
     const numero = ++numeroNegociations;
+    const ep = memoire?.epoque();
     const avant = garder ? negociations : undefined;
     negociations = avant;
     if (lectureAvoirs) void lancerAvoirs(); // un geste a pu changer les montants
@@ -370,7 +390,9 @@ export function rendreEcran(conteneur, { lire = lireFournisseurs, gestesCreation
       let r = null;
       try { r = await negociationsLues(); } catch { r = null; }
       if (!vivant || numero !== numeroNegociations) return;
+      if (garder && !(r instanceof Map) && avant instanceof Map) return; // PERF1 · P1 : relecture ratée : les négociations affichées restent
       negociations = r instanceof Map ? r : null;
+      garderInstantane(ep);
       annoncerCompteur(CLE_COMPTEUR_FOURNISSEURS_NEGOCIATIONS, nombreFournisseursEnCours(negociations)); // le chiffre du menu suit la liste (même calcul) ; non lu : aucun chiffre
       if (!poidsParDefaut() && candidats) lancerNegociationsPoids({ garder });
       // Au retour d'une fiche, les cartes relisent aussi leurs montants et leurs dates (un contact ou un prix convenu ne change pas toujours les statuts).
@@ -393,15 +415,22 @@ export function rendreEcran(conteneur, { lire = lireFournisseurs, gestesCreation
     })();
   }
   /** Les poids des « À décider » : lus seulement dans la vue « Négociations ». */
-  function lancerCandidats() {
+  /** `garder` (PERF1 · P1, relecture Fable) : relecture au retour depuis l'instantané : les poids affichés restent (aussi si la lecture échoue), redessin seulement s'ils ont changé. */
+  function lancerCandidats({ garder = false } = {}) {
     if (lectureCandidats || !surNegociations) return;
     lectureCandidats = true;
+    const ep = memoire?.epoque();
+    const avant = candidats;
     void (async () => {
       let r = null;
       try { r = await poidsADecider(); } catch { r = null; }
       lectureCandidats = false;
       if (!vivant) return;
-      candidats = r ?? { etat: 'erreur', classes: new Map() };
+      if (garder && avant?.etat === 'ok' && r?.etat !== 'ok') return;
+      const lu = r ?? { etat: 'erreur', classes: new Map() };
+      if (garder && memesDonnees(avant, lu)) return;
+      candidats = lu;
+      garderInstantane(ep);
       if (candidats.etat !== 'ok') poids = [...POIDS_DEPART];
       else if (!poidsParDefaut()) lancerNegociationsPoids();
       dessinerZone();
@@ -415,12 +444,17 @@ export function rendreEcran(conteneur, { lire = lireFournisseurs, gestesCreation
     if (!(map instanceof Map) || detailsDe === map) return;
     detailsDe = map;
     const numero = ++numeroDetails;
+    const ep = memoire?.epoque();
     if (!garder) details = undefined;
     lectureDetails = (async () => {
       let r = null;
       try { r = await detailsKanban(map); } catch { r = null; }
       if (!vivant || numero !== numeroDetails) return;
+      if (garder && r === null && details) return; // PERF1 · P1 : relecture ratée : les montants affichés restent
+      const pareil = garder && memesDonnees(details, r);
       details = r;
+      garderInstantane(ep);
+      if (pareil) return;
       dessinerZone();
     })();
   }
@@ -452,16 +486,40 @@ export function rendreEcran(conteneur, { lire = lireFournisseurs, gestesCreation
     if (grise !== (raisonColonnes.firstChild !== null)) remplir(raisonColonnes, grise ? iconeInfo(RAISON_COLONNES_KANBAN, 'Colonnes') : null);
   }
 
-  function lancerSurcouts() {
+  /** `garder` (PERF1 · P1, relecture d'arrière-plan) : les surcoûts affichés restent le temps de lire, et la zone n'est redessinée que s'ils ont changé. */
+  function lancerSurcouts({ garder = false } = {}) {
     const numero = ++numeroSurcouts;
-    surcouts = undefined;
+    const ep = memoire?.epoque();
+    const avant = surcouts;
+    if (!garder || avant === undefined) surcouts = undefined;
     lectureSurcouts = (async () => {
       let r = null;
       try { r = await surcout(); } catch { r = null; }
       if (!vivant || numero !== numeroSurcouts) return;
+      if (garder && !(r instanceof Map) && avant instanceof Map) return; // relecture ratée : les surcoûts affichés restent
       surcouts = r instanceof Map ? r : null;
+      garderInstantane(ep);
+      if (garder && memesDonnees(avant, surcouts)) return;
       dessinerZone(); // la zone se redessine sur place (la barre de recherche garde son curseur)
     })();
+  }
+
+  /** Range le dernier état lu dans la mémoire du module (PERF1 · P1). Les lectures en cours (undefined) ne sont pas gardées : elles seront relues au retour. */
+  // Relecture Fable : les échecs ne sont jamais rangés (au retour, ce qui a échoué est relu comme au premier passage) ; `ep` = l'époque notée au départ d'une
+  // lecture à part, qui doit être celle de la lecture principale (une lecture partie avant une écriture n'est jamais rangée).
+  let epoqueLecture;
+  function garderInstantane(ep) {
+    if (!rLu || (ep !== undefined && ep !== epoqueLecture)) return;
+    memoire?.garder(cleMemoire(), { r: rLu, creation, surcouts: surcouts instanceof Map ? surcouts : undefined, facturesDepense: Array.isArray(facturesDepense) || facturesDepense === 'trop' ? facturesDepense : undefined,
+      negociations: negociations instanceof Map ? negociations : undefined, candidats: candidats?.etat === 'ok' ? candidats : undefined, details: details ?? undefined,
+      prefs: prefs.instantane() ?? instantane?.valeur?.prefs ?? null }, { epoque: epoqueLecture, lueA: luA });
+  }
+  /** L'avis de lecture : le message de la lecture, suivi (relecture ratée) de la phrase « Données de HH:MM, relecture impossible. » (repère commun relecture-impossible). */
+  function majAvis(message) {
+    if (!avis) return;
+    const morceaux = [message || null, relectureRatee ? h('span', { dataset: { role: 'relecture-impossible' } }, texteRelectureImpossible(luA)) : null].filter(Boolean);
+    remplir(avis, ...morceaux.flatMap((m, i) => (i === 0 ? [m] : [' ', m])));
+    avis.hidden = morceaux.length === 0;
   }
 
   // Le titre est le bouton « Vue ▾ » : un seul élément, redessiné quand la vue ou « Mes vues » changent.
@@ -506,11 +564,13 @@ export function rendreEcran(conteneur, { lire = lireFournisseurs, gestesCreation
   prefs.ecouter((quoi) => {
     if (!vivant) return;
     if (quoi === 'vue-retiree') { tri = triDeLaVue(); choixTri?.maj(tri.critere, tri.sens); }
+    garderInstantane(); // relecture Fable : les colonnes et vues suivent dans l'instantané
     majTitre(); dessinerZone();
   });
 
-  function montrerChargement() {
-    remplir(page, entete(), h('div', { class: 'chargement-bloc', role: 'status', dataset: { etat: 'chargement' } }, h('span', { class: 'rond-chargement' }), h('span', { class: 'aide' }, TEXTE_CHARGEMENT)));
+  /** Le rond qui tourne : « Vérification de l’accès à la base… » pendant la vérification, puis « Chargement des fournisseurs… » pendant la lecture (PERF1 · P1, comme la liste Articles). */
+  function montrerChargement(texte = TEXTE_CHARGEMENT) {
+    remplir(page, entete(), h('div', { class: 'chargement-bloc', role: 'status', dataset: { etat: 'chargement' } }, h('span', { class: 'rond-chargement' }), h('span', { class: 'aide' }, texte)));
   }
   function montrerAcces(etat) {
     remplir(page, entete(), h('p', { class: 'aide' }, AIDE), carteAcces(etat, (forcer) => demarrer(forcer)));
@@ -521,23 +581,27 @@ export function rendreEcran(conteneur, { lire = lireFournisseurs, gestesCreation
   }
 
   /** Vérifie l'accès (réglages + badge), puis lit les données. */
-  async function demarrer(forcer = false) {
-    montrerChargement();
+  async function demarrer(forcer = false, enArrierePlan = false) {
+    // PERF1 · P1 : avec un instantané, la liste est déjà affichée : ni rond ni texte de chargement, la lecture se fait en arrière-plan.
+    if (!enArrierePlan) montrerChargement();
     let etat = 'illisible';
     try { etat = (await verifier(forcer)).etat; } catch (e) { console.warn('Accès à la base : vérification impossible', e?.code ?? e?.message); }
     if (!vivant) return;
-    if (etat !== 'connecte') { montrerAcces(etat); return; }
+    if (etat !== 'connecte') { memoire?.oublier(cleMemoire()); zone = null; montrerAcces(etat); return; }
     prefs.charger();
-    await charger();
+    await charger(enArrierePlan, enArrierePlan);
   }
 
   /** Lit les listes. `silencieux` : après une écriture, sans écran de chargement ni message d'erreur (la liste affichée reste). */
-  async function charger(silencieux = false) {
+  async function charger(silencieux = false, arrierePlan = false) {
     const numero = ++rafraichissement;
-    if (!silencieux) montrerChargement();
+    if (!silencieux) montrerChargement(TEXTE_CHARGEMENT_FOURNISSEURS);
+    const ep = memoire?.epoque();
     let r;
     try { r = await lire(); } catch (e) {
       if (!vivant || numero !== rafraichissement) return;
+      if (e?.code === 'reconnexion' && arrierePlan) { memoire?.oublier(cleMemoire()); zone = null; montrerAcces('reconnexion'); return; }
+      if (silencieux && arrierePlan && avis) { relectureRatee = true; majAvis(rLu?.message); return; } // PERF1 · P1 : le dernier état reste, avec son heure (après le message de lecture)
       if (silencieux) return;
       if (e?.code === 'reconnexion') montrerAcces('reconnexion'); else montrerErreur();
       return;
@@ -545,9 +609,19 @@ export function rendreEcran(conteneur, { lire = lireFournisseurs, gestesCreation
     if (!vivant || numero !== rafraichissement) return;
     if (!creation) { try { creation = await gestesCreation(); } catch { creation = null; } }
     if (!vivant || numero !== rafraichissement) return;
+    const etaitRatee = relectureRatee;
+    const pareil = arrierePlan && memesDonnees(r, rLu);
+    rLu = r; luA = Date.now(); relectureRatee = false; epoqueLecture = ep;
+    garderInstantane();
+    if (arrierePlan) {
+      // PERF1 · P1 : les lectures « à part » sont relues aussi, sans effacer ce qui est affiché ; la liste n'est redessinée que si elle a changé.
+      lancerDepenses({ garder: true }); lancerSurcouts({ garder: true }); lancerNegociations({ garder: true });
+      if (candidats?.etat === 'ok') lancerCandidats({ garder: true }); // relecture Fable : les poids des « À décider » aussi
+      if (pareil) { if (etaitRatee) majAvis(r.message); return; }
+    }
     toutes = fournisseursDepuis(lignesIban(r.file), r.fournisseurs, r.nomsCourts ?? null);
     essais = r.essais ?? null;
-    if (silencieux && zone) { avis.textContent = r.message; avis.hidden = !r.message; dessinerZone(); return; }
+    if (silencieux && zone) { majAvis(r.message); dessinerZone(); return; }
     dessinerPage(r.message);
   }
 
@@ -773,7 +847,7 @@ export function rendreEcran(conteneur, { lire = lireFournisseurs, gestesCreation
       h('tbody', {}, visibles.flatMap(ligneTableau)))));
   }
 
-  function dessinerPage(message) {
+  function dessinerPage(message, { depuisInstantane = false } = {}) {
     compteur = h('span', { class: 'compteur-liste' });
     suitePhrase = h('span', { dataset: { role: 'phrase-suite' } });
     phrase = phraseListe({ parties: [], bouton: null }); // la phrase commune des listes à vues ; le compte et sa suite y sont posés
@@ -813,9 +887,11 @@ export function rendreEcran(conteneur, { lire = lireFournisseurs, gestesCreation
     remplir(page, entete(phrase, [boutonExport, blocPlus()]), avisDecision ? h('p', { class: 'aide', role: 'status', dataset: { role: 'avis-negociation-introuvable' } }, avisDecision) : null, avis, barre, zone, vueFiche);
     dessinerZone();
     if (!defilementRepris) { defilementRepris = true; const d = poste?.etat?.defilement; if (Number.isFinite(d) && d > 0) conteneur.scrollTop = d; } // position de défilement reprise une seule fois
-    lancerDepenses(); // total dépensé : lu à part, comme le surcoût
-    lancerSurcouts(); // idée 33 : la liste est affichée ; le surcoût se lit maintenant, à part
-    lancerNegociations(); // chantier « Négociations » : le nombre d'articles en négociation se lit aussi à part
+    if (!depuisInstantane) {
+      lancerDepenses(); // total dépensé : lu à part, comme le surcoût
+      lancerSurcouts(); // idée 33 : la liste est affichée ; le surcoût se lit maintenant, à part
+      lancerNegociations(); // chantier « Négociations » : le nombre d'articles en négociation se lit aussi à part
+    }
     if (ficheVoulue !== null) void ouvrirFiche(ficheVoulue); // A67 : l'adresse demande une fiche (rechargement, lien) : elle s'ouvre dès que la liste est là
   }
 
@@ -992,7 +1068,24 @@ export function rendreEcran(conteneur, { lire = lireFournisseurs, gestesCreation
     if (page.isConnected && prefs.active() && chemin === (surNegociations ? ROUTE_NEGOCIATIONS : ROUTE_LISTE)) choisirVue(vueFournie().id);
   };
   document.addEventListener('click', surMenu);
-  demarrer(false);
+  // PERF1 · P1 : l'instantané (s'il y en a un) remet tout de suite la liste de la visite d'avant (et ses colonnes lues à part), dessinée juste après le montage
+  // (après la remise à zéro du défilement faite par ecrans.js, pour que la position gardée soit reprise) ; tout est relu en arrière-plan.
+  const v = instantane?.valeur ?? null;
+  if (v?.r) {
+    rLu = v.r; luA = instantane.quand; epoqueLecture = memoire.epoque(); creation = v.creation ?? null;
+    toutes = fournisseursDepuis(lignesIban(v.r.file), v.r.fournisseurs, v.r.nomsCourts ?? null);
+    essais = v.r.essais ?? null;
+    surcouts = v.surcouts; facturesDepense = v.facturesDepense; negociations = v.negociations; candidats = v.candidats; details = v.details;
+    if (negociations instanceof Map) detailsDe = details ? negociations : null;
+    queueMicrotask(() => {
+      if (!vivant) return;
+      dessinerPage(v.r.message, { depuisInstantane: true });
+      if (facturesDepense === undefined) lancerDepenses();
+      if (surcouts === undefined) lancerSurcouts();
+      if (negociations === undefined) lancerNegociations();
+      void demarrer(false, true);
+    });
+  } else demarrer(false);
   const arreter = () => { vivant = false; prefs.arreter(); document.removeEventListener('click', surMenu); conteneur.removeEventListener('scroll', surDefilement); if (imageDefilement) cancelAnimationFrame(imageDefilement); ficheFournisseur.liberer(); };
   arreter.page = page; // A67 : index.js sait si l'écran est encore monté…
   arreter.montrerFiche = montrerFiche; // …et lui passe l'adresse sans le redessiner

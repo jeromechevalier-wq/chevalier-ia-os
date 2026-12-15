@@ -53,7 +53,10 @@ export function actionsBase() {
   const actions = creerActions({ lireConnexion, demanderTicket: (usage) => client.demanderTicket(usage), action: (nom, corps) => client.action(nom, corps), fetchImpl: reseauSimule(), modeEmulateurs: MODE_EMULATEURS });
   // PERF1 · P4 : chaque geste qui écrit (webhook compris) compte comme une écriture pour la file des lectures de supabase.js : une lecture partie avant lui n'est
   // jamais réutilisée après. `suggestionsParLaPorteDisponible` (réponse immédiate) et `etatLecture` (une lecture) restent tels quels.
-  return { ...actions, ...Object.fromEntries(GESTES_QUI_ECRIVENT.map((nom) => [nom, pendantUneEcriture(actions[nom])])) };
+  const enveloppes = Object.fromEntries(GESTES_QUI_ECRIVENT.map((nom) => [nom, pendantUneEcriture(actions[nom])]));
+  // PERF1 · P1 : demander l'ÉTAT d'une passe de suggestions est une lecture (aucune écriture annoncée, les instantanés des écrans restent).
+  const suggestions = (etape, ...reste) => (etape === 'etat' ? actions.suggestionsParLaPorte(etape, ...reste) : enveloppes.suggestionsParLaPorte(etape, ...reste));
+  return { ...actions, ...enveloppes, suggestionsParLaPorte: suggestions };
 }
 
 /**
