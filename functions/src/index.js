@@ -343,11 +343,13 @@ export const achatsRelireAFond = onSchedule(
 );
 // Pont des Achats vers la Trésorerie (PR 2 du module, migration 083, 11/12/2026) : TOUTES LES 5 MINUTES, la routine ajoute, retire, remet et date les lignes par les fonctions tresorerie_pont_* de la base (voie neutre
 // « routine », jamais d'écriture directe) ; la nuit à 3 h 07, un contrôle (réparation puis lecture seule) écrit UNE ligne de journal, en ERREUR s'il y a un écart (alerte de surveillance à créer avant le jour J).
-// Sans base, sans les tables ou sans jour J réglé : finit sans erreur, en une requête. Réservées à la maison qui a une base (RESERVEES_JEROME, .github/A-FAIRE.md).
+// Sans base, sans les tables ou sans jour J réglé : finit sans erreur, en une requête ; sans le module : aucune requête. Réservées à la maison qui a une base (RESERVEES_JEROME, .github/A-FAIRE.md).
 const servicePontTresorerie = creerServicePont({
   lireConfiguration: creerLecteurConfiguration({ lireSecret: lecteurSecretsPorte }),
   ouvrirConnexion: ouvreurPorte,
   journal: (e) => process.stdout.write(`${ligneDeJournalPont(e)}\n`),
+  // 15/12/2026 : la Trésorerie n'existe que dans la maison qui a le module allumé (registre, champ `modules` de la fiche) ; ailleurs les trois routines s'arrêtent avant la base, sans erreur : sans le module, aucune requête (fiche illisible : on continue comme avant).
+  lireModulesActifs: lireModulesActifsCourrier,
 });
 export const pontTresorerieRoutine = onSchedule(
   { region: 'europe-west9', schedule: '*/5 * * * *', timeZone: 'Europe/Paris', timeoutSeconds: 300, memory: '256MiB', maxInstances: 1, concurrency: 1, serviceAccount: compteDeService('porte-serveur') },
