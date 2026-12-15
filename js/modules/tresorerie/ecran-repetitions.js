@@ -14,6 +14,8 @@ import { ouvrirFicheRepetition } from './fenetres-societes.js';
 
 /** Largeur de chaque colonne de la feuille (colgroup, feuille façon Excel du 15/12/2026). */
 const LARGEURS = Object.freeze({ societe: '22%', rythme: '26%', montant: '13%', moyen: '13%', prochaine: '14%', etat: '12%' });
+/** Largeur minimale lisible de chaque colonne, en pixels (étape B) : au-dessous, le cadre défile en travers, la colonne des sociétés reste figée à gauche. */
+const MINIMUMS = Object.freeze({ societe: 250, rythme: 320, montant: 150, moyen: 150, prochaine: 180, etat: 150 });
 
 /** Monte l'écran. `donnees` (donnees.js), `verifier` (l'accès à la base). Rend la fonction d'arrêt. */
 export function rendreRepetitions(conteneur, { donnees, verifier = verifierAcces }) {
@@ -67,7 +69,7 @@ export function rendreRepetitions(conteneur, { donnees, verifier = verifierAcces
         return;
       }
       zone.replaceChildren(feuilleExcel({
-        colonnes: Object.entries(T.colonnes).map(([id, libelle]) => ({ id, libelle, largeur: LARGEURS[id] })), lignes: lignes.map(dessinerLigne), classe: 'tableau tableau-tresorerie', classeCadre: 'zone-tableau tresorerie-zone',
+        colonnes: Object.entries(T.colonnes).map(([id, libelle]) => ({ id, libelle, largeur: LARGEURS[id], min: MINIMUMS[id] })), lignes: lignes.map(dessinerLigne), classe: 'tableau tableau-tresorerie', classeCadre: 'zone-tableau tresorerie-zone',
       }).element);
     }
   }
