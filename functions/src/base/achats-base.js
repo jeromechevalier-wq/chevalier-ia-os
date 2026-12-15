@@ -72,6 +72,12 @@ export const MESSAGE_PERIODE_INCONNUE = 'Période inconnue : 12 ou 24 mois.';
 export const MESSAGE_IBAN_PAR_ECRAN = 'Un IBAN se reconnaît (et se retire) seulement avec le bouton de l’écran des factures, par une personne.';
 /** 093 : la base de cette maison n'a pas encore les IBAN reconnus. */
 export const MESSAGE_IBANS_RECONNUS_PAS_INSTALLES = 'Les IBAN reconnus ne sont pas encore installés dans la base de cette maison.';
+// 097 (C3-1, 15/12/2026) : les notes d'un article interne et le changement de son unité de référence. Base sans 097 : « pas disponible ».
+export const MESSAGE_NOTES_PAS_INSTALLE = 'Pas disponible sur cette base pour l’instant (mise à jour à installer).';
+export const MESSAGE_UNITE_PAS_INSTALLE = MESSAGE_NOTES_PAS_INSTALLE;
+/** 097 : une note d'article interne, 1 à 2 000 caractères après les blancs du bord. */
+export const NOTE_ARTICLE_MAX = 2000;
+export const MESSAGE_UNITE_LIEE_VENTE = 'Cet article interne est relié à un article du Catalogue de vente (module Devis) : retire d’abord le lien dans le module Devis.';
 export const MESSAGE_REGLAGE_PAR_ECRAN = 'La période des achats se règle seulement depuis l’écran Réglages des Achats.';
 // A17 (migration 020) : une clé métier sous cadenas (SIRET d'une agence déjà rempli, article du fournisseur, SIREN connu). La colonne (hint de la base) n'est jamais montrée.
 export const MESSAGE_CLE_FIGEE = 'Ce champ ne change plus après sa création.';
@@ -255,6 +261,16 @@ const DEFINITIONS = Object.freeze({
   renommer_reference: Object.freeze({
     fonction: 'renommer_reference', doublon: 'nom_deja_pris',
     cles: Object.freeze({ id: 'uuid', nom: 'court' }), args: (d) => ({ p_id: d.id, p_nom: d.nom }),
+  }),
+  // 097 (C3-1) : ajouter une note à un article interne (le crayon AJOUTE, une note n'est jamais réécrite) et changer son unité de référence (seul chemin : la fonction de la base,
+  // qui refuse une unité hors liste et un article relié au catalogue de vente). Une personne seulement (jamais n8n) ; l'écran et les assistants. Base sans 097 : « pas disponible ».
+  ajouter_note_article_reference: Object.freeze({
+    fonction: 'ajouter_note_article_reference', personne: true, rend: 'note_id', pasInstalle: MESSAGE_NOTES_PAS_INSTALLE,
+    cles: Object.freeze({ article_reference_id: 'uuid', texte: 'note_article' }), args: (d) => ({ p_article_reference_id: d.article_reference_id, p_texte: d.texte }),
+  }),
+  changer_unite_reference: Object.freeze({
+    fonction: 'changer_unite_reference', personne: true, pasInstalle: MESSAGE_UNITE_PAS_INSTALLE,
+    cles: Object.freeze({ id: 'uuid', unite_reference: 'court' }), args: (d) => ({ p_id: d.id, p_unite: d.unite_reference }),
   }),
   // A1 (022) : accepter ou refuser une facture (une personne seulement ; la règle reste dans le déclencheur de la vue factures). Les alertes sont celles que
   // l'écran déclare (comme avec n8n) ou que l'assistant recalcule ; la base vérifie leur forme. A80 (041) : tant que 041-revenir.sql n'est pas passé, la base refuse aussi
@@ -549,6 +565,9 @@ const valeurPermise = (sorte, v) => {
   // 053 : une note OBLIGATOIRE (la note de suivi) : texte non vide après `trim`, NOTE_MAX caractères au plus, sans caractère nul.
   // La longueur BRUTE est bornée d'abord (2 × NOTE_MAX) : on ne coupe pas une chaîne géante avant de la mesurer.
   if (sorte === 'note') return typeof v === 'string' && v.length <= 2 * NOTE_MAX && v.trim().length > 0 && v.trim().length <= NOTE_MAX && !v.includes('\u0000');
+  // 097 : une note d'article interne : 1 à NOTE_ARTICLE_MAX caractères après les blancs du bord ; retours à la ligne et tabulation gardés, tout autre caractère de contrôle refusé.
+  if (sorte === 'note_article') return typeof v === 'string' && v.length <= 2 * NOTE_ARTICLE_MAX && v.trim().length >= 1 && v.trim().length <= NOTE_ARTICLE_MAX
+    && !/[\u0000-\u0008\u000b\u000c\u000e-\u001f\u007f]/.test(v);
   if (sorte === 'note?') return v === undefined || v === null || (typeof v === 'string' && v.length <= NOTE_MAX && !v.includes('\u0000'));
   // 044 : une période des Achats (un nombre entier de la liste fermée, jamais un texte).
   if (sorte === 'periode') return Number.isInteger(v) && PERIODES_ACHATS.includes(v);
@@ -588,6 +607,7 @@ export const ACTIONS_ACHATSBASE_A_BLANC = Object.freeze([
   'ajouter_contact_fournisseur', 'modifier_contact_fournisseur', 'retirer_contact_fournisseur', 'remettre_contact_fournisseur', // 078
   'noter_appel_fournisseur', 'noter_contacts_groupes', 'annuler_contacts_groupes', // 079 (N2)
   'reconnaitre_iban', 'retirer_iban_reconnu', // 093 (A2-2)
+  'ajouter_note_article_reference', 'changer_unite_reference', // 097 (C3-1)
 ]);
 /** Refusées à blanc : l'annuaire officiel est un service EXTÉRIEUR, sans base (rien à annuler, et un essai ne doit rien envoyer dehors). */
 export const ACTIONS_ACHATSBASE_REFUSEES_A_BLANC = Object.freeze(['chercher_entreprise']);
@@ -647,11 +667,26 @@ export const MESSAGES_IBAN_RECONNU = Object.freeze({
   iban_retrait_seul: [403, 'Un IBAN reconnu se retire seulement avec le bouton de l’écran des factures.'],
   cle_metier_figee: [409, 'Un IBAN reconnu ne change jamais : retire-le puis reconnais-le de nouveau.'],
 });
+/** 097 (C3-1) : les refus de ajouter_note_article_reference et changer_unite_reference (reference_introuvable : le message existant des fiches). */
+export const MESSAGES_NOTES_UNITE = Object.freeze({
+  qui_obligatoire: [403, MESSAGE_PERSONNE],
+  note_vide: [400, 'La note est vide.'],
+  note_trop_longue: [400, 'La note est trop longue (2 000 caractères au plus).'],
+  note_invalide: [400, 'La note contient un caractère non permis.'],
+  reference_introuvable: MESSAGES_FICHES.reference_introuvable,
+  unite_inconnue: [400, MESSAGE_UNITE_INCONNUE],
+  unite_liee_vente: [409, MESSAGE_UNITE_LIEE_VENTE],
+  unite_hors_fonction: [409, 'L’unité de référence se change sur la fiche de l’article interne.'],
+  note_hors_fonction: [409, 'Une note s’ajoute sur la fiche de l’article interne.'],
+});
 /** Refus propres à une action (même code, autre phrase) : un fournisseur sans SIREN ne veut pas dire la même chose pour un IBAN et pour une agence. */
 const DETAILS_PAR_ACTION = Object.freeze({
   reconnaitre_iban: MESSAGES_IBAN_RECONNU,
   retirer_iban_reconnu: MESSAGES_IBAN_RECONNU,
   ajouter_agence: Object.freeze({ fournisseur_sans_siren: [409, MESSAGE_SANS_SIREN_AGENCE] }),
+  // 097 (C3-1) : les refus des notes et du changement d'unité, en français (aucun code montré).
+  ajouter_note_article_reference: MESSAGES_NOTES_UNITE,
+  changer_unite_reference: MESSAGES_NOTES_UNITE,
   modifier_agence: Object.freeze({ fournisseur_sans_siren: [409, MESSAGE_SANS_SIREN_AGENCE] }),
   // A1 : codes déjà dans la carte commune avec une autre phrase ; ici la phrase que n8n rendait pour ce geste.
   accepter_facture: Object.freeze({

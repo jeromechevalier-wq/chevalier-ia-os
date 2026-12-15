@@ -732,7 +732,7 @@ try {
     assert.equal(ok.statut, 200, JSON.stringify(ok.json));
     assert.equal(admin(`select unite_reference from public.articles_reference where id = '${ok.json.article_reference_id}'`), 'planche');
   });
-  await verifier('V5-5 n8n et assistant ChatGPT : les deux actions des articles de référence par /action ; l’unité de référence ne change plus (cadenas de la base, même pour n8n)', async () => {
+  await verifier('V5-5 n8n et assistant ChatGPT : les deux actions des articles de référence par /action ; l’unité de référence ne change pas en direct (cadenas « par fonction » de 097, même pour n8n)', async () => {
     const r = await appel('POST', '/action/renommer_reference', N, { id: refV5, nom: 'Sable V5 n8n' });
     assert.equal(r.statut, 200, JSON.stringify(r.json));
     assert.equal(dernierJournal('articles_reference', refV5), 'renommage|n8n|n8n');
@@ -740,8 +740,46 @@ try {
     assert.match(c.article_reference_id, /^[0-9a-f-]{36}$/);
     assert.equal(admin(`select par_ou from public.articles_reference where id = '${c.article_reference_id}'`), 'assistant:chatgpt');
     const u = await appel('PATCH', `/rest/v1/articles_reference?id=eq.${refV5}`, N, { unite_reference: 'sac' });
-    assert.deepEqual([u.statut, u.json?.details], [400, 'cle_metier_figee'], JSON.stringify(u.json));
+    assert.deepEqual([u.statut, u.json?.details], [400, 'unite_hors_fonction'], JSON.stringify(u.json));
     assert.equal(admin(`select unite_reference from public.articles_reference where id = '${refV5}'`), 'kg');
+    await propre();
+  });
+  await verifier('C3-1.9 (097) écran : ajouter une note puis la relire ; changer l’unité puis revenir ; « zorglub » refusé ; écriture directe refusée ; n8n refusé ; impact lu par /rpc', async () => {
+    const c = await appel('POST', '/action/creer_article_reference', NAV('lea'), { nom: 'Tuile plate 165 C3', unite_reference: 'u' });
+    assert.equal(c.statut, 200, JSON.stringify(c.json));
+    const ref = c.json.article_reference_id;
+    const n = await appel('POST', '/action/ajouter_note_article_reference', NAV('lea'), { article_reference_id: ref, texte: '  Contenu = 1 ÷ surface.\nLargeur à confirmer.  ' });
+    assert.equal(n.statut, 200, JSON.stringify(n.json));
+    assert.match(n.json.note_id, /^[0-9a-f-]{36}$/);
+    const lu = await appel('GET', `/rest/v1/notes_articles_reference?select=id,texte,cree_par,par_ou&article_reference_id=eq.${ref}`, NAV('lea'));
+    assert.equal(lu.statut, 200, JSON.stringify(lu.json));
+    assert.deepEqual(lu.json, [{ id: n.json.note_id, texte: 'Contenu = 1 ÷ surface.\nLargeur à confirmer.', cree_par: 'lea@exemple.fr', par_ou: 'ecran' }]);
+    const vide = await appel('POST', '/action/ajouter_note_article_reference', NAV('lea'), { article_reference_id: ref, texte: '   ' });
+    assert.deepEqual([vide.statut, vide.json.code], [400, 'demande_invalide']);
+    const direct = await appel('POST', '/rest/v1/notes_articles_reference', NAV('lea'), { article_reference_id: ref, texte: 'Directe' });
+    assert.notEqual(direct.statut, 200, JSON.stringify(direct.json));
+    assert.equal(admin(`select count(*) from public.notes_articles_reference where article_reference_id = '${ref}'`), '1');
+    const nn = await appel('POST', '/action/ajouter_note_article_reference', N, { article_reference_id: ref, texte: 'Note de n8n' });
+    assert.deepEqual([nn.statut, nn.json.code], [403, 'personne_obligatoire']);
+    const imp = await appel('POST', '/rest/v1/rpc/unite_reference_impact', NAV('lea'), { p_id: ref });
+    assert.equal(imp.statut, 200, JSON.stringify(imp.json));
+    assert.deepEqual(imp.json, { articles: 0, ventes: 0, suggestions_ia: 0 });
+    const m2 = await appel('POST', '/action/changer_unite_reference', NAV('lea'), { id: ref, unite_reference: 'm2' });
+    assert.deepEqual([m2.statut, m2.json], [200, { ok: true }]);
+    assert.equal(admin(`select unite_reference from public.articles_reference where id = '${ref}'`), 'm2');
+    assert.equal(dernierJournal('articles_reference', ref), 'modification|lea@exemple.fr|ecran');
+    const z = await appel('POST', '/action/changer_unite_reference', NAV('lea'), { id: ref, unite_reference: 'zorglub' });
+    assert.deepEqual([z.statut, z.json.code, z.json.message], [400, 'unite_inconnue', 'Unité inconnue : choisis-la dans la liste.'], JSON.stringify(z.json));
+    const retour = await appel('POST', '/action/changer_unite_reference', NAV('lea'), { id: ref, unite_reference: 'u' });
+    assert.deepEqual([retour.statut, retour.json], [200, { ok: true }]);
+    assert.equal(admin(`select unite_reference from public.articles_reference where id = '${ref}'`), 'u');
+    const d = await appel('PATCH', `/rest/v1/articles_reference?id=eq.${ref}`, NAV('lea'), { unite_reference: 'kg' });
+    assert.notEqual(d.statut, 200, JSON.stringify(d.json));
+    const dn = await appel('PATCH', `/rest/v1/articles_reference?id=eq.${ref}`, N, { unite_reference: 'kg' });
+    assert.deepEqual([dn.statut, dn.json?.details], [400, 'unite_hors_fonction'], JSON.stringify(dn.json));
+    const un8n = await appel('POST', '/action/changer_unite_reference', N, { id: ref, unite_reference: 'kg' });
+    assert.deepEqual([un8n.statut, un8n.json.code], [403, 'personne_obligatoire']);
+    assert.equal(admin(`select unite_reference from public.articles_reference where id = '${ref}'`), 'u');
     await propre();
   });
   await verifier('V5-6 autre espace : le fournisseur, l’agence et l’article de A sont introuvables (404), rien ne change', async () => {

@@ -167,17 +167,21 @@ begin
   perform pg_temp.redevenir('porte', 'alice-marqa@exemple.test');
 end $$;
 
--- V4 : l'unité d'un article de référence ne change plus (garde de la base, toutes voies) ; le nom se renomme toujours.
+-- V4 : l'unité d'un article de référence ne change pas par une écriture directe (garde de la base, toutes voies) ; le nom se renomme toujours.
+-- 097 (C3-1, 15/12/2026) : le cadenas ac_unite_figee est remplacé par un cadenas « seulement par la fonction » (changer_unite_reference) : l'écriture directe reste refusée,
+-- avec le détail unite_hors_fonction (test adapté, la preuve de la fonction est dans 97_notes_unite_reference.sql).
 do $$
 declare v_ref uuid := (select reference_id from ids_a);
 begin
-  perform pg_temp.doit_echouer(format('update public.articles_reference set unite_reference = %L where id = %L', 'kg', v_ref), 'cle_metier_figee');
+  perform pg_temp.doit_echouer(format('update public.articles_reference set unite_reference = %L where id = %L', 'kg', v_ref), 'unite_hors_fonction');
   perform public.renommer_reference(v_ref, 'Ciment renommé MARQA', 'alice-marqa@exemple.test');
   perform pg_temp.egal((select nom || '|' || unite_reference from public.articles_reference where id = v_ref), 'Ciment renommé MARQA|sac', 'V4 : le nom se renomme, l''unité reste');
   -- creer_article_reference : un nom déjà pris rend l'article existant (005, inchangée).
   perform pg_temp.egal(public.creer_article_reference('ciment renommé marqa', 'kg', 'alice-marqa@exemple.test'), v_ref, 'V4 : nom déjà pris = l''article existant');
   perform pg_temp.robot('n8n');
-  perform pg_temp.doit_echouer(format('update public.articles_reference set unite_reference = %L where id = %L', 'kg', v_ref), 'cle_metier_figee');
+  perform pg_temp.doit_echouer(format('update public.articles_reference set unite_reference = %L where id = %L', 'kg', v_ref), 'unite_hors_fonction');
+  -- La fonction elle-même est fermée au robot (097).
+  perform pg_temp.doit_echouer(format('select public.changer_unite_reference(%L, %L, %L)', v_ref, 'kg', 'alice-marqa@exemple.test'), null);
   perform pg_temp.redevenir('porte', 'alice-marqa@exemple.test');
 end $$;
 
@@ -201,12 +205,13 @@ begin
                           from pg_temp.mode_champs()
                          where archive_le is null and ((objet = 'fournisseurs' and champ in ('nom', 'email')) or (objet = 'etablissements_fournisseur' and champ in ('nom_agence', 'ville'))
                                or (objet = 'articles_reference' and champ = 'unite_reference'))),
-                       'articles_reference.unite_reference:non:L''unité de référence se choisit à la création.|etablissements_fournisseur.nom_agence:oui:|etablissements_fournisseur.ville:oui:|fournisseurs.email:oui:|fournisseurs.nom:oui:',
+                       'articles_reference.unite_reference:non:L''unité de référence se change sur la fiche de l''article interne (crayon), par la personne.|etablissements_fournisseur.nom_agence:oui:|etablissements_fournisseur.ville:oui:|fournisseurs.email:oui:|fournisseurs.nom:oui:',
                        'V4 : mode d''emploi');
   -- L'unité de référence n'est PAS une clé métier : le registre et le contrôle de 020 restent les mêmes.
   perform pg_temp.egal((select cle_metier is null and raison_sans_cle_metier is not null from pg_temp.registre() where nom_table = 'articles_reference'), true, 'V4 : pas une clé métier');
   perform pg_temp.egal((select count(*) from pg_temp.controle_cles()), 0::bigint, 'V4 : contrôle des clés métier inchangé (vide depuis 025, A40)');
-  perform pg_temp.egal((select count(*)::int from pg_trigger where tgrelid = 'public.articles_reference'::regclass and tgname = 'ac_unite_figee'), 1, 'V4 : le cadenas de l''unité');
+  perform pg_temp.egal((select count(*)::int from pg_trigger where tgrelid = 'public.articles_reference'::regclass and tgname = 'ac_unite_par_fonction'), 1, 'V4 : le cadenas de l''unité (par fonction depuis 097)');
+  perform pg_temp.egal((select count(*)::int from pg_trigger where tgrelid = 'public.articles_reference'::regclass and tgname = 'ac_unite_figee'), 0, 'V4 : l''ancien cadenas figé retiré par 097');
 end $$;
 
 -- ------------------------------------------------------------------ V4 : 021 rejouée sur une base remplie ne change rien
@@ -216,6 +221,8 @@ create temp table avant_021 as
          (select string_agg(id::text || ':' || coalesce(siret, '') || ':' || coalesce(nom_agence, ''), ',' order by id) from public.etablissements_fournisseur) as agences,
          (select string_agg(objet || '.' || champ || ':' || modifiable || ':' || coalesce(phrase_cadenas, ''), '|' order by objet, champ) from pg_temp.mode_champs() where archive_le is null) as mode;
 \ir ../migrations/021_fournisseurs_modifiables.sql
+-- 097 rejouée après 021 (en-tête (3) de 097 : 021 seule remet le cadenas figé et l'ancienne phrase).
+\ir ../migrations/097_notes_unite_reference.sql
 do $$ begin
   perform pg_temp.egal((select (select count(*) from public.journal_modifications) = journal
                                and (select string_agg(id::text || ':' || nom || ':' || coalesce(email, ''), ',' order by id) from public.fournisseurs) is not distinct from fournisseurs

@@ -253,6 +253,7 @@ select pg_temp.entrer(null, '');
 \ir ../migrations/092_erreurs_connues.sql
 \ir ../migrations/093_ibans_reconnus.sql
 \ir ../migrations/095_unite_planche.sql
+\ir ../migrations/097_notes_unite_reference.sql
 \ir ../migrations/099_tresorerie_sauvegarde.sql
 \ir ../migrations/101_tresorerie_doublons.sql
 \ir aides.inc
