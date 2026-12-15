@@ -94,6 +94,9 @@ describe('RBJ9 les six outils sont au catalogue', () => {
     assert.equal(r.installe, true);
     assert.equal(r.alerte.nombre, 0);
     for (const o of SIX) for (const m of [o.description, ...Object.values(o.schema).map((z) => z.description ?? '')]) assert.doesNotMatch(m, /@|exemple\.test/i);
+    // Règle « jamais de prénom dans l'application » (15/12/2026) : le texte vu par l'assistant dit « le propriétaire de la maison », sur les six outils et les deux de la mesure des écarts.
+    for (const o of [...SIX, lire_ecarts_lecture, changer_cause_ecart_lecture]) for (const m of [o.description, ...Object.values(o.schema).map((z) => z.description ?? '')]) assert.doesNotMatch(m, /J[ée]r[ôo]me/i, o.nom);
+    for (const o of [...SIX, lire_ecarts_lecture]) assert.match(o.description, /propriétaire de la maison/, o.nom);
   });
   test('RBJ9 Jérôme passe avec chaque voie d\'assistant ; les écritures écrivent avec « par où » de l\'assistant et son e-mail ; chez un client (service pas branché) : « pas branché »', async () => {
     const ecrites = [];

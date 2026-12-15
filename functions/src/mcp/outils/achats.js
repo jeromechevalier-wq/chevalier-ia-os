@@ -509,7 +509,7 @@ export const lire_ecarts_lecture = {
   nom: 'lire_ecarts_lecture',
   profils: [...PROFILS_LECTURE_ACHATS],
   stricte: true,
-  description: `Lecture seule : le TAUX D'ERREUR de la lecture de l'IA (vue = taux : une ligne par champ lu, avec le nombre d'écarts, le nombre de lectures et le niveau ok, orange ou rouge) ou la LISTE des corrections faites par une personne sur ce que l'IA avait lu (vue = liste, 200 au plus, la valeur lue d'origine et la valeur corrigée). Réservé au compte de Jérôme : tout autre compte est refusé. typeLecture : facture_achat. Période : les 3 derniers mois civils (de Paris) si du et au sont absents ; du et au en ISO, 24 mois au plus. par : champ (défaut) ou entite_champ (par fournisseur). pourquoi : ia_trompee (défaut : seules les erreurs de l'IA comptent), autre ou toutes. Une donnée manquante est rendue { valeur: null, raison, message } : redis le message, ne l'invente pas. Pour savoir si une erreur déjà corrigée est revenue, appelle aussi lire_erreurs_connues. ${CONSIGNE}`,
+  description: `Lecture seule : le TAUX D'ERREUR de la lecture de l'IA (vue = taux : une ligne par champ lu, avec le nombre d'écarts, le nombre de lectures et le niveau ok, orange ou rouge) ou la LISTE des corrections faites par une personne sur ce que l'IA avait lu (vue = liste, 200 au plus, la valeur lue d'origine et la valeur corrigée). Réservé au compte du propriétaire de la maison : tout autre compte est refusé. typeLecture : facture_achat. Période : les 3 derniers mois civils (de Paris) si du et au sont absents ; du et au en ISO, 24 mois au plus. par : champ (défaut) ou entite_champ (par fournisseur). pourquoi : ia_trompee (défaut : seules les erreurs de l'IA comptent), autre ou toutes. Une donnée manquante est rendue { valeur: null, raison, message } : redis le message, ne l'invente pas. Pour savoir si une erreur déjà corrigée est revenue, appelle aussi lire_erreurs_connues. ${CONSIGNE}`,
   schema: {
     typeLecture: z.enum(['facture_achat']).describe('Le type de lecture : facture_achat.'),
     vue: z.enum(['taux', 'liste']).optional().describe('taux (défaut) ou liste.'),
@@ -542,7 +542,7 @@ export const changer_cause_ecart_lecture = {
  * Le registre des erreurs connues de la lecture IA (migration 092, PR R-B2) : SIX outils, même porte que l'écran (`erreurs_*`). TOUT est réservé au compte de Jérôme : le serveur contrôle l'e-mail à
  * chaque appel (lecture comprise), quel que soit le profil ; les autres comptes reçoivent un refus. Codes : `acces_refuse` (adresse vide ou compte non autorisé), `voie_refusee` (compte autorisé qui n'est pas Jérôme).
  */
-const RESERVE_JEROME = 'Réservé au compte de Jérôme (tout autre compte reçoit un refus).';
+const RESERVE_JEROME = 'Réservé au compte du propriétaire de la maison (tout autre compte reçoit un refus).';
 const PROFIL_STATUT = 'statut : ouverte, corrigee, reapparue ou classee_sans_suite (calculé par la base).';
 export const lire_erreurs_connues = {
   nom: 'lire_erreurs_connues',
