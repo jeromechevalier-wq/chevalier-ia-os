@@ -37,6 +37,10 @@ async function ouvrir(page, { avecBalance = true, classeur = undefined } = {}) {
   await expect(page.getByRole('heading', { level: 1 })).toContainText('Janvier');
   return faux;
 }
+// PR 1119 (13/12/2026) : les rôles des rubriques se déduisent de leurs titres ; la question n'est posée que pour un titre qui parle de paie sans qu'on puisse trancher.
+// Ces essais parlent de la question des rôles : le classeur d'essai a donc ses trois titres de paie et de frais rendus ambigus (aucun rôle déduit, tout en « Autre » avant la réponse).
+const AMBIGUS = { 'SALAIRES BRUTS': 'SALAIRES NETS', 'CHARGES SOCIALES': 'CHARGES DU PERSONNEL', 'FRAIS GÉNÉRAUX': 'FRAIS DE PERSONNEL' };
+const classeurAmbigu = () => retoucher(fabriquerClasseur().octets, (nom, texte) => (nom === 'xl/sharedStrings.xml' ? Object.entries(AMBIGUS).reduce((t, [de, vers]) => t.replace(`<t>${de}</t>`, `<t>${vers}</t>`), texte) : undefined));
 const cadre = (page) => tout(page).locator('[data-role="questions-mois"]');
 const resume = (page) => cadre(page).locator('.cadre-suspects-resume');
 const ligne = (page, libelle) => tout(page).locator('tr.previsionnel-ligne').filter({ hasText: libelle }).first();
@@ -44,7 +48,7 @@ const appels = (page, action) => page.evaluate((a) => window.__appels.filter((x)
 const sansEspaces = (t) => t.replace(/[\s  ]/g, '');
 
 test('9.1 cadre : il dit combien de questions restent (replié, puis ouvert) et disparaît à zéro', async ({ page }) => {
-  await ouvrir(page);
+  await ouvrir(page, { classeur: classeurAmbigu() });
   await expect(resume(page)).toContainText('2 questions avant de valider le mois : voir');   // les rôles des rubriques + le compte sans ligne
   await expect(cadre(page).locator('ul.cadre-suspects-liste')).toBeHidden();
   await capturer(page, '9.1-cadre-ferme');
@@ -61,7 +65,7 @@ test('9.1 cadre : il dit combien de questions restent (replié, puis ouvert) et 
 });
 
 test('9.1 cadre : le nombre du titre est celui de la fenêtre « Valider quand même »', async ({ page }) => {
-  await ouvrir(page);
+  await ouvrir(page, { classeur: classeurAmbigu() });
   const n = await cadre(page).locator('li.previsionnel-question').count();   // ouvert ou non, la liste est dans la page
   expect(n).toBe(2);
   await expect(resume(page)).toContainText(`${n} questions avant de valider le mois`);
@@ -139,7 +143,7 @@ test('9.6 hors total : un fichier sain ne montre aucun avertissement', async ({ 
 });
 
 test('9.7 valider quand même : la fenêtre dit les questions ouvertes et le montant non rangé, et le mois se valide', async ({ page }) => {
-  await ouvrir(page);
+  await ouvrir(page, { classeur: classeurAmbigu() });
   await tout(page).locator('[data-action="valider-mois"]').click();
   const alerte = page.getByRole('dialog');
   await expect(alerte).toContainText('2 questions restent sans réponse');
@@ -150,7 +154,7 @@ test('9.7 valider quand même : la fenêtre dit les questions ouvertes et le mon
 });
 
 test('9.8 rôles : la question est posée une fois, la réponse est gardée après rechargement', async ({ page }) => {
-  await ouvrir(page, { avecBalance: false });
+  await ouvrir(page, { avecBalance: false, classeur: classeurAmbigu() });
   await resume(page).click();
   const q = cadre(page).locator('li[data-type="roles"]');
   await expect(q.locator('select[data-champ="role-rubrique"]')).toHaveCount(7);
