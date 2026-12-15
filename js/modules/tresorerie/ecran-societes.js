@@ -4,12 +4,16 @@
 import { h, icone, remplir, vider, valeurManquante } from '../../os/ui.js';
 import { lien } from '../../os/router.js';
 import { verifierAcces } from '../../os/acces-base.js';
+import { feuilleExcel } from '../../os/feuille-excel.js';
 import { barreListe, enteteListe } from '../crm/barre-liste.js';
 import { dessinerAcces, zoneChargement, zoneErreur } from './acces.js';
 import { messageErreur, dateCourte } from './logique.js';
 import { BULLES_SOCIETES, FILTRES_SENS, MOT_FAMILLE, MOT_SENS, ROUTE_SOCIETES, TEXTES_SOCIETES as T, filtrerSocietes } from './logique-societes.js';
 import { ouvrirFicheSociete, ouvrirReunir } from './fenetres-societes.js';
 import { ROUTE_TABLEAU } from './logique.js';
+
+/** Largeur de chaque colonne de la feuille (colgroup, feuille façon Excel du 15/12/2026). */
+const LARGEURS = Object.freeze({ nom: '22%', sens: '11%', famille: '11%', salaires: '10%', fournisseur: '18%', lignes: '8%', activite: '12%', actions: '8%' });
 
 /** Monte l'écran. `donnees` (donnees.js), `verifier` (l'accès à la base). Rend la fonction d'arrêt. */
 export function rendreSocietes(conteneur, { donnees, verifier = verifierAcces }) {
@@ -65,9 +69,9 @@ export function rendreSocietes(conteneur, { donnees, verifier = verifierAcces })
         zone.replaceChildren(h('div', { class: 'etat-vide carte-section', role: 'status', dataset: { etat: 'vide' } }, h('p', {}, reponse.societes.length ? T.aucuneTrouvee : T.aucune)));
         return;
       }
-      zone.replaceChildren(h('div', { class: 'zone-tableau tresorerie-zone' }, h('table', { class: 'tableau tableau-tresorerie' },
-        h('thead', {}, h('tr', {}, Object.entries(T.colonnes).map(([id, libelle]) => h('th', { scope: 'col', dataset: { colonne: id } }, libelle)))),
-        h('tbody', {}, lignes.map(dessinerLigne)))));
+      zone.replaceChildren(feuilleExcel({
+        colonnes: Object.entries(T.colonnes).map(([id, libelle]) => ({ id, libelle, largeur: LARGEURS[id] })), lignes: lignes.map(dessinerLigne), classe: 'tableau tableau-tresorerie', classeCadre: 'zone-tableau tresorerie-zone',
+      }).element);
     }
   }
 
