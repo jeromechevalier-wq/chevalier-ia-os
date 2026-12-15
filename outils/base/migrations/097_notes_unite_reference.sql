@@ -18,7 +18,8 @@
 --   5. changer_unite_reference(id, unite, qui, qui_id) : unité de la liste fermée (sinon unite_inconnue), même unité = rien, article relié à un article de vente actif (016) = refus
 --      unite_liee_vente ; sinon l'unité (forme normalisée) est écrite et journalisée (« modification », avant / après). Ne touche à RIEN d'autre : coefficients, articles des
 --      fournisseurs (leur unité lue), lignes de facture, suggestions.
---   6. unite_reference_impact(id) : lecture pour la confirmation de l'écran : { articles, suggestions_ia, ventes }.
+--   6. unite_reference_impact(id) : lecture pour la confirmation de l'écran : { articles, suggestions_ia, ventes, decisions, unite_changee_le } ;
+--      colonne articles_reference.unite_changee_le (dernier changement d'unité, posée par changer_unite_reference seule).
 --   7. Mode d'emploi : la phrase du cadenas de l'unité change (modifiable reste « non » : la colonne ne s'écrit jamais en direct, mais par sa fonction).
 --
 -- Refus (errcode P0001, code dans « detail », traduits en français par le serveur) : qui_obligatoire, note_vide, note_trop_longue, note_invalide, reference_introuvable,
@@ -38,6 +39,7 @@ do $$ begin perform set_config('app.utilisateur', 'migration', false); end $$;
 
 do $$ begin
   if to_regclass('public.articles_reference') is null or to_regclass('public.rapprochements_articles') is null
+     or to_regclass('public.decisions_hausses') is null
      or to_regprocedure('public.poser_par_ou(text)') is null or to_regprocedure('public.poser_id_fige(text)') is null
      or to_regprocedure('public.poser_listes_socle(text)') is null or to_regprocedure('public.remplir_mode_emploi()') is null
      or to_regprocedure('public.poser_liste_tables_journal()') is null or to_regprocedure('public.est_personne_valide(text)') is null
@@ -45,7 +47,7 @@ do $$ begin
      or to_regprocedure('public.journaliser_modification(text, uuid, text, text, uuid, jsonb, jsonb)') is null
      or to_regprocedure('public.espaces_connus()') is null or to_regprocedure('public.preparer_espaces()') is null
      or not exists (select 1 from pg_roles where rolname = 'robot_courrier') or not exists (select 1 from pg_roles where rolname = 'robot_lecture') then
-    raise exception '097 demande les migrations 001, 002, 004, 009, 013, 021, 050 et les rôles robot_courrier (054) et robot_lecture (058)';
+    raise exception '097 demande les migrations 001, 002, 004, 009, 013, 021, 043, 050 et les rôles robot_courrier (054) et robot_lecture (058)';
   end if;
 end $$;
 
@@ -59,7 +61,7 @@ end $$;
 create table if not exists public.notes_articles_reference (
   id uuid primary key default gen_random_uuid(),
   article_reference_id uuid not null,
-  texte text not null check (char_length(btrim(texte, E' \t\r\n')) between 1 and 2000)
+  texte text not null check (char_length(btrim(texte, E' \t\r\n\u00a0\u202f')) between 1 and 2000)
 );
 select public.poser_socle('notes_articles_reference');
 select public.poser_listes_socle('notes_articles_reference');
@@ -107,7 +109,7 @@ returns uuid language plpgsql
 set search_path = public, pg_temp as $$
 declare
   v_qui text := btrim(coalesce(p_qui, ''));
-  v_texte text := btrim(coalesce(p_texte, ''), E' \t\r\n');   -- les bords seulement : les retours à la ligne du milieu sont gardés
+  v_texte text := btrim(coalesce(p_texte, ''), E' \t\r\n\u00a0\u202f');   -- les bords seulement (même liste que la porte, BLANCS_BORD_NOTE : espaces insécables compris) : les retours à la ligne du milieu sont gardés
   v_id uuid;
 begin
   if not public.est_personne_valide(v_qui) or v_qui is distinct from public.utilisateur_courant() then
@@ -139,6 +141,9 @@ begin
 end $$;
 
 -- ------------------------------------------------------------------ 4. Le cadenas de l'unité : seulement par la fonction (remplace ac_unite_figee de 021)
+-- La date du dernier changement d'unité, posée par changer_unite_reference seule (null = jamais changée) ; lisible par l'écran (C3-2a : « coefficient d'avant
+-- le changement d'unité » sur un lien validé avant cette date). Ajoutée seulement si elle manque ; aucune donnée existante touchée.
+alter table public.articles_reference add column if not exists unite_changee_le timestamptz;
 create or replace function public.articles_reference_unite_garde() returns trigger
 language plpgsql
 set search_path = public, pg_temp as $$
@@ -146,7 +151,7 @@ declare
   v_robot boolean;
   v_fonction boolean;
 begin
-  if new.unite_reference is not distinct from old.unite_reference then
+  if new.unite_reference is not distinct from old.unite_reference and new.unite_changee_le is not distinct from old.unite_changee_le then
     return new;
   end if;
   -- Une migration jouée par le compte propriétaire peut réécrire (mise au format de 010), comme la garde de 020 ; jamais sous un rôle de requête.
@@ -165,9 +170,13 @@ begin
   end if;
   return new;
 end $$;
+-- Le nouveau cadenas est posé S'IL MANQUE, AVANT de retirer l'ancien (jamais un instant sans cadenas ; aucun drop / create à chaque rejeu).
+do $$ begin
+  if not exists (select 1 from pg_trigger where tgrelid = 'public.articles_reference'::regclass and tgname = 'ac_unite_par_fonction' and not tgisinternal) then
+    create trigger ac_unite_par_fonction before update on public.articles_reference for each row execute function public.articles_reference_unite_garde();
+  end if;
+end $$;
 drop trigger if exists ac_unite_figee on public.articles_reference;
-drop trigger if exists ac_unite_par_fonction on public.articles_reference;
-create trigger ac_unite_par_fonction before update on public.articles_reference for each row execute function public.articles_reference_unite_garde();
 
 -- ------------------------------------------------------------------ 5. Changer l'unité de référence (droits de l'appelant ; rôle porte seulement)
 create or replace function public.changer_unite_reference(p_id uuid, p_unite text, p_qui text, p_qui_id uuid default null)
@@ -179,8 +188,8 @@ declare
   v_avant text;
   v_ventes bigint := 0;
 begin
-  if not public.est_personne_valide(v_qui) then
-    raise exception 'L''unité de référence est changée par une personne (son adresse e-mail est obligatoire)' using errcode = 'P0001', detail = 'qui_obligatoire';
+  if not public.est_personne_valide(v_qui) or v_qui is distinct from public.utilisateur_courant() then
+    raise exception 'L''unité de référence est changée par une personne (son adresse e-mail, celle de la requête)' using errcode = 'P0001', detail = 'qui_obligatoire';
   end if;
   perform public.espace_obligatoire();
   select a.unite_reference into v_avant from public.articles_reference a where a.id = p_id for update;
@@ -202,7 +211,7 @@ begin
   end if;
   begin
     perform set_config('app.articles_reference_unite_fonction', '1', true);
-    update public.articles_reference set unite_reference = v_unite where id = p_id;
+    update public.articles_reference set unite_reference = v_unite, unite_changee_le = now() where id = p_id;
     perform set_config('app.articles_reference_unite_fonction', '', true);
   exception when others then
     perform set_config('app.articles_reference_unite_fonction', '', true);
@@ -214,18 +223,24 @@ end $$;
 
 -- ------------------------------------------------------------------ 6. Ce que touche un changement d'unité (lecture, pour la confirmation de l'écran)
 -- articles : les liens EN COURS vers cet article interne (validés ou suggérés) ; suggestions_ia : parmi eux, ceux suggérés par l'IA et pas encore validés ;
--- ventes : les liens actifs avec le catalogue de vente (0 si 016 n'est pas installée). Un article introuvable (ou d'un autre espace) rend des zéros.
+-- ventes : les liens actifs avec le catalogue de vente (0 si 016 n'est pas installée) ; decisions : voir plus bas ; unite_changee_le : le dernier changement
+-- d'unité (null si jamais changée) : l'écran marque « coefficient d'avant le changement d'unité » sur chaque lien validé avant. Un article introuvable rend des zéros.
 create or replace function public.unite_reference_impact(p_id uuid)
 returns jsonb language plpgsql stable
 set search_path = public, pg_temp as $$
-declare v_articles bigint; v_suggestions bigint; v_ventes bigint := 0;
+declare v_articles bigint; v_suggestions bigint; v_ventes bigint := 0; v_decisions bigint; v_changee timestamptz;
 begin
   select count(*), count(*) filter (where r.valide_le is null and r.suggere_par_ia) into v_articles, v_suggestions
     from public.rapprochements_articles r where r.article_reference_id = p_id;
   if to_regclass('public.articles_vente_references') is not null then
     execute 'select count(*) from public.articles_vente_references v where v.article_reference_id = $1 and v.actif and v.archive_le is null' into v_ventes using p_id;
   end if;
-  return jsonb_build_object('articles', v_articles, 'suggestions_ia', v_suggestions, 'ventes', v_ventes);
+  -- decisions : les décisions de hausse EN COURS (non archivées ; une négociation en cours en est une) prises avec un coefficient de cet article interne :
+  -- leur prix décidé est figé dans l'unité d'avant.
+  select count(*) into v_decisions from public.decisions_hausses d
+   where d.article_reference_id = p_id and d.archive_le is null and d.coefficient_decision is not null;
+  select a.unite_changee_le into v_changee from public.articles_reference a where a.id = p_id;
+  return jsonb_build_object('articles', v_articles, 'suggestions_ia', v_suggestions, 'ventes', v_ventes, 'decisions', v_decisions, 'unite_changee_le', v_changee);
 end $$;
 
 -- ------------------------------------------------------------------ 7. Les droits, rôle par rôle (007 redonne tout à n8n et aux indicateurs : ces « revoke » le reprennent à CHAQUE passage)
@@ -264,6 +279,9 @@ on conflict (espace_id, objet, champ) do update set categorie = excluded.categor
 -- L'unité de référence : toujours « non » en écriture directe ; la phrase dit où la changer (021 disait « se choisit à la création »).
 insert into public.mode_emploi_champs (objet, champ, categorie, modifiable, phrase_cadenas, ecrit_a_la_main)
 values ('articles_reference', 'unite_reference', 'saisi', 'non', 'L''unité de référence se change sur la fiche de l''article interne (crayon), par la personne.', true)
+on conflict (espace_id, objet, champ) do update set categorie = excluded.categorie, modifiable = excluded.modifiable, phrase_cadenas = excluded.phrase_cadenas, ecrit_a_la_main = true;
+insert into public.mode_emploi_champs (objet, champ, categorie, modifiable, phrase_cadenas, ecrit_a_la_main)
+values ('articles_reference', 'unite_changee_le', 'calcule', 'non', 'La date du dernier changement d''unité est posée par la base quand l''unité est changée sur la fiche.', true)
 on conflict (espace_id, objet, champ) do update set categorie = excluded.categorie, modifiable = excluded.modifiable, phrase_cadenas = excluded.phrase_cadenas, ecrit_a_la_main = true;
 select public.structure_fin();
 

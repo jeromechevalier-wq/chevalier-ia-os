@@ -9,7 +9,7 @@ import { LECTURES_NAVIGATEUR, LECTURES_ASSISTANT, RPC_NAVIGATEUR, RPC_INTERDITES
 import { SQL_CATALOGUE_RELATIONS, SQL_CATALOGUE_FONCTIONS, MESSAGE_UNITE_INCONNUE } from '../functions/src/base/porte-requetes.js';
 import {
   creerServiceAchatsBase, ACTIONS_ACHATSBASE, ACTIONS_ACHATSBASE_A_BLANC, ACTIONS_ACHATSBASE_REFUSEES_A_BLANC, MESSAGES_NOTES_UNITE, MESSAGES_FICHES,
-  MESSAGE_NOTES_PAS_INSTALLE, MESSAGE_UNITE_PAS_INSTALLE, MESSAGE_UNITE_LIEE_VENTE, MESSAGE_PERSONNE, NOTE_ARTICLE_MAX, traduireErreurAchats,
+  MESSAGE_NOTES_PAS_INSTALLE, MESSAGE_UNITE_PAS_INSTALLE, MESSAGE_UNITE_LIEE_VENTE, MESSAGE_PERSONNE, NOTE_ARTICLE_MAX, traduireErreurAchats, BLANCS_BORD_NOTE, rognerNoteArticle,
 } from '../functions/src/base/achats-base.js';
 
 const lire = (chemin) => readFileSync(new URL(`../${chemin}`, import.meta.url), 'utf8');
@@ -71,6 +71,19 @@ describe('C3-1.7 la sorte « note_article » et les arguments', () => {
       assert.equal(b.ouvertures.n, 0, 'base jamais ouverte');
     }
     assert.equal(NOTE_ARTICLE_MAX, 2000);
+  });
+  test('C3-1.7 bords d’une note : la MÊME liste que la base (espaces insécables compris) ; seuls des blancs du bord → refus ; le milieu gardé', async () => {
+    assert.equal(BLANCS_BORD_NOTE, ' \t\r\n\u00a0\u202f');
+    const sql = lire('outils/base/migrations/097_notes_unite_reference.sql');
+    assert.equal((sql.match(/btrim\([^;]*?, E' \\t\\r\\n\\u00a0\\u202f'\)/g) || []).length, 2, 'la base rogne avec la même liste (contrainte et fonction)');
+    assert.equal(rognerNoteArticle('\u00a0 \u202fNote\u00a0insécable\u202f\n\u00a0'), 'Note\u00a0insécable');
+    for (const texte of ['\u00a0', '\u202f \n\u00a0']) {
+      const b = base();
+      const e = await refus(service(b).executer(ECRAN, note(texte)));
+      assert.deepEqual([e?.statut, e?.code], [400, 'demande_invalide'], JSON.stringify(texte));
+    }
+    const b = base();
+    assert.equal((await service(b).executer(ECRAN, note(`\u00a0${'x'.repeat(NOTE_ARTICLE_MAX)}\u202f`))).ok, true, '2 000 caractères + insécables au bord : accepté (comme la base)');
   });
   test('C3-1.7 arguments : uuid exigés, unité texte de 1 à 200 caractères, aucune clé de plus (ni p_qui) ; 400 avant la base', async () => {
     for (const corps of [{ ...note('Note'), article_reference_id: 'pas-un-uuid' }, { action: 'ajouter_note_article_reference', texte: 'Note' }, { ...note('Note'), p_qui: 'x@exemple.fr' },

@@ -80,6 +80,10 @@ export const MESSAGE_NOTES_PAS_INSTALLE = 'Pas disponible sur cette base pour l�
 export const MESSAGE_UNITE_PAS_INSTALLE = MESSAGE_NOTES_PAS_INSTALLE;
 /** 097 : une note d'article interne, 1 à 2 000 caractères après les blancs du bord. */
 export const NOTE_ARTICLE_MAX = 2000;
+/** 097 : les blancs retirés au BORD d'une note, la MÊME liste que la base (btrim de ajouter_note_article_reference) : espace, tabulation, retours à la ligne, espaces insécables. */
+export const BLANCS_BORD_NOTE = ' \t\r\n\u00a0\u202f';
+const BORDS_NOTE = /^[ \t\r\n\u00a0\u202f]+|[ \t\r\n\u00a0\u202f]+$/g;
+export const rognerNoteArticle = (v) => v.replace(BORDS_NOTE, '');
 export const MESSAGE_UNITE_LIEE_VENTE = 'Cet article interne est relié à un article du Catalogue de vente (module Devis) : retire d’abord le lien dans le module Devis.';
 export const MESSAGE_REGLAGE_PAR_ECRAN = 'La période des achats se règle seulement depuis l’écran Réglages des Achats.';
 // A17 (migration 020) : une clé métier sous cadenas (SIRET d'une agence déjà rempli, article du fournisseur, SIREN connu). La colonne (hint de la base) n'est jamais montrée.
@@ -586,7 +590,8 @@ const valeurPermise = (sorte, v) => {
   // La longueur BRUTE est bornée d'abord (2 × NOTE_MAX) : on ne coupe pas une chaîne géante avant de la mesurer.
   if (sorte === 'note') return typeof v === 'string' && v.length <= 2 * NOTE_MAX && v.trim().length > 0 && v.trim().length <= NOTE_MAX && !v.includes('\u0000');
   // 097 : une note d'article interne : 1 à NOTE_ARTICLE_MAX caractères après les blancs du bord ; retours à la ligne et tabulation gardés, tout autre caractère de contrôle refusé.
-  if (sorte === 'note_article') return typeof v === 'string' && v.length <= 2 * NOTE_ARTICLE_MAX && v.trim().length >= 1 && v.trim().length <= NOTE_ARTICLE_MAX
+  // Les bords se rognent avec la liste de la base (BLANCS_BORD_NOTE), jamais `trim` (qui retire d'autres blancs que la base garde).
+  if (sorte === 'note_article') return typeof v === 'string' && v.length <= 2 * NOTE_ARTICLE_MAX && rognerNoteArticle(v).length >= 1 && rognerNoteArticle(v).length <= NOTE_ARTICLE_MAX
     && !/[\u0000-\u0008\u000b\u000c\u000e-\u001f\u007f]/.test(v);
   if (sorte === 'note?') return v === undefined || v === null || (typeof v === 'string' && v.length <= NOTE_MAX && !v.includes('\u0000'));
   // 044 : une période des Achats (un nombre entier de la liste fermée, jamais un texte).

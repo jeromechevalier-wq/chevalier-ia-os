@@ -57,8 +57,11 @@ do $$
 begin
   perform pg_temp.egal((select count(*)::int from pg_trigger where tgrelid = 'public.articles_reference'::regclass and tgname = 'ac_unite_figee'), 1, 'C3-1.5 : 097-revenir remet ac_unite_figee');
   perform pg_temp.egal((select count(*)::int from pg_trigger where tgrelid = 'public.articles_reference'::regclass and tgname = 'ac_unite_par_fonction'), 0, 'C3-1.5 : 097-revenir retire le cadenas par fonction');
-  perform pg_temp.egal(to_regprocedure('public.changer_unite_reference(uuid, text, text, uuid)') is null and to_regprocedure('public.ajouter_note_article_reference(uuid, text, text, uuid)') is null
-                       and to_regprocedure('public.unite_reference_impact(uuid)') is null, true, 'C3-1.5 : 097-revenir retire les trois fonctions');
+  perform pg_temp.egal(to_regprocedure('public.changer_unite_reference(uuid, text, text, uuid)') is null
+                       and to_regprocedure('public.unite_reference_impact(uuid)') is null, true, 'C3-1.5 : 097-revenir retire les deux fonctions de l''unité');
+  perform pg_temp.egal(to_regprocedure('public.ajouter_note_article_reference(uuid, text, text, uuid)') is not null
+                       and not has_function_privilege('porte', 'public.ajouter_note_article_reference(uuid, text, text, uuid)', 'execute'), true,
+                       'C3-1.5 : 097-revenir garde la fonction des notes, sans droit pour porte');
   perform pg_temp.egal((select phrase_cadenas from pg_temp.mode_champs() where objet = 'articles_reference' and champ = 'unite_reference'),
     'L''unité de référence se choisit à la création.', 'C3-1.5 : 097-revenir remet la phrase d''origine (modèle)');
   perform pg_temp.egal(has_table_privilege('porte', 'public.notes_articles_reference', 'select'), false, 'C3-1.5 : 097-revenir retire les droits de porte');
@@ -78,6 +81,10 @@ begin
   perform pg_temp.egal((select cree_le is not null and article_reference_id = v_ref and archive_le is null from public.notes_articles_reference where id = v_n), true, 'C3-1.1 : date, article, pas archivée');
   perform pg_temp.egal((select par_ou from public.notes_articles_reference where id = v_n), 'ecran', 'C3-1.1 : par où posé par la base');
   perform pg_temp.egal(public.ajouter_note_article_reference(v_ref, repeat('x', 2000), 'alice@exemple.test') is not null, true, 'C3-1.1 : 2 000 caractères acceptés');
+  -- Les bords : la même liste que la porte (espaces insécables compris), jamais au milieu.
+  v_n := public.ajouter_note_article_reference(v_ref, E'\u00a0 \u202fNote\u00a0insécable\u202f\n\u00a0', 'alice@exemple.test');
+  perform pg_temp.egal((select texte from public.notes_articles_reference where id = v_n), E'Note\u00a0insécable', 'C3-1.1 : espaces insécables du bord retirés, celui du milieu gardé');
+  perform pg_temp.doit_echouer(format('select public.ajouter_note_article_reference(%L, %L, %L)', v_ref, E'\u00a0\u202f \n', 'alice@exemple.test'), 'note_vide');
   perform pg_temp.doit_echouer(format('select public.ajouter_note_article_reference(%L, %L, %L)', v_ref, E'  \n\t ', 'alice@exemple.test'), 'note_vide');
   perform pg_temp.doit_echouer(format('select public.ajouter_note_article_reference(%L, null, %L)', v_ref, 'alice@exemple.test'), 'note_vide');
   perform pg_temp.doit_echouer(format('select public.ajouter_note_article_reference(%L, %L, %L)', v_ref, repeat('x', 2001), 'alice@exemple.test'), 'note_trop_longue');
@@ -134,7 +141,7 @@ begin
   perform pg_temp.egal((select count(*)::int from public.notes_articles_reference), 0, 'C3-1.2 : l''espace B ne lit aucune note de A');
   perform pg_temp.doit_echouer(format('select public.ajouter_note_article_reference(%L, %L, %L)', v_ref, 'Note de B', 'bob@exemple.test'), 'reference_introuvable');
   perform pg_temp.doit_echouer(format('select public.changer_unite_reference(%L, %L, %L)', v_ref, 'kg', 'bob@exemple.test'), 'reference_introuvable');
-  perform pg_temp.egal(public.unite_reference_impact(v_ref), '{"articles": 0, "ventes": 0, "suggestions_ia": 0}'::jsonb, 'C3-1.6 : l''espace B ne voit rien de A');
+  perform pg_temp.egal(public.unite_reference_impact(v_ref), '{"articles": 0, "ventes": 0, "decisions": 0, "suggestions_ia": 0, "unite_changee_le": null}'::jsonb, 'C3-1.6 : l''espace B ne voit rien de A');
   perform pg_temp.entrer('espace-a', 'alice@exemple.test');
   perform pg_temp.egal((select count(*)::int from public.notes_articles_reference) >= 2, true, 'C3-1.2 : l''espace A lit ses notes');
 end $$;
@@ -148,8 +155,13 @@ grant select on avant_973 to public;
 do $$
 declare v_ref uuid := (select reference_id from ids_a); v_j int;
 begin
+  perform pg_temp.egal((select unite_changee_le from public.articles_reference where id = v_ref) is null, true, 'C3-1.3 : jamais changée : pas de date');
+  perform pg_temp.doit_echouer(format('select public.changer_unite_reference(%L, %L, %L)', v_ref, 'm2', 'bob@exemple.test'), 'qui_obligatoire');
+  perform pg_temp.egal((select unite_reference from public.articles_reference where id = v_ref), 'sac', 'C3-1.3 : une autre personne que celle de la requête : refusé, rien ne change');
   perform public.changer_unite_reference(v_ref, 'm2', 'alice@exemple.test');
   perform pg_temp.egal((select unite_reference from public.articles_reference where id = v_ref), 'm2', 'C3-1.3 : l''unité est changée');
+  perform pg_temp.egal((select unite_changee_le from public.articles_reference where id = v_ref) is not null, true, 'C3-1.3 : la date du changement est posée');
+  perform pg_temp.egal(public.unite_reference_impact(v_ref) ->> 'unite_changee_le' is not null, true, 'C3-1.6 : l''impact donne la date du dernier changement');
   v_j := (select count(*)::int from public.journal_modifications where table_nom = 'articles_reference' and enregistrement_id = v_ref and action = 'modification');
   perform pg_temp.egal(v_j, 1, 'C3-1.3 : une ligne « modification » au journal');
   perform pg_temp.egal((select avant from public.journal_modifications where table_nom = 'articles_reference' and enregistrement_id = v_ref and action = 'modification'),
@@ -194,6 +206,7 @@ begin
   perform set_config('app.utilisateur', 'migration', false);
   perform pg_temp.doit_echouer(format('update public.articles_reference set unite_reference = %L where id = %L', 'm2', v_ref), 'unite_hors_fonction');
   perform set_config('app.utilisateur', 'alice@exemple.test', false);
+  perform pg_temp.doit_echouer(format('update public.articles_reference set unite_changee_le = now() - interval ''1 year'' where id = %L', v_ref), 'unite_hors_fonction');
   -- La même valeur : pas un changement, rien à refuser.
   update public.articles_reference set unite_reference = 'kg' where id = v_ref;
   perform pg_temp.robot('n8n');
@@ -222,22 +235,46 @@ begin
   insert into public.articles_fournisseur (fournisseur_id, reference, designation, unite) values (v_four, 'T1', 'Tuile plate 165 x 96', 'u') returning id into v_a1;
   insert into public.articles_fournisseur (fournisseur_id, reference, designation, unite) values (v_four, 'T2', 'Tuile plate 220 x 96', 'u') returning id into v_a2;
   insert into public.articles_fournisseur (fournisseur_id, reference, designation, unite) values (v_four, 'T3', 'Tuile plate 110 x 96', 'u') returning id into v_a3;
-  perform pg_temp.egal(public.unite_reference_impact(v_ref), '{"articles": 0, "ventes": 0, "suggestions_ia": 0}'::jsonb, 'C3-1.6 : article interne sans lien : zéros');
+  perform pg_temp.egal(public.unite_reference_impact(v_ref), '{"articles": 0, "ventes": 0, "decisions": 0, "suggestions_ia": 0, "unite_changee_le": null}'::jsonb, 'C3-1.6 : article interne sans lien : zéros');
   perform public.valider_rapprochement(v_a1, v_ref, 0.628, 'alice@exemple.test');
   perform public.valider_rapprochement(v_a2, v_ref, 0.472, 'alice@exemple.test');
   perform public.suggerer_rapprochement(v_a3, v_ref, 0.943, 'n8n');
   insert into public.articles_vente (libelle, unite) values ('Tuile vendue MARQA', 'u') returning id into v_av;
   insert into public.articles_vente_references (article_vente_id, article_reference_id) values (v_av, v_ref);
-  perform pg_temp.egal(public.unite_reference_impact(v_ref), '{"articles": 3, "ventes": 1, "suggestions_ia": 1}'::jsonb, 'C3-1.6 : 3 articles dont 1 suggestion de l''IA, 1 vente');
-  perform pg_temp.egal(public.unite_reference_impact(gen_random_uuid()), '{"articles": 0, "ventes": 0, "suggestions_ia": 0}'::jsonb, 'C3-1.6 : article inconnu : zéros');
+  insert into t97 values ('tuile', v_ref, null), ('t1', v_a1, null), ('t2', v_a2, null), ('t3', v_a3, null);
+  perform pg_temp.egal(public.unite_reference_impact(v_ref), '{"articles": 3, "ventes": 1, "decisions": 0, "suggestions_ia": 1, "unite_changee_le": null}'::jsonb, 'C3-1.6 : 3 articles dont 1 suggestion de l''IA, 1 vente');
+  perform pg_temp.egal(public.unite_reference_impact(gen_random_uuid()), '{"articles": 0, "ventes": 0, "decisions": 0, "suggestions_ia": 0, "unite_changee_le": null}'::jsonb, 'C3-1.6 : article inconnu : zéros');
   perform pg_temp.doit_echouer(format('select public.changer_unite_reference(%L, %L, %L)', v_ref, 'm2', 'alice@exemple.test'), 'unite_liee_vente');
 end $$;
+-- Les prix figés : une décision EN COURS avec un coefficient de cet article compte ; sans coefficient ou archivée, non. Écrites par le propriétaire sous la marque
+-- de decider_hausse (la fonction exige une vraie hausse sur 12 mois : ce n'est pas ce que ce test prouve). Données inventées.
+reset role;
+select pg_temp.entrer('espace-a', 'alice@exemple.test');
+do $$
+declare v_d uuid;
+begin
+  perform set_config('app.hausse_par_fonction', 'oui', false);
+  insert into public.decisions_hausses (article_fournisseur_id, decision, prix_decision, date_vue, article_reference_id, coefficient_decision, decide_par)
+  values (pg_temp.id('t1'), 'a_negocier', 100, current_date - 3, pg_temp.id('tuile'), 0.628, 'alice@exemple.test');
+  insert into public.decisions_hausses (article_fournisseur_id, decision, prix_decision, date_vue, article_reference_id, coefficient_decision, decide_par)
+  values (pg_temp.id('t2'), 'acceptee', 100, current_date - 3, pg_temp.id('tuile'), null, 'alice@exemple.test');
+  insert into public.decisions_hausses (article_fournisseur_id, decision, prix_decision, date_vue, article_reference_id, coefficient_decision, decide_par)
+  values (pg_temp.id('t3'), 'acceptee', 100, current_date - 3, pg_temp.id('tuile'), 0.943, 'alice@exemple.test') returning id into v_d;
+  perform set_config('app.hausse_par_fonction', '', false);
+  perform set_config('app.archivage_hausse', v_d::text, false);
+  update public.decisions_hausses set archive_le = now(), archive_par = 'alice@exemple.test' where id = v_d;
+  perform set_config('app.archivage_hausse', '', false);
+  perform pg_temp.egal((public.unite_reference_impact(pg_temp.id('tuile')) ->> 'decisions')::int, 1, 'C3-1.6 : 1 décision en cours avec coefficient (sans coefficient ou archivée : non comptée)');
+end $$;
+select pg_temp.entrer('espace-a', 'alice@exemple.test');
+set role porte;
 
--- ------------------------------------------------------------------ C3-1.5 : rejeu de 097 sur une base remplie, rejeu de 007 puis 097 ; et 097-revenir REFUSE (des notes existent)
+-- ------------------------------------------------------------------ C3-1.5 : rejeu de 097 sur une base remplie, rejeu de 007 puis 097 ; et 097-revenir avec des notes (ne refuse plus)
 reset role;
 select pg_temp.entrer('espace-a', 'alice@exemple.test');
 create temp table avant_975 as
-  select (select count(*) from public.journal_modifications) as journal,
+  select (select oid from pg_trigger where tgrelid = 'public.articles_reference'::regclass and tgname = 'ac_unite_par_fonction') as tg,
+         (select count(*) from public.journal_modifications) as journal,
          (select string_agg(id::text || ':' || texte, ',' order by id) from public.notes_articles_reference) as notes,
          (select string_agg(id::text || ':' || unite_reference, ',' order by id) from public.articles_reference) as unites;
 \ir ../migrations/097_notes_unite_reference.sql
@@ -247,6 +284,8 @@ begin
   perform pg_temp.egal((select (select string_agg(id::text || ':' || texte, ',' order by id) from public.notes_articles_reference) is not distinct from notes
                                and (select string_agg(id::text || ':' || unite_reference, ',' order by id) from public.articles_reference) is not distinct from unites
                           from avant_975), true, 'C3-1.5 : 097 rejouée ne perd ni ne réécrit rien');
+  perform pg_temp.egal((select oid from pg_trigger where tgrelid = 'public.articles_reference'::regclass and tgname = 'ac_unite_par_fonction') = (select tg from avant_975), true,
+                       'C3-1.5 : 097 rejouée ne refait pas le cadenas (même déclencheur)');
 end $$;
 \ir ../migrations/007_droits_et_registre.sql
 \ir ../migrations/097_notes_unite_reference.sql
@@ -259,12 +298,20 @@ end $$;
 \ir ../migrations/097_notes_unite_reference.sql
 select pg_temp.droits_097('après 021 puis 097');
 
-\set ON_ERROR_STOP 0
+-- 097-revenir avec des notes : ne refuse pas ; les notes restent, porte perd ses droits, l'unité revient sous cadenas (dans une transaction annulée).
+begin;
 \ir ../scripts/097-revenir.sql
-\set ON_ERROR_STOP 1
-select (:'LAST_ERROR_MESSAGE' like '097-revenir : refusé : des notes existent%') as revenir_refuse_97 \gset
-\if :revenir_refuse_97
-\else
-do $$ begin raise exception 'C3-1.5 : 097-revenir.sql aurait dû refuser (des notes existent)'; end $$;
-\endif
-select pg_temp.droits_097('après le refus de 097-revenir');
+select pg_temp.entrer('espace-a', 'alice@exemple.test');
+do $$
+begin
+  perform pg_temp.egal((select (select string_agg(id::text || ':' || texte, ',' order by id) from public.notes_articles_reference) is not distinct from notes
+                               and (select string_agg(id::text || ':' || unite_reference, ',' order by id) from public.articles_reference) is not distinct from unites
+                          from avant_975), true, 'C3-1.5 : 097-revenir avec des notes : les notes et les unités restent');
+  perform pg_temp.egal(has_table_privilege('porte', 'public.notes_articles_reference', 'select') or has_table_privilege('porte', 'public.notes_articles_reference', 'insert'), false,
+                       'C3-1.5 : 097-revenir retire les droits de porte sur les notes');
+  perform pg_temp.egal((select count(*)::int from pg_trigger where tgrelid = 'public.articles_reference'::regclass and tgname in ('ac_unite_figee', 'ac_unite_par_fonction')), 1,
+                       'C3-1.5 : 097-revenir : un seul cadenas, le figé');
+end $$;
+\ir ../scripts/097-revenir.sql
+rollback;
+select pg_temp.droits_097('après 097-revenir annulé');

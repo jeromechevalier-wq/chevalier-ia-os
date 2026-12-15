@@ -763,11 +763,15 @@ try {
     assert.deepEqual([nn.statut, nn.json.code], [403, 'personne_obligatoire']);
     const imp = await appel('POST', '/rest/v1/rpc/unite_reference_impact', NAV('lea'), { p_id: ref });
     assert.equal(imp.statut, 200, JSON.stringify(imp.json));
-    assert.deepEqual(imp.json, { articles: 0, ventes: 0, suggestions_ia: 0 });
+    assert.deepEqual(imp.json, { articles: 0, ventes: 0, suggestions_ia: 0, decisions: 0, unite_changee_le: null });
     const m2 = await appel('POST', '/action/changer_unite_reference', NAV('lea'), { id: ref, unite_reference: 'm2' });
     assert.deepEqual([m2.statut, m2.json], [200, { ok: true }]);
     assert.equal(admin(`select unite_reference from public.articles_reference where id = '${ref}'`), 'm2');
     assert.equal(dernierJournal('articles_reference', ref), 'modification|lea@exemple.fr|ecran');
+    const lue = await appel('GET', `/rest/v1/articles_reference?select=unite_reference,unite_changee_le&id=eq.${ref}`, NAV('lea'));
+    assert.equal(lue.statut, 200, JSON.stringify(lue.json));
+    assert.equal(lue.json[0].unite_reference, 'm2');
+    assert.ok(lue.json[0].unite_changee_le, 'la date du changement est lisible par l’écran');
     const z = await appel('POST', '/action/changer_unite_reference', NAV('lea'), { id: ref, unite_reference: 'zorglub' });
     assert.deepEqual([z.statut, z.json.code, z.json.message], [400, 'unite_inconnue', 'Unité inconnue : choisis-la dans la liste.'], JSON.stringify(z.json));
     const retour = await appel('POST', '/action/changer_unite_reference', NAV('lea'), { id: ref, unite_reference: 'u' });
