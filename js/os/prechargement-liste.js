@@ -225,6 +225,7 @@ export const PRECHARGEMENT = {
     'js/modules/achatsfactures/export-csv.js',
     'js/modules/achatsfactures/export.js',
     'js/modules/achatsfactures/fenetres.js',
+    'js/modules/achatsfactures/iban-reconnu.js',
     'js/modules/achatsfactures/lignes-facture.js',
     'js/modules/achatsfactures/logique-appli.js',
     'js/modules/achatsfactures/navigateur.js',
