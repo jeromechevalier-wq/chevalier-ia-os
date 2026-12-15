@@ -67,7 +67,7 @@ export function rendreRepetitions(conteneur, { donnees, verifier = verifierAcces
         return;
       }
       zone.replaceChildren(feuilleExcel({
-        colonnes: Object.entries(T.colonnes).map(([id, libelle]) => ({ id, libelle, largeur: LARGEURS[id] })), lignes: lignes.map(dessinerLigne), classe: 'tableau-tresorerie', classeCadre: 'tresorerie-zone',
+        colonnes: Object.entries(T.colonnes).map(([id, libelle]) => ({ id, libelle, largeur: LARGEURS[id] })), lignes: lignes.map(dessinerLigne), classe: 'tableau tableau-tresorerie', classeCadre: 'zone-tableau tresorerie-zone',
       }).element);
     }
   }

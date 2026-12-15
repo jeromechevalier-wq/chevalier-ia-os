@@ -201,7 +201,7 @@ export function rendreTableau(conteneur, { donnees, verifier = verifierAcces }) 
     const colonnes = [['nom', TEXTES.colonnes.nom], ['numero', TEXTES.colonnes.numero], ['date', TEXTES.colonnes.date], ['montant', TEXTES.colonnes.montant], ['echeance', TEXTES.colonnes.echeance], ['etat', TEXTES.colonnes.etat], ['regleLe', TEXTES.colonnes.regleLe]]
       .map(([id, libelle]) => ({ id, libelle, largeur: LARGEURS[id] }));
     const rangees = lignes.map((l, i) => dessinerLigne(l, i > 0 ? lignes[i - 1] : null));
-    const feuille = feuilleExcel({ colonnes: [...colonnes, { id: 'par', largeur: LARGEURS.par, th: enteteMoyen() }], lignes: rangees, classe: 'tableau-tresorerie', classeCadre: 'tresorerie-zone' });
+    const feuille = feuilleExcel({ colonnes: [...colonnes, { id: 'par', largeur: LARGEURS.par, th: enteteMoyen() }], lignes: rangees, classe: 'tableau tableau-tresorerie', classeCadre: 'zone-tableau tresorerie-zone' });
     return [titreVue,
       feuille.element,
       vide];

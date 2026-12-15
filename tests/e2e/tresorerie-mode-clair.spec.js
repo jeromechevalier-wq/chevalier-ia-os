@@ -338,7 +338,7 @@ function casesDeLaFeuille(page) {
       const s = getComputedStyle(el);
       const fond = fondDe(el);
       const texte = rvba(s.color);
-      return { tag: el.tagName, ligne: el.closest('tr')?.dataset.etat ?? el.closest('tr')?.dataset.societe ?? el.closest('tr')?.dataset.repetition ?? 'titre', fond: fond.join(','), texte: texte.slice(0, 3).join(','), lumFond: lum(fond), lumTexte: lum(texte), trait: `${s.borderLeftWidth} ${s.borderLeftStyle} ${s.borderLeftColor}`, police: s.fontFamily, hauteur: Math.round(el.getBoundingClientRect().height) };
+      return { tag: el.tagName, ligne: el.closest('tr')?.dataset.etat ?? el.closest('tr')?.dataset.societe ?? el.closest('tr')?.dataset.repetition ?? 'titre', fond: fond.join(','), texte: texte.slice(0, 3).join(','), lumFond: lum(fond), lumTexte: lum(texte), trait: `${s.borderLeftWidth} ${s.borderLeftStyle} ${s.borderLeftColor}`, traitHaut: `${s.borderTopWidth} ${s.borderTopStyle} ${s.borderTopColor}`, traitBas: `${s.borderBottomWidth} ${s.borderBottomStyle} ${s.borderBottomColor}`, police: s.fontFamily, hauteur: Math.round(el.getBoundingClientRect().height) };
     });
   });
 }
@@ -415,14 +415,15 @@ async function montrerMois(page, mois) {
 const lireStyle = (page, sel, prop) => page.evaluate(([s, p]) => getComputedStyle(document.querySelector(s))[p], [sel, prop]);
 const couleurCalculee = (page, valeur) => page.evaluate((v) => { const d = document.createElement('div'); d.style.backgroundColor = v; document.body.append(d); const c = getComputedStyle(d).backgroundColor; d.remove(); return c; }, valeur);
 
-test('A.3 le quadrillage est gris fin (1 px, #c8c8c8) sur toutes les cases, en clair comme en sombre', async ({ page }) => {
+test('A.3 le quadrillage est gris fin (1 px, #c8c8c8) sur toutes les cases et tous les titres (traits haut, bas, gauche), en clair comme en sombre', async ({ page }) => {
   await ouvrir(page, 'sombre', { lignes: TOUS_LES_ETATS() });
   await montrerMois(page, '2026-12');
   for (const theme of ['sombre', 'clair']) {
     await changerTheme(page, theme);
-    await expect(page.locator('table.feuille-excel').first()).toHaveCSS('border-collapse', 'collapse');
-    const traits = new Set((await casesDeLaFeuille(page)).filter((x) => x.tag === 'TD').map((x) => x.trait));
-    expect([...traits], `quadrillage, thème ${theme}`).toEqual(['1px solid rgb(200, 200, 200)']);
+    const cases = await casesDeLaFeuille(page);
+    expect(cases.filter((x) => x.tag === 'TH').length, 'les titres sont lus').toBeGreaterThan(0);
+    const traits = new Set(cases.flatMap((x) => [x.trait, x.traitHaut, x.traitBas]));
+    expect([...traits], `quadrillage des titres et des cases, thème ${theme}`).toEqual(['1px solid rgb(200, 200, 200)']);
     await expect(page.locator('.feuille-excel-cadre').first()).toHaveCSS('border-top-color', 'rgb(200, 200, 200)');
   }
 });
@@ -481,27 +482,63 @@ test('A.5 les boutons-filtres, les bandeaux, les onglets, la bulle ⓘ et la lis
   }
   for (const cle of Object.keys(couleurs.clair)) expect(couleurs.clair[cle], `${cle} change avec le thème`).not.toBe(couleurs.sombre[cle]);
 });
-test('A.6 l\'impression est inchangée : thème clair imposé, A4 paysage, la feuille blanche est imprimée', async ({ page }) => {
+test('A.6 l\'impression est inchangée : thème clair imposé, A4 paysage, la feuille blanche et son bandeau sont imprimés, les outils cachés', async ({ page }) => {
   await ouvrir(page, 'sombre', { lignes: TOUS_LES_ETATS() });
-  await page.locator('button[data-mois="2026-12"]').click();
-  await page.evaluate(() => {
-    window.__impression = null;
-    window.print = () => {
-      const td = document.querySelector('table.feuille-excel tr[data-etat="a_payer"] td');
-      window.__impression = { theme: document.documentElement.dataset.theme, classe: document.body.classList.contains('impression-tresorerie'), page: [...document.querySelectorAll('style')].some((s) => /size:\s*A4\s+landscape/i.test(s.textContent)), fond: getComputedStyle(td).backgroundColor, texte: getComputedStyle(td).color };
+  await montrerMois(page, '2026-12');
+  const titreEcran = await lireStyle(page, 'table.feuille-excel thead th', 'backgroundColor');
+  await page.evaluate(() => { window.__imprime = false; window.print = () => { window.__imprime = true; }; });
+  await page.locator('[data-role="imprimer"]').click();
+  await expect.poll(() => page.evaluate(() => window.__imprime)).toBe(true);
+  // Pendant l'impression (le script a posé la classe, le thème clair et la règle de page), on lit la page comme l'imprimante la voit.
+  await page.emulateMedia({ media: 'print' });
+  const imp = await page.evaluate(() => {
+    const td = document.querySelector('table.feuille-excel tr[data-etat="a_payer"] td');
+    const th = document.querySelector('table.feuille-excel thead th');
+    return {
+      theme: document.documentElement.dataset.theme, classe: document.body.classList.contains('impression-tresorerie'),
+      page: [...document.querySelectorAll('style')].some((st) => /size:\s*A4\s+landscape/i.test(st.textContent)),
+      fond: getComputedStyle(td).backgroundColor, texte: getComputedStyle(td).color, couleurExacte: getComputedStyle(th).printColorAdjust,
+      filtres: getComputedStyle(document.querySelector('[data-role="filtres"]')).display, onglets: getComputedStyle(document.querySelector('[data-role="onglets"]')).display,
+      titre: getComputedStyle(document.querySelector('[data-role="titre-impression"]')).display,
     };
   });
-  await page.locator('[data-role="imprimer"]').click();
-  await expect.poll(() => page.evaluate(() => window.__impression)).not.toBeNull();
-  const imp = await page.evaluate(() => window.__impression);
-  expect(imp).toEqual({ theme: 'clair', classe: true, page: true, fond: 'rgb(255, 255, 255)', texte: 'rgb(27, 27, 27)' });
+  expect(imp).toEqual({ theme: 'clair', classe: true, page: true, fond: 'rgb(255, 255, 255)', texte: 'rgb(27, 27, 27)', couleurExacte: 'exact', filtres: 'none', onglets: 'none', titre: 'block' });
+  expect(await lireStyle(page, 'table.feuille-excel thead th', 'backgroundColor'), 'le bandeau des titres imprimé est celui de l\'écran').toBe(titreEcran);
+  await page.emulateMedia({ media: 'screen' });
   await page.evaluate(() => window.dispatchEvent(new Event('afterprint')));
   await expect(page.locator('html')).toHaveAttribute('data-theme', 'sombre');
 });
 
+test('A.8 une ligne survolée garde la bulle ⓘ dans la fenêtre, juste sous le ⓘ (voile de survol, jamais un filtre)', async ({ page }) => {
+  await ouvrir(page, 'sombre', { lignes: TOUS_LES_ETATS() });
+  await montrerMois(page, '2026-12');
+  const ligneH = ligneDe(page, 'Société H');
+  await ligneH.locator('[data-role="date"]').hover();
+  expect(await ligneH.locator('td').first().evaluate((td) => getComputedStyle(td).filter), 'pas de filtre au survol').toBe('none');
+  expect(await ligneH.locator('td').first().evaluate((td) => getComputedStyle(td).boxShadow), 'le voile de survol est posé').not.toBe('none');
+  const cible = ligneH.locator('[data-role="echeance"]');
+  const info = cible.locator('.bouton-info').first();
+  await info.click();
+  const bulle = cible.locator('[data-role="bulle-info"]').first();
+  await expect(bulle).toBeVisible();
+  const [bi, bb, vue] = await Promise.all([info.boundingBox(), bulle.boundingBox(), page.evaluate(() => ({ l: window.innerWidth, h: window.innerHeight }))]);
+  expect(bb.x, 'dans la fenêtre (gauche)').toBeGreaterThanOrEqual(0);
+  expect(bb.y, 'dans la fenêtre (haut)').toBeGreaterThanOrEqual(0);
+  expect(bb.x + bb.width, 'dans la fenêtre (droite)').toBeLessThanOrEqual(vue.l);
+  expect(bb.y + bb.height, 'dans la fenêtre (bas)').toBeLessThanOrEqual(vue.h);
+  expect(bb.y, 'juste sous le ⓘ').toBeGreaterThanOrEqual(bi.y + bi.height - 2);
+  expect(bb.y, 'juste sous le ⓘ').toBeLessThanOrEqual(bi.y + bi.height + 24);
+  await capturerFeuille(page, 'A8-survol-bulle-sombre');
+});
+
+/** Les couleurs calculées de tout ce qui est posé DANS les cases (liens, mots, étiquettes, ⓘ, boutons), sauf les bulles ⓘ et la liste « PAR » (elles suivent le thème). */
+const elementsDesCases = (page) => page.evaluate(() => [...document.querySelectorAll('table.feuille-excel *')]
+  .filter((el) => !el.closest('.bulle-info, [data-role="fenetre-moyen"], colgroup') && !el.matches('th, td, tr, thead, tbody'))
+  .map((el) => { const s = getComputedStyle(el); return { el: `${el.tagName}.${typeof el.className === 'string' ? el.className : ''}`, couleur: s.color, fond: s.backgroundColor, bord: `${s.borderTopColor} ${s.borderLeftColor}` }; }));
+
 test('A.7 en thème clair, la feuille est identique à celle du thème sombre (fonds, texte, traits, police)', async ({ page }) => {
   const releves = {};
-  const relever = async () => (await casesDeLaFeuille(page)).map(({ tag, ligne, fond, texte, trait, police }) => ({ tag, ligne, fond, texte, trait, police }));
+  const relever = async () => [...(await casesDeLaFeuille(page)).map(({ tag, ligne, fond, texte, trait, police }) => ({ tag, ligne, fond, texte, trait, police })), ...(await elementsDesCases(page))];
   await ouvrir(page, 'sombre', { lignes: TOUS_LES_ETATS(), societes: SOCIETES_A, fournisseursLibres: [], repetitions: REPETITIONS_A });
   for (const theme of ['sombre', 'clair']) {
     await changerTheme(page, theme);
