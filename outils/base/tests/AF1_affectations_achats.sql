@@ -149,8 +149,14 @@ begin
     perform pg_temp.garder('S', public.creer_chantier('Chantier S ' || e, null, 'Client', 'Adresse', 1000, 'suspendu', null, null, current_setting('app.utilisateur')));
   end loop;
 end $$;
-select pg_temp.hors(format('update public.chantiers set archive = true where id in (select id from p100 where nom like %L)', '%/R'));
+-- Le chantier R de CHAQUE espace est archivé, espace par espace : comme sur Cloud SQL, le compte d'administration n'est pas superutilisateur et la sécurité par
+-- ligne de chantiers ne lui montre que l'espace en cours (un seul « update » pour les deux espaces n'archivait que le dernier espace : AF1.10 échouait en --comme-cloudsql).
 select pg_temp.devant('espace-a', 'alice@exemple.test');
+select pg_temp.hors(format('update public.chantiers set archive = true where id in (select id from p100 where nom = %L)', 'espace-a/R'));
+select pg_temp.devant('espace-b', 'bob@exemple.test');
+select pg_temp.hors(format('update public.chantiers set archive = true where id in (select id from p100 where nom = %L)', 'espace-b/R'));
+select pg_temp.devant('espace-a', 'alice@exemple.test');
+do $$ begin perform pg_temp.egal((select archive from public.chantiers where id = pg_temp.id('R')), true, 'préparation : le chantier R de l''espace A est archivé'); end $$;
 
 -- La facture F : 6 lignes, deux bons. L1 10 sacs 100 € ; L2 3 sacs 100 € ; L3 1 sac 50 € ; L4 sans quantité 30 € ; L5 sans montant ; L6 vide (« - »). BL-1 = L1-L2, BL-2 = L3-L4.
 do $$
