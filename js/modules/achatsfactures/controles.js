@@ -639,7 +639,7 @@ function controleIbanSansMarque(f, memeFournisseur, { ibansReconnus = [] }) {
   if (!siren && !ue) return { ...base, etat: 'indisponible', phrase: PHRASE_SIRET_NON_LU };
   // Reconnu par une personne pour CE fournisseur (le plus récent si plusieurs) : un vert, jamais un avertissement, jamais un blocage.
   const reconnu = (Array.isArray(ibansReconnus) ? ibansReconnus : []).filter((r) => r && normaliserIban(r.iban) === iban)
-    .sort((a, b) => String(b.reconnu_le ?? '').localeCompare(String(a.reconnu_le ?? '')))[0] ?? null;
+    .sort((a, b) => (Date.parse(b.reconnu_le) || 0) - (Date.parse(a.reconnu_le) || 0))[0] ?? null; // plus récent d'abord (texte ou objet Date)
   const vertReconnu = () => ({ ...base, etat: 'ok', phrase: phraseIbanReconnu(reconnu.reconnu_le), reconnuLe: reconnu.reconnu_le ?? null, reconnuPar: reconnu.reconnu_par ?? null, parOu: reconnu.par_ou ?? null, reconnaissanceId: reconnu.id ?? null });
   if (memeFournisseur === null) return reconnu ? vertReconnu() : { ...base, etat: 'indisponible', phrase: PHRASE_PRECEDENTES_ILLISIBLES };
   // Seules les factures ACCEPTÉES comptent (une facture refusée ou à valider n'apprend rien ; une facture acceptée puis archivée compte encore, l'archivage est un simple rangement) ;
@@ -666,7 +666,9 @@ function controleIbanSansMarque(f, memeFournisseur, { ibansReconnus = [] }) {
       .sort((p, q) => q.n - p.n || q.d.localeCompare(p.d))[0];
     // Nombre de factures acceptées avec un IBAN : documents distincts, hors avoir, SANS le critère « test » (non calculable à l'écran : le même nombre des deux côtés).
     const sansTest = (i) => distinctes(memeFournisseur.filter((a) => a.id !== f.id && a.statut === 'acceptee' && !estAvoirDocIban(a) && normaliserIban(a.iban_normalise) === i && (!ue || a.tva_ue === undefined || a.tva_ue === ue)).map((a) => ({ a })));
-    return { reconnaissable: true, ibanHabituelMasque: masquerIban(habituel?.i), ibanFactureMasque: masquerIban(iban), nbFacturesMemeIban: sansTest(iban), nbFacturesIbanHabituel: habituel ? sansTest(habituel.i) : 0 };
+    // Le geste n'est jamais ouvert sur une facture refusée, de test ou un avoir (la base le refuserait : facture_refusee, facture_de_test, facture_avoir).
+    const geste = f.statut !== 'refusee' && f.test !== true && !estAvoirDocIban(f);
+    return { reconnaissable: geste, ibanHabituelMasque: masquerIban(habituel?.i), ibanFactureMasque: masquerIban(iban), nbFacturesMemeIban: sansTest(iban), nbFacturesIbanHabituel: habituel ? sansTest(habituel.i) : 0 };
   };
   if (nombre === 1) {
     const autreConnu = [...new Set(utiles.map((x) => x.iban))].some((i) => i !== iban && distinctes(utiles.filter((x) => x.iban === i)) >= IBAN_CONNU_A_PARTIR_DE);

@@ -282,4 +282,3 @@ export const lireIbansReconnusEspace = (c) => lireLignesReconnues(c, null);
 
 /** Les factures d'origine, lues dans la liste déjà chargée (aucune lecture de plus) : Map(identifiant → { statut, test }). */
 export const originesDeLaListe = (toutes) => new Map((toutes ?? []).map((f) => [f.id, { statut: f.statut, test: f.test === true }]));
-

@@ -431,7 +431,7 @@ const DEFINITIONS = Object.freeze({
     fonction: 'reconnaitre_iban', personne: true, ecranSeulement: true, messageEcran: MESSAGE_IBAN_PAR_ECRAN, pasInstalle: MESSAGE_IBANS_RECONNUS_PAS_INSTALLES,
     cles: Object.freeze({ facture_id: 'uuid' }), preparer: preparerReconnaissance,
     rend: Object.freeze({ iban_reconnu_id: ['id', 'uuid'], deja_reconnu: ['deja_reconnu', 'booleen'] }),
-    args: (d, prepare) => ({ p_facture_id: d.facture_id, ...prepare }),
+    args: (d, { retirer, ...prepare }) => ({ p_facture_id: d.facture_id, ...prepare }), // `retirer` (I1 de la PR 1143) : joué avant, par la boucle de la transaction
   }),
   retirer_iban_reconnu: Object.freeze({
     fonction: 'retirer_iban_reconnu', personne: true, ecranSeulement: true, messageEcran: MESSAGE_IBAN_PAR_ECRAN, pasInstalle: MESSAGE_IBANS_RECONNUS_PAS_INSTALLES,
@@ -1005,6 +1005,12 @@ export function creerServiceAchatsBase({ lireConfiguration, ouvrirConnexion, est
         if (def.preparer) {
           if (!cat.fonctions.has(def.fonction)) throw new ErreurPorte(404, 'fonction_inconnue', 'Fonction inconnue.');
           prepare = await def.preparer(lecteurPreparation(cx, cat), d);
+        }
+        // I1 (PR 1143) : une reconnaissance abandonnée (facture d'origine refusée, de test ou introuvable) est retirée avant de reconnaître de nouveau, dans la MÊME transaction (même personne).
+        for (const idRetire of prepare?.retirer ?? []) {
+          if (!cat.fonctions.has('retirer_iban_reconnu')) throw new ErreurPorte(404, 'fonction_inconnue', 'Fonction inconnue.');
+          const rr = sqlRpc('retirer_iban_reconnu', { p_id: idRetire, ...parQui }, cat);
+          await cx.interroger(rr.sql, rr.valeurs);
         }
         const r = sqlRpc(def.fonction, { ...def.args(d, prepare), ...parQui }, cat);
         const res = await cx.interroger(r.sql, r.valeurs);

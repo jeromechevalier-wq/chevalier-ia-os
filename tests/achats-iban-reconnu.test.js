@@ -18,7 +18,8 @@ import { SQL_CATALOGUE_RELATIONS, SQL_CATALOGUE_FONCTIONS } from '../functions/s
 import {
   creerServiceAchatsBase, ACTIONS_ACHATSBASE, ACTIONS_ACHATSBASE_A_BLANC, ACTIONS_ACHATSBASE_REFUSEES_A_BLANC, MESSAGES_IBAN_RECONNU, MESSAGE_IBAN_PAR_ECRAN, MESSAGE_IBANS_RECONNUS_PAS_INSTALLES,
 } from '../functions/src/base/achats-base.js';
-import { lireIbansReconnus, preparerReconnaissance, RefusPreparation, sirenDeTvaFrancaise } from '../functions/src/base/ibans-reconnus.js';
+import { lireIbansReconnus, preparerReconnaissance, RefusPreparation } from '../functions/src/base/ibans-reconnus.js';
+import { lireIbansReconnusDuFournisseur, lireIbansReconnusEspace, originesDeLaListe } from '../js/modules/achatsfactures/donnees.js';
 import { OUTILS_ACHATS } from '../functions/src/mcp/outils/achats.js';
 
 const lire = (chemin) => readFileSync(new URL(`../${chemin}`, import.meta.url), 'utf8');
@@ -164,6 +165,9 @@ describe('A22.6 `reconnaissable` : vrai seulement aux deux états orange « diff
     ['≥ 2 acceptées (vert)', facture(), [acc({ iban_normalise: IBAN }), acc({ id: 'a2', iban_normalise: IBAN, numero_normalise: 'A2' })], false],
     ['déjà reconnu (vert)', facture(), [acc()], false, [reconnu()]],
     ['différent (orange)', facture(), [acc()], true],
+    ['différent mais facture REFUSÉE : jamais de geste (I2)', facture({ statut: 'refusee' }), [acc()], false],
+    ['différent mais facture de TEST : jamais de geste (I2)', facture({ test: true }), [acc()], false],
+    ['différent mais AVOIR : jamais de geste (I2)', facture({ type_document: 'avoir' }), [acc()], false],
     ['vu 1 fois + un autre IBAN connu (orange)', facture(), [...deuxConnues(), acc({ id: 'a3', iban_normalise: IBAN, numero_normalise: 'A3' })], true],
   ];
   for (const [nom, f, voisines, attendu, reconnus = []] of ETATS) {
@@ -226,6 +230,10 @@ describe('A22.9 facture refusée ou de test : exclue', () => {
     assert.deepEqual(reconnusValables(lignes, origines).map((l) => l.id), ['r1', 'r5']);
     assert.deepEqual(reconnusValables(lignes, null), []);
     assert.deepEqual(reconnusValables(null, origines), []);
+  });
+  test('A22.9 une facture refusée, de test ou un avoir n’ouvre jamais le geste (reconnaissable faux) alors que la même facture à valider l’ouvre', () => {
+    assert.equal(avec(facture(), [acc()], []).reconnaissable, true);
+    for (const o of [{ statut: 'refusee' }, { test: true }, { type_document: 'avoir' }]) assert.equal(avec(facture(o), [acc()], []).reconnaissable, false, JSON.stringify(o));
   });
   test('A22.9 le serveur applique la même règle (lireIbansReconnus) et la facture refusée n’ouvre jamais le geste (la base refuse facture_refusee, traduit)', async () => {
     assert.equal(MESSAGES_IBAN_RECONNU.facture_refusee[0], 409);
@@ -311,17 +319,18 @@ const COLS = {
   factures: ['id', 'iban_normalise', 'fournisseur_siren', 'extraction', 'statut'],
   v_factures_corrections_etat: ['facture_id', 'siren_saisi_a_la_main', 'fournisseur_siren_affiche', 'fournisseur_siret_affiche'],
   v_factures_test: ['facture_id'],
+  v_ibans_reconnus: ['id', 'fournisseur_siren', 'fournisseur_tva_ue', 'iban_normalise', 'facture_id', 'cree_le', 'cree_par', 'par_ou'],
 };
 const rel = (cols) => Object.entries(cols).flatMap(([relation, l]) => l.map((colonne) => ({ relation, colonne, type: colonne === 'id' || colonne.endsWith('_id') ? 'uuid' : 'text' })));
-const FONC = (installe) => [
+const FONC = (installe, sansRetrait = false) => [
   ...(installe ? [
     { nom: 'reconnaitre_iban', ensemble: false, composite: false, vide: false, noms: ['p_facture_id', 'p_fournisseur_siren', 'p_fournisseur_tva_ue', 'p_qui', 'p_qui_id'], modes: [], types: ['uuid', 'text', 'text', 'text', 'uuid'] },
-    { nom: 'retirer_iban_reconnu', ensemble: false, composite: false, vide: false, noms: ['p_id', 'p_qui', 'p_qui_id'], modes: [], types: ['uuid', 'text', 'uuid'] },
+    ...(sansRetrait ? [] : [{ nom: 'retirer_iban_reconnu', ensemble: false, composite: false, vide: false, noms: ['p_id', 'p_qui', 'p_qui_id'], modes: [], types: ['uuid', 'text', 'uuid'] }]),
   ] : []),
   { nom: 'demander_ticket_n8n', ensemble: false, composite: false, vide: false, noms: ['p_usage'], modes: [], types: ['text'] },
 ];
 /** Faux pg : `ligne` = la facture lue, `etat` = sa ligne de v_factures_corrections_etat, `refus` = un code P0001 levé par la fonction. */
-function base({ ligne = null, etat = null, installe = true, refus = null, relations = COLS } = {}) {
+function base({ ligne = null, etat = null, installe = true, refus = null, relations = COLS, reconnus = [], origine = null, testIds = [], sansRetrait = false } = {}) {
   const journal = [];
   const ouvertures = { n: 0 };
   const ouvrir = async () => {
@@ -330,8 +339,11 @@ function base({ ligne = null, etat = null, installe = true, refus = null, relati
       async interroger(sql, valeurs) {
         journal.push({ sql, valeurs });
         if (sql === SQL_CATALOGUE_RELATIONS) return { rows: rel(relations) };
-        if (sql === SQL_CATALOGUE_FONCTIONS) return { rows: FONC(installe) };
+        if (sql === SQL_CATALOGUE_FONCTIONS) return { rows: FONC(installe, sansRetrait) };
         if (/^(begin|commit|rollback|set local role)/.test(sql) || sql.startsWith("select set_config('app.espace_id'")) return { rows: [] };
+        if (sql.includes('from public."v_factures_test"')) return { rows: testIds.map((x) => ({ facture_id: x })) };
+        if (sql.includes('from public."v_ibans_reconnus"')) return { rows: reconnus };
+        if (sql.includes('from public."factures"') && !sql.includes('iban_normalise')) return { rows: origine ? [origine] : [] };
         if (sql.includes('from public."factures"')) return { rows: ligne ? [ligne] : [] };
         if (sql.includes('from public."v_factures_corrections_etat"')) return { rows: etat ? [etat] : [] };
         if (sql.includes('"reconnaitre_iban"')) { if (refus) throw Object.assign(new Error('texte interne de pg : IBAN FR76 secret'), { code: 'P0001', detail: refus }); return { rows: [{ valeur: { id: R1, deja_reconnu: false } }] }; }
@@ -414,19 +426,16 @@ describe('A22.13 l’étape `preparer`', () => {
     await service(b).executer(ECRAN, { action: 'reconnaitre_iban', facture_id: F });
     assert.deepEqual(b.appels()[0].valeurs.slice(1, 3), [null, 'BE0123456789']);
   });
-  test('A22.13 une TVA FRANÇAISE devient un SIREN (jamais une clé « TVA » pour un fournisseur français : M3) ; une TVA française à clé de Luhn fausse n’en donne pas', async () => {
-    assert.equal(sirenDeTvaFrancaise({ fournisseur: { tva_ue: 'FR07830825741' } }), S);
-    assert.equal(sirenDeTvaFrancaise({ fournisseur: { tva_ue: 'FR07830825742' } }), null);
-    assert.equal(sirenDeTvaFrancaise({ fournisseur: { tva_ue: 'BE0123456789' } }), null);
-    const b = base({ ligne: { ...LIGNE_OK, fournisseur_siren: null, extraction: { fournisseur: { tva_ue: 'FR07830825741' } } } });
-    await service(b).executer(ECRAN, { action: 'reconnaitre_iban', facture_id: F });
-    assert.deepEqual(b.appels()[0].valeurs.slice(1, 3), [S, null]);
+  test('A22.13 une TVA FRANÇAISE ne donne PAS de SIREN (la base le refuserait : M1 de la relecture de la PR 1143) : fournisseur_non_identifie, rien d’appelé', async () => {
+    const { e, b } = await lancer({ ...LIGNE_OK, fournisseur_siren: null, extraction: { fournisseur: { tva_ue: 'FR07830825741' } } });
+    assert.deepEqual([e.statut, e.code], [409, 'fournisseur_non_identifie']);
+    assert.equal(b.appels().length, 0);
   });
-  test('A22.13 le lecteur de `preparer` ne lit que trois relations, en lecture seule ; l’IBAN et le SIREN ne viennent jamais de la demande', async () => {
+  test('A22.13 le lecteur de `preparer` ne lit que relations permises, en lecture seule ; l’IBAN et le SIREN ne viennent jamais de la demande', async () => {
     const b = base({ ligne: LIGNE_OK });
     await service(b).executer(ECRAN, { action: 'reconnaitre_iban', facture_id: F });
     const tables = b.lectures().map((j) => /from public\."(\w+)"/.exec(j.sql)[1]);
-    assert.ok(tables.every((t) => ['factures', 'v_factures_corrections_etat', 'v_factures_test'].includes(t)), tables.join());
+    assert.ok(tables.every((t) => ['factures', 'v_factures_corrections_etat', 'v_factures_test', 'v_ibans_reconnus'].includes(t)), tables.join());
     assert.ok(b.journal.every((j) => !/^(insert|update|delete)/i.test(j.sql)));
     await assert.rejects(preparerReconnaissance(async () => [], { facture_id: 'pas-un-uuid' }), RefusPreparation);
   });
@@ -478,7 +487,7 @@ describe('A22.14 les droits, couche par couche', () => {
       return res;
     };
     const bot = await appeler('/action/reconnaitre_iban', { Authorization: 'Bearer bot', Origin: ORIGINE }, { facture_id: F });
-    assert.ok(bot.statut >= 400 && bot.statut < 500, `bot : ${bot.statut}`);
+    assert.equal(bot.statut, 403, `bot : ${bot.statut}`);
     assert.equal(b.appels().length, 0);
     const n8n = await appeler('/action/reconnaitre_iban', { 'X-Porte-Cle': CLE_N8N }, { facture_id: F });
     assert.equal(n8n.statut, 403);
@@ -521,5 +530,109 @@ describe('A22.16 aucun outil MCP en V1', () => {
     const assistant = lire('functions/src/base/assistant-achats.js');
     assert.equal(/reconnaitre_iban|retirer_iban_reconnu/.test(assistant), false, 'le service de l’assistant n’a aucune écriture de ce genre');
     assert.equal(/ecranSeulement: true/.test(lire('functions/src/base/achats-base.js')), true);
+  });
+});
+
+describe('A22.17 reconnaissance abandonnée (I1 de la relecture de la PR 1143) : retirée puis refaite dans la même transaction', () => {
+  const ANCIENNE = '00000000-0000-4000-8000-0000000000b1';
+  const AUTRE = '00000000-0000-4000-8000-0000000000c1';
+  const ligneVue = { id: ANCIENNE, fournisseur_siren: S, fournisseur_tva_ue: null, iban_normalise: IBAN, facture_id: AUTRE, cree_le: '2026-12-10T10:00:00Z', cree_par: 'lea@exemple.fr', par_ou: 'ecran' };
+  const nomsAppels = (b) => b.appels().map((a) => (/"(\w+)"\(/.exec(a.sql) ?? [])[1]);
+  test('A22.17 origine REFUSÉE : retirer_iban_reconnu (ancien identifiant) puis reconnaitre_iban, dans UNE transaction, même personne', async () => {
+    const b = base({ ligne: LIGNE_OK, reconnus: [ligneVue], origine: { id: AUTRE, statut: 'refusee' } });
+    const r = await service(b).executer(ECRAN, { action: 'reconnaitre_iban', facture_id: F });
+    assert.equal(r.ok, true);
+    assert.deepEqual(nomsAppels(b), ['retirer_iban_reconnu', 'reconnaitre_iban']);
+    assert.deepEqual(b.appels()[0].valeurs, [ANCIENNE, 'lea@exemple.fr']);
+    assert.equal(b.journal.filter((j) => j.sql === 'begin').length, 1);
+    assert.equal(b.journal.filter((j) => j.sql === 'commit').length, 1);
+  });
+  test('A22.17 origine de TEST ou introuvable : même chose ; origine valable (acceptée), ou la même facture : rien n’est retiré', async () => {
+    const bTest = base({ ligne: LIGNE_OK, reconnus: [ligneVue], origine: { id: AUTRE, statut: 'acceptee' } });
+    const b2 = base({ ligne: LIGNE_OK, reconnus: [ligneVue], origine: null });
+    await service(b2).executer(ECRAN, { action: 'reconnaitre_iban', facture_id: F });
+    assert.deepEqual(nomsAppels(b2), ['retirer_iban_reconnu', 'reconnaitre_iban'], 'origine introuvable');
+    await service(bTest).executer(ECRAN, { action: 'reconnaitre_iban', facture_id: F });
+    assert.deepEqual(nomsAppels(bTest), ['reconnaitre_iban'], 'origine acceptée : rien à retirer');
+    const bMeme = base({ ligne: LIGNE_OK, reconnus: [{ ...ligneVue, facture_id: F }], origine: { id: F, statut: 'refusee' } });
+    await service(bMeme).executer(ECRAN, { action: 'reconnaitre_iban', facture_id: F });
+    assert.deepEqual(nomsAppels(bMeme), ['reconnaitre_iban'], 'la facture demandée elle-même : jamais retirée');
+  });
+  test('A22.17 aucune reconnaissance, ou vue absente : un seul appel, comme avant', async () => {
+    const b = base({ ligne: LIGNE_OK });
+    await service(b).executer(ECRAN, { action: 'reconnaitre_iban', facture_id: F });
+    assert.deepEqual(nomsAppels(b), ['reconnaitre_iban']);
+    const { v_ibans_reconnus, ...sansVue } = COLS;
+    const b2 = base({ ligne: LIGNE_OK, relations: sansVue, reconnus: [ligneVue] });
+    await service(b2).executer(ECRAN, { action: 'reconnaitre_iban', facture_id: F });
+    assert.deepEqual(nomsAppels(b2), ['reconnaitre_iban']);
+  });
+  test('A22.17 origine de TEST (vue v_factures_test) : retirée puis refaite', async () => {
+    const b = base({ ligne: LIGNE_OK, reconnus: [ligneVue], origine: { id: AUTRE, statut: 'acceptee' }, testIds: [AUTRE] });
+    await service(b).executer(ECRAN, { action: 'reconnaitre_iban', facture_id: F });
+    assert.deepEqual(nomsAppels(b), ['retirer_iban_reconnu', 'reconnaitre_iban']);
+  });
+  test('A22.17 la fonction de retrait absente alors qu’un retrait est nécessaire : 404 fonction_inconnue, rien d’écrit, transaction annulée', async () => {
+    const b = base({ ligne: LIGNE_OK, reconnus: [ligneVue], origine: { id: AUTRE, statut: 'refusee' }, sansRetrait: true });
+    const e = await refus(service(b).executer(ECRAN, { action: 'reconnaitre_iban', facture_id: F }));
+    assert.ok(e && e.statut >= 400);
+    assert.equal(b.appels().length, 0);
+    assert.ok(b.journal.some((j) => j.sql === 'rollback'));
+  });
+});
+
+describe('A22.18 les lecteurs de l’ÉCRAN (donnees.js) : mêmes règles que le serveur (I3 de la relecture de la PR 1143)', () => {
+  const ligne = (o = {}) => ({ id: R1, fournisseur_siren: S, fournisseur_tva_ue: null, iban_normalise: IBAN, facture_id: F_REC, cree_le: '2026-12-15T10:30:00Z', cree_par: 'lea@exemple.fr', par_ou: 'ecran', ...o });
+  /** Faux client : `v_ibans_reconnus`, `factures` (statuts) et `v_factures_test` répondent ce qu'on leur donne. */
+  function client({ lignes = [ligne()], statut = 'acceptee', tests = [], tronque = false, panne = false, supabase = false } = {}) {
+    const appels = [];
+    return {
+      appels,
+      estSupabase: () => supabase,
+      async lire(table, opts) {
+        appels.push({ table, ...opts });
+        if (panne) throw new Error('lecture');
+        if (table === 'v_ibans_reconnus') return { lignes, tronque, message: '' };
+        if (table === 'factures') return { lignes: lignes.map((l) => ({ id: l.facture_id, statut })), tronque: false, message: '' };
+        if (table === 'v_factures_test') return { lignes: tests.map((t) => ({ facture_id: t })), tronque: false, message: '' };
+        return { lignes: [], tronque: false, message: '' };
+      },
+    };
+  }
+  test('A22.18 base Supabase : liste vide, AUCUNE lecture', async () => {
+    const c = client({ supabase: true });
+    assert.deepEqual(await lireIbansReconnusDuFournisseur(c, { siren: S }), []);
+    assert.deepEqual(await lireIbansReconnusEspace(c), []);
+    assert.deepEqual(c.appels, []);
+  });
+  test('A22.18 lecture qui échoue ou coupée (tronquée) : liste vide, jamais d’erreur levée', async () => {
+    assert.deepEqual(await lireIbansReconnusDuFournisseur(client({ panne: true }), { siren: S }), []);
+    assert.deepEqual(await lireIbansReconnusDuFournisseur(client({ tronque: true }), { siren: S }), []);
+  });
+  test('A22.18 origine acceptée : la reconnaissance est rendue dans la forme du contrôle ; origine REFUSÉE ou de TEST : ignorée', async () => {
+    const bonne = await lireIbansReconnusDuFournisseur(client(), { siren: S });
+    assert.equal(bonne.length, 1);
+    assert.deepEqual([bonne[0].id, bonne[0].iban], [R1, IBAN]);
+    assert.deepEqual(await lireIbansReconnusDuFournisseur(client({ statut: 'refusee' }), { siren: S }), []);
+    assert.deepEqual(await lireIbansReconnusDuFournisseur(client({ tests: [F_REC] }), { siren: S }), []);
+  });
+  test('A22.18 clé : le SIREN filtre fournisseur_siren, la TVA de l’UE filtre fournisseur_tva_ue ; sans clé : aucune lecture', async () => {
+    const c1 = client();
+    await lireIbansReconnusDuFournisseur(c1, { siren: S });
+    assert.deepEqual(c1.appels[0].filtres, [['fournisseur_siren', 'eq', S]]);
+    const c2 = client({ lignes: [ligne({ fournisseur_siren: null, fournisseur_tva_ue: 'BE0123456789' })] });
+    assert.equal((await lireIbansReconnusDuFournisseur(c2, { tvaUe: 'BE0123456789' })).length, 1);
+    assert.deepEqual(c2.appels[0].filtres, [['fournisseur_tva_ue', 'eq', 'BE0123456789']]);
+    const c3 = client();
+    assert.deepEqual(await lireIbansReconnusDuFournisseur(c3, null), []);
+    assert.deepEqual(c3.appels, []);
+  });
+  test('A22.18 toute l’espace : lignes brutes sans filtre ; les statuts viennent de la liste déjà chargée (aucune lecture de plus)', async () => {
+    const c = client();
+    assert.equal((await lireIbansReconnusEspace(c)).length, 1);
+    assert.deepEqual(c.appels[0].filtres, []);
+    const o = originesDeLaListe([{ id: 'a', statut: 'acceptee' }, { id: 'b', statut: 'refusee', test: true }]);
+    assert.deepEqual([o.get('a'), o.get('b')], [{ statut: 'acceptee', test: false }, { statut: 'refusee', test: true }]);
+    assert.equal(c.appels.length, 1);
   });
 });

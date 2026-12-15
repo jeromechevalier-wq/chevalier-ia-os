@@ -10,7 +10,7 @@
 // de la porte (porte-base.js) : seule la vue v_ibans_reconnus est lue.
 import { analyserRequete, sqlLecture } from './porte-requetes.js';
 import {
-  avecSirenAffiche, sirenDe, tvaUeDe, luhnValide, ibanValide, cleReconnaissance, reconnusValables, ibanReconnuDeLigne,
+  avecSirenAffiche, sirenDe, tvaUeDe, ibanValide, cleReconnaissance, reconnusValables, ibanReconnuDeLigne,
 } from '../../partage/achats-controles.js';
 
 export const VUE_IBANS_RECONNUS = 'v_ibans_reconnus';
@@ -27,9 +27,9 @@ export class RefusPreparation extends Error {
 
 const aVue = (catalogue, vue, colonne) => catalogue?.relations?.get(vue)?.has(colonne) === true;
 
-/** Lecteur à usage unique de l'étape `preparer` : TROIS relations seulement (la facture, son état de correction, les factures de test), colonnes nommées, tri obligatoire, requêtes fabriquées par porte-requetes.js. */
+/** Lecteur à usage unique de l'étape `preparer` : QUATRE relations seulement (la facture, son état de correction, les factures de test, la vue des IBAN reconnus), colonnes nommées, tri obligatoire, requêtes fabriquées par porte-requetes.js. */
 export function lecteurPreparation(cx, catalogue) {
-  const permises = new Set(['factures', VUE_ETAT, VUE_TEST]);
+  const permises = new Set(['factures', VUE_ETAT, VUE_TEST, VUE_IBANS_RECONNUS]);
   const lire = async (table, { colonnes, filtres = [], tri, limite = 1 }) => {
     if (!permises.has(table)) throw new Error('Lecture refusée pour cette table.');
     const a = analyserRequete([['select', colonnes.join(',')], ['order', tri.join(',')], ['limit', String(limite)], ['offset', '0'], ...filtres], catalogue, table);
@@ -38,17 +38,6 @@ export function lecteurPreparation(cx, catalogue) {
   };
   lire.catalogue = catalogue;
   return lire;
-}
-
-/** TVA française (FR + 2 caractères de clé + SIREN de 9 chiffres) → son SIREN, si la clé de Luhn est bonne ; null sinon (M3 de la relecture de la PR 1142 : un fournisseur français a UNE seule clé, son SIREN). */
-export function sirenDeTvaFrancaise(extraction) {
-  const f = extraction?.fournisseur;
-  for (const brut of [f?.tva_ue, f?.tva]) {
-    const v = String(brut ?? '').toUpperCase().replace(/[^0-9A-Z]/g, '');
-    const m = /^FR[0-9A-Z]{2}(\d{9})$/.exec(v);
-    if (m && luhnValide(m[1])) return m[1];
-  }
-  return null;
 }
 
 /**
@@ -67,11 +56,32 @@ export async function preparerReconnaissance(lire, d) {
     ? (await lire(VUE_ETAT, { colonnes: ['facture_id', 'siren_saisi_a_la_main', 'fournisseur_siren_affiche', 'fournisseur_siret_affiche'], filtres: [['facture_id', `eq.${id}`]], tri: ['facture_id'] }))[0]
     : null;
   const affichee = avecSirenAffiche(f, etat);
-  const siren = affichee.fournisseur_siren ?? sirenDe(affichee.extraction) ?? sirenDeTvaFrancaise(affichee.extraction);
-  if (siren) return { p_fournisseur_siren: siren, p_fournisseur_tva_ue: null };
-  const ue = tvaUeDe(affichee.extraction);
-  if (!ue || !/^[A-Z]{2}[A-Z0-9]{2,12}$/.test(ue)) throw new RefusPreparation('fournisseur_non_identifie');
-  return { p_fournisseur_siren: null, p_fournisseur_tva_ue: ue };
+  // M2 : le SIREN part tel que la base le compare (le SIREN affiché, lu sur le scan : 074) ; la TVA d'un fournisseur FRANÇAIS ne donne PAS de SIREN (la base le refuserait : M1 de la relecture).
+  const siren = affichee.fournisseur_siren ?? sirenDe(affichee.extraction);
+  const ue = siren ? null : tvaUeDe(affichee.extraction);
+  if (!siren && (!ue || !/^[A-Z]{2}[A-Z0-9]{2,12}$/.test(ue))) throw new RefusPreparation('fournisseur_non_identifie');
+  const arguments_ = siren ? { p_fournisseur_siren: siren, p_fournisseur_tva_ue: null } : { p_fournisseur_siren: null, p_fournisseur_tva_ue: ue };
+  // I1 de la relecture de la PR 1143 : une reconnaissance ACTIVE de ce fournisseur et de cet IBAN, dont la facture d'origine est refusée, de test ou introuvable, est ignorée par les
+  // contrôles mais la base répondrait « déjà reconnu » sans rien écrire. On la RETIRE d'abord (même transaction, par la même porte) : `retirer` rend les identifiants à retirer.
+  const retirer = await reconnaissancesAbandonnees(lire, id, f.iban_normalise, siren, ue);
+  return retirer.length ? { ...arguments_, retirer } : arguments_;
+}
+
+/** Les identifiants des reconnaissances actives (même clé, même IBAN) qui ne valent plus : facture d'origine refusée, de test ou introuvable, et autre que la facture demandée. */
+async function reconnaissancesAbandonnees(lire, idFacture, iban, siren, ue) {
+  if (!aVue(lire.catalogue, VUE_IBANS_RECONNUS, 'facture_id')) return [];
+  const filtre = siren ? ['fournisseur_siren', `eq.${siren}`] : ['fournisseur_tva_ue', `eq.${ue}`];
+  const lignes = (await lire(VUE_IBANS_RECONNUS, { colonnes: [...COLONNES_VUE_RECONNUS], filtres: [filtre, ['iban_normalise', `eq.${iban}`]], tri: ['id'], limite: 5 }))
+    .filter((l) => l.facture_id !== idFacture && UUID.test(String(l.id ?? '')));
+  if (!lignes.length) return [];
+  const ids = [...new Set(lignes.map((l) => l.facture_id).filter((x) => UUID.test(String(x ?? ''))))];
+  const origines = new Map();
+  if (ids.length) {
+    for (const o of await lire('factures', { colonnes: ['id', 'statut'], filtres: [['id', `in.(${ids.join(',')})`]], tri: ['id'], limite: 5 })) origines.set(o.id, { statut: o.statut, test: false });
+    if (aVue(lire.catalogue, VUE_TEST, 'facture_id')) for (const t of await lire(VUE_TEST, { colonnes: ['facture_id'], filtres: [['facture_id', `in.(${ids.join(',')})`]], tri: ['facture_id'], limite: 5 })) if (origines.has(t.facture_id)) origines.get(t.facture_id).test = true;
+  }
+  const valables = new Set(reconnusValables(lignes, origines).map((l) => l.id));
+  return lignes.filter((l) => !valables.has(l.id)).map((l) => l.id);
 }
 
 /**
