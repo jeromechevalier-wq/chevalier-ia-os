@@ -367,6 +367,16 @@ begin
   perform set_config('app.par_ou', v_par, false);
   perform set_config('app.utilisateur', v_qui, false);
 end $$;
+-- 093 : un IBAN reconnu, écrit PAR LA FONCTION (le cadenas refuse toute écriture directe : la ligne d'essai ne peut pas venir d'un insert), pour la facture acceptée de peupler (F-1) ; l'écran, une personne, données inventées.
+do $$
+declare v_par text := coalesce(current_setting('app.par_ou', true), ''); v_qui text := coalesce(current_setting('app.utilisateur', true), ''); v_f uuid := (select facture_id from ids_a);
+begin
+  perform set_config('app.par_ou', 'ecran', false);
+  perform set_config('app.utilisateur', 'alice@exemple.test', false);
+  perform public.reconnaitre_iban(v_f, (select f.fournisseur_siren from public.factures f where f.id = v_f), null, 'alice@exemple.test');
+  perform set_config('app.par_ou', v_par, false);
+  perform set_config('app.utilisateur', v_qui, false);
+end $$;
 -- 074 : l'essai réel est celui de l'ÉCRAN (le numéro d'une facture ne se corrige que par cette voie) ; la voie est remise à vide après le bloc.
 select set_config('app.par_ou', 'ecran', false);
 
