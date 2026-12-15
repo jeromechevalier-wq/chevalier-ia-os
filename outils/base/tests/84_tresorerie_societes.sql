@@ -360,13 +360,40 @@ begin
   for i in 1..array_length(ids, 1) loop insert into t84 values ('old_' || i, ids[i]); end loop;
 end $$;
 reset role;
--- le temps recule de 3 mois pour cette dépense (propriétaire de la base) : la routine doit recréer les lignes d'avant en copiant la DERNIÈRE par date (300), jamais l'une des deux autres
+-- le temps recule de 3 mois pour cette dépense (propriétaire de la base) : la routine doit recréer les lignes d'avant en copiant la DERNIÈRE par date (300), jamais l'une des deux autres.
+-- Comme sur Cloud SQL, le compte d'administration n'est pas superutilisateur : la sécurité par ligne FORCÉE des tables de trésorerie ne lui montre rien (seule la porte y entre),
+-- et ces « update » ne touchaient aucune ligne (T-PR5.22 échouait en --comme-cloudsql). Le propriétaire lève donc le forçage le temps de cette seule préparation, DANS UNE
+-- transaction qui le remet avant de rendre la main, et la préparation est vérifiée (lignes réellement reculées).
 select pg_temp.entrer('espace-a', 'migration');
+do $$ begin
+  perform pg_temp.egal((select bool_and(c.relforcerowsecurity) from pg_class c where c.oid in ('public.tresorerie_echeances'::regclass, 'public.tresorerie_repetitions'::regclass, 'public.tresorerie_lignes'::regclass)),
+    true, 'préparation T-PR5.22 : la sécurité par ligne de ces trois tables est forcée avant la préparation');
+end $$;
+begin;
+alter table public.tresorerie_echeances no force row level security;
+alter table public.tresorerie_repetitions no force row level security;
+alter table public.tresorerie_lignes no force row level security;
 select set_config('app.tresorerie_porte', '1', false);
-update public.tresorerie_echeances e set date_saisie = (e.date_saisie - interval '3 month')::date
- where e.ligne_id in (select x.id from public.tresorerie_lignes x where x.repetition_id = (select id from t84 where cle = 'rep_montant'));
-update public.tresorerie_repetitions set prochaine_le = (prochaine_le - interval '3 month')::date where id = (select id from t84 where cle = 'rep_montant');
+do $$
+declare n_e int; n_r int; rep uuid := (select id from t84 where cle = 'rep_montant');
+begin
+  update public.tresorerie_echeances e set date_saisie = (e.date_saisie - interval '3 month')::date
+   where e.ligne_id in (select x.id from public.tresorerie_lignes x where x.repetition_id = rep);
+  get diagnostics n_e = row_count;
+  update public.tresorerie_repetitions set prochaine_le = (prochaine_le - interval '3 month')::date where id = rep;
+  get diagnostics n_r = row_count;
+  perform pg_temp.egal(n_e >= 2, true, 'préparation T-PR5.22 : les échéances de la dépense ont reculé de 3 mois');
+  perform pg_temp.egal(n_r, 1, 'préparation T-PR5.22 : la dépense qui revient a reculé de 3 mois');
+end $$;
 select set_config('app.tresorerie_porte', '', false);
+alter table public.tresorerie_echeances force row level security;
+alter table public.tresorerie_repetitions force row level security;
+alter table public.tresorerie_lignes force row level security;
+commit;
+do $$ begin
+  perform pg_temp.egal((select bool_and(c.relforcerowsecurity) from pg_class c where c.oid in ('public.tresorerie_echeances'::regclass, 'public.tresorerie_repetitions'::regclass, 'public.tresorerie_lignes'::regclass)),
+    true, 'préparation T-PR5.22 : la sécurité par ligne forcée est remise');
+end $$;
 set role porte;
 select pg_temp.devant('espace-a', 'alice@exemple.test');
 do $$
@@ -401,8 +428,11 @@ begin
   perform pg_temp.egal((select repetition_id from public.tresorerie_lignes where id = l), null, 'T-PR5.24 : (avant) la ligne n''est pas rattachée');
 end $$;
 reset role;
+-- La migration est jouée par le compte d'administration (comme à l'installation) ; ses effets se LISENT par la porte (voie écran) : sur Cloud SQL, le compte d'administration
+-- n'est pas superutilisateur et la sécurité par ligne forcée de la trésorerie ne lui montre aucune ligne (une lecture par lui trouverait NULL même si la reprise avait marché).
 \ir ../migrations/084_tresorerie_societes_repetitions.sql
-select pg_temp.entrer('espace-a', 'migration');
+set role porte;
+select pg_temp.devant('espace-a', 'alice@exemple.test');
 do $$
 declare l uuid := (select id from t84 where cle = 'r_ligne'); rep uuid := (select id from t84 where cle = 'r_rep'); p date;
 begin
@@ -411,9 +441,12 @@ begin
   perform pg_temp.egal(p >= pg_temp.aujourdhui(), true, 'T-PR5.24 : la prochaine date n''est pas dans le passé');
   perform pg_temp.egal((select count(*)::int from public.tresorerie_lignes where repetition_id = rep), 1, 'T-PR5.24 : aucune autre ligne n''est créée par la reprise');
 end $$;
+reset role;
 \ir ../migrations/084_tresorerie_societes_repetitions.sql
-select pg_temp.entrer('espace-a', 'migration');
+set role porte;
+select pg_temp.devant('espace-a', 'alice@exemple.test');
 do $$
 begin
   perform pg_temp.egal((select count(*)::int from public.tresorerie_lignes where repetition_id = (select id from t84 where cle = 'r_rep')), 1, 'T-PR5.24 : rejouée, la reprise ne change rien');
 end $$;
+reset role;
