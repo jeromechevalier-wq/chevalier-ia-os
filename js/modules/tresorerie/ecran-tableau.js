@@ -13,7 +13,8 @@ import {
   BOUTONS, BULLES, MOT_ETAT, MOYENS, TEXTES, TITRES_VUES, TITRE_DELEGATION, bulleManquante, cleNom, dateCourte, etiquetteEcheance, eurosTotal, libelleMoyen, libelleOnglet,
   mentionEtat, messageErreur, montantCase, texteBandeau, texteVide,
 } from './logique.js';
-import { ouvrirFenetreAjouter, ouvrirFenetreModifier, ouvrirRetirees } from './fenetres.js';
+import { ouvrirDoublons, ouvrirFenetreAjouter, ouvrirFenetreModifier, ouvrirRetirees } from './fenetres.js';
+import { TEXTES_DOUBLONS, etatBandeauDoublons } from './logique-doublons.js';
 import { creerPrevision } from './ecran-prevision.js';
 import { boutonExcel, imprimer, surveillerImpression } from './export-excel.js';
 import { TEXTES_EXCEL, titreImpression, texteCopie } from './logique-excel.js';
@@ -38,6 +39,8 @@ export function rendreTableau(conteneur, { donnees, verifier = verifierAcces }) 
   let numero = 0;
   let reponse = null;
   let fenetreMoyen = null;
+  let doublons = { etat: 'rien' };   // T2 : le bandeau des doublons possibles (lu APRÈS le tableau, jamais bloquant)
+  let numeroDoublons = 0;
   const prevision = creerPrevision({ donnees, ouvrirModifier: ({ echeanceId }) => ouvrirModifier({ echeanceId }) });
   const surPrevision = () => lireEtat().onglet === 'prevision';
 
@@ -68,6 +71,26 @@ export function rendreTableau(conteneur, { donnees, verifier = verifierAcces }) 
     const { nb, total } = reponse.bandeau;
     if (!nb) return null;
     return h('div', { class: 'tresorerie-bandeau', role: 'alert', dataset: { role: 'bandeau' } }, icone('triangle-alert', { taille: 18 }), h('span', {}, texteBandeau(nb, total)));
+  }
+
+  // T2 : bandeau neutre (pas une alerte) au-dessus de celui des retards ; rien si aucune paire ou si la migration 101 n'est pas installée ; « – ⓘ » si la recherche a échoué.
+  function dessinerBandeauDoublons() {
+    if (doublons.etat === 'erreur') {
+      return h('div', { class: 'tresorerie-bandeau tresorerie-bandeau--doublons', role: 'status', dataset: { role: 'bandeau-doublons', etat: 'erreur' } },
+        icone('copy', { taille: 18 }), h('span', {}, `${TEXTES_DOUBLONS.libelleErreur} : `, valeurManquante(TEXTES_DOUBLONS.bulleErreur, TEXTES_DOUBLONS.libelleErreur)));
+    }
+    if (doublons.etat !== 'paires') return null;
+    return h('div', { class: 'tresorerie-bandeau tresorerie-bandeau--doublons', role: 'status', dataset: { role: 'bandeau-doublons', etat: 'paires' } },
+      icone('copy', { taille: 18 }), h('span', {}, doublons.texte),
+      h('button', { type: 'button', class: 'bouton bouton-petit bouton-secondaire', dataset: { role: 'voir-doublons' }, onclick: () => ouvrirDoublons({ donnees, surFait: rechargerApresEcriture }) }, TEXTES_DOUBLONS.voir));
+  }
+  async function lireDoublons() {
+    const n = ++numeroDoublons;
+    let suivant;
+    try { suivant = etatBandeauDoublons({ reponse: await donnees.lireDoublons() }); } catch (e) { suivant = etatBandeauDoublons({ erreur: e }); }
+    if (!vivant || n !== numeroDoublons) return;   // une réponse tardive (écran quitté, ou une lecture plus récente) est ignorée
+    doublons = suivant;
+    dessiner();
   }
 
   function dessinerFiltres() {
@@ -230,7 +253,7 @@ export function rendreTableau(conteneur, { donnees, verifier = verifierAcces }) 
     dessinerCopie();
     if (surPrevision()) { remplir(corps, titrePourImpression(), prevision.element, dessinerOnglets()); centrerOnglet(); return; }   // l'onglet PRÉVISION remplace le tableau, ses boutons et ses totaux
     const lignes = lignesVisibles();
-    remplir(corps, titrePourImpression(), dessinerBandeau(), dessinerFiltres(), dessinerPastilleMoyen(), ...dessinerTableau(lignes), dessinerPied(), dessinerLienRetirees(), dessinerOnglets());
+    remplir(corps, titrePourImpression(), dessinerBandeauDoublons(), dessinerBandeau(), dessinerFiltres(), dessinerPastilleMoyen(), ...dessinerTableau(lignes), dessinerPied(), dessinerLienRetirees(), dessinerOnglets());
     centrerOnglet();
   }
   function centrerOnglet() {
@@ -279,6 +302,7 @@ export function rendreTableau(conteneur, { donnees, verifier = verifierAcces }) 
       return;
     }
     dessiner();
+    if (typeof donnees.lireDoublons === 'function') lireDoublons();
   }
 
   async function demarrer(forcer = false) {

@@ -331,3 +331,115 @@ test('T-PR4.51 aucune société dans la base : « Aucune société : crée-la av
   await page.locator('[data-role="modifier-facture"]').click();
   await expect(fenetre(page).locator('[data-role="aucune-societe"]')).toContainText('Aucune société');
 });
+
+// ————— T2 : les doublons possibles (bandeau au-dessus du tableau, fenêtre « Doublons possibles ») —————
+// Captures de recette : 900 px de large, rognées sur le bandeau ou la fenêtre, en clair ET en sombre ; écrites dans CAPTURES_T2 si la variable est posée (dossier hors du dépôt), sinon avec les autres.
+const DOSSIER_T2 = process.env.CAPTURES_T2 ? `${process.env.CAPTURES_T2.replace(/\/$/, '')}/` : DOSSIER;
+const capturerT2 = (locator, nom) => locator.screenshot({ path: `${DOSSIER_T2}${nom}.png`, animations: 'disabled' });
+const cote = (sur = {}) => ({ ligne_id: 'a1', nom: 'Société A', numero: 'F-100', date_piece: '2026-12-01', montant: -10000, origine: 'achats', echeance: '2026-12-31', payee: false, ...sur });
+const PAIRES = () => [
+  { achats: cote(), autre: cote({ ligne_id: 'b1', numero: 'F-100', date_piece: '2026-12-01', origine: 'saisie', echeance: '2026-12-20', payee: true }), raison: 'numero' },
+  { achats: cote({ ligne_id: 'a2', numero: 'F-200', montant: -100000 }), autre: cote({ ligne_id: 'b2', numero: null, date_piece: null, montant: -98000, origine: 'repetition', echeance: '2026-12-20' }), raison: 'mois' },
+];
+const bandeauDoublons = (page) => page.locator('[data-role="bandeau-doublons"]');
+const t2 = (page, theme) => page.evaluate((t) => { document.documentElement.dataset.theme = t; }, theme);
+
+for (const [mode, theme] of [['clair', 'clair'], ['sombre', 'sombre']]) {
+  test(`T2.E1 bandeau : « 2 doublons possibles » au-dessus du bandeau des retards, neutre, avec « Voir » (${mode})`, async ({ page }) => {
+    await ouvrir(page, { doublonsPossibles: PAIRES() }, { sombre: theme === 'sombre' });
+    await t2(page, theme);
+    await expect(bandeauDoublons(page)).toContainText('2 doublons possibles');
+    await expect(bandeauDoublons(page)).toHaveAttribute('role', 'status');
+    const ordre = await page.evaluate(() => { const d = document.querySelector('[data-role="bandeau-doublons"]'); const r = document.querySelector('[data-role="bandeau"]'); return !r || !!(d.compareDocumentPosition(r) & Node.DOCUMENT_POSITION_FOLLOWING); });
+    expect(ordre, 'le bandeau des doublons est au-dessus de celui des retards').toBe(true);
+    await page.setViewportSize({ width: 900, height: 900 });
+    await capturerT2(bandeauDoublons(page), `T2.E1-bandeau-${mode}`);
+  });
+  test(`T2.E2 la fenêtre : une carte par paire, la facture des Achats puis l'autre ligne en dessous, la raison, « – ⓘ » pour ce qui manque (${mode})`, async ({ page }) => {
+    await ouvrir(page, { doublonsPossibles: PAIRES() }, { sombre: theme === 'sombre' });
+    await t2(page, theme);
+    await page.setViewportSize({ width: 900, height: 900 });
+    await bandeauDoublons(page).locator('[data-role="voir-doublons"]').click();
+    await expect(fenetre(page).getByRole('heading', { name: 'Doublons possibles' })).toBeVisible();
+    const cartes = fenetre(page).locator('li.tresorerie-paire');
+    await expect(cartes).toHaveCount(2);
+    await expect(cartes.nth(0).locator('[data-role="ligne-achats"]')).toContainText('Reçue par les Achats');
+    await expect(cartes.nth(0).locator('[data-role="ligne-autre"]')).toContainText('Saisie à la main');
+    await expect(cartes.nth(0).locator('[data-role="ligne-autre"]')).toContainText('payée le 20/12/26');
+    await expect(cartes.nth(0).locator('[data-role="raison"]')).toHaveText('Pourquoi : même numéro');
+    await expect(cartes.nth(1).locator('[data-role="raison"]')).toHaveText('Pourquoi : même mois, montant proche');
+    await expect(cartes.nth(1).locator('[data-role="ligne-autre"]')).toContainText('Dépense qui revient');
+    await expect(cartes.nth(1).locator('[data-role="ligne-autre"] [data-role="donnee-manquante"]').first()).toBeVisible();
+    await expect(cartes.nth(0).locator('[data-role="relier"]')).toHaveText('C’est la même (relier)');
+    await expect(cartes.nth(0).locator('[data-role="deux-factures"]')).toHaveText('Ce sont deux factures');
+    await capturerT2(fenetre(page), `T2.E2-fenetre-${mode}`);
+  });
+}
+
+test('T2.E3 « C\'est la même (relier) » : la confirmation dit les trois effets ; annuler n\'écrit rien ; confirmer = UN appel, la paire disparaît, le tableau est relu', async ({ page }) => {
+  await ouvrir(page, { doublonsPossibles: PAIRES() });
+  await page.setViewportSize({ width: 900, height: 900 });
+  await bandeauDoublons(page).locator('[data-role="voir-doublons"]').click();
+  const carte = fenetre(page).locator('li.tresorerie-paire').first();
+  await carte.locator('[data-role="relier"]').click();
+  const confirmation = page.locator('.dialogue:not(.dialogue-tresorerie)');
+  await expect(confirmation).toContainText('Il restera une seule ligne : la facture des Achats, avec la date de paiement et l’état de la ligne saisie. La ligne saisie ira dans les Retirées.');
+  await capturerT2(confirmation, 'T2.E3-confirmation-clair');
+  await confirmation.getByRole('button', { name: 'Annuler' }).click();
+  expect(await ecritures(page)).toEqual([]);
+  const lectures = await page.evaluate(() => window.__lectures);
+  await carte.locator('[data-role="relier"]').click();
+  await page.locator('.dialogue:not(.dialogue-tresorerie)').getByRole('button', { name: 'Relier' }).click();
+  await expect.poll(() => ecritures(page)).toEqual([{ nom: 'tresorerie_relier', corps: { ligne_achats_id: 'a1', ligne_autre_id: 'b1' } }]);
+  await expect(fenetre(page).locator('li.tresorerie-paire')).toHaveCount(1);
+  await expect.poll(() => page.evaluate(() => window.__lectures)).toBeGreaterThan(lectures);
+  await fermer(page);
+  await expect(bandeauDoublons(page)).toContainText('1 doublon possible');
+});
+
+test('T2.E4 « Ce sont deux factures » : UN appel sans confirmation ; plus de paire : « Plus aucun doublon possible. » puis plus de bandeau', async ({ page }) => {
+  await ouvrir(page, { doublonsPossibles: PAIRES().slice(1) });
+  await bandeauDoublons(page).locator('[data-role="voir-doublons"]').click();
+  await fenetre(page).locator('[data-role="deux-factures"]').click();
+  await expect.poll(() => ecritures(page)).toEqual([{ nom: 'tresorerie_pas_doublon', corps: { ligne_a_id: 'a2', ligne_b_id: 'b2' } }]);
+  await expect(fenetre(page).locator('[data-etat="vide"]')).toHaveText('Plus aucun doublon possible.');
+  await fermer(page);
+  await expect(bandeauDoublons(page)).toHaveCount(0);
+});
+
+test('T2.E5 aucun doublon, ou la migration 101 absente : aucun bandeau, le tableau s\'affiche normalement', async ({ page }) => {
+  await ouvrir(page);
+  await expect.poll(() => page.evaluate(() => window.__lecturesDoublons ?? 0)).toBeGreaterThan(0);
+  await expect(bandeauDoublons(page)).toHaveCount(0);
+  await page.close();
+});
+test('T2.E5 migration 101 absente (refus « doublons_pas_installes ») : aucun bandeau, aucune erreur affichée', async ({ page }) => {
+  await ouvrir(page, { doublonsPasInstalles: true });
+  await expect.poll(() => page.evaluate(() => window.__lecturesDoublons ?? 0)).toBeGreaterThan(0);
+  await expect(bandeauDoublons(page)).toHaveCount(0);
+  await expect(page.locator('[data-module="tresorerie"] table')).toBeVisible();
+}, ATTENDUES);
+
+for (const [mode, theme] of [['clair', 'clair'], ['sombre', 'sombre']]) {
+  test(`T2.E6 la recherche échoue : « Doublons possibles : – ⓘ », la bulle dit pourquoi ; le tableau reste (${mode})`, async ({ page }) => {
+    await ouvrir(page, { refusDoublons: { statut: 503, code: 'base_injoignable', message: 'La base a un souci.' } }, { sombre: theme === 'sombre' });
+    await t2(page, theme);
+    await expect(bandeauDoublons(page)).toHaveAttribute('data-etat', 'erreur');
+    await expect(bandeauDoublons(page)).toContainText('Doublons possibles :');
+    await expect(bandeauDoublons(page).locator('[data-role="donnee-manquante"]')).toBeVisible();
+    await expect(page.locator('[data-module="tresorerie"] table')).toBeVisible();
+    await page.setViewportSize({ width: 900, height: 900 });
+    await capturerT2(bandeauDoublons(page), `T2.E6-echec-${mode}`);
+  }, ATTENDUES);
+}
+
+test('T2.E7 le serveur refuse « relier » : la fenêtre RESTE ouverte, la paire reste, la phrase de la porte est dite', async ({ page }) => {
+  await ouvrir(page, { doublonsPossibles: PAIRES(), refusEcriture: { statut: 409, code: 'relier_deja_engagee', message: 'La facture des Achats a déjà un paiement noté : on ne la relie pas. Retire à la main la ligne en trop.' } });
+  await page.setViewportSize({ width: 900, height: 900 });
+  await bandeauDoublons(page).locator('[data-role="voir-doublons"]').click();
+  await fenetre(page).locator('[data-role="relier"]').first().click();
+  await page.locator('.dialogue:not(.dialogue-tresorerie)').getByRole('button', { name: 'Relier' }).click();
+  await expect(fenetre(page).locator('p.erreur[role="alert"]')).toContainText('Rien n’a été enregistré. La facture des Achats a déjà un paiement noté');
+  await expect(fenetre(page).locator('li.tresorerie-paire')).toHaveCount(2);
+  await capturerT2(fenetre(page), 'T2.E7-refus-clair');
+}, ATTENDUES);

@@ -124,13 +124,14 @@ describe('T1.X1 le classeur complet', () => {
     assert.deepEqual(['A', 'B', 'C', 'D', 'E', 'F'].map((c) => h.texte(`${c}5`)), ['15/12/2026 10:30', 'alice@exemple.test', 'à l’écran', 'date de paiement changée', 'Société A', 'A-1']);
     assert.deepEqual(['C', 'D', 'E', 'G'].map((c) => h.texte(`${c}6`)), ['automatique', 'ligne créée à l’avance par une dépense qui revient', '–', '–']);
   });
-  test('T1.X1 chaque action de la liste fermée de la base (migrations 082 à 087) a son mot en clair', () => {
-    const sql = ['082_tresorerie.sql', '083_tresorerie_pont.sql', '084_tresorerie_societes_repetitions.sql', '087_tresorerie_reprise.sql']
+  test('T1.X1 chaque action de la liste fermée de la base (migrations 082 à 087, puis 101) a son mot en clair', () => {
+    const sql = ['082_tresorerie.sql', '083_tresorerie_pont.sql', '084_tresorerie_societes_repetitions.sql', '087_tresorerie_reprise.sql', '101_tresorerie_doublons.sql']
       .map((f) => readFileSync(new URL(`../outils/base/migrations/${f}`, import.meta.url), 'utf8')).join('\n');
     const listes = [...sql.matchAll(/tresorerie_historique_action_liste',\s*'action = any \(array\[([\s\S]*?)\]\)/g)];
     const derniere = listes.at(-1)[1];
     const actions = [...derniere.matchAll(/''([a-z_]+)''/g)].map((m) => m[1]);
-    assert.ok(actions.length >= 26);
+    assert.ok(actions.length >= 28);
+    assert.ok(actions.includes('reprise') && actions.includes('relier') && actions.includes('pas_doublon'), 'T2 : la dernière liste (101) garde « reprise » et ajoute les deux gestes des doublons');
     for (const a of actions) assert.ok(Object.hasOwn(ACTIONS_EN_CLAIR, a), a);
     assert.equal(parOuEnClair('n8n:pont#3'), 'automatique', 'n8n est une voie automatique comme les robots');
     assert.equal(parOuEnClair('assistant:claude'), 'par l’assistant');

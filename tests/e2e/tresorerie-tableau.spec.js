@@ -379,7 +379,7 @@ test('T-PR3.35 lecture seule : aucun champ, aucun crayon dans le tableau ; les s
   await expect(page.locator('[data-role="excel"]')).toBeVisible();   // PR 7 : « Excel » existe ; on ne clique pas ici (il appellerait la porte de l'export, essayée dans tresorerie-excel.spec.js)
   const appels = await page.evaluate(() => window.__appels);
   expect(appels.length).toBeGreaterThan(0);
-  expect(appels.every((a) => a.chemin === '/action/tresorerie_lire_tableau' && a.methode === 'POST')).toBe(true);
+  expect(appels.every((a) => ['/action/tresorerie_lire_tableau', '/action/tresorerie_lire_doublons'].includes(a.chemin) && a.methode === 'POST')).toBe(true);   // T2 : le bandeau des doublons est une LECTURE de plus
 });
 
 // ————— T-PR3.36 clair et sombre —————

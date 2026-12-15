@@ -10,6 +10,17 @@
 /* Bandeau rouge : l'icône ET les mots. */
 .tresorerie-bandeau { display: flex; align-items: center; gap: var(--esp-4); padding: var(--esp-5) var(--esp-7); border: 1px solid var(--retard); border-radius: var(--rayon); background: var(--retard-fond); color: var(--texte); }
 .tresorerie-bandeau .icone { flex: none; color: var(--retard); }
+/* T2 : le bandeau des doublons possibles : neutre (pas une alerte), au-dessus de celui des retards ; ses couleurs viennent des variables du thème (clair et sombre). */
+.tresorerie-bandeau--doublons { border-color: var(--bordure); background: var(--panneau2); }
+.tresorerie-bandeau--doublons .icone { color: var(--texte2); }
+.tresorerie-bandeau--doublons .bouton { margin-left: auto; }
+.tresorerie-doublons-liste { list-style: none; margin: var(--esp-3) 0 0; padding: 0; display: flex; flex-direction: column; gap: var(--esp-4); }
+.tresorerie-paire { display: flex; flex-direction: column; gap: var(--esp-2); padding: var(--esp-4); border: 1px solid var(--bordure); border-radius: var(--rayon); }
+.tresorerie-doublon-ligne { display: flex; flex-direction: column; gap: 2px; padding: var(--esp-2) var(--esp-3); border-left: 3px solid var(--bordure-forte); background: var(--panneau2); border-radius: var(--rayon); }
+.tresorerie-doublon-origine { font-size: var(--fs-petit); color: var(--texte2); }
+.tresorerie-doublon-montant { font-variant-numeric: tabular-nums; white-space: nowrap; }
+.tresorerie-doublon-raison { margin: 0; font-size: var(--fs-petit); color: var(--texte2); }
+.tresorerie-doublon-boutons { display: flex; flex-wrap: wrap; gap: var(--esp-3); justify-content: flex-end; }
 
 /* Barre d'outils (dans la barre du titre, à droite, comme le dessin 1) : boutons pas encore prêts, grisés mais présents. */
 .tresorerie-outils { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: var(--esp-4); margin-left: auto; }
@@ -248,7 +259,7 @@
   body.impression-tresorerie :has(.page-tresorerie) { display: block !important; overflow: visible !important; height: auto !important; max-height: none !important; position: static !important; transform: none !important; margin: 0 !important; padding: 0 !important; border: 0 !important; width: auto !important; min-height: 0 !important; background: none !important; }
   body.impression-tresorerie .page-tresorerie { gap: var(--esp-4); background: var(--panneau); color: var(--texte); }
   body.impression-tresorerie .tresorerie-tete, body.impression-tresorerie .tresorerie-outils, body.impression-tresorerie .tresorerie-copie, body.impression-tresorerie .tresorerie-filtres,
-  body.impression-tresorerie .tresorerie-pastilles, body.impression-tresorerie .tresorerie-onglets, body.impression-tresorerie .tresorerie-retirees-lien,
+  body.impression-tresorerie .tresorerie-pastilles, body.impression-tresorerie .tresorerie-onglets, body.impression-tresorerie .tresorerie-retirees-lien, body.impression-tresorerie .tresorerie-bandeau--doublons,
   body.impression-tresorerie .tresorerie-fenetre-moyen { display: none !important; }
   body.impression-tresorerie .tresorerie-titre-impression { display: block; margin: 0 0 var(--esp-4); font-size: var(--fs-section); font-weight: var(--poids-moyen); }
   body.impression-tresorerie .tresorerie-entonnoir .icone { display: none !important; }   /* le mot « PAR » reste, seul l'entonnoir (un outil) disparaît */

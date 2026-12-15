@@ -388,5 +388,5 @@ test('T-PR7.E8 à 1280 px la barre du titre tient (aucun défilement horizontal)
   await capturer(page, 'T-PR7.E8-barre-1280-clair');
   const appels = await page.evaluate(() => window.__appels.map((a) => a.chemin));
   expect(appels.length).toBeGreaterThan(0);
-  expect(appels.every((c) => c === '/action/tresorerie_lire_tableau')).toBe(true);   // charger l'écran ne fabrique aucun fichier
+  expect(appels.every((c) => c === '/action/tresorerie_lire_tableau' || c === '/action/tresorerie_lire_doublons')).toBe(true);   // T2 : le bandeau des doublons est une lecture   // charger l'écran ne fabrique aucun fichier
 });

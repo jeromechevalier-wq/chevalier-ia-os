@@ -111,6 +111,7 @@ export function fenetreDe(lignes, aujourdhui) {
  * retarde: ['2026-11'] (une lecture de ce mois reste en attente jusqu'à `window.__liberer()` : la vraie course entre deux clics), sansMois: ['2026-11'] (ce mois n'existe plus : le serveur répond `demande_invalide`),
  * refusExcel: { statut, code, message } (la porte de l'Excel refuse), excelEnAttente (l'export ne rend rien tant que `window.__libererExcel()` n'est pas appelé), saisieExcel (un solde saisi pour la Prévision du fichier),
  * sansConnexion (la fiche de connexion à la base n'est pas écrite : « connexion non réglée »), vue : 'mois' par défaut }.
+ * T2 : doublonsPossibles (les paires du bandeau, vide par défaut : aucun bandeau), doublonsPlus (« 200 et plus »), doublonsPasInstalles (migration 101 absente), refusDoublons ({ statut, code, message }).
  * À poser AVANT `connecter`. `window.__appels` : tous les appels (chemin, méthode, corps) ; une écriture serait vue ici.
  */
 export async function poserFauxTresorerie(page, options = {}) {
@@ -196,6 +197,13 @@ export async function poserFauxTresorerie(page, options = {}) {
         window.__previsionApresSaisie = true;
         return rep({ ok: true, id: 'solde1', avertissements: [] });
       }
+      if (u.pathname === '/action/tresorerie_lire_doublons' && init.method === 'POST') {   // T2 : les doublons possibles (opts.doublonsPossibles) ; une paire reliée ou séparée n'est plus rendue
+        window.__lecturesDoublons = (window.__lecturesDoublons ?? 0) + 1;
+        if (opts.doublonsPasInstalles) return rep({ code: 'doublons_pas_installes', message: 'La recherche des doublons n\'est pas encore installée sur la base.' }, 503);
+        if (opts.refusDoublons) return rep({ code: opts.refusDoublons.code, message: opts.refusDoublons.message }, opts.refusDoublons.statut);
+        const faites = window.__doublonsFaits ?? [];
+        return rep({ ok: true, plus: opts.doublonsPlus, paires: opts.doublonsPossibles.filter((p) => !faites.includes(`${p.achats.ligne_id}|${p.autre.ligne_id}`)) });
+      }
       if (u.pathname.startsWith('/action/tresorerie_') && init.method === 'POST') {
         const nom = u.pathname.slice('/action/'.length);
         if (nom === 'tresorerie_lire_fenetre') return rep({ ...opts.fenetre, ok: true });
@@ -206,6 +214,8 @@ export async function poserFauxTresorerie(page, options = {}) {
         if (nom === 'tresorerie_lire_societes') return rep({ ok: true, societes: opts.societes, fournisseurs_libres: opts.fournisseursLibres });
         if (nom === 'tresorerie_lire_repetitions') return rep({ ok: true, aujourdhui: opts.aujourdhui, societes: opts.societesCourtes, repetitions: opts.repetitions });
         if (opts.refusEcriture) return rep({ code: opts.refusEcriture.code, message: opts.refusEcriture.message }, opts.refusEcriture.statut);
+        if (nom === 'tresorerie_relier') window.__doublonsFaits = [...(window.__doublonsFaits ?? []), `${corps.ligne_achats_id}|${corps.ligne_autre_id}`];
+        if (nom === 'tresorerie_pas_doublon') window.__doublonsFaits = [...(window.__doublonsFaits ?? []), `${corps.ligne_a_id}|${corps.ligne_b_id}`];
         window.__previsionApresSaisie = true;   // une écriture du tableau : la prévision relue est la version « après » du jeu d'essai
         window.__ecritures = [...(window.__ecritures ?? []), { nom, corps }];   // l'écriture est notée ici ; le tableau relu reste celui du jeu d'essai
         return rep({ ok: true, id: 'x', creees: opts.creees, avertissements: opts.avertissements });
@@ -217,7 +227,7 @@ export async function poserFauxTresorerie(page, options = {}) {
     copie: options.copie ?? { derniere: null, echec: null, nb_copies: 0 }, copieTableau: 'copieTableau' in options ? options.copieTableau : undefined, refusCopie: options.refusCopie ?? null,
     excel, excelComplet, refusSauvegarde: options.refusSauvegarde ?? null, refusExcel: options.refusExcel ?? null, excelEnAttente: options.excelEnAttente === true,
     refus: options.refus ?? null, enAttente: options.enAttente === true, retarde: options.retarde ?? [], fenetre: fenetreDe(lignes, aujourdhui), historique: options.historique ?? [], retirees: options.retirees ?? [],
-    doublons: options.doublons ?? [], societes: options.societes ?? [], fournisseursLibres: options.fournisseursLibres ?? [], repetitions: options.repetitions ?? [], creees: options.creees ?? 0, aujourdhui,
+    doublons: options.doublons ?? [], doublonsPossibles: options.doublonsPossibles ?? [], doublonsPlus: options.doublonsPlus === true, doublonsPasInstalles: options.doublonsPasInstalles === true, refusDoublons: options.refusDoublons ?? null, societes: options.societes ?? [], fournisseursLibres: options.fournisseursLibres ?? [], repetitions: options.repetitions ?? [], creees: options.creees ?? 0, aujourdhui,
     societesCourtes: (options.societes ?? []).map((x) => ({ id: x.id, nom: x.nom, sens: x.sens })), refusEcriture: options.refusEcriture ?? null, prevision: options.prevision ?? null, previsionApres: options.previsionApres ?? null, refusPrevision: options.refusPrevision ?? null, previsionEnAttente: options.previsionEnAttente === true, refusSaisie: options.refusSaisie ?? null, refusLecture: options.refusLecture ?? null, avertissements: options.avertissements ?? [],
     courriel: options.courriel ?? { destinataires: 0, copie: 0, refusees: 0, jour: 1, heure: 7, envoi_branche: false }, refusCourriel: options.refusCourriel ?? null, refusApercu: options.refusApercu ?? null, apercuCourriel, reprise: options.reprise ?? { reprises: [], apercu: null, phrase_confirmation: '', identifiant: '', refus: null, refusEcriture: null, nouvelle: null },
   } });

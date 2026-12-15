@@ -6,7 +6,7 @@ import { readFileSync } from 'node:fs';
 import { ErreurConnexionBase } from '../functions/src/base/cloudsql.js';
 import { SQL_CATALOGUE_RELATIONS, SQL_CATALOGUE_FONCTIONS } from '../functions/src/base/porte-requetes.js';
 import {
-  creerServiceTresorerie, ACTIONS_TRESORERIE, ACTIONS_LECTURE_TRESORERIE, SQL_ACCES, SQL_SOCIETES, SQL_FENETRE_ECHEANCES, SQL_HISTORIQUE, SQL_RETIREES, SQL_DOUBLON, REFUS_BASE, entreesDeHistorique,
+  creerServiceTresorerie, ACTIONS_TRESORERIE, ACTIONS_LECTURE_TRESORERIE, SQL_ACCES, SQL_DOUBLONS_INSTALLES, SQL_SOCIETES, SQL_FENETRE_ECHEANCES, SQL_HISTORIQUE, SQL_RETIREES, SQL_DOUBLON, REFUS_BASE, entreesDeHistorique,
 } from '../functions/src/base/tresorerie-base.js';
 import { ECRITURES, ACTIONS_ECRITURE, centimesEnTexte } from '../functions/src/base/tresorerie-ecritures.js';
 import { ACTIONS_REPRISE, ACTIONS_REPRISE_ECRITURE } from '../functions/src/base/tresorerie-reprise-porte.js';
@@ -33,6 +33,7 @@ function fausseBase({ ouvert = true, reponses = () => null, erreurConnexion = fa
         if (sql === SQL_CATALOGUE_RELATIONS || sql === SQL_CATALOGUE_FONCTIONS) return { rows: [] };
         if (/^(begin|commit|rollback|set local role)/.test(sql) || sql.startsWith("select set_config('app.espace_id'")) return { rows: [] };
         if (sql === SQL_ACCES) return { rows: [{ ouvert }] };
+        if (sql === SQL_DOUBLONS_INSTALLES) return { rows: [{ installee: true }] };   // T2 : la migration 101 est en place
         if (sql === 'select public.tresorerie_aujourdhui()::text as aujourdhui') return { rows: [{ aujourdhui: '2026-12-15' }] };
         const r = reponses(sql, valeurs);
         if (r) return r;
@@ -85,6 +86,10 @@ const DEMANDES = {
   tresorerie_lire_copie: {},   // PR 8
   tresorerie_lire_courriel: {},   // PR 9
   tresorerie_apercu_courriel: {},   // PR 9
+  // T2 : les doublons possibles
+  tresorerie_lire_doublons: {},
+  tresorerie_relier: { ligne_achats_id: U1, ligne_autre_id: U2 },
+  tresorerie_pas_doublon: { ligne_a_id: U1, ligne_b_id: U2 },
   tresorerie_saisir_solde: { montant: 125000, date: '2026-12-15' },
 };
 

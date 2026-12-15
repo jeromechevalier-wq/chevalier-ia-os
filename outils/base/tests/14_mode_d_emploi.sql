@@ -329,6 +329,17 @@ begin
   perform set_config('app.par_ou', v_par, false);
   perform set_config('app.utilisateur', v_qui, false);
 end $$;
+-- 101 : une paire « Ce sont deux factures » (tresorerie_pas_doublons), écrite PAR LA FONCTION du module, voie « écran » le temps du bloc, entre deux lignes inventées.
+do $$
+declare v_avant text := coalesce(current_setting('app.par_ou', true), ''); v_s uuid; v_l1 uuid; v_l2 uuid;
+begin
+  perform set_config('app.par_ou', 'ecran', false);
+  v_s := (select s.id from public.tresorerie_societes s order by s.cree_le, s.id limit 1);
+  v_l1 := (public.tresorerie_ajouter_ligne(v_s, 'F-2', public.tresorerie_aujourdhui(), 100, false, public.tresorerie_aujourdhui() + 10, 'virement', false) ->> 'id')::uuid;
+  v_l2 := (public.tresorerie_ajouter_ligne(v_s, 'F-3', public.tresorerie_aujourdhui(), 100, false, public.tresorerie_aujourdhui() + 10, 'virement', false) ->> 'id')::uuid;
+  perform public.tresorerie_pas_doublon(v_l1, v_l2);
+  perform set_config('app.par_ou', v_avant, false);
+end $$;
 -- 088 : le réglage de l'IA (reglages_ia) : une ligne, écrite par une PERSONNE à l'écran (donnée inventée), puis la voie et la personne d'avant sont remises.
 do $$
 declare v_par text := coalesce(current_setting('app.par_ou', true), ''); v_qui text := coalesce(current_setting('app.utilisateur', true), '');

@@ -728,6 +728,7 @@ export const PRECHARGEMENT = {
     'js/modules/tresorerie/fenetres.js',
     'js/modules/tresorerie/feuille.js',
     'js/modules/tresorerie/logique-courriel.js',
+    'js/modules/tresorerie/logique-doublons.js',
     'js/modules/tresorerie/logique-excel.js',
     'js/modules/tresorerie/logique-fenetres.js',
     'js/modules/tresorerie/logique-prevision.js',
