@@ -62,11 +62,11 @@ begin
                              and pg_get_expr(p.polqual, p.polrelid) = '(espace_id = espace_courant())'
                              and pg_get_expr(p.polwithcheck, p.polrelid) = '(espace_id = espace_courant())')
               -- Une seule règle par table, sauf EXCEPTIONS NOMMÉES :
-              --   082 : les sept tables de données de la trésorerie (083 : tresorerie_reglages en plus ; 085 : tresorerie_copies) en ont exactement deux, la règle de l'espace (ci-dessus, inchangée) et une règle RESTRICTIVE
+              --   082 : les sept tables de données de la trésorerie (083 : tresorerie_reglages en plus ; 085 : tresorerie_copies ; 101 : tresorerie_pas_doublons) en ont exactement deux, la règle de l'espace (ci-dessus, inchangée) et une règle RESTRICTIVE
               --         « tresorerie_acces_ouvert » dont toute la condition est l'appel de la fonction du même nom ;
               --   081 : les tables `previsionnel_%` en ont exactement deux, espace_courant (inchangée) et previsionnel_ecran_seulement (restrictive, pour tous les
               --         rôles, rôle porte ET voie « ecran », lue mot pour mot) ; toutes les autres tables n'en ont qu'une.
-              and (case when c.relname in ('tresorerie_societes', 'tresorerie_repetitions', 'tresorerie_lignes', 'tresorerie_echeances', 'tresorerie_soldes', 'tresorerie_historique', 'tresorerie_reglages', 'tresorerie_copies')
+              and (case when c.relname in ('tresorerie_societes', 'tresorerie_repetitions', 'tresorerie_lignes', 'tresorerie_echeances', 'tresorerie_soldes', 'tresorerie_historique', 'tresorerie_reglages', 'tresorerie_copies', 'tresorerie_pas_doublons')
                         then (select count(*) from pg_policy p where p.polrelid = c.oid) = 2
                              and exists (select 1 from pg_policy p where p.polrelid = c.oid and p.polname = 'tresorerie_acces_ouvert' and not p.polpermissive and p.polcmd = '*'
                                             -- 083 (point C1) : la condition de la règle dépend de la table (écran seulement, ou écran ou routine bornée aux lignes d'Achats) ;
@@ -435,6 +435,7 @@ select pg_temp.entrer(null, null);
 \ir ../migrations/095_unite_planche.sql
 \ir ../migrations/099_tresorerie_sauvegarde.sql
 \ir ../migrations/100_affectations_achats.sql
+\ir ../migrations/101_tresorerie_doublons.sql
 \ir aides.inc
 select pg_temp.e1('après le retour arrière puis l''installation');
 do $$

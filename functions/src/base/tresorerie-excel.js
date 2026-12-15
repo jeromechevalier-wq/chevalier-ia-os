@@ -311,6 +311,7 @@ export const ACTIONS_EN_CLAIR = Object.freeze({
   delegation: 'délégation (le client paie)', delegation_payee: 'payée par le client', solde: 'solde lu à la banque', repetition: 'dépense qui revient créée', arreter_repetition: 'dépense qui revient arrêtée',
   defaire: 'changement défait', regler_depart: 'jour de départ réglé', retrait_auto: 'retirée automatiquement', remise_auto: 'remise automatiquement', date_lue: 'date lue sur la facture',
   fusionner_societes: 'sociétés réunies', modifier_repetition: 'dépense qui revient modifiée', generer_ligne: 'ligne créée à l’avance par une dépense qui revient', reprise: 'reprise du classeur',
+  relier: 'reliée à la facture reçue par les Achats', pas_doublon: 'marquées : ce sont deux factures',   // T2 (migration 101)
 });
 const PAR_OU_EN_CLAIR = Object.freeze({ ecran: 'à l’écran', assistant: 'par l’assistant', 'assistant:claude': 'par l’assistant', 'assistant:chatgpt': 'par l’assistant', migration: 'à l’installation', base: 'par la base' });
 /** « ecran » → « à l’écran » ; « robot:… » et « n8n… » → « automatique » ; inconnu : écrit tel quel. */

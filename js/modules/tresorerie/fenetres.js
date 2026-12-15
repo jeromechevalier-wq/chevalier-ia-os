@@ -1,7 +1,7 @@
 // Module Trésorerie (PR 4) : les fenêtres « Modifier une facture », « + Facture » et « Lignes retirées ». Aucune règle métier ici : chaque geste est UN appel à une porte du serveur (donnees.js),
 // qui décide (signe, échéance remplacée, délégation, doublon, avertissements) et note qui a fait quoi. Une fenêtre qui écrit reste OUVERTE si le serveur refuse (fenetreAction) : la saisie est gardée.
 // Les cases à écrire sont jaune clair avec un crayon ; les cases calculées restent grises. Une donnée manquante s'écrit « – » suivi d'un ⓘ qui dit pourquoi.
-import { h, icone, dialogue, toast, valeurManquante, vider } from '../../os/ui.js';
+import { h, icone, dialogue, confirmer, toast, valeurManquante, vider } from '../../os/ui.js';
 import { lien } from '../../os/router.js';
 import { fenetreAction } from '../achatscommun/fenetre-action.js';
 import { BULLES, bulleManquante, cleNom, dateCourte } from './logique.js';
@@ -9,6 +9,7 @@ import {
   FAMILLES_CHOIX, MOYENS_CHOIX, libelleMoyen, REPETITIONS_CHOIX, TEXTES_FENETRES as T, actionsPossibles, comparerParts, dateHeure, datesDesParts, eurosChamp, eurosTexte, facturesDeSociete, libelleFacture, libellePar,
   messageEcriture, montantRetiree, parseEuros, partsEgales, phraseConfirmation, phrasesAvertissements, resumeHistorique, societesDuChoix,
 } from './logique-fenetres.js';
+import { TEXTES_DOUBLONS as TD, casesDeCote, clePaire, texteRaison } from './logique-doublons.js';
 
 export const champEcrire = (el) => { el.classList.add('tresorerie-case-ecrire'); return el; };
 /** Des choix en pastilles (comme le dessin 5) : une seule valeur ; la pastille choisie s'allume. */
@@ -390,4 +391,59 @@ export async function ouvrirRetirees({ donnees, surFait }) {
   charger();
   await dialogue({ titre: T.titreRetirees, classe: 'dialogue-formulaire dialogue-tresorerie', contenu: h('div', { class: 'pile' }, liste, erreur), boutons: [{ libelle: T.fermer, valeur: true }] });
   if (modifie) surFait?.(null);
+}
+
+// ————— T2 : les doublons possibles —————
+/** Une case d'une ligne de paire : le texte, ou « – ⓘ » avec la bulle existante du module. */
+const caseDoublon = (v, libelle) => (typeof v === 'string' ? v : valeurManquante(v.manque, libelle));
+/** Une des deux lignes d'une paire (l'une SOUS l'autre dans la carte). */
+function ligneDePaire(cote, role) {
+  const c = casesDeCote(cote);
+  return h('div', { class: 'tresorerie-doublon-ligne', dataset: { role } },
+    h('span', { class: 'tresorerie-doublon-origine' }, c.origine),
+    h('span', { class: 'tresorerie-doublon-texte' }, h('strong', {}, caseDoublon(c.nom, 'Société')), ' · ', caseDoublon(c.numero, 'N° de facture'), ' · ', caseDoublon(c.date, 'Date de la facture'), ' · ',
+      h('span', { class: 'tresorerie-doublon-montant' }, caseDoublon(c.montant, 'Montant')), ' · ', caseDoublon(c.echeance, 'Échéance')));
+}
+/**
+ * La fenêtre « Doublons possibles » : une carte par paire (la facture reçue par les Achats, puis l'autre ligne en dessous, la raison), deux boutons. Après chaque geste réussi, la paire disparaît
+ * et `surFait` relit le tableau (et son bandeau). Un refus du serveur garde la fenêtre ouverte et dit la phrase de la liste fermée.
+ */
+export async function ouvrirDoublons({ donnees, surFait }) {
+  const liste = h('div', { class: 'tresorerie-doublons', dataset: { role: 'doublons' } }, h('p', { class: 'tresorerie-aide' }, TD.chargement));
+  const erreur = h('p', { class: 'erreur', role: 'alert', hidden: true });
+  let paires = [];
+  let plus = false;
+  function dessinerListe() {
+    if (!paires.length) { liste.replaceChildren(h('p', { class: 'etat-vide', role: 'status', dataset: { etat: 'vide' } }, TD.aucun)); return; }
+    liste.replaceChildren(
+      plus ? h('p', { class: 'tresorerie-aide', dataset: { role: 'doublons-plus' } }, TD.plus) : '',
+      h('ul', { class: 'tresorerie-doublons-liste' }, paires.map((p) => h('li', { class: 'tresorerie-paire', dataset: { paire: clePaire(p) } },
+        ligneDePaire(p.achats, 'ligne-achats'),
+        ligneDePaire(p.autre, 'ligne-autre'),
+        h('p', { class: 'tresorerie-doublon-raison', dataset: { role: 'raison' } }, `${TD.raison} : ${texteRaison(p.raison)}`),
+        h('div', { class: 'tresorerie-doublon-boutons' },
+          h('button', { type: 'button', class: 'bouton bouton-petit bouton-principal', dataset: { role: 'relier' }, onclick: () => geste(p, 'relier') }, icone('link', { taille: 14 }), TD.relier),
+          h('button', { type: 'button', class: 'bouton bouton-petit bouton-secondaire', dataset: { role: 'deux-factures' }, onclick: () => geste(p, 'deux') }, TD.deuxFactures))))));
+  }
+  async function geste(p, quoi) {
+    erreur.hidden = true;
+    if (quoi === 'relier' && !(await confirmer(TD.confirmerTitre, TD.confirmer, { libelleOk: TD.confirmerOk }))) return;
+    try {
+      const res = quoi === 'relier' ? await donnees.relier(p.achats.ligne_id, p.autre.ligne_id) : await donnees.pasDoublon(p.achats.ligne_id, p.autre.ligne_id);
+      direAvertissements(res);
+      toast(quoi === 'relier' ? TD.relie : TD.separees, { type: 'succes' });
+      surFait?.(null);
+      await charger();   // relue après chaque geste : une ligne reliée peut faire partie d'autres paires, qui disparaissent aussi
+    } catch (e) { erreur.textContent = messageEcriture(e); erreur.hidden = false; }
+  }
+  async function charger() {
+    try {
+      const r = await donnees.lireDoublons();
+      paires = Array.isArray(r?.paires) ? r.paires : [];
+      plus = r?.plus === true;
+      dessinerListe();
+    } catch { liste.replaceChildren(h('p', { class: 'erreur', role: 'alert' }, TD.bulleErreur)); }
+  }
+  charger();
+  await dialogue({ titre: TD.titre, classe: 'dialogue-formulaire dialogue-tresorerie', contenu: h('div', { class: 'pile' }, liste, erreur), boutons: [{ libelle: TD.fermer, valeur: true }] });
 }
