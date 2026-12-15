@@ -76,7 +76,11 @@ describe('R1.7 à R1.9 : la porte de validation (même code pour l’écran et l
   });
   test('R1.9 « a changé » : message de la spec, statut 409 ; les autres refus de la base sont traduits sans texte interne', async () => {
     for (const [detail, statut, code] of [['a_change', 409, 'a_change'], ['facture_deja_decidee', 409, 'facture_deja_decidee'], ['valeur_invalide', 400, 'valeur_invalide'],
-      ['chantier_ferme', 400, 'chantier_ferme'], ['case_non_attendue', 400, 'case_non_attendue'], ['facture_introuvable', 404, 'facture_introuvable'], ['validation_personne_obligatoire', 403, 'voie_refusee']]) {
+      ['chantier_ferme', 400, 'chantier_ferme'], ['case_non_attendue', 400, 'case_non_attendue'], ['facture_introuvable', 404, 'facture_introuvable'], ['validation_personne_obligatoire', 403, 'voie_refusee'],
+      // Relecture du 15/12 : l'agence se choisit en acceptant ; une facture rejetée ne bouge plus ; les refus de la porte d'AF1 (le chantier passe par elle).
+      ['agence_par_acceptation', 400, 'agence_par_acceptation'], ['facture_rejetee', 409, 'facture_rejetee'], ['facture_refusee', 409, 'facture_rejetee'], ['facture_archivee', 409, 'facture_archivee'],
+      ['chantier_termine', 400, 'chantier_ferme'], ['chantier_suspendu', 400, 'chantier_ferme'], ['chantier_archive', 400, 'chantier_ferme'], ['chantier_introuvable', 400, 'valeur_invalide'],
+      ['reponse_interdite', 400, 'valeur_invalide'], ['voie_refusee', 403, 'voie_refusee'], ['personne_obligatoire', 403, 'voie_refusee']]) {
       const { s } = service(fausseBase({ repondre: () => { throw erreurBase(detail); } }));
       await assert.rejects(s.executer(ECRAN, { action: ACTION_VALIDER_CASES, facture_id: FA, cases: [uneCase()] }), refuse(statut, code), detail);
     }

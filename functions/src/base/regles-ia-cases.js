@@ -1,5 +1,8 @@
 // La VALIDATION des cases d'une facture (moteur de règles « étoile IA », PR R1, migration 104) : une porte par action, LE MÊME code pour l'écran (route /action de la porte, service
-// d'écran à préfixe `regles_cases_`) et pour l'assistant (base/assistant-achats.js appelle `validerCases` et `fiabilite` directement). n8n : jamais (refus avant la base).
+// d'écran à préfixe `regles_cases_`) et, plus tard, pour l'assistant : `validerCases` et `fiabilite` sont exportés et PRÊTS pour l'assistant, mais aucun outil de l'assistant ne les
+// appelle encore (pas branché dans cette PR). n8n : jamais (refus avant la base).
+// UNE vérité par case (relecture du 15/12/2026) : le chantier choisi s'écrit comme la réponse « Où » de toute la facture (affecter_facture, AF1) ; l'agence se choisit en acceptant
+// la facture (refus « agence_par_acceptation » ici) ; validations_ia ne garde que « l'IA avait-elle raison ? » (et « Aucun BL »).
 //  - `regles_cases_valider_case` { facture_id, case_code, valeur, valeur_affichee, proposition_attendue, pause_attendue } et `regles_cases_valider_cases` { facture_id, cases: [...] } :
 //    la porte reçoit ce que l'écran MONTRAIT ; une seule différence avec la base = refus « a changé » (« Cette facture vient de changer : recharge la page. ») et rien n'est écrit
 //    (fonction valider_cases_ia, une transaction, tout ou rien). Proposition gardée = ia_validee ; autre valeur = personne. Une case en pause n'est jamais avalée : sa raison
@@ -28,6 +31,9 @@ export const MESSAGES_CASES = Object.freeze({
   a_change: 'Cette facture vient de changer : recharge la page.',
   facture_introuvable: 'Facture introuvable.',
   facture_deja_decidee: 'Cette facture est déjà décidée : rouvre-la pour changer ses cases.',
+  facture_rejetee: 'Cette facture est rejetée : ses cases ne se changent plus.',
+  facture_archivee: 'La facture est archivée, sors-la d\'abord des archives.',
+  agence_par_acceptation: 'L\'agence se choisit en acceptant la facture.',
   case_non_attendue: 'Cette case n\'est pas attendue pour cette facture.',
   valeur_invalide: 'Cette valeur n\'existe pas pour cette case.',
   chantier_ferme: 'Ce chantier est terminé, suspendu ou archivé.',
@@ -56,6 +62,11 @@ const REFUS_BASE = Object.freeze({
   a_change: [409, 'a_change'], facture_introuvable: [404, 'facture_introuvable'], facture_deja_decidee: [409, 'facture_deja_decidee'],
   case_non_attendue: [400, 'case_non_attendue'], valeur_invalide: [400, 'valeur_invalide'], chantier_ferme: [400, 'chantier_ferme'], demande_invalide: [400, 'demande_invalide'],
   validation_voie_refusee: [403, 'voie_refusee'], validation_personne_obligatoire: [403, 'voie_refusee'], proposition_voie_refusee: [403, 'voie_refusee'],
+  facture_rejetee: [409, 'facture_rejetee'], agence_par_acceptation: [400, 'agence_par_acceptation'], facture_archivee: [409, 'facture_archivee'],
+  // Les refus de la porte d'AF1 (affecter_facture, 100), par laquelle passe le chantier :
+  chantier_introuvable: [400, 'valeur_invalide'], chantier_termine: [400, 'chantier_ferme'], chantier_suspendu: [400, 'chantier_ferme'],
+  chantier_archive: [400, 'chantier_ferme'], reponse_interdite: [400, 'valeur_invalide'], facture_refusee: [409, 'facture_rejetee'], voie_refusee: [403, 'voie_refusee'],
+  personne_obligatoire: [403, 'voie_refusee'],
 });
 const valeurValide = (c) => typeof c === 'string' && c.length >= 1 && c.length <= 80 && c === c.trim() && !/[\u0000-\u001f\u007f]/.test(c);
 /** Une valeur montrée par l'écran : un texte borné, ou null (rien). */

@@ -287,21 +287,21 @@ const serviceAliasPorte = creerServiceAliasClient({
   journal: (e) => process.stdout.write(`${JSON.stringify({ evenement: 'alias_client', action: e?.action, statut: e?.statut, code: e?.code, dureeMs: e?.dureeMs })}\n`),
 });
 // Moteur de règles, PR R1 (migration 104) : la validation des cases d'une facture (`regles_cases_*` : valider une case, plusieurs cases, « N sur M »), écran seulement par la porte ;
-// les assistants appellent le même service par base/assistant-achats.js ; n8n : jamais. Réservé à la maison qui a la base (.github/A-FAIRE.md) ; absent des autres plateformes.
+// prêt pour l'assistant (validerCases et fiabilite sont exportés) mais PAS encore branché sur un outil de l'assistant ; n8n : jamais. Réservé à la maison qui a la base
+// (.github/A-FAIRE.md) ; absent des autres plateformes.
 const serviceReglesCasesPorte = creerServiceReglesCases({
   lireConfiguration: creerLecteurConfiguration({ lireSecret: lecteurSecretsPorte }),
   ouvrirConnexion: ouvreurPorte,
   journal: (e) => process.stdout.write(`${JSON.stringify({ evenement: 'regles_cases', action: e?.action, statut: e?.statut, code: e?.code, dureeMs: e?.dureeMs })}\n`),
 });
-// L'ordre en bloc « Traitée » des anciennes factures acceptées (`regles_bloc_marquer`, `regles_bloc_annuler`) : écran seulement, Jérôme seul (comptes_jerome_seul de la fiche de la
-// maison ou COMPTES_BASE), contrôlé ICI avant la base ; essai à blanc obligatoire (le compte de Jérôme seul, secret de la porte avec `essai_a_blanc: true`). Construit, jamais lancé
-// sans son ordre. Réservé à la maison qui a la base (.github/A-FAIRE.md) ; absent des autres plateformes.
+// L'ordre en bloc « Traitée » des anciennes factures acceptées (`regles_bloc_essayer` en lecture seule, `regles_bloc_marquer` avec l'empreinte de l'essai, `regles_bloc_annuler`) :
+// écran seulement, Jérôme seul (comptes_jerome_seul de la fiche de la maison ou COMPTES_BASE), contrôlé ICI en premier, avant la base. Construit, jamais lancé sans son ordre
+// (script outils/base/scripts/104-ordre-en-bloc.mjs). Réservé à la maison qui a la base (.github/A-FAIRE.md) ; absent des autres plateformes.
 const serviceReglesBlocPorte = creerServiceReglesBloc({
   lireConfiguration: creerLecteurConfiguration({ lireSecret: lecteurSecretsPorte }),
   ouvrirConnexion: ouvreurPorte,
   comptesTitulaires: comptesJeromeSeul,
   comptesJerome: COMPTES_BASE,
-  comptesEssaiABlanc: COMPTES_BASE,
   journal: (e) => process.stdout.write(`${JSON.stringify({ evenement: 'regles_bloc', action: e?.action, statut: e?.statut, code: e?.code, dureeMs: e?.dureeMs })}\n`),
 });
 // Copie de nuit de la Trésorerie (PR 8) : DEUX portes pour UN appelant, le robot de copie (voie `robot_copie`, en-tête X-Porte-Cle-Copie, secret BASE_PORTE_COPIE, jamais la clé de n8n) : rendre le fichier Excel du jour

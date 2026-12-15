@@ -38,7 +38,7 @@ import { creerServiceAchatsBase, VOIES_ASSISTANT, MESSAGE_CONTACTS_PAS_INSTALLES
 import { lireIbansReconnus } from './ibans-reconnus.js';
 import { ErreurPorte } from './porte-requetes.js';
 import { LIMITE_HISTORIQUE } from '../../partage/achats-pastilles.js';
-import { etatAffiche, etiquetteCase } from '../../partage/achats-etat-ia.js';
+import { etatAffiche, etiquetteCase, RAISON_ETAT_INCONNU } from '../../partage/achats-etat-ia.js';
 import { COLONNES_CALCUL_SURCOUT, RAISONS_SURCOUT, raisonsHorsCalcul, lireCalcul, raisonsSurcout, etapesCalculSurcout } from '../../partage/achats-calcul-surcout.js';
 import { ETATS_DISCUSSION, ETATS_DISCUSSION_EN_COURS, ETATS_EN_COURS, libelleEtatDiscussion, etatDepuisNegociation, raisonEnJeu, inactiviteNegociation, BULLE_SANS_NOUVELLES_ILLISIBLE } from '../../partage/achats-negociations.js';
 import { COLONNES_SURCOUT_FOURNISSEURS, COLONNES_SURCOUT_MOIS, RAISONS_SURCOUT_FOURNISSEUR, lireSurcoutFournisseur, montantsFournisseur, raisonsFournisseur, moisDuGraphique, etapesSurcoutFournisseur } from '../../partage/achats-surcout-fournisseurs.js';
@@ -286,12 +286,22 @@ async function lireEtatsIa(lire, ids) {
   const r = await lire(VUE_ETAT_IA, { colonnes: ['facture_id', 'statut', 'cases_attendues', 'cases_decidees', 'marquee_traitee'], filtres: [['facture_id', `in.(${propres.join(',')})`]], tri: ['facture_id'] });
   return new Map(r.lignes.map((l) => [l.facture_id, l]));
 }
-/** R1 : les cases d'une facture (agence, chantier, BL), ou null sans la vue. */
+/** R1 : les cases d'une facture (agence, chantier, BL), ou null sans la vue ; avec le NOM des agences et des chantiers cités (jamais un identifiant à l'écran). */
 async function lireCasesIa(lire, id) {
   if (!aVue(lire, VUE_CASES_IA, 'case_code') || !UUID.test(String(id ?? ''))) return null;
-  return (await lire(VUE_CASES_IA, { colonnes: ['facture_id', 'case_code', 'valeur_proposee', 'pause_raison', 'valeur_courante', 'decidee', 'origine', 'valide_par', 'valide_le'],
+  const lignes = (await lire(VUE_CASES_IA, { colonnes: ['facture_id', 'case_code', 'valeur_proposee', 'pause_raison', 'valeur_courante', 'decidee', 'origine', 'valide_par', 'valide_le'],
     filtres: [['facture_id', `eq.${id}`]], tri: ['case_code'] })).lignes;
+  const ids = (code) => [...new Set(lignes.filter((c) => c.case_code === code).flatMap((c) => [c.valeur_courante, c.valeur_proposee]).filter((v) => UUID.test(String(v ?? ''))))];
+  const noms = new Map();
+  const [ch, ag] = [ids('chantier'), ids('agence')];
+  if (ch.length) for (const c of (await lire('chantiers', { colonnes: ['id', 'nom'], filtres: [['id', `in.(${ch.join(',')})`]], tri: ['id'] })).lignes) noms.set(c.id, c.nom);
+  if (ag.length) for (const a of (await lire('etablissements_fournisseur', { colonnes: ['id', 'nom_agence', 'ville'], filtres: [['id', `in.(${ag.join(',')})`]], tri: ['id'] })).lignes) {
+    noms.set(a.id, [a.nom_agence, a.ville].filter(Boolean).join(' · ') || null);
+  }
+  return { lignes, noms };
 }
+/** R1 : les mots fixes d'une valeur de case (jamais le code brut). */
+const MOTS_VALEUR_CASE = Object.freeze({ chantier: Object.freeze({ aucun: 'Aucun chantier', stock: 'Stock' }), bl: Object.freeze({ aucun: 'Aucun BL' }) });
 /** R1 : le mot affiché d'une facture (même fonction que l'écran) ; sans la vue, le mot d'aujourd'hui. */
 const motEtat = (etats, f) => etatAffiche(etats?.get(f.id) ?? null, { installe: etats !== null && etats !== undefined, statut: f.statut });
 /** M16 : l'état « corrigée » de ces factures (Map par identifiant ; vide sans la vue). */
@@ -607,16 +617,22 @@ export function creerAssistantAchats({
 
   /** R1 : les cases rendues à l'assistant. Le nom de « validée par » vient de la même source que « Décidée par » (l'e-mail écrit par la base) ; une personne qui n'est plus
    *  dans l'espace (compte plus autorisé) : « – » avec l'explication. Une case sans valeur : « – » avec la raison. */
-  async function casesRendues(lignes) {
+  async function casesRendues({ lignes, noms }) {
     const connus = new Set();
     for (const qui of new Set(lignes.map((c) => c.valide_par).filter((q) => typeof q === 'string' && q.includes('@')))) {
       try { if ((await estCompteAutorise(qui.trim().toLowerCase())) === true) connus.add(qui); } catch { /* inconnu : « – » */ }
     }
+    // Le texte d'une valeur : le nom de l'agence ou du chantier, « Aucun chantier », « Stock », « Aucun BL » ; un identifiant introuvable : « – » (la ligne reste, l'explication le dit).
+    const texte = (code, v) => (v == null ? null : (MOTS_VALEUR_CASE[code]?.[v] ?? (UUID.test(String(v)) ? (noms.get(v) ?? null) : v)));
     return lignes.map((c) => {
       const et = etiquetteCase(c, (qui) => connus.has(qui));
+      const valeur = texte(c.case_code, c.valeur_courante);
+      const explication = c.valeur_courante == null
+        ? (c.case_code === 'chantier' ? 'À relier : aucun chantier choisi' : c.case_code === 'agence' ? 'À choisir : l\'agence se choisit en acceptant la facture' : 'Aucun BL choisi')
+        : (valeur === null ? 'Cette valeur n\'existe plus (supprimée ou d\'un autre espace)' : null);
       return {
-        case: c.case_code, valeur: c.valeur_courante ?? '–', ...(c.valeur_courante ? {} : { valeurExplication: c.case_code === 'bl' ? 'Aucun BL choisi' : 'Aucune valeur proposée ni choisie' }),
-        propositionIa: c.valeur_proposee ?? null, ...(c.pause_raison ? { raisonPause: c.pause_raison } : {}),
+        case: c.case_code, valeur: valeur ?? '–', ...(explication ? { valeurExplication: explication } : {}),
+        propositionIa: texte(c.case_code, c.valeur_proposee), ...(c.pause_raison ? { raisonPause: c.pause_raison } : {}),
         etiquette: et.texte, ...(et.explication ? { explication: et.explication } : {}), valideLe: c.valide_le ?? null,
       };
     });
@@ -640,7 +656,7 @@ export function creerAssistantAchats({
     });
     const factures = lignes.map((f) => ({
       id: f.id, fournisseur: f.fournisseur ?? null, numero: f.numero ?? null, dateFacture: f.date_facture ?? null, montantHt: f.montant_ht ?? null, montantTtc: f.montant_ttc ?? null,
-      statut: f.statut, etatAffiche: motEtat(etatsIa, f), archivee: !!f.archivee_le, typeDocument: f.type_document ?? null,
+      statut: f.statut, etatAffiche: motEtat(etatsIa, f), ...(motEtat(etatsIa, f) === '–' ? { etatExplication: RAISON_ETAT_INCONNU } : {}), archivee: !!f.archivee_le, typeDocument: f.type_document ?? null,
       chantier: f.chantier_id ? { id: f.chantier_id, nom: chantiers.get(f.chantier_id)?.nom ?? null } : null,
       lecture: f.extraction_erreur ? 'a_completer' : 'ok', creeLe: f.created_at ?? null,
       dateDecision: f.date_decision ?? null, decidePar: f.decide_par ?? null, archiveeLe: f.archivee_le ?? null, archiveePar: f.archivee_par ?? null,
@@ -679,7 +695,7 @@ export function creerAssistantAchats({
     const cases = casesIa ? await casesRendues(casesIa) : null;
     return {
       facture: {
-        ...versCamel(f), etatAffiche: motEtat(etatsIa, f), archivee: !!f.archivee_le, ...(test ? { test: true } : {}),
+        ...versCamel(f), etatAffiche: motEtat(etatsIa, f), ...(motEtat(etatsIa, f) === '–' ? { etatExplication: RAISON_ETAT_INCONNU } : {}), archivee: !!f.archivee_le, ...(test ? { test: true } : {}),
         // Fournisseur d'un autre pays de l'UE (pas de SIREN) : son n° de TVA ; l'origine d'un identifiant lu ailleurs que sur un SIRET écrit (mentions légales, n° de TVA) : même lecture que l'écran.
         ...(tvaUeDe(f.extraction) ? { tvaUe: tvaUeDe(f.extraction) } : {}), ...(f.extraction?.origine_identifiant ? { origineIdentifiant: f.extraction.origine_identifiant } : {}),
         ...(etat ? { siren: etat.fournisseur_siren_affiche ?? null, siret: etat.fournisseur_siret_affiche ?? null, corrigee: etat.lecture_corrigee === true } : {}),

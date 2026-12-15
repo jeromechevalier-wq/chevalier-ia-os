@@ -5,8 +5,8 @@
 import { test, describe } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import { etatAffiche, phraseFiabilite, etiquetteCase, LIBELLE_STATUT_REPLI, ETATS_IA, FIABILITE_VIDE } from '../js/modules/achatsfactures/etat-ia.js';
-import { service, fausseBase, donneesDeBase, EMAIL, F1, F2, F3 } from './_achats-essai.js';
+import { etatAffiche, expliquerEtat, phraseFiabilite, etiquetteCase, LIBELLE_STATUT_REPLI, ETATS_IA, FIABILITE_VIDE, RAISON_ETAT_INCONNU, VALIDEE_ANCIEN_CIRCUIT } from '../js/modules/achatsfactures/etat-ia.js';
+import { service, fausseBase, donneesDeBase, EMAIL, F1, F2, F3, CH_OUVERT, AG_ACTIVE } from './_achats-essai.js';
 import { LECTURES_NAVIGATEUR, LECTURES_ASSISTANT } from '../functions/src/base/porte-base.js';
 
 const e = (statut, attendues, decidees, marquee = false) => ({ statut, cases_attendues: attendues, cases_decidees: decidees, marquee_traitee: marquee });
@@ -52,6 +52,12 @@ describe('R1 : etatAffiche, une seule définition', () => {
     assert.equal(etatAffiche(null), '–');
     assert.deepEqual([...ETATS_IA], ['À traiter', 'En cours', 'Traitée', 'Rejetée']);
   });
+  test('R1.15 statut inconnu : « – » avec la raison (bulle ⓘ), jamais un mot inventé', () => {
+    assert.equal(etatAffiche(e('payee', 2, 2)), '–');
+    assert.equal(etatAffiche(null, { statut: 'autre' }), '–');
+    assert.deepEqual(expliquerEtat(e('payee', 2, 2)), { mot: '–', explication: RAISON_ETAT_INCONNU });
+    assert.deepEqual(expliquerEtat(e('a_valider', 2, 1)), { mot: 'En cours' });
+  });
   test('R1.14 le fichier partagé est pur (aucun import) et copié pour le serveur par preparer-fonctions', () => {
     const texte = readFileSync(new URL('../js/modules/achatsfactures/etat-ia.js', import.meta.url), 'utf8');
     assert.doesNotMatch(texte, /^\s*import\s/m);
@@ -85,6 +91,14 @@ describe('R1 : l’étiquette d’une case', () => {
     assert.deepEqual(etiquetteCase({ decidee: true, origine: 'decision', valide_par: 'bob@exemple.test' }, () => false),
       { texte: 'validée par –', explication: 'Cette personne n\'est plus dans l\'espace' });
   });
+  test('R1.4 (lecture) auteur qui n’est pas une adresse (robot de n8n, chantier relié sans auteur connu) : « validée par l’ancien circuit » ; le nom plutôt que l’adresse quand il est connu', () => {
+    assert.equal(VALIDEE_ANCIEN_CIRCUIT, 'validée par l\'ancien circuit');
+    for (const valide_par of ['n8n', null, '', 'robot:courrier']) {
+      assert.deepEqual(etiquetteCase({ decidee: true, origine: 'decision', valide_par }), { texte: VALIDEE_ANCIEN_CIRCUIT }, String(valide_par));
+    }
+    assert.deepEqual(etiquetteCase({ decidee: true, origine: 'chantier_relie', valide_par: null }), { texte: VALIDEE_ANCIEN_CIRCUIT });
+    assert.deepEqual(etiquetteCase({ decidee: true, origine: 'affectation', valide_par: 'personne1@exemple.test' }, () => true, () => 'Personne Un'), { texte: 'validée par Personne Un' });
+  });
 });
 
 describe('R1.14 et R1.15 : lister_factures_achat et lire_facture_achat rendent etatAffiche en plus de statut', () => {
@@ -97,7 +111,7 @@ describe('R1.14 et R1.15 : lister_factures_achat et lire_facture_achat rendent e
     ];
     d.factures_cases_ia = [
       { facture_id: F1, case_code: 'agence', valeur_proposee: null, pause_raison: null, valeur_courante: null, decidee: false, origine: null, valide_par: null, valide_le: null },
-      { facture_id: F1, case_code: 'chantier', valeur_proposee: null, pause_raison: null, valeur_courante: 'aucun', decidee: true, origine: 'personne', valide_par: 'parti@exemple.test', valide_le: '2026-12-15T10:00:00Z' },
+      { facture_id: F1, case_code: 'chantier', valeur_proposee: null, pause_raison: null, valeur_courante: 'aucun', decidee: true, origine: 'affectation', valide_par: 'parti@exemple.test', valide_le: '2026-12-15T10:00:00Z' },
     ];
     return fausseBase({ donnees: d, colonnesEnPlus: COLONNES_IA });
   };
@@ -114,9 +128,22 @@ describe('R1.14 et R1.15 : lister_factures_achat et lire_facture_achat rendent e
     const lue = await s.s.lireFacture({ email: EMAIL, factureId: F1 });
     assert.equal(lue.facture.etatAffiche, 'En cours');
     assert.equal(lue.facture.statut, 'a_valider');
-    assert.deepEqual(lue.cases.map((c) => [c.case, c.valeur, c.etiquette]), [['agence', '–', 'à valider'], ['chantier', 'aucun', 'validée par –']]);
-    assert.equal(lue.cases[0].valeurExplication, 'Aucune valeur proposée ni choisie', 'une case vide dit pourquoi');
+    assert.deepEqual(lue.cases.map((c) => [c.case, c.valeur, c.etiquette]), [['agence', '–', 'à valider'], ['chantier', 'Aucun chantier', 'validée par –']]);
+    assert.equal(lue.cases[0].valeurExplication, 'À choisir : l\'agence se choisit en acceptant la facture', 'une case vide dit pourquoi');
     assert.equal(lue.cases[1].explication, 'Cette personne n\'est plus dans l\'espace');
+  });
+  test('R1.14 une case rend le NOM de l’agence ou du chantier (jamais l’identifiant) ; auteur sans adresse : « ancien circuit » ; identifiant introuvable : « – » et pourquoi', async () => {
+    const d = donneesDeBase();
+    d.factures_etat_ia = [{ facture_id: F2, statut: 'acceptee', cases_attendues: 2, cases_decidees: 2, marquee_traitee: false }];
+    d.factures_cases_ia = [
+      { facture_id: F2, case_code: 'agence', valeur_proposee: null, pause_raison: null, valeur_courante: AG_ACTIVE, decidee: true, origine: 'decision', valide_par: 'n8n', valide_le: null },
+      { facture_id: F2, case_code: 'chantier', valeur_proposee: '00000000-0000-4000-8000-00000000dead', pause_raison: null, valeur_courante: CH_OUVERT, decidee: true, origine: 'chantier_relie', valide_par: null, valide_le: null },
+    ];
+    const s = service({ base: fausseBase({ donnees: d, colonnesEnPlus: COLONNES_IA }) });
+    const lue = await s.s.lireFacture({ email: EMAIL, factureId: F2 });
+    assert.deepEqual(lue.cases.map((c) => [c.case, c.valeur, c.etiquette]), [['agence', 'Agence Manosque · Manosque', 'validée par l\'ancien circuit'], ['chantier', 'Maison Dupont', 'validée par l\'ancien circuit']]);
+    assert.equal(lue.cases[1].propositionIa, null, 'une proposition qui n’existe plus ne montre pas d’identifiant');
+    assert.equal(lue.facture.etatAffiche, 'Traitée');
   });
   test('R1.15 sans la migration 104 : etatAffiche = le mot de repli, aucune case, vues jamais lues', async () => {
     const s = service({ base: fausseBase() });

@@ -538,8 +538,9 @@ export function creerServiceLecture({
   let vusLimite = { cle: '', ids: new Set() };
 
   /**
-   * R1 (migration 104) : la PASSE DE RATTRAPAGE des cases attendues. Les factures « à valider » sans aucune ligne de cases (arrivées par n8n, par un ancien chemin, ou avant le moteur)
-   * reçoivent leurs lignes (valeur nulle, jamais une validation inventée) ; jamais une facture acceptée ou refusée (la base le garantit). Voie du robot des règles (rôle porte,
+   * R1 (migration 104) : la PASSE DE RATTRAPAGE des cases attendues. Les factures sans aucune ligne de cases, « à valider » (arrivées par n8n, par un ancien chemin, ou avant le
+   * moteur) ou ACCEPTÉES APRÈS l'installation de 104 (chemin de n8n), reçoivent leurs lignes (valeur nulle, jamais une validation inventée) ; jamais une refusée ni une acceptée
+   * d'avant l'installation (celles-là : l'ordre en bloc ; la base le garantit). Voie du robot des règles (rôle porte,
    * `robot:regles`). Ne fait jamais échouer la routine : sans la migration 104, ou en cas d'erreur, rien (le passage suivant réessaie). Une ligne de journal seulement si des cases ont été posées.
    */
   async function rattraperCases(config, debut) {

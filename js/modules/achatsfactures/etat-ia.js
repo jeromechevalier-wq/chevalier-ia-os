@@ -5,14 +5,20 @@
 //   acceptee marquée « Traitée » par l'ordre en bloc                 -> Traitée
 //   aucune case attendue, ou aucune décidée                          -> À traiter
 //   au moins une case décidée, pas toutes                            -> En cours
-//   toutes les cases attendues décidées                              -> Traitée
-// Repli (tables pas encore installées dans la base de l'espace, ou ligne absente) : un des quatre mots du moteur, tiré du statut seul.
+//   toutes les cases attendues décidées                              -> Traitée (seulement une facture acceptée : la case agence n'est décidée qu'à l'acceptation)
+//   statut inconnu                                                   -> « – » (expliquerEtat donne la raison pour la bulle ⓘ)
+// REPLI (la migration 104 n'est pas encore installée dans la base de l'espace, ou la ligne de la vue manque) : un des mots de l'écran, tiré du statut seul, SANS les cases :
+//   a_valider -> À traiter, acceptee -> Traitée, refusee -> Rejetée. Le mot « En cours » n'existe pas en repli (il faut les cases pour le savoir). Les anciens mots
+//   « À valider / Acceptée / Refusée » ne s'affichent plus (décision transverse). Aucune case ne se valide en repli (la porte répond « pas encore installée »).
 
 /** Le repli : les mots de l'écran (« À valider », « Acceptée », « Refusée » ne s'affichent plus, décision transverse). */
 export const LIBELLE_STATUT_REPLI = Object.freeze({ a_valider: 'À traiter', acceptee: 'Traitée', refusee: 'Rejetée' });
 
 /** Les quatre états du moteur, dans l'ordre où l'écran les montrera. */
 export const ETATS_IA = Object.freeze(['À traiter', 'En cours', 'Traitée', 'Rejetée']);
+const STATUTS = Object.freeze(['a_valider', 'acceptee', 'refusee']);
+/** La raison montrée dans la bulle ⓘ quand l'état est « – » (donnée manquante : on le dit). */
+export const RAISON_ETAT_INCONNU = 'État inconnu : le statut de cette facture n\'est pas reconnu.';
 
 const entier = (v) => {
   const n = typeof v === 'string' && /^\d+$/.test(v) ? Number(v) : v;
@@ -28,12 +34,22 @@ export function etatAffiche(etat, options = {}) {
   const statut = etat?.statut ?? options.statut ?? null;
   const attendues = entier(etat?.cases_attendues);
   const decidees = entier(etat?.cases_decidees);
-  if (options.installe === false || !etat || attendues === null || decidees === null) return LIBELLE_STATUT_REPLI[statut] ?? '–';
+  if (!STATUTS.includes(statut)) return '–';
+  if (options.installe === false || !etat || attendues === null || decidees === null) return LIBELLE_STATUT_REPLI[statut];
   if (statut === 'refusee') return 'Rejetée';
   if (statut === 'acceptee' && etat.marquee_traitee === true) return 'Traitée';
   if (attendues === 0 || decidees === 0) return 'À traiter';
   if (decidees < attendues) return 'En cours';
   return 'Traitée';
+}
+
+/**
+ * Le mot et, s'il vaut « – », la raison (bulle ⓘ). Mêmes arguments que etatAffiche.
+ * @returns {{ mot: string, explication?: string }}
+ */
+export function expliquerEtat(etat, options = {}) {
+  const mot = etatAffiche(etat, options);
+  return mot === '–' ? { mot, explication: RAISON_ETAT_INCONNU } : { mot };
 }
 
 /**
@@ -51,17 +67,24 @@ export function phraseFiabilite(f) {
 /** Le texte de la bulle « – ⓘ » quand aucune suggestion n'a encore été jugée. */
 export const FIABILITE_VIDE = 'Pas encore de suggestion jugée pour ce fournisseur.';
 
+/** Le texte quand la case a été décidée sans adresse de personne (robot de n8n, chantier relié par l'ancien chemin sans auteur connu). */
+export const VALIDEE_ANCIEN_CIRCUIT = 'validée par l\'ancien circuit';
+
 /**
- * L'étiquette d'une case (ligne de `factures_cases_ia`) : « à valider », « validée automatiquement », « validée par <nom> ». Le nom vient de `valide_par` ; une personne qui
- * n'est plus dans l'espace (`personneConnue(valide_par)` faux) : « – » avec l'explication.
+ * L'étiquette d'une case (ligne de `factures_cases_ia`) : « à valider », « validée automatiquement », « validée par <nom> », « validée par l'ancien circuit ».
+ * `valide_par` est une adresse (ou un nom de robot, ou rien) ; `nomDe(adresse)` rend le nom à afficher (sinon l'adresse) ; une personne qui n'est plus dans l'espace
+ * (`personneConnue(adresse)` faux) : « – » avec l'explication.
  * @param {{ decidee?: boolean, origine?: string|null, valide_par?: string|null }} c
  * @param {(email: string) => boolean} [personneConnue]
+ * @param {(email: string) => string|null|undefined} [nomDe]
  * @returns {{ texte: string, explication?: string }}
  */
-export function etiquetteCase(c, personneConnue = () => true) {
+export function etiquetteCase(c, personneConnue = () => true, nomDe = () => null) {
   if (!c?.decidee) return { texte: 'à valider' };
   if (c.origine === 'ia_auto') return { texte: 'validée automatiquement' };
-  const qui = typeof c.valide_par === 'string' ? c.valide_par : '';
-  if (!qui || !personneConnue(qui)) return { texte: 'validée par –', explication: 'Cette personne n\'est plus dans l\'espace' };
-  return { texte: `validée par ${qui}` };
+  const qui = typeof c.valide_par === 'string' ? c.valide_par.trim() : '';
+  if (!qui.includes('@')) return { texte: VALIDEE_ANCIEN_CIRCUIT };
+  if (!personneConnue(qui)) return { texte: 'validée par –', explication: 'Cette personne n\'est plus dans l\'espace' };
+  const nom = nomDe(qui);
+  return { texte: `validée par ${typeof nom === 'string' && nom.trim() ? nom.trim() : qui}` };
 }

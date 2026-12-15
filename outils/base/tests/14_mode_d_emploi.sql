@@ -400,8 +400,7 @@ begin
   perform set_config('app.par_ou', v_par, false);
   perform set_config('app.utilisateur', v_qui, false);
 end $$;
--- 104 : une marque « Traitée » (ordre en bloc), écrite comme la fonction du bloc (l'écran, une personne) sur une facture acceptée SANS cases (les propositions et validations
--- ont déjà leurs lignes : cases posées à l'acceptation de peupler) ; données inventées.
+-- 104 : une marque « Traitée » (ordre en bloc), écrite comme la fonction du bloc (l'écran, une personne) sur une facture acceptée SANS cases ; données inventées.
 do $$
 declare v_par text := coalesce(current_setting('app.par_ou', true), ''); v_qui text := coalesce(current_setting('app.utilisateur', true), ''); v_f uuid;
 begin
@@ -411,12 +410,22 @@ begin
    order by i.id limit 1;
   if v_f is null then raise exception '104 : aucune facture acceptée sans cases dans peupler'; end if;
   perform set_config('app.par_ou', 'ecran', false);
-  perform set_config('app.utilisateur', 'alice@exemple.test', false);
+  perform set_config('app.utilisateur', 'personne1@exemple.fr', false);
   insert into public.marques_traitee_ia (facture_id, action, lot_id, motif) values (v_f, 'poser', gen_random_uuid(), 'Ordre en bloc du mode d''emploi');
-  -- Les cases d'une facture « à valider » (propositions_ia) et la validation de sa case chantier (validations_ia), par LA FONCTION de la porte, comme l'écran.
-  select i.id into v_f from public.factures_identite i where public.statut_facture_ia(i.id) = 'a_valider' order by i.id limit 1;
+  -- Les cases d'une facture « à valider » (propositions_ia, dont une proposition de l'IA posée par la voie du robot des règles) puis le jugement de la proposition
+  -- (validations_ia) par LA FONCTION de la porte, comme l'écran (elle écrit aussi la réponse « Où » de la facture, 100).
+  select i.id into v_f from public.factures_identite i
+   where public.statut_facture_ia(i.id) = 'a_valider' and i.chantier_id is null and i.archive_le is null
+     and not exists (select 1 from public.affectations_achats a where a.facture_id = i.id)
+   order by i.id limit 1;
   if v_f is null then raise exception '104 : aucune facture à valider dans peupler'; end if;
-  perform public.valider_cases_ia(v_f, '[{"case_code": "chantier", "valeur": "aucun"}]'::jsonb);
+  perform public.assurer_cases_facture(v_f, 'arrivee');
+  perform set_config('app.par_ou', 'robot:regles', false);
+  perform set_config('app.utilisateur', 'robot:regles', false);
+  insert into public.propositions_ia (module, case_code, objet_type, objet_cle, valeur_proposee, mode_lu, declencheur) values ('achatsfactures', 'chantier', 'facture', v_f::text, 'aucun', 'manuel', 'lecture');
+  perform set_config('app.par_ou', 'ecran', false);
+  perform set_config('app.utilisateur', 'personne1@exemple.fr', false);
+  perform public.valider_cases_ia(v_f, '[{"case_code": "chantier", "valeur": "aucun", "valeur_affichee": "aucun", "proposition_attendue": "aucun"}]'::jsonb);
   perform set_config('app.par_ou', v_par, false);
   perform set_config('app.utilisateur', v_qui, false);
 end $$;
