@@ -76,11 +76,20 @@
 
 /* Les états : le MOT est toujours écrit ; la couleur seulement l'accompagne. */
 .tresorerie-etat-a_payer td { background: var(--panneau); }
-.tresorerie-etat-impaye td { background: color-mix(in srgb, var(--texte2) 22%, var(--panneau)); color: var(--texte2); font-style: italic; }
+.tresorerie-etat-impaye td { background: color-mix(in srgb, var(--texte2) 22%, var(--panneau)); color: color-mix(in srgb, var(--texte2) 70%, var(--texte)); font-style: italic; }   /* T3 : gris plus soutenu, 4,5:1 en clair et en sombre */
 .tresorerie-etat-paye td, .tresorerie-etat-recu td { background: color-mix(in srgb, var(--info) 24%, var(--panneau)); }
 .tresorerie-etat-a_recevoir td { background: color-mix(in srgb, var(--succes) 24%, var(--panneau)); }
 .tresorerie-etat-delegation td, .tresorerie-etat-delegation_reglee td { background: color-mix(in srgb, var(--info) 46%, var(--panneau)); }
 .tresorerie-etat-impaye .tresorerie-etiquette { font-style: normal; }
+/* T3 (15/12/2026) : lisible en clair ET en sombre (contraste d'au moins 4,5:1 mesuré par tests/e2e/tresorerie-mode-clair.spec.js). Les fonds ne changent pas ; seul le texte gris posé SUR un fond
+   d'état devient un gris plus soutenu (toujours tiré des variables du thème), et le texte gris d'une délégation (le fond le plus foncé) prend la couleur du texte. */
+.tresorerie-etat-impaye .tresorerie-montant small, .tresorerie-etat-impaye .tresorerie-parts, .tresorerie-etat-impaye .tresorerie-mention,
+.tresorerie-etat-paye .tresorerie-montant small, .tresorerie-etat-paye .tresorerie-parts, .tresorerie-etat-paye .tresorerie-mention,
+.tresorerie-etat-recu .tresorerie-montant small, .tresorerie-etat-recu .tresorerie-parts, .tresorerie-etat-recu .tresorerie-mention,
+.tresorerie-etat-a_recevoir .tresorerie-montant small, .tresorerie-etat-a_recevoir .tresorerie-parts, .tresorerie-etat-a_recevoir .tresorerie-mention { color: color-mix(in srgb, var(--texte2) 60%, var(--texte)); }
+.tresorerie-etat-delegation .tresorerie-montant small, .tresorerie-etat-delegation .tresorerie-parts, .tresorerie-etat-delegation .tresorerie-mention,
+.tresorerie-etat-delegation_reglee .tresorerie-montant small, .tresorerie-etat-delegation_reglee .tresorerie-parts, .tresorerie-etat-delegation_reglee .tresorerie-mention { color: var(--texte); }
+.tresorerie-etat-delegation .tresorerie-urgent, .tresorerie-etat-delegation_reglee .tresorerie-urgent { color: color-mix(in srgb, var(--attention) 70%, var(--texte)); }
 
 /* Étiquettes d'échéance : « 5 j » rouge, « dans 4 j » orange, « dans 30 j » gris, « traite dans 12 j » rouge. */
 .tresorerie-etiquette { display: inline-flex; align-items: center; padding: 0 var(--esp-3); border-radius: 999px; font-size: var(--fs-petit); font-weight: var(--poids-moyen); white-space: nowrap; font-style: normal; }
