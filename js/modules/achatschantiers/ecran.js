@@ -198,6 +198,7 @@ export function rendreEcran(conteneur, { seul = null, poste = null, memoire = me
     const numero = ++numeroLecture; // une lecture plus récente rend celle-ci caduque : sa réponse tardive est ignorée
     if (!silencieux) { lecture = 'chargement'; rendre(); }
     const d = donnees();
+    const ep = memoire?.epoque(); // relecture Fable : une lecture partie avant une écriture n'est jamais rangée
     const [c, ch, fa] = await Promise.allSettled([d.chargerChantiers(), d.chargerChiffres(), d.chargerFavoris()]);
     if (!vivant || numero !== numeroLecture) return;
     const avant = arrierePlan ? [chantiers, chiffres, favorisDispo, favorisLus, avertissement] : null;
@@ -216,7 +217,7 @@ export function rendreEcran(conteneur, { seul = null, poste = null, memoire = me
     if (ch.status === 'fulfilled') chiffres = ch.value.chiffres; else if (!silencieux) chiffres = null;
     if (ch.status === 'fulfilled' && ch.value.tronque) avertissement = avertissement || ch.value.message;
     if (fa.status === 'fulfilled') { favorisDispo = true; favorisLus = fa.value; favoris.charger(fa.value); } else if (!silencieux) { favorisDispo = false; favorisLus = null; }
-    if (lecture === 'ok' && c.status === 'fulfilled') memoire?.garder(cleMemoire(), { chantiers, chiffres, favorisDispo, favorisLus, avertissement });
+    if (lecture === 'ok' && c.status === 'fulfilled') memoire?.garder(cleMemoire(), { chantiers, chiffres, favorisDispo, favorisLus, avertissement }, { epoque: ep, lueA: luA });
     // PERF1 · P1 : une relecture d'arrière-plan qui rend les mêmes données ne redessine rien (aucun clignotement).
     if (avant && !etaitRatee && !relectureRatee && memesDonnees(avant, [chantiers, chiffres, favorisDispo, favorisLus, avertissement])) return;
     rendre();
@@ -338,7 +339,9 @@ export function rendreEcran(conteneur, { seul = null, poste = null, memoire = me
     boutonNouveau.disabled = !pret;
     barre.element.hidden = !(pret && chantiers.length > 0);
     avis.hidden = !(pret && avertissement) && !(pret && !favorisDispo) && !(pret && relectureRatee);
-    avis.textContent = !pret ? '' : [relectureRatee ? texteRelectureImpossible(luA) : '', avertissement, favorisDispo ? '' : 'Les favoris ne sont pas disponibles pour l’instant.'].filter(Boolean).join(' ');
+    // PERF1 · P1 : la phrase de la relecture ratée porte data-role="relecture-impossible" (le même repère sur tous les écrans).
+    const mots = !pret ? [] : [relectureRatee ? h('span', { dataset: { role: 'relecture-impossible' } }, texteRelectureImpossible(luA)) : '', avertissement, favorisDispo ? '' : 'Les favoris ne sont pas disponibles pour l’instant.'].filter(Boolean);
+    remplir(avis, ...mots.flatMap((m, i) => (i === 0 ? [m] : [' ', m])));
     remplir(compteur, '');
     if (etatAcces === 'chargement' || (etatAcces === 'connecte' && lecture === 'chargement')) { remplir(zone, chargement()); boutonExport.disabled = true; return; }
     if (etatAcces !== 'connecte') { dessinerEtatAcces(zone, etatAcces, (forcer) => verifier(forcer)); boutonExport.disabled = true; return; }
@@ -451,6 +454,13 @@ export function rendreEcran(conteneur, { seul = null, poste = null, memoire = me
     toast('Export téléchargé', { duree: DUREE_MESSAGE });
   }
 
+  // PERF1 · P1 : l'état de l'instantané est posé AVANT l'abonnement aux favoris (l'abonnement dessine tout de suite : sinon un rond passerait un instant).
+  if (instantane?.valeur) {
+    const v = instantane.valeur;
+    chantiers = v.chantiers ?? []; chiffres = v.chiffres ?? null; favorisDispo = v.favorisDispo === true; favorisLus = v.favorisLus ?? null; avertissement = v.avertissement ?? '';
+    if (favorisDispo && favorisLus) favoris.charger(favorisLus);
+    etatAcces = 'connecte'; lecture = 'ok'; luA = instantane.quand;
+  }
   // Une étoile qui change redessine la liste tout de suite ; un échec d'enregistrement du favori est dit à l'endroit habituel des erreurs.
   const arreterFavoris = favoris.abonner(() => { const e = favoris.lireErreur(); if (e) montrerErreurAction(e.message); rendre(); });
   // La position de défilement est gardée dans l'onglet (au plus une fois par image) pour être reprise au retour.
@@ -459,13 +469,8 @@ export function rendreEcran(conteneur, { seul = null, poste = null, memoire = me
   if (poste) conteneur.addEventListener('scroll', surDefilement, { passive: true });
   // PERF1 · P1 : l'instantané (s'il y en a un) remet tout de suite la liste de la visite d'avant, dessinée juste après le montage (après la remise à zéro du défilement
   // faite par ecrans.js, pour que la position gardée soit reprise) ; elle est relue en arrière-plan.
-  if (instantane?.valeur) {
-    const v = instantane.valeur;
-    chantiers = v.chantiers ?? []; chiffres = v.chiffres ?? null; favorisDispo = v.favorisDispo === true; favorisLus = v.favorisLus ?? null; avertissement = v.avertissement ?? '';
-    if (favorisDispo && favorisLus) favoris.charger(favorisLus);
-    etatAcces = 'connecte'; lecture = 'ok'; luA = instantane.quand;
-    queueMicrotask(() => { if (vivant) rendre(); });
-  } else rendre();
+  if (instantane?.valeur) queueMicrotask(() => { if (vivant) rendre(); });
+  else rendre();
   void verifier(false, !!instantane?.valeur);
   return () => { vivant = false; arreterFavoris(); conteneur.removeEventListener('scroll', surDefilement); if (imageDefilement) cancelAnimationFrame(imageDefilement); };
 }

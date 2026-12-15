@@ -249,8 +249,11 @@ export function rendreEcran(conteneur, { filtre = null, vues = null, memoire = m
   }
 
   /** Range le dernier état lu de la liste dans la mémoire du module (PERF1 · P1). */
+  let epoqueLecture; // l'époque des écritures au départ de la lecture (relecture Fable : une lecture partie avant une écriture n'est jamais rangée)
   function garderInstantane() {
-    memoire?.garder(cleMemoire(), { toutes, complete, analysesLues, messageLecture, testsLus, limiteLecture, fichesLues, essais, pastilles, favorisDispo, favorisLus, prefs: prefs?.instantane() ?? null });
+    if (lecture !== 'ok' || etatAcces !== 'connecte') return;
+    memoire?.garder(cleMemoire(), { toutes, complete, analysesLues, messageLecture, testsLus, limiteLecture, fichesLues, essais, pastilles, favorisDispo, favorisLus,
+      prefs: prefs?.instantane() ?? instantane?.valeur?.prefs ?? null }, { epoque: epoqueLecture, lueA: luA });
   }
 
   /** Lit les factures (obligatoire), puis le nombre de lignes et les favoris (facultatifs : leur échec ne bloque pas la liste). `silencieux` : relecture après une écriture. */
@@ -258,6 +261,7 @@ export function rendreEcran(conteneur, { filtre = null, vues = null, memoire = m
     const numero = ++numeroLecture;
     if (!silencieux) { lecture = 'chargement'; rendre(); }
     const d = donnees();
+    const ep = memoire?.epoque();
     let lue;
     try { lue = await d.chargerFactures(); } catch (e) {
       if (!vivant || numero !== numeroLecture) return;
@@ -275,7 +279,7 @@ export function rendreEcran(conteneur, { filtre = null, vues = null, memoire = m
       lignesContenuDeLaListe(d, lue.liste, { analysesLues: lue.analysesLues, complete: lue.complete }),
       typeof d.chargerIbansReconnus === 'function' ? d.chargerIbansReconnus() : Promise.resolve([])]);
     if (!vivant || numero !== numeroLecture) return;
-    const avant = arrierePlan ? JSON.stringify([toutes, complete, analysesLues, testsLus, limiteLecture, fichesLues, essais, pastilles, favorisDispo, favorisLus]) : null;
+    const avant = arrierePlan ? [toutes, complete, analysesLues, testsLus, limiteLecture, fichesLues, essais, pastilles, favorisDispo, favorisLus] : null;
     toutes = lue.liste; complete = lue.complete; analysesLues = lue.analysesLues; messageLecture = lue.complete ? '' : lue.message;
     testsLus = lue.testsLus === true;
     limiteLecture = lue.limiteLecture ?? null;
@@ -291,12 +295,12 @@ export function rendreEcran(conteneur, { filtre = null, vues = null, memoire = m
     favorisLus = favorisDispo ? fa.value : null;
     if (favorisDispo) favoris.charger(fa.value);
     const etaitRatee = relectureRatee;
-    luA = Date.now(); relectureRatee = false;
+    luA = Date.now(); relectureRatee = false; epoqueLecture = ep;
     garderInstantane();
     const aExaminer = nombreAExaminer(toutes, complete);
     if (aExaminer !== null) annoncerCompteur(CLE_COMPTEUR_FACTURES, aExaminer); // le compteur du menu suit la liste lue (A21), sans nouvelle lecture
     // PERF1 · P1 : une relecture d'arrière-plan qui rend les mêmes données ne redessine rien (aucun clignotement).
-    if (!etaitRatee && avant !== null && memesDonnees(avant, JSON.stringify([toutes, complete, analysesLues, testsLus, limiteLecture, fichesLues, essais, pastilles, favorisDispo, favorisLus]))) return;
+    if (!etaitRatee && avant !== null && memesDonnees(avant, [toutes, complete, analysesLues, testsLus, limiteLecture, fichesLues, essais, pastilles, favorisDispo, favorisLus])) return;
     rendre();
   }
 
@@ -504,10 +508,11 @@ export function rendreEcran(conteneur, { filtre = null, vues = null, memoire = m
     if (pret && limiteLecture) mots.push(texteBandeauLimite(limiteLecture.limite, limiteLecture.nombre));
     if (pret && !analysesLues) mots.push(MESSAGE_ANALYSES_NON_LUES);
     if (pret && peutEtreAncienne) mots.push(MESSAGE_PEUT_ETRE_ANCIENNE);
-    if (pret && relectureRatee && !peutEtreAncienne) mots.push(texteRelectureImpossible(luA));
+    // PERF1 · P1 : la phrase de la relecture ratée porte data-role="relecture-impossible" (le même repère sur tous les écrans).
+    if (pret && relectureRatee && !peutEtreAncienne) mots.push(h('span', { dataset: { role: 'relecture-impossible' } }, texteRelectureImpossible(luA)));
     if (pret && !favorisDispo) mots.push('Les favoris ne sont pas disponibles pour l’instant.');
     avis.hidden = mots.length === 0;
-    avis.textContent = mots.join(' ');
+    remplir(avis, ...mots.flatMap((m, i) => (i === 0 ? [m] : [' ', m])));
     remplir(compteur, '');
     if (etatAcces === 'chargement' || (etatAcces === 'connecte' && lecture === 'chargement')) { remplir(zone, chargement()); boutonExport.disabled = true; return; }
     if (etatAcces !== 'connecte') { dessinerEtatAcces(zone, etatAcces, (forcer) => verifier(forcer)); boutonExport.disabled = true; return; }
@@ -658,7 +663,7 @@ export function rendreEcran(conteneur, { filtre = null, vues = null, memoire = m
   // Une étoile qui change redessine la liste tout de suite ; un échec d'enregistrement du favori est dit à l'endroit habituel des erreurs (la fenêtre Filtres le dit aussi chez elle).
   const arreterFavoris = favoris.abonner(() => { rendre(); });
   // PR P8 : les préférences arrivées (ou changées) redessinent le titre et le tableau ; la liste ne les a pas attendues.
-  prefs?.ecouter(() => { if (!vivant) return; majTitre(); rendre(); });
+  prefs?.ecouter(() => { if (!vivant) return; garderInstantane(); majTitre(); rendre(); });
   if (dev) majTitre();
   // PERF1 · P1 : l'instantané (s'il y en a un) remet tout de suite la liste de la visite d'avant ; elle est relue en arrière-plan.
   if (instantane?.valeur) {
@@ -667,7 +672,7 @@ export function rendreEcran(conteneur, { filtre = null, vues = null, memoire = m
     limiteLecture = v.limiteLecture ?? null; fichesLues = v.fichesLues === true; essais = v.essais ?? null; pastilles = v.pastilles ?? {}; favorisDispo = v.favorisDispo === true; favorisLus = v.favorisLus ?? null;
     if (favorisDispo && favorisLus) favoris.charger(favorisLus);
     if (!testsLus && criteres.tests) criteres = { ...criteres, tests: '' };
-    etatAcces = 'connecte'; lecture = 'ok'; luA = instantane.quand;
+    etatAcces = 'connecte'; lecture = 'ok'; luA = instantane.quand; epoqueLecture = memoire.epoque();
   }
   rendre();
   void verifier(false, !!instantane?.valeur);

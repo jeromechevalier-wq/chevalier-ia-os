@@ -66,14 +66,28 @@ describe('P1 mémoire des instantanés', () => {
     assert.equal(m.retrouver('base#factures'), null);
   });
 
-  test('P1.3 classement des POST : lectures connues d’un côté, tout le reste compte comme une écriture', () => {
+  test('P1.3 classement des POST : lectures connues (liste fermée) d’un côté, tout le reste compte comme une écriture', () => {
     for (const [chemin, corps] of [['/rest/v1/rpc/lister_favoris_os', {}], ['/rest/v1/rpc/liste_unites', {}], ['/rest/v1/rpc/demander_ticket_n8n', {}], ['/rest/v1/rpc/enregistrer_preference_personne', {}],
-      ['/storage/v1/object/sign/factures/a.pdf', {}], ['/action/rechercher_achats', {}], ['/action/tresorerie_lire_tableau', {}], ['/action/achats_lancer_lecture_courrier', { etat: true }], ['/action/suggestions_articles', { etape: 'etat' }]]) {
+      ['/storage/v1/object/sign/factures/a.pdf', {}], ['/action/rechercher_achats', {}], ['/action/achats_lancer_lecture_courrier', { etat: true }], ['/action/suggestions_articles', { etape: 'etat' }]]) {
       assert.equal(estEcriture(chemin, corps), false, chemin);
     }
-    for (const [chemin, corps] of [['/action/archiver_facture', { id: 'f1' }], ['/action/suggestions_articles', { etape: 'lancer' }], ['/rest/v1/rpc/basculer_favori_os', {}], ['/action/courrier_trier', {}]]) {
+    for (const [chemin, corps] of [['/action/archiver_facture', { id: 'f1' }], ['/action/suggestions_articles', { etape: 'lancer' }], ['/rest/v1/rpc/basculer_favori_os', {}], ['/action/courrier_trier', {}], ['/action/tresorerie_lire_tableau', {}], ['/action/achats_lancer_lecture_courrier', {}], ['/action/x_lire_y', {}], ['/rest/v1/rpc/lister_tout_et_ecrire', {}]]) {
       assert.equal(estEcriture(chemin, corps), true, chemin);
     }
+  });
+
+  test('P1.3 époque : une lecture partie avant une écriture n’est pas rangée ; l’heure gardée est celle de la lecture', () => {
+    const s = fauxSignal();
+    const m = creerMemoire({ abonner: s.abonner, maintenant: () => 5000 });
+    const avant = m.epoque();
+    s.ecrire();
+    assert.equal(m.garder('base#articles', { x: 1 }, { epoque: avant }), false);
+    assert.equal(m.retrouver('base#articles'), null, 'lecture lente partie avant l’écriture : rien de rangé');
+    const apres = m.epoque();
+    assert.equal(m.garder('base#articles', { x: 2 }, { epoque: apres, lueA: 1234 }), true);
+    assert.deepEqual(m.retrouver('base#articles'), { valeur: { x: 2 }, quand: 1234 });
+    assert.equal(m.garder('base#articles', { x: 3 }), true, 'sans époque : rangé');
+    assert.equal(m.retrouver('base#articles').quand, 5000);
   });
 
   test('P1.0 au plus INSTANTANES_MAX instantanés par module : les plus anciens sont oubliés', () => {

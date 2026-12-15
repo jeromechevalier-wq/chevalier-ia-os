@@ -175,6 +175,7 @@ function monter(conteneur, { refId, articleId = null, poste = null, mode, charge
     etatAcces = acces;
     if (acces !== 'connecte') { etat = 'acces'; memoire?.oublier(cleMemoire()); montrerRelecture(false); dessiner(); return; }
     let recu;
+    const ep = memoire?.epoque();
     try {
       recu = await chargerDonnees(id);
     } catch (e) {
@@ -185,7 +186,7 @@ function monter(conteneur, { refId, articleId = null, poste = null, mode, charge
       return;
     }
     if (!vivant || numero !== numeroLecture) return;
-    luA = Date.now(); montrerRelecture(false);
+    luA = Date.now(); epoqueLecture = ep; montrerRelecture(false);
     // PERF1 · P1 : une relecture qui rend les mêmes données ne redessine rien (aucun clignotement) ; seuls les états des fournisseurs sont relus.
     if (silencieux && etat === 'ok' && memesDonnees(recu, lu)) { garderInstantane(); if (modele && mode === 'fiche') void chargerEtats(); return; }
     lu = recu;
@@ -193,7 +194,11 @@ function monter(conteneur, { refId, articleId = null, poste = null, mode, charge
   }
 
   /** Range le dernier état lu de la fiche dans la mémoire du module (PERF1 · P1). */
-  function garderInstantane() { if (lu && etat === 'ok') memoire?.garder(cleMemoire(), { lu, etats }); }
+  let epoqueLecture; // l'époque des écritures au départ de la lecture principale (relecture Fable)
+  function garderInstantane(ep) {
+    if (!lu || etat !== 'ok' || (ep !== undefined && ep !== epoqueLecture)) return;
+    memoire?.garder(cleMemoire(), { lu, etats }, { epoque: epoqueLecture, lueA: luA });
+  }
 
   /** Calcule la fiche à partir de `lu` et la dessine. */
   function appliquer(silencieux) {
@@ -228,13 +233,14 @@ function monter(conteneur, { refId, articleId = null, poste = null, mode, charge
     // Sans le module Prix et hausses dans l'espace (décision du 06/12/2026) : aucune pastille et aucune lecture de hausses ; ce n'est pas une donnée manquante, rien n'est écrit à la place.
     if (!prixEtHaussesPossible()) { if (blocCmp?.element?.isConnected && contenuCmp) blocCmp.mettre(contenuCmp()); return; }
     const numero = ++numeroEtats;
+    const ep = memoire?.epoque();
     const ids = (modele?.membres ?? []).map((m) => m.id);
     let r = null;
     try { r = await lireEtats(ids); } catch (e) { r = (e?.code === 'reconnexion' && etats) ? null : { hausses: null, negociations: null }; // reconnexion : on garde les états déjà lus ; sinon « – ⓘ » (jamais un silence qui passe pour « rien à décider »)
       if (e?.code !== 'reconnexion') console.warn('Fiche article : états illisibles', e?.code ?? e?.message); }
     if (!vivant || numero !== numeroEtats || !r) return;
     etats = r;
-    garderInstantane();
+    garderInstantane(ep);
     if (blocCmp?.element?.isConnected && contenuCmp) blocCmp.mettre(contenuCmp());
   }
 
@@ -566,7 +572,7 @@ function monter(conteneur, { refId, articleId = null, poste = null, mode, charge
 
   // PERF1 · P1 : avec un instantané, la fiche de la visite d'avant s'affiche tout de suite (aucun rond) ; elle est relue en arrière-plan.
   if (instantane?.valeur?.lu) {
-    lu = instantane.valeur.lu; etats = instantane.valeur.etats ?? null; luA = instantane.quand; etatAcces = 'connecte';
+    lu = instantane.valeur.lu; etats = instantane.valeur.etats ?? null; luA = instantane.quand; epoqueLecture = memoire.epoque(); etatAcces = 'connecte';
     appliquer(false);
     void charger(true);
   } else {

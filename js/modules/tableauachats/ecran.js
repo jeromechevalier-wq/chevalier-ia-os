@@ -8,8 +8,7 @@ import { CLE_COMPTEUR_HAUSSES, ROUTE_TABLEAU } from './compteur-hausses.js';
 import { lirePeriodeAchats, recompterNegociations } from '../achatscommun/periode-base.js';
 import { verifierAcces } from '../../os/acces-base.js';
 import { memoireTableau } from './memoire.js';
-/** PERF1 · P1 : le texte du rond pendant la lecture des prix (même texte que l'onglet « Prix » et la courbe des fiches). */
-const TEXTE_CHARGEMENT_PRIX = 'Chargement des prix…';
+import { TEXTE_CHARGEMENT_PRIX } from '../achatscommun/courbe-groupe.js'; // PERF1 · P1 : le même texte que la courbe des fiches
 import { cleInstantane, memesDonnees, texteRelectureImpossible } from '../achatscommun/instantanes.js';
 import { enteteListe } from '../crm/barre-liste.js';
 import { texteAcces, TEXTE_CHARGEMENT } from '../achatscommun/etat.js';
@@ -190,16 +189,18 @@ export function rendreEcran(conteneur, { liste = null, lire = lireDonnees, lireL
   document.addEventListener('keydown', surTouche);
 
   /** Range le dernier état lu dans la mémoire du module (PERF1 · P1) : les prix (avec leurs calculs et négociations posés dessus), les factures et le « Poids € ». */
-  function garderInstantane() {
-    if (!hausses || !prix.donnees) return;
-    memoireOnglets?.garder(cleMemoire(), { prix: prix.donnees, donnees, poids: poids.etat === 'ok' || poids.etat === 'absent' ? poids : null });
+  // Relecture Fable : `ep` = l'époque des écritures notée au départ d'une lecture à part (factures, calculs, poids) ; elle doit être celle de la lecture des prix.
+  let epoqueLecture;
+  function garderInstantane(ep) {
+    if (!hausses || !prix.donnees || (ep !== undefined && ep !== epoqueLecture)) return;
+    memoireOnglets?.garder(cleMemoire(), { prix: prix.donnees, donnees, poids: poids.etat === 'ok' || poids.etat === 'absent' ? poids : null }, { epoque: epoqueLecture, lueA: luA });
   }
   /** PERF1 · P1 : l'instantané se dessine tout de suite (la période de la session est déjà connue), puis l'accès, la période et les prix sont relus en arrière-plan. */
   async function demarrerDepuisInstantane(v) {
     prix = { donnees: v.prix, erreur: null, chargement: false }; prixDemande = true;
     if (v.donnees) donnees = v.donnees;
     if (v.poids) { poids = v.poids; poidsDemande = true; }
-    luA = instantane.quand;
+    luA = instantane.quand; epoqueLecture = memoireOnglets.epoque();
     memoire = memoireParDefaut();
     pret = true;
     remplir(corps, liste ? null : barre, zone);
@@ -213,6 +214,7 @@ export function rendreEcran(conteneur, { liste = null, lire = lireDonnees, lireL
     await lireLaPeriode();
     if (!vivant) return;
     await chargerLesPrix({ arrierePlan: true });
+    if (vivant && v.poids) void chargerLePoids({ silencieux: true }); // relecture Fable : le « Poids € » est relu aussi, en silence
     if (vivant) lancerCharger();
   }
 
@@ -255,7 +257,8 @@ export function rendreEcran(conteneur, { liste = null, lire = lireDonnees, lireL
     const n = ++numero;
     enCours = true; erreur = null;
     majBarre(); if (ONGLETS_FACTURES.includes(onglet)) majContenu(); // l'onglet des prix ne se redessine pas (une carte ouverte, le focus et les graphiques restent)
-    try { const d = await lire(); if (!vivant || n !== numero) return; donnees = d; garderInstantane(); } catch (e) {
+    const ep = memoireOnglets?.epoque();
+    try { const d = await lire(); if (!vivant || n !== numero) return; donnees = d; garderInstantane(ep); } catch (e) {
       if (!vivant || n !== numero) return;
       erreur = e?.code === 'reconnexion' ? 'reconnexion' : 'lecture';
       console.warn('Tableau de bord : lecture impossible', e?.code ?? e?.message);
@@ -266,11 +269,12 @@ export function rendreEcran(conteneur, { liste = null, lire = lireDonnees, lireL
   /** `arrierePlan` (PERF1 · P1) : relecture d'un instantané déjà affiché : rien ne se redessine pendant la lecture, ni après si les prix n'ont pas changé. */
   async function chargerLesPrix({ arrierePlan = false } = {}) {
     const n = ++numeroPrix;
+    const ep = memoireOnglets?.epoque();
     prix = { ...prix, erreur: null, chargement: true };
     majBarre(); if (!arrierePlan && (onglet === 'prix' || onglet === 'lignes' || onglet === 'fournisseurs')) majContenu();
     try {
       const [d] = await Promise.all([lireLesPrix(), chargerMoi()]); if (!vivant) { rendrePremierNombre(null); return; } if (n !== numeroPrix) return;
-      luA = Date.now();
+      luA = Date.now(); epoqueLecture = ep;
       const ancien = prix.donnees;
       if (arrierePlan && !relectureRatee && ancien && memesDonnees({ ...ancien, calculs: undefined, negociations: undefined }, d)) {
         // Mêmes prix : l'affichage reste tel quel ; les négociations et le calcul du surcoût sont relus sur place (seules leurs zones se redessinent).
@@ -310,12 +314,13 @@ export function rendreEcran(conteneur, { liste = null, lire = lireDonnees, lireL
    * prix affichés remplacés par d'autres (qui ont alors leur propre lecture du calcul).
    */
   async function chargerLesCalculs(d) {
+    const ep = memoireOnglets?.epoque();
     let c = null;
     try { c = await lireLesCalculs(); } catch (e) { console.warn('Prix et hausses : calcul du surcoût en deux montants indisponible', e?.code ?? e?.message); c = null; }
     if (!vivant || prix.donnees !== d) return;
     if (c === null && d.calculs) return; // PERF1 · P1 : une relecture ratée garde le calcul déjà affiché
     d.calculs = c ?? null;
-    garderInstantane();
+    garderInstantane(ep);
     if (onglet === 'prix' && surCalculs) surCalculs();
   }
   /**
@@ -331,14 +336,20 @@ export function rendreEcran(conteneur, { liste = null, lire = lireDonnees, lireL
     if (onglet === 'prix' && surNegociations) surNegociations();
     return n !== null; // faux : la relecture a échoué (la carte garde ce qu'elle savait)
   }
-  async function chargerLePoids() {
+  /** `silencieux` (PERF1 · P1, relecture Fable) : relecture au retour depuis l'instantané : pas d'état « calcul », valeur gardée si la lecture échoue, redessin seulement si changé. */
+  async function chargerLePoids({ silencieux = false } = {}) {
     poidsDemande = true;
-    poids = { etat: 'calcul', classes: poids.classes, tronque: poids.tronque };
-    if (onglet === 'prix' && surPoids) surPoids();
-    const r = await lireLePoids();
+    const ep = memoireOnglets?.epoque();
+    const silence = silencieux && (poids.etat === 'ok' || poids.etat === 'absent');
+    if (!silence) { poids = { etat: 'calcul', classes: poids.classes, tronque: poids.tronque }; if (onglet === 'prix' && surPoids) surPoids(); }
+    let r;
+    try { r = await lireLePoids(); } catch { r = { etat: 'erreur', classes: poids.classes, tronque: poids.tronque }; }
     if (!vivant) return;
-    poids = { etat: r.etat, classes: r.classes, tronque: Boolean(r.tronque) };
-    garderInstantane();
+    const lu = { etat: r.etat, classes: r.classes, tronque: Boolean(r.tronque) };
+    if (silence && (lu.etat !== 'ok' && lu.etat !== 'absent')) return;
+    if (silence && memesDonnees(lu, poids)) return;
+    poids = lu;
+    garderInstantane(ep);
     if (onglet === 'prix' && surPoids) surPoids();
   }
   async function chargerLesFournisseurs() {
@@ -426,7 +437,8 @@ export function rendreEcran(conteneur, { liste = null, lire = lireDonnees, lireL
     if (s.erreur && !s.donnees) return blocErreur(TEXTE_ERREUR[nom], relire);
     if (!s.donnees) return chargement(onglet === 'lignes' ? 'Chargement des lignes d’achat…' : onglet === 'prix' ? 'Chargement des prix…' : onglet === 'fournisseurs' ? 'Chargement des fournisseurs…' : 'Chargement des tableaux…');
     const avis = [];
-    if (s.erreur) avis.push(alerte(s === prix && relectureRatee ? texteRelectureImpossible(luA) : 'L’actualisation a échoué : les chiffres affichés datent de la lecture précédente.'));
+    if (s.erreur && s === prix && relectureRatee) { const a = alerte(texteRelectureImpossible(luA)); a.dataset.role = 'relecture-impossible'; avis.push(a); } // repère commun à tous les écrans
+    else if (s.erreur) avis.push(alerte('L’actualisation a échoué : les chiffres affichés datent de la lecture précédente.'));
     if (s.donnees.message) avis.push(h('p', { class: 'ta-alerte', role: 'status', dataset: { role: 'plafond' } }, s.donnees.message));
     // Fournisseurs lit aussi les lignes de prix : si cette lecture a touché le plafond, on le dit aussi (une seule fois si c'est le même message).
     if (onglet === 'fournisseurs' && prix.donnees && prix.donnees.message && prix.donnees.message !== s.donnees.message) avis.push(h('p', { class: 'ta-alerte', role: 'status', dataset: { role: 'plafond-prix' } }, prix.donnees.message));

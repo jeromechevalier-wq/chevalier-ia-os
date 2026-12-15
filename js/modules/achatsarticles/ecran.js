@@ -172,14 +172,17 @@ export function rendreEcran(conteneur, { lire: lireTout = lireDonnees, lireLePoi
    */
   async function chargerSurcouts(silencieux = false) {
     const mien = ++numeroSurcouts;
+    const ep = memoire?.epoque();
     if (!silencieux || surcoutsLus === undefined) { surcoutsLus = undefined; maj(); }
     let r;
     try { r = await lireTousLesSurcouts(); } catch { r = 'panne'; }
     if (!vivant || mien !== numeroSurcouts) return;
     if (silencieux && surcoutsLus instanceof Map && !(r instanceof Map) && r !== 'trop') return; // PERF1 · P1 : une relecture ratée garde les surcoûts affichés
-    surcoutsLus = r instanceof Map ? r : (r === 'trop' ? 'trop' : 'panne');
-    garderInstantane();
-    maj();
+    const nouveau = r instanceof Map ? r : (r === 'trop' ? 'trop' : 'panne');
+    const pareil = silencieux && memesDonnees(nouveau, surcoutsLus);
+    if (!pareil) surcoutsLus = nouveau;
+    garderInstantane(ep);
+    if (!pareil) maj();
   }
   // ---------------------------------------------------------------- état
   let donnees = null;
@@ -243,16 +246,19 @@ export function rendreEcran(conteneur, { lire: lireTout = lireDonnees, lireLePoi
   const valeurHausseArticle = (x) => (hausses && statuts instanceof Map ? hausseDArticle(statuts, hausses, x).total : null);
   async function chargerStatuts() {
     const mien = ++numeroStatuts;
+    const ep = memoire?.epoque();
     if (lectureAvoirs) void lancerAvoirs();
     if (statuts === null) { statuts = undefined; maj(); }
     let r = null;
     try { r = await lireLesStatuts(); } catch (e) { console.warn('Articles : négociations indisponibles', e?.code ?? e?.message); }
     if (!vivant || mien !== numeroStatuts) return;
     if (r === null && statuts instanceof Map) return; // PERF1 · P1 : une relecture ratée garde les négociations affichées (« Réessayer » seulement sans rien à montrer)
-    statuts = statutsParArticle(r ?? null);
-    if (lectureHausses && statuts instanceof Map) void lancerHausses();
-    garderInstantane();
-    maj();
+    const nouveaux = statutsParArticle(r ?? null);
+    const pareil = statuts instanceof Map && memesDonnees(nouveaux, statuts);
+    if (!pareil) statuts = nouveaux;
+    if (!pareil && lectureHausses && statuts instanceof Map) void lancerHausses();
+    garderInstantane(ep);
+    if (!pareil) maj();
   }
   const prefs = creerPreferencesListe({ typeListe: TYPE_LISTE, colonnes: COLONNES_ARTICLES, etatValide, nomsFournis: VUES_ARTICLES.map((v) => v.nom), lireEtat: () => etatCourant(), raisonIllisible: BULLE_VUE_ILLISIBLE, depart: instantane?.valeur?.prefs ?? null,
     colonneTriee: () => COLONNES_ARTICLES.find((c) => c.tri === tri.critere)?.id ?? null, vueFournie: () => vueArticles(vueId) });
@@ -364,10 +370,13 @@ export function rendreEcran(conteneur, { lire: lireTout = lireDonnees, lireLePoi
   let moi = '';
   // PERF1 · P1 : l'instantané (s'il y en a un) remet tout de suite la liste, le « Poids € », les surcoûts et les négociations de la visite d'avant.
   let luA = null; // heure de la dernière lecture réussie de la liste
-  function garderInstantane() {
+  let epoqueLecture; // l'époque des écritures notée au départ de la lecture principale (relecture Fable : une lecture partie avant une écriture n'est jamais rangée)
+  /** `ep` : l'époque notée au départ d'une lecture secondaire (poids, surcoûts, négociations) ; elle doit être celle de la lecture principale. */
+  function garderInstantane(ep) {
     if (!donnees || !memoire) return;
+    if (ep !== undefined && ep !== epoqueLecture) return;
     memoire.garder(cleMemoire(), { donnees, poidsEtat: poidsEtat === 'ok' || poidsEtat === 'absent' ? poidsEtat : null, poidsLu, surcoutsLus: surcoutsLus instanceof Map || surcoutsLus === 'trop' ? surcoutsLus : undefined,
-      statuts: statuts instanceof Map ? statuts : undefined, moi, prefs: prefs.instantane() });
+      statuts: statuts instanceof Map ? statuts : undefined, moi, prefs: prefs.instantane() ?? instantane?.valeur?.prefs ?? null }, { epoque: epoqueLecture, lueA: luA });
   }
   function montrerRelecture(ratee) {
     blocRelecture.hidden = !ratee || !donnees;
@@ -376,7 +385,8 @@ export function rendreEcran(conteneur, { lire: lireTout = lireDonnees, lireLePoi
   if (instantane) {
     const v = instantane.valeur;
     donnees = v.donnees; poidsEtat = v.poidsEtat; poidsLu = v.poidsLu ?? poidsLu; surcoutsLus = v.surcoutsLus; statuts = v.statuts; moi = v.moi ?? '';
-    luA = instantane.quand;
+    luA = instantane.quand; // l'heure de la lecture principale de la visite d'avant
+    epoqueLecture = memoire.epoque();
     chargement = false;
     poserDepart();
   }
@@ -900,8 +910,10 @@ export function rendreEcran(conteneur, { lire: lireTout = lireDonnees, lireLePoi
     if (!silencieux && numeroStatuts === 0) void chargerStatuts(); // une seule fois ; ensuite seulement par « Réessayer »
     let reconnexion = false;
     let pareil = false; // PERF1 · P1 : une relecture qui rend les mêmes données ne redessine rien (aucun clignotement)
+    const ep = memoire?.epoque();
     try {
       const lues = await lire(); if (mien !== numeroLecture || !vivant) return;
+      epoqueLecture = ep;
       pareil = silencieux && !erreur && !chargement && memesDonnees(lues, donnees);
       if (!pareil) donnees = lues;
       erreur = null; luA = Date.now(); montrerRelecture(false);
@@ -937,18 +949,23 @@ export function rendreEcran(conteneur, { lire: lireTout = lireDonnees, lireLePoi
 
   let numeroPoids = 0;
   /** Lit le « Poids € » (vue lente) et le range ; l'écran se met à jour quand il arrive. Ne lève jamais d'erreur (lirePoids rend son état). */
-  async function chargerPoids() {
+  async function chargerPoids({ silencieux = false } = {}) {
     const mien = ++numeroPoids;
-    poidsEtat = 'calcul'; maj();
+    const ep = memoire?.epoque();
+    // PERF1 · P1 (relecture Fable) : variante silencieuse au retour depuis l'instantané : pas d'état « calcul », valeur gardée si la lecture échoue, redessin seulement si changé.
+    const silence = silencieux && (poidsEtat === 'ok' || poidsEtat === 'absent');
+    if (!silence) { poidsEtat = 'calcul'; maj(); }
     let r;
     try { r = await lireLePoids(); } catch { r = null; }
     if (!vivant || mien !== numeroPoids) return;
     const etat = ['ok', 'absent', 'erreur'].includes(r?.etat) ? r.etat : 'erreur';
-    poidsLu = { poids: etat === 'ok' ? r.poids : null, tronque: !!r?.tronque };
-    poidsEtat = etat;
+    if (silence && etat === 'erreur') return;
+    const lu = { poids: etat === 'ok' ? r.poids : null, tronque: !!r?.tronque };
+    const pareil = silence && etat === poidsEtat && memesDonnees(lu, poidsLu);
+    if (!pareil) { poidsLu = lu; poidsEtat = etat; }
     poserDepart();
-    garderInstantane();
-    maj();
+    garderInstantane(ep);
+    if (!pareil) maj();
   }
 
   /**
@@ -959,9 +976,11 @@ export function rendreEcran(conteneur, { lire: lireTout = lireDonnees, lireLePoi
     if (!ecrit) { await charger(true); return; }
     if (donnees && vivant) { donnees = ecrit.corriger(donnees); maj(); }
     const mien = ++numeroLecture;
+    const ep = memoire?.epoque();
     try {
       const lues = await relireJusquaVoir(lire, ecrit, { encore: () => vivant && mien === numeroLecture });
       if (!lues || mien !== numeroLecture || !vivant) return;
+      epoqueLecture = ep;
       donnees = lues; erreur = null; luA = Date.now(); montrerRelecture(false);
       garderInstantane();
     } catch (e) {
@@ -1238,7 +1257,7 @@ export function rendreEcran(conteneur, { lire: lireTout = lireDonnees, lireLePoi
     try { moi = String((await obtenirBadge())?.claims?.email ?? ''); } catch { moi = ''; }
     if (!vivant) return;
     prefs.charger();
-    if (enArrierePlan && poidsEtat !== 'ok' && poidsEtat !== 'absent') void chargerPoids();
+    if (enArrierePlan) void chargerPoids({ silencieux: true }); // relecture Fable : le « Poids € » est relu aussi au retour (en silence s'il était déjà là)
     await charger(enArrierePlan);
     // « Modifier » de la fiche d'un article : la fenêtre « Groupe » s'ouvre dès que la liste est lue, puis l'adresse redevient celle de la liste (jamais un onglet piégé sur l'adresse de passage).
     if (ouvrirGroupe !== null && vivant) {
@@ -1258,6 +1277,7 @@ export function rendreEcran(conteneur, { lire: lireTout = lireDonnees, lireLePoi
     if (persoAttendu) { const v = prefs.vuePerso(persoAttendu); if (v) { prefs.activer(v); persoAttendu = null; } }
     if (quoi === 'vue-retiree') criteres = { ...CRITERES_ARTICLES_VIDES, recherche: criteres.recherche };
     delete zoneTitre.dataset.cle;
+    garderInstantane(); // relecture Fable : les colonnes et vues lues ou changées suivent dans l'instantané
     maj();
   });
   majTitre();

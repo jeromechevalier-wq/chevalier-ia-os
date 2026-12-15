@@ -90,10 +90,19 @@ let generationEcritures = 0;
  * PERF1 · P1 : les POST qui ne sont PAS des écritures (fonctions de lecture, préférences d’affichage de la personne, demande de ticket, liens de PDF, actions de lecture de la porte, demandes d'« état ») :
  * ils ne vident pas les instantanés des écrans. En cas de doute, un POST compte comme une écriture (l'écran relit : jamais d'état périmé montré pour rien).
  */
-const POST_DE_LECTURE = [/^\/rest\/v1\/rpc\/(lister_|liste_|demander_ticket_|enregistrer_preference_|retirer_preference_)/, /^\/storage\//, /^\/action\/(rechercher_|compteurs_|[a-z0-9]+_(lire|apercu|exporter)_|[a-z0-9]+_reprise_(lire|apercu))/];
+const RPC_DE_LECTURE = new Set(['lister_preferences_personnes', 'lister_favoris_os', 'liste_unites', 'demander_ticket_n8n',
+  // Préférences d'affichage de la personne (colonnes, vues) : elles ne changent aucune donnée lue par les écrans.
+  'enregistrer_preference_personne', 'retirer_preference_personne']);
+// Relecture Fable (PR 1158) : sur la porte, seulement les deux lectures connues (la recherche des achats ; la demande d'« état », sur les deux actions qui en ont une).
+const ACTION_DE_LECTURE = (nom, corps) => nom === 'rechercher_achats'
+  || (nom === 'suggestions_articles' && corps?.etape === 'etat') || (nom === 'achats_lancer_lecture_courrier' && corps?.etat === true);
 export function estEcriture(chemin, corps) {
-  if (POST_DE_LECTURE.some((r) => r.test(String(chemin)))) return false;
-  if (corps && typeof corps === 'object' && (corps.etat === true || corps.etape === 'etat')) return false;
+  const c = String(chemin).split('?')[0];
+  if (c.startsWith('/storage/v1/object/sign/')) return false;
+  const rpc = /^\/rest\/v1\/rpc\/([a-z0-9_]+)$/.exec(c);
+  if (rpc) return !RPC_DE_LECTURE.has(rpc[1]);
+  const action = /^\/action\/([a-z0-9_]+)$/.exec(c);
+  if (action) return !ACTION_DE_LECTURE(action[1], corps && typeof corps === 'object' ? corps : null);
   return true;
 }
 
