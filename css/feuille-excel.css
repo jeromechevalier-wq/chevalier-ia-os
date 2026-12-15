@@ -17,7 +17,8 @@
   --feuille-entete-texte: #1b1b1b;
   --feuille-sur-couleur: #ffffff;     /* texte posé sur une pastille rouge ou orange */
   --feuille-rouge: #b3261e;           /* retard, traite : 6,5:1 avec le blanc */
-  --feuille-orange: #9a5300;          /* proche, urgent, salaires, bandeau des titres de la Trésorerie : 5,8:1 avec le blanc */
+  --feuille-orange: #9a5300;          /* proche, urgent, salaires : 5,8:1 avec le blanc */
+  --feuille-orange-clair: #f2b46b;    /* bandeau des titres de la Trésorerie (choix de Jérôme, 15/12 : comme avant et comme le dessin) : texte --feuille-texte à 9,4:1 */
   --feuille-bleu: #1f5fbf;            /* payé, reçu, délégation (fonds mêlés de blanc) */
   --feuille-vert: #1d7a4b;            /* à recevoir (fond mêlé de blanc) */
   --feuille-lien-trait: #1f5fbf;      /* le soulignement d'un nom ou d'un numéro cliquable */

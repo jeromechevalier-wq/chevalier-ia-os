@@ -55,7 +55,7 @@
 .tresorerie-fenetre-moyen .liste-a-cases-recherche { display: none; }   /* 6 valeurs : pas de champ « Rechercher » (écart écrit dans la PR) */
 .tableau-tresorerie th { position: relative; }   /* repère de la liste « PAR » ; garde aussi le titre à sa place (l'en-tête collant viendra avec le cadre qui défile, étape B) */
 /* Le bandeau orange des titres (propre à la Trésorerie) et l'alignement en haut des cases. Couleurs de la feuille : les mêmes en clair et en sombre. */
-.tableau-tresorerie thead th { background: var(--feuille-orange); color: var(--feuille-sur-couleur); font-weight: var(--poids-moyen); font-size: var(--fs-petit); letter-spacing: .02em; }
+.tableau-tresorerie thead th { background: var(--feuille-orange-clair); color: var(--feuille-texte); font-weight: var(--poids-moyen); font-size: var(--fs-petit); letter-spacing: .02em; }
 .tableau-tresorerie th, .tableau-tresorerie td { vertical-align: top; }
 .tresorerie-nom { font-weight: var(--poids-moyen); }
 .tresorerie-nom-texte { display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
