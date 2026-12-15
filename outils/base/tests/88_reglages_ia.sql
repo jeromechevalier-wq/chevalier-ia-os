@@ -219,13 +219,20 @@ end $$;
 reset role;
 
 -- ------------------------------------------------------------------ Registre, mode d'emploi, journal : les gestes de la table neuve
+-- Le modèle se lit en entrant dans l'espace modèle, la copie en entrant dans espace-a : comme sur Cloud SQL, le compte d'administration n'est pas superutilisateur et la
+-- sécurité par ligne du registre et du mode d'emploi ne lui montre que l'espace en cours (R0.G trouvait 0 en --comme-cloudsql).
 select public.preparer_espace('espace-a');
+select pg_temp.entrer(public.espace_modele(), 'migration');
 do $$
 begin
   perform pg_temp.egal((select count(*)::int from public.registre_tables where nom_table = 'reglages_ia' and espace_id = public.espace_modele() and nature = 'source'), 1, 'R0.G : la table est au registre du modèle (source)');
-  perform pg_temp.egal((select count(*)::int from public.registre_tables where nom_table = 'reglages_ia' and espace_id = 'espace-a'), 1, 'R0.G : et dans la copie de chaque espace préparé');
   perform pg_temp.egal((select count(*)::int from public.mode_emploi_champs c where c.espace_id = public.espace_modele() and c.objet = 'reglages_ia'), (select count(*)::int from information_schema.columns where table_schema = 'public' and table_name = 'reglages_ia'),
     'R0.G : une ligne de mode d''emploi par colonne');
+end $$;
+select pg_temp.devant('espace-a', 'n8n', 'n8n');
+do $$
+begin
+  perform pg_temp.egal((select count(*)::int from public.registre_tables where nom_table = 'reglages_ia' and espace_id = 'espace-a'), 1, 'R0.G : et dans la copie de chaque espace préparé');
   perform pg_temp.egal((select count(*)::int from pg_trigger t where t.tgrelid = 'public.reglages_ia'::regclass and t.tgname in ('reglages_ia_ajout_seul', 'ba_reglages_ia_garde', 'az_socle_par_ou', 'ab_socle_id_fige', 'zz_socle_journal', 'aa_socle_qui_et_quand', 'aa_socle_pas_de_suppression', 'aa_socle_pas_de_truncate')), 8,
     'R0.G : les huit déclencheurs de la table neuve sont posés');
 end $$;

@@ -51,12 +51,25 @@ select pg_temp.entrer('espace-a', 'alice-86@exemple.test');
 select pg_temp.doit_echouer($q$select comptes_lus_par_ia, comptes_non_lus, modele_lecture from public.previsionnel_documents$q$, null);   -- un autre rôle : refusé
 reset role;
 -- 86.5 : le retour arrière ne retire rien ; la migration se rejoue
+-- Les lignes se lisent et s'essaient par la porte (voie écran) : comme sur Cloud SQL, le compte d'administration n'est pas superutilisateur et la sécurité par ligne
+-- forcée de previsionnel_documents ne lui montre rien (86.5 lisait NULL en --comme-cloudsql, et l'« update » refusé ne touchait aucune ligne au lieu d'être refusé).
 \ir ../scripts/086-revenir.sql
 select pg_temp.entrer('espace-a', 'alice-86@exemple.test');
+set role porte;
+select set_config('app.par_ou', 'ecran', false);
 do $$
 begin
   perform pg_temp.egal((select count(*)::int from information_schema.columns where table_name = 'previsionnel_documents' and column_name in ('comptes_lus_par_ia', 'modele_lecture', 'comptes_non_lus')), 3, '86.5 : les colonnes sont gardées');
   perform pg_temp.egal((select comptes_non_lus from public.previsionnel_documents where nom = 'balance-86.pdf'), array['601010', '702000'], '86.5 : les valeurs sont gardées');
+  perform pg_temp.egal((select count(*)::int from pg_constraint where conrelid = 'public.previsionnel_documents'::regclass and conname = 'previsionnel_documents_comptes_non_lus'), 0, '86.5 : le retour arrière a bien retiré la contrainte');
 end $$;
+reset role;
+select set_config('app.par_ou', '', false);
 \ir ../migrations/086_previsionnel_balance_pdf.sql
-select pg_temp.doit_echouer($q$update public.previsionnel_documents set comptes_non_lus = array['60'] where nom = 'balance-86.pdf'$q$, null);   -- les contraintes sont revenues
+select pg_temp.entrer('espace-a', 'alice-86@exemple.test');
+set role porte;
+select set_config('app.par_ou', 'ecran', false);
+do $$ begin perform pg_temp.egal((select count(*)::int from public.previsionnel_documents where nom = 'balance-86.pdf'), 1, '86.5 : préparation : la porte voit le document'); end $$;
+select pg_temp.doit_echouer($q$update public.previsionnel_documents set comptes_non_lus = array['60'] where nom = 'balance-86.pdf'$q$, 'MESSAGE:previsionnel_documents_comptes_non_lus');   -- les contraintes sont revenues
+reset role;
+select set_config('app.par_ou', '', false);
