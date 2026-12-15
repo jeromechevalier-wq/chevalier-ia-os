@@ -336,6 +336,8 @@ const servicePontTresorerie = creerServicePont({
   lireConfiguration: creerLecteurConfiguration({ lireSecret: lecteurSecretsPorte }),
   ouvrirConnexion: ouvreurPorte,
   journal: (e) => process.stdout.write(`${ligneDeJournalPont(e)}\n`),
+  // 15/12/2026 : la Trésorerie n'existe que dans la maison qui a le module allumé (registre, champ `modules` de la fiche) ; ailleurs les trois routines s'arrêtent avant la base, sans erreur.
+  lireModulesActifs: lireModulesActifsCourrier,
 });
 export const pontTresorerieRoutine = onSchedule(
   { region: 'europe-west9', schedule: '*/5 * * * *', timeZone: 'Europe/Paris', timeoutSeconds: 300, memory: '256MiB', maxInstances: 1, concurrency: 1, serviceAccount: compteDeService('porte-serveur') },
