@@ -1,16 +1,20 @@
 // Code partagé des Achats (décision de Jérôme du 07/12/2026) : un prix d'article dit toujours son unité, écrit pareil partout :
 // « 10,00 € / unité », « 1,18 € / kg ». UNE seule fonction (`prixParUnite` pour un texte, `prixAvecUnite` pour un écran), pas de variante par écran.
-// Les unités lues sur les factures sont abrégées de façons diverses (Uni, Kil, ML, U, M2…) : la table ci-dessous les traduit ; une unité que la table ne connaît
-// pas reste TELLE QUELLE (jamais devinée). Unité absente : le prix est écrit seul, suivi d'un ⓘ « Unité non lue sur la facture. ».
+// Les unités lues sur les factures sont abrégées de façons diverses (Uni, Kil, ML, U, M2…) : la table du socle les traduit ; une unité que la table ne connaît
+// pas reste TELLE QUELLE (jamais devinée). La table est plus bas (C2). Unité absente : le prix est écrit seul, suivi d'un ⓘ « Unité non lue sur la facture. ».
 // Ce fichier est PUR (aucun navigateur) ; la version « écran » (avec le ⓘ) est dans prix-unite.js. Les exports (CSV, fichiers) gardent l'unité brute et ne changent pas.
 import { formater } from './formats-prix.js';
 
-export const BULLE_UNITE_NON_LUE = 'Unité non lue sur la facture.';
-
-/** Clé de recherche d'une unité : sans casse, sans accent, sans point ni espace, ² et ³ en 2 et 3. */
+// ------------------------------------------------------------------ C2 (15/12/2026) : la table UNIQUE des mots des unités, et les règles pures du menu « Unité »
+// Rangées dans CE fichier, déjà chargé au démarrage, pour que le nombre de fichiers du démarrage ne grandisse pas (tests chargement-ecrans et chargement-accueil).
+// Devis 0.2 la lit par le socle (js/os/unites-libelles.js, qui la réexporte) : aucun module n'importe un autre module.
+/** Clé de recherche d'une unité : sans casse, sans accent, sans point ni espace, ² et ³ en 2 et 3, sans « par » devant. */
 const cleUnite = (t) => String(t ?? '').normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase().replace(/²/g, '2').replace(/³/g, '3').replace(/[\s.]/g, '').replace(/^par/, '');
 
-/** Abréviations (clés déjà passées par `cleUnite`) → mot affiché. Seules celles-ci sont traduites : un mot écrit en entier (« tonne », « palette ») reste tel quel. */
+/**
+ * Abréviations (clés déjà passées par `cleUnite`) → mot affiché. Les unités lues sur les factures sont abrégées de façons diverses (Uni, Kil, ML, U, M2…) ;
+ * seules celles-ci sont traduites : un mot écrit en entier (« tonne », « palette ») reste tel quel. C2 : « boite » → « boîte ».
+ */
 const TABLE = Object.freeze({
   u: 'unité', un: 'unité', uni: 'unité', unit: 'unité', unite: 'unité', unites: 'unité', pce: 'unité', pces: 'unité', pc: 'unité', pcs: 'unité', ea: 'unité',
   kg: 'kg', kil: 'kg', kilo: 'kg', kilos: 'kg',
@@ -18,14 +22,109 @@ const TABLE = Object.freeze({
   m2: 'm²', m3: 'm³',
   l: 'L', lit: 'L',
   t: 't',
+  boite: 'boîte',
 });
 
-/** L'unité écrite pour l'écran : traduite si la table la connaît, sinon telle quelle (nettoyée des espaces) ; `''` si elle est absente. */
+/** L'unité écrite pour l'écran des Achats : traduite si la table la connaît, sinon telle quelle (nettoyée des espaces) ; `''` si elle est absente. */
 export function libelleUniteAchat(unite) {
   const brut = String(unite ?? '').trim();
   if (brut === '') return '';
   return TABLE[cleUnite(brut)] ?? brut;
 }
+
+/**
+ * Le mot d'un CODE de la liste de la base dans le MENU des unités des Achats : la table ci-dessus, avec UNE exception, `ml` → « ml » (sinon deux « m » dans le menu).
+ * La valeur envoyée reste toujours le code (« u », « m2 ») : ce mot ne sert qu'à l'affichage.
+ */
+export const libelleUniteMenu = (code) => (code === 'ml' ? 'ml' : libelleUniteAchat(code));
+
+
+// ------------------------------------------------------------------ Le menu « Unité » (C2)
+// Rangées ici et non dans un fichier de plus : le nombre de fichiers chargés au démarrage ne doit pas grandir (tests chargement-ecrans et chargement-accueil).
+// L'unité d'un article interne se CHOISIT dans une liste (chantier C2, 15/12/2026, consigne de Jérôme : « l'unité se choisit dans une liste déroulante partout où on la saisit »).
+// Règles PURES (aucun navigateur, aucun réseau), partagées par les deux écrans qui saisissent une unité de référence : la fenêtre d'un groupe (Articles) et la fenêtre
+// « + Article » d'une facture ; plus tard, le crayon « Unité de référence » (C3). La LISTE vient toujours de la base (liste_unites) : aucune unité n'est écrite ici.
+// La valeur envoyée est toujours le CODE de la base (« u », « m2 »), jamais le mot affiché ni le mot lu sur la facture.
+
+export const TEXTE_CHOISIS_UNE_UNITE = 'Choisis une unité';
+/** Rien de choisi (ou une valeur hors liste) au moment d'enregistrer. */
+export const MESSAGE_CHOISIS_UNITE = 'Choisis l’unité dans la liste.';
+/** La base a refusé l'unité (code `unite_inconnue` de la porte) : la même phrase que le serveur (functions/src/base/porte-requetes.js ; un test vérifie l'égalité). */
+export const MESSAGE_UNITE_INCONNUE = 'Unité inconnue : choisis-la dans la liste.';
+/** Repli (la liste n'a pas pu être lue) : ligne d'info sous le champ texte d'avant. */
+export const MESSAGE_LISTE_UNITES_ILLISIBLE = 'La liste des unités n’a pas pu être lue : écris l’unité (par exemple sac, kg, m2 ou u).';
+/** Repli : champ vide au moment d'enregistrer (texte d'avant C2). */
+export const MESSAGE_UNITE_A_ECRIRE = 'Indique l’unité de référence (par exemple sac, kg, m2 ou u).';
+export const LONGUEUR_MAX_UNITE = 30;
+
+/** Même normalisation que normaliser_unite de la base (002) : « Sacs » = « sac », « m² » = « m2 », « PCE » = « u »… (une seule copie dans le code de l'écran). */
+export function normaliserUnite(t) {
+  const x = String(t ?? '').replace(/²/g, '2').replace(/³/g, '3').normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase()
+    .replace(/œ/g, 'oe').replace(/æ/g, 'ae').replace(/[^a-z0-9]+/g, ' ').trim().replace(/ /g, '');
+  if (['u', 'un', 'unite', 'unites', 'pce', 'pces', 'piece', 'pieces', 'pc', 'pcs', 'ea'].includes(x)) return 'u';
+  if (['m', 'metre', 'metres'].includes(x)) return 'm';
+  if (['ml', 'metrelineaire', 'metreslineaires'].includes(x)) return 'ml';
+  if (['m2', 'metrecarre', 'metrescarres'].includes(x)) return 'm2';
+  if (['m3', 'metrecube', 'metrescubes'].includes(x)) return 'm3';
+  if (['kg', 'kilo', 'kilos', 'kilogramme', 'kilogrammes'].includes(x)) return 'kg';
+  if (['t', 'tonne', 'tonnes'].includes(x)) return 't';
+  if (['l', 'litre', 'litres'].includes(x)) return 'l';
+  if (['sac', 'sacs'].includes(x)) return 'sac';
+  return x;
+}
+
+/** La liste rendue par la base : seulement des textes non vides, sans doublon, dans l'ordre reçu. Rien d'utilisable : `null` (le repli prend le relais). */
+export function unitesLues(liste) {
+  const u = [...new Set((Array.isArray(liste) ? liste : []).filter((x) => typeof x === 'string' && x.trim()))];
+  return u.length ? u : null;
+}
+
+/** Le code de la liste qui correspond à une unité (lue ou enregistrée), après normalisation ; `''` si elle n'y est pas. */
+export function codeDansListe(unite, unites) {
+  if (!Array.isArray(unites) || String(unite ?? '').trim() === '') return '';
+  const n = normaliserUnite(unite);
+  return unites.includes(n) ? n : '';
+}
+
+/**
+ * Les options du menu et le choix de départ.
+ *   `valeur` : l'unité DÉJÀ ENREGISTRÉE (C3, crayon) : choisie si elle tombe dans la liste après normalisation ; sinon ajoutée en option finale et choisie (jamais perdue).
+ *   `depart` : l'unité LUE proposée à la création (premier article) : choisie seulement si elle tombe dans la liste ; sinon aucun choix.
+ * Rien de choisi : une première option grisée « Choisis une unité » (valeur vide).
+ * Exemples : depart « PCE » → u ; « Sacs » → sac ; « MTR » → rien ; valeur « MTR » → option « MTR » ajoutée et choisie.
+ * @returns {{ options: { valeur: string, libelle: string, grisee?: boolean }[], choisie: string }}
+ */
+export function optionsMenuUnite({ valeur = '', depart = '', unites = [] } = {}) {
+  const liste = Array.isArray(unites) ? unites : [];
+  const options = liste.map((u) => ({ valeur: u, libelle: libelleUniteMenu(u) }));
+  const brute = String(valeur ?? '').trim();
+  let choisie = '';
+  if (brute) {
+    choisie = codeDansListe(brute, liste);
+    if (!choisie) { options.push({ valeur: brute, libelle: brute }); choisie = brute; }
+  } else {
+    choisie = codeDansListe(depart, liste);
+  }
+  if (!choisie) options.unshift({ valeur: '', libelle: TEXTE_CHOISIS_UNE_UNITE, grisee: true });
+  return { options, choisie };
+}
+
+/**
+ * Contrôle de l'unité au moment d'enregistrer. `unites` = la liste lue (menu) ou `null` (repli : champ texte) ; `max` = longueur permise de l'écran.
+ * Menu : vide ou hors liste → « Choisis l’unité dans la liste. ». Repli : vide → le texte d'avant ; trop long → refus ; le reste, la base en juge.
+ * @returns {string|null} la phrase d'erreur, ou null si l'unité peut partir.
+ */
+export function erreurUnite(unite, unites, max = LONGUEUR_MAX_UNITE) {
+  const u = String(unite ?? '').trim();
+  if (Array.isArray(unites)) return u && unites.includes(u) ? null : MESSAGE_CHOISIS_UNITE;
+  if (!u) return MESSAGE_UNITE_A_ECRIRE;
+  if (u.length > max) return `L’unité est trop longue (${max} caractères au maximum).`;
+  return null;
+}
+
+// ------------------------------------------------------------------ Un prix dit son unité
+
+export const BULLE_UNITE_NON_LUE = 'Unité non lue sur la facture.';
 
 /** « 10,00 € / unité » (texte seul : phrases, infobulles, courbes). Prix absent : `''`. Unité absente : le prix seul. */
 export function prixParUnite(prix, unite) {

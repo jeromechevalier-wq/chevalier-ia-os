@@ -57,6 +57,7 @@ import { cibleDeRapprochement } from './rapprochement-logique.js';
 import { surArticlesModifies } from './articles-modifies.js';
 import { noterOrigine } from './origine-rapprochement.js';
 import { ouvrirAssociation } from './ecran-association.js';
+import { chargeurUnitesBase } from '../achatscommun/menu-unite.js';
 import { posteDeArticle, posteDeArticleSeul } from '../achatscommun/onglet-article-liens.js';
 import { estLienValide, TEXTE_BADGE_MOINS_CHER } from './association.js';
 import { ouvrirFiltres } from './filtres.js';
@@ -134,6 +135,10 @@ export function departGarde(etat) {
 /** `filtre` (A21) : dernier segment de l'adresse (`suggestions` = filtre « Suggestions IA à valider » déjà allumé, ouvert depuis « Articles à grouper » du menu). */
 export function rendreEcran(conteneur, { lire: lireTout = lireDonnees, lireLePoids = lirePoids, lireLesVilles = lireVilles, lireLesPrix = lirePrixArticles, lireLesSurcouts = lireSurcoutsArticles, lireTousLesSurcouts = lireTousSurcoutsArticles, lireLesCalculs = lireCalculsSurcout, lireLeDetail = lireDetailSurcout, lireLesStatuts = () => lireStatutsFournisseurs(null, new Date(), { consommateur: 'articles' }), lireLesAvoirs = lireAvoirsListe, lireLesHausses = lireDetailsHausse, chargerEcharts, filtre = null, seul = null, poste = null, ouvrirGroupe = null, ongletArticle = true, ongletRapprochement = true } = {}) {
   let vivant = true;
+  // C2 : la liste des unités de la base (menu « Unité de l'article interne » de la fenêtre d'un groupe), lue une fois par ouverture de l'écran, dès son ouverture
+  // (une petite fonction de la base) : la fenêtre la trouve déjà lue. Un échec se retente à la fenêtre suivante.
+  const obtenirUnites = chargeurUnitesBase();
+  void obtenirUnites();
   // Toutes les lectures de l'écran (premier chargement, relectures après une action, fenêtre « Association ») SANS la vue lente du « Poids € » :
   // elle est lue à part (chargerPoids), une fois, et ses chiffres sont gardés (le poids ne change que quand des factures sont acceptées).
   const lire = () => lireTout(undefined, { avecPoids: false });
@@ -1151,7 +1156,7 @@ export function rendreEcran(conteneur, { lire: lireTout = lireDonnees, lireLePoi
       // C12 : les chiffres des deux montants (047, filtrés sur les articles de la fenêtre) et, au clic sur « Voir les achats → », les achats du calcul.
       lireCalculs: (ids) => lireLesCalculs(ids), lireDetail: (ids) => lireLeDetail(ids), chargerEcharts,
       renommer: async (refId, nom) => { await renommerReference(refId, nom); },
-      creerReference: async (nom, unite) => (await creerArticleReference(nom, unite)).article_reference_id,
+      creerReference: async (nom, unite) => (await creerArticleReference(nom, unite)).article_reference_id, obtenirUnites,
       relireReferences: async () => { const d = await lire(); if (vivant) { donnees = d; maj(); } return d.references; },
       valider: async (id, refId, k) => { try { await validerRapprochement(id, refId, k); } catch (e) { relireSiBesoin(e); throw e; } },
       sortir,

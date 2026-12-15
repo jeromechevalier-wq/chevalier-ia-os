@@ -12,6 +12,7 @@ import { fileURLToPath } from 'node:url';
 import { test, expect, connecter, ecrireDocument, estTelephone, PROJET, FIRESTORE, ECRAN_PARCOURS, villageParDefaut } from './outils.js';
 import { semerFicheEmulateur } from '../_fiche-emulateur.js';
 import { listeComplete } from '../_donnees-achatsfactures.js';
+import { LISTE_UNITES } from './_faux-base-articles.js';
 
 // Depuis le 28/11/2026 l'accueil par défaut est le menu classique : ces parcours du village remettent le village par défaut (crochet de test, docs/accueil-village.md).
 test.beforeEach(async ({ page }) => { await villageParDefaut(page); });
@@ -68,7 +69,7 @@ const lignesTable = ({ sansAValider = false, retouches = {} } = {}) => listeComp
 async function poserFauxReseau(page, options = {}) {
   await page.addInitScript(() => { window.__facturesAncienne = true; }); // ce fichier teste l'ANCIENNE page Factures (Kanban, code gardé en sommeil) : la liste livrée est la page à vues
   await page.addInitScript(() => { window.__pileFactures = true; }); // pile débranchée le 30/11/2026 : crochet de test (émulateurs seulement), l'appli gardée reste testée
-  await page.addInitScript(({ factures, chantiers, agences, fournisseurs, articles, ibans, ibansFaux, lignesA1, decideesCeMois, fournisseursEnPanne, modeEmploi, references, emailAbsent, ibansSaisis, etatsSaisis, surcout }) => {
+  await page.addInitScript(({ factures, chantiers, agences, fournisseurs, articles, ibans, ibansFaux, lignesA1, decideesCeMois, fournisseursEnPanne, modeEmploi, references, emailAbsent, ibansSaisis, etatsSaisis, surcout, unites, uniteBase }) => {
     const maintenant = () => new Date().toISOString();
     const faux = { factures: structuredClone(factures), chantiers: structuredClone(chantiers), agences: structuredClone(agences), fournisseurs: structuredClone(fournisseurs), articles, ibans: structuredClone(ibans), ibansFaux: ibansFaux ? structuredClone(ibansFaux) : null, references: structuredClone(references), fournisseursEnPanne, chantiersEnPanne: false, attentes: [], ibansSaisis: structuredClone(ibansSaisis ?? []), etatsSaisis: etatsSaisis ? structuredClone(etatsSaisis) : null, surcout: surcout ? structuredClone(surcout) : null };
     if (decideesCeMois) for (const f of faux.factures) {
@@ -135,6 +136,8 @@ async function poserFauxReseau(page, options = {}) {
         return liste(u.pathname.endsWith('objets') ? modeEmploi.objets : modeEmploi.champs);
       }
       if (u.pathname === '/rest/v1/rpc/demander_ticket_n8n') return rep('ticket-essai');
+      // C2 : la liste des unités (fonction liste_unites) ; `unites: 'panne'` : la lecture échoue (repli sur le champ texte).
+      if (u.pathname === '/rest/v1/rpc/liste_unites') return unites === 'panne' ? rep({ message: 'panne' }, 500) : rep(unites);
       if (u.pathname.startsWith('/storage/v1/object/sign/')) return rep({ signedURL: '/object/sign/factures/fichier.pdf?token=essai' });
       const f = corps ? faux.factures.find((x) => x.id === corps.facture_id) : null;
       if (u.pathname === '/validation') {
@@ -174,6 +177,8 @@ async function poserFauxReseau(page, options = {}) {
       if (u.pathname === '/action/modifier_agence') { Object.assign(faux.agences.find((x) => x.id === corps.id), corps.champs); return rep({ ok: true }); }
       if (u.pathname === '/action/ajouter_agence') { const id = `ag${faux.agences.length + 1}`; faux.agences.push({ id, fournisseur_id: corps.fournisseur_id, siret: corps.siret ?? null, nom_agence: corps.nom_agence ?? null, ville: corps.ville ?? null, actif: true, fusionne_dans: null }); return rep({ ok: true, agence_id: id }); }
       if (u.pathname === '/action/creer_article_reference') { // comme la base : un nom déjà pris rend l'identifiant existant, sans erreur
+        // C2 : une unité hors de la liste fermée est refusée comme la porte traduit la contrainte (400 unite_inconnue).
+        if (!uniteBase.includes(corps.unite_reference)) return rep({ code: 'unite_inconnue', message: 'Unité inconnue : choisis-la dans la liste.' }, 400);
         const deja = faux.references.find((x) => x.nom.toLowerCase() === corps.nom.toLowerCase());
         if (deja) return rep({ ok: true, article_reference_id: deja.id });
         const id = `r${faux.references.length + 1}`; faux.references.push({ id, nom: corps.nom, unite_reference: corps.unite_reference, actif: true }); return rep({ ok: true, article_reference_id: id });
@@ -212,7 +217,7 @@ async function poserFauxReseau(page, options = {}) {
       return rep({ message: 'inconnu' }, 404);
     };
     window.__accesBase = { fetchImpl, jeton: 'jeton-fictif', claims: { role: 'authenticated', espace_base: 'espace-essai' } };
-  }, { factures: lignesTable(options), chantiers: CHANTIERS, agences: AGENCES, fournisseurs: FOURNISSEURS, articles: ARTICLES, ibans: IBANS, ibansFaux: null, lignesA1: LIGNES_A1, decideesCeMois: false, fournisseursEnPanne: false, modeEmploi: null, references: REFERENCES, emailAbsent: false, ibansSaisis: [], etatsSaisis: null, surcout: null, ...options });
+  }, { factures: lignesTable(options), chantiers: CHANTIERS, agences: AGENCES, fournisseurs: FOURNISSEURS, articles: ARTICLES, ibans: IBANS, ibansFaux: null, lignesA1: LIGNES_A1, decideesCeMois: false, fournisseursEnPanne: false, modeEmploi: null, references: REFERENCES, emailAbsent: false, ibansSaisis: [], etatsSaisis: null, surcout: null, unites: LISTE_UNITES, uniteBase: LISTE_UNITES, ...options });
   await page.route('**/storage/v1/object/sign/**', (route) => route.fulfill({ status: 200, contentType: 'application/pdf', headers: { 'access-control-allow-origin': '*' }, body: pdfFictif() }));
 }
 const appelsVers = (page, chemin) => page.evaluate((c) => window.__appels.filter((a) => a.chemin === c).map((a) => a.corps), chemin);
@@ -1638,13 +1643,13 @@ test('V8 onglet Articles : « Articles internes » puis « Articles fournisseurs
   await volet(page).locator('[data-action="nouvel-article"]').click();
   const f = fenetre(page);
   await f.locator('[data-champ="nom-reference"]').fill(' CIMENT  gris 35 KG ');
-  await f.locator('[data-champ="unite-reference"]').fill('sac');
+  await f.locator('[data-champ="unite-reference"]').selectOption('sac');
   await f.getByRole('button', { name: 'Enregistrer' }).click();
   await expect(f.locator('[data-erreur="fenetre"]')).toHaveText('Ce nom est déjà pris par un autre article interne.');
   expect(await appelsPorte(page)).toEqual([]);
   await capturer(page, info, 'V8-nom-deja-pris');
   await f.locator('[data-champ="nom-reference"]').fill('Gravier fin');
-  await f.locator('[data-champ="unite-reference"]').fill('t');
+  await f.locator('[data-champ="unite-reference"]').selectOption('t');
   await f.getByRole('button', { name: 'Enregistrer' }).click();
   await expect(fenetre(page)).toHaveCount(0);
   expect(await appelsPorte(page)).toEqual([{ action: 'creer_article_reference', corps: { nom: 'Gravier fin', unite_reference: 't' } }]);
@@ -1697,7 +1702,7 @@ test('V10 base Supabase (maison de Jérôme) : « Modifier » grisé avec sa bul
   await expect(volet(page).locator('[data-role="volet-liste-references"]')).toContainText('Sable fin');
   await volet(page).locator('[data-action="nouvel-article"]').click();
   await fenetre(page).locator('[data-champ="nom-reference"]').fill('Gravier fin');
-  await fenetre(page).locator('[data-champ="unite-reference"]').fill('t');
+  await fenetre(page).locator('[data-champ="unite-reference"]').selectOption('t');
   await fenetre(page).getByRole('button', { name: 'Enregistrer' }).click();
   await expect(volet(page).locator('[data-role="fiche-titre"]')).toHaveText('Gravier fin');
   await fiche(page).locator('[data-action="modifier-fiche"]').click();
@@ -1735,6 +1740,50 @@ test('V11 onglet Chantiers inchangé : même liste, même « + Chantier », mêm
   await capturer(page, info, 'V11-fiche-chantier');
 });
 
+// C2 (15/12/2026) : l'unité du « + Article » se CHOISIT dans la liste de la base (même menu que l'écran Articles) ; liste illisible : le champ texte d'avant et une ligne d'info.
+const DOSSIER_C2 = fileURLToPath(new URL('./captures/achatsfactures-unites/', import.meta.url));
+test('C2.11 « + Article » d’une facture : le menu des unités (planche comprise), « Choisis une unité » au départ ; rien de choisi → la phrase ; le code choisi part', async ({ page }, info) => {
+  await ouvrirAppli(page);
+  await attendreFacture(page, 'FA-2026-0412');
+  await ouvrirVolet(page);
+  await ongletVolet(page, 2).click();
+  await volet(page).locator('[data-action="nouvel-article"]').click();
+  const f = fenetre(page);
+  const menu = f.locator('[data-champ="unite-reference"]');
+  await expect(menu).toHaveJSProperty('tagName', 'SELECT');
+  await expect(menu).toHaveValue('');
+  await expect(menu.locator('option:checked')).toHaveText('Choisis une unité');
+  expect(await menu.locator('option:not([disabled])').evaluateAll((os) => os.map((o) => o.value))).toEqual(LISTE_UNITES);
+  await f.locator('[data-champ="nom-reference"]').fill('Planche de coffrage 27x200');
+  await f.getByRole('button', { name: 'Enregistrer' }).click();
+  await expect(f.locator('[data-erreur="fenetre"]')).toHaveText('Choisis l’unité dans la liste.');
+  expect(await appelsPorte(page)).toEqual([]);
+  await f.screenshot({ path: `${DOSSIER_C2}C2-11-facture-nouvel-article-${info.project.name}.png`, animations: 'disabled' });
+  await menu.selectOption('planche');
+  await f.getByRole('button', { name: 'Enregistrer' }).click();
+  await expect(fenetre(page)).toHaveCount(0);
+  expect(await appelsPorte(page)).toEqual([{ action: 'creer_article_reference', corps: { nom: 'Planche de coffrage 27x200', unite_reference: 'planche' } }]);
+});
+
+test('C2.11 et C2.13 « + Article » quand la liste des unités est illisible : le champ texte d’avant et la ligne d’info ; C2.12 un refus de la base dit « Unité inconnue »', async ({ page }) => {
+  await ouvrirAppli(page, { unites: 'panne' });
+  await attendreFacture(page, 'FA-2026-0412');
+  await ouvrirVolet(page);
+  await ongletVolet(page, 2).click();
+  await volet(page).locator('[data-action="nouvel-article"]').click();
+  const f = fenetre(page);
+  await expect(f.locator('[data-champ="unite-reference"]')).toHaveJSProperty('tagName', 'INPUT');
+  await expect(f.locator('[data-role="unites-illisibles"]')).toHaveText('La liste des unités n’a pas pu être lue : écris l’unité (par exemple sac, kg, m2 ou u).');
+  await f.locator('[data-champ="nom-reference"]').fill('Gravier fin');
+  await f.locator('[data-champ="unite-reference"]').fill('zorglub');
+  await f.getByRole('button', { name: 'Enregistrer' }).click();
+  await expect(f.locator('[data-erreur="fenetre"]')).toHaveText('Unité inconnue : choisis-la dans la liste.');
+  await f.locator('[data-champ="unite-reference"]').fill('t');
+  await f.getByRole('button', { name: 'Enregistrer' }).click();
+  await expect(fenetre(page)).toHaveCount(0);
+  expect((await appelsPorte(page)).map((a) => a.corps.unite_reference)).toEqual(['zorglub', 't']);
+});
+
 test('V8 bis « + Article » quand la liste n\'est pas lue (relecture Fable PR 809) : elle est relue avant l\'envoi ; illisible, rien n\'est créé ; nom pris ailleurs entre-temps : le message, jamais « ajouté »', async ({ page }, info) => {
   await ouvrirAppli(page);
   await attendreFacture(page, 'FA-2026-0412');
@@ -1746,7 +1795,7 @@ test('V8 bis « + Article » quand la liste n\'est pas lue (relecture Fable PR 8
   // 1. La liste reste illisible : rien n'est créé, la phrase le dit.
   await volet(page).locator('[data-action="nouvel-article"]').click();
   await f.locator('[data-champ="nom-reference"]').fill('Ciment gris 35 kg');
-  await f.locator('[data-champ="unite-reference"]').fill('sac');
+  await f.locator('[data-champ="unite-reference"]').selectOption('sac');
   await f.getByRole('button', { name: 'Enregistrer' }).click();
   await expect(f.locator('[data-erreur="fenetre"]')).toHaveText('La liste des articles internes n’a pas pu être lue : rien n’a été créé. Réessaie dans un instant.');
   expect(await appelsPorte(page)).toEqual([]);
@@ -1763,7 +1812,7 @@ test('V8 bis « + Article » quand la liste n\'est pas lue (relecture Fable PR 8
   await page.evaluate(() => { window.__faux.references.push({ id: 'r-ailleurs', nom: 'Gravier fin', unite_reference: 'kg', actif: true }); });
   await volet(page).locator('[data-action="nouvel-article"]').click();
   await f.locator('[data-champ="nom-reference"]').fill('Gravier fin');
-  await f.locator('[data-champ="unite-reference"]').fill('t');
+  await f.locator('[data-champ="unite-reference"]').selectOption('t');
   await f.getByRole('button', { name: 'Enregistrer' }).click();
   await expect(f.locator('[data-erreur="fenetre"]')).toHaveText('Ce nom est déjà pris par un autre article interne.');
   expect(await appelsPorte(page)).toEqual([{ action: 'creer_article_reference', corps: { nom: 'Gravier fin', unite_reference: 't' } }]);

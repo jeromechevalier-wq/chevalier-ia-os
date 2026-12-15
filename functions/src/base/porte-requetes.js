@@ -436,6 +436,13 @@ export function resultatRpc(forme, lignes) {
 
 // ————— Erreurs de la base —————
 
+/** C2 (15/12/2026) : une unité hors de la liste fermée liste_unites() (009, 095), refusée par la contrainte de l'article interne. Même phrase sur la voie /rpc (n8n)
+ *  et sur la voie /action (l'écran, achats-base.js qui la ré-exporte). La traduction se fait sur le NOM de la contrainte, jamais sur le texte de `pg`. */
+export const MESSAGE_UNITE_INCONNUE = 'Unité inconnue : choisis-la dans la liste.';
+export const CONTRAINTE_UNITE_REFERENCE = 'articles_reference_unite_liste';
+/** Vrai pour le refus « unité inconnue » d'un article interne (23514 de la contrainte articles_reference_unite_liste). */
+export const estUniteInconnue = (e) => e?.code === '23514' && e?.constraint === CONTRAINTE_UNITE_REFERENCE;
+
 /**
  * Erreur → { statut, corps } (forme PostgREST : code, message, details, hint). Seul un refus métier (P0001, levé par nos fonctions) garde son message et son
  * détail : les écrans et n8n lisent `details` (ex. « acces_base_refuse »). Tout le reste reçoit un message FIXE (jamais le texte de `pg`, qui peut citer la base).
@@ -446,6 +453,9 @@ export function reponseErreur(e) {
   if (code === 'P0001') return { statut: 400, corps: { code, message: String(e.message ?? '').slice(0, 500), details: typeof e.detail === 'string' ? e.detail.slice(0, 200) : null, hint: null } };
   if (code === '23505') return { statut: 409, corps: { code, message: 'Doublon refusé par la base.', details: null, hint: null } };
   if (code === '42501') return { statut: 403, corps: { code, message: 'Accès refusé par la base.', details: null, hint: null } };
+  // C2 : l'unité d'un article interne hors liste (n8n appelle creer_article_reference par /rpc). Seulement cette contrainte : n8n n'écrit jamais dans le catalogue de vente
+  // ni dans les devis (lecture seule), et Devis 0.2 a sa propre traduction par champ (devis-base.js) ; un autre 23514 garde « Valeur refusée par la base. ».
+  if (estUniteInconnue(e)) return { statut: 400, corps: { code: 'unite_inconnue', message: MESSAGE_UNITE_INCONNUE, details: null, hint: null } };
   if (/^2[23][0-9A-Z]{3}$/.test(code)) return { statut: 400, corps: { code, message: 'Valeur refusée par la base.', details: null, hint: null } };
   if (/^42[0-9A-Z]{3}$/.test(code)) return { statut: 400, corps: { code, message: 'Demande refusée par la base.', details: null, hint: null } }; // ex. 42883 (fonction sans cette signature), 42804 (type)
   return { statut: 500, corps: { code: 'erreur_base', message: 'La base a un souci, réessaie dans un instant.', details: null, hint: null } };

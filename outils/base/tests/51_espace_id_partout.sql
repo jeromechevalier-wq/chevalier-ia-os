@@ -432,6 +432,7 @@ select pg_temp.entrer(null, null);
 \ir ../migrations/091_ecarts_lecture.sql
 \ir ../migrations/092_erreurs_connues.sql
 \ir ../migrations/093_ibans_reconnus.sql
+\ir ../migrations/095_unite_planche.sql
 \ir aides.inc
 select pg_temp.e1('après le retour arrière puis l''installation');
 do $$

@@ -16,6 +16,7 @@ export const PRECHARGEMENT = {
     'js/modules/achatscommun/periode-base.js',
     'js/modules/achatscommun/periode.js',
     'js/modules/achatscommun/recherche-achats.js',
+    'js/modules/achatscommun/unite-achat.js',
   ], ecrans: [
     'js/modules/achatsarticles/actions.js',
     'js/modules/achatsarticles/arbre.js',
@@ -60,6 +61,7 @@ export const PRECHARGEMENT = {
     'js/modules/achatscommun/hausse-an.js',
     'js/modules/achatscommun/hausses-etat-lecture.js',
     'js/modules/achatscommun/lettres.js',
+    'js/modules/achatscommun/menu-unite.js',
     'js/modules/achatscommun/negociation-fournisseur-avoir.js',
     'js/modules/achatscommun/negociations-donnees.js',
     'js/modules/achatscommun/negociations-lignes.js',
@@ -78,7 +80,6 @@ export const PRECHARGEMENT = {
     'js/modules/achatscommun/sauvegarde.js',
     'js/modules/achatscommun/statuts-fournisseurs.js',
     'js/modules/achatscommun/telecharger-csv.js',
-    'js/modules/achatscommun/unite-achat.js',
     'js/os/bloc-repliable.js',
     'js/os/poids-euros.js',
     'js/os/zip.js',
@@ -167,6 +168,7 @@ export const PRECHARGEMENT = {
     'js/modules/achatscommun/identite-destinataire.js',
     'js/modules/achatscommun/identite-espace.js',
     'js/modules/achatscommun/lettres.js',
+    'js/modules/achatscommun/menu-unite.js',
     'js/modules/achatscommun/nature-ligne.js',
     'js/modules/achatscommun/navigateur-documents.js',
     'js/modules/achatscommun/negociation-evidence.js',
@@ -487,6 +489,8 @@ export const PRECHARGEMENT = {
   devisbase: { modules: [
     'js/modules/devisbase/index.js',
   ], ecrans: [
+    'js/modules/achatscommun/formats-prix.js',
+    'js/modules/achatscommun/unite-achat.js',
     'js/modules/devis/articles.js',
     'js/modules/devis/familles.js',
     'js/modules/devis/logique.js',
@@ -504,6 +508,7 @@ export const PRECHARGEMENT = {
     'js/modules/devisbase/reglages-familles.js',
     'js/modules/devisbase/signal.js',
     'js/modules/devisbase/types-base.js',
+    'js/os/unites-libelles.js',
   ] },
   mcp: { modules: [
     'js/modules/mcp/donnees.js',
