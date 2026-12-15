@@ -239,7 +239,9 @@ create or replace function pg_temp.droits_lecture_attendus() returns text langua
       'scan_affiche_facture(uuid)', 'corrections_entete_dernieres(uuid)', 'corrections_entete_en_vigueur(uuid)', 'nb_corrections_en_vigueur(uuid)',
       'facture_a_corrections_en_vigueur(uuid)',
       -- 100 (AF1) : la garde des lignes lues (déclencheur) et ce qu'elle appelle. Lectures seulement.
-      'facture_a_lignes_affectees(uuid)', 'lignes_lues_affectees_garde()']) f) s
+      'facture_a_lignes_affectees(uuid)', 'lignes_lues_affectees_garde()',
+      -- 105 : le repère de l'historique des factures (le serveur teste sa présence avant d'écrire le lien d'un coût).
+      'historique_facture()']) f) s
 $$;
 do $$
 declare v_en_trop text; v_manque text;

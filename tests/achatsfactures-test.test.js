@@ -196,11 +196,13 @@ describe('A64-1 et A64-14 verrous statiques', () => {
     const sans = texte.replace(/\/\*[\s\S]*?\*\//g, '').replace(/^\s*\/\/.*$/gm, '').replace(/\s\/\/ .*$/gm, '');
     return [...sans.matchAll(/'((?:[^'\\\n]|\\.)*)'|`((?:[^`\\]|\\.)*)`/g)].map((m) => m[1] ?? m[2]);
   };
+  // Brique A (15/12/2026) : « essais » au sens de TENTATIVES de lecture (pas de facture de test) : la raison écrite par le serveur et sa phrase, fixées par le brief de l'historique.
+  const ESSAIS_TENTATIVES = new Set(['Lecture impossible : trois essais sans résultat.', 'trois essais sans résultat, la lecture est abandonnée']);
   test('A64-1 aucun mot « essai » affiché par les modules Achats (un seul mot : « test »)', () => {
     const fautes = [];
     for (const f of fichiersAchats()) {
       for (const c of chaines(lire(f))) {
-        if (/\bESSAI\b|d’essai|d'essai|« essai »|\bessais?\b/.test(c) && /\s/.test(c)) fautes.push(`${f} : ${c.slice(0, 80)}`);
+        if (/\bESSAI\b|d’essai|d'essai|« essai »|\bessais?\b/.test(c) && /\s/.test(c) && !ESSAIS_TENTATIVES.has(c)) fautes.push(`${f} : ${c.slice(0, 80)}`);
       }
     }
     expect(fautes).toEqual([]);

@@ -12,6 +12,7 @@ import { nomPourNommer } from '../securite/nom-espace.js';
 import { ErreurIaTransitoire } from './lecture-factures/moteur.js';
 import { centimes, memeMontant, faitLeHT, memeFournisseur, canonique } from './relecture-facture.js';
 import { controleTotaux, controleSiret, controleDestinataire, luhnValide, numeroNormalise } from '../../partage/achats-controles.js';
+import { lienCoutsInstalle } from './historique-facture.js';
 
 export const WORKFLOW_COUT = 'relecture-fond';
 export const SOURCE_FOND = 'relecture:fond';
@@ -89,6 +90,9 @@ const SQL_LIGNES = 'select public.relecture_fond_remplacer_lignes($1, $2::jsonb,
 const SQL_JOURNAL = 'select public.journaliser_modification(\'factures_scans\', $1, \'creation\', $2, null, $3::jsonb, $4::jsonb)';
 const SQL_COUT = 'insert into public.couts_ia (courriel_id, cle_fiche, piece_jointe, workflow, etape, declencheur, nb_elements, modele, jetons_entree, jetons_sortie, cle_openrouter, cout_eur, taux_usd_eur, date_taux, source_nom, source_ref) '
   + `values (null, $1, $2, '${WORKFLOW_COUT}', $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, 'openrouter', $13)`;
+// Brique A (migration 105) : le même ajout avec le lien vers la relecture (`lecture_ref` = « <facture>/fond-<version> », la source_ref du scan « relecture:fond »). Base sans 105 : SQL_COUT.
+const SQL_COUT_LIE = 'insert into public.couts_ia (courriel_id, cle_fiche, piece_jointe, workflow, etape, declencheur, nb_elements, modele, jetons_entree, jetons_sortie, cle_openrouter, cout_eur, taux_usd_eur, date_taux, source_nom, source_ref, lecture_ref) '
+  + `values (null, $1, $2, '${WORKFLOW_COUT}', $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, 'openrouter', $13, $14)`;
 
 /** Les coûts connus, en euros, du workflow (le plafond d'argent de la reprise) : un coût inconnu compte `parInconnu`. */
 export const SQL_COUT_TOTAL = `select coalesce(sum(coalesce(cout_eur, $1::numeric)), 0)::float8 as total from public.couts_ia where workflow = '${WORKFLOW_COUT}'`;
@@ -173,9 +177,11 @@ export async function relireAFond({
     const aNoter = appels.slice(notes);
     if (!aNoter.length) return;
     await acces.dansTransaction(config, robot, false, async (cx) => {
+      const lie = await lienCoutsInstalle(cx, config);
       for (const a of aNoter) {
-        await cx.interroger(SQL_COUT, [factureId, avant.scan.piece_jointe ?? null, a.etape, declencheur, null, a.modele, a.jetons_entree, a.jetons_sortie,
-          `${nomPourNommer(String(config.espace)) ?? config.espace} - achats`, a.cout_eur, a.taux_usd_eur, a.date_taux, a.id ?? `${reference}/${a.etape}`]);
+        const valeurs = [factureId, avant.scan.piece_jointe ?? null, a.etape, declencheur, null, a.modele, a.jetons_entree, a.jetons_sortie,
+          `${nomPourNommer(String(config.espace)) ?? config.espace} - achats`, a.cout_eur, a.taux_usd_eur, a.date_taux, a.id ?? `${reference}/${a.etape}`];
+        await cx.interroger(lie ? SQL_COUT_LIE : SQL_COUT, lie ? [...valeurs, reference] : valeurs);
       }
     }).catch((e) => { if (e?.code !== '23505') throw e; });
     notes = appels.length;

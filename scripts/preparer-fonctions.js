@@ -145,13 +145,15 @@ console.log('functions/partage/types-base.js mis à jour (copie de js/modules/de
 // et contrôle un PDF avec EXACTEMENT les fonctions de l'écran (js/modules/achatsfactures/). Copies « achats-… » à plat dans functions/partage/, imports réécrits entre elles.
 // Elles ne sont PAS copiées vers la plateforme clients (functions/src/base/ n'y existe pas ; aucun fichier de mcp/ ni de coeur/ ne les importe : un test le verrouille).
 const dossierAchats = join(racine, 'js', 'modules', 'achatsfactures');
-const COPIES_ACHATS = [['logique.js', 'achats-logique.js'], ['controles.js', 'achats-controles.js'], ['decision.js', 'achats-decision.js'], ['agences.js', 'achats-agences.js'], ['pastilles.js', 'achats-pastilles.js'], ['upload.js', 'achats-upload.js'], ['affectation-mots.js', 'achats-affectation-mots.js']];
+const COPIES_ACHATS = [['logique.js', 'achats-logique.js'], ['controles.js', 'achats-controles.js'], ['decision.js', 'achats-decision.js'], ['agences.js', 'achats-agences.js'], ['pastilles.js', 'achats-pastilles.js'], ['upload.js', 'achats-upload.js'], ['affectation-mots.js', 'achats-affectation-mots.js'],
+  // Brique A (15/12/2026) : les phrases et le total de l'« Historique » d'une facture (fichier sans import), les mêmes pour l'écran et pour lire_facture_achat.
+  ['historique-facture-logique.js', 'achats-historique-facture.js']];
 for (const [source, copie] of COPIES_ACHATS) {
   const texte = readFileSync(join(dossierAchats, source), 'utf8');
   if (/^import .*from '(?!\.\/(logique|controles)\.js')/m.test(texte)) throw new Error(`js/modules/achatsfactures/${source} : import inattendu (seuls logique.js et controles.js du module sont copiés)`);
   writeFileSync(join(destination, copie), texte.replaceAll("from './logique.js'", "from './achats-logique.js'").replaceAll("from './controles.js'", "from './achats-controles.js'"));
 }
-console.log('functions/partage/achats-logique.js, achats-controles.js, achats-decision.js, achats-agences.js, achats-pastilles.js, achats-upload.js et achats-affectation-mots.js mis à jour (copies de js/modules/achatsfactures/, imports réécrits)');
+console.log('functions/partage/achats-logique.js, achats-controles.js, achats-decision.js, achats-agences.js, achats-pastilles.js, achats-upload.js, achats-affectation-mots.js et achats-historique-facture.js mis à jour (copies de js/modules/achatsfactures/, imports réécrits)');
 
 // J5 (07/12/2026) : l'identité attendue du destinataire, même règle à l'écran et pour l'assistant (fichier pur, sans import).
 copyFileSync(join(racine, 'js', 'modules', 'achatscommun', 'identite-destinataire.js'), join(destination, 'achats-identite.js'));

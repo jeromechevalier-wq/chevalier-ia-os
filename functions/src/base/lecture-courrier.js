@@ -32,6 +32,7 @@ import { relireFacture } from './relecture-facture.js';
 import { LECTURES_IA_PAR_JOUR, MESSAGE_ALERTE_LIMITE, limiteValide, jourDeParis } from './lecture-limite.js';
 import { identiteDestinataire } from '../../partage/achats-identite.js';
 import { randomUUID } from 'node:crypto';
+import { lienCoutsInstalle } from './historique-facture.js';
 
 export const MESSAGE_ACCES_REFUSE = 'Accès à la base refusé.';
 export const MESSAGE_PAS_BRANCHEE = 'La base n\'est pas encore branchée.';
@@ -141,6 +142,9 @@ const LIGNES_AFFECTEES = 'lignes_affectees_a_la_main';
 const LIGNES_GARDEES = Object.freeze({ [LIGNES_CORRIGEES]: 'lignes non remplacées : corrigées à la main', [LIGNES_AFFECTEES]: 'lignes non remplacées : ligne ou bon affecté à la main' });
 const SQL_COUT = 'insert into public.couts_ia (courriel_id, cle_fiche, piece_jointe, workflow, etape, declencheur, nb_elements, modele, jetons_entree, jetons_sortie, cle_openrouter, cout_eur, taux_usd_eur, date_taux, source_nom, source_ref) '
   + 'values (null, $1, $2, \'lecture-factures\', $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, \'openrouter\', $13)';
+// Brique A (migration 105) : le même ajout, avec le lien vers la lecture (`lecture_ref` = la source_ref du scan « lecture:courrier » de cet essai). Base sans 105 : SQL_COUT, exactement comme avant.
+const SQL_COUT_LIE = 'insert into public.couts_ia (courriel_id, cle_fiche, piece_jointe, workflow, etape, declencheur, nb_elements, modele, jetons_entree, jetons_sortie, cle_openrouter, cout_eur, taux_usd_eur, date_taux, source_nom, source_ref, lecture_ref) '
+  + 'values (null, $1, $2, \'lecture-factures\', $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, \'openrouter\', $13, $14)';
 
 /** Le nom du secret de la clé OpenRouter d'un espace : `<ESPACE>_OPENROUTER_ACHATS` (règle des noms : identifiant de l'espace, sans tirets, en majuscules). */
 export const nomSecretLecture = (espace) => `${nomPourNommer(String(espace), { majuscules: true }) ?? 'ESPACE_INVALIDE'}_OPENROUTER_ACHATS`;
@@ -285,9 +289,12 @@ export function creerServiceLecture({
   /** Une ligne `couts_ia` par appel à l'IA qui a répondu (principal et secours ont des étapes distinctes). */
   async function ecrireCouts(cx, config, scan, essai, appels, declencheur, nbElements) {
     const reprise = reprises.get(scan.id);   // un essai repris garde son numéro : la référence de secours doit rester unique
+    // Brique A : tous les appels d'un même essai portent le même lien (la source_ref du scan de lecture de cet essai). Le contrôle d'avant lecture (aucune fiche) garde le lien vide.
+    const lien = scan.facture_id && await lienCoutsInstalle(cx, config) ? `${scan.id}/${essai}` : null;
     for (const [i, a] of appels.entries()) {
-      await cx.interroger(SQL_COUT, [scan.facture_id, scan.piece_jointe, a.etape, declencheur, i === appels.length - 1 ? nbElements : null, a.modele, a.jetons_entree, a.jetons_sortie,
-        `${nomPourNommer(String(config.espace)) ?? config.espace} - achats`, a.cout_eur, a.taux_usd_eur, a.date_taux, a.id ?? `${scan.id}/${essai}/${a.etape}${reprise ? `/r${reprise}` : ''}`]);
+      const valeurs = [scan.facture_id, scan.piece_jointe, a.etape, declencheur, i === appels.length - 1 ? nbElements : null, a.modele, a.jetons_entree, a.jetons_sortie,
+        `${nomPourNommer(String(config.espace)) ?? config.espace} - achats`, a.cout_eur, a.taux_usd_eur, a.date_taux, a.id ?? `${scan.id}/${essai}/${a.etape}${reprise ? `/r${reprise}` : ''}`];
+      await cx.interroger(lien ? SQL_COUT_LIE : SQL_COUT, lien ? [...valeurs, lien] : valeurs);
     }
   }
 

@@ -845,6 +845,52 @@ try {
     } finally { espace = 'esp-a'; ia.reponse = null; }
   });
 
+  // ————— Brique A (migration 105) : le lien coût ↔ lecture écrit par le VRAI code, sur la vraie base.
+  const hf = await import(pathToFileURL(path.join(RACINE_DEPOT, 'functions/src/base/historique-facture.js')));
+  const liensDe = (fiche) => admin(`select coalesce(string_agg(coalesce(lecture_ref, 'vide'), ',' order by copie_le, id), '') from public.couts_ia where cle_fiche = '${fiche}'`);
+  await verifier('A.4 chaque appel payé d\'une lecture porte le lien vers SA lecture (secours compris, relecture à fond comprise) ; le contrôle d\'avant lecture n\'a pas de lien', async () => {
+    remettre(); espace = 'esp-n';
+    admin("select public.preparer_espace('esp-n')");
+    try {
+      ia.reponse = reponseRf('HF-1', false, L1);
+      const a = nouveauScan();
+      ia.suite = ['illisible', 'ok'];
+      await service.routine();
+      ia.suite = null;
+      const ref = admin(`select source_ref from public.factures_scans where source_nom = 'lecture:courrier' and facture_id = '${a.fiche}'`);
+      assert.equal(ref, `${a.id}/1`);
+      assert.equal(liensDe(a.fiche), `${ref},${ref}`, 'les deux appels (premier modèle illisible, puis secours) sont liés à la lecture');
+      assert.equal(nb("select count(*) from public.couts_ia where espace_id = 'esp-n' and etape = 'controle' and lecture_ref is not null"), 0, 'le contrôle d\'avant lecture : jamais de lien');
+      assert.ok(nb("select count(*) from public.couts_ia where espace_id = 'esp-n' and etape = 'controle'") >= 1);
+      ia.reponse = reponseRf('HF-1', true, L2);
+      const config = await configuration();
+      await rfm.relireAFond({ lireFacture: moteur.lireFacture, acces: accesRf, robot: ROBOT_RF, config, factureId: a.fiche, version: 1, stockage, identite: { siren: '356000000', siret: null, noms: ['Client Exemple'] },
+        client: creerClient({ cle: 'cle-fausse-de-test' }), modele: 'exemple/modele-de-lecture', modeleSecours: 'exemple/modele-de-lecture', delais: lc.DELAIS_IA_ROUTINE });
+      assert.equal(nb(`select count(*) from public.couts_ia where cle_fiche = '${a.fiche}' and workflow = 'relecture-fond' and lecture_ref = '${a.fiche}/fond-1'`), 1, 'relecture à fond : lien = source_ref de son scan');
+      assert.equal(nb(`select count(*) from public.factures_scans where facture_id = '${a.fiche}' and source_ref = '${a.fiche}/fond-1'`), 1);
+      // La vue : la lecture a ses deux appels et son coût, la relecture à fond le sien ; rien de « non relié ».
+      assert.equal(admin(`select genre || ':' || resultat || ':' || nb_appels || ':' || cout_relie from public.v_historique_facture where espace_id = 'esp-n' and facture_id = '${a.fiche}' and genre = 'lecture'`), 'lecture:lue:2:true');
+      assert.equal(admin(`select nb_appels || ':' || cout_relie from public.v_historique_facture where espace_id = 'esp-n' and facture_id = '${a.fiche}' and genre = 'relecture_fond'`), '1:true');
+      assert.equal(admin(`select cout_non_relie_eur::text from public.v_historique_facture_total where espace_id = 'esp-n' and facture_id = '${a.fiche}'`), '0');
+    } finally { espace = 'esp-a'; ia.suite = null; ia.reponse = null; }
+  });
+  await verifier('A.5 base sans le repère : la lecture écrit ses coûts SANS lien, comme avant ; 105 rejouée : la lecture suivante est liée', async () => {
+    remettre(); espace = 'esp-n';
+    try {
+      admin('drop function public.historique_facture(); select 1');
+      hf.oublierLienCouts();   // en vrai, le serveur ne garde que le « oui » et la fonction ne disparaît jamais : on simule une base sans 105
+      const a = nouveauScan();
+      await service.routine();
+      assert.equal(lecturesDe(a.id), 1, 'la lecture marche');
+      assert.equal(liensDe(a.fiche), 'vide', 'coût écrit sans lien');
+      const r = psql('plan', ['-f', path.join(RACINE_DEPOT, 'outils/base/migrations/105_historique_facture.sql')]);
+      if (r.status) throw new Error(r.stderr);
+      const b = nouveauScan();
+      await service.routine();
+      assert.equal(liensDe(b.fiche), `${b.id}/1`, 'après 105 rejouée, le lien revient');
+    } finally { espace = 'esp-a'; }
+  });
+
   await verifier('7b.11 la connexion revient propre après la lecture', async () => {
     const c = await pool.connect();
     try { const x = (await c.query("select current_user as u, coalesce(current_setting('app.espace_id', true), '') as e")).rows[0]; assert.deepEqual(x, { u: 'porte_fn', e: '' }); } finally { c.release(); }
