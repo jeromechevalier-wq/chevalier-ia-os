@@ -93,15 +93,16 @@ test('C3a.2 unité de référence : sous le titre et dans le Résumé, aide, con
   await menu.selectOption('m2');
   await fiche(page).locator('[data-action="enregistrer-unite"]').click();
   const conf = page.locator('[data-role="confirmation-unite"]');
-  await expect(conf).toContainText('Changer l’unité de référence de unité à m² ? Les prix ramenés de cet article s’afficheront « au m² » : vérifie le contenu de chacun des 4 articles.'); // 3 validés + 1 suggestion (097 : les liens en cours)
-  await expect(conf).toContainText('1 suggestion de l’IA en attente garde son contenu : vérifie-la avant de l’accepter.');
-  await expect(conf).toContainText('1 décision de prix en cours');
+  // 097 : 4 liens en cours = 3 validés + 1 suggestion ; la suggestion n'est comptée qu'une fois (relecture Fable, point 6).
+  await expect(conf).toContainText('Changer l’unité de référence de l’unité « unité » à « m² » ? Les prix ramenés de cet article s’afficheront par m² : vérifie le coefficient de chacun des 3 articles validés.');
+  await expect(conf).toContainText('1 suggestion de l’IA en attente garde son coefficient : vérifie-le avant de l’accepter.');
+  await expect(conf).toContainText('1 décision de prix en cours garde son prix décidé dans l’unité d’avant (« unité »).');
   await capture(page, 'C3a-2-unite-confirmation');
   expect((await appels(page)).filter((a) => a.action === 'changer_unite_reference')).toEqual([]);
   await page.getByRole('button', { name: 'Oui, changer l’unité' }).click();
   await expect(fiche(page).locator('[data-role="unite-ligne"] [data-role="unite-valeur"]')).toHaveText('m²');
   await expect(fiche(page).locator('[data-ligne="unite"] [data-role="unite-valeur"]')).toHaveText('m²');
-  expect((await appels(page)).filter((a) => a.action === 'changer_unite_reference')).toEqual([{ action: 'changer_unite_reference', id: 'r3', unite_reference: 'm2' }]);
+  expect(await appels(page)).toEqual([{ action: 'changer_unite_reference', id: 'r3', unite_reference: 'm2' }]); // UN appel, rien d'autre (aucun article, aucun lien touché)
   // Les liens validés avant le changement sont marqués « Coefficient d’avant le changement d’unité ».
   await expect(fiche(page).locator('[data-role="coef-avant-changement"]')).toHaveCount(3);
   await capture(page, 'C3a-2-unite-changee');
@@ -221,8 +222,46 @@ test('C3a.6 « Gérer les articles du groupe » (bouton secondaire, plus de « M
   await fenetre.locator('tr[data-article="a10"] input[type=checkbox]').uncheck();
   await page.screenshot({ path: `${DOSSIER}C3a-6-gerer-groupe-ordinateur.png`, animations: 'disabled' });
   await page.locator('[data-action="assoc-enregistrer"]').click();
-  await page.waitForTimeout(500);
-  if (await fenetre.count()) await page.locator('[data-action="assoc-enregistrer"]').click(); // confirmation « Tu confirmes ? »
-  await expect(fenetre).toHaveCount(0);
+  // La confirmation « Tu confirmes ? » s'affiche ; son bouton n'agit qu'après un court délai (anti double-clic) : on reclique jusqu'à ce que la fenêtre se ferme.
+  await expect(fenetre.locator('.avertissement-fort')).toBeVisible();
+  await expect(async () => {
+    if (await fenetre.count()) await page.locator('[data-action="assoc-enregistrer"]').click();
+    await expect(fenetre).toHaveCount(0, { timeout: 300 });
+  }).toPass({ timeout: 5000 });
   expect((await page.evaluate(() => window.__appels.map((a) => [a.action, a.article_fournisseur_id])))).toContainEqual(['dissocier_rapprochement', 'a10']);
+});
+
+/** r3 après un changement d'unité (le 15/12) : ses trois liens validés le sont d'avant (T0). */
+const TABLES_CHANGEE = () => { const t = TABLES(); t.articles_reference.find((r) => r.id === 'r3').unite_changee_le = '2026-12-15T09:00:00Z'; return t; };
+
+test('C3a.6 (suite) fenêtre « Groupe » : les coefficients d’avant le changement d’unité sont renvoyés tels quels par « Enregistrer », et le badge de la fiche disparaît', async ({ page }) => {
+  await demarrer(page, { tables: TABLES_CHANGEE() });
+  await expect(fiche(page).locator('[data-role="coef-avant-changement"]')).toHaveCount(3);
+  await fiche(page).locator('[data-action="gerer-groupe"]').click();
+  const fenetre = page.locator('.dialogue-association');
+  await expect(fenetre).toContainText('3 coefficients datent d’avant le changement d’unité : « Enregistrer » les confirme.');
+  await page.locator('[data-action="assoc-enregistrer"]').click();
+  await expect(fenetre).toHaveCount(0);
+  const valides = (await appels(page)).filter((a) => a.action === 'valider_rapprochement' && ['a8', 'a9', 'a10'].includes(a.article_fournisseur_id)).map((a) => [a.article_fournisseur_id, a.coefficient]).sort();
+  expect(valides).toEqual([['a10', 1], ['a8', 1], ['a9', 1]]);
+  await page.evaluate(() => { location.hash = '#/achatsarticles/article/r3'; });
+  await expect(fiche(page).locator('[data-role="fiche-titre"]')).toHaveText('Colle à bois');
+  await expect(fiche(page).locator('[data-role="coef-avant-changement"]')).toHaveCount(0);
+});
+
+test('C3a.6 (suite) fenêtre « Groupe » : l’unité de référence change pendant que la fenêtre est ouverte : rien n’est écrit, le message le dit', async ({ page }) => {
+  await demarrer(page);
+  await fiche(page).locator('[data-action="gerer-groupe"]').click();
+  const fenetre = page.locator('.dialogue-association');
+  await expect(fenetre).toBeVisible();
+  await fenetre.locator('tr[data-article="a10"] input[type=checkbox]').uncheck();
+  await page.evaluate(() => { window.__base.tables.articles_reference.find((r) => r.id === 'r3').unite_reference = 'kg'; });
+  await page.locator('[data-action="assoc-enregistrer"]').click();
+  await expect(fenetre.locator('.avertissement-fort')).toBeVisible();
+  await expect(async () => {
+    if (await fenetre.count()) await page.locator('[data-action="assoc-enregistrer"]').click({ timeout: 300 });
+    await expect(fenetre).toContainText('L’unité de référence de cet article interne a changé depuis que tu as ouvert cette fenêtre. Rien n’a été enregistré', { timeout: 300 });
+  }).toPass({ timeout: 5000 });
+  const ecritures = (await appels(page)).filter((a) => ['valider_rapprochement', 'dissocier_rapprochement', 'refuser_suggestion'].includes(a.action));
+  expect(ecritures).toEqual([]);
 });

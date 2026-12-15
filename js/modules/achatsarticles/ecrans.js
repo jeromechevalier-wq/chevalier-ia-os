@@ -97,7 +97,7 @@ export function afficher(conteneur, segs, ctx = {}) {
   ajouterFeuille();
   quitter();
   // A21 : liste/suggestions = filtre « Suggestions IA à valider » allumé. H5 (décision 12) : liste/<identifiant d'article> = cette seule ligne (clic sur un résultat de la recherche globale).
-  // `liste/groupe/<article interne>` (« Modifier » de la fiche d'un article) : la liste s'ouvre avec la fenêtre « Groupe » de cet article, puis redevient `liste`.
+  // `liste/groupe/<article interne>` (« Gérer les articles du groupe » de la fiche d'un article, ex-« Modifier ») : la liste s'ouvre avec la fenêtre « Groupe » de cet article, puis redevient `liste`.
   const groupe = segs[1] === 'groupe' && segs.length === 3 && segs[2] !== '' ? segs[2] : null;
   const seul = !groupe && segs[1] && segs[1] !== FILTRE_SUGGESTIONS && segs[1] !== 'groupe' ? segs[1] : null;
   montee = rendreEcran(conteneur, { filtre: seul || groupe ? null : (segs[1] ?? null), seul, poste, ouvrirGroupe: groupe, ongletArticle, ongletRapprochement });

@@ -5,7 +5,7 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import {
   AIDE_UNITE_REFERENCE, MESSAGE_UNITE_LIEE_VENTE as MESSAGE_ECRAN, RAISON_PAS_DISPONIBLE, BULLE_AUCUNE_NOTE, BULLE_NOTES_NON_LUES, TEXTE_NOM_VIDE, TEXTE_PAS_ENREGISTRE,
-  compteurNote, controleNom, controleNote, echecDefinitif, lienAvantChangementUnite, messageEcriture, nomSaisi, notesAffichees, phrasesConfirmationUnite, rognerNote, suiteNote, uniteReferenceChangee,
+  compteurNote, controleNom, texteRevalider, controleNote, echecDefinitif, lienAvantChangementUnite, messageEcriture, nomSaisi, notesAffichees, phrasesConfirmationUnite, rognerNote, suiteNote, uniteReferenceChangee,
 } from '../js/modules/achatsarticles/fiche-crayons-logique.js';
 import { MESSAGE_UNITE_LIEE_VENTE as MESSAGE_PORTE, rognerNoteArticle } from '../functions/src/base/achats-base.js';
 import { ErreurAction } from '../js/os/actions-metier.js';
@@ -27,14 +27,19 @@ test('C3a.2 unité : aide exacte, refus de vente identique à la porte, phrases 
   assert.equal(AIDE_UNITE_REFERENCE, 'L’unité dans laquelle on compare les prix. Elle ne change pas l’unité écrite sur les factures.');
   assert.equal(MESSAGE_ECRAN, MESSAGE_PORTE);
   assert.equal(MESSAGE_ECRAN, 'Cet article interne est relié à un article du Catalogue de vente (module Devis) : retire d’abord le lien dans le module Devis.');
-  assert.deepEqual(phrasesConfirmationUnite({ ancienne: 'u', nouvelle: 'm²', impact: { articles: 3, suggestions_ia: 2, decisions: 1 } }), [
-    'Changer l’unité de référence de u à m² ? Les prix ramenés de cet article s’afficheront « au m² » : vérifie le contenu de chacun des 3 articles.',
-    '2 suggestions de l’IA en attente gardent leur contenu : vérifie-les avant de les accepter.',
-    '1 décision de prix en cours garde son prix décidé dans l’unité d’avant (u).',
+  // 097 : `articles` compte les liens en cours (validés ET suggérés) : 5 liens dont 2 suggestions = 3 articles validés (les suggestions ne sont pas comptées deux fois).
+  assert.deepEqual(phrasesConfirmationUnite({ ancienne: 'unité', nouvelle: 'm²', impact: { articles: 5, suggestions_ia: 2, decisions: 1 } }), [
+    'Changer l’unité de référence de l’unité « unité » à « m² » ? Les prix ramenés de cet article s’afficheront par m² : vérifie le coefficient de chacun des 3 articles validés.',
+    '2 suggestions de l’IA en attente gardent leur coefficient : vérifie-les avant de les accepter.',
+    '1 décision de prix en cours garde son prix décidé dans l’unité d’avant (« unité »).',
   ]);
   assert.deepEqual(phrasesConfirmationUnite({ ancienne: 'kg', nouvelle: 't', impact: { articles: 1, suggestions_ia: 0, decisions: 0 } }), [
-    'Changer l’unité de référence de kg à t ? Les prix ramenés de cet article s’afficheront « au t » : vérifie le contenu de l’article relié.',
+    'Changer l’unité de référence de l’unité « kg » à « t » ? Les prix ramenés de cet article s’afficheront par t : vérifie le coefficient de l’article validé.',
   ]);
+  // Jamais « de unité à » ni « au unité » (relecture Fable, point 5).
+  for (const p of phrasesConfirmationUnite({ ancienne: 'unité', nouvelle: 'unité', impact: { articles: 2, suggestions_ia: 0 } })) assert.doesNotMatch(p, /de unité|au unité|« au /);
+  assert.equal(texteRevalider(3), '3 coefficients datent d’avant le changement d’unité : « Enregistrer » les confirme.');
+  assert.equal(texteRevalider(0), '');
   // Lien validé avant le changement d'unité : marqué ; après, ou jamais changé : rien.
   assert.equal(lienAvantChangementUnite('2026-03-01T10:00:00Z', '2026-12-15T09:00:00Z'), true);
   assert.equal(lienAvantChangementUnite('2026-12-16T10:00:00Z', '2026-12-15T09:00:00Z'), false);
@@ -54,7 +59,7 @@ test('C3a.2 (suite) fenêtre « Groupe » : l’unité relue est comparée avant
   assert.equal(uniteReferenceChangee([{ reference: { id: 'r1', unite_reference: 'U' } }], ref), false);
   assert.equal(uniteReferenceChangee([{ reference: { id: 'r2', unite_reference: 'm2' } }], ref), false);
   assert.equal(uniteReferenceChangee([], null), false);
-  assert.match(lire('js/modules/achatsarticles/ecran-association.js'), /if \(uniteReferenceChangee\(fraiches, reference\)\) \{ erreur = MESSAGE_UNITE_CHANGEE_FENETRE;/);
+  assert.match(lire('js/modules/achatsarticles/ecran-association.js'), /if \(uniteReferenceChangee\(fraiches, referenceOuverture\)\) \{ erreur = MESSAGE_UNITE_CHANGEE_FENETRE;/);
 });
 
 test('C3a.3 notes : rognées comme la base, vide et trop longue refusées, compteur, plus récente d’abord, archivées cachées, « par toi »', () => {
@@ -107,4 +112,13 @@ test('C3a.7 cohérence : le volet de l’application Factures dit où se change 
   assert.match(volet, /PHRASE_UNITE = 'L’unité de référence se change sur la fiche de l’article interne \(✎\)\.'/);
   assert.match(volet, /unite: 'Unité de référence non renseignée : elle se change sur la fiche de l’article interne \(✎\)\.'/);
   for (const f of ['js/modules/achatsfactures/volet.js', 'js/modules/achatsarticles/fiche-article.js', 'js/modules/achatsarticles/ecran-association.js']) assert.doesNotMatch(lire(f), /se choisit à la création/, f);
+});
+
+test('C3a.6 (suite) fenêtre « Groupe » : un lien d’avant le changement d’unité, resté coché, est renvoyé même sans changement de coefficient', async () => {
+  const { etatAssociation } = await import('../js/modules/achatsarticles/association.js');
+  const x = (id) => ({ article: { id, designation: id }, rapprochement: { article_fournisseur_id: id, article_reference_id: 'r1', coefficient: 1, valide_le: '2026-03-01T10:00:00Z' }, reference: { id: 'r1' } });
+  const xs = [x('a'), x('b')];
+  const saisies = { a: { coche: true, coefficient: '1' }, b: { coche: true, coefficient: '1' } };
+  assert.deepEqual(etatAssociation(xs, saisies, [], [], 'r1').aEnvoyer, []);
+  assert.deepEqual(etatAssociation(xs, saisies, [], [], 'r1', ['a']).aEnvoyer.map((l) => [l.id, l.coefficient]), [['a', 1]]);
 });

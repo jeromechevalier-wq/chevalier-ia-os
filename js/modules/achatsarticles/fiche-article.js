@@ -211,7 +211,7 @@ function monter(conteneur, { refId, articleId = null, poste = null, mode, charge
     if (!vivant || numero !== numeroLecture) return;
     luA = Date.now(); epoqueLecture = ep; montrerRelecture(false);
     // PERF1 · P1 : une relecture qui rend les mêmes données ne redessine rien (aucun clignotement) ; seuls les états des fournisseurs sont relus.
-    if (silencieux && etat === 'ok' && memesDonnees(recu, lu)) { garderInstantane(); if (modele && mode === 'fiche') void chargerEtats(); return; }
+    if (silencieux && etat === 'ok' && memesDonnees(recu, lu)) { garderInstantane(); if (modele && mode === 'fiche') { void chargerEtats(); void chargerImpact(); relireNotes(); } return; }
     lu = recu;
     appliquer(silencieux);
   }
@@ -242,8 +242,11 @@ function monter(conteneur, { refId, articleId = null, poste = null, mode, charge
     // C3-2a : une saisie est ouverte (nom, unité, note) : la fiche sera redessinée à sa fermeture, jamais sous les doigts de la personne.
     if (silencieux && etat === 'ok' && mode === 'fiche' && editionOuverte()) { aRedessiner = true; return; }
     dessiner();
-    if (modele && mode === 'fiche') { void chargerEtats(); void chargerImpact(); }
+    if (modele && mode === 'fiche') { void chargerEtats(); void chargerImpact(); if (silencieux) relireNotes(); }
   }
+
+  /** C3-2a (relecture Fable, point 11) : une relecture de la fiche relit aussi les notes, sauf pendant qu'une note s'écrit. */
+  function relireNotes() { if (notesBloc && !notesBloc.enEdition()) void notesBloc.relire(); }
 
   /** C3-2a : un crayon se ferme ; une relecture arrivée pendant la saisie est dessinée maintenant. */
   function finEdition() {
@@ -388,9 +391,13 @@ function monter(conteneur, { refId, articleId = null, poste = null, mode, charge
         if (e.key === 'Enter' && !e.isComposing && e.target.tagName !== 'BUTTON') { e.preventDefault(); void enregistrer(); }
       };
       const champZone = h('span', { class: 'fa-unite-champ' }, h('span', { class: 'aide', role: 'status' }, 'Chargement des unités…'));
-      // Un article relié au catalogue de vente : le refus s'affiche d'avance (aucune confirmation), « Enregistrer » grisé.
-      const liee = impactLu?.etat === 'ok' && Number(impactLu.impact?.ventes) > 0;
-      if (liee) { montrer(MESSAGE_UNITE_LIEE_VENTE); ok.disabled = true; }
+      // Un article relié au catalogue de vente : le refus s'affiche d'avance (aucune confirmation), « Enregistrer » grisé. L'impact est RELU à l'ouverture du crayon
+      // (relecture Fable, point 7) : un lien de vente posé depuis l'ouverture de la fiche est vu tout de suite.
+      let liee = false;
+      const marquerLiee = () => { liee = impactLu?.etat === 'ok' && Number(impactLu.impact?.ventes) > 0; if (liee) { montrer(MESSAGE_UNITE_LIEE_VENTE); ok.disabled = true; } };
+      marquerLiee();
+      /** Base sans 097 découverte en route (relecture Fable, point 8) : on le DIT (message court), puis le crayon se grise. */
+      const indisponible = () => { impactLu = { etat: 'definitif', impact: null }; occupe = false; fermer(); toast(RAISON_PAS_DISPONIBLE); };
       remplir(zone, h('span', { class: 'fa-unite-edition', dataset: { role: 'unite-edition' } }, champZone,
         h('span', { class: 'groupe-boutons' }, non, ok),
         h('small', { class: 'aide af-champ-aide', dataset: { role: 'aide-unite' } }, AIDE_UNITE_REFERENCE), erreur));
@@ -405,7 +412,7 @@ function monter(conteneur, { refId, articleId = null, poste = null, mode, charge
           // Avant l'envoi : ce que touche le changement (lu à neuf), puis la confirmation.
           const r = await lireImpact(id);
           if (!vivant) return;
-          if (r?.etat === 'definitif') { impactLu = r; occupe = false; fermer(); return; }
+          if (r?.etat === 'definitif') { indisponible(); return; }
           if (r?.etat !== 'ok' || !impactLisible(r.impact)) { libere(); montrer(BULLE_IMPACT_NON_LU); return; }
           impactLu = r;
           if (Number(r.impact.ventes) > 0) { occupe = false; non.disabled = false; montrer(MESSAGE_UNITE_LIEE_VENTE); return; }
@@ -427,14 +434,16 @@ function monter(conteneur, { refId, articleId = null, poste = null, mode, charge
         } catch (e) {
           if (!vivant) return;
           libere();
-          if (echecDefinitif(e)) { impactLu = { etat: 'definitif', impact: null }; occupe = false; fermer(); return; }
+          if (echecDefinitif(e)) { indisponible(); return; }
           montrer(messageEcriture(e));
         }
       }
       // La liste des unités de la base (C2) : un chargeur par fiche ; illisible : le champ texte d'avant (la base reste le juge).
       chargerUnites ??= chargeurUnitesBase();
-      const r = await chargerUnites();
+      const [r, ri] = await Promise.all([chargerUnites(), lireImpact(id).catch(() => ({ etat: 'passager', impact: null }))]);
       if (!vivant || !ouverte) return;
+      if (ri?.etat === 'definitif') { indisponible(); return; }
+      if (ri?.etat === 'ok' && impactLisible(ri.impact)) { impactLu = ri; marquerLiee(); }
       const attributs = { 'aria-label': 'Unité de référence', dataset: { champ: 'unite-reference' }, onkeydown: touches };
       if (Array.isArray(r?.unites)) {
         const menu = menuUniteAchat({ valeur: modele.unite ?? '', unites: r.unites, surChoix: (v) => { choisie = v; if (!liee) montrer(null); }, attributs });
@@ -757,6 +766,7 @@ function monter(conteneur, { refId, articleId = null, poste = null, mode, charge
 
   function dessiner() {
     if (!vivant) return;
+    if (etat !== 'ok') crayonOuvert = null; // C3-2a (relecture Fable, point 9) : la fiche n'est plus là, aucun crayon ne reste « ouvert »
     if (etat === 'chargement') { remplir(corps, h('div', { class: 'chargement-bloc', role: 'status', dataset: { etat: 'chargement' } }, h('span', { class: 'rond-chargement' }), h('span', { class: 'aide' }, etatAcces === 'chargement' ? TEXTE_CHARGEMENT : TEXTE_CHARGEMENT_FICHE))); return; }
     if (etat === 'acces') {
       remplir(corps, h('section', { class: 'carte-section', role: 'alert', dataset: { role: 'achats-etat', etat: etatAcces } }, h('p', { class: 'mon-espace-erreur' }, texteAcces(etatAcces)),

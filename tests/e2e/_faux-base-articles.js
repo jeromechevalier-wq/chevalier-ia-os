@@ -118,7 +118,9 @@ export async function installerFausseBase(page, { ancienne = true, tables = DONN
       valider_rapprochement: (c) => {
         retirer('suggestions_refusees', c.article_fournisseur_id);
         retirerRefus(c.article_fournisseur_id, c.article_reference_id); // 040 : rapprocher soi-même la paire refusée retire son refus
-        const champs = { article_reference_id: c.article_reference_id, coefficient: c.coefficient, valide_le: '2026-11-24T10:00:00Z', valide_par: 'Essai' };
+        // C3-2a : après un changement d'unité (unite_changee_le posée), la validation porte la date du jour, comme la base (031 : valide_le = now()).
+        const changee = tables.articles_reference.find((r) => r.id === c.article_reference_id)?.unite_changee_le;
+        const champs = { article_reference_id: c.article_reference_id, coefficient: c.coefficient, valide_le: changee ? new Date().toISOString() : '2026-11-24T10:00:00Z', valide_par: 'Essai' };
         const enCours = tables.rapprochements_articles.find((x) => x.article_fournisseur_id === c.article_fournisseur_id);
         const ancienne = enCours?.article_reference_id ?? null;
         if (enCours) Object.assign(enCours, champs, { suggere_par_ia: ancienne === c.article_reference_id ? enCours.suggere_par_ia : false });

@@ -44,20 +44,26 @@ export const nomSaisi = (s) => String(s ?? '').replace(/\s+/g, ' ').trim();
 export const controleNom = (s) => (nomSaisi(s) ? null : TEXTE_NOM_VIDE);
 
 const pluriel = (n, un, plusieurs) => (n > 1 ? plusieurs : un);
+/** Une unité dans une phrase : entre guillemets (« unité », « m² ») : le français reste juste quelle que soit l'unité (relecture Fable, point 5). */
+const entre = (mot) => `« ${mot || '–'} »`;
 /**
  * Les phrases de la confirmation du changement d'unité (spec du 15/12/2026). `ancienne`, `nouvelle` : les mots du menu (« unité », « m² ») ; `impact` : la réponse de
- * unite_reference_impact ({ articles, suggestions_ia, decisions }). La première phrase est celle du brief ; les suivantes s'ajoutent seulement quand il y a de quoi.
+ * unite_reference_impact ({ articles, suggestions_ia, decisions }). `articles` compte les liens en cours (validés ET suggérés) : la première phrase parle des articles validés
+ * (articles - suggestions_ia), les suggestions ont leur phrase (jamais comptées deux fois). Vocabulaire de l'écran actuel : « coefficient » (C3-2b le renommera « contenu »).
  */
 export function phrasesConfirmationUnite({ ancienne, nouvelle, impact = {} }) {
-  const n = Number(impact.articles) || 0;
-  const s = Number(impact.suggestions_ia) || 0;
+  const s = Math.max(0, Number(impact.suggestions_ia) || 0);
+  const n = Math.max(0, (Number(impact.articles) || 0) - s);
   const d = Number(impact.decisions) || 0;
-  const verif = n > 1 ? ` : vérifie le contenu de chacun des ${n} articles.` : n === 1 ? ' : vérifie le contenu de l’article relié.' : '.';
-  const phrases = [`Changer l’unité de référence de ${ancienne || '–'} à ${nouvelle} ? Les prix ramenés de cet article s’afficheront « au ${nouvelle} »${verif}`];
-  if (s > 0) phrases.push(`${s} ${pluriel(s, 'suggestion de l’IA en attente garde son contenu : vérifie-la avant de l’accepter.', 'suggestions de l’IA en attente gardent leur contenu : vérifie-les avant de les accepter.')}`);
-  if (d > 0) phrases.push(`${d} ${pluriel(d, 'décision de prix en cours garde son prix décidé', 'décisions de prix en cours gardent leur prix décidé')} dans l’unité d’avant (${ancienne || '–'}).`);
+  const verif = n > 1 ? ` : vérifie le coefficient de chacun des ${n} articles validés.` : n === 1 ? ' : vérifie le coefficient de l’article validé.' : '.';
+  const phrases = [`Changer l’unité de référence de l’unité ${entre(ancienne)} à ${entre(nouvelle)} ? Les prix ramenés de cet article s’afficheront par ${nouvelle}${verif}`];
+  if (s > 0) phrases.push(`${s} ${pluriel(s, 'suggestion de l’IA en attente garde son coefficient : vérifie-le avant de l’accepter.', 'suggestions de l’IA en attente gardent leur coefficient : vérifie-les avant de les accepter.')}`);
+  if (d > 0) phrases.push(`${d} ${pluriel(d, 'décision de prix en cours garde son prix décidé', 'décisions de prix en cours gardent leur prix décidé')} dans l’unité d’avant (${entre(ancienne)}).`);
   return phrases;
 }
+/** Fenêtre « Groupe » : les liens validés avant le dernier changement d'unité, renvoyés par « Enregistrer » (relecture Fable, point 1). */
+export const texteRevalider = (n) => (n > 1 ? `${n} coefficients datent d’avant le changement d’unité : « Enregistrer » les confirme.`
+  : n === 1 ? '1 coefficient date d’avant le changement d’unité : « Enregistrer » le confirme.' : '');
 
 /** L'impact lu est-il utilisable ? (un objet avec des nombres ; sinon la lecture est comptée comme ratée). */
 export const impactLisible = (r) => !!r && typeof r === 'object' && !Array.isArray(r) && ['articles', 'suggestions_ia', 'ventes'].every((k) => Number.isFinite(Number(r[k])));

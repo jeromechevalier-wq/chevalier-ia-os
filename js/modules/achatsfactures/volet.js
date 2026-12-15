@@ -17,6 +17,7 @@ import { fenetreAction } from '../achatscommun/fenetre-action.js';
 import { champsAgenceDepuis, verifierChampsAgence } from './agences.js';
 import { dateFr, nomFournisseur, SANS_FOURNISSEUR, DUREE_MESSAGE } from './logique.js';
 import { bulleCadenas } from '../achatscommun/cadenas.js';
+import { libelleUniteMenu } from '../achatscommun/unite-achat.js';
 import { etiquetteTest } from '../achatscommun/essai.js';
 import { fournirClients } from '../achatscommun/clients-chantiers.js';
 import { PHRASE_ARTICLE_FOURNISSEUR, LIBELLE_CODE_CREATION } from '../achatscommun/cles-metier.js';
@@ -245,7 +246,7 @@ export function creerVolet({ donnees, etatFournisseurs, rechargerFournisseurs, s
     if (quoi === 'references') {
       titre = x.nom ?? 'Article interne sans nom';
       // Une ligne de liste est un bouton : pas de ⓘ dedans (cas 6 et 7) ; la raison est écrite en toutes lettres, jamais un tiret seul.
-      detail = [x.unite_reference ? `Unité : ${x.unite_reference}` : null, x.actif === false ? 'mis de côté' : null].filter(Boolean).join(' · ') || TEXTES_SANS_DETAIL.reference;
+      detail = [x.unite_reference ? `Unité : ${libelleUniteMenu(x.unite_reference)}` : null, x.actif === false ? 'mis de côté' : null].filter(Boolean).join(' · ') || TEXTES_SANS_DETAIL.reference;
       contenu = [pastille(icone('bookmark', { taille: 16 })), textes(titre, detail)];
     } else if (onglet === 'fournisseurs') {
       titre = x.nom;
@@ -284,7 +285,8 @@ export function creerVolet({ donnees, etatFournisseurs, rechargerFournisseurs, s
     const fiche = creerFiche({
       lignes: [
         { cle: 'nom', libelle: 'Nom', valeur: x.nom ?? '—', modifiable: true },
-        { cle: 'unite_reference', libelle: 'Unité de référence', valeur: x.unite_reference ?? '—', cadenas: PHRASE_UNITE, manque: BULLES_VOLET.unite },
+        { cle: 'unite_reference', libelle: 'Unité de référence', valeur: x.unite_reference ? libelleUniteMenu(x.unite_reference) : '—', // C3-2a : le mot du menu, comme la fiche de l'article interne
+          cadenas: PHRASE_UNITE, manque: BULLES_VOLET.unite },
         ...(x.actif === false ? [{ cle: 'actif', libelle: 'État', valeur: 'Mis de côté' }] : []),
       ],
       surEnregistrer: async ({ nom }) => {
