@@ -48,74 +48,57 @@
 .tresorerie-pastille-filtre:hover { background: var(--accent-a33); }
 .tresorerie-titre-vue { margin: 0; font-size: var(--fs-section); font-weight: var(--poids-moyen); }
 
-/* Tableau façon Excel : cases calculées, grises, rien ne se tape. */
+/* Tableau façon Excel (feuille commune du 15/12/2026 : js/os/feuille-excel.js et css/feuille-excel.css) : fond blanc TOUJOURS, quadrillage gris fin, police d'Excel, lignes serrées ; rien ne se tape.
+   Les largeurs des colonnes sont dans le colgroup (posé par chaque écran). Ici, seulement le dessin des cases de la Trésorerie, avec les variables « --feuille-* » (jamais celles du thème : la feuille
+   reste la même en clair et en sombre). Ce qui n'est pas la feuille (filtres, bandeaux, onglets, bulles ⓘ, liste « PAR ») garde les couleurs du thème. */
 .page-tresorerie .tresorerie-zone { min-width: 0; overflow: visible; }   /* la liste du filtre PAR s'ouvre en entier, même sur un tableau court (jamais coupée) ; le tableau est à largeur fixe : rien à faire défiler */
 .tresorerie-fenetre-moyen .liste-a-cases-recherche { display: none; }   /* 6 valeurs : pas de champ « Rechercher » (écart écrit dans la PR) */
-.tableau-tresorerie { width: 100%; table-layout: fixed; border-collapse: collapse; }
-.tableau-tresorerie th { position: relative; background: var(--attention); color: var(--sur-retard); text-align: left; font-size: var(--fs-petit); font-weight: var(--poids-moyen); letter-spacing: .02em; padding: var(--esp-4) var(--esp-4); }
-.tableau-tresorerie td { padding: var(--esp-4); border: 1px solid var(--bordure); vertical-align: top; overflow-wrap: anywhere; background: var(--panneau); }
-.tableau-tresorerie th:nth-child(1) { width: 20%; }
-.tableau-tresorerie th:nth-child(2) { width: 13%; }
-.tableau-tresorerie th:nth-child(3) { width: 9%; }
-.tableau-tresorerie th:nth-child(4) { width: 14%; }
-.tableau-tresorerie th:nth-child(5) { width: 15%; }
-.tableau-tresorerie th:nth-child(6) { width: 14%; }
-.tableau-tresorerie th:nth-child(7) { width: 9%; }
-/* Sociétés (PR 5) : 7 colonnes, la dernière (« Réunir… ») assez large pour ne plus déborder à 1280 px. */
-.page-tresorerie[data-ecran="societes"] .tableau-tresorerie th:nth-child(1) { width: 22%; }
-.page-tresorerie[data-ecran="societes"] .tableau-tresorerie th:nth-child(2) { width: 11%; }
-.page-tresorerie[data-ecran="societes"] .tableau-tresorerie th:nth-child(3) { width: 11%; }
-.page-tresorerie[data-ecran="societes"] .tableau-tresorerie th:nth-child(4) { width: 10%; }
-.page-tresorerie[data-ecran="societes"] .tableau-tresorerie th:nth-child(5) { width: 18%; }
-.page-tresorerie[data-ecran="societes"] .tableau-tresorerie th:nth-child(6) { width: 8%; }
-.page-tresorerie[data-ecran="societes"] .tableau-tresorerie th:nth-child(7) { width: 12%; }
-.page-tresorerie[data-ecran="societes"] .tableau-tresorerie th:nth-child(8) { width: 8%; }
-/* Dépenses qui reviennent (PR 5) : 6 colonnes. */
-.page-tresorerie[data-ecran="repetitions"] .tableau-tresorerie th:nth-child(1) { width: 22%; }
-.page-tresorerie[data-ecran="repetitions"] .tableau-tresorerie th:nth-child(2) { width: 26%; }
-.page-tresorerie[data-ecran="repetitions"] .tableau-tresorerie th:nth-child(3) { width: 13%; }
-.page-tresorerie[data-ecran="repetitions"] .tableau-tresorerie th:nth-child(4) { width: 13%; }
-.page-tresorerie[data-ecran="repetitions"] .tableau-tresorerie th:nth-child(5) { width: 14%; }
-.page-tresorerie[data-ecran="repetitions"] .tableau-tresorerie th:nth-child(6) { width: 12%; }
+.tableau-tresorerie th { position: relative; }
 .tresorerie-nom { font-weight: var(--poids-moyen); }
 .tresorerie-nom-texte { display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
-.tresorerie-nom-repete { border-top-color: transparent; }
+.tableau-tresorerie td.tresorerie-nom-repete { border-top-color: transparent; }
 .tresorerie-montant { text-align: right; white-space: nowrap; font-variant-numeric: tabular-nums; }
-.tresorerie-montant small, .tresorerie-parts, .tresorerie-mention { display: block; color: var(--texte2); font-size: var(--fs-petit); }
-.tresorerie-echeance { display: flex; align-items: center; flex-wrap: wrap; gap: var(--esp-3); }
+.tresorerie-montant small, .tresorerie-parts, .tresorerie-mention { display: block; color: var(--feuille-texte2); font-size: var(--fs-petit); }
+.tresorerie-echeance { display: flex; align-items: center; flex-wrap: wrap; gap: var(--esp-2) var(--esp-3); }
 .tresorerie-mot { font-weight: var(--poids-moyen); }
+.tableau-tresorerie .tresorerie-urgent { color: var(--feuille-orange); }
+.tableau-tresorerie .tresorerie-lien { text-decoration-color: var(--feuille-lien-trait); }
+.tableau-tresorerie .tresorerie-pastille-salaires { border-color: var(--feuille-orange); color: var(--feuille-orange); }
 
-/* Les états : le MOT est toujours écrit ; la couleur seulement l'accompagne. */
-.tresorerie-etat-a_payer td { background: var(--panneau); }
-.tresorerie-etat-impaye td { background: color-mix(in srgb, var(--texte2) 22%, var(--panneau)); color: color-mix(in srgb, var(--texte2) 70%, var(--texte)); font-style: italic; }   /* T3 : gris plus soutenu, 4,5:1 en clair et en sombre */
-.tresorerie-etat-paye td, .tresorerie-etat-recu td { background: color-mix(in srgb, var(--info) 24%, var(--panneau)); }
-.tresorerie-etat-a_recevoir td { background: color-mix(in srgb, var(--succes) 24%, var(--panneau)); }
-.tresorerie-etat-delegation td, .tresorerie-etat-delegation_reglee td { background: color-mix(in srgb, var(--info) 46%, var(--panneau)); }
+/* Les états : le MOT est toujours écrit ; la couleur seulement l'accompagne. Fonds choisis pour la feuille blanche (contraste du texte d'au moins 4,5:1, mesuré par tests/e2e/tresorerie-mode-clair.spec.js). */
+.tresorerie-etat-a_payer td { background: var(--feuille-fond); }
+.tresorerie-etat-impaye td { background: color-mix(in srgb, var(--feuille-texte2) 22%, var(--feuille-fond)); color: color-mix(in srgb, var(--feuille-texte2) 70%, var(--feuille-texte)); font-style: italic; }   /* gris soutenu, italique */
+.tresorerie-etat-paye td, .tresorerie-etat-recu td { background: color-mix(in srgb, var(--feuille-bleu) 24%, var(--feuille-fond)); }
+.tresorerie-etat-a_recevoir td { background: color-mix(in srgb, var(--feuille-vert) 24%, var(--feuille-fond)); }
+.tresorerie-etat-delegation td, .tresorerie-etat-delegation_reglee td { background: color-mix(in srgb, var(--feuille-bleu) 46%, var(--feuille-fond)); }
 .tresorerie-etat-impaye .tresorerie-etiquette { font-style: normal; }
-/* T3 (15/12/2026) : lisible en clair ET en sombre (contraste d'au moins 4,5:1 mesuré par tests/e2e/tresorerie-mode-clair.spec.js). Les fonds ne changent pas ; seul le texte gris posé SUR un fond
-   d'état devient un gris plus soutenu (toujours tiré des variables du thème), et le texte gris d'une délégation (le fond le plus foncé) prend la couleur du texte. */
+/* Le texte gris posé SUR un fond d'état devient un gris plus soutenu ; sur une délégation (le fond le plus foncé), il prend la couleur du texte. */
 .tresorerie-etat-impaye .tresorerie-montant small, .tresorerie-etat-impaye .tresorerie-parts, .tresorerie-etat-impaye .tresorerie-mention,
 .tresorerie-etat-paye .tresorerie-montant small, .tresorerie-etat-paye .tresorerie-parts, .tresorerie-etat-paye .tresorerie-mention,
 .tresorerie-etat-recu .tresorerie-montant small, .tresorerie-etat-recu .tresorerie-parts, .tresorerie-etat-recu .tresorerie-mention,
-.tresorerie-etat-a_recevoir .tresorerie-montant small, .tresorerie-etat-a_recevoir .tresorerie-parts, .tresorerie-etat-a_recevoir .tresorerie-mention { color: color-mix(in srgb, var(--texte2) 60%, var(--texte)); }
+.tresorerie-etat-a_recevoir .tresorerie-montant small, .tresorerie-etat-a_recevoir .tresorerie-parts, .tresorerie-etat-a_recevoir .tresorerie-mention { color: color-mix(in srgb, var(--feuille-texte2) 60%, var(--feuille-texte)); }
 .tresorerie-etat-delegation .tresorerie-montant small, .tresorerie-etat-delegation .tresorerie-parts, .tresorerie-etat-delegation .tresorerie-mention,
-.tresorerie-etat-delegation_reglee .tresorerie-montant small, .tresorerie-etat-delegation_reglee .tresorerie-parts, .tresorerie-etat-delegation_reglee .tresorerie-mention { color: var(--texte); }
-.tresorerie-etat-delegation .tresorerie-urgent, .tresorerie-etat-delegation_reglee .tresorerie-urgent { color: color-mix(in srgb, var(--attention) 70%, var(--texte)); }
+.tresorerie-etat-delegation_reglee .tresorerie-montant small, .tresorerie-etat-delegation_reglee .tresorerie-parts, .tresorerie-etat-delegation_reglee .tresorerie-mention,
+.tresorerie-etat-delegation .valeur-manquante, .tresorerie-etat-delegation_reglee .valeur-manquante,
+.tresorerie-etat-delegation .bouton-info, .tresorerie-etat-delegation_reglee .bouton-info { color: var(--feuille-texte); }
+.tresorerie-etat-impaye .valeur-manquante, .tresorerie-etat-impaye .bouton-info, .tresorerie-etat-paye .valeur-manquante, .tresorerie-etat-paye .bouton-info,
+.tresorerie-etat-recu .valeur-manquante, .tresorerie-etat-recu .bouton-info, .tresorerie-etat-a_recevoir .valeur-manquante, .tresorerie-etat-a_recevoir .bouton-info { color: color-mix(in srgb, var(--feuille-texte2) 60%, var(--feuille-texte)); }
+.tableau-tresorerie .tresorerie-etat-delegation .tresorerie-urgent, .tableau-tresorerie .tresorerie-etat-delegation_reglee .tresorerie-urgent { color: color-mix(in srgb, var(--feuille-orange) 70%, var(--feuille-texte)); }
 
-/* Étiquettes d'échéance : « 5 j » rouge, « dans 4 j » orange, « dans 30 j » gris, « traite dans 12 j » rouge. */
+/* Étiquettes d'échéance : « 5 j » rouge, « dans 4 j » orange, « dans 30 j » gris, « traite dans 12 j » rouge (le texte lu par les lecteurs d'écran dit le sens). */
 .tresorerie-etiquette { display: inline-flex; align-items: center; padding: 0 var(--esp-3); border-radius: 999px; font-size: var(--fs-petit); font-weight: var(--poids-moyen); white-space: nowrap; font-style: normal; }
-.tresorerie-etiquette-retard { background: var(--retard); color: var(--sur-retard); }
-.tresorerie-etiquette-proche { background: var(--attention); color: var(--sur-retard); }
-.tresorerie-etiquette-loin { background: color-mix(in srgb, var(--texte2) 28%, var(--panneau)); color: var(--texte); }
-.tresorerie-etiquette-traite { background: var(--retard); color: var(--sur-retard); outline: 2px solid var(--retard); outline-offset: 1px; }
+.tresorerie-etiquette-retard { background: var(--feuille-rouge); color: var(--feuille-sur-couleur); }
+.tresorerie-etiquette-proche { background: var(--feuille-orange); color: var(--feuille-sur-couleur); }
+.tresorerie-etiquette-loin { background: color-mix(in srgb, var(--feuille-texte2) 28%, var(--feuille-fond)); color: var(--feuille-texte); }
+.tresorerie-etiquette-traite { background: var(--feuille-rouge); color: var(--feuille-sur-couleur); outline: 2px solid var(--feuille-rouge); outline-offset: 1px; }
 
 /* En-tête PAR : l'entonnoir (coloré quand un filtre est actif) et sa fenêtre à cases. */
 .tresorerie-th-par { overflow: visible; }
 .tresorerie-entonnoir { display: inline-flex; align-items: center; gap: var(--esp-2); padding: 0; border: 0; background: none; color: inherit; font: inherit; letter-spacing: inherit; cursor: pointer; }
-.tresorerie-entonnoir:focus-visible { outline: 2px solid var(--sur-retard); outline-offset: 2px; }
+.tresorerie-entonnoir:focus-visible { outline: 2px solid var(--feuille-entete-texte); outline-offset: 2px; }
 .tresorerie-entonnoir.actif .icone { fill: currentColor; }
 .tresorerie-entonnoir.actif { text-decoration: underline; text-underline-offset: 3px; }
-.tresorerie-fenetre-moyen { position: absolute; right: 0; top: 100%; z-index: 5; min-width: 12em; padding: var(--esp-4); border: 1px solid var(--bordure-forte); border-radius: var(--rayon-carte); background: var(--panneau); color: var(--texte); box-shadow: var(--ombre); font-weight: var(--poids-normal); letter-spacing: normal; }
+.tresorerie-fenetre-moyen { position: absolute; right: 0; top: 100%; z-index: 5; min-width: 12em; padding: var(--esp-4); border: 1px solid var(--bordure-forte); border-radius: var(--rayon-carte); background: var(--panneau); color: var(--texte); box-shadow: var(--ombre); font-weight: var(--poids-normal); letter-spacing: normal; font-family: var(--police-texte); font-stretch: normal; font-size: var(--fs-menu); text-align: left; }
 
 /* Pied : trois totaux, et la ligne « Délégation » cliquable. */
 .tresorerie-pied { display: flex; flex-wrap: wrap; align-items: baseline; gap: var(--esp-7); padding: var(--esp-4) var(--esp-5); border: 1px solid var(--bordure); border-radius: var(--rayon); background: var(--panneau2); }
@@ -134,7 +117,7 @@
 
 /* PR 4 : lignes cliquables, fenêtres « Modifier une facture », « + Facture » et « Retirées ». Cases à écrire : fond jaune clair (accent) avec crayon ; cases calculées : grises. */
 .tresorerie-clic { cursor: pointer; }
-.tresorerie-clic:hover td { filter: brightness(.97); }
+.tresorerie-clic:hover td { filter: brightness(.96); }
 .tresorerie-lien { padding: 0; border: 0; background: none; color: inherit; font: inherit; text-align: left; cursor: pointer; text-decoration: underline; text-decoration-color: var(--accent-trait); text-underline-offset: 3px; }
 .tresorerie-lien:focus-visible { outline: 2px solid var(--accent-trait); outline-offset: 2px; border-radius: var(--rayon-petit); }
 .tresorerie-retirees-lien { margin: 0; font-size: var(--fs-petit); }

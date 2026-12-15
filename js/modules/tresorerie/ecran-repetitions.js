@@ -4,12 +4,16 @@
 import { h, icone, remplir, vider, valeurManquante } from '../../os/ui.js';
 import { lien } from '../../os/router.js';
 import { verifierAcces } from '../../os/acces-base.js';
+import { feuilleExcel } from '../../os/feuille-excel.js';
 import { barreListe, enteteListe } from '../crm/barre-liste.js';
 import { dessinerAcces, zoneChargement, zoneErreur } from './acces.js';
 import { messageErreur, dateCourte, ROUTE_TABLEAU, libelleMoyen } from './logique.js';
 import { eurosChamp } from './logique-fenetres.js';
 import { BULLES_REPETITIONS, FILTRES_ETAT, ROUTE_REPETITIONS, TEXTES_REPETITIONS as T, filtrerRepetitions, phraseRythme } from './logique-societes.js';
 import { ouvrirFicheRepetition } from './fenetres-societes.js';
+
+/** Largeur de chaque colonne de la feuille (colgroup, feuille façon Excel du 15/12/2026). */
+const LARGEURS = Object.freeze({ societe: '22%', rythme: '26%', montant: '13%', moyen: '13%', prochaine: '14%', etat: '12%' });
 
 /** Monte l'écran. `donnees` (donnees.js), `verifier` (l'accès à la base). Rend la fonction d'arrêt. */
 export function rendreRepetitions(conteneur, { donnees, verifier = verifierAcces }) {
@@ -62,9 +66,9 @@ export function rendreRepetitions(conteneur, { donnees, verifier = verifierAcces
         zone.replaceChildren(h('div', { class: 'etat-vide carte-section', role: 'status', dataset: { etat: 'vide' } }, h('p', {}, texte)));
         return;
       }
-      zone.replaceChildren(h('div', { class: 'zone-tableau tresorerie-zone' }, h('table', { class: 'tableau tableau-tresorerie' },
-        h('thead', {}, h('tr', {}, Object.entries(T.colonnes).map(([id, libelle]) => h('th', { scope: 'col', dataset: { colonne: id } }, libelle)))),
-        h('tbody', {}, lignes.map(dessinerLigne)))));
+      zone.replaceChildren(feuilleExcel({
+        colonnes: Object.entries(T.colonnes).map(([id, libelle]) => ({ id, libelle, largeur: LARGEURS[id] })), lignes: lignes.map(dessinerLigne), classe: 'tableau-tresorerie', classeCadre: 'tresorerie-zone',
+      }).element);
     }
   }
 
