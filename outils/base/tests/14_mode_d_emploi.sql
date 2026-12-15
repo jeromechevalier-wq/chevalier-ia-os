@@ -74,6 +74,7 @@ begin
   elsif p_type = 'uuid'::regtype then return 'gen_random_uuid()';
   elsif p_type = 'jsonb'::regtype then return format('coalesce(%I, ''{}''::jsonb) || ''{"essai": 1}''::jsonb', p_col);
   elsif p_type = 'text[]'::regtype then return format('coalesce(%I, ''{}''::text[]) || array[''essai'']', p_col);
+  elsif p_type = 'uuid[]'::regtype then return format('coalesce(%I, ''{}''::uuid[]) || gen_random_uuid()', p_col);   -- 100 : lignes_du_bon
   elsif exists (select 1 from pg_type t where t.oid = p_type and t.typtype = 'e') then
     return format('(select e.enumlabel::%s from pg_enum e where e.enumtypid = %s and e.enumlabel::%s is distinct from %I order by e.enumsortorder limit 1)',
                   p_type, p_type::oid, p_type, p_col);
@@ -374,6 +375,16 @@ begin
   perform set_config('app.par_ou', 'ecran', false);
   perform set_config('app.utilisateur', 'alice@exemple.test', false);
   perform public.reconnaitre_iban(v_f, (select f.fournisseur_siren from public.factures f where f.id = v_f), null, 'alice@exemple.test');
+  perform set_config('app.par_ou', v_par, false);
+  perform set_config('app.utilisateur', v_qui, false);
+end $$;
+-- 100 : une affectation, écrite PAR LA FONCTION (le cadenas refuse toute écriture directe), sur la facture acceptée de peupler (F-1) : la catégorie de toute la facture ; l'écran, une personne.
+do $$
+declare v_par text := coalesce(current_setting('app.par_ou', true), ''); v_qui text := coalesce(current_setting('app.utilisateur', true), ''); v_f uuid := (select facture_id from ids_a);
+begin
+  perform set_config('app.par_ou', 'ecran', false);
+  perform set_config('app.utilisateur', 'alice@exemple.test', false);
+  perform public.affecter_facture(v_f, 'quoi', 'facture', null, null, null, 'categorie', null, 'materiaux', null, null, null, 'alice@exemple.test');
   perform set_config('app.par_ou', v_par, false);
   perform set_config('app.utilisateur', v_qui, false);
 end $$;

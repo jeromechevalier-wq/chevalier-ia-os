@@ -207,7 +207,9 @@ create or replace function pg_temp.droits_lecture_attendus() returns text langua
       ('factures_identite', 'SELECT'), ('factures_decisions', 'SELECT'), ('factures_corrections', 'SELECT'),
       ('lignes_facture', 'SELECT'), ('lignes_facture_lues', 'SELECT'), ('lignes_facture_articles', 'SELECT'),
       -- 075 : lignes_facture passe maintenant par lignes_facture_detail et lit la table d'état des lignes corrigées. Lectures seulement.
-      ('lignes_facture_detail', 'SELECT'), ('lignes_facture_corrigees', 'SELECT')) v(t, d)
+      ('lignes_facture_detail', 'SELECT'), ('lignes_facture_corrigees', 'SELECT'),
+      -- 100 (AF1) : la garde des lignes lues (« affectées une par une ») lit la table des affectations. Lecture seulement, jamais la fonction d'écriture.
+      ('affectations_achats', 'SELECT')) v(t, d)
     -- colonnes (le droit sur une colonne rend aussi « vrai » à has_table_privilege seulement s'il couvre toute la table : ils n'y sont donc pas)
     union all select 'colonne:factures_scans.' || c || ':INSERT' from unnest(array['source_nom', 'source_ref', 'facture_id', 'fichier_path', 'piece_jointe', 'fournisseur', 'numero',
       'date_facture', 'montant_ht', 'montant_tva', 'montant_ttc', 'type_document', 'extraction', 'extraction_erreur',
@@ -235,7 +237,9 @@ create or replace function pg_temp.droits_lecture_attendus() returns text langua
       'lecture_plusieurs_documents()', 'relecture_factures()', 'relecture_remplacer_lignes(uuid,jsonb,text)', 'relecture_fond()', 'relecture_fond_remplacer_lignes(uuid,jsonb,text)', 'remplacer_lignes_facture(uuid,jsonb,text,uuid)', 'normaliser_texte(text)', 'normaliser_unite(text)', 'journaliser_modification(text,uuid,text,text,uuid,jsonb,jsonb)',
       -- 074 : ce que traversent maintenant cles_lues_facture et les deux cadenas de la relecture (« corrigée » = une correction EN VIGUEUR). Lectures seulement.
       'scan_affiche_facture(uuid)', 'corrections_entete_dernieres(uuid)', 'corrections_entete_en_vigueur(uuid)', 'nb_corrections_en_vigueur(uuid)',
-      'facture_a_corrections_en_vigueur(uuid)']) f) s
+      'facture_a_corrections_en_vigueur(uuid)',
+      -- 100 (AF1) : la garde des lignes lues (déclencheur) et ce qu'elle appelle. Lectures seulement.
+      'facture_a_lignes_affectees(uuid)', 'lignes_lues_affectees_garde()']) f) s
 $$;
 do $$
 declare v_en_trop text; v_manque text;
@@ -255,7 +259,8 @@ select set_config('app.par_ou', 'robot:lecture', false);
 set role robot_lecture;
 do $$
 declare r record; v_essais int := 0; v_etat text;
-  v_lit text[] := array['factures_scans', 'factures_lectures_courrier', 'factures_identite', 'factures_decisions', 'factures_corrections', 'lignes_facture', 'lignes_facture_lues', 'lignes_facture_articles', 'contestations', 'decisions_hausses', 'lignes_facture_detail', 'lignes_facture_corrigees', 'couts_ia'];  -- les deux derniers : 072, quelques colonnes
+  -- 100 (AF1) : affectations_achats lue par la garde des lignes lues (lecture seulement).
+  v_lit text[] := array['factures_scans', 'factures_lectures_courrier', 'factures_identite', 'factures_decisions', 'factures_corrections', 'lignes_facture', 'lignes_facture_lues', 'lignes_facture_articles', 'contestations', 'decisions_hausses', 'lignes_facture_detail', 'lignes_facture_corrigees', 'affectations_achats', 'couts_ia'];  -- les deux derniers : 072, quelques colonnes
   v_ajoute text[] := array['factures_scans', 'factures_lectures_courrier', 'couts_ia', 'lignes_facture_lues', 'journal_modifications', 'factures_identite', 'lignes_facture_articles'];  -- factures_identite : 069 ; lignes_facture_articles : 072
 begin
   for r in select c.relname, c.relkind from pg_class c where c.relnamespace = 'public'::regnamespace and c.relkind in ('r', 'p', 'v', 'm') order by 1 loop

@@ -25,6 +25,7 @@ export const REFUS_FOND = Object.freeze({
   rouverte: [409, 'Facture rouverte (déjà décidée une fois) : elle n\'est pas relue à fond.'],
   corrigee: [409, 'Facture corrigée à la main : elle n\'est pas relue.'],
   corrigee_a_la_main: [409, 'Des lignes de cette facture ont été corrigées à la main : rien n\'a été écrit.'],
+  affectee_a_la_main: [409, 'Des lignes de cette facture ont été affectées une par une : rien n\'a été écrit.'], // AF1 (migration 100)
   ligne_ajoutee: [409, 'Cette facture a une ligne ajoutée à la main : elle n\'est pas relue.'],
   pas_lue: [409, 'Cette facture n\'a pas encore de lecture réussie.'],
   lecture_en_attente: [409, 'La lecture normale de cette facture n\'est pas finie.'],
@@ -248,7 +249,7 @@ export async function relireAFond({
   } catch (e) {
     if (e?.raison) throw e;
     const detail = { relecture_siren_different: 'siren_different', facture_doublon: 'doublon', relecture_saisie: 'contestee_ou_a_negocier', relecture_association: 'lien_article',
-      lignes_corrigees_a_la_main: 'corrigee_a_la_main' }[e?.detail];
+      lignes_corrigees_a_la_main: 'corrigee_a_la_main', lignes_affectees_a_la_main: 'affectee_a_la_main' }[e?.detail];
     if (detail) throw non(detail);
     if (e?.detail === 'relecture_refusee') {
       // Le cadenas a refusé : si l'état a changé depuis la lecture, c'est « changée » ; sinon c'est inattendu (on n'a pas prévu ce refus) : le lot s'arrête.

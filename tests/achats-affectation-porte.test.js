@@ -1,0 +1,221 @@
+// AF1 (15/12/2026) : la porte « affecter_facture » (migration 100). La base fait foi (outils/base/tests/AF1_affectations_achats.sql) ; ici : la forme contrôlée AVANT
+// la base, n8n refusé, la réponse en liste blanche, la base sans 100 (« pas encore installée »), les deux vues ouvertes à la lecture et jamais la table, la parité
+// JavaScript des bons de livraison (mêmes cas que le test SQL), et les listes fermées identiques dans la base et dans affectation-mots.js.
+import { test, describe } from 'node:test';
+import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+import { LECTURES_NAVIGATEUR, LECTURES_ASSISTANT, RPC_INTERDITES_N8N, validerConfiguration } from '../functions/src/base/porte-base.js';
+import { SQL_CATALOGUE_RELATIONS, SQL_CATALOGUE_FONCTIONS } from '../functions/src/base/porte-requetes.js';
+import {
+  creerServiceAchatsBase, ACTIONS_ACHATSBASE, ACTIONS_ACHATSBASE_A_BLANC, ACTIONS_ACHATSBASE_REFUSEES_A_BLANC, reponseAffectation, REFUS_AFFECTATION,
+} from '../functions/src/base/achats-base.js';
+import { REFUS_RELECTURE } from '../functions/src/base/relecture-facture.js';
+import { REFUS_FOND } from '../functions/src/base/relecture-fond.js';
+import { MESSAGES_CORRECTION } from '../functions/src/base/achats-correction.js';
+import {
+  CODES_CATEGORIES, CATEGORIES_AFFECTATION, QUESTIONS_AFFECTATION, NIVEAUX_AFFECTATION, REPONSES_AFFECTATION, MESSAGES_AFFECTATION, MESSAGE_AFFECTATION_PAS_INSTALLEE, MOTS_OU, ORDRE_MENU_OU,
+} from '../js/modules/achatsfactures/affectation-mots.js';
+import { lectureQuiColle, bonsDe } from '../js/modules/achatsfactures/lignes-facture.js';
+
+const lire = (chemin) => readFileSync(new URL(`../${chemin}`, import.meta.url), 'utf8');
+const MIGRATION = lire('outils/base/migrations/100_affectations_achats.sql');
+const TEST_SQL = lire('outils/base/tests/AF1_affectations_achats.sql');
+const CAS = JSON.parse(lire('tests/fixtures/achats/bons-de-livraison-cas.json'));
+
+const F = '00000000-0000-4000-8000-000000000001';
+const L1 = '00000000-0000-4000-8000-0000000000b1';
+const C1 = '00000000-0000-4000-8000-0000000000c1';
+const C2 = '00000000-0000-4000-8000-0000000000c2';
+const CONFIG = validerConfiguration(JSON.stringify({
+  instance: 'projet-essai:europe-west9:base', base: 'achats', utilisateur: 'porte_fn', mot_de_passe: 'mdp-essai', espace: 'espace-essai', bucket: 'reserve-essai',
+  cle_liens: 'k'.repeat(48), origines: ['https://site-essai.web.app'],
+}));
+const ARGS = ['p_facture_id', 'p_question', 'p_niveau', 'p_bon_numero', 'p_ligne_id', 'p_ligne_position', 'p_reponse', 'p_chantier_id', 'p_categorie', 'p_parts', 'p_ordre_vu',
+  'p_chantier_id_vu', 'p_qui', 'p_qui_id'];
+const TYPES = ['uuid', 'text', 'text', 'text', 'uuid', 'integer', 'text', 'uuid', 'text', 'jsonb', 'bigint', 'uuid', 'text', 'uuid'];
+const FONC = [
+  { nom: 'affecter_facture', ensemble: false, composite: false, vide: false, noms: ARGS, modes: [], types: TYPES },
+  { nom: 'demander_ticket_n8n', ensemble: false, composite: false, vide: false, noms: ['p_usage'], modes: [], types: ['text'] },
+];
+
+/** Faux pg : `installe` = la fonction repère existe ; `refus` = un code P0001 levé par affecter_facture ; `rendu` = ce que la base rend. */
+function base({ installe = true, refus = null, rendu = { resultat: 'ecrit', ordre: '7', reponse: 'chantier' } } = {}) {
+  const journal = [];
+  const ouvertures = { n: 0 };
+  const ouvrir = async () => {
+    ouvertures.n += 1;
+    return {
+      async interroger(sql, valeurs) {
+        journal.push({ sql, valeurs });
+        if (sql === SQL_CATALOGUE_RELATIONS) return { rows: [] };
+        if (sql === SQL_CATALOGUE_FONCTIONS) return { rows: FONC };
+        if (sql.includes('affectation_achats()')) return { rows: [{ ok: installe }] };
+        if (sql.includes('"affecter_facture"')) {
+          if (refus) throw Object.assign(new Error('texte interne de pg : ne sort jamais'), { code: 'P0001', detail: refus });
+          return { rows: [{ valeur: rendu }] };
+        }
+        return { rows: [] };
+      },
+      liberer() {},
+    };
+  };
+  return { ouvrir, journal, ouvertures, appels: () => journal.filter((j) => j.sql.includes('"affecter_facture"')), reperes: () => journal.filter((j) => j.sql.includes('affectation_achats()')) };
+}
+const service = (b) => creerServiceAchatsBase({ lireConfiguration: async () => CONFIG, ouvrirConnexion: b.ouvrir, estCompteAutorise: async () => true });
+const ECRAN = { voie: 'navigateur', email: 'Lea@Exemple.fr' };
+const N8N = { voie: 'n8n' };
+const refus = async (p) => { try { await p; } catch (e) { return e; } return null; };
+const DEMANDE = { action: 'affecter_facture', facture_id: F, question: 'ou', niveau: 'facture', reponse: 'chantier', chantier_id: C1, ordre_vu: null, chantier_id_vu: null };
+const PARTAGE = { action: 'affecter_facture', facture_id: F, question: 'ou', niveau: 'ligne', ligne_id: L1, ligne_position: 2, reponse: 'partage',
+  parts: [{ ou: 'chantier', chantier_id: C1, quantite: 6 }, { ou: 'stock', quantite: 4 }] };
+
+describe('AF1 la porte affecter_facture', () => {
+  test('AF1.N1 action déclarée : une personne seulement, dans la liste « à blanc » et une seule, fermée à n8n par /rpc', () => {
+    assert.ok(ACTIONS_ACHATSBASE.includes('affecter_facture'));
+    assert.ok(ACTIONS_ACHATSBASE_A_BLANC.includes('affecter_facture'));
+    assert.ok(!ACTIONS_ACHATSBASE_REFUSEES_A_BLANC.includes('affecter_facture'));
+    assert.ok(RPC_INTERDITES_N8N.includes('affecter_facture'));
+    assert.match(lire('functions/src/base/achats-base.js'), /affecter_facture: Object\.freeze\(\{\s*fonction: 'affecter_facture', personne: true/);
+  });
+
+  test('AF1.N2 n8n est refusé avant d’ouvrir la base', async () => {
+    const b = base();
+    const e = await refus(service(b).executer(N8N, DEMANDE));
+    assert.deepEqual([e.statut, e.code], [403, 'personne_obligatoire']);
+    assert.equal(b.ouvertures.n, 0);
+  });
+
+  test('AF1.N3 une demande mal formée : 400 demande_invalide, base jamais ouverte', async () => {
+    const mauvaises = [
+      { ...DEMANDE, question: 'combien' }, { ...DEMANDE, niveau: 'page' }, { ...DEMANDE, reponse: 'frais_generaux' }, { ...DEMANDE, facture_id: 'pas-un-uuid' },
+      { ...DEMANDE, ordre_vu: 0 }, { ...DEMANDE, ordre_vu: 1.5 }, { ...DEMANDE, ordre_vu: '7' }, { ...DEMANDE, p_qui: 'x@exemple.fr' }, { ...DEMANDE, espace_id: 'autre' },
+      { ...PARTAGE, parts: [{ ou: 'chantier', chantier_id: C1, quantite: 6 }] },                                  // une seule part
+      { ...PARTAGE, parts: Array.from({ length: 21 }, () => ({ ou: 'stock', quantite: 1 })) },                     // plus de 20 parts
+      { ...PARTAGE, parts: [{ ou: 'chantier', chantier_id: C1, quantite: '6' }, { ou: 'stock', quantite: 4 }] },  // quantité en texte
+      { ...PARTAGE, parts: [{ ou: 'frais', quantite: 6 }, { ou: 'stock', quantite: 4 }] },                         // destination inconnue
+      { ...PARTAGE, parts: [{ ou: 'stock', quantite: 6, pourcentage: 60 }, { ou: 'aucun', quantite: 4 }] },        // clé inconnue
+      { ...PARTAGE, parts: [{ ou: 'stock', quantite: Number.POSITIVE_INFINITY }, { ou: 'aucun', quantite: 4 }] },
+      { ...PARTAGE, parts: [{ ou: 'chantier', chantier_id: 'x', quantite: 6 }, { ou: 'aucun', quantite: 4 }] },
+      { ...PARTAGE, parts: 'stock' },
+    ];
+    for (const corps of mauvaises) {
+      const b = base();
+      const e = await refus(service(b).executer(ECRAN, corps));
+      assert.deepEqual([e?.statut, e?.code], [400, 'demande_invalide'], JSON.stringify(corps));
+      assert.equal(b.ouvertures.n, 0);
+    }
+  });
+
+  test('AF1.N4 un appel juste : les arguments nommés, la personne ajoutée par le serveur, la réponse en liste blanche', async () => {
+    const b = base({ rendu: { resultat: 'ecrit', ordre: '12', reponse: 'partage', secret: 'jamais', chantier_id: C2 } });
+    const r = await service(b).executer(ECRAN, PARTAGE);
+    assert.deepEqual(r, { ok: true, resultat: 'ecrit', ordre: 12, reponse: 'partage' });
+    const [appel] = b.appels();
+    assert.match(appel.sql, /"p_parts" => \$\d+::jsonb/);
+    assert.match(appel.sql, /"p_qui" => /);
+    assert.ok(appel.valeurs.some((v) => typeof v === 'string' && v.includes('"quantite":6')), 'les parts partent en JSON');
+    assert.ok(appel.valeurs.includes('lea@exemple.fr'), 'la personne vient du serveur, en minuscules');
+  });
+
+  test('AF1.N5 la réponse : liste blanche (resultat, ordre, reponse), toute autre valeur tombe', () => {
+    assert.deepEqual(reponseAffectation({ resultat: 'deja_pose', ordre: 3, reponse: 'stock' }), { ok: true, resultat: 'deja_pose', ordre: 3, reponse: 'stock' });
+    assert.deepEqual(reponseAffectation({ resultat: 'comme_au_dessus', ordre: null }), { ok: true, resultat: 'comme_au_dessus', ordre: null });
+    assert.deepEqual(reponseAffectation({ resultat: 'boum', ordre: -1, reponse: 'frais' }), { ok: true, ordre: null });
+    assert.deepEqual(reponseAffectation(null), { ok: true });
+  });
+
+  test('AF1.N6 base sans la migration 100 : « pas encore installée » (503), sans appeler la fonction ; le « oui » seul est gardé en mémoire', async () => {
+    const sans = base({ installe: false });
+    const s = service(sans);
+    for (let i = 0; i < 2; i += 1) {
+      const e = await refus(s.executer(ECRAN, DEMANDE));
+      assert.deepEqual([e.statut, e.code, e.message], [503, 'pas_installe', MESSAGE_AFFECTATION_PAS_INSTALLEE]);
+    }
+    assert.equal(sans.appels().length, 0);
+    assert.equal(sans.reperes().length, 2, 'le « non » n’est jamais gardé : la base est relue à chaque appel');
+    const avec = base();
+    const s2 = service(avec);
+    await s2.executer(ECRAN, DEMANDE);
+    await s2.executer(ECRAN, DEMANDE);
+    assert.equal(avec.reperes().length, 1, 'le « oui » est gardé');
+    assert.equal(avec.appels().length, 2);
+  });
+
+  test('AF1.N7 chaque refus de la base a sa phrase en français ; le texte interne de pg ne sort jamais', async () => {
+    for (const [code, [statut, message]] of Object.entries(REFUS_AFFECTATION)) {
+      const e = await refus(service(base({ refus: code })).executer(ECRAN, DEMANDE));
+      assert.deepEqual([e.statut, e.message], [statut, message], code);
+      assert.ok(!String(e.message).includes('pg'), code);
+    }
+    for (const code of ['chantier_termine', 'chantier_suspendu', 'chantier_archive', 'chantier_introuvable']) {
+      const e = await refus(service(base({ refus: code })).executer(ECRAN, DEMANDE));
+      assert.ok(e.message.length > 10 && !e.message.includes('texte interne'), code);
+    }
+  });
+});
+
+describe('AF1 lectures et refus de relecture', () => {
+  // Décision prise seul : les deux vues s'ouvrent avec l'écran qui les lit (AF3), puis l'assistant (AF6) ; deux règles de base-porte.test.js l'exigent (3.1c : chaque vue
+  // de l'écran est lue par un écran ; l'assistant lit un sous-ensemble de l'écran). Ce test sera retourné par AF3.
+  test('AF1.N8 rien n’est ouvert à la lecture avant l’écran (AF3) ; jamais la table affectations_achats', () => {
+    for (const v of ['v_affectation_lignes', 'v_affectation_endroits']) {
+      assert.ok(!LECTURES_NAVIGATEUR.includes(v), `${v} : ouverte avec l’écran qui la lit (AF3)`);
+      assert.ok(!LECTURES_ASSISTANT.includes(v), `${v} : ouverte à l’assistant après l’écran (AF6)`);
+    }
+    assert.ok(!LECTURES_NAVIGATEUR.includes('affectations_achats'));
+    assert.ok(!LECTURES_ASSISTANT.includes('affectations_achats'));
+  });
+
+  test('AF1.N9 « lignes affectées une par une » : un refus nommé pour chaque voie qui remplace des lignes', () => {
+    assert.equal(REFUS_RELECTURE.affectee[1], 'lignes_affectees_a_la_main');
+    assert.equal(REFUS_RELECTURE.affectee[2], MESSAGES_AFFECTATION.lignes_affectees_a_la_main);
+    assert.ok(REFUS_FOND.affectee_a_la_main);
+    assert.equal(MESSAGES_CORRECTION.lignes_affectees_a_la_main[1], MESSAGES_AFFECTATION.lignes_affectees_a_la_main);
+    assert.match(lire('functions/src/base/relecture-fond.js'), /lignes_affectees_a_la_main: 'affectee_a_la_main'/);
+    assert.match(lire('functions/src/base/relecture-facture.js'), /lignes_affectees_a_la_main: 'affectee'/);
+    assert.match(lire('functions/src/base/lecture-courrier.js'), /lignes_affectees_a_la_main/);
+  });
+});
+
+describe('AF1 mêmes mots dans la base et dans le JavaScript', () => {
+  const listeSql = (nom) => {
+    const m = MIGRATION.match(new RegExp(`function public\\.${nom}\\(\\)[\\s\\S]*?array\\[([^\\]]+)\\]`));
+    assert.ok(m, nom);
+    return [...m[1].matchAll(/'([a-z_]+)'/g)].map((x) => x[1]);
+  };
+  test('AF1.N10 les huit catégories : même liste, même ordre, mots de la spec', () => {
+    assert.deepEqual(listeSql('liste_categories_affectation'), [...CODES_CATEGORIES]);
+    assert.deepEqual(CATEGORIES_AFFECTATION.map((c) => c.mot), ['Matériaux', 'Fournitures', 'Outils', 'Équipements', 'Engins', 'Locations', 'Sous-traitants', 'Autres']);
+  });
+  test('AF1.N11 « Aucun chantier » en premier, jamais « Pas de chantier » ni « Frais généraux »', () => {
+    assert.equal(MOTS_OU[ORDRE_MENU_OU[0]], 'Aucun chantier');
+    const tout = lire('js/modules/achatsfactures/affectation-mots.js') + MIGRATION;
+    assert.ok(!/Pas de chantier|Frais généraux/i.test(tout));
+  });
+  test('AF1.N12 questions, niveaux et réponses : les listes fermées de la base', () => {
+    const contrainte = (nom) => {
+      const m = MIGRATION.match(new RegExp(`'${nom}',\\s*'[^']*?array\\[([^\\]]*)\\]`));
+      assert.ok(m, nom);
+      return [...m[1].matchAll(/''([a-z_]+)''/g)].map((x) => x[1]);
+    };
+    assert.deepEqual(contrainte('affectations_achats_question_liste'), [...QUESTIONS_AFFECTATION]);
+    assert.deepEqual(contrainte('affectations_achats_niveau_liste'), [...NIVEAUX_AFFECTATION]);
+    assert.deepEqual(contrainte('affectations_achats_reponse_liste'), [...REPONSES_AFFECTATION]);
+  });
+});
+
+describe('AF1 bons de livraison : la base et l’écran disent la même chose', () => {
+  test('AF1.N13 la copie des cas dans le test SQL est le fichier de cas', () => {
+    const m = TEST_SQL.match(/\$cas\$([\s\S]*?)\$cas\$/);
+    assert.ok(m);
+    assert.deepEqual(JSON.parse(m[1]), CAS);
+  });
+  test('AF1.N14 chaque cas : bonsDe(lectureQuiColle(…)) rend l’attendu (le test SQL vérifie bons_de_extraction sur les mêmes cas)', () => {
+    assert.ok(CAS.length >= 20);
+    for (const c of CAS) {
+      const nb = c.lignes.filter((l) => !l.ajoutee_a_la_main).length;
+      const obtenu = bonsDe(lectureQuiColle(c.extraction, c.lignes), nb).map((b) => ({ numero: b.numero, premiere_ligne: b.premiere_ligne, derniere_ligne: b.derniere_ligne }));
+      assert.deepEqual(obtenu, c.attendu, c.nom);
+    }
+  });
+});

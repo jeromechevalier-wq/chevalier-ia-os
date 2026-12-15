@@ -143,7 +143,7 @@ describe('RF-1 : relire UNE facture à fond', () => {
   });
 
   test('R7 les refus de la base (cadenas) deviennent des raisons nommées ; une erreur inconnue remonte telle quelle (le pilotage arrête le lot)', async () => {
-    for (const [detail, raison] of [['relecture_siren_different', 'siren_different'], ['facture_doublon', 'doublon'], ['relecture_saisie', 'contestee_ou_a_negocier'], ['relecture_association', 'lien_article'], ['lignes_corrigees_a_la_main', 'corrigee_a_la_main']]) {
+    for (const [detail, raison] of [['relecture_siren_different', 'siren_different'], ['facture_doublon', 'doublon'], ['relecture_saisie', 'contestee_ou_a_negocier'], ['relecture_association', 'lien_article'], ['lignes_corrigees_a_la_main', 'corrigee_a_la_main'], ['lignes_affectees_a_la_main', 'affectee_a_la_main']]) {
       const b = fausseBase({ erreurEcriture: Object.assign(new Error('refus'), { detail }) });
       await assert.rejects(lancer(b, lu()), (e) => e.raison === raison, detail);
     }

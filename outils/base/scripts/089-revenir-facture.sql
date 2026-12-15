@@ -2,7 +2,7 @@
 -- Usage : psql -X -1 -v ON_ERROR_STOP=1 -v espace="<identifiant de l'espace>" -v facture="<uuid de la fiche>" -f 089-revenir-facture.sql
 -- Ce que ça fait, SANS RIEN EFFACER (les scans sont en ajout seul) : remet PAR-DESSUS un scan « reprise:relecture-fond », copie du scan qui était affiché avant la relecture à fond
 -- (donc le SIREN de la fiche est recalé par le déclencheur existant), puis les anciennes lignes (lues dans le journal « remplacement des lignes », champ « avant ») par
--- remplacer_lignes_facture (les lignes de la relecture sont ARCHIVÉES à leur tour). Refuse (erreur) si la fiche n'a pas de scan « relecture:fond », est décidée, archivée ou corrigée à la main.
+-- remplacer_lignes_facture (les lignes de la relecture sont ARCHIVÉES à leur tour). Refuse (erreur) si la fiche n'a pas de scan « relecture:fond », est décidée, archivée, corrigée à la main ou a des lignes affectées une par une (100).
 -- Remet aussi les liens ligne -> article que portaient les anciennes lignes (retrouvés par la même clé que la relecture : référence, désignation, unité, quantité, montant). Refuse si la ligne de journal
 -- « remplacement des lignes » est introuvable (jamais un tableau vide), ou si une ligne est contestée ou « à négocier ». Testé par outils/base/tests/89_relecture_fond.sql (R18).
 select set_config('retour.facture', :'facture', true), set_config('app.espace_id', :'espace', true), set_config('app.utilisateur', 'migration', true), set_config('app.par_ou', 'migration', true);
@@ -17,6 +17,12 @@ begin
   if public.statut_de_facture((select facture_id from public.factures_scans where id = (select fond_id from retour_fond))) <> 'a_valider'
      or public.facture_a_corrections_en_vigueur((select facture_id from public.factures_scans where id = (select fond_id from retour_fond))) then
     raise exception 'La fiche est décidée ou corrigée à la main : rien n''est remis';
+  end if;
+  -- 100 (AF1) : des lignes affectées une par une (chantier, Stock, partage ou catégorie sur une ligne) ne se remplacent plus (remplacer_lignes_facture le refuserait aussi,
+  -- lignes_affectees_a_la_main) : on le dit AVANT d'ajouter le scan. Base sans 100 : rien à vérifier.
+  if to_regprocedure('public.facture_a_lignes_affectees(uuid)') is not null
+     and public.facture_a_lignes_affectees((select facture_id from public.factures_scans where id = (select fond_id from retour_fond))) then
+    raise exception 'Des lignes de cette fiche ont été affectées une par une : remets-les sur « Comme au-dessus » d''abord ; rien n''est remis';
   end if;
 end $$;
 insert into public.factures_scans (source_nom, source_ref, facture_id, courriel_id, email_message_id, email_expediteur, piece_jointe, fichier_path, fournisseur, numero, date_facture,
