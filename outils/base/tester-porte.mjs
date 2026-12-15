@@ -719,6 +719,19 @@ try {
     const pris = await appel('POST', '/action/renommer_reference', NAV('lea'), { id: refV5, nom: 'Ciment de référence MARQI' });
     assert.deepEqual([pris.statut, pris.json.code, pris.json.message], [409, 'nom_deja_pris', 'Ce nom est déjà pris par un autre article de référence.']);
   });
+  await verifier('C2.7 unités (095) : rpc liste_unites (écran) contient planche ; creer_article_reference en « zorglub » → 400 unite_inconnue par l’écran ET par /rpc (n8n), sans texte de pg', async () => {
+    const l = await appel('POST', '/rest/v1/rpc/liste_unites', NAV('lea'), {});
+    assert.equal(l.statut, 200, JSON.stringify(l.json));
+    assert.ok(Array.isArray(l.json) && l.json.includes('planche') && l.json.includes('u') && l.json.includes('m2'), JSON.stringify(l.json));
+    const r = await appel('POST', '/action/creer_article_reference', NAV('lea'), { nom: 'Planche zorglub C2', unite_reference: 'zorglub' });
+    assert.deepEqual([r.statut, r.json.code, r.json.message], [400, 'unite_inconnue', 'Unité inconnue : choisis-la dans la liste.'], JSON.stringify(r.json));
+    assert.ok(!JSON.stringify(r.json).includes('articles_reference_unite_liste'));
+    const n = await appel('POST', '/rest/v1/rpc/creer_article_reference', N, { p_nom: 'Planche zorglub C2 n8n', p_unite_reference: 'zorglub', p_qui: 'n8n' });
+    assert.deepEqual([n.statut, n.json.code, n.json.message], [400, 'unite_inconnue', 'Unité inconnue : choisis-la dans la liste.'], JSON.stringify(n.json));
+    const ok = await appel('POST', '/action/creer_article_reference', NAV('lea'), { nom: 'Planche de coffrage 27x200 C2', unite_reference: 'planche' });
+    assert.equal(ok.statut, 200, JSON.stringify(ok.json));
+    assert.equal(admin(`select unite_reference from public.articles_reference where id = '${ok.json.article_reference_id}'`), 'planche');
+  });
   await verifier('V5-5 n8n et assistant ChatGPT : les deux actions des articles de référence par /action ; l’unité de référence ne change plus (cadenas de la base, même pour n8n)', async () => {
     const r = await appel('POST', '/action/renommer_reference', N, { id: refV5, nom: 'Sable V5 n8n' });
     assert.equal(r.statut, 200, JSON.stringify(r.json));

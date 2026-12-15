@@ -11,6 +11,7 @@ import { cheminFamille } from '../devis/familles.js';
 import { TYPE_COMPOSE } from './types-base.js';
 import { normaliserNom, surligner } from '../crm/logique.js';
 import { euros, pourcent, nombreOuNull, correspond } from './logique.js';
+import { LIBELLES_UNITE_DEVIS } from '../../os/unites-libelles.js';
 
 export { LIMITES };
 export { MESSAGE_DESACTIVER } from '../devis/articles.js';
@@ -36,8 +37,11 @@ const NOMBRES = new Set(['prixAchat', 'marge', 'tauxTva']);
 
 // ---------------------------------------------------------------- unités (valeurs du serveur, telles quelles)
 
-/** Décision prise seul (nuit) : seule exception d'affichage, m2 → « m² » et m3 → « m³ » ; la valeur envoyée reste celle du serveur. */
-export const LIBELLES_UNITE = Object.freeze({ m2: 'm²', m3: 'm³' });
+/**
+ * Décision prise seul (nuit) : seules exceptions d'affichage, m2 → « m² » et m3 → « m³ » (et, depuis C2, boite → « boîte ») ; la valeur envoyée reste celle du serveur.
+ * Les mots viennent de la table unique des unités (js/os/unites-libelles.js, C2).
+ */
+export const LIBELLES_UNITE = LIBELLES_UNITE_DEVIS;
 export const libelleUnite = (u) => LIBELLES_UNITE[u] ?? String(u ?? '');
 /** Unités rendues par lister_unites : seulement des textes non vides, sans doublon, dans l'ordre reçu. */
 export const unitesValides = (liste) => [...new Set((Array.isArray(liste) ? liste : []).filter((u) => typeof u === 'string' && u.trim()))];

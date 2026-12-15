@@ -429,3 +429,13 @@ Les factures déjà dans « À valider » peuvent être **relues à fond avec le
 - **Coûts** : une ligne `couts_ia` par appel (workflow `relecture-fond`). Le rôle de lecture ne lit que les colonnes `workflow` et `cout_eur` (le plafond), jamais le reste.
 - **Retour arrière** : `outils/base/scripts/089-revenir.sql` (global) ; `outils/base/scripts/089-revenir-facture.sql` (une facture, par un scan de reprise).
 - **Contrôles avant / après** : seuls ceux qui ne dépendent d'aucune autre facture (totaux, SIRET, destinataire) sont comptés dans le journal, en états seulement.
+
+## L'unité d'un article interne se choisit dans une liste (chantier C2, 15/12/2026, migration 095)
+
+- **Une seule liste, celle de la base** : `liste_unites()` (la contrainte `articles_reference_unite_liste`). Le menu « Unité » des Achats la lit par la porte (fonction `liste_unites`, ouverte au navigateur), une fois par ouverture d'écran. Aucune liste d'unités n'est plus écrite dans l'écran (l'ancienne `UNITES_PROPOSEES` des Articles a disparu ; Devis 0.1 garde la sienne, il n'est pas touché).
+- **Deux endroits** : la fenêtre d'un groupe de l'écran Articles (« Unité de l'article interne ») et la fenêtre « + Article » du volet des factures (« Unité de référence »). Même menu (`js/modules/achatscommun/menu-unite.js`), même règle (`achatscommun/unites.js`). Le menu montre les mots de la table unique (`js/os/unites-libelles.js` : « unité », « m² », « ml », « L », « boîte »…) et envoie toujours le **code** (`u`, `m2`, `planche`…).
+- **Choix de départ** : l'unité lue sur les factures, ramenée à la liste comme le fait la base (« PCE » → `u`, « Sacs » → `sac`) ; une unité lue hors liste (« MTR ») : « Choisis une unité », grisé, et « Enregistrer » dit « Choisis l'unité dans la liste. ». Tous les articles du groupe ont la même unité, connue : pas de menu, le code part (« Unité : u. ») ; même unité mais inconnue : le menu, sans choix.
+- **« planche »** ajoutée par la migration 095 (pas encore installée : en attendant, elle manque au menu).
+- **Refus de la base** : la porte traduit le refus de la contrainte en « Unité inconnue : choisis-la dans la liste. » (400 `unite_inconnue`), au lieu de « la base a un souci ». Les autres refus de contraintes restent une erreur de la base.
+- **Liste illisible** (panne) : le champ texte d'avant et la ligne « La liste des unités n'a pas pu être lue : écris l'unité (par exemple sac, kg, m2 ou u). » ; rien n'est bloqué, la base juge l'unité tapée.
+- Tests : `tests/achatsarticles-unites.test.js`, `tests/e2e/achatsarticles-unites.spec.js`, `tests/e2e/achatsfactures-appli.spec.js` (C2.11), `outils/base/tests/95_unite_planche.sql`, `tester-porte.mjs` (C2.7).
