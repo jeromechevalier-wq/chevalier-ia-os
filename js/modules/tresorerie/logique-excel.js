@@ -32,6 +32,9 @@ export const TEXTES_EXCEL = Object.freeze({
   // T1b : le dossier Google Drive des copies de nuit (lien rendu par le serveur aux personnes autorisées seulement).
   dossierLien: 'Ouvrir le dossier des copies',
   dossierTitre: 'Dossier des copies',
+  // La phrase de rotation vient du serveur ; si elle n'a pas pu être lue : « Garde des copies : – ⓘ ».
+  gardeTitre: 'Garde des copies',
+  gardeIllisible: 'Combien de copies sont gardées n’a pas pu être lu. Réessaie dans un instant.',
   dossierAbsentInfo: 'Le dossier de copie n’est pas encore branché : la copie partira chaque nuit dès qu’il le sera. L’accès au dossier se donne à part, par le propriétaire du dossier.',
 });
 /** Seule forme de lien acceptée pour le dossier des copies (le serveur la fabrique ; toute autre valeur vaut « pas branché »). */

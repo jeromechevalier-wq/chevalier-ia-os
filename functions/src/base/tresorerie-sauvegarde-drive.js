@@ -16,7 +16,11 @@ export const ADRESSE_DEPOT = 'https://www.googleapis.com/upload/drive/v3/files/'
 export const CHAMPS_REPONSE = 'id,trashed,parents,mimeType,md5Checksum';
 export const DELAI_MS = 60_000;
 export const ESSAIS = 3;
-const FORME_ID = /^[A-Za-z0-9_-]{10,200}$/;
+/** Le temps qu'il doit rester (avant la fin de la fonction) pour tenter un nouvel essai : un essai complet (60 s) plus une marge. */
+export const RESTE_MIN_REESSAI_MS = 70_000;
+/** La forme d'un identifiant Drive (dossier ou fichier) : la SEULE, reprise par le réglage et le lien du dossier. */
+export const FORME_ID_DRIVE = /^[A-Za-z0-9_-]{10,200}$/;
+const FORME_ID = FORME_ID_DRIVE;
 const RAISONS_ESPACE = new Set(['storageQuotaExceeded', 'quotaExceeded']);
 const RAISONS_DEBIT = new Set(['rateLimitExceeded', 'userRateLimitExceeded']);
 
@@ -54,10 +58,10 @@ function corpsMultipart(nom, octets) {
 
 /**
  * Réécrit le fichier `idFichier` (rangé dans `idDossier`) avec `octets`, sous le nom `nom`. `jeton` : le texte du jeton, ou une fonction async qui le rend (un échec = `connexion`).
- * `fetch` et `dormir` injectés (les tests passent des faux). Rend { ok: true } ou { ok: false, code } (code de CODES_ECHEC_COPIE) ; ne lève jamais.
+ * `fetch` et `dormir` injectés (les tests passent des faux). `limite` + `maintenant` : le budget de temps de l'appelant (aucun nouvel essai trop près de la fin). Rend { ok: true } ou { ok: false, code } (code de CODES_ECHEC_COPIE) ; ne lève jamais.
  * Essais répétés (3 en tout) seulement sur : réseau, délai dépassé, 5xx, 429, 403 rateLimitExceeded / userRateLimitExceeded. Jamais sur les autres 4xx.
  */
-export async function deposer({ jeton, idFichier, idDossier, nom, octets, fetch: appeler = globalThis.fetch, dormir = (ms) => new Promise((f) => { setTimeout(f, ms); }), delaiMs = DELAI_MS }) {
+export async function deposer({ jeton, idFichier, idDossier, nom, octets, fetch: appeler = globalThis.fetch, dormir = (ms) => new Promise((f) => { setTimeout(f, ms); }), delaiMs = DELAI_MS, limite = null, maintenant = Date.now }) {
   try {
     if (!FORME_ID.test(String(idFichier ?? '')) || !FORME_ID.test(String(idDossier ?? '')) || typeof nom !== 'string' || nom === '' || !Buffer.isBuffer(octets)) return { ok: false, code: 'autre' };
     let texteJeton;
@@ -92,6 +96,8 @@ export async function deposer({ jeton, idFichier, idDossier, nom, octets, fetch:
         else if (statut === 400 || statut === 413) return { ok: false, code: 'fichier_refuse' };
         else return { ok: false, code: 'autre' };
       }
+      // `limite` (ms) : la fin du budget de la fonction de nuit ; plus de nouvel essai s'il reste moins de RESTE_MIN_REESSAI_MS (jamais une fonction coupée au milieu d'un dépôt).
+      if (reessayer && essai < ESSAIS && Number.isFinite(limite) && limite - maintenant() < RESTE_MIN_REESSAI_MS) break;
       if (reessayer && essai < ESSAIS) await dormir(1000 * essai);
     }
     return { ok: false, code };

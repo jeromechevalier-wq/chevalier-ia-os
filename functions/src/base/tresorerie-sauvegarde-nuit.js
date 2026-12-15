@@ -6,18 +6,18 @@
 // `ligneDeJournalCopie` (liste blanche : codes et nombres, jamais un identifiant Drive, un nom de fichier, un montant, un nom ni un texte de Google). Pas d'appel à `tresorerie_prendre_remise` :
 // cette borne limite un robot EXTÉRIEUR qui vient chercher le fichier, pas une fonction interne.
 // Le réglage (secret `<ESPACE>_TRESORERIE_SAUVEGARDE_DRIVE`, lu à l'exécution, jamais dans le dépôt) : { dossier, fichiers: { nuit_1 … mois_12 } }. Absent : « pas branchée » (rien noté).
-import { creerAccesBase, ConfigurationAbsente, UTILISATEUR_ROBOT_COPIE } from './porte-base.js';
+import { creerAccesBase, ConfigurationAbsente } from './porte-base.js';
 import { ErreurPorte } from './porte-requetes.js';
 import { ErreurConnexionBase } from './cloudsql.js';
 import { nomPourNommer } from '../securite/nom-espace.js';
 import { lireDonneesSauvegarde, fabriquerExcelDepuis, CODES_ECHEC_COPIE, lireDerniereCopie } from './tresorerie-base.js';
-import { SQL_ENTRER_COPIE, SQL_NOTER_COPIE, MESSAGE_ALERTE_COPIE_ECHEC } from './tresorerie-copie.js';
+import { SQL_ENTRER_COPIE, SQL_NOTER_COPIE, MESSAGE_ALERTE_COPIE_ECHEC, ROBOT, CODES_SILENCE } from './tresorerie-copie.js';
+import { FORME_ID_DRIVE as FORME_ID } from './tresorerie-sauvegarde-drive.js';
 import { casesDuJour, casesAttendues, nomFichier } from './tresorerie-sauvegarde-rotation.js';
 
 export const MESSAGE_SAUVEGARDE = 'tresorerie copie de nuit drive';
-const ROBOT = Object.freeze({ voie: 'robot_copie', utilisateur: UTILISATEUR_ROBOT_COPIE });
-const CODES_SILENCE = new Set(['42883', '42P01', '3F000']);   // migration 085 pas installée : fin sans bruit
-const FORME_ID = /^[A-Za-z0-9_-]{10,200}$/;
+/** Le délai de la fonction planifiée (index.js) : 3 cases × 3 essais × 60 s + pauses tiennent dedans ; le dépôt ne tente plus d'essai trop près de la fin. */
+export const DELAI_FONCTION_SECONDES = 600;
 const objetSimple = (v) => v !== null && typeof v === 'object' && !Array.isArray(v);
 
 /** Le nom du secret du réglage : `<ESPACE>_TRESORERIE_SAUVEGARDE_DRIVE` (espace en majuscules, sans tirets, comme `nomSecretEnvoi`). */
@@ -56,6 +56,8 @@ export async function etatSauvegarde({ lireSecret, espace }) {
 
 /** Un secret ABSENT (Secret Manager répond NOT_FOUND) : « pas branchée ». Toute autre erreur de lecture est une panne du réglage. */
 const secretAbsent = (e) => e?.code === 5 || /NOT_FOUND/.test(String(e?.message ?? ''));
+/** Le droit de lire le secret manque (PERMISSION_DENIED) : Secret Manager répond ainsi aussi pour un secret qui n'existe pas encore quand le droit est donné secret par secret. Traité comme « pas branchée » (WARNING, rien noté). */
+const secretInterdit = (e) => e?.code === 7 || /PERMISSION_DENIED/.test(String(e?.message ?? ''));
 
 /**
  * Fabrique le service. Tout est injecté : lireConfiguration (lève ConfigurationAbsente), ouvrirConnexion(config), lireSecret(nom), lireModulesActifs(), obtenirJeton(), deposer(args),
@@ -66,6 +68,7 @@ export function creerServiceSauvegardeDrive({ lireConfiguration, ouvrirConnexion
 
   async function passage() {
     const debut = maintenant();
+    const limite = debut + DELAI_FONCTION_SECONDES * 1000;   // le budget de la fonction : le dépôt ne réessaie plus trop près de la fin
     const dire = (motif, severity = 'INFO', plus = {}) => {
       journal({ severity, message: `${MESSAGE_SAUVEGARDE} : ${motif}`, evenement: 'tresorerie_sauvegarde_drive', action: 'sauvegarde_drive', motif, dureeMs: maintenant() - debut, ...plus });
       return { motif, ...plus };
@@ -97,6 +100,7 @@ export function creerServiceSauvegardeDrive({ lireConfiguration, ouvrirConnexion
     let texteReglage;
     try { texteReglage = await lireSecret(nomSecretSauvegarde(config.espace)); } catch (e) {
       if (secretAbsent(e)) return dire('pas_branchee');
+      if (secretInterdit(e)) return dire('reglage_illisible', 'WARNING');
       return echouer(config, 'reglage_illisible', 'autre');
     }
     const reglage = lireReglageSauvegarde(texteReglage);
@@ -105,9 +109,13 @@ export function creerServiceSauvegardeDrive({ lireConfiguration, ouvrirConnexion
     // b. La lecture : UN seul état de la base (lecture seule, « repeatable read »), identité du robot de lecture (085).
     let lu;
     try {
-      lu = await acces.dansTransaction(config, ROBOT, true, async (cx) => { await cx.interroger(SQL_ENTRER_COPIE); return lireDonneesSauvegarde(cx); }, null, { repeatableRead: true });
+      lu = await acces.dansTransaction(config, ROBOT, true, async (cx) => {
+        try { await cx.interroger(SQL_ENTRER_COPIE); } catch (e) { if (CODES_SILENCE.has(e?.code)) e.sans085 = true; throw e; }
+        return lireDonneesSauvegarde(cx);
+      }, null, { repeatableRead: true });
     } catch (e) {
-      if (e instanceof ConfigurationAbsente || CODES_SILENCE.has(e?.code)) return dire('pas_installe');
+      // Le silence (085 pas installée) seulement si c'est l'entrée du robot qui manque ; toute autre table ou fonction absente est un échec annoncé.
+      if (e instanceof ConfigurationAbsente || e?.sans085 === true) return dire('pas_installe');
       if (e instanceof ErreurPorte && e.code === 'sauvegarde_pas_installee') return echouer(config, 'pas_installee', 'autre');
       return echouer(config, e instanceof ErreurConnexionBase ? 'base_injoignable' : 'lecture', 'autre');
     }
@@ -131,7 +139,7 @@ export function creerServiceSauvegardeDrive({ lireConfiguration, ouvrirConnexion
     for (const cas of cases) {
       let r;
       try {
-        r = await deposer({ jeton: obtenirJeton, idFichier: reglage.fichiers[cas], idDossier: reglage.dossier, nom: nomFichier(lu.aujourdhui, cas), octets: fichier.octets, fetch });
+        r = await deposer({ jeton: obtenirJeton, idFichier: reglage.fichiers[cas], idDossier: reglage.dossier, nom: nomFichier(lu.aujourdhui, cas), octets: fichier.octets, fetch, limite, maintenant });
       } catch {
         r = { ok: false, code: 'autre' };
       }

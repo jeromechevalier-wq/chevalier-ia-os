@@ -140,15 +140,16 @@ export function reglagesSauvegarde(page, { donnees = creerDonnees({ client: clie
     if (c.nonLue) {
       poser(derniere, 'Copie de secours : ', valeurManquante(TEXTES_EXCEL.copieIllisible, 'Dernière copie'));
       poser(echec, `${TEXTES_EXCEL.echecTitre} : `, valeurManquante(TEXTES_EXCEL.copieIllisible, 'Dernier échec'));
-      poser(rotation, valeurManquante(TEXTES_EXCEL.copieIllisible, 'Rotation des copies'));
+      poser(rotation, `${TEXTES_EXCEL.gardeTitre} : `, valeurManquante(TEXTES_EXCEL.gardeIllisible, TEXTES_EXCEL.gardeTitre));
       poser(dossier, `${TEXTES_EXCEL.dossierTitre} : `, valeurManquante(TEXTES_EXCEL.copieIllisible, TEXTES_EXCEL.dossierTitre));
       return;
     }
     // T1b : la phrase de rotation (écrite par le serveur) et le lien du dossier des copies, ou « – ⓘ » qui dit pourquoi il manque.
-    if (c.rotation) poser(rotation, c.rotation); else poser(rotation, valeurManquante(TEXTES_EXCEL.copieIllisible, 'Rotation des copies'));
+    if (c.rotation) poser(rotation, c.rotation); else poser(rotation, `${TEXTES_EXCEL.gardeTitre} : `, valeurManquante(TEXTES_EXCEL.gardeIllisible, TEXTES_EXCEL.gardeTitre));
     if (c.dossier) {
       poser(dossier, h('a', { href: c.dossier, target: '_blank', rel: 'noopener noreferrer', dataset: { role: 'copie-dossier-lien' } }, icone('external-link', { taille: 14 }), ' ', TEXTES_EXCEL.dossierLien));
       dossier.dataset.etat = 'branche';
+      aide.remove();   // dossier branché : la phrase « doit être rangée dans le dossier » doublerait la phrase de rotation
     } else {
       poser(dossier, `${TEXTES_EXCEL.dossierTitre} : `, valeurManquante(TEXTES_EXCEL.dossierAbsentInfo, TEXTES_EXCEL.dossierTitre));
       dossier.dataset.etat = 'absent';

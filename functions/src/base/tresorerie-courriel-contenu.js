@@ -6,6 +6,7 @@
 // confirmer » et n'entre dans aucun total. Aucune image distante, aucun script ; tout texte inséré est échappé.
 import { construireTableau, construireProchaines, JOURS_PROCHE, JOURS_TRAITE } from './tresorerie-onglets.js';
 import { PHRASE_ROTATION_COURTE } from './tresorerie-sauvegarde-rotation.js';
+import { FORME_ID_DRIVE } from './tresorerie-sauvegarde-drive.js';
 
 export const OBJET_COURRIEL = 'Trésorerie, les factures à ne pas oublier';
 export const BOUTON_COURRIEL = 'Ouvrir la trésorerie';
@@ -24,6 +25,8 @@ export const SAUVEGARDE_DERNIERE = 'Dernière copie réussie : ';
 export const SAUVEGARDE_JAMAIS = 'jamais';
 export const SAUVEGARDE_ILLISIBLE = '– (pas pu être lue)';
 const PREFIXE_DOSSIER = 'https://drive.google.com/drive/folders/';
+/** La forme STRICTE du lien (la même que l'écran) : le préfixe du dossier puis un identifiant Drive, rien d'autre. */
+const lienStrict = (v) => typeof v === 'string' && v.startsWith(PREFIXE_DOSSIER) && FORME_ID_DRIVE.test(v.slice(PREFIXE_DOSSIER.length));
 
 /** Les rubriques, dans l'ordre de l'e-mail. `vide` : la phrase écrite quand il n'y a rien (l'e-mail part même quand il n'y a rien). */
 export const RUBRIQUES = Object.freeze([
@@ -52,7 +55,7 @@ const dateLongue = (date) => { const m = DATE.exec(String(date ?? '')); return m
  * Rend des lignes { texte, lien?, lienTexte? } : la première porte le lien du dossier, la seconde la date de la dernière copie réussie (JJ/MM/AAAA, « jamais » ou « – (pas pu être lue) »).
  */
 export function lignesSauvegarde(s) {
-  const lien = s && typeof s.lien === 'string' && s.lien.startsWith(PREFIXE_DOSSIER) ? s.lien : null;
+  const lien = s && lienStrict(s.lien) ? s.lien : null;
   if (!lien) return [{ texte: SAUVEGARDE_PAS_BRANCHEE }];
   const jour = s.lue === false ? SAUVEGARDE_ILLISIBLE : (dateLongue(s.derniere_jour) || SAUVEGARDE_JAMAIS);
   return [{ texte: SAUVEGARDE_DEBUT, lien, lienTexte: SAUVEGARDE_LIEN }, { texte: `${SAUVEGARDE_DERNIERE}${jour}` }];

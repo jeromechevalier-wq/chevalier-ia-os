@@ -32,10 +32,10 @@ export const SQL_NOTER_COPIE = 'select public.tresorerie_noter_copie($1::boolean
 export const SQL_ENTRER_PONT = 'select public.tresorerie_entrer_pont() as qui';
 export const SQL_ETAT_COPIE = 'select derniere_jour, echec_apres_reussie, secondes_depuis_reussie::text as secondes_depuis_reussie, secondes_depuis_premiere::text as secondes_depuis_premiere, nb_copies::int as nb_copies from public.tresorerie_v_copie';
 
-const ROBOT = Object.freeze({ voie: 'robot_copie', utilisateur: UTILISATEUR_ROBOT_COPIE });
+export const ROBOT = Object.freeze({ voie: 'robot_copie', utilisateur: UTILISATEUR_ROBOT_COPIE });
 const ROUTINE = Object.freeze({ voie: 'routine', utilisateur: UTILISATEUR_ROUTINE });
 const objetSimple = (v) => v !== null && typeof v === 'object' && !Array.isArray(v) && !Buffer.isBuffer(v);
-const CODES_SILENCE = new Set(['42883', '42P01', '3F000']);   // migration pas installée : la routine finit sans bruit
+export const CODES_SILENCE = new Set(['42883', '42P01', '3F000']);   // migration pas installée : la routine finit sans bruit
 const refus = (statut, code, message) => new ErreurPorte(statut, code, message ?? MESSAGES_TRESORERIE[code]);
 
 /** Une ligne du journal du serveur : liste blanche, nombres et codes seulement. `message` fixe = ce que filtre l'alerte. */

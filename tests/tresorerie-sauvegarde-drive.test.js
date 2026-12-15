@@ -17,10 +17,10 @@ import { SQL_PREVISION, SQL_PREVISION_SEMAINES, SQL_PREVISION_LIGNES } from '../
 import { SQL_ENTRER_COPIE, SQL_NOTER_COPIE, SQL_REMISE, MESSAGE_ALERTE_COPIE_ECHEC, ligneDeJournalCopie } from '../functions/src/base/tresorerie-copie.js';
 import { TYPE_XLSX } from '../functions/src/base/tresorerie-excel.js';
 import {
-  casesDuJour, casesAttendues, nomFichier, NUITS_GARDEES, LUNDIS_GARDES, MOIS_GARDES, PLANNING_SAUVEGARDE, PHRASE_ROTATION,
+  casesDuJour, casesAttendues, nomFichier, NUITS_GARDEES, LUNDIS_GARDES, MOIS_GARDES, PLANNING_SAUVEGARDE, HEURE_SAUVEGARDE, PHRASE_ROTATION,
 } from '../functions/src/base/tresorerie-sauvegarde-rotation.js';
-import { deposer, PORTEE_DRIVE, ESSAIS } from '../functions/src/base/tresorerie-sauvegarde-drive.js';
-import { creerServiceSauvegardeDrive, lireReglageSauvegarde, nomSecretSauvegarde, etatSauvegarde, lienDossier } from '../functions/src/base/tresorerie-sauvegarde-nuit.js';
+import { deposer, PORTEE_DRIVE, ESSAIS, DELAI_MS, RESTE_MIN_REESSAI_MS } from '../functions/src/base/tresorerie-sauvegarde-drive.js';
+import { creerServiceSauvegardeDrive, lireReglageSauvegarde, nomSecretSauvegarde, etatSauvegarde, lienDossier, DELAI_FONCTION_SECONDES } from '../functions/src/base/tresorerie-sauvegarde-nuit.js';
 import { construireCourriel, lignesSauvegarde, SAUVEGARDE_PAS_BRANCHEE } from '../functions/src/base/tresorerie-courriel-contenu.js';
 import { creerServiceCourriel, nomSecretEnvoi } from '../functions/src/base/tresorerie-courriel.js';
 import { construirePrevision } from '../functions/src/base/tresorerie-prevision.js';
@@ -323,6 +323,7 @@ describe('T1.S la fonction de nuit et le dépôt dans Drive', () => {
     assert.deepEqual(await deposer({ jeton: async () => '', idFichier: FICHIERS.nuit_1, idDossier: DOSSIER, nom: 'x.xlsx', octets, fetch: sans.f }), { ok: false, code: 'connexion' });
     assert.equal(sans.appels.length, 0);
     // Un délai de 60 s par appel.
+    assert.equal(DELAI_MS, 60_000);
     const vu = fauxFetch();
     await deposer({ jeton: 'j', idFichier: FICHIERS.nuit_1, idDossier: DOSSIER, nom: 'x.xlsx', octets, fetch: vu.f });
     assert.ok(vu.appels[0].signal instanceof AbortSignal);
@@ -373,10 +374,17 @@ describe('T1.S la fonction de nuit et le dépôt dans Drive', () => {
     }
     for (const texte of ['pas du json', '[]', 'null', '']) assert.equal(lireReglageSauvegarde(texte), null, texte);
     assert.ok(lireReglageSauvegarde(REGLAGE()));
-    // Le secret illisible pour une autre raison (droit refusé) : une panne du réglage, pas « pas branchée ».
-    const refus = service({ secret: Object.assign(new Error('7 PERMISSION_DENIED'), { code: 7 }) });
-    assert.deepEqual(await refus.s.passage(), { motif: 'echec', code: 'autre' });
-    assert.equal(alertes(refus)[0].motif, 'reglage_illisible');
+    // Droit refusé (code 7) : Secret Manager répond ainsi aussi pour un secret pas encore créé (droit donné secret par secret) : « pas branchée », UNE ligne WARNING, rien noté, aucune alerte.
+    const refus = service({ secret: Object.assign(new Error('7 PERMISSION_DENIED: Permission denied on resource'), { code: 7 }) });
+    assert.equal((await refus.s.passage()).motif, 'reglage_illisible');
+    assert.deepEqual(alertes(refus), []);
+    assert.deepEqual(refus.base.notes(), []);
+    assert.equal(refus.fetch.appels.length, 0);
+    assert.deepEqual(refus.evenements.map((e) => [e.severity, e.motif]), [['WARNING', 'reglage_illisible']]);
+    // Une autre panne de lecture du secret : une panne du réglage (notée, alerte).
+    const panne = service({ secret: Object.assign(new Error('14 UNAVAILABLE'), { code: 14 }) });
+    assert.deepEqual(await panne.s.passage(), { motif: 'echec', code: 'autre' });
+    assert.equal(alertes(panne)[0].motif, 'reglage_illisible');
     assert.equal(nomSecretSauvegarde('espace-essai'), NOM_SECRET);
   });
 
@@ -435,6 +443,11 @@ describe('T1.S la fonction de nuit et le dépôt dans Drive', () => {
     const err = Object.assign(new Error('function public.tresorerie_entrer_copie() does not exist'), { code: '42883' });
     const sans085 = service({ base: fausseBase({ erreurSur: SQL_ENTRER_COPIE, erreur: err }) });
     assert.equal((await sans085.s.passage()).motif, 'pas_installe');
+    // Une AUTRE table ou fonction absente (après l'entrée du robot) n'est pas un silence : échec noté et alerte.
+    const autreAbsente = service({ base: fausseBase({ erreurSur: SQL_ECHEANCES, erreur: Object.assign(new Error('relation absente'), { code: '42P01' }) }) });
+    assert.deepEqual(await autreAbsente.s.passage(), { motif: 'echec', code: 'autre' });
+    assert.equal(alertes(autreAbsente)[0].motif, 'lecture');
+    assert.deepEqual(autreAbsente.base.notes(), [[false, 'autre']]);
     for (const p of [eteint, sansBase, sans085]) {
       assert.deepEqual(alertes(p), []);
       assert.deepEqual(p.base.notes(), []);
@@ -492,11 +505,32 @@ describe('T1.S la fonction de nuit et le dépôt dans Drive', () => {
     assert.equal(PLANNING_SAUVEGARDE, '45 4 * * *');
     const index = readFileSync(join(RACINE, 'functions/src/index.js'), 'utf8');
     const bloc = /export const tresorerieSauvegardeDrive = onSchedule\(\s*\{([^}]*)\}/.exec(index)?.[1] ?? '';
-    for (const attendu of ["schedule: PLANNING_SAUVEGARDE", "timeZone: 'Europe/Paris'", 'timeoutSeconds: 300', "memory: '1GiB'", 'maxInstances: 1', 'concurrency: 1', "serviceAccount: compteDeService('porte-serveur')"]) assert.ok(bloc.includes(attendu), attendu);
+    assert.equal(DELAI_FONCTION_SECONDES, 600);
+    // « 45 4 * * * » et « 4 h 45 » disent la même heure.
+    const [minute, heure] = PLANNING_SAUVEGARDE.split(' ');
+    assert.equal(HEURE_SAUVEGARDE, `${heure} h ${minute.padStart(2, '0')}`);
+    for (const attendu of ["schedule: PLANNING_SAUVEGARDE", "timeZone: 'Europe/Paris'", 'timeoutSeconds: DELAI_FONCTION_SECONDES', "memory: '1GiB'", 'maxInstances: 1', 'concurrency: 1', "serviceAccount: compteDeService('porte-serveur')"]) assert.ok(bloc.includes(attendu), attendu);
     assert.doesNotMatch(index, /defineSecret\([^)]*SAUVEGARDE/);
     assert.doesNotMatch(readFileSync(join(RACINE, 'functions-plateforme/src/index.js'), 'utf8'), /tresorerieSauvegardeDrive/);
     assert.match(readFileSync(join(RACINE, 'tests/ecarts-fonctions.test.js'), 'utf8'), /tresorerieSauvegardeDrive: 'ÉCART connu/);
     assert.match(readFileSync(join(RACINE, 'tests/maison-comptes-de-service.test.js'), 'utf8'), /tresorerieSauvegardeDrive: "porte-serveur@/);
+  });
+
+  test('T1.S13 le délai : 3 cases × 3 essais × 60 s + pauses tiennent dans le délai de la fonction ; plus de nouvel essai s\'il reste moins de 70 s', async () => {
+    const pauses = (ESSAIS * (ESSAIS - 1) / 2) * 1000;   // 1 s puis 2 s
+    assert.ok(3 * ESSAIS * DELAI_MS + 3 * pauses < DELAI_FONCTION_SECONDES * 1000);
+    assert.equal(RESTE_MIN_REESSAI_MS, 70_000);
+    // Il reste 69 s : un seul essai, pas de nouvel essai.
+    let t = 0;
+    const lent = fauxFetch(() => reponse(503, {}));
+    const r = await deposer({ jeton: 'j', idFichier: FICHIERS.nuit_1, idDossier: DOSSIER, nom: 'x.xlsx', octets: Buffer.from('PK'), fetch: lent.f, dormir: async () => {}, limite: 69_000, maintenant: () => t });
+    assert.deepEqual(r, { ok: false, code: 'connexion' });
+    assert.equal(lent.appels.length, 1);
+    // Il reste assez : les 3 essais.
+    const assez = fauxFetch(() => reponse(503, {}));
+    t = 0;
+    await deposer({ jeton: 'j', idFichier: FICHIERS.nuit_1, idDossier: DOSSIER, nom: 'x.xlsx', octets: Buffer.from('PK'), fetch: assez.f, dormir: async () => {}, limite: 600_000, maintenant: () => t });
+    assert.equal(assez.appels.length, ESSAIS);
   });
 
   test('T1.S réglage : etatSauvegarde rend le lien du dossier (jamais un identifiant de fichier) ou null', async () => {
@@ -534,9 +568,11 @@ describe('T1.C l\'e-mail du lundi garde le lien du dossier', () => {
     assert.doesNotMatch(contenu(undefined).html, /Copie de secours/);
     // Lien échappé ; une adresse qui n'est pas celle d'un dossier Drive n'est jamais écrite.
     const piege = contenu({ lien: `${LIEN}"><script>x</script>`, derniere_jour: '2026-12-14', lue: true });
-    assert.ok(piege.html.includes('&quot;&gt;&lt;script&gt;'));
-    assert.doesNotMatch(piege.html, /<script>/);
+    assert.doesNotMatch(piege.html, /<script>|drive\.google/, 'un lien d\'une autre forme n\'est jamais écrit');
+    assert.ok(piege.html.includes(SAUVEGARDE_PAS_BRANCHEE));
+    assert.match(readFileSync(join(RACINE, 'functions/src/base/tresorerie-courriel-contenu.js'), 'utf8'), /href="\$\{echapper\(l\.lien\)\}"/, 'le lien est échappé dans le HTML');
     assert.ok(contenu({ lien: 'https://exemple.test/piege', derniere_jour: '2026-12-14' }).html.includes(SAUVEGARDE_PAS_BRANCHEE));
+    assert.deepEqual(lignesSauvegarde({ lien: `${LIEN}/../autre`, derniere_jour: null }), [{ texte: SAUVEGARDE_PAS_BRANCHEE }], 'la forme stricte de l\'écran');
   });
 
   test('T1.C1 la routine du lundi : le lien vient du réglage (secret), la date de la vue des copies, dans la même lecture', async () => {

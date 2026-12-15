@@ -48,7 +48,8 @@ for (const sombre of [false, true]) {
     await expect(section.locator('[data-role="copie-dossier"]')).toHaveAttribute('data-etat', 'branche');
     // L'ordre : la date, la rotation juste dessous, puis le dernier échec et le dossier.
     const roles = await section.locator('[data-role^="copie-"]:not([data-role="copie-dossier-lien"])').evaluateAll((els) => els.map((e) => e.dataset.role));
-    expect(roles).toEqual(['copie-derniere', 'copie-rotation', 'copie-echec', 'copie-dossier', 'copie-aide']);
+    // Dossier branché : la phrase « doit être rangée dans le dossier de l'entreprise » est retirée (la rotation la dit déjà).
+    expect(roles).toEqual(['copie-derniere', 'copie-rotation', 'copie-echec', 'copie-dossier']);
     await capturer(page, section, `T1.E1-dossier-branche-${theme}`);
   });
 
@@ -61,6 +62,7 @@ for (const sombre of [false, true]) {
     await expect(section.locator('[data-role="copie-dossier-lien"]')).toHaveCount(0);
     await expect(section.locator('[data-role="copie-derniere"]')).toContainText('Copie de secours : jamais faite');
     await expect(section.locator('[data-role="copie-rotation"]')).toContainText('4 h 45');
+    await expect(section.locator('[data-role="copie-aide"]')).toContainText('Cette copie n’est pas encore en service.');
     await dossier.locator('.bouton-info').click();
     await expect(page.getByText('Le dossier de copie n’est pas encore branché : la copie partira chaque nuit dès qu’il le sera. L’accès au dossier se donne à part, par le propriétaire du dossier.').first()).toBeVisible();
     await capturer(page, section, `T1.E1-dossier-pas-branche-${theme}`);
@@ -77,10 +79,12 @@ for (const sombre of [false, true]) {
   });
 }
 
-test('T1.E1 lecture impossible : « Dossier des copies : – ⓘ » qui dit que la date n\'a pas pu être lue, jamais une ligne qui disparaît', async ({ page }) => {
+test('T1.E1 lecture impossible : « Dossier des copies : – ⓘ » et « Garde des copies : – ⓘ », chacun avec sa bulle, jamais une ligne qui disparaît', { annotation: { type: 'erreurs-reseau-attendues', description: 'le faux serveur répond une erreur' } }, async ({ page }) => {
   await ouvrir(page, { refusCopie: { statut: 503, code: 'base_injoignable', message: 'La base a un souci.' } });
   const section = page.locator('#reglages-export-tresorerie');
   await expect(section.locator('[data-role="copie-dossier"]')).toContainText('Dossier des copies : –');
-  await expect(section.locator('[data-role="copie-rotation"] .valeur-manquante')).toHaveCount(1);
+  await expect(section.locator('[data-role="copie-rotation"]')).toContainText('Garde des copies : –');
+  await section.locator('[data-role="copie-rotation"] .bouton-info').click();
+  await expect(page.getByText('Combien de copies sont gardées n’a pas pu être lu. Réessaie dans un instant.').first()).toBeVisible();
   await capturer(page, section, 'T1.E1-lecture-impossible-clair');
-}, { annotation: { type: 'erreurs-reseau-attendues', description: 'le faux serveur répond une erreur' } });
+});

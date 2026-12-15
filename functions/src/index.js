@@ -41,7 +41,7 @@ import { creerServiceCourrierActions } from './base/courrier-actions.js';
 import { creerServiceTresorerie } from './base/tresorerie-base.js';
 import { creerServiceCopieTresorerie, ligneDeJournalCopie, MESSAGE_ALERTE_COPIE_ECHEC } from './base/tresorerie-copie.js';
 import { creerServiceCourriel, etatCourriel, ligneDeJournalCourriel, MESSAGE_ALERTE_COURRIEL } from './base/tresorerie-courriel.js';
-import { creerServiceSauvegardeDrive, etatSauvegarde } from './base/tresorerie-sauvegarde-nuit.js';
+import { creerServiceSauvegardeDrive, etatSauvegarde, DELAI_FONCTION_SECONDES } from './base/tresorerie-sauvegarde-nuit.js';
 import { deposer as deposerDrive, obtenirJetonDrive } from './base/tresorerie-sauvegarde-drive.js';
 import { PLANNING_SAUVEGARDE } from './base/tresorerie-sauvegarde-rotation.js';
 import { creerAssistantCourrier } from './base/assistant-courrier.js';
@@ -411,7 +411,7 @@ export const tresorerieCourrielLundi = onSchedule(
 // `tresorerie_noter_copie` (le contrôle des 36 heures et l'écran le lisent). 1 GiB : la fabrication de la sauvegarde complète aux bornes a été mesurée vers 270 Mo (T1a). Réservée à la maison qui a
 // la base (RESERVEES_JEROME, .github/A-FAIRE.md) ; absente des autres plateformes.
 export const tresorerieSauvegardeDrive = onSchedule(
-  { region: 'europe-west9', schedule: PLANNING_SAUVEGARDE, timeZone: 'Europe/Paris', timeoutSeconds: 300, memory: '1GiB', maxInstances: 1, concurrency: 1, serviceAccount: compteDeService('porte-serveur') },
+  { region: 'europe-west9', schedule: PLANNING_SAUVEGARDE, timeZone: 'Europe/Paris', timeoutSeconds: DELAI_FONCTION_SECONDES, memory: '1GiB', maxInstances: 1, concurrency: 1, serviceAccount: compteDeService('porte-serveur') },
   async () => {
     try {
       await creerServiceSauvegardeDrive({
