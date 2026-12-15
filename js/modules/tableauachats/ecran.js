@@ -437,8 +437,10 @@ export function rendreEcran(conteneur, { liste = null, lire = lireDonnees, lireL
     if (s.erreur && !s.donnees) return blocErreur(TEXTE_ERREUR[nom], relire);
     if (!s.donnees) return chargement(onglet === 'lignes' ? 'Chargement des lignes d’achat…' : onglet === 'prix' ? 'Chargement des prix…' : onglet === 'fournisseurs' ? 'Chargement des fournisseurs…' : 'Chargement des tableaux…');
     const avis = [];
-    if (s.erreur && s === prix && relectureRatee) { const a = alerte(texteRelectureImpossible(luA)); a.dataset.role = 'relecture-impossible'; avis.push(a); } // repère commun à tous les écrans
-    else if (s.erreur) avis.push(alerte('L’actualisation a échoué : les chiffres affichés datent de la lecture précédente.'));
+    // PERF1 · P1 (cohérence entre les écrans) : sur l'onglet des prix, la phrase de la relecture ratée est un texte d'aide sous le titre et la phrase, comme partout (onglet-prix.js).
+    ctx.relecture = s.erreur && s === prix && relectureRatee ? texteRelectureImpossible(luA) : null;
+    if (s.erreur && s === prix && relectureRatee && onglet !== 'prix') avis.push(h('p', { class: 'aide', role: 'status', dataset: { role: 'relecture-impossible' } }, ctx.relecture));
+    else if (s.erreur && !(s === prix && relectureRatee)) avis.push(alerte('L’actualisation a échoué : les chiffres affichés datent de la lecture précédente.'));
     if (s.donnees.message) avis.push(h('p', { class: 'ta-alerte', role: 'status', dataset: { role: 'plafond' } }, s.donnees.message));
     // Fournisseurs lit aussi les lignes de prix : si cette lecture a touché le plafond, on le dit aussi (une seule fois si c'est le même message).
     if (onglet === 'fournisseurs' && prix.donnees && prix.donnees.message && prix.donnees.message !== s.donnees.message) avis.push(h('p', { class: 'ta-alerte', role: 'status', dataset: { role: 'plafond-prix' } }, prix.donnees.message));
