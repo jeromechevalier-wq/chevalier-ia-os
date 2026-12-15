@@ -5,11 +5,19 @@ import { ecrireDocument } from './outils.js';
 import { construireTableau } from '../../functions/src/base/tresorerie-onglets.js';
 import { construirePrevision } from '../../functions/src/base/tresorerie-prevision.js';
 import { centimesEnTexte } from '../../functions/src/base/tresorerie-ecritures.js';
-import { enCentimes } from '../../functions/src/base/tresorerie-base.js';
+import { enCentimes, complementsDepuis } from '../../functions/src/base/tresorerie-base.js';
 import { construireCourriel, enteteRubrique, libelleLigne, montantLigne, phrasesSolde, phraseDelegation } from '../../functions/src/base/tresorerie-courriel-contenu.js';
-import { fabriquerClasseurTresorerie, nomFichierExcel, TYPE_XLSX } from '../../functions/src/base/tresorerie-excel.js';
+import { fabriquerClasseurTresorerie, nomFichierExcel, nomFichierSauvegarde, TYPE_XLSX } from '../../functions/src/base/tresorerie-excel.js';
 
 export const AUJOURDHUI = '2026-12-15';
+/** T1a : les lignes brutes inventées des cinq lectures de la sauvegarde complète (forme rendue par la base). */
+export const SAUVEGARDE = () => ({
+  retirees: [{ nom: 'Société A', numero: 'A-9', date_piece: '2026-11-02', montant: '100.00', signe: -1, commentaire_retrait: 'doublon', retrait_auto: false, retiree_le: '2026-12-10' }],
+  historique: [{ quand: '2026-12-15 10:30', qui: 'alice@exemple.test', par_ou: 'ecran', action: 'changer_date', societe: 'Société A', numero: 'A-1', avant: { date_saisie: '2027-01-15' }, apres: { date_saisie: '2027-01-20' } }],
+  societes: [{ nom: 'Société A', sens: 'fournisseur', famille: 'normal', salaires: false, fournisseur: null, archivee_le: null }],
+  repetitions: [{ societe: 'Société A', sens: 'fournisseur', periodicite: 'mois', jour: 15, montant: '100.00', montant_prochain: null, moyen: 'prelevement', avoir: false, prochaine_le: '2027-01-15', arretee_le: null, archivee_le: null }],
+  soldes: [{ date_solde: '2026-12-08', montant: '1000.00', qui: 'alice@exemple.test', saisi_le: '2026-12-08 09:00' }],
+});
 const https = (hote, chemin = '') => `${['https', ''].join(':')}//${hote}${chemin}`;
 export const FICHE = () => ({ adresseBase: https('base.exemple.test'), clePublique: 'cle-publique-fictive', espace: 'espace-essai', webhooks: {} });
 
@@ -112,6 +120,9 @@ export async function poserFauxTresorerie(page, options = {}) {
   const reponses = {};
   const f = fabriquerClasseurTresorerie({ lignes, prevision: options.prevision ?? previsionDe(lignes, { saisie: options.saisieExcel ?? null, aujourdhui }), aujourdhui });
   const excel = { nom: nomFichierExcel(aujourdhui), mime: TYPE_XLSX, contenu: f.octets.toString('base64'), nb_mois: f.mois };
+  // T1a : la sauvegarde complète (`complet: true`), fabriquée par le VRAI fabricant avec les cinq onglets de plus ; `refusSauvegarde` = la porte refuse la seule sauvegarde complète.
+  const fc = fabriquerClasseurTresorerie({ lignes, prevision: options.prevision ?? previsionDe(lignes, { saisie: options.saisieExcel ?? null, aujourdhui }), aujourdhui, complements: complementsDepuis(options.sauvegarde ?? SAUVEGARDE()) });
+  const excelComplet = { nom: nomFichierSauvegarde(aujourdhui), mime: TYPE_XLSX, contenu: fc.octets.toString('base64'), nb_mois: fc.mois };
   // PR 9 : l'aperçu de l'e-mail du lundi, fabriqué par le VRAI code du serveur (mêmes phrases que la porte).
   const c = construireCourriel({ lignes, prevision: options.prevision ?? previsionDe(lignes, { saisie: options.saisieExcel ?? null, aujourdhui }), aujourdhui, lien: '' });
   const apercuCourriel = {
@@ -150,6 +161,7 @@ export async function poserFauxTresorerie(page, options = {}) {
         window.__exports = (window.__exports ?? 0) + 1;
         if (opts.refusExcel) return rep({ code: opts.refusExcel.code, message: opts.refusExcel.message }, opts.refusExcel.statut);
         if (opts.excelEnAttente) await new Promise((suite) => { window.__libererExcel = suite; });
+        if (corps?.complet === true) return opts.refusSauvegarde ? rep({ code: opts.refusSauvegarde.code, message: opts.refusSauvegarde.message }, opts.refusSauvegarde.statut) : rep({ ...opts.excelComplet, ok: true });
         return rep({ ...opts.excel, ok: true });
       }
       if (u.pathname === '/action/tresorerie_lire_copie' && init.method === 'POST') {   // PR 8 : la dernière copie de nuit (opts.copie) ; opts.refusCopie = le serveur refuse
@@ -203,7 +215,7 @@ export async function poserFauxTresorerie(page, options = {}) {
     window.__accesBase = { fetchImpl, jeton: 'jeton-fictif', claims: { role: 'authenticated', espace_base: 'espace-essai' } };
   }, { reponses, opts: {
     copie: options.copie ?? { derniere: null, echec: null, nb_copies: 0 }, copieTableau: 'copieTableau' in options ? options.copieTableau : undefined, refusCopie: options.refusCopie ?? null,
-    excel, refusExcel: options.refusExcel ?? null, excelEnAttente: options.excelEnAttente === true,
+    excel, excelComplet, refusSauvegarde: options.refusSauvegarde ?? null, refusExcel: options.refusExcel ?? null, excelEnAttente: options.excelEnAttente === true,
     refus: options.refus ?? null, enAttente: options.enAttente === true, retarde: options.retarde ?? [], fenetre: fenetreDe(lignes, aujourdhui), historique: options.historique ?? [], retirees: options.retirees ?? [],
     doublons: options.doublons ?? [], societes: options.societes ?? [], fournisseursLibres: options.fournisseursLibres ?? [], repetitions: options.repetitions ?? [], creees: options.creees ?? 0, aujourdhui,
     societesCourtes: (options.societes ?? []).map((x) => ({ id: x.id, nom: x.nom, sens: x.sens })), refusEcriture: options.refusEcriture ?? null, prevision: options.prevision ?? null, previsionApres: options.previsionApres ?? null, refusPrevision: options.refusPrevision ?? null, previsionEnAttente: options.previsionEnAttente === true, refusSaisie: options.refusSaisie ?? null, refusLecture: options.refusLecture ?? null, avertissements: options.avertissements ?? [],

@@ -43,8 +43,8 @@ export function creerDonnees({ client }) {
     // PR 6 : la Prévision (lecture) et le solde lu à la banque (ajout seul : une saisie de plus, les anciennes restent) ; `montant` en centimes entiers, `date` AAAA-MM-JJ
     lirePrevision: () => appeler(ACTION_LIRE_PREVISION),
     saisirSolde: (montant, date) => appeler(ACTION_SAISIR_SOLDE, { montant, date }),
-    // PR 7 : le fichier Excel (base64, fabriqué par le serveur) : le même pour le bouton « Excel » et la section « Sauvegarde »
-    exporterExcel: () => appeler(ACTION_EXPORTER_EXCEL),
+    // PR 7 : le fichier Excel (base64, fabriqué par le serveur). T1a : `complet` (section « Sauvegarde ») = la sauvegarde complète ; le bouton « Excel » du tableau n'envoie rien.
+    exporterExcel: ({ complet = false } = {}) => appeler(ACTION_EXPORTER_EXCEL, complet === true ? { complet: true } : {}),
     // PR 8 : la dernière copie de nuit réussie et le dernier échec (section « Sauvegarde » des Réglages)
     lireCopie: () => appeler(ACTION_LIRE_COPIE),
     // PR 9 : l'e-mail du lundi (état des réglages, aperçu du contenu : lectures seules)

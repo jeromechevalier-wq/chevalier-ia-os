@@ -124,8 +124,16 @@ begin
   perform pg_temp.egal((select count(*)::int from public.tresorerie_v_semaines), 5, 'T-PR8.B3 : le robot lit les 5 semaines');
   perform pg_temp.egal((select count(*)::int from public.tresorerie_societes), 1, 'T-PR8.B3 : le robot lit les sociétés de son espace');
   perform pg_temp.egal((select count(*)::int from public.tresorerie_soldes), 1, 'T-PR8.B3 : le robot lit les soldes de son espace');
-  perform pg_temp.egal(pg_temp.essai('select count(*) from public.tresorerie_historique'), 'lignes:0', 'T-PR8.B3 : l''historique lui reste fermé (aucune ligne)');
-  perform pg_temp.egal(pg_temp.essai('select count(*) from public.tresorerie_repetitions'), 'lignes:0', 'T-PR8.B3 : les dépenses qui reviennent lui restent fermées');
+  -- L'historique et les dépenses qui reviennent : FERMÉS au robot avant la migration 099, LUS (en lecture seule) après elle (sauvegarde complète, T1a). Le test passe dans les deux cas ;
+  -- l'écriture reste refusée dans les deux cas (plus bas : l'insert dans l'historique). Les preuves détaillées de 099 sont dans 99_tresorerie_sauvegarde.sql.
+  if (select count(*) from pg_policies where schemaname = 'public' and policyname = 'tresorerie_acces_ouvert'
+        and tablename in ('tresorerie_historique', 'tresorerie_repetitions') and qual like '%tresorerie_acces_copie%') = 2 then
+    perform pg_temp.egal(pg_temp.essai('select count(*) from public.tresorerie_historique') <> 'lignes:0', true, 'T-PR8.B3 : après 099, le robot lit l''historique de son espace');
+    perform pg_temp.egal(pg_temp.essai('select count(*) from public.tresorerie_historique where espace_id <> ''espace-a'''), 'lignes:0', 'T-PR8.B3 : après 099, rien d''un autre espace');
+  else
+    perform pg_temp.egal(pg_temp.essai('select count(*) from public.tresorerie_historique'), 'lignes:0', 'T-PR8.B3 : l''historique lui reste fermé (aucune ligne)');
+  end if;
+  perform pg_temp.egal(pg_temp.essai('select count(*) from public.tresorerie_repetitions'), 'lignes:0', 'T-PR8.B3 : aucune dépense qui revient visible (fermées avant 099, aucune dans cet espace après)');
   perform pg_temp.egal(pg_temp.essai('select count(*) from public.tresorerie_reglages'), 'lignes:0', 'T-PR8.B3 : le jour J lui reste fermé');
   -- La liste des personnes autorisées est lisible par le rôle « porte » de l'espace avant toute vérification (la fonction d'accès de l'écran la lit avec ce même rôle, 082) : le robot en voit seulement celle de SON espace, rien de plus.
   perform pg_temp.egal(pg_temp.essai('select count(*) from public.tresorerie_acces'), 'lignes:1', 'T-PR8.B3 : il ne voit que la liste de son espace (une personne), comme tout rôle porte');

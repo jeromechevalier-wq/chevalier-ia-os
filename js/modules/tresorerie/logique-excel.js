@@ -16,8 +16,9 @@ export const TEXTES_EXCEL = Object.freeze({
   titreImpression: 'Trésorerie',
   totauxEntier: 'Totaux de l’onglet entier',
   sauvegardeTitre: 'Sauvegarde',
-  sauvegardeAide: 'Télécharge un fichier Excel avec toute la trésorerie : un onglet par mois de janvier à la dernière échéance, puis la Prévision. Ce sont des valeurs, sans formule : une modification faite dans ce fichier ne remonte pas dans l’application.',
-  sauvegardeAide2: 'Les lignes retirées, l’historique des modifications, les sociétés et les dépenses qui reviennent n’y sont pas.',
+  // T1a : le bouton de la section « Sauvegarde » télécharge la sauvegarde COMPLÈTE (cinq onglets de plus) ; le bouton « Excel » du tableau garde le fichier d'avant.
+  sauvegardeAide: 'Télécharge un fichier Excel avec toute la trésorerie : un onglet par mois de janvier à la dernière échéance, la Prévision, puis les lignes retirées, l’historique des modifications, les sociétés, les dépenses qui reviennent et les soldes saisis. Ce sont des valeurs, sans formule : une modification faite dans ce fichier ne remonte pas dans l’application.',
+  sauvegardeAide2: 'Le bouton « Excel » du tableau, lui, télécharge seulement les mois et la Prévision.',
   sauvegardeBouton: 'Télécharger le fichier Excel',
   copieTitre: 'Copie de secours de chaque nuit',
   copieAide: 'Chaque nuit, une copie de ce fichier doit être rangée dans le dossier de l’entreprise.',
@@ -89,6 +90,8 @@ export const MESSAGES_EXPORT = Object.freeze({
   trop_de_lignes: 'Le fichier Excel serait trop gros. Préviens la personne qui s’occupe de l’application.',
   demande_invalide: 'Le fichier Excel n’a pas pu être préparé. Réessaie dans un instant.',
   fichier_illisible: 'Le fichier reçu est incomplet. Réessaie dans un instant.',
+  // T1a : la base n'a pas encore la migration 099 (le serveur le vérifie avant de lire) : la même phrase que le serveur.
+  sauvegarde_pas_installee: 'La sauvegarde complète n’est pas encore installée sur la base : le bouton « Excel » du tableau marche toujours.',
 });
 export const MESSAGE_EXPORT_DEFAUT = 'Le fichier Excel n’a pas pu être préparé. Réessaie dans un instant.';
 export function messageExport(erreur) {
