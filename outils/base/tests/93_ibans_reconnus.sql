@@ -264,7 +264,14 @@ begin
   perform pg_temp.egal(pg_temp.detail_de(format('select public.reconnaitre_iban(%L, %L, null, %L)', pg_temp.id('F_TEST'), v_siren, 'alice@exemple.test')), 'facture_de_test', 'A21.3 : facture de test');
   perform pg_temp.egal(pg_temp.detail_de(format('select public.reconnaitre_iban(%L, %L, null, %L)', pg_temp.id('F_AVOIR'), v_siren, 'alice@exemple.test')), 'facture_avoir', 'A21.3 : avoir');
   perform pg_temp.egal((select count(*) from public.ibans_reconnus), n_avant, 'A21.3 : aucun refus n''a écrit une ligne');
+  -- Un refus du CADENAS dans le bloc d'écriture (session « n8n », voie écran, p_qui = une adresse : la fonction passe jusqu'à l'insertion) : la marque est bien reposée à vide.
+  perform pg_temp.devant('espace-a', 'n8n');
+  perform pg_temp.egal(pg_temp.detail_de(format('select public.reconnaitre_iban(%L, %L, null, %L)', pg_temp.id('F_BON'), v_siren, 'alice@exemple.test')), 'personne_obligatoire', 'A21.3 : la personne donnée n''est pas celle de la session : refusée');
   perform pg_temp.egal((select current_setting('app.ibans_reconnus_fonction', true)), '', 'A21.3 : aucune marque de la fonction ne reste posée après un refus');
+  perform pg_temp.devant('espace-a', 'alice@exemple.test');
+  -- Le SIREN reçu doit être celui de la facture (I2).
+  perform pg_temp.egal(pg_temp.detail_de(format('select public.reconnaitre_iban(%L, %L, null, %L)', pg_temp.id('F_BON'), pg_temp.txt('SIREN_B'), 'alice@exemple.test')), 'cle_fournisseur_differente', 'A21.3 : le SIREN d''un autre fournisseur est refusé par la base');
+  perform pg_temp.egal((select count(*) from public.ibans_reconnus), n_avant, 'A21.3 : (toujours aucune ligne écrite)');
 end $$;
 reset role;
 
@@ -421,6 +428,18 @@ begin
   perform pg_temp.egal(pg_temp.detail_de('truncate public.ibans_reconnus'), 'sqlstate:42501', 'A21.7 : truncate refusé (porte)');
 end $$;
 reset role;
+-- Un rôle de robot (n8n, rendu des droits par 007) qui se dit « écran » ne peut pas retirer : refusé (cadenas), la ligne reste active.
+select pg_temp.devant('espace-a', 'alice@exemple.test');
+set role robot_reflets;
+do $$
+begin
+  perform pg_temp.egal(pg_temp.detail_de(format('select public.retirer_iban_reconnu(%L, %L)', pg_temp.id('RECO1'), 'alice@exemple.test')) in ('iban_hors_fonction', 'sqlstate:42501'), true, 'A21.8 : un robot ne peut pas retirer une reconnaissance (cadenas ou droit refusé)');
+end $$;
+reset role;
+do $$ begin
+  perform pg_temp.egal((select archive_le is null from public.ibans_reconnus where id = pg_temp.id('RECO1')), true, 'A21.8 : (la reconnaissance est toujours active après la tentative du robot)');
+end $$;
+select pg_temp.devant('espace-a', 'alice@exemple.test');
 -- Le propriétaire lui-même : delete et truncate refusés par le socle ; update direct refusé par le cadenas.
 do $$
 declare v_id uuid := pg_temp.id('RECO1');

@@ -2,7 +2,7 @@
 -- « Cet IBAN, pour ce fournisseur, a été reconnu par cette personne, ce jour-là, depuis l'écran. » Rangé A PART : jamais d'écriture dans factures.iban_normalise, extraction ni les scans (la valeur lue
 -- n'est jamais écrasée) ; l'humain a le dernier mot (reconnaître et retirer ; aucune ligne ne s'efface).
 -- PLAN : pas encore installée. Installation SEULE, par son fichier, sur une base à 087 au moins : sauvegarde avant, répétition à blanc, une transaction, accord de Jérôme, chaque espace.
--- Elle ne demande NI 088 NI 089 NI 090 NI 091 NI 092 (088 est absente de la production : jamais un rejeu complet). Elle dépend de : 004 (factures_identite, vue factures), 009 (par ou, id figé, listes),
+-- Elle ne demande NI 088 NI 089 NI 090 NI 091 NI 092 (088 est absente de la production : jamais un rejeu complet). Elle dépend de : 004 (factures_identite, vue factures), 074 (v_factures_corrections_etat), 009 (par ou, id figé, listes),
 -- 013 (mode d'emploi), 036 (v_factures_test), 050 (espaces) et des rôles robot_courrier (054) et robot_lecture (058). Aucun objet existant n'est modifié ; aucune ligne existante n'est lue ni réécrite.
 --
 -- Ce que fait ce fichier :
@@ -14,17 +14,17 @@
 --        reconnaitre_iban(facture, SIREN, TVA UE, qui, qui_id) : la base LIT elle-même l'IBAN de la facture (aucun IBAN ne voyage) ; idempotente (déjà reconnu : rien d'écrit, « deja_reconnu »).
 --        retirer_iban_reconnu(id, qui, qui_id) : pose archive_le / archive_par ; la ligne reste.
 --      Refus (errcode P0001, code dans « detail », le service les traduit en français) : voie_refusee, personne_obligatoire, facture_introuvable, iban_non_reconnaissable, fournisseur_non_identifie,
---      cle_fournisseur_invalide, facture_refusee, facture_de_test, facture_avoir, introuvable, deja_retire ; et, pour une écriture hors des fonctions : iban_hors_fonction, cle_metier_figee, iban_retrait_seul.
+--      cle_fournisseur_invalide, cle_fournisseur_differente, facture_refusee, facture_de_test, facture_avoir, introuvable, deja_retire ; et, pour une écriture hors des fonctions : iban_hors_fonction, cle_metier_figee, iban_retrait_seul.
 --   4. Une vue de lecture, v_ibans_reconnus (security_invoker, un seul select) : les reconnaissances actives.
 --
 -- EN-TÊTE DE MISE EN SERVICE (à relire avant d'installer) :
 --   (1) Installable SEULE : son fichier, jamais un rejeu complet (088 est absente de la production).
 --   (2) Un rejeu de 007 redonne select, insert et update sur la table, select sur la vue et execute sur les fonctions à porte, robot_reflets (n8n) et indicateurs : REJOUER 093 ensuite (ses « revoke »
 --       reprennent tout). Même sans cela, la base refuse l'écriture directe (cadenas) et tout chemin autre que l'écran (fonctions) : c'est la seule couche qui tient après un rejeu de 007.
---   (3) Limites connues, voulues : (a) une reconnaissance reste quand sa facture est archivée, ou refusée APRÈS coup ; (b) un SIREN corrigé à la main APRÈS une reconnaissance : elle reste sous l'ancien
---       SIREN ; (c) la base ne compare pas la clé du fournisseur reçue à celle de la facture (elle peut avoir été corrigée à la main) : le serveur la calcule (A2-2) ; (d) la clé modulo 97 de l'IBAN
+--   (3) Limites connues, voulues : (a) une reconnaissance reste quand sa facture est archivée, ou refusée APRÈS coup : A2-2 doit IGNORER une reconnaissance dont la facture d'origine (facture_id de la vue) est refusée ou de test (décision prise seul, à confirmer) ; (b) un SIREN corrigé à la main APRÈS une reconnaissance : elle reste sous l'ancien
+--       SIREN ; (c) la base compare le SIREN reçu au SIREN AFFICHÉ de la facture (074, correction à la main comprise : refus cle_fournisseur_differente) ; la clé « TVA de l'UE » n'est pas comparée (la base ne sait pas la lire), le serveur la calcule (A2-2) ; (d) la clé modulo 97 de l'IBAN
 --       n'est pas vérifiée ici (le serveur le fait) : la base vérifie la forme seulement.
---   (4) Le journal automatique du socle (zz_socle_journal) recopie la ligne (IBAN compris) dans journal_modifications, lisible par robot_reflets (n8n) seulement : « aucun droit pour n8n » ne vaut que
+--   (4) Le journal automatique du socle (zz_socle_journal) recopie la ligne (IBAN compris) dans journal_modifications, lisible par n8n (le seul robot qui le lise) et par porte : « aucun droit pour n8n » ne vaut que
 --       pour la table, la vue et les fonctions (décision prise seul, comme 091 et 092).
 --   (5) Les fonctions et déclencheurs de ce fichier sont volatiles (défaut), jamais « stable ». Aucune fonction « security definer ».
 -- Rejouable. Retour arrière : scripts/093-revenir.sql (aucune ligne n'est effacée).
@@ -32,7 +32,7 @@
 do $$ begin perform set_config('app.utilisateur', 'migration', false); end $$;
 
 do $$ begin
-  if to_regclass('public.factures_identite') is null or to_regclass('public.factures') is null or to_regclass('public.v_factures_test') is null
+  if to_regclass('public.factures_identite') is null or to_regclass('public.factures') is null or to_regclass('public.v_factures_test') is null or to_regclass('public.v_factures_corrections_etat') is null
      or to_regprocedure('public.poser_par_ou(text)') is null or to_regprocedure('public.poser_id_fige(text)') is null
      or to_regprocedure('public.poser_listes_socle(text)') is null or to_regprocedure('public.poser_contrainte_liste(text, text, text)') is null
      or to_regprocedure('public.remplir_mode_emploi()') is null or to_regprocedure('public.poser_liste_tables_journal()') is null
@@ -40,7 +40,7 @@ do $$ begin
      or to_regprocedure('public.journaliser_modification(text, uuid, text, text, uuid, jsonb, jsonb)') is null
      or to_regprocedure('public.espaces_connus()') is null or to_regprocedure('public.preparer_espaces()') is null
      or not exists (select 1 from pg_roles where rolname = 'robot_courrier') or not exists (select 1 from pg_roles where rolname = 'robot_lecture') then
-    raise exception '093 demande les migrations 004 (factures), 009, 013, 036 (v_factures_test), 050 (espaces) et les rôles robot_courrier (054) et robot_lecture (058)';
+    raise exception '093 demande les migrations 001, 004 (factures), 009, 012, 013, 036 (v_factures_test), 074 (v_factures_corrections_etat), 050 (espaces) et les rôles robot_courrier (054) et robot_lecture (058)';
   end if;
 end $$;
 
@@ -129,13 +129,16 @@ declare
   v_qui text := btrim(coalesce(p_qui, ''));
   v_siren text := nullif(btrim(coalesce(p_fournisseur_siren, '')), '');
   v_tva text := nullif(upper(regexp_replace(coalesce(p_fournisseur_tva_ue, ''), '\s', '', 'g')), '');
-  v_f record; v_iban text; v_cle text; v_id uuid; v_espace text;
+  v_f record; v_iban text; v_cle text; v_id uuid; v_espace text; v_affiche text;
 begin
   if public.par_ou_courant() is distinct from 'ecran' then
     raise exception 'Un IBAN se reconnaît depuis l''écran des factures seulement' using errcode = 'P0001', detail = 'voie_refusee';
   end if;
   if not public.est_personne_valide(v_qui) then
     raise exception 'Un IBAN est reconnu par une personne (son adresse e-mail est obligatoire)' using errcode = 'P0001', detail = 'personne_obligatoire';
+  end if;
+  if v_qui is distinct from public.utilisateur_courant() then
+    raise exception 'La personne donnée n''est pas celle de la requête' using errcode = 'P0001', detail = 'personne_obligatoire';
   end if;
   v_espace := public.espace_obligatoire();
   select f.statut::text as statut, coalesce(f.type_document, 'facture') as type_document, f.iban_normalise into v_f from public.factures f where f.id = p_facture_id;
@@ -160,6 +163,13 @@ begin
   end if;
   if (v_siren is not null and v_tva is not null) or (v_siren is not null and v_siren !~ '^[0-9]{9}$') or (v_tva is not null and v_tva !~ '^[A-Z]{2}[A-Z0-9]{2,12}$') then
     raise exception 'La clé du fournisseur est invalide (un SIREN de 9 chiffres, ou un numéro de TVA de l''UE, pas les deux)' using errcode = 'P0001', detail = 'cle_fournisseur_invalide';
+  end if;
+  -- Le SIREN reçu doit être celui AFFICHÉ de la facture (correction à la main comprise, 074). La clé « TVA de l'UE » n'est pas comparée : la base ne sait pas la lire (limite connue).
+  if v_siren is not null then
+    select e.fournisseur_siren_affiche into v_affiche from public.v_factures_corrections_etat e where e.facture_id = p_facture_id;
+    if v_siren is distinct from v_affiche then
+      raise exception 'Le SIREN donné n''est pas celui de cette facture' using errcode = 'P0001', detail = 'cle_fournisseur_differente';
+    end if;
   end if;
   v_cle := coalesce(v_siren, 'tva:' || v_tva);
   -- Deux reconnaissances en même temps du même IBAN pour le même fournisseur passent l'une après l'autre.
@@ -195,6 +205,9 @@ begin
   if not public.est_personne_valide(v_qui) then
     raise exception 'Un IBAN reconnu est retiré par une personne (son adresse e-mail est obligatoire)' using errcode = 'P0001', detail = 'personne_obligatoire';
   end if;
+  if v_qui is distinct from public.utilisateur_courant() then
+    raise exception 'La personne donnée n''est pas celle de la requête' using errcode = 'P0001', detail = 'personne_obligatoire';
+  end if;
   v_espace := public.espace_obligatoire();
   select r.* into v_r from public.ibans_reconnus r where r.id = p_id and r.espace_id = v_espace;
   if not found then
@@ -213,7 +226,7 @@ begin
     perform set_config('app.ibans_reconnus_fonction', '', true);
     raise;
   end;
-  perform public.journaliser_modification('ibans_reconnus', p_id, 'desactivation', v_qui, p_qui_id, jsonb_build_object('actif', true), jsonb_build_object('actif', false));
+  perform public.journaliser_modification('ibans_reconnus', p_id, 'desactivation', v_qui, p_qui_id, jsonb_build_object('archive_le', null), jsonb_build_object('archive_le', now()));
   return p_id;
 end $$;
 
