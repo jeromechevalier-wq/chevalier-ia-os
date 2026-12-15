@@ -64,7 +64,9 @@ async function poserBase(page, donnees = jeu(), modes = {}) {
     window.__actions = [];
     window.__mode = { ...m };
     window.__etat = etat;
-    const dans7 = () => new Date(Date.now() + 7 * 86_400_000).toISOString().slice(0, 10);
+    // Le jour de PARIS, comme la base (079 : « jour de Paris + 7 ») : jamais toISOString (UTC), qui donne la veille entre minuit et 1 h (2 h l'été).
+    const jourParis = () => new Intl.DateTimeFormat('en-CA', { timeZone: 'Europe/Paris', year: 'numeric', month: '2-digit', day: '2-digit' }).format(new Date());
+    const dans7 = () => { const d = new Date(`${jourParis()}T00:00:00Z`); d.setUTCDate(d.getUTCDate() + 7); return d.toISOString().slice(0, 10); };
     const maintenantIso = () => new Date().toISOString();
     let compteur = 0;
     /** La porte simulée (N1, N2, N3) : les écritures changent `etat`, la relecture les montre comme le ferait la base. */
@@ -125,7 +127,7 @@ async function poserBase(page, donnees = jeu(), modes = {}) {
       if (nom === 'remettre_contact_fournisseur') { const c = (etat.retires ?? []).find((x) => x.id === corps.id); if (c) etat.contacts.push(c); return rep(200, { ok: true }); }
       return rep(200, { ok: true });
     }
-    const jour0 = () => new Date().toISOString().slice(0, 10);
+    const jour0 = () => jourParis();
     const rep = (statut, data, entetes = {}) => new Response(JSON.stringify(data), { status: statut, headers: { 'Content-Type': 'application/json', ...entetes } });
     const factsDe = (file) => (file ?? []).flatMap((l) => Array.from({ length: l.nb_factures || 1 }, (_, i) => ({ id: `${l.fournisseur_id}-${i}-${l.iban}`, fournisseur_siren: l.siren, iban_normalise: l.iban, statut: l.vu_seulement_sur_refusee ? 'refusee' : 'a_valider', date_facture: (l.derniere_facture_le || '').slice(0, 10), created_at: l.derniere_facture_le }))); // 12/12/2026 : les IBAN de la liste viennent des factures
     const liste = (lignes) => rep(200, lignes, { 'Content-Range': lignes.length ? `0-${lignes.length - 1}/${lignes.length}` : '*/0' });
@@ -236,6 +238,12 @@ const ouvrirN3 = async (page, donnees = jeuN3(), modes = {}) => {
   await ouvrirFiche(page, NOM_A);
   await expect(cadre(page).locator('[data-role="negociation-lecture"]')).toHaveCount(0);
 };
+/** « dans 7 jours » au format JJ/MM, jour de Paris (comme la base), lu dans la page (horloge de la page, figée ou non). */
+const jjmmDans7Paris = (page) => page.evaluate(() => {
+  const [a, m, j] = new Intl.DateTimeFormat('en-CA', { timeZone: 'Europe/Paris', year: 'numeric', month: '2-digit', day: '2-digit' }).format(new Date()).split('-').map(Number);
+  const d = new Date(Date.UTC(a, m - 1, j + 7));
+  return `${String(d.getUTCDate()).padStart(2, '0')}/${String(d.getUTCMonth() + 1).padStart(2, '0')}`;
+});
 const actionsVues = (page) => page.evaluate(() => window.__actions.map((a) => a.action));
 const ouvrirContacter = async (page) => { await cadre(page).locator('[data-action="contacter-groupe"]').click(); await expect(cadre(page).locator('[data-role="texte-contact"]')).toBeVisible(); };
 const ligneDe = (page, nom) => cadre(page).locator('[data-role="ligne-en-cours"]').filter({ hasText: nom });
@@ -400,7 +408,7 @@ test('N3-11 note + un prix sur 2 articles : le résumé, « Négociations termin
   const resume = cadre(page).locator('[data-role="resume-appel"]');
   await expect(resume).toContainText('✓ Enregistré.');
   await expect(resume).toContainText(`${NOM_PAR} : fermé à 28,00 €.`);
-  const dans7 = await page.evaluate(() => { const d = new Date(Date.now() + 7 * 86_400_000); return `${String(d.getDate()).padStart(2, '0')}/${String(d.getMonth() + 1).padStart(2, '0')}`; });
+  const dans7 = await jjmmDans7Paris(page);
   await expect(resume).toContainText(`${NOM_CIM} : en cours ; à relancer le ${dans7} s’il ne rappelle pas.`);
   await expect(ligneDe(page, NOM_PAR)).toHaveCount(0);
   await expect(ligneDe(page, NOM_CIM)).toBeVisible();
@@ -408,6 +416,16 @@ test('N3-11 note + un prix sur 2 articles : le résumé, « Négociations termin
   await expect(cadre(page).locator('[data-role="negociations-terminees"] > summary')).toContainText('Négociations terminées (1)');
   await expect(cadre(page).locator('[data-role="note-appel"]')).toHaveValue('');
   await rogner(page, info, 'N3-11-resume');
+});
+
+test('N3-11b à 00:30 heure de Paris, « à relancer le » compte 7 jours depuis le jour de Paris (pas la veille en UTC)', async ({ page }) => {
+  await page.clock.setFixedTime(new Date('2026-12-16T00:30:00+01:00')); // 23:30 le 15/12 en UTC : l'ancien calcul donnait le 22/12
+  await ouvrirN3(page);
+  await cadre(page).locator('[data-role="note-appel"]').fill('Il baisse le parpaing, le ciment reste à voir.');
+  await cadre(page).locator('[data-role="prix-article"][data-decision="d-par"]').fill('28');
+  await cadre(page).locator('[data-action="enregistrer-appel"]').click();
+  expect(await jjmmDans7Paris(page)).toBe('23/12');
+  await expect(cadre(page).locator('[data-role="resume-appel"]')).toContainText(`${NOM_CIM} : en cours ; à relancer le 23/12 s’il ne rappelle pas.`);
 });
 
 test('N3-12 un prix plus cher que le dernier payé est enregistré sans blocage ni question', async ({ page }, info) => {
