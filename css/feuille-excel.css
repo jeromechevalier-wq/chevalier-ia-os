@@ -10,7 +10,7 @@
   --feuille-texte: #1b1b1b;
   --feuille-texte2: #5c5c60;          /* mentions, « 1 sur 3 », « – ⓘ » : 6,7:1 sur le blanc */
   --feuille-trait: #c8c8c8;           /* le quadrillage */
-  --feuille-trait-fort: #9a9a9a;      /* bord d'un bouton posé dans une case */
+  --feuille-trait-fort: #9a9a9a;      /* bord d'un bouton posé dans une case ; bord de la zone figée (sous les titres, à droite des noms) */
   --feuille-survol: #f2f2f2;
   --feuille-voile-survol: #0000000d;  /* voile posé sur une ligne survolée (une ombre intérieure, jamais un `filter` : il déplacerait les bulles ⓘ) */
   --feuille-entete-fond: #f2f2f2;     /* titres de colonnes par défaut : gris clair, comme Excel (un module peut poser son bandeau) */
@@ -25,8 +25,10 @@
   --feuille-police: 'Aptos Narrow', 'Arial Narrow', 'Liberation Sans Narrow', 'Roboto Condensed', var(--police-texte);
 }
 
-/* Le cadre : blanc, bord gris fin, sans arrondi (comme une feuille). Il ne défile pas encore (étape B : cadre qui défile et colonne figée) : rien n'y est coupé (liste ouverte depuis un titre). */
-.feuille-excel-cadre { min-width: 0; overflow: visible; background: var(--feuille-fond); border: 1px solid var(--feuille-trait); border-radius: 0; }
+/* Le cadre : blanc, bord gris fin, sans arrondi (comme une feuille). Étape B (15/12/2026) : il défile dans les deux sens, comme Excel ; sa hauteur tient dans l'écran sous les barres collantes
+   du haut (la page ne défile pas pour la feuille : c'est le cadre). Une liste ouverte depuis un titre et les bulles ⓘ flottent en position fixe (jamais coupées par le cadre). */
+.feuille-excel-cadre { --feuille-hauteur-max: calc(100vh - var(--h-bandeaux, 0px) - var(--h-barres-postes, 0px) - var(--esp-9));
+  min-width: 0; overflow: auto; max-height: var(--feuille-hauteur-max); background: var(--feuille-fond); border: 1px solid var(--feuille-trait); border-radius: 0; }
 .feuille-excel { width: 100%; table-layout: fixed; border-collapse: collapse; background: var(--feuille-fond); color: var(--feuille-texte);
   font-family: var(--feuille-police); font-stretch: condensed; font-size: var(--fs-menu); line-height: 1.3; }
 .feuille-excel th, .feuille-excel td { padding: var(--esp-1) var(--esp-3); border: 1px solid var(--feuille-trait); overflow-wrap: anywhere; }
@@ -34,6 +36,20 @@
 .feuille-excel td { color: var(--feuille-texte); }   /* pas d'alignement imposé aux cases : chaque module aligne les siennes (montants à droite) */
 .feuille-excel thead th { background: var(--feuille-entete-fond); color: var(--feuille-entete-texte); font-weight: var(--poids-moyen); font-size: var(--fs-petit); letter-spacing: .02em; border-color: var(--feuille-trait); }
 .feuille-excel tbody tr:last-child td { border-bottom: 1px solid var(--feuille-trait); }   /* `.tableau` retire le dernier trait : la feuille le garde (quadrillage fermé) */
+.feuille-excel--vide { min-width: 0; }   /* une feuille sans ligne : ses titres seulement, rien à faire défiler */
+
+/* Zone figée (étape B) : la ligne des titres reste en haut, la première colonne (les noms) à gauche, la case du coin au-dessus des deux. Les cases figées ont un fond opaque (rien ne se voit au
+   travers : `:where` laisse les fonds d'état des modules passer devant) et la zone figée est bordée d'un trait un peu plus marqué (--feuille-trait-fort), dessiné par un pseudo-élément pour que le
+   quadrillage des cases reste gris fin partout. */
+:where(.feuille-excel) td { background-color: var(--feuille-fond); }
+.feuille-excel--titres-figes thead th { position: sticky; top: -1px; z-index: 2; }   /* -1 px : le trait du tableau (bordures fusionnées) ne suit pas une case collée ; on la colle sous le bord du cadre, rien ne se voit entre les deux */
+.feuille-excel--colonne-figee tbody td:first-child { position: sticky; left: -1px; z-index: 1; }
+.feuille-excel--colonne-figee thead th:first-child { position: sticky; left: -1px; z-index: 3; }
+.feuille-excel--titres-figes thead th::after, .feuille-excel--colonne-figee tbody td:first-child::before, .feuille-excel--colonne-figee thead th:first-child::before {
+  content: ''; position: absolute; pointer-events: none; background: var(--feuille-trait-fort); }
+.feuille-excel--titres-figes thead th::after { left: -1px; right: -1px; bottom: -1px; height: 1px; }
+.feuille-excel--colonne-figee tbody td:first-child::before, .feuille-excel--colonne-figee thead th:first-child::before { top: -1px; bottom: -1px; right: -1px; width: 1px; }
+.feuille-excel:not(.feuille-excel--titres-figes) thead th:first-child { position: relative; }   /* repère du trait de la colonne figée quand les titres ne le sont pas */
 
 /* Ce qui est posé dans une case suit la feuille (texte foncé sur blanc), quel que soit le thème. */
 .feuille-excel a { color: inherit; }
@@ -44,3 +60,11 @@
 .feuille-excel td .bouton-secondaire:hover:not(:disabled) { background: var(--feuille-survol); }
 /* Les bulles ⓘ gardent les couleurs du thème (elles flottent au-dessus de la feuille) et la police de l'application. */
 .feuille-excel .bulle-info { font-family: var(--police-texte); font-stretch: normal; font-style: normal; font-weight: var(--poids-normal); letter-spacing: normal; text-align: left; }
+
+/* Impression : la feuille s'étale sur la page (ni défilement, ni hauteur, ni largeur minimale, ni zone figée). */
+@media print {
+  .feuille-excel-cadre { overflow: visible !important; max-height: none !important; }
+  .feuille-excel { min-width: 0 !important; }
+  .feuille-excel th, .feuille-excel td { position: static !important; }
+  .feuille-excel th::after, .feuille-excel th::before, .feuille-excel td::before { display: none !important; }
+}
