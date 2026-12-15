@@ -500,7 +500,9 @@ begin
     format('select public.tresorerie_generer_maintenant(%L)', gen_random_uuid()),
     format('select public.tresorerie_creer_repetition_depuis_ligne(%L, %L)', l, 'mois'),
     format('select public.tresorerie_reprise_appliquer(%L::jsonb, true)', '{}'),
-    format('select public.tresorerie_reprise_annuler(%L, %L)', 'abababababab', 'essai')];
+    format('select public.tresorerie_reprise_annuler(%L, %L)', 'abababababab', 'essai'),
+    format('select public.tresorerie_relier(%L, %L)', l, gen_random_uuid()),   -- 101
+    format('select public.tresorerie_pas_doublon(%L, %L)', l, gen_random_uuid())];
 end $$;
 grant execute on function pg_temp.appels() to public;
 -- pont(): une requête par fonction du PONT.

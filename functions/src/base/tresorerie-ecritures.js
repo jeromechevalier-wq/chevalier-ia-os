@@ -58,6 +58,8 @@ function lireResultat(rows) {
   const sortie = { id: typeof r.id === 'string' ? r.id : null, avertissements: Array.isArray(r.avertissements) ? r.avertissements.filter((a) => objet(a) && typeof a.code === 'string' && typeof a.message === 'string').map((a) => ({ code: a.code, message: a.message })) : [] };
   if (typeof r.echeance_id === 'string') sortie.echeance_id = r.echeance_id;
   for (const c of ['lignes', 'repetitions', 'creees']) if (Number.isInteger(r[c])) sortie[c] = r[c];
+  if (typeof r.deja === 'boolean') sortie.deja = r.deja;   // T2 : « Ce sont deux factures » déjà notée
+  if (typeof r.retiree === 'string') sortie.retiree = r.retiree;   // T2 : la ligne retirée par « relier »
   return sortie;
 }
 const appeler = async (cx, sql, valeurs) => lireResultat((await cx.interroger(sql, valeurs)).rows);
@@ -87,7 +89,15 @@ const SQL = Object.freeze({
   ajouterLigne: 'select public.tresorerie_ajouter_ligne($1::uuid, $2::text, $3::date, $4::numeric, $5::boolean, $6::date, $7::text, $8::boolean) as r',
   saisirSolde: 'select public.tresorerie_saisir_solde($1::numeric, $2::date) as r',
   creerRepetition: 'select public.tresorerie_creer_repetition($1::uuid, $2::text, $3::integer, $4::numeric, $5::text, $6::boolean) as r',
+  relier: 'select public.tresorerie_relier($1::uuid, $2::uuid) as r',   // T2 (migration 101)
+  pasDoublon: 'select public.tresorerie_pas_doublon($1::uuid, $2::uuid) as r',   // T2 (migration 101)
 });
+/** T2 : deux lignes DIFFÉRENTES (la base refuse aussi « meme_ligne »). */
+function deuxLignes(a, b) {
+  const x = uuid(a);
+  const y = uuid(b);
+  return x === y ? non() : [x, y];
+}
 
 /** Les parts d'un découpage : [{ date?, montant }] en centimes → JSON pour la base. Au moins une part, 36 au plus. */
 function parts(v) {
@@ -229,6 +239,19 @@ export const ECRITURES = Object.freeze({
     cles: ['historique_id'],
     valider: (d) => ({ id: uuid(d.historique_id) }),
     executer: (cx, p) => appeler(cx, SQL.defaire, [p.id]),
+  },
+  // ————— T2 : les doublons possibles (bandeau du tableau) —————
+  // « C'est la même (relier) » : on garde la ligne des Achats, le paiement de l'autre passe sur elle, l'autre est retirée (toute la règle est dans la base, migration 101).
+  tresorerie_relier: {
+    cles: ['ligne_achats_id', 'ligne_autre_id'],
+    valider: (d) => { const [a, b] = deuxLignes(d.ligne_achats_id, d.ligne_autre_id); return { achats: a, autre: b }; },
+    executer: (cx, p) => appeler(cx, SQL.relier, [p.achats, p.autre]),
+  },
+  // « Ce sont deux factures » : la paire n'est plus proposée (ordre indifférent, rejouable).
+  tresorerie_pas_doublon: {
+    cles: ['ligne_a_id', 'ligne_b_id'],
+    valider: (d) => { const [a, b] = deuxLignes(d.ligne_a_id, d.ligne_b_id); return { a, b }; },
+    executer: (cx, p) => appeler(cx, SQL.pasDoublon, [p.a, p.b]),
   },
   // ————— PR 5 : l'écran « Sociétés » et les dépenses qui reviennent —————
   tresorerie_creer_societe: {

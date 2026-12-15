@@ -8,6 +8,7 @@ import { ACTION_LIRE_PREVISION, ACTION_SAISIR_SOLDE } from './logique-prevision.
 import { ACTION_EXPORTER_EXCEL, ACTION_LIRE_COPIE } from './logique-excel.js';
 import { ACTION_LIRE_COURRIEL, ACTION_APERCU_COURRIEL } from './logique-courriel.js';
 import { ACTION_REPRISE_APERCU, ACTION_REPRISE_LIRE, ACTION_REPRISE_APPLIQUER, ACTION_REPRISE_ANNULER } from './logique-reprise.js';
+import { ACTIONS_DOUBLONS } from './logique-doublons.js';
 
 const valeur = (x) => (typeof x === 'function' ? x() : x);
 
@@ -55,6 +56,10 @@ export function creerDonnees({ client }) {
     lireReprises: () => appeler(ACTION_REPRISE_LIRE),
     appliquerReprise: (lot, confirmation) => appeler(ACTION_REPRISE_APPLIQUER, { lot, confirmation }),
     annulerReprise: (lot, raison, confirmation) => appeler(ACTION_REPRISE_ANNULER, { lot, raison, confirmation }),
+    // T2 : les doublons possibles (bandeau du tableau) : la lecture, « C'est la même (relier) » et « Ce sont deux factures »
+    lireDoublons: () => appeler(ACTIONS_DOUBLONS.lire),
+    relier: (ligneAchatsId, ligneAutreId) => appeler(ACTIONS_DOUBLONS.relier, { ligne_achats_id: ligneAchatsId, ligne_autre_id: ligneAutreId }),
+    pasDoublon: (ligneAId, ligneBId) => appeler(ACTIONS_DOUBLONS.pasDoublon, { ligne_a_id: ligneAId, ligne_b_id: ligneBId }),
     // PR 5 : l'écran « Sociétés » et les dépenses qui reviennent
     lireSocietes: () => appeler(R5.societes),
     lireRepetitions: () => appeler(R5.repetitions),

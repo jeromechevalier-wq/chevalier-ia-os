@@ -20,7 +20,7 @@ import { fabriquerClasseurTresorerie, TYPE_XLSX } from './tresorerie-excel.js';
 
 export const PREFIXE_TRESORERIE = 'tresorerie_';
 // La liste fermée, écrite nom par nom (un test la compare aux lectures et aux écritures).
-export const ACTIONS_LECTURE_TRESORERIE = Object.freeze(['tresorerie_lire_tableau', 'tresorerie_lire_fenetre', 'tresorerie_lire_historique', 'tresorerie_lire_retirees', 'tresorerie_chercher_doublon', 'tresorerie_lire_societes', 'tresorerie_lire_repetitions', 'tresorerie_lire_prevision', 'tresorerie_exporter_excel', 'tresorerie_lire_copie', 'tresorerie_lire_courriel', 'tresorerie_apercu_courriel', 'tresorerie_reprise_apercu', 'tresorerie_reprise_lire']);
+export const ACTIONS_LECTURE_TRESORERIE = Object.freeze(['tresorerie_lire_tableau', 'tresorerie_lire_fenetre', 'tresorerie_lire_historique', 'tresorerie_lire_retirees', 'tresorerie_chercher_doublon', 'tresorerie_lire_societes', 'tresorerie_lire_repetitions', 'tresorerie_lire_prevision', 'tresorerie_exporter_excel', 'tresorerie_lire_copie', 'tresorerie_lire_courriel', 'tresorerie_apercu_courriel', 'tresorerie_reprise_apercu', 'tresorerie_reprise_lire', 'tresorerie_lire_doublons']);
 export const ACTIONS_TRESORERIE = Object.freeze([
   'tresorerie_lire_tableau', 'tresorerie_lire_fenetre', 'tresorerie_lire_historique', 'tresorerie_lire_retirees', 'tresorerie_chercher_doublon', 'tresorerie_lire_societes', 'tresorerie_lire_repetitions', 'tresorerie_lire_prevision',
   'tresorerie_regler', 'tresorerie_remettre_a_payer', 'tresorerie_changer_date', 'tresorerie_decouper', 'tresorerie_redecouper_reste', 'tresorerie_marquer_urgent', 'tresorerie_corriger_ligne',
@@ -28,6 +28,8 @@ export const ACTIONS_TRESORERIE = Object.freeze([
   'tresorerie_creer_societe', 'tresorerie_modifier_societe', 'tresorerie_fusionner_societes', 'tresorerie_creer_repetition', 'tresorerie_modifier_repetition', 'tresorerie_arreter_repetition',
   'tresorerie_saisir_solde', 'tresorerie_exporter_excel', 'tresorerie_lire_copie',
   'tresorerie_lire_courriel', 'tresorerie_apercu_courriel',
+  // T2 : les doublons possibles (bandeau du tableau) : une lecture et deux écritures (migration 101).
+  'tresorerie_lire_doublons', 'tresorerie_relier', 'tresorerie_pas_doublon',
   // PR 10 : la reprise du classeur (réservée à la personne qui administre l'espace : voir ACTIONS_REPRISE).
   ...ACTIONS_REPRISE,
 ]);
@@ -95,6 +97,16 @@ export const REFUS_BASE = Object.freeze({
   reprise_invalide: [400, 'Le fichier de reprise n\'est pas valide : refais-le avec le programme de lecture du classeur.'],
   reprise_totaux: [400, 'Les totaux du fichier de reprise ne sont pas ceux de ses lignes : refais-le.'],
   reprise_introuvable: [404, 'Cette reprise est introuvable : recharge la page.'],
+  // T2 (migration 101) : « C'est la même (relier) » et « Ce sont deux factures ».
+  meme_ligne: [400, 'Choisis deux lignes différentes.'],
+  relier_pas_achats: [409, 'La première ligne doit être une facture reçue par les Achats : recharge la page.'],
+  relier_autre_invalide: [409, 'La seconde ligne doit être une ligne saisie, une dépense qui revient ou une ligne reprise du classeur.'],
+  relier_autre_societe: [409, 'Ces deux lignes ne sont pas de la même société : on ne les relie pas.'],
+  relier_deja_engagee: [409, 'La facture des Achats a déjà un paiement noté : la liaison est refusée. Retire à la main la ligne en trop.'],
+  relier_montant_non_lu: [409, 'La facture n\'a pas pu être lue : complète-la dans les Achats, puis relie.'],
+  relier_sans_echeance: [409, 'La ligne saisie n\'a aucune part à reprendre : la liaison est refusée.'],
+  relier_parts_invalides: [409, 'Les parts de la ligne saisie ne peuvent pas être recopiées : corrige-les (un montant pour chaque part), puis relie.'],
+  paire_invalide: [409, 'Une paire est faite d\'une facture reçue par les Achats et d\'une autre ligne : recharge la page.'],
 });
 const refus = (statut, code) => new ErreurPorte(statut, code, MESSAGES_TRESORERIE[code]);
 const objetSimple = (v) => v !== null && typeof v === 'object' && !Array.isArray(v) && !Buffer.isBuffer(v);
@@ -174,6 +186,53 @@ export const SQL_DOUBLON = 'select distinct on (e.ligne_id) e.ligne_id::text as 
   + 'coalesce(e.date_echeance, e.regle_le)::text as repere from public.tresorerie_v_echeances e '
   + 'where lower(btrim(e.numero)) = lower(btrim($3::text)) and (e.societe_id = $1::uuid or ($2::text is not null and public.tresorerie_nom_simple(e.nom) = public.tresorerie_nom_simple($2::text))) '
   + 'order by e.ligne_id, e.rang limit 5';
+// ————— T2 : les DOUBLONS POSSIBLES (facture reçue par les Achats A, ligne saisie, reprise ou qui revient B) —————
+/** « Montant proche » : 10 % d'écart au plus, écrit à UN seul endroit et passé en paramètre (calcul en numeric dans la base, jamais en virgule flottante). */
+export const ECART_DOUBLON = 0.10;
+/** Le bandeau dit « 200 et plus » au-delà : la requête lit une paire de plus que la borne. */
+export const DOUBLONS_MAX = 200;
+/** La migration 101 est-elle en place ? (la table des paires, la règle « même société » ET « relier » ouvert à la porte : après 101-revenir, plus de bandeau). Sinon la lecture répond
+ * `{ ok: true, installee: false, paires: [] }` : l'écran n'affiche aucun bandeau (pas une panne). `has_function_privilege` sur un oid absent rend NULL (jamais une erreur). */
+export const SQL_DOUBLONS_INSTALLES = "select (to_regclass('public.tresorerie_pas_doublons') is not null and to_regprocedure('public.tresorerie_meme_societe(uuid,uuid)') is not null "
+  + "and coalesce(has_function_privilege('porte', to_regprocedure('public.tresorerie_relier(uuid,uuid)'), 'execute'), false)) as installee";
+// Une ligne par paire (A, B). A : ligne des Achats non retirée (numéro, date et montant lus dans les Achats). B : ligne non retirée d'origine saisie, reprise ou repetition, sans facture.
+// Même société (tresorerie_meme_societe, la règle de la base écrite une fois). Paire absente des « deux factures ». Puis :
+//  - « numero » : les deux numéros non vides et égaux (comme SQL_DOUBLON : sans la casse ni les espaces autour) ;
+//  - « mois » : A ou B sans numéro, OU B ligne qui revient (elle recopie souvent un ancien numéro) ; deux montants à zéro ne sont jamais « proches » ; même mois entre la date de la facture A et (la date de pièce de B OU la date d'une échéance active de B) ; montants à $1 près
+//    (|A - B| <= $1 × le plus grand). A sans date ou sans montant lus : n'entre que par le numéro.
+// Pour chaque ligne : « echeance » = la plus proche date des parts actives non payées (sinon la dernière date de paiement) ; « payee » = toutes les parts actives réglées.
+const ETAT_ECHEANCES = '(select min(coalesce(e.date_saisie, e.date_lue)) filter (where e.regle_le is null) as prochaine, max(e.regle_le) as dernier, '
+  + 'coalesce(bool_and(e.regle_le is not null), false) as payee from public.tresorerie_echeances e where e.ligne_id = x.id and e.remplacee_le is null)';
+const NUMERO_VIDE = (col) => `coalesce(btrim(${col}), '') = ''`;
+export const SQL_DOUBLONS_POSSIBLES = 'with a as (select l.id, f.fournisseur as nom, f.numero, f.date_facture as date_piece, f.montant_ttc as montant, l.origine '
+  + "from public.tresorerie_lignes l join public.factures f on f.id = l.facture_id where l.origine = 'achats' and l.archive_le is null), "
+  + 'b as (select l.id, s.nom, l.numero, l.date_piece, l.montant_ttc as montant, l.origine from public.tresorerie_lignes l join public.tresorerie_societes s on s.id = l.societe_id '
+  + "where l.origine in ('saisie', 'reprise', 'repetition') and l.facture_id is null and l.archive_le is null), "
+  + 'p as (select a.id as a_id, b.id as b_id, '
+  + `(not ${NUMERO_VIDE('a.numero')} and not ${NUMERO_VIDE('b.numero')} and lower(btrim(a.numero)) = lower(btrim(b.numero))) as meme_numero `
+  + 'from a join b on true where '
+  + `((not ${NUMERO_VIDE('a.numero')} and not ${NUMERO_VIDE('b.numero')} and lower(btrim(a.numero)) = lower(btrim(b.numero))) `
+  + `or ((${NUMERO_VIDE('a.numero')} or ${NUMERO_VIDE('b.numero')} or b.origine = 'repetition') and a.date_piece is not null and a.montant is not null and b.montant is not null `
+  + 'and greatest(abs(a.montant), abs(b.montant)) > 0 '
+  + "and (date_trunc('month', b.date_piece) = date_trunc('month', a.date_piece) or exists (select 1 from public.tresorerie_echeances e where e.ligne_id = b.id and e.remplacee_le is null "
+  + "and date_trunc('month', coalesce(e.date_saisie, e.date_lue)) = date_trunc('month', a.date_piece))) "
+  + 'and abs(abs(a.montant) - abs(b.montant)) <= $1::numeric * greatest(abs(a.montant), abs(b.montant)))) '
+  + 'and public.tresorerie_meme_societe(a.id, b.id) '
+  + 'and not exists (select 1 from public.tresorerie_pas_doublons d where d.ligne_a = least(a.id, b.id) and d.ligne_b = greatest(a.id, b.id))) '
+  + "select p.a_id::text as a_id, a.nom as a_nom, a.numero as a_numero, a.date_piece::text as a_date_piece, a.montant::text as a_montant, a.origine as a_origine, "
+  + "ea.prochaine::text as a_prochaine, ea.dernier::text as a_dernier, ea.payee as a_payee, "
+  + "p.b_id::text as b_id, b.nom as b_nom, b.numero as b_numero, b.date_piece::text as b_date_piece, b.montant::text as b_montant, b.origine as b_origine, "
+  + "eb.prochaine::text as b_prochaine, eb.dernier::text as b_dernier, eb.payee as b_payee, case when p.meme_numero then 'numero' else 'mois' end as raison "
+  + 'from p join a on a.id = p.a_id join b on b.id = p.b_id '
+  + `cross join lateral ${ETAT_ECHEANCES.replace('x.id', 'p.a_id')} ea cross join lateral ${ETAT_ECHEANCES.replace('x.id', 'p.b_id')} eb `
+  + `order by a.date_piece desc nulls last, p.a_id, p.b_id limit ${DOUBLONS_MAX + 1}`;
+const coteDeDoublon = (r, x) => ({
+  ligne_id: r[`${x}_id`], nom: texteOuNull(r[`${x}_nom`]), numero: texteOuNull(r[`${x}_numero`]), date_piece: texteOuNull(r[`${x}_date_piece`]), montant: enCentimes(r[`${x}_montant`]),
+  origine: texteOuNull(r[`${x}_origine`]), echeance: texteOuNull(r[`${x}_prochaine`]) ?? texteOuNull(r[`${x}_dernier`]), payee: r[`${x}_payee`] === true,
+});
+/** Une paire lue → { achats, autre, raison } (montants en centimes entiers, dates en texte). */
+export const paireDeDoublon = (r) => ({ achats: coteDeDoublon(r, 'a'), autre: coteDeDoublon(r, 'b'), raison: r.raison === 'numero' ? 'numero' : 'mois' });
+
 const ACTIONS_DEFAISABLES = Object.freeze(['changer_date', 'regler', 'remettre_a_payer', 'urgent', 'delegation', 'corriger', 'retirer', 'remettre']);
 const collateurFr = new Intl.Collator('fr', { sensitivity: 'base' });
 
@@ -535,6 +594,17 @@ const LECTURES = Object.freeze({
         signe: Number(r.signe) === 1 ? 1 : -1, origine: texteOuNull(r.origine), raison: texteOuNull(r.commentaire_retrait), auto: r.retrait_auto === true, retiree_le: texteOuNull(r.retiree_le),
       })),
     }),
+  },
+  // T2 : les doublons possibles du bandeau. Migration 101 absente : `installee: false` et aucune paire (l'écran n'affiche rien), jamais une panne.
+  tresorerie_lire_doublons: {
+    cles: [],
+    valider: () => ({}),
+    async lire(cx) {
+      if ((await cx.interroger(SQL_DOUBLONS_INSTALLES)).rows[0]?.installee !== true) return null;
+      return (await cx.interroger(SQL_DOUBLONS_POSSIBLES, [String(ECART_DOUBLON)])).rows;
+    },
+    construire: (rows) => (rows === null ? { ok: true, installee: false, plus: false, paires: [] }
+      : { ok: true, installee: true, plus: rows.length > DOUBLONS_MAX, paires: rows.slice(0, DOUBLONS_MAX).map(paireDeDoublon) }),
   },
   // « Celle-ci existe déjà ? » : même société (ou même nom) et même numéro. Ne bloque jamais : l'écran avertit seulement.
   tresorerie_chercher_doublon: {

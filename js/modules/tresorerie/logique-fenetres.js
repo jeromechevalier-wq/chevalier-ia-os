@@ -232,6 +232,9 @@ export function resumeHistorique(entree) {
     case 'generer_ligne': return `Ligne créée à l’avance par la dépense qui revient${champ(apres, 'date_echeance') ? ` (échéance du ${dateOuTiret(champ(apres, 'date_echeance'))})` : ''}`;
     case 'date_lue': return 'Échéance lue sur la facture';
     case 'reprise': return 'Reprise du classeur';
+    // T2 (migration 101) : la ligne retirée porte « reliee_a_id » ; la ligne gardée (celle des Achats) reprend le paiement de la ligne saisie.
+    case 'relier': return champ(apres, 'reliee_a_id') ? 'Reliée à la facture reçue par les Achats (cette ligne est retirée)' : 'Reliée à la ligne saisie : son paiement est repris ici';
+    case 'pas_doublon': return 'Marquées : ce sont deux factures';
     default: return 'Modifiée';
   }
 }
