@@ -60,6 +60,22 @@ do $$ begin
                        'C4c.11 : origine_rapprochement d''un article validé = valide');
 end $$;
 
+-- Relecture Fable : la lecture des prix validés du serveur (SQL_PRIX_VALIDES de functions/src/base/suggestions-articles.js), jouée sur son TEXTE EXACT (un test Node vérifie
+-- que la ligne « prepare » ci-dessous est identique à la constante), sous le rôle de la porte, rend les mêmes prix que la vue v_td_prix_lignes (origine « valide »).
+prepare c4_prix(uuid[]) as select distinct on (r.article_fournisseur_id) r.article_reference_id, ((l.montant_ht / nullif(l.quantite, 0::numeric)) * r.coefficient)::float8 as prix_ramene from public.rapprochements_articles r join public.lignes_facture l on l.article_fournisseur_id = r.article_fournisseur_id and l.quantite > 0 and l.montant_ht > 0 join public.v_td_factures vf on vf.facture_id = l.facture_id where r.valide_le is not null and r.article_reference_id = any($1::uuid[]) and vf.statut = 'acceptee' and vf.type_document = 'facture' and not vf.date_future order by r.article_fournisseur_id, vf.date_ref desc, l.id;
+select array_agg(id)::text as c4_refs from public.articles_reference \gset
+create temp table c4_prix_serveur as execute c4_prix(:'c4_refs');
+create temp table c4_prix_vue as select distinct on (l.article_fournisseur_id) l.article_reference_id, l.prix_unite_reference::float8 as prix_ramene from public.v_td_prix_lignes l
+  where l.origine_rapprochement = 'valide' order by l.article_fournisseur_id, l.date_prix desc, l.ligne_id;
+do $$ begin
+  perform pg_temp.egal((select count(*)::int from c4_prix_serveur), 2, 'C4c.11 : deux articles validés (celui du jeu et celui de peupler)');
+  perform pg_temp.egal((select count(*)::int from (select * from c4_prix_serveur except select * from c4_prix_vue) x), 0, 'C4c.11 : la requête du serveur ne rend rien que la vue ne rende');
+  perform pg_temp.egal((select count(*)::int from (select * from c4_prix_vue except select * from c4_prix_serveur) x), 0, 'C4c.11 : la vue ne rend rien que la requête du serveur ne rende');
+  perform pg_temp.egal((select round(prix_ramene::numeric, 4) from c4_prix_serveur where article_reference_id = (select id from c4 where nom = 'ciment')), 0.4000, 'C4c.11 : 0,40 €/kg par la requête du serveur');
+  perform pg_temp.egal((select count(*)::int from c4_prix_serveur where article_reference_id = (select id from c4 where nom = 'ciment')), 1, 'C4c.11 : seulement les validés (les suggestions n''y sont pas)');
+end $$;
+deallocate c4_prix;
+
 -- Le rapport, joué TEL QUEL dans une transaction en lecture seule (sous le rôle de la porte, l'espace posé) ; sa sortie est écrite dans un fichier puis relue.
 \pset format unaligned
 \pset tuples_only on

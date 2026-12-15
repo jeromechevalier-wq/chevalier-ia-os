@@ -2,6 +2,7 @@
 import { test, describe } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
+import { SQL_PRIX_VALIDES } from '../functions/src/base/suggestions-articles.js';
 import { construireMessage, lireReponse, CONSIGNE, MODELE_SUGGESTIONS, PARAMETRES_APPEL, DELAI_APPEL_MS, REFERENCES_MAX, EXEMPLES_MAX,
   coefficientDepuisContenu, controlerPrixGroupe, raisonAConfirmer, nombreFrancais, ECART_PRIX_MAX, RAISON_BASE_MAX } from '../functions/src/base/suggestions-articles-consigne.js';
 
@@ -254,7 +255,15 @@ describe('C4 le sens du coefficient : l\'IA donne le CONTENU, le programme fait 
     assert.ok(r.startsWith('À confirmer : prix de 0,40 à 250,00 € par kg (×625,0), contenu à vérifier. y'));
     assert.doesNotMatch(r, /[\u0000-\u001f\u007f]/);
     const petit = raisonAConfirmer({ min: 0.0041234, max: 0.05, rapport: 12.1258 }, 'u\n', 'a\tb');
-    assert.equal(petit, 'À confirmer : prix de 0,004123 à 0,05 € par u (×12,1), contenu à vérifier. a b');
+    assert.equal(petit, 'À confirmer : prix de 0,004123 à 0,05 € par u (×12,2), contenu à vérifier. a b', 'rapport arrondi vers le haut');
+    // Relecture Fable : jamais « ×5,0 » au-dessus du seuil (arrondi vers le haut) ; les caractères de contrôle C1 (U+0080 à U+009F) sont aussi retirés.
+    assert.match(raisonAConfirmer({ min: 1, max: 5.04, rapport: 5.04 }, 'kg', 'r'), /\(×5,1\)/);
+    assert.match(raisonAConfirmer({ min: 1, max: 625, rapport: 625 }, 'kg', 'r'), /\(×625,0\)/);
+    assert.match(raisonAConfirmer({ min: 1, max: 6.2, rapport: 6.2 }, 'kg', 'r'), /\(×6,2\)/);
+    const c1 = raisonAConfirmer({ min: 1, max: 10, rapport: 10 }, 'k\u0085g', 'a\u0080b\u009fc');
+    assert.doesNotMatch(c1, /[\u0000-\u001f\u007f-\u009f]/);
+    assert.equal(lireReponse(JSON.stringify({ nom_reference: 'Ciment\u0085gris', unite_reference: 'kg', raison: 'r', confiance: 'moyenne', articles: [{ n: 1, contenu: 25 }, { n: 2, contenu: 35 }] }), numeros(3)).groupes.length, 0,
+      'un nom avec un caractère de contrôle C1 est écarté (texteSimple)');
     assert.equal(nombreFrancais(0.004), '0,004');
     assert.equal(nombreFrancais(6.2, 1), '6,2');
     assert.equal(nombreFrancais(1234.5), '1234,50');
@@ -267,6 +276,9 @@ describe('C4 le sens du coefficient : l\'IA donne le CONTENU, le programme fait 
     assert.equal(code.split(';').filter((x) => x.trim()).length, 1, 'une seule requête');
     assert.match(code.trim(), /^with\b[\s\S]*\bselect\b/i);
     assert.doesNotMatch(code, /\b(insert|update|delete|merge|truncate|begin|commit|rollback|create|drop|alter|grant|perform|copy|call|do)\b/i);
+    // Relecture Fable : le test SQL joue le texte EXACT de la lecture des prix validés du serveur (SQL_PRIX_VALIDES).
+    const testSql = readFileSync(new URL('../outils/base/tests/C4_rapport_suggestions_coefficient.sql', import.meta.url), 'utf8');
+    assert.ok(testSql.includes(`prepare c4_prix(uuid[]) as ${SQL_PRIX_VALIDES};`), 'le test SQL prépare le texte exact de SQL_PRIX_VALIDES');
     assert.doesNotMatch(code, /set_config|nextval|setval|valider_|suggerer_|refuser_|archiver|creer_|annuler_|reprendre_|defaire_|dissocier_|for update/i);
   });
 });

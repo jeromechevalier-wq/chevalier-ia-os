@@ -92,10 +92,13 @@ const SQL_LOT = 'insert into public.suggestions_ia_lots (passe_id, rang, essai, 
 const SQL_LOT_ARTICLE = 'insert into public.suggestions_ia_lots_articles (lot_id, passe_id, article_fournisseur_id) values ($1::uuid, $2::uuid, $3::uuid)';
 const SQL_VAGUE = 'update public.suggestions_ia_passes set vague_fin_le = now() + make_interval(secs => $2), bail_expire_le = now() + make_interval(secs => $3) where id = $1::uuid';
 const SQL_CONTEXTE = 'select public.contexte_suggestion($1::uuid[]) as contexte';
-// C4 : les prix RAMENÉS (prix × coefficient) des articles VALIDÉS des références existantes qu'une vague vise (le dernier prix de chaque article), pour le garde-fou ×5.
-// `origine_rapprochement = 'valide'` : valeur de v_td_prix_lignes (045) quand l'article a un rapprochement validé. Une seule requête par vague, liste en paramètre.
-const SQL_PRIX_VALIDES = 'select distinct on (l.article_fournisseur_id) l.article_reference_id, l.prix_unite_reference::float8 as prix_ramene from public.v_td_prix_lignes l '
-  + 'where l.origine_rapprochement = \'valide\' and l.article_reference_id = any($1::uuid[]) order by l.article_fournisseur_id, l.date_prix desc, l.ligne_id';
+// C4 : les prix RAMENÉS des articles VALIDÉS des références existantes qu'une vague vise (le dernier prix de chaque article), pour le garde-fou ×5.
+// Relecture Fable : on part des rapprochements VALIDÉS des seules références visées (index rapprochements_reference_idx), puis des lignes de ces seuls articles
+// (index lignes_facture_article_idx), au lieu de filtrer v_td_prix_lignes sur une colonne calculée (parcours de toute la vue dans la transaction d'écriture).
+// Même calcul et mêmes lignes que v_td_prix_lignes (045) pour un article validé : facture acceptée, pas un avoir, pas datée dans le futur, hors factures de test
+// (v_td_factures) ; quantité et montant > 0 ; prix = (montant ÷ quantité) × coefficient du rapprochement validé ; dernier = date_ref la plus récente, puis ligne.
+// Vérifié par outils/base/tests/C4_rapport_suggestions_coefficient.sql, qui joue CE texte et le compare à la vue.
+export const SQL_PRIX_VALIDES = 'select distinct on (r.article_fournisseur_id) r.article_reference_id, ((l.montant_ht / nullif(l.quantite, 0::numeric)) * r.coefficient)::float8 as prix_ramene from public.rapprochements_articles r join public.lignes_facture l on l.article_fournisseur_id = r.article_fournisseur_id and l.quantite > 0 and l.montant_ht > 0 join public.v_td_factures vf on vf.facture_id = l.facture_id where r.valide_le is not null and r.article_reference_id = any($1::uuid[]) and vf.statut = \'acceptee\' and vf.type_document = \'facture\' and not vf.date_future order by r.article_fournisseur_id, vf.date_ref desc, l.id';
 const SQL_GROUPE = 'select public.suggerer_groupe_ia($1, $2, $3::jsonb, $4, $5, $6::uuid, $7, null) as r';
 const SQL_LOT_FINI = 'update public.suggestions_ia_lots set etat = $2, cout_eur = $3, taux_usd_eur = $4, date_taux = $5, jetons_entree = $6, jetons_sortie = $7, duree_ms = $8, nb_groupes = $9, reponse_coupee = $10 where id = $1::uuid';
 const SQL_COMPTEURS = 'update public.suggestions_ia_passes set groupes = groupes + $2, articles_proposes = articles_proposes + $3, ecartes = ecartes + $4, hors_articles = hors_articles + $5, '

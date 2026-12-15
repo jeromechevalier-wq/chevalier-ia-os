@@ -59,7 +59,7 @@ export function coefficientDepuisContenu(contenu) {
 function texteContenu(coefficient, uniteReference) {
   const c = typeof coefficient === 'number' ? coefficient : typeof coefficient === 'string' && coefficient.trim() !== '' ? Number(coefficient) : NaN;
   if (!Number.isFinite(c) || c <= 0) return 'contenu inconnu';
-  const unite = String(uniteReference ?? '').replace(/[\u0000-\u001f\u007f]/g, ' ').trim().slice(0, 20);
+  const unite = String(uniteReference ?? '').replace(/[\u0000-\u001f\u007f-\u009f]/g, ' ').trim().slice(0, 20);
   return `contient ${String(Number((1 / c).toPrecision(4)))}${unite ? ` ${unite}` : ''}`;
 }
 
@@ -97,10 +97,10 @@ export function nombreFrancais(v, decimales = 2) {
   return t.replace('.', ',');
 }
 
-/** La raison d'un groupe « À confirmer » : le préfixe ENTIER, puis la raison de l'IA, coupée pour tenir en 160 caractères (limite de suggerer_groupe_ia), sans caractère de contrôle. */
+/** La raison d'un groupe « À confirmer » (rapport arrondi vers le HAUT à 1 décimale : jamais « ×5,0 » au-dessus du seuil) : le préfixe ENTIER, puis la raison de l'IA, coupée pour tenir en 160 caractères (limite de suggerer_groupe_ia), sans caractère de contrôle. */
 export function raisonAConfirmer(controle, unite, raisonIA) {
-  const propre = (v) => String(v ?? '').replace(/[\u0000-\u001f\u007f]/g, ' ');
-  const prefixe = `À confirmer : prix de ${nombreFrancais(controle.min)} à ${nombreFrancais(controle.max)} € par ${propre(unite).trim().slice(0, 20)} (×${nombreFrancais(controle.rapport, 1)}), contenu à vérifier. `;
+  const propre = (v) => String(v ?? '').replace(/[\u0000-\u001f\u007f-\u009f]/g, ' ');
+  const prefixe = `À confirmer : prix de ${nombreFrancais(controle.min)} à ${nombreFrancais(controle.max)} € par ${propre(unite).trim().slice(0, 20)} (×${nombreFrancais(Math.ceil(controle.rapport * 10 - 1e-9) / 10, 1)}), contenu à vérifier. `;
   const place = Math.max(0, RAISON_BASE_MAX - Array.from(prefixe).length);
   return (prefixe + Array.from(propre(raisonIA)).slice(0, place).join('')).trimEnd();
 }
@@ -122,7 +122,7 @@ export function construireMessage(lot, contexte = {}) {
     const n = i + 1;
     numeros.set(n, a.id);
     const prix = a.prix_unitaire_ht === null || a.prix_unitaire_ht === undefined ? 'prix inconnu' : `dernier prix ${Number(a.prix_unitaire_ht).toFixed(2)} euros`;
-    const propre = (v, max) => String(v ?? '').replace(/[\u0000-\u001f\u007f]/g, ' ').replace(/\s+/g, ' ').trim().slice(0, max);
+    const propre = (v, max) => String(v ?? '').replace(/[\u0000-\u001f\u007f-\u009f]/g, ' ').replace(/\s+/g, ' ').trim().slice(0, max);
     const plus = [a.fournisseur ? `fournisseur : ${propre(a.fournisseur, 60)}` : null, a.reference ? `réf : ${propre(a.reference, 40)}` : null, a.nom_court ? `nom court : ${propre(a.nom_court, 80)}` : null,
       Number.isFinite(Number(a.nb_lignes)) && a.nb_lignes !== null && a.nb_lignes !== undefined ? `${Number(a.nb_lignes)} lignes` : null].filter(Boolean);
     return `${n} | ${propre(a.designation, 200)} | unité : ${propre(a.unite ?? '?', 20)} | ${prix}${plus.length ? ` | ${plus.join(' | ')}` : ''}`;
@@ -151,7 +151,7 @@ export function construireMessage(lot, contexte = {}) {
   return { messages: [{ role: 'system', content: CONSIGNE }, { role: 'user', content: morceaux.join('\n\n') }], numeros };
 }
 
-const texteSimple = (v, min, max) => typeof v === 'string' && v.trim().length >= min && v.trim().length <= max && !/[\u0000-\u001f\u007f]/.test(v);
+const texteSimple = (v, min, max) => typeof v === 'string' && v.trim().length >= min && v.trim().length <= max && !/[\u0000-\u001f\u007f-\u009f]/.test(v);
 
 /**
  * Lit la réponse de l'IA, STRICTEMENT. `numeros` : la table du message (numéro → id). `refusParArticle` : Map id → Set des noms de référence refusés (normalisés).

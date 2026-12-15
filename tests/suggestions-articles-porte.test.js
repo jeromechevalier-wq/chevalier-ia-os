@@ -6,7 +6,8 @@ import { readFileSync } from 'node:fs';
 import { creerGestionnaireBasePorte, validerConfiguration, UTILISATEUR_ROBOT_LECTURE } from '../functions/src/base/porte-base.js';
 import { SQL_CATALOGUE_RELATIONS, SQL_CATALOGUE_FONCTIONS } from '../functions/src/base/porte-requetes.js';
 import { ErreurConnexionBase } from '../functions/src/base/cloudsql.js';
-import { creerServiceSuggestions, ACTION_SUGGESTIONS, MESSAGES, PLAFOND_PASSE_EUR } from '../functions/src/base/suggestions-articles.js';
+import { creerServiceSuggestions, ACTION_SUGGESTIONS, MESSAGES, PLAFOND_PASSE_EUR, SQL_PRIX_VALIDES } from '../functions/src/base/suggestions-articles.js';
+const LECTURE_PRIX = 'from public.rapprochements_articles r join public.lignes_facture l';
 import { nomSecretLecture } from '../functions/src/base/lecture-courrier.js';
 import { OUTILS_ACHATS, lire_suggestions_articles_achat, lancer_suggestions_articles_achat } from '../functions/src/mcp/outils/achats.js';
 
@@ -76,7 +77,7 @@ function fausseBase({ installe = true, articles = articlesDe(6), passe = null, l
       if (sql.startsWith('insert into public.suggestions_ia_lots_articles')) { e.lots.find((l) => l.id === v[0]).articles.push(v[2]); return { rows: [] }; }
       if (sql.startsWith('update public.suggestions_ia_passes set vague_fin_le = now()')) { e.passe = { ...e.passe, vague_en_cours: true }; return { rows: [] }; }
       if (sql.includes('contexte_suggestion')) return { rows: [{ contexte }] };
-      if (sql.includes('from public.v_td_prix_lignes l')) { e.prixLus.push({ sql, v }); return { rows: prixValides.filter((x) => v[0].includes(x.article_reference_id)) }; }
+      if (sql.includes('from public.rapprochements_articles r join public.lignes_facture l')) { e.prixLus.push({ sql, v }); return { rows: prixValides.filter((x) => v[0].includes(x.article_reference_id)) }; }
       if (sql.includes('suggerer_groupe_ia')) {
         if (erreurGroupe) throw erreurGroupe;
         e.groupes.push(v);
@@ -694,25 +695,32 @@ describe('C4 le garde-fou des prix dans la porte (coefficient inversé, 15/12/20
     const sans = fausseBase();
     await service({ base: sans }).s.executer(ECRAN, demande('lancer'));
     assert.equal(sans.e.prixLus.length, 0);
-    assert.ok(sans.sqls().every((q) => !q.includes('v_td_prix_lignes')));
+    assert.ok(sans.sqls().every((q) => !q.includes(LECTURE_PRIX)));
     const contexte = { references: [{ id: REF1, nom: 'Ciment gris', unite_reference: 'kg' }, { id: REF2, nom: 'Tube PVC', unite_reference: 'm' }, { id: REF3, nom: 'Peinture', unite_reference: 'l' }], exemples: [], refus: [] };
     const base = fausseBase({ contexte, prixValides: [{ article_reference_id: REF1, prix_ramene: 0.4 }, { article_reference_id: REF2, prix_ramene: 3 }] });
     const ia = iaTexte(groupeTexte('CIMENT  gris', [{ n: 1, contenu: 25 }, { n: 2, contenu: 25 }]), groupeTexte('Tube PVC', [{ n: 3, contenu: 1 }]));
     await service({ base, ia }).s.executer(ECRAN, demande('lancer'));
     assert.equal(base.e.prixLus.length, 1, 'une seule lecture pour la vague');
     assert.deepEqual([...base.e.prixLus[0].v[0]].sort(), [REF1, REF2]);
-    assert.match(base.e.prixLus[0].sql, /l\.origine_rapprochement = 'valide' and l\.article_reference_id = any\(\$1::uuid\[\]\)/);
+    assert.equal(base.e.prixLus[0].sql, SQL_PRIX_VALIDES);
+    assert.match(base.e.prixLus[0].sql, /r\.valide_le is not null and r\.article_reference_id = any\(\$1::uuid\[\]\)/);
     assert.equal(base.e.groupes.length, 2, 'un lot de 3 articles : deux groupes, deux références existantes visées');
-    const lecture = base.sqls().findIndex((q) => q.includes('v_td_prix_lignes'));
+    const lecture = base.sqls().findIndex((q) => q.includes(LECTURE_PRIX));
     assert.ok(lecture >= 0 && lecture < base.sqls().findIndex((q) => q.includes('suggerer_groupe_ia')), 'lue AVANT le premier groupe');
   });
   test('C4c.12 la lecture des prix validés échoue : aucun appel à suggerer_groupe_ia, la vague est reprise comme les autres erreurs de base', async () => {
     const contexte = { references: [{ id: REF1, nom: 'Ciment gris', unite_reference: 'kg' }], exemples: [], refus: [] };
-    const base = fausseBase({ articles: deuxSacs, contexte, erreurSur: 'v_td_prix_lignes', erreur: new ErreurConnexionBase('coupée') });
+    const base = fausseBase({ articles: deuxSacs, contexte, erreurSur: LECTURE_PRIX, erreur: new ErreurConnexionBase('coupée') });
     await assert.rejects(service({ base, ia: iaTexte(groupeTexte('Ciment gris', [{ n: 1, contenu: 25 }, { n: 2, contenu: 35 }])) }).s.executer(ECRAN, demande('lancer')), refuse(503, 'base_injoignable'));
     assert.equal(base.e.groupes.length, 0);
-    assert.equal(base.sqls().filter((q) => q.includes('v_td_prix_lignes')).length, 2, 'une coupure : une reprise, comme les autres écritures de la vague');
+    assert.equal(base.sqls().filter((q) => q.includes(LECTURE_PRIX)).length, 2, 'une coupure : une reprise, comme les autres écritures de la vague');
     assert.ok(base.sqls().every((q) => !q.includes('suggerer_groupe_ia')));
+    // Relecture Fable : un délai dépassé (57014, pas une coupure) : une seule lecture, aucun groupe écrit, refus « echec ».
+    const delai = fausseBase({ articles: deuxSacs, contexte, erreurSur: LECTURE_PRIX, erreur: Object.assign(new Error('canceling statement due to statement timeout'), { code: '57014' }) });
+    await assert.rejects(service({ base: delai, ia: iaTexte(groupeTexte('Ciment gris', [{ n: 1, contenu: 25 }, { n: 2, contenu: 35 }])) }).s.executer(ECRAN, demande('lancer')), refuse(500, 'echec'));
+    assert.equal(delai.e.groupes.length, 0);
+    assert.equal(delai.sqls().filter((q) => q.includes(LECTURE_PRIX)).length, 1, 'pas une coupure : aucune reprise');
+    assert.ok(delai.sqls().every((q) => !q.includes('suggerer_groupe_ia')));
   });
   test('C4c.15 lancer et continuer rendent vague.a_confirmer (0 sans marque) ; la passe compte la confiance FINALE en « basse »', async () => {
     const l = await service({ base: fausseBase() }).s.executer(ECRAN, demande('lancer'));
