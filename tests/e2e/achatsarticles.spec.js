@@ -2321,7 +2321,8 @@ test('C8-12 base encore en 043 : la liste est grisée sur 12 mois avec sa raison
   await expect(section.locator('[data-role="periode-raison"]')).toHaveText('Pas encore possible avec cette base.');
   await expect(section.locator('[data-role="periode-achats"]')).toBeDisabled();
   await expect(section.locator('[data-role="periode-achats"]')).toHaveValue('12');
-  expect(await appels(page)).toEqual([]);
+  // PR AL : la carte voisine « Noms du client sur les factures » demande seulement si ce compte peut modifier (`alias_client_lire`, lecture) ; rien sur la période.
+  expect((await appels(page)).filter((a) => !a.startsWith('alias_client_'))).toEqual([]);
   await capturer(page, info, 'C8-12-base-043');
 });
 

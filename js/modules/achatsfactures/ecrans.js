@@ -12,6 +12,7 @@ import { rendreAppli } from './appli.js';
 import { VUES_APPLI, PILE_FACTURES_ACTIVE } from './logique-appli.js';
 import { reglagesExportFactures, fichierFactures } from './export.js';
 import { reglagesLectureFactures } from '../achatscommun/reglage-lecture.js';
+import { reglagesAliasClient } from '../achatscommun/alias-client-carte.js';
 import { zoneSauvegardesAchats } from '../achatscommun/sauvegarde.js';
 import { clientBase, actionsBase } from '../../os/acces-base.js';
 import { creerDonnees } from './donnees.js';
@@ -38,9 +39,13 @@ function ajouterFeuille() {
   }
 }
 
-/** Réglages du module : sa table dans la « Sauvegarde complète des achats » (.zip) et sa propre section d'export, repliée sous « Sauvegardes séparées ». */
+/**
+ * Réglages du module : sa table dans la « Sauvegarde complète des achats » (.zip) et sa propre section d'export, repliée sous « Sauvegardes séparées » ; puis
+ * « Noms du client sur les factures » (PR AL, tous les comptes) juste au-dessus de « Lecture des factures » (titulaire seul).
+ */
 export function reglages(page, ctx) {
   reglagesExportFactures(zoneSauvegardesAchats(page, { module: 'achatsfactures', table: 'Factures', fabriquer: () => fichierFactures() }, ctx));
+  reglagesAliasClient(page, ctx);
   reglagesLectureFactures(page, ctx);
 }
 
