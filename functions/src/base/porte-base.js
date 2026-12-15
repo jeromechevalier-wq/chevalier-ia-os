@@ -176,6 +176,9 @@ export const LECTURES_NAVIGATEUR = Object.freeze([
   // A2-2 (15/12/2026, migration 093) : les IBAN reconnus encore valables (une ligne par fournisseur et IBAN), lus par les contrôles de l'écran. SEULE la vue est lue : la table ibans_reconnus
   // n'entre dans AUCUNE liste (ni lecture, ni écriture générique) ; les écritures passent par les deux portes reconnaitre_iban et retirer_iban_reconnu.
   'v_ibans_reconnus',
+  // Brique A (15/12/2026, migration 105) : l'« Historique » d'une facture (arrivée, lectures de l'IA, modèle, coût) et son total. Lecture de secours : base sans 105, l'écran dit
+  // « pas encore installé ». Les tables couts_ia et factures_scans ne sont PAS ouvertes en direct pour autant.
+  'v_historique_facture', 'v_historique_facture_total',
 ]);
 /**
  * Tables que l'ASSISTANT (serveur MCP d'une maison) peut lire : sous-ensemble strict de LECTURES_NAVIGATEUR (verrouillé par un test). Jamais : tickets, favoris, journal.
@@ -212,7 +215,9 @@ export const LECTURES_ASSISTANT = Object.freeze(['factures', 'chantiers', 'etabl
   // 090 (SIA) : la nature des articles (lire_facture_achat dit la nature de chaque ligne ; les lignes sont lues par lignes_facture, déjà ouverte).
   'v_articles_nature',
   // A2-2 (15/12/2026, migration 093) : les IBAN reconnus, pour que lire_facture_achat et valider_facture_achat jugent l'IBAN comme l'écran (sinon : vert à l'écran, orange chez l'assistant).
-  'v_ibans_reconnus']);
+  'v_ibans_reconnus',
+  // Brique A (15/12/2026, migration 105) : l'historique d'une facture, pour lire_facture_achat (mêmes vues et mêmes phrases que l'écran).
+  'v_historique_facture', 'v_historique_facture_total']);
 // AF1 (15/12/2026, migration 100) : v_affectation_lignes et v_affectation_endroits ne sont PAS encore ouvertes (ni écran, ni assistant) : deux règles verrouillées
 // (base-porte.test.js) veulent qu'une vue de l'écran soit lue par un écran et que l'assistant ne lise qu'un sous-ensemble de l'écran. Elles s'ouvrent avec l'écran
 // d'AF3 (puis l'assistant, AF6). La table affectations_achats n'est jamais ouverte (verrouillé par tests/achats-affectation-porte.test.js).

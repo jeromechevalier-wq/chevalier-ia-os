@@ -43,6 +43,7 @@ function fausseBase({ fiche = {}, scan = scanAffiche(), lignes = lignesAvant, in
           if (/from public.lignes_facture l where/.test(sql)) return { rows: lignes };
           if (/insert into public.couts_ia/.test(sql)) { if (lectureSeule) throw new Error('écriture en lecture seule'); j.couts.push(valeurs); return { rows: [] }; }
           if (/pg_advisory_xact_lock|for update/.test(sql)) return { rows: [] };
+          if (/^(savepoint|release savepoint|rollback to savepoint) cout_lie$/.test(sql)) return { rows: [] };   // brique A : point de reprise de l'ajout lié (ajouterCout)
           if (/insert into public.factures_scans/.test(sql)) { if (erreurEcriture) throw erreurEcriture; ecrit.push(['scan', valeurs]); return { rows: [{ id: 'S1' }] }; }
           if (/relecture_fond_remplacer_lignes/.test(sql)) { ecrit.push(['lignes', valeurs]); return { rows: [{ n: 1 }] }; }
           if (/journaliser_modification/.test(sql)) { ecrit.push(['journal', valeurs]); return { rows: [] }; }

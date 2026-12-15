@@ -51,9 +51,8 @@
 /* Tableau façon Excel (feuille commune du 15/12/2026 : js/os/feuille-excel.js et css/feuille-excel.css) : fond blanc TOUJOURS, quadrillage gris fin, police d'Excel, lignes serrées ; rien ne se tape.
    Les largeurs des colonnes sont dans le colgroup (posé par chaque écran). Ici, seulement le dessin des cases de la Trésorerie, avec les variables « --feuille-* » (jamais celles du thème : la feuille
    reste la même en clair et en sombre). Ce qui n'est pas la feuille (filtres, bandeaux, onglets, bulles ⓘ, liste « PAR ») garde les couleurs du thème. */
-.page-tresorerie .tresorerie-zone { min-width: 0; overflow: visible; }   /* la liste du filtre PAR s'ouvre en entier, même sur un tableau court (jamais coupée) ; le tableau est à largeur fixe : rien à faire défiler */
+.page-tresorerie .tresorerie-zone { min-width: 0; }   /* étape B : le cadre défile (css/feuille-excel.css) ; la liste du filtre PAR flotte en position fixe au-dessus de lui (jamais coupée) */
 .tresorerie-fenetre-moyen .liste-a-cases-recherche { display: none; }   /* 6 valeurs : pas de champ « Rechercher » (écart écrit dans la PR) */
-.tableau-tresorerie th { position: relative; }   /* repère de la liste « PAR » ; garde aussi le titre à sa place (l'en-tête collant viendra avec le cadre qui défile, étape B) */
 /* Le bandeau orange des titres (propre à la Trésorerie) et l'alignement en haut des cases. Couleurs de la feuille : les mêmes en clair et en sombre. */
 .tableau-tresorerie thead th { background: var(--feuille-orange-clair); color: var(--feuille-texte); font-weight: var(--poids-moyen); font-size: var(--fs-petit); letter-spacing: .02em; }
 .tableau-tresorerie th, .tableau-tresorerie td { vertical-align: top; }
@@ -100,7 +99,8 @@
 .tresorerie-entonnoir:focus-visible { outline: 2px solid currentColor; outline-offset: 2px; }
 .tresorerie-entonnoir.actif .icone { fill: currentColor; }
 .tresorerie-entonnoir.actif { text-decoration: underline; text-underline-offset: 3px; }
-.tresorerie-fenetre-moyen { position: absolute; right: 0; top: 100%; z-index: 5; min-width: 12em; padding: var(--esp-4); border: 1px solid var(--bordure-forte); border-radius: var(--rayon-carte); background: var(--panneau); color: var(--texte); box-shadow: var(--ombre); font-weight: var(--poids-normal); letter-spacing: normal; font-family: var(--police-texte); font-stretch: normal; font-size: var(--fs-menu); text-align: left; }
+/* Position fixe calculée par placerSousTitre (js/os/feuille-excel.js) : la liste flotte au-dessus du cadre qui défile, jamais coupée ni cachée sous la zone figée. */
+.tresorerie-fenetre-moyen { position: fixed; z-index: 80; min-width: 12em; padding: var(--esp-4); border: 1px solid var(--bordure-forte); border-radius: var(--rayon-carte); background: var(--panneau); color: var(--texte); box-shadow: var(--ombre); font-weight: var(--poids-normal); letter-spacing: normal; font-family: var(--police-texte); font-stretch: normal; font-size: var(--fs-menu); text-align: left; }
 
 /* Pied : trois totaux, et la ligne « Délégation » cliquable. */
 .tresorerie-pied { display: flex; flex-wrap: wrap; align-items: baseline; gap: var(--esp-7); padding: var(--esp-4) var(--esp-5); border: 1px solid var(--bordure); border-radius: var(--rayon); background: var(--panneau2); }

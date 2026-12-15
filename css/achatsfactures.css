@@ -244,3 +244,19 @@ html body .corr-historique table.corr-tableau-historique th, html body .corr-his
 /* 090 (SIA) : étiquette « Frais » / « Charge » d'une ligne de facture : mot en gras, bouton « C'est un article » avec son cadre (dessin 3, n°8). Couleurs : celles du thème (clair et sombre). */
 .etiquette-nature { display: inline-flex; align-items: center; gap: var(--espace-1, 6px); margin-left: var(--espace-2, 8px); }
 .etiquette-nature strong { font-weight: var(--poids-moyen); color: var(--text-primary, currentColor); }
+
+/* Brique A (15/12/2026, migration 105) : le bloc « Historique » de la fiche d'une facture (dessin 01, partie 3). Bloc repliable commun ; couleurs des thèmes seulement (clair et sombre). */
+.examiner-panneau > .historique-facture { margin-block-start: 0; }
+.historique-facture .bloc-repliable-resume { color: var(--texte2); font-weight: normal; }
+.historique-facture-pastille { display: inline-flex; align-items: center; justify-content: center; min-inline-size: 1.6em; padding: 0 var(--esp-2); border-radius: 999px; background: var(--bordure); color: var(--texte); font-size: var(--fs-texte); font-variant-numeric: tabular-nums; }
+.historique-facture-pastille[hidden] { display: none; }
+.historique-facture-liste { display: flex; flex-direction: column; margin: 0; padding: 0; list-style: none; }
+.historique-facture-ligne { display: grid; grid-template-columns: 7.5em minmax(0, 1fr) auto; gap: var(--esp-4); align-items: baseline; padding-block: var(--esp-3); border-block-end: 1px solid var(--bordure); }
+.historique-facture-quand { color: var(--texte2); font-variant-numeric: tabular-nums; white-space: nowrap; }
+.historique-facture-sous { color: var(--texte2); font-size: var(--fs-texte); }
+.historique-facture-mot { font-weight: var(--poids-moyen); }
+.historique-facture-echec { color: var(--retard); }
+.historique-facture-cout { text-align: end; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.historique-facture-gris { color: var(--texte2); font-style: italic; }
+.historique-facture-total { display: flex; justify-content: space-between; gap: var(--esp-4); padding-block-start: var(--esp-3); font-weight: var(--poids-moyen); font-variant-numeric: tabular-nums; }
+.historique-facture-message { margin: 0; color: var(--texte2); }
