@@ -134,8 +134,11 @@ const SQL_EN_ATTENTE = 'select distinct s.facture_id from public.factures_scans 
   + 'and not exists (select 1 from public.factures_scans l where l.source_nom = \'lecture:courrier\' and left(l.source_ref, 36) = s.id::text) '
   + 'and public.statut_de_facture(s.facture_id) = \'a_valider\' limit 2000';
 const SQL_LIGNES = 'select public.remplacer_lignes_facture($1, $2::jsonb, $3, null) as n';
-// M16 (migration 075) : la base refuse de remplacer des lignes corrigées à la main (detail lignes_corrigees_a_la_main).
+// M16 (migration 075) : la base refuse de remplacer des lignes corrigées à la main (detail lignes_corrigees_a_la_main) ; AF1 (migration 100) : ou affectées une par une
+// (lignes_affectees_a_la_main). Dans les deux cas : les lignes restent, le scan est gardé, la lecture est notée (jamais retentée : pas de lecture payée en boucle).
 const LIGNES_CORRIGEES = 'lignes_corrigees_a_la_main';
+const LIGNES_AFFECTEES = 'lignes_affectees_a_la_main';
+const LIGNES_GARDEES = Object.freeze({ [LIGNES_CORRIGEES]: 'lignes non remplacées : corrigées à la main', [LIGNES_AFFECTEES]: 'lignes non remplacées : ligne ou bon affecté à la main' });
 const SQL_COUT = 'insert into public.couts_ia (courriel_id, cle_fiche, piece_jointe, workflow, etape, declencheur, nb_elements, modele, jetons_entree, jetons_sortie, cle_openrouter, cout_eur, taux_usd_eur, date_taux, source_nom, source_ref) '
   + 'values (null, $1, $2, \'lecture-factures\', $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, \'openrouter\', $13)';
 
@@ -313,16 +316,16 @@ export function creerServiceLecture({
 
   /**
    * Remplace les lignes d'une facture par celles qui viennent d'être lues. Un point de reprise autour de l'appel : sans lui, un refus de la base annule TOUTE la
-   * transaction (scan compris). Lignes corrigées à la main : elles restent, le scan est gardé, la lecture est notée (donc pas retentée). Toute autre erreur remonte.
+   * transaction (scan compris). Lignes corrigées à la main ou affectées une par une : elles restent, le scan est gardé, la lecture est notée (donc pas retentée). Toute autre erreur remonte.
    */
   async function ecrireLignes(cx, factureId, lignes) {
     await cx.interroger('savepoint lignes_lues');
     try {
       await cx.interroger(SQL_LIGNES, [factureId, JSON.stringify(lignes), UTILISATEUR_ROBOT_LECTURE]);
     } catch (e) {
-      if (e?.detail !== LIGNES_CORRIGEES) throw e;
+      if (!Object.hasOwn(LIGNES_GARDEES, e?.detail ?? '')) throw e;
       await cx.interroger('rollback to savepoint lignes_lues');
-      journal({ action: 'lecture_planifiee', statut: 'refus', code: LIGNES_CORRIGEES, message: 'lignes non remplacées : corrigées à la main', factureId });
+      journal({ action: 'lecture_planifiee', statut: 'refus', code: e.detail, message: LIGNES_GARDEES[e.detail], factureId });
     }
     await cx.interroger('release savepoint lignes_lues');
   }

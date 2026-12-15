@@ -1,0 +1,889 @@
+[
+ {
+  "nom": "deux bons justes",
+  "extraction": {
+   "lignes_lues": [
+    100,
+    50.5,
+    1.005
+   ],
+   "bons": [
+    {
+     "numero": "BL-1",
+     "premiere_ligne": 1,
+     "derniere_ligne": 2
+    },
+    {
+     "numero": "BL-2",
+     "premiere_ligne": 3,
+     "derniere_ligne": 3
+    }
+   ]
+  },
+  "lignes": [
+   {
+    "position": 1,
+    "valeur_lue_montant_ht": 100,
+    "ajoutee_a_la_main": false
+   },
+   {
+    "position": 2,
+    "valeur_lue_montant_ht": 50.5,
+    "ajoutee_a_la_main": false
+   },
+   {
+    "position": 3,
+    "valeur_lue_montant_ht": 1.005,
+    "ajoutee_a_la_main": false
+   }
+  ],
+  "attendu": [
+   {
+    "numero": "BL-1",
+    "premiere_ligne": 1,
+    "derniere_ligne": 2
+   },
+   {
+    "numero": "BL-2",
+    "premiere_ligne": 3,
+    "derniere_ligne": 3
+   }
+  ]
+ },
+ {
+  "nom": "un bon sans ligne est retiré",
+  "extraction": {
+   "lignes_lues": [
+    100,
+    50.5,
+    1.005
+   ],
+   "bons": [
+    {
+     "numero": "BL-1",
+     "premiere_ligne": 1,
+     "derniere_ligne": 3
+    },
+    {
+     "numero": "BL-0",
+     "premiere_ligne": 2,
+     "derniere_ligne": 1
+    }
+   ]
+  },
+  "lignes": [
+   {
+    "position": 1,
+    "valeur_lue_montant_ht": 100,
+    "ajoutee_a_la_main": false
+   },
+   {
+    "position": 2,
+    "valeur_lue_montant_ht": 50.5,
+    "ajoutee_a_la_main": false
+   },
+   {
+    "position": 3,
+    "valeur_lue_montant_ht": 1.005,
+    "ajoutee_a_la_main": false
+   }
+  ],
+  "attendu": [
+   {
+    "numero": "BL-1",
+    "premiere_ligne": 1,
+    "derniere_ligne": 3
+   }
+  ]
+ },
+ {
+  "nom": "un bon faux (au-delà de n) : aucun bon",
+  "extraction": {
+   "lignes_lues": [
+    100,
+    50.5,
+    1.005
+   ],
+   "bons": [
+    {
+     "numero": "BL-1",
+     "premiere_ligne": 1,
+     "derniere_ligne": 2
+    },
+    {
+     "numero": "BL-2",
+     "premiere_ligne": 3,
+     "derniere_ligne": 4
+    }
+   ]
+  },
+  "lignes": [
+   {
+    "position": 1,
+    "valeur_lue_montant_ht": 100,
+    "ajoutee_a_la_main": false
+   },
+   {
+    "position": 2,
+    "valeur_lue_montant_ht": 50.5,
+    "ajoutee_a_la_main": false
+   },
+   {
+    "position": 3,
+    "valeur_lue_montant_ht": 1.005,
+    "ajoutee_a_la_main": false
+   }
+  ],
+  "attendu": []
+ },
+ {
+  "nom": "numéro vide : aucun bon",
+  "extraction": {
+   "lignes_lues": [
+    100,
+    50.5,
+    1.005
+   ],
+   "bons": [
+    {
+     "numero": "",
+     "premiere_ligne": 1,
+     "derniere_ligne": 3
+    }
+   ]
+  },
+  "lignes": [
+   {
+    "position": 1,
+    "valeur_lue_montant_ht": 100,
+    "ajoutee_a_la_main": false
+   },
+   {
+    "position": 2,
+    "valeur_lue_montant_ht": 50.5,
+    "ajoutee_a_la_main": false
+   },
+   {
+    "position": 3,
+    "valeur_lue_montant_ht": 1.005,
+    "ajoutee_a_la_main": false
+   }
+  ],
+  "attendu": []
+ },
+ {
+  "nom": "numéro qui est un nombre : aucun bon",
+  "extraction": {
+   "lignes_lues": [
+    100,
+    50.5,
+    1.005
+   ],
+   "bons": [
+    {
+     "numero": 12,
+     "premiere_ligne": 1,
+     "derniere_ligne": 3
+    }
+   ]
+  },
+  "lignes": [
+   {
+    "position": 1,
+    "valeur_lue_montant_ht": 100,
+    "ajoutee_a_la_main": false
+   },
+   {
+    "position": 2,
+    "valeur_lue_montant_ht": 50.5,
+    "ajoutee_a_la_main": false
+   },
+   {
+    "position": 3,
+    "valeur_lue_montant_ht": 1.005,
+    "ajoutee_a_la_main": false
+   }
+  ],
+  "attendu": []
+ },
+ {
+  "nom": "position décimale : aucun bon",
+  "extraction": {
+   "lignes_lues": [
+    100,
+    50.5,
+    1.005
+   ],
+   "bons": [
+    {
+     "numero": "BL-1",
+     "premiere_ligne": 1.5,
+     "derniere_ligne": 3
+    }
+   ]
+  },
+  "lignes": [
+   {
+    "position": 1,
+    "valeur_lue_montant_ht": 100,
+    "ajoutee_a_la_main": false
+   },
+   {
+    "position": 2,
+    "valeur_lue_montant_ht": 50.5,
+    "ajoutee_a_la_main": false
+   },
+   {
+    "position": 3,
+    "valeur_lue_montant_ht": 1.005,
+    "ajoutee_a_la_main": false
+   }
+  ],
+  "attendu": []
+ },
+ {
+  "nom": "position 2.0 vaut 2",
+  "extraction": {
+   "lignes_lues": [
+    100,
+    50.5,
+    1.005
+   ],
+   "bons": [
+    {
+     "numero": "BL-1",
+     "premiere_ligne": 1,
+     "derniere_ligne": 1
+    },
+    {
+     "numero": "BL-2",
+     "premiere_ligne": 2,
+     "derniere_ligne": 3
+    }
+   ]
+  },
+  "lignes": [
+   {
+    "position": 1,
+    "valeur_lue_montant_ht": 100,
+    "ajoutee_a_la_main": false
+   },
+   {
+    "position": 2,
+    "valeur_lue_montant_ht": 50.5,
+    "ajoutee_a_la_main": false
+   },
+   {
+    "position": 3,
+    "valeur_lue_montant_ht": 1.005,
+    "ajoutee_a_la_main": false
+   }
+  ],
+  "attendu": [
+   {
+    "numero": "BL-1",
+    "premiere_ligne": 1,
+    "derniere_ligne": 1
+   },
+   {
+    "numero": "BL-2",
+    "premiere_ligne": 2,
+    "derniere_ligne": 3
+   }
+  ]
+ },
+ {
+  "nom": "position en texte : aucun bon",
+  "extraction": {
+   "lignes_lues": [
+    100,
+    50.5,
+    1.005
+   ],
+   "bons": [
+    {
+     "numero": "BL-1",
+     "premiere_ligne": "1",
+     "derniere_ligne": 3
+    }
+   ]
+  },
+  "lignes": [
+   {
+    "position": 1,
+    "valeur_lue_montant_ht": 100,
+    "ajoutee_a_la_main": false
+   },
+   {
+    "position": 2,
+    "valeur_lue_montant_ht": 50.5,
+    "ajoutee_a_la_main": false
+   },
+   {
+    "position": 3,
+    "valeur_lue_montant_ht": 1.005,
+    "ajoutee_a_la_main": false
+   }
+  ],
+  "attendu": []
+ },
+ {
+  "nom": "première ligne 0 : aucun bon",
+  "extraction": {
+   "lignes_lues": [
+    100,
+    50.5,
+    1.005
+   ],
+   "bons": [
+    {
+     "numero": "BL-1",
+     "premiere_ligne": 0,
+     "derniere_ligne": 3
+    }
+   ]
+  },
+  "lignes": [
+   {
+    "position": 1,
+    "valeur_lue_montant_ht": 100,
+    "ajoutee_a_la_main": false
+   },
+   {
+    "position": 2,
+    "valeur_lue_montant_ht": 50.5,
+    "ajoutee_a_la_main": false
+   },
+   {
+    "position": 3,
+    "valeur_lue_montant_ht": 1.005,
+    "ajoutee_a_la_main": false
+   }
+  ],
+  "attendu": []
+ },
+ {
+  "nom": "montant lu différent : la lecture ne colle pas",
+  "extraction": {
+   "lignes_lues": [
+    100,
+    50.5,
+    2
+   ],
+   "bons": [
+    {
+     "numero": "BL-1",
+     "premiere_ligne": 1,
+     "derniere_ligne": 3
+    }
+   ]
+  },
+  "lignes": [
+   {
+    "position": 1,
+    "valeur_lue_montant_ht": 100,
+    "ajoutee_a_la_main": false
+   },
+   {
+    "position": 2,
+    "valeur_lue_montant_ht": 50.5,
+    "ajoutee_a_la_main": false
+   },
+   {
+    "position": 3,
+    "valeur_lue_montant_ht": 1.005,
+    "ajoutee_a_la_main": false
+   }
+  ],
+  "attendu": []
+ },
+ {
+  "nom": "montant en texte égal au centime : colle",
+  "extraction": {
+   "lignes_lues": [
+    "100.00",
+    50.5,
+    1.005
+   ],
+   "bons": [
+    {
+     "numero": "BL-1",
+     "premiere_ligne": 1,
+     "derniere_ligne": 3
+    }
+   ]
+  },
+  "lignes": [
+   {
+    "position": 1,
+    "valeur_lue_montant_ht": 100,
+    "ajoutee_a_la_main": false
+   },
+   {
+    "position": 2,
+    "valeur_lue_montant_ht": 50.5,
+    "ajoutee_a_la_main": false
+   },
+   {
+    "position": 3,
+    "valeur_lue_montant_ht": 1.005,
+    "ajoutee_a_la_main": false
+   }
+  ],
+  "attendu": [
+   {
+    "numero": "BL-1",
+    "premiere_ligne": 1,
+    "derniere_ligne": 3
+   }
+  ]
+ },
+ {
+  "nom": "arrondi au centime comme JavaScript (1,005 = 1,00)",
+  "extraction": {
+   "lignes_lues": [
+    100,
+    50.5,
+    1
+   ],
+   "bons": [
+    {
+     "numero": "BL-1",
+     "premiere_ligne": 1,
+     "derniere_ligne": 3
+    }
+   ]
+  },
+  "lignes": [
+   {
+    "position": 1,
+    "valeur_lue_montant_ht": 100,
+    "ajoutee_a_la_main": false
+   },
+   {
+    "position": 2,
+    "valeur_lue_montant_ht": 50.5,
+    "ajoutee_a_la_main": false
+   },
+   {
+    "position": 3,
+    "valeur_lue_montant_ht": 1.005,
+    "ajoutee_a_la_main": false
+   }
+  ],
+  "attendu": [
+   {
+    "numero": "BL-1",
+    "premiere_ligne": 1,
+    "derniere_ligne": 3
+   }
+  ]
+ },
+ {
+  "nom": "nombre de lignes différent : ne colle pas",
+  "extraction": {
+   "lignes_lues": [
+    100,
+    50.5
+   ],
+   "bons": [
+    {
+     "numero": "BL-1",
+     "premiere_ligne": 1,
+     "derniere_ligne": 2
+    }
+   ]
+  },
+  "lignes": [
+   {
+    "position": 1,
+    "valeur_lue_montant_ht": 100,
+    "ajoutee_a_la_main": false
+   },
+   {
+    "position": 2,
+    "valeur_lue_montant_ht": 50.5,
+    "ajoutee_a_la_main": false
+   },
+   {
+    "position": 3,
+    "valeur_lue_montant_ht": 1.005,
+    "ajoutee_a_la_main": false
+   }
+  ],
+  "attendu": []
+ },
+ {
+  "nom": "ligne ajoutée à la main ignorée",
+  "extraction": {
+   "lignes_lues": [
+    100,
+    50.5,
+    1.005
+   ],
+   "bons": [
+    {
+     "numero": "BL-1",
+     "premiere_ligne": 1,
+     "derniere_ligne": 3
+    }
+   ]
+  },
+  "lignes": [
+   {
+    "position": 1,
+    "valeur_lue_montant_ht": 100,
+    "ajoutee_a_la_main": false
+   },
+   {
+    "position": 2,
+    "valeur_lue_montant_ht": 50.5,
+    "ajoutee_a_la_main": false
+   },
+   {
+    "position": 3,
+    "valeur_lue_montant_ht": 1.005,
+    "ajoutee_a_la_main": false
+   },
+   {
+    "position": 4,
+    "valeur_lue_montant_ht": 20,
+    "ajoutee_a_la_main": true
+   }
+  ],
+  "attendu": [
+   {
+    "numero": "BL-1",
+    "premiere_ligne": 1,
+    "derniere_ligne": 3
+   }
+  ]
+ },
+ {
+  "nom": "positions qui ne se suivent pas : ne colle pas",
+  "extraction": {
+   "lignes_lues": [
+    100,
+    50.5
+   ],
+   "bons": [
+    {
+     "numero": "BL-1",
+     "premiere_ligne": 1,
+     "derniere_ligne": 2
+    }
+   ]
+  },
+  "lignes": [
+   {
+    "position": 1,
+    "valeur_lue_montant_ht": 100,
+    "ajoutee_a_la_main": false
+   },
+   {
+    "position": 3,
+    "valeur_lue_montant_ht": 50.5,
+    "ajoutee_a_la_main": false
+   }
+  ],
+  "attendu": []
+ },
+ {
+  "nom": "montants vides des deux côtés : colle",
+  "extraction": {
+   "lignes_lues": [
+    null,
+    50.5
+   ],
+   "bons": [
+    {
+     "numero": "BL-1",
+     "premiere_ligne": 1,
+     "derniere_ligne": 2
+    }
+   ]
+  },
+  "lignes": [
+   {
+    "position": 1,
+    "valeur_lue_montant_ht": null,
+    "ajoutee_a_la_main": false
+   },
+   {
+    "position": 2,
+    "valeur_lue_montant_ht": 50.5,
+    "ajoutee_a_la_main": false
+   }
+  ],
+  "attendu": [
+   {
+    "numero": "BL-1",
+    "premiere_ligne": 1,
+    "derniere_ligne": 2
+   }
+  ]
+ },
+ {
+  "nom": "montant vide d’un seul côté : ne colle pas",
+  "extraction": {
+   "lignes_lues": [
+    0,
+    50.5
+   ],
+   "bons": [
+    {
+     "numero": "BL-1",
+     "premiere_ligne": 1,
+     "derniere_ligne": 2
+    }
+   ]
+  },
+  "lignes": [
+   {
+    "position": 1,
+    "valeur_lue_montant_ht": null,
+    "ajoutee_a_la_main": false
+   },
+   {
+    "position": 2,
+    "valeur_lue_montant_ht": 50.5,
+    "ajoutee_a_la_main": false
+   }
+  ],
+  "attendu": []
+ },
+ {
+  "nom": "montant lu illisible : ne colle pas",
+  "extraction": {
+   "lignes_lues": [
+    "abc",
+    50.5
+   ],
+   "bons": [
+    {
+     "numero": "BL-1",
+     "premiere_ligne": 1,
+     "derniere_ligne": 2
+    }
+   ]
+  },
+  "lignes": [
+   {
+    "position": 1,
+    "valeur_lue_montant_ht": 100,
+    "ajoutee_a_la_main": false
+   },
+   {
+    "position": 2,
+    "valeur_lue_montant_ht": 50.5,
+    "ajoutee_a_la_main": false
+   }
+  ],
+  "attendu": []
+ },
+ {
+  "nom": "pas de lignes_lues : aucun bon",
+  "extraction": {
+   "bons": [
+    {
+     "numero": "BL-1",
+     "premiere_ligne": 1,
+     "derniere_ligne": 3
+    }
+   ]
+  },
+  "lignes": [
+   {
+    "position": 1,
+    "valeur_lue_montant_ht": 100,
+    "ajoutee_a_la_main": false
+   },
+   {
+    "position": 2,
+    "valeur_lue_montant_ht": 50.5,
+    "ajoutee_a_la_main": false
+   },
+   {
+    "position": 3,
+    "valeur_lue_montant_ht": 1.005,
+    "ajoutee_a_la_main": false
+   }
+  ],
+  "attendu": []
+ },
+ {
+  "nom": "pas de bons",
+  "extraction": {
+   "lignes_lues": [
+    100,
+    50.5,
+    1.005
+   ]
+  },
+  "lignes": [
+   {
+    "position": 1,
+    "valeur_lue_montant_ht": 100,
+    "ajoutee_a_la_main": false
+   },
+   {
+    "position": 2,
+    "valeur_lue_montant_ht": 50.5,
+    "ajoutee_a_la_main": false
+   },
+   {
+    "position": 3,
+    "valeur_lue_montant_ht": 1.005,
+    "ajoutee_a_la_main": false
+   }
+  ],
+  "attendu": []
+ },
+ {
+  "nom": "même numéro deux fois",
+  "extraction": {
+   "lignes_lues": [
+    100,
+    50.5,
+    1.005
+   ],
+   "bons": [
+    {
+     "numero": "BL-1",
+     "premiere_ligne": 1,
+     "derniere_ligne": 1
+    },
+    {
+     "numero": "BL-2",
+     "premiere_ligne": 2,
+     "derniere_ligne": 2
+    },
+    {
+     "numero": "BL-1",
+     "premiere_ligne": 3,
+     "derniere_ligne": 3
+    }
+   ]
+  },
+  "lignes": [
+   {
+    "position": 1,
+    "valeur_lue_montant_ht": 100,
+    "ajoutee_a_la_main": false
+   },
+   {
+    "position": 2,
+    "valeur_lue_montant_ht": 50.5,
+    "ajoutee_a_la_main": false
+   },
+   {
+    "position": 3,
+    "valeur_lue_montant_ht": 1.005,
+    "ajoutee_a_la_main": false
+   }
+  ],
+  "attendu": [
+   {
+    "numero": "BL-1",
+    "premiere_ligne": 1,
+    "derniere_ligne": 1
+   },
+   {
+    "numero": "BL-2",
+    "premiere_ligne": 2,
+    "derniere_ligne": 2
+   },
+   {
+    "numero": "BL-1",
+    "premiere_ligne": 3,
+    "derniere_ligne": 3
+   }
+  ]
+ },
+ {
+  "nom": "bons qui se chevauchent : gardés tels quels",
+  "extraction": {
+   "lignes_lues": [
+    100,
+    50.5,
+    1.005
+   ],
+   "bons": [
+    {
+     "numero": "BL-1",
+     "premiere_ligne": 1,
+     "derniere_ligne": 2
+    },
+    {
+     "numero": "BL-2",
+     "premiere_ligne": 2,
+     "derniere_ligne": 3
+    }
+   ]
+  },
+  "lignes": [
+   {
+    "position": 1,
+    "valeur_lue_montant_ht": 100,
+    "ajoutee_a_la_main": false
+   },
+   {
+    "position": 2,
+    "valeur_lue_montant_ht": 50.5,
+    "ajoutee_a_la_main": false
+   },
+   {
+    "position": 3,
+    "valeur_lue_montant_ht": 1.005,
+    "ajoutee_a_la_main": false
+   }
+  ],
+  "attendu": [
+   {
+    "numero": "BL-1",
+    "premiere_ligne": 1,
+    "derniere_ligne": 2
+   },
+   {
+    "numero": "BL-2",
+    "premiere_ligne": 2,
+    "derniere_ligne": 3
+   }
+  ]
+ },
+ {
+  "nom": "montant négatif (avoir)",
+  "extraction": {
+   "lignes_lues": [
+    -100,
+    -0.5
+   ],
+   "bons": [
+    {
+     "numero": "BL-A",
+     "premiere_ligne": 1,
+     "derniere_ligne": 2
+    }
+   ]
+  },
+  "lignes": [
+   {
+    "position": 1,
+    "valeur_lue_montant_ht": -100,
+    "ajoutee_a_la_main": false
+   },
+   {
+    "position": 2,
+    "valeur_lue_montant_ht": -0.5,
+    "ajoutee_a_la_main": false
+   }
+  ],
+  "attendu": [
+   {
+    "numero": "BL-A",
+    "premiere_ligne": 1,
+    "derniere_ligne": 2
+   }
+  ]
+ }
+]

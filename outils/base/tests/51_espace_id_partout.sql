@@ -434,6 +434,7 @@ select pg_temp.entrer(null, null);
 \ir ../migrations/093_ibans_reconnus.sql
 \ir ../migrations/095_unite_planche.sql
 \ir ../migrations/099_tresorerie_sauvegarde.sql
+\ir ../migrations/100_affectations_achats.sql
 \ir ../migrations/101_tresorerie_doublons.sql
 \ir aides.inc
 select pg_temp.e1('après le retour arrière puis l''installation');
