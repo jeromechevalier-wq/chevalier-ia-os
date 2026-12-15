@@ -99,8 +99,20 @@ describe('T-PR5.42 les routes, les actions et la coque', () => {
   });
   test('la migration 084 n\'est pas installée par ce dépôt : fichier seul, jamais appelé par un script de déploiement', () => {
     const m = lire('outils/base/migrations/084_tresorerie_societes_repetitions.sql');
-    assert.match(m, /PAS ENCORE INSTALLÉE/);
+    assert.match(m, /INSTALLÉE/);
+    assert.match(m, /JOUER 102 APRÈS 084/, 'l\'en-tête renvoie au correctif 102 de la reprise 7 bis');
     assert.ok(!/drop table|delete from|truncate/i.test(m), 'rien n\'est supprimé');
+  });
+  test('102 rejoue la reprise 7 bis de 084 sur Cloud SQL : « forcé » levé puis remis et vérifié, même espace, rien de supprimé', () => {
+    const m = lire('outils/base/migrations/102_tresorerie_reprise_repetitions.sql');
+    assert.match(m, /PAS ENCORE INSTALLÉE/);
+    for (const t of ['tresorerie_repetitions', 'tresorerie_lignes', 'tresorerie_echeances']) assert.ok(m.includes(`'${t}'`), `${t} dans la liste`);
+    assert.match(m, /no force row level security/);
+    assert.match(m, /%I force row level security/);
+    assert.match(m, /not \(c\.relrowsecurity and c\.relforcerowsecurity\)/, 'contrôle final du « forcé »');
+    assert.match(m, /l\.espace_id = v_r\.espace_id/, 'la ligne rattachée est du même espace');
+    assert.match(m, /raise warning/);
+    assert.ok(!/drop table|delete from|truncate|security definer/i.test(m), 'rien n\'est supprimé, aucune fonction security definer');
   });
 });
 

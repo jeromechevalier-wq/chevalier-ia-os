@@ -1,5 +1,6 @@
 -- 084 : Trésorerie, PR 5 : l'écran « Sociétés » (fusion de deux orthographes, lien facultatif vers un fournisseur des Achats) et les DÉPENSES QUI REVIENNENT (modification, création des lignes à
--- l'avance, par l'écran et par la routine). PAS ENCORE INSTALLÉE. Installation : avec l'accord du propriétaire, base d'essai d'abord, une sauvegarde avant et une répétition à blanc ; l'espace
+-- l'avance, par l'écran et par la routine). INSTALLÉE dans un espace. SA REPRISE « 7 bis » N'A RIEN FAIT SUR CLOUD SQL (compte d'installation non superutilisateur,
+-- sécurité par ligne forcée : aucune ligne vue) : JOUER 102 APRÈS 084, et après chaque rejeu de 084 (102 la rejoue en levant le « forcé » le temps d'un bloc). Installation : avec l'accord du propriétaire, base d'essai d'abord, une sauvegarde avant et une répétition à blanc ; l'espace
 -- concerné prévenu. Prérequis : 082 et 083 (module Trésorerie et son pont). APRÈS UN REJEU DE 007, 082 OU 083 : REJOUER 084 (ils redonnent l'ancien corps de tresorerie_garde(), des règles de
 -- sécurité par ligne et de tresorerie_modifier_societe()). Tout rejeu complet va jusqu'à la DERNIÈRE migration.
 --
