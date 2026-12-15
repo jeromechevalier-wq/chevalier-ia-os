@@ -7,6 +7,7 @@ import { h, icone, iconeInfo, remplir, vider, valeurManquante } from '../../os/u
 import { lien } from '../../os/router.js';
 import { verifierAcces } from '../../os/acces-base.js';
 import { listeACases } from '../../os/liste-a-cases.js';
+import { feuilleExcel } from '../../os/feuille-excel.js';
 import { lireEtat, poserEtat } from './etat.js';
 import { dessinerAcces, zoneChargement, zoneErreur } from './acces.js';
 import {
@@ -25,6 +26,8 @@ import { ROUTE_SOCIETES, ROUTE_REPETITIONS } from './logique-societes.js';
 const VUE_DU_BOUTON = Object.freeze({ en_retard: 'en_retard', sans_date: 'sans_date' });
 const vueDe = (bouton) => VUE_DU_BOUTON[bouton] ?? 'mois';
 const moyenDe = (l) => l.moyen ?? 'non_renseigne';
+/** Largeur de chaque colonne de la feuille (colgroup) : le nom le plus large, « PAR » le plus étroit. */
+const LARGEURS = Object.freeze({ nom: '20%', numero: '13%', date: '9%', montant: '14%', echeance: '15%', etat: '14%', regleLe: '9%', par: '6%' });
 
 const signeUrgent = () => h('span', { class: 'tresorerie-urgent', dataset: { role: 'urgent' } }, icone('triangle-alert', { taille: 14 }), h('span', { class: 'sr-only' }, TEXTES.urgent));
 
@@ -195,11 +198,12 @@ export function rendreTableau(conteneur, { donnees, verifier = verifierAcces }) 
     const titreVue = titre ? h('h2', { class: 'tresorerie-titre-vue', dataset: { role: 'titre-vue' } }, titre) : null;
     if (vide && !filtreActif) return [titreVue, vide];   // un mois sans aucune facture : pas de tableau
     // Un filtre qui vide la liste garde l'en-tête (et son entonnoir PAR) : on peut toujours retirer le filtre.
-    const entetes = [['nom', TEXTES.colonnes.nom], ['numero', TEXTES.colonnes.numero], ['date', TEXTES.colonnes.date], ['montant', TEXTES.colonnes.montant], ['echeance', TEXTES.colonnes.echeance], ['etat', TEXTES.colonnes.etat], ['regleLe', TEXTES.colonnes.regleLe]]
-      .map(([id, libelle]) => h('th', { scope: 'col', dataset: { colonne: id } }, libelle));
+    const colonnes = [['nom', TEXTES.colonnes.nom], ['numero', TEXTES.colonnes.numero], ['date', TEXTES.colonnes.date], ['montant', TEXTES.colonnes.montant], ['echeance', TEXTES.colonnes.echeance], ['etat', TEXTES.colonnes.etat], ['regleLe', TEXTES.colonnes.regleLe]]
+      .map(([id, libelle]) => ({ id, libelle, largeur: LARGEURS[id] }));
     const rangees = lignes.map((l, i) => dessinerLigne(l, i > 0 ? lignes[i - 1] : null));
+    const feuille = feuilleExcel({ colonnes: [...colonnes, { id: 'par', largeur: LARGEURS.par, th: enteteMoyen() }], lignes: rangees, classe: 'tableau tableau-tresorerie', classeCadre: 'zone-tableau tresorerie-zone' });
     return [titreVue,
-      h('div', { class: 'zone-tableau tresorerie-zone' }, h('table', { class: 'tableau tableau-tresorerie' }, h('thead', {}, h('tr', {}, [...entetes, enteteMoyen()])), h('tbody', {}, rangees))),
+      feuille.element,
       vide];
   }
 

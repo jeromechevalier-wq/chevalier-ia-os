@@ -748,6 +748,7 @@ export const PRECHARGEMENT = {
     'js/modules/tresorerie/reglages-courriel.js',
     'js/modules/tresorerie/reglages-reprise.js',
     'js/modules/tresorerie/telecharger.js',
+    'js/os/feuille-excel.js',
   ] },
   veille: { modules: [
     'js/modules/veille/donnees.js',

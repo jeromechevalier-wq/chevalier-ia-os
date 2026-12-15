@@ -310,3 +310,258 @@ test('T3.6 l\'impression se fait toujours en thème clair, même depuis le thèm
   await page.evaluate(() => window.dispatchEvent(new Event('afterprint')));
   await expect(page.locator('html')).toHaveAttribute('data-theme', 'sombre');
 });
+
+// ————— Feuille façon Excel, étape A (15/12/2026) : les 3 tableaux de la Trésorerie sont posés sur la feuille commune (js/os/feuille-excel.js, css/feuille-excel.css) : fond blanc TOUJOURS,
+// quadrillage gris fin, police d'Excel, lignes serrées ; le reste de l'écran (filtres, bandeaux, onglets, bulles ⓘ, liste « PAR ») garde les couleurs du thème. Captures dans
+// tests/e2e/captures/feuille-excel/ (jamais commitées), page entière à 1280 px (la recette les rogne et les ramène à 900 px). —————
+const DOSSIER_FEUILLE = fileURLToPath(new URL('./captures/feuille-excel/', import.meta.url));
+const capturerFeuille = async (page, nom) => { await page.waitForTimeout(150); await page.screenshot({ path: `${DOSSIER_FEUILLE}${nom}.png`, animations: 'disabled' }); };
+const SOCIETES_A = [
+  { id: 's1', nom: 'Société A', sens: 'fournisseur', famille: 'normal', salaires: false, fournisseur_id: 'f1', fournisseur_nom: 'Fournisseur A', nb_lignes: 3, nb_repetitions: 1, derniere_activite: '2026-12-02' },
+  { id: 's2', nom: 'Société B', sens: 'client', famille: 'normal', salaires: false, fournisseur_id: null, fournisseur_nom: null, nb_lignes: 1, nb_repetitions: 0, derniere_activite: '2026-11-20' },
+  { id: 's3', nom: 'Société C', sens: 'fournisseur', famille: 'cotisations', salaires: true, fournisseur_id: null, fournisseur_nom: null, nb_lignes: 0, nb_repetitions: 0, derniere_activite: null },
+];
+const REPETITIONS_A = [
+  { id: 'r1', societe_id: 's1', societe_nom: 'Société A', sens: 'fournisseur', periodicite: 'mois', jour: 15, montant: 10000, moyen: 'prelevement', avoir: false, prochaine_le: '2027-03-15', arretee: false, montant_prochain: null, nb_lignes: 3, prochaine_ligne: '2026-12-15' },
+  { id: 'r2', societe_id: 's3', societe_nom: 'Société C', sens: 'fournisseur', periodicite: 'trimestre', jour: 5, montant: 30000, moyen: null, avoir: false, prochaine_le: '2027-01-05', arretee: false, montant_prochain: null, nb_lignes: 1, prochaine_ligne: '2027-01-05' },
+  { id: 'r3', societe_id: 's2', societe_nom: 'Société B', sens: 'client', periodicite: 'annee', jour: 1, montant: 50000, moyen: 'virement', avoir: false, prochaine_le: null, arretee: true, montant_prochain: null, nb_lignes: 2, prochaine_ligne: null },
+];
+
+/** Les couleurs CALCULÉES de chaque case de la feuille (fond réel composé, texte, trait, police) : de quoi comparer deux thèmes et vérifier le blanc. */
+function casesDeLaFeuille(page) {
+  return page.evaluate(() => {
+    const c = document.createElement('canvas').getContext('2d', { willReadFrequently: true });
+    const rvba = (css) => { c.clearRect(0, 0, 1, 1); c.fillStyle = '#000'; c.fillStyle = css; c.fillRect(0, 0, 1, 1); const d = c.getImageData(0, 0, 1, 1).data; return [d[0], d[1], d[2], d[3] / 255]; };
+    const lum = ([r, g, b]) => { const f = (v) => { const x = v / 255; return x <= 0.03928 ? x / 12.92 : ((x + 0.055) / 1.055) ** 2.4; }; return 0.2126 * f(r) + 0.7152 * f(g) + 0.0722 * f(b); };
+    const fondDe = (el) => { const pile = []; for (let n = el; n; n = n.parentElement) pile.push(n); let fond = [255, 255, 255]; for (const n of pile.reverse()) { const [r, g, b, a] = rvba(getComputedStyle(n).backgroundColor); if (a > 0) fond = fond.map((v, i) => Math.round([r, g, b][i] * a + v * (1 - a))); } return fond; };
+    return [...document.querySelectorAll('table.feuille-excel th, table.feuille-excel td')].map((el) => {
+      const s = getComputedStyle(el);
+      const fond = fondDe(el);
+      const texte = rvba(s.color);
+      return { tag: el.tagName, ligne: el.closest('tr')?.dataset.etat ?? el.closest('tr')?.dataset.societe ?? el.closest('tr')?.dataset.repetition ?? 'titre', fond: fond.join(','), texte: texte.slice(0, 3).join(','), lumFond: lum(fond), lumTexte: lum(texte), trait: `${s.borderLeftWidth} ${s.borderLeftStyle} ${s.borderLeftColor}`, traitHaut: `${s.borderTopWidth} ${s.borderTopStyle} ${s.borderTopColor}`, traitBas: `${s.borderBottomWidth} ${s.borderBottomStyle} ${s.borderBottomColor}`, police: s.fontFamily, hauteur: Math.round(el.getBoundingClientRect().height) };
+    });
+  });
+}
+
+const casesBlanchesEtTexteFonce = (cases) => {
+  const corps = cases.filter((x) => x.tag === 'TD');
+  expect(corps.length, 'la feuille a des cases').toBeGreaterThan(0);
+  for (const x of corps) {
+    expect.soft(x.lumFond, `fond clair (${x.ligne} : ${x.fond})`).toBeGreaterThanOrEqual(0.4);
+    expect.soft(x.lumTexte, `texte foncé (${x.ligne} : ${x.texte})`).toBeLessThanOrEqual(0.1);   // IMPAYÉ : gris soutenu (#49494b), 6,5:1 sur son fond
+  }
+};
+
+test('A.1 thème sombre : les cases du tableau des mois sont blanches et le texte foncé (couleurs calculées)', async ({ page }) => {
+  await ouvrir(page, 'sombre', { lignes: TOUS_LES_ETATS() });
+  await page.locator('button[data-mois="2026-12"]').click();
+  await expect(page.locator('table.feuille-excel tr[data-etat="a_payer"]').first()).toBeVisible();
+  // Thème sombre bien posé : la page est sombre…
+  const fondPage = await page.evaluate(() => getComputedStyle(document.documentElement).getPropertyValue('--panneau').trim());
+  expect(fondPage).toBe('#29292c');
+  // … et la feuille est blanche, texte #1b1b1b, pour une ligne « à payer ».
+  const td = page.locator('tr[data-etat="a_payer"] td').first();
+  await expect(td).toHaveCSS('background-color', 'rgb(255, 255, 255)');
+  await expect(td).toHaveCSS('color', 'rgb(27, 27, 27)');
+  await expect(page.locator('table.feuille-excel').first()).toHaveCSS('background-color', 'rgb(255, 255, 255)');
+  casesBlanchesEtTexteFonce(await casesDeLaFeuille(page));
+  // La police d'Excel (comme le Prévisionnel) et des lignes serrées.
+  await expect(td).toHaveCSS('font-family', /Aptos Narrow/);
+  await expect(page.locator('tr[data-etat="a_payer"] [data-role="montant"]').first(), 'les montants restent à droite').toHaveCSS('text-align', 'right');
+  const hauteurs = (await casesDeLaFeuille(page)).filter((x) => x.tag === 'TD' && x.ligne === 'a_payer').map((x) => x.hauteur);
+  expect(Math.min(...hauteurs), 'ligne serrée (une ligne de texte)').toBeLessThanOrEqual(30);
+  // Le colgroup donne les largeurs (8 colonnes).
+  await expect(page.locator('table.feuille-excel colgroup col')).toHaveCount(8);
+  await capturerFeuille(page, 'A1-tableau-decembre-sombre');
+  await page.locator('button[data-mois="2026-09"]').click();
+  await expect(page.locator('tr[data-etat="impaye"]').first()).toBeVisible();
+  casesBlanchesEtTexteFonce(await casesDeLaFeuille(page));
+  await capturerFeuille(page, 'A1-tableau-septembre-sombre');
+});
+
+test('A.2 thème sombre : Sociétés et Dépenses qui reviennent sont aussi sur la feuille blanche', async ({ page }) => {
+  await ouvrir(page, 'sombre', { route: 'tresorerie/societes', societes: SOCIETES_A, fournisseursLibres: [{ id: 'f2', nom: 'Fournisseur B' }], repetitions: REPETITIONS_A });
+  await expect(page.locator('table.feuille-excel tr[data-societe]')).toHaveCount(3);
+  await expect(page.locator('table.feuille-excel colgroup col')).toHaveCount(8);
+  casesBlanchesEtTexteFonce(await casesDeLaFeuille(page));
+  // Le bouton « Réunir… » posé dans une case se lit sur le blanc ; la marque « Salaires » aussi (mot écrit).
+  expect.soft(await texteSousLeSeuil(page, 'table.feuille-excel'), 'Sociétés, sombre').toEqual([]);
+  await expect(page.locator('[data-role="marque-salaires"]')).toHaveText('Salaires');
+  await capturerFeuille(page, 'A2-societes-sombre');
+  await page.goto(page.url().replace(/#.*$/, '#/tresorerie/repetitions'));
+  await page.evaluate(() => { document.documentElement.dataset.theme = 'sombre'; });
+  await page.locator('[data-role="filtres-etat"] [data-etat="toutes"]').first().click();
+  await expect(page.locator('table.feuille-excel tr[data-repetition]')).toHaveCount(3);
+  await expect(page.locator('table.feuille-excel colgroup col')).toHaveCount(6);
+  casesBlanchesEtTexteFonce(await casesDeLaFeuille(page));
+  expect.soft(await texteSousLeSeuil(page, 'table.feuille-excel'), 'Dépenses qui reviennent, sombre').toEqual([]);
+  await capturerFeuille(page, 'A2-repetitions-sombre');
+});
+
+/** Change le thème sans recharger l'application (une seule connexion par test). */
+async function changerTheme(page, theme) {
+  await page.emulateMedia({ colorScheme: theme === 'sombre' ? 'dark' : 'light' });
+  await page.evaluate((t) => { document.documentElement.dataset.theme = t; }, theme);
+  await expect(page.locator('html')).toHaveAttribute('data-theme', theme);
+  await page.waitForTimeout(100);
+}
+/** Montre un mois et attend que SON tableau soit dessiné (l'onglet est choisi et la feuille relue). */
+async function montrerMois(page, mois) {
+  await page.locator(`button[data-mois="${mois}"]`).click();
+  await expect(page.locator(`button[data-mois="${mois}"]`)).toHaveAttribute('aria-selected', 'true');
+  await expect(page.locator('table.feuille-excel tbody tr').first()).toBeVisible();
+  await attendreCalme(page);
+}
+const lireStyle = (page, sel, prop) => page.evaluate(([s, p]) => getComputedStyle(document.querySelector(s))[p], [sel, prop]);
+const couleurCalculee = (page, valeur) => page.evaluate((v) => { const d = document.createElement('div'); d.style.backgroundColor = v; document.body.append(d); const c = getComputedStyle(d).backgroundColor; d.remove(); return c; }, valeur);
+
+test('A.3 le quadrillage est gris fin (1 px, #c8c8c8) sur toutes les cases et tous les titres (traits haut, bas, gauche), en clair comme en sombre', async ({ page }) => {
+  await ouvrir(page, 'sombre', { lignes: TOUS_LES_ETATS() });
+  await montrerMois(page, '2026-12');
+  for (const theme of ['sombre', 'clair']) {
+    await changerTheme(page, theme);
+    const cases = await casesDeLaFeuille(page);
+    expect(cases.filter((x) => x.tag === 'TH').length, 'les titres sont lus').toBeGreaterThan(0);
+    const traits = new Set(cases.flatMap((x) => [x.trait, x.traitHaut, x.traitBas]));
+    expect([...traits], `quadrillage des titres et des cases, thème ${theme}`).toEqual(['1px solid rgb(200, 200, 200)']);
+    await expect(page.locator('.feuille-excel-cadre').first()).toHaveCSS('border-top-color', 'rgb(200, 200, 200)');
+  }
+});
+
+test('A.4 chaque état de la feuille garde un contraste d\'au moins 4,5:1, dans les deux thèmes ; le mot est toujours écrit', async ({ page }) => {
+  await ouvrir(page, 'sombre', { lignes: TOUS_LES_ETATS() });
+  for (const theme of ['sombre', 'clair']) {
+    await changerTheme(page, theme);
+    for (const mois of ['2026-12', '2026-09']) {
+      await montrerMois(page, mois);
+      expect.soft(await texteSousLeSeuil(page, 'table.feuille-excel'), `${mois}, thème ${theme}`).toEqual([]);
+      const sansMot = await page.evaluate(() => [...document.querySelectorAll('table.feuille-excel tr[data-etat]')].filter((tr) => !tr.querySelector('[data-role="mot-etat"]')?.textContent.trim()).map((tr) => tr.dataset.etat));
+      expect(sansMot, `chaque état écrit en toutes lettres (${mois})`).toEqual([]);
+      // Étiquettes d'échéance (rouge, orange, gris) : le texte lu par les lecteurs d'écran dit le sens, pas seulement la couleur.
+      const muettes = await page.evaluate(() => [...document.querySelectorAll('table.feuille-excel [data-role="etiquette"]')].filter((e) => !e.querySelector('.sr-only')?.textContent.trim()).length);
+      expect(muettes).toBe(0);
+    }
+  }
+});
+
+test('A.5 les boutons-filtres, les bandeaux, les onglets, la bulle ⓘ et la liste « PAR » suivent toujours le thème', async ({ page }) => {
+  await ouvrir(page, 'sombre', { lignes: TOUS_LES_ETATS() });
+  const couleurs = {};
+  for (const theme of ['sombre', 'clair']) {
+    await changerTheme(page, theme);
+    await montrerMois(page, '2026-09');
+    await expect(page.locator('[data-role="bandeau"]')).toBeVisible();
+    const panneau = await couleurCalculee(page, 'var(--panneau)');
+    couleurs[theme] = {
+      filtre: await lireStyle(page, '.tresorerie-filtre:not(.actif)', 'backgroundColor'),
+      filtreTexte: await lireStyle(page, '.tresorerie-filtre:not(.actif)', 'color'),
+      bandeau: await lireStyle(page, '[data-role="bandeau"]', 'color'),
+      onglet: await lireStyle(page, '.tresorerie-onglet:not(.actif)', 'backgroundColor'),
+      pied: await lireStyle(page, '[data-role="pied"]', 'backgroundColor'),
+    };
+    expect(couleurs[theme].filtre, `filtre, thème ${theme}`).toBe(panneau);   // le fond d'un bouton-filtre est celui du thème (--panneau)
+    // La bulle ⓘ ouverte dans la feuille garde ses couleurs (fond foncé, texte clair) et la police de l'application.
+    await montrerMois(page, '2026-12');
+    const cible = ligneDe(page, 'Société H').locator('[data-role="echeance"]');
+    await cible.locator('.bouton-info').first().click();
+    const bulle = cible.locator('[data-role="bulle-info"]').first();
+    await expect(bulle).toBeVisible();
+    await expect(bulle).not.toHaveCSS('font-family', /Aptos Narrow/);
+    expect.soft(await texteSousLeSeuil(page, 'table.feuille-excel .bulle-info'), `bulle, thème ${theme}`).toEqual([]);
+    await page.keyboard.press('Escape');
+    // La liste « PAR » s'ouvre dans les couleurs du thème (fond --panneau), avec la police de l'application.
+    await page.locator('[data-role="entonnoir"]').click();
+    const fenetreMoyen = page.locator('[data-role="fenetre-moyen"]');
+    await expect(fenetreMoyen).toBeVisible();
+    expect(await lireStyle(page, '[data-role="fenetre-moyen"]', 'backgroundColor'), `liste PAR, thème ${theme}`).toBe(panneau);
+    await expect(fenetreMoyen).not.toHaveCSS('font-family', /Aptos Narrow/);
+    expect.soft(await texteSousLeSeuil(page, '[data-role="fenetre-moyen"]'), `liste PAR, thème ${theme}`).toEqual([]);
+    if (theme === 'sombre') await capturerFeuille(page, 'A5-liste-par-sombre');
+    await page.locator('[data-role="entonnoir"]').click();   // un second clic referme la liste
+    await expect(fenetreMoyen).toHaveCount(0);
+  }
+  for (const cle of Object.keys(couleurs.clair)) expect(couleurs.clair[cle], `${cle} change avec le thème`).not.toBe(couleurs.sombre[cle]);
+});
+test('A.6 l\'impression est inchangée : thème clair imposé, A4 paysage, la feuille blanche et son bandeau sont imprimés, les outils cachés', async ({ page }) => {
+  await ouvrir(page, 'sombre', { lignes: TOUS_LES_ETATS() });
+  await montrerMois(page, '2026-12');
+  const titreEcran = await lireStyle(page, 'table.feuille-excel thead th', 'backgroundColor');
+  await page.evaluate(() => { window.__imprime = false; window.print = () => { window.__imprime = true; }; });
+  await page.locator('[data-role="imprimer"]').click();
+  await expect.poll(() => page.evaluate(() => window.__imprime)).toBe(true);
+  // Pendant l'impression (le script a posé la classe, le thème clair et la règle de page), on lit la page comme l'imprimante la voit.
+  await page.emulateMedia({ media: 'print' });
+  const imp = await page.evaluate(() => {
+    const td = document.querySelector('table.feuille-excel tr[data-etat="a_payer"] td');
+    const th = document.querySelector('table.feuille-excel thead th');
+    return {
+      theme: document.documentElement.dataset.theme, classe: document.body.classList.contains('impression-tresorerie'),
+      page: [...document.querySelectorAll('style')].some((st) => /size:\s*A4\s+landscape/i.test(st.textContent)),
+      fond: getComputedStyle(td).backgroundColor, texte: getComputedStyle(td).color, couleurExacte: getComputedStyle(th).printColorAdjust,
+      filtres: getComputedStyle(document.querySelector('[data-role="filtres"]')).display, onglets: getComputedStyle(document.querySelector('[data-role="onglets"]')).display,
+      titre: getComputedStyle(document.querySelector('[data-role="titre-impression"]')).display,
+    };
+  });
+  expect(imp).toEqual({ theme: 'clair', classe: true, page: true, fond: 'rgb(255, 255, 255)', texte: 'rgb(27, 27, 27)', couleurExacte: 'exact', filtres: 'none', onglets: 'none', titre: 'block' });
+  expect(await lireStyle(page, 'table.feuille-excel thead th', 'backgroundColor'), 'le bandeau des titres imprimé est celui de l\'écran').toBe(titreEcran);
+  await page.emulateMedia({ media: 'screen' });
+  await page.evaluate(() => window.dispatchEvent(new Event('afterprint')));
+  await expect(page.locator('html')).toHaveAttribute('data-theme', 'sombre');
+});
+
+test('A.8 une ligne survolée garde la bulle ⓘ dans la fenêtre, juste sous le ⓘ (voile de survol, jamais un filtre)', async ({ page }) => {
+  await ouvrir(page, 'sombre', { lignes: TOUS_LES_ETATS() });
+  await montrerMois(page, '2026-12');
+  const ligneH = ligneDe(page, 'Société H');
+  await ligneH.locator('[data-role="date"]').hover();
+  expect(await ligneH.locator('td').first().evaluate((td) => getComputedStyle(td).filter), 'pas de filtre au survol').toBe('none');
+  expect(await ligneH.locator('td').first().evaluate((td) => getComputedStyle(td).boxShadow), 'le voile de survol est posé').not.toBe('none');
+  const cible = ligneH.locator('[data-role="echeance"]');
+  const info = cible.locator('.bouton-info').first();
+  await info.click();
+  const bulle = cible.locator('[data-role="bulle-info"]').first();
+  await expect(bulle).toBeVisible();
+  const [bi, bb, vue] = await Promise.all([info.boundingBox(), bulle.boundingBox(), page.evaluate(() => ({ l: window.innerWidth, h: window.innerHeight }))]);
+  expect(bb.x, 'dans la fenêtre (gauche)').toBeGreaterThanOrEqual(0);
+  expect(bb.y, 'dans la fenêtre (haut)').toBeGreaterThanOrEqual(0);
+  expect(bb.x + bb.width, 'dans la fenêtre (droite)').toBeLessThanOrEqual(vue.l);
+  expect(bb.y + bb.height, 'dans la fenêtre (bas)').toBeLessThanOrEqual(vue.h);
+  expect(bb.y, 'juste sous le ⓘ').toBeGreaterThanOrEqual(bi.y + bi.height - 2);
+  expect(bb.y, 'juste sous le ⓘ').toBeLessThanOrEqual(bi.y + bi.height + 24);
+  await capturerFeuille(page, 'A8-survol-bulle-sombre');
+});
+
+/** Les couleurs calculées de tout ce qui est posé DANS les cases (liens, mots, étiquettes, ⓘ, boutons), sauf les bulles ⓘ et la liste « PAR » (elles suivent le thème). */
+const elementsDesCases = (page) => page.evaluate(() => [...document.querySelectorAll('table.feuille-excel *')]
+  .filter((el) => !el.closest('.bulle-info, [data-role="fenetre-moyen"], colgroup') && !el.matches('th, td, tr, thead, tbody'))
+  .map((el) => { const s = getComputedStyle(el); return { el: `${el.tagName}.${typeof el.className === 'string' ? el.className : ''}`, couleur: s.color, fond: s.backgroundColor, bord: `${s.borderTopColor} ${s.borderLeftColor}` }; }));
+
+test('A.7 en thème clair, la feuille est identique à celle du thème sombre (fonds, texte, traits, police)', async ({ page }) => {
+  const releves = {};
+  const relever = async () => [...(await casesDeLaFeuille(page)).map(({ tag, ligne, fond, texte, trait, police }) => ({ tag, ligne, fond, texte, trait, police })), ...(await elementsDesCases(page))];
+  await ouvrir(page, 'sombre', { lignes: TOUS_LES_ETATS(), societes: SOCIETES_A, fournisseursLibres: [], repetitions: REPETITIONS_A });
+  for (const theme of ['sombre', 'clair']) {
+    await changerTheme(page, theme);
+    for (const mois of ['2026-12', '2026-09']) { await montrerMois(page, mois); releves[`${theme}-${mois}`] = await relever(); }
+    await montrerMois(page, '2026-12');
+    await capturerFeuille(page, `A7-tableau-decembre-${theme}`);
+  }
+  expect(releves['clair-2026-12']).toEqual(releves['sombre-2026-12']);
+  expect(releves['clair-2026-09']).toEqual(releves['sombre-2026-09']);
+  await page.goto(page.url().replace(/#.*$/, '#/tresorerie/societes'));
+  await expect(page.locator('table.feuille-excel tr[data-societe]')).toHaveCount(3);
+  for (const theme of ['sombre', 'clair']) {
+    await changerTheme(page, theme);
+    releves[`${theme}-societes`] = await relever();
+    if (theme === 'clair') await capturerFeuille(page, 'A7-societes-clair');
+  }
+  await page.goto(page.url().replace(/#.*$/, '#/tresorerie/repetitions'));
+  await expect(page.locator('table.feuille-excel tr[data-repetition]').first()).toBeVisible();
+  for (const theme of ['sombre', 'clair']) {
+    await changerTheme(page, theme);
+    releves[`${theme}-repetitions`] = await relever();
+    if (theme === 'clair') await capturerFeuille(page, 'A7-repetitions-clair');
+  }
+  expect(releves['clair-societes']).toEqual(releves['sombre-societes']);
+  expect(releves['clair-repetitions']).toEqual(releves['sombre-repetitions']);
+});
