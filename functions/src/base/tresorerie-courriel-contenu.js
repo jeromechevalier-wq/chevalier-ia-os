@@ -5,6 +5,7 @@
 // L'e-mail contient TOUT, salaires compris (spec §10) : il ne part qu'à des personnes autorisées (tresorerie-courriel.js). Montants en euros, jamais de dollars. Un montant absent s'écrit « – montant à
 // confirmer » et n'entre dans aucun total. Aucune image distante, aucun script ; tout texte inséré est échappé.
 import { construireTableau, construireProchaines, JOURS_PROCHE, JOURS_TRAITE } from './tresorerie-onglets.js';
+import { PHRASE_ROTATION_COURTE } from './tresorerie-sauvegarde-rotation.js';
 
 export const OBJET_COURRIEL = 'Trésorerie, les factures à ne pas oublier';
 export const BOUTON_COURRIEL = 'Ouvrir la trésorerie';
@@ -15,6 +16,14 @@ export const TEXTE_MONTANT_ABSENT = '– montant à confirmer';
 export const PIECE_ABSENTE = 'Le classeur Excel n\'a pas pu être joint à cet e-mail : télécharge-le depuis la trésorerie (Réglages, Sauvegarde).';
 export const textePieceJointe = (nom) => `Le classeur Excel de la trésorerie est joint à cet e-mail (${nom}). Il contient des salaires : ne le transfère pas.`;
 export const TEXTE_SOCIETE_ABSENTE = '– société non renseignée';
+/** T1b : la copie de nuit vers le dossier Drive (avant le bouton). Le lien est fabriqué par le serveur depuis le réglage ; la date vient de la vue des copies (085). */
+export const SAUVEGARDE_PAS_BRANCHEE = 'Copie de secours : pas encore branchée.';
+export const SAUVEGARDE_DEBUT = `Copie de secours (${PHRASE_ROTATION_COURTE}) : `;
+export const SAUVEGARDE_LIEN = 'ouvrir le dossier';
+export const SAUVEGARDE_DERNIERE = 'Dernière copie réussie : ';
+export const SAUVEGARDE_JAMAIS = 'jamais';
+export const SAUVEGARDE_ILLISIBLE = '– (pas pu être lue)';
+const PREFIXE_DOSSIER = 'https://drive.google.com/drive/folders/';
 
 /** Les rubriques, dans l'ordre de l'e-mail. `vide` : la phrase écrite quand il n'y a rien (l'e-mail part même quand il n'y a rien). */
 export const RUBRIQUES = Object.freeze([
@@ -37,6 +46,17 @@ function dateCourte(date, aujourdhui) {
   return String(aujourdhui ?? '').slice(0, 4) !== m[1] ? `${m[3]}/${m[2]}/${m[1].slice(2)}` : `${m[3]}/${m[2]}`;
 }
 const dateLongue = (date) => { const m = DATE.exec(String(date ?? '')); return m ? `${m[3]}/${m[2]}/${m[1]}` : ''; };
+
+/**
+ * Le bloc « Copie de secours » (e-mail ET aperçu de l'écran : un seul endroit). `s` : null (pas branchée) ou { lien, derniere_jour, lue } ; `lue: false` = la date n'a pas pu être lue.
+ * Rend des lignes { texte, lien?, lienTexte? } : la première porte le lien du dossier, la seconde la date de la dernière copie réussie (JJ/MM/AAAA, « jamais » ou « – (pas pu être lue) »).
+ */
+export function lignesSauvegarde(s) {
+  const lien = s && typeof s.lien === 'string' && s.lien.startsWith(PREFIXE_DOSSIER) ? s.lien : null;
+  if (!lien) return [{ texte: SAUVEGARDE_PAS_BRANCHEE }];
+  const jour = s.lue === false ? SAUVEGARDE_ILLISIBLE : (dateLongue(s.derniere_jour) || SAUVEGARDE_JAMAIS);
+  return [{ texte: SAUVEGARDE_DEBUT, lien, lienTexte: SAUVEGARDE_LIEN }, { texte: `${SAUVEGARDE_DERNIERE}${jour}` }];
+}
 const somme = (lignes) => lignes.reduce((t, x) => t + (Number.isInteger(x.montant) ? x.montant : 0), 0);
 const nbFactures = (brutes) => new Set(brutes.map((x) => x.ligne_id ?? x.echeance_id)).size;
 
@@ -57,7 +77,7 @@ function ligneDeCourriel(x, aujourdhui, coteParDefaut) {
  * `construireCourriel({ lignes, prevision, aujourdhui, lien })` → { objet, aujourdhui, rubriques, delegation, solde, lien, texte, html }.
  *  - `lignes` : les lignes brutes (`ligneBrute`) de la vue des échéances ; `prevision` : la réponse de `construirePrevision` ; `aujourdhui` : « AAAA-MM-JJ » donné par la base ; `lien` : l'adresse de l'écran.
  */
-export function construireCourriel({ lignes, prevision, aujourdhui, lien, piece = undefined }) {
+export function construireCourriel({ lignes, prevision, aujourdhui, lien, piece = undefined, sauvegarde = undefined }) {
   const retard = construireTableau(lignes, { aujourdhui, vue: 'en_retard' });
   const sansDate = construireTableau(lignes, { aujourdhui, vue: 'sans_date' });
   const proches = construireProchaines(lignes, { aujourdhui });
@@ -85,7 +105,9 @@ export function construireCourriel({ lignes, prevision, aujourdhui, lien, piece 
     ? { saisi: true, va_rester: prevision.va_rester ?? null, solde_calcule: prevision.solde_calcule ?? null, fin_mois: prevision.fin_mois ?? null }
     : { saisi: false, va_rester: null, solde_calcule: null, fin_mois: prevision?.fin_mois ?? null };
   // `piece` : { nom } si le classeur est joint ; null si absent (trop gros) ; undefined (aperçu) = rien n'est dit.
-  const contenu = { objet: OBJET_COURRIEL, aujourdhui, rubriques, delegation, solde, lien: typeof lien === 'string' ? lien : '', piece: piece === undefined ? undefined : (piece === null ? null : { nom: String(piece.nom) }) };
+  const contenu = { objet: OBJET_COURRIEL, aujourdhui, rubriques, delegation, solde, lien: typeof lien === 'string' ? lien : '', piece: piece === undefined ? undefined : (piece === null ? null : { nom: String(piece.nom) }),
+    // T1b : `sauvegarde` absent (undefined) = rien n'est dit ; null = « pas encore branchée » ; sinon le lien du dossier et la dernière copie réussie.
+    sauvegarde: sauvegarde === undefined ? undefined : lignesSauvegarde(sauvegarde) };
   return { ...contenu, texte: texteDe(contenu), html: htmlDe(contenu) };
 }
 
@@ -124,6 +146,7 @@ function texteDe(c) {
   if (c.delegation.nb > 0) sortie.push(phraseDelegation(c.delegation), '');
   sortie.push(...phrasesSolde(c.solde), '');
   if (c.piece !== undefined) sortie.push(c.piece === null ? PIECE_ABSENTE : textePieceJointe(c.piece.nom), '');
+  if (c.sauvegarde !== undefined) sortie.push(...c.sauvegarde.map((l) => (l.lien ? `${l.texte}${l.lienTexte} ${l.lien}` : l.texte)), '');
   if (c.lien) sortie.push(`${BOUTON_COURRIEL} : ${c.lien}`);
   return sortie.join('\n');
 }
@@ -148,11 +171,13 @@ function htmlDe(c) {
   const solde = phrasesSolde(c.solde).map((p) => `<div style="padding:2px 0;color:${TEXTE}">${echapper(p)}</div>`).join('');
   const delegation = c.delegation.nb > 0 ? `<div style="margin-top:16px;color:${DISCRET};font-size:13px">${echapper(phraseDelegation(c.delegation))}</div>` : '';
   const pj = c.piece === undefined ? '' : `<div style="margin-top:14px;color:${DISCRET};font-size:13px">${echapper(c.piece === null ? PIECE_ABSENTE : textePieceJointe(c.piece.nom))}</div>`;
+  const sauvegarde = c.sauvegarde === undefined ? '' : `<div style="margin-top:14px;color:${DISCRET};font-size:13px">${c.sauvegarde.map((l) => `<div style="padding:2px 0">${echapper(l.texte)}`
+    + `${l.lien ? `<a href="${echapper(l.lien)}" style="color:${TEXTE};text-decoration:underline">${echapper(l.lienTexte)}</a>` : ''}</div>`).join('')}</div>`;
   const bouton = c.lien ? `<p style="margin:24px 0 0"><a href="${echapper(c.lien)}" style="display:inline-block;background:${ACCENT};color:#1f2328;font-weight:700;text-decoration:none;padding:10px 18px;border-radius:6px">${echapper(BOUTON_COURRIEL)}</a></p>` : '';
   return '<!doctype html><html lang="fr"><head><meta charset="utf-8"><meta name="color-scheme" content="light"><meta name="supported-color-schemes" content="light">'
     + `<title>${echapper(c.objet)}</title></head><body style="margin:0;padding:16px;background:${FOND};color:${TEXTE};font-family:Arial,Helvetica,sans-serif;font-size:14px;line-height:1.4">`
     + `<div style="max-width:640px;margin:0 auto"><h1 style="font-size:18px;margin:0 0 4px;color:${TEXTE}">${echapper(c.objet)}</h1>`
     + `<div style="color:${DISCRET};font-size:13px">Situation du ${echapper(dateLongue(c.aujourdhui))}</div>`
     + `${c.rubriques.map(bloc).join('')}${delegation}`
-    + `<div style="margin-top:20px;padding-top:10px;border-top:2px solid ${FILET}">${solde}</div>${pj}${bouton}</div></body></html>`;
+    + `<div style="margin-top:20px;padding-top:10px;border-top:2px solid ${FILET}">${solde}</div>${pj}${sauvegarde}${bouton}</div></body></html>`;
 }

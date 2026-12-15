@@ -122,6 +122,8 @@ export function reglagesSauvegarde(page, { donnees = creerDonnees({ client: clie
   // Avant la réponse : un état NEUTRE (« lecture… »), jamais « jamais faite » à tort (la lecture suit la vérification de l'accès).
   const derniere = h('p', { class: 'aide', dataset: { role: 'copie-derniere' } }, `Copie de secours : ${TEXTES_EXCEL.copieLecture}`);
   const echec = h('p', { class: 'aide', dataset: { role: 'copie-echec' } }, `${TEXTES_EXCEL.echecTitre} : ${TEXTES_EXCEL.copieLecture}`);
+  const rotation = h('p', { class: 'aide', dataset: { role: 'copie-rotation' } }, TEXTES_EXCEL.copieLecture);
+  const dossier = h('p', { class: 'aide', dataset: { role: 'copie-dossier' } }, `${TEXTES_EXCEL.dossierTitre} : ${TEXTES_EXCEL.copieLecture}`);
   const aide = h('p', { class: 'aide', dataset: { role: 'copie-aide' } }, TEXTES_EXCEL.copieAide);
   page.append(h('section', { class: 'carte-section tresorerie-sauvegarde', id: 'reglages-export-tresorerie', dataset: { role: 'sauvegarde' } },
     h('h2', {}, icone('download', { taille: 18 }), TEXTES_EXCEL.sauvegardeTitre),
@@ -129,7 +131,7 @@ export function reglagesSauvegarde(page, { donnees = creerDonnees({ client: clie
     h('p', { class: 'aide' }, TEXTES_EXCEL.sauvegardeAide2),
     h('div', { class: 'ligne-boutons' }, bouton),
     h('h3', { class: 'tresorerie-sauvegarde-sous-titre' }, TEXTES_EXCEL.copieTitre),
-    derniere, echec, aide));
+    derniere, rotation, echec, dossier, aide));
   const poser = (el, ...contenu) => { el.replaceChildren(...contenu); };
   (async () => {
     let rep = null;
@@ -138,7 +140,18 @@ export function reglagesSauvegarde(page, { donnees = creerDonnees({ client: clie
     if (c.nonLue) {
       poser(derniere, 'Copie de secours : ', valeurManquante(TEXTES_EXCEL.copieIllisible, 'Dernière copie'));
       poser(echec, `${TEXTES_EXCEL.echecTitre} : `, valeurManquante(TEXTES_EXCEL.copieIllisible, 'Dernier échec'));
+      poser(rotation, valeurManquante(TEXTES_EXCEL.copieIllisible, 'Rotation des copies'));
+      poser(dossier, `${TEXTES_EXCEL.dossierTitre} : `, valeurManquante(TEXTES_EXCEL.copieIllisible, TEXTES_EXCEL.dossierTitre));
       return;
+    }
+    // T1b : la phrase de rotation (écrite par le serveur) et le lien du dossier des copies, ou « – ⓘ » qui dit pourquoi il manque.
+    if (c.rotation) poser(rotation, c.rotation); else poser(rotation, valeurManquante(TEXTES_EXCEL.copieIllisible, 'Rotation des copies'));
+    if (c.dossier) {
+      poser(dossier, h('a', { href: c.dossier, target: '_blank', rel: 'noopener noreferrer', dataset: { role: 'copie-dossier-lien' } }, icone('external-link', { taille: 14 }), ' ', TEXTES_EXCEL.dossierLien));
+      dossier.dataset.etat = 'branche';
+    } else {
+      poser(dossier, `${TEXTES_EXCEL.dossierTitre} : `, valeurManquante(TEXTES_EXCEL.dossierAbsentInfo, TEXTES_EXCEL.dossierTitre));
+      dossier.dataset.etat = 'absent';
     }
     if (c.jamais) { poser(derniere, texteCopie(null), ' ', iconeInfo(TEXTES.copieInfo, TEXTES.copie)); aide.append(` ${TEXTES_EXCEL.copieJamais}`); }
     else if (c.derniere === null) { poser(derniere, TEXTES_EXCEL.copieAucuneReussie, ' ', iconeInfo(TEXTES_EXCEL.copieAucuneReussieInfo, TEXTES_EXCEL.copieAucuneReussie)); }

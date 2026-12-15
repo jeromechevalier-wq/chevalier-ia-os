@@ -148,7 +148,7 @@ describe('T-PR8.L1 ce que dit la section « Sauvegarde » de la copie de nuit', 
     assert.equal(raisonEchecCopie(undefined), 'cause inconnue');
   });
   test('T-PR8.L1 jamais de copie : « jamais faite » (la ligne reste) et « Dernier échec : aucun »', () => {
-    assert.deepEqual(etatCopie({ ok: true, derniere: null, echec: null, nb_copies: 0 }), { nonLue: false, derniere: null, echec: 'Dernier échec : aucun', jamais: true, nb_copies: 0 });
+    assert.deepEqual(etatCopie({ ok: true, derniere: null, echec: null, nb_copies: 0 }), { nonLue: false, derniere: null, echec: 'Dernier échec : aucun', jamais: true, nb_copies: 0, dossier: null, rotation: null });   // T1b : dossier et rotation absents = null
   });
   test('T-PR8.L1 une copie réussie : date et heure ; un échec : date, heure et cause ; réparé depuis : il le dit', () => {
     const r = etatCopie({ ok: true, derniere: { jour: '2026-12-14', quand: '2026-12-14 02:10' }, echec: { jour: '2026-12-11', quand: '2026-12-11 02:05', code: 'connexion', en_cours: false }, nb_copies: 2 });
@@ -158,7 +158,7 @@ describe('T-PR8.L1 ce que dit la section « Sauvegarde » de la copie de nuit', 
     assert.doesNotMatch(etatCopie({ ok: true, derniere: null, echec: { jour: '2026-12-11', quand: null, code: 'autre', en_cours: true }, nb_copies: 1 }).echec, /\(une copie/);
   });
   test('T-PR8.L1 une réponse absente ou refusée : « non lue » (l\'écran écrit « – ⓘ »), jamais une date inventée', () => {
-    for (const rep of [null, undefined, { ok: false }, {}]) assert.deepEqual(etatCopie(rep), { nonLue: true, derniere: null, echec: 'Dernier échec : aucun', jamais: false, nb_copies: null });
+    for (const rep of [null, undefined, { ok: false }, {}]) assert.deepEqual(etatCopie(rep), { nonLue: true, derniere: null, echec: 'Dernier échec : aucun', jamais: false, nb_copies: null, dossier: null, rotation: null });
   });
   test('T-PR8.L1 une date illisible vaut « jamais faite » (jamais « faite le undefined »)', () => {
     assert.equal(etatCopie({ ok: true, derniere: { jour: 'hier', quand: null }, echec: null }).jamais, true);
